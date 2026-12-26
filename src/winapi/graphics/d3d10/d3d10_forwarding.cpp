@@ -23,7 +23,7 @@
 #include <thread>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d10 {
 namespace {
 
 /// The getters among them: while off they report an empty state.
@@ -36,6 +36,10 @@ void write_float_bits(std::array<u8, 24>& record, usize at, float value) {
 }
 
 } // namespace
+
+} // namespace vitreo::winapi::d3d10
+
+namespace vitreo::winapi {
 
 // -----------------------------------------------------------------------------
 // Facets
@@ -194,9 +198,9 @@ u64 D3D11Manager::d3d10_forward(MethodDispatch method, usize slot,
     }
     Marshaler m(m_memory);
     m.attach_cpu(cpu);
-    ++m_d3d10_forwarding;
+    ++t_d3d10_forwarding;
     (this->*method)(m, slot);
-    --m_d3d10_forwarding;
+    --t_d3d10_forwarding;
     d3d10_scratch_release(mark);
     return cpu.gpr.rax;
 }
@@ -246,9 +250,9 @@ void D3D11Manager::d3d10_run_on_empty_state(
     GuestAddr context, const std::function<void()>& call) {
     ContextState saved = std::move(m_context_states[context]);
     m_context_states[context] = ContextState{};
-    ++m_d3d10_forwarding;
+    ++t_d3d10_forwarding;
     call();
-    --m_d3d10_forwarding;
+    --t_d3d10_forwarding;
     // A getter of an empty state takes no reference: nothing to release.
     m_context_states[context] = std::move(saved);
 }
@@ -650,8 +654,8 @@ void D3D11Manager::impl_D3D10BufferMethod(Marshaler& m, usize slot) {
 
 void D3D11Manager::impl_D3D10TextureMethod(Marshaler& m, usize slot) {
     const GuestAddr owner = d3d10_owner_of(m.arg_ptr(0));
-    const auto texture = m_textures.find(owner);
-    if (texture == m_textures.end() || owner == m.arg_ptr(0)) {
+    const auto texture = m_textures.find_live(owner);
+    if (texture == nullptr || owner == m.arg_ptr(0)) {
         m.set_return(slot == 1 || slot == 2 ? 0 : kEInvalidArg);
         return;
     }
@@ -666,7 +670,7 @@ void D3D11Manager::impl_D3D10TextureMethod(Marshaler& m, usize slot) {
         d3d10_map(m, owner, true);
         return;
     case 11: {  // Unmap(Subresource)
-        const auto device = m_devices.find(texture->second.device_owner);
+        const auto device = m_devices.find(texture->device_owner);
         if (device != m_devices.end()) {
             (void)d3d10_forward(&D3D11Manager::impl_ContextMethod, 15,
                                 device->second.context_interface,
@@ -683,8 +687,8 @@ void D3D11Manager::impl_D3D10TextureMethod(Marshaler& m, usize slot) {
             m.set_return(0);
             return;
         }
-        const usize bytes = texture->second.linear   ? 32u
-                            : texture->second.volume ? 36u
+        const usize bytes = texture->linear   ? 32u
+                            : texture->volume ? 36u
                                                      : 44u;
         const usize mark = d3d10_scratch_mark();
         const GuestAddr desc = d3d10_scratch(bytes);

@@ -9,6 +9,7 @@
 
 #include "../decode/opcodes.hpp"
 #include "../state/flag_state.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 
 namespace vitreo::cpu::jit {
 namespace {
@@ -56,7 +57,7 @@ bool is_shift_full_writer(const DecodedInstruction& instr) noexcept {
     case Opcode::SAR_RM16_IMM8:
     case Opcode::SAR_RM32_IMM8:
         // 8/16/32-bit shift counts mask to 5 bits. Imm that masks to 0 does
-        // not touch flags — Neutral, not a killer.
+        // not touch flags -- Neutral, not a killer.
         return (imm & 31u) != 0;
 
     case Opcode::SHL_RM64_IMM8:
@@ -125,7 +126,7 @@ Effect classify_opcode(Opcode op) noexcept {
     const char* n = opcode_name(op);
     if (!n || n[0] == '?') return Effect::Barrier;
 
-    // Full-flag writers — string fallback for any ALU forms outside the
+    // Full-flag writers -- string fallback for any ALU forms outside the
     // contiguous ranges above (and for readability of older call sites).
     if (starts_with(n, "ADD ") || starts_with(n, "SUB ") ||
         starts_with(n, "AND ") || starts_with(n, "OR ") ||
@@ -134,11 +135,11 @@ Effect classify_opcode(Opcode op) noexcept {
         return Effect::FullWriter;
     }
 
-    // Flag readers / partial-flag ops / control flow — barriers.
+    // Flag readers / partial-flag ops / control flow -- barriers.
     // Jcc names are "JO"/"JZ"/… without a space; JMP is "JMP …".
     // Imm-0 shifts fall through past the SHL/SHR/SAR name match below into
     // Neutral only when is_shift_full_writer returned false AND we do not
-    // treat them as barriers here — they are handled by returning Neutral
+    // treat them as barriers here -- they are handled by returning Neutral
     // for known shift opcodes after the barrier list, via the default path
     // that still matches "SHL "/"SHR "/"SAR " as Barrier for rotates etc.
     // Imm-0 SHL/SHR/SAR must stay Neutral (flags unchanged). Detect them
@@ -251,7 +252,7 @@ Effect classify(const DecodedInstruction& instr) noexcept {
 }
 
 // Writer kinds that publish host NZCV (m_flags.nzcv != None). OR/XOR 32 and
-// CMP/SUB 16 do not — omitting those would starve a reconstruct.
+// CMP/SUB 16 do not -- omitting those would starve a reconstruct.
 using PubKind = FlagLivenessScratch::PubKind;
 
 PubKind publisher_kind(Opcode op) noexcept {
@@ -324,7 +325,7 @@ PubKind publisher_kind(Opcode op) noexcept {
 ///    full writer that redefines everything, with no reader in between -- the
 ///    same condition that justified omitting the record in the first place.
 ///
-/// INC/DEC are deliberately NOT here even though they read no flag a Jcc
+/// INC/DEC are deliberately not here even though they read no flag a Jcc
 /// would: they preserve CF, and the emitter materialises that CF at publish
 /// time (emit_set_lazy_flags_preserve_cf packs it as `(CF << 32) | src`). That
 /// makes them consumers of the pending record in a way the list above is not.
@@ -368,7 +369,7 @@ bool crossable_partial_writer(const DecodedInstruction& instr) noexcept {
     case Opcode::BTC_RM64_R64:  case Opcode::BTC_RM16_IMM8:
     case Opcode::BTC_RM32_IMM8: case Opcode::BTC_RM64_IMM8:
     // MUL/IMUL write CF/OF and leave SF/ZF/AF/PF undefined; they read none.
-    // DIV/IDIV are NOT crossable: #DE. Intel SDM Vol. 2A MUL/IMUL.
+    // DIV/IDIV are not crossable: #DE. Intel SDM Vol. 2A MUL/IMUL.
     case Opcode::MUL_RM8:  case Opcode::MUL_RM16:
     case Opcode::MUL_RM32: case Opcode::MUL_RM64:
     case Opcode::IMUL_RM8:  case Opcode::IMUL_RM16:
@@ -541,7 +542,7 @@ bool has_memory_operand(const DecodedInstruction& instr) noexcept {
 /// publisher's lazy record, even though ADC/SBB read CF and are Barriers
 /// everywhere else in this file.
 ///
-/// Why it is sound, and why ONLY in this exact shape:
+/// Why it is sound, and why only in this exact shape:
 ///   * ADC/SBB write all six arithmetic flags, so the publisher's AF and PF
 ///     -- the two the NZCV kind bits cannot carry -- are dead.
 ///   * The CF they read comes from PSTATE, not from the record. Both the
@@ -620,7 +621,7 @@ void probe_omit_liveout(const BasicBlock& block,
                         std::vector<u8>& omit) noexcept {
     enum class Bucket { Off, Indirect, Direct, Both };
     static const Bucket bucket = [] {
-        const char* v = std::getenv("VITREO_JIT_OMIT_LIVEOUT");
+        const char* v = switches::core_jit::jit_omit_liveout.c_str();
         if (v == nullptr || *v == '\0') return Bucket::Off;
         const std::string_view s{v};
         if (s == "indirect") return Bucket::Indirect;
@@ -884,11 +885,6 @@ bool try_plan_stencil_flag_recovery(const BasicBlock& block, u32 def_i,
     }
     if (killer_i <= def_i) return false;
 
-    // VITREO_JIT_NO_X64_RECOVERY=1: no x64 plans (the rule before
-    // 2026-10-09), for bisecting.
-    static const bool no_x64_recovery =
-        std::getenv("VITREO_JIT_NO_X64_RECOVERY") != nullptr;
-    if (block.is_64bit && no_x64_recovery) return false;
     StencilFlagRecovery built{};
     if (!try_decode_recoverable_publisher(block.instructions[def_i],
                                           block.is_64bit, built)) {
@@ -941,94 +937,13 @@ bool try_plan_stencil_flag_recovery(const BasicBlock& block, u32 def_i,
     return true;
 }
 
-void compute_omit_lazy_flags(
-    const BasicBlock& block, std::vector<u8>& omit,
-    std::vector<StencilFlagRecovery>* recovery,
-    std::vector<u32>* elided_span,
-    bool cross_nzcv_readers, FlagLivenessScratch* scratch) noexcept {
-    const u32 n = block.instruction_count;
-    omit.assign(n, 0);
-    if (recovery != nullptr) recovery->clear();
-    if (elided_span != nullptr) elided_span->assign(n, 0);
-    if (n == 0) return;
-    // `instruction_count` is the loop bound everywhere in the JIT, but the
-    // decoded array behind it is separately owned. If they ever disagree,
-    // indexing past the end is a host segfault; leaving `omit` all-zero simply
-    // omits no lazy-flag stores, which is always semantically safe — the
-    // optimisation is dropped, the block still compiles correctly.
-    if (block.instructions.size() < static_cast<usize>(n)) return;
-    // VITREO_JIT_NO_OMIT=1: never omit a lazy-flag store. Always semantically
-    // safe (the optimisation is simply dropped), so it isolates every
-    // liveness-driven omission in one switch.
-    static const bool no_omit = std::getenv("VITREO_JIT_NO_OMIT") != nullptr;
-    if (no_omit) return;
+namespace {
 
-    // VITREO_JIT_OMIT_ALL=1: **DELIBERATELY UNSOUND MEASUREMENT PROBE.** Omit
-    // every lazy-flag store, as though a perfect cross-block oracle had proved
-    // all of them dead. Guest flags are then wrong wherever a later block
-    // actually reads them, so this is only ever a ceiling: it answers "what is
-    // the absolute most that any cross-block flag-liveness analysis could be
-    // worth" before any of that analysis is designed.
-    //
-    // Never on by default and never a correctness path. Read the corpus's
-    // checksum column: a MISMATCH row means flags DID matter there, and its
-    // time is void as a target -- but its existence is itself the finding.
-    static const bool omit_all =
-        std::getenv("VITREO_JIT_OMIT_ALL") != nullptr;
-    if (omit_all) {
-        omit.assign(n, 1);
-        return;
-    }
+// Phases of compute_omit_lazy_flags(), in the order it runs them.
 
-    // In x64 traces, retain records across every control-flow edge and
-    // intervening instruction. An adjacent non-faulting full writer is the
-    // narrow case with no edge or fault on which the old flags can be read.
-    //
-    // Full liveness (default; VITREO_JIT_FLAG_LIVENESS64=0 restores the
-    // narrow peephole below): run the SAME full dataflow analysis 32-bit
-    // blocks get. The narrow bail-out was added in
-    // fe8d8901 when x64 trace formation was turned on, and it is expensive:
-    // a `CMP r/m64,r64` whose only consumer is the next `Jcc` still publishes
-    // a seven-instruction lazy-flag record nobody reads, because the narrow
-    // peephole below only fires when the NEXT instruction kills the flags,
-    // and a Jcc reads them. Measured on sc_blocksize, an x64 block transition
-    // costs ~49 cycles against x86's ~12 on the same source.
-    //
-    // The analysis below already carries x64-specific handling (the
-    // `block.is_64bit` arms in the escaping-Jcc walk), which this early
-    // return orphaned -- so this is a gate over existing code, not new
-    // analysis.
-    //
-    // History: turned on 2026-09-08 and reverted the same day, because the
-    // x64 flag-block fuzzer diverged from Rosetta on ~0.5% of blocks (seeds
-    // 0xB2000, 0xC3000, 0xD4000). Both recorded repros end in SBB r64
-    // (tools/fuzz/repros/*seed_729195.json, *seed_729288.json): the SBB64
-    // helper recomputed CF from the lazy record, which the analysis had
-    // correctly proved dead because ADC/SBB take a chained carry from live
-    // NZCV. SBB r64 is now lowered natively from NZCV like ADC r64, and both
-    // repros are pinned as FlagLivenessTest.X64SbbAfter*MatchesOracle. The
-    // same seeds plus nine fresh ones (3000 blocks) are clean with this on.
-    //
-    // The smoke gates passing is NOT sufficient evidence for changes here:
-    // run fresh fuzzer seeds.
-    static const bool full_liveness64 =
-        environment_flag_enabled("VITREO_JIT_FLAG_LIVENESS64", true);
-
-    // INC/DEC preserve CF, so they remain barriers to every other analysis.
-    // Their own publication is unnecessary only when the immediately following
-    // register-only full writer replaces all flags before any observer/fault.
-    // Intel SDM Vol. 2A INC/DEC. Do not cross memory, LOCK (#UD on registers),
-    // a flag consumer, or an edge; there is no recovery/deferred-store contract
-    // for these partial writers.
-    //
-    // In a long-mode block the killer may also sit further on, past register-
-    // only moves and the crossable partial writers (crossable_partial_writer):
-    // none of them reads a flag, faults, or leaves the block, so the INC/DEC
-    // record is just as unobservable. `shl r9d,8; inc rbp; mov ecx,r9d;
-    // add r8d,r8d` (a range decoder's normalization) is the shape. Only for
-    // the r/m32 and r/m64 forms, whose 64-bit lowering (unary64.cpp) then
-    // skips the carry capture as well as the record -- which is what lets the
-    // main scan below cross such an INC/DEC (incdec_record_dead).
+void omit_dead_incdec_records(const BasicBlock& block, u32 n,
+                              std::vector<u8>& omit,
+                              std::vector<u32>* elided_span) noexcept {
     for (u32 i = 0; i + 1 < n; ++i) {
         const auto& cur = block.instructions[i];
         const bool incdec =
@@ -1055,52 +970,36 @@ void compute_omit_lazy_flags(
             break;
         }
     }
+}
 
-    // A long-mode two- and three-operand IMUL publishes a record of its own
-    // (CF/OF from the product; SF/ZF/AF/PF undefined, Intel SDM Vol. 2A IMUL)
-    // and reads no flag. That record is dead under the same rule as INC/DEC's
-    // far case: a register-only full writer follows across nothing but
-    // register moves and crossable partial writers. A memory SOURCE does not
-    // matter here: its fault precedes the IMUL's own flag write, so it can
-    // only expose the flags before the IMUL, which this rule does not touch.
-    // `imul ecx,edx; cmp eax,ecx` is the range decoder's bit step.
-    // mul_div64.cpp skips the publication for these forms when omitted.
-    if (block.is_64bit) {
-        for (u32 i = 0; i + 1 < n; ++i) {
-            const auto& cur = block.instructions[i];
-            if (!long_mode_imul_publisher(cur.opcode) || cur.prefixes.lock) continue;
-            for (u32 j = i + 1; j < n; ++j) {
-                const auto& next = block.instructions[j];
-                if (next.prefixes.lock) break;
-                if (pending_flags_dead_across(next)) {
-                    omit[i] = 1;
-                    if (elided_span != nullptr) {
-                        for (u32 k = i + 1; k <= j; ++k) (*elided_span)[k] = i + 1;
-                    }
-                    break;
-                }
-                if (instruction_touches_memory(next)) break;
-                if (plain_register_move(next) ||
-                    crossable_partial_writer(next)) {
-                    continue;
+void omit_dead_imul_records(const BasicBlock& block, u32 n,
+                            std::vector<u8>& omit,
+                            std::vector<u32>* elided_span) noexcept {
+    for (u32 i = 0; i + 1 < n; ++i) {
+        const auto& cur = block.instructions[i];
+        if (!long_mode_imul_publisher(cur.opcode) || cur.prefixes.lock) continue;
+        for (u32 j = i + 1; j < n; ++j) {
+            const auto& next = block.instructions[j];
+            if (next.prefixes.lock) break;
+            if (pending_flags_dead_across(next)) {
+                omit[i] = 1;
+                if (elided_span != nullptr) {
+                    for (u32 k = i + 1; k <= j; ++k) (*elided_span)[k] = i + 1;
                 }
                 break;
             }
+            if (instruction_touches_memory(next)) break;
+            if (plain_register_move(next) ||
+                crossable_partial_writer(next)) {
+                continue;
+            }
+            break;
         }
     }
+}
 
-
-    FlagLivenessScratch local;
-    auto& work = scratch != nullptr ? *scratch : local;
-    auto& fx = work.effects;
-    fx.assign(n, Effect::Barrier);
-    for (u32 i = 0; i < n; ++i) {
-        fx[i] = classify(block.instructions[i]);
-    }
-
-    // Address of each instruction, and a map back from address to index, so a
-    // branch target can be resolved to a position in this block.
-    auto& addr = work.addresses;
+void compute_instruction_addresses(const BasicBlock& block, u32 n,
+                                   std::vector<u64>& addr) noexcept {
     addr.assign(n, 0);
     {
         u64 a = block.start_addr;
@@ -1109,17 +1008,18 @@ void compute_omit_lazy_flags(
             a += block.instructions[i].length;
         }
     }
-    auto index_of_addr = [&](u64 target) -> int {
-        for (u32 i = 0; i < n; ++i) {
-            if (addr[i] == target) return static_cast<int>(i);
-        }
-        return -1;  // outside this block (or mid-instruction)
-    };
+}
 
-    // Instructions some direct in-block branch lands on. Such an instruction
-    // has a second predecessor, so the NZCV live on entry is not necessarily
-    // the one its textual predecessor left.
-    auto& join = work.joins;
+int index_of_addr(const std::vector<u64>& addr, u32 n, u64 target) noexcept {
+    for (u32 i = 0; i < n; ++i) {
+        if (addr[i] == target) return static_cast<int>(i);
+    }
+    return -1;  // outside this block (or mid-instruction)
+}
+
+void mark_branch_joins(const BasicBlock& block, u32 n,
+                       const std::vector<u64>& addr,
+                       std::vector<bool>& join) noexcept {
     join.assign(n, false);
     for (u32 j = 0; j < n; ++j) {
         const DecodedInstruction& br = block.instructions[j];
@@ -1129,16 +1029,16 @@ void compute_omit_lazy_flags(
             t != OperandType::Rel32) {
             continue;
         }
-        const int ti = index_of_addr(addr[j] + br.length +
+        const int ti = index_of_addr(addr, n, addr[j] + br.length +
                                      static_cast<u64>(br.operands[0].imm));
         if (ti >= 0) join[static_cast<u32>(ti)] = true;
     }
+}
 
-    // Kind of NZCV each instruction leaves live, extended along an ADC/SBB
-    // carry chain: `add; adc; adc; sbb` keeps the carry in PSTATE the whole
-    // way, so every link is a publisher for the link after it. Computed as a
-    // forward pass because link k's status depends on link k-1's.
-    auto& chain = work.publishers;
+void compute_carry_chain(const BasicBlock& block, u32 n,
+                         const std::vector<Effect>& fx,
+                         const std::vector<bool>& join,
+                         std::vector<PubKind>& chain) noexcept {
     chain.assign(n, PubKind::None);
     for (u32 i = 0; i < n; ++i) {
         const DecodedInstruction& in = block.instructions[i];
@@ -1160,48 +1060,480 @@ void compute_omit_lazy_flags(
                            : PubKind::Add;
         }
     }
+}
 
-    // The adjacent-pair rules: the record's only possible reader is the very
-    // next instruction, which is register-only and redefines all six flags.
-    // No faulting access lies between. The next instruction must not be a
-    // branch target: reached from elsewhere, an ADC/SBB there reads CF from
-    // the lazy record rather than from this publisher's NZCV.
-    auto omit_adjacent_carry_link = [&](u32 i) -> bool {
-        if (i + 1 >= n || join[i + 1]) return false;
-        const DecodedInstruction& cur = block.instructions[i];
-        const DecodedInstruction& next = block.instructions[i + 1];
-        if (fx[i] != Effect::FullWriter) {
-            // An ADC/SBB link retired by the next link or by an adjacent
-            // register-only full writer.
-            if (chain[i] == PubKind::None || !is_adc_sbb(cur.opcode) ||
-                has_memory_operand(cur)) {
-                return false;
+// State the omit rules below share, all owned by compute_omit_lazy_flags().
+struct OmitScanContext {
+    const BasicBlock& block;
+    u32 n;
+    std::vector<u8>& omit;
+    const std::vector<Effect>& fx;
+    const std::vector<u64>& addr;
+    const std::vector<bool>& join;
+    const std::vector<PubKind>& chain;
+};
+
+// The adjacent-pair rules: the record's only possible reader is the very
+// next instruction, which is register-only and redefines all six flags.
+// No faulting access lies between. The next instruction must not be a
+// branch target: reached from elsewhere, an ADC/SBB there reads CF from
+// the lazy record rather than from this publisher's NZCV.
+bool omit_adjacent_carry_link(const OmitScanContext& ctx, u32 i) noexcept {
+    const BasicBlock& block = ctx.block;
+    const u32 n = ctx.n;
+    std::vector<u8>& omit = ctx.omit;
+    const std::vector<Effect>& fx = ctx.fx;
+    const std::vector<bool>& join = ctx.join;
+    const std::vector<PubKind>& chain = ctx.chain;
+    if (i + 1 >= n || join[i + 1]) return false;
+    const DecodedInstruction& cur = block.instructions[i];
+    const DecodedInstruction& next = block.instructions[i + 1];
+    if (fx[i] != Effect::FullWriter) {
+        // An ADC/SBB link retired by the next link or by an adjacent
+        // register-only full writer.
+        if (chain[i] == PubKind::None || !is_adc_sbb(cur.opcode) ||
+            has_memory_operand(cur)) {
+            return false;
+        }
+        const bool killer =
+            (is_adc_sbb(next.opcode) || fx[i + 1] == Effect::FullWriter) &&
+            !has_memory_operand(next);
+        if (killer) omit[i] = 2;
+        return killer;
+    }
+    // A plain Add/Sub publisher retired by an adjacent ADC/SBB, checked
+    // before the general scan because that scan breaks on an ADC/SBB
+    // Barrier immediately.
+    if (adc_sbb_retires_publisher(cur, chain[i], next)) {
+        omit[i] = 2;
+        return true;
+    }
+    return false;
+}
+
+void omit_narrow_x64_records(const OmitScanContext& ctx) noexcept {
+    const BasicBlock& block = ctx.block;
+    const u32 n = ctx.n;
+    std::vector<u8>& omit = ctx.omit;
+    const std::vector<Effect>& fx = ctx.fx;
+    for (u32 i = 0; i + 1 < n; ++i) {
+        if (omit_adjacent_carry_link(ctx, i)) continue;
+        if (fx[i] == Effect::FullWriter &&
+            !instruction_touches_memory(block.instructions[i]) &&
+            pending_flags_dead_across(block.instructions[i + 1])) {
+            omit[i] = 1;
+        }
+    }
+}
+
+// Scans forward from full-writer publisher i for a killer that retires its
+// record on every path, and omits the record when one is found.
+void scan_publisher_for_killer(const OmitScanContext& ctx, u32 i,
+                               std::vector<StencilFlagRecovery>* recovery,
+                               std::vector<u32>* elided_span,
+                               bool cross_nzcv_readers) noexcept {
+    const BasicBlock& block = ctx.block;
+    const u32 n = ctx.n;
+    std::vector<u8>& omit = ctx.omit;
+    const std::vector<Effect>& fx = ctx.fx;
+    const std::vector<u64>& addr = ctx.addr;
+    const std::vector<bool>& join = ctx.join;
+    const PubKind kind = publisher_kind(block.instructions[i].opcode);
+
+    // Highest in-block index reached by a taken branch we scanned past.
+    // The x64 JIT can keep an adjacent, register-only publisher + fused
+    // forward Jcc inside one trace. A later writer retires this record only
+    // when it lies at or beyond every such target, so both predecessors
+    // reach it. Other branch shapes still leave through a cold exit and
+    // retain the existing one-edge deferred-store rule below.
+    u32 max_taken_target = 0;
+    // Index of the adjacent Jcc that established max_taken_target, i.e.
+    // the one edge the internal-join proof below is allowed to discharge.
+    // Only j == i + 1 can set it, so there is at most one.
+    u32 internal_jcc_idx = 0;
+    // True once an escaping Jcc has been crossed on the strength of the
+    // cold-stub re-emit. At most one may be crossed.
+    bool crossed_escaping = false;
+    // True when a Neutral may-fault op was crossed; omit then requires a
+    // JitFlagRecovery plan before it is sound.
+    bool needs_recovery = false;
+    // True once the flags are no longer the publisher's alone: an in-block
+    // branch lands between it and here (its taken path never ran the
+    // publisher), or a partial writer (BT, ROL, ...) replaced some of them.
+    // The dead-record argument still holds for the instructions that neither
+    // read a flag nor fault. A reader must not be crossed, and an access that
+    // may fault would show the recovered record of the publisher where
+    // Windows shows the flags of the path that ran.
+    bool mixed_flags = false;
+
+    for (u32 j = i + 1; j < n; ++j) {
+        if (join[j]) mixed_flags = true;
+        // The signal fault path reconstructs guest RIP but cannot recover
+        // live host NZCV. Even a flag-neutral load/store may fault (page
+        // protection, lazy mapping, or a genuine guest exception), so a
+        // publisher's architectural lazy record must exist before any
+        // intervening memory access -- unless a recovery plan can rebuild
+        // it (ADR-0004 / stencil M5). Full writers with memory operands
+        // are already rejected by pending_flags_dead_across(); this closes
+        // the corresponding hole for Neutral-classified instructions.
+        if (instruction_touches_memory(block.instructions[j])) {
+            // Keep the internal-join proof narrow (no mem). Barriers that
+            // touch memory still stop the scan.
+            if (max_taken_target != 0 || mixed_flags) break;
+            if (fx[j] == Effect::Neutral) {
+                needs_recovery = true;
+                continue;
             }
-            const bool killer =
-                (is_adc_sbb(next.opcode) || fx[i + 1] == Effect::FullWriter) &&
-                !has_memory_operand(next);
-            if (killer) omit[i] = 2;
-            return killer;
+            if (fx[j] != Effect::FullWriter) break;
+            // FullWriter with memory: a potential killer, but its access
+            // can fault before it writes a flag (Intel SDM Vol. 3A 6.6),
+            // and the exception context must then hold this publisher's
+            // flags. Retiring the record needs a plan that covers it.
+            needs_recovery = true;
         }
-        // A plain Add/Sub publisher retired by an adjacent ADC/SBB, checked
-        // before the general scan because that scan breaks on an ADC/SBB
-        // Barrier immediately.
-        if (adc_sbb_retires_publisher(cur, chain[i], next)) {
-            omit[i] = 2;
-            return true;
+        if (fx[j] == Effect::Barrier &&
+            crossable_partial_writer(block.instructions[j])) {
+            // Writes some flags, reads none, cannot fault: it can neither
+            // observe the omitted record nor let anything else observe it.
+            // See crossable_partial_writer() for why the flags it
+            // PRESERVES going stale is not observable either.
+            mixed_flags = true;
+            continue;
         }
-        return false;
-    };
+        // A long-mode register INC/DEC whose own record the rule above
+        // proved dead captures no carry and publishes nothing (unary64.cpp),
+        // so it reads nothing of this record either. Not while proving an
+        // internal join, which crosses only ALU writers.
+        if (fx[j] == Effect::Barrier && max_taken_target == 0 &&
+            incdec_record_dead(block, omit, j)) {
+            continue;
+        }
+        // A register SETcc / CMOVcc whose condition the publisher's NZCV
+        // answers reads NZCV, not the record (nzcv_reader_cc). Crossing it
+        // needs no edge reasoning: it writes no flag, cannot fault and
+        // falls through. Not while proving an internal join, which crosses
+        // only ALU writers (see below).
+        // A flag reader at or past the target of an in-block branch has a
+        // second predecessor, so its flags are not this publisher's NZCV on
+        // every path, and the emitter evaluates it from the lazy record
+        // (Intel SDM Vol. 2 Jcc/SETcc/CMOVcc read the EFLAGS of whichever
+        // path ran). `cmp [r9],eax; jne L; mov; cmp eax,[rsi+4]; L: jb` is
+        // the shape: crossing the JB elided the second CMP's record it
+        // reads. `sub [m],eax; bt ecx,3; setne al` is the shape for a
+        // partial writer: ZF is still the SUB's, but only in its record.
+        if (fx[j] == Effect::Barrier && mixed_flags &&
+            (nzcv_reader_cc(block.instructions[j]) >= 0 ||
+             jcc_cc(block.instructions[j].opcode) >= 0)) {
+            break;
+        }
+        if (fx[j] == Effect::Barrier) {
+            const int rcc = nzcv_reader_cc(block.instructions[j]);
+            if (rcc >= 0) {
+                if (!cross_nzcv_readers ||
+                    max_taken_target != 0 ||
+                    narrow_test(block.instructions[i].opcode) ||
+                    !jcc_fuses_from_publisher(kind, rcc)) {
+                    break;
+                }
+                continue;
+            }
+        }
+        if (fx[j] == Effect::Barrier) {
+            // A Jcc that fuses from this writer's NZCV reads NZCV, not
+            // FlagOp, so it does not by itself keep the store alive -- and
+            // we may keep scanning for a killer.
+            //
+            // But a Jcc has TWO edges and this scan only walks
+            // fall-through. Crossing one is sound only when the taken edge
+            // rejoins *inside* this block, so both paths still reach the
+            // killer. If the target leaves the block, control escapes with
+            // this publisher's flags architecturally live and nothing here
+            // can kill them.
+            //
+            // Getting this wrong is invisible in the common case: with an
+            // unconditional `continue` here, `TEST edi,edi; JE end;
+            // ADD [esi],1` let the ADD kill the TEST. When the branch was
+            // taken the ADD never ran and the block exited with no lazy
+            // FlagOp and no NZCV kind -- EFLAGS silently lost to any
+            // observer that read them before the next writer (an exception
+            // record, GetThreadContext, PUSHF). Caught by
+            // OracleInteger32.TestEdiEdiJeSkipAdd against real x86.
+            const int cc = jcc_cc(block.instructions[j].opcode);
+            if (!jcc_fuses_from_publisher(kind, cc)) break;
+
+            // A Jcc's displacement is Rel8/Rel16/Rel32, which
+            // is_immediate_operand() does not cover -- it spans Imm8..Imm64
+            // only. Testing for "immediate" here silently rejected every
+            // branch and disabled the optimization wholesale.
+            const DecodedInstruction& br = block.instructions[j];
+            const bool rel = br.operand_count >= 1 &&
+                (br.operands[0].type == OperandType::Rel8 ||
+                 br.operands[0].type == OperandType::Rel16 ||
+                 br.operands[0].type == OperandType::Rel32);
+            if (!rel) {
+                break;  // indirect / unknown target: assume it escapes
+            }
+            const u64 target = addr[j] + br.length +
+                static_cast<u64>(br.operands[0].imm);
+            const int ti = index_of_addr(addr, n, target);
+            if (ti <= static_cast<int>(j)) {
+                // Leaves the block, or branches backwards (a loop edge
+                // re-executes this publisher, so a forward killer does not
+                // dominate the back edge either).
+                //
+                // A Jcc immediately after the publisher is still
+                // crossable: nothing has run in between, so the publisher's
+                // operand registers are intact at the branch and
+                // queue_mid_block_jcc_exit re-emits the store on the taken
+                // edge -- into the cold stub when the branch fuses, inline
+                // otherwise. The one thing that does run in between is a
+                // memory-destination publisher's own store, whose slow
+                // path calls out; that store publishes the skipped record
+                // first (publish_pending_stub_store), so the Jcc finds
+                // nothing left to replay. That keeps the store out of the hot
+                // fall-through body, which is where the ~2.5x on
+                // WalkDumpLooped256WithJcc came from. Only one such Jcc may
+                // be crossed; past it the registers are no longer known.
+                //
+                // Both bitnesses now honour the re-emit contract:
+                // emit_set_lazy_flags (32-bit) and emit_set_lazy_flags64
+                // (64-bit, wide=true) both record the skipped store in
+                // m_pending_stub_store, and queue_mid_block_jcc_exit
+                // replays it on the taken edge at the recorded width.
+                // Without that recording a 64-bit taken edge leaves AF/PF
+                // stale, since NZCV kind bits carry only N/Z/C/V -- see
+                // JitParity64Test.MidBlockTakenJccKeepsAfPfOfOmittedLazyStore,
+                // which is the guard on this whole contract.
+                if (j != i + 1 || crossed_escaping) {
+                    break;
+                }
+                crossed_escaping = true;
+                continue;
+            }
+            if (block.is_64bit && j == i + 1 &&
+                !has_memory_operand(block.instructions[i])) {
+                max_taken_target = std::max(
+                    max_taken_target, static_cast<u32>(ti));
+                internal_jcc_idx = j;
+                continue;
+            }
+            // A forward branch whose target is INSIDE this block does
+            // not necessarily rejoin the translation. Non-adjacent,
+            // memory-publisher, and non-fused shapes remain cold exits, so
+            // their taken edge leaves with this publisher's flags live.
+            //
+            // Treating it as a rejoin is what broke trace formation:
+            // before traces a Jcc's target was never in-block, so this
+            // path never ran; with traces it runs constantly and omitted
+            // stores whose AF/PF the taken edge still needed. Measured as
+            // a 64-bit launcher dying 16,368 instructions in at RIP=0x14009ea3b, an
+            // SSO string test reading a corrupted pointer. The same
+            // mismatch is the recorded 32-bit trace hazard.
+            //
+            // Fall through to the escaping rule: crossable only
+            // immediately after the publisher, where the operands are
+            // still intact and queue_mid_block_jcc_exit re-emits the
+            // store on the taken edge.
+            if (j != i + 1 || crossed_escaping) break;
+            crossed_escaping = true;
+            continue;
+        }
+        if (fx[j] == Effect::FullWriter) {
+            if (max_taken_target != 0 &&
+                !pending_flags_dead_across(block.instructions[j])) {
+                // A fault before this writer publishes its replacement
+                // flags exposes the predecessor's architectural record.
+                // The internal-join proof therefore accepts only
+                // register/immediate writers on every path to the killer.
+                break;
+            }
+            // Only a killer that every path reaches may omit the store.
+            if (j >= max_taken_target) {
+                if (needs_recovery) {
+                    StencilFlagRecovery plan{};
+                    if (!try_plan_stencil_flag_recovery(block, i, j, addr,
+                                                        plan)) {
+                        break;
+                    }
+                    if (recovery != nullptr) recovery->push_back(plan);
+                }
+                omit[i] = 1;
+                // Between the publisher and its killer the record is not
+                // in CpuState; the killer itself is included because a
+                // block truncated there hands the killer to the
+                // interpreter with the stale record.
+                if (elided_span != nullptr) {
+                    for (u32 k = i + 1; k <= j && k < n; ++k) {
+                        (*elided_span)[k] = i + 1;
+                    }
+                }
+                if (max_taken_target != 0 && internal_jcc_idx != 0) {
+                    // This record was discharged by the internal-join
+                    // proof, not by a cold-stub re-emit. Publish that on
+                    // the Jcc itself: only an edge carrying kInternalJoin
+                    // may be compiled as a real intra-block branch, which
+                    // has no cold stub to replay the store on.
+                    omit[internal_jcc_idx] |= kInternalJoinJcc;
+                }
+                break;
+            }
+            // This killer retires the record on the FALL-THROUGH path
+            // only: a crossed forward Jcc jumps over it, so the taken path
+            // still carries the publisher's flags. Keep scanning for a
+            // killer at or past that branch target, which retires it on
+            // both. Stopping here instead was why `cmp; jcc; alu` -- the
+            // single most common shape in x86 -- never omitted, measured at
+            // 11 emitted ARM per `CMP EAX, imm32`.
+            //
+            // Everything that could make continuing unsafe still breaks
+            // below on its own terms: a Reader breaks (it may observe the
+            // record), and a second escaping Jcc breaks on the
+            // crossed_escaping guard, because past one branch the
+            // publisher's operand registers are no longer known to be
+            // intact for the re-emit.
+            continue;
+        }
+        if (max_taken_target != 0) {
+            // Keep this first rollout deliberately narrow: no neutral
+            // instruction (including implicit-stack and memory forms) is
+            // crossed while proving an internal join. Dense CMP/TEST-Jcc
+            // traces consist only of non-faulting ALU writers here.
+            break;
+        }
+    }
+}
+
+}  // namespace
+
+void compute_omit_lazy_flags(
+    const BasicBlock& block, std::vector<u8>& omit,
+    std::vector<StencilFlagRecovery>* recovery,
+    std::vector<u32>* elided_span,
+    bool cross_nzcv_readers, FlagLivenessScratch* scratch) noexcept {
+    const u32 n = block.instruction_count;
+    omit.assign(n, 0);
+    if (recovery != nullptr) recovery->clear();
+    if (elided_span != nullptr) elided_span->assign(n, 0);
+    if (n == 0) return;
+    // `instruction_count` is the loop bound everywhere in the JIT, but the
+    // decoded array behind it is separately owned. If they ever disagree,
+    // indexing past the end is a host segfault; leaving `omit` all-zero simply
+    // omits no lazy-flag stores, which is always semantically safe -- the
+    // optimisation is dropped, the block still compiles correctly.
+    if (block.instructions.size() < static_cast<usize>(n)) return;
+
+    // VITREO_JIT_OMIT_ALL=1: **DELIBERATELY UNSOUND MEASUREMENT PROBE.** Omit
+    // every lazy-flag store, as though a perfect cross-block oracle had proved
+    // all of them dead. Guest flags are then wrong wherever a later block
+    // actually reads them, so this is only ever a ceiling: it answers "what is
+    // the absolute most that any cross-block flag-liveness analysis could be
+    // worth" before any of that analysis is designed.
+    //
+    // Never on by default and never a correctness path. Read the corpus's
+    // checksum column: a MISMATCH row means flags DID matter there, and its
+    // time is void as a target -- but its existence is itself the finding.
+    static const bool omit_all =
+        switches::core_jit::jit_omit_all.enabled();
+    if (omit_all) {
+        omit.assign(n, 1);
+        return;
+    }
+
+    // In x64 traces, retain records across every control-flow edge and
+    // intervening instruction. An adjacent non-faulting full writer is the
+    // narrow case with no edge or fault on which the old flags can be read.
+    //
+    // Full liveness (default; VITREO_JIT_FLAG_LIVENESS64=0 restores the
+    // narrow peephole below): run the same full dataflow analysis 32-bit
+    // blocks get. The narrow bail-out was added in
+    // fe8d8901 when x64 trace formation was turned on, and it is expensive:
+    // a `CMP r/m64,r64` whose only consumer is the next `Jcc` still publishes
+    // a seven-instruction lazy-flag record nobody reads, because the narrow
+    // peephole below only fires when the NEXT instruction kills the flags,
+    // and a Jcc reads them. Measured on sc_blocksize, an x64 block transition
+    // costs ~49 cycles against x86's ~12 on the same source.
+    //
+    // The analysis below already carries x64-specific handling (the
+    // `block.is_64bit` arms in the escaping-Jcc walk), which this early
+    // return orphaned -- so this is a gate over existing code, not new
+    // analysis.
+    //
+    // History: turned and reverted the same day, because the x64 flag-block
+    // fuzzer diverged from Rosetta on ~0.5% of blocks (seeds 0xB2000,
+    // 0xC3000, 0xD4000). Both recorded repros end in SBB r64
+    // (tools/fuzz/repros/*seed_729195.json, *seed_729288.json): the SBB64
+    // helper recomputed CF from the lazy record, which the analysis had
+    // correctly proved dead because ADC/SBB take a chained carry from live
+    // NZCV. SBB r64 is now lowered natively from NZCV like ADC r64, and both
+    // repros are pinned as FlagLivenessTest.X64SbbAfter*MatchesOracle. The
+    // same seeds plus nine fresh ones (3000 blocks) are clean with this on.
+    //
+    // The smoke gates passing is not sufficient evidence for changes here:
+    // run fresh fuzzer seeds.
+    static const bool full_liveness64 =
+        switches::core_jit::jit_flag_liveness64.enabled();
+
+    // INC/DEC preserve CF, so they remain barriers to every other analysis.
+    // Their own publication is unnecessary only when the immediately following
+    // register-only full writer replaces all flags before any observer/fault.
+    // Intel SDM Vol. 2A INC/DEC. Do not cross memory, LOCK (#UD on registers),
+    // a flag consumer, or an edge; there is no recovery/deferred-store contract
+    // for these partial writers.
+    //
+    // In a long-mode block the killer may also sit further on, past register-
+    // only moves and the crossable partial writers (crossable_partial_writer):
+    // none of them reads a flag, faults, or leaves the block, so the INC/DEC
+    // record is just as unobservable. `shl r9d,8; inc rbp; mov ecx,r9d;
+    // add r8d,r8d` (a range decoder's normalization) is the shape. Only for
+    // the r/m32 and r/m64 forms, whose 64-bit lowering (unary64.cpp) then
+    // skips the carry capture as well as the record -- which is what lets the
+    // main scan below cross such an INC/DEC (incdec_record_dead).
+    omit_dead_incdec_records(block, n, omit, elided_span);
+
+    // A long-mode two- and three-operand IMUL publishes a record of its own
+    // (CF/OF from the product; SF/ZF/AF/PF undefined, Intel SDM Vol. 2A IMUL)
+    // and reads no flag. That record is dead under the same rule as INC/DEC's
+    // far case: a register-only full writer follows across nothing but
+    // register moves and crossable partial writers. A memory SOURCE does not
+    // matter here: its fault precedes the IMUL's own flag write, so it can
+    // only expose the flags before the IMUL, which this rule does not touch.
+    // `imul ecx,edx; cmp eax,ecx` is the range decoder's bit step.
+    // mul_div64.cpp skips the publication for these forms when omitted.
+    if (block.is_64bit) {
+        omit_dead_imul_records(block, n, omit, elided_span);
+    }
+
+
+    FlagLivenessScratch local;
+    auto& work = scratch != nullptr ? *scratch : local;
+    auto& fx = work.effects;
+    fx.assign(n, Effect::Barrier);
+    for (u32 i = 0; i < n; ++i) {
+        fx[i] = classify(block.instructions[i]);
+    }
+
+    // Address of each instruction, and a map back from address to index, so a
+    // branch target can be resolved to a position in this block.
+    auto& addr = work.addresses;
+    compute_instruction_addresses(block, n, addr);
+
+    // Instructions some direct in-block branch lands on. Such an instruction
+    // has a second predecessor, so the NZCV live on entry is not necessarily
+    // the one its textual predecessor left.
+    auto& join = work.joins;
+    mark_branch_joins(block, n, addr, join);
+
+    // Kind of NZCV each instruction leaves live, extended along an ADC/SBB
+    // carry chain: `add; adc; adc; sbb` keeps the carry in PSTATE the whole
+    // way, so every link is a publisher for the link after it. Computed as a
+    // forward pass because link k's status depends on link k-1's.
+    auto& chain = work.publishers;
+    compute_carry_chain(block, n, fx, join, chain);
+
+    const OmitScanContext ctx{block, n, omit, fx, addr, join, chain};
 
     if (block.is_64bit && !full_liveness64) {
-        for (u32 i = 0; i + 1 < n; ++i) {
-            if (omit_adjacent_carry_link(i)) continue;
-            if (fx[i] == Effect::FullWriter &&
-                !instruction_touches_memory(block.instructions[i]) &&
-                pending_flags_dead_across(block.instructions[i + 1])) {
-                omit[i] = 1;
-            }
-        }
+        omit_narrow_x64_records(ctx);
         return;
     }
 
@@ -1210,273 +1542,10 @@ void compute_omit_lazy_flags(
         // An ADC/SBB link may have its own record retired by the NEXT link,
         // and nothing else: it is a Barrier for every other rule in this file,
         // so it never enters the general killer scan below.
-        if (omit_adjacent_carry_link(i)) continue;
+        if (omit_adjacent_carry_link(ctx, i)) continue;
         if (fx[i] != Effect::FullWriter) continue;
-        const PubKind kind = publisher_kind(block.instructions[i].opcode);
-
-        // Highest in-block index reached by a taken branch we scanned past.
-        // The x64 JIT can keep an adjacent, register-only publisher + fused
-        // forward Jcc inside one trace. A later writer retires this record only
-        // when it lies at or beyond every such target, so both predecessors
-        // reach it. Other branch shapes still leave through a cold exit and
-        // retain the existing one-edge deferred-store rule below.
-        u32 max_taken_target = 0;
-        // Index of the adjacent Jcc that established max_taken_target, i.e.
-        // the one edge the internal-join proof below is allowed to discharge.
-        // Only j == i + 1 can set it, so there is at most one.
-        u32 internal_jcc_idx = 0;
-        // True once an escaping Jcc has been crossed on the strength of the
-        // cold-stub re-emit. At most one may be crossed.
-        bool crossed_escaping = false;
-        // True when a Neutral may-fault op was crossed; omit then requires a
-        // JitFlagRecovery plan before it is sound.
-        bool needs_recovery = false;
-
-        for (u32 j = i + 1; j < n; ++j) {
-            // The signal fault path reconstructs guest RIP but cannot recover
-            // live host NZCV. Even a flag-neutral load/store may fault (page
-            // protection, lazy mapping, or a genuine guest exception), so a
-            // publisher's architectural lazy record must exist before any
-            // intervening memory access — unless a recovery plan can rebuild
-            // it (ADR-0004 / stencil M5). Full writers with memory operands
-            // are already rejected by pending_flags_dead_across(); this closes
-            // the corresponding hole for Neutral-classified instructions.
-            if (instruction_touches_memory(block.instructions[j])) {
-                // Keep the internal-join proof narrow (no mem). Barriers that
-                // touch memory still stop the scan.
-                if (max_taken_target != 0) break;
-                if (fx[j] == Effect::Neutral) {
-                    needs_recovery = true;
-                    continue;
-                }
-                if (fx[j] != Effect::FullWriter) break;
-                // FullWriter with memory: a potential killer, but its access
-                // can fault before it writes a flag (Intel SDM Vol. 3A 6.6),
-                // and the exception context must then hold this publisher's
-                // flags. Retiring the record needs a plan that covers it.
-                needs_recovery = true;
-            }
-            // VITREO_JIT_NO_CROSS_PARTIAL=1 bisects the partial-writer
-            // crossing onto one switch, the way NO_SCAN_PAST does for the
-            // forward-Jcc rescan.
-            static const bool no_cross_partial =
-                std::getenv("VITREO_JIT_NO_CROSS_PARTIAL") != nullptr;
-            if (!no_cross_partial && fx[j] == Effect::Barrier &&
-                crossable_partial_writer(block.instructions[j])) {
-                // Writes some flags, reads none, cannot fault: it can neither
-                // observe the omitted record nor let anything else observe it.
-                // See crossable_partial_writer() for why the flags it
-                // PRESERVES going stale is not observable either.
-                continue;
-            }
-            // A long-mode register INC/DEC whose own record the rule above
-            // proved dead captures no carry and publishes nothing (unary64.cpp),
-            // so it reads nothing of this record either. Not while proving an
-            // internal join, which crosses only ALU writers.
-            if (fx[j] == Effect::Barrier && max_taken_target == 0 &&
-                incdec_record_dead(block, omit, j)) {
-                continue;
-            }
-            // A register SETcc / CMOVcc whose condition the publisher's NZCV
-            // answers reads NZCV, not the record (nzcv_reader_cc). Crossing it
-            // needs no edge reasoning: it writes no flag, cannot fault and
-            // falls through. Not while proving an internal join, which crosses
-            // only ALU writers (see below). VITREO_JIT_NO_CROSS_READERS=1
-            // bisects this rule onto one switch.
-            static const bool no_cross_readers =
-                std::getenv("VITREO_JIT_NO_CROSS_READERS") != nullptr;
-            // A flag reader some in-block branch lands on has a second
-            // predecessor, so its flags are not this publisher's NZCV on every
-            // path, and the emitter evaluates it from the lazy record (Intel
-            // SDM Vol. 2 Jcc/SETcc/CMOVcc read the EFLAGS of whichever path
-            // ran). `cmp [r9],eax; jne L; mov; cmp eax,[rsi+4]; L: jb` is the
-            // shape: crossing the JB elided the second CMP's record it reads.
-            if (fx[j] == Effect::Barrier && join[j] &&
-                (nzcv_reader_cc(block.instructions[j]) >= 0 ||
-                 jcc_cc(block.instructions[j].opcode) >= 0)) {
-                break;
-            }
-            if (fx[j] == Effect::Barrier) {
-                const int rcc = nzcv_reader_cc(block.instructions[j]);
-                if (rcc >= 0) {
-                    if (no_cross_readers || !cross_nzcv_readers ||
-                        max_taken_target != 0 ||
-                        narrow_test(block.instructions[i].opcode) ||
-                        !jcc_fuses_from_publisher(kind, rcc)) {
-                        break;
-                    }
-                    continue;
-                }
-            }
-            if (fx[j] == Effect::Barrier) {
-                // A Jcc that fuses from this writer's NZCV reads NZCV, not
-                // FlagOp, so it does not by itself keep the store alive — and
-                // we may keep scanning for a killer.
-                //
-                // But a Jcc has TWO edges and this scan only walks
-                // fall-through. Crossing one is sound only when the taken edge
-                // rejoins *inside* this block, so both paths still reach the
-                // killer. If the target leaves the block, control escapes with
-                // this publisher's flags architecturally live and nothing here
-                // can kill them.
-                //
-                // Getting this wrong is invisible in the common case: with an
-                // unconditional `continue` here, `TEST edi,edi; JE end;
-                // ADD [esi],1` let the ADD kill the TEST. When the branch was
-                // taken the ADD never ran and the block exited with no lazy
-                // FlagOp and no NZCV kind — EFLAGS silently lost to any
-                // observer that read them before the next writer (an exception
-                // record, GetThreadContext, PUSHF). Caught by
-                // OracleInteger32.TestEdiEdiJeSkipAdd against real x86.
-                const int cc = jcc_cc(block.instructions[j].opcode);
-                if (!jcc_fuses_from_publisher(kind, cc)) break;
-
-                // A Jcc's displacement is Rel8/Rel16/Rel32, which
-                // is_immediate_operand() does NOT cover — it spans Imm8..Imm64
-                // only. Testing for "immediate" here silently rejected every
-                // branch and disabled the optimization wholesale.
-                const DecodedInstruction& br = block.instructions[j];
-                const bool rel = br.operand_count >= 1 &&
-                    (br.operands[0].type == OperandType::Rel8 ||
-                     br.operands[0].type == OperandType::Rel16 ||
-                     br.operands[0].type == OperandType::Rel32);
-                if (!rel) {
-                    break;  // indirect / unknown target: assume it escapes
-                }
-                const u64 target = addr[j] + br.length +
-                    static_cast<u64>(br.operands[0].imm);
-                const int ti = index_of_addr(target);
-                if (ti <= static_cast<int>(j)) {
-                    // Leaves the block, or branches backwards (a loop edge
-                    // re-executes this publisher, so a forward killer does not
-                    // dominate the back edge either).
-                    //
-                    // A Jcc immediately after the publisher is still
-                    // crossable: nothing has run in between, so the publisher's
-                    // operand registers are intact at the branch and
-                    // queue_mid_block_jcc_exit re-emits the store on the taken
-                    // edge -- into the cold stub when the branch fuses, inline
-                    // otherwise. The one thing that does run in between is a
-                    // memory-destination publisher's own store, whose slow
-                    // path calls out; that store publishes the skipped record
-                    // first (publish_pending_stub_store), so the Jcc finds
-                    // nothing left to replay. That keeps the store out of the hot
-                    // fall-through body, which is where the ~2.5x on
-                    // WalkDumpLooped256WithJcc came from. Only one such Jcc may
-                    // be crossed; past it the registers are no longer known.
-                    //
-                    // Both bitnesses now honour the re-emit contract:
-                    // emit_set_lazy_flags (32-bit) and emit_set_lazy_flags64
-                    // (64-bit, wide=true) both record the skipped store in
-                    // m_pending_stub_store, and queue_mid_block_jcc_exit
-                    // replays it on the taken edge at the recorded width.
-                    // Without that recording a 64-bit taken edge leaves AF/PF
-                    // stale, since NZCV kind bits carry only N/Z/C/V — see
-                    // JitParity64Test.MidBlockTakenJccKeepsAfPfOfOmittedLazyStore,
-                    // which is the guard on this whole contract.
-                    static const bool no_defer64 =
-                        std::getenv("VITREO_JIT_NO_DEFER64") != nullptr;
-                    if (j != i + 1 || crossed_escaping ||
-                        (no_defer64 && block.is_64bit)) {
-                        break;
-                    }
-                    crossed_escaping = true;
-                    continue;
-                }
-                if (block.is_64bit && j == i + 1 &&
-                    !has_memory_operand(block.instructions[i])) {
-                    max_taken_target = std::max(
-                        max_taken_target, static_cast<u32>(ti));
-                    internal_jcc_idx = j;
-                    continue;
-                }
-                // A forward branch whose target is INSIDE this block does
-                // not necessarily rejoin the translation. Non-adjacent,
-                // memory-publisher, and non-fused shapes remain cold exits, so
-                // their taken edge leaves with this publisher's flags live.
-                //
-                // Treating it as a rejoin is what broke trace formation:
-                // before traces a Jcc's target was never in-block, so this
-                // path never ran; with traces it runs constantly and omitted
-                // stores whose AF/PF the taken edge still needed. Measured as
-                // a 64-bit launcher dying 16,368 instructions in at RIP=0x14009ea3b, an
-                // SSO string test reading a corrupted pointer. The same
-                // mismatch is the recorded 32-bit trace hazard.
-                //
-                // Fall through to the escaping rule: crossable only
-                // immediately after the publisher, where the operands are
-                // still intact and queue_mid_block_jcc_exit re-emits the
-                // store on the taken edge.
-                if (j != i + 1 || crossed_escaping) break;
-                crossed_escaping = true;
-                continue;
-            }
-            if (fx[j] == Effect::FullWriter) {
-                if (max_taken_target != 0 &&
-                    !pending_flags_dead_across(block.instructions[j])) {
-                    // A fault before this writer publishes its replacement
-                    // flags exposes the predecessor's architectural record.
-                    // The internal-join proof therefore accepts only
-                    // register/immediate writers on every path to the killer.
-                    break;
-                }
-                // Only a killer that every path reaches may omit the store.
-                if (j >= max_taken_target) {
-                    if (needs_recovery) {
-                        StencilFlagRecovery plan{};
-                        if (!try_plan_stencil_flag_recovery(block, i, j, addr,
-                                                            plan)) {
-                            break;
-                        }
-                        if (recovery != nullptr) recovery->push_back(plan);
-                    }
-                    omit[i] = 1;
-                    // Between the publisher and its killer the record is not
-                    // in CpuState; the killer itself is included because a
-                    // block truncated there hands the killer to the
-                    // interpreter with the stale record.
-                    if (elided_span != nullptr) {
-                        for (u32 k = i + 1; k <= j && k < n; ++k) {
-                            (*elided_span)[k] = i + 1;
-                        }
-                    }
-                    if (max_taken_target != 0 && internal_jcc_idx != 0) {
-                        // This record was discharged by the internal-join
-                        // proof, not by a cold-stub re-emit. Publish that on
-                        // the Jcc itself: only an edge carrying kInternalJoin
-                        // may be compiled as a real intra-block branch, which
-                        // has no cold stub to replay the store on.
-                        omit[internal_jcc_idx] |= kInternalJoinJcc;
-                    }
-                    break;
-                }
-                static const bool no_scan_past =
-                    std::getenv("VITREO_JIT_NO_SCAN_PAST") != nullptr;
-                if (no_scan_past) break;
-                // This killer retires the record on the FALL-THROUGH path
-                // only: a crossed forward Jcc jumps over it, so the taken path
-                // still carries the publisher's flags. Keep scanning for a
-                // killer at or past that branch target, which retires it on
-                // both. Stopping here instead was why `cmp; jcc; alu` — the
-                // single most common shape in x86 — never omitted, measured at
-                // 11 emitted ARM per `CMP EAX, imm32`.
-                //
-                // Everything that could make continuing unsafe still breaks
-                // below on its own terms: a Reader breaks (it may observe the
-                // record), and a second escaping Jcc breaks on the
-                // crossed_escaping guard, because past one branch the
-                // publisher's operand registers are no longer known to be
-                // intact for the re-emit.
-                continue;
-            }
-            if (max_taken_target != 0) {
-                // Keep this first rollout deliberately narrow: no neutral
-                // instruction (including implicit-stack and memory forms) is
-                // crossed while proving an internal join. Dense CMP/TEST-Jcc
-                // traces consist only of non-faulting ALU writers here.
-                break;
-            }
-        }
+        scan_publisher_for_killer(ctx, i, recovery, elided_span,
+                                  cross_nzcv_readers);
     }
 
     probe_omit_liveout(block, fx, omit);

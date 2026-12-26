@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cctype>
 #include <string>
+#include <string_view>
 #include <mutex>
 #include <optional>
 
@@ -38,6 +39,14 @@ struct HidOpenFile {
     std::deque<gamepad_hid::Report> reports;
 };
 using HidOpenFileHolder = std::shared_ptr<HidOpenFile>;
+
+// Product string of the collection whose usages this one reproduces: the XUSB
+// driver's Gamepad-subtype HID interface (Microsoft Learn, "DirectInput and
+// XUSB Devices"). Windows names that collection by this string, and HID,
+// Raw Input and DirectInput consumers (for example Unity's joystick list)
+// classify the device from it. It names the device class, not a vendor or
+// USB identity: no Microsoft VID/PID is claimed.
+inline constexpr std::string_view kXusbGamepadProductName="Controller (XBOX 360 For Windows)";
 
 class GamepadHidCatalog {
 public:

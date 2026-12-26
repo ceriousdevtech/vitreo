@@ -12,7 +12,7 @@
 /// thread, which host tools cannot supply: `sample` sees only JIT arena
 /// addresses, and lldb cannot always attach. Without this, the only way to
 /// place a stall was to restart the run under an instruction-count probe and
-/// hope to reach the same state again — which for a game means replaying every
+/// hope to reach the same state again -- which for a game means replaying every
 /// menu click.
 ///
 /// Sending SIGUSR1 (or SIGINFO, i.e. Ctrl-T on a terminal) prints every
@@ -25,7 +25,6 @@
 
 #include "vitreo/common.hpp"
 
-#include <cstdio>
 #include <functional>
 #include <string>
 
@@ -34,15 +33,6 @@ namespace vitreo::diagnostics {
 /// Install the SIGUSR1/SIGINFO handlers and start the thread that services
 /// them. Idempotent; safe to call before any guest thread exists.
 void install_hang_dump();
-
-/// Register a subsystem dumper run as part of every hang dump.
-///
-/// A thread list says a lock is being waited on; it cannot say whether that
-/// lock is actually held. Distinguishing a genuine deadlock cycle (the owner
-/// is itself blocked) from a lost wakeup (the lock is free and the sleeper was
-/// never notified) needs the lock's own words, so the subsystem that owns them
-/// contributes them here.
-void register_hang_dump_section(void (*fn)(std::FILE*));
 
 /// Install a resolver that names a guest code address.
 ///

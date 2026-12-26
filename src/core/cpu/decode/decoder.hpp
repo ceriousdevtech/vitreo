@@ -110,7 +110,7 @@ enum class SegReg : u8 {
 ///
 /// Field ORDER is deliberate and is part of the memory budget: the four hot
 /// effective-address inputs (disp, base, index, segment) occupy the first 8
-/// bytes, and `absolute` — needed only by the A0-A3 moffs forms — occupies the
+/// bytes, and `absolute` -- needed only by the A0-A3 moffs forms -- occupies the
 /// second 8. Every field except the two one-bit flags is a plain integer, so
 /// the hot EA path (`calc_effective_address`, `emit_compute_ea*`) still reads
 /// them with a single load and no masking. `scale` shares its byte with the
@@ -236,7 +236,7 @@ struct Prefixes {
     bool vex_l : 1;              // 1 = 256-bit
 
     // EVEX prefix (62 P0 P1 P2) seen. The payload -- L'L, W, the mask
-    // register aaa, z, b and V' -- is deliberately NOT stored: this struct is
+    // register aaa, z, b and V' -- is deliberately not stored: this struct is
     // retained per guest instruction for every cached block and its size is
     // asserted below, and no consumer can use those fields while every
     // EVEX-encoded ISA is CPUID-hidden. Decoding sets this bit and the
@@ -274,13 +274,13 @@ struct Prefixes {
 /// Maximum number of operands per instruction
 ///
 /// 4 is REQUIRED, not aspirational: the VEX /is4 forms (VPBLENDVB, VBLENDVPS,
-/// VBLENDVPD — see decode/opcodes/vex.cpp) decode as dest, src1, src2 and the
+/// VBLENDVPD -- see decode/opcodes/vex.cpp) decode as dest, src1, src2 and the
 /// is4 immediate. Lowering this would silently drop an operand.
 constexpr usize MAX_OPERANDS = 4;
 
 /// Decoded instruction
 ///
-/// Member order is load-bearing for size: the four header fields are packed
+/// Member order matters for size: the four header fields are packed
 /// into the single 8-byte word that the 8-byte-aligned operand array needs
 /// anyway, so `prefixes` is free.
 struct DecodedInstruction {
@@ -314,7 +314,7 @@ struct DecodedInstruction {
 };
 
 // ---------------------------------------------------------------------------
-// MEMORY BUDGET — do not "just add a field".
+// MEMORY BUDGET -- do not "just add a field".
 //
 // One DecodedInstruction is RETAINED for every guest instruction of every
 // cached block, for the lifetime of that block. A measured multi-process launcher run holds
@@ -429,6 +429,13 @@ public:
     /// Get current position
     [[nodiscard]] usize position() const noexcept override { return m_pos; }
     
+    /// Go on @p n bytes further; false (and no move) past the end.
+    [[nodiscard]] bool skip(usize n) noexcept {
+        if (n > remaining()) return false;
+        m_pos += n;
+        return true;
+    }
+
     /// Get remaining bytes
     [[nodiscard]] usize remaining() const noexcept { return m_size - m_pos; }
     

@@ -18,7 +18,7 @@ namespace vitreo::pe {
 /// Under identity mapping (the Intel native backend) the guest shares its
 /// address space with the host process, so a preferred ImageBase can still
 /// belong to the host (dyld, leftover stack if relocation failed). Windows
-/// already permits a relocatable image to load elsewhere, so the honest
+/// already permits a relocatable image to load elsewhere, so the right
 /// response is to rebase, not to fail. An image with no relocation table has
 /// no such freedom, and pretending otherwise would map it where its absolute
 /// addresses do not point.
@@ -39,12 +39,45 @@ struct ImagePlacement {
 /// @param pe          Parsed image (SizeOfImage, ImageBase, reloc table).
 /// @param preferred   Caller's requested base, or 0 to use `pe.image_base`.
 ///
-/// With no reserved holes recorded — every translated (ARM) run — this returns
+/// With no reserved holes recorded -- every translated (ARM) run -- this returns
 /// the requested base unchanged, so the existing linear-reservation path is
 /// unaffected.
 [[nodiscard]] ImagePlacement select_image_base(
     const GuestMemory& memory,
     const ParsedPe& pe,
     GuestAddr preferred = 0) noexcept;
+
+/// Where Windows' address-space layout randomization puts the main image of
+/// a process, or 0 when it does not move it.
+///
+/// A 64-bit executable marked IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE that kept
+/// its relocation table is always mapped away from the base its file names,
+/// and PEB.BitField records it (process_startup_state_probe:
+/// "loaded_at_file_base=0 ... top16=0x7ff6" with BitField 0x04; the same
+/// source linked without DYNAMIC_BASE stays at its file base with BitField
+/// 0). Windows uses 0x7FF6'0000'0000 .. 0x7FF8'0000'0000 and draws the base
+/// once per boot. Vitreo uses the mirrored range 0x3FF6'0000'0000 ..
+/// 0x3FF8'0000'0000, which its direct-access memory window covers (half those
+/// addresses under VITREO_JIT_VIEW, whose window is half as large), and
+/// derives the base from the image's own header so the same program gets the
+/// same base on every run, which keeps translated code reusable.
+///
+/// 32-bit images are not moved here: their Windows range overlaps addresses
+/// Vitreo places its own structures at, and that needs its own work.
+[[nodiscard]] GuestAddr aslr_main_image_base(const ParsedPe& pe) noexcept;
+
+/// Whether a process of this executable gets the JIT view (translated code
+/// reaches guest memory at the guest address itself; see
+/// GuestMemory::enable_linear_jit_view). The view needs every region at or
+/// above 1 TiB. That is where Windows puts them for a 64-bit executable that is
+/// moved by ASLR and says it handles high addresses (HIGH_ENTROPY_VA); one
+/// that does not may rely on low ones and keeps the ordinary layout.
+/// A function of the file and VITREO_JIT_VIEW alone, so a parent and its child
+/// agree on it.
+[[nodiscard]] bool wants_linear_jit_view(const ParsedPe& pe) noexcept;
+
+/// Primary TEB of a process of this executable (the primary stack ends there):
+/// PRIMARY_TEB_ADDRESS, or the same offset inside the JIT view.
+[[nodiscard]] GuestAddr primary_teb_address(const ParsedPe& pe) noexcept;
 
 } // namespace vitreo::pe

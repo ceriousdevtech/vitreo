@@ -79,9 +79,7 @@ namespace vitreo {
 class GuestMemory;
 }
 
-namespace vitreo::winapi {
-
-namespace mfplay {
+namespace vitreo::winapi::inline mfplay {
 
 // SDK mfplay.h
 inline constexpr u32 MFP_OPTION_FREE_THREADED_CALLBACK = 0x1;
@@ -132,8 +130,6 @@ inline constexpr u32 CALLBACK_SLOT_ON_EVENT = 3;
 inline constexpr u32 EVENT_WINDOW_MESSAGE = 0xB0A1;
 inline constexpr u32 DESTROY_WINDOW_MESSAGE = 0xB0A2;
 
-} // namespace mfplay
-
 /// Media Foundation simple player objects and their event delivery.
 class MfPlayManager {
 public:
@@ -182,7 +178,7 @@ public:
     /// Export names of the per-slot vtable thunks and the event window procedure.
     [[nodiscard]] static std::string player_thunk_name(u32 slot);
     [[nodiscard]] static std::string item_thunk_name(u32 slot);
-    [[nodiscard]] static const char* wndproc_thunk_name() { return "Vitreo_MFPlay_EventWndProc"; }
+    [[nodiscard]] static constexpr const char* wndproc_thunk_name() { return "Vitreo_MFPlay_EventWndProc"; }
     /// x86 stdcall bytes, from the SDK prototypes.
     [[nodiscard]] static u16 player_slot_stdcall_bytes(u32 slot);
     [[nodiscard]] static u16 item_slot_stdcall_bytes(u32 slot);
@@ -287,4 +283,4 @@ private:
 /// undocumented MFPCreateMediaPlayerEx, and the object thunks.
 DllExports create_mfplay_thunks(MfPlayManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::mfplay

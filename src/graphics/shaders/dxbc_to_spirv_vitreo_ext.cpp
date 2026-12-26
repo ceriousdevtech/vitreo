@@ -42,10 +42,8 @@ using namespace dxbc_vitreo_ext;
 
 namespace {
 
-constexpr u32 kScopeSubgroup = 3;
 // GroupOperation (SPIR-V 1.6 3.28).
 constexpr u32 kGroupReduce = 0;
-constexpr u32 kGroupExclusiveScan = 2;
 
 u32 immediate_bits(const Sm4Operand& operand) {
     u32 bits = 0;

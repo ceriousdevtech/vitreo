@@ -13,11 +13,10 @@ namespace vitreo::graphics::dxbc_spirv_detail {
 //
 // Records are `num_regs` consecutive vec4 slots in signature order, which is
 // the layout the host fills for the input side and a later stream-out consumer
-// reads on the output side. See .docs/design-geometry-shader-emulation.md.
-// One storage buffer in descriptor set 4. Shared by the geometry expansion and
-// by the pass-A vertex capture, which writes the buffer the expansion reads --
-// so the two must agree on binding, stride and element type, and there is one
-// place that says what they are.
+// reads on the output side. One storage buffer in descriptor set 4. Shared by
+// the geometry expansion and by the pass-A vertex capture, which writes the
+// buffer the expansion reads -- so the two must agree on binding, stride and
+// element type, and there is one place that says what they are.
 u32 DxbcTranslator::declare_expansion_buffer(u32 element_type, u32 stride,
                                              const char* name, u32 binding,
                                              bool read_only) {
@@ -50,12 +49,11 @@ bool DxbcTranslator::emit_geometry_expansion_buffers() {
 
     m_gs_in_var = storage_buffer_of(m_type_vec4, 16u, "vitreo_gs_in", 0u,
                                     /*read_only=*/true);
-    // ---- WS5 begin ----
     if (gs_as_mesh()) {
         // The records and counts live in threadgroup memory for the mesh
-        // epilogue (WS5 D2/D4): invocation k of the group owns vertex slots
-        // [k * capacity, (k + 1) * capacity), as it owns a region of
-        // vitreo_gs_out in the compute lowering.
+        // epilogue: invocation k of the group owns vertex slots [k *
+        // capacity, (k + 1) * capacity), as it owns a region of vitreo_gs_out
+        // in the compute lowering.
         const u32 capacity = gs_vertices_per_invocation(
             m_gs_output_topology, m_gs_max_output_vertices);
         const u32 registers = static_cast<u32>(m_gs_emit_registers.size());
@@ -91,7 +89,6 @@ bool DxbcTranslator::emit_geometry_expansion_buffers() {
         m_gs_out_var = storage_buffer_of(m_type_vec4, 16u, "vitreo_gs_out",
                                          1u, /*read_only=*/false);
     }
-    // ---- WS5 end ----
     m_gs_counter_var = storage_buffer_of(m_type_uint, 4u, "vitreo_gs_counter",
                                          2u, /*read_only=*/false);
     // The guest's index buffer, read as 32-bit words. The host binds a
@@ -162,51 +159,142 @@ bool DxbcTranslator::emit_geometry_input_prologue() {
         return fail("geometry emulation: no dispatch thread id to derive the "
                     "primitive index from");
     }
-    // ---- WS5 begin ----
     if (gs_as_mesh()) {
         // main placed the invocation (payload base + group + thread) here.
         m_gs_invocation_index =
             m_builder.emit_load(m_type_uint, m_gs_mesh_invocation_var);
     } else {
-    // ---- WS5 end ----
     const u32 thread_id =
         m_builder.emit_load(m_type_uvec3, m_dispatch_thread_id);
     m_gs_invocation_index =
         m_builder.emit_composite_extract(m_type_uint, thread_id, {0u});
-    // ---- WS5 begin ----
     }
-    // ---- WS5 end ----
     if (hs_as_compute()) {
-        m_gs_primitive_index = m_gs_invocation_index;
-        // Control words 8-10 (an indirect draw's patches, counted by the GPU
-        // resolve): [8] flags, bit 0: patches past [9] return (the dispatch
-        // is sized for the most there can be), bit 1: SV_PrimitiveID is the
-        // patch modulo [10], the patches per draw instance (D3D11.3 8.17,
-        // 11.7.9.1).
-        const u32 member0 = m_builder.emit_constant_int(m_type_uint, 0u);
-        const u32 uint_ptr0 = m_builder.emit_type_pointer(
-            SpvStorageClass::StorageBuffer, m_type_uint);
-        const auto control_word = [&](u32 index) {
-            return m_builder.emit_load(
-                m_type_uint,
-                m_builder.emit_access_chain(
-                    uint_ptr0, m_gs_counter_var,
-                    {member0, m_builder.emit_constant_int(m_type_uint, index)}));
-        };
-        const auto flag_set = [&](u32 flags, u32 bit) {
-            return m_builder.emit_integer_compare(
-                SpvOp::OpINotEqual, m_type_bool,
-                m_builder.emit_bitwise_and(
-                    m_type_uint, flags,
-                    m_builder.emit_constant_int(m_type_uint, bit)),
-                m_builder.emit_constant_int(m_type_uint, 0u));
-        };
-        const u32 flags = control_word(kHullControlFlags);
-        const u32 beyond = m_builder.emit_logical(
-            SpvOp::OpLogicalAnd, m_type_bool, flag_set(flags, 1u),
+        emit_hull_prologue_controls();
+    } else {
+        emit_geometry_prologue_controls();
+    }
+
+    return emit_geometry_input_fill();
+}
+
+void DxbcTranslator::emit_hull_prologue_controls() {
+    m_gs_primitive_index = m_gs_invocation_index;
+    // Control words 8-10 (an indirect draw's patches, counted by the GPU
+    // resolve): [8] flags, bit 0: patches past [9] return (the dispatch
+    // is sized for the most there can be), bit 1: SV_PrimitiveID is the
+    // patch modulo [10], the patches per draw instance (D3D11.3 8.17,
+    // 11.7.9.1).
+    const u32 member0 = m_builder.emit_constant_int(m_type_uint, 0u);
+    const u32 uint_ptr0 = m_builder.emit_type_pointer(
+        SpvStorageClass::StorageBuffer, m_type_uint);
+    const auto control_word = [&](u32 index) {
+        return m_builder.emit_load(
+            m_type_uint,
+            m_builder.emit_access_chain(
+                uint_ptr0, m_gs_counter_var,
+                {member0, m_builder.emit_constant_int(m_type_uint, index)}));
+    };
+    const auto flag_set = [&](u32 flags, u32 bit) {
+        return m_builder.emit_integer_compare(
+            SpvOp::OpINotEqual, m_type_bool,
+            m_builder.emit_bitwise_and(
+                m_type_uint, flags,
+                m_builder.emit_constant_int(m_type_uint, bit)),
+            m_builder.emit_constant_int(m_type_uint, 0u));
+    };
+    const u32 flags = control_word(kHullControlFlags);
+    const u32 beyond = m_builder.emit_logical(
+        SpvOp::OpLogicalAnd, m_type_bool, flag_set(flags, 1u),
+        m_builder.emit_integer_compare(
+            SpvOp::OpUGreaterThanEqual, m_type_bool, m_gs_invocation_index,
+            control_word(kHullControlPatchLimit)));
+    const u32 exit_block = m_builder.allocate_id();
+    const u32 run_block = m_builder.allocate_id();
+    m_builder.emit_selection_merge(run_block);
+    m_builder.emit_branch_conditional(beyond, exit_block, run_block);
+    m_builder.emit_label_id(exit_block);
+    m_builder.emit_return();
+    m_builder.emit_label_id(run_block);
+    const u32 per_instance = control_word(kHullControlPatchesPerInstance);
+    const u32 modulo = m_builder.emit_umod(
+        m_type_uint, m_gs_invocation_index,
+        m_builder.emit_select(
+            m_type_uint,
             m_builder.emit_integer_compare(
-                SpvOp::OpUGreaterThanEqual, m_type_bool, m_gs_invocation_index,
-                control_word(kHullControlPatchLimit)));
+                SpvOp::OpIEqual, m_type_bool, per_instance,
+                m_builder.emit_constant_int(m_type_uint, 0u)),
+            m_builder.emit_constant_int(m_type_uint, 1u), per_instance));
+    m_builder.emit_store(
+        m_gs_primitive_var,
+        m_builder.emit_select(m_type_uint, flag_set(flags, 2u), modulo,
+                              m_gs_primitive_index));
+}
+
+void DxbcTranslator::emit_geometry_prologue_controls() {
+    // One thread per INVOCATION: primitive-major, instance-minor, which is
+    // D3D's output order (by input primitive, then by instance).
+    const u32 member0 = m_builder.emit_constant_int(m_type_uint, 0u);
+    const u32 uint_ptr0 = m_builder.emit_type_pointer(
+        SpvStorageClass::StorageBuffer, m_type_uint);
+    const auto control_word = [&](u32 index) {
+        return m_builder.emit_load(
+            m_type_uint,
+            m_builder.emit_access_chain(
+                uint_ptr0, m_gs_counter_var,
+                {member0, m_builder.emit_constant_int(m_type_uint, index)}));
+    };
+    const auto flag_set = [&](u32 flags, u32 bit) {
+        return m_builder.emit_integer_compare(
+            SpvOp::OpINotEqual, m_type_bool,
+            m_builder.emit_bitwise_and(
+                m_type_uint, flags,
+                m_builder.emit_constant_int(m_type_uint, bit)),
+            m_builder.emit_constant_int(m_type_uint, 0u));
+    };
+    // Control block (host-written, or by the GPU resolve of an indirect
+    // draw): [0] flags, [5] invocation limit (flag 1: a dispatch sized
+    // for the most invocations there can be, when the GPU decides how
+    // many), [6] primitives per draw instance (flag 2: SV_PrimitiveID
+    // restarts with each instance, D3D11.3 8.17), [7] invocation slots
+    // per stream region, [8] word offset of a per-primitive
+    // SV_PrimitiveID table in the index buffer (flag 4: a tessellated
+    // input's primitives carry their patch's id, 11.7.9.1).
+    const u32 flags = control_word(kGsControlFlags);
+    // This invocation's written-vertex counts start at zero, so an
+    // invocation that emits nothing -- or one past the limit, which
+    // stops right after -- leaves no stale count behind for pass C and
+    // the stream-output compaction.
+    const u32 stream_stride = control_word(kGsControlStreamStride);
+    for (u32 stream = 0; stream < 4; ++stream) {
+        if (m_gs_stream_count_vars[stream] == 0) continue;
+        m_builder.emit_store(m_gs_stream_count_vars[stream],
+                             m_builder.emit_constant_int(m_type_uint, 0u));
+        // The mesh lowering's counts are threadgroup memory, zeroed by
+        // main before the body runs.
+        if (gs_as_mesh()) continue;
+        const u32 slot = m_builder.emit_iadd(
+            m_type_uint,
+            m_builder.emit_iadd(
+                m_type_uint,
+                m_builder.emit_imul(
+                    m_type_uint, stream_stride,
+                    m_builder.emit_constant_int(m_type_uint, stream)),
+                m_gs_invocation_index),
+            m_builder.emit_constant_int(m_type_uint,
+                                        kGsInvocationCountBase));
+        m_builder.emit_store(
+            m_builder.emit_access_chain(uint_ptr0, m_gs_counter_var,
+                                        {member0, slot}),
+            m_builder.emit_constant_int(m_type_uint, 0u));
+    }
+    const u32 beyond = m_builder.emit_logical(
+        SpvOp::OpLogicalAnd, m_type_bool, flag_set(flags, 1u),
+        m_builder.emit_integer_compare(
+            SpvOp::OpUGreaterThanEqual, m_type_bool,
+            m_gs_invocation_index,
+            control_word(kGsControlInvocationLimit)));
+    {
         const u32 exit_block = m_builder.allocate_id();
         const u32 run_block = m_builder.allocate_id();
         m_builder.emit_selection_merge(run_block);
@@ -214,128 +302,43 @@ bool DxbcTranslator::emit_geometry_input_prologue() {
         m_builder.emit_label_id(exit_block);
         m_builder.emit_return();
         m_builder.emit_label_id(run_block);
-        const u32 per_instance = control_word(kHullControlPatchesPerInstance);
-        const u32 modulo = m_builder.emit_umod(
-            m_type_uint, m_gs_invocation_index,
-            m_builder.emit_select(
-                m_type_uint,
-                m_builder.emit_integer_compare(
-                    SpvOp::OpIEqual, m_type_bool, per_instance,
-                    m_builder.emit_constant_int(m_type_uint, 0u)),
-                m_builder.emit_constant_int(m_type_uint, 1u), per_instance));
-        m_builder.emit_store(
-            m_gs_primitive_var,
-            m_builder.emit_select(m_type_uint, flag_set(flags, 2u), modulo,
-                                  m_gs_primitive_index));
-    } else {
-        // One thread per INVOCATION: primitive-major, instance-minor, which is
-        // D3D's output order (by input primitive, then by instance).
-        const u32 member0 = m_builder.emit_constant_int(m_type_uint, 0u);
-        const u32 uint_ptr0 = m_builder.emit_type_pointer(
-            SpvStorageClass::StorageBuffer, m_type_uint);
-        const auto control_word = [&](u32 index) {
-            return m_builder.emit_load(
-                m_type_uint,
-                m_builder.emit_access_chain(
-                    uint_ptr0, m_gs_counter_var,
-                    {member0, m_builder.emit_constant_int(m_type_uint, index)}));
-        };
-        const auto flag_set = [&](u32 flags, u32 bit) {
-            return m_builder.emit_integer_compare(
-                SpvOp::OpINotEqual, m_type_bool,
-                m_builder.emit_bitwise_and(
-                    m_type_uint, flags,
-                    m_builder.emit_constant_int(m_type_uint, bit)),
-                m_builder.emit_constant_int(m_type_uint, 0u));
-        };
-        // Control block (host-written, or by the GPU resolve of an indirect
-        // draw): [0] flags, [5] invocation limit (flag 1: a dispatch sized
-        // for the most invocations there can be, when the GPU decides how
-        // many), [6] primitives per draw instance (flag 2: SV_PrimitiveID
-        // restarts with each instance, D3D11.3 8.17), [7] invocation slots
-        // per stream region, [8] word offset of a per-primitive
-        // SV_PrimitiveID table in the index buffer (flag 4: a tessellated
-        // input's primitives carry their patch's id, 11.7.9.1).
-        const u32 flags = control_word(kGsControlFlags);
-        // This invocation's written-vertex counts start at zero, so an
-        // invocation that emits nothing -- or one past the limit, which
-        // stops right after -- leaves no stale count behind for pass C and
-        // the stream-output compaction.
-        const u32 stream_stride = control_word(kGsControlStreamStride);
-        for (u32 stream = 0; stream < 4; ++stream) {
-            if (m_gs_stream_count_vars[stream] == 0) continue;
-            m_builder.emit_store(m_gs_stream_count_vars[stream],
-                                 m_builder.emit_constant_int(m_type_uint, 0u));
-            // ---- WS5 begin ----
-            // The mesh lowering's counts are threadgroup memory, zeroed by
-            // main before the body runs.
-            if (gs_as_mesh()) continue;
-            // ---- WS5 end ----
-            const u32 slot = m_builder.emit_iadd(
-                m_type_uint,
-                m_builder.emit_iadd(
-                    m_type_uint,
-                    m_builder.emit_imul(
-                        m_type_uint, stream_stride,
-                        m_builder.emit_constant_int(m_type_uint, stream)),
-                    m_gs_invocation_index),
-                m_builder.emit_constant_int(m_type_uint,
-                                            kGsInvocationCountBase));
-            m_builder.emit_store(
-                m_builder.emit_access_chain(uint_ptr0, m_gs_counter_var,
-                                            {member0, slot}),
-                m_builder.emit_constant_int(m_type_uint, 0u));
-        }
-        const u32 beyond = m_builder.emit_logical(
-            SpvOp::OpLogicalAnd, m_type_bool, flag_set(flags, 1u),
-            m_builder.emit_integer_compare(
-                SpvOp::OpUGreaterThanEqual, m_type_bool,
-                m_gs_invocation_index,
-                control_word(kGsControlInvocationLimit)));
-        {
-            const u32 exit_block = m_builder.allocate_id();
-            const u32 run_block = m_builder.allocate_id();
-            m_builder.emit_selection_merge(run_block);
-            m_builder.emit_branch_conditional(beyond, exit_block, run_block);
-            m_builder.emit_label_id(exit_block);
-            m_builder.emit_return();
-            m_builder.emit_label_id(run_block);
-        }
-        m_builder.emit_store(m_gs_invocation_var, m_gs_invocation_index);
-        const u32 instances =
-            m_builder.emit_constant_int(m_type_uint, m_gs_instance_count);
-        m_gs_primitive_index =
-            m_builder.emit_udiv(m_type_uint, m_gs_invocation_index, instances);
-        const u32 per_instance =
-            control_word(kGsControlPrimitivesPerInstance);
-        const u32 table_id = m_builder.emit_load(
-            m_type_uint,
-            m_builder.emit_access_chain(
-                uint_ptr0, m_gs_index_var,
-                {member0,
-                 m_builder.emit_iadd(m_type_uint,
-                                     control_word(kGsControlPrimitiveIdTable),
-                                     m_gs_primitive_index)}));
-        const u32 modulo_id = m_builder.emit_umod(
-            m_type_uint, m_gs_primitive_index,
-            m_builder.emit_select(
-                m_type_uint,
-                m_builder.emit_integer_compare(
-                    SpvOp::OpIEqual, m_type_bool, per_instance,
-                    m_builder.emit_constant_int(m_type_uint, 0u)),
-                m_builder.emit_constant_int(m_type_uint, 1u), per_instance));
-        const u32 primitive_id = m_builder.emit_select(
-            m_type_uint, flag_set(flags, 4u), table_id,
-            m_builder.emit_select(m_type_uint, flag_set(flags, 2u), modulo_id,
-                                  m_gs_primitive_index));
-        m_builder.emit_store(m_gs_primitive_var, primitive_id);
-        m_builder.emit_store(
-            m_gs_instance_var,
-            m_builder.emit_umod(m_type_uint, m_gs_invocation_index, instances));
-        m_builder.emit_store(m_gs_emit_total,
-                             m_builder.emit_constant_int(m_type_uint, 0u));
     }
+    m_builder.emit_store(m_gs_invocation_var, m_gs_invocation_index);
+    const u32 instances =
+        m_builder.emit_constant_int(m_type_uint, m_gs_instance_count);
+    m_gs_primitive_index =
+        m_builder.emit_udiv(m_type_uint, m_gs_invocation_index, instances);
+    const u32 per_instance =
+        control_word(kGsControlPrimitivesPerInstance);
+    const u32 table_id = m_builder.emit_load(
+        m_type_uint,
+        m_builder.emit_access_chain(
+            uint_ptr0, m_gs_index_var,
+            {member0,
+             m_builder.emit_iadd(m_type_uint,
+                                 control_word(kGsControlPrimitiveIdTable),
+                                 m_gs_primitive_index)}));
+    const u32 modulo_id = m_builder.emit_umod(
+        m_type_uint, m_gs_primitive_index,
+        m_builder.emit_select(
+            m_type_uint,
+            m_builder.emit_integer_compare(
+                SpvOp::OpIEqual, m_type_bool, per_instance,
+                m_builder.emit_constant_int(m_type_uint, 0u)),
+            m_builder.emit_constant_int(m_type_uint, 1u), per_instance));
+    const u32 primitive_id = m_builder.emit_select(
+        m_type_uint, flag_set(flags, 4u), table_id,
+        m_builder.emit_select(m_type_uint, flag_set(flags, 2u), modulo_id,
+                              m_gs_primitive_index));
+    m_builder.emit_store(m_gs_primitive_var, primitive_id);
+    m_builder.emit_store(
+        m_gs_instance_var,
+        m_builder.emit_umod(m_type_uint, m_gs_invocation_index, instances));
+    m_builder.emit_store(m_gs_emit_total,
+                         m_builder.emit_constant_int(m_type_uint, 0u));
+}
 
+bool DxbcTranslator::emit_geometry_input_fill() {
     const u32 vertices_per_primitive = input_array_width();
     if (m_gs_input_registers.empty()) return true;  // nothing to fill
     // Where each input register lives in the vertex stage's record, and the
@@ -489,8 +492,7 @@ bool DxbcTranslator::emit_geometry_input_prologue() {
     return true;
 }
 
-// ---- WS5 begin ----
-// The entry of a mesh-lowered geometry shader (WS5 D2): place this thread's
+// The entry of a mesh-lowered geometry shader: place this thread's
 // invocation, clear its count, run the translated program (`body`), wait for
 // the whole threadgroup, then hand the scratch to the mesh epilogue that
 // spirv_to_msl's mesh compiler writes for kMeshGsEpilogue.
@@ -535,7 +537,6 @@ bool DxbcTranslator::emit_geometry_mesh_main(u32 body) {
                                   m_gs_mesh_threads, 1u, 1u);
     return true;
 }
-// ---- WS5 end ----
 
 void DxbcTranslator::emit_geometry_cut() {
     // `cut` ends the current strip. Because every primitive is written out
@@ -612,8 +613,8 @@ bool DxbcTranslator::emit_geometry_vertex(bool cut_after, u32 stream) {
     // being the control block's invocation slots per stream region.
     const u32 invocation = m_builder.emit_load(
         m_type_uint,
-        gs_as_mesh() ? m_gs_mesh_local_var : m_gs_invocation_var);  // WS5
-    const u32 invocation_slot = gs_as_mesh() ? invocation :  // WS5
+        gs_as_mesh() ? m_gs_mesh_local_var : m_gs_invocation_var);
+    const u32 invocation_slot = gs_as_mesh() ? invocation :
         m_builder.emit_iadd(
         m_type_uint,
         m_builder.emit_imul(
@@ -631,7 +632,7 @@ bool DxbcTranslator::emit_geometry_vertex(bool cut_after, u32 stream) {
         m_builder.emit_constant_int(m_type_uint, m_gs_invocation_capacity));
     const u32 local_count = m_gs_stream_count_vars[stream];
 
-    // Append one primitive of `count` vertices into THIS invocation's region
+    // Append one primitive of `count` vertices into this invocation's region
     // of gs_out, at the next free slot. Regions are fixed per invocation, so
     // the list pass C draws is in D3D's order (by input primitive, then by
     // instance) whatever order the GPU ran the threads in -- a shared atomic
@@ -669,7 +670,7 @@ bool DxbcTranslator::emit_geometry_vertex(bool cut_after, u32 stream) {
                 const u32 slot = m_builder.emit_iadd(
                     m_type_uint, record_base,
                     m_builder.emit_constant_int(m_type_uint, i));
-                // WS5: the mesh lowering's records are a Workgroup array.
+                // The mesh lowering's records are a Workgroup array.
                 m_builder.emit_store(
                     gs_as_mesh()
                         ? m_builder.emit_access_chain(
@@ -682,7 +683,6 @@ bool DxbcTranslator::emit_geometry_vertex(bool cut_after, u32 stream) {
             }
         }
         m_builder.emit_store(local_count, next);
-        // ---- WS5 begin ----
         if (gs_as_mesh()) {
             m_builder.emit_store(
                 m_builder.emit_access_chain(
@@ -694,7 +694,6 @@ bool DxbcTranslator::emit_geometry_vertex(bool cut_after, u32 stream) {
             m_builder.emit_label_id(done_block);
             return;
         }
-        // ---- WS5 end ----
         m_builder.emit_store(
             m_builder.emit_access_chain(
                 uint_ptr, m_gs_counter_var,

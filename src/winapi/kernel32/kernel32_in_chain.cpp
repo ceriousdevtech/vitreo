@@ -11,7 +11,7 @@
 
 #include <array>
 
-namespace vitreo::winapi::kernel32 {
+namespace vitreo::winapi::inline kernel32 {
 
 namespace {
 
@@ -64,7 +64,18 @@ constexpr std::string_view kEvent =
     "sets or clears the event's state and returns BOOL (GetLastError on "
     "failure); waiters are other threads, the caller never waits";
 
-constexpr std::array<InChainRule, 30> kRules{{
+constexpr std::string_view kSemaphore =
+    "adds to the semaphore's count, returns BOOL (GetLastError on failure) "
+    "and the previous count through a pointer; waiters are other threads, "
+    "the caller never waits";
+constexpr std::string_view kWait =
+    "waits until the object is signaled or the time is up and returns which "
+    "(WAIT_FAILED sets the last error; no raise). Not alertable: Learn gives "
+    "the alertable wait, which runs APCs and completion routines, to "
+    "WaitForSingleObjectEx, which is not in-chain, and the wait dispatches "
+    "no messages";
+
+constexpr std::array<InChainRule, 32> kRules{{
     {"QueryPerformanceCounter", A, kClock},
     {"QueryPerformanceFrequency", A, kClock},
     {"GetTickCount", A, kClock},
@@ -95,6 +106,8 @@ constexpr std::array<InChainRule, 30> kRules{{
     {"SwitchToThread", A, kYield},
     {"SetEvent", A, kEvent},
     {"ResetEvent", A, kEvent},
+    {"ReleaseSemaphore", A, kSemaphore},
+    {"WaitForSingleObject", A, kWait},
 }};
 
 }  // namespace

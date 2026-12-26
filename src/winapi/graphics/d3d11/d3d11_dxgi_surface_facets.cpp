@@ -16,21 +16,21 @@
 #include "graphics/contracts/backend_device.hpp"
 #include "core/memory/guest_memory.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 void D3D11Manager::subresource_surface_method(Marshaler& m, usize slot,
                                               GuestAddr self) {
     // An IDXGIResource1::CreateSubresourceSurface object: its own COM
     // identity and reference count, standing for one subresource.
-    auto surface = m_subresource_surfaces.find(self);
-    const GuestAddr texture_address = surface->second.texture;
-    const u32 subresource = surface->second.subresource;
-    auto texture = m_textures.find(texture_address);
-    if (texture == m_textures.end()) {
+    auto surface = m_subresource_surfaces.find_live(self);
+    const GuestAddr texture_address = surface->texture;
+    const u32 subresource = surface->subresource;
+    auto texture = m_textures.find_live(texture_address);
+    if (texture == nullptr) {
         m.set_return(slot == 1 || slot == 2 ? 0 : d3d11::E_INVALIDARG);
         return;
     }
-    const auto& desc = texture->second.desc;
+    const auto& desc = texture->desc;
     const u32 mip = subresource % std::max(desc.mip_levels, 1u);
     switch (slot) {
     case 0: {
@@ -51,18 +51,19 @@ void D3D11Manager::subresource_surface_method(Marshaler& m, usize slot,
             m.set_return(d3d11::E_NOINTERFACE);
             return;
         }
-        ++surface->second.ref_count;
+        (void)surface->ref_count.retain();
         (void)m.write_ptr(out, self);
         m.set_return(d3d11::S_OK);
         return;
     }
     case 1:
-        m.set_return(++surface->second.ref_count);
+        m.set_return(surface->ref_count.retain());
         return;
     case 2: {
-        const u32 count = --surface->second.ref_count;
+        // A live surface record always counts at least 1 (it is erased at 0).
+        const u32 count = surface->ref_count.release();
         if (count == 0) {
-            m_subresource_surfaces.erase(surface);
+            m_subresource_surfaces.erase(m_subresource_surfaces.key_of(*surface));
             free_object(self);
             (void)release_texture(texture_address);
         }
@@ -70,18 +71,18 @@ void D3D11Manager::subresource_surface_method(Marshaler& m, usize slot,
         return;
     }
     case 3:
-        m.set_return(set_private_data(m, surface->second.private_data));
+        m.set_return(set_private_data(m, surface->private_data));
         return;
     case 4:
         m.set_return(
-            set_private_data_interface(m, surface->second.private_data));
+            set_private_data_interface(m, surface->private_data));
         return;
     case 5:
-        m.set_return(get_private_data(m, surface->second.private_data));
+        m.set_return(get_private_data(m, surface->private_data));
         return;
     case 6:
     case 7:
-        m.set_return(query_interface(m, texture->second.device_owner));
+        m.set_return(query_interface(m, texture->device_owner));
         return;
     case 8: {
         const GuestAddr out = m.arg_ptr(1);
@@ -138,7 +139,7 @@ void D3D11Manager::subresource_surface_method(Marshaler& m, usize slot,
         u32 row_pitch = 0;
         u32 depth_pitch = 0;
         const u32 hr = map_texture(texture_address, subresource, map_type, 0,
-                                   texture->second.device_owner, data,
+                                   texture->device_owner, data,
                                    row_pitch, depth_pitch);
         if (hr == d3d11::S_OK) {
             (void)m_memory.write_u32(rect, row_pitch);
@@ -163,7 +164,7 @@ void D3D11Manager::buffer_surface_method(Marshaler& m, usize slot,
     // ByteWidth x 1 surface of DXGI_FORMAT_UNKNOWN, one sample; Map goes to
     // the buffer (a STAGING buffer maps, a DEFAULT one is E_INVALIDARG);
     // GetParent(IDXGIDevice) is the device; there is no DC.
-    auto buffer = m_buffers.find(buffer_address);
+    auto buffer = m_buffers.find_live(buffer_address);
     switch (slot) {
     case 0:
         m.set_return(resource_query_interface(m, buffer_address));
@@ -175,20 +176,20 @@ void D3D11Manager::buffer_surface_method(Marshaler& m, usize slot,
         m.set_return(release_object(buffer_address));
         return;
     case 3:
-        m.set_return(set_private_data(m, buffer->second.private_data,
+        m.set_return(set_private_data(m, buffer->private_data,
                                       buffer_address));
         return;
     case 4:
         m.set_return(set_private_data_interface(
-            m, buffer->second.private_data, buffer_address));
+            m, buffer->private_data, buffer_address));
         return;
     case 5:
-        m.set_return(get_private_data(m, buffer->second.private_data,
+        m.set_return(get_private_data(m, buffer->private_data,
                                       buffer_address));
         return;
     case 6:  // GetParent
     case 7:  // GetDevice
-        m.set_return(query_interface(m, buffer->second.device_owner));
+        m.set_return(query_interface(m, buffer->device_owner));
         return;
     case 8: {
         const GuestAddr out = m.arg_ptr(1);
@@ -196,7 +197,7 @@ void D3D11Manager::buffer_surface_method(Marshaler& m, usize slot,
             m.set_return(d3d11::E_INVALIDARG);
             return;
         }
-        const std::array<u32, 5> words{buffer->second.desc.byte_width, 1u,
+        const std::array<u32, 5> words{buffer->desc.byte_width, 1u,
                                        0u, 1u, 0u};
         (void)m_memory.write_bytes(
             out, reinterpret_cast<const Byte*>(words.data()), sizeof(words));
@@ -225,7 +226,7 @@ void D3D11Manager::buffer_surface_method(Marshaler& m, usize slot,
         GuestAddr data = 0;
         u32 pitch = 0;
         const u32 hr = map_buffer(buffer_address, 0, map_type, 0,
-                                  buffer->second.device_owner, data, pitch);
+                                  buffer->device_owner, data, pitch);
         if (hr == d3d11::S_OK) {
             (void)m_memory.write_u32(rect, pitch);
             (void)write_pointer(rect + (m_is_64bit ? 8u : 4u), data);
@@ -276,7 +277,7 @@ void D3D11Manager::srv_surface_method(Marshaler& m, usize slot,
     // GetDevice is the device but GetParent(IDXGIDevice) is E_NOINTERFACE;
     // Map is E_INVALIDARG. It answers only IDXGISurface, so the Surface1/2
     // slots are unreachable.
-    auto view = m_shader_resource_views.find(view_address);
+    auto view = m_shader_resource_views.find_live(view_address);
     switch (slot) {
     case 0:
         m.set_return(srv_query_interface(m, view_address));
@@ -288,15 +289,15 @@ void D3D11Manager::srv_surface_method(Marshaler& m, usize slot,
         m.set_return(release_object(view_address));
         return;
     case 3:
-        m.set_return(set_private_data(m, view->second.private_data,
+        m.set_return(set_private_data(m, view->private_data,
                                       view_address));
         return;
     case 4:
         m.set_return(set_private_data_interface(
-            m, view->second.private_data, view_address));
+            m, view->private_data, view_address));
         return;
     case 5:
-        m.set_return(get_private_data(m, view->second.private_data,
+        m.set_return(get_private_data(m, view->private_data,
                                       view_address));
         return;
     case 6: {
@@ -306,7 +307,7 @@ void D3D11Manager::srv_surface_method(Marshaler& m, usize slot,
         return;
     }
     case 7:
-        m.set_return(query_interface(m, view->second.device_owner));
+        m.set_return(query_interface(m, view->device_owner));
         return;
     case 8: {
         const GuestAddr out = m.arg_ptr(1);
@@ -315,14 +316,14 @@ void D3D11Manager::srv_surface_method(Marshaler& m, usize slot,
             return;
         }
         std::array<u32, 5> words{0u, 1u, 0u, 1u, 0u};
-        if (auto texture = m_textures.find(view->second.texture);
-            texture != m_textures.end()) {
-            const auto& d = texture->second.desc;
+        if (auto texture = m_textures.find_live(view->texture);
+            texture != nullptr) {
+            const auto& d = texture->desc;
             words = {d.width, d.height, d.format, d.sample_count,
                      d.sample_quality};
-        } else if (auto buffer = m_buffers.find(view->second.buffer);
-                   buffer != m_buffers.end()) {
-            words[0] = buffer->second.desc.byte_width;
+        } else if (auto buffer = m_buffers.find_live(view->buffer);
+                   buffer != nullptr) {
+            words[0] = buffer->desc.byte_width;
         }
         (void)m_memory.write_bytes(
             out, reinterpret_cast<const Byte*>(words.data()), sizeof(words));
@@ -338,4 +339,4 @@ void D3D11Manager::srv_surface_method(Marshaler& m, usize slot,
     }
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d11

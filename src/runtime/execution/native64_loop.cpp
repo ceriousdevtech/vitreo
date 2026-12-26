@@ -3,24 +3,25 @@
 #if defined(VITREO_ARCH_X86_64)
 
 #include "runtime/execution/native64_loop.hpp"
+#include <pthread.h>
 #include <sys/mman.h>
-#include "winapi/kernel32/synchronization/srw_word.hpp"
+#include "winapi/system/ntdll/sync/srw_word.hpp"
 
 #include "core/cpu/state/cpu_state.hpp"
+#include "core/cpu/state/fx_image.hpp"
 #include "core/cpu/x64/native64.hpp"
-#include "core/cpu/x64/segment_override_rewrite.hpp"
 #include "core/cpu/x64/x64_exception_bridge.hpp"
 #include "core/cpu/x64/x64_guest_thread.hpp"
 #include "core/cpu/x64/x64_segments.hpp"
-#include "core/memory/x64_high_arena.hpp"
 #include "core/memory/guest_memory.hpp"
 #include <vitreo/diagnostics.hpp>
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "runtime/execution/runtime_execution_switches.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -28,8 +29,7 @@
 #include <array>
 #include <cstdio>
 #include <limits>
-#include <mutex>
-#include <set>
+#include <memory>
 #include <string>
 #include <cstdlib>
 #include <cstring>
@@ -45,14 +45,9 @@ using cpu::x64::Native64Exit;
 using cpu::x64::Native64Transfer;
 
 bool g_prepared = false;
-std::mutex g_segment_rewrite_mutex;
-std::set<std::pair<GuestAddr, GuestAddr>> g_segment_rewritten_extents;
-GuestMemory* g_segment_rewrite_memory = nullptr;
-u64 g_segment_rewrite_map_generation = 0;
-u64 g_segment_rewrite_protect_sequence = 0;
-
+bool g_inline_bridge_ready = false;
 void dump_native64_pointer_chain(GuestMemory& memory) noexcept {
-    const char* configured = std::getenv("VITREO_NATIVE64_DUMP_CHAIN");
+    const char* configured = switches::runtime_execution::native64_dump_chain.read_now();
     if (configured == nullptr || *configured == '\0') return;
 
     char* end = nullptr;
@@ -84,7 +79,7 @@ void dump_native64_pointer_chain(GuestMemory& memory) noexcept {
 
 void dump_native64_tls_chain(GuestMemory& memory,
                              const cpu::CpuState& cpu) noexcept {
-    const char* configured = std::getenv("VITREO_NATIVE64_DUMP_TLS_INDEX");
+    const char* configured = switches::runtime_execution::native64_dump_tls_index.read_now();
     if (configured == nullptr || *configured == '\0') return;
     char* end = nullptr;
     const unsigned long parsed = std::strtoul(configured, &end, 0);
@@ -128,7 +123,7 @@ void dump_native64_tls_chain(GuestMemory& memory,
             std::fputc('\n', stderr);
 
             const char* follow_config =
-                std::getenv("VITREO_NATIVE64_DUMP_TLS_FOLLOW_OFFSET");
+                switches::runtime_execution::native64_dump_tls_follow_offset.read_now();
             if (follow_config != nullptr && *follow_config != '\0') {
                 char* follow_end = nullptr;
                 const unsigned long offset =
@@ -158,136 +153,6 @@ void dump_native64_tls_chain(GuestMemory& memory,
         if (next == 0 || next == address) break;
         address = next;
     }
-}
-
-/// Translate newly loaded Win64 code before it can execute natively. Dynamic
-/// DLL loads happen inside API thunks, so this runs both during prepare and at
-/// each host boundary. Exact extents are never scanned twice: a guest GS byte
-/// becomes host FS, and a second pass would otherwise mistake it for guest FS.
-/// Instruction streams inside [begin, end) named by the containing module's
-/// x64 exception directory.
-///
-/// Every function an x64 PE contains is required to carry unwind data, so
-/// .pdata is an authoritative list of instruction boundaries -- the one thing
-/// a linear sweep of .text cannot recover once it desynchronises on embedded
-/// data. Returns false when no module or no exception directory covers the
-/// extent, in which case the caller must fall back to the linear sweep.
-[[nodiscard]] bool pdata_code_ranges(GuestMemory& memory,
-                                     const winapi::ModuleManager* modules,
-                                     GuestAddr begin, GuestAddr end,
-                                     std::vector<cpu::x64::CodeRange>& out) {
-    if (modules == nullptr) return false;
-    const auto at = modules->module_for_address(begin);
-    if (at.info == nullptr || at.info->bitness != 64) return false;
-    if (at.info->exception_rva == 0 || at.info->exception_size < 12) {
-        return false;
-    }
-    const GuestAddr base = at.info->base_address;
-    const GuestAddr table = base + at.info->exception_rva;
-    const u32 entries = at.info->exception_size / 12;
-
-    out.clear();
-    for (u32 i = 0; i < entries; ++i) {
-        const auto fn_begin = memory.read_u32(table + i * 12);
-        const auto fn_end = memory.read_u32(table + i * 12 + 4);
-        if (fn_begin.is_err() || fn_end.is_err()) break;
-        if (fn_end.value() <= fn_begin.value()) continue;
-        const GuestAddr lo = base + fn_begin.value();
-        const GuestAddr hi = base + fn_end.value();
-        if (hi <= begin || lo >= end) continue;
-        const GuestAddr clipped_lo = std::max(lo, begin);
-        const GuestAddr clipped_hi = std::min(hi, end);
-        out.push_back({static_cast<usize>(clipped_lo - begin),
-                       static_cast<usize>(clipped_hi - clipped_lo)});
-    }
-    return !out.empty();
-}
-
-usize rewrite_new_segment_extents(GuestMemory& memory, bool rewrite,
-                                  const winapi::ModuleManager* modules) {
-    std::lock_guard<std::mutex> lock(g_segment_rewrite_mutex);
-    const u64 map_generation = memory.generation();
-    const u64 protect_sequence = memory.protect_sequence();
-    if (g_segment_rewrite_memory != &memory) {
-        g_segment_rewritten_extents.clear();
-        g_segment_rewrite_memory = &memory;
-    } else if (g_segment_rewrite_map_generation == map_generation &&
-               g_segment_rewrite_protect_sequence == protect_sequence) {
-        return 0;
-    }
-
-    usize count = 0;
-    for (const auto& extent : memory.executable_extents()) {
-        if (!g_segment_rewritten_extents.insert(extent).second) continue;
-        if (rewrite && extent.second > extent.first) {
-            const auto size = static_cast<usize>(extent.second - extent.first);
-            std::vector<cpu::x64::CodeRange> ranges;
-            const bool guided = pdata_code_ranges(memory, modules,
-                                                  extent.first, extent.second,
-                                                  ranges);
-            // An extent .pdata does not describe still gets swept linearly,
-            // but its bytes are not a pure instruction stream: the sweep
-            // desynchronises on data and writes over it. That holds for a
-            // module without .pdata AND for guest-generated code: a V8 code
-            // space interleaves Code-object headers, metadata and constant
-            // pools with instructions, and V8 never emits a segment prefix,
-            // so every unrestricted rewrite there corrupted heap data (a CEF
-            // renderer took 7, then access-violated decoding pointers against
-            // its compression cage). Such sweeps are restricted to the TEB
-            // access shape, which still catches each real gs:[small disp]
-            // load a guest JIT emits (CoreCLR's inline TLS access).
-            //
-            // Only Vitreo's own stub code -- the non-module extents inside
-            // the high arenas it owns (x64_high_arena.hpp) -- is genuinely
-            // all instructions, and it carries a segment access that is not
-            // TEB-shaped, so it keeps the unrestricted sweep.
-            const bool module_backed =
-                modules != nullptr &&
-                modules->module_for_address(extent.first).info != nullptr;
-            const u64 arena = ::vitreo::memory::x64_high_arena_base();
-            const bool vitreo_owned =
-                !module_backed && extent.first >= arena &&
-                extent.second <= arena + ::vitreo::memory::kX64HighArenaSpan;
-            const usize rewrote = cpu::x64::rewrite_segment_overrides_in_range(
-                memory, extent.first, size,
-                guided ? ranges.data() : nullptr,
-                guided ? ranges.size() : 0,
-                /*teb_shape_only=*/!guided && !vitreo_owned);
-            count += rewrote;
-            if (std::getenv("VITREO_NATIVE64_TRACE_SEGMENTS") != nullptr) {
-                const auto at = modules != nullptr
-                    ? modules->module_for_address(extent.first)
-                    : winapi::ModuleManager::ModuleAtAddr{};
-                std::fprintf(stderr,
-                             "[native64-seg] %s extent=0x%llx size=0x%zx "
-                             "guided=%d ranges=%zu rewrote=%zu\n",
-                             at.info != nullptr ? at.info->name.c_str()
-                                                : "<no module>",
-                             static_cast<unsigned long long>(extent.first),
-                             size, guided ? 1 : 0, ranges.size(), rewrote);
-            }
-            if (!guided) {
-                // Vitreo-owned regions (the thunk region, guest-generated
-                // code) have no .pdata and are swept linearly, which is what
-                // this path has always done. A *module* landing here means
-                // its data bytes are at risk, so say so once.
-                const auto at = modules != nullptr
-                    ? modules->module_for_address(extent.first)
-                    : winapi::ModuleManager::ModuleAtAddr{};
-                if (at.info != nullptr) {
-                    std::fprintf(stderr,
-                                 "[native64] no .pdata for %s at 0x%llx; "
-                                 "falling back to a linear segment sweep\n",
-                                 at.info->name.c_str(),
-                                 static_cast<unsigned long long>(
-                                     extent.first));
-                }
-            }
-        }
-    }
-    g_segment_rewrite_map_generation = map_generation;
-    g_segment_rewrite_protect_sequence = protect_sequence;
-    return count;
 }
 
 /// Swap a logical return sentinel on the guest stack for a real code address.
@@ -367,57 +232,26 @@ void unpack(const Native64Transfer& t, cpu::CpuState& cpu) {
 /// side may not allocate.
 struct GuestControl {
     volatile bool stop{false};
-    /// Selector reloaded into the FS TEB carrier on every entry. Captured by the thread
-    /// itself, so there is no race with start() publishing it.
-    volatile u32 fs_selector{0};
-    /// TEB the thread actually sees through FS, and the one it should. Entering
-    /// with the wrong FS loads the register file out of low memory and jumps
-    /// to whatever it finds, so it is checked once rather than diagnosed again.
-    volatile u64 teb_seen{0};
-    u64 teb_expected{0};
-    volatile bool fs_bad{false};
-    volatile u64 entered{0};
+    volatile bool setup_failed{false};
+    u64 teb{0};
 };
 
-/// Runs on the FS-carrier thread for its whole life. LIBC-FREE: `enter()` is
-/// assembly plus two plain memory reads, and the hop is atomics.
-///
-/// The thread parks in `guest_request()` between pieces of work, so one guest
-/// thread serves the initial entry, every thunk resume, and every nested
-/// host->guest callback on that thread. Creating a new one per callback would
-/// burn an LDT descriptor each time and lose the guest's stack.
+/// Service guest slices on a dedicated carrier while the host pumps events.
 void guest_driver(GuestHostHop& hop, void* user) {
     auto* ctl = static_cast<GuestControl*>(user);
-
-    u64 teb = 0;
-    __asm__ volatile("movq %%fs:0x30, %0" : "=r"(teb));
-    ctl->teb_seen = teb;
-    u16 sel = 0;
-    __asm__ volatile("movw %%fs, %0" : "=r"(sel));
-    ctl->fs_selector = sel;
-
-    if (teb != ctl->teb_expected) {
-        ctl->fs_bad = true;
-        ctl->stop = true;
-        hop.guest_finish();
-        return;
-    }
-
-    // Liveness handshake: the servicer waits for this before its first entry,
-    // so a thread that died during setup is reported rather than waited on.
+    const u64 host_gs_base = cpu::x64::current_gs_base();
+    ctl->setup_failed = host_gs_base == 0;
     hop.guest_request();
 
-    while (!ctl->stop) {
-        ctl->entered = ctl->entered + 1;
-        (void)cpu::x64::enter(static_cast<u16>(ctl->fs_selector));
+    while (!ctl->stop && !ctl->setup_failed) {
+        ctl->setup_failed =
+            cpu::x64::enter(ctl->teb, host_gs_base) == Native64Exit::SetupFailed;
         hop.guest_request();
     }
     hop.guest_finish();
 }
 
-/// Guest<->host round trips on this process. Every Windows API call on this
-/// backend costs one, because the FS-carrier thread cannot call libc itself.
-/// See VITREO_NATIVE64_HOP_STATS.
+/// Guest-to-host round trips in this process. See VITREO_NATIVE64_HOP_STATS.
 std::atomic<u64> g_hop_round_trips{0};
 
 [[nodiscard]] bool hop_stats_enabled() noexcept {
@@ -437,10 +271,18 @@ struct Native64Thread {
     GuestTebThread guest;
     GuestControl ctl;
     Native64Transfer* xfer{nullptr};
+    u8* fx_image{nullptr};
     u64 teb{0};
     bool handshaken{false};
+    cpu::x64::Native64PhaseWord inline_phase{cpu::x64::Native64Phase::Host};
+    u32 inline_port{0};
+    u64 host_gs_base{0};
 
     ~Native64Thread() {
+        if (inline_port != 0) {
+            cpu::x64::X64ExceptionBridge::unregister_inline_native64_thread(inline_port);
+            return;
+        }
         ctl.stop = true;
         // Release the parked guest thread so it can observe stop and leave.
         hop_release();
@@ -451,6 +293,7 @@ struct Native64Thread {
 };
 
 thread_local Native64Thread* t_native64 = nullptr;
+thread_local std::unique_ptr<Native64Thread> t_inline_native64;
 
 /// The native64 thread serving the calling host thread, created on first use.
 ///
@@ -478,8 +321,29 @@ thread_local Native64Thread* t_native64 = nullptr;
     auto* st = new Native64Thread();
     st->teb = teb;
     st->xfer = Native64Transfer::at(teb_host);
-    st->ctl.teb_expected = teb;
+    st->fx_image = teb_host + cpu::x64::kN64FxSave;
+    st->ctl.teb = teb;
     cpu::x64::publish_gs_hooks(teb_host);
+
+    // Cocoa's main thread remains available to service its normal signal and
+    // event delivery while its paired guest carrier runs.
+    if (g_inline_bridge_ready && !pthread_main_np() &&
+        teb_host == reinterpret_cast<u8*>(teb) && cpu::x64::current_fs() == 0) {
+        st->host_gs_base = cpu::x64::current_gs_base();
+        if (st->host_gs_base != 0) {
+            st->inline_port = cpu::x64::X64ExceptionBridge::register_inline_native64_thread(
+                teb, st->inline_phase);
+            if (st->inline_port != 0) {
+                t_inline_native64.reset(st);
+                t_native64 = st;
+                static std::atomic<bool> reported{false};
+                if (!reported.exchange(true, std::memory_order_relaxed)) {
+                    std::fprintf(stderr, "[native64] inline boundary active on host workers\n");
+                }
+                return st;
+            }
+        }
+    }
 
     if (st->guest.start(teb, &guest_driver, &st->ctl).is_err()) {
         delete st;
@@ -506,6 +370,424 @@ enum class Native64Stop { Sentinel, ProcessExit, ControlTransferred, Unresolved,
     return "unknown";
 }
 
+/// Ring of the most recent thunk calls on this run, kept for the fault
+/// diagnostics (VITREO_NATIVE64_FAULT_RING).
+constexpr usize kFaultHistorySize = 64;
+using Native64FaultHistory =
+    std::array<std::pair<GuestAddr, GuestAddr>, kFaultHistorySize>;
+
+/// First entry on this thread: wait for the carrier's liveness handshake
+/// and confirm it can restore host GS. Returns false with @p stop set when
+/// the thread cannot be entered.
+[[nodiscard]] bool native64_handshake(Native64Thread& st, bool trace,
+                                      Native64Stop& stop) {
+    constexpr u64 kHandshakeTimeoutNs = 5'000'000'000ULL;
+    if (st.guest.hop().host_wait(kHandshakeTimeoutNs) !=
+        GuestHostHop::Wait::Request) {
+        stop = Native64Stop::Wedged;
+        return false;
+    }
+    if (st.ctl.setup_failed) {
+        std::fprintf(stderr, "[native64] could not read the carrier's host GS base\n");
+        stop = Native64Stop::Fatal;
+        return false;
+    }
+    st.handshaken = true;
+    if (trace) {
+        std::fprintf(stderr, "[native64] guest thread live: teb=0x%llx mach=%u\n",
+                     static_cast<unsigned long long>(st.teb), st.guest.mach_port());
+    }
+    return true;
+}
+
+/// One guest<->host round trip: publish the register file and last error,
+/// release the guest, and wait for its next request. Returns false when the
+/// guest thread did not come back with a request.
+[[gnu::always_inline]] inline bool native64_hop_round_trip(cpu::CpuState& cpu,
+                                                          Native64Thread& st) {
+    static_assert(cpu::kFxImageBytes == cpu::x64::kN64FxSaveSize);
+    pack(cpu, *st.xfer);
+    // The stubs save and restore this hardware image. Marshal it through
+    // CpuState so Windows thunks can consume XMM arguments, publish XMM
+    // returns, and use the guest's floating-point control state.
+    cpu::fx_image_save(cpu, st.fx_image, /*wide=*/true, /*xmm_count=*/16);
+    // VITREO_NATIVE64_HOP_STATS: every Windows API call on this backend
+    // costs a round trip to the guest's dedicated FS-carrier thread,
+    // because that thread's GS is swapped and it cannot call libc. The
+    // ARM backend calls the same thunk inline. Counting the trips is the
+    // only way to tell an emulation-cost problem from a latency one.
+    // The guest now services GetLastError/SetLastError out of its own TEB,
+    // so the TEB and the host's thread_local must agree across every
+    // boundary. Only one side runs at a time, so a plain copy is enough.
+    {
+        auto* teb_bytes = reinterpret_cast<u8*>(st.xfer) -
+                          cpu::x64::kN64BlockBegin;
+        std::memcpy(teb_bytes + cpu::x64::kTebLastErrorValue,
+                    &winapi::g_last_error, sizeof(u32));
+    }
+    {
+        const u64 trips =
+            g_hop_round_trips.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (hop_stats_enabled() && (trips % 250000ULL) == 0) {
+            std::fprintf(stderr,
+                         "[native64-hops] pid=%d round_trips=%llu\n",
+                         static_cast<int>(::getpid()),
+                         static_cast<unsigned long long>(trips));
+            std::fflush(stderr);
+        }
+    }
+    if (st.inline_port != 0) {
+        if (cpu::x64::enter_inline(st.teb, st.host_gs_base, st.inline_phase) ==
+            Native64Exit::SetupFailed) {
+            std::fprintf(stderr, "[native64] could not establish inline guest GS boundary\n");
+            return false;
+        }
+    } else {
+        st.guest.hop().host_complete();
+        if (st.guest.hop().host_wait(0) != GuestHostHop::Wait::Request) {
+            return false;
+        }
+        if (st.ctl.setup_failed) {
+            std::fprintf(stderr, "[native64] could not establish carrier guest GS boundary\n");
+            return false;
+        }
+    }
+
+    cpu::fx_image_restore_registers(cpu, st.fx_image, /*wide=*/true,
+                                    /*xmm_count=*/16);
+    {
+        const auto* teb_bytes = reinterpret_cast<const u8*>(st.xfer) -
+                                cpu::x64::kN64BlockBegin;
+        std::memcpy(&winapi::g_last_error,
+                    teb_bytes + cpu::x64::kTebLastErrorValue, sizeof(u32));
+    }
+    return true;
+}
+
+/// VITREO_NATIVE64_FAULT_RING: everything known at a first-chance fault.
+void dump_native64_first_chance_fault(cpu::CpuState& cpu, GuestMemory& memory,
+                                      winapi::ThunkRegistry& thunk_registry,
+                                      winapi::ProcessManager& process_mgr,
+                                      Native64Thread& st,
+                                      const Native64FaultHistory& fault_history,
+                                      usize fault_history_count) {
+    const auto* modules = process_mgr.module_manager();
+    const auto fault_module = modules != nullptr
+        ? modules->module_for_address(cpu.rip)
+        : winapi::ModuleManager::ModuleAtAddr{};
+    std::fprintf(
+        stderr,
+        "[native64-fault] first-chance status=0x%08x "
+        "rip=0x%llx address=0x%llx write=%u "
+        "rax=0x%llx rcx=0x%llx rdx=0x%llx r8=0x%llx "
+        "r9=0x%llx rsp=0x%llx module=%s rva=0x%x\n",
+        static_cast<unsigned>(st.xfer->fault_status),
+        static_cast<unsigned long long>(cpu.rip),
+        static_cast<unsigned long long>(st.xfer->fault_address),
+        static_cast<unsigned>(st.xfer->fault_write),
+        static_cast<unsigned long long>(cpu.gpr.get64(0)),
+        static_cast<unsigned long long>(cpu.gpr.get64(1)),
+        static_cast<unsigned long long>(cpu.gpr.get64(2)),
+        static_cast<unsigned long long>(cpu.gpr.get64(8)),
+        static_cast<unsigned long long>(cpu.gpr.get64(9)),
+        static_cast<unsigned long long>(cpu.gpr.get64(4)),
+        fault_module.info != nullptr
+            ? fault_module.info->path.c_str() : "<none>",
+        fault_module.rva);
+    // The four argument registers alone have repeatedly proved
+    // too narrow: a bogus `this` usually arrives in a
+    // callee-saved register several frames up. Print the whole
+    // file so one repro carries the whole picture.
+    std::fprintf(
+        stderr,
+        "[native64-fault] gpr rbx=0x%llx rsp=0x%llx rbp=0x%llx "
+        "rsi=0x%llx rdi=0x%llx r10=0x%llx r11=0x%llx r12=0x%llx "
+        "r13=0x%llx r14=0x%llx r15=0x%llx\n",
+        static_cast<unsigned long long>(cpu.gpr.get64(3)),
+        static_cast<unsigned long long>(cpu.gpr.get64(4)),
+        static_cast<unsigned long long>(cpu.gpr.get64(5)),
+        static_cast<unsigned long long>(cpu.gpr.get64(6)),
+        static_cast<unsigned long long>(cpu.gpr.get64(7)),
+        static_cast<unsigned long long>(cpu.gpr.get64(10)),
+        static_cast<unsigned long long>(cpu.gpr.get64(11)),
+        static_cast<unsigned long long>(cpu.gpr.get64(12)),
+        static_cast<unsigned long long>(cpu.gpr.get64(13)),
+        static_cast<unsigned long long>(cpu.gpr.get64(14)),
+        static_cast<unsigned long long>(cpu.gpr.get64(15)));
+    // "module=<none>" leaves the three diagnoses that matter
+    // indistinguishable: unmapped, mapped but not executable, or
+    // executable holding the wrong bytes. Name the region and
+    // show what is actually there.
+    {
+        const auto fault_at =
+            static_cast<GuestAddr>(st.xfer->fault_address);
+        GuestAddr region_base = 0;
+        usize region_size = 0;
+        MemoryProtection region_prot{};
+        if (memory.query_region(fault_at, region_base, region_size,
+                                region_prot)) {
+            std::fprintf(
+                stderr,
+                "[native64-fault] region base=0x%llx size=0x%zx "
+                "prot=0x%x exec=%d\n",
+                static_cast<unsigned long long>(region_base),
+                region_size,
+                static_cast<unsigned>(region_prot),
+                memory.has_protection(fault_at, 1,
+                                      MemoryProtection::Execute)
+                    ? 1 : 0);
+            std::fprintf(stderr, "[native64-fault] bytes @0x%llx:",
+                         static_cast<unsigned long long>(fault_at));
+            for (usize i = 0; i < 16; ++i) {
+                const auto b = memory.read_u8(fault_at + i);
+                if (b.is_err()) { std::fprintf(stderr, " ??"); break; }
+                std::fprintf(stderr, " %02x",
+                             static_cast<unsigned>(b.value()));
+            }
+            std::fprintf(stderr, "\n");
+        } else {
+            std::fprintf(stderr,
+                         "[native64-fault] region: UNMAPPED "
+                         "(next mapped base=0x%llx)\n",
+                         static_cast<unsigned long long>(
+                             memory.next_region_base(fault_at)));
+        }
+    }
+    dump_native64_pointer_chain(memory);
+    dump_native64_tls_chain(memory, cpu);
+    for (usize offset = 0; offset < 16; ++offset) {
+        const auto value = memory.read_u64(
+            static_cast<GuestAddr>(cpu.gpr.get64(4)) +
+            offset * sizeof(u64));
+        if (value.is_err()) break;
+        const auto frame_module = modules != nullptr
+            ? modules->module_for_address(value.value())
+            : winapi::ModuleManager::ModuleAtAddr{};
+        std::fprintf(
+            stderr,
+            "[native64-fault] frame[+0x%zx]=0x%llx "
+            "module=%s rva=0x%x\n",
+            offset * sizeof(u64),
+            static_cast<unsigned long long>(value.value()),
+            frame_module.info != nullptr
+                ? frame_module.info->path.c_str() : "<none>",
+        frame_module.rva);
+    }
+    const usize retained =
+        std::min(fault_history_count, kFaultHistorySize);
+    const usize first = fault_history_count - retained;
+    std::fprintf(stderr,
+                 "[native64-fault] teb=0x%llx retained_thunks=%zu\n",
+                 static_cast<unsigned long long>(
+                     cpu.seg.gs_desc.base),
+                 retained);
+    for (usize index = first; index < fault_history_count;
+         ++index) {
+        const auto [thunk, caller] =
+            fault_history[index % kFaultHistorySize];
+        std::fprintf(
+            stderr, "[native64-fault] prior-thunk[-%zu] "
+            "0x%llx caller=0x%llx %s\n",
+            fault_history_count - index,
+            static_cast<unsigned long long>(thunk),
+            static_cast<unsigned long long>(caller),
+            thunk_registry.resolve_name(thunk).c_str());
+    }
+}
+
+/// VITREO_NATIVE64_FAULT_RING: the guest state at a fault no handler took.
+void dump_native64_unhandled_fault(cpu::CpuState& cpu, GuestMemory& memory,
+                                   winapi::ThunkRegistry& thunk_registry,
+                                   winapi::ProcessManager& process_mgr,
+                                   const Native64FaultHistory& fault_history,
+                                   usize fault_history_count) {
+    GuestAddr region_base = 0;
+    usize region_size = 0;
+    MemoryProtection region_protection =
+        MemoryProtection::None;
+    const bool has_region = memory.query_region(
+        cpu.rip, region_base, region_size,
+        region_protection);
+    const auto* modules = process_mgr.module_manager();
+    const auto module = modules != nullptr
+        ? modules->module_for_address(cpu.rip)
+        : winapi::ModuleManager::ModuleAtAddr{};
+    std::fprintf(
+        stderr,
+        "[native64-fault] rip=0x%llx rsp=0x%llx "
+        "rax=0x%llx rcx=0x%llx rdx=0x%llx r8=0x%llx "
+        "r9=0x%llx\n",
+        static_cast<unsigned long long>(cpu.rip),
+        static_cast<unsigned long long>(cpu.gpr.get64(4)),
+        static_cast<unsigned long long>(cpu.gpr.get64(0)),
+        static_cast<unsigned long long>(cpu.gpr.get64(1)),
+        static_cast<unsigned long long>(cpu.gpr.get64(2)),
+        static_cast<unsigned long long>(cpu.gpr.get64(8)),
+        static_cast<unsigned long long>(cpu.gpr.get64(9)));
+    std::fprintf(
+        stderr,
+        "[native64-fault] rbx=0x%llx rbp=0x%llx "
+        "rsi=0x%llx rdi=0x%llx r12=0x%llx r13=0x%llx "
+        "r14=0x%llx r15=0x%llx\n",
+        static_cast<unsigned long long>(cpu.gpr.get64(3)),
+        static_cast<unsigned long long>(cpu.gpr.get64(5)),
+        static_cast<unsigned long long>(cpu.gpr.get64(6)),
+        static_cast<unsigned long long>(cpu.gpr.get64(7)),
+        static_cast<unsigned long long>(cpu.gpr.get64(12)),
+        static_cast<unsigned long long>(cpu.gpr.get64(13)),
+        static_cast<unsigned long long>(cpu.gpr.get64(14)),
+        static_cast<unsigned long long>(cpu.gpr.get64(15)));
+    std::fprintf(
+        stderr,
+        "[native64-fault] region=%s base=0x%llx size=0x%zx "
+        "prot=0x%x module=%s rva=0x%x\n",
+        has_region ? "mapped" : "unmapped",
+        static_cast<unsigned long long>(region_base),
+        region_size,
+        static_cast<unsigned>(region_protection),
+        module.info != nullptr ? module.info->path.c_str()
+                               : "<none>",
+        module.rva);
+    std::fprintf(stderr, "[native64-fault] bytes:");
+    for (usize offset = 0; offset < 16; ++offset) {
+        const auto byte = memory.read_u8(cpu.rip + offset);
+        if (byte.is_err()) break;
+        std::fprintf(stderr, " %02x",
+                     static_cast<unsigned>(byte.value()));
+    }
+    std::fputc('\n', stderr);
+    const usize retained =
+        std::min(fault_history_count, kFaultHistorySize);
+    const usize first = fault_history_count - retained;
+    for (usize offset = 0; offset < 12; ++offset) {
+        const GuestAddr address =
+            static_cast<GuestAddr>(cpu.gpr.get64(4)) +
+            offset * sizeof(u64);
+        const auto value = memory.read_u64(address);
+        if (value.is_err()) break;
+        std::fprintf(
+            stderr,
+            "[native64-fault] stack[+0x%zx]=0x%llx\n",
+            offset * sizeof(u64),
+            static_cast<unsigned long long>(value.value()));
+    }
+    for (usize index = first; index < fault_history_count;
+         ++index) {
+        const auto [thunk, caller] =
+            fault_history[index % kFaultHistorySize];
+        std::fprintf(
+            stderr, "[native64-fault] thunk[-%zu] "
+            "0x%llx caller=0x%llx %s\n",
+            fault_history_count - index,
+            static_cast<unsigned long long>(thunk),
+            static_cast<unsigned long long>(caller),
+            thunk_registry.resolve_name(thunk).c_str());
+    }
+}
+
+/// A guest fault exit. Returns true when the guest resumes, false with
+/// @p stop set when the run ends.
+[[nodiscard]] bool handle_native64_fault(cpu::CpuState& cpu, GuestMemory& memory,
+                                         winapi::ThunkRegistry& thunk_registry,
+                                         winapi::ProcessManager& process_mgr,
+                                         Native64Thread& st,
+                                         const Native64FaultHistory& fault_history,
+                                         usize fault_history_count,
+                                         bool fault_history_enabled,
+                                         Native64Stop& stop) {
+    if (fault_history_enabled) {
+        dump_native64_first_chance_fault(cpu, memory, thunk_registry,
+                                         process_mgr, st, fault_history,
+                                         fault_history_count);
+    }
+    // Same dispatch the interpreter runs, so a guest's __try/__except
+    // and vectored handlers behave identically on both backends.
+    if (!dispatch_guest_fault_native(
+            cpu, memory, thunk_registry, process_mgr,
+            static_cast<u32>(st.xfer->fault_status),
+            st.xfer->fault_address,
+            st.xfer->fault_write != 0)) {
+        if (fault_history_enabled) {
+            dump_native64_unhandled_fault(cpu, memory, thunk_registry,
+                                          process_mgr, fault_history,
+                                          fault_history_count);
+        }
+        // An unhandled exception ends the process, so this is the
+        // last chance to see what the guest was doing. The ring is
+        // opt-in (VITREO_HOSTCALL_RING) and says nothing otherwise.
+        vitreo::diagnostics::dump_hostcalls(
+            "native64-unhandled-exception");
+        std::fprintf(stderr,
+                     "[native64] unhandled guest exception 0x%08x at "
+                     "0x%llx (fault addr 0x%llx)\n",
+                     static_cast<unsigned>(st.xfer->fault_status),
+                     static_cast<unsigned long long>(cpu.rip),
+                     static_cast<unsigned long long>(
+                         st.xfer->fault_address));
+        stop = Native64Stop::Unhandled;
+        return false;
+    }
+    if (process_mgr.has_exited()) {
+        stop = Native64Stop::ProcessExit;
+        return false;
+    }
+    return true;
+}
+
+/// Trace line for one dispatched thunk: its arguments, result and the
+/// callee-saved registers it must have preserved.
+void trace_native64_thunk_result(const std::string& traced_name, u64 arg0,
+                                 u64 arg2, u64 arg3, cpu::CpuState& cpu,
+                                 u64 traced_caller, u64 traced_rbx,
+                                 u64 traced_rdi) {
+    std::fprintf(stderr,
+                 "[native64]   %s(0x%llx, 0x%llx, 0x%llx) -> 0x%llx "
+                 "resume=0x%llx caller=0x%llx teb=0x%llx "
+                 "rbx=0x%llx->0x%llx rdi=0x%llx->0x%llx\n",
+                 traced_name.c_str(),
+                 static_cast<unsigned long long>(arg0),
+                 static_cast<unsigned long long>(arg2),
+                 static_cast<unsigned long long>(arg3),
+                 static_cast<unsigned long long>(cpu.gpr.get64(0)),
+                 static_cast<unsigned long long>(cpu.rip),
+                 static_cast<unsigned long long>(traced_caller),
+                 static_cast<unsigned long long>(cpu.seg.gs_desc.base),
+                 static_cast<unsigned long long>(traced_rbx),
+                 static_cast<unsigned long long>(cpu.gpr.get64(3)),
+                 static_cast<unsigned long long>(traced_rdi),
+                 static_cast<unsigned long long>(cpu.gpr.get64(7)));
+}
+
+/// A thunk returned with an exception pending (RaiseException). Returns true
+/// when the guest resumes where the handler chose, false with @p stop set.
+[[nodiscard]] bool dispatch_native64_pending_raise(
+    cpu::CpuState& cpu, GuestMemory& memory,
+    winapi::ThunkRegistry& thunk_registry,
+    winapi::ProcessManager& process_mgr, Native64Stop& stop) {
+    const u32 raise_code = cpu.pending_raise.code;
+    if (!dispatch_pending_raise_native(cpu, memory, thunk_registry,
+                                       process_mgr)) {
+        if (process_mgr.has_exited()) {
+            stop = Native64Stop::ProcessExit;
+            return false;
+        }
+        vitreo::diagnostics::dump_hostcalls(
+            "native64-unhandled-raise");
+        std::fprintf(stderr,
+                     "[native64] unhandled raised exception 0x%08x "
+                     "(return 0x%llx)\n",
+                     raise_code,
+                     static_cast<unsigned long long>(cpu.rip));
+        stop = Native64Stop::Unhandled;
+        return false;
+    }
+    if (process_mgr.has_exited()) {
+        stop = Native64Stop::ProcessExit;
+        return false;
+    }
+    return true;
+}
+
 /// Drive the guest until it reaches @p sentinel, the process exits, or a thunk
 /// cannot be dispatched.
 ///
@@ -519,103 +801,49 @@ enum class Native64Stop { Sentinel, ProcessExit, ControlTransferred, Unresolved,
                                      u64 sentinel,
                                      EventPumpCallback event_pump,
                                      u64* thunks_out,
-                                     bool trace) {
+                                     bool trace,
+                                     int callback_level = -1) {
     winapi::Marshaler marshaler(memory);
     marshaler.attach_cpu(cpu);
     auto suspend_guard = winapi::ThreadSuspendRegistry::instance().publish(
         winapi::ThreadManager::get_current_thread_id_static(), &cpu);
-    constexpr usize kFaultHistorySize = 64;
     std::array<std::pair<GuestAddr, GuestAddr>, kFaultHistorySize>
         fault_history{};
     usize fault_history_count = 0;
-    const bool fault_history_enabled =
-        std::getenv("VITREO_NATIVE64_FAULT_RING") != nullptr;
-    const char* trace_thunk_filter =
-        std::getenv("VITREO_NATIVE64_TRACE_THUNK");
-    const char* trace_after_filter =
-        std::getenv("VITREO_NATIVE64_TRACE_AFTER_THUNK");
-    const u32 trace_after_count = [] {
+    static const bool fault_history_enabled =
+        switches::runtime_execution::native64_fault_ring.enabled();
+    static const char* const trace_thunk_filter =
+        switches::runtime_execution::native64_trace_thunk.c_str();
+    static const char* const trace_after_filter =
+        switches::runtime_execution::native64_trace_after_thunk.c_str();
+    static const u32 trace_after_count = [] {
         const char* configured =
-            std::getenv("VITREO_NATIVE64_TRACE_AFTER_COUNT");
+            switches::runtime_execution::native64_trace_after_count.c_str();
         if (configured == nullptr || *configured == '\0') return 32u;
         const unsigned long parsed = std::strtoul(configured, nullptr, 0);
         return static_cast<u32>(std::min(parsed, 1024ul));
     }();
     u32 trace_after_remaining = 0;
 
-    constexpr u64 kHandshakeTimeoutNs = 5'000'000'000ULL;
     if (!st.handshaken) {
-        if (st.guest.hop().host_wait(kHandshakeTimeoutNs) !=
-            GuestHostHop::Wait::Request) {
-            return Native64Stop::Wedged;
-        }
-        if (st.ctl.fs_bad) {
-            std::fprintf(stderr,
-                         "[native64] guest FS carrier wrong: reads TEB 0x%llx, "
-                         "expected 0x%llx\n",
-                         static_cast<unsigned long long>(st.ctl.teb_seen),
-                         static_cast<unsigned long long>(st.ctl.teb_expected));
-            return Native64Stop::Fatal;
-        }
+        Native64Stop stop{};
+        if (st.inline_port == 0 && !native64_handshake(st, trace, stop)) return stop;
+        // Start with the Win64 control words published in the TEB, before
+        // the first software-to-hardware transfer overwrites the image.
+        cpu::fx_image_restore_registers(cpu, st.fx_image, /*wide=*/true,
+                                        /*xmm_count=*/16);
         st.handshaken = true;
-        if (trace) {
-            std::fprintf(stderr,
-                         "[native64] guest thread live: teb=0x%llx fs=0x%04x "
-                         "mach=%u\n",
-                         static_cast<unsigned long long>(st.ctl.teb_seen),
-                         static_cast<unsigned>(st.ctl.fs_selector),
-                         st.guest.mach_port());
-        }
     }
-
-    // Translate any newly executable guest code BEFORE entering it. A DLL's
-    // DllMain / TLS callbacks run in a nested run_until started from inside
-    // LoadLibrary, before the post-dispatch rewrite below has seen the new
-    // mapping; MSVCP140's DllMain reads gs:[0x30] before its first API call
-    // and took an access violation on host GS. A no-op when nothing changed.
-    (void)rewrite_new_segment_extents(memory, true, process_mgr.module_manager());
 
     substitute_return_sentinel(memory, cpu, sentinel);
 
     u64 pumps = 0;
     for (;;) {
-        pack(cpu, *st.xfer);
-        // VITREO_NATIVE64_HOP_STATS: every Windows API call on this backend
-        // costs a round trip to the guest's dedicated FS-carrier thread,
-        // because that thread's GS is swapped and it cannot call libc. The
-        // ARM backend calls the same thunk inline. Counting the trips is the
-        // only way to tell an emulation-cost problem from a latency one.
-        // The guest now services GetLastError/SetLastError out of its own TEB,
-        // so the TEB and the host's thread_local must agree across every
-        // boundary. Only one side runs at a time, so a plain copy is enough.
-        {
-            auto* teb_bytes = reinterpret_cast<u8*>(st.xfer) -
-                              cpu::x64::kN64BlockBegin;
-            std::memcpy(teb_bytes + cpu::x64::kTebLastErrorValue,
-                        &winapi::g_last_error, sizeof(u32));
+        if (callback_level >= 0 && callback_level_being_left(callback_level)) {
+            return Native64Stop::ControlTransferred;
         }
-        {
-            const u64 trips =
-                g_hop_round_trips.fetch_add(1, std::memory_order_relaxed) + 1;
-            if (hop_stats_enabled() && (trips % 250000ULL) == 0) {
-                std::fprintf(stderr,
-                             "[native64-hops] pid=%d round_trips=%llu\n",
-                             static_cast<int>(::getpid()),
-                             static_cast<unsigned long long>(trips));
-                std::fflush(stderr);
-            }
-        }
-        st.guest.hop().host_complete();     // release the guest
-
-        if (st.guest.hop().host_wait(0) != GuestHostHop::Wait::Request) {
+        if (!native64_hop_round_trip(cpu, st)) {
             return Native64Stop::Wedged;
-        }
-
-        {
-            const auto* teb_bytes = reinterpret_cast<const u8*>(st.xfer) -
-                                    cpu::x64::kN64BlockBegin;
-            std::memcpy(&winapi::g_last_error,
-                        teb_bytes + cpu::x64::kTebLastErrorValue, sizeof(u32));
         }
 
         const auto why = static_cast<Native64Exit>(st.xfer->reason);
@@ -635,236 +863,12 @@ enum class Native64Stop { Sentinel, ProcessExit, ControlTransferred, Unresolved,
             return Native64Stop::Sentinel;
         }
         if (why == Native64Exit::Fault) {
-            if (fault_history_enabled) {
-                const auto* modules = process_mgr.module_manager();
-                const auto fault_module = modules != nullptr
-                    ? modules->module_for_address(cpu.rip)
-                    : winapi::ModuleManager::ModuleAtAddr{};
-                std::fprintf(
-                    stderr,
-                    "[native64-fault] first-chance status=0x%08x "
-                    "rip=0x%llx address=0x%llx write=%u "
-                    "rax=0x%llx rcx=0x%llx rdx=0x%llx r8=0x%llx "
-                    "r9=0x%llx rsp=0x%llx module=%s rva=0x%x\n",
-                    static_cast<unsigned>(st.xfer->fault_status),
-                    static_cast<unsigned long long>(cpu.rip),
-                    static_cast<unsigned long long>(st.xfer->fault_address),
-                    static_cast<unsigned>(st.xfer->fault_write),
-                    static_cast<unsigned long long>(cpu.gpr.get64(0)),
-                    static_cast<unsigned long long>(cpu.gpr.get64(1)),
-                    static_cast<unsigned long long>(cpu.gpr.get64(2)),
-                    static_cast<unsigned long long>(cpu.gpr.get64(8)),
-                    static_cast<unsigned long long>(cpu.gpr.get64(9)),
-                    static_cast<unsigned long long>(cpu.gpr.get64(4)),
-                    fault_module.info != nullptr
-                        ? fault_module.info->path.c_str() : "<none>",
-                    fault_module.rva);
-                // The four argument registers alone have repeatedly proved
-                // too narrow: a bogus `this` usually arrives in a
-                // callee-saved register several frames up. Print the whole
-                // file so one repro carries the whole picture.
-                std::fprintf(
-                    stderr,
-                    "[native64-fault] gpr rbx=0x%llx rsp=0x%llx rbp=0x%llx "
-                    "rsi=0x%llx rdi=0x%llx r10=0x%llx r11=0x%llx r12=0x%llx "
-                    "r13=0x%llx r14=0x%llx r15=0x%llx\n",
-                    static_cast<unsigned long long>(cpu.gpr.get64(3)),
-                    static_cast<unsigned long long>(cpu.gpr.get64(4)),
-                    static_cast<unsigned long long>(cpu.gpr.get64(5)),
-                    static_cast<unsigned long long>(cpu.gpr.get64(6)),
-                    static_cast<unsigned long long>(cpu.gpr.get64(7)),
-                    static_cast<unsigned long long>(cpu.gpr.get64(10)),
-                    static_cast<unsigned long long>(cpu.gpr.get64(11)),
-                    static_cast<unsigned long long>(cpu.gpr.get64(12)),
-                    static_cast<unsigned long long>(cpu.gpr.get64(13)),
-                    static_cast<unsigned long long>(cpu.gpr.get64(14)),
-                    static_cast<unsigned long long>(cpu.gpr.get64(15)));
-                // "module=<none>" leaves the three diagnoses that matter
-                // indistinguishable: unmapped, mapped but not executable, or
-                // executable holding the wrong bytes. Name the region and
-                // show what is actually there.
-                {
-                    const auto fault_at =
-                        static_cast<GuestAddr>(st.xfer->fault_address);
-                    GuestAddr region_base = 0;
-                    usize region_size = 0;
-                    MemoryProtection region_prot{};
-                    if (memory.query_region(fault_at, region_base, region_size,
-                                            region_prot)) {
-                        std::fprintf(
-                            stderr,
-                            "[native64-fault] region base=0x%llx size=0x%zx "
-                            "prot=0x%x exec=%d\n",
-                            static_cast<unsigned long long>(region_base),
-                            region_size,
-                            static_cast<unsigned>(region_prot),
-                            memory.has_protection(fault_at, 1,
-                                                  MemoryProtection::Execute)
-                                ? 1 : 0);
-                        std::fprintf(stderr, "[native64-fault] bytes @0x%llx:",
-                                     static_cast<unsigned long long>(fault_at));
-                        for (usize i = 0; i < 16; ++i) {
-                            const auto b = memory.read_u8(fault_at + i);
-                            if (b.is_err()) { std::fprintf(stderr, " ??"); break; }
-                            std::fprintf(stderr, " %02x",
-                                         static_cast<unsigned>(b.value()));
-                        }
-                        std::fprintf(stderr, "\n");
-                    } else {
-                        std::fprintf(stderr,
-                                     "[native64-fault] region: UNMAPPED "
-                                     "(next mapped base=0x%llx)\n",
-                                     static_cast<unsigned long long>(
-                                         memory.next_region_base(fault_at)));
-                    }
-                }
-                dump_native64_pointer_chain(memory);
-                dump_native64_tls_chain(memory, cpu);
-                for (usize offset = 0; offset < 16; ++offset) {
-                    const auto value = memory.read_u64(
-                        static_cast<GuestAddr>(cpu.gpr.get64(4)) +
-                        offset * sizeof(u64));
-                    if (value.is_err()) break;
-                    const auto frame_module = modules != nullptr
-                        ? modules->module_for_address(value.value())
-                        : winapi::ModuleManager::ModuleAtAddr{};
-                    std::fprintf(
-                        stderr,
-                        "[native64-fault] frame[+0x%zx]=0x%llx "
-                        "module=%s rva=0x%x\n",
-                        offset * sizeof(u64),
-                        static_cast<unsigned long long>(value.value()),
-                        frame_module.info != nullptr
-                            ? frame_module.info->path.c_str() : "<none>",
-                    frame_module.rva);
-                }
-                const usize retained =
-                    std::min(fault_history_count, kFaultHistorySize);
-                const usize first = fault_history_count - retained;
-                std::fprintf(stderr,
-                             "[native64-fault] teb=0x%llx retained_thunks=%zu\n",
-                             static_cast<unsigned long long>(
-                                 cpu.seg.gs_desc.base),
-                             retained);
-                for (usize index = first; index < fault_history_count;
-                     ++index) {
-                    const auto [thunk, caller] =
-                        fault_history[index % kFaultHistorySize];
-                    std::fprintf(
-                        stderr, "[native64-fault] prior-thunk[-%zu] "
-                        "0x%llx caller=0x%llx %s\n",
-                        fault_history_count - index,
-                        static_cast<unsigned long long>(thunk),
-                        static_cast<unsigned long long>(caller),
-                        thunk_registry.resolve_name(thunk).c_str());
-                }
+            Native64Stop stop{};
+            if (!handle_native64_fault(cpu, memory, thunk_registry, process_mgr,
+                                       st, fault_history, fault_history_count,
+                                       fault_history_enabled, stop)) {
+                return stop;
             }
-            // Same dispatch the interpreter runs, so a guest's __try/__except
-            // and vectored handlers behave identically on both backends.
-            if (!dispatch_guest_fault_native(
-                    cpu, memory, thunk_registry, process_mgr,
-                    static_cast<u32>(st.xfer->fault_status),
-                    st.xfer->fault_address,
-                    st.xfer->fault_write != 0)) {
-                if (fault_history_enabled) {
-                    GuestAddr region_base = 0;
-                    usize region_size = 0;
-                    MemoryProtection region_protection =
-                        MemoryProtection::None;
-                    const bool has_region = memory.query_region(
-                        cpu.rip, region_base, region_size,
-                        region_protection);
-                    const auto* modules = process_mgr.module_manager();
-                    const auto module = modules != nullptr
-                        ? modules->module_for_address(cpu.rip)
-                        : winapi::ModuleManager::ModuleAtAddr{};
-                    std::fprintf(
-                        stderr,
-                        "[native64-fault] rip=0x%llx rsp=0x%llx "
-                        "rax=0x%llx rcx=0x%llx rdx=0x%llx r8=0x%llx "
-                        "r9=0x%llx\n",
-                        static_cast<unsigned long long>(cpu.rip),
-                        static_cast<unsigned long long>(cpu.gpr.get64(4)),
-                        static_cast<unsigned long long>(cpu.gpr.get64(0)),
-                        static_cast<unsigned long long>(cpu.gpr.get64(1)),
-                        static_cast<unsigned long long>(cpu.gpr.get64(2)),
-                        static_cast<unsigned long long>(cpu.gpr.get64(8)),
-                        static_cast<unsigned long long>(cpu.gpr.get64(9)));
-                    std::fprintf(
-                        stderr,
-                        "[native64-fault] rbx=0x%llx rbp=0x%llx "
-                        "rsi=0x%llx rdi=0x%llx r12=0x%llx r13=0x%llx "
-                        "r14=0x%llx r15=0x%llx\n",
-                        static_cast<unsigned long long>(cpu.gpr.get64(3)),
-                        static_cast<unsigned long long>(cpu.gpr.get64(5)),
-                        static_cast<unsigned long long>(cpu.gpr.get64(6)),
-                        static_cast<unsigned long long>(cpu.gpr.get64(7)),
-                        static_cast<unsigned long long>(cpu.gpr.get64(12)),
-                        static_cast<unsigned long long>(cpu.gpr.get64(13)),
-                        static_cast<unsigned long long>(cpu.gpr.get64(14)),
-                        static_cast<unsigned long long>(cpu.gpr.get64(15)));
-                    std::fprintf(
-                        stderr,
-                        "[native64-fault] region=%s base=0x%llx size=0x%zx "
-                        "prot=0x%x module=%s rva=0x%x\n",
-                        has_region ? "mapped" : "unmapped",
-                        static_cast<unsigned long long>(region_base),
-                        region_size,
-                        static_cast<unsigned>(region_protection),
-                        module.info != nullptr ? module.info->path.c_str()
-                                               : "<none>",
-                        module.rva);
-                    std::fprintf(stderr, "[native64-fault] bytes:");
-                    for (usize offset = 0; offset < 16; ++offset) {
-                        const auto byte = memory.read_u8(cpu.rip + offset);
-                        if (byte.is_err()) break;
-                        std::fprintf(stderr, " %02x",
-                                     static_cast<unsigned>(byte.value()));
-                    }
-                    std::fputc('\n', stderr);
-                    const usize retained =
-                        std::min(fault_history_count, kFaultHistorySize);
-                    const usize first = fault_history_count - retained;
-                    for (usize offset = 0; offset < 12; ++offset) {
-                        const GuestAddr address =
-                            static_cast<GuestAddr>(cpu.gpr.get64(4)) +
-                            offset * sizeof(u64);
-                        const auto value = memory.read_u64(address);
-                        if (value.is_err()) break;
-                        std::fprintf(
-                            stderr,
-                            "[native64-fault] stack[+0x%zx]=0x%llx\n",
-                            offset * sizeof(u64),
-                            static_cast<unsigned long long>(value.value()));
-                    }
-                    for (usize index = first; index < fault_history_count;
-                         ++index) {
-                        const auto [thunk, caller] =
-                            fault_history[index % kFaultHistorySize];
-                        std::fprintf(
-                            stderr, "[native64-fault] thunk[-%zu] "
-                            "0x%llx caller=0x%llx %s\n",
-                            fault_history_count - index,
-                            static_cast<unsigned long long>(thunk),
-                            static_cast<unsigned long long>(caller),
-                            thunk_registry.resolve_name(thunk).c_str());
-                    }
-                }
-                // An unhandled exception ends the process, so this is the
-                // last chance to see what the guest was doing. The ring is
-                // opt-in (VITREO_HOSTCALL_RING) and says nothing otherwise.
-                vitreo::diagnostics::dump_hostcalls(
-                    "native64-unhandled-exception");
-                std::fprintf(stderr,
-                             "[native64] unhandled guest exception 0x%08x at "
-                             "0x%llx (fault addr 0x%llx)\n",
-                             static_cast<unsigned>(st.xfer->fault_status),
-                             static_cast<unsigned long long>(cpu.rip),
-                             static_cast<unsigned long long>(
-                                 st.xfer->fault_address));
-                return Native64Stop::Unhandled;
-            }
-            if (process_mgr.has_exited()) return Native64Stop::ProcessExit;
             continue;
         }
         if (why != Native64Exit::ThunkCall) {
@@ -915,31 +919,9 @@ enum class Native64Stop { Sentinel, ProcessExit, ControlTransferred, Unresolved,
         const auto d = dispatch_api_thunk_native(
             cpu, memory, thunk_registry, marshaler, suspend_guard);
 
-        const usize translated = rewrite_new_segment_extents(memory, true, process_mgr.module_manager());
-        if (translated != 0 && trace) {
-            std::fprintf(stderr,
-                         "[native64] translated %zu Win64 segment override(s) "
-                         "in newly executable code\n",
-                         translated);
-        }
-
         if (trace || trace_this_thunk) {
-            std::fprintf(stderr,
-                         "[native64]   %s(0x%llx, 0x%llx, 0x%llx) -> 0x%llx "
-                         "resume=0x%llx caller=0x%llx teb=0x%llx "
-                         "rbx=0x%llx->0x%llx rdi=0x%llx->0x%llx\n",
-                         traced_name.c_str(),
-                         static_cast<unsigned long long>(arg0),
-                         static_cast<unsigned long long>(arg2),
-                         static_cast<unsigned long long>(arg3),
-                         static_cast<unsigned long long>(cpu.gpr.get64(0)),
-                         static_cast<unsigned long long>(cpu.rip),
-                         static_cast<unsigned long long>(traced_caller),
-                         static_cast<unsigned long long>(cpu.seg.gs_desc.base),
-                         static_cast<unsigned long long>(traced_rbx),
-                         static_cast<unsigned long long>(cpu.gpr.get64(3)),
-                         static_cast<unsigned long long>(traced_rdi),
-                         static_cast<unsigned long long>(cpu.gpr.get64(7)));
+            trace_native64_thunk_result(traced_name, arg0, arg2, arg3, cpu,
+                                        traced_caller, traced_rbx, traced_rdi);
         }
         if (trace_after_remaining != 0) --trace_after_remaining;
         if (d == NativeThunkDispatch::Unresolved) return Native64Stop::Unresolved;
@@ -950,12 +932,21 @@ enum class Native64Stop { Sentinel, ProcessExit, ControlTransferred, Unresolved,
         // the CRT parks after such a call. Resuming would execute it.
         if (process_mgr.has_exited()) return Native64Stop::ProcessExit;
 
-        // RtlUnwindEx and the other non-local transfer contracts deliberately
-        // leave RIP at the dispatch gateway: their enclosing exception or
-        // callback dispatcher owns the next instruction. Re-entering native
-        // code here would execute the gateway's guard INT3 instead.
+        // Resume transfers within this callback. An unwind can also leave
+        // the level, in which case its enclosing dispatcher takes over.
         if (d == NativeThunkDispatch::ControlTransferred) {
-            return Native64Stop::ControlTransferred;
+            if (callback_level < 0) return Native64Stop::ControlTransferred;
+            switch (continue_control_transfer_native(
+                cpu, memory, thunk_registry, process_mgr, callback_level)) {
+                case NativeTransferAction::Resume:
+                    continue;
+                case NativeTransferAction::LeaveLevel:
+                    return Native64Stop::ControlTransferred;
+                case NativeTransferAction::Exit:
+                    return Native64Stop::ProcessExit;
+                case NativeTransferAction::Unhandled:
+                    return Native64Stop::Unhandled;
+            }
         }
 
         // RaiseException (a C++ throw, the MSVC thread-name exception, ...)
@@ -963,20 +954,11 @@ enum class Native64Stop { Sentinel, ProcessExit, ControlTransferred, Unresolved,
         // resuming there executes the guard INT3. Dispatch it the way the
         // interpreter does, then resume wherever the handler chose.
         if (cpu.pending_raise.active) {
-            const u32 raise_code = cpu.pending_raise.code;
-            if (!dispatch_pending_raise_native(cpu, memory, thunk_registry,
-                                               process_mgr)) {
-                if (process_mgr.has_exited()) return Native64Stop::ProcessExit;
-                vitreo::diagnostics::dump_hostcalls(
-                    "native64-unhandled-raise");
-                std::fprintf(stderr,
-                             "[native64] unhandled raised exception 0x%08x "
-                             "(return 0x%llx)\n",
-                             raise_code,
-                             static_cast<unsigned long long>(cpu.rip));
-                return Native64Stop::Unhandled;
+            Native64Stop stop{};
+            if (!dispatch_native64_pending_raise(cpu, memory, thunk_registry,
+                                                 process_mgr, stop)) {
+                return stop;
             }
-            if (process_mgr.has_exited()) return Native64Stop::ProcessExit;
             continue;
         }
 
@@ -992,7 +974,7 @@ bool native64_wanted() noexcept {
     // contract), because these instructions execute on that CPU. Keep the
     // environment switch as an explicit diagnostic opt-out, but do not make
     // every Win64 process silently fall back to the interpreter by default.
-    return env_flag("VITREO_NATIVE64", true);
+    return switches::runtime_execution::native64.read_now();
 }
 
 bool native64_is_prepared() noexcept { return g_prepared; }
@@ -1012,8 +994,7 @@ void native64_report_hop_stats(const char* when) noexcept {
 std::atomic<const winapi::ThunkRegistry*> g_alias_registry{nullptr};
 
 VoidResult native64_prepare(GuestMemory& memory,
-                            winapi::ThunkRegistry& thunk_registry,
-                            const winapi::ModuleManager* modules) {
+                            winapi::ThunkRegistry& thunk_registry) {
     if (g_prepared) return VoidResult::ok();
 
     const GuestAddr thunk_base = thunk_registry.thunk_base();
@@ -1047,8 +1028,6 @@ VoidResult native64_prepare(GuestMemory& memory,
                 "ntdll.dll", static_cast<u16>(service_id));
             return thunk.is_ok() ? static_cast<u64>(thunk.value()) : 0;
         });
-
-    const usize translated = rewrite_new_segment_extents(memory, true, modules);
 
     (void)memory.protect_region(thunk_base, cpu::x64::kN64ThunkRegionMapSize,
                                 MemoryProtection::ReadWrite);
@@ -1156,11 +1135,7 @@ VoidResult native64_prepare(GuestMemory& memory,
     (void)memory.protect_region(thunk_base, cpu::x64::kN64ThunkRegionMapSize,
                                 MemoryProtection::ReadExecute);
 
-    // The thunk region is Vitreo-owned and deliberately uses host FS. Record
-    // its final executable extent without translating it as guest code.
-    (void)rewrite_new_segment_extents(memory, false, nullptr);
-
-    // Deliberately NO install_guest_crt_accelerators() here, unlike
+    // Deliberately no install_guest_crt_accelerators() here, unlike
     // native32_prepare. The accelerators emit 32-bit x86 and reach the TEB
     // through fs:[0x24]/fs:[0], which is the 32-bit TEB layout; run.cpp gates
     // them on !pe.is_64bit for that reason. Re-applying them here sends the
@@ -1179,11 +1154,14 @@ VoidResult native64_prepare(GuestMemory& memory,
         });
         (void)armed;
     }
+    if (switches::runtime_execution::native64_inline.enabled()) {
+        g_inline_bridge_ready = cpu::x64::X64ExceptionBridge::start().is_ok();
+        if (!g_inline_bridge_ready) {
+            std::fprintf(stderr, "[native64] inline exception bridge unavailable; using carriers\n");
+        }
+    }
     g_prepared = true;
-    std::fprintf(stderr,
-                 "[native64] thunk + sentinel stubs installed "
-                 "(shared, FS-relative); translated %zu guest segment "
-                 "override(s)\n", translated);
+    std::fprintf(stderr, "[native64] guest GS boundary and native thunks ready\n");
     return VoidResult::ok();
 }
 
@@ -1306,10 +1284,10 @@ bool native64_run_until_sentinel(cpu::CpuState& cpu,
         return false;
     }
 
-    const bool trace = env_flag("VITREO_NATIVE64_TRACE", false);
+    static const bool trace = env_flag("VITREO_NATIVE64_TRACE", false);
     const Native64Stop stop =
         run_until(cpu, memory, thunk_registry, process_mgr, *st, sentinel,
-                  nullptr, nullptr, trace);
+                  nullptr, nullptr, trace, innermost_callback_level());
 
     if (stop != Native64Stop::Sentinel) {
         std::fprintf(

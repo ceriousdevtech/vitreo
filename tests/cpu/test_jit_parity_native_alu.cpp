@@ -67,7 +67,7 @@ TEST_F(JitParityTest, NativeAddRm16Imm16Mem) {
 }
 
 TEST_F(JitParityTest, NativeSubRm16R16) {
-    // 66 29 D8 => SUB AX, BX — borrow sets CF
+    // 66 29 D8 => SUB AX, BX -- borrow sets CF
     ScopedEnvVar no_delegate("VITREO_JIT_NO_DELEGATE", "1");
     check_parity({0x66, 0x29, 0xD8}, [](CpuState& cpu) {
         cpu.gpr.set32(EAX, 0xAAAABBBBu);
@@ -114,7 +114,7 @@ TEST_F(JitParityTest, NativeSubRm16Imm16Mem) {
 }
 
 TEST_F(JitParityTest, NativeOrRm16R16) {
-    // 66 09 D8 => OR AX, BX — clears CF/OF
+    // 66 09 D8 => OR AX, BX -- clears CF/OF
     ScopedEnvVar no_delegate("VITREO_JIT_NO_DELEGATE", "1");
     check_parity({0x66, 0x09, 0xD8}, [](CpuState& cpu) {
         cpu.flags.set_cf(true);

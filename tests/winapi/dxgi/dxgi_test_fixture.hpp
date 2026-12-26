@@ -9,6 +9,7 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/graphics/dxgi/dxgi.hpp"
+#include <vitreo/graphics_iids.hpp>
 
 #include <array>
 #include <cstring>
@@ -21,13 +22,7 @@
 // translation units of the suite.
 namespace vitreo::winapi::dxgi_test {
 
-struct Guid {
-    u32 data1;
-    u16 data2;
-    u16 data3;
-    u8 data4[8];
-};
-static_assert(sizeof(Guid) == 16);
+using Guid = vitreo::Guid;
 
 constexpr Guid IID_IDXGIFACTORY1{
     0x770AAE78u, 0xF26Fu, 0x4DBAu,
@@ -35,9 +30,7 @@ constexpr Guid IID_IDXGIFACTORY1{
 constexpr Guid IID_IDXGIFACTORY{
     0x7B7166ECu, 0x21C7u, 0x44AEu,
     {0xB2, 0x1A, 0xC9, 0xAE, 0x32, 0x1A, 0xE3, 0x69}};
-constexpr Guid IID_IDXGIDEVICE{
-    0x54EC77FAu, 0x1377u, 0x44E6u,
-    {0x8C, 0x32, 0x88, 0xFD, 0x5F, 0x44, 0xC8, 0x4C}};
+constexpr Guid IID_IDXGIDEVICE = kIID_IDXGIDevice;
 constexpr Guid IID_IDXGIADAPTER{
     0x2411E7E1u, 0x12ACu, 0x4CCFu,
     {0xBD, 0x14, 0x97, 0x98, 0xE8, 0x53, 0x4D, 0xC0}};

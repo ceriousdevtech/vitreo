@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — fused forward and in-trace (internal) Jcc
+// JIT execution tests -- fused forward and in-trace (internal) Jcc
 
 #include "jit_exec_test_fixture.hpp"
 
@@ -240,8 +240,7 @@ TEST_F(JitExecTest, InternalForwardJccTakenExitsTrace) {
     //
     // The taken edge LEAVES the translation at the target: a 32-bit mid-block
     // forward Jcc compiles to a cold exit, not to the internal B.cond x64
-    // takes. Wiring that edge up for 32-bit was measured and is NEUTRAL --
-    // see jit-refactor/TRACES32.md.
+    // takes. Wiring that edge up for 32-bit was measured and is neutral.
     const u8 code[] = {
         0x83, 0xF8, 0x00,
         0x74, 0x05,

@@ -6,17 +6,18 @@
 /// constants are what both halves need.
 
 #include <vitreo/common.hpp>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 // CompareString does not return the -1/0/+1 a C programmer expects. Its three
-// results are 1, 2 and 3, and 0 means the call failed — so a caller that treats
+// results are 1, 2 and 3, and 0 means the call failed -- so a caller that treats
 // the return as a sign reads "less than" for every successful comparison.
 inline constexpr i32 CSTR_LESS_THAN    = 1;
 inline constexpr i32 CSTR_EQUAL        = 2;
 inline constexpr i32 CSTR_GREATER_THAN = 3;
 
-// CompareString(Ex) dwCmpFlags — Learn stringapiset / winnls.
+// CompareString(Ex) dwCmpFlags -- Learn stringapiset / winnls.
 inline constexpr u32 NORM_IGNORECASE            = 0x00000001;
 inline constexpr u32 NORM_IGNORENONSPACE         = 0x00000002;
 inline constexpr u32 NORM_IGNORESYMBOLS          = 0x00000004;
@@ -35,11 +36,22 @@ inline constexpr u32 kCompareStringValidFlags =
     NORM_LINGUISTIC_CASING;
 
 class LocaleStringManager;
-class Marshaler;
+
+// The sort-path exports that read their own arguments (locale_string.cpp).
+// Each returns the API result with the last error set on failure.
+[[nodiscard]] i32 nls_compare_string_ex(Marshaler& m);        // CompareStringEx
+[[nodiscard]] i32 nls_find_nls_string(Marshaler& m, bool ex); // FindNLSString / FindNLSStringEx
+[[nodiscard]] i32 nls_is_nls_defined_string(Marshaler& m);    // IsNLSDefinedString
+/// lstrcmpA/W (@p ignore_case false) and lstrcmpiA/W.
+[[nodiscard]] i32 nls_lstrcmp(Marshaler& m, bool ansi, bool ignore_case);
 
 // GetThreadUILanguage. The first LANGID from the thread preferred UI list,
 // or the user-default UI language when the thread has not set one.
 [[nodiscard]] u32 thread_ui_language(const LocaleStringManager& mgr);
+
+// SetThreadUILanguage. The LANGID result; LastError is set on success
+// (ERROR_SUCCESS) and on failure.
+[[nodiscard]] u32 set_thread_ui_language(const LocaleStringManager& mgr, u32 langid);
 
 // SetThreadPreferredUILanguages. FALSE means the call failed; LastError is
 // already set (ERROR_INVALID_PARAMETER or ERROR_NOACCESS).
@@ -53,4 +65,4 @@ class Marshaler;
     const LocaleStringManager& mgr, Marshaler& m, u32 flags,
     GuestAddr count_ptr, GuestAddr buffer, GuestAddr cch_ptr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

@@ -21,7 +21,7 @@ namespace vitreo::graphics {
 // the other -- and that aliasing is the contract, not an optimisation (Learn,
 // "Memory aliasing and data inheritance"). A backend heap is that block.
 //
-// Every heap is also exposed as ONE buffer spanning it: a placed buffer is a
+// Every heap is also exposed as one buffer spanning it: a placed buffer is a
 // (heap buffer, offset) window rather than a buffer object of its own, which
 // is exactly the D3D12 model -- a buffer's GPU virtual address is its heap's
 // base plus its offset, and views address it by byte.
@@ -34,12 +34,14 @@ namespace vitreo::graphics {
 struct BackendHeapDesc {
     u64 size{0};
     /// Host-visible, CPU-coherent storage with a stable host_pointer().
-    /// Holds buffers only.
     bool cpu_visible{false};
     /// Only buffers will be placed (D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS, and
     /// every committed buffer's implicit heap): the backend may back it with
     /// a plain buffer rather than a placement heap.
     bool buffers_only{false};
+    /// No shader or copy ever writes the heap: encoders that name it need no
+    /// order between them. Only with cpu_visible and buffers_only.
+    bool gpu_read_only{false};
     /// With cpu_visible: memory someone else owns to build the heap over
     /// (D3D12 OpenExistingHeapFromAddress), not copied and never freed by
     /// the backend; host-page aligned, @c size a whole number of host pages.
@@ -52,7 +54,33 @@ struct BackendHeapDesc {
     /// thread. When create_heap fails it may or may not have run, so the
     /// creator makes it idempotent and calls it itself on failure.
     std::function<void()> external_release;
+    /// Prefer write-combined CPU caching for a CPU-visible placement heap.
+    bool write_combined{false};
+    /// The creator orders every GPU access to this memory itself, with
+    /// GraphicsBackendDevice::ordering_barrier at each of its barriers and
+    /// submissions (D3D12: "the application is responsible for resource
+    /// state transitions and synchronization"). The backend may then drop its
+    /// own hazard tracking of a buffers_only heap's buffer
+    /// (VITREO_METAL_UNTRACKED_HEAPS); a heap that may hold textures stays
+    /// tracked.
+    bool explicit_ordering{false};
+    /// The creator orders every GPU access to this memory with
+    /// GraphicsBackendDevice::stage_barrier (Vulkan: "Synchronization and
+    /// Cache Control"). The backend may drop its own hazard tracking of the
+    /// heap and of everything placed in it, textures included, and orders the
+    /// attachment writes of the encoders it splits a pass into itself.
+    bool stage_ordering{false};
+    /// Resident on the GPU from creation to destruction, so shaders may reach
+    /// it, and any texture placed in it, through addresses and descriptor
+    /// words no draw declares (BackendDescriptorTableDesc::held_by_frontend).
+    bool always_resident{false};
+    /// The creator calls BackendHeap::zero_fill itself, at a point of its
+    /// submission order that no open pass spans: the heap is made while
+    /// another thread records.
+    bool caller_zero_fills{false};
 };
+
+enum class BackendHeapStorage { Private, Shared, SharedWriteCombined };
 
 class BackendHeap {
 public:
@@ -64,8 +92,12 @@ public:
     /// page, not the guest one), stable for the heap's lifetime, and the same
     /// bytes the GPU reads and writes. Null for a GPU-private heap.
     [[nodiscard]] virtual void* host_pointer() const noexcept = 0;
-    /// The whole heap as one buffer. Owned by the heap.
+    /// The whole heap as one buffer. Its wrapper is stable and owned by the
+    /// heap for its lifetime. Native storage is resolved when it is bound.
     [[nodiscard]] virtual BackendBuffer* buffer() noexcept = 0;
+    /// BackendHeapDesc::caller_zero_fills: record the zero fill the creation
+    /// left out. Nothing when it left none out.
+    virtual void zero_fill() {}
 };
 
 /// CPU memory another device or process can open by a global id: the

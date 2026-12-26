@@ -10,7 +10,7 @@
 #include <cmath>
 #include <iterator>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 GlPrimitiveClass gl_primitive_class(u32 mode) noexcept {
     switch (mode) {

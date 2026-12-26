@@ -4,17 +4,17 @@
 ///
 /// `SubmitThreadpoolWork` returns void, so a guest cannot detect a dropped
 /// submission: the callback simply never runs. These tests pin the behaviour
-/// that matters — a submission reaches the callback with the arguments Windows
+/// that matters -- a submission reaches the callback with the arguments Windows
 /// passes, a closed object survives until its callbacks finish, and the calls
 /// that cannot be honoured say so rather than reporting success.
 
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
-#include <winapi/kernel32/thread/threadpool.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
-#include <winapi/kernel32/synchronization/sync.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/thread/threadpool.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
+#include <winapi/system/ntdll/sync/sync.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
@@ -295,7 +295,7 @@ TEST_F(ThreadpoolTest, TrySubmitRejectsBadArgumentsWithoutRunningAnything) {
               0u);
     EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_PARAMETER);
 
-    // CleanupGroup membership is still unimplemented — refuse honestly.
+    // CleanupGroup membership is still unimplemented -- refuse.
     constexpr GuestAddr kEnv = DATA_BASE + 0x500;
     for (u32 i = 0; i < 40; ++i) {
         ASSERT_TRUE(memory.write_u32(kEnv + i * 4, 0).is_ok());

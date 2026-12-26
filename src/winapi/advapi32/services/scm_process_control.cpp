@@ -7,6 +7,7 @@
 
 #include "capsule/vfs/vfs.hpp"
 #include "ipc/process_session.hpp"
+#include "winapi/kernel32/process/materialize_executable.hpp"
 
 #include <cerrno>
 #include <chrono>
@@ -19,12 +20,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-namespace vitreo::winapi {
-
-// kernel32/process/process_ext.cpp: copy a capsule file (generated system
-// images included) to a host temporary executable.
-Result<std::string, capsule::VfsError> materialize_guest_executable(capsule::Vfs& vfs,
-                                                                    const std::string& guest_path);
+namespace vitreo::winapi::inline advapi32 {
 
 using namespace scm_detail;
 using namespace service_constants;
@@ -226,7 +222,7 @@ bool ScmManager::start_service(const std::wstring& name,
             encode_utf16_hex(arg));
     }
     spec.extra_env.push_back("VITREO_SERVICE_NAME=" + to_narrow(name));
-    const std::wstring account = to_lower(
+    const std::wstring account = ascii_to_lower(
         config->object_name.empty() ? std::wstring(L"LocalSystem")
                                     : config->object_name);
     spec.token_context =
@@ -430,7 +426,7 @@ bool ScmManager::control_service(const std::wstring& name, u32 control,
 
         default:
             // Pause/continue and user-defined controls need the guest's
-            // handler, which we cannot reach cross-process. Fail honestly.
+            // handler, which we cannot reach cross-process. Fail.
             VITREO_TRACE("[scm] ControlService '%s' control %u unsupported\n",
                          to_narrow(name).c_str(), control);
             status_out = status;
@@ -439,4 +435,4 @@ bool ScmManager::control_service(const std::wstring& name, u32 control,
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::advapi32

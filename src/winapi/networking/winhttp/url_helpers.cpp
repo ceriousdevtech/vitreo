@@ -10,14 +10,15 @@
 #include "winhttp.hpp"
 #include "url_components.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline winhttp {
 
 #include "http_auth_constants.inc"
 
@@ -48,12 +49,10 @@ struct Parsed {
 
 Span span(usize off, usize len) { return Span{true, off, len}; }
 
-u16 lower(u16 c) { return (c >= 'A' && c <= 'Z') ? static_cast<u16>(c + 32) : c; }
-
 bool equals_ci(const Units& s, usize off, usize len, const char* name) {
     usize i = 0;
     for (; name[i] != 0; ++i) {
-        if (i >= len || lower(s[off + i]) != static_cast<u8>(name[i])) return false;
+        if (i >= len || ascii_lower(s[off + i]) != static_cast<u8>(name[i])) return false;
     }
     return i == len;
 }
@@ -63,7 +62,7 @@ bool is_hex(u16 c) {
 }
 u8 hex_value(u16 c) {
     if (c >= '0' && c <= '9') return static_cast<u8>(c - '0');
-    return static_cast<u8>(lower(c) - 'a' + 10);
+    return static_cast<u8>(ascii_lower(c) - 'a' + 10);
 }
 
 usize find(const Units& s, usize from, usize to, u16 ch) {
@@ -690,7 +689,7 @@ u32 proxy_script_arguments(const std::u16string& url, std::string& script_url,
         Units part(s.begin() + static_cast<std::ptrdiff_t>(off),
                    s.begin() + static_cast<std::ptrdiff_t>(off + len));
         for (usize i = 0; i < part.size(); ++i) append_utf8(part, i, bytes);
-        for (u8 b : bytes) out.push_back(static_cast<char>(lower_case ? lower(b) : b));
+        for (u8 b : bytes) out.push_back(static_cast<char>(lower_case ? ascii_lower(b) : b));
         return out;
     };
     // Measured (http_winhttp_handles_probe, urlhex.pac): the scheme is
@@ -785,4 +784,4 @@ void WinHttpManager::win_http_create_url(Marshaler& m) {
     m.set_return(1);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winhttp

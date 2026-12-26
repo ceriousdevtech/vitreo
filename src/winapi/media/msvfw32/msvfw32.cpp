@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo — msvfw32.dll (Video for Windows ICM)
+// Vitreo -- msvfw32.dll (Video for Windows ICM)
 //
 // ICInfo / ICOpen / ICClose / ICSendMessage:
 // https://learn.microsoft.com/en-us/windows/win32/api/vfw/nf-vfw-icinfo
@@ -9,14 +9,15 @@
 
 #include "msvfw32.hpp"
 #include "capsule/registry/registry.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cstring>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvfw32 {
 
 namespace {
 
@@ -490,7 +491,7 @@ u32 Msvfw32Manager::close(Marshaler& m, u32 hic) {
 }
 
 void Msvfw32Manager::impl_ICClose(Marshaler& m) {
-    // LRESULT ICClose(HIC hic) — ICERR_OK or error
+    // LRESULT ICClose(HIC hic) -- ICERR_OK or error
     m.set_return(close(m, static_cast<u32>(m.arg(0))));
 }
 
@@ -602,7 +603,7 @@ void Msvfw32Manager::impl_ICDecompress(Marshaler& m) {
 }
 
 void Msvfw32Manager::impl_DrawDibOpen(Marshaler& m) {
-    // HDRAWDIB DrawDibOpen(void) — no DrawDib engine; fail honestly.
+    // HDRAWDIB DrawDibOpen(void) -- no DrawDib engine; fail.
     m.set_return(0);
 }
 
@@ -611,23 +612,26 @@ void Msvfw32Manager::impl_DrawDibClose(Marshaler& m) {
     m.set_return(0);
 }
 
+namespace {
+
+constexpr ExportRow<Msvfw32Manager> kMsvfw32Exports[] = {
+    row<Msvfw32Manager, &Msvfw32Manager::impl_ICInfo>("ICInfo", 0, 12),
+    row<Msvfw32Manager, &Msvfw32Manager::impl_ICOpen>("ICOpen", 0, 12),
+    row<Msvfw32Manager, &Msvfw32Manager::impl_ICClose>("ICClose", 0, 4),
+    row<Msvfw32Manager, &Msvfw32Manager::impl_ICSendMessage>("ICSendMessage", 0, 16),
+    row<Msvfw32Manager, &Msvfw32Manager::impl_ICLocate>("ICLocate", 0, 20),
+    row<Msvfw32Manager, &Msvfw32Manager::impl_DrawDibOpen>("DrawDibOpen", 0, 0),
+    row<Msvfw32Manager, &Msvfw32Manager::impl_DrawDibClose>("DrawDibClose", 0, 4),
+    // WINAPIV (cdecl): the caller pops the arguments.
+    row<Msvfw32Manager, &Msvfw32Manager::impl_ICDecompress>("ICDecompress", 0, 0),
+};
+
+}  // namespace
+
 DllExports create_msvfw32_thunks(Msvfw32Manager& mgr) {
     DllExports exports;
-    auto add = [&](const char* name, u16 stdcall_bytes, ApiHandler handler) {
-        exports.entries.push_back(ExportEntry{
-            std::string(name), 0, std::move(handler), stdcall_bytes,
-        });
-    };
-    add("ICInfo", 12, [&mgr](Marshaler& m) { mgr.impl_ICInfo(m); });
-    add("ICOpen", 12, [&mgr](Marshaler& m) { mgr.impl_ICOpen(m); });
-    add("ICClose", 4, [&mgr](Marshaler& m) { mgr.impl_ICClose(m); });
-    add("ICSendMessage", 16, [&mgr](Marshaler& m) { mgr.impl_ICSendMessage(m); });
-    add("ICLocate", 20, [&mgr](Marshaler& m) { mgr.impl_ICLocate(m); });
-    add("DrawDibOpen", 0, [&mgr](Marshaler& m) { mgr.impl_DrawDibOpen(m); });
-    add("DrawDibClose", 4, [&mgr](Marshaler& m) { mgr.impl_DrawDibClose(m); });
-    // WINAPIV (cdecl): the caller pops the arguments.
-    add("ICDecompress", 0, [&mgr](Marshaler& m) { mgr.impl_ICDecompress(m); });
+    append_rows(exports, kMsvfw32Exports, mgr);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvfw32

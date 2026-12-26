@@ -756,7 +756,7 @@ TEST_P(GlDisplayListTest, NewListAndEndListErrors) {
 // ---- ListsSharedAcrossSharedContexts --------------------------------------------------
 
 TEST_P(GlDisplayListTest, ListsSharedAcrossSharedContexts) {
-    // A second context in the same share group (wglShareLists, Task 5).
+    // A second context in the same share group (wglShareLists).
     GlContext other(GlFramebufferConfig{}, ctx.share_group);
     auto on_other = [&](auto&& fn) {
         set_current_gl_context_for_thread(&other);

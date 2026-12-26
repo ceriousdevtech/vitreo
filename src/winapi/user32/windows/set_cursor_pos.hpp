@@ -2,10 +2,9 @@
 
 #include "windowing/contracts/cursor_host.hpp"
 #include "windowing/model/window_types.hpp"
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline user32 {
 
 struct CursorPoint {
     i32 x = 0;
@@ -34,4 +33,4 @@ struct CursorPoint {
 void impl_SetCursorPos(Marshaler& m, windowing::CursorHost& cursor_host,
                        const windowing::Rect& screen);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

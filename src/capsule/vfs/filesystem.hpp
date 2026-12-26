@@ -255,6 +255,11 @@ struct FileInfo {
     u64 file_id = 0;                            // Stable identity within the volume
     u32 link_count = 1;                         // Number of hard links
     FileTime change_time = 0;                   // Last metadata change
+    /// Host identity (st_dev, st_ino) for host-backed files. file_id is the
+    /// Windows-visible ID and differs from host_ino on an NTFS-view volume;
+    /// share-access and lock arbitration key on the host identity.
+    u64 host_dev = 0;
+    u64 host_ino = 0;
 };
 
 /// Directory entry (for listing)
@@ -307,10 +312,14 @@ public:
     /// host directory, which has no disc layout.
     [[nodiscard]] virtual CdImage* cd_image() noexcept { return nullptr; }
 
+    /// The host-backed implementation behind this interface, if it is one
+    /// (no RTTI in this build).
+    [[nodiscard]] virtual class HostFileSystem* as_host_filesystem() noexcept { return nullptr; }
+
     /// Return filesystem-specific volume metadata when available.
     [[nodiscard]] virtual bool volume_info(VolumeInfo&) const noexcept { return false; }
 
-    /// Raw volume read at a logical byte offset — the CreateFile("\\\\.\\X:")
+    /// Raw volume read at a logical byte offset -- the CreateFile("\\\\.\\X:")
     /// + ReadFile / OVERLAPPED contract used by CD checks (e.g. ISO9660 PVD
     /// at offset 32768). Default: NotSupported.
     [[nodiscard]] virtual Result<usize, VfsError> read_volume(
@@ -365,6 +374,18 @@ public:
         FileHandle handle,
         std::span<u8> buffer
     ) = 0;
+
+    /// Read at byte @p offset of the file, whatever its file pointer is.
+    /// @param move_pointer The pointer ends behind the bytes read; a read that
+    ///   fails or finds the end of the file leaves it.
+    /// This default moves the pointer there and back, so its callers exclude
+    /// each other and every other call for the handle.
+    [[nodiscard]] virtual Result<usize, VfsError> read_at(
+        FileHandle handle,
+        u64 offset,
+        std::span<u8> buffer,
+        bool move_pointer
+    );
     
     /// Write data to a file
     /// @param handle File handle
@@ -540,7 +561,7 @@ public:
     }
 
     /// Add a second directory entry for an existing file on this filesystem.
-    /// Backends that cannot represent hard links fail honestly.
+    /// Backends that cannot represent hard links fail.
     [[nodiscard]] virtual Result<void, VfsError> create_hard_link(
         std::string_view new_path,
         std::string_view existing_path

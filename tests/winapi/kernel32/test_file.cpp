@@ -95,7 +95,7 @@ TEST_F(FileManagerTest, DispositionUnknownDefaultsToOpenExisting) {
 }
 
 // =============================================================================
-// create_file — Success Cases
+// create_file -- Success Cases
 // =============================================================================
 
 TEST_F(FileManagerTest, CreateFileReturnsValidHandle) {
@@ -235,7 +235,7 @@ TEST_F(FileManagerTest, CreateFileOpensDirectoryWithBackupSemantics) {
 }
 
 // =============================================================================
-// create_file — Failure Cases
+// create_file -- Failure Cases
 // =============================================================================
 
 TEST_F(FileManagerTest, CreateFileReturnsInvalidOnVfsFailure) {

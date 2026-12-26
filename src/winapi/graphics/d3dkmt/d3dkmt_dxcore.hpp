@@ -12,9 +12,9 @@
 
 #include <string_view>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3dkmt {
 
 /// Register the D3DKMT ordinals imported from this contract DLL.
 [[nodiscard]] DllExports create_d3dkmt_dxcore_thunks(std::string_view contract_dll);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3dkmt

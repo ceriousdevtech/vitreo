@@ -51,6 +51,7 @@ public:
     [[nodiscard]] bool supports_float32_filtering() const override;
     [[nodiscard]] bool supports_float32_multisample_resolve() const override;
     [[nodiscard]] u64 max_buffer_length() const override;
+    [[nodiscard]] u32 max_threadgroup_memory_length() const override;
     [[nodiscard]] bool supports_framebuffer_fetch() const override;
     [[nodiscard]] bool supports_programmable_sample_positions() const override;
     [[nodiscard]] bool supports_shader_stencil_export() const override;
@@ -81,6 +82,14 @@ public:
                                             bool self_aliased) override;
     [[nodiscard]] bool tiled_resource_barrier() override;
     void attachment_barrier(BackendTexture2D* texture = nullptr) override;
+    /// VITREO_METAL_PRECISE_ATTACHMENT_BARRIERS: scoped to the texture's
+    /// identity (GraphicsBackendDevice::attachment_transition).
+    void attachment_transition(BackendTexture2D* texture) override;
+    [[nodiscard]] bool precise_attachment_transitions() const override;
+    /// metal_residency.mm: MetalSubmitQueue::record_ordering_barrier.
+    void ordering_barrier() override;
+    void ordering_barrier_fragment() override;
+    void stage_barrier(u32 before, u32 after) override;
     /// Give a tiled texture created with residency_companion its companion
     /// (metal_backend_texture_2d.mm), or none when the backend cannot
     /// match its tile grid.
@@ -89,6 +98,11 @@ public:
         BackendTexture2D* texture, unsigned level, unsigned slice, unsigned x,
         unsigned y, unsigned width, unsigned height, BackendBuffer* buffer,
         u64 offset, u64 row_pitch, bool to_texture) override;
+    [[nodiscard]] bool copy_texture_plane_buffer_region(
+        BackendTexture2D* texture, bool stencil_plane, unsigned level,
+        unsigned slice, unsigned x, unsigned y, unsigned width, unsigned height,
+        BackendBuffer* buffer, u64 offset, u64 row_pitch,
+        bool to_texture) override;
     [[nodiscard]] bool copy_texture_3d_buffer_region(
         BackendTexture3D* texture, unsigned level, unsigned x, unsigned y,
         unsigned z, unsigned width, unsigned height, unsigned depth,
@@ -98,14 +112,21 @@ public:
     [[nodiscard]] std::unique_ptr<BackendCommandList> create_command_list()
         override;
     [[nodiscard]] bool submit_command_list(BackendCommandList* list) override;
+    [[nodiscard]] bool submit_command_list_once(BackendCommandList* list) override;
+    [[nodiscard]] bool supports_relocated_capture() const noexcept override;
+    [[nodiscard]] bool can_splice_command_list() const noexcept override;
+    [[nodiscard]] bool splice_command_list(BackendCommandList* list,
+                                           usize begin, usize end) override;
     [[nodiscard]] bool supports_fences() const noexcept override;
     [[nodiscard]] std::unique_ptr<BackendFence> create_fence(
         u64 initial_value) override;
     [[nodiscard]] bool supports_descriptor_tables() const noexcept override;
+    [[nodiscard]] bool requires_buffer_atomic_lowering() const noexcept override;
     [[nodiscard]] std::unique_ptr<BackendDescriptorTable>
     create_descriptor_table(const BackendDescriptorTableDesc& desc) override;
     [[nodiscard]] std::unique_ptr<BackendSamplerState>
     create_sampler_state(const BackendSamplerDesc& desc) override;
+    [[nodiscard]] u64 sampler_word(const BackendSamplerDesc& desc) override;
     [[nodiscard]] std::unique_ptr<BackendDepthStencilState>
     create_depth_stencil_state(const BackendDepthStencilDesc& desc) override;
     [[nodiscard]] std::string backend_device_name() const override {
@@ -126,6 +147,12 @@ public:
     create_texture_2d(const BackendTexture2DDesc& desc,
                       const void* initial_data,
                       unsigned initial_row_pitch) override;
+    [[nodiscard]] std::unique_ptr<BackendTexture2D>
+    create_linear_texture_2d(const BackendTexture2DDesc& desc, BackendHeap& heap,
+                             u64 offset, u64 row_pitch) override;
+    [[nodiscard]] std::unique_ptr<BackendTexture2D>
+    create_texture_2d_over_surface(const BackendTexture2DDesc& desc, void* native_surface,
+                                   std::shared_ptr<const void> keep_alive) override;
     [[nodiscard]] std::unique_ptr<BackendTexture3D>
     create_texture_3d(const BackendTexture3DDesc& desc,
                       const void* initial_data, unsigned initial_row_pitch,
@@ -134,14 +161,19 @@ public:
     [[nodiscard]] bool supports_raster_order_groups() const override;
     [[nodiscard]] bool supports_read_write_texture_tier2() const override;
     [[nodiscard]] bool supports_placement_heaps() const noexcept override;
+    [[nodiscard]] usize typed_buffer_offset_alignment() const noexcept override {
+        return m_typed_buffer_alignment;
+    }
     [[nodiscard]] std::unique_ptr<BackendHeap> create_heap(
         const BackendHeapDesc& desc) override;
     [[nodiscard]] bool heap_texture_placement(
         const BackendTexture2DDesc& desc, u64& size,
-        u64& alignment) override;
+        u64& alignment,
+        BackendHeapStorage storage = BackendHeapStorage::Private) override;
     [[nodiscard]] bool heap_texture_placement(
         const BackendTexture3DDesc& desc, u64& size,
-        u64& alignment) override;
+        u64& alignment,
+        BackendHeapStorage storage = BackendHeapStorage::Private) override;
     [[nodiscard]] std::unique_ptr<BackendTextureBuffer>
     create_texture_buffer(const BackendBuffer& buffer, PixelFormat pixel_format,
                           u64 first_element, unsigned num_elements,
@@ -187,16 +219,17 @@ public:
     void precompile_pipeline_functions(const BackendPipelineDesc& desc) override;
     [[nodiscard]] std::unique_ptr<BackendComputePipeline>
     create_compute_pipeline(const BackendComputePipelineDesc& desc) override;
-    // ---- WS5 begin ----
     [[nodiscard]] bool supports_mesh_pipelines() const noexcept override {
         return m_mesh_shaders;
     }
     [[nodiscard]] std::unique_ptr<BackendPipeline>
     create_mesh_pipeline(const BackendMeshPipelineDesc& desc) override;
-    // ---- WS5 end ----
     [[nodiscard]] std::unique_ptr<BackendRenderPass>
     create_render_pass_standalone(const BackendRenderPassDesc& desc) override;
     [[nodiscard]] bool dispatch(const BackendDispatchCall& call) override;
+    [[nodiscard]] bool supports_ordered_workgroups() const noexcept override {
+        return true;
+    }
     [[nodiscard]] bool copy_buffer(BackendBuffer* dst,
                                    const BackendBuffer* src) override;
     [[nodiscard]] bool copy_buffer_region(BackendBuffer* dst, u64 dst_offset,
@@ -235,6 +268,8 @@ public:
     [[nodiscard]] bool copy_texture_elements(
         const BackendTextureLocation& dst, const BackendTextureLocation& src,
         unsigned width, unsigned height, unsigned depth) override;
+    /// metal_video_convert.mm (the Video Processor MFT's D3D11 mode).
+    [[nodiscard]] bool convert_video_planes(const VideoConvertDesc& desc) override;
     [[nodiscard]] bool generate_mips(BackendTexture2D* texture) override;
     [[nodiscard]] bool generate_mips_window(BackendTexture2D* texture,
                                             unsigned first_mip,
@@ -247,7 +282,11 @@ public:
     void flush() override;
     [[nodiscard]] bool wants_early_submit() const override;
     [[nodiscard]] std::shared_ptr<GpuCompletion> flush_completion() override;
+    [[nodiscard]] std::shared_ptr<GpuCompletion> flush_pollable_completion() override {
+        return flush_completion();
+    }
     [[nodiscard]] std::shared_ptr<GpuTimestamp> record_timestamp() override;
+    [[nodiscard]] bool supports_timestamps() const override { return available(); }
     [[nodiscard]] std::shared_ptr<GpuOcclusionCounter>
     create_occlusion_counter() override;
     /// Tests only: called on the recording thread around the BeginPass of a
@@ -264,6 +303,24 @@ public:
     /// macOS 13 path -- on any macOS. Change it only while no pass is being
     /// created.
     static void set_occlusion_reset_visibility_for_test(bool reset) noexcept;
+    /// Tests only: the occlusion visibility pool's slots -- all it has
+    /// allocated, free now, queued to retire with a generation, and given up
+    /// for good (released by a captured pass whose counter was not retired:
+    /// GpuOcclusionCounter::retire_completed).
+    struct VisibilitySlotsForTest {
+        u64 total{0}, free{0}, retiring{0}, abandoned{0};
+    };
+    [[nodiscard]] static VisibilitySlotsForTest visibility_slots_for_test();
+    /// Tests only (relocated capture): the storage @p buffer publishes now
+    /// -- through MetalBuffer::handle(), which may move it or pin a pool
+    /// slice, exactly as a bind does --, the highest generation stamped on
+    /// that storage (MetalBuffer::storage_gen_for_test), and a bind's stamp
+    /// for the recording being built (note_gpu_bind).
+    [[nodiscard]] static void* buffer_storage_for_test(
+        const BackendBuffer& buffer);
+    [[nodiscard]] static u64 buffer_storage_gen_for_test(
+        const BackendBuffer& buffer);
+    static void note_buffer_bind_for_test(const BackendBuffer& buffer);
     [[nodiscard]] u64 recording_generation() override;
     [[nodiscard]] u64 last_recorded_generation() override;
     [[nodiscard]] BackendDrawEncodeCounts draw_encode_counts() const override;
@@ -278,12 +335,16 @@ public:
     /// `volume` selects the texture3d form over texture2d_array. Built once;
     /// null if Metal refused them.
     [[nodiscard]] void* fill_texels_pipeline(bool volume);
+    /// The typed fill kernels (fill_typed_*): the texel written through a
+    /// view of the texture's own format as float4 (0), uint4 (1) or int4 (2)
+    /// channel values (TypedFillKind). Same library as fill_texels.
+    [[nodiscard]] void* fill_typed_pipeline(bool volume, unsigned kind);
 
     // -- Capability queries --------------------------------------------------
     [[nodiscard]] bool query_video_memory(BackendVideoMemoryInfo& info) const noexcept override;
     /// This device's allocation against Metal's recommended working set.
     [[nodiscard]] memory::GpuWorkingSet gpu_working_set() const noexcept;
-    u32 max_texture_size() const       { return m_max_texture_size; }
+    u32 max_texture_size() const override { return m_max_texture_size; }
     u64 max_buffer_size() const        { return m_max_buffer_size; }
     [[nodiscard]] u64 recommended_working_set_size() const noexcept override {
         return m_recommended_working_set_size;
@@ -312,6 +373,14 @@ private:
         unsigned depth, BackendBuffer* buffer, u64 offset, u64 row_pitch,
         u64 slice_pitch, bool to_texture);
 
+    /// The same for an emulated format (format_emulated.hpp): guest texels
+    /// transcode into (or out of) a scratch buffer of storage texels.
+    [[nodiscard]] bool copy_emulated_buffer_region(
+        void* texture, PixelFormat format, unsigned level, unsigned slice,
+        unsigned x, unsigned y, unsigned z, unsigned width, unsigned height,
+        unsigned depth, BackendBuffer* buffer, u64 offset, u64 row_pitch,
+        u64 slice_pitch, bool to_texture);
+
     [[nodiscard]] bool ensure_stretch_blit(PixelFormat format,
                                            unsigned sample_count = 1);
     void ensure_present_gamma_resources();
@@ -321,8 +390,19 @@ private:
     std::unique_ptr<BackendBuffer> m_stretch_vb;
     std::unordered_map<u32, std::unique_ptr<BackendPipeline>>
         m_stretch_pipelines;
+    // metal_video_convert.mm: pipelines per colour format, the quad, and
+    // scratch planes for sources without shader-read / destinations without
+    // render-target use; m_video_mu guards them.
+    [[nodiscard]] bool ensure_video_convert(PixelFormat color_format);
+    [[nodiscard]] BackendTexture2D* video_scratch(const BackendTexture2DDesc& like, u32 width, u32 height,
+                                                  bool target);
+    std::mutex m_video_mu;
+    std::unique_ptr<BackendBuffer> m_video_vb;
+    std::unordered_map<u32, std::unique_ptr<BackendPipeline>> m_video_pipelines;
+    std::unordered_map<u64, std::unique_ptr<BackendTexture2D>> m_video_scratch;
 
     // Cached capabilities
+    usize m_typed_buffer_alignment = 256;
     u32  m_max_texture_size = 0;
     u64  m_max_buffer_size = 0;
     u64  m_recommended_working_set_size = 0;
@@ -337,6 +417,7 @@ private:
     std::mutex m_fill_mutex;
     void* m_fill_pso_2d = nullptr;
     void* m_fill_pso_3d = nullptr;
+    void* m_fill_typed_pso[2][3] = {};
     bool m_fill_tried = false;
     std::atomic<bool> m_gamma_active{false};
 };

@@ -142,7 +142,7 @@ TEST_F(Ws2LoopbackTest, SelectAcceptsWinsockEffectivelyInfiniteTimeout) {
 }
 
 TEST_F(Ws2LoopbackTest, EightMbDownloadIsByteExactWithTinyChunks) {
-    // 8 MB body — large enough to expose recv buffer / select bugs.
+    // 8 MB body -- large enough to expose recv buffer / select bugs.
     // Tiny server-side max_chunk forces lots of recv() calls.
     auto body = make_payload(8 * 1024 * 1024, 0xBEEF);
     std::string head = "HTTP/1.1 200 OK\r\nContent-Length: " +
@@ -181,7 +181,7 @@ TEST_F(Ws2LoopbackTest, EightMbDownloadIsByteExactWithTinyChunks) {
 }
 
 TEST_F(Ws2LoopbackTest, ServerEofMidBodyIsReportedAsZeroByteRecv) {
-    // Server promises 1 MB but only sends 64 KB then closes — a pattern
+    // Server promises 1 MB but only sends 64 KB then closes -- a pattern
     // similar to a CDN that drops the connection mid-stream. The recv()
     // contract requires we eventually return 0 (EOF), not a stale error.
     constexpr size_t kPromised = 1024 * 1024;
@@ -328,7 +328,7 @@ TEST_F(Ws2LoopbackTest, Ipv6SockaddrIn6BindGetsocknameRoundTrip) {
     ASSERT_TRUE(mem_.read_bytes(ADDR_ADDR, out, kSockaddrIn6Bytes).is_ok());
     EXPECT_EQ(out[0], static_cast<uint8_t>(kWinAfInet6 & 0xff));
     EXPECT_EQ(out[1], 0u);
-    // Bound loopback should still be ::1 (or unspecified if OS rewrote —
+    // Bound loopback should still be ::1 (or unspecified if OS rewrote --
     // at least family/size must be Windows-shaped, never host AF=30).
     EXPECT_NE(out[0], 30u);
 

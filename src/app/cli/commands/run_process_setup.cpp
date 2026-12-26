@@ -4,23 +4,37 @@
 
 #include "run_internal.hpp"
 #include "runtime/process/runtime_context.hpp"
+#include "core/cpu/jit/jit_code_arena.hpp"
+#include "core/cpu/jit/jit_compiler.hpp"
 #include "core/memory/guest_memory.hpp"
+#include "core/memory/host_memory_floor.hpp"
 #include "core/pe/mapper/section_mapper.hpp"
 #include "core/pe/parser/manifest_info.hpp"
 #include "core/pe/parser/pe_parser.hpp"
 #include "ipc/hwnd_registry.hpp"
+#include "ipc/input_idle.hpp"
 #include "ipc/process_registry.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "ipc/window_activity.hpp"
+#include "platform/audio_activity.hpp"
+#include "runtime/execution/block_decoder.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "windowing/resources/resource_walker.hpp"
 #include <vitreo/diagnostics.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <mutex>
+#include <optional>
+#include <thread>
 #include <unordered_set>
+#include <malloc/malloc.h>
+#include <pthread.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace vitreo::cli {
@@ -77,6 +91,14 @@ std::optional<RunResult> configure_process_context(
     // (x86) ProgramFiles whatever block it inherited.
     ctx.env_mgr.apply_process_bitness(pe.is_64bit);
 
+    // Learn WaitForInputIdle: a console application satisfies the wait at
+    // once. A waiter that started before this point is woken now.
+    if (pe.subsystem == pe::Subsystem::WindowsCui) {
+        if (auto* input_idle = ipc::current_process_input_idle()) {
+            input_idle->publish(ipc::InputIdleBlock::kConsole);
+        }
+    }
+
     // Supply the stable executable name before any guest Win32 call can
     // initialize Cocoa. The generated host app bundle owns the Dock label;
     // this establishes the matching process and application-menu identity.
@@ -95,11 +117,36 @@ std::optional<RunResult> configure_process_context(
         }
     }
 
+    if (config.conpty_handles.empty()) {
+        // The standard streams this process was really started with. A
+        // terminal is its console; a pipe or file the host redirected is that
+        // pipe or file to the guest too (Learn GetFileType, GetConsoleMode;
+        // freeconsole_probe.expected).
+        for (u32 index = 0; index < 3; ++index) {
+            struct stat st {};
+            if (::isatty(static_cast<int>(index)) || ::fstat(static_cast<int>(index), &st) != 0) continue;
+            using Stream = winapi::ConsoleManager::HostStream;
+            const Stream kind = S_ISREG(st.st_mode) ? Stream::Disk
+                              : (S_ISFIFO(st.st_mode) || S_ISSOCK(st.st_mode)) ? Stream::Pipe
+                              : Stream::CharDevice;
+            ctx.console_mgr.set_host_stream(index, kind);
+            // A host file is a file to the guest: GetFileInformationByHandle,
+            // GetFileSize, SetFilePointer and the rest answer as that file
+            // (std_handle_probe cmd_redirect_file: type 1, gfibh ok).
+            if (kind == Stream::Disk) {
+                const winapi::Handle h = index == 0
+                    ? ctx.console_mgr.console_input_handle()
+                    : ctx.console_mgr.console_output_handle(index == 2);
+                ctx.file_mgr.adopt_redirected_std_file(h, static_cast<int>(index));
+            }
+        }
+    }
+
     if (!config.conpty_handles.empty()) {
         // The parent named the pseudoconsole's two pipe ends. Adopt them as
         // this process's console so console output becomes VT in the pipe the
         // parent reads, instead of going to the host stdout where the parent
-        // would never see it. Ordered AFTER the inherited pipes are imported:
+        // would never see it. Ordered after the inherited pipes are imported:
         // the handles have to exist before anything can write to them.
         unsigned in_h = 0, out_h = 0;
         if (std::sscanf(config.conpty_handles.c_str(), "%u,%u", &in_h, &out_h)
@@ -130,6 +177,11 @@ std::optional<RunResult> configure_process_context(
         return RunResult{
             1, 0, "Failed to import inherited file-mapping handles", false};
     }
+    if (!config.inherited_jobs.empty() &&
+        !ctx.k32_ext_mgr.import_inherited_job_handles(config.inherited_jobs)) {
+        return RunResult{
+            1, 0, "Failed to import inherited job handles", false};
+    }
     // The creator's STARTUPINFO (CreateProcess): GetStartupInfo reports it,
     // and its std handles -- already imported above under the same numeric
     // values -- become this process's GetStdHandle values. Consumed here so a
@@ -146,12 +198,37 @@ std::optional<RunResult> configure_process_context(
             for (usize i = 0; i < 3; ++i) {
                 const char kind = kinds.size() > i * 2 ? kinds[i * 2] : 'n';
                 if (kind == 'n') continue;
+                // No standard handle: a DETACHED_PROCESS child ('z'), or a
+                // GUI child the creator would hand its console (GUI
+                // processes get no console; std_handle_probe gui_inherit
+                // from a console parent: h=null).
+                if (kind == 'z' ||
+                    ((kind == 'i' || kind == 'o' || kind == 'e') &&
+                     pe.subsystem == pe::Subsystem::WindowsGui)) {
+                    *values[i] = 0;
+                    (void)ctx.console_mgr.set_std_handle(kStd[i], 0);
+                    continue;
+                }
                 if (kind == 'i') {
                     *values[i] = ctx.console_mgr.console_input_handle();
-                } else if (kind == 'o') {
-                    *values[i] = ctx.console_mgr.console_output_handle(i == 2);
+                } else if (kind == 'o' || kind == 'e') {
+                    // The creator's stdout ('o') or stderr ('e'), whichever
+                    // slot of this child it fills.
+                    *values[i] = ctx.console_mgr.console_output_handle(kind == 'e');
                 }
                 (void)ctx.console_mgr.set_std_handle(kStd[i], *values[i]);
+            }
+            if (const char* text = std::getenv("VITREO_STARTUP_TITLE")) si.title = text;
+            // STARTUPINFO.cbReserved2 bytes, hex (createprocess side).
+            if (const char* hex = std::getenv("VITREO_STARTUP_RESERVED2")) {
+                const auto nibble = [](char c) -> int {
+                    return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+                };
+                for (usize k = 0; hex[k] != '\0' && hex[k + 1] != '\0'; k += 2) {
+                    const int hi = nibble(hex[k]), lo = nibble(hex[k + 1]);
+                    if (hi < 0 || lo < 0) { si.reserved2.clear(); break; }
+                    si.reserved2.push_back(static_cast<u8>(hi * 16 + lo));
+                }
             }
             winapi::guest_startup_info() = si;
             // STARTF_TITLEISAPPID: lpTitle is this process's AppUserModelID
@@ -165,6 +242,7 @@ std::optional<RunResult> configure_process_context(
             }
         }
         ::unsetenv("VITREO_STARTUP_TITLE");
+        ::unsetenv("VITREO_STARTUP_RESERVED2");
         ::unsetenv("VITREO_STARTUP_INFO");
         ::unsetenv("VITREO_STARTUP_STD_KINDS");
     }
@@ -192,7 +270,7 @@ void ensure_capsule_directory_skeleton(RuntimeContext& ctx) {
         "/ProgramData/Microsoft/Windows/Start Menu",
         "/ProgramData/Microsoft/Windows/Start Menu/Programs",
         "/ProgramData/Microsoft/Windows/Start Menu/Programs/Startup",
-        // Shell folders — installers place shortcuts here; must match the
+        // Shell folders -- installers place shortcuts here; must match the
         // guest paths in HKCU\...\Explorer\Shell Folders (init_defaults).
         "/Windows/Desktop",
         "/Windows/Start Menu",
@@ -275,6 +353,111 @@ void ensure_capsule_directory_skeleton(RuntimeContext& ctx) {
     }
 }
 
+namespace {
+
+/// Gives back what a program behind a game no longer uses. Starting up runs far
+/// more code than sitting in the background does, and the memory its
+/// translations and their records took is memory the game waits for.
+class BehindGame {
+public:
+    /// Every poll. True once the game has been in front long enough to say
+    /// that somebody is playing it.
+    bool note(bool behind) {
+        using namespace std::chrono_literals;
+        using cpu::jit::JitCodeArena;
+        const auto now = std::chrono::steady_clock::now();
+        if (!behind) {
+            if (m_stage != Stage::Waiting) JitCodeArena::set_behind_game(false);
+            m_stage = Stage::Waiting;
+            m_until.reset();
+            return false;
+        }
+        if (!m_until) m_until = now + 10s;
+        switch (m_stage) {
+        case Stage::Waiting:
+            if (now < *m_until) return false;
+            JitCodeArena::set_behind_game(true);
+            m_before = JitCodeArena::arena_bytes_used();
+            // What runs in this time is what the program does back there.
+            m_until = now + 20s;
+            m_stage = Stage::Watching;
+            break;
+        case Stage::Watching:
+            if (now < *m_until) break;
+            m_until = now + 60s;
+            m_stage = Stage::Giving;
+            [[fallthrough]];
+        case Stage::Giving:
+            if (JitCodeArena::give_back_step(8) && now < *m_until) break;
+            m_stage = Stage::Given;
+            if (const usize after = JitCodeArena::arena_bytes_used(); after < m_before) {
+                cpu::jit::JitCompiler::drop_dead_link_records();
+                (void)malloc_zone_pressure_relief(nullptr, 0);
+                std::fprintf(stderr,
+                             "[jit] behind a game: translated code %zuMB -> %zuMB\n",
+                             m_before >> 20, after >> 20);
+            }
+            break;
+        case Stage::Given:
+            break;
+        }
+        return true;
+    }
+
+private:
+    enum class Stage : u8 { Waiting, Watching, Giving, Given };
+    Stage m_stage{Stage::Waiting};
+    std::optional<std::chrono::steady_clock::time_point> m_until;
+    usize m_before{0};
+};
+
+// Keeps this process's scheduling in step with its windows. The registry's
+// generation moves with every window change; a process that ends moves
+// nothing, so the full answer is also refreshed now and then.
+void start_window_activity_monitor() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        std::thread([] {
+            (void)pthread_setname_np("vitreo-window-activity");
+            (void)pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+            constexpr auto kPoll = std::chrono::milliseconds(250);
+            constexpr u32 kRefreshPolls = 20;
+            std::optional<u64> seen;
+            bool seen_audible = false;
+            bool behind_game = false;
+            ipc::WindowActivity activity = ipc::WindowActivity::Unclassified;
+            BehindGame behind;
+            for (u32 polls = 0;; ++polls) {
+                const auto generation = ipc::hwnd_registry_scene_generation();
+                const bool audible = platform::audio_output_running();
+                if (polls % kRefreshPolls == 0 || generation != seen ||
+                    audible != seen_audible) {
+                    seen = generation;
+                    seen_audible = audible;
+                    const auto standing = ipc::current_window_standing(audible);
+                    winapi::ThreadManager::set_window_activity(standing.activity);
+                    cpu::jit::JitCodeArena::note_window_standing(
+                        standing.activity == ipc::WindowActivity::High,
+                        standing.front_game);
+                    behind_game = standing.behind_game;
+                    activity = standing.activity;
+                }
+                const bool settled_behind = behind.note(behind_game);
+                // Between them the pages behind a game held a gigabyte.
+                set_decode_memo_out_of_sight(
+                    settled_behind ||
+                    ((activity == ipc::WindowActivity::Low ||
+                      activity == ipc::WindowActivity::Background) &&
+                     memory::host_memory_readings().pressure !=
+                         memory::HostMemoryPressure::normal));
+                std::this_thread::sleep_for(kPoll);
+            }
+        }).detach();
+    });
+}
+
+} // namespace
+
 void register_main_module(
     RuntimeContext& ctx, GuestMemory& memory, const RunConfig& config,
     const pe::ParsedPe& pe, const std::vector<u8>& pe_data,
@@ -331,6 +514,8 @@ void register_main_module(
                 ctx.capsule_root(), image_name, win_exe_path,
                 ctx.thread_mgr.main_thread_id(), ipc::guest_process_id(),
                 parent_client);
+            start_window_activity_monitor();
+            ctx.k32_ext_mgr.set_capsule_root(ctx.capsule_root());
             ctx.k32_ext_mgr.set_process_snapshot_provider(snapshot_provider);
             ctx.process_mgr.set_process_snapshot_provider(snapshot_provider);
             ctx.process_mgr.set_guest_metadata_resolver(

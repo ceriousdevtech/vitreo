@@ -61,7 +61,26 @@ void retain_draw_handle(void* object) {
     if (object != nullptr) (void)CFBridgingRetain((__bridge id)object);
 }
 
+MetalDrawResources::~MetalDrawResources() {
+    for (void* handle : m_handles) release_draw_handle(handle);
+}
+
+void MetalDrawResources::retain(void* handle) {
+    if (handle == nullptr) return;
+    const auto bits = reinterpret_cast<uintptr_t>(handle);
+    void*& recent = m_recent[((bits >> 4) ^ (bits >> 12)) % m_recent.size()];
+    if (recent == handle) return;
+    recent = handle;
+    retain_draw_handle(handle);
+    m_handles.push_back(handle);
+}
+
+void MetalDrawResources::adopt(void* handle) {
+    if (handle != nullptr) m_handles.push_back(handle);
+}
+
 void MetalSubmitQueue::release_draw(CsDraw& draw) {
+    if (draw.resources) return;
     release_draw_handle(draw.pipeline);
     release_draw_handle(draw.depth_stencil);
     for (void* buffer : draw.vertex_buffers) {
@@ -95,12 +114,13 @@ void MetalSubmitQueue::release_draw(CsDraw& draw) {
     for (void* table : draw.ps_descriptor_tables) {
         release_draw_handle(table);
     }
-    for (void* resource : draw.resident) {
+    for (void* resource : draw.residency()) {
         release_draw_handle(resource);
     }
 }
 
 void MetalSubmitQueue::release_begin(CsBeginPass& pass) {
+    if (pass.resources) return;
     for (void* color : pass.colors) {
         release(color);
     }
@@ -142,6 +162,7 @@ void MetalSubmitQueue::release_op(Op& op) {
 // Mirrors release_draw field for field. A missing retain here means the first
 // submission of a twice-submitted list frees something the second still uses.
 void MetalSubmitQueue::retain_draw(CsDraw& draw) {
+    if (draw.resources) return;
     retain_draw_handle(draw.pipeline);
     retain_draw_handle(draw.depth_stencil);
     for (void* buffer : draw.vertex_buffers) {
@@ -176,12 +197,13 @@ void MetalSubmitQueue::retain_draw(CsDraw& draw) {
     for (void* table : draw.ps_descriptor_tables) {
         retain_draw_handle(table);
     }
-    for (void* resource : draw.resident) {
+    for (void* resource : draw.residency()) {
         retain_draw_handle(resource);
     }
 }
 
 void MetalSubmitQueue::retain_begin(CsBeginPass& pass) {
+    if (pass.resources) return;
     for (void* color : pass.colors) {
         retain(color);
     }

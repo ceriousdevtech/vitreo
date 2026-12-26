@@ -1,16 +1,21 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
 
-/// @file jit_compiler.cpp
-/// @brief Copy-and-patch JIT compiler implementation (CPU-040)
+/// @file instruction_compilation.cpp
+/// @brief Per-instruction compilation dispatch of the JIT compiler
 ///
-/// Compiles decoded x86 BasicBlocks into ARM64 machine code using
-/// direct instruction encoding. Uses lazy flag evaluation to avoid
-/// computing x86 flags after every ALU instruction.
+/// compile_instruction and compile_instruction_impl choose the lowering for
+/// one decoded instruction (native stencil, locked form, or interpreter
+/// delegate). Also holds the flag-neutrality predicates for MOV forms and
+/// the floating-point rounding-mode prologue of a block.
+///
+/// Part of the copy-and-patch JIT compiler (CPU-040), which compiles decoded
+/// x86 BasicBlocks into ARM64 machine code using direct instruction encoding
+/// and lazy flag evaluation.
 ///
 /// Register convention for JIT code:
 ///   X19 = CpuState*        (callee-saved, pinned)
-///   X20 = JitContext*       (callee-saved, pinned — helper fn ptrs + memory)
+///   X20 = JitContext*       (callee-saved, pinned -- helper fn ptrs + memory)
 ///   W0-W15 = scratch registers
 ///   X16-X17 = intra-procedure scratch
 
@@ -23,10 +28,12 @@
 #include "jit_stats.hpp"
 #include "flag_liveness.hpp"
 #include "jit_helpers.hpp"
+#include "core/cpu/jit/rotate_lowering_override.hpp"
 #include "idiom_detector.hpp"
 #include "linear_fault.hpp"
 #include "../../memory/jit_region_registry.hpp"
 #include "../../memory/mem_watch.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 
 #include <atomic>
 #include <cerrno>
@@ -38,11 +45,6 @@
 #include <sys/mman.h>
 #include <pthread.h>
 #include <libkern/OSCacheControl.h>
-
-/// @file instruction_compilation.cpp
-/// @brief Instruction compilation
-///
-/// Closed cut from jit_compiler.cpp — verified with plan_extraction.py.
 
 namespace vitreo::cpu::jit {
 
@@ -67,7 +69,7 @@ namespace {
 ///     caller is relying on NZCV.
 ///
 /// A memory SOURCE is excluded on purpose. emit_x64_region_load
-/// (jit_compiler.cpp) bounds-checks with two SUBS and does NOT spill/fill, so
+/// (jit_compiler.cpp) bounds-checks with two SUBS and does not spill/fill, so
 /// `MOV r32, [mem]` really does destroy NZCV. Claiming otherwise is the
 /// recorded ADD;MOV r,[mem];ADC bug that silently dropped the carry
 /// (InterpreterOracleContract.BattleNetOpenSslMulAddCarryWindow).
@@ -191,6 +193,13 @@ bool carry_source_transparent(const DecodedInstruction& instr) noexcept {
     }
 }
 
+/// VITREO_JIT_DISABLE_FPU_OPS, read once on the first non-LOCK instruction
+/// compile_instruction_impl reaches (it was a function-local static there).
+bool jit_fpu_ops_disabled() {
+    static const bool disable_fpu_ops = switches::core_jit::jit_disable_fpu_ops.enabled();
+    return disable_fpu_ops;
+}
+
 }  // namespace
 
 JitCompiler::FpRoundingClass
@@ -241,14 +250,15 @@ JitCompiler::fp_rounding_class(Opcode op) noexcept {
     //   * the conversion family (CVTSI2SS .. CVTTPD2PI) -- float<->int and
     //     float<->float both round, and the CVTT* forms that truncate
     //     unconditionally are covered by their own lowering
-    //   * FMA3, which rounds once on the fused result
+    //   * FMA3 (every form, VFMADD132PS .. VFMSUBADD231PD), which rounds once
+    //     on the fused result and takes its NaN selection from the same mode
     const auto in = [u](Opcode lo, Opcode hi) {
         return u >= static_cast<u32>(lo) && u <= static_cast<u32>(hi);
     };
     if (in(Opcode::ADDSS_XMM_XMMM32, Opcode::HSUBPS_XMM_XMMM128) ||
         in(Opcode::CVTSI2SS_XMM_RM32, Opcode::CVTTPD2PI_MM_XMMM128) ||
         in(Opcode::VFMADD132PS_XMM_XMM_XMMM128,
-           Opcode::VFMSUB132SS_XMM_XMM_XMMM32)) {
+           Opcode::VFMSUBADD231PD_XMM_XMM_XMMM128)) {
         return FpRoundingClass::Sse;
     }
     return FpRoundingClass::None;
@@ -272,7 +282,7 @@ bool JitCompiler::writes_fp_control_word(Opcode op) noexcept {
 }
 
 void JitCompiler::emit_install_fp_rounding(FpRoundingClass cls) {
-    // This guard sits in front of an FP instruction that does NOT write
+    // This guard sits in front of an FP instruction that does not write
     // EFLAGS, so it must not disturb a pending compare either: sequences like
     // `SUB ecx,1; MINPS; JNZ` deliberately keep NZCV alive across the SSE op.
     // A helper call destroys NZCV, so spill and refill around it -- the same
@@ -325,6 +335,40 @@ void JitCompiler::emit_block_fp_rounding_prologue(const BasicBlock& block) {
     // (measured: hoisting the X87 class loses PC=24 parity on FMUL m32 and
     // FSQRT), so the x87 class keeps the in-body guard it already has.
     if (cls != FpRoundingClass::Sse) return;
+    // VITREO_JIT_SSE_KEY_NO_ENTRY (probe): execute() installed the guest
+    // MXCSR environment at dispatcher entry; trust it for the whole chain.
+    static const bool sse_no_entry =
+        switches::core_jit::jit_sse_key_no_entry.enabled();
+    if (sse_no_entry) {
+        m_fp_class_installed = cls;
+        return;
+    }
+    // One load and CBNZ of the chain's dirty word (JitContext::sse_env_dirty);
+    // the install stays out of line. VERIFY keeps the key compare below too.
+    static const bool sse_dirty = switches::core_jit::jit_sse_env_dirty.enabled();
+    static const bool sse_dirty_verify =
+        sse_dirty && switches::core_jit::jit_sse_env_dirty_verify.enabled();
+    if (sse_dirty) {
+        constexpr u32 dirty_off = offsetof(JitContext, sse_env_dirty);
+        static_assert(dirty_off % 4 == 0 && dirty_off / 4 < 4096,
+                      "LDR W unsigned offset");
+        emit(arm64::ldr_w_uoff(16, REG_JIT_CTX, dirty_off / 4));
+        const usize dirty_br = m_code_buf.size();
+        emit(0);
+        std::vector<ColdArmEntry> dirty_entries;
+        dirty_entries.push_back(
+            {dirty_br, [](i32 disp) { return arm64::cbnz_w(16, disp); }});
+        defer_cold_arm(std::move(dirty_entries), [this]() {
+            emit(arm64::mov_x(0, REG_CPU_STATE));
+            emit_host_addr_imm64(16, static_cast<i64>(reinterpret_cast<uintptr_t>(
+                &jit_sse_apply_rounding)));
+            emit_helper_blr();
+        }, /*semantic_helper=*/false);
+        if (!sse_dirty_verify) {
+            m_fp_class_installed = cls;
+            return;
+        }
+    }
     // Intel SDM Vol. 1 10.2.3: MXCSR controls SSE independently of x87.
     // The math bridge certifies both the full MXCSR and SSE ownership, and
     // invalidates that certificate on x87/host-environment transitions.
@@ -334,30 +378,41 @@ void JitCompiler::emit_block_fp_rounding_prologue(const BasicBlock& block) {
     constexpr u32 mxcsr_off = offsetof(CpuState, sse) + offsetof(SseState, mxcsr);
     static_assert(key_off % 8 == 0 && key_off / 8 < 4096);
     static_assert(mxcsr_off % 4 == 0 && mxcsr_off / 4 < 4096);
-    emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, key_off / 8));
-    const usize no_key = m_code_buf.size();
-    emit(0);
-    emit(arm64::ldr_x_uoff(17, 16, 0));
-    emit(arm64::ldr_w_uoff(16, REG_CPU_STATE, mxcsr_off / 4));
+    static const bool short_key =
+        switches::core_jit::jit_sse_key_short.enabled();
+    usize no_key = static_cast<usize>(-1);
+    if (short_key) {
+        // The key pointer is never null (kNoInstalledSseKey), so no CBZ; the
+        // MXCSR load issues alongside the pointer load instead of behind it.
+        emit(arm64::ldr_x_uoff(17, REG_JIT_CTX, key_off / 8));
+        emit(arm64::ldr_w_uoff(16, REG_CPU_STATE, mxcsr_off / 4));
+        emit(arm64::ldr_x_uoff(17, 17, 0));
+    } else {
+        emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, key_off / 8));
+        no_key = m_code_buf.size();
+        emit(0);
+        emit(arm64::ldr_x_uoff(17, 16, 0));
+        emit(arm64::ldr_w_uoff(16, REG_CPU_STATE, mxcsr_off / 4));
+    }
     emit(arm64::eor_x(17, 17, 16));
     const usize not_installed = m_code_buf.size();
     emit(0);
     // The install runs only when the environment changed (or there is no
     // key), so it is out of line: every block entry used to take a branch
-    // over its ~22 words. A linked predecessor may have published live NZCV.
-    // SSE arithmetic is EFLAGS-neutral, while this C++ call may clobber host
-    // condition flags.
+    // over its ~22 words.
     std::vector<ColdArmEntry> entries;
-    entries.push_back({no_key, [](i32 disp) { return arm64::cbz_x(16, disp); }});
+    if (no_key != static_cast<usize>(-1)) {
+        entries.push_back({no_key, [](i32 disp) { return arm64::cbz_x(16, disp); }});
+    }
     entries.push_back(
         {not_installed, [](i32 disp) { return arm64::cbnz_x(17, disp); }});
     defer_cold_arm(std::move(entries), [this]() {
-        emit_nzcv_spill_if_kind();
         emit(arm64::mov_x(0, REG_CPU_STATE));
-        emit_host_addr_imm64(16, static_cast<i64>(reinterpret_cast<uintptr_t>(
-            &jit_sse_apply_rounding)));
+        if (sse_dirty_verify) emit(arm64::mov_x(1, REG_JIT_CTX));
+        emit_host_addr_imm64(16, static_cast<i64>(sse_dirty_verify
+            ? reinterpret_cast<uintptr_t>(&jit_sse_dirty_verify)
+            : reinterpret_cast<uintptr_t>(&jit_sse_apply_rounding)));
         emit_helper_blr();
-        emit_nzcv_fill_if_kind();
     }, /*semantic_helper=*/false);
     m_fp_class_installed = cls;
 }
@@ -382,7 +437,7 @@ void JitCompiler::emit_block_fp_rounding_prologue(const BasicBlock& block) {
 //      exactly as the generic walk does, so a live overlay still reaches the
 //      cond helper.
 //
-// CMC is deliberately NOT here. Its lowering calls a helper to read the
+// CMC is deliberately not here. Its lowering calls a helper to read the
 // current CF, and any helper BLR drops the prediction one branch earlier in
 // this same function -- listing it would be dead code that reads as intent.
 //
@@ -391,7 +446,7 @@ void JitCompiler::emit_block_fp_rounding_prologue(const BasicBlock& block) {
 // cf_overlay and rflags and nothing else. BTS/BTR/BTC additionally modify the
 // destination bit, which is not a flag.
 //
-// The rotate and shift families are NOT here, and that is not caution -- their
+// The rotate and shift families are not here, and that is not caution -- their
 // lowerings call emit_set_lazy_flags(), so they do rewrite flag_op and a
 // prediction cannot survive them.
 //
@@ -416,9 +471,9 @@ bool JitCompiler::compile_instruction(const DecodedInstruction& instr,
                                        u64 instr_rip, u64 next_rip,
                                        bool is_last) {
     m_diagnostic_instruction_rip = instr_rip;
+    m_diagnostic_instruction_len = instr.length;
     m_vex_bridge_source_proven = false;
     m_last_insn_delegated = false;
-    m_flags.preserved_pred_nzcv = false;
     m_flags.lazy_kind_published = kLazyKindUnknown;
     m_flags.lazy_kind_publish_count = 0;
     m_flags.helper_blr_this_insn = false;
@@ -495,21 +550,6 @@ bool JitCompiler::compile_instruction(const DecodedInstruction& instr,
                    !overlay_only_flag_writer(instr.opcode)) {
             m_flags.static_lazy_kind = kLazyKindUnknown;
         }
-        switch (m_flags.nzcv) {
-        case NzcvState::Sub:
-        case NzcvState::And:
-        case NzcvState::Add:
-        case NzcvState::IncDec:
-        case NzcvState::Sub8:
-        case NzcvState::Carried:
-            m_flags.pred_nzcv_live = true;
-            break;
-        default:
-            if (!m_flags.preserved_pred_nzcv) {
-                m_flags.pred_nzcv_live = false;
-            }
-            break;
-        }
         if (!m_last_insn_delegated) {
             ++m_block_native_insns;
         }
@@ -549,9 +589,7 @@ bool JitCompiler::compile_instruction(const DecodedInstruction& instr,
     return compiled;
 }
 
-bool JitCompiler::compile_instruction_impl(const DecodedInstruction& instr,
-                                            u64 instr_rip, u64 next_rip,
-                                            bool is_last) {
+void JitCompiler::begin_instruction_flag_handoff() {
     // Carry the NZCV validity from the previous instruction into this one (the
     // Jcc reads m_flags.incoming_nzcv), then clear it so only a fusable compare
     // emitted below can re-arm it for the *next* instruction.
@@ -566,6 +604,571 @@ bool JitCompiler::compile_instruction_impl(const DecodedInstruction& instr,
     m_pending_stub_store = PendingStubStore{};
     m_incoming_alu32_nz_result = m_pending_alu32_nz_result;
     m_pending_alu32_nz_result = 0xFF;
+}
+
+bool JitCompiler::compile_flag_dead_register_incdec(
+        const DecodedInstruction& instr) {
+    const auto& dst = instr.operands[0];
+    const bool increment = instr.opcode <= Opcode::INC_RM64;
+    const u8 width = operand_size(dst.type);
+    const bool rex = instr.prefixes.has_rex();
+    switch (width) {
+    case 1: emit_load_gpr8(REG_SCRATCH0, dst.reg, rex); break;
+    case 2: emit_load_gpr16(REG_SCRATCH0, dst.reg); break;
+    case 4: emit_load_gpr32(REG_SCRATCH0, dst.reg); break;
+    case 8: emit_load_gpr64(REG_SCRATCH0, dst.reg); break;
+    default: return false;
+    }
+    if (width == 8) {
+        emit(increment ? arm64::add_x_imm(REG_SCRATCH0, REG_SCRATCH0, 1)
+                       : arm64::sub_x_imm(REG_SCRATCH0, REG_SCRATCH0, 1));
+    } else {
+        emit(increment ? arm64::add_w_imm(REG_SCRATCH0, REG_SCRATCH0, 1)
+                       : arm64::sub_w_imm(REG_SCRATCH0, REG_SCRATCH0, 1));
+    }
+    switch (width) {
+    case 1: emit_store_gpr8(REG_SCRATCH0, dst.reg, rex); break;
+    case 2: emit_store_gpr16(REG_SCRATCH0, dst.reg); break;
+    case 4: emit_store_gpr32(REG_SCRATCH0, dst.reg); break;
+    case 8: emit_store_gpr64(REG_SCRATCH0, dst.reg); break;
+    }
+    return true;
+}
+
+void JitCompiler::note_native32_mov_flags(const DecodedInstruction& instr) {
+    m_flags.pending_carry_source = m_flags.incoming_carry_source;
+    // MOV is flag-neutral. Register MOVs emit only ldr/str/movz/movk.
+    // Linear 32-bit MOV r, [mem] is a UXTW LDR (no SUBS). Non-linear
+    // loads still clobber NZCV on the bounds check. MOV [mem], r
+    // spills/fills when predecessor NZCV is live. LEA only ADDs an
+    // EA, so NZCV from a prior CMP survives (`CMP; LEA; Jcc`).
+    const bool lea = instr.opcode == Opcode::LEA_R32_M ||
+                     instr.opcode == Opcode::LEA_R64_M;
+    const bool reg_src = instr.operand_count > 1 &&
+        !is_memory_operand(instr.operands[1].type);
+    const bool linear_load = !m_block_is_64bit && m_cfg.linear_jit &&
+        m_memory.is_linear() && instr.operand_count > 1 &&
+        is_memory_operand(instr.operands[1].type);
+    const bool mem_dst = instr.operand_count > 0 &&
+        is_memory_operand(instr.operands[0].type);
+    if (lea || reg_src || linear_load) {
+        m_flags.nzcv = m_flags.incoming_nzcv;
+    } else if (mem_dst) {
+        // MOV [mem], r spills/fills NZCV when an earlier instruction's
+        // flags are live (should_hold_nzcv). Keep the compile-time kind
+        // so `CMP; MOV [mem], r; Jcc` fuses from the restored NZCV
+        // (Intel SDM Vol. 2 MOV / Jcc).
+        m_flags.nzcv = m_flags.incoming_nzcv;
+    }
+    // Otherwise this is a NON-LINEAR MOV r, [mem]: the two-region
+    // bounds check in emit_guest_load32 is a pair of SUBS, and unlike
+    // the store path it does not spill/fill NZCV. So NZCV really is
+    // destroyed and m_flags.nzcv must stay None.
+    //
+    // This arm used to be reached by loads too, claiming the flags
+    // survived on the strength of the store path's spill/fill. The
+    // consumer that believed it was ADC/SBB: `ADD eax,ecx;
+    // MOV ecx,[ebp+0x10]; ADC esi,0` took the "directly preceding ADD
+    // leaves NZCV live" fast path in compile_arithmetic and did CSET
+    // CS on whatever the bounds check had left behind, silently
+    // dropping the carry. Found by
+    // InterpreterOracleContract.BattleNetOpenSslMulAddCarryWindow --
+    // OpenSSL bignum carry propagation, which is exactly the shape
+    // that notices.
+}
+
+void JitCompiler::note_native32_arithmetic_carry_source(
+        const DecodedInstruction& instr) {
+    switch (instr.opcode) {
+    case Opcode::ADD_RM32_R32:
+    case Opcode::ADD_R32_RM32:
+    case Opcode::ADD_RM32_IMM32:
+    case Opcode::ADD_RM32_IMM8:
+    case Opcode::ADD_EAX_IMM32:
+        m_flags.pending_carry_source = CarrySource::Add32;
+        break;
+    case Opcode::ADC_R32_RM32:
+    case Opcode::ADC_RM32_R32:
+    case Opcode::ADC_RM32_IMM32:
+    case Opcode::ADC_RM32_IMM8:
+    case Opcode::ADC_EAX_IMM32:
+        m_flags.pending_carry_source = CarrySource::Adc32;
+        break;
+    case Opcode::SUB_RM32_R32:
+    case Opcode::SUB_R32_RM32:
+    case Opcode::SUB_RM32_IMM32:
+    case Opcode::SUB_RM32_IMM8:
+    case Opcode::SUB_EAX_IMM32:
+    case Opcode::CMP_RM32_R32:
+    case Opcode::CMP_R32_RM32:
+    case Opcode::CMP_RM32_IMM32:
+    case Opcode::CMP_RM32_IMM8:
+    case Opcode::CMP_EAX_IMM32:
+        m_flags.pending_carry_source = CarrySource::Sub32;
+        break;
+    case Opcode::SBB_R32_RM32:
+    case Opcode::SBB_RM32_R32:
+    case Opcode::SBB_RM32_IMM32:
+    case Opcode::SBB_RM32_IMM8:
+    case Opcode::SBB_EAX_IMM32:
+        m_flags.pending_carry_source = CarrySource::Sbb32;
+        break;
+    case Opcode::AND_RM32_R32:
+    case Opcode::AND_R32_RM32:
+    case Opcode::AND_RM32_IMM32:
+    case Opcode::AND_RM32_IMM8:
+    case Opcode::AND_EAX_IMM32:
+    case Opcode::OR_RM32_R32:
+    case Opcode::OR_R32_RM32:
+    case Opcode::OR_RM32_IMM32:
+    case Opcode::OR_RM32_IMM8:
+    case Opcode::OR_EAX_IMM32:
+    case Opcode::XOR_RM32_R32:
+    case Opcode::XOR_R32_RM32:
+    case Opcode::XOR_RM32_IMM32:
+    case Opcode::XOR_RM32_IMM8:
+    case Opcode::XOR_EAX_IMM32:
+    case Opcode::TEST_RM32_R32:
+    case Opcode::TEST_RM32_IMM32:
+    case Opcode::TEST_EAX_IMM32:
+        m_flags.pending_carry_source = CarrySource::Logic32;
+        break;
+    case Opcode::NOT_RM8:
+    case Opcode::NOT_RM16:
+    case Opcode::NOT_RM32:
+    case Opcode::BSWAP_R32:
+    case Opcode::BSWAP_R64:
+    case Opcode::CLD:
+    case Opcode::STD:
+        m_flags.pending_carry_source = m_flags.incoming_carry_source;
+        break;
+    default:
+        break;
+    }
+}
+
+void JitCompiler::note_native32_sse_flags(const DecodedInstruction& instr) {
+    // Intel SDM Vol. 2: packed/scalar SSE arith, moves, and shuffles
+    // do not write EFLAGS. Only register-only NEON that is LDR/STR
+    // plus a flag-neutral vector op may keep a prior CMP/SUB NZCV
+    // (`SUB ecx,1; MINPS; JNZ`). ADDPS/MULSS/DIVPS spill/fill
+    // around their Inf/NaN SUBS gates. COMISS writes EFLAGS.
+    const bool writes_eflags =
+        instr.opcode == Opcode::COMISS_XMM_XMMM32 ||
+        instr.opcode == Opcode::UCOMISS_XMM_XMMM32 ||
+        instr.opcode == Opcode::COMISD_XMM_XMMM64 ||
+        instr.opcode == Opcode::UCOMISD_XMM_XMMM64 ||
+        instr.opcode == Opcode::PTEST_XMM_XMMM128 ||
+        instr.opcode == Opcode::PCMPISTRI_XMM_XMMM128_IMM8 ||
+        instr.opcode == Opcode::PCMPISTRM_XMM_XMMM128_IMM8 ||
+        instr.opcode == Opcode::PCMPESTRI_XMM_XMMM128_IMM8 ||
+        instr.opcode == Opcode::PCMPESTRM_XMM_XMMM128_IMM8;
+    bool any_mem = false;
+    for (u8 oi = 0; oi < instr.operand_count; ++oi) {
+        if (is_memory_operand(instr.operands[oi].type)) {
+            any_mem = true;
+            break;
+        }
+    }
+    const bool host_nzcv_safe =
+        instr.opcode == Opcode::MINPS_XMM_XMMM128 ||
+        instr.opcode == Opcode::MAXPS_XMM_XMMM128 ||
+        instr.opcode == Opcode::MINPD_XMM_XMMM128 ||
+        instr.opcode == Opcode::MAXPD_XMM_XMMM128 ||
+        instr.opcode == Opcode::ANDPS_XMM_XMMM128 ||
+        instr.opcode == Opcode::ORPS_XMM_XMMM128 ||
+        instr.opcode == Opcode::XORPS_XMM_XMMM128 ||
+        instr.opcode == Opcode::ANDNPS_XMM_XMMM128 ||
+        instr.opcode == Opcode::ANDPD_XMM_XMMM128 ||
+        instr.opcode == Opcode::ORPD_XMM_XMMM128 ||
+        instr.opcode == Opcode::XORPD_XMM_XMMM128 ||
+        instr.opcode == Opcode::ANDNPD_XMM_XMMM128 ||
+        instr.opcode == Opcode::MOVAPS_XMM_XMMM128 ||
+        instr.opcode == Opcode::MOVAPS_XMMM128_XMM ||
+        instr.opcode == Opcode::MOVSS_XMM_XMMM32 ||
+        instr.opcode == Opcode::MOVSS_XMMM32_XMM ||
+        instr.opcode == Opcode::MOVSD_XMM_XMMM64 ||
+        instr.opcode == Opcode::MOVSD_XMMM64_XMM ||
+        instr.opcode == Opcode::SHUFPS_XMM_XMMM128_IMM8 ||
+        instr.opcode == Opcode::SHUFPD_XMM_XMMM128_IMM8 ||
+        instr.opcode == Opcode::ADDSS_XMM_XMMM32 ||
+        instr.opcode == Opcode::ADDSD_XMM_XMMM64 ||
+        instr.opcode == Opcode::SUBSS_XMM_XMMM32 ||
+        instr.opcode == Opcode::SUBSD_XMM_XMMM64 ||
+        instr.opcode == Opcode::MULSS_XMM_XMMM32 ||
+        instr.opcode == Opcode::MULSD_XMM_XMMM64 ||
+        instr.opcode == Opcode::DIVSS_XMM_XMMM32 ||
+        instr.opcode == Opcode::DIVSD_XMM_XMMM64 ||
+        instr.opcode == Opcode::ADDPS_XMM_XMMM128 ||
+        instr.opcode == Opcode::ADDPD_XMM_XMMM128 ||
+        instr.opcode == Opcode::SUBPS_XMM_XMMM128 ||
+        instr.opcode == Opcode::SUBPD_XMM_XMMM128 ||
+        instr.opcode == Opcode::MULPS_XMM_XMMM128 ||
+        instr.opcode == Opcode::MULPD_XMM_XMMM128 ||
+        instr.opcode == Opcode::DIVPS_XMM_XMMM128 ||
+        instr.opcode == Opcode::DIVPD_XMM_XMMM128;
+    if (!writes_eflags) {
+        m_flags.pending_carry_source = m_flags.incoming_carry_source;
+        const bool dest_mem = instr.operand_count > 0 &&
+            is_memory_operand(instr.operands[0].type);
+        const bool linear_mem = any_mem && !m_block_is_64bit &&
+            m_cfg.linear_jit && m_memory.is_linear();
+        // Register-only and linear loads emit no SUBS. 32-bit
+        // stores (emit_guest_store32) and 128-bit MOVAPS/MOVUPS
+        // stores spill/fill when NZCV is live.
+        if (host_nzcv_safe &&
+            ((!any_mem) ||
+             (linear_mem && !dest_mem) ||
+             (dest_mem && should_hold_nzcv()))) {
+            m_flags.nzcv = m_flags.incoming_nzcv;
+        }
+    }
+}
+
+bool JitCompiler::compile_native32(const DecodedInstruction& instr,
+                                   u64 instr_rip, u64 next_rip,
+                                   bool is_last, bool disable_fpu_ops) {
+    if (compile_mov(instr, instr_rip, next_rip, is_last)) {
+        note_native32_mov_flags(instr);
+        return true;
+    }
+    if (compile_arithmetic(instr, instr_rip, next_rip, is_last)) {
+        note_native32_arithmetic_carry_source(instr);
+        return true;
+    }
+    if (compile_shifts(instr, instr_rip, next_rip, is_last)) return true;
+    if (compile_mul_div(instr, instr_rip, next_rip, is_last)) {
+        if (instr.opcode == Opcode::MUL_RM32
+            || instr.opcode == Opcode::MUL_RM16
+            || instr.opcode == Opcode::MUL_RM8) {
+            m_flags.pending_carry_source = CarrySource::Mul32;
+        }
+        return true;
+    }
+    if (compile_control(instr, instr_rip, next_rip, is_last)) return true;
+    if (compile_stack(instr, instr_rip, next_rip, is_last)) {
+        // Intel SDM Vol. 2 PUSH/POP: EFLAGS unchanged. Carry a live
+        // CMP/TEST NZCV so `CMP; POP; Jcc` fuses from the compare
+        // (hash-table end-iterator checks) instead of a helper that
+        // can see stale lazy flags. PUSH stores spill/fill when NZCV
+        // is live; linear POP is a flag-neutral LDR.
+        if (m_flags.incoming_nzcv != NzcvState::None) {
+            m_flags.nzcv = m_flags.incoming_nzcv;
+        }
+        return true;
+    }
+    if (compile_memory_ops(instr, instr_rip, next_rip, is_last)) {
+        // Intel SDM Vol. 2 XCHG: operands swap; EFLAGS unchanged.
+        switch (instr.opcode) {
+        case Opcode::XCHG_EAX_R32:
+        case Opcode::XCHG_RM16_R16:
+        case Opcode::XCHG_RM32_R32:
+        case Opcode::XCHG_RM64_R64:
+            if (m_flags.incoming_nzcv != NzcvState::None) {
+                m_flags.nzcv = m_flags.incoming_nzcv;
+            }
+            break;
+        default:
+            break;
+        }
+        return true;
+    }
+    if (compile_string_ops(instr, instr_rip, next_rip, is_last)) return true;
+    if (!disable_fpu_ops && compile_fpu(instr, instr_rip, next_rip, is_last)) {
+        // Intel SDM Vol. 2 FLD/FST/FSTP: EFLAGS unchanged. Native
+        // paths spill/fill around their Inf/NaN SUBS gates.
+        switch (instr.opcode) {
+        case Opcode::FLD_M32:
+        case Opcode::FST_M32:
+        case Opcode::FSTP_M32:
+            m_flags.nzcv = m_flags.incoming_nzcv;
+            break;
+        default:
+            break;
+        }
+        return true;
+    }
+    // Native MMX packed ops before compile_sse: SSE still has helper
+    // cases for PAND/POR/PXOR/PADDQ/PUNPCK* MM that would otherwise win.
+    if (compile_mmx(instr, instr_rip, next_rip, is_last)) {
+        return true;
+    }
+    if (compile_sse(instr, instr_rip, next_rip, is_last)) {
+        note_native32_sse_flags(instr);
+        return true;
+    }
+    return false;
+}
+
+bool JitCompiler::compile_native64(const DecodedInstruction& instr,
+                                   u64 instr_rip, u64 next_rip,
+                                   bool is_last, bool disable_fpu_ops) {
+    bool has_implicit_memory_operand = false;
+    // String ops decode with ZERO operands -- their memory access is
+    // implicit through RSI/RDI -- so the loop above misses them while
+    // compile_string_ops still emits guest loads and stores. An access
+    // violation inside one would then be raised at whatever RIP the
+    // previous memory-operand instruction left behind, because
+    // jit_raise_access_violation deliberately does not set RIP (it assumes
+    // the caller already did). SEH/VEH would dispatch with the wrong
+    // ExceptionAddress and the wrong resume point.
+    //
+    // Only reachable since string ops were routed into 64-bit blocks; the
+    // interpreter delegate used to set RIP per instruction.
+    switch (instr.opcode) {
+    case Opcode::MOVSB: case Opcode::MOVSW:
+    case Opcode::MOVSD_STR: case Opcode::MOVSQ:
+    case Opcode::STOSB: case Opcode::STOSW:
+    case Opcode::STOSD: case Opcode::STOSQ:
+    case Opcode::LODSB: case Opcode::LODSW:
+    case Opcode::LODSD: case Opcode::LODSQ:
+    case Opcode::SCASB: case Opcode::SCASW:
+    case Opcode::SCASD: case Opcode::SCASQ:
+    case Opcode::CMPSB: case Opcode::CMPSW:
+    case Opcode::CMPSD_STR: case Opcode::CMPSQ:
+        has_implicit_memory_operand = true;
+        break;
+    default:
+        break;
+    }
+    // Explicit native memory operands recover signal faults from the
+    // host-PC map, while their checked-helper tails publish RIP only when
+    // the cold path is taken. String operations remain helper-oriented and
+    // retain their instruction-entry publication.
+    if (has_implicit_memory_operand) {
+        emit_update_rip(instr_rip);
+    }
+    if (!rotate_memory_immediate_delegated(instr) &&
+        compile_64bit(instr, instr_rip, next_rip, is_last)) {
+        // Flag-neutral instructions must hand the predecessor's NZCV
+        // kind on to the next one, or a Jcc one instruction away from
+        // its CMP falls off fused_arm_cond and pays the ~230-instruction
+        // emit_eval_lazy_condition walk instead of one B.cond.
+        //
+        // The 32-bit path has done this since the CMP/TEST fusion work (see
+        // the MOV arm above); the 64-bit path only ever restored LEA, which
+        // is why `cmp_mov_jcc` measured 11.03x against `cmp_jcc`'s 7.34x on
+        // byte-identical x86-64. Intel SDM Vol. 2: MOV and LEA both list
+        // "Flags Affected: None".
+        if (instr.opcode == Opcode::LEA_R64_M ||
+            instr.opcode == Opcode::LEA_R32_M ||
+            mov64_preserves_host_nzcv(instr) ||
+            (mov64_load_is_flag_neutral(instr) &&
+             !m_flags.load_clobbered_nzcv &&
+             !m_flags.helper_blr_this_insn &&
+             m_cfg.linear64 && m_linear_base_pinned)) {
+            m_flags.nzcv = m_flags.incoming_nzcv;
+        }
+        // The lazy record outlives the host PSTATE, so the carry source
+        // forwards across a wider set of instructions than NZCV does.
+        // Without this the source dies at the first flag-neutral
+        // instruction that happens to clobber NZCV, and the consumer pays
+        // the eight-way FlagOp dispatch with a perfectly good answer
+        // already named.
+        if (carry_source_transparent(instr)) {
+            m_flags.pending_carry_source = m_flags.incoming_carry_source;
+        }
+        return true;
+    }
+    // SSE/SSE2 lowerings live in compile_sse and were historically
+    // 32-bit-only because every native stencil assumed 32-bit EA math.
+    // emit_compute_ea now forwards to emit_compute_ea64 in long mode, so
+    // the same lowerings are safe here -- and they are the dominant
+    // remaining x64 delegate cost (MOVD/MOVQ/PUNPCKLDQ/ADDSD/MULSD/…).
+    if (compile_mmx(instr, instr_rip, next_rip, is_last)) {
+        return true;
+    }
+    if (compile_sse(instr, instr_rip, next_rip, is_last)) {
+        if (instr.opcode == Opcode::CRC32_R32_RM8
+            || instr.opcode == Opcode::CRC32_R64_RM8
+            || instr.opcode == Opcode::CRC32_R32_RM16
+            || instr.opcode == Opcode::CRC32_R32_RM32
+            || instr.opcode == Opcode::CRC32_R64_RM64) {
+            m_flags.pending_carry_source = m_flags.incoming_carry_source;
+            if (instr.operand_count < 2
+                || !is_memory_operand(instr.operands[1].type)) {
+                m_flags.nzcv = m_flags.incoming_nzcv;
+            }
+        }
+        return true;
+    }
+    // 32-bit BT/BSF/SETcc/CMOV lowerings in compile_memory_ops are valid in
+    // long mode too (destinations are zero-extended 32-bit writes). Their
+    // EA path now forwards to emit_compute_ea64.
+    if (compile_memory_ops(instr, instr_rip, next_rip, is_last)) {
+        return true;
+    }
+    // x87 in long mode. The x87 register file is the stack, not the GPRs,
+    // so none of the REX / upper-half / 32-bit-register concerns that make
+    // the other 32-bit lowerings unsafe here apply. The one thing that IS
+    // different is the effective address -- RIP-relative operands, R8-R15
+    // bases, full 64-bit displacements -- and emit_compute_ea already
+    // forwards to emit_compute_ea64 in long mode.
+    //
+    // Without this, every x87 instruction in a 64-bit block delegated and
+    // X87 read 0% on JIT64: the lowerings existed, the dispatch just never
+    // reached them. Validated by tests/oracle/test_oracle_x87_64.cpp,
+    // which exercises loads/stores/arith through a 64-bit base, the
+    // integer-operand family, the control/status word, and the compares.
+    if (!disable_fpu_ops
+        && compile_fpu(instr, instr_rip, next_rip, is_last)) {
+        return true;
+    }
+    return false;
+}
+
+void JitCompiler::emit_delegate_rip_divergence_exit(u64 next_rip) {
+    u32 rip_off = rip_offset();
+    if (m_block_is_64bit) {
+        // 64-bit guests need a full u64 compare -- RIP may be in the
+        // upper canonical range (the default x64 image base is 0x140000000).
+        emit(arm64::ldr_x_uoff(REG_SCRATCH0, REG_CPU_STATE, rip_off >> 3));
+        u32 nlo = static_cast<u32>(next_rip);
+        u32 nhi = static_cast<u32>(next_rip >> 32);
+        emit_mov_imm32(REG_SCRATCH1, nlo);
+        if (nhi != 0) {
+            emit_mov_imm32(REG_SCRATCH2, nhi);
+            // ORR X1, X1, X2, LSL #32
+            emit(0xAA000000u
+                 | (static_cast<u32>(REG_SCRATCH2) << 16)
+                 | (32u << 10)
+                 | (static_cast<u32>(REG_SCRATCH1) << 5)
+                 | static_cast<u32>(REG_SCRATCH1));
+        }
+        emit(arm64::subs_x(31, REG_SCRATCH0, REG_SCRATCH1));
+    } else {
+        emit(arm64::ldr_w_uoff(REG_SCRATCH0, REG_CPU_STATE, rip_off >> 2));
+        emit_mov_imm32(REG_SCRATCH1, static_cast<u32>(next_rip));
+        emit(arm64::subs_w(31, REG_SCRATCH0, REG_SCRATCH1));
+    }
+    u32 b_eq_idx = static_cast<u32>(m_code_buf.size());
+    emit(0);  // placeholder B.EQ skip_exit
+    u32 ji_off = jit_iters_offset();
+    emit(arm64::str_w_uoff(REG_LOOP_CTR, REG_CPU_STATE, ji_off >> 2));
+    emit_epilogue(JitExecResult::Continue);
+    u32 after = static_cast<u32>(m_code_buf.size());
+    i32 disp = static_cast<i32>((after - b_eq_idx) * 4);
+    m_code_buf[b_eq_idx] = arm64::b_cond(arm64::EQ, disp);
+}
+
+bool JitCompiler::compile_interpreter_delegate(const DecodedInstruction& instr,
+                                               u64 instr_rip, u64 next_rip,
+                                               bool is_last) {
+    // No native stencil claimed this opcode. Emit a generic delegate that
+    // calls the interpreter for exactly one instruction. The helper sets
+    // cpu->rip = instr_rip, materialises any pending lazy flags (so the
+    // interpreter sees canonical eflags), decodes & executes one
+    // instruction via Interpreter::step(), and advances cpu->rip.
+    // After return, cpu->rip == next_rip (for non-control-flow ops) and
+    // lazy-flag state is clean (FlagOp::None) -- so subsequent JIT code in
+    // this block can safely read GPR/XMM/flags from CpuState.
+    //
+    // Note: control-flow ops (Jcc, JMP, RET, CALL) must not reach this
+    // path -- they all have native stencils. Delegated ops are pure-data
+    // instructions (SIMD, string, BCD, rare arithmetic), whose rip advance
+    // matches compile-time next_rip exactly.
+    //
+    // NOT a function-local static. Caching this latches whatever the
+    // environment held at the FIRST delegate decision in the process, which
+    // in a shared-process gtest binary is set by whichever test ran first.
+    // check_native_parity relies on VITREO_JIT_NO_DELEGATE taking effect
+    // per-test; with a cached read all 282 of those call sites silently
+    // degrade to ordinary parity tests that a delegate satisfies. Compile
+    // time only -- never on an executed path.
+    const bool disable_delegate =
+        switches::core_jit::jit_no_delegate.read_now();
+    if (disable_delegate) {
+        return false;
+    }
+
+    // A VITREO_JIT_CALL_CONT_INLINE segment's decoded array is not kept
+    // alive by the compiled block: the segment exits to the dispatcher here.
+    if (m_in_cont_segment) return false;
+
+    // Everything below this point is the delegate path: no native lowering
+    // claimed this opcode. Recorded by the compile_instruction wrapper.
+    m_last_insn_delegated = true;
+
+    // Delegate one instruction to the interpreter: pass a stable pointer to
+    // *this block's* pre-decoded DecodedInstruction so the interpreter skips
+    // fetch+decode (the dominant cost in the x64 extraction sample profile).
+    // `&instr` aliases the immutable BasicBlock snapshot owned by the
+    // resulting CompiledBlock, so synchronous GUI-pump re-entry may replace
+    // the block-cache entry without dangling this baked pointer.
+    emit(arm64::mov_x(0, REG_CPU_STATE));
+    emit(arm64::ldr_x_uoff(1, REG_JIT_CTX, JIT_CTX_OFF_MEMORY >> 3));
+    if (image_emit_thread() &&
+        switches::core_jit::jit_image_step_delegate.read_now()) {
+        // A translation image is shared by every process, so it cannot bake
+        // this process's decoded array: the delegate decodes at the RIP from
+        // guest memory instead (jit_interpret_step, same semantics, one
+        // decode per execution). An image block's bytes are the image's, so
+        // the decode is the one this block was compiled from.
+        emit_mov_imm64(2, static_cast<i64>(instr_rip));
+        emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, JIT_CTX_OFF_INTERP_STEP >> 3));
+    } else {
+        // X2 = &instr (absolute host pointer) ; X3 = instr_rip (full u64).
+        m_has_predecoded_delegate = true;
+        note_unrelocatable_host_bake();
+        emit_mov_imm64(2,
+            static_cast<i64>(reinterpret_cast<uintptr_t>(&instr)));
+        emit_mov_imm64(3, static_cast<i64>(instr_rip));
+        emit(arm64::ldr_x_uoff(16, REG_JIT_CTX,
+                                JIT_CTX_OFF_INTERP_DECODED >> 3));
+    }
+    emit_helper_blr();  // BLR X16
+    emit_exit_if_pending_raise();
+
+    switch (instr.opcode) {
+        case Opcode::JMP_PTR16_16:
+        case Opcode::JMP_PTR16_32:
+        case Opcode::JMP_M16_16:
+        case Opcode::JMP_M16_32:
+        case Opcode::JMP_M16_64:
+        case Opcode::CALL_PTR16_16:
+        case Opcode::CALL_PTR16_32:
+        case Opcode::CALL_M16_16:
+        case Opcode::CALL_M16_32:
+        case Opcode::CALL_M16_64:
+        case Opcode::RET_FAR:
+        case Opcode::RET_FAR_IMM16:
+        case Opcode::IRET:
+        case Opcode::IRETD:
+        case Opcode::IRETQ:
+        // POPF (like IRET) can set EFLAGS.TF; the dispatcher must see it
+        // before the next instruction runs (trap_flag_probe).
+        case Opcode::POPF:
+        case Opcode::POPFQ:
+            // Even a far branch to next_rip can change decoding mode.
+            emit(arm64::str_w_uoff(REG_LOOP_CTR, REG_CPU_STATE,
+                                   jit_iters_offset() >> 2));
+            emit_epilogue(JitExecResult::Continue);
+            return true;
+        default:
+            break;
+    }
+
+    // Post-delegate rip-divergence check.  Most delegated opcodes leave
+    // cpu->rip == next_rip (compile-time fall-through). But some (LOOP,
+    // JCXZ/JECXZ, INTO, BOUND, plus future control-flow ops without a
+    // native stencil) write a different rip.  In that case the JIT block
+    // must exit immediately; otherwise it would keep running at the
+    // compile-time next_rip and silently skip the branch.
+    emit_delegate_rip_divergence_exit(next_rip);
+
+    if (is_last) {
+        u32 ji_off = jit_iters_offset();
+        emit(arm64::str_w_uoff(REG_LOOP_CTR, REG_CPU_STATE, ji_off >> 2));
+        emit_update_rip(next_rip);
+        emit_epilogue(JitExecResult::Continue);
+    }
+    return true;
+}
+
+bool JitCompiler::compile_instruction_impl(const DecodedInstruction& instr,
+                                            u64 instr_rip, u64 next_rip,
+                                            bool is_last) {
+    begin_instruction_flag_handoff();
 
     // INT_1 (F1, ICEBP) belongs with the others: Intel SDM Vol. 2 INT n/INTO/
     // INT3/INT1 -- it raises #DB directly rather than through the IDT, which
@@ -584,64 +1187,35 @@ bool JitCompiler::compile_instruction_impl(const DecodedInstruction& instr,
         // Native LOCK helpers (INC/DEC/XADD/CMPXCHG/OR/AND). On miss, skip
         // non-atomic native stencils and use the interpreter delegate below so
         // mid-block LOCK OR/AND (atomic flag words and work-queue sets) stay
-        // atomic instead of truncating the JIT block — Intel SDM Vol. 2 LOCK.
+        // atomic instead of truncating the JIT block -- Intel SDM Vol. 2 LOCK.
         if (compile_locked(instr, instr_rip, next_rip, is_last)) {
             return true;
         }
     } else {
-    const bool has_native = has_stencil(instr.opcode);
+    // ROL/ROR of a memory operand by an immediate above one writes OF by the
+    // by-CL rule on real hardware (rotate_flags.hpp). The interpreter
+    // delegate runs those forms. The stencil lowerings can write that OF
+    // (emit_rotate_of_overlay_w; JitParity64Test.RotateMemoryByImmediate*
+    // match the interpreter), but routing them natively made AC Syndicate's
+    // VMProtect unpacker exit 0xdeadc0de at start; the divergence is not
+    // found yet, so they stay delegated.
+    const bool has_native = has_stencil(instr.opcode) &&
+                            !rotate_memory_immediate_delegated(instr);
 
-    static const bool disable_control = (std::getenv("VITREO_JIT_DISABLE_CONTROL") != nullptr);
-    static const bool disable_memory_ops = (std::getenv("VITREO_JIT_DISABLE_MEMORY_OPS") != nullptr);
-    static const bool disable_string_ops = (std::getenv("VITREO_JIT_DISABLE_STRING_OPS") != nullptr);
-    static const bool disable_sse_ops = (std::getenv("VITREO_JIT_DISABLE_SSE_OPS") != nullptr);
-    static const bool disable_mov_ops = (std::getenv("VITREO_JIT_DISABLE_MOV_OPS") != nullptr);
-    static const bool disable_arith_ops = (std::getenv("VITREO_JIT_DISABLE_ARITH_OPS") != nullptr);
-    static const bool disable_shift_ops = (std::getenv("VITREO_JIT_DISABLE_SHIFT_OPS") != nullptr);
-    static const bool disable_muldiv_ops = (std::getenv("VITREO_JIT_DISABLE_MULDIV_OPS") != nullptr);
-    static const bool disable_stack_ops = (std::getenv("VITREO_JIT_DISABLE_STACK_OPS") != nullptr);
-    static const bool disable_fpu_ops = (std::getenv("VITREO_JIT_DISABLE_FPU_OPS") != nullptr);
-    static const bool disable_mmx = (std::getenv("VITREO_JIT_NO_MMX") != nullptr);
-    static const bool disable_64bit_native =
-        (std::getenv("VITREO_JIT_64BIT_NO_NATIVE") != nullptr);
+    const bool disable_fpu_ops = jit_fpu_ops_disabled();
 
     // A register INC/DEC whose flags die at the next non-faulting full writer
     // needs only the value update. Use the normal width-aware register helpers
     // so AH/REX byte selection, partial writes, and x64 zero-extension retain
     // their usual contract. The liveness proof never crosses an observer or
     // fault and never marks a memory/LOCK form (Intel SDM Vol. 2A INC/DEC).
-    if (m_omit_lazy_current && !disable_arith_ops &&
-        (!m_block_is_64bit || !disable_64bit_native) &&
+    if (m_omit_lazy_current &&
         instr.operand_count == 1 && is_register_operand(instr.operands[0].type) &&
         instr.opcode >= Opcode::INC_R16 && instr.opcode <= Opcode::DEC_RM64) {
-        const auto& dst = instr.operands[0];
-        const bool increment = instr.opcode <= Opcode::INC_RM64;
-        const u8 width = operand_size(dst.type);
-        const bool rex = instr.prefixes.has_rex();
-        switch (width) {
-        case 1: emit_load_gpr8(REG_SCRATCH0, dst.reg, rex); break;
-        case 2: emit_load_gpr16(REG_SCRATCH0, dst.reg); break;
-        case 4: emit_load_gpr32(REG_SCRATCH0, dst.reg); break;
-        case 8: emit_load_gpr64(REG_SCRATCH0, dst.reg); break;
-        default: return false;
-        }
-        if (width == 8) {
-            emit(increment ? arm64::add_x_imm(REG_SCRATCH0, REG_SCRATCH0, 1)
-                           : arm64::sub_x_imm(REG_SCRATCH0, REG_SCRATCH0, 1));
-        } else {
-            emit(increment ? arm64::add_w_imm(REG_SCRATCH0, REG_SCRATCH0, 1)
-                           : arm64::sub_w_imm(REG_SCRATCH0, REG_SCRATCH0, 1));
-        }
-        switch (width) {
-        case 1: emit_store_gpr8(REG_SCRATCH0, dst.reg, rex); break;
-        case 2: emit_store_gpr16(REG_SCRATCH0, dst.reg); break;
-        case 4: emit_store_gpr32(REG_SCRATCH0, dst.reg); break;
-        case 8: emit_store_gpr64(REG_SCRATCH0, dst.reg); break;
-        }
-        return true;
+        return compile_flag_dead_register_incdec(instr);
     }
 
-    // In 64-bit (long) mode, every native stencil is unsafe — they all
+    // In 64-bit (long) mode, every native stencil is unsafe -- they all
     // assume 32-bit x86 guest register semantics (no REX, no upper-half
     // GPRs, 32-bit RIP advance). Route every instruction through the
     // universal interpreter-delegate path below. This preserves correctness
@@ -649,268 +1223,18 @@ bool JitCompiler::compile_instruction_impl(const DecodedInstruction& instr,
     // still gains block-level dispatch amortization vs. the interpreter's
     // per-insn main loop.
     if (!m_block_is_64bit && has_native) {
-        if (!disable_mov_ops
-            && compile_mov(instr, instr_rip, next_rip, is_last)) {
-            m_flags.pending_carry_source = m_flags.incoming_carry_source;
-            // MOV is flag-neutral. Register MOVs emit only ldr/str/movz/movk.
-            // Linear 32-bit MOV r, [mem] is a UXTW LDR (no SUBS). Non-linear
-            // loads still clobber NZCV on the bounds check. MOV [mem], r
-            // spills/fills when predecessor NZCV is live. LEA only ADDs an
-            // EA, so NZCV from a prior CMP survives (`CMP; LEA; Jcc`).
-            const bool lea = instr.opcode == Opcode::LEA_R32_M ||
-                             instr.opcode == Opcode::LEA_R64_M;
-            const bool reg_src = instr.operand_count > 1 &&
-                !is_memory_operand(instr.operands[1].type);
-            const bool linear_load = !m_block_is_64bit && m_cfg.linear_jit &&
-                m_memory.is_linear() && instr.operand_count > 1 &&
-                is_memory_operand(instr.operands[1].type);
-            const bool mem_dst = instr.operand_count > 0 &&
-                is_memory_operand(instr.operands[0].type);
-            if (lea || reg_src || linear_load) {
-                m_flags.nzcv = m_flags.incoming_nzcv;
-                m_flags.preserved_pred_nzcv = true;
-            } else if (mem_dst && m_flags.pred_nzcv_live) {
-                // MOV [mem], r spills/fills NZCV when predecessor flags
-                // are live (should_hold_nzcv). Keep the compile-time kind
-                // so `CMP; MOV [mem], r; Jcc` fuses from the restored NZCV
-                // (Intel SDM Vol. 2 MOV / Jcc).
-                m_flags.nzcv = m_flags.incoming_nzcv;
-                m_flags.preserved_pred_nzcv = true;
-            }
-            // Otherwise this is a NON-LINEAR MOV r, [mem]: the two-region
-            // bounds check in emit_guest_load32 is a pair of SUBS, and unlike
-            // the store path it does not spill/fill NZCV. So NZCV really is
-            // destroyed and m_flags.nzcv must stay None.
-            //
-            // This arm used to be reached by loads too, claiming the flags
-            // survived on the strength of the store path's spill/fill. The
-            // consumer that believed it was ADC/SBB: `ADD eax,ecx;
-            // MOV ecx,[ebp+0x10]; ADC esi,0` took the "directly preceding ADD
-            // leaves NZCV live" fast path in compile_arithmetic and did CSET
-            // CS on whatever the bounds check had left behind, silently
-            // dropping the carry. Found by
-            // InterpreterOracleContract.BattleNetOpenSslMulAddCarryWindow --
-            // OpenSSL bignum carry propagation, which is exactly the shape
-            // that notices.
-            return true;
-        }
-        if (!disable_arith_ops
-            && compile_arithmetic(instr, instr_rip, next_rip, is_last)) {
-            switch (instr.opcode) {
-            case Opcode::ADD_RM32_R32:
-            case Opcode::ADD_R32_RM32:
-            case Opcode::ADD_RM32_IMM32:
-            case Opcode::ADD_RM32_IMM8:
-            case Opcode::ADD_EAX_IMM32:
-                m_flags.pending_carry_source = CarrySource::Add32;
-                break;
-            case Opcode::ADC_R32_RM32:
-            case Opcode::ADC_RM32_R32:
-            case Opcode::ADC_RM32_IMM32:
-            case Opcode::ADC_RM32_IMM8:
-                m_flags.pending_carry_source = CarrySource::Adc32;
-                break;
-            case Opcode::SUB_RM32_R32:
-            case Opcode::SUB_R32_RM32:
-            case Opcode::SUB_RM32_IMM32:
-            case Opcode::SUB_RM32_IMM8:
-            case Opcode::SUB_EAX_IMM32:
-            case Opcode::CMP_RM32_R32:
-            case Opcode::CMP_R32_RM32:
-            case Opcode::CMP_RM32_IMM32:
-            case Opcode::CMP_RM32_IMM8:
-            case Opcode::CMP_EAX_IMM32:
-                m_flags.pending_carry_source = CarrySource::Sub32;
-                break;
-            case Opcode::SBB_R32_RM32:
-            case Opcode::SBB_RM32_R32:
-            case Opcode::SBB_RM32_IMM32:
-            case Opcode::SBB_RM32_IMM8:
-                m_flags.pending_carry_source = CarrySource::Sbb32;
-                break;
-            case Opcode::AND_RM32_R32:
-            case Opcode::AND_R32_RM32:
-            case Opcode::AND_RM32_IMM32:
-            case Opcode::AND_RM32_IMM8:
-            case Opcode::AND_EAX_IMM32:
-            case Opcode::OR_RM32_R32:
-            case Opcode::OR_R32_RM32:
-            case Opcode::OR_RM32_IMM32:
-            case Opcode::OR_RM32_IMM8:
-            case Opcode::OR_EAX_IMM32:
-            case Opcode::XOR_RM32_R32:
-            case Opcode::XOR_R32_RM32:
-            case Opcode::XOR_RM32_IMM32:
-            case Opcode::XOR_RM32_IMM8:
-            case Opcode::XOR_EAX_IMM32:
-            case Opcode::TEST_RM32_R32:
-            case Opcode::TEST_RM32_IMM32:
-            case Opcode::TEST_EAX_IMM32:
-                m_flags.pending_carry_source = CarrySource::Logic32;
-                break;
-            case Opcode::NOT_RM8:
-            case Opcode::NOT_RM32:
-            case Opcode::BSWAP_R32:
-            case Opcode::BSWAP_R64:
-            case Opcode::CLD:
-            case Opcode::STD:
-                m_flags.pending_carry_source = m_flags.incoming_carry_source;
-                break;
-            default:
-                break;
-            }
-            return true;
-        }
-        if (!disable_shift_ops && compile_shifts(instr, instr_rip, next_rip, is_last)) return true;
-        if (!disable_muldiv_ops
-            && compile_mul_div(instr, instr_rip, next_rip, is_last)) {
-            if (instr.opcode == Opcode::MUL_RM32
-                || instr.opcode == Opcode::MUL_RM16
-                || instr.opcode == Opcode::MUL_RM8) {
-                m_flags.pending_carry_source = CarrySource::Mul32;
-            }
-            return true;
-        }
-        if (!disable_control && compile_control(instr, instr_rip, next_rip, is_last)) return true;
-        if (!disable_stack_ops && compile_stack(instr, instr_rip, next_rip, is_last)) {
-            // Intel SDM Vol. 2 PUSH/POP: EFLAGS unchanged. Carry a live
-            // CMP/TEST NZCV so `CMP; POP; Jcc` fuses from the compare
-            // (hash-table end-iterator checks) instead of a helper that
-            // can see stale lazy flags. PUSH stores spill/fill when
-            // predecessor NZCV is live; linear POP is a flag-neutral LDR.
-            if (m_flags.incoming_nzcv != NzcvState::None || m_flags.pred_nzcv_live) {
-                m_flags.nzcv = m_flags.incoming_nzcv;
-                m_flags.preserved_pred_nzcv = true;
-            }
-            return true;
-        }
-        if (!disable_memory_ops && compile_memory_ops(instr, instr_rip, next_rip, is_last)) {
-            // Intel SDM Vol. 2 XCHG: operands swap; EFLAGS unchanged.
-            switch (instr.opcode) {
-            case Opcode::XCHG_EAX_R32:
-            case Opcode::XCHG_RM16_R16:
-            case Opcode::XCHG_RM32_R32:
-            case Opcode::XCHG_RM64_R64:
-                if (m_flags.incoming_nzcv != NzcvState::None || m_flags.pred_nzcv_live) {
-                    m_flags.nzcv = m_flags.incoming_nzcv;
-                    m_flags.preserved_pred_nzcv = true;
-                }
-                break;
-            default:
-                break;
-            }
-            return true;
-        }
-        if (!disable_string_ops && compile_string_ops(instr, instr_rip, next_rip, is_last)) return true;
-        if (!disable_fpu_ops && compile_fpu(instr, instr_rip, next_rip, is_last)) {
-            // Intel SDM Vol. 2 FLD/FST/FSTP: EFLAGS unchanged. Native
-            // paths spill/fill around their Inf/NaN SUBS gates.
-            switch (instr.opcode) {
-            case Opcode::FLD_M32:
-            case Opcode::FST_M32:
-            case Opcode::FSTP_M32:
-                m_flags.nzcv = m_flags.incoming_nzcv;
-                m_flags.preserved_pred_nzcv = true;
-                break;
-            default:
-                break;
-            }
-            return true;
-        }
-        // Native MMX packed ops before compile_sse: SSE still has helper
-        // cases for PAND/POR/PXOR/PADDQ/PUNPCK* MM that would otherwise win.
-        if (!disable_mmx && compile_mmx(instr, instr_rip, next_rip, is_last)) {
-            return true;
-        }
-        if (!disable_sse_ops
-            && compile_sse(instr, instr_rip, next_rip, is_last)) {
-            // Intel SDM Vol. 2: packed/scalar SSE arith, moves, and shuffles
-            // do not write EFLAGS. Only register-only NEON that is LDR/STR
-            // plus a flag-neutral vector op may keep a prior CMP/SUB NZCV
-            // (`SUB ecx,1; MINPS; JNZ`). ADDPS/MULSS/DIVPS spill/fill
-            // around their Inf/NaN SUBS gates. COMISS writes EFLAGS.
-            const bool writes_eflags =
-                instr.opcode == Opcode::COMISS_XMM_XMMM32 ||
-                instr.opcode == Opcode::UCOMISS_XMM_XMMM32 ||
-                instr.opcode == Opcode::COMISD_XMM_XMMM64 ||
-                instr.opcode == Opcode::UCOMISD_XMM_XMMM64 ||
-                instr.opcode == Opcode::PTEST_XMM_XMMM128 ||
-                instr.opcode == Opcode::PCMPISTRI_XMM_XMMM128_IMM8 ||
-                instr.opcode == Opcode::PCMPISTRM_XMM_XMMM128_IMM8 ||
-                instr.opcode == Opcode::PCMPESTRI_XMM_XMMM128_IMM8 ||
-                instr.opcode == Opcode::PCMPESTRM_XMM_XMMM128_IMM8;
-            bool any_mem = false;
-            for (u8 oi = 0; oi < instr.operand_count; ++oi) {
-                if (is_memory_operand(instr.operands[oi].type)) {
-                    any_mem = true;
-                    break;
-                }
-            }
-            const bool host_nzcv_safe =
-                instr.opcode == Opcode::MINPS_XMM_XMMM128 ||
-                instr.opcode == Opcode::MAXPS_XMM_XMMM128 ||
-                instr.opcode == Opcode::MINPD_XMM_XMMM128 ||
-                instr.opcode == Opcode::MAXPD_XMM_XMMM128 ||
-                instr.opcode == Opcode::ANDPS_XMM_XMMM128 ||
-                instr.opcode == Opcode::ORPS_XMM_XMMM128 ||
-                instr.opcode == Opcode::XORPS_XMM_XMMM128 ||
-                instr.opcode == Opcode::ANDNPS_XMM_XMMM128 ||
-                instr.opcode == Opcode::ANDPD_XMM_XMMM128 ||
-                instr.opcode == Opcode::ORPD_XMM_XMMM128 ||
-                instr.opcode == Opcode::XORPD_XMM_XMMM128 ||
-                instr.opcode == Opcode::ANDNPD_XMM_XMMM128 ||
-                instr.opcode == Opcode::MOVAPS_XMM_XMMM128 ||
-                instr.opcode == Opcode::MOVAPS_XMMM128_XMM ||
-                instr.opcode == Opcode::MOVSS_XMM_XMMM32 ||
-                instr.opcode == Opcode::MOVSS_XMMM32_XMM ||
-                instr.opcode == Opcode::MOVSD_XMM_XMMM64 ||
-                instr.opcode == Opcode::MOVSD_XMMM64_XMM ||
-                instr.opcode == Opcode::SHUFPS_XMM_XMMM128_IMM8 ||
-                instr.opcode == Opcode::SHUFPD_XMM_XMMM128_IMM8 ||
-                instr.opcode == Opcode::ADDSS_XMM_XMMM32 ||
-                instr.opcode == Opcode::ADDSD_XMM_XMMM64 ||
-                instr.opcode == Opcode::SUBSS_XMM_XMMM32 ||
-                instr.opcode == Opcode::SUBSD_XMM_XMMM64 ||
-                instr.opcode == Opcode::MULSS_XMM_XMMM32 ||
-                instr.opcode == Opcode::MULSD_XMM_XMMM64 ||
-                instr.opcode == Opcode::DIVSS_XMM_XMMM32 ||
-                instr.opcode == Opcode::DIVSD_XMM_XMMM64 ||
-                instr.opcode == Opcode::ADDPS_XMM_XMMM128 ||
-                instr.opcode == Opcode::ADDPD_XMM_XMMM128 ||
-                instr.opcode == Opcode::SUBPS_XMM_XMMM128 ||
-                instr.opcode == Opcode::SUBPD_XMM_XMMM128 ||
-                instr.opcode == Opcode::MULPS_XMM_XMMM128 ||
-                instr.opcode == Opcode::MULPD_XMM_XMMM128 ||
-                instr.opcode == Opcode::DIVPS_XMM_XMMM128 ||
-                instr.opcode == Opcode::DIVPD_XMM_XMMM128;
-            if (!writes_eflags) {
-                m_flags.pending_carry_source = m_flags.incoming_carry_source;
-                const bool dest_mem = instr.operand_count > 0 &&
-                    is_memory_operand(instr.operands[0].type);
-                const bool linear_mem = any_mem && !m_block_is_64bit &&
-                    m_cfg.linear_jit && m_memory.is_linear();
-                // Register-only and linear loads emit no SUBS. 32-bit
-                // stores (emit_guest_store32) and 128-bit MOVAPS/MOVUPS
-                // stores spill/fill when predecessor NZCV is live.
-                if (host_nzcv_safe &&
-                    ((!any_mem) ||
-                     (linear_mem && !dest_mem) ||
-                     (dest_mem && should_hold_nzcv()))) {
-                    m_flags.nzcv = m_flags.incoming_nzcv;
-                    m_flags.preserved_pred_nzcv = true;
-                }
-            }
+        if (compile_native32(instr, instr_rip, next_rip, is_last,
+                             disable_fpu_ops)) {
             return true;
         }
     }
 
     // MMX (MOVD/MOVQ/PMULUDQ/PSRLQ/PSLLQ) has no stencil, so has_native is
-    // false for it and the block above is skipped — call compile_mmx directly.
+    // false for it and the block above is skipped -- call compile_mmx directly.
     // This is the self-extract hot path: the decompressor runs in
     // the 32-bit PE bootstrapper (hot RIPs in the 0x0040xxxx image range), so
     // these ops must be JIT'd in 32-bit mode, not just 64-bit.
     if (!m_block_is_64bit
-        && !disable_mmx
         && compile_mmx(instr, instr_rip, next_rip, is_last)) {
         return true;
     }
@@ -918,130 +1242,13 @@ bool JitCompiler::compile_instruction_impl(const DecodedInstruction& instr,
     // 64-bit native codegen for hot REX.W opcodes (MOV/ALU/LEA/PUSH/POP/...).
     // Falls through to the delegate fallback below for any opcode not yet
     // covered, so correctness is preserved.
-    if (m_block_is_64bit
-        && !disable_64bit_native) {
-        bool has_implicit_memory_operand = false;
-        // String ops decode with ZERO operands -- their memory access is
-        // implicit through RSI/RDI -- so the loop above misses them while
-        // compile_string_ops still emits guest loads and stores. An access
-        // violation inside one would then be raised at whatever RIP the
-        // previous memory-operand instruction left behind, because
-        // jit_raise_access_violation deliberately does not set RIP (it assumes
-        // the caller already did). SEH/VEH would dispatch with the wrong
-        // ExceptionAddress and the wrong resume point.
-        //
-        // Only reachable since string ops were routed into 64-bit blocks; the
-        // interpreter delegate used to set RIP per instruction.
-        switch (instr.opcode) {
-        case Opcode::MOVSB: case Opcode::MOVSW:
-        case Opcode::MOVSD_STR: case Opcode::MOVSQ:
-        case Opcode::STOSB: case Opcode::STOSW:
-        case Opcode::STOSD: case Opcode::STOSQ:
-        case Opcode::LODSB: case Opcode::LODSW:
-        case Opcode::LODSD: case Opcode::LODSQ:
-        case Opcode::SCASB: case Opcode::SCASW:
-        case Opcode::SCASD: case Opcode::SCASQ:
-        case Opcode::CMPSB: case Opcode::CMPSW:
-        case Opcode::CMPSD_STR: case Opcode::CMPSQ:
-            has_implicit_memory_operand = true;
-            break;
-        default:
-            break;
-        }
-        // Explicit native memory operands recover signal faults from the
-        // host-PC map, while their checked-helper tails publish RIP only when
-        // the cold path is taken. String operations remain helper-oriented and
-        // retain their instruction-entry publication.
-        if (has_implicit_memory_operand) {
-            emit_update_rip(instr_rip);
-        }
-        if (compile_64bit(instr, instr_rip, next_rip, is_last)) {
-            // Flag-neutral instructions must hand the predecessor's NZCV
-            // kind on to the next one, or a Jcc one instruction away from
-            // its CMP falls off fused_arm_cond and pays the ~230-instruction
-            // emit_eval_lazy_condition walk instead of one B.cond.
-            //
-            // The 32-bit path has done this since the CMP/TEST fusion work
-            // (see the MOV arm above); the 64-bit path only ever restored
-            // LEA, which is why `cmp_mov_jcc` measured 11.03x against
-            // `cmp_jcc`'s 7.34x on byte-identical x86-64
-            // (.docs/jit-profile-2026-08-22.md). Intel SDM Vol. 2: MOV and
-            // LEA both list "Flags Affected: None".
-            //
-            // m_flags.preserved_pred_nzcv must be set even when m_flags.incoming_nzcv is
-            // None: compile_instruction clears m_flags.pred_nzcv_live on any
-            // instruction that does not claim to have preserved it, and a
-            // linked predecessor's runtime nzcv_kind is still usable.
-            if (instr.opcode == Opcode::LEA_R64_M ||
-                instr.opcode == Opcode::LEA_R32_M ||
-                mov64_preserves_host_nzcv(instr) ||
-                (mov64_load_is_flag_neutral(instr) &&
-                 !m_flags.load_clobbered_nzcv &&
-                 !m_flags.helper_blr_this_insn &&
-                 m_cfg.linear64 && m_linear_base_pinned)) {
-                m_flags.nzcv = m_flags.incoming_nzcv;
-                m_flags.preserved_pred_nzcv = true;
-            }
-            // The lazy record outlives the host PSTATE, so the carry source
-            // forwards across a wider set of instructions than NZCV does.
-            // Without this the source dies at the first flag-neutral
-            // instruction that happens to clobber NZCV, and the consumer pays
-            // the eight-way FlagOp dispatch with a perfectly good answer
-            // already named.
-            if (carry_source_transparent(instr)) {
-                m_flags.pending_carry_source = m_flags.incoming_carry_source;
-            }
-            return true;
-        }
-        // SSE/SSE2 lowerings live in compile_sse and were historically
-        // 32-bit-only because every native stencil assumed 32-bit EA math.
-        // emit_compute_ea now forwards to emit_compute_ea64 in long mode, so
-        // the same lowerings are safe here — and they are the dominant
-        // remaining x64 delegate cost (MOVD/MOVQ/PUNPCKLDQ/ADDSD/MULSD/…).
-        if (!disable_mmx
-            && compile_mmx(instr, instr_rip, next_rip, is_last)) {
-            return true;
-        }
-        if (!disable_sse_ops
-            && compile_sse(instr, instr_rip, next_rip, is_last)) {
-            if (instr.opcode == Opcode::CRC32_R32_RM8
-                || instr.opcode == Opcode::CRC32_R64_RM8
-                || instr.opcode == Opcode::CRC32_R32_RM16
-                || instr.opcode == Opcode::CRC32_R32_RM32
-                || instr.opcode == Opcode::CRC32_R64_RM64) {
-                m_flags.pending_carry_source = m_flags.incoming_carry_source;
-                if (instr.operand_count < 2
-                    || !is_memory_operand(instr.operands[1].type)) {
-                    m_flags.nzcv = m_flags.incoming_nzcv;
-                }
-            }
-            return true;
-        }
-        // 32-bit BT/BSF/SETcc/CMOV lowerings in compile_memory_ops are valid in
-        // long mode too (destinations are zero-extended 32-bit writes). Their
-        // EA path now forwards to emit_compute_ea64.
-        if (!disable_memory_ops
-            && compile_memory_ops(instr, instr_rip, next_rip, is_last)) {
-            return true;
-        }
-        // x87 in long mode. The x87 register file is the stack, not the GPRs,
-        // so none of the REX / upper-half / 32-bit-register concerns that make
-        // the other 32-bit lowerings unsafe here apply. The one thing that IS
-        // different is the effective address — RIP-relative operands, R8-R15
-        // bases, full 64-bit displacements — and emit_compute_ea already
-        // forwards to emit_compute_ea64 in long mode.
-        //
-        // Without this, every x87 instruction in a 64-bit block delegated and
-        // X87 read 0% on JIT64: the lowerings existed, the dispatch just never
-        // reached them. Validated by tests/oracle/test_oracle_x87_64.cpp,
-        // which exercises loads/stores/arith through a 64-bit base, the
-        // integer-operand family, the control/status word, and the compares.
-        if (!disable_fpu_ops
-            && compile_fpu(instr, instr_rip, next_rip, is_last)) {
+    if (m_block_is_64bit) {
+        if (compile_native64(instr, instr_rip, next_rip, is_last,
+                             disable_fpu_ops)) {
             return true;
         }
     }
-    }  // !instr.prefixes.lock — native (non-LOCK) stencils only
+    }  // !instr.prefixes.lock -- native (non-LOCK) stencils only
 
     // Intel SDM Vol. 2 UD2: raise #UD at the UD2 address and change no
     // architectural register or flag.  Guarded-terminal trace widening can
@@ -1058,103 +1265,7 @@ bool JitCompiler::compile_instruction_impl(const DecodedInstruction& instr,
         return true;
     }
 
-    // No native stencil claimed this opcode. Emit a generic delegate that
-    // calls the interpreter for exactly one instruction. The helper sets
-    // cpu->rip = instr_rip, materialises any pending lazy flags (so the
-    // interpreter sees canonical eflags), decodes & executes one
-    // instruction via Interpreter::step(), and advances cpu->rip.
-    // After return, cpu->rip == next_rip (for non-control-flow ops) and
-    // lazy-flag state is clean (FlagOp::None) — so subsequent JIT code in
-    // this block can safely read GPR/XMM/flags from CpuState.
-    //
-    // Note: control-flow ops (Jcc, JMP, RET, CALL) must not reach this
-    // path — they all have native stencils. Delegated ops are pure-data
-    // instructions (SIMD, string, BCD, rare arithmetic), whose rip advance
-    // matches compile-time next_rip exactly.
-    //
-    // NOT a function-local static. Caching this latches whatever the
-    // environment held at the FIRST delegate decision in the process, which
-    // in a shared-process gtest binary is set by whichever test ran first.
-    // check_native_parity relies on VITREO_JIT_NO_DELEGATE taking effect
-    // per-test; with a cached read all 282 of those call sites silently
-    // degrade to ordinary parity tests that a delegate satisfies. Compile
-    // time only -- never on an executed path.
-    const bool disable_delegate =
-        (std::getenv("VITREO_JIT_NO_DELEGATE") != nullptr);
-    if (disable_delegate) {
-        return false;
-    }
-
-    // Everything below this point is the delegate path: no native lowering
-    // claimed this opcode. Recorded by the compile_instruction wrapper.
-    m_last_insn_delegated = true;
-
-    // Delegate one instruction to the interpreter: pass a stable pointer to
-    // *this block's* pre-decoded DecodedInstruction so the interpreter skips
-    // fetch+decode (the dominant cost in the x64 extraction sample profile).
-    // `&instr` aliases the immutable BasicBlock snapshot owned by the
-    // resulting CompiledBlock, so synchronous GUI-pump re-entry may replace
-    // the block-cache entry without dangling this baked pointer.
-    emit(arm64::mov_x(0, REG_CPU_STATE));
-    emit(arm64::ldr_x_uoff(1, REG_JIT_CTX, JIT_CTX_OFF_MEMORY >> 3));
-    // X2 = &instr (absolute host pointer) ; X3 = instr_rip (full u64).
-    m_has_predecoded_delegate = true;
-    note_unrelocatable_host_bake();
-    emit_mov_imm64(2,
-        static_cast<i64>(reinterpret_cast<uintptr_t>(&instr)));
-    emit_mov_imm64(3, static_cast<i64>(instr_rip));
-    emit(arm64::ldr_x_uoff(16, REG_JIT_CTX,
-                            JIT_CTX_OFF_INTERP_DECODED >> 3));
-    emit_helper_blr();  // BLR X16
-    emit_exit_if_pending_raise();
-
-    // Post-delegate rip-divergence check.  Most delegated opcodes leave
-    // cpu->rip == next_rip (compile-time fall-through). But some (LOOP,
-    // JCXZ/JECXZ, INTO, BOUND, plus future control-flow ops without a
-    // native stencil) write a different rip.  In that case the JIT block
-    // must exit immediately; otherwise it would keep running at the
-    // compile-time next_rip and silently skip the branch.
-    {
-        u32 rip_off = rip_offset();
-        if (m_block_is_64bit) {
-            // 64-bit guests need a full u64 compare — RIP may be in the
-            // upper canonical range (the default x64 image base is 0x140000000).
-            emit(arm64::ldr_x_uoff(REG_SCRATCH0, REG_CPU_STATE, rip_off >> 3));
-            u32 nlo = static_cast<u32>(next_rip);
-            u32 nhi = static_cast<u32>(next_rip >> 32);
-            emit_mov_imm32(REG_SCRATCH1, nlo);
-            if (nhi != 0) {
-                emit_mov_imm32(REG_SCRATCH2, nhi);
-                // ORR X1, X1, X2, LSL #32
-                emit(0xAA000000u
-                     | (static_cast<u32>(REG_SCRATCH2) << 16)
-                     | (32u << 10)
-                     | (static_cast<u32>(REG_SCRATCH1) << 5)
-                     | static_cast<u32>(REG_SCRATCH1));
-            }
-            emit(arm64::subs_x(31, REG_SCRATCH0, REG_SCRATCH1));
-        } else {
-            emit(arm64::ldr_w_uoff(REG_SCRATCH0, REG_CPU_STATE, rip_off >> 2));
-            emit_mov_imm32(REG_SCRATCH1, static_cast<u32>(next_rip));
-            emit(arm64::subs_w(31, REG_SCRATCH0, REG_SCRATCH1));
-        }
-        u32 b_eq_idx = static_cast<u32>(m_code_buf.size());
-        emit(0);  // placeholder B.EQ skip_exit
-        u32 ji_off = jit_iters_offset();
-        emit(arm64::str_w_uoff(REG_LOOP_CTR, REG_CPU_STATE, ji_off >> 2));
-        emit_epilogue(JitExecResult::Continue);
-        u32 after = static_cast<u32>(m_code_buf.size());
-        i32 disp = static_cast<i32>((after - b_eq_idx) * 4);
-        m_code_buf[b_eq_idx] = arm64::b_cond(arm64::EQ, disp);
-    }
-
-    if (is_last) {
-        u32 ji_off = jit_iters_offset();
-        emit(arm64::str_w_uoff(REG_LOOP_CTR, REG_CPU_STATE, ji_off >> 2));
-        emit_update_rip(next_rip);
-        emit_epilogue(JitExecResult::Continue);
-    }
-    return true;
+    return compile_interpreter_delegate(instr, instr_rip, next_rip, is_last);
 }
 
 } // namespace vitreo::cpu::jit

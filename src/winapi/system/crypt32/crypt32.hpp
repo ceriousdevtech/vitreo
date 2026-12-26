@@ -12,6 +12,7 @@
 #include <vitreo/common.hpp>
 #include "authenticode.hpp"
 #include "x509_parse.hpp"
+#include "winapi/system/crypt32/oid_info.hpp"
 #include "winapi/core/thunk_registry.hpp"
 
 #include <map>
@@ -24,22 +25,19 @@
 #include <unordered_set>
 #include <vector>
 #include <string>
+#include "winapi/fwd.hpp"
+#include "winapi/core/guest_com.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::capsule { class Vfs; class Registry; }
 
-class Marshaler;
-class GlobalLocalManager;
+namespace vitreo::winapi::inline crypt32 {
 
-} // namespace vitreo::winapi
-
-namespace vitreo::capsule { class Vfs; }
-
-namespace vitreo::winapi {
+struct StrongSignPolicy;
 
 /// Guest address range reserved for Crypt32 scratch allocations.
 ///
 /// These fixtures must not overlap each other. ws2_32 reserves a whole
-/// megabyte at 0x5E000000, and this base used to be 0x5E010000 — *inside* it —
+/// megabyte at 0x5E000000, and this base used to be 0x5E010000 -- *inside* it --
 /// so the reservation simply failed and crypt32 then used memory ws2_32 owned.
 /// opengl32 (0x5E060000) and glu32 (0x5E061000) had the same problem. All
 /// three now live in the free gap between the gdi32 DIB pool (which ends at
@@ -79,6 +77,28 @@ public:
     /// `VITREO_DPAPI_KEY_FILE` still overrides when set.
     void set_dpapi_key_file(std::string path) { m_dpapi_key_file = std::move(path); }
 
+    /// Internal software KSP storage. The guest DPAPI entry points do not
+    /// accept these records or have access to the purpose-separated keys.
+    [[nodiscard]] std::optional<std::vector<u8>> seal_ncrypt_key(
+        std::span<const u8> bytes, std::span<const u8> identity);
+    [[nodiscard]] std::optional<std::vector<u8>> open_ncrypt_key(
+        std::span<const u8> bytes, std::span<const u8> identity);
+
+    /// CNG key table for CryptImportPublicKeyInfoEx2.
+    void set_bcrypt(BcryptManager* bcrypt) noexcept { m_bcrypt = bcrypt; }
+    /// File handles for CryptCATAdminCalcHashFromFileHandle.
+    void set_file_manager(FileManager* files) noexcept { m_files = files; }
+    /// Calls PFN_CMSG_STREAM_OUTPUT for a streamed CryptMsgUpdate.
+    void set_guest_function_caller(GuestFunctionCaller caller) { m_guest_caller = std::move(caller); }
+    /// HKLM, for the OID information Windows components and programs
+    /// registered (CryptFindOIDInfo; oid_info.hpp).
+    void set_registry(capsule::Registry* registry) noexcept { m_registry = registry; }
+
+    /// PCCRYPT_OID_INFO CryptFindOIDInfo(DWORD dwKeyType, void* pvKey, DWORD dwGroupId)
+    [[nodiscard]] u64 crypt_find_oid_info(Marshaler& m);
+    /// BOOL CryptEnumOIDInfo(DWORD dwGroupId, DWORD dwFlags, void* pvArg, PFN_CRYPT_ENUM_OID_INFO)
+    [[nodiscard]] u64 crypt_enum_oid_info(Marshaler& m);
+
     // ---- Scratch allocator (guest memory bump pointer) ----
 
     /// Allocate `size` bytes from the scratch region (4-byte aligned).
@@ -95,6 +115,7 @@ public:
     [[nodiscard]] u32 crypt_string_to_binary_a(Marshaler& m);
     [[nodiscard]] u32 crypt_string_to_binary_w(Marshaler& m);
     [[nodiscard]] u32 crypt_binary_to_string_a(Marshaler& m);
+    [[nodiscard]] u32 crypt_binary_to_string_w(Marshaler& m);
     [[nodiscard]] u32 crypt_decode_object_ex(Marshaler& m);
     /// CryptDecodeObject: CryptDecodeObjectEx with no CRYPT_DECODE_PARA.
     [[nodiscard]] u32 crypt_decode_object(Marshaler& m);
@@ -111,12 +132,21 @@ public:
     [[nodiscard]] u32 crypt_hash_public_key_info(Marshaler& m);
     /// CryptMsgGetAndVerifySigner (crypt_msg_signer.cpp).
     [[nodiscard]] u32 crypt_msg_get_and_verify_signer(Marshaler& m);
-    [[nodiscard]] u32 crypt_encode_object_ex();
+    /// CryptEncodeObjectEx / CryptEncodeObject (crypt_encode_object.cpp).
+    [[nodiscard]] u32 crypt_encode_object_ex(Marshaler& m);
+    [[nodiscard]] u32 crypt_encode_object(Marshaler& m);
+    [[nodiscard]] u32 crypt_encode_object_core(Marshaler& m, u32 encoding, GuestAddr struct_type,
+                                               GuestAddr info, u32 flags, GuestAddr encode_para,
+                                               GuestAddr out, GuestAddr size_ptr);
+    /// CertCompareCertificate / CertGetSubjectCertificateFromStore
+    /// (cert_subject.cpp).
+    [[nodiscard]] u32 cert_compare_certificate(Marshaler& m);
+    [[nodiscard]] GuestAddr cert_get_subject_certificate_from_store(Marshaler& m);
     [[nodiscard]] u32 pfx_import_cert_store();
     [[nodiscard]] u32 crypt_hash_certificate2(Marshaler& m);
     [[nodiscard]] u32 cert_control_store(Marshaler& m);
     [[nodiscard]] u32 crypt_acquire_certificate_private_key(Marshaler& m);
-    /// CertFindExtension — returns guest address of matching CERT_EXTENSION.
+    /// CertFindExtension -- returns guest address of matching CERT_EXTENSION.
     [[nodiscard]] GuestAddr cert_find_extension(Marshaler& m);
 
     /// Materialize a CERT_CONTEXT from host DER into guest memory (LocalAlloc
@@ -155,12 +185,16 @@ public:
     [[nodiscard]] u32 cert_free_certificate_context(Marshaler& m);
     [[nodiscard]] GuestAddr cert_duplicate_certificate_context(Marshaler& m);
     [[nodiscard]] GuestAddr cert_enum_certificates_in_store(Marshaler& m);
+    /// CertEnumCRLsInStore: the store model holds certificates only (no
+    /// CertAddCRL*ToStore, no PKCS #7 / serialized store provider), so every
+    /// valid store is CRL-free.
+    [[nodiscard]] GuestAddr cert_enum_crls_in_store(Marshaler& m);
     // Extended properties (cert_properties.cpp).
     [[nodiscard]] u32 cert_get_certificate_context_property(Marshaler& m);
     [[nodiscard]] u32 cert_set_certificate_context_property(Marshaler& m);
     [[nodiscard]] u32 cert_get_enhanced_key_usage(Marshaler& m);
     [[nodiscard]] u32 cert_set_enhanced_key_usage(Marshaler& m);
-    /// CertGetIssuerCertificateFromStore — the next certificate in the store
+    /// CertGetIssuerCertificateFromStore -- the next certificate in the store
     /// whose Subject matches the subject certificate's Issuer. A self-signed
     /// subject yields NULL with CRYPT_E_SELF_SIGNED.
     [[nodiscard]] GuestAddr cert_get_issuer_certificate_from_store(Marshaler& m);
@@ -190,18 +224,30 @@ public:
     // ---- Signed-object queries ----
     [[nodiscard]] u32 crypt_query_object(Marshaler& m);
 
-    /// CryptVerifyCertificateSignatureEx — checks the subject's signature
+    /// CryptVerifyCertificateSignatureEx -- checks the subject's signature
     /// against the issuer's public key via the host Security framework.
     [[nodiscard]] u32 crypt_verify_certificate_signature_ex(Marshaler& m);
 
     // ---- OID function sets ----
-    /// CryptInitOIDFunctionSet — interned handle for one function name.
+    /// CryptInitOIDFunctionSet -- interned handle for one function name.
     [[nodiscard]] u32 crypt_init_oid_function_set(Marshaler& m);
-    /// CryptGetOIDFunctionAddress — resolve an OID against the entries the
+    /// CryptGetOIDFunctionAddress -- resolve an OID against the entries the
     /// guest installed with CryptInstallOIDFunctionAddress.
     [[nodiscard]] u32 crypt_get_oid_function_address(Marshaler& m);
     [[nodiscard]] u32 crypt_msg_get_param(Marshaler& m);
+    /// CryptMsgOpenToDecode / CryptMsgUpdate (crypt_msg_decode.cpp).
+    [[nodiscard]] u32 crypt_msg_open_to_decode(Marshaler& m);
+    [[nodiscard]] u32 crypt_msg_update(Marshaler& m);
+    /// CryptImportPublicKeyInfo / Ex2 (public_key_import.cpp).
+    [[nodiscard]] u32 crypt_import_public_key_info(Marshaler& m);
+    [[nodiscard]] u32 crypt_import_public_key_info_ex2(Marshaler& m);
+    /// Catalog administrator (catalog_admin.cpp, wintrust.dll).
+    [[nodiscard]] u32 cat_admin_acquire_context(Marshaler& m, bool version2);
+    [[nodiscard]] u32 cat_admin_release_context(Marshaler& m);
+    [[nodiscard]] u32 cat_admin_calc_hash_from_file_handle(Marshaler& m, bool version2);
+    [[nodiscard]] bool is_cat_admin(u64 handle);
     [[nodiscard]] u32 crypt_msg_close(Marshaler& m);
+    [[nodiscard]] u32 crypt_msg_control(Marshaler& m);
 
     // ---- Certificate chain verification (cert_chain.cpp) ----
     [[nodiscard]] u32 cert_get_certificate_chain(Marshaler& m);
@@ -239,7 +285,9 @@ private:
     // configured owner-only development key file.
     std::vector<u8> m_dpapi_key;
     std::vector<u8> m_process_memory_key;  // CRYPTPROTECTMEMORY_SAME_PROCESS
+    std::mutex m_process_memory_key_mutex;
     std::once_flag m_hash_certificate2_once;  // first CryptHashCertificate2 clears LE
+    std::once_flag m_msg_open_once;           // first CryptMsgOpenToDecode clears LE
     std::string m_dpapi_key_file;
     bool ensure_dpapi_key();
 
@@ -289,6 +337,7 @@ private:
         u32 usage_type{0};                   // USAGE_MATCH_TYPE_AND / _OR
         std::vector<std::string> requested_usage;
         u32 flags{0};                        // CertGetCertificateChain dwFlags
+        const StrongSignPolicy* strong_sign{nullptr}; // borrowed for the build
     };
     struct ChainResult {
         struct Element {
@@ -299,6 +348,8 @@ private:
             std::optional<std::vector<std::string>> issuance;
             bool revocation_present{false};
             u32 revocation_result{0};
+            bool revocation_has_freshness{false};
+            u32 revocation_freshness{0};   ///< seconds since the answer was issued
         };
         std::vector<Element> elements;
         u32 error{0};
@@ -307,12 +358,20 @@ private:
         bool trusted{false};
         u32 flags{0};
         u32 last_error_after{0x80092004u};
+        bool has_revocation_freshness{false};
+        u32 revocation_freshness{0};
     };
     /// 0 on success, else the error to report. Caller holds m_mutex.
     [[nodiscard]] u32 build_chain_once_locked(const ChainRequest& request,
                                               const std::vector<u8>& leaf_der,
                                               const std::optional<std::vector<u8>>& leaf_eku,
                                               ChainResult& out);
+    /// Issuer candidates and trust anchors for one chain build (the trust
+    /// anchors are appended to the candidates too). Caller holds m_mutex.
+    void gather_chain_certificates_locked(const ChainRequest& request,
+                                          const ChainEngine* engine, bool machine,
+                                          std::vector<std::vector<u8>>& candidates,
+                                          std::vector<std::vector<u8>>& trusted);
     [[nodiscard]] u32 build_chain_locked(const ChainRequest& request,
                                          const std::vector<u8>& leaf_der,
                                          const std::optional<std::vector<u8>>& leaf_eku,
@@ -469,6 +528,24 @@ private:
         std::string content_type;
         std::vector<u8> content;
         std::vector<u8> content_value;  ///< eContent's contents octets (what signers digest)
+        std::vector<std::vector<u8>> crls;
+        /// CMSG_TYPE_PARAM: 0 while a CryptMsgOpenToDecode message has not
+        /// been decoded, CMSG_DATA (1) or CMSG_SIGNED (2).
+        u32 type{2};
+        // ---- CryptMsgOpenToDecode state (crypt_msg_decode.cpp) ----
+        bool decoder{false};
+        u32 open_type{0};               ///< dwMsgType (0: from the ContentInfo)
+        u32 open_flags{0};              ///< CMSG_DETACHED_FLAG, ...
+        u32 release_provider{0};        ///< CMSG_CRYPT_RELEASE_CONTEXT_FLAG provider
+        bool decoded{false};            ///< the (header) BLOB got its final update
+        bool detached_done{false};
+        std::vector<u8> input;          ///< streamed bytes so far
+        bool streaming{false};
+        u64 stream_output{0};           ///< PFN_CMSG_STREAM_OUTPUT
+        u64 stream_arg{0};
+        usize stream_delivered{0};
+        bool stream_header_sent{false};
+        bool stream_final_sent{false};
     };
 
     /// Make store_handle a memory store holding a signed message's
@@ -488,14 +565,47 @@ private:
         GuestAddr chain{0};                // CERT_CHAIN_CONTEXT reference
         GuestAddr timestamp_chain{0};      // the counter-signer's chain reference
         std::vector<GuestAddr> contexts;   // certificate context references
+        u32 sip_provider{0};               // HCRYPTPROV owned by this verification
         u32 message{0};                    // HCRYPTMSG for hMsg
         u32 store{0};
     };
-    u32 m_next_wvt_state{0xC7570100};
-    std::unordered_map<u32, WvtState> m_wvt_states;
+    /// Keyed by WINTRUST_DATA.hWVTStateData, which is the address of the
+    /// state's CRYPT_PROVIDER_DATA: on Windows the handle is that pointer
+    /// (WTHelperProvDataFromStateData returns it unchanged), and callers read
+    /// the provider data through it without asking the helper.
+    std::unordered_map<GuestAddr, WvtState> m_wvt_states;
+    // win_verify_trust's steps, in call order (wintrust_verify_trust.cpp,
+    // which defines WvtVerification: one verification's inputs and findings).
+    struct WvtVerification;
+    u32 wvt_close_state(Marshaler& m, GuestAddr wd, u32 off_state);
+    void wvt_read_subject(Marshaler& m, WvtVerification& v, u32 off_union);
+    void wvt_build_chains(WvtVerification& v);
+    void wvt_apply_policy(WvtVerification& v);
+    [[nodiscard]] std::optional<u32> wvt_publish_provider_data(Marshaler& m, WvtVerification& v);
 
     capsule::Vfs* m_vfs{nullptr};
     GlobalLocalManager* m_local_memory{nullptr};
+    BcryptManager* m_bcrypt{nullptr};
+    FileManager* m_files{nullptr};
+    GuestFunctionCaller m_guest_caller;
+    capsule::Registry* m_registry{nullptr};
+    /// The process's OID information, built on first use: the entries and
+    /// the guest address of each one's CRYPT_OID_INFO.
+    std::mutex m_oid_info_mutex;
+    bool m_oid_info_ready{false};
+    std::vector<crypt32::OidInfo> m_oid_info;
+    std::vector<GuestAddr> m_oid_info_addrs;
+    bool ensure_oid_info(Marshaler& m);
+    /// HCATADMIN handles: the hash algorithm each was acquired for.
+    std::unordered_map<u64, std::string> m_cat_admins;
+    u64 m_next_cat_admin{0x5CA70010};
+    /// Stream the content of a streaming decode as far as `q.input` reaches.
+    /// Returns false when the callback failed or a stream cannot be read
+    /// (the last error is set). Caller does not hold m_mutex.
+    [[nodiscard]] bool stream_available(Marshaler& m, QueryMessage& q, bool final_update);
+    /// Decode a complete message into `q`: 0 or the error to report.
+    [[nodiscard]] static u32 decode_message(std::span<const u8> in, u32 open_type,
+                                            QueryMessage& q, bool require_signer);
 
     // ---- automatic root update (auth_root.cpp) --------------------------------
     /// Microsoft's verified root list, fetched once per process; null when it
@@ -519,6 +629,10 @@ private:
 };
 
 /// Create CRYPT32.dll export thunks
-DllExports create_crypt32_thunks(Crypt32Manager& mgr);
+/// WinVerifyTrust with a VITREO_TRACE line naming the file and the result;
+/// crypt32.dll and wintrust.dll both export it.
+[[nodiscard]] u32 win_verify_trust_traced(Crypt32Manager& mgr, Marshaler& m);
 
-} // namespace vitreo::winapi
+DllExports create_crypt32_thunks(Crypt32Manager& mgr, bool guest_is_64bit = false);
+
+} // namespace vitreo::winapi::crypt32

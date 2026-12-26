@@ -1,0 +1,656 @@
+ptr=8
+UToOemN 0 st=00000000 n=1 d=c7cccccc | UToMBN st=00000000 d=c7cccccc | UpUToOemN st=00000000 d=80cccccc
+  UToOem st=00000000 L=1 d=c700cccc | UToCOem st=00000000 L=1 d=c7cccccc | UpUToOem st=00000000 L=1 d=8000cccc | UpUToCOem st=00000000 L=1 d=80cccccc | OemSize=2
+UToOemN 1 st=00000000 n=1 d=a6cccccc | UToMBN st=00000000 d=a6cccccc | UpUToOemN st=00000000 d=b0cccccc
+  UToOem st=00000000 L=1 d=a600cccc | UToCOem st=00000000 L=1 d=a6cccccc | UpUToOem st=00000000 L=1 d=b000cccc | UpUToCOem st=00000000 L=1 d=b0cccccc | OemSize=2
+UToOemN 2 st=00000000 n=1 d=e9cccccc | UToMBN st=00000000 d=e9cccccc | UpUToOemN st=00000000 d=90cccccc
+  UToOem st=00000000 L=1 d=e900cccc | UToCOem st=00000000 L=1 d=e9cccccc | UpUToOem st=00000000 L=1 d=9000cccc | UpUToCOem st=00000000 L=1 d=90cccccc | OemSize=2
+UToOemN 3 st=00000000 n=1 d=c9cccccc | UToMBN st=00000000 d=c9cccccc | UpUToOemN st=00000000 d=90cccccc
+  UToOem st=00000000 L=1 d=c900cccc | UToCOem st=00000000 L=1 d=c9cccccc | UpUToOem st=00000000 L=1 d=9000cccc | UpUToCOem st=00000000 L=1 d=90cccccc | OemSize=2
+UToOemN 4 st=00000000 n=1 d=3fcccccc | UToMBN st=00000000 d=3fcccccc | UpUToOemN st=00000000 d=3fcccccc
+  UToOem st=00000000 L=1 d=3f00cccc | UToCOem st=00000000 L=1 d=3fcccccc | UpUToOem st=00000000 L=1 d=3f00cccc | UpUToCOem st=00000000 L=1 d=3fcccccc | OemSize=2
+UToOemN 5 st=00000000 n=3 d=613f62cc | UToMBN st=00000000 d=613f62cc | UpUToOemN st=00000000 d=413f42cc
+  UToOem st=00000000 L=3 d=613f6200 | UToCOem st=00000000 L=3 d=613f62cc | UpUToOem st=00000000 L=3 d=413f4200 | UpUToCOem st=00000000 L=3 d=413f42cc | OemSize=4
+UToOemN 6 st=00000000 n=1 d=41cccccc | UToMBN st=00000000 d=41cccccc | UpUToOemN st=00000000 d=41cccccc
+  UToOem st=00000000 L=1 d=4100cccc | UToCOem st=00000000 L=1 d=41cccccc | UpUToOem st=00000000 L=1 d=4100cccc | UpUToCOem st=00000000 L=1 d=41cccccc | OemSize=2
+UToOemN 7 st=00000000 n=1 d=61cccccc | UToMBN st=00000000 d=61cccccc | UpUToOemN st=00000000 d=e0cccccc
+  UToOem st=00000000 L=1 d=6100cccc | UToCOem st=00000000 L=1 d=61cccccc | UpUToOem st=00000000 L=1 d=e000cccc | UpUToCOem st=00000000 L=1 d=e0cccccc | OemSize=2
+UToOemN 8 st=00000000 n=1 d=a5cccccc | UToMBN st=00000000 d=a5cccccc | UpUToOemN st=00000000 d=9dcccccc
+  UToOem st=00000000 L=1 d=a500cccc | UToCOem st=00000000 L=1 d=a5cccccc | UpUToOem st=00000000 L=1 d=9d00cccc | UpUToCOem st=00000000 L=1 d=9dcccccc | OemSize=2
+UToOemN 9 st=00000000 n=1 d=80cccccc | UToMBN st=00000000 d=80cccccc | UpUToOemN st=00000000 d=3fcccccc
+  UToOem st=00000000 L=1 d=8000cccc | UToCOem st=00000000 L=1 d=80cccccc | UpUToOem st=c0000162 L=1 d=3f00cccc | UpUToCOem st=c0000162 L=1 d=3fcccccc | OemSize=2
+UToOemN 10 st=00000000 n=1 d=83cccccc | UToMBN st=00000000 d=83cccccc | UpUToOemN st=00000000 d=9fcccccc
+  UToOem st=00000000 L=1 d=8300cccc | UToCOem st=00000000 L=1 d=83cccccc | UpUToOem st=00000000 L=1 d=9f00cccc | UpUToCOem st=00000000 L=1 d=9fcccccc | OemSize=2
+UToOemN 11 st=00000000 n=1 d=ffcccccc | UToMBN st=00000000 d=ffcccccc | UpUToOemN st=00000000 d=59cccccc
+  UToOem st=00000000 L=1 d=ff00cccc | UToCOem st=00000000 L=1 d=ffcccccc | UpUToOem st=00000000 L=1 d=5900cccc | UpUToCOem st=00000000 L=1 d=59cccccc | OemSize=2
+OemToU 437 st=00000000 L=6 d=c700912598030000 size=8
+OemToUN exact st=00000000 n=6
+MBToUN exact st=00000000 n=6
+UToOemN exact st=00000000 n=3
+UToOemN odd st=00000000 n=3
+OemToUN oddcap st=00000000 n=6
+EqU oddhi eq=1 pre=1 cmp=0
+EqU oddhi ci eq=0 pre=0 cmp=0
+EqU odd ci eq=0 pre=0
+EqU oddcase eq0=0 eq1=1 pre0=0 pre1=1
+PreU odd1 pre=1
+PreU oddhi2 pre=1
+EqStr ci=1 cs=0
+EqStr e9 ci=0
+CopyU M=10 L=10 d=680065006c006c006f00cccccccc
+AppendUStr M=10 st=00000000 L=10 d=61006200630064006500cccccccc
+AppendU M=10 st=00000000 L=10 d=61006200630064006500cccccccc
+CopyU M=11 L=10 d=680065006c006c006f00cccccccc
+AppendUStr M=11 st=00000000 L=10 d=61006200630064006500cccccccc
+AppendU M=11 st=00000000 L=10 d=61006200630064006500cccccccc
+CopyU M=12 L=10 d=680065006c006c006f000000cccc
+AppendUStr M=12 st=00000000 L=10 d=610062006300640065000000cccc
+AppendU M=12 st=00000000 L=10 d=610062006300640065000000cccc
+CopyU M=13 L=10 d=680065006c006c006f000000cccc
+AppendUStr M=13 st=00000000 L=10 d=610062006300640065000000cccc
+AppendU M=13 st=00000000 L=10 d=610062006300640065000000cccc
+AppendUStr oddsrc M=10 st=00000000 L=9 d=610062006300640065cccccccccc
+AppendUStr oddsrc M=9 st=00000000 L=9 d=610062006300640065cccccccccc
+CopyU oddsrc M=10 L=9 d=680065006c006c006fcccccccccc
+CopyU oddsrc M=11 L=9 d=680065006c006c000000cccccccc
+CopyU M=9 L=9 d=680065006c006c006fcccccccccc
+CreateUA null r=1 L=0 M=2 buf=1 size=2 d=0000
+DowncaseU empty st=00000000 L=0 M=0 buf=1
+UpcaseU nullbuf st=00000000 L=0 M=0 buf=1
+GUIDFromStr 0 st=00000000 g=67452301ab89efcd0123456789abcdef
+GUIDFromStr 1 st=00000000 g=67452301ab89efcd0123456789abcdef
+GUIDFromStr 2 st=c000000d g=67452301ab89efcdcccccccccccccccc
+GUIDFromStr 3 st=c000000d g=cccccccccccccccccccccccccccccccc
+GUIDFromStr 4 st=c000000d g=67452301cccccccccccccccccccccccc
+GUIDFromStr 5 st=c000000d g=67452301ab89cccccccccccccccccccc
+GUIDFromStr 6 st=c000000d g=67452301ab89efcdcccccccccccccccc
+GUIDFromStr 7 st=c000000d g=67452301ab89efcdcccccccccccccccc
+GUIDFromStr 8 st=c000000d g=67452301cccccccccccccccccccccccc
+GUIDFromStr 9 st=c000000d g=67452301ab89efcdcccccccccccccccc
+GUIDFromStr 10 st=c000000d g=cccccccccccccccccccccccccccccccc
+UToUTF8 euro len=65534 st=c00000f0 L=52428 M=52428 buf=1
+UToUTF8 euro len=43690 st=c00000f0 L=52428 M=52428 buf=1
+UToUTF8 euro len=43688 st=00000000 L=65532 M=65533 buf=1
+UToUTF8 euro noalloc M=ffff st=c00000f0 L=4369
+UToUTF8 euro noalloc 21844 M=ffff st=00000000 L=65532
+UTF8ToU len=32766 st=00000000 L=65532 M=65534
+UTF8ToU len=32767 st=c00000f0 L=52428 M=52428
+UTF8ToU len=65535 st=c00000f0 L=52428 M=52428
+UTF8ToU euro len=fffc st=00000000 L=43688 M=43690
+UStrToInt L1 st=c000000d v=0
+UStrToInt spaces st=00000000 v=0
+UStrToInt base3 st=c000000d v=0
+UStrToInt empty base3 st=c000000d v=0
+UStrToInt 0x st=00000000 v=0
+ConsoleSpecial: 00=1 01=1 02=1 03=1 04=1 05=1 06=1 07=1 08=1 09=1 0a=1 0b=1 0c=1 0d=1 0e=1 0f=1 10=1 11=1 12=1 13=1 14=1 15=1 16=1 17=1 18=1 19=1 1a=1 1b=1 1c=1 1d=1 1e=1 1f=1
+Console trunc st=00000000 n=4 sp=1
+Console trunc2 st=00000000 n=4 sp=0
+DbcsToUN full st=00000000 n=6 d=6100414e424ecccccccc
+DbcsToUN loneLead st=00000000 n=6 d=6100414e0000cccccccc
+DbcsToUN lowtrail st=00000000 n=2 d=fb30cccccccc
+DbcsToUN onlyLead st=00000000 n=2 d=0000cccccccc
+DbcsToUN cap4 st=80000005 n=4 d=6100414ecccccccccccc
+UToDbcs full st=00000000 n=7 d=61814181423f62cccccc
+UToDbcs cap2 st=80000005 n=1 d=61cccccccccccccccccc
+UToDbcs cap4 st=80000005 n=3 d=618141cccccccccccccc
+UToDbcs cap0 st=80000005 n=0
+DbcsToUN noLeadRange st=00000000 n=6 d=6100414e424ecccccccc
+F1 h=00 s=0 r=1 m=1003
+F1 h=00 s=1 r=1 m=1003
+F1 h=00 s=3 r=1 m=1002
+F1 h=00 s=7 r=1 m=1002
+F1 h=00 s=13 r=1 m=1002
+F1 h=00 s=37 r=0 m=1102
+F1 h=01 s=0 r=1 m=0002
+F1 h=01 s=1 r=1 m=0002
+F1 h=01 s=3 r=1 m=0002
+F1 h=01 s=7 r=1 m=0002
+F1 h=01 s=13 r=1 m=0002
+F1 h=01 s=37 r=1 m=1002
+F1 h=04 s=0 r=1 m=0002
+F1 h=04 s=1 r=1 m=0002
+F1 h=04 s=3 r=1 m=0002
+F1 h=04 s=7 r=1 m=0002
+F1 h=04 s=13 r=1 m=0002
+F1 h=04 s=37 r=1 m=1002
+F1 h=30 s=0 r=0 m=0000
+F1 h=30 s=1 r=0 m=0000
+F1 h=30 s=3 r=1 m=0002
+F1 h=30 s=7 r=1 m=0002
+F1 h=30 s=13 r=1 m=0002
+F1 h=30 s=37 r=1 m=1006
+F1 h=4e s=0 r=0 m=0000
+F1 h=4e s=1 r=0 m=0000
+F1 h=4e s=3 r=0 m=0000
+F1 h=4e s=7 r=1 m=0002
+F1 h=4e s=13 r=1 m=0002
+F1 h=4e s=37 r=1 m=1002
+F1 h=80 s=0 r=0 m=0000
+F1 h=80 s=1 r=0 m=0000
+F1 h=80 s=3 r=0 m=0000
+F1 h=80 s=7 r=1 m=0002
+F1 h=80 s=13 r=1 m=0002
+F1 h=80 s=37 r=1 m=1002
+F1 h=ff s=0 r=0 m=0020
+F1 h=ff s=1 r=0 m=0000
+F1 h=ff s=3 r=0 m=0000
+F1 h=ff s=7 r=0 m=0100
+F1 h=ff s=13 r=0 m=0000
+F1 h=ff s=37 r=1 m=1002
+F2 l=00 s=0 r=0 m=1030
+F2 l=00 s=1 r=0 m=1030
+F2 l=00 s=3 r=0 m=1030
+F2 l=00 s=7 r=0 m=1130
+F2 l=00 s=13 r=0 m=1030
+F2 l=00 s=37 r=0 m=1130
+F2 l=01 s=0 r=0 m=0020
+F2 l=01 s=1 r=0 m=0020
+F2 l=01 s=3 r=0 m=0020
+F2 l=01 s=7 r=0 m=0120
+F2 l=01 s=13 r=0 m=0020
+F2 l=01 s=37 r=0 m=1020
+F2 l=04 s=0 r=0 m=0020
+F2 l=04 s=1 r=0 m=0020
+F2 l=04 s=3 r=0 m=0020
+F2 l=04 s=7 r=0 m=0120
+F2 l=04 s=13 r=0 m=0020
+F2 l=04 s=37 r=0 m=1020
+F2 l=30 s=0 r=0 m=0000
+F2 l=30 s=1 r=0 m=0000
+F2 l=30 s=3 r=0 m=0020
+F2 l=30 s=7 r=0 m=0120
+F2 l=30 s=13 r=0 m=0020
+F2 l=30 s=37 r=0 m=1020
+F2 l=4e s=0 r=0 m=0000
+F2 l=4e s=1 r=0 m=0000
+F2 l=4e s=3 r=0 m=0000
+F2 l=4e s=7 r=0 m=0120
+F2 l=4e s=13 r=0 m=0020
+F2 l=4e s=37 r=0 m=1020
+F2 l=80 s=0 r=0 m=0000
+F2 l=80 s=1 r=0 m=0000
+F2 l=80 s=3 r=0 m=0000
+F2 l=80 s=7 r=0 m=0120
+F2 l=80 s=13 r=0 m=0020
+F2 l=80 s=37 r=0 m=1020
+F2 l=ff s=0 r=1 m=0002
+F2 l=ff s=1 r=0 m=0000
+F2 l=ff s=3 r=0 m=0000
+F2 l=ff s=7 r=0 m=0100
+F2 l=ff s=13 r=0 m=0000
+F2 l=ff s=37 r=0 m=1020
+F3 mask=00 rep=0 r=1 m=1002
+F3 mask=00 rep=1 r=1 m=1002
+F3 mask=00 rep=2 r=1 m=1006
+F3 mask=01 rep=0 r=1 m=1006
+F3 mask=01 rep=1 r=1 m=1002
+F3 mask=01 rep=2 r=1 m=1002
+F3 mask=03 rep=0 r=1 m=1002
+F3 mask=03 rep=1 r=1 m=1002
+F3 mask=03 rep=2 r=1 m=1002
+F3 mask=07 rep=0 r=1 m=0002
+F3 mask=07 rep=1 r=1 m=1002
+F3 mask=07 rep=2 r=1 m=1002
+F3 mask=0f rep=0 r=0 m=1042
+F3 mask=0f rep=1 r=1 m=1002
+F3 mask=0f rep=2 r=1 m=1002
+F3 mask=1f rep=0 r=1 m=1006
+F3 mask=1f rep=1 r=0 m=0102
+F3 mask=1f rep=2 r=1 m=1002
+F3 mask=3f rep=0 r=1 m=0002
+F3 mask=3f rep=1 r=0 m=0000
+F3 mask=3f rep=2 r=1 m=0002
+F3 mask=7f rep=0 r=0 m=0000
+F3 mask=7f rep=1 r=0 m=0000
+F3 mask=7f rep=2 r=0 m=0000
+F3 mask=ff rep=0 r=1 m=1000
+F3 mask=ff rep=1 r=0 m=0000
+F3 mask=ff rep=2 r=1 m=1000
+F3r mask=00 rep=0 r=0 m=1070
+F3r mask=00 rep=1 r=0 m=1030
+F3r mask=01 rep=0 r=0 m=1020
+F3r mask=01 rep=1 r=0 m=1020
+F3r mask=03 rep=0 r=0 m=1020
+F3r mask=03 rep=1 r=0 m=1020
+F3r mask=07 rep=0 r=0 m=1020
+F3r mask=07 rep=1 r=0 m=0020
+F3r mask=0f rep=0 r=0 m=1020
+F3r mask=0f rep=1 r=0 m=1020
+F3r mask=1f rep=0 r=0 m=1020
+F3r mask=1f rep=1 r=0 m=0020
+F3r mask=3f rep=0 r=0 m=1020
+F3r mask=3f rep=1 r=0 m=0020
+F3r mask=7f rep=0 r=0 m=0000
+F3r mask=7f rep=1 r=0 m=0000
+F3r mask=ff rep=0 r=1 m=1000
+F3r mask=ff rep=1 r=0 m=0000
+F4 c=0001 n=2 r=1 m=0003
+F4 c=0001 n=3 r=1 m=1003
+F4 c=0001 n=4 r=1 m=1003
+F4 c=0001 n=8 r=1 m=1003
+F4 c=0001 n=16 r=1 m=1003
+F4 c=0001 n=32 r=1 m=1003
+F4 c=0009 n=2 r=1 m=0007
+F4 c=0009 n=3 r=1 m=1007
+F4 c=0009 n=4 r=1 m=1007
+F4 c=0009 n=8 r=1 m=1007
+F4 c=0009 n=16 r=1 m=1007
+F4 c=0009 n=32 r=1 m=1007
+F4 c=000a n=2 r=1 m=0007
+F4 c=000a n=3 r=1 m=1007
+F4 c=000a n=4 r=1 m=1007
+F4 c=000a n=8 r=1 m=1007
+F4 c=000a n=16 r=1 m=1007
+F4 c=000a n=32 r=1 m=1007
+F4 c=000d n=2 r=1 m=0007
+F4 c=000d n=3 r=1 m=1007
+F4 c=000d n=4 r=1 m=1007
+F4 c=000d n=8 r=1 m=1007
+F4 c=000d n=16 r=1 m=1007
+F4 c=000d n=32 r=1 m=1007
+F4 c=001f n=2 r=1 m=0003
+F4 c=001f n=3 r=1 m=1003
+F4 c=001f n=4 r=1 m=1003
+F4 c=001f n=8 r=1 m=1003
+F4 c=001f n=16 r=1 m=1003
+F4 c=001f n=32 r=1 m=1003
+F4 c=0020 n=2 r=1 m=0007
+F4 c=0020 n=3 r=1 m=1007
+F4 c=0020 n=4 r=1 m=1007
+F4 c=0020 n=8 r=1 m=1007
+F4 c=0020 n=16 r=1 m=1007
+F4 c=0020 n=32 r=1 m=1007
+F4 c=0021 n=2 r=1 m=0003
+F4 c=0021 n=3 r=1 m=1003
+F4 c=0021 n=4 r=1 m=1003
+F4 c=0021 n=8 r=1 m=1003
+F4 c=0021 n=16 r=1 m=1003
+F4 c=0021 n=32 r=1 m=1003
+F4 c=0041 n=2 r=1 m=0003
+F4 c=0041 n=3 r=1 m=1003
+F4 c=0041 n=4 r=1 m=1003
+F4 c=0041 n=8 r=1 m=1003
+F4 c=0041 n=16 r=1 m=1003
+F4 c=0041 n=32 r=1 m=1003
+F4 c=0061 n=2 r=1 m=0003
+F4 c=0061 n=3 r=1 m=1003
+F4 c=0061 n=4 r=1 m=1003
+F4 c=0061 n=8 r=1 m=1003
+F4 c=0061 n=16 r=1 m=1003
+F4 c=0061 n=32 r=1 m=1003
+F4 c=0070 n=2 r=1 m=0003
+F4 c=0070 n=3 r=1 m=1003
+F4 c=0070 n=4 r=1 m=1003
+F4 c=0070 n=8 r=1 m=1003
+F4 c=0070 n=16 r=1 m=1003
+F4 c=0070 n=32 r=1 m=1003
+F4 c=0071 n=2 r=1 m=0003
+F4 c=0071 n=3 r=1 m=1003
+F4 c=0071 n=4 r=1 m=1003
+F4 c=0071 n=8 r=1 m=1003
+F4 c=0071 n=16 r=1 m=1003
+F4 c=0071 n=32 r=1 m=1003
+F4 c=007a n=2 r=1 m=0003
+F4 c=007a n=3 r=1 m=1003
+F4 c=007a n=4 r=1 m=1003
+F4 c=007a n=8 r=1 m=1003
+F4 c=007a n=16 r=1 m=1003
+F4 c=007a n=32 r=1 m=1003
+F4 c=007e n=2 r=1 m=0003
+F4 c=007e n=3 r=1 m=1003
+F4 c=007e n=4 r=1 m=1003
+F4 c=007e n=8 r=1 m=1003
+F4 c=007e n=16 r=1 m=1003
+F4 c=007e n=32 r=1 m=1003
+F4 c=007f n=2 r=1 m=0002
+F4 c=007f n=3 r=1 m=1002
+F4 c=007f n=4 r=1 m=1002
+F4 c=007f n=8 r=1 m=1002
+F4 c=007f n=16 r=1 m=1002
+F4 c=007f n=32 r=1 m=1002
+F4 c=0080 n=2 r=1 m=0002
+F4 c=0080 n=3 r=1 m=1002
+F4 c=0080 n=4 r=1 m=1002
+F4 c=0080 n=8 r=1 m=1002
+F4 c=0080 n=16 r=1 m=1002
+F4 c=0080 n=32 r=1 m=1002
+F4 c=00ff n=2 r=1 m=0002
+F4 c=00ff n=3 r=1 m=1002
+F4 c=00ff n=4 r=1 m=1002
+F4 c=00ff n=8 r=1 m=1002
+F4 c=00ff n=16 r=1 m=1002
+F4 c=00ff n=32 r=1 m=1002
+F4 c=0100 n=2 r=0 m=1030
+F4 c=0100 n=3 r=0 m=1030
+F4 c=0100 n=4 r=0 m=1030
+F4 c=0100 n=8 r=0 m=1030
+F4 c=0100 n=16 r=0 m=1030
+F4 c=0100 n=32 r=0 m=1030
+F4 c=3000 n=2 r=0 m=1034
+F4 c=3000 n=3 r=0 m=1034
+F4 c=3000 n=4 r=0 m=1034
+F4 c=3000 n=8 r=0 m=1034
+F4 c=3000 n=16 r=0 m=1034
+F4 c=3000 n=32 r=0 m=1034
+F4 c=2000 n=2 r=0 m=1070
+F4 c=2000 n=3 r=0 m=1070
+F4 c=2000 n=4 r=0 m=1070
+F4 c=2000 n=8 r=0 m=1070
+F4 c=2000 n=16 r=0 m=1070
+F4 c=2000 n=32 r=0 m=1070
+F4 c=0d00 n=2 r=0 m=1070
+F4 c=0d00 n=3 r=0 m=1070
+F4 c=0d00 n=4 r=0 m=1070
+F4 c=0d00 n=8 r=0 m=1070
+F4 c=0d00 n=16 r=0 m=1070
+F4 c=0d00 n=32 r=0 m=1070
+F4 c=00a0 n=2 r=1 m=0002
+F4 c=00a0 n=3 r=1 m=1002
+F4 c=00a0 n=4 r=1 m=1002
+F4 c=00a0 n=8 r=1 m=1002
+F4 c=00a0 n=16 r=1 m=1002
+F4 c=00a0 n=32 r=1 m=1002
+F5 seq2 r=1 m=0003
+F5 seq3 r=1 m=1003
+F5 seq4 r=1 m=1003
+F5 seq5 r=1 m=1003
+F5 seq6 r=1 m=1003
+F5 seq7 r=1 m=1003
+F5 seq8 r=1 m=1003
+F5 seq9 r=1 m=1003
+F5 seq10 r=1 m=1003
+F5 seq11 r=1 m=1003
+F5 seq12 r=1 m=1003
+F5 seq13 r=1 m=1003
+F5 seq14 r=1 m=1003
+F5 seq15 r=1 m=1003
+F5 seq16 r=1 m=1003
+F5 seq17 r=1 m=1003
+F5 seq18 r=1 m=1003
+F5 seq19 r=1 m=1003
+F5 seq20 r=1 m=1003
+F5 seq21 r=1 m=1003
+F5 seq22 r=1 m=1003
+F5 seq23 r=1 m=1003
+F5 seq24 r=1 m=1003
+F5 seq25 r=1 m=1003
+F5 seq26 r=1 m=1003
+F5 seq27 r=1 m=1003
+F5 seq28 r=1 m=1002
+F5 seq29 r=1 m=1002
+F5 seq30 r=1 m=1002
+F5 seq31 r=1 m=1002
+F5 seq32 r=1 m=1002
+F5 seq33 r=1 m=1002
+F5 seq34 r=1 m=1002
+F5 seq35 r=1 m=1002
+F5 seq36 r=1 m=1002
+F5 seq37 r=1 m=1002
+F5 seq38 r=1 m=1002
+F5 seq39 r=1 m=1002
+F5 seq40 r=1 m=1002
+F5 jump2 r=1 m=0003
+F5 jump3 r=1 m=1003
+F5 jump4 r=1 m=1003
+F5 jump5 r=1 m=1003
+F5 jump6 r=1 m=1002
+F5 jump7 r=1 m=1002
+F5 jump8 r=1 m=1002
+F5 jump9 r=1 m=1002
+F5 jump10 r=1 m=1002
+F5 jump11 r=1 m=1002
+F5 jump12 r=1 m=1002
+F5 jump13 r=1 m=1002
+F5 jump14 r=1 m=1002
+F5 jump15 r=1 m=1002
+F5 jump16 r=1 m=1002
+F5 jump17 r=1 m=1002
+F5 jump18 r=1 m=1002
+F5 jump19 r=1 m=1002
+F5 jump20 r=1 m=1002
+F5 jump21 r=1 m=1002
+F5 jump22 r=1 m=1002
+F5 jump23 r=1 m=1002
+F5 jump24 r=1 m=1002
+F5 jump25 r=1 m=1002
+F5 jump26 r=1 m=1002
+F5 jump27 r=1 m=1002
+F5 jump28 r=1 m=1002
+F5 jump29 r=1 m=1002
+F5 jump30 r=1 m=1002
+F5 jump31 r=1 m=1002
+F5 jump32 r=1 m=1002
+F5 jump33 r=1 m=1002
+F5 jump34 r=1 m=1002
+F5 jump35 r=1 m=1002
+F5 jump36 r=1 m=1002
+F5 jump37 r=1 m=1002
+F5 jump38 r=1 m=1002
+F5 jump39 r=1 m=1002
+F5 jump40 r=1 m=1002
+F5 az2 r=1 m=0003
+F5 az3 r=1 m=1002
+F5 az4 r=1 m=1002
+F5 az5 r=1 m=1002
+F5 az6 r=1 m=1002
+F5 az7 r=1 m=1002
+F5 az8 r=1 m=1002
+F5 az9 r=1 m=1002
+F5 az10 r=1 m=1002
+F5 az11 r=1 m=1002
+F5 az12 r=1 m=1002
+F5 az13 r=1 m=1002
+F5 az14 r=1 m=1002
+F5 az15 r=1 m=1002
+F5 az16 r=1 m=1002
+F5 az17 r=1 m=1002
+F5 az18 r=1 m=1002
+F5 az19 r=1 m=1002
+F5 az20 r=1 m=1002
+F5 ab2 r=1 m=0003
+F5 ab3 r=1 m=1003
+F5 ab4 r=1 m=1003
+F5 ab5 r=1 m=1003
+F5 ab6 r=1 m=1003
+F5 ab7 r=1 m=1003
+F5 ab8 r=1 m=1003
+F5 ab9 r=1 m=1003
+F5 ab10 r=1 m=1003
+F5 ab11 r=1 m=1003
+F5 ab12 r=1 m=1003
+F5 ab13 r=1 m=1003
+F5 ab14 r=1 m=1003
+F5 ab15 r=1 m=1003
+F5 ab16 r=1 m=1003
+F5 ab17 r=1 m=1003
+F5 ab18 r=1 m=1003
+F5 ab19 r=1 m=1003
+F5 ab20 r=1 m=1003
+F6 n=3 r=0 m=0203
+F6 n=4 r=1 m=0003
+F6 n=5 r=0 m=1203
+F6 n=6 r=1 m=1003
+F6 n=7 r=0 m=1203
+F6 n=8 r=1 m=1003
+F6 n=9 r=0 m=1203
+F6 n=10 r=1 m=1003
+F6 n=11 r=0 m=1203
+F6 n=12 r=1 m=1003
+F7 v=0000 pos=0 r=0 m=1103
+F7 v=0000 pos=1 r=0 m=1102
+F7 v=0000 pos=2 r=1 m=1003
+F7 v=00ff pos=0 r=1 m=1002
+F7 v=00ff pos=1 r=1 m=1002
+F7 v=00ff pos=2 r=1 m=1003
+F7 v=0100 pos=0 r=1 m=1002
+F7 v=0100 pos=1 r=1 m=1002
+F7 v=0100 pos=2 r=1 m=1002
+F7 v=0a0d pos=0 r=0 m=1102
+F7 v=0a0d pos=1 r=0 m=1102
+F7 v=0a0d pos=2 r=0 m=1102
+F7 v=0d0a pos=0 r=1 m=1002
+F7 v=0d0a pos=1 r=1 m=1002
+F7 v=0d0a pos=2 r=0 m=1102
+F7 v=fffe pos=0 r=0 m=1180
+F7 v=fffe pos=1 r=0 m=1100
+F7 v=fffe pos=2 r=0 m=1100
+F7 v=ffff pos=0 r=0 m=1100
+F7 v=ffff pos=1 r=0 m=1100
+F7 v=ffff pos=2 r=0 m=1100
+F7 v=feff pos=0 r=1 m=1008
+F7 v=feff pos=1 r=1 m=1000
+F7 v=feff pos=2 r=1 m=1000
+F7 v=3000 pos=0 r=1 m=1004
+F7 v=3000 pos=1 r=1 m=1006
+F7 v=3000 pos=2 r=1 m=1006
+F7 v=2000 pos=0 r=0 m=1040
+F7 v=2000 pos=1 r=0 m=1042
+F7 v=2000 pos=2 r=0 m=1042
+F7 v=0900 pos=0 r=0 m=1042
+F7 v=0900 pos=1 r=0 m=1042
+F7 v=0900 pos=2 r=0 m=1042
+F7 v=0a00 pos=0 r=0 m=1042
+F7 v=0a00 pos=1 r=0 m=1042
+F7 v=0a00 pos=2 r=0 m=1042
+F7 v=0d00 pos=0 r=0 m=1042
+F7 v=0d00 pos=1 r=0 m=1042
+F7 v=0d00 pos=2 r=0 m=1042
+F7 v=000d pos=0 r=1 m=1007
+F7 v=000d pos=1 r=1 m=1006
+F7 v=000d pos=2 r=1 m=1003
+F7 v=0009 pos=0 r=1 m=1007
+F7 v=0009 pos=1 r=1 m=1006
+F7 v=0009 pos=2 r=1 m=1003
+F7 v=000a pos=0 r=1 m=1007
+F7 v=000a pos=1 r=1 m=1006
+F7 v=000a pos=2 r=1 m=1003
+F7 v=d800 pos=0 r=0 m=1020
+F7 v=d800 pos=1 r=1 m=1000
+F7 v=d800 pos=2 r=1 m=1000
+F7 v=dc00 pos=0 r=0 m=1020
+F7 v=dc00 pos=1 r=1 m=1000
+F7 v=dc00 pos=2 r=1 m=1000
+F8 cut=4 r=1 m=1000
+F8 cut=8 r=1 m=1000
+F8 cut=12 r=1 m=1000
+F8 cut=16 r=1 m=1000
+F8 cut=20 r=1 m=1000
+F8 cut=24 r=1 m=1000
+F8 cut=28 r=1 m=1000
+F8 cut=32 r=1 m=1000
+F8 cut=36 r=0 m=1100
+F8 cut=40 r=1 m=1000
+F8 cut=44 r=1 m=1000
+F8 cut=48 r=1 m=1000
+F8 cut=52 r=0 m=1100
+F8 cut=56 r=1 m=1000
+F8 cut=60 r=1 m=1000
+F8 cut=64 r=1 m=1000
+F8 cut=68 r=1 m=1000
+F8 cut=72 r=1 m=1000
+F8 cut=76 r=1 m=1000
+F8 cut=80 r=1 m=1000
+F8 cut=84 r=1 m=1000
+F8 cut=88 r=1 m=1000
+F8 cut=92 r=1 m=1000
+F8 cut=96 r=1 m=1000
+F8 cut=100 r=1 m=1000
+F8 cut=104 r=1 m=1000
+F8 cut=108 r=1 m=1000
+F8 cut=112 r=1 m=1000
+F8 cut=116 r=1 m=1000
+F8 cut=120 r=1 m=1000
+F8 cut=124 r=1 m=1000
+F8 cut=128 r=1 m=1000
+F8 cut=132 r=1 m=1000
+F8 cut=136 r=1 m=1000
+F8 cut=140 r=1 m=1000
+F8 cut=144 r=1 m=1000
+F8 cut=148 r=1 m=1000
+F8 cut=152 r=1 m=1000
+F8 cut=156 r=1 m=1000
+F8 cut=160 r=1 m=1000
+F8 cut=164 r=1 m=1000
+F8 cut=168 r=1 m=1000
+F8 cut=172 r=1 m=1000
+F8 cut=176 r=1 m=1000
+F8 cut=180 r=1 m=1000
+F8 cut=184 r=1 m=1000
+F8 cut=188 r=1 m=1000
+F8 cut=192 r=1 m=1000
+F8 cut=196 r=1 m=1000
+F8 cut=200 r=1 m=1000
+F9 cut=4 r=1 m=1000
+F9 cut=8 r=1 m=1000
+F9 cut=12 r=1 m=1000
+F9 cut=16 r=1 m=1000
+F9 cut=20 r=1 m=1000
+F9 cut=24 r=1 m=1000
+F9 cut=28 r=1 m=1000
+F9 cut=32 r=1 m=1000
+F9 cut=36 r=1 m=1000
+F9 cut=40 r=1 m=1000
+F9 cut=44 r=1 m=1000
+F9 cut=48 r=1 m=1000
+F9 cut=52 r=1 m=1000
+F9 cut=56 r=1 m=1000
+F9 cut=60 r=1 m=1000
+F9 cut=64 r=1 m=1000
+F9 cut=68 r=1 m=1000
+F9 cut=72 r=1 m=1000
+F9 cut=76 r=1 m=1000
+F9 cut=80 r=1 m=1000
+F9 cut=84 r=1 m=1000
+F9 cut=88 r=1 m=1000
+F9 cut=92 r=1 m=1000
+F9 cut=96 r=1 m=1000
+F9 cut=100 r=1 m=1000
+F9 cut=104 r=1 m=1000
+F9 cut=108 r=1 m=1000
+F9 cut=112 r=1 m=1000
+F9 cut=116 r=1 m=1000
+F9 cut=120 r=1 m=1000
+F9 cut=124 r=1 m=1000
+F9 cut=128 r=1 m=1000
+F9 cut=132 r=1 m=1000
+F9 cut=136 r=1 m=1000
+F9 cut=140 r=1 m=1000
+F9 cut=144 r=1 m=1000
+F9 cut=148 r=1 m=1000
+F9 cut=152 r=1 m=1000
+F9 cut=156 r=1 m=1000
+F9 cut=160 r=1 m=1000
+F9 cut=164 r=1 m=1000
+F9 cut=168 r=1 m=1000
+F9 cut=172 r=1 m=1000
+F9 cut=176 r=1 m=1000
+F9 cut=180 r=1 m=1000
+F9 cut=184 r=1 m=1000
+F9 cut=188 r=1 m=1000
+F9 cut=192 r=1 m=1000
+F9 cut=196 r=1 m=1000
+F9 cut=200 r=1 m=1000
+F10 bom_ab r=1 m=0008
+F10 rbom_ab r=0 m=0180
+F10 bom_a_odd r=0 m=0208
+F10 bom_3 r=0 m=0208
+F11 bit=1 r=0 m=0
+F11 bit=2 r=1 m=2
+F11 bit=4 r=1 m=4
+F11 bit=8 r=0 m=0
+F11 bit=10 r=0 m=0
+F11 bit=20 r=0 m=0
+F11 bit=40 r=0 m=40
+F11 bit=80 r=0 m=0
+F11 bit=100 r=0 m=0
+F11 bit=200 r=0 m=0
+F11 bit=400 r=0 m=0
+F11 bit=800 r=0 m=0
+F11 bit=1000 r=1 m=1000
+F11 bit=2000 r=0 m=0
+F11 bit=4000 r=0 m=0
+F11 bit=8000 r=0 m=0
+F11 m7 r=1 m=6
+F11 m0f0f r=1 m=6
+F11 mf0 r=0 m=40
+done

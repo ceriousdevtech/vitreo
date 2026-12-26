@@ -1,4 +1,5 @@
 #include "winapi/core/com_direct.hpp"
+#include "winapi/core/winapi_core_switches.hpp"
 
 #include <vitreo/ab_cycle.hpp>
 
@@ -14,8 +15,7 @@ namespace {
 
 [[nodiscard]] Config read_config() noexcept {
     Config config;
-    const char* value = std::getenv("VITREO_D3D11_COM_DIRECT");
-    config.enabled = value == nullptr || std::strcmp(value, "0") != 0;
+    config.enabled = switches::winapi_core::d3d11_com_direct.enabled();
     config.cycled = diagnostics::ab_detail::period_seconds() != 0;
     if (!config.enabled) {
         // Off is not the shipping configuration: say so where a measurement

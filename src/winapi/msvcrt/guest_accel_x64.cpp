@@ -11,9 +11,11 @@
 /// the JIT against the contracts below.
 
 #include "winapi/msvcrt/guest_accel.hpp"
+#include "winapi/msvcrt/msvcrt_switches.hpp"
+#include "core/base/runtime_shared_switches.hpp"
 #include "winapi/msvcrt/memory/vcruntime_interpose.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/thread/tls.hpp"
+#include "winapi/system/ntdll/thread/tls.hpp"
 #include "core/memory/guest_memory.hpp"
 
 #include <cstdio>
@@ -23,7 +25,7 @@
 #include <initializer_list>
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 namespace {
 
@@ -136,7 +138,7 @@ constexpr u8 kIsnan[] = {
 //     waiters encoded: the unlock is completed here and
 //     __vitreo_cs_leave_wake wakes one (it never touches the section).
 // OwningThread is the TEB's ClientId.UniqueThread (gs:[0x48]), the id the
-// host writes there; a releaser clears it BEFORE unlocking, so a stale read in
+// host writes there; a releaser clears it before unlocking, so a stale read in
 // a recursion test can never match a thread that does not own the section.
 // A NULL or unmapped section faults on its first access, as on Windows.
 //
@@ -246,7 +248,7 @@ constexpr usize kTryEnterHostRel32 = 0x4C;
 // VOID LeaveCriticalSection(LPCRITICAL_SECTION cs). RecursionCount is
 // compared unsigned, as the host's leave_accel does.
 //
-// The release is the guest's alone only for a section that has NEVER been
+// The release is the guest's alone only for a section that has never been
 // contended: LockSemaphore is still NULL until the host's enter_slow
 // registers its first waiter, and from then on reads (HANDLE)-1 (Windows'
 // keyed-event sentinel; publish_lock_semaphore). A contended section always
@@ -306,6 +308,79 @@ constexpr u8 kLeaveCriticalSection[] = {
 constexpr usize kLeaveWakeRel32 = 0x3C;
 constexpr usize kLeaveHostRel32 = 0x45;
 
+// VITREO_X64_CRT_MEM_ACCEL: memset / memcpy / memmove / strcmp / strlen of
+// msvcrt.dll and ucrtbase.dll as guest code, so a call is an ordinary linked
+// guest call instead of a host crossing (~50 ns each in sf_mix crtcall).
+// Assembled with x86_64-w64-mingw32-as.
+// Contracts (Learn memset/memcpy/memmove/strcmp/strlen; the host bodies):
+//  * memset(rcx dst, edx c, r8 n) -> dst. Stores ascend, so a fault leaves
+//    every byte below the faulting store written; n >= 512 uses REP STOSB.
+//    16..32: two overlapping 16-byte stores; 33..511: a 32-byte loop and the
+//    last 32 bytes; < 16: overlapping 8/4/2/1-byte stores.
+//  * memmove(rcx dst, rdx src, r8 n) -> dst, also serving memcpy (every
+//    Windows memcpy is memmove-safe: crt_memcpy_overlap_probe). dst - src
+//    (unsigned) < n copies downward with the low 32 bytes loaded first;
+//    otherwise upward with the high 32 bytes loaded first, REP MOVSB from
+//    512. Every load of a piece precedes its store.
+//  * strcmp(rcx a, rdx b) -> -1 / 0 / +1 by unsigned byte, like the host body.
+//  * strlen(rcx s) -> length.
+// RDI/RSI (nonvolatile) are saved in R9/R10 around REP; DF is 0 on entry.
+// Leaf functions: RSP is untouched, so a fault unwinds straight to the caller.
+constexpr u8 kMemset[] = {
+    0x48, 0x89, 0xc8, 0x0f, 0xb6, 0xd2, 0x49, 0xb9, 0x01, 0x01, 0x01, 0x01,
+    0x01, 0x01, 0x01, 0x01, 0x49, 0x0f, 0xaf, 0xd1, 0x49, 0x83, 0xf8, 0x10,
+    0x72, 0x5f, 0x66, 0x48, 0x0f, 0x6e, 0xc2, 0x66, 0x0f, 0x6c, 0xc0, 0x49,
+    0x83, 0xf8, 0x20, 0x77, 0x0c, 0xf3, 0x0f, 0x7f, 0x01, 0xf3, 0x42, 0x0f,
+    0x7f, 0x44, 0x01, 0xf0, 0xc3, 0x49, 0x81, 0xf8, 0x00, 0x02, 0x00, 0x00,
+    0x73, 0x23, 0x4e, 0x8d, 0x4c, 0x01, 0xe0, 0xf3, 0x0f, 0x7f, 0x01, 0xf3,
+    0x0f, 0x7f, 0x41, 0x10, 0x48, 0x83, 0xc1, 0x20, 0x4c, 0x39, 0xc9, 0x72,
+    0xee, 0xf3, 0x41, 0x0f, 0x7f, 0x01, 0xf3, 0x41, 0x0f, 0x7f, 0x41, 0x10,
+    0xc3, 0x49, 0x89, 0xf9, 0x49, 0x89, 0xc2, 0x48, 0x89, 0xcf, 0x4c, 0x89,
+    0xc1, 0x48, 0x89, 0xd0, 0xf3, 0xaa, 0x4c, 0x89, 0xcf, 0x4c, 0x89, 0xd0,
+    0xc3, 0x49, 0x83, 0xf8, 0x08, 0x72, 0x09, 0x48, 0x89, 0x11, 0x4a, 0x89,
+    0x54, 0x01, 0xf8, 0xc3, 0x49, 0x83, 0xf8, 0x04, 0x72, 0x08, 0x89, 0x11,
+    0x42, 0x89, 0x54, 0x01, 0xfc, 0xc3, 0x4d, 0x85, 0xc0, 0x74, 0x0e, 0x88,
+    0x11, 0x49, 0x83, 0xf8, 0x02, 0x72, 0x06, 0x66, 0x42, 0x89, 0x54, 0x01,
+    0xfe, 0xc3, 0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00,
+};
+constexpr u8 kMemmove[] = {
+    0x48, 0x89, 0xc8, 0x49, 0x83, 0xf8, 0x10, 0x0f, 0x82, 0xc6, 0x00, 0x00,
+    0x00, 0x49, 0x83, 0xf8, 0x20, 0x77, 0x17, 0xf3, 0x0f, 0x6f, 0x02, 0xf3,
+    0x42, 0x0f, 0x6f, 0x4c, 0x02, 0xf0, 0xf3, 0x0f, 0x7f, 0x01, 0xf3, 0x42,
+    0x0f, 0x7f, 0x4c, 0x01, 0xf0, 0xc3, 0x49, 0x89, 0xc9, 0x49, 0x29, 0xd1,
+    0x4d, 0x39, 0xc1, 0x72, 0x4f, 0x49, 0x81, 0xf8, 0x00, 0x02, 0x00, 0x00,
+    0x73, 0x7d, 0xf3, 0x42, 0x0f, 0x6f, 0x54, 0x02, 0xe0, 0xf3, 0x42, 0x0f,
+    0x6f, 0x5c, 0x02, 0xf0, 0x4d, 0x8d, 0x50, 0xe0, 0x45, 0x31, 0xc9, 0xf3,
+    0x42, 0x0f, 0x6f, 0x04, 0x0a, 0xf3, 0x42, 0x0f, 0x6f, 0x4c, 0x0a, 0x10,
+    0xf3, 0x42, 0x0f, 0x7f, 0x04, 0x09, 0xf3, 0x42, 0x0f, 0x7f, 0x4c, 0x09,
+    0x10, 0x49, 0x83, 0xc1, 0x20, 0x4d, 0x39, 0xd1, 0x72, 0xdd, 0xf3, 0x42,
+    0x0f, 0x7f, 0x14, 0x11, 0xf3, 0x42, 0x0f, 0x7f, 0x5c, 0x11, 0x10, 0xc3,
+    0xf3, 0x0f, 0x6f, 0x12, 0xf3, 0x0f, 0x6f, 0x5a, 0x10, 0x4d, 0x8d, 0x48,
+    0xe0, 0xf3, 0x42, 0x0f, 0x6f, 0x04, 0x0a, 0xf3, 0x42, 0x0f, 0x6f, 0x4c,
+    0x0a, 0x10, 0xf3, 0x42, 0x0f, 0x7f, 0x04, 0x09, 0xf3, 0x42, 0x0f, 0x7f,
+    0x4c, 0x09, 0x10, 0x49, 0x83, 0xe9, 0x20, 0x77, 0xe0, 0xf3, 0x0f, 0x7f,
+    0x11, 0xf3, 0x0f, 0x7f, 0x59, 0x10, 0xc3, 0x49, 0x89, 0xf9, 0x49, 0x89,
+    0xf2, 0x48, 0x89, 0xcf, 0x48, 0x89, 0xd6, 0x4c, 0x89, 0xc1, 0xf3, 0xa4,
+    0x4c, 0x89, 0xcf, 0x4c, 0x89, 0xd6, 0xc3, 0x49, 0x83, 0xf8, 0x08, 0x72,
+    0x11, 0x4c, 0x8b, 0x0a, 0x4e, 0x8b, 0x54, 0x02, 0xf8, 0x4c, 0x89, 0x09,
+    0x4e, 0x89, 0x54, 0x01, 0xf8, 0xc3, 0x49, 0x83, 0xf8, 0x04, 0x72, 0x11,
+    0x44, 0x8b, 0x0a, 0x46, 0x8b, 0x54, 0x02, 0xfc, 0x44, 0x89, 0x09, 0x46,
+    0x89, 0x54, 0x01, 0xfc, 0xc3, 0x4d, 0x85, 0xc0, 0x74, 0x1d, 0x44, 0x0f,
+    0xb6, 0x0a, 0x49, 0x83, 0xf8, 0x02, 0x72, 0x10, 0x46, 0x0f, 0xb7, 0x54,
+    0x02, 0xfe, 0x44, 0x88, 0x09, 0x66, 0x46, 0x89, 0x54, 0x01, 0xfe, 0xc3,
+    0x44, 0x88, 0x09, 0xc3, 0x90, 0x66, 0x66, 0x2e, 0x0f, 0x1f, 0x84, 0x00,
+    0x00, 0x00, 0x00, 0x00,
+};
+constexpr u8 kStrcmp[] = {
+    0x48, 0x29, 0xca, 0x0f, 0xb6, 0x01, 0x44, 0x0f, 0xb6, 0x04, 0x11, 0x44,
+    0x39, 0xc0, 0x75, 0x08, 0x48, 0xff, 0xc1, 0x85, 0xc0, 0x75, 0xec, 0xc3,
+    0x19, 0xc0, 0x83, 0xc8, 0x01, 0xc3, 0x66, 0x90,
+};
+constexpr u8 kStrlen[] = {
+    0x48, 0x89, 0xc8, 0x80, 0x38, 0x00, 0x74, 0x05, 0x48, 0xff, 0xc0, 0xeb,
+    0xf6, 0x48, 0x29, 0xc8, 0xc3,
+};
+
 struct X64Accel {
     std::initializer_list<const char*> names;  ///< every export it implements
     const u8* code;
@@ -339,7 +414,22 @@ const X64Accel kX64Accelerated[] = {
      kLeaveCriticalSection, sizeof(kLeaveCriticalSection),
      {{kLeaveWakeRel32, "kernel32.dll!__vitreo_cs_leave_wake"},
       {kLeaveHostRel32, "kernel32.dll!LeaveCriticalSection"}}},
+    {{"msvcrt.dll!memset", "ucrtbase.dll!memset"}, kMemset, sizeof(kMemset)},
+    {{"msvcrt.dll!memcpy", "ucrtbase.dll!memcpy", "msvcrt.dll!memmove",
+      "ucrtbase.dll!memmove"},
+     kMemmove, sizeof(kMemmove)},
+    {{"msvcrt.dll!strcmp", "ucrtbase.dll!strcmp"}, kStrcmp, sizeof(kStrcmp)},
+    {{"msvcrt.dll!strlen", "ucrtbase.dll!strlen"}, kStrlen, sizeof(kStrlen)},
 };
+
+/// The CRT memory/string entries register unless VITREO_X64_CRT_MEM_ACCEL=0.
+bool is_crt_mem_entry(const std::string& name) noexcept {
+    for (const char* fn : {"!memset", "!memcpy", "!memmove", "!strcmp", "!strlen"}) {
+        const usize n = std::strlen(fn);
+        if (name.size() >= n && name.compare(name.size() - n, n, fn) == 0) return true;
+    }
+    return false;
+}
 
 /// The critical-section entries share one LockCount word with the host halves,
 /// which reach it only under the linear memory model (lock_word), and the
@@ -380,7 +470,7 @@ usize install_guest_x64_accelerators(GuestMemory& memory,
     // The checked CRT memory bodies' fault-resume record lives in this arena
     // whether or not the accelerators below are installed.
     (void)vcrt::publish_resume_record(memory, registry, /*x64=*/true);
-    if (std::getenv("VITREO_NO_X64_ACCEL") != nullptr) return 0;
+    if (switches::msvcrt::no_x64_accel.read_now()) return 0;
     const GuestAddr base = registry.thunk_base() + X64_ACCEL_OFFSET;
     CrtAccelBlob blob = build_guest_x64_code(base);
     if (blob.code.size() > X64_ACCEL_RESUME_OFFSET) return 0;
@@ -390,7 +480,8 @@ usize install_guest_x64_accelerators(GuestMemory& memory,
     // also need the protocol on and the host's linear lock-word access.
     // VITREO_NO_CS_ACCEL is the protocol's one switch (critical_section.cpp
     // cs_accel_enabled; the x86 install reads it the same way).
-    static const bool cs_accel = std::getenv("VITREO_NO_CS_ACCEL") == nullptr;
+    static const bool cs_accel =
+        !switches::runtime_shared::no_cs_accel.enabled();
     bool cs_ok = cs_accel && memory.is_linear();
     for (const auto& [slot, target_name] : blob.extern_fixups) {
         const auto bang = target_name.find('!');
@@ -418,11 +509,13 @@ usize install_guest_x64_accelerators(GuestMemory& memory,
     }
     // VITREO_X64_ACCEL_ONLY=<substring>: register only the exports whose
     // "dll!name" contains it, to bisect a behaviour change to one function.
-    const char* only = std::getenv("VITREO_X64_ACCEL_ONLY");
+    const char* only = switches::msvcrt::x64_accel_only.read_now();
+    const bool crt_mem = switches::msvcrt::x64_crt_mem_accel.read_now();
     usize redirected = 0;
     for (const auto& [name, offset] : blob.entries) {
         if (only != nullptr && name.find(only) == std::string::npos) continue;
         if (!cs_ok && is_critical_section_entry(name)) continue;
+        if (!crt_mem && is_crt_mem_entry(name)) continue;
         const auto bang = name.find('!');
         auto thunk = registry.get_thunk_address(name.substr(0, bang),
                                                 name.substr(bang + 1));
@@ -430,7 +523,7 @@ usize install_guest_x64_accelerators(GuestMemory& memory,
         registry.set_guest_implementation(thunk.value(), base + offset);
         ++redirected;
     }
-    if (std::getenv("VITREO_LOG_CRT_ACCEL") != nullptr) {
+    if (switches::msvcrt::log_crt_accel.read_now()) {
         std::fprintf(stderr,
                      "[x64-accel] %zu exports run guest-side (%zu bytes at "
                      "0x%llx)\n",
@@ -440,4 +533,4 @@ usize install_guest_x64_accelerators(GuestMemory& memory,
     return redirected;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::msvcrt

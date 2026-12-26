@@ -37,9 +37,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <mutex>
 #include <limits>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 namespace {
 
@@ -181,8 +182,8 @@ void stretch_loop(Target& t, i32 mode, u8 index, i32 dxo, i32 dyo, i32 dw, i32 d
     }
 }
 
-/// WS7: the destination pixels an unscaled blit writes, and the source pixel
-/// each reads (sx - dx and sy - dy are constant).
+/// The destination pixels an unscaled blit writes, and the source pixel each
+/// reads (sx - dx and sy - dy are constant).
 struct UnscaledRect {
     i32 dx = 0, dy = 0, sx = 0, sy = 0, w = 0, h = 0;
 };
@@ -225,13 +226,13 @@ struct UnscaledRect {
     return clip.valid && !clip.rectangles.empty();
 }
 
-/// WS7: StretchDIBits / SetDIBitsToDevice as one vImage decode straight onto
-/// the surface, when classify() allows it. blit_dib's rules: DIB source
-/// coordinates start at the lower left, so the source rectangle is rows
-/// [top, top + sh) of a virtual top-down image with top = height - ysrc - sh;
-/// row y holds scan height-1-y, present only inside the band
-/// [first_scan, first_scan + scan_count), which the buffer holds bottom-up
-/// or, for a top-down DIB, top row first.
+/// StretchDIBits / SetDIBitsToDevice as one vImage decode straight onto the
+/// surface, when classify() allows it. blit_dib's rules: DIB source
+/// coordinates start at the lower left, so the source rectangle is rows [top,
+/// top + sh) of a virtual top-down image with top = height - ysrc - sh; row y
+/// holds scan height-1-y, present only inside the band [first_scan,
+/// first_scan + scan_count), which the buffer holds bottom-up or, for a
+/// top-down DIB, top row first.
 struct DibFastPlan {
     gdi::accel::Kernel kernel = gdi::accel::Kernel::None;
     UnscaledRect rc;
@@ -747,7 +748,7 @@ bool GdiManager::stretch_blt(Handle hdcDest, i32 xd, i32 yd, i32 wd, i32 hd, Han
     if (m_dib_sections.contains(sdc.selected_bitmap_handle) && sdc.bitmap == src) {
         sync_dib_from_guest(sdc.selected_bitmap_handle);
     }
-    // WS7: an unscaled SRCCOPY between colour surfaces copies rows.
+    // An unscaled SRCCOPY between colour surfaces copies rows.
     {
         gdi::accel::Request rq;
         rq.op = gdi::accel::Op::Copy;
@@ -820,6 +821,111 @@ bool GdiManager::stretch_blt(Handle hdcDest, i32 xd, i32 yd, i32 wd, i32 hd, Han
 }
 
 // =============================================================================
+// MaskBlt
+// =============================================================================
+
+u32 GdiManager::mask_blt(Handle hdcDest, i32 x, i32 y, i32 w, i32 h, Handle hdcSrc, i32 xs, i32 ys,
+                         Handle hbmMask, i32 xm, i32 ym, u32 rop4) {
+    ApiLock api_lock(*this);
+    // Learn MaskBlt plus gdi_arc_maskblt_probe (x86 = x64): the foreground
+    // ROP3 index is bits 16-23 of rop4, the background bits 24-31, the low
+    // word is ignored; a mask bit of 1 selects the foreground. With no mask,
+    // or the same ROP for both, it is BitBlt with the foreground ROP (the
+    // mask is then not examined: a colour mask succeeds). A bad destination
+    // DC, or a mask that is not a monochrome bitmap, fails with
+    // ERROR_INVALID_HANDLE; a mask rectangle outside the mask
+    // ERROR_INVALID_PARAMETER; a mask without a source DC fails with the
+    // last error untouched (even for ROPs that read no source); an empty or
+    // negative extent succeeds drawing nothing.
+    constexpr u32 kInvalidHandle = 6, kInvalidParameter = 87;
+    if (!m_dc_states.contains(hdcDest)) return kInvalidHandle;
+    const u8 fore = static_cast<u8>(rop4 >> 16), back = static_cast<u8>(rop4 >> 24);
+    if (hbmMask == 0 || fore == back) {
+        return bit_blt(hdcDest, x, y, w, h, hdcSrc, xs, ys, static_cast<u32>(fore) << 16) ? kMaskBltOk
+                                                                                          : kMaskBltFailKeepError;
+    }
+    const auto mask_it = m_bitmap_objects.find(hbmMask);
+    if (mask_it == m_bitmap_objects.end() || !mask_it->second || mask_it->second->bpp != 1) return kInvalidHandle;
+    if (m_dib_sections.contains(hbmMask)) sync_dib_from_guest(hbmMask);
+    const std::shared_ptr<SoftBitmap> mask = mask_it->second;
+    if (xm < 0 || ym < 0 || static_cast<i64>(xm) + w > mask->width || static_cast<i64>(ym) + h > mask->height)
+        return kInvalidParameter;
+    auto src_it = m_dc_states.find(hdcSrc);
+    if (hdcSrc == 0 || src_it == m_dc_states.end()) return kMaskBltFailKeepError;
+    if (w <= 0 || h <= 0) return kMaskBltOk;
+
+    RasterTarget t;
+    if (!raster_target(hdcDest, t)) return kMaskBltOk;
+    DcState& sdc = src_it->second;
+    // Device rectangles; MaskBlt does not stretch, so a scaling transform
+    // on either DC is not modelled.
+    double dx0 = 0, dy0 = 0, dx1 = 0, dy1 = 0, sx0 = 0, sy0 = 0, sx1 = 0, sy1 = 0;
+    lp_to_dp(*t.dc, x, y, dx0, dy0);
+    lp_to_dp(*t.dc, static_cast<double>(x) + w, static_cast<double>(y) + h, dx1, dy1);
+    lp_to_dp(sdc, xs, ys, sx0, sy0);
+    lp_to_dp(sdc, static_cast<double>(xs) + w, static_cast<double>(ys) + h, sx1, sy1);
+    const i32 dxo = static_cast<i32>(std::lround(dx0)), dyo = static_cast<i32>(std::lround(dy0));
+    i32 sxo = static_cast<i32>(std::lround(sx0)), syo = static_cast<i32>(std::lround(sy0));
+    if (static_cast<i32>(std::lround(dx1)) - dxo != w || static_cast<i32>(std::lround(dy1)) - dyo != h ||
+        static_cast<i32>(std::lround(sx1)) - sxo != w || static_cast<i32>(std::lround(sy1)) - syo != h) {
+        static std::once_flag once;
+        std::call_once(once, [] {
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED gdi32!MaskBlt: scaling or mirroring DC transforms\n");
+        });
+        return kMaskBltFailKeepError;
+    }
+    auto reads_dest = [](u8 index) { return ((index >> 1) & 0x55u) != (index & 0x55u); };
+    if (reads_dest(fore) || reads_dest(back)) prepare_destination_read(t);
+    std::shared_ptr<SoftBitmap> src = resolve_screen_source(sdc, sxo, syo, w, h);
+    if (!src) return kMaskBltOk;
+    if (m_dib_sections.contains(sdc.selected_bitmap_handle) && sdc.bitmap == src)
+        sync_dib_from_guest(sdc.selected_bitmap_handle);
+    std::vector<u8> snapshot;
+    const u8* src_pixels = src->pixels.data();
+    if (src.get() == t.surface) {
+        snapshot = src->pixels;
+        src_pixels = snapshot.data();
+    }
+    const bool src_mono = src->bpp == 1;
+    const u32 src_bk = sdc.bk_color & kWhite;
+    const bool src_window = src->window_surface;
+    // As StretchBlt converts between monochrome and colour surfaces.
+    auto source_word = [&](i32 sx, i32 sy, u32& out) {
+        if (sx < 0 || sy < 0 || sx >= src->width || sy >= src->height) return false;
+        const u32 v = load_px(src_pixels + (static_cast<usize>(sy) * src->width + sx) * 4u);
+        if (src_mono && !t.mono) {
+            out = (v & kWhite) ? (t.dc->bk_color & kWhite) : (t.dc->text_color & kWhite);
+        } else if (!src_mono && t.mono) {
+            const bool match = src_window ? (v & kWhite) == src_bk : v == src_bk;
+            out = match ? kWhite : 0u;
+        } else {
+            out = v;
+        }
+        return true;
+    };
+    auto uses_pattern = [](u8 index) { return ((index >> 4) & 0x0Fu) != (index & 0x0Fu); };
+    const bool pattern_needed = uses_pattern(fore) || uses_pattern(back);
+    const Handle brush = t.dc->selected_brush;
+    for (i32 j = 0; j < h; ++j) {
+        for (i32 i = 0; i < w; ++i) {
+            const i32 px = dxo + i, py = dyo + j;
+            if (!raster_writable(t, px, py)) continue;
+            u32 sv = 0;
+            if (!source_word(sxo + i, syo + j, sv)) continue;
+            const u32 bit = load_px(mask->pixel_at(xm + i, ym + j)) & kWhite;
+            const u8 index = bit != 0 ? fore : back;
+            u32 p = 0;
+            if (pattern_needed) (void)brush_pattern_word(t, brush, px, py, p);
+            u32 v = rop3_words(index, p, sv, load_px(t.surface->pixel_at(px, py)));
+            if (t.mono) v = (v & 1u) ? kWhite : 0u;
+            raster_store(t, px, py, v);
+        }
+    }
+    finish_raster(t);
+    return kMaskBltOk;
+}
+
+// =============================================================================
 // AlphaBlend / TransparentBlt
 // =============================================================================
 
@@ -861,8 +967,8 @@ u32 GdiManager::alpha_blend_checked(Handle hdcDest, i32 xDest, i32 yDest, i32 wD
     }
     i32 dxo = xDest, dyo = yDest;
     lp_to_dp_point(*t.dc, dxo, dyo);
-    // WS7: an unscaled blend over distinct colour surfaces runs on vImage
-    // (each kernel proved equal to the loop below for every input byte).
+    // An unscaled blend over distinct colour surfaces runs on vImage (each
+    // kernel proved equal to the loop below for every input byte).
     {
         gdi::accel::Request rq;
         rq.op = gdi::accel::Op::AlphaBlend;
@@ -948,7 +1054,8 @@ bool GdiManager::alpha_blend(Handle hdcDest, i32 xDest, i32 yDest, i32 wDest, i3
 
 bool GdiManager::compose_layered_window(Handle hdcWin, Handle hdcSrc, i32 xSrc, i32 ySrc,
                                         i32 width, i32 height, u8 const_alpha,
-                                        bool per_pixel, bool opaque) {
+                                        bool per_pixel, bool opaque,
+                                        const std::array<i32, 4>* dirty) {
     ApiLock api_lock(*this);
     auto src_it = m_dc_states.find(hdcSrc);
     if (src_it == m_dc_states.end() || !src_it->second.bitmap) return false;
@@ -963,8 +1070,15 @@ bool GdiManager::compose_layered_window(Handle hdcWin, Handle hdcSrc, i32 xSrc, 
     lp_to_dp_point(sdc, sx0, sy0);
     const u32 ca = const_alpha;
     auto round255 = [](u32 v) { return (v + 127u) / 255u; };
-    for (i32 py = 0; py < t.surface->height; ++py) {
-        for (i32 px = 0; px < t.surface->width; ++px) {
+    i32 x0 = 0, y0 = 0, x1 = t.surface->width, y1 = t.surface->height;
+    if (dirty != nullptr) {
+        x0 = std::max(x0, (*dirty)[0]);
+        y0 = std::max(y0, (*dirty)[1]);
+        x1 = std::min(x1, (*dirty)[2]);
+        y1 = std::min(y1, (*dirty)[3]);
+    }
+    for (i32 py = y0; py < y1; ++py) {
+        for (i32 px = x0; px < x1; ++px) {
             const i32 sx = sx0 + px, sy = sy0 + py;
             u32 out = 0;
             if (px < width && py < height && src.in_bounds(sx, sy)) {
@@ -1258,7 +1372,7 @@ i32 GdiManager::stretch_dib_bits(Marshaler& /*m*/, Handle hdcDest, i32 xDest, i3
         m_window_client_size[dc.associated_hwnd] = {dc.bitmap->width, dc.bitmap->height};
     }
     const u8 index = static_cast<u8>(dwRop >> 16);
-    // WS7: an unscaled SRCCOPY decodes the DIB straight onto the surface.
+    // An unscaled SRCCOPY decodes the DIB straight onto the surface.
     if (const DibFastPlan plan = plan_dib_fast(
             *dc.bitmap, dc.clip_rect, *m_guest_memory, lpBits, hdr, format, 0,
             static_cast<u32>(hdr.abs_height()), index, colorUsage == gdi::kDibPalColors, dxo, dyo,
@@ -1311,7 +1425,7 @@ i32 GdiManager::set_dib_bits_to_device(Handle hdc, i32 xDest, i32 yDest, u32 w, 
         m_window_client_size[dc.associated_hwnd] = {dc.bitmap->width, dc.bitmap->height};
     }
     if (iw > 0 && ih > 0) {
-        // WS7: the band decodes straight onto the surface when eligible.
+        // The band decodes straight onto the surface when eligible.
         bool done = false;
         if (const DibFastPlan plan = plan_dib_fast(
                 *dc.bitmap, dc.clip_rect, *m_guest_memory, bits_addr, hdr, format, startScan,
@@ -1590,4 +1704,4 @@ void GdiManager::draw_line_pixels(const RasterTarget& t, i32 x0, i32 y0, i32 x1,
 
 u32 GdiManager::rop2_mix(i32 mode, u32 p, u32 d) { return rop2_words(mode, p, d); }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::gdi32

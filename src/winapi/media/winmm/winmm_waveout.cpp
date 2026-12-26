@@ -5,13 +5,13 @@
 /// message and volume. Split out of winmm.cpp.
 
 #include "winapi/media/winmm/winmm_internal.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "windowing/contracts/wave_output.hpp"
 #include <algorithm>
 #include <cstring>
 #include <mutex>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline winmm {
 
 namespace {
 
@@ -625,4 +625,4 @@ void WinmmManager::impl_waveOutUnsupportedControl(Marshaler& m) {
                                        : MMSYSERR_INVALHANDLE);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winmm

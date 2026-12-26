@@ -8,7 +8,7 @@
 // MMX aliases the x87 stack, and writing an MM register sets st[n]'s
 // exponent/sign halfword to 0xFFFF (the "in use" tag). A stencil that wrote
 // the mantissa but not the tag would pass a mantissa-only check yet silently
-// desync x87/MMX state — so every check compares FULL FpuState (all eight
+// desync x87/MMX state -- so every check compares FULL FpuState (all eight
 // st[] mantissas AND exponent_sign halfwords) against the interpreter, plus
 // GPRs and guest memory.
 
@@ -70,7 +70,7 @@ protected:
 
     /// Run the same code through interpreter and JIT; require identical GPRs,
     /// full FPU/MMX state, guest memory, and fault outcome. Fails (not skips)
-    /// if the JIT declines the opcode — the whole point is that it compiles.
+    /// if the JIT declines the opcode -- the whole point is that it compiles.
     void check(const std::vector<u8>& code,
                std::function<void(CpuState&)> setup = {}) {
         ASSERT_TRUE(m_memory->write_bytes(kCode, code.data(), code.size()));
@@ -168,7 +168,7 @@ TEST_F(JitMmx64Test, MovdMmFromMem) {
 // ---- MOVD r/m32, mm (0F 7E) ----
 
 TEST_F(JitMmx64Test, MovdGprFromMm_ZeroExtendsUpper) {
-    // MOVD EAX, MM0 — writing EAX must zero the upper 32 of RAX.
+    // MOVD EAX, MM0 -- writing EAX must zero the upper 32 of RAX.
     check({0x0F, 0x7E, 0xC0},
           [](CpuState& c) {
               c.gpr.set64(RAX, 0x1111111122222222ull);
@@ -217,7 +217,7 @@ TEST_F(JitMmx64Test, MovqMemFromMm) {
 // ---- PMULUDQ mm, mm/m64 (0F F4) ----
 
 TEST_F(JitMmx64Test, PmuludqReg) {
-    // PMULUDQ MM0, MM1 — only low dwords participate.
+    // PMULUDQ MM0, MM1 -- only low dwords participate.
     check({0x0F, 0xF4, 0xC1},
           [](CpuState& c) {
               c.fpu.set_mm(0, 0xFFFFFFFF0000FFFFull);  // low = 0x0000FFFF
@@ -256,17 +256,17 @@ TEST_F(JitMmx64Test, PsllqImm) {
 }
 
 TEST_F(JitMmx64Test, PsrlqImmZero) {
-    // PSRLQ MM0, 0 — no value change, but still an MMX write (tag).
+    // PSRLQ MM0, 0 -- no value change, but still an MMX write (tag).
     check({0x0F, 0x73, 0xD0, 0x00}, seed_mm(0, 0x123456789ABCDEF0ull));
 }
 
 TEST_F(JitMmx64Test, PsrlqImmOverMax) {
-    // PSRLQ MM0, 70 — count > 63 yields 0 on x86 (not a masked shift).
+    // PSRLQ MM0, 70 -- count > 63 yields 0 on x86 (not a masked shift).
     check({0x0F, 0x73, 0xD0, 0x46}, seed_mm(0, 0xFFFFFFFFFFFFFFFFull));
 }
 
 TEST_F(JitMmx64Test, PsllqImmExactly64) {
-    // PSLLQ MM0, 64 — boundary; must be 0, not an unchanged value.
+    // PSLLQ MM0, 64 -- boundary; must be 0, not an unchanged value.
     check({0x0F, 0x73, 0xF0, 0x40}, seed_mm(0, 0xFFFFFFFFFFFFFFFFull));
 }
 
@@ -287,7 +287,7 @@ TEST_F(JitMmx64Test, MultiplyShiftChain) {
 }
 
 // ===========================================================================
-// 32-bit mode — the actual Steam extraction path. The decompressor runs in
+// 32-bit mode -- the actual Steam extraction path. The decompressor runs in
 // the PE32 bootstrapper, so these ops must JIT correctly in 32-bit mode too.
 // Same differential comparison; only the block/CPU mode differs.
 // ===========================================================================

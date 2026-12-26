@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — linked tails and JIT-iteration publishing
+// JIT execution tests -- linked tails and JIT-iteration publishing
 
 #include "jit_exec_test_fixture.hpp"
 

@@ -11,6 +11,7 @@
 namespace vitreo::cpu::ops {
 
 ExecResult exec_add(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const SavedFlagState saved_flags(ctx.cpu);
     // Eager rflags writers must retire any pending JIT lazy FlagOp. Otherwise
     // a later interpreter Jcc rematerializes the stale op and ignores these
     // flags (a 32-bit installer: CMP equal + JNE taken skips the extract).
@@ -18,6 +19,7 @@ ExecResult exec_add(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
 
     auto src = read_operand(ctx, instr, 1);
     if (!src) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -44,6 +46,7 @@ ExecResult exec_add(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
 
     auto dst = read_operand(ctx, instr, 0);
     if (!dst) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -77,6 +80,7 @@ ExecResult exec_add(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
     
     auto r = write_operand(ctx, instr, 0, result);
     if (!r) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -84,10 +88,12 @@ ExecResult exec_add(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
 }
 
 ExecResult exec_sub(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const SavedFlagState saved_flags(ctx.cpu);
     ctx.cpu.set_flag_op(CpuState::FlagOp::None);
 
     auto src = read_operand(ctx, instr, 1);
     if (!src) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -114,6 +120,7 @@ ExecResult exec_sub(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
 
     auto dst = read_operand(ctx, instr, 0);
     if (!dst) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -147,6 +154,7 @@ ExecResult exec_sub(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
     
     auto r = write_operand(ctx, instr, 0, result);
     if (!r) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -154,10 +162,12 @@ ExecResult exec_sub(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
 }
 
 ExecResult exec_xor(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const SavedFlagState saved_flags(ctx.cpu);
     ctx.cpu.set_flag_op(CpuState::FlagOp::None);
 
     auto src = read_operand(ctx, instr, 1);
     if (!src) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -183,6 +193,7 @@ ExecResult exec_xor(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
 
     auto dst = read_operand(ctx, instr, 0);
     if (!dst) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -216,6 +227,7 @@ ExecResult exec_xor(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
     
     auto r = write_operand(ctx, instr, 0, result);
     if (!r) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -223,11 +235,13 @@ ExecResult exec_xor(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
 }
 
 ExecResult exec_cmp(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const SavedFlagState saved_flags(ctx.cpu);
     ctx.cpu.set_flag_op(CpuState::FlagOp::None);
 
     auto dst = read_operand(ctx, instr, 0);
     auto src = read_operand(ctx, instr, 1);
     if (!dst || !src) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -254,11 +268,13 @@ ExecResult exec_cmp(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
 }
 
 ExecResult exec_test(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const SavedFlagState saved_flags(ctx.cpu);
     ctx.cpu.set_flag_op(CpuState::FlagOp::None);
 
     auto dst = read_operand(ctx, instr, 0);
     auto src = read_operand(ctx, instr, 1);
     if (!dst || !src) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }

@@ -16,17 +16,20 @@
     // the block body so they do not sit between compare and the next insn.
     struct ColdJccExit {
         usize branch_pos = 0;
-        usize helper_branch_pos = static_cast<usize>(-1);
         u64 target = 0;
+        /// m_block_start_addr when queued: the start of the block -- or of
+        /// the inline CALL-continuation segment -- the exit leaves, which
+        /// decides at flush time whether it is a forward (uncounted) edge.
+        u64 block_start = 0;
+        u32 trace_part = 0;  ///< IrSideExit::part
         u8 arm_cond = 0;
         bool fused = false;
-        NzcvState carry = NzcvState::None;
         // A publisher immediately before this Jcc whose inline lazy-flag store
         // was omitted. The fall-through path has a later writer that kills it,
         // but the taken edge leaves the block with those flags live, so the
         // store is emitted here in the cold stub instead of in the hot body.
         // Only ever set for the fused path, which emits nothing between the
-        // publisher and the branch — so these ARM registers still hold the
+        // publisher and the branch -- so these ARM registers still hold the
         // publisher's operands when the stub is entered.
         bool stub_store = false;
         CpuState::FlagOp stub_op = CpuState::FlagOp::None;
@@ -36,6 +39,8 @@
         // 32-bit W-width moves would truncate flag_src/flag_dst and
         // materialize the wrong AF/PF/OF.
         bool stub_wide = false;
+        bool stub_src_imm = false;   // VITREO_JIT_T0_IMM_FOLD
+        u64 stub_imm = 0;
     };
 
     // Fused x64 forward Jcc whose exact target is another instruction in the
@@ -62,15 +67,36 @@
         u8 src = 0;
         u8 dst = 0;
             bool wide = false;
+        /// VITREO_JIT_T0_IMM_FOLD: the source was an immediate encoded in
+        /// the ALU op; a replay materializes `imm` into X1 first.
+        bool src_imm = false;
+        u64 imm = 0;
     };
     PendingStubStore m_pending_stub_store;
     PendingStubStore m_incoming_stub_store;
+    /// Where emit_hold_lazy_operands keeps the flag_src / flag_dst words.
+    static constexpr u8 kHeldSrcVec = 14;
+    static constexpr u8 kHeldDstVec = 15;
+    /// The record being published is the one emit_hold_lazy_operands left in
+    /// D14/D15, not the named registers.
+    bool m_record_held{false};
+    /// Publish D14/D15 as flag_src/flag_dst.
+    void emit_held_operand_pair();
     /// Publish this instruction's skipped flag store (m_pending_stub_store)
     /// inline, now, if it has one. Every scalar guest-store emitter calls it
-    /// first: a memory-destination flag writer stores its result AFTER the
+    /// first: a memory-destination flag writer stores its result after the
     /// deferral, and the store's slow path calls a helper that clobbers the
     /// operand registers the next instruction's Jcc would replay.
     void publish_pending_stub_store();
+    /// Replay a skipped lazy-flag store; an immediate source
+    /// (VITREO_JIT_T0_IMM_FOLD) is materialized into X1 first.
+    void emit_stub_store_replay(CpuState::FlagOp op, u8 src, u8 dst, bool wide,
+                                bool src_imm, u64 imm);
+    /// VITREO_JIT_T0_IMM_FOLD: when this instruction's lazy record is dead
+    /// (omitted, not held) and @p imm encodes as the ALU op's immediate,
+    /// emit `d = n <op> #imm` (ADDS/SUBS/ANDS/ORR/EOR by @p op) and defer the
+    /// record with the immediate as its source. False: nothing emitted.
+    bool t0_try_imm_form(CpuState::FlagOp op, u8 d, u8 n, u64 imm, bool wide);
     // Non-replayable N/Z provenance for a flag-setting immediate ALU result
     // whose exact next instruction is a register self-TEST. Unlike
     // PendingStubStore this carries no lazy source and cannot reach a cold exit.
@@ -78,8 +104,10 @@
     u8 m_incoming_alu32_nz_result{0xFF};
 
     /// Emit the lazy-flag store unconditionally, ignoring m_omit_lazy_current.
+    /// With @p src_imm the source is that constant and @p src_arm_reg unused.
     void emit_lazy_flag_store_raw(CpuState::FlagOp op, u8 src_arm_reg,
-                                  u8 dst_arm_reg, bool wide);
+                                  u8 dst_arm_reg, bool wide,
+                                  const u64* src_imm = nullptr);
     void emit_lazy_flag_store_raw(CpuState::FlagOp op, u8 src_arm_reg,
                                   u8 dst_arm_reg);
 
@@ -97,7 +125,8 @@
     /// documented undefined for all of them and are left alone. This is a full
     /// write of the four defined flags, so it retires any pending lazy FlagOp
     /// and both overlays rather than layering on top of them.
-    void emit_bmi_result_flags(u8 result_reg, u8 cf_reg, bool w64);
+    void emit_bmi_result_flags(u8 result_reg, u8 cf_reg, bool w64,
+                               bool with_sf = true);
     /// Load host NZCV from CpuState's materialised RFLAGS in the shape a SUBS
     /// leaves (NzcvState::Sub): N = SF, Z = ZF, C = NOT CF, V = OF. For the
     /// helper arm of a lowering whose native arm ends in a SUBS, so the
@@ -134,7 +163,7 @@
         u32   helper_off = 0;        // JIT_CTX_OFF_READ32 / _WRITE64 / ...
         int   width = 0;
         u8    dst_arm = 0;           // load destination; unused for a store
-        u8    store_arm = 10;        // preserved scalar store value
+        u8    store_arm = 5;         // preserved scalar store value (kStoreValueAbi)
         // Guest EA. 9 means the hot path already left it in X9. Any other
         // register is copied to X9 at the trampoline so the helper ABI and
         // the hot path can share a pin without a second MOV.
@@ -195,6 +224,9 @@
         // Non-zero mixed-map byte => this 16 KiB host page cannot state the
         // guest's 4 KiB protection exactly, so the access takes the helper.
         usize mixed_page_branch_pos = static_cast<usize>(-1);
+        // A granule-guarded image site (emit_linear64_granule_arm) asks the
+        // check byte a second time in its cold arm; patched like the first.
+        usize mixed_page_branch2_pos = static_cast<usize>(-1);
         // A scalar access that crosses a 16 KiB host page takes the checked
         // helper, allowing the hot path to inspect only its single page.
         usize host_page_cross_branch_pos = static_cast<usize>(-1);
@@ -210,28 +242,20 @@
         // fault handler redirects it to (kTsoCrossingVariantWords, laid out
         // immediately before the check-byte branch's target).
         bool  tso_crossing_variant = false;
+        /// The site asks whether the access leaves the host page only after its
+        /// check byte (defer_unaligned_store128_arm).
+        bool  last_byte_untested = false;
         // The fast path is the range-by-fault guard (linear_fault.hpp): no
         // reservation test inline, and this stub carries the range variant
         // the fault handler redirects the site to.
         bool  range_variant = false;
-        // A JIT-view lean site (JitConfig::linear64_jit_view). The hot path is
-        //     LSR X16, Xea, #bits ; CBNZ X16, V      (or CBNZ XZR, V: constant EA)
-        //     ADD X17, X15, Xea   ; LDAPR/LDAR/STLR Rt, [X17]
-        // (vectors: a crossing+window guard into X16, then LDR/STR Q
-        // [X15, Xea], or ADD X17 + LDP/STP Q) and this stub carries V, the
-        // site's checked variant: the site's pre-view fast path (window test,
-        // check byte, host-view X14 access) relocated here, ending in B
-        // return_pos. lean_window_pos is the guard CBNZ, bound to V when V is
-        // laid out; it is also how the fault handler finds V when the
-        // enforcing view refuses the access, and the word it rewrites to B V
-        // (linear_fault.cpp, lean_site).
-        bool  lean_variant = false;
-        bool  lean_window_is_locator = false;
-        usize lean_window_pos = static_cast<usize>(-1);
         // XMM register cache entries live at the access (m_xmm_cache), minus
         // the stub's own vector destination: a stub that calls a helper
         // reloads them from CpuState before it rejoins the fast path.
         u16   xmm_cache_live = 0;
+        // VITREO_JIT_XMM_DSE: cache registers whose CpuState copy may be
+        // stale at the site; every entry stores them first.
+        u16   xmm_flush = 0;
     };
     std::vector<ColdMemStub> m_cold_mem_stubs;
 
@@ -247,7 +271,7 @@
     ///
     /// Only a HARDWARE fault rebuilds an elided record from the recovery map.
     /// A store that misses its check byte takes a cold stub and calls the
-    /// write helper, and a write the helper refuses raises in SOFTWARE — a
+    /// write helper, and a write the helper refuses raises in SOFTWARE -- a
     /// path the map never reaches. Republishing here closes that, and costs
     /// nothing on the hot path because the stub is cold.
     ///
@@ -273,6 +297,10 @@
         usize return_pos = 0;   // merge label: after the inline store
         u32   helper_off = 0;
         int   width = 0;
+        /// The storing guest instruction. The stub publishes it before the
+        /// helper call: the helper names it when the store lands in the code
+        /// that is running (jit_store_rewrites_running_code).
+        GuestAddr guest_rip = 0;
         /// The check-byte fast path is NZCV-clean, so the guest flags are
         /// saved and restored HERE rather than around every inline store.
         bool  spill_nzcv = false;
@@ -301,10 +329,89 @@
     /// its own check. The lease is dropped before a link or a host call so
     /// the direct jump stays, and taken again at the next such block.
     bool m_span_stack_proof{false};
+    /// The trace being emitted takes that lease somewhere: every way out of it
+    /// drops the lease, whichever part of the trace the way starts in.
+    bool m_span_lease_in_trace{false};
     u64 m_span_stack_load_bits[4]{};
     std::vector<usize> m_stack_proof_branch_pos;
     std::vector<usize> m_stack_proof_mixed_branch_pos;
     void emit_span_proof_lease(bool enter);
+
+    // One entry test in place of a page check at each stack access
+    // (jit_memory_emit_stack_window.cpp).
+    StackWindowPlan m_window;
+    /// Where the trace that m_window belongs to starts.
+    GuestAddr m_window_trace_start{0};
+    /// compile(): the attempt was so long that an entry test did not reach its
+    /// cold side; the next one makes every test one word longer.
+    bool m_retry_far_window{false};
+    bool m_far_window{false};
+    [[nodiscard]] bool stack_window_possible() const noexcept;
+    /// Per part of the trace: the block, then its m_cont_segs.
+    std::vector<StackWindowPlan> m_part_windows;
+    void plan_stack_windows(const BasicBlock& block);
+    /// Make part @p part's window m_window and emit its entry test, if it has
+    /// one.
+    void begin_stack_window(usize part);
+    void emit_stack_window_guard();
+    [[nodiscard]] u32 shared_body_start() const noexcept;
+    void stack_window_begin_instruction(const DecodedInstruction& insn, u32 index);
+    /// @p reg now holds entry RSP + @p offset. @p only_use: the next access is
+    /// its only reader, and the last word emitted is what computed it.
+    void stack_window_note(u8 reg, i32 offset, bool only_use);
+    [[nodiscard]] bool register_written_since(usize pos, u8 reg) const noexcept;
+    /// Emit the access on the window; false when it is not one, with nothing
+    /// emitted.
+    [[nodiscard]] bool emit_stack_window_access(u8 value, u8 addr, int width, bool store,
+                                                bool aligned16 = false);
+    /// What is known of the address in @p reg right now, or null.
+    [[nodiscard]] StackWindowPlan::Note* stack_window_address(u8 reg);
+    /// An alignment check has already passed that vouches for @p reg.
+    [[nodiscard]] bool stack_window_aligned16(u8 reg);
+    /// The address @p note was about has just passed its alignment check.
+    void stack_window_note_aligned16(StackWindowPlan::Note* note);
+    /// For the optimizing tier: the entry-RSP offset of each value that has
+    /// one, and how many operands read it.
+    std::vector<i32> m_window_value_offset;
+    std::vector<u32> m_window_value_uses;
+    /// @p source is the guest code @p block was built from.
+    void plan_stack_window_values(const ir::IrBlock& block, const BasicBlock& source);
+    void note_stack_window_address(u32 value, u8 reg);
+    /// emit_ea64 has just formed RSP + a displacement in X9.
+    void note_stack_window_operand(const MemoryOperand& mem);
+    /// @p reg has just become the slot a PUSH or CALL is about to write.
+    void note_stack_window_push(u8 reg) {
+        if (m_window.active && m_window.current != StackWindowPlan::kUnknown)
+            stack_window_note(reg, m_window.current - 8, false);
+    }
+
+    // `[base + disp]` accesses that share address arithmetic
+    // (jit_memory_emit_field.cpp).
+    FieldAccessPlan m_field;
+    [[nodiscard]] bool field_access_possible() const noexcept;
+    void field_begin_instruction(const DecodedInstruction* insns, u32 index, u32 count);
+    /// Emit the access in the field form; false when it is not shorter, with
+    /// nothing emitted.
+    [[nodiscard]] bool emit_field_access(u8 value, u8 addr, int width, bool store);
+    /// The word at @p pos is the access of a field site.
+    [[nodiscard]] bool field_access_at(usize pos) const noexcept;
+    void emit_flush_field_arms();
+    /// For the optimizing tier: what each value adds to which other one.
+    struct FieldValue {
+        /// value = root + disp; for a constant, disp is the constant.
+        u32 root{0};
+        i64 disp{0};
+        /// An earlier read of the same guest register, unwritten since.
+        u32 same_as{0xFFFF'FFFFu};  // ir::kInvalidValue
+        u32 uses{0};
+        bool is_const{false};
+    };
+    std::vector<FieldValue> m_field_values;
+    /// Scalar accesses through each root that are still to be emitted.
+    std::vector<u32> m_field_left;
+    void plan_field_values(const ir::IrBlock& block);
+    [[nodiscard]] u32 field_root(u32 value) const noexcept;
+    void note_field_address(u32 value);
 
     // Shared per-block `pending_raise` exit stub. Every helper call site emits
     // LDRB W16,[X19,#active] + CBNZ and records the CBNZ's index here;
@@ -334,13 +441,14 @@
     // (MOVDQA/MOVAPS/MOVAPD and their VEX.256 forms). The hot stream keeps
     // two words, UBFX of the low bits and a CBNZ to the stub; the stub calls
     // jit_require_align16/32, which raises, so the hot path never pays the
-    // helper call it used to make on EVERY aligned access.
+    // helper call it used to make on every aligned access.
     struct ColdAlignCheck {
         usize branch_pos;    // CBNZ placeholder in the hot stream
         usize return_pos;    // word after the CBNZ (resume when not raising)
         u8    ea_reg;        // X register holding the EA at the branch
         bool  align32;       // 32-byte (VEX.256) rather than 16-byte
         u16   xmm_cache_live = 0;  // reloaded if the helper ever returns
+        u16   xmm_flush = 0;       // VITREO_JIT_XMM_DSE: stored at entry
     };
     std::vector<ColdAlignCheck> m_cold_align_checks;
     /// Hot-stream half: UBFX + CBNZ placeholder; the stub is flushed with the
@@ -354,7 +462,9 @@
     /// the opcode, so encoding it once here beats repeating three conditions at
     /// seventy-six lowerings and getting one of them wrong -- which is exactly
     /// how a bogus #GP on VPXOR ships and terminates a launcher at startup.
-    void emit_m128_align_check_if_required(u8 ea_reg,
+    /// Returns whether it emitted the check, i.e. whether the access that
+    /// follows may rely on a 16-byte-aligned address.
+    bool emit_m128_align_check_if_required(u8 ea_reg,
                                            const DecodedInstruction& instr,
                                            const Operand& op);
     void emit_flush_cold_align_checks();

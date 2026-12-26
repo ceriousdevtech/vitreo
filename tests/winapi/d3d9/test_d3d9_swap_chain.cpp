@@ -4,7 +4,9 @@
 
 #include "d3d9_test_fixture.hpp"
 
+#include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstring>
 
 using namespace vitreo;
@@ -219,7 +221,7 @@ TEST_F(D3D9ManagerTest, CreateAdditionalSwapChainRoundTripsViaOutPointer) {
     EXPECT_EQ(invoke(D3D9InterfaceId::Device, 14,
                      {device, 1, static_cast<u32>(SCRATCH_ADDR + 0x40)}),
               D3DERR_INVALIDCALL);
-    // Device::GetBackBuffer / GetRasterStatus use the same implicit ordinal —
+    // Device::GetBackBuffer / GetRasterStatus use the same implicit ordinal --
     // additional chains are reached only via IDirect3DSwapChain9.
     EXPECT_EQ(invoke(D3D9InterfaceId::Device, 18,
                      {device, 1, 0, 0, static_cast<u32>(SCRATCH_ADDR + 0x40)}),
@@ -275,16 +277,41 @@ TEST_F(D3D9ManagerTest, CreateAdditionalSwapChainRoundTripsViaOutPointer) {
               D3D_OK);
 }
 
-TEST_F(D3D9ManagerTest, GetRasterStatusReportsHostSyncVBlank) {
+TEST_F(D3D9ManagerTest, GetRasterStatusSweepsTheDisplayOncePerRefresh) {
     const auto [factory, device] = create_device();
     ASSERT_NE(device, 0u);
 
-    // Device::GetRasterStatus — host-synchronous present ⇒ InVBlank, ScanLine 0.
-    EXPECT_EQ(invoke(D3D9InterfaceId::Device, 19,
-                     {device, 0, static_cast<u32>(SCRATCH_ADDR)}),
-              D3D_OK);
-    EXPECT_EQ(memory_.read_u32(SCRATCH_ADDR).value(), 1u);         // InVBlank
-    EXPECT_EQ(memory_.read_u32(SCRATCH_ADDR + 4).value(), 0u);     // ScanLine
+    // Learn D3DRASTER_STATUS: outside vertical blank ScanLine is the line
+    // being painted, 0 .. height - 1 of the 1920x1080 mode; in vertical blank
+    // InVBlank is TRUE and ScanLine 0. Polled over several refreshes the
+    // raster must leave and re-enter the blank and move through the frame
+    // (a video renderer waiting for a scan-line window loops on it).
+    bool saw_blank = false;
+    bool saw_active = false;
+    u32 lowest = 0xFFFFFFFFu;
+    u32 highest = 0;
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(80);
+    while (std::chrono::steady_clock::now() < until) {
+        ASSERT_EQ(invoke(D3D9InterfaceId::Device, 19,
+                         {device, 0, static_cast<u32>(SCRATCH_ADDR)}),
+                  D3D_OK);
+        const u32 in_vblank = memory_.read_u32(SCRATCH_ADDR).value();
+        const u32 line = memory_.read_u32(SCRATCH_ADDR + 4).value();
+        ASSERT_LE(in_vblank, 1u);
+        if (in_vblank != 0) {
+            saw_blank = true;
+            EXPECT_EQ(line, 0u);
+        } else {
+            saw_active = true;
+            ASSERT_LT(line, 1080u);
+            lowest = std::min(lowest, line);
+            highest = std::max(highest, line);
+        }
+    }
+    EXPECT_TRUE(saw_blank);
+    EXPECT_TRUE(saw_active);
+    EXPECT_LT(lowest, 100u);
+    EXPECT_GT(highest, 980u);
 
     EXPECT_EQ(invoke(D3D9InterfaceId::Device, 19, {device, 0, 0}),
               D3DERR_INVALIDCALL);
@@ -301,8 +328,11 @@ TEST_F(D3D9ManagerTest, GetRasterStatusReportsHostSyncVBlank) {
     EXPECT_EQ(invoke(D3D9InterfaceId::SwapChain, 6,
                      {swap_chain, static_cast<u32>(SCRATCH_ADDR + 0x80)}),
               D3D_OK);
-    EXPECT_EQ(memory_.read_u32(SCRATCH_ADDR + 0x80).value(), 1u);
-    EXPECT_EQ(memory_.read_u32(SCRATCH_ADDR + 0x84).value(), 0u);
+    const u32 chain_blank = memory_.read_u32(SCRATCH_ADDR + 0x80).value();
+    const u32 chain_line = memory_.read_u32(SCRATCH_ADDR + 0x84).value();
+    EXPECT_LE(chain_blank, 1u);
+    EXPECT_LT(chain_line, 1080u);
+    if (chain_blank != 0) EXPECT_EQ(chain_line, 0u);
 
     EXPECT_EQ(invoke(D3D9InterfaceId::SwapChain, 6, {swap_chain, 0}),
               D3DERR_INVALIDCALL);

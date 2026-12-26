@@ -12,7 +12,8 @@
 
 #include "winapi/system/shlwapi/shlwapi_url_core.hpp"
 
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <array>
@@ -34,20 +35,9 @@ int hex_value(char16_t c) {
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
     return c - 'A' + 10;
 }
-char16_t lower(char16_t c) { return (c >= 'A' && c <= 'Z') ? static_cast<char16_t>(c + 32) : c; }
 bool is_scheme_char(char16_t c) { return is_alpha(c) || is_digit(c) || c == '+' || c == '-' || c == '.'; }
 bool is_slash(char16_t c) { return c == '/' || c == '\\'; }
 
-U16 lower_ascii(U16 s) {
-    for (auto& c : s) c = lower(c);
-    return s;
-}
-bool iequals(const U16& a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i)
-        if (lower(a[i]) != static_cast<char16_t>(b[i])) return false;
-    return true;
-}
 U16 u(std::string_view s) { return U16(s.begin(), s.end()); }
 
 // URL_SCHEME_* (shlwapi.h) by name. 22 (MSSHELLDEVICE) and 23 (WILDCARD)
@@ -71,7 +61,7 @@ constexpr std::array<SchemeName, 24> kSchemes{{
 
 u32 scheme_id(const U16& name) {
     for (const auto& s : kSchemes)
-        if (iequals(name, s.name)) return s.id;
+        if (ascii_iequals(name, s.name)) return s.id;
     return kUnknown;
 }
 // UrlIsOpaque (measured): mailto, shell, javascript, vbscript, about, knownfolder.
@@ -443,7 +433,7 @@ U16 file_url_to_pathurl(const U16& url, bool pathurl, bool keep_server_root = fa
     } else {
         U16 server = rest.substr(2);
         const usize e = server.find('/');
-        if (iequals(server.substr(0, e), "localhost")) body = e == U16::npos ? U16() : server.substr(e + 1);
+        if (ascii_iequals(server.substr(0, e), "localhost")) body = e == U16::npos ? U16() : server.substr(e + 1);
         else {
             body = u("\\\\") + server;
             // PATHURL drops the root '/' of a bare server ("file://\\\\server").
@@ -465,7 +455,7 @@ U16 file_url_to_pathurl(const U16& url, bool pathurl, bool keep_server_root = fa
 Result canonical(const U16& input, u32 flags, bool force = false) {
     U16 s = strip_whitespace(input);
     const usize sl = scheme_length(s);
-    const U16 scheme = lower_ascii(s.substr(0, sl));
+    const U16 scheme = ascii_to_lower(s.substr(0, sl));
     const u32 id = sl ? scheme_id(scheme) : kUnknown;
     const bool known = sl != 0 && id != kUnknown;
     const bool simplify_paths =
@@ -551,7 +541,7 @@ Result canonical(const U16& input, u32 flags, bool force = false) {
                 ++e;
             U16 auth = rest.substr(2, e - 2);
             U16 tail = rest.substr(e);
-            if (known) auth = lower_ascii(auth);
+            if (known) auth = ascii_to_lower(auth);
             const auto dp = default_port(id);
             if (!dp.empty()) {
                 const usize at = auth.find('@');
@@ -706,7 +696,7 @@ Result get_part(const U16& url, u32 part, u32 flags) {
     if (part == 0) return {kEInvalidArg, {}};
     if (part > 6) return {kEUnexpected, {}};
     const usize sl = scheme_length(url);
-    const U16 scheme = sl ? lower_ascii(url.substr(0, sl)) : U16();
+    const U16 scheme = sl ? ascii_to_lower(url.substr(0, sl)) : U16();
     const u32 id = sl ? scheme_id(scheme) : kUnknown;
     if (part == 1) return {kSOk, scheme};
     if (part == 6) {
@@ -731,7 +721,7 @@ Result get_part(const U16& url, u32 part, u32 flags) {
             const usize e = body.find('/');
             U16 host = body.substr(0, e);
             if (host.size() >= 2 && is_alpha(host[0]) && (host[1] == ':' || host[1] == '|')) return {kSOk, {}};
-            if (iequals(host, "localhost")) return {kSOk, {}};
+            if (ascii_iequals(host, "localhost")) return {kSOk, {}};
             return {kSOk, host};
         }
         if (slashes == 3 && p.size() > 4 && p[3] == '/') {
@@ -859,7 +849,7 @@ U16 escape_url(const U16& url, const EscapeRule& rule) {
         append_extra(out, s, ex);
         return out;
     }
-    const U16 scheme = lower_ascii(url.substr(0, sl));
+    const U16 scheme = ascii_to_lower(url.substr(0, sl));
     const u32 id = scheme_id(scheme);
     U16 rest = url.substr(sl + 1);
     out = scheme + u(":");
@@ -879,7 +869,7 @@ U16 escape_url(const U16& url, const EscapeRule& rule) {
             const usize e = body.find('/');
             const U16 host = body.substr(0, e);
             U16 p = e == U16::npos ? U16(u"/") : body.substr(e);
-            if (iequals(host, "localhost")) {
+            if (ascii_iequals(host, "localhost")) {
                 out += u("//");
                 path = p;
             } else {
@@ -977,7 +967,7 @@ Result combine(const U16& base, const U16& relative, u32 flags) {
     // base as written ("http:g" against "http://host" -> "http://hostg").
     if (rsl != 0) {
         const U16 rest = rel.substr(rsl + 1);
-        const bool same = bsl != 0 && lower_ascii(rel.substr(0, rsl)) == lower_ascii(base.substr(0, bsl)) &&
+        const bool same = bsl != 0 && ascii_to_lower(rel.substr(0, rsl)) == ascii_to_lower(base.substr(0, bsl)) &&
                           !(rest.size() >= 2 && rest[0] == '/' && rest[1] == '/');
         const u32 bid = bsl ? scheme_id(base.substr(0, bsl)) : kUnknown;
         if (!same || opaque_id(bid) || bid == kUnknown || bid == kFile) return canonical(rel, flags);
@@ -1152,7 +1142,7 @@ Result path_from_url(const U16& url, u32 flags) {
         if (out[1] == '|') out[1] = ':';
     } else if (slashes >= 2) {
         U16 host = body.substr(0, body.find('\\'));
-        if (iequals(host, "localhost")) {
+        if (ascii_iequals(host, "localhost")) {
             U16 tail = body.size() > host.size() ? body.substr(host.size() + 1) : U16();
             out = tail;
             if (out.size() >= 2 && out[1] == '|') out[1] = ':';
@@ -1193,7 +1183,7 @@ std::optional<Result> fixup(const U16& url) {
     usize i = 0;
     while (i < url.size() && is_scheme_char(url[i])) ++i;
     if (i < 2 || i >= url.size() || (url[i] != ':' && url[i] != ';')) return Result{kSFalse, {}};
-    const U16 scheme = lower_ascii(url.substr(0, i));
+    const U16 scheme = ascii_to_lower(url.substr(0, i));
     const u32 id = scheme_id(scheme);
     if (id == kUnknown) {
         // Windows also corrects a misspelled scheme ("htp:" -> "hcp:",

@@ -30,10 +30,31 @@ inline std::atomic<unsigned>& sampler_feature_flags() {
     static std::atomic<unsigned> flags{0};
     return flags;
 }
+inline unsigned& thread_sampler_features() {
+    thread_local unsigned flags = 0;
+    return flags;
+}
 }
 
+/// Features this thread's compiles have on top of the process's: a pipeline
+/// rebuilt for its own draws (SamplerFeatureRebuild).
+class ScopedSamplerFeatures {
+public:
+    explicit ScopedSamplerFeatures(unsigned features)
+        : m_before(detail::thread_sampler_features()) {
+        detail::thread_sampler_features() |= features;
+    }
+    ~ScopedSamplerFeatures() { detail::thread_sampler_features() = m_before; }
+    ScopedSamplerFeatures(const ScopedSamplerFeatures&) = delete;
+    ScopedSamplerFeatures& operator=(const ScopedSamplerFeatures&) = delete;
+
+private:
+    unsigned m_before;
+};
+
 [[nodiscard]] inline unsigned enabled_sampler_features() noexcept {
-    return detail::sampler_feature_flags().load(std::memory_order_acquire);
+    return detail::sampler_feature_flags().load(std::memory_order_acquire) |
+           detail::thread_sampler_features();
 }
 
 // True only for the first producer of this feature; never clears other bits.

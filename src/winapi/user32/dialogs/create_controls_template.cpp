@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file dialog.cpp
-/// @brief Dialog box management implementation — template-driven
+/// @file create_controls_template.cpp
+/// @brief DialogManager::create_controls_from_template.
+///
+/// Creates a dialog's child controls from a parsed DLGTEMPLATE / DLGTEMPLATEEX:
+/// converts each item's dialog units to pixels with the dialog font's base
+/// units, then creates the control window with the dialog font applied.
 
 #include "winapi/user32/dialogs/dialog.hpp"
+#include "winapi/user32/dialogs/dialog_codes.hpp"
 #include "winapi/user32/dialogs/dialog_internal.hpp"
 #include "winapi/user32/user32_ext.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "windowing/resources/resource_walker.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -26,12 +31,7 @@
 #include <algorithm>
 #include <array>
 
-/// @file create_controls_template.cpp
-/// @brief create_controls_from_template
-///
-/// Closed cut from dialog.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // =============================================================================
 // create_controls_from_template
@@ -40,29 +40,15 @@ namespace vitreo::winapi {
 void DialogManager::create_controls_from_template(
         windowing::HWND dlg_hwnd,
         const windowing::DialogTemplate& tmpl,
+        const TemplateFont& font,
         GuestAddr rsrc_image_base,
         u32 rsrc_rva,
         u32 rsrc_size) {
 
-    // Compute DLU base units from the dialog template font
-    // Without DS_SETFONT the dialog uses the system font: GetDialogBaseUnits'
-        // 8 x 16 (measured, s1win_misc_probe mapdialogrect: 4,8 DLU -> 8,16;
-        // an 8-point MS Shell Dlg font gives 6 x 13).
-        i32 base_x = 8, base_y = 16;
-    if ((tmpl.style & windowing::DS::SETFONT) && tmpl.font_size > 0) {
-        windowing::compute_dlu_bases(tmpl.font_size, base_x, base_y);
-    }
-
-    // Dialog font info for applying to each control.
-    // Windows font_size is in Win32 points (at 96 DPI).  The macOS system font
-    // (.AppleSystemUIFont) is wider per character than Tahoma / MS Shell Dlg,
-    // so we use a 1.25x factor instead of the exact 96/72 (1.333x) to avoid
-    // text overflowing control boundaries.  Rounding to integer ensures crisp
-    // rendering on both standard and Retina displays.
-    const bool have_font = (tmpl.style & windowing::DS::SETFONT) && tmpl.font_size > 0;
-    const float font_pt  = have_font ? std::roundf(tmpl.font_size * 1.375f) : 13.0f;
-    const u16 font_wt    = have_font ? tmpl.font_weight : 400;
-    const bool font_ital = have_font && tmpl.font_italic != 0;
+    // DLU positions use the dialog's own base units: its template font's
+    // average character width and height (create_template_font), or
+    // GetDialogBaseUnits' 8 x 16 without DS_SETFONT.
+    const i32 base_x = font.base_x, base_y = font.base_y;
 
     for (const auto& item : tmpl.items) {
         // Convert DLU positions to pixel positions using computed bases
@@ -105,6 +91,11 @@ void DialogManager::create_controls_from_template(
             }
         }
         child.class_atom = item.class_ordinal;
+        // The styles the dialog manager stores for a template control
+        // (dialog_keyboard_probe S/R): WS_EX_NOPARENTNOTIFY, WS_BORDER as
+        // WS_EX_CLIENTEDGE, WS_EX_STATICEDGE for a sunken or etched static.
+        dlg::dialog_item_styles(dlg::predefined_class(child.class_name), child.style,
+                                child.ex_style);
         // The window belongs to the class the template names (a system class
         // for the ordinals): GCW_ATOM, cbWndExtra and GetClassLong read it.
         if (const WindowClassData* cc = m_class_mgr.find_by_name(child.class_name)) {
@@ -242,7 +233,7 @@ void DialogManager::create_controls_from_template(
 
             if (!bmp_loaded) {
                 // A deferred SS_BITMAP has neither a resource id nor a name in the
-                // dialog template — the bitmap is attached at runtime via
+                // dialog template -- the bitmap is attached at runtime via
                 // STM_SETIMAGE after LoadImageW. That is not an error, so
                 // demote the log to a trace breadcrumb. Only flag a real
                 // warning when the template references a specific resource
@@ -257,13 +248,16 @@ void DialogManager::create_controls_from_template(
             }
         }
 
-        // Apply dialog template font to the control (matches Win32 behavior
-        // where CreateDialog sends WM_SETFONT to every child control)
-        if (have_font) {
-            m_control_host.set_control_font(
-                child_hwnd, font_pt, font_wt, font_ital);
+        // Learn "About Dialog Boxes": with DS_SETFONT / DS_SHELLFONT "the
+        // system sends a WM_SETFONT message ... to each control as it creates
+        // the control"; every control holds the dialog's font
+        // (dialog_font_probe static_font_is_dialog=1). The control's
+        // WM_SETFONT gives its native view the same face GDI measures.
+        if (font.hfont != 0 && m_send_message) {
+            constexpr u32 kWmSetFont = 0x0030;
+            (void)m_send_message(child_hwnd, kWmSetFont, font.hfont, 0);
         }
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

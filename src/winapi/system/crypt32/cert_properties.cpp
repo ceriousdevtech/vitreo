@@ -10,10 +10,10 @@
 ///  https://learn.microsoft.com/en-us/windows/win32/api/wincrypt/nf-wincrypt-certsetenhancedkeyusage
 ///  https://learn.microsoft.com/en-us/windows/win32/api/wincrypt/nf-wincrypt-certcomparecertificatename
 /// Measured Windows behaviour (x86 and x64):
-///  tools/oracle_probe/crypt_prop_probe.c (.expected, .x86.expected) — which
+///  tools/oracle_probe/crypt_prop_probe.c (.expected, .x86.expected) -- which
 ///    property ids are computed and how, sizing, set/replace/delete, the
 ///    CRYPT_KEY_PROV_INFO serialization, name comparison;
-///  tools/oracle_probe/cert_eku_probe.cpp (cert_eku_probe32/64.expected) —
+///  tools/oracle_probe/cert_eku_probe.cpp (cert_eku_probe32/64.expected) --
 ///    CertGetEnhancedKeyUsage over every extension/property/flag/size mode.
 
 #include "crypt32.hpp"
@@ -21,7 +21,7 @@
 #include "winapi/system/crypt32/guest_block.hpp"
 #include "x509_parse.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 
 #include <CommonCrypto/CommonDigest.h>
@@ -31,9 +31,7 @@
 #include <set>
 #include <string>
 
-namespace vitreo::winapi {
-
-namespace crypt32 {
+namespace vitreo::winapi::inline crypt32 {
 
 void report_unimplemented(const char* api, const char* detail) {
     static std::mutex mutex;
@@ -85,8 +83,6 @@ void impl_CertCompareCertificateName(Marshaler& m) {
     }
     m.set_return(a == b ? 1u : 0u);
 }
-
-} // namespace crypt32
 
 namespace {
 
@@ -351,7 +347,7 @@ u32 Crypt32Manager::cert_get_certificate_context_property(Marshaler& m) {
     if (id == kKeyProvInfoProp) {
         if (!entry.props->key_prov_info) return not_found();
         // CRYPT_KEY_PROV_INFO, then the CRYPT_KEY_PROV_PARAM array, each
-        // parameter's data (padded to 8), the container and provider names —
+        // parameter's data (padded to 8), the container and provider names --
         // pointers relative to the caller's buffer (crypt_prop_probe get2p).
         const auto& info = *entry.props->key_prov_info;
         crypt32::GuestBlock block(is64);
@@ -590,8 +586,8 @@ u32 Crypt32Manager::cert_set_certificate_context_property(Marshaler& m) {
         return 1;
     }
 
-    // Every other id — including CERT_DATE_STAMP_PROP_ID, which Learn lists
-    // as a FILETIME but Windows reads as a blob (a FILETIME faults there) —
+    // Every other id -- including CERT_DATE_STAMP_PROP_ID, which Learn lists
+    // as a FILETIME but Windows reads as a blob (a FILETIME faults there) --
     // is a CRYPT_DATA_BLOB.
     const u32 size = m.read_u32(data).value_or(0);
     const GuestAddr bytes =
@@ -825,4 +821,4 @@ u32 Crypt32Manager::cert_set_enhanced_key_usage(Marshaler& m) {
     return 1;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::crypt32

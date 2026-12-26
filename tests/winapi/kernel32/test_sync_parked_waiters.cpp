@@ -111,6 +111,36 @@ TEST_F(SyncTest, PulseEventAutoResetReleasesOneParkedWaiterAndClears) {
 // through the host main thread at both ends. The Win32 results are Learn's
 // either way: WAIT_OBJECT_0 once signaled, WAIT_TIMEOUT once the interval
 // elapses.
+// An event that another process may hold is signaled through its shared
+// object, which wakes its own waiters. Threads that wait for something else
+// are not made to look again.
+TEST_F(SyncTest, SetEventOnASharedEventLeavesOtherWaitersAsleep) {
+    if (!ipc::ipc_enabled()) GTEST_SKIP() << "needs the shared objects";
+    Handle stop = m_mgr->create_event(true, false, "");
+    Handle ev = m_mgr->create_event(false, false, "");
+    Handle shared = m_mgr->create_event(false, false, "");
+    ASSERT_TRUE(m_mgr->prepare_transferred_handle(shared, sync_access::EVENT_ALL_ACCESS, false)
+                    .has_value());
+    ParkedWaiters herd(*m_mgr, stop, ev);
+    herd.park(4);
+    std::atomic<u32> result{WAIT_FAILED};
+    std::thread waiter([&] { result = m_mgr->wait_for_single_object(shared, 20000); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+    const auto c0 = ntsync::global().wake_counters();
+    ASSERT_TRUE(m_mgr->set_event(shared));
+    waiter.join();
+    EXPECT_EQ(result.load(), WAIT_OBJECT_0);
+    ASSERT_TRUE(m_mgr->set_event(shared));
+    EXPECT_EQ(m_mgr->wait_for_single_object(shared, 0), WAIT_OBJECT_0);
+    EXPECT_EQ(m_mgr->wait_for_single_object(shared, 0), WAIT_TIMEOUT);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    const auto c1 = ntsync::global().wake_counters();
+    EXPECT_EQ(c1.wakes - c0.wakes, 0u);
+    EXPECT_EQ(herd.returned.load(), 0);
+    herd.finish();
+}
+
 TEST_F(SyncTest, GuiThreadWaitParksOnlyAfterOnePumpSlice) {
     using clock = std::chrono::steady_clock;
     const auto ms_since = [](clock::time_point t) {

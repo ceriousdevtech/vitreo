@@ -16,8 +16,7 @@
 ///
 /// The guest display mode goes through the display-mode owner DirectDraw and
 /// D3D9 exclusive mode share (user32's virtual display mode), and the host
-/// presents it as a macOS Space, never as a covering window
-/// (.docs/windowing-native-presentation.md rules 3 and 6).
+/// presents it as a macOS Space, never as a covering window.
 
 #include <vitreo/common.hpp>
 
@@ -27,11 +26,11 @@
 #include <optional>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dxgi {
 class DxgiManager;
 }
 
-namespace vitreo::winapi::dxgi {
+namespace vitreo::winapi::inline dxgi {
 
 /// What exclusive full-screen needs of the window system. Unset members mean
 /// no window system is attached (unit tests without one): entering then
@@ -117,6 +116,9 @@ using UnlockedScope = std::function<void(const std::function<void()>& transition
 /// Re-finds the chain's state after an unlocked transition: nullptr when the
 /// chain is gone.
 using StateLookup = std::function<ExclusiveState*()>;
+/// Gives back the chain's reference on a DXGI object
+/// (DxgiManager::release_dxgi_object), once the caller's locks allow it.
+using ReleaseObject = std::function<void(GuestAddr object)>;
 using DiagFn = void (*)(const char* format, ...);
 
 /// The process-wide part: one chain of the process holds the display mode
@@ -126,7 +128,7 @@ using DiagFn = void (*)(const char* format, ...);
 /// under the D3D12 frontend lock.
 struct ExclusiveRegistry {
     std::atomic<GuestAddr> owner{0};
-    std::atomic<bool> transition{false};
+    std::atomic<u32> transition{0};
 };
 
 /// SetFullscreenState(TRUE, @p target): choose the output and mode, publish
@@ -138,14 +140,17 @@ struct ExclusiveRegistry {
                                   const ExclusiveWindowServices& window,
                                   GuestAddr self, const ExclusiveRequest& request,
                                   GuestAddr target, const StateLookup& state,
-                                  const UnlockedScope& unlocked, DiagFn diag);
+                                  const UnlockedScope& unlocked,
+                                  const ReleaseObject& release_output, DiagFn diag);
 
 /// Leave exclusive full-screen: the desktop mode and window rectangle come
-/// back; @p leave_host_space also leaves the macOS Space.
+/// back; @p leave_host_space also leaves the macOS Space. The output the
+/// chain held goes to @p release_output.
 void leave_exclusive(DxgiManager& dxgi, const ExclusiveWindowServices& window,
                      GuestAddr self, u64 hwnd, bool flip_model,
                      const StateLookup& state, bool leave_host_space,
-                     const UnlockedScope& unlocked, DiagFn diag);
+                     const UnlockedScope& unlocked,
+                     const ReleaseObject& release_output, DiagFn diag);
 
 /// ResizeTarget on a full-screen chain: the output switches to the supported
 /// mode closest to width x height (with ALLOW_MODE_SWITCH; without it the
@@ -172,6 +177,7 @@ void leave_exclusive(DxgiManager& dxgi, const ExclusiveWindowServices& window,
 /// reference back.
 void report_fullscreen_state(DxgiManager& dxgi, const ExclusiveState& state,
                              const std::function<void(u32)>& write_bool,
-                             const std::function<bool(GuestAddr)>& write_pointer);
+                             const std::function<bool(GuestAddr)>& write_pointer,
+                             const ReleaseObject& release_output);
 
 }  // namespace vitreo::winapi::dxgi

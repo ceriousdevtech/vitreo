@@ -8,7 +8,7 @@
 #include <iterator>
 #include <string_view>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline winmm {
 
 namespace {
 
@@ -108,4 +108,4 @@ void error_text(Marshaler& m, bool wide, bool midi) {
 
 } // namespace winmm_internal
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winmm

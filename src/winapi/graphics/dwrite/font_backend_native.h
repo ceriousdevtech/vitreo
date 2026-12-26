@@ -7,7 +7,7 @@
 
 #include <CoreText/CoreText.h>
 
-namespace vitreo::winapi::dwrite {
+namespace vitreo::winapi::inline dwrite {
 
 /// The face @p font describes, at 1000 points; the caller releases it.
 [[nodiscard]] CTFontRef create_native_font(const MatchedFont& font);

@@ -404,6 +404,49 @@ void read_intel_cpu(HostCpu& cpu) {
     cpu.core_classes.push_back(std::move(core_class));
 }
 
+/// The SoC chip number an Apple GPU node is named by: "gpu,t6040" -> 0x6040.
+u32 gpu_chip_number(const std::string& name) {
+    const usize at = name.find(",t");
+    if (at == std::string::npos) return 0;
+    u32 chip = 0;
+    usize digits = 0;
+    for (usize i = at + 2; i < name.size(); ++i, ++digits) {
+        const char c = name[i];
+        u32 nibble = 0;
+        if (c >= '0' && c <= '9') nibble = static_cast<u32>(c - '0');
+        else if (c >= 'a' && c <= 'f') nibble = static_cast<u32>(c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F') nibble = static_cast<u32>(c - 'A' + 10);
+        else break;
+        if (digits == 4) return 0;  // more than a 16-bit device id
+        chip = (chip << 4) | nibble;
+    }
+    return digits == 0 ? 0 : chip;
+}
+
+/// An Intel Mac's GPU: the first IOPCIDevice of the display class
+/// (class-code 0x03xxxx), its configuration-space identity.
+void read_pci_display_identity(HostGpu& gpu) {
+    io_iterator_t iterator = 0;
+    if (IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOPCIDevice"),
+                                     &iterator) != KERN_SUCCESS) {
+        return;
+    }
+    while (io_object_t entry = IOIteratorNext(iterator)) {
+        const IoObject device(entry);
+        const auto class_code = u32_property(device.get(), "class-code");
+        if (!class_code || ((*class_code >> 16) & 0xFFu) != 0x03u) continue;
+        gpu.vendor_id = u32_property(device.get(), "vendor-id").value_or(0) & 0xFFFFu;
+        gpu.device_id = u32_property(device.get(), "device-id").value_or(0) & 0xFFFFu;
+        const u32 subsystem_vendor =
+            u32_property(device.get(), "subsystem-vendor-id").value_or(0) & 0xFFFFu;
+        const u32 subsystem = u32_property(device.get(), "subsystem-id").value_or(0) & 0xFFFFu;
+        gpu.subsystem_id = (subsystem << 16) | subsystem_vendor;
+        gpu.revision = u32_property(device.get(), "revision-id").value_or(0) & 0xFFu;
+        break;
+    }
+    IOObjectRelease(iterator);
+}
+
 HostHardwareProfile read_host() {
     HostHardwareProfile profile;
     HostCpu& cpu = profile.cpu;
@@ -457,6 +500,10 @@ HostHardwareProfile read_host() {
     if (const IoObject accelerator = matching_service("AGXAccelerator")) {
         profile.gpu.name = string_property(accelerator.get(), "model");
         profile.gpu.core_count = u32_property(accelerator.get(), "gpu-core-count").value_or(0);
+        profile.gpu.vendor_id = u32_property(accelerator.get(), "vendor-id").value_or(0);
+        profile.gpu.device_id = gpu_chip_number(string_property(accelerator.get(), "IONameMatched"));
+    } else {
+        read_pci_display_identity(profile.gpu);
     }
     return profile;
 }

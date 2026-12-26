@@ -11,11 +11,11 @@
 /// - notifyicon_tray_probe / s7_notifyicon_probe: results and last errors;
 /// - notifyicon_click_probe: the callback messages a real click delivers.
 ///
-/// Each icon is presented as a macOS menu-bar status item through the
-/// Presenter hooks (the Cocoa bridge at run time, a fake in tests). A Dock
-/// click on an app that shows no window activates its most recently added
-/// visible icon with that icon's left-click sequence -- the macOS way back to
-/// a window an app has hidden in the tray (.docs/windowing-native-presentation.md).
+/// Each icon is presented as a macOS menu-bar status item through the Presenter
+/// hooks (the Cocoa bridge at run time, a fake in tests). A Dock click on an app
+/// that shows no window activates its most recently added visible icon with that
+/// icon's left-click sequence -- the macOS way back to a window an app has hidden
+/// in the tray.
 
 #include <vitreo/common.hpp>
 #include <windowing/model/notify_icon_types.hpp>
@@ -28,10 +28,9 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline shell32 {
 
 /// Field offsets of one NOTIFYICONDATA flavour
 /// (tools/oracle_probe/notifyicon_layout_probe.expected / .x86.expected).
@@ -127,4 +126,4 @@ private:
     std::deque<PendingBalloon> m_balloon_queue;
 };
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::shell32

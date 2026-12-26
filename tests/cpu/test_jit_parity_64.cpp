@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048)
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048)
 //
 // Extends parity coverage to 64-bit mode with REX prefixes, RIP-relative
 // addressing, and 64-bit register operations.
@@ -124,7 +124,7 @@ TEST_F(JitParity64Test, VexScalarMovesMergeEveryRegisterAliasNatively) {
 }
 
 TEST_F(JitParity64Test, VexScalarLoadsUse64BitAddressAndZeroUpperBits) {
-    constexpr GuestAddr data = 0x100004000ull;
+    constexpr GuestAddr data = 0x10100004000ull;
     map_tracked_region(data, 0x1000);
     ASSERT_TRUE(m_memory->write_u64(data, 0x7FF01234ABCDEF01ull));
     for (u8 vex : {u8{0xFA}, u8{0xFB}}) {
@@ -143,7 +143,7 @@ TEST_F(JitParity64Test, VexScalarLoadFaultPreservesDestination) {
     for (u8 vex : {u8{0xFA}, u8{0xFB}}) {
         check_native_parity({0xC5, vex, 0x10, 0x08},
             [](CpuState& cpu) {
-                cpu.gpr.set64(RAX, 0x123450000ull);
+                cpu.gpr.set64(RAX, 0x10123450000ull);
                 cpu.sse.xmm[1].u64_[0] = 0x12345678;
                 cpu.sse.xmm[1].u64_[1] = 0x87654321;
                 cpu.avx.ymm_high[1].u64_[0] = 0xAABBCCDD;
@@ -193,4 +193,97 @@ TEST_F(JitParity64Test, RepeatedPaddqXmm8ForwardsV0AndMatchesInterpreter) {
     EXPECT_EQ(reloads, 1)
         << "only the first PADDQ may reload XMM8; later results stay in a "
            "vector register";
+}
+
+// ---- ROL / ROR of a MEMORY operand by an immediate count above one ----
+// Real Intel processors write OF there by the by-CL rule -- the original
+// operand's MSB XOR its bit width-2 (ROL) / bit 0 (ROR) -- while a register
+// operand leaves OF alone (rotate_flags.hpp; tools/oracle_probe/
+// rotate_overflow_probe.expected). The JIT delegates these forms (routing
+// them natively broke a VMProtect unpacker, instruction_compilation.cpp);
+// whichever path runs them must write OF from the original operand and store
+// the result.
+TEST_F(JitParity64Test, RotateMemoryByImmediateWritesOfFromTheOriginal) {
+    m_compare_memory = true;
+    struct Form { u8 width_bytes; bool rol; std::vector<u8> prefix; };
+    const Form forms[] = {
+        {1, true, {0xC0, 0x00}},  {1, false, {0xC0, 0x08}},
+        {2, true, {0x66, 0xC1, 0x00}}, {2, false, {0x66, 0xC1, 0x08}},
+        {4, true, {0xC1, 0x00}},  {4, false, {0xC1, 0x08}},
+        {8, true, {0x48, 0xC1, 0x00}}, {8, false, {0x48, 0xC1, 0x08}},
+    };
+    // Each value pairs with each count so OF comes out both ways; 8, 16, 32
+    // are whole turns for some widths (result unchanged, OF still written).
+    const u64 values[] = {0x8000000000000001ull, 0x8000000000000000ull,
+                          0xC0C0C0C0C0C0C0C0ull, 0x4141414141414141ull,
+                          0x0000000000000001ull, 0xA5A5A5A5A5A5A5A5ull};
+    const u8 counts[] = {2, 3, 7, 8, 9, 15, 16, 31};
+    constexpr GuestAddr kData = 0x3000;
+    for (const Form& f : forms) {
+        for (const u64 value : values) {
+            for (const u8 count : counts) {
+                for (const bool of_before : {false, true}) {
+                    std::vector<u8> code = f.prefix;
+                    code.push_back(count);
+                    ASSERT_TRUE(m_memory->write_bytes(
+                        kData, reinterpret_cast<const u8*>(&value), 8));
+                    SCOPED_TRACE(testing::Message()
+                                 << (f.rol ? "rol" : "ror") << " width="
+                                 << int(f.width_bytes) * 8 << " count="
+                                 << int(count) << " value=0x" << std::hex
+                                 << value << " of_before=" << of_before);
+                    // A fresh compiler per case: recompiling one address
+                    // over and over is self-modifying-code churn, which
+                    // demotes the block to the interpreter after a few.
+                    m_jit = std::make_unique<JitCompiler>(*m_memory);
+                    check_parity(code.data(), code.size(),
+                                 [&](CpuState& c) {
+                                     c.gpr.set64(RAX, kData);
+                                     c.flags.set_of(of_before);
+                                 },
+                                 /*check_flags=*/true, /*check_xmm=*/false,
+                                 /*require_jit=*/false);
+                    ASSERT_TRUE(m_last_parity_ok);
+                    // The absolute rule, independent of the interpreter.
+                    const u32 bits = f.width_bytes * 8u;
+                    const u32 mask = bits == 64 ? 63u : 31u;
+                    if ((count & mask) > 1) {
+                        const u64 msb = (value >> (bits - 1)) & 1u;
+                        const u64 other =
+                            f.rol ? (value >> (bits - 2)) & 1u : value & 1u;
+                        EXPECT_EQ(m_last_jit_cpu.flags.of(), (msb ^ other) != 0);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// NOT r/m16 (66 F7 /2) had no native lowering, so every one ran on the
+// interpreter (18M in one game's frame loop). Intel SDM Vol. 2A NOT: all bits
+// inverted, no flag changes, a 16-bit register write keeps bits 63:16.
+TEST_F(JitParity64Test, NotRm16IsNativeForRegisterAndMemory) {
+    m_compare_memory = true;
+    constexpr GuestAddr kData = 0x3000;
+    const u64 seed = 0x1122334455AA66CCull;
+    ASSERT_TRUE(m_memory->write_bytes(kData,
+                                      reinterpret_cast<const u8*>(&seed), 8));
+    // not cx; not r9w; not word [rax]
+    for (const std::vector<u8>& code :
+         {std::vector<u8>{0x66, 0xF7, 0xD1}, std::vector<u8>{0x66, 0x41, 0xF7, 0xD1},
+          std::vector<u8>{0x66, 0xF7, 0x10}}) {
+        m_jit = std::make_unique<JitCompiler>(*m_memory);
+        ScopedEnvironmentVariable no_delegate("VITREO_JIT_NO_DELEGATE", "1");
+        check_parity(code.data(), code.size(),
+                     [&](CpuState& c) {
+                         c.gpr.set64(RAX, kData);
+                         c.gpr.set64(RCX, 0xDEADBEEFCAFE1234ull);
+                         c.gpr.set64(R9, 0x0123456789ABCDEFull);
+                         c.flags.set_cf(true);
+                         c.flags.set_of(true);
+                     },
+                     /*check_flags=*/true, /*check_xmm=*/false,
+                     /*require_jit=*/true);
+        ASSERT_TRUE(m_last_parity_ok);
+    }
 }

@@ -26,9 +26,9 @@
 #include "winapi/graphics/d3d11/d3d11_vertex_formats.hpp"
 #include "winapi/graphics/dcomp/dcomp.hpp"
 #include "winapi/graphics/dxgi/dxgi.hpp"
-#include "winapi/kernel32/handle.hpp"
-#include "winapi/kernel32/shared_resource_handle.hpp"
-#include "winapi/kernel32/named_object_directory.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
+#include "winapi/system/ntdll/object/shared_resource_handle.hpp"
+#include "winapi/system/ntdll/object/named_object_directory.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include "winapi/graphics/d3d10/d3d10.hpp"

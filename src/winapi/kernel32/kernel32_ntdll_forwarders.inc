@@ -2,7 +2,7 @@
 // (System32 for x64, SysWOW64 for x86): every export kernel32 forwards to
 // ntdll, as {kernel32 name, ntdll name, in x64, in x86}. A forwarder is one
 // function under two names, so ntdll exports Vitreo's kernel32 handler under
-// its ntdll name (dll_registry_core.cpp).
+// its ntdll name (winapi/core/export_forwards.cpp).
 {"AcquireSRWLockExclusive", "RtlAcquireSRWLockExclusive", true, true},
 {"AcquireSRWLockShared", "RtlAcquireSRWLockShared", true, true},
 {"AddVectoredContinueHandler", "RtlAddVectoredContinueHandler", true, true},

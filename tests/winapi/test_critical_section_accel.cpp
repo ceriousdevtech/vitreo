@@ -9,8 +9,8 @@
 
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
-#include <winapi/kernel32/synchronization/critical_section.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
+#include <winapi/system/ntdll/sync/critical_section.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
 #include <core/memory/guest_memory.hpp>
 
 #include <algorithm>
@@ -557,4 +557,43 @@ TEST_F(CriticalSectionAccelTest, GuestFastPathLeaveKeepsANewOwnersHostOwner) {
     mgr->leave_wake(kCsBase);          // the releaser (21), late
     EXPECT_NE(dump_of(*mgr).find("host_owner=22\n"), std::string::npos)
         << dump_of(*mgr);
+}
+
+// The state of a section is found through a table that sections share by hash
+// (find_recent). Sections that share a place must stay apart, and a deleted
+// section's state must not be found for the section made there next.
+TEST_F(CriticalSectionAccelTest, SectionsThatShareALookupPlaceStayApart) {
+    // (addr >> 3 ^ addr >> 12) % 512 is equal for these two.
+    constexpr GuestAddr kFirst = kCsBase + 0x18;
+    constexpr GuestAddr kSecond = kCsBase + 0x1010;
+    ASSERT_EQ(((kFirst >> 3) ^ (kFirst >> 12)) % 512, ((kSecond >> 3) ^ (kSecond >> 12)) % 512);
+    constexpr int kRounds = 40, kThreads = 6, kEnters = 400;
+    for (int round = 0; round < kRounds; ++round) {
+        mgr->initialize(kFirst);
+        mgr->initialize(kSecond);
+        // Not atomic: only the sections keep them right.
+        long first = 0, second = 0;
+        std::vector<std::thread> threads;
+        for (int t = 0; t < kThreads; ++t) {
+            threads.emplace_back([&, t] {
+                ThreadManager::set_current_thread_id(static_cast<u32>(100 + t));
+                for (int i = 0; i < kEnters; ++i) {
+                    const bool one = ((i + t) & 1) != 0;
+                    mgr->enter(one ? kFirst : kSecond);
+                    long& counter = one ? first : second;
+                    const long seen = counter;
+                    for (volatile int spin = 0; spin < i % 64; spin = spin + 1) {}
+                    counter = seen + 1;
+                    mgr->leave(one ? kFirst : kSecond);
+                }
+            });
+        }
+        for (auto& thread : threads) thread.join();
+        ASSERT_EQ(first + second, long{kThreads} * kEnters) << "round " << round;
+        ASSERT_EQ(first, second);
+        mgr->delete_cs(kFirst);
+        mgr->leave_wake(kFirst);  // finds nothing, touches nothing
+        mgr->delete_cs(kSecond);
+    }
+    EXPECT_EQ(mgr->state_objects_for_test(), 2u) << "states are recycled";
 }

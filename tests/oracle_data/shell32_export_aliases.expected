@@ -1,0 +1,13 @@
+# shell32.dll unsuffixed exports and the suffixed export at the same RVA.
+# Source: winoracle C:\Windows\System32\shell32.dll and SysWOW64\shell32.dll
+# export tables (llvm-readobj --coff-exports), 2026-11-27; x86 and x64 identical.
+# alias	alias_ordinal	target	target_ordinal
+DragQueryFile	289	DragQueryFileA	290
+ExtractIconEx	300	ExtractIconExA	301
+ILCreateFromPath	157	ILCreateFromPathW	190
+SHGetFileInfo	498	SHGetFileInfoA	499
+SHGetPathFromIDList	527	SHGetPathFromIDListA	528
+ShellExecuteEx	575	ShellExecuteExA	576
+SHFileOperation	486	SHFileOperationA	487
+Shell_NotifyIcon	582	Shell_NotifyIconA	583
+SHBrowseForFolder	326	SHBrowseForFolderA	327

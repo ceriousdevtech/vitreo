@@ -10,6 +10,7 @@
 /// Split out of cocoa_bridge.mm, which was 7,624 lines. These are CocoaBridge
 /// methods defined in a separate translation unit; the class is unchanged.
 
+#include "windowing/cocoa/cocoa_frame_limit.h"
 #include "windowing/cocoa/cocoa_perf_overlay.h"
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/CATransaction.h>
@@ -116,6 +117,7 @@ void* CocoaBridge::native_presentation_view(HWND hwnd) {
                 NSViewWidthSizable | NSViewHeightSizable;
             place_surface(content, presentation_view);
             result = (__bridge void*)presentation_view;
+            vtr_frame_limit_load();
             vtr_perf_overlay_attach((__bridge void*)content);
             sync_borderless_fullscreen(hwnd);
             if (!m_cursor_hidden && m_custom_ns_cursor) {
@@ -182,11 +184,11 @@ void* CocoaBridge::native_presentation_view(HWND hwnd) {
                      "foreign HWND=0x%x (OOP swap chain)\n",
                      hwnd);
     });
-    // NOTE: a DETACHED orphan is deliberately NOT recorded here.
+    // NOTE: a DETACHED orphan is deliberately not recorded here.
     //
     // m_presentation_views is what set_presentation_view_hidden acts on, and
     // the orphan is a readback target that is not in any view hierarchy. If it
-    // were recorded, then for a hosted peer child -- which has BOTH an orphan
+    // were recorded, then for a hosted peer child -- which has both an orphan
     // (created by the renderer's path) and a real hosted view -- whichever
     // call ran last would decide which view "the" presentation view is. Show
     // the orphan and the real view, created hidden, stays hidden: the popup's
@@ -204,6 +206,26 @@ void* CocoaBridge::native_presentation_view(HWND hwnd) {
         debug_describe_presentation_view(hwnd, "native-view-created");
     }
     return result;
+}
+
+std::shared_ptr<void> CocoaBridge::retain_local_presentation_view(HWND hwnd) {
+    __block void* retained = nullptr;
+    vtr_run_on_main_sync(^{
+        const auto window = m_windows.find(hwnd);
+        if (window == m_windows.end() || !window->second.ns_window) return;
+        if (void* view = native_presentation_view(hwnd)) {
+            // An explicit CFRetain, balanced by the deleter's CFRelease. This
+            // file is not built with ARC, where a __bridge_retained cast
+            // retains nothing: each swap chain then released one reference it
+            // never took, and after a few the view was deallocated while
+            // still in its window.
+            retained = const_cast<void*>(CFRetain(view));
+        }
+    });
+    if (!retained) return {};
+    return std::shared_ptr<void>(retained, [](void* view) {
+        vtr_run_on_main_sync(^{ CFRelease(view); });
+    });
 }
 
 void* CocoaBridge::native_foreign_presentation_view(HWND hwnd) {
@@ -230,10 +252,10 @@ void* CocoaBridge::native_foreign_presentation_view(HWND hwnd) {
         // paints over that chrome; parenting it to the child control and
         // enabling ancestor clipsToBounds matches Win32 clipping.
         //
-        // But ONLY clip to an ancestor that has a real size. These hosts are
+        // But only clip to an ancestor that has a real size. These hosts are
         // created as 1x1 (SetParent before the first surface) or 0x0
         // placeholders and are sized later, from a composition Present. A
-        // zero-size view with clipsToBounds set clips ALL of its descendants
+        // zero-size view with clipsToBounds set clips all of its descendants
         // away, permanently, however correct they are -- so enabling it here
         // unconditionally is a race: if the ancestors happen to be sized
         // before the presentation view is created the popup draws, and if not
@@ -283,7 +305,7 @@ void* CocoaBridge::native_foreign_presentation_view(HWND hwnd) {
             view.autoresizingMask =
                 NSViewWidthSizable | NSViewHeightSizable;
             view.wantsLayer = YES;
-            // Clear until the first real frame is presented — a default
+            // Clear until the first real frame is presented -- a default
             // opaque Metal layer is a solid dark plate over sibling views.
             view.layer.backgroundColor = NSColor.clearColor.CGColor;
             view.hidden = YES;
@@ -303,8 +325,12 @@ void* CocoaBridge::native_foreign_presentation_view(HWND hwnd) {
             result = (__bridge void*)view;
         }
         [view setFrame:[target bounds]];
+        // The Metal view is a subview of the hosted peer. Graft that peer
+        // after the subview exists so the peer's layer, now containing the
+        // swap-chain layer, is actually in the layer-hosting parent's tree.
+        vtr_graft_onto_layer_hosting_parent(target);
 
-        // GPU content replaces CPU fallback for this child visual only —
+        // GPU content replaces CPU fallback for this child visual only --
         // never tear down a sibling/parent guest pixel surface.
         auto pixels = m_guest_pixel_views.find(hwnd);
         if (pixels != m_guest_pixel_views.end() && pixels->second != nullptr) {

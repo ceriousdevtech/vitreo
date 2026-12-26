@@ -183,7 +183,7 @@ TEST_F(D3D9ManagerTest, ProcessVerticesValidatesArgsAndRefusesUnsupportedVs) {
     const std::vector<u32> texkill_vs{
         0xFFFE0300u,
         31u | (2u << 24), 0u, DST_MASK | reg(1) | 0u, // dcl_position v0
-        // texkill r0 — MSL ok; ProcessVertices refuses.
+        // texkill r0 -- MSL ok; ProcessVertices refuses.
         65u | (1u << 24), // texkill
         DST_MASK | reg(0) | 0u,
         1u | (2u << 24), DST_MASK | reg(4) | 0u, // mov oPos, v0

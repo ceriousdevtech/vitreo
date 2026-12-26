@@ -21,7 +21,7 @@
 ///    fails). Here: kKmtTag | the storage id, outside every kernel-handle
 ///    range.
 ///  * CreateSharedHandle values are NT handles in the process handle table
-///    (winapi/kernel32/shared_resource_handle.hpp), openable only by
+///    (winapi/system/ntdll/object/shared_resource_handle.hpp), openable only by
 ///    OpenSharedResource1 and only in the process that holds them.
 ///  * OpenSharedResource refuses an NT handle and OpenSharedResource1 a KMT
 ///    value (E_INVALIDARG both ways).
@@ -29,7 +29,7 @@
 #include "winapi/graphics/d3d11/d3d11.hpp"
 #include "winapi/graphics/d3d11/d3d11_internal.hpp"
 #include "winapi/graphics/common/shared_keyed_mutex.hpp"
-#include "winapi/kernel32/shared_resource_handle.hpp"
+#include "winapi/system/ntdll/object/shared_resource_handle.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -41,13 +41,14 @@
 #include <string>
 #include <unordered_set>
 #include <unistd.h>
+#include <vitreo/winapi/hresult.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 namespace {
 
 // winerror.h / winnt.h values (measured on Windows where listed).
-constexpr u32 S_FALSE = 1u;
-constexpr u32 E_ACCESSDENIED = 0x80070005u;
+using hresult::S_FALSE;
+using hresult::E_ACCESSDENIED;
 constexpr u32 DXGI_ERROR_INVALID_CALL_HR = 0x887A0001u;
 constexpr u32 DXGI_ERROR_NAME_ALREADY_EXISTS = 0x887A002Cu;
 /// MAKE_D3DHRESULT(2154): OpenSharedResourceByName without read access.
@@ -307,14 +308,14 @@ u32 D3D11Manager::get_shared_handle(Marshaler& m, Buffer& buffer) {
         "buffer");
 }
 
-std::shared_ptr<graphics::GpuCompletion>
+std::shared_ptr<::vitreo::graphics::GpuCompletion>
 D3D11Manager::publish_shared_writes() {
     return m_backend.publish_shared_writes();
 }
 
 bool D3D11Manager::copy_shared_staging(
     Texture2D& staging, u32 subresource, bool to_staging,
-    const graphics::BackendTextureLocation& gpu, u32 x, u32 y, u32 z,
+    const ::vitreo::graphics::BackendTextureLocation& gpu, u32 x, u32 y, u32 z,
     u32 width, u32 height, u32 depth) {
     // A shared STAGING resource is memory every opening maps: a GPU copy
     // into or out of it is a GPU blit against that memory, on this device's
@@ -326,15 +327,15 @@ bool D3D11Manager::copy_shared_staging(
         return false;
     }
     const u32 format = staging.desc.format;
-    if (is_packed_depth_stencil(format)) {
+    if (dxgi_packed_depth_stencil(format)) {
         unimplemented_once(
             "d3d11!CopyResource: GPU copy into or out of a shared STAGING "
             "resource of a packed depth-stencil format");
         return false;
     }
     const auto storage_format = d3d11::texture_storage_format(format);
-    const auto info = graphics::format_table(storage_format);
-    const u32 block = graphics::compressed_block_bytes(storage_format);
+    const auto info = ::vitreo::graphics::format_table(storage_format);
+    const u32 block = ::vitreo::graphics::compressed_block_bytes(storage_format);
     const u32 elem = info.is_compressed ? block : info.bytes_per_pixel;
     if (elem == 0) return false;
     const auto& storage = staging.subresources[subresource];
@@ -520,7 +521,7 @@ u32 D3D11Manager::open_shared_storage(GuestAddr self, u32 surface, u64 nonce,
     GuidBytes iid{};
     if (!read_guid(iid_address, iid)) return d3d11::E_INVALIDARG;
     auto opening = m_backend.open_shared_resource(surface);
-    using Kind = graphics::GraphicsBackendDevice::SharedOpening::Kind;
+    using Kind = ::vitreo::graphics::GraphicsBackendDevice::SharedOpening::Kind;
     if (opening.kind == Kind::None) return d3d11::E_INVALIDARG;
     SharedResourceDesc desc{};
     if (!parse_shared_resource_metadata(opening.metadata, desc)) {
@@ -536,7 +537,7 @@ u32 D3D11Manager::open_shared_storage(GuestAddr self, u32 surface, u64 nonce,
         desc.texture.mip_levels = 1;
         desc.texture.array_size = 1;
         desc.texture.format =
-            opened.pixel_format == graphics::PixelFormat::BGRA8Unorm ? 87u
+            opened.pixel_format == ::vitreo::graphics::PixelFormat::BGRA8Unorm ? 87u
                                                                      : 28u;
         desc.texture.sample_count = 1;
         desc.texture.usage = D3D11_USAGE_DEFAULT;
@@ -582,8 +583,8 @@ u32 D3D11Manager::open_shared_storage(GuestAddr self, u32 surface, u64 nonce,
         object = create_buffer(owner, desc.buffer, nullptr,
                                std::move(opening.buffer), desc.nonce);
         if (object == 0) return d3d11::E_OUTOFMEMORY;
-        auto created = m_buffers.find(object);
-        created->second.shared_opening = true;
+        auto created = m_buffers.find_live(object);
+        created->shared_opening = true;
         result = buffer_interface_for(object, iid);
         if (result == 0) {
             (void)release_object(object);
@@ -605,8 +606,8 @@ u32 D3D11Manager::open_shared_storage(GuestAddr self, u32 surface, u64 nonce,
                                 std::move(opening.texture_2d), desc.dimension,
                                 opening.memory, desc.nonce);
         if (object == 0) return d3d11::E_OUTOFMEMORY;
-        auto created = m_textures.find(object);
-        created->second.shared_opening = true;
+        auto created = m_textures.find_live(object);
+        created->shared_opening = true;
         result = texture_interface_for(object, iid);
         if (result == 0) {
             (void)release_object(object);
@@ -632,6 +633,10 @@ u32 D3D11Manager::open_shared_storage(GuestAddr self, u32 surface, u64 nonce,
 void D3D11Manager::attach_keyed_mutex(
     std::shared_ptr<SharedKeyedMutex>& state, u32& opening, u64 storage_id,
     u64 nonce) {
+    // Resources are created on any thread: the opening counter and the state
+    // table are one section of their own (a mutex: attaching maps shared
+    // memory).
+    std::lock_guard keyed(m_keyed_mutex_states_mutex);
     opening = ++m_next_keyed_mutex_opening;
     if (storage_id != 0 && storage_id <= 0xFFFFFFFFull) {
         const u64 key = (storage_id << 32) ^ nonce;
@@ -699,7 +704,7 @@ u32 D3D11Manager::keyed_mutex_release(
     // this process's writes into their shared storage, submit, and let other
     // processes acquire only once that work has completed
     // (SharedKeyedMutex::release waits for it off this thread).
-    std::shared_ptr<graphics::GpuCompletion> pending;
+    std::shared_ptr<::vitreo::graphics::GpuCompletion> pending;
     if (state->cross_process()) {
         pending = m_backend.publish_shared_writes();
         if (!pending) pending = m_backend.flush_completion();
@@ -711,4 +716,4 @@ u32 D3D11Manager::keyed_mutex_release(
         : DXGI_ERROR_INVALID_CALL_HR;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d11

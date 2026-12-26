@@ -24,7 +24,7 @@
 #include <cstdio>
 #include <cstring>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 using detail::as_enum;
 using detail::clamp01;
@@ -123,7 +123,7 @@ std::optional<GlTexFormat> gl_tex_format(i32 internal_format, bool legacy_counts
         f.i = row.i;
         const u8 widest = std::max({row.r, row.g, row.b, row.a, row.l, row.i});
         f.bytes_per_component = widest > 8 ? 2 : 1;
-        f.backend = widest > 8 ? graphics::PixelFormat::RGBA16Unorm : graphics::PixelFormat::RGBA8Unorm;
+        f.backend = widest > 8 ? ::vitreo::graphics::PixelFormat::RGBA16Unorm : ::vitreo::graphics::PixelFormat::RGBA8Unorm;
         f.swizzle = swizzle_of(row.base);
         return f;
     }
@@ -181,10 +181,10 @@ bool gl_texture_complete(const GlTextureObject& t) noexcept {
     return true;
 }
 
-graphics::TextureStageState gl_tex_env_stage(u32 env_mode, u32 base) noexcept {
-    using graphics::TexStageOp;
+::vitreo::graphics::TextureStageState gl_tex_env_stage(u32 env_mode, u32 base) noexcept {
+    using ::vitreo::graphics::TexStageOp;
     constexpr u32 kCurrent = 1, kTexture = 2, kFactor = 3;   // D3DTA_*
-    graphics::TextureStageState st{};
+    ::vitreo::graphics::TextureStageState st{};
     // arg1 = the texture value (Ct, Lt, It or At), arg2 = the fragment
     // colour Cf, arg0 = the texture as Lerp's weight, TFACTOR = Cc.
     st.color_arg0 = kTexture;
@@ -491,7 +491,7 @@ u32 parse_target(GlContext& ctx, u32 dimensions, u32 target, bool allow_proxy, b
 }
 
 void refuse_border(const char* api) {
-    gl_log_unimplemented_once(api, "texture borders (border = 1) are not implemented (Phase 2)");
+    gl_log_unimplemented_once(api, "texture borders (border = 1) are not implemented");
 }
 
 /// TexSubImage / CopyTexSubImage region checks (3.8.2). The region is
@@ -764,7 +764,7 @@ void TexImage(GlContext& ctx, u32 dimensions, u32 target, i32 level, i32 interna
         return;
     }
     if (border != 0) {
-        // Design 11: texture borders are Phase 2.
+        // Texture borders are not implemented.
         refuse_border(api);
         ctx.record_error(GL_INVALID_VALUE);
         return;
@@ -1119,7 +1119,7 @@ usize storage_bytes(const GlTextureObject& t, u32 level_count) {
 /// Uploads the dirty rectangle of each dirty level < @p level_count (all of
 /// it when @p whole).
 bool upload_levels(GlTextureObject& t, u32 level_count, bool whole) {
-    graphics::BackendTexture2D& tex = *t.storage->texture;
+    ::vitreo::graphics::BackendTexture2D& tex = *t.storage->texture;
     for (u32 d = 0; d < level_count; ++d) {
         if (!whole && (t.dirty_levels & (1u << d)) == 0) continue;
         const GlTexLevel& l = t.levels[d];
@@ -1142,15 +1142,15 @@ bool upload_levels(GlTextureObject& t, u32 level_count, bool whole) {
 }
 
 std::shared_ptr<GlTextureStorage> create_storage(const GlTextureObject& t, u32 level_count,
-                                                 graphics::GraphicsBackendDevice& device) {
+                                                 ::vitreo::graphics::GraphicsBackendDevice& device) {
     const GlTexLevel& l0 = t.levels[0];
-    graphics::BackendTexture2DDesc desc{};
+    ::vitreo::graphics::BackendTexture2DDesc desc{};
     desc.width = static_cast<unsigned>(l0.width);
     desc.height = static_cast<unsigned>(l0.height);
     desc.mip_levels = level_count;
     desc.pixel_format = format_of(l0).backend;
     desc.shader_resource = true;
-    std::unique_ptr<graphics::BackendTexture2D> created = device.create_texture_2d(desc, nullptr, 0);
+    std::unique_ptr<::vitreo::graphics::BackendTexture2D> created = device.create_texture_2d(desc, nullptr, 0);
     if (!created || !created->valid()) return nullptr;
     ++g_storages_created;
     auto storage = std::make_shared<GlTextureStorage>();
@@ -1178,12 +1178,12 @@ std::shared_ptr<GlTextureStorage> create_storage(const GlTextureObject& t, u32 l
 /// first), which orders the in-place upload after them, and resets the
 /// budget. Memory held by renames is therefore at most the budget plus one
 /// texture per share group, and an n-texel change uploads n texels.
-bool refresh_storage(GlContext& ctx, GlTextureObject& t, u32 level_count, graphics::GraphicsBackendDevice& device,
+bool refresh_storage(GlContext& ctx, GlTextureObject& t, u32 level_count, ::vitreo::graphics::GraphicsBackendDevice& device,
                      const GlShareGroup::Lock& held) {
     const GlTexLevel& l0 = t.levels[0];
     const GlTexFormat f = format_of(l0);
-    const auto matches = [&](const graphics::BackendTexture2D& tex) {
-        const graphics::BackendTexture2DDesc& d = tex.desc();
+    const auto matches = [&](const ::vitreo::graphics::BackendTexture2D& tex) {
+        const ::vitreo::graphics::BackendTexture2DDesc& d = tex.desc();
         return d.width == static_cast<unsigned>(l0.width) && d.height == static_cast<unsigned>(l0.height) &&
                d.mip_levels == level_count && d.pixel_format == f.backend;
     };
@@ -1250,7 +1250,7 @@ GlDrawTexture gl_texture_for_draw(GlContext& ctx) {
     // 3.8.6: two-dimensional texturing wins over one-dimensional.
     const u32 dimensions = s.enabled(GlCap::Texture2D) ? 2 : s.enabled(GlCap::Texture1D) ? 1 : 0;
     if (dimensions == 0) return out;
-    graphics::GraphicsBackendDevice* device = graphics::active_backend_device();
+    ::vitreo::graphics::GraphicsBackendDevice* device = ::vitreo::graphics::active_backend_device();
     if (device == nullptr) return out;
     const GlShareGroup::Lock held = ctx.share_group->lock();
     GlTextureObject& t = *ctx.bound_texture(dimensions, held);
@@ -1280,7 +1280,7 @@ GlDrawTexture gl_texture_for_draw(GlContext& ctx) {
     out.enabled = true;
     out.storage = t.storage;
     out.stage = gl_tex_env_stage(s.texture.env_mode, f.base);
-    graphics::FFUniformInputs::GlTextureUnit& u = out.unit;
+    ::vitreo::graphics::FFUniformInputs::GlTextureUnit& u = out.unit;
     u.min_filter = t.params.min_filter;
     u.mag_filter = t.params.mag_filter;
     u.wrap_s = t.params.wrap_s;

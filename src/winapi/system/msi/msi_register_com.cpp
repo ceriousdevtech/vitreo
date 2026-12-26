@@ -13,6 +13,7 @@
 /// / _user_x86 / _machine_x64 / _ext2 .expected).
 
 #include "winapi/system/msi/msi_core.hpp"
+#include "vitreo/case_fold.hpp"
 #include "winapi/system/msi/msi.hpp"
 #include "winapi/system/msi/msi_engine.hpp"
 #include "winapi/system/msi/msi_features.hpp"
@@ -20,7 +21,7 @@
 #include "winapi/system/msi/msi_product.hpp"
 #include "winapi/system/msi/msi_register_internal.hpp"
 #include "winapi/com/propsys/propsys.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "capsule/registry/registry.hpp"
 #include "capsule/vfs/vfs.hpp"
 
@@ -32,7 +33,7 @@
 #include <map>
 #include <set>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 using namespace reg_detail;
 
@@ -91,14 +92,11 @@ std::pair<u64, std::wstring> classes_root(Session& s) {
 std::wstring clsid_key(Session& s, const std::string& component, const std::string& clsid) {
     const ComponentInfo* c = find_component(s, component);
     const bool x64 = c != nullptr && c->is_64bit();
-    return classes_root(s).second + (x64 ? L"" : L"\\WOW6432Node") + L"\\CLSID\\" + widen(upper(clsid));
+    return classes_root(s).second + (x64 ? L"" : L"\\WOW6432Node") + L"\\CLSID\\" + widen(ascii_to_upper(clsid));
 }
 
 std::string icon_path(Session& s, const std::string& icon, const std::string& index) {
-    std::string w = s.property("WindowsFolder");
-    if (w.empty()) w = "C:\\Windows\\";
-    if (w.back() != '\\') w.push_back('\\');
-    return w + "Installer\\" + s.property("ProductCode") + "\\" + icon + "," + (index.empty() ? "0" : index);
+    return icon_cache_dir(s) + icon + "," + (index.empty() ? "0" : index);
 }
 
 std::string file_name_of(const std::string& path) { return path.substr(path.find_last_of('\\') + 1); }
@@ -133,10 +131,10 @@ u32 class_info(ActionContext& ctx, bool reg) {
     for (usize i = 0; i < rows.size(); ++i) {
         const std::string comp = rows.get(i, "Component_");
         if (reg ? !component_installing(s, comp) : !component_removing(s, comp)) continue;
-        const std::string clsid = upper(rows.get(i, "CLSID")), context = rows.get(i, "Context");
+        const std::string clsid = ascii_to_upper(rows.get(i, "CLSID")), context = rows.get(i, "Context");
         const std::wstring key = clsid_key(s, comp, clsid);
         const std::string ftm = rows.get(i, "FileTypeMask");
-        const std::string appid = upper(rows.get(i, "AppId_"));
+        const std::string appid = ascii_to_upper(rows.get(i, "AppId_"));
         Writer w{*registry, hive};
         if (!reg) {
             schedule(ctx, "UnregisterClassInfo", [=]() {
@@ -178,7 +176,7 @@ u32 class_info(ActionContext& ctx, bool reg) {
         std::map<std::string, std::string> app_values;
         if (!appid.empty())
             for (usize a = 0; a < appids.size(); ++a) {
-                if (upper(appids.get(a, "AppId")) != appid) continue;
+                if (ascii_to_upper(appids.get(a, "AppId")) != appid) continue;
                 for (const char* col : {"RemoteServerName", "LocalService", "ServiceParameters", "DllSurrogate"})
                     if (const std::string v = s.format(appids.get(a, col)); !v.empty()) app_values[col] = v;
                 if (appids.get(a, "ActivateAtStorage") == "1") app_values["ActivateAtStorage"] = "Y";
@@ -232,7 +230,7 @@ bool progid_in_use(Session& s, Rows& progids, usize row, bool reg) {
     auto wanted = [&](const std::string& comp) { return reg ? component_installing(s, comp) : component_removing(s, comp); };
     Rows classes(s, "Class");
     for (usize i = 0; i < classes.size(); ++i)
-        if (!cls.empty() && upper(classes.get(i, "CLSID")) == upper(cls) && wanted(classes.get(i, "Component_"))) return true;
+        if (!cls.empty() && ascii_to_upper(classes.get(i, "CLSID")) == ascii_to_upper(cls) && wanted(classes.get(i, "Component_"))) return true;
     Rows exts(s, "Extension");
     for (usize i = 0; i < exts.size(); ++i)
         if (exts.get(i, "ProgId_") == name && wanted(exts.get(i, "Component_"))) return true;
@@ -257,9 +255,9 @@ u32 progid_info(ActionContext& ctx, bool reg) {
             continue;
         }
         const std::string description = rows.get(i, "Description"), parent = rows.get(i, "ProgId_Parent");
-        std::string cls = upper(rows.get(i, "Class_"));
+        std::string cls = ascii_to_upper(rows.get(i, "Class_"));
         if (!parent.empty())
-            if (auto it = index.find(parent); it != index.end()) cls = upper(rows.get(it->second, "Class_"));
+            if (auto it = index.find(parent); it != index.end()) cls = ascii_to_upper(rows.get(it->second, "Class_"));
         const std::string icon = rows.get(i, "Icon_");
         const std::string icon_value = icon.empty() ? std::string{} : icon_path(s, icon, rows.get(i, "IconIndex"));
         schedule(ctx, "RegisterProgIdInfo",
@@ -365,7 +363,7 @@ u32 mime_info(ActionContext& ctx, bool reg) {
             }
         if (!wanted) continue;
         const std::wstring key = root + L"\\MIME\\Database\\Content Type\\" + widen(rows.get(i, "ContentType"));
-        const std::string clsid = upper(rows.get(i, "CLSID"));
+        const std::string clsid = ascii_to_upper(rows.get(i, "CLSID"));
         Writer w{*registry, hive};
         if (!reg) {
             schedule(ctx, "UnregisterMIMEInfo", [=]() { w.del_tree(key); });
@@ -476,12 +474,12 @@ u32 fonts(ActionContext& ctx, bool reg) {
         // The value data: the file name when the font sits in FontsFolder,
         // else its full path (measured "vprobe1.ttf").
         std::string dir = path.substr(0, path.find_last_of('\\') + 1);
-        const bool in_fonts = !fonts_dir.empty() && upper(dir) == upper(fonts_dir);
+        const bool in_fonts = !fonts_dir.empty() && ascii_to_upper(dir) == ascii_to_upper(fonts_dir);
         const std::string data = in_fonts ? file_name_of(path) : path;
         const std::string table_title = rows.get(i, "FontTitle");
         // Null FontTitle: the font's own full name + " (TrueType)" (measured:
         // arial.ttf -> "Arial (TrueType)"), read from the installed file when
-        // the op runs — InstallFiles' op, earlier in the same script, has
+        // the op runs -- InstallFiles' op, earlier in the same script, has
         // copied it by then (a compressed package has no loose source copy to
         // read while the script is generated).
         auto title_of = [vfs, path, table_title, reg]() -> std::optional<std::string> {
@@ -495,7 +493,7 @@ u32 fonts(ActionContext& ctx, bool reg) {
                 return std::nullopt;
             }
             // CFF-outline OpenType fonts are titled "(OpenType)"; that suffix
-            // was not measured (no such font on the oracle): registration.md.
+            // was not measured (no such font on the oracle).
             return *full + (cff ? " (OpenType)" : " (TrueType)");
         };
         auto remove_value = [key, &r = *registry](const std::string& title) {

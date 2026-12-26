@@ -17,7 +17,7 @@
 
 typedef const struct CGPath* CGPathRef;
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 class RenderScope;
 struct GpPath;

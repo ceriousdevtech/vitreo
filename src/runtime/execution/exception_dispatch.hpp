@@ -10,18 +10,16 @@
 ///
 /// That table walk is a self-contained algorithm over guest memory and module
 /// layout, which is why it separates cleanly from the loop that invokes it.
-/// The 32-bit path lives elsewhere, in cpu/seh/seh32.cpp.
+/// The 32-bit path lives elsewhere: the registration-chain walk in
+/// seh_dispatch32.cpp, its frame-handler and C++ primitives in
+/// exception_dispatch32.cpp, and the record layouts in cpu/seh/seh32.cpp.
 
 #include <vitreo/common.hpp>
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
 class GuestMemory;
 namespace cpu { struct CpuState; }
-namespace winapi {
-class ThunkRegistry;
-class ProcessManager;
-class ModuleManager;
-} // namespace winapi
 } // namespace vitreo
 
 namespace vitreo::cli {
@@ -39,7 +37,11 @@ namespace vitreo::cli {
 /// @param raise_args    Exception parameters, or null when there are none.
 /// @param exception_address Faulting or raising address, where the walk begins.
 /// @param module_mgr    Resolves an address to its module and unwind tables.
-///        Required — dispatch cannot proceed without it, and returns false.
+///        Required -- dispatch cannot proceed without it, and returns false.
+/// @param unwind_unhandled_callback Whether the caller will terminate on an
+///        unhandled callback exception, allowing termination handlers to run.
+/// @param preserve_context_rip Keep the running RIP in the guest CONTEXT
+///        even when the exception record names a different address.
 ///
 /// @return true when a handler took the exception and @p cpu was updated to
 ///         resume in it; false when no handler claimed it, leaving the caller
@@ -52,7 +54,9 @@ namespace vitreo::cli {
                                           u32 raise_nargs, const u64* raise_args,
                                           u64 exception_address,
                                           winapi::ModuleManager* module_mgr,
-                                          u64 record_address = 0);
+                                          u64 record_address = 0,
+                                          bool unwind_unhandled_callback = true,
+                                          bool preserve_context_rip = false);
 
 /// What a run loop does after apply_pending_unwind_64.
 enum class PendingUnwind64Action {

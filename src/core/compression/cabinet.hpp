@@ -12,7 +12,7 @@
 /// a fixed 36 bytes**. When cfhdrRESERVE_PRESENT is set, three reserve-size
 /// fields and a per-cabinet reserve area of up to 60000 bytes follow it, and
 /// two more reserve sizes apply to *every* CFFOLDER and *every* CFDATA in the
-/// file. Real installer cabinets (a 4096-byte header reserve is common — it is
+/// file. Real installer cabinets (a 4096-byte header reserve is common -- it is
 /// where a digital signature goes) put nothing readable at offset 36, so a
 /// parser that assumes the fixed size reads folder records out of the middle
 /// of a signature blob and reports plausible-looking garbage.
@@ -64,7 +64,7 @@ struct Header {
     u16 set_id = 0;
     u16 cabinet_index = 0;
 
-    /// Reserve sizes. Zero unless kFlagReservePresent is set — but note that
+    /// Reserve sizes. Zero unless kFlagReservePresent is set -- but note that
     /// the flag being set does not imply all three are non-zero.
     u16 header_reserve_size = 0;  ///< cbCFHeader
     u8 folder_reserve_size = 0;   ///< cbCFFolder
@@ -133,7 +133,7 @@ public:
     [[nodiscard]] Result<std::vector<u8>, Error> extract_folder(usize folder_index) const;
 
     /// Extract one file. Decompresses that file's whole folder, so extracting
-    /// many files one at a time is quadratic — use extract_folder() and slice
+    /// many files one at a time is quadratic -- use extract_folder() and slice
     /// when pulling more than a couple of files.
     [[nodiscard]] Result<std::vector<u8>, Error> extract_file(const FileEntry& file) const;
     [[nodiscard]] Result<std::vector<u8>, Error> extract_file(usize file_index) const;

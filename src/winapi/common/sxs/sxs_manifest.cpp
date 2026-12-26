@@ -11,23 +11,6 @@
 
 namespace vitreo::winapi::sxs {
 
-bool iequal(std::string_view a, std::string_view b) noexcept {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i) {
-        if (std::tolower(static_cast<unsigned char>(a[i])) !=
-            std::tolower(static_cast<unsigned char>(b[i]))) {
-            return false;
-        }
-    }
-    return true;
-}
-
-std::string to_lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
 std::optional<Version> Version::parse(std::string_view text) {
     Version v;
     usize part = 0;
@@ -307,8 +290,15 @@ std::optional<Identity> read_identity(const Element& e) {
         if (!id.version) return std::nullopt;
     }
     if (const auto* v = attr(e, "processorArchitecture")) id.architecture = *v;
-    if (const auto* v = attr(e, "publicKeyToken")) id.public_key_token = to_lower(*v);
+    if (const auto* v = attr(e, "publicKeyToken")) id.public_key_token = ascii_to_lower(*v);
     if (const auto* v = attr(e, "language")) id.language = *v;
+    for (const auto& [key, value] : e.attributes) {
+        (void)value;
+        if (key != "type" && key != "name" && key != "version" && key != "processorArchitecture" &&
+            key != "publicKeyToken" && key != "language") {
+            id.unknown_attribute = true;
+        }
+    }
     if (id.name.empty()) return std::nullopt;
     return id;
 }
@@ -331,7 +321,7 @@ std::optional<BindingRedirect> read_redirect(const Element& e) {
 
 bool publisher_policy_off(const Element& e) {
     const auto* apply = attr(e, "apply");
-    return apply != nullptr && iequal(*apply, "no");
+    return apply != nullptr && ascii_iequals(*apply, "no");
 }
 
 // A dependentAssembly: its identity, redirects and per-assembly policy switch.
@@ -389,7 +379,7 @@ std::optional<Manifest> parse_manifest(std::span<const u8> bytes) {
             m.no_inheritable = true;
         } else if (is(*child, "dependency")) {
             const auto* opt = attr(*child, "optional");
-            const bool optional = opt != nullptr && iequal(*opt, "yes");
+            const bool optional = opt != nullptr && ascii_iequals(*opt, "yes");
             for (const auto& dep : child->children) {
                 if (!is(*dep, "dependentAssembly")) continue;
                 auto d = read_dependent(*dep, optional);

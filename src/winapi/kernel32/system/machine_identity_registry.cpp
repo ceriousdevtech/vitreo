@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: LGPL-2.1-only
+#include "platform/host_computer_name.hpp"
 #include "winapi/kernel32/system/machine_identity_registry.hpp"
 
 #include "capsule/registry/registry.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
+#include "vitreo/case_fold.hpp"
 
-#include <cwctype>
+#include <cstdlib>
+#include <cwchar>
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 namespace {
 
@@ -27,18 +30,38 @@ void set_text_if_absent(capsule::Registry& registry, capsule::RegHandle key, con
     set_text(registry, key, name, type, value);
 }
 
+std::string& machine_guid_storage() noexcept {
+    static std::string value;
+    return value;
+}
+
+/// A random (version 4, RFC 4122 variant) GUID in the registry's spelling.
+std::wstring new_machine_guid() {
+    unsigned char b[16];
+    ::arc4random_buf(b, sizeof b);
+    b[6] = static_cast<unsigned char>((b[6] & 0x0F) | 0x40);
+    b[8] = static_cast<unsigned char>((b[8] & 0x3F) | 0x80);
+    wchar_t text[40];
+    std::swprintf(text, 40,
+                  L"%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+                  b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10],
+                  b[11], b[12], b[13], b[14], b[15]);
+    return text;
+}
+
 } // namespace
 
-void publish_machine_identity(capsule::Registry& registry, const std::string& computer_name,
+const std::string& machine_guid() noexcept { return machine_guid_storage(); }
+
+void publish_machine_identity(capsule::Registry& registry, const std::string& dns_host_name,
                               const EnvironmentManager& environment) {
     // Measured on Windows 11 (machine_identity_registry.expected):
     // ComputerName\ComputerName holds ComputerName (the NetBIOS name, upper
     // case) beside a legacy default value "mnmsrvc"; ActiveComputerName holds
     // ComputerName only; Tcpip\Parameters holds Hostname and NV Hostname (the
     // DNS host name, case preserved). All REG_SZ.
-    std::wstring netbios = widen(computer_name);
-    for (wchar_t& c : netbios) c = static_cast<wchar_t>(std::towupper(c));
-    const std::wstring dns = widen(computer_name);
+    const std::wstring netbios = widen(platform::netbios_name_from_dns_host(dns_host_name));
+    const std::wstring dns = widen(dns_host_name);
     constexpr const wchar_t* kComputerName = L"SYSTEM\\CurrentControlSet\\Control\\ComputerName";
     if (auto key = registry.open_key(capsule::HKEY_LOCAL_MACHINE,
                                      std::wstring(kComputerName) + L"\\ComputerName", true);
@@ -51,6 +74,46 @@ void publish_machine_identity(capsule::Registry& registry, const std::string& co
                                      std::wstring(kComputerName) + L"\\ActiveComputerName", true);
         key.is_ok()) {
         set_text(registry, key.value(), L"ComputerName", RegType::Sz, netbios);
+        registry.close_key(key.value());
+    }
+    // The hardware profile database (hw_profile_registry_probe): CurrentConfig
+    // (REG_DWORD) names the current profile's key, "Hardware Profiles\0001",
+    // whose HwProfileGuid and FriendlyName (REG_SZ) are GetCurrentHwProfile's
+    // answers. Windows also keeps PreferenceOrder, Aliasable, Cloned,
+    // UserWaitInterval and the dock-state keys there; they are docking
+    // configuration Vitreo does not model and are not published.
+    constexpr const wchar_t* kIdConfigDb = L"SYSTEM\\CurrentControlSet\\Control\\IDConfigDB";
+    if (auto key = registry.open_key(capsule::HKEY_LOCAL_MACHINE, kIdConfigDb, true);
+        key.is_ok()) {
+        (void)registry.set_value(key.value(), L"CurrentConfig",
+                                 RegValue{RegType::Dword, {u32{1}}});
+        registry.close_key(key.value());
+    }
+    if (auto key = registry.open_key(capsule::HKEY_LOCAL_MACHINE,
+                                     std::wstring(kIdConfigDb) + L"\\Hardware Profiles\\0001",
+                                     true);
+        key.is_ok()) {
+        set_text(registry, key.value(), L"HwProfileGuid", RegType::Sz,
+                 std::wstring(kHwProfileGuid.begin(), kHwProfileGuid.end()));
+        set_text(registry, key.value(), L"FriendlyName", RegType::Sz,
+                 std::wstring(kHwProfileName.begin(), kHwProfileName.end()));
+        registry.close_key(key.value());
+    }
+    // The installation's MachineGuid: created once, then persistent.
+    if (auto key = registry.open_key(capsule::HKEY_LOCAL_MACHINE,
+                                     L"SOFTWARE\\Microsoft\\Cryptography", true);
+        key.is_ok()) {
+        std::wstring guid;
+        if (auto existing = registry.query_value(key.value(), L"MachineGuid");
+            existing.is_ok() && existing.value().type == RegType::Sz) {
+            if (const auto* text = std::get_if<std::wstring>(&existing.value().data))
+                guid = *text;
+        }
+        if (guid.empty()) {
+            guid = new_machine_guid();
+            set_text(registry, key.value(), L"MachineGuid", RegType::Sz, guid);
+        }
+        machine_guid_storage() = std::string(guid.begin(), guid.end());
         registry.close_key(key.value());
     }
     if (auto key = registry.open_key(capsule::HKEY_LOCAL_MACHINE,
@@ -95,4 +158,4 @@ void publish_machine_identity(capsule::Registry& registry, const std::string& co
     registry.close_key(env.value());
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

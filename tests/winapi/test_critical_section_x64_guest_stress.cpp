@@ -15,8 +15,8 @@
 
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
-#include <winapi/kernel32/synchronization/critical_section.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
+#include <winapi/system/ntdll/sync/critical_section.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
 #include <winapi/msvcrt/guest_accel.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/cpu/jit/jit_compiler.hpp>
@@ -147,7 +147,7 @@ protected:
         }
     };
 
-    void run();
+    void run(bool check_accelerated_wake);
 
     GuestMemory memory;
     CrtAccelBlob blob;
@@ -159,7 +159,7 @@ protected:
 TEST_F(CsX64GuestStress, GuestAndHostHalvesExcludeAndNeverStrandAWaiter) {
     kCs = 0x00200000;
     ASSERT_FALSE(mgr->initialize(kCs).has_value());
-    run();
+    run(/*check_accelerated_wake=*/true);
 }
 
 // Windows permits a misaligned CRITICAL_SECTION (one kept in a byte array).
@@ -168,10 +168,10 @@ TEST_F(CsX64GuestStress, GuestAndHostHalvesExcludeAndNeverStrandAWaiter) {
 TEST_F(CsX64GuestStress, MisalignedSectionStillExcludes) {
     kCs = 0x00200052;  // LockCount at +0x5A: 2-byte aligned only
     ASSERT_FALSE(mgr->initialize(kCs).has_value());
-    run();
+    run(/*check_accelerated_wake=*/false);
 }
 
-void CsX64GuestStress::run() {
+void CsX64GuestStress::run(bool check_accelerated_wake) {
     const GuestAddr enter = entry("kernel32.dll!EnterCriticalSection");
     const GuestAddr try_enter = entry("kernel32.dll!TryEnterCriticalSection");
     const GuestAddr leave = entry("kernel32.dll!LeaveCriticalSection");
@@ -185,8 +185,8 @@ void CsX64GuestStress::run() {
     long long counter = 0;  // guarded by the section alone
     std::atomic<bool> go{false};
 
-    // An op the host's 50 ms re-check had to end: a release that should have
-    // woken this waiter did not.
+    // The accelerated wait path re-checks after 50 ms if a release misses
+    // its wake. The misaligned path uses the host recursive mutex.
     constexpr auto kStall = std::chrono::milliseconds(40);
     const auto critical = [&] {
         if (inside.fetch_add(1, std::memory_order_acq_rel) != 0) overlaps.fetch_add(1);
@@ -209,7 +209,10 @@ void CsX64GuestStress::run() {
                 } else {
                     (void)g.call(enter);
                 }
-                if (std::chrono::steady_clock::now() - t0 > kStall) slow_ops.fetch_add(1);
+                if (check_accelerated_wake &&
+                    std::chrono::steady_clock::now() - t0 > kStall) {
+                    slow_ops.fetch_add(1);
+                }
                 if ((k & 15) == 5) (void)g.call(enter);  // recursion by the owner
                 critical();
                 if ((k & 15) == 5) (void)g.call(leave);
@@ -225,7 +228,10 @@ void CsX64GuestStress::run() {
         for (u32 k = 0; k < kIters; ++k) {
             const auto t0 = std::chrono::steady_clock::now();
             mgr->enter(kCs);
-            if (std::chrono::steady_clock::now() - t0 > kStall) slow_ops.fetch_add(1);
+            if (check_accelerated_wake &&
+                std::chrono::steady_clock::now() - t0 > kStall) {
+                slow_ops.fetch_add(1);
+            }
             critical();
             mgr->leave(kCs);
         }
@@ -235,7 +241,9 @@ void CsX64GuestStress::run() {
 
     EXPECT_EQ(overlaps.load(), 0u) << "two threads owned the section at once";
     EXPECT_EQ(counter, static_cast<long long>(kGuestThreads + 1) * kIters);
-    EXPECT_EQ(slow_ops.load(), 0u) << "a waiter missed its wake";
+    if (check_accelerated_wake) {
+        EXPECT_EQ(slow_ops.load(), 0u) << "an accelerated waiter missed its wake";
+    }
     EXPECT_EQ(memory.read_u32(kCs + 0x08).value_or(0), 0xFFFFFFFFu) << "LockCount free";
     EXPECT_EQ(memory.read_u32(kCs + 0x0C).value_or(9), 0u) << "RecursionCount";
     EXPECT_EQ(memory.read_u64(kCs + 0x10).value_or(9), 0u) << "OwningThread";

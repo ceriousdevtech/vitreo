@@ -8,23 +8,26 @@
 #include <mutex>
 #include "winapi/user32/painting/painting.hpp"
 #include <vitreo/diagnostics.hpp>
-#include "winapi/kernel32/error.hpp"
+#include <vitreo/case_fold.hpp>
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/user32/user32_errors.hpp"
 #include "winapi/user32/classes/system_classes.hpp"
 #include "winapi/user32/windows/min_track.hpp"
 #include "winapi/user32/windows/nc_metrics.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/hwnd_registry.hpp"
+#include "winapi/user32/windows/window_publication.hpp"
 #include "windowing/cocoa/window_presentation.hpp"
+#include "vitreo/guest_callback_entry.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
-#include <cwctype>
 #include <optional>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 static inline bool diag_logs_enabled() noexcept {
     static const bool enabled = (std::getenv("VITREO_ENABLE_DIAG_LOGS") != nullptr);
@@ -42,68 +45,21 @@ static void note_first_top_level_window(windowing::HWND hwnd, u32 style) noexcep
 }
 
 // Defined in user32_ext.cpp. Forward-declared rather than included: this file
-// carries its own file-local `utf8_to_wstring` and `diag_logs_enabled`, and
-// pulling in user32_internal.hpp would collide with both.
+// carries its own file-local `diag_logs_enabled`, and pulling in
+// user32_internal.hpp would collide with it. It stays in root
+// vitreo::winapi because shell32 declares and calls the same function.
+} // namespace vitreo::winapi::user32
+namespace vitreo::winapi {
 std::string wstring_to_utf8(const std::wstring& s);
+} // namespace vitreo::winapi
+namespace vitreo::winapi::inline user32 {
 [[nodiscard]] u64 effective_wndproc(const windowing::WindowData& win) noexcept;
 [[nodiscard]] bool is_module_native_class_proc(u64 proc) noexcept;
-
-static std::wstring utf8_to_wstring(const std::string& s) {
-    std::wstring result;
-    result.reserve(s.size());
-    for (size_t i = 0; i < s.size(); ) {
-        unsigned char c = static_cast<unsigned char>(s[i]);
-        if (c < 0x80) {
-            result.push_back(static_cast<wchar_t>(c));
-            ++i;
-        } else if ((c & 0xE0) == 0xC0 && i + 1 < s.size()) {
-            wchar_t wc = static_cast<wchar_t>(((c & 0x1F) << 6) |
-                         (static_cast<unsigned char>(s[i + 1]) & 0x3F));
-            result.push_back(wc);
-            i += 2;
-        } else if ((c & 0xF0) == 0xE0 && i + 2 < s.size()) {
-            wchar_t wc = static_cast<wchar_t>(((c & 0x0F) << 12) |
-                         ((static_cast<unsigned char>(s[i + 1]) & 0x3F) << 6) |
-                         (static_cast<unsigned char>(s[i + 2]) & 0x3F));
-            result.push_back(wc);
-            i += 3;
-        } else if ((c & 0xF8) == 0xF0 && i + 3 < s.size()) {
-            uint32_t cp = (static_cast<uint32_t>(c & 0x07) << 18) |
-                          (static_cast<uint32_t>(static_cast<unsigned char>(s[i + 1]) & 0x3F) << 12) |
-                          (static_cast<uint32_t>(static_cast<unsigned char>(s[i + 2]) & 0x3F) << 6) |
-                          static_cast<uint32_t>(static_cast<unsigned char>(s[i + 3]) & 0x3F);
-            result.push_back(static_cast<wchar_t>(cp));
-            i += 4;
-        } else {
-            // CP1252 fallback for Win32 ANSI bytes (® = 0xAE), not '?'
-            if (c >= 0xA0) {
-                result.push_back(static_cast<wchar_t>(c));
-            } else if (c >= 0x80) {
-                static constexpr wchar_t kCp1252_80_9F[32] = {
-                    0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
-                    0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
-                    0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
-                    0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
-                };
-                result.push_back(kCp1252_80_9F[c - 0x80]);
-            } else {
-                result.push_back(static_cast<wchar_t>(c));
-            }
-            ++i;
-        }
-    }
-    return result;
-}
 
 namespace {
 
 [[nodiscard]] std::wstring to_lower_copy(std::wstring_view s) {
-    std::wstring out;
-    out.reserve(s.size());
-    for (wchar_t ch : s) {
-        out.push_back(static_cast<wchar_t>(std::towlower(ch)));
-    }
-    return out;
+    return ascii_to_lower(s);
 }
 
 [[nodiscard]] std::optional<u16> builtin_control_ordinal(std::wstring_view class_name) {
@@ -118,7 +74,7 @@ namespace {
     if (lower == L"listbox") { return 0x0083; }
     if (lower == L"scrollbar") { return 0x0084; }
     if (lower == L"combobox") { return 0x0085; }
-    // Common controls (comctl32) — ordinal 0 tells the bridge to match by name
+    // Common controls (comctl32) -- ordinal 0 tells the bridge to match by name
     if (lower == L"msctls_progress32") { return 0; }
     if (lower == L"syslistview32") { return 0; }
     if (lower == L"systabcontrol32") { return 0; }
@@ -129,6 +85,7 @@ namespace {
     if (lower == L"tooltips_class32") { return 0; }
     if (lower == L"systreeview32") { return 0; }
     if (lower == L"sysheader32") { return 0; }
+    if (lower == L"comboboxex32") { return 0; }
     // SysLink (WC_LINK), the comctl32 hyperlink control enabled by ICC_LINK.
     // Its text carries <a href=...>/<a id=...> markup marking the link spans.
     // A caller that cannot create one treats it as fatal: WiX's
@@ -138,7 +95,7 @@ namespace {
     // Registered by shell32!InitNetworkAddressControl on Windows. Vitreo's
     // native bridge presents it as an edit-like named control.
     if (lower == L"msctls_netaddress") { return 0; }
-    // RichEdit (riched20 / msftedit) — ordinal 0 → Cocoa maps by class name.
+    // RichEdit (riched20 / msftedit) -- ordinal 0 → Cocoa maps by class name.
     if (lower == L"richedit20a" || lower == L"richedit20w" ||
         lower == L"richedit" || lower == L"richedit50w") {
         return 0;
@@ -199,19 +156,58 @@ bool WindowManager::initialize_system_control(Marshaler& m, windowing::HWND hwnd
     }
     const auto ordinal = builtin_control_ordinal(base_class);
     // The stock native child controls have real backing/state, as do
-    // SysLink (control_syslink.cpp: markup, LM_*, NM_CLICK) and
-    // msctls_progress32 (every PBM_*; handle_control_message). Other base
-    // class creation paths must not be acknowledged without initialization.
-    std::wstring lower_base(base_class);
-    for (auto& ch : lower_base) ch = static_cast<wchar_t>(std::towlower(static_cast<wint_t>(ch)));
+    // SysLink (control_syslink.cpp: markup, LM_*, NM_CLICK),
+    // msctls_progress32 (every PBM_*; handle_control_message) and
+    // msctls_statusbar32 (control_statusbar.cpp: every SB_*, owner-drawn
+    // parts, NM_* clicks, WM_SIZE layout), ReBarWindow32
+    // (control_rebar.cpp: every RB_*, painting, band dragging, RBN_*) and
+    // ToolbarWindow32 (control_toolbar.cpp: every TB_*, GDI painting with
+    // NM_CUSTOMDRAW, its own mouse/keyboard input, TBN_DROPDOWN, hot items,
+    // insertion marks; TB_CUSTOMIZE / TB_SAVERESTORE fail loudly at the
+    // call) and SysTabControl32 (control_tab.cpp: every TCM_*, single /
+    // multi-row / bottom / vertical layouts with overflow arrows, GDI
+    // painting, its own mouse/keyboard input and TCN_* / NM_* notifications;
+    // TCS_EX_REGISTERDROP and tooltip-control tools fail loudly) and
+    // SysTreeView32 (control_treeview.cpp: every TVM_*, GDI painting with
+    // NM_CUSTOMDRAW, check boxes and state images, scroll bars, its own
+    // mouse/keyboard input, label editing and the TVN_* / NM_*
+    // notifications; overlay images, TVS_EX_MULTISELECT and the tooltip
+    // control window fail loudly), and the Rich Edit classes RICHEDIT50W,
+    // RichEdit20W/A and RICHEDIT (control_richedit.cpp: the document model,
+    // RTF in and out, every EM_*, GDI painting, its own mouse/keyboard input
+    // and the EN_* notifications; OLE, printing and IME fail loudly at the
+    // call). The other comctl32 class procedures still
+    // refuse parts of their contract (each logs its UNIMPLEMENTED cases:
+    // SysHeader32 filter bar / split buttons, SysListView32 label editing /
+    // groups / tiles, ComboBoxEx32 edit selection, tooltips_class32 partial
+    // model), so a superclass of them is not acknowledged.
+    const std::wstring lower_base = ascii_to_lower(base_class);
     const bool named_with_contract =
-        lower_base == L"syslink" || lower_base == L"msctls_progress32";
+        lower_base == L"syslink" || lower_base == L"msctls_progress32" ||
+        lower_base == L"msctls_statusbar32" || lower_base == L"rebarwindow32" ||
+        lower_base == L"toolbarwindow32" || lower_base == L"systabcontrol32" ||
+        lower_base == L"systreeview32" || lower_base == L"richedit50w" || lower_base == L"richedit20w" ||
+        lower_base == L"richedit20a" || lower_base == L"richedit";
+    // The six stock control classes are legal top-level windows on Windows
+    // (toplevel_control_probe.expected: created, text, class messages,
+    // children and SetParent all work). Their native control fills the
+    // window's client area. The comctl32 classes are not covered by that
+    // measurement and stay refused as top-level windows.
+    const bool top_level = !(window->style & windowing::WS::CHILD);
     if (!ordinal || (*ordinal == 0 && !named_with_contract) ||
-        !(window->style & windowing::WS::CHILD)) {
-        static std::once_flag once;
-        std::call_once(once, [] {
-            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED user32!SystemControlProc: superclass base initialization for this control/presentation\n");
-        });
+        (top_level && *ordinal == 0)) {
+        static std::mutex mutex;
+        static std::vector<std::wstring> seen;
+        std::lock_guard lock(mutex);
+        const std::wstring key = lower_base + (top_level ? L" (top-level)" : L"");
+        if (std::find(seen.begin(), seen.end(), key) == seen.end()) {
+            seen.push_back(key);
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED user32!SystemControlProc: superclass base initialization of %ls\n",
+                         key.c_str());
+        }
+        // CreateWindowEx keeps the error the refusing class procedure set
+        // (nccreate_refusal_probe.expected).
+        set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
         return false;
     }
     using Create32 = sdk_creation::CREATESTRUCTW<u32>;
@@ -238,12 +234,16 @@ bool WindowManager::initialize_system_control(Marshaler& m, windowing::HWND hwnd
             });
             return false;
         }
-        text = ansi ? ansi_text::to_wide(value.value()) : utf8_to_wstring(value.value());
+        text = ansi ? ansi_text::text_from_acp(value.value()) : ansi_text::text_from_utf8(value.value());
     }
     // Before NCCREATE the custom class has only an uninitialized pixel view.
     // Replace that host backing; HWND identity, class bytes and guest proc stay.
     const auto data = *window;
-    if (!m_bridge.rebind_child_control(hwnd, data, *ordinal, std::wstring(base_class), text)) return false;
+    if (top_level) {
+        if (!m_bridge.bind_toplevel_control(hwnd, data, *ordinal, std::wstring(base_class), text)) return false;
+    } else if (!m_bridge.rebind_child_control(hwnd, data, *ordinal, std::wstring(base_class), text)) {
+        return false;
+    }
     window = m_hwnd_mgr.find(hwnd);
     if (!window) return false;
     window->native_control_class = std::wstring(base_class);
@@ -251,33 +251,94 @@ bool WindowManager::initialize_system_control(Marshaler& m, windowing::HWND hwnd
     return true;
 }
 
-windowing::HWND WindowManager::create_window(
-    u32 ex_style,
-    std::wstring_view class_name,
-    std::wstring_view window_name,
-    u32 style,
-    i32 x, i32 y,
-    i32 width, i32 height,
-    windowing::HWND parent,
-    u64 menu,
-    u64 hinstance,
-    u64 param,
-    GuestAddr cls_guest_ptr,
-    GuestAddr name_guest_ptr,
-    Marshaler* m_marshaler,
-    bool ansi_api
-) {
+namespace {
+
+constexpr u32 kWsExDlgModalFrame = 0x00000001u;
+constexpr u32 kWsExMdiChild      = 0x00000040u;
+constexpr u32 kWsExToolWindow    = 0x00000080u;
+constexpr u32 kWsExWindowEdge    = 0x00000100u;
+constexpr u32 kWsExStaticEdge    = 0x00020000u;
+constexpr u32 kWsExInternal800   = 0x00000800u;
+// Measured bit by bit (s1win_style_probe "-- exstyle bits"): these
+// extended-style bits make CreateWindowEx fail with
+// ERROR_INVALID_PARAMETER.
+constexpr u32 kWsExInvalidAtCreate = 0xF5808000u;
+
+// SetWindowLongPtr(GWLP_WNDPROC) replaces the procedure for subsequent
+// messages, including messages sent reentrantly during CreateWindowEx.
+// Resolve it for every dispatch, never from the pre-callback data copy.
+// https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-setwindowlongptrw
+[[nodiscard]] u64 current_wndproc(windowing::HwndManager& hwnd_mgr, windowing::HWND hwnd) {
+    const auto* live = hwnd_mgr.find(hwnd);
+    return live ? effective_wndproc(*live) : 0;
+}
+
+// The scratch is shared by every CreateWindowEx on the thread; a window
+// procedure that creates another window from WM_NCCREATE/WM_CREATE (the
+// usual way children are made) must get its own CREATESTRUCT back
+// afterwards, as a stack-allocated one would be on Windows.
+struct CreateScratchFrame {
+    Marshaler* marshaler;
+    GuestAddr address;
+    std::array<u8, 0x240> bytes{};
+    bool saved{false};
+    CreateScratchFrame(Marshaler* m, GuestAddr a) : marshaler(m), address(a) {
+        if (marshaler && address) {
+            saved = marshaler->memory().read_bytes(address, bytes.data(), bytes.size()).is_ok();
+        }
+    }
+    ~CreateScratchFrame() {
+        if (saved) (void)marshaler->memory().write_bytes(address, bytes.data(), bytes.size());
+    }
+};
+
+} // namespace
+
+/// The state CreateWindowEx carries from one creation step to the next: the
+/// caller's arguments (resolved in place where the old single function
+/// reassigned them) and the values the steps derive.
+struct WindowManager::CreateContext {
+    u32 ex_style{0};
+    std::wstring_view class_name;
+    std::wstring_view window_name;
+    u32 style{0};
+    i32 x{0};
+    i32 y{0};
+    i32 width{0};
+    i32 height{0};
+    windowing::HWND parent{windowing::NULL_HWND};
+    u64 menu{0};
+    u64 hinstance{0};
+    u64 param{0};
+    GuestAddr cls_guest_ptr{0};
+    GuestAddr name_guest_ptr{0};
+    Marshaler* m_marshaler{nullptr};
+    bool ansi_api{false};
+
+    const WindowClassData* cls{nullptr};
+    std::optional<u16> builtin_ord{std::nullopt};
+    bool message_only{false};
+    windowing::HWND requested_parent{windowing::NULL_HWND};
+    bool is_child{false};
+    windowing::HWND owner{windowing::NULL_HWND};
+    u32 requested_style{0};
+    u32 requested_ex_style{0};
+    windowing::WindowData data{};
+    bool create_visible{false};
+    i32 nc_w{0};
+    i32 nc_h{0};
+    i32 cw{0};
+    i32 ch{0};
+    windowing::HWND hwnd{windowing::NULL_HWND};
+    GuestAddr cs_addr{0};
+};
+
+bool WindowManager::create_resolve_class(CreateContext& ctx) {
     namespace ue = user32_errors;
-    constexpr u32 kWsExDlgModalFrame = 0x00000001u;
-    constexpr u32 kWsExMdiChild      = 0x00000040u;
-    constexpr u32 kWsExToolWindow    = 0x00000080u;
-    constexpr u32 kWsExWindowEdge    = 0x00000100u;
-    constexpr u32 kWsExStaticEdge    = 0x00020000u;
-    constexpr u32 kWsExInternal800   = 0x00000800u;
-    // Measured bit by bit (s1win_style_probe "-- exstyle bits"): these
-    // extended-style bits make CreateWindowEx fail with
-    // ERROR_INVALID_PARAMETER.
-    constexpr u32 kWsExInvalidAtCreate = 0xF5808000u;
+    std::wstring_view& class_name = ctx.class_name;
+    const u64 hinstance = ctx.hinstance;
+    const WindowClassData*& cls = ctx.cls;
+    std::optional<u16>& builtin_ord = ctx.builtin_ord;
 
     // 1. Class lookup (Learn, "How the System Locates a Window Class"): the
     // local classes of hInstance, then global classes, then system classes.
@@ -286,7 +347,7 @@ windowing::HWND WindowManager::create_window(
     if (class_name.empty()) {
         // Measured (create_null_class): ERROR_INVALID_PARAMETER.
         set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        return windowing::NULL_HWND;
+        return false;
     }
     std::wstring lookup_name(class_name);
     {
@@ -308,8 +369,8 @@ windowing::HWND WindowManager::create_window(
             }
         }
     }
-    const WindowClassData* cls = m_class_mgr.find_for_create(lookup_name, hinstance);
-    std::optional<u16> builtin_ord = std::nullopt;
+    cls = m_class_mgr.find_for_create(lookup_name, hinstance);
+    builtin_ord = std::nullopt;
     if (cls) {
         class_name = cls->class_name;
         // The system control classes are presented by native controls; a
@@ -323,36 +384,57 @@ windowing::HWND WindowManager::create_window(
         // A system class the process unregistered (UnregisterClass(name,
         // NULL)) is gone: CreateWindowEx fails like for any unknown class
         // (measured, s1win_class_probe create_button_after).
-        builtin_ord = find_system_class(class_name) == nullptr
+        // The Rich Edit classes exist only while their DLL registered them
+        // (msftedit_lifecycle_probe "window RichEdit20W ok=0 error=057f",
+        // richedit_classes_probe "before"): no built-in fallback.
+        const std::wstring lower_name = to_lower_copy(class_name);
+        const bool rich_edit = lower_name == L"richedit20w" || lower_name == L"richedit20a" ||
+                               lower_name == L"richedit" || lower_name == L"richedit50w";
+        builtin_ord = find_system_class(class_name) == nullptr && !rich_edit
             ? builtin_control_ordinal(class_name)
             : std::nullopt;
         if (!builtin_ord) {
             // Measured (create_unregistered_class, create_bad_atom,
             // create_local_class_other_instance): ERROR_CANNOT_FIND_WND_CLASS.
             set_last_error(ue::ERROR_CANNOT_FIND_WND_CLASS);
-            return windowing::NULL_HWND;
+            return false;
         }
         // Controls Vitreo hosts natively without a system-class record
         // (RichEdit, msctls_netaddress) keep that path.
     }
+    return true;
+}
 
-    // 2. Style validation and parent/owner resolution (before CW_USEDEFAULT —
+bool WindowManager::create_resolve_parent_and_styles(CreateContext& ctx) {
+    namespace ue = user32_errors;
+    u32& ex_style = ctx.ex_style;
+    u32& style = ctx.style;
+    windowing::HWND& parent = ctx.parent;
+    const u64 menu = ctx.menu;
+    bool& message_only = ctx.message_only;
+    windowing::HWND& requested_parent = ctx.requested_parent;
+    bool& is_child = ctx.is_child;
+    windowing::HWND& owner = ctx.owner;
+    u32& requested_style = ctx.requested_style;
+    u32& requested_ex_style = ctx.requested_ex_style;
+
+    // 2. Style validation and parent/owner resolution (before CW_USEDEFAULT --
     // message-only keeps 0x0).
     if ((ex_style & kWsExInvalidAtCreate) != 0) {
         set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        return windowing::NULL_HWND;
+        return false;
     }
     // Learn: HWND_MESSAGE creates a message-only window (no desktop owner,
     // no visible chrome). Callers PostMessage to it as a thread-queue wakeup.
-    const bool message_only = (parent == windowing::HWND_MESSAGE);
+    message_only = (parent == windowing::HWND_MESSAGE);
     // CREATESTRUCT.hwndParent is the caller's hWndParent (owner or parent).
-    const windowing::HWND requested_parent = parent;
-    bool is_child = (style & windowing::WS::CHILD) != 0;
+    requested_parent = parent;
+    is_child = (style & windowing::WS::CHILD) != 0;
     auto window_exists = [this](windowing::HWND h) {
         return m_hwnd_mgr.find(h) != nullptr ||
                ipc::hwnd_registry_is_window(static_cast<u32>(h));
     };
-    windowing::HWND owner = windowing::NULL_HWND;
+    owner = windowing::NULL_HWND;
     if (message_only) {
         // Message-only windows are neither children nor owned top-level windows.
         is_child = false;
@@ -362,18 +444,18 @@ windowing::HWND WindowManager::create_window(
         if (parent == windowing::NULL_HWND) {
             // Measured (create_child_no_parent): ERROR_TLW_WITH_WSCHILD.
             set_last_error(ue::ERROR_TLW_WITH_WSCHILD);
-            return windowing::NULL_HWND;
+            return false;
         }
         if (parent != windowing::HWND_DESKTOP && !window_exists(parent)) {
             set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
-            return windowing::NULL_HWND;
+            return false;
         }
     } else {
         if (parent != windowing::NULL_HWND && parent != windowing::HWND_DESKTOP) {
             if (!window_exists(parent)) {
                 // Measured (create_popup_invalid_owner).
                 set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
-                return windowing::NULL_HWND;
+                return false;
             }
             // For top-level popups/overlapped windows, hwndParent is the
             // owner. An owner is always a top-level window: a child passed as
@@ -395,7 +477,7 @@ windowing::HWND WindowManager::create_window(
         // create_popup_bad_menu: ERROR_INVALID_MENU_HANDLE).
         if (menu != 0 && m_menu_validator && !m_menu_validator(menu)) {
             set_last_error(error_codes::ERROR_INVALID_MENU_HANDLE);
-            return windowing::NULL_HWND;
+            return false;
         }
     }
     // Learn (Window Features, "Layered Windows"): "Beginning with Windows 8,
@@ -407,7 +489,7 @@ windowing::HWND WindowManager::create_window(
     // succeeds).
     if (is_child && (style & windowing::WS::POPUP) == 0 &&
         (ex_style & 0x00080000u) != 0 && !m_child_layered_allowed) {
-        return windowing::NULL_HWND;
+        return false;
     }
     if ((ex_style & kWsExMdiChild) != 0) {
         // WS_EX_MDICHILD needs an MDI client parent. Vitreo has no MDI client
@@ -415,7 +497,7 @@ windowing::HWND WindowManager::create_window(
         // ERROR_INVALID_WINDOW_HANDLE and a child fails without setting an
         // error (measured, s1win_style_probe bit 6 / "c 4xxxxxxx 00000040").
         if (!is_child) set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
-        return windowing::NULL_HWND;
+        return false;
     }
 
     // The styles USER stores (measured against every style/ex-style pair in
@@ -427,8 +509,8 @@ windowing::HWND WindowManager::create_window(
     // dwExStyle has the frame-derived WS_EX_WINDOWEDGE but not the one every
     // overlapped window gets (s1win_msgseq2_probe create_*: 0x08000000 for a
     // plain overlapped window, 0x08000100 for a sizing-frame pop-up).
-    const u32 requested_style = style;
-    u32 requested_ex_style = ex_style;
+    requested_style = style;
+    requested_ex_style = ex_style;
     {
         const bool frame_edge = (ex_style & kWsExDlgModalFrame) != 0 ||
             ((style & (windowing::WS::DLGFRAME | windowing::WS::THICKFRAME)) != 0 &&
@@ -452,6 +534,29 @@ windowing::HWND WindowManager::create_window(
              (ex_style & kWsExStaticEdge) == 0);
         ex_style = edge ? (ex_style | kWsExWindowEdge) : (ex_style & ~kWsExWindowEdge);
     }
+    return true;
+}
+
+void WindowManager::create_build_window_data(CreateContext& ctx) {
+    const bool message_only = ctx.message_only;
+    i32& x = ctx.x;
+    i32& y = ctx.y;
+    i32& width = ctx.width;
+    i32& height = ctx.height;
+    const bool is_child = ctx.is_child;
+    const u32 style = ctx.style;
+    const u32 ex_style = ctx.ex_style;
+    windowing::WindowData& data = ctx.data;
+    const std::wstring_view window_name = ctx.window_name;
+    const windowing::HWND parent = ctx.parent;
+    const windowing::HWND owner = ctx.owner;
+    const WindowClassData* const cls = ctx.cls;
+    const std::optional<u16>& builtin_ord = ctx.builtin_ord;
+    const u64 hinstance = ctx.hinstance;
+    const bool ansi_api = ctx.ansi_api;
+    const std::wstring_view class_name = ctx.class_name;
+    bool& create_visible = ctx.create_visible;
+    const u64 menu = ctx.menu;
 
     // 3. Resolve CW_USEDEFAULT. Do not coerce width/height 0 → 640×480 for
     // message-only windows: CreateWindow(..., 0, 0, 0, 0, HWND_MESSAGE)
@@ -468,7 +573,6 @@ windowing::HWND WindowManager::create_window(
     }
 
     // 4. Build WindowData
-    windowing::WindowData data{};
     data.style      = style;
     data.ex_style   = ex_style;
     data.title      = std::wstring(window_name);
@@ -516,13 +620,13 @@ windowing::HWND WindowManager::create_window(
     // WM_NCCREATE / WM_CREATE has no WS_VISIBLE, while CREATESTRUCT.style
     // keeps the requested bits (measured, s1win_msgseq2_probe
     // create_overlapped_plain_visible).
-    const bool create_visible = (style & windowing::WS::VISIBLE) != 0;
+    create_visible = (style & windowing::WS::VISIBLE) != 0;
     if (create_visible && m_ops.show) {
         data.style &= ~windowing::WS::VISIBLE;
     }
     data.visible    = (data.style & windowing::WS::VISIBLE) != 0;
     data.enabled    = (style & windowing::WS::DISABLED) == 0;
-    // For child windows, hMenu is the control ID. It belongs in GWL_ID only —
+    // For child windows, hMenu is the control ID. It belongs in GWL_ID only --
     // GWL_USERDATA starts at 0 on Windows and changes only via SetWindowLong.
     // Seeding user_data with the control ID makes GetWindowLong(GWL_USERDATA)
     // return a small integer for every child, so a caller that stores a
@@ -541,7 +645,7 @@ windowing::HWND WindowManager::create_window(
     // Build rects.  For top-level windows, macOS handles the title bar,
     // borders and (when present) the menu bar natively.  Subtract the full
     // Win32 non-client overhead so the Cocoa content rect matches the
-    // Win32 client area — otherwise the window is too large and shows
+    // Win32 client area -- otherwise the window is too large and shows
     // dead space at the bottom / right.
     i32 nc_w = 0, nc_h = 0;
     i32 cw = width;
@@ -573,19 +677,30 @@ windowing::HWND WindowManager::create_window(
         data.client_offset = windowing::Point{in.left, in.top};
     }
 
-    // Internal host/model controls can be created without a guest dispatcher.
-    // A real guest procedure cannot silently accept creation without running.
-    if (data.wndproc != 0 && !m_wndproc_callback) {
-        static std::once_flag unavailable;
-        std::call_once(unavailable, [] {
-            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED user32!CreateWindowEx: synchronous guest dispatcher unavailable\n");
-        });
-        set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
-        return windowing::NULL_HWND;
-    }
+    ctx.nc_w = nc_w;
+    ctx.nc_h = nc_h;
+    ctx.cw = cw;
+    ctx.ch = ch;
+}
+
+void WindowManager::create_native_backing(CreateContext& ctx) {
+    windowing::WindowData& data = ctx.data;
+    const bool message_only = ctx.message_only;
+    const bool is_child = ctx.is_child;
+    const u32 style = ctx.style;
+    const i32 width = ctx.width;
+    const i32 height = ctx.height;
+    const std::optional<u16>& builtin_ord = ctx.builtin_ord;
+    const std::wstring_view class_name = ctx.class_name;
+    const windowing::HWND parent = ctx.parent;
+    const i32 cw = ctx.cw;
+    const i32 ch = ctx.ch;
+    const u64 menu = ctx.menu;
+    const WindowClassData* const cls = ctx.cls;
 
     // 5. Allocate HWND
     windowing::HWND hwnd = m_hwnd_mgr.create(data);
+    ctx.hwnd = hwnd;
     // Measured (winevent_sequence_probe): every window, child or top-level,
     // raises EVENT_OBJECT_CREATE (OBJID_WINDOW, CHILDID_SELF) when created.
     constexpr u32 EVENT_OBJECT_CREATE = 0x8000u;
@@ -649,10 +764,16 @@ windowing::HWND WindowManager::create_window(
                                data.owner_thread_id,
                                wstring_to_utf8(data.class_name),
                                wstring_to_utf8(data.title));
+    publish_window_attributes(m_hwnd_mgr, hwnd);
     (void)ipc::hwnd_registry_set_parent(static_cast<u32>(hwnd),
                                         static_cast<u32>(data.parent));
 
-    // 6b. Auto-load class menu before WM_NCCREATE / WM_CREATE.
+    // 6b. An hMenu argument is the window's menu from before WM_NCCREATE on
+    // (measured x86 and x64: GetMenu returns it during both creation
+    // messages, for a CreatePopupMenu menu too, and it dies with the window).
+    if (!is_child && menu != 0 && m_menu_attach_callback) m_menu_attach_callback(hwnd, menu);
+
+    // Auto-load class menu before WM_NCCREATE / WM_CREATE.
     // Microsoft Learn (CreateWindowExW): NULL hMenu on an overlapped/pop-up
     // window selects the class menu. On Windows that menu is attached before
     // creation messages, so GetMenu during WM_CREATE returns a valid HMENU.
@@ -661,16 +782,105 @@ windowing::HWND WindowManager::create_window(
             m_menu_load_callback(hwnd, cls->menu_name);
         }
     }
+}
 
-    // SetWindowLongPtr(GWLP_WNDPROC) replaces the procedure for subsequent
-    // messages, including messages sent reentrantly during CreateWindowEx.
-    // Resolve it for every dispatch, never from the pre-callback data copy.
-    // https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-setwindowlongptrw
-    const auto current_wndproc = [&]() -> u64 {
-        const auto* live = m_hwnd_mgr.find(hwnd);
-        return live ? effective_wndproc(*live) : 0;
+bool WindowManager::create_call_cbt_hook(CreateContext& ctx, i32 raw_x, i32 raw_y,
+                                         i32 raw_w, i32 raw_h) {
+    // Learn CBTProc HCBT_CREATEWND: called after the window exists and
+    // before it is sent WM_NCCREATE / WM_CREATE; wParam is the new HWND and
+    // lParam a CBT_CREATEWND whose CREATESTRUCT the hook may change "to set
+    // the initial size and position". Nonzero destroys the window and
+    // CreateWindow returns NULL without WM_DESTROY. Measured
+    // (cbt_create_probe, x86 and x64):
+    //  - the hook runs first: HOOK, WM_GETMINMAXINFO, WM_NCCREATE, ...; a
+    //    procedure the hook installs with SetWindowLongPtr(GWLP_WNDPROC)
+    //    receives every creation message (subclass_*), as MFC needs;
+    //  - lpcs holds the caller's x/y/cx/cy (CW_USEDEFAULT unresolved),
+    //    dwStyle, the CREATESTRUCT dwExStyle, hMenu, hInstance,
+    //    lpCreateParams, hwndParent and lpszName; hwndInsertAfter is NULL;
+    //  - x/y/cx/cy written by the hook take effect, dwStyle/dwExStyle edits
+    //    do not (modify_popup / modify_child);
+    //  - any nonzero result (1 or 7) vetoes: the window gets WM_NCDESTROY
+    //    only, CreateWindowEx returns NULL and leaves the last error alone,
+    //    and the HWND is gone (veto_*).
+    Marshaler* const marshaler = ctx.m_marshaler;
+    if (!m_cbt_create_callback || marshaler == nullptr || m_createstruct_scratch.address() == 0) {
+        return true;
+    }
+    const windowing::HWND hwnd = ctx.hwnd;
+    const GuestAddr cs = write_createstruct(
+        marshaler, ctx.requested_ex_style, std::wstring(ctx.class_name),
+        std::wstring(ctx.window_name), ctx.requested_style, raw_x, raw_y, raw_w, raw_h,
+        ctx.requested_parent, ctx.menu, ctx.hinstance, ctx.param, ctx.cls_guest_ptr,
+        ctx.name_guest_ptr);
+    if (cs == 0) return true;
+
+    if (!m_cbt_create_callback(hwnd, cs)) {
+        const u64 proc = current_wndproc(m_hwnd_mgr, hwnd);
+        if (m_wndproc_callback && proc != 0) {
+            (void)m_wndproc_callback(hwnd, static_cast<u32>(windowing::WM::NCDESTROY), 0, 0,
+                                     proc);
+        }
+        if (m_hwnd_mgr.find(hwnd) != nullptr) {
+            m_bridge.destroy_window(hwnd);
+            if (m_destroyed_callback) m_destroyed_callback(hwnd);
+            m_hwnd_mgr.destroy(hwnd);
+            ipc::hwnd_registry_unpublish(static_cast<u32>(hwnd));
+        }
+        return false;
+    }
+    if (m_hwnd_mgr.find(hwnd) == nullptr) return false;
+
+    // Read back the position and size the hook may have changed
+    // (CREATESTRUCT: x64 cy@32 cx@36 y@40 x@44; x86 cy@16 cx@20 y@24 x@28).
+    const u32 base = marshaler->cpu_is_64bit() ? 32u : 16u;
+    const auto read_i32 = [&](u32 off, i32 fallback) {
+        const auto v = marshaler->read_u32(cs + off);
+        return v.is_ok() ? static_cast<i32>(v.value()) : fallback;
     };
-    u64 create_wndproc = current_wndproc();
+    i32 h = read_i32(base + 0, raw_h);
+    i32 w = read_i32(base + 4, raw_w);
+    i32 y = read_i32(base + 8, raw_y);
+    i32 x = read_i32(base + 12, raw_x);
+    if (x == raw_x && y == raw_y && w == raw_w && h == raw_h) return true;
+
+    if (ctx.message_only) {
+        if (x == CW_USEDEFAULT) x = 0;
+        if (y == CW_USEDEFAULT) y = 0;
+        if (w == CW_USEDEFAULT) w = 0;
+        if (h == CW_USEDEFAULT) h = 0;
+    } else {
+        const bool overlapped =
+            !ctx.is_child && (ctx.style & windowing::WS::POPUP) == 0;
+        resolve_defaults(x, y, w, h, overlapped);
+    }
+    ctx.x = x;
+    ctx.y = y;
+    ctx.width = w;
+    ctx.height = h;
+    ctx.cw = std::max(0, w - ctx.nc_w);
+    ctx.ch = std::max(0, h - ctx.nc_h);
+    windowing::WindowData& data = ctx.data;
+    data.rect = windowing::Rect{x, y, x + w, y + h};
+    data.client_rect = windowing::Rect{0, 0, ctx.cw, ctx.ch};
+    return m_hwnd_mgr.update_geometry(hwnd, [&](windowing::WindowData& live) {
+        live.rect = data.rect;
+        live.normal_rect = data.rect;
+        live.client_rect = data.client_rect;
+    }).has_value();
+}
+
+bool WindowManager::create_send_getminmaxinfo(CreateContext& ctx) {
+    const windowing::HWND hwnd = ctx.hwnd;
+    const bool message_only = ctx.message_only;
+    const u32 style = ctx.style;
+    const u32 ex_style = ctx.ex_style;
+    Marshaler* const m_marshaler = ctx.m_marshaler;
+    windowing::WindowData& data = ctx.data;
+    const i32 nc_w = ctx.nc_w;
+    const i32 nc_h = ctx.nc_h;
+
+    u64 create_wndproc = current_wndproc(m_hwnd_mgr, hwnd);
 
     // 6c. WM_GETMINMAXINFO comes first for an overlapped or sizable window,
     // before WM_NCCREATE, and its tracking size bounds the created window
@@ -681,8 +891,8 @@ windowing::HWND WindowManager::create_window(
         ((style & (windowing::WS::POPUP | windowing::WS::CHILD)) == 0 ||
          (style & windowing::WS::THICKFRAME) != 0);
     if (sends_minmax && m_wndproc_callback && create_wndproc != 0 && m_marshaler &&
-        m_createstruct_scratch != 0) {
-        const GuestAddr mmi = m_createstruct_scratch + 0x200;
+        m_createstruct_scratch.address() != 0) {
+        const GuestAddr mmi = m_createstruct_scratch.address() + 0x200;
         const windowing::WindowData* desktop = m_hwnd_mgr.find(windowing::HWND_DESKTOP);
         const i32 screen_w = desktop ? desktop->rect.width() : 1920;
         const i32 screen_h = desktop ? desktop->rect.height() : 1080;
@@ -714,30 +924,32 @@ windowing::HWND WindowManager::create_window(
                 live.rect = data.rect;
                 live.normal_rect = data.rect;
                 live.client_rect = data.client_rect;
-            })) return windowing::NULL_HWND;
+            })) return false;
         }
     }
+    return true;
+}
 
-    // 7. Build CREATESTRUCT in guest scratch memory and send WM_NCCREATE.
-    // The scratch is shared by every CreateWindowEx on the thread; a window
-    // procedure that creates another window from WM_NCCREATE/WM_CREATE (the
-    // usual way children are made) must get its own CREATESTRUCT back
-    // afterwards, as a stack-allocated one would be on Windows.
-    struct CreateScratchFrame {
-        Marshaler* marshaler;
-        GuestAddr address;
-        std::array<u8, 0x240> bytes{};
-        bool saved{false};
-        CreateScratchFrame(Marshaler* m, GuestAddr a) : marshaler(m), address(a) {
-            if (marshaler && address) {
-                saved = marshaler->memory().read_bytes(address, bytes.data(), bytes.size()).is_ok();
-            }
-        }
-        ~CreateScratchFrame() {
-            if (saved) (void)marshaler->memory().write_bytes(address, bytes.data(), bytes.size());
-        }
-    } create_scratch_frame(m_marshaler, m_createstruct_scratch);
-    GuestAddr cs_addr = 0;
+bool WindowManager::create_send_nccreate(CreateContext& ctx) {
+    Marshaler* const m_marshaler = ctx.m_marshaler;
+    GuestAddr& cs_addr = ctx.cs_addr;
+    const u32 requested_ex_style = ctx.requested_ex_style;
+    const std::wstring_view class_name = ctx.class_name;
+    const std::wstring_view window_name = ctx.window_name;
+    const u32 requested_style = ctx.requested_style;
+    const i32 x = ctx.x;
+    const i32 y = ctx.y;
+    const i32 width = ctx.width;
+    const i32 height = ctx.height;
+    const windowing::HWND requested_parent = ctx.requested_parent;
+    const u64 menu = ctx.menu;
+    const u64 hinstance = ctx.hinstance;
+    const u64 param = ctx.param;
+    const GuestAddr cls_guest_ptr = ctx.cls_guest_ptr;
+    const GuestAddr name_guest_ptr = ctx.name_guest_ptr;
+    const windowing::HWND hwnd = ctx.hwnd;
+
+    cs_addr = 0;
     if (m_marshaler) {
         cs_addr = write_createstruct(m_marshaler, requested_ex_style, std::wstring(class_name),
                                       std::wstring(window_name), requested_style,
@@ -745,7 +957,7 @@ windowing::HWND WindowManager::create_window(
                                       hinstance, param, cls_guest_ptr, name_guest_ptr);
     }
 
-    create_wndproc = current_wndproc();
+    u64 create_wndproc = current_wndproc(m_hwnd_mgr, hwnd);
     if (m_wndproc_callback && create_wndproc != 0) {
         u64 result = m_wndproc_callback(hwnd, static_cast<u32>(windowing::WM::NCCREATE), 0, cs_addr, create_wndproc);
         if (result == 0) {
@@ -753,11 +965,21 @@ windowing::HWND WindowManager::create_window(
             m_bridge.destroy_window(hwnd);
             m_hwnd_mgr.destroy(hwnd);
             ipc::hwnd_registry_unpublish(static_cast<u32>(hwnd));
-            return windowing::NULL_HWND;
+            return false;
         }
     }
+    return true;
+}
 
-    create_wndproc = current_wndproc();
+bool WindowManager::create_send_nccalcsize(CreateContext& ctx) {
+    const windowing::HWND hwnd = ctx.hwnd;
+    const bool message_only = ctx.message_only;
+    Marshaler* const m_marshaler = ctx.m_marshaler;
+    const bool is_child = ctx.is_child;
+    const windowing::HWND parent = ctx.parent;
+    const windowing::WindowData& data = ctx.data;
+
+    u64 create_wndproc = current_wndproc(m_hwnd_mgr, hwnd);
 
     // Windows determines the initial client area after WM_NCCREATE and before
     // WM_CREATE with WM_NCCALCSIZE(wParam = FALSE): lParam is one RECT, the
@@ -768,8 +990,8 @@ windowing::HWND WindowManager::create_window(
     // for the standard frame or leave it unchanged to make the whole window
     // client area.
     if (!message_only && m_marshaler && m_wndproc_callback &&
-        create_wndproc != 0 && m_createstruct_scratch != 0) {
-        const GuestAddr params = m_createstruct_scratch + 0x100;
+        create_wndproc != 0 && m_createstruct_scratch.address() != 0) {
+        const GuestAddr params = m_createstruct_scratch.address() + 0x100;
         windowing::Point screen{0, 0};
         if (is_child) {
             windowing::HWND cur = parent;
@@ -822,25 +1044,54 @@ windowing::HWND WindowManager::create_window(
                         proposed, client, live.style);
                     copy_metadata(live);
                 });
-                if (!committed) return windowing::NULL_HWND;
+                if (!committed) return false;
                 if (!is_child) {
                     m_bridge.set_client_drawn_frame(hwnd, client_drawn_frame);
                     committed = m_hwnd_mgr.update_geometry(hwnd, copy_metadata);
-                    if (!committed) return windowing::NULL_HWND;
+                    if (!committed) return false;
+                    // The host frame is the CLIENT area in screen
+                    // coordinates (window_pos.cpp, the native move
+                    // callback): the window origin plus the client offset
+                    // WM_NCCALCSIZE gave. The window origin here put every
+                    // host pointer point (GetMessagePos, GetCursorPos) off
+                    // by the non-client insets.
+                    const i32 fx = data.rect.left + committed->client_offset.x;
+                    const i32 fy = data.rect.top + committed->client_offset.y;
                     m_bridge.set_frame(hwnd, windowing::Rect{
-                        data.rect.left, data.rect.top,
-                        data.rect.left + committed->client_rect.width(),
-                        data.rect.top + committed->client_rect.height()});
+                        fx, fy, fx + committed->client_rect.width(),
+                        fy + committed->client_rect.height()});
                     committed = m_hwnd_mgr.update_geometry(hwnd, copy_metadata);
-                    if (!committed) return windowing::NULL_HWND;
+                    if (!committed) return false;
                 }
                 ipc::hwnd_registry_publish(
                     static_cast<u32>(hwnd), committed->client_rect.width(),
                     committed->client_rect.height(), owner_thread,
                     wstring_to_utf8(published_class), wstring_to_utf8(published_title));
+                publish_window_attributes(m_hwnd_mgr, hwnd);
             }
         }
     }
+    return true;
+}
+
+bool WindowManager::create_send_create(CreateContext& ctx) {
+    Marshaler* const m_marshaler = ctx.m_marshaler;
+    GuestAddr& cs_addr = ctx.cs_addr;
+    const u32 requested_ex_style = ctx.requested_ex_style;
+    const std::wstring_view class_name = ctx.class_name;
+    const std::wstring_view window_name = ctx.window_name;
+    const u32 requested_style = ctx.requested_style;
+    const i32 x = ctx.x;
+    const i32 y = ctx.y;
+    const i32 width = ctx.width;
+    const i32 height = ctx.height;
+    const windowing::HWND requested_parent = ctx.requested_parent;
+    const u64 menu = ctx.menu;
+    const u64 hinstance = ctx.hinstance;
+    const u64 param = ctx.param;
+    const GuestAddr cls_guest_ptr = ctx.cls_guest_ptr;
+    const GuestAddr name_guest_ptr = ctx.name_guest_ptr;
+    const windowing::HWND hwnd = ctx.hwnd;
 
     // 8. Send WM_CREATE synchronously (per Win32 spec). A window created from
     // WM_NCCREATE or WM_NCCALCSIZE reused the scratch; rewrite ours.
@@ -850,8 +1101,10 @@ windowing::HWND WindowManager::create_window(
                                      x, y, width, height, requested_parent, menu,
                                      hinstance, param, cls_guest_ptr, name_guest_ptr);
     }
-    create_wndproc = current_wndproc();
+    u64 create_wndproc = current_wndproc(m_hwnd_mgr, hwnd);
     if (m_wndproc_callback && create_wndproc != 0) {
+        const CallbackExceptionPolicyScope kernel_callback(
+            CallbackExceptionPolicy::FatalUserCallback);
         u64 result = m_wndproc_callback(hwnd, static_cast<u32>(windowing::WM::CREATE), 0, cs_addr, create_wndproc);
         const bool rejected = m_marshaler && !m_marshaler->cpu_is_64bit()
             ? static_cast<i32>(result) == -1 : static_cast<i64>(result) == -1;
@@ -863,9 +1116,209 @@ windowing::HWND WindowManager::create_window(
             m_hwnd_mgr.destroy(hwnd);
             ipc::hwnd_registry_unpublish(static_cast<u32>(hwnd));
             set_last_error(0);
-            return windowing::NULL_HWND;
+            return false;
         }
     }
+    return true;
+}
+
+bool WindowManager::create_finish_with_window_ops(CreateContext& ctx) {
+    const windowing::HWND hwnd = ctx.hwnd;
+    const bool message_only = ctx.message_only;
+    const bool is_child = ctx.is_child;
+    const u32 style = ctx.style;
+    const bool create_visible = ctx.create_visible;
+
+    auto live_proc = [&]() -> u64 {
+        const windowing::WindowData* live = m_hwnd_mgr.find(hwnd);
+        return live ? effective_wndproc(*live) : 0;
+    };
+    auto send = [&](u32 msg, u64 wParam, u64 lParam) {
+        const u64 proc = live_proc();
+        if (m_wndproc_callback && proc != 0) {
+            (void)m_wndproc_callback(hwnd, msg, wParam, lParam, proc);
+        }
+    };
+    if (!message_only) {
+        const bool overlapped_window =
+            !is_child && (style & windowing::WS::POPUP) == 0;
+        if (overlapped_window) {
+            if (!m_hwnd_mgr.update_geometry(hwnd, [](windowing::WindowData& live) {
+                live.pending_size_move = true;
+            })) return false;
+        } else if (const windowing::WindowData* live = m_hwnd_mgr.find(hwnd)) {
+            const windowing::Rect client = live->client_rect;
+            const i32 mx = live->rect.left + live->client_offset.x;
+            const i32 my = live->rect.top + live->client_offset.y;
+            send(static_cast<u32>(windowing::WM::SIZE), 0,
+                 static_cast<u64>((client.width() & 0xFFFF) |
+                                  ((client.height() & 0xFFFF) << 16)));
+            if (!m_hwnd_mgr.find(hwnd)) return false;
+            send(static_cast<u32>(windowing::WM::MOVE), 0,
+                 static_cast<u64>((mx & 0xFFFF) | ((my & 0xFFFF) << 16)));
+            if (!m_hwnd_mgr.find(hwnd)) return false;
+        }
+        if (m_ops.initial_state &&
+            (style & (windowing::WS::MINIMIZE | windowing::WS::MAXIMIZE)) != 0) {
+            m_ops.initial_state(hwnd, (style & windowing::WS::MINIMIZE) != 0);
+            if (!m_hwnd_mgr.find(hwnd)) return false;
+        }
+    }
+    send_parent_notify(hwnd, static_cast<u32>(windowing::WM::CREATE));
+    if (!m_hwnd_mgr.find(hwnd)) return false;
+    if (create_visible) {
+        (void)m_ops.show(hwnd, windowing::SW::SHOW);
+        if (!m_hwnd_mgr.find(hwnd)) return false;
+    }
+    return true;
+}
+
+void WindowManager::create_show_without_window_ops(CreateContext& ctx) {
+    const windowing::HWND hwnd = ctx.hwnd;
+    const windowing::WindowData& data = ctx.data;
+    const bool is_child = ctx.is_child;
+    Marshaler* const m_marshaler = ctx.m_marshaler;
+
+    // Without the window-position engine (unit tests of this class
+    // alone): the WS_VISIBLE notifications directly.
+    const u64 show_wndproc = current_wndproc(m_hwnd_mgr, hwnd);
+    if (m_wndproc_callback && show_wndproc != 0) {
+        (void)m_wndproc_callback(
+            hwnd, static_cast<u32>(windowing::WM::SHOWWINDOW),
+            1, 0, show_wndproc);
+    }
+
+    {
+        constexpr u32 SWP_NOZORDER = 0x0004;
+        constexpr u32 SWP_NOACTIVATE = 0x0010;
+        constexpr u32 SWP_SHOWWINDOW = 0x0040;
+
+        windowing::Rect placed = data.rect;
+        windowing::Point client_origin = data.client_offset;
+        windowing::Rect client = data.client_rect;
+        if (const windowing::WindowData* live = m_hwnd_mgr.find(hwnd)) {
+            placed = live->rect;
+            client_origin = live->client_offset;
+            client = live->client_rect;
+        }
+        const u32 swp_flags = SWP_SHOWWINDOW | SWP_NOZORDER |
+                              (is_child ? SWP_NOACTIVATE : 0u);
+
+        const u64 changed_wndproc = current_wndproc(m_hwnd_mgr, hwnd);
+        auto notify = [&](u32 msg, u64 wParam, u64 lParam) {
+            if (m_wndproc_callback && changed_wndproc != 0) {
+                (void)m_wndproc_callback(hwnd, msg, wParam, lParam,
+                                         changed_wndproc);
+                return;
+            }
+        };
+        if (m_marshaler && m_createstruct_scratch.address() != 0) {
+            const GuestAddr wp = m_createstruct_scratch.address() + 0x1C0;
+            WindowPosLayout{m_marshaler->cpu_is_64bit()}.write(
+                m_marshaler->memory(), wp, hwnd, 0, placed.left, placed.top,
+                placed.width(), placed.height(), swp_flags);
+            notify(static_cast<u32>(windowing::WM::WINDOWPOSCHANGED), 0, wp);
+        }
+        if (!m_wndproc_callback || changed_wndproc == 0) {
+            notify(static_cast<u32>(windowing::WM::SIZE), 0,
+                   static_cast<u64>((client.width() & 0xFFFF) |
+                                    ((client.height() & 0xFFFF) << 16)));
+            notify(static_cast<u32>(windowing::WM::MOVE), 0,
+                   static_cast<u64>(((placed.left + client_origin.x) & 0xFFFF) |
+                                    (((placed.top + client_origin.y) & 0xFFFF)
+                                     << 16)));
+        }
+    }
+    if (m_paint_mgr) {
+        m_paint_mgr->invalidate_rect(
+            static_cast<u64>(hwnd), nullptr, true);
+    }
+    if (!is_child) {
+        if (m_activation_callback) {
+            m_activation_callback(hwnd);
+        }
+        m_bridge.set_visible(hwnd, true);
+    }
+}
+
+windowing::HWND WindowManager::create_window(
+    u32 ex_style,
+    std::wstring_view class_name,
+    std::wstring_view window_name,
+    u32 style,
+    i32 x, i32 y,
+    i32 width, i32 height,
+    windowing::HWND parent,
+    u64 menu,
+    u64 hinstance,
+    u64 param,
+    GuestAddr cls_guest_ptr,
+    GuestAddr name_guest_ptr,
+    Marshaler* m_marshaler,
+    bool ansi_api
+) {
+    CreateContext ctx;
+    ctx.ex_style = ex_style;
+    ctx.class_name = class_name;
+    ctx.window_name = window_name;
+    ctx.style = style;
+    ctx.x = x;
+    ctx.y = y;
+    ctx.width = width;
+    ctx.height = height;
+    ctx.parent = parent;
+    ctx.menu = menu;
+    ctx.hinstance = hinstance;
+    ctx.param = param;
+    ctx.cls_guest_ptr = cls_guest_ptr;
+    ctx.name_guest_ptr = name_guest_ptr;
+    ctx.m_marshaler = m_marshaler;
+    ctx.ansi_api = ansi_api;
+
+    // The caller's position and size as passed (CW_USEDEFAULT unresolved):
+    // HCBT_CREATEWND's CREATESTRUCT carries these (cbt_create_probe
+    // overlapped_default cs: x=y=cx=cy=CW_USEDEFAULT).
+    const i32 raw_x = x, raw_y = y, raw_w = width, raw_h = height;
+
+    // 1. Class lookup.
+    if (!create_resolve_class(ctx)) return windowing::NULL_HWND;
+    // 2. Style validation, parent/owner resolution and the stored styles.
+    if (!create_resolve_parent_and_styles(ctx)) return windowing::NULL_HWND;
+    // 3-4. CW_USEDEFAULT, WindowData and its rectangles.
+    create_build_window_data(ctx);
+
+    // Internal host/model controls can be created without a guest dispatcher.
+    // A real guest procedure cannot silently accept creation without running.
+    if (ctx.data.wndproc != 0 && !m_wndproc_callback) {
+        static std::once_flag unavailable;
+        std::call_once(unavailable, [] {
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED user32!CreateWindowEx: synchronous guest dispatcher unavailable\n");
+        });
+        set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
+        return windowing::NULL_HWND;
+    }
+
+    // 5-6b. HWND, native backing, capsule HWND table, class menu.
+    create_native_backing(ctx);
+
+    // The frame restores the shared CREATESTRUCT scratch (used by the CBT
+    // hook, WM_GETMINMAXINFO and WM_NCCREATE) when CreateWindowEx returns.
+    CreateScratchFrame create_scratch_frame(ctx.m_marshaler, m_createstruct_scratch.address());
+
+    // 6c'. WH_CBT HCBT_CREATEWND, before any message reaches the window.
+    if (!create_call_cbt_hook(ctx, raw_x, raw_y, raw_w, raw_h)) return windowing::NULL_HWND;
+
+    // 6c. WM_GETMINMAXINFO.
+    if (!create_send_getminmaxinfo(ctx)) return windowing::NULL_HWND;
+
+    // 7. Build CREATESTRUCT in guest scratch memory and send WM_NCCREATE.
+    if (!create_send_nccreate(ctx)) return windowing::NULL_HWND;
+
+    // WM_NCCALCSIZE(wParam = FALSE) sets the initial client area.
+    if (!create_send_nccalcsize(ctx)) return windowing::NULL_HWND;
+
+    // 8. WM_CREATE.
+    if (!create_send_create(ctx)) return windowing::NULL_HWND;
 
     // 9. After WM_CREATE (measured, s1win_msgseq2_probe create_* and
     //    s1win_msgseq_probe create_child_visible):
@@ -875,115 +1328,16 @@ windowing::HWND WindowManager::create_window(
     //    c. WM_PARENTNOTIFY(WM_CREATE) goes up the parent chain;
     //    d. WS_VISIBLE becomes ShowWindow(SW_SHOW).
     if (m_ops.show) {
-        auto live_proc = [&]() -> u64 {
-            const windowing::WindowData* live = m_hwnd_mgr.find(hwnd);
-            return live ? effective_wndproc(*live) : 0;
-        };
-        auto send = [&](u32 msg, u64 wParam, u64 lParam) {
-            const u64 proc = live_proc();
-            if (m_wndproc_callback && proc != 0) {
-                (void)m_wndproc_callback(hwnd, msg, wParam, lParam, proc);
-            }
-        };
-        if (!message_only) {
-            const bool overlapped_window =
-                !is_child && (style & windowing::WS::POPUP) == 0;
-            if (overlapped_window) {
-                if (!m_hwnd_mgr.update_geometry(hwnd, [](windowing::WindowData& live) {
-                    live.pending_size_move = true;
-                })) return windowing::NULL_HWND;
-            } else if (const windowing::WindowData* live = m_hwnd_mgr.find(hwnd)) {
-                const windowing::Rect client = live->client_rect;
-                const i32 mx = live->rect.left + live->client_offset.x;
-                const i32 my = live->rect.top + live->client_offset.y;
-                send(static_cast<u32>(windowing::WM::SIZE), 0,
-                     static_cast<u64>((client.width() & 0xFFFF) |
-                                      ((client.height() & 0xFFFF) << 16)));
-                if (!m_hwnd_mgr.find(hwnd)) return windowing::NULL_HWND;
-                send(static_cast<u32>(windowing::WM::MOVE), 0,
-                     static_cast<u64>((mx & 0xFFFF) | ((my & 0xFFFF) << 16)));
-                if (!m_hwnd_mgr.find(hwnd)) return windowing::NULL_HWND;
-            }
-            if (m_ops.initial_state &&
-                (style & (windowing::WS::MINIMIZE | windowing::WS::MAXIMIZE)) != 0) {
-                m_ops.initial_state(hwnd, (style & windowing::WS::MINIMIZE) != 0);
-                if (!m_hwnd_mgr.find(hwnd)) return windowing::NULL_HWND;
-            }
-        }
-        send_parent_notify(hwnd, static_cast<u32>(windowing::WM::CREATE));
-        if (!m_hwnd_mgr.find(hwnd)) return windowing::NULL_HWND;
-        if (create_visible) {
-            (void)m_ops.show(hwnd, windowing::SW::SHOW);
-            if (!m_hwnd_mgr.find(hwnd)) return windowing::NULL_HWND;
-        }
-    } else if (data.visible) {
-        // Without the window-position engine (unit tests of this class
-        // alone): the WS_VISIBLE notifications directly.
-        const u64 show_wndproc = current_wndproc();
-        if (m_wndproc_callback && show_wndproc != 0) {
-            (void)m_wndproc_callback(
-                hwnd, static_cast<u32>(windowing::WM::SHOWWINDOW),
-                1, 0, show_wndproc);
-        }
-
-        {
-            constexpr u32 SWP_NOZORDER = 0x0004;
-            constexpr u32 SWP_NOACTIVATE = 0x0010;
-            constexpr u32 SWP_SHOWWINDOW = 0x0040;
-
-            windowing::Rect placed = data.rect;
-            windowing::Point client_origin = data.client_offset;
-            windowing::Rect client = data.client_rect;
-            if (const windowing::WindowData* live = m_hwnd_mgr.find(hwnd)) {
-                placed = live->rect;
-                client_origin = live->client_offset;
-                client = live->client_rect;
-            }
-            const u32 swp_flags = SWP_SHOWWINDOW | SWP_NOZORDER |
-                                  (is_child ? SWP_NOACTIVATE : 0u);
-
-            const u64 changed_wndproc = current_wndproc();
-            auto notify = [&](u32 msg, u64 wParam, u64 lParam) {
-                if (m_wndproc_callback && changed_wndproc != 0) {
-                    (void)m_wndproc_callback(hwnd, msg, wParam, lParam,
-                                             changed_wndproc);
-                    return;
-                }
-            };
-            if (m_marshaler && m_createstruct_scratch != 0) {
-                const GuestAddr wp = m_createstruct_scratch + 0x1C0;
-                WindowPosLayout{m_marshaler->cpu_is_64bit()}.write(
-                    m_marshaler->memory(), wp, hwnd, 0, placed.left, placed.top,
-                    placed.width(), placed.height(), swp_flags);
-                notify(static_cast<u32>(windowing::WM::WINDOWPOSCHANGED), 0, wp);
-            }
-            if (!m_wndproc_callback || changed_wndproc == 0) {
-                notify(static_cast<u32>(windowing::WM::SIZE), 0,
-                       static_cast<u64>((client.width() & 0xFFFF) |
-                                        ((client.height() & 0xFFFF) << 16)));
-                notify(static_cast<u32>(windowing::WM::MOVE), 0,
-                       static_cast<u64>(((placed.left + client_origin.x) & 0xFFFF) |
-                                        (((placed.top + client_origin.y) & 0xFFFF)
-                                         << 16)));
-            }
-        }
-        if (m_paint_mgr) {
-            m_paint_mgr->invalidate_rect(
-                static_cast<u64>(hwnd), nullptr, true);
-        }
-        if (!is_child) {
-            if (m_activation_callback) {
-                m_activation_callback(hwnd);
-            }
-            m_bridge.set_visible(hwnd, true);
-        }
+        if (!create_finish_with_window_ops(ctx)) return windowing::NULL_HWND;
+    } else if (ctx.data.visible) {
+        create_show_without_window_ops(ctx);
     }
 
-    if (!is_child && m_lifecycle_callback) {
-        m_lifecycle_callback(true, hwnd);
+    if (!ctx.is_child && m_lifecycle_callback) {
+        m_lifecycle_callback(true, ctx.hwnd);
     }
 
-    return hwnd;
+    return ctx.hwnd;
 }
 
 
@@ -998,7 +1352,7 @@ void WindowManager::resolve_defaults(i32& x, i32& y, i32& w, i32& h,
         // default upper-left corner and ignores y; a CW_USEDEFAULT nWidth
         // selects a default width and height and ignores nHeight. Honouring
         // an explicit extent next to a defaulted one produces a degenerate
-        // window Windows never creates — (CW_USEDEFAULT, 0, CW_USEDEFAULT, 0)
+        // window Windows never creates -- (CW_USEDEFAULT, 0, CW_USEDEFAULT, 0)
         // would become a 640×0 sliver.
         if (x == CW_USEDEFAULT) { x = 100; y = 100; }
         else if (y == CW_USEDEFAULT) { y = 100; }
@@ -1044,7 +1398,7 @@ void impl_CreateWindowExW(Marshaler& m, WindowManager& wm) {
 
     // Read class name (can be string or ATOM)
     std::wstring class_name;
-    if (cls_ptr != 0 && cls_ptr < 0xFFFF) {
+    if (cls_ptr != 0 && cls_ptr < 0x10000) {
         // It's an ATOM, not a string pointer. Common built-in control atoms
         // match the dialog template ordinals.
         u16 atom = static_cast<u16>(cls_ptr & 0xFFFF);
@@ -1063,7 +1417,7 @@ void impl_CreateWindowExW(Marshaler& m, WindowManager& wm) {
     } else if (cls_ptr != 0) {
         auto r = m.read_wide_string(cls_ptr);
         if (r.is_ok()) {
-            class_name = utf8_to_wstring(r.value());
+            class_name = ansi_text::text_from_utf8(r.value());
         }
     }
 
@@ -1072,7 +1426,7 @@ void impl_CreateWindowExW(Marshaler& m, WindowManager& wm) {
     if (name_ptr != 0) {
         auto r = m.read_wide_string(name_ptr);
         if (r.is_ok()) {
-            window_name = utf8_to_wstring(r.value());
+            window_name = ansi_text::text_from_utf8(r.value());
         }
     }
 
@@ -1149,7 +1503,7 @@ void impl_CreateWindowExA(Marshaler& m, WindowManager& wm) {
 
     // Read class name (can be string or ATOM)
     std::wstring class_name;
-    if (cls_ptr != 0 && cls_ptr < 0xFFFF) {
+    if (cls_ptr != 0 && cls_ptr < 0x10000) {
         u16 atom = static_cast<u16>(cls_ptr & 0xFFFF);
         switch (atom) {
             // MS Learn / GetClassName system class strings (mixed case).
@@ -1166,7 +1520,7 @@ void impl_CreateWindowExA(Marshaler& m, WindowManager& wm) {
     } else if (cls_ptr != 0) {
         auto r = m.read_ansi_string(cls_ptr);
         if (r.is_ok()) {
-            class_name = utf8_to_wstring(r.value());
+            class_name = ansi_text::text_from_acp(r.value());
         }
     }
 
@@ -1175,7 +1529,7 @@ void impl_CreateWindowExA(Marshaler& m, WindowManager& wm) {
     if (name_ptr != 0) {
         auto r = m.read_ansi_string(name_ptr);
         if (r.is_ok()) {
-            window_name = utf8_to_wstring(r.value());
+            window_name = ansi_text::text_from_acp(r.value());
         }
     }
 
@@ -1207,24 +1561,20 @@ void impl_CreateWindowExA(Marshaler& m, WindowManager& wm) {
 // Export Registration
 // =============================================================================
 
+namespace {
+
+constexpr ExportRow<WindowManager> kWindowExports[] = {
+    row<WindowManager, impl_CreateWindowExW>("CreateWindowExW", 1, 48),
+    row<WindowManager, impl_CreateWindowExA>("CreateWindowExA", 0, 48),
+    row<WindowManager, impl_DestroyWindow>("DestroyWindow", 2, 4),
+};
+
+} // namespace
+
 DllExports make_window_exports(WindowManager& wm) {
     DllExports exports;
-    exports.entries.push_back(ExportEntry{
-        "CreateWindowExW", 1,
-        [&wm](Marshaler& m) { impl_CreateWindowExW(m, wm); },
-        48
-    });
-    exports.entries.push_back(ExportEntry{
-        "CreateWindowExA", 0,
-        [&wm](Marshaler& m) { impl_CreateWindowExA(m, wm); },
-        48
-    });
-    exports.entries.push_back(ExportEntry{
-        "DestroyWindow", 2,
-        [&wm](Marshaler& m) { impl_DestroyWindow(m, wm); },
-        4
-    });
+    append_rows(exports, kWindowExports, wm);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

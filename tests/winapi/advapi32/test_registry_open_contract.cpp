@@ -3,7 +3,7 @@
 #include "winapi/advapi32/registry/registry.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "core/cpu/state/cpu_state.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "../../../src/winapi/advapi32/registry/reg_open_sdk.generated.inc"
 #include <algorithm>
 #include <array>

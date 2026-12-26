@@ -7,14 +7,16 @@
 
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 #include "windowing/model/cursor_confinement.hpp"
 #include "winapi/user32/user32_internal.hpp"
 #include "winapi/user32/windows/kbd_layout.hpp"
 #include "winapi/kernel32/system/time.hpp"
 
-namespace vitreo::winapi {
+#include <cstdlib>
+
+namespace vitreo::winapi::inline user32 {
 
 bool User32ExtManager::inject_keyboard(u16 vk, u16 scan, u32 flags, u32 time,
                                        u64 extra_info) {
@@ -75,9 +77,26 @@ bool User32ExtManager::inject_keyboard(u16 vk, u16 scan, u32 flags, u32 time,
     msg.lParam = lparam;
     msg.time = time != 0 ? time : tick_count32();
     msg.packet_char = packet;
+    msg.injected = true;
     msg.extra_info = extra_info;
     if (const auto owner = m_hwnd_mgr.owner_thread_id(target)) msg.target_thread_id = *owner;
     return m_queue.post_input(msg);
+}
+
+u64 User32ExtManager::mouse_message_key_flags() const {
+    const auto down = [this](u32 key) {
+        return (m_injected_keys[key].load() & 0x80u) != 0 ||
+               (m_host.get_native_key_state(key) & 0x8000) != 0;
+    };
+    u64 flags = 0;
+    if (down(0x01)) flags |= 0x0001;  // MK_LBUTTON
+    if (down(0x02)) flags |= 0x0002;  // MK_RBUTTON
+    if (down(0x10)) flags |= 0x0004;  // MK_SHIFT
+    if (down(0x11)) flags |= 0x0008;  // MK_CONTROL
+    if (down(0x04)) flags |= 0x0010;  // MK_MBUTTON
+    if (down(0x05)) flags |= 0x0020;  // MK_XBUTTON1
+    if (down(0x06)) flags |= 0x0040;  // MK_XBUTTON2
+    return flags;
 }
 
 bool User32ExtManager::inject_mouse(i32 dx, i32 dy, u32 mouse_data, u32 flags, u32 time,
@@ -106,8 +125,26 @@ bool User32ExtManager::inject_mouse(i32 dx, i32 dy, u32 mouse_data, u32 flags, u
             y = screen.top + static_cast<i32>((static_cast<i64>(dy) * height) / 65536);
             point = windowing::confine_cursor_point({x, y}, screen, clipped ? &clip : nullptr);
         } else {
+            // Relative motion is accelerated (Learn mouse_event / MOUSEINPUT):
+            // a distance above the first threshold on either axis doubles
+            // when the acceleration level is nonzero, and doubles again above
+            // the second threshold at level 2; then it is scaled by the mouse
+            // speed, where 10 leaves it unchanged. The values are the ones
+            // SPI_GETMOUSE / SPI_GETMOUSESPEED report (6, 10, 1 and 10).
+            constexpr i64 kThreshold1 = 6, kThreshold2 = 10, kAcceleration = 1, kSpeed = 10;
+            i64 mx = dx, my = dy;
+            if (kAcceleration != 0 && (std::llabs(mx) > kThreshold1 || std::llabs(my) > kThreshold1)) {
+                mx *= 2;
+                my *= 2;
+                if (kAcceleration == 2 && (std::llabs(mx) > kThreshold2 || std::llabs(my) > kThreshold2)) {
+                    mx *= 2;
+                    my *= 2;
+                }
+            }
+            mx = mx * kSpeed / 10;
+            my = my * kSpeed / 10;
             point = windowing::confine_cursor_coordinates(
-                static_cast<i64>(x) + dx, static_cast<i64>(y) + dy,
+                static_cast<i64>(x) + mx, static_cast<i64>(y) + my,
                 screen, clipped ? &clip : nullptr);
         }
         x = point.x;
@@ -121,10 +158,6 @@ bool User32ExtManager::inject_mouse(i32 dx, i32 dy, u32 mouse_data, u32 flags, u
     const u64 client = (static_cast<u64>(static_cast<u16>(y - origin.y)) << 16) |
                        static_cast<u16>(x - origin.x);
     const u64 screen_lp = (static_cast<u64>(static_cast<u16>(y)) << 16) | static_cast<u16>(x);
-    const auto key_down = [this](u32 key) {
-        return (m_injected_keys[key].load() & 0x80u) != 0 ||
-               (m_host.get_native_async_key_state(key) & 0x8000) != 0;
-    };
     const auto post = [&](u32 message, u64 wparam, u64 lparam) {
         windowing::MSG msg{};
         msg.hwnd = target;
@@ -132,7 +165,9 @@ bool User32ExtManager::inject_mouse(i32 dx, i32 dy, u32 mouse_data, u32 flags, u
         msg.wParam = wparam;
         msg.lParam = lparam;
         msg.time = time != 0 ? time : tick_count32();
+        msg.pt = {x, y};
         msg.extra_info = extra_info;
+        msg.injected = true;
         if (const auto owner = m_hwnd_mgr.owner_thread_id(target)) msg.target_thread_id = *owner;
         (void)m_queue.post_input(msg);
     };
@@ -140,17 +175,7 @@ bool User32ExtManager::inject_mouse(i32 dx, i32 dy, u32 mouse_data, u32 flags, u
     if ((flags & LEFTDOWN) != 0) set_button(0x01, true);
     if ((flags & RIGHTDOWN) != 0) set_button(0x02, true);
     if ((flags & MIDDLEDOWN) != 0) set_button(0x04, true);
-    const auto mk = [&]() {
-        u64 w = 0;
-        if (key_down(0x01)) w |= 0x0001;  // MK_LBUTTON
-        if (key_down(0x02)) w |= 0x0002;  // MK_RBUTTON
-        if (key_down(0x10)) w |= 0x0004;  // MK_SHIFT
-        if (key_down(0x11)) w |= 0x0008;  // MK_CONTROL
-        if (key_down(0x04)) w |= 0x0010;  // MK_MBUTTON
-        if (key_down(0x05)) w |= 0x0020;  // MK_XBUTTON1
-        if (key_down(0x06)) w |= 0x0040;  // MK_XBUTTON2
-        return w;
-    };
+    const auto mk = [this]() { return mouse_message_key_flags(); };
     if ((flags & MOVE) != 0) post(windowing::WM::MOUSEMOVE, mk(), client);
     if ((flags & LEFTDOWN) != 0) post(windowing::WM::LBUTTONDOWN, mk(), client);
     if ((flags & LEFTUP) != 0) { set_button(0x01, false); post(windowing::WM::LBUTTONUP, mk(), client); }
@@ -236,6 +261,21 @@ void User32ExtManager::impl_SendInput(Marshaler& m) {
     m.set_return(sent);
 }
 
+void User32ExtManager::impl_mouse_event(Marshaler& m) {
+    // VOID mouse_event(DWORD dwFlags, DWORD dx, DWORD dy, DWORD dwData,
+    // ULONG_PTR dwExtraInfo): SendInput with one MOUSEINPUT (Learn: superseded
+    // by SendInput; dx/dy are signed relative mickeys or 0..65535 absolute,
+    // dwData the wheel delta or XBUTTON mask, dwExtraInfo what
+    // GetMessageExtraInfo returns for the message). No return value and no
+    // last error, like the SendInput path it shares.
+    const u32 flags = static_cast<u32>(m.arg(0));
+    const i32 dx = static_cast<i32>(static_cast<u32>(m.arg(1)));
+    const i32 dy = static_cast<i32>(static_cast<u32>(m.arg(2)));
+    const u32 data = static_cast<u32>(m.arg(3));
+    const u64 extra = m.cpu_is_64bit() ? m.arg(4) : static_cast<u32>(m.arg(4));
+    (void)inject_mouse(dx, dy, data, flags, 0, extra);
+}
+
 void User32ExtManager::impl_keybd_event(Marshaler& m) {
     // void keybd_event(BYTE bVk, BYTE bScan, DWORD dwFlags, ULONG_PTR):
     // SendInput with one KEYBDINPUT (Learn: superseded by SendInput).
@@ -246,4 +286,4 @@ void User32ExtManager::impl_keybd_event(Marshaler& m) {
     (void)inject_keyboard(vk, scan, flags, 0, extra);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

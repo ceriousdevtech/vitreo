@@ -92,6 +92,31 @@ void MetalSubmitQueue::record_copy_buffer(void* src, void* dst, usize size,
     append_blit(std::move(op));
 }
 
+u64 MetalSubmitQueue::record_prologue_copy(void* src, void* dst, usize size,
+                                           usize src_offset, usize dst_offset) {
+    if (t_capture != nullptr || immediate_on_this_thread()) return 0;
+    auto& tiled = MetalTiled::instance();
+    if (tiled.self_aliased(src) || tiled.self_aliased(dst)) return 0;
+    Op op{};
+    op.kind = OpKind::CopyBuffer;
+    op.blit_src = src;
+    op.blit_dst = dst;
+    op.blit_size = size;
+    op.blit_src_offset = src_offset;
+    op.blit_dst_offset = dst_offset;
+    retain(op.blit_src);
+    retain(op.blit_dst);
+    note_shared_access(op);
+    std::lock_guard<std::mutex> lock(m_mu);
+    if (!m_running.load(std::memory_order_acquire)) {
+        release_op(op);
+        return 0;
+    }
+    m_prologue.push_back(std::move(op));
+    note_recorded_locked();
+    return m_submit_gen + 1;
+}
+
 void MetalSubmitQueue::record_fill_buffer(void* dst, usize offset, usize size,
                                           u8 value) {
     Op op{};
@@ -177,21 +202,28 @@ void MetalSubmitQueue::record_generate_mips(void* texture) {
     append_blit(std::move(op));
 }
 
-void MetalSubmitQueue::record_compute(CsCompute&& compute) {
+void MetalSubmitQueue::record_compute(CsCompute&& compute,
+                                      std::optional<unsigned> flat_uav_counter_span) {
     Op op{};
     op.kind = OpKind::Compute;
     op.compute = std::move(compute);
     retain(op.compute->pipeline);
-    for (void* buffer : op.compute->buffers) {
-        retain(buffer);
+    if (flat_uav_counter_span) {
+        for (unsigned k = 0; k < *flat_uav_counter_span; ++k) {
+            retain(op.compute->buffers[BACKEND_UAV_COUNTER_BUFFER_BASE + k]);
+        }
+    } else {
+        for (void* buffer : op.compute->buffers) {
+            retain(buffer);
+        }
+        for (void* texture : op.compute->textures) {
+            retain(texture);
+        }
+        for (void* sampler : op.compute->samplers) {
+            retain(sampler);
+        }
     }
-    for (void* texture : op.compute->textures) {
-        retain(texture);
-    }
-    for (void* sampler : op.compute->samplers) {
-        retain(sampler);
-    }
-    append(std::move(op));
+    append(std::move(op), flat_uav_counter_span == 0u);
 }
 
 void MetalSubmitQueue::record_signal_fence(void* event, u64 value) {
@@ -253,11 +285,27 @@ void MetalSubmitQueue::record_tiled_barrier() {
     append(std::move(op));
 }
 
-void MetalSubmitQueue::record_attachment_barrier(void* texture) {
+void MetalSubmitQueue::record_attachment_barrier(void* texture,
+                                                 bool transition) {
     Op op{};
     op.kind = OpKind::AttachmentBarrier;
     op.blit_src = texture;
+    op.fence_value = transition ? 1u : 0u;
     retain(op.blit_src);
+    append(std::move(op));
+}
+
+void MetalSubmitQueue::record_ordering_barrier(bool fragment_only) {
+    Op op{};
+    op.kind = OpKind::OrderingBarrier;
+    op.fence_value = fragment_only ? 1u : 0u;
+    append(std::move(op));
+}
+
+void MetalSubmitQueue::record_stage_barrier(u32 before, u32 after) {
+    Op op{};
+    op.kind = OpKind::StageBarrier;
+    op.fence_value = before | after << 8;
     append(std::move(op));
 }
 

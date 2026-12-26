@@ -2,7 +2,7 @@
 /// @brief OpenGL 1.1 drawing on the real Metal backend: immediate mode, glRect,
 ///        the client arrays, flat shading's provoking vertex, polygon
 ///        rasterization's pixel coverage and the batching of primitives into
-///        one render pass (Design 1, Review Focus 1).
+///        one render pass.
 ///
 /// Kept out of vitreo_winapi_tests, which does not link the Metal backend.
 /// Expected pixels come from the spec: a polygon covers the pixels whose
@@ -70,8 +70,8 @@ double edge(const std::array<double, 2>& a, const std::array<double, 2>& b, doub
 class GlDrawTest : public ::testing::TestWithParam<bool> {
 protected:
     void SetUp() override {
-        if (!graphics::MetalDevice::instance().available()) GTEST_SKIP() << "no Metal device";
-        graphics::set_active_backend_device(&graphics::MetalDevice::instance());
+        if (!::vitreo::graphics::MetalDevice::instance().available()) GTEST_SKIP() << "no Metal device";
+        ::vitreo::graphics::set_active_backend_device(&::vitreo::graphics::MetalDevice::instance());
         ASSERT_TRUE(memory_.map_region(kMem, 0x10000, MemoryProtection::ReadWrite).is_ok());
         ASSERT_TRUE(memory_.map_region(Caller::kStackBase, 0x10000, MemoryProtection::ReadWrite).is_ok());
         ASSERT_TRUE(memory_.map_region(OPENGL32_SCRATCH_BASE, OPENGL32_SCRATCH_SIZE,
@@ -89,7 +89,7 @@ protected:
                                        return true;
                                    });
         // No presentation: rendering into the drawable is all these tests read.
-        mgr_->set_swap_chain_factory([](u64, u32, u32) { return std::unique_ptr<graphics::BackendSwapChain>(); });
+        mgr_->set_swap_chain_factory([](u64, u32, u32) { return std::unique_ptr<::vitreo::graphics::BackendSwapChain>(); });
         main_ = std::make_unique<Caller>(memory_, *registry_, GetParam(), 0);
         const u64 rc = gl().create(kDc);
         ASSERT_NE(rc, 0u);
@@ -111,7 +111,7 @@ protected:
         if (main_) main_->make(0, 0);
         set_current_gl_context_for_thread(nullptr);
         GlDrawable::detach_all();
-        graphics::set_active_backend_device(nullptr);
+        ::vitreo::graphics::set_active_backend_device(nullptr);
     }
 
     Caller& gl() { return *main_; }
@@ -158,7 +158,7 @@ protected:
     std::shared_ptr<GlDrawable> drawable_;
 };
 
-// Review Focus 1: 1,000 glBegin(GL_QUADS)/glEnd pairs with unchanged state
+// 1,000 glBegin(GL_QUADS)/glEnd pairs with unchanged state
 // append to one batch: one render pass, one pipeline creation, one draw. Each
 // quad covers one pixel (centre inside); the last quad at a pixel wins.
 TEST_P(GlDrawTest, ThousandQuadsAreOneRenderPass) {
@@ -191,7 +191,7 @@ TEST_P(GlDrawTest, ThousandQuadsAreOneRenderPass) {
     }
 }
 
-// Design 1: a state change between primitives flushes the open draw into the
+// A state change between primitives flushes the open draw into the
 // same pass (it does not end the pass); a change that leaves the pipeline as it
 // was reuses the cached pipeline.
 TEST_P(GlDrawTest, StateChangesFlushIntoTheSamePass) {

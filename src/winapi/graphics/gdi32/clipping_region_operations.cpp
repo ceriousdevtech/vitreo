@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file gdi32.cpp
-/// @brief GDI32 device context stubs (WIN32-063)
+/// @file clipping_region_operations.cpp
+/// @brief DC clipping: the clip region, the meta region and their queries.
+///
+/// CreateRectRgn, SelectClipRgn / ExtSelectClipRgn, SetMetaRgn,
+/// ExcludeClipRect, IntersectClipRect, OffsetClipRgn, GetClipBox and
+/// PtVisible, over the rectangular ClipRect model, with the region
+/// complexity value each call returns.
 
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/graphics/gdi32/gdi32_internal.hpp"
 #include "winapi/common/display_device_identity.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -26,12 +31,7 @@
 #include <vector>
 #include <unistd.h>
 
-/// @file clipping_region_operations.cpp
-/// @brief Clipping Region Operations
-///
-/// Closed cut from gdi32.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 #include "random_rgn_contract.inc"
 
 // =============================================================================
@@ -103,6 +103,86 @@ Handle GdiManager::create_rect_rgn(i32 left, i32 top, i32 right, i32 bottom) {
     m_region_objects[h] = rgn;
     VITREO_TRACE("[gdi] CreateRectRgn(%d,%d,%d,%d) -> 0x%x\n",
                  left, top, right, bottom, h);
+    return h;
+}
+
+Handle GdiManager::ext_create_region(const std::array<double, 6>* xform, std::span<const u8> data,
+                                     u32& error) {
+    // HRGN ExtCreateRegion(const XFORM*, DWORD nCount, const RGNDATA*).
+    // Learn: the region in lpData transformed by lpx (NULL: identity); NULL
+    // on failure. Measured on Windows 11 (wine_staples_lib_probe
+    // extcreateregion, x86 = x64):
+    //  * NULL lpData or nCount below sizeof(RGNDATAHEADER) (32):
+    //    ERROR_INVALID_PARAMETER; rdh.dwSize != 32, or nCount too small for
+    //    rdh.nCount rectangles: NULL with the last error untouched;
+    //  * rdh.iType, rdh.nRgnSize and rdh.rcBound are not used; no coordinate
+    //    range is enforced (coord_28bit);
+    //  * each rectangle is ordered (inverted) and empty ones vanish, overlaps
+    //    merge (overlap);
+    //  * a transform that keeps rectangles axis-aligned (scale, mirror,
+    //    translate, 90-degree turns) maps their corners, each rounded half
+    //    away from zero, the offset rounded on its own (xform_dx_h*: 0.5 -> 1,
+//    -0.5 -> -1, 2.5 -> 3); any
+    //    other maps each rectangle to the polygon through its rounded
+    //    corners (xform_rot45, xform_shear); a degenerate transform yields
+    //    the empty region (xform_zero).
+    error = 0;
+    constexpr usize kHeader = 32;
+    if (data.size() < kHeader) {
+        error = error_codes::ERROR_INVALID_PARAMETER;
+        return 0;
+    }
+    const auto le32 = [&](usize off) {
+        u32 v = 0;
+        std::memcpy(&v, data.data() + off, 4);
+        return v;
+    };
+    const u32 count = le32(8);
+    if (le32(0) != kHeader || static_cast<u64>(count) * 16 > data.size() - kHeader) return 0;
+    std::array<double, 6> m = xform != nullptr ? *xform : std::array<double, 6>{1, 0, 0, 1, 0, 0};
+    const auto round_away = [](double v) { return static_cast<i32>(std::lround(v)); };
+    // The scaled coordinate and the offset are rounded separately
+    // (xform_dx_h1: -0.5 moves [0,10] to [-1,9], so 9.5 becomes 9).
+    const auto map = [&](double x, double y) {
+        return std::pair<i32, i32>{round_away(x * m[0] + y * m[2]) + round_away(m[4]),
+                                   round_away(x * m[1] + y * m[3]) + round_away(m[5])};
+    };
+    const bool axis_aligned = (m[1] == 0 && m[2] == 0) || (m[0] == 0 && m[3] == 0);
+    ClipRect shape;
+    shape.valid = true;
+    std::vector<IPoint> points;
+    std::vector<i32> counts;
+    for (u32 i = 0; i < count; ++i) {
+        const usize at = kHeader + static_cast<usize>(i) * 16;
+        i32 l = static_cast<i32>(le32(at)), t = static_cast<i32>(le32(at + 4));
+        i32 r = static_cast<i32>(le32(at + 8)), b = static_cast<i32>(le32(at + 12));
+        if (l > r) std::swap(l, r);
+        if (t > b) std::swap(t, b);
+        if (l == r || t == b) continue;
+        if (axis_aligned) {
+            auto [x0, y0] = map(l, t);
+            auto [x1, y1] = map(r, b);
+            if (x0 > x1) std::swap(x0, x1);
+            if (y0 > y1) std::swap(y0, y1);
+            if (x0 == x1 || y0 == y1) continue;
+            ClipRect part;
+            part.valid = true;
+            part.left = x0; part.top = y0; part.right = x1; part.bottom = y1;
+            shape = ClipRect::combine(shape, part, 2);
+        } else {
+            for (const auto& [x, y] : {std::pair<i32, i32>{l, t}, {r, t}, {r, b}, {l, b}}) {
+                const auto [px, py] = map(x, y);
+                points.push_back({px, py});
+            }
+            counts.push_back(4);
+        }
+    }
+    if (!axis_aligned) {
+        // WINDING: the quads share one orientation, so overlaps are a union.
+        return create_polygon_region(points, counts, 2);
+    }
+    const Handle h = create_rect_rgn(0, 0, 0, 0);
+    (void)set_region(h, shape);
     return h;
 }
 
@@ -329,4 +409,4 @@ bool GdiManager::pt_visible(Handle hdc, i32 x, i32 y) {
     return true;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::gdi32

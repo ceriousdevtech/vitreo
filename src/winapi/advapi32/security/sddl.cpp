@@ -8,7 +8,10 @@
 #include "winapi/advapi32/security/sddl.hpp"
 
 #include "winapi/advapi32/security/security.hpp"
+#include "winapi/common/guid_text.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "vitreo/case_fold.hpp"
+#include "vitreo/guid.hpp"
 
 #include <array>
 #include <atomic>
@@ -237,18 +240,14 @@ constexpr std::array<AceTypeInfo, 10> kSaclTypes{{
 // Small helpers
 // ---------------------------------------------------------------------------
 
-[[nodiscard]] char upper(char c) noexcept {
-    return (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c;
-}
-
 [[nodiscard]] bool ieq2(std::string_view s, usize at, const char* two) noexcept {
-    return at + 1 < s.size() && upper(s[at]) == two[0] && upper(s[at + 1]) == two[1];
+    return at + 1 < s.size() && ascii_upper(s[at]) == two[0] && ascii_upper(s[at + 1]) == two[1];
 }
 
 [[nodiscard]] bool starts_with_ci(std::string_view s, usize at, std::string_view word) noexcept {
     if (at + word.size() > s.size()) return false;
     for (usize i = 0; i < word.size(); ++i) {
-        if (upper(s[at + i]) != word[i]) return false;
+        if (ascii_upper(s[at + i]) != word[i]) return false;
     }
     return true;
 }
@@ -351,7 +350,7 @@ void push_u32(std::vector<u8>& v, u32 x) {
 
 [[nodiscard]] bool parse_numeric_sid(std::string_view text, std::vector<u8>& sid,
                                      bool allow_no_subauthority = false) {
-    if (text.size() < 2 || upper(text[0]) != 'S' || text[1] != '-') return false;
+    if (text.size() < 2 || ascii_upper(text[0]) != 'S' || text[1] != '-') return false;
     std::vector<std::string_view> fields;
     usize start = 2;
     while (true) {
@@ -389,7 +388,7 @@ void push_u32(std::vector<u8>& v, u32 x) {
 /// Look up a two-letter alias (case-insensitive). ERROR_SUCCESS or
 /// ERROR_INVALID_SID.
 [[nodiscard]] u32 resolve_alias(char a, char b, std::vector<u8>& sid) {
-    const char want[2] = {upper(a), upper(b)};
+    const char want[2] = {ascii_upper(a), ascii_upper(b)};
     for (const auto& e : kSidAliases) {
         if (e.alias[0] != want[0] || e.alias[1] != want[1]) continue;
         switch (e.kind) {
@@ -409,43 +408,13 @@ void push_u32(std::vector<u8>& v, u32 x) {
 // String -> descriptor
 // ---------------------------------------------------------------------------
 
-struct Guid {
-    std::array<u8, 16> bytes{};
-};
+using Guid = vitreo::Guid;
 
 [[nodiscard]] bool parse_guid36(std::string_view t, Guid& g) {
     // xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx (UuidToString format)
-    if (t.size() != 36 || t[8] != '-' || t[13] != '-' || t[18] != '-' || t[23] != '-') {
-        return false;
-    }
-    auto hexv = [](char c) -> int {
-        if (c >= '0' && c <= '9') return c - '0';
-        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-        return -1;
-    };
-    auto read = [&](usize at, usize digits, u64& out) -> bool {
-        out = 0;
-        for (usize i = 0; i < digits; ++i) {
-            const int d = hexv(t[at + i]);
-            if (d < 0) return false;
-            out = (out << 4) | static_cast<u64>(d);
-        }
-        return true;
-    };
-    u64 d1, d2, d3, d4, d5;
-    if (!read(0, 8, d1) || !read(9, 4, d2) || !read(14, 4, d3) ||
-        !read(19, 4, d4) || !read(24, 12, d5)) {
-        return false;
-    }
-    for (usize i = 0; i < 4; ++i) g.bytes[i] = static_cast<u8>(d1 >> (i * 8));
-    g.bytes[4] = static_cast<u8>(d2);
-    g.bytes[5] = static_cast<u8>(d2 >> 8);
-    g.bytes[6] = static_cast<u8>(d3);
-    g.bytes[7] = static_cast<u8>(d3 >> 8);
-    g.bytes[8] = static_cast<u8>(d4 >> 8);
-    g.bytes[9] = static_cast<u8>(d4);
-    for (usize i = 0; i < 6; ++i) g.bytes[10 + i] = static_cast<u8>(d5 >> ((5 - i) * 8));
+    const auto bytes = parse_guid_plain(t);
+    if (!bytes) return false;
+    g = guid_from_le_bytes(*bytes);
     return true;
 }
 
@@ -453,7 +422,7 @@ struct Guid {
 [[nodiscard]] u32 parse_principal(std::string_view s, usize b, usize e,
                                   std::vector<u8>& sid) {
     if (e < b + 2) return kNoneMapped;                    // "O:", "O:B", "O: "
-    if (upper(s[b]) == 'S' && s[b + 1] == '-') {
+    if (ascii_upper(s[b]) == 'S' && s[b + 1] == '-') {
         return parse_numeric_sid(s.substr(b, e - b), sid) ? kOk : kInvalidSid;
     }
     if (const u32 err = resolve_alias(s[b], s[b + 1], sid); err != kOk) return err;
@@ -622,8 +591,8 @@ struct BuiltAce {
         p = q + 1;
     }
 
-    // account_sid: text up to ')' — a ';' is part of it (probe: a space after
-    // a GUID shifts the SID field onto ";WD" -> ERROR_INVALID_SID) — except
+    // account_sid: text up to ')' -- a ';' is part of it (probe: a space after
+    // a GUID shifts the SID field onto ";WD" -> ERROR_INVALID_SID) -- except
     // where a condition or resource attribute follows.
     skip_space(s, p, end);
     const bool trailer = info->syntax == AceSyntax::Conditional ||
@@ -632,7 +601,7 @@ struct BuiltAce {
     while (sid_end < end && s[sid_end] != ')' && !(trailer && s[sid_end] == ';')) ++sid_end;
     std::vector<u8> sid;
     if (sid_end < p + 2) return kNoneMapped;
-    if (upper(s[p]) == 'S' && s[p + 1] == '-') {
+    if (ascii_upper(s[p]) == 'S' && s[p + 1] == '-') {
         if (!parse_numeric_sid(s.substr(p, sid_end - p), sid)) return kInvalidSid;
         p = sid_end;
     } else {
@@ -696,7 +665,9 @@ struct BuiltAce {
         if (guids[1]) of |= kInheritedObjectTypePresent;
         push_u32(b, of);
         for (const auto& g : guids) {
-            if (g) b.insert(b.end(), g->bytes.begin(), g->bytes.end());
+            if (!g) continue;
+            const auto bytes = guid_to_le_bytes(*g);
+            b.insert(b.end(), bytes.begin(), bytes.end());
         }
     }
     b.insert(b.end(), sid.begin(), sid.end());
@@ -854,12 +825,7 @@ u32 format_mask(std::string& out, u32 mask, bool label) {
 }
 
 void format_guid(std::string& out, std::span<const u8> g) {
-    char buf[40];
-    std::snprintf(buf, sizeof buf,
-                  "%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x",
-                  get_u32(g, 0), get_u16(g, 4), get_u16(g, 6), g[8], g[9], g[10], g[11],
-                  g[12], g[13], g[14], g[15]);
-    out += buf;
+    out += format_guid_text(g.first<16>(), GuidTextForm::PlainLower);
 }
 
 /// SECURITY_INFORMATION bit that selects a SACL ACE of `type`.
@@ -1178,7 +1144,7 @@ bool is_well_known_sid(std::span<const u8> sid, u32 type) {
 }
 
 u32 string_to_sid(std::string_view text, std::vector<u8>& sid) {
-    if (text.size() >= 2 && upper(text[0]) == 'S' && text[1] == '-') {
+    if (text.size() >= 2 && ascii_upper(text[0]) == 'S' && text[1] == '-') {
         return parse_numeric_sid(text, sid) ? kOk : kInvalidSid;
     }
     // Exactly two characters (probe: "BA " and "BAx" are ERROR_INVALID_SID).
@@ -1200,7 +1166,7 @@ u32 string_to_sd(std::string_view s, std::vector<u8>& sd_out) {
         if (seen[idx]) return kInvalidParameter;
         seen[idx] = true;
         p += 2;
-        // The component runs to the character before the next ':' — which
+        // The component runs to the character before the next ':' -- which
         // must itself be a component tag (probe "O:BA:", "...Gx:BA").
         usize end = n;
         const usize colon = s.find(':', p);

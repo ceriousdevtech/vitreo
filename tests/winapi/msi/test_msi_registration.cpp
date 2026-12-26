@@ -18,7 +18,7 @@
 #include <capsule/registry/registry.hpp>
 #include <capsule/vfs/host_filesystem.hpp>
 #include <capsule/vfs/vfs.hpp>
-#include <winapi/kernel32/locale/string_conv.hpp>
+#include <winapi/system/ntdll/nls/string_conv.hpp>
 #include <winapi/system/msi/msi_engine.hpp>
 #include <winapi/system/msi/msi_features.hpp>
 #include <winapi/system/msi/msi_register.hpp>
@@ -32,6 +32,7 @@
 #include <iterator>
 #include <map>
 #include <set>
+#include <cstring>
 #include <sstream>
 
 namespace vitreo::winapi::msi_test {
@@ -757,6 +758,37 @@ TEST_F(MsiRegistrationInstall, UninstallRemovesEverythingTheInstallRegistered) {
     }
 }
 
+
+// ARPNOMODIFY / ARPNOREMOVE shape ModifyPath and UninstallString, and no
+// DisplayIcon is written (msi_registration_arp_flags.expected, every row,
+// installed per-machine like the last row).
+TEST_F(MsiRegistrationInstall, ArpCommandLinesFollowArpNoModifyAndArpNoRemove) {
+    const std::string arp =
+        "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{EA844198-B6C8-4E38-9ABA-6BA7E226E338}";
+    int rows = 0;
+    for (const std::string& l : read_lines(kDir + "/msi_registration_arp_flags.expected")) {
+        if (l.rfind("[", 0) != 0) continue;
+        SCOPED_TRACE(l);
+        const std::string props = l.substr(1, l.find(']') - 1);
+        std::map<std::string, std::string> cmd = {{"ALLUSERS", "1"}};
+        std::istringstream words(props);
+        for (std::string w; words >> w;) cmd[w.substr(0, w.find('='))] = w.substr(w.find('=') + 1);
+        ASSERT_EQ(install(cmd), 0u);
+        for (const char* name : {"ModifyPath", "UninstallString"}) {
+            const usize at = l.find(std::string(name) + "=") + std::strlen(name) + 1;
+            std::string want = l.substr(at, l.find(' ', at + 1) - at);
+            if (want.rfind("MsiExec.exe", 0) == 0) want = l.substr(at, l.find('}', at) + 1 - at);
+            EXPECT_EQ(dump_value(capsule::HKEY_LOCAL_MACHINE, arp, name),
+                      want == "<none>" ? std::string("<no value>") : "ExpandString:" + want)
+                << name;
+        }
+        EXPECT_EQ(dump_value(capsule::HKEY_LOCAL_MACHINE, arp, "DisplayIcon"), "<no value>");
+        cmd["REMOVE"] = "ALL";
+        ASSERT_EQ(install(cmd), 0u);
+        ++rows;
+    }
+    EXPECT_EQ(rows, 6);
+}
 
 // ---- MsiShortcutProperty, run by the engine ------------------------------------------------------
 

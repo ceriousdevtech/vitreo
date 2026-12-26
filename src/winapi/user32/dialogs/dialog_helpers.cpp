@@ -6,7 +6,7 @@
 #include "winapi/user32/dialogs/dialog_internal.hpp"
 #include <array>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 GuestAddr marshal_modal_tree_notify(
     GuestMemory& memory,
@@ -48,36 +48,8 @@ GuestAddr marshal_modal_tree_notify(
     return scratch;
 }
 
-GuestAddr marshal_modal_tab_notify(
-    GuestMemory& memory, u64 marker, u32 control_id) {
-    windowing::HWND control = windowing::NULL_HWND;
-    bool selection_changing = false;
-    if (!windowing::decode_tab_notify_lparam(
-            marker, &control, &selection_changing)) {
-        return 0;
-    }
-
-    static GuestAddr scratch = 0;
-    if (scratch == 0 || !memory.is_mapped(scratch, 12)) {
-        scratch = memory.find_free_gap(
-            static_cast<GuestAddr>(0x3D001000), 4096);
-        if (scratch == 0 ||
-            memory.map_region(
-                scratch, 4096, MemoryProtection::ReadWrite).is_err()) {
-            scratch = 0;
-            return 0;
-        }
-    }
-
-    constexpr u32 tcn_sel_change = 0xFFFFFDD9u;
-    constexpr u32 tcn_sel_changing = 0xFFFFFDD8u;
-    (void)memory.write_u32(scratch + 0, static_cast<u32>(control));
-    (void)memory.write_u32(scratch + 4, control_id);
-    (void)memory.write_u32(
-        scratch + 8,
-        selection_changing ? tcn_sel_changing : tcn_sel_change);
-    return scratch;
-}
+} // namespace vitreo::winapi::user32
+namespace vitreo::winapi {
 
 std::string wstring_to_utf8(const std::wstring& ws) {
     std::string result;
@@ -102,6 +74,9 @@ std::string wstring_to_utf8(const std::wstring& ws) {
     }
     return result;
 }
+
+} // namespace vitreo::winapi
+namespace vitreo::winapi::inline user32 {
 
 bool try_parse_dialog_from_guest_memory(
     GuestMemory& memory,
@@ -131,4 +106,4 @@ bool try_parse_dialog_from_guest_memory(
     return false;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

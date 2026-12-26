@@ -6,6 +6,8 @@
 #include <cstdlib>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "core/memory/guest_memory.hpp"
 #include "runtime/execution/block_decoder.hpp"
@@ -50,7 +52,7 @@ jit::BasicBlock decode_bytes(const std::initializer_list<u8>& bytes, bool is_64b
 }  // namespace
 
 TEST(BlockDecoder64, CallRm64StopsBeforeUd2Padding) {
-    // call rax ; ud2  — MSVC/Clang pad after an indirect call site.
+    // call rax ; ud2  -- MSVC/Clang pad after an indirect call site.
     auto block = decode_bytes({0xFF, 0xD0, 0x0F, 0x0B}, true);
     ASSERT_EQ(block.instruction_count, 1u);
     ASSERT_EQ(block.byte_length, 2u);
@@ -79,6 +81,27 @@ TEST(BlockDecoder64, Ud2TerminatesBlock) {
     ASSERT_EQ(block.byte_length, 2u);
     EXPECT_TRUE(block.ends_with_branch);
     EXPECT_EQ(block.instructions[0].opcode, Opcode::UD2);
+}
+
+TEST(BlockDecoder64, GuardedCallTraceRequiresExactSkipAndLongMode) {
+    // NASM: jne fast / mov eax,47 / call $+512 / fast: ret.
+    // The second encoding branches to fast-1 inside the CALL.
+    const std::initializer_list<u8> exact{
+        0x75, 0xa, 0xb8, 0x2f, 0x0, 0x0, 0x0, 0xe8, 0xfb, 0x1, 0x0, 0x0, 0xc3};
+    const std::initializer_list<u8> partial{
+        0x75, 0x9, 0xb8, 0x2f, 0x0, 0x0, 0x0, 0xe8, 0xfb, 0x1, 0x0, 0x0, 0xc3};
+    ScopedEnvVar traces("VITREO_JIT_TRACES64", "1");
+    ScopedEnvVar enabled("VITREO_JIT_GUARDED_TERMINAL_TRACES", "1");
+    const auto block = decode_bytes(exact, true);
+    ASSERT_EQ(block.instruction_count, 4u);
+    EXPECT_EQ(block.byte_length, exact.size());
+    EXPECT_EQ(block.instructions[2].opcode, Opcode::CALL_REL32);
+    EXPECT_EQ(block.instructions[3].opcode, Opcode::RET_NEAR);
+    EXPECT_EQ(decode_bytes(partial, true).instruction_count, 3u);
+    ScopedEnvVar traces32("VITREO_JIT_TRACES", "1");
+    EXPECT_EQ(decode_bytes(exact, false).instruction_count, 3u);
+    ScopedEnvVar disabled("VITREO_JIT_GUARDED_TERMINAL_TRACES", "0");
+    EXPECT_EQ(decode_bytes(exact, true).instruction_count, 3u);
 }
 
 TEST(BlockDecoder64, GuardedTerminalTraceKeepsSkippedUd2AndTarget) {
@@ -113,10 +136,10 @@ TEST(BlockDecoder64, GuardedTerminalTraceDefaultsOnAndCanBeDisabled) {
     EXPECT_EQ(disabled_block.instructions[1].opcode, Opcode::UD2);
 }
 
-// 32-bit traces are default ON since 2026-09-06: a 32-bit block that ends at
-// its first conditional branch is two guest instructions carrying a whole
-// prologue, a lazy-flag publication and an epilogue, which measured 4.5x on
-// cmp_jcc. See trace_blocks_32's note and jit-refactor/TRACES32.md.
+// 32-bit traces are default ON: a 32-bit block that ends at its first
+// conditional branch is two guest instructions carrying a whole prologue, a
+// lazy-flag publication and an epilogue, which measured 4.5x on cmp_jcc. See
+// trace_blocks_32's note.
 //
 // The bytes are `je +2 ; ud2 ; xor eax,eax ; ret`, with the guarded-terminal
 // island explicitly off so this measures trace formation alone. The Jcc target
@@ -210,6 +233,66 @@ TEST(BlockDecoder64, GuardedTerminalTraceAtInstructionCapHasNoTargetInsn) {
     EXPECT_EQ(block.instructions[max_block_insns - 2].opcode,
               Opcode::JZ_REL8);
     EXPECT_EQ(block.instructions[max_block_insns - 1].opcode, Opcode::UD2);
+}
+
+// mov eax, 1 ; jmp +3 ; int3 x3 ; add eax, 2 ; ret
+TEST(BlockDecoder64, AShortForwardJmpStaysInTheBlockAsANop) {
+    const std::initializer_list<u8> code = {0xB8, 1, 0, 0, 0, 0xEB, 3, 0xCC, 0xCC,
+                                            0xCC, 0x83, 0xC0, 2, 0xC3};
+    auto block = decode_bytes(code, true);
+    ASSERT_EQ(block.instruction_count, 4u);
+    EXPECT_EQ(block.instructions[1].opcode, Opcode::NOP);
+    EXPECT_EQ(block.instructions[1].length, 5u);  // the JMP and what it skips
+    EXPECT_EQ(block.instructions[3].opcode, Opcode::RET_NEAR);
+    EXPECT_EQ(block.byte_length, code.size());
+    EXPECT_TRUE(block.ends_with_branch);
+    EXPECT_TRUE(block.decode_complete);
+
+    // A 32-bit block still ends at the JMP.
+    block = decode_bytes(code, false);
+    ASSERT_EQ(block.instruction_count, 2u);
+    EXPECT_EQ(block.instructions[1].opcode, Opcode::JMP_REL8);
+}
+
+TEST(BlockDecoder64, AJmpEndsTheBlockWhenItsGapDoesNotFit) {
+    const auto shape = [](std::vector<u8> code, u32 at) {
+        GuestMemory memory;
+        EXPECT_TRUE(memory.map_region(0x140001000, 0x2000,
+                                      MemoryProtection::ReadWriteExecute));
+        EXPECT_TRUE(memory.write_bytes(0x140001000 + at, code.data(), code.size()));
+        const auto block = decode_basic_block(memory, 0x140001000 + at, true);
+        return std::pair{block.instruction_count,
+                         block.instructions[block.instruction_count - 1].opcode};
+    };
+    const auto jmp32 = [](u32 gap) {
+        std::vector<u8> code = {0xE9, static_cast<u8>(gap), static_cast<u8>(gap >> 8),
+                                static_cast<u8>(gap >> 16), static_cast<u8>(gap >> 24)};
+        code.resize(code.size() + (gap < 0x1000 ? gap : 0), 0xCC);
+        code.push_back(0xC3);
+        return code;
+    };
+    // The NOP's length is a byte: 5 for the JMP and at most 250 skipped.
+    EXPECT_EQ(shape(jmp32(250), 0), (std::pair{2u, Opcode::RET_NEAR}));
+    EXPECT_EQ(shape(jmp32(251), 0), (std::pair{1u, Opcode::JMP_REL32}));
+    EXPECT_EQ(shape(jmp32(static_cast<u32>(-16)), 64), (std::pair{1u, Opcode::JMP_REL32}));
+    // The target must lie in the page the JMP was fetched from.
+    EXPECT_EQ(shape(jmp32(16), 0x1000 - 5 - 17), (std::pair{2u, Opcode::RET_NEAR}));
+    EXPECT_EQ(shape(jmp32(16), 0x1000 - 5 - 16), (std::pair{1u, Opcode::JMP_REL32}));
+    // Four JMPs, then the fifth ends the block.
+    EXPECT_EQ(shape({0xEB, 0, 0xEB, 0, 0xEB, 0, 0xEB, 0, 0xEB, 0, 0xC3}, 0),
+              (std::pair{5u, Opcode::JMP_REL8}));
+}
+
+// Image code: jnz far ahead ; add eax, 2 ; ret
+TEST(BlockDecoder64, AnImageTraceGoesPastADistantForwardJcc) {
+    const std::vector<u8> code = {0x0F, 0x85, 0, 0x10, 0, 0, 0x83, 0xC0, 2, 0xC3};
+    auto block = decode_basic_block_snapshot(code, 0x140001000, true);
+    EXPECT_EQ(block.instruction_count, 3u);
+    EXPECT_FALSE(block.traced_distant_guard);  // the tier hint is for generated code
+
+    // Backwards: the block still ends there.
+    const std::vector<u8> back = {0x0F, 0x85, 0, 0xF0, 0xFF, 0xFF, 0x83, 0xC0, 2, 0xC3};
+    EXPECT_EQ(decode_basic_block_snapshot(back, 0x140001000, true).instruction_count, 1u);
 }
 
 TEST(BlockDecoder64, Int3TerminatesBlock) {

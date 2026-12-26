@@ -32,7 +32,7 @@
 namespace vitreo::winapi::d3d11_test {
 namespace {
 
-namespace fp = graphics::frame_profile;
+namespace fp = ::vitreo::graphics::frame_profile;
 
 class D3D11FrameBench : public D3D11MetalTest {
 protected:
@@ -190,7 +190,7 @@ protected:
         {
             std::array<u32, 66> bd{};
             for (u32 t = 0; t < 8; ++t) {
-                bd[2 + t * 8 + 1] = 2;  // SrcBlend ONE
+                bd[2 + t * 8 + 1] = 2;  // SrcBlend one
                 bd[2 + t * 8 + 2] = 1;  // DestBlend ZERO
                 bd[2 + t * 8 + 3] = 1;  // ADD
                 bd[2 + t * 8 + 4] = 2;
@@ -217,20 +217,20 @@ protected:
         w32(scratch + 0x14, 36);
         w32(scratch + 0x18, mesh * 600 * 12);
         w32(scratch + 0x1C, mesh * 600 * 36);
-        context_call(18, {0, attributes_too ? 2u : 1u, scratch, scratch + 0x10,
+        context_call_async(18, {0, attributes_too ? 2u : 1u, scratch, scratch + 0x10,
                           scratch + 0x18});
-        context_call(19, {indices, 57 /* R16_UINT */, mesh * 1024u});
+        context_call_async(19, {indices, 57 /* R16_UINT */, mesh * 1024u});
     }
     void primitive_constants(u32 draw) {
         // Map(WRITE_DISCARD), the block, Unmap; bound at b1 of both stages.
-        EXPECT_EQ(context_call(14, {primitive_cb, 0, 4, 0, mapped}), d3d11::S_OK);
+        EXPECT_EQ(context_call_async(14, {primitive_cb, 0, 4, 0, mapped}), d3d11::S_OK);
         const GuestAddr data = memory.read_u64(mapped).value();
         std::array<float, 32> block{};
         for (u32 k = 0; k < 4; ++k) block[k * 4 + k] = 1.0f;
         block[16] = static_cast<float>(draw & 7) * 0.1f;
         (void)memory.write_bytes(data, reinterpret_cast<const Byte*>(block.data()),
                                  sizeof(block));
-        context_call(15, {primitive_cb, 0});
+        context_call_async(15, {primitive_cb, 0});
     }
 
     void frame() {
@@ -243,58 +243,58 @@ protected:
         w64(scratch + 0x150, 0);  // b2: the material, below
         w64(scratch + 0x158, pass_cb);
         // Prepass.
-        context_call(53, {dsv, 1 /* DEPTH */, 0, 0});
-        context_call(33, {0, 0, dsv});
-        context_call(44, {1, vp});
-        context_call(24, {4 /* TRIANGLELIST */});
-        context_call(17, {layout_depth});
-        context_call(11, {vs_depth, 0, 0});
-        context_call(9, {0, 0, 0});
-        context_call(36, {depth_state[1], 0});
-        context_call(7, {0, 2, scratch + 0x140});  // VSSetConstantBuffers b0, b1
+        context_call_async(53, {dsv, 1 /* DEPTH */, 0, 0});
+        context_call_async(33, {0, 0, dsv});
+        context_call_async(44, {1, vp});
+        context_call_async(24, {4 /* TRIANGLELIST */});
+        context_call_async(17, {layout_depth});
+        context_call_async(11, {vs_depth, 0, 0});
+        context_call_async(9, {0, 0, 0});
+        context_call_async(36, {depth_state[1], 0});
+        context_call_async(7, {0, 2, scratch + 0x140});  // VSSetConstantBuffers b0, b1
         for (u32 d = 0; d < kPrepassDraws; ++d) {
-            if (d % kPsoRun == 0) context_call(43, {raster[(d / kPsoRun) % 4]});
+            if (d % kPsoRun == 0) context_call_async(43, {raster[(d / kPsoRun) % 4]});
             primitive_constants(d);
             bind_mesh(d, false);
-            context_call(12, {kIndices, 0, 0});
+            context_call_async(12, {kIndices, 0, 0});
         }
         // Base pass: four targets, depth test only.
         for (u32 k = 0; k < 4; ++k) w64(scratch + 0x180 + k * 8, rtvs[k]);
         const std::array<float, 4> black{0, 0, 0, 0};
         (void)memory.write_bytes(scratch + 0x1C0, reinterpret_cast<const Byte*>(black.data()),
                                  sizeof(black));
-        for (u32 k = 0; k < 4; ++k) context_call(50, {rtvs[k], scratch + 0x1C0});
-        context_call(33, {4, scratch + 0x180, dsv});
-        context_call(17, {layout_base});
-        context_call(11, {vs_base, 0, 0});
-        context_call(9, {ps_base, 0, 0});
-        context_call(36, {depth_state[0], 0});
-        context_call(35, {blend, 0, 0xFFFFFFFFu});
+        for (u32 k = 0; k < 4; ++k) context_call_async(50, {rtvs[k], scratch + 0x1C0});
+        context_call_async(33, {4, scratch + 0x180, dsv});
+        context_call_async(17, {layout_base});
+        context_call_async(11, {vs_base, 0, 0});
+        context_call_async(9, {ps_base, 0, 0});
+        context_call_async(36, {depth_state[0], 0});
+        context_call_async(35, {blend, 0, 0xFFFFFFFFu});
         for (u32 k = 0; k < 4; ++k) w64(scratch + 0x200 + k * 8, samplers[k]);
-        context_call(10, {0, 4, scratch + 0x200});   // PSSetSamplers
-        context_call(26, {0, 1, scratch + 0x200});   // VSSetSamplers
+        context_call_async(10, {0, 4, scratch + 0x200});   // PSSetSamplers
+        context_call_async(26, {0, 1, scratch + 0x200});   // VSSetSamplers
         w64(scratch + 0x220, srvs[0]);
-        context_call(25, {0, 1, scratch + 0x220});   // VSSetShaderResources
+        context_call_async(25, {0, 1, scratch + 0x220});   // VSSetShaderResources
         u32 material = ~0u;
         for (u32 d = 0; d < kBaseDraws; ++d) {
-            if (d % kPsoRun == 0) context_call(43, {raster[(d / kPsoRun) % 24]});
+            if (d % kPsoRun == 0) context_call_async(43, {raster[(d / kPsoRun) % 24]});
             const u32 m = (d / 2) % kMaterials;
             if (m != material) {
                 for (u32 k = 0; k < kSrvs; ++k) {
                     w64(scratch + 0x240 + k * 8, srvs[(m * 7 + k) % kTextures]);
                 }
-                context_call(8, {0, kSrvs, scratch + 0x240});  // PSSetShaderResources
+                context_call_async(8, {0, kSrvs, scratch + 0x240});  // PSSetShaderResources
                 w64(scratch + 0x150, material_cbs[m]);
-                context_call(16, {0, 4, scratch + 0x140});     // PSSetConstantBuffers
+                context_call_async(16, {0, 4, scratch + 0x140});     // PSSetConstantBuffers
                 material = m;
             }
             primitive_constants(d);
             bind_mesh(d, true);
-            context_call(12, {kIndices, 0, 0});
+            context_call_async(12, {kIndices, 0, 0});
         }
         // Unbind the targets (as the lighting pass would) and submit.
-        context_call(33, {0, 0, 0});
-        context_call(111, {});  // Flush
+        context_call_async(33, {0, 0, 0});
+        context_call_async(111, {});  // Flush
     }
 
     GuestAddr vs_base{0}, vs_depth{0}, ps_base{0}, layout_base{0}, layout_depth{0};
@@ -317,8 +317,8 @@ TEST_F(D3D11FrameBench, GeometryPasses) {
     fp::set_enabled_for_testing(true);
     build();
     if (HasFatalFailure()) return;
-    auto& backend = graphics::MetalDevice::instance();
-    std::deque<std::shared_ptr<graphics::GpuCompletion>> in_flight;
+    auto& backend = ::vitreo::graphics::MetalDevice::instance();
+    std::deque<std::shared_ptr<::vitreo::graphics::GpuCompletion>> in_flight;
     const auto one = [&]() {
         const u64 start = fp::now_ns();
         frame();
@@ -332,20 +332,25 @@ TEST_F(D3D11FrameBench, GeometryPasses) {
         }
     };
     for (u32 i = 0; i < 30; ++i) one();
+    // The CS worker may still hold the last frames (Flush does not wait).
+    d3d11.cs_drain_for_test(context);
+    in_flight.push_back(backend.flush_completion());
     for (auto& c : in_flight) if (c) (void)c->wait();
     in_flight.clear();
     (void)fp::take();
     char reasons[4096];
     fp::format_reasons(reasons, sizeof(reasons));
-    graphics::reset_gpu_busy_for_testing();
+    ::vitreo::graphics::reset_gpu_busy_for_testing();
     const u64 start = fp::now_ns();
     for (u32 i = 0; i < frames; ++i) one();
+    d3d11.cs_drain_for_test(context);
+    in_flight.push_back(backend.flush_completion());
     for (auto& c : in_flight) if (c) (void)c->wait();
     const u64 wall = fp::now_ns() - start;
     const fp::Snapshot snap = fp::take();
     fp::format_reasons(reasons, sizeof(reasons));
-    const graphics::RecentGpuBusy busy =
-        graphics::recent_gpu_busy(graphics::gpu_busy_clock_s());
+    const ::vitreo::graphics::RecentGpuBusy busy =
+        ::vitreo::graphics::recent_gpu_busy(::vitreo::graphics::gpu_busy_clock_s());
     const double per = static_cast<double>(frames);
     const double seconds = static_cast<double>(wall) / 1e9;
     const double frames_in_window = std::min(1.0, seconds) * per / seconds;

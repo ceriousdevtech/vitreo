@@ -3,7 +3,7 @@
 #include <gtest/gtest.h>
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "windowing/cocoa/cocoa_bridge.hpp"

@@ -9,6 +9,8 @@
 #include <memory>
 #include <functional>
 #include <vector>
+#include <vitreo/winapi/hresult.hpp>
+#include "winapi/fwd.hpp"
 
 namespace vitreo { class GuestMemory; }
 namespace vitreo::graphics {
@@ -18,17 +20,14 @@ class PresentationState;
 class ISurfacePresenter;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ddraw {
 
-class Marshaler;
-
-namespace ddraw {
 constexpr u32 DD_OK = 0;
-constexpr u32 E_NOINTERFACE = 0x80004002u;
+using hresult::E_NOINTERFACE;
 // ddraw.h defines DDERR_UNSUPPORTED as E_NOTIMPL and DDERR_INVALIDPARAMS as
 // E_INVALIDARG, so these two spellings are the same HRESULT a guest sees.
-constexpr u32 E_NOTIMPL = 0x80004001u;
-constexpr u32 E_INVALIDARG = 0x80070057u;
+using hresult::E_NOTIMPL;
+using hresult::E_INVALIDARG;
 constexpr u32 DDERR_INVALIDPARAMS = E_INVALIDARG;
 constexpr u32 CLASS_E_NOAGGREGATION = 0x80040110u;
 
@@ -57,18 +56,17 @@ constexpr u32 DDSCL_FULLSCREEN = 0x00000001;
 constexpr u32 DDSCL_ALLOWREBOOT = 0x00000002;
 constexpr u32 DDSCL_NORMAL = 0x00000008;
 constexpr u32 DDSCL_EXCLUSIVE = 0x00000010;
-} // namespace ddraw
 
 class DirectDrawManager {
 public:
-    explicit DirectDrawManager(graphics::PresentationState& presentation)
+    explicit DirectDrawManager(::vitreo::graphics::PresentationState& presentation)
         : m_presentation(presentation) {}
 
     void set_memory(GuestMemory* memory, bool is_64bit = false) noexcept {
         m_memory = memory; m_is_64bit = is_64bit;
     }
     void set_thunk_registry(ThunkRegistry* registry) noexcept { m_thunks = registry; }
-    void set_surface_presenter(graphics::ISurfacePresenter* presenter) noexcept {
+    void set_surface_presenter(::vitreo::graphics::ISurfacePresenter* presenter) noexcept {
         m_surface_presenter = presenter;
     }
 
@@ -221,9 +219,9 @@ public:
     // ---- IDirectDrawClipper ----
     // A clipper is an independent COM object: DirectDrawCreateClipper builds
     // one with no owning IDirectDraw, and IDirectDraw::CreateClipper builds
-    // one already bound to that object. Either way it holds a clip region —
+    // one already bound to that object. Either way it holds a clip region --
     // an explicit RGNDATA rect list, or an HWND whose client area supplies the
-    // region — that a surface Blt intersects its destination against.
+    // region -- that a surface Blt intersects its destination against.
     [[nodiscard]] u32 direct_draw_create_clipper(u32 flags, GuestAddr output,
                                                  GuestAddr outer);
     [[nodiscard]] u32 create_clipper(GuestAddr object, u32 flags,
@@ -262,6 +260,10 @@ public:
 
     [[nodiscard]] u32 direct_draw_create(GuestAddr guid, GuestAddr output,
                                          GuestAddr outer);
+    /// DirectDrawEnumerateExA / ExW: the DirectDraw devices, to a guest
+    /// callback (ddraw_display.cpp).
+    [[nodiscard]] u32 direct_draw_enumerate_ex(GuestAddr callback, GuestAddr context,
+                                               u32 flags, bool wide, bool is_64bit);
     [[nodiscard]] u32 query_interface(GuestAddr object, GuestAddr iid,
                                       GuestAddr output);
     [[nodiscard]] u32 add_ref(GuestAddr object);
@@ -338,7 +340,7 @@ private:
     struct PaletteObject {
         u32 ref_count{1};
         u32 caps{0};
-        std::shared_ptr<graphics::IndexedColorTable> colors;
+        std::shared_ptr<::vitreo::graphics::IndexedColorTable> colors;
     };
 
     struct SurfaceObject {
@@ -357,7 +359,7 @@ private:
         /// IDirectDrawClipper attached by SetClipper (0 = none). A Blt whose
         /// destination carries one is confined to that clipper's region.
         GuestAddr clipper{0};
-        std::shared_ptr<graphics::CpuSurface> surface;
+        std::shared_ptr<::vitreo::graphics::CpuSurface> surface;
         /// Complex flipping chain links. A primary created with
         /// DDSCAPS_COMPLEX|DDSCAPS_FLIP owns a ring of back buffers;
         /// `back_buffer` is the next surface in flip order and `front_buffer`
@@ -414,8 +416,8 @@ private:
     [[nodiscard]] SurfaceObject* find_surface(GuestAddr surface);
     void present_surface(GuestAddr surface, SurfaceObject& state);
 
-    graphics::PresentationState& m_presentation;
-    graphics::ISurfacePresenter* m_surface_presenter{nullptr};
+    ::vitreo::graphics::PresentationState& m_presentation;
+    ::vitreo::graphics::ISurfacePresenter* m_surface_presenter{nullptr};
     FullscreenFn m_fullscreen_cb;
     DisplaySizeFn m_display_size_cb;
     DisplayModeFn m_display_mode_cb;
@@ -454,4 +456,4 @@ private:
 
 [[nodiscard]] DllExports create_ddraw_thunks(DirectDrawManager& manager);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ddraw

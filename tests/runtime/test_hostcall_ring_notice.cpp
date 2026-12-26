@@ -7,7 +7,7 @@
 /// thousands of times in a single guest run (a 32-bit callback taking an
 /// access violation asks for one on every fault). When capture is off the
 /// dump has nothing to print, and the notice that names the enabling
-/// environment variable used to be emitted once per request — 9,241 lines in
+/// environment variable used to be emitted once per request -- 9,241 lines in
 /// one measured Battle.net run, drowning every other diagnostic in the log.
 ///
 /// The contract this pins: the notice is printed at most once per process, no
@@ -19,7 +19,7 @@
 
 #include <gtest/gtest.h>
 #include "core/memory/guest_memory.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <unistd.h>
 

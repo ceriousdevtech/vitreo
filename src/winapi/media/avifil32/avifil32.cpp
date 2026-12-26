@@ -14,8 +14,8 @@
 
 #include "capsule/vfs/vfs.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/media/avifil32/avifil32_contract.hpp"
 #include "winapi/media/msvfw32/msvfw32.hpp"
 
@@ -24,9 +24,7 @@
 #include <cstring>
 #include <set>
 
-namespace vitreo::winapi {
-
-using namespace avifil32;
+namespace vitreo::winapi::inline avifil32 {
 
 namespace {
 
@@ -1825,4 +1823,4 @@ const std::vector<Avifil32DataExport>& avifil32_data_exports() {
     return kExports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::avifil32

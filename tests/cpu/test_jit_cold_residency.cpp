@@ -117,6 +117,9 @@ protected:
     ScopedCompileMemoIsolation m_memo;
 };
 
+/// The leased stack proof, in a process that has no stack window.
+class JitColdResidencyLeaseTest : public WithoutStackWindow<JitColdResidencyTest> {};
+
 TEST_F(JitColdResidencyTest, CounterRequestsOneRecompileThatPlacesTheStubHot) {
     ResidencyOn on(*m_jit);
     make_read_mixed_data_page();
@@ -189,6 +192,88 @@ TEST_F(JitColdResidencyTest, CounterRequestsOneRecompileThatPlacesTheStubHot) {
     EXPECT_EQ(counter_words(next).size(), 1u);
 }
 
+// div rcx with RDX != 0 takes the 128-bit dividend's deferred cold arm
+// (Intel SDM Vol. 2A, DIV: RDX:RAX / RCX -> RAX, remainder -> RDX).
+class JitColdArmCounterTest : public JitColdResidencyTest {
+protected:
+    const std::vector<u8> kDiv = {0x48, 0xF7, 0xF1};
+    void divide_wide(CompiledBlock& cb) {
+        CpuState cpu = cpu64(kData64);
+        cpu.gpr.rdx = 1;
+        cpu.gpr.rax = 5;
+        cpu.gpr.rcx = 16;
+        ASSERT_EQ(test::execute_like_dispatcher(*m_jit, cb, cpu), JitExecResult::Continue);
+        ASSERT_FALSE(cpu.pending_raise.active);
+        ASSERT_EQ(cpu.gpr.rax, 0x1000000000000000ull);
+        ASSERT_EQ(cpu.gpr.rdx, 5u);
+        ASSERT_EQ(cpu.rip, kCode64 + kDiv.size());
+    }
+};
+
+TEST_F(JitColdArmCounterTest, EveryEntryCountsAndTheThresholdRecompilesOnce) {
+    ResidencyOn on(*m_jit);
+    // A run allocated before this one: the counters must not be shared.
+    CompiledBlock other{};
+    ASSERT_NE(publish({0x48, 0xF7, 0xF3}, other), nullptr);  // div rbx
+    m_cache = std::make_unique<BlockCache>();
+    m_jit->set_block_cache(m_cache.get());
+    CompiledBlock first{};
+    BasicBlock* cached = publish(kDiv, first);
+    ASSERT_NE(cached, nullptr);
+    const std::vector<u32> sites = counter_words(first);
+    ASSERT_FALSE(sites.empty());
+    ASSERT_FALSE(counter_words(other).empty());
+    const auto total = [&] {
+        u32 n = 0;
+        for (u32 w : sites) n = std::max(n, JitCompiler::cold_counter_value_for_test(w));
+        return n;
+    };
+    for (u32 k = 1; k < kThreshold; ++k) divide_wide(first);
+    EXPECT_EQ(total(), kThreshold - 1);
+    for (u32 w : counter_words(other)) {
+        EXPECT_EQ(JitCompiler::cold_counter_value_for_test(w), 0u);
+    }
+    const auto s0 = JitCompiler::cold_residency_stats();
+    m_jit->service_cold_residency();
+    EXPECT_NE(cached->compiled_code, nullptr);
+    divide_wide(first);
+    m_jit->service_cold_residency();
+    const auto s1 = JitCompiler::cold_residency_stats();
+    EXPECT_EQ(s1.requests - s0.requests, 1u);
+    EXPECT_EQ(s1.withdrawals - s0.withdrawals, 1u);
+    EXPECT_EQ(cached->compiled_code, nullptr);
+    CompiledBlock variant = recompile(kDiv);
+    ASSERT_NE(variant.code, nullptr);
+    EXPECT_TRUE(counter_words(variant).empty());
+    divide_wide(variant);
+}
+
+// With no counter run left, a new translation must not count at all: a shared
+// stand-in counter would be written by every thread on every cold entry, for
+// requests nobody can service.
+TEST_F(JitColdArmCounterTest, FullCounterRegionLeavesNewBlocksUncounted) {
+    ResidencyOn on(*m_jit);
+    CompiledBlock counted{};
+    ASSERT_NE(publish(kDiv, counted), nullptr);
+    ASSERT_FALSE(counter_words(counted).empty());
+    JitCompileMemo::clear_compile_memo();
+    m_cache = std::make_unique<BlockCache>();
+    m_jit->set_block_cache(m_cache.get());
+
+    const auto s0 = JitCompiler::cold_residency_stats();
+    CompiledBlock uncounted{};
+    JitCompiler::set_cold_runs_full_for_test(true);
+    BasicBlock* cached = publish(kDiv, uncounted);
+    JitCompiler::set_cold_runs_full_for_test(false);
+    ASSERT_NE(cached, nullptr);
+    EXPECT_TRUE(counter_words(uncounted).empty());
+    EXPECT_EQ(JitCompiler::cold_residency_stats().counter_runs, s0.counter_runs);
+    for (u32 k = 0; k < kThreshold; ++k) divide_wide(uncounted);
+    m_jit->service_cold_residency();
+    EXPECT_EQ(JitCompiler::cold_residency_stats().requests, s0.requests);
+    EXPECT_NE(cached->compiled_code, nullptr);
+}
+
 TEST_F(JitColdResidencyTest, RecompiledStoreStillFaultsPrecisely) {
     ResidencyOn on(*m_jit);
     make_write_mixed_data_page();
@@ -239,7 +324,7 @@ TEST_F(JitColdResidencyTest, RecompiledStoreStillFaultsPrecisely) {
 // mov rax,[rsp+8]; add rax,rbx; mov rcx,[rsp+16]. The add does not change
 // RSP or memory, so one entry check still covers both loads (Intel SDM Vol.
 // 2A ADD r64,r64: flags and the destination only).
-TEST_F(JitColdResidencyTest, StackProofCoversLoadsAroundRegisterArithmetic) {
+TEST_F(JitColdResidencyLeaseTest, StackProofCoversLoadsAroundRegisterArithmetic) {
     const std::vector<u8> code = {0x48, 0x8B, 0x44, 0x24, 0x08,
                                   0x48, 0x01, 0xD8,
                                   0x48, 0x8B, 0x4C, 0x24, 0x10};
@@ -504,7 +589,7 @@ TEST_F(JitColdResidencyTest, StackPointerLoadCannotAuthorizeTheNewStack) {
     }
 }
 
-TEST_F(JitColdResidencyTest, ContendedSpanEntryPublishesItsOwnRip) {
+TEST_F(JitColdResidencyLeaseTest, ContendedSpanEntryPublishesItsOwnRip) {
     const std::vector<u8> code = {
         0x48, 0x8B, 0x44, 0x24, 0x08, // mov rax,[rsp+8]
         0x48, 0x8B, 0x19,             // mov rbx,[rcx]
@@ -519,9 +604,9 @@ TEST_F(JitColdResidencyTest, ContendedSpanEntryPublishesItsOwnRip) {
     // instruction of this block may retire when its entry proof deopts.
     cpu.rip = kCode64 - 16;
     cpu.jit_iters = 7;
-    cpu.nzcv_kind = static_cast<u8>(ir::NzcvKind::Sub);
-    cpu.nzcv_bits = (1u << 30) | (1u << 29); // CMP of equal unsigned values
-    const u32 incoming_nzcv = cpu.nzcv_bits;
+    cpu.flag_op = CpuState::FlagOp::Sub32;  // CMP of equal values
+    cpu.flag_src = 9;
+    cpu.flag_dst = 0;
     // Use the same published layout the inline lease reads, without a
     // racing writer or a test-only production entry point.
     auto* writer = reinterpret_cast<std::atomic<u32>*>(
@@ -533,8 +618,9 @@ TEST_F(JitColdResidencyTest, ContendedSpanEntryPublishesItsOwnRip) {
     EXPECT_EQ(result, JitExecResult::Unsupported);
     EXPECT_EQ(cpu.rip, kCode64);
     EXPECT_EQ(cpu.jit_iters, 0u);
-    EXPECT_EQ(cpu.nzcv_kind, static_cast<u8>(ir::NzcvKind::Sub));
-    EXPECT_EQ(cpu.nzcv_bits, incoming_nzcv);
+    EXPECT_EQ(cpu.flag_op, CpuState::FlagOp::Sub32);
+    EXPECT_EQ(cpu.flag_src, 9u);
+    EXPECT_EQ(cpu.flag_dst, 0u);
     EXPECT_FALSE(cpu.pending_raise.active);
 }
 
@@ -600,7 +686,7 @@ TEST_F(JitColdResidencyTest, StackChangingLoopRechecksTheSpan) {
     EXPECT_EQ(cpu.gpr.rsp, kData64 + 0x3FF0);
 }
 
-TEST_F(JitColdResidencyTest, RepeatedStackProofDeoptsDropTheProofOnce) {
+TEST_F(JitColdResidencyLeaseTest, RepeatedStackProofDeoptsDropTheProofOnce) {
     ResidencyOn on(*m_jit);
     // mov rax, [rsp+8] ; mov rcx, [rsp+16]
     const std::vector<u8> code = {0x48, 0x8B, 0x44, 0x24, 0x08,
@@ -649,4 +735,114 @@ TEST_F(JitColdResidencyTest, RepeatedStackProofDeoptsDropTheProofOnce) {
     }
     m_jit->service_cold_residency();
     EXPECT_EQ(JitCompiler::cold_residency_stats().withdrawals, s1.withdrawals);
+}
+
+// Tier policy by code origin: a block outside any clean loaded image (code
+// the guest generated at run time) compiles tier 0 first and pays the IR
+// after kDynamicCodeIrTierThreshold entries; a block of a clean image keeps
+// IR on its first compile; an explicit threshold applies to both.
+TEST_F(JitLinear64Test, RunTimeGeneratedCodeTiersUpAfterEntriesImageCodeDoesNot) {
+    if (std::getenv("VITREO_JIT_IR_TIER_THRESHOLD") != nullptr) {
+        GTEST_SKIP() << "an explicit threshold overrides the default policy";
+    }
+    const std::vector<u8> code = {0xB8, 0x2A, 0x00, 0x00, 0x00, 0xC3};  // mov eax,42; ret
+    ASSERT_TRUE(m_memory->write_bytes(kCode64, code.data(), code.size()));
+    BasicBlock block = build64(code);
+
+    EXPECT_EQ(m_jit->ir_tier_threshold_for(block),
+              JitCompiler::kDynamicCodeIrTierThreshold);
+
+    JitCompiler::set_ir_tier_threshold_for_test(1);
+    EXPECT_EQ(m_jit->ir_tier_threshold_for(block), 1u);
+    JitCompiler::set_ir_tier_threshold_for_test(-1);
+
+    m_memory->images().register_image(
+        GuestImageIdentity{kCode64, kCode64 + 0x4000, 0x51ull, kCode64});
+    EXPECT_EQ(m_jit->ir_tier_threshold_for(block), JitCompiler::ir_tier_threshold());
+
+    // A patched page of the image is run-time code again.
+    m_memory->images().note_modified(kCode64, 1);
+    EXPECT_EQ(m_jit->ir_tier_threshold_for(block),
+              JitCompiler::kDynamicCodeIrTierThreshold);
+}
+
+namespace {
+// AMD APM vol. 1, Conditional Jumps. The distant target is an exit.
+// Only the fall-through executes the ADD, which overwrites the CMP flags.
+void check_distant_guards(GuestMemory& memory, JitCompiler& jit, GuestAddr base, bool wide) {
+    if (std::getenv("VITREO_JIT_TRACE_SPAN") || std::getenv("VITREO_JIT_MAX_TRACE_JCCS") ||
+        std::getenv("VITREO_JIT_IR_TIER_THRESHOLD") ||
+        std::getenv(wide ? "VITREO_JIT_TRACES64" : "VITREO_JIT_TRACES")) {
+        GTEST_SKIP() << "requires the default trace and tier policy";
+    }
+    for (bool backward : {false, true}) {
+        const GuestAddr pc = base + (backward ? 0x800 : 0x400);
+        // cmp eax,0 / jne +/-512 / add ecx,1 / jmp +512 (a short forward JMP
+        // would not end the block)
+        u8 code[] = {0x83, 0xf8, 0, 0x0f, 0x85, 0, 2, 0, 0,
+                     0x83, 0xc1, 1, 0xe9, 0, 2, 0, 0};
+        if (backward) {
+            code[6] = 0xfe;
+            code[7] = code[8] = 0xff;
+        }
+        ASSERT_TRUE(memory.write_bytes(pc, code, sizeof(code)));
+        auto block = cli::decode_basic_block(memory, pc, wide);
+        ASSERT_EQ(block.instruction_count, 4u);
+        ASSERT_TRUE(block.traced_distant_guard);
+        EXPECT_TRUE(cli::decode_basic_block(memory, pc, wide).traced_distant_guard);
+        EXPECT_EQ(jit.ir_tier_threshold_for(block), JitCompiler::kDefaultIrTierThreshold);
+        JitCompiler::set_ir_tier_threshold_for_test(19);
+        EXPECT_EQ(jit.ir_tier_threshold_for(block), 19u);
+        JitCompiler::set_ir_tier_threshold_for_test(-1);
+        auto* compiled = jit.compile(block);
+        ASSERT_NE(compiled, nullptr);
+        jit.publish_compiled_block(block, *compiled);
+        for (bool taken : {false, true}) {
+            CpuState cpu;
+            if (wide) cpu.init_long_mode();
+            else cpu.init_protected_mode();
+            cpu.rip = pc;
+            cpu.gpr.set32(EAX, taken ? 1u : 0u);
+            cpu.gpr.rcx = 0x7fffffffu;
+            CpuState ref = cpu;
+            Interpreter interp(ref, memory);
+            (void)interp.run(taken ? 2 : 4);
+            ASSERT_EQ(test::execute_like_dispatcher(jit, *compiled, cpu), JitExecResult::Continue);
+            ref.materialize_lazy_flags();
+            cpu.materialize_lazy_flags();
+            EXPECT_EQ(cpu.rip, ref.rip);
+            EXPECT_EQ(cpu.gpr.rcx, ref.gpr.rcx);
+            EXPECT_EQ(cpu.flags.rflags, ref.flags.rflags);
+        }
+    }
+    // A local backedge and a guard ending exactly at a page boundary
+    // both end the block. Neither should select early IR compilation.
+    const u8 loop[] = {0x0f, 0x85, 0xfa, 0xff, 0xff, 0xff};
+    const u8 guard[] = {0x0f, 0x85, 0, 2, 0, 0};
+    const auto edge = base + 0x1000 - sizeof(guard);
+    ASSERT_TRUE(memory.write_bytes(base, loop, sizeof(loop)));
+    ASSERT_TRUE(memory.write_bytes(edge, guard, sizeof(guard)));
+    for (const auto pc : {base, edge}) {
+        const auto end = cli::decode_basic_block(memory, pc, wide);
+        EXPECT_EQ(end.instruction_count, 1u);
+        EXPECT_FALSE(end.traced_distant_guard);
+        EXPECT_EQ(jit.ir_tier_threshold_for(end), JitCompiler::kDynamicCodeIrTierThreshold);
+    }
+    // Same bytes and RIP, different memo policy. In a clean image only a
+    // 64-bit trace goes past a distant exit, and only past a forward one.
+    memory.images().register_image(GuestImageIdentity{base, base + 0x4000, 0x52ull, base});
+    EXPECT_EQ(cli::decode_basic_block(memory, base + 0x400, wide).instruction_count,
+              wide ? 4u : 2u);
+    EXPECT_EQ(cli::decode_basic_block(memory, base + 0x800, wide).instruction_count, 2u);
+    memory.images().note_modified(base + 0x400, 1);
+    EXPECT_EQ(cli::decode_basic_block(memory, base + 0x400, wide).instruction_count, 4u);
+}
+} // namespace
+
+TEST_F(JitLinearTest, DistantGuardPreservesBothExits) {
+    check_distant_guards(*m_memory, *m_jit, kCode, false);
+}
+
+TEST_F(JitLinear64Test, DistantGuardPreservesBothExits) {
+    check_distant_guards(*m_memory, *m_jit, kCode64, true);
 }

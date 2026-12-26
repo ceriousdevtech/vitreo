@@ -1,6 +1,6 @@
 #pragma once
 /// @file d3d12.hpp
-/// @brief d3d12.dll — the guest-visible Direct3D 12 COM surface.
+/// @brief d3d12.dll -- the guest-visible Direct3D 12 COM surface.
 ///
 /// D3D12 is a guest API frontend like D3D9 and D3D11: every GPU operation goes
 /// through `graphics::GraphicsBackendDevice`, whose macOS implementation is
@@ -31,19 +31,17 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
 class GuestMemory;
 }
 
 namespace vitreo::winapi {
-
-class Marshaler;
-class DxgiManager;
 class HandleTable;
-class VirtualMemoryManager;
+}
 
-namespace d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 class Frontend;
 
@@ -52,8 +50,6 @@ class Frontend;
 /// Enabled unless `VITREO_D3D12=0`. This process policy is cached on first use;
 /// it does not change adapter identity or advertised device capabilities.
 [[nodiscard]] bool d3d12_enabled();
-
-}  // namespace d3d12
 
 /// d3d12.dll.
 class D3D12Manager {
@@ -73,7 +69,7 @@ public:
     };
 
     D3D12Manager(GuestMemory& memory, bool is_64bit,
-                 graphics::GraphicsBackendDevice& backend);
+                 ::vitreo::graphics::GraphicsBackendDevice& backend);
     ~D3D12Manager();
     D3D12Manager(const D3D12Manager&) = delete;
     D3D12Manager& operator=(const D3D12Manager&) = delete;
@@ -160,7 +156,7 @@ public:
     void release_swap_chain_reference(GuestAddr address);
     [[nodiscard]] bool bind_composition_swap_chain(
         GuestAddr address, GuestAddr hwnd,
-        const graphics::BackendCompositionLayerDesc& layer);
+        const ::vitreo::graphics::BackendCompositionLayerDesc& layer);
 
     // -- Exported entry points ------------------------------------------------
     void impl_D3D12CreateDevice(Marshaler& m);
@@ -184,6 +180,12 @@ public:
 
     /// Slot @p slot of interface table @p table (d3d12::INTERFACE_TABLES).
     void impl_Method(Marshaler& m, usize table, usize slot);
+    /// ID3D12GraphicsCommandList slot @p slot (Close onward) through
+    /// Frontend::command_list_entry (VITREO_D3D12_CMDLIST_FAST_ENTRY).
+    void impl_CommandListEntry(Marshaler& m, usize slot);
+    /// ID3D12Device slot @p slot (an in-chain one) through
+    /// Frontend::device_entry.
+    void impl_DeviceEntry(Marshaler& m, usize slot);
 
     // d3d12_root_signature.cpp
     void impl_BlobMethod(Marshaler& m, usize slot);
@@ -198,8 +200,6 @@ public:
     [[nodiscard]] d3d12::Frontend& frontend() noexcept { return *m_frontend; }
 
 private:
-    using GuidBytes = std::array<u8, 16>;
-
     // -- d3d12_root_signature.cpp ---------------------------------------------
     //
     // ID3DBlob and the root-signature deserializers keep their own small
@@ -240,7 +240,7 @@ private:
     /// (a pointer to the member, read after ensure_storage assigns it).
     [[nodiscard]] GuestAddr allocate_object(GuestAddr D3D12Manager::* vtable);
     void free_object(GuestAddr address);
-    [[nodiscard]] bool read_guid(GuestAddr address, GuidBytes& out) const;
+    [[nodiscard]] bool read_guid(GuestAddr address, Guid& out) const;
     [[nodiscard]] bool write_pointer(GuestAddr address, GuestAddr value);
 
     std::unique_ptr<d3d12::Frontend> m_frontend;
@@ -278,4 +278,4 @@ void append_d3d12_root_signature_thunks(DllExports& exports,
                                                    usize slot);
 [[nodiscard]] std::string d3d12_device_method_export_name(usize slot);
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d12

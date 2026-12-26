@@ -4,18 +4,16 @@
 
 #include <vitreo/common.hpp>
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
-class GdiManager;
+namespace vitreo::winapi::inline msimg32 {
 
 class Msimg32Manager {
 public:
     Msimg32Manager() = default;
 
     /// The blend/blit operations need DC and bitmap internals, which live in
-    /// GdiManager. Without it they cannot touch pixels and must fail honestly
+    /// GdiManager. Without it they cannot touch pixels and must fail
     /// rather than report a blend that never happened.
     void set_gdi_manager(GdiManager* gdi) noexcept { m_gdi = gdi; }
 
@@ -29,4 +27,4 @@ private:
 
 DllExports create_msimg32_thunks(Msimg32Manager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msimg32

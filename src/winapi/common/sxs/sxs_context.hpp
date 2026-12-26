@@ -7,13 +7,13 @@
 /// Assemblies", "Activation Contexts", "Dynamic-link library redirection".
 ///
 /// The store layout follows what Windows Installer measurably produces for a
-/// global Win32 assembly (.docs/contracts/msi/registration.md "Assemblies"):
+/// global Win32 assembly:
 /// %WINDIR%\WinSxS\Fusion\<arch>_<name>_<token>_<language|none>_<hash>\
 /// <major.minor>\<version>\, holding the assembly's files and its manifest
 /// renamed <arch>_<name>_<token>_<version>_<language|none>_<hash>.manifest.
 /// Microsoft does not document the hashes; Vitreo keeps the visible shape and
-/// uses its own deterministic hash (.docs/contracts/sxs.md). No Windows API
-/// takes or returns these names.
+/// uses its own deterministic hash. No Windows API takes or returns these
+/// names.
 
 #pragma once
 
@@ -23,6 +23,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace vitreo::capsule { class Vfs; }
@@ -89,7 +90,20 @@ struct ResolvedAssembly {
     /// modules (no file on disk): its names appear in the context's
     /// sections, but the loader is not redirected to a path for them.
     bool builtin = false;
+    /// Window classes the assembly's files register (windowClass elements),
+    /// in manifest order.
+    std::vector<std::string> window_classes;
+    /// The file that registers them.
+    std::string window_class_file;
+    /// FILETIME of the manifest file, 0 when it is not a file on disk.
+    u64 manifest_last_write = 0;
 };
+
+/// The operating-system assembly Vitreo provides for @p name at
+/// @p major.@p minor (and its language resources assembly, when it has one),
+/// as build_context adds them; empty when Vitreo provides none.
+[[nodiscard]] std::vector<ResolvedAssembly> os_assembly(std::string_view name, u16 major, u16 minor,
+                                                        const std::string& architecture);
 
 /// Microsoft's publicKeyToken for the assemblies Windows itself ships.
 inline constexpr std::string_view kWindowsPublicKeyToken = "6595b64144ccf1df";

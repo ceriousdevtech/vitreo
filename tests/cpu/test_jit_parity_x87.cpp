@@ -53,7 +53,7 @@ void expect_branch_matches_seq(GuestMemory& mem,
 }  // namespace
 
 // The Jcc consumer of the same contract, and the shape that actually shipped:
-// The Sims 3 emits `CMP EDI,4 ; FSTP dword [ESI+0x5C] ; JL` at TS3+0xc3dd59.
+// Compilers emit `CMP EDI,4 ; FSTP dword [ESI+0x5C] ; JL`.
 // A Jcc fuses off live NZCV, so an x87 store that writes NZCV without telling
 // the compiler sends the branch the wrong way -- there, into an unrolled loop
 // with a negative trip count that read floats as pointers.
@@ -154,7 +154,7 @@ TEST_F(JitParityTest, CmpThenX87StoreThenReadsFlags) {
 // FCOM/FCOMP with a memory operand converts ST(0) to binary64 for a native
 // FCMP and bails to the helper when the exponent will not fit -- subnormal,
 // Inf, NaN, or an extended-precision magnitude. That bail-out passes the
-// operand address in REG_CALL_TMP, so the address has to be computed BEFORE
+// operand address in REG_CALL_TMP, so the address has to be computed before
 // the conversion; computing it inside the per-opcode arm left the slow exit
 // handing the helper a stale register and reading a wild address. Load an
 // 80-bit value whose exponent is far outside binary64's range so the slow
@@ -307,7 +307,7 @@ TEST_F(JitParityTest, FstM32InfUsesHelperParity) {
 }
 
 TEST_F(JitParityTest, FstpM32PopsAndStores) {
-    // fstp dword [ebx] — compare store bits and x87 TOP/tag with interpreter.
+    // fstp dword [ebx] -- compare store bits and x87 TOP/tag with interpreter.
     ASSERT_TRUE(m_memory->write_u32(0x2000, 0).is_ok());
     const u8 code[] = {0xD9, 0x1B}; // FSTP m32 [EBX]
     ASSERT_TRUE(m_memory->write_bytes(0x1000, code, sizeof(code)));
@@ -400,7 +400,7 @@ TEST_F(JitParityTest, FstM64InfUsesHelperParity) {
 }
 
 TEST_F(JitParityTest, FstpM64PopsAndStores) {
-    // fstp qword [ebx] — compare store bits and x87 TOP/tag with interpreter.
+    // fstp qword [ebx] -- compare store bits and x87 TOP/tag with interpreter.
     ASSERT_TRUE(m_memory->write_u64(0x2000, 0).is_ok());
     const u8 code[] = {0xDD, 0x1B}; // FSTP m64 [EBX]
     ASSERT_TRUE(m_memory->write_bytes(0x1000, code, sizeof(code)));

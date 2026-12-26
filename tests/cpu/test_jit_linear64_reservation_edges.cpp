@@ -397,14 +397,14 @@ TEST_F(JitLinear64Test, WrappingStoreUsesCheckedHelperWithoutAliasing) {
     EXPECT_EQ(cpu.pending_raise.args[1], wrapping);
 }
 
-// Spotify 1.3.6's CEF renderer (2026-10-22) died on a ud2 that only an ADD
-// leaving ZF=1 reaches. Its block, libcef RVA 0x3b42c79, erases a vector
-// element and returns: `add qword [rdi+0x880], -8; je ud2` with a nonzero
-// sum -- a pointer above the linear window -- mid-block. ADD sets ZF exactly
-// when the result is zero (Intel SDM Vol. 2A, ADD), so JE falls through,
-// TEST RSI,RSI (nonzero) does too, and the block leaves by its JMP with the
-// three registers popped. The bytes are the renderer's own; the window's
-// inside, where the store needs no helper, is the control.
+// Spotify 1.3.6's CEF renderer died on a ud2 that only an ADD leaving ZF=1
+// reaches. Its block, libcef RVA 0x3b42c79, erases a vector element and
+// returns: `add qword [rdi+0x880], -8; je ud2` with a nonzero sum -- a
+// pointer above the linear window -- mid-block. ADD sets ZF exactly when the
+// result is zero (Intel SDM Vol. 2A, ADD), so JE falls through, TEST RSI,RSI
+// (nonzero) does too, and the block leaves by its JMP with the three
+// registers popped. The bytes are the renderer's own; the window's inside,
+// where the store needs no helper, is the control.
 //
 // The ADD publishes its flags lazily for the JE, then stores its sum. Above
 // the window that store runs through the shared helper, and when the

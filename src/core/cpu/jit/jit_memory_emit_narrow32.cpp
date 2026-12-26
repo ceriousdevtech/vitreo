@@ -131,7 +131,7 @@ void JitCompiler::emit_guest_load8(u8 dst_arm_reg, u8 addr_arm_reg) {
         emit(arm64::mov_w(dst_arm_reg, 0));
     }
     if (tso_ordered()) {
-        emit(0xD5033BBFu);  // DMB ISH — helper acquire (fast path is LDAPR)
+        emit(0xD5033BBFu);  // DMB ISH -- helper acquire (fast path is LDAPR)
     }
 
     u32 done_idx = static_cast<u32>(m_code_buf.size());
@@ -232,7 +232,7 @@ void JitCompiler::emit_guest_store8(u8 src_arm_reg, u8 addr_arm_reg) {
     u32 slow_idx = static_cast<u32>(m_code_buf.size());
     emit_publish_rip_for_raising_helper(3);  // X3: dead on the miss path
     if (tso_ordered()) {
-        emit(0xD5033BBFu);  // DMB ISH — helper release (fast path is STLR)
+        emit(0xD5033BBFu);  // DMB ISH -- helper release (fast path is STLR)
     }
     emit(arm64::mov_x(0, REG_JIT_CTX));
     emit(arm64::mov_w(1, 9));
@@ -346,7 +346,7 @@ void JitCompiler::emit_guest_load16(u8 dst_arm_reg, u8 addr_arm_reg) {
         emit(arm64::mov_w(dst_arm_reg, 0));
     }
     if (tso_ordered()) {
-        emit(0xD5033BBFu);  // DMB ISH — helper acquire (fast path is LDAPR)
+        emit(0xD5033BBFu);  // DMB ISH -- helper acquire (fast path is LDAPR)
     }
 
     u32 done_idx = static_cast<u32>(m_code_buf.size());
@@ -452,7 +452,7 @@ void JitCompiler::emit_guest_store16(u8 src_arm_reg, u8 addr_arm_reg) {
     u32 slow_idx = static_cast<u32>(m_code_buf.size());
     emit_publish_rip_for_raising_helper(3);  // X3: dead on the miss path
     if (tso_ordered()) {
-        emit(0xD5033BBFu);  // DMB ISH — helper release (fast path is STLR)
+        emit(0xD5033BBFu);  // DMB ISH -- helper release (fast path is STLR)
     }
     emit(arm64::mov_x(0, REG_JIT_CTX));
     emit(arm64::mov_w(1, 9));

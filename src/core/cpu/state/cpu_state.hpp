@@ -27,11 +27,10 @@ struct CpuState {
     Flags flags;            // RFLAGS
     // ---- Lazy flag evaluation for the JIT (cpu-040-jit-dbt) ----
     //
-    // THIS BLOCK'S PLACEMENT AND ORDER ARE LOAD-BEARING, and the reason is
+    // This block's placement and order matter, and the reason is
     // measured. Publishing a lazy-flag record is what a block boundary costs:
     // an unsound probe that omits every live-out record measures -32% on
-    // sc_blocksize bsz1, and a redundant-store probe on the publication
-    // (jit-refactor/FLAG-PUBLICATION.md §3) priced ONE store at ~9.9% of bsz1.
+    // sc_blocksize bsz1, and a redundant-store probe on the publication priced one store at ~9.9% of bsz1.
     // The cost is the stores, not the instructions -- so the emitter writes
     // the record in two stores rather than four, and that requires exactly
     // three things this layout provides and the static_asserts below pin:
@@ -39,19 +38,23 @@ struct CpuState {
     //   * `flag_op`, `cf_overlay`, `of_overlay` and a dead pad byte are four
     //     contiguous 4-ALIGNED bytes, so one STR Wd publishes the op and
     //     clears both overlays together.
-    //   * `flag_src` and `flag_dst` are adjacent 8-aligned u64s WITHIN STP'S
+    //   * `flag_dst` and `flag_src` are adjacent 8-aligned u64s WITHIN STP'S
     //     REACH of the CpuState base. STP scales a signed 7-bit immediate by
     //     8, so the pair must sit below offset 504 -- which is why this block
     //     is here, ahead of fpu/sse/avx, rather than after them where it used
     //     to be at offset 1048 and out of range.
-    //   * `flag_src` is also 16-aligned so a 32-bit publisher can STR Q the
+    //   * `flag_dst` is also 16-aligned so a 32-bit publisher can STR Q the
     //     pair after packing through a vector scratch (no second GPR).
+    //   * the word and `flag_dst` are adjacent u64s as well. AND/OR/XOR/TEST
+    //     clear CF and OF and take ZF, SF and PF from the result alone, so
+    //     nothing reads such a record's `flag_src`: one STP of {word, result}
+    //     publishes it whole.
     //
     // Anything inserted above this block eats that headroom.
     using FlagOp = FlagState::FlagOp;
     /// Dead. First so that the word starts here and `cf_overlay` keeps the
     /// 2-alignment `emit_clear_cf_overlay`'s paired STRH needs. Never read.
-    u8 flag_word_pad{0};
+    alignas(8) u8 flag_word_pad{0};
     FlagOp flag_op{FlagOp::None};
     /// 0 = CF comes from FlagOp / rflags; 1 = CF forced 0; 2 = CF forced 1.
     /// Partial-flag writers (CLC/STC/CMC/BT/ROR) set this so a pending ALU
@@ -59,19 +62,15 @@ struct CpuState {
     u8 cf_overlay{0};
     /// Same encoding as `cf_overlay`, for OF. ROR/ROL count==1 write this.
     u8 of_overlay{0};
-    u64 flag_src{0};            // Source operand (b for add/sub)
+    /// The rest of the u64 a logic record's STP writes over the word. Never read.
+    u32 flag_word_pad_hi{0};
     u64 flag_dst{0};            // Result value
-    /// JIT-only: nonzero when ARM NZCV still matches a fusable flag writer
-    /// (Sub/And/Add/IncDec). Jcc-first blocks can then B.cond instead of
-    /// calling jit_cond_*. Cleared by materialize_lazy_flags and by any
-    /// epilogue that does not persist nzcv_bits.
-    ///
-    /// Deliberately NOT in the word above: publishing a record would then
-    /// clear it as a side effect of the single store, silently disabling the
-    /// carried-NZCV fast path at every publication.
+    u64 flag_src{0};            // Source operand (b for add/sub); unspecified for logic
+    /// Host NZCV beside the record, for a consumer in another block. Nothing
+    /// translated writes either one: flags cross a block boundary only in the
+    /// record above, which costs one store fewer at every exit than keeping a
+    /// kind byte true. Both stay 0.
     u8 nzcv_kind{0};
-    /// ARM NZCV (MRS) saved on a linked-tail miss so execute() can MSR
-    /// before the next block. Valid only when nzcv_kind != 0.
     u32 nzcv_bits{0};
 
     static_assert(sizeof(FlagOp) == 1);
@@ -87,8 +86,21 @@ struct CpuState {
 
     u32 jit_iters{0};           // TODO: Move to JitContext
 
-    // Type aliases — canonical definitions live in ExceptionState (exception_state.hpp)
+    // Type aliases -- canonical definitions live in ExceptionState (exception_state.hpp)
     using PendingRaiseException = ExceptionState::PendingRaise;
+    /// PendingRaiseException::code of a request that is not an exception: a
+    /// store helper found its target inside the code being executed, wrote
+    /// nothing, and asks for the instruction to be run by the interpreter
+    /// (JitCompiler::execute consumes it; the run loops never see it).
+    static constexpr u32 kPendingReinterpretInstruction = 0x00564954u;
+    /// PendingRaiseException::code of a request that is not an exception: an
+    /// instruction the JIT delegated to the interpreter COMPLETED, and its
+    /// store retired translated code -- possibly the rest of the running
+    /// block. Intel SDM Vol. 3A 11.6 "Self-Modifying Code": the new bytes
+    /// execute. The block leaves through its raise exit with RIP already at
+    /// the next instruction; JitCompiler::execute clears the request and
+    /// dispatch decodes fresh bytes. The run loops never see it.
+    static constexpr u32 kPendingResumeAfterCodeWrite = 0x00564357u;
     using PendingUnwind = ExceptionState::PendingUnwind;
 
     PendingRaiseException pending_raise;
@@ -126,7 +138,7 @@ struct CpuState {
           xcr0(0x7), // x87 | SSE | AVX (Intel SDM Vol. 1 XCR0)
           rip(0), mode(CpuMode::Long),
           flag_op(FlagOp::None), cf_overlay(0), of_overlay(0),
-          nzcv_kind(0), flag_src(0), flag_dst(0), nzcv_bits(0) {}
+          flag_dst(0), flag_src(0), nzcv_kind(0), nzcv_bits(0) {}
     
     // Mode checks
     [[nodiscard]] bool is_real_mode() const noexcept { 
@@ -232,6 +244,22 @@ struct CpuState {
     void write_of_only(bool v) noexcept {
         of_overlay = v ? 2 : 1;
         flags.set_of(v);
+    }
+
+    /// Drop the CF/OF overlays when no lazy flag state is pending.
+    ///
+    /// An overlay exists to outrank a pending FlagOp (or saved NZCV); the
+    /// partial writers store the same bit into RFLAGS as well. With nothing
+    /// pending, RFLAGS alone is authoritative and the overlay is a second
+    /// copy -- one that a writer storing straight into RFLAGS (the shifts,
+    /// SHLD/SHRD, MUL/IMUL, BSF/BSR, CMPXCHG, XADD, CMPS/SCAS, ...) does not
+    /// update, so it would keep answering the older instruction's carry.
+    /// The interpreter calls this before every instruction.
+    void retire_settled_flag_overlays() noexcept {
+        if (flag_op == FlagOp::None && nzcv_kind == 0) {
+            cf_overlay = 0;
+            of_overlay = 0;
+        }
     }
 
     /// Full-flag writers (and explicit `None` commits) own CF/OF. Clear
@@ -497,7 +525,7 @@ struct CpuState {
     /// does not determine that condition and the caller must materialize.
     /// The lazy state is left intact either way.
     ///
-    /// When `flag_op == None`, rflags is already authoritative — answer from
+    /// When `flag_op == None`, rflags is already authoritative -- answer from
     /// it directly so `jit_cond_*` does not call `materialize_lazy_flags`
     /// (even the None early-out) on every settled Jcc/SETcc/CMOVcc.
     [[nodiscard]] int try_lazy_condition(u8 cc) const noexcept {
@@ -675,8 +703,7 @@ struct CpuState {
             if (cnt != 0) {
                 flags.update_zsp(result);
                 flags.set_cf((original >> (cnt - 1u)) & 1u);
-                flags.set_of(cnt == 1u ? ((original >> 31) & 1u) != 0
-                                       : false);
+                flags.set_of(((original >> 31) & 1u) != 0);
                 flags.set_af(false);
             }
             finish();
@@ -689,10 +716,7 @@ struct CpuState {
             if (cnt != 0) {
                 flags.update_zsp(result);
                 flags.set_cf((original >> (32u - cnt)) & 1u);
-                if (cnt == 1u)
-                    flags.set_of(((result >> 31) ^ (original >> 31)) != 0);
-                else
-                    flags.set_of(false);
+                flags.set_of((((original >> 31) ^ (original >> 30)) & 1u) != 0);
                 flags.set_af(false);
             }
             finish();

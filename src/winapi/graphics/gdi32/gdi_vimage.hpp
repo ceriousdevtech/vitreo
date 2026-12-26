@@ -1,6 +1,6 @@
 #pragma once
 /// @file gdi_vimage.hpp
-/// @brief WS7: the GDI raster work Accelerate/vImage can do bit-exactly.
+/// @brief the GDI raster work Accelerate/vImage can do bit-exactly.
 ///
 /// GDI keeps every surface as RGBA8 (SoftBitmap). The software loops in
 /// bitmap_codec.cpp and raster_ops.cpp are the contract; this unit only

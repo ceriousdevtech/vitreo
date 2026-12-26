@@ -3,11 +3,17 @@
 /// @file ws2_32.hpp
 /// @brief ws2_32.dll API stubs (Winsock 2)
 
+#include "platform/host_computer_name.hpp"
+#include "winapi/system/ntdll/io/thread_io_pending.hpp"
 #include <vitreo/common.hpp>
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/common/reaped_workers.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/networking/ws2_32/ws2_addrinfoex.hpp"
+#include "winapi/networking/ws2_32/ws2_datagram_errors.hpp"
+#include "winapi/networking/ws2_32/ws2_reactor.hpp"
+#include "winapi/networking/ws2_32/ws2_connect_fallback.hpp"
+#include "winapi/networking/ws2_32/ws2_socket_waiters.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 
 #include <array>
 #include <atomic>
@@ -15,6 +21,7 @@
 #include <cstddef>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -23,22 +30,19 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
 class GuestMemory;
 }
 
-namespace vitreo::winapi {
-
-class Marshaler;
-class HeapManager;
-class FileManager;
+namespace vitreo::winapi::inline ws2_32 {
 
 // =============================================================================
 // Ws2Manager
 // =============================================================================
 
-/// Thread-local WSA error code — matches Windows per-thread semantics.
+/// Thread-local WSA error code -- matches Windows per-thread semantics.
 /// Shares the kernel32 LastErrorValue slot (ws2_core_probe
 /// SetLastError_then_WSAGetLastError / WSASetLastError_then_GetLastError).
 inline thread_local u32 g_wsa_last_error = 0;
@@ -46,7 +50,7 @@ inline thread_local u32 g_wsa_last_error = 0;
 /// Scratch buffer constants for DNS resolution results.
 /// gethostbyname uses a bump+reset arena (Windows invalidates hostent* on the
 /// next hostent call). getaddrinfo uses a durable sub-arena that survives until
-/// freeaddrinfo — resetting shared scratch between calls was wiping live
+/// freeaddrinfo -- resetting shared scratch between calls was wiping live
 /// ADDRINFOA chains and blocking a later lookup after the first name
 /// resolved.
 static constexpr GuestAddr WS2_SCRATCH_BASE = 0x5E000000;
@@ -56,6 +60,21 @@ static constexpr GuestAddr WS2_ADDRINFO_BASE =
     WS2_SCRATCH_BASE + WS2_HOSTENT_SCRATCH_SIZE;
 static constexpr u32 WS2_ADDRINFO_SIZE =
     WS2_SCRATCH_SIZE - WS2_HOSTENT_SCRATCH_SIZE;
+
+/// An overlapped receive that went pending (begin_overlapped_recv.cpp).
+struct PendingRecvRequest;
+[[nodiscard]] GuestAddr pending_recv_overlapped(const PendingRecvRequest& request);
+/// An overlapped send or ConnectEx that went pending (begin_overlapped_send.cpp).
+struct PendingWriteRequest;
+[[nodiscard]] GuestAddr pending_write_overlapped(const PendingWriteRequest& request);
+/// An AcceptEx that went pending (ws2_32_protocol.cpp).
+struct PendingAcceptRequest;
+/// Close the connection a dropped AcceptEx accepted but never handed over.
+void release_pending_accept(PendingAcceptRequest& request);
+
+/// Completions the socket reactor served under m_overlapped_socket_io_mutex,
+/// delivered in serve order once it is released.
+using SocketIoCompletions = std::vector<std::function<void()>>;
 
 class Ws2Manager {
 public:
@@ -86,6 +105,17 @@ public:
     /// Set thunk registry for extension function lookups
     void set_thunk_registry(ThunkRegistry* registry) { m_thunk_registry = registry; }
 
+    /// GetAddrInfoEx requests in flight.
+    [[nodiscard]] AddrInfoLookups& addrinfo_lookups() noexcept { return m_addrinfo_lookups; }
+    /// Calls a LPLOOKUPSERVICE_COMPLETION_ROUTINE(error, 0, overlapped): on the
+    /// calling guest thread when @p here, else on a guest thread of its own.
+    using LookupRoutineRunner = std::function<void(
+        GuestAddr routine, u32 error, GuestAddr overlapped, bool is_64bit, bool here)>;
+    void set_lookup_routine_runner(LookupRoutineRunner runner) {
+        m_lookup_routine = std::move(runner);
+    }
+    [[nodiscard]] bool has_lookup_routine() const noexcept { return bool(m_lookup_routine); }
+
     /// Guest memory for overlapped WSARecv buffer / OVERLAPPED writes.
     void set_memory(GuestMemory* memory) { m_memory = memory; }
     [[nodiscard]] GuestMemory* guest_memory() const noexcept { return m_memory; }
@@ -95,6 +125,12 @@ public:
         m_overlapped_completion = std::move(callback);
     }
     void clear_overlapped_completion_callback() { m_overlapped_completion = {}; }
+    /// Whether a SOCKET is associated with an I/O completion port. Such a
+    /// socket's requests are thread-agnostic: GetThreadIOPendingFlag does not
+    /// count them (thread_io_pending_probe "socket-recv-iocp-pending").
+    void set_completion_port_probe(std::function<bool(u32 guest_socket)> probe) {
+        m_completion_port_probe = std::move(probe);
+    }
     void set_wsa_completion_routine_queue(WsaCompletionRoutineQueue callback) {
         m_wsa_completion_queue = std::move(callback);
     }
@@ -157,7 +193,8 @@ public:
         m_host_name_provider = std::move(provider);
     }
     [[nodiscard]] std::string host_name() const {
-        return m_host_name_provider ? m_host_name_provider() : std::string("VITREO");
+        return m_host_name_provider ? m_host_name_provider()
+                                    : platform::host_computer_name().dns_host;
     }
 
     /// Set sync manager for WSA event functions
@@ -170,7 +207,8 @@ public:
         return m_file_manager;
     }
 
-    /// Cancel and join overlapped socket I/O workers (process teardown).
+    /// Stop the socket reactor and drop every pending overlapped socket
+    /// operation without completing it (process teardown).
     void shutdown_overlapped_socket_io();
 
     /// Overlapped WSARecv: probe/wait, fill guest buffers, post IOCP via callback.
@@ -178,7 +216,8 @@ public:
     /// SOCKET_ERROR + WSA_IO_PENDING). Returns false when the call failed
     /// immediately (WSA last error already set).
     /// Overlapped WSASend that could not complete immediately: keep the
-    /// remaining bytes, return WSA_IO_PENDING, and finish them on a worker.
+    /// remaining bytes, return WSA_IO_PENDING, and queue them for the socket
+    /// reactor, which sends each socket's queued sends in issue order.
     /// Returns true when accepted as pending (caller returns SOCKET_ERROR +
     /// WSA_IO_PENDING); false when the send failed outright (last error set).
     [[nodiscard]] bool begin_overlapped_send(
@@ -186,6 +225,18 @@ public:
         u32 already_sent, int send_flags, GuestAddr overlapped, bool is_64bit,
         GuestAddr bytes_sent_ptr, Marshaler& m,
         GuestAddr completion_routine = 0, u32 issuing_tid = 0);
+    /// True while an overlapped send queued on @p guest_socket still has
+    /// bytes to put on the stream: a later send must queue behind it.
+    [[nodiscard]] bool stream_sends_queued(u32 guest_socket);
+    /// ConnectEx that went pending: queue it for the socket reactor, which
+    /// completes the connect on writability (then SO_ERROR) and sends
+    /// @p initial_data. @p connecting is false when the connect already
+    /// succeeded and only the data is left. False (last error set) when the
+    /// reactor cannot run.
+    [[nodiscard]] bool begin_overlapped_connect(
+        u32 guest_socket, int native_fd, GuestAddr overlapped, bool is_64bit,
+        GuestMemory* memory, GuestAddr bytes_sent_ptr, bool connecting,
+        std::vector<Byte> initial_data);
 
     [[nodiscard]] bool begin_overlapped_recv(
         u32 guest_socket, int native_fd,
@@ -197,6 +248,13 @@ public:
         GuestAddr control_len_ptr = 0, GuestAddr msg_flags_ptr = 0,
         GuestAddr completion_routine = 0, u32 issuing_tid = 0,
         bool* completed_immediately = nullptr, bool write_pending_status = true);
+
+    /// Block until @p still_pending returns false, re-evaluating it after
+    /// every overlapped socket completion this manager delivers.
+    void wait_overlapped_completion(const std::function<bool()>& still_pending) const;
+    /// Wait without a timeout on an OVERLAPPED's hEvent. False when the
+    /// handle cannot be waited on.
+    [[nodiscard]] bool wait_overlapped_event(Handle event) const;
 
     /// NT delivery for a socket request issued through NtDeviceIoControlFile:
     /// (socket, ApcContext, Event, ApcRoutine, IoStatusBlock, issuing thread,
@@ -232,7 +290,30 @@ public:
         u32 recorded = 0;
         u32 disabled = 0;              // recorded since last re-enabled
         std::array<u32, 10> errors{};  // iErrorCode[FD_*_BIT] of recorded events
+        /// WSAAsyncSelect: occurrences are posted to (hwnd, message) instead
+        /// of recorded and signalled; a posted event stays disabled until its
+        /// re-enabling function runs.
+        bool async = false;
+        u64 hwnd = 0;
+        u32 message = 0;
     };
+
+    /// WSAAsyncSelect: replace the socket's association with message
+    /// notification to @p hwnd and post every selected event whose condition
+    /// already holds (FD_WRITE whenever a connected or datagram socket can
+    /// send, measured).
+    void async_select_network_events(u32 guest_socket, u64 hwnd, u32 message,
+                                     u32 event_mask);
+    /// A datagram socket's connect succeeded: an async association owes
+    /// FD_WRITE again (wsa_async_select_probe udp_after_connect).
+    void note_datagram_connected(u32 guest_socket);
+
+    /// IsWindow for WSAAsyncSelect's hWnd check.
+    using WindowExistsFn = std::function<bool(u64 hwnd)>;
+    void set_window_exists(WindowExistsFn fn) { m_window_exists = std::move(fn); }
+    [[nodiscard]] bool window_exists(u64 hwnd) const {
+        return m_window_exists && m_window_exists(hwnd);
+    }
 
     /// Learn WSAEventSelect: replace the socket's association (clearing the
     /// record) and record every selected event whose condition already holds.
@@ -287,7 +368,6 @@ public:
     /// True if connect completion is still outstanding.
     [[nodiscard]] bool has_pending_connect(u32 guest_socket) const;
 
-
     /// Implement WSAWaitForMultipleEvents over WSA event handles. Socket
     /// associations are refreshed while waiting so WSAEventSelect readiness
     /// can signal the same manual-reset events observed by the wait.
@@ -298,16 +378,16 @@ public:
     /// Get thunk address for extension function (returns 0 if not found)
     GuestAddr get_extension_func(const std::string& name) const;
 
-    /// WSAStartup — version negotiation; returns 0 or a Winsock error code
+    /// WSAStartup -- version negotiation; returns 0 or a Winsock error code
     /// (returned directly, not via WSAGetLastError).
     [[nodiscard]] int wsa_startup(u16 version_requested);
-    /// WSACleanup — decrements the process startup count.
+    /// WSACleanup -- decrements the process startup count.
     [[nodiscard]] int wsa_cleanup();
     [[nodiscard]] bool winsock_ready() const noexcept {
         return m_startup_count.load(std::memory_order_acquire) > 0;
     }
 
-    /// GetHostNameW — calls POSIX gethostname(), returns 0 on success, -1 on error
+    /// GetHostNameW -- calls POSIX gethostname(), returns 0 on success, -1 on error
     [[nodiscard]] int get_hostname_w(char* hostname, size_t hostname_len);
 
     /// Thread-local WSA last error (same TEB LastErrorValue as GetLastError).
@@ -350,9 +430,18 @@ public:
     /// Shutdown all open sockets (wakes threads blocked in recv/select)
     void shutdown_all_sockets();
 
+    /// The calls that wait in select/WSAPoll, for changes poll() misses.
+    [[nodiscard]] SocketWaiters& socket_waiters() noexcept { return m_socket_waiters; }
+
+    /// The port-unreachable answers to datagrams the guest's sockets sent.
+    [[nodiscard]] DatagramErrors& datagram_errors() noexcept { return m_datagram_errors; }
+
+    /// @p guest_socket is about to connect: if it is a TCP socket and its
+    /// request gets no answer, the repeats go out without TCP options.
+    void watch_connect(u32 guest_socket, int native_fd);
+
     /// Every live guest SOCKET (WSACleanup deallocates them all).
     [[nodiscard]] std::vector<u32> socket_handles() const;
-
 
     /// Replace the native fd for a guest socket handle (overlapped I/O and
     /// AcceptEx)
@@ -373,6 +462,7 @@ public:
         u32 rcvbuf = 0x10000;
         u32 connect_error = 0;       // WSA code of a failed nonblocking connect
         bool connect_in_progress = false;
+        bool connect_context_pending = false;  ///< ConnectEx finished before SO_UPDATE_CONNECT_CONTEXT
         bool shut_rd = false;
         bool shut_wr = false;
         i64 connect_time_ms = -1;    // steady-clock ms when connected
@@ -387,6 +477,10 @@ public:
         // arrives after SD_RECEIVE): recv/send then fail WSAECONNABORTED
         // (ws2_corex_probe data_null_*; ws2_core_probe tcp_recv_*).
         bool aborted = false;
+        // The peer reset the connection and a call has reported it. The host
+        // forgets the reset once it is read; WSAPoll goes on reporting POLLERR
+        // (ws2_poll_probe reset_after_recv).
+        bool peer_reset = false;
         // Host sockaddr of the peer when the connection was aborted:
         // getpeername keeps reporting it (ws2_corex_probe
         // data_getpeername_after_abort: rc=0).
@@ -426,7 +520,7 @@ public:
     /// Reset scratch allocator (call between major operations if needed)
     void scratch_reset() noexcept { m_scratch_offset = 0; }
 
-    /// Durable getaddrinfo arena — results remain valid until freeaddrinfo.
+    /// Durable getaddrinfo arena -- results remain valid until freeaddrinfo.
     GuestAddr addrinfo_alloc(u32 size) noexcept;
     void addrinfo_free(GuestAddr root) noexcept;
 
@@ -439,13 +533,66 @@ public:
         GuestAddr completion_routine = 0;
         bool is_64bit = false;
         bool cancel = false;
+        /// GetThreadIOPendingFlag: issuing_tid has I/O pending while the
+        /// request is in m_pending_socket_io (null on an IOCP socket).
+        IoPendingToken pending_mark;
     };
+    std::function<bool(u32 guest_socket)> m_completion_port_probe;
     std::mutex m_overlapped_socket_io_mutex;
-    ReapedWorkers m_overlapped_socket_io_workers;
     std::unordered_map<GuestAddr, PendingSocketIo> m_pending_socket_io;
     /// Issue-order queue of pending stream WSARecv OVERLAPPEDs per SOCKET so
     /// data is delivered FIFO (Learn stream contract). Datagrams are unordered.
     std::unordered_map<u32, std::deque<GuestAddr>> m_stream_recv_fifo;
+    /// Receives that went pending, per SOCKET in the order they were queued;
+    /// a request leaves when it is consumed from m_pending_socket_io.
+    std::unordered_map<u32, std::deque<std::shared_ptr<PendingRecvRequest>>> m_pending_recvs;
+    /// Sends and ConnectEx requests that went pending, per SOCKET in issue
+    /// order; a request leaves when it is consumed from m_pending_socket_io.
+    std::unordered_map<u32, std::deque<std::shared_ptr<PendingWriteRequest>>> m_pending_writes;
+    /// AcceptEx requests that went pending, per listening SOCKET in issue
+    /// order. A request leaves only when the reactor drops or completes it:
+    /// it may own an accepted host fd that has to be closed.
+    std::unordered_map<u32, std::deque<std::shared_ptr<PendingAcceptRequest>>> m_pending_accepts;
+    /// Sockets whose pending operations the reactor has to look at again.
+    std::unordered_set<u32> m_socket_io_dirty;
+    /// The filters armed for a socket, and the host fd they are armed on.
+    struct ArmedFilters {
+        int native_fd = -1;
+        bool read = false;
+        bool write = false;
+    };
+    std::unordered_map<u32, ArmedFilters> m_socket_io_armed;
+    /// Mark @p guest_socket for the reactor and wake it. Caller holds
+    /// m_overlapped_socket_io_mutex. Returns 0 or errno.
+    int wake_socket_io_locked(u32 guest_socket);
+    /// wake_socket_io_locked when @p guest_socket has queued operations.
+    void wake_socket_io(u32 guest_socket);
+    /// Reactor thread: serve the queued operations of @p ready sockets and
+    /// of every socket marked since the last wake.
+    void service_socket_io(std::span<const u32> ready);
+    /// Reactor thread, under m_overlapped_socket_io_mutex: serve one
+    /// socket's queued operations of one kind, appending their completions.
+    /// Each returns true while an operation still waits on the socket's
+    /// readability (recvs, accepts) or writability (writes).
+    bool serve_pending_recvs_locked(u32 guest_socket, int native_fd,
+                                    SocketIoCompletions& done);
+    bool serve_pending_writes_locked(u32 guest_socket, int native_fd,
+                                     SocketIoCompletions& done);
+    bool serve_pending_accepts_locked(u32 guest_socket, int native_fd,
+                                      SocketIoCompletions& done);
+    /// The filter a kind waits on could not be armed: every queued operation
+    /// of that kind fails with @p err, as a failed readiness wait does.
+    void fail_pending_recvs_locked(u32 guest_socket, int err,
+                                   SocketIoCompletions& done);
+    void fail_pending_writes_locked(u32 guest_socket, int err,
+                                    SocketIoCompletions& done);
+    void fail_pending_accepts_locked(u32 guest_socket, int err,
+                                     SocketIoCompletions& done);
+    /// Watch a host fd that is not a guest socket's own (an AcceptEx
+    /// connection waiting for its first data) for readability, reported as
+    /// @p guest_socket. Reactor thread only. Returns 0 or errno.
+    [[nodiscard]] int arm_socket_io_read(int native_fd, u32 guest_socket);
+    void disarm_socket_io_read(int native_fd);
     void track_pending_socket_io(u32 guest_socket, GuestAddr overlapped,
                                  u32 issuing_tid = 0,
                                  GuestAddr completion_routine = 0,
@@ -483,6 +630,19 @@ private:
     mutable std::mutex m_socket_mutex;
     std::unordered_map<u32, int> m_socket_map;  // guest handle -> native fd
     std::unordered_map<u32, SocketState> m_socket_state;
+    SocketWaiters m_socket_waiters;
+    /// A report was queued: end the waits, serve the pending receives and
+    /// record FD_READ, as for a datagram that arrived.
+    void datagram_error_arrived(u32 guest_socket);
+    DatagramErrors m_datagram_errors{
+        [this](u32 guest_socket) { datagram_error_arrived(guest_socket); }};
+    /// Call @p use with the socket's host descriptor under m_socket_mutex, so
+    /// that close_socket cannot close it meanwhile.
+    void visit_native_fd(u32 guest_socket, const std::function<void(int)>& use) const;
+    ConnectFallback m_connect_fallback{
+        [this](u32 guest_socket, const std::function<void(int)>& use) {
+            visit_native_fd(guest_socket, use);
+        }};
     u32 m_next_socket = 0x10000;                 // first guest socket handle
     struct DuplicatedSocket { int fd = -1; SocketState state; };
     std::unordered_map<u32, DuplicatedSocket> m_duplicated;  // token -> dup
@@ -517,9 +677,30 @@ private:
     };
     mutable std::mutex m_nt_route_mutex;
     mutable std::unordered_map<GuestAddr, NtRequestRoute> m_nt_routes;
+    /// Notified after every notify_overlapped_completion.
+    mutable std::mutex m_completion_mutex;
+    mutable std::condition_variable m_completion_cv;
+    Ws2Reactor m_reactor{[this](std::span<const u32> ready) { service_socket_io(ready); }};
+    /// Arm or disarm @p guest_socket's filters so they match what its queued
+    /// operations wait on; a kind whose filter cannot be armed fails.
+    void rearm_socket_io_locked(u32 guest_socket, int native_fd, bool read,
+                                bool write, SocketIoCompletions& done);
+    /// Arm or disarm one filter; when it cannot be armed, the kinds of
+    /// operation waiting on it fail.
+    void set_filter_locked(u32 guest_socket, ArmedFilters& armed,
+                           Ws2Reactor::Filter filter, bool want,
+                           SocketIoCompletions& done);
     WsaCompletionRoutineQueue m_wsa_completion_queue;
     PostMessageFn m_post_message;
+    WindowExistsFn m_window_exists;
     std::atomic<u32> m_startup_count{0};
+
+    LookupRoutineRunner m_lookup_routine;
+    void complete_addrinfo(const AddrInfoLookups::Request& request, u32 error,
+                           const WinAiResult& result, bool here);
+    AddrInfoLookups m_addrinfo_lookups{
+        [this](const AddrInfoLookups::Request& request, u32 error, const WinAiResult& result,
+               bool here) { complete_addrinfo(request, error, result, here); }};
 
     // WSAAsyncGet* task handles (nonzero HANDLE values).
     mutable std::mutex m_async_mutex;
@@ -589,11 +770,14 @@ private:
 /// Create ws2_32.dll export thunks
 DllExports create_ws2_thunks(Ws2Manager& mgr);
 
-/// AcceptEx / GetAcceptExSockaddrs — also exported from mswsock.dll.
+/// AcceptEx / GetAcceptExSockaddrs -- also exported from mswsock.dll.
 /// Callers delay-load these by name from mswsock; WSAIoctl retrieves the
 /// same implementations from ws2_32. Keep one body, two export tables.
 void ws2_AcceptEx(Marshaler& m, Ws2Manager& mgr);
 void ws2_GetAcceptExSockaddrs(Marshaler& m, Ws2Manager& mgr);
+/// TransmitFile -- exported by mswsock.dll by name (ws2_32 hands the same
+/// body out through WSAIoctl's WSAID_TRANSMITFILE).
+void ws2_TransmitFile(Marshaler& m, Ws2Manager& mgr);
 
 /// Create wsock32.dll (Winsock 1.1) export thunks.
 ///
@@ -605,4 +789,4 @@ void ws2_GetAcceptExSockaddrs(Marshaler& m, Ws2Manager& mgr);
 /// wsock32 ordinals against the shared Ws2Manager.
 DllExports create_wsock32_thunks(Ws2Manager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ws2_32

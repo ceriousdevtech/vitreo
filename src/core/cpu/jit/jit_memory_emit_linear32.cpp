@@ -139,7 +139,7 @@ void JitCompiler::emit_region_inline_store(u8 src, u8 base_x, u8 off_w,
 // watched allocation only partly fills them (over-report, never under-report --
 // docs: getwritewatch_gc_landmine).
 //
-// Guest page protection is deliberately NOT part of this: the 32-bit
+// Guest page protection is deliberately not part of this: the 32-bit
 // reservation keeps every committed host page RW and records the guest flag for
 // VirtualQuery only (see GuestMemory::map_region), exactly as the legacy probe
 // this replaces did. An uncommitted page is PROT_NONE and faults into the
@@ -155,7 +155,7 @@ void JitCompiler::emit_linear_store_body(int width) {
     }
     if (tso_ordered()) {
         // Release form: no offset addressing mode, so fold the base and the
-        // zero-extended guest address first. Fault-patchable site — see
+        // zero-extended guest address first. Fault-patchable site -- see
         // emit_linear_load32.
         const u8 addr_x = emit_linear_addr_x(base, 9, REG_SCRATCH4);
         emit_x64_tso_store(10, addr_x, 8, width);
@@ -186,34 +186,17 @@ void JitCompiler::emit_linear_store_checked(u8 src_arm_reg, u8 addr_arm_reg,
     const u8 index_bits = m_cfg.linear32_check_index_bits;
     emit(arm64::ubfx_x(4, 9, static_cast<u8>(kLinearHostPageShift),
                        index_bits));
-    // Probe map[i]. Width-1 stays a single LDRB. Wider stores also OR the
-    // endpoint's check byte (exact dual-index). That eliminates the LDRH
-    // neighbour-only false positives (91.7% of a 32-bit helper's writes) without
-    // a same-page skip branch: equal indices make the ORR a no-op.
-    //
-    // VITREO_JIT_STORE_PROBE_HALFWORD=1 restores the conservative LDRH for
-    // browser-guest A/B; it requires kCheckMapPadBytes of slack past the last
-    // entry. Do not "fix" halfword false positives in the cold stub with a
-    // CMP against a threshold past the 12-bit immediate: cmp_w_imm used to
-    // mask it, which corrupted guest state under Fence, and now refuses it
-    // (arm64::uimm12 aborts emission).
-    if (width > 1 && linear32_store_probe_halfword()) {
-        emit(arm64::ldrh_reg(5, 3, 4));
-    } else {
-        emit(arm64::ldrb_reg(5, 3, 4));
-        if (width > 1) {
-            // Always probe the endpoint index. When the access stays inside
-            // one host page the two UBFX results are equal, so the ORR is a
-            // no-op and there is no neighbour false positive. Skipping the
-            // second LDRB with EOR+CBZ looked cheaper but corrupted the guest
-            // under Fence (EIP=0 / 0xc000001d ~130M insn); keep the dual
-            // probe NZCV-clean (no SUBS).
-            emit(arm64::add_w_imm(6, 9, static_cast<u32>(width - 1)));
-            emit(arm64::ubfx_x(6, 6, static_cast<u8>(kLinearHostPageShift),
-                               index_bits));
-            emit(arm64::ldrb_reg(7, 3, 6));
-            emit(arm64::orr_x(5, 5, 7));
-        }
+    // Read only the checked endpoints: an adjacent halfword can extend past
+    // the last map byte when the map ends at the host VA limit. Both indices
+    // are bounded, including when the 32-bit endpoint wraps, and this probe
+    // leaves NZCV untouched.
+    emit(arm64::ldrb_reg(5, 3, 4));
+    if (width > 1) {
+        emit(arm64::add_w_imm(6, 9, static_cast<u32>(width - 1)));
+        emit(arm64::ubfx_x(6, 6, static_cast<u8>(kLinearHostPageShift),
+                           index_bits));
+        emit(arm64::ldrb_reg(7, 3, 6));
+        emit(arm64::orr_x(5, 5, 7));
     }
     const u32 check_cbnz = static_cast<u32>(m_code_buf.size());
     emit(0);  // CBNZ W5, .cold  (patched by the stub flush)
@@ -252,6 +235,7 @@ void JitCompiler::emit_linear_store_checked(u8 src_arm_reg, u8 addr_arm_reg,
     stub.checked = true;
     stub.replay = m_ir_stub_replay;
     stub.esp_frame_live = m_esp_frame_live;
+    stub.guest_rip = static_cast<GuestAddr>(m_diagnostic_instruction_rip);
     m_cold_linear_store_stubs.push_back(stub);
 }
 void JitCompiler::emit_linear_store(u8 src_arm_reg, u8 addr_arm_reg, int width,
@@ -406,6 +390,7 @@ void JitCompiler::emit_linear_store(u8 src_arm_reg, u8 addr_arm_reg, int width,
     stub.width = width;
     stub.replay = m_ir_stub_replay;
     stub.esp_frame_live = m_esp_frame_live;
+    stub.guest_rip = static_cast<GuestAddr>(m_diagnostic_instruction_rip);
     m_cold_linear_store_stubs.push_back(stub);
 }
 void JitCompiler::emit_flush_cold_linear_store_stubs() {
@@ -432,7 +417,7 @@ void JitCompiler::emit_flush_cold_linear_store_stubs() {
                 5, cold_branch_disp(s.last_page_branch_pos, dest, 19,
                                     "linear store stub entry"));
         }
-        // Warm half: a host page that is ONLY write-watched needs the store
+        // Warm half: a host page that is only write-watched needs the store
         // recorded, not translated code invalidated. Calling the C++ helper for
         // that would make every store into a guest GC's heap pay a probe and a
         // call -- and a collector holds a MEM_WRITE_WATCH allocation live for
@@ -445,15 +430,7 @@ void JitCompiler::emit_flush_cold_linear_store_stubs() {
         // published later) must reach the helper. Fail closed.
         //
         // W5 is the OR of touched check bytes. Equality to Watched means
-        // every touched page is watch-only (no HoldsCode). Halfword probes
-        // can still produce neighbour-only false positives
-        // (map[i]==0, map[i+1]!=0 → W5 = map[i+1]<<8); those are NOT equal
-        // to Watched and take the helper. Exact-when-cheap (default) never
-        // loads the neighbour without a real straddle, so that case is gone
-        // from the hot path. Do not special-case neighbour-only in this stub:
-        // a prior rewrite used cmp_w_imm against a 16 KiB threshold. The
-        // encoder then masked it to imm12 and corrupted guest state under
-        // Fence; it now aborts emission instead.
+        // every touched page is clear or watch-only, with no code to invalidate.
         usize warm_ne_pos = static_cast<usize>(-1);
         if (s.checked) {
             emit(arm64::subs_w_imm(31, 5, kLinearCheckWatched));
@@ -475,12 +452,12 @@ void JitCompiler::emit_flush_cold_linear_store_stubs() {
                 cold_branch_disp(warm_ne_pos, m_code_buf.size(), 19,
                                  "linear store helper entry"));
         }
-        // Republish a flag record the Tier 1 recovery pass elided, BEFORE the
+        // Republish a flag record the Tier 1 recovery pass elided, before the
         // helper can raise.
         //
         // Only the hardware fault handler rebuilds an elided record from the
         // recovery map. A write this helper refuses raises in software through
-        // `emit_exit_if_pending_raise`, which the map never reaches — so
+        // `emit_exit_if_pending_raise`, which the map never reaches -- so
         // without this the guest would see the flags of whatever ran before
         // the elided definition. Measured before it was fixed: EFLAGS 0x2
         // against the interpreter's 0x57.
@@ -531,6 +508,9 @@ void JitCompiler::emit_flush_cold_linear_store_stubs() {
         // The helper performs the write, the SMC notify AND the write-watch
         // mark, so this returns past the inline store's own mark rather than
         // to it.
+        // Publish the storing instruction (X0 is about to be overwritten).
+        emit_mov_imm64(0, static_cast<i64>(s.guest_rip));
+        emit(arm64::str_x_uoff(0, REG_CPU_STATE, rip_offset() >> 3));
         emit(arm64::mov_x(0, REG_JIT_CTX));
         emit(arm64::mov_w(1, 9));
         if (s.width == 8) emit(arm64::mov_x(2, 10));
@@ -541,7 +521,7 @@ void JitCompiler::emit_flush_cold_linear_store_stubs() {
         // Re-establish the ESP-frame cache before rejoining the hot path.
         //
         // X15 caches `linear_base + ESP` and is caller-saved, so the helper
-        // call above destroys it — but only on THIS path, which the compiler
+        // call above destroys it -- but only on this path, which the compiler
         // emits out of line at flush time and therefore cannot see in its
         // linear order. `m_esp_frame_live` stayed true, later `[esp+disp]`
         // accesses in the hot path kept emitting a bare `LDR [X15,#disp]`, and

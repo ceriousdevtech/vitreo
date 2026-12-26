@@ -11,9 +11,9 @@ class Vfs;
 class Registry;
 } // namespace vitreo::capsule
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 class EnvironmentManager;
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32
 
 namespace vitreo {
 

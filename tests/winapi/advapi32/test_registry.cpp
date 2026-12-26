@@ -7,7 +7,7 @@
 #include "winapi/advapi32/registry/registry.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 
 #include <algorithm>
 #include <array>
@@ -443,7 +443,7 @@ TEST_F(Advapi32RegistryTest,
     EXPECT_EQ(memory.read_u32(type_out).value_or(0), REG_DWORD);
 
     // Once the caller claims enough capacity, the API attempts the copy and
-    // the same unmapped pointer must fail honestly.
+    // the same unmapped pointer must fail.
     ASSERT_TRUE(memory.write_u32(size_out, sizeof(u32)).is_ok());
     entry->handler(marshaler);
     EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), ERROR_NOACCESS);
@@ -823,7 +823,10 @@ TEST_F(Advapi32RegistryTest, SetAndQueryValueExA_RoundTripsAnsiString) {
 
 TEST_F(Advapi32RegistryTest, ExportTable_HasAllEntries) {
     auto exports = create_advapi32_registry_thunks(*m_thunks);
-    EXPECT_EQ(exports.entries.size(), 45u);
+    // 45 + RegSetValueA/W + the eight shutdown-family refusals (slice E)
+    // + RegOpenCurrentUser, RegLoadKeyW, RegUnLoadKeyW (wine-staples)
+    // + RegLoadMUIStringW, RegSaveKeyW + RegRestoreKeyW, RegReplaceKeyW.
+    EXPECT_EQ(exports.entries.size(), 62u);
 
     auto has_export = [&](const char* name) {
         return std::find_if(exports.entries.begin(), exports.entries.end(),
@@ -939,7 +942,7 @@ TEST_F(Advapi32RegistryTest, AsyncNotifyRejectsNonEventHandle) {
 }
 
 // =============================================================================
-// RegDeleteKey — real deletion, not fake success
+// RegDeleteKey -- real deletion, not fake success
 // =============================================================================
 
 TEST_F(Advapi32RegistryTest, DeleteKeyRemovesAnEmptySubkey) {

@@ -11,7 +11,7 @@
 // ============================================================================
 
 TEST_F(JitParityTest, Sha1msg2PreservesIntelLaneOrder) {
-    // SHA1MSG2 XMM0, XMM1 — the asymmetric lanes catch the ARM helper
+    // SHA1MSG2 XMM0, XMM1 -- the asymmetric lanes catch the ARM helper
     // accidentally expanding W16..W19 from least- to most-significant lanes.
     const u8 code[] = {0x0F, 0x38, 0xCA, 0xC1};
     check_parity(code, sizeof(code),
@@ -35,7 +35,7 @@ TEST_F(JitParityTest, Sha1msg2PreservesIntelLaneOrder) {
 // ============================================================================
 
 TEST_F(JitParityTest, AesencRegRegFips197Round1) {
-    // AESENC xmm0, xmm1 — 66 0F 38 DC C1
+    // AESENC xmm0, xmm1 -- 66 0F 38 DC C1
     u8 code[] = { 0x66, 0x0F, 0x38, 0xDC, 0xC1 };
     check_parity(code, sizeof(code),
         [](CpuState& cpu) {
@@ -54,7 +54,7 @@ TEST_F(JitParityTest, AesencRegRegFips197Round1) {
 }
 
 TEST_F(JitParityTest, AesencMemOperand) {
-    // AESENC xmm0, [eax] — 66 0F 38 DC 00 (ModRM 00 = [EAX])
+    // AESENC xmm0, [eax] -- 66 0F 38 DC 00 (ModRM 00 = [EAX])
     u8 code[] = { 0x66, 0x0F, 0x38, 0xDC, 0x00 };
     const u8 key_bytes[16] = {
         0xa0,0xfa,0xfe,0x17, 0x88,0x54,0x2c,0xb1,
@@ -74,7 +74,7 @@ TEST_F(JitParityTest, AesencMemOperand) {
 }
 
 TEST_F(JitParityTest, AesenclastRegReg) {
-    // AESENCLAST xmm0, xmm1 — 66 0F 38 DD C1
+    // AESENCLAST xmm0, xmm1 -- 66 0F 38 DD C1
     u8 code[] = { 0x66, 0x0F, 0x38, 0xDD, 0xC1 };
     check_parity(code, sizeof(code),
         [](CpuState& cpu) {
@@ -93,7 +93,7 @@ TEST_F(JitParityTest, AesenclastRegReg) {
 }
 
 // Multi-op stream mimicking OpenSSL's AES-GCM stitched loop:
-// AESENC, AESENC, AESENCLAST — catches any state-carry bug between
+// AESENC, AESENC, AESENCLAST -- catches any state-carry bug between
 // consecutive AES ops in the same JIT block.
 TEST_F(JitParityTest, AesencStreamThreeOps) {
     u8 code[] = {
@@ -113,7 +113,7 @@ TEST_F(JitParityTest, AesencStreamThreeOps) {
 }
 
 TEST_F(JitParityTest, Pclmulqdq) {
-    // PCLMULQDQ xmm0, xmm1, 0x11 — 66 0F 3A 44 C1 11
+    // PCLMULQDQ xmm0, xmm1, 0x11 -- 66 0F 3A 44 C1 11
     // imm8=0x11: select high qword of dst (xmm0) and high qword of src (xmm1)
     u8 code[] = { 0x66, 0x0F, 0x3A, 0x44, 0xC1, 0x11 };
     check_parity(code, sizeof(code),
@@ -142,7 +142,7 @@ TEST_F(JitParityTest, PclmulqdqAllImmVariants) {
 }
 
 TEST_F(JitParityTest, Aeskeygenassist) {
-    // AESKEYGENASSIST xmm0, xmm1, 0x01 — 66 0F 3A DF C1 01
+    // AESKEYGENASSIST xmm0, xmm1, 0x01 -- 66 0F 3A DF C1 01
     u8 code[] = { 0x66, 0x0F, 0x3A, 0xDF, 0xC1, 0x01 };
     check_parity(code, sizeof(code),
         [](CpuState& cpu) {

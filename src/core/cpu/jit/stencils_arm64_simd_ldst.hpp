@@ -14,7 +14,7 @@
 namespace vitreo::cpu::jit::arm64 {
 
 // ============================================================================
-// ARM64 NEON (ASIMD) encoding helpers — 128-bit quad form (Q=1)
+// ARM64 NEON (ASIMD) encoding helpers -- 128-bit quad form (Q=1)
 // Used for native SSE emission (copy-and-patch path).
 // ============================================================================
 
@@ -44,6 +44,17 @@ constexpr u32 stp_q_off(u8 t, u8 t2, u8 n, i64 imm7) noexcept {
 }
 static_assert(stp_q_off(0, 1, 17, 0) == 0xAD000620u);   // stp q0, q1, [x17]
 
+/// Encode ARM64 STP Dt, Dt2, [Xn, #imm7*8] (SIMD&FP pair, signed scaled offset).
+constexpr u32 stp_d_off(u8 t, u8 t2, u8 n, i64 imm7) noexcept {
+    return 0x6D000000u
+         | (simm7("stp_d_off", imm7) << 15)
+         | (static_cast<u32>(t2) << 10)
+         | (static_cast<u32>(n) << 5)
+         | static_cast<u32>(t);
+}
+static_assert(stp_d_off(0, 1, 17, 0) == 0x6D000620u);   // stp d0, d1, [x17]
+static_assert(stp_d_off(14, 15, 19, 2) == 0x6D013E6Eu); // stp d14, d15, [x19, #16]
+
 /// Encode ARM64 LDR Qt, [Xn, #uimm12] (128-bit quad load, pimm scaled by 16)
 constexpr u32 ldr_q_uoff(u8 t, u8 n, u64 pimm12) noexcept {
     return 0x3DC00000u | (uimm12("ldr_q_uoff", pimm12) << 10)
@@ -54,7 +65,7 @@ constexpr u32 ldr_q_uoff(u8 t, u8 n, u64 pimm12) noexcept {
 /// Encode ARM64 LDR St, [Xn, #uimm12] (32-bit SIMD&FP load, pimm scaled by 4).
 /// Loads xmm lane 0 straight into the FP register file: the scalar SS
 /// lowerings need no GPR round trip, and the upper lanes of Vt are zeroed
-/// (which keeps a following FCMEQ NaN test on the whole vector honest). It
+/// (which keeps a following FCMEQ NaN test on the whole vector correct). It
 /// also keeps the multi-cycle GPR->SIMD cross-domain move out of a compare's
 /// dependency chain (COMISS/UCOMISS).
 constexpr u32 ldr_s_uoff(u8 t, u8 n, u64 pimm12) noexcept {

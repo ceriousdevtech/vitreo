@@ -138,9 +138,8 @@ TEST_F(Crypt32FullTest, CertFindExtensionMatchesOid) {
     EXPECT_EQ(m_mgr->cert_find_extension(marsh), exts + 16);
 }
 
-TEST_F(Crypt32BasicTest, CryptEncodeObjectExReturnsZero) {
-    EXPECT_EQ(m_mgr->crypt_encode_object_ex(), 0u);
-}
+// CryptEncodeObject(Ex) is replayed against Windows in
+// test_crypt32_wine_staples.cpp (enc_* / encex_* rows).
 
 TEST_F(Crypt32BasicTest, PfxImportCertStoreReturnsZero) {
     EXPECT_EQ(m_mgr->pfx_import_cert_store(), 0u);

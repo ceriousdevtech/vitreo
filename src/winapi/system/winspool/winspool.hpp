@@ -4,10 +4,9 @@
 
 #include <vitreo/common.hpp>
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline winspool {
 
 class WinspoolManager {
 public:
@@ -22,4 +21,4 @@ public:
 
 DllExports create_winspool_thunks(WinspoolManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winspool

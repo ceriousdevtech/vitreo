@@ -1,0 +1,271 @@
+ptr=8
+== uninitialized
+sizemax hr=0x800401f0 size=0
+getdefaultcontext hr=0x800401f0 out_null=1
+getcallertid hr=0x00000000 tid=0
+== sta
+  data EnumFormatEtc dir=1
+querylink coinit_only linksource hr=0x00000001
+oleinitialize hr=0x00000000
+  data EnumFormatEtc dir=1
+querylink oleinit linksource hr=0x00000000
+getcallertid hr=0x00000000 tid_is_self=0 tid=0
+getdefaultcontext apt=-1 hr=0x00000000 out=object same_as_object_context=1
+  qi 000001c0 hr=0x00000000
+  qi 000001da hr=0x00000000
+  qi 000001ce hr=0x00000000
+  qi 51372ae0 hr=0x80004002
+getdefaultcontext apt=0 hr=0x80070057 out=NULL same_as_object_context=0
+getdefaultcontext apt=1 hr=0x800401f0 out=NULL same_as_object_context=0
+getdefaultcontext apt=2 hr=0x00000000 out=object same_as_object_context=0
+  qi 000001c0 hr=0x00000000
+  qi 000001da hr=0x00000000
+  qi 000001ce hr=0x00000000
+  qi 51372ae0 hr=0x80004002
+getdefaultcontext apt=3 hr=0x00000000 out=object same_as_object_context=1
+  qi 000001c0 hr=0x00000000
+  qi 000001da hr=0x00000000
+  qi 000001ce hr=0x00000000
+  qi 51372ae0 hr=0x80004002
+getdefaultcontext apt=7 hr=0x80070057 out=NULL same_as_object_context=0
+getdefaultcontext istream hr=0x80004002 out_null=1
+registerchannelhook hr=0x00000000 refs=2
+registerchannelhook_again hr=0x00000000 refs=3
+  data EnumFormatEtc dir=1
+selfcheck enum hr=0x00000000 n=3
+querylink none:
+  data EnumFormatEtc dir=1
+querylink none hr=0x00000001
+querylink linksource:
+  data EnumFormatEtc dir=1
+querylink linksource hr=0x00000000
+querylink objectlink:
+  data EnumFormatEtc dir=1
+querylink objectlink hr=0x00000001
+querylink linksourcedescriptor:
+  data EnumFormatEtc dir=1
+querylink linksourcedescriptor hr=0x00000001
+querylink enum_fails:
+  data EnumFormatEtc dir=1
+querylink enum_fails hr=0x00000001
+querylink null hr=0x80070057
+  obj QI {94EA2B94}
+  obj QI {2132B005}
+  obj QI {00000003}
+sizemax plain ctx=3 flags=0 hr=0x00000000 size=184 refs=1
+  obj QI {94EA2B94}
+  obj QI {2132B005}
+  obj QI {00000003}
+sizemax plain ctx=3 flags=1 hr=0x00000000 size=184 refs=1
+  obj QI {94EA2B94}
+  obj QI {2132B005}
+  obj QI {00000003}
+sizemax plain ctx=3 flags=2 hr=0x00000000 size=184 refs=1
+  obj QI {94EA2B94}
+  obj QI {2132B005}
+  obj QI {00000003}
+sizemax plain ctx=0 flags=0 hr=0x00000000 size=259 refs=1
+  obj QI {94EA2B94}
+  obj QI {2132B005}
+  obj QI {00000003}
+sizemax plain ctx=0 flags=1 hr=0x00000000 size=259 refs=1
+  obj QI {94EA2B94}
+  obj QI {2132B005}
+  obj QI {00000003}
+sizemax plain ctx=0 flags=2 hr=0x00000000 size=259 refs=1
+  obj QI {00000003}
+sizemax plain ctx=2 flags=0 hr=0x00000000 size=184 refs=1
+  obj QI {00000003}
+sizemax plain ctx=2 flags=1 hr=0x00000000 size=184 refs=1
+  obj QI {00000003}
+sizemax plain ctx=2 flags=2 hr=0x00000000 size=184 refs=1
+  obj QI {94EA2B94}
+  obj QI {2132B005}
+  marshal GetMarshalSizeMax iid=00000000 ctx=3 flags=0
+sizemax custom hr=0x00000000 size=188
+sizemax null_unk hr=0x80070057 size=57005
+sizemax badctx hr=0x80070057 size=57005
+sizemax pvctx hr=0x80070057 size=57005
+  obj QI {94EA2B94}
+  obj QI {2132B005}
+  obj QI {00000003}
+sizemax unsupported_iid hr=0x00000000 size=184
+  obj QI {ECC8691B}
+  obj QI {94EA2B94}
+  obj QI {2132B005}
+  marshal GetUnmarshalClass iid=00000000 pv_is_obj=1 ctx=3 pvc=0 flags=0
+  marshal GetMarshalSizeMax iid=00000000 ctx=3 flags=0
+  marshal MarshalInterface iid=00000000 ctx=3 flags=0
+marshal custom hr=0x00000000 refs=1
+  custom bytes=58 sig=574f454d flags=4 iid.Data1=00000000 clsid.Data1=5a5a5a5a cbExtension=0 size=100 data="CUSTOMDATA"
+unmarshal custom hr=0x80040154 out_null=1
+  obj QI {ECC8691B}
+  obj QI {94EA2B94}
+  obj QI {2132B005}
+  obj QI {00000003}
+  obj QI {0000001B}
+  obj QI {00000018}
+  obj QI {334D391F}
+  obj QI {00000040}
+  obj QI {334D391F}
+  obj QI {94EA2B94}
+  obj QI {334D391F}
+  obj QI {77DD1250}
+  obj QI {334D391F}
+  obj QI {BFD60505}
+  obj QI {334D391F}
+  obj QI {143715D9}
+  obj QI {A914F499}
+  obj QI {EA5D0DE4}
+  obj QI {816E5B3E}
+  obj QI {3C169FF7}
+  obj QI {4F4F92B5}
+  obj QI {9BC79C93}
+  obj QI {1868091E}
+  obj QI {11456F96}
+  obj QI {1AC7516E}
+  obj QI {35BD3360}
+  obj QI {F2153260}
+  obj QI {334D391F}
+  obj QI {03FB5C57}
+  obj QI {334D391F}
+  obj QI {2C258AE7}
+  obj QI {00000019}
+  obj QI {4C1E39E1}
+marshal plain hr=0x00000000 refs=2
+  plain bytes=68 sig=574f454d flags=1 iid.Data1=00000000 std.flags=0 cPublicRefs=5 dsa.wNumEntries=0
+unmarshal plain hr=0x00000000 same=1 refs=2
+unmarshal plain_again hr=0x800401fd out_null=1 refs=1
+  obj QI {ECC8691B}
+  obj QI {94EA2B94}
+  obj QI {2132B005}
+  obj QI {00000003}
+  obj QI {0000001B}
+  obj QI {00000018}
+  obj QI {334D391F}
+  obj QI {00000040}
+  obj QI {334D391F}
+  obj QI {94EA2B94}
+  obj QI {334D391F}
+  obj QI {77DD1250}
+  obj QI {334D391F}
+  obj QI {BFD60505}
+  obj QI {334D391F}
+  obj QI {143715D9}
+  obj QI {A914F499}
+  obj QI {EA5D0DE4}
+  obj QI {816E5B3E}
+  obj QI {3C169FF7}
+  obj QI {4F4F92B5}
+  obj QI {9BC79C93}
+  obj QI {1868091E}
+  obj QI {11456F96}
+  obj QI {1AC7516E}
+  obj QI {35BD3360}
+  obj QI {F2153260}
+  obj QI {334D391F}
+  obj QI {03FB5C57}
+  obj QI {334D391F}
+  obj QI {2C258AE7}
+  obj QI {00000019}
+  obj QI {4C1E39E1}
+marshal tablestrong hr=0x00000000 refs=2
+unmarshal tablestrong#0 hr=0x00000000 same=1 refs=3
+unmarshal tablestrong#1 hr=0x00000000 same=1 refs=3
+releasemarshaldata tablestrong hr=0x00000000 refs=1
+  obj QI {ECC8691B}
+  obj QI {94EA2B94}
+  obj QI {2132B005}
+  obj QI {00000003}
+  obj QI {0000001B}
+  obj QI {00000018}
+  obj QI {334D391F}
+  obj QI {00000040}
+  obj QI {334D391F}
+  obj QI {94EA2B94}
+  obj QI {334D391F}
+  obj QI {77DD1250}
+  obj QI {334D391F}
+  obj QI {BFD60505}
+  obj QI {334D391F}
+  obj QI {143715D9}
+  obj QI {A914F499}
+  obj QI {EA5D0DE4}
+  obj QI {816E5B3E}
+  obj QI {3C169FF7}
+  obj QI {4F4F92B5}
+  obj QI {9BC79C93}
+  obj QI {1868091E}
+  obj QI {11456F96}
+  obj QI {1AC7516E}
+  obj QI {35BD3360}
+  obj QI {F2153260}
+  obj QI {334D391F}
+  obj QI {03FB5C57}
+  obj QI {334D391F}
+  obj QI {2C258AE7}
+  obj QI {00000019}
+  obj QI {4C1E39E1}
+  obj QI {0000000C}
+marshal unsupported_iid hr=0x80004002 refs=1
+marshal null_stream hr=0x80070057
+marshal null_unk hr=0x80070057
+marshal badctx hr=0x80070057
+  obj QI {ECC8691B}
+  obj QI {94EA2B94}
+  obj QI {2132B005}
+  obj QI {00000003}
+  obj QI {0000001B}
+  obj QI {00000018}
+  obj QI {334D391F}
+  obj QI {00000040}
+  obj QI {334D391F}
+  obj QI {94EA2B94}
+  obj QI {334D391F}
+  obj QI {77DD1250}
+  obj QI {334D391F}
+  obj QI {BFD60505}
+  obj QI {334D391F}
+  obj QI {143715D9}
+  obj QI {A914F499}
+  obj QI {EA5D0DE4}
+  obj QI {816E5B3E}
+  obj QI {3C169FF7}
+  obj QI {4F4F92B5}
+  obj QI {9BC79C93}
+  obj QI {1868091E}
+  obj QI {11456F96}
+  obj QI {1AC7516E}
+  obj QI {35BD3360}
+  obj QI {F2153260}
+  obj QI {334D391F}
+  obj QI {03FB5C57}
+  obj QI {334D391F}
+  obj QI {2C258AE7}
+  obj QI {00000019}
+  obj QI {4C1E39E1}
+marshal local hr=0x00000000 refs=2
+stgcreatestorageex docfile_istorage hr=0x00000000 out=object qi_istorage=0x00000000 stat.type=1 grfMode=0x12 file_size=1536
+stgcreatestorageex storage_istorage hr=0x00000000 out=object qi_istorage=0x00000000 stat.type=1 grfMode=0x12 file_size=1536
+stgcreatestorageex any hr=0x80030057 out=NULL
+stgcreatestorageex file_istorage hr=0x80004002 out=NULL
+stgcreatestorageex file_propsetstorage hr=0x00000000 out=object qi_istorage=0x80004002 file_size=0
+stgcreatestorageex docfile_propsetstorage hr=0x00000000 out=object qi_istorage=0x00000000 stat.type=1 grfMode=0x12 file_size=1536
+stgcreatestorageex docfile_iunknown hr=0x00000000 out=object qi_istorage=0x00000000 stat.type=1 grfMode=0x12 file_size=1536
+stgcreatestorageex docfile_istream hr=0x80004002 out=NULL
+stgcreatestorageex storage_attrs hr=0x800300ff out=NULL
+stgcreatestorageex docfile_nobuffering hr=0x80030057 out=NULL
+stgcreatestorageex docfile_badattrs hr=0x800300ff out=NULL
+stgcreatestorageex docfile_opts512 hr=0x00000000 out=object qi_istorage=0x00000000 stat.type=1 grfMode=0x12 file_size=1536
+stgcreatestorageex docfile_opts4096 hr=0x00000000 out=object qi_istorage=0x00000000 stat.type=1 grfMode=0x12 file_size=12288
+stgcreatestorageex docfile_opts1024 hr=0x80030057 out=NULL
+stgcreatestorageex storage_opts512 hr=0x00000000 out=object qi_istorage=0x00000000 stat.type=1 grfMode=0x12 file_size=1536
+stgcreatestorageex docfile_exists_nocreate hr=0x80030050 out=NULL
+stgcreatestorageex docfile_null_name hr=0x00000000 out=object qi_istorage=0x00000000 stat.type=1 grfMode=0x12
+stgcreatestorageex docfile_read_direct hr=0x800300ff out=NULL
+stgcreatestorageex docfile_badfmt hr=0x80030057 out=NULL
+== mta
+getcallertid hr=0x00000000 tid=0
+getdefaultcontext mainsta_from_mta hr=0x800401f0 out=NULL
+getdefaultcontext mta hr=0x00000000 same_as_object_context=1
+== done

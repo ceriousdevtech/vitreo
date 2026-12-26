@@ -232,7 +232,7 @@ TEST_F(IrEmit64NarrowAlu, ShiftsAndNegAcrossTheCountBoundaries) {
                                u8{15}, u8{16}, u8{17}, u8{31}}) {
             SCOPED_TRACE(testing::Message() << form.name << " count " << unsigned(count));
             // Every body is prefixed with `test rbx,rbx`. A masked count of
-            // zero modifies NO flags, so it lowers to nothing at all -- which
+            // zero modifies no flags, so it lowers to nothing at all -- which
             // leaves a one-instruction block empty, and more importantly means
             // the TEST's flags must still be the live ones afterwards.
             const auto with_flags = [&](std::vector<u8> tail) {

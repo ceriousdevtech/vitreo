@@ -7,8 +7,8 @@
 
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 
 #include <algorithm>
@@ -17,7 +17,7 @@
 #include <mutex>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 void User32ExtManager::impl_RegisterHotKey(Marshaler& m) {
     // BOOL RegisterHotKey(HWND, int id, UINT fsModifiers, UINT vk).
@@ -136,4 +136,4 @@ bool User32ExtManager::dispatch_hotkey(const windowing::MSG& msg) {
     return true;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

@@ -7,7 +7,7 @@
 /// records each one's stdcall byte count.
 ///
 /// ntdll is the layer kernel32 is written on top of, which is why the handlers
-/// it names live in a nested `ntdll` namespace — see ntdll_internal.hpp.
+/// it names live in a nested `ntdll` namespace -- see ntdll_internal.hpp.
 ///
 /// Split out of ntdll_ext.cpp, which was 3,278 lines.
 ///
@@ -20,13 +20,13 @@
 
 #include "winapi/system/ntdll/ntdll_registration_parts.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 
 // =============================================================================
 // Export Factory
 // =============================================================================
 
-DllExports make_ntdll_ext_exports(NtdllExtManager& mgr) {
+DllExports make_ntdll_ext_exports(NtdllExtManager& mgr, bool guest_is_64bit) {
     DllExports exports;
     u16 ordinal = 100; // Start after core ntdll ordinals
 
@@ -36,7 +36,7 @@ DllExports make_ntdll_ext_exports(NtdllExtManager& mgr) {
     append_thread_wait_exports(mgr, exports, ordinal);
     append_rtl_memory_compression_exports(mgr, exports, ordinal);
     append_file_exports(mgr, exports, ordinal);
-    append_rtl_unwind_version_exports(mgr, exports, ordinal);
+    append_rtl_unwind_version_exports(mgr, exports, ordinal, guest_is_64bit);
     append_native_services_exports(mgr, exports, ordinal);
     append_thread_control_exports(mgr, exports, ordinal);
     append_key_object_exports(mgr, exports, ordinal);
@@ -45,4 +45,4 @@ DllExports make_ntdll_ext_exports(NtdllExtManager& mgr) {
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ntdll

@@ -3,8 +3,8 @@
 //
 // The process-wide compiled-block table (JitCompileMemo::s_compiled_index) is the
 // primary "is this guest RIP compiled?" store; each thread's BlockCache is an
-// L1 over it. These tests execute the SAME compiled block from two threads
-// through two BlockCaches — the coverage the memo tests never had — and pin
+// L1 over it. These tests execute the same compiled block from two threads
+// through two BlockCaches -- the coverage the memo tests never had -- and pin
 // the invalidation contract: a stale record fails closed on adoption, an
 // executable writes purge it for every thread, repeated writes demote it, exit
 // leaves shared code intact, and arena retirement removes the records it
@@ -45,11 +45,11 @@ constexpr GuestAddr kStoreAddr = 0x2000;
 constexpr u8 kNativeCode[] = {0xB8, 0x78, 0x56, 0x34, 0x12,
                               0x01, 0xD8,
                               0xA3, 0x00, 0x20, 0x00, 0x00};
-// cpuid — interpreter-delegate stencil, bakes &instructions[i]
+// cpuid -- interpreter-delegate stencil, bakes &instructions[i]
 constexpr u8 kDelegateCode[] = {0x0F, 0xA2};
-// mov eax, 0xDEADBEEF — same length as the first native instruction
+// mov eax, 0xDEADBEEF -- same length as the first native instruction
 constexpr u8 kPatchedCode[] = {0xB8, 0xEF, 0xBE, 0xAD, 0xDE};
-// adc eax, ebx ; mov [0x2000], eax — a carry consumer at a block start, where
+// adc eax, ebx ; mov [0x2000], eax -- a carry consumer at a block start, where
 // the carry's kind is unknown: it calls the process-wide carry-capture stub
 // through JitContext::capture_cf_stub.
 constexpr GuestAddr kAdcAddr = 0x1200;
@@ -186,7 +186,7 @@ void on_thread(F&& fn) {
 }  // namespace
 
 // (a) Thread B reaches a block thread A already compiled: B adopts A's arena
-// code at its cold miss — no decode, no emit, no arena growth — and computes
+// code at its cold miss -- no decode, no emit, no arena growth -- and computes
 // the same result. Covers both block classes: fully native (no decode is
 // even needed) and delegate-bearing (the record's decoded array is shared).
 TEST_F(JitSharedTableTest, SecondThreadAdoptsWithoutEmitting) {
@@ -750,7 +750,7 @@ TEST_F(JitSharedTableTest, CacheEvictionsAfterOneRewriteDoNotDemote) {
     }
 }
 
-// (c) The compiling thread exits — its BlockCache and JitCompiler are gone —
+// (c) The compiling thread exits -- its BlockCache and JitCompiler are gone --
 // and the shared translation must remain executable for everyone else: the
 // arena bytes, the delegate record's decoded array, and the guest code-page
 // retain now belong to the record, not to any thread.
@@ -831,6 +831,13 @@ TEST_F(JitSharedTableTest, ArenaRetirementRemovesSharedRecords) {
     }
     ASSERT_GT(JitCodeArena::arena_min_generation(), published_generation)
         << "oldest slot never retired within the arena budget";
+    // The memo is purged at safe points, one retired generation per
+    // reclaim call; the record's chunk may be the last one retired above
+    // (always so when it is the newest: IR on first compile).
+    for (usize i = 0; JitCodeArena::pending_memo_retirements() != 0 && i < 64; ++i) {
+        (void)JitCodeArena::reclaim_arena_if_requested();
+    }
+    EXPECT_EQ(JitCodeArena::pending_memo_retirements(), 0u);
 
     EXPECT_EQ(JitCompileMemo::compile_memo_size(), 0u);
     EXPECT_FALSE(m_memory->jit_code_pages_overlap(kNativeAddr, 1));
@@ -856,7 +863,7 @@ TEST_F(JitSharedTableTest, AdoptionRespectsModeDiscriminator) {
 // ---------------------------------------------------------------------------
 // Memo lock discipline. Every compile asks accept_smc_compilation and
 // publishes through publish_record; adopters read under the shared lock.
-// Each test runs both lock arms (VITREO_JIT_MEMO_LEGACY_LOCK) so the reader-
+// Each test runs both lock arms (set_legacy_memo_locking_for_test) so the reader-
 // first path is held to exactly the legacy outcomes.
 // ---------------------------------------------------------------------------
 
@@ -902,6 +909,19 @@ protected:
         blocks.reserve(count);
         for (u32 i = 0; i < count; ++i) blocks.push_back(bulk_block(first + i));
         return blocks;
+    }
+
+    // Revocation is synchronous. Physical removal runs in bounded slices
+    // after publication stops. Allow even a single unit of work per slice
+    // for each shard visit and each published address in this fixture.
+    static void drain_retired_records() {
+        usize budget = JitCodeArena::pending_memo_retirements() *
+                       JitCompileMemo::kMemoShards + JitCompileMemo::compile_memo_size();
+        while (budget != 0 && JitCodeArena::pending_memo_retirements() != 0) {
+            JitCompileMemo::maintain_retirements();
+            --budget;
+        }
+        EXPECT_EQ(JitCodeArena::pending_memo_retirements(), 0u);
     }
 
     /// Records in the table whose arena code no longer passes
@@ -988,6 +1008,64 @@ TEST_F(JitMemoLockTest, SmcChurnLimitTripsAtTheSameCountUnderBothArms) {
         EXPECT_TRUE(JitCompileMemo::accept_smc_compilation(bulk_addr(1), 5, tracked));
         EXPECT_FALSE(tracked);
     }
+}
+
+// Releasing the memory that held a demoted address forgets its rewrite
+// history (the code it counted is gone).
+TEST_F(JitMemoLockTest, SmcChurnHistoryIsForgottenWhenItsMemoryIsReleased) {
+    MemoGuard memo;
+    JitCompileMemo::clear_compile_memo();
+    seed_rewrite_history();
+    bool tracked = false;
+    for (u64 hash = 1; hash <= JitCompileMemo::kChurnRecompileLimit; ++hash) {
+        (void)JitCompileMemo::accept_smc_compilation(bulk_addr(0), hash, tracked);
+    }
+    ASSERT_TRUE(JitCompileMemo::shared_smc_demoted(bulk_addr(0)));
+    JitCompileMemo::forget_churn_in_range(nullptr, bulk_addr(0) & ~GuestAddr{0xFFF},
+                                          0x1000);
+    EXPECT_FALSE(JitCompileMemo::shared_smc_demoted(bulk_addr(0)));
+    EXPECT_TRUE(JitCompileMemo::accept_smc_compilation(bulk_addr(0), 99, tracked));
+}
+
+// A release forgets exactly the histories inside [addr, addr + size), for a
+// range that names a few shards, one that spans every shard, and one whose end
+// is clamped at the top of the address space.
+TEST_F(JitMemoLockTest, SmcChurnReleaseForgetsExactlyItsRange) {
+    constexpr GuestAddr kBase = 0x7000'0000;
+    struct Case { GuestAddr lo; usize size; };
+    for (const Case c : {Case{kBase, 0x1000}, Case{kBase + 0x3000, 0x5000},
+                         Case{kBase + 0x10, 0x20}, Case{kBase, 200 * 0x1000},
+                         Case{kBase + 0x4000, ~usize{0}}}) {
+        SCOPED_TRACE(testing::Message() << std::hex << c.lo << "+" << c.size);
+        JitCompileMemo::clear_compile_memo();
+        std::vector<GuestAddr> addrs;
+        for (GuestAddr page = 0; page < 256; ++page) {
+            for (const GuestAddr offset : {0x0u, 0x10u, 0x2Fu, 0x30u, 0xFFFu}) {
+                addrs.push_back(kBase + (page << 12) + offset);
+            }
+        }
+        for (const GuestAddr addr : addrs) {
+            auto& shard = JitCompileMemo::shard_for(addr);
+            shard.smc_rewrites[addr].count = 1;
+            shard.smc_tracked.fetch_add(1);
+        }
+        const u64 seq = JitCompileMemo::churn_release_sequence();
+        JitCompileMemo::forget_churn_in_range(nullptr, c.lo, c.size);
+        const GuestAddr hi = c.lo + c.size < c.lo ? ~GuestAddr{0} : c.lo + c.size;
+        for (const GuestAddr addr : addrs) {
+            EXPECT_EQ(rewrite_count(addr), addr >= c.lo && addr < hi ? 0u : 1u)
+                << std::hex << addr;
+        }
+        for (const auto& shard : JitCompileMemo::s_shards) {
+            EXPECT_EQ(shard.smc_tracked.load(), shard.smc_rewrites.size());
+        }
+        std::vector<JitCompileMemo::ReleasedRange> released;
+        ASSERT_TRUE(JitCompileMemo::churn_releases_after(seq, released));
+        ASSERT_EQ(released.size(), 1u);
+        EXPECT_EQ(released[0].lo, c.lo);
+        EXPECT_EQ(released[0].hi, hi);
+    }
+    JitCompileMemo::clear_compile_memo();
 }
 
 // Many threads alternating identities at one tracked address: the count
@@ -1147,14 +1225,6 @@ TEST_F(JitMemoLockTest, RetirementRacingPublicationNeverLeavesRetiredRecords) {
         }
         go.store(true, std::memory_order_release);
         for (auto& t : threads) t.join();
-        const auto [dead, total] = dead_and_total_records();
-        std::printf("[memo-lock] %s: records=%zu retired_chunks=%llu adoptions=%llu\n",
-                    legacy ? "legacy" : "reader-first", total,
-                    static_cast<unsigned long long>(retirements.load()),
-                    static_cast<unsigned long long>(adoptions.load()));
-        EXPECT_GT(retirements.load(), 0u) << "the race never retired a chunk";
-        EXPECT_EQ(dead, 0u) << "a record from a retired chunk survived";
-        EXPECT_EQ(partial.load(), 0u);
         // With retirement over, adoption is exact: it succeeds only for live
         // code.
         JitCompiler jit(*m_memory);
@@ -1165,6 +1235,15 @@ TEST_F(JitMemoLockTest, RetirementRacingPublicationNeverLeavesRetiredRecords) {
                     out.compiled_code, out.compiled_arena_generation));
             }
         }
+        drain_retired_records();
+        const auto [dead, total] = dead_and_total_records();
+        std::printf("[memo-lock] %s: records=%zu retired_chunks=%llu adoptions=%llu\n",
+                    legacy ? "legacy" : "reader-first", total,
+                    static_cast<unsigned long long>(retirements.load()),
+                    static_cast<unsigned long long>(adoptions.load()));
+        EXPECT_GT(retirements.load(), 0u) << "the race never retired a chunk";
+        EXPECT_EQ(dead, 0u) << "a record from a retired chunk survived";
+        EXPECT_EQ(partial.load(), 0u);
     }
 }
 
@@ -1414,12 +1493,7 @@ TEST_F(JitMemoLockTest, ChunkRetirementPurgesEveryShard) {
         const usize before = JitCompileMemo::compile_memo_size();
 
         ASSERT_TRUE(JitCodeArena::retire_arena_chunk_containing(victim_code));
-        EXPECT_EQ(records_in_chunk(victim).first, 0u);
-        EXPECT_EQ(JitCompileMemo::compile_memo_size(), before - in_victim)
-            << "records in other chunks survive";
-        const auto [dead, total] = dead_and_total_records();
-        EXPECT_EQ(dead, 0u);
-        EXPECT_EQ(total, before - in_victim);
+        // Stale records must be unadoptable even before maintenance.
         JitCompiler jit(*m_memory);
         for (u32 t = 0; t < kPerPage; ++t) {
             for (u32 page = 0; page < kPages; ++page) {
@@ -1429,6 +1503,13 @@ TEST_F(JitMemoLockTest, ChunkRetirementPurgesEveryShard) {
                     bulk_addr(page * (0x1000 / kBulkStride) + t), false, out));
             }
         }
+        drain_retired_records();
+        EXPECT_EQ(records_in_chunk(victim).first, 0u);
+        EXPECT_EQ(JitCompileMemo::compile_memo_size(), before - in_victim)
+            << "records in other chunks survive";
+        const auto [dead, total] = dead_and_total_records();
+        EXPECT_EQ(dead, 0u);
+        EXPECT_EQ(total, before - in_victim);
     }
 }
 
@@ -1732,9 +1813,11 @@ TEST_F(JitMemoLockTest, SmcWriteAfterConcurrentPublishPurgesTheRecord) {
         EXPECT_TRUE(other.try_adopt_shared_block(bulk_addr(victim + 1), false, out));
     });
 
-    // Rewrite the whole page: every record on it goes, and so does its mark.
+    // Rewrite the whole page with new bytes: every record on it goes, and so
+    // does its mark. (A rewrite with the same bytes changes no translation.)
     std::vector<u8> page(0x1000);
     ASSERT_TRUE(m_memory->read_bytes(bulk_page(5), page.data(), page.size()));
+    for (u8& b : page) b = static_cast<u8>(~b);
     ASSERT_TRUE(m_memory->write_bytes(bulk_page(5), page.data(), page.size()));
     EXPECT_EQ(JitCompileMemo::compile_memo_size(), published - kThreads);
     EXPECT_FALSE(m_memory->jit_code_pages_overlap(bulk_page(5), 1));

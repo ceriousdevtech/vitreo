@@ -1,17 +1,26 @@
 /// @file sysinfo.cpp
 /// @brief Implementation of system information APIs (WIN32-064)
+///
+/// SysInfoManager: system and native system info, version, time and
+/// performance counters, processor features, computer name and
+/// GlobalMemoryStatusEx, and the thunks that export them. The drive and
+/// volume queries are in sysinfo_drives.cpp.
 
 #include "core/pe/os_version.hpp"
+#include "vitreo/coarse_filetime.hpp"
 #include "winapi/kernel32/system/processor_topology.hpp"
+#include "winapi/kernel32/kernel32_switches.hpp"
 #include "sysinfo.hpp"
 #include <vitreo/virtual_tsc.hpp>
 #include <vitreo/time_diag.hpp>
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/system/time.hpp"
 #include "virtual_firmware.hpp"
 #include "graphics/common/perf_diag.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "platform/host_computer_name.hpp"
+#include "winapi/core/export_table.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "core/cpu/cpuid_synth.hpp"
 
@@ -28,10 +37,7 @@
 #include <sys/statvfs.h>
 #endif
 
-namespace vitreo::winapi {
-
-// Windows epoch offset: 1601-01-01 to 1970-01-01 in 100-ns intervals
-static constexpr u64 EPOCH_OFFSET = 116444736000000000ULL;
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // SysInfoManager Implementation
@@ -91,11 +97,7 @@ bool SysInfoManager::get_version_ex(u32 info_size, OsVersionInfo& out) const {
 }
 
 u64 SysInfoManager::get_system_time_as_filetime() const {
-    auto now = std::chrono::system_clock::now();
-    auto se = now.time_since_epoch();
-    auto hns = std::chrono::duration_cast<
-        std::chrono::duration<u64, std::ratio<1, 10000000>>>(se);
-    return hns.count() + EPOCH_OFFSET;
+    return filetime_now_tick();
 }
 
 u64 SysInfoManager::query_performance_counter() const {
@@ -184,77 +186,250 @@ bool SysInfoManager::is_processor_feature_present(u32 feature,
     return processor_feature_present_for_cpu(feature, long_mode);
 }
 
-const std::string& SysInfoManager::get_computer_name() const noexcept {
-    return m_computer_name;
+std::string SysInfoManager::get_computer_name() const {
+    return platform::host_computer_name().netbios;
 }
 
-void SysInfoManager::set_computer_name(std::string name) {
-    if (name.size() > MAX_COMPUTERNAME_LENGTH) {
-        name.resize(MAX_COMPUTERNAME_LENGTH);
+std::string SysInfoManager::get_dns_host_name() const {
+    return platform::host_computer_name().dns_host;
+}
+
+// GetComputerName(A/W) and GetComputerNameEx(A/W). Microsoft Learn gives
+// the sizes; the rows Learn leaves open are measured on Windows 11 x86 and
+// x64 by tools/oracle_probe/computer_name_probe (.expected beside it):
+//  - a failed call stores the required size INCLUDING the NUL; success
+//    stores the length without it;
+//  - GetComputerName fails with ERROR_BUFFER_OVERFLOW, a NULL buffer too,
+//    and never writes the buffer;
+//  - GetComputerNameEx fails with ERROR_MORE_DATA. The W DNS forms
+//    (DnsHostname, DnsFullyQualified and their Physical twins) write a NUL
+//    at [0] into a buffer of 1..len units; DnsFullyQualified asks for
+//    len+2 units (host, '.', empty domain, NUL) and, given len+1, leaves
+//    the host and the '.' unterminated. The A forms and NetBIOS never write
+//    on failure, and A DnsFullyQualified needs only len+1;
+//  - an empty DNS domain succeeds with "" and size 0 (size 1 required);
+//  - NameType >= ComputerNameMax (8) is ERROR_INVALID_PARAMETER with the
+//    buffer and *nSize untouched;
+//  - success leaves last error ERROR_ENVVAR_NOT_FOUND for GetComputerName
+//    and NameType 0..3 (the cluster-name variable lookup), and does not
+//    touch it for the Physical types 4..7.
+// The names are ASCII (platform/host_computer_name.hpp), so a unit count
+// is the same in every code page and in UTF-16.
+namespace {
+
+constexpr u32 kComputerNameDnsHostname = 1;
+constexpr u32 kComputerNameDnsDomain = 2;
+constexpr u32 kComputerNameDnsFullyQualified = 3;
+constexpr u32 kComputerNamePhysicalNetBIOS = 4;
+constexpr u32 kComputerNameMax = 8;
+
+void write_name(Marshaler& m, GuestAddr buffer, std::string_view name, bool wide,
+                bool terminate) {
+    for (usize i = 0; i < name.size(); ++i) {
+        const auto c = static_cast<u8>(name[i]);
+        if (wide) (void)m.write_u16(buffer + i * 2, c);
+        else (void)m.write_u8(buffer + i, c);
     }
-    m_computer_name = std::move(name);
+    if (!terminate) return;
+    if (wide) (void)m.write_u16(buffer + name.size() * 2, 0);
+    else (void)m.write_u8(buffer + name.size(), 0);
+}
+
+bool netbios_name_to_guest(GuestAddr buffer, GuestAddr size_ptr, Marshaler& m, bool wide) {
+    if (size_ptr == 0) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        return false;
+    }
+    auto size_result = m.read_u32(size_ptr);
+    if (!size_result.is_ok()) {
+        set_last_error(error_codes::ERROR_NOACCESS);
+        return false;
+    }
+    const std::string name = platform::host_computer_name().netbios;
+    const u32 len = static_cast<u32>(name.size());
+    if (buffer == 0 || size_result.value() < len + 1) {
+        (void)m.write_u32(size_ptr, len + 1);
+        set_last_error(error_codes::ERROR_BUFFER_OVERFLOW);
+        return false;
+    }
+    write_name(m, buffer, name, wide, true);
+    (void)m.write_u32(size_ptr, len);
+    set_last_error(error_codes::ERROR_ENVVAR_NOT_FOUND);
+    return true;
+}
+
+}  // namespace
+
+void get_computer_name_ex(Marshaler& m, u32 name_type, GuestAddr buffer,
+                          GuestAddr size_ptr, bool wide) {
+    if (name_type >= kComputerNameMax) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0u);
+        return;
+    }
+    if (size_ptr == 0) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0u);
+        return;
+    }
+    auto size_result = m.read_u32(size_ptr);
+    if (!size_result.is_ok()) {
+        set_last_error(error_codes::ERROR_NOACCESS);
+        m.set_return(0u);
+        return;
+    }
+    const u32 form = name_type & 3u;  // the Physical types repeat 0..3
+    const platform::HostComputerName names = platform::host_computer_name();
+    // No primary DNS suffix: the domain is empty and the fully qualified
+    // name is the host name.
+    std::string_view name;
+    switch (form) {
+    case 0: name = names.netbios; break;
+    case kComputerNameDnsDomain: name = {}; break;
+    default: name = names.dns_host; break;  // DnsHostname, DnsFullyQualified
+    }
+    const u32 len = static_cast<u32>(name.size());
+    const bool fqdn = form == kComputerNameDnsFullyQualified;
+    const u32 required = len + ((wide && fqdn) ? 2u : 1u);
+    const u32 capacity = buffer != 0 ? size_result.value() : 0u;
+    if (capacity < required) {
+        const bool dns_w = wide && (form == kComputerNameDnsHostname || fqdn);
+        if (dns_w && capacity > 0) {
+            if (fqdn && capacity >= len + 1) {
+                write_name(m, buffer, name, true, false);
+                (void)m.write_u16(buffer + len * 2, u'.');
+            } else {
+                (void)m.write_u16(buffer, 0);
+            }
+        }
+        (void)m.write_u32(size_ptr, required);
+        set_last_error(error_codes::ERROR_MORE_DATA);
+        m.set_return(0u);
+        return;
+    }
+    write_name(m, buffer, name, wide, true);
+    (void)m.write_u32(size_ptr, len);
+    if (name_type < kComputerNamePhysicalNetBIOS) {
+        set_last_error(error_codes::ERROR_ENVVAR_NOT_FOUND);
+    }
+    m.set_return(1u);
 }
 
 bool SysInfoManager::get_computer_name_a(GuestAddr buffer, GuestAddr size_ptr, Marshaler& m) const {
-    if (buffer == 0 || size_ptr == 0) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        return false;
-    }
-
-    auto size_result = m.read_u32(size_ptr);
-    if (!size_result.is_ok()) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        return false;
-    }
-
-    u32 buf_size = size_result.value();
-    u32 name_len = static_cast<u32>(m_computer_name.size());
-
-    if (buf_size < name_len + 1) {
-        (void)m.write_u32(size_ptr, name_len + 1);
-        set_last_error(error_codes::ERROR_BUFFER_OVERFLOW);
-        return false;
-    }
-
-    auto wr = m.write_ansi_string(buffer, m_computer_name);
-    if (wr.is_err()) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        return false;
-    }
-
-    (void)m.write_u32(size_ptr, name_len);
-    return true;
+    return netbios_name_to_guest(buffer, size_ptr, m, false);
 }
 
 bool SysInfoManager::get_computer_name_w(GuestAddr buffer, GuestAddr size_ptr, Marshaler& m) const {
-    if (buffer == 0 || size_ptr == 0) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+    return netbios_name_to_guest(buffer, size_ptr, m, true);
+}
+
+bool SysInfoManager::global_memory_status_ex(GuestAddr buffer, Marshaler& m) const {
+#ifdef __APPLE__
+    auto len_result = m.read_u32(buffer);
+    u32 dw_length = len_result.is_ok() ? len_result.value() : 0;
+    if (dw_length < 64) {
+        VITREO_TRACE("[sysinfo] GlobalMemoryStatusEx: dwLength=%u < 64, failing\n", dw_length);
         return false;
     }
 
-    auto size_result = m.read_u32(size_ptr);
-    if (!size_result.is_ok()) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        return false;
+    // Get total physical RAM via sysctl
+    int mib[2] = { CTL_HW, HW_MEMSIZE };
+    u64 total_phys = 0;
+    size_t sz = sizeof(total_phys);
+    sysctl(mib, 2, &total_phys, &sz, nullptr, 0);
+
+    // Get free/available pages via vm_statistics64
+    vm_statistics64_data_t vm_stat{};
+    mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+    host_statistics64(mach_host_self(), HOST_VM_INFO64,
+                      reinterpret_cast<host_info64_t>(&vm_stat), &count);
+
+    u64 page_size = static_cast<u64>(vm_page_size);
+    u64 avail_phys = (static_cast<u64>(vm_stat.free_count) +
+                      static_cast<u64>(vm_stat.inactive_count)) * page_size;
+
+    u32 mem_load = 0;
+    if (total_phys > 0) {
+        mem_load = static_cast<u32>(((total_phys - avail_phys) * 100) / total_phys);
     }
 
-    u32 buf_size = size_result.value();
-    u32 name_len = static_cast<u32>(m_computer_name.size());
+    // Learn MEMORYSTATUSEX: ullTotalVirtual is this process's user-mode VA
+    // size (≈2 GB for a non-LAA 32-bit process, not a hardcoded 4 GB);
+    // ullAvailVirtual is the unreserved/uncommitted remainder. Reporting
+    // 0xFFFE0000 for both told a 32-bit SIZE_T consumer the whole window
+    // was empty after hundreds of MB were already mapped.
+    const u64 max_va =
+        (m_memory != nullptr && m_memory->maximum_user_address() != 0)
+            ? static_cast<u64>(m_memory->maximum_user_address())
+            : (m.cpu_is_64bit() ? 0x00007FFFFFFEFFFFull
+                                : 0x000000007FFEFFFFull);
+    constexpr u64 kMinUserVa = 0x10000ull;
+    const u64 total_virtual =
+        max_va >= kMinUserVa ? (max_va - kMinUserVa + 1) : max_va;
+    const u64 mapped = (m_memory != nullptr)
+                           ? static_cast<u64>(m_memory->total_mapped_size())
+                           : 0u;
+    const u64 available_virtual =
+        mapped >= total_virtual ? 0u : total_virtual - mapped;
 
-    if (buf_size < name_len + 1) {
-        (void)m.write_u32(size_ptr, name_len + 1);
-        set_last_error(error_codes::ERROR_BUFFER_OVERFLOW);
-        return false;
-    }
+    // Write MEMORYSTATUSEX struct (64 bytes)
+    (void)m.write_u32(buffer + 0,  64);           // dwLength
+    (void)m.write_u32(buffer + 4,  mem_load);     // dwMemoryLoad
+    (void)m.write_u64(buffer + 8,  total_phys);   // ullTotalPhys
+    (void)m.write_u64(buffer + 16, avail_phys);   // ullAvailPhys
+    (void)m.write_u64(buffer + 24, total_phys);   // ullTotalPageFile
+    (void)m.write_u64(buffer + 32, avail_phys);   // ullAvailPageFile
+    (void)m.write_u64(buffer + 40, total_virtual);
+    (void)m.write_u64(buffer + 48, available_virtual);
+    (void)m.write_u64(buffer + 56, 0);            // ullAvailExtendedVirtual
 
-    auto wr = m.write_wide_string(buffer, m_computer_name);
-    if (wr.is_err()) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        return false;
-    }
-
-    (void)m.write_u32(size_ptr, name_len);
+    VITREO_TRACE("[sysinfo] GlobalMemoryStatusEx: total=%llu avail=%llu load=%u%%\n",
+                 total_phys, avail_phys, mem_load);
     return true;
+#else
+    (void)buffer; (void)m;
+    return false;
+#endif
+}
+
+// Marshal a SYSTEM_INFO into guest memory with the width the guest expects.
+// 32-bit SYSTEM_INFO is 36 bytes (4-byte pointer/DWORD_PTR fields); 64-bit is
+// 48 bytes (8-byte fields).  Writing the host struct blindly overflows a 32-bit
+// guest's buffer and corrupts adjacent stack (return address).
+void marshal_system_info(GuestAddr p, const SystemInfo& info, Marshaler& m) {
+    if (p == 0) return;
+    const bool w64 = m.cpu_is_64bit();
+    (void)m.write_u16(p + 0, info.processor_architecture);
+    (void)m.write_u16(p + 2, info.reserved);
+    (void)m.write_u32(p + 4, info.page_size);
+    if (w64) {
+        (void)m.write_u64(p + 8,  info.min_app_address);
+        (void)m.write_u64(p + 16, info.max_app_address);
+        (void)m.write_u64(p + 24, info.active_processor_mask);
+        (void)m.write_u32(p + 32, info.number_of_processors);
+        (void)m.write_u32(p + 36, info.processor_type);
+        (void)m.write_u32(p + 40, info.allocation_granularity);
+        (void)m.write_u16(p + 44, info.processor_level);
+        (void)m.write_u16(p + 46, info.processor_revision);
+    } else {
+        (void)m.write_u32(p + 8,  static_cast<u32>(info.min_app_address));
+        (void)m.write_u32(p + 12,
+            static_cast<u32>(info.max_app_address > 0xFFFEFFFFull
+                             ? 0xFFFEFFFFull : info.max_app_address));
+        (void)m.write_u32(p + 16, static_cast<u32>(info.active_processor_mask));
+        (void)m.write_u32(p + 20, info.number_of_processors);
+        (void)m.write_u32(p + 24, info.processor_type);
+        (void)m.write_u32(p + 28, info.allocation_granularity);
+        (void)m.write_u16(p + 32, info.processor_level);
+        (void)m.write_u16(p + 34, info.processor_revision);
+    }
+}
+
+void SysInfoManager::get_native_system_info(GuestAddr info_ptr, Marshaler& m) const {
+    const SystemInfo info = get_system_info();
+    marshal_system_info(info_ptr, info, m);
+    VITREO_TRACE("[sysinfo] GetNativeSystemInfo: ncpu=%u\n",
+                 info.number_of_processors);
 }
 
 
@@ -273,9 +448,9 @@ constexpr u16 kImageFileMachineUnknown = 0;
 constexpr u16 kImageFileMachineI386 = 0x014c;
 constexpr u16 kImageFileMachineAmd64 = 0x8664;
 
-void impl_GetSystemInfo(Marshaler& m, SysInfoManager& mgr) {
+SystemInfo process_view_system_info(const SysInfoManager& mgr, bool is_64bit_process) {
     SystemInfo info = mgr.get_system_info();
-    if (!m.cpu_is_64bit()) {
+    if (!is_64bit_process) {
         info.processor_architecture = kProcessorArchitectureIntel;
         info.processor_type = kProcessorIntelPentium;
         // WOW64 non-LAA ceiling is 0x7FFEFFFF; LAA guests use the reservation
@@ -285,7 +460,12 @@ void impl_GetSystemInfo(Marshaler& m, SysInfoManager& mgr) {
             info.max_app_address = 0x7FFEFFFFull;
         }
     }
-    marshal_system_info(m.arg_ptr(0), info, m);
+    return info;
+}
+
+void impl_GetSystemInfo(Marshaler& m, SysInfoManager& mgr) {
+    marshal_system_info(m.arg_ptr(0),
+                        process_view_system_info(mgr, m.cpu_is_64bit()), m);
 }
 
 void impl_GetVersionExW(Marshaler& m, SysInfoManager& mgr) {
@@ -380,8 +560,8 @@ void impl_QueryPerformanceCounter(Marshaler& m, SysInfoManager& mgr) {
     // identify the loop without growing without bound. Caller reconstruction is
     // diagnostic work, not part of the Windows contract, so skip every guest
     // stack read and lookup when tracing is disabled.
-    static const bool s_qpc_diag =
-        std::getenv("VITREO_QPC_DIAG") != nullptr;
+    const bool s_qpc_diag =
+        switches::kernel32::qpc_diag.enabled();
     static const bool s_trace_time_callers =
         s_qpc_diag || std::getenv("VITREO_TRACE") != nullptr;
     if (!s_trace_time_callers) {
@@ -523,7 +703,8 @@ void impl_QueryUnbiasedInterruptTime(Marshaler& m, SysInfoManager& mgr) {
         m.set_return(0);
         return;
     }
-    if (std::getenv("VITREO_WIN_DIAG")) {
+    static const bool win_diag_on = std::getenv("VITREO_WIN_DIAG") != nullptr;
+    if (win_diag_on) {
         std::fprintf(stderr,
                      "[time] QueryUnbiasedInterruptTime -> %llu (100ns)\n",
                      static_cast<unsigned long long>(time_100ns));
@@ -542,45 +723,82 @@ void impl_IsProcessorFeaturePresent(Marshaler& m, SysInfoManager& mgr) {
     m.set_return(present ? 1u : 0u);
 }
 
+namespace {
+ProcessWow64Resolver& wow64_resolver() {
+    static ProcessWow64Resolver resolver;
+    return resolver;
+}
+
+/// The WOW64-ness of the process @p raw names (Learn wow64apiset
+/// IsWow64Process / IsWow64Process2): the caller's own for the pseudo handle,
+/// otherwise the target's, whose handle needs PROCESS_QUERY_INFORMATION or
+/// PROCESS_QUERY_LIMITED_INFORMATION. Measured by wow64_cross_context_probe:
+/// a 32-bit caller asking about a 64-bit child gets FALSE / machine 0.
+std::optional<bool> process_is_wow64(Marshaler& m, u64 raw) {
+    const bool caller64 = m.cpu_is_64bit();
+    const bool pseudo = caller64 ? raw == ~u64{0} : static_cast<u32>(raw) == 0xFFFFFFFFu;
+    if (pseudo) return !caller64;
+    u32 error = error_codes::ERROR_INVALID_HANDLE;
+    if (const auto& resolver = wow64_resolver()) {
+        if (auto result = resolver(raw, caller64, error)) return result;
+    }
+    set_last_error(error);
+    return std::nullopt;
+}
+}  // namespace
+
+void set_process_wow64_resolver(ProcessWow64Resolver resolver) {
+    wow64_resolver() = std::move(resolver);
+}
+
 void impl_IsWow64Process(Marshaler& m) {
     // BOOL IsWow64Process(HANDLE hProcess, PBOOL Wow64Process)
-    // TRUE when the target is a 32-bit process on 64-bit Windows (WOW64).
-    // Learn: wow64apiset IsWow64Process. Target handle is currently the caller;
-    // installers query GetCurrentProcess.
-    (void)m.arg_ptr(0);
-    GuestAddr out_ptr = m.arg_ptr(1);
+    const u64 handle = m.arg(0);
+    const GuestAddr out_ptr = m.arg_ptr(1);
     if (out_ptr == 0) {
         set_last_error(error_codes::ERROR_INVALID_PARAMETER);
         m.set_return(0);
         return;
     }
-    const u32 wow64 = m.cpu_is_64bit() ? 0u : 1u;
-    (void)m.write_u32(out_ptr, wow64);
-    VITREO_TRACE("[sysinfo] IsWow64Process -> %u\n", wow64);
+    const auto wow64 = process_is_wow64(m, handle);
+    if (!wow64) {
+        m.set_return(0);
+        return;
+    }
+    if (m.write_u32(out_ptr, *wow64 ? 1u : 0u).is_err()) {
+        set_last_error(error_codes::ERROR_NOACCESS);
+        m.set_return(0);
+        return;
+    }
+    VITREO_TRACE("[sysinfo] IsWow64Process -> %u\n", *wow64 ? 1u : 0u);
     m.set_return(1);
 }
 
 void impl_IsWow64Process2(Marshaler& m) {
     // BOOL IsWow64Process2(HANDLE hProcess, USHORT* pProcessMachine,
     //                      USHORT* pNativeMachine)
-    // Non-WOW64: process=IMAGE_FILE_MACHINE_UNKNOWN. WOW64: process machine of
-    // the guest. Native is always AMD64 on this runtime.
-    (void)m.arg_ptr(0);
-    GuestAddr proc_machine = m.arg_ptr(1);
-    GuestAddr native_machine = m.arg_ptr(2);
+    // A process that is not WOW64 reports IMAGE_FILE_MACHINE_UNKNOWN; a WOW64
+    // one its guest machine. Native is AMD64 on this runtime.
+    const u64 handle = m.arg(0);
+    const GuestAddr proc_machine = m.arg_ptr(1);
+    const GuestAddr native_machine = m.arg_ptr(2);
     if (proc_machine == 0) {
         set_last_error(error_codes::ERROR_INVALID_PARAMETER);
         m.set_return(0);
         return;
     }
-    const bool wow64 = !m.cpu_is_64bit();
+    const auto wow64 = process_is_wow64(m, handle);
+    if (!wow64) {
+        m.set_return(0);
+        return;
+    }
     (void)m.write_u16(proc_machine,
-                      wow64 ? kImageFileMachineI386 : kImageFileMachineUnknown);
+                      *wow64 ? kImageFileMachineI386 : kImageFileMachineUnknown);
     if (native_machine != 0) {
         (void)m.write_u16(native_machine, kImageFileMachineAmd64);
     }
     VITREO_TRACE("[sysinfo] IsWow64Process2 -> proc=%s native=AMD64\n",
-                 wow64 ? "I386" : "UNKNOWN");
+                 *wow64 ? "I386" : "UNKNOWN");
     m.set_return(1);
 }
 
@@ -665,7 +883,7 @@ void impl_GetSystemFirmwareTable(Marshaler& m) {
     // - an unavailable provider returns 0 with ERROR_INVALID_FUNCTION.
     //   Vitreo has no ACPI tables yet, so 'ACPI' is one.
     constexpr u32 kRawSmbiosProvider = 0x52534D42;  // 'RSMB'
-    constexpr u32 kRawSmbiosHeaderSize = 8;
+    constexpr u32 kRawSmbiosHeaderSize = virtual_firmware::kRawSmbiosHeaderSize;
     const u32 provider = static_cast<u32>(m.arg(0));
     const GuestAddr buffer = m.arg_ptr(2);
     const u32 buffer_size = static_cast<u32>(m.arg(3));
@@ -687,15 +905,8 @@ void impl_GetSystemFirmwareTable(Marshaler& m) {
 
     // RawSMBIOSData: Used20CallingMethod, SMBIOS major/minor version,
     // DmiRevision (0 as measured), table length.
-    const u8 header[kRawSmbiosHeaderSize]{
-        0,
-        virtual_firmware::kSmbiosMajor, virtual_firmware::kSmbiosMinor,
-        0,
-        static_cast<u8>(table.size()),
-        static_cast<u8>(table.size() >> 8),
-        static_cast<u8>(table.size() >> 16),
-        static_cast<u8>(table.size() >> 24),
-    };
+    u8 header[kRawSmbiosHeaderSize];
+    virtual_firmware::write_raw_smbios_header(header, table.size());
     const auto header_write = m.memory().write_bytes(
         buffer, header, sizeof(header));
     const auto table_write = m.memory().write_bytes(
@@ -804,166 +1015,47 @@ static void impl_Wow64EnableWow64FsRedirection(Marshaler& m) {
     m.set_return(1);
 }
 
+namespace {
+
+// create_sysinfo_thunks, in registration order.
+constexpr ExportRow<SysInfoManager> kSysInfoExports[] = {
+    row<SysInfoManager, impl_GetSystemInfo>("GetSystemInfo", 1, 4),
+    row<SysInfoManager, impl_GetVersionExW>("GetVersionExW", 2, 4),
+    row<SysInfoManager, impl_GetVersionExA>("GetVersionExA", 0, 4),
+    row<SysInfoManager, impl_GetSystemTimeAsFileTime>("GetSystemTimeAsFileTime", 3, 4),
+    row<SysInfoManager, impl_QueryPerformanceCounter>("QueryPerformanceCounter", 4, 4),
+    row<SysInfoManager, impl_QueryPerformanceFrequency>("QueryPerformanceFrequency", 5, 4),
+    row<SysInfoManager, impl_QueryUnbiasedInterruptTimePrecise>("QueryUnbiasedInterruptTimePrecise", 0, 4),
+    row<SysInfoManager, impl_QueryInterruptTime>("QueryInterruptTime", 0, 4),
+    row<SysInfoManager, impl_QueryInterruptTimePrecise>("QueryInterruptTimePrecise", 0, 4),
+    row<SysInfoManager, impl_QueryUnbiasedInterruptTime>("QueryUnbiasedInterruptTime", 0, 4),
+    row<SysInfoManager, impl_IsProcessorFeaturePresent>("IsProcessorFeaturePresent", 6, 4),
+    row<SysInfoManager, impl_GetComputerNameA>("GetComputerNameA", 7, 8),
+    row<SysInfoManager, impl_GetComputerNameW>("GetComputerNameW", 8, 8),
+    // GlobalMemoryStatusEx lives in kernel32_ext (memory_apis.cpp) -- do not
+    // register a second older copy here (audit 01 GMSEx #2).
+    row<SysInfoManager, impl_GetNativeSystemInfo>("GetNativeSystemInfo", 10, 4),
+    row<SysInfoManager, impl_GetDiskFreeSpaceExW>("GetDiskFreeSpaceExW", 11, 16),
+    row<SysInfoManager, impl_GetVolumeInformationW>("GetVolumeInformationW", 12, 32),
+    row<SysInfoManager, impl_GetDriveTypeW>("GetDriveTypeW", 13, 4),
+    row<SysInfoManager, impl_GetLogicalDrives>("GetLogicalDrives", 14, 0),
+    row<SysInfoManager, impl_GetLogicalDriveStringsW>("GetLogicalDriveStringsW", 15, 8),
+    row<SysInfoManager, impl_IsWow64Process>("IsWow64Process", 16, 8),
+    row<SysInfoManager, impl_IsWow64Process2>("IsWow64Process2", 17, 12),
+    row<SysInfoManager, impl_GetSystemFirmwareTable>("GetSystemFirmwareTable", 18, 16),
+    row<SysInfoManager, impl_EnumSystemFirmwareTables>("EnumSystemFirmwareTables", 0, 12),
+    row<SysInfoManager, impl_Wow64DisableWow64FsRedirection>("Wow64DisableWow64FsRedirection", 19, 4),
+    row<SysInfoManager, impl_Wow64RevertWow64FsRedirection>("Wow64RevertWow64FsRedirection", 20, 4),
+    row<SysInfoManager, impl_Wow64EnableWow64FsRedirection>("Wow64EnableWow64FsRedirection", 21, 4),
+};
+
+}  // namespace
+
 DllExports create_sysinfo_thunks(SysInfoManager& mgr) {
     DllExports exports;
     exports.entries.reserve(20);
-
-    // GetSystemInfo (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GetSystemInfo", 1,
-        [&mgr](Marshaler& m) { impl_GetSystemInfo(m, mgr); },
-        4
-    });
-    // GetVersionExW (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GetVersionExW", 2,
-        [&mgr](Marshaler& m) { impl_GetVersionExW(m, mgr); },
-        4
-    });
-    // GetVersionExA (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GetVersionExA", 0,
-        [&mgr](Marshaler& m) { impl_GetVersionExA(m, mgr); },
-        4
-    });
-    // GetSystemTimeAsFileTime (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GetSystemTimeAsFileTime", 3,
-        [&mgr](Marshaler& m) { impl_GetSystemTimeAsFileTime(m, mgr); },
-        4
-    });
-    // QueryPerformanceCounter (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "QueryPerformanceCounter", 4,
-        [&mgr](Marshaler& m) { impl_QueryPerformanceCounter(m, mgr); },
-        4
-    });
-    // QueryPerformanceFrequency (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "QueryPerformanceFrequency", 5,
-        [&mgr](Marshaler& m) { impl_QueryPerformanceFrequency(m, mgr); },
-        4
-    });
-    // QueryUnbiasedInterruptTimePrecise (1 arg, VOID, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "QueryUnbiasedInterruptTimePrecise", 0,
-        [&mgr](Marshaler& m) {
-            impl_QueryUnbiasedInterruptTimePrecise(m, mgr);
-        },
-        4
-    });
-    // QueryInterruptTime / QueryInterruptTimePrecise (1 arg, VOID, 4 bytes)
-    exports.entries.push_back(ExportEntry{
-        "QueryInterruptTime", 0,
-        [](Marshaler& m) { impl_QueryInterruptTime(m); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "QueryInterruptTimePrecise", 0,
-        [](Marshaler& m) { impl_QueryInterruptTimePrecise(m); },
-        4
-    });
-    // QueryUnbiasedInterruptTime (1 arg, BOOL, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "QueryUnbiasedInterruptTime", 0,
-        [&mgr](Marshaler& m) { impl_QueryUnbiasedInterruptTime(m, mgr); },
-        4
-    });
-    // IsProcessorFeaturePresent (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "IsProcessorFeaturePresent", 6,
-        [&mgr](Marshaler& m) { impl_IsProcessorFeaturePresent(m, mgr); },
-        4
-    });
-    // GetComputerNameA (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "GetComputerNameA", 7,
-        [&mgr](Marshaler& m) { impl_GetComputerNameA(m, mgr); },
-        8
-    });
-    // GetComputerNameW (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "GetComputerNameW", 8,
-        [&mgr](Marshaler& m) { impl_GetComputerNameW(m, mgr); },
-        8
-    });
-    // GlobalMemoryStatusEx lives in kernel32_ext (memory_apis.cpp) — do not
-    // register a second older copy here (audit 01 GMSEx #2).
-    // GetNativeSystemInfo (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GetNativeSystemInfo", 10,
-        [&mgr](Marshaler& m) { impl_GetNativeSystemInfo(m, mgr); },
-        4
-    });
-    // GetDiskFreeSpaceExW (4 args, stdcall_bytes=16)
-    exports.entries.push_back(ExportEntry{
-        "GetDiskFreeSpaceExW", 11,
-        [&mgr](Marshaler& m) { impl_GetDiskFreeSpaceExW(m, mgr); },
-        16
-    });
-    // GetVolumeInformationW (8 args, stdcall_bytes=32)
-    exports.entries.push_back(ExportEntry{
-        "GetVolumeInformationW", 12,
-        [&mgr](Marshaler& m) { impl_GetVolumeInformationW(m, mgr); },
-        32
-    });
-    // GetDriveTypeW (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GetDriveTypeW", 13,
-        [&mgr](Marshaler& m) { impl_GetDriveTypeW(m, mgr); },
-        4
-    });
-    // GetLogicalDrives (0 args, stdcall_bytes=0)
-    exports.entries.push_back(ExportEntry{
-        "GetLogicalDrives", 14,
-        [&mgr](Marshaler& m) { impl_GetLogicalDrives(m, mgr); },
-        0
-    });
-    // GetLogicalDriveStringsW (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "GetLogicalDriveStringsW", 15,
-        [&mgr](Marshaler& m) { impl_GetLogicalDriveStringsW(m, mgr); },
-        8
-    });
-    // IsWow64Process (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "IsWow64Process", 16,
-        [](Marshaler& m) { impl_IsWow64Process(m); },
-        8
-    });
-    // IsWow64Process2 (3 args, stdcall_bytes=12)
-    exports.entries.push_back(ExportEntry{
-        "IsWow64Process2", 17,
-        [](Marshaler& m) { impl_IsWow64Process2(m); },
-        12
-    });
-    exports.entries.push_back(ExportEntry{
-        "GetSystemFirmwareTable", 18,
-        [](Marshaler& m) { impl_GetSystemFirmwareTable(m); },
-        16
-    });
-    exports.entries.push_back(ExportEntry{
-        "EnumSystemFirmwareTables", 0,
-        [](Marshaler& m) { impl_EnumSystemFirmwareTables(m); },
-        12
-    });
-    exports.entries.push_back(ExportEntry{
-        "Wow64DisableWow64FsRedirection", 19,
-        [](Marshaler& m) { impl_Wow64DisableWow64FsRedirection(m); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "Wow64RevertWow64FsRedirection", 20,
-        [](Marshaler& m) { impl_Wow64RevertWow64FsRedirection(m); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "Wow64EnableWow64FsRedirection", 21,
-        [](Marshaler& m) { impl_Wow64EnableWow64FsRedirection(m); },
-        4
-    });
-
+    append_rows(exports, kSysInfoExports, mgr);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

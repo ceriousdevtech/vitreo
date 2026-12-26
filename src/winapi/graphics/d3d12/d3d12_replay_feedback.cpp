@@ -28,9 +28,9 @@
 #include <cstring>
 #include <vector>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
-namespace fb = graphics::sampler_feedback;
+namespace fb = ::vitreo::graphics::sampler_feedback;
 
 namespace {
 
@@ -64,22 +64,22 @@ struct SliceBits {
     return 0xFF;
 }
 
-void wait_for_gpu(graphics::GraphicsBackendDevice& backend) {
-    graphics::frame_profile::WaitScope profile_wait("replay:feedback");
-    if (auto completion = backend.flush_completion()) {
+void wait_for_gpu(::vitreo::graphics::GraphicsBackendDevice& backend) {
+    ::vitreo::graphics::frame_profile::WaitScope profile_wait("replay:feedback");
+    if (auto completion = replay_flush_completion(backend)) {
         (void)completion->wait();
     } else {
-        (void)backend.wait_idle();
+        (void)replay_wait_idle(backend);
     }
 }
 
 /// Reads @p length bytes of @p buffer at @p offset as the GPU left them: a
 /// copy into a CPU-visible buffer (heap memory is GPU-private), then a wait.
-[[nodiscard]] bool read_range(graphics::GraphicsBackendDevice& backend,
-                              graphics::BackendBuffer& buffer, u64 offset, void* data,
+[[nodiscard]] bool read_range(::vitreo::graphics::GraphicsBackendDevice& backend,
+                              ::vitreo::graphics::BackendBuffer& buffer, u64 offset, void* data,
                               usize length) {
     if (length == 0) return true;
-    graphics::BackendBufferDesc desc{};
+    ::vitreo::graphics::BackendBufferDesc desc{};
     desc.byte_width = length;
     auto staging = backend.create_buffer(desc, nullptr);
     if (!staging || !staging->valid() ||
@@ -92,11 +92,11 @@ void wait_for_gpu(graphics::GraphicsBackendDevice& backend) {
 
 /// Writes @p length bytes into @p buffer at @p offset in order with the
 /// recorded work (a copy from a buffer holding them).
-[[nodiscard]] bool write_range(graphics::GraphicsBackendDevice& backend,
-                               graphics::BackendBuffer& buffer, u64 offset, const void* data,
+[[nodiscard]] bool write_range(::vitreo::graphics::GraphicsBackendDevice& backend,
+                               ::vitreo::graphics::BackendBuffer& buffer, u64 offset, const void* data,
                                usize length) {
     if (length == 0) return true;
-    graphics::BackendBufferDesc desc{};
+    ::vitreo::graphics::BackendBufferDesc desc{};
     desc.byte_width = length;
     auto source = backend.create_buffer(desc, data);
     return source && source->valid() &&
@@ -190,7 +190,7 @@ void Replayer::transcode_feedback(Resource& dst, Resource& src, const cmd::Resol
     const u32 other_sub = decode ? c.dst_sub : c.src_sub;
     const fb::Geometry& g = map.feedback;
     const bool min_mip = map.desc.format == kFeedbackMinMipFormat;
-    graphics::BackendBuffer* storage = map.buffer();
+    ::vitreo::graphics::BackendBuffer* storage = map.buffer();
     if (storage == nullptr) return;
     const char* method = "ResolveSubresourceRegion";
     // The bits are read and written on the CPU once the GPU work before
@@ -223,7 +223,7 @@ void Replayer::transcode_feedback(Resource& dst, Resource& src, const cmd::Resol
         const u32 other_slice = slice;
         if (min_mip) {
             if (other.is_buffer()) {
-                graphics::BackendBuffer* buffer = other.buffer();
+                ::vitreo::graphics::BackendBuffer* buffer = other.buffer();
                 if (buffer == nullptr) return;
                 const usize at = static_cast<usize>(other.offset) +
                                  static_cast<usize>(gw) * gh * (other_sub == kAll ? slice : 0u);
@@ -250,7 +250,7 @@ void Replayer::transcode_feedback(Resource& dst, Resource& src, const cmd::Resol
                 }
                 continue;
             }
-            graphics::BackendTexture2D* tex = other.texture.get();
+            ::vitreo::graphics::BackendTexture2D* tex = other.texture.get();
             if (tex == nullptr) return;
             const u32 w = std::max(1u, tex->desc().width >> other_mip);
             const u32 h = std::max(1u, tex->desc().height >> other_mip);
@@ -279,7 +279,7 @@ void Replayer::transcode_feedback(Resource& dst, Resource& src, const cmd::Resol
             continue;
         }
         // MIP_REGION_USED: mip m of the map <-> mip m of the texture.
-        graphics::BackendTexture2D* tex = other.texture.get();
+        ::vitreo::graphics::BackendTexture2D* tex = other.texture.get();
         if (tex == nullptr) return;
         if (!decode) std::fill(bits.words, bits.words + g.words_per_slice, 0u);
         for (u32 mip = 0; mip < g.mips; ++mip) {

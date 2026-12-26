@@ -214,6 +214,12 @@ TEST(IaResolveModel, IndexedStripWithACutMatchesWindows) {
         EXPECT_EQ(out[IA_RESOLVED_CAPTURE_ARGS + w],
                   (std::array<u32, 5>{9, 2, 0, 10, 3})[w]);
     }
+    // The pass draw: every assembled primitive's vertices through the ids
+    // (8 triangles, 24 vertices), one instance (D3D12_DRAW_ARGUMENTS).
+    EXPECT_EQ(out[IA_RESOLVED_PASS_ARGS], 24u);
+    EXPECT_EQ(out[IA_RESOLVED_PASS_ARGS + 1], 1u);
+    EXPECT_EQ(out[IA_RESOLVED_PASS_ARGS + 2], 0u);
+    EXPECT_EQ(out[IA_RESOLVED_PASS_ARGS + 3], 0u);
 }
 
 TEST(IaResolveModel, NonIndexedLineStripAndOverflow) {
@@ -238,6 +244,7 @@ TEST(IaResolveModel, NonIndexedLineStripAndOverflow) {
     EXPECT_EQ(out[IA_RESOLVED_INSTANCES], 0u);
     EXPECT_EQ(out[IA_RESOLVED_OVERFLOW], 1u);
     EXPECT_EQ(out[IA_RESOLVED_CAPTURE_ARGS + 1], 0u);
+    EXPECT_EQ(out[IA_RESOLVED_PASS_ARGS], 0u);  // nothing drawn
 }
 
 }  // namespace

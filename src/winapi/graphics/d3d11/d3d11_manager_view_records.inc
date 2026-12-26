@@ -7,7 +7,7 @@
 // A fragment of the D3D11Manager definition in d3d11.hpp, which
 // includes it inside the class, in this order; not a standalone header.
 
-    struct ShaderResourceView {
+    struct ShaderResourceView : d3d11::RecordHeader {
         GuestAddr interface_address{0};
         /// The IDXGISurface facet an SRV answers (object + 0x20; see
         /// srv_query_interface).
@@ -15,7 +15,7 @@
         GuestAddr device_owner{0};
         GuestAddr texture{0};
         /// Set instead of `texture` when the view names a buffer resource
-        /// (D3D11_SRV_DIMENSION_BUFFER / BUFFEREX) — a StructuredBuffer or
+        /// (D3D11_SRV_DIMENSION_BUFFER / BUFFEREX) -- a StructuredBuffer or
         /// typed buffer SRV. Exactly one of the two is ever non-zero.
         GuestAddr buffer{0};
         /// Buffer views only: element window, in elements of `element_bytes`.
@@ -28,10 +28,7 @@
         /// Typed buffer views only: the buffer's storage aliased as a texture
         /// of the view's DXGI format, so the hardware decodes each element.
         /// Null for a StructuredBuffer view, which really is a buffer.
-        std::shared_ptr<graphics::BackendTextureBuffer> texture_buffer;
-        u32 ref_count{1};
-        /// The references the application holds (see retain_object).
-        u32 public_refs{1};
+        std::shared_ptr<::vitreo::graphics::BackendTextureBuffer> texture_buffer;
         u32 format{0};
         u32 view_dimension{0};
         u32 most_detailed_mip{0};
@@ -45,14 +42,40 @@
         /// d3d11_view_desc_fill_probe).
         u32 ms_unused_field{0};
         PrivateDataStore private_data;
+        /// Texture views bound through a descriptor table: the backend's
+        /// prepared view (the native view and its GPU resource id) per
+        /// declared shape of the t# register (bit 0 flat, bit 1 arrayed,
+        /// fit_view_to_declaration), with the backend texture and the
+        /// texture-backend generation it was prepared under. A hit skips
+        /// the view resolution and the native view lookup a rebind did
+        /// every time (bind_srv_descriptor). Contexts on several threads may
+        /// bind one view, so the entries are read and written under `lock`.
+        /// A copy is an empty cache.
+        struct PreparedViews {
+            struct Entry {
+                const ::vitreo::graphics::BackendTexture2D* texture{nullptr};
+                u64 backend_gen{0};
+                ::vitreo::graphics::BackendPreparedTextureView view{};
+            };
+            std::array<Entry, 4> entries{};
+            mutable os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
+
+            PreparedViews() = default;
+            PreparedViews(const PreparedViews&) noexcept {}
+            PreparedViews& operator=(const PreparedViews&) noexcept {
+                entries = {};
+                return *this;
+            }
+        };
+        mutable PreparedViews prepared;
     };
 
-    struct UnorderedAccessView {
+    struct UnorderedAccessView : d3d11::RecordHeader {
         GuestAddr interface_address{0};
         GuestAddr device_owner{0};
         GuestAddr texture{0};
         /// Set instead of `texture` when the view names a buffer resource
-        /// (D3D11_UAV_DIMENSION_BUFFER) — an RWStructuredBuffer. Exactly one
+        /// (D3D11_UAV_DIMENSION_BUFFER) -- an RWStructuredBuffer. Exactly one
         /// of the two is ever non-zero.
         GuestAddr buffer{0};
         /// Buffer views only: element window, in elements of `element_bytes`.
@@ -62,9 +85,6 @@
         /// from the resource's structure byte stride; a typed buffer takes it
         /// from the view's DXGI format.
         u32 element_bytes{0};
-        u32 ref_count{1};
-        /// The references the application holds (see retain_object).
-        u32 public_refs{1};
         u32 format{0};
         u32 view_dimension{0};
         u32 mip_slice{0};
@@ -87,23 +107,20 @@
         /// so it is real GPU storage rather than a number kept here: the shader
         /// mutates it, and `CopyStructureCount` copies it on the GPU timeline
         /// where those mutations are ordered.
-        std::unique_ptr<graphics::BackendBuffer> counter;
+        std::unique_ptr<::vitreo::graphics::BackendBuffer> counter;
         /// Typed buffer views only (`RWBuffer<T>`: neither RAW nor
         /// structured): a writable texture view over the buffer's storage.
         /// Learn (RWBuffer): the view's DXGI format decodes and encodes each
         /// element, which is the texture unit's job -- the shader declares a
         /// read_write texture_buffer, not a word array.
-        std::shared_ptr<graphics::BackendTextureBuffer> texture_buffer;
+        std::shared_ptr<::vitreo::graphics::BackendTextureBuffer> texture_buffer;
         PrivateDataStore private_data;
     };
 
-    struct RenderTargetView {
+    struct RenderTargetView : d3d11::RecordHeader {
         GuestAddr interface_address{0};
         GuestAddr device_owner{0};
         GuestAddr texture{0};
-        u32 ref_count{1};
-        /// The references the application holds (see retain_object).
-        u32 public_refs{1};
         u32 format{0};
         u32 view_dimension{0};
         u32 mip_slice{0};
@@ -125,17 +142,14 @@
         /// view (sync_buffer_render_target). Metal's texture aliases of a
         /// buffer are neither hazard-tracked against it nor placeable at
         /// the texel-aligned offsets D3D allows.
-        std::shared_ptr<graphics::BackendTexture2D> buffer_proxy;
+        std::shared_ptr<::vitreo::graphics::BackendTexture2D> buffer_proxy;
         PrivateDataStore private_data;
     };
 
-    struct DepthStencilView {
+    struct DepthStencilView : d3d11::RecordHeader {
         GuestAddr interface_address{0};
         GuestAddr device_owner{0};
         GuestAddr texture{0};
-        u32 ref_count{1};
-        /// The references the application holds (see retain_object).
-        u32 public_refs{1};
         u32 format{0};
         u32 view_dimension{0};
         u32 flags{0};

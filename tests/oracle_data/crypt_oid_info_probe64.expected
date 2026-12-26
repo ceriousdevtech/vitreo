@@ -1,0 +1,6245 @@
+== x64
+enum	all	ret=1 err=2 count=443
+entry	0	64	1	1.3.14.3.2.26	sha1	8004	-	SHA1	
+entry	1	64	1	1.3.14.3.2.26	sha	8004	-	SHA1	
+entry	2	64	1	1.3.14.3.2.18	sha	8004	-	SHA1	
+entry	3	64	1	1.2.840.113549.2.5	md5	8003	-	MD5	
+entry	4	64	1	1.2.840.113549.2.4	md4	8002	-	MD4	
+entry	5	64	1	1.2.840.113549.2.2	md2	8001	-	MD2	
+entry	6	64	1	2.16.840.1.101.3.4.2.1	sha256	ffffffff	-	SHA256	
+entry	7	64	1	2.16.840.1.101.3.4.2.2	sha384	ffffffff	-	SHA384	
+entry	8	64	1	2.16.840.1.101.3.4.2.3	sha512	ffffffff	-	SHA512	
+entry	9	64	1	1.2.840.113549.1.1.8	mgf1	fffffffe	-	CryptOIDInfoMgf1Parameters	
+entry	10	64	1	1.3.6.1.4.1.311.10.11.15	disallowedHash	fffffffe	-	CryptOIDInfoNoParameters	
+entry	11	64	1	1.3.6.1.4.1.311.73.1	NoHash	fffffffe	-	NoHash	
+entry	12	64	1	1.3.6.1.4.1.311.73.2	PreHash	fffffffe	-	PreHash	
+entry	13	64	2	1.3.14.3.2.7	des	6601	-	DES	
+entry	14	64	2	1.2.840.113549.3.7	3des	6603	-	3DES	
+entry	15	64	2	1.2.840.113549.3.2	rc2	6602	-	RC2	
+entry	16	64	2	1.2.840.113549.3.4	rc4	6801	-	RC4	
+entry	17	64	2	1.2.840.113549.1.9.16.3.6	CMS3DESwrap	6603	-	3DES	
+entry	18	64	2	1.2.840.113549.1.9.16.3.7	CMSRC2wrap	6602	-	RC2	
+entry	19	64	2	2.16.840.1.101.3.4.1.2	aes128	ffffffff	8000000001000000	AES	
+entry	20	64	2	2.16.840.1.101.3.4.1.22	aes192	ffffffff	c000000001000000	AES	
+entry	21	64	2	2.16.840.1.101.3.4.1.42	aes256	ffffffff	0001000001000000	AES	
+entry	22	64	2	2.16.840.1.101.3.4.1.5	aes128wrap	ffffffff	8000000004000000	AES	
+entry	23	64	2	2.16.840.1.101.3.4.1.25	aes192wrap	ffffffff	c000000004000000	AES	
+entry	24	64	2	2.16.840.1.101.3.4.1.45	aes256Wrap	ffffffff	0001000004000000	AES	
+entry	25	64	2	2.16.840.1.101.3.4.1.7	aes128ccm	ffffffff	8000000002000000	AES	
+entry	26	64	2	2.16.840.1.101.3.4.1.27	aes192ccm	ffffffff	c000000002000000	AES	
+entry	27	64	2	2.16.840.1.101.3.4.1.47	aes256ccm	ffffffff	0001000002000000	AES	
+entry	28	64	2	2.16.840.1.101.3.4.1.6	aes128gcm	ffffffff	8000000003000000	AES	
+entry	29	64	2	2.16.840.1.101.3.4.1.67	aes192gcm	ffffffff	c000000003000000	AES	
+entry	30	64	2	2.16.840.1.101.3.4.1.46	aes256gcm	ffffffff	0001000003000000	AES	
+entry	31	64	3	1.2.840.113549.1.1.1	RSA	a400	-	RSA	
+entry	32	64	3	1.2.840.10040.4.1	DSA	2200	04000000	DSA	
+entry	33	64	3	1.2.840.10046.2.1	DH	aa01	04000000	DH	
+entry	34	64	3	1.2.840.113549.1.1.1	RSA_KEYX	a400	-	RSA	
+entry	35	64	3	1.2.840.113549.1.1.1	RSA	2400	-	RSA	
+entry	36	64	3	1.2.840.113549.1.1.1	RSA_SIGN	2400	-	RSA	
+entry	37	64	3	1.2.840.113549.1.1.10	RSASSA-PSS	2400	-	RSA	
+entry	38	64	3	1.3.14.3.2.12	DSA	2200	04000000	DSA	
+entry	39	64	3	1.3.14.3.2.12	DSS	2200	04000000	DSA	
+entry	40	64	3	1.3.14.3.2.12	DSA_SIGN	2200	04000000	DSA	
+entry	41	64	3	1.2.840.113549.1.3.1	DH	aa01	04000000	DH	
+entry	42	64	3	1.3.14.3.2.22	RSA_KEYX	a400	-	RSA	
+entry	43	64	3	2.16.840.1.101.2.1.1.20	mosaicKMandUpdSig	2200	05000000	DSA	
+entry	44	64	3	1.2.840.113549.1.9.16.3.5	ESDH	aa02	04000000	DH	
+entry	45	64	3	1.3.6.1.5.5.7.6.2	NO_SIGN	2000	-	CryptOIDInfoNoSign	
+entry	46	64	3	1.2.840.10045.2.1	ECC	fffffffe	-	CryptOIDInfoECCParameters	
+entry	47	64	3	1.2.840.10045.3.1.7	ECDSA_P256	ffffffff	040000804543533100010000	ECDSA_P256	CryptOIDInfoECCParameters
+entry	48	64	3	1.3.132.0.34	ECDSA_P384	ffffffff	040000804543533380010000	ECDSA_P384	CryptOIDInfoECCParameters
+entry	49	64	3	1.3.132.0.35	ECDSA_P521	ffffffff	040000804543533509020000	ECDSA_P521	CryptOIDInfoECCParameters
+entry	50	64	3	1.2.840.10045.3.1.7	ECDH_P256	ffffffff	0400004045434b3100010000	ECDH_P256	CryptOIDInfoECCParameters
+entry	51	64	3	1.3.132.0.34	ECDH_P384	ffffffff	0400004045434b3380010000	ECDH_P384	CryptOIDInfoECCParameters
+entry	52	64	3	1.3.132.0.35	ECDH_P521	ffffffff	0400004045434b3509020000	ECDH_P521	CryptOIDInfoECCParameters
+entry	53	64	3	1.2.840.113549.1.1.7	RSAES_OAEP	fffffffe	-	CryptOIDInfoOAEPParameters	
+entry	54	64	3		ML-DSA	fffffffd	-	ML-DSA	
+entry	55	64	3	2.16.840.1.101.3.4.3.17	ML-DSA-44	fffffffd	040000084453504b4453535320050000000a000074090000	ML-DSA:44	
+entry	56	64	3	2.16.840.1.101.3.4.3.18	ML-DSA-65	fffffffd	040000084453504b44535353a0070000c00f0000dd0c0000	ML-DSA:65	
+entry	57	64	3	2.16.840.1.101.3.4.3.19	ML-DSA-87	fffffffd	040000084453504b44535353200a000020130000f3110000	ML-DSA:87	
+entry	58	64	3		ML-KEM	fffffffd	-	ML-KEM	
+entry	59	64	3	2.16.840.1.101.3.4.4.1	ML-KEM-512	fffffffd	040000004d4c4b504d4c4b53200300004000000000000000	ML-KEM:512	
+entry	60	64	3	2.16.840.1.101.3.4.4.2	ML-KEM-768	fffffffd	040000004d4c4b504d4c4b53a00400004000000000000000	ML-KEM:768	
+entry	61	64	3	2.16.840.1.101.3.4.4.3	ML-KEM-1024	fffffffd	040000004d4c4b504d4c4b53200600004000000000000000	ML-KEM:1024	
+entry	62	64	3		Composite-ML-KEM	fffffffd	-	Composite-ML-KEM	
+entry	63	64	3	1.3.6.1.5.5.7.6.59	Composite-ML-KEM-768-P256	fffffffd	04000000434d4b50434d4b52e10400007300000000000000	Composite-ML-KEM:768-P256	
+entry	64	64	3	1.3.6.1.5.5.7.6.58	Composite-ML-KEM-768-X25519	fffffffd	04000000434d4b50434d4b52c00400006000000000000000	Composite-ML-KEM:768-X25519	
+entry	65	64	3	1.3.6.1.5.5.7.6.63	Composite-ML-KEM-1024-P384	fffffffd	04000000434d4b50434d4b52810600008000000000000000	Composite-ML-KEM:1024-P384	
+entry	66	64	3		Composite-ML-DSA	fffffffd	-	Composite-ML-DSA	
+entry	67	64	3	1.3.6.1.5.5.7.6.40	Composite-ML-DSA-44-ECDSA-P256-SHA256	fffffffd	04000006434d504b434d534b6105000053000000bc090000	Composite-ML-DSA:44-ECDSA-P256-SHA256	
+entry	68	64	3	1.3.6.1.5.5.7.6.45	Composite-ML-DSA-65-ECDSA-P256-SHA512	fffffffd	04000006434d504b434d534be107000053000000350d0000	Composite-ML-DSA:65-ECDSA-P256-SHA512	
+entry	69	64	3	1.3.6.1.5.5.7.6.46	Composite-ML-DSA-65-ECDSA-P384-SHA512	fffffffd	04000006434d504b434d534b0108000060000000550d0000	Composite-ML-DSA:65-ECDSA-P384-SHA512	
+entry	70	64	3	1.3.6.1.5.5.7.6.49	Composite-ML-DSA-87-ECDSA-P384-SHA512	fffffffd	04000006434d504b434d534b810a0000600000007b120000	Composite-ML-DSA:87-ECDSA-P384-SHA512	
+entry	71	64	4	1.2.840.113549.1.1.5	sha1RSA	8004	00240000	SHA1	RSA
+entry	72	64	4	1.2.840.113549.1.1.4	md5RSA	8003	00240000	MD5	RSA
+entry	73	64	4	1.2.840.10040.4.3	sha1DSA	8004	0022000004000000	SHA1	DSA
+entry	74	64	4	1.3.14.3.2.29	sha1RSA	8004	00240000	SHA1	RSA
+entry	75	64	4	1.3.14.3.2.29	shaRSA	8004	00240000	SHA1	RSA
+entry	76	64	4	1.3.14.3.2.15	shaRSA	8004	00240000	SHA1	RSA
+entry	77	64	4	1.3.14.3.2.3	md5RSA	8003	00240000	MD5	RSA
+entry	78	64	4	1.2.840.113549.1.1.2	md2RSA	8001	00240000	MD2	RSA
+entry	79	64	4	1.2.840.113549.1.1.3	md4RSA	8002	00240000	MD4	RSA
+entry	80	64	4	1.3.14.3.2.2	md4RSA	8002	00240000	MD4	RSA
+entry	81	64	4	1.3.14.3.2.4	md4RSA	8002	00240000	MD4	RSA
+entry	82	64	4	1.3.14.7.2.3.1	md2RSA	8001	00240000	MD2	RSA
+entry	83	64	4	1.3.14.3.2.13	sha1DSA	8004	0022000004000000	SHA1	DSA
+entry	84	64	4	1.3.14.3.2.13	shaDSA	8004	0022000004000000	SHA1	DSA
+entry	85	64	4	1.3.14.3.2.27	dsaSHA1	8004	0022000004000000	SHA1	DSA
+entry	86	64	4	2.16.840.1.101.2.1.1.19	mosaicUpdatedSig	8004	0022000005000000	SHA1	DSA
+entry	87	64	4	1.3.14.3.2.26	sha1NoSign	8004	00200000	SHA1	CryptOIDInfoNoSign
+entry	88	64	4	1.2.840.113549.2.5	md5NoSign	8003	00200000	MD5	CryptOIDInfoNoSign
+entry	89	64	4	2.16.840.1.101.3.4.2.1	sha256NoSign	ffffffff	00200000	SHA256	CryptOIDInfoNoSign
+entry	90	64	4	2.16.840.1.101.3.4.2.2	sha384NoSign	ffffffff	00200000	SHA384	CryptOIDInfoNoSign
+entry	91	64	4	2.16.840.1.101.3.4.2.3	sha512NoSign	ffffffff	00200000	SHA512	CryptOIDInfoNoSign
+entry	92	64	4	1.2.840.113549.1.1.11	sha256RSA	ffffffff	00240000	SHA256	RSA
+entry	93	64	4	1.2.840.113549.1.1.12	sha384RSA	ffffffff	00240000	SHA384	RSA
+entry	94	64	4	1.2.840.113549.1.1.13	sha512RSA	ffffffff	00240000	SHA512	RSA
+entry	95	64	4	1.2.840.113549.1.1.10	RSASSA-PSS	fffffffe	00240000	CryptOIDInfoHashParameters	RSA
+entry	96	64	4	1.2.840.10045.4.1	sha1ECDSA	ffffffff	feffffff04000000	SHA1	CryptOIDInfoECCParameters
+entry	97	64	4	1.2.840.10045.4.3.2	sha256ECDSA	ffffffff	feffffff04000000	SHA256	CryptOIDInfoECCParameters
+entry	98	64	4	1.2.840.10045.4.3.3	sha384ECDSA	ffffffff	feffffff04000000	SHA384	CryptOIDInfoECCParameters
+entry	99	64	4	1.2.840.10045.4.3.4	sha512ECDSA	ffffffff	feffffff04000000	SHA512	CryptOIDInfoECCParameters
+entry	100	64	4	1.2.840.10045.4.3	specifiedECDSA	fffffffe	feffffff	CryptOIDInfoHashParameters	CryptOIDInfoECCParameters
+entry	101	64	4	2.16.840.1.101.3.4.3.17	ML-DSA-44	fffffffd	000000000400000074090000	NoHash	ML-DSA:44
+entry	102	64	4	2.16.840.1.101.3.4.3.18	ML-DSA-65	fffffffd	0000000004000000dd0c0000	NoHash	ML-DSA:65
+entry	103	64	4	2.16.840.1.101.3.4.3.19	ML-DSA-87	fffffffd	0000000004000000f3110000	NoHash	ML-DSA:87
+entry	104	64	4	1.3.6.1.5.5.7.6.40	Composite-ML-DSA-44-ECDSA-P256-SHA256	fffffffd	0000000004000002bc090000	SHA256	Composite-ML-DSA:44-ECDSA-P256-SHA256
+entry	105	64	4	1.3.6.1.5.5.7.6.45	Composite-ML-DSA-65-ECDSA-P256-SHA512	fffffffd	0000000004000002350d0000	SHA512	Composite-ML-DSA:65-ECDSA-P256-SHA512
+entry	106	64	4	1.3.6.1.5.5.7.6.46	Composite-ML-DSA-65-ECDSA-P384-SHA512	fffffffd	0000000004000002550d0000	SHA512	Composite-ML-DSA:65-ECDSA-P384-SHA512
+entry	107	64	4	1.3.6.1.5.5.7.6.49	Composite-ML-DSA-87-ECDSA-P384-SHA512	fffffffd	00000000040000027b120000	SHA512	Composite-ML-DSA:87-ECDSA-P384-SHA512
+entry	108	64	5	2.5.4.3	CN	0	-		
+entry	109	64	5	2.5.4.7	L	0	-		
+entry	110	64	5	2.5.4.10	O	0	-		
+entry	111	64	5	2.5.4.11	OU	0	-		
+entry	112	64	5	1.2.840.113549.1.9.1	E	0	0700000000000000		
+entry	113	64	5	1.2.840.113549.1.9.1	Email	0	0700000000000000		
+entry	114	64	5	2.5.4.6	C	0	0400000000000000		
+entry	115	64	5	2.5.4.8	S	0	-		
+entry	116	64	5	2.5.4.8	ST	0	-		
+entry	117	64	5	2.5.4.9	STREET	0	-		
+entry	118	64	5	2.5.4.12	T	0	-		
+entry	119	64	5	2.5.4.12	Title	0	-		
+entry	120	64	5	2.5.4.42	G	0	-		
+entry	121	64	5	2.5.4.42	GN	0	-		
+entry	122	64	5	2.5.4.42	GivenName	0	-		
+entry	123	64	5	2.5.4.43	I	0	-		
+entry	124	64	5	2.5.4.43	Initials	0	-		
+entry	125	64	5	2.5.4.4	SN	0	-		
+entry	126	64	5	2.5.4.5	SERIALNUMBER	0	0400000000000000		
+entry	127	64	5	0.9.2342.19200300.100.1.25	DC	0	070000000d00000000000000		
+entry	128	64	5	2.5.4.13	Description	0	-		
+entry	129	64	5	2.5.4.17	PostalCode	0	-		
+entry	130	64	5	2.5.4.18	POBox	0	-		
+entry	131	64	5	2.5.4.20	Phone	0	0400000000000000		
+entry	132	64	5	2.5.4.24	X21Address	0	0300000000000000		
+entry	133	64	5	2.5.4.46	dnQualifier	0	-		
+entry	134	64	5	2.23.133.2.1	TPMManufacturer	0	0d00000000000000		
+entry	135	64	5	2.23.133.2.2	TPMModel	0	0d00000000000000		
+entry	136	64	5	2.23.133.2.3	TPMVersion	0	0d00000000000000		
+entry	137	64	6	2.5.29.35	Authority Key Identifier	0	-		
+entry	138	64	6	2.5.29.1	Authority Key Identifier	0	-		
+entry	139	64	6	2.5.29.2	Key Attributes	0	-		
+entry	140	64	6	2.5.29.4	Key Usage Restriction	0	-		
+entry	141	64	6	2.5.29.17	Subject Alternative Name	0	-		
+entry	142	64	6	2.5.29.7	Subject Alternative Name	0	-		
+entry	143	64	6	2.5.29.18	Issuer Alternative Name	0	-		
+entry	144	64	6	2.5.29.8	Issuer Alternative Name	0	-		
+entry	145	64	6	2.5.29.19	Basic Constraints	0	-		
+entry	146	64	6	2.5.29.10	Basic Constraints	0	-		
+entry	147	64	6	2.5.29.15	Key Usage	0	-		
+entry	148	64	6	2.5.29.32	Certificate Policies	0	-		
+entry	149	64	6	2.5.29.14	Subject Key Identifier	0	-		
+entry	150	64	6	2.5.29.21	CRL Reason Code	0	-		
+entry	151	64	6	2.5.29.31	CRL Distribution Points	0	-		
+entry	152	64	6	2.5.29.37	Enhanced Key Usage	0	-		
+entry	153	64	6	1.3.6.1.5.5.7.1.1	Authority Information Access	0	-		
+entry	154	64	6	1.3.6.1.5.5.7.1.11	Subject Information Access	0	-		
+entry	155	64	6	1.3.6.1.4.1.311.2.1.14	Certificate Extensions	0	-		
+entry	156	64	6	1.2.840.113549.1.9.14	Certificate Extensions	0	-		
+entry	157	64	6	1.3.6.1.4.1.311.10.2	Next Update Location	0	-		
+entry	158	64	6	1.3.6.1.4.1.311.10.4.1	Yes or No Trust	0	-		
+entry	159	64	6	1.2.840.113549.1.9.1	Email Address	0	-		
+entry	160	64	6	1.2.840.113549.1.9.2	Unstructured Name	0	-		
+entry	161	64	6	1.2.840.113549.1.9.3	Content Type	0	-		
+entry	162	64	6	1.2.840.113549.1.9.4	Message Digest	0	-		
+entry	163	64	6	1.2.840.113549.1.9.5	Signing Time	0	-		
+entry	164	64	6	1.2.840.113549.1.9.6	Counter Sign	0	-		
+entry	165	64	6	1.2.840.113549.1.9.7	Challenge Password	0	-		
+entry	166	64	6	1.2.840.113549.1.9.8	Unstructured Address	0	-		
+entry	167	64	6	1.2.840.113549.1.9.9		0	-		
+entry	168	64	6	1.2.840.113549.1.9.15	SMIME Capabilities	0	-		
+entry	169	64	6	1.2.840.113549.1.9.15.1	Prefer Signed Data	0	-		
+entry	170	64	6	1.3.6.1.5.5.7.2.1	CPS	0	-		
+entry	171	64	6	1.3.6.1.5.5.7.2.2	User Notice	0	-		
+entry	172	64	6	1.3.6.1.5.5.7.48.1	On-line Certificate Status Protocol	0	-		
+entry	173	64	6	1.3.6.1.5.5.7.48.2	Certification Authority Issuer	0	-		
+entry	174	64	6	1.3.6.1.5.5.7.48.5	Certification Repository	0	-		
+entry	175	64	6	1.3.6.1.4.1.311.20.2	Certificate Template Name	0	-		
+entry	176	64	6	1.3.6.1.4.1.311.20.2	Certificate Type	0	-		
+entry	177	64	6	1.3.6.1.4.1.311.20.3	Certificate Manifold	0	-		
+entry	178	64	6	2.16.840.1.113730.1.1	Netscape Cert Type	0	-		
+entry	179	64	6	2.16.840.1.113730.1.2	Netscape Base URL	0	-		
+entry	180	64	6	2.16.840.1.113730.1.3	Netscape Revocation URL	0	-		
+entry	181	64	6	2.16.840.1.113730.1.4	Netscape CA Revocation URL	0	-		
+entry	182	64	6	2.16.840.1.113730.1.7	Netscape Cert Renewal URL	0	-		
+entry	183	64	6	2.16.840.1.113730.1.8	Netscape CA Policy URL	0	-		
+entry	184	64	6	2.16.840.1.113730.1.12	Netscape SSL ServerName	0	-		
+entry	185	64	6	2.16.840.1.113730.1.13	Netscape Comment	0	-		
+entry	186	64	6	1.3.6.1.4.1.311.2.1.10	SpcSpAgencyInfo	0	-		
+entry	187	64	6	1.3.6.1.4.1.311.2.1.27	SpcFinancialCriteria	0	-		
+entry	188	64	6	1.3.6.1.4.1.311.2.1.26	SpcMinimalCriteria	0	-		
+entry	189	64	6	2.5.4.6	Country/Region	0	-		
+entry	190	64	6	2.5.4.10	Organization	0	-		
+entry	191	64	6	2.5.4.11	Organizational Unit	0	-		
+entry	192	64	6	2.5.4.3	Common Name	0	-		
+entry	193	64	6	2.5.4.7	Locality	0	-		
+entry	194	64	6	2.5.4.8	State Or Province	0	-		
+entry	195	64	6	2.5.4.12	Title	0	-		
+entry	196	64	6	2.5.4.42	Given Name	0	-		
+entry	197	64	6	2.5.4.43	Initials	0	-		
+entry	198	64	6	2.5.4.4	Sur Name	0	-		
+entry	199	64	6	0.9.2342.19200300.100.1.25	Domain Component	0	-		
+entry	200	64	6	2.5.4.9	Street Address	0	-		
+entry	201	64	6	2.5.4.5	Serial Number	0	-		
+entry	202	64	6	1.3.6.1.4.1.311.21.1	CA Version	0	-		
+entry	203	64	6	1.3.6.1.4.1.311.21.22	Cross CA Version	0	-		
+entry	204	64	6	1.3.6.1.4.1.311.10.3.3.1	Serialized Signature Serial Number	0	-		
+entry	205	64	6	1.3.6.1.4.1.311.20.2.3	Principal Name	0	-		
+entry	206	64	6	1.3.6.1.4.1.311.31.1	Windows Product Update	0	-		
+entry	207	64	6	1.3.6.1.4.1.311.13.2.1	Enrollment Name Value Pair	0	-		
+entry	208	64	6	1.3.6.1.4.1.311.13.2.3	OS Version	0	-		
+entry	209	64	6	1.3.6.1.4.1.311.13.2.2	Enrollment CSP	0	-		
+entry	210	64	6	2.5.29.20	CRL Number	0	-		
+entry	211	64	6	2.5.29.27	Delta CRL Indicator	0	-		
+entry	212	64	6	2.5.29.28	Issuing Distribution Point	0	-		
+entry	213	64	6	2.5.29.46	Freshest CRL	0	-		
+entry	214	64	6	2.5.29.30	Name Constraints	0	-		
+entry	215	64	6	2.5.29.33	Policy Mappings	0	-		
+entry	216	64	6	2.5.29.5	Policy Mappings	0	-		
+entry	217	64	6	2.5.29.36	Policy Constraints	0	-		
+entry	218	64	6	1.3.6.1.4.1.311.10.9.1	Cross-Certificate Distribution Points	0	-		
+entry	219	64	6	1.3.6.1.4.1.311.21.10	Application Policies	0	-		
+entry	220	64	6	1.3.6.1.4.1.311.21.11	Application Policy Mappings	0	-		
+entry	221	64	6	1.3.6.1.4.1.311.21.12	Application Policy Constraints	0	-		
+entry	222	64	6	1.3.6.1.5.5.7.12.2	CMC Data	0	-		
+entry	223	64	6	1.3.6.1.5.5.7.12.3	CMC Response	0	-		
+entry	224	64	6	1.3.6.1.5.5.7.7	Unsigned CMC Request	0	-		
+entry	225	64	6	1.3.6.1.5.5.7.7.1	CMC Status Info	0	-		
+entry	226	64	6	1.3.6.1.5.5.7.7.8	CMC Extensions	0	-		
+entry	227	64	6	1.3.6.1.4.1.311.10.10.1	CMC Attributes	0	-		
+entry	228	64	6	1.2.840.113549.1.7.1	PKCS 7 Data	0	-		
+entry	229	64	6	1.2.840.113549.1.7.2	PKCS 7 Signed	0	-		
+entry	230	64	6	1.2.840.113549.1.7.3	PKCS 7 Enveloped	0	-		
+entry	231	64	6	1.2.840.113549.1.7.4	PKCS 7 Signed Enveloped	0	-		
+entry	232	64	6	1.2.840.113549.1.7.5	PKCS 7 Digested	0	-		
+entry	233	64	6	1.2.840.113549.1.7.6	PKCS 7 Encrypted	0	-		
+entry	234	64	6	1.3.6.1.4.1.311.21.2	Previous CA Certificate Hash	0	-		
+entry	235	64	6	1.3.6.1.4.1.311.21.3	Virtual Base CRL Number	0	-		
+entry	236	64	6	1.3.6.1.4.1.311.21.4	Next CRL Publish	0	-		
+entry	237	64	6	1.3.6.1.4.1.311.21.5	Private Key Archival	0	-		
+entry	238	64	6	1.3.6.1.4.1.311.21.6	Key Recovery Agent	0	-		
+entry	239	64	6	1.3.6.1.4.1.311.21.7	Certificate Template Information	0	-		
+entry	240	64	6	1.3.6.1.4.1.311.21.8	Enterprise Root OID	0	-		
+entry	241	64	6	1.3.6.1.4.1.311.21.9	Dummy Signer	0	-		
+entry	242	64	6	1.3.6.1.4.1.311.21.13	Encrypted Private Key	0	-		
+entry	243	64	6	1.3.6.1.4.1.311.21.14	Published CRL Locations	0	-		
+entry	244	64	6	1.3.6.1.4.1.311.21.15	Enforce Certificate Chain Policy	0	-		
+entry	245	64	6	1.3.6.1.5.5.7.7.5	Transaction Id	0	-		
+entry	246	64	6	1.3.6.1.5.5.7.7.6	Sender Nonce	0	-		
+entry	247	64	6	1.3.6.1.5.5.7.7.7	Recipient Nonce	0	-		
+entry	248	64	6	1.3.6.1.5.5.7.7.18	Reg Info	0	-		
+entry	249	64	6	1.3.6.1.5.5.7.7.15	Get Certificate	0	-		
+entry	250	64	6	1.3.6.1.5.5.7.7.16	Get CRL	0	-		
+entry	251	64	6	1.3.6.1.5.5.7.7.17	Revoke Request	0	-		
+entry	252	64	6	1.3.6.1.5.5.7.7.21	Query Pending	0	-		
+entry	253	64	6	1.3.6.1.4.1.311.10.1	Certificate Trust List	0	-		
+entry	254	64	6	1.3.6.1.4.1.311.21.16	Archived Key Certificate Hash	0	-		
+entry	255	64	6	2.5.29.16	Private Key Usage Period	0	-		
+entry	256	64	6	1.3.6.1.4.1.311.21.20	Client Information	0	-		
+entry	257	64	6	1.3.6.1.5.5.7.1.12	Logotype	0	-		
+entry	258	64	6	1.3.6.1.5.5.7.1.2	Biometric	0	-		
+entry	259	64	6	2.5.29.54	Inhibit Any Policy	0	-		
+entry	260	64	6	1.3.6.1.5.5.7.48.1.5	OCSP No Revocation Checking	0	-		
+entry	261	64	6	1.3.6.1.5.5.7.1.3	Qualified Certificate Statements	0	-		
+entry	262	64	6	1.3.6.1.4.1.311.25.1	DS Object Guid	0	-		
+entry	263	64	6	1.3.6.1.5.5.7.7.24	Confirm Certificate Acceptance	0	-		
+entry	264	64	6	2.16.840.1.113733.1.6.11	Jurisdiction Hash	0	-		
+entry	265	64	6	1.3.6.1.4.1.311.60.1.1	Root Program Flags	0	-		
+entry	266	64	6	1.3.6.1.4.1.311.21.23	Endorsement Key Information	0	-		
+entry	267	64	6	1.3.6.1.4.1.311.21.26	Endorsement Key Challenge	0	-		
+entry	268	64	6	1.3.6.1.4.1.311.21.27	CA Exchange Certificate Hash	0	-		
+entry	269	64	6	2.5.29.9	Subject Directory Attributes	0	-		
+entry	270	64	6	2.5.4.52	Supported Algorithms	0	-		
+entry	271	64	6	2.23.133.2.16	TPM Specification	0	-		
+entry	272	64	6	2.23.133.2.18	TPM Security Assertions	0	-		
+entry	273	64	6	1.3.6.1.4.1.311.2.4.2	Intent To Seal	0	-		
+entry	274	64	6	1.3.6.1.4.1.311.2.4.3	Sealing Signature	0	-		
+entry	275	64	6	1.3.6.1.4.1.311.2.4.4	Sealing Timestamp	0	-		
+entry	276	64	6	1.3.6.1.4.1.311.21.24	Attestation Statement	0	-		
+entry	277	64	6	1.3.6.1.4.1.311.21.28	Attestation Challenge	0	-		
+entry	278	64	6	1.3.6.1.4.1.311.21.25	Key Storage Provider Name	0	-		
+entry	279	64	6	1.3.6.1.4.1.311.21.29	Encryption Algorithm	0	-		
+entry	280	64	6	1.3.6.1.4.1.311.10.3.28	Platform Manifest Binary ID	0	-		
+entry	281	64	6	1.3.6.1.4.1.311.10.41.1	Windows Hello Compatibility	0	-		
+entry	282	64	6	1.3.6.1.4.1.11129.2.4.2	SCT List	0	-		
+entry	283	64	7	1.3.6.1.5.5.7.3.1	Server Authentication	0	-		
+entry	284	64	7	1.3.6.1.5.5.7.3.2	Client Authentication	0	-		
+entry	285	64	7	1.3.6.1.5.5.7.3.3	Code Signing	0	-		
+entry	286	64	7	1.3.6.1.5.5.7.3.4	Secure Email	0	-		
+entry	287	64	7	1.3.6.1.5.5.7.3.8	Time Stamping	0	-		
+entry	288	64	7	1.3.6.1.4.1.311.10.3.1	Microsoft Trust List Signing	0	-		
+entry	289	64	7	1.3.6.1.4.1.311.10.3.2	Microsoft Time Stamping	0	-		
+entry	290	64	7	1.3.6.1.5.5.7.3.5	IP security end system	0	-		
+entry	291	64	7	1.3.6.1.5.5.7.3.6	IP security tunnel termination	0	-		
+entry	292	64	7	1.3.6.1.5.5.7.3.7	IP security user	0	-		
+entry	293	64	7	1.3.6.1.4.1.311.10.3.4	Encrypting File System	0	-		
+entry	294	64	7	1.3.6.1.4.1.311.10.3.5	Windows Hardware Driver Verification	0	-		
+entry	295	64	7	1.3.6.1.4.1.311.10.3.6	Windows System Component Verification	0	-		
+entry	296	64	7	1.3.6.1.4.1.311.10.3.7	OEM Windows System Component Verification	0	-		
+entry	297	64	7	1.3.6.1.4.1.311.10.3.8	Embedded Windows System Component Verification	0	-		
+entry	298	64	7	1.3.6.1.4.1.311.10.6.1	Key Pack Licenses	0	-		
+entry	299	64	7	1.3.6.1.4.1.311.10.6.2	License Server Verification	0	-		
+entry	300	64	7	1.3.6.1.4.1.311.20.2.2	Smart Card Logon	0	-		
+entry	301	64	7	1.3.6.1.4.1.311.10.5.1	Digital Rights	0	-		
+entry	302	64	7	1.3.6.1.4.1.311.10.3.10	Qualified Subordination	0	-		
+entry	303	64	7	1.3.6.1.4.1.311.10.3.11	Key Recovery	0	-		
+entry	304	64	7	1.3.6.1.4.1.311.10.3.12	Document Signing	0	-		
+entry	305	64	7	1.3.6.1.5.5.8.2.2	IP security IKE intermediate	0	-		
+entry	306	64	7	1.3.6.1.4.1.311.10.3.4.1	File Recovery	0	-		
+entry	307	64	7	1.3.6.1.4.1.311.10.3.9	Root List Signer	0	-		
+entry	308	64	7	1.3.6.1.4.1.311.10.12.1	All application policies	0	-		
+entry	309	64	7	1.3.6.1.4.1.311.21.19	Directory Service Email Replication	0	-		
+entry	310	64	7	1.3.6.1.4.1.311.20.2.1	Certificate Request Agent	0	-		
+entry	311	64	7	1.3.6.1.4.1.311.21.6	Key Recovery Agent	0	-		
+entry	312	64	7	1.3.6.1.4.1.311.21.5	Private Key Archival	0	-		
+entry	313	64	7	1.3.6.1.4.1.311.10.3.13	Lifetime Signing	0	-		
+entry	314	64	7	1.3.6.1.5.5.7.3.9	OCSP Signing	0	-		
+entry	315	64	7	2.5.29.37.0	Any Purpose	0	-		
+entry	316	64	7	1.3.6.1.5.2.3.5	KDC Authentication	0	-		
+entry	317	64	7	1.3.6.1.4.1.311.61.1.1	Kernel Mode Code Signing	0	-		
+entry	318	64	7	1.3.6.1.4.1.311.20.1	CTL Usage	0	-		
+entry	319	64	7	1.3.6.1.4.1.311.10.3.19	Revoked List Signer	0	-		
+entry	320	64	7	1.3.6.1.4.1.311.61.4.1	Early Launch Antimalware Driver	0	-		
+entry	321	64	7	1.3.6.1.4.1.311.10.3.30	Disallowed List	0	-		
+entry	322	64	7	1.3.6.1.4.1.311.61.5.1	HAL Extension	0	-		
+entry	323	64	7	2.23.133.8.1	Endorsement Key Certificate	0	-		
+entry	324	64	7	2.23.133.8.2	Platform Certificate	0	-		
+entry	325	64	7	2.23.133.8.3	Attestation Identity Key Certificate	0	-		
+entry	326	64	7	1.3.6.1.4.1.311.10.3.20	Windows Kits Component	0	-		
+entry	327	64	7	1.3.6.1.4.1.311.10.3.21	Windows RT Verification	0	-		
+entry	328	64	7	1.3.6.1.4.1.311.10.3.22	Protected Process Light Verification	0	-		
+entry	329	64	7	1.3.6.1.4.1.311.10.3.23	Windows TCB Component	0	-		
+entry	330	64	7	1.3.6.1.4.1.311.10.3.24	Protected Process Verification	0	-		
+entry	331	64	7	1.3.6.1.4.1.311.76.3.1	Microsoft Store	0	-		
+entry	332	64	7	1.3.6.1.4.1.311.76.5.1	Dynamic Code Generator	0	-		
+entry	333	64	7	1.3.6.1.4.1.311.76.8.1	Microsoft Publisher	0	-		
+entry	334	64	7	1.3.6.1.4.1.311.10.3.25	Windows Third Party Application Component	0	-		
+entry	335	64	7	1.3.6.1.4.1.311.10.3.26	Windows Software Extension Verification	0	-		
+entry	336	64	7	1.3.6.1.4.1.311.10.3.27	Preview Build Signing	0	-		
+entry	337	64	7	1.3.6.1.4.1.311.10.3.5.1	Windows Hardware Driver Attested Verification	0	-		
+entry	338	64	7	1.3.6.1.4.1.311.10.3.39	Windows Hardware Driver Extended Verification	0	-		
+entry	339	64	7	1.3.6.1.4.1.311.2.6.1	SpcRelaxedPEMarkerCheck	0	-		
+entry	340	64	7	1.3.6.1.4.1.311.2.6.2	SpcEncryptedDigestRetryCount	0	-		
+entry	341	64	8	2.5.29.32.0	All issuance policies	0	-		
+entry	342	64	8	0.4.0.1862.1.1	European Qualified Certificate	0	-		
+entry	343	64	8	0.4.0.1862.1.4	Secure Signature Creation Device Qualified Certificate	0	-		
+entry	344	64	8	1.3.6.1.4.1.311.21.30	Endorsement Key Verified	0	-		
+entry	345	64	8	1.3.6.1.4.1.311.21.31	Endorsement Key Certificate Verified	0	-		
+entry	346	64	8	1.3.6.1.4.1.311.21.32	Endorsement Key Trusted on Use	0	-		
+entry	347	64	10	1.3.133.16.840.63.0.2	ECDH_STD_SHA1_KDF	fffffffe	-	CryptOIDInfoECCWrapParameters	
+entry	348	64	10	1.3.132.1.11.1	ECDH_STD_SHA256_KDF	fffffffe	-	CryptOIDInfoECCWrapParameters	
+entry	349	64	10	1.3.132.1.11.2	ECDH_STD_SHA384_KDF	fffffffe	-	CryptOIDInfoECCWrapParameters	
+entry	350	64	7	1.3.6.1.4.1.311.10.3.37	Isolated User Mode (IUM)	0	-		
+entry	351	64	7	1.3.6.1.4.1.311.10.3.42	Enclave	0	-		
+entry	352	64	7	1.3.6.1.4.1.311.60.3.1	szOID_ROOT_PROGRAM_AUTO_UPDATE_CA_REVOCATION	0	-		
+entry	353	64	7	1.3.6.1.4.1.311.60.3.2	szOID_ROOT_PROGRAM_AUTO_UPDATE_END_REVOCATION	0	-		
+entry	354	64	7	1.3.6.1.4.1.311.60.3.3	szOID_ROOT_PROGRAM_NO_OCSP_FAILOVER_TO_CRL	0	-		
+entry	355	64	7	1.3.6.1.4.1.311.64.1.1	Domain Name System (DNS) Server Trust	0	-		
+entry	356	64	7	1.3.6.1.4.1.311.67.1.1	BitLocker Drive Encryption	0	-		
+entry	357	64	7	1.3.6.1.4.1.311.67.1.2	BitLocker Data Recovery Agent	0	-		
+entry	358	64	7	1.3.6.1.4.1.311.76.6.1	Windows Update	0	-		
+entry	359	64	7	1.3.6.1.4.1.311.80.1	Document Encryption	0	-		
+entry	360	64	7	1.3.6.1.4.1.311.92.1.1	Windows Hello Recovery Key Encryption	0	-		
+entry	361	64	3	1.3.36.3.3.2.8.1.1.1	brainpoolP160r1	ffffffff	0400008045434450a0000000	ECDSA	CryptOIDInfoECCParameters
+entry	362	64	3	1.3.36.3.3.2.8.1.1.1	brainpoolP160r1	ffffffff	0400004045434b50a0000000	ECDH	CryptOIDInfoECCParameters
+entry	363	64	3	1.3.36.3.3.2.8.1.1.2	brainpoolP160t1	ffffffff	0400008045434450a0000000	ECDSA	CryptOIDInfoECCParameters
+entry	364	64	3	1.3.36.3.3.2.8.1.1.2	brainpoolP160t1	ffffffff	0400004045434b50a0000000	ECDH	CryptOIDInfoECCParameters
+entry	365	64	3	1.3.36.3.3.2.8.1.1.3	brainpoolP192r1	ffffffff	0400008045434450c0000000	ECDSA	CryptOIDInfoECCParameters
+entry	366	64	3	1.3.36.3.3.2.8.1.1.3	brainpoolP192r1	ffffffff	0400004045434b50c0000000	ECDH	CryptOIDInfoECCParameters
+entry	367	64	3	1.3.36.3.3.2.8.1.1.4	brainpoolP192t1	ffffffff	0400008045434450c0000000	ECDSA	CryptOIDInfoECCParameters
+entry	368	64	3	1.3.36.3.3.2.8.1.1.4	brainpoolP192t1	ffffffff	0400004045434b50c0000000	ECDH	CryptOIDInfoECCParameters
+entry	369	64	3	1.3.36.3.3.2.8.1.1.5	brainpoolP224r1	ffffffff	0400008045434450e0000000	ECDSA	CryptOIDInfoECCParameters
+entry	370	64	3	1.3.36.3.3.2.8.1.1.5	brainpoolP224r1	ffffffff	0400004045434b50e0000000	ECDH	CryptOIDInfoECCParameters
+entry	371	64	3	1.3.36.3.3.2.8.1.1.6	brainpoolP224t1	ffffffff	0400008045434450e0000000	ECDSA	CryptOIDInfoECCParameters
+entry	372	64	3	1.3.36.3.3.2.8.1.1.6	brainpoolP224t1	ffffffff	0400004045434b50e0000000	ECDH	CryptOIDInfoECCParameters
+entry	373	64	3	1.3.36.3.3.2.8.1.1.7	brainpoolP256r1	ffffffff	040000804543445000010000	ECDSA	CryptOIDInfoECCParameters
+entry	374	64	3	1.3.36.3.3.2.8.1.1.7	brainpoolP256r1	ffffffff	0400004045434b5000010000	ECDH	CryptOIDInfoECCParameters
+entry	375	64	3	1.3.36.3.3.2.8.1.1.8	brainpoolP256t1	ffffffff	040000804543445000010000	ECDSA	CryptOIDInfoECCParameters
+entry	376	64	3	1.3.36.3.3.2.8.1.1.8	brainpoolP256t1	ffffffff	0400004045434b5000010000	ECDH	CryptOIDInfoECCParameters
+entry	377	64	3	1.3.36.3.3.2.8.1.1.9	brainpoolP320r1	ffffffff	040000804543445040010000	ECDSA	CryptOIDInfoECCParameters
+entry	378	64	3	1.3.36.3.3.2.8.1.1.9	brainpoolP320r1	ffffffff	0400004045434b5040010000	ECDH	CryptOIDInfoECCParameters
+entry	379	64	3	1.3.36.3.3.2.8.1.1.10	brainpoolP320t1	ffffffff	040000804543445040010000	ECDSA	CryptOIDInfoECCParameters
+entry	380	64	3	1.3.36.3.3.2.8.1.1.10	brainpoolP320t1	ffffffff	0400004045434b5040010000	ECDH	CryptOIDInfoECCParameters
+entry	381	64	3	1.3.36.3.3.2.8.1.1.11	brainpoolP384r1	ffffffff	040000804543445080010000	ECDSA	CryptOIDInfoECCParameters
+entry	382	64	3	1.3.36.3.3.2.8.1.1.11	brainpoolP384r1	ffffffff	0400004045434b5080010000	ECDH	CryptOIDInfoECCParameters
+entry	383	64	3	1.3.36.3.3.2.8.1.1.12	brainpoolP384t1	ffffffff	040000804543445080010000	ECDSA	CryptOIDInfoECCParameters
+entry	384	64	3	1.3.36.3.3.2.8.1.1.12	brainpoolP384t1	ffffffff	0400004045434b5080010000	ECDH	CryptOIDInfoECCParameters
+entry	385	64	3	1.3.36.3.3.2.8.1.1.13	brainpoolP512r1	ffffffff	040000804543445000020000	ECDSA	CryptOIDInfoECCParameters
+entry	386	64	3	1.3.36.3.3.2.8.1.1.13	brainpoolP512r1	ffffffff	0400004045434b5000020000	ECDH	CryptOIDInfoECCParameters
+entry	387	64	3	1.3.36.3.3.2.8.1.1.14	brainpoolP512t1	ffffffff	040000804543445000020000	ECDSA	CryptOIDInfoECCParameters
+entry	388	64	3	1.3.36.3.3.2.8.1.1.14	brainpoolP512t1	ffffffff	0400004045434b5000020000	ECDH	CryptOIDInfoECCParameters
+entry	389	64	3	1.2.156.11235.1.1.2.1	ec192wapi	ffffffff	0400008045434450c0000000	ECDSA	CryptOIDInfoECCParameters
+entry	390	64	3	1.2.156.11235.1.1.2.1	ec192wapi	ffffffff	0400004045434b50c0000000	ECDH	CryptOIDInfoECCParameters
+entry	391	64	3	1.2.840.10045.3.1.1	nistP192	ffffffff	0400008045434450c0000000	ECDSA	CryptOIDInfoECCParameters
+entry	392	64	3	1.2.840.10045.3.1.1	nistP192	ffffffff	0400004045434b50c0000000	ECDH	CryptOIDInfoECCParameters
+entry	393	64	3	1.3.132.0.33	nistP224	ffffffff	0400008045434450e0000000	ECDSA	CryptOIDInfoECCParameters
+entry	394	64	3	1.3.132.0.33	nistP224	ffffffff	0400004045434b50e0000000	ECDH	CryptOIDInfoECCParameters
+entry	395	64	3	1.2.840.10045.3.1.7	nistP256	ffffffff	040000804543445000010000	ECDSA	CryptOIDInfoECCParameters
+entry	396	64	3	1.2.840.10045.3.1.7	nistP256	ffffffff	0400004045434b5000010000	ECDH	CryptOIDInfoECCParameters
+entry	397	64	3	1.3.132.0.34	nistP384	ffffffff	040000804543445080010000	ECDSA	CryptOIDInfoECCParameters
+entry	398	64	3	1.3.132.0.34	nistP384	ffffffff	0400004045434b5080010000	ECDH	CryptOIDInfoECCParameters
+entry	399	64	3	1.3.132.0.35	nistP521	ffffffff	040000804543445009020000	ECDSA	CryptOIDInfoECCParameters
+entry	400	64	3	1.3.132.0.35	nistP521	ffffffff	0400004045434b5009020000	ECDH	CryptOIDInfoECCParameters
+entry	401	64	3	1.3.132.0.9	secP160k1	ffffffff	0400008045434450a0000000	ECDSA	CryptOIDInfoECCParameters
+entry	402	64	3	1.3.132.0.9	secP160k1	ffffffff	0400004045434b50a0000000	ECDH	CryptOIDInfoECCParameters
+entry	403	64	3	1.3.132.0.8	secP160r1	ffffffff	0400008045434450a0000000	ECDSA	CryptOIDInfoECCParameters
+entry	404	64	3	1.3.132.0.8	secP160r1	ffffffff	0400004045434b50a0000000	ECDH	CryptOIDInfoECCParameters
+entry	405	64	3	1.3.132.0.30	secP160r2	ffffffff	0400008045434450a0000000	ECDSA	CryptOIDInfoECCParameters
+entry	406	64	3	1.3.132.0.30	secP160r2	ffffffff	0400004045434b50a0000000	ECDH	CryptOIDInfoECCParameters
+entry	407	64	3	1.3.132.0.31	secP192k1	ffffffff	0400008045434450c0000000	ECDSA	CryptOIDInfoECCParameters
+entry	408	64	3	1.3.132.0.31	secP192k1	ffffffff	0400004045434b50c0000000	ECDH	CryptOIDInfoECCParameters
+entry	409	64	3	1.2.840.10045.3.1.1	secP192r1	ffffffff	0400008045434450c0000000	ECDSA	CryptOIDInfoECCParameters
+entry	410	64	3	1.2.840.10045.3.1.1	secP192r1	ffffffff	0400004045434b50c0000000	ECDH	CryptOIDInfoECCParameters
+entry	411	64	3	1.3.132.0.32	secP224k1	ffffffff	0400008045434450e0000000	ECDSA	CryptOIDInfoECCParameters
+entry	412	64	3	1.3.132.0.32	secP224k1	ffffffff	0400004045434b50e0000000	ECDH	CryptOIDInfoECCParameters
+entry	413	64	3	1.3.132.0.33	secP224r1	ffffffff	0400008045434450e0000000	ECDSA	CryptOIDInfoECCParameters
+entry	414	64	3	1.3.132.0.33	secP224r1	ffffffff	0400004045434b50e0000000	ECDH	CryptOIDInfoECCParameters
+entry	415	64	3	1.3.132.0.10	secP256k1	ffffffff	040000804543445000010000	ECDSA	CryptOIDInfoECCParameters
+entry	416	64	3	1.3.132.0.10	secP256k1	ffffffff	0400004045434b5000010000	ECDH	CryptOIDInfoECCParameters
+entry	417	64	3	1.2.840.10045.3.1.7	secP256r1	ffffffff	040000804543445000010000	ECDSA	CryptOIDInfoECCParameters
+entry	418	64	3	1.2.840.10045.3.1.7	secP256r1	ffffffff	0400004045434b5000010000	ECDH	CryptOIDInfoECCParameters
+entry	419	64	3	1.3.132.0.34	secP384r1	ffffffff	040000804543445080010000	ECDSA	CryptOIDInfoECCParameters
+entry	420	64	3	1.3.132.0.34	secP384r1	ffffffff	0400004045434b5080010000	ECDH	CryptOIDInfoECCParameters
+entry	421	64	3	1.3.132.0.35	secP521r1	ffffffff	040000804543445009020000	ECDSA	CryptOIDInfoECCParameters
+entry	422	64	3	1.3.132.0.35	secP521r1	ffffffff	0400004045434b5009020000	ECDH	CryptOIDInfoECCParameters
+entry	423	64	3	1.3.132.0.30	wtls7	ffffffff	0400008045434450a0000000	ECDSA	CryptOIDInfoECCParameters
+entry	424	64	3	1.3.132.0.30	wtls7	ffffffff	0400004045434b50a0000000	ECDH	CryptOIDInfoECCParameters
+entry	425	64	3	2.23.43.1.4.9	wtls9	ffffffff	0400008045434450a0000000	ECDSA	CryptOIDInfoECCParameters
+entry	426	64	3	2.23.43.1.4.9	wtls9	ffffffff	0400004045434b50a0000000	ECDH	CryptOIDInfoECCParameters
+entry	427	64	3	1.3.132.0.33	wtls12	ffffffff	0400008045434450e0000000	ECDSA	CryptOIDInfoECCParameters
+entry	428	64	3	1.3.132.0.33	wtls12	ffffffff	0400004045434b50e0000000	ECDH	CryptOIDInfoECCParameters
+entry	429	64	3	1.2.840.10045.3.1.1	x962P192v1	ffffffff	0400008045434450c0000000	ECDSA	CryptOIDInfoECCParameters
+entry	430	64	3	1.2.840.10045.3.1.1	x962P192v1	ffffffff	0400004045434b50c0000000	ECDH	CryptOIDInfoECCParameters
+entry	431	64	3	1.2.840.10045.3.1.2	x962P192v2	ffffffff	0400008045434450c0000000	ECDSA	CryptOIDInfoECCParameters
+entry	432	64	3	1.2.840.10045.3.1.2	x962P192v2	ffffffff	0400004045434b50c0000000	ECDH	CryptOIDInfoECCParameters
+entry	433	64	3	1.2.840.10045.3.1.3	x962P192v3	ffffffff	0400008045434450c0000000	ECDSA	CryptOIDInfoECCParameters
+entry	434	64	3	1.2.840.10045.3.1.3	x962P192v3	ffffffff	0400004045434b50c0000000	ECDH	CryptOIDInfoECCParameters
+entry	435	64	3	1.2.840.10045.3.1.4	x962P239v1	ffffffff	0400008045434450ef000000	ECDSA	CryptOIDInfoECCParameters
+entry	436	64	3	1.2.840.10045.3.1.4	x962P239v1	ffffffff	0400004045434b50ef000000	ECDH	CryptOIDInfoECCParameters
+entry	437	64	3	1.2.840.10045.3.1.5	x962P239v2	ffffffff	0400008045434450ef000000	ECDSA	CryptOIDInfoECCParameters
+entry	438	64	3	1.2.840.10045.3.1.5	x962P239v2	ffffffff	0400004045434b50ef000000	ECDH	CryptOIDInfoECCParameters
+entry	439	64	3	1.2.840.10045.3.1.6	x962P239v3	ffffffff	0400008045434450ef000000	ECDSA	CryptOIDInfoECCParameters
+entry	440	64	3	1.2.840.10045.3.1.6	x962P239v3	ffffffff	0400004045434b50ef000000	ECDH	CryptOIDInfoECCParameters
+entry	441	64	3	1.2.840.10045.3.1.7	x962P256v1	ffffffff	040000804543445000010000	ECDSA	CryptOIDInfoECCParameters
+entry	442	64	3	1.2.840.10045.3.1.7	x962P256v1	ffffffff	0400004045434b5000010000	ECDH	CryptOIDInfoECCParameters
+find	oid/0/0	0
+find	oid/0/own	0
+find	name/0/0	0
+find	name/0/own	0
+find	algid/0/0	0
+find	algid/0/own	0
+find	cng/0/0	0
+find	cng/0/own	0
+find	oid/1/0	0
+find	oid/1/own	0
+find	name/1/0	1
+find	name/1/own	1
+find	algid/1/0	0
+find	algid/1/own	0
+find	cng/1/0	0
+find	cng/1/own	0
+find	oid/2/0	2
+find	oid/2/own	2
+find	name/2/0	1
+find	name/2/own	1
+find	algid/2/0	0
+find	algid/2/own	0
+find	cng/2/0	0
+find	cng/2/own	0
+find	oid/3/0	3
+find	oid/3/own	3
+find	name/3/0	3
+find	name/3/own	3
+find	algid/3/0	3
+find	algid/3/own	3
+find	cng/3/0	3
+find	cng/3/own	3
+find	oid/4/0	4
+find	oid/4/own	4
+find	name/4/0	4
+find	name/4/own	4
+find	algid/4/0	4
+find	algid/4/own	4
+find	cng/4/0	4
+find	cng/4/own	4
+find	oid/5/0	5
+find	oid/5/own	5
+find	name/5/0	5
+find	name/5/own	5
+find	algid/5/0	5
+find	algid/5/own	5
+find	cng/5/0	5
+find	cng/5/own	5
+find	oid/6/0	6
+find	oid/6/own	6
+find	name/6/0	6
+find	name/6/own	6
+find	algid/6/0	6
+find	algid/6/own	6
+find	cng/6/0	6
+find	cng/6/own	6
+find	oid/7/0	7
+find	oid/7/own	7
+find	name/7/0	7
+find	name/7/own	7
+find	algid/7/0	6
+find	algid/7/own	6
+find	cng/7/0	7
+find	cng/7/own	7
+find	oid/8/0	8
+find	oid/8/own	8
+find	name/8/0	8
+find	name/8/own	8
+find	algid/8/0	6
+find	algid/8/own	6
+find	cng/8/0	8
+find	cng/8/own	8
+find	oid/9/0	9
+find	oid/9/own	9
+find	name/9/0	9
+find	name/9/own	9
+find	algid/9/0	9
+find	algid/9/own	9
+find	cng/9/0	9
+find	cng/9/own	9
+find	oid/10/0	10
+find	oid/10/own	10
+find	name/10/0	10
+find	name/10/own	10
+find	algid/10/0	9
+find	algid/10/own	9
+find	cng/10/0	10
+find	cng/10/own	10
+find	oid/11/0	11
+find	oid/11/own	11
+find	name/11/0	11
+find	name/11/own	11
+find	algid/11/0	9
+find	algid/11/own	9
+find	cng/11/0	11
+find	cng/11/own	11
+find	oid/12/0	12
+find	oid/12/own	12
+find	name/12/0	12
+find	name/12/own	12
+find	algid/12/0	9
+find	algid/12/own	9
+find	cng/12/0	12
+find	cng/12/own	12
+find	oid/13/0	13
+find	oid/13/own	13
+find	name/13/0	13
+find	name/13/own	13
+find	algid/13/0	13
+find	algid/13/own	13
+find	cng/13/0	13
+find	cng/13/own	13
+find	oid/14/0	14
+find	oid/14/own	14
+find	name/14/0	14
+find	name/14/own	14
+find	algid/14/0	14
+find	algid/14/own	14
+find	cng/14/0	14
+find	cng/14/own	14
+find	oid/15/0	15
+find	oid/15/own	15
+find	name/15/0	15
+find	name/15/own	15
+find	algid/15/0	15
+find	algid/15/own	15
+find	cng/15/0	15
+find	cng/15/own	15
+find	oid/16/0	16
+find	oid/16/own	16
+find	name/16/0	16
+find	name/16/own	16
+find	algid/16/0	16
+find	algid/16/own	16
+find	cng/16/0	16
+find	cng/16/own	16
+find	oid/17/0	17
+find	oid/17/own	17
+find	name/17/0	17
+find	name/17/own	17
+find	algid/17/0	14
+find	algid/17/own	14
+find	cng/17/0	14
+find	cng/17/own	14
+find	oid/18/0	18
+find	oid/18/own	18
+find	name/18/0	18
+find	name/18/own	18
+find	algid/18/0	15
+find	algid/18/own	15
+find	cng/18/0	15
+find	cng/18/own	15
+find	oid/19/0	19
+find	oid/19/own	19
+find	name/19/0	19
+find	name/19/own	19
+find	algid/19/0	6
+find	algid/19/own	19
+find	cng/19/0	19
+find	cng/19/own	19
+find	oid/20/0	20
+find	oid/20/own	20
+find	name/20/0	20
+find	name/20/own	20
+find	algid/20/0	6
+find	algid/20/own	19
+find	cng/20/0	19
+find	cng/20/own	19
+find	oid/21/0	21
+find	oid/21/own	21
+find	name/21/0	21
+find	name/21/own	21
+find	algid/21/0	6
+find	algid/21/own	19
+find	cng/21/0	19
+find	cng/21/own	19
+find	oid/22/0	22
+find	oid/22/own	22
+find	name/22/0	22
+find	name/22/own	22
+find	algid/22/0	6
+find	algid/22/own	19
+find	cng/22/0	19
+find	cng/22/own	19
+find	oid/23/0	23
+find	oid/23/own	23
+find	name/23/0	23
+find	name/23/own	23
+find	algid/23/0	6
+find	algid/23/own	19
+find	cng/23/0	19
+find	cng/23/own	19
+find	oid/24/0	24
+find	oid/24/own	24
+find	name/24/0	24
+find	name/24/own	24
+find	algid/24/0	6
+find	algid/24/own	19
+find	cng/24/0	19
+find	cng/24/own	19
+find	oid/25/0	25
+find	oid/25/own	25
+find	name/25/0	25
+find	name/25/own	25
+find	algid/25/0	6
+find	algid/25/own	19
+find	cng/25/0	19
+find	cng/25/own	19
+find	oid/26/0	26
+find	oid/26/own	26
+find	name/26/0	26
+find	name/26/own	26
+find	algid/26/0	6
+find	algid/26/own	19
+find	cng/26/0	19
+find	cng/26/own	19
+find	oid/27/0	27
+find	oid/27/own	27
+find	name/27/0	27
+find	name/27/own	27
+find	algid/27/0	6
+find	algid/27/own	19
+find	cng/27/0	19
+find	cng/27/own	19
+find	oid/28/0	28
+find	oid/28/own	28
+find	name/28/0	28
+find	name/28/own	28
+find	algid/28/0	6
+find	algid/28/own	19
+find	cng/28/0	19
+find	cng/28/own	19
+find	oid/29/0	29
+find	oid/29/own	29
+find	name/29/0	29
+find	name/29/own	29
+find	algid/29/0	6
+find	algid/29/own	19
+find	cng/29/0	19
+find	cng/29/own	19
+find	oid/30/0	30
+find	oid/30/own	30
+find	name/30/0	30
+find	name/30/own	30
+find	algid/30/0	6
+find	algid/30/own	19
+find	cng/30/0	19
+find	cng/30/own	19
+find	oid/31/0	31
+find	oid/31/own	31
+find	name/31/0	31
+find	name/31/own	31
+find	algid/31/0	31
+find	algid/31/own	31
+find	cng/31/0	31
+find	cng/31/own	31
+find	oid/32/0	32
+find	oid/32/own	32
+find	name/32/0	32
+find	name/32/own	32
+find	algid/32/0	32
+find	algid/32/own	32
+find	cng/32/0	32
+find	cng/32/own	32
+find	oid/33/0	33
+find	oid/33/own	33
+find	name/33/0	33
+find	name/33/own	33
+find	algid/33/0	33
+find	algid/33/own	33
+find	cng/33/0	33
+find	cng/33/own	33
+find	oid/34/0	31
+find	oid/34/own	31
+find	name/34/0	34
+find	name/34/own	34
+find	algid/34/0	31
+find	algid/34/own	31
+find	cng/34/0	31
+find	cng/34/own	31
+find	oid/35/0	31
+find	oid/35/own	31
+find	name/35/0	31
+find	name/35/own	31
+find	algid/35/0	35
+find	algid/35/own	35
+find	cng/35/0	31
+find	cng/35/own	31
+find	oid/36/0	31
+find	oid/36/own	31
+find	name/36/0	36
+find	name/36/own	36
+find	algid/36/0	35
+find	algid/36/own	35
+find	cng/36/0	31
+find	cng/36/own	31
+find	oid/37/0	37
+find	oid/37/own	37
+find	name/37/0	37
+find	name/37/own	37
+find	algid/37/0	35
+find	algid/37/own	35
+find	cng/37/0	31
+find	cng/37/own	31
+find	oid/38/0	38
+find	oid/38/own	38
+find	name/38/0	32
+find	name/38/own	32
+find	algid/38/0	32
+find	algid/38/own	32
+find	cng/38/0	32
+find	cng/38/own	32
+find	oid/39/0	38
+find	oid/39/own	38
+find	name/39/0	39
+find	name/39/own	39
+find	algid/39/0	32
+find	algid/39/own	32
+find	cng/39/0	32
+find	cng/39/own	32
+find	oid/40/0	38
+find	oid/40/own	38
+find	name/40/0	40
+find	name/40/own	40
+find	algid/40/0	32
+find	algid/40/own	32
+find	cng/40/0	32
+find	cng/40/own	32
+find	oid/41/0	41
+find	oid/41/own	41
+find	name/41/0	33
+find	name/41/own	33
+find	algid/41/0	33
+find	algid/41/own	33
+find	cng/41/0	33
+find	cng/41/own	33
+find	oid/42/0	42
+find	oid/42/own	42
+find	name/42/0	34
+find	name/42/own	34
+find	algid/42/0	31
+find	algid/42/own	31
+find	cng/42/0	31
+find	cng/42/own	31
+find	oid/43/0	43
+find	oid/43/own	43
+find	name/43/0	43
+find	name/43/own	43
+find	algid/43/0	32
+find	algid/43/own	32
+find	cng/43/0	32
+find	cng/43/own	32
+find	oid/44/0	44
+find	oid/44/own	44
+find	name/44/0	44
+find	name/44/own	44
+find	algid/44/0	44
+find	algid/44/own	44
+find	cng/44/0	33
+find	cng/44/own	33
+find	oid/45/0	45
+find	oid/45/own	45
+find	name/45/0	45
+find	name/45/own	45
+find	algid/45/0	45
+find	algid/45/own	45
+find	cng/45/0	45
+find	cng/45/own	45
+find	oid/46/0	46
+find	oid/46/own	46
+find	name/46/0	46
+find	name/46/own	46
+find	algid/46/0	9
+find	algid/46/own	46
+find	cng/46/0	46
+find	cng/46/own	46
+find	oid/47/0	47
+find	oid/47/own	47
+find	name/47/0	47
+find	name/47/own	47
+find	algid/47/0	6
+find	algid/47/own	47
+find	cng/47/0	47
+find	cng/47/own	47
+find	oid/48/0	48
+find	oid/48/own	48
+find	name/48/0	48
+find	name/48/own	48
+find	algid/48/0	6
+find	algid/48/own	47
+find	cng/48/0	48
+find	cng/48/own	48
+find	oid/49/0	49
+find	oid/49/own	49
+find	name/49/0	49
+find	name/49/own	49
+find	algid/49/0	6
+find	algid/49/own	47
+find	cng/49/0	49
+find	cng/49/own	49
+find	oid/50/0	47
+find	oid/50/own	47
+find	name/50/0	50
+find	name/50/own	50
+find	algid/50/0	6
+find	algid/50/own	47
+find	cng/50/0	50
+find	cng/50/own	50
+find	oid/51/0	48
+find	oid/51/own	48
+find	name/51/0	51
+find	name/51/own	51
+find	algid/51/0	6
+find	algid/51/own	47
+find	cng/51/0	51
+find	cng/51/own	51
+find	oid/52/0	49
+find	oid/52/own	49
+find	name/52/0	52
+find	name/52/own	52
+find	algid/52/0	6
+find	algid/52/own	47
+find	cng/52/0	52
+find	cng/52/own	52
+find	oid/53/0	53
+find	oid/53/own	53
+find	name/53/0	53
+find	name/53/own	53
+find	algid/53/0	9
+find	algid/53/own	46
+find	cng/53/0	53
+find	cng/53/own	53
+find	oid/54/0	null err=57005
+find	oid/54/own	null err=57005
+find	name/54/0	54
+find	name/54/own	54
+find	algid/54/0	54
+find	algid/54/own	54
+find	cng/54/0	54
+find	cng/54/own	54
+find	oid/55/0	55
+find	oid/55/own	55
+find	name/55/0	55
+find	name/55/own	55
+find	algid/55/0	54
+find	algid/55/own	54
+find	cng/55/0	55
+find	cng/55/own	55
+find	oid/56/0	56
+find	oid/56/own	56
+find	name/56/0	56
+find	name/56/own	56
+find	algid/56/0	54
+find	algid/56/own	54
+find	cng/56/0	56
+find	cng/56/own	56
+find	oid/57/0	57
+find	oid/57/own	57
+find	name/57/0	57
+find	name/57/own	57
+find	algid/57/0	54
+find	algid/57/own	54
+find	cng/57/0	57
+find	cng/57/own	57
+find	oid/58/0	null err=57005
+find	oid/58/own	null err=57005
+find	name/58/0	58
+find	name/58/own	58
+find	algid/58/0	54
+find	algid/58/own	54
+find	cng/58/0	58
+find	cng/58/own	58
+find	oid/59/0	59
+find	oid/59/own	59
+find	name/59/0	59
+find	name/59/own	59
+find	algid/59/0	54
+find	algid/59/own	54
+find	cng/59/0	59
+find	cng/59/own	59
+find	oid/60/0	60
+find	oid/60/own	60
+find	name/60/0	60
+find	name/60/own	60
+find	algid/60/0	54
+find	algid/60/own	54
+find	cng/60/0	60
+find	cng/60/own	60
+find	oid/61/0	61
+find	oid/61/own	61
+find	name/61/0	61
+find	name/61/own	61
+find	algid/61/0	54
+find	algid/61/own	54
+find	cng/61/0	61
+find	cng/61/own	61
+find	oid/62/0	null err=57005
+find	oid/62/own	null err=57005
+find	name/62/0	62
+find	name/62/own	62
+find	algid/62/0	54
+find	algid/62/own	54
+find	cng/62/0	62
+find	cng/62/own	62
+find	oid/63/0	63
+find	oid/63/own	63
+find	name/63/0	63
+find	name/63/own	63
+find	algid/63/0	54
+find	algid/63/own	54
+find	cng/63/0	63
+find	cng/63/own	63
+find	oid/64/0	64
+find	oid/64/own	64
+find	name/64/0	64
+find	name/64/own	64
+find	algid/64/0	54
+find	algid/64/own	54
+find	cng/64/0	64
+find	cng/64/own	64
+find	oid/65/0	65
+find	oid/65/own	65
+find	name/65/0	65
+find	name/65/own	65
+find	algid/65/0	54
+find	algid/65/own	54
+find	cng/65/0	65
+find	cng/65/own	65
+find	oid/66/0	null err=57005
+find	oid/66/own	null err=57005
+find	name/66/0	66
+find	name/66/own	66
+find	algid/66/0	54
+find	algid/66/own	54
+find	cng/66/0	66
+find	cng/66/own	66
+find	oid/67/0	67
+find	oid/67/own	67
+find	name/67/0	67
+find	name/67/own	67
+find	algid/67/0	54
+find	algid/67/own	54
+find	cng/67/0	67
+find	cng/67/own	67
+find	oid/68/0	68
+find	oid/68/own	68
+find	name/68/0	68
+find	name/68/own	68
+find	algid/68/0	54
+find	algid/68/own	54
+find	cng/68/0	68
+find	cng/68/own	68
+find	oid/69/0	69
+find	oid/69/own	69
+find	name/69/0	69
+find	name/69/own	69
+find	algid/69/0	54
+find	algid/69/own	54
+find	cng/69/0	69
+find	cng/69/own	69
+find	oid/70/0	70
+find	oid/70/own	70
+find	name/70/0	70
+find	name/70/own	70
+find	algid/70/0	54
+find	algid/70/own	54
+find	cng/70/0	70
+find	cng/70/own	70
+find	oid/71/0	71
+find	oid/71/own	71
+find	name/71/0	71
+find	name/71/own	71
+find	algid/71/0	0
+find	algid/71/own	71
+find	cng/71/0	0
+find	cng/71/own	71
+find	sign/71/0	71
+find	sign/71/own	71
+find	cngsign/71/0	71
+find	cngsign/71/own	71
+find	oid/72/0	72
+find	oid/72/own	72
+find	name/72/0	72
+find	name/72/own	72
+find	algid/72/0	3
+find	algid/72/own	72
+find	cng/72/0	3
+find	cng/72/own	72
+find	sign/72/0	72
+find	sign/72/own	72
+find	cngsign/72/0	72
+find	cngsign/72/own	72
+find	oid/73/0	73
+find	oid/73/own	73
+find	name/73/0	73
+find	name/73/own	73
+find	algid/73/0	0
+find	algid/73/own	71
+find	cng/73/0	0
+find	cng/73/own	71
+find	sign/73/0	73
+find	sign/73/own	73
+find	cngsign/73/0	73
+find	cngsign/73/own	73
+find	oid/74/0	74
+find	oid/74/own	74
+find	name/74/0	71
+find	name/74/own	71
+find	algid/74/0	0
+find	algid/74/own	71
+find	cng/74/0	0
+find	cng/74/own	71
+find	sign/74/0	71
+find	sign/74/own	71
+find	cngsign/74/0	71
+find	cngsign/74/own	71
+find	oid/75/0	74
+find	oid/75/own	74
+find	name/75/0	75
+find	name/75/own	75
+find	algid/75/0	0
+find	algid/75/own	71
+find	cng/75/0	0
+find	cng/75/own	71
+find	sign/75/0	71
+find	sign/75/own	71
+find	cngsign/75/0	71
+find	cngsign/75/own	71
+find	oid/76/0	76
+find	oid/76/own	76
+find	name/76/0	75
+find	name/76/own	75
+find	algid/76/0	0
+find	algid/76/own	71
+find	cng/76/0	0
+find	cng/76/own	71
+find	sign/76/0	71
+find	sign/76/own	71
+find	cngsign/76/0	71
+find	cngsign/76/own	71
+find	oid/77/0	77
+find	oid/77/own	77
+find	name/77/0	72
+find	name/77/own	72
+find	algid/77/0	3
+find	algid/77/own	72
+find	cng/77/0	3
+find	cng/77/own	72
+find	sign/77/0	72
+find	sign/77/own	72
+find	cngsign/77/0	72
+find	cngsign/77/own	72
+find	oid/78/0	78
+find	oid/78/own	78
+find	name/78/0	78
+find	name/78/own	78
+find	algid/78/0	5
+find	algid/78/own	78
+find	cng/78/0	5
+find	cng/78/own	78
+find	sign/78/0	78
+find	sign/78/own	78
+find	cngsign/78/0	78
+find	cngsign/78/own	78
+find	oid/79/0	79
+find	oid/79/own	79
+find	name/79/0	79
+find	name/79/own	79
+find	algid/79/0	4
+find	algid/79/own	79
+find	cng/79/0	4
+find	cng/79/own	79
+find	sign/79/0	79
+find	sign/79/own	79
+find	cngsign/79/0	79
+find	cngsign/79/own	79
+find	oid/80/0	80
+find	oid/80/own	80
+find	name/80/0	79
+find	name/80/own	79
+find	algid/80/0	4
+find	algid/80/own	79
+find	cng/80/0	4
+find	cng/80/own	79
+find	sign/80/0	79
+find	sign/80/own	79
+find	cngsign/80/0	79
+find	cngsign/80/own	79
+find	oid/81/0	81
+find	oid/81/own	81
+find	name/81/0	79
+find	name/81/own	79
+find	algid/81/0	4
+find	algid/81/own	79
+find	cng/81/0	4
+find	cng/81/own	79
+find	sign/81/0	79
+find	sign/81/own	79
+find	cngsign/81/0	79
+find	cngsign/81/own	79
+find	oid/82/0	82
+find	oid/82/own	82
+find	name/82/0	78
+find	name/82/own	78
+find	algid/82/0	5
+find	algid/82/own	78
+find	cng/82/0	5
+find	cng/82/own	78
+find	sign/82/0	78
+find	sign/82/own	78
+find	cngsign/82/0	78
+find	cngsign/82/own	78
+find	oid/83/0	83
+find	oid/83/own	83
+find	name/83/0	73
+find	name/83/own	73
+find	algid/83/0	0
+find	algid/83/own	71
+find	cng/83/0	0
+find	cng/83/own	71
+find	sign/83/0	73
+find	sign/83/own	73
+find	cngsign/83/0	73
+find	cngsign/83/own	73
+find	oid/84/0	83
+find	oid/84/own	83
+find	name/84/0	84
+find	name/84/own	84
+find	algid/84/0	0
+find	algid/84/own	71
+find	cng/84/0	0
+find	cng/84/own	71
+find	sign/84/0	73
+find	sign/84/own	73
+find	cngsign/84/0	73
+find	cngsign/84/own	73
+find	oid/85/0	85
+find	oid/85/own	85
+find	name/85/0	85
+find	name/85/own	85
+find	algid/85/0	0
+find	algid/85/own	71
+find	cng/85/0	0
+find	cng/85/own	71
+find	sign/85/0	73
+find	sign/85/own	73
+find	cngsign/85/0	73
+find	cngsign/85/own	73
+find	oid/86/0	86
+find	oid/86/own	86
+find	name/86/0	86
+find	name/86/own	86
+find	algid/86/0	0
+find	algid/86/own	71
+find	cng/86/0	0
+find	cng/86/own	71
+find	sign/86/0	73
+find	sign/86/own	73
+find	cngsign/86/0	73
+find	cngsign/86/own	73
+find	oid/87/0	0
+find	oid/87/own	87
+find	name/87/0	87
+find	name/87/own	87
+find	algid/87/0	0
+find	algid/87/own	71
+find	cng/87/0	0
+find	cng/87/own	71
+find	sign/87/0	87
+find	sign/87/own	87
+find	cngsign/87/0	87
+find	cngsign/87/own	87
+find	oid/88/0	3
+find	oid/88/own	88
+find	name/88/0	88
+find	name/88/own	88
+find	algid/88/0	3
+find	algid/88/own	72
+find	cng/88/0	3
+find	cng/88/own	72
+find	sign/88/0	88
+find	sign/88/own	88
+find	cngsign/88/0	88
+find	cngsign/88/own	88
+find	oid/89/0	6
+find	oid/89/own	89
+find	name/89/0	89
+find	name/89/own	89
+find	algid/89/0	6
+find	algid/89/own	89
+find	cng/89/0	6
+find	cng/89/own	89
+find	sign/89/0	89
+find	sign/89/own	89
+find	cngsign/89/0	89
+find	cngsign/89/own	89
+find	oid/90/0	7
+find	oid/90/own	90
+find	name/90/0	90
+find	name/90/own	90
+find	algid/90/0	6
+find	algid/90/own	89
+find	cng/90/0	7
+find	cng/90/own	90
+find	sign/90/0	89
+find	sign/90/own	89
+find	cngsign/90/0	90
+find	cngsign/90/own	90
+find	oid/91/0	8
+find	oid/91/own	91
+find	name/91/0	91
+find	name/91/own	91
+find	algid/91/0	6
+find	algid/91/own	89
+find	cng/91/0	8
+find	cng/91/own	91
+find	sign/91/0	89
+find	sign/91/own	89
+find	cngsign/91/0	91
+find	cngsign/91/own	91
+find	oid/92/0	92
+find	oid/92/own	92
+find	name/92/0	92
+find	name/92/own	92
+find	algid/92/0	6
+find	algid/92/own	89
+find	cng/92/0	6
+find	cng/92/own	89
+find	sign/92/0	92
+find	sign/92/own	92
+find	cngsign/92/0	92
+find	cngsign/92/own	92
+find	oid/93/0	93
+find	oid/93/own	93
+find	name/93/0	93
+find	name/93/own	93
+find	algid/93/0	6
+find	algid/93/own	89
+find	cng/93/0	7
+find	cng/93/own	90
+find	sign/93/0	92
+find	sign/93/own	92
+find	cngsign/93/0	93
+find	cngsign/93/own	93
+find	oid/94/0	94
+find	oid/94/own	94
+find	name/94/0	94
+find	name/94/own	94
+find	algid/94/0	6
+find	algid/94/own	89
+find	cng/94/0	8
+find	cng/94/own	91
+find	sign/94/0	92
+find	sign/94/own	92
+find	cngsign/94/0	94
+find	cngsign/94/own	94
+find	oid/95/0	37
+find	oid/95/own	95
+find	name/95/0	37
+find	name/95/own	95
+find	algid/95/0	9
+find	algid/95/own	95
+find	cng/95/0	95
+find	cng/95/own	95
+find	sign/95/0	95
+find	sign/95/own	95
+find	cngsign/95/0	95
+find	cngsign/95/own	95
+find	oid/96/0	96
+find	oid/96/own	96
+find	name/96/0	96
+find	name/96/own	96
+find	algid/96/0	6
+find	algid/96/own	89
+find	cng/96/0	0
+find	cng/96/own	71
+find	sign/96/0	96
+find	sign/96/own	96
+find	cngsign/96/0	96
+find	cngsign/96/own	96
+find	oid/97/0	97
+find	oid/97/own	97
+find	name/97/0	97
+find	name/97/own	97
+find	algid/97/0	6
+find	algid/97/own	89
+find	cng/97/0	6
+find	cng/97/own	89
+find	sign/97/0	96
+find	sign/97/own	96
+find	cngsign/97/0	97
+find	cngsign/97/own	97
+find	oid/98/0	98
+find	oid/98/own	98
+find	name/98/0	98
+find	name/98/own	98
+find	algid/98/0	6
+find	algid/98/own	89
+find	cng/98/0	7
+find	cng/98/own	90
+find	sign/98/0	96
+find	sign/98/own	96
+find	cngsign/98/0	98
+find	cngsign/98/own	98
+find	oid/99/0	99
+find	oid/99/own	99
+find	name/99/0	99
+find	name/99/own	99
+find	algid/99/0	6
+find	algid/99/own	89
+find	cng/99/0	8
+find	cng/99/own	91
+find	sign/99/0	96
+find	sign/99/own	96
+find	cngsign/99/0	99
+find	cngsign/99/own	99
+find	oid/100/0	100
+find	oid/100/own	100
+find	name/100/0	100
+find	name/100/own	100
+find	algid/100/0	9
+find	algid/100/own	95
+find	cng/100/0	95
+find	cng/100/own	95
+find	sign/100/0	100
+find	sign/100/own	100
+find	cngsign/100/0	100
+find	cngsign/100/own	100
+find	oid/101/0	55
+find	oid/101/own	101
+find	name/101/0	55
+find	name/101/own	101
+find	algid/101/0	54
+find	algid/101/own	101
+find	cng/101/0	11
+find	cng/101/own	101
+find	sign/101/0	54
+find	sign/101/own	101
+find	cngsign/101/0	101
+find	cngsign/101/own	101
+find	oid/102/0	56
+find	oid/102/own	102
+find	name/102/0	56
+find	name/102/own	102
+find	algid/102/0	54
+find	algid/102/own	101
+find	cng/102/0	11
+find	cng/102/own	101
+find	sign/102/0	54
+find	sign/102/own	101
+find	cngsign/102/0	102
+find	cngsign/102/own	102
+find	oid/103/0	57
+find	oid/103/own	103
+find	name/103/0	57
+find	name/103/own	103
+find	algid/103/0	54
+find	algid/103/own	101
+find	cng/103/0	11
+find	cng/103/own	101
+find	sign/103/0	54
+find	sign/103/own	101
+find	cngsign/103/0	103
+find	cngsign/103/own	103
+find	oid/104/0	67
+find	oid/104/own	104
+find	name/104/0	67
+find	name/104/own	104
+find	algid/104/0	54
+find	algid/104/own	101
+find	cng/104/0	6
+find	cng/104/own	89
+find	sign/104/0	54
+find	sign/104/own	101
+find	cngsign/104/0	104
+find	cngsign/104/own	104
+find	oid/105/0	68
+find	oid/105/own	105
+find	name/105/0	68
+find	name/105/own	105
+find	algid/105/0	54
+find	algid/105/own	101
+find	cng/105/0	8
+find	cng/105/own	91
+find	sign/105/0	54
+find	sign/105/own	101
+find	cngsign/105/0	105
+find	cngsign/105/own	105
+find	oid/106/0	69
+find	oid/106/own	106
+find	name/106/0	69
+find	name/106/own	106
+find	algid/106/0	54
+find	algid/106/own	101
+find	cng/106/0	8
+find	cng/106/own	91
+find	sign/106/0	54
+find	sign/106/own	101
+find	cngsign/106/0	106
+find	cngsign/106/own	106
+find	oid/107/0	70
+find	oid/107/own	107
+find	name/107/0	70
+find	name/107/own	107
+find	algid/107/0	54
+find	algid/107/own	101
+find	cng/107/0	8
+find	cng/107/own	91
+find	sign/107/0	54
+find	sign/107/own	101
+find	cngsign/107/0	107
+find	cngsign/107/own	107
+find	oid/108/0	108
+find	oid/108/own	108
+find	name/108/0	108
+find	name/108/own	108
+find	oid/109/0	109
+find	oid/109/own	109
+find	name/109/0	109
+find	name/109/own	109
+find	oid/110/0	110
+find	oid/110/own	110
+find	name/110/0	110
+find	name/110/own	110
+find	oid/111/0	111
+find	oid/111/own	111
+find	name/111/0	111
+find	name/111/own	111
+find	oid/112/0	112
+find	oid/112/own	112
+find	name/112/0	112
+find	name/112/own	112
+find	oid/113/0	112
+find	oid/113/own	112
+find	name/113/0	113
+find	name/113/own	113
+find	oid/114/0	114
+find	oid/114/own	114
+find	name/114/0	114
+find	name/114/own	114
+find	oid/115/0	115
+find	oid/115/own	115
+find	name/115/0	115
+find	name/115/own	115
+find	oid/116/0	115
+find	oid/116/own	115
+find	name/116/0	116
+find	name/116/own	116
+find	oid/117/0	117
+find	oid/117/own	117
+find	name/117/0	117
+find	name/117/own	117
+find	oid/118/0	118
+find	oid/118/own	118
+find	name/118/0	118
+find	name/118/own	118
+find	oid/119/0	118
+find	oid/119/own	118
+find	name/119/0	119
+find	name/119/own	119
+find	oid/120/0	120
+find	oid/120/own	120
+find	name/120/0	120
+find	name/120/own	120
+find	oid/121/0	120
+find	oid/121/own	120
+find	name/121/0	121
+find	name/121/own	121
+find	oid/122/0	120
+find	oid/122/own	120
+find	name/122/0	122
+find	name/122/own	122
+find	oid/123/0	123
+find	oid/123/own	123
+find	name/123/0	123
+find	name/123/own	123
+find	oid/124/0	123
+find	oid/124/own	123
+find	name/124/0	124
+find	name/124/own	124
+find	oid/125/0	125
+find	oid/125/own	125
+find	name/125/0	125
+find	name/125/own	125
+find	oid/126/0	126
+find	oid/126/own	126
+find	name/126/0	126
+find	name/126/own	126
+find	oid/127/0	127
+find	oid/127/own	127
+find	name/127/0	127
+find	name/127/own	127
+find	oid/128/0	128
+find	oid/128/own	128
+find	name/128/0	128
+find	name/128/own	128
+find	oid/129/0	129
+find	oid/129/own	129
+find	name/129/0	129
+find	name/129/own	129
+find	oid/130/0	130
+find	oid/130/own	130
+find	name/130/0	130
+find	name/130/own	130
+find	oid/131/0	131
+find	oid/131/own	131
+find	name/131/0	131
+find	name/131/own	131
+find	oid/132/0	132
+find	oid/132/own	132
+find	name/132/0	132
+find	name/132/own	132
+find	oid/133/0	133
+find	oid/133/own	133
+find	name/133/0	133
+find	name/133/own	133
+find	oid/134/0	134
+find	oid/134/own	134
+find	name/134/0	134
+find	name/134/own	134
+find	oid/135/0	135
+find	oid/135/own	135
+find	name/135/0	135
+find	name/135/own	135
+find	oid/136/0	136
+find	oid/136/own	136
+find	name/136/0	136
+find	name/136/own	136
+find	oid/137/0	137
+find	oid/137/own	137
+find	name/137/0	137
+find	name/137/own	137
+find	oid/138/0	138
+find	oid/138/own	138
+find	name/138/0	137
+find	name/138/own	137
+find	oid/139/0	139
+find	oid/139/own	139
+find	name/139/0	139
+find	name/139/own	139
+find	oid/140/0	140
+find	oid/140/own	140
+find	name/140/0	140
+find	name/140/own	140
+find	oid/141/0	141
+find	oid/141/own	141
+find	name/141/0	141
+find	name/141/own	141
+find	oid/142/0	142
+find	oid/142/own	142
+find	name/142/0	141
+find	name/142/own	141
+find	oid/143/0	143
+find	oid/143/own	143
+find	name/143/0	143
+find	name/143/own	143
+find	oid/144/0	144
+find	oid/144/own	144
+find	name/144/0	143
+find	name/144/own	143
+find	oid/145/0	145
+find	oid/145/own	145
+find	name/145/0	145
+find	name/145/own	145
+find	oid/146/0	146
+find	oid/146/own	146
+find	name/146/0	145
+find	name/146/own	145
+find	oid/147/0	147
+find	oid/147/own	147
+find	name/147/0	147
+find	name/147/own	147
+find	oid/148/0	148
+find	oid/148/own	148
+find	name/148/0	148
+find	name/148/own	148
+find	oid/149/0	149
+find	oid/149/own	149
+find	name/149/0	149
+find	name/149/own	149
+find	oid/150/0	150
+find	oid/150/own	150
+find	name/150/0	150
+find	name/150/own	150
+find	oid/151/0	151
+find	oid/151/own	151
+find	name/151/0	151
+find	name/151/own	151
+find	oid/152/0	152
+find	oid/152/own	152
+find	name/152/0	152
+find	name/152/own	152
+find	oid/153/0	153
+find	oid/153/own	153
+find	name/153/0	153
+find	name/153/own	153
+find	oid/154/0	154
+find	oid/154/own	154
+find	name/154/0	154
+find	name/154/own	154
+find	oid/155/0	155
+find	oid/155/own	155
+find	name/155/0	155
+find	name/155/own	155
+find	oid/156/0	156
+find	oid/156/own	156
+find	name/156/0	155
+find	name/156/own	155
+find	oid/157/0	157
+find	oid/157/own	157
+find	name/157/0	157
+find	name/157/own	157
+find	oid/158/0	158
+find	oid/158/own	158
+find	name/158/0	158
+find	name/158/own	158
+find	oid/159/0	112
+find	oid/159/own	159
+find	name/159/0	159
+find	name/159/own	159
+find	oid/160/0	160
+find	oid/160/own	160
+find	name/160/0	160
+find	name/160/own	160
+find	oid/161/0	161
+find	oid/161/own	161
+find	name/161/0	161
+find	name/161/own	161
+find	oid/162/0	162
+find	oid/162/own	162
+find	name/162/0	162
+find	name/162/own	162
+find	oid/163/0	163
+find	oid/163/own	163
+find	name/163/0	163
+find	name/163/own	163
+find	oid/164/0	164
+find	oid/164/own	164
+find	name/164/0	164
+find	name/164/own	164
+find	oid/165/0	165
+find	oid/165/own	165
+find	name/165/0	165
+find	name/165/own	165
+find	oid/166/0	166
+find	oid/166/own	166
+find	name/166/0	166
+find	name/166/own	166
+find	oid/167/0	167
+find	oid/167/own	167
+find	oid/168/0	168
+find	oid/168/own	168
+find	name/168/0	168
+find	name/168/own	168
+find	oid/169/0	169
+find	oid/169/own	169
+find	name/169/0	169
+find	name/169/own	169
+find	oid/170/0	170
+find	oid/170/own	170
+find	name/170/0	170
+find	name/170/own	170
+find	oid/171/0	171
+find	oid/171/own	171
+find	name/171/0	171
+find	name/171/own	171
+find	oid/172/0	172
+find	oid/172/own	172
+find	name/172/0	172
+find	name/172/own	172
+find	oid/173/0	173
+find	oid/173/own	173
+find	name/173/0	173
+find	name/173/own	173
+find	oid/174/0	174
+find	oid/174/own	174
+find	name/174/0	174
+find	name/174/own	174
+find	oid/175/0	175
+find	oid/175/own	175
+find	name/175/0	175
+find	name/175/own	175
+find	oid/176/0	175
+find	oid/176/own	175
+find	name/176/0	176
+find	name/176/own	176
+find	oid/177/0	177
+find	oid/177/own	177
+find	name/177/0	177
+find	name/177/own	177
+find	oid/178/0	178
+find	oid/178/own	178
+find	name/178/0	178
+find	name/178/own	178
+find	oid/179/0	179
+find	oid/179/own	179
+find	name/179/0	179
+find	name/179/own	179
+find	oid/180/0	180
+find	oid/180/own	180
+find	name/180/0	180
+find	name/180/own	180
+find	oid/181/0	181
+find	oid/181/own	181
+find	name/181/0	181
+find	name/181/own	181
+find	oid/182/0	182
+find	oid/182/own	182
+find	name/182/0	182
+find	name/182/own	182
+find	oid/183/0	183
+find	oid/183/own	183
+find	name/183/0	183
+find	name/183/own	183
+find	oid/184/0	184
+find	oid/184/own	184
+find	name/184/0	184
+find	name/184/own	184
+find	oid/185/0	185
+find	oid/185/own	185
+find	name/185/0	185
+find	name/185/own	185
+find	oid/186/0	186
+find	oid/186/own	186
+find	name/186/0	186
+find	name/186/own	186
+find	oid/187/0	187
+find	oid/187/own	187
+find	name/187/0	187
+find	name/187/own	187
+find	oid/188/0	188
+find	oid/188/own	188
+find	name/188/0	188
+find	name/188/own	188
+find	oid/189/0	114
+find	oid/189/own	189
+find	name/189/0	189
+find	name/189/own	189
+find	oid/190/0	110
+find	oid/190/own	190
+find	name/190/0	190
+find	name/190/own	190
+find	oid/191/0	111
+find	oid/191/own	191
+find	name/191/0	191
+find	name/191/own	191
+find	oid/192/0	108
+find	oid/192/own	192
+find	name/192/0	192
+find	name/192/own	192
+find	oid/193/0	109
+find	oid/193/own	193
+find	name/193/0	193
+find	name/193/own	193
+find	oid/194/0	115
+find	oid/194/own	194
+find	name/194/0	194
+find	name/194/own	194
+find	oid/195/0	118
+find	oid/195/own	195
+find	name/195/0	119
+find	name/195/own	195
+find	oid/196/0	120
+find	oid/196/own	196
+find	name/196/0	196
+find	name/196/own	196
+find	oid/197/0	123
+find	oid/197/own	197
+find	name/197/0	124
+find	name/197/own	197
+find	oid/198/0	125
+find	oid/198/own	198
+find	name/198/0	198
+find	name/198/own	198
+find	oid/199/0	127
+find	oid/199/own	199
+find	name/199/0	199
+find	name/199/own	199
+find	oid/200/0	117
+find	oid/200/own	200
+find	name/200/0	200
+find	name/200/own	200
+find	oid/201/0	126
+find	oid/201/own	201
+find	name/201/0	201
+find	name/201/own	201
+find	oid/202/0	202
+find	oid/202/own	202
+find	name/202/0	202
+find	name/202/own	202
+find	oid/203/0	203
+find	oid/203/own	203
+find	name/203/0	203
+find	name/203/own	203
+find	oid/204/0	204
+find	oid/204/own	204
+find	name/204/0	204
+find	name/204/own	204
+find	oid/205/0	205
+find	oid/205/own	205
+find	name/205/0	205
+find	name/205/own	205
+find	oid/206/0	206
+find	oid/206/own	206
+find	name/206/0	206
+find	name/206/own	206
+find	oid/207/0	207
+find	oid/207/own	207
+find	name/207/0	207
+find	name/207/own	207
+find	oid/208/0	208
+find	oid/208/own	208
+find	name/208/0	208
+find	name/208/own	208
+find	oid/209/0	209
+find	oid/209/own	209
+find	name/209/0	209
+find	name/209/own	209
+find	oid/210/0	210
+find	oid/210/own	210
+find	name/210/0	210
+find	name/210/own	210
+find	oid/211/0	211
+find	oid/211/own	211
+find	name/211/0	211
+find	name/211/own	211
+find	oid/212/0	212
+find	oid/212/own	212
+find	name/212/0	212
+find	name/212/own	212
+find	oid/213/0	213
+find	oid/213/own	213
+find	name/213/0	213
+find	name/213/own	213
+find	oid/214/0	214
+find	oid/214/own	214
+find	name/214/0	214
+find	name/214/own	214
+find	oid/215/0	215
+find	oid/215/own	215
+find	name/215/0	215
+find	name/215/own	215
+find	oid/216/0	216
+find	oid/216/own	216
+find	name/216/0	215
+find	name/216/own	215
+find	oid/217/0	217
+find	oid/217/own	217
+find	name/217/0	217
+find	name/217/own	217
+find	oid/218/0	218
+find	oid/218/own	218
+find	name/218/0	218
+find	name/218/own	218
+find	oid/219/0	219
+find	oid/219/own	219
+find	name/219/0	219
+find	name/219/own	219
+find	oid/220/0	220
+find	oid/220/own	220
+find	name/220/0	220
+find	name/220/own	220
+find	oid/221/0	221
+find	oid/221/own	221
+find	name/221/0	221
+find	name/221/own	221
+find	oid/222/0	222
+find	oid/222/own	222
+find	name/222/0	222
+find	name/222/own	222
+find	oid/223/0	223
+find	oid/223/own	223
+find	name/223/0	223
+find	name/223/own	223
+find	oid/224/0	224
+find	oid/224/own	224
+find	name/224/0	224
+find	name/224/own	224
+find	oid/225/0	225
+find	oid/225/own	225
+find	name/225/0	225
+find	name/225/own	225
+find	oid/226/0	226
+find	oid/226/own	226
+find	name/226/0	226
+find	name/226/own	226
+find	oid/227/0	227
+find	oid/227/own	227
+find	name/227/0	227
+find	name/227/own	227
+find	oid/228/0	228
+find	oid/228/own	228
+find	name/228/0	228
+find	name/228/own	228
+find	oid/229/0	229
+find	oid/229/own	229
+find	name/229/0	229
+find	name/229/own	229
+find	oid/230/0	230
+find	oid/230/own	230
+find	name/230/0	230
+find	name/230/own	230
+find	oid/231/0	231
+find	oid/231/own	231
+find	name/231/0	231
+find	name/231/own	231
+find	oid/232/0	232
+find	oid/232/own	232
+find	name/232/0	232
+find	name/232/own	232
+find	oid/233/0	233
+find	oid/233/own	233
+find	name/233/0	233
+find	name/233/own	233
+find	oid/234/0	234
+find	oid/234/own	234
+find	name/234/0	234
+find	name/234/own	234
+find	oid/235/0	235
+find	oid/235/own	235
+find	name/235/0	235
+find	name/235/own	235
+find	oid/236/0	236
+find	oid/236/own	236
+find	name/236/0	236
+find	name/236/own	236
+find	oid/237/0	237
+find	oid/237/own	237
+find	name/237/0	237
+find	name/237/own	237
+find	oid/238/0	238
+find	oid/238/own	238
+find	name/238/0	238
+find	name/238/own	238
+find	oid/239/0	239
+find	oid/239/own	239
+find	name/239/0	239
+find	name/239/own	239
+find	oid/240/0	240
+find	oid/240/own	240
+find	name/240/0	240
+find	name/240/own	240
+find	oid/241/0	241
+find	oid/241/own	241
+find	name/241/0	241
+find	name/241/own	241
+find	oid/242/0	242
+find	oid/242/own	242
+find	name/242/0	242
+find	name/242/own	242
+find	oid/243/0	243
+find	oid/243/own	243
+find	name/243/0	243
+find	name/243/own	243
+find	oid/244/0	244
+find	oid/244/own	244
+find	name/244/0	244
+find	name/244/own	244
+find	oid/245/0	245
+find	oid/245/own	245
+find	name/245/0	245
+find	name/245/own	245
+find	oid/246/0	246
+find	oid/246/own	246
+find	name/246/0	246
+find	name/246/own	246
+find	oid/247/0	247
+find	oid/247/own	247
+find	name/247/0	247
+find	name/247/own	247
+find	oid/248/0	248
+find	oid/248/own	248
+find	name/248/0	248
+find	name/248/own	248
+find	oid/249/0	249
+find	oid/249/own	249
+find	name/249/0	249
+find	name/249/own	249
+find	oid/250/0	250
+find	oid/250/own	250
+find	name/250/0	250
+find	name/250/own	250
+find	oid/251/0	251
+find	oid/251/own	251
+find	name/251/0	251
+find	name/251/own	251
+find	oid/252/0	252
+find	oid/252/own	252
+find	name/252/0	252
+find	name/252/own	252
+find	oid/253/0	253
+find	oid/253/own	253
+find	name/253/0	253
+find	name/253/own	253
+find	oid/254/0	254
+find	oid/254/own	254
+find	name/254/0	254
+find	name/254/own	254
+find	oid/255/0	255
+find	oid/255/own	255
+find	name/255/0	255
+find	name/255/own	255
+find	oid/256/0	256
+find	oid/256/own	256
+find	name/256/0	256
+find	name/256/own	256
+find	oid/257/0	257
+find	oid/257/own	257
+find	name/257/0	257
+find	name/257/own	257
+find	oid/258/0	258
+find	oid/258/own	258
+find	name/258/0	258
+find	name/258/own	258
+find	oid/259/0	259
+find	oid/259/own	259
+find	name/259/0	259
+find	name/259/own	259
+find	oid/260/0	260
+find	oid/260/own	260
+find	name/260/0	260
+find	name/260/own	260
+find	oid/261/0	261
+find	oid/261/own	261
+find	name/261/0	261
+find	name/261/own	261
+find	oid/262/0	262
+find	oid/262/own	262
+find	name/262/0	262
+find	name/262/own	262
+find	oid/263/0	263
+find	oid/263/own	263
+find	name/263/0	263
+find	name/263/own	263
+find	oid/264/0	264
+find	oid/264/own	264
+find	name/264/0	264
+find	name/264/own	264
+find	oid/265/0	265
+find	oid/265/own	265
+find	name/265/0	265
+find	name/265/own	265
+find	oid/266/0	266
+find	oid/266/own	266
+find	name/266/0	266
+find	name/266/own	266
+find	oid/267/0	267
+find	oid/267/own	267
+find	name/267/0	267
+find	name/267/own	267
+find	oid/268/0	268
+find	oid/268/own	268
+find	name/268/0	268
+find	name/268/own	268
+find	oid/269/0	269
+find	oid/269/own	269
+find	name/269/0	269
+find	name/269/own	269
+find	oid/270/0	270
+find	oid/270/own	270
+find	name/270/0	270
+find	name/270/own	270
+find	oid/271/0	271
+find	oid/271/own	271
+find	name/271/0	271
+find	name/271/own	271
+find	oid/272/0	272
+find	oid/272/own	272
+find	name/272/0	272
+find	name/272/own	272
+find	oid/273/0	273
+find	oid/273/own	273
+find	name/273/0	273
+find	name/273/own	273
+find	oid/274/0	274
+find	oid/274/own	274
+find	name/274/0	274
+find	name/274/own	274
+find	oid/275/0	275
+find	oid/275/own	275
+find	name/275/0	275
+find	name/275/own	275
+find	oid/276/0	276
+find	oid/276/own	276
+find	name/276/0	276
+find	name/276/own	276
+find	oid/277/0	277
+find	oid/277/own	277
+find	name/277/0	277
+find	name/277/own	277
+find	oid/278/0	278
+find	oid/278/own	278
+find	name/278/0	278
+find	name/278/own	278
+find	oid/279/0	279
+find	oid/279/own	279
+find	name/279/0	279
+find	name/279/own	279
+find	oid/280/0	280
+find	oid/280/own	280
+find	name/280/0	280
+find	name/280/own	280
+find	oid/281/0	281
+find	oid/281/own	281
+find	name/281/0	281
+find	name/281/own	281
+find	oid/282/0	282
+find	oid/282/own	282
+find	name/282/0	282
+find	name/282/own	282
+find	oid/283/0	283
+find	oid/283/own	283
+find	name/283/0	283
+find	name/283/own	283
+find	oid/284/0	284
+find	oid/284/own	284
+find	name/284/0	284
+find	name/284/own	284
+find	oid/285/0	285
+find	oid/285/own	285
+find	name/285/0	285
+find	name/285/own	285
+find	oid/286/0	286
+find	oid/286/own	286
+find	name/286/0	286
+find	name/286/own	286
+find	oid/287/0	287
+find	oid/287/own	287
+find	name/287/0	287
+find	name/287/own	287
+find	oid/288/0	288
+find	oid/288/own	288
+find	name/288/0	288
+find	name/288/own	288
+find	oid/289/0	289
+find	oid/289/own	289
+find	name/289/0	289
+find	name/289/own	289
+find	oid/290/0	290
+find	oid/290/own	290
+find	name/290/0	290
+find	name/290/own	290
+find	oid/291/0	291
+find	oid/291/own	291
+find	name/291/0	291
+find	name/291/own	291
+find	oid/292/0	292
+find	oid/292/own	292
+find	name/292/0	292
+find	name/292/own	292
+find	oid/293/0	293
+find	oid/293/own	293
+find	name/293/0	293
+find	name/293/own	293
+find	oid/294/0	294
+find	oid/294/own	294
+find	name/294/0	294
+find	name/294/own	294
+find	oid/295/0	295
+find	oid/295/own	295
+find	name/295/0	295
+find	name/295/own	295
+find	oid/296/0	296
+find	oid/296/own	296
+find	name/296/0	296
+find	name/296/own	296
+find	oid/297/0	297
+find	oid/297/own	297
+find	name/297/0	297
+find	name/297/own	297
+find	oid/298/0	298
+find	oid/298/own	298
+find	name/298/0	298
+find	name/298/own	298
+find	oid/299/0	299
+find	oid/299/own	299
+find	name/299/0	299
+find	name/299/own	299
+find	oid/300/0	300
+find	oid/300/own	300
+find	name/300/0	300
+find	name/300/own	300
+find	oid/301/0	301
+find	oid/301/own	301
+find	name/301/0	301
+find	name/301/own	301
+find	oid/302/0	302
+find	oid/302/own	302
+find	name/302/0	302
+find	name/302/own	302
+find	oid/303/0	303
+find	oid/303/own	303
+find	name/303/0	303
+find	name/303/own	303
+find	oid/304/0	304
+find	oid/304/own	304
+find	name/304/0	304
+find	name/304/own	304
+find	oid/305/0	305
+find	oid/305/own	305
+find	name/305/0	305
+find	name/305/own	305
+find	oid/306/0	306
+find	oid/306/own	306
+find	name/306/0	306
+find	name/306/own	306
+find	oid/307/0	307
+find	oid/307/own	307
+find	name/307/0	307
+find	name/307/own	307
+find	oid/308/0	308
+find	oid/308/own	308
+find	name/308/0	308
+find	name/308/own	308
+find	oid/309/0	309
+find	oid/309/own	309
+find	name/309/0	309
+find	name/309/own	309
+find	oid/310/0	310
+find	oid/310/own	310
+find	name/310/0	310
+find	name/310/own	310
+find	oid/311/0	238
+find	oid/311/own	311
+find	name/311/0	238
+find	name/311/own	311
+find	oid/312/0	237
+find	oid/312/own	312
+find	name/312/0	237
+find	name/312/own	312
+find	oid/313/0	313
+find	oid/313/own	313
+find	name/313/0	313
+find	name/313/own	313
+find	oid/314/0	314
+find	oid/314/own	314
+find	name/314/0	314
+find	name/314/own	314
+find	oid/315/0	315
+find	oid/315/own	315
+find	name/315/0	315
+find	name/315/own	315
+find	oid/316/0	316
+find	oid/316/own	316
+find	name/316/0	316
+find	name/316/own	316
+find	oid/317/0	317
+find	oid/317/own	317
+find	name/317/0	317
+find	name/317/own	317
+find	oid/318/0	318
+find	oid/318/own	318
+find	name/318/0	318
+find	name/318/own	318
+find	oid/319/0	319
+find	oid/319/own	319
+find	name/319/0	319
+find	name/319/own	319
+find	oid/320/0	320
+find	oid/320/own	320
+find	name/320/0	320
+find	name/320/own	320
+find	oid/321/0	321
+find	oid/321/own	321
+find	name/321/0	321
+find	name/321/own	321
+find	oid/322/0	322
+find	oid/322/own	322
+find	name/322/0	322
+find	name/322/own	322
+find	oid/323/0	323
+find	oid/323/own	323
+find	name/323/0	323
+find	name/323/own	323
+find	oid/324/0	324
+find	oid/324/own	324
+find	name/324/0	324
+find	name/324/own	324
+find	oid/325/0	325
+find	oid/325/own	325
+find	name/325/0	325
+find	name/325/own	325
+find	oid/326/0	326
+find	oid/326/own	326
+find	name/326/0	326
+find	name/326/own	326
+find	oid/327/0	327
+find	oid/327/own	327
+find	name/327/0	327
+find	name/327/own	327
+find	oid/328/0	328
+find	oid/328/own	328
+find	name/328/0	328
+find	name/328/own	328
+find	oid/329/0	329
+find	oid/329/own	329
+find	name/329/0	329
+find	name/329/own	329
+find	oid/330/0	330
+find	oid/330/own	330
+find	name/330/0	330
+find	name/330/own	330
+find	oid/331/0	331
+find	oid/331/own	331
+find	name/331/0	331
+find	name/331/own	331
+find	oid/332/0	332
+find	oid/332/own	332
+find	name/332/0	332
+find	name/332/own	332
+find	oid/333/0	333
+find	oid/333/own	333
+find	name/333/0	333
+find	name/333/own	333
+find	oid/334/0	334
+find	oid/334/own	334
+find	name/334/0	334
+find	name/334/own	334
+find	oid/335/0	335
+find	oid/335/own	335
+find	name/335/0	335
+find	name/335/own	335
+find	oid/336/0	336
+find	oid/336/own	336
+find	name/336/0	336
+find	name/336/own	336
+find	oid/337/0	337
+find	oid/337/own	337
+find	name/337/0	337
+find	name/337/own	337
+find	oid/338/0	338
+find	oid/338/own	338
+find	name/338/0	338
+find	name/338/own	338
+find	oid/339/0	339
+find	oid/339/own	339
+find	name/339/0	339
+find	name/339/own	339
+find	oid/340/0	340
+find	oid/340/own	340
+find	name/340/0	340
+find	name/340/own	340
+find	oid/341/0	341
+find	oid/341/own	341
+find	name/341/0	341
+find	name/341/own	341
+find	oid/342/0	342
+find	oid/342/own	342
+find	name/342/0	342
+find	name/342/own	342
+find	oid/343/0	343
+find	oid/343/own	343
+find	name/343/0	343
+find	name/343/own	343
+find	oid/344/0	344
+find	oid/344/own	344
+find	name/344/0	344
+find	name/344/own	344
+find	oid/345/0	345
+find	oid/345/own	345
+find	name/345/0	345
+find	name/345/own	345
+find	oid/346/0	346
+find	oid/346/own	346
+find	name/346/0	346
+find	name/346/own	346
+find	oid/347/0	347
+find	oid/347/own	347
+find	name/347/0	347
+find	name/347/own	347
+find	cng/347/0	347
+find	cng/347/own	347
+find	oid/348/0	348
+find	oid/348/own	348
+find	name/348/0	348
+find	name/348/own	348
+find	cng/348/0	347
+find	cng/348/own	347
+find	oid/349/0	349
+find	oid/349/own	349
+find	name/349/0	349
+find	name/349/own	349
+find	cng/349/0	347
+find	cng/349/own	347
+find	oid/350/0	350
+find	oid/350/own	350
+find	name/350/0	350
+find	name/350/own	350
+find	oid/351/0	351
+find	oid/351/own	351
+find	name/351/0	351
+find	name/351/own	351
+find	oid/352/0	352
+find	oid/352/own	352
+find	name/352/0	352
+find	name/352/own	352
+find	oid/353/0	353
+find	oid/353/own	353
+find	name/353/0	353
+find	name/353/own	353
+find	oid/354/0	354
+find	oid/354/own	354
+find	name/354/0	354
+find	name/354/own	354
+find	oid/355/0	355
+find	oid/355/own	355
+find	name/355/0	355
+find	name/355/own	355
+find	oid/356/0	356
+find	oid/356/own	356
+find	name/356/0	356
+find	name/356/own	356
+find	oid/357/0	357
+find	oid/357/own	357
+find	name/357/0	357
+find	name/357/own	357
+find	oid/358/0	358
+find	oid/358/own	358
+find	name/358/0	358
+find	name/358/own	358
+find	oid/359/0	359
+find	oid/359/own	359
+find	name/359/0	359
+find	name/359/own	359
+find	oid/360/0	360
+find	oid/360/own	360
+find	name/360/0	360
+find	name/360/own	360
+find	oid/361/0	361
+find	oid/361/own	361
+find	name/361/0	361
+find	name/361/own	361
+find	algid/361/0	6
+find	algid/361/own	47
+find	cng/361/0	361
+find	cng/361/own	361
+find	oid/362/0	361
+find	oid/362/own	361
+find	name/362/0	361
+find	name/362/own	361
+find	algid/362/0	6
+find	algid/362/own	47
+find	cng/362/0	362
+find	cng/362/own	362
+find	oid/363/0	363
+find	oid/363/own	363
+find	name/363/0	363
+find	name/363/own	363
+find	algid/363/0	6
+find	algid/363/own	47
+find	cng/363/0	361
+find	cng/363/own	361
+find	oid/364/0	363
+find	oid/364/own	363
+find	name/364/0	363
+find	name/364/own	363
+find	algid/364/0	6
+find	algid/364/own	47
+find	cng/364/0	362
+find	cng/364/own	362
+find	oid/365/0	365
+find	oid/365/own	365
+find	name/365/0	365
+find	name/365/own	365
+find	algid/365/0	6
+find	algid/365/own	47
+find	cng/365/0	361
+find	cng/365/own	361
+find	oid/366/0	365
+find	oid/366/own	365
+find	name/366/0	365
+find	name/366/own	365
+find	algid/366/0	6
+find	algid/366/own	47
+find	cng/366/0	362
+find	cng/366/own	362
+find	oid/367/0	367
+find	oid/367/own	367
+find	name/367/0	367
+find	name/367/own	367
+find	algid/367/0	6
+find	algid/367/own	47
+find	cng/367/0	361
+find	cng/367/own	361
+find	oid/368/0	367
+find	oid/368/own	367
+find	name/368/0	367
+find	name/368/own	367
+find	algid/368/0	6
+find	algid/368/own	47
+find	cng/368/0	362
+find	cng/368/own	362
+find	oid/369/0	369
+find	oid/369/own	369
+find	name/369/0	369
+find	name/369/own	369
+find	algid/369/0	6
+find	algid/369/own	47
+find	cng/369/0	361
+find	cng/369/own	361
+find	oid/370/0	369
+find	oid/370/own	369
+find	name/370/0	369
+find	name/370/own	369
+find	algid/370/0	6
+find	algid/370/own	47
+find	cng/370/0	362
+find	cng/370/own	362
+find	oid/371/0	371
+find	oid/371/own	371
+find	name/371/0	371
+find	name/371/own	371
+find	algid/371/0	6
+find	algid/371/own	47
+find	cng/371/0	361
+find	cng/371/own	361
+find	oid/372/0	371
+find	oid/372/own	371
+find	name/372/0	371
+find	name/372/own	371
+find	algid/372/0	6
+find	algid/372/own	47
+find	cng/372/0	362
+find	cng/372/own	362
+find	oid/373/0	373
+find	oid/373/own	373
+find	name/373/0	373
+find	name/373/own	373
+find	algid/373/0	6
+find	algid/373/own	47
+find	cng/373/0	361
+find	cng/373/own	361
+find	oid/374/0	373
+find	oid/374/own	373
+find	name/374/0	373
+find	name/374/own	373
+find	algid/374/0	6
+find	algid/374/own	47
+find	cng/374/0	362
+find	cng/374/own	362
+find	oid/375/0	375
+find	oid/375/own	375
+find	name/375/0	375
+find	name/375/own	375
+find	algid/375/0	6
+find	algid/375/own	47
+find	cng/375/0	361
+find	cng/375/own	361
+find	oid/376/0	375
+find	oid/376/own	375
+find	name/376/0	375
+find	name/376/own	375
+find	algid/376/0	6
+find	algid/376/own	47
+find	cng/376/0	362
+find	cng/376/own	362
+find	oid/377/0	377
+find	oid/377/own	377
+find	name/377/0	377
+find	name/377/own	377
+find	algid/377/0	6
+find	algid/377/own	47
+find	cng/377/0	361
+find	cng/377/own	361
+find	oid/378/0	377
+find	oid/378/own	377
+find	name/378/0	377
+find	name/378/own	377
+find	algid/378/0	6
+find	algid/378/own	47
+find	cng/378/0	362
+find	cng/378/own	362
+find	oid/379/0	379
+find	oid/379/own	379
+find	name/379/0	379
+find	name/379/own	379
+find	algid/379/0	6
+find	algid/379/own	47
+find	cng/379/0	361
+find	cng/379/own	361
+find	oid/380/0	379
+find	oid/380/own	379
+find	name/380/0	379
+find	name/380/own	379
+find	algid/380/0	6
+find	algid/380/own	47
+find	cng/380/0	362
+find	cng/380/own	362
+find	oid/381/0	381
+find	oid/381/own	381
+find	name/381/0	381
+find	name/381/own	381
+find	algid/381/0	6
+find	algid/381/own	47
+find	cng/381/0	361
+find	cng/381/own	361
+find	oid/382/0	381
+find	oid/382/own	381
+find	name/382/0	381
+find	name/382/own	381
+find	algid/382/0	6
+find	algid/382/own	47
+find	cng/382/0	362
+find	cng/382/own	362
+find	oid/383/0	383
+find	oid/383/own	383
+find	name/383/0	383
+find	name/383/own	383
+find	algid/383/0	6
+find	algid/383/own	47
+find	cng/383/0	361
+find	cng/383/own	361
+find	oid/384/0	383
+find	oid/384/own	383
+find	name/384/0	383
+find	name/384/own	383
+find	algid/384/0	6
+find	algid/384/own	47
+find	cng/384/0	362
+find	cng/384/own	362
+find	oid/385/0	385
+find	oid/385/own	385
+find	name/385/0	385
+find	name/385/own	385
+find	algid/385/0	6
+find	algid/385/own	47
+find	cng/385/0	361
+find	cng/385/own	361
+find	oid/386/0	385
+find	oid/386/own	385
+find	name/386/0	385
+find	name/386/own	385
+find	algid/386/0	6
+find	algid/386/own	47
+find	cng/386/0	362
+find	cng/386/own	362
+find	oid/387/0	387
+find	oid/387/own	387
+find	name/387/0	387
+find	name/387/own	387
+find	algid/387/0	6
+find	algid/387/own	47
+find	cng/387/0	361
+find	cng/387/own	361
+find	oid/388/0	387
+find	oid/388/own	387
+find	name/388/0	387
+find	name/388/own	387
+find	algid/388/0	6
+find	algid/388/own	47
+find	cng/388/0	362
+find	cng/388/own	362
+find	oid/389/0	389
+find	oid/389/own	389
+find	name/389/0	389
+find	name/389/own	389
+find	algid/389/0	6
+find	algid/389/own	47
+find	cng/389/0	361
+find	cng/389/own	361
+find	oid/390/0	389
+find	oid/390/own	389
+find	name/390/0	389
+find	name/390/own	389
+find	algid/390/0	6
+find	algid/390/own	47
+find	cng/390/0	362
+find	cng/390/own	362
+find	oid/391/0	391
+find	oid/391/own	391
+find	name/391/0	391
+find	name/391/own	391
+find	algid/391/0	6
+find	algid/391/own	47
+find	cng/391/0	361
+find	cng/391/own	361
+find	oid/392/0	391
+find	oid/392/own	391
+find	name/392/0	391
+find	name/392/own	391
+find	algid/392/0	6
+find	algid/392/own	47
+find	cng/392/0	362
+find	cng/392/own	362
+find	oid/393/0	393
+find	oid/393/own	393
+find	name/393/0	393
+find	name/393/own	393
+find	algid/393/0	6
+find	algid/393/own	47
+find	cng/393/0	361
+find	cng/393/own	361
+find	oid/394/0	393
+find	oid/394/own	393
+find	name/394/0	393
+find	name/394/own	393
+find	algid/394/0	6
+find	algid/394/own	47
+find	cng/394/0	362
+find	cng/394/own	362
+find	oid/395/0	47
+find	oid/395/own	47
+find	name/395/0	395
+find	name/395/own	395
+find	algid/395/0	6
+find	algid/395/own	47
+find	cng/395/0	361
+find	cng/395/own	361
+find	oid/396/0	47
+find	oid/396/own	47
+find	name/396/0	395
+find	name/396/own	395
+find	algid/396/0	6
+find	algid/396/own	47
+find	cng/396/0	362
+find	cng/396/own	362
+find	oid/397/0	48
+find	oid/397/own	48
+find	name/397/0	397
+find	name/397/own	397
+find	algid/397/0	6
+find	algid/397/own	47
+find	cng/397/0	361
+find	cng/397/own	361
+find	oid/398/0	48
+find	oid/398/own	48
+find	name/398/0	397
+find	name/398/own	397
+find	algid/398/0	6
+find	algid/398/own	47
+find	cng/398/0	362
+find	cng/398/own	362
+find	oid/399/0	49
+find	oid/399/own	49
+find	name/399/0	399
+find	name/399/own	399
+find	algid/399/0	6
+find	algid/399/own	47
+find	cng/399/0	361
+find	cng/399/own	361
+find	oid/400/0	49
+find	oid/400/own	49
+find	name/400/0	399
+find	name/400/own	399
+find	algid/400/0	6
+find	algid/400/own	47
+find	cng/400/0	362
+find	cng/400/own	362
+find	oid/401/0	401
+find	oid/401/own	401
+find	name/401/0	401
+find	name/401/own	401
+find	algid/401/0	6
+find	algid/401/own	47
+find	cng/401/0	361
+find	cng/401/own	361
+find	oid/402/0	401
+find	oid/402/own	401
+find	name/402/0	401
+find	name/402/own	401
+find	algid/402/0	6
+find	algid/402/own	47
+find	cng/402/0	362
+find	cng/402/own	362
+find	oid/403/0	403
+find	oid/403/own	403
+find	name/403/0	403
+find	name/403/own	403
+find	algid/403/0	6
+find	algid/403/own	47
+find	cng/403/0	361
+find	cng/403/own	361
+find	oid/404/0	403
+find	oid/404/own	403
+find	name/404/0	403
+find	name/404/own	403
+find	algid/404/0	6
+find	algid/404/own	47
+find	cng/404/0	362
+find	cng/404/own	362
+find	oid/405/0	405
+find	oid/405/own	405
+find	name/405/0	405
+find	name/405/own	405
+find	algid/405/0	6
+find	algid/405/own	47
+find	cng/405/0	361
+find	cng/405/own	361
+find	oid/406/0	405
+find	oid/406/own	405
+find	name/406/0	405
+find	name/406/own	405
+find	algid/406/0	6
+find	algid/406/own	47
+find	cng/406/0	362
+find	cng/406/own	362
+find	oid/407/0	407
+find	oid/407/own	407
+find	name/407/0	407
+find	name/407/own	407
+find	algid/407/0	6
+find	algid/407/own	47
+find	cng/407/0	361
+find	cng/407/own	361
+find	oid/408/0	407
+find	oid/408/own	407
+find	name/408/0	407
+find	name/408/own	407
+find	algid/408/0	6
+find	algid/408/own	47
+find	cng/408/0	362
+find	cng/408/own	362
+find	oid/409/0	391
+find	oid/409/own	391
+find	name/409/0	409
+find	name/409/own	409
+find	algid/409/0	6
+find	algid/409/own	47
+find	cng/409/0	361
+find	cng/409/own	361
+find	oid/410/0	391
+find	oid/410/own	391
+find	name/410/0	409
+find	name/410/own	409
+find	algid/410/0	6
+find	algid/410/own	47
+find	cng/410/0	362
+find	cng/410/own	362
+find	oid/411/0	411
+find	oid/411/own	411
+find	name/411/0	411
+find	name/411/own	411
+find	algid/411/0	6
+find	algid/411/own	47
+find	cng/411/0	361
+find	cng/411/own	361
+find	oid/412/0	411
+find	oid/412/own	411
+find	name/412/0	411
+find	name/412/own	411
+find	algid/412/0	6
+find	algid/412/own	47
+find	cng/412/0	362
+find	cng/412/own	362
+find	oid/413/0	393
+find	oid/413/own	393
+find	name/413/0	413
+find	name/413/own	413
+find	algid/413/0	6
+find	algid/413/own	47
+find	cng/413/0	361
+find	cng/413/own	361
+find	oid/414/0	393
+find	oid/414/own	393
+find	name/414/0	413
+find	name/414/own	413
+find	algid/414/0	6
+find	algid/414/own	47
+find	cng/414/0	362
+find	cng/414/own	362
+find	oid/415/0	415
+find	oid/415/own	415
+find	name/415/0	415
+find	name/415/own	415
+find	algid/415/0	6
+find	algid/415/own	47
+find	cng/415/0	361
+find	cng/415/own	361
+find	oid/416/0	415
+find	oid/416/own	415
+find	name/416/0	415
+find	name/416/own	415
+find	algid/416/0	6
+find	algid/416/own	47
+find	cng/416/0	362
+find	cng/416/own	362
+find	oid/417/0	47
+find	oid/417/own	47
+find	name/417/0	417
+find	name/417/own	417
+find	algid/417/0	6
+find	algid/417/own	47
+find	cng/417/0	361
+find	cng/417/own	361
+find	oid/418/0	47
+find	oid/418/own	47
+find	name/418/0	417
+find	name/418/own	417
+find	algid/418/0	6
+find	algid/418/own	47
+find	cng/418/0	362
+find	cng/418/own	362
+find	oid/419/0	48
+find	oid/419/own	48
+find	name/419/0	419
+find	name/419/own	419
+find	algid/419/0	6
+find	algid/419/own	47
+find	cng/419/0	361
+find	cng/419/own	361
+find	oid/420/0	48
+find	oid/420/own	48
+find	name/420/0	419
+find	name/420/own	419
+find	algid/420/0	6
+find	algid/420/own	47
+find	cng/420/0	362
+find	cng/420/own	362
+find	oid/421/0	49
+find	oid/421/own	49
+find	name/421/0	421
+find	name/421/own	421
+find	algid/421/0	6
+find	algid/421/own	47
+find	cng/421/0	361
+find	cng/421/own	361
+find	oid/422/0	49
+find	oid/422/own	49
+find	name/422/0	421
+find	name/422/own	421
+find	algid/422/0	6
+find	algid/422/own	47
+find	cng/422/0	362
+find	cng/422/own	362
+find	oid/423/0	405
+find	oid/423/own	405
+find	name/423/0	423
+find	name/423/own	423
+find	algid/423/0	6
+find	algid/423/own	47
+find	cng/423/0	361
+find	cng/423/own	361
+find	oid/424/0	405
+find	oid/424/own	405
+find	name/424/0	423
+find	name/424/own	423
+find	algid/424/0	6
+find	algid/424/own	47
+find	cng/424/0	362
+find	cng/424/own	362
+find	oid/425/0	425
+find	oid/425/own	425
+find	name/425/0	425
+find	name/425/own	425
+find	algid/425/0	6
+find	algid/425/own	47
+find	cng/425/0	361
+find	cng/425/own	361
+find	oid/426/0	425
+find	oid/426/own	425
+find	name/426/0	425
+find	name/426/own	425
+find	algid/426/0	6
+find	algid/426/own	47
+find	cng/426/0	362
+find	cng/426/own	362
+find	oid/427/0	393
+find	oid/427/own	393
+find	name/427/0	427
+find	name/427/own	427
+find	algid/427/0	6
+find	algid/427/own	47
+find	cng/427/0	361
+find	cng/427/own	361
+find	oid/428/0	393
+find	oid/428/own	393
+find	name/428/0	427
+find	name/428/own	427
+find	algid/428/0	6
+find	algid/428/own	47
+find	cng/428/0	362
+find	cng/428/own	362
+find	oid/429/0	391
+find	oid/429/own	391
+find	name/429/0	429
+find	name/429/own	429
+find	algid/429/0	6
+find	algid/429/own	47
+find	cng/429/0	361
+find	cng/429/own	361
+find	oid/430/0	391
+find	oid/430/own	391
+find	name/430/0	429
+find	name/430/own	429
+find	algid/430/0	6
+find	algid/430/own	47
+find	cng/430/0	362
+find	cng/430/own	362
+find	oid/431/0	431
+find	oid/431/own	431
+find	name/431/0	431
+find	name/431/own	431
+find	algid/431/0	6
+find	algid/431/own	47
+find	cng/431/0	361
+find	cng/431/own	361
+find	oid/432/0	431
+find	oid/432/own	431
+find	name/432/0	431
+find	name/432/own	431
+find	algid/432/0	6
+find	algid/432/own	47
+find	cng/432/0	362
+find	cng/432/own	362
+find	oid/433/0	433
+find	oid/433/own	433
+find	name/433/0	433
+find	name/433/own	433
+find	algid/433/0	6
+find	algid/433/own	47
+find	cng/433/0	361
+find	cng/433/own	361
+find	oid/434/0	433
+find	oid/434/own	433
+find	name/434/0	433
+find	name/434/own	433
+find	algid/434/0	6
+find	algid/434/own	47
+find	cng/434/0	362
+find	cng/434/own	362
+find	oid/435/0	435
+find	oid/435/own	435
+find	name/435/0	435
+find	name/435/own	435
+find	algid/435/0	6
+find	algid/435/own	47
+find	cng/435/0	361
+find	cng/435/own	361
+find	oid/436/0	435
+find	oid/436/own	435
+find	name/436/0	435
+find	name/436/own	435
+find	algid/436/0	6
+find	algid/436/own	47
+find	cng/436/0	362
+find	cng/436/own	362
+find	oid/437/0	437
+find	oid/437/own	437
+find	name/437/0	437
+find	name/437/own	437
+find	algid/437/0	6
+find	algid/437/own	47
+find	cng/437/0	361
+find	cng/437/own	361
+find	oid/438/0	437
+find	oid/438/own	437
+find	name/438/0	437
+find	name/438/own	437
+find	algid/438/0	6
+find	algid/438/own	47
+find	cng/438/0	362
+find	cng/438/own	362
+find	oid/439/0	439
+find	oid/439/own	439
+find	name/439/0	439
+find	name/439/own	439
+find	algid/439/0	6
+find	algid/439/own	47
+find	cng/439/0	361
+find	cng/439/own	361
+find	oid/440/0	439
+find	oid/440/own	439
+find	name/440/0	439
+find	name/440/own	439
+find	algid/440/0	6
+find	algid/440/own	47
+find	cng/440/0	362
+find	cng/440/own	362
+find	oid/441/0	47
+find	oid/441/own	47
+find	name/441/0	441
+find	name/441/own	441
+find	algid/441/0	6
+find	algid/441/own	47
+find	cng/441/0	361
+find	cng/441/own	361
+find	oid/442/0	47
+find	oid/442/own	47
+find	name/442/0	441
+find	name/442/own	441
+find	algid/442/0	6
+find	algid/442/own	47
+find	cng/442/0	362
+find	cng/442/own	362
+find	flag80000000/oid/31	31
+find	flag80000000/algid/31	31
+find	flag80000000/cng/31	31
+find	flag40000000/oid/31	31
+find	flag40000000/algid/31	31
+find	flag40000000/cng/31	31
+find	flag08000000/oid/31	31
+find	flag08000000/algid/31	31
+find	flag08000000/cng/31	31
+find	flag04000000/oid/31	31
+find	flag04000000/algid/31	31
+find	flag04000000/cng/31	31
+find	flag80000000/oid/32	32
+find	flag80000000/algid/32	32
+find	flag80000000/cng/32	32
+find	flag40000000/oid/32	32
+find	flag40000000/algid/32	32
+find	flag40000000/cng/32	32
+find	flag08000000/oid/32	32
+find	flag08000000/algid/32	32
+find	flag08000000/cng/32	32
+find	flag04000000/oid/32	32
+find	flag04000000/algid/32	32
+find	flag04000000/cng/32	32
+find	flag80000000/oid/33	33
+find	flag80000000/algid/33	33
+find	flag80000000/cng/33	33
+find	flag40000000/oid/33	33
+find	flag40000000/algid/33	33
+find	flag40000000/cng/33	33
+find	flag08000000/oid/33	33
+find	flag08000000/algid/33	33
+find	flag08000000/cng/33	33
+find	flag04000000/oid/33	33
+find	flag04000000/algid/33	33
+find	flag04000000/cng/33	33
+find	flag80000000/oid/34	31
+find	flag80000000/algid/34	31
+find	flag80000000/cng/34	31
+find	flag40000000/oid/34	31
+find	flag40000000/algid/34	31
+find	flag40000000/cng/34	31
+find	flag08000000/oid/34	31
+find	flag08000000/algid/34	31
+find	flag08000000/cng/34	31
+find	flag04000000/oid/34	31
+find	flag04000000/algid/34	31
+find	flag04000000/cng/34	31
+find	flag80000000/oid/35	31
+find	flag80000000/algid/35	35
+find	flag80000000/cng/35	31
+find	flag40000000/oid/35	31
+find	flag40000000/algid/35	35
+find	flag40000000/cng/35	31
+find	flag08000000/oid/35	31
+find	flag08000000/algid/35	35
+find	flag08000000/cng/35	31
+find	flag04000000/oid/35	31
+find	flag04000000/algid/35	35
+find	flag04000000/cng/35	31
+find	flag80000000/oid/36	31
+find	flag80000000/algid/36	35
+find	flag80000000/cng/36	31
+find	flag40000000/oid/36	31
+find	flag40000000/algid/36	35
+find	flag40000000/cng/36	31
+find	flag08000000/oid/36	31
+find	flag08000000/algid/36	35
+find	flag08000000/cng/36	31
+find	flag04000000/oid/36	31
+find	flag04000000/algid/36	35
+find	flag04000000/cng/36	31
+find	flag80000000/oid/37	37
+find	flag80000000/algid/37	35
+find	flag80000000/cng/37	31
+find	flag40000000/oid/37	37
+find	flag40000000/algid/37	35
+find	flag40000000/cng/37	31
+find	flag08000000/oid/37	37
+find	flag08000000/algid/37	35
+find	flag08000000/cng/37	31
+find	flag04000000/oid/37	37
+find	flag04000000/algid/37	35
+find	flag04000000/cng/37	31
+find	flag80000000/oid/38	38
+find	flag80000000/algid/38	32
+find	flag80000000/cng/38	32
+find	flag40000000/oid/38	38
+find	flag40000000/algid/38	32
+find	flag40000000/cng/38	32
+find	flag08000000/oid/38	38
+find	flag08000000/algid/38	32
+find	flag08000000/cng/38	32
+find	flag04000000/oid/38	38
+find	flag04000000/algid/38	32
+find	flag04000000/cng/38	32
+find	flag80000000/oid/39	38
+find	flag80000000/algid/39	32
+find	flag80000000/cng/39	32
+find	flag40000000/oid/39	38
+find	flag40000000/algid/39	32
+find	flag40000000/cng/39	32
+find	flag08000000/oid/39	38
+find	flag08000000/algid/39	32
+find	flag08000000/cng/39	32
+find	flag04000000/oid/39	38
+find	flag04000000/algid/39	32
+find	flag04000000/cng/39	32
+find	flag80000000/oid/40	38
+find	flag80000000/algid/40	32
+find	flag80000000/cng/40	32
+find	flag40000000/oid/40	38
+find	flag40000000/algid/40	32
+find	flag40000000/cng/40	32
+find	flag08000000/oid/40	38
+find	flag08000000/algid/40	32
+find	flag08000000/cng/40	32
+find	flag04000000/oid/40	38
+find	flag04000000/algid/40	32
+find	flag04000000/cng/40	32
+find	flag80000000/oid/41	41
+find	flag80000000/algid/41	33
+find	flag80000000/cng/41	33
+find	flag40000000/oid/41	41
+find	flag40000000/algid/41	33
+find	flag40000000/cng/41	33
+find	flag08000000/oid/41	41
+find	flag08000000/algid/41	33
+find	flag08000000/cng/41	33
+find	flag04000000/oid/41	41
+find	flag04000000/algid/41	33
+find	flag04000000/cng/41	33
+find	flag80000000/oid/42	42
+find	flag80000000/algid/42	31
+find	flag80000000/cng/42	31
+find	flag40000000/oid/42	42
+find	flag40000000/algid/42	31
+find	flag40000000/cng/42	31
+find	flag08000000/oid/42	42
+find	flag08000000/algid/42	31
+find	flag08000000/cng/42	31
+find	flag04000000/oid/42	42
+find	flag04000000/algid/42	31
+find	flag04000000/cng/42	31
+find	flag80000000/oid/43	43
+find	flag80000000/algid/43	32
+find	flag80000000/cng/43	32
+find	flag40000000/oid/43	43
+find	flag40000000/algid/43	32
+find	flag40000000/cng/43	32
+find	flag08000000/oid/43	43
+find	flag08000000/algid/43	32
+find	flag08000000/cng/43	32
+find	flag04000000/oid/43	43
+find	flag04000000/algid/43	32
+find	flag04000000/cng/43	32
+find	flag80000000/oid/44	44
+find	flag80000000/algid/44	44
+find	flag80000000/cng/44	33
+find	flag40000000/oid/44	44
+find	flag40000000/algid/44	44
+find	flag40000000/cng/44	33
+find	flag08000000/oid/44	44
+find	flag08000000/algid/44	44
+find	flag08000000/cng/44	33
+find	flag04000000/oid/44	44
+find	flag04000000/algid/44	44
+find	flag04000000/cng/44	33
+find	flag80000000/oid/45	45
+find	flag80000000/algid/45	45
+find	flag80000000/cng/45	45
+find	flag40000000/oid/45	45
+find	flag40000000/algid/45	45
+find	flag40000000/cng/45	45
+find	flag08000000/oid/45	45
+find	flag08000000/algid/45	45
+find	flag08000000/cng/45	45
+find	flag04000000/oid/45	45
+find	flag04000000/algid/45	45
+find	flag04000000/cng/45	45
+find	flag80000000/oid/46	46
+find	flag80000000/algid/46	46
+find	flag80000000/cng/46	46
+find	flag40000000/oid/46	46
+find	flag40000000/algid/46	46
+find	flag40000000/cng/46	46
+find	flag08000000/oid/46	46
+find	flag08000000/algid/46	46
+find	flag08000000/cng/46	46
+find	flag04000000/oid/46	46
+find	flag04000000/algid/46	46
+find	flag04000000/cng/46	46
+find	flag80000000/oid/47	47
+find	flag80000000/algid/47	47
+find	flag80000000/cng/47	47
+find	flag40000000/oid/47	50
+find	flag40000000/algid/47	50
+find	flag40000000/cng/47	null err=57005
+find	flag08000000/oid/47	47
+find	flag08000000/algid/47	47
+find	flag08000000/cng/47	47
+find	flag04000000/oid/47	47
+find	flag04000000/algid/47	47
+find	flag04000000/cng/47	47
+find	flag80000000/oid/48	48
+find	flag80000000/algid/48	47
+find	flag80000000/cng/48	48
+find	flag40000000/oid/48	51
+find	flag40000000/algid/48	50
+find	flag40000000/cng/48	null err=57005
+find	flag08000000/oid/48	48
+find	flag08000000/algid/48	47
+find	flag08000000/cng/48	48
+find	flag04000000/oid/48	48
+find	flag04000000/algid/48	47
+find	flag04000000/cng/48	48
+find	flag80000000/oid/49	49
+find	flag80000000/algid/49	47
+find	flag80000000/cng/49	49
+find	flag40000000/oid/49	52
+find	flag40000000/algid/49	50
+find	flag40000000/cng/49	null err=57005
+find	flag08000000/oid/49	49
+find	flag08000000/algid/49	47
+find	flag08000000/cng/49	49
+find	flag04000000/oid/49	49
+find	flag04000000/algid/49	47
+find	flag04000000/cng/49	49
+find	flag80000000/oid/50	47
+find	flag80000000/algid/50	47
+find	flag80000000/cng/50	null err=57005
+find	flag40000000/oid/50	50
+find	flag40000000/algid/50	50
+find	flag40000000/cng/50	50
+find	flag08000000/oid/50	47
+find	flag08000000/algid/50	47
+find	flag08000000/cng/50	50
+find	flag04000000/oid/50	47
+find	flag04000000/algid/50	47
+find	flag04000000/cng/50	50
+find	flag80000000/oid/51	48
+find	flag80000000/algid/51	47
+find	flag80000000/cng/51	null err=57005
+find	flag40000000/oid/51	51
+find	flag40000000/algid/51	50
+find	flag40000000/cng/51	51
+find	flag08000000/oid/51	48
+find	flag08000000/algid/51	47
+find	flag08000000/cng/51	51
+find	flag04000000/oid/51	48
+find	flag04000000/algid/51	47
+find	flag04000000/cng/51	51
+find	flag80000000/oid/52	49
+find	flag80000000/algid/52	47
+find	flag80000000/cng/52	null err=57005
+find	flag40000000/oid/52	52
+find	flag40000000/algid/52	50
+find	flag40000000/cng/52	52
+find	flag08000000/oid/52	49
+find	flag08000000/algid/52	47
+find	flag08000000/cng/52	52
+find	flag04000000/oid/52	49
+find	flag04000000/algid/52	47
+find	flag04000000/cng/52	52
+find	flag80000000/oid/53	53
+find	flag80000000/algid/53	46
+find	flag80000000/cng/53	53
+find	flag40000000/oid/53	53
+find	flag40000000/algid/53	46
+find	flag40000000/cng/53	53
+find	flag08000000/oid/53	53
+find	flag08000000/algid/53	46
+find	flag08000000/cng/53	53
+find	flag04000000/oid/53	53
+find	flag04000000/algid/53	46
+find	flag04000000/cng/53	53
+find	flag80000000/oid/54	null err=57005
+find	flag80000000/algid/54	54
+find	flag80000000/cng/54	54
+find	flag40000000/oid/54	null err=57005
+find	flag40000000/algid/54	54
+find	flag40000000/cng/54	54
+find	flag08000000/oid/54	null err=57005
+find	flag08000000/algid/54	54
+find	flag08000000/cng/54	54
+find	flag04000000/oid/54	null err=57005
+find	flag04000000/algid/54	54
+find	flag04000000/cng/54	54
+find	flag80000000/oid/55	55
+find	flag80000000/algid/55	54
+find	flag80000000/cng/55	55
+find	flag40000000/oid/55	55
+find	flag40000000/algid/55	54
+find	flag40000000/cng/55	55
+find	flag08000000/oid/55	55
+find	flag08000000/algid/55	54
+find	flag08000000/cng/55	55
+find	flag04000000/oid/55	null err=57005
+find	flag04000000/algid/55	54
+find	flag04000000/cng/55	null err=57005
+find	flag80000000/oid/56	56
+find	flag80000000/algid/56	54
+find	flag80000000/cng/56	56
+find	flag40000000/oid/56	56
+find	flag40000000/algid/56	54
+find	flag40000000/cng/56	56
+find	flag08000000/oid/56	56
+find	flag08000000/algid/56	54
+find	flag08000000/cng/56	56
+find	flag04000000/oid/56	null err=57005
+find	flag04000000/algid/56	54
+find	flag04000000/cng/56	null err=57005
+find	flag80000000/oid/57	57
+find	flag80000000/algid/57	54
+find	flag80000000/cng/57	57
+find	flag40000000/oid/57	57
+find	flag40000000/algid/57	54
+find	flag40000000/cng/57	57
+find	flag08000000/oid/57	57
+find	flag08000000/algid/57	54
+find	flag08000000/cng/57	57
+find	flag04000000/oid/57	null err=57005
+find	flag04000000/algid/57	54
+find	flag04000000/cng/57	null err=57005
+find	flag80000000/oid/58	null err=57005
+find	flag80000000/algid/58	54
+find	flag80000000/cng/58	58
+find	flag40000000/oid/58	null err=57005
+find	flag40000000/algid/58	54
+find	flag40000000/cng/58	58
+find	flag08000000/oid/58	null err=57005
+find	flag08000000/algid/58	54
+find	flag08000000/cng/58	58
+find	flag04000000/oid/58	null err=57005
+find	flag04000000/algid/58	54
+find	flag04000000/cng/58	58
+find	flag80000000/oid/59	59
+find	flag80000000/algid/59	54
+find	flag80000000/cng/59	59
+find	flag40000000/oid/59	59
+find	flag40000000/algid/59	54
+find	flag40000000/cng/59	59
+find	flag08000000/oid/59	59
+find	flag08000000/algid/59	54
+find	flag08000000/cng/59	59
+find	flag04000000/oid/59	59
+find	flag04000000/algid/59	54
+find	flag04000000/cng/59	59
+find	flag80000000/oid/60	60
+find	flag80000000/algid/60	54
+find	flag80000000/cng/60	60
+find	flag40000000/oid/60	60
+find	flag40000000/algid/60	54
+find	flag40000000/cng/60	60
+find	flag08000000/oid/60	60
+find	flag08000000/algid/60	54
+find	flag08000000/cng/60	60
+find	flag04000000/oid/60	60
+find	flag04000000/algid/60	54
+find	flag04000000/cng/60	60
+find	flag80000000/oid/61	61
+find	flag80000000/algid/61	54
+find	flag80000000/cng/61	61
+find	flag40000000/oid/61	61
+find	flag40000000/algid/61	54
+find	flag40000000/cng/61	61
+find	flag08000000/oid/61	61
+find	flag08000000/algid/61	54
+find	flag08000000/cng/61	61
+find	flag04000000/oid/61	61
+find	flag04000000/algid/61	54
+find	flag04000000/cng/61	61
+find	flag80000000/oid/62	null err=57005
+find	flag80000000/algid/62	54
+find	flag80000000/cng/62	62
+find	flag40000000/oid/62	null err=57005
+find	flag40000000/algid/62	54
+find	flag40000000/cng/62	62
+find	flag08000000/oid/62	null err=57005
+find	flag08000000/algid/62	54
+find	flag08000000/cng/62	62
+find	flag04000000/oid/62	null err=57005
+find	flag04000000/algid/62	54
+find	flag04000000/cng/62	62
+find	flag80000000/oid/63	63
+find	flag80000000/algid/63	54
+find	flag80000000/cng/63	63
+find	flag40000000/oid/63	63
+find	flag40000000/algid/63	54
+find	flag40000000/cng/63	63
+find	flag08000000/oid/63	63
+find	flag08000000/algid/63	54
+find	flag08000000/cng/63	63
+find	flag04000000/oid/63	63
+find	flag04000000/algid/63	54
+find	flag04000000/cng/63	63
+find	flag80000000/oid/64	64
+find	flag80000000/algid/64	54
+find	flag80000000/cng/64	64
+find	flag40000000/oid/64	64
+find	flag40000000/algid/64	54
+find	flag40000000/cng/64	64
+find	flag08000000/oid/64	64
+find	flag08000000/algid/64	54
+find	flag08000000/cng/64	64
+find	flag04000000/oid/64	64
+find	flag04000000/algid/64	54
+find	flag04000000/cng/64	64
+find	flag80000000/oid/65	65
+find	flag80000000/algid/65	54
+find	flag80000000/cng/65	65
+find	flag40000000/oid/65	65
+find	flag40000000/algid/65	54
+find	flag40000000/cng/65	65
+find	flag08000000/oid/65	65
+find	flag08000000/algid/65	54
+find	flag08000000/cng/65	65
+find	flag04000000/oid/65	65
+find	flag04000000/algid/65	54
+find	flag04000000/cng/65	65
+find	flag80000000/oid/66	null err=57005
+find	flag80000000/algid/66	54
+find	flag80000000/cng/66	66
+find	flag40000000/oid/66	null err=57005
+find	flag40000000/algid/66	54
+find	flag40000000/cng/66	66
+find	flag08000000/oid/66	null err=57005
+find	flag08000000/algid/66	54
+find	flag08000000/cng/66	66
+find	flag04000000/oid/66	null err=57005
+find	flag04000000/algid/66	54
+find	flag04000000/cng/66	66
+find	flag80000000/oid/67	67
+find	flag80000000/algid/67	54
+find	flag80000000/cng/67	67
+find	flag40000000/oid/67	67
+find	flag40000000/algid/67	54
+find	flag40000000/cng/67	67
+find	flag08000000/oid/67	null err=57005
+find	flag08000000/algid/67	54
+find	flag08000000/cng/67	null err=57005
+find	flag04000000/oid/67	67
+find	flag04000000/algid/67	54
+find	flag04000000/cng/67	67
+find	flag80000000/oid/68	68
+find	flag80000000/algid/68	54
+find	flag80000000/cng/68	68
+find	flag40000000/oid/68	68
+find	flag40000000/algid/68	54
+find	flag40000000/cng/68	68
+find	flag08000000/oid/68	null err=57005
+find	flag08000000/algid/68	54
+find	flag08000000/cng/68	null err=57005
+find	flag04000000/oid/68	68
+find	flag04000000/algid/68	54
+find	flag04000000/cng/68	68
+find	flag80000000/oid/69	69
+find	flag80000000/algid/69	54
+find	flag80000000/cng/69	69
+find	flag40000000/oid/69	69
+find	flag40000000/algid/69	54
+find	flag40000000/cng/69	69
+find	flag08000000/oid/69	null err=57005
+find	flag08000000/algid/69	54
+find	flag08000000/cng/69	null err=57005
+find	flag04000000/oid/69	69
+find	flag04000000/algid/69	54
+find	flag04000000/cng/69	69
+find	flag80000000/oid/70	70
+find	flag80000000/algid/70	54
+find	flag80000000/cng/70	70
+find	flag40000000/oid/70	70
+find	flag40000000/algid/70	54
+find	flag40000000/cng/70	70
+find	flag08000000/oid/70	null err=57005
+find	flag08000000/algid/70	54
+find	flag08000000/cng/70	null err=57005
+find	flag04000000/oid/70	70
+find	flag04000000/algid/70	54
+find	flag04000000/cng/70	70
+find	flag80000000/oid/361	361
+find	flag80000000/algid/361	47
+find	flag80000000/cng/361	361
+find	flag40000000/oid/361	362
+find	flag40000000/algid/361	50
+find	flag40000000/cng/361	null err=57005
+find	flag08000000/oid/361	361
+find	flag08000000/algid/361	47
+find	flag08000000/cng/361	361
+find	flag04000000/oid/361	361
+find	flag04000000/algid/361	47
+find	flag04000000/cng/361	361
+find	flag80000000/oid/362	361
+find	flag80000000/algid/362	47
+find	flag80000000/cng/362	null err=57005
+find	flag40000000/oid/362	362
+find	flag40000000/algid/362	50
+find	flag40000000/cng/362	362
+find	flag08000000/oid/362	361
+find	flag08000000/algid/362	47
+find	flag08000000/cng/362	362
+find	flag04000000/oid/362	361
+find	flag04000000/algid/362	47
+find	flag04000000/cng/362	362
+find	flag80000000/oid/363	363
+find	flag80000000/algid/363	47
+find	flag80000000/cng/363	361
+find	flag40000000/oid/363	364
+find	flag40000000/algid/363	50
+find	flag40000000/cng/363	null err=57005
+find	flag08000000/oid/363	363
+find	flag08000000/algid/363	47
+find	flag08000000/cng/363	361
+find	flag04000000/oid/363	363
+find	flag04000000/algid/363	47
+find	flag04000000/cng/363	361
+find	flag80000000/oid/364	363
+find	flag80000000/algid/364	47
+find	flag80000000/cng/364	null err=57005
+find	flag40000000/oid/364	364
+find	flag40000000/algid/364	50
+find	flag40000000/cng/364	362
+find	flag08000000/oid/364	363
+find	flag08000000/algid/364	47
+find	flag08000000/cng/364	362
+find	flag04000000/oid/364	363
+find	flag04000000/algid/364	47
+find	flag04000000/cng/364	362
+find	flag80000000/oid/365	365
+find	flag80000000/algid/365	47
+find	flag80000000/cng/365	361
+find	flag40000000/oid/365	366
+find	flag40000000/algid/365	50
+find	flag40000000/cng/365	null err=57005
+find	flag08000000/oid/365	365
+find	flag08000000/algid/365	47
+find	flag08000000/cng/365	361
+find	flag04000000/oid/365	365
+find	flag04000000/algid/365	47
+find	flag04000000/cng/365	361
+find	flag80000000/oid/366	365
+find	flag80000000/algid/366	47
+find	flag80000000/cng/366	null err=57005
+find	flag40000000/oid/366	366
+find	flag40000000/algid/366	50
+find	flag40000000/cng/366	362
+find	flag08000000/oid/366	365
+find	flag08000000/algid/366	47
+find	flag08000000/cng/366	362
+find	flag04000000/oid/366	365
+find	flag04000000/algid/366	47
+find	flag04000000/cng/366	362
+find	flag80000000/oid/367	367
+find	flag80000000/algid/367	47
+find	flag80000000/cng/367	361
+find	flag40000000/oid/367	368
+find	flag40000000/algid/367	50
+find	flag40000000/cng/367	null err=57005
+find	flag08000000/oid/367	367
+find	flag08000000/algid/367	47
+find	flag08000000/cng/367	361
+find	flag04000000/oid/367	367
+find	flag04000000/algid/367	47
+find	flag04000000/cng/367	361
+find	flag80000000/oid/368	367
+find	flag80000000/algid/368	47
+find	flag80000000/cng/368	null err=57005
+find	flag40000000/oid/368	368
+find	flag40000000/algid/368	50
+find	flag40000000/cng/368	362
+find	flag08000000/oid/368	367
+find	flag08000000/algid/368	47
+find	flag08000000/cng/368	362
+find	flag04000000/oid/368	367
+find	flag04000000/algid/368	47
+find	flag04000000/cng/368	362
+find	flag80000000/oid/369	369
+find	flag80000000/algid/369	47
+find	flag80000000/cng/369	361
+find	flag40000000/oid/369	370
+find	flag40000000/algid/369	50
+find	flag40000000/cng/369	null err=57005
+find	flag08000000/oid/369	369
+find	flag08000000/algid/369	47
+find	flag08000000/cng/369	361
+find	flag04000000/oid/369	369
+find	flag04000000/algid/369	47
+find	flag04000000/cng/369	361
+find	flag80000000/oid/370	369
+find	flag80000000/algid/370	47
+find	flag80000000/cng/370	null err=57005
+find	flag40000000/oid/370	370
+find	flag40000000/algid/370	50
+find	flag40000000/cng/370	362
+find	flag08000000/oid/370	369
+find	flag08000000/algid/370	47
+find	flag08000000/cng/370	362
+find	flag04000000/oid/370	369
+find	flag04000000/algid/370	47
+find	flag04000000/cng/370	362
+find	flag80000000/oid/371	371
+find	flag80000000/algid/371	47
+find	flag80000000/cng/371	361
+find	flag40000000/oid/371	372
+find	flag40000000/algid/371	50
+find	flag40000000/cng/371	null err=57005
+find	flag08000000/oid/371	371
+find	flag08000000/algid/371	47
+find	flag08000000/cng/371	361
+find	flag04000000/oid/371	371
+find	flag04000000/algid/371	47
+find	flag04000000/cng/371	361
+find	flag80000000/oid/372	371
+find	flag80000000/algid/372	47
+find	flag80000000/cng/372	null err=57005
+find	flag40000000/oid/372	372
+find	flag40000000/algid/372	50
+find	flag40000000/cng/372	362
+find	flag08000000/oid/372	371
+find	flag08000000/algid/372	47
+find	flag08000000/cng/372	362
+find	flag04000000/oid/372	371
+find	flag04000000/algid/372	47
+find	flag04000000/cng/372	362
+find	flag80000000/oid/373	373
+find	flag80000000/algid/373	47
+find	flag80000000/cng/373	361
+find	flag40000000/oid/373	374
+find	flag40000000/algid/373	50
+find	flag40000000/cng/373	null err=57005
+find	flag08000000/oid/373	373
+find	flag08000000/algid/373	47
+find	flag08000000/cng/373	361
+find	flag04000000/oid/373	373
+find	flag04000000/algid/373	47
+find	flag04000000/cng/373	361
+find	flag80000000/oid/374	373
+find	flag80000000/algid/374	47
+find	flag80000000/cng/374	null err=57005
+find	flag40000000/oid/374	374
+find	flag40000000/algid/374	50
+find	flag40000000/cng/374	362
+find	flag08000000/oid/374	373
+find	flag08000000/algid/374	47
+find	flag08000000/cng/374	362
+find	flag04000000/oid/374	373
+find	flag04000000/algid/374	47
+find	flag04000000/cng/374	362
+find	flag80000000/oid/375	375
+find	flag80000000/algid/375	47
+find	flag80000000/cng/375	361
+find	flag40000000/oid/375	376
+find	flag40000000/algid/375	50
+find	flag40000000/cng/375	null err=57005
+find	flag08000000/oid/375	375
+find	flag08000000/algid/375	47
+find	flag08000000/cng/375	361
+find	flag04000000/oid/375	375
+find	flag04000000/algid/375	47
+find	flag04000000/cng/375	361
+find	flag80000000/oid/376	375
+find	flag80000000/algid/376	47
+find	flag80000000/cng/376	null err=57005
+find	flag40000000/oid/376	376
+find	flag40000000/algid/376	50
+find	flag40000000/cng/376	362
+find	flag08000000/oid/376	375
+find	flag08000000/algid/376	47
+find	flag08000000/cng/376	362
+find	flag04000000/oid/376	375
+find	flag04000000/algid/376	47
+find	flag04000000/cng/376	362
+find	flag80000000/oid/377	377
+find	flag80000000/algid/377	47
+find	flag80000000/cng/377	361
+find	flag40000000/oid/377	378
+find	flag40000000/algid/377	50
+find	flag40000000/cng/377	null err=57005
+find	flag08000000/oid/377	377
+find	flag08000000/algid/377	47
+find	flag08000000/cng/377	361
+find	flag04000000/oid/377	377
+find	flag04000000/algid/377	47
+find	flag04000000/cng/377	361
+find	flag80000000/oid/378	377
+find	flag80000000/algid/378	47
+find	flag80000000/cng/378	null err=57005
+find	flag40000000/oid/378	378
+find	flag40000000/algid/378	50
+find	flag40000000/cng/378	362
+find	flag08000000/oid/378	377
+find	flag08000000/algid/378	47
+find	flag08000000/cng/378	362
+find	flag04000000/oid/378	377
+find	flag04000000/algid/378	47
+find	flag04000000/cng/378	362
+find	flag80000000/oid/379	379
+find	flag80000000/algid/379	47
+find	flag80000000/cng/379	361
+find	flag40000000/oid/379	380
+find	flag40000000/algid/379	50
+find	flag40000000/cng/379	null err=57005
+find	flag08000000/oid/379	379
+find	flag08000000/algid/379	47
+find	flag08000000/cng/379	361
+find	flag04000000/oid/379	379
+find	flag04000000/algid/379	47
+find	flag04000000/cng/379	361
+find	flag80000000/oid/380	379
+find	flag80000000/algid/380	47
+find	flag80000000/cng/380	null err=57005
+find	flag40000000/oid/380	380
+find	flag40000000/algid/380	50
+find	flag40000000/cng/380	362
+find	flag08000000/oid/380	379
+find	flag08000000/algid/380	47
+find	flag08000000/cng/380	362
+find	flag04000000/oid/380	379
+find	flag04000000/algid/380	47
+find	flag04000000/cng/380	362
+find	flag80000000/oid/381	381
+find	flag80000000/algid/381	47
+find	flag80000000/cng/381	361
+find	flag40000000/oid/381	382
+find	flag40000000/algid/381	50
+find	flag40000000/cng/381	null err=57005
+find	flag08000000/oid/381	381
+find	flag08000000/algid/381	47
+find	flag08000000/cng/381	361
+find	flag04000000/oid/381	381
+find	flag04000000/algid/381	47
+find	flag04000000/cng/381	361
+find	flag80000000/oid/382	381
+find	flag80000000/algid/382	47
+find	flag80000000/cng/382	null err=57005
+find	flag40000000/oid/382	382
+find	flag40000000/algid/382	50
+find	flag40000000/cng/382	362
+find	flag08000000/oid/382	381
+find	flag08000000/algid/382	47
+find	flag08000000/cng/382	362
+find	flag04000000/oid/382	381
+find	flag04000000/algid/382	47
+find	flag04000000/cng/382	362
+find	flag80000000/oid/383	383
+find	flag80000000/algid/383	47
+find	flag80000000/cng/383	361
+find	flag40000000/oid/383	384
+find	flag40000000/algid/383	50
+find	flag40000000/cng/383	null err=57005
+find	flag08000000/oid/383	383
+find	flag08000000/algid/383	47
+find	flag08000000/cng/383	361
+find	flag04000000/oid/383	383
+find	flag04000000/algid/383	47
+find	flag04000000/cng/383	361
+find	flag80000000/oid/384	383
+find	flag80000000/algid/384	47
+find	flag80000000/cng/384	null err=57005
+find	flag40000000/oid/384	384
+find	flag40000000/algid/384	50
+find	flag40000000/cng/384	362
+find	flag08000000/oid/384	383
+find	flag08000000/algid/384	47
+find	flag08000000/cng/384	362
+find	flag04000000/oid/384	383
+find	flag04000000/algid/384	47
+find	flag04000000/cng/384	362
+find	flag80000000/oid/385	385
+find	flag80000000/algid/385	47
+find	flag80000000/cng/385	361
+find	flag40000000/oid/385	386
+find	flag40000000/algid/385	50
+find	flag40000000/cng/385	null err=57005
+find	flag08000000/oid/385	385
+find	flag08000000/algid/385	47
+find	flag08000000/cng/385	361
+find	flag04000000/oid/385	385
+find	flag04000000/algid/385	47
+find	flag04000000/cng/385	361
+find	flag80000000/oid/386	385
+find	flag80000000/algid/386	47
+find	flag80000000/cng/386	null err=57005
+find	flag40000000/oid/386	386
+find	flag40000000/algid/386	50
+find	flag40000000/cng/386	362
+find	flag08000000/oid/386	385
+find	flag08000000/algid/386	47
+find	flag08000000/cng/386	362
+find	flag04000000/oid/386	385
+find	flag04000000/algid/386	47
+find	flag04000000/cng/386	362
+find	flag80000000/oid/387	387
+find	flag80000000/algid/387	47
+find	flag80000000/cng/387	361
+find	flag40000000/oid/387	388
+find	flag40000000/algid/387	50
+find	flag40000000/cng/387	null err=57005
+find	flag08000000/oid/387	387
+find	flag08000000/algid/387	47
+find	flag08000000/cng/387	361
+find	flag04000000/oid/387	387
+find	flag04000000/algid/387	47
+find	flag04000000/cng/387	361
+find	flag80000000/oid/388	387
+find	flag80000000/algid/388	47
+find	flag80000000/cng/388	null err=57005
+find	flag40000000/oid/388	388
+find	flag40000000/algid/388	50
+find	flag40000000/cng/388	362
+find	flag08000000/oid/388	387
+find	flag08000000/algid/388	47
+find	flag08000000/cng/388	362
+find	flag04000000/oid/388	387
+find	flag04000000/algid/388	47
+find	flag04000000/cng/388	362
+find	flag80000000/oid/389	389
+find	flag80000000/algid/389	47
+find	flag80000000/cng/389	361
+find	flag40000000/oid/389	390
+find	flag40000000/algid/389	50
+find	flag40000000/cng/389	null err=57005
+find	flag08000000/oid/389	389
+find	flag08000000/algid/389	47
+find	flag08000000/cng/389	361
+find	flag04000000/oid/389	389
+find	flag04000000/algid/389	47
+find	flag04000000/cng/389	361
+find	flag80000000/oid/390	389
+find	flag80000000/algid/390	47
+find	flag80000000/cng/390	null err=57005
+find	flag40000000/oid/390	390
+find	flag40000000/algid/390	50
+find	flag40000000/cng/390	362
+find	flag08000000/oid/390	389
+find	flag08000000/algid/390	47
+find	flag08000000/cng/390	362
+find	flag04000000/oid/390	389
+find	flag04000000/algid/390	47
+find	flag04000000/cng/390	362
+find	flag80000000/oid/391	391
+find	flag80000000/algid/391	47
+find	flag80000000/cng/391	361
+find	flag40000000/oid/391	392
+find	flag40000000/algid/391	50
+find	flag40000000/cng/391	null err=57005
+find	flag08000000/oid/391	391
+find	flag08000000/algid/391	47
+find	flag08000000/cng/391	361
+find	flag04000000/oid/391	391
+find	flag04000000/algid/391	47
+find	flag04000000/cng/391	361
+find	flag80000000/oid/392	391
+find	flag80000000/algid/392	47
+find	flag80000000/cng/392	null err=57005
+find	flag40000000/oid/392	392
+find	flag40000000/algid/392	50
+find	flag40000000/cng/392	362
+find	flag08000000/oid/392	391
+find	flag08000000/algid/392	47
+find	flag08000000/cng/392	362
+find	flag04000000/oid/392	391
+find	flag04000000/algid/392	47
+find	flag04000000/cng/392	362
+find	flag80000000/oid/393	393
+find	flag80000000/algid/393	47
+find	flag80000000/cng/393	361
+find	flag40000000/oid/393	394
+find	flag40000000/algid/393	50
+find	flag40000000/cng/393	null err=57005
+find	flag08000000/oid/393	393
+find	flag08000000/algid/393	47
+find	flag08000000/cng/393	361
+find	flag04000000/oid/393	393
+find	flag04000000/algid/393	47
+find	flag04000000/cng/393	361
+find	flag80000000/oid/394	393
+find	flag80000000/algid/394	47
+find	flag80000000/cng/394	null err=57005
+find	flag40000000/oid/394	394
+find	flag40000000/algid/394	50
+find	flag40000000/cng/394	362
+find	flag08000000/oid/394	393
+find	flag08000000/algid/394	47
+find	flag08000000/cng/394	362
+find	flag04000000/oid/394	393
+find	flag04000000/algid/394	47
+find	flag04000000/cng/394	362
+find	flag80000000/oid/395	47
+find	flag80000000/algid/395	47
+find	flag80000000/cng/395	361
+find	flag40000000/oid/395	50
+find	flag40000000/algid/395	50
+find	flag40000000/cng/395	null err=57005
+find	flag08000000/oid/395	47
+find	flag08000000/algid/395	47
+find	flag08000000/cng/395	361
+find	flag04000000/oid/395	47
+find	flag04000000/algid/395	47
+find	flag04000000/cng/395	361
+find	flag80000000/oid/396	47
+find	flag80000000/algid/396	47
+find	flag80000000/cng/396	null err=57005
+find	flag40000000/oid/396	50
+find	flag40000000/algid/396	50
+find	flag40000000/cng/396	362
+find	flag08000000/oid/396	47
+find	flag08000000/algid/396	47
+find	flag08000000/cng/396	362
+find	flag04000000/oid/396	47
+find	flag04000000/algid/396	47
+find	flag04000000/cng/396	362
+find	flag80000000/oid/397	48
+find	flag80000000/algid/397	47
+find	flag80000000/cng/397	361
+find	flag40000000/oid/397	51
+find	flag40000000/algid/397	50
+find	flag40000000/cng/397	null err=57005
+find	flag08000000/oid/397	48
+find	flag08000000/algid/397	47
+find	flag08000000/cng/397	361
+find	flag04000000/oid/397	48
+find	flag04000000/algid/397	47
+find	flag04000000/cng/397	361
+find	flag80000000/oid/398	48
+find	flag80000000/algid/398	47
+find	flag80000000/cng/398	null err=57005
+find	flag40000000/oid/398	51
+find	flag40000000/algid/398	50
+find	flag40000000/cng/398	362
+find	flag08000000/oid/398	48
+find	flag08000000/algid/398	47
+find	flag08000000/cng/398	362
+find	flag04000000/oid/398	48
+find	flag04000000/algid/398	47
+find	flag04000000/cng/398	362
+find	flag80000000/oid/399	49
+find	flag80000000/algid/399	47
+find	flag80000000/cng/399	361
+find	flag40000000/oid/399	52
+find	flag40000000/algid/399	50
+find	flag40000000/cng/399	null err=57005
+find	flag08000000/oid/399	49
+find	flag08000000/algid/399	47
+find	flag08000000/cng/399	361
+find	flag04000000/oid/399	49
+find	flag04000000/algid/399	47
+find	flag04000000/cng/399	361
+find	flag80000000/oid/400	49
+find	flag80000000/algid/400	47
+find	flag80000000/cng/400	null err=57005
+find	flag40000000/oid/400	52
+find	flag40000000/algid/400	50
+find	flag40000000/cng/400	362
+find	flag08000000/oid/400	49
+find	flag08000000/algid/400	47
+find	flag08000000/cng/400	362
+find	flag04000000/oid/400	49
+find	flag04000000/algid/400	47
+find	flag04000000/cng/400	362
+find	flag80000000/oid/401	401
+find	flag80000000/algid/401	47
+find	flag80000000/cng/401	361
+find	flag40000000/oid/401	402
+find	flag40000000/algid/401	50
+find	flag40000000/cng/401	null err=57005
+find	flag08000000/oid/401	401
+find	flag08000000/algid/401	47
+find	flag08000000/cng/401	361
+find	flag04000000/oid/401	401
+find	flag04000000/algid/401	47
+find	flag04000000/cng/401	361
+find	flag80000000/oid/402	401
+find	flag80000000/algid/402	47
+find	flag80000000/cng/402	null err=57005
+find	flag40000000/oid/402	402
+find	flag40000000/algid/402	50
+find	flag40000000/cng/402	362
+find	flag08000000/oid/402	401
+find	flag08000000/algid/402	47
+find	flag08000000/cng/402	362
+find	flag04000000/oid/402	401
+find	flag04000000/algid/402	47
+find	flag04000000/cng/402	362
+find	flag80000000/oid/403	403
+find	flag80000000/algid/403	47
+find	flag80000000/cng/403	361
+find	flag40000000/oid/403	404
+find	flag40000000/algid/403	50
+find	flag40000000/cng/403	null err=57005
+find	flag08000000/oid/403	403
+find	flag08000000/algid/403	47
+find	flag08000000/cng/403	361
+find	flag04000000/oid/403	403
+find	flag04000000/algid/403	47
+find	flag04000000/cng/403	361
+find	flag80000000/oid/404	403
+find	flag80000000/algid/404	47
+find	flag80000000/cng/404	null err=57005
+find	flag40000000/oid/404	404
+find	flag40000000/algid/404	50
+find	flag40000000/cng/404	362
+find	flag08000000/oid/404	403
+find	flag08000000/algid/404	47
+find	flag08000000/cng/404	362
+find	flag04000000/oid/404	403
+find	flag04000000/algid/404	47
+find	flag04000000/cng/404	362
+find	flag80000000/oid/405	405
+find	flag80000000/algid/405	47
+find	flag80000000/cng/405	361
+find	flag40000000/oid/405	406
+find	flag40000000/algid/405	50
+find	flag40000000/cng/405	null err=57005
+find	flag08000000/oid/405	405
+find	flag08000000/algid/405	47
+find	flag08000000/cng/405	361
+find	flag04000000/oid/405	405
+find	flag04000000/algid/405	47
+find	flag04000000/cng/405	361
+find	flag80000000/oid/406	405
+find	flag80000000/algid/406	47
+find	flag80000000/cng/406	null err=57005
+find	flag40000000/oid/406	406
+find	flag40000000/algid/406	50
+find	flag40000000/cng/406	362
+find	flag08000000/oid/406	405
+find	flag08000000/algid/406	47
+find	flag08000000/cng/406	362
+find	flag04000000/oid/406	405
+find	flag04000000/algid/406	47
+find	flag04000000/cng/406	362
+find	flag80000000/oid/407	407
+find	flag80000000/algid/407	47
+find	flag80000000/cng/407	361
+find	flag40000000/oid/407	408
+find	flag40000000/algid/407	50
+find	flag40000000/cng/407	null err=57005
+find	flag08000000/oid/407	407
+find	flag08000000/algid/407	47
+find	flag08000000/cng/407	361
+find	flag04000000/oid/407	407
+find	flag04000000/algid/407	47
+find	flag04000000/cng/407	361
+find	flag80000000/oid/408	407
+find	flag80000000/algid/408	47
+find	flag80000000/cng/408	null err=57005
+find	flag40000000/oid/408	408
+find	flag40000000/algid/408	50
+find	flag40000000/cng/408	362
+find	flag08000000/oid/408	407
+find	flag08000000/algid/408	47
+find	flag08000000/cng/408	362
+find	flag04000000/oid/408	407
+find	flag04000000/algid/408	47
+find	flag04000000/cng/408	362
+find	flag80000000/oid/409	391
+find	flag80000000/algid/409	47
+find	flag80000000/cng/409	361
+find	flag40000000/oid/409	392
+find	flag40000000/algid/409	50
+find	flag40000000/cng/409	null err=57005
+find	flag08000000/oid/409	391
+find	flag08000000/algid/409	47
+find	flag08000000/cng/409	361
+find	flag04000000/oid/409	391
+find	flag04000000/algid/409	47
+find	flag04000000/cng/409	361
+find	flag80000000/oid/410	391
+find	flag80000000/algid/410	47
+find	flag80000000/cng/410	null err=57005
+find	flag40000000/oid/410	392
+find	flag40000000/algid/410	50
+find	flag40000000/cng/410	362
+find	flag08000000/oid/410	391
+find	flag08000000/algid/410	47
+find	flag08000000/cng/410	362
+find	flag04000000/oid/410	391
+find	flag04000000/algid/410	47
+find	flag04000000/cng/410	362
+find	flag80000000/oid/411	411
+find	flag80000000/algid/411	47
+find	flag80000000/cng/411	361
+find	flag40000000/oid/411	412
+find	flag40000000/algid/411	50
+find	flag40000000/cng/411	null err=57005
+find	flag08000000/oid/411	411
+find	flag08000000/algid/411	47
+find	flag08000000/cng/411	361
+find	flag04000000/oid/411	411
+find	flag04000000/algid/411	47
+find	flag04000000/cng/411	361
+find	flag80000000/oid/412	411
+find	flag80000000/algid/412	47
+find	flag80000000/cng/412	null err=57005
+find	flag40000000/oid/412	412
+find	flag40000000/algid/412	50
+find	flag40000000/cng/412	362
+find	flag08000000/oid/412	411
+find	flag08000000/algid/412	47
+find	flag08000000/cng/412	362
+find	flag04000000/oid/412	411
+find	flag04000000/algid/412	47
+find	flag04000000/cng/412	362
+find	flag80000000/oid/413	393
+find	flag80000000/algid/413	47
+find	flag80000000/cng/413	361
+find	flag40000000/oid/413	394
+find	flag40000000/algid/413	50
+find	flag40000000/cng/413	null err=57005
+find	flag08000000/oid/413	393
+find	flag08000000/algid/413	47
+find	flag08000000/cng/413	361
+find	flag04000000/oid/413	393
+find	flag04000000/algid/413	47
+find	flag04000000/cng/413	361
+find	flag80000000/oid/414	393
+find	flag80000000/algid/414	47
+find	flag80000000/cng/414	null err=57005
+find	flag40000000/oid/414	394
+find	flag40000000/algid/414	50
+find	flag40000000/cng/414	362
+find	flag08000000/oid/414	393
+find	flag08000000/algid/414	47
+find	flag08000000/cng/414	362
+find	flag04000000/oid/414	393
+find	flag04000000/algid/414	47
+find	flag04000000/cng/414	362
+find	flag80000000/oid/415	415
+find	flag80000000/algid/415	47
+find	flag80000000/cng/415	361
+find	flag40000000/oid/415	416
+find	flag40000000/algid/415	50
+find	flag40000000/cng/415	null err=57005
+find	flag08000000/oid/415	415
+find	flag08000000/algid/415	47
+find	flag08000000/cng/415	361
+find	flag04000000/oid/415	415
+find	flag04000000/algid/415	47
+find	flag04000000/cng/415	361
+find	flag80000000/oid/416	415
+find	flag80000000/algid/416	47
+find	flag80000000/cng/416	null err=57005
+find	flag40000000/oid/416	416
+find	flag40000000/algid/416	50
+find	flag40000000/cng/416	362
+find	flag08000000/oid/416	415
+find	flag08000000/algid/416	47
+find	flag08000000/cng/416	362
+find	flag04000000/oid/416	415
+find	flag04000000/algid/416	47
+find	flag04000000/cng/416	362
+find	flag80000000/oid/417	47
+find	flag80000000/algid/417	47
+find	flag80000000/cng/417	361
+find	flag40000000/oid/417	50
+find	flag40000000/algid/417	50
+find	flag40000000/cng/417	null err=57005
+find	flag08000000/oid/417	47
+find	flag08000000/algid/417	47
+find	flag08000000/cng/417	361
+find	flag04000000/oid/417	47
+find	flag04000000/algid/417	47
+find	flag04000000/cng/417	361
+find	flag80000000/oid/418	47
+find	flag80000000/algid/418	47
+find	flag80000000/cng/418	null err=57005
+find	flag40000000/oid/418	50
+find	flag40000000/algid/418	50
+find	flag40000000/cng/418	362
+find	flag08000000/oid/418	47
+find	flag08000000/algid/418	47
+find	flag08000000/cng/418	362
+find	flag04000000/oid/418	47
+find	flag04000000/algid/418	47
+find	flag04000000/cng/418	362
+find	flag80000000/oid/419	48
+find	flag80000000/algid/419	47
+find	flag80000000/cng/419	361
+find	flag40000000/oid/419	51
+find	flag40000000/algid/419	50
+find	flag40000000/cng/419	null err=57005
+find	flag08000000/oid/419	48
+find	flag08000000/algid/419	47
+find	flag08000000/cng/419	361
+find	flag04000000/oid/419	48
+find	flag04000000/algid/419	47
+find	flag04000000/cng/419	361
+find	flag80000000/oid/420	48
+find	flag80000000/algid/420	47
+find	flag80000000/cng/420	null err=57005
+find	flag40000000/oid/420	51
+find	flag40000000/algid/420	50
+find	flag40000000/cng/420	362
+find	flag08000000/oid/420	48
+find	flag08000000/algid/420	47
+find	flag08000000/cng/420	362
+find	flag04000000/oid/420	48
+find	flag04000000/algid/420	47
+find	flag04000000/cng/420	362
+find	flag80000000/oid/421	49
+find	flag80000000/algid/421	47
+find	flag80000000/cng/421	361
+find	flag40000000/oid/421	52
+find	flag40000000/algid/421	50
+find	flag40000000/cng/421	null err=57005
+find	flag08000000/oid/421	49
+find	flag08000000/algid/421	47
+find	flag08000000/cng/421	361
+find	flag04000000/oid/421	49
+find	flag04000000/algid/421	47
+find	flag04000000/cng/421	361
+find	flag80000000/oid/422	49
+find	flag80000000/algid/422	47
+find	flag80000000/cng/422	null err=57005
+find	flag40000000/oid/422	52
+find	flag40000000/algid/422	50
+find	flag40000000/cng/422	362
+find	flag08000000/oid/422	49
+find	flag08000000/algid/422	47
+find	flag08000000/cng/422	362
+find	flag04000000/oid/422	49
+find	flag04000000/algid/422	47
+find	flag04000000/cng/422	362
+find	flag80000000/oid/423	405
+find	flag80000000/algid/423	47
+find	flag80000000/cng/423	361
+find	flag40000000/oid/423	406
+find	flag40000000/algid/423	50
+find	flag40000000/cng/423	null err=57005
+find	flag08000000/oid/423	405
+find	flag08000000/algid/423	47
+find	flag08000000/cng/423	361
+find	flag04000000/oid/423	405
+find	flag04000000/algid/423	47
+find	flag04000000/cng/423	361
+find	flag80000000/oid/424	405
+find	flag80000000/algid/424	47
+find	flag80000000/cng/424	null err=57005
+find	flag40000000/oid/424	406
+find	flag40000000/algid/424	50
+find	flag40000000/cng/424	362
+find	flag08000000/oid/424	405
+find	flag08000000/algid/424	47
+find	flag08000000/cng/424	362
+find	flag04000000/oid/424	405
+find	flag04000000/algid/424	47
+find	flag04000000/cng/424	362
+find	flag80000000/oid/425	425
+find	flag80000000/algid/425	47
+find	flag80000000/cng/425	361
+find	flag40000000/oid/425	426
+find	flag40000000/algid/425	50
+find	flag40000000/cng/425	null err=57005
+find	flag08000000/oid/425	425
+find	flag08000000/algid/425	47
+find	flag08000000/cng/425	361
+find	flag04000000/oid/425	425
+find	flag04000000/algid/425	47
+find	flag04000000/cng/425	361
+find	flag80000000/oid/426	425
+find	flag80000000/algid/426	47
+find	flag80000000/cng/426	null err=57005
+find	flag40000000/oid/426	426
+find	flag40000000/algid/426	50
+find	flag40000000/cng/426	362
+find	flag08000000/oid/426	425
+find	flag08000000/algid/426	47
+find	flag08000000/cng/426	362
+find	flag04000000/oid/426	425
+find	flag04000000/algid/426	47
+find	flag04000000/cng/426	362
+find	flag80000000/oid/427	393
+find	flag80000000/algid/427	47
+find	flag80000000/cng/427	361
+find	flag40000000/oid/427	394
+find	flag40000000/algid/427	50
+find	flag40000000/cng/427	null err=57005
+find	flag08000000/oid/427	393
+find	flag08000000/algid/427	47
+find	flag08000000/cng/427	361
+find	flag04000000/oid/427	393
+find	flag04000000/algid/427	47
+find	flag04000000/cng/427	361
+find	flag80000000/oid/428	393
+find	flag80000000/algid/428	47
+find	flag80000000/cng/428	null err=57005
+find	flag40000000/oid/428	394
+find	flag40000000/algid/428	50
+find	flag40000000/cng/428	362
+find	flag08000000/oid/428	393
+find	flag08000000/algid/428	47
+find	flag08000000/cng/428	362
+find	flag04000000/oid/428	393
+find	flag04000000/algid/428	47
+find	flag04000000/cng/428	362
+find	flag80000000/oid/429	391
+find	flag80000000/algid/429	47
+find	flag80000000/cng/429	361
+find	flag40000000/oid/429	392
+find	flag40000000/algid/429	50
+find	flag40000000/cng/429	null err=57005
+find	flag08000000/oid/429	391
+find	flag08000000/algid/429	47
+find	flag08000000/cng/429	361
+find	flag04000000/oid/429	391
+find	flag04000000/algid/429	47
+find	flag04000000/cng/429	361
+find	flag80000000/oid/430	391
+find	flag80000000/algid/430	47
+find	flag80000000/cng/430	null err=57005
+find	flag40000000/oid/430	392
+find	flag40000000/algid/430	50
+find	flag40000000/cng/430	362
+find	flag08000000/oid/430	391
+find	flag08000000/algid/430	47
+find	flag08000000/cng/430	362
+find	flag04000000/oid/430	391
+find	flag04000000/algid/430	47
+find	flag04000000/cng/430	362
+find	flag80000000/oid/431	431
+find	flag80000000/algid/431	47
+find	flag80000000/cng/431	361
+find	flag40000000/oid/431	432
+find	flag40000000/algid/431	50
+find	flag40000000/cng/431	null err=57005
+find	flag08000000/oid/431	431
+find	flag08000000/algid/431	47
+find	flag08000000/cng/431	361
+find	flag04000000/oid/431	431
+find	flag04000000/algid/431	47
+find	flag04000000/cng/431	361
+find	flag80000000/oid/432	431
+find	flag80000000/algid/432	47
+find	flag80000000/cng/432	null err=57005
+find	flag40000000/oid/432	432
+find	flag40000000/algid/432	50
+find	flag40000000/cng/432	362
+find	flag08000000/oid/432	431
+find	flag08000000/algid/432	47
+find	flag08000000/cng/432	362
+find	flag04000000/oid/432	431
+find	flag04000000/algid/432	47
+find	flag04000000/cng/432	362
+find	flag80000000/oid/433	433
+find	flag80000000/algid/433	47
+find	flag80000000/cng/433	361
+find	flag40000000/oid/433	434
+find	flag40000000/algid/433	50
+find	flag40000000/cng/433	null err=57005
+find	flag08000000/oid/433	433
+find	flag08000000/algid/433	47
+find	flag08000000/cng/433	361
+find	flag04000000/oid/433	433
+find	flag04000000/algid/433	47
+find	flag04000000/cng/433	361
+find	flag80000000/oid/434	433
+find	flag80000000/algid/434	47
+find	flag80000000/cng/434	null err=57005
+find	flag40000000/oid/434	434
+find	flag40000000/algid/434	50
+find	flag40000000/cng/434	362
+find	flag08000000/oid/434	433
+find	flag08000000/algid/434	47
+find	flag08000000/cng/434	362
+find	flag04000000/oid/434	433
+find	flag04000000/algid/434	47
+find	flag04000000/cng/434	362
+find	flag80000000/oid/435	435
+find	flag80000000/algid/435	47
+find	flag80000000/cng/435	361
+find	flag40000000/oid/435	436
+find	flag40000000/algid/435	50
+find	flag40000000/cng/435	null err=57005
+find	flag08000000/oid/435	435
+find	flag08000000/algid/435	47
+find	flag08000000/cng/435	361
+find	flag04000000/oid/435	435
+find	flag04000000/algid/435	47
+find	flag04000000/cng/435	361
+find	flag80000000/oid/436	435
+find	flag80000000/algid/436	47
+find	flag80000000/cng/436	null err=57005
+find	flag40000000/oid/436	436
+find	flag40000000/algid/436	50
+find	flag40000000/cng/436	362
+find	flag08000000/oid/436	435
+find	flag08000000/algid/436	47
+find	flag08000000/cng/436	362
+find	flag04000000/oid/436	435
+find	flag04000000/algid/436	47
+find	flag04000000/cng/436	362
+find	flag80000000/oid/437	437
+find	flag80000000/algid/437	47
+find	flag80000000/cng/437	361
+find	flag40000000/oid/437	438
+find	flag40000000/algid/437	50
+find	flag40000000/cng/437	null err=57005
+find	flag08000000/oid/437	437
+find	flag08000000/algid/437	47
+find	flag08000000/cng/437	361
+find	flag04000000/oid/437	437
+find	flag04000000/algid/437	47
+find	flag04000000/cng/437	361
+find	flag80000000/oid/438	437
+find	flag80000000/algid/438	47
+find	flag80000000/cng/438	null err=57005
+find	flag40000000/oid/438	438
+find	flag40000000/algid/438	50
+find	flag40000000/cng/438	362
+find	flag08000000/oid/438	437
+find	flag08000000/algid/438	47
+find	flag08000000/cng/438	362
+find	flag04000000/oid/438	437
+find	flag04000000/algid/438	47
+find	flag04000000/cng/438	362
+find	flag80000000/oid/439	439
+find	flag80000000/algid/439	47
+find	flag80000000/cng/439	361
+find	flag40000000/oid/439	440
+find	flag40000000/algid/439	50
+find	flag40000000/cng/439	null err=57005
+find	flag08000000/oid/439	439
+find	flag08000000/algid/439	47
+find	flag08000000/cng/439	361
+find	flag04000000/oid/439	439
+find	flag04000000/algid/439	47
+find	flag04000000/cng/439	361
+find	flag80000000/oid/440	439
+find	flag80000000/algid/440	47
+find	flag80000000/cng/440	null err=57005
+find	flag40000000/oid/440	440
+find	flag40000000/algid/440	50
+find	flag40000000/cng/440	362
+find	flag08000000/oid/440	439
+find	flag08000000/algid/440	47
+find	flag08000000/cng/440	362
+find	flag04000000/oid/440	439
+find	flag04000000/algid/440	47
+find	flag04000000/cng/440	362
+find	flag80000000/oid/441	47
+find	flag80000000/algid/441	47
+find	flag80000000/cng/441	361
+find	flag40000000/oid/441	50
+find	flag40000000/algid/441	50
+find	flag40000000/cng/441	null err=57005
+find	flag08000000/oid/441	47
+find	flag08000000/algid/441	47
+find	flag08000000/cng/441	361
+find	flag04000000/oid/441	47
+find	flag04000000/algid/441	47
+find	flag04000000/cng/441	361
+find	flag80000000/oid/442	47
+find	flag80000000/algid/442	47
+find	flag80000000/cng/442	null err=57005
+find	flag40000000/oid/442	50
+find	flag40000000/algid/442	50
+find	flag40000000/cng/442	362
+find	flag08000000/oid/442	47
+find	flag08000000/algid/442	47
+find	flag08000000/cng/442	362
+find	flag04000000/oid/442	47
+find	flag04000000/algid/442	47
+find	flag04000000/cng/442	362
+find	bits0/cng/13	13
+find	bits0/oid/13	13
+find	bits40/cng/13	13
+find	bits40/oid/13	13
+find	bits56/cng/13	13
+find	bits56/oid/13	13
+find	bits64/cng/13	13
+find	bits64/oid/13	13
+find	bits112/cng/13	13
+find	bits112/oid/13	13
+find	bits128/cng/13	13
+find	bits128/oid/13	13
+find	bits168/cng/13	13
+find	bits168/oid/13	13
+find	bits192/cng/13	13
+find	bits192/oid/13	13
+find	bits256/cng/13	13
+find	bits256/oid/13	13
+find	bits512/cng/13	13
+find	bits512/oid/13	13
+find	bits0/cng/14	14
+find	bits0/oid/14	14
+find	bits40/cng/14	14
+find	bits40/oid/14	14
+find	bits56/cng/14	14
+find	bits56/oid/14	14
+find	bits64/cng/14	14
+find	bits64/oid/14	14
+find	bits112/cng/14	14
+find	bits112/oid/14	14
+find	bits128/cng/14	14
+find	bits128/oid/14	14
+find	bits168/cng/14	14
+find	bits168/oid/14	14
+find	bits192/cng/14	14
+find	bits192/oid/14	14
+find	bits256/cng/14	14
+find	bits256/oid/14	14
+find	bits512/cng/14	14
+find	bits512/oid/14	14
+find	bits0/cng/15	15
+find	bits0/oid/15	15
+find	bits40/cng/15	15
+find	bits40/oid/15	15
+find	bits56/cng/15	15
+find	bits56/oid/15	15
+find	bits64/cng/15	15
+find	bits64/oid/15	15
+find	bits112/cng/15	15
+find	bits112/oid/15	15
+find	bits128/cng/15	15
+find	bits128/oid/15	15
+find	bits168/cng/15	15
+find	bits168/oid/15	15
+find	bits192/cng/15	15
+find	bits192/oid/15	15
+find	bits256/cng/15	15
+find	bits256/oid/15	15
+find	bits512/cng/15	15
+find	bits512/oid/15	15
+find	bits0/cng/16	16
+find	bits0/oid/16	16
+find	bits40/cng/16	16
+find	bits40/oid/16	16
+find	bits56/cng/16	16
+find	bits56/oid/16	16
+find	bits64/cng/16	16
+find	bits64/oid/16	16
+find	bits112/cng/16	16
+find	bits112/oid/16	16
+find	bits128/cng/16	16
+find	bits128/oid/16	16
+find	bits168/cng/16	16
+find	bits168/oid/16	16
+find	bits192/cng/16	16
+find	bits192/oid/16	16
+find	bits256/cng/16	16
+find	bits256/oid/16	16
+find	bits512/cng/16	16
+find	bits512/oid/16	16
+find	bits0/cng/17	14
+find	bits0/oid/17	17
+find	bits40/cng/17	14
+find	bits40/oid/17	17
+find	bits56/cng/17	14
+find	bits56/oid/17	17
+find	bits64/cng/17	14
+find	bits64/oid/17	17
+find	bits112/cng/17	14
+find	bits112/oid/17	17
+find	bits128/cng/17	14
+find	bits128/oid/17	17
+find	bits168/cng/17	14
+find	bits168/oid/17	17
+find	bits192/cng/17	14
+find	bits192/oid/17	17
+find	bits256/cng/17	14
+find	bits256/oid/17	17
+find	bits512/cng/17	14
+find	bits512/oid/17	17
+find	bits0/cng/18	15
+find	bits0/oid/18	18
+find	bits40/cng/18	15
+find	bits40/oid/18	18
+find	bits56/cng/18	15
+find	bits56/oid/18	18
+find	bits64/cng/18	15
+find	bits64/oid/18	18
+find	bits112/cng/18	15
+find	bits112/oid/18	18
+find	bits128/cng/18	15
+find	bits128/oid/18	18
+find	bits168/cng/18	15
+find	bits168/oid/18	18
+find	bits192/cng/18	15
+find	bits192/oid/18	18
+find	bits256/cng/18	15
+find	bits256/oid/18	18
+find	bits512/cng/18	15
+find	bits512/oid/18	18
+find	bits0/cng/19	19
+find	bits0/oid/19	19
+find	bits40/cng/19	null err=57005
+find	bits40/oid/19	null err=57005
+find	bits56/cng/19	null err=57005
+find	bits56/oid/19	null err=57005
+find	bits64/cng/19	null err=57005
+find	bits64/oid/19	null err=57005
+find	bits112/cng/19	null err=57005
+find	bits112/oid/19	null err=57005
+find	bits128/cng/19	19
+find	bits128/oid/19	19
+find	bits168/cng/19	null err=57005
+find	bits168/oid/19	null err=57005
+find	bits192/cng/19	20
+find	bits192/oid/19	null err=57005
+find	bits256/cng/19	21
+find	bits256/oid/19	null err=57005
+find	bits512/cng/19	null err=57005
+find	bits512/oid/19	null err=57005
+find	bits0/cng/20	19
+find	bits0/oid/20	20
+find	bits40/cng/20	null err=57005
+find	bits40/oid/20	null err=57005
+find	bits56/cng/20	null err=57005
+find	bits56/oid/20	null err=57005
+find	bits64/cng/20	null err=57005
+find	bits64/oid/20	null err=57005
+find	bits112/cng/20	null err=57005
+find	bits112/oid/20	null err=57005
+find	bits128/cng/20	19
+find	bits128/oid/20	null err=57005
+find	bits168/cng/20	null err=57005
+find	bits168/oid/20	null err=57005
+find	bits192/cng/20	20
+find	bits192/oid/20	20
+find	bits256/cng/20	21
+find	bits256/oid/20	null err=57005
+find	bits512/cng/20	null err=57005
+find	bits512/oid/20	null err=57005
+find	bits0/cng/21	19
+find	bits0/oid/21	21
+find	bits40/cng/21	null err=57005
+find	bits40/oid/21	null err=57005
+find	bits56/cng/21	null err=57005
+find	bits56/oid/21	null err=57005
+find	bits64/cng/21	null err=57005
+find	bits64/oid/21	null err=57005
+find	bits112/cng/21	null err=57005
+find	bits112/oid/21	null err=57005
+find	bits128/cng/21	19
+find	bits128/oid/21	null err=57005
+find	bits168/cng/21	null err=57005
+find	bits168/oid/21	null err=57005
+find	bits192/cng/21	20
+find	bits192/oid/21	null err=57005
+find	bits256/cng/21	21
+find	bits256/oid/21	21
+find	bits512/cng/21	null err=57005
+find	bits512/oid/21	null err=57005
+find	bits0/cng/22	19
+find	bits0/oid/22	22
+find	bits40/cng/22	null err=57005
+find	bits40/oid/22	null err=57005
+find	bits56/cng/22	null err=57005
+find	bits56/oid/22	null err=57005
+find	bits64/cng/22	null err=57005
+find	bits64/oid/22	null err=57005
+find	bits112/cng/22	null err=57005
+find	bits112/oid/22	null err=57005
+find	bits128/cng/22	19
+find	bits128/oid/22	22
+find	bits168/cng/22	null err=57005
+find	bits168/oid/22	null err=57005
+find	bits192/cng/22	20
+find	bits192/oid/22	null err=57005
+find	bits256/cng/22	21
+find	bits256/oid/22	null err=57005
+find	bits512/cng/22	null err=57005
+find	bits512/oid/22	null err=57005
+find	bits0/cng/23	19
+find	bits0/oid/23	23
+find	bits40/cng/23	null err=57005
+find	bits40/oid/23	null err=57005
+find	bits56/cng/23	null err=57005
+find	bits56/oid/23	null err=57005
+find	bits64/cng/23	null err=57005
+find	bits64/oid/23	null err=57005
+find	bits112/cng/23	null err=57005
+find	bits112/oid/23	null err=57005
+find	bits128/cng/23	19
+find	bits128/oid/23	null err=57005
+find	bits168/cng/23	null err=57005
+find	bits168/oid/23	null err=57005
+find	bits192/cng/23	20
+find	bits192/oid/23	23
+find	bits256/cng/23	21
+find	bits256/oid/23	null err=57005
+find	bits512/cng/23	null err=57005
+find	bits512/oid/23	null err=57005
+find	bits0/cng/24	19
+find	bits0/oid/24	24
+find	bits40/cng/24	null err=57005
+find	bits40/oid/24	null err=57005
+find	bits56/cng/24	null err=57005
+find	bits56/oid/24	null err=57005
+find	bits64/cng/24	null err=57005
+find	bits64/oid/24	null err=57005
+find	bits112/cng/24	null err=57005
+find	bits112/oid/24	null err=57005
+find	bits128/cng/24	19
+find	bits128/oid/24	null err=57005
+find	bits168/cng/24	null err=57005
+find	bits168/oid/24	null err=57005
+find	bits192/cng/24	20
+find	bits192/oid/24	null err=57005
+find	bits256/cng/24	21
+find	bits256/oid/24	24
+find	bits512/cng/24	null err=57005
+find	bits512/oid/24	null err=57005
+find	bits0/cng/25	19
+find	bits0/oid/25	25
+find	bits40/cng/25	null err=57005
+find	bits40/oid/25	null err=57005
+find	bits56/cng/25	null err=57005
+find	bits56/oid/25	null err=57005
+find	bits64/cng/25	null err=57005
+find	bits64/oid/25	null err=57005
+find	bits112/cng/25	null err=57005
+find	bits112/oid/25	null err=57005
+find	bits128/cng/25	19
+find	bits128/oid/25	25
+find	bits168/cng/25	null err=57005
+find	bits168/oid/25	null err=57005
+find	bits192/cng/25	20
+find	bits192/oid/25	null err=57005
+find	bits256/cng/25	21
+find	bits256/oid/25	null err=57005
+find	bits512/cng/25	null err=57005
+find	bits512/oid/25	null err=57005
+find	bits0/cng/26	19
+find	bits0/oid/26	26
+find	bits40/cng/26	null err=57005
+find	bits40/oid/26	null err=57005
+find	bits56/cng/26	null err=57005
+find	bits56/oid/26	null err=57005
+find	bits64/cng/26	null err=57005
+find	bits64/oid/26	null err=57005
+find	bits112/cng/26	null err=57005
+find	bits112/oid/26	null err=57005
+find	bits128/cng/26	19
+find	bits128/oid/26	null err=57005
+find	bits168/cng/26	null err=57005
+find	bits168/oid/26	null err=57005
+find	bits192/cng/26	20
+find	bits192/oid/26	26
+find	bits256/cng/26	21
+find	bits256/oid/26	null err=57005
+find	bits512/cng/26	null err=57005
+find	bits512/oid/26	null err=57005
+find	bits0/cng/27	19
+find	bits0/oid/27	27
+find	bits40/cng/27	null err=57005
+find	bits40/oid/27	null err=57005
+find	bits56/cng/27	null err=57005
+find	bits56/oid/27	null err=57005
+find	bits64/cng/27	null err=57005
+find	bits64/oid/27	null err=57005
+find	bits112/cng/27	null err=57005
+find	bits112/oid/27	null err=57005
+find	bits128/cng/27	19
+find	bits128/oid/27	null err=57005
+find	bits168/cng/27	null err=57005
+find	bits168/oid/27	null err=57005
+find	bits192/cng/27	20
+find	bits192/oid/27	null err=57005
+find	bits256/cng/27	21
+find	bits256/oid/27	27
+find	bits512/cng/27	null err=57005
+find	bits512/oid/27	null err=57005
+find	bits0/cng/28	19
+find	bits0/oid/28	28
+find	bits40/cng/28	null err=57005
+find	bits40/oid/28	null err=57005
+find	bits56/cng/28	null err=57005
+find	bits56/oid/28	null err=57005
+find	bits64/cng/28	null err=57005
+find	bits64/oid/28	null err=57005
+find	bits112/cng/28	null err=57005
+find	bits112/oid/28	null err=57005
+find	bits128/cng/28	19
+find	bits128/oid/28	28
+find	bits168/cng/28	null err=57005
+find	bits168/oid/28	null err=57005
+find	bits192/cng/28	20
+find	bits192/oid/28	null err=57005
+find	bits256/cng/28	21
+find	bits256/oid/28	null err=57005
+find	bits512/cng/28	null err=57005
+find	bits512/oid/28	null err=57005
+find	bits0/cng/29	19
+find	bits0/oid/29	29
+find	bits40/cng/29	null err=57005
+find	bits40/oid/29	null err=57005
+find	bits56/cng/29	null err=57005
+find	bits56/oid/29	null err=57005
+find	bits64/cng/29	null err=57005
+find	bits64/oid/29	null err=57005
+find	bits112/cng/29	null err=57005
+find	bits112/oid/29	null err=57005
+find	bits128/cng/29	19
+find	bits128/oid/29	null err=57005
+find	bits168/cng/29	null err=57005
+find	bits168/oid/29	null err=57005
+find	bits192/cng/29	20
+find	bits192/oid/29	29
+find	bits256/cng/29	21
+find	bits256/oid/29	null err=57005
+find	bits512/cng/29	null err=57005
+find	bits512/oid/29	null err=57005
+find	bits0/cng/30	19
+find	bits0/oid/30	30
+find	bits40/cng/30	null err=57005
+find	bits40/oid/30	null err=57005
+find	bits56/cng/30	null err=57005
+find	bits56/oid/30	null err=57005
+find	bits64/cng/30	null err=57005
+find	bits64/oid/30	null err=57005
+find	bits112/cng/30	null err=57005
+find	bits112/oid/30	null err=57005
+find	bits128/cng/30	19
+find	bits128/oid/30	null err=57005
+find	bits168/cng/30	null err=57005
+find	bits168/oid/30	null err=57005
+find	bits192/cng/30	20
+find	bits192/oid/30	null err=57005
+find	bits256/cng/30	21
+find	bits256/oid/30	30
+find	bits512/cng/30	null err=57005
+find	bits512/oid/30	null err=57005
+find	prefercng/oid/0	0
+find	prefercng/algid/0	0
+find	prefercng/algid/0/own	0
+find	nods/oid/0	0
+find	prefercng/oid/1	0
+find	prefercng/algid/1	0
+find	prefercng/algid/1/own	0
+find	nods/oid/1	0
+find	prefercng/oid/2	2
+find	prefercng/algid/2	0
+find	prefercng/algid/2/own	0
+find	nods/oid/2	2
+find	prefercng/oid/3	3
+find	prefercng/algid/3	3
+find	prefercng/algid/3/own	3
+find	nods/oid/3	3
+find	prefercng/oid/4	4
+find	prefercng/algid/4	4
+find	prefercng/algid/4/own	4
+find	nods/oid/4	4
+find	prefercng/oid/5	5
+find	prefercng/algid/5	5
+find	prefercng/algid/5/own	5
+find	nods/oid/5	5
+find	prefercng/oid/6	6
+find	prefercng/algid/6	6
+find	prefercng/algid/6/own	6
+find	nods/oid/6	6
+find	prefercng/oid/7	7
+find	prefercng/algid/7	6
+find	prefercng/algid/7/own	6
+find	nods/oid/7	7
+find	prefercng/oid/8	8
+find	prefercng/algid/8	6
+find	prefercng/algid/8/own	6
+find	nods/oid/8	8
+find	prefercng/oid/9	9
+find	prefercng/algid/9	9
+find	prefercng/algid/9/own	9
+find	nods/oid/9	9
+find	prefercng/oid/10	10
+find	prefercng/algid/10	9
+find	prefercng/algid/10/own	9
+find	nods/oid/10	10
+find	prefercng/oid/11	11
+find	prefercng/algid/11	9
+find	prefercng/algid/11/own	9
+find	nods/oid/11	11
+find	prefercng/oid/12	12
+find	prefercng/algid/12	9
+find	prefercng/algid/12/own	9
+find	nods/oid/12	12
+find	prefercng/oid/13	13
+find	prefercng/algid/13	13
+find	prefercng/algid/13/own	13
+find	nods/oid/13	13
+find	prefercng/oid/14	14
+find	prefercng/algid/14	14
+find	prefercng/algid/14/own	14
+find	nods/oid/14	14
+find	prefercng/oid/15	15
+find	prefercng/algid/15	15
+find	prefercng/algid/15/own	15
+find	nods/oid/15	15
+find	prefercng/oid/16	16
+find	prefercng/algid/16	16
+find	prefercng/algid/16/own	16
+find	nods/oid/16	16
+find	prefercng/oid/17	17
+find	prefercng/algid/17	14
+find	prefercng/algid/17/own	14
+find	nods/oid/17	17
+find	prefercng/oid/18	18
+find	prefercng/algid/18	15
+find	prefercng/algid/18/own	15
+find	nods/oid/18	18
+find	prefercng/oid/19	19
+find	prefercng/algid/19	6
+find	prefercng/algid/19/own	19
+find	nods/oid/19	19
+find	prefercng/oid/20	20
+find	prefercng/algid/20	6
+find	prefercng/algid/20/own	19
+find	nods/oid/20	20
+find	prefercng/oid/21	21
+find	prefercng/algid/21	6
+find	prefercng/algid/21/own	19
+find	nods/oid/21	21
+find	prefercng/oid/22	22
+find	prefercng/algid/22	6
+find	prefercng/algid/22/own	19
+find	nods/oid/22	22
+find	prefercng/oid/23	23
+find	prefercng/algid/23	6
+find	prefercng/algid/23/own	19
+find	nods/oid/23	23
+find	prefercng/oid/24	24
+find	prefercng/algid/24	6
+find	prefercng/algid/24/own	19
+find	nods/oid/24	24
+find	prefercng/oid/25	25
+find	prefercng/algid/25	6
+find	prefercng/algid/25/own	19
+find	nods/oid/25	25
+find	prefercng/oid/26	26
+find	prefercng/algid/26	6
+find	prefercng/algid/26/own	19
+find	nods/oid/26	26
+find	prefercng/oid/27	27
+find	prefercng/algid/27	6
+find	prefercng/algid/27/own	19
+find	nods/oid/27	27
+find	prefercng/oid/28	28
+find	prefercng/algid/28	6
+find	prefercng/algid/28/own	19
+find	nods/oid/28	28
+find	prefercng/oid/29	29
+find	prefercng/algid/29	6
+find	prefercng/algid/29/own	19
+find	nods/oid/29	29
+find	prefercng/oid/30	30
+find	prefercng/algid/30	6
+find	prefercng/algid/30/own	19
+find	nods/oid/30	30
+find	prefercng/oid/31	31
+find	prefercng/algid/31	31
+find	prefercng/algid/31/own	31
+find	nods/oid/31	31
+find	prefercng/oid/32	32
+find	prefercng/algid/32	32
+find	prefercng/algid/32/own	32
+find	nods/oid/32	32
+find	prefercng/oid/33	33
+find	prefercng/algid/33	33
+find	prefercng/algid/33/own	33
+find	nods/oid/33	33
+find	prefercng/oid/34	31
+find	prefercng/algid/34	31
+find	prefercng/algid/34/own	31
+find	nods/oid/34	31
+find	prefercng/oid/35	31
+find	prefercng/algid/35	35
+find	prefercng/algid/35/own	35
+find	nods/oid/35	31
+find	prefercng/oid/36	31
+find	prefercng/algid/36	35
+find	prefercng/algid/36/own	35
+find	nods/oid/36	31
+find	prefercng/oid/37	37
+find	prefercng/algid/37	35
+find	prefercng/algid/37/own	35
+find	nods/oid/37	37
+find	prefercng/oid/38	38
+find	prefercng/algid/38	32
+find	prefercng/algid/38/own	32
+find	nods/oid/38	38
+find	prefercng/oid/39	38
+find	prefercng/algid/39	32
+find	prefercng/algid/39/own	32
+find	nods/oid/39	38
+find	prefercng/oid/40	38
+find	prefercng/algid/40	32
+find	prefercng/algid/40/own	32
+find	nods/oid/40	38
+find	prefercng/oid/41	41
+find	prefercng/algid/41	33
+find	prefercng/algid/41/own	33
+find	nods/oid/41	41
+find	prefercng/oid/42	42
+find	prefercng/algid/42	31
+find	prefercng/algid/42/own	31
+find	nods/oid/42	42
+find	prefercng/oid/43	43
+find	prefercng/algid/43	32
+find	prefercng/algid/43/own	32
+find	nods/oid/43	43
+find	prefercng/oid/44	44
+find	prefercng/algid/44	44
+find	prefercng/algid/44/own	44
+find	nods/oid/44	44
+find	prefercng/oid/45	45
+find	prefercng/algid/45	45
+find	prefercng/algid/45/own	45
+find	nods/oid/45	45
+find	prefercng/oid/46	46
+find	prefercng/algid/46	9
+find	prefercng/algid/46/own	46
+find	nods/oid/46	46
+find	prefercng/oid/47	47
+find	prefercng/algid/47	6
+find	prefercng/algid/47/own	47
+find	nods/oid/47	47
+find	prefercng/oid/48	48
+find	prefercng/algid/48	6
+find	prefercng/algid/48/own	47
+find	nods/oid/48	48
+find	prefercng/oid/49	49
+find	prefercng/algid/49	6
+find	prefercng/algid/49/own	47
+find	nods/oid/49	49
+find	prefercng/oid/50	47
+find	prefercng/algid/50	6
+find	prefercng/algid/50/own	47
+find	nods/oid/50	47
+find	prefercng/oid/51	48
+find	prefercng/algid/51	6
+find	prefercng/algid/51/own	47
+find	nods/oid/51	48
+find	prefercng/oid/52	49
+find	prefercng/algid/52	6
+find	prefercng/algid/52/own	47
+find	nods/oid/52	49
+find	prefercng/oid/53	53
+find	prefercng/algid/53	9
+find	prefercng/algid/53/own	46
+find	nods/oid/53	53
+find	prefercng/oid/54	null err=57005
+find	prefercng/algid/54	54
+find	prefercng/algid/54/own	54
+find	nods/oid/54	null err=57005
+find	prefercng/oid/55	55
+find	prefercng/algid/55	54
+find	prefercng/algid/55/own	54
+find	nods/oid/55	55
+find	prefercng/oid/56	56
+find	prefercng/algid/56	54
+find	prefercng/algid/56/own	54
+find	nods/oid/56	56
+find	prefercng/oid/57	57
+find	prefercng/algid/57	54
+find	prefercng/algid/57/own	54
+find	nods/oid/57	57
+find	prefercng/oid/58	null err=57005
+find	prefercng/algid/58	54
+find	prefercng/algid/58/own	54
+find	nods/oid/58	null err=57005
+find	prefercng/oid/59	59
+find	prefercng/algid/59	54
+find	prefercng/algid/59/own	54
+find	nods/oid/59	59
+find	prefercng/oid/60	60
+find	prefercng/algid/60	54
+find	prefercng/algid/60/own	54
+find	nods/oid/60	60
+find	prefercng/oid/61	61
+find	prefercng/algid/61	54
+find	prefercng/algid/61/own	54
+find	nods/oid/61	61
+find	prefercng/oid/62	null err=57005
+find	prefercng/algid/62	54
+find	prefercng/algid/62/own	54
+find	nods/oid/62	null err=57005
+find	prefercng/oid/63	63
+find	prefercng/algid/63	54
+find	prefercng/algid/63/own	54
+find	nods/oid/63	63
+find	prefercng/oid/64	64
+find	prefercng/algid/64	54
+find	prefercng/algid/64/own	54
+find	nods/oid/64	64
+find	prefercng/oid/65	65
+find	prefercng/algid/65	54
+find	prefercng/algid/65/own	54
+find	nods/oid/65	65
+find	prefercng/oid/66	null err=57005
+find	prefercng/algid/66	54
+find	prefercng/algid/66/own	54
+find	nods/oid/66	null err=57005
+find	prefercng/oid/67	67
+find	prefercng/algid/67	54
+find	prefercng/algid/67/own	54
+find	nods/oid/67	67
+find	prefercng/oid/68	68
+find	prefercng/algid/68	54
+find	prefercng/algid/68/own	54
+find	nods/oid/68	68
+find	prefercng/oid/69	69
+find	prefercng/algid/69	54
+find	prefercng/algid/69/own	54
+find	nods/oid/69	69
+find	prefercng/oid/70	70
+find	prefercng/algid/70	54
+find	prefercng/algid/70/own	54
+find	nods/oid/70	70
+find	prefercng/oid/71	71
+find	prefercng/algid/71	0
+find	prefercng/algid/71/own	71
+find	nods/oid/71	71
+find	prefercng/oid/72	72
+find	prefercng/algid/72	3
+find	prefercng/algid/72/own	72
+find	nods/oid/72	72
+find	prefercng/oid/73	73
+find	prefercng/algid/73	0
+find	prefercng/algid/73/own	71
+find	nods/oid/73	73
+find	prefercng/oid/74	74
+find	prefercng/algid/74	0
+find	prefercng/algid/74/own	71
+find	nods/oid/74	74
+find	prefercng/oid/75	74
+find	prefercng/algid/75	0
+find	prefercng/algid/75/own	71
+find	nods/oid/75	74
+find	prefercng/oid/76	76
+find	prefercng/algid/76	0
+find	prefercng/algid/76/own	71
+find	nods/oid/76	76
+find	prefercng/oid/77	77
+find	prefercng/algid/77	3
+find	prefercng/algid/77/own	72
+find	nods/oid/77	77
+find	prefercng/oid/78	78
+find	prefercng/algid/78	5
+find	prefercng/algid/78/own	78
+find	nods/oid/78	78
+find	prefercng/oid/79	79
+find	prefercng/algid/79	4
+find	prefercng/algid/79/own	79
+find	nods/oid/79	79
+find	prefercng/oid/80	80
+find	prefercng/algid/80	4
+find	prefercng/algid/80/own	79
+find	nods/oid/80	80
+find	prefercng/oid/81	81
+find	prefercng/algid/81	4
+find	prefercng/algid/81/own	79
+find	nods/oid/81	81
+find	prefercng/oid/82	82
+find	prefercng/algid/82	5
+find	prefercng/algid/82/own	78
+find	nods/oid/82	82
+find	prefercng/oid/83	83
+find	prefercng/algid/83	0
+find	prefercng/algid/83/own	71
+find	nods/oid/83	83
+find	prefercng/oid/84	83
+find	prefercng/algid/84	0
+find	prefercng/algid/84/own	71
+find	nods/oid/84	83
+find	prefercng/oid/85	85
+find	prefercng/algid/85	0
+find	prefercng/algid/85/own	71
+find	nods/oid/85	85
+find	prefercng/oid/86	86
+find	prefercng/algid/86	0
+find	prefercng/algid/86/own	71
+find	nods/oid/86	86
+find	prefercng/oid/87	0
+find	prefercng/algid/87	0
+find	prefercng/algid/87/own	71
+find	nods/oid/87	87
+find	prefercng/oid/88	3
+find	prefercng/algid/88	3
+find	prefercng/algid/88/own	72
+find	nods/oid/88	88
+find	prefercng/oid/89	6
+find	prefercng/algid/89	6
+find	prefercng/algid/89/own	89
+find	nods/oid/89	89
+find	prefercng/oid/90	7
+find	prefercng/algid/90	6
+find	prefercng/algid/90/own	89
+find	nods/oid/90	90
+find	prefercng/oid/91	8
+find	prefercng/algid/91	6
+find	prefercng/algid/91/own	89
+find	nods/oid/91	91
+find	prefercng/oid/92	92
+find	prefercng/algid/92	6
+find	prefercng/algid/92/own	89
+find	nods/oid/92	92
+find	prefercng/oid/93	93
+find	prefercng/algid/93	6
+find	prefercng/algid/93/own	89
+find	nods/oid/93	93
+find	prefercng/oid/94	94
+find	prefercng/algid/94	6
+find	prefercng/algid/94/own	89
+find	nods/oid/94	94
+find	prefercng/oid/95	37
+find	prefercng/algid/95	9
+find	prefercng/algid/95/own	95
+find	nods/oid/95	95
+find	prefercng/oid/96	96
+find	prefercng/algid/96	6
+find	prefercng/algid/96/own	89
+find	nods/oid/96	96
+find	prefercng/oid/97	97
+find	prefercng/algid/97	6
+find	prefercng/algid/97/own	89
+find	nods/oid/97	97
+find	prefercng/oid/98	98
+find	prefercng/algid/98	6
+find	prefercng/algid/98/own	89
+find	nods/oid/98	98
+find	prefercng/oid/99	99
+find	prefercng/algid/99	6
+find	prefercng/algid/99/own	89
+find	nods/oid/99	99
+find	prefercng/oid/100	100
+find	prefercng/algid/100	9
+find	prefercng/algid/100/own	95
+find	nods/oid/100	100
+find	prefercng/oid/101	55
+find	prefercng/algid/101	54
+find	prefercng/algid/101/own	101
+find	nods/oid/101	101
+find	prefercng/oid/102	56
+find	prefercng/algid/102	54
+find	prefercng/algid/102/own	101
+find	nods/oid/102	102
+find	prefercng/oid/103	57
+find	prefercng/algid/103	54
+find	prefercng/algid/103/own	101
+find	nods/oid/103	103
+find	prefercng/oid/104	67
+find	prefercng/algid/104	54
+find	prefercng/algid/104/own	101
+find	nods/oid/104	104
+find	prefercng/oid/105	68
+find	prefercng/algid/105	54
+find	prefercng/algid/105/own	101
+find	nods/oid/105	105
+find	prefercng/oid/106	69
+find	prefercng/algid/106	54
+find	prefercng/algid/106/own	101
+find	nods/oid/106	106
+find	prefercng/oid/107	70
+find	prefercng/algid/107	54
+find	prefercng/algid/107/own	101
+find	nods/oid/107	107
+find	prefercng/oid/108	108
+find	nods/oid/108	108
+find	prefercng/oid/109	109
+find	nods/oid/109	109
+find	prefercng/oid/110	110
+find	nods/oid/110	110
+find	prefercng/oid/111	111
+find	nods/oid/111	111
+find	prefercng/oid/112	112
+find	nods/oid/112	112
+find	prefercng/oid/113	112
+find	nods/oid/113	112
+find	prefercng/oid/114	114
+find	nods/oid/114	114
+find	prefercng/oid/115	115
+find	nods/oid/115	115
+find	prefercng/oid/116	115
+find	nods/oid/116	115
+find	prefercng/oid/117	117
+find	nods/oid/117	117
+find	prefercng/oid/118	118
+find	nods/oid/118	118
+find	prefercng/oid/119	118
+find	nods/oid/119	118
+find	prefercng/oid/120	120
+find	nods/oid/120	120
+find	prefercng/oid/121	120
+find	nods/oid/121	120
+find	prefercng/oid/122	120
+find	nods/oid/122	120
+find	prefercng/oid/123	123
+find	nods/oid/123	123
+find	prefercng/oid/124	123
+find	nods/oid/124	123
+find	prefercng/oid/125	125
+find	nods/oid/125	125
+find	prefercng/oid/126	126
+find	nods/oid/126	126
+find	prefercng/oid/127	127
+find	nods/oid/127	127
+find	prefercng/oid/128	128
+find	nods/oid/128	128
+find	prefercng/oid/129	129
+find	nods/oid/129	129
+find	prefercng/oid/130	130
+find	nods/oid/130	130
+find	prefercng/oid/131	131
+find	nods/oid/131	131
+find	prefercng/oid/132	132
+find	nods/oid/132	132
+find	prefercng/oid/133	133
+find	nods/oid/133	133
+find	prefercng/oid/134	134
+find	nods/oid/134	134
+find	prefercng/oid/135	135
+find	nods/oid/135	135
+find	prefercng/oid/136	136
+find	nods/oid/136	136
+find	prefercng/oid/137	137
+find	nods/oid/137	137
+find	prefercng/oid/138	138
+find	nods/oid/138	138
+find	prefercng/oid/139	139
+find	nods/oid/139	139
+find	prefercng/oid/140	140
+find	nods/oid/140	140
+find	prefercng/oid/141	141
+find	nods/oid/141	141
+find	prefercng/oid/142	142
+find	nods/oid/142	142
+find	prefercng/oid/143	143
+find	nods/oid/143	143
+find	prefercng/oid/144	144
+find	nods/oid/144	144
+find	prefercng/oid/145	145
+find	nods/oid/145	145
+find	prefercng/oid/146	146
+find	nods/oid/146	146
+find	prefercng/oid/147	147
+find	nods/oid/147	147
+find	prefercng/oid/148	148
+find	nods/oid/148	148
+find	prefercng/oid/149	149
+find	nods/oid/149	149
+find	prefercng/oid/150	150
+find	nods/oid/150	150
+find	prefercng/oid/151	151
+find	nods/oid/151	151
+find	prefercng/oid/152	152
+find	nods/oid/152	152
+find	prefercng/oid/153	153
+find	nods/oid/153	153
+find	prefercng/oid/154	154
+find	nods/oid/154	154
+find	prefercng/oid/155	155
+find	nods/oid/155	155
+find	prefercng/oid/156	156
+find	nods/oid/156	156
+find	prefercng/oid/157	157
+find	nods/oid/157	157
+find	prefercng/oid/158	158
+find	nods/oid/158	158
+find	prefercng/oid/159	112
+find	nods/oid/159	159
+find	prefercng/oid/160	160
+find	nods/oid/160	160
+find	prefercng/oid/161	161
+find	nods/oid/161	161
+find	prefercng/oid/162	162
+find	nods/oid/162	162
+find	prefercng/oid/163	163
+find	nods/oid/163	163
+find	prefercng/oid/164	164
+find	nods/oid/164	164
+find	prefercng/oid/165	165
+find	nods/oid/165	165
+find	prefercng/oid/166	166
+find	nods/oid/166	166
+find	prefercng/oid/167	167
+find	nods/oid/167	167
+find	prefercng/oid/168	168
+find	nods/oid/168	168
+find	prefercng/oid/169	169
+find	nods/oid/169	169
+find	prefercng/oid/170	170
+find	nods/oid/170	170
+find	prefercng/oid/171	171
+find	nods/oid/171	171
+find	prefercng/oid/172	172
+find	nods/oid/172	172
+find	prefercng/oid/173	173
+find	nods/oid/173	173
+find	prefercng/oid/174	174
+find	nods/oid/174	174
+find	prefercng/oid/175	175
+find	nods/oid/175	175
+find	prefercng/oid/176	175
+find	nods/oid/176	175
+find	prefercng/oid/177	177
+find	nods/oid/177	177
+find	prefercng/oid/178	178
+find	nods/oid/178	178
+find	prefercng/oid/179	179
+find	nods/oid/179	179
+find	prefercng/oid/180	180
+find	nods/oid/180	180
+find	prefercng/oid/181	181
+find	nods/oid/181	181
+find	prefercng/oid/182	182
+find	nods/oid/182	182
+find	prefercng/oid/183	183
+find	nods/oid/183	183
+find	prefercng/oid/184	184
+find	nods/oid/184	184
+find	prefercng/oid/185	185
+find	nods/oid/185	185
+find	prefercng/oid/186	186
+find	nods/oid/186	186
+find	prefercng/oid/187	187
+find	nods/oid/187	187
+find	prefercng/oid/188	188
+find	nods/oid/188	188
+find	prefercng/oid/189	114
+find	nods/oid/189	189
+find	prefercng/oid/190	110
+find	nods/oid/190	190
+find	prefercng/oid/191	111
+find	nods/oid/191	191
+find	prefercng/oid/192	108
+find	nods/oid/192	192
+find	prefercng/oid/193	109
+find	nods/oid/193	193
+find	prefercng/oid/194	115
+find	nods/oid/194	194
+find	prefercng/oid/195	118
+find	nods/oid/195	195
+find	prefercng/oid/196	120
+find	nods/oid/196	196
+find	prefercng/oid/197	123
+find	nods/oid/197	197
+find	prefercng/oid/198	125
+find	nods/oid/198	198
+find	prefercng/oid/199	127
+find	nods/oid/199	199
+find	prefercng/oid/200	117
+find	nods/oid/200	200
+find	prefercng/oid/201	126
+find	nods/oid/201	201
+find	prefercng/oid/202	202
+find	nods/oid/202	202
+find	prefercng/oid/203	203
+find	nods/oid/203	203
+find	prefercng/oid/204	204
+find	nods/oid/204	204
+find	prefercng/oid/205	205
+find	nods/oid/205	205
+find	prefercng/oid/206	206
+find	nods/oid/206	206
+find	prefercng/oid/207	207
+find	nods/oid/207	207
+find	prefercng/oid/208	208
+find	nods/oid/208	208
+find	prefercng/oid/209	209
+find	nods/oid/209	209
+find	prefercng/oid/210	210
+find	nods/oid/210	210
+find	prefercng/oid/211	211
+find	nods/oid/211	211
+find	prefercng/oid/212	212
+find	nods/oid/212	212
+find	prefercng/oid/213	213
+find	nods/oid/213	213
+find	prefercng/oid/214	214
+find	nods/oid/214	214
+find	prefercng/oid/215	215
+find	nods/oid/215	215
+find	prefercng/oid/216	216
+find	nods/oid/216	216
+find	prefercng/oid/217	217
+find	nods/oid/217	217
+find	prefercng/oid/218	218
+find	nods/oid/218	218
+find	prefercng/oid/219	219
+find	nods/oid/219	219
+find	prefercng/oid/220	220
+find	nods/oid/220	220
+find	prefercng/oid/221	221
+find	nods/oid/221	221
+find	prefercng/oid/222	222
+find	nods/oid/222	222
+find	prefercng/oid/223	223
+find	nods/oid/223	223
+find	prefercng/oid/224	224
+find	nods/oid/224	224
+find	prefercng/oid/225	225
+find	nods/oid/225	225
+find	prefercng/oid/226	226
+find	nods/oid/226	226
+find	prefercng/oid/227	227
+find	nods/oid/227	227
+find	prefercng/oid/228	228
+find	nods/oid/228	228
+find	prefercng/oid/229	229
+find	nods/oid/229	229
+find	prefercng/oid/230	230
+find	nods/oid/230	230
+find	prefercng/oid/231	231
+find	nods/oid/231	231
+find	prefercng/oid/232	232
+find	nods/oid/232	232
+find	prefercng/oid/233	233
+find	nods/oid/233	233
+find	prefercng/oid/234	234
+find	nods/oid/234	234
+find	prefercng/oid/235	235
+find	nods/oid/235	235
+find	prefercng/oid/236	236
+find	nods/oid/236	236
+find	prefercng/oid/237	237
+find	nods/oid/237	237
+find	prefercng/oid/238	238
+find	nods/oid/238	238
+find	prefercng/oid/239	239
+find	nods/oid/239	239
+find	prefercng/oid/240	240
+find	nods/oid/240	240
+find	prefercng/oid/241	241
+find	nods/oid/241	241
+find	prefercng/oid/242	242
+find	nods/oid/242	242
+find	prefercng/oid/243	243
+find	nods/oid/243	243
+find	prefercng/oid/244	244
+find	nods/oid/244	244
+find	prefercng/oid/245	245
+find	nods/oid/245	245
+find	prefercng/oid/246	246
+find	nods/oid/246	246
+find	prefercng/oid/247	247
+find	nods/oid/247	247
+find	prefercng/oid/248	248
+find	nods/oid/248	248
+find	prefercng/oid/249	249
+find	nods/oid/249	249
+find	prefercng/oid/250	250
+find	nods/oid/250	250
+find	prefercng/oid/251	251
+find	nods/oid/251	251
+find	prefercng/oid/252	252
+find	nods/oid/252	252
+find	prefercng/oid/253	253
+find	nods/oid/253	253
+find	prefercng/oid/254	254
+find	nods/oid/254	254
+find	prefercng/oid/255	255
+find	nods/oid/255	255
+find	prefercng/oid/256	256
+find	nods/oid/256	256
+find	prefercng/oid/257	257
+find	nods/oid/257	257
+find	prefercng/oid/258	258
+find	nods/oid/258	258
+find	prefercng/oid/259	259
+find	nods/oid/259	259
+find	prefercng/oid/260	260
+find	nods/oid/260	260
+find	prefercng/oid/261	261
+find	nods/oid/261	261
+find	prefercng/oid/262	262
+find	nods/oid/262	262
+find	prefercng/oid/263	263
+find	nods/oid/263	263
+find	prefercng/oid/264	264
+find	nods/oid/264	264
+find	prefercng/oid/265	265
+find	nods/oid/265	265
+find	prefercng/oid/266	266
+find	nods/oid/266	266
+find	prefercng/oid/267	267
+find	nods/oid/267	267
+find	prefercng/oid/268	268
+find	nods/oid/268	268
+find	prefercng/oid/269	269
+find	nods/oid/269	269
+find	prefercng/oid/270	270
+find	nods/oid/270	270
+find	prefercng/oid/271	271
+find	nods/oid/271	271
+find	prefercng/oid/272	272
+find	nods/oid/272	272
+find	prefercng/oid/273	273
+find	nods/oid/273	273
+find	prefercng/oid/274	274
+find	nods/oid/274	274
+find	prefercng/oid/275	275
+find	nods/oid/275	275
+find	prefercng/oid/276	276
+find	nods/oid/276	276
+find	prefercng/oid/277	277
+find	nods/oid/277	277
+find	prefercng/oid/278	278
+find	nods/oid/278	278
+find	prefercng/oid/279	279
+find	nods/oid/279	279
+find	prefercng/oid/280	280
+find	nods/oid/280	280
+find	prefercng/oid/281	281
+find	nods/oid/281	281
+find	prefercng/oid/282	282
+find	nods/oid/282	282
+find	prefercng/oid/283	283
+find	nods/oid/283	283
+find	prefercng/oid/284	284
+find	nods/oid/284	284
+find	prefercng/oid/285	285
+find	nods/oid/285	285
+find	prefercng/oid/286	286
+find	nods/oid/286	286
+find	prefercng/oid/287	287
+find	nods/oid/287	287
+find	prefercng/oid/288	288
+find	nods/oid/288	288
+find	prefercng/oid/289	289
+find	nods/oid/289	289
+find	prefercng/oid/290	290
+find	nods/oid/290	290
+find	prefercng/oid/291	291
+find	nods/oid/291	291
+find	prefercng/oid/292	292
+find	nods/oid/292	292
+find	prefercng/oid/293	293
+find	nods/oid/293	293
+find	prefercng/oid/294	294
+find	nods/oid/294	294
+find	prefercng/oid/295	295
+find	nods/oid/295	295
+find	prefercng/oid/296	296
+find	nods/oid/296	296
+find	prefercng/oid/297	297
+find	nods/oid/297	297
+find	prefercng/oid/298	298
+find	nods/oid/298	298
+find	prefercng/oid/299	299
+find	nods/oid/299	299
+find	prefercng/oid/300	300
+find	nods/oid/300	300
+find	prefercng/oid/301	301
+find	nods/oid/301	301
+find	prefercng/oid/302	302
+find	nods/oid/302	302
+find	prefercng/oid/303	303
+find	nods/oid/303	303
+find	prefercng/oid/304	304
+find	nods/oid/304	304
+find	prefercng/oid/305	305
+find	nods/oid/305	305
+find	prefercng/oid/306	306
+find	nods/oid/306	306
+find	prefercng/oid/307	307
+find	nods/oid/307	307
+find	prefercng/oid/308	308
+find	nods/oid/308	308
+find	prefercng/oid/309	309
+find	nods/oid/309	309
+find	prefercng/oid/310	310
+find	nods/oid/310	310
+find	prefercng/oid/311	238
+find	nods/oid/311	311
+find	prefercng/oid/312	237
+find	nods/oid/312	312
+find	prefercng/oid/313	313
+find	nods/oid/313	313
+find	prefercng/oid/314	314
+find	nods/oid/314	314
+find	prefercng/oid/315	315
+find	nods/oid/315	315
+find	prefercng/oid/316	316
+find	nods/oid/316	316
+find	prefercng/oid/317	317
+find	nods/oid/317	317
+find	prefercng/oid/318	318
+find	nods/oid/318	318
+find	prefercng/oid/319	319
+find	nods/oid/319	319
+find	prefercng/oid/320	320
+find	nods/oid/320	320
+find	prefercng/oid/321	321
+find	nods/oid/321	321
+find	prefercng/oid/322	322
+find	nods/oid/322	322
+find	prefercng/oid/323	323
+find	nods/oid/323	323
+find	prefercng/oid/324	324
+find	nods/oid/324	324
+find	prefercng/oid/325	325
+find	nods/oid/325	325
+find	prefercng/oid/326	326
+find	nods/oid/326	326
+find	prefercng/oid/327	327
+find	nods/oid/327	327
+find	prefercng/oid/328	328
+find	nods/oid/328	328
+find	prefercng/oid/329	329
+find	nods/oid/329	329
+find	prefercng/oid/330	330
+find	nods/oid/330	330
+find	prefercng/oid/331	331
+find	nods/oid/331	331
+find	prefercng/oid/332	332
+find	nods/oid/332	332
+find	prefercng/oid/333	333
+find	nods/oid/333	333
+find	prefercng/oid/334	334
+find	nods/oid/334	334
+find	prefercng/oid/335	335
+find	nods/oid/335	335
+find	prefercng/oid/336	336
+find	nods/oid/336	336
+find	prefercng/oid/337	337
+find	nods/oid/337	337
+find	prefercng/oid/338	338
+find	nods/oid/338	338
+find	prefercng/oid/339	339
+find	nods/oid/339	339
+find	prefercng/oid/340	340
+find	nods/oid/340	340
+find	prefercng/oid/341	341
+find	nods/oid/341	341
+find	prefercng/oid/342	342
+find	nods/oid/342	342
+find	prefercng/oid/343	343
+find	nods/oid/343	343
+find	prefercng/oid/344	344
+find	nods/oid/344	344
+find	prefercng/oid/345	345
+find	nods/oid/345	345
+find	prefercng/oid/346	346
+find	nods/oid/346	346
+find	prefercng/oid/347	347
+find	nods/oid/347	347
+find	prefercng/oid/348	348
+find	nods/oid/348	348
+find	prefercng/oid/349	349
+find	nods/oid/349	349
+find	prefercng/oid/350	350
+find	nods/oid/350	350
+find	prefercng/oid/351	351
+find	nods/oid/351	351
+find	prefercng/oid/352	352
+find	nods/oid/352	352
+find	prefercng/oid/353	353
+find	nods/oid/353	353
+find	prefercng/oid/354	354
+find	nods/oid/354	354
+find	prefercng/oid/355	355
+find	nods/oid/355	355
+find	prefercng/oid/356	356
+find	nods/oid/356	356
+find	prefercng/oid/357	357
+find	nods/oid/357	357
+find	prefercng/oid/358	358
+find	nods/oid/358	358
+find	prefercng/oid/359	359
+find	nods/oid/359	359
+find	prefercng/oid/360	360
+find	nods/oid/360	360
+find	prefercng/oid/361	361
+find	prefercng/algid/361	6
+find	prefercng/algid/361/own	47
+find	nods/oid/361	361
+find	prefercng/oid/362	361
+find	prefercng/algid/362	6
+find	prefercng/algid/362/own	47
+find	nods/oid/362	361
+find	prefercng/oid/363	363
+find	prefercng/algid/363	6
+find	prefercng/algid/363/own	47
+find	nods/oid/363	363
+find	prefercng/oid/364	363
+find	prefercng/algid/364	6
+find	prefercng/algid/364/own	47
+find	nods/oid/364	363
+find	prefercng/oid/365	365
+find	prefercng/algid/365	6
+find	prefercng/algid/365/own	47
+find	nods/oid/365	365
+find	prefercng/oid/366	365
+find	prefercng/algid/366	6
+find	prefercng/algid/366/own	47
+find	nods/oid/366	365
+find	prefercng/oid/367	367
+find	prefercng/algid/367	6
+find	prefercng/algid/367/own	47
+find	nods/oid/367	367
+find	prefercng/oid/368	367
+find	prefercng/algid/368	6
+find	prefercng/algid/368/own	47
+find	nods/oid/368	367
+find	prefercng/oid/369	369
+find	prefercng/algid/369	6
+find	prefercng/algid/369/own	47
+find	nods/oid/369	369
+find	prefercng/oid/370	369
+find	prefercng/algid/370	6
+find	prefercng/algid/370/own	47
+find	nods/oid/370	369
+find	prefercng/oid/371	371
+find	prefercng/algid/371	6
+find	prefercng/algid/371/own	47
+find	nods/oid/371	371
+find	prefercng/oid/372	371
+find	prefercng/algid/372	6
+find	prefercng/algid/372/own	47
+find	nods/oid/372	371
+find	prefercng/oid/373	373
+find	prefercng/algid/373	6
+find	prefercng/algid/373/own	47
+find	nods/oid/373	373
+find	prefercng/oid/374	373
+find	prefercng/algid/374	6
+find	prefercng/algid/374/own	47
+find	nods/oid/374	373
+find	prefercng/oid/375	375
+find	prefercng/algid/375	6
+find	prefercng/algid/375/own	47
+find	nods/oid/375	375
+find	prefercng/oid/376	375
+find	prefercng/algid/376	6
+find	prefercng/algid/376/own	47
+find	nods/oid/376	375
+find	prefercng/oid/377	377
+find	prefercng/algid/377	6
+find	prefercng/algid/377/own	47
+find	nods/oid/377	377
+find	prefercng/oid/378	377
+find	prefercng/algid/378	6
+find	prefercng/algid/378/own	47
+find	nods/oid/378	377
+find	prefercng/oid/379	379
+find	prefercng/algid/379	6
+find	prefercng/algid/379/own	47
+find	nods/oid/379	379
+find	prefercng/oid/380	379
+find	prefercng/algid/380	6
+find	prefercng/algid/380/own	47
+find	nods/oid/380	379
+find	prefercng/oid/381	381
+find	prefercng/algid/381	6
+find	prefercng/algid/381/own	47
+find	nods/oid/381	381
+find	prefercng/oid/382	381
+find	prefercng/algid/382	6
+find	prefercng/algid/382/own	47
+find	nods/oid/382	381
+find	prefercng/oid/383	383
+find	prefercng/algid/383	6
+find	prefercng/algid/383/own	47
+find	nods/oid/383	383
+find	prefercng/oid/384	383
+find	prefercng/algid/384	6
+find	prefercng/algid/384/own	47
+find	nods/oid/384	383
+find	prefercng/oid/385	385
+find	prefercng/algid/385	6
+find	prefercng/algid/385/own	47
+find	nods/oid/385	385
+find	prefercng/oid/386	385
+find	prefercng/algid/386	6
+find	prefercng/algid/386/own	47
+find	nods/oid/386	385
+find	prefercng/oid/387	387
+find	prefercng/algid/387	6
+find	prefercng/algid/387/own	47
+find	nods/oid/387	387
+find	prefercng/oid/388	387
+find	prefercng/algid/388	6
+find	prefercng/algid/388/own	47
+find	nods/oid/388	387
+find	prefercng/oid/389	389
+find	prefercng/algid/389	6
+find	prefercng/algid/389/own	47
+find	nods/oid/389	389
+find	prefercng/oid/390	389
+find	prefercng/algid/390	6
+find	prefercng/algid/390/own	47
+find	nods/oid/390	389
+find	prefercng/oid/391	391
+find	prefercng/algid/391	6
+find	prefercng/algid/391/own	47
+find	nods/oid/391	391
+find	prefercng/oid/392	391
+find	prefercng/algid/392	6
+find	prefercng/algid/392/own	47
+find	nods/oid/392	391
+find	prefercng/oid/393	393
+find	prefercng/algid/393	6
+find	prefercng/algid/393/own	47
+find	nods/oid/393	393
+find	prefercng/oid/394	393
+find	prefercng/algid/394	6
+find	prefercng/algid/394/own	47
+find	nods/oid/394	393
+find	prefercng/oid/395	47
+find	prefercng/algid/395	6
+find	prefercng/algid/395/own	47
+find	nods/oid/395	47
+find	prefercng/oid/396	47
+find	prefercng/algid/396	6
+find	prefercng/algid/396/own	47
+find	nods/oid/396	47
+find	prefercng/oid/397	48
+find	prefercng/algid/397	6
+find	prefercng/algid/397/own	47
+find	nods/oid/397	48
+find	prefercng/oid/398	48
+find	prefercng/algid/398	6
+find	prefercng/algid/398/own	47
+find	nods/oid/398	48
+find	prefercng/oid/399	49
+find	prefercng/algid/399	6
+find	prefercng/algid/399/own	47
+find	nods/oid/399	49
+find	prefercng/oid/400	49
+find	prefercng/algid/400	6
+find	prefercng/algid/400/own	47
+find	nods/oid/400	49
+find	prefercng/oid/401	401
+find	prefercng/algid/401	6
+find	prefercng/algid/401/own	47
+find	nods/oid/401	401
+find	prefercng/oid/402	401
+find	prefercng/algid/402	6
+find	prefercng/algid/402/own	47
+find	nods/oid/402	401
+find	prefercng/oid/403	403
+find	prefercng/algid/403	6
+find	prefercng/algid/403/own	47
+find	nods/oid/403	403
+find	prefercng/oid/404	403
+find	prefercng/algid/404	6
+find	prefercng/algid/404/own	47
+find	nods/oid/404	403
+find	prefercng/oid/405	405
+find	prefercng/algid/405	6
+find	prefercng/algid/405/own	47
+find	nods/oid/405	405
+find	prefercng/oid/406	405
+find	prefercng/algid/406	6
+find	prefercng/algid/406/own	47
+find	nods/oid/406	405
+find	prefercng/oid/407	407
+find	prefercng/algid/407	6
+find	prefercng/algid/407/own	47
+find	nods/oid/407	407
+find	prefercng/oid/408	407
+find	prefercng/algid/408	6
+find	prefercng/algid/408/own	47
+find	nods/oid/408	407
+find	prefercng/oid/409	391
+find	prefercng/algid/409	6
+find	prefercng/algid/409/own	47
+find	nods/oid/409	391
+find	prefercng/oid/410	391
+find	prefercng/algid/410	6
+find	prefercng/algid/410/own	47
+find	nods/oid/410	391
+find	prefercng/oid/411	411
+find	prefercng/algid/411	6
+find	prefercng/algid/411/own	47
+find	nods/oid/411	411
+find	prefercng/oid/412	411
+find	prefercng/algid/412	6
+find	prefercng/algid/412/own	47
+find	nods/oid/412	411
+find	prefercng/oid/413	393
+find	prefercng/algid/413	6
+find	prefercng/algid/413/own	47
+find	nods/oid/413	393
+find	prefercng/oid/414	393
+find	prefercng/algid/414	6
+find	prefercng/algid/414/own	47
+find	nods/oid/414	393
+find	prefercng/oid/415	415
+find	prefercng/algid/415	6
+find	prefercng/algid/415/own	47
+find	nods/oid/415	415
+find	prefercng/oid/416	415
+find	prefercng/algid/416	6
+find	prefercng/algid/416/own	47
+find	nods/oid/416	415
+find	prefercng/oid/417	47
+find	prefercng/algid/417	6
+find	prefercng/algid/417/own	47
+find	nods/oid/417	47
+find	prefercng/oid/418	47
+find	prefercng/algid/418	6
+find	prefercng/algid/418/own	47
+find	nods/oid/418	47
+find	prefercng/oid/419	48
+find	prefercng/algid/419	6
+find	prefercng/algid/419/own	47
+find	nods/oid/419	48
+find	prefercng/oid/420	48
+find	prefercng/algid/420	6
+find	prefercng/algid/420/own	47
+find	nods/oid/420	48
+find	prefercng/oid/421	49
+find	prefercng/algid/421	6
+find	prefercng/algid/421/own	47
+find	nods/oid/421	49
+find	prefercng/oid/422	49
+find	prefercng/algid/422	6
+find	prefercng/algid/422/own	47
+find	nods/oid/422	49
+find	prefercng/oid/423	405
+find	prefercng/algid/423	6
+find	prefercng/algid/423/own	47
+find	nods/oid/423	405
+find	prefercng/oid/424	405
+find	prefercng/algid/424	6
+find	prefercng/algid/424/own	47
+find	nods/oid/424	405
+find	prefercng/oid/425	425
+find	prefercng/algid/425	6
+find	prefercng/algid/425/own	47
+find	nods/oid/425	425
+find	prefercng/oid/426	425
+find	prefercng/algid/426	6
+find	prefercng/algid/426/own	47
+find	nods/oid/426	425
+find	prefercng/oid/427	393
+find	prefercng/algid/427	6
+find	prefercng/algid/427/own	47
+find	nods/oid/427	393
+find	prefercng/oid/428	393
+find	prefercng/algid/428	6
+find	prefercng/algid/428/own	47
+find	nods/oid/428	393
+find	prefercng/oid/429	391
+find	prefercng/algid/429	6
+find	prefercng/algid/429/own	47
+find	nods/oid/429	391
+find	prefercng/oid/430	391
+find	prefercng/algid/430	6
+find	prefercng/algid/430/own	47
+find	nods/oid/430	391
+find	prefercng/oid/431	431
+find	prefercng/algid/431	6
+find	prefercng/algid/431/own	47
+find	nods/oid/431	431
+find	prefercng/oid/432	431
+find	prefercng/algid/432	6
+find	prefercng/algid/432/own	47
+find	nods/oid/432	431
+find	prefercng/oid/433	433
+find	prefercng/algid/433	6
+find	prefercng/algid/433/own	47
+find	nods/oid/433	433
+find	prefercng/oid/434	433
+find	prefercng/algid/434	6
+find	prefercng/algid/434/own	47
+find	nods/oid/434	433
+find	prefercng/oid/435	435
+find	prefercng/algid/435	6
+find	prefercng/algid/435/own	47
+find	nods/oid/435	435
+find	prefercng/oid/436	435
+find	prefercng/algid/436	6
+find	prefercng/algid/436/own	47
+find	nods/oid/436	435
+find	prefercng/oid/437	437
+find	prefercng/algid/437	6
+find	prefercng/algid/437/own	47
+find	nods/oid/437	437
+find	prefercng/oid/438	437
+find	prefercng/algid/438	6
+find	prefercng/algid/438/own	47
+find	nods/oid/438	437
+find	prefercng/oid/439	439
+find	prefercng/algid/439	6
+find	prefercng/algid/439/own	47
+find	nods/oid/439	439
+find	prefercng/oid/440	439
+find	prefercng/algid/440	6
+find	prefercng/algid/440/own	47
+find	nods/oid/440	439
+find	prefercng/oid/441	47
+find	prefercng/algid/441	6
+find	prefercng/algid/441/own	47
+find	nods/oid/441	47
+find	prefercng/oid/442	47
+find	prefercng/algid/442	6
+find	prefercng/algid/442/own	47
+find	nods/oid/442	47
+find	name/case/sha256	6
+find	name/case/rsa	31
+find	cng/case/sha256	6
+find	oid/unknown	null err=57005
+find	oid/empty	null err=57005
+find	name/unknown	null err=57005
+find	name/empty	167
+find	algid/unknown	null err=57005
+find	algid/zero	108
+find	keytype/0	null err=2147942487
+find	keytype/7	null err=2147942487
+find	group/11	null err=57005
+find	group/wrong	null err=57005
+enum	group1	ret=1 err=57005 count=13 first=0
+enum	group2	ret=1 err=57005 count=18 first=13
+enum	group3	ret=1 err=57005 count=122 first=31
+enum	group4	ret=1 err=57005 count=37 first=71
+enum	group5	ret=1 err=57005 count=29 first=108
+enum	group6	ret=1 err=57005 count=146 first=137
+enum	group7	ret=1 err=57005 count=69 first=283
+enum	group8	ret=1 err=57005 count=6 first=341
+enum	group9	ret=1 err=57005 count=0 first=-1
+enum	group10	ret=1 err=57005 count=3 first=347
+enum	group11	ret=1 err=57005 count=0 first=-1
+enum	stop	ret=0 err=57005 calls=2
+enum	flags1	ret=0 err=57005 calls=2

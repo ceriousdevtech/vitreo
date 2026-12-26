@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo — glu32.dll (OpenGL Utility Library 1.2) on Vitreo's opengl32.
+// Vitreo -- glu32.dll (OpenGL Utility Library 1.2) on Vitreo's opengl32.
 //
 // Contracts: Microsoft Learn's glu* reference pages, the GLU 1.2
 // specification, and the winoracle measurements of Microsoft's glu32
@@ -35,7 +35,7 @@
 // follow it.
 #pragma clang fp contract(off)
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline glu32 {
 
 using namespace glu;
 
@@ -1008,4 +1008,4 @@ DllExports create_glu32_thunks(Glu32Manager& mgr) {
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::glu32

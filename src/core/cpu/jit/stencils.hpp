@@ -70,7 +70,7 @@ bool has_stencil(Opcode opcode) noexcept;
 
 /// True when the host implements FEAT_FlagM (CFINV, RMIF). Mandatory from
 /// Armv8.4 and set on every Apple M-series part measured, but queried rather
-/// than assumed: the ADC/SBB carry-chain lowering silently produces the WRONG
+/// than assumed: the ADC/SBB carry-chain lowering silently produces the wrong
 /// CARRY if CFINV is a no-op or traps. Compile-time only; never from emitted
 /// code.
 [[nodiscard]] bool host_supports_flagm() noexcept;

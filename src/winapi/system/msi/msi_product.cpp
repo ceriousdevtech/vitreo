@@ -7,7 +7,7 @@
 /// 10.0.26100), [MS-SHLLINK], the OpenType `name` table, and
 /// tools/oracle_probe/msi_productops_probe.c (msi_productops32/64.expected),
 /// which measured on Windows 11 every parameter-validation order and error
-/// code below that Learn leaves open. Gaps: .docs/contracts/msi/productops.md.
+/// code below that Learn leaves open.
 
 #include "winapi/system/msi/msi_product.hpp"
 #include "winapi/system/msi/msi_service.hpp"
@@ -18,12 +18,16 @@
 #include "winapi/system/msi/msi_register.hpp"
 #include "winapi/system/msi/msi_engine.hpp"
 #include "winapi/system/msi/msi_customaction.hpp"
+#include "winapi/common/guid_text.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/core/guest_text.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/system/version/version.hpp"
 #include "winapi/system/crypt32/authenticode.hpp"
 #include "capsule/vfs/vfs.hpp"
+#include "vitreo/case_fold.hpp"
+#include "vitreo/hresult.hpp"
 
 #include <CommonCrypto/CommonDigest.h>
 
@@ -35,7 +39,7 @@
 #include <set>
 #include <unordered_map>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 namespace {
 
@@ -70,7 +74,6 @@ constexpr u32 kHrNoSignature = 0x800B0100u;        // TRUST_E_NOSIGNATURE
 constexpr u32 kHrCryptFileError = 0x80092003u;     // CRYPT_E_FILE_ERROR
 constexpr u32 kHrClassNotAvailable = 0x80040111u;  // CLASS_E_CLASSNOTAVAILABLE
 constexpr u32 kHrSelfRegClass = 0x80040201u;       // SELFREG_E_CLASS
-constexpr u32 hresult_from_win32(u32 e) { return e == 0 ? 0 : (e & 0xFFFFu) | 0x80070000u; }
 
 // ---- Msi.h enumerations --------------------------------------------------------------------
 constexpr i32 kStateAdvertised = 1, kStateAbsent = 2, kStateLocal = 3, kStateSource = 4, kStateDefault = 5;
@@ -97,15 +100,8 @@ std::string to_utf8(std::u16string_view s) {
 /// the process code page (CP_ACP).
 std::optional<std::u16string> read_in(Marshaler& m, GuestAddr p, bool wide) {
     if (p == 0) return std::nullopt;
+    if (wide) return guest_text::read_u16z(m.memory(), p, 0x100000, guest_text::OnFault::Truncate, guest_text::OnCap::Truncate);
     std::u16string out;
-    if (wide) {
-        for (usize i = 0; i < 0x100000; ++i) {
-            auto u = m.read_u16(p + i * 2);
-            if (u.is_err() || u.value() == 0) break;
-            out.push_back(static_cast<char16_t>(u.value()));
-        }
-        return out;
-    }
     std::string bytes;
     for (usize i = 0; i < 0x100000; ++i) {
         auto b = m.read_u8(p + i);
@@ -175,18 +171,6 @@ void put_fixed(Marshaler& m, bool wide, GuestAddr buf, const std::u16string& tex
     if (buf == 0) return;
     const std::vector<u16> units = units_for(text, wide);
     write_units(m, buf, wide, units, units.size());
-}
-
-bool ieq(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i)
-        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
-    return true;
-}
-
-std::string upper(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return s;
 }
 
 // ---- Files through the capsule VFS -------------------------------------------------------------
@@ -284,12 +268,7 @@ std::optional<std::array<u8, 16>> guid_bytes(std::string_view g) {
     return b;
 }
 
-std::string guid_string(const std::array<u8, 16>& b) {
-    char out[40];
-    std::snprintf(out, sizeof out, "{%02X%02X%02X%02X-%02X%02X-%02X%02X-%02X%02X-%02X%02X%02X%02X%02X%02X}", b[3], b[2],
-                  b[1], b[0], b[5], b[4], b[7], b[6], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
-    return out;
-}
+std::string guid_string(const std::array<u8, 16>& b) { return format_guid_braced(b); }
 
 }  // namespace
 
@@ -680,7 +659,7 @@ ProductFacts product_facts(MsiManager& mgr, const std::string& product) {
     ProductFacts f;
     auto db = product_database(mgr);
     if (!db) return f;
-    const auto instance = db->visible(upper(product));
+    const auto instance = db->visible(ascii_to_upper(product));
     if (!instance) return f;
     f.known = true;
     f.local_package = db->local_package(*instance);
@@ -986,8 +965,8 @@ std::optional<PatchPackage> open_patch(MsiManager& mgr, const std::string& path,
         const auto props = summary_strings(*si);
         if (auto it = props.find(7); it != props.end())
             for (const auto& t : split(it->second, ';'))
-                if (is_guid(t)) out.targets.push_back(upper(t));
-        if (auto it = props.find(9); it != props.end() && it->second.size() >= 38) out.patch_code = upper(it->second.substr(0, 38));
+                if (is_guid(t)) out.targets.push_back(ascii_to_upper(t));
+        if (auto it = props.find(9); it != props.end() && it->second.size() >= 38) out.patch_code = ascii_to_upper(it->second.substr(0, 38));
     }
     if (const Table* seq = out.package->table("MsiPatchSequence")) out.sequenced = !seq->rows.empty();
     return out;
@@ -998,7 +977,7 @@ std::string package_product_code(Package& package) {
     const auto k = col(t, "Property"), v = col(t, "Value");
     if (!k || !v) return {};
     for (const auto& row : t->rows)
-        if (row[*k] == "ProductCode") return upper(row[*v]);
+        if (row[*k] == "ProductCode") return ascii_to_upper(row[*v]);
     return {};
 }
 
@@ -1111,7 +1090,9 @@ std::optional<std::pair<u16, std::u16string>> load_module_string(Marshaler& m, G
 
 }  // namespace
 
-void register_product_ops_api(MsiManager& mgr, HandlerMap& map) {
+namespace {
+
+void register_product_install_and_advertise(MsiManager& mgr, HandlerMap& map) {
     MsiManager* const pm = &mgr;
 
     // ---- Install / configure / reinstall -----------------------------------------------------
@@ -1185,7 +1166,7 @@ void register_product_ops_api(MsiManager& mgr, HandlerMap& map) {
         std::optional<std::string> key;
         if (ck && cid)
             for (const auto& row : t->rows)
-                if (ieq(row[*cid], *component)) key = row[*ck];
+                if (ascii_iequals(row[*cid], *component)) key = row[*ck];
         if (!key) return m.set_return(kErrUnknownComponent);
         m.set_return(install_component_feature(*pm, facts, *package, *key, state));
     });
@@ -1212,7 +1193,7 @@ void register_product_ops_api(MsiManager& mgr, HandlerMap& map) {
                 const usize bar = cell.find('|');
                 const std::string long_name = bar == std::string::npos ? cell : cell.substr(bar + 1);
                 const std::string short_name = bar == std::string::npos ? cell : cell.substr(0, bar);
-                if (ieq(long_name, *file) || ieq(short_name, *file)) { key = row[*fc]; break; }
+                if (ascii_iequals(long_name, *file) || ascii_iequals(short_name, *file)) { key = row[*fc]; break; }
             }
         if (!key) return m.set_return(kErrFileNotFound);
         m.set_return(install_component_feature(*pm, facts, *package, *key, kStateDefault));
@@ -1273,6 +1254,10 @@ void register_product_ops_api(MsiManager& mgr, HandlerMap& map) {
     pair(map, "MsiProcessAdvertiseScript", [](Marshaler& m, bool) {
         m.set_return(P(m, 0) == 0 ? kErrInvalidParameter : kErrAccessDenied);
     });
+}
+
+void register_product_patches(MsiManager& mgr, HandlerMap& map) {
+    MsiManager* const pm = &mgr;
 
     // ---- Patches -----------------------------------------------------------------------------------
     // UINT MsiApplyPatch(LPCTSTR szPatchPackage, LPCTSTR szInstallPackage, INSTALLTYPE eInstallType,
@@ -1292,7 +1277,7 @@ void register_product_ops_api(MsiManager& mgr, HandlerMap& map) {
         std::vector<std::string> targets;
         if (type == kInstallTypeSingleInstance) {
             if (!is_guid(*install)) return m.set_return(kErrInvalidParameter);
-            targets.push_back(upper(*install));
+            targets.push_back(ascii_to_upper(*install));
         } else {
             targets = patch->targets;
         }
@@ -1324,7 +1309,7 @@ void register_product_ops_api(MsiManager& mgr, HandlerMap& map) {
             if (problem == FileProblem::PathNotFound || problem == FileProblem::Empty) return m.set_return(kErrPathNotFound);
             if (!patch) return m.set_return(kErrPatchPackageInvalid);
             for (const auto& t : patch->targets)
-                if (!product || upper(*product) == t) targets.insert(t);
+                if (!product || ascii_to_upper(*product) == t) targets.insert(t);
         }
         u32 result = kErrPatchTargetNotFound;
         for (const std::string& target : targets) {
@@ -1453,7 +1438,7 @@ void register_product_ops_api(MsiManager& mgr, HandlerMap& map) {
         const ProductFacts facts = product_facts(*pm, *product);
         if (!facts.known) return m.set_return(kErrUnknownProduct);
         m.set_return(sequence_patches(m, w, w ? "MsiDeterminePatchSequenceW" : "MsiDeterminePatchSequenceA",
-                                      upper(*product), count, info));
+                                      ascii_to_upper(*product), count, info));
     });
     // UINT MsiGetPatchFileList(LPCTSTR szProductCode, LPCTSTR szPatchPackages, LPDWORD pcFiles,
     //                          MSIHANDLE** pphFileRecords). Probe: no applicable patch (any
@@ -1467,7 +1452,7 @@ void register_product_ops_api(MsiManager& mgr, HandlerMap& map) {
         if (product && list && is_guid(*product) && product_facts(*pm, *product).known) {
             for (const std::string& path : split(*list, ';')) {
                 const auto patch = open_patch(*pm, path);
-                if (patch && std::find(patch->targets.begin(), patch->targets.end(), upper(*product)) != patch->targets.end()) {
+                if (patch && std::find(patch->targets.begin(), patch->targets.end(), ascii_to_upper(*product)) != patch->targets.end()) {
                     log_unimplemented(w ? "MsiGetPatchFileListW" : "MsiGetPatchFileListA", "file records of an applicable patch");
                     return m.set_return(kErrFunctionFailed);
                 }
@@ -1475,6 +1460,10 @@ void register_product_ops_api(MsiManager& mgr, HandlerMap& map) {
         }
         m.set_return(kOk);
     });
+}
+
+void register_product_verification_and_services(MsiManager& mgr, HandlerMap& map) {
+    MsiManager* const pm = &mgr;
 
     // ---- Verification and file facts -----------------------------------------------------------------
     // UINT MsiVerifyPackage(LPCTSTR szPackagePath). Probe: NULL 87; "", a missing
@@ -1644,6 +1633,10 @@ void register_product_ops_api(MsiManager& mgr, HandlerMap& map) {
             m.set_return(0);
         };
     }
+}
+
+void register_product_transactions_and_entrypoints(MsiManager& mgr, HandlerMap& map) {
+    MsiManager* const pm = &mgr;
 
     // ---- Transactions ----------------------------------------------------------------------------------
     // UINT MsiBeginTransaction(LPCTSTR szName, DWORD dwTransactionAttributes,
@@ -1775,6 +1768,15 @@ void register_product_ops_api(MsiManager& mgr, HandlerMap& map) {
             m.set_return(kHrSelfRegClass);
         };
     }
+}
+
+} // namespace
+
+void register_product_ops_api(MsiManager& mgr, HandlerMap& map) {
+    register_product_install_and_advertise(mgr, map);
+    register_product_patches(mgr, map);
+    register_product_verification_and_services(mgr, map);
+    register_product_transactions_and_entrypoints(mgr, map);
 }
 
 }  // namespace vitreo::winapi::msi

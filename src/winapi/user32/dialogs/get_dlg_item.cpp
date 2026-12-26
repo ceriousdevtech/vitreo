@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file dialog.cpp
-/// @brief Dialog box management implementation — template-driven
+/// @file get_dlg_item.cpp
+/// @brief DialogManager::get_dlg_item -- GetDlgItem's control lookup.
+///
+/// Resolves a control identifier to the child HWND of a dialog, including the
+/// handle aliases and current-modal-dialog fallback the dialog manager keeps.
 
 #include "winapi/user32/dialogs/dialog.hpp"
 #include "winapi/user32/user32_ext.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "windowing/resources/resource_walker.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -17,12 +20,7 @@
 #include <cstdlib>
 #include "windowing/model/window_types.hpp"
 
-/// @file get_dlg_item.cpp
-/// @brief get_dlg_item
-///
-/// Closed cut from dialog.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // =============================================================================
 // get_dlg_item
@@ -57,7 +55,7 @@ windowing::HWND DialogManager::get_dlg_item(windowing::HWND dlg,
         }
     }
 
-    // Check if we already have a cached HWND for this control — but VALIDATE it.
+    // Check if we already have a cached HWND for this control -- but VALIDATE it.
     // Dialogs (e.g. PuTTY's config box) rebuild a panel by destroying its controls
     // and creating new ones that REUSE the same control IDs with fresh HWNDs. A
     // stale cache entry would return the destroyed HWND, so the caller (which does
@@ -73,7 +71,7 @@ windowing::HWND DialogManager::get_dlg_item(windowing::HWND dlg,
                          dlg, control_id, it->second);
             return it->second;
         }
-        m_dlg_items.erase(it); // stale (control destroyed/recreated) — re-search below
+        m_dlg_items.erase(it); // stale (control destroyed/recreated) -- re-search below
     }
 
     // Search real children of this dialog for a window whose control ID
@@ -97,4 +95,4 @@ windowing::HWND DialogManager::get_dlg_item(windowing::HWND dlg,
     return windowing::NULL_HWND;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

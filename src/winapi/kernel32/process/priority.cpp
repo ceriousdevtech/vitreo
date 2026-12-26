@@ -1,28 +1,26 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file priority.cpp
-/// @brief Set/GetPriorityClass and GetProcessTimes.
+/// @brief SetPriorityClass / GetPriorityClass, GetProcessTimes, GetSystemTimes and QueryProcessCycleTime.
 ///
-/// CPU-Z Priority / Process banner.
-///
-/// Closed cut from kernel32_ext.cpp — verified closed with
-/// tools/architecture/plan_extraction.py before moving.
+/// Process priority class and CPU-time accounting exports. Observed with CPU-Z.
 
 #include "winapi/kernel32/kernel32_ext.hpp"
+#include "vitreo/filetime.hpp"
 #include "winapi/kernel32/kernel32_ext_internal.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
 #include "winapi/kernel32/filesystem/file_search.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/synchronization/critical_section.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include <vitreo/diagnostics.hpp>
@@ -30,6 +28,7 @@
 #include "winapi/core/marshaler.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "ipc/process_handle.hpp"
+#include "ipc/process_registry.hpp"
 #include "winapi/kernel32/memory/remote_memory.hpp"
 #include "ipc/process_session.hpp"
 #include "core/pe/loader/teb_setup.hpp"
@@ -42,7 +41,7 @@
 #include "capsule/vfs/filesystem.hpp"
 #include "capsule/vfs/win_path.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <array>
 #include <atomic>
@@ -79,10 +78,10 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
-// CPU-Z: Priority / Process
+// Priority / Process (observed with CPU-Z)
 // =============================================================================
 
 namespace {
@@ -374,12 +373,7 @@ void Kernel32ExtManager::impl_GetProcessTimes(Marshaler& m) {
                 m.set_return(0);
                 return;
             }
-            const u64 now = static_cast<u64>(
-                std::chrono::duration_cast<std::chrono::microseconds>(
-                    std::chrono::system_clock::now().time_since_epoch())
-                    .count()) *
-                                10ULL +
-                            116444736000000000ULL;
+            const u64 now = filetime_now_system_clock();
             const u64 creation =
                 tracked->creation_filetime.load(std::memory_order_relaxed);
             u64 exit_time =
@@ -416,7 +410,7 @@ void Kernel32ExtManager::impl_GetProcessTimes(Marshaler& m) {
 
     // proc_pid_rusage reports CPU time and the process start instant for any
     // process owned by this user, so the same path serves the current process
-    // and a tracked child. After the host pid is reaped it fails — fall back
+    // and a tracked child. After the host pid is reaped it fails -- fall back
     // to times cached on ProcessObject at exit (Learn: times remain valid
     // until the last handle closes).
     rusage_info_v2 ri{};
@@ -456,20 +450,22 @@ void Kernel32ExtManager::impl_GetProcessTimes(Marshaler& m) {
 
     // ri_proc_start_abstime is a mach absolute timestamp, so convert it to wall
     // clock by measuring how long ago it was and subtracting that from now.
-    constexpr u64 WINDOWS_EPOCH_OFFSET_100NS = 116444736000000000ULL;
     static mach_timebase_info_data_t timebase = [] {
         mach_timebase_info_data_t tb{};
         mach_timebase_info(&tb);
         if (tb.denom == 0) { tb.numer = 1; tb.denom = 1; }
         return tb;
     }();
-    const u64 now_100ns = static_cast<u64>(
-        std::chrono::duration_cast<std::chrono::microseconds>(
-            std::chrono::system_clock::now().time_since_epoch()).count())
-        * 10ULL + WINDOWS_EPOCH_OFFSET_100NS;
+    const u64 now_100ns = filetime_now_system_clock();
     const u64 now_abs = mach_absolute_time();
     u64 creation_time = now_100ns;
-    if (ri.ri_proc_start_abstime != 0 && now_abs > ri.ri_proc_start_abstime) {
+    // The kernel's recorded start instant gives one exact value on every
+    // query (the mach-time conversion below drifts by the sampling gap), so
+    // a creation time compares equal across calls and processes, as
+    // RM_UNIQUE_PROCESS.ProcessStartTime requires.
+    if (const auto start = ipc::host_process_start_filetime(static_cast<u32>(target_pid))) {
+        creation_time = *start;
+    } else if (ri.ri_proc_start_abstime != 0 && now_abs > ri.ri_proc_start_abstime) {
         const u64 elapsed_ns = (now_abs - ri.ri_proc_start_abstime) *
                                timebase.numer / timebase.denom;
         const u64 elapsed_100ns = elapsed_ns / 100ULL;
@@ -509,4 +505,11 @@ void Kernel32ExtManager::impl_GetProcessTimes(Marshaler& m) {
     m.set_return(1); // TRUE
 }
 
-} // namespace vitreo::winapi
+
+void Kernel32ExtManager::impl_QueryProcessCycleTime(Marshaler& m) {
+    GuestAddr p = m.arg_ptr(1);
+    if (p) (void)m_memory.write_u64(p, 0);
+    m.set_return(1);
+}
+
+} // namespace vitreo::winapi::kernel32

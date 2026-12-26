@@ -47,8 +47,8 @@ struct SlotTables {
 
 constexpr SlotTables kSlots{};
 
-/// Number of position slots for a window size. Not a formula in the spec — a
-/// table — because of the extra-bit saturation described above.
+/// Number of position slots for a window size. Not a formula in the spec -- a
+/// table -- because of the extra-bit saturation described above.
 [[nodiscard]] constexpr u32 position_slots_for_window(u32 window_bits) {
     switch (window_bits) {
         case 15: return 30;
@@ -430,7 +430,7 @@ void Decoder::emit(usize count, std::vector<u8>& out) {
 
     // Translation is applied to the emitted copy only. The window keeps the
     // untranslated bytes, because later matches are encoded against the
-    // untranslated stream — translating in place inside the window would
+    // untranslated stream -- translating in place inside the window would
     // corrupt every subsequent match that reaches into this region.
     if (!e8_enabled_ || e8_chunk_size_ == 0) return;
 

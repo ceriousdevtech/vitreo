@@ -28,7 +28,7 @@ namespace vitreo::graphics {
 class MetalBackendBuffer final : public BackendBuffer {
 public:
     MetalBackendBuffer(void* device, BackendBufferDesc desc,
-                       const void* initial_data)
+                       const void* initial_data, usize discard_alignment = 1)
         : m_desc(desc) {
         if (device == nullptr || desc.byte_width == 0) return;
 
@@ -77,7 +77,7 @@ public:
             return;
         }
         m_buffer = std::make_unique<MetalBuffer>(
-            device, desc.byte_width, usage, initial_data);
+            device, desc.byte_width, usage, initial_data, discard_alignment);
         if (m_buffer->handle() == nullptr) {
             m_buffer.reset();
         } else {
@@ -89,7 +89,7 @@ public:
     /// A buffer whose storage is @p external (an id<MTLBuffer>, retained):
     /// a D3D12 heap's whole-heap buffer (MetalBackendHeap). Never renamed.
     MetalBackendBuffer(void* device, void* external, BackendBufferDesc desc)
-        : m_desc(std::move(desc)) {
+        : m_desc(std::move(desc)), m_heap_storage(true) {
         m_buffer = std::make_unique<MetalBuffer>(
             device, external, m_desc.byte_width, BufferUsage::Storage);
         if (m_buffer->handle() == nullptr) m_buffer.reset();
@@ -216,12 +216,17 @@ public:
         return static_cast<u64>([(__bridge id<MTLBuffer>)handle gpuAddress]) +
                static_cast<u64>(native_offset());
     }
+    bool stable_descriptor_binding() const noexcept override { return m_heap_storage; }
     void note_gpu_bind() const {
         if (m_buffer) m_buffer->note_gpu_bind();
     }
     /// delta-record: MetalBuffer::note_gpu_bind_once.
     void note_gpu_bind_once(u64 gen) const {
         if (m_buffer) m_buffer->note_gpu_bind_once(gen);
+    }
+    /// Tests only: MetalBuffer::storage_gen_for_test.
+    [[nodiscard]] u64 storage_gen_for_test() const noexcept {
+        return m_buffer ? m_buffer->storage_gen_for_test() : 0;
     }
     /// A note_gpu_write range of unknown extent: treated as partial.
     static constexpr usize kUnknownRange = ~usize{0};
@@ -272,6 +277,7 @@ private:
     }
 
     BackendBufferDesc m_desc;
+    const bool m_heap_storage{false};
     std::unique_ptr<MetalBuffer> m_buffer;
     std::shared_ptr<MetalSharedLocal> m_shared;
     /// Window buffers: supplies fresh windows (set_window_source).
@@ -298,10 +304,9 @@ private:
 /// -- so every draw and dispatch reads the contents every earlier command in
 /// the stream left there, and a UAV's writes land in the resource.
 ///
-/// The bias depends only on FirstElement and the format: MetalBuffer
-/// publishes storage at offsets that are multiples of 256 (kDiscardAlign),
-/// which every linear-texture alignment divides. A rename to an offset that
-/// is not (none exists today) fails the view loudly rather than shifting it.
+/// The bias depends only on FirstElement and the format. A typed buffer's
+/// backing offsets are aligned to satisfy every supported format even when
+/// the first view is created after a rename.
 ///
 /// `MetalBuffer` may rename its allocation, so the alias is rebuilt whenever
 /// the source handle or GPU offset moves. The view does not own the buffer;
@@ -363,6 +368,11 @@ public:
     bool valid() const noexcept override { return m_texture != nullptr; }
 
     u32 element_bias() const noexcept override { return m_element_bias; }
+
+    [[nodiscard]] u64 gpu_resource_id() const override {
+        if (!valid()) return 0;
+        @autoreleasepool { return ((__bridge id<MTLTexture>)m_texture).gpuResourceID._impl; }
+    }
 
     /// Current alias, rebuilt if the buffer moved underneath it. Called
     /// while a draw or dispatch is being built, immediately before it is
@@ -475,10 +485,12 @@ private:
             textureBufferDescriptorWithPixelFormat:m_pixel_format
                                              width:texels
                                    resourceOptions:[mtl_buffer resourceOptions]
-                                             usage:m_shader_write
-                                                       ? (MTLTextureUsageShaderRead |
-                                                          MTLTextureUsageShaderWrite)
-                                                       : MTLTextureUsageShaderRead];
+                                             usage:metal_atomic_usage(
+                                                       m_pixel_format,
+                                                       m_shader_write
+                                                           ? (MTLTextureUsageShaderRead |
+                                                              MTLTextureUsageShaderWrite)
+                                                           : MTLTextureUsageShaderRead)];
         if (td == nil) return false;
         if (m_component_mapping != 0) {
             td.swizzle = metal_component_mapping(

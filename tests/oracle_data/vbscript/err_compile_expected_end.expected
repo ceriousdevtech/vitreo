@@ -1,0 +1,7 @@
+#stdout 0
+
+#stderr 112
+C:\vvbsprobe\scripts\err_compile_expected_end.vbs(3, 1) Microsoft VBScript compilation error: Expected 'End'
+
+
+#exit 1

@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline combase {
 
 namespace {
 
@@ -294,4 +294,4 @@ void CombaseManager::impl_VectorGetMany(Marshaler& m) {
     m.set_return(S_OK);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::combase

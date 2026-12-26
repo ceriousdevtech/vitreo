@@ -81,7 +81,7 @@ TEST_F(D3D9ManagerTest, CreateShaderRejectsBytecodeForTheOtherStage) {
 
 TEST_F(D3D9ManagerTest, CreateShaderRefusesBytecodeItCannotTranslate) {
     const auto [factory, device] = create_device();
-    // vs_3_0 with an `if` — flow control has no translation.
+    // vs_3_0 with an `if` -- flow control has no translation.
     const std::vector<u32> tokens{
         0xFFFE0300u,
         31u | (2u << 24), 0u, 0x80000000u,          // dcl_position v0
@@ -299,12 +299,12 @@ TEST_F(D3D9ManagerTest, TexturedDrawBindsTheTextureAndItsSamplerState) {
     ASSERT_EQ(invoke(D3D9InterfaceId::Device, 81, {device, 4, 0, 1}), D3D_OK);
 
     ASSERT_EQ(backend_.record.draws, 1u);
-    const graphics::BackendDrawCall& call = backend_.record.draw_calls.front();
+    const ::vitreo::graphics::BackendDrawCall& call = backend_.record.draw_calls.front();
     EXPECT_NE(call.textures[0], nullptr);
     EXPECT_EQ(call.samplers[0].address_u,
-              graphics::BackendAddressMode::MirrorOnce);
-    EXPECT_EQ(call.samplers[0].address_w, graphics::BackendAddressMode::Clamp);
-    EXPECT_EQ(call.samplers[0].mag_filter, graphics::BackendFilter::Linear);
+              ::vitreo::graphics::BackendAddressMode::MirrorOnce);
+    EXPECT_EQ(call.samplers[0].address_w, ::vitreo::graphics::BackendAddressMode::Clamp);
+    EXPECT_EQ(call.samplers[0].mag_filter, ::vitreo::graphics::BackendFilter::Linear);
     EXPECT_EQ(call.samplers[0].border_color, 0xFFFFFFFFu);
     EXPECT_FLOAT_EQ(call.samplers[0].lod_bias, lod_bias);
     // The generated fragment shader samples the stage.

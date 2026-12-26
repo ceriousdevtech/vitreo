@@ -4,8 +4,8 @@
 
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
-#include <winapi/kernel32/module/module.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/loader/module.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/core/thunk_registry.hpp>
 #include <capsule/vfs/host_filesystem.hpp>
 #include <core/pe/parser/pe_structures.hpp>
@@ -144,6 +144,76 @@ inline std::vector<u8> build_static_tls_test_dll(bool is_64bit) {
     auto* section = reinterpret_cast<pe::SectionHeader*>(
         data.data() + optional_offset + coff->SizeOfOptionalHeader);
     section->Characteristics |= pe::SCN_MEM_WRITE;
+    return data;
+}
+
+/// A 64-bit DLL exporting one ordinary function and one forwarder to
+/// "kernel32.TestFunc". The forwarder's EAT entry points back inside the
+/// export directory, which is how the PE format marks a forwarded export.
+inline std::vector<u8> build_forwarder_test_dll() {
+    auto data = build_notification_test_dll(/*is_64bit=*/true);
+    constexpr u32 pe_offset = 0x80;
+    constexpr u32 section_offset = 0x200;
+    constexpr u32 export_rva = 0x1100;
+    constexpr u32 export_size = 0x100;
+
+    const usize optional_offset =
+        pe_offset + sizeof(u32) + sizeof(pe::CoffHeader);
+    auto* optional = reinterpret_cast<pe::OptionalHeader64*>(
+        data.data() + optional_offset);
+    optional->DataDirectory[pe::DIR_EXPORT] = {export_rva, export_size};
+
+    // The base helper declares a 1-byte section; widen it so the export
+    // directory's RVAs fall inside it.
+    auto* coff = reinterpret_cast<pe::CoffHeader*>(
+        data.data() + pe_offset + sizeof(u32));
+    auto* section = reinterpret_cast<pe::SectionHeader*>(
+        data.data() + optional_offset + coff->SizeOfOptionalHeader);
+    section->VirtualSize = 0x200;
+
+    const auto file_of = [&](u32 rva) {
+        return static_cast<usize>(section_offset + (rva - 0x1000));
+    };
+    const auto put32 = [&](u32 rva, u32 value) {
+        std::memcpy(data.data() + file_of(rva), &value, sizeof(value));
+    };
+    const auto put16 = [&](u32 rva, u16 value) {
+        std::memcpy(data.data() + file_of(rva), &value, sizeof(value));
+    };
+    const auto put_str = [&](u32 rva, const char* text) {
+        std::memcpy(data.data() + file_of(rva), text, std::strlen(text) + 1);
+    };
+
+    constexpr u32 functions_rva = 0x1130;
+    constexpr u32 names_rva     = 0x1138;
+    constexpr u32 ordinals_rva  = 0x1140;
+    constexpr u32 direct_name_rva    = 0x1144;
+    constexpr u32 forwarded_name_rva = 0x1150;
+    constexpr u32 forwarder_str_rva  = 0x1160;
+    constexpr u32 dll_name_rva       = 0x1180;
+
+    pe::ExportDirectory dir{};
+    dir.Name = dll_name_rva;
+    dir.Base = 1;
+    dir.NumberOfFunctions = 2;
+    dir.NumberOfNames = 2;
+    dir.AddressOfFunctions = functions_rva;
+    dir.AddressOfNames = names_rva;
+    dir.AddressOfNameOrdinals = ordinals_rva;
+    std::memcpy(data.data() + file_of(export_rva), &dir, sizeof(dir));
+
+    // Ordinal 1 is ordinary code; ordinal 2's "address" is the forwarder
+    // string, which lives inside [export_rva, export_rva + export_size).
+    put32(functions_rva + 0, 0x1000);
+    put32(functions_rva + 4, forwarder_str_rva);
+    put32(names_rva + 0, direct_name_rva);
+    put32(names_rva + 4, forwarded_name_rva);
+    put16(ordinals_rva + 0, 0);
+    put16(ordinals_rva + 2, 1);
+    put_str(direct_name_rva, "DirectFunc");
+    put_str(forwarded_name_rva, "ForwardedFunc");
+    put_str(forwarder_str_rva, "kernel32.TestFunc");
+    put_str(dll_name_rva, "fwdtest.dll");
     return data;
 }
 

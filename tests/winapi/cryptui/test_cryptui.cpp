@@ -6,7 +6,7 @@
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/system/cryptui/cryptui.hpp>
 
 using namespace vitreo;

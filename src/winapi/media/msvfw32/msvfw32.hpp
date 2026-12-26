@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file msvfw32.hpp
-/// @brief msvfw32.dll — Video for Windows ICM (ICOpen / ICInfo / ICSendMessage)
+/// @brief msvfw32.dll -- Video for Windows ICM (ICOpen / ICInfo / ICSendMessage)
 ///
 /// Drivers32 (HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Drivers32)
 /// maps vidc.<FOURCC> to a guest codec DLL. ICOpen LoadLibrary's that module
@@ -17,15 +17,13 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo::capsule {
 class Registry;
 }
 
-namespace vitreo::winapi {
-
-class Marshaler;
-class ModuleManager;
+namespace vitreo::winapi::inline msvfw32 {
 
 struct VfwDriver {
     u32 fcc_type{0};
@@ -102,4 +100,4 @@ private:
 
 DllExports create_msvfw32_thunks(Msvfw32Manager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvfw32

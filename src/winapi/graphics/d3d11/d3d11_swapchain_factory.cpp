@@ -45,7 +45,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 bool D3D11Manager::read_swap_chain_desc(
     GuestAddr address, SwapChainDesc& desc) const {
@@ -320,4 +320,4 @@ void D3D11Manager::impl_CreateSwapChainForComposition(Marshaler& m) {
     m.set_return(result);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

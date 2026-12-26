@@ -1,0 +1,308 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/graphics/metal (the Metal backend). No
+// include guard: this file is included several times with different
+// VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// ---- behaviour levers: default on, a value starting with 0 turns one off
+VITREO_SWITCH(metal_pso_cache, "VITREO_METAL_PSO_CACHE", Flag, NotFirst0, On,
+              FirstUse,
+              NoMarker, User, NoEmitter,
+              "Share render pipeline states between identical descriptors")
+VITREO_SWITCH(metal_pass_merge, "VITREO_METAL_PASS_MERGE", Flag, NotFirst0, On,
+              FirstUse,
+              NoMarker, User, NoEmitter,
+              "Continue a render pass in the open encoder when its "
+              "attachments match")
+VITREO_SWITCH(metal_attachment_memo, "VITREO_METAL_ATTACHMENT_MEMO", Flag,
+              NotFirst0, On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Sample a bound attachment without a pass boundary while it is "
+              "clean")
+VITREO_SWITCH(metal_compute_batch, "VITREO_METAL_COMPUTE_BATCH", Flag,
+              NotFirst0, On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Keep adjacent compute dispatches in one compute encoder")
+VITREO_SWITCH(metal_concurrent_compute, "VITREO_METAL_CONCURRENT_COMPUTE", Flag,
+              NotFirst0, On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Run explicitly ordered (D3D12) dispatches in a concurrent compute "
+              "encoder, with memory barriers only at the frontend's barriers")
+VITREO_SWITCH(metal_compute_batch_barriers, "VITREO_METAL_COMPUTE_BATCH_BARRIERS", Flag,
+              NotFirst0, On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Continue a compute encoder across ordering barriers it can satisfy")
+VITREO_SWITCH(metal_retire_host_only_lists, "VITREO_METAL_RETIRE_HOST_ONLY_LISTS", Flag,
+              NotFirst0, On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Retire host-only command lists with the preceding GPU submission")
+VITREO_SWITCH(metal_compute_read_usage, "VITREO_METAL_COMPUTE_READ_USAGE",
+              Flag, NotFirst0, On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Declare read-only usage for a dispatch's flat resident "
+              "resources")
+VITREO_SWITCH(metal_compact_compute_dispatch, "VITREO_METAL_COMPACT_COMPUTE_DISPATCH",
+              Flag, NotFirst0, On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Assemble counter-only flat compute bindings without scanning other slots")
+VITREO_SWITCH(metal_compute_publish_one_lock, "VITREO_METAL_COMPUTE_PUBLISH_ONE_LOCK",
+              Flag, NotFirst0, On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Read acceleration structure presence during compute table publication")
+VITREO_SWITCH(metal_reuse_window_buffer_base, "VITREO_METAL_REUSE_WINDOW_BUFFER_BASE",
+              Flag, NotFirst0, On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Reuse the retained buffer's native address when a live window slot changes offset")
+VITREO_SWITCH(metal_fast_window_buffer_word, "VITREO_METAL_FAST_WINDOW_BUFFER_WORD",
+              Flag, NotFirst0, On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Update an ordinary live window slot directly when only its buffer offset changes")
+VITREO_SWITCH(metal_fast_typed_window_buffer_word, "VITREO_METAL_FAST_TYPED_WINDOW_BUFFER_WORD",
+              Flag, NotFirst0, On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Update a typed-raw live window slot directly and return its installed address")
+VITREO_SWITCH(metal_optimize_prepared_publication, "VITREO_METAL_OPTIMIZE_PREPARED_PUBLICATION",
+              Flag, NotFirst0, On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Skip empty acceleration and relocation metadata work for prepared SRV batches")
+VITREO_SWITCH(metal_fuse_compute_resident_retain, "VITREO_METAL_FUSE_COMPUTE_RESIDENT_RETAIN",
+              Flag, NotFirst0, On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Retain compute descriptor resources as they enter the residency list")
+VITREO_SWITCH(metal_capture_resource_reuse,
+              "VITREO_METAL_CAPTURE_RESOURCE_REUSE", Flag, NotFirst0, On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Share one resource-retention token across a deferred capture's "
+              "draws")
+VITREO_SWITCH(metal_capture_pass_reuse, "VITREO_METAL_CAPTURE_PASS_REUSE",
+              Flag, NotFirst0, On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Retain a captured pass's attachments through the capture's "
+              "token")
+VITREO_SWITCH(metal_splice_shared_residency,
+              "VITREO_METAL_SPLICE_SHARED_RESIDENCY", Flag, NotFirst0, On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Share one resolved residency list between a spliced list's "
+              "draws")
+VITREO_SWITCH(metal_empty_submit, "VITREO_METAL_EMPTY_SUBMIT", Flag, NotFirst0,
+              On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Return early from a submit that has nothing recorded")
+VITREO_SWITCH(metal_encode_lanes, "VITREO_METAL_ENCODE_LANES", Flag, NotFirst0,
+              On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Encode spliced command lists on parallel encode lanes")
+VITREO_SWITCH(gpu_watchdog, "VITREO_GPU_WATCHDOG", Flag, NotFirst0, On,
+              FirstUse,
+              NoMarker, User, NoEmitter,
+              "Watch in-flight command buffers and report slow or stuck ones")
+VITREO_SWITCH(metal_no_clear_fold, "VITREO_METAL_NO_CLEAR_FOLD", Flag, Present,
+              Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Record trailing clear-only passes as separate passes instead "
+              "of folding them into the next pass's load action")
+VITREO_SWITCH(present_blocking, "VITREO_PRESENT_BLOCKING", Flag, Present, Off,
+              FirstUse,
+              NoMarker, User, NoEmitter,
+              "Let a worker thread's vsynced present block for the next "
+              "drawable")
+
+// ---- presentation
+// Read at every swapchain creation and vsync change, never latched; the
+// tri-state stays at the site (resolve_vsync).
+VITREO_SWITCH(direct_display, "VITREO_DIRECT_DISPLAY", Flag, NotFirst0, On,
+              FirstUse, NoMarker, User, NoEmitter,
+              "While a swap chain layer covers a full-screen window, clear the "
+              "background colours AppKit and Vitreo paint above it (window "
+              "frame, content plate, host layer) so WindowServer can scan it "
+              "out direct-to-display; restored when the window leaves full "
+              "screen. 0: always composited (old tree)")
+VITREO_SWITCH(direct_display_diag, "VITREO_DIRECT_DISPLAY_DIAG", Flag,
+              Not0Exact, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Log [direct-display] eligibility changes per swap chain layer "
+              "and, every 2 s, Core Animation's own direct/composited status "
+              "for it")
+VITREO_SWITCH(vsync, "VITREO_VSYNC", String, String, nullptr, EveryCall,
+              NoMarker, User, NoEmitter,
+              "Force display sync off (a value starting with 0) or on (any "
+              "other value); unset or empty keeps the guest's request")
+// The site parses the text with atof and computes the unset default at run
+// time.
+VITREO_SWITCH(present_max_fps, "VITREO_PRESENT_MAX_FPS", String, String,
+              nullptr, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Present rate cap in frames per second (atof; 0 or less "
+              "disables the cap); unset uses the highest attached display "
+              "refresh")
+
+// ---- shader compilation
+VITREO_SWITCH(metal_math_mode, "VITREO_METAL_MATH_MODE", String, String,
+              nullptr, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Override every library's math mode: fast, relaxed or safe "
+              "(anything else is ignored)")
+VITREO_SWITCH(metal_compile_salt, "VITREO_METAL_COMPILE_SALT", String, String,
+              nullptr, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Text mixed into compiled shader identities, to force fresh "
+              "compiles")
+VITREO_SWITCH(dump_msl_dir, "VITREO_DUMP_MSL_DIR", String, String, nullptr,
+              FirstUse,
+              NoMarker, User, NoEmitter,
+              "Write each shader's MSL source into this directory under its "
+              "tag")
+VITREO_SWITCH(dump_msl, "VITREO_DUMP_MSL", Flag, Present, Off, FirstUse,
+              Or("/tmp/vitreo-dump-msl"), User, NoEmitter,
+              "Write each shader's MSL source into /tmp/vitreo-msl under its "
+              "tag when VITREO_DUMP_MSL_DIR is unset (or touch the marker: a "
+              "store-launched game does not inherit the environment)")
+// Read each time a render pipeline fails to build, never latched.
+VITREO_SWITCH(metal_pipeline_dump, "VITREO_METAL_PIPELINE_DUMP", Flag, Present,
+              Off, EveryCall,
+              NoMarker, User, NoEmitter,
+              "Print the MSL of the first render pipeline that fails to build")
+// The reading static in metal_shader_validation.hpp stays: it prints one
+// line when the switch is on.
+VITREO_SWITCH(metal_shader_validation, "VITREO_METAL_SHADER_VALIDATION", Flag,
+              NonEmptyNotFirst0, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Request per-pipeline Metal shader validation (macOS 15+)")
+
+// ---- diagnostics
+VITREO_SWITCH(gpu_profile, "VITREO_GPU_PROFILE", Flag, NonEmptyNotFirst0, Off,
+              FirstUse,
+              Or("/tmp/vitreo-gpu-profile"), User, NoEmitter,
+              "Time every pass on the GPU and report the costliest per "
+              "interval (or touch the marker: a store-launched game does not "
+              "inherit the environment)")
+VITREO_SWITCH(gpu_profile_dispatch, "VITREO_GPU_PROFILE_DISPATCH", Flag,
+              NonEmptyNotFirst0, Off, FirstUse,
+              Or("/tmp/vitreo-gpu-profile-dispatch"), User, NoEmitter,
+              "With GPU profiling, time each regular dispatch: by samples on "
+              "devices that sample at dispatch boundaries, else in an encoder "
+              "of its own (or touch the marker: a store-launched game does "
+              "not inherit the environment)")
+VITREO_SWITCH(gpu_profile_render_ids, "VITREO_GPU_PROFILE_RENDER_IDS", Flag,
+              NonEmptyNotFirst0, Off, FirstUse, NoMarker, User, NoEmitter,
+              "With GPU profiling, label sampled render encoders and log their draw mix")
+// Both readers parse the text with atof.
+VITREO_SWITCH(gpu_profile_seconds, "VITREO_GPU_PROFILE_SECONDS", String,
+              String, nullptr, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Seconds between GPU profile reports (atof; below 0.5 means 5)")
+VITREO_SWITCH(gpu_profile_top, "VITREO_GPU_PROFILE_TOP", String, String,
+              nullptr, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Rows per GPU profile report (atol; 0 or less means 40)")
+VITREO_SWITCH(gpu_watch_split, "VITREO_GPU_WATCH_SPLIT", Flag, Present, Off,
+              FirstUse,
+              Or("/tmp/vitreo-gpu-watch-split"), User, NoEmitter,
+              "End the command buffer after every pass and dispatch and name "
+              "each draw's size, so a stuck buffer names one pass (or touch "
+              "the marker: a store-launched game does not inherit the "
+              "environment)")
+VITREO_SWITCH(gpu_watch_stats, "VITREO_GPU_WATCH_STATS", Flag, Present, Off,
+              FirstUse,
+              Or("/tmp/vitreo-gpu-watch-stats"), User, NoEmitter,
+              "Print GPU busy time and the slowest command buffer once a "
+              "second (or touch the marker: a store-launched game does not "
+              "inherit the environment)")
+VITREO_SWITCH(gpu_timeline, "VITREO_GPU_TIMELINE", Flag, NonEmptyNotFirst0, Off,
+              FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log each Metal recorder command buffer's enqueue, commit, "
+              "GPU start and end, and completion callback times")
+VITREO_SWITCH(gpu_watch_slow_ms, "VITREO_GPU_WATCH_SLOW_MS", String, String,
+              nullptr, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Report a command buffer whose GPU time exceeds this many "
+              "milliseconds (atof; unset means 1000)")
+// Read as VITREO_D3D11_DIAG || this. VITREO_D3D11_DIAG is shared with the
+// d3d11 frontend and is still read raw beside it.
+VITREO_SWITCH(metal_error_diag, "VITREO_METAL_ERROR_DIAG", Flag, Present, Off,
+              FirstUse,
+              NoMarker, User, NoEmitter,
+              "Report every command buffer that completes with an error")
+VITREO_SWITCH(metal_submit_profile, "VITREO_METAL_SUBMIT_PROFILE", Flag,
+              NonEmptyNotFirst0, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Count and time throttled submits and presents")
+VITREO_SWITCH(compute_batch_diag, "VITREO_COMPUTE_BATCH_DIAG", Flag, First1,
+              Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Count compute dispatches that reused an encoder, and the "
+              "submit queue's depth")
+VITREO_SWITCH(attachment_barrier_diag, "VITREO_ATTACHMENT_BARRIER_DIAG", Flag,
+              First1, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Count attachment barriers and how each was resolved")
+VITREO_SWITCH(metal_precise_attachment_barriers,
+              "VITREO_METAL_PRECISE_ATTACHMENT_BARRIERS", Flag, NotFirst0, On,
+              FirstUse, NoMarker, User, NoEmitter,
+              "A D3D12 transition out of RENDER_TARGET / DEPTH_WRITE ends the "
+              "open render pass only when it names one of the pass's "
+              "attachments (aliasing barriers keep the heap-overlap test), and "
+              "a barrier that orders other resources waits for their fences "
+              "inside the open pass instead of ending it. 0: the conservative "
+              "boundaries (A/B)")
+VITREO_SWITCH(indirect_resource_access_diag,
+              "VITREO_INDIRECT_RESOURCE_ACCESS_DIAG", Flag, First1, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Count draws whose indirect resources were all read-only")
+VITREO_SWITCH(present_pixel_diag, "VITREO_PRESENT_PIXEL_DIAG", Flag, Present,
+              Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Scan a presented CPU surface's pixels and palette once a "
+              "second")
+VITREO_SWITCH(dump_present_frame, "VITREO_DUMP_PRESENT_FRAME", String, String,
+              nullptr, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Write the presented CPU surface to this path")
+
+// ---- present capture (metal_backend_swap_chain.mm): read on every present
+// while VITREO_D3D9_DUMP_PRESENT or VITREO_D3D11_DUMP_PRESENT is set. Those
+// two and VITREO_D3D11_DUMP_PRESENT_AFTER are still read raw.
+VITREO_SWITCH(d3d11_dump_present_trigger, "VITREO_D3D11_DUMP_PRESENT_TRIGGER",
+              String, String, nullptr, EveryCall,
+              NoMarker, User, NoEmitter,
+              "Path of a file whose existence arms the D3D11 present capture")
+// strtoul(text, nullptr, 0), truncated to unsigned at the site.
+VITREO_SWITCH(d3d9_dump_present_after, "VITREO_D3D9_DUMP_PRESENT_AFTER",
+              Integer, U64Strtoull(0), 0, EveryCall,
+              NoMarker, User, NoEmitter,
+              "Hold the D3D9 present capture back until this many presents "
+              "have gone by")
+VITREO_SWITCH(d3d9_dump_ready, "VITREO_D3D9_DUMP_READY", Flag, Present, Off,
+              EveryCall,
+              NoMarker, User, NoEmitter,
+              "Arm the D3D9 present capture")
+VITREO_SWITCH(metal_ds_planes, "VITREO_METAL_DS_PLANES", Flag, Not0Exact, On,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Track depth and stencil plane writes separately; exactly 0 dirties both")
+VITREO_SWITCH(metal_uav_compression, "VITREO_METAL_UAV_COMPRESSION", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Create UAV textures without PixelFormatView (keeps lossless "
+              "compression) and clear them through a typed view; 0 restores "
+              "the unsigned-view clear (A/B)")
+VITREO_SWITCH(metal_untracked_heaps, "VITREO_METAL_UNTRACKED_HEAPS", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Create the buffer of an explicitly ordered (D3D12) heap with "
+              "untracked hazards; Vitreo's fences order it. 0 keeps Metal's "
+              "tracking (A/B)")
+VITREO_SWITCH(metal_stage_fences, "VITREO_METAL_STAGE_FENCES", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "After a barrier with fragment-side consumers only, render "
+              "encoders wait for its fences before the fragment stage; their "
+              "vertex stages wait only for the barrier before. 0: every "
+              "render stage waits (A/B)")
+VITREO_SWITCH(metal_fold_blits, "VITREO_METAL_FOLD_BLITS", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Run copies and fills of up to 64 KiB that follow a dispatch as "
+              "a dispatch in its compute encoder, not a blit encoder (A/B)")
+VITREO_SWITCH(metal_encode_thread_qos, "VITREO_METAL_ENCODE_QOS", Flag, NotFirst0, On,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Run the Metal encode/submit thread at USER_INTERACTIVE QoS; 0 keeps "
+              "USER_INITIATED (A/B)")

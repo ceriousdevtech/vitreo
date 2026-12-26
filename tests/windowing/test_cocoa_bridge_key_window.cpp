@@ -55,11 +55,11 @@ TEST_F(CocoaBridgeTest, AppActivationDoesNotRestoreHiddenWindows) {
 }
 
 TEST_F(CocoaBridgeTest, ShowingAChildOfAHiddenTopLevelShowsAndActivatesNothing) {
-    // Spotify (CEF), 2026-10-22: ShowWindow(SW_SHOW) on its "Chrome Legacy
-    // Window" child while the top-level was still hidden put the top-level's
-    // NSWindow on screen and made it key, and USER32 then activated the
-    // hidden window before Chromium had built its widget: a NULL dereference
-    // in the WM_SETFOCUS handler, after which crashpad terminated the browser
+    // Spotify (CEF): ShowWindow(SW_SHOW) on its "Chrome Legacy Window" child
+    // while the top-level was still hidden put the top-level's NSWindow on
+    // screen and made it key, and USER32 then activated the hidden window
+    // before Chromium had built its widget: a NULL dereference in the
+    // WM_SETFOCUS handler, after which crashpad terminated the browser
     // process. Learn IsWindowVisible: a window is visible only when it and
     // all its parents are. ShowWindow on a WS_CHILD window activates nothing
     // (SWP_NOACTIVATE, measured setparent_child_to_desktop).

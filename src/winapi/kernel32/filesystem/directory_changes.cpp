@@ -4,6 +4,7 @@
 #include "winapi/kernel32/filesystem/directory_changes.hpp"
 
 #include "core/memory/guest_memory.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -18,34 +19,9 @@
 #include <dispatch/dispatch.h>
 #endif
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 namespace dirchange {
-
-namespace {
-
-void utf8_to_utf16(const std::string& text, std::vector<u16>& out) {
-    for (usize i = 0; i < text.size();) {
-        u32 c = static_cast<u8>(text[i]);
-        usize n = 1;
-        if (c >= 0xF0) { c &= 0x07; n = 4; }
-        else if (c >= 0xE0) { c &= 0x0F; n = 3; }
-        else if (c >= 0xC0) { c &= 0x1F; n = 2; }
-        for (usize k = 1; k < n && i + k < text.size(); ++k) {
-            c = (c << 6) | (static_cast<u8>(text[i + k]) & 0x3F);
-        }
-        i += n;
-        if (c >= 0x10000) {
-            c -= 0x10000;
-            out.push_back(static_cast<u16>(0xD800 | (c >> 10)));
-            out.push_back(static_cast<u16>(0xDC00 | (c & 0x3FF)));
-        } else {
-            out.push_back(static_cast<u16>(c));
-        }
-    }
-}
-
-}  // namespace
 
 std::vector<Record> translate(const std::vector<HostEvent>& events, bool subtree, u32 filter,
                               std::vector<std::string>& added) {
@@ -120,8 +96,7 @@ std::vector<Record> translate(const std::vector<HostEvent>& events, bool subtree
 std::optional<std::vector<u8>> serialize(const std::vector<Record>& records, u32 capacity) {
     std::vector<u8> out;
     for (usize i = 0; i < records.size(); ++i) {
-        std::vector<u16> name;
-        utf8_to_utf16(records[i].name, name);
+        const std::u16string name = utf8_to_utf16_lossy(records[i].name);
         const usize start = out.size();
         const usize length = 12 + name.size() * 2;
         const bool last = i + 1 == records.size();
@@ -169,17 +144,53 @@ struct DirectoryChangeService::Watch {
 #endif
 };
 
+struct DirectoryChangeService::Subscription {
+    std::string root;   ///< resolved host path
+    bool subtree = false;
+    u32 filter = 0;
+    std::function<void(bool)> set;
+    /// Orders deliveries, rearm and unsubscribe; guards the fields below.
+    std::mutex mutex;
+    std::vector<std::string> added;
+    bool armed = true;     ///< the next matching change signals the handle
+    bool pending = false;  ///< a change arrived while not armed
+    bool closed = false;
+#ifdef __APPLE__
+    FSEventStreamRef stream = nullptr;
+    dispatch_queue_t queue = nullptr;
+#endif
+};
+
 DirectoryChangeService::DirectoryChangeService(GuestMemory& memory, Completion completion)
     : m_memory(memory), m_completion(std::move(completion)) {}
 
 DirectoryChangeService::~DirectoryChangeService() {
     std::vector<u32> handles;
+    std::vector<u32> keys;
     {
         std::lock_guard lock(m_mutex);
         for (const auto& [handle, watch] : m_watches) handles.push_back(handle);
+        for (const auto& [key, subscription] : m_subscriptions) keys.push_back(key);
     }
     for (u32 handle : handles) close(handle);
+    for (u32 key : keys) unsubscribe(key);
 }
+
+namespace {
+
+[[nodiscard]] std::string resolve_root(const std::string& host_directory) {
+    char resolved[PATH_MAX] = {};
+    std::string root = ::realpath(host_directory.c_str(), resolved) ? resolved : host_directory;
+    while (root.size() > 1 && root.back() == '/') root.pop_back();
+    return root;
+}
+
+[[nodiscard]] i64 now_seconds() {
+    return std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+}  // namespace
 
 #ifdef __APPLE__
 namespace {
@@ -189,6 +200,7 @@ struct StreamContext {
     u32 handle;
     std::string root;
     i64 start_seconds;
+    bool notification;   ///< a FindFirstChangeNotification subscription
 };
 
 void stream_callback(ConstFSEventStreamRef, void* info, size_t count, void* paths,
@@ -236,7 +248,53 @@ void stream_callback(ConstFSEventStreamRef, void* info, size_t count, void* path
         overflow.relative = "\x01overflow";
         events.push_back(overflow);
     }
-    if (!events.empty()) context->service->deliver(context->handle, events);
+    if (events.empty()) return;
+    if (context->notification) {
+        context->service->deliver_notification(context->handle, events);
+    } else {
+        context->service->deliver(context->handle, events);
+    }
+}
+
+/// Start a file-level stream on @p context->root; a created stream owns
+/// @p context.
+bool open_stream(StreamContext* context, FSEventStreamRef& stream_out,
+                 dispatch_queue_t& queue_out) {
+    FSEventStreamContext stream_context{
+        0, context, nullptr,
+        [](const void* info) { delete static_cast<const StreamContext*>(info); }, nullptr};
+    CFStringRef path =
+        CFStringCreateWithCString(nullptr, context->root.c_str(), kCFStringEncodingUTF8);
+    CFArrayRef paths =
+        CFArrayCreate(nullptr, reinterpret_cast<const void**>(&path), 1, &kCFTypeArrayCallBacks);
+    FSEventStreamRef stream = FSEventStreamCreate(
+        nullptr, &stream_callback, &stream_context, paths, kFSEventStreamEventIdSinceNow, 0.03,
+        kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer);
+    CFRelease(paths);
+    CFRelease(path);
+    if (stream == nullptr) return false;
+    dispatch_queue_t queue = dispatch_queue_create(
+        context->notification ? "vitreo.FindFirstChangeNotification" : "vitreo.ReadDirectoryChangesW",
+        DISPATCH_QUEUE_SERIAL);
+    FSEventStreamSetDispatchQueue(stream, queue);
+    if (!FSEventStreamStart(stream)) {
+        FSEventStreamInvalidate(stream);
+        FSEventStreamRelease(stream);
+        dispatch_release(queue);
+        return false;
+    }
+    stream_out = stream;
+    queue_out = queue;
+    return true;
+}
+
+void close_stream(FSEventStreamRef stream, dispatch_queue_t queue) {
+    FSEventStreamStop(stream);
+    FSEventStreamInvalidate(stream);
+    FSEventStreamRelease(stream);
+    // Drain a callback already running on the queue before its target goes.
+    dispatch_sync(queue, ^{});
+    dispatch_release(queue);
 }
 
 }  // namespace
@@ -250,13 +308,9 @@ std::shared_ptr<DirectoryChangeService::Watch> DirectoryChangeService::watch_for
     if (found != m_watches.end()) return found->second;
     auto watch = std::make_shared<Watch>();
     watch->handle = request.handle;
-    char resolved[PATH_MAX] = {};
-    watch->root = ::realpath(request.host_directory.c_str(), resolved) ? resolved
-                                                                       : request.host_directory;
-    while (watch->root.size() > 1 && watch->root.back() == '/') watch->root.pop_back();
+    watch->root = resolve_root(request.host_directory);
     watch->capacity = request.length;
-    watch->start_seconds = std::chrono::duration_cast<std::chrono::seconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count();
+    watch->start_seconds = now_seconds();
     m_watches[request.handle] = watch;
     created = true;
     return watch;
@@ -268,25 +322,11 @@ bool DirectoryChangeService::ensure_stream(const std::shared_ptr<Watch>& watch) 
         std::lock_guard lock(m_mutex);
         if (watch->stream != nullptr || watch->root.empty()) return true;
     }
-    auto* context = new StreamContext{this, watch->handle, watch->root, watch->start_seconds};
-    FSEventStreamContext stream_context{
-        0, context, nullptr,
-        [](const void* info) { delete static_cast<const StreamContext*>(info); }, nullptr};
-    CFStringRef path = CFStringCreateWithCString(nullptr, watch->root.c_str(), kCFStringEncodingUTF8);
-    CFArrayRef paths =
-        CFArrayCreate(nullptr, reinterpret_cast<const void**>(&path), 1, &kCFTypeArrayCallBacks);
-    FSEventStreamRef stream = FSEventStreamCreate(
-        nullptr, &stream_callback, &stream_context, paths, kFSEventStreamEventIdSinceNow, 0.03,
-        kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer);
-    CFRelease(paths);
-    CFRelease(path);
-    if (stream == nullptr) return false;
-    dispatch_queue_t queue =
-        dispatch_queue_create("vitreo.ReadDirectoryChangesW", DISPATCH_QUEUE_SERIAL);
-    FSEventStreamSetDispatchQueue(stream, queue);
-    if (!FSEventStreamStart(stream)) {
-        FSEventStreamInvalidate(stream);
-        FSEventStreamRelease(stream);
+    FSEventStreamRef stream = nullptr;
+    dispatch_queue_t queue = nullptr;
+    if (!open_stream(new StreamContext{this, watch->handle, watch->root, watch->start_seconds,
+                                       false},
+                     stream, queue)) {
         return false;
     }
     std::lock_guard lock(m_mutex);
@@ -476,12 +516,9 @@ void DirectoryChangeService::close(u32 handle) {
     }
 #ifdef __APPLE__
     if (watch->stream != nullptr) {
-        FSEventStreamStop(watch->stream);
-        FSEventStreamInvalidate(watch->stream);
-        FSEventStreamRelease(watch->stream);
-        // Drain a callback already running on the queue before the watch goes.
-        dispatch_sync(watch->queue, ^{});
+        close_stream(watch->stream, watch->queue);
         watch->stream = nullptr;
+        watch->queue = nullptr;
     }
 #endif
     for (const auto& request : pending) {
@@ -496,4 +533,124 @@ void DirectoryChangeService::close(u32 handle) {
     }
 }
 
-}  // namespace vitreo::winapi
+// -----------------------------------------------------------------------------
+// FindFirstChangeNotification subscriptions
+// https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-findfirstchangenotificationw
+// https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-findnextchangenotification
+// -----------------------------------------------------------------------------
+
+bool DirectoryChangeService::subscribe(u32 key, const std::string& host_directory, bool subtree,
+                                       u32 filter, std::function<void(bool)> set) {
+    // A key still present belongs to a handle that closed without
+    // FindCloseChangeNotification; its value has been reused.
+    unsubscribe(key);
+    auto subscription = std::make_shared<Subscription>();
+    subscription->root = resolve_root(host_directory);
+    subscription->subtree = subtree;
+    subscription->filter = filter;
+    subscription->set = std::move(set);
+    {
+        std::lock_guard lock(m_mutex);
+        m_subscriptions[key] = subscription;
+    }
+#ifdef __APPLE__
+    FSEventStreamRef stream = nullptr;
+    dispatch_queue_t queue = nullptr;
+    if (open_stream(new StreamContext{this, key, subscription->root, now_seconds(), true}, stream,
+                    queue)) {
+        std::lock_guard lock(subscription->mutex);
+        subscription->stream = stream;
+        subscription->queue = queue;
+        return true;
+    }
+#endif
+    std::lock_guard lock(m_mutex);
+    m_subscriptions.erase(key);
+    return false;
+}
+
+bool DirectoryChangeService::rearm(u32 key) {
+    std::shared_ptr<Subscription> subscription;
+    {
+        std::lock_guard lock(m_mutex);
+        const auto found = m_subscriptions.find(key);
+        if (found == m_subscriptions.end()) return false;
+        subscription = found->second;
+    }
+    std::lock_guard lock(subscription->mutex);
+    if (subscription->closed) return false;
+    if (subscription->pending) {
+        // Changes recorded since the last signal satisfy the next wait.
+        subscription->pending = false;
+        subscription->armed = false;
+        subscription->set(true);
+    } else {
+        subscription->set(false);
+        subscription->armed = true;
+    }
+    return true;
+}
+
+void DirectoryChangeService::unsubscribe(u32 key) {
+    std::shared_ptr<Subscription> subscription;
+    {
+        std::lock_guard lock(m_mutex);
+        const auto found = m_subscriptions.find(key);
+        if (found == m_subscriptions.end()) return;
+        subscription = found->second;
+        m_subscriptions.erase(found);
+    }
+#ifdef __APPLE__
+    FSEventStreamRef stream = nullptr;
+    dispatch_queue_t queue = nullptr;
+#endif
+    {
+        // Waits out a delivery in progress; later ones see closed.
+        std::lock_guard lock(subscription->mutex);
+        subscription->closed = true;
+#ifdef __APPLE__
+        stream = subscription->stream;
+        queue = subscription->queue;
+        subscription->stream = nullptr;
+        subscription->queue = nullptr;
+#endif
+    }
+#ifdef __APPLE__
+    if (stream != nullptr) close_stream(stream, queue);
+#endif
+}
+
+void DirectoryChangeService::deliver_notification(
+        u32 key, const std::vector<dirchange::HostEvent>& events) {
+    std::shared_ptr<Subscription> subscription;
+    {
+        std::lock_guard lock(m_mutex);
+        const auto found = m_subscriptions.find(key);
+        if (found == m_subscriptions.end()) return;
+        subscription = found->second;
+    }
+    std::lock_guard lock(subscription->mutex);
+    if (subscription->closed) return;
+    // Dropped host events: Windows overflows the notify buffer, which still
+    // completes the wait.
+    bool changed = false;
+    std::vector<dirchange::HostEvent> real;
+    real.reserve(events.size());
+    for (const auto& event : events) {
+        if (event.relative == "\x01overflow") changed = true;
+        else real.push_back(event);
+    }
+    if (!dirchange::translate(real, subscription->subtree, subscription->filter,
+                              subscription->added).empty()) {
+        changed = true;
+    }
+    if (!changed) return;
+    if (subscription->armed) {
+        subscription->armed = false;
+        subscription->set(true);
+    } else {
+        subscription->pending = true;
+    }
+}
+
+}  // namespace vitreo::winapi::kernel32

@@ -1,0 +1,82 @@
+create-ansi ok=1 error=0
+create-local-alias ok=1 error=183
+create-global-wide ok=1 error=0
+open-query-inheritable ok=1 error=4869954
+get-inherit ok=1
+inherit-flag=1
+set-via-query-only ok=0 error=5
+set-global ok=1 error=4869954
+query-global ok=1 error=4869954 length=112 flags=8192
+query-local ok=1 error=4869954 length=112 flags=0
+open-mask-00000000 ok=0 error=5
+open-mask-00000020 ok=1 error=4869954
+query-mask-00000020 ok=0 error=5 length=0 flags=0
+open-mask-00000040 ok=0 error=5
+open-mask-80000000 ok=1 error=4869954
+query-mask-80000000 ok=1 error=4869954 length=112 flags=8192
+open-mask-40000000 ok=1 error=4869954
+query-mask-40000000 ok=0 error=5 length=0 flags=0
+open-mask-20000000 ok=1 error=4869954
+query-mask-20000000 ok=0 error=5 length=0 flags=0
+open-mask-10000000 ok=1 error=4869954
+query-mask-10000000 ok=1 error=4869954 length=112 flags=8192
+open-mask-02000000 ok=1 error=4869954
+query-mask-02000000 ok=1 error=4869954 length=112 flags=8192
+child-inherited-handle=22
+assign-child ok=1 error=4869954
+child-open-and-membership=21
+member-after-first-close=258
+member-exit-after-last-close=0
+open-after-last-close ok=0 error=2
+create-collides-with-event ok=0 error=6
+open-collides-with-event ok=0 error=6
+event-collides-with-job ok=0 error=6
+peer-event-collides-with-job=27
+create-empty-dacl ok=1 error=0
+open-empty-dacl ok=0 error=5
+recreate-global ok=1 error=0
+set-recreated ok=1 error=4869954
+holder-open=0
+member-while-peer-holds=258
+holder-exit=25
+member-exit-after-peer-close=0
+assign-live-member ok=1
+open-with-member-and-no-handles ok=0 error=2
+rebind-name-with-member ok=1 error=0
+old-member-in-rebound-job ok=1 member=0
+terminate-rebound-job ok=1 error=4869954
+old-member-survives=258
+terminated-live-member-code=77
+open-after-member-and-handle-exit ok=0 error=2
+child-keeps-inherited-job-after-parent-close=22
+open-after-inherited-job-exit ok=0 error=2
+owner-job-ready=0
+open-job-and-member-across-owner=1
+creator-abrupt-exit=76
+member-survives-creator-exit=258
+member-wait-after-last-peer-close=0
+member-exit-after-abrupt-creator-and-last-close=0
+duplicate-local ok=1 error=4869954
+query-duplicate ok=1 error=4869954 length=112 flags=0
+set-via-duplicate-query-only ok=0 error=5
+create-name-empty ok=1 error=0
+open-name-empty ok=0 error=6
+create-name-global-empty ok=0 error=123
+open-name-global-empty ok=0 error=123
+create-name-local-empty ok=0 error=123
+open-name-local-empty ok=0 error=123
+create-name-backslash ok=0 error=3
+open-name-backslash ok=0 error=3
+create-name-global-backslash ok=0 error=3
+open-name-global-backslash ok=0 error=3
+create-name-length-261 ok=1 error=0
+open-name-length-261 ok=1 error=4869954
+create-name-length-260 ok=1 error=0
+open-name-length-260 ok=1 error=4869954
+create-name-length-259 ok=1 error=0
+open-name-length-259 ok=1 error=4869954
+create-name-case-sensitive ok=1 error=0
+open-name-case-sensitive ok=1 error=4869954
+create-unicode-name ok=1 error=0
+open-unicode-as-ansi ok=1 error=4869954
+create-unicode-as-ansi-alias ok=1 error=183

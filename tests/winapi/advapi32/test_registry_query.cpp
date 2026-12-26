@@ -2,7 +2,7 @@
 #include "winapi/advapi32/registry/registry.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "core/cpu/state/cpu_state.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include <algorithm>
 #include <array>
 #include <cstring>

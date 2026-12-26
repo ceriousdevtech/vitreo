@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
 //
-// WS2 loop-idiom crossover thresholds and per-call budget. Measured by
-// tests/cpu/test_jit_loop_idiom_bench.cpp (VITREO_BENCH_WS2=1); the table
-// and the rule are recorded beside the constants.
+// Loop-idiom crossover thresholds and per-call budget. Measured by
+// tests/cpu/test_jit_loop_idiom_bench.cpp (VITREO_BENCH_WS2=1); the table and
+// the rule are recorded beside the constants.
 
 #pragma once
 
@@ -18,7 +18,7 @@ inline constexpr u32 kMinItersFloor = 1;
 /// this many bytes, and never fewer iterations than the REP string helpers'
 /// MAX_JIT_LOOP_ITERS (4095) chunk, before the block returns to the
 /// dispatcher. 64 KiB is ~3-6 us of host memcpy/memchr, well inside the
-/// 16 ms GUI pump the in-block loop cap protects.
+/// dispatcher-return latency the in-block loop cap protects.
 inline constexpr u64 kMaxBulkBytesPerCall = 64 * 1024;
 inline constexpr u64 kMinItersPerCall = 4095;
 
@@ -37,18 +37,18 @@ struct Lowering {
     u32 min_iters{kMinItersFloor};
 };
 
-// MEASURED TABLE: tests/cpu/test_jit_loop_idiom_bench.cpp LoopIdiomBench.Gate,
-// 2026-10-29 22:25 rerun, Apple M-series 10P+4E, QOS_CLASS_USER_INTERACTIVE,
+// Measured TABLE: tests/cpu/test_jit_loop_idiom_bench.cpp LoopIdiomBench.Gate,
+// Apple M-series 10P+4E, QOS_CLASS_USER_INTERACTIVE,
 // two whole-suite runs of 11 interleaved On/Off batches (>= 2 ms each) per
-// size, under the shared bench lock with 1-minute load 4.3-4.9 (no build or
+// size, with 1-minute load 4.3-4.9 (no build or
 // guest alongside). Cells are off/on on the best batch (min) per arm, mean of
 // the two runs, with the prologue forced on and no threshold. "x10" is the
-// program-rule crossover (smallest sampled size from which On is >= 10%
-// faster there and at every larger size). "T" is the shipped threshold,
-// min_iters * element bytes: the smallest sampled size from which the best
-// batch is >= 1.2x at T and every larger size (keep rule), never below x10.
-// "@T" is the shipping-configuration Gate ratio at T, run 1 / run 2. Below T
-// the inline gate declines and runs the unchanged body.
+// crossover (smallest sampled size from which On is >= 10% faster
+// there and at every larger size). "T" is the shipped threshold, min_iters *
+// element bytes: the smallest sampled size from which the best batch is >=
+// 1.2x at T and every larger size (keep rule), never below x10. "@T" is the
+// shipping-configuration Gate ratio at T, run 1 / run 2. Below T the inline
+// gate declines and runs the unchanged body.
 //
 //  pat kind  w   4     16    64    256   1K    4K    64K   x10(B) T(B)  @T         verdict
 //  F1  fill  1   0.61  0.97  2.21  6.14  20.0  40.6  62.5     32    64  2.16/2.15  on, 64 it

@@ -5,12 +5,16 @@
 /// Every expected value here was produced by Windows (tools/oracle_probe/*
 /// .expected); none is derived from Vitreo.
 
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+#include "capsule/vfs/path_encoding.hpp"
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstdio>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -176,7 +180,7 @@ TEST(CodepageConvert, StrictUtf8FailureKeepsConvertedPrefix) {
 TEST(CodepageConvert, ValidityMatchesWindows) {
     // string_conversion_flags_probe.expected "V" lines, for the pages Vitreo
     // implements; UTF-7 and the DBCS pages are valid on Windows but not yet
-    // implemented here, so they honestly report FALSE.
+    // implemented here, so they report FALSE.
     EXPECT_TRUE(is_valid_code_page(65001));
     EXPECT_TRUE(is_valid_code_page(1252));
     EXPECT_TRUE(is_valid_code_page(437));
@@ -184,4 +188,90 @@ TEST(CodepageConvert, ValidityMatchesWindows) {
     EXPECT_TRUE(is_valid_code_page(28591));
     for (u32 pseudo : {0u, 1u, 2u, 3u, 42u}) EXPECT_FALSE(is_valid_code_page(pseudo));
     EXPECT_FALSE(is_valid_code_page(12345));
+}
+
+namespace {
+
+std::string unhex(std::string_view h) {
+    std::string out;
+    for (usize i = 0; i + 1 < h.size(); i += 2) {
+        out.push_back(static_cast<char>(std::stoi(std::string(h.substr(i, 2)), nullptr, 16)));
+    }
+    return out;
+}
+
+std::u16string unhex16(std::string_view h) {
+    std::u16string out;
+    for (usize i = 0; i + 3 < h.size(); i += 4) {
+        out.push_back(static_cast<char16_t>(std::stoi(std::string(h.substr(i, 4)), nullptr, 16)));
+    }
+    return out;
+}
+
+} // namespace
+
+// Every M0 (flags 0) and M1 (MB_ERR_INVALID_CHARS) row of the corpus: lossy
+// yields the Windows output, strict fails exactly where Windows reports 1113.
+TEST(CodepageConvert, Utf8HelpersFollowCorpus) {
+    std::ifstream expected(VITREO_ORACLE_PROBE_DIR "/utf8_corpus_probe.expected");
+    ASSERT_TRUE(expected.good());
+    std::string line;
+    usize checked = 0;
+    while (std::getline(expected, line)) {
+        if (line.size() < 3 || line[0] != 'M') continue;
+        std::istringstream fields(line.substr(3));
+        std::string in_hex, count, err, out_hex;
+        fields >> in_hex >> count >> err >> out_hex;
+        const std::string in = unhex(in_hex);
+        if (line[1] == '0') {
+            ASSERT_EQ(winapi::utf8_to_utf16_lossy(in), unhex16(out_hex)) << line;
+        } else {
+            const auto strict = winapi::utf8_to_utf16_strict(in);
+            if (err == "0459") {
+                ASSERT_FALSE(strict.has_value()) << line;
+            } else {
+                ASSERT_TRUE(strict.has_value()) << line;
+                ASSERT_EQ(*strict, unhex16(out_hex)) << line;
+            }
+        }
+        ++checked;
+    }
+    EXPECT_EQ(checked, 24000u);
+}
+
+// Default ANSI code page 1252: 0xC3 and 0xA9 are U+00C3 and U+00A9 in the
+// measured DECODE row (codepage_tables.inc), so UTF-8-looking *A bytes stay
+// two characters. Best fit: cp1252_bestfit_probe "U+0100 U+03B1 U+4E00" ->
+// 41 61 3f.
+TEST(CodepageConvert, AcpHelpersUseTheAnsiCodePage) {
+    ASSERT_EQ(ansi_code_page(), 1252u);
+    EXPECT_EQ(winapi::acp_to_utf16("\xC3\xA9"), std::u16string(u"\u00C3\u00A9"));
+    EXPECT_EQ(winapi::utf16_to_acp(u"\u0100\u03B1\u4E00"), "\x41\x61\x3F");
+    EXPECT_EQ(winapi::acp_to_utf16(""), std::u16string());
+    EXPECT_EQ(winapi::utf16_to_acp(u""), std::string());
+}
+
+// capsule cannot depend on winapi, so path_encoding keeps its own 1252 decode;
+// it must equal the 1252 row measured on Windows.
+TEST(CodepageConvert, CapsuleAnsiPathDecodeMatchesMeasured1252Row) {
+    std::array<u16, 256> row{};
+    bool found = false;
+#define CODEPAGE_BEGIN(cp, dc) { const u32 page = cp; std::array<u16, 256> d{};
+#define DECODE(...) d = {__VA_ARGS__};
+#define BESTFIT(...)
+#define NOBESTFIT(...)
+#define CODEPAGE_END(cp) if (page == 1252) { row = d; found = true; } }
+#include "winapi/system/ntdll/nls/codepage_tables.inc"
+#undef CODEPAGE_BEGIN
+#undef DECODE
+#undef BESTFIT
+#undef NOBESTFIT
+#undef CODEPAGE_END
+    ASSERT_TRUE(found);
+    for (u32 b = 1; b < 256; ++b) {
+        const char byte = static_cast<char>(b);
+        const std::string utf8 = capsule::ansi_to_utf8(std::string_view(&byte, 1));
+        EXPECT_EQ(winapi::utf8_to_utf16_lossy(utf8), std::u16string(1, static_cast<char16_t>(row[b])))
+            << "byte 0x" << std::hex << b;
+    }
 }

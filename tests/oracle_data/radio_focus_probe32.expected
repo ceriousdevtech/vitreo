@@ -1,0 +1,2035 @@
+== x86
+case type=radio checked=0 notify=0 method=setfocus
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=0 method=send_wm_setfocus
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=0 method=setfocus_capture_self
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=A A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  ctl A CAPTURECHANGED other=null
+  state released focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=0 method=setfocus_capture_other
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=parent A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  state released focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=0 method=send_wm_setfocus_capture_self
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=anchor capture=A A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  ctl A CAPTURECHANGED other=null
+  state released focus=anchor capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=0 method=bm_setcheck
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A BM_SETCHECK w=00000001
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=0 method=setfocus_then_anchor
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=0 ctl=A
+  -- focus on A
+  state focused focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  ctl A KILLFOCUS other=anchor
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=0 method=bm_click
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A BM_CLICK w=00000000
+  ctl A LBUTTONDOWN w=00000000
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=0 method=lbuttondown_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=0 method=bm_setcheck_indeterminate
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A BM_SETCHECK w=00000002
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=1 method=setfocus
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=1 method=send_wm_setfocus
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=1 method=setfocus_capture_self
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=A A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  ctl A CAPTURECHANGED other=null
+  state released focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=1 method=setfocus_capture_other
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=parent A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  state released focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=1 method=send_wm_setfocus_capture_self
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=anchor capture=A A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  ctl A CAPTURECHANGED other=null
+  state released focus=anchor capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=1 method=bm_setcheck
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A BM_SETCHECK w=00000001
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=1 method=setfocus_then_anchor
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  parent COMMAND id=10 code=0 ctl=A
+  -- focus on A
+  state focused focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  ctl A KILLFOCUS other=anchor
+  parent COMMAND id=10 code=7 ctl=A
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=1 method=bm_click
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A BM_CLICK w=00000000
+  ctl A LBUTTONDOWN w=00000000
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=1 method=lbuttondown_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=1 method=bm_setcheck_indeterminate
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A BM_SETCHECK w=00000002
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=1,st=0001,ts=1
+case type=radio checked=1 notify=0 method=setfocus
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=0 method=send_wm_setfocus
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=0 method=setfocus_capture_self
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  -- returned
+  state after focus=A capture=A A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A CAPTURECHANGED other=null
+  state released focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=0 method=setfocus_capture_other
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  -- returned
+  state after focus=A capture=parent A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  state released focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=0 method=send_wm_setfocus_capture_self
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  -- returned
+  state after focus=anchor capture=A A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A CAPTURECHANGED other=null
+  state released focus=anchor capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=0 method=bm_setcheck
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A BM_SETCHECK w=00000001
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=0 method=setfocus_then_anchor
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  -- focus on A
+  state focused focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A KILLFOCUS other=anchor
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=0 method=bm_click
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A BM_CLICK w=00000000
+  ctl A LBUTTONDOWN w=00000000
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=0 method=lbuttondown_up
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=1,st=006d,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=0 method=bm_setcheck_indeterminate
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A BM_SETCHECK w=00000002
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=1 method=setfocus
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=1 method=send_wm_setfocus
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=1 method=setfocus_capture_self
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  -- returned
+  state after focus=A capture=A A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A CAPTURECHANGED other=null
+  state released focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=1 method=setfocus_capture_other
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  -- returned
+  state after focus=A capture=parent A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  state released focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=1 method=send_wm_setfocus_capture_self
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  -- returned
+  state after focus=anchor capture=A A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A CAPTURECHANGED other=null
+  state released focus=anchor capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=1 method=bm_setcheck
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A BM_SETCHECK w=00000001
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=1 method=setfocus_then_anchor
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  -- focus on A
+  state focused focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A KILLFOCUS other=anchor
+  parent COMMAND id=10 code=7 ctl=A
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=1 method=bm_click
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A BM_CLICK w=00000000
+  ctl A LBUTTONDOWN w=00000000
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=1 method=lbuttondown_up
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=1,st=006d,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=1 method=bm_setcheck_indeterminate
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A BM_SETCHECK w=00000002
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=0 notify=0 method=setfocus
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=autoradio checked=0 notify=0 method=send_wm_setfocus
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=autoradio checked=0 notify=0 method=setfocus_capture_self
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=A A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  ctl A CAPTURECHANGED other=null
+  state released focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=autoradio checked=0 notify=0 method=setfocus_capture_other
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=parent A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  state released focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=autoradio checked=0 notify=0 method=send_wm_setfocus_capture_self
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=anchor capture=A A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  ctl A CAPTURECHANGED other=null
+  state released focus=anchor capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=autoradio checked=0 notify=0 method=bm_setcheck
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A BM_SETCHECK w=00000001
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=1,st=0001,ts=1
+case type=autoradio checked=0 notify=0 method=setfocus_then_anchor
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=0 ctl=A
+  -- focus on A
+  state focused focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  ctl A KILLFOCUS other=anchor
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+case type=autoradio checked=0 notify=0 method=bm_click
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A BM_CLICK w=00000000
+  ctl A LBUTTONDOWN w=00000000
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl B BM_SETCHECK w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=0 notify=0 method=lbuttondown_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl B BM_SETCHECK w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=0 notify=0 method=bm_setcheck_indeterminate
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A BM_SETCHECK w=00000002
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=1,st=0001,ts=1
+case type=autoradio checked=0 notify=1 method=setfocus
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=autoradio checked=0 notify=1 method=send_wm_setfocus
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=autoradio checked=0 notify=1 method=setfocus_capture_self
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=A A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  ctl A CAPTURECHANGED other=null
+  state released focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=autoradio checked=0 notify=1 method=setfocus_capture_other
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=parent A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  state released focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=autoradio checked=0 notify=1 method=send_wm_setfocus_capture_self
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=anchor capture=A A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  ctl A CAPTURECHANGED other=null
+  state released focus=anchor capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=autoradio checked=0 notify=1 method=bm_setcheck
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A BM_SETCHECK w=00000001
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=1,st=0001,ts=1
+case type=autoradio checked=0 notify=1 method=setfocus_then_anchor
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  parent COMMAND id=10 code=0 ctl=A
+  -- focus on A
+  state focused focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  ctl A KILLFOCUS other=anchor
+  parent COMMAND id=10 code=7 ctl=A
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+case type=autoradio checked=0 notify=1 method=bm_click
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A BM_CLICK w=00000000
+  ctl A LBUTTONDOWN w=00000000
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl B BM_SETCHECK w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=0 notify=1 method=lbuttondown_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl B BM_SETCHECK w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=0 notify=1 method=bm_setcheck_indeterminate
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A BM_SETCHECK w=00000002
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=1,st=0001,ts=1
+case type=autoradio checked=1 notify=0 method=setfocus
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=0 method=send_wm_setfocus
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=0 method=setfocus_capture_self
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  -- returned
+  state after focus=A capture=A A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A CAPTURECHANGED other=null
+  state released focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=0 method=setfocus_capture_other
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  -- returned
+  state after focus=A capture=parent A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  state released focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=0 method=send_wm_setfocus_capture_self
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  -- returned
+  state after focus=anchor capture=A A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A CAPTURECHANGED other=null
+  state released focus=anchor capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=0 method=bm_setcheck
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A BM_SETCHECK w=00000001
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=0 method=setfocus_then_anchor
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  -- focus on A
+  state focused focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A KILLFOCUS other=anchor
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=0 method=bm_click
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A BM_CLICK w=00000000
+  ctl A LBUTTONDOWN w=00000000
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl B BM_SETCHECK w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=0 method=lbuttondown_up
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=1,st=006d,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl B BM_SETCHECK w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=0 method=bm_setcheck_indeterminate
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A BM_SETCHECK w=00000002
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=1 method=setfocus
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=1 method=send_wm_setfocus
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=1 method=setfocus_capture_self
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  -- returned
+  state after focus=A capture=A A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A CAPTURECHANGED other=null
+  state released focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=1 method=setfocus_capture_other
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  -- returned
+  state after focus=A capture=parent A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  state released focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=1 method=send_wm_setfocus_capture_self
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  -- returned
+  state after focus=anchor capture=A A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A CAPTURECHANGED other=null
+  state released focus=anchor capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=1 method=bm_setcheck
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A BM_SETCHECK w=00000001
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=1 method=setfocus_then_anchor
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  -- focus on A
+  state focused focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A KILLFOCUS other=anchor
+  parent COMMAND id=10 code=7 ctl=A
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=1 method=bm_click
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A BM_CLICK w=00000000
+  ctl A LBUTTONDOWN w=00000000
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl B BM_SETCHECK w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=1 method=lbuttondown_up
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=1,st=006d,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl B BM_SETCHECK w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=1 method=bm_setcheck_indeterminate
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A BM_SETCHECK w=00000002
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=0 notify=0 method=lbuttondown_up_outside
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=0 method=lbutton_dblclk
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- first click returned
+  state first focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDBLCLK w=00000001
+  parent COMMAND id=10 code=5 ctl=A
+  -- dblclk returned
+  state dblclk focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=0 method=lbuttondown_move_outside_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A BM_SETSTATE w=00000000
+  -- moved out
+  state moved focus=A capture=A A:chk=0,st=0068,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=0 method=lbuttondown_capture_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A CAPTURECHANGED other=parent
+  ctl A BM_SETSTATE w=00000000
+  -- capture taken
+  state lost focus=A capture=parent A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=0 method=lbuttondown_focus_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A KILLFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- focus moved
+  state lost focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=1 method=lbuttondown_up_outside
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=1 method=lbutton_dblclk
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- first click returned
+  state first focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDBLCLK w=00000001
+  parent COMMAND id=10 code=5 ctl=A
+  -- dblclk returned
+  state dblclk focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=1 method=lbuttondown_move_outside_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A BM_SETSTATE w=00000000
+  -- moved out
+  state moved focus=A capture=A A:chk=0,st=0068,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=1 method=lbuttondown_capture_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A CAPTURECHANGED other=parent
+  ctl A BM_SETSTATE w=00000000
+  -- capture taken
+  state lost focus=A capture=parent A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=0 notify=1 method=lbuttondown_focus_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A KILLFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=7 ctl=A
+  -- focus moved
+  state lost focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+case type=radio checked=1 notify=0 method=lbuttondown_up_outside
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=1,st=006d,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=0 method=lbutton_dblclk
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- first click returned
+  state first focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDBLCLK w=00000001
+  parent COMMAND id=10 code=5 ctl=A
+  -- dblclk returned
+  state dblclk focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=0 method=lbuttondown_move_outside_up
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A BM_SETSTATE w=00000000
+  -- moved out
+  state moved focus=A capture=A A:chk=1,st=0069,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=0 method=lbuttondown_capture_lost_up
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A CAPTURECHANGED other=parent
+  ctl A BM_SETSTATE w=00000000
+  -- capture taken
+  state lost focus=A capture=parent A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=0 method=lbuttondown_focus_lost_up
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A KILLFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- focus moved
+  state lost focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=1 method=lbuttondown_up_outside
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=1,st=006d,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=1 method=lbutton_dblclk
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- first click returned
+  state first focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDBLCLK w=00000001
+  parent COMMAND id=10 code=5 ctl=A
+  -- dblclk returned
+  state dblclk focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=1 method=lbuttondown_move_outside_up
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A BM_SETSTATE w=00000000
+  -- moved out
+  state moved focus=A capture=A A:chk=1,st=0069,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=1 method=lbuttondown_capture_lost_up
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A CAPTURECHANGED other=parent
+  ctl A BM_SETSTATE w=00000000
+  -- capture taken
+  state lost focus=A capture=parent A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=radio checked=1 notify=1 method=lbuttondown_focus_lost_up
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A KILLFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=7 ctl=A
+  -- focus moved
+  state lost focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=0 notify=0 method=lbuttondown_up_outside
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl B BM_SETCHECK w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=0 notify=0 method=lbutton_dblclk
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl B BM_SETCHECK w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- first click returned
+  state first focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDBLCLK w=00000001
+  ctl A BM_SETSTATE w=00000001
+  -- dblclk returned
+  state dblclk focus=A capture=A A:chk=1,st=006d,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl B BM_SETCHECK w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=0 notify=0 method=lbuttondown_move_outside_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A BM_SETSTATE w=00000000
+  -- moved out
+  state moved focus=A capture=A A:chk=0,st=0068,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=autoradio checked=0 notify=0 method=lbuttondown_capture_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A CAPTURECHANGED other=parent
+  ctl A BM_SETSTATE w=00000000
+  -- capture taken
+  state lost focus=A capture=parent A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=autoradio checked=0 notify=0 method=lbuttondown_focus_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A KILLFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- focus moved
+  state lost focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+case type=autoradio checked=0 notify=1 method=lbuttondown_up_outside
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl B BM_SETCHECK w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=0 notify=1 method=lbutton_dblclk
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl B BM_SETCHECK w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- first click returned
+  state first focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDBLCLK w=00000001
+  parent COMMAND id=10 code=5 ctl=A
+  -- dblclk returned
+  state dblclk focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=0 notify=1 method=lbuttondown_move_outside_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A BM_SETSTATE w=00000000
+  -- moved out
+  state moved focus=A capture=A A:chk=0,st=0068,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=autoradio checked=0 notify=1 method=lbuttondown_capture_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A CAPTURECHANGED other=parent
+  ctl A BM_SETSTATE w=00000000
+  -- capture taken
+  state lost focus=A capture=parent A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=0 B:chk=1,st=0001,ts=1
+case type=autoradio checked=0 notify=1 method=lbuttondown_focus_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A KILLFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=7 ctl=A
+  -- focus moved
+  state lost focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=0 B:chk=1,st=0001,ts=1
+case type=autoradio checked=1 notify=0 method=lbuttondown_up_outside
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=1,st=006d,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl B BM_SETCHECK w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=0 method=lbutton_dblclk
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl B BM_SETCHECK w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- first click returned
+  state first focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDBLCLK w=00000001
+  ctl A BM_SETSTATE w=00000001
+  -- dblclk returned
+  state dblclk focus=A capture=A A:chk=1,st=006d,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl B BM_SETCHECK w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=0 method=lbuttondown_move_outside_up
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A BM_SETSTATE w=00000000
+  -- moved out
+  state moved focus=A capture=A A:chk=1,st=0069,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=0 method=lbuttondown_capture_lost_up
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A CAPTURECHANGED other=parent
+  ctl A BM_SETSTATE w=00000000
+  -- capture taken
+  state lost focus=A capture=parent A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=0 method=lbuttondown_focus_lost_up
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A KILLFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- focus moved
+  state lost focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=1 method=lbuttondown_up_outside
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=1,st=006d,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl B BM_SETCHECK w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=1 method=lbutton_dblclk
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl B BM_SETCHECK w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- first click returned
+  state first focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDBLCLK w=00000001
+  parent COMMAND id=10 code=5 ctl=A
+  -- dblclk returned
+  state dblclk focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=1 method=lbuttondown_move_outside_up
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A BM_SETSTATE w=00000000
+  -- moved out
+  state moved focus=A capture=A A:chk=1,st=0069,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=1 method=lbuttondown_capture_lost_up
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A CAPTURECHANGED other=parent
+  ctl A BM_SETSTATE w=00000000
+  -- capture taken
+  state lost focus=A capture=parent A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=0,st=0000,ts=0
+case type=autoradio checked=1 notify=1 method=lbuttondown_focus_lost_up
+  state before focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A KILLFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=7 ctl=A
+  -- focus moved
+  state lost focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=anchor capture=null A:chk=1,st=0001,ts=1 B:chk=0,st=0000,ts=0
+case type=push checked=0 notify=0 method=setfocus
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=push checked=0 notify=0 method=setfocus_then_anchor
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  -- focus on A
+  state focused focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+  ctl A KILLFOCUS other=anchor
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+case type=push checked=0 notify=0 method=lbuttondown_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=push checked=0 notify=0 method=lbuttondown_up_outside
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=push checked=0 notify=0 method=lbutton_dblclk
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- first click returned
+  state first focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDBLCLK w=00000001
+  ctl A BM_SETSTATE w=00000001
+  -- dblclk returned
+  state dblclk focus=A capture=A A:chk=0,st=006c,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=push checked=0 notify=0 method=lbuttondown_move_outside_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A BM_SETSTATE w=00000000
+  -- moved out
+  state moved focus=A capture=A A:chk=0,st=0068,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=push checked=0 notify=0 method=lbuttondown_capture_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A CAPTURECHANGED other=parent
+  ctl A BM_SETSTATE w=00000000
+  -- capture taken
+  state lost focus=A capture=parent A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=push checked=0 notify=0 method=lbuttondown_focus_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A KILLFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- focus moved
+  state lost focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+case type=push checked=0 notify=1 method=setfocus
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=push checked=0 notify=1 method=setfocus_then_anchor
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  -- focus on A
+  state focused focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+  ctl A KILLFOCUS other=anchor
+  parent COMMAND id=10 code=7 ctl=A
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+case type=push checked=0 notify=1 method=lbuttondown_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=push checked=0 notify=1 method=lbuttondown_up_outside
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=push checked=0 notify=1 method=lbutton_dblclk
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- first click returned
+  state first focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDBLCLK w=00000001
+  parent COMMAND id=10 code=5 ctl=A
+  -- dblclk returned
+  state dblclk focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=push checked=0 notify=1 method=lbuttondown_move_outside_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A BM_SETSTATE w=00000000
+  -- moved out
+  state moved focus=A capture=A A:chk=0,st=0068,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=push checked=0 notify=1 method=lbuttondown_capture_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A CAPTURECHANGED other=parent
+  ctl A BM_SETSTATE w=00000000
+  -- capture taken
+  state lost focus=A capture=parent A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=push checked=0 notify=1 method=lbuttondown_focus_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A KILLFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=7 ctl=A
+  -- focus moved
+  state lost focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+case type=checkbox checked=0 notify=0 method=setfocus
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A SETFOCUS other=anchor
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+case type=checkbox checked=0 notify=0 method=setfocus_then_anchor
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A SETFOCUS other=anchor
+  -- focus on A
+  state focused focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+  ctl A KILLFOCUS other=anchor
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+case type=checkbox checked=0 notify=0 method=lbuttondown_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+case type=checkbox checked=0 notify=0 method=lbuttondown_up_outside
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+case type=checkbox checked=0 notify=0 method=lbutton_dblclk
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- first click returned
+  state first focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDBLCLK w=00000001
+  ctl A BM_SETSTATE w=00000001
+  -- dblclk returned
+  state dblclk focus=A capture=A A:chk=0,st=006c,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+case type=checkbox checked=0 notify=0 method=lbuttondown_move_outside_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A BM_SETSTATE w=00000000
+  -- moved out
+  state moved focus=A capture=A A:chk=0,st=0068,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+case type=checkbox checked=0 notify=0 method=lbuttondown_capture_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A CAPTURECHANGED other=parent
+  ctl A BM_SETSTATE w=00000000
+  -- capture taken
+  state lost focus=A capture=parent A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+case type=checkbox checked=0 notify=0 method=lbuttondown_focus_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A KILLFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- focus moved
+  state lost focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+case type=checkbox checked=0 notify=1 method=setfocus
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+case type=checkbox checked=0 notify=1 method=setfocus_then_anchor
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  -- focus on A
+  state focused focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+  ctl A KILLFOCUS other=anchor
+  parent COMMAND id=10 code=7 ctl=A
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+case type=checkbox checked=0 notify=1 method=lbuttondown_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+case type=checkbox checked=0 notify=1 method=lbuttondown_up_outside
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+case type=checkbox checked=0 notify=1 method=lbutton_dblclk
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- first click returned
+  state first focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDBLCLK w=00000001
+  parent COMMAND id=10 code=5 ctl=A
+  -- dblclk returned
+  state dblclk focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+case type=checkbox checked=0 notify=1 method=lbuttondown_move_outside_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A BM_SETSTATE w=00000000
+  -- moved out
+  state moved focus=A capture=A A:chk=0,st=0068,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+case type=checkbox checked=0 notify=1 method=lbuttondown_capture_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A CAPTURECHANGED other=parent
+  ctl A BM_SETSTATE w=00000000
+  -- capture taken
+  state lost focus=A capture=parent A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+case type=checkbox checked=0 notify=1 method=lbuttondown_focus_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A KILLFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=7 ctl=A
+  -- focus moved
+  state lost focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+case type=autocheckbox checked=0 notify=0 method=setfocus
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A SETFOCUS other=anchor
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+case type=autocheckbox checked=0 notify=0 method=setfocus_then_anchor
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A SETFOCUS other=anchor
+  -- focus on A
+  state focused focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+  ctl A KILLFOCUS other=anchor
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+case type=autocheckbox checked=0 notify=0 method=lbuttondown_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=1,st=0001,ts=0
+case type=autocheckbox checked=0 notify=0 method=lbuttondown_up_outside
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=1,st=0001,ts=0
+case type=autocheckbox checked=0 notify=0 method=lbutton_dblclk
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- first click returned
+  state first focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDBLCLK w=00000001
+  ctl A BM_SETSTATE w=00000001
+  -- dblclk returned
+  state dblclk focus=A capture=A A:chk=1,st=006d,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+case type=autocheckbox checked=0 notify=0 method=lbuttondown_move_outside_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A BM_SETSTATE w=00000000
+  -- moved out
+  state moved focus=A capture=A A:chk=0,st=0068,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+case type=autocheckbox checked=0 notify=0 method=lbuttondown_capture_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A CAPTURECHANGED other=parent
+  ctl A BM_SETSTATE w=00000000
+  -- capture taken
+  state lost focus=A capture=parent A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+case type=autocheckbox checked=0 notify=0 method=lbuttondown_focus_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A KILLFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- focus moved
+  state lost focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+case type=autocheckbox checked=0 notify=1 method=setfocus
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+case type=autocheckbox checked=0 notify=1 method=setfocus_then_anchor
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  -- focus on A
+  state focused focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+  ctl A KILLFOCUS other=anchor
+  parent COMMAND id=10 code=7 ctl=A
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+case type=autocheckbox checked=0 notify=1 method=lbuttondown_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=1,st=0001,ts=0
+case type=autocheckbox checked=0 notify=1 method=lbuttondown_up_outside
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=1,st=0001,ts=0
+case type=autocheckbox checked=0 notify=1 method=lbutton_dblclk
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A BM_SETCHECK w=00000001
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- first click returned
+  state first focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDBLCLK w=00000001
+  parent COMMAND id=10 code=5 ctl=A
+  -- dblclk returned
+  state dblclk focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=1,st=0009,ts=1 B:chk=1,st=0001,ts=0
+case type=autocheckbox checked=0 notify=1 method=lbuttondown_move_outside_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A BM_SETSTATE w=00000000
+  -- moved out
+  state moved focus=A capture=A A:chk=0,st=0068,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+case type=autocheckbox checked=0 notify=1 method=lbuttondown_capture_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A CAPTURECHANGED other=parent
+  ctl A BM_SETSTATE w=00000000
+  -- capture taken
+  state lost focus=A capture=parent A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=0
+case type=autocheckbox checked=0 notify=1 method=lbuttondown_focus_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A KILLFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=7 ctl=A
+  -- focus moved
+  state lost focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=0
+case type=ownerdraw checked=0 notify=0 method=lbuttondown_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=ownerdraw checked=0 notify=0 method=lbuttondown_up_outside
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=ownerdraw checked=0 notify=0 method=lbutton_dblclk
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- first click returned
+  state first focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDBLCLK w=00000001
+  parent COMMAND id=10 code=5 ctl=A
+  -- dblclk returned
+  state dblclk focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=ownerdraw checked=0 notify=0 method=lbuttondown_move_outside_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A BM_SETSTATE w=00000000
+  -- moved out
+  state moved focus=A capture=A A:chk=0,st=0068,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=ownerdraw checked=0 notify=0 method=lbuttondown_capture_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A CAPTURECHANGED other=parent
+  ctl A BM_SETSTATE w=00000000
+  -- capture taken
+  state lost focus=A capture=parent A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=ownerdraw checked=0 notify=0 method=lbuttondown_focus_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000001
+  ctl A KILLFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- focus moved
+  state lost focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+case type=ownerdraw checked=0 notify=1 method=lbuttondown_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=ownerdraw checked=0 notify=1 method=lbuttondown_up_outside
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  -- down returned
+  state down focus=A capture=A A:chk=0,st=006c,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=ownerdraw checked=0 notify=1 method=lbutton_dblclk
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A LBUTTONUP w=00000000
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=0 ctl=A
+  -- first click returned
+  state first focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDBLCLK w=00000001
+  parent COMMAND id=10 code=5 ctl=A
+  -- dblclk returned
+  state dblclk focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=ownerdraw checked=0 notify=1 method=lbuttondown_move_outside_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A BM_SETSTATE w=00000000
+  -- moved out
+  state moved focus=A capture=A A:chk=0,st=0068,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  ctl A CAPTURECHANGED other=null
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=ownerdraw checked=0 notify=1 method=lbuttondown_capture_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A CAPTURECHANGED other=parent
+  ctl A BM_SETSTATE w=00000000
+  -- capture taken
+  state lost focus=A capture=parent A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=A capture=null A:chk=0,st=0008,ts=1 B:chk=1,st=0001,ts=1
+case type=ownerdraw checked=0 notify=1 method=lbuttondown_focus_lost_up
+  state before focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONDOWN w=00000001
+  ctl A SETFOCUS other=anchor
+  parent COMMAND id=10 code=6 ctl=A
+  ctl A BM_SETSTATE w=00000001
+  ctl A KILLFOCUS other=anchor
+  ctl A BM_SETSTATE w=00000000
+  ctl A CAPTURECHANGED other=null
+  parent COMMAND id=10 code=7 ctl=A
+  -- focus moved
+  state lost focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+  ctl A LBUTTONUP w=00000000
+  -- returned
+  state after focus=anchor capture=null A:chk=0,st=0000,ts=1 B:chk=1,st=0001,ts=1
+== end

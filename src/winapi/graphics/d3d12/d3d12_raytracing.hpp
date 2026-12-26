@@ -38,7 +38,7 @@
 #include <memory>
 #include <vector>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 // d3d12.h (Windows SDK 10.0.26100 / Agility), DXR enums and constants
 // (D3D12_DRIVER_MATCHING_IDENTIFIER_STATUS is in d3d12_constants.hpp).
@@ -96,10 +96,6 @@ inline constexpr u8 kRtDriverMatchingIdentifier[32] = {
     0x6a, 0x2f, 0x4b, 0x9e, 0x18, 'V',  'R',  'A',  'S',  kRtBlobVersion,
     0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0};
 
-[[nodiscard]] constexpr u64 rt_align(u64 value, u64 alignment) {
-    return (value + alignment - 1) / alignment * alignment;
-}
-
 /// D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS, read from guest
 /// memory (the geometry descriptions are CPU data, copied at the call).
 struct RtInputs {
@@ -148,12 +144,12 @@ struct RtLayout {
     u64 backend_scratch_offset{0};
     u64 scratch_bytes{0};
     u64 update_scratch_bytes{0};
-    graphics::BackendRtSizes backend;
+    ::vitreo::graphics::BackendRtSizes backend;
 };
 
 /// A built acceleration structure, by the VA its blob starts at.
 struct AccelerationStructure {
-    std::shared_ptr<graphics::BackendAccelerationStructure> backend;
+    std::shared_ptr<::vitreo::graphics::BackendAccelerationStructure> backend;
     bool top_level{false};
     u32 flags{0};
     u64 blob_bytes{0};

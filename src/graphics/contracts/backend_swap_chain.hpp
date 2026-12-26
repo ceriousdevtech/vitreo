@@ -111,6 +111,37 @@ public:
         return present_texture(source, sync_interval, flags);
     }
 
+    /// Where a placed present lands in the presentation view: a rectangle in
+    /// the view's client coordinates (client pixels, Y down, origin top-left)
+    /// and the client size those coordinates are relative to. The view maps
+    /// that client size onto its bounds.
+    struct PresentPlacement {
+        int x{0};
+        int y{0};
+        unsigned width{0};
+        unsigned height{0};
+        unsigned client_width{0};
+        unsigned client_height{0};
+    };
+    /// A windowed blit present (D3D9 Present with source / destination
+    /// rectangles): @p region of @p source (null: this chain's own back
+    /// buffer) is stretched into @p placement; the view outside the
+    /// placement shows what lies beneath it. Default: unsupported (false).
+    [[nodiscard]] virtual bool present_texture_placed(
+        BackendTexture2D* source, const PresentRegion& region,
+        const PresentPlacement& placement, unsigned sync_interval,
+        unsigned flags) {
+        (void)source;
+        (void)region;
+        (void)placement;
+        (void)sync_interval;
+        (void)flags;
+        return false;
+    }
+    /// Return to the default presentation (the whole image aspect-fitted
+    /// into the view) after placed presents.
+    virtual void clear_present_placement() {}
+
     /// True when presenting now would block the caller (the present queue
     /// is full): DXGI_PRESENT_DO_NOT_WAIT then fails instead of waiting.
     [[nodiscard]] virtual bool present_would_block() const { return false; }
@@ -144,7 +175,7 @@ public:
     /// Texture2D that received Clear/Draw). When `source` is null, read the
     /// swap chain's private presentable back buffer (D3D9 Clear/Present path).
     /// Hosts also use this for foreign-HWND presentation. Backends that cannot
-    /// produce pixels return false — callers must not invent a solid fill.
+    /// produce pixels return false -- callers must not invent a solid fill.
     [[nodiscard]] virtual bool readback_texture_rgba(
         BackendTexture2D* source, std::vector<u8>& rgba) {
         (void)source;
@@ -154,7 +185,7 @@ public:
 
     /// Configure this swap chain as a layer in a DirectComposition visual
     /// tree. Backends that do not expose a compositor return false so Commit
-    /// can fail honestly rather than discard visible state.
+    /// can fail rather than discard visible state.
     [[nodiscard]] virtual bool configure_composition_layer(
         const BackendCompositionLayerDesc& desc) {
         (void)desc;
@@ -167,7 +198,7 @@ public:
 
     /// Begin recording draws against the back buffer.
     ///
-    /// `preserve_contents` keeps what is already there — a frame that was
+    /// `preserve_contents` keeps what is already there -- a frame that was
     /// cleared first, or an earlier pass. Passing false lets the backend skip
     /// loading the attachment.
     [[nodiscard]] virtual std::unique_ptr<BackendRenderPass>

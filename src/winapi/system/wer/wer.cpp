@@ -1,35 +1,36 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 /// @file wer.cpp
-/// @brief wer.dll — Windows Error Reporting (see wer.hpp).
+/// @brief wer.dll -- Windows Error Reporting (see wer.hpp).
 
 #include "winapi/system/wer/wer.hpp"
 
 #include "capsule/registry/registry.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <cstdio>
 #include <vector>
 #include <optional>
 #include <algorithm>
-#include <cwctype>
 #include <mutex>
 #include <set>
 #include <string_view>
 #include <unordered_map>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline wer {
 
 namespace {
 
-struct ExportRow {
+struct WerExportRow {
     const char* name;
     u16 ordinal;
     u16 stdcall_bytes;
 };
 
-constexpr ExportRow kExports[] = {
+constexpr WerExportRow kExports[] = {
 #define WER_EXPORT(name, ord, bytes) {#name, ord, bytes},
 #include "winapi/system/wer/wer_export_table.inc"
 #undef WER_EXPORT
@@ -77,11 +78,9 @@ std::optional<std::wstring> read_wide(Marshaler& m, GuestAddr p) {
     return out;
 }
 
+/// Registry value names (case_domains_probe "reg_value").
 bool iequal(std::wstring_view a, std::wstring_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i)
-        if (std::towupper(static_cast<wint_t>(a[i])) != std::towupper(static_cast<wint_t>(b[i]))) return false;
-    return true;
+    return ordinal_iequals(a, b);
 }
 
 /// The value name the list keys on: the file-name part (probe:
@@ -111,8 +110,6 @@ FailKind fail_kind(std::string_view name) {
 }
 
 }  // namespace
-
-namespace wer {
 
 u32 add_excluded_application(capsule::Registry& registry, const std::wstring& exe_name, bool all_users) {
     if (exe_name.empty()) return E_INVALIDARG_;
@@ -157,11 +154,9 @@ u32 remove_excluded_application(capsule::Registry& registry, const std::wstring&
     return hr;
 }
 
-}  // namespace wer
-
 std::vector<std::string> wer_export_names() {
     std::vector<std::string> names;
-    for (const ExportRow& row : kExports) names.emplace_back(row.name);
+    for (const WerExportRow& row : kExports) names.emplace_back(row.name);
     return names;
 }
 
@@ -184,7 +179,7 @@ DllExports create_wer_thunks(capsule::Registry& registry) {
 
     DllExports exports;
     exports.entries.reserve(std::size(kExports));
-    for (const ExportRow& row : kExports) {
+    for (const WerExportRow& row : kExports) {
         Handler fn;
         if (auto it = handlers.find(row.name); it != handlers.end()) {
             fn = std::move(it->second);
@@ -213,28 +208,29 @@ DllExports create_wer_thunks(capsule::Registry& registry) {
     return exports;
 }
 
-DllExports create_faultrep_thunks(capsule::Registry& registry) {
-    // EFaultRepRetVal (errorrep.h).
-    constexpr u32 frrvErrNoDW = 4;
-    DllExports exports;
+namespace {
 
-    // EFaultRepRetVal ReportFault(LPEXCEPTION_POINTERS pep, DWORD dwOpt)
-    // https://learn.microsoft.com/en-us/windows/win32/api/errorrep/nf-errorrep-reportfault
-    // The capsule has no error reporting client, which Learn reports as
-    // frrvErrNoDW: "The error reporting client was unable to launch. The
-    // system will perform its default actions."
-    exports.entries.push_back(ExportEntry{"ReportFault", 0, [](Marshaler& m) {
+// EFaultRepRetVal (errorrep.h).
+constexpr u32 frrvErrNoDW = 4;
+
+// EFaultRepRetVal ReportFault(LPEXCEPTION_POINTERS pep, DWORD dwOpt)
+// https://learn.microsoft.com/en-us/windows/win32/api/errorrep/nf-errorrep-reportfault
+// The capsule has no error reporting client, which Learn reports as
+// frrvErrNoDW: "The error reporting client was unable to launch. The
+// system will perform its default actions."
+void faultrep_ReportFault(Marshaler& m) {
         (void)m.arg(0);
         (void)m.arg(1);
         m.set_return(frrvErrNoDW);
-    }, 8});
+}
 
-    // BOOL AddERExcludedApplication{A,W}(LPCTSTR szApplication)
-    // https://learn.microsoft.com/en-us/windows/win32/api/errorrep/nf-errorrep-adderexcludedapplicationw
-    // "stores the excluded application list under the HKEY_LOCAL_MACHINE
-    // hive": the all-users list WerAddExcludedApplication(..., TRUE) keeps.
-    // A failing HRESULT becomes FALSE with its Win32 code as the last error.
-    auto add_excluded = [&registry](Marshaler& m, std::optional<std::wstring> name) {
+// BOOL AddERExcludedApplication{A,W}(LPCTSTR szApplication)
+// https://learn.microsoft.com/en-us/windows/win32/api/errorrep/nf-errorrep-adderexcludedapplicationw
+// "stores the excluded application list under the HKEY_LOCAL_MACHINE
+// hive": the all-users list WerAddExcludedApplication(..., TRUE) keeps.
+// A failing HRESULT becomes FALSE with its Win32 code as the last error.
+void faultrep_add_excluded(Marshaler& m, capsule::Registry& registry,
+                           std::optional<std::wstring> name) {
         const u32 hr = name ? wer::add_excluded_application(registry, *name, true)
                             : wer::E_INVALIDARG_;
         if ((hr & 0x80000000u) != 0) {
@@ -243,13 +239,13 @@ DllExports create_faultrep_thunks(capsule::Registry& registry) {
             return;
         }
         m.set_return(1);
-    };
-    exports.entries.push_back(ExportEntry{"AddERExcludedApplicationW", 0,
-        [add_excluded](Marshaler& m) {
-            add_excluded(m, read_wide(m, static_cast<GuestAddr>(m.arg(0))));
-        }, 4});
-    exports.entries.push_back(ExportEntry{"AddERExcludedApplicationA", 0,
-        [add_excluded](Marshaler& m) {
+}
+
+void faultrep_AddERExcludedApplicationW(Marshaler& m, capsule::Registry& registry) {
+            faultrep_add_excluded(m, registry, read_wide(m, static_cast<GuestAddr>(m.arg(0))));
+}
+
+void faultrep_AddERExcludedApplicationA(Marshaler& m, capsule::Registry& registry) {
             const GuestAddr p = static_cast<GuestAddr>(m.arg(0));
             std::optional<std::wstring> name;
             if (p != 0) {
@@ -263,9 +259,21 @@ DllExports create_faultrep_thunks(capsule::Registry& registry) {
                     name = std::wstring(units.begin(), units.begin() + std::max(n, 0));
                 }
             }
-            add_excluded(m, std::move(name));
-        }, 4});
+            faultrep_add_excluded(m, registry, std::move(name));
+}
+
+constexpr ExportRow<capsule::Registry> kFaultrepExports[] = {
+    row<capsule::Registry, faultrep_ReportFault>("ReportFault", 0, 8),
+    row<capsule::Registry, faultrep_AddERExcludedApplicationW>("AddERExcludedApplicationW", 0, 4),
+    row<capsule::Registry, faultrep_AddERExcludedApplicationA>("AddERExcludedApplicationA", 0, 4),
+};
+
+}  // namespace
+
+DllExports create_faultrep_thunks(capsule::Registry& registry) {
+    DllExports exports;
+    append_rows(exports, kFaultrepExports, registry);
     return exports;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::wer

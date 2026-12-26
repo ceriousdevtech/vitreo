@@ -67,7 +67,7 @@ namespace perf_window_detail {
 
 void dump_unlocked(const char* reason) noexcept {
     ReportBuf out;
-    // Close the window BEFORE any dump-time work. The thread-snapshot hook
+    // Close the window before any dump-time work. The thread-snapshot hook
     // below takes ThreadManager's mutex and can block behind a live guest
     // thread, and when stop_ns was never set this function falls back to
     // "now", so anything done first is silently reported as run time rather

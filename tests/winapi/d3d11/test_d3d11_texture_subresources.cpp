@@ -350,7 +350,7 @@ TEST_F(D3D11ManagerTest, ResolvesCompatibleTypelessTextureFormatFamily) {
 
     EXPECT_EQ(backend.state.texture_resolves, 1u);
     EXPECT_EQ(backend.state.last_resolve_format,
-              graphics::PixelFormat::RGBA8Unorm_sRGB);
+              ::vitreo::graphics::PixelFormat::RGBA8Unorm_sRGB);
 }
 
 TEST_F(D3D11ManagerTest, CreateTexture2DAcceptsSharedSingleMipTexture) {
@@ -549,9 +549,9 @@ TEST_F(D3D11ManagerTest, CreateTexture2DPreservesAlphaOnlyFormat) {
     ASSERT_NE(memory.read_u64(TEXTURE_OUT).value(), 0u);
     ASSERT_EQ(backend.state.texture_creations, 1u);
     EXPECT_EQ(backend.state.last_texture_desc.pixel_format,
-              graphics::PixelFormat::A8Unorm);
+              ::vitreo::graphics::PixelFormat::A8Unorm);
     EXPECT_FALSE(backend.state.last_texture_desc.cpu_writable);
-    const auto format = graphics::format_table(
+    const auto format = ::vitreo::graphics::format_table(
         backend.state.last_texture_desc.pixel_format);
     EXPECT_EQ(format.mtl_pixel_format, 1u);
     EXPECT_EQ(format.bytes_per_pixel, 1u);
@@ -578,7 +578,7 @@ TEST_F(D3D11ManagerTest, CreateTexture2DKeepsDefaultBc7GpuOwned) {
     ASSERT_EQ(cpu.gpr.rax, d3d11::S_OK);
     ASSERT_NE(memory.read_u64(TEXTURE_OUT).value(), 0u);
     EXPECT_EQ(backend.state.last_texture_desc.pixel_format,
-              graphics::PixelFormat::BC7_RGBAUnorm);
+              ::vitreo::graphics::PixelFormat::BC7_RGBAUnorm);
     EXPECT_FALSE(backend.state.last_texture_desc.cpu_writable);
 }
 

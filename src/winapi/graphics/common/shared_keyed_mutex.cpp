@@ -26,7 +26,7 @@
 #include <thread>
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline graphics {
 
 /// The shared state. Zero-filled memory is the initial state: unowned,
 /// key 0, not abandoned (Learn AcquireSync: "On initial creation, the
@@ -216,7 +216,7 @@ SharedKeyedMutex::Result SharedKeyedMutex::acquire(u32 opening, u64 key,
 }
 
 bool SharedKeyedMutex::release(u32 opening, u64 key,
-                               std::shared_ptr<graphics::GpuCompletion> pending) {
+                               std::shared_ptr<::vitreo::graphics::GpuCompletion> pending) {
     Block& block = *m_block;
     u64 sequence = 0;
     {
@@ -270,4 +270,4 @@ void SharedKeyedMutex::opening_destroyed(u32 opening) {
     wake(block);
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::graphics

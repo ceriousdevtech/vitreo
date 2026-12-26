@@ -1,0 +1,604 @@
+bits=32 screen=1920x1080
+== retcmd choose One flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=101 flags=0080 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=101 err=0
+== notify choose Two flags=0
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=101 flags=0080 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=102 flags=0088 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=1 err=0
+    queued WM_COMMAND
+    WM_COMMAND w=66 l=0 after
+== retcmd escape flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=0 err=0
+== notify escape flags=0
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=1 err=0
+== retcmd submenu choose Stwo flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=101 flags=0080 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=102 flags=0088 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=3 flags=0090 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_INITMENUPOPUP menu=sub pos=3 sys=0
+    WM_MENUSELECT item=201 flags=0080 menu=sub
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=202 flags=0080 menu=sub
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_UNINITMENUPOPUP menu=sub l=0
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=202 err=0
+== notify submenu choose Stwo flags=0
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=101 flags=0080 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=102 flags=0088 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=3 flags=0090 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_INITMENUPOPUP menu=sub pos=3 sys=0
+    WM_MENUSELECT item=201 flags=0080 menu=sub
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=202 flags=0080 menu=sub
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_UNINITMENUPOPUP menu=sub l=0
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=1 err=0
+    queued WM_COMMAND
+    WM_COMMAND w=ca l=0 after
+== retcmd submenu escape escape flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=101 flags=0080 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=102 flags=0088 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=3 flags=0090 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_INITMENUPOPUP menu=sub pos=3 sys=0
+    WM_MENUSELECT item=201 flags=0080 menu=sub
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_UNINITMENUPOPUP menu=sub l=0
+    WM_MENUSELECT item=3 flags=0090 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=0 err=0
+== nonotify|retcmd choose One flags=180
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=101 flags=0080 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_CAPTURECHANGED
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    ret=101 err=0
+== nonotify choose One flags=80
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=101 flags=0080 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_CAPTURECHANGED
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    ret=1 err=0
+    queued WM_COMMAND
+    WM_COMMAND w=65 l=0 after
+== nonotify submenu choose Stwo flags=80
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=101 flags=0080 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=102 flags=0088 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=3 flags=0090 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=201 flags=0080 menu=sub
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=202 flags=0080 menu=sub
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_UNINITMENUPOPUP menu=sub l=0
+    WM_CAPTURECHANGED
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    ret=1 err=0
+    queued WM_COMMAND
+    WM_COMMAND w=ca l=0 after
+== retcmd EndMenu flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=101 flags=0080 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    EndMenu()=1 err=dead
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=0 err=0
+== notify EndMenu flags=0
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=101 flags=0080 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    EndMenu()=1 err=dead
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=1 err=0
+== notify WM_CANCELMODE flags=0
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=101 flags=0080 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_CANCELMODE
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=1 err=0
+== retcmd mnemonic t flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=102 flags=8088 menu=root
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=102 err=0
+== retcmd mnemonic s,t flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=3 flags=8090 menu=root
+    WM_INITMENUPOPUP menu=sub pos=3 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=202 flags=8080 menu=sub
+    WM_UNINITMENUPOPUP menu=sub l=0
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=202 err=0
+== retcmd menuchar z (MNC_IGNORE) flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUCHAR ch=7a flags=10 menu=root -> 0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=0 err=0
+== retcmd menuchar z (MNC_CLOSE) flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUCHAR ch=7a flags=10 menu=root -> 10000
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=0 err=0
+== retcmd menuchar z (MNC_EXECUTE 5) flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUCHAR ch=7a flags=10 menu=root -> 20005
+    WM_MENUSELECT item=104 flags=8080 menu=root
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=104 err=0
+== retcmd menuchar z (MNC_SELECT 1) flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUCHAR ch=7a flags=10 menu=root -> 30001
+    WM_MENUSELECT item=102 flags=8088 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=0 err=0
+== retcmd up,up,return on grayed flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=104 flags=0080 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=103 flags=0081 menu=root
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=0 err=0
+== retcmd nested flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    nested TrackPopupMenu(other, RETURNCMD) begin
+    nested TrackPopupMenu ret=0 err=5a6
+    nested TrackPopupMenu(other, RECURSE|RETURNCMD) begin
+    WM_ENTERMENULOOP w=1
+    WM_CAPTURECHANGED
+    WM_INITMENU menu=other
+    WM_INITMENUPOPUP menu=other pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=501 flags=0080 menu=other
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=other l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    nested TrackPopupMenu ret=501 err=0
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=0 err=0
+== bypos(root) notify choose Two flags=0
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=bypos
+    WM_INITMENUPOPUP menu=bypos pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=111 flags=0080 menu=bypos
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=112 flags=0080 menu=bypos
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=bypos l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=1 err=0
+    queued WM_MENUCOMMAND
+    WM_MENUCOMMAND w=1 menu=bypos after
+== bypos(root) retcmd choose Two flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=bypos
+    WM_INITMENUPOPUP menu=bypos pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=111 flags=0080 menu=bypos
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=112 flags=0080 menu=bypos
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=bypos l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=1 err=0
+== bypos(root) notify submenu choose Btwo flags=0
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=bypos
+    WM_INITMENUPOPUP menu=bypos pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=111 flags=0080 menu=bypos
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=112 flags=0080 menu=bypos
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=3 flags=0090 menu=bypos
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_INITMENUPOPUP menu=bypos_sub pos=3 sys=0
+    WM_MENUSELECT item=211 flags=0080 menu=bypos_sub
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=212 flags=0080 menu=bypos_sub
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_UNINITMENUPOPUP menu=bypos_sub l=0
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=bypos l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=1 err=0
+    queued WM_MENUCOMMAND
+    WM_MENUCOMMAND w=1 menu=bypos_sub after
+== bypos(root+sub) notify submenu choose Btwo flags=0
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=bypos
+    WM_INITMENUPOPUP menu=bypos pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=111 flags=0080 menu=bypos
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=112 flags=0080 menu=bypos
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=3 flags=0090 menu=bypos
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_INITMENUPOPUP menu=bypos_sub pos=3 sys=0
+    WM_MENUSELECT item=211 flags=0080 menu=bypos_sub
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=212 flags=0080 menu=bypos_sub
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_UNINITMENUPOPUP menu=bypos_sub l=0
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=bypos l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=1 err=0
+    queued WM_MENUCOMMAND
+    WM_MENUCOMMAND w=1 menu=bypos_sub after
+== window menu notify mnemonic n flags=0
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=sys
+    WM_INITMENUPOPUP menu=sys pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=61472 flags=8080 menu=sys
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=sys l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=1 err=0
+    queued WM_COMMAND
+    WM_COMMAND w=f020 l=0 after
+== window menu retcmd mnemonic n flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=sys
+    WM_INITMENUPOPUP menu=sys pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_MENUSELECT item=61472 flags=8080 menu=sys
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=sys l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=61472 err=0
+== ownerdraw retcmd down,down,return flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=od
+    WM_INITMENUPOPUP menu=od pos=0 sys=0
+    WM_MEASUREITEM w=0 type=1 ctl=0 id=301 in=0x16 data=1234
+    WM_MEASUREITEM w=0 type=1 ctl=0 id=303 in=0x16 data=5678
+    WM_DRAWITEM w=0 type=1 ctl=0 id=301 action=1 state=0 item=od rc=170x22 dc=1 data=1234
+    WM_DRAWITEM w=0 type=1 ctl=0 id=303 action=1 state=0 item=od rc=80x22 dc=1 data=5678
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_DRAWITEM w=0 type=1 ctl=0 id=301 action=2 state=1 item=od rc=170x22 dc=1 data=1234
+    WM_MENUSELECT item=301 flags=0180 menu=od
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_DRAWITEM w=0 type=1 ctl=0 id=301 action=2 state=0 item=od rc=170x22 dc=1 data=1234
+    WM_MENUSELECT item=302 flags=0080 menu=od
+    WM_ENTERIDLE w=2 l=hwnd
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=od l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=302 err=0
+== rect left|top flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    GetMenuItemRect(root,0) ok=1 err=0 item=303,303,458,325 menuwnd=300,300,461,425
+    MenuItemFromPoint(center of item 0)=0
+    MenuItemFromPoint(far)=-1
+    EndMenu()=1 err=dead
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=0 err=0
+== rect center|vcenter flags=114
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    GetMenuItemRect(root,0) ok=1 err=0 item=223,241,378,263 menuwnd=220,238,381,363
+    MenuItemFromPoint(center of item 0)=0
+    MenuItemFromPoint(far)=-1
+    EndMenu()=1 err=dead
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=0 err=0
+== rect right|bottom flags=128
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    GetMenuItemRect(root,0) ok=1 err=0 item=142,178,297,200 menuwnd=139,175,300,300
+    MenuItemFromPoint(center of item 0)=0
+    MenuItemFromPoint(far)=-1
+    EndMenu()=1 err=dead
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=0 err=0
+== rect layoutrtl flags=8100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    GetMenuItemRect(root,0) ok=1 err=0 item=303,303,458,325 menuwnd=300,300,461,425
+    MenuItemFromPoint(center of item 0)=0
+    MenuItemFromPoint(far)=-1
+    EndMenu()=1 err=dead
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=0 err=0
+  (edge cases at 1915,1075)
+== rect near bottom-right edge flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    GetMenuItemRect(root,0) ok=1 err=0 item=1762,953,1917,975 menuwnd=1759,950,1920,1075
+    MenuItemFromPoint(center of item 0)=0
+    MenuItemFromPoint(far)=-1
+    EndMenu()=1 err=dead
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=0 err=0
+== rect exclude horizontal flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    GetMenuItemRect(root,0) ok=1 err=0 item=353,303,508,325 menuwnd=350,300,511,425
+    MenuItemFromPoint(center of item 0)=0
+    MenuItemFromPoint(far)=-1
+    EndMenu()=1 err=dead
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=0 err=0
+== rect exclude vertical flags=140
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    GetMenuItemRect(root,0) ok=1 err=0 item=303,353,458,375 menuwnd=300,350,461,475
+    MenuItemFromPoint(center of item 0)=0
+    MenuItemFromPoint(far)=-1
+    EndMenu()=1 err=dead
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=0 err=0
+  GetMenuItemRect(root,0) not tracking ok=1 err=dead
+  MenuItemFromPoint not tracking=-4 err=dead
+== errors
+  hmenu NULL ret=0 err=579
+  hmenu bogus ret=0 err=579
+  hwnd NULL ret=0 err=578
+  hwnd bogus ret=0 err=578
+  hmenu NULL hwnd NULL ret=0 err=579
+  hwnd of another thread ret=0 err=57
+  hwnd of another thread retcmd ret=0 err=57
+  TrackPopupMenuEx cbSize=0 ret=0 err=57
+  TrackPopupMenuEx cbSize=big ret=0 err=57
+== CreateMenu menu as popup, EndMenu flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=bar
+    WM_INITMENUPOPUP menu=bar pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    EndMenu()=1 err=dead
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=bar l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=0 err=2
+== empty popup retcmd, EndMenu flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=other
+    WM_INITMENUPOPUP menu=other pos=0 sys=0
+    WM_CAPTURECHANGED
+    WM_EXITMENULOOP w=1
+    WM_UNINITMENUPOPUP menu=other l=0
+    ret=0 err=2
+== empty popup notify, EndMenu flags=0
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=other
+    WM_INITMENUPOPUP menu=other pos=0 sys=0
+    WM_CAPTURECHANGED
+    WM_EXITMENULOOP w=1
+    WM_UNINITMENUPOPUP menu=other l=0
+    ret=0 err=2
+== unknown flag 0x20000, EndMenu flags=20100
+    ret=0 err=3ec
+== undefined flag 0x200, EndMenu flags=300
+    ret=0 err=3ec
+== modeless flags=0
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=other
+    WM_INITMENUPOPUP menu=other pos=0 sys=0
+    WM_CAPTURECHANGED
+    ret=1 err=0 (returned)
+    WM_MENUSELECT item=701 flags=0080 menu=other
+    WM_MENUSELECT item=702 flags=0080 menu=other
+    WM_UNINITMENUPOPUP menu=other l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    queued WM_COMMAND
+    WM_COMMAND w=2be l=0 after
+== modeless flags=100
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=other
+    WM_INITMENUPOPUP menu=other pos=0 sys=0
+    WM_CAPTURECHANGED
+    ret=0 err=0 (returned)
+    WM_MENUSELECT item=701 flags=0080 menu=other
+    WM_MENUSELECT item=702 flags=0080 menu=other
+    WM_UNINITMENUPOPUP menu=other l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+== TPM_RECURSE no menu active, EndMenu flags=101
+    WM_ENTERMENULOOP w=1
+    WM_INITMENU menu=root
+    WM_INITMENUPOPUP menu=root pos=0 sys=0
+    WM_ENTERIDLE w=2 l=hwnd
+    EndMenu()=1 err=dead
+    WM_CAPTURECHANGED
+    WM_UNINITMENUPOPUP menu=root l=0
+    WM_MENUSELECT item=0 flags=ffff menu=NULL
+    WM_EXITMENULOOP w=1
+    ret=0 err=0
+  EndMenu no menu ret=1 err=dead
+done

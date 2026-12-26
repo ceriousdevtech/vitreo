@@ -5,16 +5,23 @@
 
 #include <vitreo/common.hpp>
 #include <capsule/vfs/filesystem.hpp>
+#include <capsule/vfs/host_filesystem.hpp>
 #include <capsule/vfs/vfs.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/filesystem/file.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/io/file.hpp>
+#include <winapi/kernel32/filesystem/file_exports.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <thread>
+#include <unistd.h>
 #include <unordered_map>
 #include <vector>
 
@@ -145,6 +152,9 @@ public:
             return Result<usize, VfsError>::err(VfsError::InvalidHandle);
 
         auto& mf  = it->second;
+        if (!has_access(mf.access, AccessMode::Write))
+            return Result<usize, VfsError>::err(VfsError::AccessDenied);
+        if (data.empty()) return Result<usize, VfsError>::ok(0);
         usize pos = static_cast<usize>(mf.position);
         usize end = pos + data.size();
         if (end > mf.data.size()) mf.data.resize(end);
@@ -230,7 +240,7 @@ public:
         return Result<FileInfo, VfsError>::ok(info);
     }
 
-    // Unimplemented directory operations — return NotSupported
+    // Unimplemented directory operations -- return NotSupported
     [[nodiscard]] Result<std::vector<DirectoryEntry>, VfsError>
     list_dir(std::string_view) override {
         return Result<std::vector<DirectoryEntry>, VfsError>::err(
@@ -440,6 +450,60 @@ TEST_F(FileIOTest, ReadFileThunkHonorsOverlappedOffset) {
     // Offset + bytes transferred (files_core_probe sync_ReadFile_overlapped
     // pointer_after = 5 for Offset=2, n=3).
     EXPECT_EQ(fm_->set_file_pointer(h, 0, nullptr, FILE_CURRENT), 4u);
+}
+
+// Learn (NtReadFile, ByteOffset; ReadFile with an OVERLAPPED): each request
+// starts at its own offset, whatever another thread does with the handle.
+TEST_F(FileIOTest, PositionedReadsOfOneHandleOnManyThreadsGetTheirOwnBytes) {
+    char root[] = "/tmp/vitreo_fileio_test_XXXXXX";
+    ASSERT_NE(::mkdtemp(root), nullptr);
+    constexpr u32 kBlock = 0x1000;
+    constexpr u32 kBlocks = 32;
+    {
+        std::ofstream file(std::string(root) + "/blocks.bin", std::ios::binary);
+        for (u32 b = 0; b < kBlocks; ++b) file << std::string(kBlock, static_cast<char>(b + 1));
+    }
+    ASSERT_TRUE(vfs_.mount_drive('D', std::make_unique<HostFileSystem>(root)).is_ok());
+    constexpr u32 kFileFlagOverlapped = 0x40000000u;
+    for (const u32 flags : {0u, kFileFlagOverlapped}) {
+        SCOPED_TRACE(flags != 0 ? "FILE_FLAG_OVERLAPPED" : "synchronous");
+        const Handle h = fm_->create_file("D:\\blocks.bin", GENERIC_READ, FILE_SHARE_READ,
+                                          OPEN_EXISTING, flags);
+        ASSERT_NE(h, INVALID_HANDLE);
+        std::atomic<u32> wrong{0};
+        std::vector<std::thread> threads;
+        for (u32 t = 0; t < 8; ++t) {
+            threads.emplace_back([&, t] {
+                const GuestAddr buffer = kBufAddr + t * kBlock;
+                for (u32 i = 0; i < 1000; ++i) {
+                    const u32 block = (i * 5 + t * 3) % kBlocks;
+                    u32 got = 0;
+                    const bool ok = (t & 1) != 0
+                        ? fm_->nt_read_file(h, buffer, kBlock, i64{block} * kBlock, got) == 0
+                        : fm_->read_file_at(h, buffer, kBlock, 0, u64{block} * kBlock, &got,
+                                            flags == 0);
+                    u8 first = 0;
+                    u8 last = 0;
+                    (void)memory_.read_bytes(buffer, reinterpret_cast<Byte*>(&first), 1);
+                    (void)memory_.read_bytes(buffer + kBlock - 1, reinterpret_cast<Byte*>(&last), 1);
+                    wrong += !ok || got != kBlock || first != block + 1 || last != block + 1;
+                }
+            });
+        }
+        for (auto& thread : threads) thread.join();
+        EXPECT_EQ(wrong.load(), 0u);
+        // Only a synchronous file object keeps a position.
+        u32 got = 0;
+        ASSERT_EQ(fm_->set_file_pointer(h, 5, nullptr, FILE_BEGIN), 5u);
+        EXPECT_EQ(fm_->nt_read_file(h, kBufAddr, 16, 3 * kBlock, got), 0u);
+        EXPECT_EQ(fm_->set_file_pointer(h, 0, nullptr, FILE_CURRENT),
+                  flags == 0 ? 3 * kBlock + 16 : 5u);
+        const u32 before = fm_->set_file_pointer(h, 0, nullptr, FILE_CURRENT);
+        EXPECT_EQ(fm_->nt_read_file(h, kBufAddr, 16, i64{kBlocks} * kBlock, got), 0xC0000011u);
+        EXPECT_EQ(fm_->set_file_pointer(h, 0, nullptr, FILE_CURRENT), before);
+        EXPECT_TRUE(fm_->close_file(h));
+    }
+    std::filesystem::remove_all(root);
 }
 
 // async_writefile_probe (x86 and x64 identical): WriteFile with an OVERLAPPED
@@ -796,6 +860,29 @@ TEST_F(FileIOTest, WriteFileUpdatesBytesWritten) {
     EXPECT_EQ(guest_read_u32(kCountAddr), 10u);
 }
 
+TEST_F(FileIOTest, WriteFileNullBufferWithZeroLengthDoesNotExtendFile) {
+    const Handle h = open_rw("C:\\null-write.txt");
+    ASSERT_NE(h, INVALID_HANDLE);
+    const u8 data[] = {'A'};
+    guest_write(kBufAddr, data, sizeof(data));
+    ASSERT_TRUE(fm_->write_file(h, kBufAddr, sizeof(data), kCountAddr));
+
+    EXPECT_TRUE(fm_->write_file_at(h, 0, 0, kCountAddr, 0x300000));
+    EXPECT_EQ(guest_read_u32(kCountAddr), 0u);
+    EXPECT_EQ(fm_->get_file_size(h, nullptr), sizeof(data));
+}
+
+TEST_F(FileIOTest, WriteFileNullBufferWithZeroLengthRequiresWriteAccess) {
+    test_fs_->seed_file("readonly-null-write.txt", {'A'});
+    const Handle h = open_read("C:\\readonly-null-write.txt");
+    ASSERT_NE(h, INVALID_HANDLE);
+    ASSERT_TRUE(memory_.write_u32(kCountAddr, 1).is_ok());
+
+    EXPECT_FALSE(fm_->write_file(h, 0, 0, kCountAddr));
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_ACCESS_DENIED);
+    EXPECT_EQ(guest_read_u32(kCountAddr), 0u);
+}
+
 TEST_F(FileIOTest, WriteFileAppendsData) {
     Handle h = open_rw("C:\\append.txt");
     ASSERT_NE(h, INVALID_HANDLE);
@@ -854,7 +941,7 @@ TEST_F(FileIOTest, SetFilePointerFileBegin) {
     u32 pos = fm_->set_file_pointer(h, 3, nullptr, FILE_BEGIN);
     EXPECT_EQ(pos, 3u);
 
-    // Read 1 byte — should be data[3] == 40
+    // Read 1 byte -- should be data[3] == 40
     guest_zero(kBufAddr, 4);
     EXPECT_TRUE(fm_->read_file(h, kBufAddr, 1, kCountAddr));
     u8 val = 0;
@@ -877,7 +964,7 @@ TEST_F(FileIOTest, SetFilePointerFileCurrent) {
     u32 pos = fm_->set_file_pointer(h, 1, nullptr, FILE_CURRENT);
     EXPECT_EQ(pos, 3u);
 
-    // Read 1 byte — should be data[3] == 40
+    // Read 1 byte -- should be data[3] == 40
     u8 val = 0;
     EXPECT_TRUE(fm_->read_file(h, kBufAddr, 1, kCountAddr));
     guest_read(kBufAddr, &val, 1);
@@ -896,7 +983,7 @@ TEST_F(FileIOTest, SetFilePointerFileEnd) {
     u32 pos = fm_->set_file_pointer(h, -2, nullptr, FILE_END);
     EXPECT_EQ(pos, 3u);
 
-    // Read 1 byte — should be data[3] == 40
+    // Read 1 byte -- should be data[3] == 40
     u8 val = 0;
     EXPECT_TRUE(fm_->read_file(h, kBufAddr, 1, kCountAddr));
     guest_read(kBufAddr, &val, 1);
@@ -1054,7 +1141,7 @@ TEST_F(FileIOTest, GetFileSizePreservesFilePosition) {
     // GetFileSize should not disturb position
     EXPECT_EQ(fm_->get_file_size(h, nullptr), 50u);
 
-    // Position should still be 20 — reading should yield data[20]
+    // Position should still be 20 -- reading should yield data[20]
     u8 val = 0;
     EXPECT_TRUE(fm_->read_file(h, kBufAddr, 1, kCountAddr));
     guest_read(kBufAddr, &val, 1);

@@ -1,5 +1,5 @@
 # swap_hint_probe64.expected - x86_64 build of swap_hint_probe.c on winoracle's interactive desktop (schtasks /it),
-#   2026-10-27 (Task 13 fix round 1). The i686 build is identical except pointer-size.
+#   2026-10-27. The i686 build is identical except pointer-size.
 # GDI Generic swaps by copy (PFD_SWAP_COPY; the back buffer keeps its contents). With glAddSwapHintRectWIN
 #   rectangles pending, SwapBuffers copies only their union (window coordinates, bottom-left origin) and the
 #   rest of the front buffer keeps its old contents; the pending rectangles are cleared by every SwapBuffers.
@@ -7,7 +7,7 @@
 #   whole buffer is copied. Rectangles survive glFlush, glFinish and wglMakeCurrent(NULL) / back. Inside glBegin
 #   the call is INVALID_OPERATION and adds nothing. In a display list it is not compiled: GL_COMPILE drops it,
 #   GL_COMPILE_AND_EXECUTE executes it, glCallList of such a list adds nothing.
-# Task 13 fix round 2 (2026-10-28), lines after hint-across-makecurrent-*; every earlier line is unchanged. Three
+# The lines after hint-across-makecurrent-* (2026-10-28). Three
 #   points in/mid/out, mid = (120, 100) between the rectangles:
 #   - disjoint rectangles: each rectangle is copied, not their bounding rectangle (hint-disjoint-rects-*: mid black).
 #   - pending rectangles belong to the window: they survive a swap of another window (e1), the context visiting

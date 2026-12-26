@@ -10,11 +10,11 @@
 
 namespace vitreo::winapi::d3d7 {
 
-using graphics::FFLight;
-using graphics::FFPipelineState;
-using graphics::FogMode;
-using graphics::TexStageOp;
-using graphics::TextureStageState;
+using ::vitreo::graphics::FFLight;
+using ::vitreo::graphics::FFPipelineState;
+using ::vitreo::graphics::FogMode;
+using ::vitreo::graphics::TexStageOp;
+using ::vitreo::graphics::TextureStageState;
 
 namespace {
 
@@ -225,7 +225,7 @@ FFPipelineState state_to_ff(const DeviceState& s, u32 fvf) {
         // Microsoft documents a second cascade-termination rule alongside
         // D3DTOP_DISABLE: when COLORARG1 selects D3DTA_TEXTURE and the stage
         // has no texture bound, that stage and every later one go unprocessed.
-        // This matters at defaults — D3D7 starts stage 0 at
+        // This matters at defaults -- D3D7 starts stage 0 at
         // MODULATE(TEXTURE, DIFFUSE), so a device that has never called
         // SetTexture would otherwise report one active stage and sample a
         // texture that does not exist, resolving the whole draw to nothing.
@@ -303,10 +303,10 @@ constexpr u32 kWorldTransformIds[4] = {ts::WORLD, ts::WORLD1, ts::WORLD2, ts::WO
 
 } // namespace
 
-graphics::FFUniformInputs state_to_ff_uniform_inputs(const DeviceState& s) {
-    graphics::FFUniformInputs inputs;
+::vitreo::graphics::FFUniformInputs state_to_ff_uniform_inputs(const DeviceState& s) {
+    ::vitreo::graphics::FFUniformInputs inputs;
 
-    for (u32 i = 0; i < 4 && i < graphics::FF_MAX_WORLD_MATRICES; ++i) {
+    for (u32 i = 0; i < 4 && i < ::vitreo::graphics::FF_MAX_WORLD_MATRICES; ++i) {
         const Mat4& m = s.transform(kWorldTransformIds[i]);
         std::copy(m.begin(), m.end(), inputs.world_matrices[i].begin());
     }
@@ -317,21 +317,21 @@ graphics::FFUniformInputs state_to_ff_uniform_inputs(const DeviceState& s) {
         std::copy(projection.begin(), projection.end(),
                   inputs.projection.begin());
     }
-    for (u32 i = 0; i < graphics::FF_MAX_TEXTURE_STAGES; ++i) {
+    for (u32 i = 0; i < ::vitreo::graphics::FF_MAX_TEXTURE_STAGES; ++i) {
         const Mat4& m = s.transform(ts::TEXTURE0 + i);
         std::copy(m.begin(), m.end(), inputs.texture_transforms[i].begin());
     }
 
     // A pre-transformed (XYZRHW) vertex is mapped through the viewport in the
     // vertex shader, so its dimensions are a uniform rather than pipeline
-    // state — resizing must not recompile every shader.
+    // state -- resizing must not recompile every shader.
     inputs.viewport_width = static_cast<float>(s.viewport.width);
     inputs.viewport_height = static_cast<float>(s.viewport.height);
 
     inputs.texture_factor =
-        graphics::ff_color_to_rgba(s.render_state(rs::TEXTUREFACTOR));
+        ::vitreo::graphics::ff_color_to_rgba(s.render_state(rs::TEXTUREFACTOR));
     inputs.clip_plane_enable_mask = s.render_state(rs::CLIPPLANEENABLE);
-    for (u32 i = 0; i < graphics::FF_MAX_CLIP_PLANES &&
+    for (u32 i = 0; i < ::vitreo::graphics::FF_MAX_CLIP_PLANES &&
                     i < MAX_CLIP_PLANES; ++i) {
         inputs.clip_planes[i] = s.clip_planes[i];
     }

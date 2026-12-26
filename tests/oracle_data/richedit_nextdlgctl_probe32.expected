@@ -1,0 +1,11 @@
+s0 hidden=0 focus_first=0 nextdlgctl ret=1 sel=0,5691 first=194 scrolly=3104 focus=1 visible=0
+s0 shown sel=0,5691 first=194 scrolly=3104 focus=1 visible=0
+s1 hidden=1 focus_first=0 nextdlgctl ret=1 sel=0,5691 first=194 scrolly=3104 focus=1 visible=0
+s1 shown sel=0,5691 first=194 scrolly=3104 focus=1 visible=0
+s2 hidden=0 focus_first=1 nextdlgctl ret=1 sel=0,0 first=0 scrolly=0 focus=1 visible=0
+s2 after_stream sel=0,0 first=0 scrolly=0 focus=1 visible=0
+s2 shown sel=0,0 first=0 scrolly=0 focus=1 visible=0
+s3 hidden=1 focus_first=1 nextdlgctl ret=1 sel=0,0 first=0 scrolly=0 focus=1 visible=0
+s3 after_stream sel=0,0 first=0 scrolly=0 focus=1 visible=0
+s3 shown sel=0,0 first=0 scrolly=0 focus=1 visible=0
+done

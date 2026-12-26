@@ -9,7 +9,7 @@
 #include "winapi/system/msi/msi_search.hpp"
 #include "winapi/system/msi/msi_ui.hpp"
 #include "winapi/advapi32/services/scm.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "capsule/vfs/win32_full_path.hpp"
 #include "ipc/unix_pipe.hpp"
 
@@ -23,7 +23,7 @@
 
 #include <unistd.h>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 namespace {
 

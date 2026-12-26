@@ -5,10 +5,11 @@
 #include "dll_registry_internal.hpp"
 
 #include "hardware/contracts/bluetooth_host.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/system/hid/hid.hpp"
 #include "runtime/execution/guest_run_loop.hpp"
 #include "winapi/ui/hhctrl/hhctrl.hpp"
+#include "winapi/system/icu/icu.hpp"
 #include "winapi/system/ktmw32/ktmw32.hpp"
 #include "winapi/system/wer/wer.hpp"
 #include "winapi/system/advpack/advpack.hpp"
@@ -83,9 +84,9 @@ void register_mmcss_qos_probe_dlls(RuntimeContext& ctx) {
     // -- qwave.dll (QWAVE / QoS). Quality-of-service is ADVISORY traffic
     // shaping: an application asks the stack to mark and pace a socket's
     // traffic, and Windows itself silently does nothing when the network path
-    // does not honour DSCP. Vitreo has no QoS subsystem, so the honest
-    // implementation is the part that is observable to the caller — the handle
-    // and flow LIFECYCLE — with no shaping applied. Add/Remove pair up, a flow
+    // does not honour DSCP. Vitreo has no QoS subsystem, so the right
+    // implementation is the part that is observable to the caller -- the handle
+    // and flow LIFECYCLE -- with no shaping applied. Add/Remove pair up, a flow
     // id round-trips, and a stale handle is refused, which is what a caller can
     // actually test. A guest partner SDK imports all four.
     {
@@ -240,6 +241,14 @@ void register_mmcss_qos_probe_dlls(RuntimeContext& ctx) {
         (void)reg.register_dll("ktmw32.dll", std::move(ktmw32_exports));
     }
 
+    // -- icu.dll, icuuc.dll, icuin.dll -- (Windows' in-box ICU over Microsoft's
+    // NuGet ICU 72 build; see winapi/system/icu/icu.hpp)
+    {
+        (void)reg.register_dll("icu.dll", winapi::create_icu_exports());
+        (void)reg.register_dll("icuuc.dll", winapi::create_icuuc_exports());
+        (void)reg.register_dll("icuin.dll", winapi::create_icuin_exports());
+    }
+
     // -- wer.dll -- (exclusion list on the capsule registry; see winapi/system/wer/wer.hpp)
     {
         (void)reg.register_dll("wer.dll", winapi::create_wer_thunks(ctx.registry));
@@ -255,7 +264,9 @@ void register_mmcss_qos_probe_dlls(RuntimeContext& ctx) {
     // -- ncrypt.dll --
     {
         // NCryptOpenKey lives in create_ncrypt_thunks() (ncrypt.cpp).
-        auto ncrypt_exports = winapi::create_ncrypt_thunks();
+        auto ncrypt_exports = winapi::create_ncrypt_thunks({ctx.capsule_root(),
+                                                          &ctx.crypt32_mgr,
+                                                          &ctx.sec_stubs});
         (void)reg.register_dll("ncrypt.dll", std::move(ncrypt_exports));
     }
 
@@ -274,9 +285,11 @@ void register_mmcss_qos_probe_dlls(RuntimeContext& ctx) {
         // CM_* names the real DLL forwards to cfgmgr32.
         (void)reg.register_dll("setupapi.dll", winapi::create_setupapi_thunks(
             {}, &ctx.vfs, &ctx.reg_thunks, &ctx.elevation_state,
-            &ctx.setupapi_services,ctx.gamepad_catalog));
+            &ctx.setupapi_services,ctx.gamepad_catalog,
+            ctx.device_change_hub));
         (void)reg.register_dll("cfgmgr32.dll", winapi::create_cfgmgr32_thunks(
-            {}, &ctx.reg_thunks, &ctx.elevation_state,ctx.gamepad_catalog));
+            {}, &ctx.reg_thunks, &ctx.elevation_state,ctx.gamepad_catalog,
+            ctx.device_change_hub));
     }
 }
 
@@ -390,6 +403,9 @@ void register_perf_event_dlls(RuntimeContext& ctx) {
             }, 4});
         // No counter handle can exist, so every counter-handle call is
         // PDH_INVALID_HANDLE (measured for NULL and unknown handles).
+        // PDH_STATUS PdhRemoveCounter(PDH_HCOUNTER): x86 4.
+        pdh.entries.push_back({"PdhRemoveCounter", 0,
+            [](winapi::Marshaler& m) { m.set_return(PDH_INVALID_HANDLE); }, 4});
         pdh.entries.push_back({"PdhGetFormattedCounterValue", 0,
             [](winapi::Marshaler& m) { m.set_return(PDH_INVALID_HANDLE); }, 16});
         // PDH_STATUS PdhGetFormattedCounterArrayA(PDH_HCOUNTER, DWORD,

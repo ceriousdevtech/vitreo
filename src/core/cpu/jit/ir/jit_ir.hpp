@@ -11,9 +11,9 @@
 ///
 /// Why an IR at all, in one paragraph. The stencil compiler carries every
 /// cross-instruction dataflow fact as a mutable member of `JitCompiler`
-/// (plan §2 lists them: twelve fields for flags alone, `m_flags.nzcv`,
+/// (twelve fields for flags alone, `m_flags.nzcv`,
 /// `m_flags.incoming_nzcv`, `m_flags.hold_nzcv`, `m_flags.stub_spill_nzcv`, `m_flags.nzcv_hold_depth`,
-/// `m_flags.pred_nzcv_live`, `m_flags.preserved_pred_nzcv`, `m_flags.pending_carry_source` /
+/// `m_flags.pending_carry_source` /
 /// `m_flags.incoming_carry_source`, `m_pending_stub_store` / `m_incoming_stub_store`,
 /// `m_pending_alu32_nz_result` / `m_incoming_alu32_nz_result`, and the
 /// `m_omit_lazy*` cluster). They exist because there is nowhere to put a flag
@@ -23,7 +23,7 @@
 /// facts those twelve fields smear across the emit loop become properties of
 /// one node that a verifier can check.
 ///
-/// Three constraints from plan §3 (fault-state reconstruction) are baked into
+/// Three constraints from fault-state reconstruction are baked into
 /// the node layout rather than left to convention:
 ///
 ///  1. **`guest_rip` is mandatory on every op.** It feeds the host-PC ->
@@ -52,7 +52,7 @@
 /// Dependencies: this header knows nothing about `JitCompiler` and pulls in no
 /// ARM64 codegen. That is why its tests run without one, and why `jit_ir.cpp`
 /// builds on the x86_64 host too. Its only Vitreo dependency is
-/// `CpuState::FlagState::FlagOp`, which *is* the lazy-record lattice element —
+/// `CpuState::FlagState::FlagOp`, which *is* the lazy-record lattice element --
 /// mirroring that enum here would only invite it to drift.
 
 #pragma once
@@ -73,7 +73,7 @@ namespace vitreo::cpu::jit::ir {
 /// a pointer: see the allocation note on `IrBlock`.
 using ValueId = u32;
 
-/// "No value" — an op that defines nothing, or an absent optional operand.
+/// "No value" -- an op that defines nothing, or an absent optional operand.
 inline constexpr ValueId kInvalidValue = 0xFFFF'FFFFu;
 
 /// An op with `guest_rip == kInvalidRip` is malformed. Zero is a safe sentinel:
@@ -89,7 +89,7 @@ enum class Type : u8 { Void = 0, I8, I16, I32, I64, Flags, V128 };
 
 /// Index space for the legacy high bytes AH/CH/DH/BH, bits 15:8 of GPRs 0-3.
 ///
-/// x86 spells them as `Reg8` encoding indices 4-7 — but only WITHOUT a REX
+/// x86 spells them as `Reg8` encoding indices 4-7 -- but only WITHOUT a REX
 /// prefix. With REX those same indices mean SPL/BPL/SIL/DIL, four completely
 /// different architectural registers. An IR that stored the raw encoding index
 /// could not tell the two apart, so the high bytes get an index space of their
@@ -97,7 +97,7 @@ enum class Type : u8 { Void = 0, I8, I16, I32, I64, Flags, V128 };
 /// the prefix is still in hand.
 ///
 /// This is deliberately not a flag on the operand: three places need the same
-/// answer and disagreeing is silent — the verifier, the emitter's
+/// answer and disagreeing is silent -- the verifier, the emitter's
 /// extract/insert, and the pin tombstone. Getting the tombstone wrong in
 /// particular means `mov ah, 5` invalidates RSP's pin instead of RAX's, a
 /// wrong register arbitrarily later.
@@ -145,8 +145,7 @@ inline constexpr u8 kHighByteBase = 16;
 /// A reference to an architectural guest register.
 ///
 /// Stage 1 covers 32-bit guests, where all eight GPRs are already pinned to
-/// host registers (`jit_compiler.cpp:4921-4928`), so plan §3.2 Option A holds
-/// for free: **guest registers keep the existing fixed pin ABI as their only
+/// host registers and one rule holds for free: **guest registers keep the existing fixed pin ABI as their only
 /// home, and the IR allocates temporaries only.** A guest register in a host
 /// register outside `JitPinMap` is invisible to the fault handler and silently
 /// lost, surfacing as a corrupted register inside an SEH handler arbitrarily
@@ -156,7 +155,7 @@ inline constexpr u8 kHighByteBase = 16;
 ///
 /// `index` uses x86 encoding order (0=A, 1=C, 2=D, 3=B, 4=SP, 5=BP, 6=SI,
 /// 7=DI, 8-15 = R8-R15). `width` is the *access* width, and it must equal the
-/// value type at the op — a 32-bit guest writing AL is a read-modify-write the
+/// value type at the op -- a 32-bit guest writing AL is a read-modify-write the
 /// builder must spell out, never an implicit narrowing.
 struct GuestReg {
     u8 index{0};
@@ -195,6 +194,8 @@ enum class OperandKind : u8 {
 /// the op node, so a block's whole IR is one contiguous array with no pointer
 /// chasing and no per-node allocation.
 struct Operand {
+    bool operator==(const Operand&) const = default;
+
     OperandKind kind{OperandKind::None};
     /// For `Value`: the type the *user* expects. The verifier checks it
     /// against the definition's actual type, so a width mismatch is caught at
@@ -260,15 +261,14 @@ enum class Op : u8 {
     /// The first genuine block INPUT value in this IR, and it exists because
     /// of one instruction family. Everything else a block reads is a
     /// `GprRead`, which is an op that reads a known home (a pin). Flags have
-    /// no single home — they may be a lazy `FlagOp` record, a CF/OF overlay,
+    /// no single home -- they may be a lazy `FlagOp` record, a CF/OF overlay,
     /// or materialized RFLAGS, and which one is a property of whatever ran
     /// before this block. `FlagsIn` names "the architectural flags here,
     /// however they are currently represented".
     ///
     /// What needs it: `INC` and `DEC` PRESERVE CF. Their flag definition is
     /// therefore a MERGE of a new computation with the incoming flag value,
-    /// not a fresh definition — plan M3's "INC/DEC CF preservation as a merge,
-    /// not mutable overlay state". The stencil compiler expresses that merge
+    /// not a fresh definition. The stencil compiler expresses that merge
     /// as a register handed to `emit_set_lazy_flags_preserve_cf`; here it is a
     /// value edge the verifier can check.
     FlagsIn,
@@ -285,9 +285,11 @@ enum class Op : u8 {
     Neg,
 
     // Shifts. Operand 0 is the value (result type); operand 1 is the count,
-    // either an `Imm` in [0, width) or an I8 value. The count is I8 and not
-    // "whatever the source is" on purpose: a 32-bit shift by a 64-bit value
-    // is a category error, and a zero count still zero-extends bits 63:32 of
+    // either an `Imm` in [0, width) or a value. A runtime count of an I8 or
+    // I16 shift is an I8 already masked to 0-31; at I32 and I64 it may be an
+    // unmasked I8, I32 or I64, and the op takes it modulo the width, which is
+    // x86's own rule (Intel SDM Vol. 2 SAL/SAR/SHL/SHR and SHLX: five bits, or
+    // six at 64) and ARM64's. A zero count still zero-extends bits 63:32 of
     // a 32-bit destination (a recorded bug where JIT and interpreter were
     // wrong identically). Zero-extension is `Zext`, never a shift side effect.
     Shl,
@@ -355,6 +357,8 @@ enum class Op : u8 {
     /// and OF again.
     ///
     /// Operand 0 is a value whose BIT 0 is the flag; the lowering masks it.
+    /// An optional operand 1 (I8) makes the write conditional: a zero there
+    /// leaves the flag alone, as a rotate by a masked count of zero does.
     /// Defines no value, so it is `Void`-typed like `GprWrite`.
     SetCf,
     SetOf,
@@ -372,7 +376,7 @@ enum class Op : u8 {
     /// condition helper, so it clobbers the scratch pool like a memory access.
     EvalCc,
 
-    /// `cond ? a : b`, where `cond` is a value and NOT host NZCV.
+    /// `cond ? a : b`, where `cond` is a value and not host NZCV.
     ///
     /// CMOVcc needs this, and needs it value-based: the condition comes from
     /// `EvalCc`, which walks the lazy record, so there is no NZCV to select
@@ -397,16 +401,17 @@ enum class Op : u8 {
     /// ALREADY-REDUCED rotation amount in [0, width): x86 masks to 5 bits and
     /// then rotates by that modulo the operand width, and doing the reduction
     /// in the lowering keeps the guest rule where the guest rule belongs.
+    /// At I32 and I64 the count may instead be a value, taken modulo the
+    /// width like a shift's.
     /// A rotate touches only CF and OF; ZF/SF/PF/AF are unaffected.
     Rol,
     Ror,
 
     /// base + index*scale + disp, computed without touching memory. Operands:
     /// 0 = base value (result type), 1 = index value or `None`, 2 = scale
-    /// `Imm` in {1,2,4,8}, 3 = displacement `Imm`. Kept distinct from
-    /// Add/Shl so Stage 2's EA-commoning pass has a single node shape to CSE —
-    /// the thing `m_esp_frame_live` (plan §2) is a one-entry hand-rolled
-    /// version of.
+    /// `Imm` in {1,2,4,8}, 3 = displacement `Imm`. Kept distinct from Add/Shl
+    /// so Stage 2's EA-commoning pass has a single node shape to CSE -- the
+    /// thing `m_esp_frame_live` is a one-entry hand-rolled version of.
     Lea,
 
     /// Read a segment's base address out of `CpuState`. Operand 0 carries the
@@ -416,17 +421,23 @@ enum class Op : u8 {
     /// includes a segment base is an ordinary expression the same passes can
     /// see. FS is what makes this worth having: `mov eax, fs:[0x18]` is how a
     /// Win32 guest reaches its TEB, and on RollerCoaster Tycoon 3 the FS
-    /// override alone was 3014 declines — 35% of everything left.
+    /// override alone was 3014 declines -- 35% of everything left.
     SegBase,
+    /// Read a 64-bit field of the executing thread's `JitContext`. Operand 0
+    /// is an `Imm` holding the byte offset (8-aligned, LDR-reachable); the
+    /// result is `I64`. For process-wide values the emitted code must not
+    /// carry as immediates, because stored and imaged translations are
+    /// shared between processes (guard_cf_dispatch.hpp). Never faults.
+    CtxLoad,
 
     /// Read an architectural XMM register out of `CpuState`. Operand 0 is the
     /// register index as a `GuestReg`; the result is `V128`.
     ///
     /// Unlike `GprRead` this is always a real load. There is no vector pin
     /// map, and there cannot usefully be one: the fault handler recovers GPRs
-    /// from `ucontext` using `JitPinMap` and saves NO vector state at all, so
+    /// from `ucontext` using `JitPinMap` and saves no vector state at all, so
     /// an XMM value held in a NEON register across a faultable access would be
-    /// unrecoverable. Tier 0 reaches the same conclusion by construction —
+    /// unrecoverable. Tier 0 reaches the same conclusion by construction --
     /// every one of its SSE lowerings is load-compute-store within a single
     /// guest instruction.
     XmmRead,
@@ -498,7 +509,7 @@ enum class Op : u8 {
     VOr,
 
     /// Insert operand 1's low 32 bits into operand 0's lane 0, keeping bits
-    /// 127:32 of operand 0. This is `MOVSS xmm, xmm` — and the reason it is a
+    /// 127:32 of operand 0. This is `MOVSS xmm, xmm` -- and the reason it is a
     /// distinct op from `VZext32` is that the two MOVSS forms disagree here.
     /// Measured against the interpreter: register-to-register PRESERVES bits
     /// 127:32, a load ZEROES them. The difference is invisible whenever the
@@ -520,16 +531,16 @@ enum class Op : u8 {
 
     /// Define the architectural flags. Result type is `Flags`; the value
     /// sources are operands 0..n (all the same integer type). The
-    /// representation lattice lives in `Inst::flags` — see `FlagDef`.
+    /// representation lattice lives in `Inst::flags` -- see `FlagDef`.
     DefFlags,
 
     /// Read guest memory. Operand 0 is the ADDRESS value; the result type is
     /// the access width. Always `may_fault`.
     ///
     /// The address is a value, not a `MemoryOperand`, because address
-    /// arithmetic is `Lea` — a separate node the EA-commoning pass can CSE.
-    /// Keeping them apart is the point of plan §C: "represent LEA/effective
-    /// address construction independently from loads and stores".
+    /// arithmetic is `Lea` -- a separate node the EA-commoning pass can CSE.
+    /// Keeping them apart represents address construction independently
+    /// from loads and stores.
     Load,
 
     /// Write guest memory. Operand 0 is the ADDRESS value, operand 1 the value
@@ -550,13 +561,13 @@ enum class Op : u8 {
     Jmp,
 
     /// Branch to a RUNTIME address. Operand 0 is the target value (the guest's
-    /// pointer width). `Inst::branch` is unused — there is no static successor
+    /// pointer width). `Inst::branch` is unused -- there is no static successor
     /// to name, which is the whole difference from `Jmp`.
     ///
     /// This is `RET`, `JMP r/m` and `CALL r/m`. **TERMINATOR.**
     JmpIndirect,
 
-    /// A conditional branch that is NOT the block's last instruction: a long-
+    /// A conditional branch that is not the block's last instruction: a long-
     /// mode trace continues along the fall-through, so the taken edge leaves
     /// the block and the not-taken edge simply continues with the next op.
     /// Operand 0 is the `Flags` value it tests -- the block's LIVE flags at
@@ -569,7 +580,23 @@ enum class Op : u8 {
     /// fall-through (the next instruction). Defines no value. Every guest
     /// register write before it is already committed, so the exit needs no
     /// state of its own. NOT a terminator.
+    ///
+    /// With `BranchInfo::internal` the taken edge stays in the block: it goes
+    /// to the `Join` that starts the target instruction further on.
     CondExit,
+
+    /// The start of an instruction that an earlier `CondExit` of this block
+    /// (`BranchInfo::internal`) branches to: control arrives over the fall-
+    /// through or over one of those edges. The first op of its instruction.
+    ///
+    /// The edges agree on architectural state only, so no value defined before
+    /// a join is used after it, and nothing learned about host registers on
+    /// one edge holds past it. The flags are the one exception that needs a
+    /// name: the result is "the flags CpuState holds here", as `FlagsIn` is at
+    /// block entry, and operand 0 is the definition live on the fall-through,
+    /// which that use keeps published. Without operand 0 the flags are dead at
+    /// the join (`drop_dead_join_flags`) and no edge publishes any.
+    Join,
 
     /// ADC's and SBB's arithmetic: `a + b + cf` and `a - b - cf`, where
     /// operand 2 is CF as an `I8` 0/1 (an `EvalCc` of condition B). Operands 0
@@ -583,15 +610,165 @@ enum class Op : u8 {
     /// (C inverted for the subtraction).
     AddCarry,
     SubBorrow,
+
+    // ---- Scalar double (VITREO_JIT_IR_SSE_SD; long mode, FPCR.AH hosts) ----
+    /// Operand 0's bits 127:64 with operand 1's bits 63:0 (both V128):
+    /// `MOVSD xmm, xmm`, whose register form keeps the destination's upper
+    /// qword (Intel SDM Vol. 2B MOVSD).
+    VInsertLow64,
+    /// Widen an `I64` to `V128`, zeroing bits 127:64: `MOVSD xmm, m64` after
+    /// an ordinary 64-bit guest load (the load form zeroes the upper qword).
+    VZext64,
+    /// Bits 63:0 of a `V128` as an `I64`: `MOVSD m64, xmm`.
+    VLow64,
+    /// ADDSD/SUBSD/MULSD: lane 0 = op(operand 0 lane 0, operand 1 lane 0) as
+    /// doubles, bits 127:64 from operand 0. Host FADD/FSUB/FMUL equal x86's
+    /// result bits only under FPCR.AH (NaN selection); the frontend admits
+    /// these only when `sse_alternate_nan_handling()` holds.
+    FAddSd,
+    FSubSd,
+    FMulSd,
+    /// CVTSI2SD: lane 0 = operand 1 (I32/I64, signed) converted to double,
+    /// rounded per FPCR (installed from MXCSR); bits 127:64 from operand 0.
+    CvtSi2Sd,
+
+    // ---- SSE functions (long mode; the FP ones need FPCR.AH) ----
+    //
+    // One op per SHAPE; `Inst::vec_fn` names the function, `Inst::vec_elem`
+    // its element (an ARM64 `VSize`), `Inst::vec_imm` a compile-time selector
+    // and `Inst::vec_scalar` the SS/SD form. The planner, the verifier and the
+    // passes only ever need the shape; the function matters to the lowering.
+    /// V128 -> V128.
+    VUnaryFn,
+    /// (V128, V128) -> V128. Operand 0 is the x86 destination-as-source: the
+    /// first operand of the arithmetic and, for a scalar form, the owner of
+    /// the lanes above lane 0. Operand 1 is the x86 source.
+    VBinaryFn,
+    /// V128 -> I32 / I64: a mask, a lane, or a scalar FP to integer
+    /// conversion.
+    VToGprFn,
+    /// (V128, I32 | I64) -> V128: operand 0 supplies the lanes the function
+    /// leaves alone.
+    VFromGprFn,
+    /// (V128, V128, V128) -> V128.
+    VTernaryFn,
+    /// Clear bits 255:128 of the YMM register operand 0 names, as every
+    /// VEX.128 instruction does to its destination.
+    YmmClearHigh,
+
+    // ---- Bit counting, byte order, wide products (long mode) ----
+    /// Leading / trailing zero bits of operand 0 (I32 or I64); a zero operand
+    /// counts its whole width, as LZCNT and TZCNT define. The result is I32 or
+    /// I64 whatever the operand's width.
+    Clz,
+    Ctz,
+    /// The number of set bits; types as `Clz`.
+    Popcnt,
+    /// Bytes of an I32 or I64 in reverse order.
+    Bswap,
+    /// High 64 bits of an UNSIGNED 64x64 product. I64 only, like `SMulH`.
+    UMulH,
+
+    /// A locked read-modify-write of guest memory (long mode): one access,
+    /// indivisible and totally ordered with every other LOCK (Intel SDM
+    /// Vol. 3A 9.1.2.2, 9.2.3.8). The result is what memory held before.
+    ///
+    /// Operand 0 is the address, operand 1 the source, operand 2 the expected
+    /// value (`Cas` only, else absent), operand 3 the `AtomicKind`. The access
+    /// width is `mem.width` and the type of the result, source and expected
+    /// value. Always `may_fault`; a fault is a WRITE fault and commits nothing.
+    AtomicRmw,
 };
+
+/// What an `Op::AtomicRmw` stores: old + src, old & ~src, old | src,
+/// old ^ src, src, or src only where old == expected (a mismatch stores old
+/// back: Intel SDM Vol. 2A CMPXCHG, "the destination operand is written back").
+enum class AtomicKind : u8 { Add = 0, Clr, Set, Eor, Swp, Cas };
+
+/// The function of a `VUnaryFn` / `VBinaryFn` / `VToGprFn` / `VFromGprFn`,
+/// or of a `DefFlags` over two V128 operands. Semantics are the x86
+/// instruction's (Intel SDM Vol. 2) under the installed MXCSR environment.
+enum class VecFn : u8 {
+    None = 0,
+    // ---- VBinaryFn, scalar or packed ----
+    FAdd, FSub, FMul, FDiv,
+    FMin, FMax,       ///< operand 1 on equal zeros and on any NaN
+    FCmp,             ///< vec_imm = the legacy predicate 0-7; mask result
+    FSqrtLane,        ///< scalar: lane 0 = sqrt(operand 1 lane 0)
+    FRecipLane,       ///< scalar: lane 0 = 1 / operand 1 lane 0
+    FRsqrtLane,       ///< scalar: lane 0 = 1 / sqrt(operand 1 lane 0)
+    FCvtLane,         ///< scalar: lane 0 = the other precision of operand 1's
+                      ///< lane 0; vec_elem is the SOURCE element
+    // ---- VBinaryFn, whole vector ----
+    FHAdd,
+    AndNot,           ///< ~operand 0 & operand 1
+    Shuffle,          ///< vec_imm = four 3-bit word lanes of operand 0:operand 1
+    PShufB,
+    ByteAlign,        ///< (operand 0 : operand 1) >> (vec_imm bytes), 0-15
+    ShlV, ShrV, SarV, ///< every element by operand 1's low 64 bits
+    // ---- VUnaryFn ----
+    FSqrt, FRecip, FRsqrt,
+    PShufD,           ///< vec_imm = the x86 immediate
+    PShufLW, PShufHW, ///< vec_imm = the x86 immediate
+    ShlBytes, ShrBytes, ///< vec_imm = 1-15 bytes
+    CvtDq2Ps, CvtDq2Pd,
+    CvtF2Dq, CvttF2Dq,  ///< vec_elem = the source element; PD zeroes 127:64
+    CvtPs2Pd, CvtPd2Ps,
+    LowQword,         ///< bits 63:0, bits 127:64 zero
+    // ---- VToGprFn ----
+    MoveMask,         ///< vec_elem 0, 2 or 3: the elements' sign bits
+    CvtF2Int, CvttF2Int,  ///< lane 0; the result type is the integer width
+    ExtractLane,      ///< vec_imm = lane; zero-extended
+    // ---- VFromGprFn ----
+    CvtInt2F,         ///< lane 0 = operand 1 (signed) as vec_elem
+    InsertLane,       ///< vec_imm = lane
+    // ---- DefFlags ----
+    FComi,            ///< COMISS/COMISD: a QNaN operand is invalid
+    FUcomi,           ///< UCOMISS/UCOMISD: only an SNaN is
+    PTest,
+    // ---- VTernaryFn ----
+    FMulAddLane,      ///< scalar: lane 0 = +-(operand 0 * operand 1) +- operand
+                      ///< 2, rounded once; vec_imm = kFmaMerge* | kFmaNegate*
+};
+
+/// `VecFn::FMulAddLane`: the operand whose other lanes the result keeps (its
+/// index, 0-2), and which terms are negated.
+inline constexpr u16 kFmaMergeMask = 3, kFmaNegateProduct = 4, kFmaNegateAddend = 8;
+
+[[nodiscard]] const char* vec_fn_name(VecFn fn) noexcept;
+
+/// The ops over XMM state and vector values. None has a memory access, a
+/// helper call or an effect on host NZCV in any lowering (a vector `DefFlags`
+/// and the V128 `Load` / `Store` are not among them).
+[[nodiscard]] constexpr bool is_vector_op(Op op) noexcept {
+    switch (op) {
+        case Op::XmmRead: case Op::XmmWrite:
+        case Op::VXor: case Op::VAnd: case Op::VOr: case Op::VAbs:
+        case Op::VAdd: case Op::VSub: case Op::VCmpEq: case Op::VCmpGt:
+        case Op::VMinU: case Op::VMaxU: case Op::VMinS: case Op::VMaxS:
+        case Op::VMulLo: case Op::VAvgU:
+        case Op::VQAddS: case Op::VQAddU: case Op::VQSubS: case Op::VQSubU:
+        case Op::VZipLo: case Op::VZipHi: case Op::VPackS: case Op::VPackU:
+        case Op::VShlImm: case Op::VShrImm: case Op::VSarImm:
+        case Op::VInsertLow32: case Op::VZext32: case Op::VLow32:
+        case Op::VInsertLow64: case Op::VZext64: case Op::VLow64:
+        case Op::FAddSd: case Op::FSubSd: case Op::FMulSd: case Op::CvtSi2Sd:
+        case Op::VUnaryFn: case Op::VBinaryFn:
+        case Op::VToGprFn: case Op::VFromGprFn:
+        case Op::VTernaryFn: case Op::YmmClearHigh:
+            return true;
+        default:
+            return false;
+    }
+}
 
 /// True for the ops that end a block.
 ///
 /// The verifier requires a terminator to be the LAST op in its block, and that
-/// rule is load-bearing well beyond tidiness: it is what keeps
+/// rule matters well beyond tidiness: it is what keeps
 /// `eliminate_dead_flags` sound. That pass finds a flag definition's killer
 /// with a linear forward scan, which would be wrong if a branch could sit
-/// between a definition and its killer — an escaping edge would leave the
+/// between a definition and its killer -- an escaping edge would leave the
 /// block with the elided record still owed, which is exactly why the stencil
 /// path replays it from `m_pending_stub_store` on the taken edge.
 ///
@@ -612,8 +789,8 @@ inline constexpr u32 kMaxOperands = 4;
 ///
 /// These are exactly the records whose `DefFlags` must carry a merge operand:
 /// the flag value they inherit CF from. The verifier enforces the pairing in
-/// both directions, so a CF-preserving record with no merge edge — or a
-/// merge edge on a record that defines CF — is a malformed block rather than
+/// both directions, so a CF-preserving record with no merge edge -- or a
+/// merge edge on a record that defines CF -- is a malformed block rather than
 /// a silently wrong carry.
 [[nodiscard]] constexpr bool preserves_cf(FlagState::FlagOp op) noexcept {
     using F = FlagState::FlagOp;
@@ -627,9 +804,9 @@ inline constexpr u32 kMaxOperands = 4;
 // =============================================================================
 
 /// Where a flag definition physically lives. This is the whole point of
-/// Stage 1: plan §2 observes that the twelve mutable flag fields in
-/// `JitCompiler` are one concept — *a flag value with a representation
-/// lattice* — spread across an emit loop because there was no value to hang
+/// Stage 1: the twelve mutable flag fields in
+/// `JitCompiler` are one concept -- *a flag value with a representation
+/// lattice* -- spread across an emit loop because there was no value to hang
 /// it on.
 ///
 /// The lattice is ordered by how observable the flags are, which is exactly
@@ -657,8 +834,7 @@ inline constexpr u32 kMaxOperands = 4;
 enum class FlagRepr : u8 { Dead = 0, InPstate, InCpuStateRecord, InRflags };
 
 /// Mirrors `NzcvState`. Deliberately a copy rather than an
-/// include: this header must not depend on `jit_compiler.hpp` (plan §1,
-/// Seam A — the IR has to be independently testable, and its tests must run
+/// include: this header must not depend on `jit_compiler.hpp` (the IR has to be independently testable, and its tests must run
 /// without a `JitCompiler`). The enumerators and their order are kept
 /// identical so the backend's conversion is a cast; that conversion, and the
 /// `static_assert` pinning the two enums together, belong in the backend
@@ -670,7 +846,9 @@ enum class FlagRepr : u8 { Dead = 0, InPstate, InCpuStateRecord, InRflags };
 /// lazy record, and TST cleared ARM C/V. Only Z/S conditions may be fused off
 /// it.
 enum class NzcvKind : u8 {
-    None = 0, Sub, And, Add, IncDec, Sub8, Carried, NzOnly
+    None = 0, Sub, And, Add, IncDec, Sub8, Carried, NzOnly,
+    /// FCMP/FCMPE of an x86 COMIS compare: LT = CF, VS = PF, EQ|VS = ZF.
+    FpCmp
 };
 
 [[nodiscard]] const char* flag_repr_name(FlagRepr r) noexcept;
@@ -679,8 +857,8 @@ enum class NzcvKind : u8 {
 /// The NZCV kind a record's ARM flag-setting form would leave in PSTATE, or
 /// `NzcvKind::None` for a record with no such form.
 ///
-/// This is a SEMANTIC property of the record — "if you computed this with the
-/// S-form, host flags would mean K" — so it lives with the IR. Whether a
+/// This is a SEMANTIC property of the record -- "if you computed this with the
+/// S-form, host flags would mean K" -- so it lives with the IR. Whether a
 /// particular x86 condition can actually be read out of kind K is a BACKEND
 /// question (ARM and x86 disagree about the carry sense, ANDS clears C and V,
 /// and parity has no NZCV equivalent at all), and stays in the backend.
@@ -706,7 +884,7 @@ enum class NzcvKind : u8 {
         case F::Sbb32: return NzcvKind::Sub;
         // A zero-extended 8-bit SUBS leaves Z and C matching x86 ZF/CF (the
         // borrow is identical at 8 and 32 bits once the high 24 bits are
-        // zero). N and V are 32-bit and do NOT match SF/OF, which is why this
+        // zero). N and V are 32-bit and do not match SF/OF, which is why this
         // is its own kind rather than `Sub`: the backend's `fused_arm_cond`
         // serves only the unsigned/equality conditions from `Sub8` and leaves
         // signed and overflow branches on the lazy path.
@@ -734,30 +912,33 @@ enum class NzcvKind : u8 {
 /// The representation of one flag definition. Carried inline on the `DefFlags`
 /// op node.
 struct FlagDef {
+    bool operator==(const FlagDef&) const = default;
+
     FlagRepr repr{FlagRepr::InCpuStateRecord};
 
     /// Valid when `repr == InPstate`, and additionally usable as a fast-path
     /// annotation when `repr == InCpuStateRecord` (the compare published both).
-    /// Must be `None` for `Dead` and `InRflags`.
+    /// Must be `None` for `Dead`; `InRflags` admits only `FpCmp` (an FP
+    /// compare writes RFLAGS and leaves its result in PSTATE as well).
     NzcvKind nzcv{NzcvKind::None};
 
     /// Valid when `repr == InCpuStateRecord`: which lazy record is published.
-    /// `CarrySource` (plan §2, `m_flags.pending_carry_source`) is not a separate
-    /// field because it is a projection of this one — Add32/Sub32/Logic32/...
+    /// `CarrySource` (`m_flags.pending_carry_source`) is not a separate
+    /// field because it is a projection of this one -- Add32/Sub32/Logic32/...
     /// are all recoverable from the `FlagOp`, so a carry consumer reads the
     /// producing `DefFlags` instead of a parallel mutable variable that has to
     /// be invalidated by hand.
     FlagState::FlagOp record{FlagState::FlagOp::None};
 
-    /// Shift count, 1-31, for the `Shl32`/`Shr32`/`Sar32` records ONLY.
+    /// Shift count, 1-31, for the `Shl32`/`Shr32`/`Sar32` records only.
     ///
     /// A field rather than a third operand because the count is a compile-time
     /// constant here: this IR admits only the immediate and by-1 shift forms.
     /// The record packs it as `flag_dst = (count << 32) | result`, so the
     /// backend must have it, and the verifier requires 1-31.
     ///
-    /// **Zero is not representable, deliberately.** `shl eax, 0` modifies NO
-    /// flags at all — not even ZF — so it must produce no `DefFlags` rather
+    /// **Zero is not representable, deliberately.** `shl eax, 0` modifies no
+    /// flags at all -- not even ZF -- so it must produce no `DefFlags` rather
     /// than one carrying a zero count. A count of 0 that reached here would
     /// publish a record whose materializer silently does nothing, leaving the
     /// PREVIOUS definition's flags claimed by this instruction's record.
@@ -767,13 +948,13 @@ struct FlagDef {
     ///
     /// Recorded landmine, twice: the overlay gate must precede *every*
     /// lazy-flag fast path, because "a live full-flag FlagOp implies no
-    /// overlay" is false — CLC/STC/CMC/BT install an overlay over a live
+    /// overlay" is false -- CLC/STC/CMC/BT install an overlay over a live
     /// FlagOp by design. Stage 1 has no op that sets this, but the field
     /// exists now so the Stage 3 flag consumers cannot forget to look.
     bool overlay_live{false};
 
     /// `repr == Dead`, but the CF/OF overlay clear that publishing the record
-    /// would have performed is still required — mirrors
+    /// would have performed is still required -- mirrors
     /// `m_omit_lazy_keep_overlay` and the "marked 2, not 1" rule in
     /// `flag_liveness.cpp`. Omitting the record does not retire a stale
     /// CLC/STC, and the consumer reading CF from PSTATE would lose to it.
@@ -787,9 +968,9 @@ struct FlagDef {
     bool record_pinned{false};
 
     /// `repr == InCpuStateRecord`, but the record is published only on the
-    /// taken edge of the one `CondExit` that reads it (defer_records_to_exits):
-    /// on the fall-through it is dead, its killer later in the block and
-    /// every fault before that covered by a recovery plan.
+    /// taken edges of the `CondExit`s that read it (defer_records_to_exits):
+    /// on the last one's fall-through it is dead, its killer later in the
+    /// block and every fault before that covered by a recovery plan.
     bool exit_deferred{false};
 
     /// The record stays live for a dispatcher exit, and is stored on that
@@ -807,6 +988,8 @@ struct FlagDef {
 /// this IR still compiles one guest basic block at a time, so a successor is
 /// named the way the dispatcher and the block cache name it.
 struct BranchInfo {
+    bool operator==(const BranchInfo&) const = default;
+
     /// x86 condition code, 0x0-0xF (the low nibble of a Jcc opcode).
     /// Meaningless for `Jmp`.
     u8 cond{0};
@@ -817,8 +1000,8 @@ struct BranchInfo {
 
     /// This branch is a CALL, and control is expected to come back here.
     ///
-    /// The architectural push already happened — it is an ordinary `Store` in
-    /// the IR — so this is not semantics being smuggled into the branch. It is
+    /// The architectural push already happened -- it is an ordinary `Store` in
+    /// the IR -- so this is not semantics being smuggled into the branch. It is
     /// the CONTROL-FLOW fact that the branch is a call, which the backend
     /// needs in order to prime the return-address predictor. Without it every
     /// matching `RET` misses and pays a dispatcher round trip.
@@ -831,6 +1014,13 @@ struct BranchInfo {
     /// looks at the target value, and lowering them identically costs a
     /// measured 7.7x on a call/ret loop.
     bool is_return{false};
+
+    /// A `CondExit` whose taken edge goes to a `Join` of this block, at
+    /// `target`, instead of leaving.
+    bool internal{false};
+
+    /// ... and the flags are dead at that join: the edge publishes none.
+    bool flags_dead{false};
 };
 
 // =============================================================================
@@ -838,7 +1028,7 @@ struct BranchInfo {
 // =============================================================================
 
 /// What guarantee a memory access carries, i.e. which lowering the backend
-/// owes it. This names the REQUIREMENT, not the instruction chosen — the
+/// owes it. This names the REQUIREMENT, not the instruction chosen -- the
 /// backend picks a form that satisfies it.
 ///
 /// One class today. Stronger classes (direct, validated, watched, code,
@@ -864,6 +1054,8 @@ enum class DivideKind : u8 {
 };
 
 struct MemAccess {
+    bool operator==(const MemAccess&) const = default;
+
     MemClass klass{MemClass::Guest};
 
     /// Access width. Redundant with the result type on a `Load`, but a `Store`
@@ -873,13 +1065,28 @@ struct MemAccess {
     /// The 16-byte ALIGNED vector forms raise #GP when the address is not a
     /// multiple of 16 (Intel SDM Vol. 2 MOVAPS/MOVAPD/MOVDQA; the reference
     /// checks it with `require_align16`). The unaligned spellings of the very
-    /// same copies do not, and that is the ONLY thing separating them -- so it
+    /// same copies do not, and that is the only thing separating them -- so it
     /// is a property of the access, not a different operation.
     ///
     /// The check costs two words in the hot stream, a UBFX of the low bits and
     /// a CBNZ to an out-of-line stub; the stub raises. It is never the reason
     /// a form declines.
     bool align16{false};
+
+    /// With `align16`: the address is known to be aligned, so the access emits
+    /// no check (`prove_alignment`). Either it is a constant, or an access
+    /// before this one on every path checked an address a multiple of 16 bytes
+    /// away from it.
+    bool align_proven{false};
+
+    /// MOVNTPS/MOVNTPD/MOVNTDQ: a store to write-combining memory is weakly
+    /// ordered (Intel SDM Vol. 1, 10.4.6.2), so it owes no store-store barrier.
+    bool nontemporal{false};
+
+    /// The address is this thread's stack: RSP itself or RSP plus a constant
+    /// (an RSP-based operand, a PUSH/POP/CALL/RET slot). Only
+    /// VITREO_JIT_TSO_SCALAR_STACK=0 reads it.
+    bool stack{false};
 };
 
 // =============================================================================
@@ -888,7 +1095,7 @@ struct MemAccess {
 
 /// What the fault handler must be able to reconstruct at this op.
 ///
-/// Plan §3: a software raise needs `cpu->rip` already published; a hardware
+/// A software raise needs `cpu->rip` already published; a hardware
 /// fault recovers RIP from the host-PC side table and pins from `ucontext`.
 /// Neither persists host NZCV.
 enum class FaultState : u8 {
@@ -899,7 +1106,7 @@ enum class FaultState : u8 {
     RipOnly,
     /// Guest RIP must be correct *and* every live flag value must be
     /// architecturally visible (`InCpuStateRecord` or `InRflags`). This is the
-    /// state a faulting op needs whenever a flag definition spans it — the
+    /// state a faulting op needs whenever a flag definition spans it -- the
     /// invariant `compute_omit_lazy_flags` violates today.
     RipAndFlags,
 };
@@ -913,6 +1120,8 @@ enum class FaultState : u8 {
 /// One IR operation. Trivially copyable POD; the block owns a flat vector of
 /// these and nothing points at anything.
 struct Inst {
+    bool operator==(const Inst&) const = default;
+
     Op op{Op::Const};
 
     /// Result type, or `Type::Void` for an op that defines no value.
@@ -924,7 +1133,7 @@ struct Inst {
     u32 operand_count{0};
     Operand operands[kMaxOperands]{};
 
-    /// The guest instruction that owns this op. **Mandatory** — it is the
+    /// The guest instruction that owns this op. **Mandatory** -- it is the
     /// host-PC -> guest-RIP side table entry the hardware fault handler reads.
     /// `kInvalidRip` is rejected by the verifier.
     u64 guest_rip{kInvalidRip};
@@ -949,6 +1158,20 @@ struct Inst {
     /// `VSize`: 0 = byte, 1 = halfword, 2 = word, 3 = doubleword.
     u8 vec_elem{2};
 
+    /// The function of the `V*Fn` ops, and of a `DefFlags` whose operands are
+    /// vectors (an FP compare or PTEST); `None` everywhere else.
+    VecFn vec_fn{VecFn::None};
+    /// Meaningful only with `vec_fn`: the SS/SD form.
+    bool vec_scalar{false};
+    /// Meaningful only with `vec_fn`: its compile-time selector.
+    u16 vec_imm{0};
+
+    /// A `DefFlags` over vector operands: executed even when its flags are
+    /// dead if it is an FP compare (the MXCSR sticky flags are architectural).
+    [[nodiscard]] bool is_vector_compare() const noexcept {
+        return op == Op::DefFlags && vec_fn != VecFn::None;
+    }
+
     [[nodiscard]] bool defines_value() const noexcept {
         return result != kInvalidValue;
     }
@@ -964,7 +1187,7 @@ struct Inst {
 /// nodes, operands inline, `ValueId` and `InstId` as dense `u32` indices. No
 /// pointer graph, no per-node allocation, no interning side tables. This runs
 /// inside block compilation on the hot path, so the intended lifecycle is a
-/// single long-lived `IrBlock` owned by the compiler, `clear()`ed per block —
+/// single long-lived `IrBlock` owned by the compiler, `clear()`ed per block --
 /// `clear()` keeps capacity, so the steady state is zero allocations. Index
 /// handles also survive the vector reallocating during construction, which
 /// pointers into it would not.
@@ -977,7 +1200,7 @@ struct Inst {
 /// covered guest-instruction interval.
 ///
 /// `first_rip`/`last_rip` are inclusive and name the guest instructions where
-/// a fault could observe the elided record — that is, those strictly between
+/// a fault could observe the elided record -- that is, those strictly between
 /// the definition's own instruction and its killer's. Neither endpoint's own
 /// instruction is covered, which is what lets the covered set be exactly the
 /// instructions whose faults the pass would otherwise have had to respect.
@@ -999,7 +1222,7 @@ struct FlagRecoveryPlan {
     /// Guest instruction owning the elided definition. Carried so the
     /// verifier can match a plan to the definition it justifies, rather than
     /// accepting a Dead definition because SOME plan exists somewhere in the
-    /// block — which would make the check vacuous on any block with two.
+    /// block -- which would make the check vacuous on any block with two.
     u64 def_rip{kInvalidRip};
     /// Inclusive guest-instruction range this plan covers.
     u64 first_rip{kInvalidRip};
@@ -1035,7 +1258,7 @@ struct IrBlock {
 
     /// Next SSA value number to hand out. Values are numbered independently of
     /// instruction indices so a malformed block (two defs of one value) is
-    /// *representable* and therefore testable — an SSA invariant that cannot
+    /// *representable* and therefore testable -- an SSA invariant that cannot
     /// be violated cannot be verified either, and the verifier is the artifact
     /// under test.
     ValueId next_value{0};
@@ -1052,10 +1275,16 @@ struct IrBlock {
     /// block's pin layout is chosen per block, and its caller says which.
     u16 recovery_gprs{0x00FF};
 
+    /// Control runs on past the last op, into the next segment of the same
+    /// translation (SegmentBuild::open_end): the block may then end in a
+    /// `CondExit`, whose not-taken edge is that segment.
+    bool open_end{false};
+
     void clear() noexcept {
         insts.clear();  // keeps capacity: see the allocation note above
         flag_recovery.clear();
         recovery_gprs = 0x00FF;
+        open_end = false;
         entry_rip = kInvalidRip;
         next_value = 0;
     }
@@ -1087,8 +1316,8 @@ inline constexpr InstId kInvalidInst = 0xFFFF'FFFFu;
 /// stay possible, because `verify()` is what the tests exercise.
 ///
 /// `set_rip()` opens a guest instruction's interval. Every op emitted after it
-/// belongs to that guest instruction, which is how plan §3.1's "may reorder
-/// freely within one guest instruction's interval, never across a boundary"
+/// belongs to that guest instruction, which is how "ops may
+/// move within one guest instruction's interval, never across a boundary"
 /// stays checkable: the verifier only has to confirm the runs are contiguous
 /// and ascending.
 class IrBuilder {
@@ -1107,6 +1336,15 @@ public:
     /// verifier rejects 8-15 in a 32-bit block.
     /// Base address of `segment`; long-mode FS/GS require the full I64 base.
     ValueId seg_base(u8 segment, Type width = Type::I32);
+    /// `CtxLoad`: the I64 JitContext field at @p offset.
+    ValueId ctx_load(u32 offset);
+    /// Per-instruction compiler hint (build_block's `cfg_dispatch_sites`):
+    /// the current FF /2 or FF /4 reads its target through a pointer that
+    /// held the runtime CFG dispatch stub at translation time.
+    void set_cfg_dispatch_site(bool on) noexcept { m_cfg_dispatch_site = on; }
+    [[nodiscard]] bool cfg_dispatch_site() const noexcept {
+        return m_cfg_dispatch_site;
+    }
 
     ValueId xmm_read(u8 index);
     void    xmm_write(u8 index, ValueId value);
@@ -1117,6 +1355,26 @@ public:
     ValueId v_zext32(ValueId low32);
     /// `MOVSS m32, xmm`: bits 31:0 of `src`.
     ValueId v_low32(ValueId src);
+    /// VITREO_JIT_IR_SSE_SD scalar-double builders (see the ops).
+    ValueId v_insert_low64(ValueId dst, ValueId low);
+    ValueId v_zext64(ValueId low64);
+    ValueId v_low64(ValueId src);
+    ValueId fscalar_sd(Op op, ValueId a, ValueId b);
+    ValueId cvt_si2sd(ValueId dst, ValueId src, Type src_type);
+
+    /// The SSE function ops (see `VecFn`).
+    ValueId vec_fn1(VecFn fn, u8 elem, ValueId a, u16 imm = 0);
+    ValueId vec_fn2(VecFn fn, u8 elem, bool scalar, ValueId a, ValueId b,
+                    u16 imm = 0);
+    /// +-(a * b) +- c in lane 0 (`VecFn::FMulAddLane`).
+    ValueId vec_fma_lane(u8 elem, ValueId a, ValueId b, ValueId c, u16 imm);
+    void ymm_clear_high(u8 index);
+    ValueId vec_to_gpr(VecFn fn, u8 elem, Type result, ValueId a, u16 imm = 0);
+    ValueId vec_from_gpr(VecFn fn, u8 elem, ValueId a, ValueId value,
+                         u16 imm = 0);
+    /// COMISS/UCOMISS/COMISD/UCOMISD (`elem` 2 or 3) and PTEST: every
+    /// arithmetic flag, published as RFLAGS bits.
+    ValueId def_flags_vector(VecFn fn, u8 elem, ValueId a, ValueId b);
 
     ValueId binary(Op op, Type type, ValueId lhs, ValueId rhs);
     ValueId unary(Op op, Type type, ValueId src);
@@ -1126,6 +1384,14 @@ public:
     [[nodiscard]] ValueId trunc(Type to, ValueId src);
     /// High 64 bits of the signed 64x64 product of `a` and `b`.
     [[nodiscard]] ValueId smulh(ValueId a, ValueId b);
+    /// The same of the unsigned product.
+    [[nodiscard]] ValueId umulh(ValueId a, ValueId b);
+    /// `Clz` / `Ctz` / `Popcnt` of `src`, as a `to`.
+    [[nodiscard]] ValueId count_bits(Op op, Type to, ValueId src);
+    /// A locked read-modify-write (`Op::AtomicRmw`) at `source`'s width.
+    /// Returns the value memory held before.
+    ValueId atomic_rmw(AtomicKind kind, ValueId addr, ValueId source,
+                       FaultState state, ValueId expected = kInvalidValue);
     /// `cond ? a : b`. Both arms are evaluated.
     [[nodiscard]] ValueId select(Type type, ValueId cond, ValueId a, ValueId b);
     /// Evaluate an x86 condition against `flags`, yielding an I8 0 or 1.
@@ -1149,14 +1415,20 @@ public:
     void flags_install(ValueId value, u8 width);
     /// Force CF (`Op::SetCf`) or OF (`Op::SetOf`) from bit 0 of `bit`,
     /// leaving every other flag as the pending record left it.
-    void set_flag_overlay(Op op, ValueId bit, Type type);
+    /// With `only_if` (an I8) nothing is written when that is zero.
+    void set_flag_overlay(Op op, ValueId bit, Type type,
+                          ValueId only_if = kInvalidValue);
+    /// Every arithmetic flag from one value: `image` (I64) holds CF, PF, AF,
+    /// ZF, SF and OF at their EFLAGS positions and zeroes elsewhere. For the
+    /// instructions no lazy record describes (LZCNT, TZCNT, POPCNT).
+    ValueId def_flags_image(ValueId image);
     /// A shift record whose count is a runtime value, for the by-CL forms.
     /// A masked count of zero modifies no flags, which the LOWERING handles
     /// with a runtime skip -- the IR has no in-instruction control flow.
     ValueId def_flags_shift_reg(const FlagDef& def, ValueId original,
                                 ValueId result, ValueId count, Type type);
     ValueId shift_imm(Op op, Type type, ValueId src, u64 count);
-    /// Shift by a runtime count. `count` must be an I8 value.
+    /// Shift or rotate by a runtime count (see `Op::Shl`, `Op::Rol`).
     ValueId shift_reg(Op op, Type type, ValueId src, ValueId count);
 
     /// `index` may be `kInvalidValue` for base+disp.
@@ -1167,6 +1439,11 @@ public:
 
     /// The architectural flags at block entry.
     ValueId flags_in();
+
+    /// Start of an instruction reached over more than one edge (`Op::Join`).
+    /// `flags` is the live flags value of the fall-through; the result is the
+    /// live flags value from here on.
+    ValueId join(ValueId flags);
 
     /// Define flags from up to two value sources (e.g. src and result of a
     /// SUB). `def` carries the representation.
@@ -1182,7 +1459,14 @@ public:
     /// A 16-byte guest access that must be 16-byte ALIGNED, for the aligned
     /// vector copies. Same fault state as any other access, plus the #GP.
     [[nodiscard]] ValueId load_aligned128(ValueId addr, FaultState state);
+
+    /// True when @p addr is RSP (64-bit) or an index-free Lea of it: the
+    /// address of a slot in this thread's stack (MemAccess::stack).
+    [[nodiscard]] bool stack_address(ValueId addr) const noexcept;
     void store_aligned128(ValueId addr, ValueId value, FaultState state);
+
+    /// MOVNTPS/MOVNTPD/MOVNTDQ: aligned, and weakly ordered.
+    void store_nontemporal128(ValueId addr, ValueId value, FaultState state);
 
     /// Read `width` bits of guest memory from `addr`.
     ///
@@ -1214,9 +1498,9 @@ public:
 
     /// Mark the most recently appended op as potentially faulting.
     ///
-    /// Stage 1 has no faulting opcode — every op here is register-only. The
+    /// Stage 1 has no faulting opcode -- every op here is register-only. The
     /// hook exists so Stage 2's memory ops need no new mechanism, and so the
-    /// tests can build the exact shape plan §3 forbids
+    /// tests can build the exact shape the invariant forbids
     /// (`CMP eax,imm ; MOV [mem],eax ; ADD eax,1`) without waiting for loads
     /// and stores to be implemented.
     void mark_may_fault(FaultState state) noexcept;
@@ -1236,6 +1520,7 @@ private:
 
     IrBlock& m_block;
     u64 m_rip{kInvalidRip};
+    bool m_cfg_dispatch_site{false};
 };
 
 // =============================================================================
@@ -1246,22 +1531,22 @@ private:
 ///
 /// Returns true when the block is well formed. On failure, if `why` is
 /// non-null it receives a one-line human-readable reason naming the offending
-/// op index — the decline reason `VITREO_JIT_IR_STATS` reports (plan §4).
-/// Nothing is allocated on the success path.
+/// op index -- the decline reason `VITREO_JIT_IR_STATS` reports. Nothing is
+/// allocated on the success path.
 ///
 /// Checked:
 ///   - SSA: every value defined exactly once, and defined before every use.
 ///   - Types: operand types match the definition's actual type, and match the
 ///     per-op rule (no implicit coercion; Zext/Sext strictly widen).
 ///   - `guest_rip` is present on every op, and the ops form contiguous,
-///     ascending runs by RIP (plan §3.1: no motion across a guest instruction
+///     ascending runs by RIP (no motion across a guest instruction
 ///     boundary).
 ///   - `may_fault` and `fault_state` agree.
-///   - **The flag/fault invariant (plan §3.3):** a flag definition that is
-///     live across a `may_fault` op may not be `Dead`, and may not live only
-///     `InPstate` — the fault handler does not persist NZCV. A `Dead` flag
-///     definition must additionally *have* a killer (a later `DefFlags`),
-///     since "dead" means "overwritten before any consumer", not "unused".
+///   - **The flag/fault invariant:** a flag definition that is live across a
+///     `may_fault` op may not be `Dead`, and may not live only `InPstate` --
+///     the fault handler does not persist NZCV. A `Dead` flag definition must
+///     additionally *have* a killer (a later `DefFlags`), since "dead" means
+///     "overwritten before any consumer", not "unused".
 [[nodiscard]] bool verify(const IrBlock& block, std::string* why);
 
 /// Render `block` as text. Stable and deterministic: the same block always

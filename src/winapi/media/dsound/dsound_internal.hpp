@@ -21,6 +21,7 @@
 #include "audio/contracts/audio_renderer.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/media/winapi_media_switches.hpp"
 
 #include <algorithm>
 #include <array>
@@ -29,13 +30,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <vitreo/com_iids.hpp>
+#include <vitreo/guid.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dsound {
 namespace dsound_internal {
 
 [[nodiscard]] inline bool dsound_diag_enabled() {
-    static const bool enabled = std::getenv("VITREO_DSOUND_DIAG") != nullptr;
-    return enabled;
+    return switches::winapi_media::dsound_diag.enabled();
 }
 
 inline void dsound_diag(const char* format, ...) {
@@ -56,19 +58,11 @@ constexpr u32 WAVEFORMAT_FIELD_BYTES = 16;
 constexpr u32 WAVEFORMATEX_BYTES = 18;
 constexpr u16 WAVE_FORMAT_PCM = 1;
 
-struct Guid {
-    u32 data1;
-    u16 data2;
-    u16 data3;
-    u8 data4[8];
-};
+using Guid = vitreo::Guid;
 
 #include "winapi/media/dsound/dsound_capture_guids.inc"
 
-constexpr Guid IID_IUNKNOWN{
-    0, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
-constexpr Guid IID_ICLASSFACTORY{
-    1, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+constexpr Guid IID_ICLASSFACTORY = kIID_IClassFactory;
 constexpr Guid IID_IDIRECTSOUND{
     0x279AFA83u, 0x4981, 0x11CE, {0xA5, 0x21, 0, 0x20, 0xAF, 0x0B, 0xE5, 0x60}};
 constexpr Guid IID_IDIRECTSOUND8{
@@ -182,4 +176,4 @@ inline void DirectSoundManager::signal_crossed(const std::vector<NotifyPosition>
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dsound

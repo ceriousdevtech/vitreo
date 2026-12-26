@@ -54,6 +54,22 @@ struct Identity {
 /// host profile.
 [[nodiscard]] std::span<const u8> smbios_table();
 
+/// The 'RSMB' firmware table as GetSystemFirmwareTable and
+/// NtQuerySystemInformation(SystemFirmwareTableInformation) return it:
+/// RawSMBIOSData -- Used20CallingMethod, the SMBIOS major and minor version,
+/// DmiRevision, the table length -- followed by the structure table.
+inline constexpr usize kRawSmbiosHeaderSize = 8;
+inline void write_raw_smbios_header(u8* out, usize table_size) noexcept {
+    out[0] = 0;
+    out[1] = kSmbiosMajor;
+    out[2] = kSmbiosMinor;
+    out[3] = 0;
+    out[4] = static_cast<u8>(table_size);
+    out[5] = static_cast<u8>(table_size >> 8);
+    out[6] = static_cast<u8>(table_size >> 16);
+    out[7] = static_cast<u8>(table_size >> 24);
+}
+
 /// The 64 KiB legacy BIOS window at kBiosBase: the _SM3_ (at 0) and _SM_ (at
 /// 20h) entry points and the structure table they point to.
 [[nodiscard]] std::span<const u8> bios_window();

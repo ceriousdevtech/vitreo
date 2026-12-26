@@ -3,7 +3,7 @@
 /// @file jit_helpers_sse_histogram.hpp
 /// @brief VITREO_JIT_SSE_HIST: the per-op_id call histogram of jit_sse_op.
 ///
-/// PRIVATE: included ONLY by jit_helpers_sse.cpp. The definitions below have
+/// PRIVATE: included only by jit_helpers_sse.cpp. The definitions below have
 /// internal linkage, so a second includer would silently get its own enable
 /// flag and its own histogram. Keeping them in jit_sse_op's translation unit
 /// also keeps the per-call record_sse_helper_call fast path inlinable.
@@ -13,6 +13,7 @@
 #pragma once
 
 #include "jit_helpers.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 
 #include <vitreo/diagnostics.hpp>
 
@@ -42,7 +43,7 @@ struct SseHelperHistogram {
 // Read once at static init rather than latched on first call, so the answer
 // does not depend on when the first SSE helper happens to run.
 static std::atomic<bool> g_sse_helper_histogram_enabled{
-    std::getenv("VITREO_JIT_SSE_HIST") != nullptr};
+    switches::core_jit::jit_sse_hist.enabled()};
 
 static inline bool sse_helper_histogram_enabled() noexcept {
     return g_sse_helper_histogram_enabled.load(std::memory_order_relaxed);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — the Tier-1 reg-reg NEON stencils: PABS, PADDS/PSUBS, the
+// Vitreo JIT -- the Tier-1 reg-reg NEON stencils: PABS, PADDS/PSUBS, the
 // horizontal adds and subtracts, MOVDDUP/MOVSLDUP/MOVSHDUP, PMULHRSW,
 // PSIGN*, PMULDQ/PMULUDQ and the PACK family.
 //
@@ -13,15 +13,14 @@
 
 namespace vitreo::cpu::jit {
 
-std::optional<bool> JitCompiler::compile_sse_neon_stencils(
-    const DecodedInstruction& instr, u64 instr_rip, u64 next_rip) {
+std::optional<bool> JitCompiler::compile_sse_neon_stencils_regonly(
+    const DecodedInstruction& instr, u64 next_rip) {
     const auto& op0 = instr.operands[0];
     const auto& op1 = instr.operands[1];
-    (void)op0; (void)op1; (void)instr_rip;
 
     switch (instr.opcode) {
 
-    // ---- Tier-1 native stencils (no helper op_id — reg-reg only).
+    // ---- Tier-1 native stencils (no helper op_id -- reg-reg only).
     // Memory-operand variants return false and are picked up by the
     // generic interpreter delegate in compile_instruction.  Each op is
     // a direct 1:1 ARM64 NEON mapping verified against the oracle.
@@ -57,22 +56,15 @@ std::optional<bool> JitCompiler::compile_sse_neon_stencils(
             } else { \
                 /* Park EA in X21: emit_guest_load64 / x64 region load \
                  * clobbers X4 (and may BLR). Low qword then reuses X21. */ \
-                emit_compute_ea(REG_CALL_TMP, op1.mem, next_rip); \
-                emit_m128_align_check_if_required(REG_CALL_TMP, instr, op1); \
-                emit_guest_load64(REG_SCRATCH0, REG_CALL_TMP); \
-                emit(arm64::add_x_imm(REG_SCRATCH4, REG_CALL_TMP, 8)); \
-                emit(arm64::mov_x(REG_CALL_TMP, REG_SCRATCH0)); \
-                emit_guest_load64(REG_SCRATCH0, REG_SCRATCH4); \
+                emit_load_m128_operand(1, instr, op1, next_rip); \
                 emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, off_1 >> 4)); \
-                emit(arm64::ins_v_gpr(1, 0, REG_CALL_TMP, arm64::VS_D)); \
-                emit(arm64::ins_v_gpr(1, 1, REG_SCRATCH0, arm64::VS_D)); \
                 emit(NEON_ENC); \
                 emit(arm64::str_q_uoff(0, REG_CPU_STATE, off_d >> 4)); \
             } \
             break; \
         }
 
-    // PABSB/W/D — NEON ABS. x86 INT_MIN → INT_MIN (no saturation); NEON
+    // PABSB/W/D -- NEON ABS. x86 INT_MIN → INT_MIN (no saturation); NEON
     // ABS wraps identically.
     case Opcode::PABSB_XMM_XMMM128:
         EMIT_SSE_NEON_RR_REGONLY(arm64::abs_v(0, 1, arm64::VS_B))
@@ -81,19 +73,19 @@ std::optional<bool> JitCompiler::compile_sse_neon_stencils(
     case Opcode::PABSD_XMM_XMMM128:
         EMIT_SSE_NEON_RR_REGONLY(arm64::abs_v(0, 1, arm64::VS_S))
 
-    // PADDSB/W — signed saturating add → NEON SQADD.
+    // PADDSB/W -- signed saturating add → NEON SQADD.
     case Opcode::PADDSB_XMM_XMMM128:
         EMIT_SSE_NEON_RR_REGONLY(arm64::sqadd_v(0, 0, 1, arm64::VS_B))
     case Opcode::PADDSW_XMM_XMMM128:
         EMIT_SSE_NEON_RR_REGONLY(arm64::sqadd_v(0, 0, 1, arm64::VS_H))
 
-    // PSUBSB/W — signed saturating sub → NEON SQSUB.
+    // PSUBSB/W -- signed saturating sub → NEON SQSUB.
     case Opcode::PSUBSB_XMM_XMMM128:
         EMIT_SSE_NEON_RR_REGONLY(arm64::sqsub_v(0, 0, 1, arm64::VS_B))
     case Opcode::PSUBSW_XMM_XMMM128:
         EMIT_SSE_NEON_RR_REGONLY(arm64::sqsub_v(0, 0, 1, arm64::VS_H))
 
-    // PHADDW/PHADDD — horizontal pairwise add (SSSE3). NEON ADDP
+    // PHADDW/PHADDD -- horizontal pairwise add (SSSE3). NEON ADDP
     // produces exactly the x86 layout: low 64b = pairs of src0, high
     // 64b = pairs of src1.
     case Opcode::PHADDW_XMM_XMMM128:
@@ -101,14 +93,14 @@ std::optional<bool> JitCompiler::compile_sse_neon_stencils(
     case Opcode::PHADDD_XMM_XMMM128:
         EMIT_SSE_NEON_RR_REGONLY(arm64::addp_v(0, 0, 1, arm64::VS_S))
 
-    // HADDPS — horizontal FP pairwise add → NEON FADDP.4S.
+    // HADDPS -- horizontal FP pairwise add → NEON FADDP.4S.
     case Opcode::HADDPS_XMM_XMMM128:
         EMIT_SSE_NEON_RR_REGONLY(arm64::faddp_v(0, 0, 1, arm64::FS_S))
-    // HADDPD — same, double precision. 2D lanes: [A0+A1, B0+B1].
+    // HADDPD -- same, double precision. 2D lanes: [A0+A1, B0+B1].
     case Opcode::HADDPD_XMM_XMMM128:
         EMIT_SSE_NEON_RR_REGONLY(arm64::faddp_v(0, 0, 1, arm64::FS_D))
 
-    // MOVDDUP — dst[63:0] = src[63:0]; dst[127:64] = src[63:0].
+    // MOVDDUP -- dst[63:0] = src[63:0]; dst[127:64] = src[63:0].
     // Exactly NEON DUP Vd.2D, Vn.D[0].  Only the reg-reg form is
     // claimed here; MOVDDUP_XMM_M64 (memory) takes the delegate.
     case Opcode::MOVDDUP_XMM_XMMM64: {
@@ -137,17 +129,17 @@ std::optional<bool> JitCompiler::compile_sse_neon_stencils(
         break;
     }
 
-    // MOVSLDUP — dst lanes = [src[0], src[0], src[2], src[2]] (32-bit).
+    // MOVSLDUP -- dst lanes = [src[0], src[0], src[2], src[2]] (32-bit).
     // NEON TRN1.4S(src, src) produces exactly this pattern.
     case Opcode::MOVSLDUP_XMM_XMMM128:
         EMIT_SSE_NEON_RR_REGONLY(arm64::trn1_v(0, 1, 1, arm64::VS_S))
 
-    // MOVSHDUP — dst lanes = [src[1], src[1], src[3], src[3]].
+    // MOVSHDUP -- dst lanes = [src[1], src[1], src[3], src[3]].
     // NEON TRN2.4S(src, src).
     case Opcode::MOVSHDUP_XMM_XMMM128:
         EMIT_SSE_NEON_RR_REGONLY(arm64::trn2_v(0, 1, 1, arm64::VS_S))
 
-    // PMULHRSW — signed rounding multiply, high half. x86 does NOT saturate.
+    // PMULHRSW -- signed rounding multiply, high half. x86 does not saturate.
     //
     // SQRDMULH.8H agrees on every input except INT16_MIN x INT16_MIN, where
     // NEON saturates to 0x7FFF but x86 yields 0x8000. That corner is cheap to
@@ -172,6 +164,19 @@ std::optional<bool> JitCompiler::compile_sse_neon_stencils(
 
     #undef EMIT_SSE_NEON_RR_REGONLY
 
+    default: return std::nullopt;
+    }
+
+    return true;
+}
+
+std::optional<bool> JitCompiler::compile_sse_neon_stencils_uzp_pair(
+    const DecodedInstruction& instr, u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+    const auto& op1 = instr.operands[1];
+
+    switch (instr.opcode) {
+
     // ---- Tier-1 three-instruction stencils (UZP1+UZP2+op).
     // Reg-reg only; memory form delegates. Clobbers V0, V1, V2.
     #define EMIT_SSE_UZP_PAIR(PAIR_OP_ENC) \
@@ -194,22 +199,15 @@ std::optional<bool> JitCompiler::compile_sse_neon_stencils(
                 emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, off_1 >> 4)); \
                 emit(arm64::ldr_q_uoff(1, REG_CPU_STATE, off_s >> 4)); \
             } else { \
-                emit_compute_ea(REG_CALL_TMP, op1.mem, next_rip); \
-                emit_m128_align_check_if_required(REG_CALL_TMP, instr, op1); \
-                emit_guest_load64(REG_SCRATCH0, REG_CALL_TMP); \
-                emit(arm64::add_x_imm(REG_SCRATCH4, REG_CALL_TMP, 8)); \
-                emit(arm64::mov_x(REG_CALL_TMP, REG_SCRATCH0)); \
-                emit_guest_load64(REG_SCRATCH0, REG_SCRATCH4); \
+                emit_load_m128_operand(1, instr, op1, next_rip); \
                 emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, off_1 >> 4)); \
-                emit(arm64::ins_v_gpr(1, 0, REG_CALL_TMP, arm64::VS_D)); \
-                emit(arm64::ins_v_gpr(1, 1, REG_SCRATCH0, arm64::VS_D)); \
             } \
             PAIR_OP_ENC; \
             emit(arm64::str_q_uoff(0, REG_CPU_STATE, off_d >> 4)); \
             break; \
         }
 
-    // PHSUBW/PHSUBD — horizontal subtract pairs (result = even - odd).
+    // PHSUBW/PHSUBD -- horizontal subtract pairs (result = even - odd).
     case Opcode::PHSUBW_XMM_XMMM128:
         EMIT_SSE_UZP_PAIR(({
             emit(arm64::uzp1_v(2, 0, 1, arm64::VS_H));  // V2 = even lanes
@@ -223,7 +221,7 @@ std::optional<bool> JitCompiler::compile_sse_neon_stencils(
             emit(arm64::sub_v(0, 2, 0, arm64::VS_S));
         }))
 
-    // PHADDSW — saturating pairwise add on words.
+    // PHADDSW -- saturating pairwise add on words.
     case Opcode::PHADDSW_XMM_XMMM128:
         EMIT_SSE_UZP_PAIR(({
             emit(arm64::uzp1_v(2, 0, 1, arm64::VS_H));
@@ -231,7 +229,7 @@ std::optional<bool> JitCompiler::compile_sse_neon_stencils(
             emit(arm64::sqadd_v(0, 2, 0, arm64::VS_H));
         }))
 
-    // PHSUBSW — saturating pairwise sub on words.
+    // PHSUBSW -- saturating pairwise sub on words.
     case Opcode::PHSUBSW_XMM_XMMM128:
         EMIT_SSE_UZP_PAIR(({
             emit(arm64::uzp1_v(2, 0, 1, arm64::VS_H));
@@ -239,7 +237,7 @@ std::optional<bool> JitCompiler::compile_sse_neon_stencils(
             emit(arm64::sqsub_v(0, 2, 0, arm64::VS_H));
         }))
 
-    // HSUBPS/HSUBPD — horizontal FP subtract pairs.
+    // HSUBPS/HSUBPD -- horizontal FP subtract pairs.
     case Opcode::HSUBPS_XMM_XMMM128:
         EMIT_SSE_UZP_PAIR(({
             emit(arm64::uzp1_v(2, 0, 1, arm64::VS_S));
@@ -253,7 +251,7 @@ std::optional<bool> JitCompiler::compile_sse_neon_stencils(
             emit(arm64::fsub_v(0, 2, 0, arm64::FS_D));
         }))
 
-    // PSIGNB/W/D — for each lane: if src<0 negate dst; if src=0 zero dst;
+    // PSIGNB/W/D -- for each lane: if src<0 negate dst; if src=0 zero dst;
     // else dst unchanged.  5 NEON ops: cmlt0, cmeq0, neg, bsl, bic.
     case Opcode::PSIGNB_XMM_XMMM128:
         EMIT_SSE_UZP_PAIR(({
@@ -280,7 +278,7 @@ std::optional<bool> JitCompiler::compile_sse_neon_stencils(
             emit(arm64::bic_v16b(0, 2, 3));
         }))
 
-    // PMULDQ — signed 32x32→64 multiply on even-indexed S lanes.
+    // PMULDQ -- signed 32x32→64 multiply on even-indexed S lanes.
     // UZP1.4S packs even lanes into low 64 of V2/V3 (.2S); SMULL.2D
     // produces 2 sign-extended 64-bit products.
     case Opcode::PMULDQ_XMM_XMMM128:
@@ -290,7 +288,7 @@ std::optional<bool> JitCompiler::compile_sse_neon_stencils(
             emit(arm64::smull_v(0, 2, 3, arm64::VS_S));
         }))
 
-    // PMULUDQ — unsigned 32x32→64 on even-indexed S lanes (Intel SDM Vol. 2).
+    // PMULUDQ -- unsigned 32x32→64 on even-indexed S lanes (Intel SDM Vol. 2).
     // Same UZP1 pack as PMULDQ; UMULL.2D yields the two 64-bit products.
     case Opcode::PMULUDQ_XMM_XMMM128:
         EMIT_SSE_UZP_PAIR(({
@@ -300,6 +298,19 @@ std::optional<bool> JitCompiler::compile_sse_neon_stencils(
         }))
 
     #undef EMIT_SSE_UZP_PAIR
+
+    default: return std::nullopt;
+    }
+
+    return true;
+}
+
+std::optional<bool> JitCompiler::compile_sse_neon_stencils_pack(
+    const DecodedInstruction& instr, u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+    const auto& op1 = instr.operands[1];
+
+    switch (instr.opcode) {
 
     // ---- PACK family: dst low = narrow(dst), dst high = narrow(src).
     // Two-instruction stencils (SQXTN + SQXTN2 or SQXTUN variants).
@@ -324,19 +335,8 @@ std::optional<bool> JitCompiler::compile_sse_neon_stencils(
                 emit(arm64::ldr_q_uoff(1, REG_CPU_STATE, off_s >> 4)); \
             } else { \
                 /* X21 dual-load: same PE32/x64 pattern as PUNPCK/PCMPEQ. */ \
-                emit_compute_ea(REG_CALL_TMP, op1.mem, next_rip); \
-                 /* 128-bit memory operand: legacy SSE requires 16-byte \
-                  * alignment, measured on silicon -- see the note in \
-                  * EMIT_SSE_NEON_RR. VEX is exempt. */ \
-                 if (!instr.prefixes.vex && !m_current_original_vex) \
-                     emit_align_check(REG_CALL_TMP, false); \
-                emit_guest_load64(REG_SCRATCH0, REG_CALL_TMP); \
-                emit(arm64::add_x_imm(REG_SCRATCH4, REG_CALL_TMP, 8)); \
-                emit(arm64::mov_x(REG_CALL_TMP, REG_SCRATCH0)); \
-                emit_guest_load64(REG_SCRATCH0, REG_SCRATCH4); \
+                emit_load_m128_operand(1, instr, op1, next_rip); \
                 emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, off_1 >> 4)); \
-                emit(arm64::ins_v_gpr(1, 0, REG_CALL_TMP, arm64::VS_D)); \
-                emit(arm64::ins_v_gpr(1, 1, REG_SCRATCH0, arm64::VS_D)); \
             } \
             emit(NARROW_LO(0, 0, SRC_SZ));   /* V0.low  = narrow(src1) */ \
             emit(NARROW_HI(0, 1, SRC_SZ));   /* V0.high = narrow(src) */ \
@@ -359,6 +359,17 @@ std::optional<bool> JitCompiler::compile_sse_neon_stencils(
     }
 
     return true;
+}
+
+std::optional<bool> JitCompiler::compile_sse_neon_stencils(
+    const DecodedInstruction& instr, u64 instr_rip, u64 next_rip) {
+    (void)instr_rip;
+
+    std::optional<bool> lowered =
+        compile_sse_neon_stencils_regonly(instr, next_rip);
+    if (!lowered) lowered = compile_sse_neon_stencils_uzp_pair(instr, next_rip);
+    if (!lowered) lowered = compile_sse_neon_stencils_pack(instr, next_rip);
+    return lowered;
 }
 
 } // namespace vitreo::cpu::jit

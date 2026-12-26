@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 /// What the CPU sees of one subresource of a CPU-accessible texture
 /// through Map (d3d11_texmap_probe [pitch], [swz], [other]):
@@ -105,12 +105,12 @@ private:
 class D3D11BufferRing;
 class D3D11RingLease;
 
-/// A buffer's CPU bytes (Buffer::shadow): owned storage (the shadow path),
-/// or -- a DYNAMIC or STAGING buffer on the zero-copy ring (WS6) -- a view
-/// of the ring slice the buffer uses now, followed through the lease's host
-/// slot so a DISCARD rename moves every reader with it. The vector-like
-/// surface keeps every reader unchanged; copy assignment copies bytes into
-/// the destination's storage rather than rebinding it.
+/// A buffer's CPU bytes (Buffer::shadow): owned storage (the shadow path), or
+/// -- a DYNAMIC or STAGING buffer on the zero-copy ring -- a view of the ring
+/// slice the buffer uses now, followed through the lease's host slot so a
+/// DISCARD rename moves every reader with it. The vector-like surface keeps
+/// every reader unchanged; copy assignment copies bytes into the
+/// destination's storage rather than rebinding it.
 class BufferShadow {
 public:
     BufferShadow() = default;
@@ -175,4 +175,4 @@ private:
     usize m_view_size{0};
 };
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

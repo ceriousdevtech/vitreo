@@ -81,8 +81,7 @@ device ok, feature level 0xb000
 #        visibility results instead of a conservative TRUE -- and
 #        CreatePredicate(SO_OVERFLOW_PREDICATE) succeeds, answering from the
 #        stream-output stage's exact counts. Full query contract:
-#        d3d11_a10_queries_probe and
-#        .docs/audits/2026-09-28-d3d11-contract-audit/area-10-queries.md.
+#        d3d11_a10_queries_probe.
 # dxgi.5 EnumAdapterByLuid matches exactly, both the hit and the miss code.
 #        GetCreationFlags reports 0x80000000, an undocumented internal bit;
 #        Vitreo reports 0, which is correct for the documented flag space.

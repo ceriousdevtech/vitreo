@@ -6,6 +6,7 @@
 #import <Metal/Metal.h>
 #import <IOSurface/IOSurface.h>
 #import <QuartzCore/CAMetalLayer.h>
+#include "graphics/metal/graphics_metal_switches.hpp"
 #include "metal_device.hpp"
 #include "graphics/common/diagnostic_path.hpp"
 #include "graphics/metal/metal_buffer.hpp"
@@ -140,6 +141,35 @@ public:
         return present_texture_impl(source, &region, sync_interval, flags);
     }
 
+    bool present_texture_placed(BackendTexture2D* source,
+                                const PresentRegion& region,
+                                const PresentPlacement& placement,
+                                unsigned sync_interval,
+                                unsigned flags) override {
+        if (!valid() || region.width == 0 || region.height == 0 ||
+            placement.width == 0 || placement.height == 0 ||
+            placement.client_width == 0 || placement.client_height == 0) {
+            return false;
+        }
+        const unsigned source_w = source != nullptr ? source->desc().width
+                                                    : m_desc.width;
+        const unsigned source_h = source != nullptr ? source->desc().height
+                                                    : m_desc.height;
+        if (region.x + region.width > source_w ||
+            region.y + region.height > source_h) {
+            return false;
+        }
+        m_swapchain->set_placement(region.width, region.height, placement.x,
+                                   placement.y, placement.width,
+                                   placement.height, placement.client_width,
+                                   placement.client_height);
+        return present_texture_impl(source, &region, sync_interval, flags);
+    }
+
+    void clear_present_placement() override {
+        if (m_swapchain) m_swapchain->clear_placement();
+    }
+
     bool present_texture_impl(BackendTexture2D* source,
                               const PresentRegion* region,
                               unsigned sync_interval, unsigned flags) {
@@ -168,16 +198,17 @@ public:
                 if (src_handle == nullptr) return false;
                 blit_w = source->desc().width;
                 blit_h = source->desc().height;
-                // A composition clip: present only that rectangle.
-                if (region != nullptr && region->width != 0 &&
-                    region->height != 0 &&
-                    region->x + region->width <= blit_w &&
-                    region->y + region->height <= blit_h) {
-                    src_x = region->x;
-                    src_y = region->y;
-                    blit_w = region->width;
-                    blit_h = region->height;
-                }
+            }
+            // A composition clip or a placed (D3D9 source-rectangle)
+            // present: only that rectangle of the source is presented.
+            if (region != nullptr && region->width != 0 &&
+                region->height != 0 &&
+                region->x + region->width <= blit_w &&
+                region->y + region->height <= blit_h) {
+                src_x = region->x;
+                src_y = region->y;
+                blit_w = region->width;
+                blit_h = region->height;
             }
 
             // Opt-in source capture. This reads the render target before
@@ -207,7 +238,7 @@ public:
                       std::strtoul(d3d11_after_text, nullptr, 0))
                 : 1u;
             const char* d3d11_trigger =
-                std::getenv("VITREO_D3D11_DUMP_PRESENT_TRIGGER");
+                switches::graphics_metal::d3d11_dump_present_trigger.read_now();
             const auto trigger_path = diagnostic_path(
                 d3d11_trigger ? d3d11_trigger : "", static_cast<unsigned long long>(::getpid()));
             d3d11_trigger = trigger_path ? trigger_path->c_str() : nullptr;
@@ -222,18 +253,15 @@ public:
                     source_dumped = false;
                 }
             }
-            const char* d3d9_after_text =
-                std::getenv("VITREO_D3D9_DUMP_PRESENT_AFTER");
             // The D3D9 capture arms when the environment sets the DUMP_READY
             // variable read below. VITREO_D3D9_DUMP_PRESENT_AFTER additionally
             // holds it back until that many presents have gone by, so a
             // capture can be aimed at a later scene instead of the first
             // armed frame.
-            const unsigned d3d9_after = d3d9_after_text != nullptr
-                ? static_cast<unsigned>(std::strtoul(d3d9_after_text, nullptr, 0))
-                : 0u;
+            const unsigned d3d9_after = static_cast<unsigned>(
+                switches::graphics_metal::d3d9_dump_present_after.read_now().value);
             const bool d3d9_ready =
-                std::getenv("VITREO_D3D9_DUMP_READY") != nullptr;
+                switches::graphics_metal::d3d9_dump_ready.read_now();
             const bool capture_ready =
                 (source != nullptr && d3d11_trigger_ready &&
                  d3d11_present_count >= d3d11_after) ||
@@ -339,7 +367,7 @@ public:
             }
             // Worker encodes and presents. submit() waits if a list is
             // still pending/encoding or the present two frames back has not
-            // retired (MetalSubmitQueue::kPresentLatency). Do not GPU-wait
+            // retired (the frame latency, present_pacing.hpp). Do not GPU-wait
             // this frame on T1. The DISCARD pool reclaims storage on GPU
             // completion when it allocates; a Present only lets it release
             // slabs that have stayed idle.
@@ -385,7 +413,7 @@ public:
         rgba.clear();
 
         // Null source: D3D9 windowed Present has no distinct readable front
-        // buffer on CAMetalLayer — the private back buffer holds the last
+        // buffer on CAMetalLayer -- the private back buffer holds the last
         // Clear/Draw contents that Present blits to the drawable.
         PixelFormat format = PixelFormat::Unknown;
         unsigned width = 0;
@@ -590,7 +618,7 @@ private:
         // Present blits the private back buffer into the drawable texture.
         // framebufferOnly=YES (SwapchainDesc default, used by the indexed
         // DirectDraw presenter that renders *into* the drawable) forbids
-        // blit destinations — Metal then leaves the layer black while
+        // blit destinations -- Metal then leaves the layer black while
         // Present still returns success.
         swapchain_desc.framebuffer_only = false;
         swapchain_desc.opaque = !m_desc.premultiplied_alpha;

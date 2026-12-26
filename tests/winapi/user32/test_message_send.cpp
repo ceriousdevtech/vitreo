@@ -2,20 +2,24 @@
 /// @brief Tests for MessageSendManager (WIN32-055)
 
 #include <gtest/gtest.h>
+#include <algorithm>
+#include <tuple>
 #include <atomic>
 #include <barrier>
 #include <thread>
 #include <vector>
-#include <winapi/kernel32/thread/thread.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
 #include <winapi/graphics/gdi32/gdi32.hpp>
 #include <vitreo/common.hpp>
 #include <winapi/user32/messages/message_send.hpp>
+#include <winapi/user32/user32_internal.hpp>
 #include <windowing/cocoa/cocoa_bridge.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <winapi/user32/messages/sdk_edit_readonly.hpp>
+#include <winapi/user32/painting/sys_colors.hpp>
 
 using namespace vitreo;
 using namespace vitreo::winapi;
@@ -230,42 +234,166 @@ TEST_F(MessageSendManagerTest, ProgressMessagesTrackAndReturnControlState) {
 }
 
 TEST_F(MessageSendManagerTest, ProgressMessagesDoNotStealRebarIds) {
-    // Learn: PBM_* and RB_* share WM_USER+N values. A ReBarWindow32 must get
+    // Learn: PBM_* and RB_* share WM_USER+N values. A ReBarWindow32 gets
     // RB_INSERTBANDW / RB_GETBARHEIGHT, not PBM_SETMARQUEE / PBM_SETSTEP.
-    WindowData rebar{};
-    rebar.parent = test_hwnd;
-    rebar.class_name = L"ReBarWindow32";
-    rebar.wndproc = 0;
-    const HWND rebar_hwnd = hwnd_mgr.create(rebar);
-    auto msm = make_msm();
-
-    EXPECT_EQ(msm.send_message(rebar_hwnd, RB_INSERTBANDW, static_cast<u64>(-1),
-                               0x1000),
-              1u);
-    EXPECT_EQ(msm.send_message(rebar_hwnd, RB_GETBANDCOUNT, 0, 0), 1u);
-    EXPECT_EQ(msm.send_message(rebar_hwnd, RB_GETROWCOUNT, 0, 0), 1u);
-    EXPECT_EQ(msm.send_message(rebar_hwnd, RB_GETBARHEIGHT, 0, 0), 30u);
-    EXPECT_EQ(msm.send_message(rebar_hwnd, RB_SETBARINFO, 0, 0x1000), 1u);
+    GuestMemory memory;
+    ASSERT_TRUE(memory.map_region(0x1000, 0x1000, MemoryProtection::ReadWrite).is_ok());
+    for (bool wide : {false, true}) {
+        cpu::CpuState cpu;
+        if (wide) cpu.init_long_mode(); else cpu.init_protected_mode();
+        Marshaler m(memory);
+        m.attach_cpu(cpu);
+        WindowData rebar{};
+        rebar.parent = test_hwnd;
+        rebar.class_name = L"ReBarWindow32";
+        rebar.wndproc = 0;
+        const HWND rebar_hwnd = hwnd_mgr.create(rebar);
+        auto msm = make_msm();
+        // REBARBANDINFOW: cbSize = sizeof, fMask = RBBIM_CHILDSIZE, cyMinChild 30.
+        for (u32 i = 0; i < 0x100; i += 4) ASSERT_TRUE(m.write_u32(0x1000 + i, 0).is_ok());
+        ASSERT_TRUE(m.write_u32(0x1000, wide ? 128 : 100).is_ok());
+        ASSERT_TRUE(m.write_u32(0x1004, 0x20).is_ok());
+        ASSERT_TRUE(m.write_u32(wide ? 0x1034 : 0x1028, 30).is_ok());
+        ASSERT_TRUE(msm.dispatch_marshaled_control(m, rebar_hwnd, RB_INSERTBANDW, ~0ull, 0x1000, false));
+        EXPECT_EQ(cpu.gpr.rax, 1u);
+        ASSERT_TRUE(msm.dispatch_marshaled_control(m, rebar_hwnd, RB_GETBANDCOUNT, 0, 0, false));
+        EXPECT_EQ(cpu.gpr.rax, 1u);
+        ASSERT_TRUE(msm.dispatch_marshaled_control(m, rebar_hwnd, RB_GETROWCOUNT, 0, 0, false));
+        EXPECT_EQ(cpu.gpr.rax, 1u);
+        ASSERT_TRUE(msm.dispatch_marshaled_control(m, rebar_hwnd, RB_GETBARHEIGHT, 0, 0, false));
+        EXPECT_EQ(cpu.gpr.rax, 30u);
+        // REBARINFO {cbSize, fMask = 0}: TRUE.
+        ASSERT_TRUE(m.write_u32(0x1004, 0).is_ok());
+        ASSERT_TRUE(msm.dispatch_marshaled_control(m, rebar_hwnd, RB_SETBARINFO, 0, 0x1000, false));
+        EXPECT_EQ(cpu.gpr.rax, 1u);
+        // A REBARBANDINFO smaller than REBARBANDINFO_V3_SIZE is refused.
+        ASSERT_TRUE(m.write_u32(0x1000, wide ? 72 : 52).is_ok());
+        ASSERT_TRUE(msm.dispatch_marshaled_control(m, rebar_hwnd, RB_INSERTBANDW, ~0ull, 0x1000, false));
+        EXPECT_EQ(cpu.gpr.rax, 0u);
+    }
 }
 
-TEST_F(MessageSendManagerTest, ToolbarButtonSizeSurvivesForRebarLayout) {
+// A rebar's WM_ERASEBKGND fills its whole client area in the caller's DC:
+// a band child that paints its parent's background (a slider, a trackbar)
+// asks for it this way. Every value is a line of
+// tests/oracle_data/rebar_erase_probe{32,64}.expected
+// (tools/oracle_probe/rebar_erase_probe.c, Windows 11; x86 = x64, v5 = v6).
+TEST_F(MessageSendManagerTest, RebarEraseBackgroundFillsTheClientAreaAsMeasured) {
+    GuestMemory memory;
+    ASSERT_TRUE(memory.map_region(0x1000, 0x1000, MemoryProtection::ReadWrite).is_ok());
+    constexpr i32 kW = 384, kH = 28;  // rebar_client rect=0,0,384,28
+    constexpr u32 kSentinel = 0xFF00FFu;
+    for (bool wide : {false, true}) {
+        for (bool v6 : {false, true}) {
+            SCOPED_TRACE(::testing::Message() << "wide=" << wide << " v6=" << v6);
+            cpu::CpuState cpu;
+            if (wide) cpu.init_long_mode(); else cpu.init_protected_mode();
+            Marshaler m(memory); m.attach_cpu(cpu);
+            HandleTable handles;
+            GdiManager gdi(handles); gdi.set_guest_memory(&memory);
+            gdi.set_hwnd_manager(&hwnd_mgr); gdi.set_cocoa_bridge(&bridge);
+            auto msm = make_msm(); msm.set_gdi_manager(&gdi);
+            msm.set_common_controls_v6(v6);
+            msm.set_wndproc_callback([](HWND, u32, u64, u64, u64) -> u64 { return 0; });
+            WindowData rebar{};
+            rebar.parent = test_hwnd;
+            rebar.class_name = L"ReBarWindow32";
+            rebar.style = WS::CHILD | WS::VISIBLE | 0x0200u /*RBS_VARHEIGHT*/ | 0x0400u /*RBS_BANDBORDERS*/ |
+                          0x0040u /*CCS_NODIVIDER*/ | 0x0001u /*CCS_TOP*/;
+            rebar.rect = {0, 0, kW, kH}; rebar.client_rect = rebar.rect;
+            const HWND rb = hwnd_mgr.create(rebar);
+            // The probe's band: RBBIM_STYLE | RBBIM_CHILDSIZE, RBBS_CHILDEDGE |
+            // RBBS_GRIPPERALWAYS, cyMinChild 24 (sizeof REBARBANDINFOW).
+            for (u32 i = 0; i < 0x100; i += 4) ASSERT_TRUE(m.write_u32(0x1000 + i, 0).is_ok());
+            ASSERT_TRUE(m.write_u32(0x1000, wide ? 128 : 100).is_ok());
+            ASSERT_TRUE(m.write_u32(0x1004, 0x20 | 0x1).is_ok());
+            ASSERT_TRUE(m.write_u32(0x1008, 0x4 | 0x80).is_ok());
+            ASSERT_TRUE(m.write_u32(wide ? 0x1034 : 0x1028, 24).is_ok());
+            ASSERT_TRUE(msm.dispatch_marshaled_control(m, rb, RB_INSERTBANDW, ~0ull, 0x1000, false));
+            ASSERT_EQ(cpu.gpr.rax, 1u);
+            hwnd_mgr.find(rb)->client_rect = {0, 0, kW, kH};
+
+            const Handle dc = gdi.create_compatible_dc(0);
+            ASSERT_NE(dc, 0u);
+            std::vector<u8> fill(static_cast<usize>(kW * kH * 4));
+            for (usize i = 0; i < fill.size(); i += 4) { fill[i] = 0xFF; fill[i + 1] = 0; fill[i + 2] = 0xFF; fill[i + 3] = 0xFF; }
+            const auto paint = [&](u32 msg, u64 lp) -> std::pair<u64, std::vector<u32>> {
+                const Handle bmp = gdi.create_bitmap_from_rgba(kW, kH, fill);
+                const Handle old = gdi.select_object(dc, bmp);
+                cpu.gpr.rax = 0xdead;
+                EXPECT_TRUE(msm.dispatch_marshaled_control(m, rb, msg, dc, lp, false));
+                const u64 ret = cpu.gpr.rax;
+                (void)gdi.select_object(dc, old);
+                GdiManager::BitmapRgbaCopy copy;
+                EXPECT_TRUE(gdi.copy_bitmap_rgba(bmp, copy));
+                std::vector<u32> px;
+                for (usize i = 0; i + 3 < copy.rgba.size(); i += 4)
+                    px.push_back(u32{copy.rgba[i]} | (u32{copy.rgba[i + 1]} << 8) | (u32{copy.rgba[i + 2]} << 16));
+                (void)gdi.delete_object(bmp);
+                return {ret, px};
+            };
+            const u32 face = sys_colors::get(15 /*COLOR_BTNFACE*/) & 0xFFFFFFu;
+            // erase ret=1 touched=10752/10752 face=10752
+            auto [ret, px] = paint(0x0014, 0);
+            EXPECT_EQ(ret, 1u);
+            ASSERT_EQ(px.size(), static_cast<usize>(kW * kH));
+            EXPECT_EQ(std::count(px.begin(), px.end(), face), kW * kH);
+            // printclient ret=0: the background (band_mid, corner) is untouched.
+            std::tie(ret, px) = paint(0x0318, 0x4 /*PRF_CLIENT*/);
+            EXPECT_EQ(ret, 0u);
+            EXPECT_EQ(px[0], kSentinel);
+            EXPECT_EQ(px[(kH / 2) * kW + kW / 2], kSentinel);
+            // erase_bk_red: RB_SETBKCOLOR after the band changes nothing there.
+            ASSERT_TRUE(msm.dispatch_marshaled_control(m, rb, 0x0413 /*RB_SETBKCOLOR*/, 0, 0x0000FF, false));
+            std::tie(ret, px) = paint(0x0014, 0);
+            EXPECT_EQ(std::count(px.begin(), px.end(), face), kW * kH);
+            // erase_band_green: RBBIM_COLORS clrBack fills the band.
+            ASSERT_TRUE(m.write_u32(0x1004, 0x2 /*RBBIM_COLORS*/).is_ok());
+            ASSERT_TRUE(m.write_u32(0x100C, 0).is_ok());
+            ASSERT_TRUE(m.write_u32(0x1010, 0x00FF00).is_ok());
+            ASSERT_TRUE(msm.dispatch_marshaled_control(m, rb, 0x040B /*RB_SETBANDINFOW*/, 0, 0x1000, false));
+            std::tie(ret, px) = paint(0x0014, 0);
+            EXPECT_EQ(ret, 1u);
+            EXPECT_EQ(std::count(px.begin(), px.end(), 0x00FF00u), kW * kH);
+            (void)gdi.delete_dc(dc);
+            hwnd_mgr.destroy(rb);
+        }
+    }
+}
+
+TEST_F(MessageSendManagerTest, ToolbarButtonSizeFollowsTheMeasuredRules) {
+    // comctl_bars_probe order*: TB_SETBUTTONSIZE keeps at least bitmap +
+    // padding (16x16 + 7x6); TB_SETBITMAPSIZE resets the button to the new
+    // bitmap + padding; TB_SETPADDING returns the previous padding.
+    GuestMemory memory;
+    cpu::CpuState cpu;
+    cpu.init_long_mode();
+    Marshaler m(memory);
+    m.attach_cpu(cpu);
     WindowData toolbar{};
     toolbar.parent = test_hwnd;
     toolbar.class_name = L"ToolbarWindow32";
     toolbar.wndproc = 0;
+    toolbar.style = 0x4u;  // CCS_NORESIZE
     const HWND tb = hwnd_mgr.create(toolbar);
     auto msm = make_msm();
-
-    EXPECT_EQ(msm.send_message(tb, TB_SETBUTTONSIZE, 0, (22u << 16) | 24u), 1u);
-    EXPECT_EQ(msm.send_message(tb, TB_GETBUTTONSIZE, 0, 0),
-              (22u << 16) | 24u);
-    EXPECT_EQ(msm.send_message(tb, TB_ADDBUTTONSW, 3, 0x1000), 1u);
-    EXPECT_EQ(msm.send_message(tb, TB_SETBUTTONSIZE, 0, (15u << 16) | 16u), 1u);
-    EXPECT_EQ(msm.send_message(tb, TB_GETBUTTONSIZE, 0, 0), (21u << 16) | 23u);
-    // Auto-size padding must not silently resize fixed-size buttons.
-    msm.send_message(tb, 0x457, 0, (20u << 16) | 20u);
-    EXPECT_EQ(msm.send_message(tb, TB_GETBUTTONSIZE, 0, 0), (21u << 16) | 23u);
-
+    auto send = [&](u32 msg, u64 w, u64 l) {
+        EXPECT_TRUE(msm.dispatch_toolbar_control(m, tb, msg, w, l));
+        return cpu.gpr.rax;
+    };
+    EXPECT_EQ(send(TB_GETBUTTONSIZE, 0, 0), (22u << 16) | 23u);  // tbex_empty
+    EXPECT_EQ(send(TB_SETBUTTONSIZE, 0, (30u << 16) | 40u), 1u);
+    EXPECT_EQ(send(TB_GETBUTTONSIZE, 0, 0), (30u << 16) | 40u);  // order3
+    EXPECT_EQ(send(TB_SETBUTTONSIZE, 0, (10u << 16) | 10u), 1u);
+    EXPECT_EQ(send(TB_GETBUTTONSIZE, 0, 0), (22u << 16) | 23u);  // order5
+    EXPECT_EQ(send(TB_SETBUTTONSIZE, 0, (30u << 16) | 40u), 1u);
+    EXPECT_EQ(send(TB_SETBITMAPSIZE, 0, (18u << 16) | 20u), 1u);
+    EXPECT_EQ(send(TB_GETBUTTONSIZE, 0, 0), (24u << 16) | 27u);  // order1
+    EXPECT_EQ(send(0x456 /*TB_GETPADDING*/, 0, 0), (6u << 16) | 7u);  // list padding=7x6
+    EXPECT_EQ(send(0x457 /*TB_SETPADDING*/, 0, (3u << 16) | 4u), (6u << 16) | 7u);
+    // CreateToolbarEx's exact size (tbex_case1: 10x10 -> 17x16).
+    msm.toolbar_set_exact_button_size(tb, 17, 16);
+    EXPECT_EQ(send(TB_GETBUTTONSIZE, 0, 0), (16u << 16) | 17u);
 }
 
 TEST_F(MessageSendManagerTest, EditLimitTextSetAndGet) {
@@ -314,7 +442,8 @@ TEST_F(MessageSendManagerTest, SendMessageTimeoutDelegatesToSendMessage) {
 TEST_F(MessageSendManagerTest, MakeExportsReturnsFourEntries) {
     auto msm = make_msm();
     DllExports exports = make_message_send_exports(msm);
-    EXPECT_EQ(exports.entries.size(), 15u);
+    // + SendMessageCallbackW/A, BroadcastSystemMessageW/A/(unsuffixed).
+    EXPECT_EQ(exports.entries.size(), 20u);
     EXPECT_EQ(exports.entries[0].name, "PostQuitMessage");
     EXPECT_EQ(exports.entries[1].name, "PostMessageW");
     EXPECT_EQ(exports.entries[2].name, "PostMessageA");
@@ -334,7 +463,7 @@ TEST_F(MessageSendManagerTest, MakeExportsReturnsFourEntries) {
 
 // Both PostThreadMessage entry points must exist and must pop their four
 // arguments. An unregistered A form falls through to Vitreo's generic
-// missing-export stub, which returns 0xFFFFFFFF *and pops nothing* — the
+// missing-export stub, which returns 0xFFFFFFFF *and pops nothing* -- the
 // caller then returns through a stack slot 16 bytes off. That is how
 // InstallShield's setup engine reached rip=0x12 during shutdown.
 TEST_F(MessageSendManagerTest, BothPostThreadMessageFormsPopFourArguments) {
@@ -400,13 +529,26 @@ TEST_F(MessageSendManagerTest, ToolbarMarshalsGuestButtonsAndRebarHeight) {
             ASSERT_TRUE(m.write_u32(0x1010, 0x20000).is_ok());
         }
         ASSERT_TRUE(m.write_wide_string(0x20000, "New").is_ok());
+        // TB_ADDBUTTONSW reads TBBUTTON at the TB_BUTTONSTRUCTSIZE stride.
+        ASSERT_TRUE(msm.dispatch_marshaled_control(m, toolbar, 0x444, 1, 0x1000, false));
+        EXPECT_EQ(cpu.gpr.rax, 0u);  // no TB_BUTTONSTRUCTSIZE yet: refused
+        ASSERT_TRUE(msm.dispatch_marshaled_control(m, toolbar, 0x41e, wide ? 32 : 20, 0, false));
         ASSERT_TRUE(msm.dispatch_marshaled_control(m, toolbar, 0x444, 1, 0x1000, false));
         EXPECT_EQ(cpu.gpr.rax, 1u);
-        const auto buttons = bridge.toolbar_buttons(toolbar);
-        ASSERT_EQ(buttons.size(), 1);
-        EXPECT_EQ(buttons[0].command, 123u);
-        EXPECT_EQ(buttons[0].data, wide ? 0x123456789ull : 0x12345678ull);
-        EXPECT_EQ(buttons[0].text, L"New");
+        ASSERT_TRUE(msm.dispatch_marshaled_control(m, toolbar, 0x418, 0, 0, false));  // TB_BUTTONCOUNT
+        EXPECT_EQ(cpu.gpr.rax, 1u);
+        ASSERT_TRUE(msm.dispatch_marshaled_control(m, toolbar, 0x417, 0, 0x3000, false));  // TB_GETBUTTON
+        EXPECT_EQ(cpu.gpr.rax, 1u);
+        EXPECT_EQ(m.read_u32(0x3004).value(), 123u);
+        EXPECT_EQ(wide ? m.read_u64(0x3010).value() : m.read_u32(0x300c).value(),
+                  wide ? 0x123456789ull : 0x12345678ull);
+        // comctl_bars_probe string_is_ptr=0: the string comes back as a pool index.
+        EXPECT_EQ(wide ? m.read_u64(0x3018).value() : m.read_u32(0x3010).value(), 0u);
+        ASSERT_TRUE(msm.dispatch_marshaled_control(m, toolbar, 0x44b, 123, 0x3100, false));  // TB_GETBUTTONTEXTW
+        EXPECT_EQ(cpu.gpr.rax, 3u);
+        EXPECT_EQ(m.read_u16(0x3100).value(), u'N');
+        ASSERT_TRUE(msm.dispatch_marshaled_control(m, toolbar, 0x44b, 999, 0x3100, false));
+        EXPECT_EQ(cpu.gpr.rax, wide ? ~0ull : 0xffffffffull);  // text102 len=-1
         data.class_name = L"ReBarWindow32";
         const HWND rebar = hwnd_mgr.create(data);
         bridge.add_child_view(test_hwnd, rebar, data, 0, data.class_name, L"");
@@ -417,11 +559,15 @@ TEST_F(MessageSendManagerTest, ToolbarMarshalsGuestButtonsAndRebarHeight) {
         ASSERT_TRUE(m.write_u32(wide ? 0x1034 : 0x1028, 20).is_ok());
         ASSERT_TRUE(msm.dispatch_marshaled_control(m, rebar, 0x40a, 0xffffffffu, 0x1000, false));
         EXPECT_EQ(cpu.gpr.rax, 1u);
-        EXPECT_EQ(hwnd_mgr.find(rebar)->client_rect.bottom, 24);
-        EXPECT_EQ(msm.send_message(rebar, RB_GETBARHEIGHT, 0, 0), 24u);
+        // A band without RBBS_CHILDEDGE is cyMinChild high.
+        EXPECT_EQ(hwnd_mgr.find(rebar)->client_rect.bottom, 20);
+        ASSERT_TRUE(msm.dispatch_rebar_control(m, rebar, RB_GETBARHEIGHT, 0, 0));
+        EXPECT_EQ(cpu.gpr.rax, 20u);
+        // RB_INSERTBAND makes the band's child a child of the rebar.
+        EXPECT_EQ(hwnd_mgr.find(toolbar)->parent, rebar);
         i32 requested_width = 400, requested_height = 0;
         msm.adjust_common_control_size(rebar, requested_width, requested_height);
-        EXPECT_EQ(requested_height, 24);
+        EXPECT_EQ(requested_height, 20);
         hwnd_mgr.find(rebar)->style |= 4u; // CCS_NORESIZE
         requested_height = 7;
         msm.adjust_common_control_size(rebar, requested_width, requested_height);
@@ -669,7 +815,7 @@ TEST_F(MessageSendManagerTest, SendMessageTimeoutInvalidWindowFails) {
     }
 }
 
-// SendMessage(NULL) must fail — never rewrite to an arbitrary top-level
+// SendMessage(NULL) must fail -- never rewrite to an arbitrary top-level
 // (08c M8; user32_windows_probe smto_null_hwnd).
 TEST_F(MessageSendManagerTest, SendMessageNullHwndFails) {
     auto msm = make_msm();
@@ -701,7 +847,7 @@ TEST_F(MessageSendManagerTest, SendMessageTimeoutCrossThreadTimesOut) {
     EXPECT_EQ(cpu.gpr.rax, 0u);
     EXPECT_EQ(get_last_error(), 1460u);  // ERROR_TIMEOUT
     EXPECT_EQ(memory.read_u64(0x2000).value(), 0u);
-    // Timed-out send stays queued for a later receiver pump — do not
+    // Timed-out send stays queued for a later receiver pump -- do not
     // dispatch_sent_messages(owner) on the sender thread: that would run the
     // callback where guest tid != owner and re-enter SendMessage forever.
 }
@@ -776,13 +922,16 @@ TEST_F(MessageSendManagerTest, IndependentControlTablesSurviveConcurrentMessages
                     check(msm.send_message(button, BM_GETCHECK, 0, 0) == BST_CHECKED);
                     const u32 width_limit = worker * controls + i + 1;
                     const u32 size = (30u << 16) | (32u + worker);
-                    check(msm.send_message(toolbar, TB_SETBUTTONSIZE, 0, size) == 1);
-                    check(msm.send_message(toolbar, TB_GETBUTTONSIZE, 0, 0) == size);
+                    check(msm.dispatch_toolbar_control(m, toolbar, TB_SETBUTTONSIZE, 0, size));
+                    check(cpu.gpr.rax == 1);
+                    check(msm.dispatch_toolbar_control(m, toolbar, TB_GETBUTTONSIZE, 0, 0));
+                    check(cpu.gpr.rax == size);
                     check(msm.dispatch_tooltip_control(m, tooltip, kTTM_SETMAXTIPWIDTH, 0, width_limit));
                     check(cpu.gpr.rax == (wide ? ~0ull : 0xffffffffu));
                     check(msm.dispatch_tooltip_control(m, tooltip, kTTM_GETMAXTIPWIDTH, 0, 0));
                     check(cpu.gpr.rax == width_limit);
-                    check(msm.send_message(rebar, RB_GETBANDCOUNT, 0, 0) == 0);
+                    check(msm.dispatch_rebar_control(m, rebar, RB_GETBANDCOUNT, 0, 0));
+                    check(cpu.gpr.rax == 0);
                     i32 width = 80, height = 60;
                     msm.adjust_common_control_size(rebar, width, height);
                     check(msm.dispatch_tooltip_control(m, tooltip, kTTM_SETMAXTIPWIDTH, 0, ~0ull));
@@ -1023,23 +1172,31 @@ TEST_F(MessageSendManagerTest, OwnerDrawVariableListMeasuresEachItemAndSelects) 
         EXPECT_EQ(send(0x1a0, 0, 12), 0u);
         EXPECT_EQ(send(0x1a1, 0, 0), 12u);
         commands.clear();
+        // Measured (listbox_selection_probe "down_only_row4" / "up_row4"):
+        // the button-down selects, the button-up sends LBN_SELCHANGE.
         send(0x201, 1, (40u << 16) | 5u);                         // click item 2 (32..62)
         EXPECT_EQ(send(0x188, 0, 0), 2u);                         // LB_GETCURSEL
+        EXPECT_TRUE(commands.empty());
+        send(0x202, 0, (40u << 16) | 5u);
         ASSERT_EQ(commands.size(), 1u);
         EXPECT_EQ(commands[0], (1ull << 16) | 9u);                // LBN_SELCHANGE
         send(0x100, 0x26, 0);                                     // VK_UP
         EXPECT_EQ(send(0x188, 0, 0), 1u);
         EXPECT_EQ(commands.size(), 2u);
+        // A lone WM_LBUTTONDBLCLK only notifies ("lone_dblclk_row0").
         send(0x203, 1, (5u << 16) | 5u);                          // double-click item 0
-        EXPECT_EQ(send(0x188, 0, 0), 0u);
+        EXPECT_EQ(send(0x188, 0, 0), 1u);
         EXPECT_EQ(commands.back(), (2ull << 16) | 9u);            // LBN_DBLCLK
         bridge.destroy_window(list); hwnd_mgr.destroy(list);
     }
 }
 
 // EDITSTREAM is packed at four bytes by the Windows SDK, including on x64.
+// The control is RICHEDIT50W (tools/oracle_probe/richedit_stream_probe.c).
 #include <winapi/user32/messages/sdk_richedit_stream.hpp>
 TEST_F(MessageSendManagerTest, StreamInUsesPackedSdkCallbackAndDiscardsErrorBuffer) {
+    WindowData red{}; red.class_name = L"RICHEDIT50W"; red.style = 0x4;
+    const HWND rich = hwnd_mgr.create(red);
     for (bool wide : {false, true}) {
         GuestMemory memory;
         ASSERT_TRUE(memory.map_region(0x3000, 4096, MemoryProtection::ReadWrite).is_ok());
@@ -1070,16 +1227,21 @@ TEST_F(MessageSendManagerTest, StreamInUsesPackedSdkCallbackAndDiscardsErrorBuff
             EXPECT_TRUE(memory.write_bytes(args[1], data, sizeof(data)).is_ok());
             return 0x1234;
         });
-        EXPECT_TRUE(msm.dispatch_marshaled_control(m, test_hwnd, 0x449, 1, 0x3000, false, true));
+        EXPECT_TRUE(msm.dispatch_marshaled_control(m, rich, 0x449, 1, 0x3000, false, true));
         EXPECT_EQ(calls, 1);
         EXPECT_EQ(memory.read_u32(0x3000 + error_offset).value(), 0x1234u);
         EXPECT_EQ(state.gpr.rax, 0u);
         EXPECT_NE(scratch, 0u);
-        if (scratch) EXPECT_FALSE(memory.read_u8(scratch).is_ok());
+        // The failing call's bytes are discarded: the control stays empty.
+        EXPECT_TRUE(msm.dispatch_marshaled_control(m, rich, 0x000E /*WM_GETTEXTLENGTH*/, 0, 0, false, true));
+        EXPECT_EQ(state.gpr.rax, 0u);
     }
+    hwnd_mgr.destroy(rich);
 }
 
 TEST_F(MessageSendManagerTest, StreamInNestedCallsOwnBuffersAndClearErrors) {
+    WindowData red{}; red.class_name = L"RICHEDIT50W"; red.style = 0x4;
+    const HWND rich = hwnd_mgr.create(red);
     for (bool wide : {false, true}) {
         GuestMemory memory;
         ASSERT_TRUE(memory.map_region(0x3000, 4096, MemoryProtection::ReadWrite).is_ok());
@@ -1104,19 +1266,18 @@ TEST_F(MessageSendManagerTest, StreamInNestedCallsOwnBuffersAndClearErrors) {
                 outer=args[1];
                 EXPECT_NE(outer, 0u);
                 EXPECT_TRUE(memory.write_u8(outer, 0xa5).is_ok());
-                EXPECT_TRUE(msm.dispatch_marshaled_control(m,test_hwnd,0x449,1,0x3040,false,true));
+                EXPECT_TRUE(msm.dispatch_marshaled_control(m,rich,0x449,1,0x3040,false,true));
                 EXPECT_EQ(memory.read_u8(outer).value(),0xa5);
-                EXPECT_FALSE(memory.read_u8(inner).is_ok());
             } else { inner=args[1]; EXPECT_NE(inner,outer); }
             EXPECT_TRUE(memory.write_u32(args[3],0).is_ok());
             // The x64 callback returns DWORD; upper RAX is not part of it.
             return wide ? 0x1234567800000000ull : 0;
         });
-        EXPECT_TRUE(msm.dispatch_marshaled_control(m,test_hwnd,0x449,1,0x3000,false,true));
+        EXPECT_TRUE(msm.dispatch_marshaled_control(m,rich,0x449,1,0x3000,false,true));
         EXPECT_EQ(memory.read_u32(0x3000+error_offset).value(),0u);
         EXPECT_EQ(memory.read_u32(0x3040+error_offset).value(),0u);
-        EXPECT_FALSE(memory.read_u8(outer).is_ok());
     }
+    hwnd_mgr.destroy(rich);
 }
 
 #include <winapi/user32/windows/window.hpp>
@@ -1124,11 +1285,15 @@ TEST_F(MessageSendManagerTest, StreamInTextMatchesWindowsResultAndOutput) {
     WindowClassManager classes;
     WindowClassData cls{}; cls.class_name=L"StreamParent"; cls.wndproc=0x1000;
     classes.register_class(cls);
+    // Msftedit.dll registered RICHEDIT50W (msftedit_lifecycle_probe).
+    WindowClassData rcls{}; rcls.class_name=L"RICHEDIT50W"; rcls.wndproc=0x7700; rcls.style=0x4088; rcls.unicode=true;
+    classes.register_class(rcls);
+    set_module_native_class(L"RICHEDIT50W", 0x7700);
     WindowManager wm(hwnd_mgr,classes,bridge,queue);
     wm.set_wndproc_callback([](HWND,u32 msg,u64,u64,u64)->u64 { return msg==WM::NCCREATE ? 1 : 0; });
     const HWND parent=wm.create_window(0,L"StreamParent",L"",WS::OVERLAPPEDWINDOW,0,0,200,100,0,0,0,0);
     ASSERT_NE(parent,0u);
-    const HWND edit=wm.create_window(0,L"Edit",L"",WS::CHILD|0x0004,0,0,160,60,parent,0,0,0);
+    const HWND edit=wm.create_window(0,L"RICHEDIT50W",L"",WS::CHILD|0x0004,0,0,160,60,parent,0,0,0);
     ASSERT_NE(edit,0u);
     for(bool wide : {false,true}) {
         GuestMemory memory;
@@ -1157,7 +1322,63 @@ TEST_F(MessageSendManagerTest, StreamInTextMatchesWindowsResultAndOutput) {
         const auto offset=wide ? offsetof(sdk_richedit_stream::EDITSTREAM<u64>,dwError)
                                : offsetof(sdk_richedit_stream::EDITSTREAM<u32>,dwError);
         EXPECT_EQ(memory.read_u32(0x3000+offset).value(),0u);
-        EXPECT_EQ(bridge.get_control_text(edit),L"abc");
+        // richedit_stream_probe: GetWindowText reads "abc" back.
+        EXPECT_TRUE(msm.dispatch_marshaled_control(m,edit,0x000D /*WM_GETTEXT*/,16,0x3400,false,true));
+        EXPECT_EQ(state.gpr.rax,3u);
+        EXPECT_EQ(memory.read_u16(0x3400).value(),u'a');
+        EXPECT_EQ(memory.read_u16(0x3404).value(),u'c');
     }
     EXPECT_TRUE(wm.destroy_window(parent));
+    clear_module_native_class(L"RICHEDIT50W");
+}
+
+// BM_CLICK: tests/oracle_data/button_click_icon_probe{32,64}.expected
+// (tools/oracle_probe/button_click_icon_probe.c, Windows 11, x86 = x64).
+TEST_F(MessageSendManagerTest, ButtonClickFocusesAndNotifiesTheParentSynchronously) {
+    auto msm = make_msm();
+    std::vector<std::tuple<HWND, u32, u64, u64>> seen;
+    msm.set_wndproc_callback([&](HWND h, u32 m, u64 wp, u64 lp, u64) -> u64 {
+        seen.emplace_back(h, m, wp, lp);
+        return 0;
+    });
+    std::vector<HWND> focused;
+    msm.set_focus_hook([&](HWND h) { focused.push_back(h); });
+    const auto make_button = [&](u32 style, u32 id, bool enabled) {
+        WindowData b;
+        b.class_name = L"Button";
+        b.parent = test_hwnd;
+        b.style = WS::CHILD | WS::VISIBLE | style;
+        b.ctrl_id = id;
+        b.enabled = enabled;
+        return hwnd_mgr.create(b);
+    };
+    constexpr u32 kBmClick = 0x00F5;
+    // push_active: ... parent:COMMAND w=0000000b insend | ret=00000000
+    const HWND push = make_button(0x0 /* BS_PUSHBUTTON */, 0x1000B, true);
+    EXPECT_EQ(msm.send_message(push, kBmClick, 0, 0), 0u);
+    ASSERT_EQ(focused.size(), 1u);
+    EXPECT_EQ(focused[0], push);
+    const auto command = std::find_if(seen.begin(), seen.end(), [](const auto& e) {
+        return std::get<1>(e) == WM::COMMAND;
+    });
+    ASSERT_NE(command, seen.end());  // delivered before SendMessage returned
+    EXPECT_EQ(std::get<0>(*command), test_hwnd);
+    EXPECT_EQ(std::get<2>(*command), 0x000Bu);  // MAKEWPARAM(LOWORD(id), BN_CLICKED)
+    EXPECT_EQ(std::get<3>(*command), static_cast<u64>(push));
+    // groupbox / ownerdraw: they notify too (w=00000011, w=00000012).
+    seen.clear();
+    const HWND group = make_button(0x7 /* BS_GROUPBOX */, 0x11, true);
+    (void)msm.send_message(group, kBmClick, 0, 0);
+    EXPECT_TRUE(std::any_of(seen.begin(), seen.end(), [](const auto& e) {
+        return std::get<1>(e) == WM::COMMAND && std::get<2>(e) == 0x11u;
+    }));
+    // push_disabled: nothing is received and nothing is sent.
+    seen.clear();
+    focused.clear();
+    const HWND disabled = make_button(0x0, 0x10, false);
+    EXPECT_EQ(msm.send_message(disabled, kBmClick, 0, 0), 0u);
+    EXPECT_TRUE(focused.empty());
+    EXPECT_TRUE(std::none_of(seen.begin(), seen.end(), [](const auto& e) {
+        return std::get<1>(e) == WM::COMMAND;
+    }));
 }

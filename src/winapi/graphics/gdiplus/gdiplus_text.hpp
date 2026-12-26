@@ -5,12 +5,12 @@
 /// MeasureCharacterRanges and AddPathString share.
 ///
 /// Contract sources: Windows SDK GdiPlusFlat.h / GdiPlusEnums.h /
-/// GdiPlusStringFormat.h / GdiPlusFontFamily.h / GdiPlusFont.h, the
-/// Microsoft Learn FontFamily / Font / FontCollection / StringFormat /
+/// GdiPlusStringFormat.h / GdiPlusFontFamily.h / GdiPlusFont.h, the Microsoft
+/// Learn FontFamily / Font / FontCollection / StringFormat /
 /// Graphics::DrawString / MeasureString pages, and the winoracle probe
 /// tools/oracle_probe/gdiplus_text_probe.c (.expected beside it) for every
-/// value Learn does not state (layout metrics, padding, tab stops,
-/// trimming, defaults, error codes). Notes: .docs/contracts/gdiplus/text.md.
+/// value Learn does not state (layout metrics, padding, tab stops, trimming,
+/// defaults, error codes).
 ///
 /// Fonts are the same host faces GDI realises (dwrite::match_system_font,
 /// GDI's FontSubstitutes table), never Windows font files.
@@ -25,7 +25,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 struct GpGraphics;
 
@@ -90,7 +90,7 @@ struct TextFace {
 
 struct GpFontCollection;
 
-/// A FontFamily. GDI+ hands out ONE object per (collection, family):
+/// A FontFamily. GDI+ hands out one object per (collection, family):
 /// GdipCreateFontFamilyFromName, the collection's family list and
 /// GdipCloneFontFamily all return the same pointer, and
 /// GdipDeleteFontFamily leaves it alive (gdiplus_text_probe "family

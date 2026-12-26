@@ -11,6 +11,7 @@
 #include "core/pe/loader/teb_setup.hpp"
 #include <vitreo/common.hpp>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -39,7 +40,15 @@ struct ApplicationLaunchMetadata {
     std::vector<u8> icon_data;
     std::string product_name;
     std::string file_description;
+    /// DLL names the executable imports, load-time and delay-load
+    /// (platform::imports_name_graphics_runtime decides "game" from them).
+    std::vector<std::string> imported_dlls;
 };
+
+/// DLL names in a PE image's import and delay-import directories, as the file
+/// spells them. Malformed or out-of-file entries are skipped.
+[[nodiscard]] std::vector<std::string> imported_dll_names(
+    std::span<const u8> pe_data);
 
 /// Choose a stable macOS presentation name in this order:
 /// explicit launch name, PE FileDescription, PE ProductName, executable name.

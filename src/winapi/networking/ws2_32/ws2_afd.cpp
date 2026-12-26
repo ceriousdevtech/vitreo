@@ -9,9 +9,10 @@
 /// (.expected for x64, .x86.expected for x86).
 
 #include "ws2_32.hpp"
+#include "winapi/networking/net_recorder.hpp"
 #include "winapi/networking/ws2_32/ws2_32_internal.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <atomic>
@@ -21,7 +22,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ws2_32 {
 
 namespace {
 
@@ -60,6 +61,15 @@ u32 Ws2Manager::afd_device_control(Marshaler& m, u32 guest_socket, u32 control_c
     const int native_fd = get_native_fd(guest_socket);
     handled = native_fd >= 0;
     if (!handled) return STATUS_INVALID_DEVICE_REQUEST_;
+    if (auto* recorder = networking::net_recorder()) [[unlikely]] {
+        networking::NetRecord record;
+        record.call = "NtDeviceIoControlFile";
+        record.socket = guest_socket;
+        char code[24];
+        std::snprintf(code, sizeof(code), "code=0x%x", control_code);
+        record.detail = code;
+        recorder->add(record);
+    }
 
     if (control_code != IOCTL_AFD_RECEIVE) {
         // Other AFD functions exist on Windows; Vitreo serves only the
@@ -119,7 +129,9 @@ u32 Ws2Manager::afd_device_control(Marshaler& m, u32 guest_socket, u32 control_c
     if ((afd_flags & AFD_OVERLAPPED) == 0 && nonblocking) {
         char probe = 0;
         const ssize_t queued = ::recv(native_fd, &probe, 1, MSG_PEEK | MSG_DONTWAIT);
-        if (queued < 0) return STATUS_DEVICE_NOT_READY_;
+        if (queued < 0 && m_datagram_errors.pending(guest_socket) == 0) {
+            return STATUS_DEVICE_NOT_READY_;
+        }
     }
 
     const u32 issuing_tid = ThreadManager::get_current_thread_id_static();
@@ -137,7 +149,11 @@ u32 Ws2Manager::afd_device_control(Marshaler& m, u32 guest_socket, u32 control_c
     auto route = m_nt_routes.find(io_status_block);
     if (!accepted) {
         if (route != m_nt_routes.end()) m_nt_routes.erase(route);
-        return ws2_wsa_error_to_ntstatus(get_last_error());
+        const u32 error = get_last_error();
+        if (error == WSAECONNRESET && m_datagram_errors.tracked(guest_socket)) {
+            return STATUS_PORT_UNREACHABLE;
+        }
+        return ws2_wsa_error_to_ntstatus(error);
     }
     if (route == m_nt_routes.end()) return STATUS_PENDING_;
     if (route->second.completed) {
@@ -154,4 +170,4 @@ u32 Ws2Manager::afd_device_control(Marshaler& m, u32 guest_socket, u32 control_c
     return STATUS_PENDING_;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ws2_32

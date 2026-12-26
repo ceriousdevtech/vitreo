@@ -105,6 +105,8 @@ public:
     
     /// Get list of mounted drive letters
     [[nodiscard]] std::vector<char> mounted_drives() const;
+    [[nodiscard]] std::optional<std::string> volume_guid_path(char letter) const;
+    [[nodiscard]] std::optional<char> volume_guid_drive(std::string_view guid) const;
     
     /// Get the default drive letter (used for relative paths)
     [[nodiscard]] char default_drive() const noexcept { return default_drive_; }
@@ -149,9 +151,16 @@ public:
     using GeneratedFileSource =
         std::function<std::shared_ptr<const std::vector<u8>>(
             std::string_view path)>;
+    /// On success the source may supply the leaf spelling used in listings,
+    /// avoiding a full directory enumeration for a single file.
+    using GeneratedFileLookup =
+        std::function<std::shared_ptr<const std::vector<u8>>(
+            std::string_view path, std::string& listed_leaf)>;
     using GeneratedListing =
         std::function<std::vector<std::pair<std::string, u64>>(
             std::string_view directory)>;
+    void set_generated_file_lookup(GeneratedFileLookup source,
+                                   GeneratedListing listing);
     void set_generated_file_source(GeneratedFileSource source,
                                    GeneratedListing listing);
     /// True when @p path is served as a generated file: the mount holds no
@@ -189,6 +198,15 @@ public:
     [[nodiscard]] Result<usize, VfsError> read(
         FileHandle handle,
         std::span<u8> buffer
+    );
+
+    /// Read at byte @p offset (IFileSystem::read_at). On a host mount neither
+    /// this nor read() keeps other threads from the VFS during the disk read.
+    [[nodiscard]] Result<usize, VfsError> read_at(
+        FileHandle handle,
+        u64 offset,
+        std::span<u8> buffer,
+        bool move_pointer
     );
     
     /// Write data to a file
@@ -328,6 +346,10 @@ private:
     /// What stat and directory enumeration report for a generated file.
     [[nodiscard]] static FileInfo generated_file_info(u64 size) noexcept;
 
+    [[nodiscard]] std::optional<char> volume_guid_drive_locked(std::string_view guid) const;
+    [[nodiscard]] Result<std::optional<std::string>, VfsError>
+    volume_path_locked(std::string_view path) const;
+
     /// Resolve path to filesystem and relative path.
     /// Caller must hold mutex_.
     [[nodiscard]] Result<std::pair<IFileSystem*, std::string>, VfsError> 
@@ -335,6 +357,9 @@ private:
     
     /// Get filesystem for a handle. Caller must hold mutex_.
     [[nodiscard]] Result<IFileSystem*, VfsError> get_fs_for_handle(FileHandle handle);
+    /// The host mount behind @p handle, kept alive for a call made without
+    /// mutex_ (a HostFileSystem locks for itself); null for any other mount.
+    [[nodiscard]] std::shared_ptr<IFileSystem> host_mount_locked(FileHandle handle) const;
 
     /// Protects drives_, handle_to_drive_, default_drive_, and cwd_.
     /// Concurrent CreateFile/CloseHandle races previously corrupted
@@ -354,7 +379,7 @@ private:
     std::unordered_map<std::string, std::string> generated_names_;
     std::unordered_map<FileHandle, GeneratedOpenFile> generated_handles_;
     FileHandle next_generated_handle_ = 0xF0000000u;
-    GeneratedFileSource generated_source_;
+    GeneratedFileLookup generated_source_;
     GeneratedListing generated_listing_;
     
     /// Default drive for relative paths

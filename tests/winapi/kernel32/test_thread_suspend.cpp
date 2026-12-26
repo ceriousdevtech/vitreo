@@ -7,8 +7,8 @@
 
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
-#include <winapi/kernel32/thread/thread_suspend.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
+#include <winapi/system/ntdll/thread/thread_suspend.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 
 #include <atomic>

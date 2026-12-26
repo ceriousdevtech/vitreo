@@ -97,7 +97,9 @@ TEST_F(NtdllExtTest, NoChangeCommittedSectionLocksEachViewsOriginalProtection) {
             create->handler(m);
             EXPECT_EQ(cpu.gpr.rax, attributes == 0x04400000u
                 ? nt_status::STATUS_NOT_SUPPORTED : 0xc00000f4u);
-            EXPECT_EQ(memory.read_u64(0x10000).value(), 0xdeadbeefdeadbeefULL);
+            // The WoW64 thunk copies back its NULL result on a service error.
+            EXPECT_EQ(memory.read_u64(0x10000).value(),
+                      is64 ? 0xdeadbeefdeadbeefULL : 0xdeadbeef00000000ULL);
         }
     }
 }
@@ -159,6 +161,12 @@ TEST_F(NtdllExtTest, QueryObjectNamesFileMappingAsSectionAtNativeWidth) {
                   static_cast<u16>(expected[index]));
     }
     EXPECT_EQ(memory.read_u16(INFO_ADDRESS + 104 + 14).value(), 0u);
+    // TotalNumberOfObjects / TotalNumberOfHandles and their high-water
+    // marks count the objects of this type the process holds: never 0 for
+    // the type of the handle just queried.
+    for (const u32 at : {0x10u, 0x14u, 0x28u, 0x2Cu}) {
+        EXPECT_EQ(memory.read_u32(INFO_ADDRESS + at).value(), 1u) << at;
+    }
 }
 
 TEST_F(NtdllExtTest, QueryObjectBasicInformationMapsFileGenericAccess) {

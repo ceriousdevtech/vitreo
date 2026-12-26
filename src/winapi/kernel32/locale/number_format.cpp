@@ -6,7 +6,7 @@
 
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 bool number_format_spec_valid(const NumberFormatSpec& spec) noexcept {
     return spec.num_digits <= 9 && spec.leading_zero <= 1 && spec.negative_order <= 4 &&
@@ -135,4 +135,4 @@ bool format_number_string(std::u16string_view value, const NumberFormatSpec& spe
     return true;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::kernel32

@@ -18,6 +18,7 @@
 #include "winapi/msvcrt/text/crt_string.hpp"
 
 #include "core/cpu/state/cpu_state.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/msvcrt/memory/crt_memory.hpp"
 #include "winapi/msvcrt/text/crt_float_parse.hpp"
@@ -30,7 +31,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 namespace crt_float {
 
@@ -194,33 +195,37 @@ void strtod_export(Marshaler& m, CrtMemoryManager& mm, bool wide, bool is_double
     return_float(m, value.bits, is_double);
 }
 
+// The _l forms take a trailing _locale_t; Vitreo's only locale is "C".
+// long double is double on Windows.
+template <bool Wide, bool IsDouble, bool HasEnd>
+void crt_strtod_row(Marshaler& m, CrtMemoryManager& mm) {
+    strtod_export(m, mm, Wide, IsDouble, HasEnd);
+}
+
+constexpr ExportRow<CrtMemoryManager> kStrtodExports[] = {
+    row<CrtMemoryManager, crt_strtod_row<false, true, true>>("strtod", 0, 0),
+    row<CrtMemoryManager, crt_strtod_row<false, true, true>>("_strtod_l", 0, 0),
+    row<CrtMemoryManager, crt_strtod_row<false, true, true>>("strtold", 0, 0),
+    row<CrtMemoryManager, crt_strtod_row<false, true, true>>("_strtold_l", 0, 0),
+    row<CrtMemoryManager, crt_strtod_row<false, false, true>>("strtof", 0, 0),
+    row<CrtMemoryManager, crt_strtod_row<false, false, true>>("_strtof_l", 0, 0),
+    row<CrtMemoryManager, crt_strtod_row<true, true, true>>("wcstod", 0, 0),
+    row<CrtMemoryManager, crt_strtod_row<true, true, true>>("_wcstod_l", 0, 0),
+    row<CrtMemoryManager, crt_strtod_row<true, true, true>>("wcstold", 0, 0),
+    row<CrtMemoryManager, crt_strtod_row<true, true, true>>("_wcstold_l", 0, 0),
+    row<CrtMemoryManager, crt_strtod_row<true, false, true>>("wcstof", 0, 0),
+    row<CrtMemoryManager, crt_strtod_row<true, false, true>>("_wcstof_l", 0, 0),
+    row<CrtMemoryManager, crt_strtod_row<false, true, false>>("atof", 0, 0),
+    row<CrtMemoryManager, crt_strtod_row<false, true, false>>("_atof_l", 0, 0),
+    row<CrtMemoryManager, crt_strtod_row<true, true, false>>("_wtof", 0, 0),
+    row<CrtMemoryManager, crt_strtod_row<true, true, false>>("_wtof_l", 0, 0),
+};
+
 } // namespace
 
 void add_crt_strtod_exports(DllExports& exports, CrtMemoryManager& mm) {
-    struct Row {
-        const char* name;
-        bool wide;
-        bool is_double;
-        bool has_end;
-    };
-    // The _l forms take a trailing _locale_t; Vitreo's only locale is "C".
-    // long double is double on Windows.
-    static constexpr Row kRows[] = {
-        {"strtod", false, true, true},    {"_strtod_l", false, true, true},
-        {"strtold", false, true, true},   {"_strtold_l", false, true, true},
-        {"strtof", false, false, true},   {"_strtof_l", false, false, true},
-        {"wcstod", true, true, true},     {"_wcstod_l", true, true, true},
-        {"wcstold", true, true, true},    {"_wcstold_l", true, true, true},
-        {"wcstof", true, false, true},    {"_wcstof_l", true, false, true},
-        {"atof", false, true, false},     {"_atof_l", false, true, false},
-        {"_wtof", true, true, false},     {"_wtof_l", true, true, false},
-    };
-    for (const Row& row : kRows) {
-        const Row r = row;
-        exports.entries.push_back({r.name, 0, [r, &mm](Marshaler& m) {
-            strtod_export(m, mm, r.wide, r.is_double, r.has_end);
-        }, 0});
-    }
+    append_rows(exports, kStrtodExports, mm);
 }
 
-} // namespace vitreo::winapi
+
+} // namespace vitreo::winapi::msvcrt

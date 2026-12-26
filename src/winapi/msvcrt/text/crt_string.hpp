@@ -9,12 +9,12 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo::capsule { class Vfs; }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
-class Marshaler;
 class CrtMemoryManager;
 
 /// msvcrt string/IO function implementations
@@ -79,4 +79,4 @@ void add_crt_secure_string_exports(DllExports& exports,
 /// crt_strtod.cpp); appended by create_crt_string_thunks.
 void add_crt_strtod_exports(DllExports& exports, CrtMemoryManager& mem_mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

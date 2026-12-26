@@ -15,13 +15,13 @@
 #include <cstring>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 using namespace d3d9_draw_detail;
 
 namespace {
 
-/// D3DFVF_TEXCOORDSIZE* — two bits per set starting at bit 16.
+/// D3DFVF_TEXCOORDSIZE* -- two bits per set starting at bit 16.
 [[nodiscard]] u32 fvf_texcoord_components(u32 fvf, u32 index) {
     const u32 fmt = (fvf >> (16u + index * 2u)) & 0x3u;
     switch (fmt) {
@@ -32,12 +32,12 @@ namespace {
     }
 }
 
-[[nodiscard]] graphics::BackendVertexFormat fvf_texcoord_format(u32 components) {
+[[nodiscard]] ::vitreo::graphics::BackendVertexFormat fvf_texcoord_format(u32 components) {
     switch (components) {
-    case 1:  return graphics::BackendVertexFormat::Float1;
-    case 3:  return graphics::BackendVertexFormat::Float3;
-    case 4:  return graphics::BackendVertexFormat::Float4;
-    default: return graphics::BackendVertexFormat::Float2;
+    case 1:  return ::vitreo::graphics::BackendVertexFormat::Float1;
+    case 3:  return ::vitreo::graphics::BackendVertexFormat::Float3;
+    case 4:  return ::vitreo::graphics::BackendVertexFormat::Float4;
+    default: return ::vitreo::graphics::BackendVertexFormat::Float2;
     }
 }
 
@@ -73,7 +73,7 @@ bool D3D9Manager::enumerate_fvf_elements(u32 fvf,
     if (position == D3DFVF_XYZ ||
         (position >= D3DFVF_XYZB1 && position <= D3DFVF_XYZB5)) {
         elements.push_back({USAGE_POSITION, 0, stride,
-                            graphics::BackendVertexFormat::Float3});
+                            ::vitreo::graphics::BackendVertexFormat::Float3});
         stride += 12;
         if (position >= D3DFVF_XYZB1 && position <= D3DFVF_XYZB5) {
             const u32 beta_count = (position - D3DFVF_XYZB1) / 2u + 1u;
@@ -84,25 +84,25 @@ bool D3D9Manager::enumerate_fvf_elements(u32 fvf,
                 return false;
             }
             const u32 weight_count = beta_count - (packed_indices ? 1u : 0u);
-            const graphics::BackendVertexFormat format =
-                weight_count == 1 ? graphics::BackendVertexFormat::Float1
-                : weight_count == 2 ? graphics::BackendVertexFormat::Float2
-                : weight_count == 3 ? graphics::BackendVertexFormat::Float3
-                                    : graphics::BackendVertexFormat::Float4;
+            const ::vitreo::graphics::BackendVertexFormat format =
+                weight_count == 1 ? ::vitreo::graphics::BackendVertexFormat::Float1
+                : weight_count == 2 ? ::vitreo::graphics::BackendVertexFormat::Float2
+                : weight_count == 3 ? ::vitreo::graphics::BackendVertexFormat::Float3
+                                    : ::vitreo::graphics::BackendVertexFormat::Float4;
             if (weight_count != 0) {
                 elements.push_back({USAGE_BLENDWEIGHT, 0, stride, format});
                 stride += weight_count * 4u;
             }
             if (packed_indices) {
                 elements.push_back({USAGE_BLENDINDICES, 0, stride,
-                                    graphics::BackendVertexFormat::UByte4});
+                                    ::vitreo::graphics::BackendVertexFormat::UByte4});
                 stride += 4u;
             }
         }
     } else if (position == D3DFVF_XYZRHW) {
         // x, y, z, and RHW; the shader maps it out of screen space itself.
         elements.push_back({USAGE_POSITIONT, 0, stride,
-                            graphics::BackendVertexFormat::Float4});
+                            ::vitreo::graphics::BackendVertexFormat::Float4});
         stride += 16;
     } else {
         rejection = "an unsupported D3DFVF position format";
@@ -111,22 +111,22 @@ bool D3D9Manager::enumerate_fvf_elements(u32 fvf,
 
     if ((fvf & D3DFVF_NORMAL) != 0) {
         elements.push_back({USAGE_NORMAL, 0, stride,
-                            graphics::BackendVertexFormat::Float3});
+                            ::vitreo::graphics::BackendVertexFormat::Float3});
         stride += 12;
     }
     if ((fvf & D3DFVF_PSIZE) != 0) {
         elements.push_back({USAGE_PSIZE, 0, stride,
-                            graphics::BackendVertexFormat::Float1});
+                            ::vitreo::graphics::BackendVertexFormat::Float1});
         stride += 4;
     }
     if ((fvf & D3DFVF_DIFFUSE) != 0) {
         elements.push_back({USAGE_COLOR, 0, stride,
-                            graphics::BackendVertexFormat::UByte4NormalizedBGRA});
+                            ::vitreo::graphics::BackendVertexFormat::UByte4NormalizedBGRA});
         stride += 4;
     }
     if ((fvf & D3DFVF_SPECULAR) != 0) {
         elements.push_back({USAGE_COLOR, 1, stride,
-                            graphics::BackendVertexFormat::UByte4NormalizedBGRA});
+                            ::vitreo::graphics::BackendVertexFormat::UByte4NormalizedBGRA});
         stride += 4;
     }
 
@@ -146,7 +146,7 @@ bool D3D9Manager::enumerate_fvf_elements(u32 fvf,
 }
 
 bool D3D9Manager::build_vertex_layout(u32 fvf,
-                                      std::vector<graphics::BackendVertexAttribute>&
+                                      std::vector<::vitreo::graphics::BackendVertexAttribute>&
                                           attributes,
                                       u32& stride,
                                       const char*& rejection) {
@@ -168,7 +168,7 @@ bool D3D9Manager::build_vertex_layout(u32 fvf,
 // =============================================================================
 
 bool D3D9Manager::build_ff_state(const D3d9DrawSnapshot& snap,
-                                 graphics::FFPipelineState& ff) const {
+                                 ::vitreo::graphics::FFPipelineState& ff) const {
     if (snap.tables == nullptr) {
         return false;
     }
@@ -268,10 +268,10 @@ bool D3D9Manager::build_ff_state(const D3d9DrawSnapshot& snap,
         if (enabled == snap.tables->light_enabled.end() || !enabled->second) continue;
         if (ff.active_light_count >= ff.lights.size()) break;
 
-        graphics::FFLight& light = ff.lights[ff.active_light_count];
+        ::vitreo::graphics::FFLight& light = ff.lights[ff.active_light_count];
         u32 type = 0;
         std::memcpy(&type, light_bytes.data(), sizeof(type));
-        light.type = static_cast<graphics::LightType>(type);
+        light.type = static_cast<::vitreo::graphics::LightType>(type);
         light.enabled = true;
         std::memcpy(light.diffuse, light_bytes.data() + 4, sizeof(float) * 4);
         std::memcpy(light.specular, light_bytes.data() + 20, sizeof(float) * 4);
@@ -308,14 +308,14 @@ bool D3D9Manager::build_ff_state(const D3d9DrawSnapshot& snap,
             snap.texture_ids[stage] == 0) {
             break;
         }
-        graphics::TextureStageState& target = ff.texture_stages[stage];
-        target.color_op = static_cast<graphics::TexStageOp>(color_op);
-        // Keep D3DTA_COMPLEMENT / D3DTA_ALPHAREPLICATE — stripping to & 0xF
+        ::vitreo::graphics::TextureStageState& target = ff.texture_stages[stage];
+        target.color_op = static_cast<::vitreo::graphics::TexStageOp>(color_op);
+        // Keep D3DTA_COMPLEMENT / D3DTA_ALPHAREPLICATE -- stripping to & 0xF
         // made lightmap modulate ignore 1-tex / alpha-replicate args.
         target.color_arg0 = stage_state(stage, D3DTSS_COLORARG0);
         target.color_arg1 = color_arg1;
         target.color_arg2 = stage_state(stage, D3DTSS_COLORARG2);
-        target.alpha_op = static_cast<graphics::TexStageOp>(
+        target.alpha_op = static_cast<::vitreo::graphics::TexStageOp>(
             stage_state(stage, D3DTSS_ALPHAOP));
         target.alpha_arg0 = stage_state(stage, D3DTSS_ALPHAARG0);
         target.alpha_arg1 = stage_state(stage, D3DTSS_ALPHAARG1);
@@ -335,12 +335,12 @@ bool D3D9Manager::build_ff_state(const D3d9DrawSnapshot& snap,
     }
 
     // Table fog wins over vertex fog when both are set, matching D3D9.
-    ff.fog_mode = graphics::FogMode::None;
+    ff.fog_mode = ::vitreo::graphics::FogMode::None;
     if (render_state(D3DRS_FOGENABLE) != 0) {
         const u32 table_mode = render_state(D3DRS_FOGTABLEMODE);
         const u32 vertex_mode = render_state(D3DRS_FOGVERTEXMODE);
         const u32 mode = table_mode != 0 ? table_mode : vertex_mode;
-        if (mode != 0) ff.fog_mode = static_cast<graphics::FogMode>(mode);
+        if (mode != 0) ff.fog_mode = static_cast<::vitreo::graphics::FogMode>(mode);
         ff.table_fog = table_mode != 0;
         if (ff.table_fog) {
             const auto found = snap.tables->transforms.find(D3DTS_PROJECTION);
@@ -380,25 +380,25 @@ bool D3D9Manager::build_ff_state(const D3d9DrawSnapshot& snap,
 // so a mismatch shifts every field after the first difference.
 
 /// Translate the D3D9 state tables into the API-neutral inputs the shared
-/// fixed-function uniform packer consumes. Everything D3D9-specific — default
-/// render-state values, the transform/sampler/stage maps — stays here; the
+/// fixed-function uniform packer consumes. Everything D3D9-specific -- default
+/// render-state values, the transform/sampler/stage maps -- stays here; the
 /// byte layout belongs to `graphics/shaders/ff_uniforms`.
 namespace {
 
-[[nodiscard]] graphics::FFUniformInputs build_ff_uniform_inputs(
-    const D3d9DrawSnapshot& snap, const graphics::FFPipelineState& ff) {
-    graphics::FFUniformInputs inputs{};
+[[nodiscard]] ::vitreo::graphics::FFUniformInputs build_ff_uniform_inputs(
+    const D3d9DrawSnapshot& snap, const ::vitreo::graphics::FFPipelineState& ff) {
+    ::vitreo::graphics::FFUniformInputs inputs{};
 
     const auto transform = [&](u32 which) -> Matrix {
         const auto found = snap.tables->transforms.find(which);
         return found != snap.tables->transforms.end() ? found->second : IDENTITY;
     };
-    for (u32 i = 0; i < graphics::FF_MAX_WORLD_MATRICES; ++i) {
+    for (u32 i = 0; i < ::vitreo::graphics::FF_MAX_WORLD_MATRICES; ++i) {
         inputs.world_matrices[i] = transform(D3DTS_WORLD + i);
     }
     inputs.view = transform(D3DTS_VIEW);
     inputs.projection = transform(D3DTS_PROJECTION);
-    for (u32 i = 0; i < graphics::FF_MAX_TEXTURE_STAGES; ++i) {
+    for (u32 i = 0; i < ::vitreo::graphics::FF_MAX_TEXTURE_STAGES; ++i) {
         inputs.texture_transforms[i] = transform(D3DTS_TEXTURE0 + i);
     }
 
@@ -428,16 +428,16 @@ namespace {
         inputs.clip_plane_enable_mask =
             found != snap.tables->render_states.end() ? found->second : 0;
     }
-    static_assert(D3D9_MAX_CLIP_PLANES == graphics::FF_MAX_CLIP_PLANES,
+    static_assert(D3D9_MAX_CLIP_PLANES == ::vitreo::graphics::FF_MAX_CLIP_PLANES,
                   "clip plane counts must agree with the shared packer");
-    for (u32 i = 0; i < graphics::FF_MAX_CLIP_PLANES; ++i) {
+    for (u32 i = 0; i < ::vitreo::graphics::FF_MAX_CLIP_PLANES; ++i) {
         inputs.clip_planes[i] = snap.clip_planes[i];
     }
 
     inputs.texture_factor = color_to_rgba(render_state(D3DRS_TEXTUREFACTOR));
-    static_assert(D3D9_MAX_TEXTURE_STAGES == graphics::FF_MAX_TEXTURE_STAGES,
+    static_assert(D3D9_MAX_TEXTURE_STAGES == ::vitreo::graphics::FF_MAX_TEXTURE_STAGES,
                   "texture stage counts must agree with the shared packer");
-    for (u32 stage = 0; stage < graphics::FF_MAX_TEXTURE_STAGES; ++stage) {
+    for (u32 stage = 0; stage < ::vitreo::graphics::FF_MAX_TEXTURE_STAGES; ++stage) {
         const auto& states = snap.tables->stage_states[stage];
         const auto found = states.find(D3DTSS_CONSTANT);
         const u32 packed = found != states.end()
@@ -461,17 +461,17 @@ namespace {
 } // namespace
 
 void D3D9Manager::pack_vertex_uniforms(const D3d9DrawSnapshot& snap,
-                                       const graphics::FFPipelineState& ff,
+                                       const ::vitreo::graphics::FFPipelineState& ff,
                                        std::vector<u8>& out) const {
-    graphics::pack_ff_vertex_uniforms(ff, build_ff_uniform_inputs(snap, ff),
+    ::vitreo::graphics::pack_ff_vertex_uniforms(ff, build_ff_uniform_inputs(snap, ff),
                                       out);
 }
 
 void D3D9Manager::pack_fragment_uniforms(const D3d9DrawSnapshot& snap,
-                                         const graphics::FFPipelineState& ff,
+                                         const ::vitreo::graphics::FFPipelineState& ff,
                                          std::vector<u8>& out) const {
-    graphics::pack_ff_fragment_uniforms(ff, build_ff_uniform_inputs(snap, ff),
+    ::vitreo::graphics::pack_ff_fragment_uniforms(ff, build_ff_uniform_inputs(snap, ff),
                                         out);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

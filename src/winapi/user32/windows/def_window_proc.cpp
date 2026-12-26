@@ -1,12 +1,17 @@
+#include "ipc/hwnd_registry.hpp"
+#include "winapi/user32/user32_internal.hpp"
 #include "winapi/user32/windows/min_track.hpp"
+#include "winapi/user32/dialogs/dialog.hpp"
+#include "winapi/user32/dialogs/dialog_ui_state.hpp"
 #include "winapi/user32/ansi_text.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/user32/windows/nc_metrics.hpp"
 #include "winapi/user32/painting/sys_colors.hpp"
 #include "winapi/user32/windows/windowpos_layout.hpp"
 /// @file def_window_proc.cpp
 /// @brief DefWindowProcW default message handling (WIN32-054)
 
+#include <atomic>
 #include <cstdlib>
 #include "def_window_proc.hpp"
 #include "window.hpp"
@@ -15,12 +20,13 @@
 #include "winapi/user32/painting/painting.hpp"
 #include "winapi/user32/messages/message_send.hpp"
 #include "winapi/user32/messages/mouse_in_pointer.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/user32/classes/window_class.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 using namespace windowing;
 
@@ -48,7 +54,7 @@ constexpr u32 kWmCtlColorMsgBox = 0x0132, kWmCtlColorEdit = 0x0133, kWmCtlColorL
               kWmCtlColorBtn = 0x0135, kWmCtlColorDlg = 0x0136, kWmCtlColorScrollBar = 0x0137,
               kWmCtlColorStatic = 0x0138;
 constexpr u32 kWmCharToItem = 0x002F, kWmCompareItem = 0x0039, kWmVKeyToItem = 0x002E,
-              kWmQueryDragIcon = 0x0037, kWmInitDialog = 0x0110, kWmGetFont = 0x0031,
+              kWmQueryDragIcon = 0x0037, kWmSetIcon = 0x0080, kWmGetIcon = 0x007F, kWmInitDialog = 0x0110, kWmGetFont = 0x0031,
               kWmNcDestroy = 0x0082, kWmCommand = 0x0111;
 constexpr u32 kDmGetDefId = 0x0400, kDmSetDefId = 0x0401;
 constexpr u32 kDcHasDefId = 0x534B;
@@ -57,6 +63,7 @@ constexpr u32 kColorWindow = 5, kColorWindowText = 8, kColor3DFace = 15;
 constexpr i32 kOpaque = 2;
 constexpr u32 kButtonTypeMask = 0x0F, kBsPushButton = 0x00, kBsDefPushButton = 0x01;
 constexpr u16 kAtomButton = 0x0080;
+constexpr u32 kWmNcLButtonDblClk = 0x00A3;  ///< Learn WM_NCLBUTTONDBLCLK
 constexpr u32 kWsDisabled = 0x08000000;
 
 u64 sys_brush(u32 index) { return sys_colors::kSysBrushBase | index; }
@@ -70,7 +77,53 @@ u64 DefWindowProcManager::def_window_proc(HWND hwnd, u32 msg, u64 wParam, u64 lP
                      "[input] DefWindowProc hwnd=0x%x msg=0x%04x wParam=0x%llx\n",
                      hwnd, msg, static_cast<unsigned long long>(wParam));
     }
+    {
+        // WM_CHANGEUISTATE / WM_UPDATEUISTATE / WM_QUERYUISTATE
+        // (dialog_ui_state.cpp).
+        u64 ui_result = 0;
+        if (ui_state_message(m_hwnd_mgr,
+                             [this](HWND h, u32 m, u64 w, u64 l) {
+                                 return m_msgsend_mgr ? m_msgsend_mgr->send_message(h, m, w, l) : 0;
+                             },
+                             hwnd, msg, wParam, ui_result)) {
+            return ui_result;
+        }
+    }
     switch (msg) {
+        case 0x000B: {  // WM_SETREDRAW
+            // Measured (trackbar_ticks_redraw_probe "redraw_*", x86 = x64):
+            // FALSE clears WS_VISIBLE (IsWindowVisible FALSE) without hiding
+            // what is on screen, and InvalidateRect then leaves no update
+            // region and no WM_PAINT; TRUE sets WS_VISIBLE again, even on a
+            // window that was hidden, and invalidates nothing. Only the
+            // visibility state changes; the host view is left as it is.
+            (void)m_hwnd_mgr.update_geometry(hwnd, [&](windowing::WindowData& w) {
+                if (wParam != 0) {
+                    w.style |= WS::VISIBLE;
+                    w.visible = true;
+                } else {
+                    w.style &= ~WS::VISIBLE;
+                    w.visible = false;
+                }
+            });
+            return 0;
+        }
+        case 0x001F: // WM_CANCELMODE
+            if (m_cancel_mouse_mode) m_cancel_mouse_mode();
+            return 0;
+        case 0x0055: {  // WM_NOTIFYFORMAT
+            // Learn WM_NOTIFYFORMAT: an unhandled NF_QUERY is answered
+            // "according to the type of the parent window" (DefDlgProc the
+            // same for a dialog). Measured (notifyformat_default_probe, x86
+            // and x64): by the window's own IsWindowUnicode whichever of
+            // DefWindowProcA/W runs; NF_REQUERY and any other command 0.
+            // WinUser.h NF_QUERY 3, NFR_ANSI 1, NFR_UNICODE 2.
+            constexpr u64 kNfQuery = 3, kNfrAnsi = 1, kNfrUnicode = 2;
+            if (lParam != kNfQuery) return 0;
+            const windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
+            if (win == nullptr) return 0;
+            return win->unicode ? kNfrUnicode : kNfrAnsi;
+        }
         case WM::MOUSEWHEEL:
         case WM::MOUSEHWHEEL: {
             // Microsoft Learn WM_MOUSE[H]WHEEL: default processing sends
@@ -105,7 +158,11 @@ u64 DefWindowProcManager::def_window_proc(HWND hwnd, u32 msg, u64 wParam, u64 lP
         case WM::NCCALCSIZE:    return handle_nccalcsize(hwnd, lParam);
         case WM::NCHITTEST:     return handle_nchittest(hwnd, lParam);
         case WM::NCLBUTTONDOWN:
-            return handle_nclbuttondown(hwnd, wParam);
+            return handle_nclbuttondown(hwnd, wParam, lParam);
+        case kWmNcLButtonDblClk:
+            return handle_nclbuttondblclk(hwnd, wParam, lParam);
+        case kWmSetIcon:        return handle_seticon(hwnd, wParam, lParam);
+        case kWmGetIcon:        return handle_geticon(hwnd, wParam);
         case WM::GETTEXT:       return handle_gettext(hwnd, wParam, lParam);
         case WM::SETTEXT:       return handle_settext(hwnd, lParam);
         case WM::GETTEXTLENGTH: return handle_gettextlength(hwnd);
@@ -114,9 +171,9 @@ u64 DefWindowProcManager::def_window_proc(HWND hwnd, u32 msg, u64 wParam, u64 lP
         case kWmCtlColorDlg: case kWmCtlColorScrollBar: case kWmCtlColorStatic:
             return default_control_color(msg, wParam);
         case WM::QUERYOPEN:     return handle_queryopen();
-        case WM::SYSCOMMAND:    return handle_syscommand(hwnd, wParam);
+        case WM::SYSCOMMAND:    return handle_syscommand(hwnd, wParam, lParam);
         case WM::PAINT:         return handle_paint(hwnd);
-        case WM::SETCURSOR:     return handle_setcursor(hwnd, lParam);
+        case WM::SETCURSOR:     return handle_setcursor(hwnd, wParam, lParam);
         case WM::WINDOWPOSCHANGING:
             return handle_windowposchanging(hwnd, lParam);
         case WM::WINDOWPOSCHANGED:
@@ -206,7 +263,7 @@ u64 DefWindowProcManager::handle_windowposchanged(HWND hwnd, u64 lParam) {
 
 u64 DefWindowProcManager::handle_windowposchanging(HWND hwnd, u64 lParam) {
     WindowData* win = m_hwnd_mgr.find(hwnd);
-    if (!win || lParam == 0 || !m_msgsend_mgr || m_windowpos_scratch == 0) {
+    if (!win || lParam == 0 || !m_msgsend_mgr || m_windowpos_scratch.address() == 0) {
         return 0;
     }
 
@@ -227,7 +284,7 @@ u64 DefWindowProcManager::handle_windowposchanging(HWND hwnd, u64 lParam) {
         return 0;
     }
 
-    const GuestAddr mmi = m_windowpos_scratch + 0x200;
+    const GuestAddr mmi = m_windowpos_scratch.address() + 0x200;
     const WindowData* desktop = m_hwnd_mgr.find(HWND_DESKTOP);
     const i32 screen_w = desktop ? desktop->rect.width() : 1920;
     const i32 screen_h = desktop ? desktop->rect.height() : 1080;
@@ -264,37 +321,78 @@ u64 DefWindowProcManager::handle_windowposchanging(HWND hwnd, u64 lParam) {
     return 0;
 }
 
-u64 DefWindowProcManager::handle_setcursor(HWND hwnd, u64 lParam) {
-    // Learn WM_SETCURSOR: when the cursor is in the client area and the mouse
-    // is not captured, DefWindowProc sets the class cursor. A missing class
-    // cursor must not force IDC_ARROW — that undoes SetCursor(NULL) when the
-    // window hides the pointer, or falls through to DefWindowProc with
-    // hCursor == NULL.
-    const u16 hit = static_cast<u16>(lParam & 0xFFFFu);
-    if (hit != HT::CLIENT) {
+namespace {
+// IDC_* ids (Learn LoadCursor).
+constexpr u32 kIdcArrow = 32512, kIdcSizeNwse = 32642, kIdcSizeNesw = 32643,
+              kIdcSizeWe = 32644, kIdcSizeNs = 32645;
+
+/// The sizing cursor for a sizing hit code, 0 for any other code.
+u32 sizing_cursor(i32 hit) {
+    switch (hit) {
+    case static_cast<i32>(HT::LEFT): case static_cast<i32>(HT::RIGHT): return kIdcSizeWe;
+    case static_cast<i32>(HT::TOP): case static_cast<i32>(HT::BOTTOM): return kIdcSizeNs;
+    case static_cast<i32>(HT::TOPLEFT): case static_cast<i32>(HT::BOTTOMRIGHT): return kIdcSizeNwse;
+    case static_cast<i32>(HT::TOPRIGHT): case static_cast<i32>(HT::BOTTOMLEFT): return kIdcSizeNesw;
+    default: return 0;
+    }
+}
+
+/// WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN, WM_XBUTTONDOWN.
+bool is_button_down(u32 message) {
+    return message == WM::LBUTTONDOWN || message == WM::RBUTTONDOWN ||
+           message == WM::MBUTTONDOWN || message == 0x020Bu;
+}
+}  // namespace
+
+u64 DefWindowProcManager::handle_setcursor(HWND hwnd, u64 wParam, u64 lParam) {
+    // Measured (setcursor_probe dwp, parent and owner rows; x86 == x64):
+    //  * with a mouse message in HIWORD, a sizing code sets its sizing cursor
+    //    and returns TRUE, before anything else;
+    //  * otherwise a WS_CHILD first sends the message to its parent (an owned
+    //    popup does not ask its owner) and returns TRUE when the parent does;
+    //  * HTCLIENT sets the class cursor of the window wParam names and leaves
+    //    the cursor alone when that class has none (so SetCursor(NULL) from a
+    //    window hiding the pointer survives); HIWORD 0 (menu mode) and every
+    //    other code set the arrow; all of these return FALSE.
+    // Learn: HTERROR with a button-down message calls MessageBeep.
+    const i32 hit = static_cast<i16>(lParam & 0xFFFFu);
+    const u32 mouse = static_cast<u32>((lParam >> 16) & 0xFFFFu);
+    const auto set_system = [this](u32 id) {
+        if (m_system_cursor && m_apply_cursor) m_apply_cursor(m_system_cursor(id));
+    };
+    if (const u32 sizing = sizing_cursor(hit); mouse != 0 && sizing != 0) {
+        set_system(sizing);
+        return 1;
+    }
+    const WindowData* win = m_hwnd_mgr.find(hwnd);
+    if (win != nullptr && (win->style & WS::CHILD) != 0 && win->parent != NULL_HWND &&
+        win->parent != HWND_DESKTOP && m_msgsend_mgr != nullptr &&
+        m_msgsend_mgr->send_message(win->parent, WM::SETCURSOR, wParam, lParam) != 0) {
+        return 1;
+    }
+    if (mouse != 0 && hit == static_cast<i32>(HT::CLIENT)) {
+        u32 cursor = 0;
+        const WindowData* named = m_hwnd_mgr.find(static_cast<HWND>(wParam));
+        if (named != nullptr && m_wclass_mgr != nullptr) {
+            if (const WindowClassData* cls = m_wclass_mgr->find_by_atom(named->class_atom)) {
+                // GCLP_HCURSOR: a system class's arrow (the dialog class #32770
+                // among them, dialog_class_cursor_probe) is resolved here; the
+                // raw field is 0 for those classes.
+                cursor = static_cast<u32>(m_wclass_mgr->class_cursor(*cls));
+            }
+        }
+        if (windowing::diag::input_diag()) {
+            std::fprintf(stderr, "[input] DefWindowProc WM_SETCURSOR hwnd=0x%x class cursor=0x%x\n",
+                         static_cast<unsigned>(hwnd), cursor);
+        }
+        if (cursor != 0 && m_apply_cursor) m_apply_cursor(cursor);
         return 0;
     }
-    u32 cursor = 0;
-    if (const WindowData* win = m_hwnd_mgr.find(hwnd); win != nullptr &&
-        m_wclass_mgr != nullptr) {
-        if (const WindowClassData* cls =
-                m_wclass_mgr->find_by_atom(win->class_atom)) {
-            // GCLP_HCURSOR: a system class's arrow (the dialog class #32770
-            // among them, dialog_class_cursor_probe) is resolved here; the
-            // raw field is 0 for those classes.
-            cursor = static_cast<u32>(m_wclass_mgr->class_cursor(*cls));
-        }
+    if (hit == static_cast<i32>(HT::ERROR_VAL) && is_button_down(mouse)) {
+        std::fputc('\a', stderr);  // the warning sound has no host meaning here
     }
-    if (windowing::diag::input_diag()) {
-        std::fprintf(stderr,
-                     "[input] DefWindowProc WM_SETCURSOR hwnd=0x%x class "
-                     "cursor=0x%x\n",
-                     static_cast<unsigned>(hwnd), cursor);
-    }
-    if (cursor != 0 && m_apply_cursor) {
-        m_apply_cursor(cursor);
-    }
-    return 1; // TRUE — handled; stop further processing
+    set_system(kIdcArrow);
+    return 0;
 }
 
 // -----------------------------------------------------------------------------
@@ -366,9 +464,33 @@ u64 DefWindowProcManager::handle_close(HWND hwnd) {
 // handle_nchittest
 // -----------------------------------------------------------------------------
 
-u64 DefWindowProcManager::handle_nchittest(HWND /* hwnd */, u64 /* lParam */) {
-    // Everything is client area for now
-    return HT::CLIENT;
+u64 DefWindowProcManager::handle_nchittest(HWND hwnd, u64 lParam) {
+    // lParam is GET_X_LPARAM / GET_Y_LPARAM: signed screen coordinates.
+    const WindowData* win = m_hwnd_mgr.find(hwnd);
+    if (win == nullptr) return HT::NOWHERE;
+    windowing::Rect screen = win->rect;
+    if (Rect r; m_paint_mgr != nullptr && m_paint_mgr->get_window_rect(hwnd, r)) {
+        screen = {r.left, r.top, r.right, r.bottom};
+    }
+    NcHitWindow w;
+    w.width = screen.width();
+    w.height = screen.height();
+    w.client_left = win->client_offset.x;
+    w.client_top = win->client_offset.y;
+    w.client_right = w.client_left + win->client_rect.width();
+    w.client_bottom = w.client_top + win->client_rect.height();
+    w.style = win->style;
+    w.ex_style = win->ex_style;
+    w.has_menu = win->has_menu;
+    if (m_wclass_mgr != nullptr) {
+        if (const WindowClassData* cls = m_wclass_mgr->find_by_atom(win->class_atom)) {
+            w.has_icon = cls->hicon != 0 || cls->hicon_sm != 0;
+        }
+    }
+    w.has_icon = w.has_icon || win->icon_big != 0 || win->icon_small != 0;
+    const i32 x = static_cast<i16>(lParam & 0xFFFFu);
+    const i32 y = static_cast<i16>((lParam >> 16) & 0xFFFFu);
+    return nc_hit_test(w, NcHitMetrics{}, x - screen.left, y - screen.top);
 }
 
 // -----------------------------------------------------------------------------
@@ -437,6 +559,8 @@ u64 DefWindowProcManager::handle_settext(HWND hwnd, u64 lParam) {
         }
     }
     win->title = std::move(new_title);
+    // Another process's GetWindowText reads the published title.
+    ipc::hwnd_registry_set_title(static_cast<u32>(hwnd), wstring_to_utf8(win->title));
     // Learn (WM_SETTEXT): DefWindowProc sets AND displays the window text.
     // VCL forms set their caption this way, not through SetWindowText.
     if (m_display_text) m_display_text(hwnd, win->title);
@@ -478,7 +602,7 @@ u64 DefWindowProcManager::handle_erasebkgnd(HWND hwnd) {
     if (!cls) return 1;
 
     u32 hbrush = cls->hbr_background;
-    if (hbrush == 0) return 1; // No background brush — don't erase
+    if (hbrush == 0) return 1; // No background brush -- don't erase
 
     // Determine the color. Learn (WNDCLASSEXW): hbrBackground is a brush
     // handle or a system colour value, COLOR_xxx + 1. The colour values come
@@ -489,7 +613,7 @@ u64 DefWindowProcManager::handle_erasebkgnd(HWND hwnd) {
     } else if (m_gdi_mgr->lookup_brush_color(static_cast<Handle>(hbrush), &color)) {
         // A real GDI brush handle
     } else {
-        // Unknown brush — use window background (white)
+        // Unknown brush -- use window background (white)
         color = 0xFFFFFF;
     }
 
@@ -522,39 +646,51 @@ u64 DefWindowProcManager::handle_queryopen() {
 // handle_syscommand
 // -----------------------------------------------------------------------------
 
-u64 DefWindowProcManager::handle_nclbuttondown(HWND hwnd, u64 wParam) {
-    // Learn DefWindowProc: WM_NCLBUTTONDOWN on HTCAPTION begins a modal move.
-    // A guest that paints its own caption reports HTCLIENT for that strip and
-    // drags with the documented `ReleaseCapture(); SendMessage(hwnd,
-    // WM_NCLBUTTONDOWN, HTCAPTION, ...)` idiom, so this is the only path that
-    // moves such a window.
+u64 DefWindowProcManager::send_syscommand(HWND hwnd, u64 command, u64 lParam) {
+    if (m_msgsend_mgr != nullptr) {
+        (void)m_msgsend_mgr->send_message(hwnd, WM::SYSCOMMAND, command, lParam);
+        return 0;
+    }
+    return handle_syscommand(hwnd, command, lParam);
+}
+
+// The move, size and scroll loops run in DefWindowProc's WM_SYSCOMMAND; the
+// caption buttons are tracked here first (nc_command).
+u64 DefWindowProcManager::handle_nclbuttondown(HWND hwnd, u64 wParam, u64 lParam) {
     if (windowing::diag::input_diag()) {
         std::fprintf(stderr,
                      "[input] WM_NCLBUTTONDOWN hwnd=0x%x hit=%llu\n",
                      hwnd, static_cast<unsigned long long>(wParam & 0xFFFF));
     }
     const u64 ht = wParam & 0xFFFF;
-
-    // The eight sizing borders. Learn DefWindowProc begins a modal SIZE loop
-    // here; the host does the equivalent natively. A border hit that falls
-    // through to the HTCAPTION test returns 0, so a window that paints its
-    // own frame and reports these hits cannot be resized.
-    if (HT::is_sizing_border(ht)) {
-        if (m_begin_window_resize) {
-            (void)m_begin_window_resize(hwnd, static_cast<u32>(ht));
-        }
-        return 0;
-    }
-    if (ht != HT::CAPTION) {
-        return 0;
-    }
-    if (m_begin_window_drag) {
-        (void)m_begin_window_drag(hwnd);
-    }
+    if (const u64 command = nc_command::press(ht)) return send_syscommand(hwnd, command, lParam);
+    if (nc_command::button(ht, false) != 0) return track_caption_button(hwnd, ht);
     return 0;
 }
 
-u64 DefWindowProcManager::handle_syscommand(HWND hwnd, u64 wParam) {
+// The button command follows only a release over the same button, judged
+// from the frame geometry (WM_NCHITTEST is not sent; a forced HTCLOSE over
+// the client area tracks but sends nothing).
+u64 DefWindowProcManager::track_caption_button(HWND hwnd, u64 hit) {
+    if (!m_track_nc_button) return 0;
+    const std::optional<windowing::Point> release = m_track_nc_button(hwnd);
+    if (!release) return 0;
+    const u64 point = (static_cast<u64>(static_cast<u16>(release->y)) << 16) |
+                      static_cast<u16>(release->x);
+    const WindowData* win = m_hwnd_mgr.find(hwnd);
+    if (win == nullptr || handle_nchittest(hwnd, point) != hit) return 0;
+    return send_syscommand(hwnd, nc_command::button(hit, (win->style & WS::MAXIMIZE) != 0), point);
+}
+
+u64 DefWindowProcManager::handle_nclbuttondblclk(HWND hwnd, u64 wParam, u64 lParam) {
+    const WindowData* win = m_hwnd_mgr.find(hwnd);
+    if (win == nullptr) return 0;
+    const u64 command =
+        nc_command::double_click(wParam & 0xFFFF, (win->style & WS::MAXIMIZE) != 0);
+    return command != 0 ? send_syscommand(hwnd, command, lParam) : 0;
+}
+
+u64 DefWindowProcManager::handle_syscommand(HWND hwnd, u64 wParam, u64 lParam) {
     u64 cmd = wParam & 0xFFF0; // Mask out menu handle bits
     if (cmd == SC::SIZE) {
         // SC_SIZE carries the edge in the low nibble as 1..8 (WMSZ_LEFT..
@@ -577,6 +713,20 @@ u64 DefWindowProcManager::handle_syscommand(HWND hwnd, u64 wParam) {
         // The keyboard/menu equivalent of the caption drag above.
         if (m_begin_window_drag) {
             (void)m_begin_window_drag(hwnd);
+        }
+        return 0;
+    }
+    if (cmd == SC::VSCROLL || cmd == SC::HSCROLL) {
+        if (m_track_nc_scroll) {
+            m_track_nc_scroll(hwnd, cmd == SC::VSCROLL,
+                {static_cast<i16>(lParam), static_cast<i16>(lParam >> 16)});
+        }
+        return 0;
+    }
+    if (cmd == SC::MOUSEMENU) {
+        static std::atomic<bool> logged{false};
+        if (!logged.exchange(true)) {
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED user32!DefWindowProc: WM_SYSCOMMAND SC_MOUSEMENU (window menu)\n");
         }
         return 0;
     }
@@ -611,14 +761,66 @@ u64 DefWindowProcManager::handle_syscommand(HWND hwnd, u64 wParam) {
 }
 
 // -----------------------------------------------------------------------------
+// WM_SETICON / WM_GETICON (Learn; measured, tools/oracle_probe/
+// button_click_icon_probe.c, tests/oracle_data/button_click_icon_probe{32,64}
+// .expected, x86 = x64): every window, child or top-level, stores an ICON_BIG
+// and an ICON_SMALL handle. WM_SETICON returns the previous handle of that
+// type; WM_GETICON returns ICON_BIG / ICON_SMALL as stored (ICON_SMALL is 0
+// while only a big icon is set) and ICON_SMALL2 the small icon, or a small
+// icon derived from the big one when none is set. Any other type: 0 with
+// ERROR_INVALID_PARAMETER.
+// -----------------------------------------------------------------------------
+
+u64 DefWindowProcManager::handle_seticon(HWND hwnd, u64 wParam, u64 lParam) {
+    constexpr u64 kIconSmall = 0, kIconBig = 1;
+    windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
+    if (win == nullptr) return 0;
+    if (wParam != kIconSmall && wParam != kIconBig) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    u64& slot = wParam == kIconBig ? win->icon_big : win->icon_small;
+    const u64 previous = slot;
+    slot = lParam;
+    return previous;
+}
+
+u64 DefWindowProcManager::handle_geticon(HWND hwnd, u64 wParam) {
+    constexpr u64 kIconSmall = 0, kIconBig = 1, kIconSmall2 = 2;
+    const windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
+    if (win == nullptr) return 0;
+    switch (wParam) {
+    case kIconBig: return win->icon_big;
+    case kIconSmall: return win->icon_small;
+    case kIconSmall2:
+        // Windows hands back a system-made small copy of the big icon
+        // (a different handle); Vitreo hands back the big icon itself,
+        // which draws scaled to the small size the same way.
+        return win->icon_small != 0 ? win->icon_small : win->icon_big;
+    default:
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+}
+
+// -----------------------------------------------------------------------------
 // handle_paint
 // -----------------------------------------------------------------------------
 
 u64 DefWindowProcManager::handle_paint(HWND hwnd) {
-    // Win32 default: call BeginPaint/EndPaint to validate the update region.
-    // This prevents infinite WM_PAINT loops when the app doesn't handle WM_PAINT.
+    // WM_PAINT (Learn): "The DefWindowProc function validates the update
+    // region. The function may also ... send the WM_ERASEBKGND message if the
+    // window background must be erased." That is a BeginPaint/EndPaint pair:
+    // BeginPaint sends WM_ERASEBKGND for an update region marked for erasing
+    // (a dialog's DefDlgProc fills it with the WM_CTLCOLORDLG brush, a plain
+    // window's DefWindowProc with the class brush) and validates the region.
+    // Merely validating left every window that leaves WM_PAINT to the default
+    // with no background at all. EndPaint presents only pixels GDI drew, so a
+    // NULL-brush window (D3D/Metal content) is not overdrawn.
     if (m_paint_mgr) {
-        m_paint_mgr->validate_rect(static_cast<u64>(hwnd), nullptr);
+        PaintStruct ps{};
+        (void)m_paint_mgr->begin_paint(static_cast<u64>(hwnd), ps);
+        (void)m_paint_mgr->end_paint(static_cast<u64>(hwnd), ps);
     }
     return 0;
 }
@@ -647,6 +849,16 @@ static void def_window_proc_thunk(Marshaler& m, DefWindowProcManager& dwp, bool 
     m.set_return(static_cast<u64>(result));
 }
 
+u64 DefWindowProcManager::def_window_proc_as(HWND hwnd, u32 msg, u64 wParam, u64 lParam,
+                                             bool ansi, bool is_64bit) {
+    set_is_64bit(is_64bit);
+    const bool previous = t_dwp_ansi;
+    t_dwp_ansi = ansi;
+    const u64 result = def_window_proc(hwnd, msg, wParam, lParam);
+    t_dwp_ansi = previous;
+    return result;
+}
+
 void impl_DefWindowProcW(Marshaler& m, DefWindowProcManager& dwp) {
     def_window_proc_thunk(m, dwp, false);
 }
@@ -660,7 +872,7 @@ void impl_DefWindowProcA(Marshaler& m, DefWindowProcManager& dwp) {
 
 GuestAddr DefWindowProcManager::dialog_dlgproc_for_def_dlg_proc(HWND hwnd) const {
     const windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
-    if (win == nullptr || win->dlgproc == 0 || win->wndproc == win->dlgproc) return 0;
+    if (win == nullptr || win->dlgproc == 0 || win->wndproc == win->dlgproc || win->dialog_creating) return 0;
     return static_cast<GuestAddr>(win->dlgproc);
 }
 
@@ -765,8 +977,12 @@ u64 DefWindowProcManager::dialog_get_default_id(HWND hwnd) {
         if (styled == 0 && c->class_atom == kAtomButton && (c->style & kButtonTypeMask) == kBsDefPushButton)
             styled = c->ctrl_id;
     }
-    const u32 id = stored_exists ? stored : styled != 0 ? styled : stored;
-    return id == 0 ? 0 : (static_cast<u64>(kDcHasDefId) << 16) | (id & 0xFFFF);
+    // dialog_keyboard_probe R nodef_enter: with neither a DM_SETDEFID id nor
+    // a BS_DEFPUSHBUTTON child the default is IDOK (MAKELONG(IDOK,
+    // DC_HASDEFID)); Learn DM_GETDEFID's "zero" is not what Windows returns.
+    u32 id = stored_exists ? stored : styled != 0 ? styled : stored;
+    if (id == 0) id = 1;  // IDOK
+    return (static_cast<u64>(kDcHasDefId) << 16) | (id & 0xFFFF);
 }
 
 // DM_SETDEFID: the default push button becomes the control with id wParam;
@@ -783,14 +999,22 @@ u64 DefWindowProcManager::dialog_set_default_id(HWND hwnd, u32 id) {
         exists |= c != nullptr && c->ctrl_id == id;
     }
     if (!exists) return 1;
+    // The buttons are restyled with BM_SETSTYLE, which the button's class
+    // procedure (and a subclass) sees and which moves the native default
+    // look along.
+    constexpr u32 kBmSetStyle = 0x00F4;
     for (HWND child : m_hwnd_mgr.enum_children(hwnd)) {
-        windowing::WindowData* c = m_hwnd_mgr.find(child);
+        const windowing::WindowData* c = m_hwnd_mgr.find(child);
         if (c == nullptr || c->class_atom != kAtomButton) continue;
         const u32 type = c->style & kButtonTypeMask;
-        if (c->ctrl_id == id && type == kBsPushButton) {
-            c->style = (c->style & ~kButtonTypeMask) | kBsDefPushButton;
-        } else if (c->ctrl_id != id && type == kBsDefPushButton) {
-            c->style = (c->style & ~kButtonTypeMask) | kBsPushButton;
+        u32 restyle = 0xFFFFFFFFu;
+        if (c->ctrl_id == id && type == kBsPushButton) restyle = kBsDefPushButton;
+        else if (c->ctrl_id != id && type == kBsDefPushButton) restyle = kBsPushButton;
+        if (restyle == 0xFFFFFFFFu) continue;
+        if (m_msgsend_mgr) {
+            (void)m_msgsend_mgr->send_message(child, kBmSetStyle, restyle, 1);
+        } else if (windowing::WindowData* w = m_hwnd_mgr.find(child)) {
+            w->style = (w->style & ~kButtonTypeMask) | restyle;
         }
     }
     return 1;
@@ -812,6 +1036,16 @@ u64 DefWindowProcManager::dialog_procedure(HWND hwnd, u32 msg, u64 wParam, u64 l
         return win != nullptr ? win->msg_result : 0;
     }
     return def_dlg_proc(hwnd, msg, wParam, lParam);
+}
+
+u64 DefWindowProcManager::predefined_dialog_procedure(HWND hwnd, u32 msg, u64 wParam, u64 lParam,
+                                                      GuestAddr dlgproc) {
+    const windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
+    const bool previous = t_dwp_ansi;
+    t_dwp_ansi = win != nullptr && !win->unicode;
+    const u64 result = dialog_procedure(hwnd, msg, wParam, lParam, dlgproc);
+    t_dwp_ansi = previous;
+    return result;
 }
 
 // The default processing of the predefined dialog procedure for a message
@@ -836,6 +1070,18 @@ u64 DefWindowProcManager::def_dlg_proc(HWND hwnd, u32 msg, u64 wParam,
         return dialog_erase_background(hwnd, wParam);
     case WM::CLOSE:
         return dialog_close(hwnd);
+    case 0x0028:  // WM_NEXTDLGCTL
+        return m_dialog_mgr ? m_dialog_mgr->next_dlg_ctl(hwnd, wParam, lParam) : 0;
+    case WM::SETFOCUS:
+        // Learn: the saved control, else the first tab stop (the first
+        // control without one); a dialog without controls keeps the focus.
+        if (m_dialog_activate) m_dialog_activate(hwnd, true);
+        if (m_dialog_mgr) m_dialog_mgr->focus_dialog_on_setfocus(hwnd);
+        return 0;
+    case 0x0018:  // WM_SHOWWINDOW
+        // Learn: saves the focus control when the dialog is being hidden.
+        if (wParam == 0 && m_dialog_activate) m_dialog_activate(hwnd, false);
+        return def_window_proc(hwnd, msg, wParam, lParam);
     case kDmGetDefId:
         return dialog_get_default_id(hwnd);
     case kDmSetDefId:
@@ -888,29 +1134,21 @@ void impl_DefDlgProcA(Marshaler& m, DefWindowProcManager& dwp) {
 // Export Registration
 // =============================================================================
 
+namespace {
+
+constexpr ExportRow<DefWindowProcManager> kDefWindowProcExports[] = {
+    row<DefWindowProcManager, impl_DefWindowProcW>("DefWindowProcW", 1, 16),
+    row<DefWindowProcManager, impl_DefWindowProcA>("DefWindowProcA", 2, 16),
+    row<DefWindowProcManager, impl_DefDlgProcW>("DefDlgProcW", 0, 16),
+    row<DefWindowProcManager, impl_DefDlgProcA>("DefDlgProcA", 0, 16),
+};
+
+} // namespace
+
 DllExports make_def_window_proc_exports(DefWindowProcManager& dwp) {
     DllExports exports;
-    exports.entries.push_back(ExportEntry{
-        "DefWindowProcW", 1,
-        [&dwp](Marshaler& m) { impl_DefWindowProcW(m, dwp); },
-        16
-    });
-    exports.entries.push_back(ExportEntry{
-        "DefWindowProcA", 2,
-        [&dwp](Marshaler& m) { impl_DefWindowProcA(m, dwp); },
-        16
-    });
-    exports.entries.push_back(ExportEntry{
-        "DefDlgProcW", 0,
-        [&dwp](Marshaler& m) { impl_DefDlgProcW(m, dwp); },
-        16
-    });
-    exports.entries.push_back(ExportEntry{
-        "DefDlgProcA", 0,
-        [&dwp](Marshaler& m) { impl_DefDlgProcA(m, dwp); },
-        16
-    });
+    append_rows(exports, kDefWindowProcExports, dwp);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

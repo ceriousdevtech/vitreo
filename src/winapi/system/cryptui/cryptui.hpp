@@ -12,8 +12,8 @@
 
 #include "winapi/core/thunk_registry.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline cryptui {
 
 DllExports create_cryptui_thunks();
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::cryptui

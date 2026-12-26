@@ -2,17 +2,147 @@
 /// @brief Virtual Filesystem implementation
 
 #include "vfs.hpp"
+#include "vitreo/case_fold.hpp"
 #include "capsule/vfs/path_encoding.hpp"
 #include "capsule/vfs/win32_full_path.hpp"
 #include "capsule/vfs/win32_namespace_path.hpp"
 
+#include <CommonCrypto/CommonDigest.h>
+#include <sys/attr.h>
+#include <sys/mount.h>
+#include <uuid/uuid.h>
+
 #include <algorithm>
+#include <array>
+#include <climits>
+#include <cstdlib>
+#include <cstring>
 #include <cctype>
 #include <limits>
 #include <mutex>
 #include <unordered_set>
 
 namespace vitreo::capsule {
+
+namespace {
+
+/// Vitreo's own RFC 4122 name-space UUID for volume names.
+constexpr std::array<u8, 16> kVolumeNamespace = {
+    0x23, 0x80, 0x25, 0x5b, 0xc3, 0x0e, 0x4d, 0x3c,
+    0xac, 0xea, 0x2c, 0x65, 0xbb, 0x11, 0x35, 0xb8};
+
+constexpr std::string_view kGuidPrefix = "\\\\?\\Volume";
+constexpr usize kGuidChars = 38;  // "{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}"
+
+/// The host volume holding @p host_path: its UUID when the filesystem has
+/// one (getattrlist ATTR_VOL_UUID on the mount point), else its mount point.
+std::string host_volume_identity(const std::string& host_path) {
+    struct statfs fs {};
+    if (::statfs(host_path.c_str(), &fs) != 0) return {};
+    struct attrlist request {};
+    request.bitmapcount = ATTR_BIT_MAP_COUNT;
+    request.volattr = ATTR_VOL_INFO | ATTR_VOL_UUID;
+    struct [[gnu::packed]] {
+        u32 length;
+        uuid_t uuid;
+    } reply{};
+    if (::getattrlist(fs.f_mntonname, &request, &reply, sizeof(reply), 0) == 0) {
+        static constexpr uuid_t kNull = {};
+        if (std::memcmp(reply.uuid, kNull, sizeof(uuid_t)) != 0) {
+            return "uuid:" + std::string(reinterpret_cast<const char*>(reply.uuid), sizeof(uuid_t));
+        }
+    }
+    return std::string("mnt:") + fs.f_mntonname;
+}
+
+/// The name the drive's UUID is derived from: the letter, then for a
+/// host-backed drive the host volume and its canonical root directory.
+std::string volume_name_seed(IFileSystem& fs, char letter) {
+    std::string seed(1, letter);
+    auto host = fs.resolve_host_path("");
+    if (host.is_err()) return seed;
+    std::string root = host.value();
+    if (char real[PATH_MAX]; ::realpath(root.c_str(), real) != nullptr) root = real;
+    seed.push_back('\0');
+    seed += host_volume_identity(root);
+    seed.push_back('\0');
+    seed += root;
+    return seed;
+}
+
+/// RFC 4122 section 4.3: SHA-1 of the name space then the name, version 5,
+/// variant 10x.
+std::string name_based_guid(std::string_view name) {
+    CC_SHA1_CTX ctx;
+    CC_SHA1_Init(&ctx);
+    CC_SHA1_Update(&ctx, kVolumeNamespace.data(), static_cast<CC_LONG>(kVolumeNamespace.size()));
+    CC_SHA1_Update(&ctx, name.data(), static_cast<CC_LONG>(name.size()));
+    unsigned char digest[CC_SHA1_DIGEST_LENGTH];
+    CC_SHA1_Final(digest, &ctx);
+    std::array<u8, 16> bytes{};
+    std::memcpy(bytes.data(), digest, bytes.size());
+    bytes[6] = static_cast<u8>((bytes[6] & 0x0F) | 0x50);
+    bytes[8] = static_cast<u8>((bytes[8] & 0x3F) | 0x80);
+    char text[37];
+    uuid_unparse_lower(bytes.data(), text);
+    return std::string("{") + text + "}";
+}
+
+bool well_formed_guid(std::string_view guid) {
+    if (guid.size() != kGuidChars || guid.front() != '{' || guid.back() != '}') return false;
+    for (usize i = 1; i + 1 < guid.size(); ++i) {
+        const usize at = i - 1;
+        const bool dash = at == 8 || at == 13 || at == 18 || at == 23;
+        if (dash ? guid[i] != '-' : !std::isxdigit(static_cast<unsigned char>(guid[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+std::optional<VolumeGuidPrefix> split_volume_guid_path(std::string_view path) {
+    if (!path.starts_with(kGuidPrefix.substr(0, 4)) && !path.starts_with(R"(\??\)")) return std::nullopt;
+    if (path.size() < kGuidPrefix.size() + kGuidChars ||
+        !ascii_iequals(path.substr(4, kGuidPrefix.size() - 4), "Volume")) {
+        return std::nullopt;
+    }
+    const auto guid = path.substr(kGuidPrefix.size(), kGuidChars);
+    if (!well_formed_guid(guid)) return std::nullopt;
+    return VolumeGuidPrefix{guid, path.substr(kGuidPrefix.size() + kGuidChars)};
+}
+
+std::optional<std::string> Vfs::volume_guid_path(char letter) const {
+    std::lock_guard lock(mutex_);
+    letter = ascii_upper(letter);
+    const auto it = drives_.find(letter);
+    if (it == drives_.end()) return std::nullopt;
+    return std::string(kGuidPrefix) + name_based_guid(volume_name_seed(*it->second, letter)) + "\\";
+}
+
+std::optional<char> Vfs::volume_guid_drive_locked(std::string_view guid) const {
+    for (const auto& [letter, fs] : drives_) {
+        if (ascii_iequals(name_based_guid(volume_name_seed(*fs, letter)), guid)) return letter;
+    }
+    return std::nullopt;
+}
+
+std::optional<char> Vfs::volume_guid_drive(std::string_view guid) const {
+    std::lock_guard lock(mutex_);
+    return volume_guid_drive_locked(guid);
+}
+
+Result<std::optional<std::string>, VfsError> Vfs::volume_path_locked(std::string_view path) const {
+    using ResultType = Result<std::optional<std::string>, VfsError>;
+    const auto parsed = split_volume_guid_path(path);
+    if (!parsed) return ResultType::ok(std::nullopt);
+    if (parsed->rest.empty()) return ResultType::err(VfsError::FileNotFound);
+    if (parsed->rest.front() != '\\') return ResultType::err(VfsError::InvalidPath);
+    const auto drive = volume_guid_drive_locked(parsed->guid);
+    if (!drive) return ResultType::err(VfsError::PathNotFound);
+    return ResultType::ok(std::string(kGuidPrefix.substr(0, 4)) + *drive + ":" + std::string(parsed->rest));
+}
 
 // =============================================================================
 // Path Utilities Implementation
@@ -55,7 +185,7 @@ ParsedPath parse_windows_path(std::string_view path) noexcept {
             result.is_absolute = true;
             pos++;
         } else {
-            // C:foo — drive-relative path (not absolute)
+            // C:foo -- drive-relative path (not absolute)
             result.is_absolute = false;
         }
     } else if (!path.empty() && (path[0] == '\\' || path[0] == '/')) {
@@ -158,6 +288,17 @@ void Vfs::publish_generated_locked(
 
 void Vfs::set_generated_file_source(GeneratedFileSource source,
                                     GeneratedListing listing) {
+    GeneratedFileLookup lookup;
+    if (source) {
+        lookup = [source = std::move(source)](std::string_view path, std::string&) {
+            return source(path);
+        };
+    }
+    set_generated_file_lookup(std::move(lookup), std::move(listing));
+}
+
+void Vfs::set_generated_file_lookup(GeneratedFileLookup source,
+                                    GeneratedListing listing) {
     std::lock_guard<std::mutex> lock(mutex_);
     generated_source_ = std::move(source);
     generated_listing_ = std::move(listing);
@@ -178,6 +319,9 @@ bool Vfs::is_generated_file(std::string_view path) {
 
 std::shared_ptr<const std::vector<u8>> Vfs::generated_file_locked(
     std::string_view path) {
+    const auto volume_path = volume_path_locked(path);
+    if (!volume_path) return {};
+    if (volume_path.value()) path = *volume_path.value();
     if (const auto it = generated_files_.find(generated_path_key(path));
         it != generated_files_.end()) {
         return it->second;
@@ -186,26 +330,32 @@ std::shared_ptr<const std::vector<u8>> Vfs::generated_file_locked(
     const auto parsed = parse_windows_path(path);
     if (!parsed.drive_letter || parsed.relative_path.empty()) return nullptr;
     std::string spelled = generated_spelling(path);
-    auto bytes = generated_source_(spelled);
+    std::string listed_leaf;
+    auto bytes = generated_source_(spelled, listed_leaf);
     if (!bytes) return nullptr;
     // The file's name is the spelling its directory lists, whatever case the
     // caller used (FindFirstFile and GetFinalPathNameByHandle report it).
     if (const auto sep = spelled.rfind('\\');
         generated_listing_ && sep != std::string::npos) {
-        const std::string leaf = spelled.substr(sep + 1);
-        for (const auto& [name, size] :
-             generated_listing_(std::string_view(spelled).substr(0, sep))) {
-            (void)size;
-            if (name.size() == leaf.size() &&
-                std::equal(name.begin(), name.end(), leaf.begin(),
-                           [](char a, char b) {
-                               return std::tolower(static_cast<unsigned char>(a)) ==
-                                      std::tolower(static_cast<unsigned char>(b));
-                           })) {
-                spelled.replace(sep + 1, std::string::npos, name);
-                break;
+        const auto leaf = std::string_view(spelled).substr(sep + 1);
+        const auto matches = [leaf](std::string_view name) {
+            return name.size() == leaf.size() &&
+                   std::equal(name.begin(), name.end(), leaf.begin(),
+                              [](unsigned char a, unsigned char b) {
+                                  return std::tolower(a) == std::tolower(b);
+                              });
+        };
+        if (!matches(listed_leaf)) {
+            listed_leaf.clear();
+            for (const auto& entry :
+                 generated_listing_(std::string_view(spelled).substr(0, sep))) {
+                if (matches(entry.first)) {
+                    listed_leaf = entry.first;
+                    break;
+                }
             }
         }
+        if (!listed_leaf.empty()) spelled.replace(sep + 1, std::string::npos, listed_leaf);
     }
     // @p spelled already names the file the view reaches (Sysnative's is
     // System32's): key it as it is, not viewed a second time.
@@ -401,7 +551,13 @@ Result<std::pair<IFileSystem*, std::string>, VfsError> Vfs::resolve_path(std::st
             VfsError::PathNotFound);
     }
 
-    const auto ns = win32_namespace_path(utf8_path);
+    auto volume_path = volume_path_locked(utf8_path);
+    if (volume_path.is_err()) {
+        return Result<std::pair<IFileSystem*, std::string>, VfsError>::err(volume_path.error());
+    }
+    const std::string_view lookup_path = volume_path.value()
+        ? std::string_view(*volume_path.value()) : std::string_view(utf8_path);
+    const auto ns = win32_namespace_path(lookup_path);
     using Kind = Win32NamespacePath::Kind;
     if (ns.kind == Kind::Network || ns.kind == Kind::OtherDevice)
         return Result<std::pair<IFileSystem*, std::string>, VfsError>::err(VfsError::NotSupported);
@@ -446,7 +602,7 @@ Result<std::pair<IFileSystem*, std::string>, VfsError> Vfs::resolve_path(std::st
     }
 
     // Learn (Naming Files) + X3: Win32 paths are normalized lexically before
-    // lookup — `C:\a\missing\..\b.txt` names `C:\a\b.txt`, `C:\..\x` stays
+    // lookup -- `C:\a\missing\..\b.txt` names `C:\a\b.txt`, `C:\..\x` stays
     // under the drive root, trailing dots/spaces on the last component are
     // stripped (files_ns_probe gfp_* / CreateFile open of the same shapes).
     const auto full = win32_full_path(utf8_path, cwd_);
@@ -555,7 +711,10 @@ Result<FileHandle, VfsError> Vfs::open(
             --next_generated_handle_;
         }
         const FileHandle handle = next_generated_handle_--;
-        const auto name = generated_names_.find(generated_path_key(path));
+        const auto volume_path = volume_path_locked(path);
+        const std::string_view generated_path = volume_path && volume_path.value()
+            ? std::string_view(*volume_path.value()) : path;
+        const auto name = generated_names_.find(generated_path_key(generated_path));
         generated_handles_.emplace(
             handle, GeneratedOpenFile{std::move(generated), 0,
                                       name != generated_names_.end()
@@ -565,9 +724,19 @@ Result<FileHandle, VfsError> Vfs::open(
     
     FileHandle handle = open_result.value();
     
-    // Parse path again to get drive letter for handle mapping
-    auto parsed = parse_windows_path(path);
+    // The resolved mount owns the handle even when the input had no drive
+    // letter (a volume GUID or a relative path from another drive).
+    const auto parsed = parse_windows_path(path);
     char drive = parsed.drive_letter ? parsed.drive_letter : default_drive_;
+    const auto preferred = drives_.find(drive);
+    if (preferred == drives_.end() || preferred->second.get() != fs) {
+        for (const auto& [letter, mount] : drives_) {
+            if (mount.get() == fs) {
+                drive = letter;
+                break;
+            }
+        }
+    }
     handle_to_drive_[handle] = drive;
     
     return Result<FileHandle, VfsError>::ok(handle);
@@ -627,8 +796,16 @@ Result<FileHandle, VfsError> Vfs::adopt_native_fd(
     return adopted;
 }
 
+std::shared_ptr<IFileSystem> Vfs::host_mount_locked(FileHandle handle) const {
+    const auto route = handle_to_drive_.find(handle);
+    if (route == handle_to_drive_.end()) return nullptr;
+    const auto drive = drives_.find(route->second);
+    if (drive == drives_.end() || drive->second->as_host_filesystem() == nullptr) return nullptr;
+    return drive->second;
+}
+
 Result<usize, VfsError> Vfs::read(FileHandle handle, std::span<u8> buffer) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::unique_lock<std::mutex> lock(mutex_);
     if (auto it = generated_handles_.find(handle);
         it != generated_handles_.end()) {
         const u64 remaining = it->second.bytes->size() -
@@ -641,12 +818,58 @@ Result<usize, VfsError> Vfs::read(FileHandle handle, std::span<u8> buffer) {
         }
         return Result<usize, VfsError>::ok(count);
     }
+    if (const auto mount = host_mount_locked(handle)) {
+        lock.unlock();
+        return mount->read(handle, buffer);
+    }
     auto fs_result = get_fs_for_handle(handle);
     if (fs_result.is_err()) {
         return Result<usize, VfsError>::err(fs_result.error());
     }
     
     return fs_result.value()->read(handle, buffer);
+}
+
+Result<usize, VfsError> IFileSystem::read_at(FileHandle handle, u64 offset,
+                                             std::span<u8> buffer, bool move_pointer) {
+    if (offset > static_cast<u64>(std::numeric_limits<i64>::max())) {
+        return Result<usize, VfsError>::err(VfsError::InvalidArgument);
+    }
+    const auto before = seek(handle, 0, SeekOrigin::Current);
+    if (before.is_err()) return Result<usize, VfsError>::err(before.error());
+    if (const auto at = seek(handle, static_cast<i64>(offset), SeekOrigin::Begin); at.is_err()) {
+        return Result<usize, VfsError>::err(at.error());
+    }
+    auto result = read(handle, buffer);
+    if (!move_pointer || result.is_err() || (result.value() == 0 && !buffer.empty())) {
+        (void)seek(handle, static_cast<i64>(before.value()), SeekOrigin::Begin);
+    }
+    return result;
+}
+
+Result<usize, VfsError> Vfs::read_at(FileHandle handle, u64 offset,
+                                     std::span<u8> buffer, bool move_pointer) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (auto it = generated_handles_.find(handle);
+        it != generated_handles_.end()) {
+        const auto& bytes = *it->second.bytes;
+        const u64 start = std::min<u64>(offset, bytes.size());
+        const usize count = std::min<u64>(bytes.size() - start, buffer.size());
+        std::copy_n(bytes.data() + start, count, buffer.data());
+        if (move_pointer && (count != 0 || buffer.empty())) {
+            it->second.position = offset + count;
+        }
+        return Result<usize, VfsError>::ok(count);
+    }
+    if (const auto mount = host_mount_locked(handle)) {
+        lock.unlock();
+        return mount->read_at(handle, offset, buffer, move_pointer);
+    }
+    auto fs_result = get_fs_for_handle(handle);
+    if (fs_result.is_err()) {
+        return Result<usize, VfsError>::err(fs_result.error());
+    }
+    return fs_result.value()->read_at(handle, offset, buffer, move_pointer);
 }
 
 Result<usize, VfsError> Vfs::write(FileHandle handle, std::span<const u8> data) {
@@ -711,16 +934,26 @@ Result<void, VfsError> Vfs::truncate(FileHandle handle, u64 new_size) {
 }
 
 Result<void, VfsError> Vfs::flush(FileHandle handle) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (generated_handles_.contains(handle)) {
-        return Result<void, VfsError>::ok();
+    std::shared_ptr<IFileSystem> mount;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (generated_handles_.contains(handle)) {
+            return Result<void, VfsError>::ok();
+        }
+        const auto route = handle_to_drive_.find(handle);
+        if (route == handle_to_drive_.end()) {
+            return Result<void, VfsError>::err(VfsError::InvalidHandle);
+        }
+        const auto drive = drives_.find(route->second);
+        if (drive == drives_.end()) {
+            return Result<void, VfsError>::err(VfsError::DriveNotMounted);
+        }
+        mount = drive->second;
     }
-    auto fs_result = get_fs_for_handle(handle);
-    if (fs_result.is_err()) {
-        return Result<void, VfsError>::err(fs_result.error());
-    }
-    
-    return fs_result.value()->flush(handle);
+
+    // Keep the original mount alive while the backend synchronizes this
+    // handle and waits for durability. Other files can use the router.
+    return mount->flush(handle);
 }
 
 Result<void, VfsError> Vfs::set_file_times(
@@ -894,16 +1127,9 @@ Result<std::vector<DirectoryEntry>, VfsError> Vfs::list_dir(std::string_view pat
     lock.lock();
     auto entries = std::move(listed.value());
     std::unordered_set<std::string> seen;
-    const auto lower = [](std::string_view name) {
-        std::string out(name);
-        for (char& c : out) {
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        }
-        return out;
-    };
-    for (const auto& entry : entries) seen.insert(lower(entry.name));
+    for (const auto& entry : entries) seen.insert(ascii_to_lower(entry.name));
     const auto add = [&](std::string_view name, u64 size) {
-        if (name.empty() || !seen.insert(lower(name)).second) return;
+        if (name.empty() || !seen.insert(ascii_to_lower(name)).second) return;
         entries.push_back(DirectoryEntry{std::string(name),
                                          generated_file_info(size)});
     };
@@ -1001,6 +1227,23 @@ Result<void, VfsError> Vfs::rename(std::string_view old_path, std::string_view n
 
     std::lock_guard<std::mutex> lock(mutex_);
 
+    if (split_volume_guid_path(old_utf8) || split_volume_guid_path(new_utf8)) {
+        const auto from = resolve_path(old_utf8);
+        if (!from) return Result<void, VfsError>::err(from.error());
+        const auto to = resolve_path(new_utf8);
+        if (!to) return Result<void, VfsError>::err(to.error());
+        const auto& [source, old_relative] = from.value();
+        const auto& [destination, new_relative] = to.value();
+        if (source != destination) {
+            return Result<void, VfsError>::err(VfsError::NotSameDevice);
+        }
+        if ((!source->stat(old_relative) && generated_file_locked(old_utf8)) ||
+            (!destination->stat(new_relative) && generated_file_locked(new_utf8))) {
+            return Result<void, VfsError>::err(VfsError::AccessDenied);
+        }
+        return source->rename(old_relative, new_relative);
+    }
+
     // Learn (Naming Files) + X5: relative / drive-relative names resolve
     // against the process CWD (files_ns_probe MoveFileW_relative /
     // MoveFileW_drive_relative). win32_full_path matches GetFullPathNameW.
@@ -1079,26 +1322,29 @@ Result<void, VfsError> Vfs::create_hard_link(
     std::string_view new_path,
     std::string_view existing_path
 ) {
-    const std::string new_utf8 = guest_path_to_host_utf8(new_path);
-    const std::string existing_utf8 = guest_path_to_host_utf8(existing_path);
-    auto new_parsed = parse_windows_path(new_utf8);
-    auto existing_parsed = parse_windows_path(existing_utf8);
-
+    // Both names are Win32 paths: relative and drive-relative names resolve
+    // against the process current directory like every other file name
+    // (Learn "Naming Files"; mklink_cmd: `mklink /h hard.txt t.txt` after CD).
     std::lock_guard<std::mutex> lock(mutex_);
-    const char new_drive = new_parsed.drive_letter
-        ? new_parsed.drive_letter : default_drive_;
-    const char existing_drive = existing_parsed.drive_letter
-        ? existing_parsed.drive_letter : default_drive_;
-    if (new_drive != existing_drive) {
+    const auto existing = resolve_path(existing_path);
+    if (!existing) return Result<void, VfsError>::err(existing.error());
+    const auto created = resolve_path(new_path);
+    if (!created) return Result<void, VfsError>::err(created.error());
+    const auto& [existing_fs, existing_relative] = existing.value();
+    const auto& [new_fs, new_relative] = created.value();
+    if (existing_fs != new_fs) {
         return Result<void, VfsError>::err(VfsError::NotSameDevice);
     }
-
-    auto it = drives_.find(new_drive);
-    if (it == drives_.end()) {
-        return Result<void, VfsError>::err(VfsError::DriveNotMounted);
+    auto linked = new_fs->create_hard_link(new_relative, existing_relative);
+    // The host reports a missing directory of the new name as a missing
+    // file; Windows says ERROR_PATH_NOT_FOUND (link_relative_probe
+    // hard_missing_dir), and ERROR_FILE_NOT_FOUND only for a missing
+    // existing file (hard_missing).
+    if (linked.is_err() && linked.error() == VfsError::FileNotFound &&
+        existing_fs->stat(existing_relative).is_ok()) {
+        return Result<void, VfsError>::err(VfsError::PathNotFound);
     }
-    return it->second->create_hard_link(
-        new_parsed.relative_path, existing_parsed.relative_path);
+    return linked;
 }
 
 } // namespace vitreo::capsule

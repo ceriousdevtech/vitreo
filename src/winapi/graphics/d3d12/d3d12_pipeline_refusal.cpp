@@ -8,6 +8,7 @@
 /// shader blobs. Diagnostic only: nothing here changes a result.
 
 #include "winapi/graphics/d3d12/d3d12_internal.hpp"
+#include "winapi/graphics/d3d12/d3d12_switches.hpp"
 #include "graphics/shaders/dxil_container.hpp"
 #include "core/memory/guest_memory.hpp"
 
@@ -19,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 namespace {
 
@@ -61,13 +62,13 @@ std::string hex64(u64 value) {
 
 const char* refused_pipeline_dump_dir() {
     // Read at each refusal (they are rare), not cached at the first.
-    const char* value = std::getenv("VITREO_D3D12_DUMP_REFUSED");
+    const char* value = switches::d3d12::d3d12_dump_refused.read_now();
     return value != nullptr && value[0] != '\0' ? value : nullptr;
 }
 
 const char* created_pipeline_dump_dir() {
     // Read at each creation: a getenv is nothing beside a pipeline build.
-    const char* value = std::getenv("VITREO_D3D12_DUMP_PSOS");
+    const char* value = switches::d3d12::d3d12_dump_psos.read_now();
     if (value != nullptr && value[0] != '\0') return value;
     // A store-launched guest does not reliably inherit the environment: the
     // marker file /tmp/vitreo-d3d12-dump-psos (read once) names the
@@ -225,7 +226,7 @@ void Frontend::PipelineRefusalScope::dump(u32 hr, const std::string& reasons,
     put(".mem.bin", mem);
     put(".rootsig-" + hex64(fnv1a(root_blob.data(), root_blob.size())) + ".bin", root_blob);
     for (const Blob& blob : blobs) {
-        const bool dxil = graphics::dxil_container_present(blob.bytes.data(), blob.bytes.size());
+        const bool dxil = ::vitreo::graphics::dxil_container_present(blob.bytes.data(), blob.bytes.size());
         put(std::string(".") + blob.stage + "-" +
                 hex64(fnv1a(blob.bytes.data(), blob.bytes.size())) +
                 (dxil ? ".dxil" : ".dxbc"),

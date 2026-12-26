@@ -5,8 +5,8 @@
 
 #include "ws2_32.hpp"
 #include "winapi/networking/ws2_32/ws2_32_internal.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -16,7 +16,7 @@
 #include <span>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ws2_32 {
 
 u32 Ws2Manager::wait_for_multiple_events(
     std::span<const Handle> handles, bool wait_all, u32 milliseconds,
@@ -77,7 +77,7 @@ u32 Ws2Manager::wait_for_multiple_events(
             wait_slice, apc_ev);
         if (apc_ev != 0 &&
             result == WAIT_OBJECT_0 + static_cast<u32>(handles.size())) {
-            // Woken by APC queue — drain and report IO_COMPLETION.
+            // Woken by APC queue -- drain and report IO_COMPLETION.
             if (m_sync_manager->try_drain_alertable_apcs()) {
                 return WAIT_IO_COMPLETION;
             }
@@ -101,4 +101,4 @@ u32 Ws2Manager::wait_for_multiple_events(
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ws2_32

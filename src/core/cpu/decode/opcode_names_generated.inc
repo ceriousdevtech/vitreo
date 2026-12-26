@@ -5,7 +5,7 @@
 // exists, so a diagnostic never prints "?" for an instruction that has a name
 // in the source. See the generator's docstring for why that mattered.
 //
-// 1365 entries. Regenerate with tools/gen_opcode_names.py; the
+// 1370 entries. Regenerate with tools/gen_opcode_names.py; the
 // `Decoder.EveryOpcodeHasAName` test fails if this drifts.
 
 static constexpr const char* kOpcodeIdentifiers[] = {
@@ -1186,6 +1186,11 @@ static constexpr const char* kOpcodeIdentifiers[] = {
     "XRSTOR_M",
     "XSAVEOPT_M",
     "XGETBV",
+    "SGDT_M",
+    "SIDT_M",
+    "SMSW_RM",
+    "SLDT_RM",
+    "STR_RM",
     "VZEROUPPER",
     "VZEROALL",
     "ADCX_R32_RM32",

@@ -12,7 +12,7 @@
 
 #pragma once
 
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/core/handle_type.hpp"
 
 #include <cstddef>
 #include <string_view>

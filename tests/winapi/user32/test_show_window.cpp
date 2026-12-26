@@ -12,7 +12,7 @@
 #include <windowing/cocoa/cocoa_bridge.hpp>
 #include <windowing/messages/message_queue.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <ipc/hwnd_registry.hpp>
@@ -28,16 +28,10 @@ using namespace vitreo::windowing;
 class FakeControlCursorHost final : public ControlHost, public CursorHost {
 public:
     void set_mouse_capture(HWND) override {}
-    void track_mouse_event(HWND, bool, bool, u32) override {}
-    void cancel_mouse_tracking(HWND, bool, bool) override {}
     void show_tooltip(HWND, const std::wstring&, i32, i32) override {}
     void hide_tooltip(HWND) override {}
     void measure_tooltip(const std::wstring&, i32, i32& w, i32& h) const override {
         w = 0; h = 0;
-    }
-    void query_mouse_tracking(HWND, bool& leave, bool& hover,
-                              u32& hover_ms) const override {
-        leave = false; hover = false; hover_ms = 0;
     }
     bool set_control_text(HWND hwnd, const std::wstring& text) override {
         control_text_hwnd = hwnd;
@@ -74,8 +68,10 @@ public:
     bool activate_window(HWND) override { return false; }
     void pump_events(MessageQueue&) override {}
     void wait_events(MessageQueue&, u32) override {}
+    bool wait_events(MessageQueue&, u32, std::function<bool()>) override {
+        return false;
+    }
     bool pop_tree_notify(TreeNotify&) override { return false; }
-    i32 tab_get_item_count(HWND) const override { return -1; }
     void get_native_cursor_pos(i32& x, i32& y) const override {
         x = cursor_x;
         y = cursor_y;
@@ -135,6 +131,15 @@ protected:
 
     ShowWindowManager make_sm() {
         return ShowWindowManager(hwnd_mgr, bridge, queue);
+    }
+
+    /// SetWindowPlacement's rcNormalPosition is in workspace coordinates for
+    /// a top-level window without WS_EX_TOOLWINDOW (Learn, WINDOWPLACEMENT
+    /// Remarks); the window's own rectangles are screen coordinates. The
+    /// difference is the primary work area's inset (the Mac menu bar).
+    windowing::Point workspace_inset() {
+        const auto monitor = bridge.get_primary_monitor_info();
+        return {monitor.work_left - monitor.left, monitor.work_top - monitor.top};
     }
 };
 
@@ -227,24 +232,25 @@ TEST_F(ShowWindowManagerTest, WindowPlacementRetainsNormalGeometryWhileIconic) {
 
     const WindowData* win = hwnd_mgr.find(test_hwnd);
     ASSERT_NE(win, nullptr);
+    const windowing::Point inset = workspace_inset();
     EXPECT_TRUE(win->minimized);
     EXPECT_TRUE(win->restore_to_maximized);
     EXPECT_EQ(win->minimized_position.x, 7);
     EXPECT_EQ(win->maximized_position.y, 10);
-    EXPECT_EQ(win->normal_rect.left, 40);
-    EXPECT_EQ(win->normal_rect.bottom, 650);
+    EXPECT_EQ(win->normal_rect.left, 40 + inset.x);
+    EXPECT_EQ(win->normal_rect.bottom, 650 + inset.y);
 
     sm.show_window(test_hwnd, SW::RESTORE);
     EXPECT_TRUE(win->maximized);
     EXPECT_FALSE(win->minimized);
-    EXPECT_EQ(win->normal_rect.left, 40);
-    EXPECT_EQ(win->normal_rect.bottom, 650);
+    EXPECT_EQ(win->normal_rect.left, 40 + inset.x);
+    EXPECT_EQ(win->normal_rect.bottom, 650 + inset.y);
 }
 
 TEST_F(ShowWindowManagerTest,
        SetWindowPlacementAppliesNormalRectToZeroSizedWindow) {
     // Learn: CreateWindow(..., 0,0,0,0) then SetWindowPlacement(SW_SHOWNORMAL)
-    // must restamp the live frame — ShowWindow alone leaves a "normal" window
+    // must restamp the live frame -- ShowWindow alone leaves a "normal" window
     // at its current (zero) size.
     WindowData* win = hwnd_mgr.find(test_hwnd);
     ASSERT_NE(win, nullptr);
@@ -260,11 +266,12 @@ TEST_F(ShowWindowManagerTest,
         test_hwnd, 0, SW::SHOWNORMAL,
         windowing::Point{-1, -1}, windowing::Point{-1, -1}, normal));
 
+    const windowing::Point inset = workspace_inset();
     EXPECT_TRUE(win->visible);
-    EXPECT_EQ(win->rect.left, 80);
-    EXPECT_EQ(win->rect.top, 60);
-    EXPECT_EQ(win->rect.right, 1104);
-    EXPECT_EQ(win->rect.bottom, 780);
+    EXPECT_EQ(win->rect.left, 80 + inset.x);
+    EXPECT_EQ(win->rect.top, 60 + inset.y);
+    EXPECT_EQ(win->rect.right, 1104 + inset.x);
+    EXPECT_EQ(win->rect.bottom, 780 + inset.y);
     EXPECT_EQ(win->client_rect.width(), 1024);
     EXPECT_EQ(win->client_rect.height(), 720);
     EXPECT_EQ(win->normal_rect.width(), 1024);
@@ -495,6 +502,52 @@ TEST_F(ShowWindowManagerTest, IsWindowVisibleUsesRegistryForForeignHwnd) {
     fs::remove_all(root, ec);
 }
 
+// A launcher whose helper process creates the main window without
+// WS_VISIBLE: the launcher polls IsWindowVisible on it and calls
+// ShowWindow(SW_SHOW) only when it reads FALSE (and SW_HIDE while it reads
+// TRUE during sign-in). A peer must read the owner's hidden state from
+// creation on, with no SetWindowPos/SetWindowLong having published it, and
+// keep reading FALSE after a SW_HIDE of the already hidden window.
+TEST_F(ShowWindowManagerTest, PeerReadsHiddenStateOfWindowCreatedHidden) {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() /
+        ("vitreo-peerhidden-" + std::to_string(::getpid()));
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    ASSERT_EQ(::setenv("VITREO_IPC_SCOPE", root.c_str(), 1), 0);
+
+    // The owner process's model, wired the way RuntimeContext wires it.
+    HwndManager owner;
+    owner.set_handle_allocator([] { return static_cast<HWND>(0x00ABCE00); });
+    owner.set_visibility_observer([](HWND h, bool v) {
+        ipc::hwnd_registry_set_visible(static_cast<u32>(h), v);
+    });
+    WindowData main{};
+    main.style = WS::OVERLAPPEDWINDOW | WS::CLIPCHILDREN;  // 0x02CF0000
+    const HWND hwnd = owner.create(main);
+    ASSERT_EQ(hwnd, static_cast<HWND>(0x00ABCE00));
+    ipc::hwnd_registry_publish(static_cast<u32>(hwnd), 1264, 561, 1,
+                               "VitreoPeerMain", "Peer Launcher");
+
+    auto sm = make_sm();  // the peer: does not own the HWND
+    ASSERT_EQ(sm.hwnd_mgr().find(hwnd), nullptr);
+    EXPECT_FALSE(sm.is_window_visible(hwnd));
+
+    // SW_HIDE of a hidden window changes nothing and must not read as shown.
+    ASSERT_TRUE(owner.update_geometry(hwnd, [](WindowData& d) { d.visible = false; }));
+    EXPECT_FALSE(sm.is_window_visible(hwnd));
+
+    ASSERT_TRUE(owner.update_geometry(hwnd, [](WindowData& d) {
+        d.visible = true;
+        d.style |= WS::VISIBLE;
+    }));
+    EXPECT_TRUE(sm.is_window_visible(hwnd));
+
+    ipc::hwnd_registry_unpublish(static_cast<u32>(hwnd));
+    ::unsetenv("VITREO_IPC_SCOPE");
+    fs::remove_all(root, ec);
+}
+
 // ---------------------------------------------------------------------------
 // UpdateWindow
 // ---------------------------------------------------------------------------
@@ -518,7 +571,7 @@ TEST_F(ShowWindowManagerTest, UpdateWindowNoPaintForHiddenWindow) {
     bool result = sm.update_window(test_hwnd);
     EXPECT_TRUE(result);
 
-    // Queue should be empty — no WM_PAINT posted
+    // Queue should be empty -- no WM_PAINT posted
     EXPECT_TRUE(queue.empty());
 }
 

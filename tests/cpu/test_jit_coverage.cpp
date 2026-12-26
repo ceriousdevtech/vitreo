@@ -10,10 +10,13 @@
 // Deliberately asserts on CompiledBlock::native_insns rather than on the
 // stderr report. The report is gated on an environment variable read once and
 // cached, so a test that sets the variable at runtime passes alone and fails
-// inside the full suite depending on which test compiled a block first —
+// inside the full suite depending on which test compiled a block first --
 // exactly the ordering fragility JitSseHelperHistogramTest already exhibits.
 
 #include <gtest/gtest.h>
+#include <vitreo/virtual_tsc.hpp>
+#include <chrono>
+#include <cstdio>
 
 #include "core/cpu/decode/decoder.hpp"
 #include "core/cpu/jit/jit_compiler.hpp"
@@ -89,7 +92,7 @@ protected:
 // An all-native block must attribute every instruction to the native count.
 // If a lowering silently regresses into the interpreter delegate, this drops.
 TEST_F(JitCoverageTest, AllNativeBlockCountsEveryInstructionAsNative) {
-    // mov eax, 1 ; add eax, ecx ; ret  — all three have native lowerings.
+    // mov eax, 1 ; add eax, ecx ; ret  -- all three have native lowerings.
     const u8 code[] = {
         0xB8, 0x01, 0x00, 0x00, 0x00,  // mov eax, 1
         0x01, 0xC8,                     // add eax, ecx
@@ -185,11 +188,11 @@ TEST_F(JitCoverageTest, RdtscpIsNative) {
     EXPECT_EQ(cb64->native_insns, b64.instruction_count);
 }
 
-// A delegated instruction must NOT count toward the native total. Otherwise
+// A delegated instruction must not count toward the native total. Otherwise
 // the denominator absorbs the delegates it is meant to be measured against and
 // the reported delegate share is understated.
 TEST_F(JitCoverageTest, DelegatedInstructionIsExcludedFromNativeCount) {
-    // mov eax, 1 ; cpuid ; ret — CPUID is intentionally never native (leaf
+    // mov eax, 1 ; cpuid ; ret -- CPUID is intentionally never native (leaf
     // dispatch stays on the interpreter), so it takes the delegate path.
     // If a native CPUID lowering is added later this test will fail loudly
     // rather than silently stop testing anything; swap in another delegated
@@ -256,6 +259,61 @@ TEST_F(JitCoverageTest, RdtscExecuteWritesEdxEaxPreservesEcx) {
         EXPECT_GT(tsc, 0u) << (is_64bit ? "64-bit" : "32-bit");
         EXPECT_EQ(m_cpu->gpr.get64(kRcx), kEcxSentinel);
         EXPECT_EQ(m_cpu->rip, 0x1000ull + sizeof(code));
+    }
+}
+
+// JIT RDTSC reads the same clock and rate as the host's virtual TSC: a guest
+// RDTSC lands between two host reads (within the few ticks by which the
+// VITREO_RDTSC_FAST=0 reference form, which floors to whole ns, may lag), and
+// successive guest reads never go backwards. Also prints the cost of one JIT
+// RDTSC: a block of 16 against a block of 16 NOPs.
+TEST_F(JitCoverageTest, RdtscExecuteIsBracketedByHostTscAndMonotonic) {
+    const u8 code[] = {0x0F, 0x31};
+    constexpr u8 kRax = static_cast<u8>(RegIndex::RAX);
+    constexpr u8 kRdx = static_cast<u8>(RegIndex::RDX);
+    const u64 slack = ::vitreo::guest_tsc_hz() / ::vitreo::kNsPerSecond + 2;
+    for (bool is_64bit : {false, true}) {
+        BasicBlock block = build_block(code, sizeof(code), is_64bit);
+        CompiledBlock* cb = m_jit->compile(block);
+        ASSERT_NE(cb, nullptr);
+        u64 last = 0;
+        for (int i = 0; i < 100000; ++i) {
+            prepare_cpu(is_64bit);
+            const u64 before = ::vitreo::virtual_tsc_ticks_fast();
+            ASSERT_EQ(m_jit->execute(*cb, *m_cpu), JitExecResult::Continue);
+            const u64 after = ::vitreo::virtual_tsc_ticks_fast();
+            const u64 tsc = (static_cast<u64>(m_cpu->gpr.get32(kRdx)) << 32) |
+                            m_cpu->gpr.get32(kRax);
+            ASSERT_LE(before, tsc + slack) << i;
+            ASSERT_LE(tsc, after + slack) << i;
+            ASSERT_GE(tsc, last) << i;
+            last = tsc;
+        }
+    }
+    for (bool is_64bit : {false, true}) {
+        u8 rdtsc16[32];
+        u8 nop16[32];
+        for (int i = 0; i < 16; ++i) {
+            rdtsc16[2 * i] = 0x0F; rdtsc16[2 * i + 1] = 0x31;
+            nop16[2 * i] = 0x66; nop16[2 * i + 1] = 0x90;  // 2-byte NOP
+        }
+        double ns[2] = {};
+        for (int k = 0; k < 2; ++k) {
+            BasicBlock block = build_block(k == 0 ? rdtsc16 : nop16, 32, is_64bit);
+            ASSERT_EQ(block.instruction_count, 16u);
+            CompiledBlock* cb = m_jit->compile(block);
+            ASSERT_NE(cb, nullptr);
+            constexpr int kRuns = 100000;
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int i = 0; i < kRuns; ++i) {
+                prepare_cpu(is_64bit);
+                ASSERT_EQ(m_jit->execute(*cb, *m_cpu), JitExecResult::Continue);
+            }
+            ns[k] = std::chrono::duration<double, std::nano>(
+                        std::chrono::steady_clock::now() - t0).count() / kRuns;
+        }
+        std::printf("[rdtsc-jit] %s-bit %.2f ns per RDTSC (16x block %.0f ns, nop block %.0f ns)\n",
+                    is_64bit ? "64" : "32", (ns[0] - ns[1]) / 16, ns[0], ns[1]);
     }
 }
 

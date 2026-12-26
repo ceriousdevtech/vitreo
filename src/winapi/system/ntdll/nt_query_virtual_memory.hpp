@@ -9,7 +9,7 @@
 #include "winapi/core/marshaler.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 
-namespace vitreo::winapi::ntdll {
+namespace vitreo::winapi::inline ntdll {
 
 /// What NtQueryVirtualMemory needs from the rest of the runtime.
 struct NtQueryVirtualMemoryHost {

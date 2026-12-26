@@ -15,6 +15,7 @@
 /// anonymous namespace gave.
 
 #include "winapi/graphics/d3d9/d3d9_state.hpp"
+#include "winapi/graphics/d3d9/d3d9_switches.hpp"
 
 #include "core/memory/guest_memory.hpp"
 #include "winapi/core/marshaler.hpp"
@@ -30,7 +31,7 @@ inline constexpr u32 D3DUSAGE_RENDERTARGET = 0x00000001;
 inline constexpr u32 D3DUSAGE_DYNAMIC = 0x00000200;
 inline constexpr u32 D3DUSAGE_AUTOGENMIPMAP = 0x00000400;
 
-// Learn: D3DTEXTUREFILTERTYPE — NONE is invalid for SetAutoGenFilterType.
+// Learn: D3DTEXTUREFILTERTYPE -- NONE is invalid for SetAutoGenFilterType.
 inline constexpr u32 D3DTEXF_NONE = 0;
 inline constexpr u32 D3DTEXF_POINT = 1;
 inline constexpr u32 D3DTEXF_LINEAR = 2;
@@ -43,21 +44,15 @@ inline constexpr u32 D3DTEXF_LINEAR = 2;
 }
 
 [[nodiscard]] inline bool d3d9_texture_lifetime_diag_enabled() noexcept {
-    static const bool enabled =
-        std::getenv("VITREO_D3D9_TEXTURE_LIFETIME_DIAG") != nullptr;
-    return enabled;
+    return switches::d3d9::d3d9_texture_lifetime_diag.enabled();
 }
 
 [[nodiscard]] inline bool d3d9_lock_diag_enabled() noexcept {
-    static const bool enabled =
-        std::getenv("VITREO_D3D9_LOCK_DIAG") != nullptr;
-    return enabled;
+    return switches::d3d9::d3d9_lock_diag.enabled();
 }
 
 [[nodiscard]] inline bool graphics_perf_diag_enabled() noexcept {
-    static const bool enabled =
-        std::getenv("VITREO_GRAPHICS_PERF_DIAG") != nullptr;
-    return enabled;
+    return switches::d3d9::graphics_perf_diag.enabled();
 }
 
 inline void report_slow_resource_call(const char* operation,

@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "d3d11_test_surface.hpp"
+#include "vitreo/graphics_iids.hpp"
 
 namespace vitreo::winapi::d3d11_test {
 namespace {
@@ -270,10 +271,7 @@ TEST_F(D3D11SurfaceTest, ClearViewClearsWholeViewsAndRects) {
 }
 
 TEST_F(D3D11SurfaceTest, TexturesAreDxgiSurfaces) {
-    // IDXGISurface {cafcb56c-6ac3-4889-bf47-9e23bbd260ec}
-    const std::array<u8, 16> surface_iid{
-        0x6C, 0xB5, 0xFC, 0xCA, 0xC3, 0x6A, 0x89, 0x48,
-        0xBF, 0x47, 0x9E, 0x23, 0xBB, 0xD2, 0x60, 0xEC};
+    const std::array<u8, 16> surface_iid = guid_to_le_bytes(kIID_IDXGISurface);
     ASSERT_TRUE(memory.write_bytes(
         DESC + 0x80, reinterpret_cast<const Byte*>(surface_iid.data()),
         16).is_ok());

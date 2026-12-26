@@ -6,6 +6,8 @@
 /// WinPath provides a structured representation of Windows paths with support
 /// for drive letters, case-insensitive comparison, and normalization.
 
+#include "vitreo/case_fold.hpp"
+
 #include <string>
 #include <string_view>
 #include <vector>
@@ -158,13 +160,6 @@ private:
 // Utility Functions
 // =============================================================================
 
-/// Case-insensitive string comparison
-/// @return true if strings are equal (case-insensitive)
-[[nodiscard]] bool case_insensitive_equals(
-    std::string_view a,
-    std::string_view b
-) noexcept;
-
 /// Resolve a Windows image/path argument against a process current directory.
 /// The result is normalized, drive-qualified, and uses backslashes. Returns an
 /// empty string for invalid/UNC input.
@@ -172,21 +167,5 @@ private:
     std::string_view path,
     std::string_view current_directory
 );
-
-/// Convert character to lowercase
-[[nodiscard]] constexpr char to_lower(char c) noexcept {
-    if (c >= 'A' && c <= 'Z') {
-        return static_cast<char>(c - 'A' + 'a');
-    }
-    return c;
-}
-
-/// Convert character to uppercase
-[[nodiscard]] constexpr char to_upper(char c) noexcept {
-    if (c >= 'a' && c <= 'z') {
-        return static_cast<char>(c - 'a' + 'A');
-    }
-    return c;
-}
 
 } // namespace vitreo::capsule

@@ -30,14 +30,15 @@
 
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/graphics/gdi32/gdi32_internal.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "core/memory/guest_memory.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <cstring>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 namespace {
 
@@ -67,13 +68,6 @@ u32 be16(const std::vector<u8>& t, usize o) {
     return o + 2 <= t.size() ? (static_cast<u32>(t[o]) << 8) | t[o + 1] : 0u;
 }
 u32 be32(const std::vector<u8>& t, usize o) { return (be16(t, o) << 16) | be16(t, o + 2); }
-
-std::u16string fold(std::u16string s) {
-    for (auto& c : s) {
-        if (c >= u'A' && c <= u'Z') c = static_cast<char16_t>(c + 32);
-    }
-    return s;
-}
 
 void put_wide(std::vector<u8>& buf, usize off, const std::u16string& s, usize max_chars) {
     const usize n = std::min(s.size(), max_chars - 1);
@@ -114,10 +108,10 @@ i32 GdiManager::enum_font_families_ex(Handle hdc, const std::u16string& face, u8
     std::vector<Family> families;
     auto styles_of = [&](const std::u16string& family) {
         std::vector<dwrite::MatchedFont> out;
-        const std::u16string key = fold(family);
+        const std::u16string key = ascii_to_lower(family);
         for (const auto& set : m_private_fonts) {
             for (const auto& f : set.faces) {
-                if (fold(f.family_name) == key) out.push_back(f);
+                if (ascii_to_lower(f.family_name) == key) out.push_back(f);
             }
         }
         if (out.empty()) out = dwrite::enumerate_system_family_fonts(family);
@@ -126,14 +120,14 @@ i32 GdiManager::enum_font_families_ex(Handle hdc, const std::u16string& face, u8
     if (!face.empty()) {
         std::u16string target = substitute_face(face);
         // Raster families enumerate as the face GDI draws them with.
-        if (auto m = match_face(face, 400, false); m && fold(target) == fold(face) &&
-                                                  fold(m->font.family_name) != fold(face) &&
-                                                  fold(m->reported) == fold(face)) {
+        if (auto m = match_face(face, 400, false); m && ascii_to_lower(target) == ascii_to_lower(face) &&
+                                                  ascii_to_lower(m->font.family_name) != ascii_to_lower(face) &&
+                                                  ascii_to_lower(m->reported) == ascii_to_lower(face)) {
             target = m->font.family_name;
         }
         Family f{face, styles_of(target)};
         if (f.styles.empty()) return 1;  // "missing ret=1 calls=0"
-        if (fold(target) == fold(face) && !f.styles.empty() && !f.styles[0].family_name.empty()) {
+        if (ascii_to_lower(target) == ascii_to_lower(face) && !f.styles.empty() && !f.styles[0].family_name.empty()) {
             f.name = f.styles[0].family_name;
         }
         families.push_back(std::move(f));
@@ -147,8 +141,8 @@ i32 GdiManager::enum_font_families_ex(Handle hdc, const std::u16string& face, u8
         }
         std::vector<std::u16string> seen;
         for (const auto& n : names) {
-            if (std::find(seen.begin(), seen.end(), fold(n)) != seen.end()) continue;
-            seen.push_back(fold(n));
+            if (std::find(seen.begin(), seen.end(), ascii_to_lower(n)) != seen.end()) continue;
+            seen.push_back(ascii_to_lower(n));
             auto styles = styles_of(n);
             if (styles.empty()) continue;
             // One entry per family: its regular (or first) style.
@@ -171,7 +165,7 @@ i32 GdiManager::enum_font_families_ex(Handle hdc, const std::u16string& face, u8
     bool stop = false;
     for (auto& fam : families) {
         std::sort(fam.styles.begin(), fam.styles.end(), [](const auto& a, const auto& b) {
-            return fold(font_name_string(a, 4)) < fold(font_name_string(b, 4));
+            return ascii_to_lower(font_name_string(a, 4)) < ascii_to_lower(font_name_string(b, 4));
         });
         for (const auto& style : fam.styles) {
             // The style's metrics at 32 pixels per em.
@@ -286,4 +280,4 @@ i32 GdiManager::enum_font_families_ex(Handle hdc, const std::u16string& face, u8
     return static_cast<i32>(last);
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::gdi32

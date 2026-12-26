@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 #include "winapi/graphics/dxgi/dxgi.hpp"
 #include "winapi/graphics/dxgi/dxgi_internal.hpp"
-#include "winapi/core/com_direct.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/guest_com.hpp"
 
 #include "graphics/contracts/backend_device.hpp"
@@ -11,7 +11,9 @@
 #include "winapi/common/virtual_display_modes.hpp"
 #include "winapi/graphics/d3d10/d3d10.hpp"
 #include "winapi/graphics/common/live_diag.hpp"
+#include "platform/host_hardware.hpp"
 
+#include <vitreo/hash.hpp>
 #include <algorithm>
 #include <atomic>
 #include <cstdarg>
@@ -26,7 +28,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dxgi {
 namespace {
 
 constexpr u32 OUTPUT_VTABLE_SLOTS = DxgiManager::OUTPUT_METHOD_COUNT;
@@ -51,40 +53,47 @@ constexpr std::array<u32, OUTPUT_VTABLE_SLOTS> OUTPUT_STDCALL_BYTES{{
 [[nodiscard]] std::pair<u32, u32> dxgi_adapter_pci_identity() {
     namespace identity = display_device_identity;
     const auto spec =
-        identity::parse_vendor_device_spec(std::getenv("VITREO_DXGI_ADAPTER_ID"));
+        identity::parse_vendor_device_spec(
+            switches::dxgi::dxgi_adapter_id.read_now());
     if (spec) return *spec;
-    const auto& configured = identity::adapter_identity();
-    return {configured.vendor_id.value_or(dxgi::VENDOR_ID_APPLE),
-            configured.device_id.value_or(0u)};
+    // The host GPU's identity unless the capsule configures one
+    // (display_device_identity::resolved_pci_identity). Apple's vendor ID
+    // stands when the host reports none.
+    const auto resolved = identity::resolved_pci_identity();
+    return {resolved.vendor_id != 0 ? resolved.vendor_id : dxgi::VENDOR_ID_APPLE,
+            resolved.device_id};
 }
 
 [[nodiscard]] dxgi::AdapterInfo detect_adapter_info() {
     namespace identity = display_device_identity;
     dxgi::AdapterInfo info;
     const auto [vendor_id, device_id] = dxgi_adapter_pci_identity();
-    const auto& configured = identity::adapter_identity();
     info.vendor_id = vendor_id;
     info.device_id = device_id;
-    info.subsystem_id = configured.subsystem_id.value_or(0u);
-    info.revision = configured.revision.value_or(0u);
+    const auto resolved = identity::resolved_pci_identity();
+    info.subsystem_id = resolved.subsystem_id;
+    info.revision = resolved.revision;
     // A configured identity owns the whole tuple: reporting a Radeon PCI
     // pair next to "Apple M4 Pro" is a contradiction a guest can see. With
     // nothing configured this is the backend's device name; the registry
     // mirrors of the adapter name are published from the same resolution.
     info.description = identity::resolved_adapter_description();
-    const auto* device = graphics::active_backend_device();
+    const auto* device = ::vitreo::graphics::active_backend_device();
     if (device == nullptr || !device->available()) return info;
-    // Adapter profile policy (.docs/contracts/dxgi.md "Adapter profile policy
-    // (discrete-class)"): the adapter is presented as a discrete-class GPU.
-    // Metal's recommended working set -- the ceiling of the LOCAL budget
+    // Adapter profile policy: the adapter is presented as a discrete-class
+    // GPU. Metal's recommended working set -- the ceiling of the LOCAL budget
     // QueryVideoMemoryInfo reports -- is its dedicated video memory. The host
     // has no second, slower pool behind it: memory the GPU uses beyond the
     // working set is the same memory, over budget. So no system memory is
     // reported as shared, matching the empty NON_LOCAL segment group (Learn
     // D3D12_MEMORY_POOL: on a non-UMA adapter NON_LOCAL is the system-memory
-    // pool). Reporting the working set as shared as well would count the
-    // same bytes twice. Do not derive a made-up fraction from total RAM.
-    info.dedicated_video_memory = device->recommended_working_set_size();
+    // pool). Reporting the working set as shared as well would count the same
+    // bytes twice. The pool is capped at half of this Mac's RAM: the video
+    // pool and the guest's system memory are the same bytes
+    // (discrete_profile_dedicated_video_memory).
+    info.dedicated_video_memory = discrete_profile_dedicated_video_memory(
+        device->recommended_working_set_size(),
+        ::vitreo::platform::host_hardware().memory.total_bytes);
     info.dedicated_system_memory = 0;
     info.shared_system_memory = 0;
     return info;
@@ -92,17 +101,21 @@ constexpr std::array<u32, OUTPUT_VTABLE_SLOTS> OUTPUT_STDCALL_BYTES{{
 
 } // namespace
 
+u64 discrete_profile_dedicated_video_memory(u64 working_set,
+                                            u64 physical_bytes) noexcept {
+    const u64 half = physical_bytes / 2;
+    if (working_set == 0) return half;
+    if (half == 0) return working_set;
+    return std::min(working_set, half);
+}
+
 std::string dxgi_output_method_export_name(usize slot) {
     return std::string("_DXGI_Output_") + std::to_string(slot);
 }
 
 usize DxgiManager::GuidHash::operator()(const GuidBytes& guid) const noexcept {
-    usize hash = 1469598103934665603ull;
-    for (const u8 byte : guid) {
-        hash ^= byte;
-        hash *= 1099511628211ull;
-    }
-    return hash;
+    return static_cast<usize>(
+        fnv1a64_bytes(guid.data(), guid.size(), kFnv1a64TruncatedBasis));
 }
 
 DxgiManager::DxgiManager(GuestMemory& memory, bool is_64bit,
@@ -117,31 +130,61 @@ DxgiManager::DxgiManager(GuestMemory& memory, bool is_64bit,
 }
 
 DxgiManager::~DxgiManager() {
+    if (m_budget_worker_started) {
+        {
+            std::lock_guard lock(m_api_mutex);
+            m_budget_worker_stopping = true;
+        }
+        m_budget_cv.notify_one();
+        (void)pthread_join(m_budget_worker, nullptr);
+    }
     // Guest execution is already shut down; do not re-enter it while tearing
     // down the process's object tables or the injected callback's captures.
     m_shutting_down = true;
 }
 
+namespace {
+
+/// This thread's graphics-lock bookkeeping: a POD per
+/// owner, replacing the thread_local unordered_map whose lookup every guest
+/// entry paid (~0.1 ms/frame on the RHI thread). An owner is the DxgiManager
+/// whose lock is counted -- tests and host tools can construct several on
+/// one thread. `last` is the one-entry cache; the fixed table covers every
+/// real process, and owners past it fall back to a map. An entry never moves
+/// (ApiLock and ApiUnlock keep the int& across calls) and is never
+/// released, as the map's nodes never were: an owner re-created at a reused
+/// address finds its old entry, whose depth is 0 once every lock it counted
+/// was released. D1d adds the DeviceCS and ContextLane holds to each entry.
+struct ThreadLockState {
+    struct Entry {
+        const DxgiManager* owner{nullptr};
+        int api_depth{0};
+    };
+    static constexpr std::size_t kOwners = 8;
+    std::array<Entry, kOwners> entries{};
+    std::size_t last{0};
+    std::unordered_map<const DxgiManager*, int> overflow;
+
+    int& depth_of(const DxgiManager* owner) {
+        if (entries[last].owner == owner) return entries[last].api_depth;
+        for (std::size_t i = 0; i < kOwners; ++i) {
+            if (entries[i].owner == nullptr) entries[i].owner = owner;
+            if (entries[i].owner == owner) {
+                last = i;
+                return entries[i].api_depth;
+            }
+        }
+        return overflow[owner];
+    }
+};
+
+}  // namespace
+
 int& DxgiManager::api_lock_depth() const noexcept {
     // Count the shared owner lock, not unrelated graphics managers on this
-    // thread (tests and host tools can construct more than one owner).
-    thread_local std::unordered_map<const DxgiManager*, int> depths;
-    // WP-R1 (com_direct): every guest entry asks for its depth, so remember
-    // the last owner's node. Exact: a node of `depths` is never erased and
-    // never moves (unordered_map references survive rehashing), and an owner
-    // re-created at a reused address keys the same node, as the lookup does.
-    if (com_direct::active()) {
-        struct Last {
-            const DxgiManager* owner{nullptr};
-            int* depth{nullptr};
-        };
-        thread_local Last last;
-        if (last.owner == this) return *last.depth;
-        int& depth = depths[this];
-        last = Last{this, &depth};
-        return depth;
-    }
-    return depths[this];
+    // thread.
+    thread_local ThreadLockState state;
+    return state.depth_of(this);
 }
 
 u32 DxgiManager::guest_reference(GuestAddr address, usize slot) {
@@ -334,6 +377,17 @@ template <void (DxgiManager::*Method)(Marshaler&, usize)>
                          static_cast<u32>(slot)};
 }
 
+/// The non-COM exports run under the manager's API lock.
+void dxgi_api_locked(void* wctx, HostCall inner, Marshaler& m) {
+    auto& manager = *static_cast<DxgiManager*>(wctx);
+    DxgiManager::ApiLock lock(manager);
+    inner(m);
+}
+
+bool has_no_direct_entry(const ExportEntry& entry) {
+    return entry.direct.fn == nullptr;
+}
+
 }  // namespace
 
 DllExports create_dxgi_thunks(DxgiManager& manager) {
@@ -492,9 +546,14 @@ DllExports create_dxgi_thunks(DxgiManager& manager) {
     exports.entries.push_back(make_direct_export(
         "_DXGI_SetVideoMemoryReservation",
         dxgi_com_entry<&DxgiManager::impl_SetVideoMemoryReservation>(manager), 20));
-    exports.entries.push_back(make_direct_export(
-        "_DXGI_RegisterVideoMemoryBudgetChangeNotificationEvent",
-        dxgi_com_entry<&DxgiManager::impl_RegisterVideoMemoryBudgetChangeNotificationEvent>(manager), 12));
+    // Unlike the direct COM crossings, registration reports handle errors
+    // through TEB.LastErrorValue. Use the normal thunk's last-error sync.
+    exports.entries.push_back(ExportEntry{
+        "_DXGI_RegisterVideoMemoryBudgetChangeNotificationEvent", 0,
+        [&manager](Marshaler& m) {
+            DxgiManager::ApiLock lock(manager);
+            manager.impl_RegisterVideoMemoryBudgetChangeNotificationEvent(m);
+        }, 12});
     exports.entries.push_back(make_direct_export(
         "_DXGI_UnregisterVideoMemoryBudgetChangeNotification",
         dxgi_com_entry<&DxgiManager::impl_UnregisterVideoMemoryBudgetChangeNotification>(manager), 8));
@@ -508,15 +567,9 @@ DllExports create_dxgi_thunks(DxgiManager& manager) {
                                                                  slot),
             static_cast<u16>(OUTPUT_STDCALL_BYTES[slot])));
     }
-    for (ExportEntry& entry : exports.entries) {
-        // A COM method's direct entry takes the lock itself.
-        if (entry.direct.fn != nullptr) continue;
-        entry.handler = [&manager, inner = std::move(entry.handler)](Marshaler& m) {
-            DxgiManager::ApiLock lock(manager);
-            inner(m);
-        };
-    }
+    // A COM method's direct entry takes the lock itself.
+    wrap_each(exports, &dxgi_api_locked, &manager, &has_no_direct_entry);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dxgi

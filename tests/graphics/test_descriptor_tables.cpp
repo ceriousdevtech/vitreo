@@ -7,7 +7,7 @@
 /// namespace. A shader may read t0..t127 and b0..b13; Metal allows 31 buffer
 /// arguments per stage, and the whole b#/t#/u#/input-assembler layout has to
 /// share them. Argument buffers collapse a whole register space into one buffer
-/// argument, which is the only way the full contract fits — and the same
+/// argument, which is the only way the full contract fits -- and the same
 /// primitive is what a D3D12 descriptor heap is.
 ///
 /// The thing that has to be right is the LAYOUT. The host writes descriptors at
@@ -20,9 +20,12 @@
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/metal/metal_device.hpp"
 #include "graphics/shaders/glsl_to_spirv.hpp"
+#include "graphics/shaders/spirv_dispatch_base.hpp"
 #include "graphics/shaders/spirv_to_msl.hpp"
 
 #include <array>
+#include <bit>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <cstddef>
@@ -31,6 +34,139 @@
 #include <vector>
 
 using namespace vitreo::graphics;
+
+TEST(DescriptorTable, MalformedSpirvReturnsTranslationError) {
+    constexpr vitreo::u32 incomplete_module[] = {
+        0x07230203, 0x00010000, 0, 1, 0,
+    };
+    std::string metal_entry = "stale";
+    const auto shader = compile_spirv_to_msl(incomplete_module, std::size(incomplete_module),
+        ShaderStage::Compute, {}, "main", &metal_entry);
+    EXPECT_FALSE(shader.valid());
+    EXPECT_FALSE(shader.failure.empty());
+    EXPECT_TRUE(metal_entry.empty());
+    EXPECT_EQ(reflect_spirv(incomplete_module, std::size(incomplete_module)).total_resource_count(), 0u);
+}
+
+TEST(DescriptorTable, ScalarPackedStorageBufferPreservesVulkanByteOffsets) {
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal device";
+    constexpr auto source = R"(
+#version 450
+#extension GL_EXT_scalar_block_layout : require
+layout(local_size_x = 1) in;
+struct Element { float a; vec3 b; float tail; };
+layout(scalar, set = 0, binding = 0) buffer Storage { Element values[2]; } storage;
+void main() {
+    storage.values[1].b = vec3(11.0, 12.0, 13.0);
+    storage.values[1].tail = 14.0;
+}
+)";
+    glsl_compiler_init();
+    GlslCompileOptions options{};
+    options.vulkan_semantics = true;
+    std::vector<vitreo::u32> spirv;
+    ASSERT_TRUE(compile_glsl_to_spirv(source, ShaderStage::Compute, options, spirv));
+    const auto shader = compile_spirv_to_msl(spirv.data(), spirv.size(), ShaderStage::Compute);
+    ASSERT_TRUE(shader.valid()) << shader.failure;
+    ASSERT_EQ(shader.bindings.size(), 1u);
+    const auto slot = shader.bindings.front().mtl_index;
+    ASSERT_LT(slot, BACKEND_MAX_COMPUTE_BUFFERS);
+
+    BackendComputePipelineDesc desc{};
+    desc.compute_shader_msl = shader.msl_text();
+    desc.compute_entry_point = "main0";
+    auto pipeline = device.create_compute_pipeline(desc);
+    ASSERT_TRUE(pipeline && pipeline->valid()) << shader.msl_text();
+    BackendHeapDesc memory{};
+    memory.size = 4096;
+    memory.cpu_visible = memory.buffers_only = true;
+    auto heap = device.create_heap(memory);
+    ASSERT_TRUE(heap && heap->host_pointer() && heap->buffer());
+    std::array<vitreo::u32, 12> words;
+    words.fill(0xA5A5A5A5u);
+    std::memcpy(heap->host_pointer(), words.data(), sizeof(words));
+
+    BackendDispatchCall call{};
+    call.pipeline = pipeline.get();
+    call.group_count_x = call.group_count_y = call.group_count_z = 1;
+    call.buffers[slot] = heap->buffer();
+    ASSERT_TRUE(device.dispatch(call));
+    ASSERT_TRUE(device.wait_idle());
+    auto expected = words;
+    for (unsigned i = 6; i < 10; ++i) expected[i] = std::bit_cast<vitreo::u32>(11.0f + static_cast<float>(i - 6));
+    std::memcpy(words.data(), heap->host_pointer(), sizeof(words));
+    EXPECT_EQ(words, expected);
+}
+
+TEST(DescriptorTable, ScalarPackedUniformAndPushConstantsPreserveVulkanByteOffsets) {
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal device";
+    constexpr auto source = R"(
+#version 450
+#extension GL_EXT_scalar_block_layout : require
+layout(local_size_x = 1) in;
+struct Element { float a; vec3 b; float tail; };
+layout(scalar, set = 0, binding = 0) uniform Uniform { Element values[2]; } uniforms;
+layout(scalar, push_constant) uniform Push { Element values[2]; } push;
+layout(std430, set = 5, binding = 7) buffer Result { float values[4]; } result;
+void main() {
+    result.values[0] = uniforms.values[1].b.y;
+    result.values[1] = uniforms.values[1].tail;
+    result.values[2] = push.values[1].b.z;
+    result.values[3] = push.values[1].tail;
+}
+)";
+    glsl_compiler_init();
+    GlslCompileOptions options{};
+    options.vulkan_semantics = true;
+    std::vector<vitreo::u32> spirv;
+    ASSERT_TRUE(compile_glsl_to_spirv(source, ShaderStage::Compute, options, spirv));
+    std::string metal_entry;
+    std::pair<vitreo::usize, vitreo::usize> push_span;
+    const auto shader = compile_spirv_to_msl(spirv.data(), spirv.size(), ShaderStage::Compute,
+                                            {}, "main", &metal_entry, &push_span);
+    ASSERT_TRUE(shader.valid()) << shader.failure;
+    ASSERT_TRUE(shader.uses_push_constants);
+    ASSERT_EQ(metal_entry, "main0");
+    EXPECT_EQ(push_span.first, 0u);
+    EXPECT_EQ(push_span.second, 40u);
+
+    BackendComputePipelineDesc desc{};
+    desc.compute_shader_msl = shader.msl_text();
+    desc.compute_entry_point = metal_entry;
+    auto pipeline = device.create_compute_pipeline(desc);
+    ASSERT_TRUE(pipeline && pipeline->valid()) << shader.msl_text();
+    const std::array<float, 10> uniform{11, 12, 13, 14, 15, 16, 17, 18, 19, 20};
+    const std::array<float, 10> push{21, 22, 23, 24, 25, 26, 27, 28, 29, 30};
+    BackendBufferDesc uniform_desc{};
+    uniform_desc.byte_width = sizeof(uniform);
+    uniform_desc.constant_buffer = true;
+    auto uniform_buffer = device.create_buffer(uniform_desc, uniform.data());
+    ASSERT_TRUE(uniform_buffer && uniform_buffer->valid());
+    BackendHeapDesc output_desc{};
+    output_desc.size = 4096;
+    output_desc.cpu_visible = output_desc.buffers_only = true;
+    auto output = device.create_heap(output_desc);
+    ASSERT_TRUE(output && output->host_pointer() && output->buffer());
+
+    BackendDispatchCall call{};
+    call.pipeline = pipeline.get();
+    call.group_count_x = call.group_count_y = call.group_count_z = 1;
+    call.constants = push.data();
+    call.constants_size = sizeof(push);
+    ASSERT_EQ(shader.bindings.size(), 2u);
+    for (const auto& binding : shader.bindings) {
+        ASSERT_LT(binding.mtl_index, call.buffers.size());
+        call.buffers[binding.mtl_index] = binding.set == 0 ? uniform_buffer.get() : output->buffer();
+    }
+    ASSERT_TRUE(device.dispatch(call));
+    ASSERT_TRUE(device.wait_idle());
+    std::array<float, 4> actual{};
+    std::memcpy(actual.data(), output->host_pointer(), sizeof(actual));
+    const std::array<float, 4> expected{18, 20, 29, 30};
+    EXPECT_EQ(actual, expected);
+}
 
 namespace {
 
@@ -663,4 +799,465 @@ TEST(DescriptorTable, StoreOnlyFormatsWriteThroughFlatAndTableBindings) {
             for (unsigned i = 0; i < info.bytes_per_pixel; ++i) EXPECT_EQ(bytes[i], 0);
         }
     }
+}
+
+// A Vulkan descriptor set is one argument buffer whose ids the host chooses
+// (MslVulkanSet): bindings in ascending order, each a dense run of ids, a
+// combined image sampler a texture run then a sampler run, and one id holding
+// the address of the set's buffer-size array. A shader that declares only some
+// bindings must still read every other binding at the host's ids, and a
+// runtime array's length must come from the bound range in that array.
+TEST(DescriptorTable, VulkanSetLayoutIdsAndBufferSizesAreTheHostContract) {
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal device";
+    constexpr auto source = R"(
+#version 450
+layout(local_size_x = 1) in;
+layout(std140, set = 0, binding = 0) uniform Params { uvec4 value; } params;
+layout(set = 0, binding = 2) uniform sampler2D combined;
+layout(set = 0, binding = 4) uniform texture2D separate;
+layout(set = 0, binding = 5) uniform sampler point_sampler;
+layout(std430, set = 0, binding = 7) buffer Out { uint words[]; } results;
+void main() {
+    results.words[0] = params.value.x;
+    results.words[1] = uint(texelFetch(combined, ivec2(0), 0).r * 255.0 + 0.5);
+    results.words[2] = uint(texture(sampler2D(separate, point_sampler), vec2(0.5)).r * 255.0 + 0.5);
+    results.words[3] = uint(results.words.length());
+}
+)";
+    glsl_compiler_init();
+    GlslCompileOptions gopts{};
+    gopts.vulkan_semantics = true;
+    std::vector<vitreo::u32> spirv;
+    ASSERT_TRUE(compile_glsl_to_spirv(source, ShaderStage::Compute, gopts, spirv));
+
+    // Layout: b0 UBO x1 -> id 0; b1 SSBO x2 (unused by the shader) -> 1..2;
+    // b2 combined x1 -> texture 3, sampler 4; b4 texture x1 -> 5;
+    // b5 sampler x1 -> 6; b7 SSBO x1 -> 7; sizes -> 8.
+    MslCompileOptions mopts{};
+    mopts.argument_buffers = true;
+    auto& set = mopts.vulkan_sets[0];
+    set.active = true;
+    set.metal_buffer_index = BACKEND_DESCRIPTOR_TABLE_BUFFER_BASE + 0;
+    set.slot_count = 9;
+    set.buffer_size_slot = 8;
+    set.bindings = {
+        {0, 1, MslVulkanBindingKind::Buffer, 0, 0},
+        {1, 2, MslVulkanBindingKind::Buffer, 1, 0},
+        {2, 1, MslVulkanBindingKind::SampledImage, 3, 4},
+        {4, 1, MslVulkanBindingKind::Texture, 5, 0},
+        {5, 1, MslVulkanBindingKind::Sampler, 6, 0},
+        {7, 1, MslVulkanBindingKind::Buffer, 7, 0},
+    };
+    std::string entry;
+    const auto shader = compile_spirv_to_msl(spirv.data(), spirv.size(), ShaderStage::Compute, mopts, "main", &entry);
+    ASSERT_TRUE(shader.valid()) << shader.failure;
+    BackendComputePipelineDesc pd{};
+    pd.compute_entry_point = entry;
+    pd.compute_shader_msl = shader.msl_text();
+    auto pipeline = device.create_compute_pipeline(pd);
+    ASSERT_TRUE(pipeline && pipeline->valid()) << shader.msl_text();
+
+    const auto constant = [&](vitreo::usize bytes, const void* data) {
+        BackendBufferDesc desc{};
+        desc.byte_width = bytes;
+        desc.constant_buffer = true;
+        return device.create_buffer(desc, data);
+    };
+    const std::array<vitreo::u32, 4> param_words{0xBEEF, 0, 0, 0};
+    auto params = constant(sizeof(param_words), param_words.data());
+    BackendHeapDesc heap_desc{};
+    heap_desc.size = 4096;
+    heap_desc.cpu_visible = heap_desc.buffers_only = true;
+    auto out = device.create_heap(heap_desc);
+    ASSERT_TRUE(params && out);
+    std::memset(out->host_pointer(), 0, 64);
+    auto combined = value_texture(device, 0x40);
+    auto separate = value_texture(device, 0x90);
+    auto decoy = value_texture(device, 0x11);
+    ASSERT_TRUE(combined && separate && decoy);
+    std::array<vitreo::u32, 9> sizes{};
+    sizes[0] = 16;
+    sizes[7] = 12;  // the bound range: three words
+    auto size_buffer = constant(sizeof(sizes), sizes.data());
+    ASSERT_TRUE(size_buffer);
+
+    auto table = device.create_descriptor_table({9, BackendDescriptorClass::Buffer});
+    ASSERT_NE(table, nullptr);
+    BackendSamplerDesc point{};
+    point.min_filter = point.mag_filter = BackendFilter::Nearest;
+    point.mipmaps_enabled = false;
+    ASSERT_TRUE(table->set_buffer(0, params.get(), 0));
+    ASSERT_TRUE(table->set_texture(3, combined.get(), whole_texture_view()));
+    ASSERT_TRUE(table->set_sampler(4, point));
+    ASSERT_TRUE(table->set_texture(5, separate.get(), whole_texture_view()));
+    ASSERT_TRUE(table->set_sampler(6, point));
+    ASSERT_TRUE(table->set_buffer(7, out->buffer(), 0));
+    ASSERT_TRUE(table->set_buffer(8, size_buffer.get(), 0));
+    // A decoy where a D3D-style "binding = id" layout would look.
+    ASSERT_TRUE(table->set_texture(2, decoy.get(), whole_texture_view()));
+
+    BackendDispatchCall call{};
+    call.pipeline = pipeline.get();
+    call.group_count_x = call.group_count_y = call.group_count_z = 1;
+    call.descriptor_tables[0] = table.get();
+    ASSERT_TRUE(device.dispatch(call));
+    ASSERT_TRUE(device.wait_idle());
+    std::array<vitreo::u32, 4> words{};
+    std::memcpy(words.data(), out->host_pointer(), sizeof(words));
+    EXPECT_EQ(words[0], 0xBEEFu);
+    EXPECT_EQ(words[1], 0x40u);
+    EXPECT_EQ(words[2], 0x90u);
+    EXPECT_EQ(words[3], 3u);
+}
+
+// A Vulkan pipeline layout may hold a set with no bindings (vkCreateDescriptorSetLayout
+// with bindingCount 0) next to the sets the shader uses; the layout's sets and
+// sparse binding numbers translate as the host encodes them.
+TEST(DescriptorTable, VulkanLayoutWithAnEmptySetTranslates) {
+    constexpr auto source = R"(
+#version 450
+layout(local_size_x = 1) in;
+layout(std140, set = 1, binding = 30) uniform Params { uvec4 value; } params;
+layout(set = 1, binding = 32) uniform sampler point_sampler;
+layout(set = 1, binding = 64) uniform texture2D image;
+layout(set = 1, binding = 68, r32ui) uniform uimageBuffer words;
+void main() {
+    vec4 c = textureLod(sampler2D(image, point_sampler), vec2(0.5), 0.0);
+    imageStore(words, 0, uvec4(params.value.x + uint(c.r)));
+}
+)";
+    glsl_compiler_init();
+    GlslCompileOptions gopts{};
+    gopts.vulkan_semantics = true;
+    std::vector<vitreo::u32> spirv;
+    ASSERT_TRUE(compile_glsl_to_spirv(source, ShaderStage::Compute, gopts, spirv));
+    MslCompileOptions mopts{};
+    mopts.argument_buffers = true;
+    auto& empty = mopts.vulkan_sets[0];
+    empty.active = true;
+    empty.metal_buffer_index = BACKEND_DESCRIPTOR_TABLE_BUFFER_BASE + 0;
+    empty.slot_count = 1;
+    empty.buffer_size_slot = 0;
+    auto& used = mopts.vulkan_sets[1];
+    used.active = true;
+    used.metal_buffer_index = BACKEND_DESCRIPTOR_TABLE_BUFFER_BASE + 1;
+    used.slot_count = 5;
+    used.buffer_size_slot = 4;
+    used.bindings = {
+        {30, 1, MslVulkanBindingKind::Buffer, 0, 0},
+        {32, 1, MslVulkanBindingKind::Sampler, 1, 0},
+        {64, 1, MslVulkanBindingKind::Texture, 2, 0},
+        {68, 1, MslVulkanBindingKind::Texture, 3, 0},
+    };
+    std::string entry;
+    const auto shader = compile_spirv_to_msl(spirv.data(), spirv.size(), ShaderStage::Compute, mopts, "main", &entry);
+    ASSERT_TRUE(shader.valid()) << shader.failure;
+}
+
+
+// Image and texel-buffer atomics (SPIR-V OpImageTexelPointer) are native in
+// MSL 3.1, which Vulkan pipelines use for such shaders: SPIRV-Cross's
+// emulation below 3.1 needs a companion buffer per image that a Vulkan set
+// layout has no slot for. The MSL builds a Metal compute pipeline.
+TEST(DescriptorTable, VulkanImageAtomicsTranslateNativelyAtMsl31) {
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal device";
+    constexpr auto source = R"(
+#version 450
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0, r32ui) uniform uimageBuffer counters;
+layout(set = 0, binding = 1, r32ui) uniform uimage2D grid;
+void main() {
+    imageAtomicAdd(counters, 0, 1u);
+    imageAtomicMax(grid, ivec2(0, 0), 7u);
+}
+)";
+    glsl_compiler_init();
+    GlslCompileOptions gopts{};
+    gopts.vulkan_semantics = true;
+    std::vector<vitreo::u32> spirv;
+    ASSERT_TRUE(compile_glsl_to_spirv(source, ShaderStage::Compute, gopts, spirv));
+    MslCompileOptions mopts{};
+    mopts.argument_buffers = true;
+    auto& set = mopts.vulkan_sets[0];
+    set.active = true;
+    set.metal_buffer_index = BACKEND_DESCRIPTOR_TABLE_BUFFER_BASE + 0;
+    set.slot_count = 3;
+    set.buffer_size_slot = 2;
+    set.bindings = {
+        {0, 1, MslVulkanBindingKind::Texture, 0, 0},
+        {1, 1, MslVulkanBindingKind::Texture, 1, 0},
+    };
+    std::string entry;
+    // Below 3.1 the emulation has nowhere to put its buffers.
+    EXPECT_FALSE(compile_spirv_to_msl(spirv.data(), spirv.size(), ShaderStage::Compute, mopts, "main", &entry).valid());
+    mopts.msl_version = 30100;
+    const auto shader = compile_spirv_to_msl(spirv.data(), spirv.size(), ShaderStage::Compute, mopts, "main", &entry);
+    ASSERT_TRUE(shader.valid()) << shader.failure;
+    BackendComputePipelineDesc pd{};
+    pd.compute_entry_point = entry;
+    pd.compute_shader_msl = shader.msl_text();
+    auto pipeline = device.create_compute_pipeline(pd);
+    ASSERT_TRUE(pipeline && pipeline->valid()) << shader.msl_text();
+}
+
+
+// An atomic on one component of a packed vector in a storage buffer (scalar
+// block layout, as DXC lays out SSBOs: packed_int3 members) must not take the
+// address of a vector element, which MSL rejects; it goes through a scalar
+// pointer (third_party/patches/spirv-cross-packed-vector-scalar-access.patch).
+TEST(DescriptorTable, VulkanAtomicOnAPackedVectorComponentCompiles) {
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal device";
+    constexpr auto source = R"(
+#version 450
+#extension GL_EXT_scalar_block_layout : require
+layout(local_size_x = 1) in;
+layout(scalar, set = 0, binding = 0) buffer Bounds { ivec3 lo[]; } bounds;
+void main() {
+    atomicMin(bounds.lo[gl_GlobalInvocationID.x].x, -1);
+    atomicMax(bounds.lo[gl_GlobalInvocationID.x].z, 9);
+}
+)";
+    glsl_compiler_init();
+    GlslCompileOptions gopts{};
+    gopts.vulkan_semantics = true;
+    std::vector<vitreo::u32> spirv;
+    ASSERT_TRUE(compile_glsl_to_spirv(source, ShaderStage::Compute, gopts, spirv));
+    MslCompileOptions mopts{};
+    mopts.argument_buffers = true;
+    auto& set = mopts.vulkan_sets[0];
+    set.active = true;
+    set.metal_buffer_index = BACKEND_DESCRIPTOR_TABLE_BUFFER_BASE + 0;
+    set.slot_count = 2;
+    set.buffer_size_slot = 1;
+    set.bindings = {{0, 1, MslVulkanBindingKind::Buffer, 0, 0}};
+    std::string entry;
+    const auto shader = compile_spirv_to_msl(spirv.data(), spirv.size(), ShaderStage::Compute, mopts, "main", &entry);
+    ASSERT_TRUE(shader.valid()) << shader.failure;
+    BackendComputePipelineDesc pd{};
+    pd.compute_entry_point = entry;
+    pd.compute_shader_msl = shader.msl_text();
+    auto pipeline = device.create_compute_pipeline(pd);
+    ASSERT_TRUE(pipeline && pipeline->valid()) << shader.msl_text();
+}
+
+// Vulkan "Dual-Source Blending": SRC1 factors with a fragment shader that
+// writes no Location 0 / Index 1 output is a valid pipeline (the second source
+// is undefined). Metal refuses such a pipeline unless the fragment function
+// has a [[color(0), index(1)]] output.
+TEST(DescriptorTable, VulkanDualSourceBlendWithoutASecondOutputBuildsAPipeline) {
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal device";
+    glsl_compiler_init();
+    GlslCompileOptions gopts{};
+    gopts.vulkan_semantics = true;
+    std::vector<vitreo::u32> vs, fs;
+    ASSERT_TRUE(compile_glsl_to_spirv(R"(
+#version 450
+void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }
+)", ShaderStage::Vertex, gopts, vs));
+    ASSERT_TRUE(compile_glsl_to_spirv(R"(
+#version 450
+layout(location = 0) out vec4 colour;
+void main() { colour = vec4(1.0, 0.5, 0.25, 1.0); }
+)", ShaderStage::Fragment, gopts, fs));
+
+    const auto second = apply_second_blend_source(fs);
+    ASSERT_TRUE(second.valid()) << second.failure;
+    // A shader that already writes the second source is left unchanged.
+    const auto again = apply_second_blend_source(second.words);
+    ASSERT_TRUE(again.valid()) << again.failure;
+    EXPECT_EQ(again.words, second.words);
+
+    MslCompileOptions mopts{};
+    BackendPipelineDesc pd{};
+    const auto vertex = compile_spirv_to_msl(vs.data(), vs.size(), ShaderStage::Vertex, mopts, "main",
+                                             &pd.vertex_entry_point);
+    ASSERT_TRUE(vertex.valid()) << vertex.failure;
+    const auto fragment = compile_spirv_to_msl(second.words.data(), second.words.size(), ShaderStage::Fragment,
+                                               mopts, "main", &pd.fragment_entry_point);
+    ASSERT_TRUE(fragment.valid()) << fragment.failure;
+    EXPECT_NE(std::string(fragment.msl_text()).find("index(1)"), std::string::npos) << fragment.msl_text();
+    pd.vertex_shader_msl = vertex.msl_text();
+    pd.fragment_shader_msl = fragment.msl_text();
+    pd.color_formats[0] = PixelFormat::BGRA8Unorm;
+    pd.color_format = pd.color_formats[0];
+    pd.independent_blend_enabled = true;
+    pd.blend_enabled = true;
+    pd.blend_enabled_targets[0] = true;
+    pd.source_blend = pd.source_blends[0] = BackendBlendFactor::Source1Alpha;
+    pd.destination_blend = pd.destination_blends[0] = BackendBlendFactor::OneMinusSource1Color;
+    pd.source_blend_alpha = pd.source_blends_alpha[0] = BackendBlendFactor::One;
+    pd.destination_blend_alpha = pd.destination_blends_alpha[0] = BackendBlendFactor::Zero;
+    pd.synchronous_compile = true;
+    auto pipeline = device.create_pipeline(pd);
+    ASSERT_TRUE(pipeline && pipeline->valid()) << last_pipeline_failure() << "\n" << pd.fragment_shader_msl;
+}
+
+// Vulkan cull distances (shaderCullDistance) on Metal, which has none: the
+// vertex shader's CullDistance output becomes per-index culled flags at
+// Locations past the interface, and the fragment shader discards on them.
+TEST(DescriptorTable, VulkanCullDistancesBecomeFlagsAndADiscard) {
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal device";
+    glsl_compiler_init();
+    GlslCompileOptions gopts{};
+    gopts.vulkan_semantics = true;
+    std::vector<vitreo::u32> vs, fs;
+    // The gl_PerVertex block form glslang uses; a vec4 copied
+    // through an access chain into the array.
+    ASSERT_TRUE(compile_glsl_to_spirv(R"(
+#version 450
+layout(location = 0) out vec2 uv;
+out gl_PerVertex { vec4 gl_Position; float gl_CullDistance[4]; };
+void main() {
+    vec4 p = vec4(float(gl_VertexIndex & 1), float(gl_VertexIndex >> 1), 0.0, 1.0);
+    gl_Position = p;
+    uv = p.xy;
+    vec4 d = p * 2.0;
+    gl_CullDistance[0] = d.x; gl_CullDistance[1] = d.y; gl_CullDistance[2] = d.z; gl_CullDistance[3] = d.w;
+}
+)", ShaderStage::Vertex, gopts, vs));
+    ASSERT_TRUE(compile_glsl_to_spirv(R"(
+#version 450
+layout(location = 0) in vec2 uv;
+layout(location = 0) out vec4 colour;
+void main() { colour = vec4(uv, 0.0, 1.0); }
+)", ShaderStage::Fragment, gopts, fs));
+
+    EXPECT_EQ(cull_distance_count(vs), 4u);
+    EXPECT_EQ(cull_distance_count(fs), 0u);
+    const vitreo::u32 location = std::max(interface_location_end(vs, true), interface_location_end(fs, false));
+    EXPECT_EQ(location, 1u);
+    const auto culled_vs = apply_cull_distance_vertex(vs, location);
+    ASSERT_TRUE(culled_vs.valid()) << culled_vs.failure;
+    EXPECT_EQ(cull_distance_count(culled_vs.words), 0u) << "the CullDistance output is removed";
+    EXPECT_EQ(interface_location_end(culled_vs.words, true), location + 4);
+    const auto culled_fs = apply_cull_distance_fragment(fs, location, 4);
+    ASSERT_TRUE(culled_fs.valid()) << culled_fs.failure;
+
+    MslCompileOptions mopts{};
+    BackendPipelineDesc pd{};
+    const auto vertex = compile_spirv_to_msl(culled_vs.words.data(), culled_vs.words.size(), ShaderStage::Vertex,
+                                             mopts, "main", &pd.vertex_entry_point);
+    ASSERT_TRUE(vertex.valid()) << vertex.failure;
+    const std::string vertex_msl = vertex.msl_text();
+    EXPECT_EQ(vertex_msl.find("gl_CullDistance"), std::string::npos) << vertex_msl;
+    EXPECT_NE(vertex_msl.find("user(locn4)"), std::string::npos) << vertex_msl;
+    const auto fragment = compile_spirv_to_msl(culled_fs.words.data(), culled_fs.words.size(), ShaderStage::Fragment,
+                                               mopts, "main", &pd.fragment_entry_point);
+    ASSERT_TRUE(fragment.valid()) << fragment.failure;
+    const std::string fragment_msl = fragment.msl_text();
+    EXPECT_NE(fragment_msl.find("discard_fragment"), std::string::npos) << fragment_msl;
+    EXPECT_NE(fragment_msl.find("center_no_perspective"), std::string::npos) << fragment_msl;
+
+    pd.vertex_shader_msl = vertex_msl;
+    pd.fragment_shader_msl = fragment_msl;
+    pd.color_formats[0] = PixelFormat::BGRA8Unorm;
+    pd.color_format = pd.color_formats[0];
+    pd.synchronous_compile = true;
+    auto pipeline = device.create_pipeline(pd);
+    ASSERT_TRUE(pipeline && pipeline->valid()) << last_pipeline_failure() << "\n" << vertex_msl << fragment_msl;
+}
+
+// The standalone-array form of the output, and a module with no cull
+// distances, which both passes leave unchanged.
+TEST(DescriptorTable, VulkanCullDistancePassesLeaveOtherShadersAlone) {
+    glsl_compiler_init();
+    GlslCompileOptions gopts{};
+    gopts.vulkan_semantics = true;
+    std::vector<vitreo::u32> vs;
+    ASSERT_TRUE(compile_glsl_to_spirv(R"(
+#version 450
+layout(location = 2) in vec4 p;
+layout(location = 3) out vec4 a[2];
+void main() { gl_Position = p; a[0] = p; a[1] = p; }
+)", ShaderStage::Vertex, gopts, vs));
+    EXPECT_EQ(cull_distance_count(vs), 0u);
+    EXPECT_EQ(interface_location_end(vs, true), 5u) << "an array output takes a Location per element";
+    const auto same = apply_cull_distance_vertex(vs, 5);
+    ASSERT_TRUE(same.valid()) << same.failure;
+    EXPECT_EQ(same.words, vs);
+}
+
+// The cull-distance contract on the GPU: a triangle whose every vertex has a
+// negative CullDistance[0] produces no fragments; one with mixed signs draws.
+TEST(DescriptorTable, VulkanCullDistanceCullsOnlyAllNegativePrimitives) {
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal device";
+    glsl_compiler_init();
+    GlslCompileOptions gopts{};
+    gopts.vulkan_semantics = true;
+    std::vector<vitreo::u32> vs, fs;
+    ASSERT_TRUE(compile_glsl_to_spirv(R"(
+#version 450
+out gl_PerVertex { vec4 gl_Position; float gl_CullDistance[1]; };
+const vec2 corner[6] = vec2[](vec2(-1.0, -1.0), vec2(0.0, -1.0), vec2(-1.0, 3.0),
+                              vec2(0.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 3.0));
+void main() {
+    gl_Position = vec4(corner[gl_VertexIndex], 0.0, 1.0);
+    // Left triangle: all three negative. Right triangle: one negative.
+    gl_CullDistance[0] = gl_VertexIndex <= 3 ? -1.0 : 1.0;
+}
+)", ShaderStage::Vertex, gopts, vs));
+    ASSERT_TRUE(compile_glsl_to_spirv(R"(
+#version 450
+layout(location = 0) out vec4 colour;
+void main() { colour = vec4(1.0); }
+)", ShaderStage::Fragment, gopts, fs));
+    const vitreo::u32 location = std::max(interface_location_end(vs, true), interface_location_end(fs, false));
+    const auto culled_vs = apply_cull_distance_vertex(vs, location);
+    ASSERT_TRUE(culled_vs.valid()) << culled_vs.failure;
+    const auto culled_fs = apply_cull_distance_fragment(fs, location, cull_distance_count(vs));
+    ASSERT_TRUE(culled_fs.valid()) << culled_fs.failure;
+
+    MslCompileOptions mopts{};
+    BackendPipelineDesc pd{};
+    const auto vertex = compile_spirv_to_msl(culled_vs.words.data(), culled_vs.words.size(), ShaderStage::Vertex,
+                                             mopts, "main", &pd.vertex_entry_point);
+    ASSERT_TRUE(vertex.valid()) << vertex.failure;
+    const auto fragment = compile_spirv_to_msl(culled_fs.words.data(), culled_fs.words.size(), ShaderStage::Fragment,
+                                               mopts, "main", &pd.fragment_entry_point);
+    ASSERT_TRUE(fragment.valid()) << fragment.failure;
+    pd.vertex_shader_msl = vertex.msl_text();
+    pd.fragment_shader_msl = fragment.msl_text();
+    pd.color_formats[0] = PixelFormat::RGBA8Unorm;
+    pd.color_format = pd.color_formats[0];
+    pd.synchronous_compile = true;
+    auto pipeline = device.create_pipeline(pd);
+    ASSERT_TRUE(pipeline && pipeline->valid()) << last_pipeline_failure();
+
+    BackendTexture2DDesc td{};
+    td.width = 2;
+    td.height = 1;
+    td.mip_levels = td.array_size = 1;
+    td.pixel_format = PixelFormat::RGBA8Unorm;
+    td.render_target = true;
+    td.shader_resource = true;
+    const std::array<vitreo::u8, 8> cleared{};
+    auto target = device.create_texture_2d(td, cleared.data(), 8);
+    ASSERT_TRUE(target);
+    BackendRenderPassDesc pass_desc{};
+    pass_desc.color_targets[0] = target.get();
+    pass_desc.color_formats[0] = PixelFormat::RGBA8Unorm;
+    pass_desc.preserve_color_contents = true;
+    auto pass = device.create_render_pass_standalone(pass_desc);
+    ASSERT_TRUE(pass && pass->valid());
+    BackendDrawCall call{};
+    call.pipeline = pipeline.get();
+    call.topology = BackendPrimitiveTopology::TriangleList;
+    call.vertex_count = 6;
+    call.instance_count = 1;
+    call.viewport = {0, 0, 2, 1, 0, 1};
+    ASSERT_TRUE(pass->draw(call) && pass->end());
+    std::array<vitreo::u8, 8> pixels{};
+    ASSERT_TRUE(target->readback_slice(0, 0, pixels.data(), 8));
+    EXPECT_EQ((std::array<vitreo::u8, 4>{pixels[0], pixels[1], pixels[2], pixels[3]}),
+              (std::array<vitreo::u8, 4>{0, 0, 0, 0}))
+        << "the all-negative triangle is culled";
+    EXPECT_EQ((std::array<vitreo::u8, 4>{pixels[4], pixels[5], pixels[6], pixels[7]}),
+              (std::array<vitreo::u8, 4>{255, 255, 255, 255}))
+        << "the mixed triangle is drawn";
 }

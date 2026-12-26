@@ -13,18 +13,21 @@
 /// This engine implements exactly that byte-in / byte-out contract on top of
 /// macOS Secure Transport (`SSLContextRef`), whose I/O-callback model is a
 /// natural fit: the guest's socket bytes are fed through a memory buffer instead
-/// of a real fd. No guest types appear here — the SSPI marshaling lives in
+/// of a real fd. No guest types appear here -- the SSPI marshaling lives in
 /// secur32.cpp; this layer is pure host C++.
 
+#include <atomic>
 #include <cstdint>
 #include <cstddef>
+#include <mutex>
 #include <string>
 #include <vector>
 
 namespace vitreo::winapi::schannel {
 
-/// One TLS client session. Not thread-safe; callers serialize per session
-/// (SSPI contexts are used from a single guest thread at a time).
+/// One TLS client session. A program may encrypt on one thread while another
+/// decrypts (Learn, EncryptMessage (Schannel)); Secure Transport may not, so
+/// the calls that use it take turns. None of them waits for the network.
 class TlsSession {
 public:
     ~TlsSession();
@@ -49,7 +52,12 @@ public:
 
     /// Handshake finished (SEC_E_OK was returned). Schannel rejects the record
     /// layer and SECPKG_ATTR_STREAM_SIZES on a context before this point.
+    /// False again while a new handshake runs.
     bool complete() const noexcept { return m_complete; }
+
+    /// The server asked for a new handshake (DecStep::Renegotiate) and the next
+    /// handshake() starts it. Until then encrypt() goes on with the old keys.
+    bool renegotiation_requested() const noexcept { return m_renegotiation_requested; }
 
     /// Why the last handshake step returned Step::Fatal.
     enum class Failure {
@@ -88,6 +96,8 @@ public:
         Ok,              ///< Produced plaintext (possibly empty) and consumed input.
         NeedMoreInput,   ///< Incomplete record; nothing consumed.
         Closed,          ///< Peer sent close_notify.
+        Renegotiate,     ///< Consumed the server's request for a new handshake.
+        Expired,         ///< Nothing is decrypted between that and the handshake.
         Fatal,           ///< Decrypt failed.
     };
 
@@ -128,6 +138,7 @@ public:
 
 private:
     void capture_peer_certificate();
+    Step start_renegotiation(std::vector<uint8_t>& out);
     TlsSession() = default;
 
     // Secure Transport I/O callbacks pull from / push to these members.
@@ -138,7 +149,10 @@ private:
     std::string m_host;
     bool m_verify_peer = true;
     bool m_check_server_name = true;
-    bool m_complete = false;
+    std::mutex m_mutex;         ///< Held while Secure Transport works.
+    std::atomic<bool> m_complete{false};
+    std::atomic<bool> m_renegotiation_requested{false};
+    std::vector<uint8_t> m_hello_request;  ///< The record that asked for it.
     Failure m_last_failure = Failure::None;
     uint64_t m_peer_not_after = 0;
     bool m_shutdown_pending = false;

@@ -5,7 +5,7 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/graphics/dwrite/font_backend.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -25,13 +25,36 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dwrite {
+namespace {
+
+using Entries = std::vector<std::pair<std::u16string, std::u16string>>;
+
+/// The (locale, value) pairs an IDWriteLocalizedStrings holds: its entries
+/// when it was built with several, else the single en-us value.
+Entries entries_of(const std::u16string& value, const Entries& entries) {
+    if (!entries.empty()) return entries;
+    return Entries{{u"en-us", value}};
+}
+
+bool locale_equal(std::u16string_view a, std::u16string_view b) {
+    const auto fold = [](char16_t ch) {
+        return ch >= u'A' && ch <= u'Z' ? static_cast<char16_t>(ch + (u'a' - u'A')) : ch;
+    };
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [&](char16_t l, char16_t r) { return fold(l) == fold(r); });
+}
+
+}  // namespace
+
 void DWriteManager::impl_StringsGetCount(Marshaler& m) {
     const auto strings = m_objects.find(m.arg_ptr(0));
-    m.set_return(strings != m_objects.end() &&
-                         strings->second.type == ObjectType::LocalizedStrings
-                     ? 1u
-                     : 0u);
+    if (strings == m_objects.end() || strings->second.type != ObjectType::LocalizedStrings) {
+        m.set_return(0);
+        return;
+    }
+    const auto& entries = strings->second.localized_entries;
+    m.set_return(entries.empty() ? 1u : static_cast<u32>(entries.size()));
 }
 
 void DWriteManager::impl_StringsFindLocaleName(Marshaler& m) {
@@ -59,22 +82,14 @@ void DWriteManager::impl_StringsFindLocaleName(Marshaler& m) {
         m.set_return(E_INVALIDARG);
         return;
     }
-    constexpr std::u16string_view EN_US = u"en-us";
-    const auto fold = [](char16_t ch) {
-        return ch >= u'A' && ch <= u'Z'
-            ? static_cast<char16_t>(ch + (u'a' - u'A'))
-            : ch;
-    };
-    const bool matches = locale.value().size() == EN_US.size() &&
-        std::equal(locale.value().begin(), locale.value().end(), EN_US.begin(),
-                   [&](char16_t left, char16_t right) {
-                       return fold(left) == fold(right);
-                   });
-    if (matches &&
-        (m.write_u32(index_out, 0).is_err() ||
-         m.write_u32(exists_out, 1).is_err())) {
-        m.set_return(E_POINTER);
-        return;
+    const Entries entries = entries_of(strings->second.localized_value, strings->second.localized_entries);
+    for (usize i = 0; i < entries.size(); ++i) {
+        if (!locale_equal(locale.value(), entries[i].first)) continue;
+        if (m.write_u32(index_out, static_cast<u32>(i)).is_err() || m.write_u32(exists_out, 1).is_err()) {
+            m.set_return(E_POINTER);
+            return;
+        }
+        break;
     }
     m.set_return(S_OK);
 }
@@ -87,12 +102,17 @@ void DWriteManager::impl_StringsGetLocaleNameLength(Marshaler& m) {
         m.set_return(E_POINTER);
         return;
     }
-    if (strings == m_objects.end() ||
-        strings->second.type != ObjectType::LocalizedStrings || index != 0) {
+    if (strings == m_objects.end() || strings->second.type != ObjectType::LocalizedStrings) {
         m.set_return(E_INVALIDARG);
         return;
     }
-    m.set_return(m.write_u32(length_out, 5).is_ok() ? S_OK : E_POINTER);
+    const Entries entries = entries_of(strings->second.localized_value, strings->second.localized_entries);
+    if (index >= entries.size()) {
+        m.set_return(E_INVALIDARG);
+        return;
+    }
+    m.set_return(m.write_u32(length_out, static_cast<u32>(entries[index].first.size())).is_ok() ? S_OK
+                                                                                               : E_POINTER);
 }
 
 void DWriteManager::impl_StringsGetLocaleName(Marshaler& m) {
@@ -100,9 +120,12 @@ void DWriteManager::impl_StringsGetLocaleName(Marshaler& m) {
     const u32 index = static_cast<u32>(m.arg(1));
     const GuestAddr buffer = m.arg_ptr(2);
     const u32 size = static_cast<u32>(m.arg(3));
-    constexpr std::u16string_view EN_US = u"en-us";
-    if (strings == m_objects.end() ||
-        strings->second.type != ObjectType::LocalizedStrings || index != 0) {
+    if (strings == m_objects.end() || strings->second.type != ObjectType::LocalizedStrings) {
+        m.set_return(E_INVALIDARG);
+        return;
+    }
+    const Entries entries = entries_of(strings->second.localized_value, strings->second.localized_entries);
+    if (index >= entries.size()) {
         m.set_return(E_INVALIDARG);
         return;
     }
@@ -110,20 +133,18 @@ void DWriteManager::impl_StringsGetLocaleName(Marshaler& m) {
         m.set_return(E_POINTER);
         return;
     }
-    if (size < EN_US.size() + 1) {
+    const auto& locale = entries[index].first;
+    if (size < locale.size() + 1) {
         m.set_return(E_NOT_SUFFICIENT_BUFFER);
         return;
     }
-    for (usize i = 0; i < EN_US.size(); ++i) {
-        if (m.write_u16(buffer + i * sizeof(u16), EN_US[i]).is_err()) {
+    for (usize i = 0; i < locale.size(); ++i) {
+        if (m.write_u16(buffer + i * sizeof(u16), locale[i]).is_err()) {
             m.set_return(E_POINTER);
             return;
         }
     }
-    m.set_return(
-        m.write_u16(buffer + EN_US.size() * sizeof(u16), 0).is_ok()
-            ? S_OK
-            : E_POINTER);
+    m.set_return(m.write_u16(buffer + locale.size() * sizeof(u16), 0).is_ok() ? S_OK : E_POINTER);
 }
 
 void DWriteManager::impl_StringsGetStringLength(Marshaler& m) {
@@ -134,20 +155,22 @@ void DWriteManager::impl_StringsGetStringLength(Marshaler& m) {
         m.set_return(E_POINTER);
         return;
     }
-    if (strings == m_objects.end() ||
-        strings->second.type != ObjectType::LocalizedStrings || index != 0 ||
-        strings->second.localized_value.empty()) {
+    if (strings == m_objects.end() || strings->second.type != ObjectType::LocalizedStrings ||
+        (strings->second.localized_entries.empty() && strings->second.localized_value.empty())) {
         m.set_return(E_INVALIDARG);
         return;
     }
-    const usize length = strings->second.localized_value.size();
+    const Entries entries = entries_of(strings->second.localized_value, strings->second.localized_entries);
+    if (index >= entries.size()) {
+        m.set_return(E_INVALIDARG);
+        return;
+    }
+    const usize length = entries[index].second.size();
     if (length > std::numeric_limits<u32>::max()) {
         m.set_return(E_OUTOFMEMORY);
         return;
     }
-    m.set_return(m.write_u32(length_out, static_cast<u32>(length)).is_ok()
-                     ? S_OK
-                     : E_POINTER);
+    m.set_return(m.write_u32(length_out, static_cast<u32>(length)).is_ok() ? S_OK : E_POINTER);
 }
 
 void DWriteManager::impl_StringsGetString(Marshaler& m) {
@@ -155,9 +178,13 @@ void DWriteManager::impl_StringsGetString(Marshaler& m) {
     const u32 index = static_cast<u32>(m.arg(1));
     const GuestAddr buffer = m.arg_ptr(2);
     const u32 size = static_cast<u32>(m.arg(3));
-    if (strings == m_objects.end() ||
-        strings->second.type != ObjectType::LocalizedStrings || index != 0 ||
-        strings->second.localized_value.empty()) {
+    if (strings == m_objects.end() || strings->second.type != ObjectType::LocalizedStrings ||
+        (strings->second.localized_entries.empty() && strings->second.localized_value.empty())) {
+        m.set_return(E_INVALIDARG);
+        return;
+    }
+    const Entries entries = entries_of(strings->second.localized_value, strings->second.localized_entries);
+    if (index >= entries.size()) {
         m.set_return(E_INVALIDARG);
         return;
     }
@@ -165,7 +192,7 @@ void DWriteManager::impl_StringsGetString(Marshaler& m) {
         m.set_return(E_POINTER);
         return;
     }
-    const auto& value = strings->second.localized_value;
+    const auto& value = entries[index].second;
     if (size < value.size() + 1) {
         m.set_return(E_NOT_SUFFICIENT_BUFFER);
         return;
@@ -188,11 +215,11 @@ void DWriteManager::impl_StringsGetString(Marshaler& m) {
         }
         dwrite_diag_printf(
                      "[dwrite-diag] LocalizedStrings::GetString "
-                     "strings=0x%llx index=0 value='%s' length=%zu -> S_OK\n",
-                     static_cast<unsigned long long>(m.arg_ptr(0)),
+                     "strings=0x%llx index=%u value='%s' length=%zu -> S_OK\n",
+                     static_cast<unsigned long long>(m.arg_ptr(0)), index,
                      ascii_value.c_str(), value.size());
     }
     m.set_return(S_OK);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dwrite

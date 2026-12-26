@@ -25,15 +25,15 @@ TEST_F(DxgiManagerTest, EnumeratesOneAdapterAndReturnsNotFoundAfterIt) {
     Marshaler marshaler(memory);
     marshaler.attach_cpu(cpu);
     manager.impl_EnumAdapters1(marshaler);
-    EXPECT_EQ(cpu.gpr.rax, dxgi::ERROR_NOT_FOUND);
+    EXPECT_EQ(cpu.gpr.rax, dxgi::DXGI_ERROR_NOT_FOUND);
     EXPECT_EQ(memory.read_u64(ADAPTER_ADDRESS).value(), 0u);
 }
 
-// Adapter profile policy (.docs/contracts/dxgi.md): a discrete-class adapter.
-// DXGI_ADAPTER_DESC1 x64 (dxgi.h): Description[128] WCHAR, four UINTs from
-// 256, DedicatedVideoMemory / DedicatedSystemMemory / SharedSystemMemory as
-// 8-byte SIZE_Ts at 272 / 280 / 288, AdapterLuid at 296, Flags at 304
-// (DXGI_ADAPTER_FLAG_NONE: not remote, not software).
+// Adapter profile policy: a discrete-class adapter. DXGI_ADAPTER_DESC1 x64
+// (dxgi.h): Description[128] WCHAR, four UINTs from 256, DedicatedVideoMemory
+// / DedicatedSystemMemory / SharedSystemMemory as 8-byte SIZE_Ts at 272 / 280
+// / 288, AdapterLuid at 296, Flags at 304 (DXGI_ADAPTER_FLAG_NONE: not
+// remote, not software).
 TEST_F(DxgiManagerTest, GetDesc1ReportsMetalAdapterAsDiscreteClass) {
     const GuestAddr adapter = enum_adapter(create_factory());
     cpu.gpr.rcx = adapter;

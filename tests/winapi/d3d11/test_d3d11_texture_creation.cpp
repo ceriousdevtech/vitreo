@@ -353,7 +353,7 @@ TEST_F(D3D11ManagerTest, ObjectStorageGrowsPastOneChunkOfInterfaces) {
     marshaler.attach_cpu(cpu);
     // D3D11_BUFFER_DESC: ByteWidth, Usage, BindFlags, CPUAccessFlags,
     // MiscFlags, StructureByteStride. A constant buffer is the smallest
-    // interface UE5 allocates in bulk — one per material per pass.
+    // interface UE5 allocates in bulk -- one per material per pass.
     const std::array<u32, 6> desc{256, 0, 0x4, 0, 0, 0};
     ASSERT_TRUE(memory.write_bytes(
         GPU_BUFFER_DESC, reinterpret_cast<const Byte*>(desc.data()),
@@ -379,7 +379,7 @@ TEST_F(D3D11ManagerTest, ObjectStorageGrowsPastOneChunkOfInterfaces) {
         created.push_back(buffer);
     }
 
-    // Every interface must be distinct and independently addressable —
+    // Every interface must be distinct and independently addressable --
     // growing must not recycle a live object into a second one.
     std::unordered_set<GuestAddr> unique(created.begin(), created.end());
     EXPECT_EQ(unique.size(), created.size());
@@ -423,31 +423,31 @@ TEST_F(D3D11ManagerTest, CreatesBlockCompressedTexturesAcrossTheWholeBcFamily) {
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK) << "BC5_UNORM";
     EXPECT_NE(memory.read_u64(TEXTURE_OUT).value(), 0u);
     EXPECT_EQ(backend.state.last_texture_desc.pixel_format,
-              graphics::PixelFormat::BC5_RGUnorm);
+              ::vitreo::graphics::PixelFormat::BC5_RGUnorm);
 
     // Every remaining BC format, each mapping to its own Metal format rather
     // than collapsing onto a neighbour: a wrong BC format decodes to garbage
     // rather than failing.
     struct BcCase {
         u32 dxgi;
-        graphics::PixelFormat expected;
+        ::vitreo::graphics::PixelFormat expected;
         const char* name;
     };
     const std::array<BcCase, 12> cases{{
-        {72, graphics::PixelFormat::BC1_RGBA_sRGB,      "BC1_UNORM_SRGB"},
-        {75, graphics::PixelFormat::BC2_RGBA_sRGB,      "BC2_UNORM_SRGB"},
-        {78, graphics::PixelFormat::BC3_RGBA_sRGB,      "BC3_UNORM_SRGB"},
-        {80, graphics::PixelFormat::BC4_RUnorm,         "BC4_UNORM"},
-        {81, graphics::PixelFormat::BC4_RSnorm,         "BC4_SNORM"},
-        {84, graphics::PixelFormat::BC5_RGSnorm,        "BC5_SNORM"},
-        {95, graphics::PixelFormat::BC6H_RGBUfloat,     "BC6H_UF16"},
-        {96, graphics::PixelFormat::BC6H_RGBFloat,      "BC6H_SF16"},
-        {99, graphics::PixelFormat::BC7_RGBAUnorm_sRGB, "BC7_UNORM_SRGB"},
+        {72, ::vitreo::graphics::PixelFormat::BC1_RGBA_sRGB,      "BC1_UNORM_SRGB"},
+        {75, ::vitreo::graphics::PixelFormat::BC2_RGBA_sRGB,      "BC2_UNORM_SRGB"},
+        {78, ::vitreo::graphics::PixelFormat::BC3_RGBA_sRGB,      "BC3_UNORM_SRGB"},
+        {80, ::vitreo::graphics::PixelFormat::BC4_RUnorm,         "BC4_UNORM"},
+        {81, ::vitreo::graphics::PixelFormat::BC4_RSnorm,         "BC4_SNORM"},
+        {84, ::vitreo::graphics::PixelFormat::BC5_RGSnorm,        "BC5_SNORM"},
+        {95, ::vitreo::graphics::PixelFormat::BC6H_RGBUfloat,     "BC6H_UF16"},
+        {96, ::vitreo::graphics::PixelFormat::BC6H_RGBFloat,      "BC6H_SF16"},
+        {99, ::vitreo::graphics::PixelFormat::BC7_RGBAUnorm_sRGB, "BC7_UNORM_SRGB"},
         // TYPELESS resources are legal and resolve to the unsigned member of
         // their family; the view supplies the interpretation.
-        {82, graphics::PixelFormat::BC5_RGUnorm,        "BC5_TYPELESS"},
-        {79, graphics::PixelFormat::BC4_RUnorm,         "BC4_TYPELESS"},
-        {70, graphics::PixelFormat::BC1_RGBA,           "BC1_TYPELESS"},
+        {82, ::vitreo::graphics::PixelFormat::BC5_RGUnorm,        "BC5_TYPELESS"},
+        {79, ::vitreo::graphics::PixelFormat::BC4_RUnorm,         "BC4_TYPELESS"},
+        {70, ::vitreo::graphics::PixelFormat::BC1_RGBA,           "BC1_TYPELESS"},
     }};
     for (const auto& c : cases) {
         create_bc(c.dxgi, 64, 64, 1);
@@ -458,12 +458,12 @@ TEST_F(D3D11ManagerTest, CreatesBlockCompressedTexturesAcrossTheWholeBcFamily) {
 
     // Block footprints must follow the format, not the family: BC1 and BC4
     // pack a 4x4 block into 8 bytes, the rest into 16.
-    EXPECT_EQ(graphics::compressed_block_bytes(
-                  graphics::PixelFormat::BC4_RUnorm), 8u);
-    EXPECT_EQ(graphics::compressed_block_bytes(
-                  graphics::PixelFormat::BC5_RGUnorm), 16u);
-    EXPECT_EQ(graphics::compressed_block_bytes(
-                  graphics::PixelFormat::BC6H_RGBFloat), 16u);
+    EXPECT_EQ(::vitreo::graphics::compressed_block_bytes(
+                  ::vitreo::graphics::PixelFormat::BC4_RUnorm), 8u);
+    EXPECT_EQ(::vitreo::graphics::compressed_block_bytes(
+                  ::vitreo::graphics::PixelFormat::BC5_RGUnorm), 16u);
+    EXPECT_EQ(::vitreo::graphics::compressed_block_bytes(
+                  ::vitreo::graphics::PixelFormat::BC6H_RGBFloat), 16u);
 }
 
 TEST_F(D3D11ManagerTest, CreatesRenderTargetVolumeTexture) {
@@ -488,7 +488,7 @@ TEST_F(D3D11ManagerTest, CreatesRenderTargetVolumeTexture) {
     };
 
     // Learn D3D11_TEXTURE3D_DESC: a volume texture is a legal render target on
-    // its own — a 3D render-target view selects a mip and a range of W slices.
+    // its own -- a 3D render-target view selects a mip and a range of W slices.
     // This is the shape UE5 uses for a GPU-filled colour lookup table.
     // 1x1x1, B8G8R8A8_TYPELESS, DEFAULT, SHADER_RESOURCE | RENDER_TARGET.
     create_texture_3d({1, 1, 1, 1, 90, 0, 0x8 | 0x20, 0, 0});
@@ -574,8 +574,8 @@ TEST_F(D3D11ManagerTest, RenderTargetViewDimensionIsAViewProperty) {
         d3d11.impl_DeviceMethod(marshaler, 9);
     };
 
-    // Learn D3D11_RTV_DIMENSION: every Texture2D is an array — of one element
-    // when ArraySize is 1 — so TEXTURE2DARRAY (5) over a single-slice
+    // Learn D3D11_RTV_DIMENSION: every Texture2D is an array -- of one element
+    // when ArraySize is 1 -- so TEXTURE2DARRAY (5) over a single-slice
     // resource is legal, and so is TEXTURE2D (4) over an array resource,
     // which addresses slice 0.
     create_rtv(single, {10, 5, 0, 0, 1});

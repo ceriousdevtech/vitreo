@@ -2,7 +2,7 @@
 /// @file test_slist.cpp
 /// @brief SList layouts from winnt.h (10.0.26100) for both bitnesses.
 
-#include "winapi/kernel32/synchronization/slist.hpp"
+#include "winapi/system/ntdll/sync/slist.hpp"
 #include "core/memory/guest_memory.hpp"
 
 #include <gtest/gtest.h>

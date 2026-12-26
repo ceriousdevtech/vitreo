@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — String ops (STOSD, MOVSB, MOVSD_STR — REP and non-REP)
+// Vitreo JIT -- String ops (STOSD, MOVSB, MOVSD_STR -- REP and non-REP)
 
 #include "../jit_helpers.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 
 #include <vitreo/diagnostics.hpp>
 
@@ -20,7 +21,7 @@ namespace {
 // rather than masked (4096 once encoded CMP #0) or silently dropped.
 u32 short_rep_elems() noexcept {
     static const u32 v = [] {
-        if (const char* e = std::getenv("VITREO_JIT_SHORT_REP")) {
+        if (const char* e = switches::core_jit::jit_short_rep.c_str()) {
             char* end = nullptr;
             const unsigned long parsed = std::strtoul(e, &end, 0);
             if (end != e && *end == '\0') {
@@ -78,7 +79,7 @@ void JitCompiler::emit_rep_movs_stos_or_helper(u32 elem_sz, bool is_stos,
     // protected mode, so the counter is RCX/ECX and the pointers RSI/RDI or
     // ESI/EDI. A 0x67 prefix picks the other width; the callers keep those
     // forms on the helper, so `m_block_is_64bit` decides it here. `elem_sz`
-    // is independent — MOVSB in a 64-bit block moves one byte through 64-bit
+    // is independent -- MOVSB in a 64-bit block moves one byte through 64-bit
     // RSI/RDI.
     const bool w64 = m_block_is_64bit;
     auto step_ptr = [&](u8 reg, bool backward) {
@@ -91,11 +92,11 @@ void JitCompiler::emit_rep_movs_stos_or_helper(u32 elem_sz, bool is_stos,
         }
     };
 
-    constexpr u8 kDf = REG_SCRATCH3;     // W3 — DF, consumed once
-    constexpr u8 kVal = REG_SCRATCH1;    // X1/W1 — loaded element (MOVS)
+    constexpr u8 kDf = REG_SCRATCH3;     // W3 -- DF, consumed once
+    constexpr u8 kVal = REG_SCRATCH1;    // X1/W1 -- loaded element (MOVS)
 
     // Intel SDM Vol. 2, "REP/REPE/REPZ/REPNE/REPNZ": if the count register is
-    // zero the instruction is not executed at all — RSI/RDI are NOT stepped.
+    // zero the instruction is not executed at all -- RSI/RDI are not stepped.
     // In long mode that test is on all 64 bits of RCX: a count with zero low
     // half but a set high half is not zero.
     const usize done_cbz = m_code_buf.size();
@@ -108,7 +109,7 @@ void JitCompiler::emit_rep_movs_stos_or_helper(u32 elem_sz, bool is_stos,
 
     const u32 rf_off = cpu_rflags_offset();
     emit(arm64::ldr_x_uoff(kDf, REG_CPU_STATE, rf_off / 8));
-    emit(0x530A2863u);  // UBFX W3, W3, #10, #1 — DF
+    emit(0x530A2863u);  // UBFX W3, W3, #10, #1 -- DF
 
     const usize df_cbz = m_code_buf.size();
     emit(0);  // CBZ W3, forward
@@ -178,90 +179,23 @@ void JitCompiler::emit_rep_movs_stos_or_helper(u32 elem_sz, bool is_stos,
         static_cast<i32>(done_pos - b_done_f) * 4);
 }
 
-bool JitCompiler::compile_string_ops(const DecodedInstruction& instr,
-                                      u64 instr_rip, u64 next_rip,
-                                      bool is_last) {
-
-    const auto add_default_base = [&](SegReg segment) {
-        if (!m_block_is_64bit) {
-            emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE,
-                                   seg_base_offset(segment) >> 3));
-            emit(arm64::add_w(REG_SCRATCH2, REG_SCRATCH2, REG_SCRATCH3));
-        }
-    };
-    switch (instr.opcode) {
-
-    // ---- STOSB / STOSW / STOSD — store AL/AX/EAX to [EDI], adjust EDI ±size ----
-    case Opcode::STOSB:
-    case Opcode::STOSW:
-    case Opcode::STOSD: {
-        const u32 elem_sz = (instr.opcode == Opcode::STOSB) ? 1u
-                          : (instr.opcode == Opcode::STOSW) ? 2u : 4u;
-        if (instr.prefixes.rep) {
-            const u32 helper_off =
-                  (instr.opcode == Opcode::STOSB) ? JIT_CTX_OFF_REP_STOSB
-                : (instr.opcode == Opcode::STOSW) ? JIT_CTX_OFF_REP_STOSW
-                                                  : JIT_CTX_OFF_REP_STOSD;
-            if (instr.prefixes.address_size) {
-                emit(arm64::mov_x(0, REG_CPU_STATE));
-                emit(arm64::ldr_x_uoff(1, REG_JIT_CTX,
-                                        JIT_CTX_OFF_MEMORY >> 3));
-                emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, helper_off >> 3));
-                emit_helper_blr();
-                // The REP helpers now report a faulting element as a pending
-                // STATUS_ACCESS_VIOLATION instead of stopping silently; drain it
-                // here or the block runs on past the fault.
-                emit_exit_if_pending_raise();
-            } else {
-                emit_rep_movs_stos_or_helper(elem_sz, true, helper_off);
-            }
-            break;
-        }
-
-        // DF lives in rflags bit 10 and is never written by lazy FlagOp
-        // materialization — read it without settling pending ALU flags.
-        emit_load_gpr32(REG_SCRATCH1, static_cast<u8>(RegIndex::RAX));
-        emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RDI));
-        switch (elem_sz) {
-        case 1: emit_guest_store8(REG_SCRATCH1, REG_SCRATCH0); break;
-        case 2: emit_guest_store16(REG_SCRATCH1, REG_SCRATCH0); break;
-        default: emit_guest_store32(REG_SCRATCH1, REG_SCRATCH0); break;
-        }
-
-        u32 rf_off = cpu_rflags_offset();
-        emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off / 8));
-        emit(0x530A2863u); // UBFX W3, W3, #10, #1 — DF
-
-        emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RDI));
-
-        usize cbz_pos = m_code_buf.size();
-        emit(0);
-        emit(arm64::sub_x_imm(REG_SCRATCH0, REG_SCRATCH0, elem_sz));
-        usize b_pos = m_code_buf.size();
-        emit(0);
-        usize df_clear_pos = m_code_buf.size();
-        emit(arm64::add_x_imm(REG_SCRATCH0, REG_SCRATCH0, elem_sz));
-        usize skip_pos = m_code_buf.size();
-
-        m_code_buf[cbz_pos] = arm64::cbz_w(REG_SCRATCH3,
-            static_cast<i32>(df_clear_pos - cbz_pos) * 4);
-        m_code_buf[b_pos] = arm64::b_imm(
-            static_cast<i32>(skip_pos - b_pos) * 4);
-
-        emit_store_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RDI));
-        break;
+void JitCompiler::emit_string_default_base(SegReg segment) {
+    if (!m_block_is_64bit) {
+        emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE,
+                               seg_base_offset(segment) >> 3));
+        emit(arm64::add_w(REG_SCRATCH2, REG_SCRATCH2, REG_SCRATCH3));
     }
+}
 
-    // ---- LODSB / LODSW / LODSD — load [ESI] into AL/AX/EAX, adjust ESI ±size ----
-    // Intel SDM Vol. 2: LODS. REP forms share these opcodes via the REP prefix.
-    case Opcode::LODSB:
-    case Opcode::LODSW:
-    case Opcode::LODSD: {
-        if (instr.prefixes.rep) {
-            const u32 helper_off =
-                  (instr.opcode == Opcode::LODSB) ? JIT_CTX_OFF_REP_LODSB
-                : (instr.opcode == Opcode::LODSW) ? JIT_CTX_OFF_REP_LODSW
-                                                  : JIT_CTX_OFF_REP_LODSD;
+void JitCompiler::compile_string_stos(const DecodedInstruction& instr) {
+    const u32 elem_sz = (instr.opcode == Opcode::STOSB) ? 1u
+                      : (instr.opcode == Opcode::STOSW) ? 2u : 4u;
+    if (instr.prefixes.rep) {
+        const u32 helper_off =
+              (instr.opcode == Opcode::STOSB) ? JIT_CTX_OFF_REP_STOSB
+            : (instr.opcode == Opcode::STOSW) ? JIT_CTX_OFF_REP_STOSW
+                                              : JIT_CTX_OFF_REP_STOSD;
+        if (instr.prefixes.address_size) {
             emit(arm64::mov_x(0, REG_CPU_STATE));
             emit(arm64::ldr_x_uoff(1, REG_JIT_CTX,
                                     JIT_CTX_OFF_MEMORY >> 3));
@@ -271,130 +205,128 @@ bool JitCompiler::compile_string_ops(const DecodedInstruction& instr,
             // STATUS_ACCESS_VIOLATION instead of stopping silently; drain it
             // here or the block runs on past the fault.
             emit_exit_if_pending_raise();
-            break;
-        }
-        const u32 elem_sz = (instr.opcode == Opcode::LODSB) ? 1u
-                          : (instr.opcode == Opcode::LODSW) ? 2u : 4u;
-
-        emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
-        switch (elem_sz) {
-        case 1:
-            emit_guest_load8(REG_SCRATCH1, REG_SCRATCH0);
-            emit_store_gpr8(REG_SCRATCH1, static_cast<u8>(RegIndex::RAX));
-            break;
-        case 2:
-            emit_guest_load16(REG_SCRATCH1, REG_SCRATCH0);
-            emit_store_gpr16(REG_SCRATCH1, static_cast<u8>(RegIndex::RAX));
-            break;
-        default:
-            emit_guest_load32(REG_SCRATCH1, REG_SCRATCH0);
-            emit_store_gpr32(REG_SCRATCH1, static_cast<u8>(RegIndex::RAX));
-            break;
-        }
-
-        // DF lives in rflags bit 10 — read without settling pending ALU flags.
-        u32 rf_off = cpu_rflags_offset();
-        emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off / 8));
-        emit(0x530A2863u); // UBFX W3, W3, #10, #1 — DF
-
-        emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
-
-        usize cbz_pos = m_code_buf.size();
-        emit(0);
-        emit(arm64::sub_x_imm(REG_SCRATCH0, REG_SCRATCH0, elem_sz));
-        usize b_pos = m_code_buf.size();
-        emit(0);
-        usize df_clear_pos = m_code_buf.size();
-        emit(arm64::add_x_imm(REG_SCRATCH0, REG_SCRATCH0, elem_sz));
-        usize skip_pos = m_code_buf.size();
-
-        m_code_buf[cbz_pos] = arm64::cbz_w(REG_SCRATCH3,
-            static_cast<i32>(df_clear_pos - cbz_pos) * 4);
-        m_code_buf[b_pos] = arm64::b_imm(
-            static_cast<i32>(skip_pos - b_pos) * 4);
-
-        emit_store_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
-        break;
-    }
-
-    // ---- MOVSB — move byte [ESI] → [EDI], adjust ESI/EDI ----
-    case Opcode::MOVSB: {
-        if (instr.prefixes.rep) {
-            if (instr.prefixes.address_size) {
-                emit(arm64::mov_x(0, REG_CPU_STATE));
-                emit(arm64::ldr_x_uoff(1, REG_JIT_CTX,
-                                        JIT_CTX_OFF_MEMORY >> 3));
-                emit(arm64::ldr_x_uoff(16, REG_JIT_CTX,
-                                        JIT_CTX_OFF_REP_MOVSB >> 3));
-                emit_helper_blr();
-                // The REP helpers now report a faulting element as a pending
-                // STATUS_ACCESS_VIOLATION instead of stopping silently; drain it
-                // here or the block runs on past the fault.
-                emit_exit_if_pending_raise();
-            } else {
-                emit_rep_movs_stos_or_helper(1, false, JIT_CTX_OFF_REP_MOVSB);
-            }
         } else {
-            // DF is a control flag — read rflags bit 10 without materializing
-            // a pending lazy FlagOp.
-            emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
-            emit_guest_load8(REG_SCRATCH2, REG_SCRATCH0);
-            emit_load_gpr_ptr(REG_SCRATCH1, static_cast<u8>(RegIndex::RDI));
-            emit_guest_store8(REG_SCRATCH2, REG_SCRATCH1);
-
-            emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
-            emit_load_gpr_ptr(REG_SCRATCH1, static_cast<u8>(RegIndex::RDI));
-
-            u32 rf_off = cpu_rflags_offset();
-            emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off / 8));
-            emit(0x530A2863u); // UBFX W3, W3, #10, #1
-
-            usize cbz_pos = m_code_buf.size();
-            emit(0);
-            emit(arm64::sub_x_imm(REG_SCRATCH0, REG_SCRATCH0, 1));
-            emit(arm64::sub_x_imm(REG_SCRATCH1, REG_SCRATCH1, 1));
-            usize b_pos = m_code_buf.size();
-            emit(0);
-            usize df_clear_pos = m_code_buf.size();
-            emit(arm64::add_x_imm(REG_SCRATCH0, REG_SCRATCH0, 1));
-            emit(arm64::add_x_imm(REG_SCRATCH1, REG_SCRATCH1, 1));
-            usize skip_pos = m_code_buf.size();
-
-            m_code_buf[cbz_pos] = arm64::cbz_w(REG_SCRATCH3,
-                static_cast<i32>(df_clear_pos - cbz_pos) * 4);
-            m_code_buf[b_pos] = arm64::b_imm(
-                static_cast<i32>(skip_pos - b_pos) * 4);
-
-            emit_store_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
-            emit_store_gpr_ptr(REG_SCRATCH1, static_cast<u8>(RegIndex::RDI));
+            emit_rep_movs_stos_or_helper(elem_sz, true, helper_off);
         }
+        return;
+    }
+
+    // DF lives in rflags bit 10 and is never written by lazy FlagOp
+    // materialization -- read it without settling pending ALU flags.
+    emit_load_gpr32(REG_SCRATCH1, static_cast<u8>(RegIndex::RAX));
+    emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RDI));
+    switch (elem_sz) {
+    case 1: emit_guest_store8(REG_SCRATCH1, REG_SCRATCH0); break;
+    case 2: emit_guest_store16(REG_SCRATCH1, REG_SCRATCH0); break;
+    default: emit_guest_store32(REG_SCRATCH1, REG_SCRATCH0); break;
+    }
+
+    u32 rf_off = cpu_rflags_offset();
+    emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off / 8));
+    emit(0x530A2863u); // UBFX W3, W3, #10, #1 -- DF
+
+    emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RDI));
+
+    usize cbz_pos = m_code_buf.size();
+    emit(0);
+    emit(arm64::sub_x_imm(REG_SCRATCH0, REG_SCRATCH0, elem_sz));
+    usize b_pos = m_code_buf.size();
+    emit(0);
+    usize df_clear_pos = m_code_buf.size();
+    emit(arm64::add_x_imm(REG_SCRATCH0, REG_SCRATCH0, elem_sz));
+    usize skip_pos = m_code_buf.size();
+
+    m_code_buf[cbz_pos] = arm64::cbz_w(REG_SCRATCH3,
+        static_cast<i32>(df_clear_pos - cbz_pos) * 4);
+    m_code_buf[b_pos] = arm64::b_imm(
+        static_cast<i32>(skip_pos - b_pos) * 4);
+
+    emit_store_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RDI));
+}
+
+void JitCompiler::compile_string_lods(const DecodedInstruction& instr) {
+    if (instr.prefixes.rep) {
+        const u32 helper_off =
+              (instr.opcode == Opcode::LODSB) ? JIT_CTX_OFF_REP_LODSB
+            : (instr.opcode == Opcode::LODSW) ? JIT_CTX_OFF_REP_LODSW
+                                              : JIT_CTX_OFF_REP_LODSD;
+        emit(arm64::mov_x(0, REG_CPU_STATE));
+        emit(arm64::ldr_x_uoff(1, REG_JIT_CTX,
+                                JIT_CTX_OFF_MEMORY >> 3));
+        emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, helper_off >> 3));
+        emit_helper_blr();
+        // The REP helpers now report a faulting element as a pending
+        // STATUS_ACCESS_VIOLATION instead of stopping silently; drain it
+        // here or the block runs on past the fault.
+        emit_exit_if_pending_raise();
+        return;
+    }
+    const u32 elem_sz = (instr.opcode == Opcode::LODSB) ? 1u
+                      : (instr.opcode == Opcode::LODSW) ? 2u : 4u;
+
+    emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
+    switch (elem_sz) {
+    case 1:
+        emit_guest_load8(REG_SCRATCH1, REG_SCRATCH0);
+        emit_store_gpr8(REG_SCRATCH1, static_cast<u8>(RegIndex::RAX));
+        break;
+    case 2:
+        emit_guest_load16(REG_SCRATCH1, REG_SCRATCH0);
+        emit_store_gpr16(REG_SCRATCH1, static_cast<u8>(RegIndex::RAX));
+        break;
+    default:
+        emit_guest_load32(REG_SCRATCH1, REG_SCRATCH0);
+        emit_store_gpr32(REG_SCRATCH1, static_cast<u8>(RegIndex::RAX));
         break;
     }
 
-    // ---- MOVSW — move word [ESI] → [EDI], adjust ESI/EDI ----
-    case Opcode::MOVSW: {
-        if (instr.prefixes.rep) {
-            if (instr.prefixes.address_size) {
-                emit(arm64::mov_x(0, REG_CPU_STATE));
-                emit(arm64::ldr_x_uoff(1, REG_JIT_CTX,
-                                        JIT_CTX_OFF_MEMORY >> 3));
-                emit(arm64::ldr_x_uoff(16, REG_JIT_CTX,
-                                        JIT_CTX_OFF_REP_MOVSW >> 3));
-                emit_helper_blr();
-                // The REP helpers now report a faulting element as a pending
-                // STATUS_ACCESS_VIOLATION instead of stopping silently; drain it
-                // here or the block runs on past the fault.
-                emit_exit_if_pending_raise();
-            } else {
-                emit_rep_movs_stos_or_helper(2, false, JIT_CTX_OFF_REP_MOVSW);
-            }
-            break;
+    // DF lives in rflags bit 10 -- read without settling pending ALU flags.
+    u32 rf_off = cpu_rflags_offset();
+    emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off / 8));
+    emit(0x530A2863u); // UBFX W3, W3, #10, #1 -- DF
+
+    emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
+
+    usize cbz_pos = m_code_buf.size();
+    emit(0);
+    emit(arm64::sub_x_imm(REG_SCRATCH0, REG_SCRATCH0, elem_sz));
+    usize b_pos = m_code_buf.size();
+    emit(0);
+    usize df_clear_pos = m_code_buf.size();
+    emit(arm64::add_x_imm(REG_SCRATCH0, REG_SCRATCH0, elem_sz));
+    usize skip_pos = m_code_buf.size();
+
+    m_code_buf[cbz_pos] = arm64::cbz_w(REG_SCRATCH3,
+        static_cast<i32>(df_clear_pos - cbz_pos) * 4);
+    m_code_buf[b_pos] = arm64::b_imm(
+        static_cast<i32>(skip_pos - b_pos) * 4);
+
+    emit_store_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
+}
+
+void JitCompiler::compile_string_movsb(const DecodedInstruction& instr) {
+    if (instr.prefixes.rep) {
+        if (instr.prefixes.address_size) {
+            emit(arm64::mov_x(0, REG_CPU_STATE));
+            emit(arm64::ldr_x_uoff(1, REG_JIT_CTX,
+                                    JIT_CTX_OFF_MEMORY >> 3));
+            emit(arm64::ldr_x_uoff(16, REG_JIT_CTX,
+                                    JIT_CTX_OFF_REP_MOVSB >> 3));
+            emit_helper_blr();
+            // The REP helpers now report a faulting element as a pending
+            // STATUS_ACCESS_VIOLATION instead of stopping silently; drain it
+            // here or the block runs on past the fault.
+            emit_exit_if_pending_raise();
+        } else {
+            emit_rep_movs_stos_or_helper(1, false, JIT_CTX_OFF_REP_MOVSB);
         }
-        // Non-REP MOVSW — same shape as MOVSB/MOVSD with elem_sz=2.
+    } else {
+        // DF is a control flag -- read rflags bit 10 without materializing
+        // a pending lazy FlagOp.
         emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
-        emit_guest_load16(REG_SCRATCH2, REG_SCRATCH0);
+        emit_guest_load8(REG_SCRATCH2, REG_SCRATCH0);
         emit_load_gpr_ptr(REG_SCRATCH1, static_cast<u8>(RegIndex::RDI));
-        emit_guest_store16(REG_SCRATCH2, REG_SCRATCH1);
+        emit_guest_store8(REG_SCRATCH2, REG_SCRATCH1);
 
         emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
         emit_load_gpr_ptr(REG_SCRATCH1, static_cast<u8>(RegIndex::RDI));
@@ -405,13 +337,13 @@ bool JitCompiler::compile_string_ops(const DecodedInstruction& instr,
 
         usize cbz_pos = m_code_buf.size();
         emit(0);
-        emit(arm64::sub_x_imm(REG_SCRATCH0, REG_SCRATCH0, 2));
-        emit(arm64::sub_x_imm(REG_SCRATCH1, REG_SCRATCH1, 2));
+        emit(arm64::sub_x_imm(REG_SCRATCH0, REG_SCRATCH0, 1));
+        emit(arm64::sub_x_imm(REG_SCRATCH1, REG_SCRATCH1, 1));
         usize b_pos = m_code_buf.size();
         emit(0);
         usize df_clear_pos = m_code_buf.size();
-        emit(arm64::add_x_imm(REG_SCRATCH0, REG_SCRATCH0, 2));
-        emit(arm64::add_x_imm(REG_SCRATCH1, REG_SCRATCH1, 2));
+        emit(arm64::add_x_imm(REG_SCRATCH0, REG_SCRATCH0, 1));
+        emit(arm64::add_x_imm(REG_SCRATCH1, REG_SCRATCH1, 1));
         usize skip_pos = m_code_buf.size();
 
         m_code_buf[cbz_pos] = arm64::cbz_w(REG_SCRATCH3,
@@ -421,111 +353,210 @@ bool JitCompiler::compile_string_ops(const DecodedInstruction& instr,
 
         emit_store_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
         emit_store_gpr_ptr(REG_SCRATCH1, static_cast<u8>(RegIndex::RDI));
-        break;
+    }
+}
+
+void JitCompiler::compile_string_movsw(const DecodedInstruction& instr) {
+    if (instr.prefixes.rep) {
+        if (instr.prefixes.address_size) {
+            emit(arm64::mov_x(0, REG_CPU_STATE));
+            emit(arm64::ldr_x_uoff(1, REG_JIT_CTX,
+                                    JIT_CTX_OFF_MEMORY >> 3));
+            emit(arm64::ldr_x_uoff(16, REG_JIT_CTX,
+                                    JIT_CTX_OFF_REP_MOVSW >> 3));
+            emit_helper_blr();
+            // The REP helpers now report a faulting element as a pending
+            // STATUS_ACCESS_VIOLATION instead of stopping silently; drain it
+            // here or the block runs on past the fault.
+            emit_exit_if_pending_raise();
+        } else {
+            emit_rep_movs_stos_or_helper(2, false, JIT_CTX_OFF_REP_MOVSW);
+        }
+        return;
+    }
+    // Non-REP MOVSW -- same shape as MOVSB/MOVSD with elem_sz=2.
+    emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
+    emit_guest_load16(REG_SCRATCH2, REG_SCRATCH0);
+    emit_load_gpr_ptr(REG_SCRATCH1, static_cast<u8>(RegIndex::RDI));
+    emit_guest_store16(REG_SCRATCH2, REG_SCRATCH1);
+
+    emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
+    emit_load_gpr_ptr(REG_SCRATCH1, static_cast<u8>(RegIndex::RDI));
+
+    u32 rf_off = cpu_rflags_offset();
+    emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off / 8));
+    emit(0x530A2863u); // UBFX W3, W3, #10, #1
+
+    usize cbz_pos = m_code_buf.size();
+    emit(0);
+    emit(arm64::sub_x_imm(REG_SCRATCH0, REG_SCRATCH0, 2));
+    emit(arm64::sub_x_imm(REG_SCRATCH1, REG_SCRATCH1, 2));
+    usize b_pos = m_code_buf.size();
+    emit(0);
+    usize df_clear_pos = m_code_buf.size();
+    emit(arm64::add_x_imm(REG_SCRATCH0, REG_SCRATCH0, 2));
+    emit(arm64::add_x_imm(REG_SCRATCH1, REG_SCRATCH1, 2));
+    usize skip_pos = m_code_buf.size();
+
+    m_code_buf[cbz_pos] = arm64::cbz_w(REG_SCRATCH3,
+        static_cast<i32>(df_clear_pos - cbz_pos) * 4);
+    m_code_buf[b_pos] = arm64::b_imm(
+        static_cast<i32>(skip_pos - b_pos) * 4);
+
+    emit_store_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
+    emit_store_gpr_ptr(REG_SCRATCH1, static_cast<u8>(RegIndex::RDI));
+}
+
+bool JitCompiler::compile_string_cmps(const DecodedInstruction& instr) {
+    if (instr.prefixes.address_size || instr.prefixes.segment != SegReg::Default)
+        return false;
+    const u32 elem_sz = (instr.opcode == Opcode::CMPSB) ? 1u
+                      : (instr.opcode == Opcode::CMPSW) ? 2u : 4u;
+
+    if (instr.prefixes.rep && !instr.prefixes.repne) {
+        // REPE/REPZ: loop while ECX>0 and ZF=1 (Intel SDM Vol. 2).
+        const u32 helper_off =
+              (elem_sz == 1) ? JIT_CTX_OFF_REPE_CMPSB
+            : (elem_sz == 2) ? JIT_CTX_OFF_REPE_CMPSW
+                             : JIT_CTX_OFF_REPE_CMPSD;
+        // Long mode publishes implicit-memory RIP at instruction entry;
+        // PE32 publishes here before a helper can report a restart fault.
+        if (!m_block_is_64bit) emit_publish_rip_for_raising_helper(REG_SCRATCH3);
+        emit(arm64::mov_x(0, REG_CPU_STATE));
+        emit(arm64::ldr_x_uoff(1, REG_JIT_CTX,
+                                JIT_CTX_OFF_MEMORY >> 3));
+        emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, helper_off >> 3));
+        emit_helper_blr();
+        // The REP helpers now report a faulting element as a pending
+        // STATUS_ACCESS_VIOLATION instead of stopping silently; drain it
+        // here or the block runs on past the fault.
+        emit_exit_if_pending_raise();
+        return true;
+    }
+    if (instr.prefixes.repne) {
+        // REPNE/REPNZ: loop while ECX>0 and ZF=0.
+        const u32 helper_off =
+              (elem_sz == 1) ? JIT_CTX_OFF_REPNE_CMPSB
+            : (elem_sz == 2) ? JIT_CTX_OFF_REPNE_CMPSW
+                             : JIT_CTX_OFF_REPNE_CMPSD;
+        // Long mode publishes implicit-memory RIP at instruction entry;
+        // PE32 publishes here before a helper can report a restart fault.
+        if (!m_block_is_64bit) emit_publish_rip_for_raising_helper(REG_SCRATCH3);
+        emit(arm64::mov_x(0, REG_CPU_STATE));
+        emit(arm64::ldr_x_uoff(1, REG_JIT_CTX,
+                                JIT_CTX_OFF_MEMORY >> 3));
+        emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, helper_off >> 3));
+        emit_helper_blr();
+        // The REP helpers now report a faulting element as a pending
+        // STATUS_ACCESS_VIOLATION instead of stopping silently; drain it
+        // here or the block runs on past the fault.
+        emit_exit_if_pending_raise();
+        return true;
     }
 
-    // ---- CMPSB / CMPSW / CMPSD — compare [ESI],[EDI]; ZF early-exit for REP* ----
-    case Opcode::CMPSB:
-    case Opcode::CMPSW:
-    case Opcode::CMPSD_STR: {
-        if (instr.prefixes.address_size || instr.prefixes.segment != SegReg::Default)
-            return false;
-        const u32 elem_sz = (instr.opcode == Opcode::CMPSB) ? 1u
-                          : (instr.opcode == Opcode::CMPSW) ? 2u : 4u;
+    // Non-REP: single compare of [ESI] vs [EDI], then ±elem_sz on both.
+    // X21 is the helper-safe callee-saved temporary: a slow destination
+    // load returns through X0 and must not destroy the first operand.
+    emit_load_gpr_ptr(REG_SCRATCH2, static_cast<u8>(RegIndex::RSI));
+    emit_string_default_base(SegReg::DS);
+    CpuState::FlagOp flag_op;
+    switch (elem_sz) {
+    case 1:
+        emit_guest_load8(REG_CALL_TMP, REG_SCRATCH2);
+        emit_load_gpr_ptr(REG_SCRATCH2, static_cast<u8>(RegIndex::RDI));
+        emit_string_default_base(SegReg::ES);
+        emit_guest_load8(REG_SCRATCH1, REG_SCRATCH2);
+        emit(arm64::sub_w(REG_SCRATCH0, REG_CALL_TMP, REG_SCRATCH1));
+        emit(arm64::and_w_imm(REG_SCRATCH0, REG_SCRATCH0, 0xFF)); // AND W0,W0,#0xFF
+        flag_op = CpuState::FlagOp::Sub8;
+        break;
+    case 2:
+        emit_guest_load16(REG_CALL_TMP, REG_SCRATCH2);
+        emit_load_gpr_ptr(REG_SCRATCH2, static_cast<u8>(RegIndex::RDI));
+        emit_string_default_base(SegReg::ES);
+        emit_guest_load16(REG_SCRATCH1, REG_SCRATCH2);
+        emit(arm64::sub_w(REG_SCRATCH0, REG_CALL_TMP, REG_SCRATCH1));
+        emit(arm64::and_w_imm(REG_SCRATCH0, REG_SCRATCH0, 0xFFFF)); // AND W0,W0,#0xFFFF
+        flag_op = CpuState::FlagOp::Sub16;
+        break;
+    default:
+        emit_guest_load32(REG_CALL_TMP, REG_SCRATCH2);
+        emit_load_gpr_ptr(REG_SCRATCH2, static_cast<u8>(RegIndex::RDI));
+        emit_string_default_base(SegReg::ES);
+        emit_guest_load32(REG_SCRATCH1, REG_SCRATCH2);
+        emit(arm64::sub_w(REG_SCRATCH0, REG_CALL_TMP, REG_SCRATCH1));
+        flag_op = CpuState::FlagOp::Sub32;
+        break;
+    }
+    emit_set_lazy_flags(flag_op, REG_SCRATCH1, REG_SCRATCH0);
 
-        if (instr.prefixes.rep && !instr.prefixes.repne) {
-            // REPE/REPZ: loop while ECX>0 and ZF=1 (Intel SDM Vol. 2).
-            const u32 helper_off =
-                  (elem_sz == 1) ? JIT_CTX_OFF_REPE_CMPSB
-                : (elem_sz == 2) ? JIT_CTX_OFF_REPE_CMPSW
-                                 : JIT_CTX_OFF_REPE_CMPSD;
-            // Long mode publishes implicit-memory RIP at instruction entry;
-            // PE32 publishes here before a helper can report a restart fault.
-            if (!m_block_is_64bit) emit_publish_rip_for_raising_helper(REG_SCRATCH3);
+    u32 rf_off = cpu_rflags_offset();
+    emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off / 8));
+    emit(0x530A2863u); // UBFX W3, W3, #10, #1 -- DF
+
+    emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
+    emit_load_gpr_ptr(REG_SCRATCH1, static_cast<u8>(RegIndex::RDI));
+
+    usize cbz_pos = m_code_buf.size();
+    emit(0);
+    emit(arm64::sub_x_imm(REG_SCRATCH0, REG_SCRATCH0, elem_sz));
+    emit(arm64::sub_x_imm(REG_SCRATCH1, REG_SCRATCH1, elem_sz));
+    usize b_pos = m_code_buf.size();
+    emit(0);
+    usize df_clear_pos = m_code_buf.size();
+    emit(arm64::add_x_imm(REG_SCRATCH0, REG_SCRATCH0, elem_sz));
+    emit(arm64::add_x_imm(REG_SCRATCH1, REG_SCRATCH1, elem_sz));
+    usize skip_pos = m_code_buf.size();
+
+    m_code_buf[cbz_pos] = arm64::cbz_w(REG_SCRATCH3,
+        static_cast<i32>(df_clear_pos - cbz_pos) * 4);
+    m_code_buf[b_pos] = arm64::b_imm(
+        static_cast<i32>(skip_pos - b_pos) * 4);
+
+    emit_store_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
+    emit_store_gpr_ptr(REG_SCRATCH1, static_cast<u8>(RegIndex::RDI));
+    return true;
+}
+
+void JitCompiler::compile_string_movsd_str(const DecodedInstruction& instr) {
+    if (instr.prefixes.rep) {
+        if (instr.prefixes.address_size) {
             emit(arm64::mov_x(0, REG_CPU_STATE));
             emit(arm64::ldr_x_uoff(1, REG_JIT_CTX,
                                     JIT_CTX_OFF_MEMORY >> 3));
-            emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, helper_off >> 3));
+            emit(arm64::ldr_x_uoff(16, REG_JIT_CTX,
+                                    JIT_CTX_OFF_REP_MOVSD >> 3));
             emit_helper_blr();
             // The REP helpers now report a faulting element as a pending
             // STATUS_ACCESS_VIOLATION instead of stopping silently; drain it
             // here or the block runs on past the fault.
             emit_exit_if_pending_raise();
-            break;
+        } else {
+            emit_rep_movs_stos_or_helper(4, false, JIT_CTX_OFF_REP_MOVSD);
         }
-        if (instr.prefixes.repne) {
-            // REPNE/REPNZ: loop while ECX>0 and ZF=0.
-            const u32 helper_off =
-                  (elem_sz == 1) ? JIT_CTX_OFF_REPNE_CMPSB
-                : (elem_sz == 2) ? JIT_CTX_OFF_REPNE_CMPSW
-                                 : JIT_CTX_OFF_REPNE_CMPSD;
-            // Long mode publishes implicit-memory RIP at instruction entry;
-            // PE32 publishes here before a helper can report a restart fault.
-            if (!m_block_is_64bit) emit_publish_rip_for_raising_helper(REG_SCRATCH3);
-            emit(arm64::mov_x(0, REG_CPU_STATE));
-            emit(arm64::ldr_x_uoff(1, REG_JIT_CTX,
-                                    JIT_CTX_OFF_MEMORY >> 3));
-            emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, helper_off >> 3));
-            emit_helper_blr();
-            // The REP helpers now report a faulting element as a pending
-            // STATUS_ACCESS_VIOLATION instead of stopping silently; drain it
-            // here or the block runs on past the fault.
-            emit_exit_if_pending_raise();
-            break;
-        }
-
-        // Non-REP: single compare of [ESI] vs [EDI], then ±elem_sz on both.
-        // X21 is the helper-safe callee-saved temporary: a slow destination
-        // load returns through X0 and must not destroy the first operand.
-        emit_load_gpr_ptr(REG_SCRATCH2, static_cast<u8>(RegIndex::RSI));
-        add_default_base(SegReg::DS);
-        CpuState::FlagOp flag_op;
-        switch (elem_sz) {
-        case 1:
-            emit_guest_load8(REG_CALL_TMP, REG_SCRATCH2);
-            emit_load_gpr_ptr(REG_SCRATCH2, static_cast<u8>(RegIndex::RDI));
-            add_default_base(SegReg::ES);
-            emit_guest_load8(REG_SCRATCH1, REG_SCRATCH2);
-            emit(arm64::sub_w(REG_SCRATCH0, REG_CALL_TMP, REG_SCRATCH1));
-            emit(arm64::and_w_imm(REG_SCRATCH0, REG_SCRATCH0, 0xFF)); // AND W0,W0,#0xFF
-            flag_op = CpuState::FlagOp::Sub8;
-            break;
-        case 2:
-            emit_guest_load16(REG_CALL_TMP, REG_SCRATCH2);
-            emit_load_gpr_ptr(REG_SCRATCH2, static_cast<u8>(RegIndex::RDI));
-            add_default_base(SegReg::ES);
-            emit_guest_load16(REG_SCRATCH1, REG_SCRATCH2);
-            emit(arm64::sub_w(REG_SCRATCH0, REG_CALL_TMP, REG_SCRATCH1));
-            emit(arm64::and_w_imm(REG_SCRATCH0, REG_SCRATCH0, 0xFFFF)); // AND W0,W0,#0xFFFF
-            flag_op = CpuState::FlagOp::Sub16;
-            break;
-        default:
-            emit_guest_load32(REG_CALL_TMP, REG_SCRATCH2);
-            emit_load_gpr_ptr(REG_SCRATCH2, static_cast<u8>(RegIndex::RDI));
-            add_default_base(SegReg::ES);
-            emit_guest_load32(REG_SCRATCH1, REG_SCRATCH2);
-            emit(arm64::sub_w(REG_SCRATCH0, REG_CALL_TMP, REG_SCRATCH1));
-            flag_op = CpuState::FlagOp::Sub32;
-            break;
-        }
-        emit_set_lazy_flags(flag_op, REG_SCRATCH1, REG_SCRATCH0);
-
-        u32 rf_off = cpu_rflags_offset();
-        emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off / 8));
-        emit(0x530A2863u); // UBFX W3, W3, #10, #1 — DF
+    } else {
+        // DF is a control flag -- read rflags bit 10 without materializing.
+        emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
+        emit_guest_load32(REG_SCRATCH2, REG_SCRATCH0);
+        emit_load_gpr_ptr(REG_SCRATCH1, static_cast<u8>(RegIndex::RDI));
+        emit_guest_store32(REG_SCRATCH2, REG_SCRATCH1);
 
         emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
         emit_load_gpr_ptr(REG_SCRATCH1, static_cast<u8>(RegIndex::RDI));
 
+        u32 rf_off = cpu_rflags_offset();
+        emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off / 8));
+        emit(0x530A2863u); // UBFX W3, W3, #10, #1
+
         usize cbz_pos = m_code_buf.size();
         emit(0);
-        emit(arm64::sub_x_imm(REG_SCRATCH0, REG_SCRATCH0, elem_sz));
-        emit(arm64::sub_x_imm(REG_SCRATCH1, REG_SCRATCH1, elem_sz));
+        emit(arm64::sub_x_imm(REG_SCRATCH0, REG_SCRATCH0, 4));
+        emit(arm64::sub_x_imm(REG_SCRATCH1, REG_SCRATCH1, 4));
         usize b_pos = m_code_buf.size();
         emit(0);
         usize df_clear_pos = m_code_buf.size();
-        emit(arm64::add_x_imm(REG_SCRATCH0, REG_SCRATCH0, elem_sz));
-        emit(arm64::add_x_imm(REG_SCRATCH1, REG_SCRATCH1, elem_sz));
+        emit(arm64::add_x_imm(REG_SCRATCH0, REG_SCRATCH0, 4));
+        emit(arm64::add_x_imm(REG_SCRATCH1, REG_SCRATCH1, 4));
         usize skip_pos = m_code_buf.size();
 
         m_code_buf[cbz_pos] = arm64::cbz_w(REG_SCRATCH3,
@@ -535,167 +566,161 @@ bool JitCompiler::compile_string_ops(const DecodedInstruction& instr,
 
         emit_store_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
         emit_store_gpr_ptr(REG_SCRATCH1, static_cast<u8>(RegIndex::RDI));
-        break;
+    }
+}
+
+bool JitCompiler::compile_string_scas(const DecodedInstruction& instr) {
+    if (instr.prefixes.address_size) return false;
+    const u32 elem_sz = (instr.opcode == Opcode::SCASB) ? 1u
+                      : (instr.opcode == Opcode::SCASW) ? 2u : 4u;
+
+    if (instr.prefixes.repne) {
+        // REPNE: stop on ZF=1 (match). SCASB → strlen-style host path.
+        const u32 helper_off =
+              (elem_sz == 1) ? JIT_CTX_OFF_REPNE_SCASB
+            : (elem_sz == 2) ? JIT_CTX_OFF_REPNE_SCASW
+                             : JIT_CTX_OFF_REPNE_SCASD;
+        // Long mode publishes implicit-memory RIP at instruction entry;
+        // PE32 publishes here before a helper can report a restart fault.
+        if (!m_block_is_64bit) emit_publish_rip_for_raising_helper(REG_SCRATCH3);
+        emit(arm64::mov_x(0, REG_CPU_STATE));
+        emit(arm64::ldr_x_uoff(1, REG_JIT_CTX,
+                                JIT_CTX_OFF_MEMORY >> 3));
+        emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, helper_off >> 3));
+        emit_helper_blr();
+        // The REP helpers now report a faulting element as a pending
+        // STATUS_ACCESS_VIOLATION instead of stopping silently; drain it
+        // here or the block runs on past the fault.
+        emit_exit_if_pending_raise();
+        return true;
+    }
+    if (instr.prefixes.rep) {
+        // REPE: stop on ZF=0 (mismatch).
+        const u32 helper_off =
+              (elem_sz == 1) ? JIT_CTX_OFF_REPE_SCASB
+            : (elem_sz == 2) ? JIT_CTX_OFF_REPE_SCASW
+                             : JIT_CTX_OFF_REPE_SCASD;
+        // Long mode publishes implicit-memory RIP at instruction entry;
+        // PE32 publishes here before a helper can report a restart fault.
+        if (!m_block_is_64bit) emit_publish_rip_for_raising_helper(REG_SCRATCH3);
+        emit(arm64::mov_x(0, REG_CPU_STATE));
+        emit(arm64::ldr_x_uoff(1, REG_JIT_CTX,
+                                JIT_CTX_OFF_MEMORY >> 3));
+        emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, helper_off >> 3));
+        emit_helper_blr();
+        // The REP helpers now report a faulting element as a pending
+        // STATUS_ACCESS_VIOLATION instead of stopping silently; drain it
+        // here or the block runs on past the fault.
+        emit_exit_if_pending_raise();
+        return true;
     }
 
-    // ---- MOVSD_STR — move dword [ESI] → [EDI], adjust ESI/EDI ----
-    case Opcode::MOVSD_STR: {
-        if (instr.prefixes.rep) {
-            if (instr.prefixes.address_size) {
-                emit(arm64::mov_x(0, REG_CPU_STATE));
-                emit(arm64::ldr_x_uoff(1, REG_JIT_CTX,
-                                        JIT_CTX_OFF_MEMORY >> 3));
-                emit(arm64::ldr_x_uoff(16, REG_JIT_CTX,
-                                        JIT_CTX_OFF_REP_MOVSD >> 3));
-                emit_helper_blr();
-                // The REP helpers now report a faulting element as a pending
-                // STATUS_ACCESS_VIOLATION instead of stopping silently; drain it
-                // here or the block runs on past the fault.
-                emit_exit_if_pending_raise();
-            } else {
-                emit_rep_movs_stos_or_helper(4, false, JIT_CTX_OFF_REP_MOVSD);
-            }
-        } else {
-            // DF is a control flag — read rflags bit 10 without materializing.
-            emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
-            emit_guest_load32(REG_SCRATCH2, REG_SCRATCH0);
-            emit_load_gpr_ptr(REG_SCRATCH1, static_cast<u8>(RegIndex::RDI));
-            emit_guest_store32(REG_SCRATCH2, REG_SCRATCH1);
-
-            emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
-            emit_load_gpr_ptr(REG_SCRATCH1, static_cast<u8>(RegIndex::RDI));
-
-            u32 rf_off = cpu_rflags_offset();
-            emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off / 8));
-            emit(0x530A2863u); // UBFX W3, W3, #10, #1
-
-            usize cbz_pos = m_code_buf.size();
-            emit(0);
-            emit(arm64::sub_x_imm(REG_SCRATCH0, REG_SCRATCH0, 4));
-            emit(arm64::sub_x_imm(REG_SCRATCH1, REG_SCRATCH1, 4));
-            usize b_pos = m_code_buf.size();
-            emit(0);
-            usize df_clear_pos = m_code_buf.size();
-            emit(arm64::add_x_imm(REG_SCRATCH0, REG_SCRATCH0, 4));
-            emit(arm64::add_x_imm(REG_SCRATCH1, REG_SCRATCH1, 4));
-            usize skip_pos = m_code_buf.size();
-
-            m_code_buf[cbz_pos] = arm64::cbz_w(REG_SCRATCH3,
-                static_cast<i32>(df_clear_pos - cbz_pos) * 4);
-            m_code_buf[b_pos] = arm64::b_imm(
-                static_cast<i32>(skip_pos - b_pos) * 4);
-
-            emit_store_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
-            emit_store_gpr_ptr(REG_SCRATCH1, static_cast<u8>(RegIndex::RDI));
-        }
+    // SCAS overwrites status flags via a new lazy Sub. DF (EDI step) is a
+    // control flag readable from rflags without settling the prior FlagOp;
+    // the prior op is simply replaced when we record Sub8/16/32 below.
+    // Load mem into REG_SCRATCH1 first (emit_guest_load uses X0 as
+    // slow-path scratch), then load AL/AX/EAX into REG_SCRATCH0.
+    emit_load_gpr_ptr(REG_SCRATCH2, static_cast<u8>(RegIndex::RDI));
+    emit_string_default_base(SegReg::ES);
+    CpuState::FlagOp flag_op;
+    switch (elem_sz) {
+    case 1:
+        emit_guest_load8(REG_SCRATCH1, REG_SCRATCH2);
+        emit_load_gpr8(REG_SCRATCH0, static_cast<u8>(RegIndex::RAX));
+        emit(arm64::sub_w(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH1));
+        emit(arm64::and_w_imm(REG_SCRATCH0, REG_SCRATCH0, 0xFF)); // AND W0,W0,#0xFF
+        flag_op = CpuState::FlagOp::Sub8;
+        break;
+    case 2:
+        emit_guest_load16(REG_SCRATCH1, REG_SCRATCH2);
+        emit_load_gpr16(REG_SCRATCH0, static_cast<u8>(RegIndex::RAX));
+        emit(arm64::sub_w(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH1));
+        emit(arm64::and_w_imm(REG_SCRATCH0, REG_SCRATCH0, 0xFFFF)); // AND W0,W0,#0xFFFF
+        flag_op = CpuState::FlagOp::Sub16;
+        break;
+    default:
+        emit_guest_load32(REG_SCRATCH1, REG_SCRATCH2);
+        emit_load_gpr32(REG_SCRATCH0, static_cast<u8>(RegIndex::RAX));
+        emit(arm64::sub_w(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH1));
+        flag_op = CpuState::FlagOp::Sub32;
         break;
     }
+    emit_set_lazy_flags(flag_op, REG_SCRATCH1, REG_SCRATCH0);
 
-    // ---- SCASB / SCASW / SCASD — CMP AL/AX/EAX, [EDI]; adjust EDI ±size ----
+    // Adjust EDI by ±elem_sz based on DF (bit 10 of rflags).
+    u32 rf_off = cpu_rflags_offset();
+    emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off / 8));
+    emit(0x530A2863u); // UBFX W3, W3, #10, #1 -- DF bit
+
+    emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RDI));
+
+    usize cbz_pos = m_code_buf.size();
+    emit(0);
+    emit(arm64::sub_x_imm(REG_SCRATCH0, REG_SCRATCH0, elem_sz));
+    usize b_pos = m_code_buf.size();
+    emit(0);
+    usize df_clear_pos = m_code_buf.size();
+    emit(arm64::add_x_imm(REG_SCRATCH0, REG_SCRATCH0, elem_sz));
+    usize skip_pos = m_code_buf.size();
+
+    m_code_buf[cbz_pos] = arm64::cbz_w(REG_SCRATCH3,
+        static_cast<i32>(df_clear_pos - cbz_pos) * 4);
+    m_code_buf[b_pos] = arm64::b_imm(
+        static_cast<i32>(skip_pos - b_pos) * 4);
+
+    emit_store_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RDI));
+    return true;
+}
+
+bool JitCompiler::compile_string_ops(const DecodedInstruction& instr,
+                                      u64 instr_rip, u64 next_rip,
+                                      bool is_last) {
+
+    switch (instr.opcode) {
+
+    // ---- STOSB / STOSW / STOSD -- store AL/AX/EAX to [EDI], adjust EDI ±size ----
+    case Opcode::STOSB:
+    case Opcode::STOSW:
+    case Opcode::STOSD:
+        compile_string_stos(instr);
+        break;
+
+    // ---- LODSB / LODSW / LODSD -- load [ESI] into AL/AX/EAX, adjust ESI ±size ----
+    // Intel SDM Vol. 2: LODS. REP forms share these opcodes via the REP prefix.
+    case Opcode::LODSB:
+    case Opcode::LODSW:
+    case Opcode::LODSD:
+        compile_string_lods(instr);
+        break;
+
+    // ---- MOVSB -- move byte [ESI] → [EDI], adjust ESI/EDI ----
+    case Opcode::MOVSB:
+        compile_string_movsb(instr);
+        break;
+
+    // ---- MOVSW -- move word [ESI] → [EDI], adjust ESI/EDI ----
+    case Opcode::MOVSW:
+        compile_string_movsw(instr);
+        break;
+
+    // ---- CMPSB / CMPSW / CMPSD -- compare [ESI],[EDI]; ZF early-exit for REP* ----
+    case Opcode::CMPSB:
+    case Opcode::CMPSW:
+    case Opcode::CMPSD_STR:
+        if (!compile_string_cmps(instr)) return false;
+        break;
+
+    // ---- MOVSD_STR -- move dword [ESI] → [EDI], adjust ESI/EDI ----
+    case Opcode::MOVSD_STR:
+        compile_string_movsd_str(instr);
+        break;
+
+    // ---- SCASB / SCASW / SCASD -- CMP AL/AX/EAX, [EDI]; adjust EDI ±size ----
     case Opcode::SCASB:
     case Opcode::SCASW:
-    case Opcode::SCASD: {
-        if (instr.prefixes.address_size) return false;
-        const u32 elem_sz = (instr.opcode == Opcode::SCASB) ? 1u
-                          : (instr.opcode == Opcode::SCASW) ? 2u : 4u;
-
-        if (instr.prefixes.repne) {
-            // REPNE: stop on ZF=1 (match). SCASB → strlen-style host path.
-            const u32 helper_off =
-                  (elem_sz == 1) ? JIT_CTX_OFF_REPNE_SCASB
-                : (elem_sz == 2) ? JIT_CTX_OFF_REPNE_SCASW
-                                 : JIT_CTX_OFF_REPNE_SCASD;
-            // Long mode publishes implicit-memory RIP at instruction entry;
-            // PE32 publishes here before a helper can report a restart fault.
-            if (!m_block_is_64bit) emit_publish_rip_for_raising_helper(REG_SCRATCH3);
-            emit(arm64::mov_x(0, REG_CPU_STATE));
-            emit(arm64::ldr_x_uoff(1, REG_JIT_CTX,
-                                    JIT_CTX_OFF_MEMORY >> 3));
-            emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, helper_off >> 3));
-            emit_helper_blr();
-            // The REP helpers now report a faulting element as a pending
-            // STATUS_ACCESS_VIOLATION instead of stopping silently; drain it
-            // here or the block runs on past the fault.
-            emit_exit_if_pending_raise();
-            break;
-        }
-        if (instr.prefixes.rep) {
-            // REPE: stop on ZF=0 (mismatch).
-            const u32 helper_off =
-                  (elem_sz == 1) ? JIT_CTX_OFF_REPE_SCASB
-                : (elem_sz == 2) ? JIT_CTX_OFF_REPE_SCASW
-                                 : JIT_CTX_OFF_REPE_SCASD;
-            // Long mode publishes implicit-memory RIP at instruction entry;
-            // PE32 publishes here before a helper can report a restart fault.
-            if (!m_block_is_64bit) emit_publish_rip_for_raising_helper(REG_SCRATCH3);
-            emit(arm64::mov_x(0, REG_CPU_STATE));
-            emit(arm64::ldr_x_uoff(1, REG_JIT_CTX,
-                                    JIT_CTX_OFF_MEMORY >> 3));
-            emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, helper_off >> 3));
-            emit_helper_blr();
-            // The REP helpers now report a faulting element as a pending
-            // STATUS_ACCESS_VIOLATION instead of stopping silently; drain it
-            // here or the block runs on past the fault.
-            emit_exit_if_pending_raise();
-            break;
-        }
-
-        // SCAS overwrites status flags via a new lazy Sub. DF (EDI step) is a
-        // control flag readable from rflags without settling the prior FlagOp;
-        // the prior op is simply replaced when we record Sub8/16/32 below.
-        // Load mem into REG_SCRATCH1 first (emit_guest_load uses X0 as
-        // slow-path scratch), then load AL/AX/EAX into REG_SCRATCH0.
-        emit_load_gpr_ptr(REG_SCRATCH2, static_cast<u8>(RegIndex::RDI));
-        add_default_base(SegReg::ES);
-        CpuState::FlagOp flag_op;
-        switch (elem_sz) {
-        case 1:
-            emit_guest_load8(REG_SCRATCH1, REG_SCRATCH2);
-            emit_load_gpr8(REG_SCRATCH0, static_cast<u8>(RegIndex::RAX));
-            emit(arm64::sub_w(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH1));
-            emit(arm64::and_w_imm(REG_SCRATCH0, REG_SCRATCH0, 0xFF)); // AND W0,W0,#0xFF
-            flag_op = CpuState::FlagOp::Sub8;
-            break;
-        case 2:
-            emit_guest_load16(REG_SCRATCH1, REG_SCRATCH2);
-            emit_load_gpr16(REG_SCRATCH0, static_cast<u8>(RegIndex::RAX));
-            emit(arm64::sub_w(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH1));
-            emit(arm64::and_w_imm(REG_SCRATCH0, REG_SCRATCH0, 0xFFFF)); // AND W0,W0,#0xFFFF
-            flag_op = CpuState::FlagOp::Sub16;
-            break;
-        default:
-            emit_guest_load32(REG_SCRATCH1, REG_SCRATCH2);
-            emit_load_gpr32(REG_SCRATCH0, static_cast<u8>(RegIndex::RAX));
-            emit(arm64::sub_w(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH1));
-            flag_op = CpuState::FlagOp::Sub32;
-            break;
-        }
-        emit_set_lazy_flags(flag_op, REG_SCRATCH1, REG_SCRATCH0);
-
-        // Adjust EDI by ±elem_sz based on DF (bit 10 of rflags).
-        u32 rf_off = cpu_rflags_offset();
-        emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off / 8));
-        emit(0x530A2863u); // UBFX W3, W3, #10, #1 — DF bit
-
-        emit_load_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RDI));
-
-        usize cbz_pos = m_code_buf.size();
-        emit(0);
-        emit(arm64::sub_x_imm(REG_SCRATCH0, REG_SCRATCH0, elem_sz));
-        usize b_pos = m_code_buf.size();
-        emit(0);
-        usize df_clear_pos = m_code_buf.size();
-        emit(arm64::add_x_imm(REG_SCRATCH0, REG_SCRATCH0, elem_sz));
-        usize skip_pos = m_code_buf.size();
-
-        m_code_buf[cbz_pos] = arm64::cbz_w(REG_SCRATCH3,
-            static_cast<i32>(df_clear_pos - cbz_pos) * 4);
-        m_code_buf[b_pos] = arm64::b_imm(
-            static_cast<i32>(skip_pos - b_pos) * 4);
-
-        emit_store_gpr_ptr(REG_SCRATCH0, static_cast<u8>(RegIndex::RDI));
+    case Opcode::SCASD:
+        if (!compile_string_scas(instr)) return false;
         break;
-    }
 
     default: return false;
     }

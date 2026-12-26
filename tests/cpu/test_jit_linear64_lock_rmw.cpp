@@ -246,4 +246,84 @@ TEST_F(JitLinear64Test, NativeLockRmwSplitLockAndReadOnlyFault) {
     ASSERT_TRUE(m_memory->protect_region(ro, 0x1000, MemoryProtection::ReadWrite));
 }
 
+// A fault is precise (Intel SDM Vol. 3A 6.6): the exception names the LOCK
+// instruction itself, and nothing behind it in the block runs. Every operand
+// here reaches the slow path -- a split or byte-wide one from the start, an
+// aligned one through its native atomic's host fault.
+TEST_F(JitLinear64Test, LockRmwFaultNamesTheInstruction) {
+    struct Form { const char* name; std::vector<u8> bytes; };
+    const std::vector<Form> forms = {
+        {"lock inc dword [rbx]", {0xF0, 0xFF, 0x03}},
+        {"lock dec dword [rbx]", {0xF0, 0xFF, 0x0B}},
+        {"lock not dword [rbx]", {0xF0, 0xF7, 0x13}},
+        {"lock neg dword [rbx]", {0xF0, 0xF7, 0x1B}},
+        {"lock xadd [rbx],ecx", {0xF0, 0x0F, 0xC1, 0x0B}},
+        {"lock cmpxchg [rbx],ecx", {0xF0, 0x0F, 0xB1, 0x0B}},
+        {"xchg [rbx],ecx", {0x87, 0x0B}},
+        {"lock add [rbx],ecx", {0xF0, 0x01, 0x0B}},
+        {"lock adc [rbx],ecx", {0xF0, 0x11, 0x0B}},
+        {"lock sbb [rbx],ecx", {0xF0, 0x19, 0x0B}},
+        {"lock xor [rbx],ecx", {0xF0, 0x31, 0x0B}},
+        {"lock and [rbx],ecx", {0xF0, 0x21, 0x0B}},
+        {"lock bts dword [rbx],3", {0xF0, 0x0F, 0xBA, 0x2B, 0x03}},
+        {"lock btr dword [rbx],3", {0xF0, 0x0F, 0xBA, 0x33, 0x03}},
+        {"lock btc dword [rbx],3", {0xF0, 0x0F, 0xBA, 0x3B, 0x03}},
+        {"lock inc qword [rbx]", {0xF0, 0x48, 0xFF, 0x03}},
+        {"lock dec qword [rbx]", {0xF0, 0x48, 0xFF, 0x0B}},
+        {"lock not qword [rbx]", {0xF0, 0x48, 0xF7, 0x13}},
+        {"lock neg qword [rbx]", {0xF0, 0x48, 0xF7, 0x1B}},
+        {"lock xadd [rbx],rcx", {0xF0, 0x48, 0x0F, 0xC1, 0x0B}},
+        {"lock cmpxchg [rbx],rcx", {0xF0, 0x48, 0x0F, 0xB1, 0x0B}},
+        {"xchg [rbx],rcx", {0x48, 0x87, 0x0B}},
+        {"lock or [rbx],rcx", {0xF0, 0x48, 0x09, 0x0B}},
+        {"lock adc [rbx],rcx", {0xF0, 0x48, 0x11, 0x0B}},
+        {"lock bts qword [rbx],3", {0xF0, 0x48, 0x0F, 0xBA, 0x2B, 0x03}},
+        {"lock btc qword [rbx],3", {0xF0, 0x48, 0x0F, 0xBA, 0x3B, 0x03}},
+        {"lock inc byte [rbx]", {0xF0, 0xFE, 0x03}},
+        {"lock dec byte [rbx]", {0xF0, 0xFE, 0x0B}},
+        {"lock add [rbx],cl", {0xF0, 0x00, 0x0B}},
+        {"lock xadd [rbx],cl", {0xF0, 0x0F, 0xC0, 0x0B}},
+        {"lock cmpxchg [rbx],cl", {0xF0, 0x0F, 0xB0, 0x0B}},
+        {"xchg [rbx],cl", {0x86, 0x0B}},
+        {"lock inc word [rbx]", {0x66, 0xF0, 0xFF, 0x03}},
+        {"lock add [rbx],cx", {0x66, 0xF0, 0x01, 0x0B}},
+        {"lock xadd [rbx],cx", {0x66, 0xF0, 0x0F, 0xC1, 0x0B}},
+        {"lock cmpxchg [rbx],cx", {0x66, 0xF0, 0x0F, 0xB1, 0x0B}},
+        {"xchg [rbx],cx", {0x66, 0x87, 0x0B}},
+        {"lock cmpxchg8b [rbx]", {0xF0, 0x0F, 0xC7, 0x0B}},
+    };
+    const GuestAddr ro = kData64 + 0x2000;
+    ASSERT_TRUE(m_memory->write_u64(ro, 0x0807060504030201ull));
+    ASSERT_TRUE(m_memory->protect_region(ro, 0x1000, MemoryProtection::Read));
+    GuestAddr at = kCode64;
+    for (const Form& form : forms) {
+        // inc rsi ; inc rsi ; <form> ; inc rdi
+        std::vector<u8> code = {0x48, 0xFF, 0xC6, 0x48, 0xFF, 0xC6};
+        const GuestAddr faults = at + code.size();
+        code.insert(code.end(), form.bytes.begin(), form.bytes.end());
+        code.insert(code.end(), {0x48, 0xFF, 0xC7});
+        ASSERT_TRUE(m_memory->write_bytes(at, code.data(), code.size()));
+        BasicBlock block = build64(code);
+        block.start_addr = at;
+        CompiledBlock* compiled = m_jit->compile(block);
+        ASSERT_NE(compiled, nullptr) << form.name;
+        for (const u32 offset : {0u, 1u, 0x3Eu}) {
+            SCOPED_TRACE(std::string(form.name) + ", offset " + std::to_string(offset));
+            CpuState cpu = cpu64(ro + offset);
+            cpu.rip = at;
+            cpu.gpr.rcx = 5;
+            (void)test::execute_like_dispatcher(*m_jit, *compiled, cpu);
+            ASSERT_TRUE(cpu.pending_raise.active);
+            EXPECT_EQ(cpu.pending_raise.code, 0xC0000005u);
+            EXPECT_EQ(cpu.pending_raise.args[0], 1u) << "a LOCK RMW faults as a write";
+            EXPECT_EQ(cpu.rip, faults);
+            EXPECT_EQ(cpu.gpr.rsi, 2u);
+            EXPECT_EQ(cpu.gpr.rdi, 0u) << "the block ran on";
+            EXPECT_EQ(cpu.gpr.rcx, 5u);
+        }
+        at += 0x40;
+    }
+    ASSERT_TRUE(m_memory->protect_region(ro, 0x1000, MemoryProtection::ReadWrite));
+}
+
 }  // namespace

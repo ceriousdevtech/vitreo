@@ -1,0 +1,37 @@
+== M7 winrt tenth
+bits: 64
+activated video qi d3fe 00000000 ptr
+activated video identity same 1
+activated video vs IUnknown same_ptr 0 same_vtable 0 shared_slots0_5 00
+activated video vs IInspectable same_ptr 0 same_vtable 0 shared_slots0_5 00
+activated video vs IAgileObject same_ptr 0 same_vtable 0 shared_slots0_5 00
+activated video vs IMarshal same_ptr 0 same_vtable 0 shared_slots0_5 00
+activated video vs IWeakReferenceSource same_ptr 0 same_vtable 0 shared_slots0_5 00
+activated video vs IMediaEncodingProperties same_ptr 0 same_vtable 0 shared_slots0_5 00
+activated video vs IVideoEncodingProperties same_ptr 0 same_vtable 0 shared_slots0_5 00
+activated video vs IVideoEncodingProperties2 same_ptr 0 same_vtable 0 shared_slots0_5 00
+activated video vs IVideoEncodingProperties3 same_ptr 0 same_vtable 0 shared_slots0_5 00
+activated video vs IVideoEncodingProperties4 same_ptr 0 same_vtable 0 shared_slots0_5 00
+activated video vs IVideoEncodingProperties5 same_ptr 0 same_vtable 0 shared_slots0_5 00
+activated video slot0 module Windows.Media.dll
+activated video leading code slots 64
+activated video GetRuntimeClassName 00000000 "Windows.Media.MediaProperties.VideoEncodingProperties"
+p2t NV12 00000000
+p2t NV12 qi d3fe 00000000 ptr
+p2t NV12 identity same 1
+p2t NV12 vs IUnknown same_ptr 0 same_vtable 0 shared_slots0_5 00
+p2t NV12 vs IInspectable same_ptr 0 same_vtable 0 shared_slots0_5 00
+p2t NV12 vs IAgileObject same_ptr 0 same_vtable 0 shared_slots0_5 00
+p2t NV12 vs IMarshal same_ptr 0 same_vtable 0 shared_slots0_5 00
+p2t NV12 vs IWeakReferenceSource same_ptr 0 same_vtable 0 shared_slots0_5 00
+p2t NV12 vs IMediaEncodingProperties same_ptr 0 same_vtable 0 shared_slots0_5 00
+p2t NV12 vs IVideoEncodingProperties same_ptr 0 same_vtable 0 shared_slots0_5 00
+p2t NV12 vs IVideoEncodingProperties2 same_ptr 0 same_vtable 0 shared_slots0_5 00
+p2t NV12 vs IVideoEncodingProperties3 same_ptr 0 same_vtable 0 shared_slots0_5 00
+p2t NV12 vs IVideoEncodingProperties4 same_ptr 0 same_vtable 0 shared_slots0_5 00
+p2t NV12 vs IVideoEncodingProperties5 same_ptr 0 same_vtable 0 shared_slots0_5 00
+p2t NV12 slot0 module MFPlat.DLL
+p2t NV12 leading code slots 64
+p2t NV12 GetRuntimeClassName 00000000 "Windows.Media.MediaProperties.VideoEncodingProperties"
+activated audio qi d3fe 80004002 null
+== end tenth

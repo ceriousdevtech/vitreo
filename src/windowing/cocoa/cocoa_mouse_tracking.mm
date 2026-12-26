@@ -1,22 +1,12 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file cocoa_mouse_tracking.mm
-/// @brief TrackMouseEvent delivery and the comctl32 tooltip bubble.
-///
-/// Both exist because the tooltip path needs them.
-/// The guest creates a real `tooltips_class32` control and drives it with
-/// TTM_* messages, and arms TrackMouseEvent(TME_LEAVE) to learn when the
-/// pointer leaves. With TrackMouseEvent refusing and the tooltip class having
-/// no control behind it, the guest showed an unpainted white popup that never
-/// went away.
+/// @brief Native mouse capture routing and the comctl32 tooltip bubble.
 
 #import <Cocoa/Cocoa.h>
-#import <QuartzCore/QuartzCore.h>
 
 #include "windowing/cocoa/cocoa_bridge.hpp"
 #include "windowing/cocoa/objc_helpers.h"
-#include "windowing/messages/message_queue.hpp"
-#include "windowing/messages/message_types.hpp"
 
 #include <algorithm>
 #include <string>
@@ -24,12 +14,6 @@
 namespace vitreo::windowing {
 
 namespace {
-
-/// Win32's own default when TRACKMOUSEEVENT asks for HOVER_DEFAULT.
-constexpr u32 kDefaultHoverMs = 400;
-/// Windows lets the pointer wander inside SM_CXDOUBLECLK/SM_CYDOUBLECLK
-/// without restarting the hover dwell.
-constexpr i32 kHoverSlop = 4;
 
 NSString* to_ns(const std::wstring& text) {
     std::u16string utf16;
@@ -69,92 +53,11 @@ NSSize measure(NSString* text, i32 max_width) {
 } // namespace
 
 // =============================================================================
-// TrackMouseEvent
+// Mouse capture
 // =============================================================================
 
 void CocoaBridge::set_mouse_capture(HWND hwnd) {
     m_mouse_capture_hwnd.store(hwnd, std::memory_order_release);
-}
-
-void CocoaBridge::track_mouse_event(HWND hwnd, bool leave, bool hover,
-                                    u32 hover_ms) {
-    if (hwnd == NULL_HWND) return;
-    MouseTracking& t = m_mouse_tracking[hwnd];
-    if (leave) t.leave = true;
-    if (hover) {
-        t.hover = true;
-        t.hover_ms = hover_ms == 0 || hover_ms == 0xFFFFFFFFu ? kDefaultHoverMs
-                                                             : hover_ms;
-        // The dwell is measured from now, at wherever the pointer already is.
-        t.origin_x = m_last_mouse_x;
-        t.origin_y = m_last_mouse_y;
-        t.hover_deadline = CACurrentMediaTime() +
-                           static_cast<double>(t.hover_ms) / 1000.0;
-    }
-}
-
-void CocoaBridge::cancel_mouse_tracking(HWND hwnd, bool leave, bool hover) {
-    auto it = m_mouse_tracking.find(hwnd);
-    if (it == m_mouse_tracking.end()) return;
-    if (leave) it->second.leave = false;
-    if (hover) it->second.hover = false;
-    if (!it->second.leave && !it->second.hover) m_mouse_tracking.erase(it);
-}
-
-void CocoaBridge::query_mouse_tracking(HWND hwnd, bool& leave, bool& hover,
-                                       u32& hover_ms) const {
-    leave = false;
-    hover = false;
-    hover_ms = 0;
-    const auto it = m_mouse_tracking.find(hwnd);
-    if (it == m_mouse_tracking.end()) return;
-    leave = it->second.leave;
-    hover = it->second.hover;
-    hover_ms = it->second.hover_ms;
-}
-
-void CocoaBridge::flush_mouse_tracking(MessageQueue& queue, HWND over_hwnd,
-                                       i32 client_x, i32 client_y) {
-    if (m_mouse_tracking.empty()) {
-        m_mouse_last_hwnd = over_hwnd;
-        return;
-    }
-    const double now = CACurrentMediaTime();
-    std::vector<HWND> retired;
-    for (auto& [hwnd, track] : m_mouse_tracking) {
-        if (track.leave && hwnd != over_hwnd) {
-            // Learn: WM_MOUSELEAVE carries no coordinates, and the request is
-            // cancelled by its own delivery.
-            MSG leave_msg{};
-            leave_msg.hwnd = hwnd;
-            leave_msg.message = WM::MOUSELEAVE;
-            (void)queue.post(leave_msg);
-            track.leave = false;
-        }
-        if (track.hover && hwnd == over_hwnd) {
-            const bool moved =
-                std::abs(client_x - track.origin_x) > kHoverSlop ||
-                std::abs(client_y - track.origin_y) > kHoverSlop;
-            if (moved) {
-                track.origin_x = client_x;
-                track.origin_y = client_y;
-                track.hover_deadline =
-                    now + static_cast<double>(track.hover_ms) / 1000.0;
-            } else if (now >= track.hover_deadline) {
-                MSG hover_msg{};
-                hover_msg.hwnd = hwnd;
-                hover_msg.message = WM::MOUSEHOVER;
-                hover_msg.lParam =
-                    (static_cast<u64>(static_cast<u16>(client_y)) << 16) |
-                    static_cast<u16>(client_x);
-                (void)queue.post(hover_msg);
-                track.hover = false;
-            }
-        }
-        if (!track.leave && !track.hover) retired.push_back(hwnd);
-    }
-    for (const HWND hwnd : retired) m_mouse_tracking.erase(hwnd);
-    m_mouse_last_hwnd = over_hwnd;
 }
 
 // =============================================================================

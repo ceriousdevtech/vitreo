@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "d3d11_test_fixture.hpp"
+#include "winapi/graphics/common/graphics_locks.hpp"
 
 namespace vitreo::winapi::d3d11_test {
 namespace {
@@ -246,10 +247,18 @@ TEST_F(D3D11ManagerTest, MultithreadFacetsShareOneFlagAndTheDeviceLock) {
     EXPECT_EQ(call(device_mt, 6), 0u);
 
     // Enter twice, Leave twice: the device lock is held between, by this
-    // thread only, and released after the second Leave.
+    // thread only, and released after the second Leave. Split topology: Enter
+    // holds the device's critical section exclusively; the global A/B arm
+    // holds the one device lock.
+    auto* const cs = &d3d11.device_locks_for_test(device)->cs;
     const auto held_elsewhere = [&] {
         bool acquired = false;
         std::thread probe([&] {
+            if (graphics_locks::split_locks()) {
+                acquired = cs->try_lock();
+                if (acquired) cs->unlock();
+                return;
+            }
             acquired = d3d11.api_mutex().try_lock();
             if (acquired) d3d11.api_mutex().unlock();
         });

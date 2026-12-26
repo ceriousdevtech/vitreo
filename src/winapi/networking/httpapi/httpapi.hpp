@@ -37,19 +37,17 @@
 
 #include <vitreo/common.hpp>
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 
 #include <functional>
 #include <memory>
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
 class GuestMemory;
 }
 
-namespace vitreo::winapi {
-
-class Marshaler;
-class SyncManager;
+namespace vitreo::winapi::inline httpapi {
 
 class HttpApiManager {
 public:
@@ -100,4 +98,4 @@ private:
 /// Create httpapi.dll export thunks (all 49 SDK exports, SDK ordinals).
 DllExports create_httpapi_thunks(HttpApiManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::httpapi

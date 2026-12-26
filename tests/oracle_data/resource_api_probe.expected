@@ -1,0 +1,50 @@
+ptr=8
+find rcdata/1 -> base+0xf120 entry.size=5 sizeof=5 load=base+0xf178 lock_same=1
+find rcdata/1 null-module -> base+0xf120 entry.size=5 sizeof=5 load=base+0xf178 lock_same=1
+find png/105 -> base+0xf100 entry.size=11 sizeof=11 load=base+0xf160 lock_same=1
+find png(lower)/105 -> base+0xf100 entry.size=11 sizeof=11 load=base+0xf160 lock_same=1
+find png/#105 -> base+0xf100 entry.size=11 sizeof=11 load=base+0xf160 lock_same=1
+find named -> base+0xf110 entry.size=6 sizeof=6 load=base+0xf170 lock_same=1
+find named(lower) -> base+0xf110 entry.size=6 sizeof=6 load=base+0xf170 lock_same=1
+find rcdata/2(de only) -> base+0xf130 entry.size=6 sizeof=6 load=base+0xf180 lock_same=1
+find rcdata/99 -> NULL err=1814
+find type/77 -> NULL err=1813
+find type/NOPE -> NULL err=1813
+find kernel32 rcdata/1 -> NULL err=1813
+find not-image -> NULL err=1812
+findex 3/en-US -> 'english'
+findex 3/fr-FR -> 'french'
+findex 3/de-DE -> NULL err=1815
+findex 3/neutral -> 'english'
+findex 2/neutral -> 'german'
+findex 2/en-US -> NULL err=1815
+findex 1/en-US -> 'hello'
+synthetic sizeof=0 err=193
+synthetic load=NULL err=193
+synthetic load null-module=NULL err=193
+real load null-module=data err=57005
+real load other-module=NULL err=193
+real sizeof other-module=0 err=193
+real sizeof user32=0 err=193
+real load user32=NULL err=193
+synthetic sizeof user32=0 err=193
+synthetic sizeof k32=0 err=193
+synthetic sizeof null=0 err=193
+synthetic sizeof again=0 err=193
+synthetic sizeof null 2=0 err=193
+synthetic sizeof user32 2=0 err=193
+synthetic sizeof null-module=0
+sizeof null -> 0 err=87
+load null -> NULL err=87
+lock null -> NULL err=57005
+free -> 0
+datafile tag=0
+datafile find -> size=11 data='PNGDATA-105' entry_in_mapping=1
+in-image entry sizeof=77 err=57005
+in-image entry load=real err=57005
+ldraccess in-image st=0x00000000 size=77
+ldraccess heap st=0xc000007b size=0
+rsrc size=0x198 entry_off=0x120
+patched dir: PNH found in copy, PNG NULL err=1813
+patched dir: PNH sizeof=11 data='PNGDATA-105'
+patched dir: old entry sizeof=5 err=57005

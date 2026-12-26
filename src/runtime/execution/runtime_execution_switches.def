@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/runtime/execution:
+// vitreo::switches::runtime_execution. Compiled into vitreo_execution_runtime.
+// Columns and their spellings: include/vitreo/switch.hpp. No include guard: this file is included several times with
+// different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// --- runtime/execution/exception_dispatch.cpp ------------------------------
+VITREO_SWITCH(first_chance_log_marker, "/tmp/vitreo-first-chance-log", Marker,
+              None, Off, FirstUse, Exists, User, NoEmitter,
+              "Log the first 64 first-chance x64 exceptions with their module")
+// Read on every call, never latched.
+VITREO_SWITCH(x64_eh_suppress_0409, "VITREO_X64_EH_SUPPRESS_0409", Flag,
+              Present, Off, EveryCall, NoMarker, User, NoEmitter,
+              "Ignore TerminateProcess(0xC0000409) raised while a C++ "
+              "exception is being dispatched")
+
+// --- runtime/execution/guest_run_loop.cpp ----------------------------------
+// Read on every call, never latched.
+VITREO_SWITCH(jit_memo, "VITREO_JIT_MEMO", Flag, Not0Exact, On, EveryCall,
+              NoMarker, User, NoEmitter,
+              "0 turns off the process-wide compile memo")
+VITREO_SWITCH(jit_lookahead, "VITREO_JIT_LOOKAHEAD", Flag, Exactly1, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "1 enables experimental background compilation of direct JIT successors")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_stop, "VITREO_JIT_STOP", String, String, nullptr, EveryCall,
+              NoMarker, User, NoEmitter,
+              "Disable the JIT after this many million guest instructions "
+              "(decimals allowed)")
+// Read on every call, never latched.
+VITREO_SWITCH(profile, "VITREO_PROFILE", Flag, Present, Off, EveryCall,
+              NoMarker, User, NoEmitter,
+              "Profile blocks and API calls of the main run loop and print "
+              "the report at exit")
+// Read on every call, never latched.
+VITREO_SWITCH(slow_hostcall_diag, "VITREO_SLOW_HOSTCALL_DIAG", Flag, Present,
+              Off, EveryCall, NoMarker, User, NoEmitter,
+              "Report API calls that take longer than the slow-hostcall "
+              "threshold")
+// Read on every call, never latched.
+VITREO_SWITCH(slow_hostcall_threshold_ms, "VITREO_SLOW_HOSTCALL_THRESHOLD_MS",
+              Integer, U64Strtoull(0), 10, EveryCall, NoMarker, User, NoEmitter,
+              "Threshold of VITREO_SLOW_HOSTCALL_DIAG in milliseconds")
+// Read on every call, never latched.
+VITREO_SWITCH(profile_live, "VITREO_PROFILE_LIVE", Flag, Present, Off,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Print profile snapshots while the guest runs")
+// Read on every call, never latched.
+VITREO_SWITCH(profile_live_interval, "VITREO_PROFILE_LIVE_INTERVAL", String,
+              String, nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Guest instructions between two live profile snapshots (default "
+              "10000000)")
+// Read on every call, never latched.
+VITREO_SWITCH(cpu_stack_sample_interval, "VITREO_CPU_STACK_SAMPLE_INTERVAL",
+              Integer, U64Strtoull(0), 0, EveryCall, NoMarker, User, NoEmitter,
+              "Guest instructions between CPU stack samples after the first")
+// Read on every call, never latched.
+VITREO_SWITCH(cpu_stack_sample_at, "VITREO_CPU_STACK_SAMPLE_AT", Integer,
+              U64Strtoull(0), 0, EveryCall, NoMarker, User, NoEmitter,
+              "Guest instruction count of the first CPU stack sample")
+VITREO_SWITCH(trace_ring, "VITREO_TRACE_RING", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Record every dispatched block RIP in the crash trace ring")
+VITREO_SWITCH(arg_watch, "VITREO_ARG_WATCH", Integer, U64Strtoull(0), 0,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Report API calls that pass this value in an argument register")
+VITREO_SWITCH(jit_result_watch, "VITREO_JIT_RESULT_WATCH", Integer,
+              U64Strtoull(0), 0, FirstUse, NoMarker, User, NoEmitter,
+              "Report compiled blocks that change RAX to this value")
+VITREO_SWITCH(arg_watch_mem, "VITREO_ARG_WATCH_MEM", Integer, U64Strtoull(0), 0,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Guest address whose bytes are printed with a VITREO_ARG_WATCH "
+              "hit")
+VITREO_SWITCH(pc_watch_after_ping, "VITREO_PC_WATCH_AFTER_PING", Flag, Present,
+              Off, FirstUse, NoMarker, User, NoEmitter,
+              "Report PC-watch hits only after the trace milestone, with a "
+              "higher cap")
+VITREO_SWITCH(cxx_eh_dump_type, "VITREO_CXX_EH_DUMP_TYPE", String, String,
+              nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "C++ type name whose thrown object is dumped")
+VITREO_SWITCH(heartbeat, "VITREO_HEARTBEAT", String, String, nullptr, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Print a heartbeat every N block executions (0 or unparsable "
+              "means 100000)")
+// Read on every call, never latched.
+VITREO_SWITCH(seh_diag, "VITREO_SEH_DIAG", Flag, Present, Off, EveryCall,
+              NoMarker, User, NoEmitter,
+              "Log the faulting context of every guest exception, not only "
+              "access and GP faults")
+
+// --- runtime/execution/guest_run_loop_callback.cpp -------------------------
+VITREO_SWITCH(callback_jit, "VITREO_CALLBACK_JIT", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Force guest callbacks through the JIT (1) or the interpreter "
+              "(0/false/off/no)")
+VITREO_SWITCH(callback_interpret_entry, "VITREO_CALLBACK_INTERPRET_ENTRY",
+              String, String, nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Entry address of the one callback to run interpreted")
+VITREO_SWITCH(callback_trace_interpreted, "VITREO_CALLBACK_TRACE_INTERPRETED",
+              Flag, Present, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Trace the callback selected by VITREO_CALLBACK_INTERPRET_ENTRY")
+VITREO_SWITCH(callback_trace_jit_entry, "VITREO_CALLBACK_TRACE_JIT_ENTRY",
+              String, String, nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Entry address of the one JIT-run callback to trace")
+VITREO_SWITCH(callback_progress, "VITREO_CALLBACK_PROGRESS", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Report callbacks that run for a long time")
+VITREO_SWITCH(block_trace_lo, "VITREO_BLOCK_TRACE_LO", Integer, U64Strtoull(0),
+              0, FirstUse, NoMarker, User, NoEmitter,
+              "Low end of the guest range whose block entries are traced")
+VITREO_SWITCH(block_trace_hi, "VITREO_BLOCK_TRACE_HI", Integer, U64Strtoull(0),
+              0, FirstUse, NoMarker, User, NoEmitter,
+              "High end of that range")
+VITREO_SWITCH(block_trace_every, "VITREO_BLOCK_TRACE_EVERY", Integer,
+              U64Strtoull(0), 0, FirstUse, NoMarker, User, NoEmitter,
+              "Log every Nth entry of a traced block")
+// Read on every call, never latched.
+VITREO_SWITCH(store_ring_dump, "VITREO_STORE_RING_DUMP", String, String,
+              nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "lo-hi (hex) guest range whose recorded stores are dumped at a "
+              "callback fault")
+// Read on every call, never latched.
+VITREO_SWITCH(exception_diag, "VITREO_EXCEPTION_DIAG", Flag, Present, Off,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Dump registers, code bytes and the hostcall ring at a callback "
+              "exception")
+// Read on every call, never latched.
+VITREO_SWITCH(exception_diag_dump, "VITREO_EXCEPTION_DIAG_DUMP", String, String,
+              nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "addr,len (hex) of an extra guest range dumped with "
+              "VITREO_EXCEPTION_DIAG")
+
+// --- runtime/execution/guest_run_loop_chain_thunk.cpp ----------------------
+VITREO_SWITCH(trap_null_icall, "VITREO_TRAP_NULL_ICALL", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Report a __guard_dispatch_icall with a null target")
+VITREO_SWITCH(slow_thunk_hist_every, "VITREO_SLOW_THUNK_HIST_EVERY", Integer,
+              U64Strtoull(0), 0, FirstUse, NoMarker, User, NoEmitter,
+              "Slow dispatches between two dumps of the slow-thunk histogram "
+              "(0 means 500000)")
+
+// --- runtime/execution/guest_run_loop_diag.cpp -----------------------------
+VITREO_SWITCH(pctrace_callerdump, "VITREO_PCTRACE_CALLERDUMP", Flag, Present,
+              Off, FirstUse, NoMarker, User, NoEmitter,
+              "Dump the caller's code bytes with a PC-trace report")
+VITREO_SWITCH(pc_watch_mem, "VITREO_PC_WATCH_MEM", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Memory operands printed with a PC-watch hit (ecx+0x20c:4, "
+              "0x930000:16)")
+// Read on every call, never latched.
+VITREO_SWITCH(stack_scan, "VITREO_STACK_SCAN", Flag, Present, Off, EveryCall,
+              NoMarker, User, NoEmitter,
+              "Scan the stack for module return addresses in a fatal report")
+
+// --- runtime/execution/guest_run_loop_native_service.cpp -------------------
+VITREO_SWITCH(syscall_log, "VITREO_SYSCALL_LOG", Flag, NonEmptyNotFirst0, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Log every native system service a guest calls")
+
+// --- runtime/execution/guest_run_loop_thread_state.cpp ---------------------
+VITREO_SWITCH(jit_block_cache, "VITREO_JIT_BLOCK_CACHE", String, String,
+              nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Per-thread decoded-block cache capacity in blocks")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_link, "VITREO_JIT_LINK", Flag, Not0Exact, On, EveryCall,
+              NoMarker, User, AffectsEmitter,
+              "0 turns off direct block linking")
+
+// --- runtime/execution/native32_loop.cpp -----------------------------------
+// Read on every call, never latched.
+VITREO_SWITCH(native32_profile, "VITREO_NATIVE32_PROFILE", Flag, Present, Off,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Profile the native32 loop per thread")
+// Read on every call, never latched.
+VITREO_SWITCH(write_watch_traps, "VITREO_WRITE_WATCH_TRAPS", Flag, Not0Exact,
+              On, EveryCall, NoMarker, User, NoEmitter,
+              "0 leaves native32 stores untracked instead of trapping "
+              "write-watched pages")
+
+// --- runtime/execution/native64_loop.cpp -----------------------------------
+VITREO_SWITCH(native64_inline, "VITREO_NATIVE64_INLINE", Flag,
+              NonEmptyNotFirst0, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Run native64 guest slices on eligible host worker threads")
+// Read on every call, never latched.
+VITREO_SWITCH(native64_dump_chain, "VITREO_NATIVE64_DUMP_CHAIN", String, String,
+              nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "addr[,offset...] pointer chain dumped at a native64 fault")
+// Read on every call, never latched.
+VITREO_SWITCH(native64_dump_tls_index, "VITREO_NATIVE64_DUMP_TLS_INDEX", String,
+              String, nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "TLS index whose slot chain is dumped at a native64 fault")
+// Read on every call, never latched.
+VITREO_SWITCH(native64_dump_tls_follow_offset,
+              "VITREO_NATIVE64_DUMP_TLS_FOLLOW_OFFSET", String, String, nullptr,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Offset in the TLS block of a pointer to follow in that dump")
+VITREO_SWITCH(native64_fault_ring, "VITREO_NATIVE64_FAULT_RING", Flag, Present,
+              Off, FirstUse, NoMarker, User, NoEmitter,
+              "Keep a ring of recent native64 thunk crossings for the fault "
+              "report")
+VITREO_SWITCH(native64_exec_extent_epoch, "VITREO_NATIVE64_EXEC_EXTENT_EPOCH",
+              Flag, Not0Exact, On, FirstUse, NoMarker, User, NoEmitter,
+              "Skip native64 segment scans until executable extents change")
+VITREO_SWITCH(native64_trace_thunk, "VITREO_NATIVE64_TRACE_THUNK", String,
+              String, nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Name filter of the native64 thunks to trace")
+VITREO_SWITCH(native64_trace_after_thunk, "VITREO_NATIVE64_TRACE_AFTER_THUNK",
+              String, String, nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Name filter of the thunk after which crossings are traced")
+VITREO_SWITCH(native64_trace_after_count, "VITREO_NATIVE64_TRACE_AFTER_COUNT",
+              String, String, nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Crossings traced after that thunk (default 32, capped at 1024)")
+// Read on every call, never latched.
+VITREO_SWITCH(native64, "VITREO_NATIVE64", Flag, YesChar, On, EveryCall,
+              NoMarker, User, NoEmitter,
+              "Run Win64 guests natively on x86_64 hosts (1/y/Y; anything "
+              "else selects the interpreter)")
+
+// --- runtime/execution/thunk_fast_path.cpp ---------------------------------
+VITREO_SWITCH(thunk_stack_clobber, "VITREO_THUNK_STACK_CLOBBER", String, String,
+              nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Bytes of dead callee stack overwritten after an x86 thunk "
+              "(default 0x200)")
+
+// --- runtime/execution/translation_image_runtime.cpp -----------------------
+VITREO_SWITCH(translation_images, "VITREO_TRANSLATION_IMAGES", Flag, NotFirst0,
+              On, FirstUse, NoMarker, User, NoEmitter,
+              "0 turns off mapping and building of shared translation images")
+VITREO_SWITCH(translation_image_serial, "VITREO_TRANSLATION_IMAGE_SERIAL", Flag,
+              Exactly1, Off, FirstUse, NoMarker, User, NoEmitter,
+              "1 compiles large shared translation images on one worker")
+// Read once when the builder thread starts.
+VITREO_SWITCH(translation_image_build_delay_sec,
+              "VITREO_TRANSLATION_IMAGE_BUILD_DELAY_SEC", String, String, "2",
+              FirstUse, NoMarker, User, NoEmitter,
+              "Seconds before rebuilding shared images (default 2). Missing "
+              "images with indexed translations start immediately unless an "
+              "explicit delay is set, which applies to all builds.")

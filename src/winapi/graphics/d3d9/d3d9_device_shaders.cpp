@@ -14,7 +14,7 @@
 #include <algorithm>
 #include <array>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 /// IDirect3DDevice9 vtable slots: shader creation and binding, and the
 /// vertex- and pixel-shader constant banks.
@@ -201,7 +201,7 @@ void D3D9Manager::get_shader_constant_f(
 
 void D3D9Manager::set_shader_constant_i(Marshaler& m,
                                         std::array<i32, 64>& store) {
-    // Learn: SetVertexShaderConstantI / SetPixelShaderConstantI — each
+    // Learn: SetVertexShaderConstantI / SetPixelShaderConstantI -- each
     // register is four ints; StartRegister + Vector4iCount must fit the
     // device integer bank (16 on SM 2.0/3.0).
     const u32 start = static_cast<u32>(m.arg(1));
@@ -260,7 +260,7 @@ void D3D9Manager::get_shader_constant_i(Marshaler& m,
 
 void D3D9Manager::set_shader_constant_b(Marshaler& m,
                                         std::array<u32, 16>& store) {
-    // Learn: SetVertexShaderConstantB / SetPixelShaderConstantB — BOOL is a
+    // Learn: SetVertexShaderConstantB / SetPixelShaderConstantB -- BOOL is a
     // 32-bit Windows value; BoolCount is the number of individual registers.
     const u32 start = static_cast<u32>(m.arg(1));
     const GuestAddr data = m.arg_ptr(2);
@@ -316,4 +316,4 @@ void D3D9Manager::get_shader_constant_b(Marshaler& m,
     m.set_return(D3D_OK);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

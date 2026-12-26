@@ -39,25 +39,32 @@ public:
             key ^= value;
             key *= 1099511628211ull;
         };
-        hash(call.depth_test_enabled);
-        hash(call.depth_write_enabled);
-        hash(static_cast<u64>(call.depth_compare));
-        hash(call.stencil_test_enabled);
-        hash(call.stencil_read_mask);
-        hash(call.stencil_write_mask);
-        const auto hash_face = [&](const BackendStencilFaceDesc& face) {
-            hash(static_cast<u64>(face.stencil_fail));
-            hash(static_cast<u64>(face.depth_fail));
-            hash(static_cast<u64>(face.pass));
-            hash(static_cast<u64>(face.compare));
+        // A byte for each value.
+        const auto pack = [](auto... values) {
+            u64 word = 0;
+            ((word = word << 8 | static_cast<u8>(values)), ...);
+            return word;
         };
-        hash_face(call.front_stencil);
-        hash_face(call.back_stencil);
+        hash(pack(call.depth_test_enabled | call.depth_write_enabled << 1 |
+                      call.stencil_test_enabled << 2 | call.separate_back_stencil_masks << 3,
+                  call.depth_compare, call.stencil_read_mask, call.stencil_write_mask,
+                  call.back_stencil_read_mask, call.back_stencil_write_mask));
+        const BackendStencilFaceDesc &front_face = call.front_stencil, &back_face = call.back_stencil;
+        hash(pack(front_face.stencil_fail, front_face.depth_fail, front_face.pass, front_face.compare,
+                  back_face.stencil_fail, back_face.depth_fail, back_face.pass, back_face.compare));
         hash(reinterpret_cast<u64>(m_device));   // never share across devices
+        // A per-thread front, as for the samplers below: every draw of every
+        // recording thread asks.
+        static thread_local std::array<FrontEntry, 64> front{};
+        FrontEntry& cached = front_entry(front, key);
+        if (cached.handle != nullptr && cached.key == key) return cached.handle;
         {
             std::lock_guard<std::mutex> lk(store_mutex());
             const auto found = depth_store().find(key);
-            if (found != depth_store().end()) return found->second;
+            if (found != depth_store().end()) {
+                cached = FrontEntry{key, found->second};
+                return found->second;
+            }
         }
 
         MTLDepthStencilDescriptor* descriptor =
@@ -67,7 +74,7 @@ public:
                                     : MTLCompareFunctionAlways;
         descriptor.depthWriteEnabled = call.depth_write_enabled ? YES : NO;
         if (call.stencil_test_enabled) {
-            const auto make_face = [&](const BackendStencilFaceDesc& face) {
+            const auto make_face = [&](const BackendStencilFaceDesc& face, bool back) {
                 MTLStencilDescriptor* stencil =
                     [[MTLStencilDescriptor alloc] init];
                 stencil.stencilCompareFunction = metal_compare(face.compare);
@@ -77,12 +84,13 @@ public:
                     metal_stencil_operation(face.depth_fail);
                 stencil.depthStencilPassOperation =
                     metal_stencil_operation(face.pass);
-                stencil.readMask = call.stencil_read_mask;
-                stencil.writeMask = call.stencil_write_mask;
+                const bool own = back && call.separate_back_stencil_masks;
+                stencil.readMask = own ? call.back_stencil_read_mask : call.stencil_read_mask;
+                stencil.writeMask = own ? call.back_stencil_write_mask : call.stencil_write_mask;
                 return stencil;
             };
-            descriptor.frontFaceStencil = make_face(call.front_stencil);
-            descriptor.backFaceStencil = make_face(call.back_stencil);
+            descriptor.frontFaceStencil = make_face(call.front_stencil, false);
+            descriptor.backFaceStencil = make_face(call.back_stencil, true);
         }
         id<MTLDepthStencilState> state =
             [(__bridge id<MTLDevice>)m_device
@@ -95,9 +103,10 @@ public:
             const auto [it, inserted] = depth_store().emplace(key, handle);
             if (!inserted) {
                 CFRelease(handle);
-                return it->second;
+                handle = it->second;
             }
         }
+        cached = FrontEntry{key, handle};
         return handle;
     }
 
@@ -113,7 +122,8 @@ public:
             (static_cast<u64>(desc.address_w) << 32) |
             (static_cast<u64>(metal_border_color_tag(desc.border_color)) << 36) |
             (static_cast<u64>(desc.comparison_enabled ? 1 : 0) << 40) |
-            (static_cast<u64>(desc.comparison) << 41);
+            (static_cast<u64>(desc.comparison) << 41) |
+            (static_cast<u64>(desc.normalized_coordinates ? 0 : 1) << 45);
         u32 lod_min_bits = 0;
         u32 lod_max_bits = 0;
         static_assert(sizeof(lod_min_bits) == sizeof(desc.lod_min_clamp));
@@ -121,6 +131,11 @@ public:
         std::memcpy(&lod_max_bits, &desc.lod_max_clamp, sizeof(lod_max_bits));
         key ^= static_cast<u64>(lod_min_bits) * 0x9e3779b185ebca87ull;
         key ^= static_cast<u64>(lod_max_bits) * 0xc2b2ae3d27d4eb4full;
+        if (desc.sampler_lod_bias) {
+            u32 bias_bits = 0;
+            std::memcpy(&bias_bits, &desc.lod_bias, sizeof(bias_bits));
+            key ^= (static_cast<u64>(bias_bits) | (1ull << 32)) * 0x165667b19e3779f9ull;
+        }
         // Fold in the device: the store is shared, so two devices must not
         // collide on an otherwise identical descriptor.
         key ^= reinterpret_cast<u64>(m_device) * 0x9e3779b97f4a7c15ull;
@@ -129,13 +144,8 @@ public:
         // by every recording thread: 32 locked lookups per draw were ~2% of
         // the render thread. Entries never leave the store (release()), so a
         // cached handle stays valid for the life of the process.
-        struct FrontEntry {
-            u64 key{0};
-            void* handle{nullptr};
-        };
         static thread_local std::array<FrontEntry, 64> front{};
-        FrontEntry& cached = front[static_cast<usize>(
-            (key * 0xff51afd7ed558ccdull) >> 58)];
+        FrontEntry& cached = front_entry(front, key);
         if (cached.handle != nullptr && cached.key == key) {
             return cached.handle;
         }
@@ -171,6 +181,18 @@ public:
         descriptor.rAddressMode = metal_address_mode(desc.address_w);
         descriptor.borderColor = metal_border_color(desc.border_color);
         descriptor.maxAnisotropy = std::max(1u, desc.max_anisotropy);
+        descriptor.normalizedCoordinates = desc.normalized_coordinates ? YES : NO;
+        if (desc.sampler_lod_bias && desc.lod_bias != 0.0f) {
+            if (@available(macOS 26.0, *)) {
+                descriptor.lodBias = desc.lod_bias;
+            } else {
+                static std::once_flag warned;
+                std::call_once(warned, [] {
+                    std::fputs("[vitreo] UNIMPLEMENTED metal: sampler LOD bias before macOS 26 "
+                               "(MTLSamplerDescriptor.lodBias); the bias is not applied\n", stderr);
+                });
+            }
+        }
         // Required for the sampler to have a usable gpuResourceID, which is what
         // a descriptor table stores. Set unconditionally: it is a capability
         // flag, the flat path is unaffected by it, and one cached state serving
@@ -195,7 +217,7 @@ public:
         return handle;
     }
 
-    /// Deliberately does NOT free the cached states.
+    /// Deliberately does not free the cached states.
     ///
     /// These objects outlive the pass that first asked for them. A draw
     /// recorded now is encoded later on the submit thread, so releasing them
@@ -212,6 +234,14 @@ public:
     void release() {}
 
 private:
+    /// A state of the shared store that this thread asked for before.
+    struct FrontEntry {
+        u64 key{0};
+        void* handle{nullptr};
+    };
+    static FrontEntry& front_entry(std::array<FrontEntry, 64>& front, u64 key) {
+        return front[static_cast<usize>((key * 0xff51afd7ed558ccdull) >> 58)];
+    }
     // Shared across every cache instance. A mutex is required because passes
     // are created on guest threads while the submit thread runs concurrently;
     // an unsynchronised unordered_map hands back torn pointers.

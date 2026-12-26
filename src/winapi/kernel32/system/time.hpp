@@ -4,11 +4,11 @@
 /// @brief kernel32 time and date APIs (WIN32-080)
 
 #include <vitreo/common.hpp>
+#include "vitreo/filetime.hpp"
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // SYSTEMTIME structure (matches Windows layout)
@@ -72,11 +72,11 @@ public:
     /// LocalFileTimeToFileTime
     [[nodiscard]] bool local_file_time_to_file_time(u64 local_ft, u64& utc_ft) const;
 
-    /// DosDateTimeToFileTime — FAT date/time words → FILETIME (UTC, no TZ).
+    /// DosDateTimeToFileTime -- FAT date/time words → FILETIME (UTC, no TZ).
     [[nodiscard]] bool dos_date_time_to_file_time(u16 fat_date, u16 fat_time,
                                                   u64& out_ft) const;
 
-    /// FileTimeToDosDateTime — FILETIME → FAT date/time words.
+    /// FileTimeToDosDateTime -- FILETIME → FAT date/time words.
     [[nodiscard]] bool file_time_to_dos_date_time(u64 file_time, u16& out_date,
                                                   u16& out_time) const;
 
@@ -87,7 +87,7 @@ public:
     u32 sleep_ex(u32 milliseconds, bool alertable) const;
 
 private:
-    static constexpr u64 EPOCH_OFFSET = 116444736000000000ULL;
+    static constexpr u64 EPOCH_OFFSET = kFiletimeUnixEpochTicks;
     static constexpr u64 TICKS_PER_SECOND = 10000000ULL;
     static constexpr u64 TICKS_PER_MS = 10000ULL;
 };
@@ -95,4 +95,4 @@ private:
 /// Register time thunks
 DllExports create_time_thunks(TimeManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

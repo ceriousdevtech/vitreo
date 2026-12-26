@@ -28,6 +28,13 @@ enum class DxbcChunkType : u32 {
     /// fields, then the D3D_MIN_PRECISION value.
     ISG1 = 0x31475349,
     OSGN = 0x4E47534F, // Output signature
+    /// Output signature with per-element minimum precision: ISG1's 32-byte
+    /// element (DxilProgramSignatureElement in DXC's DxilContainer.h:
+    /// stream, the six OSGN fields, the D3D_MIN_PRECISION value). fxc and
+    /// dxc emit it for a shader whose outputs use a min16/min10 type.
+    OSG1 = 0x3147534F,
+    /// Patch-constant signature in the same 32-byte element form.
+    PSG1 = 0x31475350,
     /// SM5 geometry-shader output signature: each element is prefixed by
     /// its stream index (28 bytes; measured on fxc gs_5_0 output). fxc
     /// emits it for every gs_5_0 shader, even one using only stream 0.
@@ -427,7 +434,7 @@ inline constexpr u64 kShaderRequires11_1ShaderExtensions = 0x40;
 [[nodiscard]] ShaderStage dxbc_program_type_to_stage(u32 program_type);
 
 /// Detect shader model version from a D3D9 shader bytecode blob.
-/// D3D9 shaders don't use the DXBC container — they start directly
+/// D3D9 shaders don't use the DXBC container -- they start directly
 /// with a version token: 0xFFFE (VS) or 0xFFFF (PS) followed by major.minor.
 /// @param data     Raw D3D9 shader bytecode
 /// @param size     Size in bytes

@@ -18,7 +18,7 @@
 #include <cstdio>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 using namespace d3d9_resources_detail;
 
@@ -51,18 +51,43 @@ void D3D9Manager::create_texture(Marshaler& m, u32 device) {
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    if (shared_handle != 0) {
-        VITREO_TRACE("[d3d9] CreateTexture -> E_NOTIMPL "
-                     "(no shared-resource handles)\n");
-        m.set_return(E_NOTIMPL_D3D);
+    if (pool == D3DPOOL_MANAGED && is_ex_device(device)) {
+        // Learn D3DPOOL: MANAGED is not valid with IDirect3DDevice9Ex.
+        m.set_return(D3DERR_INVALIDCALL);
         return;
     }
+    // Learn "Feature Summary (Direct3D 9 for Windows Vista)", Texture
+    // Creation in System Memory: a D3DPOOL_SYSTEMMEM texture whose
+    // pSharedHandle points at a caller pointer wraps that memory (one level,
+    // pitch = width x bytes per pixel). Any other non-NULL pSharedHandle is
+    // a shared resource (create or open).
+    GuestAddr user_memory = 0;
+    D3d9ShareRequest share;
+    if (shared_handle != 0 && pool == D3DPOOL_SYSTEMMEM) {
+        const auto pointer = m.read_ptr(shared_handle);
+        if (pointer.is_err() || pointer.value() == 0 || levels != 1 ||
+            (usage & (D3DUSAGE_RENDERTARGET | 0x2u /* DEPTHSTENCIL */ |
+                      0x400u /* AUTOGENMIPMAP */)) != 0) {
+            m.set_return(D3DERR_INVALIDCALL);
+            return;
+        }
+        user_memory = pointer.value();
+    } else if (shared_handle != 0) {
+        const D3d9SharedDesc desc{D3d9SharedKind::Texture, width, height,
+                                  levels, format, usage, pool};
+        const u32 hr = read_share_request(m, device, shared_handle, pool, desc,
+                                          share);
+        if (hr != D3D_OK) {
+            m.set_return(hr);
+            return;
+        }
+    }
 
-    const graphics::PixelFormat backend_format = d3d9_backend_format(format);
+    const ::vitreo::graphics::PixelFormat backend_format = d3d9_backend_format(format);
     const bool depth_stencil = (usage & 0x2u /* D3DUSAGE_DEPTHSTENCIL */) != 0;
-    const bool depth_format = backend_format == graphics::PixelFormat::D16Unorm ||
-        backend_format == graphics::PixelFormat::D32Float ||
-        backend_format == graphics::PixelFormat::D32Float_S8Uint;
+    const bool depth_format = backend_format == ::vitreo::graphics::PixelFormat::D16Unorm ||
+        backend_format == ::vitreo::graphics::PixelFormat::D32Float ||
+        backend_format == ::vitreo::graphics::PixelFormat::D32Float_S8Uint;
     if (depth_stencil != depth_format ||
         (depth_stencil && (pool != D3DPOOL_DEFAULT ||
                          (usage & (D3DUSAGE_RENDERTARGET | D3DUSAGE_DYNAMIC)) != 0))) {
@@ -71,7 +96,7 @@ void D3D9Manager::create_texture(Marshaler& m, u32 device) {
     }
     u32 storage_pitch = 0;
     usize storage_bytes = 0;
-    if (backend_format == graphics::PixelFormat::Unknown ||
+    if (backend_format == ::vitreo::graphics::PixelFormat::Unknown ||
         (!depth_stencil && !d3d9_surface_storage(
             format, width, height, storage_pitch, storage_bytes))) {
         VITREO_TRACE("[d3d9] CreateTexture -> D3DERR_NOTAVAILABLE "
@@ -99,7 +124,7 @@ void D3D9Manager::create_texture(Marshaler& m, u32 device) {
         return;
     }
 
-    graphics::BackendTexture2DDesc desc{};
+    ::vitreo::graphics::BackendTexture2DDesc desc{};
     desc.width = width;
     desc.height = height;
     desc.mip_levels = levels;
@@ -117,13 +142,21 @@ void D3D9Manager::create_texture(Marshaler& m, u32 device) {
     // R8/RG8 need an explicit channel swizzle to match.
     if (format == 50u || format == 81u) { // D3DFMT_L8 / D3DFMT_L16
         desc.channel_swizzle =
-            graphics::BackendTexture2DDesc::ChannelSwizzle::Luminance;
+            ::vitreo::graphics::BackendTexture2DDesc::ChannelSwizzle::Luminance;
     } else if (format == 51u) { // D3DFMT_A8L8
         desc.channel_swizzle =
-            graphics::BackendTexture2DDesc::ChannelSwizzle::LuminanceAlpha;
+            ::vitreo::graphics::BackendTexture2DDesc::ChannelSwizzle::LuminanceAlpha;
     }
 
-    auto backend_texture = m_backend->create_texture_2d(desc, nullptr, 0);
+    if (share.requested && share.handle == 0) {
+        desc.shareable = true;
+        desc.shared_metadata = d3d9_shared_metadata(
+            D3d9SharedDesc{D3d9SharedKind::Texture, width, height, levels,
+                           format, usage, pool});
+    }
+    auto backend_texture = share.opened
+                               ? std::move(share.opened)
+                               : m_backend->create_texture_2d(desc, nullptr, 0);
     if (!backend_texture || !backend_texture->valid()) {
         VITREO_TRACE("[d3d9] CreateTexture -> D3DERR_OUTOFVIDEOMEMORY "
                      "(shared backend rejected %ux%u mips=%u)\n",
@@ -135,9 +168,17 @@ void D3D9Manager::create_texture(Marshaler& m, u32 device) {
     // Metal private/shared textures start undefined; Windows RT contents are
     // unspecified until Clear/draw, but sampling uninit → neon green. Clear
     // RT textures to opaque black on create so empty lightmaps are dark.
-    if (desc.render_target) {
+    const bool opened_shared = share.requested && share.handle != 0;
+    if (desc.render_target && !opened_shared) {
         const std::array<float, 4> black{0.0f, 0.0f, 0.0f, 1.0f};
         (void)backend_texture->clear_render_target(black);
+    }
+    if (share.requested && share.handle == 0) {
+        if (const u32 hr = publish_shared_handle(m, share, *backend_texture);
+            hr != D3D_OK) {
+            m.set_return(hr);
+            return;
+        }
     }
 
     const u32 object = alloc_com_object(D3D9InterfaceId::Texture, device);
@@ -156,6 +197,26 @@ void D3D9Manager::create_texture(Marshaler& m, u32 device) {
     texture.pool = pool;
     texture.backend = std::move(backend_texture);
     texture.level_surfaces.assign(levels, 0);
+    texture.shared_opening = opened_shared;
+    if (user_memory != 0) {
+        // The level-0 surface's pixels are the caller's memory.
+        const u32 level0 = create_surface_object(
+            device, width, height, format, usage, pool,
+            static_cast<int>(SurfaceState::Kind::TextureLevel), object, 0);
+        ComObject* level_entry =
+            level0 != 0 ? find(level0, D3D9InterfaceId::Surface) : nullptr;
+        if (level_entry == nullptr || !level_entry->surface) {
+            if (level0 != 0) destroy_object(level0);
+            destroy_object(object);
+            m.set_return(D3DERR_OUTOFVIDEOMEMORY);
+            return;
+        }
+        SurfaceState& level_surface = *level_entry->surface;
+        unmap_lock_region(level_surface.pixels, level_surface.pixel_bytes);
+        level_surface.pixels = user_memory;
+        level_surface.pixels_borrowed = true;
+        texture.level_surfaces[0] = level0;
+    }
 
     if (m.write_ptr(out, object).is_err()) {
         destroy_object(object);
@@ -209,15 +270,26 @@ void D3D9Manager::create_cube_texture(Marshaler& m, u32 device) {
         finish(D3DERR_INVALIDCALL, "format not supported for this usage");
         return;
     }
+    if (pool == D3DPOOL_MANAGED && is_ex_device(device)) {
+        // Learn D3DPOOL: MANAGED is not valid with IDirect3DDevice9Ex.
+        finish(D3DERR_INVALIDCALL, "MANAGED on an Ex device");
+        return;
+    }
     if (shared_handle != 0) {
-        finish(E_NOTIMPL_D3D, "shared handle");
+        D3d9ShareRequest share;
+        const D3d9SharedDesc desc{D3d9SharedKind::CubeTexture, edge, edge,
+                                  levels, format, usage, pool};
+        const u32 hr = read_share_request(m, device, shared_handle, pool, desc,
+                                          share);
+        finish(hr != D3D_OK ? hr : refuse_shared_kind("d3d9!CreateCubeTexture"),
+               "shared handle");
         return;
     }
 
-    const graphics::PixelFormat backend_format = d3d9_backend_format(format);
+    const ::vitreo::graphics::PixelFormat backend_format = d3d9_backend_format(format);
     u32 storage_pitch = 0;
     usize storage_bytes = 0;
-    if (backend_format == graphics::PixelFormat::Unknown ||
+    if (backend_format == ::vitreo::graphics::PixelFormat::Unknown ||
         !d3d9_surface_storage(format, edge, edge, storage_pitch,
                               storage_bytes)) {
         finish(D3DERR_NOTAVAILABLE, "no shared-core format");
@@ -241,7 +313,7 @@ void D3D9Manager::create_cube_texture(Marshaler& m, u32 device) {
         return;
     }
 
-    graphics::BackendTexture2DDesc desc{};
+    ::vitreo::graphics::BackendTexture2DDesc desc{};
     desc.width = edge;
     desc.height = edge;
     desc.mip_levels = levels;
@@ -355,10 +427,19 @@ void D3D9Manager::create_volume_texture(Marshaler& m, u32 device) {
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
+    if (pool == D3DPOOL_MANAGED && is_ex_device(device)) {
+        // Learn D3DPOOL: MANAGED is not valid with IDirect3DDevice9Ex.
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
     if (shared_handle != 0) {
-        VITREO_TRACE("[d3d9] CreateVolumeTexture -> E_NOTIMPL "
-                     "(no shared-resource handles)\n");
-        m.set_return(E_NOTIMPL_D3D);
+        D3d9ShareRequest share;
+        const D3d9SharedDesc desc{D3d9SharedKind::VolumeTexture, width, height,
+                                  levels, format, usage, pool};
+        const u32 hr = read_share_request(m, device, shared_handle, pool, desc,
+                                          share);
+        m.set_return(hr != D3D_OK ? hr
+                                  : refuse_shared_kind("d3d9!CreateVolumeTexture"));
         return;
     }
     if (pool != D3DPOOL_DEFAULT && pool != D3DPOOL_MANAGED &&
@@ -367,7 +448,7 @@ void D3D9Manager::create_volume_texture(Marshaler& m, u32 device) {
         return;
     }
 
-    const graphics::PixelFormat backend_format = d3d9_backend_format(format);
+    const ::vitreo::graphics::PixelFormat backend_format = d3d9_backend_format(format);
     u32 row_pitch = 0;
     u32 slice_pitch = 0;
     usize storage_bytes = 0;
@@ -394,22 +475,28 @@ void D3D9Manager::create_volume_texture(Marshaler& m, u32 device) {
         return;
     }
 
-    // Learn: D3DPOOL_DEFAULT places the volume in video memory. Create a
-    // shared-core 3D texture so LockBox/UnlockBox can upload voxels.
-    std::unique_ptr<graphics::BackendTexture3D> backend_3d;
-    if (pool == D3DPOOL_DEFAULT) {
-        if (m_backend == nullptr || !m_backend->available()) {
+    // Learn: D3DPOOL_DEFAULT places the volume in video memory, and
+    // D3DPOOL_MANAGED keeps a system-memory copy that Direct3D uploads to
+    // video memory as needed -- both are sampled by draws, so both get a
+    // shared-core 3D texture that UnlockBox uploads voxels into. (A managed
+    // volume used to get none, and a draw sampling it got opaque white: a
+    // colour-grading lookup table turned the whole frame white.)
+    // D3DPOOL_SYSTEMMEM and D3DPOOL_SCRATCH volumes are never sampled.
+    std::unique_ptr<::vitreo::graphics::BackendTexture3D> backend_3d;
+    const bool backend_ready = m_backend != nullptr && m_backend->available();
+    if (pool == D3DPOOL_DEFAULT || (pool == D3DPOOL_MANAGED && backend_ready)) {
+        if (!backend_ready) {
             m.set_return(D3DERR_NOTAVAILABLE);
             return;
         }
-        if (backend_format == graphics::PixelFormat::Unknown) {
+        if (backend_format == ::vitreo::graphics::PixelFormat::Unknown) {
             VITREO_TRACE("[d3d9] CreateVolumeTexture -> D3DERR_NOTAVAILABLE "
                          "(D3DFORMAT %u has no shared-core pixel format)\n",
                          format);
             m.set_return(D3DERR_NOTAVAILABLE);
             return;
         }
-        graphics::BackendTexture3DDesc desc{};
+        ::vitreo::graphics::BackendTexture3DDesc desc{};
         desc.width = width;
         desc.height = height;
         desc.depth = depth;
@@ -458,4 +545,4 @@ void D3D9Manager::create_volume_texture(Marshaler& m, u32 device) {
     m.set_return(D3D_OK);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

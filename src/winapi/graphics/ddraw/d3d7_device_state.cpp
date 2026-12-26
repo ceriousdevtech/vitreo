@@ -10,7 +10,7 @@
 
 #include <cstring>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ddraw {
 
 namespace {
 
@@ -145,9 +145,9 @@ u32 DirectDrawManager::device_set_material(GuestAddr device,
     if (!m_memory || !state) return ddraw::DDERR_INVALIDOBJECT;
     if (material == 0) return ddraw::E_INVALIDARG;
     // D3DMATERIAL7 is four D3DCOLORVALUEs (diffuse, ambient, specular,
-    // emissive) followed by the specular power — the same 68-byte shape as
+    // emissive) followed by the specular power -- the same 68-byte shape as
     // D3DMATERIAL9, which is why FFMaterial is the storage.
-    graphics::FFMaterial& out = state->state.material;
+    ::vitreo::graphics::FFMaterial& out = state->state.material;
     float* const channels[4] = {out.diffuse, out.ambient, out.specular,
                                 out.emissive};
     for (u32 group = 0; group < 4; ++group) {
@@ -165,7 +165,7 @@ u32 DirectDrawManager::device_get_material(GuestAddr device,
     DeviceObject* state = find_device(device);
     if (!m_memory || !state) return ddraw::DDERR_INVALIDOBJECT;
     if (material == 0) return ddraw::E_INVALIDARG;
-    const graphics::FFMaterial& value = state->state.material;
+    const ::vitreo::graphics::FFMaterial& value = state->state.material;
     const float* const channels[4] = {value.diffuse, value.ambient,
                                       value.specular, value.emissive};
     for (u32 group = 0; group < 4; ++group) {
@@ -190,8 +190,8 @@ u32 DirectDrawManager::device_set_light(GuestAddr device, u32 index,
     const u32 type = m_memory->read_u32(light).value_or(0);
     if (type < 1 || type > 3) return ddraw::E_INVALIDARG;
 
-    graphics::FFLight value{};
-    value.type = static_cast<graphics::LightType>(type);
+    ::vitreo::graphics::FFLight value{};
+    value.type = static_cast<::vitreo::graphics::LightType>(type);
     const auto read4 = [&](GuestAddr base, float (&out)[4]) {
         for (u32 i = 0; i < 4; ++i) out[i] = read_f32(*m_memory, base + i * 4);
     };
@@ -226,7 +226,7 @@ u32 DirectDrawManager::device_get_light(GuestAddr device, u32 index,
     const auto found = state->state.lights.find(index);
     // Reading a light that was never set has nothing to report.
     if (found == state->state.lights.end()) return ddraw::DDERR_INVALIDPARAMS;
-    const graphics::FFLight& value = found->second.light;
+    const ::vitreo::graphics::FFLight& value = found->second.light;
     (void)m_memory->write_u32(light, static_cast<u32>(value.type));
     const auto write4 = [&](GuestAddr base, const float (&in)[4]) {
         for (u32 i = 0; i < 4; ++i) write_f32(*m_memory, base + i * 4, in[i]);
@@ -433,4 +433,4 @@ u32 DirectDrawManager::device_get_info(GuestAddr device, u32 info_id,
     return 1;  // S_FALSE
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ddraw

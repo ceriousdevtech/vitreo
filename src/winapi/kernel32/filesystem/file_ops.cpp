@@ -4,19 +4,22 @@
 /// @brief Extended file and system operation stubs for kernel32 (7-Zip installer)
 
 #include "winapi/kernel32/filesystem/file_ops.hpp"
-#include "winapi/kernel32/module/module.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "capsule/vfs/path_encoding.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/ipc_gate.hpp"
 
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <span>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // Construction
@@ -201,7 +204,19 @@ void FileOpsManager::impl_GetFileInformationByName(Marshaler& m) {
 // ReplaceFileW
 // =============================================================================
 
-void FileOpsManager::impl_ReplaceFileW(Marshaler& m) {
+void FileOpsManager::impl_ReplaceFileW(Marshaler& m) { replace_file(m, true); }
+
+// BOOL ReplaceFileA: ReplaceFileW with the three names in the ANSI code page
+// (Learn: ReplaceFileA / ReplaceFileW are the ANSI and Unicode forms).
+void FileOpsManager::impl_ReplaceFileA(Marshaler& m) { replace_file(m, false); }
+
+void FileOpsManager::replace_file(Marshaler& m, bool wide) {
+    auto read_name = [&m, wide](GuestAddr at) -> VResult<std::string> {
+        if (wide) return m.read_wide_string(at);
+        auto r = m.read_ansi_string(at);
+        if (r.is_err()) return r;
+        return VResult<std::string>::ok(capsule::ansi_to_utf8(r.value()));
+    };
     // BOOL ReplaceFileW(LPCWSTR lpReplacedFileName, LPCWSTR lpReplacementFileName,
     //   LPCWSTR lpBackupFileName, DWORD dwReplaceFlags, LPVOID lpExclude, LPVOID lpReserved)
     // Learn + files_ns_probe ReplaceFileW_*: both files must exist; on failure
@@ -216,7 +231,7 @@ void FileOpsManager::impl_ReplaceFileW(Marshaler& m) {
     const GuestAddr replacement_ptr = m.arg_ptr(1);
     const GuestAddr backup_ptr = m.arg_ptr(2);
     const u32 flags = static_cast<u32>(m.arg(3));
-    (void)m.arg_ptr(4);  // lpExclude — reserved, ignored when NULL
+    (void)m.arg_ptr(4);  // lpExclude -- reserved, ignored when NULL
     const GuestAddr reserved = m.arg_ptr(5);
 
     if (reserved != 0 || (flags & ~kValidFlags) != 0) {
@@ -225,8 +240,8 @@ void FileOpsManager::impl_ReplaceFileW(Marshaler& m) {
         return;
     }
 
-    auto replaced_res = m.read_wide_string(replaced_ptr);
-    auto replacement_res = m.read_wide_string(replacement_ptr);
+    auto replaced_res = read_name(replaced_ptr);
+    auto replacement_res = read_name(replacement_ptr);
     if (replaced_res.is_err() || replacement_res.is_err()) {
         set_last_error(error_codes::ERROR_INVALID_PARAMETER);
         m.set_return(0);
@@ -267,7 +282,7 @@ void FileOpsManager::impl_ReplaceFileW(Marshaler& m) {
 
     std::string backup;
     if (backup_ptr != 0) {
-        auto backup_res = m.read_wide_string(backup_ptr);
+        auto backup_res = read_name(backup_ptr);
         if (backup_res.is_err() || backup_res.value().empty()) {
             set_last_error(error_codes::ERROR_INVALID_PARAMETER);
             m.set_return(0);
@@ -335,11 +350,22 @@ void FileOpsManager::impl_ReplaceFileW(Marshaler& m) {
 void FileOpsManager::impl_CreateSymbolicLinkW(Marshaler& m) {
     // BOOLEAN CreateSymbolicLinkW(LPCWSTR lpSymlinkFileName,
     //   LPCWSTR lpTargetFileName, DWORD dwFlags)
+    // A caller without SeCreateSymbolicLinkPrivilege (and without Developer
+    // Mode for SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE) gets FALSE and
+    // ERROR_PRIVILEGE_NOT_HELD. A privileged caller succeeds on Windows with
+    // last error 0, a relative target stored relative to the link's own
+    // directory and unknown flag bits ignored (link_relative_probe sym_*).
+    // The capsule VFS has no symbolic-link reparse points (no
+    // IO_REPARSE_TAG_SYMLINK to open through, enumerate or read back), so
+    // every caller gets the unprivileged answer, reported once.
     (void)m.arg(0); (void)m.arg(1); (void)m.arg(2);
-    // Symlinks are not supported in the VFS — return FALSE with ERROR_PRIVILEGE_NOT_HELD
-    // (the real API requires SeCreateSymbolicLinkPrivilege).
+    static std::atomic<bool> reported{false};
+    if (!reported.exchange(true)) {
+        std::fprintf(stderr, "[vitreo] UNIMPLEMENTED kernel32!CreateSymbolicLinkW: "
+                             "symbolic-link reparse points (refused as "
+                             "ERROR_PRIVILEGE_NOT_HELD)\n");
+    }
     set_last_error(1314u); // ERROR_PRIVILEGE_NOT_HELD
-    VITREO_TRACE("[file_ops] CreateSymbolicLinkW stub -> FALSE\n");
     m.set_return(0);
 }
 
@@ -347,156 +373,75 @@ void FileOpsManager::impl_CreateSymbolicLinkW(Marshaler& m) {
 // create_file_ops_thunks
 // =============================================================================
 
-DllExports create_file_ops_thunks(FileOpsManager& mgr) {
-    DllExports exports;
-    exports.entries.reserve(11);
+namespace {
 
+// SetFileTime (4 args, stdcall_bytes=16)
+void kernel32_SetFileTime(Marshaler& m, FileOpsManager& mgr) {
+        if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
+        mgr.impl_SetFileTime(m); }
+
+constexpr ExportRow<FileOpsManager> kFileOpsExports[] = {
     // DeleteFileW (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "DeleteFileW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DeleteFileW(m); },
-        4
-    });
+    row<FileOpsManager, &FileOpsManager::impl_DeleteFileW>("DeleteFileW", 0, 4),
 
     // DeleteFileA (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "DeleteFileA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DeleteFileA(m); },
-        4
-    });
+    row<FileOpsManager, &FileOpsManager::impl_DeleteFileA>("DeleteFileA", 0, 4),
 
     // CreateDirectoryW (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "CreateDirectoryW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_CreateDirectoryW(m); },
-        8
-    });
+    row<FileOpsManager, &FileOpsManager::impl_CreateDirectoryW>("CreateDirectoryW", 0, 8),
 
     // GetSystemDirectoryW (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "GetSystemDirectoryW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetSystemDirectoryW(m); },
-        8
-    });
+    row<FileOpsManager, &FileOpsManager::impl_GetSystemDirectoryW>("GetSystemDirectoryW", 0, 8),
 
     // GetVersion (0 args, stdcall_bytes=0)
-    exports.entries.push_back(ExportEntry{
-        "GetVersion", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetVersion(m); },
-        0
-    });
+    row<FileOpsManager, &FileOpsManager::impl_GetVersion>("GetVersion", 0, 0),
 
     // LoadLibraryExW (3 args, stdcall_bytes=12)
-    exports.entries.push_back(ExportEntry{
-        "LoadLibraryExW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_LoadLibraryExW(m); },
-        12
-    });
+    row<FileOpsManager, &FileOpsManager::impl_LoadLibraryExW>("LoadLibraryExW", 0, 12),
 
     // GetStartupInfoA (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GetStartupInfoA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetStartupInfoA(m); },
-        4
-    });
+    row<FileOpsManager, &FileOpsManager::impl_GetStartupInfoA>("GetStartupInfoA", 0, 4),
 
     // SetFileAttributesW (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "SetFileAttributesW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_SetFileAttributesW(m); },
-        8
-    });
+    row<FileOpsManager, &FileOpsManager::impl_SetFileAttributesW>("SetFileAttributesW", 0, 8),
 
     // SetFileAttributesA (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "SetFileAttributesA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_SetFileAttributesA(m); },
-        8
-    });
+    row<FileOpsManager, &FileOpsManager::impl_SetFileAttributesA>("SetFileAttributesA", 0, 8),
 
     // SetFileTime (4 args, stdcall_bytes=16)
-    exports.entries.push_back(ExportEntry{
-        "SetFileTime", 0,
-        [&mgr](Marshaler& m) {
-        if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-        mgr.impl_SetFileTime(m); },
-        16
-    });
+    row<FileOpsManager, kernel32_SetFileTime>("SetFileTime", 0, 16),
 
     // lstrcatW (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "lstrcatW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_lstrcatW(m); },
-        8
-    });
+    row<FileOpsManager, &FileOpsManager::impl_lstrcatW>("lstrcatW", 0, 8),
 
     // lstrcpyW (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "lstrcpyW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_lstrcpyW(m); },
-        8
-    });
+    row<FileOpsManager, &FileOpsManager::impl_lstrcpyW>("lstrcpyW", 0, 8),
 
     // MoveFileExW (3 args, stdcall_bytes=12)
-    exports.entries.push_back(ExportEntry{
-        "MoveFileExW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_MoveFileExW(m); },
-        12
-    });
-    exports.entries.push_back(ExportEntry{
-        "MoveFileExA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_MoveFileExA(m); },
-        12
-    });
-    // MoveFileWithProgress(existing, new, routine, data, flags) — 5 args.
-    exports.entries.push_back(ExportEntry{
-        "MoveFileWithProgressW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_MoveFileWithProgressW(m); },
-        20
-    });
-    exports.entries.push_back(ExportEntry{
-        "MoveFileWithProgressA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_MoveFileWithProgressA(m); },
-        20
-    });
+    row<FileOpsManager, &FileOpsManager::impl_MoveFileExW>("MoveFileExW", 0, 12),
+    row<FileOpsManager, &FileOpsManager::impl_MoveFileExA>("MoveFileExA", 0, 12),
+    // MoveFileWithProgress(existing, new, routine, data, flags) -- 5 args.
+    row<FileOpsManager, &FileOpsManager::impl_MoveFileWithProgressW>("MoveFileWithProgressW", 0, 20),
+    row<FileOpsManager, &FileOpsManager::impl_MoveFileWithProgressA>("MoveFileWithProgressA", 0, 20),
 
     // GetFileInformationByHandleEx (4 args, stdcall_bytes=16)
-    exports.entries.push_back(ExportEntry{
-        "GetFileInformationByHandleEx", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetFileInformationByHandleEx(m); },
-        16
-    });
+    row<FileOpsManager, &FileOpsManager::impl_GetFileInformationByHandleEx>("GetFileInformationByHandleEx", 0, 16),
 
     // SetFileInformationByHandle (4 args, stdcall_bytes=16)
-    exports.entries.push_back(ExportEntry{
-        "SetFileInformationByHandle", 0,
-        [&mgr](Marshaler& m) { mgr.impl_SetFileInformationByHandle(m); },
-        16
-    });
+    row<FileOpsManager, &FileOpsManager::impl_SetFileInformationByHandle>("SetFileInformationByHandle", 0, 16),
 
     // CopyFileExA / CopyFileExW / CopyFile2 live in kernel32_ext (the shared
     // copy engine needs the FileManager and the guest-callback bridge).
 
     // ReplaceFileW (6 args, stdcall_bytes=24)
-    exports.entries.push_back(ExportEntry{
-        "ReplaceFileW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_ReplaceFileW(m); },
-        24
-    });
+    row<FileOpsManager, &FileOpsManager::impl_ReplaceFileW>("ReplaceFileW", 0, 24),
+    row<FileOpsManager, &FileOpsManager::impl_ReplaceFileA>("ReplaceFileA", 0, 24),
 
     // GetFileInformationByName (4 args, stdcall_bytes=16)
-    exports.entries.push_back(ExportEntry{
-        "GetFileInformationByName", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetFileInformationByName(m); },
-        16
-    });
+    row<FileOpsManager, &FileOpsManager::impl_GetFileInformationByName>("GetFileInformationByName", 0, 16),
 
     // CreateSymbolicLinkW (3 args, stdcall_bytes=12)
-    exports.entries.push_back(ExportEntry{
-        "CreateSymbolicLinkW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_CreateSymbolicLinkW(m); },
-        12
-    });
+    row<FileOpsManager, &FileOpsManager::impl_CreateSymbolicLinkW>("CreateSymbolicLinkW", 0, 12),
 
     // MoveFileTransactedW (7 args, stdcall_bytes=28)
     // BOOL MoveFileTransactedW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName,
@@ -504,47 +449,36 @@ DllExports create_file_ops_thunks(FileOpsManager& mgr) {
     // Ignoring the transaction handle is the natural fallback on filesystems
     // that don't support TxF. An updater uses this API to atomically commit
     // staged files (foo_ -> foo).
-    exports.entries.push_back(ExportEntry{
-        "MoveFileTransactedW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_MoveFileTransactedW(m); },
-        24  // six parameters (winbase.h); 28 unbalanced every x86 call
-    });
+    row<FileOpsManager, &FileOpsManager::impl_MoveFileTransactedW>("MoveFileTransactedW", 0, 24),  // six parameters (winbase.h); 28 unbalanced every x86 call
 
     // DeleteFileTransactedW (2 args, stdcall_bytes=8)
     // BOOL DeleteFileTransactedW(LPCWSTR lpFileName, HANDLE hTransaction)
-    exports.entries.push_back(ExportEntry{
-        "DeleteFileTransactedW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DeleteFileTransactedW(m); },
-        8
-    });
+    row<FileOpsManager, &FileOpsManager::impl_DeleteFileTransactedW>("DeleteFileTransactedW", 0, 8),
 
     // SetFileAttributesTransactedW (3 args, stdcall_bytes=12)
     // BOOL SetFileAttributesTransactedW(LPCWSTR, DWORD, HANDLE hTransaction)
     // Prefix-compatible with SetFileAttributesW; transaction handle ignored.
-    exports.entries.push_back(ExportEntry{
-        "SetFileAttributesTransactedW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_SetFileAttributesW(m); },
-        12
-    });
+    row<FileOpsManager, &FileOpsManager::impl_SetFileAttributesW>("SetFileAttributesTransactedW", 0, 12),
 
     // CreateDirectoryTransactedW (4 args, stdcall_bytes=16)
     // BOOL CreateDirectoryTransactedW(LPCWSTR lpTemplateDirectory,
     //   LPCWSTR lpNewDirectory, LPSECURITY_ATTRIBUTES lpSecurityAttributes,
     //   HANDLE hTransaction)
-    // Args are NOT prefix-compatible with CreateDirectoryW — the new-dir path
+    // Args are not prefix-compatible with CreateDirectoryW -- the new-dir path
     // is at arg index 1 here, so we have a dedicated member impl.
-    exports.entries.push_back(ExportEntry{
-        "CreateDirectoryExW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_CreateDirectoryExW(m); },
-        12
-    });
-    exports.entries.push_back(ExportEntry{
-        "CreateDirectoryTransactedW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_CreateDirectoryTransactedW(m); },
-        16
-    });
+    row<FileOpsManager, &FileOpsManager::impl_CreateDirectoryExW>("CreateDirectoryExW", 0, 12),
+    row<FileOpsManager, &FileOpsManager::impl_CreateDirectoryTransactedW>("CreateDirectoryTransactedW", 0, 16),
+};
+
+}  // namespace
+
+DllExports create_file_ops_thunks(FileOpsManager& mgr) {
+    DllExports exports;
+    exports.entries.reserve(11);
+
+    append_rows(exports, kFileOpsExports, mgr);
 
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

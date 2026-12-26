@@ -19,8 +19,9 @@
 #include "winapi/common/elevation.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/system/setupapi/setupapi.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <array>
 #include <functional>
@@ -34,14 +35,14 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi::setupapi_internal {
+namespace vitreo::winapi::inline setupapi::setupapi_internal {
 
 using Guid = std::array<u8, 16>;
 
 /// INVALID_HANDLE_VALUE is (HANDLE)-1, which is pointer-sized. Returning the
 /// 32-bit 0xFFFFFFFF to a 64-bit caller gives 0x00000000FFFFFFFF, and the
 /// caller's `handle == INVALID_HANDLE_VALUE` test then *passes* the bogus
-/// value through as if the call had succeeded — turning a clean failure into
+/// value through as if the call had succeeded -- turning a clean failure into
 /// an enumeration loop that never terminates.
 [[nodiscard]] inline u64 invalid_handle_value(const Marshaler& m) {
     return m.cpu_is_64bit() ? ~0ull : 0xFFFFFFFFull;
@@ -154,10 +155,6 @@ inline void succeed(Marshaler& m, u64 value = 1) {
 // ---- shared string and guest-memory helpers (setupapi_util.cpp) -------------
 
 void log_unimplemented_once(const char* api, const char* what);
-[[nodiscard]] char ascii_upper_char(char c);
-[[nodiscard]] std::string ascii_upper(std::string_view text);
-[[nodiscard]] std::string ascii_lower(std::string_view text);
-[[nodiscard]] bool iequal(std::string_view a, std::string_view b);
 [[nodiscard]] std::string guid_string(const Guid& g, bool upper = false);
 [[nodiscard]] std::optional<Guid> parse_guid_string(std::string_view text);
 [[nodiscard]] bool valid_instance_id(std::string_view id);
@@ -189,7 +186,6 @@ struct NodeRecord {
 
 // ---- the modelled device tree (setupapi_device_tree.cpp) ---------------------
 
-[[nodiscard]] std::string display_hardware_id();
 [[nodiscard]] std::vector<NodeRecord> device_nodes(const std::string& display_name, const std::shared_ptr<GamepadHidCatalog>& gamepads = {});
 [[nodiscard]] const NodeRecord* find_node(const std::vector<NodeRecord>& nodes,
                                           std::string_view id);
@@ -214,7 +210,7 @@ public:
     }
     [[nodiscard]] u32 handle_for(std::string_view id) {
         std::lock_guard lock(m_mutex);
-        const std::string key = ascii_upper(id);
+        const std::string key = ascii_to_upper(id);
         if (const auto it = m_by_id.find(key); it != m_by_id.end()) return it->second;
         m_ids.emplace_back(id);
         const u32 handle = static_cast<u32>(m_ids.size());
@@ -421,6 +417,7 @@ void enum_device_info(Marshaler& m, const StatePtr& state);
 void enum_device_interfaces(Marshaler& m, const StatePtr& state);
 void get_device_interface_detail(Marshaler& m, const StatePtr& state, bool wide);
 void destroy_device_info_list(Marshaler& m, const StatePtr& state);
+void delete_device_info(Marshaler& m, const StatePtr& state);
 void create_device_info_list(Marshaler& m, const StatePtr& state, bool ex, bool wide);
 void open_device_info(Marshaler& m, const StatePtr& state, bool wide);
 void open_device_interface(Marshaler& m, const StatePtr& state, bool wide);
@@ -473,4 +470,4 @@ void inf_driver_store_location(Marshaler& m, const StatePtr& state);
 // callback and SetupIterateCabinet.
 void add_inf_exports(DllExports& exports, const StatePtr& state);
 
-} // namespace vitreo::winapi::setupapi_internal
+} // namespace vitreo::winapi::setupapi::setupapi_internal

@@ -12,11 +12,14 @@
 /// needs no device state is here.
 
 #include "winapi/graphics/d3d10/d3d10.hpp"
+#include "winapi/graphics/d3d10/d3d10_switches.hpp"
 #include "winapi/graphics/d3d11/d3d11.hpp"
+#include "winapi/graphics/common/graphics_locks.hpp"
+#include "winapi/common/locally_unique_id.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "core/memory/guest_memory.hpp"
 
-#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -24,7 +27,7 @@
 #include <set>
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d10 {
 namespace {
 
 constexpr u32 kSOk = 0x00000000u;
@@ -157,6 +160,151 @@ void mask_binary(Marshaler& m, MaskOp op) {
 /// modules number the same 29 names alphabetically; ordinals 4 and 5 are
 /// D3D10CreateDevice(AndSwapChain) in d3d10.dll and the `1` pair in
 /// d3d10_1.dll).
+/// One device lock for every entry, as d3d11.dll's.
+void d3d10_device_locked(void* wctx, HostCall inner, Marshaler& m) {
+    auto& manager = *static_cast<D3D11Manager*>(wctx);
+    if (graphics_locks::split_locks()) {
+        // A non-COM export takes the DXGI lock (EntryLocks).
+        const D3D11Manager::EntryLocks locks(
+            manager, D3D11Manager::EntryClass::Export, 0, 0, "d3d10");
+        inner(m);
+        return;
+    }
+    std::scoped_lock lock(manager.api_mutex());
+    ++manager.api_lock_depth();
+    struct DepthGuard {
+        D3D11Manager& manager;
+        ~DepthGuard() { --manager.api_lock_depth(); }
+    } depth_guard{manager};
+    inner(m);
+}
+
+void d3d10_D3D10GetGeometryShaderProfile(Marshaler& m, D3D11Manager& manager) {
+    manager.impl_D3D10GetShaderProfile(m, 'g');
+}
+
+void d3d10_D3D10GetInputAndOutputSignatureBlob(Marshaler& m,
+                                               D3D11Manager& manager) {
+    manager.impl_D3D10GetSignatureBlob(m, true, true);
+}
+
+void d3d10_D3D10GetInputSignatureBlob(Marshaler& m, D3D11Manager& manager) {
+    manager.impl_D3D10GetSignatureBlob(m, true, false);
+}
+
+void d3d10_D3D10GetOutputSignatureBlob(Marshaler& m, D3D11Manager& manager) {
+    manager.impl_D3D10GetSignatureBlob(m, false, true);
+}
+
+void d3d10_D3D10GetPixelShaderProfile(Marshaler& m, D3D11Manager& manager) {
+    manager.impl_D3D10GetShaderProfile(m, 'p');
+}
+
+void d3d10_D3D10GetVersion(Marshaler& m) {
+    m.set_return_i64(d3d10::RUNTIME_VERSION);
+}
+
+void d3d10_D3D10GetVertexShaderProfile(Marshaler& m, D3D11Manager& manager) {
+    manager.impl_D3D10GetShaderProfile(m, 'v');
+}
+
+void d3d10_D3D10RegisterLayers(Marshaler& m) { m.set_return(kENotImpl); }
+
+void d3d10_D3D10StateBlockMaskDifference(Marshaler& m) {
+    mask_binary(m, MaskOp::Difference);
+}
+
+void d3d10_D3D10StateBlockMaskDisableAll(Marshaler& m) { mask_all(m, 0x00); }
+
+void d3d10_D3D10StateBlockMaskDisableCapture(Marshaler& m) {
+    mask_capture(m, false);
+}
+
+void d3d10_D3D10StateBlockMaskEnableAll(Marshaler& m) { mask_all(m, 0xFF); }
+
+void d3d10_D3D10StateBlockMaskEnableCapture(Marshaler& m) {
+    mask_capture(m, true);
+}
+
+void d3d10_D3D10StateBlockMaskGetSetting(Marshaler& m) { mask_get_setting(m); }
+
+void d3d10_D3D10StateBlockMaskIntersect(Marshaler& m) {
+    mask_binary(m, MaskOp::Intersect);
+}
+
+void d3d10_D3D10StateBlockMaskUnion(Marshaler& m) {
+    mask_binary(m, MaskOp::Union);
+}
+
+// The rows of common_exports between its fail-loudly entries (which keep
+// their per-DLL handlers), in statement order.
+constexpr ExportRow<D3D11Manager> kCreateBlobExports[] = {
+    row<D3D11Manager, &D3D11Manager::impl_D3D10CreateBlob>("D3D10CreateBlob",
+                                                           3, 8),
+};
+
+constexpr ExportRow<D3D11Manager> kCreateDevice1Exports[] = {
+    row<D3D11Manager, &D3D11Manager::impl_D3D10CreateDevice1>(
+        "D3D10CreateDevice1", 4, 28),
+    row<D3D11Manager, &D3D11Manager::impl_D3D10CreateDeviceAndSwapChain1>(
+        "D3D10CreateDeviceAndSwapChain1", 5, 36),
+};
+
+constexpr ExportRow<D3D11Manager> kCreateDeviceExports[] = {
+    row<D3D11Manager, &D3D11Manager::impl_D3D10CreateDevice>(
+        "D3D10CreateDevice", 4, 24),
+    row<D3D11Manager, &D3D11Manager::impl_D3D10CreateDeviceAndSwapChain>(
+        "D3D10CreateDeviceAndSwapChain", 5, 32),
+};
+
+constexpr ExportRow<D3D11Manager> kCreateStateBlockExports[] = {
+    row<D3D11Manager, &D3D11Manager::impl_D3D10CreateStateBlock>(
+        "D3D10CreateStateBlock", 8, 12),
+};
+
+constexpr ExportRow<D3D11Manager> kShaderInfoExports[] = {
+    row<D3D11Manager, d3d10_D3D10GetGeometryShaderProfile>(
+        "D3D10GetGeometryShaderProfile", 11, 4),
+    row<D3D11Manager, d3d10_D3D10GetInputAndOutputSignatureBlob>(
+        "D3D10GetInputAndOutputSignatureBlob", 12, 12),
+    row<D3D11Manager, d3d10_D3D10GetInputSignatureBlob>(
+        "D3D10GetInputSignatureBlob", 13, 12),
+    row<D3D11Manager, d3d10_D3D10GetOutputSignatureBlob>(
+        "D3D10GetOutputSignatureBlob", 14, 12),
+    row<D3D11Manager, d3d10_D3D10GetPixelShaderProfile>(
+        "D3D10GetPixelShaderProfile", 15, 4),
+};
+
+constexpr ExportRow<D3D11Manager> kVersionExports[] = {
+    // d3d10.dll's export jumps to d3d10core!D3D10CoreGetVersion: a 64-bit
+    // result.
+    row<D3D11Manager, d3d10_D3D10GetVersion>("D3D10GetVersion", 17, 0),
+    row<D3D11Manager, d3d10_D3D10GetVertexShaderProfile>(
+        "D3D10GetVertexShaderProfile", 18, 4),
+};
+
+constexpr ExportRow<D3D11Manager> kStateBlockMaskExports[] = {
+    // Measured: E_NOTIMPL on Windows too (the export jumps to
+    // d3d10core!D3D10CoreRegisterLayers, "mov eax,80004001h; ret").
+    row<D3D11Manager, d3d10_D3D10RegisterLayers>("D3D10RegisterLayers", 21, 0),
+    row<D3D11Manager, d3d10_D3D10StateBlockMaskDifference>(
+        "D3D10StateBlockMaskDifference", 22, 12),
+    row<D3D11Manager, d3d10_D3D10StateBlockMaskDisableAll>(
+        "D3D10StateBlockMaskDisableAll", 23, 4),
+    row<D3D11Manager, d3d10_D3D10StateBlockMaskDisableCapture>(
+        "D3D10StateBlockMaskDisableCapture", 24, 16),
+    row<D3D11Manager, d3d10_D3D10StateBlockMaskEnableAll>(
+        "D3D10StateBlockMaskEnableAll", 25, 4),
+    row<D3D11Manager, d3d10_D3D10StateBlockMaskEnableCapture>(
+        "D3D10StateBlockMaskEnableCapture", 26, 16),
+    row<D3D11Manager, d3d10_D3D10StateBlockMaskGetSetting>(
+        "D3D10StateBlockMaskGetSetting", 27, 12),
+    row<D3D11Manager, d3d10_D3D10StateBlockMaskIntersect>(
+        "D3D10StateBlockMaskIntersect", 28, 12),
+    row<D3D11Manager, d3d10_D3D10StateBlockMaskUnion>(
+        "D3D10StateBlockMaskUnion", 29, 12),
+};
+
 DllExports common_exports(D3D11Manager& manager, const char* dll,
                           bool d3d10_1) {
     DllExports exports;
@@ -165,26 +313,17 @@ DllExports common_exports(D3D11Manager& manager, const char* dll,
         exports.entries.push_back(
             {name, ordinal, std::move(handler), stdcall_bytes});
     };
-    const auto device = [&manager](void (D3D11Manager::*method)(Marshaler&)) {
-        return [&manager, method](Marshaler& m) { (manager.*method)(m); };
-    };
     add("D3D10CompileEffectFromMemory", 1, 36,
         fail_loudly(dll, "D3D10CompileEffectFromMemory",
                     "the Effects compiler is not provided", {7, 8}));
     add("D3D10CompileShader", 2, 40,
         fail_loudly(dll, "D3D10CompileShader",
                     "the HLSL compiler is not provided", {8, 9}));
-    add("D3D10CreateBlob", 3, 8, device(&D3D11Manager::impl_D3D10CreateBlob));
+    append_rows(exports, kCreateBlobExports, manager);
     if (d3d10_1) {
-        add("D3D10CreateDevice1", 4, 28,
-            device(&D3D11Manager::impl_D3D10CreateDevice1));
-        add("D3D10CreateDeviceAndSwapChain1", 5, 36,
-            device(&D3D11Manager::impl_D3D10CreateDeviceAndSwapChain1));
+        append_rows(exports, kCreateDevice1Exports, manager);
     } else {
-        add("D3D10CreateDevice", 4, 24,
-            device(&D3D11Manager::impl_D3D10CreateDevice));
-        add("D3D10CreateDeviceAndSwapChain", 5, 32,
-            device(&D3D11Manager::impl_D3D10CreateDeviceAndSwapChain));
+        append_rows(exports, kCreateDeviceExports, manager);
     }
     add("D3D10CreateEffectFromMemory", 6, 24,
         fail_loudly(dll, "D3D10CreateEffectFromMemory",
@@ -192,103 +331,242 @@ DllExports common_exports(D3D11Manager& manager, const char* dll,
     add("D3D10CreateEffectPoolFromMemory", 7, 20,
         fail_loudly(dll, "D3D10CreateEffectPoolFromMemory",
                     "the Effects framework is not provided", {4}));
-    add("D3D10CreateStateBlock", 8, 12,
-        device(&D3D11Manager::impl_D3D10CreateStateBlock));
+    append_rows(exports, kCreateStateBlockExports, manager);
     add("D3D10DisassembleEffect", 9, 12,
         fail_loudly(dll, "D3D10DisassembleEffect",
                     "the Effects framework is not provided", {2}));
     add("D3D10DisassembleShader", 10, 20,
         fail_loudly(dll, "D3D10DisassembleShader",
                     "the shader disassembler is not provided", {4}));
-    add("D3D10GetGeometryShaderProfile", 11, 4,
-        [&manager](Marshaler& m) { manager.impl_D3D10GetShaderProfile(m, 'g'); });
-    add("D3D10GetInputAndOutputSignatureBlob", 12, 12,
-        [&manager](Marshaler& m) {
-            manager.impl_D3D10GetSignatureBlob(m, true, true);
-        });
-    add("D3D10GetInputSignatureBlob", 13, 12, [&manager](Marshaler& m) {
-        manager.impl_D3D10GetSignatureBlob(m, true, false);
-    });
-    add("D3D10GetOutputSignatureBlob", 14, 12, [&manager](Marshaler& m) {
-        manager.impl_D3D10GetSignatureBlob(m, false, true);
-    });
-    add("D3D10GetPixelShaderProfile", 15, 4,
-        [&manager](Marshaler& m) { manager.impl_D3D10GetShaderProfile(m, 'p'); });
+    append_rows(exports, kShaderInfoExports, manager);
     add("D3D10GetShaderDebugInfo", 16, 12,
         fail_loudly(dll, "D3D10GetShaderDebugInfo",
                     "shader debug information is not provided", {2}));
-    // d3d10.dll's export jumps to d3d10core!D3D10CoreGetVersion: a 64-bit
-    // result.
-    add("D3D10GetVersion", 17, 0,
-        [](Marshaler& m) { m.set_return_i64(d3d10::RUNTIME_VERSION); });
-    add("D3D10GetVertexShaderProfile", 18, 4,
-        [&manager](Marshaler& m) { manager.impl_D3D10GetShaderProfile(m, 'v'); });
+    append_rows(exports, kVersionExports, manager);
     add("D3D10PreprocessShader", 19, 28,
         fail_loudly(dll, "D3D10PreprocessShader",
                     "the HLSL preprocessor is not provided", {5, 6}));
     add("D3D10ReflectShader", 20, 12,
         fail_loudly(dll, "D3D10ReflectShader",
                     "shader reflection is not provided", {2}));
-    // Measured: E_NOTIMPL on Windows too (the export jumps to
-    // d3d10core!D3D10CoreRegisterLayers, "mov eax,80004001h; ret").
-    add("D3D10RegisterLayers", 21, 0,
-        [](Marshaler& m) { m.set_return(kENotImpl); });
-    add("D3D10StateBlockMaskDifference", 22, 12,
-        [](Marshaler& m) { mask_binary(m, MaskOp::Difference); });
-    add("D3D10StateBlockMaskDisableAll", 23, 4,
-        [](Marshaler& m) { mask_all(m, 0x00); });
-    add("D3D10StateBlockMaskDisableCapture", 24, 16,
-        [](Marshaler& m) { mask_capture(m, false); });
-    add("D3D10StateBlockMaskEnableAll", 25, 4,
-        [](Marshaler& m) { mask_all(m, 0xFF); });
-    add("D3D10StateBlockMaskEnableCapture", 26, 16,
-        [](Marshaler& m) { mask_capture(m, true); });
-    add("D3D10StateBlockMaskGetSetting", 27, 12,
-        [](Marshaler& m) { mask_get_setting(m); });
-    add("D3D10StateBlockMaskIntersect", 28, 12,
-        [](Marshaler& m) { mask_binary(m, MaskOp::Intersect); });
-    add("D3D10StateBlockMaskUnion", 29, 12,
-        [](Marshaler& m) { mask_binary(m, MaskOp::Union); });
+    append_rows(exports, kStateBlockMaskExports, manager);
     // One device lock for every entry, as d3d11.dll's: the device entry
     // points touch D3D11Manager.
-    for (ExportEntry& entry : exports.entries) {
-        entry.handler = [&manager, inner = std::move(entry.handler)](
-                            Marshaler& m) {
-            std::scoped_lock lock(manager.api_mutex());
-            ++manager.api_lock_depth();
-            struct DepthGuard {
-                D3D11Manager& manager;
-                ~DepthGuard() { --manager.api_lock_depth(); }
-            } depth_guard{manager};
-            inner(m);
-        };
-    }
+    wrap_each(exports, &d3d10_device_locked, &manager, &wrap_every_entry);
     return exports;
 }
 
+/// d3d10core's fixed-value entry points: answer @p Value.
+template <u32 Value>
+void d3d10core_returns(Marshaler& m) {
+    m.set_return(Value);
+}
+
+void d3d10core_D3D10CoreGetVersion(Marshaler& m) {
+    m.set_return_i64(d3d10::RUNTIME_VERSION);
+}
+
+// D3DKMTGetDeviceState(D3DKMT_GETDEVICESTATE*): StateType (+4) 1
+// (EXECUTION) writes D3DKMT_DEVICEEXECUTION_ACTIVE at +8; 2 (PRESENT)
+// zeroes the 40-byte present state at +8; anything else
+// STATUS_UNSUCCESSFUL.
+void d3d10core_D3DKMTGetDeviceState(Marshaler& m) {
+    const GuestAddr state = m.arg_ptr(0);
+    const auto type = m.read_u32(state + 4);
+    if (state == 0 || type.is_err()) {
+        m.set_return(kStatusInvalidParameter);
+        return;
+    }
+    if (type.value() == 1) {
+        (void)m.write_u32(state + 8, 1);
+        m.set_return(kStatusSuccess);
+    } else if (type.value() == 2) {
+        const std::array<u8, 40> zero{};
+        (void)m.memory().write_bytes(state + 8, zero.data(), zero.size());
+        m.set_return(kStatusSuccess);
+    } else {
+        m.set_return(kStatusUnsuccessful);
+    }
+}
+
+/// The access violation the core DLLs take on an unusable pointer
+/// (d3dkmt_core_query_probe "null" rows); without a CPU to raise it in,
+/// STATUS_INVALID_PARAMETER.
+void d3d10core_fault(Marshaler& m, bool write, GuestAddr address) {
+    if (!m.raise_access_violation(write, address)) {
+        m.set_return(kStatusInvalidParameter);
+    }
+}
+
+// D3DKMTOpenAdapterFromHdc(D3DKMT_OPENADAPTERFROMHDC*): hAdapter = 0xF0F
+// and the next AllocateLocallyUniqueId LUID, STATUS_SUCCESS, whatever the
+// HDC; hDc and VidPnSourceId are left as they were (d3dkmt_pair_probe,
+// d3dkmt_core_query_probe). The fields follow the HDC, so they sit 4 bytes
+// later on x64.
+void d3d10core_D3DKMTOpenAdapterFromHdc(Marshaler& m) {
+    const GuestAddr adapter = m.arg_ptr(0) + (m.cpu_is_64bit() ? 8u : 4u);
+    if (m.write_u32(adapter, 0xF0Fu).is_err()) {
+        d3d10core_fault(m, true, adapter);
+        return;
+    }
+    const u64 luid = allocate_locally_unique_id();
+    (void)m.write_u32(adapter + 4, static_cast<u32>(luid));
+    (void)m.write_u32(adapter + 8, static_cast<u32>(luid >> 32));
+    m.set_return(kStatusSuccess);
+}
+
+// D3DKMTQueryAdapterInfo(D3DKMT_QUERYADAPTERINFO*), measured
+// (d3dkmt_core_query_probe): hAdapter is not looked at. Type 1
+// (KMTQAITYPE_UMDRIVERNAME) with Version 1 (KMTUMDVERSION_DX10) writes the
+// module's own GetModuleFileNameW path and its terminator at +4, whatever
+// PrivateDriverDataSize says; another Version is STATUS_NOT_IMPLEMENTED.
+// Type 11 writes a 0 DWORD, again ignoring the size. Every other type
+// succeeds without writing.
+void d3d10core_query_adapter_info(Marshaler& m, const char* dll) {
+    const GuestAddr query = m.arg_ptr(0);
+    const auto type = m.read_u32(query + 4);
+    if (type.is_err()) {
+        d3d10core_fault(m, false, query + 4);
+        return;
+    }
+    if (type.value() != 1 && type.value() != 11) {
+        m.set_return(kStatusSuccess);
+        return;
+    }
+    const auto data = m.read_ptr(query + 8);
+    if (data.is_err()) {
+        d3d10core_fault(m, false, query + 8);
+        return;
+    }
+    const GuestAddr out = static_cast<GuestAddr>(data.value());
+    if (type.value() == 11) {
+        if (m.write_u32(out, 0).is_err()) {
+            d3d10core_fault(m, true, out);
+            return;
+        }
+        m.set_return(kStatusSuccess);
+        return;
+    }
+    const auto version = m.read_u32(out);
+    if (version.is_err()) {
+        d3d10core_fault(m, false, out);
+        return;
+    }
+    if (version.value() != 1) {
+        m.set_return(kStatusNotImplemented);
+        return;
+    }
+    const std::string path =
+        std::string("C:\\Windows\\System32\\") + dll + ".dll";
+    std::u16string wide(path.begin(), path.end());
+    wide.push_back(u'\0');
+    if (m.memory().write_bytes(out + 4,
+                               reinterpret_cast<const u8*>(wide.data()),
+                               wide.size() * sizeof(char16_t)).is_err()) {
+        d3d10core_fault(m, true, out + 4);
+        return;
+    }
+    m.set_return(kStatusSuccess);
+}
+
+constexpr ExportRow<void> kCoreCreateDevice1Exports[] = {
+    row<void, d3d10core_returns<kENotImpl>>("D3D10CoreCreateDevice1", 14, 28),
+};
+
+constexpr ExportRow<void> kCoreCreateDeviceExports[] = {
+    row<void, d3d10core_returns<kENotImpl>>("D3D10CoreCreateDevice", 14, 20),
+};
+
+constexpr ExportRow<void> kCoreExports[] = {
+    row<void, d3d10core_returns<kENotImpl>>("D3D10CoreGetSupportedVersions",
+                                             15, 12),
+    row<void, d3d10core_D3D10CoreGetVersion>("D3D10CoreGetVersion", 16, 0),
+    row<void, d3d10core_returns<kENotImpl>>("D3D10CoreRegisterLayers", 17, 0),
+    // The shared stub: "xor eax,eax; ret 4".
+    row<void, d3d10core_returns<kStatusSuccess>>("D3DKMTCloseAdapter", 1, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>("D3DKMTCreateAllocation", 18,
+                                                  4),
+    row<void, d3d10core_returns<kStatusSuccess>>("D3DKMTCreateContext", 19, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>("D3DKMTCreateDevice", 20, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>(
+        "D3DKMTCreateSynchronizationObject", 21, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>("D3DKMTDestroyAllocation", 2,
+                                                  4),
+    row<void, d3d10core_returns<kStatusSuccess>>("D3DKMTDestroyContext", 3, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>("D3DKMTDestroyDevice", 4, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>(
+        "D3DKMTDestroySynchronizationObject", 5, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>("D3DKMTEscape", 22, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>(
+        "D3DKMTGetContextSchedulingPriority", 23, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>("D3DKMTGetDisplayModeList",
+                                                  25, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>(
+        "D3DKMTGetMultisampleMethodList", 26, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>("D3DKMTGetRuntimeData", 27,
+                                                  4),
+    row<void, d3d10core_returns<kStatusSuccess>>(
+        "D3DKMTGetSharedPrimaryHandle", 28, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>("D3DKMTLock", 29, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>("D3DKMTPresent", 6, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>(
+        "D3DKMTQueryAllocationResidency", 32, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>("D3DKMTRender", 34, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>(
+        "D3DKMTSetAllocationPriority", 35, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>(
+        "D3DKMTSetContextSchedulingPriority", 36, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>("D3DKMTSetDisplayMode", 37,
+                                                  4),
+    row<void, d3d10core_returns<kStatusSuccess>>(
+        "D3DKMTSetDisplayPrivateDriverFormat", 8, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>("D3DKMTSetGammaRamp", 38, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>("D3DKMTSetVidPnSourceOwner",
+                                                  39, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>(
+        "D3DKMTSignalSynchronizationObject", 9, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>("D3DKMTUnlock", 10, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>(
+        "D3DKMTWaitForSynchronizationObject", 11, 4),
+    row<void, d3d10core_returns<kStatusSuccess>>(
+        "D3DKMTWaitForVerticalBlankEvent", 40, 4),
+    row<void, d3d10core_D3DKMTGetDeviceState>("D3DKMTGetDeviceState", 24, 4),
+    row<void, d3d10core_D3DKMTOpenAdapterFromHdc>("D3DKMTOpenAdapterFromHdc",
+                                                  30, 4),
+    row<void, d3d10core_returns<kStatusInvalidParameter>>("D3DKMTOpenResource",
+                                                          31, 4),
+    row<void, d3d10core_returns<kStatusInvalidParameter>>(
+        "D3DKMTQueryResourceInfo", 33, 4),
+};
+
+// OpenAdapter10 / OpenAdapter10_2 forward to d3d11.dll's exports of the
+// same names, which this runtime's d3d11.dll does not provide; the thunk
+// then answers E_NOTIMPL itself.
+constexpr ExportRow<void> kCoreOpenAdapterExports[] = {
+    row<void, d3d10core_returns<kENotImpl>>("OpenAdapter10", 12, 4),
+    row<void, d3d10core_returns<kENotImpl>>("OpenAdapter10_2", 13, 4),
+};
+
 } // namespace
 
-namespace d3d10 {
-
 bool d3d10_enabled() {
-    static const bool enabled = [] {
-        const char* value = std::getenv("VITREO_D3D10");
-        return value == nullptr || std::strcmp(value, "0") != 0;
-    }();
+    static const bool enabled = switches::d3d10::d3d10.enabled();
     return enabled;
 }
 
-} // namespace d3d10
+} // namespace vitreo::winapi::d3d10
 
-DllExports create_d3d10_thunks(D3D11Manager& manager) {
+namespace vitreo::winapi {
+
+DllExports d3d11::create_d3d10_thunks(D3D11Manager& manager) {
     return common_exports(manager, "d3d10", false);
 }
 
-DllExports create_d3d10_1_thunks(D3D11Manager& manager) {
+DllExports d3d11::create_d3d10_1_thunks(D3D11Manager& manager) {
     return common_exports(manager, "d3d10_1", true);
 }
 
-DllExports create_d3d10core_thunks(bool d3d10_1) {
+DllExports d3d11::create_d3d10core_thunks(bool d3d10_1) {
     // d3d10core.dll / d3d10_1core.dll on Windows 8+ are thunks: D3D10Core*
     // answer E_NOTIMPL, D3D10CoreGetVersion the runtime version, and the
     // D3DKMT* exports are the stubs below (x86 disassembly on Windows; the
@@ -300,123 +578,17 @@ DllExports create_d3d10core_thunks(bool d3d10_1) {
         exports.entries.push_back(
             {name, ordinal, std::move(handler), stdcall_bytes});
     };
-    const auto returns = [](u32 value) {
-        return [value](Marshaler& m) { m.set_return(value); };
-    };
     if (d3d10_1) {
-        add("D3D10CoreCreateDevice1", 14, 28, returns(kENotImpl));
+        append_rows(exports, kCoreCreateDevice1Exports);
     } else {
-        add("D3D10CoreCreateDevice", 14, 20, returns(kENotImpl));
+        append_rows(exports, kCoreCreateDeviceExports);
     }
-    add("D3D10CoreGetSupportedVersions", 15, 12, returns(kENotImpl));
-    add("D3D10CoreGetVersion", 16, 0,
-        [](Marshaler& m) { m.set_return_i64(d3d10::RUNTIME_VERSION); });
-    add("D3D10CoreRegisterLayers", 17, 0, returns(kENotImpl));
-    // The shared stub: "xor eax,eax; ret 4".
-    struct Stub {
-        const char* name;
-        u16 ordinal;
-    };
-    for (const Stub stub : {
-             Stub{"D3DKMTCloseAdapter", 1},
-             Stub{"D3DKMTCreateAllocation", 18},
-             Stub{"D3DKMTCreateContext", 19},
-             Stub{"D3DKMTCreateDevice", 20},
-             Stub{"D3DKMTCreateSynchronizationObject", 21},
-             Stub{"D3DKMTDestroyAllocation", 2},
-             Stub{"D3DKMTDestroyContext", 3},
-             Stub{"D3DKMTDestroyDevice", 4},
-             Stub{"D3DKMTDestroySynchronizationObject", 5},
-             Stub{"D3DKMTEscape", 22},
-             Stub{"D3DKMTGetContextSchedulingPriority", 23},
-             Stub{"D3DKMTGetDisplayModeList", 25},
-             Stub{"D3DKMTGetMultisampleMethodList", 26},
-             Stub{"D3DKMTGetRuntimeData", 27},
-             Stub{"D3DKMTGetSharedPrimaryHandle", 28},
-             Stub{"D3DKMTLock", 29},
-             Stub{"D3DKMTPresent", 6},
-             Stub{"D3DKMTQueryAllocationResidency", 32},
-             Stub{"D3DKMTRender", 34},
-             Stub{"D3DKMTSetAllocationPriority", 35},
-             Stub{"D3DKMTSetContextSchedulingPriority", 36},
-             Stub{"D3DKMTSetDisplayMode", 37},
-             Stub{"D3DKMTSetDisplayPrivateDriverFormat", 8},
-             Stub{"D3DKMTSetGammaRamp", 38},
-             Stub{"D3DKMTSetVidPnSourceOwner", 39},
-             Stub{"D3DKMTSignalSynchronizationObject", 9},
-             Stub{"D3DKMTUnlock", 10},
-             Stub{"D3DKMTWaitForSynchronizationObject", 11},
-             Stub{"D3DKMTWaitForVerticalBlankEvent", 40}}) {
-        add(stub.name, stub.ordinal, 4, returns(kStatusSuccess));
-    }
-    // D3DKMTGetDeviceState(D3DKMT_GETDEVICESTATE*): StateType (+4) 1
-    // (EXECUTION) writes D3DKMT_DEVICEEXECUTION_ACTIVE at +8; 2 (PRESENT)
-    // zeroes the 40-byte present state at +8; anything else
-    // STATUS_UNSUCCESSFUL.
-    add("D3DKMTGetDeviceState", 24, 4, [](Marshaler& m) {
-        const GuestAddr state = m.arg_ptr(0);
-        const auto type = m.read_u32(state + 4);
-        if (state == 0 || type.is_err()) {
-            m.set_return(kStatusInvalidParameter);
-            return;
-        }
-        if (type.value() == 1) {
-            (void)m.write_u32(state + 8, 1);
-            m.set_return(kStatusSuccess);
-        } else if (type.value() == 2) {
-            const std::array<u8, 40> zero{};
-            (void)m.memory().write_bytes(state + 8, zero.data(), zero.size());
-            m.set_return(kStatusSuccess);
-        } else {
-            m.set_return(kStatusUnsuccessful);
-        }
-    });
-    // D3DKMTOpenAdapterFromHdc(D3DKMT_OPENADAPTERFROMHDC*): hAdapter =
-    // 0xF0F and a fresh LUID (AllocateLocallyUniqueId), STATUS_SUCCESS. The
-    // fields follow the HDC, so they sit 4 bytes later on x64.
-    add("D3DKMTOpenAdapterFromHdc", 30, 4, [](Marshaler& m) {
-        static std::atomic<u32> next_luid{0x1000};
-        const GuestAddr open = m.arg_ptr(0);
-        if (open == 0) {
-            m.set_return(kStatusInvalidParameter);
-            return;
-        }
-        const GuestAddr adapter = open + (m.cpu_is_64bit() ? 8u : 4u);
-        (void)m.write_u32(adapter, 0xF0Fu);
-        (void)m.write_u32(adapter + 4, next_luid.fetch_add(1));
-        (void)m.write_u32(adapter + 8, 0);
-        m.set_return(kStatusSuccess);
-    });
-    add("D3DKMTOpenResource", 31, 4, returns(kStatusInvalidParameter));
-    add("D3DKMTQueryResourceInfo", 33, 4, returns(kStatusInvalidParameter));
-    // D3DKMTQueryAdapterInfo(D3DKMT_QUERYADAPTERINFO*): type 1
-    // (KMTQAITYPE_UMDRIVERNAME) answers the module's own file name, which
-    // this runtime has no guest path for; type 11 writes 0 to the private
-    // data; every other type succeeds without writing.
+    append_rows(exports, kCoreExports);
+    // A lambda: it keeps the module name it captured.
     add("D3DKMTQueryAdapterInfo", 7, 4, [dll](Marshaler& m) {
-        const GuestAddr query = m.arg_ptr(0);
-        const auto type = m.read_u32(query + 4);
-        if (query == 0 || type.is_err()) {
-            m.set_return(kStatusInvalidParameter);
-            return;
-        }
-        const auto data = m.read_ptr(query + 8);
-        if (type.value() == 1) {
-            unimplemented_once(dll, "D3DKMTQueryAdapterInfo",
-                               "KMTQAITYPE_UMDRIVERNAME");
-            m.set_return(kStatusNotImplemented);
-            return;
-        }
-        if (type.value() == 11 && data.is_ok() && data.value() != 0) {
-            (void)m.write_u32(static_cast<GuestAddr>(data.value()), 0);
-        }
-        m.set_return(kStatusSuccess);
+        d3d10core_query_adapter_info(m, dll);
     });
-    // OpenAdapter10 / OpenAdapter10_2 forward to d3d11.dll's exports of the
-    // same names, which this runtime's d3d11.dll does not provide; the thunk
-    // then answers E_NOTIMPL itself.
-    add("OpenAdapter10", 12, 4, returns(kENotImpl));
-    add("OpenAdapter10_2", 13, 4, returns(kENotImpl));
+    append_rows(exports, kCoreOpenAdapterExports);
     return exports;
 }
 

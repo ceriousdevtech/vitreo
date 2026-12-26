@@ -5,29 +5,35 @@
 /// Every expected value is copied from tools/oracle_probe/ws2_msg_probe
 /// (.expected / .x86.expected) or ws2_ovres_probe (.expected / .x86.expected),
 /// measured on Windows -- never from running Vitreo. Line names in the comments
-/// are the probe's keys. Sockets are real loopback sockets.
+/// are the probe's keys. Sockets are real loopback sockets. The few cases no
+/// probe records yet say so where they are tested.
 
 #include <gtest/gtest.h>
 
 #include <vitreo/common.hpp>
 #include <winapi/networking/ws2_32/ws2_32.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/synchronization/sync.hpp>
-#include <winapi/kernel32/memory/heap.hpp>
-#include <winapi/kernel32/memory/memory.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/system/ntdll/sync/sync.hpp>
+#include <winapi/system/ntdll/heap/heap.hpp>
+#include <winapi/system/ntdll/vm/memory.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 
 #include <arpa/inet.h>
+#include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <initializer_list>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 #include <unistd.h>
+#include <mach/mach.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 
@@ -42,6 +48,25 @@ constexpr GuestAddr kData = 0x200000;
 constexpr GuestAddr kDataSize = 0x100000;
 
 constexpr u64 kSocketError = 0xFFFFFFFFu;
+
+unsigned host_thread_count() {
+    thread_act_array_t threads = nullptr;
+    mach_msg_type_number_t count = 0;
+    if (task_threads(mach_task_self(), &threads, &count) != KERN_SUCCESS) return 0;
+    for (mach_msg_type_number_t i = 0; i < count; ++i) {
+        (void)mach_port_deallocate(mach_task_self(), threads[i]);
+    }
+    (void)vm_deallocate(mach_task_self(), reinterpret_cast<vm_address_t>(threads),
+                        count * sizeof(thread_act_t));
+    return count;
+}
+
+double process_cpu_seconds() {
+    rusage usage{};
+    (void)::getrusage(RUSAGE_SELF, &usage);
+    auto seconds = [](const timeval& tv) { return tv.tv_sec + tv.tv_usec / 1e6; };
+    return seconds(usage.ru_utime) + seconds(usage.ru_stime);
+}
 
 class Ws2MsgContractTest : public ::testing::TestWithParam<bool> {
 protected:
@@ -215,6 +240,172 @@ protected:
     }
 
     static void settle() { std::this_thread::sleep_for(std::chrono::milliseconds(50)); }
+
+    /// A guest TCP socket connected to a host socket; *peer receives the
+    /// host end.
+    u64 tcp_connected(int* peer) {
+        const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in host{};
+        host.sin_family = AF_INET;
+        host.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        socklen_t len = sizeof(host);
+        EXPECT_EQ(::bind(listener, reinterpret_cast<sockaddr*>(&host), sizeof(host)), 0);
+        EXPECT_EQ(::getsockname(listener, reinterpret_cast<sockaddr*>(&host), &len), 0);
+        EXPECT_EQ(::listen(listener, 1), 0);
+        const u64 s = call("socket", {2, 1, 6});
+        const GuestAddr sa = kData + 0xE0100;
+        (void)mem_.write_u16(sa, 2);
+        (void)mem_.write_u16(sa + 2, host.sin_port);
+        (void)mem_.write_u32(sa + 4, host.sin_addr.s_addr);
+        (void)mem_.write_u64(sa + 8, 0);
+        EXPECT_EQ(call("connect", {s, sa, 16}), 0u);
+        *peer = ::accept(listener, nullptr, nullptr);
+        ::close(listener);
+        return s;
+    }
+
+    /// A pending WSARecv of @p len bytes into @p ov's slot (WSABUF at +0x20,
+    /// data at +0x38), with hEvent @p event.
+    void post_recv(u64 s, GuestAddr ov, u32 len, u64 event) {
+        for (u32 b = 0; b < 0x20; b += 4) (void)mem_.write_u32(ov + b, 0);
+        put_ptr(ov + (is64() ? 24u : 16u), event);
+        build_wsabuf(ov + 0x20, ov + 0x38, len);
+        (void)mem_.write_u32(kData + 0xE0200, 0);
+        EXPECT_EQ(call("WSARecv", {s, ov + 0x20, 1, kData + 0xE0204, kData + 0xE0200, ov, 0}),
+                  kSocketError);
+        EXPECT_EQ(wsa_error(), 997u);
+    }
+
+    /// WSAWaitForMultipleEvents on one event.
+    u64 wait_event(u64 event, u32 ms) {
+        put_ptr(kData + 0xE0300, event);
+        return call("WSAWaitForMultipleEvents", {1, kData + 0xE0300, 1, ms, 0});
+    }
+
+    /// An overlapped WSASend of @p len bytes of @p fill at @p data, with
+    /// @p ov's slot (WSABUF at +0x20) and hEvent @p event. Returns the call's
+    /// result.
+    u64 post_send(u64 s, GuestAddr ov, GuestAddr data, u32 len, u8 fill, u64 event) {
+        for (u32 b = 0; b < 0x20; b += 4) (void)mem_.write_u32(ov + b, 0);
+        put_ptr(ov + (is64() ? 24u : 16u), event);
+        const std::vector<Byte> bytes(len, fill);
+        (void)mem_.write_bytes(data, bytes.data(), len);
+        build_wsabuf(ov + 0x20, data, len);
+        return call("WSASend", {s, ov + 0x20, 1, kData + 0xE0204, 0, ov, 0});
+    }
+
+    /// Shrink the buffers between guest socket @p s and its host peer and
+    /// fill them from the host side, so the next send on @p s pends. Returns
+    /// the number of 0xEE filler bytes queued ahead of it. Loopback window
+    /// updates and delayed ACKs can free space well after a send would
+    /// block, so the buffer must stay full across several settles.
+    size_t fill_send_buffer(u64 s, int peer) {
+        const int fd = mgr_.get_native_fd(static_cast<u32>(s));
+        const int small = 4096;
+        EXPECT_EQ(::setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &small, sizeof(small)), 0);
+        EXPECT_EQ(::setsockopt(peer, SOL_SOCKET, SO_RCVBUF, &small, sizeof(small)), 0);
+        const std::vector<char> chunk(4096, '\xEE');
+        size_t total = 0;
+        int quiet = 0;
+        while (quiet < 4) {
+            size_t pass = 0;
+            ssize_t n = 0;
+            while ((n = ::send(fd, chunk.data(), chunk.size(), MSG_DONTWAIT)) > 0) {
+                pass += static_cast<size_t>(n);
+            }
+            while ((n = ::send(fd, chunk.data(), 1, MSG_DONTWAIT)) > 0) {
+                pass += static_cast<size_t>(n);
+            }
+            total += pass;
+            quiet = pass == 0 ? quiet + 1 : 0;
+            settle();
+        }
+        return total;
+    }
+
+    /// Read exactly @p n bytes from host socket @p fd (empty on timeout or
+    /// close).
+    static std::vector<u8> read_exactly(int fd, size_t n) {
+        const timeval timeout{5, 0};
+        (void)::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+        std::vector<u8> out(n);
+        size_t got = 0;
+        while (got < n) {
+            const ssize_t r = ::recv(fd, out.data() + got, n - got, 0);
+            if (r <= 0) return {};
+            got += static_cast<size_t>(r);
+        }
+        return out;
+    }
+
+    /// A host TCP socket listening on 127.0.0.1, with its sockaddr_in written
+    /// as a Windows SOCKADDR_IN at @p sa.
+    int host_listener(GuestAddr sa) {
+        const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in host{};
+        host.sin_family = AF_INET;
+        host.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        socklen_t len = sizeof(host);
+        EXPECT_EQ(::bind(listener, reinterpret_cast<sockaddr*>(&host), sizeof(host)), 0);
+        EXPECT_EQ(::getsockname(listener, reinterpret_cast<sockaddr*>(&host), &len), 0);
+        EXPECT_EQ(::listen(listener, 4), 0);
+        (void)mem_.write_u16(sa, 2);
+        (void)mem_.write_u16(sa + 2, host.sin_port);
+        (void)mem_.write_u32(sa + 4, host.sin_addr.s_addr);
+        (void)mem_.write_u64(sa + 8, 0);
+        return listener;
+    }
+
+    /// A guest TCP socket listening on 127.0.0.1; *port receives its port
+    /// in network order.
+    u64 guest_listener(in_port_t* port) {
+        const u64 l = call("socket", {2, 1, 6});
+        const GuestAddr sa = kData + 0x10;
+        (void)mem_.write_u16(sa, 2);
+        (void)mem_.write_u16(sa + 2, 0);
+        (void)mem_.write_u32(sa + 4, htonl(INADDR_LOOPBACK));
+        (void)mem_.write_u64(sa + 8, 0);
+        EXPECT_EQ(call("bind", {l, sa, 16}), 0u);
+        (void)mem_.write_u32(kData + 0xE0000, 16);
+        EXPECT_EQ(call("getsockname", {l, sa, kData + 0xE0000}), 0u);
+        EXPECT_EQ(call("listen", {l, 4}), 0u);
+        *port = static_cast<in_port_t>(mem_.read_u16(sa + 2).value());
+        return l;
+    }
+
+    /// A guest TCP socket bound to 127.0.0.1, as ConnectEx requires (Learn
+    /// ConnectEx: the socket must be bound).
+    u64 bound_tcp() {
+        const u64 s = call("socket", {2, 1, 6});
+        const GuestAddr sa = kData + 0x40;
+        (void)mem_.write_u16(sa, 2);
+        (void)mem_.write_u16(sa + 2, 0);
+        (void)mem_.write_u32(sa + 4, htonl(INADDR_LOOPBACK));
+        (void)mem_.write_u64(sa + 8, 0);
+        EXPECT_EQ(call("bind", {s, sa, 16}), 0u);
+        return s;
+    }
+
+    /// A host TCP socket connected to 127.0.0.1:@p port.
+    static int host_connect(in_port_t port) {
+        const int client = ::socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in host{};
+        host.sin_family = AF_INET;
+        host.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        host.sin_port = port;
+        EXPECT_EQ(::connect(client, reinterpret_cast<sockaddr*>(&host), sizeof(host)), 0);
+        return client;
+    }
+
+    /// A pending AcceptEx on @p l into @p acc: @p ov's slot holds the
+    /// OVERLAPPED (hEvent @p event), the output buffer at +0x100 and the
+    /// byte count at +0x80.
+    void post_accept(u64 l, u64 acc, GuestAddr ov, u32 recv_len, u64 event) {
+        for (u32 i = 0; i < 4 * ptr_size(); i += 4) (void)mem_.write_u32(ov + i, 0);
+        put_ptr(ov + (is64() ? 24u : 16u), event);
+        EXPECT_EQ(call("AcceptEx", {l, acc, ov + 0x100, recv_len, 32, 32, ov + 0x80, ov}), 0u);
+        EXPECT_EQ(wsa_error(), 997u);
+    }
 
     GuestMemory mem_;
     cpu::CpuState cpu_;
@@ -735,6 +926,466 @@ TEST_P(Ws2MsgContractTest, AcceptExWithReceiveDataWaitsForData) {
     call("GetAcceptExSockaddrs", {out, 16, 32, 32, la, ll, ra, rl});
     EXPECT_EQ(mem_.read_u32(ll).value(), 16u);
     EXPECT_EQ(mem_.read_u32(rl).value(), 16u);
+    ::close(client);
+}
+
+// Learn WSARecv: overlapped receives on a stream are filled in the order they
+// were issued. Many of them pend on one socket without a host thread each.
+TEST_P(Ws2MsgContractTest, PendingStreamReceivesCompleteInIssueOrder) {
+    int peer = -1;
+    const u64 s = tcp_connected(&peer);
+    ASSERT_GE(peer, 0);
+    constexpr u32 kCount = 256;
+    const GuestAddr base = kData + 0x40000;
+    auto ov_at = [&](u32 i) { return base + i * 0x40; };
+    std::mutex lock;
+    std::condition_variable cv;
+    std::vector<GuestAddr> order;
+    mgr_.set_overlapped_completion_callback(
+        [&](Handle, u32, GuestAddr ov, bool, u32, u32, bool) {
+            std::lock_guard<std::mutex> g(lock);
+            order.push_back(ov);
+            cv.notify_all();
+        });
+    struct StopCompletions {
+        Ws2Manager& mgr;
+        ~StopCompletions() {
+            mgr.shutdown_overlapped_socket_io();
+            mgr.clear_overlapped_completion_callback();
+        }
+    } stop_completions{mgr_};
+
+    const unsigned threads_before = host_thread_count();
+    for (u32 i = 0; i < kCount; ++i) post_recv(s, ov_at(i), 4, 0);
+    EXPECT_LE(host_thread_count(), threads_before + 1);
+
+    std::vector<u8> stream(kCount * 4);
+    for (u32 i = 0; i < kCount; ++i) std::memcpy(&stream[i * 4], &i, 4);
+    ASSERT_EQ(::send(peer, stream.data(), stream.size(), 0),
+              static_cast<ssize_t>(stream.size()));
+    {
+        std::unique_lock<std::mutex> g(lock);
+        ASSERT_TRUE(cv.wait_for(g, std::chrono::seconds(5),
+                                [&] { return order.size() == kCount; }));
+    }
+    std::vector<u8> received;
+    for (u32 i = 0; i < kCount; ++i) {
+        EXPECT_EQ(order[i], ov_at(i)) << i;
+        EXPECT_EQ(get_ptr(ov_at(i)) & 0xFFFFFFFFu, 0u) << i;
+        const u64 n = get_ptr(ov_at(i) + ptr_size());
+        EXPECT_GE(n, 1u) << i;
+        EXPECT_LE(n, 4u) << i;
+        for (u32 b = 0; b < n && b < 4; ++b) {
+            received.push_back(mem_.read_u8(ov_at(i) + 0x38 + b).value());
+        }
+    }
+    EXPECT_TRUE(std::equal(received.begin(), received.end(), stream.begin()));
+    ::close(peer);
+}
+
+// ws2_ovres_probe cancel / gor_cancelled: CancelIoEx completes a pending
+// receive at once with STATUS_CANCELLED, and the cancelled receive takes none
+// of the bytes that arrive afterwards.
+TEST_P(Ws2MsgContractTest, CancelledPendingReceiveCompletesAtOnceAndLeavesData) {
+    int peer = -1;
+    const u64 s = tcp_connected(&peer);
+    ASSERT_GE(peer, 0);
+    const u64 ev = call("WSACreateEvent", {});
+    const GuestAddr ov = kData + 0x3000;
+    post_recv(s, ov, 16, ev);
+    settle();
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_EQ(mgr_.cancel_overlapped_socket_io(static_cast<u32>(s), ov, false, 0), 1u);
+    EXPECT_EQ(wait_event(ev, 1000), 0u);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(5));
+    EXPECT_EQ(get_ptr(ov) & 0xFFFFFFFFu, 0xC0000120u);
+    ASSERT_EQ(::send(peer, "abc", 3, 0), 3);
+    settle();
+    EXPECT_EQ(call("recv", {s, kData + 0x4000, 16, 0}), 3u);
+    ::close(peer);
+}
+
+// ws2_ovres_probe shutdown_rd_under_recv (wait=258 internal=0x103): a receive
+// pending when shutdown(SD_RECEIVE) is called stays pending, and closesocket
+// then completes it like any pending stream receive (closed_under_recv:
+// internal=0xc0000241).
+TEST_P(Ws2MsgContractTest, ShutdownReceiveParksPendingReceiveUntilClose) {
+    int peer = -1;
+    const u64 s = tcp_connected(&peer);
+    ASSERT_GE(peer, 0);
+    const u64 ev = call("WSACreateEvent", {});
+    const GuestAddr ov = kData + 0x3000;
+    post_recv(s, ov, 16, ev);
+    settle();
+    ASSERT_EQ(call("shutdown", {s, 0}), 0u);
+    const double cpu_before = process_cpu_seconds();
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    EXPECT_LT(process_cpu_seconds() - cpu_before, 0.05) << "a parked receive must not spin";
+    EXPECT_EQ(wait_event(ev, 0), 258u);
+    EXPECT_EQ(get_ptr(ov) & 0xFFFFFFFFu, 0x103u);
+    EXPECT_EQ(call("closesocket", {s}), 0u);
+    EXPECT_EQ(wait_event(ev, 1000), 0u);
+    EXPECT_EQ(get_ptr(ov) & 0xFFFFFFFFu, 0xC0000241u);
+    ::close(peer);
+}
+
+// ws2_ovres_probe close_udp_recv (wait=0 internal=0xc0000120): closesocket
+// completes a datagram receive that is pending with STATUS_CANCELLED.
+TEST_P(Ws2MsgContractTest, CloseCompletesPendingDatagramReceive) {
+    const u64 r = udp_bound(kData + 0x10);
+    const u64 ev = call("WSACreateEvent", {});
+    const GuestAddr ov = kData + 0x3000;
+    post_recv(r, ov, 64, ev);
+    settle();
+    EXPECT_EQ(call("closesocket", {r}), 0u);
+    EXPECT_EQ(wait_event(ev, 1000), 0u);
+    EXPECT_EQ(get_ptr(ov) & 0xFFFFFFFFu, 0xC0000120u);
+    EXPECT_EQ(get_ptr(ov + ptr_size()), 0u);
+}
+
+// ws2_ovres_probe gor_wait_true and nev_gor_wait_pending (ok=1 le=0 xfer=0x5
+// flags=0x0): with fWait TRUE, WSAGetOverlappedResult on a pending receive
+// returns once it completes, with an event or (outside Learn's contract)
+// without one.
+TEST_P(Ws2MsgContractTest, GetOverlappedResultWaitReturnsOnceReceiveCompletes) {
+    const GuestAddr ra = kData + 0x10;
+    const u64 r = udp_bound(ra);
+    const in_port_t port = static_cast<in_port_t>(mem_.read_u16(ra + 2).value());
+    for (const bool with_event : {true, false}) {
+        const u64 ev = with_event ? call("WSACreateEvent", {}) : 0;
+        const GuestAddr ov = kData + 0x3000;
+        post_recv(r, ov, 64, ev);
+        std::thread sender([port] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+            const int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+            sockaddr_in to{};
+            to.sin_family = AF_INET;
+            to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            to.sin_port = port;
+            (void)::sendto(fd, "hello", 5, 0, reinterpret_cast<sockaddr*>(&to), sizeof(to));
+            ::close(fd);
+        });
+        const GuestAddr xfer = kData + 0x3100, flags = kData + 0x3104;
+        (void)mem_.write_u32(xfer, 0xAAAA);
+        (void)mem_.write_u32(flags, 0xBBBB);
+        EXPECT_EQ(call("WSAGetOverlappedResult", {r, ov, xfer, 1, flags}), 1u) << with_event;
+        EXPECT_EQ(wsa_error(), 0u);
+        EXPECT_EQ(mem_.read_u32(xfer).value(), 5u);
+        EXPECT_EQ(mem_.read_u32(flags).value(), 0u);
+        sender.join();
+    }
+}
+
+// ws2_ovres_probe nev_gor_wait_completed (ok=1 le=0 xfer=0x5 flags=0x0
+// t=imm): fWait TRUE without an event on a receive that already completed
+// returns at once.
+TEST_P(Ws2MsgContractTest, GetOverlappedResultWaitWithoutEventOnCompletedReceive) {
+    int peer = -1;
+    const u64 s = tcp_connected(&peer);
+    ASSERT_GE(peer, 0);
+    const GuestAddr ov = kData + 0x3000;
+    post_recv(s, ov, 64, 0);
+    ASSERT_EQ(::send(peer, "abcde", 5, 0), 5);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while ((get_ptr(ov) & 0xFFFFFFFFu) == 0x103u &&
+           std::chrono::steady_clock::now() < deadline) {
+        settle();
+    }
+    const GuestAddr xfer = kData + 0x3100, flags = kData + 0x3104;
+    (void)mem_.write_u32(xfer, 0xAAAA);
+    (void)mem_.write_u32(flags, 0xBBBB);
+    const auto t0 = std::chrono::steady_clock::now();
+    EXPECT_EQ(call("WSAGetOverlappedResult", {s, ov, xfer, 1, flags}), 1u);
+    EXPECT_LT(std::chrono::steady_clock::now() - t0, std::chrono::milliseconds(100));
+    EXPECT_EQ(wsa_error(), 0u);
+    EXPECT_EQ(mem_.read_u32(xfer).value(), 5u);
+    EXPECT_EQ(mem_.read_u32(flags).value(), 0u);
+    ::close(peer);
+}
+
+// ws2_ovres_probe zero_recv_empty (rc=-1 err=997), zero_recv_empty_wait300
+// (258), zero_recv_data_arrived (0), zero_gor (xfer=0x0 internal=0x0) and
+// zero_recv_left (5): with nothing queued a zero-length overlapped receive
+// pends, completes with no bytes once data arrives, and leaves the data.
+TEST_P(Ws2MsgContractTest, ZeroLengthReceiveCompletesOnReadabilityWithoutConsuming) {
+    int peer = -1;
+    const u64 s = tcp_connected(&peer);
+    ASSERT_GE(peer, 0);
+    const u64 ev = call("WSACreateEvent", {});
+    const GuestAddr ov = kData + 0x3000;
+    post_recv(s, ov, 0, ev);
+    settle();
+    EXPECT_EQ(wait_event(ev, 0), 258u);
+    ASSERT_EQ(::send(peer, "abc", 3, 0), 3);
+    EXPECT_EQ(wait_event(ev, 1000), 0u);
+    EXPECT_EQ(get_ptr(ov) & 0xFFFFFFFFu, 0u);
+    EXPECT_EQ(get_ptr(ov + ptr_size()), 0u);
+    EXPECT_EQ(call("recv", {s, kData + 0x4000, 16, 0}), 3u);
+    ::close(peer);
+}
+
+// ws2_ovres_probe zero_recv_queued (rc=0 got=0x0 internal=0x0
+// internalhigh=0 sig=1), zero_recv_queued_left (5) and zero_then_recv (5):
+// with data queued it completes at once and the data stays queued.
+TEST_P(Ws2MsgContractTest, ZeroLengthReceiveWithDataQueuedCompletesAtOnce) {
+    int peer = -1;
+    const u64 s = tcp_connected(&peer);
+    ASSERT_GE(peer, 0);
+    ASSERT_EQ(::send(peer, "abcde", 5, 0), 5);
+    settle();
+    const u64 ev = call("WSACreateEvent", {});
+    const GuestAddr ov = kData + 0x3000;
+    for (u32 b = 0; b < 0x20; b += 4) (void)mem_.write_u32(ov + b, 0x1111);
+    put_ptr(ov + (is64() ? 24u : 16u), ev);
+    build_wsabuf(ov + 0x20, ov + 0x38, 0);
+    (void)mem_.write_u32(kData + 0xE0200, 0);
+    (void)mem_.write_u32(kData + 0xE0204, 0xCCCC);
+    EXPECT_EQ(call("WSARecv", {s, ov + 0x20, 1, kData + 0xE0204, kData + 0xE0200, ov, 0}), 0u);
+    EXPECT_EQ(mem_.read_u32(kData + 0xE0204).value(), 0u);
+    EXPECT_EQ(get_ptr(ov) & 0xFFFFFFFFu, 0u);
+    EXPECT_EQ(get_ptr(ov + ptr_size()), 0u);
+    EXPECT_EQ(wait_event(ev, 0), 0u);
+    EXPECT_EQ(call("recv", {s, kData + 0x4000, 16, 0}), 5u);
+    ::close(peer);
+}
+
+// ws2_ovres_probe zero_recv_before_fin (err=997), zero_recv_fin_wait (0) and
+// zero_gor_fin (ok=1 xfer=0x0 internal=0x0): the peer's FIN completes a
+// pending zero-length receive with no bytes.
+TEST_P(Ws2MsgContractTest, ZeroLengthReceiveCompletesOnPeerFin) {
+    int peer = -1;
+    const u64 s = tcp_connected(&peer);
+    ASSERT_GE(peer, 0);
+    const u64 ev = call("WSACreateEvent", {});
+    const GuestAddr ov = kData + 0x3000;
+    post_recv(s, ov, 0, ev);
+    ASSERT_EQ(::shutdown(peer, SHUT_WR), 0);
+    EXPECT_EQ(wait_event(ev, 1000), 0u);
+    EXPECT_EQ(get_ptr(ov) & 0xFFFFFFFFu, 0u);
+    EXPECT_EQ(get_ptr(ov + ptr_size()), 0u);
+    ::close(peer);
+}
+
+// ws2_ovres_probe cancel / gor_cancelled: CancelIoEx completes a pending send
+// at once with STATUS_CANCELLED. Learn WSASend: sends on a stream go out in
+// issue order, so the send queued behind the cancelled one is the next to
+// put its bytes on the stream.
+TEST_P(Ws2MsgContractTest, CancelledPendingSendCompletesAtOnceAndNextSendProceeds) {
+    int peer = -1;
+    const u64 s = tcp_connected(&peer);
+    ASSERT_GE(peer, 0);
+    set_nonblocking(s);
+    const size_t filled = fill_send_buffer(s, peer);
+    const u64 ev1 = call("WSACreateEvent", {}), ev2 = call("WSACreateEvent", {});
+    const GuestAddr ov1 = kData + 0x3000, ov2 = kData + 0x3100;
+    ASSERT_EQ(post_send(s, ov1, kData + 0x20000, 1000, 0x11, ev1), kSocketError);
+    EXPECT_EQ(wsa_error(), 997u);
+    ASSERT_EQ(post_send(s, ov2, kData + 0x21000, 1000, 0x22, ev2), kSocketError);
+    EXPECT_EQ(wsa_error(), 997u);
+    settle();
+    EXPECT_EQ(wait_event(ev1, 0), 258u);
+
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_EQ(mgr_.cancel_overlapped_socket_io(static_cast<u32>(s), ov1, false, 0), 1u);
+    EXPECT_EQ(wait_event(ev1, 1000), 0u);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(5));
+    EXPECT_EQ(get_ptr(ov1) & 0xFFFFFFFFu, 0xC0000120u);
+    EXPECT_EQ(wait_event(ev2, 0), 258u);
+
+    const std::vector<u8> stream = read_exactly(peer, filled + 1000);
+    ASSERT_EQ(stream.size(), filled + 1000);
+    EXPECT_TRUE(std::all_of(stream.begin() + static_cast<std::ptrdiff_t>(filled), stream.end(),
+                            [](u8 b) { return b == 0x22; }));
+    EXPECT_EQ(wait_event(ev2, 2000), 0u);
+    EXPECT_EQ(get_ptr(ov2) & 0xFFFFFFFFu, 0u);
+    EXPECT_EQ(get_ptr(ov2 + ptr_size()), 1000u);
+    ::close(peer);
+}
+
+// Learn WSASend: overlapped sends on a stream are sent in the order they were
+// issued. Every send issued while one is pending queues behind it, many pend
+// on one socket without a host thread each, and each completes with its full
+// count once its bytes are on the stream.
+TEST_P(Ws2MsgContractTest, PendingStreamSendsGoOutInIssueOrder) {
+    int peer = -1;
+    const u64 s = tcp_connected(&peer);
+    ASSERT_GE(peer, 0);
+    set_nonblocking(s);
+    const size_t filled = fill_send_buffer(s, peer);
+    constexpr u32 kCount = 64, kLen = 3000;
+    auto ov_at = [](u32 i) { return kData + 0x40000 + i * 0x40; };
+    auto data_at = [](u32 i) { return kData + 0x80000 + i * kLen; };
+    std::mutex lock;
+    std::condition_variable cv;
+    std::vector<GuestAddr> order;
+    mgr_.set_overlapped_completion_callback(
+        [&](Handle, u32, GuestAddr ov, bool, u32, u32, bool) {
+            std::lock_guard<std::mutex> g(lock);
+            order.push_back(ov);
+            cv.notify_all();
+        });
+    struct StopCompletions {
+        Ws2Manager& mgr;
+        ~StopCompletions() {
+            mgr.shutdown_overlapped_socket_io();
+            mgr.clear_overlapped_completion_callback();
+        }
+    } stop_completions{mgr_};
+
+    const unsigned threads_before = host_thread_count();
+    for (u32 i = 0; i < kCount; ++i) {
+        ASSERT_EQ(post_send(s, ov_at(i), data_at(i), kLen, static_cast<u8>(i + 1), 0),
+                  kSocketError) << i;
+        EXPECT_EQ(wsa_error(), 997u) << i;
+    }
+    EXPECT_LE(host_thread_count(), threads_before + 1);
+
+    const std::vector<u8> stream = read_exactly(peer, filled + kCount * kLen);
+    ASSERT_EQ(stream.size(), filled + kCount * kLen);
+    for (u32 i = 0; i < kCount; ++i) {
+        const auto chunk = stream.begin() + static_cast<std::ptrdiff_t>(filled + i * kLen);
+        EXPECT_TRUE(std::all_of(chunk, chunk + kLen, [i](u8 b) { return b == i + 1; })) << i;
+    }
+    {
+        std::unique_lock<std::mutex> g(lock);
+        ASSERT_TRUE(cv.wait_for(g, std::chrono::seconds(5),
+                                [&] { return order.size() == kCount; }));
+    }
+    for (u32 i = 0; i < kCount; ++i) {
+        EXPECT_EQ(order[i], ov_at(i)) << i;
+        EXPECT_EQ(get_ptr(ov_at(i)) & 0xFFFFFFFFu, 0u) << i;
+        EXPECT_EQ(get_ptr(ov_at(i) + ptr_size()), kLen) << i;
+    }
+    ::close(peer);
+}
+
+// Learn ConnectEx: with a send buffer the request completes once the
+// connection is made and the data sent, with the count in lpdwBytesSent and
+// InternalHigh. No probe row records a successful ConnectEx; the expected
+// values are the provider's current behaviour.
+TEST_P(Ws2MsgContractTest, ConnectExToListeningPortCompletesAfterInitialData) {
+    const GuestAddr sa = kData + 0x10;
+    const int listener = host_listener(sa);
+    const u64 s = bound_tcp();
+    const u64 ev = call("WSACreateEvent", {});
+    const GuestAddr ov = kData + 0x3000, data = kData + 0x3400, sent = kData + 0x3800;
+    for (u32 i = 0; i < 4 * ptr_size(); i += 4) (void)mem_.write_u32(ov + i, 0);
+    put_ptr(ov + (is64() ? 24u : 16u), ev);
+    (void)mem_.write_bytes(data, reinterpret_cast<const Byte*>("hello"), 5);
+    (void)mem_.write_u32(sent, 0xAAAA);
+    EXPECT_EQ(call("ConnectEx", {s, sa, 16, data, 5, sent, ov}), 0u);
+    EXPECT_EQ(wsa_error(), 997u);
+    const int peer = ::accept(listener, nullptr, nullptr);
+    ASSERT_GE(peer, 0);
+    EXPECT_EQ(wait_event(ev, 2000), 0u);
+    EXPECT_EQ(get_ptr(ov) & 0xFFFFFFFFu, 0u);
+    EXPECT_EQ(get_ptr(ov + ptr_size()), 5u);
+    EXPECT_EQ(mem_.read_u32(sent).value(), 5u);
+    const std::vector<u8> got = read_exactly(peer, 5);
+    EXPECT_EQ(std::string(got.begin(), got.end()), "hello");
+    ::close(peer);
+    ::close(listener);
+}
+
+// ws2_ovres_probe connectex_refused_post (ok=0 err=997) and gor_refused
+// (ok=0 err=10061 xfer=0x0 flags=0xbbbb internal=0xc0000236 internalhigh=0).
+TEST_P(Ws2MsgContractTest, ConnectExToRefusedPortCompletesConnectionRefused) {
+    const GuestAddr sa = kData + 0x10;
+    ::close(host_listener(sa));
+    const u64 s = bound_tcp();
+    const u64 ev = call("WSACreateEvent", {});
+    const GuestAddr ov = kData + 0x3000;
+    for (u32 i = 0; i < 4 * ptr_size(); i += 4) (void)mem_.write_u32(ov + i, 0);
+    put_ptr(ov + (is64() ? 24u : 16u), ev);
+    EXPECT_EQ(call("ConnectEx", {s, sa, 16, 0, 0, 0, ov}), 0u);
+    EXPECT_EQ(wsa_error(), 997u);
+    EXPECT_EQ(wait_event(ev, 2000), 0u);
+    const GuestAddr xfer = kData + 0x3100, flags = kData + 0x3104;
+    (void)mem_.write_u32(xfer, 0xAAAA);
+    (void)mem_.write_u32(flags, 0xBBBB);
+    EXPECT_EQ(call("WSAGetOverlappedResult", {s, ov, xfer, 0, flags}), 0u);
+    EXPECT_EQ(wsa_error(), 10061u);
+    EXPECT_EQ(mem_.read_u32(xfer).value(), 0u);
+    EXPECT_EQ(mem_.read_u32(flags).value(), 0xBBBBu);
+    EXPECT_EQ(get_ptr(ov) & 0xFFFFFFFFu, 0xC0000236u);
+    EXPECT_EQ(get_ptr(ov + ptr_size()), 0u);
+}
+
+// ws2_misc_probe acceptex_v4 (ok=0 err=997 local_len=16 remote_len=16): an
+// AcceptEx with no receive data completes when a connection arrives, with no
+// bytes, and the accepted socket carries the connection. Two AcceptEx pending
+// on one listener take connections in the order they were issued.
+TEST_P(Ws2MsgContractTest, AcceptExWithoutReceiveDataCompletesInIssueOrder) {
+    in_port_t port = 0;
+    const u64 l = guest_listener(&port);
+    const u64 acc1 = call("socket", {2, 1, 6}), acc2 = call("socket", {2, 1, 6});
+    const u64 ev1 = call("WSACreateEvent", {}), ev2 = call("WSACreateEvent", {});
+    const GuestAddr ov1 = kData + 0x3000, ov2 = kData + 0x3400;
+    post_accept(l, acc1, ov1, 0, ev1);
+    post_accept(l, acc2, ov2, 0, ev2);
+    settle();
+    EXPECT_EQ(wait_event(ev1, 0), 258u);
+
+    auto remote_port = [&](GuestAddr ov) {
+        const GuestAddr la = kData + 0x3B00, ll = kData + 0x3B10, ra = kData + 0x3B20,
+                        rl = kData + 0x3B30;
+        call("GetAcceptExSockaddrs", {ov + 0x100, 0, 32, 32, la, ll, ra, rl});
+        EXPECT_EQ(mem_.read_u32(ll).value(), 16u);
+        EXPECT_EQ(mem_.read_u32(rl).value(), 16u);
+        return static_cast<in_port_t>(mem_.read_u16(get_ptr(ra) + 2).value());
+    };
+    auto local_port = [](int fd) {
+        sockaddr_in local{};
+        socklen_t len = sizeof(local);
+        (void)::getsockname(fd, reinterpret_cast<sockaddr*>(&local), &len);
+        return local.sin_port;
+    };
+
+    const int client1 = host_connect(port);
+    EXPECT_EQ(wait_event(ev1, 2000), 0u);
+    EXPECT_EQ(wait_event(ev2, 0), 258u);
+    const GuestAddr xfer = kData + 0x3A00, flags = kData + 0x3A04;
+    EXPECT_EQ(call("WSAGetOverlappedResult", {l, ov1, xfer, 0, flags}), 1u);
+    EXPECT_EQ(mem_.read_u32(xfer).value(), 0u);
+    EXPECT_EQ(remote_port(ov1), local_port(client1));
+
+    const int client2 = host_connect(port);
+    EXPECT_EQ(wait_event(ev2, 2000), 0u);
+    EXPECT_EQ(call("WSAGetOverlappedResult", {l, ov2, xfer, 0, flags}), 1u);
+    EXPECT_EQ(remote_port(ov2), local_port(client2));
+
+    (void)mem_.write_bytes(kData + 0x4000, reinterpret_cast<const Byte*>("abc"), 3);
+    EXPECT_EQ(call("send", {acc1, kData + 0x4000, 3, 0}), 3u);
+    const std::vector<u8> got = read_exactly(client1, 3);
+    EXPECT_EQ(std::string(got.begin(), got.end()), "abc");
+    ::close(client1);
+    ::close(client2);
+}
+
+// ws2_ovres_probe cancel / gor_cancelled: CancelIoEx completes an AcceptEx
+// that accepted a connection and waits for its first data at once with
+// STATUS_CANCELLED. The connection it accepted is closed, never handed to the
+// accept socket. No probe row records what the peer sees; the expected
+// values are the provider's current behaviour.
+TEST_P(Ws2MsgContractTest, CancelledAcceptExWaitingForDataClosesItsConnection) {
+    in_port_t port = 0;
+    const u64 l = guest_listener(&port);
+    const u64 acc = call("socket", {2, 1, 6});
+    const u64 ev = call("WSACreateEvent", {});
+    const GuestAddr ov = kData + 0x3000;
+    post_accept(l, acc, ov, 16, ev);
+    const int client = host_connect(port);
+    settle();
+    EXPECT_EQ(wait_event(ev, 0), 258u);
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_EQ(mgr_.cancel_overlapped_socket_io(static_cast<u32>(l), ov, false, 0), 1u);
+    EXPECT_EQ(wait_event(ev, 1000), 0u);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(5));
+    EXPECT_EQ(get_ptr(ov) & 0xFFFFFFFFu, 0xC0000120u);
+    const timeval timeout{2, 0};
+    (void)::setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+    char byte = 0;
+    EXPECT_EQ(::recv(client, &byte, 1, 0), 0) << "the accepted connection is closed";
     ::close(client);
 }
 

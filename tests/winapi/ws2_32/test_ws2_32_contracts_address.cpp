@@ -202,3 +202,88 @@ TEST_P(Ws2ContractTest, WSAAddressToStringMatchesWindows) {
     ASSERT_EQ(got.size(), want.size());
     for (usize i = 0; i < want.size(); ++i) EXPECT_EQ(got[i], want[i]) << "row " << i;
 }
+
+// WSAStringToAddressA/W, replayed from tools/oracle_probe/
+// ws2_string_to_address_probe.c in its own order and format. qBittorrent's
+// Boost.Asio parses "::" at start-up through WSAStringToAddressW(AF_INET6),
+// which Vitreo refused with WSAEAFNOSUPPORT.
+TEST_P(Ws2ContractTest, WSAStringToAddressMatchesWindows) {
+    constexpr GuestAddr kText = kData + 0x5000;
+    constexpr GuestAddr kWide = kData + 0x5400;
+    constexpr GuestAddr kOut = kData + 0x5800;
+    constexpr GuestAddr kLenAt = kData + 0x5900;
+    std::vector<std::string> got;
+    auto one = [&](const std::string& s, int af, u32 buflen) {
+        for (usize i = 0; i <= s.size(); ++i) {
+            (void)mem_.write_u8(kText + i, i < s.size() ? static_cast<u8>(s[i]) : 0);
+            (void)mem_.write_u16(kWide + 2 * i, i < s.size() ? static_cast<u8>(s[i]) : 0);
+        }
+        for (bool wide : {false, true}) {
+            for (u32 i = 0; i < 64; ++i) (void)mem_.write_u8(kOut + i, 0xCC);
+            (void)mem_.write_u32(kLenAt, buflen);
+            (void)call("WSASetLastError", {0x1234});
+            const i32 rc = static_cast<i32>(call(wide ? "WSAStringToAddressW" : "WSAStringToAddressA",
+                                                 {wide ? kWide : kText, static_cast<u64>(af), 0, kOut, kLenAt}));
+            const u32 len = mem_.read_u32(kLenAt).value_or(0);
+            char line[512];
+            std::snprintf(line, sizeof line, "%c af=%d \"%s\" -> rc=%d err=%u len=%u", wide ? 'W' : 'A', af,
+                          s.c_str(), rc, rc ? wsa_error() : 0u, len);
+            std::string text = line;
+            if (rc == 0) {
+                text += " bytes=";
+                for (u32 i = 0; i < len && i < 28; ++i) {
+                    char b[3];
+                    std::snprintf(b, sizeof b, "%02x", mem_.read_u8(kOut + i).value_or(0));
+                    text += b;
+                }
+            }
+            got.push_back(text);
+        }
+    };
+    got.emplace_back("== before WSAStartup");
+    one("1.2.3.4", 2, 64);
+    one("::1", 23, 64);
+    startup();
+    got.emplace_back("== after WSAStartup");
+    const char* v4[] = {"1.2.3.4", "1.2.3.4:80", "1.2.3.4:0", "1.2.3.4:65535", "1.2.3.4:65536",
+        "1.2.3.4:", "1.2.3.4:x", "0.0.0.0", "255.255.255.255", "256.1.1.1", "1.2.3", "1", "0x7f.1",
+        "010.0.0.1", " 1.2.3.4", "1.2.3.4 ", "", "abc", "::1", "[1.2.3.4]:80", "1.2.3.4.5"};
+    const char* v6[] = {"::", "::1", "fe80::1", "fe80::1%3", "[fe80::1%3]:443", "[::1]:80", "[::1]",
+        "::ffff:1.2.3.4", "1:2:3:4:5:6:7:8", "1:2:3:4:5:6:7:8:9", "[::1]:", "[::1]:x", "[::1]:65536",
+        "::1:80", "1.2.3.4", "", "xyz", "[::1", "fe80::1%x", "FE80::ABCD"};
+    for (const char* s : v4) one(s, 2, 64);
+    for (const char* s : v6) one(s, 23, 64);
+    one("1.2.3.4", 2, 15);
+    one("1.2.3.4", 2, 16);
+    one("::1", 23, 27);
+    one("::1", 23, 28);
+    one("1.2.3.4", 0, 64);
+    one("::1", 0, 64);
+    one("1.2.3.4", 99, 64);
+    char line[128];
+    (void)mem_.write_u32(kLenAt, 64);
+    (void)call("WSASetLastError", {0x1234});
+    i32 rc = static_cast<i32>(call("WSAStringToAddressA", {0, 2, 0, kOut, kLenAt}));
+    std::snprintf(line, sizeof line, "A NULL string -> rc=%d err=%u", rc, rc ? wsa_error() : 0u);
+    got.emplace_back(line);
+    (void)call("WSASetLastError", {0x1234});
+    rc = static_cast<i32>(call("WSAStringToAddressA", {kText, 2, 0, kOut, 0}));
+    std::snprintf(line, sizeof line, "A NULL len -> rc=%d err=%u", rc, rc ? wsa_error() : 0u);
+    got.emplace_back(line);
+    (void)call("WSASetLastError", {0x1234});
+    (void)mem_.write_u32(kLenAt, 64);
+    rc = static_cast<i32>(call("WSAStringToAddressA", {kText, 2, 0, 0, kLenAt}));
+    std::snprintf(line, sizeof line, "A NULL addr -> rc=%d err=%u len=%u", rc, rc ? wsa_error() : 0u,
+                  mem_.read_u32(kLenAt).value_or(0));
+    got.emplace_back(line);
+
+    const std::string path = std::string(VITREO_ORACLE_PROBE_DIR) +
+                             (is64() ? "/ws2_string_to_address_probe.expected"
+                                     : "/ws2_string_to_address_probe.x86.expected");
+    std::ifstream in(path);
+    ASSERT_TRUE(in.good()) << path;
+    std::vector<std::string> want;
+    for (std::string l; std::getline(in, l);) want.push_back(l);
+    ASSERT_EQ(got.size(), want.size());
+    for (usize i = 0; i < want.size(); ++i) EXPECT_EQ(got[i], want[i]) << "row " << i;
+}

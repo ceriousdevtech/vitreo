@@ -5,7 +5,7 @@
 ///        AVX2 reference loops (written here, standing in for vcruntime's own
 ///        vector paths) against the host body behind the stub, through the
 ///        JIT run loop, x86 and x64. Gives each function's crossover by the
-///        program rule and checks the WS1 gate.
+///        program rule and checks the gate.
 ///
 /// The timing tests run only with VITREO_WS1_BENCH=1 (otherwise skipped), on
 /// an otherwise idle machine. `VcrtBenchFixtures` always runs: it proves the
@@ -21,7 +21,7 @@
 #include "runtime/execution/guest_run_loop.hpp"
 #include "winapi/core/host_in_chain.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
 #include "winapi/msvcrt/guest_accel.hpp"
 #include "winapi/msvcrt/memory/crt_memory.hpp"

@@ -2,6 +2,7 @@
 /// @brief Clipboard, WinEvent and shell hooks, registered messages, message filters,
 ///        power-setting notifications and process DPI awareness.
 
+#include <winapi/kernel32/memory/remote_memory.hpp>
 #include "user32_ext_thunk_harness.hpp"
 
 TEST_F(User32ExtThunkTest, ClipboardReadsMovableAllocationAndReleasesOwnership) {
@@ -92,6 +93,57 @@ TEST_F(User32ExtThunkTest, WinEventHookReceivesMatchingWindowEvent) {
     EXPECT_EQ(called_args[2], 0x2345u);
     EXPECT_EQ(called_args[3], 0u); // OBJID_WINDOW
     EXPECT_EQ(called_args[4], 0u); // CHILDID_SELF
+}
+
+// Learn SetWinEventHook: idProcess 0 receives the events of every process on
+// the desktop. One that another process raised is taken by the same filters
+// and always runs out of context, on the registering thread's message loop.
+TEST_F(User32ExtThunkTest, WinEventHookReceivesEventsOfOtherProcesses) {
+    cpu_.mode = cpu::CpuMode::Long;
+    Marshaler marshaler(memory_);
+    marshaler.attach_cpu(cpu_);
+    std::vector<std::vector<u64>> calls;
+    mgr_->set_guest_call([&](GuestAddr, const u64* args, usize count, bool) {
+        calls.emplace_back(args, args + count);
+        return 0u;
+    });
+    const auto hook = [&](u32 low, u32 high, u32 process, u32 thread, u32 flags) {
+        cpu_.gpr.rcx = low;
+        cpu_.gpr.rdx = high;
+        cpu_.gpr.r8 = 0x10000u;  // hmodWinEventProc, needed for INCONTEXT
+        cpu_.gpr.r9 = 0x12345678u;
+        set_fastcall_arg4_6(process, thread, flags);
+        find_export("SetWinEventHook").handler(marshaler);
+        return cpu_.gpr.rax;
+    };
+    constexpr u32 kPeerProcess = 0x7770u, kPeerThread = 0x7774u;
+    constexpr u32 kSkipOwnProcess = 2u, kInContext = 4u;
+    const u64 all = hook(0x800B, 0x800B, 0, 0, kSkipOwnProcess);
+    const u64 in_context = hook(0x800B, 0x800B, 0, 0, kInContext);
+    const u64 same = hook(0x800B, 0x800B, kPeerProcess, kPeerThread, 0);
+    ASSERT_NE(all, 0u);
+    ASSERT_NE(in_context, 0u);
+    ASSERT_NE(same, 0u);
+    ASSERT_NE(hook(0x800B, 0x800B, 0, kPeerThread + 4, 0), 0u);  // another thread
+    ASSERT_NE(hook(0x0003, 0x0003, 0, 0, 0), 0u);                // another event
+
+    mgr_->receive_peer_win_event(
+        {0x800Bu, 0x1652d, 0, 0, kPeerProcess, kPeerThread, 0x1234u});
+    EXPECT_TRUE(calls.empty());
+    mgr_->drain_pending_win_events(ThreadManager::get_current_thread_id_static());
+    std::vector<u64> hooks;
+    for (const auto& args : calls) {
+        ASSERT_EQ(args.size(), 7u);
+        hooks.push_back(args[0]);
+        EXPECT_EQ(args[1], 0x800Bu);
+        EXPECT_EQ(args[2], 0x1652du);
+        EXPECT_EQ(args[5], kPeerThread);
+        EXPECT_EQ(args[6], 0x1234u);
+    }
+    std::sort(hooks.begin(), hooks.end());
+    std::vector<u64> expected{all, in_context, same};
+    std::sort(expected.begin(), expected.end());
+    EXPECT_EQ(hooks, expected);
 }
 
 // tools/oracle_probe/winevent_sequence_probe.expected (Windows 11): a move or
@@ -558,4 +610,34 @@ TEST_F(User32ExtThunkTest, ChangeWindowMessageFilterValidatesFlag) {
     entry.handler(m);
     EXPECT_EQ(cpu_.gpr.rax, 0u);
     EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_PARAMETER);
+}
+
+TEST_F(User32ExtThunkTest, WinHelpQuitSucceedsAndOtherCommandsFailWithoutHelpEngine) {
+    // tools/oracle_probe/last_error_on_success_user_probe (x86 and x64):
+    // WinHelpW(NULL, "x.hlp", HELP_QUIT, 0) returns TRUE. No Windows Help
+    // engine exists, so any other command fails.
+    constexpr u32 kHelpQuit = 0x0002, kHelpContents = 0x0003;
+    cpu_.mode = cpu::CpuMode::Long;
+    Marshaler m(memory_);
+    m.attach_cpu(cpu_);
+    ASSERT_TRUE(m.write_wide_string(BUF_ADDR, "x.hlp").is_ok());
+    ASSERT_TRUE(m.write_ansi_string(BUF_ADDR + 0x100, "x.hlp").is_ok());
+    for (const auto& [name, file] : {std::pair{"WinHelpW", BUF_ADDR},
+                                     std::pair{"WinHelpA", BUF_ADDR + 0x100}}) {
+        const auto entry = find_export(name);
+        ASSERT_TRUE(static_cast<bool>(entry.handler)) << name;
+        EXPECT_EQ(entry.stdcall_bytes, 16u) << name;
+        cpu_.gpr.rcx = 0;
+        cpu_.gpr.rdx = file;
+        cpu_.gpr.r8 = kHelpQuit;
+        cpu_.gpr.r9 = 0;
+        entry.handler(m);
+        EXPECT_EQ(cpu_.gpr.rax, 1u) << name;
+
+        cpu_.gpr.r8 = kHelpContents;
+        set_last_error(0xDEAD);
+        entry.handler(m);
+        EXPECT_EQ(cpu_.gpr.rax, 0u) << name;
+        EXPECT_EQ(get_last_error(), error_codes::ERROR_CALL_NOT_IMPLEMENTED) << name;
+    }
 }

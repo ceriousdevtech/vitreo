@@ -1,0 +1,73 @@
+defaults min=0 max=100 pos=0 page=20 line=1 numtics=2 selstart=0 selend=0 buddy=00000000
+setpos500 -> 100
+setpos-5 -> 0
+range10_50 pos=50 min=10 max=50
+min40_max30 pos=40 min=40 max=30
+ret setpagesize=20 setlinesize=1
+ret setpagesize2=7 setlinesize2=3
+ret settic=1 settic_out=0 numtics=2 tic0=-1 ticpos0=-1
+ticfreq10 numtics=2
+cleartics numtics=2
+setsel start=40 end=0
+selstart80 start=40 end=0
+clearsel start=-1 end=-1
+setthumblength_nofixed ret=0 len=19
+tooltips=00000000 unicode=1 dlgcode=0x1
+h60x18_noticks_p0 client=60x18 channel=6,6,53,10 thumb=6,2,14,16 len=14
+h60x18_noticks_p50 client=60x18 channel=6,6,53,10 thumb=26,2,34,16 len=14
+h60x18_noticks_p100 client=60x18 channel=6,6,53,10 thumb=45,2,53,16 len=14
+h200x30_p0 client=200x30 channel=8,8,192,12 thumb=8,2,19,21 len=19
+h200x30_p50 client=200x30 channel=8,8,192,12 thumb=95,2,106,21 len=19
+h200x30_p100 client=200x30 channel=8,8,192,12 thumb=181,2,192,21 len=19
+h200x30_noticks_p0 client=200x30 channel=8,8,192,12 thumb=8,2,19,21 len=19
+h200x30_noticks_p50 client=200x30 channel=8,8,192,12 thumb=95,2,106,21 len=19
+h200x30_noticks_p100 client=200x30 channel=8,8,192,12 thumb=181,2,192,21 len=19
+h200x45_both_p0 client=200x45 channel=8,19,192,23 thumb=8,10,19,32 len=22
+h200x45_both_p50 client=200x45 channel=8,19,192,23 thumb=95,10,106,32 len=22
+h200x45_both_p100 client=200x45 channel=8,19,192,23 thumb=181,10,192,32 len=22
+h200x30_top_p0 client=200x30 channel=8,18,192,22 thumb=8,10,19,29 len=19
+h200x30_top_p50 client=200x30 channel=8,18,192,22 thumb=95,10,106,29 len=19
+h200x30_top_p100 client=200x30 channel=8,18,192,22 thumb=181,10,192,29 len=19
+h200x30_selrange_p0 client=200x30 channel=8,4,192,16 thumb=8,2,19,21 len=19
+h200x30_selrange_p50 client=200x30 channel=8,4,192,16 thumb=95,2,106,21 len=19
+h200x30_selrange_p100 client=200x30 channel=8,4,192,16 thumb=181,2,192,21 len=19
+h200x30_nothumb_p0 client=200x30 channel=8,8,192,12 thumb=8,2,19,21 len=19
+h200x30_nothumb_p50 client=200x30 channel=8,8,192,12 thumb=95,2,106,21 len=19
+h200x30_nothumb_p100 client=200x30 channel=8,8,192,12 thumb=181,2,192,21 len=19
+h100x10_p0 client=100x10 channel=8,8,92,12 thumb=8,2,19,21 len=19
+h100x10_p50 client=100x10 channel=8,8,92,12 thumb=45,2,56,21 len=19
+h100x10_p100 client=100x10 channel=8,8,92,12 thumb=81,2,92,21 len=19
+v30x200_p0 client=30x200 channel=8,8,192,12 thumb=2,8,21,19 len=19
+v30x200_p50 client=30x200 channel=8,8,192,12 thumb=2,95,21,106 len=19
+v30x200_p100 client=30x200 channel=8,8,192,12 thumb=2,181,21,192 len=19
+v30x200_left_p0 client=30x200 channel=8,18,192,22 thumb=10,8,29,19 len=19
+v30x200_left_p50 client=30x200 channel=8,18,192,22 thumb=10,95,29,106 len=19
+v30x200_left_p100 client=30x200 channel=8,18,192,22 thumb=10,181,29,192 len=19
+v45x200_both_p0 client=45x200 channel=8,19,192,23 thumb=10,8,32,19 len=22
+v45x200_both_p50 client=45x200 channel=8,19,192,23 thumb=10,95,32,106 len=22
+v45x200_both_p100 client=45x200 channel=8,19,192,23 thumb=10,181,32,192 len=22
+h200x30_reversed_p0 client=200x30 channel=8,8,192,12 thumb=8,2,19,21 len=19
+h200x30_reversed_p50 client=200x30 channel=8,8,192,12 thumb=95,2,106,21 len=19
+h200x30_reversed_p100 client=200x30 channel=8,8,192,12 thumb=181,2,192,21 len=19
+fixed30_h200x40 client=200x40 channel=10,14,190,18 thumb=10,2,25,32 len=30
+h200x30_r10_p0 client=200x30 channel=8,8,192,12 thumb=8,2,19,21 len=19
+h200x30_r10_p5 client=200x30 channel=8,8,192,12 thumb=95,2,106,21 len=19
+h200x30_r10_p10 client=200x30 channel=8,8,192,12 thumb=181,2,192,21 len=19
+r10_freq5 numtics=2 ticpos0=-1
+key_right pos=51 log=TRBN(51,1),CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=10),H(1,0),H(8,0)
+key_left pos=49 log=TRBN(49,0),CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=10),H(0,0),H(8,0)
+key_up pos=49 log=TRBN(49,0),CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=10),H(0,0),H(8,0)
+key_down pos=51 log=TRBN(51,1),CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=10),H(1,0),H(8,0)
+key_prior pos=30 log=TRBN(30,2),CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=10),H(2,0),H(8,0)
+key_next pos=70 log=TRBN(70,3),CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=10),H(3,0),H(8,0)
+key_home pos=0 log=TRBN(0,6),CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=10),H(6,0),H(8,0)
+key_end pos=100 log=TRBN(100,7),CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=10),H(7,0),H(8,0)
+click_right pos=50 log=CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=10)
+click_left pos=30 log=TRBN(30,2),CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=10),H(2,0),H(8,0),CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=10),CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=10),N(-16)
+drag pos=100 log=TRBN(73,5),CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=10),H(5,73),TRBN(100,5),CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=10),H(5,100),H(4,100),H(8,0),CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=10),CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=10),N(-16)
+customdraw items=0 style=0x10 log=CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=0)
+customdraw items=0 style=0x0 log=CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=0)
+customdraw items=0 style=0x20 log=CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=0)
+customdraw items=1 style=0x10 log=CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=0),CD(2,0,0.0.0.0,st=0)
+customdraw items=1 style=0x0 log=CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=0),CD(2,0,0.0.0.0,st=0)
+customdraw items=1 style=0x20 log=CTLCOLORSTATIC,CD(1,0,0.0.0.0,st=0),CD(2,0,0.0.0.0,st=0)

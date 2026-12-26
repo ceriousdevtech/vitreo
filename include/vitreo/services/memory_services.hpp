@@ -10,12 +10,15 @@ namespace vitreo {
 class GuestMemory;
 } // namespace vitreo
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 class VirtualMemoryManager;
 class HeapManager;
+} // namespace vitreo::winapi::ntdll
+
+namespace vitreo::winapi::inline kernel32 {
 class GlobalLocalManager;
 class HeapExtended;
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32
 
 namespace vitreo {
 

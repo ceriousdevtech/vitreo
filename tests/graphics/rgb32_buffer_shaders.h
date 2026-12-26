@@ -2,8 +2,8 @@
 //
 // fxc 10.1 (Windows SDK 10.0.26100) output, compiled on Windows from
 // tools/oracle_probe/d3d11_a03_rgb32_buffer.hlsl: shaders that load a
-// four-component typed buffer, for the R32G32B32 typed-buffer view tests
-// (area 03 W17). The compute shader is the one
+// four-component typed buffer, for the R32G32B32 typed-buffer view
+// tests. The compute shader is the one
 // tools/oracle_probe/d3d11_a03_rgb32_buffer_probe.c embeds.
 
 #pragma once

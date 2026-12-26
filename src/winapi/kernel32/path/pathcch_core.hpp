@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 /// @file pathcch_core.hpp
 /// @brief Pure UTF-16 path algebra behind the KernelBase `PathCch*` family.
 ///
@@ -40,7 +42,7 @@
 /// Separator handling: the PathCch family treats only `\` as a separator.
 /// Learn states outright that canonicalization "does not convert forward
 /// slashes (/) into back slashes (\)", so `/` is an ordinary name character
-/// here — unlike the shlwapi `Path*` functions.
+/// here -- unlike the shlwapi `Path*` functions.
 
 #include <vitreo/common.hpp>
 
@@ -96,18 +98,18 @@ constexpr char16_t kSep = u'\\';
     return (c >= u'A' && c <= u'Z') || (c >= u'a' && c <= u'z');
 }
 
-/// "X:" — a drive specification, with or without a following separator.
+/// "X:" -- a drive specification, with or without a following separator.
 [[nodiscard]] inline bool has_drive_spec(PathView p) noexcept {
     return p.size() >= 2 && is_drive_letter(p[0]) && p[1] == u':';
 }
 
-/// "\\?\" — the extended-length (DOS device) prefix.
+/// "\\?\" -- the extended-length (DOS device) prefix.
 [[nodiscard]] inline bool has_extended_prefix(PathView p) noexcept {
     return p.size() >= 4 && p[0] == kSep && p[1] == kSep && p[2] == u'?' &&
            p[3] == kSep;
 }
 
-/// "\\?\UNC\" — the extended-length UNC prefix. "UNC" is matched
+/// "\\?\UNC\" -- the extended-length UNC prefix. "UNC" is matched
 /// case-insensitively, as Windows does for the device namespace.
 [[nodiscard]] inline bool has_extended_unc_prefix(PathView p) noexcept {
     if (!has_extended_prefix(p) || p.size() < 8) return false;
@@ -135,7 +137,7 @@ namespace detail {
 
 /// End of a UNC root measured from the first character of the server name,
 /// *including* the separator that follows the share (so it addresses the first
-/// character of the remainder — what PathCchSkipRoot reports).
+/// character of the remainder -- what PathCchSkipRoot reports).
 [[nodiscard]] inline usize unc_root_end(PathView path, usize start) noexcept {
     const usize server_sep = path.find(kSep, start);
     if (server_sep == PathView::npos) return path.size();
@@ -144,7 +146,7 @@ namespace detail {
     return share_sep + 1;
 }
 
-/// End of a UNC root *excluding* the separator that follows the share — the
+/// End of a UNC root *excluding* the separator that follows the share -- the
 /// form PathCchStripToRoot leaves behind ("\\server\share", no trailing "\").
 [[nodiscard]] inline usize unc_root_trim(PathView path, usize start) noexcept {
     const usize server_sep = path.find(kSep, start);
@@ -283,6 +285,9 @@ namespace detail {
     if ((force_enable || force_disable) && (flags & kAllowLongPaths) == 0) {
         return kEInvalidArg;
     }
+    // PATHCCH_ENSURE_IS_EXTENDED_LENGTH_PATH with PATHCCH_ALLOW_LONG_PATHS is
+    // E_INVALIDARG (path_alloc_probe "canon extended", flags 0x11).
+    if ((flags & kEnsureIsExtendedLengthPath) && (flags & kAllowLongPaths)) return kEInvalidArg;
     return kSOk;
 }
 
@@ -396,7 +401,12 @@ namespace detail {
     if ((flags & kEnsureTrailingSlash) && result.back() != kSep) {
         result.push_back(kSep);
     }
-    if (flags & kEnsureIsExtendedLengthPath) {
+    // PATHCCH_ALLOW_LONG_PATHS: a result longer than MAX_PATH takes the
+    // extended-length form (Learn PathCchCanonicalizeEx; path_alloc_probe
+    // "canon 303 chars long" -> "\\?\C:\aaa...").
+    const bool long_form = (flags & kAllowLongPaths) != 0 && cch_out > kMaxPath &&
+                           result.size() + 1 > kMaxPath && (has_drive_spec(result) || has_plain_unc_prefix(result));
+    if ((flags & kEnsureIsExtendedLengthPath) || long_form) {
         if (!has_extended_prefix(result)) {
             if (has_plain_unc_prefix(result)) {
                 result = PathString(u"\\\\?\\UNC\\") + result.substr(2);
@@ -690,8 +700,8 @@ namespace detail {
     return kSOk;
 }
 
-/// PathCchStripPrefix. Removes "\\?\" — and rewrites "\\?\UNC\" back to "\\"
-/// — only when the remainder is itself a valid Win32 path, so the result is
+/// PathCchStripPrefix. Removes "\\?\" -- and rewrites "\\?\UNC\" back to "\\"
+/// -- only when the remainder is itself a valid Win32 path, so the result is
 /// never a path shape the caller cannot use. S_FALSE when nothing was removed.
 [[nodiscard]] inline u32 strip_prefix(PathString& path, usize cch) {
     if (!detail::cch_in_range(cch)) return kEInvalidArg;
@@ -707,6 +717,47 @@ namespace detail {
         return kSOk;
     }
     return kSFalse;
+}
+
+/// PathAllocCanonicalize / PathAllocCombine (Learn pathcch.h; measured,
+/// tools/oracle_probe/path_alloc_probe.c, x86 = x64): the result of
+/// PathCchCanonicalizeEx / PathCchCombineEx with a PATHCCH_MAX_CCH buffer,
+/// in a LocalAlloc buffer the caller frees with LocalFree.
+///  * Flag bits outside the documented set are ignored (0x80: S_OK);
+///  * PathAllocCombine with both paths NULL is E_INVALIDARG; one NULL is the
+///    other path;
+///  * the buffer holds max(result + 1, inputs + room) characters, room being
+///    1 for one path and 2 for two, plus 6 with PATHCCH_ALLOW_LONG_PATHS
+///    ("\\?\UNC\" for "\\") and 1 with PATHCCH_ENSURE_TRAILING_SLASH
+///    (LocalSize rows).
+struct AllocResult {
+    u32 hr = kEInvalidArg;
+    PathString text;
+    usize buffer_cch = 0;
+};
+
+[[nodiscard]] inline usize alloc_room(u32 flags) noexcept {
+    return ((flags & kAllowLongPaths) != 0 ? 6u : 0u) + ((flags & kEnsureTrailingSlash) != 0 ? 1u : 0u);
+}
+
+[[nodiscard]] inline AllocResult alloc_canonicalize(const PathString& in, u32 flags) {
+    AllocResult r;
+    flags &= kAllOptions;
+    r.hr = canonicalize(r.text, kPathCchMaxCch, &in, flags);
+    if (r.hr == kSOk) r.buffer_cch = std::max(r.text.size() + 1, in.size() + 1 + alloc_room(flags));
+    return r;
+}
+
+[[nodiscard]] inline AllocResult alloc_combine(const PathString* in, const PathString* more, u32 flags) {
+    AllocResult r;
+    if (in == nullptr && more == nullptr) return r;
+    flags &= kAllOptions;
+    r.hr = combine(r.text, kPathCchMaxCch, in, more, flags);
+    if (r.hr == kSOk) {
+        const usize inputs = (in ? in->size() : 0) + (more ? more->size() : 0) + (in && more ? 2u : 1u);
+        r.buffer_cch = std::max(r.text.size() + 1, inputs + alloc_room(flags));
+    }
+    return r;
 }
 
 } // namespace vitreo::winapi::pathcch

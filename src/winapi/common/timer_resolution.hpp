@@ -14,6 +14,7 @@
 /// the wait paths in kernel32 need to know how precise the guest expects
 /// timing to be, and should not have to link against winmm to find out.
 
+#include <chrono>
 #include <vitreo/common.hpp>
 
 namespace vitreo::winapi {
@@ -41,6 +42,12 @@ constexpr u32 TIMER_PERIOD_DEFAULT = 16;
 /// True while any caller holds a request finer than the default. Wait paths
 /// use this to decide whether tight timing is worth spending CPU on.
 [[nodiscard]] bool timer_resolution_is_high() noexcept;
+
+/// Suspend the calling thread until @p deadline, never less (Learn, Sleep),
+/// and about 0.1 ms more at any timer resolution (suspend_until,
+/// timed_condition.hpp). Never polls: threads that wait for each other in
+/// Sleep(1) need the cores.
+void sleep_until_deadline(std::chrono::steady_clock::time_point deadline);
 
 /// Drop every outstanding request. For test isolation only.
 void timer_resolution_reset_for_testing() noexcept;

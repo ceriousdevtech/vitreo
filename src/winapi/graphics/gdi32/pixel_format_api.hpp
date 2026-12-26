@@ -1,4 +1,6 @@
 #pragma once
+
+#include "winapi/fwd.hpp"
 /// @file pixel_format_api.hpp
 /// @brief The pixel-format calls shared by gdi32 and opengl32.
 ///
@@ -10,14 +12,13 @@
 /// seen by the other (wglpf-cross-*). Both entry points run these functions.
 /// Arguments are read from the marshaler in the Win32 order.
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 class GdiManager;
-class Marshaler;
 
 void pixel_format_choose(GdiManager& gdi, Marshaler& m);    // (hdc, ppfd)
 void pixel_format_describe(GdiManager& gdi, Marshaler& m);  // (hdc, index, nBytes, ppfd)
 void pixel_format_get(GdiManager& gdi, Marshaler& m);       // (hdc)
 void pixel_format_set(GdiManager& gdi, Marshaler& m);       // (hdc, index, ppfd)
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::gdi32

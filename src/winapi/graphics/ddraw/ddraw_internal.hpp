@@ -10,6 +10,8 @@
 
 #include <array>
 #include <cstring>
+#include <vitreo/com_iids.hpp>
+#include <vitreo/guid.hpp>
 
 namespace vitreo::winapi::ddraw_internal {
 
@@ -133,7 +135,7 @@ inline constexpr std::array<MethodSlot, IDIRECT3D7_SLOTS> METHOD_SLOTS_D3D7 = {{
 }};
 
 /// IDirect3DDevice7. The slot order is d3d.h's DECLARE_INTERFACE_ block and
-/// must not be reordered to match documentation groupings — a wrong index
+/// must not be reordered to match documentation groupings -- a wrong index
 /// silently dispatches a different method with a different stack frame.
 /// stdcall byte counts are `this` plus each argument, all 4 bytes on x86.
 inline constexpr u32 IDIRECT3DDEVICE7_SLOTS = 49;
@@ -205,15 +207,8 @@ inline constexpr std::array<MethodSlot, IDIRECTDRAWCLIPPER_SLOTS> METHOD_SLOTS_C
     {"Vitreo_DDClipper_SetHWnd", 12},
 }};
 
-struct Guid {
-    u32 data1;
-    u16 data2;
-    u16 data3;
-    u8 data4[8];
-};
+using Guid = vitreo::Guid;
 
-inline constexpr Guid IID_IUNKNOWN{
-    0, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
 inline constexpr Guid IID_IDIRECTDRAW{
     0x6C14DB80u, 0xA733, 0x11CE, {0xA5, 0x21, 0, 0x20, 0xAF, 0x0B, 0xE5, 0x60}};
 inline constexpr Guid IID_IDIRECTDRAWSURFACE{

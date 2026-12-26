@@ -59,10 +59,14 @@ struct SignedData {
     std::vector<u8> content;             // eContent element TLV (inside [0])
     std::vector<u8> content_value;       // its contents octets (what is digested)
     std::vector<Certificate> certificates;
+    std::vector<std::vector<u8>> crls;   // crls [1]: each CertificateList TLV
     std::vector<SignerInfo> signers;
 };
 
-[[nodiscard]] Result<SignedData, ParseError> parse_signed_data(std::span<const u8> content_info);
+/// `require_signer` false accepts a SignedData with no SignerInfo (a
+/// degenerate, certificates-only message), as CryptMsgUpdate does.
+[[nodiscard]] Result<SignedData, ParseError> parse_signed_data(std::span<const u8> content_info,
+                                                              bool require_signer = true);
 
 /// A bare SignerInfo TLV (the PKCS#9 countersignature attribute value).
 [[nodiscard]] Result<SignerInfo, ParseError> parse_signer_info(std::span<const u8> der);

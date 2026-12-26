@@ -5,10 +5,9 @@
 
 #include <vitreo/common.hpp>
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class SysInfoManager;
+namespace vitreo::winapi::inline powrprof {
 
 /// Build the POWRPROF export table.
 ///
@@ -16,4 +15,4 @@ class SysInfoManager;
 /// processor count so ProcessorInformation agrees with GetSystemInfo.
 DllExports create_powrprof_thunks(const SysInfoManager& sysinfo);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::powrprof

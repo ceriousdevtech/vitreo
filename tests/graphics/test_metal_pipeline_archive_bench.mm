@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 //
-// WS4 upper-bound probe: does a persistent MTLBinaryArchive beat the pipeline
+// Upper-bound probe: does a persistent MTLBinaryArchive beat the pipeline
 // cache Metal already keeps for every app?
 //
 // Contract (MTLBinaryArchive.h, MTLDevice.h, macOS 26.3 SDK): Metal "maintains
@@ -380,7 +380,7 @@ TEST(MetalPipelineArchiveBench, DISABLED_UpperBound) {
 
     const char* names[] = {"", "cold", "warm-system", "record", "warm-archive",
                            "record (fresh bundle)", "archive, system cold"};
-    std::printf("WS4 upper bound, %d pipelines/process, median of %d (ms, lib+pso+load):\n",
+    std::printf("upper bound, %d pipelines/process, median of %d (ms, lib+pso+load):\n",
                 2 * kCorpusPairs, kReps);
     for (int i = 1; i <= 6; ++i) std::printf("  arm %d %-22s %10.2f\n", i, names[i], median(arm[i]));
     std::printf("  record add %.2f, serialize %.2f\n", median(add_ms), median(ser_ms));

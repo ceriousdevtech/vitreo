@@ -1,13 +1,14 @@
 /// @file esent.cpp
-/// @brief Honest ESENT.dll JET_API surface: instance lifecycle without a fake engine.
+/// @brief ESENT.dll JET_API surface: instance lifecycle without a fake engine.
 
 #include "esent.hpp"
 
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <memory>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline esent {
 namespace {
 
 void set_jet_err(Marshaler& m, i32 err) {
@@ -153,13 +154,9 @@ std::optional<u64> EsentManager::global_int_param(u32 paramid) const {
     return it->second;
 }
 
-DllExports create_esent_thunks(EsentManager& manager) {
-    DllExports exports;
-    auto* mgr = &manager;
+namespace {
 
-    exports.entries.push_back(
-        {"JetCreateInstanceW", 0,
-         [mgr](Marshaler& m) {
+void esent_JetCreateInstanceW(Marshaler& m, EsentManager& mgr) {
              const GuestAddr pinstance = m.arg_ptr(0);
              if (pinstance == 0) {
                  set_jet_err(m, jet_err::InvalidParameter);
@@ -167,22 +164,19 @@ DllExports create_esent_thunks(EsentManager& manager) {
              }
              const auto name = read_optional_wide(m, m.arg_ptr(1));
              u64 handle = 0;
-             const i32 err = mgr->create_instance(
+             const i32 err = mgr.create_instance(
                  &handle, name.value_or(std::string{}));
              if (err == jet_err::Success) {
                  if (m.write_ptr(pinstance, handle).is_err()) {
-                     (void)mgr->term(handle);
+                     (void)mgr.term(handle);
                      set_jet_err(m, jet_err::InvalidParameter);
                      return;
                  }
              }
              set_jet_err(m, err);
-         },
-         8});
+}
 
-    exports.entries.push_back(
-        {"JetSetSystemParameterW", 0,
-         [mgr](Marshaler& m) {
+void esent_JetSetSystemParameterW(Marshaler& m, EsentManager& mgr) {
              const GuestAddr pinstance = m.arg_ptr(0);
              const u64 sesid = m.arg(1);
              const u32 paramid = static_cast<u32>(m.arg(2));
@@ -198,14 +192,11 @@ DllExports create_esent_thunks(EsentManager& manager) {
                  if (handle.value() != 0) instance = handle.value();
              }
              set_jet_err(
-                 m, mgr->set_system_parameter(
+                 m, mgr.set_system_parameter(
                         instance, sesid, paramid, lparam, std::move(sz)));
-         },
-         20});
+}
 
-    exports.entries.push_back(
-        {"JetInit", 0,
-         [mgr](Marshaler& m) {
+void esent_JetInit(Marshaler& m, EsentManager& mgr) {
              const GuestAddr pinstance = m.arg_ptr(0);
              std::optional<u64> instance;
              if (pinstance != 0) {
@@ -216,45 +207,47 @@ DllExports create_esent_thunks(EsentManager& manager) {
                  }
                  if (handle.value() != 0) instance = handle.value();
              }
-             set_jet_err(m, mgr->init(instance));
-         },
-         4});
+             set_jet_err(m, mgr.init(instance));
+}
 
-    exports.entries.push_back(
-        {"JetTerm", 0,
-         [mgr](Marshaler& m) { set_jet_err(m, mgr->term(m.arg(0))); }, 4});
+void esent_JetTerm(Marshaler& m, EsentManager& mgr) { set_jet_err(m, mgr.term(m.arg(0))); }
 
-    exports.entries.push_back(
-        {"JetBeginSessionW", 0,
-         [mgr](Marshaler& m) {
+void esent_JetBeginSessionW(Marshaler& m, EsentManager& mgr) {
              const u64 instance = m.arg(0);
              const GuestAddr psesid = m.arg_ptr(1);
              if (psesid == 0) {
                  set_jet_err(m, jet_err::InvalidParameter);
                  return;
              }
-             set_jet_err(m, mgr->begin_session(instance));
-         },
-         16});
+             set_jet_err(m, mgr.begin_session(instance));
+}
 
-    auto session_fail = [mgr](Marshaler& m) {
-        set_jet_err(m, mgr->session_api(m.arg(0)));
-    };
+// Shared by the session APIs (was the session_fail lambda).
+void esent_session_fail(Marshaler& m, EsentManager& mgr) {
+        set_jet_err(m, mgr.session_api(m.arg(0)));
+}
 
-    exports.entries.push_back(
-        {"JetAttachDatabase2W", 0, session_fail, 16});
-    exports.entries.push_back(
-        {"JetOpenDatabaseW", 0, session_fail, 20});
-    exports.entries.push_back(
-        {"JetOpenTableW", 0, session_fail, 28});
-    exports.entries.push_back(
-        {"JetGetTableColumnInfoW", 0, session_fail, 24});
-    exports.entries.push_back(
-        {"JetRetrieveColumn", 0, session_fail, 32});
-    exports.entries.push_back(
-        {"JetMove", 0, session_fail, 16});
-    exports.entries.push_back(
-        {"JetCloseTable", 0, session_fail, 8});
+// Every esent export, in registration order (thunk addresses follow it).
+constexpr ExportRow<EsentManager> kEsentExports[] = {
+    row<EsentManager, esent_JetCreateInstanceW>("JetCreateInstanceW", 0, 8),
+    row<EsentManager, esent_JetSetSystemParameterW>("JetSetSystemParameterW", 0, 20),
+    row<EsentManager, esent_JetInit>("JetInit", 0, 4),
+    row<EsentManager, esent_JetTerm>("JetTerm", 0, 4),
+    row<EsentManager, esent_JetBeginSessionW>("JetBeginSessionW", 0, 16),
+    row<EsentManager, esent_session_fail>("JetAttachDatabase2W", 0, 16),
+    row<EsentManager, esent_session_fail>("JetOpenDatabaseW", 0, 20),
+    row<EsentManager, esent_session_fail>("JetOpenTableW", 0, 28),
+    row<EsentManager, esent_session_fail>("JetGetTableColumnInfoW", 0, 24),
+    row<EsentManager, esent_session_fail>("JetRetrieveColumn", 0, 32),
+    row<EsentManager, esent_session_fail>("JetMove", 0, 16),
+    row<EsentManager, esent_session_fail>("JetCloseTable", 0, 8),
+};
+
+}  // namespace
+
+DllExports create_esent_thunks(EsentManager& manager) {
+    DllExports exports;
+    append_rows(exports, kEsentExports, manager);
     return exports;
 }
 
@@ -263,4 +256,4 @@ DllExports create_esent_thunks() {
     return create_esent_thunks(*manager);
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::esent

@@ -4,21 +4,23 @@
 /// @brief advapi32 registry API thunks (WIN32-060)
 
 #include <vitreo/common.hpp>
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 #include "winapi/core/thunk_registry.hpp"
 #include "capsule/registry/registry.hpp"
 
 #include <condition_variable>
 #include <memory>
+#include <functional>
 #include <mutex>
+#include <unordered_map>
 #include <optional>
 #include <string>
 #include <vector>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
 
-class SyncManager;
-class EnvironmentManager;
+class RegistryKeySecurity;
 
 // =============================================================================
 // Win32 Error Codes (registry-related)
@@ -58,7 +60,7 @@ constexpr u32 REG_OPENED_EXISTING_KEY = 2;
 // RegistryThunks
 // =============================================================================
 
-/// Registry thunk manager — bridges Win32 API calls to capsule Registry.
+/// Registry thunk manager -- bridges Win32 API calls to capsule Registry.
 ///
 /// Each method corresponds to one Win32 registry function and returns a
 /// Win32 error code (ERROR_SUCCESS on success).
@@ -88,13 +90,17 @@ public:
                           u32 sam_desired, u64* result_handle);
 
     /// RegCreateKeyEx core. `sam_desired` carries the KEY_WOW64_* view.
+    /// `creator_sd` is lpSecurityAttributes->lpSecurityDescriptor as a
+    /// self-relative descriptor (null/empty: none); a key it creates stores it.
     u32 reg_create_key_ex_w(u64 hkey, const std::wstring& subkey,
                             u64* result_handle, u32* disposition,
-                            u32 sam_desired = 0x02000000u /* MAXIMUM_ALLOWED: internal callers get a usable handle */);
+                            u32 sam_desired = 0x02000000u /* MAXIMUM_ALLOWED: internal callers get a usable handle */,
+                            const std::vector<u8>* creator_sd = nullptr);
 
     u32 reg_create_key_ex_a(u64 hkey, const std::string& subkey,
                             u64* result_handle, u32* disposition,
-                            u32 sam_desired = 0x02000000u /* MAXIMUM_ALLOWED: internal callers get a usable handle */);
+                            u32 sam_desired = 0x02000000u /* MAXIMUM_ALLOWED: internal callers get a usable handle */,
+                            const std::vector<u8>* creator_sd = nullptr);
 
     u32 reg_open_key_a(u64 hkey, const std::string& subkey,
                        u64* result_handle);
@@ -133,6 +139,16 @@ public:
     u32 reg_close_key(u64 hkey, bool guest_is_64bit = false);
     u32 reg_rename_key(u64 hkey, const std::wstring& subkey, const std::wstring& new_name);
 
+    /// The registration NtNotifyChangeKey and NtNotifyChangeMultipleKeys
+    /// make on an open key handle (nt_notify_key_probe): STATUS_INVALID_HANDLE
+    /// for an unknown or predefined handle, STATUS_OBJECT_TYPE_MISMATCH for a
+    /// handle that is not a key, STATUS_INVALID_PARAMETER for filter bits
+    /// outside REG_NOTIFY_CHANGE_* (REG_NOTIFY_THREAD_AGNOSTIC included);
+    /// otherwise 0 with @p complete called later. A filter of 0 is accepted
+    /// and never completes but by cleanup.
+    u32 nt_register_key_watch(u64 hkey, bool watch_subtree, u32 filter,
+                              std::function<void(u32 status)> complete);
+
     u32 reg_notify_change_key_value(u64 hkey, bool watch_subtree,
                                     u32 notify_filter, Handle event,
                                     bool asynchronous);
@@ -169,7 +185,7 @@ public:
     u32 reg_delete_tree(u64 hkey, const std::wstring& subkey);
 
     /// Key metadata for RegQueryInfoKey. Despite the name this returns only
-    /// counts and lengths — no strings — so both the ANSI and wide entry
+    /// counts and lengths -- no strings -- so both the ANSI and wide entry
     /// points share it. Lengths are in characters, excluding the terminator,
     /// which is what callers add before allocating.
     u32 reg_query_info_key_a(u64 hkey, u32* num_sub_keys, u32* max_subkey_len,
@@ -194,11 +210,48 @@ public:
     /// descriptor is held against (RegGetKeySecurity / RegSetKeySecurity).
     [[nodiscard]] std::optional<std::wstring> key_path(u64 hkey) const;
 
+    /// The access `hkey` was granted, generic rights mapped through the key
+    /// GENERIC_MAPPING and MAXIMUM_ALLOWED / the predefined roots standing
+    /// for KEY_ALL_ACCESS (advapi32 opens the roots MAXIMUM_ALLOWED); the
+    /// KEY_WOW64_* view bits are not access. nullopt when hkey names no key.
+    /// What RegGetKeySecurity / RegSetKeySecurity and SE_KERNEL_OBJECT
+    /// Get/SetSecurityInfo check (tools/oracle_probe/reg_handle_security_probe.c).
+    [[nodiscard]] std::optional<u32> key_handle_access(u64 hkey) const;
+
+    /// The key security model opens and creates are checked against (set by
+    /// the advapi32 security layer; null: every request is granted).
+    void set_key_security(RegistryKeySecurity* security) noexcept { m_key_security = security; }
+    /// Called with the physical path (root name first, '\'-separated) of
+    /// every key a guest opens, creates or reads through RegGetValue, before
+    /// the registry is consulted: an OS component that is installed on
+    /// demand (winapi/system/ntdll/loader/inbox_netfx.hpp) is installed
+    /// there when a program looks at its keys.
+    void set_open_observer(std::function<void(std::wstring_view)> observer) {
+        m_open_observer = std::move(observer);
+    }
+    [[nodiscard]] capsule::Registry& capsule_registry() noexcept { return m_registry; }
+    [[nodiscard]] RegistryKeySecurity* key_security() const noexcept { return m_key_security; }
+
+    /// The physical path of the key `hkey` names (Registry::physical_path).
+    [[nodiscard]] std::optional<capsule::Registry::KeyPath> physical_key_path(u64 hkey) const {
+        const capsule::RegHandle handle = resolve_hkey(hkey);
+        if (handle == 0) return std::nullopt;
+        return m_registry.physical_path(handle);
+    }
+
+    /// The physical path of `subkey` under the predefined root `root` in
+    /// `view` (for the by-name security functions), without an access check.
+    [[nodiscard]] std::optional<capsule::Registry::KeyPath> physical_key_path(
+        u32 root, const std::wstring& subkey, capsule::RegView view);
+
 private:
     capsule::Registry& m_registry;
     HandleTable&       m_handles;
     SyncManager*       m_sync_manager{nullptr};
     EnvironmentManager* m_environment_manager{nullptr};
+    RegistryKeySecurity* m_key_security{nullptr};
+    std::function<void(std::wstring_view)> m_open_observer;
+    void observe_open(capsule::RegHandle parent, const std::wstring& subkey, capsule::RegView view);
 
     struct SynchronousRegistryWait {
         std::mutex mutex;
@@ -212,9 +265,17 @@ private:
         u32 notify_filter{0};
         Handle event{NULL_HANDLE};
         std::shared_ptr<SynchronousRegistryWait> synchronous_wait;
+        /// NtNotifyChangeKey / NtNotifyChangeMultipleKeys: called once with
+        /// STATUS_NOTIFY_ENUM_DIR on a change or STATUS_NOTIFY_CLEANUP when
+        /// the key handle closes.
+        std::function<void(u32 status)> complete;
     };
     std::mutex m_watch_mutex;
     std::vector<RegistryWatch> m_watches;
+    /// The notify block of a key handle: the filter and WatchTree of the
+    /// first NtNotifyChangeKey on it govern every later request on that
+    /// handle until it closes (nt_notify_key_probe "second watch tree").
+    std::unordered_map<u64, std::pair<u32, bool>> m_nt_notify_blocks;
 
     void notify_registry_change(const std::wstring& changed_key_path,
                                 u32 change_filter, bool name_change);
@@ -254,4 +315,4 @@ private:
 /// Create the advapi32.dll registry DLL export table.
 [[nodiscard]] DllExports create_advapi32_registry_thunks(RegistryThunks& thunks);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::advapi32

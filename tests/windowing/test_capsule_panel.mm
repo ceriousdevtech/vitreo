@@ -1,6 +1,6 @@
-// The Open/Save panel stays inside the capsule's drives (user decision
-// 2026-10-26): items outside are disabled except folders above a drive root,
-// and choosing outside is refused with an error the panel shows as an alert.
+// The Open/Save panel stays inside the capsule's drives: items outside are
+// disabled except folders above a drive root, and choosing outside is refused
+// with an error the panel shows as an alert.
 
 #import <Cocoa/Cocoa.h>
 #include <gtest/gtest.h>

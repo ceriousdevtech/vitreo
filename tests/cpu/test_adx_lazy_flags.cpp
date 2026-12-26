@@ -71,7 +71,7 @@ TEST_F(AdxLazyFlagsTest, AdcxConsumesLazyCarryFromPrecedingAdd) {
     const std::vector<u8> code{0x01, 0xC8, 0x66, 0x0F, 0x38, 0xF6, 0xD3};
 
     auto cpu = fresh();
-    cpu.gpr.set32(0, 0xFFFFFFFFu);  // EAX — ADD carries out
+    cpu.gpr.set32(0, 0xFFFFFFFFu);  // EAX -- ADD carries out
     cpu.gpr.set32(1, 0x00000001u);  // ECX
     cpu.gpr.set32(2, 0x00000010u);  // EDX
     cpu.gpr.set32(3, 0x00000020u);  // EBX
@@ -112,7 +112,7 @@ TEST_F(AdxLazyFlagsTest, AdcxPreservesZfAndSfWhenResultIsZero) {
     EXPECT_EQ(cpu.gpr.get32(2), 0u);
     cpu.materialize_lazy_flags();
     EXPECT_TRUE(cpu.flags.cf());   // carry out
-    EXPECT_FALSE(cpu.flags.zf());  // silicon: ADCX does NOT write ZF
+    EXPECT_FALSE(cpu.flags.zf());  // silicon: ADCX does not write ZF
 }
 
 // ADOX is the mirror image: it consumes and writes OF, and leaves CF alone.

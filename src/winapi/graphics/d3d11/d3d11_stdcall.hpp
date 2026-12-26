@@ -9,9 +9,9 @@
 
 #include <array>
 
-namespace vitreo::winapi::d3d11 {
+namespace vitreo::winapi::inline d3d11 {
 
-/// ID3D11Device5 — DEVICE_METHOD_COUNT slots.
+/// ID3D11Device5 -- DEVICE_METHOD_COUNT slots.
 inline constexpr std::array<u16, DEVICE_METHOD_COUNT> DEVICE_STDCALL_BYTES{{
     12, 4, 4, 16, 16, 16, 16, 16, 16, 16, 16, 24, 20, 20, 40, 20, 20, 20, 20,
     8, 12, 12, 12, 12, 12, 12, 12, 12, 16, 12, 16, 8, 40, 16, 16, 16, 12, 4,
@@ -19,7 +19,7 @@ inline constexpr std::array<u16, DEVICE_METHOD_COUNT> DEVICE_STDCALL_BYTES{{
     16, 16, 16, 12, 8, 12, 28, 28, 12, 8, 16, 24
 }};
 
-/// ID3D11DeviceContext4 — CONTEXT_METHOD_COUNT slots.
+/// ID3D11DeviceContext4 -- CONTEXT_METHOD_COUNT slots.
 /// Aligned to public d3d11 IDL order (OMSetRenderTargetsAndUnorderedAccessViews
 /// at 34, UpdateSubresource at 48, ClearState at 110, Flush at 111).
 inline constexpr std::array<u16, CONTEXT_METHOD_COUNT> CONTEXT_STDCALL_BYTES{{

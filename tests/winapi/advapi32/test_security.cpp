@@ -3,7 +3,9 @@
 /// @brief Unit tests for advapi32 security stubs (WIN32-062): identity,
 ///        account lookup and the exported-thunk table.
 
+#include <vitreo/case_fold.hpp>
 #include "security_stubs_fixture.hpp"
+#include "platform/host_user_name.hpp"
 
 // OpenEventLogA/W Learn: NULL on failure; WinError.h/Learn: error 120
 // explicitly reports an unsupported function. This tests the declared gap,
@@ -92,27 +94,34 @@ TEST_F(SecurityStubsTest, TraceProviderHandlesHaveLifecycle) {
 }
 
 // =============================================================================
-// 1. GetUserNameW returns "VitUser"
+// 1. GetUserNameW returns the Mac user's account name
 // =============================================================================
 
-TEST_F(SecurityStubsTest, GetUserNameW_ReturnsVitUser) {
+// The account name is the Mac user's short name in Windows account-name form
+// (tests/platform/test_host_user_name.cpp covers that mapping).
+static std::wstring mac_account_w() {
+    const std::string& n = vitreo::platform::host_user_name();
+    return std::wstring(n.begin(), n.end());
+}
+
+TEST_F(SecurityStubsTest, GetUserNameW_ReturnsMacAccountName) {
     std::wstring name;
     u32 size = 128;
     EXPECT_TRUE(m_stubs->get_user_name_w(name, size));
-    EXPECT_EQ(name, L"VitUser");
-    EXPECT_EQ(size, 8u); // strlen("VitUser") + 1
+    EXPECT_EQ(name, mac_account_w());
+    EXPECT_EQ(size, mac_account_w().size() + 1); // characters + NUL
 }
 
 // =============================================================================
-// 2. GetUserNameA returns "VitUser"
+// 2. GetUserNameA returns the same name
 // =============================================================================
 
-TEST_F(SecurityStubsTest, GetUserNameA_ReturnsVitUser) {
+TEST_F(SecurityStubsTest, GetUserNameA_ReturnsMacAccountName) {
     std::string name;
     u32 size = 128;
     EXPECT_TRUE(m_stubs->get_user_name_a(name, size));
-    EXPECT_EQ(name, "VitUser");
-    EXPECT_EQ(size, 8u);
+    EXPECT_EQ(name, vitreo::platform::host_user_name());
+    EXPECT_EQ(size, vitreo::platform::host_user_name().size() + 1);
 }
 
 // =============================================================================
@@ -121,9 +130,9 @@ TEST_F(SecurityStubsTest, GetUserNameA_ReturnsVitUser) {
 
 TEST_F(SecurityStubsTest, GetUserNameW_SmallBufferReturnsFalse) {
     std::wstring name;
-    u32 size = 2; // Too small
+    u32 size = 0; // Too small for any name
     EXPECT_FALSE(m_stubs->get_user_name_w(name, size));
-    EXPECT_EQ(size, 8u); // Required size
+    EXPECT_EQ(size, mac_account_w().size() + 1); // Required size
 }
 
 // =============================================================================
@@ -137,17 +146,17 @@ TEST_F(SecurityStubsTest, LookupPrivilegeValueW_ReturnsNonZeroLUID) {
 }
 
 // =============================================================================
-// 9. LookupAccountSidW returns "VitUser" and "VITREO"
+// 9. LookupAccountSidW returns the account name and the computer's NetBIOS name
 // =============================================================================
 
-TEST_F(SecurityStubsTest, LookupAccountSidW_ReturnsVitUserAndVitreo) {
+TEST_F(SecurityStubsTest, LookupAccountSidW_ReturnsAccountAndComputer) {
     std::wstring name;
     std::wstring domain;
     u32 use = 0;
     EXPECT_TRUE(m_stubs->lookup_account_sid_w(
         SecurityStubs::synthetic_sid(), name, domain, use));
-    EXPECT_EQ(name, L"VitUser");
-    EXPECT_EQ(domain, L"VITREO");
+    EXPECT_EQ(name, mac_account_w());
+    EXPECT_EQ(domain, SecurityStubs::domain_name());  // the computer's NetBIOS name
     EXPECT_EQ(use, 1u); // SidTypeUser
 }
 
@@ -186,16 +195,18 @@ TEST_F(SecurityStubsTest, LookupAccountSidWMapsWellKnownSids) {
 
 TEST_F(SecurityStubsTest, LookupAccountNameWMapsSyntheticLocalIdentity) {
     for (const auto& account : {
-             std::wstring{L"VitUser"},
-             std::wstring{L"vitreo\\vituser"},
-             std::wstring{L".\\VITUSER"}}) {
+             mac_account_w(),
+             // The domain and the account match without regard to case.
+             vitreo::ascii_to_lower(SecurityStubs::domain_name()) + L"\\" +
+                 vitreo::ascii_to_lower(mac_account_w()),
+             L".\\" + vitreo::ascii_to_upper(mac_account_w())}) {
         std::vector<u8> sid;
         std::wstring domain;
         u32 use = 0;
         ASSERT_TRUE(m_stubs->lookup_account_name_w(
             L"", account, sid, domain, use));
         EXPECT_EQ(sid, SecurityStubs::synthetic_sid());
-        EXPECT_EQ(domain, L"VITREO");
+        EXPECT_EQ(domain, SecurityStubs::domain_name());  // the computer's NetBIOS name
         EXPECT_EQ(use, 1u);
     }
 }
@@ -207,7 +218,7 @@ TEST_F(SecurityStubsTest, LookupAccountNameWRejectsUnknownAndRemoteAccounts) {
     EXPECT_FALSE(m_stubs->lookup_account_name_w(
         L"", L"SomeoneElse", sid, domain, use));
     EXPECT_FALSE(m_stubs->lookup_account_name_w(
-        L"REMOTE", L"VitUser", sid, domain, use));
+        L"REMOTE", mac_account_w(), sid, domain, use));
 }
 
 TEST_F(SecurityStubsTest, LookupAccountNameWMapsWellKnownAliases) {
@@ -291,7 +302,7 @@ TEST_F(SecurityStubsTest, ThunkExports_HasExpectedEntries) {
             << "duplicate export registration shadows an earlier one: " << e.name;
     }
 
-    // Presence, not position — these assertions previously used fixed indices
+    // Presence, not position -- these assertions previously used fixed indices
     // and broke whenever an export was added or removed anywhere before them.
     for (const char* required : {
             "GetUserNameW",

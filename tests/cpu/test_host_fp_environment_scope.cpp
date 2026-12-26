@@ -4,7 +4,7 @@
 ///        under the platform's default FP environment, and the guest's
 ///        rounding / flush / NaN mode and sticky flags survive the call.
 ///
-/// The default is AAPCS64's (FPCR RMode = nearest, FZ = FIZ = AH = 0) or, on
+/// The default is AAPCS64's (FPCR RMode = nearest, FZ = FIZ = AH = NEP = 0) or, on
 /// an x86 host, MXCSR RC = nearest with FTZ = DAZ = 0. The guest side is Intel
 /// SDM Vol. 1 10.2.3 (MXCSR) and 8.1.5 (FCW.RC): a call must leave both as the
 /// caller had them.
@@ -71,8 +71,8 @@ TEST_F(HostFpEnvironmentScopeTest, HandlerRunsUnderPlatformDefault) {
         EXPECT_NE(half_flt_min(), 0.0f) << "denormal flushed inside the host call";
 #if defined(__aarch64__)
         const u64 fpcr = __builtin_arm_rsr64("fpcr");
-        EXPECT_EQ(fpcr & ((u64{3} << 22) | (u64{1} << 24) | 0x3u), 0u)
-            << "FPCR RMode/FZ/AH/FIZ must be clear for native code";
+        EXPECT_EQ(fpcr & ((u64{3} << 22) | (u64{1} << 24) | 0x7u), 0u)
+            << "FPCR RMode/FZ/NEP/AH/FIZ must be clear for native code";
 #endif
     }
     EXPECT_EQ(std::fegetround(), FE_TOWARDZERO);
@@ -451,7 +451,8 @@ TEST_F(HostFpEnvironmentScopeTest, HarvestMatchesSdkMasksForBothGuestOwners) {
     const u64 original = __builtin_arm_rsr64("fpsr");
     constexpr int flags[] = {FE_INVALID, FE_DIVBYZERO, FE_OVERFLOW,
                               FE_UNDERFLOW, FE_INEXACT, FE_FLUSHTOZERO};
-    // Existing guest sticky-bit mapping: IE, ZE, OE, UE, PE; no host DE.
+    // Guest sticky bits: IE, ZE, OE, UE, PE. FPSR.IDC is DE for SSE under
+    // FPCR.AH (Arm ARM: an unflushed denormal operand), never for x87.
     constexpr u16 guest_flags[] = {0x0001u, 0x0004u, 0x0008u,
                                    0x0010u, 0x0020u, 0u};
     for (const bool sse : {false, true}) {
@@ -465,6 +466,7 @@ TEST_F(HostFpEnvironmentScopeTest, HarvestMatchesSdkMasksForBothGuestOwners) {
                 if (combination & (1u << bit)) {
                     raised |= static_cast<u64>(flags[bit]);
                     expected |= guest_flags[bit];
+                    if (sse && flags[bit] == FE_FLUSHTOZERO && sse_alternate_nan_handling()) expected |= 0x0002u;
                 }
             }
             __builtin_arm_wsr64("fpsr", raised);

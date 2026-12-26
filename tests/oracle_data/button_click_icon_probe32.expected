@@ -1,0 +1,39 @@
+== x86
+-- bm_click
+push_active: btn:LBUTTONDOWN btn:SETFOCUS btn:SETSTATE=00000001 btn:LBUTTONUP btn:SETSTATE=00000000 btn:CAPTURECHANGED parent:COMMAND w=0000000b insend | ret=00000000 err=00000000 check=00000000 | after pump:  capture=none
+autocheck_1: btn:LBUTTONDOWN btn:SETFOCUS btn:SETSTATE=00000001 btn:LBUTTONUP btn:SETSTATE=00000000 btn:CAPTURECHANGED parent:COMMAND w=0000000c insend | ret=00000000 err=00000000 check=00000001 | after pump:  capture=none
+autocheck_2: btn:LBUTTONDOWN btn:SETSTATE=00000001 btn:LBUTTONUP btn:SETSTATE=00000000 btn:CAPTURECHANGED parent:COMMAND w=0000000c insend | ret=00000000 err=0000dead check=00000000 | after pump:  capture=none
+checkbox_nonauto: btn:LBUTTONDOWN btn:SETFOCUS btn:SETSTATE=00000001 btn:LBUTTONUP btn:SETSTATE=00000000 btn:CAPTURECHANGED parent:COMMAND w=0000000d insend | ret=00000000 err=00000000 check=00000000 | after pump:  capture=none
+autoradio_r2: btn:LBUTTONDOWN btn:SETFOCUS btn:SETSTATE=00000001 btn:LBUTTONUP btn:SETSTATE=00000000 btn:CAPTURECHANGED parent:COMMAND w=0000000f insend | ret=00000000 err=00000000 check=00000001 | after pump:  capture=none
+  r1_check=0 r2_check=1
+push_disabled: | ret=00000000 err=0000dead check=00000000 | after pump:  capture=none
+groupbox: btn:LBUTTONDOWN btn:SETFOCUS btn:SETSTATE=00000001 btn:LBUTTONUP btn:SETSTATE=00000000 btn:CAPTURECHANGED parent:COMMAND w=00000011 insend | ret=00000000 err=00000000 check=00000000 | after pump:  capture=none
+ownerdraw: btn:LBUTTONDOWN btn:SETFOCUS btn:SETSTATE=00000001 btn:LBUTTONUP btn:SETSTATE=00000000 btn:CAPTURECHANGED parent:COMMAND w=00000012 insend | ret=00000000 err=00000000 check=00000000 | after pump:  capture=none
+  foreground_is_other=0
+push_inactive_window: btn:LBUTTONDOWN btn:SETFOCUS btn:SETSTATE=00000001 btn:LBUTTONUP btn:SETSTATE=00000000 btn:CAPTURECHANGED parent:COMMAND w=0000000b insend | ret=00000000 err=00000000 check=00000000 | after pump:  capture=none
+-- text
+getwindowtext n=7 text="&Next >"
+wm_gettext n=7 text="&Next >"
+gettextlength=7
+set_get n=13 text="Fi&nish && go"
+-- icons
+geticon_big_initial ret=00000000 err=0000dead
+geticon_small_initial ret=00000000 err=0000dead
+geticon_small2_initial_nonzero ret=00000000 err=0000dead
+seticon_big_prev ret=00000000 err=00000006
+seticon_big_again_prev_is_big ret=00000001 err=0000dead
+geticon_big_is_big ret=00000001 err=0000dead
+geticon_small_after_big ret=00000000 err=0000dead
+geticon_small2_after_big_nonzero ret=00000001 err=0000dead
+seticon_small_prev ret=00000000 err=0000dead
+geticon_small_is_small ret=00000001 err=0000dead
+geticon_small2_is_small ret=00000001 err=0000dead
+seticon_small2 ret=0001002b err=0000dead
+seticon_bad_type ret=00000000 err=00000057
+geticon_bad_type ret=00000000 err=00000057
+seticon_big_null_prev_is_big ret=00000001 err=0000dead
+geticon_big_after_null ret=00000000 err=0000dead
+geticon_small_after_big_null_is_small ret=00000001 err=0000dead
+seticon_child_prev ret=00000000 err=00000006
+geticon_child_is_big ret=00000001 err=0000dead
+-- end

@@ -4,6 +4,7 @@
 ///        and output objects, release) and the IID support checks.
 ///        Split out of dxgi.cpp as verbatim code motion.
 #include "winapi/graphics/dxgi/dxgi.hpp"
+#include "vitreo/com_iids.hpp"
 #include "winapi/graphics/dxgi/dxgi_internal.hpp"
 #include "winapi/core/com_direct.hpp"
 #include "winapi/core/guest_com.hpp"
@@ -30,16 +31,14 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dxgi {
 namespace {
 
 constexpr usize STORAGE_SIZE = 0x20000;
 constexpr u32 FACTORY_VTABLE_SLOTS = 32; // IDXGIFactory7, through UnregisterAdaptersChangedEvent
 constexpr u32 ADAPTER_VTABLE_SLOTS = 19; // IDXGIAdapter4::GetDesc3
 
-constexpr GuidBytes IID_IUNKNOWN{
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46};
+constexpr GuidBytes IID_IUNKNOWN = guid_to_le_bytes(kIID_IUnknown);
 constexpr GuidBytes IID_IDXGIOBJECT{
     0xB8, 0x2F, 0xC2, 0xAE, 0xF3, 0x76, 0x39, 0x46,
     0x9B, 0xE0, 0x28, 0xEB, 0x43, 0xA6, 0x7A, 0x2E};
@@ -362,6 +361,10 @@ u32 DxgiManager::release_object(GuestAddr address) {
         (void)name;
         held.push_back(std::move(interface_ptr));
     }
+    if (object->second.type == ObjectType::Adapter &&
+        m_budget_notifications.erase(address) != 0) {
+        m_budget_cv.notify_one();
+    }
     m_objects.erase(object);
     m_free_objects.push_back(address);
     held.clear();
@@ -369,4 +372,4 @@ u32 DxgiManager::release_object(GuestAddr address) {
     return 0;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dxgi

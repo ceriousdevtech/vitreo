@@ -1,0 +1,19 @@
+#stdout 422
+[cmd /c echo [%cmdcmdline%]]
+["cmd"  /c echo [%cmdcmdline%]]
+[cmd  /c echo [%cmdcmdline%]   ]   
+[cmd 	/c echo [%cmdcmdline%]]
+[cmd ,/c echo [%cmdcmdline%]]
+[C:\WINDOWS\system32\cmd.exe  /c echo [%cmdcmdline%]]
+[cmd.exe  /c echo [%cmdcmdline%]]
+[C:\Windows\System32\cmd  /c echo [%cmdcmdline%]]
+[cmd  /c "echo [%cmdcmdline%]"]
+[cmd  /c call echo [cmd  /c call echo [%cmdcmdline%]]]
+el=1073750988
+el=1073750990
+
+#stderr 44
+Unbalanced parenthesis.
+Missing operator.
+
+#exit 0

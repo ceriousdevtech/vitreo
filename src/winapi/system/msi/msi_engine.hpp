@@ -10,8 +10,7 @@
 /// "Obtaining Context Information for Deferred Execution Custom Actions",
 /// "Restricted Public Properties", MsiQuery.h / Msi.h (SDK 10.0.26100), and
 /// tools/oracle_probe/msi_engine_session_probe.c (msi_engine32/64.expected)
-/// for what Learn leaves open. Contract notes and gaps:
-/// .docs/contracts/msi/engine.md.
+/// for what Learn leaves open.
 ///
 /// ## How the other areas use the engine (the API in brief)
 ///
@@ -63,9 +62,9 @@
 #include <vector>
 
 namespace vitreo::capsule { class Registry; class Vfs; }
-namespace vitreo::winapi { class MsiManager; }
+namespace vitreo::winapi::inline msi { class MsiManager; }
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 class Engine;
 
@@ -75,7 +74,7 @@ class Engine;
 /// measured set in msi_engine*.expected). The engine computes every
 /// property from these values; nothing is copied from a Windows capture.
 /// Filled by whoever runs the engine from Vitreo's own system state; an
-/// optional field that is unset leaves its property unset (see engine.md).
+/// optional field that is unset leaves its property unset.
 struct MachineState {
     u32 os_major{10};
     u32 os_minor{0};
@@ -275,7 +274,7 @@ struct MsiexecCommand {
     Mode mode = Mode::Unsupported;
     /// Package path, or a product code for /x and /f.
     std::string package;
-    /// True for /quiet, /qn, /qb, /passive — no UI sequence runs.
+    /// True for /quiet, /qn, /qb, /passive -- no UI sequence runs.
     bool quiet = false;
     /// INSTALLUILEVEL_* (Msi.h) with modifiers; FULL when no /q is given.
     u32 ui_level = 5;

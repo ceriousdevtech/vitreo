@@ -35,13 +35,17 @@
 
 #include <sys/stat.h>
 
+#include <algorithm>
+#include <array>
+#include <vector>
+
 #include <cstdio>
 #include <cstring>
 #include <set>
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 namespace {
 
@@ -59,6 +63,10 @@ struct CaptureSession {
     std::set<u32> buffers_written;
     std::set<u32> shaders_written;
     std::set<u32> textures_written;
+    /// Render targets of the previous draw, to notice a change of pass.
+    std::array<u32, 4> last_targets{};
+    u32 target_sequence{0};
+    std::set<u32> raw_textures_written;
 };
 
 CaptureSession& session() {
@@ -73,6 +81,9 @@ void D3D9Manager::draw_capture_on_present() {
     CaptureSession& s = session();
     if (s.active && s.offscreen && s.draws < kOffscreenDraws) return;
     if (s.active) {
+        for (const u32 target : s.last_targets) {
+            if (target != 0) draw_capture_dump_target(target);
+        }
         std::fclose(s.frame);
         std::fprintf(stderr, "[d3d9-capture] wrote %u draws to %s\n", s.draws,
                      s.dir.c_str());
@@ -109,12 +120,145 @@ void D3D9Manager::draw_capture_on_present() {
     std::fprintf(stderr, "[d3d9-capture] capturing the next frame into %s\n", dir.c_str());
 }
 
+void D3D9Manager::draw_capture_dump_target(u32 surface_id) {
+    // The pixels a pass left in its render target, as the GPU holds them:
+    // rt_<sequence>_<surface>.raw = "VITREORT <width> <height> <PixelFormat>
+    // <bytes per pixel>\n" then the rows. Written when the next pass starts
+    // and at the end of the frame.
+    CaptureSession& s = session();
+    ComObject* surface = find(surface_id, D3D9InterfaceId::Surface);
+    if (surface == nullptr || !surface->surface) return;
+    const SurfaceState& state = *surface->surface;
+    ::vitreo::graphics::BackendTexture2D* texture = state.backend ? state.backend.get()
+                                                        : state.swap_chain_color;
+    u32 level = 0;
+    if (texture == nullptr && state.container != 0) {
+        ComObject* owner = find(state.container, D3D9InterfaceId::Texture);
+        if (owner != nullptr && owner->texture && owner->texture->backend) {
+            texture = owner->texture->backend.get();
+            level = state.level;
+        }
+    }
+    if (texture == nullptr || !texture->valid()) return;
+    const auto& desc = texture->desc();
+    const u32 bpp = ::vitreo::graphics::format_table(desc.pixel_format).bytes_per_pixel;
+    const u32 width = std::max(1u, desc.width >> level);
+    const u32 height = std::max(1u, desc.height >> level);
+    if (bpp == 0 || desc.cube || desc.array_size > 1 || width > 8192 || height > 8192) return;
+    std::vector<u8> pixels(static_cast<usize>(width) * height * bpp);
+    d3d9_cs_drain();
+    if (!texture->readback(level, pixels.data(), width * bpp)) return;
+    char path[600];
+    std::snprintf(path, sizeof(path), "%s/rt_%03u_%08x.raw", s.dir.c_str(), s.target_sequence++,
+                  surface_id);
+    if (std::FILE* f = std::fopen(path, "wb")) {
+        std::fprintf(f, "VITREORT %u %u %u %u\n", width, height,
+                     static_cast<u32>(desc.pixel_format), bpp);
+        std::fwrite(pixels.data(), 1, pixels.size(), f);
+        std::fclose(f);
+    }
+}
+
 void D3D9Manager::draw_capture_record(Marshaler& m, DeviceState& state, bool indexed,
                                       u32 primitive_type, i32 base_vertex, u32 min_index,
                                       u32 num_vertices, u32 index_start, u32 primitive_count) {
     CaptureSession& s = session();
-    if (!s.active || state.vertex_shader == 0 || state.vertex_declaration == 0 ||
+    if (!s.active) return;
+    if (!s.offscreen) {
+        std::array<u32, 4> targets{};
+        targets[0] = state.render_target_surface;
+        for (usize i = 1; i < targets.size() && i < state.render_target_surfaces.size(); ++i) {
+            targets[i] = state.render_target_surfaces[i];
+        }
+        if (targets != s.last_targets) {
+            for (const u32 target : s.last_targets) {
+                if (target != 0) draw_capture_dump_target(target);
+            }
+            s.last_targets = targets;
+            // M <rt0> <rt1> <rt2> <rt3>: the targets of the draws that follow.
+            std::fprintf(s.frame, "M %08x %08x %08x %08x\n", targets[0], targets[1],
+                         targets[2], targets[3]);
+        }
+        // Every uncompressed 2D texture a draw samples, as the GPU holds it
+        // the first time it is used in the frame (tex_<id>.raw, the format of
+        // the rt_ files): depth and lookup textures are not BGRA8.
+        for (u32 stage = 0; stage < D3D9_MAX_SAMPLERS; ++stage) {
+            const u32 id = state.textures[stage];
+            if (id == 0 || !s.raw_textures_written.insert(id).second) continue;
+            ComObject* t = find(id, D3D9InterfaceId::Texture);
+            if (t == nullptr || !t->texture || !t->texture->backend ||
+                !t->texture->backend->valid()) {
+                // K <id> <kind> <format> <pool> <w> <h> <d> <has 2D> <has 3D>
+                ComObject* other = find(id, D3D9InterfaceId::VolumeTexture);
+                const char* kind = "volume";
+                if (other == nullptr) {
+                    other = find(id, D3D9InterfaceId::CubeTexture);
+                    kind = "cube";
+                }
+                if (other == nullptr) {
+                    other = t;
+                    kind = "2d";
+                }
+                if (other != nullptr && other->texture) {
+                    const TextureState& tex = *other->texture;
+                    std::fprintf(s.frame, "K %08x %s %u %u %u %u %u %d %d\n", id, kind,
+                                 tex.format, tex.pool, tex.width, tex.height, tex.depth,
+                                 tex.backend && tex.backend->valid() ? 1 : 0,
+                                 tex.backend_3d && tex.backend_3d->valid() ? 1 : 0);
+                }
+                continue;
+            }
+            const auto& desc = t->texture->backend->desc();
+            const u32 bpp = ::vitreo::graphics::format_table(desc.pixel_format).bytes_per_pixel;
+            std::fprintf(s.frame, "K %08x 2d %u %u %u %u 1 1 0\n", id, t->texture->format,
+                         t->texture->pool, desc.width, desc.height);
+            if (bpp == 0 || desc.cube || desc.array_size > 1 || desc.width > 8192 ||
+                desc.height > 8192) {
+                continue;
+            }
+            std::vector<u8> pixels(static_cast<usize>(desc.width) * desc.height * bpp);
+            d3d9_cs_drain();
+            if (!t->texture->backend->readback(0, pixels.data(), desc.width * bpp)) continue;
+            char path[600];
+            std::snprintf(path, sizeof(path), "%s/tex_%08x.raw", s.dir.c_str(), id);
+            if (std::FILE* f = std::fopen(path, "wb")) {
+                std::fprintf(f, "VITREORT %u %u %u %u\n", desc.width, desc.height,
+                             static_cast<u32>(desc.pixel_format), bpp);
+                std::fwrite(pixels.data(), 1, pixels.size(), f);
+                std::fclose(f);
+            }
+        }
+    }
+    if (state.vertex_shader == 0 || state.vertex_declaration == 0 ||
         state.up_override.has_value()) {
+        // A draw the replay cannot use (fixed-function vertices, an FVF, or
+        // user-pointer data) still shapes the frame: one line for it.
+        //   X <fvf> <vs> <ps> <prim> <prim_count> <user pointer> <target> T...
+        if (!s.offscreen) {
+            std::fprintf(s.frame, "X %08x %08x %08x %u %u %u %08x T", state.fvf,
+                         state.vertex_shader, state.pixel_shader, primitive_type,
+                         primitive_count, state.up_override.has_value() ? 1u : 0u,
+                         state.render_target_surface);
+            for (u32 stage = 0; stage < D3D9_MAX_SAMPLERS; ++stage) {
+                if (state.textures[stage] != 0) {
+                    std::fprintf(s.frame, " %u:%08x", stage, state.textures[stage]);
+                }
+            }
+            std::fputc('\n', s.frame);
+            if (state.pixel_shader != 0 && s.shaders_written.insert(state.pixel_shader).second) {
+                if (ComObject* ps = find(state.pixel_shader, D3D9InterfaceId::PixelShader);
+                    ps != nullptr && ps->shader) {
+                    char path[600];
+                    std::snprintf(path, sizeof(path), "%s/ps_%08x.bin", s.dir.c_str(),
+                                  state.pixel_shader);
+                    if (std::FILE* pf = std::fopen(path, "wb")) {
+                        std::fwrite(ps->shader->bytecode.data(), 4,
+                                    ps->shader->bytecode.size(), pf);
+                        std::fclose(pf);
+                    }
+                }
+            }
+        }
         return;
     }
     u32 rt_width = 0;
@@ -220,7 +364,7 @@ void D3D9Manager::draw_capture_record(Marshaler& m, DeviceState& state, bool ind
             const auto& desc = t->texture->backend->desc();
             if (!desc.cube && desc.array_size <= 1 && desc.width <= 4096 &&
                 desc.height <= 4096 &&
-                desc.pixel_format == graphics::PixelFormat::BGRA8Unorm) {
+                desc.pixel_format == ::vitreo::graphics::PixelFormat::BGRA8Unorm) {
                 std::vector<u8> bgra(static_cast<usize>(desc.width) * desc.height * 4u);
                 d3d9_cs_drain();
                 if (t->texture->backend->readback(0, bgra.data(), desc.width * 4u)) {
@@ -252,4 +396,4 @@ void D3D9Manager::draw_capture_record(Marshaler& m, DeviceState& state, bool ind
     std::fputc('\n', f);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

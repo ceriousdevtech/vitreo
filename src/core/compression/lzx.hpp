@@ -15,7 +15,7 @@
 /// path lengths, the LRU offsets, and even a half-finished LZX block all carry
 /// across chunk boundaries. Chunk N is not decodable without having decoded
 /// chunks 0..N-1, so `Decoder` is a stateful object fed chunks strictly in
-/// order — there is deliberately no random-access entry point to offer.
+/// order -- there is deliberately no random-access entry point to offer.
 
 #include <vitreo/common.hpp>
 
@@ -40,7 +40,7 @@ inline constexpr usize kFrameSize = 32768;
 /// because the per-slot extra-bit count saturates at 17: past that point each
 /// additional 128 KB of window reach costs another slot rather than another
 /// extra bit. A table that stops at slot 30 (enough for a 32 KB window) does
-/// not fail loudly on a 2 MB window — it silently decodes long-distance
+/// not fail loudly on a 2 MB window -- it silently decodes long-distance
 /// matches from the wrong place.
 inline constexpr u32 kMaxPositionSlots = 50;
 
@@ -96,8 +96,8 @@ public:
     /// @param out          destination; decoded bytes are appended.
     ///
     /// Returns the number of bytes appended, which on success always equals
-    /// @p output_size. A short or corrupt chunk is an error — never a
-    /// partially-filled success — because a truncated folder image looks
+    /// @p output_size. A short or corrupt chunk is an error -- never a
+    /// partially-filled success -- because a truncated folder image looks
     /// exactly like a valid one to every caller downstream.
     [[nodiscard]] Result<usize, Error> decode_chunk(std::span<const u8> compressed,
                                                     usize output_size,
@@ -111,7 +111,7 @@ public:
     [[nodiscard]] u32 window_bits() const noexcept { return window_bits_; }
 
     /// True once the stream header has been seen and it asked for x86 CALL
-    /// translation. Exposed for diagnostics — a cabinet whose payload is PE
+    /// translation. Exposed for diagnostics -- a cabinet whose payload is PE
     /// binaries and which reports false here is worth a second look.
     [[nodiscard]] bool x86_translation_enabled() const noexcept { return e8_enabled_; }
     [[nodiscard]] u32 x86_chunk_size() const noexcept { return e8_chunk_size_; }

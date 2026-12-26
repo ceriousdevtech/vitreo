@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/winapi/graphics/common. No include guard:
+// this file is included several times with different VITREO_SWITCH
+// definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// The site compares the text with "global" and prints its banner once; any
+// other value, and no value, is the split lock.
+VITREO_SWITCH(d3d11_device_lock, "VITREO_D3D11_DEVICE_LOCK", String, String,
+              nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Device lock mode: global is one device lock for every graphics "
+              "entry (A/B arm)")
+VITREO_SWITCH(d3d11_lock_profile, "VITREO_D3D11_LOCK_PROFILE", Flag, Not0Exact,
+              On, FirstUse, NoMarker, User, NoEmitter,
+              "Profile graphics lock waits and holds; exactly 0 turns it off")
+VITREO_SWITCH(graphics_lock_retry, "VITREO_GRAPHICS_LOCK_RETRY", Flag, Exactly1,
+              Off, FirstUse, NoMarker, User, NoEmitter,
+              "Retry a contended graphics lock briefly before parking (exactly 1)")
+// Read on each call of rank_check_default() (release builds only); its
+// caller latches the result.
+VITREO_SWITCH(lock_rank_check, "VITREO_LOCK_RANK_CHECK", Flag, Exactly1, Off,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Check graphics lock ranks in a release build (exactly 1)")

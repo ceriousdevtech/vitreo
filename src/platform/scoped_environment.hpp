@@ -6,7 +6,7 @@
 ///
 /// A guest process tree (the browser, GPU and renderer processes of one
 /// multi-process program; a launcher and the game it starts) is one tree of
-/// host processes that inherit ONE environment. A measurement or diagnostic switch meant for a
+/// host processes that inherit one environment. A measurement or diagnostic switch meant for a
 /// single process of that tree (a JIT cost probe the rest of the tree cannot
 /// run under) has no other way to reach only that process.
 ///

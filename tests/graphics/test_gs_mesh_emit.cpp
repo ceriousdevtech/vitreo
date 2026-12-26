@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 //
-// WS5: the mesh limits and fit (Task 2), the translator's mesh lowering
-// (Task 5) and the MSL mesh emission (Task 6), without a GPU.
+// The mesh limits and fit, the translator's mesh lowering and the MSL mesh
+// emission, without a GPU.
 
 #include <gtest/gtest.h>
 
@@ -75,7 +75,7 @@ TEST(GsMeshFit, ScratchLimitBindsBeforeTheMeshForLongWideRecords) {
     EXPECT_LE(fit.scratch_bytes, kThreadgroupMemoryBytes);
 }
 
-// ---- Task 5: the translator's mesh lowering --------------------------------
+// ---- the translator's mesh lowering ----------------------------------------
 
 namespace {
 
@@ -209,7 +209,7 @@ TEST(DxbcToSpirvGeometryMesh, ZeroInvocationsPerGroupIsRefused) {
     EXPECT_FALSE(r.valid());
 }
 
-// ---- Task 6: MSL mesh emission ---------------------------------------------
+// ---- MSL mesh emission -----------------------------------------------------
 
 namespace {
 

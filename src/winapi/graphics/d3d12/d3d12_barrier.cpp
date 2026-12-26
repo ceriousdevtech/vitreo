@@ -13,17 +13,17 @@
 /// and enhanced_create). Where the two differ the measurement wins and the
 /// rule below says so.
 ///
-/// Ordering itself is not decided here: the backend's hazard tracking orders
-/// every read after every write it tracks (as for ResourceBarrier), which is
-/// what each sync / access / layout transition promises. A DISCARD is the
-/// documented "contents undefined" and needs no work on a backend with no
-/// compression metadata.
+/// Ordering is by GPU stage (StageOrder, below), for enhanced and legacy
+/// barriers alike: the work of the first scope's stages completes before the
+/// second scope's stages start. A DISCARD is the documented "contents
+/// undefined" and needs no work on a backend with no compression metadata.
 
 #include "winapi/graphics/d3d12/d3d12_internal.hpp"
+#include "winapi/graphics/d3d12/d3d12_switches.hpp"
 
 #include <algorithm>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 namespace {
 
@@ -202,7 +202,7 @@ constexpr u32 kDefinedAccess =
         return "an access this command list type does not have";
     }
     // Measured: a split half is not checked against its access, and an
-    // access set is compatible when ANY of its bits is (COPY with
+    // access set is compatible when any of its bits is (COPY with
     // COPY_DEST|UNORDERED_ACCESS passes; COPY with UNORDERED_ACCESS fails).
     if (sync == S_SPLIT) return nullptr;
     u32 compatible = 0;
@@ -360,6 +360,91 @@ constexpr u32 kDefinedAccess =
 }
 
 } // namespace
+
+// =============================================================================
+// Stages
+// =============================================================================
+
+namespace {
+using Stages = ::vitreo::graphics::GraphicsBackendDevice;
+// The replay runs some vertex-side work (captures of lowered draws, index and
+// argument preparation) as dispatches, so that side is always both.
+constexpr u32 kVertexSide = Stages::kStageVertex | Stages::kStageCompute;
+// Copies are blits or dispatches; some draw, as resolves and clears do.
+constexpr u32 kCopies = Stages::kStageFragment | Stages::kStageCompute;
+}  // namespace
+
+AttachmentCopies::AttachmentCopies(::vitreo::graphics::GraphicsBackendDevice& backend)
+    : m_backend(backend) {
+    if (switches::d3d12::d3d12_stage_barriers.enabled())
+        m_backend.stage_barrier(Stages::kStageFragment, Stages::kStageFragment | Stages::kStageCompute);
+}
+
+AttachmentCopies::~AttachmentCopies() {
+    // A later barrier on the attachment covers the copies too: its first scope
+    // chains through this one.
+    if (switches::d3d12::d3d12_stage_barriers.enabled())
+        m_backend.stage_barrier(Stages::kStageCompute, Stages::kStageFragment);
+}
+
+u32 stages_of_state(u32 state) {
+    constexpr u32 kFragment = D3D12_RESOURCE_STATE_RENDER_TARGET | D3D12_RESOURCE_STATE_DEPTH_WRITE |
+                              D3D12_RESOURCE_STATE_DEPTH_READ | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    constexpr u32 kVertex = D3D12_RESOURCE_STATE_INDEX_BUFFER | D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT |
+                            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    constexpr u32 kCopy = D3D12_RESOURCE_STATE_COPY_DEST | D3D12_RESOURCE_STATE_COPY_SOURCE |
+                          D3D12_RESOURCE_STATE_RESOLVE_DEST | D3D12_RESOURCE_STATE_RESOLVE_SOURCE;
+    // COMMON names no access (it promotes to any), constant buffers and UAVs
+    // are any stage's, and the rest (stream output, ray tracing, video,
+    // shading rate) is not worth telling apart.
+    if (state == 0 || (state & ~(kFragment | kVertex | kCopy)) != 0) return Stages::kStagesAll;
+    u32 out = 0;
+    if ((state & kFragment) != 0) out |= Stages::kStageFragment;
+    if ((state & kVertex) != 0) out |= kVertexSide;
+    if ((state & kCopy) != 0) out |= kCopies;
+    return out;
+}
+
+u32 common_stages_of_state(u32 state, bool texture) {
+    if (state == D3D12_RESOURCE_STATE_UNORDERED_ACCESS) return Stages::kStageCompute;
+    constexpr u32 kNonPixel = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    if (!texture || (state & kNonPixel) == 0) return stages_of_state(state);
+    const u32 rest = state & ~kNonPixel;
+    return Stages::kStageCompute | (rest != 0 ? stages_of_state(rest) : 0u);
+}
+
+u32 stages_of_sync(u32 sync) {
+    constexpr u32 kFragment = S_PS | S_DS | S_RT;
+    constexpr u32 kVertex = S_IA | S_VS | S_INDIRECT | S_NON_PIXEL;
+    constexpr u32 kCopy = S_COPY | S_RESOLVE | S_CLEAR_UAV;
+    if (sync == D3D12_BARRIER_SYNC_NONE) return 0;
+    if ((sync & ~(kFragment | kVertex | kCopy | S_CS)) != 0) return Stages::kStagesAll;
+    u32 out = 0;
+    if ((sync & kFragment) != 0) out |= Stages::kStageFragment;
+    if ((sync & kVertex) != 0) out |= kVertexSide;
+    if ((sync & kCopy) != 0) out |= kCopies;
+    if ((sync & S_CS) != 0) out |= Stages::kStageCompute;
+    return out;
+}
+
+void StageOrder::record(::vitreo::graphics::GraphicsBackendDevice& backend) const {
+    // A stage_barrier chains onto the ones before it (its first scope holds
+    // what that stage already waits for), so the orders with a vertex-stage
+    // consumer go first: after a F -> C one, C -> V would make V wait for F.
+    for (const bool vertex : {true, false}) {
+        for (u32 s = 0; s < after.size(); ++s) {
+            if (after[s] == 0 || ((after[s] & Stages::kStageVertex) != 0) != vertex) continue;
+            u32 before = 0;
+            bool first = true;
+            for (u32 t = 0; t < after.size(); ++t) {
+                if (after[t] != after[s]) continue;
+                first = first && t >= s;
+                before |= 1u << t;
+            }
+            if (first) backend.stage_barrier(before, after[s]);
+        }
+    }
+}
 
 const char* barrier_sync_access_violation(const EnhancedBarrier& b,
                                           u32 list_type) {

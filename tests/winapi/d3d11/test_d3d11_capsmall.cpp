@@ -124,8 +124,8 @@ TEST_F(D3D11CapsmallTest, FeatureSizesAreExactExceptOptions2) {
 
 // "values" FL11_0: feature 8 = 3,3; feature 10 members 2 and 3 = 1; feature
 // 12 = 1. Feature 14 member 7 (UnifiedMemoryArchitecture) is not WARP's 1:
-// the adapter profile policy (.docs/contracts/dxgi.md) answers as a discrete
-// adapter, whatever the host is (Options2MatchesTheDiscreteAdapterRow).
+// the adapter profile policy answers as a discrete adapter, whatever the host
+// is (Options2MatchesTheDiscreteAdapterRow).
 TEST_F(D3D11CapsmallTest, OptionalCapsAtFeatureLevel11) {
     const GuestAddr at = PAGE + 0x400;
     ASSERT_EQ(feature(8, 8, at), d3d11::S_OK);
@@ -144,18 +144,17 @@ TEST_F(D3D11CapsmallTest, OptionalCapsAtFeatureLevel11) {
 }
 
 // D3D11_FEATURE_DATA_D3D11_OPTIONS2 at FL 11_0 against a real discrete
-// adapter: the RTX 4080 SUPER row of the d3d11_a01 caps probe (user's
-// Windows 11 PC, 2026-10-20), "feature 14 size 32: hr=0x00000000
-// data=0,1,0,0,1,1,0,0" -- PSSpecifiedStencilRefSupported,
-// TypedUAVLoadAdditionalFormats, ROVsSupported, ConservativeRasterizationTier,
-// TiledResourcesTier, MapOnDefaultTextures, StandardSwizzle,
-// UnifiedMemoryArchitecture. Two members differ on purpose: member 0 is 1
-// on a backend that exports the shader stencil (the SV_StencilRef path is
-// built, .docs/contracts/d3d11.md "D3D11_OPTIONS2.PSSpecifiedStencilRef
-// Supported"), and member 6 is 1 because the standard-swizzle layouts are
-// implemented (WARP reports 1, d3d11_texmap_probe; the NVIDIA driver does
-// not). UnifiedMemoryArchitecture is 0 whether or not the host GPU has
-// unified memory: the adapter profile policy (.docs/contracts/dxgi.md).
+// adapter: the RTX 4080 SUPER row of the d3d11_a01 caps probe (user's Windows
+// 11 PC), "feature 14 size 32: hr=0x00000000 data=0,1,0,0,1,1,0,0" --
+// PSSpecifiedStencilRefSupported, TypedUAVLoadAdditionalFormats,
+// ROVsSupported, ConservativeRasterizationTier, TiledResourcesTier,
+// MapOnDefaultTextures, StandardSwizzle, UnifiedMemoryArchitecture. Two
+// members differ on purpose: member 0 is 1 on a backend that exports the
+// shader stencil (the SV_StencilRef path is built), and member 6 is 1 because
+// the standard-swizzle layouts are implemented (WARP reports 1,
+// d3d11_texmap_probe; the NVIDIA driver does not). UnifiedMemoryArchitecture
+// is 0 whether or not the host GPU has unified memory: the adapter profile
+// policy.
 TEST_F(D3D11CapsmallTest, Options2MatchesTheDiscreteAdapterRow) {
     const GuestAddr at = PAGE + 0x400;
     constexpr std::array<u32, 8> kRtx4080Super{0, 1, 0, 0, 1, 1, 0, 0};
@@ -212,7 +211,7 @@ TEST_F(D3D11CapsmallTest, MapOnDefaultBuffersNeedsFeatureLevel11) {
     ASSERT_EQ(feature10(8, 8), d3d11::S_OK);
     EXPECT_EQ(word(at), 3u);
     // OPTIONS2 UnifiedMemoryArchitecture is 0 at this level too, on a
-    // unified-memory host (adapter profile policy, .docs/contracts/dxgi.md).
+    // unified-memory host (adapter profile policy).
     backend.state.unified_memory = true;
     ASSERT_EQ(feature10(14, 32), d3d11::S_OK);
     EXPECT_EQ(word(at + 28), 0u) << "UnifiedMemoryArchitecture at FL 10_0";

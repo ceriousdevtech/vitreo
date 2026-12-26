@@ -35,9 +35,10 @@
 #include "winapi/graphics/gdiplus/gdiplus_graphics.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "core/memory/guest_memory.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -45,17 +46,9 @@
 #include <mutex>
 #include <unordered_map>
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 namespace {
-
-std::u16string fold(std::u16string_view s) {
-    std::u16string out(s);
-    for (auto& c : out) {
-        if (c >= u'A' && c <= u'Z') c = static_cast<char16_t>(c + 32);
-    }
-    return out;
-}
 
 u32 be16(const std::vector<u8>& t, usize o) {
     return o + 2 <= t.size() ? (static_cast<u32>(t[o]) << 8) | t[o + 1] : 0u;
@@ -170,7 +163,7 @@ u64 installed_family(GdiplusManager& mgr, const std::u16string& name) {
     // even where the host has a family of that name (macOS Courier). The
     // same list as GDI's mapper (text_engine.cpp raster_font_replacement).
     {
-        const std::u16string f = fold(name);
+        const std::u16string f = ascii_to_lower(name);
         for (const char16_t* raster : {u"system", u"ms sans serif", u"small fonts", u"terminal", u"fixedsys",
                                        u"courier", u"modern", u"ms serif", u"roman", u"script"}) {
             if (f == raster) return 0;
@@ -178,19 +171,19 @@ u64 installed_family(GdiplusManager& mgr, const std::u16string& name) {
     }
     const std::u16string alias = GdiManager::substitute_face(name);
     TextState& state = text_state(mgr);
-    if (auto it = state.installed_families.find(fold(alias)); it != state.installed_families.end()) {
+    if (auto it = state.installed_families.find(ascii_to_lower(alias)); it != state.installed_families.end()) {
         return it->second;
     }
     // Core Text answers an unknown name with a default face; only an exact
     // family match is that family (as GDI's mapper, text_engine.cpp).
     auto matched = dwrite::match_system_font(alias, 400, 5, 0);
-    if (!matched || fold(matched->family_name) != fold(alias)) return 0;
+    if (!matched || ascii_to_lower(matched->family_name) != ascii_to_lower(alias)) return 0;
     auto family = std::make_shared<GpFontFamily>();
     family->name = matched->family_name;
     family->faces[0] = text_face_from(std::move(*matched), 0);
     const u64 h = mgr.objects().add(family);
-    state.installed_families[fold(alias)] = h;
-    state.installed_families[fold(family->name)] = h;
+    state.installed_families[ascii_to_lower(alias)] = h;
+    state.installed_families[ascii_to_lower(family->name)] = h;
     return h;
 }
 
@@ -198,22 +191,22 @@ u64 installed_family(GdiplusManager& mgr, const std::u16string& name) {
 /// enumerated it).
 u64 listed_family(GdiplusManager& mgr, const std::u16string& name) {
     TextState& state = text_state(mgr);
-    if (auto it = state.installed_families.find(fold(name)); it != state.installed_families.end()) {
+    if (auto it = state.installed_families.find(ascii_to_lower(name)); it != state.installed_families.end()) {
         return it->second;
     }
     auto family = std::make_shared<GpFontFamily>();
     family->name = name;
     const u64 h = mgr.objects().add(family);
-    state.installed_families[fold(name)] = h;
+    state.installed_families[ascii_to_lower(name)] = h;
     return h;
 }
 
 std::vector<std::u16string>& installed_names() {
     static std::vector<std::u16string> names = [] {
         auto list = dwrite::enumerate_system_font_families();
-        std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return fold(a) < fold(b); });
+        std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return ascii_to_lower(a) < ascii_to_lower(b); });
         list.erase(std::unique(list.begin(), list.end(),
-                               [](const auto& a, const auto& b) { return fold(a) == fold(b); }),
+                               [](const auto& a, const auto& b) { return ascii_to_lower(a) == ascii_to_lower(b); }),
                    list.end());
         return list;
     }();
@@ -358,7 +351,7 @@ std::shared_ptr<const TextFace> family_face(const GpFontFamily& family, i32 styl
         if (best != nullptr) chosen = *best;
     } else {
         auto m = dwrite::match_system_font(family.name, bold ? 700 : 400, 5, italic ? 2 : 0);
-        if (m && fold(m->family_name) == fold(family.name)) chosen = std::move(m);
+        if (m && ascii_to_lower(m->family_name) == ascii_to_lower(family.name)) chosen = std::move(m);
         if (!chosen && index != 0) {
             auto regular = family_face(family, 0);
             if (regular) chosen = regular->font;
@@ -388,7 +381,9 @@ const GpStringFormat& implicit_default_format() {
 
 // ---- Registration -----------------------------------------------------------
 
-void register_text(GdiplusManager& mgr, HandlerMap& map) {
+namespace {
+
+void register_font_families_and_collections(GdiplusManager& mgr, HandlerMap& map) {
     // ---- Font families ----
     map["GdipCreateFontFamilyFromName"] = [&mgr](Marshaler& m) {
         const GuestAddr name_at = m.arg_ptr(0);
@@ -404,7 +399,7 @@ void register_text(GdiplusManager& mgr, HandlerMap& map) {
                 family = installed_family(mgr, name);
             } else {
                 for (const auto& f : c->families) {
-                    if (fold(f.name) == fold(name)) family = f.handle;
+                    if (ascii_to_lower(f.name) == ascii_to_lower(name)) family = f.handle;
                 }
             }
         } else {
@@ -552,7 +547,7 @@ void register_text(GdiplusManager& mgr, HandlerMap& map) {
         for (auto& face : faces) {
             const std::u16string name = face.family_name.empty() ? face.face_name : face.family_name;
             auto it = std::find_if(c.families.begin(), c.families.end(),
-                                   [&](const GpFontCollection::Family& f) { return fold(f.name) == fold(name); });
+                                   [&](const GpFontCollection::Family& f) { return ascii_to_lower(f.name) == ascii_to_lower(name); });
             if (it == c.families.end()) {
                 auto family = std::make_shared<GpFontFamily>();
                 family->name = name;
@@ -635,7 +630,9 @@ void register_text(GdiplusManager& mgr, HandlerMap& map) {
         add_faces(*c, dwrite::fonts_from_data(std::shared_ptr<const std::vector<u8>>(bytes)));
         write_status(m, Status::Ok);
     };
+}
 
+void register_fonts(GdiplusManager& mgr, HandlerMap& map) {
     // ---- Fonts ----
     map["GdipCreateFont"] = [&mgr](Marshaler& m) {
         const u64 fh = handle_arg(m, 0);
@@ -818,7 +815,9 @@ void register_text(GdiplusManager& mgr, HandlerMap& map) {
         write_handle(m, out, font);
         write_status(m, s);
     };
+}
 
+void register_string_formats(GdiplusManager& mgr, HandlerMap& map) {
     // ---- String formats ----
     map["GdipCreateStringFormat"] = [&mgr](Marshaler& m) {
         const i32 flags = static_cast<i32>(m.arg32(0));
@@ -977,6 +976,14 @@ void register_text(GdiplusManager& mgr, HandlerMap& map) {
     };
 
     register_text_layout(mgr, map);
+}
+
+} // namespace
+
+void register_text(GdiplusManager& mgr, HandlerMap& map) {
+    register_font_families_and_collections(mgr, map);
+    register_fonts(mgr, map);
+    register_string_formats(mgr, map);
 }
 
 }  // namespace vitreo::winapi::gdip

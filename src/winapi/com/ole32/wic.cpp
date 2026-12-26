@@ -7,8 +7,11 @@
 /// codecs, native layouts and interface methods fail explicitly.
 
 #include "wic.hpp"
+#include "wic_istream.hpp"
+#include "vitreo/com_iids.hpp"
 
 #include "capsule/vfs/vfs.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/graphics/gdi32/bmp_decode.hpp"
 #include "graphics/common/image_codec.hpp"
@@ -23,7 +26,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 namespace {
 
@@ -54,8 +57,6 @@ constexpr Guid kClsidWicImagingFactory{
     0xCACAF262u, 0x9370u, 0x4615u, {0xA1, 0x3B, 0x9F, 0x55, 0x39, 0xDA, 0x4C, 0x0A}};
 constexpr Guid kClsidWicImagingFactory2{
     0x317D06E8u, 0x5F24u, 0x433Du, {0xBD, 0xF7, 0x79, 0xCE, 0x68, 0xD8, 0xAB, 0xC2}};
-constexpr Guid kIidUnknown{
-    0x00000000u, 0x0000u, 0x0000u, {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 constexpr Guid kIidImagingFactory{
     0xEC5EC8A9u, 0xC395u, 0x4314u, {0x9C, 0x77, 0x54, 0xD7, 0xA9, 0x35, 0xFF, 0x70}};
 constexpr Guid kIidImagingFactory2{
@@ -68,8 +69,6 @@ constexpr Guid kIidBitmapFrameDecode{
     0x3B16811Bu, 0x6A43u, 0x4EC9u, {0xA8, 0x13, 0x3D, 0x93, 0x0C, 0x13, 0xB9, 0x40}};
 constexpr Guid kIidFormatConverter{
     0x00000301u, 0xA8F2u, 0x4877u, {0xBA, 0x0A, 0xFD, 0x2B, 0x66, 0x45, 0xFB, 0x94}};
-constexpr Guid kIidClassFactory{
-    0x00000001u, 0x0000u, 0x0000u, {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 constexpr Guid kContainerFormatBmp{
     0x0AF1D87Eu, 0xFCFEu, 0x4188u, {0xBD, 0xEB, 0xA7, 0x90, 0x64, 0x71, 0xCB, 0xE3}};
 
@@ -95,23 +94,23 @@ bool same_guid(const Guid& a, const Guid& b) {
 
 /// Index of a WIC pixel format GUID, or nullopt for a GUID outside the family.
 std::optional<u8> pixel_format_index(const Guid& g) {
-    const Guid probe = pixel_format_guid(g.Data4[7]);
+    const Guid probe = pixel_format_guid(g.data4[7]);
     if (!same_guid(probe, g)) return std::nullopt;
-    return g.Data4[7];
+    return g.data4[7];
 }
 
 u32 indexed_bits(u8 format){
- if(format==GUID_WICPixelFormat1bppIndexed.Data4[7])return 1;
- if(format==GUID_WICPixelFormat2bppIndexed.Data4[7])return 2;
- if(format==GUID_WICPixelFormat4bppIndexed.Data4[7])return 4;
- if(format==GUID_WICPixelFormat8bppIndexed.Data4[7])return 8;
+ if(format==GUID_WICPixelFormat1bppIndexed.data4[7])return 1;
+ if(format==GUID_WICPixelFormat2bppIndexed.data4[7])return 2;
+ if(format==GUID_WICPixelFormat4bppIndexed.data4[7])return 4;
+ if(format==GUID_WICPixelFormat8bppIndexed.data4[7])return 8;
  return 0;
 }
 
 /// Formats this tier can write out of an RGBA image, with bytes per pixel.
 u32 emit_bytes_per_pixel(u8 format) {
     switch (format) {
-    case GUID_WICPixelFormat8bppGray.Data4[7]: return 1;
+    case GUID_WICPixelFormat8bppGray.data4[7]: return 1;
     case kPf24bppBGR: return 3;
     case kPf32bppBGR:
     case kPf32bppBGRA:
@@ -172,7 +171,7 @@ struct Image {
 
 /// ClassFactory: the IClassFactory windowscodecs.dll!DllGetClassObject
 /// hands out for the imaging factory coclasses.
-enum class Kind { Factory, Decoder, Frame, Converter, ClassFactory, Palette };
+enum class Kind { Factory, Decoder, Frame, Converter, ClassFactory, Palette, Stream };
 
 struct Object {
     Kind kind{Kind::Factory};
@@ -182,6 +181,8 @@ struct Object {
     bool initialized{false};             // converter: Initialize succeeded
     std::vector<u32> colors;
     u32 palette_type{WICBitmapPaletteTypeCustom};
+    std::shared_ptr<WicStream> stream;
+    GuestAddr stream_unknown{};
 };
 
 } // namespace
@@ -191,10 +192,17 @@ class WicContext {
 public:
     std::mutex mutex;
     std::unordered_map<GuestAddr,Object> objects;
+    std::unordered_map<GuestAddr, GuestAddr> stream_unknowns;
+    FileManager* files{};
 };
 std::shared_ptr<WicContext> create_wic_context(){return std::make_shared<WicContext>();}
 namespace {
 WicContext& context(ComCoreManager& mgr){return *mgr.wic_context();}
+
+GuestAddr wic_identity(WicContext& state, GuestAddr self) {
+    const auto it = state.stream_unknowns.find(self);
+    return it == state.stream_unknowns.end() ? self : it->second;
+}
 
 std::optional<Object> find_object(ComCoreManager& mgr,GuestAddr self) {
     std::lock_guard lock(context(mgr).mutex);
@@ -307,7 +315,7 @@ struct WicRect {
 
 /// IWICBitmapSource::CopyPixels: prc selects the rows and columns (NULL is
 /// the whole bitmap), cbStride is the destination row pitch, and the buffer
-/// must hold every selected row at that pitch — WIC reports a short buffer
+/// must hold every selected row at that pitch -- WIC reports a short buffer
 /// as WINCODEC_ERR_INSUFFICIENTBUFFER rather than writing a partial image.
 u32 copy_pixels(Marshaler& m, const Image& image, u8 format, GuestAddr rect_ptr,
                 u32 stride, u32 buffer_size, GuestAddr buffer) {
@@ -356,7 +364,7 @@ u32 copy_pixels(Marshaler& m, const Image& image, u8 format, GuestAddr rect_ptr,
         u8* dst = row.data();
         for (i32 x = 0; x < rect.width; ++x, src += 4, dst += bytes_per_pixel) {
             switch (format) {
-            case GUID_WICPixelFormat8bppGray.Data4[7]:
+            case GUID_WICPixelFormat8bppGray.data4[7]:
                 dst[0]=src[0];
                 break;
             case kPf24bppBGR:
@@ -403,7 +411,7 @@ u32 wic_co_create_instance(ComCoreManager& mgr, Marshaler& m, const Guid& iid,
     if (ppv == 0) return kEPointer;
     (void)m.write_ptr(ppv, 0);
     if (outer != 0) return kClassENoAggregation;
-    if (!same_guid(iid, kIidUnknown) && !same_guid(iid, kIidImagingFactory) &&
+    if (!same_guid(iid, kIID_IUnknown) && !same_guid(iid, kIidImagingFactory) &&
         !same_guid(iid, kIidImagingFactory2)) {
         return kENoInterface;
     }
@@ -432,10 +440,13 @@ u32 wic_query_interface(ComCoreManager& mgr, Marshaler& m) {
     auto iid = m.read_struct<Guid>(riid);
     if (iid.is_err()) return kEInvalidArg;
 
-    std::lock_guard lock(context(mgr).mutex);
-    auto it = context(mgr).objects.find(self);
-    if (it == context(mgr).objects.end()) return kENoInterface;
-    bool supported = same_guid(iid.value(), kIidUnknown);
+    auto& state = context(mgr);
+    std::lock_guard lock(state.mutex);
+    const GuestAddr identity = wic_identity(state, self);
+    auto it = state.objects.find(identity);
+    if (it == state.objects.end()) return kENoInterface;
+    bool supported = same_guid(iid.value(), kIID_IUnknown);
+    GuestAddr result = identity;
     switch (it->second.kind) {
     case Kind::Factory:
         supported = supported || same_guid(iid.value(), kIidImagingFactory) ||
@@ -456,12 +467,18 @@ u32 wic_query_interface(ComCoreManager& mgr, Marshaler& m) {
         supported = supported || same_guid(iid.value(), kIidPalette);
         break;
     case Kind::ClassFactory:
-        supported = supported || same_guid(iid.value(), kIidClassFactory);
+        supported = supported || same_guid(iid.value(), kIID_IClassFactory);
+        break;
+    case Kind::Stream:
+        if (supported) result = it->second.stream_unknown;
+        supported = supported || same_guid(iid.value(), kIID_IStream) ||
+                    same_guid(iid.value(), kIID_ISequentialStream) ||
+                    same_guid(iid.value(), kIidWicStream);
         break;
     }
     if (!supported) return kENoInterface;
     ++it->second.refs;
-    if (m.write_ptr(ppv, self).is_err()) {
+    if (m.write_ptr(ppv, result).is_err()) {
         --it->second.refs;
         return kEPointer;
     }
@@ -470,9 +487,10 @@ u32 wic_query_interface(ComCoreManager& mgr, Marshaler& m) {
 
 u32 wic_add_ref(ComCoreManager& mgr, Marshaler& m) {
     const GuestAddr self = m.arg_ptr(0);
-    std::lock_guard lock(context(mgr).mutex);
-    auto it = context(mgr).objects.find(self);
-    if (it == context(mgr).objects.end()) return 0;
+    auto& state = context(mgr);
+    std::lock_guard lock(state.mutex);
+    auto it = state.objects.find(wic_identity(state, self));
+    if (it == state.objects.end()) return 0;
     return ++it->second.refs;
 }
 
@@ -481,16 +499,64 @@ u32 wic_release(ComCoreManager& mgr, Marshaler& m) {
     std::optional<Object> destroyed;
     u32 remaining=0;
     {
-      std::lock_guard lock(context(mgr).mutex);
-      auto it=context(mgr).objects.find(self);
-      if(it==context(mgr).objects.end()) return 0;
+      auto& state = context(mgr);
+      std::lock_guard lock(state.mutex);
+      auto it=state.objects.find(wic_identity(state, self));
+      if(it==state.objects.end()) return 0;
       remaining=--it->second.refs;
-      if(!remaining){destroyed=std::move(it->second);context(mgr).objects.erase(it);}
+      if(!remaining){
+          if (it->second.stream_unknown) state.stream_unknowns.erase(it->second.stream_unknown);
+          destroyed=std::move(it->second);
+          state.objects.erase(it);
+      }
     }
     // The last decoder/frame/converter ref releases its stream outside the lock.
+    if (destroyed && destroyed->stream) release_wic_stream(mgr, m, *destroyed->stream);
     destroyed.reset();
     return remaining;
 }
+
+void wic_bind_file_manager(ComCoreManager& mgr, FileManager& files) {
+    context(mgr).files = &files;
+}
+
+std::shared_ptr<WicStream> find_wic_stream(ComCoreManager& mgr, GuestAddr self) {
+    auto& state = context(mgr);
+    std::lock_guard lock(state.mutex);
+    const auto it = state.objects.find(self);
+    return it == state.objects.end() ? nullptr : it->second.stream;
+}
+
+namespace {
+
+u32 wic_factory_create_stream(ComCoreManager& mgr, Marshaler& m) {
+    const GuestAddr output = m.arg_ptr(1);
+    if (!output) return kEInvalidArg;
+    if (m.write_ptr(output, 0).is_err()) return kEPointer;
+    const auto factory = find_object(mgr, m.arg_ptr(0));
+    if (!factory || factory->kind != Kind::Factory) return kEInvalidArg;
+    const GuestAddr primary = mgr.allocate_builtin_object(m, kWicStreamMethodNames);
+    const GuestAddr unknown = mgr.allocate_builtin_object(
+        m, std::span(kWicStreamMethodNames).first<3>());
+    if (!primary || !unknown) return kEOutOfMemory;
+
+    auto& state = context(mgr);
+    std::lock_guard lock(state.mutex);
+    Object object;
+    object.kind = Kind::Stream;
+    object.stream = create_wic_stream(state.files);
+    object.stream_unknown = unknown;
+    state.objects.emplace(primary, std::move(object));
+    state.stream_unknowns.emplace(unknown, primary);
+    if (m.write_ptr(output, primary).is_err()) {
+        state.stream_unknowns.erase(unknown);
+        state.objects.erase(primary);
+        return kEPointer;
+    }
+    return kSOk;
+}
+
+} // namespace
 
 // ---------------------------------------------------------------------------
 // IWICImagingFactory
@@ -654,16 +720,16 @@ u32 decode_png_pixels(ComCoreManager& mgr,Marshaler& m,const std::shared_ptr<Ima
     if(image->png_color==3){
       std::vector<u8> compressed;
       for(usize at=8;at+8<=bytes.size();){const u32 length=(u32(bytes[at])<<24)|(u32(bytes[at+1])<<16)|(u32(bytes[at+2])<<8)|bytes[at+3];if(std::memcmp(bytes.data()+at+4,"IEND",4)==0)break;if(u64(at)+12+length>bytes.size())return wic_gap("IWICBitmapSource::CopyPixels","truncated indexed PNG chunk");if(std::memcmp(bytes.data()+at+4,"IDAT",4)==0)compressed.insert(compressed.end(),bytes.begin()+at+8,bytes.begin()+at+8+length);at+=12+length;}
-      graphics::png_decode::Pixels decoded;
-      if(!graphics::png_decode::samples({image->width,image->height,image->png_depth,3,image->png_interlace},compressed,decoded))return wic_gap("IWICBitmapSource::CopyPixels","invalid indexed PNG samples");
+      ::vitreo::graphics::png_decode::Pixels decoded;
+      if(!::vitreo::graphics::png_decode::samples({image->width,image->height,image->png_depth,3,image->png_interlace},compressed,decoded))return wic_gap("IWICBitmapSource::CopyPixels","invalid indexed PNG samples");
       pixels.width=image->width;pixels.height=image->height;pixels.palette=image->palette;pixels.index_stride=decoded.stride;pixels.index_rows=std::move(decoded.rows);pixels.indices.resize(usize(pixels.width)*pixels.height);pixels.rgba.resize(pixels.indices.size()*4);
       for(usize y=0;y<pixels.height;++y)for(usize x=0;x<pixels.width;++x){const usize bit=x*image->png_depth;const u32 index=(pixels.index_rows[y*pixels.index_stride+bit/8]>>(8-image->png_depth-bit%8))&((1u<<image->png_depth)-1);if(index>=image->palette.size())return wic_gap("IWICBitmapSource::CopyPixels","index outside PNG palette");const usize out=y*pixels.width+x;pixels.indices[out]=static_cast<u8>(index);const u32 color=image->palette[index];pixels.rgba[out*4]=color>>16;pixels.rgba[out*4+1]=color>>8;pixels.rgba[out*4+2]=color;pixels.rgba[out*4+3]=color>>24;}
       return kSOk;
     }
     i32 width=0,height=0;std::vector<u32> argb;
-    const auto decoded=graphics::image_codec::decode(bytes,0,width,height,argb,graphics::image_codec::PixelPolicy::NativeBytes);
-    if(decoded==graphics::image_codec::DecodeResult::UnsupportedLayout)return wic_gap("IWICBitmapSource::CopyPixels","ImageIO native-byte-preserving layout unavailable");
-    if(decoded!=graphics::image_codec::DecodeResult::Success)return wic_gap("IWICBitmapSource::CopyPixels","PNG payload unsupported by native byte-preserving decoder");
+    const auto decoded=::vitreo::graphics::image_codec::decode(bytes,0,width,height,argb,::vitreo::graphics::image_codec::PixelPolicy::NativeBytes);
+    if(decoded==::vitreo::graphics::image_codec::DecodeResult::UnsupportedLayout)return wic_gap("IWICBitmapSource::CopyPixels","ImageIO native-byte-preserving layout unavailable");
+    if(decoded!=::vitreo::graphics::image_codec::DecodeResult::Success)return wic_gap("IWICBitmapSource::CopyPixels","PNG payload unsupported by native byte-preserving decoder");
     if(width!=image->width||height!=image->height)return WINCODEC_ERR_BADIMAGE;
     pixels.width=image->width;pixels.height=image->height;
     pixels.rgba.resize(argb.size()*4);
@@ -761,12 +827,12 @@ u32 wic_factory_create_decoder_from_stream(ComCoreManager& mgr,Marshaler& m) {
       hr=compressed.seek(0,STREAM_SEEK_SET);if(hr)return hr;
       hr=compressed.read(static_cast<usize>(stream_size),image->jpeg_encoded);if(hr)return hr;
       if(image->jpeg_encoded.size()!=stream_size)return WINCODEC_ERR_BADIMAGE;
-      graphics::image_codec::Info info;
-      if(graphics::image_codec::info(image->jpeg_encoded,0,info)!=graphics::image_codec::DecodeResult::Success){(void)input.seek(initial,STREAM_SEEK_SET);return WINCODEC_ERR_BADHEADER;}
-      if(info.depth!=8||(info.color!=graphics::image_codec::ColorModel::Rgb&&info.color!=graphics::image_codec::ColorModel::Gray))return stream_gap("JPEG native precision/CMYK color layout");
+      ::vitreo::graphics::image_codec::Info info;
+      if(::vitreo::graphics::image_codec::info(image->jpeg_encoded,0,info)!=::vitreo::graphics::image_codec::DecodeResult::Success){(void)input.seek(initial,STREAM_SEEK_SET);return WINCODEC_ERR_BADHEADER;}
+      if(info.depth!=8||(info.color!=::vitreo::graphics::image_codec::ColorModel::Rgb&&info.color!=::vitreo::graphics::image_codec::ColorModel::Gray))return stream_gap("JPEG native precision/CMYK color layout");
       image->container=GUID_ContainerFormatJpeg;image->width=info.width;image->height=info.height;
       if(info.has_dpi){image->dpi_x=info.dpi_x;image->dpi_y=info.dpi_y;}
-      format=info.color==graphics::image_codec::ColorModel::Gray?GUID_WICPixelFormat8bppGray.Data4[7]:GUID_WICPixelFormat24bppBGR.Data4[7];
+      format=info.color==::vitreo::graphics::image_codec::ColorModel::Gray?GUID_WICPixelFormat8bppGray.data4[7]:GUID_WICPixelFormat24bppBGR.data4[7];
     }else if(is_png(bytes)){
       image->container=GUID_ContainerFormatPng;
       image->png_prefix=bytes;
@@ -807,7 +873,7 @@ u32 wic_factory_create_decoder_from_stream(ComCoreManager& mgr,Marshaler& m) {
           image->png_depth=depth;image->png_color=color;image->png_interlace=bytes[12];
           image->width=be32(bytes,0);image->height=be32(bytes,4);
           if(!image->width||!image->height)return WINCODEC_ERR_BADIMAGE;
-          format=color==3?(depth==1?GUID_WICPixelFormat1bppIndexed:depth==2?GUID_WICPixelFormat2bppIndexed:depth==4?GUID_WICPixelFormat4bppIndexed:GUID_WICPixelFormat8bppIndexed).Data4[7]:color==6?GUID_WICPixelFormat32bppBGRA.Data4[7]:GUID_WICPixelFormat24bppBGR.Data4[7];
+          format=color==3?(depth==1?GUID_WICPixelFormat1bppIndexed:depth==2?GUID_WICPixelFormat2bppIndexed:depth==4?GUID_WICPixelFormat4bppIndexed:GUID_WICPixelFormat8bppIndexed).data4[7]:color==6?GUID_WICPixelFormat32bppBGRA.data4[7]:GUID_WICPixelFormat24bppBGR.data4[7];
           header=true;
         }else if(std::memcmp(kind.data(),"PLTE",4)==0&&image->png_color==3){
           if(!length||length%3||length/3>(1u<<image->png_depth))return stream_gap("invalid indexed PNG palette length");
@@ -1007,8 +1073,8 @@ u32 wic_source_copy_pixels(ComCoreManager& mgr, Marshaler& m) {
     if (const u32 hr = source_state(mgr,self, object); hr != kSOk) return hr;
     if(!object.image->jpeg_encoded.empty()){
       Image pixels;i32 width=0,height=0;std::vector<u32> argb;
-      const auto result=graphics::image_codec::decode(object.image->jpeg_encoded,0,width,height,argb,graphics::image_codec::PixelPolicy::NativeBytes);
-      if(result!=graphics::image_codec::DecodeResult::Success)return wic_gap("IWICBitmapSource::CopyPixels","JPEG native ImageIO decode/layout unavailable");
+      const auto result=::vitreo::graphics::image_codec::decode(object.image->jpeg_encoded,0,width,height,argb,::vitreo::graphics::image_codec::PixelPolicy::NativeBytes);
+      if(result!=::vitreo::graphics::image_codec::DecodeResult::Success)return wic_gap("IWICBitmapSource::CopyPixels","JPEG native ImageIO decode/layout unavailable");
       if(width!=object.image->width||height!=object.image->height)return WINCODEC_ERR_BADIMAGE;
       pixels.width=width;pixels.height=height;pixels.rgba.resize(argb.size()*4);
       for(usize i=0;i<argb.size();++i){pixels.rgba[i*4]=argb[i]>>16;pixels.rgba[i*4+1]=argb[i]>>8;pixels.rgba[i*4+2]=argb[i];pixels.rgba[i*4+3]=argb[i]>>24;}
@@ -1044,7 +1110,7 @@ u32 wic_converter_initialize(ComCoreManager& mgr, Marshaler& m) {
     }
     Object src;
     if (const u32 hr = source_state(mgr,source, src); hr != kSOk) return hr;
-    if(*index==GUID_WICPixelFormat8bppGray.Data4[7]&&src.format!=*index)return wic_gap("IWICFormatConverter::Initialize","color to grayscale conversion");
+    if(*index==GUID_WICPixelFormat8bppGray.data4[7]&&src.format!=*index)return wic_gap("IWICFormatConverter::Initialize","color to grayscale conversion");
 
     std::lock_guard lock(context(mgr).mutex);
     auto it = context(mgr).objects.find(self);
@@ -1075,7 +1141,7 @@ u32 wic_converter_can_convert(ComCoreManager& mgr, Marshaler& m) {
     const auto dst_index = pixel_format_index(dst.value());
     const bool can = src_index.has_value() && dst_index.has_value() &&
                      emit_bytes_per_pixel(*dst_index) != 0 &&
-                     (*dst_index!=GUID_WICPixelFormat8bppGray.Data4[7]||*src_index==*dst_index);
+                     (*dst_index!=GUID_WICPixelFormat8bppGray.data4[7]||*src_index==*dst_index);
     return m.write_u32(out, can ? 1u : 0u).is_ok() ? kSOk : kEPointer;
 }
 
@@ -1103,8 +1169,8 @@ u32 wic_get_class_object(ComCoreManager& mgr, Marshaler& m,
     if (!ppv) return kEInvalidArg;
     (void)m.write_ptr(ppv, 0);
     if (!wic_is_imaging_factory_clsid(clsid)) return kClassENotAvailable;
-    if (!same_guid(iid, kIidUnknown) &&
-        !same_guid(iid, kIidClassFactory)) {
+    if (!same_guid(iid, kIID_IUnknown) &&
+        !same_guid(iid, kIID_IClassFactory)) {
         return kENoInterface;
     }
     Object state;
@@ -1202,6 +1268,22 @@ u32 wic_convert_bitmap_source(ComCoreManager& mgr, Marshaler& m) {
 // Thunk table
 // ---------------------------------------------------------------------------
 
+namespace {
+
+void wic_Decoder_Initialize(Marshaler& m) { (void)not_impl(m, 3); m.set_return(kWincodecWrongState); }
+
+void wic_Decoder_CopyPalette(Marshaler& m) { (void)not_impl(m, 2); m.set_return(kWincodecPaletteUnavailable); }
+
+constexpr ExportRow<void> kWicDecoderInitializeExports[] = {
+    row<void, wic_Decoder_Initialize>("Vitreo_WIC_Decoder_Initialize", 0, 12),
+};
+
+constexpr ExportRow<void> kWicDecoderCopyPaletteExports[] = {
+    row<void, wic_Decoder_CopyPalette>("Vitreo_WIC_Decoder_CopyPalette", 0, 8),
+};
+
+}  // namespace
+
 void append_wic_thunks(DllExports& exports, ComCoreManager& mgr) {
     using Fn = u32 (*)(ComCoreManager&, Marshaler&);
     const auto add = [&](std::string_view name, u16 bytes, Fn fn) {
@@ -1240,7 +1322,7 @@ void append_wic_thunks(DllExports& exports, ComCoreManager& mgr) {
     stub("Vitreo_WIC_Factory_CreateBitmapScaler", 8);
     stub("Vitreo_WIC_Factory_CreateBitmapClipper", 8);
     stub("Vitreo_WIC_Factory_CreateBitmapFlipRotator", 8);
-    stub("Vitreo_WIC_Factory_CreateStream", 8);
+    add("Vitreo_WIC_Factory_CreateStream", 8, wic_factory_create_stream);
     stub("Vitreo_WIC_Factory_CreateColorContext", 8);
     stub("Vitreo_WIC_Factory_CreateColorTransformer", 8);
     stub("Vitreo_WIC_Factory_CreateBitmap", 24);
@@ -1258,17 +1340,11 @@ void append_wic_thunks(DllExports& exports, ComCoreManager& mgr) {
 
     stub("Vitreo_WIC_Decoder_QueryCapability", 12);
     // A decoder from CreateDecoderFromFilename is already initialized.
-    exports.entries.push_back(ExportEntry{
-        "Vitreo_WIC_Decoder_Initialize", 0,
-        [](Marshaler& m) { (void)not_impl(m, 3); m.set_return(kWincodecWrongState); },
-        12});
+    append_rows(exports, kWicDecoderInitializeExports);
     add("Vitreo_WIC_Decoder_GetContainerFormat", 8,
         wic_decoder_get_container_format);
     stub("Vitreo_WIC_Decoder_GetDecoderInfo", 8);
-    exports.entries.push_back(ExportEntry{
-        "Vitreo_WIC_Decoder_CopyPalette", 0,
-        [](Marshaler& m) { (void)not_impl(m, 2); m.set_return(kWincodecPaletteUnavailable); },
-        8});
+    append_rows(exports, kWicDecoderCopyPaletteExports);
     stub("Vitreo_WIC_Decoder_GetMetadataQueryReader", 8);
     stub("Vitreo_WIC_Decoder_GetPreview", 8);
     stub("Vitreo_WIC_Decoder_GetColorContexts", 16);
@@ -1291,6 +1367,7 @@ void append_wic_thunks(DllExports& exports, ComCoreManager& mgr) {
     add("Vitreo_WIC_ClassFactory_CreateInstance", 16,
         wic_class_factory_create_instance);
     add("Vitreo_WIC_ClassFactory_LockServer", 8, wic_class_factory_lock_server);
+    append_wic_stream_thunks(exports, mgr);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

@@ -19,10 +19,10 @@
 //     `compile_memory_ops` (ops/memory_ops.cpp) and `compile_fpu`
 //     (ops/fpu.cpp).
 //
-// An opcode in the first group and not the second does NOT fail to compile:
+// An opcode in the first group and not the second does not fail to compile:
 // it silently falls through to the per-instruction interpreter delegate
 // (instruction_compilation.cpp:512 onward). Correctness is preserved by
-// construction, so the only symptom is a large, silent slowdown — no error, no
+// construction, so the only symptom is a large, silent slowdown -- no error, no
 // warning, and no failing test. That is precisely the failure mode
 // jit_coverage.hpp was written to measure: a coverage gap shows up as a
 // *performance* wall rather than a crash, and is therefore invisible without
@@ -44,7 +44,7 @@
 // ---------------------------------
 // The failure message names the exact opcodes. For each one, decide:
 //
-//   (a) The 32-bit lowering is ALREADY correct in long mode — the usual case
+//   (a) The 32-bit lowering is ALREADY correct in long mode -- the usual case
 //       for ops that touch no pointer register and use the width-correct
 //       helpers (emit_compute_ea forwards to emit_compute_ea64;
 //       emit_load/store_gpr8/16/32 already apply long mode's partial-register
@@ -60,14 +60,14 @@
 //       Then add a parity case to tests/cpu/test_jit_parity_64.cpp using
 //       `check_native_parity`.
 //
-//   (b) The 32-bit lowering is WRONG in long mode (it rewrites a pointer
-//       register at 32 bits, or the instruction's stack width changes) — then
+//   (b) The 32-bit lowering is wrong in long mode (it rewrites a pointer
+//       register at 32 bits, or the instruction's stack width changes) -- then
 //       make the lowering width-aware off `m_block_is_64bit` FIRST and route
 //       it afterwards. LEAVE and ENTER were both this shape and were both
 //       fixed that way (ops64.cpp:5085-5112).
 //
 //   (c) The opcode cannot occur in a 64-bit block at all (the decoder rejects
-//       it in Mode64, or emits a different Opcode there) — then add it to
+//       it in Mode64, or emits a different Opcode there) -- then add it to
 //       kExemptions WITH A REASON THAT CITES THE DECODER, verified, file:line.
 //
 // WHY SOURCE TEXT AND NOT BEHAVIOUR
@@ -79,7 +79,7 @@
 // the process; a second mechanism, the process-global compiled-block memo,
 // replays a `native_insns` recorded by whichever test first compiled those
 // bytes at that address. Both make a behavioural check order-dependent inside
-// a shared test binary — and both fail toward a silent vacuous PASS.
+// a shared test binary -- and both fail toward a silent vacuous PASS.
 // tests/cpu/test_jit_coverage.cpp documents the same trap in its own header.
 // A flaky guard is worse than none, so the behavioural claim is left to
 // test_jit_parity_64.cpp's per-opcode `check_native_parity` cases, and this
@@ -113,12 +113,12 @@
 namespace {
 
 // ============================================================================
-// Exemptions: 32-bit-only lowerings that must NOT be routed into compile_64bit
+// Exemptions: 32-bit-only lowerings that must not be routed into compile_64bit
 // ============================================================================
 //
 // Every entry is a claim that the opcode cannot reach a 64-bit block, or that
 // it must not reuse the 32-bit lowering. Each reason below was re-verified
-// against the decoder in THIS tree, not inherited from the previous revision
+// against the decoder in this tree, not inherited from the previous revision
 // of this list. The test reports stale entries so the list cannot quietly rot,
 // and requires every reason to cite a source location.
 struct Exemption {
@@ -128,7 +128,7 @@ struct Exemption {
 
 const Exemption kExemptions[] = {
     // ------------------------------------------------------------------
-    // (1) Invalid in 64-bit mode — the decoder refuses the encoding, so no
+    // (1) Invalid in 64-bit mode -- the decoder refuses the encoding, so no
     //     64-bit block can ever contain the opcode.
     // ------------------------------------------------------------------
     {"PUSHA",
@@ -160,7 +160,7 @@ const Exemption kExemptions[] = {
      "src/core/cpu/decode/decoder.cpp:321-323; JMP_PTR16_32 only at :340."},
 
     // ------------------------------------------------------------------
-    // (2) Not encodable in long mode — the encoding IS accepted, but the
+    // (2) Not encodable in long mode -- the encoding IS accepted, but the
     //     decoder emits the 64-bit sibling Opcode instead, and that sibling
     //     is handled on the 64-bit side. Adding a `case` for the 32-bit
     //     Opcode would be dead code implying a reachability that does not
@@ -221,12 +221,12 @@ const Exemption kExemptions[] = {
      "src/core/cpu/decode/opcodes/control.cpp:89-95."},
 
     // ------------------------------------------------------------------
-    // (3) Reachable in a 64-bit block, but the 32-bit lowering is WRONG
+    // (3) Reachable in a 64-bit block, but the 32-bit lowering is wrong
     //     there, so it needs a real 64-bit lowering rather than routing.
     // ------------------------------------------------------------------
     //
     // EMPTY at the time of writing. Opcode::ENTER was the standing entry in
-    // this category — reachable in long mode
+    // this category -- reachable in long mode
     // (src/core/cpu/decode/opcodes/indirect_ctrl.cpp:30 emits it for 0xC8
     // with no mode test) but lowered against a hard-wired 32-bit stack. It
     // has since been made width-aware in ops/stack.cpp (emit_load_gpr_ptr /
@@ -305,15 +305,15 @@ const char* const kSixtyFourBitReachableFiles[] = {
 /// compile_memory_ops (memory_ops.cpp:95, reached by any 64-bit instruction)
 /// and compile_locked (memory_ops.cpp:1784), which runs only for a
 /// LOCK-prefixed instruction (instruction_compilation.cpp:127-133). A case
-/// label that exists ONLY inside compile_locked does not make its opcode
-/// reachable for the ordinary non-LOCK encoding — that mistake is what left
+/// label that exists only inside compile_locked does not make its opcode
+/// reachable for the ordinary non-LOCK encoding -- that mistake is what left
 /// `and ax, imm16` delegating in x64 blocks, see the AND_RM16_* comment in
-/// ops64.cpp — so the scan stops at the start of that function.
+/// ops64.cpp -- so the scan stops at the start of that function.
 ///
 /// Matched on the qualified definition rather than a bare name so a mention in
 /// a comment cannot move the cut point. If the marker is ever absent the scan
 /// degrades to reading the whole file, which can only *hide* a gap in the
-/// narrow case of a LOCK-only lowering — so the test says so out loud instead
+/// narrow case of a LOCK-only lowering -- so the test says so out loud instead
 /// of failing an otherwise-healthy tree.
 const char kLockCompilerMarker[] = "JitCompiler::compile_locked";
 
@@ -554,7 +554,7 @@ Scan run_scan() {
     // (instruction_compilation.cpp:134), which forwards to the `is_jitable`
     // whitelist in src/core/cpu/jit/stencils.cpp:22. An opcode outside that
     // whitelist never reaches a 32-bit lowering either, so it cannot be a
-    // 64-bit regression — and intersecting with it also drops case labels
+    // 64-bit regression -- and intersecting with it also drops case labels
     // belonging to helper sub-switches rather than to dispatch.
     s.jitable = labels_of(s, s.root + "/src/core/cpu/jit/stencils.cpp");
 
@@ -587,8 +587,8 @@ void require_scan_integrity(const Scan& s) {
 // 1. The scan must be able to see what it claims to measure.
 // ============================================================================
 //
-// Anti-false-pass. Every way this guard can break — paths moved, dispatch
-// rewritten as a table, a stray `#if 0` — makes the gap compute as EMPTY,
+// Anti-false-pass. Every way this guard can break -- paths moved, dispatch
+// rewritten as a table, a stray `#if 0` -- makes the gap compute as EMPTY,
 // i.e. a pass. So the sizes are floored, and a sample of known-routed opcodes
 // must still be visible on the 64-bit side. The floors sit well below the real
 // sizes at the time of writing (only32 342, reachable64 1162, jitable 1096) so
@@ -675,15 +675,15 @@ TEST(JitDispatchGapTest, NoLoweringIsReachableOnlyFromThirtyTwoBitBlocks) {
 }
 
 // ============================================================================
-// 3. The exemption list must stay honest.
+// 3. The exemption list must stay current.
 // ============================================================================
 //
 // An exemption is a standing claim about the decoder. Two ways it rots:
 //   * the opcode stops being 32-bit-only (routed, or dropped from is_jitable)
-//     — the entry is then dead weight that would hide a future regression of
+//     -- the entry is then dead weight that would hide a future regression of
 //     that same opcode. PUSHA/POPA, LEAVE, LOOP*, JRCXZ and ENTER all reached
 //     this state at various points.
-//   * the opcode name is misspelled or its lowering was deleted — the entry
+//   * the opcode name is misspelled or its lowering was deleted -- the entry
 //     then exempts nothing while looking like a documented decision.
 TEST(JitDispatchGapTest, ExemptionListIsCurrent) {
     const Scan s = run_scan();

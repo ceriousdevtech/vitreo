@@ -2,6 +2,7 @@
 /// @brief The NT wait timeout convention (see nt_timeout.hpp).
 
 #include "nt_timeout.hpp"
+#include "vitreo/filetime.hpp"
 
 #include "core/memory/guest_memory.hpp"
 
@@ -12,9 +13,6 @@ namespace vitreo::winapi::nt_timeout {
 
 namespace {
 std::atomic<SystemTimeSource> g_time_source{nullptr};
-
-/// 1601-01-01 to 1970-01-01 in 100 ns units.
-constexpr i64 kUnixEpochAs100ns = 116444736000000000LL;
 
 /// A relative interval is capped at 2^62 ns (about 146 years) so the
 /// steady-clock deadline cannot overflow. Nothing observable separates that
@@ -29,9 +27,7 @@ void set_system_time_source_for_test(SystemTimeSource source) noexcept {
 
 i64 system_time_100ns() noexcept {
     if (auto source = g_time_source.load(std::memory_order_acquire)) return source();
-    const auto since_epoch = std::chrono::system_clock::now().time_since_epoch();
-    return kUnixEpochAs100ns +
-           std::chrono::duration_cast<std::chrono::nanoseconds>(since_epoch).count() / 100;
+    return static_cast<i64>(filetime_now_system_clock());
 }
 
 Deadline Deadline::none() noexcept { return Deadline{}; }

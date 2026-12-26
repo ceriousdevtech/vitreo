@@ -2,8 +2,10 @@
 /// @brief Tests for the Vitreo NT synchronization object manager.
 
 #include "core/sync/ntsync.hpp"
+#include "platform/host_address_wait.hpp"
 
 #include <gtest/gtest.h>
+#include <sys/mman.h>
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -17,7 +19,7 @@ using namespace vitreo::ntsync;
 class NtsyncTest : public ::testing::Test {
 protected:
     Manager& mgr() {
-        // Use a fresh manager per test by leveraging unique IDs — each test
+        // Use a fresh manager per test by leveraging unique IDs -- each test
         // creates new objects so no cross-test interference.
         return global();
     }
@@ -42,7 +44,20 @@ TEST_F(NtsyncTest, EventAutoResetConsumesOnce) {
     mgr().destroy(id);
 }
 
-TEST_F(NtsyncTest, NotificationParkingPreservesEveryLocalObjectType) {
+namespace {
+/// A wake word in MAP_SHARED memory, as a WakeSlot's is: watch() wakes it
+/// with a shared address wake.
+struct SharedWord {
+    void* page = ::mmap(nullptr, 4096, PROT_READ | PROT_WRITE,
+                        MAP_SHARED | MAP_ANON, -1, 0);
+    ~SharedWord() { ::munmap(page, 4096); }
+    std::atomic<std::uint32_t>& word() {
+        return *static_cast<std::atomic<std::uint32_t>*>(page);
+    }
+};
+} // namespace
+
+TEST_F(NtsyncTest, WatchWakesItsWordWithoutConsumingAnyObjectType) {
     for (ObjType type : {ObjType::Event, ObjType::Timer,
                          ObjType::Semaphore, ObjType::Mutex}) {
         ObjectId id = 0;
@@ -52,19 +67,28 @@ TEST_F(NtsyncTest, NotificationParkingPreservesEveryLocalObjectType) {
         case ObjType::Semaphore: id = mgr().create_semaphore(0, 1); break;
         case ObjType::Mutex: id = mgr().create_mutex(true, kT1); break;
         }
-        const auto before = mgr().wake_counters().waits;
-        std::atomic<std::uint32_t> result{WAIT_FAILED};
+        SharedWord shared;
+        std::atomic<std::uint32_t>& word = shared.word();
+        Manager::Waiter watch;
+        ASSERT_TRUE(mgr().watch(watch, &id, 1, kT2, &word));
+        const std::uint32_t seen = word.load();
+        std::atomic<bool> parked{false};
+        std::atomic<bool> woken{false};
         std::thread observer([&] {
-            result = mgr().wait_for_notification(&id, 1, 1000, kT2,
-                                                 nullptr, true);
+            parked = true;
+            const auto give_up = std::chrono::steady_clock::now() +
+                                 std::chrono::seconds(5);
+            while (word.load() == seen &&
+                   std::chrono::steady_clock::now() < give_up) {
+                (void)vitreo::platform::address_wait_with_timeout(
+                    &word, seen, sizeof(std::uint32_t),
+                    OS_SYNC_WAIT_ON_ADDRESS_SHARED,
+                    OS_CLOCK_MACH_ABSOLUTE_TIME, 5'000'000'000ull);
+            }
+            woken = word.load() != seen;
         });
-        const auto deadline = std::chrono::steady_clock::now() +
-            std::chrono::milliseconds(500);
-        while (mgr().wake_counters().waits == before &&
-               std::chrono::steady_clock::now() < deadline) {
-            std::this_thread::yield();
-        }
-        const bool parked = mgr().wake_counters().waits > before;
+        while (!parked) std::this_thread::yield();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
         switch (type) {
         case ObjType::Event: EXPECT_TRUE(mgr().set_event(id)); break;
         case ObjType::Timer: mgr().signal_timer(id); break;
@@ -73,9 +97,9 @@ TEST_F(NtsyncTest, NotificationParkingPreservesEveryLocalObjectType) {
         case ObjType::Mutex: EXPECT_TRUE(mgr().release_mutex(id, kT1)); break;
         }
         observer.join();
-        EXPECT_TRUE(parked);
-        EXPECT_EQ(result.load(), WAIT_OBJECT_0);
-        // The observer cannot reserve the unit or take mutex ownership;
+        mgr().unwatch(watch);
+        EXPECT_TRUE(woken.load());
+        // The watch neither reserves the unit nor takes mutex ownership;
         // another thread must still be able to complete the actual wait.
         EXPECT_EQ(mgr().wait(&id, 1, false, 0, kT1), WAIT_OBJECT_0);
         if (type == ObjType::Mutex) {
@@ -83,26 +107,129 @@ TEST_F(NtsyncTest, NotificationParkingPreservesEveryLocalObjectType) {
         } else {
             EXPECT_EQ(mgr().wait(&id, 1, false, 0, kT1), WAIT_TIMEOUT);
         }
+        // Unwatched: a later signal no longer touches the word.
+        const std::uint32_t after = word.load();
+        if (type == ObjType::Semaphore) {
+            EXPECT_TRUE(mgr().release_semaphore(id, 1, nullptr));
+        } else if (type != ObjType::Mutex) {
+            EXPECT_TRUE(mgr().set_event(id));
+        }
+        EXPECT_EQ(word.load(), after);
         mgr().destroy(id);
     }
 }
 
-TEST_F(NtsyncTest, NotificationParkingCancellationAndErrorsDoNotConsume) {
+TEST_F(NtsyncTest, WatchStatusReportsCancelInterruptAndDestroy) {
+    constexpr std::uint32_t kInterrupted = 0x7A11;
     const ObjectId id = mgr().create_event(false, true);
-    std::atomic<bool> cancelled{true};
-    EXPECT_EQ(mgr().wait_for_notification(&id, 1, 0, kT1,
-                                         &cancelled, true), WAIT_FAILED);
+    SharedWord shared;
+    std::atomic<std::uint32_t>& word = shared.word();
+    const ObjectId missing = id + 1000000;
+    Manager::Waiter rejected;
+    EXPECT_FALSE(mgr().watch(rejected, &missing, 1, kT1, &word));
+    EXPECT_FALSE(mgr().watch(rejected, &id, 1, kT1, nullptr));
+
+    Manager::Waiter watch;
+    ASSERT_TRUE(mgr().watch(watch, &id, 1, kInterrupted, &word));
+    std::atomic<bool> cancelled{false};
+    EXPECT_EQ(mgr().watch_status(watch, &cancelled), WAIT_TIMEOUT);
+    cancelled = true;
+    EXPECT_EQ(mgr().watch_status(watch, &cancelled), WAIT_FAILED);
     cancelled = false;
-    EXPECT_EQ(mgr().wait_for_notification(&id, 1, 0, kT1,
-                                         &cancelled, true), WAIT_OBJECT_0);
-    EXPECT_EQ(mgr().wait(&id, 1, false, 0, kT2), WAIT_OBJECT_0);
-    EXPECT_EQ(mgr().wait_for_notification(&id, 1, 0, kT1,
-                                         &cancelled, true), WAIT_TIMEOUT);
-    EXPECT_EQ(mgr().wait_for_notification(nullptr, 1, 0, kT1,
-                                         &cancelled, true), WAIT_FAILED);
+    // The signaled auto-reset event is still there: watching consumed nothing.
+    EXPECT_TRUE(mgr().probe(id, kT1));
+
+    std::uint32_t before = word.load();
+    mgr().notify_waiters();
+    EXPECT_NE(word.load(), before);
+    before = word.load();
+    mgr().interrupt_thread(kInterrupted);
+    EXPECT_NE(word.load(), before);
+    EXPECT_EQ(mgr().watch_status(watch, &cancelled), WAIT_FAILED);
+    mgr().unwatch(watch);
+
+    Manager::Waiter second;
+    ASSERT_TRUE(mgr().watch(second, &id, 1, kT1, &word));
+    EXPECT_EQ(mgr().watch_status(second, nullptr), WAIT_TIMEOUT);
+    before = word.load();
     mgr().destroy(id);
-    EXPECT_EQ(mgr().wait_for_notification(&id, 1, 0, kT1,
-                                         &cancelled, true), WAIT_FAILED);
+    EXPECT_NE(word.load(), before);
+    EXPECT_EQ(mgr().watch_status(second, nullptr), WAIT_FAILED);
+    mgr().unwatch(second);
+}
+
+// Learn WaitForMultipleObjects: a wait-all "does not modify the states of the
+// specified objects until the states of all objects have been set to
+// signaled". probe_all decides exactly that, duplicates included, and
+// changes nothing.
+TEST_F(NtsyncTest, ProbeAllDecidesWaitAllWithoutConsuming) {
+    const ObjectId sem = mgr().create_semaphore(1, 2);
+    const ObjectId ev = mgr().create_event(false, true);
+    const ObjectId both[] = {sem, ev};
+    const ObjectId twice[] = {sem, sem};
+    EXPECT_TRUE(mgr().probe_all(both, 2, kT1));
+    EXPECT_FALSE(mgr().probe_all(twice, 2, kT1));
+    EXPECT_TRUE(mgr().release_semaphore(sem, 1, nullptr));
+    EXPECT_TRUE(mgr().probe_all(twice, 2, kT1));
+    EXPECT_EQ(mgr().wait(twice, 2, true, 0, kT1), WAIT_OBJECT_0);
+    EXPECT_FALSE(mgr().probe_all(both, 2, kT1));
+    EXPECT_TRUE(mgr().probe(ev, kT1));
+    EXPECT_FALSE(mgr().probe_all(nullptr, 2, kT1));
+    mgr().destroy(sem);
+    EXPECT_FALSE(mgr().probe_all(both, 2, kT1));
+    mgr().destroy(ev);
+}
+
+// Learn WaitForMultipleObjectsEx: an alertable wait-all ends with
+// WAIT_IO_COMPLETION when an APC is queued, and wait-all modifies no object
+// unless all of them are signaled. The alert carries the APC: it ends the
+// wait, takes nothing from the set, and is itself left signaled.
+TEST_F(NtsyncTest, AlertEndsAnUnsatisfiedWaitAllWithoutConsuming) {
+    const ObjectId sem = mgr().create_semaphore(1, 1);
+    const ObjectId gate = mgr().create_event(true, false);
+    const ObjectId alert = mgr().create_event(false, false);
+    const ObjectId ids[] = {sem, gate};
+
+    std::atomic<std::uint32_t> result{0};
+    std::thread waiter([&] {
+        result = mgr().wait(ids, 2, true, INFINITE_TIMEOUT, kT1, nullptr,
+                            nullptr, alert);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    EXPECT_TRUE(mgr().set_event(alert));
+    waiter.join();
+    EXPECT_EQ(result.load(), WAIT_ALERTED);
+    EXPECT_TRUE(mgr().probe(alert, kT2));
+    EXPECT_TRUE(mgr().probe(sem, kT2));
+
+    // Already alerted on entry: a zero-timeout test still reports the alert.
+    EXPECT_EQ(mgr().wait(ids, 2, true, 0, kT1, nullptr, nullptr, alert),
+              WAIT_ALERTED);
+    EXPECT_TRUE(mgr().probe(sem, kT2));
+    // A satisfiable set wins over the alert, and is consumed as a whole.
+    EXPECT_TRUE(mgr().set_event(gate));
+    EXPECT_EQ(mgr().wait(ids, 2, true, 0, kT1, nullptr, nullptr, alert),
+              WAIT_OBJECT_0);
+    EXPECT_FALSE(mgr().probe(sem, kT2));
+    EXPECT_TRUE(mgr().probe(alert, kT2));
+    // No alert, no set: a plain timeout.
+    EXPECT_TRUE(mgr().reset_event(alert));
+    EXPECT_EQ(mgr().wait(ids, 2, true, 10, kT1, nullptr, nullptr, alert),
+              WAIT_TIMEOUT);
+    // A wait-all released by its objects after parking is still a grant, and
+    // a later alert signal finds no waiter to wake.
+    std::thread released([&] {
+        result = mgr().wait(ids, 2, true, INFINITE_TIMEOUT, kT1, nullptr,
+                            nullptr, alert);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    EXPECT_TRUE(mgr().release_semaphore(sem, 1, nullptr));
+    released.join();
+    EXPECT_EQ(result.load(), WAIT_OBJECT_0);
+    EXPECT_FALSE(mgr().probe(sem, kT2));
+    mgr().destroy(sem);
+    mgr().destroy(gate);
+    mgr().destroy(alert);
 }
 
 TEST_F(NtsyncTest, ImmediatelySatisfiedWaitReportsNoBlockedTime) {
@@ -129,6 +256,33 @@ TEST_F(NtsyncTest, ParkedWaitReportsBlockedTime) {
     signaler.join();
     EXPECT_GT(blocked_ns, 0u);
     mgr().destroy(id);
+}
+
+// Timing probe, not a contract (--gtest_also_run_disabled_tests): the
+// one-way latency of an auto-reset event handoff between two threads that
+// ping-pong (SetEvent -> the parked waiter returns), as a job system's
+// dependency edges pay it.
+TEST_F(NtsyncTest, DISABLED_EventPingPongLatency) {
+    const auto ping = mgr().create_event(false, false);
+    const auto pong = mgr().create_event(false, false);
+    constexpr unsigned rounds = 20000;
+    std::thread other([&] {
+        for (unsigned i = 0; i < rounds; ++i) {
+            if (mgr().wait(&ping, 1, false, 1000, kT2) != WAIT_OBJECT_0) return;
+            (void)mgr().set_event(pong);
+        }
+    });
+    const auto start = std::chrono::steady_clock::now();
+    for (unsigned i = 0; i < rounds; ++i) {
+        (void)mgr().set_event(ping);
+        ASSERT_EQ(mgr().wait(&pong, 1, false, 1000, kT1), WAIT_OBJECT_0);
+    }
+    const double us = std::chrono::duration<double, std::micro>(
+        std::chrono::steady_clock::now() - start).count() / (2.0 * rounds);
+    other.join();
+    mgr().destroy(ping);
+    mgr().destroy(pong);
+    std::fprintf(stderr, "[timing] event handoff one-way %.2f us\n", us);
 }
 
 TEST_F(NtsyncTest, WakeLatencySeparatesReadyObjectsFromParkedHandoffs) {
@@ -217,6 +371,58 @@ TEST_F(NtsyncTest, MutexAbandonedReturnsAbandoned) {
     mgr().destroy(id);
 }
 
+// handles_waits_probe (x86 and x64): a wait-all that takes an abandoned
+// mutex returns 0x80 whatever the mutex's index (wfmo_all_abandoned_at0_of3,
+// _at1_of3, _at2_of3) and with two abandoned (_at1_at2, _at0_at2).
+TEST_F(NtsyncTest, WaitAllWithAbandonedMutexReturnsAbandoned0AtAnyIndex) {
+    const ObjectId e1 = mgr().create_event(true, true);
+    const ObjectId e2 = mgr().create_event(true, true);
+    const ObjectId m1 = mgr().create_mutex(false, 0);
+    const ObjectId m2 = mgr().create_mutex(false, 0);
+    auto abandon = [&](ObjectId m) {
+        const ObjectId one[] = { m };
+        ASSERT_EQ(mgr().wait(one, 1, false, 0, kT1), WAIT_OBJECT_0);
+        mgr().abandon_for_thread(kT1);
+    };
+    const ObjectId sets[][3] = {
+        { m1, e1, e2 }, { e1, m1, e2 }, { e1, e2, m1 },
+    };
+    for (const auto& set : sets) {
+        abandon(m1);
+        EXPECT_EQ(mgr().wait(set, 3, true, 0, kT2), WAIT_ABANDONED_0);
+        EXPECT_TRUE(mgr().release_mutex(m1, kT2));
+    }
+    const ObjectId two_sets[][3] = { { e1, m1, m2 }, { m1, e1, m2 } };
+    for (const auto& set : two_sets) {
+        abandon(m1);
+        abandon(m2);
+        EXPECT_EQ(mgr().wait(set, 3, true, 0, kT2), WAIT_ABANDONED_0);
+        EXPECT_TRUE(mgr().release_mutex(m1, kT2));
+        EXPECT_TRUE(mgr().release_mutex(m2, kT2));
+    }
+    mgr().destroy(e1); mgr().destroy(e2);
+    mgr().destroy(m1); mgr().destroy(m2);
+}
+
+// handles_waits_probe wfmo_all_abandoned_while_parked_at2: the owner dies
+// while the wait-all is parked, and the woken wait returns 0x80.
+TEST_F(NtsyncTest, ParkedWaitAllGrantedAbandonedMutexReturnsAbandoned0) {
+    const ObjectId e1 = mgr().create_event(true, true);
+    const ObjectId e2 = mgr().create_event(true, true);
+    const ObjectId m1 = mgr().create_mutex(true, kT1);
+    const ObjectId set[] = { e1, e2, m1 };
+    std::uint32_t result = 0xDEADBEEFu;
+    std::thread waiter([&] {
+        result = mgr().wait(set, 3, true, 5000, kT2);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    mgr().abandon_for_thread(kT1);
+    waiter.join();
+    EXPECT_EQ(result, WAIT_ABANDONED_0);
+    EXPECT_TRUE(mgr().release_mutex(m1, kT2));
+    mgr().destroy(e1); mgr().destroy(e2); mgr().destroy(m1);
+}
+
 TEST_F(NtsyncTest, WaitAllAtomicNoPartialConsume) {
     // Two auto-reset events: only the FIRST is signaled.  WaitAll must NOT
     // consume the first event because the second is not satisfiable.
@@ -224,7 +430,7 @@ TEST_F(NtsyncTest, WaitAllAtomicNoPartialConsume) {
     auto b = mgr().create_event(false, /*initial=*/false);
     ObjectId ids[] = { a, b };
     EXPECT_EQ(mgr().wait(ids, 2, /*wait_all=*/true, 0, kT1), WAIT_TIMEOUT);
-    // 'a' must still be signaled — verify by single-object wait.
+    // 'a' must still be signaled -- verify by single-object wait.
     ObjectId one[] = { a };
     EXPECT_EQ(mgr().wait(one, 1, false, 0, kT1), WAIT_OBJECT_0);
     mgr().destroy(a);
@@ -341,16 +547,50 @@ TEST_F(NtsyncTest, SetEventInvokesHostWakeOnlyForArmedObjects) {
     // The host parks on its armed wait set, not every signal in a process.
     EXPECT_TRUE(mgr().set_event(id));
     EXPECT_EQ(wakes.load(std::memory_order_relaxed), 0);
-    mgr().arm_host_wake(kT1, &id, 1);
+    const auto token = mgr().arm_host_wake(kT1, &id, 1);
     EXPECT_TRUE(mgr().set_event(other));
     EXPECT_EQ(wakes.load(std::memory_order_relaxed), 0);
     EXPECT_TRUE(mgr().set_event(id));
     EXPECT_EQ(wakes.load(std::memory_order_relaxed), 1);
-    mgr().disarm_host_wake(kT1);
+    mgr().disarm_host_wake(token);
+    EXPECT_EQ(wakes.load(std::memory_order_relaxed), 1);
     EXPECT_TRUE(mgr().set_event(id));
     EXPECT_EQ(wakes.load(std::memory_order_relaxed), 1);
     mgr().destroy(id);
     mgr().destroy(other);
+    mgr().set_host_wake({});
+}
+
+// A wait nested inside another's arm-to-park window arms on top of it.
+// Closing the inner arm keeps the outer one armed and wakes the host so the
+// outer wait re-probes.
+TEST_F(NtsyncTest, NestedHostArmKeepsTheEnclosingArm) {
+    std::atomic<int> wakes{0};
+    mgr().set_host_wake([&] { wakes.fetch_add(1, std::memory_order_relaxed); });
+    auto outer_id = mgr().create_event(false, false);
+    auto inner_id = mgr().create_event(false, false);
+    const auto outer = mgr().arm_host_wake(kT1, &outer_id, 1);
+    const auto inner = mgr().arm_host_wake(kT1, &inner_id, 1);
+    EXPECT_NE(outer, inner);
+    EXPECT_TRUE(mgr().set_event(outer_id));
+    EXPECT_EQ(wakes.load(std::memory_order_relaxed), 1);
+    mgr().disarm_host_wake(inner);
+    EXPECT_EQ(wakes.load(std::memory_order_relaxed), 2);
+    EXPECT_TRUE(mgr().set_event(inner_id));
+    EXPECT_EQ(wakes.load(std::memory_order_relaxed), 2);
+    ObjectId ids[] = {outer_id};
+    EXPECT_EQ(mgr().wait(ids, 1, false, 0, kT1), WAIT_OBJECT_0);
+    // Consuming the armed event is no signal: the host is not woken for it.
+    EXPECT_EQ(wakes.load(std::memory_order_relaxed), 2);
+    EXPECT_TRUE(mgr().set_event(outer_id));
+    EXPECT_EQ(wakes.load(std::memory_order_relaxed), 3);
+    mgr().disarm_host_wake(outer);
+    EXPECT_EQ(wakes.load(std::memory_order_relaxed), 3);
+    EXPECT_TRUE(mgr().set_event(outer_id));
+    EXPECT_EQ(wakes.load(std::memory_order_relaxed), 3);
+    mgr().disarm_host_wake(outer);
+    mgr().destroy(outer_id);
+    mgr().destroy(inner_id);
     mgr().set_host_wake({});
 }
 
@@ -479,7 +719,7 @@ TEST_F(NtsyncTest, DISABLED_WakeThroughputWithManyWaiters) {
 
 namespace {
 
-// A pool of threads parked on ONE wait-any {stop, obj} wait; each returns
+// A pool of threads parked on one wait-any {stop, obj} wait; each returns
 // after consuming `obj` once (or when `stop` is set).
 struct Herd {
     Manager& mgr;
@@ -695,7 +935,7 @@ TEST_F(NtsyncTest, WaitAllWaiterDoesNotStealAutoResetFromWaitAnyWaiters) {
     EXPECT_EQ(c1.wakes - c0.wakes, 1u) << "the wait-all must not be woken";
 
     // Now make the wait-all completable: set other, then ev. The second set
-    // goes to the wait-all (registered first), consuming BOTH objects.
+    // goes to the wait-all (registered first), consuming both objects.
     ASSERT_TRUE(mgr().set_event(other));
     herd.settle();
     EXPECT_EQ(all_result.load(), 0xDEADBEEFu) << "ev is clear: not yet";
@@ -916,4 +1156,118 @@ TEST_F(NtsyncTest, InterruptThreadEndsParkedWaitWithoutConsuming) {
     ASSERT_TRUE(mgr().release_semaphore(sem, 1, nullptr));
     EXPECT_EQ(mgr().wait(ids, 1, false, 0, kT1), WAIT_OBJECT_0);
     mgr().destroy(sem);
+}
+
+// =============================================================================
+// Watching before sleeping (wait_pace.hpp): a wait that is satisfied while its
+// thread still watches the park word ends without a system call on either
+// side. Who is released, and with what result, is the same as for a sleeper.
+// =============================================================================
+
+#if defined(__APPLE__) && defined(__aarch64__)
+TEST_F(NtsyncTest, ShortWaitsLearnToEndWithoutASleep) {
+    const ObjectId ping = mgr().create_event(false, false);
+    const ObjectId pong = mgr().create_event(false, false);
+    constexpr int kRounds = 20000;
+    const auto c0 = mgr().wake_counters();
+    std::thread peer([&] {
+        for (int i = 0; i < kRounds; ++i) {
+            EXPECT_EQ(mgr().wait(&ping, 1, false, INFINITE_TIMEOUT, 0x5C01), WAIT_OBJECT_0);
+            EXPECT_TRUE(mgr().set_event(pong));
+        }
+    });
+    for (int i = 0; i < kRounds; ++i) {
+        EXPECT_TRUE(mgr().set_event(ping));
+        EXPECT_EQ(mgr().wait(&pong, 1, false, INFINITE_TIMEOUT, 0x5C02), WAIT_OBJECT_0);
+    }
+    peer.join();
+    const auto c1 = mgr().wake_counters();
+    const auto parks = c1.waits - c0.waits;
+    EXPECT_GT(parks, 0u);
+    EXPECT_GT(c1.watched - c0.watched, parks / 2)
+        << "a hand-over that takes under a microsecond still sleeps";
+    EXPECT_FALSE(mgr().probe(ping, 0x5FFF));
+    EXPECT_FALSE(mgr().probe(pong, 0x5FFF));
+    mgr().destroy(ping);
+    mgr().destroy(pong);
+}
+#endif
+
+// Every kind of end at once: grants to watchers and to sleepers, timeouts and
+// rescans. No unit is lost and none is granted twice.
+TEST_F(NtsyncTest, WatchersAndSleepersConserveSemaphoreUnits) {
+    const ObjectId sem = mgr().create_semaphore(0, 1 << 20);
+    const ObjectId gate = mgr().create_event(true, true);
+    constexpr int kUnits = 30000;
+    constexpr int kThreads = 6;
+    std::atomic<int> taken{0};
+    std::atomic<bool> stop{false};
+    std::vector<std::thread> threads;
+    for (int t = 0; t < kThreads; ++t) {
+        threads.emplace_back([&, t] {
+            const auto tid = static_cast<std::uint32_t>(0x5D00 + t);
+            const ObjectId both[2] = {gate, sem};
+            while (!stop.load(std::memory_order_acquire)) {
+                // Half of the threads take the unit with a wait for all.
+                const std::uint32_t r =
+                    t % 2 == 0 ? mgr().wait(&sem, 1, false, 1, tid)
+                               : mgr().wait(both, 2, true, t == 1 ? 1 : 20, tid);
+                if (r == WAIT_OBJECT_0) taken.fetch_add(1);
+                else EXPECT_EQ(r, WAIT_TIMEOUT);
+            }
+        });
+    }
+    std::thread waker([&] {
+        while (!stop.load(std::memory_order_acquire)) {
+            mgr().notify_waiters();
+            std::this_thread::sleep_for(std::chrono::microseconds(50));
+        }
+    });
+    for (int released = 0; released < kUnits;) {
+        const int n = 1 + released % 5;
+        ASSERT_TRUE(mgr().release_semaphore(sem, n, nullptr));
+        released += n;
+        if (released >= kUnits) taken.fetch_sub(released - kUnits);
+        if (released % 7 == 0) std::this_thread::sleep_for(std::chrono::microseconds(released % 40));
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    while (taken.load() < kUnits &&
+           std::chrono::steady_clock::now() - t0 < std::chrono::seconds(20)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    stop.store(true, std::memory_order_release);
+    for (auto& t : threads) t.join();
+    waker.join();
+    EXPECT_EQ(taken.load(), kUnits);
+    EXPECT_FALSE(mgr().probe(sem, 0x5FFF));
+    mgr().destroy(sem);
+    mgr().destroy(gate);
+}
+
+// A signal on an object outside the manager reaches a host thread parked in
+// its run loop, and nobody else: no parked waiter is made to look again.
+TEST_F(NtsyncTest, WakeHostReachesOnlyAnArmedHostThread) {
+    const ObjectId stop = mgr().create_event(true, false);
+    const ObjectId ev = mgr().create_event(false, false);
+    Herd herd(mgr(), stop, ev);
+    herd.park(4, 0x5E00);
+    std::atomic<int> host{0};
+    mgr().set_host_wake([&] { host.fetch_add(1); });
+    const auto c0 = mgr().wake_counters();
+    mgr().wake_host();
+    EXPECT_EQ(host.load(), 0) << "nobody is parked in a run loop";
+    const std::uint64_t token = mgr().arm_host_wake(0x5E10, nullptr, 0);
+    mgr().wake_host();
+    EXPECT_EQ(host.load(), 1);
+    mgr().disarm_host_wake(token);
+    mgr().wake_host();
+    EXPECT_EQ(host.load(), 1);
+    herd.settle();
+    const auto c1 = mgr().wake_counters();
+    EXPECT_EQ(c1.wakes - c0.wakes, 0u);
+    EXPECT_EQ(c1.spurious_wakes - c0.spurious_wakes, 0u);
+    mgr().set_host_wake(nullptr);
+    herd.finish();
+    mgr().destroy(ev);
+    mgr().destroy(stop);
 }

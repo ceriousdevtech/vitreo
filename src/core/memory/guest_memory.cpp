@@ -2,6 +2,8 @@
 /// @brief Implementation of GuestMemory
 
 #include "guest_memory.hpp"
+#include "guarded_copy.hpp"
+#include "identity_exec_extents.hpp"
 #include "mem_watch.hpp"
 #include "write_watch_traps.hpp"
 
@@ -53,13 +55,20 @@ struct ThreadTlb {
     u8 page_hints[1024]{};
     u8 hand{0};
     u8 last{0};
-    // Slots filled since the last whole-TLB discard: they are 0..filled-1,
-    // because a discard rewinds `hand` to 0. A miss scans only those.
+    // Live entries occupy [0, filled). Until full, hand == filled.
+    // Every other slot must be empty because hints span the whole array.
     u16 filled{0};
     u64 generation{0};
     u64 protect_seq{0};
     const void* owner{nullptr};
     u8 alternate_page_hints[1024]{};
+
+    void clear_entries() noexcept {
+        std::fill_n(entries, filled, TlbEntry{});
+        hand = 0;
+        filled = 0;
+        last = 0;
+    }
 };
 
 // initial-exec TLS model: on macOS arm64 the default ("global-dynamic")
@@ -128,19 +137,23 @@ inline bool tlb_range_overlaps(GuestAddr a0, GuestAddr a1,
         tlb.protect_seq, events, GuestMemory::kProtectShootdownLog, &overflow);
     tlb.protect_seq = seq;
     if (overflow) {
-        for (auto& e : tlb.entries) e = {};
-        tlb.hand = 0;
-        tlb.filled = 0;
-        tlb.last = 0;
+        tlb.clear_entries();
         return;
     }
-    for (usize i = 0; i < n; ++i) {
-        for (auto& e : tlb.entries) {
-            if (e.host_data &&
-                tlb_range_overlaps(e.base, e.limit, events[i].addr,
-                                   events[i].size)) {
-                e = {};
-            }
+    // The log invalidates by address, not by slot. Keep the live set
+    // dense so a run of commits does not leave hundreds of empty slots
+    // to scan on every miss. Hints are revalidated by tlb_find. Clear
+    // the old tail as even an out-of-prefix hint can still name it.
+    for (usize i = 0; i < n && tlb.filled != 0; ++i) {
+        for (usize j = tlb.filled; j-- > 0;) {
+            auto& e = tlb.entries[j];
+            if (!tlb_range_overlaps(e.base, e.limit, events[i].addr, events[i].size))
+                continue;
+            // Descending order: the last entry already passed this test.
+            --tlb.filled;
+            if (j != tlb.filled) e = tlb.entries[tlb.filled];
+            tlb.entries[tlb.filled] = {};
+            tlb.hand = static_cast<u8>(tlb.filled);
         }
     }
 }
@@ -160,7 +173,7 @@ inline bool tlb_entry_covers(const TlbEntry& e, GuestAddr addr,
                              usize size) noexcept {
     // `addr + size` must not be used here: it wraps for addresses near
     // UINT64_MAX, which made a bogus address satisfy the bound and
-    // return host_data + (addr - base) — a wild pointer the caller then
+    // return host_data + (addr - base) -- a wild pointer the caller then
     // wrote through (host SIGBUS rather than a guest fault).
     return e.host_data && addr >= e.base && addr < e.limit &&
            size <= static_cast<usize>(e.limit - addr);
@@ -205,10 +218,7 @@ inline TlbEntry* tlb_find(const GuestMemory* owner, u64 gen,
             }
         }
     } else {
-        for (auto& e : tlb.entries) e = {};
-        tlb.hand = 0;
-        tlb.filled = 0;
-        tlb.last = 0;
+        tlb.clear_entries();
         tlb.generation = gen;
         tlb.protect_seq = owner->protect_sequence();
         tlb.owner = owner;
@@ -236,10 +246,7 @@ inline void tlb_fill(GuestAddr base, usize alloc_size,
 inline void tlb_resync(const GuestMemory* owner, u64 stable_gen) {
     ThreadTlb& tlb = t_tlb;
     if (tlb.owner != owner || tlb.generation != stable_gen) {
-        for (auto& e : tlb.entries) e = {};
-        tlb.hand = 0;
-        tlb.filled = 0;
-        tlb.last = 0;
+        tlb.clear_entries();
         tlb.generation = stable_gen;
         tlb.protect_seq = owner->protect_sequence();
         tlb.owner = owner;
@@ -300,7 +307,7 @@ GuestAddr GuestMemory::find_free_gap(GuestAddr min_start, usize size,
     GuestAddr candidate = align_up(min_start, base_align);
 
     // Exclusive end of the searchable user VA range. Non-LAA 32-bit processes
-    // must not receive CRT/D3D Map arenas at 0x80000000+ — guest code treating
+    // must not receive CRT/D3D Map arenas at 0x80000000+ -- guest code treating
     // pointers as signed or capped at 2 GiB then AVs (observed: 0x80001000).
     const GuestAddr search_end = m_maximum_user_address != 0
         ? static_cast<GuestAddr>(m_maximum_user_address) + 1u
@@ -337,7 +344,7 @@ GuestAddr GuestMemory::find_free_gap(GuestAddr min_start, usize size,
     // identity mapping) and regions already mapped. Clearing one can push the
     // candidate into the other, so the scan restarts whenever it moves. The
     // candidate only ever increases and fits() bounds it, so this terminates.
-    // With no holes recorded — every translated run — the hole pass is a no-op
+    // With no holes recorded -- every translated run -- the hole pass is a no-op
     // and this is the original single-pass region scan.
     for (;;) {
         const GuestAddr cleared =
@@ -400,6 +407,7 @@ GuestAddr GuestMemory::map_first_fit(GuestAddr min_start, usize size,
     // Bounded: each retry means another thread mapped the gap we found, so
     // the table strictly grew; thousands of consecutive losses would mean a
     // livelock, reported rather than spun on.
+    min_start = placement_floor(min_start);
     for (int attempt = 0; attempt < 1024; ++attempt) {
         const GuestAddr base = find_free_gap(min_start, size, alignment);
         if (base == 0) {
@@ -485,62 +493,59 @@ const u8* GuestMemory::resolve_for_read(GuestAddr addr, usize size, Error* err) 
 // Instruction fetch. PAGE_EXECUTE (Learn, Memory Protection Constants)
 // "enables execute access" with no read access, so an execute-only page --
 // a PE section flagged IMAGE_SCN_MEM_EXECUTE without IMAGE_SCN_MEM_READ, or
-// VirtualProtect(PAGE_EXECUTE) -- must fetch. Readable pages keep fetching as
-// before. Data reads of such a page still go through resolve_for_read.
+// VirtualProtect(PAGE_EXECUTE) -- must fetch. With DEP enabled, readability
+// alone gives no execute access.
 const u8* GuestMemory::resolve_for_fetch(GuestAddr addr, usize size, Error* err) const {
     return resolve_for_access(addr, size, err, true);
 }
 
 const u8* GuestMemory::resolve_for_access(GuestAddr addr, usize size, Error* err,
                                           bool fetch) const {
-    u64 gen = m_translation_generation.load(std::memory_order_acquire);
-    if (TlbEntry* e = tlb_find(this, gen, addr, size)) {
-        if (!e->readable && !(fetch && e->executable)) {
+    const auto allows = [&](bool readable, bool executable) {
+        return (readable && (!fetch || !m_require_execute_permission)) ||
+               (fetch && executable);
+    };
+    const u64 gen = m_translation_generation.load(std::memory_order_acquire);
+    if (const TlbEntry* e = tlb_find(this, gen, addr, size)) {
+        if (!allows(e->readable, e->executable)) {
             if (err) *err = Error::ProtectionFault;
             return nullptr;
         }
         return e->host_data + (addr - e->base);
     }
-    // Slow path: fall through to resolve_addr which fills the TLB
-    bool writable = false;
-    const u8* p = resolve_addr(addr, size, &writable);
-    if (!p) {
-        // A legal access may cross two differently protected 4 KiB runs
-        // (for example RW into RO) while remaining entirely readable. Such a
-        // range cannot be represented by one uniform TLB entry, so validate it
-        // directly and return the contiguous backing pointer without caching.
-        std::shared_lock lk(m_regions_mutex);
-        const MappedRegion* mapped = find_region(addr);
-        if (mapped == nullptr) {
-            if (err) *err = Error::InvalidAddress;
-            return nullptr;
-        }
-        const usize offset = static_cast<usize>(addr - mapped->base);
-        if (offset >= mapped->requested_size ||
-            size > mapped->requested_size - offset) {
-            if (err) *err = Error::InvalidAddress;
-            return nullptr;
-        }
-        const usize end = offset + size;
-        usize cursor = offset;
-        while (cursor < end) {
-            const ProtectionSpan span = protection_span(*mapped, cursor);
-            if (!has_flag(span.protection, MemoryProtection::Read) &&
-                !(fetch && has_flag(span.protection, MemoryProtection::Execute))) {
-                if (err) *err = Error::ProtectionFault;
-                return nullptr;
-            }
-            cursor = std::min(span.end, end);
-        }
-        return mapped->region.ptr_at(offset);
-    }
-    // Check readable via the freshly-filled TLB entry
-    if (TlbEntry* e2 = tlb_find(this, m_translation_generation.load(std::memory_order_acquire), addr, size); e2 && !e2->readable &&
-        !(fetch && e2->executable)) {
-        if (err) *err = Error::ProtectionFault;
+    std::shared_lock lk(m_regions_mutex);
+    const MappedRegion* mapped = find_region(addr);
+    if (mapped == nullptr) {
+        if (err) *err = Error::InvalidAddress;
         return nullptr;
     }
-    return p;
+    const usize offset = static_cast<usize>(addr - mapped->base);
+    if (offset >= mapped->requested_size ||
+        size > mapped->requested_size - offset) {
+        if (err) *err = Error::InvalidAddress;
+        return nullptr;
+    }
+    const usize end = offset + size;
+    usize cursor = offset;
+    do {
+        const ProtectionSpan span = protection_span(*mapped, cursor);
+        const bool readable = has_flag(span.protection, MemoryProtection::Read);
+        const bool executable = has_flag(span.protection, MemoryProtection::Execute);
+        if (!allows(readable, executable)) {
+            if (err) *err = Error::ProtectionFault;
+            return nullptr;
+        }
+        // A range crossing protection runs has no uniform TLB entry.
+        if (cursor == offset && end <= span.end) {
+            tlb_resync(this, m_translation_generation.load(std::memory_order_relaxed));
+            tlb_fill(mapped->base + span.begin, span.end - span.begin,
+                     const_cast<u8*>(mapped->region.data()) + span.begin,
+                     has_flag(span.protection, MemoryProtection::Write),
+                     readable, executable);
+        }
+        cursor = span.end;
+    } while (cursor < end);
+    return mapped->region.ptr_at(offset);
 }
 
 ReadResult<u8> GuestMemory::read_u8(GuestAddr addr) const {
@@ -601,6 +606,10 @@ ReadResult<u64> GuestMemory::read_u64(GuestAddr addr) const {
 }
 
 VoidResult GuestMemory::read_bytes(GuestAddr addr, Byte* buffer, usize size) const {
+    // Multi-byte reads (vector loads, host API reads of guest buffers) are
+    // reported as one span; the value shown is the span's first byte once
+    // read, 0 here.
+    if (read_watch_enabled()) read_watch_check(addr, size, 0);
     if (buffer == nullptr || size == 0) {
         return VoidResult::err(Error::InvalidArgument);
     }
@@ -712,6 +721,19 @@ const u8* GuestMemory::resolve_addr(GuestAddr addr, usize size, bool* writable) 
     return mapped->region.ptr_at(offset);
 }
 
+bool GuestMemory::is_mapped(GuestAddr guest_addr, usize size) const {
+    // An entry is one protection run of a mapped region, whatever it allows.
+    const u64 generation = m_translation_generation.load(std::memory_order_acquire);
+    if (tlb_find(this, generation, guest_addr, size) != nullptr) return true;
+
+    std::shared_lock lk(m_regions_mutex);
+    const MappedRegion* mapped = find_region(guest_addr);
+    if (mapped == nullptr) return false;
+    const usize offset = guest_addr - mapped->base;
+    const usize accessible = mapped->requested_size;
+    return offset < accessible && size <= accessible - offset;
+}
+
 bool GuestMemory::is_range_writable(GuestAddr addr, usize size,
                                     bool is_64bit) const {
     if (size == 0) return true;
@@ -722,18 +744,31 @@ bool GuestMemory::is_range_writable(GuestAddr addr, usize size,
     if (addr > arch_max) return false;
     if (static_cast<u64>(size) - 1 > arch_max - addr) return false;
 
-    // Walk the range so a span crossing out of a mapped region is rejected
-    // even when its first byte resolves.
-    u64 remaining = size;
-    u64 cursor = addr;
-    while (remaining > 0) {
-        bool writable = false;
-        const u8* p = resolve_addr(cursor, 1, &writable);
-        if (!p || !writable) return false;
-        ++cursor;
-        --remaining;
+    const u64 generation = m_translation_generation.load(std::memory_order_acquire);
+    if (const TlbEntry* entry = tlb_find(this, generation, addr, size)) {
+        return entry->writable;
     }
-    return true;
+
+    std::shared_lock lock(m_regions_mutex);
+    tlb_resync(this, m_translation_generation.load(std::memory_order_relaxed));
+    for (;;) {
+        const MappedRegion* mapped = find_region(addr);
+        if (!mapped) return false;
+        const usize offset = addr - mapped->base;
+        const ProtectionSpan span = protection_span(*mapped, offset);
+        if (!has_flag(span.protection, MemoryProtection::Write)) return false;
+
+        const usize available = span.end - offset;
+        if (size <= available) {
+            tlb_fill(mapped->base + span.begin, span.end - span.begin,
+                     const_cast<u8*>(mapped->region.data()) + span.begin,
+                     true, has_flag(span.protection, MemoryProtection::Read),
+                     has_flag(span.protection, MemoryProtection::Execute));
+            return true;
+        }
+        addr += available;
+        size -= available;
+    }
 }
 
 u8* GuestMemory::resolve_addr_mut(GuestAddr addr, usize size, bool* writable,
@@ -806,8 +841,14 @@ const Byte* GuestMemory::fetch_ptr(GuestAddr addr, usize size) const {
 ReadResult<u8> GuestMemory::fetch_u8(GuestAddr addr) const {
     Error fetch_err = Error::ProtectionFault;
     const u8* p = resolve_for_fetch(addr, 1, &fetch_err);
-    if (!p) return ReadResult<u8>::err(fetch_err);
-    return ReadResult<u8>::ok(*p);
+    u8 value = 0;
+    if (!p || !guarded_copy(&value, p, 1)) return ReadResult<u8>::err(fetch_err);
+    return ReadResult<u8>::ok(value);
+}
+
+bool GuestMemory::fetch_bytes(GuestAddr addr, Byte* out, usize size) const noexcept {
+    const Byte* p = resolve_for_fetch(addr, size);
+    return p != nullptr && guarded_copy(out, p, size);
 }
 
 bool GuestMemory::guest_can_write(GuestAddr addr, usize size) {
@@ -1077,7 +1118,7 @@ GuestMemory::RegionInfo GuestMemory::get_region_info_cached(GuestAddr addr) cons
         }
         return { e->base, e->limit, e->host_data };
     }
-    // TLB miss — fall back to the locked region lookup.
+    // TLB miss -- fall back to the locked region lookup.
     return get_region_info(addr);
 }
 
@@ -1179,10 +1220,11 @@ u32 GuestMemory::jit_code_chunk_refs(GuestAddr addr) const noexcept {
     return __atomic_load_n(&m_jit_code_chunk_pages[chunk], __ATOMIC_ACQUIRE);
 }
 
-void GuestMemory::retain_one_jit_code_page(GuestAddr page) {
+GuestMemory::JitCodeLines* GuestMemory::retain_one_jit_code_page(
+    GuestAddr page, u64 lines) {
     JitCodePageShard& shard = jit_code_page_shard(page);
     std::lock_guard<SpinRwLock> lock(shard.lock);
-    retain_jit_code_page_locked(shard, page);
+    return retain_jit_code_page_locked(shard, page, lines);
 }
 
 void GuestMemory::release_one_jit_code_page(GuestAddr page) {
@@ -1192,8 +1234,13 @@ void GuestMemory::release_one_jit_code_page(GuestAddr page) {
 }
 
 void GuestMemory::retain_jit_code_page(GuestAddr page) {
+    (void)retain_jit_code_page(page, ~u64{0});
+}
+
+GuestMemory::JitCodeLines* GuestMemory::retain_jit_code_page(GuestAddr page,
+                                                             u64 lines) {
     page &= ~GuestAddr{0xFFF};
-    retain_one_jit_code_page(page);
+    JitCodeLines* const word = retain_one_jit_code_page(page, lines);
     // A writable alias of this page writes the same bytes at a different guest
     // address. The inline store fast path is keyed by page, so the alias page
     // must be marked as code too or those stores never reach the helper that
@@ -1201,8 +1248,107 @@ void GuestMemory::retain_jit_code_page(GuestAddr page) {
     // mirror is retained under its own shard's lock; both are marked before
     // this returns, which is before the caller makes the translation
     // reachable.
+    for_each_code_alias_mirror(page, [this, lines](GuestAddr mirror) {
+        (void)retain_one_jit_code_page(mirror, lines);
+    });
+    return word;
+}
+
+void GuestMemory::add_jit_code_lines_slow(GuestAddr page, u64 lines,
+                                          JitCodeLines& word) {
+    // seq_cst: either a store that misses these lines is counted before the
+    // caller reads code_write_sequence, or it sees them (note_code_write).
+    word.fetch_or(lines, std::memory_order_seq_cst);
+    // A mirror was retained with the page, so its word exists as well.
     for_each_code_alias_mirror(
-        page, [this](GuestAddr mirror) { retain_one_jit_code_page(mirror); });
+        page & ~GuestAddr{0xFFF}, [this, lines](GuestAddr mirror) {
+            JitCodePageShard& shard = jit_code_page_shard(mirror);
+            std::lock_guard<SpinRwLock> lock(shard.lock);
+            if (mirror < (GuestAddr{1} << 32)) {
+                m_jit_code_page_lines[static_cast<u32>(mirror) >> 12].fetch_or(
+                    lines, std::memory_order_seq_cst);
+            } else if (const auto it = shard.high_refs.find(mirror);
+                       it != shard.high_refs.end()) {
+                it->second.lines.fetch_or(lines, std::memory_order_seq_cst);
+            }
+        });
+}
+
+void GuestMemory::add_jit_code_lines(GuestAddr lo, GuestAddr hi) {
+    for (GuestAddr page = lo & ~GuestAddr{0xFFF}; page < hi; page += 0x1000) {
+        const u64 lines = jit_code_line_mask(page, lo, hi);
+        JitCodeLines* word = nullptr;
+        if (page < (GuestAddr{1} << 32)) {
+            word = &m_jit_code_page_lines[static_cast<u32>(page) >> 12];
+        } else {
+            JitCodePageShard& shard = jit_code_page_shard(page);
+            std::shared_lock<SpinRwLock> lock(shard.lock);
+            const auto it = shard.high_refs.find(page);
+            // Retained by the caller, so the node outlives the lock.
+            if (it != shard.high_refs.end()) word = &it->second.lines;
+        }
+        if (word != nullptr) add_jit_code_lines(page, lines, *word);
+        if (page + 0x1000 < page) break;
+    }
+}
+
+void GuestMemory::retain_jit_code_range(GuestAddr lo, GuestAddr hi) {
+    for (GuestAddr page = lo & ~GuestAddr{0xFFF}; page < hi; page += 0x1000) {
+        (void)retain_jit_code_page(page, jit_code_line_mask(page, lo, hi));
+        if (page + 0x1000 < page) break;
+    }
+}
+
+void GuestMemory::release_jit_code_range(GuestAddr lo, GuestAddr hi) {
+    for (GuestAddr page = lo & ~GuestAddr{0xFFF}; page < hi; page += 0x1000) {
+        release_jit_code_page(page);
+        if (page + 0x1000 < page) break;
+    }
+}
+
+u64 GuestMemory::jit_code_page_lines(GuestAddr page) const noexcept {
+    if (page < (GuestAddr{1} << 32)) {
+        return m_jit_code_page_lines[static_cast<u32>(page) >> 12].load(
+            std::memory_order_seq_cst);
+    }
+    if (m_jit_high_chunk_counts[jit_high_chunk_slot(page)].load(
+            std::memory_order_seq_cst) == 0) {
+        return 0;
+    }
+    const JitCodePageShard& shard = jit_code_page_shard(page);
+    std::shared_lock<SpinRwLock> lock(shard.lock);
+    const auto it = shard.high_refs.find(page);
+    return it == shard.high_refs.end()
+        ? 0 : it->second.lines.load(std::memory_order_seq_cst);
+}
+
+bool GuestMemory::jit_code_lines_overlap(GuestAddr addr,
+                                         usize size) const noexcept {
+    if (size == 0) return false;
+    constexpr usize kMaxPages = 16;
+    const GuestAddr last = addr + (size - 1);
+    if (size > kMaxPages * 0x1000 || last < addr) {
+        return jit_code_pages_overlap(addr, size);
+    }
+    for (GuestAddr page = addr & ~GuestAddr{0xFFF};; page += 0x1000) {
+        const GuestAddr hi = std::min<GuestAddr>(last, page + 0xFFF) + 1;
+        const u64 lines = hi == 0 ? ~u64{0} : jit_code_line_mask(page, addr, hi);
+        if ((jit_code_page_lines(page) & lines) != 0) return true;
+        if (page == (last & ~GuestAddr{0xFFF})) return false;
+    }
+}
+
+void GuestMemory::note_code_write(GuestAddr addr, usize size) noexcept {
+    if (size == 0) return;
+    const GuestAddr last = addr + (size - 1);
+    if (last < addr || ((last >> 12) - (addr >> 12)) > 1) {
+        m_code_write_seq_wide.fetch_add(1, std::memory_order_seq_cst);
+        return;
+    }
+    code_write_seq(addr).fetch_add(1, std::memory_order_seq_cst);
+    if ((last >> 12) != (addr >> 12)) {
+        code_write_seq(last).fetch_add(1, std::memory_order_seq_cst);
+    }
 }
 
 namespace {
@@ -1247,8 +1393,8 @@ void GuestMemory::for_each_code_alias_mirror(
     }
 }
 
-void GuestMemory::retain_jit_code_page_locked(JitCodePageShard& shard,
-                                              GuestAddr page) {
+GuestMemory::JitCodeLines* GuestMemory::retain_jit_code_page_locked(
+    JitCodePageShard& shard, GuestAddr page, u64 lines) {
     const GuestAddr page_hi = page + 0x1000;
     // Shards widen concurrently, so a plain compare-then-store could let a
     // smaller widening overwrite a larger one; a CAS loop only ever widens.
@@ -1257,24 +1403,28 @@ void GuestMemory::retain_jit_code_page_locked(JitCodePageShard& shard,
         atomic_raise_to(m_jit_code_span64_hi, page_hi);
     };
     if (page >= (GuestAddr{1} << 32)) {
-        u32& refs = shard.high_refs[page];
-        if (refs++ == 0) {
+        JitCodePageShard::HighPage& high = shard.high_refs[page];
+        high.lines.fetch_or(lines, std::memory_order_seq_cst);
+        if (high.refs++ == 0) {
             // Publish the coarse chunk slot before anything else: a reader that
             // sees a zero slot skips the lock entirely, so the slot must never
             // lag the page becoming marked. Widening early is the same
             // discipline widen_full_span() uses.
             m_jit_high_chunk_counts[jit_high_chunk_slot(page)].fetch_add(
-                1, std::memory_order_release);
+                1, std::memory_order_seq_cst);
             widen_full_span();
             linear_code_page_retain(shard, page);
             m_jit_code_generation.fetch_add(1, std::memory_order_release);
         }
-        return;
+        return &high.lines;
     }
 
     const u32 idx = static_cast<u32>(page) >> 12;
+    // Before the page-map byte: a store that finds the byte set must find the
+    // lines as well.
+    m_jit_code_page_lines[idx].fetch_or(lines, std::memory_order_seq_cst);
     if (m_jit_code_page_refs[idx]++ == 0) {
-        // Widen the coarse span BEFORE publishing the page-map byte.
+        // Widen the coarse span before publishing the page-map byte.
         // jit_code_pages_overlap() rejects a range outside the span without
         // touching the map, so the span must never be narrower than the set of
         // marked pages -- publishing the byte first would open a window in
@@ -1292,6 +1442,7 @@ void GuestMemory::retain_jit_code_page_locked(JitCodePageShard& shard,
                            u32{1}, __ATOMIC_RELEASE);
         m_jit_code_generation.fetch_add(1, std::memory_order_release);
     }
+    return &m_jit_code_page_lines[idx];
 }
 
 void GuestMemory::release_jit_code_page(GuestAddr page) {
@@ -1307,7 +1458,7 @@ void GuestMemory::release_jit_code_page_locked(JitCodePageShard& shard,
     if (page >= (GuestAddr{1} << 32)) {
         auto it = shard.high_refs.find(page);
         if (it == shard.high_refs.end()) return;
-        if (--it->second == 0) {
+        if (--it->second.refs == 0) {
             shard.high_refs.erase(it);
             linear_code_page_release(shard, page);
             // Drop the coarse slot last: while it is still set a racing store
@@ -1325,6 +1476,7 @@ void GuestMemory::release_jit_code_page_locked(JitCodePageShard& shard,
     }
     if (--m_jit_code_page_refs[idx] == 0) {
         __atomic_store_n(&m_jit_code_page_map[idx], u8{0}, __ATOMIC_RELEASE);
+        m_jit_code_page_lines[idx].store(0, std::memory_order_release);
         __atomic_sub_fetch(&m_jit_code_chunk_pages[idx / kJitCodeChunkPages],
                            u32{1}, __ATOMIC_RELEASE);
         // Last, so the bit is dropped only after every other record of this
@@ -1352,7 +1504,7 @@ namespace {
 /// store table?). With one slot the two evict each other, so the hit rate is
 /// zero and the region walk runs on literally every helper store. The table is
 /// therefore direct-mapped over a few entries, and single-page queries bypass
-/// it entirely — for those the scan is already two atomic loads, cheaper than
+/// it entirely -- for those the scan is already two atomic loads, cheaper than
 /// the lookup, and keeping them out stops them from evicting region answers.
 struct JitCodeOverlapMemo {
     u64 owner_id{0};       // 0 = empty; GuestMemory::jit_code_instance_id()
@@ -1390,7 +1542,7 @@ bool GuestMemory::jit_code_pages_overlap(GuestAddr addr,
         return jit_code_pages_overlap_scan(addr, size);
     }
 
-    // Sample the generation BEFORE anything is read. If a page is retained
+    // Sample the generation before anything is read. If a page is retained
     // while this query runs, the memo is written under the *old* generation
     // and a later query misses it instead of caching a stale "no code".
     const u64 generation =
@@ -1475,7 +1627,7 @@ bool GuestMemory::jit_high_code_in_range(GuestAddr first,
         std::shared_lock<SpinRwLock> lock(shard.lock);
         const auto candidate = shard.high_refs.lower_bound(lo);
         return candidate != shard.high_refs.end() && candidate->first <= hi &&
-               candidate->second != 0;
+               candidate->second.refs != 0;
     };
     const u64 first_host = static_cast<u64>(first) >> kLinearHostPageShift;
     const u64 last_host = static_cast<u64>(last) >> kLinearHostPageShift;
@@ -1532,21 +1684,89 @@ GuestAddr GuestMemory::code_alias_target(GuestAddr addr,
     return 0;
 }
 
+namespace {
+thread_local GuestMemory::ExecutableWriteMark t_executable_write_mark;
+thread_local bool t_revalidate_scope = false;
+// Valid only during one observer call: the revalidation flag the observer
+// sees, and whether it reported finding no translated byte.
+thread_local bool t_observer_revalidate = false;
+thread_local bool t_observer_found_nothing = false;
+std::atomic<GuestMemory::RangeReleasedHook> g_range_released_hook{nullptr};
+}  // namespace
+
+GuestMemory::RevalidateScope::RevalidateScope() noexcept
+    : m_saved(t_revalidate_scope) {
+    t_revalidate_scope = true;
+}
+
+GuestMemory::RevalidateScope::~RevalidateScope() {
+    t_revalidate_scope = m_saved;
+}
+
+bool GuestMemory::executable_write_is_revalidation() noexcept {
+    return t_observer_revalidate;
+}
+
+void GuestMemory::note_observer_found_no_translation() noexcept {
+    t_observer_found_nothing = true;
+}
+
+
+void GuestMemory::set_range_released_hook(RangeReleasedHook hook) noexcept {
+    g_range_released_hook.store(hook, std::memory_order_release);
+}
+
+void GuestMemory::notify_range_released(GuestAddr addr, usize size) noexcept {
+    if (size == 0) return;
+    if (const RangeReleasedHook hook =
+            g_range_released_hook.load(std::memory_order_acquire)) {
+        hook(this, addr, size);
+    }
+}
+
+const GuestMemory::ExecutableWriteMark&
+GuestMemory::thread_executable_write_mark() noexcept {
+    return t_executable_write_mark;
+}
+
 void GuestMemory::notify_executable_write(GuestAddr addr, usize size) {
+    publish_executable_change(addr, size, /*follow_write_alias=*/true);
+}
+
+void GuestMemory::publish_executable_change(GuestAddr addr, usize size,
+                                             bool follow_write_alias) {
+    ++t_executable_write_mark.count;
+    t_executable_write_mark.addr = addr;
+    t_executable_write_mark.size = size;
     // Writes to an executable mapping are not SMC unless they overlap a
     // compiled block. Logging every RWX data store overflows the 4096-slot
     // ring; collect_executable_writes_after then emits the (0, 0) lost-history
     // sentinel and the JIT wipes every translation. Ask the observer first
-    // and only publish when it reports a real invalidation — or when this
+    // and only publish when it reports a real invalidation -- or when this
     // thread has no observer (foreign-thread FlushInstructionCache).
     const bool sentinel = (addr == 0 && size == 0);
     m_images.note_modified(addr, size);
+    m_volatile.note_modified(addr, size);
     // A store through a writable alias of executable pages rewrites code the
     // JIT caches under the *aliased* address; report it there.
-    if (!sentinel && m_has_code_aliases.load(std::memory_order_acquire)) {
+    if (follow_write_alias && !sentinel &&
+        m_has_code_aliases.load(std::memory_order_acquire)) {
         if (const GuestAddr target = code_alias_target(addr, size);
             target != 0) {
             addr = target;
+        }
+    }
+    if (!sentinel) {
+        // Counted before the lines are read (code_write_sequence).
+        note_code_write(addr, size);
+        // A store to data on a page that also holds code. Every translation,
+        // cached decode and direct link marked the lines its bytes are on, so
+        // there is nothing to invalidate on any thread and nothing to tell
+        // them: a program whose data shares pages with its code makes
+        // thousands of these a frame.
+        if (jit_code_pages_overlap(addr, size) &&
+            !jit_code_lines_overlap(addr, size)) {
+            return;
         }
     }
     ExecutableWriteObserver* observer = nullptr;
@@ -1564,13 +1784,31 @@ void GuestMemory::notify_executable_write(GuestAddr addr, usize size) {
         }
     }
 
+    struct InFlight {
+        std::atomic<u32>& count;
+        explicit InFlight(std::atomic<u32>& c) noexcept : count(c) {
+            count.fetch_add(1, std::memory_order_acq_rel);
+        }
+        ~InFlight() { count.fetch_sub(1, std::memory_order_release); }
+    } in_flight(m_exec_writers_in_flight);
+
     // An observer that reports an invalidation has also purged the shared
     // compiled-block records, so other threads need not repeat that purge.
     bool writer_purged = false;
+    bool writer_clean = false;
+    // A revalidation keeps translations whose bytes still match.
+    const bool revalidate = !sentinel && t_revalidate_scope;
     if (observer != nullptr && !sentinel) {
         const u64 preview =
             m_executable_generation.load(std::memory_order_acquire);
+        const bool saved_revalidate = t_observer_revalidate;
+        const bool saved_nothing = t_observer_found_nothing;
+        t_observer_revalidate = revalidate;
+        t_observer_found_nothing = false;
         writer_purged = (*observer)(addr, size, preview);
+        writer_clean = writer_purged && t_observer_found_nothing;
+        t_observer_revalidate = saved_revalidate;
+        t_observer_found_nothing = saved_nothing;
         if (!writer_purged && !jit_code_pages_overlap(addr, size)) {
             return;
         }
@@ -1580,16 +1818,24 @@ void GuestMemory::notify_executable_write(GuestAddr addr, usize size) {
     {
         // Reserving a generation before its record was ready made a reader
         // mistake a preempted writer for lost history and flush its whole JIT
-        // cache. The same lock prevents a wrapping writer from changing a
-        // record halfway through a reader's snapshot. Observers stay outside
-        // this lock: they may themselves drain executable-write history.
+        // cache. A reader that a wrapping writer overtakes notices, and takes
+        // the lock too. Observers stay outside this lock: they may themselves
+        // drain executable-write history.
         std::lock_guard<std::mutex> lock(m_exec_write_log_mutex);
         generation = m_executable_generation.load(std::memory_order_relaxed) + 1;
         auto& slot = m_exec_write_log[generation & kExecWriteLogMask];
+        retire_executable_write_locked(slot);
+        // No generation while the record changes: append_executable_writes
+        // reads without the lock.
+        slot.generation.store(0, std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_release);
         slot.addr.store(addr, std::memory_order_relaxed);
         slot.size.store(size, std::memory_order_relaxed);
         slot.writer_purged.store(writer_purged, std::memory_order_relaxed);
-        slot.generation.store(generation, std::memory_order_relaxed);
+        slot.writer_clean.store(writer_clean, std::memory_order_relaxed);
+        slot.revalidate.store(revalidate, std::memory_order_relaxed);
+        slot.generation.store(generation, std::memory_order_release);
+        if (!writer_purged) m_last_unpurged_generation = generation;
         m_executable_generation.store(generation, std::memory_order_release);
     }
 
@@ -1598,60 +1844,181 @@ void GuestMemory::notify_executable_write(GuestAddr addr, usize size) {
     }
 }
 
-std::vector<GuestMemory::ExecutableWriteEvent>
-GuestMemory::collect_executable_writes_after(u64 after_generation) const {
-    std::lock_guard<std::mutex> lock(m_exec_write_log_mutex);
-    const u64 now =
-        m_executable_generation.load(std::memory_order_acquire);
-    if (after_generation == now) {
-        return {};
+void GuestMemory::retire_executable_write_locked(
+    const ExecutableWriteSlot& slot) {
+    const u64 generation = slot.generation.load(std::memory_order_relaxed);
+    if (generation == 0) return;
+    const GuestAddr addr = slot.addr.load(std::memory_order_relaxed);
+    const u64 size = slot.size.load(std::memory_order_relaxed);
+    const GuestAddr last = addr + (size - 1);
+    const u64 pages = size == 0 || last < addr
+        ? ~u64{0} : (last >> 12) - (addr >> 12) + 1;
+    if (pages > kMaxExecWriteSpan ||
+        m_exec_write_pages.size() + pages > kMaxExecWritePages) {
+        // A process-wide flush, or too many pages to follow: whoever has not
+        // read this one yet starts over, and the history with it.
+        m_exec_write_pages.clear();
+        m_exec_write_history_floor = generation;
+        if (pages > kMaxExecWriteSpan) return;
     }
-    if (now < after_generation ||
-        now - after_generation >= kMaxExecWriteLog) {
-        return {ExecutableWriteEvent{now, now, 0, 0}};
+    const bool purged = slot.writer_purged.load(std::memory_order_relaxed);
+    for (u64 i = 0; i < pages; ++i) {
+        ExecutableWritePage& page = m_exec_write_pages[((addr >> 12) + i) << 12];
+        page.generation = generation;
+        if (!purged) page.unpurged_generation = generation;
     }
+}
 
-    std::vector<ExecutableWriteEvent> out;
-    out.reserve(static_cast<usize>(now - after_generation));
+bool GuestMemory::append_executable_writes(
+    u64 first, u64 last, std::vector<ExecutableWriteEvent>& out) const {
+    const usize from_pages = out.size();
     constexpr GuestAddr kPageMask = ~GuestAddr{0xFFF};
-    for (u64 generation = after_generation + 1;
-         generation <= now; ++generation) {
-        const auto& slot =
-            m_exec_write_log[generation & kExecWriteLogMask];
-        const u64 published = slot.generation.load(std::memory_order_relaxed);
-        if (published != generation) {
-            return {ExecutableWriteEvent{now, now, 0, 0}};
-        }
-        const GuestAddr addr =
-            slot.addr.load(std::memory_order_relaxed);
-        const usize size = static_cast<usize>(
-            slot.size.load(std::memory_order_relaxed));
-        const bool writer_purged =
-            slot.writer_purged.load(std::memory_order_relaxed);
+    for (u64 generation = first; generation <= last; ++generation) {
+        const auto& slot = m_exec_write_log[generation & kExecWriteLogMask];
+        if (slot.generation.load(std::memory_order_acquire) != generation) return false;
+        const GuestAddr addr = slot.addr.load(std::memory_order_relaxed);
+        const usize size = static_cast<usize>(slot.size.load(std::memory_order_relaxed));
+        const bool writer_purged = slot.writer_purged.load(std::memory_order_relaxed);
+        const bool writer_clean = slot.writer_clean.load(std::memory_order_relaxed);
+        const bool revalidate = slot.revalidate.load(std::memory_order_relaxed);
+        // Pairs with the writer's fence: had any of these been the next
+        // record's, the generation read here would no longer be this one.
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if (slot.generation.load(std::memory_order_relaxed) != generation) return false;
         if (addr == 0 && size == 0) {
             out.clear();
-            out.push_back({generation, generation, 0, 0});
+            ExecutableWriteEvent flush{generation, generation, 0, 0};
+            flush.writer_purged =
+                generation <= m_links_failed_through.load(std::memory_order_acquire);
+            flush.unpurged_generation = generation;
+            out.push_back(flush);
             continue;
         }
-        if (!out.empty() && out.back().addr != 0 &&
+        if (out.size() > from_pages && out.back().addr != 0 &&
             (out.back().addr & kPageMask) == (addr & kPageMask)) {
-            auto& last = out.back();
-            const GuestAddr begin = std::min(last.addr, addr);
-            const GuestAddr end =
-                std::max(last.addr + last.size, addr + size);
-            last.addr = begin;
-            last.size = static_cast<usize>(end - begin);
-            last.generation = generation;
-            last.writer_purged = last.writer_purged && writer_purged;
+            auto& run = out.back();
+            const GuestAddr begin = std::min(run.addr, addr);
+            const GuestAddr end = std::max(run.addr + run.size, addr + size);
+            run.addr = begin;
+            run.size = static_cast<usize>(end - begin);
+            run.generation = generation;
+            run.writer_purged = run.writer_purged && writer_purged;
+            run.writer_clean = run.writer_clean && writer_clean;
+            run.revalidate = run.revalidate && revalidate;
             continue;
         }
-        out.push_back({generation, generation, addr, size, writer_purged});
+        out.push_back({generation, generation, addr, size, writer_purged,
+                       /*unpurged_generation=*/0, writer_clean, revalidate});
     }
+    return true;
+}
+
+std::vector<GuestMemory::ExecutableWriteEvent>
+GuestMemory::collect_executable_writes_after(u64 after_generation) const {
+    // Every JIT thread comes here after every write to code. A program that
+    // rewrites its code a byte at a time sent some thirty of them to the
+    // writer's lock for each byte, where they slept in turn and the writer
+    // behind them: 60-120 ms at a time. What the ring still holds is read
+    // without it.
+    std::vector<ExecutableWriteEvent> out;
+    {
+        const u64 now = m_executable_generation.load(std::memory_order_acquire);
+        if (after_generation == now) return out;
+        if (now > after_generation && now - after_generation <= kMaxExecWriteLog) {
+            if (append_executable_writes(after_generation + 1, now, out)) return out;
+            out.clear();
+        }
+    }
+
+    std::lock_guard<std::mutex> lock(m_exec_write_log_mutex);
+    const u64 now = m_executable_generation.load(std::memory_order_acquire);
+    if (after_generation == now) return out;
+    // Lost history. Every missed write was purged by its writer when the
+    // newest unpurged record is not newer than the caller's last sync.
+    const auto lost = [&] {
+        ExecutableWriteEvent event{now, now, 0, 0};
+        event.writer_purged = now >= after_generation &&
+            m_last_unpurged_generation <=
+                std::max(after_generation,
+                         m_links_failed_through.load(std::memory_order_relaxed));
+        event.unpurged_generation =
+            now >= after_generation ? m_last_unpurged_generation : now;
+        return std::vector<ExecutableWriteEvent>{event};
+    };
+    if (now < after_generation) return lost();
+
+    u64 first = after_generation + 1;
+    if (now - after_generation > kMaxExecWriteLog) {
+        if (after_generation < m_exec_write_history_floor) return lost();
+        first = now - kMaxExecWriteLog + 1;
+        // The caller may already have replaced a translation on one of these
+        // pages since: revalidation keeps whatever matches the bytes there.
+        std::vector<std::pair<GuestAddr, ExecutableWritePage>> pages;
+        for (const auto& [page, record] : m_exec_write_pages) {
+            if (record.generation > after_generation) pages.emplace_back(page, record);
+        }
+        std::ranges::sort(pages, {}, &std::pair<GuestAddr, ExecutableWritePage>::first);
+        out.reserve(pages.size() + kMaxExecWriteLog);
+        for (const auto& [page, record] : pages) {
+            const bool purged = record.unpurged_generation <= after_generation;
+            if (!out.empty() && out.back().addr + out.back().size == page &&
+                out.back().writer_purged == purged) {
+                ExecutableWriteEvent& run = out.back();
+                run.size += 0x1000;
+                run.generation = std::max(run.generation, record.generation);
+                continue;
+            }
+            out.push_back({record.generation, record.generation, page, 0x1000,
+                           purged, /*unpurged_generation=*/0,
+                           /*writer_clean=*/false, /*revalidate=*/true});
+        }
+    }
+    if (!append_executable_writes(first, now, out)) return lost();
     return out;
+}
+
+void GuestMemory::note_links_failed_through(u64 generation) const {
+    std::lock_guard<std::mutex> lock(m_exec_write_log_mutex);
+    if (generation > m_links_failed_through.load(std::memory_order_relaxed)) {
+        m_links_failed_through.store(generation, std::memory_order_release);
+    }
+}
+
+u64 GuestMemory::links_failed_through() const {
+    return m_links_failed_through.load(std::memory_order_acquire);
 }
 
 void GuestMemory::publish_protect_shootdown(GuestAddr addr, usize size,
                                            MemoryProtection protection) {
+#if defined(VITREO_ARCH_X86_64)
+    if (is_identity() && size != 0) {
+        bool touches_code = has_flag(protection, MemoryProtection::Execute);
+        if (!touches_code) {
+            const auto* mapped = find_region(addr);
+            if (mapped != nullptr) {
+                const usize offset = addr - mapped->base;
+                const auto& runs = mapped->protections;
+                auto run = runs.upper_bound(offset);
+                if (run != runs.begin()) --run;
+                for (; run != runs.end() && run->first < offset + size; ++run) {
+                    if (has_flag(run->second, MemoryProtection::Execute)) {
+                        touches_code = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (touches_code) {
+            memory::identity_exec_extents_epoch.fetch_add(1, std::memory_order_release);
+        }
+    }
+#endif
+    // Every map, protect, commit, decommit and unmap comes through here inside
+    // its exclusive m_regions_mutex section. A page that stays plain
+    // read-write keeps what a stack window says about it.
+    if (!has_flag(protection, MemoryProtection::ReadWrite)) {
+        stack_window::revoke(this, addr, static_cast<u64>(addr) + size);
+    }
     const u64 seq =
         m_protect_seq.fetch_add(1, std::memory_order_relaxed) + 1;
     auto& slot = m_protect_log[seq & kProtectShootdownMask];

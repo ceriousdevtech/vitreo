@@ -2,10 +2,9 @@
 /// @file gdiplus_region.cpp
 /// @brief GDI+ area: Region exports and the graphics clip.
 ///
-/// Contract: GdiPlusFlat.h signatures, the Learn Region / Graphics pages,
-/// and tools/oracle_probe/gdiplus_region_probe.c (.expected) for every
-/// status, getter value and raster rule (see gdiplus_region.hpp and
-/// .docs/contracts/gdiplus/region.md).
+/// Contract: GdiPlusFlat.h signatures, the Learn Region / Graphics pages, and
+/// tools/oracle_probe/gdiplus_region_probe.c (.expected) for every status,
+/// getter value and raster rule.
 
 #include "winapi/graphics/gdiplus/gdiplus_region.hpp"
 #include "winapi/graphics/gdiplus/gdiplus.hpp"
@@ -22,7 +21,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 namespace {
 
@@ -183,14 +182,9 @@ GpRegion region_of_path(const GpPath& p) {
     return r;
 }
 
-}  // namespace
-
-void register_region(GdiplusManager& mgr, HandlerMap& map) {
+void register_region_lifetime(GdiplusManager& mgr, HandlerMap& map) {
     auto& objs = mgr.objects();
     auto region_at = [&objs](Marshaler& m, usize i) { return objs.get<GpRegion>(handle_arg(m, i)); };
-    auto graphics_at = [&objs](Marshaler& m, usize i) { return objs.get<GpGraphics>(handle_arg(m, i)); };
-
-    // ---- Lifetime ----------------------------------------------------------
 
     auto add_region = [&objs](Marshaler& m, GuestAddr out, std::shared_ptr<GpRegion> r) {
         const u64 h = objs.add(std::move(r));
@@ -271,8 +265,11 @@ void register_region(GdiplusManager& mgr, HandlerMap& map) {
         r->kind = GpRegion::Kind::Empty;
         ret(m, Status::Ok);
     };
+}
 
-    // ---- Combine / transform ----------------------------------------------
+void register_region_transforms(GdiplusManager& mgr, HandlerMap& map) {
+    auto& objs = mgr.objects();
+    auto region_at = [&objs](Marshaler& m, usize i) { return objs.get<GpRegion>(handle_arg(m, i)); };
 
     auto combine_rect = [region_at](Marshaler& m, bool integer) {
         GpRegion* r = region_at(m, 0);
@@ -328,8 +325,12 @@ void register_region(GdiplusManager& mgr, HandlerMap& map) {
         region_transform(*r, mx->m);
         ret(m, Status::Ok);
     };
+}
 
-    // ---- Queries -----------------------------------------------------------
+void register_region_queries(GdiplusManager& mgr, HandlerMap& map) {
+    auto& objs = mgr.objects();
+    auto region_at = [&objs](Marshaler& m, usize i) { return objs.get<GpRegion>(handle_arg(m, i)); };
+    auto graphics_at = [&objs](Marshaler& m, usize i) { return objs.get<GpGraphics>(handle_arg(m, i)); };
 
     map["GdipGetRegionBounds"] = [region_at, graphics_at](Marshaler& m) {
         const GpRegion* r = region_at(m, 0);
@@ -578,8 +579,13 @@ void register_region(GdiplusManager& mgr, HandlerMap& map) {
         const bool in = path_raster(*path, device_of(g)).contains(px, py);
         ret(m, write_bool(m, out, in) ? Status::Ok : Status::InvalidParameter);
     };
+}
 
-    // ---- Graphics clip -----------------------------------------------------
+void register_graphics_clipping(GdiplusManager& mgr, HandlerMap& map) {
+    auto& objs = mgr.objects();
+    auto region_at = [&objs](Marshaler& m, usize i) { return objs.get<GpRegion>(handle_arg(m, i)); };
+    auto graphics_at = [&objs](Marshaler& m, usize i) { return objs.get<GpGraphics>(handle_arg(m, i)); };
+
     // GraphicsState::clip is device space; setters transform their operand
     // by world_to_device, getters map back (probe "rect then world2").
 
@@ -765,6 +771,15 @@ void register_region(GdiplusManager& mgr, HandlerMap& map) {
     };
     map["GdipIsVisibleRect"] = [visible_rect](Marshaler& m) { visible_rect(m, false); };
     map["GdipIsVisibleRectI"] = [visible_rect](Marshaler& m) { visible_rect(m, true); };
+}
+
+}  // namespace
+
+void register_region(GdiplusManager& mgr, HandlerMap& map) {
+    register_region_lifetime(mgr, map);
+    register_region_transforms(mgr, map);
+    register_region_queries(mgr, map);
+    register_graphics_clipping(mgr, map);
 }
 
 }  // namespace vitreo::winapi::gdip

@@ -4,7 +4,7 @@
 /// @brief The clipboard, and the viewer chain that watches it.
 ///
 /// Open/Close/Empty/SetClipboardData, plus SetClipboardViewer and
-/// ChangeClipboardChain — the pre-WM_CLIPBOARDUPDATE notification scheme where
+/// ChangeClipboardChain -- the pre-WM_CLIPBOARDUPDATE notification scheme where
 /// each viewer holds the handle of the next and is responsible for forwarding
 /// to it. Removing a link means patching the neighbour that pointed at it,
 /// which is why the chain code is longer than the data code.
@@ -13,12 +13,12 @@
 /// directions before moving.
 
 #include "winapi/user32/user32_ext.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "winapi/user32/user32_internal.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/user32/messages/message_send.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -30,7 +30,7 @@
 
 #include <algorithm>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 u64 User32ExtManager::send_clipboard_viewer_message(
     windowing::HWND hwnd, u32 message, u64 wParam, u64 lParam) {
@@ -91,6 +91,18 @@ void User32ExtManager::impl_SetClipboardViewer(Marshaler& m) {
         "[user32_ext] SetClipboardViewer(hwnd=0x%x) -> next=0x%x\n",
         new_viewer, previous);
     m.set_return(previous);
+}
+
+// HWND GetClipboardViewer(void): the first window of the viewer chain.
+// A destroyed head no longer counts (wine_staples_ui_probe
+// after_destroy_a: viewer=null); the last error is never touched.
+void User32ExtManager::impl_GetClipboardViewer(Marshaler& m) {
+    std::lock_guard lock(m_clipboard_viewer_mutex);
+    if (m_clipboard_viewer_head != windowing::NULL_HWND &&
+        !m_hwnd_mgr.is_valid(m_clipboard_viewer_head)) {
+        m_clipboard_viewer_head = windowing::NULL_HWND;
+    }
+    m.set_return(m_clipboard_viewer_head);
 }
 
 void User32ExtManager::impl_ChangeClipboardChain(Marshaler& m) {
@@ -194,6 +206,9 @@ void User32ExtManager::clipboard_sync_host_locked() {
         m_clipboard_entries.clear();
     }
     m_clipboard_host_count = -1;
+    // The copying application emptied the clipboard: its owner is that
+    // application's window, which this session has no HWND for.
+    m_clipboard_owner = windowing::NULL_HWND;
     clipboard_free_rendered_locked();
     ++m_clipboard_sequence;
 }
@@ -243,6 +258,32 @@ void User32ExtManager::impl_OpenClipboard(Marshaler& m) {
     m_clipboard_open_hwnd = hwnd;
     VITREO_TRACE("[user32_ext] OpenClipboard(0x%x) -> TRUE\n", hwnd);
     m.set_return(1);
+}
+
+// HWND GetClipboardOwner(void). Learn: the window that owns the clipboard,
+// NULL when it is not owned. EmptyClipboard makes the window that opened the
+// clipboard the owner, so OpenClipboard(NULL) + EmptyClipboard leaves it
+// unowned; a destroyed owner leaves it unowned; and text another (macOS)
+// application copied has no window in this session either.
+// wine_staples_ui_probe: after_empty owner=a, after_empty_null owner=null,
+// after_destroy_b owner=null; the last error is never touched.
+void User32ExtManager::impl_GetClipboardOwner(Marshaler& m) {
+    std::lock_guard lock(m_clipboard_mutex);
+    clipboard_sync_host_locked();
+    if (m_clipboard_owner != windowing::NULL_HWND && !m_hwnd_mgr.is_valid(m_clipboard_owner)) {
+        m_clipboard_owner = windowing::NULL_HWND;
+    }
+    m.set_return(m_clipboard_owner);
+}
+
+// HWND GetOpenClipboardWindow(void). Learn: the window that has the clipboard
+// open; NULL when it is closed or was opened with OpenClipboard(NULL)
+// (wine_staples_ui_probe after_open_a open=a, after_open_null open=null).
+void User32ExtManager::impl_GetOpenClipboardWindow(Marshaler& m) {
+    std::lock_guard lock(m_clipboard_mutex);
+    windowing::HWND open = m_clipboard_open ? m_clipboard_open_hwnd : windowing::NULL_HWND;
+    if (open != windowing::NULL_HWND && !m_hwnd_mgr.is_valid(open)) open = windowing::NULL_HWND;
+    m.set_return(open);
 }
 
 void User32ExtManager::impl_CloseClipboard(Marshaler& m) {
@@ -569,6 +610,16 @@ void User32ExtManager::impl_EnumClipboardFormats(Marshaler& m) {
     m.set_return(next);
 }
 
+void User32ExtManager::impl_CountClipboardFormats(Marshaler& m) {
+    // int CountClipboardFormats(void) (Learn): the number of formats on the
+    // clipboard -- the same list EnumClipboardFormats walks, synthesized
+    // formats included -- and, unlike EnumClipboardFormats, without the
+    // clipboard being open.
+    std::lock_guard lock(m_clipboard_mutex);
+    const auto formats = clipboard_formats_locked();
+    m.set_return(static_cast<u32>(formats.size()));
+}
+
 std::string User32ExtManager::clipboard_text_utf8_locked(Marshaler& m) {
     // A text format this process set, else the host pasteboard's text.
     if (m_global_local != nullptr) {
@@ -778,7 +829,7 @@ void User32ExtManager::impl_GetClipboardData(Marshaler& m) {
             bytes.push_back(0);
         }
     }
-    // GMEM_MOVEABLE | GMEM_ZEROINIT — classic clipboard HGLOBAL
+    // GMEM_MOVEABLE | GMEM_ZEROINIT -- classic clipboard HGLOBAL
     constexpr u32 kGhnd = 0x0042u;
     const u64 h = m_global_local->global_alloc(kGhnd, bytes.size());
     const GuestAddr ptr = h != 0 ? m_global_local->global_lock(h) : 0;
@@ -818,4 +869,4 @@ void User32ExtManager::impl_GetClipboardSequenceNumber(Marshaler& m) {
     m.set_return(m_clipboard_sequence);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

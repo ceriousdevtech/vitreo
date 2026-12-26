@@ -20,6 +20,7 @@
 #include "winapi/graphics/d3d12/d3d12_root_signature.hpp"
 
 #include <vitreo/common.hpp>
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
 class GuestMemory;
@@ -29,11 +30,7 @@ namespace vitreo::graphics {
 class GraphicsBackendDevice;
 }
 
-namespace vitreo::winapi {
-class Marshaler;
-}
-
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 /// D3D_SHADER_MODEL_5_1. The D3D_ROOT_SIGNATURE_VERSION values come from
 /// d3d12_root_signature.hpp.
@@ -171,7 +168,7 @@ struct CapsContext {
 /// maxBufferLength. Everything the D3D12 frontend itself implements stays
 /// off for the device owner to turn on; so do the SIMD width and lane count,
 /// which the backend contract does not expose yet.
-[[nodiscard]] CapsContext backend_caps_context(const graphics::GraphicsBackendDevice& backend,
+[[nodiscard]] CapsContext backend_caps_context(const ::vitreo::graphics::GraphicsBackendDevice& backend,
                                                bool is_64bit);
 
 /// The highest D3D_FEATURE_LEVEL whose required features the context has

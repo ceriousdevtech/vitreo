@@ -15,7 +15,7 @@
 #include "winapi/graphics/d3d11/d3d11_internal.hpp"
 #include "winapi/graphics/d3d11/d3d11_texel_encode.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/contracts/gpu_resource.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -33,22 +33,22 @@
 #include <set>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 bool D3D11Manager::clear_unordered_access_view(
     GuestAddr view_address, const std::array<u32, 4>& values,
     bool is_float_form) {
-    auto view = m_unordered_access_views.find(view_address);
-    if (view == m_unordered_access_views.end()) return false;
-    const auto& uav = view->second;
+    auto view = m_unordered_access_views.find_live(view_address);
+    if (view == nullptr) return false;
+    const auto& uav = (*view);
     std::array<float, 4> color{};
     std::memcpy(color.data(), values.data(), sizeof(color));
 
     if (uav.buffer != 0) {
-        auto buffer = m_buffers.find(uav.buffer);
-        if (buffer == m_buffers.end()) return false;
+        auto buffer = m_buffers.find_live(uav.buffer);
+        if (buffer == nullptr) return false;
         const bool structured =
-            (buffer->second.desc.misc_flags &
+            (buffer->desc.misc_flags &
              D3D11_RESOURCE_MISC_BUFFER_STRUCTURED) != 0;
         const bool raw = (uav.buffer_flags & d3d11::BUFFER_UAV_FLAG_RAW) != 0;
         std::vector<u8> element;
@@ -90,22 +90,22 @@ bool D3D11Manager::clear_unordered_access_view(
         const usize begin =
             static_cast<usize>(uav.first_element) * element_bytes;
         const usize span = static_cast<usize>(uav.num_elements) * element_bytes;
-        const usize width = buffer->second.desc.byte_width;
+        const usize width = buffer->desc.byte_width;
         if (span == 0 || (span % element.size()) != 0 || begin > width ||
             span > width - begin) {
             return false;
         }
         // A tiled buffer keeps no shadow (d3d11_tiled.cpp).
-        if (buffer->second.shadow.size() >= begin + span) {
-            replicate_element(buffer->second.shadow.data() + begin, span,
+        if (buffer->shadow.size() >= begin + span) {
+            replicate_element(buffer->shadow.data() + begin, span,
                               element);
         }
-        return fill_buffer_on_gpu(buffer->second, begin, element, span);
+        return fill_buffer_on_gpu((*buffer), begin, element, span);
     }
 
-    auto texture = m_textures.find(uav.texture);
-    if (texture == m_textures.end()) return false;
-    const u32 format = uav.format != 0 ? uav.format : texture->second.desc.format;
+    auto texture = m_textures.find_live(uav.texture);
+    if (texture == nullptr) return false;
+    const u32 format = uav.format != 0 ? uav.format : texture->desc.format;
     const auto* layout = d3d11_texel::layout_for(format);
     const char* method = is_float_form ? "ClearUnorderedAccessViewFloat"
                                        : "ClearUnorderedAccessViewUint";
@@ -124,12 +124,12 @@ bool D3D11Manager::clear_unordered_access_view(
     } else {
         texel = d3d11_texel::encode_uint(*layout, values);
     }
-    return fill_texture_view_texels(texture->second, texel.data(),
+    return fill_texture_view_texels((*texture), texel.data(),
                                     layout->texel_bytes, uav.mip_slice,
-                                    texture->second.volume
+                                    texture->volume
                                         ? uav.first_w_slice
                                         : uav.first_array_slice,
-                                    texture->second.volume ? uav.w_size
+                                    texture->volume ? uav.w_size
                                                            : uav.array_size,
                                     nullptr, method);
 }
@@ -143,7 +143,7 @@ bool D3D11Manager::fill_texture_view_texels(
     if (texture.volume) {
         if (texture.backend_3d == nullptr) return false;
         const auto& d = texture.backend_3d->desc();
-        if (graphics::format_table(d.pixel_format).bytes_per_pixel !=
+        if (::vitreo::graphics::format_table(d.pixel_format).bytes_per_pixel !=
             texel_bytes) {
             d3d11_unimplemented_once(
                 method, "volume storage format differs in size from DXGI " +
@@ -161,19 +161,19 @@ bool D3D11Manager::fill_texture_view_texels(
         return ok;
     }
     if (texture.backend == nullptr) return false;
-    graphics::BackendTexture2D* target = texture.backend.get();
+    ::vitreo::graphics::BackendTexture2D* target = texture.backend.get();
     if (dxgi_format_is_planar(texture.desc.format) &&
         texel_bytes ==
-            2u * graphics::format_table(target->desc().pixel_format)
+            2u * ::vitreo::graphics::format_table(target->desc().pixel_format)
                      .bytes_per_pixel) {
         // A chroma view of a planar video texture (R8G8 / R16G16 / R32_UINT)
         // fills the half-size chroma plane (measured, d3d11_nv12_probe
         // [layout] "uavclear").
-        target = target->view_plane(graphics::planar_chroma_format(
+        target = target->view_plane(::vitreo::graphics::planar_chroma_format(
             target->desc().pixel_format));
     }
     const auto& d = target->desc();
-    if (graphics::format_table(d.pixel_format).bytes_per_pixel != texel_bytes) {
+    if (::vitreo::graphics::format_table(d.pixel_format).bytes_per_pixel != texel_bytes) {
         d3d11_unimplemented_once(
             method, "storage format differs in size from DXGI " +
                         std::to_string(texture.desc.format));
@@ -204,11 +204,11 @@ bool D3D11Manager::fill_texture_view_texels(
 void D3D11Manager::context_clear_method(Marshaler& m, usize slot) {
     switch (slot) {
     case 50: {
-        // ClearRenderTargetView — Learn IDL slot 50
+        // ClearRenderTargetView -- Learn IDL slot 50
         const GuestAddr view_address = m.arg_ptr(1);
         const GuestAddr color_address = m.arg_ptr(2);
-        auto view = m_render_target_views.find(view_address);
-        if (view == m_render_target_views.end() || color_address == 0) {
+        auto view = m_render_target_views.find_live(view_address);
+        if (view == nullptr || color_address == 0) {
             d3d11_diag(
                 "ID3D11DeviceContext::ClearRenderTargetView invalid "
                 "view=0x%llx color=0x%llx",
@@ -224,7 +224,7 @@ void D3D11Manager::context_clear_method(Marshaler& m, usize slot) {
             m.set_return(0);
             return;
         }
-        auto texture = m_textures.find(view->second.texture);
+        auto texture = m_textures.find_live(view->texture);
         bool cleared = false;
         // D3D11.3 5.2.3.1: the colour is "converted to the fully qualified
         // format type of the View", by the 3.2 rules: float16/11/10 round
@@ -233,9 +233,9 @@ void D3D11Manager::context_clear_method(Marshaler& m, usize slot) {
         // the backend the exact stored value makes its own conversion land
         // on the same bits.
         const u32 view_format =
-            view->second.format != 0 || texture == m_textures.end()
-                ? view->second.format
-                : texture->second.desc.format;
+            view->format != 0 || texture == nullptr
+                ? view->format
+                : texture->desc.format;
         const auto* layout = d3d11_texel::layout_for(view_format);
         const std::array<float, 4> clear_color =
             layout != nullptr
@@ -253,69 +253,68 @@ void D3D11Manager::context_clear_method(Marshaler& m, usize slot) {
                      c.bits < 16 && std::isnan(color[c.component]));
             }
         }
-        if (view->second.buffer != 0 && view->second.buffer_proxy) {
+        if (view->buffer != 0 && view->buffer_proxy) {
             // A buffer view's window, cleared in its proxy and copied back
             // (measured, d3d11_view_line_probe [bufrt] "clear": only the
             // window's elements change).
-            auto& proxy = *view->second.buffer_proxy;
+            auto& proxy = *view->buffer_proxy;
             if (store_texel) {
                 d3d11_texel::TexelBytes texel{};
                 (void)d3d11_texel::encode_float(
                     *layout, color, d3d11_texel::FloatClear::ClearView, texel);
                 cleared = proxy.fill_texels(texel.data(), layout->texel_bytes,
                                             0, 0, 1, 0, 0,
-                                            view->second.num_elements, 1);
+                                            view->num_elements, 1);
             } else {
                 cleared = proxy.clear_render_target_view(
                     clear_color, backend_format(view_format), 0, 0, 1);
             }
             cleared = cleared &&
-                      sync_buffer_render_target(view->second, false);
-        } else if (store_texel && texture != m_textures.end()) {
+                      sync_buffer_render_target((*view), false);
+        } else if (store_texel && texture != nullptr) {
             d3d11_texel::TexelBytes texel{};
             (void)d3d11_texel::encode_float(
                 *layout, color, d3d11_texel::FloatClear::ClearView, texel);
             cleared = fill_texture_view_texels(
-                texture->second, texel.data(), layout->texel_bytes,
-                view->second.mip_slice, view->second.first_array_slice,
-                view->second.array_size, nullptr, "ClearRenderTargetView");
-        } else if (texture != m_textures.end() && texture->second.volume &&
-            texture->second.backend_3d) {
+                (*texture), texel.data(), layout->texel_bytes,
+                view->mip_slice, view->first_array_slice,
+                view->array_size, nullptr, "ClearRenderTargetView");
+        } else if (texture != nullptr && texture->volume &&
+            texture->backend_3d) {
             // A Texture3D view clears a window of W slices, not array slices.
             if (backend_format(view_format) !=
-                texture->second.backend_3d->desc().pixel_format) {
+                texture->backend_3d->desc().pixel_format) {
                 d3d11_unimplemented_once(
                     "ClearRenderTargetView",
                     "Texture3D view format " + std::to_string(view_format) +
                         " differs from its storage");
             } else {
                 cleared =
-                    texture->second.backend_3d->clear_render_target_slices(
-                        clear_color, view->second.mip_slice,
-                        view->second.first_array_slice,
-                        view->second.array_size);
+                    texture->backend_3d->clear_render_target_slices(
+                        clear_color, view->mip_slice,
+                        view->first_array_slice,
+                        view->array_size);
             }
-        } else if (texture != m_textures.end() && texture->second.backend) {
-            // Prefer the Texture2D backend — including DXGI swapchain back
-            // buffers — so Clear and Draw target the same Metal texture that
+        } else if (texture != nullptr && texture->backend) {
+            // Prefer the Texture2D backend -- including DXGI swapchain back
+            // buffers -- so Clear and Draw target the same Metal texture that
             // Present blits. A view whose format differs from the storage's
             // (typeless resource, sRGB view of a UNORM back buffer) clears
             // through a view in that format.
-            cleared = texture->second.backend->clear_render_target_view(
+            cleared = texture->backend->clear_render_target_view(
                 clear_color, backend_format(view_format),
-                view->second.mip_slice, view->second.first_array_slice,
-                view->second.array_size);
-        } else if (texture != m_textures.end() &&
-                   texture->second.swap_chain_owner != 0) {
-            auto swap_chain =
-                m_swap_chains.find(texture->second.swap_chain_owner);
+                view->mip_slice, view->first_array_slice,
+                view->array_size);
+        } else if (texture != nullptr &&
+                   texture->swap_chain_owner != 0) {
+            auto swap_chain = m_swap_chains.find_live(texture->swap_chain_owner);
             cleared =
-                swap_chain != m_swap_chains.end() &&
-                swap_chain->second.backend->clear_back_buffer(color);
+                swap_chain != nullptr &&
+                swap_chain->backend->clear_back_buffer(color);
         }
-        if (texture != m_textures.end()) {
-            ++(cleared ? texture->second.diag_clears
-                       : texture->second.diag_clear_failures);
+        if (texture != nullptr) {
+            ++(cleared ? texture->diag_clears
+                       : texture->diag_clear_failures);
         }
         d3d11_diag(
             "ID3D11DeviceContext::ClearRenderTargetView view=0x%llx "
@@ -371,12 +370,12 @@ void D3D11Manager::context_clear_method(Marshaler& m, usize slot) {
         // the whole world rendered as sky and fog.
         const float depth = m.arg_f32(3);
         const u8 stencil = static_cast<u8>(m.arg(4));
-        auto view = m_depth_stencil_views.find(view_address);
-        if (view == m_depth_stencil_views.end()) {
+        auto view = m_depth_stencil_views.find_live(view_address);
+        if (view == nullptr) {
             m.set_return(0);
             return;
         }
-        auto texture = m_textures.find(view->second.texture);
+        auto texture = m_textures.find_live(view->texture);
         bool cleared = false;
         const bool clear_depth = (clear_flags & 1u) != 0;
         const bool clear_stencil = (clear_flags & 2u) != 0;
@@ -393,9 +392,9 @@ void D3D11Manager::context_clear_method(Marshaler& m, usize slot) {
             return;
         }
         float clear_value = depth;
-        if (texture != m_textures.end() && texture->second.backend &&
-            texture->second.backend->desc().pixel_format ==
-                graphics::PixelFormat::D16Unorm) {
+        if (texture != nullptr && texture->backend &&
+            texture->backend->desc().pixel_format ==
+                ::vitreo::graphics::PixelFormat::D16Unorm) {
             // 3.2.3.6 FLOAT -> UNORM rounds to nearest (0.25 -> 0x4000,
             // 0.1 -> 0x199A measured). Hand the backend the code's exact
             // value, nudged a quarter step up so a truncating conversion
@@ -404,20 +403,20 @@ void D3D11Manager::context_clear_method(Marshaler& m, usize slot) {
             clear_value = static_cast<float>(
                 std::min(1.0, (code + 0.25) / 65535.0));
         }
-        if (texture != m_textures.end() && texture->second.backend &&
+        if (texture != nullptr && texture->backend &&
             (clear_depth || clear_stencil)) {
-            cleared = texture->second.backend->clear_depth_stencil_aspects(
+            cleared = texture->backend->clear_depth_stencil_aspects(
                 clear_value, stencil, clear_depth, clear_stencil,
-                view->second.mip_slice,
-                view->second.first_array_slice, view->second.array_size);
+                view->mip_slice,
+                view->first_array_slice, view->array_size);
         }
         d3d11_diag(
             "ID3D11DeviceContext::ClearDepthStencilView view=0x%llx "
             "flags=0x%x depth=%.3f mip=%u slice=%u count=%u fmt=%u -> %s",
             static_cast<unsigned long long>(view_address), clear_flags, depth,
-            view->second.mip_slice, view->second.first_array_slice,
-            view->second.array_size,
-            texture == m_textures.end() ? 0u : texture->second.desc.format,
+            view->mip_slice, view->first_array_slice,
+            view->array_size,
+            texture == nullptr ? 0u : texture->desc.format,
             cleared ? "recorded" : "failed");
         m.set_return(0);
         return;
@@ -425,12 +424,12 @@ void D3D11Manager::context_clear_method(Marshaler& m, usize slot) {
     case 54: {
         // GenerateMips
         const GuestAddr srv = m.arg_ptr(1);
-        auto view = m_shader_resource_views.find(srv);
-        if (view == m_shader_resource_views.end()) {
+        auto view = m_shader_resource_views.find_live(srv);
+        if (view == nullptr) {
             m.set_return(0);
             return;
         }
-        auto texture = m_textures.find(view->second.texture);
+        auto texture = m_textures.find_live(view->texture);
         bool ok = false;
         const char* outcome = "failed";
         // Learn (GenerateMips): without RENDER_TARGET, SHADER_RESOURCE and
@@ -440,39 +439,39 @@ void D3D11Manager::context_clear_method(Marshaler& m, usize slot) {
         // Otherwise only the view's window changes: levels MostDetailedMip+1
         // .. MostDetailedMip+MipLevels-1 of its array slices, each filtered
         // from the level above.
-        if (texture != m_textures.end()) {
-            const auto& tdesc = texture->second.desc;
+        if (texture != nullptr) {
+            const auto& tdesc = texture->desc;
             const u32 view_format =
-                view->second.format != 0 ? view->second.format : tdesc.format;
+                view->format != 0 ? view->format : tdesc.format;
             constexpr u32 required_bind =
                 D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-            const u32 misc = texture->second.volume
-                                 ? texture->second.volume_desc.misc_flags
+            const u32 misc = texture->volume
+                                 ? texture->volume_desc.misc_flags
                                  : tdesc.misc_flags;
             if ((tdesc.bind_flags & required_bind) != required_bind ||
                 (misc & D3D11_RESOURCE_MISC_GENERATE_MIPS) == 0) {
                 outcome = "no effect (resource lacks GENERATE_MIPS/RT/SRV)";
             } else if (!d3d11_texel::is_filterable_color(view_format)) {
                 outcome = "silently failed (format has no MIP_AUTOGEN)";
-            } else if (view->second.mip_levels <= 1) {
+            } else if (view->mip_levels <= 1) {
                 ok = true;
                 outcome = "no effect (one-level view)";
-            } else if (texture->second.volume && texture->second.backend_3d) {
+            } else if (texture->volume && texture->backend_3d) {
                 // A Texture3D view has no array window; its mip window is
                 // the whole chain only.
-                if (view->second.most_detailed_mip == 0 &&
-                    view->second.mip_levels == tdesc.mip_levels) {
+                if (view->most_detailed_mip == 0 &&
+                    view->mip_levels == tdesc.mip_levels) {
                     ok = m_backend.generate_mips(
-                        texture->second.backend_3d.get());
+                        texture->backend_3d.get());
                 } else {
                     d3d11_unimplemented_once(
                         "GenerateMips", "Texture3D view of a partial mip chain");
                 }
-            } else if (texture->second.backend) {
+            } else if (texture->backend) {
                 ok = m_backend.generate_mips_window(
-                    texture->second.backend.get(),
-                    view->second.most_detailed_mip, view->second.mip_levels,
-                    view->second.first_array_slice, view->second.array_size);
+                    texture->backend.get(),
+                    view->most_detailed_mip, view->mip_levels,
+                    view->first_array_slice, view->array_size);
             }
             if (ok && std::strcmp(outcome, "failed") == 0) outcome = "ok";
         }
@@ -484,4 +483,4 @@ void D3D11Manager::context_clear_method(Marshaler& m, usize slot) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

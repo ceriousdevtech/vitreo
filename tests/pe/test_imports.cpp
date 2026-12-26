@@ -101,10 +101,14 @@ TEST(ApiSetResolverTest, PreservesUcrtAbiAndLeavesRedistributableVcruntime) {
               "ucrtbase.dll");
 }
 
-TEST(ApiSetResolverTest, RoutesCoreRealtimeContractToKernel32) {
-    EXPECT_EQ(resolve_api_set(
-                  "api-ms-win-core-realtime-l1-1-1.dll"),
-              "kernel32.dll");
+// tools/oracle_probe/api_set_realtime_probe.c (Windows 11 26200): KernelBase
+// serves realtime-l1-1-0..2, and kernel32 lacks QueryInterruptTime(Precise),
+// QueryUnbiasedInterruptTimePrecise and the auxiliary-counter functions.
+TEST(ApiSetResolverTest, RoutesCoreRealtimeContractToKernelBase) {
+    for (const char* contract : {"api-ms-win-core-realtime-l1-1-0.dll", "api-ms-win-core-realtime-l1-1-1.dll",
+                                 "api-ms-win-core-realtime-l1-1-2.dll"}) {
+        EXPECT_EQ(resolve_api_set(contract), "kernelbase.dll") << contract;
+    }
 }
 
 // ============================================================================

@@ -34,7 +34,7 @@ enum class ExternalAppMappingError : u8 {
 /// An exclusively owned symlink that exposes one host directory to the guest.
 ///
 /// Running an executable from outside the capsule still requires the guest to
-/// reach it — and its sibling DLLs, data files, and child executables — through
+/// reach it -- and its sibling DLLs, data files, and child executables -- through
 /// a Windows path. Vitreo publishes the executable's host directory as
 /// `C:\Vitreo\Apps\<guest_directory_name()>`.
 ///

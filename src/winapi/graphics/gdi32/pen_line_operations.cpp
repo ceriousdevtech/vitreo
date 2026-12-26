@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file gdi32.cpp
-/// @brief GDI32 device context stubs (WIN32-063)
+/// @file pen_line_operations.cpp
+/// @brief CreatePen, MoveToEx and SetROP2: the pen object, and the DC's current
+///        position and binary raster operation.
 
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/graphics/gdi32/gdi32_internal.hpp"
 #include "winapi/common/display_device_identity.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -26,12 +27,7 @@
 #include <vector>
 #include <unistd.h>
 
-/// @file pen_line_operations.cpp
-/// @brief Pen & Line Operations
-///
-/// Closed cut from gdi32.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 // =============================================================================
 // Pen & Line Operations
@@ -59,12 +55,28 @@ bool GdiManager::move_to_ex(Handle hdc, i32 x, i32 y, i32* prev_x, i32* prev_y) 
 }
 
 i32 GdiManager::set_rop2(Handle hdc, i32 mode) {
+    // SetROP2 keeps the mode's low byte whatever its value, and GetROP2
+    // answers it (wine_staples_lib_probe rop2: set_0 / set_17 accepted,
+    // SetROP2(-1) then SetROP2 returns 0xff, 0x10d is kept as 0x0d); a bad DC
+    // is 0 / ERROR_INVALID_HANDLE (set_null, set_bad).
     ApiLock api_lock(*this);
     auto it = m_dc_states.find(hdc);
-    if (it == m_dc_states.end()) return 0;
+    if (it == m_dc_states.end()) {
+        set_last_error(error_codes::ERROR_INVALID_HANDLE);
+        return 0;
+    }
     i32 prev = it->second.rop2;
-    it->second.rop2 = mode;
+    it->second.rop2 = mode & 0xFF;
     return prev;
 }
 
-} // namespace vitreo::winapi
+i32 GdiManager::get_rop2(Handle hdc) const {
+    // int GetROP2(HDC): R2_COPYPEN (13) on a new DC; a NULL, deleted or
+    // non-DC handle is 0 with the last error untouched (get_null, get_bad,
+    // get_region_handle, get_deleted_dc).
+    ApiLock api_lock(*this);
+    const auto it = m_dc_states.find(hdc);
+    return it == m_dc_states.end() ? 0 : it->second.rop2;
+}
+
+} // namespace vitreo::winapi::gdi32

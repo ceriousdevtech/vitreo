@@ -10,7 +10,7 @@
 // those features actually executes. The two together are the rule "do not
 // advertise what you cannot run".
 //
-// Scope, honestly: one form per feature is a tripwire, not a proof. A feature
+// Scope: one form per feature is a tripwire, not a proof. A feature
 // can be advertised and mostly implemented with a specific form missing, and
 // this will not notice. It exists to catch the failure mode where a bit gets
 // set ahead of the lowering work.

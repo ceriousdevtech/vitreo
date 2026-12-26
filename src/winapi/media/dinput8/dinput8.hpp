@@ -6,7 +6,7 @@
 #include "winapi/media/dinput/dinput.hpp"
 #include "winapi/core/thunk_registry.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dinput8 {
 
 /// Build the DirectInput 8 export table.
 ///
@@ -14,4 +14,4 @@ namespace vitreo::winapi {
 /// keyboard/mouse backend with legacy `dinput.dll`.
 DllExports create_dinput8_thunks(DirectInputManager& manager);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dinput8

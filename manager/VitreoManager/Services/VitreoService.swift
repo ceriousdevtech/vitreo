@@ -43,6 +43,10 @@ final class VitreoService: ObservableObject {
     @Published private(set) var isRefreshing = false
     @Published private(set) var hasRefreshed = false
     @Published var lastError: String?
+    /// A program needs a .NET runtime its capsule lacks; the offer to install
+    /// Mono is on screen while this is set.
+    @Published var runtimeOffer: RuntimeOffer?
+    @Published private(set) var runtimeInstall: RuntimeInstallState = .idle
 
     private let fileManager = FileManager.default
     private let cli = VitreoCLIClient()
@@ -54,16 +58,28 @@ final class VitreoService: ObservableObject {
     /// True when Vitreo was started only to run a file opened from Finder.
     ///
     /// Set before any window can appear, because SwiftUI builds the
-    /// `WindowGroup` window during launch regardless of whether it is shown —
+    /// `WindowGroup` window during launch regardless of whether it is shown --
     /// without this the view's appearance would still kick off the full capsule
     /// scan for a UI that is about to be closed.
     var isLauncherMode = false
     private var managedProcesses: [UUID: Process] = [:]
     private var operationAppIds: [UUID: String] = [:]
+    /// Host path of the executable each operation started, for explaining
+    /// its exit code once it finishes.
+    private var operationExecutables: [UUID: String] = [:]
     private var appStartTimes: [String: Date] = [:]
     private var preferences: [String: AppPreference] = [:]
     private var logPollingTasks: [UUID: Task<Void, Never>] = [:]
     private var logOffsets: [UUID: [String: UInt64]] = [:]
+    /// The unfinished last line of each operation's output, kept so the
+    /// engine's runtime report is recognised when it arrives in two pieces.
+    private var runtimeScanCarry: [UUID: String] = [:]
+    /// Operations whose failure is already explained by a runtime offer.
+    private var runtimeOfferOperations: Set<UUID> = []
+    /// Capsule and architecture pairs the user declined this session; the
+    /// engine's report does not raise the offer for them again.
+    private var declinedRuntimeNeeds: Set<String> = []
+    private var operationWaiters: [UUID: CheckedContinuation<Int32, Never>] = [:]
 
     /// Finder open requests are resolved here rather than in a view, so a cold
     /// launch and a running Manager follow the same path.
@@ -187,8 +203,8 @@ final class VitreoService: ObservableObject {
     }
 
     /// A Finder open leaves the Manager running with no window at all. Rescanning
-    /// every capsule on a timer — which walks whole installed-game trees to size
-    /// them — for a UI nobody is looking at would burn a core indefinitely, so
+    /// every capsule on a timer -- which walks whole installed-game trees to size
+    /// them -- for a UI nobody is looking at would burn a core indefinitely, so
     /// polling pauses until a window is on screen again.
     private var hasVisibleUI: Bool {
         NSApplication.shared.windows.contains {
@@ -284,7 +300,13 @@ final class VitreoService: ObservableObject {
 
     // MARK: - Launch and operation lifecycle
 
-    func launchApp(_ app: InstalledApp) {
+    func launchApp(_ app: InstalledApp, checkingRuntime: Bool = true) {
+        if checkingRuntime, offerRuntimeBeforeLaunch(
+            title: app.name, capsule: app.capsuleName,
+            executable: URL(fileURLWithPath: app.executablePath),
+            relaunch: .app(app.id)) {
+            return
+        }
         let globalInterpreter = UserDefaults.standard.bool(forKey: "useInterpreterMode")
         let globalTrace = UserDefaults.standard.bool(forKey: "enableTrace")
         var arguments = ["run", "--capsule", app.capsuleName, "--app-name", app.name]
@@ -309,7 +331,8 @@ final class VitreoService: ObservableObject {
             title: app.name,
             capsule: app.capsuleName,
             arguments: arguments,
-            appId: app.id
+            appId: app.id,
+            executablePath: app.executablePath
         ) else { return }
         appStartTimes[app.id] = Date()
         operationAppIds[operation] = app.id
@@ -323,11 +346,22 @@ final class VitreoService: ObservableObject {
     /// This is deliberately not `startInstaller`: opening an `.exe` is no
     /// evidence that an installation was intended, and mislabelling it would
     /// misreport the operation in Activity. No launch profile is applied
-    /// either — an arbitrary external file has no stored arguments,
+    /// either -- an arbitrary external file has no stored arguments,
     /// environment, or working directory.
     @discardableResult
     func launchExternalExecutable(
         _ executableURL: URL, capsuleName: String
+    ) -> UUID? {
+        launchExternalExecutable(
+            executableURL, capsuleName: capsuleName, checkingRuntime: true)
+    }
+
+    /// `checkingRuntime` false starts the program even when its capsule has
+    /// no .NET runtime for it. Nil also when the runtime offer was raised
+    /// instead of launching.
+    @discardableResult
+    func launchExternalExecutable(
+        _ executableURL: URL, capsuleName: String, checkingRuntime: Bool
     ) -> UUID? {
         // Capsule health is rechecked here, not only where it was chosen: the
         // chooser may have been on screen while the capsule was renamed,
@@ -338,6 +372,11 @@ final class VitreoService: ObservableObject {
         }
 
         let appName = executableURL.deletingPathExtension().lastPathComponent
+        if checkingRuntime, offerRuntimeBeforeLaunch(
+            title: appName, capsule: capsuleName, executable: executableURL,
+            relaunch: .external(executableURL)) {
+            return nil
+        }
         var arguments = ["run", "--capsule", capsuleName, "--app-name", appName]
         if UserDefaults.standard.bool(forKey: "useInterpreterMode") {
             arguments.append("--interpreter")
@@ -351,7 +390,8 @@ final class VitreoService: ObservableObject {
             kind: .launch,
             title: appName,
             capsule: capsuleName,
-            arguments: arguments)
+            arguments: arguments,
+            executablePath: executableURL.path)
     }
 
     @discardableResult
@@ -373,7 +413,8 @@ final class VitreoService: ObservableObject {
             kind: .install,
             title: "Install \(exeURL.lastPathComponent)",
             capsule: capsuleName,
-            arguments: arguments)
+            arguments: arguments,
+            executablePath: exeURL.path)
     }
 
     @discardableResult
@@ -406,7 +447,8 @@ final class VitreoService: ObservableObject {
         title: String,
         capsule: String,
         arguments: [String],
-        appId: String? = nil
+        appId: String? = nil,
+        executablePath: String? = nil
     ) -> UUID? {
         guard fileManager.isExecutableFile(atPath: vitreoBinaryPath) else {
             lastError = "Vitreo engine not found. Select a valid binary in Settings."
@@ -435,6 +477,7 @@ final class VitreoService: ObservableObject {
             startedAt: Date(), state: .running, output: "",
             logDirectory: logDirectory.path), at: 0)
         if let appId { operationAppIds[id] = appId }
+        if let executablePath { operationExecutables[id] = executablePath }
 
         pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
@@ -450,7 +493,11 @@ final class VitreoService: ObservableObject {
         }
         process.terminationHandler = { [weak self] process in
             pipe.fileHandleForReading.readabilityHandler = nil
-            let remainder = pipe.fileHandleForReading.readDataToEndOfFile()
+            // Not readDataToEndOfFile: a guest process that outlives the one
+            // that was started (the Windows Installer service stays for ten
+            // minutes after an .msi) holds the pipe open, and waiting for
+            // end-of-file would keep a finished operation "running" that long.
+            let remainder = Self.readAvailable(pipe.fileHandleForReading)
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 if let text = String(data: remainder, encoding: .utf8), !text.isEmpty {
@@ -479,12 +526,36 @@ final class VitreoService: ObservableObject {
         }
     }
 
+    /// What is in a pipe right now, without waiting for more or for
+    /// end-of-file.
+    nonisolated static func readAvailable(_ handle: FileHandle) -> Data {
+        let descriptor = handle.fileDescriptor
+        let flags = fcntl(descriptor, F_GETFL)
+        guard flags >= 0, fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) == 0 else {
+            return Data()
+        }
+        var result = Data()
+        var buffer = [UInt8](repeating: 0, count: 65_536)
+        while true {
+            let count = read(descriptor, &buffer, buffer.count)
+            if count > 0 {
+                result.append(buffer, count: count)
+            } else if count < 0 && errno == EINTR {
+                continue
+            } else {
+                break  // end-of-file, or nothing more for now (EAGAIN)
+            }
+        }
+        return result
+    }
+
     private func appendOutput(_ text: String, operation id: UUID) {
         guard let index = operations.firstIndex(where: { $0.id == id }) else { return }
         operations[index].output += text
         if operations[index].output.count > 500_000 {
             operations[index].output.removeFirst(operations[index].output.count - 500_000)
         }
+        scanForRuntimeNeed(text, operation: id)
     }
 
     private func startLogPolling(operation id: UUID, directory: URL) {
@@ -547,6 +618,10 @@ final class VitreoService: ObservableObject {
         logPollingTasks.removeValue(forKey: id)?.cancel()
         logOffsets.removeValue(forKey: id)
         managedProcesses.removeValue(forKey: id)
+        let executable = operationExecutables.removeValue(forKey: id)
+        runtimeScanCarry.removeValue(forKey: id)
+        let runtimeOffered = runtimeOfferOperations.remove(id) != nil
+        defer { operationWaiters.removeValue(forKey: id)?.resume(returning: exitCode) }
         guard let index = operations.firstIndex(where: { $0.id == id }) else { return }
         operations[index].finishedAt = Date()
         operations[index].exitCode = exitCode
@@ -557,8 +632,13 @@ final class VitreoService: ObservableObject {
             operations[index].output += "\n\(launchError)\n"
             lastError = launchError
         } else if exitCode != 0 {
-            lastError = "\(operations[index].title) exited with code "
-                + "\(Self.formatWindowsExitCode(exitCode))."
+            let message = Self.exitMessage(
+                title: operations[index].title, exitCode: exitCode,
+                executablePath: executable)
+            operations[index].output += "\n\(message)\n"
+            // The offer to install the runtime already says why it failed.
+            let explained = runtimeOffered && WindowsExitCode.isMissingRuntime(exitCode)
+            if !explained { lastError = message }
         }
         if let appId = operationAppIds.removeValue(forKey: id) {
             appStartTimes.removeValue(forKey: appId)
@@ -574,11 +654,202 @@ final class VitreoService: ObservableObject {
         return Int32(bitPattern: value)
     }
 
-    static func formatWindowsExitCode(_ value: Int32) -> String {
+    /// What to tell the user about a non-zero exit: the documented meaning
+    /// of the code when it has one, else the code itself.
+    static func exitMessage(
+        title: String, exitCode: Int32, executablePath: String?
+    ) -> String {
+        let version = executablePath.flatMap {
+            PEInspector.clrMetadataVersion(at: URL(fileURLWithPath: $0))
+        }
+        return WindowsExitCode.explanation(
+            code: exitCode, title: title, metadataVersion: version)
+            ?? "\(title) exited with code \(formatWindowsExitCode(exitCode))."
+    }
+
+    nonisolated static func formatWindowsExitCode(_ value: Int32) -> String {
         if value < 0 {
             return String(format: "0x%08X", UInt32(bitPattern: value))
         }
         return String(value)
+    }
+
+    // MARK: - Missing .NET runtime
+
+    struct RuntimeOffer: Identifiable, Equatable {
+        enum Relaunch: Equatable {
+            case app(String)        // InstalledApp.id
+            case external(URL)
+            case none
+        }
+        let id = UUID()
+        /// The program the user started.
+        let title: String
+        let capsule: String
+        let need: RuntimeNeed
+        /// True when the program has not been started yet, so the user may
+        /// still choose to start it without the runtime.
+        let beforeLaunch: Bool
+        let relaunch: Relaunch
+    }
+
+    enum RuntimeInstallState: Equatable {
+        case idle
+        case running(MonoInstaller.Phase)
+        case failed(String)
+        /// Mono is installed; something beside it is not.
+        case installedWithWarning(String)
+    }
+
+    func capsuleCDrive(_ capsule: String) -> URL {
+        capsuleRoot.appendingPathComponent(capsule).appendingPathComponent("drives/c")
+    }
+
+    private static func runtimeNeedKey(_ capsule: String, _ need: RuntimeNeed) -> String {
+        "\(capsule.lowercased())|\(need.architecture.rawValue)"
+    }
+
+    /// Raise the offer instead of launching when the capsule cannot run the
+    /// program. False: nothing to offer, launch as usual.
+    private func offerRuntimeBeforeLaunch(
+        title: String, capsule: String, executable: URL, relaunch: RuntimeOffer.Relaunch
+    ) -> Bool {
+        guard runtimeOffer == nil, runtimeInstall == .idle,
+              let need = RuntimeNeedDetector.preflight(
+                executable: executable, cDrive: capsuleCDrive(capsule))
+        else { return false }
+        runtimeOffer = RuntimeOffer(
+            title: title, capsule: capsule, need: need,
+            beforeLaunch: true, relaunch: relaunch)
+        return true
+    }
+
+    /// Watch a running operation's output for the engine's report that a
+    /// managed program found no runtime (`RuntimeNeedDetector.linePrefix`).
+    private func scanForRuntimeNeed(_ text: String, operation id: UUID) {
+        var pending = (runtimeScanCarry[id] ?? "") + text
+        guard let lastBreak = pending.lastIndex(where: \.isNewline) else {
+            runtimeScanCarry[id] = String(pending.suffix(8192))
+            return
+        }
+        let complete = String(pending[...lastBreak])
+        pending.removeSubrange(...lastBreak)
+        runtimeScanCarry[id] = String(pending.suffix(8192))
+        guard let need = RuntimeNeedDetector.scan(complete).first,
+              let operation = operations.first(where: { $0.id == id })
+        else { return }
+        guard runtimeOffer == nil, runtimeInstall == .idle,
+              !declinedRuntimeNeeds.contains(Self.runtimeNeedKey(operation.capsule, need))
+        else { return }
+        runtimeOfferOperations.insert(id)
+        let relaunch: RuntimeOffer.Relaunch
+        if operation.kind != .launch {
+            relaunch = .none
+        } else if let appId = operationAppIds[id] {
+            relaunch = .app(appId)
+        } else if let path = operationExecutables[id] {
+            relaunch = .external(URL(fileURLWithPath: path))
+        } else {
+            relaunch = .none
+        }
+        runtimeOffer = RuntimeOffer(
+            title: operation.title, capsule: operation.capsule, need: need,
+            beforeLaunch: false, relaunch: relaunch)
+    }
+
+    /// The user turned the offer down. `runAnyway` starts the program as it
+    /// is (only meaningful for an offer made before launch).
+    func declineRuntimeOffer(runAnyway: Bool = false) {
+        guard let offer = runtimeOffer else { return }
+        runtimeOffer = nil
+        runtimeInstall = .idle
+        declinedRuntimeNeeds.insert(Self.runtimeNeedKey(offer.capsule, offer.need))
+        if runAnyway, offer.beforeLaunch { relaunch(offer, checkingRuntime: false) }
+    }
+
+    /// Close the offer after an install that left Mono in place, and start
+    /// the program.
+    func finishRuntimeOffer() {
+        guard let offer = runtimeOffer else { return }
+        runtimeOffer = nil
+        runtimeInstall = .idle
+        relaunch(offer, checkingRuntime: false)
+    }
+
+    private func relaunch(_ offer: RuntimeOffer, checkingRuntime: Bool) {
+        switch offer.relaunch {
+        case .app(let appId):
+            guard let app = apps.first(where: { $0.id == appId }),
+                  app.status != .running else { return }
+            launchApp(app, checkingRuntime: checkingRuntime)
+        case .external(let url):
+            launchExternalExecutable(
+                url, capsuleName: offer.capsule, checkingRuntime: checkingRuntime)
+        case .none:
+            break
+        }
+    }
+
+    /// Download Mono, install it in the offer's capsule, and start the
+    /// program again. Progress and failures are published in `runtimeInstall`.
+    func installOfferedRuntime() {
+        guard let offer = runtimeOffer else { return }
+        if case .running = runtimeInstall { return }
+        runtimeInstall = .running(.downloading(0))
+        let capsule = offer.capsule
+        let installer = MonoInstaller(
+            cacheDirectory: MonoInstaller.defaultCacheDirectory,
+            browserEngineSources: MonoInstaller.bundledBrowserEngineSources,
+            download: MonoDownload.urlSession,
+            runGuest: { [weak self] title, arguments in
+                await self?.runGuestToCompletion(
+                    title: title, capsule: capsule, arguments: arguments) ?? -1
+            })
+        Task { [weak self] in
+            var outcome = RuntimeInstallState.idle
+            do {
+                try await installer.install(
+                    offer.need.architecture,
+                    cDrive: self?.capsuleCDrive(capsule) ?? URL(fileURLWithPath: "/"),
+                    progress: { phase in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.runtimeOffer?.id == offer.id,
+                                  case .running = self.runtimeInstall else { return }
+                            self.runtimeInstall = .running(phase)
+                        }
+                    })
+            } catch let failure as MonoInstaller.Failure {
+                if case .browserEngine = failure {
+                    outcome = .installedWithWarning(failure.localizedDescription)
+                } else {
+                    outcome = .failed(failure.localizedDescription)
+                }
+            } catch {
+                outcome = .failed(error.localizedDescription)
+            }
+            guard let self, self.runtimeOffer?.id == offer.id else { return }
+            if outcome == .idle {
+                self.finishRuntimeOffer()
+            } else {
+                self.runtimeInstall = outcome
+            }
+            // With no Manager window there is no library to bring up to date.
+            if !self.isLauncherMode { await self.refresh() }
+        }
+    }
+
+    /// Run `vitreo run --capsule <capsule> <arguments>` as an Activity
+    /// operation and wait for the guest's exit code (-1 when it cannot start).
+    private func runGuestToCompletion(
+        title: String, capsule: String, arguments: [String]
+    ) async -> Int32 {
+        guard let id = startManagedProcess(
+            kind: .install, title: title, capsule: capsule,
+            arguments: ["run", "--capsule", capsule] + arguments)
+        else { return -1 }
+        return await withCheckedContinuation { continuation in
+            operationWaiters[id] = continuation
+        }
     }
 
     func cancelOperation(_ id: UUID) {
@@ -771,6 +1042,118 @@ final class VitreoService: ObservableObject {
         try payload.write(
             to: desktop.appendingPathComponent("\(appName).lnk"),
             atomically: true, encoding: .utf8)
+        Task { await refresh() }
+    }
+
+    /// Why an executable already inside a capsule cannot be listed as an app.
+    enum ExistingAppError: LocalizedError, Equatable {
+        case outsideCapsule(String)
+        case invalidName
+        case nameTaken(String)
+        case alreadyListed(String)
+        case notLaunchable(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .outsideCapsule(let capsule):
+                return "Choose a program on the C: drive of the capsule “\(capsule)”."
+            case .invalidName:
+                return "An app name cannot be empty or contain \\ / : * ? \" < > |."
+            case .nameTaken(let name):
+                return "The capsule already has a shortcut named “\(name)”."
+            case .alreadyListed(let name):
+                return "This program is already listed as “\(name)”."
+            case .notLaunchable(let reason):
+                return reason
+            }
+        }
+    }
+
+    /// The guest `C:\…` path of a host file under a capsule's C: drive, or
+    /// nil when the file is not inside it. Both URLs are compared after
+    /// symlink resolution, so a capsule root reached through a link matches.
+    static func guestCDrivePath(for file: URL, cDrive: URL) -> String? {
+        let root = PEInspector.canonicalize(cDrive).pathComponents
+        let path = PEInspector.canonicalize(file).pathComponents
+        guard path.count > root.count, Array(path.prefix(root.count)) == root
+        else { return nil }
+        return "C:\\" + path.dropFirst(root.count).joined(separator: "\\")
+    }
+
+    /// Characters Windows does not allow in a file name (Learn: Naming Files,
+    /// Paths, and Namespaces); a shortcut is a file named after the app.
+    static func isValidShortcutName(_ name: String) -> Bool {
+        guard !name.isEmpty, name != ".", name != ".." else { return false }
+        let forbidden = CharacterSet(charactersIn: "\\/:*?\"<>|")
+            .union(.controlCharacters)
+        return name.unicodeScalars.allSatisfy { !forbidden.contains($0) }
+            && !name.hasSuffix(" ") && !name.hasSuffix(".")
+    }
+
+    /// The shortcut that lists `executableURL` as an app named `appName`:
+    /// where it goes and what it contains. Validates everything that does
+    /// not depend on the current app list.
+    static func existingAppShortcut(
+        executableURL: URL, appName: String, capsuleDirectory: URL
+    ) throws -> (url: URL, target: String, payload: String) {
+        let cDrive = capsuleDirectory.appendingPathComponent("drives/c")
+        guard let target = guestCDrivePath(for: executableURL, cDrive: cDrive)
+        else {
+            throw ExistingAppError.outsideCapsule(capsuleDirectory.lastPathComponent)
+        }
+        guard executableURL.pathExtension.caseInsensitiveCompare("exe") == .orderedSame
+        else {
+            throw ExistingAppError.notLaunchable(
+                "Choose a Windows program (.exe) to list as an app.")
+        }
+        if case .failure(let reason) = PEInspector.inspect(url: executableURL) {
+            throw ExistingAppError.notLaunchable(reason.message)
+        }
+        guard isValidShortcutName(appName) else {
+            throw ExistingAppError.invalidName
+        }
+        let shortcut = cDrive
+            .appendingPathComponent("Users/Default/Desktop")
+            .appendingPathComponent("\(appName).lnk")
+        guard !FileManager.default.fileExists(atPath: shortcut.path) else {
+            throw ExistingAppError.nameTaken(appName)
+        }
+        // A shortcut's "Start in" directory: the program's own folder.
+        let workingDirectory = String(
+            target[..<(target.lastIndex(of: "\\") ?? target.endIndex)])
+        let payload = """
+        Vitreo ShellLink
+        Target=\(target)
+        Args=
+        WorkingDir=\(workingDirectory)
+
+        """
+        return (shortcut, target, payload)
+    }
+
+    /// List a program that is already installed in a capsule but has no
+    /// shortcut of its own (or only one that starts a different program).
+    /// Nothing is copied: this writes a shortcut on the capsule desktop.
+    func addExistingApp(
+        executableURL: URL, appName: String, capsuleName: String
+    ) throws {
+        let shortcut = try Self.existingAppShortcut(
+            executableURL: executableURL, appName: appName,
+            capsuleDirectory: capsuleRoot.appendingPathComponent(capsuleName))
+        // The scanner treats shortcuts that start the same executable with
+        // the same arguments as one app, so a second one would never appear.
+        if let existing = apps.first(where: {
+            $0.capsuleName.caseInsensitiveCompare(capsuleName) == .orderedSame
+                && normalizeWindowsPath($0.windowsExecutablePath)
+                    == normalizeWindowsPath(shortcut.target)
+                && $0.launchProfile.arguments.isEmpty
+        }) {
+            throw ExistingAppError.alreadyListed(existing.name)
+        }
+        try fileManager.createDirectory(
+            at: shortcut.url.deletingLastPathComponent(),
+            withIntermediateDirectories: true)
+        try shortcut.payload.write(to: shortcut.url, atomically: true, encoding: .utf8)
         Task { await refresh() }
     }
 
@@ -1040,7 +1423,7 @@ extension VitreoService: ExternalLaunchHosting {
     var capsuleRootDirectory: URL { capsuleRoot }
 
     /// Sourced from the cheap probe when one has run, so a Finder open never
-    /// waits on — or triggers — the UI's full capsule scan.
+    /// waits on -- or triggers -- the UI's full capsule scan.
     var healthyCapsules: [CapsuleInfo] {
         (capsuleIndex.isEmpty ? capsules : capsuleIndex).filter(\.isHealthy)
     }

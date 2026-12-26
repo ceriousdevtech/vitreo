@@ -5,6 +5,7 @@
 
 #include "winapi/graphics/d3d12/d3d12_shader_cache_disk.hpp"
 #include "winapi/graphics/d3d12/d3d12_constants.hpp"
+#include "winapi/common/guid_text.hpp"
 
 #include <array>
 #include <cerrno>
@@ -17,7 +18,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 namespace {
 
@@ -77,15 +78,7 @@ u64 file_size(int fd) {
 std::string shader_cache_file_name(const std::array<u8, 16>& id,
                                    const std::string& driver_tag) {
     // GUID bytes are Data1 (LE u32), Data2, Data3 (LE u16), Data4[8].
-    const u32 d1 = static_cast<u32>(id[0]) | (static_cast<u32>(id[1]) << 8) |
-                   (static_cast<u32>(id[2]) << 16) | (static_cast<u32>(id[3]) << 24);
-    const u32 d2 = static_cast<u32>(id[4]) | (static_cast<u32>(id[5]) << 8);
-    const u32 d3 = static_cast<u32>(id[6]) | (static_cast<u32>(id[7]) << 8);
-    char name[64];
-    std::snprintf(name, sizeof(name),
-                  "%08X-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X", d1, d2, d3,
-                  id[8], id[9], id[10], id[11], id[12], id[13], id[14], id[15]);
-    std::string out = name;
+    std::string out = format_guid_text(id, GuidTextForm::PlainUpper);
     if (!driver_tag.empty()) out += "_" + driver_tag;
     out += ".vxshcache";
     return out;

@@ -13,7 +13,7 @@
 #include <cstring>
 #include <string>
 
-namespace vitreo::winapi::crt_printf {
+namespace vitreo::winapi::inline msvcrt::crt_printf {
 
 namespace {
 
@@ -1441,4 +1441,4 @@ void store_nul(Marshaler& m, GuestAddr buffer, usize index, bool wide) {
     else (void)m.memory().write_u8(buffer + index, 0);
 }
 
-} // namespace vitreo::winapi::crt_printf
+} // namespace vitreo::winapi::msvcrt::crt_printf

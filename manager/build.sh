@@ -344,5 +344,12 @@ else
     echo "Warning: Vitreo engine was not found; the app will require an engine path in Settings."
 fi
 
+# The browser engine for Mono's Windows Forms is compiled in a capsule when
+# Mono is installed there (Services/MonoInstaller.swift), so its sources ship
+# as resources.
+rm -rf "${APP_BUNDLE}/Contents/Resources/mono-webkit"
+mkdir -p "${APP_BUNDLE}/Contents/Resources/mono-webkit"
+cp ../src/dotnet/mono-webkit/*.cs "${APP_BUNDLE}/Contents/Resources/mono-webkit/"
+
 echo "=== Build complete: ${APP_BUNDLE} ==="
 echo "Run with: open ${APP_BUNDLE}"

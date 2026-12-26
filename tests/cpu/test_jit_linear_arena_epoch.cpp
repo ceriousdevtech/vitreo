@@ -15,8 +15,8 @@ using namespace vitreo::cpu::jit::test;
 namespace {
 
 // A direct link patched from a block in one chunk into a block in another
-// must be failed closed again when the target's chunk retires — before the
-// bytes can be reused — without bumping the process-wide link generation.
+// must be failed closed again when the target's chunk retires -- before the
+// bytes can be reused -- without bumping the process-wide link generation.
 TEST_F(JitLinearTest, IncomingDirectLinkIntoRetiredChunkIsUnpatched) {
     struct LinkGuard {
         LinkGuard() { JitCompiler::enable_jit_link(); }
@@ -167,6 +167,10 @@ TEST_F(JitLinearTest, FarDirectLinkPatchesThroughTheSourceChunkIsland) {
     // INC EBX ; JMP kCode+0x2000 (nothing cached there, so the run returns)
     const u8 target_code[] = {0x43, 0xE9, 0xFA, 0x0F, 0x00, 0x00};
 
+    // Another source in the same island, this time an unconditional
+    // edge. NASM bits 32, org 0x40, jmp near 0x1000.
+    const u8 other_code[] = {0xE9, 0xBB, 0x0F, 0x00, 0x00};
+    BasicBlock other = decode_at(source_addr + 0x40, other_code, sizeof(other_code));
     BasicBlock source = decode_at(source_addr, source_code, sizeof(source_code));
     BasicBlock* cached_source = m_cache->insert(source);
     CompiledBlock* source_compiled = m_jit->compile(*cached_source);
@@ -176,18 +180,30 @@ TEST_F(JitLinearTest, FarDirectLinkPatchesThroughTheSourceChunkIsland) {
 
     const u32 load_link_generation = arm64::ldr_w_uoff(
         17, REG_JIT_CTX, offsetof(JitContext, link_generation) >> 2);
-    std::vector<const u32*> gen_sites;
-    for (const WordRange& range : block_word_ranges(source_cb)) {
-        for (const u32* scan = range.begin;;) {
-            const u32* load = std::find(scan, range.end, load_link_generation);
-            if (load == range.end) break;
-            if (range.end - load >= 5 && load[1] == arm64::movz_w(3, 0)) {
-                gen_sites.push_back(load + 1);
+    BasicBlock* cached_other = m_cache->insert(other);
+    CompiledBlock* other_compiled = m_jit->compile(*cached_other);
+    ASSERT_NE(other_compiled, nullptr);
+    const CompiledBlock other_cb = *other_compiled;
+    m_jit->publish_compiled_block(*cached_other, *other_compiled);
+    ASSERT_EQ(source_cb.arena_generation, other_cb.arena_generation);
+    const auto slots = [&](const CompiledBlock& cb) {
+        std::vector<const u32*> gen_sites;
+        for (const WordRange& range : block_word_ranges(cb)) {
+            for (const u32* scan = range.begin;;) {
+                const u32* load = std::find(scan, range.end, load_link_generation);
+                if (load == range.end) break;
+                if (range.end - load >= 5 && load[1] == arm64::movz_w(3, 0)) {
+                    gen_sites.push_back(load + 1);
+                }
+                scan = load + 1;
             }
-            scan = load + 1;
         }
-    }
+        return gen_sites;
+    };
+    const auto gen_sites = slots(source_cb);
+    const auto other_sites = slots(other_cb);
     ASSERT_FALSE(gen_sites.empty());
+    ASSERT_EQ(other_sites.size(), 1u);
 
     // Move this compiler's allocation past B's reach from the source: seal
     // its chunk and land a distinct filler block in the next one, until the
@@ -226,7 +242,7 @@ TEST_F(JitLinearTest, FarDirectLinkPatchesThroughTheSourceChunkIsland) {
     ASSERT_GT(distance(target_cb.code), (i64{128} << 20));
     const u64 patches_before = stats::link_patches_performed();
     m_jit->publish_compiled_block(*cached_target, *target_compiled);
-    EXPECT_EQ(stats::link_patches_performed() - patches_before, 1u);
+    EXPECT_EQ(stats::link_patches_performed() - patches_before, 2u);
 
     // The taken-edge slot is armed, and its B reaches the source chunk's
     // island, not the target.
@@ -244,6 +260,15 @@ TEST_F(JitLinearTest, FarDirectLinkPatchesThroughTheSourceChunkIsland) {
                          static_cast<i64>(static_cast<i32>(branch << 6) >> 6) * 4;
     EXPECT_TRUE(JitCodeArena::in_far_branch_island(source_cb.code, veneer));
 
+    // Each source keeps its own invalidation guard. Only the immutable
+    // jump to the same host entry is shared.
+    const u32* other_site = other_sites.front();
+    ASSERT_NE(*other_site, arm64::movz_w(3, 0));
+    const u32 other_branch = other_site[3];
+    const auto* other_veneer = reinterpret_cast<const u8*>(other_site + 3) +
+        static_cast<i64>(static_cast<i32>(other_branch << 6) >> 6) * 4;
+    EXPECT_EQ(static_cast<const void*>(other_veneer), static_cast<const void*>(veneer));
+
     // Taking the edge runs the target through the veneer.
     (void)m_jit->synchronize_arena_generation();
     CpuState cpu;
@@ -257,6 +282,7 @@ TEST_F(JitLinearTest, FarDirectLinkPatchesThroughTheSourceChunkIsland) {
 
     // Retiring the target's chunk fails the far site closed like a near one.
     ASSERT_TRUE(JitCodeArena::retire_arena_chunk_containing(target_cb.code));
+    EXPECT_EQ(*other_site, arm64::movz_w(3, 0));
     EXPECT_EQ(*patched, arm64::movz_w(3, 0))
         << "far incoming link into the retired chunk still armed";
     (void)m_jit->synchronize_arena_generation();
@@ -285,7 +311,7 @@ static usize sweep_after_rate_limit() {
 }
 
 // A thread parked in a host call publishes no epoch, so a chunk retired
-// while it is parked is recycled without waiting for it — and on return the
+// while it is parked is recycled without waiting for it -- and on return the
 // thread must re-dispatch rather than continue into cached pointers.
 TEST_F(JitLinearTest, ParkedHostCallDoesNotDelayChunkFreeAndRedispatches) {
     using Safepoint = JitCodeArena::HostCallSafepoint;
@@ -333,8 +359,8 @@ TEST_F(JitLinearTest, ParkedHostCallDoesNotDelayChunkFreeAndRedispatches) {
 }
 
 
-// A thread inside native code at the retirement epoch delays the free —
-// nothing else does — and the free happens as soon as it publishes a later
+// A thread inside native code at the retirement epoch delays the free --
+// nothing else does -- and the free happens as soon as it publishes a later
 // epoch (which every dispatcher entry does) or leaves.
 TEST_F(JitLinearTest, ThreadInsideAtRetirementDelaysFreeUntilLaterEpoch) {
     std::vector<u8> code = {0xB8, 0x78, 0x56, 0x34, 0x12};

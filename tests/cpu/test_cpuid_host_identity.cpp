@@ -68,7 +68,7 @@ TEST_F(CpuidHostIdentityTest, ApicIdsGiveEachClusterAnAlignedBlock) {
         const Regs leaf1 = cpuid(cpu, 1);
         EXPECT_EQ(leaf1.ebx >> 24, expected[cpu]);           // initial APIC ID
         EXPECT_EQ((leaf1.ebx >> 16) & 0xFF, 32u);            // addressable IDs
-        EXPECT_EQ((leaf1.ebx >> 8) & 0xFF, 16u);             // CLFLUSH: 16 x 8 = 128 bytes
+        EXPECT_EQ((leaf1.ebx >> 8) & 0xFF, 8u);              // CLFLUSH: 8 x 8 = 64 bytes (kReportedCacheLineBytes)
         EXPECT_NE(leaf1.edx & (1u << 28), 0u);               // HTT
         EXPECT_EQ(leaf1.eax, 0x000306C3u);
         EXPECT_EQ(cpuid(cpu, 0x0B, 0).edx, expected[cpu]);   // x2APIC ID
@@ -94,9 +94,13 @@ TEST_F(CpuidHostIdentityTest, ExtendedTopologyLevels) {
     EXPECT_EQ(r.eax, 0u); EXPECT_EQ(r.ebx, 0u); EXPECT_EQ(r.ecx, 3u);
 }
 
-TEST_F(CpuidHostIdentityTest, Leaf4ReportsTheRunningCoresCaches) {
+// A non-hybrid CPUID (no hybrid flag, no leaf 0x1A) reports one cache
+// description on every core: an efficiency core (2) reports the performance
+// class's caches, like a performance core (6). Per-core differences under a
+// non-hybrid CPUID are what Denuvo failed on (Intel's Alder Lake DRM list).
+TEST_F(CpuidHostIdentityTest, Leaf4ReportsTheSameCachesOnEveryCore) {
     struct Expect { u32 cpu; u64 l1d, l1i, l2; };
-    for (const Expect e : {Expect{6, 131072, 196608, 16777216}, Expect{2, 65536, 131072, 4194304}}) {
+    for (const Expect e : {Expect{6, 131072, 196608, 16777216}, Expect{2, 131072, 196608, 16777216}}) {
         SCOPED_TRACE(e.cpu);
         const Regs l1d = cpuid(e.cpu, 4, 0);
         EXPECT_EQ(l1d.eax & 0x1F, 1u);                // data
@@ -107,7 +111,7 @@ TEST_F(CpuidHostIdentityTest, Leaf4ReportsTheRunningCoresCaches) {
         EXPECT_EQ(((l1d.ebx >> 12) & 0x3FF), 0u);      // one partition
         EXPECT_EQ((l1d.eax >> 14) & 0xFFF, 0u);       // private to the core
         EXPECT_EQ(l1d.eax >> 26, 31u);                // 32 addressable core IDs
-        EXPECT_EQ((l1d.ebx & 0xFFF) + 1, 128u);       // line size
+        EXPECT_EQ((l1d.ebx & 0xFFF) + 1, 64u);        // line size (kReportedCacheLineBytes)
         EXPECT_EQ(cache_size(l1d), e.l1d);
         const Regs l1i = cpuid(e.cpu, 4, 1);
         EXPECT_EQ(l1i.eax & 0x1F, 2u);                // instruction
@@ -120,10 +124,20 @@ TEST_F(CpuidHostIdentityTest, Leaf4ReportsTheRunningCoresCaches) {
         EXPECT_EQ(cache_size(l2), e.l2);
         EXPECT_EQ(cpuid(e.cpu, 4, 3).eax, 0u);        // no L3 on Apple silicon
         const Regs ext = cpuid(e.cpu, 0x80000006);
-        EXPECT_EQ(ext.ecx & 0xFF, 128u);
+        EXPECT_EQ(ext.ecx & 0xFF, 64u);               // line size (kReportedCacheLineBytes)
         EXPECT_EQ((ext.ecx >> 12) & 0xF, 0x8u);       // 16 ways
         EXPECT_EQ(ext.ecx >> 16, e.l2 / 1024);
     }
+    // No cache leaf may depend on the processor a thread runs on.
+    for (u32 sub = 0; sub < 4; ++sub) {
+        for (u32 cpu = 1; cpu < 14; ++cpu) {
+            const Regs a = cpuid(0, 4, sub), b = cpuid(cpu, 4, sub);
+            EXPECT_EQ(a.eax, b.eax) << cpu << " " << sub;
+            EXPECT_EQ(a.ebx, b.ebx) << cpu << " " << sub;
+            EXPECT_EQ(a.ecx, b.ecx) << cpu << " " << sub;
+        }
+    }
+    for (u32 cpu = 1; cpu < 14; ++cpu) EXPECT_EQ(cpuid(0, 0x80000006).ecx, cpuid(cpu, 0x80000006).ecx);
 }
 
 TEST_F(CpuidHostIdentityTest, L2SharingMaskSelectsExactlyTheHostClusters) {

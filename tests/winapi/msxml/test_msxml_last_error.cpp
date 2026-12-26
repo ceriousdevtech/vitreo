@@ -8,11 +8,12 @@
 // made VC_redist's bootstrapper abort with 0x80070003.
 
 #include <gtest/gtest.h>
+#include "vitreo/com_iids.hpp"
 
 #include <winapi/com/msxml/msxml_com.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/core/thunk_registry.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 
@@ -30,8 +31,7 @@ constexpr u32 kGetFirstChild = 13;
 // CLSID_DOMDocument (msxml.h).
 const Guid kClsidDomDocument{0x2933BF90u, 0x7B36u, 0x11d2u,
                              {0xB2, 0x0E, 0x00, 0xC0, 0x4F, 0x98, 0x3E, 0x60}};
-const Guid kIidUnknown{0x00000000u, 0x0000u, 0x0000u,
-                       {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+const Guid kIidUnknown = kIID_IUnknown;
 
 class MsxmlLastErrorTest : public ::testing::Test {
 protected:

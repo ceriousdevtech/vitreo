@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): ADX, MULX,
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): ADX, MULX,
 // 32-bit SHLD/SHRD and MUL/DIV.
 
 #include "jit_parity_64_fixture.hpp"
@@ -178,7 +178,7 @@ TEST_F(JitParity64Test, AdoxMemoryOperandChainKeepsOverflow) {
         });
 }
 
-// Interleaved dual carry chains with memory operands — the full limb step.
+// Interleaved dual carry chains with memory operands -- the full limb step.
 TEST_F(JitParity64Test, AdcxAdoxMemoryInterleavedChains) {
     ASSERT_TRUE(m_memory->write_u64(0x2000, 0xFFFFFFFFFFFFFFFFull).is_ok());
     ASSERT_TRUE(m_memory->write_u64(0x2008, 0xFFFFFFFFFFFFFFFFull).is_ok());
@@ -208,7 +208,7 @@ TEST_F(JitParity64Test, AdoxPreservesCarryFromStc) {
 }
 
 TEST_F(JitParity64Test, AdoxAfterAddPreservesCarry) {
-    // ADD eax, ecx (carries) ; ADOX edx, ebx — CF must still read as set.
+    // ADD eax, ecx (carries) ; ADOX edx, ebx -- CF must still read as set.
     check_parity({0x01, 0xC8, 0xF3, 0x0F, 0x38, 0xF6, 0xD3},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xFFFFFFFFull);
@@ -234,7 +234,7 @@ TEST_F(JitParity64Test, Adox64AfterAdd) {
 // long-mode rule under test is that a 32-bit write zero-extends bits 63:32 of
 // the destination.
 TEST_F(JitParity64Test, Shld32InLongModeZeroExtendsDestination) {
-    // SHLD EAX, EDX, 4 — 0F A4 D0 04
+    // SHLD EAX, EDX, 4 -- 0F A4 D0 04
     check_native_parity({0x0F, 0xA4, 0xD0, 0x04},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xFFFFFFFF89ABCDEFull);
@@ -243,7 +243,7 @@ TEST_F(JitParity64Test, Shld32InLongModeZeroExtendsDestination) {
 }
 
 TEST_F(JitParity64Test, Shrd32InLongModeZeroExtendsDestination) {
-    // SHRD EAX, EDX, 4 — 0F AC D0 04
+    // SHRD EAX, EDX, 4 -- 0F AC D0 04
     check_native_parity({0x0F, 0xAC, 0xD0, 0x04},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xDEADBEEF89ABCDEFull);
@@ -252,7 +252,7 @@ TEST_F(JitParity64Test, Shrd32InLongModeZeroExtendsDestination) {
 }
 
 TEST_F(JitParity64Test, Shld32InLongModeCount1DefinesOverflow) {
-    // SHLD EAX, EDX, 1 — the only count for which OF is architecturally defined.
+    // SHLD EAX, EDX, 1 -- the only count for which OF is architecturally defined.
     check_native_parity({0x0F, 0xA4, 0xD0, 0x01},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x0000000040000000ull);
@@ -274,7 +274,7 @@ TEST_F(JitParity64Test, Shld32InLongModeCount0IsANoOp) {
 }
 
 TEST_F(JitParity64Test, Shld32ByClInLongMode) {
-    // SHLD EAX, EDX, CL — 0F A5 D0. The count is masked to 5 bits.
+    // SHLD EAX, EDX, CL -- 0F A5 D0. The count is masked to 5 bits.
     check_native_parity({0x0F, 0xA5, 0xD0},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xFFFFFFFF0F0F0F0Full);
@@ -310,7 +310,7 @@ TEST_F(JitParity64Test, Shld32InLongModeDiscardsPendingLazyFlags) {
 // (2.7% of all executed instructions each on an x64 int-division loop). The
 // long-mode rule under test is that the 32-bit EAX/EDX writes zero-extend.
 TEST_F(JitParity64Test, Div32InLongModeZeroExtendsQuotientAndRemainder) {
-    // DIV ECX — F7 F1
+    // DIV ECX -- F7 F1
     check_native_parity({0xF7, 0xF1},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xFFFFFFFF00BEEF01ull);
@@ -320,7 +320,7 @@ TEST_F(JitParity64Test, Div32InLongModeZeroExtendsQuotientAndRemainder) {
 }
 
 TEST_F(JitParity64Test, Idiv32InLongModeNegativeDividend) {
-    // IDIV ECX — F7 F9
+    // IDIV ECX -- F7 F9
     check_native_parity({0xF7, 0xF9},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xFFFFFFFFFF439EB2ull);  // EAX = -12345678
@@ -330,7 +330,7 @@ TEST_F(JitParity64Test, Idiv32InLongModeNegativeDividend) {
 }
 
 TEST_F(JitParity64Test, Mul32InLongModeWritesEdxEax) {
-    // MUL ECX — F7 E1
+    // MUL ECX -- F7 E1
     check_native_parity({0xF7, 0xE1},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xAAAAAAAADEADBEEFull);
@@ -339,15 +339,15 @@ TEST_F(JitParity64Test, Mul32InLongModeWritesEdxEax) {
         });
 }
 
-// IMUL r/m64 (48 F7 /5) — signed RAX * SRC -> RDX:RAX.
+// IMUL r/m64 (48 F7 /5) -- signed RAX * SRC -> RDX:RAX.
 //
-// This had no JIT lowering at all until 2026-09-09: every one delegated to the
+// This had no JIT lowering at all until: every one delegated to the
 // interpreter. It is the one-operand form a compiler emits for signed division
-// by a constant, so it is everywhere in optimised code — .NET's clrjit runs it
+// by a constant, so it is everywhere in optimised code -- .NET's clrjit runs it
 // constantly. A wrong 128-bit product is silent data corruption, so the cases
 // below pin the sign handling and the CF/OF rule specifically.
 //
-// CF/OF are set when the product does NOT sign-extend from the low 64 bits,
+// CF/OF are set when the product does not sign-extend from the low 64 bits,
 // i.e. high != (low >> 63). The unsigned test "high != 0" would report
 // overflow for every negative result, which is the easy way to get this wrong.
 
@@ -419,7 +419,7 @@ TEST_F(JitParity64Test, Imul64OneOperandSourceIsRaxItself) {
 }
 
 TEST_F(JitParity64Test, Imul32InLongModeSignedWidening) {
-    // IMUL ECX — F7 E9
+    // IMUL ECX -- F7 E9
     check_native_parity({0xF7, 0xE9},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x00000000FFFFFF9Cull);  // EAX = -100

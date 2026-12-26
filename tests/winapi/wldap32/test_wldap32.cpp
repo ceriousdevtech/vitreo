@@ -12,9 +12,9 @@
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/memory/heap.hpp>
-#include <winapi/kernel32/memory/memory.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/system/ntdll/heap/heap.hpp>
+#include <winapi/system/ntdll/vm/memory.hpp>
 #include <winapi/networking/wldap32/wldap32.hpp>
 
 #pragma clang diagnostic push

@@ -52,8 +52,6 @@ struct GuestThreadContext {
 struct GuestThreadContextParams {
     bool is_64bit{false};
     u64 peb_address{0};
-    GuestAddr pe_tls_data_start{0};
-    u32 pe_tls_data_size{0};
     /// Stack reservation for the thread (winapi::compute_thread_stack_sizes).
     /// 0 = a Vitreo service thread, which gets the fixed service-thread size.
     u64 stack_reserve{0};
@@ -71,7 +69,7 @@ struct GuestThreadContextParams {
 ///
 /// Windows reclaims a terminated thread's stack and TEB, and a guest that
 /// churns threads (a launcher's content downloader) otherwise grows the guest
-/// address space and the region map without bound — every later allocation
+/// address space and the region map without bound -- every later allocation
 /// search then walks a longer map, so the guest gets progressively slower.
 /// Call only after the thread's guest code has finished running.
 void release_guest_thread_context(GuestMemory& memory, RuntimeContext& ctx,

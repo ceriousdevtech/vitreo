@@ -1,0 +1,97 @@
+# winoracle: Windows 10.0.26200, Intel i9-12900KF; mingw -O0 -static; 2026-11-20
+# run in the interactive RDP session (schtasks /IT); display = Microsoft Basic Render Driver
+bits=32
+dll gdi32.dll    loaded=1 open=1 query=1 close=1
+dll d3d10core.dll loaded=1 open=1 query=1 close=1
+dll d3d10_1core.dll loaded=1 open=1 query=1 close=1
+info dxgi adapter=0 has_output=1 luid=00000000:00007ae3 flags=2 desc=Microsoft Basic Render Driver
+info dxgi adapter=1 has_output=0 luid=00000000:00007a26 flags=0 desc=Microsoft Basic Render Driver
+info dxgi adapter=2 has_output=0 luid=00000000:1e1d201f flags=0 desc=Microsoft Basic Render Driver
+dxgi_primary_found=1
+info open gdi32.dll    st=0x00000000 hAdapter=0x400003c0 luid=00000000:1e1d201f vidpn=0 second_hAdapter=0x40000400 second_luid=00000000:1e1d201f
+open gdi32.dll    st=0x00000000 second_st=0x00000000 hAdapter_nonzero=1 second_same_handle=0 second_same_luid=1 luid_eq_dxgi=0 luid_dxgi_index=2 luid_eq_gdi32=1 vidpn=0
+info open d3d10core.dll st=0x00000000 hAdapter=0x00000f0f luid=00000000:1e8d5328 vidpn=3435973836 second_hAdapter=0x00000f0f second_luid=00000000:1e8d5329
+open d3d10core.dll st=0x00000000 second_st=0x00000000 hAdapter_nonzero=1 second_same_handle=1 second_same_luid=0 luid_eq_dxgi=0 luid_dxgi_index=-1 luid_eq_gdi32=0 vidpn=3435973836
+info open d3d10_1core.dll st=0x00000000 hAdapter=0x00000f0f luid=00000000:1e8d532a vidpn=3435973836 second_hAdapter=0x00000f0f second_luid=00000000:1e8d532b
+open d3d10_1core.dll st=0x00000000 second_st=0x00000000 hAdapter_nonzero=1 second_same_handle=1 second_same_luid=0 luid_eq_dxgi=0 luid_dxgi_index=-1 luid_eq_gdi32=0 vidpn=3435973836
+query handle=gdi32.dll    via=gdi32.dll    type=1  UMDRIVERNAME             st=0x00000000 written=1 file=d3d10warp.dll
+query handle=gdi32.dll    via=gdi32.dll    type=4  ADAPTERGUID              st=0x00000000 written=1
+query handle=gdi32.dll    via=gdi32.dll    type=6  ADAPTERADDRESS           st=0x00000000 written=1 value=00000000ffff0000ffff0000
+query handle=gdi32.dll    via=gdi32.dll    type=11 CHECKDRIVERUPDATESTATUS  st=0x00000000 written=1 value=00000000
+query handle=gdi32.dll    via=gdi32.dll    type=13 DRIVERVERSION            st=0x00000000 written=1 value=800c0000
+query handle=gdi32.dll    via=d3d10core.dll type=1  UMDRIVERNAME             st=0x00000000 written=1 file=d3d10core.dll
+query handle=gdi32.dll    via=d3d10core.dll type=4  ADAPTERGUID              st=0x00000000 written=0
+query handle=gdi32.dll    via=d3d10core.dll type=6  ADAPTERADDRESS           st=0x00000000 written=0 value=cccccccccccccccccccccccc
+query handle=gdi32.dll    via=d3d10core.dll type=11 CHECKDRIVERUPDATESTATUS  st=0x00000000 written=1 value=00000000
+query handle=gdi32.dll    via=d3d10core.dll type=13 DRIVERVERSION            st=0x00000000 written=0 value=cccccccc
+query handle=gdi32.dll    via=d3d10_1core.dll type=1  UMDRIVERNAME             st=0x00000000 written=1 file=d3d10_1core.dll
+query handle=gdi32.dll    via=d3d10_1core.dll type=4  ADAPTERGUID              st=0x00000000 written=0
+query handle=gdi32.dll    via=d3d10_1core.dll type=6  ADAPTERADDRESS           st=0x00000000 written=0 value=cccccccccccccccccccccccc
+query handle=gdi32.dll    via=d3d10_1core.dll type=11 CHECKDRIVERUPDATESTATUS  st=0x00000000 written=1 value=00000000
+query handle=gdi32.dll    via=d3d10_1core.dll type=13 DRIVERVERSION            st=0x00000000 written=0 value=cccccccc
+query handle=d3d10core.dll via=gdi32.dll    type=1  UMDRIVERNAME             st=0xc000000d written=0
+query handle=d3d10core.dll via=gdi32.dll    type=4  ADAPTERGUID              st=0xc000000d written=0
+query handle=d3d10core.dll via=gdi32.dll    type=6  ADAPTERADDRESS           st=0xc000000d written=0
+query handle=d3d10core.dll via=gdi32.dll    type=11 CHECKDRIVERUPDATESTATUS  st=0xc000000d written=0
+query handle=d3d10core.dll via=gdi32.dll    type=13 DRIVERVERSION            st=0xc000000d written=0
+query handle=d3d10core.dll via=d3d10core.dll type=1  UMDRIVERNAME             st=0x00000000 written=1 file=d3d10core.dll
+query handle=d3d10core.dll via=d3d10core.dll type=4  ADAPTERGUID              st=0x00000000 written=0
+query handle=d3d10core.dll via=d3d10core.dll type=6  ADAPTERADDRESS           st=0x00000000 written=0 value=cccccccccccccccccccccccc
+query handle=d3d10core.dll via=d3d10core.dll type=11 CHECKDRIVERUPDATESTATUS  st=0x00000000 written=1 value=00000000
+query handle=d3d10core.dll via=d3d10core.dll type=13 DRIVERVERSION            st=0x00000000 written=0 value=cccccccc
+query handle=d3d10core.dll via=d3d10_1core.dll type=1  UMDRIVERNAME             st=0x00000000 written=1 file=d3d10_1core.dll
+query handle=d3d10core.dll via=d3d10_1core.dll type=4  ADAPTERGUID              st=0x00000000 written=0
+query handle=d3d10core.dll via=d3d10_1core.dll type=6  ADAPTERADDRESS           st=0x00000000 written=0 value=cccccccccccccccccccccccc
+query handle=d3d10core.dll via=d3d10_1core.dll type=11 CHECKDRIVERUPDATESTATUS  st=0x00000000 written=1 value=00000000
+query handle=d3d10core.dll via=d3d10_1core.dll type=13 DRIVERVERSION            st=0x00000000 written=0 value=cccccccc
+query handle=d3d10_1core.dll via=gdi32.dll    type=1  UMDRIVERNAME             st=0xc000000d written=0
+query handle=d3d10_1core.dll via=gdi32.dll    type=4  ADAPTERGUID              st=0xc000000d written=0
+query handle=d3d10_1core.dll via=gdi32.dll    type=6  ADAPTERADDRESS           st=0xc000000d written=0
+query handle=d3d10_1core.dll via=gdi32.dll    type=11 CHECKDRIVERUPDATESTATUS  st=0xc000000d written=0
+query handle=d3d10_1core.dll via=gdi32.dll    type=13 DRIVERVERSION            st=0xc000000d written=0
+query handle=d3d10_1core.dll via=d3d10core.dll type=1  UMDRIVERNAME             st=0x00000000 written=1 file=d3d10core.dll
+query handle=d3d10_1core.dll via=d3d10core.dll type=4  ADAPTERGUID              st=0x00000000 written=0
+query handle=d3d10_1core.dll via=d3d10core.dll type=6  ADAPTERADDRESS           st=0x00000000 written=0 value=cccccccccccccccccccccccc
+query handle=d3d10_1core.dll via=d3d10core.dll type=11 CHECKDRIVERUPDATESTATUS  st=0x00000000 written=1 value=00000000
+query handle=d3d10_1core.dll via=d3d10core.dll type=13 DRIVERVERSION            st=0x00000000 written=0 value=cccccccc
+query handle=d3d10_1core.dll via=d3d10_1core.dll type=1  UMDRIVERNAME             st=0x00000000 written=1 file=d3d10_1core.dll
+query handle=d3d10_1core.dll via=d3d10_1core.dll type=4  ADAPTERGUID              st=0x00000000 written=0
+query handle=d3d10_1core.dll via=d3d10_1core.dll type=6  ADAPTERADDRESS           st=0x00000000 written=0 value=cccccccccccccccccccccccc
+query handle=d3d10_1core.dll via=d3d10_1core.dll type=11 CHECKDRIVERUPDATESTATUS  st=0x00000000 written=1 value=00000000
+query handle=d3d10_1core.dll via=d3d10_1core.dll type=13 DRIVERVERSION            st=0x00000000 written=0 value=cccccccc
+query handle=bogus        via=gdi32.dll    type=1  UMDRIVERNAME             st=0xc000000d written=0
+query handle=bogus        via=gdi32.dll    type=4  ADAPTERGUID              st=0xc000000d written=0
+query handle=bogus        via=gdi32.dll    type=6  ADAPTERADDRESS           st=0xc000000d written=0
+query handle=bogus        via=gdi32.dll    type=11 CHECKDRIVERUPDATESTATUS  st=0xc000000d written=0
+query handle=bogus        via=gdi32.dll    type=13 DRIVERVERSION            st=0xc000000d written=0
+query handle=bogus        via=d3d10core.dll type=1  UMDRIVERNAME             st=0x00000000 written=1 file=d3d10core.dll
+query handle=bogus        via=d3d10core.dll type=4  ADAPTERGUID              st=0x00000000 written=0
+query handle=bogus        via=d3d10core.dll type=6  ADAPTERADDRESS           st=0x00000000 written=0 value=cccccccccccccccccccccccc
+query handle=bogus        via=d3d10core.dll type=11 CHECKDRIVERUPDATESTATUS  st=0x00000000 written=1 value=00000000
+query handle=bogus        via=d3d10core.dll type=13 DRIVERVERSION            st=0x00000000 written=0 value=cccccccc
+query handle=bogus        via=d3d10_1core.dll type=1  UMDRIVERNAME             st=0x00000000 written=1 file=d3d10_1core.dll
+query handle=bogus        via=d3d10_1core.dll type=4  ADAPTERGUID              st=0x00000000 written=0
+query handle=bogus        via=d3d10_1core.dll type=6  ADAPTERADDRESS           st=0x00000000 written=0 value=cccccccccccccccccccccccc
+query handle=bogus        via=d3d10_1core.dll type=11 CHECKDRIVERUPDATESTATUS  st=0x00000000 written=1 value=00000000
+query handle=bogus        via=d3d10_1core.dll type=13 DRIVERVERSION            st=0x00000000 written=0 value=cccccccc
+close handle=gdi32.dll   #0 via=d3d10_1core.dll st=0x00000000
+close handle=gdi32.dll   #0 via=d3d10core.dll st=0x00000000
+close handle=gdi32.dll   #0 via=gdi32.dll    st=0x00000000
+close handle=gdi32.dll   #1 via=d3d10_1core.dll st=0x00000000
+close handle=gdi32.dll   #1 via=d3d10core.dll st=0x00000000
+close handle=gdi32.dll   #1 via=gdi32.dll    st=0x00000000
+close handle=d3d10core.dll#0 via=d3d10_1core.dll st=0x00000000
+close handle=d3d10core.dll#0 via=d3d10core.dll st=0x00000000
+close handle=d3d10core.dll#0 via=gdi32.dll    st=0xc000000d
+close handle=d3d10core.dll#1 via=d3d10_1core.dll st=0x00000000
+close handle=d3d10core.dll#1 via=d3d10core.dll st=0x00000000
+close handle=d3d10core.dll#1 via=gdi32.dll    st=0xc000000d
+close handle=d3d10_1core.dll#0 via=d3d10_1core.dll st=0x00000000
+close handle=d3d10_1core.dll#0 via=d3d10core.dll st=0x00000000
+close handle=d3d10_1core.dll#0 via=gdi32.dll    st=0xc000000d
+close handle=d3d10_1core.dll#1 via=d3d10_1core.dll st=0x00000000
+close handle=d3d10_1core.dll#1 via=d3d10core.dll st=0x00000000
+close handle=d3d10_1core.dll#1 via=gdi32.dll    st=0xc000000d
+close handle=bogus        via=gdi32.dll    st=0xc000000d
+close handle=bogus        via=d3d10core.dll st=0x00000000
+close handle=bogus        via=d3d10_1core.dll st=0x00000000

@@ -59,9 +59,9 @@ static inline void apply_guest_click_through(NSWindow* window, vitreo::u32 ex_st
 /// A WS_EX_TRANSPARENT top-level window is an overlay: it is click-through by
 /// contract and every pixel it shows is one the guest drew. AppKit's default
 /// window plate is windowBackgroundColor, so when the guest composites such an
-/// overlay through a path Vitreo does not carry — the guest's
+/// overlay through a path Vitreo does not carry -- the guest's
 /// UI compositor draws its tooltip that way and never presents a surface for
-/// that HWND — the plate is all that ever appears, as an opaque light
+/// that HWND -- the plate is all that ever appears, as an opaque light
 /// rectangle sitting over the app. Nothing drawn must mean nothing shown.
 ///
 /// Safe here precisely because the window is already click-through: the comment
@@ -100,7 +100,7 @@ static inline void apply_layered_alpha_appearance(NSWindow* window) {
     }
 }
 
-// Client-drawn / DComp hosts must not keep AppKit's opaque *white* plate —
+// Client-drawn / DComp hosts must not keep AppKit's opaque *white* plate --
 // premultiplied swap-chain alpha composites onto that plate as a solid white
 // window. They must still be AppKit-opaque: a non-opaque window is hit-tested
 // from pixel alpha, and layer-hosting GDI/Metal plates do not feed that mask,
@@ -159,7 +159,7 @@ static inline void vtr_invalidate_cursor_rects_recursive(NSWindow* win, NSView* 
 @interface VtrWindow : NSWindow
 @property (nonatomic, assign) vitreo::windowing::CocoaBridge* bridge;
 /// Guest rect is off every monitor. Do not let AppKit clamp the frame onto
-/// the display — Win32 would not present that HWND.
+/// the display -- Win32 would not present that HWND.
 @property (nonatomic, assign) BOOL allowOffscreenFrame;
 /// WS_EX_NOACTIVATE and owned transients must not take key.
 @property (nonatomic, assign) BOOL allowKey;

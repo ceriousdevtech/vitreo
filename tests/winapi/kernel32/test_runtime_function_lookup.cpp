@@ -2,7 +2,7 @@
 /// @brief RtlLookupFunctionEntry's .pdata search: sorted binary search, and a
 ///        ControlPc no entry covers reported as a miss.
 ///
-/// Contract source: Microsoft PE/COFF ("The .pdata Section" — an x64 image's
+/// Contract source: Microsoft PE/COFF ("The .pdata Section" -- an x64 image's
 /// RUNTIME_FUNCTION records are sorted by BeginAddress so the OS can binary
 /// search them) and Microsoft Learn, RtlLookupFunctionEntry (searches the
 /// function table of the image containing ControlPc; returns NULL for a leaf
@@ -10,7 +10,7 @@
 
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
-#include <winapi/kernel32/module/module.hpp>
+#include <winapi/system/ntdll/loader/module.hpp>
 #include <winapi/core/thunk_registry.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <capsule/vfs/host_filesystem.hpp>
@@ -24,7 +24,7 @@ constexpr GuestAddr kImageBase = 0x140000000ull;
 constexpr u32 kPdataRva = 0x1000;
 constexpr u32 kEntryCount = 4096;
 
-/// Function N occupies [0x10000 + N*0x40, +0x20) — so every other 0x20 window
+/// Function N occupies [0x10000 + N*0x40, +0x20) -- so every other 0x20 window
 /// is a gap that no RUNTIME_FUNCTION covers.
 constexpr u32 func_begin(u32 n) { return 0x10000u + n * 0x40u; }
 constexpr u32 func_end(u32 n) { return func_begin(n) + 0x20u; }
@@ -87,7 +87,7 @@ TEST_F(RuntimeFunctionLookupTest, EndAddressIsExclusive) {
 }
 
 TEST_F(RuntimeFunctionLookupTest, LeafPcInAGapHasNoEntry) {
-    // Between function 10 and function 11 — covered by neither.
+    // Between function 10 and function 11 -- covered by neither.
     EXPECT_EQ(m_modules->lookup_runtime_function_entry(
                   kImageBase + func_end(10) + 4),
               0u);

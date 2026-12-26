@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — compile_memory_ops' 32/16-bit bit-test family: BT, BTS, BTR
+// Vitreo JIT -- compile_memory_ops' 32/16-bit bit-test family: BT, BTS, BTR
 // and BTC r/m32 and r/m16 with an imm8 or register bit offset, and the
 // emit_bt_write_cf / emit_add_bit_base_offset members they share with
 // bit_ops64.cpp.
@@ -59,7 +59,7 @@ std::optional<bool> JitCompiler::compile_memory_ops_bt(
 
     // ---- BT / BTS / BTR / BTC r/m32, imm8 ----
     // Intel SDM Vol. 2: imm8 selects a bit in the operand. Memory form with
-    // imm >= 32 addresses outside this dword — leave that to the interpreter.
+    // imm >= 32 addresses outside this dword -- leave that to the interpreter.
     case Opcode::BT_RM32_IMM8:
     case Opcode::BTS_RM32_IMM8:
     case Opcode::BTR_RM32_IMM8:
@@ -73,7 +73,7 @@ std::optional<bool> JitCompiler::compile_memory_ops_bt(
             emit_load_gpr32(REG_SCRATCH0, op0.reg);
         }
         u8 bit_pos = static_cast<u8>(op1.imm & 31);
-        // UBFX W4, W0, #bit_pos, #1 — selected bit is CF; leave FlagOp intact.
+        // UBFX W4, W0, #bit_pos, #1 -- selected bit is CF; leave FlagOp intact.
         emit(arm64::ubfx_w(REG_SCRATCH4, REG_SCRATCH0, bit_pos, 1));
         // CF before the write-back: a memory store can BLR the slow-path
         // helper, which clobbers the caller-saved W4 holding the tested bit.
@@ -172,7 +172,7 @@ std::optional<bool> JitCompiler::compile_memory_ops_bt(
 
     // ---- BT / BTS / BTR / BTC r/m16, imm8 ----
     // Intel SDM Vol. 2: 16-bit operand uses bit MOD 16. Memory form with
-    // imm >= 16 addresses outside this word — leave that to the interpreter.
+    // imm >= 16 addresses outside this word -- leave that to the interpreter.
     case Opcode::BT_RM16_IMM8:
     case Opcode::BTS_RM16_IMM8:
     case Opcode::BTR_RM16_IMM8:
@@ -186,7 +186,7 @@ std::optional<bool> JitCompiler::compile_memory_ops_bt(
             emit_load_gpr16(REG_SCRATCH0, op0.reg);
         }
         u8 bit_pos = static_cast<u8>(op1.imm & 15);
-        // UBFX W4, W0, #bit_pos, #1 — selected bit is CF; leave FlagOp intact.
+        // UBFX W4, W0, #bit_pos, #1 -- selected bit is CF; leave FlagOp intact.
         emit(arm64::ubfx_w(REG_SCRATCH4, REG_SCRATCH0, bit_pos, 1));
         // CF overlay before store: emit_store_gpr16 / emit_guest_store16
         // clobber W4 (BFI merge / region-end scratch).

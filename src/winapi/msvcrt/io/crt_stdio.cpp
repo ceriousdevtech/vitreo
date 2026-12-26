@@ -17,7 +17,7 @@
 #include <unistd.h>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 // =============================================================================
 // Constructor / Destructor
@@ -152,11 +152,11 @@ void CrtStdioManager::configure_guest_character_io(GuestFgetc fgetc,
     m_guest_ungetc = std::move(ungetc);
 }
 
-i32 CrtStdioManager::guest_fgetc(u32 stream) const {
+i32 CrtStdioManager::guest_fgetc(GuestAddr stream) const {
     return m_guest_fgetc ? m_guest_fgetc(stream) : EOF;
 }
 
-i32 CrtStdioManager::guest_ungetc(i32 ch, u32 stream) const {
+i32 CrtStdioManager::guest_ungetc(i32 ch, GuestAddr stream) const {
     return m_guest_ungetc ? m_guest_ungetc(ch, stream) : EOF;
 }
 
@@ -237,4 +237,4 @@ i32 CrtStdioManager::crt_tmpfile() {
     return fd;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

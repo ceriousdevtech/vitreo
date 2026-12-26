@@ -10,6 +10,7 @@
 #include "jit_crash_breadcrumbs.hpp"
 
 #include "jit_compiler.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 #include "jit_emit_internal.hpp"
 #include "jit_symbol_map.hpp"
 #include "jit_split_layout.hpp"
@@ -24,12 +25,14 @@
 #include "linear_fault.hpp"
 #include "hot_block_dump.hpp"
 #include "../../memory/jit_region_registry.hpp"
+#include "core/memory/guarded_copy.hpp"
 #include "core/cpu/lock_prefix.hpp"
 #include "../../memory/mem_watch.hpp"
 #include "core/memory/write_watch_traps.hpp"
 #include "core/math/host_fenv.hpp"
 #include "core/base/perf_window.hpp"
 #include "core/cpu/decode/opcodes.hpp"  // inlinable perf_window_active_fast()
+#include <vitreo/hash.hpp>
 #include <vitreo/diagnostics.hpp>
 
 #include <array>
@@ -77,12 +80,25 @@ void JitCompiler::publish_compiled_block(BasicBlock& block,
     }
 }
 
+void JitCompiler::publish_adopted_block(BasicBlock& block,
+                                        CompiledBlock& compiled) {
+    publish_compiled(block, compiled);
+    // As publish_compiled_block: the transient record goes once the cache
+    // entry holds every field dispatch needs.
+    std::lock_guard<std::mutex> lock(m_compile_mutex);
+    if (!compiled.decoded_owner && !m_compiled_blocks.empty() &&
+        &m_compiled_blocks.back() == &compiled &&
+        !m_compiled_blocks.back().decoded_owner) {
+        m_compiled_blocks.pop_back();
+    }
+}
+
 void JitCompiler::link_published_block(const CompiledBlock& compiled) {
     remember_direct_link(compiled);
 
     // Compilation order often resolves a target before its source. Patch
     // those cases immediately from the thread-owned cache rather than waiting
-    // for another compile event — once per DISTINCT already-compiled target
+    // for another compile event -- once per DISTINCT already-compiled target
     // among this block's recorded edges.
     const auto source_link = m_direct_links.find(compiled.guest_addr);
     if (source_link == m_direct_links.end()) return;
@@ -126,9 +142,16 @@ void JitCompiler::link_published_block(const CompiledBlock& compiled) {
                 // The shared inverse of publish_compiled(): a native CALL
                 // site needs the target's call entry as well as its linked
                 // entry, and a lease-bearing target must stay unpatched.
-                // Only this source's own sites need resolving.
-                try_patch_direct_link(compiled_from_cache(*target),
-                                      compiled.code);
+                // Only this source's own sites need resolving, and its edge
+                // list names them.
+                m_own_sites.clear();
+                for (const JitCompileMemo::DirectLinkMeta& m : links) {
+                    if (m.target != meta.target) continue;
+                    m_own_sites.push_back(DirectPatchSite{
+                        compiled.code, compiled.pin_layout, compiled.arena_generation,
+                        m.patch_offset, m.gen_offset});
+                }
+                try_patch_direct_link(compiled_from_cache(*target), m_own_sites);
             }
         }
     }
@@ -167,30 +190,20 @@ namespace {
 /// range was hashed in place (for hot-dump bookkeeping), else nullptr.
 bool hash_guest_bytes(GuestMemory& memory, GuestAddr addr, u32 len,
                       u64& hash_out, const u8*& mapped_out) noexcept {
-    constexpr u64 kFnvOffset = 14695981039346656037ull;
-    constexpr u64 kFnvPrime = 1099511628211ull;
-    const auto fnv1a = [](u64 hash, const u8* bytes, usize n) noexcept {
-        for (usize i = 0; i < n; ++i) {
-            hash ^= bytes[i];
-            hash *= kFnvPrime;
-        }
-        return hash;
-    };
     mapped_out = nullptr;
     if (len == 0) return false;
     if (const Byte* mapped = memory.host_ptr(addr, len)) {
         mapped_out = mapped;
-        hash_out = fnv1a(kFnvOffset, mapped, len);
-        return true;
+        return guarded_fnv1a64(mapped, len, hash_out);
     }
     u8 chunk[64];
-    u64 hash = kFnvOffset;
+    u64 hash = kFnv1a64OffsetBasis;
     usize remaining = len;
     GuestAddr cursor = addr;
     while (remaining != 0) {
         const usize n = remaining < sizeof(chunk) ? remaining : sizeof(chunk);
         if (memory.read_bytes(cursor, chunk, n).is_err()) return false;
-        hash = fnv1a(hash, chunk, n);
+        hash = fnv1a64_bytes(chunk, n, hash);
         cursor += static_cast<GuestAddr>(n);
         remaining -= n;
     }
@@ -204,7 +217,7 @@ bool JitCompiler::shared_adoption_enabled() noexcept {
     auto& slot = shared_adoption_slot();
     int v = slot.load(std::memory_order_relaxed);
     if (v < 0) {
-        v = environment_flag_enabled("VITREO_JIT_SHARED_ADOPT", true) ? 1 : 0;
+        v = switches::core_jit::jit_shared_adopt.read_now() ? 1 : 0;
         slot.store(v, std::memory_order_relaxed);
     }
     return v != 0;
@@ -294,6 +307,7 @@ bool JitCompiler::try_adopt_shared_block(GuestAddr addr, bool is_64bit,
         });
     }
     if (!found) return false;
+    prefetch_link_entries(addr, {rec.code, rec.arena_generation}, rec.links);
 
     // Fail closed on the guest bytes as they are NOW. The record's key pinned
     // the bytes it was emitted from; an executable write the table has not

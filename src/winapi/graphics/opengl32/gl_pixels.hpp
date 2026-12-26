@@ -10,8 +10,8 @@
 ///        under the PACK_* modes).
 ///
 /// Texture images (glTexImage*, glTexSubImage*, glCopyTex*, glGetTexImage)
-/// use these now; glDrawPixels / glReadPixels / glCopyPixels (Task 11) use
-/// the same functions.
+/// use these now; glDrawPixels / glReadPixels / glCopyPixels use the same
+/// functions.
 
 #include <vitreo/common.hpp>
 #include "gl_context.hpp"
@@ -20,7 +20,7 @@
 #include <span>
 #include <vector>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 using GlRgba = std::array<float, 4>;
 

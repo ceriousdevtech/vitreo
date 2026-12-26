@@ -1,0 +1,9 @@
+row=56 destination=0 interface=16 age=28 metric=36
+loopback status=0 last=0 default=0 host=1 gateway=0 index=1 type=3 protocol=2 age=finite policy=0 as=0 metric=set alternate_unused=1
+loopback-source status=0 last=0 default=0 host=1 gateway=0 index=1 type=3 protocol=2 age=finite policy=0 as=0 metric=set alternate_unused=1
+absent-source status=1168 last=0 untouched=1 zero=0
+multicast-link status=2 last=0 untouched=0 zero=1
+multicast-ssdp status=2 last=0 untouched=0 zero=1
+multicast-absent-source status=1168 last=0 untouched=1 zero=0
+default-route status=0 last=0 default=1 host=0 gateway=1 index=1 type=4 protocol=3 age=finite policy=0 as=0 metric=set alternate_unused=1
+null-row status=87 last=4660 untouched=1 zero=0

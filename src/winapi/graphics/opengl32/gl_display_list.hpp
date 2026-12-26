@@ -44,7 +44,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 /// One compiled command.
 class GlListCommand {

@@ -5,14 +5,17 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/com/combase/combase.hpp"
 #include "winapi/com/ole32/com_core.hpp"
-#include "winapi/kernel32/handle.hpp"
-#include "winapi/kernel32/memory/heap.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
+#include "winapi/system/ntdll/heap/heap.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 #include "hardware/contracts/now_playing.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <string>
+#include <string_view>
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -102,6 +105,10 @@ constexpr std::array<GuestAddr, CombaseManager::kMethodThunks> METHOD_THUNKS = {
     0x700008C0, 0x700008D0, 0x700008E0, 0x700008F0,
     0x70000900, 0x70000910, 0x70000920, 0x70000930,
     0x70000940, 0x70000950,
+    // 149-168: Windows.UI.ViewManagement.UISettings.
+    0x70000960, 0x70000970, 0x70000980, 0x70000990, 0x700009A0, 0x700009B0, 0x700009C0, 0x700009D0, 0x700009E0, 0x700009F0, 0x70000A00, 0x70000A10, 0x70000A20, 0x70000A30, 0x70000A40, 0x70000A50, 0x70000A60, 0x70000A70, 0x70000A80, 0x70000A90,
+    // 169-170: Windows.Storage.ApplicationData statics.
+    0x70000A60, 0x70000A70,
 };
 
 class CombaseManagerTest : public ::testing::Test {
@@ -1244,4 +1251,352 @@ TEST_F(SmtcTimelineTest, UpdateTimelinePropertiesReachesTheHost) {
     cpu.gpr.rcx = v2;
     cpu.gpr.rdx = v1;  // not a TimelineProperties
     EXPECT_EQ(call([&](Marshaler& m) { manager.impl_Smtc2UpdateTimelineProperties(m); }), com::E_INVALIDARG);
+}
+
+// ---------------------------------------------------------------------------
+// Windows.UI.ViewManagement.UISettings as tools/oracle_probe/uisettings_probe
+// measured it on Windows 11 (x86 and x64 alike, light theme, default accent).
+// IIDs from windows.ui.viewmanagement.idl (SDK 10.0.26100).
+// ---------------------------------------------------------------------------
+namespace {
+constexpr RawGuid kIidUnknown{0x00000000, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+constexpr RawGuid kIidMarshal{0x00000003, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+constexpr std::array<RawGuid, 6> kIidUISettings = {{
+    {0x85361600, 0x1C63, 0x4627, {0xBC, 0xB1, 0x3A, 0x89, 0xE0, 0xBC, 0x9C, 0x55}},
+    {0xBAD82401, 0x2721, 0x44F9, {0xBB, 0x91, 0x2B, 0xB2, 0x28, 0xBE, 0x44, 0x2F}},
+    {0x03021BE4, 0x5254, 0x4781, {0x81, 0x94, 0x51, 0x68, 0xF7, 0xD0, 0x6D, 0x7B}},
+    {0x52BB3002, 0x919B, 0x4D6B, {0x9B, 0x78, 0x8D, 0xD6, 0x6F, 0xF4, 0xB9, 0x3B}},
+    {0x5349D588, 0x0CB5, 0x5F05, {0xBD, 0x34, 0x70, 0x6B, 0x32, 0x31, 0xF0, 0xBD}},
+    {0xAEF19BD7, 0xFE31, 0x5A04, {0xAD, 0xA4, 0x46, 0x9A, 0xAE, 0xC6, 0xDF, 0xA9}},
+}};
+constexpr std::u16string_view kUISettingsClass = u"Windows.UI.ViewManagement.UISettings";
+}  // namespace
+
+class UISettingsTest : public SmtcTimelineTest {
+protected:
+    void SetUp() override {
+        SmtcTimelineTest::SetUp();
+        // The guest's user32 exports, answering what Vitreo's user32 does.
+        manager.set_export_call([this](Marshaler&, const char* dll, const char* name,
+                                       std::initializer_list<u64> args) -> u64 {
+            EXPECT_STREQ(dll, "user32.dll");
+            const std::vector<u64> a(args);
+            exported.emplace_back(name);
+            if (std::string_view(name) == "GetSysColor") {
+                switch (a.at(0)) {
+                case 2: return 0xD1B499;   // COLOR_ACTIVECAPTION
+                case 13: return 0xD77800;  // COLOR_HIGHLIGHT
+                case 26: return 0xCC6600;  // COLOR_HOTLIGHT
+                default: return 0x000000;
+                }
+            }
+            if (std::string_view(name) == "GetSystemMetrics") {
+                return a.at(0) == 13 || a.at(0) == 14 ? 32u : 17u;
+            }
+            if (std::string_view(name) == "GetCaretBlinkTime") return 530;
+            if (std::string_view(name) == "GetDoubleClickTime") return 500;
+            if (std::string_view(name) == "SystemParametersInfoW") {
+                const u32 value = a.at(0) == 0x0066 ? 400u   // SPI_GETMOUSEHOVERTIME
+                                : a.at(0) == 0x2016 ? 5u     // SPI_GETMESSAGEDURATION
+                                : a.at(0) == 0x1042 ? 1u     // SPI_GETCLIENTAREAANIMATION
+                                : a.at(0) == 0x2006 ? 1u     // SPI_GETCARETWIDTH
+                                                    : 0u;
+                EXPECT_TRUE(memory.write_u32(a.at(2), value).is_ok());
+                return 1;
+            }
+            ADD_FAILURE() << "unexpected export " << name;
+            return 0;
+        });
+    }
+    GuestAddr factory() {
+        write_iid(kIidActivationFactory, IID_ADDRESS);
+        return activate(kUISettingsClass);
+    }
+    GuestAddr new_settings() {
+        const GuestAddr f = factory();
+        EXPECT_NE(f, 0u);
+        cpu.gpr.rcx = f;
+        cpu.gpr.rdx = OUTPUT_ADDRESS;
+        EXPECT_EQ(call([&](Marshaler& m) { manager.impl_ActivateInstance(m); }), S_OK);
+        return out();
+    }
+    u64 qi(GuestAddr self, const RawGuid& iid) {
+        write_iid(iid);
+        cpu.gpr.rcx = self;
+        cpu.gpr.rdx = kIid;
+        cpu.gpr.r8 = OUTPUT_ADDRESS;
+        return call([&](Marshaler& m) { manager.impl_QueryInterface(m); });
+    }
+    u64 add_ref(GuestAddr self) {
+        cpu.gpr.rcx = self;
+        return call([&](Marshaler& m) { manager.impl_AddRef(m); });
+    }
+    u64 release(GuestAddr self) {
+        cpu.gpr.rcx = self;
+        return call([&](Marshaler& m) { manager.impl_Release(m); });
+    }
+    std::vector<std::string> exported;
+};
+
+TEST_F(UISettingsTest, FactoryIsCachedActivationFactoryOnly) {
+    const GuestAddr f = factory();
+    ASSERT_NE(f, 0u);
+    EXPECT_EQ(factory(), f);  // "factory same object=1"
+    write_iid(kIidUISettings[0], IID_ADDRESS);
+    EXPECT_EQ(activate(kUISettingsClass), 0u);
+    EXPECT_EQ(cpu.gpr.rax, E_NOINTERFACE);
+    EXPECT_EQ(qi(f, kIidUISettings[0]), E_NOINTERFACE);
+    cpu.gpr.rcx = f;
+    cpu.gpr.rdx = OUTPUT_ADDRESS;
+    EXPECT_EQ(call([&](Marshaler& m) { manager.impl_GetRuntimeClassName(m); }), 0x8000000Eu);
+    cpu.gpr.rcx = f;
+    cpu.gpr.rdx = LENGTH_ADDRESS;
+    cpu.gpr.r8 = OUTPUT_ADDRESS;
+    EXPECT_EQ(call([&](Marshaler& m) { manager.impl_GetIids(m); }), S_OK);
+    EXPECT_EQ(memory.read_u32(LENGTH_ADDRESS).value(), 1u);
+}
+
+TEST_F(UISettingsTest, InstanceViewsShareIdentityAndOneReferenceCount) {
+    const GuestAddr s1 = new_settings();
+    ASSERT_NE(s1, 0u);
+    EXPECT_NE(new_settings(), s1);  // "RoActivateInstance distinct=1"
+    std::array<GuestAddr, 6> views{};
+    for (usize i = 0; i < views.size(); ++i) {
+        ASSERT_EQ(qi(s1, kIidUISettings[i]), S_OK) << i;
+        views[i] = out();
+    }
+    EXPECT_EQ(views[0], s1);
+    for (usize i = 1; i < views.size(); ++i) {
+        EXPECT_NE(views[i], s1);
+        EXPECT_NE(memory.read_u64(views[i]).value(), memory.read_u64(s1).value());  // own vtable
+        ASSERT_EQ(qi(views[i], kIidUnknown), S_OK);
+        EXPECT_EQ(out(), s1);  // "s3->IUnknown==unknown 1"
+        ASSERT_EQ(qi(views[i], kIidUISettings[i]), S_OK);
+        EXPECT_EQ(out(), views[i]);  // a view is made once
+    }
+    EXPECT_EQ(qi(s1, kIidActivationFactory), E_NOINTERFACE);
+    EXPECT_EQ(qi(s1, kIidMarshal), E_NOINTERFACE);  // gap: no free-threaded marshaler
+    ASSERT_EQ(qi(views[2], kIidWeakReferenceSource), S_OK);
+
+    // GetIids is the same seven IIDs from any view, in the measured order.
+    cpu.gpr.rcx = views[2];
+    cpu.gpr.rdx = LENGTH_ADDRESS;
+    cpu.gpr.r8 = OUTPUT_ADDRESS;
+    ASSERT_EQ(call([&](Marshaler& m) { manager.impl_GetIids(m); }), S_OK);
+    ASSERT_EQ(memory.read_u32(LENGTH_ADDRESS).value(), 7u);
+    const GuestAddr iids = out();
+    RawGuid second{};
+    ASSERT_TRUE(memory.read_bytes(iids + 16, reinterpret_cast<Byte*>(&second), 16).is_ok());
+    EXPECT_EQ(second.data1, kIidWeakReferenceSource.data1);
+    RawGuid last{};
+    ASSERT_TRUE(memory.read_bytes(iids + 96, reinterpret_cast<Byte*>(&last), 16).is_ok());
+    EXPECT_EQ(last.data1, kIidUISettings[5].data1);
+
+    cpu.gpr.rcx = views[3];
+    cpu.gpr.rdx = OUTPUT_ADDRESS;
+    ASSERT_EQ(call([&](Marshaler& m) { manager.impl_GetRuntimeClassName(m); }), S_OK);
+    EXPECT_EQ(read_hstring(out()), kUISettingsClass);
+
+    // 1 (activation) + 6 QI + 5 IUnknown QI + 5 repeat QI = 17; each view's
+    // AddRef/Release moves that one count.
+    EXPECT_EQ(add_ref(views[4]), 18u);
+    EXPECT_EQ(release(s1), 17u);
+    for (u32 i = 17; i > 1; --i) EXPECT_EQ(release(views[1]), i - 1);
+    EXPECT_EQ(release(views[5]), 0u);
+    EXPECT_EQ(add_ref(views[5]), 0u);  // the views went with the object
+}
+
+TEST_F(UISettingsTest, PropertiesComeFromWin32AndTheLightTheme) {
+    const GuestAddr s = new_settings();
+    ASSERT_EQ(qi(s, kIidUISettings[2]), S_OK);
+    const GuestAddr s3 = out();
+    using U = CombaseManager::UiU32;
+    using B = CombaseManager::UiBool;
+    const auto get_u32 = [&](U p) {
+        cpu.gpr.rcx = s;
+        cpu.gpr.rdx = OUTPUT_ADDRESS;
+        EXPECT_EQ(call([&](Marshaler& m) { manager.impl_UISettingsGetU32(m, p); }), S_OK);
+        return memory.read_u32(OUTPUT_ADDRESS).value();
+    };
+    EXPECT_EQ(get_u32(U::HandPreference), 0u);
+    EXPECT_EQ(get_u32(U::MessageDuration), 5u);
+    EXPECT_EQ(get_u32(U::CaretBlinkRate), 530u);
+    EXPECT_EQ(get_u32(U::CaretWidth), 1u);
+    EXPECT_EQ(get_u32(U::DoubleClickTime), 500u);
+    EXPECT_EQ(get_u32(U::MouseHoverTime), 400u);
+    const auto get_bool = [&](B p) {
+        ASSERT_TRUE(memory.write_u8(OUTPUT_ADDRESS, 0xCC).is_ok());
+        cpu.gpr.rcx = s;
+        cpu.gpr.rdx = OUTPUT_ADDRESS;
+        EXPECT_EQ(call([&](Marshaler& m) { manager.impl_UISettingsGetBool(m, p); }), S_OK);
+    };
+    get_bool(B::AnimationsEnabled);
+    EXPECT_EQ(memory.read_u8(OUTPUT_ADDRESS).value(), 1u);
+    get_bool(B::CaretBrowsingEnabled);
+    EXPECT_EQ(memory.read_u8(OUTPUT_ADDRESS).value(), 0u);
+    get_bool(B::AdvancedEffectsEnabled);
+    EXPECT_EQ(memory.read_u8(OUTPUT_ADDRESS).value(), 1u);
+    get_bool(B::AutoHideScrollBars);
+    EXPECT_EQ(memory.read_u8(OUTPUT_ADDRESS).value(), 1u);
+
+    cpu.gpr.rcx = s;
+    cpu.gpr.rdx = OUTPUT_ADDRESS;
+    ASSERT_EQ(call([&](Marshaler& m) {
+        manager.impl_UISettingsGetSize(m, CombaseManager::UiSize::Cursor);
+    }), S_OK);
+    EXPECT_EQ(memory.read_u32(OUTPUT_ADDRESS).value(), std::bit_cast<u32>(32.0f));
+    EXPECT_EQ(memory.read_u32(OUTPUT_ADDRESS + 4).value(), std::bit_cast<u32>(32.0f));
+
+    const auto element = [&](u32 type) {
+        cpu.gpr.rcx = s;
+        cpu.gpr.rdx = type;
+        cpu.gpr.r8 = OUTPUT_ADDRESS;
+        EXPECT_EQ(call([&](Marshaler& m) { manager.impl_UISettingsUIElementColor(m); }), S_OK);
+        return memory.read_u32(OUTPUT_ADDRESS).value();  // bytes A,R,G,B
+    };
+    EXPECT_EQ(element(0), 0xD1B499FFu);   // ActiveCaption 255,153,180,209
+    EXPECT_EQ(element(6), 0xD77800FFu);   // Highlight 255,0,120,215
+    EXPECT_EQ(element(8), 0xCC6600FFu);   // Hotlight 255,0,102,204
+    EXPECT_EQ(element(13), 0u);
+    EXPECT_EQ(element(1000), 0u);
+
+    const auto color = [&](u64 type) {
+        cpu.gpr.rcx = s3;
+        cpu.gpr.rdx = type;
+        cpu.gpr.r8 = OUTPUT_ADDRESS;
+        return call([&](Marshaler& m) { manager.impl_UISettingsGetColorValue(m); });
+    };
+    ASSERT_EQ(color(0), S_OK);
+    EXPECT_EQ(memory.read_u32(OUTPUT_ADDRESS).value(), 0xFFFFFFFFu);
+    ASSERT_EQ(color(5), S_OK);
+    EXPECT_EQ(memory.read_u32(OUTPUT_ADDRESS).value(), 0xD47800FFu);  // 255,0,120,212
+    ASSERT_EQ(color(8), S_OK);
+    EXPECT_EQ(memory.read_u32(OUTPUT_ADDRESS).value(), 0xFFEB99FFu);  // 255,153,235,255
+    EXPECT_EQ(color(9), com::E_INVALIDARG);
+    EXPECT_EQ(color(0xFFFFFFFFull), com::E_INVALIDARG);
+
+    cpu.gpr.rcx = s3;
+    cpu.gpr.rdx = OUTPUT_ADDRESS;
+    ASSERT_EQ(call([&](Marshaler& m) { manager.impl_UISettingsGetTextScaleFactor(m); }), S_OK);
+    EXPECT_EQ(memory.read_u64(OUTPUT_ADDRESS).value(), std::bit_cast<u64>(1.0));
+}
+
+TEST_F(UISettingsTest, EventsTakeAndDropOneHandlerReference) {
+    const GuestAddr s = new_settings();
+    ASSERT_EQ(qi(s, kIidUISettings[3]), S_OK);
+    const GuestAddr s4 = out();
+    constexpr GuestAddr HANDLER = DATA_BASE + 0x800;
+    constexpr GuestAddr HANDLER_VTABLE = DATA_BASE + 0x900;
+    constexpr GuestAddr ADDREF = 0x70001000;
+    constexpr GuestAddr RELEASE = 0x70002000;
+    ASSERT_TRUE(memory.write_u64(HANDLER, HANDLER_VTABLE).is_ok());
+    ASSERT_TRUE(memory.write_u64(HANDLER_VTABLE + 8, ADDREF).is_ok());
+    ASSERT_TRUE(memory.write_u64(HANDLER_VTABLE + 16, RELEASE).is_ok());
+    std::vector<GuestAddr> ref_calls;
+    manager.set_guest_call([&](GuestAddr method, const u64*, usize, bool) {
+        ref_calls.push_back(method);
+        return 2u;
+    });
+    const auto add = [&](GuestAddr self, GuestAddr handler, bool v4) {
+        cpu.gpr.rcx = self;
+        cpu.gpr.rdx = handler;
+        cpu.gpr.r8 = OUTPUT_ADDRESS;
+        return call([&](Marshaler& m) { manager.impl_UISettingsAddEvent(m, !v4); });
+    };
+    const auto remove = [&](GuestAddr self, u64 token) {
+        cpu.gpr.rcx = self;
+        cpu.gpr.rdx = token;
+        return call([&](Marshaler& m) { manager.impl_UISettingsRemoveEvent(m); });
+    };
+    ASSERT_EQ(add(s4, HANDLER, true), S_OK);
+    const u64 token = memory.read_u64(OUTPUT_ADDRESS).value();
+    EXPECT_NE(token, 0u);
+    EXPECT_EQ(ref_calls, std::vector<GuestAddr>{ADDREF});
+    EXPECT_EQ(remove(s4, token), S_OK);
+    EXPECT_EQ(remove(s4, token), S_OK);   // "remove again"
+    EXPECT_EQ(remove(s4, 0x9999), S_OK);  // "remove unknown"
+    EXPECT_EQ(ref_calls, (std::vector<GuestAddr>{ADDREF, RELEASE}));
+
+    ASSERT_TRUE(memory.write_u64(OUTPUT_ADDRESS, 12345).is_ok());
+    EXPECT_EQ(add(s4, 0, true), com::E_INVALIDARG);
+    EXPECT_EQ(memory.read_u64(OUTPUT_ADDRESS).value(), 12345u);  // IUISettings4 keeps it
+    EXPECT_EQ(add(s, 0, false), com::E_INVALIDARG);
+    EXPECT_EQ(memory.read_u64(OUTPUT_ADDRESS).value(), 0u);
+
+    // A handler still registered is released with the object.
+    ASSERT_EQ(add(s, HANDLER, false), S_OK);
+    ref_calls.clear();
+    EXPECT_EQ(release(s4), 1u);
+    EXPECT_EQ(release(s), 0u);
+    EXPECT_EQ(ref_calls, std::vector<GuestAddr>{RELEASE});
+}
+
+// Windows.Storage.ApplicationData from an unpackaged process
+// (tools/oracle_probe/application_data_probe.c, x86 = x64).
+namespace {
+constexpr RawGuid kIidAppDataStatics{0x5612147B, 0xE843, 0x45E3, {0x94, 0xD8, 0x06, 0x16, 0x9E, 0x3C, 0x8E, 0x17}};
+constexpr RawGuid kIidAppDataStatics2{0xCD606211, 0xCF49, 0x40A4, {0xA4, 0x7C, 0xC7, 0xF0, 0xDB, 0xBA, 0x81, 0x07}};
+constexpr RawGuid kIidAppData{0xC3DA6FB7, 0xB744, 0x4B45, {0xB0, 0xB8, 0x22, 0x3A, 0x09, 0x38, 0xD0, 0xDC}};
+constexpr std::u16string_view kAppDataClass = u"Windows.Storage.ApplicationData";
+}  // namespace
+
+TEST_F(UISettingsTest, ApplicationDataReportsNoPackageThroughSeparateStaticsViews) {
+    write_iid(kIidActivationFactory, IID_ADDRESS);
+    const GuestAddr factory = activate(kAppDataClass);
+    ASSERT_NE(factory, 0u);
+    write_iid(kIidAppData, IID_ADDRESS);
+    EXPECT_EQ(activate(kAppDataClass), 0u);  // "IApplicationData hr=0x80004002 out=null"
+    EXPECT_EQ(cpu.gpr.rax, E_NOINTERFACE);
+    write_iid(kIidAppDataStatics, IID_ADDRESS);
+    const GuestAddr statics = activate(kAppDataClass);
+    ASSERT_NE(statics, 0u);
+    EXPECT_NE(statics, factory);
+
+    ASSERT_EQ(qi(statics, kIidUnknown), S_OK);
+    EXPECT_EQ(out(), factory);
+    ASSERT_EQ(qi(statics, kIidAppDataStatics2), S_OK);
+    const GuestAddr statics2 = out();
+    EXPECT_NE(statics2, factory);
+    EXPECT_NE(statics2, statics);
+    ASSERT_EQ(qi(factory, kIidAppDataStatics), S_OK);
+    EXPECT_EQ(out(), statics);
+    EXPECT_EQ(qi(statics2, kIidAppData), E_NOINTERFACE);
+
+    cpu.gpr.rcx = statics2;
+    cpu.gpr.rdx = LENGTH_ADDRESS;
+    cpu.gpr.r8 = OUTPUT_ADDRESS;
+    ASSERT_EQ(call([&](Marshaler& m) { manager.impl_GetIids(m); }), S_OK);
+    EXPECT_EQ(memory.read_u32(LENGTH_ADDRESS).value(), 3u);
+    cpu.gpr.rcx = statics;
+    cpu.gpr.rdx = OUTPUT_ADDRESS;
+    EXPECT_EQ(call([&](Marshaler& m) { manager.impl_GetRuntimeClassName(m); }), 0x8000000Eu);
+    EXPECT_EQ(out(), 0u);
+
+    ASSERT_TRUE(memory.write_u64(OUTPUT_ADDRESS, 0x1234).is_ok());
+    cpu.gpr.rcx = statics;
+    cpu.gpr.rdx = OUTPUT_ADDRESS;
+    EXPECT_EQ(call([&](Marshaler& m) { manager.impl_ApplicationDataGetCurrent(m); }), 0x80073D54u);
+    EXPECT_EQ(out(), 0u);
+    cpu.gpr.rdx = 0;
+    EXPECT_EQ(call([&](Marshaler& m) { manager.impl_ApplicationDataGetCurrent(m); }), com::E_INVALIDARG);
+    ASSERT_TRUE(memory.write_u64(OUTPUT_ADDRESS, 0x1234).is_ok());
+    cpu.gpr.rcx = statics2;
+    cpu.gpr.rdx = 0;
+    cpu.gpr.r8 = OUTPUT_ADDRESS;
+    EXPECT_EQ(call([&](Marshaler& m) { manager.impl_ApplicationDataGetForUserAsync(m); }),
+              com::E_INVALIDARG);
+    EXPECT_EQ(out(), 0u);
+
+    cpu.gpr.rcx = factory;
+    cpu.gpr.rdx = OUTPUT_ADDRESS;
+    EXPECT_EQ(call([&](Marshaler& m) { manager.impl_ActivateInstance(m); }), 0x80004001u);
+    EXPECT_EQ(out(), 0u);
+
+    // One count for the identity and its views: 3 activations + 3 QIs = 6.
+    EXPECT_EQ(add_ref(statics2), 7u);
+    for (u32 i = 7; i > 1; --i) EXPECT_EQ(release(statics), i - 1);
+    EXPECT_EQ(release(factory), 0u);
+    // The released factory left the cache: activation makes a new one.
+    write_iid(kIidActivationFactory, IID_ADDRESS);
+    EXPECT_NE(activate(kAppDataClass), 0u);
 }

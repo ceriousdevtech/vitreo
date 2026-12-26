@@ -2,15 +2,14 @@
 #pragma once
 
 /// @file http_bridge.hpp
-/// @brief HTTP client using macOS NSURLSession.
+/// @brief HTTP transports for WinHTTP, WinINet and crypt32.
 ///
-/// Exposes two interfaces:
-/// - `http_request`: synchronous (buffers whole body). Used by WinInet for
-///   simple reads.
-/// - `HttpStream`: streaming pull-based client matching the WinHTTP
-///   state machine (SendRequest → ReceiveResponse → ReadData …). Headers
-///   are delivered as soon as they arrive; body bytes flow into a
-///   bounded buffer that the guest drains via ReadData.
+/// - `HttpStream`: the WinHTTP/WinINet request transport, an HTTP/1.1
+///   client matching the WinHTTP state machine (SendRequest →
+///   ReceiveResponse → ReadData …). The head is delivered as soon as it
+///   arrives; body bytes flow into a bounded buffer the guest drains.
+
+#include "http_wire.hpp"
 
 #include <string>
 #include <vector>
@@ -19,65 +18,77 @@
 #include <memory>
 #include <utility>
 
-namespace vitreo::winapi {
-
-/// Result of an HTTP request
-struct HttpResponse {
-    int status_code = 0;                        ///< HTTP status code (200, 404, etc.)
-    std::unordered_map<std::string, std::string> headers; ///< Response headers (lowercase keys)
-    std::vector<uint8_t> body;                  ///< Response body
-    bool success = false;                       ///< True if request completed
-};
-
-/// Perform a synchronous HTTP/HTTPS request using NSURLSession.
-/// @param method  HTTP method ("GET", "POST", etc.)
-/// @param url     Full URL (e.g. "https://example.com/path")
-/// @param headers Request headers as key-value pairs
-/// @param body    Request body (empty for GET)
-/// @return HttpResponse with status, headers, and body
-HttpResponse http_request(
-    const std::string& method,
-    const std::string& url,
-    const std::unordered_map<std::string, std::string>& headers = {},
-    const std::vector<uint8_t>& body = {});
+namespace vitreo::winapi::inline winhttp {
 
 // -----------------------------------------------------------------------------
 // Streaming (WinHTTP / WinInet async-friendly) API
 // -----------------------------------------------------------------------------
 
-/// Opaque streaming HTTP connection. Thread-safe: background delegate
-/// feeds the body queue, guest thread drains it via `read`.
+/// One HTTP/1.1 request/response exchange (own client over Network.framework,
+/// keep-alive connections pooled per origin). Thread-safe: a worker thread
+/// feeds the body queue, the guest thread drains it via `read`.
+///
+/// The request is sent exactly as given: the request line, then @p headers
+/// in order (repeated names as separate lines) -- the API layer supplies
+/// Host, Content-Length, Connection and every other field. Redirects and
+/// authentication are the API layer's: the transport returns each response.
 ///
 /// Lifecycle:
-///   1. `start()`           — kicks off the NSURLSession task. Non-blocking.
-///   2. `wait_headers(ms)`  — blocks until response headers arrive or error.
-///                            After return, `status_code()`, `headers()`,
-///                            and `content_length()` are valid.
-///   3. `available()`       — bytes currently buffered (drain with `read`).
-///   4. `read(buf, cap, ms)`— copy up to `cap` bytes; blocks up to `ms` ms
+///   1. `start()`           -- starts the exchange. Non-blocking.
+///   2. `wait_headers(ms)`  -- blocks until the response head arrives or error.
+///                            After return, `status_code()`,
+///                            `response_head()` and `content_length()` are
+///                            valid.
+///   3. `available()`       -- bytes currently buffered (drain with `read`).
+///   4. `read(buf, cap, ms)`-- copy up to `cap` bytes; blocks up to `ms` ms
 ///                            for more data. Returns 0 at EOF. -1 on error.
-///   5. `cancel()`          — abort the request (safe from any thread).
+///   5. `cancel()`          -- abort the request (safe from any thread).
+struct HttpTransportTimeouts {
+    int64_t resolve_ms = -1;
+    int64_t connect_ms = 60000;
+    int64_t send_ms = 60000;
+    int64_t receive_ms = 60000;
+    bool resolve_separately = true;
+};
+
 class HttpStream {
 public:
+    // WinHTTP accepts an orderly close within a Content-Length body as EOF.
+    // A short response always closes its transport connection.
+    enum class ShortBody { Error, Eof };
+
     HttpStream();
     ~HttpStream();
 
     HttpStream(const HttpStream&) = delete;
     HttpStream& operator=(const HttpStream&) = delete;
 
-    /// Kick off the HTTP request. Returns true if the task was launched.
-    /// @param headers  request headers in order; repeated names are sent as
-    ///                 one comma-joined field (NSURLRequest has no way to emit
-    ///                 duplicate header lines).
+    /// Start the exchange. False (with error_code()) for a URL that is not an
+    /// absolute http/https URL.
+    /// @param headers  request header lines, sent verbatim and in order.
+    /// @param unbounded_transport  no connect / idle-read deadline (otherwise
+    ///                 60 s each).
     /// @param streamed_total  when larger than body.size(), the request body
-    ///                 is a stream of exactly this many bytes (Content-Length);
-    ///                 the rest is supplied with write_body().
+    ///                 is a stream of exactly this many bytes; the rest is
+    ///                 supplied with write_body(). The caller's headers carry
+    ///                 the matching Content-Length.
     bool start(const std::string& method,
                const std::string& url,
                const std::vector<std::pair<std::string, std::string>>& headers,
                const std::vector<uint8_t>& body,
                bool unbounded_transport = false,
                uint64_t streamed_total = 0);
+
+    bool start(const std::string& method,
+               const std::string& url,
+               const std::vector<std::pair<std::string, std::string>>& headers,
+               const std::vector<uint8_t>& body,
+               const HttpTransportTimeouts& timeouts,
+               uint64_t streamed_total,
+               ShortBody short_body = ShortBody::Error);
+
+    /// Wait for the request headers and initial body to be submitted.
+    bool wait_sent();
 
     /// Append request-body bytes (streamed requests). Blocks until the
     /// transport has accepted them. False when the transfer failed.
@@ -86,11 +97,14 @@ public:
     /// Signal the end of a streamed request body.
     void finish_body();
 
-    /// NSURLErrorDomain code of the failure (0 while none).
+    /// Failure code, in the NSURLErrorDomain code space (Foundation
+    /// NSURLError.h: -999 cancelled, -1001 timed out, -1003 host not found,
+    /// -1004 cannot connect, -1005 connection lost, -1011 bad server
+    /// response, -1200 TLS failure); 0 while none.
     int error_code() const noexcept;
 
     /// Block until headers arrive (or error / timeout). ms<0 = wait forever.
-    bool wait_headers(int timeout_ms);
+    bool wait_headers(int64_t timeout_ms);
 
     /// True once the server has responded with final headers.
     bool headers_ready() const noexcept;
@@ -101,8 +115,9 @@ public:
     /// HTTP status code (valid after wait_headers).
     int status_code() const noexcept;
 
-    /// Response headers (lowercase keys). Valid after wait_headers.
-    const std::unordered_map<std::string, std::string>& headers() const noexcept;
+    /// The final response head as received (status line, field lines in
+    /// order, duplicates kept). Valid once wait_headers() returned true.
+    const http_wire::ResponseHead& response_head() const noexcept;
 
     /// Declared content-length from response headers (-1 if unknown/chunked).
     long long content_length() const noexcept;
@@ -113,7 +128,7 @@ public:
     /// Wait (up to @p timeout_ms, <0 forever) until at least one byte is
     /// buffered or the response ended. True with @p available = buffered
     /// bytes (0 at a clean end); false on timeout, cancellation or error.
-    bool wait_available(int timeout_ms, std::size_t& available);
+    bool wait_available(int64_t timeout_ms, std::size_t& available);
 
     /// Total bytes consumed via read() so far.
     std::size_t bytes_read() const noexcept;
@@ -123,7 +138,7 @@ public:
     ///   > 0: number of bytes copied
     ///   = 0: EOF (stream finished, no more data)
     ///   < 0: error
-    int read(void* dst, std::size_t cap, int timeout_ms);
+    int read(void* dst, std::size_t cap, int64_t timeout_ms);
 
     /// Abort the request. Safe to call more than once, from any thread.
     void cancel();
@@ -131,11 +146,11 @@ public:
     /// Last error message (empty on success).
     const std::string& error() const noexcept;
 
-    // Public so the Obj-C delegate can access it; opaque to external users.
+    // Public so the transport's worker can name it; opaque to external users.
     struct Impl;
 
 private:
-    std::unique_ptr<Impl> m_impl;
+    std::shared_ptr<Impl> m_impl;  // shared with the request's worker thread
 };
 
 /// Message-oriented WebSocket transport used by the WinHTTP WebSocket API.
@@ -157,8 +172,17 @@ public:
                 bool& utf8, bool& final, bool& closed, int timeout_ms);
     int shutdown(std::uint16_t status, const void* reason,
                  std::size_t reason_size);
+    /// Send a close frame and wait (up to @p timeout_ms, <0 forever) for the
+    /// close handshake to finish. 0 with the peer's close status and reason;
+    /// -1 when the connection failed (before or during the close); -2 on
+    /// timeout.
+    int close(std::uint16_t status, const void* reason, std::size_t reason_size,
+              int timeout_ms, std::uint16_t& peer_status,
+              std::vector<std::uint8_t>& peer_reason);
     void cancel();
     const std::string& error() const noexcept;
+    /// The peer's close frame (status and reason) once one has arrived.
+    bool peer_close(std::uint16_t& status, std::vector<std::uint8_t>& reason) const;
 
     struct Impl;
 
@@ -224,4 +248,4 @@ std::vector<std::string> discover_wpad_urls(bool dhcp, bool dns);
 /// (tools/oracle_probe/http_winhttp_handles_probe.expected).
 std::vector<ProxyEntry> parse_pac_result(const std::string& result);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winhttp

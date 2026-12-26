@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — SSE/FP ops between a flag producer and a terminal Jcc
+// JIT execution tests -- SSE/FP ops between a flag producer and a terminal Jcc
 
 #include "jit_exec_test_fixture.hpp"
 
 TEST_F(JitExecTest, SubThenMinpsThenJnzTerminatesLikeInterpreter) {
-    // SUB ecx,1; MINPS xmm0,xmm1; JNZ — the AABB walk shape. MINPS must
+    // SUB ecx,1; MINPS xmm0,xmm1; JNZ -- the AABB walk shape. MINPS must
     // not kill SUB's ZF, and the loop must stop at ecx=0.
     const u8 code[] = {
         0xB9, 0x04, 0x00, 0x00, 0x00,  // mov ecx, 4
@@ -96,7 +96,7 @@ TEST_F(JitExecTest, MinpsNanLaneTakesSourceLikeInterpreter) {
 }
 
 TEST_F(JitExecTest, AddThenCmpThenJlTerminatesLikeInterpreter) {
-    // `add eax, 2; cmp eax, 0x18; jl` — the 0x650a60 plane-walk increment.
+    // `add eax, 2; cmp eax, 0x18; jl` -- the 0x650a60 plane-walk increment.
     const u8 code[] = {
         0x31, 0xC0,              // xor eax, eax
         0x83, 0xC0, 0x02,        // L: add eax, 2
@@ -131,7 +131,7 @@ TEST_F(JitExecTest, AddThenCmpThenJlTerminatesLikeInterpreter) {
 }
 
 TEST_F(JitExecTest, CmpThenStoreThenJbTerminatesLikeInterpreter) {
-    // `add eax,1; cmp eax, 0x80; mov [esp+0x14], eax; jb` — the
+    // `add eax,1; cmp eax, 0x80; mov [esp+0x14], eax; jb` -- the
     // 0x672e80 cascade counter. The store must not steal CMP's CF.
     const u8 code[] = {
         0x31, 0xC0,                    // xor eax, eax
@@ -200,7 +200,7 @@ TEST_F(JitExecTest, CmpThenMovapsStoreThenJeMatchesInterpreter) {
 }
 
 TEST_F(JitExecTest, CmpThenMovapsStoreThenJaeMatchesInterpreter) {
-    // `cmp eax, ebx; movaps [esp+0x10], xmm0; jae` — the sorted-insert
+    // `cmp eax, ebx; movaps [esp+0x10], xmm0; jae` -- the sorted-insert
     // capacity check. A 128-bit store's region SUBS must not steal CMP's CF.
     const u8 code[] = {
         0x39, 0xD8,                    // cmp eax, ebx
@@ -271,7 +271,7 @@ TEST_F(JitExecTest, SubThenCmpThenJneStopsLikeInterpreter) {
 }
 
 TEST_F(JitExecTest, CmpThenMulssThenJneMatchesInterpreter) {
-    // `cmp [ecx+8], 0; mulss; jne` — camera setup after a flag-neutral
+    // `cmp [ecx+8], 0; mulss; jne` -- camera setup after a flag-neutral
     // scalar SSE arith whose Inf/NaN gate uses SUBS.
     const u8 code[] = {
         0x39, 0xD8,              // cmp eax, ebx
@@ -343,7 +343,7 @@ TEST_F(JitExecTest, CmpThenAddpsThenJaeMatchesInterpreter) {
 }
 
 TEST_F(JitExecTest, ComissThenSubssThenJaMatchesInterpreter) {
-    // `comiss; movaps; subss; ja` — load-tick clamp. SUBSS must not
+    // `comiss; movaps; subss; ja` -- load-tick clamp. SUBSS must not
     // steal COMISS's CF/ZF (Intel SDM Vol. 2 COMISS / SUBSS / JA).
     const u8 code[] = {
         0x0F, 0x2F, 0xC1,        // comiss xmm0, xmm1

@@ -15,9 +15,9 @@
 // the block/flag/link machinery that remains in jit_compiler.cpp.
 //
 // It was later split again, as pure code motion, toward the 500-line file
-// guideline (.docs/architecture.md). This file keeps the 32-bit guest
-// load/store entry points and effective-address formation; the rest of
-// the lowering lives in its siblings:
+// guideline. This file keeps the 32-bit guest load/store entry points and
+// effective-address formation; the rest of the lowering lives in its
+// siblings:
 //   jit_memory_emit_linear32.cpp        32-bit guest-base primitives and
 //                                       the cold linear-store flush
 //   jit_memory_emit_narrow32.cpp        8/16-bit accesses of 32-bit blocks
@@ -327,7 +327,7 @@ void JitCompiler::emit_compute_ea(u8 dst_arm_reg, const MemoryOperand& mem,
 
     // REG_EA_TMP is this function's internal scratch. If the caller asked for
     // the result in that same register, using it for the index/displacement
-    // would destroy the partially-built address — e.g. [esp+esi*4+0x3c] would
+    // would destroy the partially-built address -- e.g. [esp+esi*4+0x3c] would
     // compute esi*4+esi*4+0x3c instead of esp+esi*4+0x3c. Pick a temp that
     // cannot alias the destination instead.
     const u8 ea_tmp = (dst_arm_reg == REG_EA_TMP) ? REG_SCRATCH4 : REG_EA_TMP;

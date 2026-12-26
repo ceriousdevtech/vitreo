@@ -43,7 +43,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 // -----------------------------------------------------------------------------
 // Reference counts of device children (see retain_object in d3d11.hpp)
@@ -53,11 +53,50 @@ template <typename F>
 bool D3D11Manager::visit_child(GuestAddr address, F&& f) {
     if (address == 0) return false;
     const auto visit = [&](auto& objects) {
-        auto it = objects.find(address);
-        if (it == objects.end()) return false;
-        f(it->second);
+        auto* record = objects.find_live(address);
+        if (record == nullptr) return false;
+        f(*record);
         return true;
     };
+    // One slot lookup names the kind; the walk below only runs for addresses
+    // the slot index does not name directly.
+    using d3d11::ObjectKind;
+    switch (m_object_table.kind_of(address)) {
+    case ObjectKind::Buffer: return visit(m_buffers);
+    case ObjectKind::Texture: return visit(m_textures);
+    case ObjectKind::ShaderResourceView: return visit(m_shader_resource_views);
+    case ObjectKind::UnorderedAccessView:
+        return visit(m_unordered_access_views);
+    case ObjectKind::RenderTargetView: return visit(m_render_target_views);
+    case ObjectKind::DepthStencilView: return visit(m_depth_stencil_views);
+    case ObjectKind::VertexShader: return visit(m_vertex_shaders);
+    case ObjectKind::PixelShader: return visit(m_pixel_shaders);
+    case ObjectKind::ComputeShader: return visit(m_compute_shaders);
+    case ObjectKind::GeometryShader: return visit(m_geometry_shaders);
+    case ObjectKind::HullShader: return visit(m_hull_shaders);
+    case ObjectKind::DomainShader: return visit(m_domain_shaders);
+    case ObjectKind::InputLayout: return visit(m_input_layouts);
+    case ObjectKind::BlendState: return visit(m_blend_states);
+    case ObjectKind::RasterizerState: return visit(m_rasterizer_states);
+    case ObjectKind::DepthStencilState: return visit(m_depth_stencil_states);
+    case ObjectKind::SamplerState: return visit(m_sampler_states);
+    case ObjectKind::Query: return visit(m_queries);
+    case ObjectKind::CommandList: return visit(m_command_lists);
+    case ObjectKind::Fence: return visit(m_fences);
+    case ObjectKind::DeviceContextState: return visit(m_device_context_states);
+    case ObjectKind::ClassLinkage: return visit(m_class_linkages);
+    case ObjectKind::ClassInstance: return visit(m_class_instances);
+    // Not device children counted here (their own paths count them).
+    case ObjectKind::SwapChain:
+    case ObjectKind::SubresourceSurface:
+    case ObjectKind::DeferredContext:
+        return false;
+    case ObjectKind::None:
+    case ObjectKind::Count:
+        break;
+    }
+    // An overflow key (a hidden shader inside another object's slot), or
+    // no record: ask every child kind, as the walk always did.
     return visit(m_buffers) || visit(m_textures) ||
            visit(m_shader_resource_views) ||
            visit(m_unordered_access_views) || visit(m_render_target_views) ||
@@ -89,9 +128,9 @@ template <typename T>
 void D3D11Manager::acquire_parent(GuestAddr device_owner,
                                   GuestAddr swap_chain) {
     if (swap_chain != 0) {
-        if (auto chain = m_swap_chains.find(swap_chain);
-            chain != m_swap_chains.end()) {
-            ++chain->second.ref_count;
+        if (auto chain = m_swap_chains.find_live(swap_chain);
+            chain != nullptr) {
+            (void)chain->ref_count.retain();
         }
         return;
     }
@@ -117,9 +156,9 @@ u32 D3D11Manager::retain_object(GuestAddr address) {
     GuestAddr device_owner = 0;
     GuestAddr swap_chain = 0;
     const bool child = visit_child(address, [&](auto& object) {
-        ++object.ref_count;
-        first = object.public_refs++ == 0;
-        count = object.public_refs;
+        (void)object.ref_count.retain();
+        count = object.public_refs.retain();
+        first = count == 1;
         device_owner = object.device_owner;
         swap_chain = swap_chain_parent_of(object);
     });
@@ -138,9 +177,11 @@ u32 D3D11Manager::release_object(GuestAddr address) {
     const bool child = visit_child(address, [&](auto& object) {
         // A Release past the application's last reference is its bug; it
         // must not take one the runtime holds (a binding, a view).
-        if (object.public_refs == 0) return;
+        const std::optional<u32> released =
+            object.public_refs.release_if_held();
+        if (!released) return;
         owned = true;
-        count = --object.public_refs;
+        count = *released;
         device_owner = object.device_owner;
         swap_chain = swap_chain_parent_of(object);
     });
@@ -155,9 +196,9 @@ u32 D3D11Manager::release_object(GuestAddr address) {
 template <typename T>
 u32 D3D11Manager::retain_child(T& object) {
     // retain_object's child branch, without visit_child's walk of the maps.
-    ++object.ref_count;
-    const bool first = object.public_refs++ == 0;
-    const u32 count = object.public_refs;
+    (void)object.ref_count.retain();
+    const u32 count = object.public_refs.retain();
+    const bool first = count == 1;
     // The application holds the object again: it holds its parent again.
     if (first) acquire_parent(object.device_owner, swap_chain_parent_of(object));
     return count;
@@ -168,8 +209,9 @@ u32 D3D11Manager::release_child(GuestAddr address, T& object,
                                 u32 (D3D11Manager::*release_kind)(GuestAddr)) {
     // release_object's child branch. A Release past the application's last
     // reference is its bug; it must not take one the runtime holds.
-    if (object.public_refs == 0) return 0;
-    const u32 count = --object.public_refs;
+    const std::optional<u32> released = object.public_refs.release_if_held();
+    if (!released) return 0;
+    const u32 count = *released;
     // Copied first: the release below can destroy the object.
     const GuestAddr device_owner = object.device_owner;
     const GuestAddr swap_chain = swap_chain_parent_of(object);
@@ -188,6 +230,89 @@ template u32 D3D11Manager::release_child(
 
 void D3D11Manager::release_internal(GuestAddr address) {
     if (address == 0) return;
+    // One slot lookup names the kind, as visit_child does: every recorded
+    // call's references come back through here, and the walk below costs up
+    // to 23 map lookups. An address the slot does not name (an overflow key)
+    // still takes the walk.
+    using d3d11::ObjectKind;
+    const auto release_as = [&](auto& objects, auto release_kind) {
+        if (!objects.contains(address)) return false;
+        (void)(this->*release_kind)(address);
+        return true;
+    };
+    switch (m_object_table.kind_of(address)) {
+    case ObjectKind::Buffer:
+        if (release_as(m_buffers, &D3D11Manager::release_buffer)) return;
+        break;
+    case ObjectKind::Texture:
+        if (release_as(m_textures, &D3D11Manager::release_texture)) return;
+        break;
+    case ObjectKind::ShaderResourceView:
+        if (release_as(m_shader_resource_views,
+                       &D3D11Manager::release_shader_resource_view)) {
+            return;
+        }
+        break;
+    case ObjectKind::RenderTargetView:
+        if (release_as(m_render_target_views,
+                       &D3D11Manager::release_render_target_view)) {
+            return;
+        }
+        break;
+    case ObjectKind::DepthStencilView:
+        if (release_as(m_depth_stencil_views,
+                       &D3D11Manager::release_depth_stencil_view)) {
+            return;
+        }
+        break;
+    case ObjectKind::UnorderedAccessView:
+        if (release_as(m_unordered_access_views,
+                       &D3D11Manager::release_unordered_access_view)) {
+            return;
+        }
+        break;
+    case ObjectKind::VertexShader:
+        if (release_as(m_vertex_shaders, &D3D11Manager::release_vertex_shader)) return;
+        break;
+    case ObjectKind::PixelShader:
+        if (release_as(m_pixel_shaders, &D3D11Manager::release_pixel_shader)) return;
+        break;
+    case ObjectKind::ComputeShader:
+        if (release_as(m_compute_shaders, &D3D11Manager::release_compute_shader)) return;
+        break;
+    case ObjectKind::GeometryShader:
+        if (release_as(m_geometry_shaders, &D3D11Manager::release_geometry_shader)) return;
+        break;
+    case ObjectKind::HullShader:
+        if (release_as(m_hull_shaders, &D3D11Manager::release_hull_shader)) return;
+        break;
+    case ObjectKind::DomainShader:
+        if (release_as(m_domain_shaders, &D3D11Manager::release_domain_shader)) return;
+        break;
+    case ObjectKind::InputLayout:
+        if (release_as(m_input_layouts, &D3D11Manager::release_input_layout)) return;
+        break;
+    case ObjectKind::BlendState:
+        if (release_as(m_blend_states, &D3D11Manager::release_blend_state)) return;
+        break;
+    case ObjectKind::RasterizerState:
+        if (release_as(m_rasterizer_states, &D3D11Manager::release_rasterizer_state)) return;
+        break;
+    case ObjectKind::DepthStencilState:
+        if (release_as(m_depth_stencil_states, &D3D11Manager::release_depth_stencil_state)) return;
+        break;
+    case ObjectKind::SamplerState:
+        if (release_as(m_sampler_states, &D3D11Manager::release_sampler_state)) return;
+        break;
+    case ObjectKind::Query:
+        if (release_as(m_queries, &D3D11Manager::release_query)) return;
+        break;
+    case ObjectKind::CommandList:
+        if (release_as(m_command_lists, &D3D11Manager::release_command_list)) return;
+        break;
+    default:
+        break;
+    }
     if (m_buffers.contains(address)) { (void)release_buffer(address); return; }
     if (m_textures.contains(address)) { (void)release_texture(address); return; }
     if (m_shader_resource_views.contains(address)) {
@@ -278,7 +403,9 @@ GuestAddr D3D11Manager::device_owner_of(GuestAddr address) {
 }
 
 bool D3D11Manager::hold_object(GuestAddr address) {
-    return visit_child(address, [](auto& object) { ++object.ref_count; });
+    return visit_child(address, [](auto& object) {
+        (void)object.ref_count.retain();
+    });
 }
 
 void D3D11Manager::unhold_object(GuestAddr address) {
@@ -293,46 +420,51 @@ void D3D11Manager::release_device_reference(GuestAddr owner) {
 }
 
 u32 D3D11Manager::release_buffer(GuestAddr address) {
-    auto buffer = m_buffers.find(address);
-    if (buffer == m_buffers.end() || buffer->second.ref_count == 0) {
-        return 0;
-    }
-    const u32 count = --buffer->second.ref_count;
+    auto buffer = m_buffers.find_live(address);
+    if (buffer == nullptr) return 0;
+    const std::optional<u32> released =
+        buffer->ref_count.release_if_held();
+    if (!released) return 0;
+    const u32 count = *released;
     if (count != 0) return count;
-    if (buffer->second.mapped_address != 0) {
+    if (buffer->mapped_address != 0) {
         (void)m_memory.unmap_region(
-            buffer->second.mapped_address, buffer->second.mapped_size);
+            buffer->mapped_address, buffer->mapped_size);
     }
     // An opening destroyed while it owns the keyed mutex abandons it.
-    if (buffer->second.keyed_mutex) {
-        buffer->second.keyed_mutex->opening_destroyed(
-            buffer->second.keyed_mutex_opening);
+    if (buffer->keyed_mutex) {
+        buffer->keyed_mutex->opening_destroyed(
+            buffer->keyed_mutex_opening);
     }
-    BufferTombstone& tomb = m_buffer_tombstones[address];
-    tomb.desc = buffer->second.desc;
-    tomb.final_release_caller = m_releasing_caller;
-    auto created = m_buffer_create_callers.find(address);
-    tomb.create_caller =
-        created != m_buffer_create_callers.end() ? created->second : 0;
-    m_buffers.erase(buffer);
+    {
+        const d3d11::LeafLock::Guard lock(m_buffer_diag_lock);
+        BufferTombstone& tomb = m_buffer_tombstones[address];
+        tomb.desc = buffer->desc;
+        tomb.final_release_caller = t_releasing_caller;
+        auto created = m_buffer_create_callers.find(address);
+        tomb.create_caller =
+            created != m_buffer_create_callers.end() ? created->second : 0;
+    }
+    m_buffers.erase(m_buffers.key_of(*buffer));
     free_object(address);
     return 0;
 }
 
 u32 D3D11Manager::release_texture(GuestAddr address) {
-    auto texture = m_textures.find(address);
-    if (texture == m_textures.end() || texture->second.ref_count == 0) {
-        return 0;
-    }
-    const u32 count = --texture->second.ref_count;
-    const GuestAddr swap_chain = texture->second.swap_chain_owner;
+    auto texture = m_textures.find_live(address);
+    if (texture == nullptr) return 0;
+    const std::optional<u32> released =
+        texture->ref_count.release_if_held();
+    if (!released) return 0;
+    const u32 count = *released;
+    const GuestAddr swap_chain = texture->swap_chain_owner;
     if (count != 0) {
         if (count == 1 && swap_chain != 0) {
             destroy_swap_chain_if_unreferenced(swap_chain);
         }
         return count;
     }
-    for (const auto& storage : texture->second.subresources) {
+    for (const auto& storage : texture->subresources) {
         if (storage.mapped_address != 0) {
             (void)m_memory.unmap_region(
                 storage.mapped_address, storage.mapped_size);
@@ -340,29 +472,31 @@ u32 D3D11Manager::release_texture(GuestAddr address) {
     }
     // An opening destroyed while it owns the keyed mutex abandons it
     // (measured: the next AcquireSync answers WAIT_ABANDONED).
-    if (texture->second.keyed_mutex) {
-        texture->second.keyed_mutex->opening_destroyed(
-            texture->second.keyed_mutex_opening);
+    if (texture->keyed_mutex) {
+        texture->keyed_mutex->opening_destroyed(
+            texture->keyed_mutex_opening);
     }
-    m_textures.erase(texture);
+    // The cached media copy sources (internal references, no device one).
+    const auto sources = std::move(texture->media_sources);
+    m_textures.erase(m_textures.key_of(*texture));
     free_object(address);
+    for (const auto& source : sources) (void)release_texture(source.second);
     return 0;
 }
 
 u32 D3D11Manager::release_shader_resource_view(GuestAddr address) {
-    auto view = m_shader_resource_views.find(address);
-    if (view == m_shader_resource_views.end() ||
-        view->second.ref_count == 0) {
-        return 0;
-    }
-    const u32 count = --view->second.ref_count;
+    auto view = m_shader_resource_views.find_live(address);
+    if (view == nullptr) return 0;
+    const std::optional<u32> released =
+        view->ref_count.release_if_held();
+    if (!released) return 0;
+    const u32 count = *released;
     if (count != 0) return count;
-    const GuestAddr texture = view->second.texture;
+    const GuestAddr texture = view->texture;
     // A buffer view holds a reference on the buffer instead of a texture.
-    const GuestAddr buffer = view->second.buffer;
-    m_shader_resource_views.erase(view);
-    ++m_srv_set_generation;
-    forget_srv_memo(address);
+    const GuestAddr buffer = view->buffer;
+    m_shader_resource_views.erase(m_shader_resource_views.key_of(*view));
+    m_srv_set_generation.fetch_add(1, std::memory_order_acq_rel);
     free_object(address);
     if (buffer != 0) {
         (void)release_buffer(buffer);
@@ -373,16 +507,17 @@ u32 D3D11Manager::release_shader_resource_view(GuestAddr address) {
 }
 
 u32 D3D11Manager::release_unordered_access_view(GuestAddr address) {
-    auto view = m_unordered_access_views.find(address);
-    if (view == m_unordered_access_views.end() || view->second.ref_count == 0) {
-        return 0;
-    }
-    const u32 count = --view->second.ref_count;
+    auto view = m_unordered_access_views.find_live(address);
+    if (view == nullptr) return 0;
+    const std::optional<u32> released =
+        view->ref_count.release_if_held();
+    if (!released) return 0;
+    const u32 count = *released;
     if (count != 0) return count;
-    const GuestAddr texture = view->second.texture;
+    const GuestAddr texture = view->texture;
     // A buffer view holds a reference on the buffer instead of a texture.
-    const GuestAddr buffer = view->second.buffer;
-    m_unordered_access_views.erase(view);
+    const GuestAddr buffer = view->buffer;
+    m_unordered_access_views.erase(m_unordered_access_views.key_of(*view));
     free_object(address);
     if (buffer != 0) {
         (void)release_buffer(buffer);
@@ -393,16 +528,17 @@ u32 D3D11Manager::release_unordered_access_view(GuestAddr address) {
 }
 
 u32 D3D11Manager::release_render_target_view(GuestAddr address) {
-    auto view = m_render_target_views.find(address);
-    if (view == m_render_target_views.end() || view->second.ref_count == 0) {
-        return 0;
-    }
-    const u32 count = --view->second.ref_count;
+    auto view = m_render_target_views.find_live(address);
+    if (view == nullptr) return 0;
+    const std::optional<u32> released =
+        view->ref_count.release_if_held();
+    if (!released) return 0;
+    const u32 count = *released;
     if (count != 0) return count;
-    const GuestAddr texture = view->second.texture;
+    const GuestAddr texture = view->texture;
     // A buffer view holds its reference on the buffer.
-    const GuestAddr buffer = view->second.buffer;
-    m_render_target_views.erase(view);
+    const GuestAddr buffer = view->buffer;
+    m_render_target_views.erase(m_render_target_views.key_of(*view));
     // A bound view retains a reference; only the final Release permits reuse.
     free_object(address);
     if (buffer != 0) {
@@ -414,33 +550,35 @@ u32 D3D11Manager::release_render_target_view(GuestAddr address) {
 }
 
 u32 D3D11Manager::release_depth_stencil_view(GuestAddr address) {
-    auto view = m_depth_stencil_views.find(address);
-    if (view == m_depth_stencil_views.end() || view->second.ref_count == 0) {
-        return 0;
-    }
-    const u32 count = --view->second.ref_count;
+    auto view = m_depth_stencil_views.find_live(address);
+    if (view == nullptr) return 0;
+    const std::optional<u32> released =
+        view->ref_count.release_if_held();
+    if (!released) return 0;
+    const u32 count = *released;
     if (count != 0) return count;
-    const GuestAddr texture = view->second.texture;
-    m_depth_stencil_views.erase(view);
+    const GuestAddr texture = view->texture;
+    m_depth_stencil_views.erase(m_depth_stencil_views.key_of(*view));
     free_object(address);
     (void)release_texture(texture);
     return 0;
 }
 
 u32 D3D11Manager::release_query(GuestAddr address) {
-    auto query = m_queries.find(address);
-    if (query == m_queries.end() || query->second.ref_count == 0) {
-        return 0;
-    }
-    const u32 count = --query->second.ref_count;
+    auto query = m_queries.find_live(address);
+    if (query == nullptr) return 0;
+    const std::optional<u32> released =
+        query->ref_count.release_if_held();
+    if (!released) return 0;
+    const u32 count = *released;
     if (count != 0) return count;
     // A query released while building leaves the counting list of its
     // context; its occlusion counters return their slots once the GPU has
     // retired the draws that counted into them.
-    stop_counting(query->second);
-    m_queries.erase(query);
+    stop_counting((*query));
+    m_queries.erase(m_queries.key_of(*query));
     free_object(address);
     return 0;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

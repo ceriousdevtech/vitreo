@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — the SSE4.1/4.2 forms lowered through a C++ helper into
+// Vitreo JIT -- the SSE4.1/4.2 forms lowered through a C++ helper into
 // exec_sse4_ops: PCMPISTRI/M, PCMPESTRI/M, PHMINPOSUW, DPPS, DPPD and
 // MPSADBW.
 //
@@ -149,6 +149,54 @@ extern "C" void jit_sse41_op(CpuState* cpu, GuestMemory* mem,
     }
 }
 
+// Intel SDM Vol. 2 DPPS/DPPD xmm, xmm/m128, imm8: the lanes imm8[7:4] names are
+// multiplied, the others are +0.0; DPPS adds (t0+t1)+(t2+t3), DPPD t0+t1; the
+// lanes imm8[3:0] names receive the sum, the others +0.0. Which of several
+// NaNs comes back is silicon's (isa_corner_probe dpps_*): the odd lane first
+// within a DPPS pair, the low pair first -- FPCR.AH returns the first operand.
+// An unnamed lane multiplies 0 by 0, so it raises nothing.
+// False (nothing emitted) outside the 64-bit XMM cache or without FPCR.AH.
+bool JitCompiler::emit_sse_dot_product(const DecodedInstruction& instr, u8 imm,
+                                       bool dbl, u64 next_rip) {
+    if (!math::sse_alternate_nan_handling()) return false;
+    const u8 dst = instr.operands[0].reg & 15;
+    const auto source = xmm_cache_rm_source(instr, instr.operands[1], dst, dst, next_rip);
+    if (!source) return false;
+    const u8 vd = xmm_cache_source(dst);
+    const u8 lanes = dbl ? 2 : 4;
+    const u8 all = static_cast<u8>((1u << lanes) - 1u);
+    const arm64::VSize vs = dbl ? arm64::VS_D : arm64::VS_S;
+    const arm64::FSize fs = dbl ? arm64::FS_D : arm64::FS_S;
+    const u8 in = static_cast<u8>((imm >> 4) & all);
+    const u8 out = static_cast<u8>(imm & all);
+    u8 a = vd;
+    u8 b = *source;
+    if (in != all) {
+        emit(arm64::mov_v16b(2, a));
+        emit(arm64::mov_v16b(3, b));
+        a = 2;
+        b = 3;
+        for (u8 i = 0; i < lanes; ++i) {
+            if ((in & (1u << i)) != 0) continue;
+            emit(arm64::ins_v_gpr(2, i, 31, vs));
+            emit(arm64::ins_v_gpr(3, i, 31, vs));
+        }
+    }
+    emit(arm64::fmul_v(2, a, b, fs));
+    if (!dbl) {
+        emit(arm64::rev64_v4s(2, 2));       // t1 t0 t3 t2
+        emit(arm64::faddp_v(2, 2, 2, fs));  // t1+t0, t3+t2, and again
+    }
+    emit(arm64::faddp_v(vd, 2, 2, fs));     // the sum in every lane
+    for (u8 i = 0; i < lanes; ++i) {
+        if ((out & (1u << i)) == 0) emit(arm64::ins_v_gpr(vd, i, 31, vs));
+    }
+    emit_xmm_wt_store(dst);
+    xmm_cache_publish(dst);
+    m_xmm_cache_aware = true;
+    return true;
+}
+
 std::optional<bool> JitCompiler::compile_sse4_helper_ops(
     const DecodedInstruction& instr, u64 instr_rip, u64 next_rip) {
     const auto& op0 = instr.operands[0];
@@ -235,6 +283,10 @@ std::optional<bool> JitCompiler::compile_sse4_helper_ops(
         const u8 imm = (kind == 0)
                            ? 0
                            : static_cast<u8>(instr.operands[2].imm);
+        if ((kind == 1 || kind == 2) &&
+            emit_sse_dot_product(instr, imm, /*dbl=*/kind == 2, next_rip)) {
+            break;
+        }
         u32 packed = kind | (static_cast<u32>(dst_xmm) << 2)
                      | (static_cast<u32>(imm) << 8);
 

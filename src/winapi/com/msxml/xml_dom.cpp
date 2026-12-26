@@ -15,7 +15,7 @@
 #include <algorithm>
 #include <cctype>
 
-namespace vitreo::msxml {
+namespace vitreo::winapi::inline msxml {
 
 namespace {
 
@@ -1110,8 +1110,8 @@ namespace {
 
 /// Strip a byte-order mark and transcode UTF-16 input to UTF-8.
 ///
-/// XML files are routinely stored with a BOM — WiX Burn's own manifest is
-/// UTF-8 with one — and MSXML honours both that and UTF-16 encodings. Without
+/// XML files are routinely stored with a BOM -- WiX Burn's own manifest is
+/// UTF-8 with one -- and MSXML honours both that and UTF-16 encodings. Without
 /// this the first byte is not '<' and the whole document is rejected as
 /// "Invalid at the top level of the document."
 ///
@@ -1282,4 +1282,4 @@ Node::Ptr Document::create_entity_reference(std::string name) {
     return node;
 }
 
-} // namespace vitreo::msxml
+} // namespace vitreo::winapi::msxml

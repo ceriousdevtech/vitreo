@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
 //
-// WS2 loop-idiom memory primitives: the accessible prefix of a guest stream,
-// and the plain / TSO-ordered bulk fill, copy, scan and compare that run the
+// Loop-idiom memory primitives: the accessible prefix of a guest stream, and
+// the plain / TSO-ordered bulk fill, copy, scan and compare that run the
 // whole iterations of a recognised loop on the host.
 //
 // Element k (1-based) of a stream is at addr1 + (k - 1) * stride, stride =

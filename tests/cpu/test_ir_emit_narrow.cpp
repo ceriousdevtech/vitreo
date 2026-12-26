@@ -21,8 +21,8 @@ using namespace vitreo::cpu::jit::test::ir_emit;
 namespace {
 
 /// Seeds every GPR with a value whose bytes all differ, so a lowering that
-/// reads the wrong FIELD — the whole register instead of AL, or the low byte
-/// instead of AH — produces different flags rather than the same ones.
+/// reads the wrong FIELD -- the whole register instead of AL, or the low byte
+/// instead of AH -- produces different flags rather than the same ones.
 void expect_narrow_matches_interpreter(const std::vector<u8>& code,
                                        const char* what) {
     GuestMemory memory;
@@ -122,10 +122,10 @@ TEST(IrEmitNarrow, Cmp8BorrowIsEightBitWide) {
     expect_narrow_matches_interpreter({0x3C, 0xEF}, "cmp al, 0xef");
 }
 
-// An 8-bit CMP feeding EVERY conditional branch.
+// An 8-bit CMP feeding every conditional branch.
 //
 // This is the boundary that `nzcv_kind_for(Sub8)` opens. Fusing a byte compare
-// into host PSTATE is legal ONLY for the unsigned and equality conditions:
+// into host PSTATE is legal only for the unsigned and equality conditions:
 // both operands are zero-extended, so ARM Z and C match x86 ZF and CF, while N
 // and V describe a 32-bit subtraction and say nothing about SF/OF of an 8-bit
 // one. `fused_arm_cond` is what enforces that, and this test is what proves it
@@ -250,7 +250,7 @@ TEST(IrEmitNarrow, MovzxFromMemory) {
 // `mov al,5` leaves EAX[31:8] untouched; `mov ah,5` writes bits 15:8; `mov
 // ax,5` leaves EAX[31:16]. A lowering that wrote the whole register would pass
 // any test whose destination happened to be zero above the field, so every
-// seed here has non-zero bits in exactly the places that must survive — and
+// seed here has non-zero bits in exactly the places that must survive -- and
 // the comparison is against the interpreter on ALL EIGHT registers, not just
 // the written one.
 TEST(IrEmitNarrow, MovIntoLowByteKeepsUpperBits) {
@@ -262,7 +262,7 @@ TEST(IrEmitNarrow, MovIntoLowByteKeepsUpperBits) {
 }
 
 // The high-byte destination. `mov ah,5` must not touch AL, and must not be
-// confused with a write to ESP — index 4 at 8 bits is AH.
+// confused with a write to ESP -- index 4 at 8 bits is AH.
 TEST(IrEmitNarrow, MovIntoHighByteWritesBits15To8) {
     REQUIRE_IR_GATE();
     expect_narrow_matches_interpreter({0xB4, 0x5A}, "mov ah, 0x5a");
@@ -279,7 +279,7 @@ TEST(IrEmitNarrow, MovIntoWordKeepsUpperHalf) {
 
 // A narrow write followed by a full-width READ of the same register: the
 // merged value has to be visible. This is the shape that a tombstone bug
-// hides — if `mov al,..` failed to invalidate values still aliasing EAX's pin,
+// hides -- if `mov al,..` failed to invalidate values still aliasing EAX's pin,
 // the CMP would compare a stale register.
 TEST(IrEmitNarrow, FullWidthReadSeesAPrecedingPartialWrite) {
     REQUIRE_IR_GATE();
@@ -295,7 +295,7 @@ TEST(IrEmitNarrow, FullWidthReadSeesAPrecedingPartialWrite) {
 //
 // Disabled for one increment while the crash it exposed was diagnosed: narrow
 // stores together with partial-register writes killed The Sims 3 with a host
-// SIGSEGV. The cause was NOT here — it was Tier 0's ESP-frame cache being
+// SIGSEGV. The cause was not here -- it was Tier 0's ESP-frame cache being
 // clobbered by a cold stub's helper call without the compiler modelling it, so
 // a later `[esp+disp]` access read a dead X15. Re-enabled once that was fixed.
 TEST(IrEmitNarrow, NarrowStoresWriteOnlyTheirWidth) {

@@ -25,6 +25,7 @@
 #include "winapi/system/msi/msi_remote.hpp"
 #include "winapi/system/msi/msi_service.hpp"
 #include "winapi/system/msi/msi_ui.hpp"
+#include "winapi/script/vbscript/vbs_engine.hpp"
 
 #include <atomic>
 #include <filesystem>
@@ -112,9 +113,35 @@ using Entry = std::function<u32(u32 hInstall)>;
 
 /// A custom-action server's host: "DLLs" whose entry points are test lambdas
 /// run on their own thread, as the guest's CreateThread would.
+/// Script services of a custom-action server without COM (CreateObject is
+/// "class not registered"; the probes' scripts here need none).
+class NoComScriptHost final : public vbscript::EngineHost {
+public:
+    vbscript::HRESULT create_object(const std::u16string&, const std::u16string&, vbscript::Value&) override {
+        return vbscript::hr::REGDB_E_CLASSNOTREG;
+    }
+    vbscript::HRESULT get_object(const std::u16string*, const std::u16string*, vbscript::Value&) override {
+        return vbscript::hr::MK_E_UNAVAILABLE;
+    }
+    vbscript::HRESULT message_box(const std::u16string&, i32, const std::u16string&, i32&) override {
+        return vbscript::hr::E_FAIL;
+    }
+    vbscript::HRESULT input_box(const std::u16string&, const std::u16string&, const std::u16string&,
+                                std::optional<std::u16string>&) override {
+        return vbscript::hr::E_FAIL;
+    }
+    u32 user_lcid() override { return 0x0409; }
+    vbscript::LocaleInfo locale(u32) override { return vbscript::LocaleInfo::en_us(); }
+};
+
 class ServerHost final : public CustomActionProcess {
 public:
-    ServerHost(bool x64, std::map<std::string, Entry>* entries) : x64_(x64), entries_(entries) {}
+    static constexpr GuestAddr kScratch = 0x03000000;
+    static constexpr u32 kScratchSize = 0x00400000;
+    ServerHost(bool x64, std::map<std::string, Entry>* entries) : x64_(x64), entries_(entries) {
+        (void)memory_.map_region(kScratch, kScratchSize, MemoryProtection::ReadWrite);
+    }
+    [[nodiscard]] vbscript::EngineHost* script_host() override { return &script_; }
     [[nodiscard]] bool is_64bit() const override { return x64_; }
     u64 load_library_from_bytes(const std::vector<u8>&, std::u16string&) override { return 0; }
     u64 load_library(const std::u16string& path) override { loaded.push_back(path); return 0x1000; }
@@ -152,7 +179,14 @@ public:
     }
     void close_handle(u64) override {}
     GuestMemory& guest_memory() override { return memory_; }
-    GuestAddr alloc_scratch(u32) override { return 0; }
+    GuestAddr alloc_scratch(u32 bytes) override {
+        std::lock_guard lock(mutex_);
+        const u32 size = (bytes + 0xFFF) & ~0xFFFu;
+        if (scratch_used_ + size > kScratchSize) return 0;
+        const GuestAddr at = kScratch + scratch_used_;
+        scratch_used_ += size;
+        return at;
+    }
     void free_scratch(GuestAddr) override {}
     bool start_custom_action_server(bool, const std::u16string&) override { return false; }
     void pump_messages() override {}
@@ -168,6 +202,8 @@ private:
     std::map<u64, std::thread> threads_;
     std::map<u64, u32> results_;
     u64 next_{0};
+    u32 scratch_used_{0};
+    NoComScriptHost script_;
 };
 
 class MsiRemote : public MsiTest {
@@ -519,6 +555,148 @@ TEST_P(MsiRemote, ReturnValuesAndMissingEntry) {
     }
     EXPECT_TRUE(saw_1723);
     EXPECT_EQ(launches.size(), 1u);  // one x64 server ran all of them
+}
+
+// ---- Script custom actions (types 6/22/38/54 VBScript, 5/21/37/53 JScript) ------------
+//
+// Measured on Windows 11 (tools/oracle_probe/msi_script, msi_script_run.ps1):
+// a script function's result 0..5 is msiDoActionStatus (NoAction, Success,
+// UserExit, Failure, Suspend, Finished), Empty and a Sub are 0, "1" is 1,
+// True / -1 / 6 fail; a script without a function returns 0; an error is
+// 1720 with the HRESULT, source, description, 1-based line and column and
+// (compilation errors only) the source line; a missing or parameterised
+// entry function is 1720 without fields; Continue makes all of them success
+// (an error is then an Info 1720). Scripts run in a 32-bit server unless
+// msidbCustomActionType64BitScript is set.
+
+std::vector<u8> ansi(const std::string& s) { return std::vector<u8>(s.begin(), s.end()); }
+
+template <typename M>
+const M* find_1720(const std::vector<M>& messages, u32 kind) {
+    for (const M& m : messages)
+        if ((m.type & 0xFF000000u) == kind && m.record && m.record->count() >= 1 &&
+            m.record->fields[1].kind == Record::Kind::Integer && m.record->fields[1].integer == 1720)
+            return &m;
+    return nullptr;
+}
+
+TEST_P(MsiRemote, ScriptFunctionReturnValues) {
+    pkg->set_stream("Binary.Rets", ansi("Function R0() : R0 = 0 : End Function\r\n"
+                                        "Function R1() : R1 = 1 : End Function\r\n"
+                                        "Function R2() : R2 = 2 : End Function\r\n"
+                                        "Function R3() : R3 = 3 : End Function\r\n"
+                                        "Function R4() : R4 = 4 : End Function\r\n"
+                                        "Function R5() : R5 = 5 : End Function\r\n"
+                                        "Function R6() : R6 = 6 : End Function\r\n"
+                                        "Function REmpty() : End Function\r\n"
+                                        "Function RString() : RString = \"1\" : End Function\r\n"
+                                        "Function RTrue() : RTrue = True : End Function\r\n"
+                                        "Sub SubOnly() : End Sub\r\n"));
+    EXPECT_EQ(run("V0", 6, "Rets", "R0"), 1626u);
+    EXPECT_EQ(run("V1", 6, "Rets", "R1"), 0u);
+    EXPECT_EQ(run("V2", 6, "Rets", "R2"), 1602u);
+    EXPECT_EQ(run("V3", 6, "Rets", "R3"), 1603u);
+    EXPECT_EQ(run("V4", 6, "Rets", "R4"), 1604u);
+    EXPECT_EQ(run("V5", 6, "Rets", "R5"), 259u);
+    EXPECT_EQ(run("V6", 6, "Rets", "R6"), 1603u);
+    EXPECT_EQ(run("VE", 6, "Rets", "REmpty"), 1626u);
+    EXPECT_EQ(run("VS", 6, "Rets", "RString"), 0u);
+    EXPECT_EQ(run("VT", 6, "Rets", "RTrue"), 1603u);
+    EXPECT_EQ(run("VSub", 6, "Rets", "SubOnly"), 1626u);
+    EXPECT_EQ(run("V3C", 6 | kCaContinue, "Rets", "R3"), 0u);
+    // One 32-bit server ran them all (no 64-bit script flag).
+    ASSERT_EQ(launches.size(), 1u);
+    EXPECT_FALSE(launches[0].x64);
+}
+
+TEST_P(MsiRemote, ScriptSessionAndSources) {
+    // 38: the Target is the script; it sets a property through Session.
+    EXPECT_EQ(run("Inline", 38 | kCa64BitScript, "",
+                  "Session.Property(\"INLINE\") = Session.Property(\"ProductName\") & \" seen\""),
+              1626u);
+    EXPECT_EQ(engine->session().property("INLINE"), "Remote Test seen");
+    ASSERT_EQ(launches.size(), 1u);
+    EXPECT_TRUE(launches[0].x64);
+    // 54: the script is a property's value.
+    engine->session().set_property("SCRIPTPROP", "Function P() : Session.Property(\"P54\") = TypeName(Session) : P = 1 : End Function");
+    EXPECT_EQ(run("Prop", 54, "SCRIPTPROP", "P"), 0u);
+    EXPECT_EQ(engine->session().property("P54"), "Object");
+    // Session members through the automation interface.
+    EXPECT_EQ(run("Eval", 38, "",
+                  "Session.Property(\"EV\") = Session.EvaluateCondition(\"ProductLanguage=\"\"1033\"\"\") & \",\" & "
+                  "Session.EvaluateCondition(\"1=\") & \",\" & Session.EvaluateCondition(\"\") & \",\" & Session.Language"),
+              1626u);
+    EXPECT_EQ(engine->session().property("EV"), "1,3,2,1033");
+    EXPECT_EQ(run("Rec", 38, "",
+                  "Set r = Session.Installer.CreateRecord(2)\r\n"
+                  "r.StringData(0) = \"[1]-[2]\" : r.StringData(1) = \"a\" : r.IntegerData(2) = 42\r\n"
+                  "Session.Property(\"FMT\") = Session.FormatRecord(r) & \"|\" & r.FieldCount & \"|\" & r.IsNull(1)"),
+              1626u);
+    EXPECT_EQ(engine->session().property("FMT"), "a-42|2|False");
+}
+
+TEST_P(MsiRemote, ScriptErrorsAre1720) {
+    EXPECT_EQ(run("Syntax", 38, "", "x = 1 +* 2"), 1603u);
+    const Message* m = find_1720(messages, kError);
+    ASSERT_NE(m, nullptr);
+    ASSERT_GE(m->record->count(), 8u);
+    EXPECT_EQ(utf8(m->record->fields[2].text), "Syntax");
+    EXPECT_EQ(utf8(m->record->fields[3].text), "-2146827286");
+    EXPECT_EQ(utf8(m->record->fields[4].text), "Microsoft VBScript compilation error");
+    EXPECT_EQ(utf8(m->record->fields[5].text), "Syntax error");
+    EXPECT_EQ(utf8(m->record->fields[6].text), "1");
+    EXPECT_EQ(utf8(m->record->fields[7].text), "8");
+    EXPECT_EQ(utf8(m->record->fields[8].text), "x = 1 +* 2");
+    messages.clear();
+    EXPECT_EQ(run("Runtime", 38 | kCaContinue, "", "x = 1\r\ny = CInt(\"abc\")"), 0u);
+    m = find_1720(messages, kInfo);
+    ASSERT_NE(m, nullptr);
+    EXPECT_EQ(utf8(m->record->fields[3].text), "-2146828275");
+    EXPECT_EQ(utf8(m->record->fields[5].text), "Type mismatch: 'CInt'");
+    EXPECT_EQ(utf8(m->record->fields[6].text), "2");
+    EXPECT_EQ(utf8(m->record->fields[7].text), "1");
+    EXPECT_EQ(utf8(m->record->fields[8].text), "");
+    messages.clear();
+    pkg->set_stream("Binary.Fns", ansi("Function NeedsArg(a) : NeedsArg = 1 : End Function"));
+    EXPECT_EQ(run("NoFunc", 6, "Fns", "NoSuchFunction"), 1603u);
+    m = find_1720(messages, kError);
+    ASSERT_NE(m, nullptr);
+    EXPECT_EQ(m->record->count(), 1u);
+    EXPECT_EQ(run("Args", 6, "Fns", "NeedsArg"), 1603u);
+    EXPECT_EQ(run("MissingBinary", 6, "NoSuchBinary", "F"), 1603u);
+}
+
+TEST_P(MsiRemote, DeferredScriptSeesCustomActionData) {
+    ASSERT_TRUE(engine->begin_script());
+    engine->session().set_property("VDef", "payload");
+    const std::string script =
+        "Function D()\r\n"
+        "  D = 3\r\n"
+        "  If Session.Property(\"CustomActionData\") <> \"payload\" Then Exit Function\r\n"
+        "  If Session.Property(\"ProductName\") <> \"\" Then Exit Function\r\n"
+        "  On Error Resume Next\r\n"
+        "  Session.Property(\"X\") = \"y\"\r\n"
+        "  If Err.Number <> -2147467259 Or Err.Source <> \"Msi API Error\" Or Err.Description <> \"Property,Name\" Then Exit Function\r\n"
+        "  D = 1\r\n"
+        "End Function\r\n";
+    pkg->set_stream("Binary.Def", ansi(script));
+    EXPECT_EQ(run("VDef", 6 | kCaInScript | kCaNoImpersonate | kCa64BitScript, "Def", "D"), 0u);
+    EXPECT_EQ(engine->execute_script(true), 0u);
+    ASSERT_EQ(launches.size(), 1u);
+    EXPECT_TRUE(launches[0].x64);
+    EXPECT_TRUE(launches[0].elevated);
+}
+
+TEST_P(MsiRemote, JScriptHasNoEngine) {
+    EXPECT_EQ(run("Js", 37, "", "Session.Property(\"J\") = \"x\";"), 1603u);
+    bool saw_2739 = false;
+    for (const Message& m : messages)
+        if (m.record && m.record->count() >= 2 && m.record->fields[1].kind == Record::Kind::Integer &&
+            m.record->fields[1].integer == 2739 && utf8(m.record->fields[2].text) == "Js")
+            saw_2739 = true;
+    EXPECT_TRUE(saw_2739);
+    EXPECT_EQ(run("JsC", 37 | kCaContinue, "", "x"), 0u);
+    EXPECT_TRUE(launches.empty());
 }
 
 // A DLL that is not an x86 or x64 image runs in no custom-action server.

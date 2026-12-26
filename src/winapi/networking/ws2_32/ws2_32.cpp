@@ -5,7 +5,7 @@
 #include "winapi/networking/ws2_32/ws2_32_internal.hpp"
 #include "winapi/core/marshaler.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ws2_32 {
 
 void ws2::impl_WSAGetLastError(Marshaler& m, Ws2Manager& mgr) {
     // WSAGetLastError() → stored last error
@@ -28,4 +28,4 @@ void ws2::impl_WSASocketA(Marshaler& m, Ws2Manager& mgr) {
     impl_WSASocketW(m, mgr);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ws2_32

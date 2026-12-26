@@ -7,7 +7,6 @@
 /// "Record Processing Functions", "Summary Information Stream Functions",
 /// MsiViewModify / MsiGetLastErrorRecord / MsiOpenDatabase pages, and the
 /// tools/oracle_probe/msi_database_*_probe.c measurements (x86 == x64).
-/// Gaps: .docs/contracts/msi/database.md.
 
 #include "winapi/system/msi/msi_database.hpp"
 #include "winapi/system/msi/msi_core.hpp"
@@ -16,9 +15,10 @@
 #include "winapi/system/msi/msi_validation.hpp"
 #include "winapi/system/msi/msi_remote.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "capsule/vfs/vfs.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <algorithm>
 #include <array>
@@ -26,7 +26,7 @@
 #include <climits>
 #include <cstring>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 namespace {
 
@@ -54,26 +54,7 @@ constexpr u32 kVtEmpty = 0, kVtI2 = 2, kVtI4 = 3, kVtLpstr = 30, kVtFiletime = 6
 // ---- strings ------------------------------------------------------------------------------
 
 std::u16string to_u16(const std::string& s) {
-    std::u16string out;
-    for (usize i = 0; i < s.size();) {
-        const u8 b0 = static_cast<u8>(s[i]);
-        u32 cp = b0;
-        usize n = 1;
-        if ((b0 & 0xE0) == 0xC0 && i + 1 < s.size()) { cp = ((b0 & 0x1F) << 6) | (s[i + 1] & 0x3F); n = 2; }
-        else if ((b0 & 0xF0) == 0xE0 && i + 2 < s.size()) { cp = ((b0 & 0x0F) << 12) | ((s[i + 1] & 0x3F) << 6) | (s[i + 2] & 0x3F); n = 3; }
-        else if ((b0 & 0xF8) == 0xF0 && i + 3 < s.size()) {
-            cp = ((b0 & 0x07) << 18) | ((s[i + 1] & 0x3F) << 12) | ((s[i + 2] & 0x3F) << 6) | (s[i + 3] & 0x3F); n = 4;
-        }
-        i += n;
-        if (cp >= 0x10000) {
-            cp -= 0x10000;
-            out.push_back(static_cast<char16_t>(0xD800 + (cp >> 10)));
-            out.push_back(static_cast<char16_t>(0xDC00 + (cp & 0x3FF)));
-        } else {
-            out.push_back(static_cast<char16_t>(cp));
-        }
-    }
-    return out;
+    return utf8_to_utf16_lossy(s);
 }
 
 std::string from_u16(const std::u16string& w) {
@@ -877,7 +858,9 @@ u32 modify(MsiManager& mgr, ViewObject& v, i32 mode, Record& rec) {
 
 // ---- registration -----------------------------------------------------------------------------
 
-void register_database_api(MsiManager& mgr, HandlerMap& map) {
+namespace {
+
+void register_handles_records_and_databases(MsiManager& mgr, HandlerMap& map) {
     MsiManager* M = &mgr;
 
     // ---- handles ----
@@ -1162,6 +1145,10 @@ void register_database_api(MsiManager& mgr, HandlerMap& map) {
         db->read_only = true;
         m.set_return(M->handles().add(std::move(db)));
     };
+}
+
+void register_database_views_and_summary(MsiManager& mgr, HandlerMap& map) {
+    MsiManager* M = &mgr;
 
     // ---- views ----
     map["MsiViewExecute"] = [M](Marshaler& m) {
@@ -1388,6 +1375,13 @@ void register_database_api(MsiManager& mgr, HandlerMap& map) {
     };
 
     register_transform_api(mgr, map);
+}
+
+} // namespace
+
+void register_database_api(MsiManager& mgr, HandlerMap& map) {
+    register_handles_records_and_databases(mgr, map);
+    register_database_views_and_summary(mgr, map);
 }
 
 }  // namespace vitreo::winapi::msi

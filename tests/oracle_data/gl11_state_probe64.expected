@@ -40,23 +40,20 @@
 #   GLU_INVALID_OPERATION and unknown codes return NULL. glu-getstring: GLU_VERSION "1.2.2.0 Microsoft Corporation",
 #   GLU_EXTENSIONS "GL_EXT_bgra".
 # glGetString(GL_EXTENSIONS) = "GL_WIN_swap_hint GL_EXT_bgra GL_EXT_paletted_texture"; GL_VERSION "1.1.0".
-# Task 10 fix round 1 (re-run 2026-10-27, both builds identical apart from pointer-size): every earlier line is
-#   unchanged; added copyteximage-/teximage-bad-internalformat-* (an unknown enum, 0, 5, GL_RED, GL_COLOR_INDEX and
+# Undefined and unusual arguments: copyteximage-/teximage-bad-internalformat-* (an unknown enum, 0, 5, GL_RED, GL_COLOR_INDEX and
 #   1-4, 1D and 2D: all INVALID_ENUM except glTexImage with 1-4; checked before the size), texsubimage*/
 #   copytexsubimage*-undefined-level (INVALID_VALUE from the region check; a 0x0 region of an undefined level is
 #   INVALID_OPERATION), and aretexturesresident-* / texparam-resident-* (resident once level 0 holds client data:
 #   TRUE after glTexImage2D with data, FALSE with a NULL pointer or no image; residences are written in order up
 #   to the first name that is not an object, which stops with INVALID_VALUE).
-# Task 11 (re-run 2026-10-27, both builds identical apart from pointer-size): every earlier line is unchanged;
-#   added the "Raster position, glBitmap, glDrawPixels, glCopyPixels, glReadPixels" block (rasterpos-*, bitmap-*,
+# The "Raster position, glBitmap, glDrawPixels, glCopyPixels, glReadPixels" block (rasterpos-*, bitmap-*,
 #   drawpixels-*, copypixels-*, readpixels-*). Raster x/y are quantised by GDI Generic to a fixed-point grid with a
 #   small bias (10.25 -> 10.2539062); GL_CURRENT_RASTER_DISTANCE is the signed eye z (dist=-12 at eye (3,4,-12),
 #   0.5 at eye z +0.5); a culled raster position clears only the valid bit (position, distance, colour and texture
 #   coordinates keep the last valid values) and glBitmap then neither draws nor moves it; glReadPixels leaves the
 #   client bytes of pixels outside the window untouched (0xab sentinel). Every GDI Generic pixel format has depth
 #   and stencil buffers (pf-list), so the missing-buffer errors cannot be measured here.
-# Task 12 (re-run 2026-10-27, both builds identical apart from pointer-size): every earlier line is unchanged;
-#   added the "Display lists" block (list-*), run on a fresh context made current on the same DC. glGenLists is first
+# The "Display lists" block (list-*) runs on a fresh context made current on the same DC. glGenLists is first
 #   fit from 1 and ignores the list being compiled (it is not a name until glEndList); GL_LIST_INDEX is 0 outside
 #   glNewList, GL_LIST_MODE keeps the last mode. glCallList(0) is INVALID_VALUE (also when compiled, at execution);
 #   an offset that reaches list 0 in glCallLists is silently skipped. glNewList checks glBegin, then the mode
@@ -66,7 +63,7 @@
 #   GL_FLOAT offsets are FLOORED (-0.25 -> -1), not truncated as the 1.1 text says. glPixelStore inside a
 #   GL_COMPILE list is batched by opengl32: it takes effect only when a later command flushes the batch before
 #   glEndList (list-not-compiled-pixelstore vs list-pixelstore-compile); Vitreo follows the spec (executed at once).
-# Task 13 (re-run 2026-10-27): every earlier line is unchanged; added the GLU blocks after glu-error-* (glu_probe()).
+# The GLU blocks after glu-error-* (glu_probe()).
 #   The i686 build differs from this one only in pointer-size and glu-perspective-fovy180 (x87 cos/sin: m00
 #   6.1230317691118863e-17 there, 6.1232342629258393e-17 here). GDI Generic stores matrices as floats, so every
 #   glu-*-matrix value is float-rounded (glu-lookat-123-000-010 m[12] 5.96e-08, not 0).
@@ -93,8 +90,7 @@
 #   takes any GLboolean. Slices (and sphere stacks) are capped at 239. glu-fb-* lines are GL_4D_COLOR_TEXTURE
 #   feedback converted back to object space: x y z, then the normal (two lit passes), then s t. The error callback,
 #   gluProject and the strings work with no current context (glu-noctx-*).
-# Task 13 fix round 1 (re-run 2026-10-27): every earlier line is unchanged; added ext_probe() (ext-* lines) after the
-#   GLU blocks. The two builds are again identical apart from pointer-size and glu-perspective-fovy180.
+# The ext-* lines (ext_probe()) after the GLU blocks. The two builds are identical apart from pointer-size and glu-perspective-fovy180.
 #   wglGetProcAddress (ext-gpa): non-NULL for glAddSwapHintRectWIN, glColorTableEXT, glColorSubTableEXT,
 #   glGetColorTableEXT, glGetColorTableParameterivEXT, glGetColorTableParameterfvEXT and glDrawRangeElementsWIN;
 #   NULL (ERROR_PROC_NOT_FOUND) for the other names tried; wglGetDefaultProcAddress returns the same pointers
@@ -125,7 +121,7 @@
 #   gluUnProject (ext-unproject-*): glu32 inverts by elimination with a zero-pivot test, so exactly rank-deficient
 #   integer matrices and inexact near-singular ones succeed with huge coordinates (m1-m3, m8) and only a zero pivot
 #   (m9) fails.
-# Task 13 fix round 2: the fix2_probe() block was added (gluProject / gluUnProject with two non-identity matrices); every earlier line is unchanged.
+# The last block (fix2_probe()): gluProject / gluUnProject with two non-identity matrices.
 setup pixelformat=3 setpf=1 ctx=ok makecurrent=1 pointer-size=8 client=320x200
 glgetstring-GL_VENDOR enum=0x1F00 err=0x0000(GL_NO_ERROR) value="Microsoft Corporation"
 glgetstring-GL_RENDERER enum=0x1F01 err=0x0000(GL_NO_ERROR) value="GDI Generic"
@@ -902,7 +898,7 @@ err-glFlush-ok err=0x0000(GL_NO_ERROR) then=0x0000(GL_NO_ERROR)
 err-glFinish-ok err=0x0000(GL_NO_ERROR) then=0x0000(GL_NO_ERROR)
 err-glPopMatrix-underflow err=0x0504(GL_STACK_UNDERFLOW) then=0x0000(GL_NO_ERROR)
 err-glLoadMatrixd-ok err=0x0000(GL_NO_ERROR) then=0x0000(GL_NO_ERROR)
-# Raster position, glBitmap, glDrawPixels, glCopyPixels, glReadPixels (Task 11)
+# Raster position, glBitmap, glDrawPixels, glCopyPixels, glReadPixels
 rasterpos-ortho-10.25-20.75-0.5 valid=1 pos=10.2539062,20.75,0.25,1 dist=0.5 color=0.25,0.5,0.75000006,1 index=1 tex=1,2,3,2
 rasterpos-color-out-of-range-index5 valid=1 pos=3.00390625,4,0.5,1 dist=0 color=1,0,0.5,1 index=1 tex=1,2,3,2
 rasterpos-texture-matrix-scale-2-3-4-tex-1-1-1-2 valid=1 pos=3.00390625,4,0.5,1 dist=0 color=1,0,0.5,1 index=1 tex=2,3,4,2
@@ -975,7 +971,7 @@ readpixels-stencil-outside-left-ubyte err=0x0000(GL_NO_ERROR) bytes=ab 5a ab ab
 readpixels-red-scale2-bias-0.1-float err=0x0000 values=0.300000042,0.400000066,0.600000024,1
 readpixels-alpha-no-alpha-bits err=0x0000(GL_NO_ERROR) bytes=ff ab ab ab
 readpixels-context-alpha-bits value=0
-# Display lists: names, errors, compile modes, nesting, glCallLists types, sharing (Task 12)
+# Display lists: names, errors, compile modes, nesting, glCallLists types, sharing
 list-genlists-sequence gen1=1 gen3=2 after-newlist20-gen2=5 after-delete2-gen1=2 gen2=7 gen15=21 islist20=1 islist1=1
 list-deletelists-1-100 islist1=0 islist20=0 islist40=0 err=0x0000
 list-genlists-after-delete-all gen2=1
@@ -1072,7 +1068,7 @@ glu-error-0x18A27 name=GLU_INCOMPATIBLE_GL_VERSION string=NULL
 glu-error-0x18A28 name=GLU_INVALID_OPERATION string=NULL
 glu-error-0x0506 name=unknown-0x0506 string=NULL
 glu-error-0x1234 name=unknown-0x1234 string=NULL
-# GLU strings: gluErrorString for tessellator / NURBS codes, gluErrorUnicodeStringEXT (Task 13)
+# GLU strings: gluErrorString for tessellator / NURBS codes, gluErrorUnicodeStringEXT
 glu-error-0x18737 name=GLU_TESS_ERROR string="missing gluTessBeginPolygon"
 glu-error-0x18738 name=GLU_TESS_ERROR string="missing gluTessBeginContour"
 glu-error-0x18739 name=GLU_TESS_ERROR string="missing gluTessEndPolygon"
@@ -1187,7 +1183,7 @@ glu-errorw-0x187BD string="unknown type descriptor" ansi-equal=1 stable=1
 glu-errorw-0x187BE string="null control point reference" ansi-equal=1 stable=1
 glu-errorw-0x187BF string="duplicate point on pwlcurve" ansi-equal=1 stable=1
 glu-getstring-stable version=1 extensions=1
-# GLU matrix helpers: glGetDoublev after the call on identity stacks (Task 13)
+# GLU matrix helpers: glGetDoublev after the call on identity stacks
 glu-perspective-60-1.5-0.5-100 err=0x0000 m=1.1547005176544189 0 0 0 0 1.7320507764816284 0 0 0 0 -1.0100502967834473 -1 0 0 -1.0050251483917236 0
 glu-perspective-90-1-1-3-after-translate123 err=0x0000 m=1 0 0 0 0 1 0 0 -1 -2 -5 -1 0 0 -3 0
 glu-perspective-aspect0 err=0x0000 m=1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1
@@ -1209,14 +1205,14 @@ glu-lookat-up-zero err=0x0000 m=0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 1
 glu-lookat-compiled-before-call err=0x0000 m=1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1
 glu-lookat-compiled-after-call err=0x0000 m=0.94868332147598267 -0.16903086006641388 0.26726123690605164 0 0 0.8451542854309082 0.53452247381210327 0 -0.31622779369354248 -0.50709253549575806 0.80178368091583252 0 5.9604644775390625e-08 0 -3.7416572570800781 1
 glu-ortho2d-inside-begin err=0x0502 m=1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1
-# gluProject / gluUnProject (Task 13)
+# gluProject / gluUnProject
 glu-project ret=1 win=203.79611503787157 139.01031340040811 0.84010838153885636
 glu-unproject-roundtrip ret=1 obj=0.30000000000000043 0.70000000000000007 -1.1000000000000014
 glu-unproject-100-50-0.25 ret=1 obj=-1.0214776648391253 -0.27147770073009492 1.7096773479036929
 glu-project-w0 ret=0 win=7 7 7
 glu-unproject-singular ret=0 obj=7 7 7
 glu-project-identity ret=1 win=250 70 0.625
-# gluScaleImage: dataout prefilled with 0xCC; default pixel-store modes unless the tag says (Task 13)
+# gluScaleImage: dataout prefilled with 0xCC; default pixel-store modes unless the tag says
 glu-scale-rgba-ubyte-2x2-to-4x4 ret=0 err=0x0000 bytes=2f 2f 0f ff 2f 2f 0f ff 8f 0f 2f ff 8f 0f 2f ff 2f 2f 0f ff 2f 2f 0f ff 8f 0f 2f ff 8f 0f 2f ff 0f 8f 2f ff 0f 8f 2f ff 2f 2f 8f ff 2f 2f 8f ff 0f 8f 2f ff 0f 8f 2f ff 2f 2f 8f ff 2f 2f 8f ff
 glu-scale-lum-ubyte-4x4-to-2x2 ret=0 err=0x0000 bytes=28 48 cc cc a8 cc cc cc
 glu-scale-lum-ubyte-4x4-to-3x3-align4 ret=0 err=0x0000 bytes=14 28 3c cc 64 78 8c cc b4 c8 e5 cc cc cc cc cc
@@ -1338,7 +1334,7 @@ glu-scale-badformat-and-negative-width ret=100901 err=0x0000 bytes=cc cc cc cc
 glu-scale-badformat-and-zero-width ret=0 err=0x0000 bytes=cc cc cc cc
 glu-scale-badtypes ret=100900 err=0x0000 bytes=cc cc cc cc
 glu-scale-inside-begin ret=1285 err=0x0502 bytes=cc cc cc cc
-# gluBuild{1,2}DMipmaps: return, GL error, then per level width height components and RGBA bytes (Task 13)
+# gluBuild{1,2}DMipmaps: return, GL error, then per level width height components and RGBA bytes
 glu-build2d-rgb-3x5 ret=0 err=0x0000 unpack-after=1 0 0 0 0
 glu-build2d-rgb-3x5 level0 w=4 h=4 comps=3 err=0x0000 bytes=30 3b 60 ff 60 85 8a ff a0 78 7d ff b0 22 47 ff 73 98 bd ff 7c a1 66 ff 6f 94 59 ff 59 7e a3 ff cf 6e 7f ff 79 64 89 ff 6c 91 7c ff b5 c7 66 ff 5f 57 75 ff 88 9a bf ff 7b a0 b2 ff 45 64 5c ff
 glu-build2d-rgb-3x5 level1 w=2 h=2 comps=3 err=0x0000 bytes=60 7e 83 ff 86 6b 70 ff 8c 71 8f ff 78 97 7c ff
@@ -1426,7 +1422,7 @@ glu-build1d-err-format-bad ret=100900 err=0x0000
 glu-build1d-err-type-bad ret=100900 err=0x0000
 glu-build1d-err-stencil ret=100900 err=0x0000
 glu-build1d-err-target-2d ret=0 err=0x0500
-# GLU quadrics: error callback, then feedback of each shape per style (Task 13)
+# GLU quadrics: error callback, then feedback of each shape per style
 glu-newquadric non-null=1
 glu-quadric-err-no-callback gl-err=0x0000
 glu-quadric-err-drawstyle-bad calls=1 code=100900 gl-err=0x0000
@@ -2413,7 +2409,7 @@ glu-fb-fill-none-notex-pdisk-0.125-0.5-2-1-90-m90 p0 polygon | 0.00000 0.50000 0
 glu-fb-fill-none-notex-pdisk-0.125-0.5-2-1-90-m90 p1 polygon | 0.08839 0.08839 0.00000 n 0.0000 0.0000 1.0000 t 0.6250 0.5000 | 0.35355 0.35355 0.00000 n 0.0000 0.0000 1.0000 t 0.6250 0.5000 | 0.00000 0.50000 0.00000 n 0.0000 0.0000 1.0000 t 0.6250 0.5000
 glu-fb-fill-none-notex-pdisk-0.125-0.5-2-1-90-m90 p2 polygon | 0.35355 0.35355 0.00000 n 0.0000 0.0000 1.0000 t 0.6250 0.5000 | 0.08839 0.08839 0.00000 n 0.0000 0.0000 1.0000 t 0.6250 0.5000 | 0.12500 0.00000 0.00000 n 0.0000 0.0000 1.0000 t 0.6250 0.5000
 glu-fb-fill-none-notex-pdisk-0.125-0.5-2-1-90-m90 p3 polygon | 0.12500 0.00000 0.00000 n 0.0000 0.0000 1.0000 t 0.6250 0.5000 | 0.50000 0.00000 0.00000 n 0.0000 0.0000 1.0000 t 0.6250 0.5000 | 0.35355 0.35355 0.00000 n 0.0000 0.0000 1.0000 t 0.6250 0.5000
-# GLU with no current context (wglMakeCurrent(NULL, NULL)) (Task 13)
+# GLU with no current context (wglMakeCurrent(NULL, NULL))
 glu-noctx-scaleimage ret=1285 out=cc cc cc cc
 glu-noctx-build2d ret=1285
 glu-noctx-build1d ret=1285
@@ -2423,7 +2419,7 @@ glu-noctx-sphere-error calls=1 code=100901
 glu-noctx-project ret=1 win=75 75 0.75
 glu-noctx-strings version="1.2.2.0 Microsoft Corporation" error="invalid enumerant"
 glu-noctx-restored current=1
-# GL extensions: wglGetProcAddress, GL_EXT_bgra, GL_EXT_paletted_texture, GL_WIN_swap_hint (Task 13 fix round 1)
+# GL extensions: wglGetProcAddress, GL_EXT_bgra, GL_EXT_paletted_texture, GL_WIN_swap_hint
 ext-gpa name=glAddSwapHintRectWIN non-null=1 err=0
 ext-gpa name=glColorTableEXT non-null=1 err=0
 ext-gpa name=glColorSubTableEXT non-null=1 err=0
@@ -2464,7 +2460,7 @@ ext-dre-index-outside-range err=0x0000 px-upper=ff px-lower=ff
 ext-dre-count0 err=0x0000
 ext-dre-inside-begin err=0x0502
 ext-dre-compiled err=0x0000 px-upper-after-call=ff
-# gluUnProject near-singular products (Task 13 fix round 1)
+# gluUnProject near-singular products
 ext-unproject-m1 ret=1 obj=-14160155107453276 -14160155107453280 14160155107453276
 ext-unproject-proj-m1 ret=1 obj=-14160155107453276 -14160155107453280 14160155107453276
 ext-unproject-m2 ret=1 obj=-1.0268207150404734e+17 57646075230342360 -1801439850948199.8
@@ -2674,7 +2670,7 @@ ext-pal-colortable-compiled width-before-call=16 after=2 err=0x0000
 ext-pal-colortable-inside-begin err=0x0502
 ext-pal-getparam-inside-begin err=0x0502 value=-7
 ext-pal-default-object-width=1 err=0x0000
-# gluProject / gluUnProject rounding of non-identity products (Task 13 fix round 2)
+# gluProject / gluUnProject rounding of non-identity products
 fix2-unproject-fused-pivot ret=0 obj=7 7 7
 fix2-unproject-fused-pivot-swapped ret=0 obj=7 7 7
 fix2-project-fused-w ret=0 win=7 7 7

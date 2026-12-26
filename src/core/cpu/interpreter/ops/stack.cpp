@@ -50,7 +50,7 @@ ExecResult exec_push(ExecContext& ctx, const DecodedInstruction& instr) noexcept
         case Opcode::PUSH_R16:
         case Opcode::PUSH_RM16:
             // Intel SDM Vol. 2 PUSH: a 66H operand-size override selects a
-            // 16-bit operand in EVERY mode, 64-bit included — the stack
+            // 16-bit operand in every mode, 64-bit included -- the stack
             // pointer moves by 2 and exactly two bytes are written. There is
             // no promotion to the 64-bit default slot; promoting it drifts
             // RSP by 6 per instruction.

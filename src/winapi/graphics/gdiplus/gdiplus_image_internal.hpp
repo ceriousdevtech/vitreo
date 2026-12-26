@@ -7,13 +7,13 @@
 
 #include <array>
 #include <vector>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdip {
 class GdiplusManager;
-class Marshaler;
-}
+} // namespace vitreo::winapi::gdip
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 // ---- Rows --------------------------------------------------------------------
 

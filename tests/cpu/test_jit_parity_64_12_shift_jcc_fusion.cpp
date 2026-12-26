@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): shift/Jcc
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): shift/Jcc
 // fusion.
 
 #include "jit_parity_64_fixture.hpp"
+#include "ir_tier1_first_compile.hpp"
 
 // ---------------------------------------------------------------------------
 // Shift → Jcc fusion (NzcvState::NzOnly)
@@ -106,7 +107,7 @@ TEST_F(JitParity64Test, Shl64ImmJccAllConditionsParity) {
 TEST_F(JitParity64Test, Shr64By1JccAllConditionsParity) {
     for (u8 jcc = 0x70; jcc <= 0x7F; ++jcc) {
         for (u64 v : kShiftValues) {
-            // SHR RAX, 1 ; Jcc +2 — count==1, so OF is architecturally
+            // SHR RAX, 1 ; Jcc +2 -- count==1, so OF is architecturally
             // defined too.
             expect_shift_jcc_parity(
                 *m_memory, {0x48, 0xD1, 0xE8, jcc, 0x02}, v, 0, 2);
@@ -115,9 +116,9 @@ TEST_F(JitParity64Test, Shr64By1JccAllConditionsParity) {
 }
 
 TEST_F(JitParity64Test, Shl64CountZeroLeavesFlagsAndBranchUntouched) {
-    // ADD RAX, RBX ; SHL RAX, 0 ; JZ +2 — a masked-to-zero count leaves
+    // ADD RAX, RBX ; SHL RAX, 0 ; JZ +2 -- a masked-to-zero count leaves
     // every flag unchanged (Intel SDM Vol. 2), so the JZ must branch on the
-    // ADD's ZF and the materialized flags must be the ADD's — no fusion
+    // ADD's ZF and the materialized flags must be the ADD's -- no fusion
     // against a TST that never ran, no corruption of the pending record.
     constexpr std::pair<u64, u64> kAddPairs[] = {
         {1, 0xFFFFFFFFFFFFFFFFull},  // sum 0 -> taken
@@ -134,7 +135,8 @@ TEST_F(JitParity64Test, Shl64CountZeroLeavesFlagsAndBranchUntouched) {
 
 TEST_F(JitParity64Test, Shl64JzEmitsFusedBranch) {
     // Reached-ness guard: the NzOnly publish must actually arm the fused
-    // Jcc path, not silently fall back to the cond helper.
+    // Jcc path, not silently fall back to the cond helper (stencil tier).
+    vitreo::cpu::jit::test::IrTier0FirstCompile stencil_tier;
     vitreo::diagnostics::perf_window_enable_for_tests();
     vitreo::diagnostics::perf_window_start();
     const u8 code[] = {0x48, 0xC1, 0xE0, 0x03, 0x74, 0x02};
@@ -175,7 +177,7 @@ TEST_F(JitParity64Test, Sub32MemDestJccEmitsFusedBranchNotLazyWalk) {
 }
 
 TEST_F(JitParity64Test, CmpThenSetccReadsFlagsAfterFusion) {
-    // CMP RAX,RBX ; SETB DL (0F 92 C2) — SETB reads CF from the CMP, so the
+    // CMP RAX,RBX ; SETB DL (0F 92 C2) -- SETB reads CF from the CMP, so the
     // lazy state must still be recorded even though a Jcc could have fused it.
     check_parity({0x48, 0x39, 0xD8, 0x0F, 0x92, 0xC2},
         [](CpuState& c) {
@@ -189,7 +191,7 @@ TEST_F(JitParity64Test, PcmpeqwMemUsesFull64BitAddress) {
     // EMIT_SSE_NEON_RR loads m128 as two guest qwords. A 32-bit ADD for the
     // high half truncates PartitionAlloc pointers (Chrome setup PCMPEQW AV:
     // [0x73a8…80090] → READ 0x80098). SetUp already maps [0x1000,0x11000).
-    constexpr GuestAddr kHigh = 0x140001000ull;
+    constexpr GuestAddr kHigh = 0x10140001000ull;
     constexpr GuestAddr kTrunc = 0x1000ull;
     ASSERT_TRUE(m_memory->map_region(
         kHigh, 0x4000, MemoryProtection::ReadWrite).is_ok());
@@ -204,7 +206,7 @@ TEST_F(JitParity64Test, PcmpeqwMemUsesFull64BitAddress) {
     ASSERT_TRUE(m_memory->write_bytes(kHigh, high_bytes, 16).is_ok());
     ASSERT_TRUE(m_memory->write_bytes(kTrunc, trunc_bytes, 16).is_ok());
 
-    // PCMPEQW XMM0, [RAX] — high qword must come from kHigh+8, not kTrunc+8.
+    // PCMPEQW XMM0, [RAX] -- high qword must come from kHigh+8, not kTrunc+8.
     check_native_parity({0x66, 0x0F, 0x75, 0x00},
         [high_bytes](CpuState& cpu) {
             cpu.gpr.set64(RAX, kHigh);

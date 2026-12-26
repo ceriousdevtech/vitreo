@@ -9,10 +9,10 @@
 
 #include "winapi/user32/messages/message_send_internal.hpp"
 #include "winapi/user32/messages/ansi_char_message.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "windowing/model/diag_flags.hpp"
 #include "ipc/ipc_gate.hpp"
@@ -30,7 +30,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // SendMessage to a window another capsule process owns (Learn: an HWND is
 // valid system-wide and the system marshals system messages). True when
@@ -102,4 +102,4 @@ u32 peer_owner_of(windowing::HWND hwnd) {
     return entry->owner_host_pid;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

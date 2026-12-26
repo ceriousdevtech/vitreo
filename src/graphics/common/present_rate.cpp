@@ -5,6 +5,8 @@
 
 #include "graphics/common/present_rate.hpp"
 
+#include <vitreo/wait_trace.hpp>
+
 #include <atomic>
 #include <ctime>
 #include <unistd.h>
@@ -30,6 +32,9 @@ constexpr usize kBucketCount = (sizeof(kBucketCeilingMs) /
 struct State {
     std::atomic<u64> presents{0};
     std::atomic<u64> drawable_skips{0};
+    std::atomic<u64> display_waits{0};
+    std::atomic<u64> display_wait_ns{0};
+    std::atomic<u64> replaced{0};
     std::atomic<u64> vsync_presents{0};
     std::atomic<u64> first_ns{0};
     std::atomic<u64> last_ns{0};
@@ -43,6 +48,7 @@ struct State {
 // share one.
 constexpr u64 kRecentSlots = 1024;
 constexpr u64 kRecentWindowNs = 1000000000ull;
+std::atomic<PresentApi> g_recent_api{PresentApi::None};
 std::atomic<u64> g_recent_ns[kRecentSlots]{};
 std::atomic<u64> g_recent_count{0};
 std::atomic<u64> g_recent_size{0};  // width << 32 | height
@@ -90,6 +96,35 @@ void note_present(bool vsync) noexcept {
 void note_present_size(u32 width, u32 height) noexcept {
     g_recent_size.store((static_cast<u64>(width) << 32) | height,
                         std::memory_order_relaxed);
+}
+
+void note_present_api(PresentApi api) noexcept {
+    // Vulkan's present reaches this on a thread of Vitreo's; its frame is
+    // marked in vkQueuePresentKHR, on the guest's.
+    if (api != PresentApi::Vulkan) diagnostics::wait_trace::frame();
+    // Every frame of every guest: write only on a change.
+    if (g_recent_api.load(std::memory_order_relaxed) != api) {
+        g_recent_api.store(api, std::memory_order_relaxed);
+    }
+}
+
+PresentApi recent_present_api() noexcept {
+    return g_recent_api.load(std::memory_order_relaxed);
+}
+
+const char* present_api_name(PresentApi api) noexcept {
+    switch (api) {
+        case PresentApi::None: break;
+        case PresentApi::DirectDraw: return "DirectDraw";
+        case PresentApi::Direct3D8: return "DirectX 8";
+        case PresentApi::Direct3D9: return "DirectX 9";
+        case PresentApi::Direct3D10: return "DirectX 10";
+        case PresentApi::Direct3D11: return "DirectX 11";
+        case PresentApi::Direct3D12: return "DirectX 12";
+        case PresentApi::OpenGL: return "OpenGL";
+        case PresentApi::Vulkan: return "Vulkan";
+    }
+    return nullptr;
 }
 
 u64 present_clock_ns() noexcept { return now_ns(); }
@@ -154,11 +189,27 @@ usize recent_frame_intervals_ms(u64 now, u64 window_ns, float* out,
 void reset_present_rate_for_testing() noexcept {
     for (auto& slot : g_recent_ns) slot.store(0, std::memory_order_relaxed);
     g_recent_count.store(0, std::memory_order_relaxed);
+    g_recent_api.store(PresentApi::None, std::memory_order_relaxed);
     g_recent_size.store(0, std::memory_order_relaxed);
 }
 
 void note_drawable_skip() noexcept {
     state().drawable_skips.fetch_add(1, std::memory_order_relaxed);
+}
+
+void note_display_wait(u64 replaced, u64 waited_ns) noexcept {
+    State& s = state();
+    if (replaced != 0) s.replaced.fetch_add(replaced, std::memory_order_relaxed);
+    if (waited_ns == 0) return;
+    s.display_waits.fetch_add(1, std::memory_order_relaxed);
+    s.display_wait_ns.fetch_add(waited_ns, std::memory_order_relaxed);
+}
+
+DisplayWaits display_waits() noexcept {
+    const State& s = state();
+    return {s.display_waits.load(std::memory_order_relaxed),
+            s.display_wait_ns.load(std::memory_order_relaxed),
+            s.replaced.load(std::memory_order_relaxed)};
 }
 
 void present_rate_report(std::FILE* out) noexcept {

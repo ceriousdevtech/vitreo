@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — Jcc-first blocks entered by link or dispatcher
+// JIT execution tests -- Jcc-first blocks entered by link or dispatcher
 
 #include "jit_exec_test_fixture.hpp"
 
@@ -68,8 +68,9 @@ TEST_F(JitExecTest, DispatcherPersistedNzcvThenJccFirstMatchesInterpreter) {
         m_cpu->rip = 0x1000;
         EXPECT_EQ(test::execute_like_dispatcher(*m_jit, cmp_cb, *m_cpu),
                   JitExecResult::Continue);
-        EXPECT_NE(m_cpu->nzcv_kind, 0u)
-            << "link miss must persist kind eax=0x" << std::hex << eax;
+        EXPECT_EQ(m_cpu->nzcv_kind, 0u)
+            << "flags leave a block in the lazy record alone";
+        EXPECT_EQ(m_cpu->flag_op, CpuState::FlagOp::Sub32);
         EXPECT_EQ(m_cpu->rip, 0x1002u);
         EXPECT_EQ(test::execute_like_dispatcher(*m_jit, jcc_cb, *m_cpu),
                   JitExecResult::Continue);
@@ -218,7 +219,7 @@ TEST_F(JitExecTest, LinkedCmpThenJccFirstMatchesInterpreter) {
                   JitExecResult::Continue);
         EXPECT_EQ(m_cpu->rip, reference.rip)
             << "eax=0x" << std::hex << eax << " ebx=0x" << ebx;
-        EXPECT_NE(m_cpu->nzcv_kind, 0u);
+        EXPECT_EQ(m_cpu->nzcv_kind, 0u);
     }
 }
 
@@ -351,7 +352,7 @@ TEST_F(JitExecTest, LinkedTestThenJccFirstMatchesInterpreter) {
 }
 
 TEST_F(JitExecTest, JccFirstViaDispatcherUsesHelper) {
-    // execute() clobbers NZCV and the epilogue clears nzcv_kind. A
+    // Host NZCV means nothing at a block's entry. A
     // Jcc-first block entered from C++ must still match via FlagOp.
     const u8 cmp_code[] = {0x39, 0xD8};  // cmp eax, ebx
     ASSERT_TRUE(m_memory->write_bytes(0x1000, cmp_code, sizeof(cmp_code)));

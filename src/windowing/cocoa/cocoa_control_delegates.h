@@ -4,8 +4,8 @@
 /// @brief The delegate and data-source classes standard controls are wired to.
 ///
 /// Private to the Cocoa adapter. Each is the object AppKit calls back into when
-/// something happens to a control, and each carries the Win32 identity —
-/// parent HWND, control HWND, control ID — needed to turn that callback into
+/// something happens to a control, and each carries the Win32 identity --
+/// parent HWND, control HWND, control ID -- needed to turn that callback into
 /// the WM_COMMAND or WM_NOTIFY the guest is waiting for. That pairing is the
 /// whole reason they exist: AppKit reports to an object, Win32 reports to a
 /// window, and something has to hold both.
@@ -14,7 +14,7 @@
 /// cocoa_control_handlers.mm or cocoa_folder_picker.mm (both split out of
 /// cocoa_bridge.mm); this header exists so cocoa_control_classes.mm and
 /// cocoa_control_props.mm, which construct these objects, can see their shape.
-/// An ObjC class has external linkage either way — it is the declaration that
+/// An ObjC class has external linkage either way -- it is the declaration that
 /// does not cross a translation unit, not the class.
 
 #import <Cocoa/Cocoa.h>
@@ -24,7 +24,7 @@
 #include <vector>
 
 // =============================================================================
-// VtrEditHandler — posts WM_COMMAND(EN_CHANGE) when an EDIT's text changes
+// VtrEditHandler -- posts WM_COMMAND(EN_CHANGE) when an EDIT's text changes
 // =============================================================================
 // Win32 apps track edit-field values via EN_CHANGE notifications as the user
 // types, not by reading the control on OK. Without this, the typed text never
@@ -37,7 +37,7 @@
 @end
 
 // =============================================================================
-// VtrRichEditScrollHandler — posts WM_COMMAND(EN_VSCROLL) when the user scrolls
+// VtrRichEditScrollHandler -- posts WM_COMMAND(EN_VSCROLL) when the user scrolls
 // =============================================================================
 // Installer EULA dialogs enable Agree after GetScrollInfo shows the caret at the
 // document end; they typically re-check on EN_VSCROLL / WM_VSCROLL.
@@ -70,7 +70,7 @@
 @end
 
 // =============================================================================
-// VtrListBoxController — NSTableView data source/delegate for Win32 LISTBOX.
+// VtrListBoxController -- NSTableView data source/delegate for Win32 LISTBOX.
 // Reads item text from the bridge's backing store and posts LBN_SELCHANGE /
 // LBN_DBLCLK as WM_COMMAND on selection (so e.g. Saved Sessions can be loaded).
 // =============================================================================

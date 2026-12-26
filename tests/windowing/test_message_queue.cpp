@@ -354,6 +354,7 @@ TEST_F(MessageQueueTest, ShutdownReleasesNativeSendToStoppedGuest) {
                 waiting.set_value();
             }
             std::this_thread::yield();
+            return true;
         });
     });
     waiting.get_future().wait();
@@ -476,13 +477,54 @@ TEST_F(MessageQueueTest, TargetThreadIdWinsOverCurrentHwndOwner) {
     EXPECT_FALSE(queue.peek_for_thread(out, 2, hwnd_mgr, 0, 0, 0, 0));
 }
 
-TEST_F(MessageQueueTest, PostInvokesHostWake) {
+TEST_F(MessageQueueTest, PostInvokesHostWakeOnlyForAHostParkedOwner) {
     std::atomic<int> wakes{0};
     queue.set_host_wake([&] { wakes.fetch_add(1, std::memory_order_relaxed); });
     MSG msg{};
     msg.message = 0x0401;
     ASSERT_TRUE(queue.post(msg));
+    EXPECT_EQ(wakes.load(std::memory_order_relaxed), 0);
+    {
+        const MessageQueue::HostParkScope park(queue, queue.primary_thread_id());
+        ASSERT_TRUE(queue.post(msg));
+        EXPECT_EQ(wakes.load(std::memory_order_relaxed), 1);
+    }
+    ASSERT_TRUE(queue.post(msg));
     EXPECT_EQ(wakes.load(std::memory_order_relaxed), 1);
+}
+
+// The host wake follows the HostParkScope: a secondary thread parked in the
+// host run loop is woken by each wake of its own, and by all-thread wakes;
+// wakes of other threads, the primary included, do not fire it.
+TEST_F(MessageQueueTest, HostWakeFollowsTheHostParkedThread) {
+    queue.set_primary_thread_id(101);
+    unsigned wakes = 0;
+    queue.set_host_wake([&] { ++wakes; });
+    const MessageQueue::HostParkScope park(queue, 102);
+    EXPECT_TRUE(queue.host_parked(102));
+    EXPECT_FALSE(queue.host_parked(101));
+    MSG msg{};
+    msg.message = 0x0401;
+    msg.target_thread_id = 101;
+    ASSERT_TRUE(queue.post(msg));
+    EXPECT_EQ(wakes, 0u);
+    msg.target_thread_id = 102;
+    ASSERT_TRUE(queue.post(msg));
+    EXPECT_EQ(wakes, 1u);
+    queue.notify_thread(102, QS::PAINT);
+    EXPECT_EQ(wakes, 2u);
+    queue.notify_thread(101, QS::TIMER);
+    EXPECT_EQ(wakes, 2u);
+    queue.notify_all_threads();
+    EXPECT_EQ(wakes, 3u);
+    {
+        // A nested wait of the same thread keeps it registered until the
+        // outer one ends.
+        const MessageQueue::HostParkScope nested(queue, 102);
+    }
+    EXPECT_TRUE(queue.host_parked(102));
+    const MessageQueue::HostParkScope inactive(queue, 101, /*active=*/false);
+    EXPECT_FALSE(queue.host_parked(101));
 }
 
 // SendMessageTimeout (Learn, nf-winuser-sendmessagetimeoutw): a receiver
@@ -561,20 +603,8 @@ TEST_F(MessageQueueTest, ThreadIsHungOnlyAfterAPendingSendAges) {
     queue.dispatch_sent_messages(9);
 }
 
-TEST_F(MessageQueueTest, ConfiguredPrimaryIdentityControlsHostWakeAndDefaultQuit) {
+TEST_F(MessageQueueTest, ConfiguredPrimaryIdentityControlsDefaultQuit) {
     queue.set_primary_thread_id(101);
-    unsigned wakes = 0;
-    queue.set_host_wake([&] { ++wakes; });
-    MSG primary{};
-    primary.message = WM::PAINT;
-    primary.target_thread_id = 101;
-    queue.post(primary);
-    EXPECT_EQ(wakes, 1u);
-    MSG worker = primary;
-    worker.target_thread_id = 102;
-    queue.post(worker);
-    EXPECT_EQ(wakes, 1u);
-    queue.clear();
     queue.post_quit(7);
     EXPECT_TRUE(queue.quit_posted());
     MSG quit{};

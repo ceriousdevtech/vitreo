@@ -2,8 +2,9 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 
 #include "runtime/diagnostics/host_resource_probe.hpp"
+#include "runtime/diagnostics/runtime_diagnostics_switches.hpp"
 
-#include "runtime/diagnostics/hang_dump.hpp"
+#include <vitreo/diagnostics/hang_dump_sections.hpp>
 
 #include <atomic>
 #include <cstdint>
@@ -296,7 +297,7 @@ void dump_section(std::FILE* out) {
 
 /// Physical footprint is the ledger macOS itself uses for memory pressure and
 /// for Activity Monitor's "Memory" column. Unlike resident_size it counts a
-/// physical page once even when the task maps it twice, so it is the honest
+/// physical page once even when the task maps it twice, so it is the right
 /// measure for a copy-on-write snapshot.
 void dump_task_footprint(std::FILE* out) {
     task_vm_info_data_t info;
@@ -328,9 +329,9 @@ void install_host_resource_probe() {
     static std::atomic<bool> installed{false};
     if (installed.exchange(true)) return;
 
-    const char* gate = std::getenv("VITREO_LARGE_ALLOC_PROBE");
-    if (gate != nullptr && gate[0] == '1') {
-        if (const char* bytes = std::getenv("VITREO_LARGE_ALLOC_BYTES")) {
+    if (switches::runtime_diagnostics::large_alloc_probe.read_now()) {
+        if (const char* bytes =
+                switches::runtime_diagnostics::large_alloc_bytes.read_now()) {
             const long long parsed = std::atoll(bytes);
             if (parsed > 0) {
                 g_threshold.store(static_cast<std::size_t>(parsed),

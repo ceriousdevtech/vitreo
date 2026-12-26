@@ -38,7 +38,7 @@ struct FFVertexElement {
     u32 stream{0};
 };
 
-/// D3DFVF_TEXCOORDSIZE* — two bits per set starting at bit 16.
+/// D3DFVF_TEXCOORDSIZE* -- two bits per set starting at bit 16.
 [[nodiscard]] u32 ff_fvf_texcoord_components(u32 fvf, u32 index);
 
 /// Enumerate an FVF's elements in memory order. On failure, @p rejection names

@@ -3,8 +3,9 @@
 ///        lease release/renew entry points.
 
 #include "iphlpapi_internal.hpp"
+#include "vitreo/case_fold.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline iphlpapi {
 
 namespace {
 
@@ -200,6 +201,51 @@ void IphlpapiManager::impl_GetNetworkParams(Marshaler& m) {
     m.set_return(NO_ERROR);
 }
 
+void IphlpapiManager::impl_GetPerAdapterInfo(Marshaler& m) {
+    // DWORD GetPerAdapterInfo(ULONG IfIndex, PIP_PER_ADAPTER_INFO, PULONG pOutBufLen)
+    // iphlp_legacy_probe per_*: AutoconfigEnabled, AutoconfigActive,
+    // CurrentDnsServer (NULL), DnsServerList; the servers in the order of
+    // GetNetworkParams, and the first line only for the loopback interface.
+    const GuestAddr info = m.arg_ptr(1), size_ptr = m.arg_ptr(2);
+    const auto have = read_size(m, size_ptr);
+    if (!have) { m.set_return(ERROR_INVALID_PARAMETER); return; }
+    const auto snapshot = iphlp::snapshot_host_interfaces(iphlp::SnapshotDetail::Full);
+    if (!snapshot.ok) { m.set_return(ERROR_NOT_ENOUGH_MEMORY_CODE); return; }
+    const iphlp::HostInterface* const iface = snapshot.by_index(m.arg32(0));
+    if (iface == nullptr) { m.set_return(ERROR_NO_DATA); return; }
+
+    const AdapterAbi& L = adapter_abi(m);
+    GuestBlob blob(m.cpu_is_64bit());
+    const usize list = m.cpu_is_64bit() ? 16 : 12;
+    const usize base = blob.reserve(list + L.IP_ADDR_STRING_size, 8);
+    blob.put<u32>(base, 1);
+    const bool automatic = std::ranges::any_of(iface->unicast, [](const auto& unicast) {
+        return unicast.address.is_v4() && unicast.address.bytes[0] == 169 && unicast.address.bytes[1] == 254;
+    });
+    blob.put<u32>(base + 4, automatic ? 1 : 0);
+    usize at = base + list;
+    bool first = true;
+    for (const auto& server : iface->dns_servers) {
+        if (!server.is_v4()) continue;
+        if (!first) {
+            const usize next = blob.reserve(L.IP_ADDR_STRING_size, 8);
+            blob.pointer(at, next);
+            at = next;
+        }
+        first = false;
+        put_addr_string(blob, L, at, server.to_dotted(), "255.255.255.255");
+    }
+    const u32 need = static_cast<u32>(blob.size());
+    if (info == 0 || *have < need) {
+        (void)m.write_u32(size_ptr, need);
+        m.set_return(ERROR_BUFFER_OVERFLOW);
+        return;
+    }
+    const auto image = blob.finish(info);
+    m.set_return(m.memory().write_bytes(info, image.data(), image.size()).is_ok()
+                     ? NO_ERROR : ERROR_INVALID_PARAMETER);
+}
+
 void IphlpapiManager::impl_GetInterfaceInfo(Marshaler& m) {
     // DWORD GetInterfaceInfo(PIP_INTERFACE_INFO pIfTable, PULONG dwOutBufLen)
     // https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getinterfaceinfo
@@ -255,11 +301,7 @@ void IphlpapiManager::release_or_renew(Marshaler& m, const char* api) {
     if (map == 0) { m.set_return(ERROR_INVALID_PARAMETER); return; }
     const std::string name = read_guest_wide(m, map + L.IP_ADAPTER_INDEX_MAP_Name, kMAX_ADAPTER_NAME);
     if (name.empty()) { m.set_return(ERROR_INVALID_PARAMETER); return; }
-    auto upper = [](std::string s) {
-        for (auto& c : s) if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 32);
-        return s;
-    };
-    const std::string text = upper(name);
+    const std::string text = ascii_to_upper(name);
     const bool shaped = text.size() == kTcpipDevicePrefix.size() + 38 &&
                         text.compare(0, kTcpipDevicePrefix.size(), kTcpipDevicePrefix) == 0 &&
                         text[kTcpipDevicePrefix.size()] == '{' && text.back() == '}';
@@ -268,7 +310,7 @@ void IphlpapiManager::release_or_renew(Marshaler& m, const char* api) {
     const auto snapshot = iphlp::snapshot_host_interfaces(iphlp::SnapshotDetail::Full);
     const iphlp::HostInterface* target = nullptr;
     for (const auto& iface : snapshot.interfaces)
-        if (upper(std::string(kTcpipDevicePrefix) + iphlp::format_guid_braced(iface.guid)) == text && iface.ipv4_enabled &&
+        if (ascii_to_upper(std::string(kTcpipDevicePrefix) + iphlp::format_guid_braced(iface.guid)) == text && iface.ipv4_enabled &&
             !iface.loopback)
             target = &iface;
     if (!target) { m.set_return(ERROR_INVALID_PARAMETER); return; }
@@ -287,4 +329,4 @@ void IphlpapiManager::release_or_renew(Marshaler& m, const char* api) {
 void IphlpapiManager::impl_IpReleaseAddress(Marshaler& m) { release_or_renew(m, "IpReleaseAddress"); }
 void IphlpapiManager::impl_IpRenewAddress(Marshaler& m) { release_or_renew(m, "IpRenewAddress"); }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::iphlpapi

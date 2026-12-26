@@ -57,7 +57,7 @@ inline constexpr u64 kX64HighArenaMinWindow = u64{1} << 39;
 /// a later call has no effect on the frozen anchor.
 ///
 /// This moves where Vitreo loads relocatable DLLs and its own synthetic
-/// modules. It does NOT change the guest-visible user ceiling
+/// modules. It does not change the guest-visible user ceiling
 /// (lpMaximumApplicationAddress stays 0x7FFF'FFFEFFFF): Windows assigns no
 /// contract to where a relocated DLL loads.
 void set_x64_high_arena_window(u64 window_bytes) noexcept;

@@ -66,8 +66,8 @@ inline const bool g_win_diag =
 inline const bool g_gdi_diag =
     (std::getenv("VITREO_GDI_DIAG") != nullptr);
 
-/// Format one trace line — process id, guest thread id, and the caller's
-/// message — and emit it with a single write.
+/// Format one trace line -- process id, guest thread id, and the caller's
+/// message -- and emit it with a single write.
 ///
 /// A guest process tree (a Chromium browser plus its GPU, utility, renderer,
 /// and crash-handler children) is several host processes sharing one stderr,
@@ -211,6 +211,26 @@ template<typename T>
     static_assert(std::is_integral_v<T>, "align_down requires integral type");
     return value & ~(alignment - 1);
 }
+
+/// Round a value up to the next multiple of @p multiple, which may be any
+/// non-zero value (align_up needs a power of two). Divide-based.
+template<typename T>
+[[nodiscard]] constexpr T round_up_to_multiple(T value, T multiple) noexcept {
+    static_assert(std::is_integral_v<T>, "round_up_to_multiple requires integral type");
+    return (value + multiple - 1) / multiple * multiple;
+}
+
+static_assert(align_up<unsigned>(0, 16) == 0);
+static_assert(align_up<unsigned>(1, 16) == 16);
+static_assert(align_up<unsigned>(16, 16) == 16);
+static_assert(align_up<unsigned long long>(0x10001, 0x10000) == 0x20000);
+static_assert(align_down<unsigned>(31, 16) == 16);
+static_assert(round_up_to_multiple<unsigned>(0, 12) == 0);
+static_assert(round_up_to_multiple<unsigned>(1, 12) == 12);
+static_assert(round_up_to_multiple<unsigned>(12, 12) == 12);
+static_assert(round_up_to_multiple<unsigned>(13, 12) == 24);
+static_assert(round_up_to_multiple<unsigned long long>(65537, 65536) == 131072);
+static_assert(round_up_to_multiple<unsigned>(17, 16) == align_up<unsigned>(17, 16));
 
 /// Check if a value is aligned to the specified alignment
 template<typename T>

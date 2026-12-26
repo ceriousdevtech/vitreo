@@ -1,10 +1,11 @@
 #include "msimg32.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/core/export_table.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include <cstdio>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msimg32 {
 
 void Msimg32Manager::impl_TransparentBlt(Marshaler& m) {
     // BOOL TransparentBlt(hdcDest, xDest, yDest, wDest, hDest,
@@ -50,30 +51,23 @@ void Msimg32Manager::impl_GradientFill(Marshaler& m) {
     m.set_return(result == 0 ? 1u : 0u);
 }
 
+namespace {
+
+// Every msimg32 export, in registration order (thunk addresses follow it).
+constexpr ExportRow<Msimg32Manager> kMsimg32Exports[] = {
+    row<Msimg32Manager, &Msimg32Manager::impl_TransparentBlt>("TransparentBlt", 0, 44),
+    row<Msimg32Manager, &Msimg32Manager::impl_AlphaBlend>("AlphaBlend", 0, 44),
+    // GradientFill(hdc, pVertex, nVertex, pMesh, nMesh, ulMode) -> BOOL
+    row<Msimg32Manager, &Msimg32Manager::impl_GradientFill>("GradientFill", 0, 24),
+};
+
+}  // namespace
+
 DllExports create_msimg32_thunks(Msimg32Manager& mgr) {
     DllExports exports;
     exports.entries.reserve(2);
-
-    exports.entries.push_back(ExportEntry{
-        "TransparentBlt", 0,
-        [&mgr](Marshaler& m) { mgr.impl_TransparentBlt(m); },
-        44
-    });
-
-    exports.entries.push_back(ExportEntry{
-        "AlphaBlend", 0,
-        [&mgr](Marshaler& m) { mgr.impl_AlphaBlend(m); },
-        44
-    });
-
-    // GradientFill(hdc, pVertex, nVertex, pMesh, nMesh, ulMode) -> BOOL
-    exports.entries.push_back(ExportEntry{
-        "GradientFill", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GradientFill(m); },
-        24
-    });
-
+    append_rows(exports, kMsimg32Exports, mgr);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msimg32

@@ -56,7 +56,7 @@ struct PEInspection: Equatable {
 /// Read-only Windows PE header inspection.
 ///
 /// Reads only the handful of bytes needed to answer "is this an x86 or x64
-/// Windows executable?" — a multi-gigabyte installer costs the same as a
+/// Windows executable?" -- a multi-gigabyte installer costs the same as a
 /// 4 KB stub.
 enum PEInspector {
     private static let machineI386: UInt16 = 0x014C
@@ -113,6 +113,110 @@ enum PEInspector {
         case .success(let architecture): return architecture
         case .failure: return .unknown
         }
+    }
+
+    /// The CLR version a managed image was built for (for example
+    /// `v2.0.50727`), or nil when the file is not a .NET image.
+    ///
+    /// Layouts: the PE optional header's data directory 14 (the CLI header,
+    /// `IMAGE_DIRECTORY_ENTRY_COM_DESCRIPTOR`) points at the `IMAGE_COR20_HEADER`
+    /// (ECMA-335 II.25.3.3), whose MetaData directory points at the metadata
+    /// root (ECMA-335 II.24.2.1): signature `BSJB`, then the version string's
+    /// length at offset 12 and the NUL-padded UTF-8 string at offset 16.
+    static func clrMetadataVersion(at url: URL) -> String? {
+        clrImage(at: url)?.metadataVersion
+    }
+
+    /// What a managed image's headers say about how it runs.
+    struct CLRImage: Equatable {
+        /// The metadata root's version string, e.g. `v2.0.50727`.
+        let metadataVersion: String
+        /// `IMAGE_COR20_HEADER.Flags` (COMIMAGE_FLAGS_*).
+        let flags: UInt32
+        /// Optional-header magic 0x20B rather than 0x10B.
+        let isPE32Plus: Bool
+    }
+
+    /// The CLI header facts of a managed image, or nil when the file is not
+    /// a .NET image. Layouts as described for `clrMetadataVersion`; Flags is
+    /// at offset 16 of the `IMAGE_COR20_HEADER`.
+    static func clrImage(at url: URL) -> CLRImage? {
+        guard let handle = FileHandle(forReadingAtPath: canonicalize(url).path) else {
+            return nil
+        }
+        defer { try? handle.close() }
+
+        func read(_ offset: UInt64, _ count: Int) -> Data? {
+            guard (try? handle.seek(toOffset: offset)) != nil,
+                  let data = try? handle.read(upToCount: count),
+                  data.count == count else { return nil }
+            return data
+        }
+
+        guard let dos = read(0, 0x40), dos[0] == 0x4D, dos[1] == 0x5A else {
+            return nil
+        }
+        let pe = UInt64(dos.loadLE32(at: 0x3C))
+        // Signature (4) + IMAGE_FILE_HEADER (20).
+        guard let coff = read(pe, 24),
+              coff.loadLE32(at: 0) == 0x0000_4550 else { return nil }
+        let sectionCount = Int(coff.loadLE16(at: 6))
+        let optionalSize = Int(coff.loadLE16(at: 20))
+        let optionalOffset = pe + 24
+        guard optionalSize >= 2,
+              let optional = read(optionalOffset, optionalSize) else { return nil }
+
+        // PE32 (0x10B) keeps NumberOfRvaAndSizes at 92 and the directories at
+        // 96; PE32+ (0x20B) at 108 and 112.
+        let directories: Int
+        let isPE32Plus: Bool
+        switch optional.loadLE16(at: 0) {
+        case 0x10B: directories = 96; isPE32Plus = false
+        case 0x20B: directories = 112; isPE32Plus = true
+        default: return nil
+        }
+        let comDescriptor = 14
+        guard optionalSize >= directories + (comDescriptor + 1) * 8,
+              optional.loadLE32(at: directories - 4) > UInt32(comDescriptor)
+        else { return nil }
+        let corRVA = optional.loadLE32(at: directories + comDescriptor * 8)
+        guard corRVA != 0, sectionCount > 0, sectionCount <= 96,
+              let sections = read(
+                optionalOffset + UInt64(optionalSize), sectionCount * 40)
+        else { return nil }
+
+        func fileOffset(_ rva: UInt32) -> UInt64? {
+            for index in 0..<sectionCount {
+                let base = index * 40
+                let virtualSize = sections.loadLE32(at: base + 8)
+                let virtualAddress = sections.loadLE32(at: base + 12)
+                let rawSize = sections.loadLE32(at: base + 16)
+                let rawPointer = sections.loadLE32(at: base + 20)
+                let span = max(virtualSize, rawSize)
+                guard rva >= virtualAddress,
+                      UInt64(rva) < UInt64(virtualAddress) + UInt64(span),
+                      rva - virtualAddress < rawSize else { continue }
+                return UInt64(rawPointer) + UInt64(rva - virtualAddress)
+            }
+            return nil
+        }
+
+        // IMAGE_COR20_HEADER: cb, runtime versions, then MetaData at offset 8.
+        guard let corOffset = fileOffset(corRVA),
+              let cor = read(corOffset, 20),
+              let rootOffset = fileOffset(cor.loadLE32(at: 8)),
+              let root = read(rootOffset, 16),
+              root.loadLE32(at: 0) == 0x424A_5342 else { return nil }
+        let length = Int(root.loadLE32(at: 12))
+        guard length > 0, length <= 255,
+              let raw = read(rootOffset + 16, length) else { return nil }
+        let bytes = raw.prefix { $0 != 0 }
+        guard !bytes.isEmpty,
+              let version = String(data: Data(bytes), encoding: .utf8)
+        else { return nil }
+        return CLRImage(
+            metadataVersion: version, flags: cor.loadLE32(at: 16),
+            isPE32Plus: isPE32Plus)
     }
 
     static func canonicalize(_ url: URL) -> URL {

@@ -14,7 +14,7 @@ TEST_F(JitParityTest, LoopRel8FallsThroughWhenCountBecomesZero) {
 }
 
 TEST_F(JitParityTest, LoopRel8AddressSizeUsesCx) {
-    // 67 E2 02 — AddressSize override: decrement CX only.
+    // 67 E2 02 -- AddressSize override: decrement CX only.
     // ECX=0x00010001 → CX=1 → after LOOP CX=0, ECX=0x00010000.
     check_parity({0x67, 0xE2, 0x02},
         [](CpuState& cpu) { cpu.gpr.set32(ECX, 0x00010001u); },
@@ -28,7 +28,7 @@ TEST_F(JitParityTest, JecxzFallsThroughWhenEcxNonzero) {
 }
 
 TEST_F(JitParityTest, JcxzAddressSizeUsesCx) {
-    // 67 E3 02 — JCXZ: CX==0 but upper ECX bits set → taken? No: CX from
+    // 67 E3 02 -- JCXZ: CX==0 but upper ECX bits set → taken? No: CX from
     // ECX=0x00010000 is 0 → branch taken. Use CX!=0 so fall-through for
     // check_parity (expects Continue).
     check_parity({0x67, 0xE3, 0x02},
@@ -136,7 +136,7 @@ TEST_F(JitParityTest, JecxzTakenWhenEcxZero) {
 }
 
 TEST_F(JitParityTest, JcxzTakenWhenCxZeroHighEcxNonzero) {
-    // 67 E3 04 — CX==0 from ECX=0x00020000 → taken; ECX unchanged.
+    // 67 E3 04 -- CX==0 from ECX=0x00020000 → taken; ECX unchanged.
     expect_loop_jcxz_matches(*m_memory, {0x67, 0xE3, 0x04},
         [](CpuState& c) { c.gpr.set32(ECX, 0x00020000u); });
 }
@@ -371,14 +371,14 @@ TEST_F(JitParityTest, RepPrefixedRetIsAPlainNearReturn) {
 }
 
 // ===========================================================================
-// Indirect CALL through an absolute address — the IAT call form MSVC emits
+// Indirect CALL through an absolute address -- the IAT call form MSVC emits
 // for every imported function (`call dword ptr [__imp__Fn]`, FF /2 mod=00
 // rm=101, 6 bytes). The return address pushed must be instruction_start + 6;
 // pushing +7 resumes one byte into the next instruction.
 // ===========================================================================
 
 TEST_F(JitParityTest, CallIndirectAbsoluteReturnAddressIsInstructionEnd) {
-    // check_parity() is for straight-line code — a CALL ends the block, so
+    // check_parity() is for straight-line code -- a CALL ends the block, so
     // assert the emitted behaviour directly instead.
     u8 code[] = { 0xFF, 0x15, 0x00, 0x20, 0x00, 0x00 };
     ASSERT_TRUE(m_memory->write_bytes(0x1000, code, sizeof(code)));

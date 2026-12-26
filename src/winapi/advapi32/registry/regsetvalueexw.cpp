@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file registry.cpp
-/// @brief advapi32 registry API thunks implementation (WIN32-060)
+/// @file regsetvalueexw.cpp
+/// @brief RegSetValueExW: store a typed value under a registry key.
+///
+/// Converts the caller's raw bytes to the capsule registry value for the given
+/// REG_* type and writes it.
 
 #include "winapi/advapi32/registry/registry.hpp"
 #include "winapi/advapi32/registry/registry_internal.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -17,12 +20,7 @@
 #include <string>
 #include <variant>
 
-/// @file regsetvalueexw.cpp
-/// @brief RegSetValueExW
-///
-/// Closed cut from registry.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
 
 // =============================================================================
 // RegSetValueExW
@@ -117,9 +115,9 @@ u32 RegistryThunks::reg_set_value_ex_w(u64 hkey, const std::wstring& value_name,
     // Windows stores exactly the caller's bytes and returns them unchanged
     // (Learn: RegSetValueExW, "Registry Value Types"). A typed form is kept
     // only when it reproduces those bytes. A missing string terminator must
-    // remain missing when queried. Everything else —
+    // remain missing when queried. Everything else --
     // REG_NONE with data, BIG_ENDIAN/LINK/resource lists, other codes, a
-    // DWORD/QWORD of the wrong size, a malformed MULTI_SZ — was previously
+    // DWORD/QWORD of the wrong size, a malformed MULTI_SZ -- was previously
     // stored as an empty REG_NONE; it is now kept byte-exact.
     if (val.type != capsule::RegType::Raw && data_size != 0) {
         const u32 need = serialise_value(val, nullptr, 0);
@@ -151,4 +149,4 @@ u32 RegistryThunks::reg_set_value_ex_w(u64 hkey, const std::wstring& value_name,
     return res.is_ok() ? ERROR_SUCCESS : ERROR_FILE_NOT_FOUND;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::advapi32

@@ -8,12 +8,9 @@
 #include <functional>
 #include <string>
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
-class ModuleManager;
-class Kernel32ExtManager;
+namespace vitreo::winapi::inline psapi {
 
 class PsapiManager {
 public:
@@ -40,12 +37,4 @@ private:
 /// bind to @p k32's single implementation (kernel32/module/psapi_k32.cpp).
 DllExports create_psapi_thunks(PsapiManager& mgr, Kernel32ExtManager& k32);
 
-/// GetModuleInformation / K32GetModuleInformation (one implementation):
-/// MODULEINFO {lpBaseOfDll, SizeOfImage, EntryPoint} from the loaded module's
-/// PE header -- 12 bytes on x86, 24 on x64 (pointer, DWORD + padding, pointer).
-[[nodiscard]] u32 psapi_get_module_information(Marshaler& m,
-                                               const ModuleManager* modules,
-                                               u32 h_process, GuestAddr h_module,
-                                               GuestAddr output, u32 cb);
-
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::psapi

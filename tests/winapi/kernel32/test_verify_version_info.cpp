@@ -18,7 +18,7 @@
 #include <vitreo/common.hpp>
 #include <winapi/kernel32/kernel32_ext.hpp>
 #include <winapi/kernel32/system/sysinfo.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/system/ntdll/ntdll_ext.hpp>
 #include <winapi/system/ntdll/ntdll_registration_parts.hpp>
 #include <winapi/core/marshaler.hpp>
@@ -73,7 +73,7 @@ protected:
         sysinfo.set_windows_10_compatible(manifested);
         k32->set_sysinfo_manager(&sysinfo);
         u16 ordinal = 1;
-        append_rtl_unwind_version_exports(ntdll, ntdll_exports, ordinal);
+        append_rtl_unwind_version_exports(ntdll, ntdll_exports, ordinal, is64);
         ordinal = 1;
         append_loader_function_table_exports(ntdll, ntdll_exports, ordinal);
         sysinfo_exports = create_sysinfo_thunks(sysinfo);
@@ -522,12 +522,20 @@ TEST(VerSetConditionMaskNtdll, MatchesKernel32Encoding) {
     GuestMemory memory;
     ASSERT_TRUE(memory.map_region(0x10000, 0x80000, MemoryProtection::ReadWrite).is_ok());
     NtdllExtManager ntdll;
-    DllExports exports;
+    // Each guest bitness registers its own export rows.
+    DllExports exports64, exports32;
     u16 ordinal = 1;
-    append_rtl_unwind_version_exports(ntdll, exports, ordinal);
-    auto it = std::find_if(exports.entries.begin(), exports.entries.end(),
-                           [](const ExportEntry& e) { return e.name == "VerSetConditionMask"; });
-    ASSERT_NE(it, exports.entries.end());
+    append_rtl_unwind_version_exports(ntdll, exports64, ordinal, true);
+    ordinal = 1;
+    append_rtl_unwind_version_exports(ntdll, exports32, ordinal, false);
+    const auto find = [](const DllExports& exports) {
+        return std::find_if(exports.entries.begin(), exports.entries.end(),
+                            [](const ExportEntry& e) { return e.name == "VerSetConditionMask"; });
+    };
+    const auto it = find(exports64);
+    ASSERT_NE(it, exports64.entries.end());
+    const auto it32 = find(exports32);
+    ASSERT_NE(it32, exports32.entries.end());
     // x64: VSCM bit 22 EQ = 0x8000000000000004 (shift 66 wraps to 2).
     cpu::CpuState cpu64;
     cpu64.init_long_mode();
@@ -550,11 +558,11 @@ TEST(VerSetConditionMaskNtdll, MatchesKernel32Encoding) {
     (void)memory.write_u32(kStack + 16, VER_EQUAL);
     Marshaler m32(memory);
     m32.attach_cpu(cpu32);
-    it->handler(m32);
+    it32->handler(m32);
     EXPECT_EQ(static_cast<u32>(cpu32.gpr.rax), 0x123cu);
     EXPECT_EQ(static_cast<u32>(cpu32.gpr.rdx), 0x80000000u);
     (void)memory.write_u32(kStack + 12, 1u << 22);
-    it->handler(m32);
+    it32->handler(m32);
     EXPECT_EQ(static_cast<u32>(cpu32.gpr.rax), 0x1234u);
     EXPECT_EQ(static_cast<u32>(cpu32.gpr.rdx), 0x80000000u);
 }

@@ -1,4 +1,5 @@
 #include "windowing/contracts/wave_output.hpp"
+#include "platform/audio_activity.hpp"
 
 #include <AudioToolbox/AudioToolbox.h>
 
@@ -52,6 +53,7 @@ public:
         native_format.mBitsPerChannel = format.bits_per_sample;
 
         AudioQueueRef queue = nullptr;
+        platform::note_audio_output_opened();
         OSStatus status = AudioQueueNewOutput(
             &native_format, audio_queue_callback, this,
             nullptr, nullptr, 0, &queue);

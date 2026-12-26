@@ -11,16 +11,16 @@
 #include <winapi/msvcrt/runtime/crt_init.hpp>
 #include <winapi/msvcrt/system/crt_environment.hpp>
 #include <winapi/kernel32/environment/environment.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <winapi/kernel32/process/process.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/locale/codepage_convert.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/nls/codepage_convert.hpp>
 
 namespace {
 /// create_crt_init_thunks gained a CrtEnvironmentManager parameter. The
 /// exports it returns capture these by reference, so they must outlive the
-/// exports — hence one bundle held by value in each test rather than
+/// exports -- hence one bundle held by value in each test rather than
 /// temporaries.
 struct CrtEnvFixture {
     explicit CrtEnvFixture(vitreo::GuestMemory& memory)
@@ -416,7 +416,7 @@ TEST_F(CrtInitTest, GetNarrowWinmainCommandLineReturnsMappedString) {
 // maps to `_setjmp` (or `_setjmpex`), and MSVC's compiler intrinsics call
 // vcruntime's `__intrinsic_setjmp` / `__intrinsic_setjmpex`. Every one must be
 // implemented, because the failure mode of *not* implementing one is not a
-// missing feature — the missing-export stub returns 0xFFFFFFFF, and a non-zero
+// missing feature -- the missing-export stub returns 0xFFFFFFFF, and a non-zero
 // setjmp return means "arrived here via longjmp", so the caller takes its
 // error path on the first pass. libpng is built exactly that way.
 TEST_F(CrtInitTest, EverySetjmpSpellingSavesTheJumpBuffer) {

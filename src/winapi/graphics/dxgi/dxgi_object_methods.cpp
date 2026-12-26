@@ -30,7 +30,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dxgi {
 
 void DxgiManager::impl_QueryInterface(Marshaler& m) {
     const GuestAddr self = m.arg_ptr(0);
@@ -161,12 +161,12 @@ void DxgiManager::impl_SetPrivateDataInterface(Marshaler& m) {
     if (!m_guest_call) {
         // Retaining the pointer without the AddRef would leave this object
         // holding a reference it never took, and reading freed guest memory
-        // later. Refusing is the honest answer when the host has not wired the
+        // later. Refusing is the correct answer when the host has not wired the
         // call.
         m.set_return(dxgi::E_NOTIMPL);
         return;
     }
-    // AddRef the new interface BEFORE dropping the old one: they may be the same
+    // AddRef the new interface before dropping the old one: they may be the same
     // pointer, and releasing first could destroy the object being installed.
     if (interface_ptr != 0 &&
         guest_reference(interface_ptr, COM_SLOT_ADD_REF) == 0) {
@@ -245,7 +245,7 @@ void DxgiManager::impl_GetPrivateData(Marshaler& m) {
     const auto value = object->second.private_data.find(name);
     if (value == object->second.private_data.end()) {
         (void)m.write_u32(size_address, 0);
-        m.set_return(dxgi::ERROR_NOT_FOUND);
+        m.set_return(dxgi::DXGI_ERROR_NOT_FOUND);
         return;
     }
     const auto capacity = m_memory.read_u32(size_address);
@@ -256,7 +256,7 @@ void DxgiManager::impl_GetPrivateData(Marshaler& m) {
         return;
     }
     if (capacity.is_err() || capacity.value() < required) {
-        m.set_return(dxgi::ERROR_MORE_DATA);
+        m.set_return(dxgi::DXGI_ERROR_MORE_DATA);
         return;
     }
     if (required != 0 &&
@@ -297,4 +297,4 @@ void DxgiManager::impl_GetParent(Marshaler& m) {
     m.set_return(dxgi::S_OK);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dxgi

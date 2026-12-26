@@ -39,12 +39,12 @@ protected:
         exports = make_pathcch_exports();
     }
 
-    [[nodiscard]] const ApiHandler& handler(const std::string& name) const {
+    [[nodiscard]] const ExportHandler& handler(const std::string& name) const {
         for (const auto& entry : exports.entries) {
             if (entry.name == name) return entry.handler;
         }
         ADD_FAILURE() << "export not registered: " << name;
-        static const ApiHandler none = [](Marshaler&) {};
+        static const ExportHandler none = [](Marshaler&) {};
         return none;
     }
 

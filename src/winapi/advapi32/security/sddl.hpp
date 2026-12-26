@@ -24,10 +24,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-namespace vitreo::winapi {
-class Marshaler;
-}
+#include "winapi/fwd.hpp"
 
 namespace vitreo::winapi::sddl {
 

@@ -35,6 +35,7 @@ std::string JitConfig::describe() const {
         "tso=%s strict_tso=%d tso_use_ldapr=%d tso_fault_patch=%d "
         "tso_vector=%d tso_store_tail_fence=%d tso_crossing_fault=%d\n"
         "native_ud2=%d native_callret=%d forward_join_state=%d\n"
+        "split_cold=%d defer_tier0_split=%d\n"
         "jit_skip_addrs=%zu skip_above=0x%llx skip_below=0x%llx skip_ranges=%u",
         no_jitcache, linear_jit, linear64,
         static_cast<unsigned>(linear64_address_bits),
@@ -44,6 +45,7 @@ std::string JitConfig::describe() const {
         tso_name(tso_mode), strict_tso, tso_use_ldapr, tso_fault_patch,
         tso_vector, tso_store_tail_fence, tso_crossing_fault,
         native_ud2_enabled, native_callret_enabled, forward_join_state_enabled,
+        split_cold, defer_tier0_split,
         jit_skip.size(), static_cast<unsigned long long>(jit_skip_above),
         static_cast<unsigned long long>(jit_skip_below),
         static_cast<unsigned>(jit_skip_range_count));

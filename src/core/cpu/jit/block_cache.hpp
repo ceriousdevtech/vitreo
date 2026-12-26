@@ -7,6 +7,7 @@
 
 #include <core/cpu/decode/decoder.hpp>
 
+#include <chrono>
 #include <cstddef>
 #include <list>
 #include <functional>
@@ -101,8 +102,8 @@ public:
         return m_insns;
     }
 
-    /// Drop this block's reference. Other holders — including generated code
-    /// that baked a pointer into the array — keep theirs.
+    /// Drop this block's reference. Other holders -- including generated code
+    /// that baked a pointer into the array -- keep theirs.
     void reset() noexcept { m_insns.reset(); }
 
     /// Allocated element slots, 0 when no array is held. Lets callers assert
@@ -171,7 +172,7 @@ struct BasicBlock {
     void* compiled_link_code{nullptr};
     /// The BlockCache this entry lives in, or null while the block is still a
     /// caller-owned temporary. Set by insert(). Exists so publish_compiled()
-    /// — the ONE choke point every compile path goes through — can refresh
+    /// -- the one choke point every compile path goes through -- can refresh
     /// this block's L1 slot, which caches compiled_link_code by value. Hooking
     /// the individual publish call sites instead missed several: the whole
     /// emitted fast path went silently dead in 22 tests.
@@ -190,7 +191,7 @@ struct BasicBlock {
 
     u32 compiled_code_size{0};
     // Instructions in compiled_code that got a native lowering (excluding
-    // interpreter-delegate instructions). Diagnostic only — the denominator for
+    // interpreter-delegate instructions). Diagnostic only -- the denominator for
     // JIT coverage telemetry. Mirrored here because the run loop enters
     // compiled code through a CompiledBlock it builds from this cache entry,
     // not through the one JitCompiler::compile returned. See jit_coverage.hpp.
@@ -215,6 +216,21 @@ struct BasicBlock {
     /// a block that never decoded anything, and so a re-decode that fails can
     /// be distinguished from a first decode that failed.
     bool instructions_released{false};
+    /// The decode stopped for a reason inside its own bytes (a block-ending
+    /// instruction or the instruction cap), not at an instruction it could
+    /// not read or decode. Only then is the shape (byte_length,
+    /// instruction_count, ends_with_branch) a pure function of the bytes it
+    /// covers and the decoder configuration, which is what lets the
+    /// translation store adopt a block without decoding it
+    /// (JitCompiler::compile_stored). Set by decode_basic_block and by a
+    /// rematerialization's fresh decode; false when unknown.
+    bool decode_complete{false};
+    /// Tiering hint only. The decoder followed a generated-code guard's
+    /// fall-through and decoded at least one more instruction.
+    bool traced_distant_guard{false};
+    /// Kept after decoded instructions are released so a lazy memory exit
+    /// can determine whether this block still has a promotion pending.
+    bool short_dynamic_transfer{false};
 };
 static_assert(sizeof(BasicBlock) == 112,
               "BasicBlock is one std::list node per cached block per thread; "
@@ -256,7 +272,7 @@ struct DecodedReleaseStats {
     u64 retained_delegate{0};
     /// Re-decodes triggered because a released block needed its array again.
     u64 redecodes{0};
-    /// Re-decodes that did NOT reproduce the cached block shape (guest bytes
+    /// Re-decodes that did not reproduce the cached block shape (guest bytes
     /// changed under the entry). The caller must fall back, not proceed.
     u64 redecode_failures{0};
 };
@@ -276,12 +292,12 @@ void note_decoded_redecode(bool ok) noexcept;
 /// released, and on a block that was never compiled (it simply declines).
 bool release_block_decoded(BasicBlock& block, bool has_baked_pointers) noexcept;
 
-/// VITREO_JIT_REENTRY_LEGACY=1 restores the pre-2026-10-19 evict/re-entry
-/// path for A/B measurement: every cache node goes back to malloc, each insert
-/// rescans its pages' start lists for a duplicate, and an adopted block's
-/// memo record and link handoff are freshly allocated. Default off.
+/// The former evict/re-entry path, kept as the tests' comparison
+/// arm: every cache node goes back to malloc, each insert rescans its pages'
+/// start lists for a duplicate, and an adopted block's memo record and link
+/// handoff are freshly allocated. Off unless a test forces it.
 [[nodiscard]] bool reentry_legacy() noexcept;
-/// Test hook: 1 forces legacy, 0 forces the default, -1 re-reads the env.
+/// Test hook: 1 forces legacy; 0 or -1 selects the default.
 void set_reentry_legacy_for_test(int policy) noexcept;
 
 /// Keeps a few freed single-object nodes per size for reuse.
@@ -391,7 +407,17 @@ public:
     /// @return Number of blocks removed
     usize invalidate_range(GuestAddr start, usize length,
                            std::vector<GuestAddr>* removed_out = nullptr,
-                           std::vector<GuestAddr>* compiled_removed_out = nullptr);
+                           std::vector<GuestAddr>* compiled_removed_out = nullptr,
+                           const std::function<bool(const BasicBlock&)>* keep = nullptr);
+
+    /// Revalidation (GuestMemory::RevalidateScope): remove the blocks
+    /// overlapping [start, start+length) for which @p keep returns false.
+    /// @p keep confirms a block still translates the current guest bytes.
+    usize revalidate_range(GuestAddr start, usize length,
+                           const std::function<bool(const BasicBlock&)>& keep,
+                           std::vector<GuestAddr>* removed_out = nullptr) {
+        return invalidate_range(start, length, removed_out, nullptr, &keep);
+    }
 
     /// Invalidate an overlapping range only when one of its pages contains cached code.
     /// @param removed_out optional list of removed block start addresses
@@ -429,6 +455,14 @@ public:
     [[nodiscard]] u64 hash_hits() const noexcept;
     [[nodiscard]] u64 evictions() const noexcept;
     [[nodiscard]] u64 invalidations() const noexcept;
+    /// Advances whenever a published entry pointer leaves the cache:
+    /// eviction, invalidation, or a republish that withdraws the code
+    /// (refresh_l1 with a null link). A compiler drops its return predictors
+    /// and indirect-target inline cache (JitContext::ind_ic) before the next
+    /// native entry when this moves, since those hold host links outside L1.
+    [[nodiscard]] u64 predictor_drop_count() const noexcept {
+        return m_evictions + m_invalidations + m_l1_withdrawals;
+    }
 
     /// One direct-mapped L1 slot.
     ///
@@ -442,100 +476,112 @@ public:
     /// Inlining the tag and the entry pointer into the slot lets the tail load
     /// both with ONE `LDP`, so the chain is base -> LDP. `tag`/`link_code`
     /// occupy the first 16 bytes for exactly that reason and must stay
-    /// adjacent and 16-byte aligned. `pin_layout` is a copy of the block's
-    /// (now fixed) compiled pin layout; no emitted code reads it since the
-    /// dynamic pin policy was removed, but it keeps `block` at +24, which the
-    /// emitted RSB push hard-codes (stage_b1_inline_block_link.cpp) and the
-    /// static_assert below pins. `block` is what the fallback paths need.
+    /// adjacent and 16-byte aligned. The next word optionally identifies
+    /// the same lowering with its private entry supplied in X30. No other
+    /// tail may use this packed entry. Keep the owner at +24 for RSB pushes.
     ///
     /// `tag == 0` means empty: guest address 0 is never executable, so an
     /// empty slot simply fails the tag compare and needs no separate null
     /// test. These fields are COPIES, so every mutation of the underlying
-    /// block's published code must refresh or clear the slot — see
+    /// block's published code must refresh or clear the slot -- see
     /// refresh_l1() and the callers listed there.
     struct alignas(32) L1Entry {
         GuestAddr   tag{0};              ///< +0  block->start_addr, 0 = empty
         void*       link_code{nullptr};  ///< +8  block->compiled_link_code
-        u64         pin_layout{0};       ///< +16 block->compiled_pin_layout
+        u64         shared_entry{0};     ///< +16 packed displacement and literals
         BasicBlock* block{nullptr};      ///< +24 owner
     };
+    // Moving shared_entry and block to a parallel array packs the table twice
+    // as densely, but tails in image code read shared_entry on every hop:
+    // call-heavy code (tools/stress ueshape2) lost 6 %.
     static_assert(sizeof(L1Entry) == 32, "emitted L1 tail assumes 32-byte slots");
     static_assert(offsetof(L1Entry, tag) == 0 &&
                       offsetof(L1Entry, link_code) == 8,
                   "emitted L1 tail LDPs tag/link_code as one 16-byte pair");
-    static_assert(offsetof(L1Entry, block) == 24,
-                  "emitted RSB push reads L1Entry::block at +24 (and +56 for "
-                  "the next slot); do not drop or reorder pin_layout");
+    /// Slot `idx` (tests).
+    [[nodiscard]] const L1Entry& l1_view(usize idx) const noexcept { return m_l1[idx]; }
 
     /// Direct access to the L1 direct-mapped array base. Used by the JIT to
     /// emit inline block-link tail sequences that re-enter compiled code
     /// without returning to the dispatcher (Stage B1).
     /// Returns a pointer to a contiguous array of `kL1Capacity()` L1Entry
-    /// slots, indexed by `addr & (kL1Capacity()-1)`.
+    /// slots, indexed by l1_index().
     [[nodiscard]] L1Entry* l1_base() noexcept { return m_l1.get(); }
+
+    /// An L1 that is always empty (every tag 0): what JitContext::block_cache_l1 holds when no cache is attached, so an
+    /// emitted probe needs no null test -- every probe of it misses (a tag
+    /// of 0 never equals a guest target; target 0 meets a null link_code,
+    /// which the probe already tests). Never written: its pages stay the
+    /// shared zero page.
+    [[nodiscard]] static L1Entry* empty_l1() noexcept;
 
     /// Re-copy `block`'s published code pointers into its L1 slot, or clear
     /// the slot when the block no longer holds live code. Must be called
-    /// after ANY mutation of compiled_link_code / compiled_pin_layout: the
-    /// slot caches them, and a slot still holding a retired entry pointer
+    /// after any mutation of compiled_link_code: the
+    /// slot caches it, and a slot still holding a retired entry pointer
     /// would send an emitted tail branching into an unmapped arena segment.
-    void refresh_l1(const BasicBlock* block) noexcept;
+    void refresh_l1(const BasicBlock* block, u64 shared_entry = 0) noexcept;
     [[nodiscard]] static constexpr usize l1_capacity() noexcept { return kL1Size; }
 
-    /// Direct-map index used by C++ lookup and the JIT-emitted L1 tail.
-    /// x86/x64 block starts are byte-addressed and need not be four-byte
-    /// aligned, so no low bits may be shifted away: a CALL continuation and
-    /// its callee are distinct starts a few bytes apart. The emitted inline
-    /// tails compute the SAME formula via emit_l1_index(); a formula the JIT
-    /// does not match could enter the wrong block.
+    /// The set index, used by C++ lookup and by the JIT-emitted L1 tails.
+    /// The emitted inline tails compute the same formula via emit_l1_index();
+    /// a formula the JIT does not match could enter the wrong block.
     ///
-    /// The bare low bits are not enough on their own. MEASURED 2026-09-08 on
-    /// tools/stress codefoot16384 (947 KiB of .text, 16,428 functions): MSVC
-    /// aligns function entries to 16 bytes, so `addr & 0xFFFF` can only ever
-    /// reach 4,096 of the 65,536 slots — 15/16 of the table is unreachable —
-    /// and 75.2% of that binary's functions landed on a slot they had to
-    /// share, up to 10 deep. XOR-folding bits 16+ down over the index both
-    /// keeps every low bit (so nearby unaligned starts stay distinct) and
-    /// spends the alignment zeros on the address' 64 KiB page number, which
-    /// took the same binary to 0 colliding entries.
+    /// Measured on tools/stress codefoot16384 (947 KiB of .text, 16,428
+    /// functions): with the bare low bits of the address as index, 75.2 % of
+    /// that binary's functions shared a slot, up to 10 deep. The compiler
+    /// aligns functions to 16 bytes, so most slots were out of reach.
+    /// Dropping the bits below the window and folding the high bits over it
+    /// spends no index bit on alignment.
     ///
-    /// This is a MIX, not a shift, which is why l1_index_shift() is gone: any
-    /// pure shift trades one of these two properties for the other.
     /// The L1 is two-way set-associative: kL1Size entries as kL1Size/2 sets
-    /// of two adjacent ways. MEASURED 2026-09-10 on a launcher login (perf
-    /// window exit histogram): in every large browser process 52-82 % of all
-    /// dispatcher exits were "indirect tail: L1 addr mismatch" and 6-15 %
-    /// "const tail: L1 addr mismatch" -- the slot held a DIFFERENT block, a
-    /// conflict miss, with 880 K live blocks against 65,536 direct-mapped
-    /// slots. A second way halves that at the same memory: the emitted
-    /// probe checks way 0 exactly as before and only a way-0 miss pays a
-    /// second LDP/EOR/CBNZ before falling back. The index below names the
-    /// SET; l1_index() returns way 0's entry index.
+    /// of two adjacent ways. Measured on a launcher login (perf window exit
+    /// histogram): in every large browser process 52-82 % of all dispatcher
+    /// exits were "indirect tail: L1 addr mismatch" and 6-15 % "const tail:
+    /// L1 addr mismatch" -- the slot held a DIFFERENT block, a conflict miss,
+    /// with 880 K live blocks against 65,536 direct-mapped slots. A second
+    /// way halves that at the same memory: the emitted probe checks way 0
+    /// exactly as before and only a way-0 miss pays a second LDP/EOR/CBNZ
+    /// before falling back. The index below names the SET; l1_index() returns
+    /// way 0's entry index.
     [[nodiscard]] static constexpr u32 l1_index_bits() noexcept {
         return kL1SetBits;
     }
-    /// Bits folded down over the index. Must equal the LSR amount the JIT
-    /// emits, and must be >= l1_index_bits() so the fold cannot cancel the
-    /// low bits it is meant to disambiguate.
+    /// Lowest address bit of the index window: starts inside one 8-byte
+    /// window share a set, and its two ways hold them.
+    ///
+    /// Measured (V8, 3,000 generated functions): what counts is how many host
+    /// lines the blocks of one function occupy. A set per guest BYTE put every
+    /// linked transfer on another line; a set per 8 bytes took 12 % off the
+    /// passes that run baseline code and a set per 16 bytes 25 %. But a
+    /// 16-byte window holds up to four return sites of adjacent 5-byte CALLs,
+    /// and three of them in a loop miss on every return. An 8-byte window
+    /// never holds more than two.
+    [[nodiscard]] static constexpr u32 l1_index_shift() noexcept {
+        return 3;
+    }
+    /// Address bits folded down over the index: the LSR amount the JIT emits.
+    /// Equal to the set bits, so the bits above the index window are folded
+    /// from its first one on and none is dropped.
     [[nodiscard]] static constexpr u32 l1_index_fold() noexcept {
-        return kL1IndexBits;
+        return kL1SetBits;
     }
-    /// Entry index of way 0 of the set that holds `addr`; way 1 is +1.
-    [[nodiscard]] static constexpr usize l1_index(GuestAddr addr) noexcept {
-        return ((addr ^ (addr >> l1_index_fold())) & ((kL1Size / kL1Ways) - 1))
-               * kL1Ways;
-    }
-    /// The set index the emitted probe computes (l1_index() / kL1Ways).
+    /// The set that holds `addr`, as emit_l1_index() computes it.
     [[nodiscard]] static constexpr usize l1_set_index(GuestAddr addr) noexcept {
-        return l1_index(addr) / kL1Ways;
+        return static_cast<usize>(((addr ^ (addr >> l1_index_fold())) >> l1_index_shift()) &
+                                  ((u64{1} << kL1SetBits) - 1));
+    }
+    /// Entry index of way 0 of that set; way 1 is +1.
+    [[nodiscard]] static constexpr usize l1_index(GuestAddr addr) noexcept {
+        return l1_set_index(addr) * kL1Ways;
     }
 
     /// The next address at or past `base + min_distance` that shares `base`'s
-    /// L1 slot, or 0 if none within 256 KiB of there.
+    /// L1 slot, or 0 if none within 32 MiB of there.
     ///
     /// Tests and diagnostics need to construct a deliberate L1 collision.
     /// They used to do it as `base + l1_capacity()`, which silently encoded
-    /// the assumption that the index is a bare mask — under a mix there is no
+    /// the assumption that the index is a bare mask -- under a mix there is no
     /// constant stride that aliases from every base, and such a test keeps
     /// compiling while testing nothing. Asking the formula lives here so it
     /// cannot drift from l1_index() above.
@@ -543,7 +589,9 @@ public:
         GuestAddr base, GuestAddr min_distance) noexcept {
         const usize want = l1_index(base);
         const GuestAddr from = base + min_distance;
-        for (GuestAddr a = from; a < from + 0x2000000; ++a) {
+        // Every address of an index window has the same set.
+        constexpr GuestAddr window = GuestAddr{1} << l1_index_shift();
+        for (GuestAddr a = from; a < from + 0x2000000; a += window) {
             if (l1_index(a) == want) return a;
         }
         return 0;
@@ -554,7 +602,7 @@ public:
     /// provably contains no compiled code. The span only ever grows
     /// (remove_code_pages does not shrink it). When no code is cached, low >
     /// high and every range is code-free. Prefer range_is_code_free() or the
-    /// page map for a store check — the span over-approximates once code is
+    /// page map for a store check -- the span over-approximates once code is
     /// compiled at both a low image and a high DLL.
     [[nodiscard]] GuestAddr code_span_low() const noexcept { return m_code_span_low; }
     [[nodiscard]] GuestAddr code_span_high() const noexcept { return m_code_span_high; }
@@ -622,50 +670,71 @@ private:
     u64 m_hash_hits{0};
     u64 m_evictions{0};
     u64 m_invalidations{0};
+    u64 m_l1_withdrawals{0};
 
-    // Direct-mapped L1 for the inline block-link tail. Index is
-    // `addr & (kL1Size-1)` — same bits the JIT ubfx extracts. Shifting by two
-    // treated x86/x64 block starts as four-byte aligned, making distinct
-    // nearby starts such as a CALL continuation and callee fight for one
-    // slot. The window an index covers is `kL1Size` bytes of guest address
-    // space: 65536 slots alias every 64 KiB. A linked
-    // tail that aliases falls back to the dispatcher. MEASURED 2026-08-23:
-    // widening the former four-byte-shifted table to 2^20 entries (a 4 MiB
-    // window) left a browser helper's
-    // average linked-chain length unchanged (9.0 -> 7.8, i.e. inside the
-    // run-to-run spread) and cost 8 MiB of address space per guest thread.
-    // Byte indexing instead keeps the table footprint unchanged and uses the
-    // address entropy that x86/x64 block starts actually provide.
-    // Chains break because the target block is not compiled *in this
-    // thread's cache* yet, not because its L1 slot is taken. Do not retry
-    // the widening without new evidence.
+    // Two-way L1 for the inline block-link tails, indexed by l1_index(). A
+    // linked tail whose target is not here falls back to the dispatcher.
     //
-    // The table is mapped, not new[]-ed: one BlockCache exists per guest
-    // thread, so a value-initialized array would memset the whole table on every
-    // thread creation. Anonymous pages are already zero and are only
-    // faulted in for the slots a thread actually indexes, which keeps a
-    // cold thread's cost at ~0 and a hot thread's at what it uses.
-    // MEASURED 2026-09-10 on a launcher login: the "L1 addr mismatch" exits
-    // that dominate every large browser process did not move with two-way
-    // associativity, with a block cache that never evicted, or with an
-    // eight-times larger table (2^19 entries), so they are not L1 capacity
-    // misses; see the exit histogram's thunk-target split. 2^16 stays.
-    static constexpr u32 kL1IndexBits = 16;
-    static constexpr usize kL1Size = usize{1} << kL1IndexBits;
+    // Measured on a script engine calling 12,000 generated functions in a loop
+    // (~70,000 live blocks): with 2^16 entries 38 % of all indirect transfers
+    // missed and 60 % of the thread's time went to the dispatcher; 2^18 made
+    // the loop 4.5x faster and 2^20 added nothing. Width is free for a small
+    // program only because the index keeps nearby starts on the same lines
+    // (l1_index_shift()): with an index per byte, 2^18 entries cost a
+    // 3,000-function run 13 %. A table that starts small and grows needs its
+    // mask in memory: the AND that then follows the load made call-heavy code
+    // (tools/stress ueshape2) 6 % slower.
+    //
+    // So the emitted index is always the widest table's, and a thread with
+    // fewer blocks has the pages of a smaller one mapped again and again
+    // across that window (shape_l1). It widens when the blocks fill three
+    // eighths of it, and when blocks that displace each other keep missing it
+    // (note_l1_miss): functions at a regular distance meet in a few sets of a
+    // small table however few they are. Measured: a game's 63 threads had
+    // 18,000 blocks each on average, spread over 460 MB of tables.
+    //
+    // The table is mapped, not new[]-ed: one BlockCache exists per guest thread,
+    // so a value-initialized array would memset the whole table on every thread
+    // creation. Anonymous pages are already zero and are only faulted in for the
+    // slots a thread actually indexes, which keeps a cold thread's cost at ~0
+    // and a hot thread's at what it uses. Measured on a launcher login: the "L1
+    // addr mismatch" exits that dominate every large browser process did not
+    // move with two-way associativity, with a block cache that never evicted, or
+    // with an eight-times larger table (2^19 entries), so they are not L1
+    // capacity misses; see the exit histogram's thunk-target split.
 public:
+    static constexpr u32 kL1IndexBits = 18;
+    static constexpr usize kL1Size = usize{1} << kL1IndexBits;
+    // l1_index() scales the set by this, and the emitted probes read way 1.
     static constexpr u32 kL1Ways = 2;
     static constexpr u32 kL1SetBits = kL1IndexBits - 1;
+    static constexpr u32 kL1MinBits = 14;
+    /// How many entries this cache's table really has.
+    [[nodiscard]] usize l1_entries() const noexcept { return usize{1} << m_l1_bits; }
 private:
     struct L1Unmap {
         void operator()(L1Entry* p) const noexcept;
     };
     std::unique_ptr<L1Entry[], L1Unmap> m_l1;
+    u32 m_l1_bits{kL1IndexBits};
+    /// Give the window an empty table of 1 << @p bits entries, in place.
+    void shape_l1(u32 bits) noexcept;
+    /// Twice the entries, with what the table holds.
+    void widen_l1();
+    /// A known block the table did not hold: a round trip through the
+    /// dispatcher. When kL1WidenMisses of them come within kL1WidenWithin the
+    /// table widens; rarer ones are not worth its memory.
+    void note_l1_miss();
+    static constexpr u64 kL1WidenMisses = 16384;
+    static constexpr std::chrono::milliseconds kL1WidenWithin{250};
+    u64 m_l1_misses{0};
+    std::chrono::steady_clock::time_point m_l1_misses_since{};
 
     /// Write `block`'s current published state into the set at `idx` (way 0's
     /// entry index): the way already holding it, else an empty way, else
     /// way 1 is evicted and way 0 shifts into it so way 0 is the most
     /// recently installed.
-    void store_l1(usize idx, BasicBlock* block) noexcept;
+    void store_l1(usize idx, BasicBlock* block, u64 shared_entry = 0) noexcept;
     /// Empty one entry completely (tag, payload and owner).
     void clear_l1(usize idx) noexcept;
     /// The entry index in the set at `idx` whose owner is `block`, or
@@ -676,10 +745,10 @@ private:
     [[nodiscard]] usize l1_way_for(usize idx, GuestAddr addr) const noexcept;
     /// Clear whichever way of the set at `idx` holds `block`, if any.
     void clear_l1_block(usize idx, const BasicBlock* block) noexcept;
-    /// Re-copy `block`'s published state into slot `idx` if the copies have
-    /// drifted. Called from the C++ L1 hit path, which is what makes a slot
-    /// installed before compilation pick the code up afterwards.
+    /// Install a missing entry or refresh its published state.
     void sync_l1_payload(usize idx, BasicBlock* block) noexcept;
+    /// Refresh an already matched slot, including late code publication.
+    void sync_l1_hit(usize idx, usize way, const BasicBlock& block) noexcept;
 
     // LRU list: front = MRU, back = LRU
     using LruList = std::list<BasicBlock, RecyclingAllocator<BasicBlock>>;
@@ -703,6 +772,8 @@ private:
     /// holds tens of blocks, so the linear erase is cheap) costs ~12.
     struct CodePage {
         usize refs{0};
+        /// GuestMemory::JitCodeLines of the page, while retained there.
+        std::atomic<u64>* lines{nullptr};
         std::vector<GuestAddr> starts;
     };
     RecycledMap<GuestAddr, CodePage> m_code_pages{
@@ -748,7 +819,7 @@ private:
     /// regions*, not the accessed address: a multi-megabyte heap region cost
     /// thousands of page loads per publish, and a 32-bit guest that alternates
     /// stores between two buffers (a decompressor's source and destination)
-    /// re-publishes — and so re-walked the region — on essentially every store.
+    /// re-publishes -- and so re-walked the region -- on essentially every store.
     ///
     /// Indices are the same u32-truncated page indices m_code_page_map uses, so
     /// guest addresses at or above 4 GiB alias here exactly as they already do
@@ -763,11 +834,9 @@ private:
     void add_code_pages(const BasicBlock& block);
     void remove_code_pages(const BasicBlock& block);
 
-    /// Install `block` into the direct-mapped L1 slot for its start_addr.
-    /// When the slot already holds a block that strictly covers this start
-    /// (overlapping Jcc-first suffix of TEST;Jcc, same l1_index), keep the
-    /// cover so JIT linked continues to the earlier entry still L1-hit.
-    /// Incoming covers that strictly contain the resident replace it.
+    /// Install `block` into the L1 set of its start_addr. A block and the
+    /// start inside it (TEST;Jcc and its Jcc) are often in one set, and both
+    /// are entered by linked code: each takes a way.
     void install_l1(BasicBlock* block) noexcept;
 
     /// Record a successful hit for chain re-entry shortcuts. Direct-mapped
@@ -789,26 +858,15 @@ private:
     BasicBlock* m_sticky[kStickySize]{};
 
     [[nodiscard]] static constexpr usize sticky_index(GuestAddr addr) noexcept {
-        // Sticky exists to catch what L1 drops, so it must index on bits the
-        // L1 index does NOT determine -- otherwise an L1 alias is a sticky
-        // alias too and the fallback table catches nothing.
-        //
-        // It used to mix `addr ^ (addr >> 16) ^ (addr >> 32)` against an L1
-        // index of `addr & 0xFFFF`, which were genuinely different functions.
-        // Once l1_index() began folding bit 16 down (see above), that same
-        // expression became the low 8 bits OF the L1 index, and the two
-        // degenerated into one function: every L1 collision collided here as
-        // well. Caught by LookupFastStickyRetainsAliasingWorkingSet, which
-        // went from 0 hash hits to 32.
-        //
-        // Indexing on the fold's SOURCE bits restores the complement: two
-        // addresses share an L1 slot only by differing above bit 15, which is
-        // exactly what this reads.
-        // With a two-way L1 the set index covers kL1SetBits low bits (mixed
-        // with the fold), so sticky must key from bit kL1SetBits upward: two
-        // set aliases that differ only in bit 15 must land in different
-        // sticky slots, or the fallback thrashes exactly where L1 does.
-        return static_cast<usize>(((addr >> kL1SetBits) ^ (addr >> 32)) &
+        // Sticky exists to catch what L1 drops, so it must separate the
+        // addresses that share an L1 set -- otherwise an L1 alias is a sticky
+        // alias too and the fallback table catches nothing. The set index is
+        // equal for those, so hash it and add what differs: the bits above
+        // the index window, and the l1_index_shift() bits below it.
+        const u64 set = l1_set_index(addr);
+        const u64 above = addr >> (l1_index_shift() + kL1SetBits);
+        const u64 below = (addr & ((u64{1} << l1_index_shift()) - 1)) << 5;
+        return static_cast<usize>((set ^ (set >> 8) ^ above ^ (above >> 8) ^ below) &
                                   (kStickySize - 1));
     }
 };

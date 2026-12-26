@@ -1,0 +1,168 @@
+verify-export-ordinal=110
+provider status=00000000
+open-missing status=80090016 out=sentinel
+create-bad-flag status=80090009 out=sentinel
+create-bad-legacy status=80090027 out=sentinel
+create-legacy-sign status=00000000 out=handle
+free-legacy-provisional status=00000000
+create-unknown-alg status=80090029 out=sentinel
+create-empty-name status=00000000 out=handle
+empty-name status=00000000 bytes=2 write=1 equal=1
+free-empty-provisional status=00000000
+create status=00000000 out=handle
+before-alg status=00000000 bytes=22 write=1 equal=1
+before-name status=00000000 bytes=92 write=1 equal=1
+before-unique status=80090029 bytes=0 write=0
+before-length status=00000000 bytes=4 write=1 value=00000100
+before-key-usage status=00000000 bytes=4 write=1 value=00ffffff
+before-export-policy status=00000000 bytes=4 write=1 value=00000000
+open-before-finalize status=80090016 out=sentinel
+sign-before-finalize status=8009000b bytes=0 write=0
+export-before-finalize status=8009000b bytes=0
+set-length-match status=00000000
+set-length-other status=80090029
+set-policy-bad-length status=80090005
+finalize-bad-flags status=80090009
+finalize status=00000000
+finalize-again status=80090026
+duplicate-finalized status=8009000f out=sentinel
+open-bad-flag status=80090009 out=sentinel
+open-legacy-sign status=80090016 out=sentinel
+open-machine-scope status=80090016 out=sentinel
+open-other-case status=00000000 out=handle
+open-persisted status=00000000 out=handle
+after-length status=00000000 bytes=4 write=1 value=00000180
+after-length-short status=80090028 bytes=4 write=0
+after-group status=00000000 bytes=12 write=1 equal=1
+after-export-policy status=00000000 bytes=4 write=1 value=00000000
+after-key-usage status=00000000 bytes=4 write=1 value=00ffffff
+after-key-type status=00000000 bytes=4 write=1 value=00000000
+after-name status=00000000 bytes=92 write=1 equal=1
+after-unique status=00000000 bytes=140 write=0
+unique-shape hex=64 dash=4 underscore=1
+reopened-unique-equal=1
+after-unknown status=80090029 bytes=0 write=0
+property-bad-flag status=80090009 bytes=0 write=0
+public-size status=00000000 bytes=72
+public-short status=80090028 bytes=72
+public-full status=00000000 bytes=72
+public-peer status=00000000 bytes=72
+public-peer-equal=1
+cross-process-reopen-sign-verify=0
+public-generic status=00000000 bytes=72
+private-denied status=80090029 bytes=0
+public-invalid-destination status=80090026 bytes=2002072337
+public-bad-flags status=80090009 bytes=0
+sign-bad-flags status=80090027 bytes=0 write=0
+sign-silent status=00000000 bytes=64 write=0
+sign-padding status=80090009 bytes=2002072337 write=0
+sign-short status=80090028 bytes=64 write=0
+sign-zero-input status=00000000 bytes=64 write=0
+sign-zero-input-real status=80090027 bytes=0 write=0
+sign-null-input status=800706f7 bytes=2002072337 write=0
+sign-null-output-nonzero status=800706f7 bytes=2002072337 write=0
+sign-actual status=00000000 bytes=64 write=1
+verify-valid status=00000000
+verify-invalid status=80090006
+verify-short-signature status=80090027
+after-length-set status=8009000b
+after-export-policy-set status=8009000b
+after-set-private status=80090029 bytes=0
+overwrite-create status=00000000 out=handle
+overwrite-open-before-finalize status=00000000 out=handle
+overwrite-finalize status=00000000
+overwrite-unique-equal=1
+overwrite-public status=00000000 bytes=72
+overwrite-public-changed=1
+delete-replaced-peer status=00000000
+open-after-delete-replaced status=80090016 out=sentinel
+delete-bad-flags status=80090009
+delete status=80090016
+free-deleted status=00000000
+free-old-key status=00000000
+open-after-delete status=80090016 out=sentinel
+peer-create-then-exit=0
+reopen-after-creator-exit status=00000000 out=handle
+sign-after-creator-exit status=00000000 bytes=64 write=1
+delete-after-creator-exit status=00000000
+curve bits=256
+ephemeral-create status=00000000 out=handle
+ephemeral-alg status=00000000 bytes=22 write=1 equal=1
+ephemeral-name status=80090029 bytes=0 write=0
+ephemeral-length status=00000000 bytes=4 write=1 value=00000100
+ephemeral-finalize status=00000000
+ephemeral-unique status=80090029 bytes=0 write=0
+ephemeral-public status=00000000 bytes=72
+ephemeral-public-layout valid=1
+ephemeral-sign status=00000000 bytes=64 write=1
+ephemeral-sign-128 status=00000000 bytes=64 write=1
+ephemeral-delete status=00000000
+curve bits=384
+ephemeral-create status=00000000 out=handle
+ephemeral-alg status=00000000 bytes=22 write=1 equal=1
+ephemeral-name status=80090029 bytes=0 write=0
+ephemeral-length status=00000000 bytes=4 write=1 value=00000180
+ephemeral-finalize status=00000000
+ephemeral-unique status=80090029 bytes=0 write=0
+ephemeral-public status=00000000 bytes=104
+ephemeral-public-layout valid=1
+ephemeral-sign status=00000000 bytes=96 write=1
+ephemeral-sign-128 status=00000000 bytes=96 write=1
+ephemeral-delete status=00000000
+curve bits=521
+ephemeral-create status=00000000 out=handle
+ephemeral-alg status=00000000 bytes=22 write=1 equal=1
+ephemeral-name status=80090029 bytes=0 write=0
+ephemeral-length status=00000000 bytes=4 write=1 value=00000209
+ephemeral-finalize status=00000000
+ephemeral-unique status=80090029 bytes=0 write=0
+ephemeral-public status=00000000 bytes=140
+ephemeral-public-layout valid=1
+ephemeral-sign status=00000000 bytes=132 write=1
+ephemeral-sign-128 status=00000000 bytes=132 write=1
+ephemeral-delete status=00000000
+create-ecdsa-generic status=00000000 out=handle
+generic-default-length status=00000000 bytes=4 write=1 value=00000000
+generic-finalize status=80090027
+generic-public-size status=8009000b bytes=0
+generic-delete status=00000000
+policy-create status=00000000 out=handle
+policy-allow-export status=00000000
+policy-allow-plain status=00000000
+usage-disallow-sign status=00000000
+policy-finalize status=00000000
+policy-export-value status=00000000 bytes=4 write=1 value=00000002
+policy-usage-value status=00000000 bytes=4 write=1 value=00000001
+policy-plain-size status=00000000 bytes=104
+usage-disallow-sign-result status=80090010 bytes=0 write=0
+policy-delete status=00000000
+race-create status=00000000 out=handle
+race-create-second status=00000000 out=handle
+race-finalize-first status=00000000
+race-finalize-second status=00000000
+race-open status=00000000 out=handle
+race-export-second status=00000000 bytes=72
+race-export-reopened status=00000000 bytes=72
+race-published-second=1
+race-delete status=00000000
+named-scope=legacy-sign
+named-scope-create status=00000000 out=handle
+named-scope-finalize status=00000000
+named-scope-type status=00000000 bytes=4 write=1 value=00000000
+named-scope-reopen status=00000000 out=handle
+named-scope-other-legacy status=80090016 out=sentinel
+named-scope-other-scope status=80090016 out=sentinel
+named-scope-delete status=00000000
+named-scope=machine
+machine-provisional-create status=00000000 out=handle
+machine-provisional-delete status=00000000
+machine-provisional-free-after-delete status=80090026
+named-scope-create status=00000000 out=handle
+named-scope-finalize status=80090010
+named-scope-type status=00000000 bytes=4 write=1 value=00000020
+named-scope-reopen status=80090016 out=sentinel
+named-scope-other-legacy status=80090016 out=sentinel
+named-scope-other-scope status=80090016 out=sentinel
+named-scope-delete status=80090016
+named-scope-free-after-delete-error status=00000000
+free-provider status=00000000

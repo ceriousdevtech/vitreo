@@ -1,0 +1,68 @@
+bits	20
+layout	20	c	18	c
+flags	8000	1	4
+type	1.3.6.1.4.1.311.2.1.4
+der	30	1f	30	7	6	3	2a	3	4	5	0	30	14	30	d	6	9	60	86	48	1	65	3	4	2	1	5	0	4	3	1	2	3
+size	1	0	58
+decode	1	0	58
+data	1.2.3.4	2	5	0
+algorithm	2.16.840.1.101.3.4.2.1	2	5	0
+digest	3	1	2	3
+references	0	0	0
+short	0	ea	58
+allocate	1	0	58
+data	1.2.3.4	2	5	0
+algorithm	2.16.840.1.101.3.4.2.1	2	5	0
+digest	3	1	2	3
+references	0	0	0
+nocopy	1	0	40
+data	1.2.3.4	2	5	0
+algorithm	2.16.840.1.101.3.4.2.1	2	5	0
+digest	3	1	2	3
+references	1	1	1
+nocopy-allocate	1	0	40
+data	1.2.3.4	2	5	0
+algorithm	2.16.840.1.101.3.4.2.1	2	5	0
+digest	3	1	2	3
+references	1	1	1
+share	1	0	58
+data	1.2.3.4	2	5	0
+algorithm	2.16.840.1.101.3.4.2.1	2	5	0
+digest	3	1	2	3
+references	0	0	0
+flags-all	1	0	40
+data	1.2.3.4	2	5	0
+algorithm	2.16.840.1.101.3.4.2.1	2	5	0
+digest	3	1	2	3
+references	1	1	1
+pkcs7	1	0	58
+data	1.2.3.4	2	5	0
+algorithm	2.16.840.1.101.3.4.2.1	2	5	0
+digest	3	1	2	3
+references	0	0	0
+combined	1	0	58
+data	1.2.3.4	2	5	0
+algorithm	2.16.840.1.101.3.4.2.1	2	5	0
+digest	3	1	2	3
+references	0	0	0
+encoding-zero	0	2	0
+empty	0	80093102	0
+truncated	0	80093102	0
+empty-sequence	0	80093102	0
+bad-tag	0	8009310b	0
+trailing-byte	1	0	58
+data	1.2.3.4	2	5	0
+algorithm	2.16.840.1.101.3.4.2.1	2	5	0
+digest	3	1	2	3
+references	0	0	0
+der-empty	30	1a	30	5	6	3	2a	3	4	30	11	30	d	6	9	60	86	48	1	65	3	4	2	1	5	0	4	0
+optional-empty	1	0	48
+data	1.2.3.4	0
+algorithm	2.16.840.1.101.3.4.2.1	2	5	0
+digest	0
+references	0	0	0
+optional-empty-nocopy	1	0	40
+data	1.2.3.4	0
+algorithm	2.16.840.1.101.3.4.2.1	2	5	0
+digest	0
+references	0	1	0

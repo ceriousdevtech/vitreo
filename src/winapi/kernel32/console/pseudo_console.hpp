@@ -6,9 +6,9 @@
 /// A pseudoconsole is a console device whose screen is a PIPE rather than a
 /// window. The creator hands it two pipe ends:
 ///
-///   hInput  — the pseudoconsole READS from this. The creator writes
+///   hInput  -- the pseudoconsole READS from this. The creator writes
 ///             keystrokes into the other end.
-///   hOutput — the pseudoconsole WRITES to this, VT-encoded. The creator reads
+///   hOutput -- the pseudoconsole WRITES to this, VT-encoded. The creator reads
 ///             the rendered stream from the other end.
 ///
 /// A child launched with PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE gets that console
@@ -24,13 +24,13 @@
 #pragma once
 
 #include <vitreo/common.hpp>
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 
 #include <mutex>
 #include <optional>
 #include <unordered_map>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 /// Opaque HPCON value.
 using Hpcon = u64;
@@ -76,4 +76,4 @@ private:
     std::unordered_map<Hpcon, PseudoConsole> m_consoles;
 };
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

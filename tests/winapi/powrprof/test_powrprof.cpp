@@ -68,12 +68,15 @@ protected:
     Marshaler marshaler{memory};
     SysInfoManager sysinfo;
     DllExports exports;
-    ApiHandler* call{nullptr};
+    ExportHandler* call{nullptr};
 };
 
 TEST_F(PowrprofTest, ExportsCallNtPowerInformationWithFiveArguments) {
     ASSERT_NE(call, nullptr);
-    ASSERT_EQ(exports.entries.size(), 1u);
+    // CallNtPowerInformation, SetSuspendState, IsPwrHibernateAllowed,
+    // IsPwrSuspendAllowed.
+    ASSERT_EQ(exports.entries.size(), 4u);
+    EXPECT_EQ(exports.entries.front().name, "CallNtPowerInformation");
     EXPECT_EQ(exports.entries.front().stdcall_bytes, 20u);
 }
 

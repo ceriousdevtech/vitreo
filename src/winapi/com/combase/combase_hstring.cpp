@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cstdint>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline combase {
 
 namespace {
 
@@ -351,4 +351,4 @@ void CombaseManager::impl_WindowsIsStringEmpty(Marshaler& m) {
     m.set_return(valid && length == 0 ? 1u : 0u);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::combase

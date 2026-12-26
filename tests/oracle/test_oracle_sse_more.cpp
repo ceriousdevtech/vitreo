@@ -660,7 +660,7 @@ TEST_F(OracleSseMore32, Ucomiss) {
 }
 
 TEST_F(OracleSseMore32, ComissThenJbe) {
-    // COMISS; JBE — unordered (NaN) must take JBE (CF|ZF). No 0x40 INC (REX).
+    // COMISS; JBE -- unordered (NaN) must take JBE (CF|ZF). No 0x40 INC (REX).
     // Rosetta sets MXCSR.IE on QNaN; Vitreo does not deliver that exception.
     const std::vector<uint8_t> code = {
         0x31, 0xC0,        // xor eax, eax
@@ -708,7 +708,7 @@ TEST_F(OracleSseMore32, ComissThenJbe) {
 }
 
 TEST_F(OracleSseMore32, ComissThenMovLea) {
-    // COMISS; MOV; LEA — integer ops must not clobber ZF/PF/CF.
+    // COMISS; MOV; LEA -- integer ops must not clobber ZF/PF/CF.
     const std::vector<uint8_t> code = {
         0x0F, 0x2F, 0xC1,  // comiss xmm0, xmm1
         0x89, 0xC1,        // mov ecx, eax

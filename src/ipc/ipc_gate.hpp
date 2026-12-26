@@ -15,20 +15,20 @@
 #include <algorithm>
 #include <cstdarg>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
+#include <pthread.h>
 #include <unistd.h>
+
+#include "core/base/runtime_shared_switches.hpp"
 
 namespace vitreo::ipc {
 
 /// True unless env VITREO_IPC is exactly "0". Read once and cached.
 [[nodiscard]] inline bool ipc_enabled() noexcept {
-    static const bool enabled = [] {
-        const char* v = std::getenv("VITREO_IPC");
-        if (v != nullptr && v[0] == '0' && v[1] == '\0') return false;
-        return true;
-    }();
-    return enabled;
+    return switches::runtime_shared::ipc.enabled();
 }
 
 /// True only when IPC diagnostics are explicitly requested. IPC itself is a
@@ -38,21 +38,16 @@ namespace vitreo::ipc {
     // Marker file as well as the env var: a guest launched by a store client
     // is several re-execs removed from the shell and does not reliably inherit
     // the environment, so an env-only switch is silently off in exactly the
-    // processes whose IPC is in question — and no output then reads as "no IPC
+    // processes whose IPC is in question -- and no output then reads as "no IPC
     // happened". touch /tmp/vitreo-ipc-trace to enable.
-    static const bool enabled = [] {
-        if (::access("/tmp/vitreo-ipc-trace", F_OK) == 0) return true;
-        const char* v = std::getenv("VITREO_IPC_TRACE");
-        return v != nullptr && !(v[0] == '0' && v[1] == '\0');
-    }();
-    return enabled;
+    return switches::runtime_shared::ipc_trace.enabled();
 }
 
 /// Where ipc_log writes. stderr is unreachable for a launcher-spawned guest,
 /// so the marker-file mode writes a per-pid file beside the marker.
 [[nodiscard]] inline int ipc_log_fd() noexcept {
     static const int fd = [] {
-        if (::access("/tmp/vitreo-ipc-trace", F_OK) != 0) return 2;
+        if (!switches::runtime_shared::ipc_trace_marker.present()) return 2;
         char path[128];
         std::snprintf(path, sizeof(path), "/tmp/vitreo-ipc-%d.log",
                       static_cast<int>(::getpid()));
@@ -71,9 +66,18 @@ inline void ipc_log(const char* fmt, ...) {
     // One write per line: a guest process tree shares this stderr, so a
     // separate write for the prefix, the body, and the newline lets other
     // processes interleave inside a single log line.
+    // Wall-clock milliseconds and the host thread: lines from the processes on
+    // either end of a pipe live in separate per-pid files, and only a shared
+    // clock lines a request up with its reply.
+    timespec now{};
+    ::clock_gettime(CLOCK_REALTIME, &now);
+    std::uint64_t host_tid = 0;
+    (void)::pthread_threadid_np(nullptr, &host_tid);
     char line[1024];
-    const int prefix = std::snprintf(line, sizeof(line), "[ipc pid=%d] ",
-                                     static_cast<int>(::getpid()));
+    const int prefix = std::snprintf(
+        line, sizeof(line), "[ipc pid=%d t=%lld.%03ld tid=%llu] ",
+        static_cast<int>(::getpid()), static_cast<long long>(now.tv_sec),
+        now.tv_nsec / 1000000L, static_cast<unsigned long long>(host_tid));
     if (prefix < 0) return;
 
     std::va_list ap;

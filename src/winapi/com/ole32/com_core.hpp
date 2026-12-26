@@ -3,6 +3,7 @@
 /// @brief ole32 COM core stubs (WIN32-069)
 
 #include <vitreo/common.hpp>
+#include <vitreo/guid.hpp>
 #include "ipc/com_class_registry.hpp"
 #include "winapi/core/thunk_registry.hpp"
 #include "audio/contracts/audio_renderer.hpp"
@@ -23,9 +24,12 @@
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <vector>
+#include <vitreo/winapi/hresult.hpp>
+#include "winapi/fwd.hpp"
 
 namespace vitreo { class GuestMemory; }
 namespace vitreo::capsule { class Registry; class Vfs; }
@@ -33,27 +37,26 @@ namespace vitreo::audio { class IMediaPlayer; }
 namespace vitreo::windowing { class CocoaBridge; }
 
 namespace vitreo::winapi {
-
-class Marshaler;
-class ComTaskMemoryManager;
-class GlobalLocalManager;
-class GuestElevationState;
-class SyncManager;
-class MessageSendManager;
-class DirectInputManager;
 namespace dshow { class DShowHost; }
+}  // namespace vitreo::winapi
+
+namespace vitreo::winapi::inline ole32 {
+
+class ComTaskMemoryManager;
+struct DxDiagHostFacts;
+struct WmiSnapshot;
 
 // COM HRESULT constants
 namespace com {
-    constexpr u32 S_OK = 0;
-    constexpr u32 S_FALSE = 1;
+    using hresult::S_OK;
+    using hresult::S_FALSE;
     constexpr u32 CLASS_E_CLASSNOTAVAILABLE = 0x80040111;
     constexpr u32 CLASS_E_NOAGGREGATION = 0x80040110;
     constexpr u32 RPC_E_CHANGED_MODE = 0x80010106;
-    constexpr u32 E_INVALIDARG = 0x80070057;
-    constexpr u32 E_NOINTERFACE = 0x80004002;
-    constexpr u32 E_POINTER = 0x80004003;
-    constexpr u32 E_NOTIMPL = 0x80004001;
+    using hresult::E_INVALIDARG;
+    using hresult::E_NOINTERFACE;
+    using hresult::E_POINTER;
+    using hresult::E_NOTIMPL;
     constexpr u32 CO_E_CLASSSTRING = 0x800401F3;
     constexpr u32 REGDB_E_CLASSNOTREG = 0x80040154;
     constexpr u32 CO_E_DLLNOTFOUND = 0x800401F8;
@@ -70,18 +73,11 @@ namespace com {
 // GUID / CLSID
 // =============================================================================
 
-/// Windows GUID/CLSID/IID structure (16 bytes)
-struct Guid {
-    u32 Data1;
-    u16 Data2;
-    u16 Data3;
-    u8  Data4[8];
-};
+using Guid = vitreo::Guid;
 
-static_assert(sizeof(Guid) == 16, "Guid must be 16 bytes (Windows ABI)");
-
-class ModuleManager;
 class ShellItemDialogs;
+class OleHelperObjects;
+namespace shell_link { struct LinkData; }
 
 /// COM initialization manager
 class WicContext;
@@ -135,7 +131,7 @@ public:
     [[nodiscard]] u32 co_initialize_ex(u32 coinit);
     [[nodiscard]] u32 co_initialize_ex(Marshaler& m, u32 coinit);
 
-    /// RoInitialize — the Windows Runtime entry point onto the same per-thread
+    /// RoInitialize -- the Windows Runtime entry point onto the same per-thread
     /// COM apartment. RO_INIT_SINGLETHREADED enters an STA, RO_INIT_MULTITHREADED
     /// an MTA, and the initialize counts are shared with CoInitializeEx.
     [[nodiscard]] u32 ro_initialize(Marshaler& m, u32 init_type);
@@ -158,7 +154,7 @@ public:
     [[nodiscard]] u32 co_resume_class_objects();
     [[nodiscard]] u32 co_suspend_class_objects();
 
-    /// CoCreateInstance — returns CLASS_E_CLASSNOTAVAILABLE for unknown CLSIDs.
+    /// CoCreateInstance -- returns CLASS_E_CLASSNOTAVAILABLE for unknown CLSIDs.
     [[nodiscard]] u32 co_create_instance() const;
 
     /// CoCreateInstance thunk path with guest marshaling support.
@@ -193,10 +189,10 @@ public:
         Marshaler& m, u32 owner_pid, u32 owner_pointer_size,
         GuestAddr remote_object, const Guid& iid);
 
-    /// CoLoadLibrary(lpszLibName, bAutoFree) — returns the HINSTANCE, or 0.
+    /// CoLoadLibrary(lpszLibName, bAutoFree) -- returns the HINSTANCE, or 0.
     [[nodiscard]] GuestAddr co_load_library(Marshaler& m);
 
-    /// CoFreeLibrary(hInst) — releases a reference taken by CoLoadLibrary.
+    /// CoFreeLibrary(hInst) -- releases a reference taken by CoLoadLibrary.
     void co_free_library(Marshaler& m);
 
     void set_thunk_registry(ThunkRegistry* tr) noexcept { m_thunks = tr; }
@@ -231,12 +227,22 @@ public:
     }
     /// The Common Item Dialog and shell items (shell_item_dialogs.cpp).
     [[nodiscard]] ShellItemDialogs& item_dialogs();
+    /// Bind contexts, advise holders, error objects and the OleReg* readers
+    /// (ole_helper_objects.cpp).
+    [[nodiscard]] OleHelperObjects& helper_objects();
     void set_sync_manager(SyncManager* sync) noexcept { m_sync = sync; }
     void set_message_send(MessageSendManager* messages) noexcept {
         m_message_send = messages;
     }
     void set_registry(capsule::Registry* registry) noexcept {
         m_registry = registry;
+    }
+    /// The process environment (GetEnvironmentVariable's lookup), for
+    /// InprocServer32 values of type REG_EXPAND_SZ (Learn "InprocServer32":
+    /// the default value is REG_SZ or REG_EXPAND_SZ; the in-box Media
+    /// Foundation servers use "%SystemRoot%\System32\<dll>").
+    void set_environment_lookup(std::function<std::optional<std::string>(std::string_view)> lookup) {
+        m_environment_lookup = std::move(lookup);
     }
     void set_capsule_root(std::string capsule_root) {
         m_capsule_root = std::move(capsule_root);
@@ -262,7 +268,7 @@ public:
     /// the interface pointer) through the injected guest caller. E_FAIL when
     /// no caller is configured or the vtable cannot be read. For components
     /// outside ole32 that hold guest interfaces (Media Foundation attribute
-    /// stores) and must AddRef/Release/QueryInterface them honestly.
+    /// stores) and must AddRef/Release/QueryInterface them.
     [[nodiscard]] u32 call_guest_slot(Marshaler& m, GuestAddr punk, u32 slot,
                                       const u64* args, usize count) {
         return guest_vtable_call(m, punk, slot, args, count);
@@ -278,19 +284,20 @@ public:
     [[nodiscard]] u32 audio_activation_release(Marshaler& m);
     [[nodiscard]] u32 audio_activation_get_result(Marshaler& m);
 
-
     /// Call IUnknown::AddRef / Release on an arbitrary guest interface pointer.
     /// Composition roots may wire these into frontends (e.g. D3D9 private data)
     /// without those frontends depending on ole32 internals.
     [[nodiscard]] u32 guest_iunknown_addref(Marshaler& m, GuestAddr punk);
     void guest_iunknown_release(Marshaler& m, GuestAddr punk);
+    /// Activators return whether the server is running and report its host
+    /// pid through the last parameter, or 0 when it is not known.
     using LocalServiceActivator = std::function<bool(
-        const std::wstring&, const std::wstring&, u32&)>;
+        const std::wstring&, const std::wstring&, u32&, pid_t&)>;
     void set_local_service_activator(LocalServiceActivator activator) {
         m_local_service_activator = std::move(activator);
     }
     using LocalServerActivator = std::function<bool(
-        const std::wstring&, const std::wstring&, u32&)>;
+        const std::wstring&, const std::wstring&, u32&, pid_t&)>;
     void set_local_server_activator(LocalServerActivator activator) {
         m_local_server_activator = std::move(activator);
     }
@@ -324,6 +331,43 @@ public:
     void set_automation_bstr_allocator(AutomationBstrAllocator allocator) {
         m_automation_bstr_allocator = std::move(allocator);
     }
+    /// A real oleaut32 BSTR holding @p text, so the guest's SysFreeString /
+    /// VariantClear free it. 0 when no allocator is installed or it fails.
+    [[nodiscard]] GuestAddr allocate_bstr(Marshaler& m, std::u16string_view text) {
+        if (!m_automation_bstr_allocator) return 0;
+        return m_automation_bstr_allocator(
+            m, std::span<const Byte>(reinterpret_cast<const Byte*>(text.data()),
+                                     text.size() * sizeof(char16_t)));
+    }
+    /// The machine facts IDxDiagProvider::Initialize reports
+    /// (dxdiag_provider.hpp), installed by the DLL registry.
+    using DxDiagFactsProvider = std::function<bool(Marshaler&, DxDiagHostFacts&)>;
+    void set_dxdiag_facts_provider(DxDiagFactsProvider provider) {
+        m_dxdiag_facts_provider = std::move(provider);
+    }
+    [[nodiscard]] const DxDiagFactsProvider& dxdiag_facts_provider() const noexcept {
+        return m_dxdiag_facts_provider;
+    }
+    [[nodiscard]] capsule::Registry* registry() const noexcept { return m_registry; }
+    /// Per-manager object tables of the dxdiagn / devenum built-in classes
+    /// (dxdiag_provider.cpp, system_device_enum.cpp own the types).
+    [[nodiscard]] std::shared_ptr<void>& dxdiag_state_slot() noexcept { return m_dxdiag_state; }
+    [[nodiscard]] std::shared_ptr<void>& devenum_state_slot() noexcept { return m_devenum_state; }
+    /// CLSID_DragDropHelper objects and drag contexts (drag_drop_helper.cpp).
+    [[nodiscard]] std::shared_ptr<void>& drag_drop_helper_state_slot() noexcept { return m_drag_drop_helper_state; }
+    /// quartz's Filter Mapper objects (filter_mapper.cpp owns the type).
+    [[nodiscard]] std::shared_ptr<void>& filter_mapper_state_slot() noexcept { return m_filter_mapper_state; }
+    /// The instances a WMI namespace holds when a query runs (wmi_provider.hpp),
+    /// installed by the DLL registry; false when it cannot build them.
+    using WmiInstancesProvider =
+        std::function<bool(Marshaler&, std::u16string_view ns, WmiSnapshot&)>;
+    void set_wmi_instances_provider(WmiInstancesProvider provider) {
+        m_wmi_instances_provider = std::move(provider);
+    }
+    [[nodiscard]] const WmiInstancesProvider& wmi_instances_provider() const noexcept {
+        return m_wmi_instances_provider;
+    }
+    [[nodiscard]] std::shared_ptr<void>& wmi_state_slot() noexcept { return m_wmi_state; }
     void set_elevation_context(const GuestElevationState* elevation) noexcept {
         m_elevation = elevation;
     }
@@ -357,6 +401,20 @@ public:
     [[nodiscard]] u32 shelllink_set_description(Marshaler& m);
     [[nodiscard]] u32 shelllink_set_icon_location(Marshaler& m);
     [[nodiscard]] u32 shelllink_set_show_cmd(Marshaler& m);
+    [[nodiscard]] u32 shelllink_get_description(Marshaler& m);
+    [[nodiscard]] u32 shelllink_get_working_directory(Marshaler& m);
+    [[nodiscard]] u32 shelllink_get_arguments(Marshaler& m);
+    [[nodiscard]] u32 shelllink_get_icon_location(Marshaler& m);
+    [[nodiscard]] u32 shelllink_get_hotkey(Marshaler& m);
+    [[nodiscard]] u32 shelllink_set_hotkey(Marshaler& m);
+    [[nodiscard]] u32 shelllink_get_show_cmd(Marshaler& m);
+    [[nodiscard]] u32 shelllink_get_idlist(Marshaler& m);
+    [[nodiscard]] u32 shelllink_set_idlist(Marshaler& m);
+    [[nodiscard]] u32 shelllink_set_relative_path(Marshaler& m);
+    [[nodiscard]] u32 shelllink_resolve(Marshaler& m);
+    [[nodiscard]] u32 shelllink_stream_load(Marshaler& m);
+    [[nodiscard]] u32 shelllink_stream_save(Marshaler& m);
+    [[nodiscard]] u32 shelllink_stream_get_size_max(Marshaler& m);
     [[nodiscard]] u32 shelllink_persist_save(Marshaler& m);
     [[nodiscard]] u32 shelllink_persist_load(Marshaler& m);
     [[nodiscard]] u32 shelllink_persist_is_dirty(Marshaler& m);
@@ -393,7 +451,7 @@ public:
     [[nodiscard]] u32 global_options_set(Marshaler& m);
     [[nodiscard]] u32 global_options_query(Marshaler& m);
 
-    // INetworkListManager — network connectivity queries.
+    // INetworkListManager -- network connectivity queries.
     [[nodiscard]] u32 network_list_manager_query_interface(Marshaler& m);
     [[nodiscard]] u32 network_list_manager_add_ref(Marshaler& m);
     [[nodiscard]] u32 network_list_manager_release(Marshaler& m);
@@ -472,6 +530,11 @@ public:
     /// The active endpoints of a data flow (0 render, 1 capture, 2 all), in
     /// IMMDeviceCollection order.
     [[nodiscard]] std::vector<AudioEndpointRef> audio_endpoints(u32 data_flow) const;
+    /// The render endpoint's IMMDevice::GetId text and its shared-mode mix
+    /// format (IAudioClient::GetMixFormat), what Media Foundation's
+    /// Streaming Audio Renderer lists its types from; false when there is no
+    /// render endpoint.
+    [[nodiscard]] bool render_endpoint_info(std::u16string& id, audio::PcmFormat& mix) const;
     /// The capture endpoint whose MMDevice id is `id` (case-insensitive).
     [[nodiscard]] std::optional<AudioEndpointRef> capture_endpoint_by_id(
         std::string_view id) const;
@@ -502,6 +565,12 @@ public:
     [[nodiscard]] u32 audio_client_add_ref(Marshaler& m);
     [[nodiscard]] u32 audio_client_release(Marshaler& m);
     [[nodiscard]] u32 audio_client_initialize(Marshaler& m);
+    [[nodiscard]] u32 audio_client_is_offload_capable(Marshaler& m);
+    [[nodiscard]] u32 audio_client_set_properties(Marshaler& m);
+    [[nodiscard]] u32 audio_client_get_buffer_size_limits(Marshaler& m);
+    [[nodiscard]] u32 audio_client_shared_period(Marshaler& m);
+    [[nodiscard]] u32 audio_client_current_shared_period(Marshaler& m);
+    [[nodiscard]] u32 audio_client_initialize_shared(Marshaler& m);
     /// The host device of a capture IAudioClient (empty: not capture, or gone).
     [[nodiscard]] std::optional<audio::CaptureDevice> capture_device_of(GuestAddr client);
     [[nodiscard]] u32 audio_client_get_buffer_size(Marshaler& m);
@@ -540,6 +609,11 @@ public:
     [[nodiscard]] u32 audio_clock_get_characteristics(Marshaler& m);
     [[nodiscard]] u32 audio_clock2_get_device_position(Marshaler& m);
     [[nodiscard]] u32 audio_clock_adjustment_set_sample_rate(Marshaler& m);
+    [[nodiscard]] u32 audio_session_manager_query_interface(Marshaler& m);
+    [[nodiscard]] u32 audio_session_manager_add_ref(Marshaler& m);
+    [[nodiscard]] u32 audio_session_manager_release(Marshaler& m);
+    [[nodiscard]] u32 audio_session_manager_get_control(Marshaler& m);
+    [[nodiscard]] u32 audio_session_manager_get_volume(Marshaler& m);
     [[nodiscard]] u32 audio_session_get_state(Marshaler& m);
     [[nodiscard]] u32 audio_session_get_display_name(Marshaler& m);
     [[nodiscard]] u32 audio_session_set_display_name(Marshaler& m);
@@ -571,13 +645,23 @@ public:
     /// Guest thread entry that delivers queued IAudioSessionEvents callbacks.
     [[nodiscard]] u32 audio_session_event_worker(Marshaler& m);
 
-    /// CoGetObjectContext — the calling thread's COM context object.
+    /// CoGetObjectContext -- the calling thread's COM context object.
     /// Windows answers IID_IComThreadingInfo, IID_IContextCallback and
     /// IID_IObjContext here; Vitreo implements the threading-info view, whose
     /// answers are exactly what its per-thread apartment state already knows.
     [[nodiscard]] u32 co_get_object_context(Marshaler& m);
-    /// CoGetApartmentType — the calling thread's apartment type/qualifier.
+    /// CoGetDefaultContext(APTTYPE, REFIID, void**) (com_context.cpp).
+    [[nodiscard]] u32 co_get_default_context(Marshaler& m);
+    /// CoGetCallerTID(LPDWORD) (com_context.cpp).
+    [[nodiscard]] u32 co_get_caller_tid(Marshaler& m);
+    /// CoGetApartmentType -- the calling thread's apartment type/qualifier.
     [[nodiscard]] u32 co_get_apartment_type(Marshaler& m);
+    /// CoRegisterMessageFilter(LPMESSAGEFILTER, LPMESSAGEFILTER*).
+    [[nodiscard]] u32 co_register_message_filter(Marshaler& m);
+    /// CoUnmarshalInterface(LPSTREAM, REFIID, LPVOID*).
+    [[nodiscard]] u32 co_unmarshal_interface(Marshaler& m);
+    /// CoGetObject(LPCWSTR, BIND_OPTS*, REFIID, void**).
+    [[nodiscard]] u32 co_get_object(Marshaler& m);
     [[nodiscard]] u32 co_get_context_token(Marshaler& m);
     /// Build the per-thread COM context object. Caller holds m_com_mutex.
     [[nodiscard]] bool materialize_threading_info_locked(Marshaler& m,
@@ -599,6 +683,8 @@ public:
     [[nodiscard]] u32 agile_release(Marshaler& m);
     [[nodiscard]] u32 agile_resolve(Marshaler& m);
     [[nodiscard]] u32 prop_variant_copy(Marshaler& m);
+    /// MkParseDisplayName(pbc, szUserName, pchEaten, ppmk) (com_system_monikers.cpp).
+    [[nodiscard]] u32 mk_parse_display_name(Marshaler& m);
     /// HKCR\<ProgID>\CLSID lookup shared by CLSIDFromString/CLSIDFromProgID.
     [[nodiscard]] u32 clsid_from_progid_text(const std::u16string& progid, Guid& clsid);
     [[nodiscard]] u32 prop_variant_copy_at(Marshaler& m, GuestAddr dst, GuestAddr src);
@@ -635,7 +721,7 @@ public:
     [[nodiscard]] u32 com_threading_info_get_logical_thread_id(Marshaler& m);
     [[nodiscard]] u32 com_threading_info_set_logical_thread_id(Marshaler& m);
 
-    // DirectShow Filter Graph (minimal stub — no real decode/render).
+    // DirectShow Filter Graph (minimal stub -- no real decode/render).
     [[nodiscard]] u32 filter_graph_query_interface(Marshaler& m);
     [[nodiscard]] u32 filter_graph_add_ref(Marshaler& m);
     [[nodiscard]] u32 filter_graph_release(Marshaler& m);
@@ -704,7 +790,7 @@ public:
     /// IMediaPosition method `op` is the SDK vtable index after IDispatch.
     [[nodiscard]] u32 filter_graph_media_position(Marshaler& m, u32 op);
 
-    /// CoTaskMemAlloc — allocate in guest address space
+    /// CoTaskMemAlloc -- allocate in guest address space
     /// True when the calling thread is in an apartment, counting the
     /// implicit MTA (any thread holding the MTA puts uninitialized threads in
     /// it; Learn APTTYPEQUALIFIER_IMPLICIT_MTA).
@@ -732,17 +818,17 @@ public:
         GuestAddr riid_ptr, GuestAddr ppv_ptr);
     [[nodiscard]] GuestAddr co_task_mem_alloc_guest(u64 size);
 
-    /// CoTaskMemFree — release guest task memory.
+    /// CoTaskMemFree -- release guest task memory.
     void co_task_mem_free_guest(GuestAddr address);
 
-    /// CoTaskMemRealloc — resize guest task memory.
+    /// CoTaskMemRealloc -- resize guest task memory.
     [[nodiscard]] GuestAddr co_task_mem_realloc_guest(
         GuestAddr address, u64 size);
 
-    /// CoGetMalloc — return the process IMalloc (task allocator).
+    /// CoGetMalloc -- return the process IMalloc (task allocator).
     void impl_CoGetMalloc(Marshaler& m);
 
-    /// CoRegisterInitializeSpy / CoRevokeInitializeSpy — apartment init spies.
+    /// CoRegisterInitializeSpy / CoRevokeInitializeSpy -- apartment init spies.
     void impl_CoRegisterInitializeSpy(Marshaler& m);
     void impl_CoRevokeInitializeSpy(Marshaler& m);
     void imalloc_query_interface(Marshaler& m);
@@ -755,7 +841,7 @@ public:
     void imalloc_did_alloc(Marshaler& m);
     void imalloc_heap_minimize(Marshaler& m);
 
-    /// CoTaskMemAlloc (legacy host-side — kept for compatibility)
+    /// CoTaskMemAlloc (legacy host-side -- kept for compatibility)
     [[nodiscard]] void* co_task_mem_alloc(usize size);
 
     /// CoTaskMemFree
@@ -764,11 +850,11 @@ public:
     /// CoTaskMemRealloc
     [[nodiscard]] void* co_task_mem_realloc(void* ptr, usize size);
 
-    /// OleInitialize — delegates to co_initialize_ex(COINIT_APARTMENTTHREADED)
+    /// OleInitialize -- delegates to co_initialize_ex(COINIT_APARTMENTTHREADED)
     [[nodiscard]] u32 ole_initialize();
     [[nodiscard]] u32 ole_initialize(Marshaler& m);
 
-    /// OleUninitialize — delegates to co_uninitialize()
+    /// OleUninitialize -- delegates to co_uninitialize()
     void ole_uninitialize();
     void ole_uninitialize(Marshaler& m);
 
@@ -848,7 +934,7 @@ public:
     void memory_stream_stat(Marshaler& m);
     void memory_stream_clone(Marshaler& m);
 
-    // Accessors for testing — report the host-only apartment (no guest thread).
+    // Accessors for testing -- report the host-only apartment (no guest thread).
     [[nodiscard]] u32 init_count() const noexcept {
         std::lock_guard<std::mutex> lock(m_com_mutex);
         auto it = m_apartments.find(0);
@@ -877,6 +963,7 @@ private:
         u32 ole_init_count{0};       ///< OleInitialize count on this thread
         u64 sta_id{0};               ///< RoGetApartmentIdentifier of an STA
         GuestAddr ole_tls{0};        ///< guest OLE TLS block, once published
+        GuestAddr message_filter{0}; ///< CoRegisterMessageFilter (STA only, held ref)
     };
 
     /// Guest address of the OLE TLS block for this thread, allocating and
@@ -911,6 +998,7 @@ private:
         Unicode,
         PersistFile,
         PropertyStore,
+        PersistStream,
     };
 
     struct ShellLinkInterfaceBinding {
@@ -923,13 +1011,28 @@ private:
         GuestAddr unicode_iface{0};
         GuestAddr persist_iface{0};
         GuestAddr propstore_iface{0};
+        GuestAddr persist_stream_iface{0};
         u32 ref_count{1};
         std::string target_path;
         std::string arguments;
         std::string working_dir;
         std::string description;
         std::string icon_path;
+        i32 icon_index{0};
         i32 show_cmd{1};
+        u16 hotkey{0};
+        /// SetRelativePath's path (used when the target is resolved; the
+        /// saved RelativePath is computed from the link's own location).
+        std::string relative_hint;
+        /// Header facts of a loaded link (FileAttributes, times, FileSize):
+        /// GetPath's WIN32_FIND_DATA when the target cannot be examined.
+        u32 loaded_attributes{0};
+        u64 loaded_creation_time{0}, loaded_access_time{0}, loaded_write_time{0};
+        u64 loaded_size{0};
+        /// IPersistFile::GetCurFile: the file last loaded or saved with
+        /// fRemember (empty: none).
+        std::string cur_file;
+        bool dirty{false};
         /// IPropertyStore values: each is a guest PROPVARIANT owned by the
         /// link (PropVariantCopy in, PropVariantCopy out), in set order.
         struct Property {
@@ -943,6 +1046,19 @@ private:
     /// nothing serializable is set).
     [[nodiscard]] std::vector<u8> shelllink_property_block(
         Marshaler& m, const std::vector<ShellLinkState::Property>& props);
+    /// Guest PROPVARIANTs for the serialized property storages of a loaded
+    /// PropertyStoreDataBlock (the inverse of shelllink_property_block).
+    [[nodiscard]] std::vector<ShellLinkState::Property> shelllink_load_properties(
+        Marshaler& m, const std::vector<u8>& storages);
+    /// The bytes IPersistFile::Save / IPersistStream::Save write for @p st;
+    /// @p link_path is the file being written (empty for a stream).
+    [[nodiscard]] std::vector<u8> shelllink_serialize(
+        Marshaler& m, const ShellLinkState& st, const std::string& link_path);
+    /// Replace @p sid's state with a parsed link (IPersistFile/Stream::Load).
+    void shelllink_apply_loaded(Marshaler& m, u32 sid, const shell_link::LinkData& loaded);
+    /// Common getter for the IShellLinkA/W string properties.
+    [[nodiscard]] u32 shelllink_get_string(Marshaler& m, std::string ShellLinkState::* field,
+                                           bool path_semantics);
 
     /// Bytes behind one or more IStream objects (clones share it). Two kinds:
     /// SHCreateMemStream keeps a host vector; CreateStreamOnHGlobal keeps its
@@ -1048,6 +1164,10 @@ private:
         OutputPin,
         MediaSample,
         EnumFilters,
+        /// The interfaces of filter_graph_ext.cpp (IMediaFilter, IGraphConfig, ...).
+        Extension,
+        /// The non-delegating IUnknown of an aggregated graph.
+        InnerUnknown,
     };
 
     struct FilterGraphInterfaceBinding {
@@ -1119,7 +1239,7 @@ private:
         /// Learn IMediaEvent::GetEventHandle: manual-reset event, signaled
         /// while the notification queue is non-empty. Do not close this handle.
         u32 event_handle{0};
-        /// IMediaEventEx::SetNotifyWindow — hwnd 0 disables window notify.
+        /// IMediaEventEx::SetNotifyWindow -- hwnd 0 disables window notify.
         u64 notify_hwnd{0};
         u32 notify_msg{0};
         u64 notify_instance{0};
@@ -1208,6 +1328,35 @@ private:
         i64 seek_stop_cache{-1};
         /// The final Release is tearing the graph down.
         bool releasing{false};
+
+        // ---- filter_graph_ext.cpp ----
+        /// Controlling unknown when the graph is aggregated (0 otherwise) and
+        /// the graph's own non-delegating IUnknown handed to it.
+        GuestAddr outer{0};
+        GuestAddr inner_unknown{0};
+        /// One object per extension interface (FilterGraphExt order).
+        std::array<GuestAddr, 16> ext_ifaces{};
+        /// IObjectWithSite: the site, not AddRef'd (measured).
+        GuestAddr site{0};
+        /// IRegisterServiceProvider: service GUID -> AddRef'd IUnknown.
+        std::vector<std::pair<Guid, GuestAddr>> services;
+        /// IAMGraphStreams::SyncUsingStreamOffset / SetMaxGraphLatency.
+        bool sync_using_stream_offset{false};
+        i64 max_graph_latency{0};
+        /// IGraphConfig filter cache (AddRef'd) and AM_FILTER_FLAGS_REMOVABLE.
+        std::vector<GuestAddr> filter_cache;
+        std::vector<std::pair<GuestAddr, u32>> filter_flags;
+        /// IPersistStream::IsDirty.
+        bool dirty{true};
+        /// IMediaFilter::SetSyncSource(NULL): run without a clock until
+        /// SetDefaultSyncSource or another SetSyncSource.
+        bool clock_none{false};
+        /// IMediaFilter::Run(tStart): the start time the next run uses.
+        std::optional<i64> run_start_override;
+        /// Aggregated helpers: the free-threaded marshaler and the filter
+        /// mapper (inner IUnknowns, created on first use).
+        GuestAddr ftm_inner{0};
+        GuestAddr mapper_inner{0};
     };
 
     /// Everything the streaming thread uses. Set up on the application
@@ -1238,6 +1387,8 @@ private:
         std::vector<GuestAddr> filters;
         /// The graph clock the deferred Run reads its tStart from (0: none).
         GuestAddr clock{0};
+        /// IMediaFilter::Run(tStart) for the deferred Run.
+        std::optional<i64> run_start_override;
         // --- guarded by mutex ---
         u32 target{0};            ///< 0 Stopped, 1 Paused, 2 Running
         u32 generation{0};        ///< bumped by every state command
@@ -1254,8 +1405,26 @@ private:
         u32 delivered{0};
     };
 
+public:
+    /// filter_graph_ext.cpp: the remaining Filter Graph Manager interfaces
+    /// (dshow_qi_census_probe), the aggregated graph's inner IUnknown and
+    /// the delegating IUnknown of every interface of an aggregated graph.
+    [[nodiscard]] u32 filter_graph_ext_method(Marshaler& m, u32 iface, u32 slot);
+    [[nodiscard]] u32 filter_graph_inner_method(Marshaler& m, u32 slot);
+    [[nodiscard]] bool create_filter_graph_ext(Marshaler& m, FilterGraphState& st, u32 sid);
+    [[nodiscard]] GuestAddr resolve_filter_graph_ext(Marshaler& m, FilterGraphState& st,
+                                                     const Guid& iid, bool& addref_outer);
+    void destroy_filter_graph_ext(Marshaler& m, FilterGraphState& st);
+    /// The graph's controlling unknown: the outer object, else its IUnknown.
+    [[nodiscard]] GuestAddr filter_graph_controlling_unknown(const FilterGraphState& st) const {
+        return st.outer != 0 ? st.outer : st.graph_builder_iface;
+    }
+    /// A free-threaded marshaler aggregated by @p outer: its inner IUnknown.
+    [[nodiscard]] GuestAddr ftm_create_inner(Marshaler& m, GuestAddr outer);
+private:
+
     friend u32 filter_graph_co_create_instance(
-        ComCoreManager& mgr, Marshaler& m, const Guid& iid);
+        ComCoreManager& mgr, Marshaler& m, const Guid& iid, GuestAddr outer);
 
     [[nodiscard]] GuestAddr resolve_filter_graph_iface(
         const FilterGraphState& st, const Guid& iid) const;
@@ -1382,6 +1551,42 @@ private:
         const RemoteInterfaceProxy& proxy, u32 slot,
         std::span<const u64> arguments) const;
 
+    // remote_proxy_invoke's steps (com_remote_invoke.cpp).
+    struct RemoteInvokeState;
+    void release_remote_invoke_resources(RemoteInvokeState& state) const;
+    [[nodiscard]] u32 marshal_remote_parameter(
+        Marshaler& m, const AutomationMethodLayout& layout, u16 index,
+        usize& client_abi_index, RemoteInvokeState& state);
+    [[nodiscard]] u32 copy_remote_output_parameters(
+        Marshaler& m, RemoteInvokeState& state);
+
+    // CoCreateInstance's steps (com_create_instance.cpp), in lookup order.
+    [[nodiscard]] u32 create_from_registered_class_object(
+        Marshaler& m, GuestAddr registered_factory,
+        std::shared_ptr<ClassObjectBorrow>& borrowed, u32 context,
+        GuestAddr outer, GuestAddr riid_ptr, GuestAddr ppv_ptr);
+    [[nodiscard]] bool find_remote_com_class(
+        const ipc::ComClassId& class_id, u32 context,
+        ipc::ComClassSnapshot& snapshot);
+    [[nodiscard]] u32 create_from_remote_class(
+        Marshaler& m, const ipc::ComClassSnapshot& found, GuestAddr outer,
+        const Guid& iid, GuestAddr ppv_ptr);
+    void start_local_service_activation(
+        const Guid& clsid, u32 context, bool& local_service_registered,
+        bool& activation_started, pid_t& server_pid);
+    void start_local_server_activation(
+        const Guid& clsid, u32 context, bool local_service_registered,
+        bool& local_server_registered, bool& activation_started,
+        pid_t& server_pid);
+    [[nodiscard]] u32 create_mmdevice_enumerator(
+        Marshaler& m, const Guid& iid, GuestAddr outer, GuestAddr ppv_ptr);
+    [[nodiscard]] u32 create_global_options(
+        Marshaler& m, const Guid& iid, GuestAddr ppv_ptr);
+    [[nodiscard]] u32 create_network_list_manager(
+        Marshaler& m, const Guid& iid, GuestAddr ppv_ptr);
+    [[nodiscard]] u32 create_shell_link(
+        Marshaler& m, const Guid& iid, GuestAddr ppv_ptr);
+
     [[nodiscard]] bool read_shelllink_string(
         Marshaler& m,
         const ShellLinkInterfaceBinding& binding,
@@ -1394,9 +1599,12 @@ private:
     windowing::CocoaBridge* m_cocoa_bridge{nullptr};
     std::shared_ptr<ShellItemDialogs> m_item_dialogs;   ///< created on first use
     std::once_flag m_item_dialogs_once;
+    std::shared_ptr<OleHelperObjects> m_helper_objects;  ///< created on first use
+    std::once_flag m_helper_objects_once;
     SyncManager* m_sync{nullptr};
     MessageSendManager* m_message_send{nullptr};
     capsule::Registry* m_registry{nullptr};
+    std::function<std::optional<std::string>(std::string_view)> m_environment_lookup;
     ModuleManager* m_modules{nullptr};
     ComTaskMemoryManager* m_guest_task_memory{nullptr};
     GuestCall m_guest_call;
@@ -1404,7 +1612,6 @@ private:
     /// RegisterDragDrop registrations: HWND -> AddRef'd IDropTarget.
     std::mutex m_drop_targets_mutex;
     std::unordered_map<u64, GuestAddr> m_drop_targets;
-
 
     // Family locks may nest this allocator lock; it never acquires a family
     // lock and is never held across guest calls, table operations or I/O.
@@ -1534,6 +1741,9 @@ private:
         /// its own reference the same way). 0 when none is registered.
         u64 event_handle{0};
         std::unique_ptr<audio::IAudioPushVoice> voice;
+        /// IAudioClient2's software-stream properties, set before Initialize.
+        u32 category{0};
+        u32 options{0};
         /// Initialize's StreamFlags (AUDCLNT_STREAMFLAGS_* | SESSIONFLAGS_*).
         u32 stream_flags{0};
         /// Frames handed to the voice since the last Reset. Minus the voice's
@@ -1589,6 +1799,10 @@ private:
     std::unordered_map<GuestAddr, AudioClientState> m_audio_clients;
     /// IAudioClient::Initialize for a capture endpoint, after the common
     /// checks. Caller holds m_com_mutex.
+    [[nodiscard]] u32 initialize_audio_client(Marshaler& m, u32 share_mode, u32 flags,
+                                             u64 duration, u64 periodicity,
+                                             GuestAddr format_ptr, GuestAddr session_ptr,
+                                             std::optional<u32> shared_period);
     [[nodiscard]] u32 initialize_capture_locked(GuestAddr object, AudioClientState& state,
                                                 u32 flags, u64 duration,
                                                 const audio::PcmFormat& format,
@@ -1626,9 +1840,19 @@ private:
         u32 streams{0};
         u32 running_streams{0};
         u32 state{0};
+        GuestAddr manager_service{0};
     };
     std::unordered_map<u32, AudioSessionState> m_audio_sessions;
     u32 m_next_audio_session{1};
+    struct AudioSessionManagerState {
+        u32 refs{1};
+        AudioEndpointRef endpoint;
+    };
+    std::unordered_map<GuestAddr, AudioSessionManagerState> m_audio_session_managers;
+    std::array<GuestAddr, 2> m_audio_session_manager_vtables{};
+    [[nodiscard]] u32 activate_audio_session_manager(Marshaler& m, const Guid& iid,
+                                                      const AudioEndpointRef& endpoint);
+    [[nodiscard]] bool audio_session_manager_endpoint_present(const AudioEndpointRef& endpoint) const;
     /// The session volume of the process on one endpoint: ISimpleAudioVolume
     /// and IChannelAudioVolume read and write it through any of the process's
     /// sessions there (measured, wasapi_services_probe). Sessions belong to an
@@ -1667,6 +1891,7 @@ private:
         AudioServiceKind kind{AudioServiceKind::Clock};
         u32 refs{0};
         GuestAddr client{0};
+        u32 managed_session{0};
         std::vector<std::pair<AudioFacet, GuestAddr>> facets;
     };
     std::unordered_map<GuestAddr, AudioServiceState> m_audio_services;
@@ -1700,6 +1925,14 @@ private:
     /// Caller holds no lock.
     [[nodiscard]] GuestAddr get_audio_service(Marshaler& m, GuestAddr client,
                                               AudioServiceKind kind, AudioFacet facet);
+    [[nodiscard]] GuestAddr get_audio_service_locked(Marshaler& m, GuestAddr client,
+                                                     AudioServiceKind kind, AudioFacet facet,
+                                                     u32 managed_session = 0);
+    [[nodiscard]] u32 audio_session_manager_get_service(Marshaler& m, AudioFacet facet);
+    [[nodiscard]] u32 audio_service_session_id_locked(GuestAddr facet, AudioFacet expected);
+    [[nodiscard]] u32 find_or_create_audio_session_locked(const Guid& guid, bool cross,
+                                                         bool capture, const std::string& uid);
+    void erase_empty_audio_session_locked(u32 session);
     /// Resolve `this` of a service method to its block. Caller holds m_com_mutex.
     [[nodiscard]] AudioServiceState* find_audio_service_locked(GuestAddr facet,
                                                                AudioFacet expected);
@@ -1758,7 +1991,7 @@ private:
     };
     std::unordered_map<GuestAddr, ThreadingInfoState> m_threading_infos;
     std::unordered_map<GuestAddr, GuestAddr> m_threading_info_iface_to_teb;
-    /// First thread to enter an STA — APTTYPE_MAINSTA belongs to it alone.
+    /// First thread to enter an STA -- APTTYPE_MAINSTA belongs to it alone.
     GuestAddr m_main_sta_teb{0};
     std::unordered_map<GuestAddr, u32> m_ftm_refs;
     std::unordered_map<GuestAddr, GuestAddr> m_ftm_outer;
@@ -1802,6 +2035,9 @@ private:
         m_memory_streams;
     std::mutex m_interthread_mutex;
     std::unordered_map<GuestAddr, InterThreadMarshal> m_interthread_marshals;
+    /// Inter-thread packets CoUnmarshalInterface has spent (a second
+    /// unmarshal is CO_E_OBJNOTCONNECTED).
+    std::set<GuestAddr> m_spent_interthread_streams;
     std::mutex m_running_object_table_mutex;
     GuestAddr m_running_object_table{0};
     u32 m_running_object_table_refs{1};
@@ -1823,6 +2059,13 @@ private:
     std::chrono::milliseconds m_local_server_registration_timeout{60000};
     AutomationLayoutResolver m_automation_layout_resolver;
     AutomationBstrAllocator m_automation_bstr_allocator;
+    DxDiagFactsProvider m_dxdiag_facts_provider;
+    std::shared_ptr<void> m_dxdiag_state;
+    std::shared_ptr<void> m_devenum_state;
+    std::shared_ptr<void> m_drag_drop_helper_state;
+    std::shared_ptr<void> m_filter_mapper_state;
+    WmiInstancesProvider m_wmi_instances_provider;
+    std::shared_ptr<void> m_wmi_state;
     ExternalClassFactory    m_external_class_factory;
     std::mutex m_proxy_stub_mutex;
     std::unordered_map<std::string, Guid> m_proxy_stub_clsids;
@@ -1850,9 +2093,10 @@ void append_wasapi_service_exports(DllExports& exports, ComCoreManager& mgr);
 /// IAudioClient2 / IAudioClient3 are not implemented: log the request once
 /// (UNIMPLEMENTED, naming `api`) when `iid` is one of them. The caller answers
 /// E_NOINTERFACE, the documented "interface not available" result.
-void note_unimplemented_audio_client_version(const Guid& iid, const char* api);
+bool is_audio_client2_iid(const Guid& iid);
+bool is_audio_client3_iid(const Guid& iid);
 /// The guest's QueryPerformanceCounter now, in 100-nanosecond units (the unit
 /// IAudioClock::GetPosition reports its QPC position in).
 [[nodiscard]] u64 audio_qpc_now_hns() noexcept;
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

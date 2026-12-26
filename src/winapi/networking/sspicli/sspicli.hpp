@@ -2,7 +2,7 @@
 #pragma once
 
 /// @file sspicli.hpp
-/// @brief SspiCli.dll — untrusted LSA connection and GetUserNameEx.
+/// @brief SspiCli.dll -- untrusted LSA connection and GetUserNameEx.
 ///
 /// On Windows secur32.dll forwards its Lsa* and GetUserNameEx* exports to
 /// sspicli.dll, so both DLLs expose one implementation. Vitreo's LSA has no
@@ -14,10 +14,9 @@
 #include "winapi/core/thunk_registry.hpp"
 
 #include <string>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline sspicli {
 
 /// Owner object kept for the sspicli.dll registration; the LSA state is
 /// process-wide and shared with secur32.dll.
@@ -42,10 +41,11 @@ void append_sspicli_forwarded_exports(DllExports& exports);
 void append_secur32_computer_object_name_exports(DllExports& exports);
 
 /// The NameSamCompatible name ("<computer>\\<user>") Vitreo reports. The
-/// parts match GetComputerNameW ("VITREO") and GetUserNameW ("VitUser").
-[[nodiscard]] const char* sspi_sam_compatible_name();
+/// parts match GetComputerNameW (the host's NetBIOS name) and GetUserNameW
+/// (the Mac user's account name, platform/host_user_name).
+[[nodiscard]] std::string sspi_sam_compatible_name();
 
 /// Print "[vitreo] UNIMPLEMENTED <what>" to stderr once per distinct `what`.
 void sspi_unimplemented_once(const std::string& what);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::sspicli

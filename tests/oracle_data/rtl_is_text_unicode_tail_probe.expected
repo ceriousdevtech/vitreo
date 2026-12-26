@@ -1,0 +1,296 @@
+ptr=8
+H1 off=0 beyond=0000 r=1 m=1003
+H1 off=0 beyond=0041 r=1 m=1003
+H1 off=0 beyond=00a0 r=1 m=1003
+H1 off=0 beyond=4141 r=1 m=1003
+H1 off=0 beyond=4100 r=1 m=1003
+H1 off=0 beyond=0100 r=1 m=1003
+H1 off=0 beyond=00ff r=1 m=1003
+H1 off=0 beyond=eeee r=1 m=1003
+H1 off=2 beyond=0000 r=1 m=1003
+H1 off=2 beyond=0041 r=1 m=1003
+H1 off=2 beyond=00a0 r=1 m=1003
+H1 off=2 beyond=4141 r=1 m=1003
+H1 off=2 beyond=4100 r=1 m=1003
+H1 off=2 beyond=0100 r=1 m=1003
+H1 off=2 beyond=00ff r=1 m=1003
+H1 off=2 beyond=eeee r=1 m=1003
+H1 off=4 beyond=0000 r=1 m=1003
+H1 off=4 beyond=0041 r=1 m=1003
+H1 off=4 beyond=00a0 r=1 m=1003
+H1 off=4 beyond=4141 r=1 m=1003
+H1 off=4 beyond=4100 r=1 m=1003
+H1 off=4 beyond=0100 r=1 m=1003
+H1 off=4 beyond=00ff r=1 m=1003
+H1 off=4 beyond=eeee r=1 m=1003
+H1 off=6 beyond=0000 r=1 m=1003
+H1 off=6 beyond=0041 r=1 m=1003
+H1 off=6 beyond=00a0 r=1 m=1003
+H1 off=6 beyond=4141 r=1 m=1003
+H1 off=6 beyond=4100 r=1 m=1003
+H1 off=6 beyond=0100 r=1 m=1003
+H1 off=6 beyond=00ff r=1 m=1003
+H1 off=6 beyond=eeee r=1 m=1003
+H1 off=8 beyond=0000 r=1 m=1003
+H1 off=8 beyond=0041 r=1 m=1003
+H1 off=8 beyond=00a0 r=1 m=1003
+H1 off=8 beyond=4141 r=1 m=1003
+H1 off=8 beyond=4100 r=1 m=1003
+H1 off=8 beyond=0100 r=1 m=1003
+H1 off=8 beyond=00ff r=1 m=1003
+H1 off=8 beyond=eeee r=1 m=1003
+H1 off=1 beyond=0000 r=1 m=1003
+H1 off=1 beyond=0041 r=1 m=1003
+H1 off=1 beyond=00a0 r=1 m=1003
+H1 off=1 beyond=4141 r=1 m=1003
+H1 off=1 beyond=4100 r=1 m=1003
+H1 off=1 beyond=0100 r=1 m=1003
+H1 off=1 beyond=00ff r=1 m=1003
+H1 off=1 beyond=eeee r=1 m=1003
+H2 beyond=4141 last=68 r=1 m=1003
+H2 beyond=4141 last=7f r=1 m=1003
+H2 beyond=4141 last=00 r=1 m=1003
+H2 beyond=4141 last=30 r=1 m=1003
+H2 beyond=4141 last=50 r=1 m=1003
+H2 beyond=4141 last=60 r=1 m=1003
+H2 beyond=4141 last=66 r=1 m=1003
+H2 beyond=4141 last=67 r=1 m=1003
+H2 beyond=4141 last=69 r=1 m=1003
+H2 beyond=4141 last=6a r=1 m=1003
+H2 beyond=4141 last=70 r=1 m=1003
+H2 beyond=4141 last=78 r=1 m=1003
+H2 beyond=4141 last=41 r=1 m=1003
+H2 beyond=4141 last=61 r=1 m=1003
+H2 beyond=0000 last=68 r=1 m=1003
+H2 beyond=0000 last=7f r=1 m=1003
+H2 beyond=0000 last=00 r=1 m=1003
+H2 beyond=0000 last=30 r=1 m=1003
+H2 beyond=0000 last=50 r=1 m=1003
+H2 beyond=0000 last=60 r=1 m=1003
+H2 beyond=0000 last=66 r=1 m=1003
+H2 beyond=0000 last=67 r=1 m=1003
+H2 beyond=0000 last=69 r=1 m=1003
+H2 beyond=0000 last=6a r=1 m=1003
+H2 beyond=0000 last=70 r=1 m=1003
+H2 beyond=0000 last=78 r=1 m=1003
+H2 beyond=0000 last=41 r=1 m=1003
+H2 beyond=0000 last=61 r=1 m=1003
+H2 beyond=0061 last=68 r=1 m=1003
+H2 beyond=0061 last=7f r=1 m=1003
+H2 beyond=0061 last=00 r=1 m=1003
+H2 beyond=0061 last=30 r=1 m=1003
+H2 beyond=0061 last=50 r=1 m=1003
+H2 beyond=0061 last=60 r=1 m=1003
+H2 beyond=0061 last=66 r=1 m=1003
+H2 beyond=0061 last=67 r=1 m=1003
+H2 beyond=0061 last=69 r=1 m=1003
+H2 beyond=0061 last=6a r=1 m=1003
+H2 beyond=0061 last=70 r=1 m=1003
+H2 beyond=0061 last=78 r=1 m=1003
+H2 beyond=0061 last=41 r=1 m=1003
+H2 beyond=0061 last=61 r=1 m=1003
+H3 n=4 zero@0 r=1 m=1000
+H3 n=4 zero@1 r=1 m=1000
+H3 n=4 zero@2 r=1 m=1000
+H3 n=4 zero@3 r=0 m=0000
+H3 n=5 zero@0 r=0 m=1200
+H3 n=5 zero@1 r=0 m=1200
+H3 n=5 zero@2 r=0 m=1200
+H3 n=5 zero@3 r=0 m=0200
+H3 n=5 zero@4 r=0 m=0200
+H3 n=6 zero@0 r=1 m=1000
+H3 n=6 zero@1 r=1 m=1000
+H3 n=6 zero@2 r=1 m=1000
+H3 n=6 zero@3 r=1 m=1000
+H3 n=6 zero@4 r=1 m=1000
+H3 n=6 zero@5 r=0 m=0000
+H3 n=7 zero@0 r=0 m=1200
+H3 n=7 zero@1 r=0 m=1200
+H3 n=7 zero@2 r=0 m=1200
+H3 n=7 zero@3 r=0 m=1200
+H3 n=7 zero@4 r=0 m=1200
+H3 n=7 zero@5 r=0 m=0200
+H3 n=7 zero@6 r=0 m=0200
+H3 n=8 zero@0 r=1 m=1000
+H3 n=8 zero@1 r=1 m=1000
+H3 n=8 zero@2 r=1 m=1000
+H3 n=8 zero@3 r=1 m=1000
+H3 n=8 zero@4 r=1 m=1000
+H3 n=8 zero@5 r=1 m=1000
+H3 n=8 zero@6 r=1 m=1000
+H3 n=8 zero@7 r=0 m=0000
+H3 n=9 zero@0 r=0 m=1200
+H3 n=9 zero@1 r=0 m=1200
+H3 n=9 zero@2 r=0 m=1200
+H3 n=9 zero@3 r=0 m=1200
+H3 n=9 zero@4 r=0 m=1200
+H3 n=9 zero@5 r=0 m=1200
+H3 n=9 zero@6 r=0 m=1200
+H3 n=9 zero@7 r=0 m=0200
+H3 n=9 zero@8 r=0 m=0200
+H3 n=10 zero@0 r=1 m=1000
+H3 n=10 zero@1 r=1 m=1000
+H3 n=10 zero@2 r=1 m=1000
+H3 n=10 zero@3 r=1 m=1000
+H3 n=10 zero@4 r=1 m=1000
+H3 n=10 zero@5 r=1 m=1000
+H3 n=10 zero@6 r=1 m=1000
+H3 n=10 zero@7 r=1 m=1000
+H3 n=10 zero@8 r=1 m=1000
+H3 n=10 zero@9 r=0 m=0000
+H3 n=11 zero@0 r=0 m=1200
+H3 n=11 zero@1 r=0 m=1200
+H3 n=11 zero@2 r=0 m=1200
+H3 n=11 zero@3 r=0 m=1200
+H3 n=11 zero@4 r=0 m=1200
+H3 n=11 zero@5 r=0 m=1200
+H3 n=11 zero@6 r=0 m=1200
+H3 n=11 zero@7 r=0 m=1200
+H3 n=11 zero@8 r=0 m=1200
+H3 n=11 zero@9 r=0 m=0200
+H3 n=11 zero@10 r=0 m=0200
+H3 n=12 zero@0 r=1 m=1000
+H3 n=12 zero@1 r=1 m=1000
+H3 n=12 zero@2 r=1 m=1000
+H3 n=12 zero@3 r=1 m=1000
+H3 n=12 zero@4 r=1 m=1000
+H3 n=12 zero@5 r=1 m=1000
+H3 n=12 zero@6 r=1 m=1000
+H3 n=12 zero@7 r=1 m=1000
+H3 n=12 zero@8 r=1 m=1000
+H3 n=12 zero@9 r=1 m=1000
+H3 n=12 zero@10 r=1 m=1000
+H3 n=12 zero@11 r=0 m=0000
+H4 beyond=4141 01 01 r=1 m=0003
+H4 beyond=4141 01 20 r=1 m=0003
+H4 beyond=4141 01 41 r=1 m=0003
+H4 beyond=4141 01 61 r=1 m=0003
+H4 beyond=4141 01 7e r=1 m=0003
+H4 beyond=4141 20 01 r=1 m=0007
+H4 beyond=4141 20 20 r=1 m=0007
+H4 beyond=4141 20 41 r=1 m=0007
+H4 beyond=4141 20 61 r=1 m=0007
+H4 beyond=4141 20 7e r=1 m=0007
+H4 beyond=4141 41 01 r=1 m=0003
+H4 beyond=4141 41 20 r=1 m=0003
+H4 beyond=4141 41 41 r=1 m=0003
+H4 beyond=4141 41 61 r=1 m=0003
+H4 beyond=4141 41 7e r=1 m=0003
+H4 beyond=4141 61 01 r=1 m=0003
+H4 beyond=4141 61 20 r=1 m=0003
+H4 beyond=4141 61 41 r=1 m=0003
+H4 beyond=4141 61 61 r=1 m=0003
+H4 beyond=4141 61 7e r=1 m=0003
+H4 beyond=4141 7e 01 r=1 m=0003
+H4 beyond=4141 7e 20 r=1 m=0003
+H4 beyond=4141 7e 41 r=1 m=0003
+H4 beyond=4141 7e 61 r=1 m=0003
+H4 beyond=4141 7e 7e r=1 m=0003
+H4 beyond=0000 01 01 r=1 m=0003
+H4 beyond=0000 01 20 r=1 m=0003
+H4 beyond=0000 01 41 r=1 m=0003
+H4 beyond=0000 01 61 r=1 m=0003
+H4 beyond=0000 01 7e r=1 m=0003
+H4 beyond=0000 20 01 r=1 m=0007
+H4 beyond=0000 20 20 r=1 m=0007
+H4 beyond=0000 20 41 r=1 m=0007
+H4 beyond=0000 20 61 r=1 m=0007
+H4 beyond=0000 20 7e r=1 m=0007
+H4 beyond=0000 41 01 r=1 m=0003
+H4 beyond=0000 41 20 r=1 m=0003
+H4 beyond=0000 41 41 r=1 m=0003
+H4 beyond=0000 41 61 r=1 m=0003
+H4 beyond=0000 41 7e r=1 m=0003
+H4 beyond=0000 61 01 r=1 m=0003
+H4 beyond=0000 61 20 r=1 m=0003
+H4 beyond=0000 61 41 r=1 m=0003
+H4 beyond=0000 61 61 r=1 m=0003
+H4 beyond=0000 61 7e r=1 m=0003
+H4 beyond=0000 7e 01 r=1 m=0003
+H4 beyond=0000 7e 20 r=1 m=0003
+H4 beyond=0000 7e 41 r=1 m=0003
+H4 beyond=0000 7e 61 r=1 m=0003
+H4 beyond=0000 7e 7e r=1 m=0003
+H5 beyond=4141 a*1 r=0 m=0005
+H5 beyond=4141 a*2 r=1 m=0003
+H5 beyond=4141 a*3 r=1 m=1003
+H5 beyond=4141 a*4 r=1 m=1003
+H5 beyond=4141 a*5 r=1 m=1003
+H5 beyond=4141 a*6 r=1 m=1003
+H5 beyond=4141 a*7 r=1 m=1003
+H5 beyond=4141 a*8 r=1 m=1003
+H5 beyond=4141 a*9 r=1 m=1003
+H5 beyond=4141 a*10 r=1 m=1003
+H5 beyond=4141 a*11 r=1 m=1003
+H5 beyond=4141 a*12 r=1 m=1003
+H5 beyond=0000 a*1 r=0 m=0005
+H5 beyond=0000 a*2 r=1 m=0003
+H5 beyond=0000 a*3 r=1 m=1003
+H5 beyond=0000 a*4 r=1 m=1003
+H5 beyond=0000 a*5 r=1 m=1003
+H5 beyond=0000 a*6 r=1 m=1003
+H5 beyond=0000 a*7 r=1 m=1003
+H5 beyond=0000 a*8 r=1 m=1003
+H5 beyond=0000 a*9 r=1 m=1003
+H5 beyond=0000 a*10 r=1 m=1003
+H5 beyond=0000 a*11 r=1 m=1003
+H5 beyond=0000 a*12 r=1 m=1003
+H6 beyond=4141 seq2 r=1 m=0003
+H6 beyond=4141 seq3 r=1 m=1003
+H6 beyond=4141 seq4 r=1 m=1003
+H6 beyond=4141 seq5 r=1 m=1003
+H6 beyond=4141 seq6 r=1 m=1003
+H6 beyond=4141 seq7 r=1 m=1003
+H6 beyond=4141 seq8 r=1 m=1003
+H6 beyond=4141 seq9 r=1 m=1003
+H6 beyond=4141 seq10 r=1 m=1003
+H6 beyond=4141 seq11 r=1 m=1003
+H6 beyond=4141 seq12 r=1 m=1003
+H6 beyond=4141 seq13 r=1 m=1003
+H6 beyond=4141 seq14 r=1 m=1003
+H6 beyond=4141 seq15 r=1 m=1003
+H6 beyond=4141 seq16 r=1 m=1003
+H6 beyond=4141 seq17 r=1 m=1003
+H6 beyond=4141 seq18 r=1 m=1003
+H6 beyond=4141 seq19 r=1 m=1003
+H6 beyond=4141 seq20 r=1 m=1003
+H6 beyond=4141 seq21 r=1 m=1003
+H6 beyond=4141 seq22 r=1 m=1003
+H6 beyond=4141 seq23 r=1 m=1003
+H6 beyond=4141 seq24 r=1 m=1003
+H6 beyond=4141 seq25 r=1 m=1003
+H6 beyond=4141 seq26 r=1 m=1003
+H6 beyond=4141 seq27 r=1 m=1003
+H6 beyond=4141 seq28 r=1 m=1002
+H6 beyond=4141 seq29 r=1 m=1002
+H6 beyond=4141 seq30 r=1 m=1002
+H6 beyond=0000 seq2 r=1 m=0003
+H6 beyond=0000 seq3 r=1 m=1003
+H6 beyond=0000 seq4 r=1 m=1003
+H6 beyond=0000 seq5 r=1 m=1003
+H6 beyond=0000 seq6 r=1 m=1003
+H6 beyond=0000 seq7 r=1 m=1003
+H6 beyond=0000 seq8 r=1 m=1003
+H6 beyond=0000 seq9 r=1 m=1003
+H6 beyond=0000 seq10 r=1 m=1003
+H6 beyond=0000 seq11 r=1 m=1003
+H6 beyond=0000 seq12 r=1 m=1003
+H6 beyond=0000 seq13 r=1 m=1003
+H6 beyond=0000 seq14 r=1 m=1003
+H6 beyond=0000 seq15 r=1 m=1003
+H6 beyond=0000 seq16 r=1 m=1003
+H6 beyond=0000 seq17 r=1 m=1003
+H6 beyond=0000 seq18 r=1 m=1003
+H6 beyond=0000 seq19 r=1 m=1003
+H6 beyond=0000 seq20 r=1 m=1003
+H6 beyond=0000 seq21 r=1 m=1003
+H6 beyond=0000 seq22 r=1 m=1003
+H6 beyond=0000 seq23 r=1 m=1003
+H6 beyond=0000 seq24 r=1 m=1003
+H6 beyond=0000 seq25 r=1 m=1003
+H6 beyond=0000 seq26 r=1 m=1003
+H6 beyond=0000 seq27 r=1 m=1003
+H6 beyond=0000 seq28 r=1 m=1002
+H6 beyond=0000 seq29 r=1 m=1002
+H6 beyond=0000 seq30 r=1 m=1002
+done

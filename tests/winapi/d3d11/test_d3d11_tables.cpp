@@ -14,58 +14,58 @@ namespace {
 TEST(D3D11VertexFormatTest, MapsEveryNativeDxgiVertexFormatExactly) {
     struct Expected {
         u32 dxgi;
-        graphics::BackendVertexFormat backend;
+        ::vitreo::graphics::BackendVertexFormat backend;
         u8 bytes;
         d3d11::VertexComponentKind kind;
     };
     constexpr std::array expected{
-        Expected{2, graphics::BackendVertexFormat::Float4, 16, d3d11::VertexComponentKind::Float},
-        Expected{3, graphics::BackendVertexFormat::UInt4, 16, d3d11::VertexComponentKind::UInt},
-        Expected{4, graphics::BackendVertexFormat::SInt4, 16, d3d11::VertexComponentKind::SInt},
-        Expected{6, graphics::BackendVertexFormat::Float3, 12, d3d11::VertexComponentKind::Float},
-        Expected{7, graphics::BackendVertexFormat::UInt3, 12, d3d11::VertexComponentKind::UInt},
-        Expected{8, graphics::BackendVertexFormat::SInt3, 12, d3d11::VertexComponentKind::SInt},
-        Expected{10, graphics::BackendVertexFormat::Half4, 8, d3d11::VertexComponentKind::Float},
-        Expected{11, graphics::BackendVertexFormat::UShort4Normalized, 8, d3d11::VertexComponentKind::UNorm},
-        Expected{12, graphics::BackendVertexFormat::UShort4, 8, d3d11::VertexComponentKind::UInt},
-        Expected{13, graphics::BackendVertexFormat::Short4Normalized, 8, d3d11::VertexComponentKind::SNorm},
-        Expected{14, graphics::BackendVertexFormat::Short4, 8, d3d11::VertexComponentKind::SInt},
-        Expected{16, graphics::BackendVertexFormat::Float2, 8, d3d11::VertexComponentKind::Float},
-        Expected{17, graphics::BackendVertexFormat::UInt2, 8, d3d11::VertexComponentKind::UInt},
-        Expected{18, graphics::BackendVertexFormat::SInt2, 8, d3d11::VertexComponentKind::SInt},
-        Expected{24, graphics::BackendVertexFormat::UInt1010102Normalized, 4, d3d11::VertexComponentKind::UNorm},
+        Expected{2, ::vitreo::graphics::BackendVertexFormat::Float4, 16, d3d11::VertexComponentKind::Float},
+        Expected{3, ::vitreo::graphics::BackendVertexFormat::UInt4, 16, d3d11::VertexComponentKind::UInt},
+        Expected{4, ::vitreo::graphics::BackendVertexFormat::SInt4, 16, d3d11::VertexComponentKind::SInt},
+        Expected{6, ::vitreo::graphics::BackendVertexFormat::Float3, 12, d3d11::VertexComponentKind::Float},
+        Expected{7, ::vitreo::graphics::BackendVertexFormat::UInt3, 12, d3d11::VertexComponentKind::UInt},
+        Expected{8, ::vitreo::graphics::BackendVertexFormat::SInt3, 12, d3d11::VertexComponentKind::SInt},
+        Expected{10, ::vitreo::graphics::BackendVertexFormat::Half4, 8, d3d11::VertexComponentKind::Float},
+        Expected{11, ::vitreo::graphics::BackendVertexFormat::UShort4Normalized, 8, d3d11::VertexComponentKind::UNorm},
+        Expected{12, ::vitreo::graphics::BackendVertexFormat::UShort4, 8, d3d11::VertexComponentKind::UInt},
+        Expected{13, ::vitreo::graphics::BackendVertexFormat::Short4Normalized, 8, d3d11::VertexComponentKind::SNorm},
+        Expected{14, ::vitreo::graphics::BackendVertexFormat::Short4, 8, d3d11::VertexComponentKind::SInt},
+        Expected{16, ::vitreo::graphics::BackendVertexFormat::Float2, 8, d3d11::VertexComponentKind::Float},
+        Expected{17, ::vitreo::graphics::BackendVertexFormat::UInt2, 8, d3d11::VertexComponentKind::UInt},
+        Expected{18, ::vitreo::graphics::BackendVertexFormat::SInt2, 8, d3d11::VertexComponentKind::SInt},
+        Expected{24, ::vitreo::graphics::BackendVertexFormat::UInt1010102Normalized, 4, d3d11::VertexComponentKind::UNorm},
         // IA-required at FL11 (Windows: ia_support=1, fetches
         // 1023 1023 1023 3 from all-ones, d3d11_a07_ia_probe `C fmt 25`).
-        Expected{25, graphics::BackendVertexFormat::UInt1010102, 4, d3d11::VertexComponentKind::UInt},
-        Expected{26, graphics::BackendVertexFormat::FloatRG11B10, 4, d3d11::VertexComponentKind::Float},
-        Expected{28, graphics::BackendVertexFormat::UByte4Normalized, 4, d3d11::VertexComponentKind::UNorm},
-        Expected{30, graphics::BackendVertexFormat::UByte4, 4, d3d11::VertexComponentKind::UInt},
-        Expected{31, graphics::BackendVertexFormat::SByte4Normalized, 4, d3d11::VertexComponentKind::SNorm},
-        Expected{32, graphics::BackendVertexFormat::SByte4, 4, d3d11::VertexComponentKind::SInt},
-        Expected{34, graphics::BackendVertexFormat::Half2, 4, d3d11::VertexComponentKind::Float},
-        Expected{35, graphics::BackendVertexFormat::UShort2Normalized, 4, d3d11::VertexComponentKind::UNorm},
-        Expected{36, graphics::BackendVertexFormat::UShort2, 4, d3d11::VertexComponentKind::UInt},
-        Expected{37, graphics::BackendVertexFormat::Short2Normalized, 4, d3d11::VertexComponentKind::SNorm},
-        Expected{38, graphics::BackendVertexFormat::Short2, 4, d3d11::VertexComponentKind::SInt},
-        Expected{41, graphics::BackendVertexFormat::Float1, 4, d3d11::VertexComponentKind::Float},
-        Expected{42, graphics::BackendVertexFormat::UInt1, 4, d3d11::VertexComponentKind::UInt},
-        Expected{43, graphics::BackendVertexFormat::SInt1, 4, d3d11::VertexComponentKind::SInt},
-        Expected{49, graphics::BackendVertexFormat::UByte2Normalized, 2, d3d11::VertexComponentKind::UNorm},
-        Expected{50, graphics::BackendVertexFormat::UByte2, 2, d3d11::VertexComponentKind::UInt},
-        Expected{51, graphics::BackendVertexFormat::SByte2Normalized, 2, d3d11::VertexComponentKind::SNorm},
-        Expected{52, graphics::BackendVertexFormat::SByte2, 2, d3d11::VertexComponentKind::SInt},
-        Expected{54, graphics::BackendVertexFormat::Half1, 2, d3d11::VertexComponentKind::Float},
+        Expected{25, ::vitreo::graphics::BackendVertexFormat::UInt1010102, 4, d3d11::VertexComponentKind::UInt},
+        Expected{26, ::vitreo::graphics::BackendVertexFormat::FloatRG11B10, 4, d3d11::VertexComponentKind::Float},
+        Expected{28, ::vitreo::graphics::BackendVertexFormat::UByte4Normalized, 4, d3d11::VertexComponentKind::UNorm},
+        Expected{30, ::vitreo::graphics::BackendVertexFormat::UByte4, 4, d3d11::VertexComponentKind::UInt},
+        Expected{31, ::vitreo::graphics::BackendVertexFormat::SByte4Normalized, 4, d3d11::VertexComponentKind::SNorm},
+        Expected{32, ::vitreo::graphics::BackendVertexFormat::SByte4, 4, d3d11::VertexComponentKind::SInt},
+        Expected{34, ::vitreo::graphics::BackendVertexFormat::Half2, 4, d3d11::VertexComponentKind::Float},
+        Expected{35, ::vitreo::graphics::BackendVertexFormat::UShort2Normalized, 4, d3d11::VertexComponentKind::UNorm},
+        Expected{36, ::vitreo::graphics::BackendVertexFormat::UShort2, 4, d3d11::VertexComponentKind::UInt},
+        Expected{37, ::vitreo::graphics::BackendVertexFormat::Short2Normalized, 4, d3d11::VertexComponentKind::SNorm},
+        Expected{38, ::vitreo::graphics::BackendVertexFormat::Short2, 4, d3d11::VertexComponentKind::SInt},
+        Expected{41, ::vitreo::graphics::BackendVertexFormat::Float1, 4, d3d11::VertexComponentKind::Float},
+        Expected{42, ::vitreo::graphics::BackendVertexFormat::UInt1, 4, d3d11::VertexComponentKind::UInt},
+        Expected{43, ::vitreo::graphics::BackendVertexFormat::SInt1, 4, d3d11::VertexComponentKind::SInt},
+        Expected{49, ::vitreo::graphics::BackendVertexFormat::UByte2Normalized, 2, d3d11::VertexComponentKind::UNorm},
+        Expected{50, ::vitreo::graphics::BackendVertexFormat::UByte2, 2, d3d11::VertexComponentKind::UInt},
+        Expected{51, ::vitreo::graphics::BackendVertexFormat::SByte2Normalized, 2, d3d11::VertexComponentKind::SNorm},
+        Expected{52, ::vitreo::graphics::BackendVertexFormat::SByte2, 2, d3d11::VertexComponentKind::SInt},
+        Expected{54, ::vitreo::graphics::BackendVertexFormat::Half1, 2, d3d11::VertexComponentKind::Float},
         // dxgiformat.h: R16_UNORM 56, R16_UINT 57, R16_SNORM 58, R16_SINT 59
         // (55 is D16_UNORM). This table was one low, like the one it tests.
-        Expected{56, graphics::BackendVertexFormat::UShort1Normalized, 2, d3d11::VertexComponentKind::UNorm},
-        Expected{57, graphics::BackendVertexFormat::UShort1, 2, d3d11::VertexComponentKind::UInt},
-        Expected{58, graphics::BackendVertexFormat::Short1Normalized, 2, d3d11::VertexComponentKind::SNorm},
-        Expected{59, graphics::BackendVertexFormat::Short1, 2, d3d11::VertexComponentKind::SInt},
-        Expected{61, graphics::BackendVertexFormat::UByte1Normalized, 1, d3d11::VertexComponentKind::UNorm},
-        Expected{62, graphics::BackendVertexFormat::UByte1, 1, d3d11::VertexComponentKind::UInt},
-        Expected{63, graphics::BackendVertexFormat::SByte1Normalized, 1, d3d11::VertexComponentKind::SNorm},
-        Expected{64, graphics::BackendVertexFormat::SByte1, 1, d3d11::VertexComponentKind::SInt},
-        Expected{87, graphics::BackendVertexFormat::UByte4NormalizedBGRA, 4, d3d11::VertexComponentKind::UNorm},
+        Expected{56, ::vitreo::graphics::BackendVertexFormat::UShort1Normalized, 2, d3d11::VertexComponentKind::UNorm},
+        Expected{57, ::vitreo::graphics::BackendVertexFormat::UShort1, 2, d3d11::VertexComponentKind::UInt},
+        Expected{58, ::vitreo::graphics::BackendVertexFormat::Short1Normalized, 2, d3d11::VertexComponentKind::SNorm},
+        Expected{59, ::vitreo::graphics::BackendVertexFormat::Short1, 2, d3d11::VertexComponentKind::SInt},
+        Expected{61, ::vitreo::graphics::BackendVertexFormat::UByte1Normalized, 1, d3d11::VertexComponentKind::UNorm},
+        Expected{62, ::vitreo::graphics::BackendVertexFormat::UByte1, 1, d3d11::VertexComponentKind::UInt},
+        Expected{63, ::vitreo::graphics::BackendVertexFormat::SByte1Normalized, 1, d3d11::VertexComponentKind::SNorm},
+        Expected{64, ::vitreo::graphics::BackendVertexFormat::SByte1, 1, d3d11::VertexComponentKind::SInt},
+        Expected{87, ::vitreo::graphics::BackendVertexFormat::UByte4NormalizedBGRA, 4, d3d11::VertexComponentKind::UNorm},
     };
     static_assert(expected.size() == d3d11::kVertexFormats.size());
     for (const auto& value : expected) {
@@ -79,10 +79,10 @@ TEST(D3D11VertexFormatTest, MapsEveryNativeDxgiVertexFormatExactly) {
         EXPECT_EQ(d3d11::vertex_format_stride_from_dxgi(value.dxgi),
                   value.bytes);
         const auto storage_type = value.kind == d3d11::VertexComponentKind::UInt
-            ? graphics::BackendVertexComponentType::UInt
+            ? ::vitreo::graphics::BackendVertexComponentType::UInt
             : value.kind == d3d11::VertexComponentKind::SInt
-                ? graphics::BackendVertexComponentType::SInt
-                : graphics::BackendVertexComponentType::Float;
+                ? ::vitreo::graphics::BackendVertexComponentType::SInt
+                : ::vitreo::graphics::BackendVertexComponentType::Float;
         EXPECT_EQ(d3d11::vertex_storage_component_type(value.dxgi),
                   storage_type) << value.dxgi;
     }
@@ -97,7 +97,7 @@ TEST(D3D11VertexFormatTest, RejectsFormatsWithoutExactMetalVertexFetch) {
     for (u32 dxgi : unsupported) {
         EXPECT_EQ(d3d11::vertex_format_info(dxgi), nullptr) << dxgi;
         EXPECT_EQ(d3d11::vertex_format_from_dxgi(dxgi),
-                  graphics::BackendVertexFormat::Invalid) << dxgi;
+                  ::vitreo::graphics::BackendVertexFormat::Invalid) << dxgi;
         EXPECT_EQ(d3d11::vertex_format_stride_from_dxgi(dxgi), 0u) << dxgi;
     }
 }

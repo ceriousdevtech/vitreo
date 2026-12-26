@@ -44,7 +44,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 bool D3D11Manager::apply_composition_layer(SwapChain& chain) {
     if (!chain.composition || !chain.composition_layer || !chain.backend) {
@@ -54,7 +54,7 @@ bool D3D11Manager::apply_composition_layer(SwapChain& chain) {
     // content inside its visual: it applies before the visual's own
     // transform. Both are Direct2D row-vector 3x2 matrices (m11 m12 m21 m22
     // dx dy), so the combined transform is chain x visual.
-    graphics::BackendCompositionLayerDesc layer = *chain.composition_layer;
+    ::vitreo::graphics::BackendCompositionLayerDesc layer = *chain.composition_layer;
     const auto& a = chain.matrix_transform;
     const auto b = layer.transform;
     layer.transform = {
@@ -70,43 +70,69 @@ bool D3D11Manager::apply_composition_layer(SwapChain& chain) {
 
 bool D3D11Manager::bind_composition_swap_chain(GuestAddr address,
     GuestAddr hwnd,
-    const graphics::BackendCompositionLayerDesc& layer) {
-    auto swap_chain = m_swap_chains.find(address);
-    if (swap_chain == m_swap_chains.end() ||
-        !swap_chain->second.composition || hwnd == 0) {
+    const ::vitreo::graphics::BackendCompositionLayerDesc& layer) {
+    DxgiManager::ApiLock lock(m_dxgi);
+    auto swap_chain = m_swap_chains.find_live(address);
+    if (swap_chain == nullptr ||
+        !swap_chain->composition || hwnd == 0) {
         return false;
     }
-    if (swap_chain->second.desc.output_window != hwnd) {
-        swap_chain->second.backend.reset();
-        swap_chain->second.desc.output_window = hwnd;
+    if (swap_chain->desc.output_window != hwnd) {
+        swap_chain->backend.reset();
+        swap_chain->desc.output_window = hwnd;
+        swap_chain->foreign_composition_frame = {};
     }
-    swap_chain->second.composition_layer =
-        std::make_shared<graphics::BackendCompositionLayerDesc>(layer);
-    bool bound = create_swap_chain_backend(swap_chain->second) &&
-                 apply_composition_layer(swap_chain->second);
+    const auto previous_clip = swap_chain->composition_clip;
+    swap_chain->composition_layer =
+        std::make_shared<::vitreo::graphics::BackendCompositionLayerDesc>(layer);
+    bool bound = create_swap_chain_backend((*swap_chain)) &&
+                 apply_composition_layer((*swap_chain));
     if (bound) {
         const auto& t = layer.transform;
-        const auto& own = swap_chain->second.matrix_transform;
+        const auto& own = swap_chain->matrix_transform;
         const bool identity = t[0] == 1.0f && t[1] == 0.0f && t[2] == 0.0f &&
                               t[3] == 1.0f && t[4] == 0.0f && t[5] == 0.0f &&
                               own[0] == 1.0f && own[3] == 1.0f &&
                               own[4] == 0.0f && own[5] == 0.0f;
-        auto& clip = swap_chain->second.composition_clip;
+        auto& clip = swap_chain->composition_clip;
         clip.valid = layer.has_clip_rect && identity;
         clip.left = layer.clip_rect[0];
         clip.top = layer.clip_rect[1];
         clip.right = layer.clip_rect[2];
         clip.bottom = layer.clip_rect[3];
     }
-    if (bound && swap_chain->second.pending_present) {
+    if (bound && swap_chain->pending_present) {
         bound = present_swap_chain_frame(
-            address, swap_chain->second.pending_sync_interval,
-            swap_chain->second.pending_present_flags, true);
+            address, swap_chain->pending_sync_interval,
+            swap_chain->pending_present_flags, true);
         if (bound) {
-            swap_chain->second.pending_present = false;
+            swap_chain->pending_present = false;
             d3d11_diag(
                 "Flush deferred composition present chain=0x%llx -> ok",
                 static_cast<unsigned long long>(address));
+        }
+    } else if (bound && swap_chain->foreign_composition_frame.handle != 0) {
+        const auto& frame = swap_chain->foreign_composition_frame;
+        const auto before = foreign_composition_region(
+            previous_clip, frame.width, frame.height);
+        const auto after = foreign_composition_region(
+            swap_chain->composition_clip, frame.width, frame.height);
+        const bool clip_changed = before.x != after.x || before.y != after.y ||
+            before.width != after.width || before.height != after.height;
+        if (clip_changed && m_window_surface_presenter &&
+            m_foreign_window_resolver && m_foreign_window_resolver(hwnd)) {
+            // Commit changes the visual around the last frame. It need not
+            // wait for another guest Present or rotate DXGI's buffer ring.
+            auto storage = m_backend.retain_shared_texture(frame.handle);
+            if (!storage) return false;
+            enqueue_foreign_surface_present(hwnd, frame.handle,
+                after.width, after.height, 0, after.x, after.y,
+                std::move(storage));
+            d3d11_diag("Refresh foreign composition clip HWND=0x%llx "
+                       "handle=0x%llx %ux%u@%u,%u",
+                       static_cast<unsigned long long>(hwnd),
+                       static_cast<unsigned long long>(frame.handle),
+                       after.width, after.height, after.x, after.y);
         }
     }
     // The cross-process foreign-surface path carries only a size, so record
@@ -130,11 +156,14 @@ bool D3D11Manager::bind_composition_swap_chain(GuestAddr address,
 bool D3D11Manager::refresh_window_presentation(GuestAddr hwnd) {
     bool matched = false;
     bool refreshed = false;
-    for (auto& [address, swap_chain] : m_swap_chains) {
+    for (auto& [address, swap_chain] : m_swap_chains.entries()) {
         if (swap_chain.desc.output_window != hwnd || !swap_chain.backend) {
             continue;
         }
         matched = true;
+        // A refresh rotates without an application Present naming what
+        // changed: carry the whole frame forward.
+        swap_chain.pending_damage.full = true;
         refreshed = present_swap_chain_frame(
             address, swap_chain.pending_sync_interval,
             swap_chain.pending_present_flags, true) || refreshed;
@@ -159,7 +188,7 @@ bool D3D11Manager::create_swap_chain_backend(SwapChain& swap_chain) {
             static_cast<unsigned long long>(swap_chain.desc.output_window));
         return false;
     }
-    graphics::BackendSwapChainDesc backend_desc{};
+    ::vitreo::graphics::BackendSwapChainDesc backend_desc{};
     backend_desc.native_view = native_view;
     backend_desc.width = swap_chain.desc.width;
     backend_desc.height = swap_chain.desc.height;
@@ -221,18 +250,18 @@ bool D3D11Manager::swap_chain_color_space_supported(const SwapChain& chain,
            color_space == kDxgiColorSpaceRgbFullG22NoneP2020;
 }
 
-graphics::BackendColorSpace D3D11Manager::swap_chain_backend_color_space(
+::vitreo::graphics::BackendColorSpace D3D11Manager::swap_chain_backend_color_space(
     u32 color_space) {
     switch (color_space) {
     case kDxgiColorSpaceRgbFullG10NoneP709:
-        return graphics::BackendColorSpace::ExtendedLinearSrgb;
+        return ::vitreo::graphics::BackendColorSpace::ExtendedLinearSrgb;
     case kDxgiColorSpaceRgbFullG2084NoneP2020:
-        return graphics::BackendColorSpace::Bt2100Pq;
+        return ::vitreo::graphics::BackendColorSpace::Bt2100Pq;
     case kDxgiColorSpaceRgbFullG22NoneP2020:
-        return graphics::BackendColorSpace::Bt2020SrgbGamma;
+        return ::vitreo::graphics::BackendColorSpace::Bt2020SrgbGamma;
     default:
-        return graphics::BackendColorSpace::Srgb;
+        return ::vitreo::graphics::BackendColorSpace::Srgb;
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

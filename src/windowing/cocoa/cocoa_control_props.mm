@@ -4,7 +4,7 @@
 /// @brief Reading and writing a control's properties after it exists.
 ///
 /// Text, enabled state, font, button check state, progress range/value and
-/// marquee mode, plus the VFS folder picker — which is here because it is built
+/// marquee mode, plus the VFS folder picker -- which is here because it is built
 /// out of a tree control rather than out of NSOpenPanel: the guest browses the
 /// capsule filesystem, and a native panel would show the host's.
 ///
@@ -38,6 +38,9 @@
 #include <CoreGraphics/CGEventSource.h>
 #include <mach/mach_time.h>
 
+/// cocoa_common_controls.mm: straight RGBA pixels as an NSImage.
+NSImage* vtr_image_from_rgba(const std::vector<vitreo::u8>& rgba, vitreo::i32 cx, vitreo::i32 cy);
+
 namespace vitreo::windowing {
 
 // =============================================================================
@@ -69,7 +72,7 @@ bool CocoaBridge::set_control_text(HWND ctrl_hwnd, const std::wstring& text) {
         // Only use windows with a title bar (NSWindowStyleMaskTitled) to
         // avoid splash/progress windows setting the app name to transient
         // status text like "verifying installer: 10%".
-        if (!m_app_name_set && !text.empty() &&
+        if (!m_app_name_set && !text.empty() && !main_bundle_names_application() &&
             ([win styleMask] & NSWindowStyleMaskTitled)) {
             m_app_name_set = true;
             [[NSProcessInfo processInfo] setValue:title_ns forKey:@"processName"];
@@ -89,7 +92,9 @@ bool CocoaBridge::set_control_text(HWND ctrl_hwnd, const std::wstring& text) {
                 }
             }
         }
-        return true;
+        // A top-level window of a system control class also owns a control
+        // view (bind_toplevel_control): its text is the same window text.
+        if (m_controls.find(ctrl_hwnd) == m_controls.end()) return true;
     }
 
     auto it = m_controls.find(ctrl_hwnd);
@@ -126,6 +131,12 @@ bool CocoaBridge::set_control_text(HWND ctrl_hwnd, const std::wstring& text) {
         fprintf(stderr, "[settext] hwnd=0x%x text='%s'\n", ctrl_hwnd, [ns_text UTF8String]);
     VITREO_TRACE( "[cocoa] set_control_text: hwnd=0x%x text='%s'\n",
                  ctrl_hwnd, [ns_text UTF8String]);
+    // A composite native control (ComboBoxEx32) shows the text in its own field.
+    if ([view respondsToSelector:@selector(vtrSetText:)]) {
+        NSString* composite_text = ns_text;
+        vtr_run_on_main_sync(^{ [view performSelector:@selector(vtrSetText:) withObject:composite_text]; });
+        return true;
+    }
 
     // Drop any guest-painted overlay so native control text is visible.
     // Measure-only GetDC/ReleaseDC used to flush a blank framebuffer above
@@ -143,6 +154,7 @@ bool CocoaBridge::set_control_text(HWND ctrl_hwnd, const std::wstring& text) {
         }
     }
 
+    if (win32_control_text(view) != nil) set_win32_control_text(view, to_nsstring(text));
     if ([view isKindOfClass:[NSTextField class]]) {
         [(NSTextField*)view setStringValue:ns_text];
         underline_win_accelerator((NSControl*)view, accel_range);
@@ -401,7 +413,7 @@ bool CocoaBridge::get_control_scroll_info(HWND ctrl_hwnd, ScrollInfoOut& out) co
         i32 n_max = std::max(0, static_cast<i32>(std::lround(doc_h)) - 1);
         i32 n_pos = static_cast<i32>(std::lround(vis.origin.y));
         if (n_max < static_cast<i32>(n_page) - 1) {
-            // Content fits — already at end (Agree should enable without scrolling).
+            // Content fits -- already at end (Agree should enable without scrolling).
             n_max = static_cast<i32>(n_page) - 1;
             n_pos = 0;
         } else {
@@ -427,27 +439,113 @@ bool CocoaBridge::get_control_scroll_info(HWND ctrl_hwnd, ScrollInfoOut& out) co
     return ok;
 }
 
-bool CocoaBridge::activate_native_mnemonic(void* ns_window, u32 character) {
-    if (![NSThread isMainThread]) return false;
-    HWND owner = find_hwnd_for_window(ns_window);
-    auto owner_it = m_mnemonics.find(owner);
-    if (owner_it == m_mnemonics.end()) return false;
-    auto binding = owner_it->second.find(static_cast<u32>(towlower(static_cast<wint_t>(character))));
-    if (binding == owner_it->second.end()) return false;
-    auto control = m_controls.find(binding->second);
-    if (control == m_controls.end()) return false;
-
-    NSView* view = (__bridge NSView*)control->second;
-    if ([view isHidden] || ([view respondsToSelector:@selector(isEnabled)] &&
-                            ![(NSControl*)view isEnabled])) {
+bool CocoaBridge::native_editor_key_to_guest(void* ns_window, void* ns_event) const {
+    NSEvent* event = (__bridge NSEvent*)ns_event;
+    if (event == nil) return false;
+    const NSEventType type = [event type];
+    if (type != NSEventTypeKeyDown && type != NSEventTypeKeyUp) return false;
+    const NSEventModifierFlags mods =
+        [event modifierFlags] & NSEventModifierFlagDeviceIndependentFlagsMask;
+    if ((mods & NSEventModifierFlagCommand) != 0) return false;
+    // macOS virtual key codes: Tab, Return, keypad Enter, Escape.
+    switch ([event keyCode]) {
+    case 48: case 36: case 76: case 53:
+        return true;
+    default:
+        break;
+    }
+    // Option is Alt: Option+<mnemonic> is the dialog's mnemonic, any other
+    // Option chord types its character (Option+L is '@' on some layouts).
+    if ((mods & NSEventModifierFlagOption) == 0 || (mods & NSEventModifierFlagControl) != 0) {
         return false;
     }
-    if ([view isKindOfClass:[NSButton class]]) {
-        [(NSButton*)view performClick:nil];
-    } else {
-        [(NSWindow*)ns_window makeFirstResponder:view];
+    NSWindow* win = ns_window ? (__bridge NSWindow*)ns_window : [event window];
+    NSString* characters = [[event charactersIgnoringModifiers] lowercaseString];
+    if (win == nil || [characters length] == 0) return false;
+    const auto owner = m_mnemonics.find(find_hwnd_for_window((__bridge void*)win));
+    if (owner == m_mnemonics.end()) return false;
+    return owner->second.count(static_cast<u32>([characters characterAtIndex:0])) != 0;
+}
+
+void CocoaBridge::follow_keyboard_focus(HWND hwnd) {
+    if (hwnd == NULL_HWND) return;
+    void (^body)(void) = ^{
+        NSView* view = nil;
+        NSWindow* window = nil;
+        if (auto it = m_controls.find(hwnd); it != m_controls.end() && it->second) {
+            view = (__bridge NSView*)it->second;
+            window = [view window];
+        } else if (auto w = m_windows.find(hwnd); w != m_windows.end() && w->second.ns_window) {
+            window = (__bridge NSWindow*)w->second.ns_window;
+        }
+        if (window == nil) return;
+        NSResponder* current = [window firstResponder];
+        NSResponder* target = nil;
+        if (view != nil) {
+            if (NSTextView* tv = vtr_document_text_view(view)) {
+                if ([tv isSelectable] || [tv isEditable]) target = tv;
+            } else if ([view isKindOfClass:[NSTextField class]] &&
+                       ([(NSTextField*)view isEditable] || [(NSTextField*)view isSelectable])) {
+                target = view;
+                // A text field that already edits owns the field editor.
+                if ([current isKindOfClass:[NSTextView class]] &&
+                    [(NSTextView*)current delegate] == (id)view) {
+                    return;
+                }
+            } else if ([view acceptsFirstResponder]) {
+                target = view;
+            }
+        }
+        if (target != nil) {
+            if (current != target) [window makeFirstResponder:target];
+            return;
+        }
+        // Not a key-taking native view: a text editor must stop taking keys.
+        if (vtr_native_text_editor_focused(window)) [window makeFirstResponder:[window contentView]];
+    };
+    if ([NSThread isMainThread]) body();
+    else dispatch_async(dispatch_get_main_queue(), body);
+}
+
+void CocoaBridge::note_native_first_responder(void* ns_window) {
+    if (![NSThread isMainThread] || !m_native_control_focus_callback) return;
+    NSWindow* window = (__bridge NSWindow*)ns_window;
+    if (window == nil) return;
+    NSResponder* responder = [window firstResponder];
+    // The field editor stands for its text field.
+    if ([responder isKindOfClass:[NSTextView class]] &&
+        [[(NSTextView*)responder delegate] isKindOfClass:[NSTextField class]]) {
+        responder = (NSResponder*)[(NSTextView*)responder delegate];
     }
-    return true;
+    NSView* hit = nil;
+    if (NSView* content = [window contentView]) {
+        const NSPoint at = [content convertPoint:[window mouseLocationOutsideOfEventStream] fromView:nil];
+        hit = [content hitTest:at];
+    }
+    HWND best = NULL_HWND;
+    NSView* best_view = nil;
+    for (const auto& [hwnd, ptr] : m_controls) {
+        if (ptr == nullptr) continue;
+        NSView* view = (__bridge NSView*)ptr;
+        if ([view window] != window) continue;
+        const bool holds_responder = [responder isKindOfClass:[NSView class]] &&
+                                     [(NSView*)responder isDescendantOf:view];
+        // Native buttons take the focus when clicked; AppKit buttons do not
+        // become first responder. A Win32 BUTTON (VtrWin32Button) is not one
+        // of them: its own WM_LBUTTONDOWN takes the focus in its class
+        // procedure, after the click's messages were posted.
+        const bool clicked_button = hit != nil && [hit isDescendantOf:view] &&
+                                    [view isKindOfClass:[NSButton class]] &&
+                                    ![view isKindOfClass:[VtrWin32Button class]] &&
+                                    [(NSButton*)view isEnabled];
+        if (!holds_responder && !clicked_button) continue;
+        // The innermost control wins.
+        if (best_view == nil || [view isDescendantOf:best_view]) {
+            best = hwnd;
+            best_view = view;
+        }
+    }
+    if (best != NULL_HWND && best != keyboard_focus_hwnd()) m_native_control_focus_callback(best);
 }
 
 // =============================================================================
@@ -458,6 +556,7 @@ bool CocoaBridge::set_control_enabled(HWND ctrl_hwnd, bool enable) {
     // Check top-level windows first
     auto win_it = m_windows.find(ctrl_hwnd);
     if (win_it != m_windows.end()) {
+        win_it->second.disabled = !enable;
         NSWindow* window = reinterpret_cast<NSWindow*>(win_it->second.ns_window);
         vtr_run_on_main_sync(^{
             [window setIgnoresMouseEvents:!enable];
@@ -473,6 +572,13 @@ bool CocoaBridge::set_control_enabled(HWND ctrl_hwnd, bool enable) {
     NSView* view = (__bridge NSView*)it->second;
 
     void (^updateBlock)(void) = ^{
+        if ([view isKindOfClass:[NSImageView class]]) {
+            // An SS_BITMAP / SS_ICON static draws its image unchanged when
+            // disabled (measured, tools/oracle_probe/msi_bitmap_formats.expected:
+            // a WS_DISABLED bitmap static shows the exact pixels); a disabled
+            // NSImageView would dim it. The view takes no input either way.
+            return;
+        }
         if ([view isKindOfClass:[NSControl class]]) {
             // NSButton, NSTextField, NSComboBox etc. support setEnabled directly
             [(NSControl*)view setEnabled:enable];
@@ -788,6 +894,129 @@ bool CocoaBridge::set_button_state(HWND ctrl_hwnd, u32 check) {
     return true;
 }
 
+bool CocoaBridge::set_push_button_default(HWND ctrl_hwnd, bool is_default) {
+    auto it = m_controls.find(ctrl_hwnd);
+    if (it == m_controls.end()) return false;
+    NSView* view = (__bridge NSView*)it->second;
+    if (![view isKindOfClass:[NSButton class]]) return false;
+    NSButton* button = (NSButton*)view;
+    // A push button that stops being the default gets back the Cmd+mnemonic
+    // equivalent it was created with (cocoa_control_classes.mm).
+    u32 accel = 0;
+    for (const auto& [owner, table] : m_mnemonics) {
+        for (const auto& [ch, target] : table) {
+            if (target == ctrl_hwnd) { accel = ch; break; }
+        }
+        if (accel != 0) break;
+    }
+    void (^updateBlock)(void) = ^{
+        if ([button bezelStyle] != NSBezelStyleRounded) return;  // push buttons only
+        if (is_default) {
+            [button setKeyEquivalent:@"\r"];
+            [button setKeyEquivalentModifierMask:0];
+        } else if (accel != 0) {
+            [button setKeyEquivalent:[NSString stringWithFormat:@"%C", static_cast<unichar>(accel)]];
+            [button setKeyEquivalentModifierMask:NSEventModifierFlagCommand];
+        } else {
+            [button setKeyEquivalent:@""];
+        }
+    };
+    if ([NSThread isMainThread]) updateBlock();
+    else dispatch_async(dispatch_get_main_queue(), updateBlock);
+    return true;
+}
+
+bool CocoaBridge::set_button_highlight(HWND ctrl_hwnd, bool pushed) {
+    auto it = m_controls.find(ctrl_hwnd);
+    if (it == m_controls.end()) return false;
+    NSView* view = (__bridge NSView*)it->second;
+    if (![view isKindOfClass:[NSButton class]]) return false;
+    NSButton* button = (NSButton*)view;
+    void (^updateBlock)(void) = ^{ [button highlight:pushed ? YES : NO]; };
+    if ([NSThread isMainThread]) updateBlock();
+    else dispatch_async(dispatch_get_main_queue(), updateBlock);
+    return true;
+}
+
+bool CocoaBridge::set_button_shield(HWND ctrl_hwnd, bool shield) {
+    auto it = m_controls.find(ctrl_hwnd);
+    if (it == m_controls.end()) return false;
+    NSView* view = (__bridge NSView*)it->second;
+    if (![view isKindOfClass:[NSButton class]]) return false;
+    NSButton* button = (NSButton*)view;
+    void (^updateBlock)(void) = ^{
+        if (!shield) {
+            [button setImage:nil];
+            [button setImagePosition:NSNoImage];
+            return;
+        }
+        NSImage* glyph = [NSImage imageWithSystemSymbolName:@"lock.shield"
+                                   accessibilityDescription:@"Requires administrator approval"];
+        if (glyph == nil) return;
+        [button setImage:glyph];
+        [button setImagePosition:NSImageLeading];
+        [button setImageHugsTitle:YES];
+    };
+    if ([NSThread isMainThread]) updateBlock();
+    else dispatch_async(dispatch_get_main_queue(), updateBlock);
+    return true;
+}
+
+namespace {
+/// Applies a BM_SETIMAGE image to a native button: alone and centred
+/// (BS_ICON / BS_BITMAP), or before the title with the pair centred. The
+/// image is drawn at its own size, clipped by the button (measured,
+/// tools/oracle_probe/button_image_probe64.expected).
+void apply_button_image(NSButton* button, NSImage* image, CocoaBridge::ButtonImagePlacement placement) {
+    using Placement = CocoaBridge::ButtonImagePlacement;
+    if (image == nil || placement == Placement::None) {
+        [button setImage:nil];
+        [button setImagePosition:NSNoImage];
+        return;
+    }
+    [button setImage:image];
+    [button setImageScaling:NSImageScaleNone];
+    if (placement == Placement::ImageOnly) {
+        [button setImagePosition:NSImageOnly];
+    } else {
+        [button setImagePosition:NSImageLeft];
+        [button setImageHugsTitle:YES];
+    }
+}
+}  // namespace
+
+bool CocoaBridge::set_button_image_rgba(HWND ctrl_hwnd, u32 width, u32 height, const std::vector<u8>& rgba,
+                                        ButtonImagePlacement placement) {
+    auto it = m_controls.find(ctrl_hwnd);
+    if (it == m_controls.end()) return false;
+    NSView* view = (__bridge NSView*)it->second;
+    if (![view isKindOfClass:[NSButton class]]) return false;
+    NSButton* button = (NSButton*)view;
+    const std::vector<u8> pixels = rgba;
+    vtr_run_on_main_sync(^{
+        NSImage* image = placement == ButtonImagePlacement::None
+                             ? nil
+                             : vtr_image_from_rgba(pixels, static_cast<i32>(width), static_cast<i32>(height));
+        apply_button_image(button, image, placement);
+    });
+    return true;
+}
+
+bool CocoaBridge::set_button_bitmap(HWND ctrl_hwnd, u32 bitmap_handle, ButtonImagePlacement placement) {
+    auto it = m_controls.find(ctrl_hwnd);
+    if (it == m_controls.end()) return false;
+    NSView* view = (__bridge NSView*)it->second;
+    if (![view isKindOfClass:[NSButton class]]) return false;
+    __block bool known = false;
+    vtr_run_on_main_sync(^{
+        auto bmp = m_bitmaps.find(bitmap_handle);
+        if (bmp == m_bitmaps.end() || bmp->second == nullptr) return;
+        known = true;
+        apply_button_image((NSButton*)view, (__bridge NSImage*)bmp->second, placement);
+    });
+    return known;
+}
+
 bool CocoaBridge::set_button_check(HWND ctrl_hwnd, bool checked) {
     auto it = m_controls.find(ctrl_hwnd);
     if (it == m_controls.end()) {
@@ -1094,12 +1323,22 @@ bool CocoaBridge::set_control_font_face(HWND ctrl_hwnd, const std::u16string& fa
     NSFont* const font = italic_font ? italic_font : base_font;
 
     if (!font) return false;
+    // GDI simulates the bold of a face that has none (text_engine.cpp
+    // simulated_bold: a second pass 1 pixel right), as Windows does for
+    // Microsoft Sans Serif ("MS Shell Dlg"): a bold WM_SETFONT on a static
+    // draws bold (button_cmdlink_keys_probe "static st_bold"). The host face
+    // has no bold either, so the label widens its glyphs the same way.
+    const bool simulated_bold =
+        weight >= 700 && ([[NSFontManager sharedFontManager] traitsOfFont:font] & NSBoldFontMask) == 0;
 
     void (^updateBlock)(void) = ^{
         if ([view isKindOfClass:[VtrSysLinkView class]]) {
             [(VtrSysLinkView*)view setLinkFont:font];
         } else if ([view isKindOfClass:[NSTextField class]]) {
             [(NSTextField*)view setFont:font];
+            if ([view isKindOfClass:[VtrStaticTextField class]]) {
+                [(VtrStaticTextField*)view setSimulatedBold:simulated_bold];
+            }
         } else if (NSTextView* tv = vtr_document_text_view(view)) {
             [tv setFont:font];
         } else if ([view isKindOfClass:[NSButton class]]) {
@@ -1143,7 +1382,11 @@ std::wstring CocoaBridge::get_control_text(HWND ctrl_hwnd) const {
             // the caret blinks in a field that never accepts a character.
             NSWindow* fwin = [field window];
             NSResponder* fr = fwin ? [fwin firstResponder] : nil;
-            if ([fr isKindOfClass:[NSTextView class]] &&
+            NSString* const win32_text = win32_control_text(view);
+            if (![field isEditable] && win32_text != nil) {
+                // A label: its Win32 text, '&' markers included.
+                ns_text = win32_text;
+            } else if ([fr isKindOfClass:[NSTextView class]] &&
                 [(NSTextView*)fr delegate] == (id<NSTextViewDelegate>)field) {
                 ns_text = [(NSTextView*)fr string];
             } else {
@@ -1151,12 +1394,14 @@ std::wstring CocoaBridge::get_control_text(HWND ctrl_hwnd) const {
             }
         } else if (NSTextView* tv = vtr_document_text_view(view)) {
             ns_text = [tv string];
-        } else if ([view isKindOfClass:[NSButton class]]) {
-            ns_text = [(NSButton*)view title];
-        } else if ([view isKindOfClass:[NSBox class]]) {
-            ns_text = [(NSBox*)view title];
         } else if ([view isKindOfClass:[NSPopUpButton class]]) {
             ns_text = [[(NSPopUpButton*)view selectedItem] title];
+        } else if ([view isKindOfClass:[NSButton class]]) {
+            // The Win32 text, '&' markers included; the title is the display
+            // form with them stripped.
+            ns_text = win32_control_text(view) ?: [(NSButton*)view title];
+        } else if ([view isKindOfClass:[NSBox class]]) {
+            ns_text = win32_control_text(view) ?: [(NSBox*)view title];
         }
         // An owned snapshot: the main thread's pool may drain the
         // autoreleased string before this thread reads it.
@@ -1238,7 +1483,7 @@ std::string CocoaBridge::show_vfs_folder_picker(
         scrollView.documentView = outlineView;
         [contentView addSubview:scrollView];
 
-        // Path display label — rounded bezel matches the macOS text field style
+        // Path display label -- rounded bezel matches the macOS text field style
         NSTextField* pathLabel = [[NSTextField alloc] initWithFrame:NSMakeRect(20, 47, 360, 24)];
         pathLabel.stringValue = @"";
         pathLabel.editable = NO;
@@ -1326,7 +1571,11 @@ std::string CocoaBridge::show_vfs_folder_picker(
         newFolderButton.action = @selector(makeNewFolderClicked:);
         [contentView addSubview:newFolderButton];
 
-        // Run modal
+        // Run modal. The browse dialog is modal to its owner; when it ends
+        // the owner is active again (Windows re-activates hwndOwner), so the
+        // window that was key before the picker gets key status back rather
+        // than leaving AppKit to choose another window.
+        NSWindow* const previous_key = [NSApp keyWindow];
         [NSApp activateIgnoringOtherApps:YES];
         NSModalResponse response = [NSApp runModalForWindow:window];
 
@@ -1335,6 +1584,9 @@ std::string CocoaBridge::show_vfs_folder_picker(
         }
 
         [window close];
+        if (previous_key != nil && previous_key != window && [previous_key isVisible]) {
+            [previous_key makeKeyAndOrderFront:nil];
+        }
     };
 
     if ([NSThread isMainThread]) {

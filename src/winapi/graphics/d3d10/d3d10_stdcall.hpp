@@ -10,41 +10,42 @@
 /// every x86 call through that slot without ever failing visibly.
 
 #include <vitreo/common.hpp>
+#include "winapi/graphics/common/d3d10_vtable_layout.hpp"
 
 #include <array>
 
-namespace vitreo::winapi::d3d10 {
+namespace vitreo::winapi::inline d3d10 {
 
 /// ID3D10Device1: ID3D10Device is its first 98 slots, and one table serves both.
-constexpr usize DEVICE_METHOD_COUNT = 101;
+constexpr usize DEVICE_METHOD_COUNT = graphics::kD3d10DeviceMethodCount;
 /// ID3D10Buffer.
-constexpr usize BUFFER_METHOD_COUNT = 13;
+constexpr usize BUFFER_METHOD_COUNT = graphics::kD3d10BufferMethodCount;
 /// ID3D10Texture1D / 2D / 3D: the same slots and the same stdcall cleanup (the
 /// audit checks all three), so one table serves every dimension.
-constexpr usize TEXTURE_METHOD_COUNT = 13;
+constexpr usize TEXTURE_METHOD_COUNT = graphics::kD3d10TextureMethodCount;
 /// ID3D10ShaderResourceView1 (the newest interface the view answers).
-constexpr usize SHADER_RESOURCE_VIEW_METHOD_COUNT = 10;
+constexpr usize SHADER_RESOURCE_VIEW_METHOD_COUNT = graphics::kD3d10ShaderResourceViewMethodCount;
 /// ID3D10RenderTargetView.
-constexpr usize RENDER_TARGET_VIEW_METHOD_COUNT = 9;
+constexpr usize RENDER_TARGET_VIEW_METHOD_COUNT = graphics::kD3d10RenderTargetViewMethodCount;
 /// ID3D10DepthStencilView.
-constexpr usize DEPTH_STENCIL_VIEW_METHOD_COUNT = 9;
+constexpr usize DEPTH_STENCIL_VIEW_METHOD_COUNT = graphics::kD3d10DepthStencilViewMethodCount;
 /// ID3D10BlendState1 (every D3D10 blend state answers it, measured).
-constexpr usize BLEND_STATE_METHOD_COUNT = 9;
+constexpr usize BLEND_STATE_METHOD_COUNT = graphics::kD3d10BlendStateMethodCount;
 /// ID3D10DepthStencilState.
-constexpr usize DEPTH_STENCIL_STATE_METHOD_COUNT = 8;
+constexpr usize DEPTH_STENCIL_STATE_METHOD_COUNT = graphics::kD3d10DepthStencilStateMethodCount;
 /// ID3D10RasterizerState.
-constexpr usize RASTERIZER_STATE_METHOD_COUNT = 8;
+constexpr usize RASTERIZER_STATE_METHOD_COUNT = graphics::kD3d10RasterizerStateMethodCount;
 /// ID3D10SamplerState.
-constexpr usize SAMPLER_STATE_METHOD_COUNT = 8;
+constexpr usize SAMPLER_STATE_METHOD_COUNT = graphics::kD3d10SamplerStateMethodCount;
 /// ID3D10InputLayout / VertexShader / GeometryShader / PixelShader: no methods
 /// beyond ID3D10DeviceChild, so one table serves all four.
-constexpr usize DEVICE_CHILD_METHOD_COUNT = 7;
+constexpr usize DEVICE_CHILD_METHOD_COUNT = graphics::kD3d10DeviceChildMethodCount;
 /// ID3D10Query / ID3D10Predicate.
-constexpr usize QUERY_METHOD_COUNT = 12;
+constexpr usize QUERY_METHOD_COUNT = graphics::kD3d10QueryMethodCount;
 /// ID3D10Blob (= ID3DBlob).
-constexpr usize BLOB_METHOD_COUNT = 5;
+constexpr usize BLOB_METHOD_COUNT = graphics::kD3d10BlobMethodCount;
 /// ID3D10StateBlock.
-constexpr usize STATE_BLOCK_METHOD_COUNT = 7;
+constexpr usize STATE_BLOCK_METHOD_COUNT = graphics::kD3d10StateBlockMethodCount;
 
 // ID3D10Device1Vtbl (d3d10_1.h), 101 slots.
 inline constexpr std::array<u16, DEVICE_METHOD_COUNT>

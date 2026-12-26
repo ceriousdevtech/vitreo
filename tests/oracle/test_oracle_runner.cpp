@@ -2,7 +2,7 @@
 // Oracle plumbing sanity test. Verifies that the oracle runner is reachable,
 // executes correctly, and produces expected bit-exact results for a handful of
 // canonical x86 snippets. This is *not* a contract test against the Vitreo
-// interpreter yet — that lands in test_oracle_contract.cpp once this is green.
+// interpreter yet -- that lands in test_oracle_contract.cpp once this is green.
 
 #include "oracle/oracle_client.hpp"
 

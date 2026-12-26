@@ -16,7 +16,7 @@ using namespace vitreo::cpu::jit::test;
 
 namespace {
 
-class JitApiCrossingTest : public JitLinear64Test,
+class JitApiCrossingTest : public JitLinear64HighTest,
                            public ::testing::WithParamInterface<bool> {
 protected:
     bool use_view() const override { return GetParam(); }
@@ -72,6 +72,14 @@ TEST_P(JitApiCrossingTest, SharedApiCrossingRemovesPerBlockCallBody) {
 }
 
 TEST_P(JitApiCrossingTest, CrossingsPreserveInterpreterStateAndHopCap) {
+    // Pin the tier-up threshold out of reach: with VITREO_JIT_TIERUP_DRAIN
+    // the entry that crosses it ends the chain at its next counted hop
+    // (test_jit_ir_tier.cpp covers that); this test measures the hop cap.
+    JitCompiler::set_ir_tier_threshold_for_test(
+        static_cast<int>(JitCompiler::kMaxIrTierThreshold));
+    struct TierRestore {
+        ~TierRestore() { JitCompiler::set_ir_tier_threshold_for_test(-1); }
+    } tier_restore;
     constexpr GuestAddr thunk = 0x70000000u;
     struct alignas(8) SlotMap {
         u64 count{1};
@@ -354,7 +362,7 @@ TEST_P(JitApiCrossingTest, LinkedFpDemandRestoresModeAfterNativeCrossing) {
 INSTANTIATE_TEST_SUITE_P(MemoryModels, JitApiCrossingTest, ::testing::Bool());
 
 // Intel SDM Vol. 3A 6.6 through the process-wide scalar helper that every
-// site's cold stub calls (VITREO_JIT_COLD_STUB_LEGACY unset): a fault is
+// site's cold stub calls: a fault is
 // precise -- RIP names the faulting instruction, registers and RFLAGS are
 // what the instruction before it left, and a faulting store commits nothing.
 // `add rcx,rdx ; <access [rbx]> ; inc rsi` runs for every scalar width and
@@ -418,8 +426,17 @@ TEST_F(JitLinear64Test, SharedDispatchTailsMatchInterpreterInBothModes) {
             CompiledBlock* compiled = m_jit->compile(block);
             ASSERT_NE(compiled, nullptr);
             const auto* words = reinterpret_cast<const u32*>(compiled->code);
-            EXPECT_EQ(words[1] == shared_entry, mode == 1)
-                << "dispatcher entry is not the shared prologue";
+            // Shared: the dispatcher runs the shared prologue itself
+            // (execute()) and the block starts at its linked entry; under
+            // VITREO_JIT_DISPATCH_ENTRY_FRAME=0 the block calls it.
+            if (JitCompiler::dispatch_entry_frame_enabled()) {
+                EXPECT_EQ(compiled->link_code_offset == 0, mode == 1)
+                    << "the dispatcher does not frame the shared-prologue block";
+                EXPECT_NE(words[1], shared_entry);
+            } else {
+                EXPECT_EQ(words[1] == shared_entry, mode == 1)
+                    << "dispatcher entry is not the shared prologue";
+            }
 
             CpuState seed = cpu64(f.rbx);
             seed.rip = code_at;
@@ -449,6 +466,67 @@ TEST_F(JitLinear64Test, SharedDispatchTailsMatchInterpreterInBothModes) {
             EXPECT_EQ(jcpu.flags.rflags & 0x8D5u, icpu.flags.rflags & 0x8D5u);
             for (u8 g = 0; g < 16; ++g) {
                 EXPECT_EQ(jcpu.gpr.get64(g), icpu.gpr.get64(g)) << "r" << int(g);
+            }
+        }
+    }
+}
+
+TEST_F(JitLinear64Test, EagerScalarEntryRechecksBothPagesAfterProtectionChanges) {
+    struct Restore {
+        ~Restore() { JitCompiler::set_cold_lazy_for_test(-1); }
+    } restore;
+    JitCompiler::set_cold_lazy_for_test(0);
+    // Keep the host page mixed even when both endpoints are writable.
+    ASSERT_TRUE(m_memory->protect_region(kData64 + 0x3000, 0x1000,
+                                         MemoryProtection::None));
+    const GuestAddr second = kData64 + 0x1000;
+    const GuestAddr at = second - 4;
+    for (bool store : {false, true}) {
+        // The same MOV forms as the interpreter matrix below.
+        const std::vector<u8> code = {0x48, static_cast<u8>(store ? 0x89 : 0x8B), 0x03};
+        ASSERT_TRUE(m_memory->write_bytes(kCode64, code.data(), code.size()));
+        auto block = build64(code);
+        auto* compiled = m_jit->compile(block);
+        ASSERT_NE(compiled, nullptr);
+        for (GuestAddr page : {second, kData64}) {
+            for (auto prot : {MemoryProtection::ReadWrite, MemoryProtection::Read,
+                              MemoryProtection::None, MemoryProtection::ReadWrite}) {
+                SCOPED_TRACE(::testing::Message() << store << " page " << page
+                                                 << " prot " << static_cast<int>(prot));
+                auto expected = cpu64(at);
+                expected.gpr.rax = 0x8877665544332211ull;
+                auto actual = expected;
+                const auto prepare = [&] {
+                    ASSERT_TRUE(m_memory->write_u64(at, 0x1122334455667788ull));
+                    ASSERT_TRUE(m_memory->protect_region(page, 0x1000, prot));
+                };
+                const auto restore_page = [&] {
+                    ASSERT_TRUE(m_memory->protect_region(page, 0x1000,
+                                                        MemoryProtection::ReadWrite));
+                };
+
+                ASSERT_NO_FATAL_FAILURE(prepare());
+                Interpreter interp(expected, *m_memory);
+                const bool fault = interp.run(1) == ExecResult::Exception;
+                ASSERT_NO_FATAL_FAILURE(restore_page());
+                auto imem = m_memory->read_u64(at);
+                ASSERT_TRUE(imem);
+
+                ASSERT_NO_FATAL_FAILURE(prepare());
+                ASSERT_EQ(test::execute_like_dispatcher(*m_jit, *compiled, actual),
+                          JitExecResult::Continue);
+                ASSERT_NO_FATAL_FAILURE(restore_page());
+                auto jmem = m_memory->read_u64(at);
+                ASSERT_TRUE(jmem);
+                EXPECT_EQ(actual.pending_raise.active, fault);
+                if (fault) {
+                    ASSERT_EQ(actual.pending_raise.num_args, 2u);
+                    EXPECT_EQ(actual.pending_raise.args[0], interp.context().exception_error);
+                    EXPECT_EQ(actual.pending_raise.args[1], interp.context().exception_addr);
+                }
+                EXPECT_EQ(actual.rip, expected.rip);
+                EXPECT_EQ(actual.gpr.rax, expected.gpr.rax);
+                EXPECT_EQ(jmem.value(), imem.value());
             }
         }
     }

@@ -48,7 +48,7 @@ TEST_F(JitParityTest, AddSignedOverflow) {
 }
 
 TEST_F(JitParityTest, AddLargeImm32) {
-    // ADD EAX, 0x10000 — 05 00000100
+    // ADD EAX, 0x10000 -- 05 00000100
     check_parity({0x05, 0x00, 0x00, 0x01, 0x00},
         [](CpuState& cpu) { cpu.gpr.set32(EAX, 0xFFFF0000); });
 }
@@ -112,13 +112,13 @@ TEST_F(JitParityTest, XorRegReg) {
 }
 
 TEST_F(JitParityTest, AndImm8) {
-    // AND EAX, 0x0F — 83 E0 0F
+    // AND EAX, 0x0F -- 83 E0 0F
     check_parity({0x83, 0xE0, 0x0F},
         [](CpuState& cpu) { cpu.gpr.set32(EAX, 0xFF); });
 }
 
 TEST_F(JitParityTest, OrImm8) {
-    // OR EAX, 0x0F — 83 C8 0F
+    // OR EAX, 0x0F -- 83 C8 0F
     check_parity({0x83, 0xC8, 0x0F},
         [](CpuState& cpu) { cpu.gpr.set32(EAX, 0xF0); });
 }
@@ -160,13 +160,12 @@ TEST_F(JitParityTest, CmpSignedOverflow) {
 }
 
 TEST_F(JitParityTest, CmpImm8) {
-    // CMP EAX, 0x42 — 83 F8 42
+    // CMP EAX, 0x42 -- 83 F8 42
     check_parity({0x83, 0xF8, 0x42},
         [](CpuState& cpu) { cpu.gpr.set32(EAX, 0x42); });
 }
 
-// Spotify/CEF OnceCallback guard: cmp byte [ecx+0x3c], 1; je +2
-// (libcef+0xe38611). Terminal JE RIP must match interpreter for flag 0/1.
+// A run-once callback guard: cmp byte [ecx+0x3c], 1; je +2. Terminal JE RIP must match interpreter for flag 0/1.
 TEST_F(JitParityTest, CmpByteMemImm8JeParity) {
     const std::vector<u8> code{0x80, 0x79, 0x3C, 0x01, 0x74, 0x02};
     for (u8 flag : {u8{0}, u8{1}}) {
@@ -231,13 +230,13 @@ TEST_F(JitParityTest, TestNonZero) {
 }
 
 TEST_F(JitParityTest, TestImm32) {
-    // TEST EAX, 0xFF — A9 FF000000
+    // TEST EAX, 0xFF -- A9 FF000000
     check_parity({0xA9, 0xFF, 0x00, 0x00, 0x00},
         [](CpuState& cpu) { cpu.gpr.set32(EAX, 0x100); });
 }
 
 // ============================================================================
-// INC / DEC parity (partial flag updates — CF preserved!)
+// INC / DEC parity (partial flag updates -- CF preserved!)
 // ============================================================================
 
 TEST_F(JitParityTest, IncEax) {
@@ -326,7 +325,7 @@ TEST_F(JitParityTest, NegZero) {
 
 TEST_F(JitParityTest, BtsMem16Imm8) {
     // Intel SDM Vol. 2 BTS r/m16, imm8: CF := old bit; then set the bit.
-    // 66 0F BA /5 ib — BTS word [EBX], 3
+    // 66 0F BA /5 ib -- BTS word [EBX], 3
     ASSERT_TRUE(m_memory->write_u32(0x3000, 0x00000001u));
     check_parity({0x66, 0x0F, 0xBA, 0x2B, 0x03},
         [](CpuState& cpu) {
@@ -335,7 +334,7 @@ TEST_F(JitParityTest, BtsMem16Imm8) {
 }
 
 TEST_F(JitParityTest, BtsAxCx) {
-    // 66 0F AB C8 — BTS AX, CX. Bit 3 already set so CF=1; upper EAX bits
+    // 66 0F AB C8 -- BTS AX, CX. Bit 3 already set so CF=1; upper EAX bits
     // must survive the 16-bit store (emit_store_gpr16, not a 32-bit write).
     check_parity({0x66, 0x0F, 0xAB, 0xC8},
         [](CpuState& cpu) {
@@ -349,7 +348,7 @@ TEST_F(JitParityTest, BtsAxCx) {
 // ============================================================================
 
 TEST_F(JitParityTest, Bsf16FindsBit) {
-    // BSF AX, CX — 66 0F BC C1; CF/PF/SF undefined — compare GPRs + ZF via
+    // BSF AX, CX -- 66 0F BC C1; CF/PF/SF undefined -- compare GPRs + ZF via
     // check_flags=false (native path mirrors R32 ZF-only flag write).
     check_parity({0x66, 0x0F, 0xBC, 0xC1},
         [](CpuState& cpu) {
@@ -370,7 +369,7 @@ TEST_F(JitParityTest, Bsf16ZeroPreservesDest) {
 }
 
 TEST_F(JitParityTest, Bsr16FindsBit) {
-    // BSR AX, CX — 66 0F BD C1
+    // BSR AX, CX -- 66 0F BD C1
     check_parity({0x66, 0x0F, 0xBD, 0xC1},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0xCAFE0000u);

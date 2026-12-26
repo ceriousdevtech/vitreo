@@ -116,6 +116,20 @@ private:
     /// coordinate outside the mip reads the border colour instead.
     void address(R c, R mode, R size_f, R size);
 
+    /// The registers and operands the record loop of run() reads.
+    struct RecordLoopInputs {
+        const Operand& uav_src;
+        const Operand& uav_dst;
+        R hd, hd2, ss, crd, axis, lam, sel, mp, t;
+    };
+
+    /// lam.x = the LOD before MipLODBias (176's level, or from the
+    /// gradients), lam.y = probe count N, axis.xy = the anisotropic major
+    /// axis.
+    void emit_lod(R lam, R axis, R g, R t, R crd, R dimf, R ss);
+    /// Records each (mip, region) the footprint reads with atomic_or.
+    void emit_record_loop(const RecordLoopInputs& in);
+
     LowerHost& h_;
     Emitter& e_;
     u32 opcode_;
@@ -180,6 +194,89 @@ bool FeedbackLowering::run() {
         const Operand n = lam.d(0x2), one = fimm(1.0f);
         i(Sm4Opcode::MOV, {&n, &one});
     }
+    emit_lod(lam, axis, g, t, crd, dimf, ss);
+    // + MipLODBias (without the point-mip tie nudge the frontend may have
+    // added for Metal's own rounding), clamp to [MinLOD, MaxLOD].
+    {
+        const Operand lx = lam.d(0x1), lxs = lam.c(0), bias = ss.c(0);
+        i(Sm4Opcode::ADD, {&lx, &lxs, &bias});
+        const Operand tz = t.d(0x4), fl = ss.c(1), nud = imm(kSamplerStateBiasNudged);
+        i(Sm4Opcode::AND, {&tz, &fl, &nud});
+        const Operand tzs = t.c(2), nv = fimm(-kPointMipTieNudge), zero = fimm(0.0f);
+        i(Sm4Opcode::MOVC, {&tz, &tzs, &nv, &zero});
+        i(Sm4Opcode::ADD, {&lx, &lxs, &tzs});
+        const Operand mn = ss.c(3), mx = ss2.c(0);
+        i(Sm4Opcode::MAX, {&lx, &lxs, &mn});
+        i(Sm4Opcode::MIN, {&lx, &lxs, &mx});
+    }
+    // sel.x = minify (LOD > 0), sel.y = linear footprint, sel.z = linear mip,
+    // sel.w = slice in range.
+    const R sel = reg();
+    {
+        const Operand sx = sel.d(0x1), zero = fimm(0.0f), lxs = lam.c(0);
+        i(Sm4Opcode::LT, {&sx, &zero, &lxs});
+        // filter >> (minify ? 4 : 2) & 3 == 1, or anisotropic.
+        const Operand sy = sel.d(0x2), sxs = sel.c(0), four = imm(4), two = imm(2), sys = sel.c(1);
+        i(Sm4Opcode::MOVC, {&sy, &sxs, &four, &two});
+        const Operand st = ss.c(2);
+        i(Sm4Opcode::USHR, {&sy, &st, &sys});
+        const Operand three = imm(3), onei = imm(1);
+        i(Sm4Opcode::AND, {&sy, &sys, &three});
+        i(Sm4Opcode::IEQ, {&sy, &sys, &onei});
+        const Operand sz = sel.d(0x4), szs = sel.c(2), bit = imm(kAnisotropicBit);
+        i(Sm4Opcode::AND, {&sz, &st, &bit});
+        const Operand zi = imm(0);
+        i(Sm4Opcode::INE, {&sz, &szs, &zi});
+        i(Sm4Opcode::OR, {&sy, &sys, &szs});
+        // Mip filter LINEAR: bits 0-1 == 1.
+        i(Sm4Opcode::AND, {&sz, &st, &three});
+        i(Sm4Opcode::IEQ, {&sz, &szs, &onei});
+    }
+    // Slice: round_ne(c2) as an int, valid when below the slice count.
+    const R mp = reg();  // x m0, y m1, z slice base word, w N (uint)
+    {
+        const Operand t0 = t.d(0x1), c2 = crd.c(2), t0s = t.c(0);
+        i(Sm4Opcode::ROUND_NE, {&t0, &c2});
+        i(Sm4Opcode::FTOI, {&t0, &t0s});
+        const Operand sw_ = sel.d(0x8), slices = hd.c(3);
+        i(Sm4Opcode::ULT, {&sw_, &t0s, &slices});
+        const Operand mz = mp.d(0x4), wps = hd2.c(2), base = imm(fb::kHeaderWords);
+        i(Sm4Opcode::UMAD, {&mz, &t0s, &wps, &base});
+        const Operand mw = mp.d(0x8), n = lam.c(1);
+        i(Sm4Opcode::FTOU, {&mw, &n});
+    }
+    // LOD clamped to the mip range and quantized; m0, m1.
+    {
+        const Operand tz = t.d(0x4), mips = hd.c(2), tzs = t.c(2);
+        i(Sm4Opcode::UTOF, {&tz, &mips});
+        const Operand m1 = fimm(-1.0f);
+        i(Sm4Opcode::ADD, {&tz, &tzs, &m1});
+        const Operand lz = lam.d(0x4), lxs = lam.c(0), zero = fimm(0.0f), lzs = lam.c(2);
+        i(Sm4Opcode::MAX, {&lz, &lxs, &zero});
+        i(Sm4Opcode::MIN, {&lz, &lzs, &tzs});
+        const Operand k256 = fimm(256.0f), inv = fimm(1.0f / 256.0f);
+        i(Sm4Opcode::MUL, {&lz, &lzs, &k256});
+        i(Sm4Opcode::ROUND_NE, {&lz, &lzs});
+        i(Sm4Opcode::MUL, {&lz, &lzs, &inv});
+        // point: floor(LOD + 0.5); linear: floor(LOD), ceil(LOD).
+        const Operand tx = t.d(0x1), ty = t.d(0x2), tw = t.d(0x8), half = fimm(0.5f);
+        const Operand txs = t.c(0), tys = t.c(1), tws = t.c(3);
+        i(Sm4Opcode::ADD, {&tw, &lzs, &half});
+        i(Sm4Opcode::ROUND_NI, {&tw, &tws});
+        i(Sm4Opcode::ROUND_NI, {&tx, &lzs});
+        i(Sm4Opcode::ROUND_PI, {&ty, &lzs});
+        const Operand lin = sel.c(2);
+        i(Sm4Opcode::MOVC, {&tx, &lin, &txs, &tws});
+        i(Sm4Opcode::MOVC, {&ty, &lin, &tys, &tws});
+        const Operand mxy = mp.d(0x3), txy = t.s(sw(0, 1, 0, 1));
+        i(Sm4Opcode::FTOU, {&mxy, &txy});
+    }
+
+    emit_record_loop({uav_src, uav_dst, hd, hd2, ss, crd, axis, lam, sel, mp, t});
+    return !h_.failed();
+}
+
+void FeedbackLowering::emit_lod(R lam, R axis, R g, R t, R crd, R dimf, R ss) {
     if (opcode_ == 176) {
         move_value(lam, 0, arg(8));
     } else {
@@ -258,83 +355,13 @@ bool FeedbackLowering::run() {
             i(Sm4Opcode::ADD, {&lx, &lxs, &bs});
         }
     }
-    // + MipLODBias (without the point-mip tie nudge the frontend may have
-    // added for Metal's own rounding), clamp to [MinLOD, MaxLOD].
-    {
-        const Operand lx = lam.d(0x1), lxs = lam.c(0), bias = ss.c(0);
-        i(Sm4Opcode::ADD, {&lx, &lxs, &bias});
-        const Operand tz = t.d(0x4), fl = ss.c(1), nud = imm(kSamplerStateBiasNudged);
-        i(Sm4Opcode::AND, {&tz, &fl, &nud});
-        const Operand tzs = t.c(2), nv = fimm(-kPointMipTieNudge), zero = fimm(0.0f);
-        i(Sm4Opcode::MOVC, {&tz, &tzs, &nv, &zero});
-        i(Sm4Opcode::ADD, {&lx, &lxs, &tzs});
-        const Operand mn = ss.c(3), mx = ss2.c(0);
-        i(Sm4Opcode::MAX, {&lx, &lxs, &mn});
-        i(Sm4Opcode::MIN, {&lx, &lxs, &mx});
-    }
-    // sel.x = minify (LOD > 0), sel.y = linear footprint, sel.z = linear mip,
-    // sel.w = slice in range.
-    const R sel = reg();
-    {
-        const Operand sx = sel.d(0x1), zero = fimm(0.0f), lxs = lam.c(0);
-        i(Sm4Opcode::LT, {&sx, &zero, &lxs});
-        // filter >> (minify ? 4 : 2) & 3 == 1, or anisotropic.
-        const Operand sy = sel.d(0x2), sxs = sel.c(0), four = imm(4), two = imm(2), sys = sel.c(1);
-        i(Sm4Opcode::MOVC, {&sy, &sxs, &four, &two});
-        const Operand st = ss.c(2);
-        i(Sm4Opcode::USHR, {&sy, &st, &sys});
-        const Operand three = imm(3), onei = imm(1);
-        i(Sm4Opcode::AND, {&sy, &sys, &three});
-        i(Sm4Opcode::IEQ, {&sy, &sys, &onei});
-        const Operand sz = sel.d(0x4), szs = sel.c(2), bit = imm(kAnisotropicBit);
-        i(Sm4Opcode::AND, {&sz, &st, &bit});
-        const Operand zi = imm(0);
-        i(Sm4Opcode::INE, {&sz, &szs, &zi});
-        i(Sm4Opcode::OR, {&sy, &sys, &szs});
-        // Mip filter LINEAR: bits 0-1 == 1.
-        i(Sm4Opcode::AND, {&sz, &st, &three});
-        i(Sm4Opcode::IEQ, {&sz, &szs, &onei});
-    }
-    // Slice: round_ne(c2) as an int, valid when below the slice count.
-    const R mp = reg();  // x m0, y m1, z slice base word, w N (uint)
-    {
-        const Operand t0 = t.d(0x1), c2 = crd.c(2), t0s = t.c(0);
-        i(Sm4Opcode::ROUND_NE, {&t0, &c2});
-        i(Sm4Opcode::FTOI, {&t0, &t0s});
-        const Operand sw_ = sel.d(0x8), slices = hd.c(3);
-        i(Sm4Opcode::ULT, {&sw_, &t0s, &slices});
-        const Operand mz = mp.d(0x4), wps = hd2.c(2), base = imm(fb::kHeaderWords);
-        i(Sm4Opcode::UMAD, {&mz, &t0s, &wps, &base});
-        const Operand mw = mp.d(0x8), n = lam.c(1);
-        i(Sm4Opcode::FTOU, {&mw, &n});
-    }
-    // LOD clamped to the mip range and quantized; m0, m1.
-    {
-        const Operand tz = t.d(0x4), mips = hd.c(2), tzs = t.c(2);
-        i(Sm4Opcode::UTOF, {&tz, &mips});
-        const Operand m1 = fimm(-1.0f);
-        i(Sm4Opcode::ADD, {&tz, &tzs, &m1});
-        const Operand lz = lam.d(0x4), lxs = lam.c(0), zero = fimm(0.0f), lzs = lam.c(2);
-        i(Sm4Opcode::MAX, {&lz, &lxs, &zero});
-        i(Sm4Opcode::MIN, {&lz, &lzs, &tzs});
-        const Operand k256 = fimm(256.0f), inv = fimm(1.0f / 256.0f);
-        i(Sm4Opcode::MUL, {&lz, &lzs, &k256});
-        i(Sm4Opcode::ROUND_NE, {&lz, &lzs});
-        i(Sm4Opcode::MUL, {&lz, &lzs, &inv});
-        // point: floor(LOD + 0.5); linear: floor(LOD), ceil(LOD).
-        const Operand tx = t.d(0x1), ty = t.d(0x2), tw = t.d(0x8), half = fimm(0.5f);
-        const Operand txs = t.c(0), tys = t.c(1), tws = t.c(3);
-        i(Sm4Opcode::ADD, {&tw, &lzs, &half});
-        i(Sm4Opcode::ROUND_NI, {&tw, &tws});
-        i(Sm4Opcode::ROUND_NI, {&tx, &lzs});
-        i(Sm4Opcode::ROUND_PI, {&ty, &lzs});
-        const Operand lin = sel.c(2);
-        i(Sm4Opcode::MOVC, {&tx, &lin, &txs, &tws});
-        i(Sm4Opcode::MOVC, {&ty, &lin, &tys, &tws});
-        const Operand mxy = mp.d(0x3), txy = t.s(sw(0, 1, 0, 1));
-        i(Sm4Opcode::FTOU, {&mxy, &txy});
-    }
+}
 
+void FeedbackLowering::emit_record_loop(const RecordLoopInputs& in) {
+    const Operand& uav_src = in.uav_src;
+    const Operand& uav_dst = in.uav_dst;
+    const R hd = in.hd, hd2 = in.hd2, ss = in.ss, crd = in.crd, axis = in.axis, lam = in.lam, sel = in.sel,
+            mp = in.mp, t = in.t;
     // for (k = 0; k < 2N; ++k): mip = k < N ? m0 : m1, probe = k mod N.
     const R lp = reg(), rec = reg(), sz = reg(), c = reg(), x = reg(), v = reg();
     {
@@ -423,7 +450,6 @@ bool FeedbackLowering::run() {
         i(Sm4Opcode::IADD, {&lxd, &lx, &one});
     }
     i(Sm4Opcode::ENDLOOP, {});
-    return !h_.failed();
 }
 
 void FeedbackLowering::address(R c, R mode, R size_f, R size) {

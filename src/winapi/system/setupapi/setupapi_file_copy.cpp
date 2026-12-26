@@ -9,7 +9,7 @@
 #include <array>
 #include <span>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline setupapi {
 
 namespace {
 
@@ -323,4 +323,4 @@ u32 setup_install_file(
     return error_codes::ERROR_SUCCESS;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::setupapi

@@ -15,7 +15,8 @@
 #include "winapi/graphics/d3d11/d3d11_internal.hpp"
 #include "winapi/graphics/d3d11/d3d11_texel_encode.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/graphics/common/dxgi_format_traits.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/contracts/gpu_resource.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -33,7 +34,7 @@
 #include <set>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 namespace {
 
@@ -43,12 +44,6 @@ constexpr u32 kAllSlices = 0xFFFFFFFFu;
 bool windows_overlap(u32 first_a, u32 count_a, u32 first_b, u32 count_b) {
     return static_cast<u64>(first_a) < static_cast<u64>(first_b) + count_b &&
            static_cast<u64>(first_b) < static_cast<u64>(first_a) + count_a;
-}
-
-// DXGI_FORMAT_X32_TYPELESS_G8X24_UINT and DXGI_FORMAT_X24_TYPELESS_G8_UINT: the
-// SRV formats that read the stencil plane of a depth-stencil texture.
-bool is_stencil_plane_format(u32 format) {
-    return format == 22u || format == 47u;
 }
 
 } // namespace
@@ -73,9 +68,9 @@ D3D11Manager::BoundSubresources D3D11Manager::buffer_subresources(
 
 D3D11Manager::BoundSubresources D3D11Manager::srv_subresources(
     GuestAddr view) const {
-    const auto it = m_shader_resource_views.find(view);
-    if (it == m_shader_resource_views.end()) return {};
-    const ShaderResourceView& srv = it->second;
+    const auto it = m_shader_resource_views.find_live(view);
+    if (it == nullptr) return {};
+    const ShaderResourceView& srv = (*it);
     if (srv.buffer != 0) return buffer_subresources(srv.buffer);
     if (srv.texture == 0) return {};
     BoundSubresources set{srv.texture,       srv.most_detailed_mip,
@@ -85,15 +80,15 @@ D3D11Manager::BoundSubresources D3D11Manager::srv_subresources(
         set.first_slice = 0;
         set.slice_count = kAllSlices;
     }
-    if (is_stencil_plane_format(srv.format)) set.planes = kPlaneStencil;
+    if (dxgi_stencil_only_view(srv.format)) set.planes = kPlaneStencil;
     return set;
 }
 
 D3D11Manager::BoundSubresources D3D11Manager::rtv_subresources(
     GuestAddr view) const {
-    const auto it = m_render_target_views.find(view);
-    if (it == m_render_target_views.end()) return {};
-    const RenderTargetView& rtv = it->second;
+    const auto it = m_render_target_views.find_live(view);
+    if (it == nullptr) return {};
+    const RenderTargetView& rtv = (*it);
     if (rtv.buffer != 0) return buffer_subresources(rtv.buffer);
     if (rtv.texture == 0) return {};
     // A Texture3D RTV keeps FirstWSlice/WSize in the slice fields; those are
@@ -108,9 +103,9 @@ D3D11Manager::BoundSubresources D3D11Manager::rtv_subresources(
 
 D3D11Manager::BoundSubresources D3D11Manager::uav_subresources(
     GuestAddr view) const {
-    const auto it = m_unordered_access_views.find(view);
-    if (it == m_unordered_access_views.end()) return {};
-    const UnorderedAccessView& uav = it->second;
+    const auto it = m_unordered_access_views.find_live(view);
+    if (it == nullptr) return {};
+    const UnorderedAccessView& uav = (*it);
     if (uav.buffer != 0) return buffer_subresources(uav.buffer);
     if (uav.texture == 0) return {};
     if (uav.view_dimension == D3D11_UAV_DIMENSION_TEXTURE3D) {
@@ -124,11 +119,11 @@ D3D11Manager::BoundSubresources D3D11Manager::uav_subresources(
 
 D3D11Manager::BoundSubresources D3D11Manager::dsv_written_subresources(
     GuestAddr view) const {
-    const auto it = m_depth_stencil_views.find(view);
-    if (it == m_depth_stencil_views.end() || it->second.texture == 0) {
+    const auto it = m_depth_stencil_views.find_live(view);
+    if (it == nullptr || it->texture == 0) {
         return {};
     }
-    const DepthStencilView& dsv = it->second;
+    const DepthStencilView& dsv = (*it);
     // Measured (hazard rows g/h): READ_ONLY_DEPTH leaves depth-plane SRVs
     // bound and bindable, READ_ONLY_STENCIL the stencil-plane ones.
     u32 planes = 0;
@@ -143,15 +138,28 @@ D3D11Manager::BoundSubresources D3D11Manager::dsv_written_subresources(
 bool D3D11Manager::bound_output_overlaps(const ContextState& state,
                                          const BoundSubresources& read) const {
     if (read.resource == 0) return false;
-    for (const GuestAddr rtv : state.render_targets) {
-        if (rtv != 0 && subresources_overlap(rtv_subresources(rtv), read)) {
-            return true;
+    // The render targets and depth-stencil view, resolved once per binding
+    // of them (ContextState::OutputCoverMemo).
+    ContextState::OutputCoverMemo& memo = state.output_cover;
+    if (!memo.valid || memo.rt_stamp != state.render_targets.stamp() ||
+        memo.dsv_stamp != state.depth_stencil_view.stamp()) {
+        memo.count = 0;
+        for (const GuestAddr rtv : state.render_targets) {
+            if (rtv == 0) continue;
+            const BoundSubresources cover = rtv_subresources(rtv);
+            if (cover.resource != 0) memo.cover[memo.count++] = cover;
         }
+        if (state.depth_stencil_view != 0) {
+            const BoundSubresources cover =
+                dsv_written_subresources(state.depth_stencil_view);
+            if (cover.resource != 0) memo.cover[memo.count++] = cover;
+        }
+        memo.rt_stamp = state.render_targets.stamp();
+        memo.dsv_stamp = state.depth_stencil_view.stamp();
+        memo.valid = true;
     }
-    if (state.depth_stencil_view != 0 &&
-        subresources_overlap(dsv_written_subresources(state.depth_stencil_view),
-                             read)) {
-        return true;
+    for (u32 i = 0; i < memo.count; ++i) {
+        if (subresources_overlap(memo.cover[i], read)) return true;
     }
     for (const auto* uavs : {&state.output_merger_unordered_access_views,
                              &state.compute_unordered_access_views}) {
@@ -295,17 +303,17 @@ void D3D11Manager::set_output_merger(GuestAddr context, u32 num_rtvs,
             if (!read_pointer(rtvs + i * ptr_size, address) || address == 0) {
                 continue;
             }
-            const auto view = m_render_target_views.find(address);
-            if (view == m_render_target_views.end() ||
-                view->second.device_owner != owner) {
+            const auto view = m_render_target_views.find_live(address);
+            if (view == nullptr ||
+                view->device_owner != owner) {
                 continue;
             }
             new_rtvs[i] = address;
         }
         if (dsv != 0) {
-            const auto view = m_depth_stencil_views.find(dsv);
-            if (view != m_depth_stencil_views.end() &&
-                view->second.device_owner == owner) {
+            const auto view = m_depth_stencil_views.find_live(dsv);
+            if (view != nullptr &&
+                view->device_owner == owner) {
                 new_dsv = dsv;
             }
         }
@@ -321,9 +329,9 @@ void D3D11Manager::set_output_merger(GuestAddr context, u32 num_rtvs,
             if (!read_pointer(uavs + i * ptr_size, address) || address == 0) {
                 continue;
             }
-            const auto view = m_unordered_access_views.find(address);
-            if (view == m_unordered_access_views.end() ||
-                view->second.device_owner != owner) {
+            const auto view = m_unordered_access_views.find_live(address);
+            if (view == nullptr ||
+                view->device_owner != owner) {
                 continue;
             }
             new_uavs[target] = address;
@@ -369,15 +377,15 @@ void D3D11Manager::set_output_merger(GuestAddr context, u32 num_rtvs,
         };
         const auto extent_of = [&](GuestAddr texture, u32 mip,
                                    u32 array_size) -> std::optional<Extent> {
-            const auto t = m_textures.find(texture);
-            if (t == m_textures.end()) return std::nullopt;
-            const u32 width = t->second.volume ? t->second.volume_desc.width
-                                               : t->second.desc.width;
-            const u32 height = t->second.volume ? t->second.volume_desc.height
-                                                : t->second.desc.height;
+            const auto t = m_textures.find_live(texture);
+            if (t == nullptr) return std::nullopt;
+            const u32 width = t->volume ? t->volume_desc.width
+                                               : t->desc.width;
+            const u32 height = t->volume ? t->volume_desc.height
+                                                : t->desc.height;
             return Extent{std::max(1u, width >> mip),
                           std::max(1u, height >> mip), array_size,
-                          std::max(1u, t->second.desc.sample_count)};
+                          std::max(1u, t->desc.sample_count)};
         };
         std::optional<Extent> reference;
         bool mismatch = false;
@@ -454,11 +462,13 @@ void D3D11Manager::set_output_merger(GuestAddr context, u32 num_rtvs,
     // Reference the new set before releasing the old one: a view that stays
     // bound must not reach zero in between.
     for (const GuestAddr rtv : final_rtvs) {
-        if (rtv != 0) ++m_render_target_views.at(rtv).ref_count;
+        if (rtv != 0) (void)m_render_target_views.at(rtv).ref_count.retain();
     }
-    if (final_dsv != 0) ++m_depth_stencil_views.at(final_dsv).ref_count;
+    if (final_dsv != 0) {
+        (void)m_depth_stencil_views.at(final_dsv).ref_count.retain();
+    }
     for (const GuestAddr uav : final_uavs) {
-        if (uav != 0) ++m_unordered_access_views.at(uav).ref_count;
+        if (uav != 0) (void)m_unordered_access_views.at(uav).ref_count.retain();
     }
     const auto previous_rtvs = state.render_targets;
     const GuestAddr previous_dsv = state.depth_stencil_view;
@@ -496,4 +506,4 @@ void D3D11Manager::set_output_merger(GuestAddr context, u32 num_rtvs,
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

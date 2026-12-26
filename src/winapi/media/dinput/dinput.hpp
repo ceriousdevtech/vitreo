@@ -6,40 +6,43 @@
 #include <vitreo/common.hpp>
 #include "winapi/core/thunk_registry.hpp"
 
+#include <array>
 #include <deque>
 #include <functional>
+#include <string_view>
 #include <unordered_map>
+#include <vitreo/winapi/hresult.hpp>
+#include "winapi/fwd.hpp"
 
 namespace vitreo { class GuestMemory; }
 namespace vitreo::windowing { class CocoaBridge; }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dinput {
 
-class Marshaler;
-class SyncManager;
-
-namespace dinput {
 constexpr u32 DI_OK               = 0;
 constexpr u32 DI_NOTATTACHED      = 1;  // S_FALSE
 constexpr u32 DI_BUFFEROVERFLOW   = 1;
 constexpr u32 DI_PROPNOEFFECT     = 1;
-constexpr u32 E_NOINTERFACE       = 0x80004002u;
-constexpr u32 E_NOTIMPL           = 0x80004001u;
-constexpr u32 E_INVALIDARG        = 0x80070057u;
-constexpr u32 E_OUTOFMEMORY       = 0x8007000Eu;
+using hresult::E_NOINTERFACE;
+using hresult::E_NOTIMPL;
+using hresult::E_INVALIDARG;
+constexpr u32 E_POINTER           = 0x80004003u;
+using hresult::E_OUTOFMEMORY;
 constexpr u32 CLASS_E_NOAGGREGATION = 0x80040110u;
 constexpr u32 DIERR_INVALIDPARAM  = 0x80070057u;
 constexpr u32 DIERR_NOTACQUIRED   = 0x8007001Cu;
 constexpr u32 DIERR_INPUTLOST     = 0x8007001Eu;
 constexpr u32 DIERR_ACQUIRED      = 0x80070005u;
 constexpr u32 DIERR_DEVICENOTREG  = 0x80040154u;
+constexpr u32 DIERR_NOTINITIALIZED         = 0x80070015u;
+constexpr u32 DIERR_OLDDIRECTINPUTVERSION  = 0x8007047Eu;
+constexpr u32 DIERR_BETADIRECTINPUTVERSION = 0x80070481u;
 
 /// Cooperative-level flags.
 constexpr u32 DISCL_EXCLUSIVE     = 0x00000001;
 constexpr u32 DISCL_NONEXCLUSIVE  = 0x00000002;
 constexpr u32 DISCL_FOREGROUND    = 0x00000004;
 constexpr u32 DISCL_BACKGROUND    = 0x00000008;
-} // namespace dinput
 
 /// Implements the system keyboard and mouse behind DINPUT.DLL.
 ///
@@ -71,6 +74,10 @@ public:
     using GuestCall = std::function<u64(GuestAddr, const u64*, usize, bool)>;
     void set_guest_call(GuestCall call) { m_guest_call = std::move(call); }
 
+    /// Makes a system DLL a loaded module of the process, as LoadLibrary does.
+    using ModuleLoader = std::function<void(std::string_view dll)>;
+    void set_module_loader(ModuleLoader load) { m_load_module = std::move(load); }
+
     /// Which physical device an object stands for.
     enum class DeviceKind : u8 { Keyboard, Mouse };
 
@@ -78,11 +85,17 @@ public:
     [[nodiscard]] u32 direct_input_create(GuestAddr instance, u32 version,
                                           GuestAddr output, GuestAddr outer);
 
-    /// dinput8.dll!DirectInput8Create — same keyboard/mouse backend, DI8 IID
-    /// and vtable (EnumDevicesBySemantics / ConfigureDevices appended).
+    /// CoCreateInstance(CLSID_DirectInput8): same keyboard/mouse backend, DI8
+    /// IID and vtable (EnumDevicesBySemantics / ConfigureDevices appended).
     [[nodiscard]] u32 direct_input8_create(GuestAddr instance, u32 version,
                                            GuestAddr iid, GuestAddr output,
                                            GuestAddr outer, bool is_64bit);
+
+    /// dinput8.dll!DirectInput8Create: the object above, then the checks of
+    /// IDirectInput8::Initialize on @p instance and @p version.
+    [[nodiscard]] u32 direct_input8_create_initialized(
+        GuestAddr instance, u32 version, GuestAddr iid, GuestAddr output,
+        GuestAddr outer, bool is_64bit);
 
     // -- IDirectInputA / IDirectInput8A ------------------------------------
     [[nodiscard]] u32 query_interface(GuestAddr object, GuestAddr iid,
@@ -119,12 +132,14 @@ public:
                                              GuestAddr data, GuestAddr count,
                                              u32 flags);
     [[nodiscard]] u32 device_poll(GuestAddr device);
+    [[nodiscard]] u32 device_get_object_info(GuestAddr device, GuestAddr info,
+                                             u32 object, u32 how);
     [[nodiscard]] u32 device_get_device_info(GuestAddr device, GuestAddr info);
 
     /// Record a key transition for every acquired keyboard device. Called from
     /// the windowing layer at the same point user32's key-state tracking is
     /// updated, so buffered DirectInput sees exactly the same transitions.
-    void note_key_transition(u32 vk_code, bool down);
+    void note_key_transition(u32 vk_code, bool down, bool repeat = false);
 
     /// Record a mouse button transition (0 = left, 1 = right, 2 = middle).
     void note_mouse_button(u32 button, bool down);
@@ -144,7 +159,7 @@ public:
 private:
     /// One buffered DIDEVICEOBJECTDATA record.
     struct BufferedEvent {
-        u32 offset;    ///< dwOfs — DIK code, or DIMOFS_* for the mouse
+        u32 offset;    ///< dwOfs -- DIK code, or DIMOFS_* for the mouse
         u32 data;      ///< dwData
         u32 timestamp;
         u32 sequence;
@@ -163,6 +178,7 @@ private:
         u32  buffer_size{0};       ///< DIPROP_BUFFERSIZE; 0 = immediate only
         u32  event_handle{0};      ///< SetEventNotification target
         u32  data_format_size{0};  ///< dwObjSize of the caller's data format
+        std::array<u32, 256> object_offsets{};  ///< Native offset to guest data offset.
         bool overflowed{false};
         std::deque<BufferedEvent> buffer;
     };
@@ -182,14 +198,18 @@ private:
     /// Append to every acquired device of @p kind and signal its event.
     void push_event(DeviceKind kind, u32 offset, u32 data);
 
-    [[nodiscard]] u32 fill_keyboard_state(GuestAddr data, u32 size);
-    [[nodiscard]] u32 fill_mouse_state(GuestAddr data, u32 size);
+    [[nodiscard]] u32 fill_keyboard_state(const Device& device, GuestAddr data, u32 size);
+    [[nodiscard]] u32 fill_mouse_state(const Device& device, GuestAddr data, u32 size);
 
     GuestMemory*             m_memory{nullptr};
     ThunkRegistry*           m_thunks{nullptr};
     windowing::CocoaBridge*  m_bridge{nullptr};
     SyncManager*             m_sync{nullptr};
     GuestCall                m_guest_call;
+    ModuleLoader             m_load_module;
+
+    /// Loads the DLLs that creating a DirectInput object loads on Windows.
+    void load_backend_modules();
 
     GuestAddr m_region_base{0};
     GuestAddr m_vtable{0};       ///< IDirectInputA…7A
@@ -220,4 +240,4 @@ private:
 /// backend, which in turn denies an app DirectDraw output.
 DllExports create_dinput_thunks(DirectInputManager& manager);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dinput

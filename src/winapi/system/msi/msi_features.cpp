@@ -7,8 +7,7 @@
 /// tools/oracle_probe/msi_features_probe.c and msi_features_msiexec.ps1 on
 /// the msi_features_build_packages.ps1 packages (expected output in
 /// tools/oracle_probe/msi_features_*.expected); the rules below cite the
-/// probe scenario that fixed each one. Contract notes and gaps:
-/// .docs/contracts/msi/features.md.
+/// probe scenario that fixed each one.
 
 #include "winapi/system/msi/msi_features.hpp"
 #include "winapi/system/msi/msi_core.hpp"
@@ -18,7 +17,7 @@
 #include "winapi/system/msi/msi_files.hpp"
 #include "winapi/system/msi/msi_package.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "capsule/registry/registry.hpp"
 #include "capsule/vfs/path_encoding.hpp"
 #include "capsule/vfs/vfs.hpp"
@@ -29,7 +28,7 @@
 #include <mutex>
 #include <set>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 namespace {
 
@@ -137,6 +136,11 @@ struct Internal {
     std::set<std::string> anchored;   ///< directories whose property defined them at CostFinalize
     std::map<std::string, i32> component_override;  ///< MsiSetComponentState requests
     std::set<std::string> reinstall;  ///< features listed by REINSTALL
+    /// Installed features the REMOVE property removes. UIDisallowAbsent only
+    /// keeps the user interface from removing a feature (Learn Feature table
+    /// Attributes); REMOVE=ALL removes it (Windows /l*v of an uninstall of a
+    /// WiX package whose only feature has the bit: "Request: Absent").
+    std::set<std::string> remove_requested;
     std::map<std::string, NamePair> target_names, source_names;  ///< per directory
     std::map<std::string, std::vector<std::pair<std::string, u32>>> component_files;  ///< file key + attributes
     std::map<std::string, std::vector<i64>> component_file_sizes;
@@ -389,6 +393,7 @@ void load_tables(Session& s) {
     fm.directories_resolved = false;
     in.component_override.clear();
     in.reinstall.clear();
+    in.remove_requested.clear();
     in.costing_complete = false;
     in.sources_resolved = false;
     in.component_files.clear();
@@ -540,12 +545,13 @@ void remove_subtree(FeatureModel& fm, const std::string& name, std::set<std::str
 ///  * removing a feature removes its whole subtree;
 ///  * a level-0 feature never changes; a UIDisallowAbsent feature ignores
 ///    an Absent request.
-void request_feature(Session& s, const std::string& name, i32 want, std::set<std::string>& changed) {
+void request_feature(Session& s, const std::string& name, i32 want, std::set<std::string>& changed,
+                     bool by_remove_property = false) {
     FeatureModel& fm = feature_model(s);
     FeatureInfo& f = fm.features[name];
     if (f.level <= 0) return;
     if (want == kAbsent || want == kUnknown) {
-        if (want == kAbsent && (f.attributes & kFeatureUIDisallowAbsent)) return;
+        if (want == kAbsent && (f.attributes & kFeatureUIDisallowAbsent) && !by_remove_property) return;
         if (f.request != want) changed.insert(name);
         f.request = want;
         remove_subtree(fm, name, changed);
@@ -597,11 +603,15 @@ void apply_tree(Session& s, std::set<std::string>& changed) {
         if (seen.insert(n).second) order.push_back(n);
     };
     for (const std::string& n : fm.feature_order) visit(n, 0);
+    const Internal& in = internal(s);
     for (const std::string& n : order) {
         FeatureInfo& f = fm.features[n];
         i32 r = f.request;
         if (f.level <= 0) {
             r = kUnknown;
+        } else if (in.remove_requested.count(n) && f.request == kAbsent) {
+            // Removed by the REMOVE property: the UIDisallowAbsent / parent
+            // rules below do not bring it back.
         } else if (f.parent.empty() || !fm.features.count(f.parent)) {
             if ((f.attributes & kFeatureUIDisallowAbsent) && !installed_kind(effective(f)))
                 r = default_state(s, f, true);
@@ -679,7 +689,12 @@ bool apply_request_properties(Session& s, std::set<std::string>& changed) {
             case 1:
                 // REMOVE of a feature that is not installed requests nothing
                 // (probe addlocal_all_remove_child: Child null, not Absent).
-                request_feature(s, n, installed_kind(f.installed) ? kAbsent : kUnknown, changed);
+                if (installed_kind(f.installed)) {
+                    in.remove_requested.insert(n);
+                    request_feature(s, n, kAbsent, changed, true);
+                } else {
+                    request_feature(s, n, kUnknown, changed);
+                }
                 break;
             case 2: request_feature(s, n, kSource, changed); break;
             case 3: request_feature(s, n, default_state(s, f, false), changed); break;
@@ -1320,6 +1335,7 @@ u32 action_cost_finalize(ActionContext& ctx) {
     fm.finalized = false;
     in.component_override.clear();
     in.reinstall.clear();
+    in.remove_requested.clear();
     in.never_overwrite_hit.clear();
     in.key_file_superseded.clear();
     resolve_targets(s);
@@ -1364,6 +1380,9 @@ u32 action_cost_finalize(ActionContext& ctx) {
     apply_tree(s, changed);
     fm.finalized = true;
     compute_components(s);
+    // Each component's local cost (cluster-rounded files + registry), which
+    // RegisterProduct sums into EstimatedSize.
+    for (auto& [name, c] : fm.components) c.local_cost = local_bytes(s, c);
     update_cost_properties(s);
     return kActionSuccess;
 }

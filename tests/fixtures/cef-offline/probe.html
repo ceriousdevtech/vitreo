@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Offline browser performance probe</title>
+<style>
+  body { margin: 16px; color: #161616; background: #fff; font: 16px system-ui, sans-serif; }
+  button { font: inherit; padding: 6px 12px; }
+  #grid { display: grid; grid-template-columns: repeat(24, var(--cell-width, 10px));
+          grid-auto-rows: 8px; gap: 1px; width: max-content; contain: layout style; }
+  #grid > div { background: #236cb0; }
+  #surface { display: block; margin-top: 12px; width: 288px; height: 192px; }
+  #result { white-space: pre-wrap; }
+</style>
+<main>
+  <h1>Offline browser performance probe</h1>
+  <button type="button" data-mode="script">Run JavaScript</button>
+  <button type="button" data-mode="layout">Run layout</button>
+  <button type="button" data-mode="paint">Run paint</button>
+  <canvas id="surface" width="288" height="192" aria-label="Probe frame indicator"></canvas>
+  <pre id="result" data-state="ready" aria-live="polite">Ready</pre>
+  <div id="grid" aria-hidden="true"></div>
+</main>
+<script>
+"use strict";
+
+const grid = document.querySelector("#grid");
+const surface = document.querySelector("#surface");
+const result = document.querySelector("#result");
+const buttons = [...document.querySelectorAll("button[data-mode]")];
+const context = surface.getContext("2d");
+let running = false;
+
+function mark(colors) {
+  for (let i = 0; i < colors.length; ++i) {
+    context.fillStyle = colors[i];
+    context.fillRect((i % 2) * 144, Math.floor(i / 2) * 96, 144, 96);
+  }
+}
+
+function scriptWork() {
+  const requested = new URLSearchParams(location.search).get("repeat");
+  const repetitions = requested === null ? 1 : Number(requested);
+  if (!Number.isInteger(repetitions) || repetitions < 1 || repetitions > 96) {
+    throw new Error("repeat must be an integer from 1 to 96");
+  }
+  const next = new Uint32Array(4096);
+  const values = new Uint32Array(4096);
+  for (let i = 0; i < next.length; ++i) {
+    next[i] = (i * 5 + 1) & 4095;
+    values[i] = Math.imul(i, 2246822519) + 3266489917;
+  }
+  function run(iterations) {
+    let index = 0;
+    let checksum = 0x12345678;
+    for (let i = 0; i < iterations; ++i) {
+      index = next[index];
+      checksum = (Math.imul(checksum ^ values[index], 1664525) + 1013904223) >>> 0;
+    }
+    return checksum;
+  }
+  const warmup = run(262144);
+  const iterations = 8388608;
+  const times = [];
+  let checksum = 0;
+  if (warmup !== 2567722616) throw new Error("JavaScript warmup checksum mismatch");
+  for (let i = 0; i < repetitions; ++i) {
+    const start = performance.now();
+    checksum = run(iterations);
+    times.push(performance.now() - start);
+    if (checksum !== 691295864) throw new Error(`JavaScript checksum mismatch on run ${i}`);
+  }
+  const firstElapsedMs = times[0];
+  times.sort((a, b) => a - b);
+  const middle = Math.floor(times.length / 2);
+  const elapsedMs = times.length % 2 ? times[middle] : (times[middle - 1] + times[middle]) / 2;
+  return {iterations, repetitions, checksum, firstElapsedMs, elapsedMs};
+}
+
+function layoutWork() {
+  const cells = 768;
+  const passes = 48;
+  const startBuild = performance.now();
+  const children = document.createDocumentFragment();
+  for (let i = 0; i < cells; ++i) children.append(document.createElement("div"));
+  grid.replaceChildren(children);
+  const buildMs = performance.now() - startBuild;
+  const last = grid.lastElementChild;
+  let checksum = 0;
+  const start = performance.now();
+  for (let i = 0; i < passes; ++i) {
+    const width = 10 + (i & 1);
+    grid.style.setProperty("--cell-width", `${width}px`);
+    const cell = last.getBoundingClientRect();
+    const parent = grid.getBoundingClientRect();
+    const x = cell.left - parent.left;
+    const y = cell.top - parent.top;
+    if (cell.width !== width || cell.height !== 8 || x !== 23 * (width + 1) || y !== 279) {
+      throw new Error(`Unexpected grid rectangle on pass ${i}`);
+    }
+    checksum += x + y;
+  }
+  return {cells, passes, checksum, buildMs, layoutMs: performance.now() - start};
+}
+
+async function paintWork() {
+  const frames = 90;
+  const intervalsMs = [];
+  let previous = null;
+  let drawMs = 0;
+  for (let n = 0; n < frames; ++n) {
+    const timestamp = await new Promise(resolve => requestAnimationFrame(resolve));
+    if (previous !== null) intervalsMs.push(timestamp - previous);
+    previous = timestamp;
+    const start = performance.now();
+    for (let row = 0; row < 12; ++row) {
+      for (let column = 0; column < 18; ++column) {
+        context.fillStyle = (row + column + n) & 1 ? "#f4bd36" : "#192534";
+        context.fillRect(column * 16, row * 16, 16, 16);
+      }
+    }
+    drawMs += performance.now() - start;
+  }
+  intervalsMs.sort((a, b) => a - b);
+  // The callback is a render opportunity. An external capture must verify
+  // when the completion pattern first reached the screen.
+  return {frames, drawMs, callbackMedianMs: intervalsMs[44], callbackP95Ms: intervalsMs[84]};
+}
+
+async function run(mode) {
+  if (running) return;
+  running = true;
+  buttons.forEach(button => { button.disabled = true; });
+  grid.replaceChildren();
+  mark(["#333", "#666", "#666", "#333"]);
+  result.dataset.state = "running";
+  result.textContent = `Running ${mode}`;
+  document.title = `Offline probe running ${mode}`;
+  try {
+    let metrics;
+    if (mode === "script") metrics = scriptWork();
+    else if (mode === "layout") metrics = layoutWork();
+    else if (mode === "paint") metrics = await paintWork();
+    else throw new Error("Unknown probe mode");
+    if (performance.getEntriesByType("resource").length !== 0) {
+      throw new Error("Unexpected resource fetch");
+    }
+    mark(["#145a32", "#ebaa23", "#2248ae", "#b2256c"]);
+    result.dataset.state = "ok";
+    result.textContent = JSON.stringify({version: 1, mode, ...metrics});
+    document.title = `Offline probe ${result.textContent}`;
+  } catch (error) {
+    mark(["#b00020", "#fff", "#fff", "#b00020"]);
+    result.dataset.state = "error";
+    result.textContent = String(error);
+    document.title = `Offline probe error: ${result.textContent}`;
+  } finally {
+    running = false;
+    buttons.forEach(button => { button.disabled = false; });
+  }
+}
+
+mark(["#333", "#666", "#666", "#333"]);
+for (const button of buttons) button.addEventListener("click", () => run(button.dataset.mode));
+if (location.hash) run(location.hash.slice(1));
+</script>
+</html>

@@ -13,6 +13,7 @@
 
 #if defined(__aarch64__)
 #include "ir_x64_memory_fixture.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 
 using namespace vitreo;
 using namespace vitreo::cpu;
@@ -172,6 +173,45 @@ TEST_F(IrX64CarryChain, CarryCmovOffALiveCompareStoresNoRecord) {
     // A condition the claim does not serve as a carry keeps its record.
     const std::vector<u8> cmovz{0x0F, 0x44, 0xCA};
     expect_alu_matches_interpreter(cat({&cmp, &cmovz, &tail}), 4);
+}
+
+// VITREO_JIT_PSTATE_ALL_CC (default on): the same shape with every x86
+// condition. A CMP's (SUBS) claim serves all but parity, an ADD's (ADDS)
+// all but parity and BE/A (CF|ZF has no single ARM condition with C ==
+// CF), so those definitions keep no record; the rest keep theirs. CMOVcc
+// and SETcc both, every result and the final flags the interpreter's.
+TEST_F(IrX64CarryChain, AnyMappedConditionOffALiveClaimStoresNoRecord) {
+    ASSERT_TRUE(memory.map_region(kData, 0x1000, MemoryProtection::ReadWrite));
+    const std::vector<u8> cmp{0x39, 0xD1};                     // cmp ecx,edx
+    const std::vector<u8> add{0x48, 0x01, 0xD1};               // add rcx,rdx
+    const std::vector<u8> tail{0x83, 0xC6, 0x01,               // add esi,1
+                               0x39, 0xFE};                    // cmp esi,edi
+    for (u8 cc = 0; cc < 16; ++cc) {
+        const std::vector<u8> cmov{0x0F, static_cast<u8>(0x40 + cc), 0xDA};  // cmovcc ebx,edx
+        const std::vector<u8> set{0x0F, static_cast<u8>(0x90 + cc), 0xC3};   // setcc bl
+        for (const bool is_add : {false, true}) {
+            for (const auto* reader : {&cmov, &set}) {
+                SCOPED_TRACE(testing::Message() << (is_add ? "add" : "cmp") << " cc=" << unsigned(cc)
+                                                << (reader == &set ? " setcc" : " cmovcc"));
+                const auto body = cat({is_add ? &add : &cmp, reader, &tail});
+                jit = std::make_unique<JitCompiler>(memory);
+                auto* native = compile(body);
+                ASSERT_NE(native, nullptr);
+                u32 pstate = 0;
+                for (const ir::Inst& in : jit->ir_block().insts) {
+                    if (in.op == ir::Op::DefFlags && in.flags.repr == ir::FlagRepr::InPstate)
+                        ++pstate;
+                }
+                const bool parity = cc == 0xA || cc == 0xB;
+                const bool mapped = !parity && !(is_add && (cc == 0x6 || cc == 0x7));
+                // Without the switch only CF (B/NB) readers qualify.
+                const bool all_cc = switches::core_jit::jit_pstate_all_cc.enabled();
+                const bool demoted = mapped && (all_cc || cc == 0x2 || cc == 0x3);
+                EXPECT_EQ(pstate, demoted ? 1u : 0u) << ir::print(jit->ir_block());
+                expect_alu_matches_interpreter(body, 4);
+            }
+        }
+    }
 }
 
 // A fault between a chain's links: the carry must not be kept only in PSTATE

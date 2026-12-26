@@ -93,6 +93,18 @@ TEST(IrEmit, CrossInstructionPinnedReadReuse) {
     expect_tier1_matches_interpreter_with_memory({0x89,0xCA, 0x8B,0x01, 0x89,0xCB}, true);
 }
 
+// Intel SDM Vol. 1 §3.4.1.1. A copied value has to survive a later
+// partial overwrite of its source, even when another register is written
+// in between. Exercise both the read home and a computed commit home.
+TEST(IrEmit64, CopiesSurviveInterleavedWritesToAliasedRegisters) {
+    const vitreo::cpu::jit::test::IrTier1FirstCompile tier1_first_compile;
+    if (!JitCompiler::ir_enabled_for(true)) GTEST_SKIP() << "requires VITREO_JIT_IR=all";
+    expect_long_mode_scalar({
+        {0x48,0x89,0xC2, 0x48,0x89,0xCB, 0xB4,0x77, 0x48,0x01,0xD3},
+        {0x48,0x01,0xC8, 0x48,0x89,0xC2, 0x89,0xCB, 0x89,0xC8, 0x48,0x01,0xD3},
+    });
+}
+
 TEST(IrEmit64, MemoryMovesPreserveFullAddressesAndFaultState) {
     const vitreo::cpu::jit::test::IrTier1FirstCompile tier1_first_compile;
     if (!JitCompiler::ir_enabled_for(true)) GTEST_SKIP() << "requires VITREO_JIT_IR=all";

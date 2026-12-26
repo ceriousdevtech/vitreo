@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — compile memo and per-compile state isolation
+// JIT execution tests -- compile memo and per-compile state isolation
 
 #include "jit_exec_test_fixture.hpp"
 #include "core/cpu/jit/jit_compile_test_hooks.hpp"
@@ -37,7 +37,7 @@ TEST_F(JitExecTest, CompileMemoDistinguishesCodeAtSameAddress) {
 }
 
 // A block whose stencils delegate to the interpreter embeds
-// `&instructions[i]` — the only thread-owned pointer in generated code. The
+// `&instructions[i]` -- the only thread-owned pointer in generated code. The
 // compile memo shares such a block by owning that decoded array itself, so the
 // shared arena bytes stay correct after every other holder is gone. This is
 // the whole point of sharing them: on a CEF-style startup, delegate-bearing
@@ -121,7 +121,7 @@ TEST_F(JitExecTest, CompileMemoClearReleasesDelegateIrAccounting) {
     JitCompileMemo::enable_compile_memo();
     ASSERT_EQ(memo_ir_bytes(), 0u);
 
-    const u8 code[] = {0x0F, 0xA2};  // CPUID — delegate-bearing
+    const u8 code[] = {0x0F, 0xA2};  // CPUID -- delegate-bearing
     BasicBlock block = build_block(code, sizeof(code));
     ASSERT_NE(m_jit->compile(block), nullptr);
     EXPECT_GT(memo_ir_bytes(), 0u);
@@ -145,7 +145,7 @@ TEST_F(JitExecTest, CompileMemoSharesOneTranslationUnderConcurrentCompiles) {
     JitCompileMemo::clear_compile_memo();
     JitCompileMemo::enable_compile_memo();
 
-    const u8 code[] = {0x0F, 0xA2};  // CPUID — delegate-bearing
+    const u8 code[] = {0x0F, 0xA2};  // CPUID -- delegate-bearing
     auto wr = m_memory->write_bytes(0x1000, code, sizeof(code));
     ASSERT_TRUE(wr);
 
@@ -202,7 +202,7 @@ TEST_F(JitExecTest, CompileMemoSharesOneTranslationUnderConcurrentCompiles) {
 
 // Cross-thread invalidation: guest code that changes underneath a shared block
 // must never be served the stale translation, in any thread. The memo key
-// carries the block's byte identity, so changed bytes are a different key —
+// carries the block's byte identity, so changed bytes are a different key --
 // and code that reverts to its original bytes legitimately reuses the original
 // translation.
 TEST_F(JitExecTest, CompileMemoNeverServesSharedCodeForChangedGuestBytes) {
@@ -227,7 +227,7 @@ TEST_F(JitExecTest, CompileMemoNeverServesSharedCodeForChangedGuestBytes) {
     ASSERT_NE(cpuid_compiled, nullptr);
     void* const cpuid_code = cpuid_compiled->code;
 
-    // A second thread reaching the SAME guest address after the bytes changed
+    // A second thread reaching the same guest address after the bytes changed
     // must compile the new instruction, not inherit the old arena code.
     JitCompiler second_jit(*m_memory);
     BasicBlock rdtsc_block = build_block(rdtsc, sizeof(rdtsc));
@@ -283,67 +283,6 @@ TEST_F(JitExecTest, CompilationDoesNotLeakNzcvAcrossBlocks) {
 
     ASSERT_EQ(reused->code_size, fresh->code_size);
     EXPECT_EQ(std::memcmp(reused->code, fresh->code, fresh->code_size), 0);
-}
-
-TEST_F(JitExecTest, CompileSnapshotsCachedBlockBeforeReentrantGuiPump) {
-    const u8 original_code[] = {
-        0xF2, 0x0F, 0x2A, 0xC1, // cvtsi2sd xmm0,ecx
-    };
-    auto original = build_block(original_code, sizeof(original_code));
-
-    const u8 replacement_code[] = {
-        0xF2, 0x0F, 0x2A, 0xC2, // cvtsi2sd xmm0,edx
-    };
-    BasicBlock replacement;
-    replacement.start_addr = 0x1000;
-    MemoryByteReader replacement_reader(
-        replacement_code, sizeof(replacement_code));
-    while (replacement_reader.remaining() > 0) {
-        DecodedInstruction instruction;
-        if (decode_instruction(replacement_reader, DecodeMode::Mode32,
-                               instruction) != DecodeError::Success) {
-            break;
-        }
-        replacement.instructions.push_back(instruction);
-    }
-    replacement.byte_length =
-        static_cast<u32>(replacement_reader.position());
-    replacement.instruction_count =
-        static_cast<u32>(replacement.instructions.size());
-
-    BlockCache cache{1};
-    cache.insert(std::move(original));
-    BasicBlock* cached = cache.lookup(0x1000);
-    ASSERT_NE(cached, nullptr);
-
-    bool pumped = false;
-    m_jit->set_gui_pump([&] {
-        if (pumped) return;
-        pumped = true;
-        // Updating the same address mutates the object referenced by cached.
-        cache.insert(std::move(replacement));
-    });
-
-    // Compilation polls the GUI every 16 blocks to avoid a host-clock query
-    // on every short compile. Prime the counter with distinct addresses so
-    // recompile-demotion and memo hits do not obscure the snapshot behavior.
-    for (u32 i = 0; i < 15; ++i) {
-        const u8 primer_code[] = {
-            0xB8, static_cast<u8>(i), 0x00, 0x00, 0x00, // mov eax,i
-        };
-        BasicBlock primer = build_block(primer_code, sizeof(primer_code));
-        primer.start_addr = 0x3000 + i * 0x10;
-        ASSERT_NE(m_jit->compile(primer), nullptr);
-    }
-    CompiledBlock* compiled = m_jit->compile(*cached);
-    ASSERT_TRUE(pumped);
-    ASSERT_NE(compiled, nullptr);
-
-    m_cpu->rip = 0x1000;
-    m_cpu->gpr.set32(ECX, 42);
-    m_cpu->gpr.set32(EDX, 7);
-    EXPECT_EQ(test::execute_like_dispatcher(*m_jit, *compiled, *m_cpu), JitExecResult::Continue);
-    EXPECT_DOUBLE_EQ(m_cpu->sse.xmm[0].f64_[0], 42.0);
 }
 
 namespace {

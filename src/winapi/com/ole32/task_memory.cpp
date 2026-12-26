@@ -3,9 +3,9 @@
 
 #include "winapi/com/ole32/task_memory.hpp"
 
-#include "winapi/kernel32/memory/heap.hpp"
+#include "winapi/system/ntdll/heap/heap.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 ComTaskMemoryManager::ComTaskMemoryManager(
     HeapManager& heap_manager) noexcept
@@ -70,4 +70,4 @@ bool ComTaskMemoryManager::owns(GuestAddr address) const {
     return allocation_size(address).has_value();
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

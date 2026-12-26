@@ -6,13 +6,16 @@
 
 #include <vitreo/types.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 class FileManager;
 class FileMappingManager;
+} // namespace vitreo::winapi::ntdll
+
+namespace vitreo::winapi::inline kernel32 {
 class FileSearchManager;
 class ConsoleManager;
 class FileOpsManager;
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32
 
 namespace vitreo {
 

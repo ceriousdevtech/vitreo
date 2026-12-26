@@ -5,6 +5,9 @@
 /// @brief The shared Metal binding namespace and descriptor tables.
 
 #include "graphics/contracts/backend_pipeline.hpp"
+#include "graphics/contracts/backend_texture_2d.hpp"
+
+#include <span>
 
 namespace vitreo::graphics {
 
@@ -16,7 +19,7 @@ class BackendAccelerationStructure;  // backend_raytracing.hpp
 //
 // D3D exposes b# (constant buffers), t# (shader resources), u# (unordered
 // access) and the input-assembler streams as four independent register
-// namespaces. Metal collapses buffers into ONE index namespace per stage and
+// namespaces. Metal collapses buffers into one index namespace per stage and
 // textures into another, so the four D3D namespaces must be given disjoint
 // windows inside those two.
 //
@@ -36,7 +39,7 @@ class BackendAccelerationStructure;  // backend_raytracing.hpp
 // shader samples an index nothing was bound at, and the draw succeeds.
 
 /// t# / u# register capacity. A t# slot names a texture, a structured buffer,
-/// or a typed buffer — never more than one — so the three share this numbering.
+/// or a typed buffer -- never more than one -- so the three share this numbering.
 constexpr unsigned BACKEND_MAX_TEXTURE_SLOTS = 8;
 /// b# register capacity.
 constexpr unsigned BACKEND_MAX_CONSTANT_BUFFER_SLOTS = 4;
@@ -79,8 +82,8 @@ constexpr unsigned BACKEND_VERTEX_BUFFER_BASE =
 constexpr unsigned BACKEND_LEGACY_VERTEX_DATA_INDEX = BACKEND_VERTEX_BUFFER_BASE;
 /// The vertex-stage capture buffer (index
 /// `BACKEND_VERTEX_CAPTURE_BUFFER_INDEX`): where pass A of the geometry
-/// emulation (.docs/design-geometry-shader-emulation.md) writes every output
-/// register of every vertex, in output-signature order, keyed by vertex index.
+/// emulation writes every output register of every vertex, in output-signature
+/// order, keyed by vertex index.
 ///
 /// Both consumers of vertex-stage output that Metal lacks go through it. A
 /// geometry shader reads it as `gs_in` in the compute expansion; stream-out
@@ -130,8 +133,8 @@ static_assert(BACKEND_BORDER_TWIN_SAMPLER_BASE + BACKEND_MAX_TEXTURE_SLOTS <=
               "border twins must fit Metal's 16 sampler indices");
 
 // Metal's per-stage argument limits. Raising a capacity above these does not
-// fail at run time in any visible way — the excess bindings are simply dropped
-// by the encoder — so the ceiling is asserted here instead.
+// fail at run time in any visible way -- the excess bindings are simply dropped
+// by the encoder -- so the ceiling is asserted here instead.
 //
 // The buffer ceiling is why reaching D3D11's full b0..b13 needs argument
 // buffers rather than a larger window: 14 constant buffers would push
@@ -201,7 +204,7 @@ static_assert(BACKEND_TEXTURE_INDEX_LIMIT <=
 /// gs_counter and the index buffer the expansion gathers through.
 ///
 /// These reuse the input-assembler window's indices, which is safe for a
-/// reason worth stating rather than assuming: they are bound ONLY by the
+/// reason worth stating rather than assuming: they are bound only by the
 /// compute expansion pass, and the compute stage has no input-assembler
 /// streams. The caution attached to BACKEND_VERTEX_BUFFER_BASE above -- that
 /// per-stage disjointness is not a safe thing to rely on -- applies to
@@ -275,9 +278,9 @@ constexpr unsigned BACKEND_MAX_COMPUTE_TEXTURES = BACKEND_TEXTURE_INDEX_LIMIT;
 //
 // It also fixes a CPU-side problem. `BackendDrawCall` carries its bindings by
 // value, so widening a per-slot array multiplies a struct that is built on every
-// draw. A table is owned by the frontend, updated only when a binding changes —
+// draw. A table is owned by the frontend, updated only when a binding changes --
 // which is D3D's model, where `PSSetShaderResources` leaves the rest of the t#
-// space alone — and referenced by the draw as one pointer.
+// space alone -- and referenced by the draw as one pointer.
 //
 // Two rules make the layout a contract rather than a coincidence:
 //
@@ -292,9 +295,16 @@ constexpr unsigned BACKEND_MAX_COMPUTE_TEXTURES = BACKEND_TEXTURE_INDEX_LIMIT;
 /// selects how the shader declares an unused slot, and nothing else.
 enum class BackendDescriptorClass : u8 { Texture, Buffer, Sampler };
 
-/// Descriptor sets, one per D3D register space: 0 = b#, 1 = t#, 2 = s#, 3 = u#,
-/// and 4, a D3D12 descriptor-heap window (BACKEND_DESCRIPTOR_SET_HEAP_WINDOW).
-constexpr unsigned BACKEND_MAX_DESCRIPTOR_SETS = 5;
+/// Descriptor tables a draw or dispatch carries per stage; table n binds at
+/// BACKEND_DESCRIPTOR_TABLE_BUFFER_BASE + n. D3D uses one per register
+/// space: 0 = b#, 1 = t#, 2 = s#, 3 = u#, and 4, a D3D12 descriptor-heap
+/// window (BACKEND_DESCRIPTOR_SET_HEAP_WINDOW); it never supplies 5..7. A
+/// Vulkan pipeline layout's sets 0..7 (BACKEND_VULKAN_MAX_DESCRIPTOR_SETS)
+/// use all eight.
+constexpr unsigned BACKEND_MAX_DESCRIPTOR_SETS = 8;
+/// D3D's register-space sets and the heap window: the tables D3D supplies.
+constexpr unsigned BACKEND_D3D_DESCRIPTOR_SETS = 5;
+static_assert(BACKEND_D3D_DESCRIPTOR_SETS <= BACKEND_MAX_DESCRIPTOR_SETS);
 /// The u# set: the only one whose resources a shader can write. b#, t# and s#
 /// are read-only views by D3D's own contract.
 constexpr unsigned BACKEND_DESCRIPTOR_SET_UAV = 3;
@@ -310,7 +320,7 @@ static_assert(BACKEND_DESCRIPTOR_SET_HEAP_WINDOW < BACKEND_MAX_DESCRIPTOR_SETS);
 ///
 /// Deliberately the same window as the flat b# bindings. That is safe only
 /// because of the no-mixing rule above: a draw that supplies tables never also
-/// supplies flat constant buffers. The alternative — a disjoint window — does
+/// supplies flat constant buffers. The alternative -- a disjoint window -- does
 /// not exist, because the flat windows plus the input-assembler streams already
 /// reach index 29 of the 31 Metal allows.
 constexpr unsigned BACKEND_DESCRIPTOR_TABLE_BUFFER_BASE =
@@ -322,6 +332,29 @@ static_assert(BACKEND_DESCRIPTOR_TABLE_BUFFER_BASE +
               "descriptor-table argument buffers must not collide with the "
               "input-assembler streams, which both binding modes need");
 
+// The Vulkan frontend's own index map (D3D's is unchanged by it). A
+// VkDescriptorSet is one argument buffer: set n is table n, at
+// BACKEND_DESCRIPTOR_TABLE_BUFFER_BASE + n. The push-constant block binds at
+// BACKEND_INLINE_CONSTANT_BUFFER_INDEX and the vertex-pull table at
+// BACKEND_VERTEX_BUFFER_BASE (both as before).
+/// maxBoundDescriptorSets.
+constexpr unsigned BACKEND_VULKAN_MAX_DESCRIPTOR_SETS = BACKEND_MAX_DESCRIPTOR_SETS;
+/// The dynamic-offset buffer (one u32 per UNIFORM/STORAGE_BUFFER_DYNAMIC
+/// descriptor, in vkCmdBindDescriptorSets order), the first index past the
+/// Vulkan sets. It is slot BACKEND_VULKAN_DYNAMIC_OFFSETS_SRV_SLOT of the flat
+/// SRV-buffer window, which is how a draw or dispatch supplies it.
+constexpr unsigned BACKEND_VULKAN_DYNAMIC_OFFSETS_BUFFER_INDEX =
+    BACKEND_DESCRIPTOR_TABLE_BUFFER_BASE + BACKEND_VULKAN_MAX_DESCRIPTOR_SETS;
+constexpr unsigned BACKEND_VULKAN_DYNAMIC_OFFSETS_SRV_SLOT =
+    BACKEND_VULKAN_DYNAMIC_OFFSETS_BUFFER_INDEX - BACKEND_SRV_BUFFER_BASE;
+static_assert(BACKEND_VULKAN_DYNAMIC_OFFSETS_BUFFER_INDEX >= BACKEND_SRV_BUFFER_BASE &&
+                  BACKEND_VULKAN_DYNAMIC_OFFSETS_SRV_SLOT < BACKEND_MAX_TEXTURE_SLOTS,
+              "the Vulkan dynamic-offset buffer must be a slot of the flat "
+              "SRV-buffer window");
+static_assert(BACKEND_VULKAN_DYNAMIC_OFFSETS_BUFFER_INDEX < BACKEND_VERTEX_BUFFER_BASE,
+              "the Vulkan dynamic-offset buffer must not collide with the "
+              "vertex-pull table");
+
 struct BackendDescriptorTableDesc {
     /// Register count this table covers. Slot N is register N.
     unsigned slot_count{0};
@@ -332,6 +365,30 @@ struct BackendDescriptorTableDesc {
     /// submitted work still reads. A draw names what the table reaches by
     /// one residency token instead of slot by slot.
     bool persistent{false};
+    /// A table some shader writes through outside the u# set (a Vulkan
+    /// descriptor set holding storage buffers, storage images or storage
+    /// texel buffers): wherever it is bound, the resources it reaches are
+    /// declared written as well as read, so hazard tracking orders later
+    /// work after those writes. The u# set is always treated so.
+    bool shader_writes{false};
+    /// Persistent tables of a frontend that orders its own work with
+    /// GraphicsBackendDevice::ordering_barrier (D3D12: its barriers say
+    /// when a write must be seen). The backend keeps what the table names
+    /// resident for good instead of declaring it per encoder, and draws
+    /// carry no residency for it: nothing orders a draw after an earlier
+    /// write through the table except those barriers.
+    bool explicit_ordering{false};
+    /// A table of a frontend whose API makes the application keep everything
+    /// a table names alive, and unwritten while recorded or submitted work
+    /// reads it (a Vulkan descriptor set: spec "Descriptor Set Updates",
+    /// "Object Lifetime"). The GPU reads the words in place. The table neither
+    /// retains what it names nor makes it resident: that memory is resident
+    /// for its whole life (BackendHeapDesc::always_resident). It does retain,
+    /// and names to each draw, the textures that may also be a render target
+    /// or live outside such a heap: passes are ordered, merged and stored by
+    /// them. A backend without permanent residency ignores this (words() is
+    /// then null).
+    bool held_by_frontend{false};
 };
 
 /// A persistent, GPU-addressable array of resource descriptors.
@@ -352,6 +409,16 @@ public:
     [[nodiscard]] virtual bool set_texture(
         unsigned slot, const BackendTexture2D* texture,
         const BackendTextureViewDesc& view) = 0;
+    /// Bind a view returned by this same live texture on this backend.
+    /// False leaves the slot unchanged so the caller can use set_texture.
+    [[nodiscard]] virtual bool set_prepared_texture(
+        unsigned, const BackendTexture2D*, BackendPreparedTextureView) { return false; }
+    /// The caller keeps each view's original texture alive on this backend.
+    /// A supported batch validates the contiguous destination range and
+    /// every view before publishing any writes. False leaves all slots
+    /// unchanged so the caller can bind them individually.
+    [[nodiscard]] virtual bool set_prepared_textures(
+        unsigned, std::span<const BackendPreparedTextureView>) { return false; }
     [[nodiscard]] virtual bool set_texture_3d(unsigned slot,
                                               const BackendTexture3D* texture) = 0;
     /// Bind a buffer at @p offset bytes from the start of its storage.
@@ -359,10 +426,22 @@ public:
     /// FirstElement is UINT64, and a constant-buffer view is a
     /// D3D12_GPU_VIRTUAL_ADDRESS (UINT64). A backend whose offset type cannot
     /// hold @p offset returns false and leaves the slot unchanged. A null
-    /// buffer clears the slot.
+    /// buffer clears the slot when no address output is requested. With
+    /// @p installed_address, bind a non-null buffer with an immediately
+    /// resolved, nonzero logical GPU base and report the address installed
+    /// in the slot. Failure leaves the slot and output unchanged.
     [[nodiscard]] virtual bool set_buffer(unsigned slot,
                                           const BackendBuffer* buffer,
-                                          u64 offset) = 0;
+                                          u64 offset, u64* installed_address = nullptr) = 0;
+    /// The byte length of the view the last set_buffer of @p slot bound
+    /// (D3D12_BUFFER_UAV NumElements times its element size). Hazard ranges
+    /// only: a later write the view can make lies in [offset, offset +
+    /// @p bytes). Each set_buffer forgets it; without one the view reaches
+    /// from its offset to the end of the buffer.
+    virtual void set_buffer_extent(unsigned slot, u64 bytes) {
+        (void)slot;
+        (void)bytes;
+    }
     /// Bind a typed buffer view (D3D `Buffer<T>` SRV / `RWBuffer<T>` UAV): a
     /// texture-buffer over the view's element window, read and written with
     /// its format's conversion exactly as the flat path binds it. A null view
@@ -375,6 +454,20 @@ public:
     /// it is not an error, because D3D lets a shader declare registers it does
     /// not use and lets a caller unbind ones it no longer needs.
     virtual void clear_slot(unsigned slot) = 0;
+    /// held_by_frontend: the table's words, one per slot, for the frontend to
+    /// write a buffer's device address or GraphicsBackendDevice::sampler_word into
+    /// a slot that names no texture. Null: write through the calls above.
+    [[nodiscard]] virtual u64* words() noexcept { return nullptr; }
+    /// The address of words() for the GPU. Work that binds the table may read
+    /// all of it, so words may hold data of the frontend that others point at.
+    [[nodiscard]] virtual u64 words_address() const noexcept { return 0; }
+    /// Hand the table to its next owner: the first @p slots slots are cleared
+    /// and what was published is dropped, so the next draw that binds it
+    /// publishes anew. Slots from @p slots on keep what they hold. Draws
+    /// already recorded are unaffected.
+    virtual void recycle(unsigned slots) {
+        for (unsigned slot = 0; slot < slots; ++slot) clear_slot(slot);
+    }
     /// A persistent table some shader writes through (a D3D12 heap window
     /// holding UAVs, resource binding tier 3): from now on every draw that
     /// binds it declares what it reaches as written as well as read, so
@@ -406,6 +499,47 @@ public:
         unsigned /*slot*/, const BackendAccelerationStructure* /*structure*/) {
         return false;
     }
+    /// The shaders drawing with this table until the next call read only
+    /// slots [0, @p slots): what the slots past them hold was written for
+    /// another shader and may name a buffer that no longer exists. A
+    /// relocated capture (backend_command_stream.hpp) resolves no buffer
+    /// past this reach. The table starts out with every slot in reach.
+    virtual void set_capture_reach(unsigned /*slots*/) noexcept {}
+    /// A run of slot writes from one thread (begin_update ... end_update,
+    /// not nested): the backend may hold its own lock across them instead
+    /// of taking it for every slot. Nothing else may use the table from
+    /// another thread meanwhile, and the run publishes nothing.
+    virtual void begin_update() {}
+    virtual void end_update() {}
+    /// What slot @p slot holds now: the word a shader reads there and the
+    /// objects the slot keeps alive (null when none). A frontend that
+    /// remembers what it last wrote to a slot can tell from these that
+    /// nothing has written it since, and skip writing it again. False when
+    /// the backend cannot tell (the slot is then to be written).
+    [[nodiscard]] virtual bool slot_contents(unsigned /*slot*/, u64& /*word*/,
+                                             const void*& /*owned*/,
+                                             const void*& /*storage*/) const noexcept {
+        return false;
+    }
+    /// SamplerFeature bits (graphics/shaders/sampler_features.hpp) the
+    /// sampler records of this table's samplers need of the shaders that read
+    /// them. The backend compiles them into the pipeline of a draw or
+    /// dispatch that names the table, and into no other.
+    void set_sampler_features(unsigned features) noexcept { m_sampler_features = features; }
+    [[nodiscard]] unsigned sampler_features() const noexcept { return m_sampler_features; }
+
+private:
+    unsigned m_sampler_features{0};
 };
+
+/// The features any of a call's @p tables asks for.
+template <typename Tables>
+[[nodiscard]] unsigned sampler_features_of(const Tables& tables) noexcept {
+    unsigned features = 0;
+    for (const BackendDescriptorTable* table : tables) {
+        if (table != nullptr) features |= table->sampler_features();
+    }
+    return features;
+}
 
 } // namespace vitreo::graphics

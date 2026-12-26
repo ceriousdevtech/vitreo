@@ -146,8 +146,8 @@ TEST(GlAssemblerTest, IncompletePrimitivesAreDropped) {
 // Spec 2.6.2: with POLYGON, TRIANGLES or QUADS each vertex starts an edge that
 // is boundary when the vertex's edge flag is TRUE; every edge of a strip or a
 // fan is boundary. Edges the conversion adds inside a quadrilateral or a
-// polygon are never boundary, so glPolygonMode(GL_LINE) (Task 9) draws only
-// the primitive's own edges. Bit k of a triangle's mask is the edge from its
+// polygon are never boundary, so glPolygonMode(GL_LINE) draws only the
+// primitive's own edges. Bit k of a triangle's mask is the edge from its
 // emitted corner k to corner k+1 (mod 3).
 TEST(GlAssemblerTest, EdgeFlagsMarkPolygonEdgesInLineMode) {
     // POLYGON 0..4, flags 1,0,1,1,0: edges 0-1 B, 1-2 -, 2-3 B, 3-4 B, 4-0 -.
@@ -296,7 +296,7 @@ protected:
 
 std::string bitness_name(const ::testing::TestParamInfo<bool>& info) { return info.param ? "x64" : "x86"; }
 
-// ---- CommandsIllegalInsideBeginEnd (Review Focus 5) --------------------------------
+// ---- CommandsIllegalInsideBeginEnd -------------------------------------------------
 
 struct ExportRow {
     const char* name;

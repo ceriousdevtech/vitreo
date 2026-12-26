@@ -74,7 +74,7 @@ TEST_F(OracleFpRounding64, Cvtss2siHonoursMxcsrRoundingMode) {
         for (float v : kVals) {
             State in = seed(mxcsr);
             std::memcpy(in.xmm[0].data(), &v, 4);
-            // CVTSS2SI eax, xmm0 — F3 0F 2D C0
+            // CVTSS2SI eax, xmm0 -- F3 0F 2D C0
             run("cvtss2si rc=" + std::to_string(mxcsr >> 13) +
                     " v=" + std::to_string(v),
                 in, {0xF3, 0x0F, 0x2D, 0xC0});
@@ -89,14 +89,14 @@ TEST_F(OracleFpRounding64, Cvtsd2siHonoursMxcsrRoundingMode) {
         for (double v : kVals) {
             State in = seed(mxcsr);
             std::memcpy(in.xmm[0].data(), &v, 8);
-            // CVTSD2SI eax, xmm0 — F2 0F 2D C0
+            // CVTSD2SI eax, xmm0 -- F2 0F 2D C0
             run("cvtsd2si rc=" + std::to_string(mxcsr >> 13), in,
                 {0xF2, 0x0F, 0x2D, 0xC0});
         }
     }
 }
 
-// CVTTSS2SI truncates regardless of RC — the control case that proves a fix
+// CVTTSS2SI truncates regardless of RC -- the control case that proves a fix
 // did not simply wire RC into every conversion.
 TEST_F(OracleFpRounding64, CvttssTruncatesRegardlessOfRoundingMode) {
     static const uint32_t kRc[] = {0x1F80, 0x3F80, 0x5F80, 0x7F80};
@@ -105,7 +105,7 @@ TEST_F(OracleFpRounding64, CvttssTruncatesRegardlessOfRoundingMode) {
         for (float v : kVals) {
             State in = seed(mxcsr);
             std::memcpy(in.xmm[0].data(), &v, 4);
-            // CVTTSS2SI eax, xmm0 — F3 0F 2C C0
+            // CVTTSS2SI eax, xmm0 -- F3 0F 2C C0
             run("cvttss2si rc=" + std::to_string(mxcsr >> 13), in,
                 {0xF3, 0x0F, 0x2C, 0xC0});
         }
@@ -183,13 +183,13 @@ TEST_F(OracleFpRounding64, X87RoundingControlSelectsRoundingOfInexactResult) {
 // conversions above. DIVSD/DIVSS produce an inexact result for these operands,
 // so each rounding mode gives a different low bit.
 //
-// FIXED 2026-08-30. This was pinned as a known divergence: Vitreo rounded SSE
-// arithmetic to nearest for every MXCSR.RC, one ULP out on every inexact
-// result at RC=1/2/3, because the host FPCR held whatever x87's FCW.RC last
-// asked for. x87 RC and MXCSR RC are independent architectural fields and the
-// host has a single FPCR, so the fix was to install the rounding mode PER
-// INSTRUCTION CLASS at the point that class executes rather than once when the
-// guest writes a control word -- see core/math/host_fenv.hpp.
+// FIXED. This was pinned as a known divergence: Vitreo rounded SSE arithmetic
+// to nearest for every MXCSR.RC, one ULP out on every inexact result at
+// RC=1/2/3, because the host FPCR held whatever x87's FCW.RC last asked for.
+// x87 RC and MXCSR RC are independent architectural fields and the host has a
+// single FPCR, so the fix was to install the rounding mode PER INSTRUCTION
+// CLASS at the point that class executes rather than once when the guest
+// writes a control word -- see core/math/host_fenv.hpp.
 //
 // Keep this test: it is also the regression guard for the reverse direction,
 // an x87 FLDCW selecting chop silently re-rounding subsequent SSE arithmetic.
@@ -248,7 +248,7 @@ TEST_F(OracleFpRounding64, SseArithmeticHonoursMxcsrRoundingMode) {
 // (core/math/float80.hpp) and core/math/float80.cpp's round_pack reports the
 // direction as kF80C1, which FpuState::record_soft_status folds into FSW.
 //
-// FIXED as a consequence, 2026-08-30: this test passes and is now gated.
+// FIXED as a consequence: this test passes and is now gated.
 //
 // Enable with --gtest_also_run_disabled_tests to see the current diff.
 TEST_F(OracleFpRounding64, X87ArithmeticSetsC1WhenTheResultRoundsUp) {

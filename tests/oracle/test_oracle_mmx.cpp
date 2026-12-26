@@ -62,9 +62,9 @@ protected:
                          CompareOpts opts = {}) {
         // Rosetta does not model the MMX -> x87 aliasing bookkeeping: an MMX
         // write must set FTW to all-valid and stamp the written register's
-        // exponent field to all ones. Verified on real silicon (Windows,
-        // 2026-08-30) that hardware does both and Vitreo matches it byte for
-        // byte, while Rosetta leaves FTW at its incoming value. See
+        // exponent field to all ones. Verified on real silicon (Windows) that
+        // hardware does both and Vitreo matches it byte for byte, while
+        // Rosetta leaves FTW at its incoming value. See
         // CompareOpts::skip_x87_tags_and_regs. The VALUE side of every MMX op
         // is still fully adjudicated -- these snippets store the result to
         // memory and the memory compare is the contract.

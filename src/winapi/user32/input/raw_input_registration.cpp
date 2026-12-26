@@ -8,8 +8,8 @@
 
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 #include "winapi/user32/input/raw_input_internal.hpp"
 #include "winapi/user32/user32_internal.hpp"
@@ -23,7 +23,7 @@
 #include <optional>
 #include <tuple>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 std::optional<User32ExtManager::RawInputRegistration>
 User32ExtManager::raw_registration_locked(
@@ -579,4 +579,4 @@ void User32ExtManager::poll_raw_gamepads() {
     for(const auto& message:messages) m_queue.post(message);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

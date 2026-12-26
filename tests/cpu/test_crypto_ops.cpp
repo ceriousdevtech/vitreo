@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// Crypto instruction tests — AES-NI, SHA, PCLMULQDQ (CPU-047)
+// Crypto instruction tests -- AES-NI, SHA, PCLMULQDQ (CPU-047)
 //
 // Tests the interpreter's crypto_ops.cpp implementation which previously
 // had ZERO test coverage across 658 lines of code.
@@ -70,7 +70,7 @@ protected:
 };
 
 // ============================================================================
-// AESENC — one round of AES encryption
+// AESENC -- one round of AES encryption
 // SubBytes → ShiftRows → MixColumns → XOR key
 // ============================================================================
 
@@ -83,7 +83,7 @@ TEST_F(CryptoOpsTest, AesencAllZeros) {
     fill_xmm(0, 0x00);
     fill_xmm(1, 0x00);
 
-    // AESENC XMM0, XMM1 — 66 0F 38 DC C1
+    // AESENC XMM0, XMM1 -- 66 0F 38 DC C1
     u8 code[] = {0x66, 0x0F, 0x38, 0xDC, 0xC1};
     write_code(code, sizeof(code));
 
@@ -106,7 +106,7 @@ TEST_F(CryptoOpsTest, AesencNonZero) {
 }
 
 TEST_F(CryptoOpsTest, AesencDifferentRegs) {
-    // AESENC XMM2, XMM3 — 66 0F 38 DC D3
+    // AESENC XMM2, XMM3 -- 66 0F 38 DC D3
     // ModRM D3: mod=11, reg=2(XMM2), rm=3(XMM3)
     fill_xmm(2, 0x00);
     fill_xmm(3, 0x00);
@@ -119,7 +119,7 @@ TEST_F(CryptoOpsTest, AesencDifferentRegs) {
 }
 
 // ============================================================================
-// AESENCLAST — final round (SubBytes → ShiftRows → XOR key, NO MixColumns)
+// AESENCLAST -- final round (SubBytes → ShiftRows → XOR key, NO MixColumns)
 // ============================================================================
 
 TEST_F(CryptoOpsTest, AesenclastAllZeros) {
@@ -129,7 +129,7 @@ TEST_F(CryptoOpsTest, AesenclastAllZeros) {
     fill_xmm(0, 0x00);
     fill_xmm(1, 0x00);
 
-    // AESENCLAST XMM0, XMM1 — 66 0F 38 DD C1
+    // AESENCLAST XMM0, XMM1 -- 66 0F 38 DD C1
     u8 code[] = {0x66, 0x0F, 0x38, 0xDD, 0xC1};
     write_code(code, sizeof(code));
 
@@ -151,7 +151,7 @@ TEST_F(CryptoOpsTest, AesenclastWithKey) {
 }
 
 // ============================================================================
-// AESDEC — one round of AES decryption
+// AESDEC -- one round of AES decryption
 // InvShiftRows → InvSubBytes → InvMixColumns → XOR key
 // ============================================================================
 
@@ -162,7 +162,7 @@ TEST_F(CryptoOpsTest, AesdecAllZeros) {
     fill_xmm(0, 0x00);
     fill_xmm(1, 0x00);
 
-    // AESDEC XMM0, XMM1 — 66 0F 38 DE C1
+    // AESDEC XMM0, XMM1 -- 66 0F 38 DE C1
     u8 code[] = {0x66, 0x0F, 0x38, 0xDE, 0xC1};
     write_code(code, sizeof(code));
 
@@ -171,7 +171,7 @@ TEST_F(CryptoOpsTest, AesdecAllZeros) {
 }
 
 // ============================================================================
-// AESDECLAST — final decryption round (no InvMixColumns)
+// AESDECLAST -- final decryption round (no InvMixColumns)
 // ============================================================================
 
 TEST_F(CryptoOpsTest, AesdeclastAllZeros) {
@@ -179,7 +179,7 @@ TEST_F(CryptoOpsTest, AesdeclastAllZeros) {
     fill_xmm(0, 0x00);
     fill_xmm(1, 0x00);
 
-    // AESDECLAST XMM0, XMM1 — 66 0F 38 DF C1
+    // AESDECLAST XMM0, XMM1 -- 66 0F 38 DF C1
     u8 code[] = {0x66, 0x0F, 0x38, 0xDF, 0xC1};
     write_code(code, sizeof(code));
 
@@ -199,7 +199,7 @@ TEST_F(CryptoOpsTest, AesdeclastWithKey) {
 }
 
 // ============================================================================
-// AESIMC — InvMixColumns only (for decryption key schedule)
+// AESIMC -- InvMixColumns only (for decryption key schedule)
 // ============================================================================
 
 TEST_F(CryptoOpsTest, AesimcAllZeros) {
@@ -207,7 +207,7 @@ TEST_F(CryptoOpsTest, AesimcAllZeros) {
     fill_xmm(0, 0x00);
     fill_xmm(1, 0x00);
 
-    // AESIMC XMM0, XMM1 — 66 0F 38 DB C1
+    // AESIMC XMM0, XMM1 -- 66 0F 38 DB C1
     u8 code[] = {0x66, 0x0F, 0x38, 0xDB, 0xC1};
     write_code(code, sizeof(code));
 
@@ -227,7 +227,7 @@ TEST_F(CryptoOpsTest, AesimcNonZero) {
 }
 
 // ============================================================================
-// AESKEYGENASSIST — key expansion helper
+// AESKEYGENASSIST -- key expansion helper
 // ============================================================================
 
 TEST_F(CryptoOpsTest, AeskeygenassistAllZeros) {
@@ -238,7 +238,7 @@ TEST_F(CryptoOpsTest, AeskeygenassistAllZeros) {
     // All four dwords = 0x63636363
     fill_xmm(1, 0x00);
 
-    // AESKEYGENASSIST XMM0, XMM1, 0 — 66 0F 3A DF C1 00
+    // AESKEYGENASSIST XMM0, XMM1, 0 -- 66 0F 3A DF C1 00
     u8 code[] = {0x66, 0x0F, 0x3A, 0xDF, 0xC1, 0x00};
     write_code(code, sizeof(code));
 
@@ -252,7 +252,7 @@ TEST_F(CryptoOpsTest, AeskeygenassistAllZeros) {
 TEST_F(CryptoOpsTest, AeskeygenassistWithRcon) {
     fill_xmm(1, 0x00);
 
-    // AESKEYGENASSIST XMM0, XMM1, 0x01 — 66 0F 3A DF C1 01
+    // AESKEYGENASSIST XMM0, XMM1, 0x01 -- 66 0F 3A DF C1 01
     u8 code[] = {0x66, 0x0F, 0x3A, 0xDF, 0xC1, 0x01};
     write_code(code, sizeof(code));
 
@@ -267,7 +267,7 @@ TEST_F(CryptoOpsTest, AeskeygenassistWithRcon) {
 }
 
 // ============================================================================
-// PCLMULQDQ — carry-less multiplication
+// PCLMULQDQ -- carry-less multiplication
 // ============================================================================
 
 TEST_F(CryptoOpsTest, PclmulqdqOneTimesOne) {
@@ -275,7 +275,7 @@ TEST_F(CryptoOpsTest, PclmulqdqOneTimesOne) {
     set_xmm(0, 1, 0);
     set_xmm(1, 1, 0);
 
-    // PCLMULQDQ XMM0, XMM1, 0x00 — 66 0F 3A 44 C1 00
+    // PCLMULQDQ XMM0, XMM1, 0x00 -- 66 0F 3A 44 C1 00
     // imm8=0x00: select low qword of both
     u8 code[] = {0x66, 0x0F, 0x3A, 0x44, 0xC1, 0x00};
     write_code(code, sizeof(code));
@@ -322,14 +322,14 @@ TEST_F(CryptoOpsTest, PclmulqdqHighQwords) {
 }
 
 // ============================================================================
-// SHA1NEXTE — SHA-1 next E value
+// SHA1NEXTE -- SHA-1 next E value
 // ============================================================================
 
 TEST_F(CryptoOpsTest, Sha1nexteAllZeros) {
     fill_xmm(0, 0x00);
     fill_xmm(1, 0x00);
 
-    // SHA1NEXTE XMM0, XMM1 — 0F 38 C8 C1
+    // SHA1NEXTE XMM0, XMM1 -- 0F 38 C8 C1
     u8 code[] = {0x0F, 0x38, 0xC8, 0xC1};
     write_code(code, sizeof(code));
 
@@ -361,14 +361,14 @@ TEST_F(CryptoOpsTest, Sha1nexteNonZero) {
 }
 
 // ============================================================================
-// SHA1MSG1 — SHA-1 message schedule W[i] XOR W[i+2]
+// SHA1MSG1 -- SHA-1 message schedule W[i] XOR W[i+2]
 // ============================================================================
 
 TEST_F(CryptoOpsTest, Sha1msg1AllZeros) {
     fill_xmm(0, 0x00);
     fill_xmm(1, 0x00);
 
-    // SHA1MSG1 XMM0, XMM1 — 0F 38 C9 C1
+    // SHA1MSG1 XMM0, XMM1 -- 0F 38 C9 C1
     u8 code[] = {0x0F, 0x38, 0xC9, 0xC1};
     write_code(code, sizeof(code));
 
@@ -389,14 +389,14 @@ TEST_F(CryptoOpsTest, Sha1msg1NonZero) {
 }
 
 // ============================================================================
-// SHA1MSG2 — SHA-1 message schedule final XOR + ROL
+// SHA1MSG2 -- SHA-1 message schedule final XOR + ROL
 // ============================================================================
 
 TEST_F(CryptoOpsTest, Sha1msg2AllZeros) {
     fill_xmm(0, 0x00);
     fill_xmm(1, 0x00);
 
-    // SHA1MSG2 XMM0, XMM1 — 0F 38 CA C1
+    // SHA1MSG2 XMM0, XMM1 -- 0F 38 CA C1
     u8 code[] = {0x0F, 0x38, 0xCA, 0xC1};
     write_code(code, sizeof(code));
 
@@ -430,7 +430,7 @@ TEST_F(CryptoOpsTest, Sha1msg2PreservesIntelLaneOrder) {
 }
 
 // ============================================================================
-// SHA256RNDS2 — two rounds of SHA-256 (implicit XMM0 as third operand)
+// SHA256RNDS2 -- two rounds of SHA-256 (implicit XMM0 as third operand)
 // ============================================================================
 
 TEST_F(CryptoOpsTest, Sha256rnds2AllZeros) {
@@ -438,7 +438,7 @@ TEST_F(CryptoOpsTest, Sha256rnds2AllZeros) {
     fill_xmm(1, 0x00);
     fill_xmm(2, 0x00);
 
-    // SHA256RNDS2 XMM1, XMM2 — 0F 38 CB CA
+    // SHA256RNDS2 XMM1, XMM2 -- 0F 38 CB CA
     // ModRM CA: mod=11, reg=1(XMM1), rm=2(XMM2)
     u8 code[] = {0x0F, 0x38, 0xCB, 0xCA};
     write_code(code, sizeof(code));
@@ -470,7 +470,7 @@ TEST_F(CryptoOpsTest, Sha256msg1AllZeros) {
     fill_xmm(0, 0x00);
     fill_xmm(1, 0x00);
 
-    // SHA256MSG1 XMM0, XMM1 — 0F 38 CC C1
+    // SHA256MSG1 XMM0, XMM1 -- 0F 38 CC C1
     u8 code[] = {0x0F, 0x38, 0xCC, 0xC1};
     write_code(code, sizeof(code));
 
@@ -483,7 +483,7 @@ TEST_F(CryptoOpsTest, Sha256msg2AllZeros) {
     fill_xmm(0, 0x00);
     fill_xmm(1, 0x00);
 
-    // SHA256MSG2 XMM0, XMM1 — 0F 38 CD C1
+    // SHA256MSG2 XMM0, XMM1 -- 0F 38 CD C1
     u8 code[] = {0x0F, 0x38, 0xCD, 0xC1};
     write_code(code, sizeof(code));
 
@@ -492,14 +492,14 @@ TEST_F(CryptoOpsTest, Sha256msg2AllZeros) {
 }
 
 // ============================================================================
-// SHA1RNDS4 — four rounds of SHA-1 with function select
+// SHA1RNDS4 -- four rounds of SHA-1 with function select
 // ============================================================================
 
 TEST_F(CryptoOpsTest, Sha1rnds4AllZerosFunc0) {
     fill_xmm(0, 0x00);
     fill_xmm(1, 0x00);
 
-    // SHA1RNDS4 XMM0, XMM1, 0 — 0F 3A CC C1 00
+    // SHA1RNDS4 XMM0, XMM1, 0 -- 0F 3A CC C1 00
     u8 code[] = {0x0F, 0x3A, 0xCC, 0xC1, 0x00};
     write_code(code, sizeof(code));
 
@@ -511,7 +511,7 @@ TEST_F(CryptoOpsTest, Sha1rnds4AllZerosFunc1) {
     fill_xmm(0, 0x00);
     fill_xmm(1, 0x00);
 
-    // SHA1RNDS4 XMM0, XMM1, 1 — 0F 3A CC C1 01
+    // SHA1RNDS4 XMM0, XMM1, 1 -- 0F 3A CC C1 01
     u8 code[] = {0x0F, 0x3A, 0xCC, 0xC1, 0x01};
     write_code(code, sizeof(code));
 
@@ -522,7 +522,7 @@ TEST_F(CryptoOpsTest, Sha1rnds4AllZerosFunc2) {
     fill_xmm(0, 0x00);
     fill_xmm(1, 0x00);
 
-    // SHA1RNDS4 XMM0, XMM1, 2 — 0F 3A CC C1 02
+    // SHA1RNDS4 XMM0, XMM1, 2 -- 0F 3A CC C1 02
     u8 code[] = {0x0F, 0x3A, 0xCC, 0xC1, 0x02};
     write_code(code, sizeof(code));
 
@@ -533,7 +533,7 @@ TEST_F(CryptoOpsTest, Sha1rnds4AllZerosFunc3) {
     fill_xmm(0, 0x00);
     fill_xmm(1, 0x00);
 
-    // SHA1RNDS4 XMM0, XMM1, 3 — 0F 3A CC C1 03
+    // SHA1RNDS4 XMM0, XMM1, 3 -- 0F 3A CC C1 03
     u8 code[] = {0x0F, 0x3A, 0xCC, 0xC1, 0x03};
     write_code(code, sizeof(code));
 
@@ -582,7 +582,7 @@ TEST_F(CryptoOpsTest, PshufbidentityMask) {
     set_xmm(0, 0x0706050403020100ull, 0x0F0E0D0C0B0A0908ull);
     set_xmm(1, 0x0706050403020100ull, 0x0F0E0D0C0B0A0908ull);
 
-    // PSHUFB XMM0, XMM1 — 66 0F 38 00 C1
+    // PSHUFB XMM0, XMM1 -- 66 0F 38 00 C1
     u8 code[] = {0x66, 0x0F, 0x38, 0x00, 0xC1};
     write_code(code, sizeof(code));
 
@@ -604,7 +604,7 @@ TEST_F(CryptoOpsTest, PshufbHighBitZero) {
 }
 
 // ============================================================================
-// PMULLD — packed multiply low dword
+// PMULLD -- packed multiply low dword
 // ============================================================================
 
 TEST_F(CryptoOpsTest, PmulldBasic) {
@@ -617,7 +617,7 @@ TEST_F(CryptoOpsTest, PmulldBasic) {
     m_cpu->sse.xmm[1].u32_[2] = 999;
     m_cpu->sse.xmm[1].u32_[3] = 2;
 
-    // PMULLD XMM0, XMM1 — 66 0F 38 40 C1
+    // PMULLD XMM0, XMM1 -- 66 0F 38 40 C1
     u8 code[] = {0x66, 0x0F, 0x38, 0x40, 0xC1};
     write_code(code, sizeof(code));
 
@@ -629,14 +629,14 @@ TEST_F(CryptoOpsTest, PmulldBasic) {
 }
 
 // ============================================================================
-// PALIGNR — byte-align concatenation
+// PALIGNR -- byte-align concatenation
 // ============================================================================
 
 TEST_F(CryptoOpsTest, PalignrZeroShift) {
     set_xmm(0, 0x0F0E0D0C0B0A0908ull, 0x1716151413121110ull);
     set_xmm(1, 0x0706050403020100ull, 0x0F0E0D0C0B0A0908ull);
 
-    // PALIGNR XMM0, XMM1, 0 — 66 0F 3A 0F C1 00
+    // PALIGNR XMM0, XMM1, 0 -- 66 0F 3A 0F C1 00
     u8 code[] = {0x66, 0x0F, 0x3A, 0x0F, 0xC1, 0x00};
     write_code(code, sizeof(code));
 
@@ -647,7 +647,7 @@ TEST_F(CryptoOpsTest, PalignrZeroShift) {
 }
 
 // ============================================================================
-// FIPS-197 Appendix B reference vector — Round 1 of AES-128
+// FIPS-197 Appendix B reference vector -- Round 1 of AES-128
 // State at start of round 1:
 //   19 3d e3 be a0 f4 e2 2b 9a c6 8d 2a e9 f8 48 08
 // Round key w[4..7]:
@@ -681,12 +681,12 @@ TEST_F(CryptoOpsTest, AesencFips197Round1) {
     }
 }
 
-// FIPS-197 Appendix B — AESENCLAST final round is covered algebraically
+// FIPS-197 Appendix B -- AESENCLAST final round is covered algebraically
 // by the reg-reg AESENC tests and the all-zero AESENCLAST smoke tests
 // above. Memory-operand AESENC is verified separately below.
 
 
-// AESENC with MEMORY operand (xmm/m128 form) — the form OpenSSL's
+// AESENC with MEMORY operand (xmm/m128 form) -- the form OpenSSL's
 // stitched AES-GCM fast path uses heavily.
 TEST_F(CryptoOpsTest, AesencMemOperandFips197Round1) {
     const u8 state_bytes[16] = {
@@ -710,7 +710,7 @@ TEST_F(CryptoOpsTest, AesencMemOperandFips197Round1) {
 
     // AESENC xmm0, [rip + disp32]  is awkward in 32-bit emul; use
     // AESENC xmm0, [eax] (ModRM=00 000 000 -> /0 with [eax]) and set EAX=0x2000.
-    // Encoding: 66 0F 38 DC 00 — with ModRM 00 C1 would be reg-reg; 00 00 = [eax]
+    // Encoding: 66 0F 38 DC 00 -- with ModRM 00 C1 would be reg-reg; 00 00 = [eax]
     m_cpu->gpr.set32(0, 0x2000);  // EAX = 0x2000
     u8 code[] = {0x66, 0x0F, 0x38, 0xDC, 0x00};
     write_code(code, sizeof(code));
@@ -722,7 +722,7 @@ TEST_F(CryptoOpsTest, AesencMemOperandFips197Round1) {
     }
 }
 
-// AESENC with src == dst (xmm0, xmm0) — degenerate case that may appear
+// AESENC with src == dst (xmm0, xmm0) -- degenerate case that may appear
 // in some hand-written AES-NI loops.
 TEST_F(CryptoOpsTest, AesencSameReg) {
     const u8 state_bytes[16] = {
@@ -731,7 +731,7 @@ TEST_F(CryptoOpsTest, AesencSameReg) {
     };
     std::memcpy(&m_cpu->sse.xmm[0], state_bytes, 16);
 
-    // AESENC xmm0, xmm0 — 66 0F 38 DC C0
+    // AESENC xmm0, xmm0 -- 66 0F 38 DC C0
     u8 code[] = {0x66, 0x0F, 0x38, 0xDC, 0xC0};
     write_code(code, sizeof(code));
     EXPECT_EQ(execute_one(), ExecResult::Continue);
@@ -761,8 +761,8 @@ TEST_F(CryptoOpsTest, AesencSameReg) {
 }
 
 // ============================================================================
-// VEX.vvvv is reserved (1111b) on VAESIMC / VAESKEYGENASSIST (WS3)
-// Intel SDM Vol. 2A §2.3.6; both instructions: "#UD If VEX.vvvv != 1111B".
+// VEX.vvvv is reserved (1111b) on VAESIMC / VAESKEYGENASSIST Intel SDM Vol. 2A
+// §2.3.6; both instructions: "#UD If VEX.vvvv != 1111B".
 // ============================================================================
 
 namespace {

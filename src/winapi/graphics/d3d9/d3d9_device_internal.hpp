@@ -12,18 +12,17 @@
 /// keep their own anonymous-namespace copies and must not include it.
 
 #include "winapi/graphics/d3d9/d3d9_state.hpp"
+#include "winapi/graphics/d3d9/d3d9_switches.hpp"
 
 #include <cstdlib>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 inline constexpr u32 D3DUSAGE_RENDERTARGET = 0x00000001;
 inline constexpr u32 D3DUSAGE_DEPTHSTENCIL = 0x00000002;
 
 [[nodiscard]] inline bool d3d9_sequence_diag_enabled() noexcept {
-    static const bool enabled =
-        std::getenv("VITREO_D3D9_SEQUENCE_DIAG") != nullptr;
-    return enabled;
+    return switches::d3d9::d3d9_sequence_diag.enabled();
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

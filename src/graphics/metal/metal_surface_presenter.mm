@@ -1,6 +1,7 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 
+#include "graphics/metal/graphics_metal_switches.hpp"
 #include "graphics/metal/metal_surface_presenter.hpp"
 
 #include "graphics/contracts/cpu_surface.hpp"
@@ -513,15 +514,14 @@ private:
     /// Opt-in tracing and frame capture. Both walk the whole surface, so they
     /// stay entirely off the normal present path.
     ///
-    /// The pixel histogram is deliberately NOT on VITREO_TRACE. It is an O(w*h)
+    /// The pixel histogram is deliberately not on VITREO_TRACE. It is an O(w*h)
     /// pass plus a 256-entry palette walk, and running it per present made every
     /// traced run unrepresentative of the untraced one - which is exactly the
     /// measurement it was there to inform. It now needs its own opt-in and is
     /// sampled at most once a second even then.
     void emit_diagnostics(const CpuSurface& surface, const u8* pixels,
                           u64 palette_generation) {
-        static const bool pixel_diag_on =
-            std::getenv("VITREO_PRESENT_PIXEL_DIAG") != nullptr;
+        const bool pixel_diag_on = switches::graphics_metal::present_pixel_diag.enabled();
         bool scan_this_frame = false;
         if (pixel_diag_on) {
             using Clock = std::chrono::steady_clock;
@@ -591,7 +591,8 @@ private:
                          first_nz_row, last_nz_row);
         }
 
-        const char* dump_path = std::getenv("VITREO_DUMP_PRESENT_FRAME");
+        const char* const dump_path =
+            switches::graphics_metal::dump_present_frame.c_str();
         if (!dump_path) return;
 
         // The GPU resolves the palette now, so reuse the CPU expansion purely

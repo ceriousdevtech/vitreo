@@ -8,10 +8,11 @@
 #include <initializer_list>
 #include <string>
 #include <unistd.h>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/kernel32/environment/environment.hpp>
 #include <winapi/kernel32/process/process.hpp>
-#include <winapi/kernel32/module/module.hpp>
+#include <winapi/system/ntdll/loader/module.hpp>
+#include <winapi/kernel32/module/module_exports.hpp>
 
 // =============================================================================
 // Priority APIs

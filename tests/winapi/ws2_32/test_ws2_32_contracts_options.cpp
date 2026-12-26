@@ -6,6 +6,11 @@
 
 #include "ws2_32_contract_fixture.hpp"
 
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+
 using namespace vitreo;
 using namespace vitreo::winapi;
 
@@ -67,8 +72,9 @@ TEST_P(Ws2ContractTest, GetSockOptSoErrorIsWsaAndTimeoutsAreMilliseconds) {
 }
 
 // ws2_opts_probe: set_IP_PKTINFO / get_IP_PKTINFO_after, set_IP_RECVDSTADDR,
-// set_IPV6_DONTFRAG — Windows option numbers mapped to Darwin, never passed raw.
-// set_IP_unknown_99 -> WSAENOPROTOOPT (10042); set_IP_MTU_DISCOVER -> WSAEINVAL.
+// set_IPV6_DONTFRAG -- Windows option numbers mapped to Darwin, never passed raw.
+// set_IP_unknown_99 -> WSAENOPROTOOPT (10042); set_IP_MTU_DISCOVER, after
+// set_IP_DONTFRAGMENT -> WSAEINVAL.
 TEST_P(Ws2ContractTest, SetSockOptMapsWindowsIpOptionNumbers) {
     startup();
     const u64 u4 = call("socket", {2, 2, 17});
@@ -85,11 +91,12 @@ TEST_P(Ws2ContractTest, SetSockOptMapsWindowsIpOptionNumbers) {
     ASSERT_EQ(call("getsockopt", {u4, 0, 25, kData, kData + 4}), 0u);
     EXPECT_EQ(mem_.read_u32(kData).value(), 1u);
     (void)mem_.write_u32(kData, 1);
+    EXPECT_EQ(call("setsockopt", {u4, 0, 14, kData, 4}), 0u);  // IP_DONTFRAGMENT
     EXPECT_EQ(static_cast<u32>(call("setsockopt", {u4, 0, 71, kData, 4})), 0xFFFFFFFFu);  // IP_MTU_DISCOVER
     EXPECT_EQ(wsa_error(), 10022u);
     (void)mem_.write_u32(kData, 1);
     EXPECT_EQ(static_cast<u32>(call("setsockopt", {u4, 0, 99, kData, 4})), 0xFFFFFFFFu);
-    EXPECT_EQ(wsa_error(), 10042u);  // WSAENOPROTOOPT — not a silent Darwin alias
+    EXPECT_EQ(wsa_error(), 10042u);  // WSAENOPROTOOPT -- not a silent Darwin alias
     (void)call("closesocket", {u4});
     const u64 u6 = call("socket", {23, 2, 17});
     ASSERT_NE(u6, invalid_socket());
@@ -153,6 +160,44 @@ TEST_P(Ws2ContractTest, WsaIoctlUnixAndBaseHandleMatchOracle) {
     else EXPECT_EQ(mem_.read_u32(kData + 0x100).value(), static_cast<u32>(s));
 }
 
+// Port zero, required length, and untouched short output measured on winoracle
+// for both IPv4 (ws2_opts_probe) and IPv6 loopback.
+TEST_P(Ws2ContractTest, RoutingInterfaceQueryMatchesWindows) {
+    startup();
+    constexpr u32 routing_query = 0xC8000014; // SIO_ROUTING_INTERFACE_QUERY, ws2def.h
+    constexpr GuestAddr output = kData + 0x20;
+    constexpr GuestAddr returned = kData + 0x40;
+    for (const u8 family : {2, 23}) {
+        SCOPED_TRACE(family);
+        const u64 socket = call("socket", {family, 2, 17});
+        ASSERT_NE(socket, invalid_socket());
+        std::array<u8, 28> destination{};
+        destination[0] = family;
+        const u32 length = family == 2 ? 16 : 28;
+        if (family == 2) {
+            destination[4] = 127;
+            destination[7] = 1;
+        } else {
+            destination[23] = 1;
+        }
+        ASSERT_TRUE(mem_.write_bytes(kData, destination.data(), length).is_ok());
+        ASSERT_EQ(call("WSAIoctl",
+            {socket, routing_query, kData, length, output, length, returned, 0, 0}), 0u);
+        EXPECT_EQ(mem_.read_u32(returned).value(), length);
+        std::array<u8, 28> source{};
+        ASSERT_TRUE(mem_.read_bytes(output, source.data(), length).is_ok());
+        EXPECT_EQ(source, destination);
+
+        ASSERT_TRUE(mem_.write_u32(output, 0xCCCCCCCC).is_ok());
+        EXPECT_EQ(static_cast<u32>(call("WSAIoctl",
+            {socket, routing_query, kData, length, output, 4, returned, 0, 0})), 0xFFFFFFFFu);
+        EXPECT_EQ(wsa_error(), 10014u);
+        EXPECT_EQ(mem_.read_u32(returned).value(), length);
+        EXPECT_EQ(mem_.read_u32(output).value(), 0xCCCCCCCCu);
+        EXPECT_EQ(call("closesocket", {socket}), 0u);
+    }
+}
+
 // Helpers for the option tests: getsockopt into kData+0x600 (len at +0x680).
 struct Opt { u32 rc; u32 err; u32 len; u32 v; };
 
@@ -208,7 +253,7 @@ TEST_P(Ws2ContractTest, SocketOptionsMatchOracle) {
     EXPECT_EQ(get(u, 0, 25).v, 1u);
     EXPECT_EQ(get(u, 0, 4).v, 128u);                    // IP_TTL default 0x80
     EXPECT_EQ(set(u, 0, 4, 300), E); EXPECT_EQ(wsa_error(), 10022u);
-    EXPECT_EQ(set(u, 0, 71, 1), E); EXPECT_EQ(wsa_error(), 10022u);   // IP_MTU_DISCOVER
+    EXPECT_EQ(set(u, 0, 71, 4), E); EXPECT_EQ(wsa_error(), 10022u);   // IP_MTU_DISCOVER
     EXPECT_EQ(get(u, 0, 99).err, 10042u);
     EXPECT_EQ(set(u, 0, 99, 1), E); EXPECT_EQ(wsa_error(), 10042u);
     o = get(t, 0, 4, 1); EXPECT_EQ(o.rc, 0u); EXPECT_EQ(o.len, 1u);   // IP_TTL_len1
@@ -248,6 +293,111 @@ TEST_P(Ws2ContractTest, SocketOptionsMatchOracle) {
     (void)mem_.write_u32(kData + 0x680, 10);
     EXPECT_EQ(static_cast<u32>(call("getsockopt", {t, 0xFFFF, 0x2005, kData + 0x800, kData + 0x680})), E);
     EXPECT_EQ(wsa_error(), 10014u);
+}
+
+// tools/oracle_probe/ws2_sockopt_length_probe, both recordings: what
+// setsockopt makes of lengths 0 to 5 and -1, and what getsockopt then says,
+// for every option on a TCP and a UDP socket.
+TEST_P(Ws2ContractTest, EveryOptionTakesTheLengthsWindowsTakes) {
+    startup();
+    const auto recording = std::filesystem::path(__FILE__).parent_path() / "../../oracle_data" /
+                           (is64() ? "ws2_sockopt_length_probe.expected"
+                                   : "ws2_sockopt_length_probe.x86.expected");
+    std::ifstream in(recording);
+    ASSERT_TRUE(in) << recording;
+    std::string line;
+    int rows = 0;
+    while (std::getline(in, line)) {
+        std::istringstream row(line);
+        u32 family = 0, type = 0;
+        int level = 0, option = 0;
+        std::string name, pattern;
+        ASSERT_TRUE(row >> family >> type >> level >> option >> name >> pattern) << line;
+        ++rows;
+        const u32 value = pattern == "01:" ? 1u : 0x100u;
+        // Enabling these is refused aloud: the host has no such messages.
+        const bool refused = (level == 0 && (option == 51 || option == 75)) ||
+                             (level == 41 && option == 75);
+        std::string length_text, result;
+        while (row >> length_text >> result) {
+            const int length = std::stoi(length_text.substr(1));
+            const u64 s = call("socket", {family, type, 0});
+            (void)mem_.write_u32(kData + 0x700, value);
+            (void)mem_.write_u32(kData + 0x704, 0);
+            const u32 rc = static_cast<u32>(
+                call("setsockopt", {s, static_cast<u32>(level), static_cast<u32>(option),
+                                    kData + 0x700, static_cast<u32>(length)}));
+            std::ostringstream have;
+            have << (rc == 0 ? 0u : wsa_error()) << '/';
+            (void)mem_.write_u32(kData + 0x600, 0xCCCCCCCC);
+            (void)mem_.write_u32(kData + 0x680, 4);
+            if (static_cast<u32>(call("getsockopt", {s, static_cast<u32>(level),
+                                                     static_cast<u32>(option), kData + 0x600,
+                                                     kData + 0x680})) == 0) {
+                have << std::hex << mem_.read_u32(kData + 0x600).value() << std::dec << ','
+                     << mem_.read_u32(kData + 0x680).value();
+            } else {
+                have << 'e' << wsa_error();
+            }
+            (void)call("closesocket", {s});
+            if (refused && result.starts_with("0/1,")) {
+                EXPECT_EQ(have.str(), "10042/0,4") << line.substr(0, 40) << " length " << length;
+                continue;
+            }
+            EXPECT_EQ(have.str(), result) << line.substr(0, 40) << " length " << length;
+        }
+    }
+    EXPECT_EQ(rows, 220);
+}
+
+// ws2_sockopt_range_probe: the values Windows refuses, the ones it keeps as
+// something else, and the ends of each range.
+TEST_P(Ws2ContractTest, RangedOptionsTakeTheValuesWindowsTakes) {
+    startup();
+    constexpr u32 kInvalid = 10022, kRefused = 0xBAD;
+    struct Case { u32 family, type, level, option, value, kept; };
+    static constexpr Case cases[] = {
+        {2, 1, 0, 3, 0xFC, 0xFC}, {2, 2, 0, 3, 3, kRefused}, {2, 2, 0, 3, 0x100, kRefused},
+        {2, 2, 0, 3, 0xFFFFFFFF, kRefused}, {2, 1, 0, 39, 0x10, 0x10}, {2, 1, 0, 39, 1, kRefused},
+        {23, 2, 41, 39, 0xB8, 0xB8}, {23, 2, 41, 39, 0xBA, kRefused},
+        {2, 1, 0, 4, 0, 0}, {2, 1, 0, 4, 255, 255}, {2, 1, 0, 4, 256, kRefused},
+        {2, 1, 0, 4, 0xFFFFFFFF, 255}, {2, 2, 0, 10, 255, 255}, {2, 2, 0, 10, 0xFFFFFFFF, 255},
+        {2, 2, 0, 10, 256, kRefused}, {23, 1, 41, 4, 255, 255}, {23, 1, 41, 4, 256, kRefused},
+        {23, 1, 41, 4, 0xFFFFFFFF, 255}, {23, 2, 41, 10, 7, 7}, {23, 2, 41, 10, 256, kRefused},
+        {23, 2, 41, 10, 0xFFFFFFFF, 255},
+        {2, 1, 0, 76, 575, kRefused}, {2, 1, 0, 76, 576, 576}, {2, 2, 0, 76, 70000, 70000},
+        {23, 1, 41, 76, 1279, kRefused}, {23, 2, 41, 76, 1280, 1280},
+        {23, 1, 41, 23, 9, kRefused}, {23, 1, 41, 23, 20, 20}, {23, 2, 41, 23, 30, 30},
+        {23, 2, 41, 23, 31, kRefused}, {23, 2, 41, 23, 0xFFFFFFFF, 10},
+        {2, 1, 6, 12, 6, 6}, {2, 1, 6, 12, 7, kRefused},
+        {2, 1, 6, 3, 0, kRefused}, {2, 1, 6, 3, 1, 1}, {2, 1, 6, 3, 0x7FFFFFFF, 0x418937},
+        {2, 1, 6, 17, 0, kRefused}, {2, 1, 6, 17, 70000, 70000},
+        {2, 1, 6, 17, 0xFFFFFFFF, 0x418937},
+        {2, 1, 6, 16, 255, 255}, {2, 1, 6, 16, 256, kRefused},
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(testing::Message() << "level " << c.level << " option " << c.option
+                                        << " value " << c.value);
+        const u64 s = call("socket", {c.family, c.type, 0});
+        const auto get = [&] {
+            (void)mem_.write_u32(kData + 0x680, 4);
+            EXPECT_EQ(call("getsockopt", {s, c.level, c.option, kData + 0x600, kData + 0x680}), 0u);
+            return mem_.read_u32(kData + 0x600).value();
+        };
+        const u32 before = get();
+        (void)mem_.write_u32(kData + 0x700, c.value);
+        const u32 rc = static_cast<u32>(
+            call("setsockopt", {s, c.level, c.option, kData + 0x700, 4}));
+        if (c.kept == kRefused) {
+            EXPECT_NE(rc, 0u);
+            EXPECT_EQ(wsa_error(), kInvalid);
+            EXPECT_EQ(get(), before);
+        } else {
+            EXPECT_EQ(rc, 0u) << wsa_error();
+            EXPECT_EQ(get(), c.kept);
+        }
+        (void)call("closesocket", {s});
+    }
 }
 
 // ws2_opts_probe tcp/listen/udp_SO_ACCEPTCONN (0 / 1 / 10042),

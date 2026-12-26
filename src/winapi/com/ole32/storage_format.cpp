@@ -11,11 +11,11 @@
 ///
 /// Three chained structures live in those sectors:
 ///
-///   * the **FAT** — one u32 per sector, giving the next sector in that
+///   * the **FAT** -- one u32 per sector, giving the next sector in that
 ///     sector's chain (or ENDOFCHAIN)
-///   * the **directory** — a stream of 128-byte entries forming a tree; each
+///   * the **directory** -- a stream of 128-byte entries forming a tree; each
 ///     entry names one storage or stream and points at its first sector
-///   * the **mini stream** — streams smaller than 4096 bytes are packed into
+///   * the **mini stream** -- streams smaller than 4096 bytes are packed into
 ///     64-byte mini sectors inside one ordinary stream owned by the root
 ///     entry, chained through a parallel **mini FAT**
 ///
@@ -24,11 +24,12 @@
 /// normal sectors would be read back from the wrong place.
 
 #include "storage.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <cstring>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 namespace {
 
@@ -74,10 +75,6 @@ void put_u64(std::vector<u8>& out, usize offset, u64 value) {
     u64 v = 0; std::memcpy(&v, in.data() + offset, sizeof(v)); return v;
 }
 
-[[nodiscard]] char upper_ascii(char c) {
-    return (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c;
-}
-
 /// Append one Unicode code point to a UTF-8 string.
 void append_utf8(std::string& out, u32 cp) {
     if (cp < 0x80) {
@@ -99,7 +96,7 @@ void append_utf8(std::string& out, u32 cp) {
 
 /// Entry names are UTF-16LE on disk and UTF-8 in memory. Narrowing a code
 /// unit to its low byte instead of converting destroys any name outside
-/// Latin-1 — installer packages name their table streams in a private
+/// Latin-1 -- installer packages name their table streams in a private
 /// Unicode range, so truncation silently makes every table unreachable.
 [[nodiscard]] std::vector<u16> utf16_from_utf8(const std::string& s) {
     std::vector<u16> units;
@@ -252,8 +249,8 @@ u32 write_chain(std::vector<u8>& sectors, std::vector<u32>& fat,
 bool StorageNode::NameLess::operator()(const std::string& a,
                                        const std::string& b) const noexcept {
     for (usize i = 0; i < a.size() && i < b.size(); ++i) {
-        const char ca = upper_ascii(a[i]);
-        const char cb = upper_ascii(b[i]);
+        const char ca = ascii_upper(a[i]);
+        const char cb = ascii_upper(b[i]);
         if (ca != cb) return static_cast<unsigned char>(ca) <
                              static_cast<unsigned char>(cb);
     }
@@ -454,7 +451,7 @@ std::shared_ptr<StorageNode> parse_compound_file(std::span<const u8> image) {
     const u16 mini_shift   = get_u16(image, 0x20);
     // [MS-CFB] defines two sector sizes: version 3 uses 512-byte sectors
     // (shift 9) and version 4 uses 4096 (shift 12). Rejecting v4 turns away
-    // ordinary files — every MSI produced by recent WiX toolsets is v4 — so
+    // ordinary files -- every MSI produced by recent WiX toolsets is v4 -- so
     // the reader follows the header instead of assuming v3. The header itself
     // is always 512 bytes; in v4 the remainder of sector 0 is padding, which
     // is why the data origin is one *sector*, not one header, from the start.
@@ -628,4 +625,4 @@ std::shared_ptr<StorageNode> parse_compound_file(std::span<const u8> image) {
     return root;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

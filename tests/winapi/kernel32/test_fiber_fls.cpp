@@ -3,9 +3,9 @@
 
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
-#include <winapi/kernel32/thread/fiber_fls.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
+#include <winapi/system/ntdll/thread/fiber_fls.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -13,7 +13,7 @@
 #include <thread>
 #include <vector>
 #include "core/memory/guest_memory.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 #include "winapi/core/marshaler.hpp"
 
 using namespace vitreo;

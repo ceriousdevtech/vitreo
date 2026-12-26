@@ -1,0 +1,46 @@
+probe=dwrite_create_font_face arch=x86
+file C:\Windows\Fonts\arial.ttf hr=0x00000000 supported=1 filetype=2 facetype=1 faces=1
+file C:\Windows\Fonts\cambria.ttc hr=0x00000000 supported=1 filetype=3 facetype=2 faces=2
+file C:\Windows\Fonts\Gabriola.ttf hr=0x00000000 supported=1 filetype=2 facetype=1 faces=1
+file C:\Windows\win.ini hr=0x00000000 supported=0 filetype=0 facetype=6 faces=0
+file C:\Windows\Fonts\no_such_font.ttf hr=0x88985003 supported=0 filetype=0 facetype=6 faces=0
+ttf type=0 n=1 index=0 sims=0 hr=0x00000000 null=0 gettype=0 getindex=0 getsims=0 glyphs=4652 files=1
+ttc type=0 n=1 index=0 sims=0 hr=0x88985000 null=1
+ttc.i1 type=0 n=1 index=1 sims=0 hr=0x80070057 null=1
+ttf type=1 n=1 index=0 sims=0 hr=0x00000000 null=0 gettype=1 getindex=0 getsims=0 glyphs=4652 files=1
+ttc type=1 n=1 index=0 sims=0 hr=0x88985000 null=1
+ttc.i1 type=1 n=1 index=1 sims=0 hr=0x80070057 null=1
+ttf type=2 n=1 index=0 sims=0 hr=0x88985000 null=1
+ttc type=2 n=1 index=0 sims=0 hr=0x00000000 null=0 gettype=2 getindex=0 getsims=0 glyphs=7614 files=1
+ttc.i1 type=2 n=1 index=1 sims=0 hr=0x00000000 null=0 gettype=2 getindex=1 getsims=0 glyphs=7614 files=1
+ttf type=3 n=1 index=0 sims=0 hr=0x80070057 null=1
+ttc type=3 n=1 index=0 sims=0 hr=0x80070057 null=1
+ttc.i1 type=3 n=1 index=1 sims=0 hr=0x80070057 null=1
+ttf type=4 n=1 index=0 sims=0 hr=0x80070057 null=1
+ttc type=4 n=1 index=0 sims=0 hr=0x80070057 null=1
+ttc.i1 type=4 n=1 index=1 sims=0 hr=0x80070057 null=1
+ttf type=5 n=1 index=0 sims=0 hr=0x80070057 null=1
+ttc type=5 n=1 index=0 sims=0 hr=0x80070057 null=1
+ttc.i1 type=5 n=1 index=1 sims=0 hr=0x80070057 null=1
+ttf type=6 n=1 index=0 sims=0 hr=0x00000000 null=0 gettype=0 getindex=0 getsims=0 glyphs=4652 files=1
+ttc type=6 n=1 index=0 sims=0 hr=0x00000000 null=0 gettype=2 getindex=0 getsims=0 glyphs=7614 files=1
+ttc.i1 type=6 n=1 index=1 sims=0 hr=0x80070057 null=1
+ttf type=7 n=1 index=0 sims=0 hr=0x88985009 null=1
+ttc type=7 n=1 index=0 sims=0 hr=0x88985009 null=1
+ttc.i1 type=7 n=1 index=1 sims=0 hr=0x80070057 null=1
+ttf type=8 n=1 index=0 sims=0 hr=0x80070057 null=1
+ttc type=8 n=1 index=0 sims=0 hr=0x80070057 null=1
+ttc.i1 type=8 n=1 index=1 sims=0 hr=0x80070057 null=1
+ttf.i1 type=1 n=1 index=1 sims=0 hr=0x80070057 null=1
+ttc.i9 type=2 n=1 index=9 sims=0 hr=0x80070057 null=1
+ttf.sims type=1 n=1 index=0 sims=0 hr=0x00000000 null=0 gettype=1 getindex=0 getsims=0 glyphs=4652 files=1
+ttf.sims type=1 n=1 index=0 sims=1 hr=0x00000000 null=0 gettype=1 getindex=0 getsims=1 glyphs=4652 files=1
+ttf.sims type=1 n=1 index=0 sims=2 hr=0x00000000 null=0 gettype=1 getindex=0 getsims=2 glyphs=4652 files=1
+ttf.sims type=1 n=1 index=0 sims=3 hr=0x00000000 null=0 gettype=1 getindex=0 getsims=3 glyphs=4652 files=1
+ttf.sims type=1 n=1 index=0 sims=4 hr=0x80070057 null=1
+ttf.sims type=1 n=1 index=0 sims=5 hr=0x80070057 null=1
+ttf.n0 type=1 n=0 index=0 sims=0 hr=0x80070057 null=1
+ttf.n2 type=1 n=2 index=0 sims=0 hr=0x80070057 null=1
+otf type=1 n=1 index=0 sims=0 hr=0x00000000 null=0 gettype=1 getindex=0 getsims=0 glyphs=4517 files=1
+otf.cff type=0 n=1 index=0 sims=0 hr=0x00000000 null=0 gettype=0 getindex=0 getsims=0 glyphs=4517 files=1
+ini type=1 n=1 index=0 sims=0 hr=0x88985000 null=1

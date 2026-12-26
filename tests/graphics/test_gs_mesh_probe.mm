@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 //
-// WS5 Task 1: the upper-bound probe that decides whether geometry-shader
-// draws are worth moving onto Metal mesh pipelines at all, before anything
-// is built (no-disabled-lever rule: probe first, ship default-on or revert).
+// The upper-bound probe that decides whether geometry-shader draws are worth
+// moving onto Metal mesh pipelines at all, before anything is built
+// (no-disabled-lever rule: probe first, ship default-on or revert).
 //
 // Hand-written MSL in raw Metal, in the shape of the real lowering
 // (d3d11_geometry.cpp execute_geometry_direct, which batches every instance
@@ -210,7 +210,7 @@ protected:
     void SetUp() override {
         // A benchmark: never part of a default sweep (ctest -E "[Oo]racle").
         if (const char* v = std::getenv("VITREO_WS5_PROBE"); v == nullptr || v[0] != '1') {
-            GTEST_SKIP() << "the WS5 upper-bound probe runs with VITREO_WS5_PROBE=1";
+            GTEST_SKIP() << "the upper-bound probe runs with VITREO_WS5_PROBE=1";
         }
         device = MTLCreateSystemDefaultDevice();
         if (device == nil) GTEST_SKIP() << "no Metal device";

@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file window.cpp
-/// @brief CreateWindowExW/DestroyWindow implementation (WIN32-051)
+/// @file write_createstruct.cpp
+/// @brief WindowManager::write_createstruct.
+///
+/// Writes the CREATESTRUCTW that WM_NCCREATE and WM_CREATE carry into guest
+/// memory, in the 32-bit or 64-bit layout of the calling process.
 
 #include "window.hpp"
 #include "winapi/user32/painting/painting.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/hwnd_registry.hpp"
 #include <cstdio>
@@ -14,12 +17,7 @@
 #include <cwctype>
 #include <optional>
 
-/// @file write_createstruct.cpp
-/// @brief write_createstruct
-///
-/// Closed cut from window.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // -----------------------------------------------------------------------------
 // write_createstruct
@@ -33,7 +31,7 @@ GuestAddr WindowManager::write_createstruct(
 {
     if (!m_marshaler) return 0;
 
-    GuestAddr cs = m_createstruct_scratch;
+    GuestAddr cs = m_createstruct_scratch.address();
     if (m_marshaler->cpu_is_64bit()) {
         // CREATESTRUCTW (64-bit) layout, 80 bytes total.
         (void)m_marshaler->write_u64(cs +  0, param);
@@ -78,9 +76,9 @@ GuestAddr WindowManager::write_createstruct(
     (void)m_marshaler->write_u32(cs + 36, static_cast<u32>(name_ptr));
     (void)m_marshaler->write_u32(cs + 40, static_cast<u32>(cls_ptr));
     (void)m_marshaler->write_u32(cs + 44, ex_style);
-    (void)class_name; // unused — guest already has the string at cls_ptr
+    (void)class_name; // unused -- guest already has the string at cls_ptr
     (void)window_name;
     return cs;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

@@ -1,3 +1,4 @@
+#include "graphics/common/graphics_core_switches.hpp"
 #include "graphics/common/surface_presenter.hpp"
 
 #include "graphics/contracts/cpu_surface.hpp"
@@ -17,12 +18,10 @@ enum class FitPolicy {
 };
 
 [[nodiscard]] FitPolicy fit_policy_from_env() noexcept {
-    const char* env = std::getenv("VITREO_INTEGER_SCALE");
     // Default: fractional aspect-fit + linear present filter. Integer/nearest
     // upscale makes thin bitmap UI fonts (an options dialog)
     // look crushed; pixel-art titles opt in with VITREO_INTEGER_SCALE=1.
-    if (env == nullptr || env[0] == '\0') return FitPolicy::AspectFill;
-    if (env[0] == '0' && env[1] == '\0') return FitPolicy::AspectFill;
+    if (!switches::graphics_core::integer_scale.read_now()) return FitPolicy::AspectFill;
     return FitPolicy::IntegerAlways;
 }
 

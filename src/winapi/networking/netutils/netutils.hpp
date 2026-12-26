@@ -6,11 +6,9 @@
 
 #include <vitreo/common.hpp>
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
-class HeapManager;
+namespace vitreo::winapi::inline netutils {
 
 // =============================================================================
 // NetUtilsManager
@@ -44,4 +42,4 @@ private:
 /// Create netutils.dll export thunks
 DllExports create_netutils_thunks(NetUtilsManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::netutils

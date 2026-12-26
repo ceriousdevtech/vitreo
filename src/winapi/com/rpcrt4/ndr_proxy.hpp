@@ -2,7 +2,7 @@
 #pragma once
 
 /// @file ndr_proxy.hpp
-/// @brief NdrDll* — self-registration for MIDL-generated COM proxy/stub DLLs.
+/// @brief NdrDll* -- self-registration for MIDL-generated COM proxy/stub DLLs.
 ///
 /// A MIDL-built proxy/stub DLL (`*ps.dll`) implements `DllRegisterServer` by
 /// handing rpcrt4 a table describing the interfaces it can marshal. rpcrt4
@@ -19,11 +19,9 @@
 
 #include <mutex>
 #include <unordered_set>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
-class ModuleManager;
+namespace vitreo::winapi::inline rpcrt4 {
 
 /// Registers the interfaces a MIDL proxy/stub DLL declares, and hands out the
 /// guest `CStdPSFactoryBuffer` as an `IPSFactoryBuffer` via NdrDllGetClassObject.
@@ -54,10 +52,10 @@ public:
     /// Learn: returns S_OK and an IPSFactoryBuffer. Vitreo initializes the
     /// guest `CStdPSFactoryBuffer` the proxy DLL passes in and points its
     /// vtable at Vitreo_PSFactory_* thunks. CreateProxy/CreateStub still fail
-    /// honestly (E_NOTIMPL) — there is no NDR wire engine yet.
+    /// (E_NOTIMPL) -- there is no NDR wire engine yet.
     [[nodiscard]] u32 get_class_object(Marshaler& m);
 
-    /// NdrDllCanUnloadNow(CStdPSFactoryBuffer *) — S_OK when no outstanding
+    /// NdrDllCanUnloadNow(CStdPSFactoryBuffer *) -- S_OK when no outstanding
     /// factory references remain.
     [[nodiscard]] u32 can_unload_now(Marshaler& m);
 
@@ -99,4 +97,4 @@ private:
     std::unordered_set<GuestAddr> m_live_factories;
 };
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::rpcrt4

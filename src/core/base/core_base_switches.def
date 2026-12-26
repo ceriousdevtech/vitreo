@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/core/base and src/core/math. No include
+// guard: this file is included several times with different VITREO_SWITCH
+// definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// math/host_fenv.cpp legacy_nan_gate(): the JIT's SSE lowering asks
+// math::sse_alternate_nan_handling(), which this turns off.
+VITREO_SWITCH(jit_sse_nan_gate, "VITREO_JIT_SSE_NAN_GATE", Flag, First1, Off,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "Keep the legacy SSE NaN gate instead of the host's alternate "
+              "NaN handling")
+// base/time_diag.cpp: presence (empty included) turns the diagnostic on; the
+// text is the jump threshold in milliseconds, and a value of 0 (which is also
+// what unparsable text reads as) keeps the 1 s default at the site.
+VITREO_SWITCH(time_diag, "VITREO_TIME_DIAG", Integer, U64Strtoull(10), 0,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Report guest-visible time jumps; the value is the reporting "
+              "threshold in milliseconds (default 1000)")
+// base/diagnostics.cpp phase_maybe_heartbeat(): the site keeps its static and
+// its `> 0` test; absent reads as 0, which keeps the 5 s default there.
+VITREO_SWITCH(heartbeat_ms, "VITREO_HEARTBEAT_MS", Integer, Strtol(10), 0,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Heartbeat period in milliseconds (default 5000)")
+// base/perf_window_control.cpp parse_env_once(): EveryCall, read once behind
+// the function's own compare-exchange latch; the default path stays there.
+VITREO_SWITCH(perf_window_trigger, "VITREO_PERF_WINDOW_TRIGGER", String, String,
+              nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Path of the file that starts and stops a perf window")

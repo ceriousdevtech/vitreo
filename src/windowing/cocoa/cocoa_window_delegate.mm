@@ -52,8 +52,36 @@
 // ~60 fps throttle keeps the guest from being overwhelmed during live resize.
 static constexpr CFAbsoluteTime kResizeThrottleInterval = 1.0 / 60.0;
 
+@implementation VtrClosingSpaceWindow
+
+// After AppKit has returned from the transition, not inside its notification.
+- (void)transitionEnded:(NSWindow*)window {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [window setDelegate:nil];
+        [window orderOut:nil];
+        [window close];
+        if (_bridge) _bridge->on_closing_space_window_done((void*)self);
+        [self release];
+    });
+}
+
+- (void)windowDidEnterFullScreen:(NSNotification*)notification {
+    [self transitionEnded:(NSWindow*)notification.object];
+}
+- (void)windowDidExitFullScreen:(NSNotification*)notification {
+    [self transitionEnded:(NSWindow*)notification.object];
+}
+- (void)windowDidFailToEnterFullScreen:(NSWindow*)window {
+    [self transitionEnded:window];
+}
+- (void)windowDidFailToExitFullScreen:(NSWindow*)window {
+    [self transitionEnded:window];
+}
+
+@end
+
 // =============================================================================
-// VtrWindowDelegate — handles close button → WM_CLOSE
+// VtrWindowDelegate -- handles close button → WM_CLOSE
 // =============================================================================
 
 @implementation VtrWindowDelegate
@@ -74,19 +102,19 @@ static constexpr CFAbsoluteTime kResizeThrottleInterval = 1.0 / 60.0;
         msg.message = vitreo::windowing::WM::CLOSE;
         _queue->post(msg);
     }
-    return NO; // Don't close yet — let guest handle WM_CLOSE → DestroyWindow
+    return NO; // Don't close yet -- let guest handle WM_CLOSE → DestroyWindow
 }
 
 - (void)windowDidBecomeKey:(NSNotification *)notification {
     (void)notification;
-    if (_bridge) {
+    if (_bridge && !_bridge->menu_bar_handoff_active()) {
         _bridge->on_native_window_became_key(_hwnd);
     }
 }
 
 - (void)windowDidResignKey:(NSNotification *)notification {
     (void)notification;
-    if (_bridge) {
+    if (_bridge && !_bridge->menu_bar_handoff_active()) {
         _bridge->on_native_window_resigned_key(_hwnd);
     }
 }
@@ -106,7 +134,7 @@ static constexpr CFAbsoluteTime kResizeThrottleInterval = 1.0 / 60.0;
 }
 
 // Maximized as USER32 should see it. windowWillUseStandardFrame: answers the
-// visible frame, so AppKit's isZoomed is YES for ANY window whose frame equals
+// visible frame, so AppKit's isZoomed is YES for any window whose frame equals
 // the work area -- including one the guest merely sized to it. Windows does not
 // maximize such a window (the game's own SetWindowPos to the work area leaves
 // WS_MAXIMIZE clear), and treating it as maximized made a later
@@ -144,7 +172,7 @@ static constexpr CFAbsoluteTime kResizeThrottleInterval = 1.0 / 60.0;
         (NSApplicationPresentationOptions)proposedOptions {
     (void)window;
     // Document Space: AppKit's AutoHide (menu bar / Dock reveal on edge).
-    // Exclusive / CDS Space: Hide, not AutoHide — no edge reveal.
+    // Exclusive / CDS Space: Hide, not AutoHide -- no edge reveal.
     if (_bridge && _bridge->exclusive_space_hides_system_ui(_hwnd)) {
         return NSApplicationPresentationFullScreen |
                NSApplicationPresentationHideDock |
@@ -256,7 +284,7 @@ static constexpr CFAbsoluteTime kResizeThrottleInterval = 1.0 / 60.0;
         return;
     }
 
-    // Suppress WM_SIZE when the client size has NOT actually changed. AppKit
+    // Suppress WM_SIZE when the client size has not actually changed. AppKit
     // re-fires windowDidResize whenever the guest's WM_SIZE handler touches the
     // window/its frame (e.g. SetWindowPos to lay out child controls); without
     // this guard a dialog's WM_SIZE → layout → resize-notify → identical WM_SIZE
@@ -288,7 +316,7 @@ static constexpr CFAbsoluteTime kResizeThrottleInterval = 1.0 / 60.0;
     VITREO_TRACE( "[cocoa] windowDidResize hwnd=0x%x client=%dx%d%s\n",
                  _hwnd, cw, ch, is_live ? " (live)" : "");
 
-    // Track the peer's presentation view with the window BEFORE the guest is
+    // Track the peer's presentation view with the window before the guest is
     // told: the guest's response is to render at the new size, and it must
     // have somewhere correctly sized to render into.
     if (_bridge) {

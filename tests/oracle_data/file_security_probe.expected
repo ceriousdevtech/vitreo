@@ -1,0 +1,227 @@
+arch=x64
+token elevated=0 owner=TU group_is_user_domain_513=1
+token_owner_sddl=TU
+token_default_dacl ctl=4 D:(A;;GA;;;TU)(A;;GA;;;SY)(A;;GXGR;;;S-1-5-5-0-14040341)
+mkbase ok=1
+base_fresh ret=0 ctl=8004 O:TUG:TGD:(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;FA;;;TU)
+base_set ret=0
+base ret=0 ctl=9404 O:TUG:TGD:PAI(A;OICI;FA;;;SY)(A;OICIIO;GA;;;CO)(A;OICIIO;GR;;;CG)(A;CIIO;GR;;;BU)(A;;FX;;;WD)(A;OIIO;GX;;;WD)(A;OICINP;0x1200a9;;;AU)(A;;FA;;;TU)(D;OICIIO;WD;;;AN)(A;OICI;FA;;;BA)
+mk_f ok=1 err=0
+f ret=0 ctl=8404 O:TUG:TGD:AI(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(A;ID;0x1200a9;;;AU)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+mk_d ok=1 err=0
+d ret=0 ctl=8404 O:TUG:TGD:AI(A;OICIID;FA;;;SY)(A;ID;FA;;;TU)(A;OICIIOID;GA;;;CO)(A;ID;FR;;;TG)(A;OICIIOID;GR;;;CG)(A;ID;FR;;;BU)(A;CIIOID;GR;;;BU)(A;OIIOID;GX;;;WD)(A;ID;0x1200a9;;;AU)(D;OICIID;WD;;;AN)(A;OICIID;FA;;;BA)
+mk_df ok=1 err=0
+df ret=0 ctl=8404 O:TUG:TGD:AI(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+mk_dd ok=1 err=0
+dd ret=0 ctl=8404 O:TUG:TGD:AI(A;OICIID;FA;;;SY)(A;ID;FA;;;TU)(A;OICIIOID;GA;;;CO)(A;ID;FR;;;TG)(A;OICIIOID;GR;;;CG)(A;ID;FR;;;BU)(A;CIIOID;GR;;;BU)(A;OIIOID;GX;;;WD)(D;OICIID;WD;;;AN)(A;OICIID;FA;;;BA)
+mk_ddf ok=1 err=0
+ddf ret=0 ctl=8404 O:TUG:TGD:AI(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+mk_sa_dacl ok=1 err=0
+sa_dacl ret=0 ctl=9004 O:TUG:TGD:P(A;;FA;;;BU)
+mk_sa_pdacl ok=1 err=0
+sa_pdacl ret=0 ctl=9004 O:TUG:TGD:P(A;;FA;;;BU)
+mk_sa_aidacl ok=1 err=0
+sa_aidacl ret=0 ctl=9004 O:TUG:TGD:P(A;;FA;;;BU)
+mk_sa_nulldacl ok=1 err=0
+sa_null ret=0 ctl=8004 O:TUG:TGD:NO_ACCESS_CONTROL
+mk_sa_empty ok=1 err=0
+sa_empty ret=0 ctl=9004 O:TUG:TGD:P
+mk_sa_owner_ba ok=0 err=51b
+sa_oba ret=2 
+mk_sa_owner_sy ok=0 err=51b
+sa_osy ret=2 
+mk_sa_group_wd ok=1 err=0
+sa_gwd ret=0 ctl=8404 O:TUG:WDD:AI(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;WD)(A;ID;FX;;;WD)(A;ID;0x1200a9;;;AU)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+mk_sa_generic ok=1 err=0
+sa_gen ret=0 ctl=9004 O:TUG:TGD:P(A;;FA;;;BU)(A;;FR;;;WD)
+mk_sa_dir ok=1 err=0
+sa_dir ret=0 ctl=9004 O:TUG:TGD:P(A;OICI;FR;;;BU)(A;OICIIO;GA;;;CO)
+mk_sa_dirf ok=0 err=5
+sa_dirf ret=2 
+mk_sa_pdir ok=1 err=0
+sa_pdir ret=0 ctl=9004 O:TUG:TGD:P(A;OICI;FA;;;TU)
+mk_sa_pdirf ok=1 err=0
+sa_pdirf ret=0 ctl=8004 O:TUG:TGD:(A;ID;FA;;;TU)
+mk_noinh ok=1 err=0
+noinh ret=0 ctl=9004 O:TUG:TGD:P(A;;FA;;;TU)(A;;FA;;;SY)
+mk_noinhf ok=1 err=0
+noinhf ret=0 ctl=8004 O:TUG:TGD:(A;;FA;;;TU)(A;;FA;;;SY)(A;;0x1200a9;;;S-1-5-5-0-14040341)
+mk_noinhd ok=1 err=0
+noinhd ret=0 ctl=8004 O:TUG:TGD:(A;;FA;;;TU)(A;;FA;;;SY)(A;;0x1200a9;;;S-1-5-5-0-14040341)
+overwrite ok=1 err=b7
+sa_dacl_after_overwrite ret=0 ctl=9004 O:TUG:TGD:P(A;;FA;;;BU)
+sfs_d ok=1 err=dead
+sfs_d_d ret=0 ctl=9004 O:TUG:TGD:P(A;OICI;FA;;;BU)
+sfs_d_df ret=0 ctl=8404 O:TUG:TGD:AI(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+sfs_df_ai ok=1 err=dead
+sfs_df_ai_r ret=0 ctl=9004 O:TUG:TGD:P(A;;FR;;;WD)
+sfs_df_ar ok=1 err=dead
+sfs_df_ar_r ret=0 ctl=9004 O:TUG:TGD:P(A;;FR;;;WD)
+sfs_df_unprot ok=1 err=dead
+sfs_df_unprot_r ret=0 ctl=9004 O:TUG:TGD:P(A;;FR;;;WD)
+sfs_df_prot ok=1 err=dead
+sfs_df_prot_r ret=0 ctl=9004 O:TUG:TGD:P(A;;FR;;;WD)
+sfs_owner_sy ok=0 err=51b
+sfs_owner_ba ok=0 err=51b
+sfs_owner_r ret=0 ctl=8404 O:TUG:TGD:AI(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(A;ID;0x1200a9;;;AU)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+sfs_sacl ok=0 err=522
+sfs_label ok=1 err=dead
+gfs_label ok0=0 err0=7a need=30 ok=1 err=dead ctl=8010 S:(ML;;NW;;;LW)
+gfs_f ok0=0 err0=7a need=104 ok=1 err=dead ctl=8404 O:TUG:TGD:AI(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(A;ID;0x1200a9;;;AU)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+gfs_sacl ok0=0 err0=522 need=dead ok=0 err=522 
+gfs_dacl ok0=0 err0=7a need=cc ok=1 err=dead ctl=8404 D:AI(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(A;ID;0x1200a9;;;AU)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+gfs_none ok0=0 err0=5 need=dead ok=0 err=5 
+gfs_missing ok0=0 err0=2 need=dead ok=0 err=2 
+named_d ret=0
+named_d_d ret=0 ctl=8404 O:TUG:TGD:AI(A;OICI;FA;;;BU)(A;OICIID;FA;;;SY)(A;ID;FA;;;TU)(A;OICIIOID;GA;;;CO)(A;ID;FR;;;TG)(A;OICIIOID;GR;;;CG)(A;ID;FR;;;BU)(A;CIIOID;GR;;;BU)(A;OIIOID;GX;;;WD)(A;ID;0x1200a9;;;AU)(D;OICIID;WD;;;AN)(A;OICIID;FA;;;BA)
+named_d_df ret=0 ctl=9404 O:TUG:TGD:PAI(A;;FR;;;WD)
+named_d_dd ret=0 ctl=8404 O:TUG:TGD:AI(A;OICIID;FA;;;BU)(A;OICIID;FA;;;SY)(A;ID;FA;;;TU)(A;OICIIOID;GA;;;CO)(A;ID;FR;;;TG)(A;OICIIOID;GR;;;CG)(A;CIIOID;GR;;;BU)(A;OIIOID;GX;;;WD)(D;OICIID;WD;;;AN)(A;OICIID;FA;;;BA)
+named_d_ddf ret=0 ctl=8404 O:TUG:TGD:AI(A;ID;FA;;;BU)(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+named_d_unprot ret=0
+named_d_unprot_df ret=0 ctl=9404 O:TUG:TGD:PAI(A;;FR;;;WD)
+burn_reset ret=0
+burn_reset_f ret=0 ctl=8404 O:TUG:TGD:AI(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(A;ID;0x1200a9;;;AU)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+ssi_dd ret=0
+ssi_dd_r ret=0 ctl=8404 O:TUG:TGD:AI(A;OICI;FR;;;WD)(A;OICIID;FA;;;BU)(A;OICIID;FA;;;SY)(A;ID;FA;;;TU)(A;OICIIOID;GA;;;CO)(A;ID;FR;;;TG)(A;OICIIOID;GR;;;CG)(A;CIIOID;GR;;;BU)(A;OIIOID;GX;;;WD)(D;OICIID;WD;;;AN)(A;OICIID;FA;;;BA)
+ssi_ddf_r ret=0 ctl=8404 O:TUG:TGD:AI(A;ID;FR;;;WD)(A;ID;FA;;;BU)(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+gsi_dd ret=0 ctl=8404 O:TUG:TGD:AI(A;OICI;FR;;;WD)(A;OICIID;FA;;;BU)(A;OICIID;FA;;;SY)(A;ID;FA;;;TU)(A;OICIIOID;GA;;;CO)(A;ID;FR;;;TG)(A;OICIIOID;GR;;;CG)(A;CIIOID;GR;;;BU)(A;OIIOID;GX;;;WD)(D;OICIID;WD;;;AN)(A;OICIID;FA;;;BA)
+gsi_dd_sacl ret=5
+gsi_dd_noaccess ret=5
+ntq_rc st0=c0000023 need=104 st_short=c0000023 need2=104 st=0 len=104 ctl=8404 O:TUG:TGD:AI(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(A;ID;0x1200a9;;;AU)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+ntq_dacl st0=c0000023 need=cc st_short=c0000023 need2=cc st=0 len=cc ctl=8404 D:AI(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(A;ID;0x1200a9;;;AU)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+ntq_none st0=c0000023 need=14 st_short=c0000023 need2=14 st=0 len=14 ctl=8000 
+ntq_noaccess st0=c0000022 need=dead st_short=c0000022 need2=dead st=c0000022 len=dead 
+ntq_sacl_noacc st0=c0000022 need=dead st_short=c0000022 need2=dead st=c0000022 len=dead 
+ntq_label st0=c0000023 need=30 st_short=c0000023 need2=30 st=0 len=30 ctl=8010 S:(ML;;NW;;;LW)
+ntq_dir st0=c0000023 need=174 st_short=c0000023 need2=174 st=0 len=174 ctl=8404 O:TUG:TGD:AI(A;OICI;FA;;;BU)(A;OICIID;FA;;;SY)(A;ID;FA;;;TU)(A;OICIIOID;GA;;;CO)(A;ID;FR;;;TG)(A;OICIIOID;GR;;;CG)(A;ID;FR;;;BU)(A;CIIOID;GR;;;BU)(A;OIIOID;GX;;;WD)(A;ID;0x1200a9;;;AU)(D;OICIID;WD;;;AN)(A;OICIID;FA;;;BA)
+nts_nowd st=c0000022
+nts_dacl st=0
+nts_dacl_r ret=0 ctl=9004 O:TUG:TGD:P(A;;FA;;;WD)
+nts_dacl_ai st=0
+nts_dacl_ai_r ret=0 ctl=9004 O:TUG:TGD:P(A;;FA;;;WD)
+nts_dacl_unprot st=0
+nts_dacl_unprot_r ret=0 ctl=9004 O:TUG:TGD:P(A;;FA;;;WD)
+nts_owner_nowo st=c0000022
+nts_owner_ba st=c000005a
+nts_owner_sy st=c000005a
+nts_group st=0
+nts_sacl st=c0000022
+nts_label st=0
+nts_r ret=0 ctl=9004 O:TUG:WDD:P(A;;FA;;;WD)
+mk_mv ok=1 err=0
+move ok=1
+moved ret=0 ctl=8404 O:TUG:TGD:AI(A;ID;FA;;;BU)(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+copy ok=1
+copied ret=0 ctl=8004 O:TUG:TGD:(A;ID;FA;;;TU)
+mk_t ok=1 err=0
+mk_t_a ok=1 err=0
+mk_t_af ok=1 err=0
+mk_t_f ok=1 err=0
+t_af_explicit ret=0
+t_a_protect ret=0
+  cb name=\t\a\f status=0 inv=2 secset=1
+  cb name=\t\a status=0 inv=2 secset=1
+  cb name=\t\f status=0 inv=2 secset=0
+  cb name=\t\f status=0 inv=2 secset=1
+  cb name=\t status=0 inv=2 secset=1
+tree_reset_keep ret=0 calls=5
+tr_keep_t ret=0 ctl=8404 O:TUG:TGD:AI(A;OICI;FA;;;BU)(A;OICIID;FA;;;SY)(A;ID;FA;;;TU)(A;OICIIOID;GA;;;CO)(A;ID;FR;;;TG)(A;OICIIOID;GR;;;CG)(A;ID;FR;;;BU)(A;CIIOID;GR;;;BU)(A;OIIOID;GX;;;WD)(A;ID;0x1200a9;;;AU)(D;OICIID;WD;;;AN)(A;OICIID;FA;;;BA)
+tr_keep_a ret=0 ctl=8404 O:TUG:TGD:AI(A;OICI;FA;;;TU)(A;OICIID;FA;;;BU)(A;OICIID;FA;;;SY)(A;ID;FA;;;TU)(A;OICIIOID;GA;;;CO)(A;ID;FR;;;TG)(A;OICIIOID;GR;;;CG)(A;CIIOID;GR;;;BU)(A;OIIOID;GX;;;WD)(D;OICIID;WD;;;AN)(A;OICIID;FA;;;BA)
+tr_keep_af ret=0 ctl=8404 O:TUG:TGD:AI(A;;FR;;;WD)(A;ID;FA;;;TU)(A;ID;FA;;;BU)(A;ID;FA;;;SY)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+tr_keep_f ret=0 ctl=8404 O:TUG:TGD:AI(A;ID;FA;;;BU)(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+  cb name=\t\a\f status=0 inv=2 secset=1
+  cb name=\t\a status=0 inv=2 secset=1
+  cb name=\t\f status=0 inv=2 secset=0
+  cb name=\t\f status=0 inv=2 secset=1
+  cb name=\t status=0 inv=2 secset=1
+tree_reset ret=0 calls=5
+tr_t ret=0 ctl=8404 O:TUG:TGD:AI(A;OICI;FA;;;BU)(A;OICIID;FA;;;SY)(A;ID;FA;;;TU)(A;OICIIOID;GA;;;CO)(A;ID;FR;;;TG)(A;OICIIOID;GR;;;CG)(A;ID;FR;;;BU)(A;CIIOID;GR;;;BU)(A;OIIOID;GX;;;WD)(A;ID;0x1200a9;;;AU)(D;OICIID;WD;;;AN)(A;OICIID;FA;;;BA)
+tr_a ret=0 ctl=8404 O:TUG:TGD:AI(A;OICIID;FA;;;BU)(A;OICIID;FA;;;SY)(A;ID;FA;;;TU)(A;OICIIOID;GA;;;CO)(A;ID;FR;;;TG)(A;OICIIOID;GR;;;CG)(A;CIIOID;GR;;;BU)(A;OIIOID;GX;;;WD)(D;OICIID;WD;;;AN)(A;OICIID;FA;;;BA)
+tr_af ret=0 ctl=8404 O:TUG:TGD:AI(A;ID;FA;;;BU)(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+tr_f ret=0 ctl=8404 O:TUG:TGD:AI(A;ID;FA;;;BU)(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+  cb name=\t\a\f status=0 inv=2 secset=1
+  cb name=\t\a status=0 inv=2 secset=1
+  cb name=\t\f status=0 inv=2 secset=0
+  cb name=\t\f status=0 inv=2 secset=1
+  cb name=\t status=0 inv=2 secset=1
+tree_set_modify ret=0 calls=5
+ts_set_t ret=0 ctl=8404 O:TUG:TGD:AI(A;OICI;FR;;;WD)(A;OICIID;FA;;;SY)(A;ID;FA;;;TU)(A;OICIIOID;GA;;;CO)(A;ID;FR;;;TG)(A;OICIIOID;GR;;;CG)(A;ID;FR;;;BU)(A;CIIOID;GR;;;BU)(A;OIIOID;GX;;;WD)(A;ID;0x1200a9;;;AU)(D;OICIID;WD;;;AN)(A;OICIID;FA;;;BA)
+ts_set_af ret=0 ctl=8404 O:TUG:TGD:AI(A;ID;FR;;;WD)(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+  cb name=\t\a\f status=0 inv=2 secset=1
+  cb name=\t\a status=0 inv=2 secset=1
+  cb name=\t\f status=0 inv=2 secset=0
+  cb name=\t\f status=0 inv=2 secset=1
+  cb name=\t status=0 inv=2 secset=1
+tree_set_reset ret=0 calls=5
+ts_reset_t ret=0 ctl=8404 O:TUG:TGD:AI(A;OICI;FR;;;AU)(A;OICIID;FA;;;SY)(A;ID;FA;;;TU)(A;OICIIOID;GA;;;CO)(A;ID;FR;;;TG)(A;OICIIOID;GR;;;CG)(A;ID;FR;;;BU)(A;CIIOID;GR;;;BU)(A;OIIOID;GX;;;WD)(A;ID;0x1200a9;;;AU)(D;OICIID;WD;;;AN)(A;OICIID;FA;;;BA)
+ts_reset_af ret=0 ctl=8404 O:TUG:TGD:AI(A;ID;FR;;;AU)(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+  cb name=\t\a\f status=0 inv=2 secset=1
+  cb name=\t\a status=0 inv=2 secset=1
+  cb name=\t\f status=0 inv=2 secset=0
+  cb name=\t\f status=0 inv=2 secset=1
+  cb name=\t status=0 inv=2 secset=1
+tree_set_keep ret=0 calls=5
+  cb name=\t\a\f status=0 inv=2 secset=1
+  cb name=\t\a status=0 inv=2 secset=1
+  cb name=\t\f status=0 inv=2 secset=0
+  cb name=\t\f status=0 inv=2 secset=1
+  cb name=\t status=0 inv=2 secset=1
+tree_set_bad ret=0 calls=5
+tree_reset_badtype ret=57
+tree_reset_missing ret=2
+mk_ro ok=1 err=0
+ro_read ok=1 err=0
+ro_write ok=0 err=5
+ro_readcontrol ok=1 err=0
+ro_writedac ok=1 err=0
+ro_delete ok=1 err=0
+mk_deny ok=1 err=0
+deny_read ok=0 err=5
+deny_attr ok=0 err=5
+deny_writedac ok=0 err=5
+mk_denydir ok=1 err=0
+mk_denydir_f ok=0 err=5
+t_af_explicit2 ret=0
+  cb name=\t\a\f status=0 inv=2 secset=1
+  cb name=\t\a status=0 inv=2 secset=1
+  cb name=\t\f status=0 inv=2 secset=0
+  cb name=\t\f status=0 inv=2 secset=1
+  cb name=\t status=0 inv=2 secset=1
+tree_set_set2 ret=0 calls=5
+ts2_set_t ret=0 ctl=8404 O:TUG:TGD:AI(A;OICI;FR;;;BU)(A;OICIID;FA;;;SY)(A;ID;FA;;;TU)(A;OICIIOID;GA;;;CO)(A;ID;FR;;;TG)(A;OICIIOID;GR;;;CG)(A;ID;FR;;;BU)(A;CIIOID;GR;;;BU)(A;OIIOID;GX;;;WD)(A;ID;0x1200a9;;;AU)(D;OICIID;WD;;;AN)(A;OICIID;FA;;;BA)
+ts2_set_af ret=0 ctl=8404 O:TUG:TGD:AI(A;;FR;;;WD)(A;ID;FR;;;BU)(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+t_af_explicit3 ret=0
+  cb name=\t\a\f status=0 inv=2 secset=1
+  cb name=\t\a status=0 inv=2 secset=1
+  cb name=\t\f status=0 inv=2 secset=0
+  cb name=\t\f status=0 inv=2 secset=1
+  cb name=\t status=0 inv=2 secset=1
+tree_set_reset3 ret=0 calls=5
+ts3_reset_af ret=0 ctl=8404 O:TUG:TGD:AI(A;ID;FR;;;BU)(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+t_af_explicit4 ret=0
+  cb name=\t\a\f status=0 inv=2 secset=1
+  cb name=\t\a status=0 inv=2 secset=1
+  cb name=\t\f status=0 inv=2 secset=0
+  cb name=\t\f status=0 inv=2 secset=1
+  cb name=\t status=0 inv=2 secset=1
+tree_set_keep4 ret=0 calls=5
+ts4_keep_af ret=0 ctl=8404 O:TUG:TGD:AI(A;;FR;;;WD)(A;ID;FR;;;BU)(A;ID;FA;;;SY)(A;ID;FA;;;TU)(A;ID;FR;;;TG)(A;ID;FX;;;WD)(D;ID;WD;;;AN)(A;ID;FA;;;BA)
+tree C:\ ret=0 ctl=9404 O:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464G:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464D:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)(A;OICIIO;SDGXGWGR;;;AU)(A;;LC;;;AU)(A;;0x1000a1;;;S-1-15-3-65536-1888954469-739942743-1668119174-2468466756-4239452838-1296943325-355587736-700089176)
+tree C:\Program Files ret=0 ctl=9404 O:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464G:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464D:PAI(A;;FA;;;S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464)(A;CIIO;GA;;;S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464)(A;;0x1301bf;;;SY)(A;OICIIO;GA;;;SY)(A;;0x1301bf;;;BA)(A;OICIIO;GA;;;BA)(A;;0x1200a9;;;BU)(A;OICIIO;GXGR;;;BU)(A;OICIIO;GA;;;CO)(A;;0x1200a9;;;AC)(A;OICIIO;GXGR;;;AC)(A;;0x1200a9;;;S-1-15-2-2)(A;OICIIO;GXGR;;;S-1-15-2-2)
+tree C:\Program Files (x86) ret=0 ctl=9404 O:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464G:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464D:PAI(A;;FA;;;S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464)(A;CIIO;GA;;;S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464)(A;;0x1301bf;;;SY)(A;OICIIO;GA;;;SY)(A;;0x1301bf;;;BA)(A;OICIIO;GA;;;BA)(A;;0x1200a9;;;BU)(A;OICIIO;GXGR;;;BU)(A;OICIIO;GA;;;CO)(A;;0x1200a9;;;AC)(A;OICIIO;GXGR;;;AC)(A;;0x1200a9;;;S-1-15-2-2)(A;OICIIO;GXGR;;;S-1-15-2-2)
+tree C:\Program Files\Common Files ret=0 ctl=9404 O:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464G:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464D:PAI(A;;FA;;;S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464)(A;CIIO;GA;;;S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464)(A;;0x1301bf;;;SY)(A;OICIIO;GA;;;SY)(A;;0x1301bf;;;BA)(A;OICIIO;GA;;;BA)(A;;0x1200a9;;;BU)(A;OICIIO;GXGR;;;BU)(A;OICIIO;GA;;;CO)(A;;0x1200a9;;;AC)(A;OICIIO;GXGR;;;AC)(A;;0x1200a9;;;S-1-15-2-2)(A;OICIIO;GXGR;;;S-1-15-2-2)
+tree C:\ProgramData ret=0 ctl=9404 O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICIIO;GA;;;CO)(A;OICI;0x1200a9;;;BU)(A;CI;DCLCRPCR;;;BU)
+tree C:\ProgramData\Microsoft ret=0 ctl=9404 O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;OICI;0x1200a9;;;WD)
+tree C:\Windows ret=0 ctl=9404 O:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464G:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464D:PAI(A;;FA;;;S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464)(A;CIIO;GA;;;S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464)(A;;0x1301bf;;;SY)(A;OICIIO;GA;;;SY)(A;;0x1301bf;;;BA)(A;OICIIO;GA;;;BA)(A;;0x1200a9;;;BU)(A;OICIIO;GXGR;;;BU)(A;OICIIO;GA;;;CO)(A;;0x1200a9;;;AC)(A;OICIIO;GXGR;;;AC)(A;;0x1200a9;;;S-1-15-2-2)(A;OICIIO;GXGR;;;S-1-15-2-2)
+tree C:\Windows\System32 ret=0 ctl=9404 O:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464G:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464D:PAI(A;;FA;;;S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464)(A;CIIO;GA;;;S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464)(A;;0x1301bf;;;SY)(A;OICIIO;GA;;;SY)(A;;0x1301bf;;;BA)(A;OICIIO;GA;;;BA)(A;;0x1200a9;;;BU)(A;OICIIO;GXGR;;;BU)(A;OICIIO;GA;;;CO)(A;;0x1200a9;;;AC)(A;OICIIO;GXGR;;;AC)(A;;0x1200a9;;;S-1-15-2-2)(A;OICIIO;GXGR;;;S-1-15-2-2)
+tree C:\Windows\SysWOW64 ret=0 ctl=9404 O:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464G:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464D:PAI(A;;FA;;;S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464)(A;CIIO;GA;;;S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464)(A;;0x1301bf;;;SY)(A;OICIIO;GA;;;SY)(A;;0x1301bf;;;BA)(A;OICIIO;GA;;;BA)(A;;0x1200a9;;;BU)(A;OICIIO;GXGR;;;BU)(A;OICIIO;GA;;;CO)(A;;0x1200a9;;;AC)(A;OICIIO;GXGR;;;AC)(A;;0x1200a9;;;S-1-15-2-2)(A;OICIIO;GXGR;;;S-1-15-2-2)
+tree C:\Windows\Temp ret=5 
+tree C:\Windows\Fonts ret=0 ctl=9404 O:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464G:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464D:PAI(A;;FA;;;S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464)(A;CIIO;GA;;;S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464)(A;;0x1301bf;;;SY)(A;OICIIO;GA;;;SY)(A;;0x1301bf;;;BA)(A;OICIIO;GA;;;BA)(A;;0x1200a9;;;BU)(A;OICIIO;GXGR;;;BU)(A;OICIIO;GA;;;CO)(A;;0x1200a9;;;AC)(A;OICIIO;GXGR;;;AC)(A;;0x1200a9;;;S-1-15-2-2)(A;OICIIO;GXGR;;;S-1-15-2-2)
+tree C:\Users ret=0 ctl=9404 O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200a9;;;BU)(A;OICIIO;GXGR;;;BU)(A;;0x1200a9;;;WD)(A;OICIIO;GXGR;;;WD)(A;;0x100021;;;S-1-15-3-65536-4045685566-1323397456-4055816110-285687253-194181-4019357623-1925838800-191844675)
+tree C:\Users\Public ret=0 ctl=9404 O:SYG:SYD:PAI(A;OICI;FA;;;BA)(A;OICIIO;FA;;;CO)(A;OICI;FA;;;SY)(A;OICIIO;0x1301ff;;;IU)(A;;0x1200af;;;IU)(A;OICIIO;0x1301ff;;;SU)(A;;0x1200af;;;SU)(A;OICIIO;0x1301ff;;;S-1-5-3)(A;;0x1200af;;;S-1-5-3)
+tree C:\Users\Public\Documents ret=0 ctl=8404 O:SYG:SYD:AI(A;OICIID;FA;;;BA)(A;ID;FA;;;SY)(A;OICIIOID;FA;;;CO)(A;OICIIOID;FA;;;SY)(A;OICIID;0x1301ff;;;IU)(A;OICIID;0x1301ff;;;SU)(A;OICIID;0x1301ff;;;S-1-5-3)
+tree C:\Users\Public\Desktop ret=0 ctl=9404 O:SYG:SYD:PAI(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;IU)(A;OICI;FA;;;SY)(A;OICIIO;DTSD;;;S-1-5-21-1828410828-4144948699-2202159460-1000)(A;OICIIO;DTSD;;;TU)
+tree C:\Users\Default ret=0 ctl=9404 O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200a9;;;BU)(A;OICIIO;GXGR;;;BU)(A;;0x1200a9;;;WD)(A;OICIIO;GXGR;;;WD)(A;;0x100021;;;S-1-15-3-65536-4045685566-1323397456-4055816110-285687253-194181-4019357623-1925838800-191844675)
+tree_profile ret=0 ctl=9004 O:SYG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;TU)(A;;0x100020;;;S-1-15-3-65536-599108337-2355189375-1353122160-3480128286-3345335107-485756383-4087318168-230526575)
+tree_localappdata ret=0 ctl=8004 O:TUG:SYD:(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;FA;;;TU)
+tree_appdata ret=0 ctl=8004 O:TUG:SYD:(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;FA;;;TU)

@@ -1,0 +1,2 @@
+WScript.Echo 1
+)

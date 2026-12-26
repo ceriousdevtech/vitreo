@@ -8,7 +8,7 @@
 namespace vitreo::winapi::d3d11_test {
 
 /// A tile pool that counts references per pool tile (BackendTilePool).
-class TestTilePool final : public graphics::BackendTilePool {
+class TestTilePool final : public ::vitreo::graphics::BackendTilePool {
 public:
     explicit TestTilePool(BackendState& state) : m_state(state) {}
     ~TestTilePool() override {
@@ -31,9 +31,9 @@ private:
     BackendState& m_state;
 };
 
-class TestBackendTexture3D final : public graphics::BackendTexture3D {
+class TestBackendTexture3D final : public ::vitreo::graphics::BackendTexture3D {
 public:
-    explicit TestBackendTexture3D(graphics::BackendTexture3DDesc desc,
+    explicit TestBackendTexture3D(::vitreo::graphics::BackendTexture3DDesc desc,
                                   BackendState* state = nullptr)
         : m_desc(desc), m_state(state) {}
     bool update_region(unsigned mip_level, const void* data,
@@ -54,7 +54,7 @@ public:
                      unsigned width, unsigned height,
                      unsigned depth) override {
         if (m_state == nullptr ||
-            graphics::format_table(m_desc.pixel_format).bytes_per_pixel !=
+            ::vitreo::graphics::format_table(m_desc.pixel_format).bytes_per_pixel !=
                 texel_bytes) {
             return false;
         }
@@ -65,28 +65,28 @@ public:
         return true;
     }
     bool valid() const noexcept override { return true; }
-    const graphics::BackendTexture3DDesc& desc() const noexcept override {
+    const ::vitreo::graphics::BackendTexture3DDesc& desc() const noexcept override {
         return m_desc;
     }
     /// As the Metal backend: a same-size format or a mip window is a view
     /// (kept by the volume); anything else is refused.
-    graphics::BackendTexture3D* view(graphics::PixelFormat format,
+    ::vitreo::graphics::BackendTexture3D* view(::vitreo::graphics::PixelFormat format,
                                      unsigned first_mip,
                                      unsigned mip_count) override {
-        if (format == graphics::PixelFormat::Unknown) {
+        if (format == ::vitreo::graphics::PixelFormat::Unknown) {
             format = m_desc.pixel_format;
         }
         if (mip_count == 0 || first_mip >= m_desc.mip_levels ||
             mip_count > m_desc.mip_levels - first_mip ||
-            graphics::format_table(format).bytes_per_pixel !=
-                graphics::format_table(m_desc.pixel_format).bytes_per_pixel) {
+            ::vitreo::graphics::format_table(format).bytes_per_pixel !=
+                ::vitreo::graphics::format_table(m_desc.pixel_format).bytes_per_pixel) {
             return nullptr;
         }
         if (format == m_desc.pixel_format && first_mip == 0 &&
             mip_count == m_desc.mip_levels) {
             return this;
         }
-        graphics::BackendTexture3DDesc view_desc = m_desc;
+        ::vitreo::graphics::BackendTexture3DDesc view_desc = m_desc;
         view_desc.pixel_format = format;
         view_desc.width = std::max(1u, m_desc.width >> first_mip);
         view_desc.height = std::max(1u, m_desc.height >> first_mip);
@@ -103,7 +103,7 @@ public:
     /// row addressing is visible: mip*1000 + w*100 + y*10 + x.
     bool readback_w_slice(unsigned mip_level, unsigned w_slice, void* data,
                           unsigned row_pitch) override {
-        const auto format = graphics::format_table(m_desc.pixel_format);
+        const auto format = ::vitreo::graphics::format_table(m_desc.pixel_format);
         const u32 w = std::max(1u, m_desc.width >> mip_level);
         const u32 h = std::max(1u, m_desc.height >> mip_level);
         if (format.bytes_per_pixel != 4 || data == nullptr ||
@@ -121,19 +121,19 @@ public:
         return true;
     }
 private:
-    graphics::BackendTexture3DDesc m_desc;
+    ::vitreo::graphics::BackendTexture3DDesc m_desc;
     BackendState* m_state{nullptr};
     std::vector<std::unique_ptr<TestBackendTexture3D>> m_views;
 };
 
-class TestBackendTextureBuffer final : public graphics::BackendTextureBuffer {
+class TestBackendTextureBuffer final : public ::vitreo::graphics::BackendTextureBuffer {
 public:
     bool valid() const noexcept override { return true; }
 };
 
-class TestBackendBuffer final : public graphics::BackendBuffer {
+class TestBackendBuffer final : public ::vitreo::graphics::BackendBuffer {
 public:
-    TestBackendBuffer(graphics::BackendBufferDesc desc,
+    TestBackendBuffer(::vitreo::graphics::BackendBufferDesc desc,
                       BackendState& state, std::vector<u8> contents = {},
                       u64 shared_id = 0)
         : m_desc(desc), m_state(state), m_contents(std::move(contents)),
@@ -161,11 +161,11 @@ public:
     [[nodiscard]] u32* live_words(usize offset) const {
         return reinterpret_cast<u32*>(live().data() + offset);
     }
-    const graphics::BackendBufferDesc& desc() const noexcept override {
+    const ::vitreo::graphics::BackendBufferDesc& desc() const noexcept override {
         return m_desc;
     }
     bool update(usize offset, const void* data, usize length,
-                graphics::BufferWrite mode) override {
+                ::vitreo::graphics::BufferWrite mode) override {
         if (data == nullptr || offset > m_desc.byte_width ||
             length > m_desc.byte_width - offset) {
             return false;
@@ -195,7 +195,7 @@ public:
         return true;
     }
 private:
-    graphics::BackendBufferDesc m_desc;
+    ::vitreo::graphics::BackendBufferDesc m_desc;
     BackendState& m_state;
     std::vector<u8> m_contents;
     mutable std::vector<u8> m_live;
@@ -204,7 +204,7 @@ private:
 
 /// Shared CPU memory of the extended-sharing mode: one byte vector every
 /// opening of the id maps.
-class TestSharedMemory final : public graphics::BackendSharedMemory {
+class TestSharedMemory final : public ::vitreo::graphics::BackendSharedMemory {
 public:
     TestSharedMemory(u64 id, usize bytes, std::vector<u8> metadata,
                      BackendState& state)
@@ -229,7 +229,7 @@ private:
     BackendState& m_state;
 };
 
-class TestReadback final : public graphics::BackendReadback {
+class TestReadback final : public ::vitreo::graphics::BackendReadback {
 public:
     TestReadback(BackendState& state, usize row_bytes, u32 rows)
         : m_state(state), m_row_bytes(row_bytes), m_rows(rows) {}

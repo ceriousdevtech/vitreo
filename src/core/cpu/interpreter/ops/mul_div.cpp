@@ -2,10 +2,26 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 // Multiply/Divide instruction execution (MUL, IMUL, DIV, IDIV, CBW/CWDE/CDQE/CWD/CDQ/CQO)
 
+#include "core/cpu/divide64.hpp"
 #include "exec_ops.hpp"
 #include "helpers.hpp"
 
 namespace vitreo::cpu::ops {
+
+namespace {
+
+/// SF, ZF, AF and PF after MUL/IMUL. The SDM leaves them undefined; Intel
+/// processors produce SF and PF of the low half of the product and clear ZF
+/// and AF (tools/oracle_probe/scalar_insn_checksum_probe "--all-flags", every
+/// form and width). Code that saves the flags register sees them.
+void set_multiply_result_flags(ExecContext& ctx, u64 low, u32 bits) noexcept {
+    ctx.cpu.flags.set_sf(((low >> (bits - 1)) & 1) != 0);
+    ctx.cpu.flags.set_zf(false);
+    ctx.cpu.flags.set_af(false);
+    ctx.cpu.flags.set_pf((__builtin_popcount(static_cast<u32>(low & 0xFF)) & 1) == 0);
+}
+
+} // namespace
 
 // ============================================================================
 // MUL - Unsigned Multiply
@@ -28,6 +44,7 @@ ExecResult exec_mul(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             bool upper = (result >> 8) != 0;
             ctx.cpu.flags.set_cf(upper);
             ctx.cpu.flags.set_of(upper);
+            set_multiply_result_flags(ctx, static_cast<u64>(result), 8);
             return ExecResult::Continue;
         }
         case Opcode::MUL_RM16: {
@@ -38,6 +55,7 @@ ExecResult exec_mul(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             bool upper = (result >> 16) != 0;
             ctx.cpu.flags.set_cf(upper);
             ctx.cpu.flags.set_of(upper);
+            set_multiply_result_flags(ctx, static_cast<u64>(result), 16);
             return ExecResult::Continue;
         }
         case Opcode::MUL_RM32: {
@@ -49,6 +67,7 @@ ExecResult exec_mul(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             bool upper = (result >> 32) != 0;
             ctx.cpu.flags.set_cf(upper);
             ctx.cpu.flags.set_of(upper);
+            set_multiply_result_flags(ctx, static_cast<u64>(result), 32);
             return ExecResult::Continue;
         }
         case Opcode::MUL_RM64: {
@@ -60,6 +79,7 @@ ExecResult exec_mul(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             bool upper = static_cast<u64>(result >> 64) != 0;
             ctx.cpu.flags.set_cf(upper);
             ctx.cpu.flags.set_of(upper);
+            set_multiply_result_flags(ctx, static_cast<u64>(result), 64);
             return ExecResult::Continue;
         }
         default:
@@ -88,6 +108,7 @@ ExecResult exec_imul(ExecContext& ctx, const DecodedInstruction& instr) noexcept
             bool overflow = (result != static_cast<i8>(result));
             ctx.cpu.flags.set_cf(overflow);
             ctx.cpu.flags.set_of(overflow);
+            set_multiply_result_flags(ctx, static_cast<u64>(result), 8);
             return ExecResult::Continue;
         }
         case Opcode::IMUL_RM16: {
@@ -103,6 +124,7 @@ ExecResult exec_imul(ExecContext& ctx, const DecodedInstruction& instr) noexcept
             bool overflow = (result != static_cast<i16>(result));
             ctx.cpu.flags.set_cf(overflow);
             ctx.cpu.flags.set_of(overflow);
+            set_multiply_result_flags(ctx, static_cast<u64>(result), 16);
             return ExecResult::Continue;
         }
         case Opcode::IMUL_RM32: {
@@ -118,6 +140,7 @@ ExecResult exec_imul(ExecContext& ctx, const DecodedInstruction& instr) noexcept
             bool overflow = (result != static_cast<i32>(result));
             ctx.cpu.flags.set_cf(overflow);
             ctx.cpu.flags.set_of(overflow);
+            set_multiply_result_flags(ctx, static_cast<u64>(result), 32);
             return ExecResult::Continue;
         }
         case Opcode::IMUL_RM64: {
@@ -134,6 +157,7 @@ ExecResult exec_imul(ExecContext& ctx, const DecodedInstruction& instr) noexcept
             bool overflow = (result != static_cast<i64>(result));
             ctx.cpu.flags.set_cf(overflow);
             ctx.cpu.flags.set_of(overflow);
+            set_multiply_result_flags(ctx, static_cast<u64>(result), 64);
             return ExecResult::Continue;
         }
 
@@ -156,6 +180,7 @@ ExecResult exec_imul(ExecContext& ctx, const DecodedInstruction& instr) noexcept
             bool overflow = (result != static_cast<i16>(result));
             ctx.cpu.flags.set_cf(overflow);
             ctx.cpu.flags.set_of(overflow);
+            set_multiply_result_flags(ctx, static_cast<u64>(result), 16);
             return ExecResult::Continue;
         }
         case Opcode::IMUL_R32_RM32: {
@@ -176,6 +201,7 @@ ExecResult exec_imul(ExecContext& ctx, const DecodedInstruction& instr) noexcept
             bool overflow = (result != static_cast<i32>(result));
             ctx.cpu.flags.set_cf(overflow);
             ctx.cpu.flags.set_of(overflow);
+            set_multiply_result_flags(ctx, static_cast<u64>(result), 32);
             return ExecResult::Continue;
         }
         case Opcode::IMUL_R64_RM64: {
@@ -197,6 +223,7 @@ ExecResult exec_imul(ExecContext& ctx, const DecodedInstruction& instr) noexcept
             bool overflow = (result != static_cast<i64>(result));
             ctx.cpu.flags.set_cf(overflow);
             ctx.cpu.flags.set_of(overflow);
+            set_multiply_result_flags(ctx, static_cast<u64>(result), 64);
             return ExecResult::Continue;
         }
 
@@ -224,6 +251,7 @@ ExecResult exec_imul(ExecContext& ctx, const DecodedInstruction& instr) noexcept
             bool overflow = (result != static_cast<i16>(result));
             ctx.cpu.flags.set_cf(overflow);
             ctx.cpu.flags.set_of(overflow);
+            set_multiply_result_flags(ctx, static_cast<u64>(result), 16);
             return ExecResult::Continue;
         }
         case Opcode::IMUL_R32_RM32_IMM8:
@@ -250,6 +278,7 @@ ExecResult exec_imul(ExecContext& ctx, const DecodedInstruction& instr) noexcept
             bool overflow = (result != static_cast<i32>(result));
             ctx.cpu.flags.set_cf(overflow);
             ctx.cpu.flags.set_of(overflow);
+            set_multiply_result_flags(ctx, static_cast<u64>(result), 32);
             return ExecResult::Continue;
         }
         case Opcode::IMUL_R64_RM64_IMM8:
@@ -277,6 +306,7 @@ ExecResult exec_imul(ExecContext& ctx, const DecodedInstruction& instr) noexcept
             bool overflow = (result != static_cast<i64>(result));
             ctx.cpu.flags.set_cf(overflow);
             ctx.cpu.flags.set_of(overflow);
+            set_multiply_result_flags(ctx, static_cast<u64>(result), 64);
             return ExecResult::Continue;
         }
 
@@ -355,25 +385,12 @@ ExecResult exec_div(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             ctx.cpu.gpr.set32(static_cast<u8>(RegIndex::RDX), remainder);
             return ExecResult::Continue;
         }
-        case Opcode::DIV_RM64: {
-            u64 divisor = src;
-            if (divisor == 0) {
+        case Opcode::DIV_RM64:
+            if (!divide_rdx_rax<false>(ctx.cpu, src)) {
                 ctx.exception = CpuException::DivideError;
                 return ExecResult::Exception;
             }
-            using u128 = unsigned __int128;
-            u128 dividend = (static_cast<u128>(ctx.cpu.gpr.get64(static_cast<u8>(RegIndex::RDX))) << 64) |
-                            ctx.cpu.gpr.get64(static_cast<u8>(RegIndex::RAX));
-            u128 quotient = dividend / divisor;
-            if (quotient > static_cast<u128>(0xFFFFFFFFFFFFFFFFULL)) {
-                ctx.exception = CpuException::DivideError;
-                return ExecResult::Exception;
-            }
-            u64 remainder = static_cast<u64>(dividend % divisor);
-            ctx.cpu.gpr.set64(static_cast<u8>(RegIndex::RAX), static_cast<u64>(quotient));
-            ctx.cpu.gpr.set64(static_cast<u8>(RegIndex::RDX), remainder);
             return ExecResult::Continue;
-        }
         default:
             ctx.exception = CpuException::InvalidOpcode;
             return ExecResult::Exception;
@@ -448,27 +465,12 @@ ExecResult exec_idiv(ExecContext& ctx, const DecodedInstruction& instr) noexcept
             ctx.cpu.gpr.set32(static_cast<u8>(RegIndex::RDX), static_cast<u32>(remainder));
             return ExecResult::Continue;
         }
-        case Opcode::IDIV_RM64: {
-            i64 divisor = static_cast<i64>(src);
-            if (divisor == 0) {
+        case Opcode::IDIV_RM64:
+            if (!divide_rdx_rax<true>(ctx.cpu, src)) {
                 ctx.exception = CpuException::DivideError;
                 return ExecResult::Exception;
             }
-            using i128 = __int128;
-            i128 dividend = (static_cast<i128>(static_cast<i64>(ctx.cpu.gpr.get64(static_cast<u8>(RegIndex::RDX)))) << 64) |
-                            static_cast<unsigned __int128>(ctx.cpu.gpr.get64(static_cast<u8>(RegIndex::RAX)));
-            i128 quotient = dividend / divisor;
-            // Check if quotient fits in i64
-            if (quotient > static_cast<i128>(0x7FFFFFFFFFFFFFFFLL) ||
-                quotient < static_cast<i128>(-0x7FFFFFFFFFFFFFFFLL - 1)) {
-                ctx.exception = CpuException::DivideError;
-                return ExecResult::Exception;
-            }
-            i64 remainder = static_cast<i64>(dividend % divisor);
-            ctx.cpu.gpr.set64(static_cast<u8>(RegIndex::RAX), static_cast<u64>(quotient));
-            ctx.cpu.gpr.set64(static_cast<u8>(RegIndex::RDX), static_cast<u64>(remainder));
             return ExecResult::Continue;
-        }
         default:
             ctx.exception = CpuException::InvalidOpcode;
             return ExecResult::Exception;
@@ -509,7 +511,7 @@ ExecResult exec_cdq_cqo(ExecContext& ctx, const DecodedInstruction& instr) noexc
         }
         case Opcode::CDQ: {
             // Intel SDM Vol. 2 CWD/CDQ/CQO: EDX := SignExtend(EAX). RAX is
-            // unchanged — a 32-bit write of EAX would zero-extend RAX[63:32].
+            // unchanged -- a 32-bit write of EAX would zero-extend RAX[63:32].
             i32 eax = static_cast<i32>(ctx.cpu.gpr.get32(static_cast<u8>(RegIndex::RAX)));
             ctx.cpu.gpr.set32(static_cast<u8>(RegIndex::RDX),
                               eax < 0 ? 0xFFFFFFFFu : 0u);

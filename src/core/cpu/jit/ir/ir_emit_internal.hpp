@@ -23,11 +23,11 @@
 ///
 /// ## Register discipline
 ///
-/// Guest GPRs keep the fixed pin ABI as their only home (plan §3.2 Option A):
+/// Guest GPRs keep the fixed pin ABI as their only home:
 /// for a 32-bit block EAX/ECX/EDX/EBX/ESI/EDI are X23-X28 and ESP/EBP are
 /// X12/X13. A guest register living anywhere else at a fault is invisible to
-/// the handler — it harvests X19, X20 and the block's `JitPinMap`, and nothing
-/// else — and is silently lost.
+/// the handler -- it harvests X19, X20 and the block's `JitPinMap`, and nothing
+/// else -- and is silently lost.
 ///
 /// Temporaries come from `REG_SCRATCH0..2` only. Deliberately not W3 or W4:
 /// W3 is assumed dead at every diagnostic and direct-link probe site, and W4
@@ -75,7 +75,7 @@ public:
         const bool scalar_move =
             in.op == ir::Op::GprRead || in.op == ir::Op::GprWrite ||
             in.op == ir::Op::Const || in.op == ir::Op::Lea ||
-            in.op == ir::Op::SegBase;
+            in.op == ir::Op::SegBase || in.op == ir::Op::CtxLoad;
         if (in.may_fault || (in.type != ir::Type::V128 &&
                             in.op != ir::Op::XmmWrite && !scalar_move)) {
             clear();
@@ -102,24 +102,30 @@ constexpr u8 kIrScratch[] = {REG_SCRATCH0, REG_SCRATCH1, REG_SCRATCH2};
 
 /// Where the long-mode snapshot emitter reloads a rematerialized operand (a
 /// constant, or a guest register read from CpuState), by operand position.
-/// Outside the pool on purpose: such a value is recomputed at EVERY use, so
+/// Outside the pool on purpose: such a value is recomputed at every use, so
 /// it needs a register only at that instant -- giving it a pool register for
 /// its whole interval is what overflowed the three-register pool on long
-/// blocks of CpuState-resident registers and spilled every value. Nothing in
-/// the snapshot lowerings touches X6/X7; X5 is used only inside the one-
-/// operand SetCf/SetOf lowering, so it is safe as the third operand's home.
-constexpr u8 kIrRematAt[] = {6, 7, 5};
+/// blocks of CpuState-resident registers and spilled every value. X5 is used
+/// only inside the one-operand SetCf/SetOf lowering, so it is safe as the
+/// third operand's home.
+///
+/// X6/X7 held the first two until they became R9/R10's homes
+/// (JitCompiler::kStdHighPins64). X9 is the memory primitives' own EA
+/// register, so an address rematerialized there is used in place; X8 is one
+/// of their guard scratches, which they copy a store's value out of before
+/// using it. Neither is written by an ALU lowering.
+constexpr u8 kIrRematAt[] = {9, 8, 5};
 
 /// The one register a value can be parked in ACROSS a guest memory access.
 ///
 /// `REG_CALL_TMP` (X21) is callee-saved, so a helper call preserves it, and
-/// the cold memory stubs are documented as never touching it — precisely
+/// the cold memory stubs are documented as never touching it -- precisely
 /// because callers park values there across an access. The stencil compiler's
 /// own POP lowering does exactly this ("REG_CALL_TMP (callee-saved) holds the
 /// old RSP across the BLR that emit_guest_load32 may emit").
 ///
 /// One register, not a pool. A second simultaneous survivor is a real register
-/// allocator, and declining is the honest alternative to half-building one.
+/// allocator, and declining is the alternative to half-building one.
 /// It is enough for every shape the frontend currently produces: a
 /// read-modify-write needs its RESULT to outlive the store, and its address
 /// and source operand are both rematerializable.
@@ -193,7 +199,7 @@ constexpr u32 kIrScratchCount =
 /// point: a `Const` (one or two MOVs) and a `Lea` whose base and index live in
 /// guest PINS (an ADD or two off registers a memory access cannot disturb).
 /// Anything reading another scratch value would need that value rematerialized
-/// too, and a transitive remat is a register allocator wearing a disguise —
+/// too, and a transitive remat is a register allocator wearing a disguise --
 /// that is M6's remaining work, not this.
 [[nodiscard]] inline bool rematerializable(const ir::IrBlock& block, ir::ValueId v,
                                     const std::vector<u8>& pin_home) {
@@ -217,8 +223,8 @@ constexpr u32 kIrScratchCount =
 /// def-to-last-scratch-use intervals.
 ///
 /// What this replaces: a running count of values DEFINED in the instruction,
-/// which never decremented. That rejected `sub [mem], imm` — four defined
-/// values, never more than three simultaneously live — and every shape like
+/// which never decremented. That rejected `sub [mem], imm` -- four defined
+/// values, never more than three simultaneously live -- and every shape like
 /// it. Counting definitions is not measuring pressure; a value whose last use
 /// has passed is not occupying anything.
 ///
@@ -370,6 +376,11 @@ constexpr u32 kIrScratchCount =
 // Host helpers the snapshot emitter calls by BLR; defined in
 // ir_runtime_helpers.cpp.
 extern "C" int jit_ir_divide(CpuState* cpu, u64 divisor_bits, u32 kind);
+/// A LOCKed read-modify-write the emitted fast path cannot do in place.
+/// `form` is `ir::AtomicKind` << 4 | log2(size). Returns the old value and
+/// touches no register and no flag; a fault is left in `pending_raise`.
+extern "C" u64 jit_ir_atomic_rmw(CpuState* cpu, GuestMemory* mem, u64 addr,
+                                 u64 source, u64 expected, u32 form);
 extern "C" u64 jit_ir_flags_image(CpuState* cpu);
 extern "C" void jit_ir_flags_install(CpuState* cpu, u64 value, u32 width);
 

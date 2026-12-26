@@ -1,0 +1,74 @@
+check-platform 1 57005
+from rfc 1 0 len=29 term=nul [Sun, 06 Nov 1994 08:49:37 GMT]
+from wrong-dow 1 0 len=29 term=nul [Sun, 06 Nov 1994 08:49:37 GMT]
+from year-1601 1 0 len=29 term=nul [Mon, 01 Jan 1601 00:00:00 GMT]
+from year-30827 1 0 len=30 term=nul [Fri, 31 Dec 30827 23:59:59 GMT]
+from month-0 0 87 len=0 term=none []
+from month-13 0 87 len=0 term=none []
+from day-0 0 87 len=0 term=none []
+from feb-30 0 87 len=0 term=none []
+from hour-24 0 87 len=0 term=none []
+from dow-7 1 0 len=29 term=nul [Mon, 01 Jan 2024 00:00:00 GMT]
+from year-99 0 87 len=0 term=none []
+from null-time 0 87
+from null-buffer 0 87
+to rfc1123 1 0 1994-11-6 dow=0 8:49:37.0
+to rfc850 1 0 1994-11-6 dow=0 8:49:37.0
+to rfc850-20 1 0 2020-11-6 dow=1 8:49:37.0
+to rfc850-49 1 0 2049-11-6 dow=1 8:49:37.0
+to rfc850-70 1 0 2070-11-6 dow=1 8:49:37.0
+to rfc850-76 1 0 2076-11-6 dow=1 8:49:37.0
+to rfc850-77 1 0 2077-11-6 dow=1 8:49:37.0
+to rfc850-4digit 1 0 1994-11-6 dow=1 8:49:37.0
+to rfc1123-dash-year 1 0 1994-11-6 dow=0 8:49:37.0
+to asctime-2digit 1 0 1994-11-6 dow=0 8:49:37.0
+to no-time-zone 0 87 1994-11-6 dow=0 65533:0:0.0
+to minute-60 0 87 1994-11-6 dow=0 8:60:37.0
+to second-60 0 87 1994-11-6 dow=0 8:49:60.0
+to hour-24 0 87 1994-11-6 dow=0 24:0:0.0
+to day-0 1 0 1994-11-0 dow=0 8:49:37.0
+to yy-79 1 0 2079-11-6 dow=0 8:49:37.0
+to yy-80 1 0 1980-11-6 dow=0 8:49:37.0
+to asctime 1 0 1994-11-6 dow=0 8:49:37.0
+to no-dow 0 87 2000-11-1994 dow=6 8:49:37.0
+to lower 1 0 1994-11-6 dow=0 8:49:37.0
+to wrong-dow 1 0 1994-11-6 dow=1 8:49:37.0
+to no-gmt 1 0 1994-11-6 dow=0 8:49:37.0
+to utc 1 0 1994-11-6 dow=0 8:49:37.0
+to plus-zone 1 0 1994-11-6 dow=0 8:49:37.0
+to two-digit-70 1 0 2070-1-1 dow=4 0:0:0.0
+to two-digit-69 1 0 2069-1-1 dow=3 0:0:0.0
+to two-digit-50 1 0 2050-1-1 dow=6 0:0:0.0
+to two-digit-49 1 0 2049-1-1 dow=5 0:0:0.0
+to no-seconds 0 87 1994-11-6 dow=0 8:49:65533.0
+to no-time 1 0 1994-11-6 dow=0 0:0:0.0
+to only-date 0 87 2000-11-1994 dow=6 12:10:5.0
+to month-only 1 0 2026-11-28 dow=6 12:10:5.854
+to garbage 0 87 30583-30583-30583 dow=30583 30583:30583:30583.30583
+to empty 1 0 2026-11-28 dow=6 12:10:5.854
+to digits 1 0 2026-11-28 dow=6 12:10:5.854
+to day-32 0 87 1994-11-32 dow=0 8:49:37.0
+to feb-30 1 0 1994-2-30 dow=0 8:49:37.0
+to hour-25 0 87 1994-11-6 dow=0 25:49:37.0
+to leading-space 1 0 1994-11-6 dow=0 8:49:37.0
+to dashes 0 87 2000-11-1994 dow=6 8:49:37.0
+to month-first 0 87 2008-1994-6 dow=11 49:37:65533.0
+to year-1600 1 0 1600-11-6 dow=0 8:49:37.0
+to year-9999 1 0 9999-11-6 dow=0 8:49:37.0
+to year-30828 1 0 30828-11-6 dow=0 8:49:37.0
+to ms-fraction 1 0 1994-11-6 dow=0 8:49:37.0
+to numeric-month 0 87 2008-6-11 dow=1994 49:37:0.0
+to pm 0 87 30583-30583-30583 dow=30583 30583:30583:30583.30583
+to null-text 0 87
+to null-time 0 87
+ws-close-status-null 12172 status=0x7777 consumed=0x7777
+ws-close-status-session 12018 status=0x7777 consumed=0x7777
+ws-close-status-request 12018 status=0x7777 consumed=0x7777
+ws-close-status-request-long-reason 12018
+ws-close-status-request-null-status 12018
+ws-close-status-request-null-consumed 12018
+ws-close-status-request-null-reason 12018
+ws-close-status-null-after-open 6
+ws-close-status-session-long-reason 12018
+dll-can-unload-now 0x1
+dll-get-class-object-random 0x80040111 object=set

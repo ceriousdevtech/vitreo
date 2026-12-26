@@ -1,5 +1,5 @@
 /// @file test_gdi_vimage_kernels.cpp
-/// @brief WS7: the vImage eligibility predicate and kernels, each proved
+/// @brief the vImage eligibility predicate and kernels, each proved
 /// byte-exact against the software path (bitmap_codec / alpha_blend_checked).
 
 #include <gtest/gtest.h>
@@ -358,7 +358,7 @@ TEST(KillSwitch, ScopedForceNests) {
 }
 
 // =============================================================================
-// Task 2: row codecs against bitmap_codec
+// Row codecs against bitmap_codec
 // =============================================================================
 
 namespace {
@@ -564,7 +564,7 @@ TEST(Kernels, CountersAdvance) {
 }
 
 // =============================================================================
-// Task 3: copy and AlphaBlend kernels, exhaustive proofs
+// Copy and AlphaBlend kernels, exhaustive proofs
 // =============================================================================
 
 namespace {

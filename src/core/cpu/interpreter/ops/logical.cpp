@@ -12,11 +12,13 @@
 namespace vitreo::cpu::ops {
 
 ExecResult exec_and(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const SavedFlagState saved_flags(ctx.cpu);
     // See exec_add: retire JIT lazy FlagOp before eager rflags writes.
     ctx.cpu.set_flag_op(CpuState::FlagOp::None);
 
     auto src = read_operand(ctx, instr, 1);
     if (!src) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -42,6 +44,7 @@ ExecResult exec_and(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
 
     auto dst = read_operand(ctx, instr, 0);
     if (!dst) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -75,6 +78,7 @@ ExecResult exec_and(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
     
     auto r = write_operand(ctx, instr, 0, result);
     if (!r) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -82,10 +86,12 @@ ExecResult exec_and(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
 }
 
 ExecResult exec_or(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const SavedFlagState saved_flags(ctx.cpu);
     ctx.cpu.set_flag_op(CpuState::FlagOp::None);
 
     auto src = read_operand(ctx, instr, 1);
     if (!src) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -97,6 +103,7 @@ ExecResult exec_or(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
         // and SF/ZF/PF from the result. Every byte address is aligned.
         auto address = calc_effective_address(ctx, instr.operands[0].mem);
         if (!address) {
+            saved_flags.restore(ctx.cpu);
             ctx.exception = CpuException::GeneralProtection;
             return ExecResult::Exception;
         }
@@ -113,6 +120,8 @@ ExecResult exec_or(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
             auto previous = ctx.mem.read_u8(address.value());
             if (!previous || ctx.mem.write_u8(address.value(),
                     static_cast<u8>(previous.value() | source)).is_err()) {
+                saved_flags.restore(ctx.cpu);
+                record_write_access_violation(ctx, address.value(), sizeof(u8));
                 ctx.exception = CpuException::PageFault;
                 return ExecResult::Exception;
             }
@@ -141,6 +150,7 @@ ExecResult exec_or(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
 
     auto dst = read_operand(ctx, instr, 0);
     if (!dst) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -174,6 +184,7 @@ ExecResult exec_or(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
     
     auto r = write_operand(ctx, instr, 0, result);
     if (!r) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -208,7 +219,7 @@ ExecResult exec_not(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
     
     u64 result = ~dst.value();
     
-    // NOT does NOT update any flags - mask result to size
+    // NOT does not update any flags - mask result to size
     switch (size) {
         case 1:
             result = static_cast<u8>(result);

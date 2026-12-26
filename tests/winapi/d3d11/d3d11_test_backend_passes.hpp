@@ -7,18 +7,17 @@
 
 namespace vitreo::winapi::d3d11_test {
 
-class TestBackendPipeline final : public graphics::BackendPipeline {
+class TestBackendPipeline final : public ::vitreo::graphics::BackendPipeline {
 public:
-    explicit TestBackendPipeline(graphics::BackendPipelineDesc desc)
+    explicit TestBackendPipeline(::vitreo::graphics::BackendPipelineDesc desc)
         : m_desc(std::move(desc)) {}
     bool valid() const noexcept override { return true; }
-    const graphics::BackendPipelineDesc& desc() const { return m_desc; }
+    const ::vitreo::graphics::BackendPipelineDesc& desc() const { return m_desc; }
 private:
-    graphics::BackendPipelineDesc m_desc;
+    ::vitreo::graphics::BackendPipelineDesc m_desc;
 };
 
-// ---- WS5 begin ----
-class TestMeshPipeline final : public graphics::BackendPipeline {
+class TestMeshPipeline final : public ::vitreo::graphics::BackendPipeline {
 public:
     explicit TestMeshPipeline(bool valid) : m_valid(valid) {}
     bool valid() const noexcept override { return m_valid; }
@@ -26,10 +25,9 @@ public:
 private:
     bool m_valid;
 };
-// ---- WS5 end ----
 
 class TestBackendComputePipeline final
-    : public graphics::BackendComputePipeline {
+    : public ::vitreo::graphics::BackendComputePipeline {
 public:
     explicit TestBackendComputePipeline(std::string entry = {})
         : entry(std::move(entry)) {}
@@ -37,7 +35,7 @@ public:
     std::string entry;
 };
 
-class TestBackendRenderPass final : public graphics::BackendRenderPass {
+class TestBackendRenderPass final : public ::vitreo::graphics::BackendRenderPass {
 public:
     explicit TestBackendRenderPass(BackendState& state) : m_state(state) {}
     /// The draw's render pipeline, or null for none or a mesh pipeline: a
@@ -45,37 +43,37 @@ public:
     /// no BackendPipelineDesc, exactly as the Metal backend's mesh pipeline
     /// is a different class from its render pipeline.
     static const TestBackendPipeline* render_pipeline_of(
-        const graphics::BackendDrawCall& call) {
+        const ::vitreo::graphics::BackendDrawCall& call) {
         if (call.pipeline == nullptr || call.pipeline->is_mesh()) return nullptr;
         return static_cast<const TestBackendPipeline*>(call.pipeline);
     }
     bool valid() const noexcept override { return m_open; }
-    bool draw(const graphics::BackendDrawCall& call) override {
+    bool draw(const ::vitreo::graphics::BackendDrawCall& call) override {
         // R3c: every native state a draw names was built from exactly the
         // desc it is paired with.
-        const graphics::BackendNativeStates no_states{};
-        const graphics::BackendNativeStates& states =
+        const ::vitreo::graphics::BackendNativeStates no_states{};
+        const ::vitreo::graphics::BackendNativeStates& states =
             call.native_states != nullptr ? *call.native_states : no_states;
         if (states.depth_stencil != nullptr) {
             ++m_state.draws_naming_depth_stencil_state;
-            if (!graphics::same_depth_stencil_desc(
+            if (!::vitreo::graphics::same_depth_stencil_desc(
                     states.depth_stencil->desc(),
-                    graphics::depth_stencil_desc_of(call))) {
+                    ::vitreo::graphics::depth_stencil_desc_of(call))) {
                 ++m_state.native_state_mismatches;
             }
         }
         m_state.last_depth_stencil_state = states.depth_stencil;
         bool names_sampler = false;
-        for (u32 i = 0; i < graphics::BACKEND_MAX_TEXTURE_SLOTS; ++i) {
+        for (u32 i = 0; i < ::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS; ++i) {
             if (states.samplers[i] != nullptr) {
                 names_sampler = true;
-                if (!graphics::same_sampler_desc(states.samplers[i]->desc(),
+                if (!::vitreo::graphics::same_sampler_desc(states.samplers[i]->desc(),
                                                  call.samplers[i])) {
                     ++m_state.native_state_mismatches;
                 }
             }
             if (states.vertex_samplers[i] != nullptr &&
-                !graphics::same_sampler_desc(states.vertex_samplers[i]->desc(),
+                !::vitreo::graphics::same_sampler_desc(states.vertex_samplers[i]->desc(),
                                              call.vertex_samplers[i])) {
                 ++m_state.native_state_mismatches;
             }
@@ -104,7 +102,6 @@ public:
         m_state.last_draw_patch_count = call.patch_count;
         m_state.last_draw_patch_control_points = call.patch_control_points;
         m_state.last_draw_tess_factors = call.tessellation_factors;
-        // ---- WS5 begin ----
         if (call.mesh_active()) {
             ++m_state.mesh_draws;
             m_state.last_mesh_groups = call.mesh->mesh_groups;
@@ -113,7 +110,6 @@ public:
         if (call.vertex_capture_buffer != nullptr) {
             m_state.last_capture_in_pass = m_state.last_pass_color0_desc.width > 1;
         }
-        // ---- WS5 end ----
         if (call.vertex_capture_buffer != nullptr) {
             ++m_state.capture_draws;
             m_state.last_capture_buffer = call.vertex_capture_buffer;
@@ -162,7 +158,7 @@ public:
                 static_cast<const TestBackendBuffer*>(call.index_buffer)
                     ->contents();
         }
-        for (unsigned slot = 0; slot < graphics::BACKEND_MAX_VERTEX_BUFFERS;
+        for (unsigned slot = 0; slot < ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS;
              ++slot) {
             m_state.last_draw_vertex_stream_bytes[slot].clear();
             m_state.last_draw_vertex_stream_widths[slot] =
@@ -201,7 +197,7 @@ public:
         m_state.last_draw_depth_test_enabled = call.depth_test_enabled;
         m_state.last_draw_depth_compare = call.depth_compare;
         for (unsigned slot = 0;
-             slot < graphics::BACKEND_MAX_TEXTURE_SLOTS; ++slot) {
+             slot < ::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS; ++slot) {
             m_state.last_draw_uav_texture_bound[slot] =
                 call.fragment_uav_textures[slot] != nullptr ||
                 call.fragment_uav_textures_3d[slot] != nullptr;
@@ -234,13 +230,13 @@ private:
     bool m_open{true};
 };
 
-class TestBackendSwapChain final : public graphics::BackendSwapChain {
+class TestBackendSwapChain final : public ::vitreo::graphics::BackendSwapChain {
 public:
-    TestBackendSwapChain(graphics::BackendSwapChainDesc desc,
+    TestBackendSwapChain(::vitreo::graphics::BackendSwapChainDesc desc,
                          BackendState& state)
         : m_desc(desc), m_state(state) {}
     bool valid() const noexcept override { return true; }
-    const graphics::BackendSwapChainDesc& desc() const noexcept override {
+    const ::vitreo::graphics::BackendSwapChainDesc& desc() const noexcept override {
         return m_desc;
     }
     bool clear_back_buffer(
@@ -260,11 +256,11 @@ public:
     bool present_would_block() const override {
         return m_state.present_would_block;
     }
-    bool set_color_space(graphics::BackendColorSpace space) override {
+    bool set_color_space(::vitreo::graphics::BackendColorSpace space) override {
         m_state.last_color_space = space;
         return true;
     }
-    bool readback_texture_rgba(graphics::BackendTexture2D* source,
+    bool readback_texture_rgba(::vitreo::graphics::BackendTexture2D* source,
                                std::vector<u8>& rgba) override {
         if (source == nullptr || !source->valid() ||
             m_state.readback_rgba.empty()) {
@@ -276,21 +272,21 @@ public:
         return true;
     }
     bool configure_composition_layer(
-        const graphics::BackendCompositionLayerDesc& desc) override {
+        const ::vitreo::graphics::BackendCompositionLayerDesc& desc) override {
         m_state.composition_layers.push_back(desc);
         return true;
     }
-    std::unique_ptr<graphics::BackendRenderPass> begin_render_pass(
+    std::unique_ptr<::vitreo::graphics::BackendRenderPass> begin_render_pass(
         bool, bool, float,
-        const std::array<graphics::BackendTexture2D*,
-                         graphics::BACKEND_MAX_RENDER_TARGETS>&) override {
+        const std::array<::vitreo::graphics::BackendTexture2D*,
+                         ::vitreo::graphics::BACKEND_MAX_RENDER_TARGETS>&) override {
         return std::make_unique<TestBackendRenderPass>(m_state);
     }
     bool resize(unsigned width, unsigned height,
-                graphics::PixelFormat format,
+                ::vitreo::graphics::PixelFormat format,
                 unsigned buffer_count) override {
         if (width == 0 || height == 0 || buffer_count == 0 ||
-            format == graphics::PixelFormat::Unknown) {
+            format == ::vitreo::graphics::PixelFormat::Unknown) {
             return false;
         }
         m_desc.width = width;
@@ -301,7 +297,7 @@ public:
         return true;
     }
 private:
-    graphics::BackendSwapChainDesc m_desc;
+    ::vitreo::graphics::BackendSwapChainDesc m_desc;
     BackendState& m_state;
 };
 

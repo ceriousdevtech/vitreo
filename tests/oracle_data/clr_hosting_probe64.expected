@@ -1,0 +1,45 @@
+== x64
+CLRCreateInstance(bad iid) hr=0x80004002
+CLRCreateInstance(bad clsid) hr=0x80004002 out_null=1
+CLRCreateInstance hr=0x00000000
+MetaHost QI(IUnknown) hr=0x00000000
+MetaHost QI(bogus) hr=0x80004002 out_null=1
+GetRuntime(v9.9.99999) hr=0x80131700 out_null=1
+GetRuntime(NULL) hr=0x80004003
+GetRuntime(v4.0.30319) hr=0x00000000
+GetVersionFromFile hr=0x00000000 ver=v4.0.30319 n=11
+GetVersionFromFile(cch2) hr=0x8007007a n=11
+GetVersionFromFile(missing) hr=0x80070002
+GetVersionFromFile(native) hr=0x8007000b
+GetVersionString hr=0x00000000 ver=v4.0.30319 n=11
+GetVersionString(cch3) hr=0x8007007a n=11
+GetVersionString(NULL) hr=0x8007007a n=11
+GetRuntimeDirectory hr=0x00000000 n=49 dir=%windir%\Microsoft.NET\Framework64\v4.0.30319\
+GetRuntimeDirectory(cch3) hr=0x8007007a n_matches=0
+IsLoaded(before) hr=0x00000000 loaded=0
+IsLoadable hr=0x00000000 loadable=1
+GetDefaultStartupFlags hr=0x00000000 flags=0x1 n=1
+IsStarted(before) hr=0x00000000 started=0 flags=0x0
+GetInterface(bad clsid) hr=0x80040154 out_null=0
+GetInterface(CLRRuntimeHost) hr=0x00000000
+Execute(before Start) hr=0x00000000 ret=0x39
+Start hr=0x00000001
+Start(again) hr=0x00000001
+IsLoaded(after) hr=0x00000000 loaded=1
+IsStarted(after) hr=0x00000000 started=1 flags=0x1
+GetCurrentAppDomainId hr=0x00000000 id=1
+Execute(run) hr=0x00000000 ret=0x39
+Execute(run-empty) hr=0x00000000 ret=0x7
+Execute(runtime) hr=0x00000000 ret=0x190
+Execute(throw) hr=0x80131509 ret=0xdead
+Execute(missing-type) hr=0x80131522 ret=0xdead
+Execute(missing-method) hr=0x80131513 ret=0xdead
+Execute(missing-file) hr=0x80070002 ret=0xdead
+EnumerateLoadedRuntimes hr=0x00000000
+  loaded: v4.0.30319
+Stop hr=0x00000001
+Start(after Stop) hr=0x00000001
+Execute(after Stop) hr=0x00000000 ret=0x39
+GetCORVersion(cch2) hr=0x8007007a n=11
+GetCORVersion hr=0x00000000 ver=v2.0.50727 n=11
+GetCORSystemDirectory hr=0x00000000 n=49 dir=%windir%\Microsoft.NET\Framework64\v2.0.50727\

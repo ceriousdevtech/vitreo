@@ -21,6 +21,7 @@
 #include "windowing/cocoa/cocoa_control_delegates.h"
 #include "windowing/cocoa/cocoa_bridge.hpp"
 #include "windowing/messages/input_latency.hpp"
+#include "windowing/windowing_switches.hpp"
 #include "ipc/hwnd_registry.hpp"
 #include "windowing/cocoa/window_presentation.hpp"
 #include "windowing/cocoa/app_icon_presentation.hpp"
@@ -51,7 +52,7 @@
 // can draw its own. AppKit still sends cursorUpdate:/resetCursorRects to
 // every view under the mouse. [super cursorUpdate:] installs the macOS
 // arrow. A 1×1 transparent NSCursor is rejected and also becomes the arrow
-// — that is the arrow that appears on the first click while the guest
+// -- that is the arrow that appears on the first click while the guest
 // hides the pointer. When hidden, do
 // not replace the shape and do not call super.
 static vitreo::windowing::CocoaBridge* vtr_bridge_from_view(NSView* view) {
@@ -194,7 +195,7 @@ void CocoaBridge::set_cursor_visible(bool visible) {
         // two APIs leaves the hide count permanently off.
         //
         // disableCursorRects is the wrong tool here: AppKit then ignores our
-        // invisible cursor rects and restores the default macOS arrow — that
+        // invisible cursor rects and restores the default macOS arrow -- that
         // is the arrow the guest kept showing after SetCursor(NULL).
         auto apply_shape = ^{
             if (m_custom_ns_cursor) {
@@ -246,7 +247,7 @@ static NSCursor* vtr_cursor_from_rgba(vitreo::u32 width, vitreo::u32 height,
                     bitsPerPixel:32];
     if (!rep || ![rep bitmapData]) return nil;
     std::memcpy([rep bitmapData], pixels, byte_count);
-    if (const char* directory = std::getenv("VITREO_DUMP_CURSOR_DIR")) {
+    if (const char* directory = switches::windowing::dump_cursor_dir.read_now()) {
         static unsigned sequence = 0;
         if (sequence < 64) {
             unsigned opaque = 0, transparent = 0;
@@ -396,7 +397,7 @@ bool CocoaBridge::set_custom_cursor_rgba(u32 width, u32 height,
         return false;
     }
 
-    // Copy before hopping to the main thread — the caller may free @p rgba.
+    // Copy before hopping to the main thread -- the caller may free @p rgba.
     std::vector<u8> pixels(rgba, rgba + expected);
     __block bool ok = false;
     vtr_run_on_main_sync(^{
@@ -434,6 +435,18 @@ void CocoaBridge::set_system_cursor(u32 idc) {
                 break;
             case 32515: // IDC_CROSS
                 cursor = [NSCursor crosshairCursor];
+                break;
+            case 32642: // IDC_SIZENWSE
+            case 32643: // IDC_SIZENESW
+                // AppKit's diagonal window-resize shapes are public from
+                // macOS 15; before that only the private ones exist.
+                if (@available(macOS 15.0, *)) {
+                    cursor = [NSCursor
+                        frameResizeCursorFromPosition:idc == 32642
+                            ? NSCursorFrameResizePositionTopLeft
+                            : NSCursorFrameResizePositionTopRight
+                                         inDirections:NSCursorFrameResizeDirectionsAll];
+                }
                 break;
             case 32644: // IDC_SIZEWE
                 cursor = [NSCursor resizeLeftRightCursor];

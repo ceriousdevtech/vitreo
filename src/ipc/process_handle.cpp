@@ -2,9 +2,13 @@
 /// @file process_handle.cpp
 
 #include "ipc/process_handle.hpp"
+#include "vitreo/filetime.hpp"
 #include "ipc/hwnd_registry.hpp"
+#include "ipc/input_idle.hpp"
 #include "ipc/process_registry.hpp"
 #include "ipc/ipc_gate.hpp"
+#include "ipc/ipc_switches.hpp"
+#include "core/base/diag_switches.hpp"
 #include "core/sync/ntsync.hpp"
 
 #include <cerrno>
@@ -31,16 +35,6 @@ namespace vitreo::ipc {
 
 namespace {
 
-[[nodiscard]] u64 windows_filetime_now_100ns() {
-    constexpr u64 kWindowsEpochOffset100ns = 116444736000000000ULL;
-    return static_cast<u64>(
-               std::chrono::duration_cast<std::chrono::microseconds>(
-                   std::chrono::system_clock::now().time_since_epoch())
-                   .count()) *
-               10ULL +
-           kWindowsEpochOffset100ns;
-}
-
 void cache_process_times_from_rusage(ProcessObject* obj) {
     if (obj == nullptr || obj->pid <= 0) return;
     rusage_info_v2 ri{};
@@ -52,7 +46,6 @@ void cache_process_times_from_rusage(ProcessObject* obj) {
                                std::memory_order_relaxed);
     obj->user_filetime.store(ri.ri_user_time / 100ULL,
                              std::memory_order_relaxed);
-    constexpr u64 kWindowsEpochOffset100ns = 116444736000000000ULL;
     static mach_timebase_info_data_t timebase = [] {
         mach_timebase_info_data_t tb{};
         mach_timebase_info(&tb);
@@ -62,7 +55,7 @@ void cache_process_times_from_rusage(ProcessObject* obj) {
         }
         return tb;
     }();
-    const u64 now_100ns = windows_filetime_now_100ns();
+    const u64 now_100ns = filetime_now_system_clock();
     const u64 now_abs = mach_absolute_time();
     u64 creation = now_100ns;
     if (ri.ri_proc_start_abstime != 0 && now_abs > ri.ri_proc_start_abstime) {
@@ -74,7 +67,6 @@ void cache_process_times_from_rusage(ProcessObject* obj) {
     }
     obj->creation_filetime.store(creation, std::memory_order_relaxed);
     obj->times_cached.store(true, std::memory_order_release);
-    (void)kWindowsEpochOffset100ns;
 }
 
 } // namespace
@@ -113,6 +105,23 @@ void publish_windows_exit_code(int write_fd, u32 exit_code) noexcept {
         break;
     }
     (void)::close(write_fd);
+}
+
+namespace {
+std::atomic<int> worker_exit_channel{-1};
+}
+
+void set_worker_exit_channel(int write_fd) noexcept {
+    worker_exit_channel.store(write_fd, std::memory_order_release);
+}
+
+void publish_worker_exit_code(u32 exit_code) noexcept {
+    publish_windows_exit_code(worker_exit_channel.exchange(-1, std::memory_order_acq_rel), exit_code);
+}
+
+[[noreturn]] void terminate_worker(u32 exit_code) noexcept {
+    publish_worker_exit_code(exit_code);
+    ::_exit(static_cast<int>(exit_code & 0xffu));
 }
 
 namespace {
@@ -208,7 +217,7 @@ private:
                NOTE_EXIT | NOTE_EXITSTATUS, 0, raw);
         int rc = ::kevent(m_kq, &ev, 1, nullptr, 0, nullptr);
         if (rc < 0) {
-            // pid already gone (ESRCH) or registration failed — treat as exited.
+            // pid already gone (ESRCH) or registration failed -- treat as exited.
             mark_exited(raw, 0);
             exited_now = true;
             return raw;
@@ -293,7 +302,7 @@ private:
         // Snapshot times while the pid may still be a zombie (Learn keeps
         // process-object times valid until the last handle closes).
         cache_process_times_from_rusage(obj);
-        obj->exit_filetime.store(windows_filetime_now_100ns(),
+        obj->exit_filetime.store(filetime_now_system_clock(),
                                  std::memory_order_release);
 
         // Claim the exit once, but publish `exited` only after exit_code is
@@ -317,6 +326,7 @@ private:
                     : code;
             obj->exit_code.store(observable_code, std::memory_order_release);
             obj->exited.store(true, std::memory_order_release);
+            notify_input_idle_exit(*obj);
             // Defer signaling the process wait object briefly so the parent's
             // completion-port path can observe pipe EOF and the child's
             // initialization-failure notice before the wait callback runs.
@@ -329,14 +339,12 @@ private:
             const pid_t pid = obj->pid;
             std::thread([exit_event, pid, observable_code]() {
                 unsigned delay_ms = 100;
-                if (const char* env =
-                        std::getenv("VITREO_PROCESS_EXIT_SIGNAL_DELAY_MS")) {
-                    char* end = nullptr;
-                    const unsigned long parsed =
-                        std::strtoul(env, &end, 10);
-                    if (end != env && parsed <= 500ul) {
-                        delay_ms = static_cast<unsigned>(parsed);
-                    }
+                // Absent, empty or digitless leaves the default; so does a
+                // value above 500.
+                if (const switches::IntegerReading parsed =
+                        switches::ipc::process_exit_signal_delay_ms.read_now();
+                    parsed.is_set && parsed.value <= 500u) {
+                    delay_ms = static_cast<unsigned>(parsed.value);
                 }
                 if (delay_ms > 0) {
                     std::this_thread::sleep_for(
@@ -353,8 +361,8 @@ private:
             // the parent's side of the cross-process handshake can be
             // inspected. Child dumps alone cannot show whether the parent
             // receiver ever ran.
-            if (std::getenv("VITREO_DUMP_ON_EXIT") != nullptr ||
-                std::getenv("VITREO_DUMP_ON_CHILD_EXIT") != nullptr) {
+            if (switches::diag::dump_on_exit.read_now() ||
+                switches::ipc::dump_on_child_exit.read_now()) {
                 char reason[96];
                 std::snprintf(
                     reason, sizeof(reason),
@@ -414,7 +422,7 @@ u32 windows_process_id(const ProcessObject& process) {
 ProcessObject* create_completed_process(u32 exit_code) {
     // These have no pid, so the Reaper's pid-keyed map cannot own them. They
     // are few and live as long as the process, so a simple owning list is
-    // enough — the pointer must outlive every handle referring to it.
+    // enough -- the pointer must outlive every handle referring to it.
     static std::mutex owner_mutex;
     static std::vector<std::unique_ptr<ProcessObject>> owned;
 
@@ -424,7 +432,7 @@ ProcessObject* create_completed_process(u32 exit_code) {
         ntsync::global().create_event(/*manual_reset=*/true, /*initial_state=*/true);
     obj->exit_code.store(exit_code, std::memory_order_release);
     obj->exited.store(true, std::memory_order_release);
-    const u64 now = windows_filetime_now_100ns();
+    const u64 now = filetime_now_system_clock();
     obj->creation_filetime.store(now, std::memory_order_relaxed);
     obj->exit_filetime.store(now, std::memory_order_relaxed);
     obj->times_cached.store(true, std::memory_order_release);

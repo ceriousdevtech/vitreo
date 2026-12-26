@@ -28,7 +28,7 @@ constexpr usize kMinFileBackedImage = usize{1} << 20;
 /// Windows maps each section to align_up(max(VirtualSize, SizeOfRawData),
 /// SectionAlignment) when VirtualSize is non-zero; a zero VirtualSize falls
 /// back to SizeOfRawData. Packers (Petite, UPX, …) often set SizeOfRawData >
-/// VirtualSize for the stub section — truncating the copy leaves zeros that
+/// VirtualSize for the stub section -- truncating the copy leaves zeros that
 /// make their CRC fail with "Corrupt Data!".
 [[nodiscard]] u32 section_map_size(const ParsedSection& section,
                                    u32 section_alignment) noexcept {
@@ -181,7 +181,7 @@ Result<MappedImage, MapError> SectionMapper::map(
 
     // Windows maps a PE as one contiguous SizeOfImage MEM_IMAGE reservation.
     // Mapping headers and each section as separate GuestMemory regions breaks
-    // dword/byte accesses that straddle section VAs — a common pattern in
+    // dword/byte accesses that straddle section VAs -- a common pattern in
     // packer stubs (Petite, UPX, …) during in-place expand/decompress.
     if (pe.size_of_image == 0) {
         return Result<MappedImage, MapError>::err(MapError::InvalidPe);
@@ -218,7 +218,7 @@ Result<MappedImage, MapError> SectionMapper::map(
             section_map_size(section, pe.section_alignment);
         if (section.virtual_address + aligned_size > image_aligned &&
             section.virtual_address < image_aligned) {
-            // Clamp to SizeOfImage — Windows does not map past the image.
+            // Clamp to SizeOfImage -- Windows does not map past the image.
             mapped.size = image_aligned - section.virtual_address;
         } else {
             mapped.size = aligned_size;
@@ -325,7 +325,7 @@ Result<MappedImage, MapError> SectionMapper::map(
 // ============================================================================
 
 Result<void, MapError> SectionMapper::unmap(const MappedImage& image) noexcept {
-    // One contiguous image mapping — unmap once at the image base.
+    // One contiguous image mapping -- unmap once at the image base.
     if (image.image_size != 0) {
         (void)m_memory.unmap_region(image.base_address, image.image_size);
     }

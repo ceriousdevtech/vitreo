@@ -266,11 +266,12 @@ TEST(PathCchCanonicalizeEx, LongPathFlagRaisesTheLimit) {
                                     pathcch::kNone),
               pathcch::kFilenameTooLong);
 
-    // With the flag, and a buffer larger than MAX_PATH, it succeeds.
+    // With the flag, and a buffer larger than MAX_PATH, it succeeds in the
+    // extended-length form (measured: path_alloc_probe "canon 303 chars long").
     EXPECT_EQ(pathcch::canonicalize(out, pathcch::kPathCchMaxCch, &in,
                                     pathcch::kAllowLongPaths),
               pathcch::kSOk);
-    EXPECT_EQ(out.size(), in.size());
+    EXPECT_EQ(narrow(out), "\\\\?\\" + narrow(in));
 
     // Learn: "cchPathOut must be greater than MAX_PATH. If it is not, this
     // flag is ignored."
@@ -794,4 +795,65 @@ TEST(PathCchStripPrefix, ArgumentValidation) {
     EXPECT_EQ(pathcch::strip_prefix(path, pathcch::kPathCchMaxCch + 1),
               pathcch::kEInvalidArg);
     EXPECT_EQ(narrow(path), "\\\\?\\C:\\dir");
+}
+
+// PathAllocCanonicalize / PathAllocCombine: every row of
+// tests/oracle_data/path_alloc_probe64.expected (x86 identical): HRESULT,
+// text, and the LocalSize the buffer has (bytes / 2 characters).
+TEST(PathAlloc, CanonicalizeMatchesWindows) {
+    struct Row { const char16_t* in; u32 flags; u32 hr; const char* text; usize cch; };
+    const Row rows[] = {
+        {u"C:\\a\\.\\b\\..\\c", 0, 0, "C:\\a\\c", 14},
+        {u"", 0, 0, "\\", 2},
+        {u"C:\\", 0, 0, "C:\\", 4},
+        {u"C:\\..\\..", 0, 0, "C:\\", 9},
+        {u"C:\\a", 0x80, 0, "C:\\a", 5},
+        {u"C:\\a", 0x20, 0, "C:\\a\\", 6},
+        {u"C:\\a", 0x11, 0x80070057u, "", 0},
+        {u"\\\\server\\share\\x\\..\\y", 0, 0, "\\\\server\\share\\y", 22},
+        {u"a\\b\\..", 0, 0, "a", 7},
+    };
+    for (const Row& row : rows) {
+        SCOPED_TRACE(narrow(row.in));
+        const auto r = pathcch::alloc_canonicalize(PathString(row.in), row.flags);
+        EXPECT_EQ(r.hr, row.hr);
+        if (row.hr != 0) continue;
+        EXPECT_EQ(narrow(r.text), row.text);
+        EXPECT_EQ(r.buffer_cch, row.cch);
+    }
+    // 303 characters: too long without PATHCCH_ALLOW_LONG_PATHS; with it the
+    // \\?\ form, 307 characters in a 310-character buffer.
+    PathString big = u"C:\\" + PathString(300, u'a');
+    EXPECT_EQ(pathcch::alloc_canonicalize(big, 0).hr, 0x800700CEu);
+    const auto long_ok = pathcch::alloc_canonicalize(big, 0x1);
+    EXPECT_EQ(long_ok.hr, 0u);
+    EXPECT_EQ(narrow(long_ok.text), "\\\\?\\" + narrow(big));
+    EXPECT_EQ(long_ok.buffer_cch, 310u);
+    PathString huge = u"C:\\" + PathString(32800, u'a');
+    EXPECT_EQ(pathcch::alloc_canonicalize(huge, 0x1).hr, 0x800700CEu);
+}
+
+TEST(PathAlloc, CombineMatchesWindows) {
+    struct Row { const char16_t* a; const char16_t* b; u32 flags; u32 hr; const char* text; usize cch; };
+    const Row rows[] = {
+        {u"C:\\a", u"b\\c", 0, 0, "C:\\a\\b\\c", 9},
+        {u"C:\\a", u"D:\\x", 0, 0, "D:\\x", 10},
+        {u"C:\\a\\b", u"\\x", 0, 0, "C:\\x", 10},
+        {nullptr, u"C:\\x", 0, 0, "C:\\x", 5},
+        {u"C:\\a", nullptr, 0, 0, "C:\\a", 5},
+        {nullptr, nullptr, 0, 0x80070057u, "", 0},
+        {u"", u"", 0, 0, "\\", 2},
+        {u"C:\\a\\b", u"..\\..\\..\\c", 0, 0, "C:\\c", 18},
+        {u"C:\\a", u"b", 0x80, 0, "C:\\a\\b", 7},
+    };
+    for (const Row& row : rows) {
+        SCOPED_TRACE(std::string(row.a ? narrow(row.a) : "NULL") + " + " + (row.b ? narrow(row.b) : "NULL"));
+        PathString a = row.a ? PathString(row.a) : PathString();
+        PathString b = row.b ? PathString(row.b) : PathString();
+        const auto r = pathcch::alloc_combine(row.a ? &a : nullptr, row.b ? &b : nullptr, row.flags);
+        EXPECT_EQ(r.hr, row.hr);
+        if (row.hr != 0) continue;
+        EXPECT_EQ(narrow(r.text), row.text);
+        EXPECT_EQ(r.buffer_cch, row.cch);
+    }
 }

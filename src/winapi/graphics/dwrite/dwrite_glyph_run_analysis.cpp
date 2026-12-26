@@ -5,7 +5,7 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/graphics/dwrite/font_backend.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -25,7 +25,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dwrite {
 void DWriteManager::impl_CreateGlyphRunAnalysis(Marshaler& m) {
     create_glyph_run_analysis(m, /*factory2_form=*/false);
 }
@@ -36,8 +36,8 @@ void DWriteManager::impl_CreateGlyphRunAnalysis2(Marshaler& m) {
 
 // IDWriteFactory::CreateGlyphRunAnalysis and its IDWriteFactory2 overload
 // build the same object from the same glyph run; only the argument list
-// differs. Learn (dwrite_2.h): the version 2 form drops pixelsPerDip — the
-// caller folds that scale into emSize and the transform — and inserts
+// differs. Learn (dwrite_2.h): the version 2 form drops pixelsPerDip -- the
+// caller folds that scale into emSize and the transform -- and inserts
 // gridFitMode and antialiasMode between measuringMode and the baseline
 // origin. Skia calls the version 2 form whenever it can reach IDWriteFactory2,
 // so leaving that slot unimplemented pushes every text run down the outline
@@ -193,7 +193,10 @@ void DWriteManager::create_glyph_run_analysis(Marshaler& m,
     }
 
     const bool antialias = rendering_mode != 1;
-    auto raster = dwrite::rasterize_glyph_run(params, antialias);
+    constexpr u32 ANTIALIAS_MODE_GRAYSCALE_EARLY = 1;
+    auto raster = antialias && antialias_mode != ANTIALIAS_MODE_GRAYSCALE_EARLY
+                      ? dwrite::rasterize_glyph_run_cleartype(params)
+                      : dwrite::rasterize_glyph_run(params, antialias);
     if (!raster) {
         m.set_return(E_OUTOFMEMORY);
         return;
@@ -294,7 +297,7 @@ void DWriteManager::impl_AnalysisCreateAlphaTexture(Marshaler& m) {
     const u32 texture_type = static_cast<u32>(m.arg(1));
     const GuestAddr bounds_address = m.arg_ptr(2);
     const GuestAddr output = m.arg_ptr(3);
-    const usize buffer_size = static_cast<usize>(m.arg(4));
+    const usize buffer_size = static_cast<usize>(m.arg32(4));
     if (bounds_address == 0 || (buffer_size != 0 && output == 0)) {
         m.set_return(E_POINTER);
         return;
@@ -336,25 +339,44 @@ void DWriteManager::impl_AnalysisCreateAlphaTexture(Marshaler& m) {
         static_cast<i64>(raster.right) - raster.left;
     const i64 raster_height =
         static_cast<i64>(raster.bottom) - raster.top;
+    // The stored texture has the type's own layout: one byte per pixel for
+    // ALIASED_1x1, three (the filtered R, G, B subpixels) for CLEARTYPE_3x1.
+    // Pixels outside it are zero.
     for (i64 y = 0; y < height; ++y) {
         for (i64 x = 0; x < width; ++x) {
             const i64 source_x = bounds[0] + x - raster.left;
             const i64 source_y = bounds[1] + y - raster.top;
-            u8 alpha = 0;
-            if (source_x >= 0 && source_y >= 0 &&
-                source_x < raster_width && source_y < raster_height &&
-                !raster.alpha.empty()) {
-                alpha = raster.alpha[static_cast<usize>(
-                    source_y * raster_width + source_x)];
-            }
+            const bool inside = source_x >= 0 && source_y >= 0 && source_x < raster_width &&
+                                source_y < raster_height && !raster.alpha.empty();
             const usize destination =
                 static_cast<usize>(y * width + x) * channels;
             for (usize channel = 0; channel < channels; ++channel) {
+                const u8 alpha = inside ? raster.alpha[static_cast<usize>(
+                                              (source_y * raster_width + source_x) * static_cast<i64>(channels)) +
+                                          channel]
+                                        : u8{0};
                 if (m.write_u8(output + destination + channel, alpha).is_err()) {
                     m.set_return(E_POINTER);
                     return;
                 }
             }
+        }
+    }
+    // VITREO_DWRITE_DIAG: the first textures as text, one character per
+    // pixel (first channel), so a capture shows what the guest received.
+    static std::atomic<u32> texture_diag_count{0};
+    if (dwrite_diag_enabled() &&
+        texture_diag_count.fetch_add(1, std::memory_order_relaxed) < 24) {
+        std::fprintf(stderr, "[dwrite-diag] CreateAlphaTexture type=%u bounds=(%d,%d)-(%d,%d) size=%zu\n",
+                     texture_type, bounds[0], bounds[1], bounds[2], bounds[3], buffer_size);
+        static constexpr char kRamp[] = " .:-=+*#%@";
+        for (i64 y = 0; y < height; ++y) {
+            std::string row;
+            for (i64 x = 0; x < width; ++x) {
+                const u8 v = m.read_u8(output + static_cast<usize>(y * width + x) * channels).value_or(0);
+                row.push_back(kRamp[v * 9 / 255]);
+            }
+            std::fprintf(stderr, "[dwrite-diag]   |%s|\n", row.c_str());
         }
     }
     m.set_return(S_OK);
@@ -391,4 +413,4 @@ void DWriteManager::impl_AnalysisGetAlphaBlendParams(Marshaler& m) {
     m.set_return(S_OK);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dwrite

@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file gdi32.cpp
-/// @brief GDI32 device context stubs (WIN32-063)
+/// @file flush_window_framebuffer_cocoa.cpp
+/// @brief Presentation of window framebuffers: pixels GDI drew into a window DC
+///        reach the host window.
+///
+/// Schedules and runs the presentation pass, hands a window's framebuffer
+/// to the Cocoa bridge (flush_window), clears a window's framebuffer, and
+/// stops presentation at teardown.
 
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/graphics/gdi32/gdi32_internal.hpp"
+#include "winapi/graphics/gdi32/gdi32_switches.hpp"
 #include "winapi/common/display_device_identity.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -26,12 +32,7 @@
 #include <vector>
 #include <unistd.h>
 
-/// @file flush_window_framebuffer_cocoa.cpp
-/// @brief Flush window framebuffer to Cocoa
-///
-/// Closed cut from gdi32.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 // =============================================================================
 // Flush window framebuffer to Cocoa
@@ -168,10 +169,10 @@ void GdiManager::flush_window(u64 hwnd) {
     // each flush (overwriting), plus a content summary. %p expands to the host
     // process ID and %h to the hexadecimal HWND so multi-process renderers can
     // retain one dump per surface. This answers "is the surface blank, or is it
-    // drawn but not presented?" — the question a blank window cannot otherwise
+    // drawn but not presented?" -- the question a blank window cannot otherwise
     // distinguish.
     {
-        static const char* fb_dump = std::getenv("VITREO_DUMP_WINDOW_FB");
+        const char* const fb_dump = switches::gdi32::dump_window_fb.c_str();
         if (fb_dump) {
             const SoftBitmap& b = *fb;
             usize nonwhite = 0, nonzero_alpha = 0;
@@ -202,15 +203,18 @@ void GdiManager::flush_window(u64 hwnd) {
             if (FILE* f = std::fopen(dump_path.c_str(), "wb")) {
                 std::fprintf(f, "P6\n%d %d\n255\n", b.width, b.height);
                 for (usize i = 0; i + 3 < b.pixels.size(); i += 4) {
-                    const u8 rgb[3] = {b.pixels[i + 2], b.pixels[i + 1],
-                                       b.pixels[i]};
+                    // SoftBitmap pixels are R, G, B, A (the order the
+                    // presenter uploads); writing them as BGR made the dump
+                    // show red and blue swapped (E8E8FF read as pink).
+                    const u8 rgb[3] = {b.pixels[i], b.pixels[i + 1],
+                                       b.pixels[i + 2]};
                     std::fwrite(rgb, 3, 1, f);
                 }
                 std::fclose(f);
             }
             // The alpha plane as a PGM beside it: the overlay presents child
             // framebuffers premultiplied, so an opaque-looking pixel with A=0
-            // composites away — invisible in the RGB dump.
+            // composites away -- invisible in the RGB dump.
             if (FILE* f = std::fopen((dump_path + ".alpha.pgm").c_str(), "wb")) {
                 std::fprintf(f, "P5\n%d %d\n255\n", b.width, b.height);
                 for (usize i = 0; i + 3 < b.pixels.size(); i += 4) {
@@ -243,7 +247,8 @@ void GdiManager::flush_window(u64 hwnd) {
 
     // Skin / billboard bring-up: confirm CreateDIBitmap→BitBlt left real
     // pixels without a full PPM dump.
-    if (std::getenv("VITREO_GDI_DIAG")) {
+    static const bool gdi_diag_on = std::getenv("VITREO_GDI_DIAG") != nullptr;
+    if (gdi_diag_on) {
         usize nonwhite = 0;
         const usize npx = static_cast<usize>(send_w) * static_cast<usize>(send_h);
         for (usize i = 0; i < npx; ++i) {
@@ -272,7 +277,7 @@ void GdiManager::flush_window(u64 hwnd) {
                 "[gdi] flush_window remote hwnd=0x%llx -> pid=%u %dx%d %s\n",
                 hwnd, remote->owner_host_pid, send_w, send_h,
                 ok ? "ok" : "FAIL");
-            if (std::getenv("VITREO_GDI_DIAG")) {
+            if (gdi_diag_on) {
                 std::fprintf(stderr,
                              "[gdi-diag] flush remote hwnd=0x%llx -> pid=%u "
                              "%dx%d %s\n",
@@ -291,4 +296,4 @@ void GdiManager::flush_window(u64 hwnd) {
         static_cast<windowing::HWND>(hwnd), send_pixels, send_w, send_h);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::gdi32

@@ -740,7 +740,7 @@ TEST_P(GlExtensionsTest, WrappingPackLayoutWritesNothing) {
     EXPECT_EQ(h.err(), GL_NO_ERROR);
 }
 
-// Finding 3 / Task 12 M1: guest arguments never size a host allocation before
+// Guest arguments never size a host allocation before
 // the guest range is known to hold the data. Each of these named a range of
 // terabytes (or 8 GiB) that is not mapped; before the fix each resized a
 // host buffer to it first, which aborts the process (Vitreo has no

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 #pragma once
 #include "winapi/common/gamepad_hid_catalog.hpp"
+#include "winapi/common/device_change_hub.hpp"
 #include <thread>
 /// @file user32_ext.hpp
 /// @brief Extended user32 API surface.
@@ -25,31 +26,37 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <span>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <memory>
 #include <unordered_set>
+#include "winapi/fwd.hpp"
+
+namespace vitreo::ipc {
+struct RemoteWinEvent;
+}
 
 namespace vitreo::windowing {
 class HwndManager;
 }
 
 namespace vitreo::winapi {
+class HandleTable;
+}
 
-class Marshaler;
+namespace vitreo::winapi::inline user32 {
+
+class PeerWindowWatch;
 class WindowClassManager;
 struct WindowClassData;
-class GdiManager;
-struct ClipRect;
 class PaintingManager;
 class MessageLoopManager;
 class MessageSendManager;
 class DialogManager;
-class ProcessManager;
-class ModuleManager;
-class GlobalLocalManager;
 class ShowWindowManager;
 class ResourceManager;
 
@@ -68,13 +75,20 @@ public:
                      WindowClassManager& class_mgr,
                      windowing::User32Host& host,
                      windowing::MessageQueue& queue,
-                     std::function<std::string()> display_adapter_name_provider = {});
+                     std::function<std::string()> display_adapter_name_provider = {},
+                     windowing::CursorHost* cursor_host = nullptr,
+                     bool size_desktop = true);
+    /// Gives the desktop window the host's screen size. The constructor does
+    /// it unless told not to (size_desktop); then the owner must, before any
+    /// guest code runs. The host's first screen query waits for the window
+    /// server, so a process bring-up asks last.
+    void size_desktop_window();
     User32ExtManager(const User32ExtManager&) = delete;
     User32ExtManager& operator=(const User32ExtManager&) = delete;
-    ~User32ExtManager() = default;
+    ~User32ExtManager();
 
     [[nodiscard]] windowing::CursorHost& cursor_host() noexcept {
-        return m_host;
+        return m_cursor_host;
     }
 
     /// The guest virtual screen as a RECT: what GetSystemMetrics reports for
@@ -102,13 +116,23 @@ public:
     /// The same body for a DLL's exported control procedure (a wndproc's
     /// (hwnd, msg, wParam, lParam)); @p ansi selects ANSI message text.
     void native_control_proc(Marshaler& m, bool ansi);
+    /// A DLL-registered class's exported procedure (Msftedit's
+    /// RichEditWndProc for RICHEDIT50W): the class procedure of
+    /// @p base_class. A superclass of it reaches it with WM_NCCREATE, which
+    /// binds the window to the class's control.
+    void module_class_proc(Marshaler& m, std::wstring_view base_class, bool ansi);
     void impl_VitreoSystemControlProc(Marshaler& m, std::wstring_view base_class, bool ansi);
     using SystemControlInitializer = std::function<bool(Marshaler&, windowing::HWND,
                                                        std::wstring_view, u64, bool)>;
     void set_system_control_initializer(SystemControlInitializer callback) {
         m_system_control_initializer = std::move(callback);
     }
-
+    /// DefWindowProc for the messages a system control procedure does not
+    /// handle itself (hwnd, msg, wParam, lParam, ansi, is_64bit).
+    using DefaultWindowProc = std::function<u64(windowing::HWND, u32, u64, u64, bool, bool)>;
+    void set_default_window_proc(DefaultWindowProc callback) {
+        m_default_window_proc = std::move(callback);
+    }
 
     /// Publish the callable thunk address that implements the native-control
     /// wndproc, once user32's thunks have been registered.
@@ -170,6 +194,15 @@ public:
                                              bool on_no_monitor) const;
     /// Index of @p hmonitor in guest_monitors(), or -1.
     [[nodiscard]] int monitor_index(u64 hmonitor) const;
+    /// The display @p hmonitor names, for exclusive full-screen: where it is
+    /// on the desktop at its device-pixel size, the modes it can be switched
+    /// to (none for a secondary display) and the mode ChangeDisplaySettings set.
+    struct ExclusiveTarget {
+        windowing::Rect output;
+        std::vector<std::pair<u32, u32>> modes;
+        std::optional<std::pair<u32, u32>> set_mode;
+    };
+    [[nodiscard]] std::optional<ExclusiveTarget> exclusive_target(u64 hmonitor) const;
     void get_monitor_info(Marshaler& m, bool wide);
     /// GetSystemMetrics(@p index) (dpi 0) or GetSystemMetricsForDpi. @p valid
     /// is false for an index Windows rejects with ERROR_INVALID_PARAMETER.
@@ -240,6 +273,11 @@ public:
     void load_menu(Marshaler& m, bool ansi);
     /// DestroyWindow: the window's menu bar and window menu go with it.
     void window_menus_destroyed(windowing::HWND hwnd);
+    /// GetSystemMenu(hwnd, FALSE)'s window menu, created on first use; caller
+    /// holds m_menu_mutex.
+    u32 system_menu_locked(windowing::HWND hwnd);
+    /// Width of a menu-bar item's text in the menu font (GetMenuBarInfo).
+    [[nodiscard]] i32 menu_bar_text_width(const std::wstring& text);
     void impl_InsertMenuA(Marshaler& m);
     void impl_InsertMenuItemA(Marshaler& m);
     void impl_SetMenuItemInfoA(Marshaler& m);
@@ -258,8 +296,27 @@ public:
     std::unordered_map<windowing::HWND, std::wstring> m_shutdown_reasons;
     std::map<u32, MenuRecord> m_menu_records;
     mutable std::recursive_mutex m_menu_mutex;
+    // ----- TrackPopupMenu (menus/popup_menu_track.cpp) -----
+    struct PopupSession;
+    /// Each thread's active popup menus, innermost last (TPM_RECURSE nests).
+    std::mutex m_popup_mutex;
+    std::unordered_map<u32, std::vector<std::shared_ptr<PopupSession>>> m_popup_sessions;
+    /// EndMenu / WM_CANCELMODE: close the calling thread's active popup
+    /// menus. True when one was active.
+    bool end_thread_popup_menus(u32 thread_id);
+    void run_popup_session(Marshaler& m, const std::shared_ptr<PopupSession>& s,
+                           windowing::PopupMenuRequest req);
+    void popup_session_events(const std::shared_ptr<PopupSession>& s);
+    windowing::PopupMenuContent popup_menu_content(PopupSession& s, u32 hmenu);
+    void popup_render_owner_draw(PopupSession& s, u32 hmenu, i32 width,
+                                 windowing::PopupMenuContent& out, i32 only_pos, bool selected);
+    std::vector<u8> popup_item_rgba(u64 hbitmap, i32& cx, i32& cy);
+    bool popup_send(PopupSession& s, u32 msg, u64 wparam, u64 lparam);
     /// SetMenu's model update (menu bar install, non-client height).
-    bool set_window_menu(windowing::HWND hwnd, u32 hmenu);
+    /// Attach @p hmenu (0 detaches) as the window's menu bar. The menu bar is
+    /// non-client: a change of having one recalculates the frame (SetMenu
+    /// does so on every call, @p frame_change; setmenu_frame_probe).
+    bool set_window_menu(windowing::HWND hwnd, u32 hmenu, bool frame_change = false);
     /// A window this process knows (local) or a peer published (registry).
     [[nodiscard]] bool window_exists(windowing::HWND hwnd) const;
     /// Per-window gesture configuration (want, block) for GID_ZOOM..
@@ -274,9 +331,18 @@ public:
     void impl_PrintWindow(Marshaler& m);
     void impl_GetGuiResources(Marshaler& m);
     void impl_ChildWindowFromPoint(Marshaler& m);
+    void impl_RealChildWindowFromPoint(Marshaler& m);
+    void impl_SetWindowContextHelpId(Marshaler& m);
+    void impl_GetWindowContextHelpId(Marshaler& m);
     enum class PropOp { Set, Get, Remove };
     /// SetProp / GetProp / RemoveProp (A/W).
     void prop_call(Marshaler& m, PropOp op, bool ansi);
+    /// EnumProps(A/W) and EnumPropsEx(A/W) (window_props.cpp).
+    void enum_props(Marshaler& m, bool ex, bool ansi);
+    void impl_EnumPropsA(Marshaler& m);
+    void impl_EnumPropsW(Marshaler& m);
+    void impl_EnumPropsExA(Marshaler& m);
+    void impl_EnumPropsExW(Marshaler& m);
     /// DestroyWindow removes the window's property list.
     void drop_window_props(windowing::HWND hwnd);
     /// DestroyWindow: forget per-window state kept here (properties, the
@@ -317,6 +383,30 @@ public:
     bool spi_call(Marshaler& m, bool wide, u32 dpi, bool for_dpi);
     void impl_SetClipboardData(Marshaler& m);
     void impl_SetClipboardViewer(Marshaler& m);
+    void impl_GetClipboardViewer(Marshaler& m);
+    void impl_GetClipboardOwner(Marshaler& m);
+    void impl_GetOpenClipboardWindow(Marshaler& m);
+    // ----- wine-staples user32 exports -----
+    void impl_ScrollWindowEx(Marshaler& m);
+    void impl_GetScrollBarInfo(Marshaler& m);
+    void impl_GetMenuBarInfo(Marshaler& m);
+    void impl_CreateIcon(Marshaler& m);
+    void impl_CharPrevExA(Marshaler& m);
+    void impl_mouse_event(Marshaler& m);
+    // windows/window_tasks.cpp
+    void impl_IsGUIThread(Marshaler& m);
+    void impl_EndTask(Marshaler& m);
+    void impl_LockWorkStation(Marshaler& m);
+    void impl_GetWindowModuleFileName(Marshaler& m, bool wide);
+    void impl_AnimateWindow(Marshaler& m);
+    void impl_EndMenu(Marshaler& m);
+    void impl_HiliteMenuItem(Marshaler& m);
+    /// ScrollWindowEx / ScrollWindow body (windows/scroll.cpp): returns the
+    /// region type, the region in @p update (client coordinates).
+    i32 scroll_window(windowing::HWND hwnd, i32 dx, i32 dy, const windowing::Rect* scroll,
+                      const windowing::Rect* clip,
+                      ClipRect& update, u32 flags, bool offset_invalid);
+    [[nodiscard]] windowing::Rect client_rect_of_child(windowing::HWND child) const;
     void impl_SetCursor(Marshaler& m);
     void impl_SetSystemCursor(Marshaler& m);
     /// A natively hosted STATIC, EDIT or LISTBOX drawing: send its parent
@@ -324,15 +414,26 @@ public:
     /// the host view. Called from the class procedure's WM_PAINT and from
     /// DialogBox's modal loop, which paints native controls itself.
     void request_control_colors(windowing::HWND hwnd);
+    /// The Button class procedure's WM_PAINT for a check box or radio button
+    /// (wndproc.cpp); false for any other window.
+    bool paint_check_button(Marshaler& m, windowing::HWND hwnd, u64 supplied_dc = 0);
+    /// A comctl32 v6 command link's WM_PAINT / WM_PRINTCLIENT
+    /// (painting/command_link.hpp); false for any other window.
+    bool paint_command_link(windowing::HWND hwnd, u64 supplied_dc = 0);
     /// Apply an HCURSOR to host visibility state (DefWindowProc WM_SETCURSOR).
     void apply_cursor(u32 hcursor);
+    /// SetCapture on behalf of a control's class procedure (a header's track
+    /// loop); NULL releases. Sends WM_CAPTURECHANGED like SetCapture.
+    void set_control_capture(windowing::HWND hwnd) { set_queue_mouse_capture(hwnd); }
+    /// TrackMouseEvent(TME_LEAVE) on @p hwnd for the calling thread.
+    void track_mouse_leave(windowing::HWND hwnd);
     /// Re-install the current cursor after its handle's image changed
     /// (SetSystemCursor / SPI_SETCURSORS).
     void refresh_current_cursor();
     /// Last HCURSOR passed to SetCursor; 0 means the guest asked to hide.
     u32 m_current_cursor{1};
     /// Last custom (non-stock) HCURSOR from CreateIconIndirect / CreateCursor.
-    /// SetCursor(NULL) and SetCursor(IDC_ARROW) keep this shape — AppKit
+    /// SetCursor(NULL) and SetCursor(IDC_ARROW) keep this shape -- AppKit
     /// cannot hide reliably, and the loading-screen SETCURSOR/arrow path
     /// would otherwise replace the game pointer with the macOS arrow.
     u32 m_last_custom_cursor{0};
@@ -383,6 +484,26 @@ public:
         /// SetParent's placement: the window moved on screen with its new
         /// parent even if its parent-relative position is unchanged.
         bool reparented{false};
+        /// EndDeferWindowPos: x, y, cx and cy are the whole target
+        /// rectangle, resolved from the window's rectangle at
+        /// WM_WINDOWPOSCHANGING time (SWP_NOMOVE / SWP_NOSIZE included).
+        bool resolved_rect{false};
+        /// The client rectangle and offset this transaction left (an
+        /// EndDeferWindowPos batch sends every WM_WINDOWPOSCHANGED after all
+        /// of its entries are applied; each describes its own entry).
+        windowing::Rect applied_client{};
+        windowing::Point applied_client_offset{};
+        /// EndDeferWindowPos: the rectangle WM_WINDOWPOSCHANGED reports for
+        /// an entry with SWP_NOMOVE | SWP_NOSIZE (the one at
+        /// WM_WINDOWPOSCHANGING time, measured defer_merge_probe).
+        std::optional<windowing::Rect> reported_rect;
+        /// EndDeferWindowPos, a window's later entry: the rectangle, client
+        /// rectangle and offset at WM_WINDOWPOSCHANGING time, which its
+        /// WM_WINDOWPOSCHANGED SWP_NOCLIENTMOVE / SWP_NOCLIENTSIZE compare
+        /// against (old_* then hold the state the earlier entry left).
+        std::optional<windowing::Rect> changing_rect;
+        windowing::Rect changing_client{};
+        windowing::Point changing_client_offset{};
     };
     /// SetParent's SetWindowPos(SWP_NOSIZE | SWP_NOZORDER) at the window's
     /// parent-relative position in its new parent.
@@ -435,6 +556,11 @@ public:
     void impl_GetUserObjectSecurity(Marshaler& m);
     void impl_SetUserObjectSecurity(Marshaler& m);
     void impl_GetUserObjectInformationW(Marshaler& m);
+    void impl_SetUserObjectInformationW(Marshaler& m);
+    void impl_SetUserObjectInformationA(Marshaler& m);
+    void set_user_object_information(Marshaler& m);
+    void impl_SetProcessDefaultLayout(Marshaler& m);
+    void impl_GetProcessDefaultLayout(Marshaler& m);
     void impl_GetUserObjectInformationA(Marshaler& m);
     void impl_MonitorFromPoint(Marshaler& m);
     void impl_MonitorFromRect(Marshaler& m);
@@ -445,7 +571,6 @@ public:
     void impl_QueryDisplayConfig(Marshaler& m);
     void impl_DisplayConfigGetDeviceInfo(Marshaler& m);
     void impl_GetMonitorInfoA(Marshaler& m);
-    void impl_PostThreadMessageW(Marshaler& m);
     void impl_RedrawWindow(Marshaler& m);
     void impl_SetDlgItemInt(Marshaler& m);
 
@@ -458,6 +583,7 @@ public:
     void impl_ReleaseCapture(Marshaler& m);
     void impl_SetCapture(Marshaler& m);
     void impl_WinHelpW(Marshaler& m);
+    void impl_WinHelpA(Marshaler& m);
     void impl_GetMenuItemRect(Marshaler& m);
     void impl_TranslateAcceleratorW(Marshaler& m);
     void impl_LoadAcceleratorsW(Marshaler& m);
@@ -522,6 +648,7 @@ public:
     void impl_ToUnicodeEx(Marshaler& m);
     void impl_MapVirtualKeyW(Marshaler& m);
     void impl_GetKeyNameTextW(Marshaler& m);
+    void impl_GetKeyNameTextA(Marshaler& m);
     void impl_GetAsyncKeyState(Marshaler& m);
     void impl_MapVirtualKeyExW(Marshaler& m);
     void impl_GetFocus(Marshaler& m);
@@ -535,6 +662,9 @@ public:
     /// activation and capture are per queue: GetFocus and friends report
     /// another queue's window as NULL (s2msg_input_probe setfocus_other_*).
     [[nodiscard]] bool window_in_caller_queue(windowing::HWND hwnd) const;
+    /// Every top-level window on the capsule desktop, whichever process owns
+    /// it, in Z order (top first).
+    [[nodiscard]] std::vector<windowing::HWND> desktop_top_level_windows() const;
     /// The calling thread's 256-byte key state (GetKeyboardState).
     [[nodiscard]] std::array<u8, 256> thread_keyboard_state();
     /// Advance the calling thread's input-state table when a keyboard message
@@ -576,7 +706,7 @@ public:
     void impl_UnpackDDElParam(Marshaler& m);
     void impl_FreeDDElParam(Marshaler& m);
     void impl_ReuseDDElParam(Marshaler& m);
-    /// PackDDElParam core (dde_timer_msg.cpp), shared with ReuseDDElParam.
+    /// PackDDElParam core (dde_lparam.cpp), shared with ReuseDDElParam.
     u64 dde_pack_lparam(Marshaler& m, u32 msg, u64 lo, u64 hi);
     void impl_GetComboBoxInfo(Marshaler& m);
 
@@ -602,15 +732,18 @@ public:
     /// and give the window back its full opacity.
     void layered_style_cleared(windowing::HWND hwnd);
     /// Shared body of UpdateLayeredWindow / UpdateLayeredWindowIndirect.
+    /// @p prc_dirty: UPDATELAYEREDWINDOWINFO.prcDirty (0 for the whole window).
     bool update_layered_window(Marshaler& m, u32 hwnd, u32 hdc_src,
                                GuestAddr ppt_dst, GuestAddr psize,
                                GuestAddr ppt_src, GuestAddr pblend,
-                               u32 flags, const char* api_tag);
+                               u32 flags, GuestAddr prc_dirty,
+                               const char* api_tag);
     void impl_SetParent(Marshaler& m);
     void impl_LockWindowUpdate(Marshaler& m);
     void impl_BringWindowToTop(Marshaler& m);
     void impl_SetWindowRgn(Marshaler& m);
     void impl_GetWindowRgn(Marshaler& m);
+    void impl_GetWindowRgnBox(Marshaler& m);
     void impl_SetWindowPlacement(Marshaler& m);
     void impl_BeginDeferWindowPos(Marshaler& m);
     void impl_DeferWindowPos(Marshaler& m);
@@ -719,6 +852,10 @@ public:
     /// Pass width/height 0 to restore the physical desktop metrics.
     void apply_virtual_display_mode(windowing::HWND hwnd, u32 width, u32 height,
                                     u32 bits_per_pixel = 0);
+    /// Mode and input-desktop transitions published by this USER32 instance.
+    [[nodiscard]] u32 display_settings_generation() const noexcept {
+        return m_display_settings_generation.load(std::memory_order_acquire);
+    }
     [[nodiscard]] bool is_virtual_fullscreen_window(windowing::HWND hwnd) const {
         return hwnd != windowing::NULL_HWND && hwnd == m_virtual_fullscreen_hwnd;
     }
@@ -752,6 +889,10 @@ public:
     [[nodiscard]] windowing::HWND keyboard_focus_window() const noexcept {
         return m_focus_hwnd;
     }
+    /// The active top-level window (GetActiveWindow of the active application).
+    [[nodiscard]] windowing::HWND active_window() const noexcept {
+        return m_active_window;
+    }
 
     // ----- Rect Utility APIs -----
     void impl_GetUpdateRect(Marshaler& m);
@@ -784,7 +925,7 @@ public:
     void impl_GetSysColorBrush(Marshaler& m);
     void impl_DrawStateW(Marshaler& m);
     void impl_DrawStateA(Marshaler& m);
-    /// DrawStateW/A (drawing_ext.cpp); `wide` selects the DST_TEXT encoding.
+    /// DrawStateW/A (draw_state.cpp); `wide` selects the DST_TEXT encoding.
     void draw_state_impl(Marshaler& m, bool wide);
     void impl_DrawTextExA(Marshaler& m);
     void impl_DrawTextExW(Marshaler& m);
@@ -812,11 +953,12 @@ public:
 
     // ===== Additional Win32 stubs =====
     void impl_TrackMouseEvent(Marshaler& m);
+    void arm_mouse_tracking(u32 thread, windowing::HWND hwnd, u32 flags, u32 hover_ms);
     void impl_AttachThreadInput(Marshaler& m);
     void impl_ClipCursor(Marshaler& m);
     void impl_GetClipCursor(Marshaler& m);
     void impl_SetMenuItemInfoW(Marshaler& m);
-    void impl_RegisterDeviceNotificationW(Marshaler& m);
+    void impl_RegisterDeviceNotificationW(Marshaler& m, bool ansi = false);
     void impl_UnregisterDeviceNotification(Marshaler& m);
     void impl_RegisterPowerSettingNotification(Marshaler& m);
     void impl_UnregisterPowerSettingNotification(Marshaler& m);
@@ -828,6 +970,8 @@ public:
     void impl_UnhookWinEvent(Marshaler& m);
     void notify_win_event(u32 event, windowing::HWND hwnd,
                           i32 object_id = 0, i32 child_id = 0);
+    /// A WinEvent another process of the desktop raised.
+    void receive_peer_win_event(const ipc::RemoteWinEvent& event);
     /// Deliver queued WINEVENT_OUTOFCONTEXT callbacks for @p thread_id.
     /// Microsoft Learn: out-of-context events arrive on the SetWinEventHook
     /// thread via its message loop.
@@ -847,11 +991,11 @@ public:
     bool dispatch_input_hooks(const windowing::MSG& msg, bool removed);
     /// WH_KEYBOARD_LL (@p keyboard) / WH_MOUSE_LL installed?
     [[nodiscard]] bool low_level_hooks_installed(bool keyboard) const;
-    /// Thread that installed the newest low-level hook of the kind.
-    [[nodiscard]] std::optional<u32> low_level_hook_thread(bool keyboard) const;
-    /// Run the low-level chain for one input event on the calling thread.
-    /// True when a hook swallowed it.
-    bool run_low_level_hooks(const windowing::MSG& msg);
+    /// LowLevelHooksTimeout (HKCU\\Control Panel\\Desktop, milliseconds), or
+    /// nullopt when the value is absent.
+    void set_low_level_hooks_timeout(std::optional<u32> milliseconds);
+    /// Drop the hooks @p thread_id installed (it has exited).
+    void remove_hooks_for_thread(u32 thread_id);
     /// WH_FOREGROUNDIDLE, called by GetMessage on the foreground thread
     /// before it blocks.
     void dispatch_foreground_idle_hook();
@@ -862,14 +1006,19 @@ public:
     /// WH_SHELL notification.
     void dispatch_shell_hook(i32 code, u64 wparam, u64 lparam);
     void impl_CallMsgFilterW(Marshaler& m);
-    /// Route hardware input through WH_KEYBOARD_LL / WH_MOUSE_LL (Learn: the
-    /// hook runs on its installing thread, before the input reaches any
-    /// queue; nonzero swallows it). Installed once at startup; costs one
-    /// atomic load per input event while no low-level hook exists.
+    /// Route hardware input through WH_KEYBOARD_LL / WH_MOUSE_LL before it
+    /// reaches any queue (hooks/low_level_input.cpp). Installed once at
+    /// startup; costs one atomic load per input event while no low-level hook
+    /// exists.
     void install_low_level_input_filter();
     /// Thread liveness for dwThreadId validation (SetWindowsHookEx).
     void set_thread_alive_query(std::function<bool(u32)> query) {
         m_thread_alive = std::move(query);
+    }
+    /// True when @p thread_id names a live thread of this process (false
+    /// when no liveness query was installed).
+    [[nodiscard]] bool thread_is_alive(u32 thread_id) const {
+        return m_thread_alive && m_thread_alive(thread_id);
     }
     void impl_FlashWindowEx(Marshaler& m);
     void impl_OpenInputDesktop(Marshaler& m);
@@ -882,7 +1031,7 @@ public:
     [[nodiscard]] bool has_desktop_handle(u64 handle) const;
     [[nodiscard]] bool has_window_station_handle(u64 handle) const;
     /// Apply STARTUPINFO.lpDesktop (windowstation\\desktop or desktop).
-    /// Ensures named objects exist in this process and attaches to them —
+    /// Ensures named objects exist in this process and attaches to them --
     /// Microsoft Learn CreateProcessAsUserW lpDesktop contract.
     void apply_startup_desktop(std::string_view spec);
     void impl_CloseDesktop(Marshaler& m);
@@ -922,6 +1071,13 @@ public:
     /// consumer. The HRAWINPUT stored in WM_INPUT remains valid until the
     /// consumer removes the next message on that guest thread.
     void set_gamepad_catalog(std::shared_ptr<GamepadHidCatalog> catalog);
+    /// Subscribes this process's windows to device arrivals and removals
+    /// (WM_DEVICECHANGE); an empty hub unsubscribes.
+    void set_device_change_hub(std::shared_ptr<DeviceChangeHub> hub);
+    /// WM_DEVICECHANGE for @p events: DBT_DEVICEARRIVAL /
+    /// DBT_DEVICEREMOVECOMPLETE to RegisterDeviceNotification recipients,
+    /// then one DBT_DEVNODES_CHANGED to every top-level window.
+    void deliver_device_interface_events(const std::vector<DeviceInterfaceEvent>& events);
     void set_gamepad_foreground_state(std::shared_ptr<std::atomic<bool>> state);
     void poll_raw_gamepads();
     void impl_GetRegisteredRawInputDevices(Marshaler& m);
@@ -953,6 +1109,7 @@ public:
     void impl_SetMessageExtraInfo(Marshaler& m);
     void impl_GetQueueStatus(Marshaler& m);
     void impl_EnumClipboardFormats(Marshaler& m);
+    void impl_CountClipboardFormats(Marshaler& m);
     void impl_GetUpdatedClipboardFormats(Marshaler& m);
     /// SetGestureConfig / GetGestureConfig (clipformats_gesture_probe).
     void impl_SetGestureConfig(Marshaler& m);
@@ -998,7 +1155,13 @@ public:
     void set_process_manager(ProcessManager* mgr) { m_process_mgr = mgr; }
     void set_show_window_manager(ShowWindowManager* mgr) { m_show_mgr = mgr; }
     void set_resource_manager(ResourceManager* mgr) { m_resource_mgr = mgr; }
-    void set_windowpos_scratch(GuestAddr address) { m_windowpos_scratch = address; }
+    /// The process handle table: SetUserObjectInformation tells a live kernel
+    /// handle that is not a USER object (ERROR_INVALID_FUNCTION) from no
+    /// handle at all (last error untouched).
+    void set_handle_table(HandleTable* table) { m_handle_table = table; }
+    void set_windowpos_scratch(GuestAddr address, u32 bytes = ThreadBlock::kBlockSize) {
+        m_windowpos_scratch.configure(address, bytes);
+    }
     ThreadScratch& thread_scratch() noexcept { return m_thread_scratch; }
 
     /// Auto-load and install a menu bar from a WNDCLASS lpszMenuName.
@@ -1012,13 +1175,28 @@ public:
     capsule::Vfs& vfs() { return m_vfs; }
     windowing::HwndManager& hwnd_mgr() { return m_hwnd_mgr; }
 
-    /// WM_NCHITTEST against a window THIS process owns. Returns HTCLIENT when
+    /// WM_NCHITTEST against a window this process owns. Returns HTCLIENT when
     /// the window has no wndproc here. Callers that may be asking about a
     /// peer-owned HWND must route through the registry instead -- answering
     /// HTCLIENT on another process's behalf reports "no caption anywhere",
     /// which silently disables dragging.
     [[nodiscard]] i32 local_hit_test(windowing::HWND hwnd, i32 screen_x,
                                      i32 screen_y);
+    /// WM_NCHITTEST and (when @p removed) WM_SETCURSOR for a retrieved
+    /// uncaptured mouse message, rewriting a non-client hit to WM_NC*
+    /// (mouse_hit_routing.hpp). False when the hit discards the message.
+    [[nodiscard]] bool route_cursor_input(windowing::MSG& msg, bool removed,
+                                          windowing::MSG* deferred_cursor = nullptr);
+    void send_routed_cursor(const windowing::MSG& cursor);
+    void observe_mouse_tracking_input(const windowing::MSG& msg);
+    bool poll_mouse_tracking(u32 thread_id);
+    [[nodiscard]] u32 mouse_tracking_wait_ms(u32 thread_id) const;
+    /// DefWindowProc's caption-button press loop (mouse_capture.cpp): the
+    /// screen point where the left button came up, or nullopt when the
+    /// capture went elsewhere first.
+    [[nodiscard]] std::optional<windowing::Point> track_nc_button(windowing::HWND hwnd);
+    void track_nc_scroll(windowing::HWND hwnd, bool vertical, windowing::Point pressed);
+    void cancel_mouse_mode();
     windowing::BitmapHost& bitmap_host() { return m_host; }
     windowing::ControlHost& control_host() { return m_host; }
 
@@ -1067,25 +1245,64 @@ private:
                                  const windowing::Rect& old_outer,
                                  windowing::HWND insert_after,
                                  u32 windowpos_flags);
+    /// call_window_proc_values for a native Cocoa control Def*Proc or a
+    /// system class procedure: runs the base control behavior and always
+    /// sets the result (wndproc.cpp).
+    [[gnu::always_inline]] void call_native_control_class_proc(
+        Marshaler& m, windowing::HWND hwnd, u32 msg, u64 wParam, u64 lParam,
+        bool ansi);
 
     GuestMemory& m_memory;
     capsule::Vfs& m_vfs;
     windowing::HwndManager& m_hwnd_mgr;
     WindowClassManager& m_class_mgr;
     windowing::User32Host& m_host;
+    windowing::CursorHost& m_cursor_host;
 
     windowing::MessageQueue& m_queue;
     GuestCall m_guest_call;
     DialogProcedure m_dialog_procedure;
     SystemControlInitializer m_system_control_initializer;
+    DefaultWindowProc m_default_window_proc;
     GdiManager* m_gdi_mgr{nullptr};
     PaintingManager* m_paint_mgr{nullptr};
     MessageLoopManager* m_msgloop_mgr{nullptr};
+    void set_queue_mouse_capture(windowing::HWND hwnd, bool notify_same = false);
+    void post_mouse_move_after_release();
+    struct MouseTrackingPointer {
+        windowing::HWND hwnd = windowing::NULL_HWND;
+        windowing::Point screen{};
+        i32 hit = 0;
+        u64 keys = 0;
+    };
+    struct MouseTracking {
+        windowing::HWND hwnd = windowing::NULL_HWND;
+        u32 flags = 0;
+        u32 hover_ms = 0;
+        windowing::Point anchor{};
+        std::chrono::steady_clock::time_point deadline{};
+    };
+    mutable std::mutex m_mouse_tracking_mutex;
+    std::unordered_map<u32, MouseTracking> m_mouse_tracking;
+    std::optional<MouseTrackingPointer> m_last_mouse_tracking_pointer;
+    [[nodiscard]] MouseTrackingPointer mouse_tracking_pointer();
+    bool advance_mouse_tracking(const MouseTrackingPointer& pointer,
+                                std::optional<u32> owner = std::nullopt);
+    void post_mouse_tracking_message(windowing::HWND hwnd, bool nc, bool hover,
+                                      const MouseTrackingPointer& pointer);
     MessageSendManager* m_msgsend_mgr{nullptr};
     DialogManager* m_dialog_mgr{nullptr};
     ProcessManager* m_process_mgr{nullptr};
     ShowWindowManager* m_show_mgr{nullptr};
     ResourceManager* m_resource_mgr{nullptr};
+    HandleTable* m_handle_table{nullptr};
+    /// SetProcessDefaultLayout value (user_layout_uoi_probe: any combination
+    /// of bits 0-2 is stored; only LAYOUT_RTL affects new windows).
+    std::atomic<u32> m_process_default_layout{0};
+    /// UOI_TIMERPROC_EXCEPTION_SUPPRESSION (Learn: TRUE, the default since
+    /// Windows 2000, wraps TIMERPROC calls in a handler that discards every
+    /// exception; FALSE lets them propagate).
+    std::atomic<bool> m_timerproc_exception_suppression{true};
     windowing::HWND m_virtual_fullscreen_hwnd{windowing::NULL_HWND};
     bool m_legacy_frame_metrics{false};
     /// SPI_SETSTICKYKEYS / TOGGLEKEYS / FILTERKEYS state (keyed by the GET
@@ -1095,6 +1312,22 @@ private:
     std::map<u32, u32> m_spi_values;   ///< SET-able DWORD settings, by GET action
     i32 m_virtual_display_width{0};
     i32 m_virtual_display_height{0};
+    u32 m_virtual_display_bits{32};
+    /// The refresh rate ChangeDisplaySettings set, 0 = the display's own.
+    u32 m_set_refresh_hz{0};
+    /// The mode came from ChangeDisplaySettings, which changes the display
+    /// and names no window: whichever window covers it presents it.
+    bool m_display_mode_unowned{false};
+    /// Modes EnumDisplaySettings lists and ChangeDisplaySettings accepts for
+    /// a display of @p width x @p height device pixels.
+    /// The refresh rates (Hz) display @p index lists each mode at, ascending.
+    [[nodiscard]] std::vector<u32> listed_refresh_rates(usize index) const;
+    [[nodiscard]] std::vector<std::pair<u32, u32>> listed_display_modes(
+        usize index, u32 width, u32 height) const;
+    /// After a placement: a visible top-level window covering a mode
+    /// ChangeDisplaySettings set becomes the one shown full screen.
+    void present_display_mode_on(windowing::HWND hwnd);
+    std::atomic<u32> m_display_settings_generation{0};
     /// Pieces of an exclusive display-mode change, shared by
     /// apply_virtual_display_mode and enter/leave_exclusive_display.
     /// True when the window was moved with the SetWindowPos message sequence.
@@ -1158,6 +1391,42 @@ private:
     std::mutex m_native_resize_mutex;
     mutable std::mutex m_hook_mutex;
     std::unordered_map<u32, HookRegistration> m_hooks;
+
+    // Low-level hook input (hooks/low_level_input.cpp).
+    struct LowLevelInput {
+        windowing::MSG msg;
+        bool front{false};
+    };
+    /// Run hook @p index of @p chain on the calling thread with a guest copy
+    /// of @p structure as its lParam.
+    u64 run_hook_at(std::vector<HookRegistration> chain, usize index, i32 code,
+                    u64 wparam, std::span<const u8> structure);
+    /// Run it on the thread that installed it. nullopt: no answer within
+    /// LowLevelHooksTimeout, or the thread is hung.
+    std::optional<u64> call_low_level_hook(u32 sender, std::vector<HookRegistration> chain,
+                                           usize index, u64 wparam,
+                                           std::vector<u8> structure);
+    u64 call_next_low_level_hook(const std::vector<HookRegistration>& chain,
+                                 usize index, u64 wparam, u64 lparam);
+    /// True when a hook swallowed @p msg.
+    bool run_low_level_hooks(const windowing::MSG& msg, bool keyboard);
+    bool filter_low_level_input(const windowing::MSG& msg, bool front);
+    void low_level_input_worker();
+    void stop_low_level_input();
+    /// The state GetAsyncKeyState reports for @p vk while a WH_KEYBOARD_LL
+    /// hook decides on that key: the one before the event.
+    [[nodiscard]] std::optional<bool> key_state_before_hook(u32 vk) const;
+    std::atomic<u32> m_low_level_timeout_ms{300};
+    std::atomic<u32> m_low_level_pending{0};
+    /// bit 16 set: a hook is deciding on key bits 0-7, previously down if bit 8.
+    std::atomic<u32> m_key_in_hook{0};
+    std::mutex m_low_level_mutex;
+    std::condition_variable m_low_level_cv;
+    std::deque<LowLevelInput> m_low_level_input;
+    std::thread m_low_level_worker;
+    bool m_low_level_stop{false};
+
+    void deliver_win_event(const ipc::RemoteWinEvent& raised, bool from_peer);
     struct WinEventHookRegistration {
         u32 event_min{0};
         u32 event_max{0};
@@ -1183,6 +1452,8 @@ private:
     std::mutex m_win_event_hook_mutex;
     std::unordered_map<u32, WinEventHookRegistration> m_win_event_hooks;
     std::unordered_map<u32, std::vector<PendingWinEvent>> m_pending_win_events;
+    /// Set by the first registration that takes events of other processes.
+    std::unique_ptr<PeerWindowWatch> m_peer_window_watch;
     u32 m_next_win_event_hook{0xFEED8001u};
     u32 m_next_clip_format{0xC000};
     // Registered clipboard format names. Windows keys these on the global
@@ -1331,7 +1602,7 @@ private:
     std::unordered_map<u32, i64> m_thread_dpi_contexts;
     windowing::HWND m_pointer_notification_window{windowing::NULL_HWND};
     bool m_pointer_notification_in_range{false};
-    GuestAddr m_windowpos_scratch{0};
+    ThreadBlock m_windowpos_scratch;
     ThreadScratch m_thread_scratch;
 
     /// LockWindowUpdate: the one locked window (NULL when none).
@@ -1392,6 +1663,20 @@ private:
                          u64& result);
     [[nodiscard]] bool dispatch_cbt_create_hook(
         windowing::HWND hwnd, u32 style);
+public:
+    /// WH_CBT HCBT_CREATEWND for CreateWindowEx: lParam is a CBT_CREATEWND
+    /// pointing at the guest CREATESTRUCT `cs`. False when a hook vetoed.
+    [[nodiscard]] bool dispatch_cbt_create_hook_cs(
+        windowing::HWND hwnd, GuestAddr cs);
+    /// CreateDialog*: the messages the dialog's window procedure gets while
+    /// the dialog window is created, before WM_SETFONT / WM_INITDIALOG
+    /// (WM_NCCREATE, WM_NCCALCSIZE, WM_CREATE, WM_SIZE, WM_MOVE). False when
+    /// the procedure refused WM_NCCREATE or WM_CREATE.
+    [[nodiscard]] bool send_dialog_creation_messages(windowing::HWND hwnd);
+private:
+    /// A CREATESTRUCT for an existing window in hook scratch (the caller
+    /// holds a ScratchMark), in the window's character set.
+    GuestAddr write_window_createstruct(windowing::HWND hwnd);
     u64 send_clipboard_viewer_message(windowing::HWND hwnd, u32 message,
                                       u64 wParam, u64 lParam);
     void notify_clipboard_viewer();
@@ -1430,9 +1715,8 @@ public:
     /// Set CPU bitness for callback invocation
     void set_is_64bit(bool is_64bit) { m_is_64bit = is_64bit; }
     std::mutex m_props_mutex;
-    std::unordered_map<windowing::HWND, std::unordered_map<std::string, u64>> m_props;
-    /// Every string property name ever set: the names that have an atom.
-    std::unordered_set<std::string> m_prop_names;
+    /// Each window's properties in insertion order, keyed by global atom.
+    std::unordered_map<windowing::HWND, std::vector<std::pair<u16, u64>>> m_props;
 
     /// Cursor display counter (ShowCursor increments/decrements)
     i32 m_cursor_display_count{0};
@@ -1488,6 +1772,16 @@ public:
 
     /// Window-to-menu mapping for GetMenu
     std::unordered_map<windowing::HWND, u32> m_window_menus;
+    /// The scroll-bar part held down in track_nc_scroll (rgstate index 1, 2,
+    /// 4 or 5; 0 for none), reported as STATE_SYSTEM_PRESSED by
+    /// GetScrollBarInfo.
+    struct ScrollPressed {
+        windowing::HWND hwnd{windowing::NULL_HWND};
+        u32 bar{0};
+        u32 index{0};
+    };
+    std::mutex m_scroll_pressed_mutex;
+    ScrollPressed m_scroll_pressed{};
     /// Window menus (GetSystemMenu copies), per window.
     std::unordered_map<windowing::HWND, u32> m_system_menus;
 
@@ -1496,6 +1790,7 @@ public:
     /// Keys held down by SendInput / keybd_event, merged into
     /// GetAsyncKeyState's host state.
     std::array<std::atomic<u8>, 256> m_injected_keys{};
+    [[nodiscard]] u64 mouse_message_key_flags() const;
     /// Inject one keyboard event (KEYBDINPUT semantics) into this process's
     /// focus window as hardware input. False when there is no window to
     /// receive it.
@@ -1545,9 +1840,11 @@ private:
     std::unordered_map<windowing::HWND, windowing::HWND>
         m_saved_focus_by_top_level;
     std::jthread m_raw_gamepad_worker;
+    std::shared_ptr<DeviceChangeHub> m_device_change_hub;
+    u64 m_device_change_subscription{0};
 
 };
 
 [[nodiscard]] DllExports create_user32_ext_thunks(User32ExtManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

@@ -136,7 +136,7 @@ constexpr u32 movk_x(u8 d, u64 imm16, u64 shift) noexcept {
                        | static_cast<u32>(d);
 }
 
-/// Encode ARM64 MOVN Xd, #imm16, LSL #shift — Xd = ~(imm16 << shift).
+/// Encode ARM64 MOVN Xd, #imm16, LSL #shift -- Xd = ~(imm16 << shift).
 constexpr u32 movn_x(u8 d, u64 imm16, u64 shift) noexcept {
     const u32 hw = mov_hw("movn_x", shift, 48);
     return 0x92800000u | (hw << 21)

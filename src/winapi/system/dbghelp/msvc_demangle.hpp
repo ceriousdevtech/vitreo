@@ -18,7 +18,7 @@
 
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dbghelp {
 
 /// UNDNAME_* flags this understands. Others are accepted and ignored.
 constexpr u32 kUndnameNameOnly = 0x1000;
@@ -28,4 +28,4 @@ constexpr u32 kUndnameNameOnly = 0x1000;
 /// the input is empty.
 [[nodiscard]] std::string msvc_undecorate(const std::string& mangled, u32 flags);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dbghelp

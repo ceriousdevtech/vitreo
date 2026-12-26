@@ -1163,4 +1163,4 @@ done
 # sizes (private-data interface size 4). Vitreo x86 matches its x64 run except:
 # [qi] cs answers Resource (not ComputeShader) and its IUnknown methods work
 # (the x64 vtable overlap does not occur with 4-byte slots); command_list
-# private data and GetContextFlags work. Verdicts: the 64-bit .expected.
+# private data and GetContextFlags work.

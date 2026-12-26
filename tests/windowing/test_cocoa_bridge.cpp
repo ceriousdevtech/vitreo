@@ -126,7 +126,7 @@ TEST_F(CocoaBridgeTest, CocoaToWindowsRoundTrip) {
 
 TEST_F(CocoaBridgeTest, GuestClipMapsThroughFullscreenViewport) {
     // StarCraft-style exclusive mode: ClipCursor(0,0,640,480) must cover the
-    // aspect-fit presentation on a 1920×1080 host view — not a 640×480 host
+    // aspect-fit presentation on a 1920×1080 host view -- not a 640×480 host
     // box (the pre-fullscreen lock bug).
     unsetenv("VITREO_INTEGER_SCALE");
     const auto fitted =
@@ -310,7 +310,7 @@ TEST_F(CocoaBridgeTest, RetargetAlwaysMapsPresentationDrawable) {
     EXPECT_TRUE(CocoaBridge::retarget_applies_presentation_drawable_map(true));
 
     // Applying the fit a second time to an already-mapped guest sample
-    // compresses coordinates — the Metal exclusive-mode bug.
+    // compresses coordinates -- the Metal exclusive-mode bug.
     Point once{};
     ASSERT_TRUE(CocoaBridge::map_presentation_point(
         960, 540, 240, 0, 1440, 1080, 640, 480, once));

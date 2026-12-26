@@ -14,7 +14,7 @@ namespace vitreo {
 class GuestMemory;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 /// Manages the CRT global data block in guest memory.
 ///
@@ -26,7 +26,7 @@ class CrtDataBlock {
 public:
     /// Default base address for the CRT data region
     static constexpr u64 DEFAULT_BASE = 0x6FF00000;
-    static constexpr u64 REGION_SIZE  = 0x2000; // 8 KiB
+    static constexpr u64 REGION_SIZE  = 0x4000; // 16 KiB
 
     // Offsets within the data block
     static constexpr u64 COMMODE_OFFSET    = 0x00; ///< int _commode
@@ -58,20 +58,20 @@ public:
     static constexpr u64 ACRT_COUNT_OFFSET = 0x08;
     static constexpr u64 ACRT_BASE_OFFSET  = 0x10;
 
-    /// int __mb_cur_max — bytes per multibyte character in the current locale.
+    /// int __mb_cur_max -- bytes per multibyte character in the current locale.
     static constexpr u64 MB_CUR_MAX_OFFSET = 0xD00;
-    /// unsigned short* _pctype — pointer variable, not the table itself.
+    /// unsigned short* _pctype -- pointer variable, not the table itself.
     static constexpr u64 PCTYPE_PTR_OFFSET = 0xD08;
-    /// double _HUGE — same bit pattern as HUGE_VAL (+infinity).
+    /// double _HUGE -- same bit pattern as HUGE_VAL (+infinity).
     static constexpr u64 HUGE_OFFSET = 0xD10;
-    /// wchar_t* _wcmdln — pointer cell (wide command line lives at WCMDLINE_STR).
+    /// wchar_t* _wcmdln -- pointer cell (wide command line lives at WCMDLINE_STR).
     static constexpr u64 WCMDLN_OFFSET = 0xD18;
-    /// char** __initenv / wchar_t** __winitenv — the environment block handed
+    /// char** __initenv / wchar_t** __winitenv -- the environment block handed
     /// to main/wmain. CRT startup stores into these through __p___initenv /
     /// __p___winitenv, so the accessors must hand back writable cells.
     static constexpr u64 INITENV_OFFSET = 0xD20;
     static constexpr u64 WINITENV_OFFSET = 0xD28;
-    /// wchar_t** __wargv — the wide argv variable. UCRT's __p___wargv hands
+    /// wchar_t** __wargv -- the wide argv variable. UCRT's __p___wargv hands
     /// back the address of this cell, and the caller dereferences whatever it
     /// finds there, so it must be a real writable cell pointing at a real
     /// table. The missing-export stub returned 0xFFFFFFFF, which pwsh.exe
@@ -85,7 +85,7 @@ public:
     static constexpr u64 EXCEPTION_RTTI_SIZE = 0x160;
     /// Wide command-line string storage (UTF-16LE).
     static constexpr u64 WCMDLINE_STR_OFFSET = 0x1800;
-    /// unsigned short _ctype_table[] — the classification table _pctype points
+    /// unsigned short _ctype_table[] -- the classification table _pctype points
     /// into. Indices run from -128 through 255 because the CRT's ctype macros
     /// pass a plain (possibly negative) int straight through as an index.
     static constexpr u64 CTYPE_TABLE_OFFSET = 0x1000;
@@ -110,6 +110,52 @@ public:
     static constexpr u64 LC_HANDLE_COUNT = 6;
     static constexpr u64 SETLC_ACTIVE_OFFSET = 0x1440;
     static constexpr u64 UNGUARDED_READLC_ACTIVE_OFFSET = 0x1444;
+    /// `char* _pgmptr` / `wchar_t* _wpgmptr`: NULL until the narrow / wide
+    /// argv is configured (crt_pgmptr_probe), then the module path. The
+    /// strings live in the CRT environment arena.
+    static constexpr u64 PGMPTR_OFFSET = 0x1450;
+    static constexpr u64 WPGMPTR_OFFSET = 0x1458;
+    /// End of the inline UTF-16 command-line slot; longer command lines are
+    /// appended past REGION_SIZE instead.
+    static constexpr u64 WCMDLINE_STR_END = 0x2000;
+    /// msvcrt's time-zone variables (`int _daylight`, `long _timezone`,
+    /// `long _dstbias`, `char* _tzname[2]`). The CrtTimeManager binds its
+    /// cells here, so the data exports and __p__daylight / _get_timezone /
+    /// _tzset see one variable (msvcrt_staples_probe: tz_alias).
+    static constexpr u64 DAYLIGHT_OFFSET = 0x2000;
+    static constexpr u64 TIMEZONE_OFFSET = 0x2004;
+    static constexpr u64 DSTBIAS_OFFSET = 0x2008;
+    /// Two pointer-sized entries, then the two 64-byte name buffers.
+    static constexpr u64 TZNAME_OFFSET = 0x2010;
+    static constexpr u64 TZNAME_SIZE = 16 + 2 * 64;
+    /// `int _sys_nerr` and `char* _sys_errlist[_sys_nerr + 1]` (the last slot
+    /// is "Unknown error"), with the message text after the table.
+    static constexpr u64 SYS_NERR_OFFSET = 0x20A0;
+    static constexpr i32 SYS_NERR_VALUE = 43;
+    static constexpr u64 SYS_ERRLIST_OFFSET = 0x20A8;
+    static constexpr u64 SYS_ERRLIST_STR_OFFSET =
+        SYS_ERRLIST_OFFSET + (SYS_NERR_VALUE + 1) * 8;
+    /// x64 `char* argv[]` table (8-byte entries; the x86 one is ARGV_TABLE).
+    static constexpr u64 ARGV64_TABLE_OFFSET = 0x2800;
+    /// msvcrt's lowio table as data: `ioinfo* __pioinfo[64]` (32 ioinfo per
+    /// array, arrays allocated on demand as on Windows) and `ioinfo
+    /// __badioinfo`, the entry for an invalid descriptor. Layout measured by
+    /// msvcrt_ioinfo_probe: an ioinfo is 36 bytes on x86 and 56 on x64 --
+    /// intptr_t osfhnd; char osfile; char pipech; char pipech2[2];
+    /// int lockinitflag (4); CRITICAL_SECTION lock (unowned, DebugInfo -1,
+    /// LockCount -1, SpinCount 4000). Vitreo's descriptor table is the
+    /// authority; the stdio layer mirrors osfhnd/osfile into these cells.
+    static constexpr u64 PIOINFO_OFFSET = 0x3000;
+    static constexpr u32 IOINFO_ARRAYS = 64;
+    static constexpr u32 IOINFO_ARRAY_ELTS = 32;
+    static constexpr u64 BADIOINFO_OFFSET = 0x3200;
+    static constexpr u64 IOINFO0_OFFSET = 0x3240;
+    [[nodiscard]] static constexpr u64 ioinfo_size(bool is_64bit) noexcept {
+        return is_64bit ? 56 : 36;
+    }
+    static_assert(IOINFO0_OFFSET + IOINFO_ARRAY_ELTS * 56 <= REGION_SIZE);
+    static_assert(TZNAME_OFFSET + TZNAME_SIZE <= SYS_NERR_OFFSET);
+    static_assert(SYS_ERRLIST_STR_OFFSET < ARGV64_TABLE_OFFSET);
     static_assert(CTYPE_TABLE_OFFSET + CTYPE_TOTAL_SLOTS * 2 <= MBCTYPE_OFFSET);
     static_assert(MBCTYPE_OFFSET + MBCTYPE_SIZE <= LC_CODEPAGE_OFFSET);
     static_assert(UNGUARDED_READLC_ACTIVE_OFFSET + 4 <= WCMDLINE_STR_OFFSET);
@@ -164,6 +210,14 @@ public:
 
     /// Get address of _wcmdln (wchar_t* cell)
     [[nodiscard]] u64 wcmdln_addr() const noexcept { return m_base + WCMDLN_OFFSET; }
+    [[nodiscard]] u64 pgmptr_addr() const noexcept { return m_base + PGMPTR_OFFSET; }
+    [[nodiscard]] u64 wpgmptr_addr() const noexcept { return m_base + WPGMPTR_OFFSET; }
+
+    /// The main module's path (GetModuleFileName), UTF-8; supplied by the
+    /// loader wiring.
+    using ModulePathSource = std::function<std::string()>;
+    void set_module_path_source(ModulePathSource source) { m_module_path = std::move(source); }
+    [[nodiscard]] std::string module_path() const { return m_module_path ? m_module_path() : std::string{}; }
 
     /// Get address of _HUGE (double)
     [[nodiscard]] u64 huge_addr() const noexcept { return m_base + HUGE_OFFSET; }
@@ -239,10 +293,40 @@ public:
         return m_base + ARGV_VAR_OFFSET;
     }
 
-    /// Get address of the `char* argv[]` pointer table.
+    /// Get address of the `char* argv[]` pointer table the block seeds for
+    /// the guest's bitness (4- or 8-byte entries).
     [[nodiscard]] u64 argv_table_addr() const noexcept {
-        return m_base + ARGV_TABLE_OFFSET;
+        return m_base + (m_guest_64bit ? ARGV64_TABLE_OFFSET : ARGV_TABLE_OFFSET);
     }
+
+    /// `ioinfo* __pioinfo[]` and `ioinfo __badioinfo`.
+    [[nodiscard]] u64 pioinfo_addr() const noexcept { return m_base + PIOINFO_OFFSET; }
+    [[nodiscard]] u64 badioinfo_addr() const noexcept { return m_base + BADIOINFO_OFFSET; }
+
+    /// Fill one ioinfo with the closed-descriptor template (osfhnd -1,
+    /// osfile 0, pipech LF, pipech2 LF LF in the first array and 0 in arrays
+    /// allocated later, lockinitflag 4, an unowned critical section).
+    static void write_closed_ioinfo(GuestMemory& memory, u64 entry, bool is_64bit,
+                                    bool first_array);
+
+    /// The stdio arena that mirrors its descriptors into __pioinfo, and how
+    /// to refresh the mirror (set by the first legacy msvcrt stdio table).
+    void set_ioinfo_owner(const void* owner, std::function<void()> refresh) {
+        m_ioinfo_owner = owner;
+        m_ioinfo_refresh = std::move(refresh);
+    }
+    [[nodiscard]] const void* ioinfo_owner() const noexcept { return m_ioinfo_owner; }
+    void refresh_ioinfo() const { if (m_ioinfo_refresh) m_ioinfo_refresh(); }
+
+    /// msvcrt's `_daylight` / `_timezone` / `_dstbias` / `_tzname` cells.
+    [[nodiscard]] u64 daylight_addr() const noexcept { return m_base + DAYLIGHT_OFFSET; }
+    [[nodiscard]] u64 timezone_addr() const noexcept { return m_base + TIMEZONE_OFFSET; }
+    [[nodiscard]] u64 dstbias_addr() const noexcept { return m_base + DSTBIAS_OFFSET; }
+    [[nodiscard]] u64 tzname_addr() const noexcept { return m_base + TZNAME_OFFSET; }
+
+    /// `int _sys_nerr` and the `char* _sys_errlist[]` table.
+    [[nodiscard]] u64 sys_nerr_addr() const noexcept { return m_base + SYS_NERR_OFFSET; }
+    [[nodiscard]] u64 sys_errlist_addr() const noexcept { return m_base + SYS_ERRLIST_OFFSET; }
 
     /// Get address of the writable `wchar_t** __wargv` global.
     [[nodiscard]] u64 wargv_var_addr() const noexcept {
@@ -301,6 +385,9 @@ private:
     std::string m_command_line;
     std::u16string m_wide_command_line;
     DirectoryLister m_directory_lister;
+    ModulePathSource m_module_path;
+    const void* m_ioinfo_owner{nullptr};
+    std::function<void()> m_ioinfo_refresh;
 };
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

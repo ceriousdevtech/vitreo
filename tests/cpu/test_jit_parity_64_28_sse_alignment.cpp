@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): SSE 128-bit
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): SSE 128-bit
 // memory operand alignment.
 
 #include "jit_parity_64_fixture.hpp"
@@ -15,11 +15,11 @@
 // beside it). The explicitly unaligned spellings -- MOVUPS, MOVUPD, MOVDQU,
 // LDDQU -- are the exceptions, and VEX encodings carry no such rule at all.
 //
-// This sweeps the legacy m128 families through BOTH engines with the operand
+// This sweeps the legacy m128 families through both engines with the operand
 // misaligned by one and requires them to agree. It is a gate rather than a
 // one-off audit: a new SSE lowering that reaches memory by some path without
 // the check shows up here instead of in a guest.
-// A VEX-encoded 128-bit memory operand has NO alignment requirement (Intel SDM
+// A VEX-encoded 128-bit memory operand has no alignment requirement (Intel SDM
 // Vol. 2: VEX forms are unaligned unless the opcode says otherwise). Raising
 // #GP on one is not a missing feature, it is a fabricated fault in the middle
 // of code the guest expects to run.
@@ -29,13 +29,12 @@
 // alignment check guarded only on `instr.prefixes.vex`. That field is already
 // cleared by compile_sse's VEX.128 bridge, which re-presents a legacy-shaped
 // instruction to those same lowerings, so every bridged VEX form took the
-// legacy check. `VPXOR xmm2, xmm1, [rdi]` at steam.exe+0x16ddc, inside Steam's
-// AES-NI/PCLMULQDQ startup path with rdi 8-byte aligned, raised 0xC0000005 and
-// Steam died before spawning its UI. The correct predicate is
+// legacy check. `VPXOR xmm2, xmm1, [rdi]` in an AES-NI/PCLMULQDQ path, with
+// rdi 8-byte aligned, raised 0xC0000005. The correct predicate is
 // `!instr.prefixes.vex && !m_current_original_vex`, which is what every
 // equivalent site in sse.cpp already used.
 TEST_F(JitParity64Test, VexM128MemoryOperandsNeverRaiseOnMisalignment) {
-    constexpr GuestAddr kBase = 0x14000C000ull;   // 16-byte aligned
+    constexpr GuestAddr kBase = 0x1014000C000ull;   // 16-byte aligned
     ASSERT_TRUE(m_memory->map_region(kBase, 0x1000,
                                      MemoryProtection::ReadWrite));
     struct Form { const char* name; std::vector<u8> bytes; };
@@ -91,7 +90,7 @@ TEST_F(JitParity64Test, VexM128MemoryOperandsNeverRaiseOnMisalignment) {
 }
 
 TEST_F(JitParity64Test, LegacySseM128MemoryOperandsAgreeOnAlignmentFault) {
-    constexpr GuestAddr kBase = 0x14000C000ull;   // 16-byte aligned
+    constexpr GuestAddr kBase = 0x1014000C000ull;   // 16-byte aligned
     ASSERT_TRUE(m_memory->map_region(kBase, 0x1000,
                                      MemoryProtection::ReadWrite));
 
@@ -157,7 +156,7 @@ TEST_F(JitParity64Test, LegacySseM128MemoryOperandsAgreeOnAlignmentFault) {
         // Non-temporal STORES -- the memory operand is the destination
         {"movntps", {},      {0x0F, 0x2B}, false, false},
         {"movntdq", {0x66}, {0x0F, 0xE7}, false, false},
-        // The explicitly unaligned spellings: these must NOT raise
+        // The explicitly unaligned spellings: these must not raise
         {"movups",  {},      {0x0F, 0x10}, false, true},
         {"movupd",  {0x66}, {0x0F, 0x10}, false, true},
         {"movdqu",  {0xF3}, {0x0F, 0x6F}, false, true},
@@ -341,7 +340,7 @@ TEST_F(JitParity64Test, LegacySseM128MemoryOperandsAgreeOnAlignmentFault) {
 // operand here ends exactly at the end of a mapped page with nothing mapped
 // after it, so a 16-byte read would also fault.
 TEST_F(JitParity64Test, LegacySseNarrowMemoryOperandsNeverRaiseOnMisalignment) {
-    constexpr GuestAddr kBase = 0x14000C000ull;
+    constexpr GuestAddr kBase = 0x1014000C000ull;
     ASSERT_TRUE(m_memory->map_region(kBase, 0x1000,
                                      MemoryProtection::ReadWrite));
     ASSERT_TRUE(m_memory->read_u64(kBase + 0x1000).is_err())

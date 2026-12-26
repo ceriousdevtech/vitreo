@@ -4,7 +4,7 @@
 #include "kernel32_cpuz_fixture.hpp"
 #include <atomic>
 #include <chrono>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <ipc/ipc_gate.hpp>
 #include <unistd.h>
 #include <thread>
@@ -461,4 +461,42 @@ TEST_F(Kernel32CpuzTest, GetQueuedCompletionStatusEx_AlertableDeliversApc) {
     EXPECT_EQ(memory.read_u32(num_out).value_or(1), 0u);
     EXPECT_EQ(seen_data.load(std::memory_order_relaxed), 0xABCDEF02ull);
     EXPECT_FALSE(threads.has_pending_user_apcs(threads.main_thread_id()));
+}
+
+TEST_F(Kernel32CpuzTest, ShutdownWakesAParkedTimerQueueTimerThread) {
+    // A timer-queue timer's thread parks on its own condition variable until
+    // its DueTime; exit joins every such host thread
+    // (ThreadManager::join_host_threads). A guest that crashed with a far
+    // timer armed hung the host in that join for good, so begin_shutdown
+    // must wake the thread rather than leave it to the deadline.
+    constexpr GuestAddr timer_out = DATA_BASE + 0x100;
+    constexpr GuestAddr callback = 0x00401000;
+    const GuestAddr stack = cpu.sp();
+    ASSERT_TRUE(memory.write_u32(stack + 4, timer_out).is_ok());
+    ASSERT_TRUE(memory.write_u32(stack + 8, 0).is_ok());           // default queue
+    ASSERT_TRUE(memory.write_u32(stack + 12, callback).is_ok());
+    ASSERT_TRUE(memory.write_u32(stack + 16, 0).is_ok());          // Parameter
+    ASSERT_TRUE(memory.write_u32(stack + 20, 0xFFFFFFFEu).is_ok()); // DueTime
+    ASSERT_TRUE(memory.write_u32(stack + 24, 0).is_ok());          // Period
+    ASSERT_TRUE(memory.write_u32(stack + 28, 0).is_ok());          // Flags
+    mgr.impl_CreateTimerQueueTimer(marshaler);
+    ASSERT_EQ(cpu.gpr.rax, 1u);
+    ASSERT_NE(memory.read_u32(timer_out).value_or(0), 0u);
+
+    mgr.begin_shutdown();
+    std::atomic<bool> joined{false};
+    std::thread joiner([&] {
+        threads.join_host_threads();
+        joined.store(true, std::memory_order_release);
+    });
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!joined.load(std::memory_order_acquire) &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    const bool finished = joined.load(std::memory_order_acquire);
+    if (!finished) joiner.detach(); else joiner.join();
+    EXPECT_TRUE(finished)
+        << "the timer thread stayed parked through begin_shutdown";
 }

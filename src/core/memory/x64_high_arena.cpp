@@ -60,7 +60,7 @@ u64 probe_anchor() noexcept {
     }
 
     // Nothing free down to the floor. Return the default so the resulting
-    // claim failure is the honest, familiar one rather than a layout no
+    // claim failure is the right, familiar one rather than a layout no
     // caller expected.
     std::fprintf(stderr,
                  "[x64-arena] no free %llu GiB window between 0x%llx and "

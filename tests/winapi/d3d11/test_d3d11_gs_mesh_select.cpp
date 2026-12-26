@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 //
-// WS5 Task 7: the GS path selector's truth table. Every row names a contract
-// rule (host-offload plan WS5 G10-G20, D3)
-// and the exact reason it gives.
+// The GS path selector's truth table. Every row names a contract rule and the
+// exact reason it gives.
 
 #include <gtest/gtest.h>
 

@@ -260,6 +260,50 @@ TEST_F(D3D11BindingRulesTest, OutputBindsUnbindAndRefuseShaderResourcesOnEverySt
     }
 }
 
+// The output-merger side of the hazard check is memoised per binding of the
+// render targets and depth-stencil view (ContextState::OutputCoverMemo). The
+// rules are a05's rows b/d/f and p: an SRV of a resource bound as an output
+// binds NULL; once the output is replaced or unbound the SRV binds again.
+// Every way the bound outputs change between two SRV binds must be seen.
+TEST_F(D3D11BindingRulesTest, HazardCheckFollowsEveryOutputRebind) {
+    const auto ps = [&](u32 n) { return get_array(73, 0, n); };
+    const GuestAddr tA = texture2d(16, 1, 1, RGBA8, COLOUR);
+    const GuestAddr tB = texture2d(16, 1, 1, RGBA8, COLOUR);
+    const GuestAddr srvA = srv(tA), srvB = srv(tB);
+    const GuestAddr rtvA = rtv(tA), rtvB = rtv(tB);
+    const GuestAddr depth =
+        texture2d(16, 1, 1, R24G8_TYPELESS, BIND_DS | BIND_SRV);
+    const GuestAddr srvDepth = srv(depth, {R24_UNORM_X8, 4, 0, 1, 0, 0});
+    const GuestAddr dsvW = dsv(depth, 0);
+    ctx(110, {});
+    // A bound: A refused, B binds.
+    set_rts({rtvA}, 0);
+    set_srvs(8, 0, {srvA, srvB});
+    EXPECT_EQ(ps(2), (std::vector<GuestAddr>{0, srvB}));
+    // Replace A with B (unbinds the SRV of B): A binds, B is refused.
+    set_rts({rtvB}, 0);
+    EXPECT_EQ(ps(2), (std::vector<GuestAddr>{0, 0}));
+    set_srvs(8, 0, {srvA, srvB});
+    EXPECT_EQ(ps(2), (std::vector<GuestAddr>{srvA, 0}));
+    // The same target in another slot is still an output.
+    set_rts({0, rtvB}, 0);
+    set_srvs(8, 0, {srvA, srvB});
+    EXPECT_EQ(ps(2), (std::vector<GuestAddr>{srvA, 0}));
+    // A depth-stencil view added beside it, then the targets taken away.
+    set_rts({0, rtvB}, dsvW);
+    set_srvs(8, 2, {srvDepth});
+    EXPECT_EQ(ps(3), (std::vector<GuestAddr>{srvA, 0, 0}));
+    set_rts({}, 0);
+    set_srvs(8, 0, {srvA, srvB, srvDepth});
+    EXPECT_EQ(ps(3), (std::vector<GuestAddr>{srvA, srvB, srvDepth}));
+    // ClearState unbinds everything; binding A as an output again refuses
+    // A's SRV once more.
+    ctx(110, {});
+    set_rts({rtvA}, 0);
+    set_srvs(8, 0, {srvA, srvB});
+    EXPECT_EQ(ps(2), (std::vector<GuestAddr>{0, srvB}));
+}
+
 TEST_F(D3D11BindingRulesTest, HazardsAreTrackedPerSubresource) {
     const auto ps = [&](u32 n) { return get_array(73, 0, n); };
     // Mips (rows i/j): only the mip written conflicts.

@@ -5,6 +5,7 @@
 #include <vitreo/common.hpp>
 #include "hardware/contracts/gamepad_background_input.hpp"
 
+#include <functional>
 #include <memory>
 
 namespace vitreo::hardware {
@@ -40,6 +41,12 @@ public:
     /// Optional native event monitoring required by focus-independent HID I/O.
     /// Unsupported hosts return no lease; callers must not use stale snapshots.
     [[nodiscard]] virtual std::shared_ptr<GamepadBackgroundInputLease> acquire_background_input() {return {};}
+    /// Registers the one listener told that a controller connected or
+    /// disconnected after it was set (an empty function clears it). It may
+    /// run on any host thread and must not block; it carries no state, the
+    /// listener queries the slots again. Hosts with no connection events
+    /// keep this default, and their callers see changes only by querying.
+    virtual void set_connection_listener(std::function<void()> listener) {(void)listener;}
 };
 
 [[nodiscard]] std::shared_ptr<GamepadHost> make_platform_gamepad_host();

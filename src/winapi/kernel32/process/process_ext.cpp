@@ -14,25 +14,30 @@
 /// else, so they stay file-local here rather than becoming header entries.
 ///
 /// CreateProcessA and LoadModule were 4,000 lines away in a run named
-/// "Additional Win32 stubs" — gathered in, because process creation belongs
+/// "Additional Win32 stubs" -- gathered in, because process creation belongs
 /// with process creation.
 
 #include "winapi/kernel32/kernel32_ext.hpp"
+#include "vitreo/case_fold.hpp"
 #include "winapi/kernel32/console/console.hpp"
+#include "winapi/kernel32/memory/remote_memory.hpp"
 
 #include <algorithm>
 #include "winapi/kernel32/kernel32_ext_internal.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/handle.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
+#include "winapi/kernel32/kernel32_switches.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
+#include "winapi/kernel32/process/materialize_executable.hpp"
 #include "winapi/common/elevation.hpp"
 #include "platform/macos/elevation_authorization.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/kernel32/process/batch_command_line.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/advapi32/security/file_execute_access.hpp"
@@ -41,8 +46,8 @@
 #include "core/memory/guest_memory.hpp"
 #include "core/pe/parser/pe_parser.hpp"
 #include "core/pe/parser/manifest_info.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "ipc/process_handle.hpp"
 #include "ipc/hwnd_registry.hpp"
@@ -57,7 +62,7 @@
 #include <vector>
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 namespace {
 
@@ -114,6 +119,21 @@ std::mutex g_inherited_handle_spawn_mutex;
         start = semi + 1;
     }
     return dirs;
+}
+
+/// The image starts with an MZ header whose e_lfanew (offset 0x3C) names a
+/// "PE\0\0" signature (winnt.h IMAGE_DOS_SIGNATURE / IMAGE_NT_SIGNATURE).
+[[nodiscard]] bool createprocess_is_pe_image(const std::string& host_path) {
+    std::ifstream in(host_path, std::ios::binary);
+    unsigned char dos[0x40] = {};
+    if (!in.read(reinterpret_cast<char*>(dos), sizeof dos)) return false;
+    if (dos[0] != 'M' || dos[1] != 'Z') return false;
+    const u32 lfanew = static_cast<u32>(dos[0x3C]) | (static_cast<u32>(dos[0x3D]) << 8) |
+                       (static_cast<u32>(dos[0x3E]) << 16) | (static_cast<u32>(dos[0x3F]) << 24);
+    unsigned char sig[4] = {};
+    in.seekg(lfanew);
+    if (!in.read(reinterpret_cast<char*>(sig), sizeof sig)) return false;
+    return sig[0] == 'P' && sig[1] == 'E' && sig[2] == 0 && sig[3] == 0;
 }
 
 [[nodiscard]] bool createprocess_guest_file_exists(capsule::Vfs& vfs,
@@ -306,45 +326,83 @@ void Kernel32ExtManager::impl_CreateProcessW(Marshaler& m) {
 }
 
 void Kernel32ExtManager::impl_CreateProcessAsUserW(Marshaler& m) {
+    impl_CreateProcessAsUserCommon(m, /*ansi_strings=*/false);
+}
+
+void Kernel32ExtManager::impl_CreateProcessAsUserA(Marshaler& m) {
+    impl_CreateProcessAsUserCommon(m, /*ansi_strings=*/true);
+}
+
+void Kernel32ExtManager::impl_CreateProcessAsUserCommon(Marshaler& m,
+                                                        bool ansi_strings) {
+    // BOOL CreateProcessAsUser{A,W}(HANDLE hToken, <CreateProcess arguments>).
+    // https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessasuserw
+    //
+    // Learn says the caller "may require" SeAssignPrimaryTokenPrivilege when
+    // the token "is not assignable" without defining the term. Measured on
+    // Windows (tools/oracle_probe/createprocess_as_user_probe.c and its
+    // .expected / .x86.expected), identically from a caller holding no
+    // privileges at all:
+    //  - hToken NULL runs the child under the caller's own token, exactly as
+    //    CreateProcessW does.
+    //  - a handle that is not a token: ERROR_INVALID_HANDLE.
+    //  - TOKEN_ASSIGN_PRIMARY | TOKEN_QUERY access is required, failing with
+    //    ERROR_ACCESS_DENIED; TOKEN_DUPLICATE is not, though Learn lists it.
+    //  - an impersonation token at SecurityImpersonation or above is
+    //    accepted; Identification or Anonymous: ERROR_BAD_IMPERSONATION_LEVEL.
+    //  - the caller's own token, a duplicate of it (primary or impersonation)
+    //    and a restricted version of it are all assignable: no
+    //    ERROR_PRIVILEGE_NOT_HELD. The privilege only matters for a token from
+    //    another logon session, and every token a Vitreo guest can hold
+    //    derives from its own process token (LogonUserW refuses), so that
+    //    failure has no input that reaches it.
+    //  - every failure zeroes *lpProcessInformation.
     constexpr u32 TOKEN_ASSIGN_PRIMARY = 0x0001;
-    constexpr u32 TOKEN_DUPLICATE = 0x0002;
     constexpr u32 TOKEN_QUERY = 0x0008;
-    constexpr u32 REQUIRED_ACCESS =
-        TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_QUERY;
+    constexpr u32 REQUIRED_ACCESS = TOKEN_ASSIGN_PRIMARY | TOKEN_QUERY;
+    constexpr u32 kSecurityImpersonation = 2;
+    constexpr u32 kTokenImpersonation = 2;
 
     const Handle token = static_cast<Handle>(m.arg(0));
-    ipc::ipc_log("CreateProcessAsUserW ENTER token=0x%x", static_cast<unsigned>(token));
-    if (m_security_stubs == nullptr ||
-        !m_security_stubs->is_token_handle(token)) {
-        ipc::ipc_log("CreateProcessAsUserW FAILED: ERROR_INVALID_HANDLE");
-        set_last_error(error_codes::ERROR_INVALID_HANDLE);
-        m.set_return(0);
+    if (token == 0) {
+        impl_CreateProcessCommon(m, 1, std::nullopt,
+                                 /*with_token_w_layout=*/false, ansi_strings);
         return;
     }
-    if (m_security_stubs->token_type(token) != 1) {
-        ipc::ipc_log("CreateProcessAsUserW FAILED: ERROR_BAD_TOKEN_TYPE");
-        set_last_error(error_codes::ERROR_BAD_TOKEN_TYPE);
+    const auto fail = [&](u32 error) {
+        if (const GuestAddr pi = m.arg_ptr(10); pi != 0) {
+            const u32 ptr_size = m.cpu_is_64bit() ? 8u : 4u;
+            (void)m.write_ptr(pi, 0);
+            (void)m.write_ptr(pi + ptr_size, 0);
+            (void)m_memory.write_u32(pi + ptr_size * 2, 0);
+            (void)m_memory.write_u32(pi + ptr_size * 2 + 4, 0);
+        }
+        ipc::ipc_log("CreateProcessAsUser token=0x%x FAILED error=%u",
+                     static_cast<unsigned>(token), error);
+        set_last_error(error);
         m.set_return(0);
+    };
+    if (m_security_stubs == nullptr ||
+        !m_security_stubs->is_token_handle(token)) {
+        fail(error_codes::ERROR_INVALID_HANDLE);
         return;
     }
     if (!m_security_stubs->token_has_access(token, REQUIRED_ACCESS)) {
-        ipc::ipc_log("CreateProcessAsUserW FAILED: ERROR_ACCESS_DENIED");
-        set_last_error(error_codes::ERROR_ACCESS_DENIED);
-        m.set_return(0);
+        fail(error_codes::ERROR_ACCESS_DENIED);
         return;
     }
-    if (!m_security_stubs->token_has_restrictions(token) &&
-        (m_elevation == nullptr || !m_elevation->is_elevated())) {
-        ipc::ipc_log("CreateProcessAsUserW FAILED: ERROR_PRIVILEGE_NOT_HELD");
-        set_last_error(error_codes::ERROR_PRIVILEGE_NOT_HELD);
-        m.set_return(0);
+    if (m_security_stubs->token_type(token) == kTokenImpersonation &&
+        m_security_stubs->token_impersonation_level(token) <
+            kSecurityImpersonation) {
+        fail(error_codes::ERROR_BAD_IMPERSONATION_LEVEL);
         return;
     }
 
-    ipc::ipc_log("CreateProcessAsUserW token=0x%x restricted=%d",
+    ipc::ipc_log("CreateProcessAsUser token=0x%x restricted=%d",
                  static_cast<unsigned>(token),
                  m_security_stubs->token_has_restrictions(token) ? 1 : 0);
-    impl_CreateProcessCommon(m, 1, token);
+    impl_CreateProcessCommon(m, 1, token, /*with_token_w_layout=*/false,
+                             ansi_strings);
 }
 
 void Kernel32ExtManager::impl_CreateProcessWithTokenW(Marshaler& m) {
@@ -381,7 +439,7 @@ void Kernel32ExtManager::impl_CreateProcessWithTokenW(Marshaler& m) {
     }
     // CreateProcessWithTokenW requires SE_IMPERSONATE_NAME. Model that as the
     // same gate CreateProcessAsUserW uses: restricted tokens or an elevated
-    // process. Otherwise fail honestly so callers can fall back to
+    // process. Otherwise fail so callers can fall back to
     // CreateProcessW.
     if (!m_security_stubs->token_has_restrictions(token) &&
         (m_elevation == nullptr || !m_elevation->is_elevated())) {
@@ -390,7 +448,7 @@ void Kernel32ExtManager::impl_CreateProcessWithTokenW(Marshaler& m) {
         return;
     }
     // LOGON_WITH_PROFILE / LOGON_NETCREDENTIALS_ONLY need profile load we do
-    // not implement; fail honestly rather than pretend the profile exists.
+    // not implement; fail rather than pretend the profile exists.
     if (logon_flags != 0) {
         ipc::ipc_log(
             "CreateProcessWithTokenW unsupported logon_flags=0x%x",
@@ -473,77 +531,118 @@ void Kernel32ExtManager::impl_CreateProcessWithLogonW(Marshaler& m) {
 #define VITREO_CREATEPROCESS_FAIL(reason_literal)                             \
     ipc::ipc_log("CreateProcess FAILED: %s", reason_literal)
 
-void Kernel32ExtManager::impl_CreateProcessCommon(
-    Marshaler& m, usize argument_offset, std::optional<Handle> token,
-    bool with_token_w_layout, bool ansi_strings) {
-    // CreateProcessW layout (argument_offset applied):
-    //   app, cmd, psa, tsa, inherit, flags, env, cwd, si, pi
-    // CreateProcessWithTokenW layout (with_token_w_layout):
-    //   token, logonFlags, app, cmd, flags, env, cwd, si, pi
-    GuestAddr application_name_ptr;
-    GuestAddr command_line_ptr;
+/// Everything one CreateProcess call carries from one step to the next: the
+/// decoded arguments, what the attribute list selected, the resolved image,
+/// the inheritance descriptors and the child's environment, then the handles
+/// reported back to the caller.
+struct Kernel32ExtManager::CreateProcessState {
+    GuestAddr application_name_ptr = 0;
+    GuestAddr command_line_ptr = 0;
     GuestAddr process_attributes_ptr = 0;
     GuestAddr thread_attributes_ptr = 0;
-    bool inherit_handles;
-    u32 creation_flags;
+    bool inherit_handles = false;
+    u32 creation_flags = 0;
     GuestAddr environment_ptr = 0;
-    GuestAddr current_directory_ptr;
-    GuestAddr startup_info_ptr;
-    GuestAddr process_information_ptr;
-    if (with_token_w_layout) {
-        // argument_offset skips the extra leading credential arguments of
-        // CreateProcessWithLogonW (user, domain, password vs. hToken).
-        application_name_ptr = m.arg_ptr(argument_offset + 2);
-        command_line_ptr = m.arg_ptr(argument_offset + 3);
-        inherit_handles = false;
-        creation_flags = m.arg32(argument_offset + 4);
-        environment_ptr = m.arg_ptr(argument_offset + 5);
-        current_directory_ptr = m.arg_ptr(argument_offset + 6);
-        startup_info_ptr = m.arg_ptr(argument_offset + 7);
-        process_information_ptr = m.arg_ptr(argument_offset + 8);
-    } else {
-        application_name_ptr = m.arg_ptr(argument_offset + 0);
-        command_line_ptr = m.arg_ptr(argument_offset + 1);
-        process_attributes_ptr = m.arg_ptr(argument_offset + 2);
-        thread_attributes_ptr = m.arg_ptr(argument_offset + 3);
-        inherit_handles = m.arg(argument_offset + 4) != 0;
-        creation_flags = static_cast<u32>(m.arg(argument_offset + 5));
-        environment_ptr = m.arg_ptr(argument_offset + 6);
-        current_directory_ptr = m.arg_ptr(argument_offset + 7);
-        startup_info_ptr = m.arg_ptr(argument_offset + 8);
-        process_information_ptr = m.arg_ptr(argument_offset + 9);
-    }
+    GuestAddr current_directory_ptr = 0;
+    GuestAddr startup_info_ptr = 0;
+    GuestAddr process_information_ptr = 0;
+    bool ansi_strings = false;
 
-    // SECURITY_ATTRIBUTES.bInheritHandle for the returned hProcess / hThread.
-    // Layout: nLength (4), pad to pointer, lpSecurityDescriptor, BOOL bInherit.
-    const auto read_sa_inherit = [&](GuestAddr sa) -> bool {
-        if (sa == 0) return false;
-        const GuestAddr inherit_off = m.cpu_is_64bit() ? 16u : 8u;
-        const auto v = m_memory.read_u32(sa + inherit_off);
-        return v.is_ok() && v.value() != 0;
-    };
-    const bool process_handle_inherit = read_sa_inherit(process_attributes_ptr);
-    const bool thread_handle_inherit = read_sa_inherit(thread_attributes_ptr);
+    bool process_handle_inherit = false;
+    bool thread_handle_inherit = false;
+    bool breakaway = false;
 
-    constexpr u32 EXTENDED_STARTUPINFO_PRESENT = 0x00080000;
-    // A child created with CREATE_BREAKAWAY_FROM_JOB is not part of its
-    // creator's job; it must outlive the creator, so it breaks away from the
-    // session's kill-on-close ownership (no parent-death watch).
-    constexpr u32 CREATE_BREAKAWAY_FROM_JOB = 0x01000000;
-    const bool breakaway =
-        (creation_flags & CREATE_BREAKAWAY_FROM_JOB) != 0;
     std::optional<std::vector<Handle>> selected_inherited_handles;
     std::optional<std::vector<Handle>> selected_job_handles;
+    std::vector<std::shared_ptr<JobState>> jobs;
     std::array<u64, 2> selected_mitigation_policy{};
     u32 selected_mitigation_policy_size = 0;
     std::optional<u32> selected_child_process_policy;
     std::optional<u64> selected_pseudo_console;
-    if ((creation_flags & EXTENDED_STARTUPINFO_PRESENT) != 0) {
-        if (startup_info_ptr == 0) {
+
+    std::string pseudo_console_handles;
+    std::vector<Handle> console_channels;
+
+    std::string app_path;
+    std::string full_cmdline;
+    std::string child_current_directory;
+    std::vector<std::string> app_candidates;
+
+    Result<std::pair<std::string, bool>, capsule::VfsError> executable =
+        Result<std::pair<std::string, bool>, capsule::VfsError>::err(
+            capsule::VfsError::FileNotFound);
+    bool current_elevated = false;
+
+    std::string inherited_pipes;
+    std::string inherited_sync;
+    std::string inherited_mappings;
+    std::string inherited_jobs;
+    u32 reported_pid = 0;
+    u32 reported_tid = 0;
+    std::vector<std::string> process_attribute_environment;
+    std::vector<std::string> guest_environment;
+
+    pid_t child_pid = 0;
+    Handle process_handle = 0;
+    Handle thread_handle = NULL_HANDLE;
+};
+
+namespace {
+
+// SECURITY_ATTRIBUTES.bInheritHandle for the returned hProcess / hThread.
+// Layout: nLength (4), pad to pointer, lpSecurityDescriptor, BOOL bInherit.
+[[nodiscard]] bool createprocess_read_sa_inherit(Marshaler& m,
+                                                 GuestMemory& memory,
+                                                 GuestAddr sa) {
+    if (sa == 0) return false;
+    const GuestAddr inherit_off = m.cpu_is_64bit() ? 16u : 8u;
+    const auto v = memory.read_u32(sa + inherit_off);
+    return v.is_ok() && v.value() != 0;
+}
+
+} // namespace
+
+void Kernel32ExtManager::createprocess_read_arguments(
+    Marshaler& m, usize argument_offset, bool with_token_w_layout,
+    CreateProcessState& st) {
+    // CreateProcessW layout (argument_offset applied):
+    //   app, cmd, psa, tsa, inherit, flags, env, cwd, si, pi
+    // CreateProcessWithTokenW layout (with_token_w_layout):
+    //   token, logonFlags, app, cmd, flags, env, cwd, si, pi
+    if (with_token_w_layout) {
+        // argument_offset skips the extra leading credential arguments of
+        // CreateProcessWithLogonW (user, domain, password vs. hToken).
+        st.application_name_ptr = m.arg_ptr(argument_offset + 2);
+        st.command_line_ptr = m.arg_ptr(argument_offset + 3);
+        st.inherit_handles = false;
+        st.creation_flags = m.arg32(argument_offset + 4);
+        st.environment_ptr = m.arg_ptr(argument_offset + 5);
+        st.current_directory_ptr = m.arg_ptr(argument_offset + 6);
+        st.startup_info_ptr = m.arg_ptr(argument_offset + 7);
+        st.process_information_ptr = m.arg_ptr(argument_offset + 8);
+    } else {
+        st.application_name_ptr = m.arg_ptr(argument_offset + 0);
+        st.command_line_ptr = m.arg_ptr(argument_offset + 1);
+        st.process_attributes_ptr = m.arg_ptr(argument_offset + 2);
+        st.thread_attributes_ptr = m.arg_ptr(argument_offset + 3);
+        st.inherit_handles = m.arg32(argument_offset + 4) != 0;
+        st.creation_flags = static_cast<u32>(m.arg(argument_offset + 5));
+        st.environment_ptr = m.arg_ptr(argument_offset + 6);
+        st.current_directory_ptr = m.arg_ptr(argument_offset + 7);
+        st.startup_info_ptr = m.arg_ptr(argument_offset + 8);
+        st.process_information_ptr = m.arg_ptr(argument_offset + 9);
+    }
+}
+
+bool Kernel32ExtManager::createprocess_read_attribute_list(
+    Marshaler& m, CreateProcessState& st) {
+    constexpr u32 EXTENDED_STARTUPINFO_PRESENT = 0x00080000;
+    if ((st.creation_flags & EXTENDED_STARTUPINFO_PRESENT) != 0) {
+        if (st.startup_info_ptr == 0) {
             set_last_error(error_codes::ERROR_INVALID_PARAMETER);
             VITREO_CREATEPROCESS_FAIL("ERROR_INVALID_PARAMETER");
             m.set_return(0);
-            return;
+            return false;
         }
 
         // STARTUPINFOEXW appends lpAttributeList immediately after
@@ -553,22 +652,22 @@ void Kernel32ExtManager::impl_CreateProcessCommon(
         GuestAddr attribute_list = 0;
         if (m.cpu_is_64bit()) {
             auto value =
-                m_memory.read_u64(startup_info_ptr + attribute_list_offset);
+                m_memory.read_u64(st.startup_info_ptr + attribute_list_offset);
             if (value.is_err()) {
                 set_last_error(error_codes::ERROR_INVALID_PARAMETER);
                 VITREO_CREATEPROCESS_FAIL("ERROR_INVALID_PARAMETER");
                 m.set_return(0);
-                return;
+                return false;
             }
             attribute_list = value.value();
         } else {
             auto value =
-                m_memory.read_u32(startup_info_ptr + attribute_list_offset);
+                m_memory.read_u32(st.startup_info_ptr + attribute_list_offset);
             if (value.is_err()) {
                 set_last_error(error_codes::ERROR_INVALID_PARAMETER);
                 VITREO_CREATEPROCESS_FAIL("ERROR_INVALID_PARAMETER");
                 m.set_return(0);
-                return;
+                return false;
             }
             attribute_list = value.value();
         }
@@ -585,114 +684,164 @@ void Kernel32ExtManager::impl_CreateProcessCommon(
                 set_last_error(error_codes::ERROR_INVALID_PARAMETER);
                 VITREO_CREATEPROCESS_FAIL("ERROR_INVALID_PARAMETER");
                 m.set_return(0);
-                return;
+                return false;
             }
-            selected_inherited_handles = found->second.inherited_handles;
-            selected_job_handles = found->second.job_handles;
-            selected_mitigation_policy = found->second.mitigation_policy;
-            selected_mitigation_policy_size =
+            st.selected_inherited_handles = found->second.inherited_handles;
+            st.selected_job_handles = found->second.job_handles;
+            st.selected_mitigation_policy = found->second.mitigation_policy;
+            st.selected_mitigation_policy_size =
                 found->second.mitigation_policy_size;
-            selected_child_process_policy =
+            st.selected_child_process_policy =
                 found->second.child_process_policy;
-            selected_pseudo_console = found->second.pseudo_console;
+            st.selected_pseudo_console = found->second.pseudo_console;
         }
     }
+    return true;
+}
 
+bool Kernel32ExtManager::createprocess_attach_pseudo_console(
+    Marshaler& m, CreateProcessState& st) {
     // PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE: the child's console is the
     // pseudoconsole, so both of its pipe ends have to cross the process
-    // boundary with the SAME numeric handle values, and the child has to be
+    // boundary with the same numeric handle values, and the child has to be
     // told which they are. Windows does this inside conhost; here the two are
     // transferred explicitly and named on the child's command line.
-    std::string pseudo_console_handles;
-    std::vector<Handle> console_channels;
-    if (selected_pseudo_console.has_value() && m_console_manager != nullptr) {
+    if (st.selected_pseudo_console.has_value() && m_console_manager != nullptr) {
         const auto pc =
-            m_console_manager->pseudo_consoles().find(*selected_pseudo_console);
+            m_console_manager->pseudo_consoles().find(*st.selected_pseudo_console);
         if (!pc.has_value()) {
             VITREO_TRACE("[conpty] CreateProcess: unknown HPCON 0x%llx\n",
-                         static_cast<unsigned long long>(*selected_pseudo_console));
+                         static_cast<unsigned long long>(*st.selected_pseudo_console));
             set_last_error(error_codes::ERROR_INVALID_PARAMETER);
             VITREO_CREATEPROCESS_FAIL("ERROR_INVALID_PARAMETER");
             m.set_return(0);
-            return;
+            return false;
         }
         for (const Handle h : {pc->input, pc->output}) {
-            if (h != NULL_HANDLE) console_channels.push_back(h);
+            if (h != NULL_HANDLE) st.console_channels.push_back(h);
         }
         char buf[48];
         std::snprintf(buf, sizeof(buf), "%u,%u",
                       static_cast<unsigned>(pc->input),
                       static_cast<unsigned>(pc->output));
-        pseudo_console_handles = buf;
+        st.pseudo_console_handles = buf;
         VITREO_TRACE("[conpty] CreateProcess: child console = HPCON 0x%llx "
                      "(in=0x%x out=0x%x)\n",
-                     static_cast<unsigned long long>(*selected_pseudo_console),
+                     static_cast<unsigned long long>(*st.selected_pseudo_console),
                      pc->input, pc->output);
     }
+    return true;
+}
 
-    if (selected_inherited_handles.has_value() && !inherit_handles) {
+bool Kernel32ExtManager::createprocess_validate_attribute_handles(
+    Marshaler& m, CreateProcessState& st) {
+    if (st.selected_inherited_handles.has_value() && !st.inherit_handles) {
         // PROC_THREAD_ATTRIBUTE_HANDLE_LIST requires bInheritHandles=TRUE.
         set_last_error(error_codes::ERROR_INVALID_PARAMETER);
         VITREO_CREATEPROCESS_FAIL("ERROR_INVALID_PARAMETER");
         m.set_return(0);
-        return;
+        return false;
     }
-    if (selected_job_handles.has_value()) {
+    {
         std::lock_guard lock(m_job_mutex);
-        for (const Handle job_handle : *selected_job_handles) {
-            if (!m_jobs.contains(job_handle)) {
-                set_last_error(error_codes::ERROR_INVALID_HANDLE);
-                VITREO_CREATEPROCESS_FAIL("ERROR_INVALID_HANDLE");
+        st.jobs = m_current_jobs;
+        // PE limit flags occupy offset 16 in either extended-limit layout.
+        // Job membership does not depend on inheriting a job HANDLE.
+        constexpr u32 kBreakawayOk = 0x00000800;
+        constexpr u32 kSilentBreakawayOk = 0x00001000;
+        while (!st.jobs.empty()) {
+            const auto& job = st.jobs.back();
+            u32 flags = 0;
+            if (job->shared) {
+                ipc::JobSettings settings;
+                if (!job->shared->read_settings(settings)) {
+                    set_last_error(error_codes::ERROR_INVALID_HANDLE);
+                    m.set_return(0);
+                    return false;
+                }
+                std::memcpy(&flags, settings.extended_limits.data() + 16, sizeof(flags));
+            } else {
+                std::memcpy(&flags, job->extended_limits.data() + 16, sizeof(flags));
+            }
+            if ((flags & kSilentBreakawayOk) != 0 ||
+                (st.breakaway && (flags & kBreakawayOk) != 0)) {
+                st.jobs.pop_back();
+                continue;
+            }
+            if (st.breakaway && st.jobs.size() == m_current_jobs.size()) {
+                set_last_error(error_codes::ERROR_ACCESS_DENIED);
                 m.set_return(0);
-                return;
+                return false;
+            }
+            break;
+        }
+    }
+    if (st.selected_job_handles.has_value()) {
+        for (const Handle job_handle : *st.selected_job_handles) {
+            constexpr u32 kAssignProcess = 0x0001; // JOB_OBJECT_ASSIGN_PROCESS
+            const auto job = job_from_handle(job_handle, kAssignProcess);
+            if (!job) {
+                m.set_return(0);
+                return false;
+            }
+            if (std::ranges::none_of(st.jobs, [&](const auto& member_job) {
+                    return member_job == job || (member_job->shared && job->shared &&
+                        member_job->shared->identity() == job->shared->identity());
+                })) {
+                st.jobs.push_back(job);
             }
         }
     }
+    return true;
+}
 
-    // Learn CreateProcessW: lpCommandLine may be up to 32,767 characters
-    // including the terminator. Strings are carried as UTF-8 internally, so
-    // the W form converts every UTF-16 unit (surrogate pairs included) and the
-    // A form converts from CP_ACP -- never narrowing each unit to its low byte
-    // (process_contract_probe.expected: "xé€\U0001F600" and a
-    // "dé€" current directory reach the child intact).
+// Learn CreateProcessW: lpCommandLine may be up to 32,767 characters
+// including the terminator. Strings are carried as UTF-8 internally, so
+// the W form converts every UTF-16 unit (surrogate pairs included) and the
+// A form converts from CP_ACP -- never narrowing each unit to its low byte
+// (process_contract_probe.expected: "xé€\U0001F600" and a
+// "dé€" current directory reach the child intact).
+std::string Kernel32ExtManager::createprocess_read_string(
+    Marshaler& m, bool ansi_strings, GuestAddr address) {
     constexpr usize kMaxProcessString = 32767;
-    const auto read_process_string = [&](GuestAddr address) {
-        if (address == 0) return std::string{};
-        if (!ansi_strings) {
-            auto wide = m.read_wide_string(address, kMaxProcessString);
-            return wide.is_ok() ? wide.value() : std::string{};
-        }
-        std::string bytes;
-        for (usize offset = 0; offset < kMaxProcessString; ++offset) {
-            const auto byte = m_memory.read_u8(address + offset);
-            if (byte.is_err() || byte.value() == 0) break;
-            bytes.push_back(static_cast<char>(byte.value()));
-        }
-        const auto* src = reinterpret_cast<const u8*>(bytes.data());
-        std::vector<u16> wide(codepage::multi_byte_to_wide(
-            codepage::kAnsiCodePage, 0, src, bytes.size(), nullptr, 0).count);
-        if (!wide.empty()) {
-            (void)codepage::multi_byte_to_wide(codepage::kAnsiCodePage, 0, src,
-                                               bytes.size(), wide.data(),
-                                               wide.size());
-        }
-        return utf16_to_utf8(wide.data(), static_cast<int>(wide.size()));
-    };
+    if (address == 0) return std::string{};
+    if (!ansi_strings) {
+        auto wide = m.read_wide_string(address, kMaxProcessString);
+        return wide.is_ok() ? wide.value() : std::string{};
+    }
+    std::string bytes;
+    for (usize offset = 0; offset < kMaxProcessString; ++offset) {
+        const auto byte = m_memory.read_u8(address + offset);
+        if (byte.is_err() || byte.value() == 0) break;
+        bytes.push_back(static_cast<char>(byte.value()));
+    }
+    const auto* src = reinterpret_cast<const u8*>(bytes.data());
+    std::vector<u16> wide(codepage::multi_byte_to_wide(
+        codepage::kAnsiCodePage, 0, src, bytes.size(), nullptr, 0).count);
+    if (!wide.empty()) {
+        (void)codepage::multi_byte_to_wide(codepage::kAnsiCodePage, 0, src,
+                                           bytes.size(), wide.data(),
+                                           wide.size());
+    }
+    return utf16_to_utf8(wide.data(), static_cast<int>(wide.size()));
+}
 
-    std::string app_path;
+bool Kernel32ExtManager::createprocess_read_command_line(
+    Marshaler& m, CreateProcessState& st) {
     // Capture the FULL command line so the spawned child's GetCommandLineW
     // returns it verbatim. A child must see the exact command line it was
     // given.
-    std::string full_cmdline;
-    if (command_line_ptr != 0) {
-        full_cmdline = read_process_string(command_line_ptr);
+    if (st.command_line_ptr != 0) {
+        st.full_cmdline =
+            createprocess_read_string(m, st.ansi_strings, st.command_line_ptr);
     }
-    if (application_name_ptr != 0) {
-        app_path = read_process_string(application_name_ptr);
+    if (st.application_name_ptr != 0) {
+        st.app_path = createprocess_read_string(m, st.ansi_strings,
+                                                st.application_name_ptr);
     }
-    std::string child_current_directory;
-    if (current_directory_ptr != 0) {
-        child_current_directory = read_process_string(current_directory_ptr);
+    if (st.current_directory_ptr != 0) {
+        st.child_current_directory = createprocess_read_string(
+            m, st.ansi_strings, st.current_directory_ptr);
     }
 
     // With lpApplicationName supplied there is exactly one candidate. Without
@@ -700,64 +849,67 @@ void Kernel32ExtManager::impl_CreateProcessCommon(
     // containing spaces is genuinely ambiguous: CreateProcess documents that
     // the system tries the successive prefixes ending at each space, shortest
     // first, until one names a file. Stopping at the first token instead makes
-    // every unquoted path with a space unlaunchable — the caller sees
+    // every unquoted path with a space unlaunchable -- the caller sees
     // ERROR_FILE_NOT_FOUND for an executable that is plainly there.
-    std::vector<std::string> app_candidates;
-    if (app_path.empty() && !full_cmdline.empty()) {
-        const std::string& cmd = full_cmdline;
+    if (st.app_path.empty() && !st.full_cmdline.empty()) {
+        const std::string& cmd = st.full_cmdline;
         if (cmd.front() == '"') {
             auto end = cmd.find('"', 1);
-            app_candidates.push_back((end != std::string::npos) ? cmd.substr(1, end - 1)
-                                                                : cmd.substr(1));
+            st.app_candidates.push_back((end != std::string::npos) ? cmd.substr(1, end - 1)
+                                                                   : cmd.substr(1));
         } else {
             for (usize sp = cmd.find_first_of(" \t"); sp != std::string::npos;
                  sp = cmd.find_first_of(" \t", sp + 1)) {
-                app_candidates.push_back(cmd.substr(0, sp));
+                st.app_candidates.push_back(cmd.substr(0, sp));
             }
-            app_candidates.push_back(cmd);
+            st.app_candidates.push_back(cmd);
         }
-        if (!app_candidates.empty()) app_path = app_candidates.front();
-    } else if (!app_path.empty()) {
-        app_candidates.push_back(app_path);
+        if (!st.app_candidates.empty()) st.app_path = st.app_candidates.front();
+    } else if (!st.app_path.empty()) {
+        st.app_candidates.push_back(st.app_path);
     }
 
     // Generic diagnostic hook for child-only command-line switches. Some
     // multiprocess guests consume diagnostics in a spawned service process,
     // while their top-level executable deliberately filters unknown switches.
     // This is inert unless explicitly configured by the host.
-    if (const char* extra = std::getenv("VITREO_CHILD_APPEND_CMDLINE");
+    if (const char* extra = switches::kernel32::child_append_cmdline.read_now();
         extra != nullptr && *extra != '\0') {
-        if (!full_cmdline.empty() && full_cmdline.back() != ' ') {
-            full_cmdline.push_back(' ');
+        if (!st.full_cmdline.empty() && st.full_cmdline.back() != ' ') {
+            st.full_cmdline.push_back(' ');
         }
-        full_cmdline.append(extra);
+        st.full_cmdline.append(extra);
     }
 
-    if (app_path.empty()) {
+    if (st.app_path.empty()) {
         set_last_error(error_codes::ERROR_FILE_NOT_FOUND);
         VITREO_CREATEPROCESS_FAIL("ERROR_FILE_NOT_FOUND");
         m.set_return(0);
-        return;
+        return false;
     }
+    return true;
+}
 
+bool Kernel32ExtManager::createprocess_run_builtin(Marshaler& m,
+                                                   CreateProcessState& st) {
     // System executables the runtime implements itself are resolved by name
-    // before the filesystem is consulted — there is no PE on disk to find.
-    for (const std::string& candidate : app_candidates) {
+    // before the filesystem is consulted -- there is no PE on disk to find.
+    for (const std::string& candidate : st.app_candidates) {
         if (find_builtin_process(candidate) != nullptr) {
-            app_path = candidate;
+            st.app_path = candidate;
             break;
         }
         const std::string with_exe = createprocess_maybe_append_exe(candidate);
         if (with_exe != candidate &&
             find_builtin_process(with_exe) != nullptr) {
-            app_path = with_exe;
+            st.app_path = with_exe;
             break;
         }
     }
-    if (const auto* builtin = find_builtin_process(app_path)) {
-        const u32 code = (*builtin)(full_cmdline);
+    if (const auto* builtin = find_builtin_process(st.app_path)) {
+        const u32 code = (*builtin)(st.full_cmdline);
         VITREO_TRACE("[kernel32_ext] CreateProcess builtin '%s' -> exit=%u\n",
-                     app_path.c_str(), code);
+                     st.app_path.c_str(), code);
 
         Handle process_handle = NULL_HANDLE;
         if (m_sync_manager != nullptr) {
@@ -767,39 +919,43 @@ void Kernel32ExtManager::impl_CreateProcessCommon(
             set_last_error(error_codes::ERROR_NOT_ENOUGH_MEMORY);
             VITREO_CREATEPROCESS_FAIL("ERROR_NOT_ENOUGH_MEMORY");
             m.set_return(0);
-            return;
+            return true;
         }
 
         // PROCESS_INFORMATION { hProcess, hThread, dwProcessId, dwThreadId }.
         // hThread is the same already-signaled object: a parent that waits on
         // the thread rather than the process must not block forever.
-        if (process_information_ptr != 0) {
+        if (st.process_information_ptr != 0) {
             const u32 ptr_size = m.cpu_is_64bit() ? 8u : 4u;
-            (void)m.write_ptr(process_information_ptr, process_handle);
-            (void)m.write_ptr(process_information_ptr + ptr_size, process_handle);
-            (void)m_memory.write_u32(process_information_ptr + ptr_size * 2, 0);
-            (void)m_memory.write_u32(process_information_ptr + ptr_size * 2 + 4, 0);
+            (void)m.write_ptr(st.process_information_ptr, process_handle);
+            (void)m.write_ptr(st.process_information_ptr + ptr_size, process_handle);
+            (void)m_memory.write_u32(st.process_information_ptr + ptr_size * 2, 0);
+            (void)m_memory.write_u32(st.process_information_ptr + ptr_size * 2 + 4, 0);
         }
 
-        m.set_return(1); // TRUE — the process ran and has already exited.
-        return;
+        m.set_return(1); // TRUE -- the process ran and has already exited.
+        return true;
     }
+    return false;
+}
 
-    auto executable =
-        Result<std::pair<std::string, bool>, capsule::VfsError>::err(
-            capsule::VfsError::FileNotFound);
+bool Kernel32ExtManager::createprocess_resolve_executable(
+    Marshaler& m, CreateProcessState& st) {
     // Learn CreateProcessW (lpApplicationName NULL): append .exe when the
     // module token has no extension/path, then search application dir, CWD,
     // System32, System, Windows, and PATH.
-    std::vector<std::string> resolve_paths;
-    const auto push_unique = [&](const std::string& path) {
+    // Each search path remembers the module token it came from: a batch
+    // file's interpreter command line is rebuilt from that token.
+    std::vector<std::pair<std::string, usize>> resolve_paths;
+    const auto push_unique = [&](const std::string& path, usize candidate) {
         if (path.empty()) return;
-        if (std::find(resolve_paths.begin(), resolve_paths.end(), path) ==
+        if (std::find_if(resolve_paths.begin(), resolve_paths.end(),
+                         [&](const auto& entry) { return entry.first == path; }) ==
             resolve_paths.end()) {
-            resolve_paths.push_back(path);
+            resolve_paths.emplace_back(path, candidate);
         }
     };
-    if (application_name_ptr == 0) {
+    if (st.application_name_ptr == 0) {
         std::string app_dir;
         if (m_module_manager != nullptr) {
             app_dir = createprocess_parent_dir(
@@ -815,90 +971,135 @@ void Kernel32ExtManager::impl_CreateProcessCommon(
         constexpr const char* kSystem32 = "C:\\Windows\\System32";
         constexpr const char* kSystem = "C:\\Windows\\System";
         constexpr const char* kWindows = "C:\\Windows";
-        for (const std::string& raw : app_candidates) {
-            const std::string module = createprocess_maybe_append_exe(raw);
+        for (usize index = 0; index < st.app_candidates.size(); ++index) {
+            const std::string module =
+                createprocess_maybe_append_exe(st.app_candidates[index]);
             if (createprocess_has_directory(module)) {
-                push_unique(module);
+                push_unique(module, index);
                 continue;
             }
-            push_unique(createprocess_join_dir(app_dir, module));
-            push_unique(createprocess_join_dir(m_current_directory, module));
-            push_unique(createprocess_join_dir(kSystem32, module));
-            push_unique(createprocess_join_dir(kSystem, module));
-            push_unique(createprocess_join_dir(kWindows, module));
+            push_unique(createprocess_join_dir(app_dir, module), index);
+            push_unique(createprocess_join_dir(m_current_directory, module), index);
+            push_unique(createprocess_join_dir(kSystem32, module), index);
+            push_unique(createprocess_join_dir(kSystem, module), index);
+            push_unique(createprocess_join_dir(kWindows, module), index);
             for (const auto& dir : path_dirs) {
-                push_unique(createprocess_join_dir(dir, module));
+                push_unique(createprocess_join_dir(dir, module), index);
             }
         }
     } else {
-        for (const std::string& candidate : app_candidates) {
-            push_unique(candidate);
+        for (usize index = 0; index < st.app_candidates.size(); ++index) {
+            push_unique(st.app_candidates[index], index);
         }
     }
-    for (const std::string& path : resolve_paths) {
+    for (const auto& [path, candidate] : resolve_paths) {
+        if (is_batch_file_name(path)) {
+            if (!createprocess_guest_file_exists(m_vfs, path)) continue;
+            // A batch file runs in %ComSpec% (batch_command_line.hpp).
+            std::string comspec;
+            if (m_environment_manager != nullptr) {
+                auto value = m_environment_manager->get_variable("ComSpec");
+                if (value.is_ok()) comspec = value.value();
+            }
+            if (comspec.empty()) comspec = "C:\\Windows\\System32\\cmd.exe";
+            auto interpreter = resolve_guest_executable(m_vfs, comspec);
+            if (interpreter.is_err()) {
+                VITREO_TRACE("[kernel32_ext] CreateProcessW: batch '%s' needs "
+                             "interpreter '%s', which is missing\n",
+                             path.c_str(), comspec.c_str());
+                break;
+            }
+            const std::string command_line =
+                st.command_line_ptr != 0
+                    ? createprocess_read_string(m, st.ansi_strings, st.command_line_ptr)
+                    : std::string{};
+            const std::string application_name =
+                st.application_name_ptr != 0
+                    ? createprocess_read_string(m, st.ansi_strings, st.application_name_ptr)
+                    : std::string{};
+            st.full_cmdline = batch_interpreter_command_line(
+                comspec, st.application_name_ptr != 0, application_name,
+                command_line, st.app_candidates[candidate]);
+            st.app_path = comspec;
+            st.executable = std::move(interpreter);
+            break;
+        }
         auto try_exe = resolve_guest_executable(m_vfs, path);
         if (try_exe.is_ok()) {
-            app_path = path;
-            executable = std::move(try_exe);
+            st.app_path = path;
+            st.executable = std::move(try_exe);
             break;
         }
     }
-    if (executable.is_err()) {
+    if (st.executable.is_err()) {
         VITREO_TRACE("[kernel32_ext] CreateProcessW: resolve_path failed for '%s'"
-                     " lpApplicationName=%s cmdline='%s'\n", app_path.c_str(),
-                     application_name_ptr == 0 ? "NULL"
-                         : (read_process_string(application_name_ptr).empty() ? "\"\"" : "set"),
-                     full_cmdline.c_str());
+                     " lpApplicationName=%s cmdline='%s'\n", st.app_path.c_str(),
+                     st.application_name_ptr == 0 ? "NULL"
+                         : (createprocess_read_string(m, st.ansi_strings,
+                                                      st.application_name_ptr)
+                                    .empty()
+                                ? "\"\""
+                                : "set"),
+                     st.full_cmdline.c_str());
         set_last_error(error_codes::ERROR_FILE_NOT_FOUND);
         VITREO_CREATEPROCESS_FAIL("ERROR_FILE_NOT_FOUND");
         m.set_return(0);
-        return;
+        return false;
     }
-    const auto& [host_path, temporary] = executable.value();
-    const bool current_elevated =
+    const auto& [host_path, temporary] = st.executable.value();
+    // A module that is not a PE image (no MZ header or no PE signature at
+    // e_lfanew) fails ERROR_BAD_EXE_FORMAT, through lpApplicationName or the
+    // command line alike (batch_process_probe w_app_txt / w_cmd_txt).
+    if (!createprocess_is_pe_image(host_path)) {
+        if (temporary) (void)::unlink(host_path.c_str());
+        set_last_error(error_codes::ERROR_BAD_EXE_FORMAT);
+        VITREO_CREATEPROCESS_FAIL("ERROR_BAD_EXE_FORMAT");
+        m.set_return(0);
+        return false;
+    }
+    st.current_elevated =
         m_elevation != nullptr && m_elevation->is_elevated();
-    if (!current_elevated &&
+    if (!st.current_elevated &&
         pe::requests_elevation(requested_execution_level(host_path))) {
         if (temporary) (void)::unlink(host_path.c_str());
         VITREO_TRACE(
             "[kernel32_ext] CreateProcessW('%s') -> FALSE "
             "(manifest requires elevation)\n",
-            app_path.c_str());
+            st.app_path.c_str());
         set_last_error(error_codes::ERROR_ELEVATION_REQUIRED);
         VITREO_CREATEPROCESS_FAIL("ERROR_ELEVATION_REQUIRED");
         m.set_return(0);
-        return;
+        return false;
     }
+    return true;
+}
 
-    std::string inherited_pipes;
-    std::string inherited_sync;
-    std::string inherited_mappings;
-    // Released on every return below, after the spawn and the restore.
-    std::unique_lock<std::mutex> inherited_spawn_lock(
-        g_inherited_handle_spawn_mutex);
-    if (inherit_handles) {
+bool Kernel32ExtManager::createprocess_prepare_inherited_handles(
+    Marshaler& m, CreateProcessState& st) {
+    if (st.inherit_handles) {
+        st.inherited_jobs = prepare_inherited_job_handles(st.selected_inherited_handles);
         std::optional<std::string> prepared_mappings;
-        if (selected_inherited_handles.has_value()) {
+        if (st.selected_inherited_handles.has_value()) {
             const auto selected =
-                std::span<const Handle>(*selected_inherited_handles);
+                std::span<const Handle>(*st.selected_inherited_handles);
             if (m_file_mapping_manager) {
                 prepared_mappings =
                     m_file_mapping_manager->prepare_inherited_handles(selected);
             }
             if (prepared_mappings.has_value()) {
-                inherited_mappings = std::move(*prepared_mappings);
+                st.inherited_mappings = std::move(*prepared_mappings);
             } else if (m_file_mapping_manager) {
                 set_last_error(error_codes::ERROR_NOT_ENOUGH_MEMORY);
                 VITREO_CREATEPROCESS_FAIL("ERROR_NOT_ENOUGH_MEMORY");
                 m.set_return(0);
-                return;
+                return false;
             }
             if (m_file_manager) {
-                inherited_pipes =
+                st.inherited_pipes =
                     m_file_manager->prepare_inherited_named_pipes(selected);
             }
             if (m_sync_manager) {
-                inherited_sync =
+                st.inherited_sync =
                     m_sync_manager->prepare_inherited_handles(selected);
             }
         } else {
@@ -907,83 +1108,95 @@ void Kernel32ExtManager::impl_CreateProcessCommon(
                     m_file_mapping_manager->prepare_inherited_handles();
             }
             if (prepared_mappings.has_value()) {
-                inherited_mappings = std::move(*prepared_mappings);
+                st.inherited_mappings = std::move(*prepared_mappings);
             } else if (m_file_mapping_manager) {
                 set_last_error(error_codes::ERROR_NOT_ENOUGH_MEMORY);
                 VITREO_CREATEPROCESS_FAIL("ERROR_NOT_ENOUGH_MEMORY");
                 m.set_return(0);
-                return;
+                return false;
             }
             if (m_file_manager) {
-                inherited_pipes =
+                st.inherited_pipes =
                     m_file_manager->prepare_inherited_named_pipes();
             }
             if (m_sync_manager) {
-                inherited_sync = m_sync_manager->prepare_inherited_handles();
+                st.inherited_sync = m_sync_manager->prepare_inherited_handles();
             }
         }
     }
-    if (!console_channels.empty() && m_file_manager) {
+    if (!st.console_channels.empty() && m_file_manager) {
         // Pseudoconsole attachment is independent of bInheritHandles and the
         // caller's handle flags (Microsoft Learn pseudoconsole launch sample).
         // Avoid importing an endpoint twice if ordinary inheritance included it.
         std::vector<Handle> console_only;
-        for (const Handle h : console_channels) {
-            const bool already_inherited = inherit_handles &&
+        for (const Handle h : st.console_channels) {
+            const bool already_inherited = st.inherit_handles &&
                 (m_file_manager->handle_table().get_flags(h) & HandleFlags::Inherit) != 0 &&
-                (!selected_inherited_handles.has_value() ||
-                 std::find(selected_inherited_handles->begin(),
-                           selected_inherited_handles->end(), h) !=
-                     selected_inherited_handles->end());
+                (!st.selected_inherited_handles.has_value() ||
+                 std::find(st.selected_inherited_handles->begin(),
+                           st.selected_inherited_handles->end(), h) !=
+                     st.selected_inherited_handles->end());
             if (!already_inherited) console_only.push_back(h);
         }
         auto descriptors = m_file_manager->prepare_inherited_named_pipes(
             console_only, /*require_inheritable=*/false);
         if (!descriptors.empty()) {
-            if (!inherited_pipes.empty()) inherited_pipes.push_back(';');
-            inherited_pipes += descriptors;
+            if (!st.inherited_pipes.empty()) st.inherited_pipes.push_back(';');
+            st.inherited_pipes += descriptors;
         }
     }
-    const u32 reported_pid = ipc::allocate_client_id();
-    const u32 reported_tid = m_thread_manager
+    return true;
+}
+
+bool Kernel32ExtManager::createprocess_reserve_client_ids(
+    Marshaler& m, CreateProcessState& st) {
+    st.reported_pid = ipc::allocate_client_id();
+    st.reported_tid = m_thread_manager
         ? m_thread_manager->allocate_thread_id()
         : ipc::allocate_system_thread_id();
-    if (reported_pid == 0 || reported_tid == 0) {
+    if (st.reported_pid == 0 || st.reported_tid == 0) {
+        const auto& [host_path, temporary] = st.executable.value();
         if (temporary) (void)::unlink(host_path.c_str());
         if (m_file_manager) m_file_manager->restore_inherited_pipe_close_on_exec();
         set_last_error(error_codes::ERROR_NOT_ENOUGH_MEMORY);
         m.set_return(0);
-        return;
+        return false;
     }
-    std::vector<std::string> process_attribute_environment{
-        "VITREO_GUEST_PROCESS_ID=" + std::to_string(reported_pid),
-        "VITREO_PRIMARY_THREAD_ID=" + std::to_string(reported_tid)};
-    if (selected_mitigation_policy_size != 0) {
+    return true;
+}
+
+void Kernel32ExtManager::createprocess_build_attribute_environment(
+    Marshaler& m, CreateProcessState& st,
+    const std::optional<Handle>& token) {
+    st.process_attribute_environment = std::vector<std::string>{
+        "VITREO_GUEST_PROCESS_ID=" + std::to_string(st.reported_pid),
+        "VITREO_PRIMARY_THREAD_ID=" + std::to_string(st.reported_tid)};
+    if (st.selected_mitigation_policy_size != 0) {
         char value[2 * 16 + 2]{};
         std::snprintf(
             value, sizeof(value), "%llx:%llx",
-            static_cast<unsigned long long>(selected_mitigation_policy[0]),
-            static_cast<unsigned long long>(selected_mitigation_policy[1]));
-        process_attribute_environment.emplace_back(
+            static_cast<unsigned long long>(st.selected_mitigation_policy[0]),
+            static_cast<unsigned long long>(st.selected_mitigation_policy[1]));
+        st.process_attribute_environment.emplace_back(
             std::string("VITREO_PROCESS_MITIGATION_POLICY=") + value);
     }
-    if (selected_child_process_policy.has_value()) {
+    if (st.selected_child_process_policy.has_value()) {
         const bool restricted =
-            (*selected_child_process_policy & 0x1u) != 0;
-        process_attribute_environment.emplace_back(
+            (*st.selected_child_process_policy & 0x1u) != 0;
+        st.process_attribute_environment.emplace_back(
             restricted ? "VITREO_CHILD_PROCESS_RESTRICTED=1"
                        : "VITREO_CHILD_PROCESS_RESTRICTED=0");
     }
-    process_attribute_environment.emplace_back(
-        (creation_flags & CREATE_SUSPENDED) != 0
+    st.process_attribute_environment.emplace_back(
+        (st.creation_flags & CREATE_SUSPENDED) != 0 || !st.inherited_jobs.empty() || !st.jobs.empty()
             ? "VITREO_PRIMARY_THREAD_SUSPENDED=1"
             : "VITREO_PRIMARY_THREAD_SUSPENDED=0");
     // Microsoft Learn (STARTUPINFOW.lpDesktop / CreateProcessAsUserW): the
     // child attaches to windowstation\desktop (or desktop alone). Forward the
     // name so the child USER32 manager can apply it at construction.
-    if (startup_info_ptr != 0) {
+    if (st.startup_info_ptr != 0) {
         const GuestAddr desktop_field =
-            startup_info_ptr + (m.cpu_is_64bit() ? 16u : 8u);
+            st.startup_info_ptr + (m.cpu_is_64bit() ? 16u : 8u);
         GuestAddr desktop_name_ptr = 0;
         if (m.cpu_is_64bit()) {
             desktop_name_ptr =
@@ -995,7 +1208,7 @@ void Kernel32ExtManager::impl_CreateProcessCommon(
         if (desktop_name_ptr != 0) {
             auto desktop_name = m.read_wide_string(desktop_name_ptr);
             if (desktop_name.is_ok() && !desktop_name.value().empty()) {
-                process_attribute_environment.emplace_back(
+                st.process_attribute_environment.emplace_back(
                     std::string("VITREO_STARTUP_DESKTOP=") +
                     desktop_name.value());
                 ipc::ipc_log("CreateProcess lpDesktop='%s'",
@@ -1007,18 +1220,32 @@ void Kernel32ExtManager::impl_CreateProcessCommon(
     // AppUserModelID, which becomes its explicit process identity
     // (window_propstore_probe: the child's
     // GetCurrentProcessExplicitAppUserModelID returns it).
-    if (startup_info_ptr != 0) {
+    if (st.startup_info_ptr != 0) {
         const GuestAddr title_field =
-            startup_info_ptr + (m.cpu_is_64bit() ? 24u : 12u);
+            st.startup_info_ptr + (m.cpu_is_64bit() ? 24u : 12u);
         const GuestAddr title_ptr = m.cpu_is_64bit()
             ? static_cast<GuestAddr>(m_memory.read_u64(title_field).value_or(0))
             : m_memory.read_u32(title_field).value_or(0);
-        const std::string title = read_process_string(title_ptr);
+        const std::string title =
+            createprocess_read_string(m, st.ansi_strings, title_ptr);
         if (!title.empty()) {
-            process_attribute_environment.emplace_back(
+            st.process_attribute_environment.emplace_back(
                 "VITREO_STARTUP_TITLE=" + title);
         }
     }
+    createprocess_append_startup_info_environment(m, st);
+    if (token.has_value() && m_security_stubs != nullptr) {
+        auto token_environment =
+            m_security_stubs->token_launch_environment(*token);
+        st.process_attribute_environment.insert(
+            st.process_attribute_environment.end(),
+            std::make_move_iterator(token_environment.begin()),
+            std::make_move_iterator(token_environment.end()));
+    }
+}
+
+void Kernel32ExtManager::createprocess_append_startup_info_environment(
+    Marshaler& m, CreateProcessState& st) {
     // STARTUPINFO: the child's GetStartupInfo reports the creator's dwFlags,
     // wShowWindow and geometry, and with STARTF_USESTDHANDLES its
     // GetStdHandle returns hStdInput/hStdOutput/hStdError (Learn STARTUPINFOW;
@@ -1027,106 +1254,136 @@ void Kernel32ExtManager::impl_CreateProcessCommon(
     // Handle values cross unchanged (inheritable pipes/files are imported
     // under the same numbers); this process's own console handles are named
     // by role so the child maps them to its console.
-    {
-        GuestStartupInfo si{};
-        if (startup_info_ptr != 0) {
-            const bool w64 = m.cpu_is_64bit();
-            const GuestAddr base = startup_info_ptr + (w64 ? 32u : 16u);
-            const auto rd32 = [&](GuestAddr a) {
-                return m_memory.read_u32(a).value_or(0);
-            };
-            si.x = rd32(base + 0);
-            si.y = rd32(base + 4);
-            si.x_size = rd32(base + 8);
-            si.y_size = rd32(base + 12);
-            si.x_count_chars = rd32(base + 16);
-            si.y_count_chars = rd32(base + 20);
-            si.fill_attribute = rd32(base + 24);
-            si.flags = rd32(base + 28);
-            si.show_window = m_memory.read_u16(base + 32).value_or(0);
-            for (u32 i = 0; i < 3; ++i) {
-                const u32 v = w64
-                    ? static_cast<u32>(m_memory.read_u64(startup_info_ptr + 80 + i * 8).value_or(0))
-                    : rd32(startup_info_ptr + 56 + i * 4);
-                (i == 0 ? si.std_input : i == 1 ? si.std_output : si.std_error) = v;
-            }
-        }
-        const bool use_std = (si.flags & STARTF_USESTDHANDLES) != 0;
-        std::string kinds;
+    GuestStartupInfo si{};
+    if (st.startup_info_ptr != 0) {
+        const bool w64 = m.cpu_is_64bit();
+        const GuestAddr base = st.startup_info_ptr + (w64 ? 32u : 16u);
+        const auto rd32 = [&](GuestAddr a) {
+            return m_memory.read_u32(a).value_or(0);
+        };
+        si.x = rd32(base + 0);
+        si.y = rd32(base + 4);
+        si.x_size = rd32(base + 8);
+        si.y_size = rd32(base + 12);
+        si.x_count_chars = rd32(base + 16);
+        si.y_count_chars = rd32(base + 20);
+        si.fill_attribute = rd32(base + 24);
+        si.flags = rd32(base + 28);
+        si.show_window = m_memory.read_u16(base + 32).value_or(0);
         for (u32 i = 0; i < 3; ++i) {
-            u32& slot = i == 0 ? si.std_input : i == 1 ? si.std_output : si.std_error;
-            if (!use_std) {
-                slot = 0;
-                if (m_console_manager != nullptr) {
-                    const u32 saved = get_last_error();
-                    slot = m_console_manager->get_std_handle(
-                        i == 0 ? STD_INPUT_HANDLE : i == 1 ? STD_OUTPUT_HANDLE
-                                                           : STD_ERROR_HANDLE);
-                    set_last_error(saved);
-                }
-            }
-            const u32 role = m_console_manager != nullptr
-                ? m_console_manager->console_handle_role(slot) : 0;
-            char kind = 'h';
-            if (role == 1) {
-                kind = 'i';
-            } else if (role == 2) {
-                kind = 'o';
-            } else if (!use_std) {
-                const bool inheritable = m_handle_table != nullptr && slot != 0 &&
-                    (m_handle_table->get_flags(slot) & HandleFlags::Inherit) != 0;
-                kind = inherit_handles && inheritable ? 'h' : 'n';
-            }
-            if (!kinds.empty()) kinds.push_back(',');
-            kinds.push_back(kind);
+            const u32 v = w64
+                ? static_cast<u32>(m_memory.read_u64(st.startup_info_ptr + 80 + i * 8).value_or(0))
+                : rd32(st.startup_info_ptr + 56 + i * 4);
+            (i == 0 ? si.std_input : i == 1 ? si.std_output : si.std_error) = v;
         }
-        process_attribute_environment.emplace_back(
-            "VITREO_STARTUP_INFO=" + encode_guest_startup_info(si));
-        process_attribute_environment.emplace_back(
-            "VITREO_STARTUP_STD_KINDS=" + kinds);
     }
-    if (token.has_value() && m_security_stubs != nullptr) {
-        auto token_environment =
-            m_security_stubs->token_launch_environment(*token);
-        process_attribute_environment.insert(
-            process_attribute_environment.end(),
-            std::make_move_iterator(token_environment.begin()),
-            std::make_move_iterator(token_environment.end()));
+    const bool use_std = (si.flags & STARTF_USESTDHANDLES) != 0;
+    // DETACHED_PROCESS without STARTF_USESTDHANDLES: the child has no console
+    // and no standard handles at all, whatever the creator's are -- console,
+    // pipe or file (std_handle_probe cui_detached, from a console parent and
+    // from a pipe parent: h=null, CRT descriptors -2).
+    constexpr u32 kDetachedProcess = 0x00000008u;
+    const bool detached = (st.creation_flags & kDetachedProcess) != 0;
+    std::string kinds;
+    for (u32 i = 0; i < 3; ++i) {
+        u32& slot = i == 0 ? si.std_input : i == 1 ? si.std_output : si.std_error;
+        if (!use_std) {
+            slot = 0;
+            if (m_console_manager != nullptr) {
+                const u32 saved = get_last_error();
+                slot = m_console_manager->get_std_handle(
+                    i == 0 ? STD_INPUT_HANDLE : i == 1 ? STD_OUTPUT_HANDLE
+                                                       : STD_ERROR_HANDLE);
+                set_last_error(saved);
+            }
+        }
+        const u32 role = m_console_manager != nullptr
+            ? m_console_manager->console_handle_role(slot) : 0;
+        char kind = 'h';
+        if (detached && !use_std) {
+            kind = 'z';
+        } else if (role == 1) {
+            kind = 'i';
+        } else if (role == 2) {
+            kind = 'o';
+        } else if (role == 3) {
+            kind = 'e';
+        } else if (!use_std) {
+            const bool inheritable = m_handle_table != nullptr && slot != 0 &&
+                (m_handle_table->get_flags(slot) & HandleFlags::Inherit) != 0;
+            kind = st.inherit_handles && inheritable ? 'h' : 'n';
+        }
+        if (!kinds.empty()) kinds.push_back(',');
+        kinds.push_back(kind);
     }
+    st.process_attribute_environment.emplace_back(
+        "VITREO_STARTUP_INFO=" + encode_guest_startup_info(si));
+    st.process_attribute_environment.emplace_back(
+        "VITREO_STARTUP_STD_KINDS=" + kinds);
+    // cbReserved2 / lpReserved2 (the C runtime's inherited-descriptor
+    // block) reach the child byte for byte as its RuntimeData; a zero size
+    // or a NULL pointer gives it none (crt_inherit_probe "raw" cases).
+    if (st.startup_info_ptr != 0) {
+        const bool w64 = m.cpu_is_64bit();
+        const u16 cb = m_memory.read_u16(st.startup_info_ptr + (w64 ? 66u : 50u)).value_or(0);
+        const u64 data = w64 ? m_memory.read_u64(st.startup_info_ptr + 72).value_or(0)
+                             : m_memory.read_u32(st.startup_info_ptr + 52).value_or(0);
+        if (cb != 0 && data != 0) {
+            std::vector<Byte> bytes(cb);
+            if (m_memory.read_bytes(data, bytes.data(), cb).is_ok()) {
+                static constexpr char kHex[] = "0123456789abcdef";
+                std::string hex = "VITREO_STARTUP_RESERVED2=";
+                hex.reserve(hex.size() + 2u * cb);
+                for (const Byte b : bytes) {
+                    hex.push_back(kHex[static_cast<u8>(b) >> 4]);
+                    hex.push_back(kHex[static_cast<u8>(b) & 0xF]);
+                }
+                st.process_attribute_environment.emplace_back(std::move(hex));
+            }
+        }
+    }
+}
 
+void Kernel32ExtManager::createprocess_build_guest_environment(
+    CreateProcessState& st, const std::optional<Handle>& token) {
     // Honor CreateProcess lpEnvironment. NULL means inherit the parent's
     // guest environment (Windows contract). A child inherits variables the
     // parent set for it, including loader paths.
     constexpr u32 CREATE_UNICODE_ENVIRONMENT = 0x00000400;
-    std::vector<std::string> guest_environment;
-    if (environment_ptr != 0) {
-        guest_environment = read_createprocess_environment_block(
-            m_memory, environment_ptr,
-            (creation_flags & CREATE_UNICODE_ENVIRONMENT) != 0);
+    if (st.environment_ptr != 0) {
+        st.guest_environment = read_createprocess_environment_block(
+            m_memory, st.environment_ptr,
+            (st.creation_flags & CREATE_UNICODE_ENVIRONMENT) != 0);
         ipc::ipc_log("CreateProcess env block entries=%zu unicode=%d",
-                     guest_environment.size(),
-                     (creation_flags & CREATE_UNICODE_ENVIRONMENT) != 0 ? 1 : 0);
+                     st.guest_environment.size(),
+                     (st.creation_flags & CREATE_UNICODE_ENVIRONMENT) != 0 ? 1 : 0);
     } else {
-        guest_environment = inherited_guest_environment();
+        st.guest_environment = inherited_guest_environment();
     }
 
-    if (std::getenv("VITREO_CREATEPROCESS_DIAG") != nullptr) {
+    if (switches::kernel32::createprocess_diag.read_now()) {
         std::fprintf(
             stderr,
             "[process-diag] app='%s' cmdline='%s' cwd='%s' flags=0x%x "
             "inherit=%u explicit_env=%u env_entries=%zu token=%u\n",
-            app_path.c_str(), full_cmdline.c_str(),
-            child_current_directory.c_str(), creation_flags,
-            inherit_handles ? 1u : 0u, environment_ptr != 0 ? 1u : 0u,
-            guest_environment.size(), token.has_value() ? 1u : 0u);
+            st.app_path.c_str(), st.full_cmdline.c_str(),
+            st.child_current_directory.c_str(), st.creation_flags,
+            st.inherit_handles ? 1u : 0u, st.environment_ptr != 0 ? 1u : 0u,
+            st.guest_environment.size(), token.has_value() ? 1u : 0u);
     }
+}
 
-    pid_t child_pid = static_cast<pid_t>(launch_guest_worker(
-        host_path, app_path, full_cmdline, child_current_directory,
-        inherited_pipes, inherited_sync, inherited_mappings,
-        current_elevated ? m_elevation->credential() : std::string_view{},
-        std::move(process_attribute_environment),
-        std::move(guest_environment), breakaway, pseudo_console_handles));
+bool Kernel32ExtManager::createprocess_launch(
+    Marshaler& m, CreateProcessState& st,
+    std::unique_lock<std::mutex>& inherited_spawn_lock) {
+    const auto& [host_path, temporary] = st.executable.value();
+    st.child_pid = static_cast<pid_t>(launch_guest_worker(
+        host_path, st.app_path, st.full_cmdline, st.child_current_directory,
+        st.inherited_pipes, st.inherited_sync, st.inherited_mappings,
+        st.current_elevated ? m_elevation->credential() : std::string_view{},
+        std::move(st.process_attribute_environment),
+        std::move(st.guest_environment), st.breakaway, st.pseudo_console_handles,
+        st.inherited_jobs));
     if (temporary) {
         (void)::unlink(host_path.c_str());
     }
@@ -1134,105 +1391,173 @@ void Kernel32ExtManager::impl_CreateProcessCommon(
         m_file_manager->restore_inherited_pipe_close_on_exec();
     }
     inherited_spawn_lock.unlock();
-    if (child_pid < 0) {
+    if (st.child_pid < 0) {
         set_last_error(error_codes::ERROR_ACCESS_DENIED);
         VITREO_CREATEPROCESS_FAIL("ERROR_ACCESS_DENIED");
         m.set_return(0);
-        return;
+        return false;
     }
+    return true;
+}
 
+void Kernel32ExtManager::createprocess_create_child_handles(
+    CreateProcessState& st) {
     // hProcess must track the real child regardless of the optional
     // shared-object IPC gate. A pre-signaled stand-in makes a live child look
     // terminated and causes launch supervisors to relaunch it indefinitely.
-    Handle process_handle = 0;
     if (m_sync_manager) {
-        process_handle = m_sync_manager->create_process_handle(static_cast<int>(child_pid));
+        st.process_handle = m_sync_manager->create_process_handle(static_cast<int>(st.child_pid));
     }
-    if (process_handle == 0 && m_sync_manager) {
-        process_handle = m_sync_manager->create_event(
+    if (st.process_handle == 0 && m_sync_manager) {
+        st.process_handle = m_sync_manager->create_event(
             true,  // manual reset
             true,  // already signaled (legacy detached launch, no join semantics)
             std::string{}
         );
     }
-    if (process_handle != 0 && m_handle_table != nullptr) {
+    if (st.process_handle != 0 && m_handle_table != nullptr) {
         if (auto* created = m_handle_table->get_as<ipc::ProcessObject>(
-                process_handle, HandleType::Process)) {
-            created->client_id.store(reported_pid);
+                st.process_handle, HandleType::Process)) {
+            created->client_id.store(st.reported_pid);
         }
     }
-    if (process_handle != 0 && process_handle_inherit && m_handle_table != nullptr) {
-        (void)m_handle_table->set_flags(process_handle, HandleFlags::Inherit,
+    if (st.process_handle != 0 && st.process_handle_inherit && m_handle_table != nullptr) {
+        (void)m_handle_table->set_flags(st.process_handle, HandleFlags::Inherit,
                                         HandleFlags::Inherit);
     }
     // The child uses the ID reserved before launch, including its TEB.
     const u32 thread_flags =
-        thread_handle_inherit ? HandleFlags::Inherit : 0;
-    const Handle thread_handle = m_file_manager
+        st.thread_handle_inherit ? HandleFlags::Inherit : 0;
+    st.thread_handle = m_file_manager
         ? m_file_manager->handle_table().allocate(
               HandleType::Thread, nullptr, thread_flags)
         : NULL_HANDLE;
-    if (thread_handle != NULL_HANDLE && m_handle_table != nullptr) {
+    if (st.thread_handle != NULL_HANDLE && m_handle_table != nullptr) {
         auto* process = m_handle_table->get_as<ipc::ProcessObject>(
-            process_handle, HandleType::Process);
+            st.process_handle, HandleType::Process);
         if (process != nullptr) {
             std::lock_guard lock(m_external_thread_mutex);
-            m_external_primary_by_tid[reported_tid] = ExternalPrimaryThread{
+            m_external_primary_by_tid[st.reported_tid] = ExternalPrimaryThread{
                 process,
-                (creation_flags & CREATE_SUSPENDED) != 0 ? 1u : 0u,
-                reported_tid,
+                (st.creation_flags & CREATE_SUSPENDED) != 0 ? 1u : 0u,
+                st.reported_tid,
             };
-            m_external_primary_handles.emplace(thread_handle, reported_tid);
+            m_external_primary_handles.emplace(st.thread_handle, st.reported_tid);
         }
     }
+}
 
-    if (selected_job_handles.has_value()) {
-        std::vector<std::shared_ptr<JobState>> selected_jobs;
-        {
-            std::lock_guard lock(m_job_mutex);
-            for (const Handle job_handle : *selected_job_handles) {
-                const auto found = m_jobs.find(job_handle);
-                if (found != m_jobs.end()) {
-                    selected_jobs.push_back(found->second);
-                }
-            }
-        }
-        for (const auto& job : selected_jobs) {
-            (void)add_job_member(job, process_handle);
-        }
+bool Kernel32ExtManager::createprocess_add_to_jobs(CreateProcessState& st) {
+    for (const auto& job : st.jobs) {
+        if (!add_job_member(job, st.process_handle)) return false;
     }
+    return true;
+}
 
+void Kernel32ExtManager::createprocess_report_success(Marshaler& m,
+                                                      CreateProcessState& st) {
     // PROCESS_INFORMATION identifies the child by its Windows client IDs.
-    if (process_information_ptr != 0) {
+    if (st.process_information_ptr != 0) {
         // PROCESS_INFORMATION layout is bitness-dependent: HANDLEs are
         // pointer-sized. Writing the x86 layout on x64 made the guest read
         // hThread == dwProcessId (it then called CloseHandle(pid)) and
         // dwProcessId/dwThreadId from uninitialized bytes at +16/+20.
         if (m.cpu_is_64bit()) {
-            (void)m_memory.write_u64(process_information_ptr + 0, process_handle); // hProcess
-            (void)m_memory.write_u64(process_information_ptr + 8, thread_handle);  // hThread
-            (void)m_memory.write_u32(process_information_ptr + 16, reported_pid);  // dwProcessId
-            (void)m_memory.write_u32(process_information_ptr + 20, reported_tid);  // dwThreadId
+            (void)m_memory.write_u64(st.process_information_ptr + 0, st.process_handle); // hProcess
+            (void)m_memory.write_u64(st.process_information_ptr + 8, st.thread_handle);  // hThread
+            (void)m_memory.write_u32(st.process_information_ptr + 16, st.reported_pid);  // dwProcessId
+            (void)m_memory.write_u32(st.process_information_ptr + 20, st.reported_tid);  // dwThreadId
         } else {
-            (void)m_memory.write_u32(process_information_ptr + 0, process_handle); // hProcess
-            (void)m_memory.write_u32(process_information_ptr + 4, thread_handle);  // hThread
-            (void)m_memory.write_u32(process_information_ptr + 8, reported_pid);   // dwProcessId
-            (void)m_memory.write_u32(process_information_ptr + 12, reported_tid);  // dwThreadId
+            (void)m_memory.write_u32(st.process_information_ptr + 0, st.process_handle); // hProcess
+            (void)m_memory.write_u32(st.process_information_ptr + 4, st.thread_handle);  // hThread
+            (void)m_memory.write_u32(st.process_information_ptr + 8, st.reported_pid);   // dwProcessId
+            (void)m_memory.write_u32(st.process_information_ptr + 12, st.reported_tid);  // dwThreadId
         }
     }
 
     ipc::ipc_log("CreateProcessW '%s' -> pid=%d hProc=0x%x",
-                 app_path.c_str(), static_cast<int>(child_pid),
-                 static_cast<unsigned>(process_handle));
+                 st.app_path.c_str(), static_cast<int>(st.child_pid),
+                 static_cast<unsigned>(st.process_handle));
     // The command line, not the image name, is what distinguishes the members
     // of a multi-process tree: every child re-executes the same executable
     // and is identified only by its command line.
     VITREO_TRACE("[kernel32_ext] CreateProcessW('%s') -> TRUE (pid=%d, ipc=%d)"
                  " cmdline='%s'\n",
-                 app_path.c_str(), static_cast<int>(child_pid),
-                 ipc::ipc_enabled() ? 1 : 0, full_cmdline.c_str());
+                 st.app_path.c_str(), static_cast<int>(st.child_pid),
+                 ipc::ipc_enabled() ? 1 : 0, st.full_cmdline.c_str());
     set_last_error(error_codes::ERROR_SUCCESS);
     m.set_return(1);
+}
+
+void Kernel32ExtManager::impl_CreateProcessCommon(
+    Marshaler& m, usize argument_offset, std::optional<Handle> token,
+    bool with_token_w_layout, bool ansi_strings) {
+    CreateProcessState st;
+    st.ansi_strings = ansi_strings;
+    createprocess_read_arguments(m, argument_offset, with_token_w_layout, st);
+    // A failed CreateProcessW/A leaves PROCESS_INFORMATION zeroed (file not
+    // found, bad image format, invalid parameter: batch_process_probe "cp"
+    // rows, x86 and x64), so clear it before anything can fail.
+    if (!with_token_w_layout && st.process_information_ptr != 0) {
+        const u32 pi_size = m.cpu_is_64bit() ? 24u : 16u;
+        for (u32 i = 0; i < pi_size; i += 4) {
+            (void)m_memory.write_u32(st.process_information_ptr + i, 0);
+        }
+    }
+
+    st.process_handle_inherit =
+        createprocess_read_sa_inherit(m, m_memory, st.process_attributes_ptr);
+    st.thread_handle_inherit =
+        createprocess_read_sa_inherit(m, m_memory, st.thread_attributes_ptr);
+
+    // A child created with CREATE_BREAKAWAY_FROM_JOB is not part of its
+    // creator's job; it must outlive the creator, so it breaks away from the
+    // session's kill-on-close ownership (no parent-death watch).
+    constexpr u32 CREATE_BREAKAWAY_FROM_JOB = 0x01000000;
+    st.breakaway = (st.creation_flags & CREATE_BREAKAWAY_FROM_JOB) != 0;
+
+    if (!createprocess_read_attribute_list(m, st)) return;
+    if (!createprocess_attach_pseudo_console(m, st)) return;
+    if (!createprocess_validate_attribute_handles(m, st)) return;
+    if (!createprocess_read_command_line(m, st)) return;
+    if (createprocess_run_builtin(m, st)) return;
+    if (!createprocess_resolve_executable(m, st)) return;
+
+    // Released on every return below, after the spawn and the restore.
+    std::unique_lock<std::mutex> inherited_spawn_lock(
+        g_inherited_handle_spawn_mutex);
+    if (!createprocess_prepare_inherited_handles(m, st)) return;
+    if (!createprocess_reserve_client_ids(m, st)) return;
+    createprocess_build_attribute_environment(m, st, token);
+    createprocess_build_guest_environment(st, token);
+    if (!createprocess_launch(m, st, inherited_spawn_lock)) return;
+
+    // The worker publishes its controller after importing inherited handles.
+    // Keep its entry point parked during the acknowledgment, so even a child
+    // that immediately exits cannot race the creator's handoff.
+    const bool parked_for_jobs = !st.inherited_jobs.empty() || !st.jobs.empty();
+    if (parked_for_jobs && !ipc::remote_primary_suspend_count(st.child_pid, 0)) {
+        if (auto* child = ipc::track_process(st.child_pid)) {
+            (void)ipc::terminate_process(*child, error_codes::ERROR_INVALID_HANDLE);
+        }
+        set_last_error(error_codes::ERROR_INVALID_HANDLE);
+        m.set_return(0);
+        return;
+    }
+    createprocess_create_child_handles(st);
+    if (!createprocess_add_to_jobs(st) ||
+        (parked_for_jobs && (st.creation_flags & CREATE_SUSPENDED) == 0 &&
+            !ipc::remote_resume_primary_thread(st.child_pid))) {
+        if (auto* child = ipc::track_process(st.child_pid)) {
+            (void)ipc::terminate_process(*child, error_codes::ERROR_INVALID_HANDLE);
+        }
+        if (st.thread_handle) (void)m_handle_table->close(st.thread_handle);
+        if (st.process_handle) (void)m_handle_table->close(st.process_handle);
+        set_last_error(error_codes::ERROR_INVALID_HANDLE);
+        m.set_return(0);
+        return;
+    }
+    createprocess_report_success(m, st);
 }
 
 bool Kernel32ExtManager::launch_shell_executable(
@@ -1341,15 +1666,11 @@ std::map<std::string, BuiltinProcessHandler>& builtin_process_table() {
 }
 
 std::string lower_file_name(const std::string& path) {
-    // Accept a bare name, a Windows path, or a mixed one — a guest may launch
+    // Accept a bare name, a Windows path, or a mixed one -- a guest may launch
     // a system executable any of those ways.
     const usize slash = path.find_last_of("\\/");
-    std::string name =
-        (slash == std::string::npos) ? path : path.substr(slash + 1);
-    for (char& c : name) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return name;
+    return ascii_to_lower((slash == std::string::npos) ? std::string_view(path)
+                                                       : std::string_view(path).substr(slash + 1));
 }
 
 } // namespace
@@ -1418,6 +1739,46 @@ void Kernel32ExtManager::impl_GetExitCodeProcess(Marshaler& m) {
         return;
     }
     m.set_return(write_code(code) ? 1u : 0u);
+}
+
+// IsProcessCritical (Learn: Critical receives TRUE if the process is
+// critical -- ProcessBreakOnTermination). Measured, tools/oracle_probe/
+// is_process_critical_probe.c, x86 = x64: a process handle with
+// PROCESS_QUERY_LIMITED_INFORMATION (or PROCESS_QUERY_INFORMATION) or the
+// pseudo handle -> TRUE, last error untouched, *Critical written; a process
+// handle without it -> FALSE, ERROR_ACCESS_DENIED; a NULL, unknown or
+// non-process handle (thread pseudo handle, event) -> FALSE,
+// ERROR_INVALID_HANDLE; *Critical is left alone on failure. Vitreo never
+// makes a process critical (NtSetInformationProcess refuses
+// ProcessBreakOnTermination), so a queried process is never critical.
+void Kernel32ExtManager::impl_IsProcessCritical(Marshaler& m) {
+    constexpr u32 PROCESS_QUERY_INFORMATION = 0x0400;
+    constexpr u32 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    const auto h_process = static_cast<Handle>(m.arg(0));
+    const GuestAddr critical = m.arg_ptr(1);
+    if (h_process != CURRENT_PROCESS_PSEUDO) {
+        const HandleType type = m_handle_table != nullptr
+            ? m_handle_table->get_type(h_process) : HandleType::Invalid;
+        if (type != HandleType::Process) {
+            set_last_error(error_codes::ERROR_INVALID_HANDLE);
+            m.set_return(0u);
+            return;
+        }
+        const u32 access = m_handle_table->get_access(h_process);
+        if (access != HandleAccess::All &&
+            (access & (PROCESS_QUERY_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION)) == 0) {
+            set_last_error(error_codes::ERROR_ACCESS_DENIED);
+            m.set_return(0u);
+            return;
+        }
+    }
+    // Windows faults on a bad Critical pointer; report it instead.
+    if (m_memory.write_u32(critical, 0u).is_err()) {
+        set_last_error(error_codes::ERROR_NOACCESS);
+        m.set_return(0u);
+        return;
+    }
+    m.set_return(1u);
 }
 
 void Kernel32ExtManager::impl_CreateProcessA(Marshaler& m) {
@@ -1682,4 +2043,59 @@ void Kernel32ExtManager::impl_LoadModule(Marshaler& m) {
     m.set_return(LOAD_SUCCESS);
 }
 
-} // namespace vitreo::winapi
+void Kernel32ExtManager::impl_GetProcessId(Marshaler& m) {
+    // DWORD GetProcessId(HANDLE Process)
+    //
+    // Windows returns the identifier of the process the handle refers to, or 0
+    // with LastError set on failure. The distinction between failure codes is
+    // important: a 0 result paired with ERROR_INVALID_HANDLE is treated
+    // as a handle-lifetime bug. A handle Vitreo genuinely tracks must
+    // therefore resolve to its real pid.
+    auto h_process = static_cast<Handle>(m.arg(0));
+
+    // The GetCurrentProcess() pseudo-handle names this process. Report the same
+    // identifier GetCurrentProcessId does so both agree.
+    if (h_process == CURRENT_PROCESS_PSEUDO) {
+        m.set_return(m_process_manager != nullptr
+                         ? m_process_manager->get_current_process_id()
+                         : ipc::guest_process_id());
+        return;
+    }
+
+    // A real process handle reports the Windows client ID. process_pid()
+    // stays the host pid because WaitForInputIdle finds the tracked process
+    // object by it.
+    if (m_handle_table != nullptr) {
+        auto* process = m_handle_table->get_as<ipc::ProcessObject>(
+            h_process, HandleType::Process);
+        if (process != nullptr) {
+            // Learn GetProcessId: the handle needs PROCESS_QUERY_INFORMATION or
+            // PROCESS_QUERY_LIMITED_INFORMATION; a SYNCHRONIZE-only handle
+            // returns 0 on Windows (open_suspended_child_probe).
+            constexpr u32 kQuery = 0x0400u | 0x1000u;
+            if (!(m_handle_table->get_access(h_process) & kQuery)) {
+                set_last_error(error_codes::ERROR_ACCESS_DENIED);
+                m.set_return(0);
+                return;
+            }
+            const u32 id = ipc::windows_process_id(*process);
+            if (id == 0) {
+                set_last_error(error_codes::ERROR_INVALID_HANDLE);
+                m.set_return(0);
+                return;
+            }
+            m.set_return(id);
+            return;
+        }
+    }
+
+    // Anything else is not a process handle: NULL, a closed handle, or a handle
+    // of another type. Windows fails these with ERROR_INVALID_HANDLE.
+    VITREO_TRACE("[k32ext] GetProcessId(0x%x) -> 0 ERROR_INVALID_HANDLE "
+                 "(not a tracked process handle)\n",
+                 static_cast<unsigned>(h_process));
+    set_last_error(error_codes::ERROR_INVALID_HANDLE);
+    m.set_return(0u);
+}
+
+} // namespace vitreo::winapi::kernel32

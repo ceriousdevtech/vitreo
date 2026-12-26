@@ -7,8 +7,10 @@
 #include "kernel32_cpuz_fixture.hpp"
 
 #include <capsule/vfs/host_filesystem.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/memory/memory.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/vm/memory.hpp>
+#include <winapi/system/ntdll/loader/module.hpp>
+#include <winapi/core/thunk_registry.hpp>
 
 #include <filesystem>
 #include <fstream>
@@ -212,6 +214,61 @@ TEST_F(ActCtxTest, ActiveContextRedirectsItsDllsWithTheNativeKeyedData) {
     EXPECT_FALSE(mgr.sxs_redirect_dll("probea.dll"));
     args({h});
     mgr.impl_ReleaseActCtx(marshaler);
+}
+
+// tests/oracle_data/actctx_query_module_probe.expected (x86): QueryActCtxW
+// QUERY_ACTCTX_FLAG_ACTCTX_IS_HMODULE / _IS_ADDRESS at the export. A module
+// that recorded no context reports {NULL, 0}; NULL -> 87, no such module ->
+// 126, two selectors -> 87, each with 0 stored through pcbWrittenOrRequired;
+// a short buffer -> 122 with the required size.
+TEST_F(ActCtxTest, QueryByModuleReportsTheModulesContext) {
+    ThunkRegistry registry(0x70000000);
+    ModuleManager modules(registry);
+    modules.register_module("plain1.dll", 0x10000000, "C:\\probe\\plain1.dll");
+    mgr.set_module_manager(&modules);
+    constexpr u32 kIsHModule = 0x8, kIsAddress = 0x10, kNoAddRef = 0x80000000u;
+    const auto query = [&](u32 flags, u32 value, u32 cb) {
+        for (u32 o = 0; o < 16; o += 4) (void)memory.write_u32(kOut + o, 0xCCCCCCCCu);
+        (void)memory.write_u32(kOut + 0x40, 0xDEADu);
+        set_last_error(0xABCDu);
+        args({flags, value, 0, 1, kOut, cb, kOut + 0x40});
+        mgr.impl_QueryActCtxW(marshaler);
+        return cpu.gpr.rax != 0;
+    };
+    const auto written = [&] { return memory.read_u32(kOut + 0x40).value(); };
+
+    for (const u32 flags : {kIsHModule, kIsHModule | kNoAddRef}) {
+        ASSERT_TRUE(query(flags, 0x10000000, 8));
+        EXPECT_EQ(memory.read_u32(kOut).value(), 0u);
+        EXPECT_EQ(memory.read_u32(kOut + 4).value(), 0u);
+        EXPECT_EQ(written(), 8u);
+    }
+    EXPECT_FALSE(query(kIsHModule, 0x10000000, 4));
+    EXPECT_EQ(last_error(), 122u);
+    EXPECT_EQ(written(), 8u);
+
+    EXPECT_FALSE(query(kIsHModule, 0x10000010, 8));   // inside, not the base
+    EXPECT_EQ(last_error(), 126u);
+    EXPECT_EQ(written(), 0u);
+    EXPECT_EQ(memory.read_u32(kOut).value(), 0xCCCCCCCCu);
+    EXPECT_FALSE(query(kIsAddress, DATA_BASE, 8));     // no image there
+    EXPECT_EQ(last_error(), 126u);
+    EXPECT_EQ(written(), 0u);
+    EXPECT_FALSE(query(kIsHModule, DATA_BASE, 4));     // 126 before the size check
+    EXPECT_EQ(last_error(), 126u);
+    EXPECT_EQ(written(), 0u);
+    for (const u32 flags : {kIsHModule, kIsAddress}) {
+        EXPECT_FALSE(query(flags, 0, 8));
+        EXPECT_EQ(last_error(), 87u);
+        EXPECT_EQ(written(), 0u);
+    }
+    EXPECT_FALSE(query(kIsHModule | kIsAddress, 0x10000000, 8));
+    EXPECT_EQ(last_error(), 87u);
+    EXPECT_EQ(written(), 0u);
+    EXPECT_FALSE(query(kIsHModule | 0x4, 0x10000000, 8));
+    EXPECT_EQ(last_error(), 87u);
+    EXPECT_EQ(written(), 0u);
+    mgr.set_module_manager(nullptr);
 }
 
 TEST_F(ActCtxTest, ProcessDefaultIsUsedWithoutActivationAndSetOnce) {

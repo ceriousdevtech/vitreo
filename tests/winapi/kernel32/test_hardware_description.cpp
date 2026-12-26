@@ -11,7 +11,9 @@
 #include "platform/host_hardware_fixtures.hpp"
 #include "winapi/kernel32/system/hardware_description.hpp"
 
+#include <filesystem>
 #include <string>
+#include <unistd.h>
 #include <variant>
 
 using namespace vitreo;
@@ -59,6 +61,40 @@ TEST(HardwareDescriptionTest, CentralProcessorKeysDescribeEachProcessor) {
     }
     EXPECT_TRUE(reg.open_key(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\20", false)
                     .is_err());
+}
+
+TEST(HardwareDescriptionTest, PublishingAgainWritesOnlyWhatDiffers) {
+    test::ScopedHostHardware host(test::m4_pro_profile());
+    const auto directory = std::filesystem::temp_directory_path() /
+        ("vitreo-hardware-description-" + std::to_string(::getpid()));
+    std::error_code error;
+    std::filesystem::remove_all(directory, error);
+    Registry reg;
+    reg.load(directory);
+    winapi::publish_hardware_description(reg);
+    const auto journal = directory / "live.reglog";
+    const auto size = std::filesystem::file_size(journal);
+    winapi::publish_hardware_description(reg);
+    EXPECT_EQ(std::filesystem::file_size(journal), size);
+
+    // A value this machine does not publish goes, a changed one comes back.
+    for (const wchar_t* path : {L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",
+                                L"HARDWARE\\DESCRIPTION\\System\\BIOS"}) {
+        auto key = reg.open_key(HKEY_LOCAL_MACHINE, path, false);
+        ASSERT_TRUE(key.is_ok());
+        ASSERT_TRUE(reg.set_value(key.value(), L"Stale", RegValue{RegType::Dword, {u32{1}}}).is_ok());
+        reg.close_key(key.value());
+    }
+    auto cpu = reg.open_key(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", false);
+    auto bios = reg.open_key(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\BIOS", false);
+    ASSERT_TRUE(cpu.is_ok());
+    ASSERT_TRUE(bios.is_ok());
+    ASSERT_TRUE(reg.set_value(cpu.value(), L"~MHz", RegValue{RegType::Dword, {u32{1}}}).is_ok());
+    winapi::publish_hardware_description(reg);
+    EXPECT_TRUE(reg.query_value(cpu.value(), L"Stale").is_err());
+    EXPECT_TRUE(reg.query_value(bios.value(), L"Stale").is_err());
+    EXPECT_EQ(std::get<u32>(reg.query_value(cpu.value(), L"~MHz").value().data), 2592u);
+    std::filesystem::remove_all(directory, error);
 }
 
 } // namespace

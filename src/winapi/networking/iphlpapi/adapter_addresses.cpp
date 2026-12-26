@@ -3,7 +3,7 @@
 
 #include "iphlpapi_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline iphlpapi {
 
 namespace {
 
@@ -200,4 +200,4 @@ void IphlpapiManager::impl_GetAdaptersAddresses(Marshaler& m) {
     m.set_return(NO_ERROR);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::iphlpapi

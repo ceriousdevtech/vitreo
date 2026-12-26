@@ -6,6 +6,8 @@
 /// ID3D12DeviceChild::GetDevice, and dispatch of every vtable slot.
 
 #include "winapi/graphics/d3d12/d3d12_internal.hpp"
+#include "winapi/graphics/d3d12/d3d12_switches.hpp"
+#include "winapi/graphics/common/frame_hold.hpp"
 #include "winapi/graphics/common/gpu_event_signaler.hpp"
 #include "winapi/graphics/dxgi/dxgi.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -14,7 +16,7 @@
 #include <iterator>
 #include <utility>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 namespace {
 
 /// Guest bytes per COM object: the vtable pointer, padded. Nothing reads past
@@ -34,24 +36,24 @@ constexpr GuestAddr OBJECT_REGION_HINT = 0x64000000ull;
 /// CommandAllocator : ID3D12Pageable, ID3D12RootSignature / CommandList :
 /// ID3D12DeviceChild). Each newer interface version is listed only once every
 /// slot it adds is implemented or fails the documented way.
-constexpr GuidBytes DEVICE_IIDS[] = {
-    IID_IUNKNOWN,       IID_ID3D12OBJECT,   IID_ID3D12DEVICE,
+constexpr Guid DEVICE_IIDS[] = {
+    kIID_IUnknown,       IID_ID3D12OBJECT,   IID_ID3D12DEVICE,
     IID_ID3D12DEVICE1,  IID_ID3D12DEVICE2,  IID_ID3D12DEVICE3,
     IID_ID3D12DEVICE4,  IID_ID3D12DEVICE5,  IID_ID3D12DEVICE6,
     IID_ID3D12DEVICE7,  IID_ID3D12DEVICE8,  IID_ID3D12DEVICE9,
     IID_ID3D12DEVICE10, IID_ID3D12DEVICE11, IID_ID3D12DEVICE12,
     IID_ID3D12DEVICE13, IID_ID3D12DEVICE14};
-constexpr GuidBytes QUEUE_IIDS[] = {IID_IUNKNOWN, IID_ID3D12OBJECT,
+constexpr Guid QUEUE_IIDS[] = {kIID_IUnknown, IID_ID3D12OBJECT,
                                     IID_ID3D12DEVICECHILD, IID_ID3D12PAGEABLE,
                                     IID_ID3D12COMMANDQUEUE};
-constexpr GuidBytes ALLOCATOR_IIDS[] = {
-    IID_IUNKNOWN, IID_ID3D12OBJECT, IID_ID3D12DEVICECHILD, IID_ID3D12PAGEABLE,
+constexpr Guid ALLOCATOR_IIDS[] = {
+    kIID_IUnknown, IID_ID3D12OBJECT, IID_ID3D12DEVICECHILD, IID_ID3D12PAGEABLE,
     IID_ID3D12COMMANDALLOCATOR};
-constexpr GuidBytes FENCE_IIDS[] = {IID_IUNKNOWN, IID_ID3D12OBJECT,
+constexpr Guid FENCE_IIDS[] = {kIID_IUnknown, IID_ID3D12OBJECT,
                                     IID_ID3D12DEVICECHILD, IID_ID3D12PAGEABLE,
                                     IID_ID3D12FENCE, IID_ID3D12FENCE1};
-constexpr GuidBytes LIST_IIDS[] = {
-    IID_IUNKNOWN,
+constexpr Guid LIST_IIDS[] = {
+    kIID_IUnknown,
     IID_ID3D12OBJECT,
     IID_ID3D12DEVICECHILD,
     IID_ID3D12COMMANDLIST,
@@ -66,33 +68,33 @@ constexpr GuidBytes LIST_IIDS[] = {
     IID_ID3D12GRAPHICSCOMMANDLIST8,
     IID_ID3D12GRAPHICSCOMMANDLIST9,
     IID_ID3D12GRAPHICSCOMMANDLIST10};
-constexpr GuidBytes HEAP_IIDS[] = {IID_IUNKNOWN, IID_ID3D12OBJECT,
+constexpr Guid HEAP_IIDS[] = {kIID_IUnknown, IID_ID3D12OBJECT,
                                    IID_ID3D12DEVICECHILD, IID_ID3D12PAGEABLE,
                                    IID_ID3D12HEAP, IID_ID3D12HEAP1};
-constexpr GuidBytes RESOURCE_IIDS[] = {
-    IID_IUNKNOWN,    IID_ID3D12OBJECT,    IID_ID3D12DEVICECHILD,
+constexpr Guid RESOURCE_IIDS[] = {
+    kIID_IUnknown,    IID_ID3D12OBJECT,    IID_ID3D12DEVICECHILD,
     IID_ID3D12PAGEABLE, IID_ID3D12RESOURCE, IID_ID3D12RESOURCE1,
     IID_ID3D12RESOURCE2};
-constexpr GuidBytes DESCRIPTOR_HEAP_IIDS[] = {
-    IID_IUNKNOWN, IID_ID3D12OBJECT, IID_ID3D12DEVICECHILD, IID_ID3D12PAGEABLE,
+constexpr Guid DESCRIPTOR_HEAP_IIDS[] = {
+    kIID_IUnknown, IID_ID3D12OBJECT, IID_ID3D12DEVICECHILD, IID_ID3D12PAGEABLE,
     IID_ID3D12DESCRIPTORHEAP};
-constexpr GuidBytes QUERY_HEAP_IIDS[] = {
-    IID_IUNKNOWN, IID_ID3D12OBJECT, IID_ID3D12DEVICECHILD, IID_ID3D12PAGEABLE,
+constexpr Guid QUERY_HEAP_IIDS[] = {
+    kIID_IUnknown, IID_ID3D12OBJECT, IID_ID3D12DEVICECHILD, IID_ID3D12PAGEABLE,
     IID_ID3D12QUERYHEAP};
-constexpr GuidBytes SIGNATURE_IIDS[] = {
-    IID_IUNKNOWN, IID_ID3D12OBJECT, IID_ID3D12DEVICECHILD, IID_ID3D12PAGEABLE,
+constexpr Guid SIGNATURE_IIDS[] = {
+    kIID_IUnknown, IID_ID3D12OBJECT, IID_ID3D12DEVICECHILD, IID_ID3D12PAGEABLE,
     IID_ID3D12COMMANDSIGNATURE};
-constexpr GuidBytes ROOT_IIDS[] = {IID_IUNKNOWN, IID_ID3D12OBJECT,
+constexpr Guid ROOT_IIDS[] = {kIID_IUnknown, IID_ID3D12OBJECT,
                                    IID_ID3D12DEVICECHILD,
                                    IID_ID3D12ROOTSIGNATURE};
-constexpr GuidBytes PSO_IIDS[] = {IID_IUNKNOWN, IID_ID3D12OBJECT,
+constexpr Guid PSO_IIDS[] = {kIID_IUnknown, IID_ID3D12OBJECT,
                                   IID_ID3D12DEVICECHILD, IID_ID3D12PAGEABLE,
                                   IID_ID3D12PIPELINESTATE};
 
 template <usize N>
-[[nodiscard]] bool listed(const GuidBytes (&list)[N], const GuidBytes& iid) {
+[[nodiscard]] bool listed(const Guid (&list)[N], const Guid& iid) {
     return std::any_of(std::begin(list), std::end(list),
-                       [&](const GuidBytes& g) { return guid_equal(g, iid); });
+                       [&](const Guid& g) { return g == iid; });
 }
 
 }  // namespace
@@ -120,9 +122,9 @@ bool Frontend::read_pointer(GuestAddr address, GuestAddr& value) const {
     return true;
 }
 
-bool Frontend::read_guid(GuestAddr address, GuidBytes& out) const {
+bool Frontend::read_guid(GuestAddr address, Guid& out) const {
     if (address == 0) return false;
-    return m_memory.read_bytes(address, out.data(), out.size()).is_ok();
+    return m_memory.read_bytes(address, reinterpret_cast<Byte*>(&out), sizeof(out)).is_ok();
 }
 
 u32 Frontend::read_u32(GuestAddr address) const {
@@ -218,6 +220,13 @@ GuestAddr Frontend::publish(std::unique_ptr<Object> object) {
     object->serial = m_next_serial++;
     const bool queue = object->kind == Kind::CommandQueue;
     const u64 serial = object->serial;
+    if (object->kind == Kind::Resource) {
+        const auto* resource = static_cast<const Resource*>(object.get());
+        if (resource->is_buffer() && resource->memory) {
+            m_buffer_resources.insert(resource);
+            ++m_buffer_generation;
+        }
+    }
     m_objects.emplace(address, std::move(object));
     if (queue) m_command_queues.emplace_back(address, serial);
     return address;
@@ -233,14 +242,109 @@ u32 Frontend::release(GuestAddr address) {
     Object& object = *entry->second;
     if (object.ref_count == 0) return 0;
     if (--object.ref_count > 0) return object.ref_count;
+    finish_release(entry);
+    return 0;
+}
+
+void Frontend::finish_release(
+    std::unordered_map<GuestAddr, std::unique_ptr<Object>>::iterator entry) {
+    const GuestAddr address = entry->first;
     std::unique_ptr<Object> owned = std::move(entry->second);
     m_objects.erase(entry);
     if (owned->kind == Kind::CommandQueue) {
         std::erase(m_command_queues, std::pair{address, owned->serial});
+        const auto& pending = static_cast<CommandQueue&>(*owned).pending;
+        const auto exclusive = std::count_if(pending.begin(), pending.end(), [](const auto& op) {
+            return op.op == CommandQueue::Pending::Op::Present ||
+                   op.op == CommandQueue::Pending::Op::TileMappings;
+        });
+        if (exclusive != 0) m_exclusive_queue_ops.fetch_sub(static_cast<u32>(exclusive));
+        // Held Waits leave with the queue (FenceTimeline::queued_waits).
+        for (const auto& op : pending) {
+            if (op.op != CommandQueue::Pending::Op::Wait) continue;
+            if (Fence* fence = find_serial<Fence>(op.fence, op.fence_serial, Kind::Fence)) {
+                fence->timeline->queued_waits.fetch_sub(1, std::memory_order_relaxed);
+            }
+        }
     }
     ++m_objects_released;
+    if (owned->kind == Kind::Resource &&
+        m_buffer_resources.erase(static_cast<const Resource*>(owned.get())) != 0) {
+        ++m_buffer_generation;
+    }
     destroy(std::move(owned));
-    return 0;
+}
+
+bool Frontend::try_defer_final_release(Object& object) {
+    // Learn (ID3D12Object lifetime, Residency): the application keeps an
+    // object alive until the GPU work referencing it completes; destroying
+    // it later than its final Release is always allowed. A resource's
+    // destruction edits the object map, the interface pool and its device's
+    // count, which every shared caller reads without a lock, so it waits
+    // for the next exclusive call. Only the buffer-span set (read by
+    // replays under m_buffer_spans_mutex) must forget it now: a buffer
+    // placed over its memory next must not be bounded by its span.
+    // Identity state (QueryInterface tear-offs, the destruction notifier
+    // and its callbacks) changes only under the exclusive lock, so this
+    // shared hold reads it stably; private data has its own mutex. Objects
+    // with guest-visible destruction side effects destroy at once.
+    if (object.kind != Kind::Resource ||
+        !switches::d3d12::d3d12_deferred_release.enabled()) {
+        return false;
+    }
+    if (object.notifier != 0 || !object.tearoff_pointers.empty() ||
+        !object.destruction_callbacks.empty()) {
+        return false;
+    }
+    {
+        const std::lock_guard private_lock(m_private_data_mutex);
+        for (const auto& [guid, pointer] : object.private_data.interfaces) {
+            if (pointer != 0) return false;
+        }
+    }
+    std::lock_guard hold(m_deferred_release_mutex);
+    if (m_deferred_releases.size() >= kMaxDeferredReleases) return false;
+    u32 expected = 1;
+    if (!object.ref_count.compare_exchange_strong(expected, 0, std::memory_order_acq_rel)) {
+        return false;
+    }
+    {
+        std::lock_guard<std::mutex> spans_hold(m_buffer_spans_mutex);
+        if (m_buffer_resources.erase(static_cast<const Resource*>(&object)) != 0) {
+            ++m_buffer_generation;
+        }
+    }
+    m_deferred_releases.push_back(object.address);
+    m_has_deferred_releases.store(true, std::memory_order_release);
+    return true;
+}
+
+void Frontend::reap_deferred_releases() {
+    if (!m_has_deferred_releases.load(std::memory_order_acquire)) return;
+    std::vector<GuestAddr> pending;
+    {
+        std::lock_guard hold(m_deferred_release_mutex);
+        pending.swap(m_deferred_releases);
+        m_has_deferred_releases.store(false, std::memory_order_release);
+    }
+    for (const GuestAddr address : pending) {
+        const auto entry = m_objects.find(address);
+        if (entry == m_objects.end()) continue;
+        Object& object = *entry->second;
+        if (object.ref_count.load(std::memory_order_acquire) != 0) {
+            // AddRef'd after its final Release (a COM misuse): it lives on,
+            // so its buffer span is back.
+            if (object.kind == Kind::Resource) {
+                const auto& resource = static_cast<const Resource&>(object);
+                if (resource.is_buffer() &&
+                    m_buffer_resources.insert(&resource).second) {
+                    ++m_buffer_generation;
+                }
+            }
+            continue;
+        }
+        finish_release(entry);
+    }
 }
 
 void Frontend::destroy(std::unique_ptr<Object> object) {
@@ -299,10 +403,8 @@ void Frontend::destroy(std::unique_ptr<Object> object) {
             GuestAddr owner = address;
             (void)m_presentation.dxgi->exclusive_fullscreen()
                 .owner.compare_exchange_strong(owner, 0);
-            if (chain.exclusive.output != 0) {
-                m_presentation.dxgi->release_dxgi_object(chain.exclusive.output);
-            }
         }
+        release_dxgi_unlocked(chain.exclusive.output);
         if (chain.latency) {
             std::lock_guard<std::mutex> hold(chain.latency->mutex);
             chain.latency->alive = false;
@@ -311,14 +413,8 @@ void Frontend::destroy(std::unique_ptr<Object> object) {
             }
             chain.latency->handle = 0;
         }
-        if (m_presentation.dxgi != nullptr) {
-            if (chain.factory != 0) {
-                m_presentation.dxgi->release_dxgi_object(chain.factory);
-            }
-            if (chain.restrict_output != 0) {
-                m_presentation.dxgi->release_dxgi_object(chain.restrict_output);
-            }
-        }
+        release_dxgi_unlocked(chain.factory);
+        release_dxgi_unlocked(chain.restrict_output);
         if (chain.queue != 0 &&
             find<CommandQueue>(chain.queue, Kind::CommandQueue) != nullptr) {
             (void)release(chain.queue);
@@ -357,15 +453,14 @@ void Frontend::destroy(std::unique_ptr<Object> object) {
     // which the shared Memory keeps alive.
     if (device != 0) (void)release(device);
     if (m_guest_call) {
-        for (const GuestAddr pointer : held) {
-            (void)guest_com_release(m_memory, m_is_64bit, m_guest_call,
-                                    pointer);
-        }
+        for (const GuestAddr pointer : held) release_guest_interface(pointer);
         // ID3DDestructionNotifier: PFN_DESTRUCTION_CALLBACK(void *pData),
         // once the object is gone.
         for (const auto& callback : callbacks) {
-            const u64 argument = callback.data;
-            (void)m_guest_call(callback.function, &argument, 1);
+            call_guest_unlocked([caller = m_guest_call, callback] {
+                const u64 argument = callback.data;
+                (void)caller(callback.function, &argument, 1);
+            });
         }
     } else if (!callbacks.empty()) {
         unimplemented("ID3DDestructionNotifier",
@@ -377,7 +472,7 @@ void Frontend::destroy(std::unique_ptr<Object> object) {
 // QueryInterface and the ID3D12Object / ID3D12DeviceChild slots
 // =============================================================================
 
-bool Frontend::answers(const Object& object, const GuidBytes& iid) {
+bool Frontend::answers(const Object& object, const Guid& iid) {
     switch (object.kind) {
     case Kind::Device: return listed(DEVICE_IIDS, iid);
     case Kind::CommandQueue: return listed(QUEUE_IIDS, iid);
@@ -394,62 +489,107 @@ bool Frontend::answers(const Object& object, const GuidBytes& iid) {
     case Kind::SdkConfiguration:
         // Measured (a01c sdkconfig): QI(SDKConfiguration) is the same
         // object; QI(Device) E_NOINTERFACE.
-        return guid_equal(iid, IID_IUNKNOWN) ||
-               guid_equal(iid, IID_ID3D12SDKCONFIGURATION) ||
-               guid_equal(iid, IID_ID3D12SDKCONFIGURATION1);
+        return iid == kIID_IUnknown ||
+               iid == IID_ID3D12SDKCONFIGURATION ||
+               iid == IID_ID3D12SDKCONFIGURATION1;
     case Kind::DeviceFactory:
-        return guid_equal(iid, IID_IUNKNOWN) ||
-               guid_equal(iid, IID_ID3D12DEVICEFACTORY);
+        return iid == kIID_IUnknown ||
+               iid == IID_ID3D12DEVICEFACTORY;
     case Kind::PipelineLibrary:
         // Measured (a01 qi_child pipeline-library): not ID3D12Pageable.
-        return guid_equal(iid, IID_IUNKNOWN) ||
-               guid_equal(iid, IID_ID3D12OBJECT) ||
-               guid_equal(iid, IID_ID3D12DEVICECHILD) ||
-               guid_equal(iid, IID_ID3D12PIPELINELIBRARY) ||
-               guid_equal(iid, IID_ID3D12PIPELINELIBRARY1);
+        return iid == kIID_IUnknown ||
+               iid == IID_ID3D12OBJECT ||
+               iid == IID_ID3D12DEVICECHILD ||
+               iid == IID_ID3D12PIPELINELIBRARY ||
+               iid == IID_ID3D12PIPELINELIBRARY1;
     case Kind::StateObject:
         // Measured (a12 state_object): ID3D12Pageable.
-        return guid_equal(iid, IID_IUNKNOWN) ||
-               guid_equal(iid, IID_ID3D12OBJECT) ||
-               guid_equal(iid, IID_ID3D12DEVICECHILD) ||
-               guid_equal(iid, IID_ID3D12PAGEABLE) ||
-               guid_equal(iid, IID_ID3D12STATEOBJECT);
+        return iid == kIID_IUnknown ||
+               iid == IID_ID3D12OBJECT ||
+               iid == IID_ID3D12DEVICECHILD ||
+               iid == IID_ID3D12PAGEABLE ||
+               iid == IID_ID3D12STATEOBJECT;
     case Kind::LifetimeTracker:
         // Measured (a12 lifetime): not ID3D12Pageable.
-        return guid_equal(iid, IID_IUNKNOWN) ||
-               guid_equal(iid, IID_ID3D12OBJECT) ||
-               guid_equal(iid, IID_ID3D12DEVICECHILD) ||
-               guid_equal(iid, IID_ID3D12LIFETIMETRACKER);
+        return iid == kIID_IUnknown ||
+               iid == IID_ID3D12OBJECT ||
+               iid == IID_ID3D12DEVICECHILD ||
+               iid == IID_ID3D12LIFETIMETRACKER;
     case Kind::ShaderCacheSession:
-        return guid_equal(iid, IID_IUNKNOWN) ||
-               guid_equal(iid, IID_ID3D12OBJECT) ||
-               guid_equal(iid, IID_ID3D12DEVICECHILD) ||
-               guid_equal(iid, IID_ID3D12SHADERCACHESESSION);
+        return iid == kIID_IUnknown ||
+               iid == IID_ID3D12OBJECT ||
+               iid == IID_ID3D12DEVICECHILD ||
+               iid == IID_ID3D12SHADERCACHESESSION;
     case Kind::DredSettings:
         // Measured (a01c dred): QI(Settings) from Settings2 is the same
         // object.
-        return guid_equal(iid, IID_IUNKNOWN) ||
-               guid_equal(iid, IID_ID3D12DEVICEREMOVEDEXTENDEDDATASETTINGS) ||
-               guid_equal(iid, IID_ID3D12DEVICEREMOVEDEXTENDEDDATASETTINGS1) ||
-               guid_equal(iid, IID_ID3D12DEVICEREMOVEDEXTENDEDDATASETTINGS2);
+        return iid == kIID_IUnknown ||
+               iid == IID_ID3D12DEVICEREMOVEDEXTENDEDDATASETTINGS ||
+               iid == IID_ID3D12DEVICEREMOVEDEXTENDEDDATASETTINGS1 ||
+               iid == IID_ID3D12DEVICEREMOVEDEXTENDEDDATASETTINGS2;
     case Kind::SwapChain:
-        return guid_equal(iid, IID_IUNKNOWN) || guid_equal(iid, IID_IDXGIOBJECT) ||
-               guid_equal(iid, IID_IDXGIDEVICESUBOBJECT) ||
-               guid_equal(iid, IID_IDXGISWAPCHAIN) ||
-               guid_equal(iid, IID_IDXGISWAPCHAIN1) ||
-               guid_equal(iid, IID_IDXGISWAPCHAIN2) ||
-               guid_equal(iid, IID_IDXGISWAPCHAIN3) ||
-               guid_equal(iid, IID_IDXGISWAPCHAIN4);
+        return iid == kIID_IUnknown || iid == IID_IDXGIOBJECT ||
+               iid == IID_IDXGIDEVICESUBOBJECT ||
+               iid == IID_IDXGISWAPCHAIN ||
+               iid == IID_IDXGISWAPCHAIN1 ||
+               iid == IID_IDXGISWAPCHAIN2 ||
+               iid == IID_IDXGISWAPCHAIN3 ||
+               iid == IID_IDXGISWAPCHAIN4;
     }
     return false;
 }
 
+Object* Frontend::find_staged_object(GuestAddr address) {
+    std::lock_guard lock(m_staged_object_mutex);
+    const auto entry = m_staged_objects.find(address);
+    return entry != m_staged_objects.end() ? entry->second.get() : nullptr;
+}
+
+void Frontend::merge_staged_objects() {
+    if (!m_has_staged_objects.load(std::memory_order_acquire)) return;
+    // Exclusive ownership has drained even the shared callers that can
+    // use the staged map. The main map can now take its nodes directly.
+    m_objects.merge(m_staged_objects);
+    if (m_has_staged_va_ranges.load(std::memory_order_acquire)) {
+        m_va_ranges.merge(m_staged_va_ranges);
+        m_has_staged_va_ranges.store(false, std::memory_order_release);
+    }
+    m_has_staged_objects.store(false, std::memory_order_release);
+}
+
 u32 Frontend::return_new_object(std::unique_ptr<Object> object,
-                                GuestAddr iid_address, GuestAddr out_address) {
-    GuidBytes iid{};
+                                GuestAddr iid_address, GuestAddr out_address,
+                                bool staged) {
+    Guid iid{};
     if (!read_guid(iid_address, iid)) return E_INVALIDARG;
     if (!answers(*object, iid)) return E_NOINTERFACE;
     const GuestAddr device = object->device;
+    if (staged) {
+        auto* const owner = find<Device>(device, Kind::Device);
+        std::lock_guard lock(m_staged_object_mutex);
+        const GuestAddr address = allocate_interface(table_for(object->kind));
+        if (address == 0) return E_OUTOFMEMORY;
+        object->address = address;
+        object->serial = m_next_serial++;
+        if (!write_pointer(out_address, address)) {
+            free_interface(address);
+            return E_POINTER;
+        }
+        // The guest reads its result after the call returns. Publish the
+        // child and retain its device before releasing the Shared hold.
+        if (owner != nullptr) add_ref(*owner);
+        if (object->kind == Kind::Resource) {
+            const auto* resource = static_cast<const Resource*>(object.get());
+            if (resource->is_buffer() && resource->memory) {
+                std::lock_guard<std::mutex> spans_hold(m_buffer_spans_mutex);
+                m_buffer_resources.insert(resource);
+                ++m_buffer_generation;
+            }
+        }
+        m_staged_objects.emplace(address, std::move(object));
+        m_has_staged_objects.store(true, std::memory_order_release);
+        return S_OK;
+    }
     const GuestAddr address = publish(std::move(object));
     if (address == 0) return E_OUTOFMEMORY;
     // Every device child holds a reference on its device, released when the
@@ -470,7 +610,7 @@ bool Frontend::common_method(Marshaler& m, usize slot, Object& object) {
             m.set_return(E_POINTER);
             return true;
         }
-        GuidBytes iid{};
+        Guid iid{};
         const GuestAddr answer =
             read_guid(m.arg_ptr(1), iid) ? query_interface(object, iid) : 0;
         (void)write_pointer(out, answer);
@@ -506,7 +646,7 @@ bool Frontend::common_method(Marshaler& m, usize slot, Object& object) {
         }
         (void)write_pointer(out, 0);
         Device* device = find<Device>(object.device, Kind::Device);
-        GuidBytes iid{};
+        Guid iid{};
         if (device == nullptr) {
             m.set_return(E_FAIL);
             return true;
@@ -522,8 +662,8 @@ bool Frontend::common_method(Marshaler& m, usize slot, Object& object) {
     }
 }
 
-GuestAddr Frontend::query_interface(Object& object, const GuidBytes& iid) {
-    if (guid_equal(iid, IID_ID3DDESTRUCTIONNOTIFIER)) {
+GuestAddr Frontend::query_interface(Object& object, const Guid& iid) {
+    if (iid == IID_ID3DDESTRUCTIONNOTIFIER) {
         // Every D3D12 object answers it (measured, a01 qi_device / qi_child),
         // through a tear-off: a second pointer whose IUnknown is the
         // object's.
@@ -548,45 +688,45 @@ GuestAddr Frontend::query_interface(Object& object, const GuidBytes& iid) {
     return object.address;
 }
 
-usize Frontend::tearoff_table(const Object& object, const GuidBytes& iid) {
+usize Frontend::tearoff_table(const Object& object, const Guid& iid) {
     // Interfaces measured as answered beside the object's own (a01 qi_device,
     // qi_child; a01c factory QI(DeviceConfiguration)), served through a
     // second pointer: their vtables are not the object's.
     switch (object.kind) {
     case Kind::Device:
-        if (guid_equal(iid, IID_ID3D12DEVICEREMOVEDEXTENDEDDATA) ||
-            guid_equal(iid, IID_ID3D12DEVICEREMOVEDEXTENDEDDATA1) ||
-            guid_equal(iid, IID_ID3D12DEVICEREMOVEDEXTENDEDDATA2)) {
+        if (iid == IID_ID3D12DEVICEREMOVEDEXTENDEDDATA ||
+            iid == IID_ID3D12DEVICEREMOVEDEXTENDEDDATA1 ||
+            iid == IID_ID3D12DEVICEREMOVEDEXTENDEDDATA2) {
             return table_index("Dred");
         }
-        if (guid_equal(iid, IID_ID3D12DEVICETOOLS) ||
-            guid_equal(iid, IID_ID3D12DEVICETOOLS1)) {
+        if (iid == IID_ID3D12DEVICETOOLS ||
+            iid == IID_ID3D12DEVICETOOLS1) {
             return table_index("DeviceTools");
         }
-        if (guid_equal(iid, IID_ID3D12DEVICECONFIGURATION) ||
-            guid_equal(iid, IID_ID3D12DEVICECONFIGURATION1)) {
+        if (iid == IID_ID3D12DEVICECONFIGURATION ||
+            iid == IID_ID3D12DEVICECONFIGURATION1) {
             return table_index("DeviceConfiguration");
         }
-        if (guid_equal(iid, IID_ID3D12COMPATIBILITYDEVICE)) {
+        if (iid == IID_ID3D12COMPATIBILITYDEVICE) {
             return table_index("CompatibilityDevice");
         }
         break;
     case Kind::DeviceFactory:
-        if (guid_equal(iid, IID_ID3D12DEVICECONFIGURATION) ||
-            guid_equal(iid, IID_ID3D12DEVICECONFIGURATION1)) {
+        if (iid == IID_ID3D12DEVICECONFIGURATION ||
+            iid == IID_ID3D12DEVICECONFIGURATION1) {
             return table_index("DeviceConfiguration");
         }
         break;
     case Kind::Heap:
     case Kind::Resource:
-        if (guid_equal(iid, IID_ID3D12PAGEABLETOOLS)) {
+        if (iid == IID_ID3D12PAGEABLETOOLS) {
             return table_index("PageableTools");
         }
         break;
     case Kind::StateObject:
         // Measured (a12 state_object): every state object answers it.
-        if (guid_equal(iid, IID_ID3D12STATEOBJECTPROPERTIES) ||
-            guid_equal(iid, IID_ID3D12STATEOBJECTPROPERTIES1)) {
+        if (iid == IID_ID3D12STATEOBJECTPROPERTIES ||
+            iid == IID_ID3D12STATEOBJECTPROPERTIES1) {
             return table_index("StateObjectProperties");
         }
         break;
@@ -640,7 +780,7 @@ void Frontend::notifier_method(Marshaler& m, Object& owner, usize slot) {
             m.set_return(E_POINTER);
             return;
         }
-        GuidBytes iid{};
+        Guid iid{};
         const GuestAddr answer =
             read_guid(m.arg_ptr(1), iid) ? query_interface(owner, iid) : 0;
         (void)write_pointer(out, answer);
@@ -693,29 +833,33 @@ void Frontend::notifier_method(Marshaler& m, Object& owner, usize slot) {
 
 u32 Frontend::get_private_data(Marshaler& m, Object& object) {
     // GetPrivateData(REFGUID guid, UINT *pDataSize, void *pData).
-    GuidBytes name{};
+    Guid name{};
     const GuestAddr size_address = m.arg_ptr(2);
     const GuestAddr data_address = m.arg_ptr(3);
     if (!read_guid(m.arg_ptr(1), name) || size_address == 0) {
         return E_INVALIDARG;
     }
+    // Runs under the shared lock (lock_mode): the maps are read under
+    // m_private_data_mutex. It stays held through an interface's AddRef so
+    // a concurrent SetPrivateData cannot drop and release it first; it is
+    // recursive, as that guest AddRef may come back here.
+    std::unique_lock private_lock(m_private_data_mutex);
     const auto held = object.private_data.interfaces.find(name);
     if (held != object.private_data.interfaces.end()) {
         // An interface answers with a pointer and a reference the caller owns.
+        const GuestAddr pointer = held->second;
         const u32 pointer_size = m_is_64bit ? 8u : 4u;
         const u32 capacity = read_u32(size_address);
         (void)m_memory.write_u32(size_address, pointer_size);
         if (data_address == 0) return S_OK;
         if (capacity < pointer_size) return DXGI_ERROR_MORE_DATA;
-        const GuestAddr pointer = held->second;
         if (!write_pointer(data_address, pointer)) return E_INVALIDARG;
         if (pointer != 0 && m_guest_call) {
-            (void)guest_com_add_ref(m_memory, m_is_64bit, m_guest_call,
-                                    pointer);
+            (void)guest_com_add_ref(m_memory, m_is_64bit, m_guest_call, pointer);
         }
         return S_OK;
     }
-    if (guid_equal(name, WKPDID_D3D12UNIQUEOBJECTID) &&
+    if (name == WKPDID_D3D12UNIQUEOBJECTID &&
         object.private_data.bytes.find(name) ==
             object.private_data.bytes.end()) {
         // The object's serial: 64 bits, unique for the process's lifetime
@@ -748,39 +892,44 @@ u32 Frontend::get_private_data(Marshaler& m, Object& object) {
 
 u32 Frontend::set_private_data(Marshaler& m, Object& object) {
     // SetPrivateData(REFGUID guid, UINT DataSize, const void *pData).
-    GuidBytes name{};
+    Guid name{};
     const u32 size = m.arg32(2);
     const GuestAddr data = m.arg_ptr(3);
     if (!read_guid(m.arg_ptr(1), name)) return E_INVALIDARG;
-    GuestAddr dropped = 0;
-    if (const auto held = object.private_data.interfaces.find(name);
-        held != object.private_data.interfaces.end()) {
-        dropped = held->second;
-        object.private_data.interfaces.erase(held);
-    }
-    u32 result = S_OK;
-    if (data == 0) {
-        // Learn: "If pData is NULL, DataSize must also be 0, and any data
-        // previously associated with the specified guid will be destroyed."
-        const bool had = object.private_data.bytes.erase(name) != 0;
-        result = had || dropped != 0 ? S_OK : S_FALSE;
-    } else {
-        std::vector<u8> bytes(size);
+    std::vector<u8> bytes;
+    if (data != 0) {
+        bytes.resize(size);
         if (size != 0 &&
             m_memory.read_bytes(data, bytes.data(), bytes.size()).is_err()) {
             return E_INVALIDARG;
         }
-        object.private_data.bytes.insert_or_assign(name, std::move(bytes));
     }
-    if (dropped != 0 && m_guest_call) {
-        (void)guest_com_release(m_memory, m_is_64bit, m_guest_call, dropped);
+    GuestAddr dropped = 0;
+    u32 result = S_OK;
+    {
+        // Runs under the shared lock (lock_mode).
+        const std::lock_guard private_lock(m_private_data_mutex);
+        if (const auto held = object.private_data.interfaces.find(name);
+            held != object.private_data.interfaces.end()) {
+            dropped = held->second;
+            object.private_data.interfaces.erase(held);
+        }
+        if (data == 0) {
+            // Learn: "If pData is NULL, DataSize must also be 0, and any data
+            // previously associated with the specified guid will be destroyed."
+            const bool had = object.private_data.bytes.erase(name) != 0;
+            result = had || dropped != 0 ? S_OK : S_FALSE;
+        } else {
+            object.private_data.bytes.insert_or_assign(name, std::move(bytes));
+        }
     }
+    if (dropped != 0 && m_guest_call) release_guest_interface(dropped);
     return result;
 }
 
 u32 Frontend::set_private_data_interface(Marshaler& m, Object& object) {
     // SetPrivateDataInterface(REFGUID guid, const IUnknown *pData).
-    GuidBytes name{};
+    Guid name{};
     if (!read_guid(m.arg_ptr(1), name)) return E_INVALIDARG;
     const GuestAddr pointer = m.arg_ptr(2);
     if (!m_guest_call) {
@@ -795,16 +944,54 @@ u32 Frontend::set_private_data_interface(Marshaler& m, Object& object) {
         (void)guest_com_add_ref(m_memory, m_is_64bit, m_guest_call, pointer);
     }
     GuestAddr previous = 0;
-    if (const auto held = object.private_data.interfaces.find(name);
-        held != object.private_data.interfaces.end()) {
-        previous = held->second;
+    {
+        const std::lock_guard private_lock(m_private_data_mutex);
+        if (const auto held = object.private_data.interfaces.find(name);
+            held != object.private_data.interfaces.end()) {
+            previous = held->second;
+        }
+        object.private_data.interfaces.insert_or_assign(name, pointer);
+        object.private_data.bytes.erase(name);
     }
-    object.private_data.interfaces.insert_or_assign(name, pointer);
-    object.private_data.bytes.erase(name);
-    if (previous != 0) {
-        (void)guest_com_release(m_memory, m_is_64bit, m_guest_call, previous);
-    }
+    if (previous != 0) release_guest_interface(previous);
     return S_OK;
+}
+
+void Frontend::call_guest_unlocked(std::function<void()> call) {
+    if (m_lock.depth() == 0) {
+        call();
+        return;
+    }
+    t_deferred_guest_calls.push_back({this, std::move(call)});
+}
+
+void Frontend::run_deferred_guest_calls() {
+    // Taken out first: a call that re-enters the frontend runs what it
+    // defers itself when its own hold ends, before the rest of these.
+    std::vector<std::function<void()>> calls;
+    std::vector<DeferredGuestCall> others;
+    for (DeferredGuestCall& deferred : t_deferred_guest_calls) {
+        if (deferred.frontend == this) {
+            calls.push_back(std::move(deferred.call));
+        } else {
+            others.push_back(std::move(deferred));
+        }
+    }
+    t_deferred_guest_calls = std::move(others);
+    for (const auto& call : calls) call();
+}
+
+void Frontend::release_guest_interface(GuestAddr pointer) {
+    call_guest_unlocked([this, caller = m_guest_call, pointer] {
+        (void)guest_com_release(m_memory, m_is_64bit, caller, pointer);
+    });
+}
+
+void Frontend::release_dxgi_unlocked(GuestAddr object) {
+    if (object == 0 || m_presentation.dxgi == nullptr) return;
+    call_guest_unlocked([dxgi = m_presentation.dxgi, object] {
+        dxgi->release_dxgi_object(object);
+    });
 }
 
 u32 Frontend::set_name(Marshaler& m, Object& object) {
@@ -820,9 +1007,11 @@ u32 Frontend::set_name(Marshaler& m, Object& object) {
             bytes.push_back(static_cast<u8>(unit.value() >> 8));
             if (unit.value() == 0) break;
         }
+        const std::lock_guard private_lock(m_private_data_mutex);
         object.private_data.bytes.insert_or_assign(WKPDID_D3DDEBUGOBJECTNAMEW,
                                                    std::move(bytes));
     } else {
+        const std::lock_guard private_lock(m_private_data_mutex);
         object.private_data.bytes.erase(WKPDID_D3DDEBUGOBJECTNAMEW);
     }
     return S_OK;
@@ -835,8 +1024,8 @@ u32 Frontend::set_name(Marshaler& m, Object& object) {
 namespace {
 
 /// VITREO_D3D12_PROFILE: the API family a method belongs to.
-[[nodiscard]] graphics::frame_profile::Time api_family(Kind kind, usize slot) {
-    using T = graphics::frame_profile::Time;
+[[nodiscard]] ::vitreo::graphics::frame_profile::Time api_family(Kind kind, usize slot) {
+    using T = ::vitreo::graphics::frame_profile::Time;
     switch (kind) {
     case Kind::CommandList:
     case Kind::CommandAllocator:
@@ -903,6 +1092,27 @@ namespace {
 /// exclusive.
 [[nodiscard]] FrontendRwLock::Mode lock_mode(usize table, usize slot) {
     using Mode = FrontendRwLock::Mode;
+    // ID3D12Object::GetPrivateData (3), SetPrivateData (4) and SetName (6)
+    // read or write only the object's own private data, under
+    // Frontend::m_private_data_mutex; the shared hold keeps the object
+    // alive. SetPrivateDataInterface (5) AddRefs guest code: exclusive.
+    // IDXGIObject (the swap chain) and the IUnknown-only configuration
+    // objects number their slots differently and stay below.
+    if ((slot == 3 || slot == 4 || slot == 6) &&
+        (table == table_for(Kind::Device) || table == table_for(Kind::CommandQueue) ||
+         table == table_for(Kind::CommandAllocator) || table == table_for(Kind::Fence) ||
+         table == table_for(Kind::CommandList) || table == table_for(Kind::Heap) ||
+         table == table_for(Kind::Resource) || table == table_for(Kind::DescriptorHeap) ||
+         table == table_for(Kind::QueryHeap) ||
+         table == table_for(Kind::CommandSignature) ||
+         table == table_for(Kind::RootSignature) ||
+         table == table_for(Kind::PipelineState) ||
+         table == table_for(Kind::PipelineLibrary) ||
+         table == table_for(Kind::ShaderCacheSession) ||
+         table == table_for(Kind::StateObject) ||
+         table == table_for(Kind::LifetimeTracker))) {
+        return Mode::Shared;
+    }
     // ID3D12Object / ID3D12DeviceChild slots (QueryInterface .. GetDevice)
     // touch reference counts and private data: exclusive everywhere.
     if (table == table_for(Kind::CommandList)) {
@@ -920,19 +1130,57 @@ namespace {
     if (table == table_for(Kind::Resource)) {
         // The description is immutable after resource creation. A shared
         // hold protects its lifetime without draining recording/replay.
+        // Map / Unmap read only immutable fields (the description, the
+        // heap's persistent guest mapping) and the atomic map count (Learn:
+        // callable from several threads at once): a game maps its upload
+        // buffers hundreds of times a frame, and an exclusive Map drained
+        // every replay in flight.
         return slot == ResourceSlot::GetGPUVirtualAddress ||
-                       slot == ResourceSlot::GetDesc
+                       slot == ResourceSlot::GetDesc ||
+                       // Fixed at creation too. A streaming renderer asks
+                       // for every resource it is about to fill.
+                       slot == ResourceSlot::GetDesc1 ||
+                       slot == ResourceSlot::GetHeapProperties ||
+                       slot == ResourceSlot::GetProtectedResourceSession ||
+                       slot == ResourceSlot::Map || slot == ResourceSlot::Unmap ||
+                       // The same immutable fields and the texture's own
+                       // memory, whose accesses the application orders.
+                       slot == ResourceSlot::WriteToSubresource ||
+                       slot == ResourceSlot::ReadFromSubresource
                    ? Mode::Shared : Mode::Exclusive;
     }
     if (table == table_for(Kind::Fence)) {
-        return slot == FenceSlot::GetCompletedValue ? Mode::Shared
-                                                    : Mode::Exclusive;
+        // SetEventOnCompletion arms the event bridge (its own lock) on the
+        // fence's timeline, read under m_remove_mutex as GetCompletedValue
+        // reads it. An RHI thread calls it every frame; exclusive, it waited
+        // for the replay in flight and stalled every recording thread
+        // behind its raised writer flag.
+        // Signal sets the fence from the CPU and runs the queue work it
+        // releases: replay state, so it runs under m_replay_mutex as a queue
+        // Signal does, and exclusive while a Present or tile mapping is
+        // queued (method()). A UE RHI thread signals a fence every frame;
+        // exclusive, it waited for the replay in flight and its raised
+        // writer flag stalled every recording thread meanwhile (in game:
+        // 1 call, ~3 ms a frame).
+        return slot == FenceSlot::GetCompletedValue ||
+                       slot == FenceSlot::SetEventOnCompletion ||
+                       slot == FenceSlot::Signal
+                   ? Mode::Shared
+                   : Mode::Exclusive;
+    }
+    if (table == table_for(Kind::Heap)) {
+        // The description is fixed at creation.
+        return slot == HeapSlot::GetDesc ? Mode::Shared : Mode::Exclusive;
     }
     if (table == table_for(Kind::CommandQueue)) {
         return slot == CommandQueueSlot::ExecuteCommandLists ||
                        slot == CommandQueueSlot::Signal ||
                        slot == CommandQueueSlot::Wait ||
-                       slot == CommandQueueSlot::GetTimestampFrequency
+                       slot == CommandQueueSlot::GetTimestampFrequency ||
+                       // Two clock reads, no queue state.
+                       slot == CommandQueueSlot::GetClockCalibration ||
+                       // The description is fixed at creation.
+                       slot == CommandQueueSlot::GetDesc
                    ? Mode::Shared
                    : Mode::Exclusive;
     }
@@ -950,10 +1198,45 @@ namespace {
         case DeviceSlot::CopyDescriptorsSimple:
         case DeviceSlot::CreateSamplerFeedbackUnorderedAccessView:
         case DeviceSlot::CreateSampler2:
+        // Pure queries of the device's layout rules (Frontend::layout,
+        // built once): no object, map or pool is read or changed, so they
+        // need not wait for a replay or recording.
+        case DeviceSlot::GetNodeCount:
+        case DeviceSlot::GetCustomHeapProperties:
+        case DeviceSlot::GetAdapterLuid:
+        case DeviceSlot::GetResourceAllocationInfo:
+        case DeviceSlot::GetResourceAllocationInfo1:
+        case DeviceSlot::GetResourceAllocationInfo2:
+        case DeviceSlot::GetResourceAllocationInfo3:
+        case DeviceSlot::GetCopyableFootprints:
+        case DeviceSlot::GetCopyableFootprints1:
             return Mode::Shared;
         default:
             return Mode::Exclusive;
         }
+    }
+    if (table == table_for(Kind::SwapChain) &&
+        slot == SwapChainSlot::GetFullscreenState) {
+        // Reads the chain's exclusive-mode state under the DXGI lock
+        // (swap_chain_needs_dxgi_lock). Every writer of that state holds
+        // the exclusive lock (Present, SetFullscreenState, ResizeTarget)
+        // or runs its transition with no frontend lock (run_unlocked), and
+        // SetFullscreenState / ResizeTarget hold the DXGI lock too.
+        return Mode::Shared;
+    }
+    if (table == table_for(Kind::SwapChain) &&
+        slot == SwapChainSlot::GetLastPresentCount) {
+        // Reads present_count under the chain's present_mutex, which the
+        // shared host Present holds when it counts; an exclusive Present
+        // excludes this. A UE RHI thread asks every frame; exclusive, it
+        // waited for the replay in flight (in game: 1 call, ~2.4 ms a
+        // frame).
+        return Mode::Shared;
+    }
+    if (table == table_for(Kind::SwapChain) &&
+        slot == SwapChainSlot::GetCurrentBackBufferIndex &&
+        switches::d3d12::d3d12_present_async.enabled()) {
+        return Mode::Shared;
     }
     return Mode::Exclusive;
 }
@@ -962,35 +1245,324 @@ namespace {
 struct ApiTimer {
     u64 start{0};
     const char* exclusive_name{nullptr};
-    graphics::frame_profile::Time family{graphics::frame_profile::Time::ApiOther};
+    ::vitreo::graphics::frame_profile::Time family{::vitreo::graphics::frame_profile::Time::ApiOther};
     ~ApiTimer() {
         if (start == 0) return;
-        graphics::frame_profile::add(family, graphics::frame_profile::now_ns() - start);
+        ::vitreo::graphics::frame_profile::add(family, ::vitreo::graphics::frame_profile::now_ns() - start);
         if (exclusive_name != nullptr) {
-            graphics::frame_profile::note_exclusive_api(
-                exclusive_name, graphics::frame_profile::now_ns() - start);
+            ::vitreo::graphics::frame_profile::note_exclusive_api(
+                exclusive_name, ::vitreo::graphics::frame_profile::now_ns() - start);
         }
-        graphics::frame_profile::add(graphics::frame_profile::Counter::ApiCalls);
-        if (family == graphics::frame_profile::Time::ApiPresent) {
-            graphics::frame_profile::tick();
+        ::vitreo::graphics::frame_profile::add(::vitreo::graphics::frame_profile::Counter::ApiCalls);
+        if (family == ::vitreo::graphics::frame_profile::Time::ApiPresent) {
+            ::vitreo::graphics::frame_profile::tick();
         }
     }
 };
 
+bool swap_chain_needs_dxgi_lock(usize table, usize slot) {
+    if (table != table_for(Kind::SwapChain)) return false;
+    using S = SwapChainSlot;
+    switch (slot) {
+    case S::GetParent:
+    case S::SetFullscreenState:
+    case S::GetFullscreenState:
+    case S::ResizeTarget:
+    case S::GetRestrictToOutput:
+        return true;
+    default:
+        return false;
+    }
+}
+
 }  // namespace
+
+bool Frontend::shared_ref_count(Marshaler& m, usize table, usize slot) {
+    // Learn (IUnknown::AddRef / Release): the count is per interface owner
+    // and the calls are thread-safe. Counting changes no other object, map
+    // or pool, so it waits for no replay or recording; only the release of
+    // the last reference (which destroys) needs the exclusive lock.
+    FrontendLock lock(*this, FrontendRwLock::Mode::Shared);
+    const GuestAddr self = m.arg_ptr(0);
+    if (m_tearoffs.contains(self)) return false;
+    Object* const found = find_object(self);
+    if (found == nullptr || table_for(found->kind) != table) return false;
+    Object& object = *found;
+    switch (object.kind) {
+    case Kind::SwapChain:
+    case Kind::SdkConfiguration:
+    case Kind::DeviceFactory:
+    case Kind::DredSettings:
+        return false;
+    default:
+        break;
+    }
+    if (slot == 1) {
+        m.set_return(object.ref_count.fetch_add(1, std::memory_order_relaxed) + 1);
+        return true;
+    }
+    // A resource whose final Release was deferred still holds its device:
+    // the device's Release counts after the exclusive path reaps it.
+    if (object.kind == Kind::Device &&
+        m_has_deferred_releases.load(std::memory_order_acquire)) {
+        return false;
+    }
+    u32 count = object.ref_count.load(std::memory_order_relaxed);
+    while (count > 1) {
+        if (object.ref_count.compare_exchange_weak(count, count - 1,
+                                                   std::memory_order_acq_rel)) {
+            m.set_return(count - 1);
+            return true;
+        }
+    }
+    // The final reference: a UE RHI thread drops a streamed or transient
+    // placed resource about every other frame; exclusive, it waited for the
+    // replay in flight (in game: ~0.6 calls, ~1.9 ms a frame).
+    if (count == 1 && try_defer_final_release(object)) {
+        m.set_return(0);
+        return true;
+    }
+    return false;
+}
+
+bool Frontend::shared_query_interface(Marshaler& m, usize table, usize slot) {
+    // Learn (IUnknown::QueryInterface): callable from any thread. The answer
+    // is a fixed property of the object's kind and the reference it adds is
+    // an atomic count, so it waits for no replay. Renderers ask a command
+    // list for its newer interfaces every frame; exclusive, each call waited
+    // for the whole replay in flight.
+    FrontendLock lock(*this, FrontendRwLock::Mode::Shared);
+    const GuestAddr self = m.arg_ptr(0);
+    if (m_tearoffs.contains(self)) return false;
+    Object* const found = find_object(self);
+    if (found == nullptr || table_for(found->kind) != table) return false;
+    switch (found->kind) {
+    case Kind::SwapChain:
+    case Kind::SdkConfiguration:
+    case Kind::DeviceFactory:
+    case Kind::DredSettings:
+        return false;
+    default:
+        break;
+    }
+    Object* object = found;
+    if (slot == 7) {
+        if (found->kind == Kind::Device) return false;
+        object = find<Device>(found->device, Kind::Device);
+    }
+    const GuestAddr out = m.arg_ptr(2);
+    Guid iid{};
+    if (object == nullptr || out == 0 || !read_guid(m.arg_ptr(1), iid) ||
+        iid == IID_ID3DDESTRUCTIONNOTIFIER ||
+        tearoff_table(*object, iid) != INTERFACE_TABLE_COUNT) {
+        return false;
+    }
+    const bool answered = answers(*object, iid);
+    if (answered) object->ref_count.fetch_add(1, std::memory_order_relaxed);
+    (void)write_pointer(out, answered ? object->address : 0);
+    m.set_return(answered ? S_OK : E_NOINTERFACE);
+    return true;
+}
+
+namespace {
+
+std::atomic<u64> g_fast_entry_generation{1};
+
+/// One thread's last command list or device (Frontend::command_list_entry,
+/// Frontend::device_entry).
+template <typename T>
+struct FastEntryCache {
+    const Frontend* frontend{nullptr};
+    GuestAddr self{0};
+    T* object{nullptr};
+    u64 generation{0};
+};
+thread_local FastEntryCache<CommandList> t_command_list_entry;
+thread_local FastEntryCache<Device> t_device_entry;
+
+/// The live T whose own interface pointer is @p self, through @p cache; null
+/// for anything else. The caller holds the frontend lock.
+template <typename T>
+[[nodiscard]] T* fast_entry_object(Frontend& f, FastEntryCache<T>& cache, GuestAddr self,
+                                   Kind kind) {
+    const u64 generation = fast_entry_generation();
+    if (cache.frontend == &f && cache.self == self && cache.generation == generation) {
+        return cache.object;
+    }
+    if (f.m_tearoffs.find(self) != f.m_tearoffs.end()) return nullptr;
+    Object* const found = f.find_object(self);
+    if (found == nullptr || found->kind != kind) return nullptr;
+    cache = {&f, self, static_cast<T*>(found), generation};
+    return cache.object;
+}
+
+}  // namespace
+
+u64 fast_entry_generation() noexcept {
+    return g_fast_entry_generation.load(std::memory_order_acquire);
+}
+
+CommandList::~CommandList() {
+    g_fast_entry_generation.fetch_add(1, std::memory_order_acq_rel);
+}
+
+Device::~Device() {
+    g_fast_entry_generation.fetch_add(1, std::memory_order_acq_rel);
+}
+
+void Frontend::command_list_entry(Marshaler& m, usize slot) {
+    const usize table = table_for(Kind::CommandList);
+    // A call made under a hold this thread already has (a guest callback
+    // re-entering) keeps method()'s full path.
+    if (slot < GraphicsCommandListSlot::Close || m_lock.depth() != 0) {
+        method(m, table, slot);
+        return;
+    }
+    {
+        ApiTimer timer;
+        if (::vitreo::graphics::frame_profile::enabled()) [[unlikely]] {
+            timer.start = ::vitreo::graphics::frame_profile::now_ns();
+        }
+        // method()'s hold for these slots (lock_mode: Recording); nothing
+        // else in its prelude applies to them (no drain, no DXGI lock, no
+        // reap -- those are exclusive or other interfaces only).
+        FrontendLock lock(*this, FrontendRwLock::Mode::Recording);
+        CommandList* const list = fast_entry_object(*this, t_command_list_entry, m.arg_ptr(0),
+                                                    Kind::CommandList);
+        if (list != nullptr) {
+            if (timer.start != 0) timer.family = api_family(Kind::CommandList, slot);
+            command_list_method(m, *list, slot);
+            return;
+        }
+        timer.start = 0;  // method() times its own call
+    }
+    method(m, table, slot);
+}
+
+void Frontend::device_entry(Marshaler& m, usize slot) {
+    const usize table = table_for(Kind::Device);
+    // Only slots method() would take under the Shared hold and then hand to
+    // device_method; a nested call keeps its full path.
+    if (m_lock.depth() == 0 && lock_mode(table, slot) == FrontendRwLock::Mode::Shared &&
+        slot > 7) {
+        ApiTimer timer;
+        if (::vitreo::graphics::frame_profile::enabled()) [[unlikely]] {
+            timer.start = ::vitreo::graphics::frame_profile::now_ns();
+        }
+        FrontendLock lock(*this, FrontendRwLock::Mode::Shared);
+        if (Device* const device = fast_entry_object(*this, t_device_entry, m.arg_ptr(0),
+                                                     Kind::Device)) {
+            if (timer.start != 0) timer.family = api_family(Kind::Device, slot);
+            device_method(m, *device, slot);
+            return;
+        }
+        timer.start = 0;  // method() times its own call
+    }
+    method(m, table, slot);
+}
 
 void Frontend::method(Marshaler& m, usize table, usize slot) {
     ApiTimer timer;
-    if (graphics::frame_profile::enabled()) [[unlikely]] {
-        timer.start = graphics::frame_profile::now_ns();
+    if (::vitreo::graphics::frame_profile::enabled()) [[unlikely]] {
+        timer.start = ::vitreo::graphics::frame_profile::now_ns();
+    }
+    if ((slot == 1 || slot == 2) && table < INTERFACE_TABLE_COUNT &&
+        shared_ref_count(m, table, slot)) {
+        return;
+    }
+    if ((slot == 0 || slot == 7) && table < INTERFACE_TABLE_COUNT &&
+        m_lock.depth() == 0 && shared_query_interface(m, table, slot)) {
+        return;
+    }
+    if (table == table_for(Kind::Device) && m_lock.depth() == 0 &&
+        (slot == DeviceSlot::CreatePlacedResource || slot == DeviceSlot::CreatePlacedResource1 ||
+         slot == DeviceSlot::CreatePlacedResource2) &&
+        switches::d3d12::d3d12_shared_placed_textures.enabled()) {
+        FrontendLock shared(*this, FrontendRwLock::Mode::Shared);
+        auto* device = find<Device>(m.arg_ptr(0), Kind::Device);
+        const int variant = slot == DeviceSlot::CreatePlacedResource ? 0 :
+                            slot == DeviceSlot::CreatePlacedResource1 ? 1 : 2;
+        if (device != nullptr && try_create_placed_resource(m, *device, variant)) {
+            timer.family = ::vitreo::graphics::frame_profile::Time::ApiResource;
+            return;
+        }
+    }
+    // Creating a heap or a committed resource changes no object a replay or a
+    // recording holds (Learn: ID3D12Device is free-threaded). A streaming
+    // renderer does it while it draws; exclusive, each call waited for the
+    // replay and every list translation in flight, and held up all of them
+    // (in game: 2.6 ms a frame of the caller, more of its workers).
+    if (table == table_for(Kind::Device) && m_lock.depth() == 0) {
+        const bool heap = slot == DeviceSlot::CreateHeap || slot == DeviceSlot::CreateHeap1;
+        const int committed = slot == DeviceSlot::CreateCommittedResource    ? 0
+                              : slot == DeviceSlot::CreateCommittedResource1 ? 1
+                              : slot == DeviceSlot::CreateCommittedResource2 ? 2
+                              : slot == DeviceSlot::CreateCommittedResource3 ? 3
+                                                                             : -1;
+        if (heap || committed >= 0) {
+            FrontendLock shared(*this, FrontendRwLock::Mode::Shared);
+            auto* device = find<Device>(m.arg_ptr(0), Kind::Device);
+            if (device != nullptr &&
+                (heap ? try_create_heap(m, *device, slot == DeviceSlot::CreateHeap ? 0 : 1)
+                      : try_create_committed_resource(m, *device, committed))) {
+                timer.family = ::vitreo::graphics::frame_profile::Time::ApiResource;
+                return;
+            }
+        }
+    }
+    const bool swap_chain = table == table_for(Kind::SwapChain);
+    const bool async_present = swap_chain && switches::d3d12::d3d12_present_async.enabled();
+    // The user's frame rate limit. A test shows nothing, and a caller that
+    // asked not to wait does not.
+    constexpr u32 kDxgiPresentTest = 0x1;
+    constexpr u32 kDxgiPresentDoNotWait = 0x8;
+    if (swap_chain && m_lock.depth() == 0 &&
+        (slot == SwapChainSlot::Present || slot == SwapChainSlot::Present1) &&
+        (m.arg32(2) & (kDxgiPresentTest | kDxgiPresentDoNotWait)) == 0) {
+        hold_frame_to_limit(m.arg_ptr(0));
+    }
+    if (async_present && slot == SwapChainSlot::Present && m_lock.depth() == 0 &&
+        async_submit()) {
+        const auto accept = [&](std::shared_ptr<PresentBacklog>& full) {
+            FrontendLock shared(*this, FrontendRwLock::Mode::Shared);
+            return try_async_present(m.arg_ptr(0), m.arg32(1), m.arg32(2), full);
+        };
+        std::shared_ptr<PresentBacklog> full;
+        bool accepted = accept(full);
+        // The queue is held behind a fence wait past this limit: present()
+        // answers, which queues behind that wait without blocking.
+        while (!accepted && full &&
+               full->wait_for_place(std::chrono::milliseconds(1000))) {
+            full.reset();
+            accepted = accept(full);
+        }
+        if (accepted) {
+            timer.family = ::vitreo::graphics::frame_profile::Time::ApiPresent;
+            if (timer.start != 0) {
+                ::vitreo::graphics::frame_profile::note_internal("d3d12-present-host-async");
+            }
+            m.set_return(S_OK);
+            return;
+        }
+    }
+    // GetBuffer reads the chain's buffer list, which only the exclusive
+    // calls (ResizeBuffers, creation, the final Release) change, and AddRefs
+    // the buffer, an atomic count (shared_ref_count). A UE RHI thread asks
+    // for the back buffer every frame; exclusive, each call waited for the
+    // replay in flight (in game: 2 calls, 6.5 ms a frame).
+    if (swap_chain && slot == SwapChainSlot::GetBuffer && m_lock.depth() == 0) {
+        FrontendLock shared(*this, FrontendRwLock::Mode::Shared);
+        if (try_shared_get_buffer(m)) return;
     }
     // Queue Signal / Wait run queued work, shared unless a Present or a tile
     // mapping is queued (those own exclusive state; m_exclusive_queue_ops
     // only rises under the exclusive lock, so a recheck under the shared
     // hold is final).
-    const bool queue_sync = table == table_for(Kind::CommandQueue) &&
-                            (slot == CommandQueueSlot::Signal ||
-                             slot == CommandQueueSlot::Wait);
+    // A CPU fence Signal pumps the queues the same way.
+    const bool queue_sync = (table == table_for(Kind::CommandQueue) &&
+                             (slot == CommandQueueSlot::Signal ||
+                              slot == CommandQueueSlot::Wait)) ||
+                            (table == table_for(Kind::Fence) && slot == FenceSlot::Signal);
     FrontendRwLock::Mode mode = lock_mode(table, slot);
     if (queue_sync && m_exclusive_queue_ops.load() != 0) {
         mode = FrontendRwLock::Mode::Exclusive;
@@ -999,12 +1571,64 @@ void Frontend::method(Marshaler& m, usize table, usize slot) {
         table < INTERFACE_TABLE_COUNT && slot < INTERFACE_TABLES[table].method_count) {
         timer.exclusive_name = INTERFACE_TABLES[table].method_names[slot];
     }
+    // An exclusive call that orders work on a queue sees every submission
+    // made before it replayed (the submission thread, d3d12_queue.cpp):
+    // the queue's own exclusive slots (tile mappings, a Signal / Wait made
+    // exclusive by queued exclusive work) and the swap chain calls that
+    // queue behind or replace the presented frames (Present, Present1,
+    // ResizeBuffers, ResizeBuffers1, SetFullscreenState, ResizeTarget).
+    // Its queries (GetFullscreenState, GetDesc, GetBuffer, ...) read
+    // swap-chain state those calls set at call time. Waited for with no lock held: the submission thread takes
+    // the shared one. The queue's clock and description are not replay
+    // state.
+    //
+    // No other call waits. Creation, queries, private data and Release
+    // change nothing a queued submission reads: the exclusive lock already
+    // excludes the replay while they run, and Learn requires an object a
+    // submitted list references to stay alive and unchanged until that
+    // work completes, which a fence reports only after the replay (a queue
+    // Signal runs on the submission thread after it). Waiting here made a
+    // game's resource creation wait out the whole submission backlog.
+    const bool swap_chain_orders = swap_chain &&
+        (slot == SwapChainSlot::Present || slot == SwapChainSlot::Present1 ||
+         slot == SwapChainSlot::ResizeBuffers || slot == SwapChainSlot::ResizeBuffers1 ||
+         slot == SwapChainSlot::SetFullscreenState || slot == SwapChainSlot::ResizeTarget);
+    // A host-queued frame must be handed to the presenter in the state at
+    // acceptance, before the application changes that state or drops its
+    // final reference. The shared AddRef/non-final Release path is above.
+    const bool changes_presenter = async_present && m_host_presents.load() != 0 &&
+        (slot == SwapChainSlot::Release || slot == SwapChainSlot::SetSourceSize ||
+         slot == SwapChainSlot::SetBackgroundColor || slot == SwapChainSlot::SetRotation ||
+         slot == SwapChainSlot::SetColorSpace1 || slot == SwapChainSlot::SetHDRMetaData);
+    if (mode == FrontendRwLock::Mode::Exclusive && m_lock.depth() == 0 &&
+        (swap_chain_orders || changes_presenter ||
+         (table == table_for(Kind::CommandQueue) &&
+          slot != CommandQueueSlot::GetClockCalibration &&
+          slot != CommandQueueSlot::GetDesc))) {
+        const bool present = table == table_for(Kind::SwapChain) &&
+            (slot == SwapChainSlot::Present || slot == SwapChainSlot::Present1);
+        if (present && switches::d3d12::d3d12_present_prefix.enabled()) {
+            drain_submission_prefix();
+        } else {
+            drain_submissions();
+        }
+    }
+    std::optional<DxgiManager::ApiLock> dxgi_lock;
+    if (swap_chain_needs_dxgi_lock(table, slot) && m_presentation.dxgi != nullptr) {
+        dxgi_lock.emplace(*m_presentation.dxgi);
+    }
     std::optional<FrontendLock> lock;
     lock.emplace(*this, mode);
     if (queue_sync && mode == FrontendRwLock::Mode::Shared &&
         m_exclusive_queue_ops.load() != 0) {
         lock.reset();
         lock.emplace(*this, FrontendRwLock::Mode::Exclusive);
+    }
+    // Destroy the resources whose final Release was taken shared, before
+    // this call looks anything up (outermost exclusive hold only: an inner
+    // or re-taken hold's caller may still use objects it found).
+    if (m_lock.mode() == FrontendRwLock::Mode::Exclusive && m_lock.depth() == 1) {
+        reap_deferred_releases();
     }
     const GuestAddr self = m.arg_ptr(0);
     if (const auto tearoff = m_tearoffs.find(self);
@@ -1025,9 +1649,9 @@ void Frontend::method(Marshaler& m, usize table, usize slot) {
             }
         }
     }
-    const auto entry = m_objects.find(self);
-    if (entry == m_objects.end() ||
-        table_for(entry->second->kind) != table ||
+    Object* const found = find_object(self);
+    if (found == nullptr ||
+        table_for(found->kind) != table ||
         table >= INTERFACE_TABLE_COUNT) {
         // A call through a dead or foreign interface. COM leaves it
         // undefined; answer the counting slots with 0 and the rest with the
@@ -1041,7 +1665,7 @@ void Frontend::method(Marshaler& m, usize table, usize slot) {
         m.set_return(slot == 1 || slot == 2 ? 0u : E_INVALIDARG);
         return;
     }
-    Object& object = *entry->second;
+    Object& object = *found;
     if (timer.start != 0) timer.family = api_family(object.kind, slot);
     // IDXGISwapChain is an IDXGIObject, not an ID3D12Object: its slots 3-7
     // are DXGI's (SetPrivateData .. GetDevice).

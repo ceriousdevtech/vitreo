@@ -7,6 +7,7 @@
 // These tests execute emitted ARM64, so Intel hosts must not reference the
 // native-only IR backend through this translation unit.
 #if defined(__aarch64__)
+#include "core/cpu/jit/ir/ir_passes.hpp"
 #include "ir_x64_memory_fixture.hpp"
 
 using namespace vitreo;
@@ -160,6 +161,99 @@ TEST_F(IrEmit64SideExit, ExitDeferredRecordWhoseOperandRegisterIsRewritten) {
     // rewrites RDX before the killer, the taken edge must not see that)
     expect_trace_matches({0x48,0x29,0xD1, 0x74,0x20, 0x48,0x89,0xC2,
                           0x48,0x39,0xD1, 0x73,0x10}, cases());
+}
+
+// Several branches on one compare. Each exit's stub publishes the record, the
+// flags stay in host NZCV from one branch to the next, and a constant operand
+// takes no register: every pair of conditions, over every kind of record.
+TEST_F(IrEmit64SideExit, TwoExitsOnOneDefinitionForEveryPairOfConditions) {
+    ASSERT_TRUE(memory.map_region(kData, 0x1000, MemoryProtection::ReadWrite));
+    const std::vector<std::vector<u8>> definitions{
+        {0x83, 0xF9, 0x05},                          // cmp ecx,5
+        {0x48, 0x83, 0xF9, 0xFF},                    // cmp rcx,-1
+        {0x81, 0xF9, 0x78, 0x56, 0x34, 0x12},        // cmp ecx,0x12345678
+        {0x80, 0xF9, 0x05},                          // cmp cl,5
+        {0x66, 0x83, 0xF9, 0x05},                    // cmp cx,5
+        {0x39, 0xD1},                                // cmp ecx,edx
+        {0x48, 0x83, 0x3B, 0x05},                    // cmp qword [rbx],5
+        {0x85, 0xC9},                                // test ecx,ecx
+        {0xF6, 0xC1, 0x05},                          // test cl,5
+        {0xF7, 0xC1, 0x05, 0x00, 0x00, 0x80},        // test ecx,0x80000005
+        {0x83, 0xE9, 0x01},                          // sub ecx,1
+        {0x48, 0x83, 0xC1, 0x01},                    // add rcx,1
+        {0x83, 0xE1, 0x05},                          // and ecx,5
+    };
+    for (const auto& definition : definitions) {
+        for (u8 first = 0; first < 16; ++first) {
+            for (const u8 second : {0x2, 0x4, 0x5, 0x7, 0x8, 0xA, 0xF}) {
+                std::vector<u8> code = definition;
+                // jcc +0x30 ; jcc +0x20 ; add eax,ecx ; jnz +0x10
+                code.insert(code.end(), {static_cast<u8>(0x70 | first), 0x30,
+                                         static_cast<u8>(0x70 | second), 0x20,
+                                         0x01, 0xC8, 0x75, 0x10});
+                SCOPED_TRACE(testing::Message() << "definition " << std::hex
+                             << unsigned(definition[0]) << " "
+                             << unsigned(definition[1]) << " cc "
+                             << unsigned(first) << " " << unsigned(second));
+                expect_trace_matches(code, cases());
+                if (HasFatalFailure() || HasNonfatalFailure()) return;
+            }
+        }
+    }
+}
+
+TEST_F(IrEmit64SideExit, SeveralExitsWithCommitsAndAccessesBetweenThem) {
+    ASSERT_TRUE(memory.map_region(kData, 0x1000, MemoryProtection::ReadWrite));
+    // cmp ecx,edx ; ja +0x30 ; mov ecx,eax ; je +0x20 ; add eax,ecx ; jnz +0x10
+    // (the second exit's record names the ECX that the MOV replaces)
+    expect_trace_matches({0x39,0xD1, 0x77,0x30, 0x89,0xC1, 0x74,0x20,
+                          0x01,0xC8, 0x75,0x10}, cases());
+    // sub rcx,rdx ; jb +0x30 ; mov rdx,rcx ; js +0x20 ; mov [rbx],rdx ;
+    // xor eax,eax ; jz +0x10
+    expect_trace_matches({0x48,0x29,0xD1, 0x72,0x30, 0x48,0x89,0xCA, 0x78,0x20,
+                          0x48,0x89,0x13, 0x31,0xC0, 0x74,0x10}, cases());
+    // cmp ecx,5 ; ja +0x30 ; mov eax,[rbx] ; je +0x20 ; add eax,ecx ; jnz +0x10
+    expect_trace_matches({0x83,0xF9,0x05, 0x77,0x30, 0x8B,0x03, 0x74,0x20,
+                          0x01,0xC8, 0x75,0x10}, cases());
+    // cmp ecx,5 ; ja +0x40 ; je +0x30 ; js +0x20 ; inc edx ; jb +0x10
+    // (INC keeps the compare's carry)
+    expect_trace_matches({0x83,0xF9,0x05, 0x77,0x40, 0x74,0x30, 0x78,0x20,
+                          0xFF,0xC2, 0x72,0x10}, cases());
+}
+
+TEST_F(IrEmit64SideExit, ExitsBeforeATerminatorThatReadsOrKeepsTheSameFlags) {
+    ASSERT_TRUE(memory.map_region(kData, 0x1000, MemoryProtection::ReadWrite));
+    // cmp ecx,5 ; ja +0x30 ; je +0x10
+    expect_trace_matches({0x83,0xF9,0x05, 0x77,0x30, 0x74,0x10}, cases());
+    // test rcx,rcx ; js +0x30 ; jnz +0x10
+    expect_trace_matches({0x48,0x85,0xC9, 0x78,0x30, 0x75,0x10}, cases());
+    // cmp rcx,rdx ; jl +0x30 ; je +0x20 ; jmp +0x10
+    expect_trace_matches({0x48,0x39,0xD1, 0x7C,0x30, 0x74,0x20, 0xEB,0x10}, cases());
+}
+
+// `cmp ; ja ; je` is the shape of a switch: the second branch takes the
+// compare's own flags, not a copy read back from the record, and the
+// fall-through path stores no record at all.
+TEST_F(IrEmit64SideExit, SwitchLadderBranchesOnTheFlagsWithoutARecord) {
+    if (!ir::pass_enabled(ir::Pass::ExitRecord)) GTEST_SKIP() << "ExitRecord pass off";
+    jit = std::make_unique<JitCompiler>(memory);
+    // cmp ecx,5 ; ja +0x40 ; je +0x30 ; cmp ecx,2 ; ja +0x20 ; je +0x18 ;
+    // add eax,ecx ; jnz +0x10
+    auto* native = compile({0x83,0xF9,0x05, 0x77,0x40, 0x74,0x30,
+                            0x83,0xF9,0x02, 0x77,0x20, 0x74,0x18,
+                            0x01,0xC8, 0x75,0x10});
+    ASSERT_NE(native, nullptr);
+    const auto* words = static_cast<const u32*>(native->code);
+    const usize count = native->code_size / sizeof(u32);
+    const u32 record_store = 0xB9000000u | ((flag_word_offset() >> 2) << 10) | (19u << 5);
+    const u32 record_load = 0x39400000u | (flag_op_offset() << 10) | (19u << 5);
+    usize branches = 0;
+    for (usize i = 0; i < count && branches < 4; ++i) {
+        EXPECT_NE(words[i] & ~31u, record_store) << "word " << i;
+        EXPECT_NE(words[i] & ~31u, record_load) << "word " << i;
+        branches += (words[i] & 0xFF000010u) == 0x54000000u;
+    }
+    EXPECT_EQ(branches, 4u);
 }
 } // namespace
 #endif

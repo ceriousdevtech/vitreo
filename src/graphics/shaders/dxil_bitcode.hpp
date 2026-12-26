@@ -5,13 +5,13 @@
 ///
 /// DXIL encodes its module as LLVM 3.7 bitcode (DXIL.rst, "LLVM Bitcode
 /// version"). This is the generic bitstream layer of that format, written
-/// from LLVM's "LLVM Bitcode File Format" document (docs/BitCodeFormat.rst,
-/// release 3.7): the magic, abbreviation IDs, ENTER_SUBBLOCK / END_BLOCK /
-/// DEFINE_ABBREV / UNABBREV_RECORD, the literal / fixed / VBR / array /
-/// char6 / blob operand encodings, and the BLOCKINFO block. The reader
-/// materialises the whole stream as a tree: every block keeps its records
-/// and sub-blocks in stream order, which the module reader
-/// (dxil_module.hpp) walks. Nothing here knows the IR's record codes.
+/// from LLVM's "LLVM Bitcode File Format" document (release 3.7): the magic,
+/// abbreviation IDs, ENTER_SUBBLOCK / END_BLOCK / DEFINE_ABBREV /
+/// UNABBREV_RECORD, the literal / fixed / VBR / array / char6 / blob operand
+/// encodings, and the BLOCKINFO block. The reader materialises the whole
+/// stream as a tree: every block keeps its records and sub-blocks in stream
+/// order, which the module reader (dxil_module.hpp) walks. Nothing here knows
+/// the IR's record codes.
 
 #include "shader_types.hpp"
 #include <string>

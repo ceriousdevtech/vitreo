@@ -114,7 +114,7 @@ TEST_F(IdiomFusionTest, DetectSseMemcpy2x16) {
 }
 
 TEST_F(IdiomFusionTest, NoIdiomForSingleLoad) {
-    // Only 1 load + 1 store — too short to fuse
+    // Only 1 load + 1 store -- too short to fuse
     const u8 code[] = {
         0xF3, 0x0F, 0x6F, 0x06,       // MOVDQU XMM0, [ESI]
         0xF3, 0x0F, 0x7F, 0x07        // MOVDQU [EDI], XMM0
@@ -233,7 +233,7 @@ TEST_F(IdiomFusionTest, ScalarZeroFillHonorsJitLoopBudget) {
 TEST_F(IdiomFusionTest, InBlockJccLoopReturnsAfterMaxInBlockIters) {
     // `inc eax; sub ecx,1; jnz` is not a fused stos idiom, so it uses the
     // in-block Jcc cap (not MAX_JIT_LOOP_ITERS). The cap is a dispatcher
-    // safety valve for the 16 ms GUI pump, not a per-iteration budget.
+    // safety valve for dispatcher returns, not a per-iteration budget.
     const u8 code[] = {
         0x40, 0x83, 0xE9, 0x01, 0x75, 0xFA
     };
@@ -412,6 +412,14 @@ TEST_F(IdiomFusionTest, X64BlockStartLoopDoesNotLeakCapFlagsIntoAdc) {
 }
 
 TEST_F(IdiomFusionTest, X64InBlockJccLoopReturnsAtExactCapWithGuestFlags) {
+    // Pin the tier-up threshold out of reach: with VITREO_JIT_TIERUP_DRAIN
+    // the entry that crosses it ends the chain at its next counted hop
+    // (test_jit_ir_tier.cpp covers that); this test measures the hop cap.
+    JitCompiler::set_ir_tier_threshold_for_test(
+        static_cast<int>(JitCompiler::kMaxIrTierThreshold));
+    struct TierRestore {
+        ~TierRestore() { JitCompiler::set_ir_tier_threshold_for_test(-1); }
+    } tier_restore;
     const u8 code[] = {
         0x48, 0xFF, 0xC0,
         0x48, 0x83, 0xE9, 0x01,

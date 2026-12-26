@@ -5,9 +5,9 @@
 // SHA256MSG1/SHA256MSG2 register forms are emitted as ARMv8 SHA256SU0/SHA256SU1
 // instead of dispatching jit_sse_op. These tests pin the encodings, prove
 // interpreter/JIT parity for both 32-bit and 64-bit blocks, and prove the
-// helper call is really gone. WS3 adds SHA256RNDS2 (register and memory, on
-// SHA256H/SHA256H2) and the MSG1/MSG2 memory forms, checked against a
-// two-round reference written from the SDM and the FIPS 180-4 "abc" digest.
+// helper call is really gone. adds SHA256RNDS2 (register and memory, on
+// SHA256H/SHA256H2) and the MSG1/MSG2 memory forms, checked against a two-round
+// reference written from the SDM and the FIPS 180-4 "abc" digest.
 
 #include <gtest/gtest.h>
 
@@ -65,8 +65,8 @@ private:
     std::optional<std::string> m_previous;
 };
 
-// NP 0F 38 CC /r — SHA256MSG1 xmm1, xmm2/m128
-// NP 0F 38 CD /r — SHA256MSG2 xmm1, xmm2/m128
+// NP 0F 38 CC /r -- SHA256MSG1 xmm1, xmm2/m128
+// NP 0F 38 CD /r -- SHA256MSG2 xmm1, xmm2/m128
 constexpr u8 kMsg1Opcode = 0xCC;
 constexpr u8 kMsg2Opcode = 0xCD;
 
@@ -303,7 +303,7 @@ TEST_F(JitSha256NativeTest, RegisterAliasReadsOriginalSource) {
 }
 
 // ===========================================================================
-// WS3: SHA256RNDS2 and the MSG1/MSG2 memory forms, direct on FEAT_SHA256
+// SHA256RNDS2 and the MSG1/MSG2 memory forms, direct on FEAT_SHA256
 // ===========================================================================
 
 namespace w = ws3test;
@@ -389,6 +389,32 @@ TEST(JitSha256Ws3Test, Rnds2AliasForms) {
             EXPECT_FALSE(w::has_sse_op_call(r.words));
         }
     }
+}
+
+TEST(JitSha256Ws3Test, ConsecutiveRoundsReadUpdatedRegisters) {
+    w::CryptoRig rig;
+    ASSERT_TRUE(rig.init(w::MemCfg::Region64));
+    const CpuState init = rig.base();
+    const XmmReg& wk = init.sse.xmm[0];
+    const XmmReg first = ref_rnds2(init.sse.xmm[2], init.sse.xmm[1], wk);
+    const XmmReg second = ref_rnds2(init.sse.xmm[1], first, wk);
+    const XmmReg third = ref_rnds2(wk, second, wk);
+    // Write XMM2, read it into XMM1, then update the implicit operand XMM0.
+    const std::vector<u8> code{
+        0x0F, 0x38, 0xCB, 0xD1, 0x0F, 0x38, 0xCB, 0xCA, 0x0F, 0x38, 0xCB, 0xC1};
+    CpuState interpreted = init;
+    ASSERT_EQ(rig.interp(code, interpreted, 3), ExecResult::Continue);
+    const w::JitRun run = rig.jit(code, init);
+    ASSERT_TRUE(run.compiled);
+    ASSERT_EQ(run.result, jit::JitExecResult::Continue);
+    w::expect_vec_state_equal(interpreted, run.cpu);
+    const XmmReg* result = run.cpu.sse.xmm;
+    for (int half = 0; half < 2; ++half) {
+        EXPECT_EQ(result[2].u64_[half], first.u64_[half]);
+        EXPECT_EQ(result[1].u64_[half], second.u64_[half]);
+        EXPECT_EQ(result[0].u64_[half], third.u64_[half]);
+    }
+    EXPECT_FALSE(w::has_sse_op_call(run.words));
 }
 
 TEST(JitSha256Ws3Test, MemoryFormsDirectInEveryConfig) {

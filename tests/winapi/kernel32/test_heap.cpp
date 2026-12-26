@@ -3,11 +3,12 @@
 
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
-#include <winapi/kernel32/memory/heap.hpp>
+#include <winapi/system/ntdll/heap/heap.hpp>
 #include <winapi/kernel32/memory/heap_ext.hpp>
-#include <winapi/kernel32/memory/memory.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/vm/memory.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/kernel32/handle_exports.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <winapi/core/marshaler.hpp>
@@ -145,7 +146,7 @@ TEST_F(HeapTest, DestroyInvalidHandleFails) {
 
 TEST_F(HeapTest, DestroyNullSucceedsLikeWindows) {
     // heap_contract_probe: HeapDestroy_null ret=1 err untouched.
-    // Manager treats 0 as unknown — thunk special-cases NULL before calling.
+    // Manager treats 0 as unknown -- thunk special-cases NULL before calling.
     EXPECT_FALSE(hm.heap_destroy(0));
 }
 
@@ -452,7 +453,7 @@ TEST_F(HeapTest, VaryingSizesWithBoundedLiveSetDoNotGrowSlabsWithoutBound) {
 }
 
 
-#include <winapi/kernel32/memory/heap_projection.hpp>
+#include <winapi/system/ntdll/heap/heap_projection.hpp>
 TEST_F(HeapTest, HeapIdentityIsMappedAndEqualsPebAcrossArchitectures) {
     constexpr GuestAddr peb=0x7ffd2000;
     ASSERT_TRUE(mem.map_region(peb,0x1000,MemoryProtection::ReadWrite).is_ok());
@@ -467,6 +468,25 @@ TEST_F(HeapTest, HeapIdentityIsMappedAndEqualsPebAcrossArchitectures) {
         EXPECT_FALSE(handles.is_valid(static_cast<Handle>(heap)));
         const auto block=hm.heap_alloc(heap,0,32);EXPECT_NE(block,0u);
         EXPECT_TRUE(hm.heap_free(heap,0,block));
+        // heap_peb_list_probe{32,64}.expected: SegmentSignature in the
+        // process heap and in a created heap; the PEB list is the process
+        // heap alone (1 of 16) and HeapCreate / HeapDestroy leave it alone.
+        EXPECT_EQ(mem.read_u32(heap+layout.segment_signature).value_or(0),0xFFEEFFEEu);
+        const auto listed=[&]{
+            EXPECT_EQ(mem.read_u32(peb+layout.peb_number_of_heaps).value_or(0),1u);
+            EXPECT_EQ(mem.read_u32(peb+layout.peb_number_of_heaps+4).value_or(0),16u);
+            const GuestAddr list=wide?mem.read_u64(peb+layout.peb_number_of_heaps+8).value_or(0)
+                                     :mem.read_u32(peb+layout.peb_number_of_heaps+8).value_or(0);
+            ASSERT_NE(list,0u);
+            EXPECT_EQ(wide?mem.read_u64(list).value_or(0):mem.read_u32(list).value_or(0),heap);
+        };
+        listed();
+        const auto created=hm.heap_create(0,0,0,false);
+        ASSERT_NE(created,0u);
+        EXPECT_EQ(mem.read_u32(created+layout.segment_signature).value_or(0),0xFFEEFFEEu);
+        listed();
+        EXPECT_TRUE(hm.heap_destroy(created));
+        listed();
     }
 }
 

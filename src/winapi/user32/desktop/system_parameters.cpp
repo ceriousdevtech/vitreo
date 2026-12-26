@@ -33,7 +33,7 @@
 #include "winapi/user32/resources/resources.hpp"
 #include "winapi/user32/windows/nc_metrics.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -41,7 +41,7 @@
 #include <set>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 namespace {
 
@@ -114,6 +114,17 @@ constexpr u32 SPI_GETMESSAGEDURATION = 0x2016;
 // Learn SystemParametersInfoW: Windows 10+ default is the pointer target.
 constexpr u32 SPI_GETMOUSEWHEELROUTING = 0x201C;
 constexpr u32 MOUSEWHEEL_ROUTING_MOUSE_POS = 2;
+// winuser.h 10.0.26100: SPI_GETCARETTIMEOUT 0x2022 (Learn: milliseconds the
+// caret stays visible without input, default 5000), SPI_GETHANDEDNESS 0x2024.
+// 0x2026, 0x2028 and 0x202A are past winuser.h's last action and answer one
+// DWORD on Windows 11; the values are the defaults
+// tools/oracle_probe/firefox_noise_probe.c records (x86 = x64): a NULL
+// pvParam is ERROR_NOACCESS for all of them.
+constexpr u32 SPI_GETCARETTIMEOUT = 0x2022;
+constexpr u32 SPI_GETHANDEDNESS = 0x2024;
+constexpr u32 SPI_UNDOCUMENTED_2026 = 0x2026;
+constexpr u32 SPI_UNDOCUMENTED_2028 = 0x2028;
+constexpr u32 SPI_UNDOCUMENTED_202A = 0x202A;
 
 struct DwordSetting {
     u32 action;
@@ -174,6 +185,11 @@ constexpr DwordSetting kDwordSettings[] = {
     {SPI_GETFONTSMOOTHINGORIENTATION, 1},
     {SPI_GETMESSAGEDURATION, 5},
     {SPI_GETMOUSEWHEELROUTING, MOUSEWHEEL_ROUTING_MOUSE_POS},
+    {SPI_GETCARETTIMEOUT, 5000},
+    {SPI_GETHANDEDNESS, 0},
+    {SPI_UNDOCUMENTED_2026, 0},
+    {SPI_UNDOCUMENTED_2028, 32},
+    {SPI_UNDOCUMENTED_202A, 0},
 };
 
 /// SET actions that store one value their GET returns, as measured in an
@@ -490,4 +506,4 @@ void User32ExtManager::impl_SystemParametersInfoForDpi(Marshaler& m) {
     m.set_return(spi_call(m, true, dpi, true) ? 1u : 0u);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

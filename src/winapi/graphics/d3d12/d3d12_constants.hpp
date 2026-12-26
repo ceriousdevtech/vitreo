@@ -8,8 +8,9 @@
 /// headers give them.
 
 #include <vitreo/common.hpp>
+#include <vitreo/winapi/hresult.hpp>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 // D3D_FEATURE_LEVEL (d3dcommon.h)
 inline constexpr u32 D3D_FEATURE_LEVEL_1_0_CORE = 0x1000u;
@@ -1213,37 +1214,37 @@ inline constexpr u32 D3D12_REQ_IMMEDIATE_CONSTANT_BUFFER_ELEMENT_COUNT = 0x1000u
 inline constexpr u32 D3D12_REQ_DRAW_VERTEX_COUNT_2_TO_EXP = 0x20u;
 
 // HRESULTs (winerror.h)
-inline constexpr u32 S_OK = 0x00000000u;
-inline constexpr u32 S_FALSE = 0x00000001u;
-inline constexpr u32 E_NOINTERFACE = 0x80004002u;
-inline constexpr u32 E_POINTER = 0x80004003u;
-inline constexpr u32 E_FAIL = 0x80004005u;
-inline constexpr u32 E_INVALIDARG = 0x80070057u;
-inline constexpr u32 E_NOTIMPL = 0x80004001u;
-inline constexpr u32 E_OUTOFMEMORY = 0x8007000Eu;
-inline constexpr u32 E_ABORT = 0x80004004u;
-inline constexpr u32 E_UNEXPECTED = 0x8000FFFFu;
-inline constexpr u32 E_HANDLE = 0x80070006u;
-inline constexpr u32 E_ACCESSDENIED = 0x80070005u;
-inline constexpr u32 DXGI_ERROR_FRAME_STATISTICS_DISJOINT = 0x887A000Bu;
-inline constexpr u32 DXGI_ERROR_INVALID_CALL = 0x887A0001u;
-inline constexpr u32 DXGI_ERROR_NOT_FOUND = 0x887A0002u;
-inline constexpr u32 DXGI_ERROR_MORE_DATA = 0x887A0003u;
-inline constexpr u32 DXGI_ERROR_UNSUPPORTED = 0x887A0004u;
+using hresult::S_OK;
+using hresult::S_FALSE;
+using hresult::E_NOINTERFACE;
+using hresult::E_POINTER;
+using hresult::E_FAIL;
+using hresult::E_INVALIDARG;
+using hresult::E_NOTIMPL;
+using hresult::E_OUTOFMEMORY;
+using hresult::E_ABORT;
+using hresult::E_UNEXPECTED;
+using hresult::E_HANDLE;
+using hresult::E_ACCESSDENIED;
+using hresult::DXGI_ERROR_FRAME_STATISTICS_DISJOINT;
+using hresult::DXGI_ERROR_INVALID_CALL;
+using hresult::DXGI_ERROR_NOT_FOUND;
+using hresult::DXGI_ERROR_MORE_DATA;
+using hresult::DXGI_ERROR_UNSUPPORTED;
 inline constexpr u32 DXGI_ERROR_DEVICE_REMOVED = 0x887A0005u;
 inline constexpr u32 DXGI_ERROR_DEVICE_HUNG = 0x887A0006u;
 inline constexpr u32 DXGI_ERROR_DEVICE_RESET = 0x887A0007u;
 inline constexpr u32 DXGI_ERROR_WAS_STILL_DRAWING = 0x887A000Au;
 inline constexpr u32 DXGI_ERROR_DRIVER_INTERNAL_ERROR = 0x887A0020u;
-inline constexpr u32 DXGI_ERROR_SDK_COMPONENT_MISSING = 0x887A002Du;
-inline constexpr u32 DXGI_ERROR_NOT_CURRENTLY_AVAILABLE = 0x887A0022u;
+using hresult::DXGI_ERROR_SDK_COMPONENT_MISSING;
+using hresult::DXGI_ERROR_NOT_CURRENTLY_AVAILABLE;
 inline constexpr u32 DXGI_ERROR_ALREADY_EXISTS = 0x887A0036u;
 inline constexpr u32 DXGI_ERROR_CACHE_CORRUPT = 0x887A0033u;
 inline constexpr u32 DXGI_ERROR_CACHE_FULL = 0x887A0034u;
 inline constexpr u32 DXGI_ERROR_CACHE_HASH_COLLISION = 0x887A0035u;
 inline constexpr u32 DXGI_ERROR_ACCESS_DENIED = 0x887A002Bu;
-inline constexpr u32 DXGI_STATUS_OCCLUDED = 0x087A0001u;
-inline constexpr u32 DXGI_STATUS_MODE_CHANGE_IN_PROGRESS = 0x087A0008u;
+using hresult::DXGI_STATUS_OCCLUDED;
+using hresult::DXGI_STATUS_MODE_CHANGE_IN_PROGRESS;
 inline constexpr u32 D3D12_ERROR_ADAPTER_NOT_FOUND = 0x887E0001u;
 inline constexpr u32 D3D12_ERROR_DRIVER_VERSION_MISMATCH = 0x887E0002u;
 

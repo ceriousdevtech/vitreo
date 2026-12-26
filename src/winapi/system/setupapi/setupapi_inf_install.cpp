@@ -22,7 +22,8 @@
 
 #include "capsule/vfs/vfs.hpp"
 #include "core/compression/cabinet.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/core/export_table.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/system/setupapi/inf_file.hpp"
 #include "winapi/system/setupapi/setupapi_internal.hpp"
 #include "winapi/system/version/version.hpp"
@@ -33,9 +34,10 @@
 #include <cstdlib>
 #include <cstdio>
 #include <map>
+#include <memory>
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline setupapi {
 
 using namespace setupapi_internal;
 using setupapi_inf::InfFile;
@@ -1311,628 +1313,644 @@ struct LineRef {
 
 }  // namespace
 
+namespace {
+
+// BOOL SetupFindFirstLine(HINF, PCTSTR Section, PCTSTR Key, PINFCONTEXT)
+template <bool wide>
+void setupapi_SetupFindFirstLine(Marshaler& m, const StatePtr& state) {
+    const u64 hinf = m.arg(0);
+    const auto open = find_inf(state, hinf);
+    const auto section = read_text(m, m.arg_ptr(1), wide);
+    const auto key = read_text(m, m.arg_ptr(2), wide);
+    const GuestAddr context = m.arg_ptr(3);
+    if (!open) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
+    if (!section || context == 0) { set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return; }
+    const auto index = section_index(open->inf, *section);
+    const auto line = index ? find_line(open->inf, *index, 0, key) : std::nullopt;
+    if (!line) { set_last_error(ERROR_LINE_NOT_FOUND); m.set_return(0); return; }
+    (void)write_context(m, context, LineRef{open, hinf, *index, *line});
+    set_last_error(error_codes::ERROR_SUCCESS);
+    m.set_return(1);
+}
+
+// BOOL SetupFindNextLine(PINFCONTEXT ContextIn, PINFCONTEXT ContextOut)
+// BOOL SetupFindNextMatchLine(PINFCONTEXT ContextIn, PCTSTR Key, PINFCONTEXT ContextOut)
+template <bool match, bool wide>
+void setupapi_SetupFindNextLine(Marshaler& m, const StatePtr& state) {
+    auto ref = read_context(m, state, m.arg_ptr(0));
+    const std::optional<std::string> key = match ? read_text(m, m.arg_ptr(1), wide) : std::nullopt;
+    const GuestAddr out = m.arg_ptr(match ? 2 : 1);
+    if (!ref || out == 0) { set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return; }
+    const auto line = find_line(ref->open->inf, ref->section, ref->line + 1, key);
+    if (!line) { set_last_error(ERROR_LINE_NOT_FOUND); m.set_return(0); return; }
+    ref->line = *line;
+    (void)write_context(m, out, *ref);
+    set_last_error(error_codes::ERROR_SUCCESS);
+    m.set_return(1);
+}
+
+// LONG SetupGetLineCount(HINF, PCTSTR Section)
+template <bool wide>
+void setupapi_SetupGetLineCount(Marshaler& m, const StatePtr& state) {
+    const auto open = find_inf(state, m.arg(0));
+    const auto section = read_text(m, m.arg_ptr(1), wide);
+    const auto index = open && section ? section_index(open->inf, *section) : std::nullopt;
+    if (!index) {
+        set_last_error(open ? ERROR_SECTION_NOT_FOUND : error_codes::ERROR_INVALID_HANDLE);
+        m.set_return(0xFFFFFFFFu);
+        return;
+    }
+    set_last_error(error_codes::ERROR_SUCCESS);
+    m.set_return(static_cast<u32>(open->inf.sections()[*index].lines.size()));
+}
+
+// BOOL SetupGetLineByIndex(HINF, PCTSTR Section, DWORD Index, PINFCONTEXT)
+template <bool wide>
+void setupapi_SetupGetLineByIndex(Marshaler& m, const StatePtr& state) {
+    const u64 hinf = m.arg(0);
+    const auto open = find_inf(state, hinf);
+    const auto section = read_text(m, m.arg_ptr(1), wide);
+    const u32 index = static_cast<u32>(m.arg(2));
+    const GuestAddr context = m.arg_ptr(3);
+    if (!open) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
+    const auto s = section ? section_index(open->inf, *section) : std::nullopt;
+    if (!s || index >= open->inf.sections()[*s].lines.size() || context == 0) {
+        set_last_error(ERROR_LINE_NOT_FOUND);
+        m.set_return(0);
+        return;
+    }
+    (void)write_context(m, context, LineRef{open, hinf, *s, index});
+    set_last_error(error_codes::ERROR_SUCCESS);
+    m.set_return(1);
+}
+
+// BOOL SetupGetLineText(PINFCONTEXT Context, HINF, PCTSTR Section, PCTSTR Key,
+//     PTSTR ReturnBuffer, DWORD ReturnBufferSize, PDWORD RequiredSize)
+template <bool wide>
+void setupapi_SetupGetLineText(Marshaler& m, const StatePtr& state) {
+    std::optional<LineRef> ref;
+    if (m.arg_ptr(0) != 0) {
+        ref = read_context(m, state, m.arg_ptr(0));
+        if (!ref) { set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return; }
+    } else {
+        const u64 hinf = m.arg(1);
+        const auto open = find_inf(state, hinf);
+        const auto section = read_text(m, m.arg_ptr(2), wide);
+        const auto key = read_text(m, m.arg_ptr(3), wide);
+        if (!open) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
+        const auto s = section ? section_index(open->inf, *section) : std::nullopt;
+        const auto line = s ? find_line(open->inf, *s, 0, key) : std::nullopt;
+        if (!line) { set_last_error(ERROR_LINE_NOT_FOUND); m.set_return(0); return; }
+        ref = LineRef{open, hinf, *s, *line};
+    }
+    if (return_text(m, line_text(ref->open->inf, ref->get()), wide, m.arg_ptr(4),
+                    static_cast<u32>(m.arg(5)), m.arg_ptr(6))) {
+        set_last_error(error_codes::ERROR_SUCCESS);
+    }
+}
+
+// DWORD SetupGetFieldCount(PINFCONTEXT Context)
+void setupapi_SetupGetFieldCount(Marshaler& m, const StatePtr& state) {
+    const auto ref = read_context(m, state, m.arg_ptr(0));
+    if (!ref) { set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return; }
+    set_last_error(error_codes::ERROR_SUCCESS);
+    m.set_return(static_cast<u32>(ref->open->inf.field_count(ref->get())));
+}
+
+// BOOL SetupGetStringField(PINFCONTEXT, DWORD FieldIndex, PTSTR ReturnBuffer,
+//     DWORD ReturnBufferSize, PDWORD RequiredSize)
+template <bool wide>
+void setupapi_SetupGetStringField(Marshaler& m, const StatePtr& state) {
+    const auto ref = read_context(m, state, m.arg_ptr(0));
+    const auto value = ref ? ref->open->inf.field(ref->get(), static_cast<u32>(m.arg(1))) : std::nullopt;
+    if (!value) { set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return; }
+    if (return_text(m, *value, wide, m.arg_ptr(2), static_cast<u32>(m.arg(3)), m.arg_ptr(4))) {
+        set_last_error(error_codes::ERROR_SUCCESS);
+    }
+}
+
+// BOOL SetupGetIntField(PINFCONTEXT, DWORD FieldIndex, PINT IntegerValue)
+void setupapi_SetupGetIntField(Marshaler& m, const StatePtr& state) {
+    const auto ref = read_context(m, state, m.arg_ptr(0));
+    const auto value = ref ? ref->open->inf.field(ref->get(), static_cast<u32>(m.arg(1))) : std::nullopt;
+    const GuestAddr out = m.arg_ptr(2);
+    if (!value || out == 0) { set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return; }
+    const auto number = int_field(*value);
+    if (!number) { set_last_error(error_codes::ERROR_INVALID_DATA); m.set_return(0); return; }
+    (void)m.write_u32(out, static_cast<u32>(*number));
+    set_last_error(error_codes::ERROR_SUCCESS);
+    m.set_return(1);
+}
+
+// The add_inf_line_exports rows, in registration order (the thunk
+// addresses follow it). Their context is the setupapi state the old
+// lambdas captured by value, owned by the entries (append_rows shared_ptr).
+constexpr ExportRow<const StatePtr> kInfLineExports[] = {
+    row<const StatePtr, setupapi_SetupFindFirstLine<false>>("SetupFindFirstLineA", 0, 16),
+    row<const StatePtr, setupapi_SetupFindFirstLine<true>>("SetupFindFirstLineW", 0, 16),
+    row<const StatePtr, setupapi_SetupFindNextLine<false, false>>("SetupFindNextLine", 0, 8),
+    row<const StatePtr, setupapi_SetupFindNextLine<true, false>>("SetupFindNextMatchLineA", 0, 12),
+    row<const StatePtr, setupapi_SetupFindNextLine<true, true>>("SetupFindNextMatchLineW", 0, 12),
+    row<const StatePtr, setupapi_SetupGetLineCount<false>>("SetupGetLineCountA", 0, 8),
+    row<const StatePtr, setupapi_SetupGetLineCount<true>>("SetupGetLineCountW", 0, 8),
+    row<const StatePtr, setupapi_SetupGetLineByIndex<false>>("SetupGetLineByIndexA", 0, 16),
+    row<const StatePtr, setupapi_SetupGetLineByIndex<true>>("SetupGetLineByIndexW", 0, 16),
+    row<const StatePtr, setupapi_SetupGetLineText<false>>("SetupGetLineTextA", 0, 28),
+    row<const StatePtr, setupapi_SetupGetLineText<true>>("SetupGetLineTextW", 0, 28),
+    row<const StatePtr, setupapi_SetupGetFieldCount>("SetupGetFieldCount", 0, 4),
+    row<const StatePtr, setupapi_SetupGetStringField<false>>("SetupGetStringFieldA", 0, 20),
+    row<const StatePtr, setupapi_SetupGetStringField<true>>("SetupGetStringFieldW", 0, 20),
+    row<const StatePtr, setupapi_SetupGetIntField>("SetupGetIntField", 0, 12),
+};
+
+}  // namespace
+
 static void add_inf_line_exports(DllExports& exports, const StatePtr& state) {
-    // BOOL SetupFindFirstLine(HINF, PCTSTR Section, PCTSTR Key, PINFCONTEXT)
-    const auto find_first = [state](bool wide) {
-        return [state, wide](Marshaler& m) {
-            const u64 hinf = m.arg(0);
-            const auto open = find_inf(state, hinf);
-            const auto section = read_text(m, m.arg_ptr(1), wide);
-            const auto key = read_text(m, m.arg_ptr(2), wide);
-            const GuestAddr context = m.arg_ptr(3);
-            if (!open) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-            if (!section || context == 0) { set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return; }
-            const auto index = section_index(open->inf, *section);
-            const auto line = index ? find_line(open->inf, *index, 0, key) : std::nullopt;
-            if (!line) { set_last_error(ERROR_LINE_NOT_FOUND); m.set_return(0); return; }
-            (void)write_context(m, context, LineRef{open, hinf, *index, *line});
-            set_last_error(error_codes::ERROR_SUCCESS);
-            m.set_return(1);
-        };
-    };
-    exports.entries.push_back({"SetupFindFirstLineA", 0, find_first(false), 16});
-    exports.entries.push_back({"SetupFindFirstLineW", 0, find_first(true), 16});
+    append_rows(exports, kInfLineExports, std::make_shared<StatePtr>(state));
+}
 
-    // BOOL SetupFindNextLine(PINFCONTEXT ContextIn, PINFCONTEXT ContextOut)
-    // BOOL SetupFindNextMatchLine(PINFCONTEXT ContextIn, PCTSTR Key, PINFCONTEXT ContextOut)
-    const auto find_next = [state](bool match, bool wide) {
-        return [state, match, wide](Marshaler& m) {
-            auto ref = read_context(m, state, m.arg_ptr(0));
-            const std::optional<std::string> key = match ? read_text(m, m.arg_ptr(1), wide) : std::nullopt;
-            const GuestAddr out = m.arg_ptr(match ? 2 : 1);
-            if (!ref || out == 0) { set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return; }
-            const auto line = find_line(ref->open->inf, ref->section, ref->line + 1, key);
-            if (!line) { set_last_error(ERROR_LINE_NOT_FOUND); m.set_return(0); return; }
-            ref->line = *line;
-            (void)write_context(m, out, *ref);
-            set_last_error(error_codes::ERROR_SUCCESS);
-            m.set_return(1);
-        };
-    };
-    exports.entries.push_back({"SetupFindNextLine", 0, find_next(false, false), 8});
-    exports.entries.push_back({"SetupFindNextMatchLineA", 0, find_next(true, false), 12});
-    exports.entries.push_back({"SetupFindNextMatchLineW", 0, find_next(true, true), 12});
+namespace {
 
-    // LONG SetupGetLineCount(HINF, PCTSTR Section)
-    const auto line_count = [state](bool wide) {
-        return [state, wide](Marshaler& m) {
-            const auto open = find_inf(state, m.arg(0));
-            const auto section = read_text(m, m.arg_ptr(1), wide);
-            const auto index = open && section ? section_index(open->inf, *section) : std::nullopt;
-            if (!index) {
-                set_last_error(open ? ERROR_SECTION_NOT_FOUND : error_codes::ERROR_INVALID_HANDLE);
-                m.set_return(0xFFFFFFFFu);
-                return;
+// The context of every add_inf_exports row: the setupapi state the old
+// lambdas captured by value, owned by the entries (append_rows shared_ptr).
+using InfExportsCtx = const StatePtr;
+
+// HINF SetupOpenInfFile(PCTSTR FileName, PCTSTR InfClass, DWORD InfStyle, PUINT ErrorLine)
+template <bool wide>
+void setupapi_SetupOpenInfFile(Marshaler& m, const StatePtr& state) {
+    const auto name = read_text(m, m.arg_ptr(0), wide);
+    const auto cls = read_text(m, m.arg_ptr(1), wide);
+    const u32 style = static_cast<u32>(m.arg(2));
+    const GuestAddr error_line = m.arg_ptr(3);
+    if (error_line != 0) (void)m.write_u32(error_line, 0);
+    const auto fail = [&](u32 error) {
+        set_last_error(error);
+        m.set_return(invalid_handle_value(m));
+    };
+    if (!name || state->vfs == nullptr) return fail(error_codes::ERROR_INVALID_PARAMETER);
+    OpenResult opened = open_inf(*state->vfs, *name, INFINFO_DEFAULT_SEARCH, m.cpu_is_64bit());
+    if (!opened.inf) {
+        if (error_line != 0) (void)m.write_u32(error_line, opened.line);
+        return fail(opened.error);
+    }
+    if ((style & opened.inf->inf.style()) == 0) return fail(ERROR_WRONG_INF_STYLE);
+    if (cls && opened.inf->inf.style() == setupapi_inf::INF_STYLE_WIN4) {
+        const auto declared = opened.inf->inf.value("Version", "Class");
+        if (!declared || !iequals(*declared, *cls)) return fail(ERROR_CLASS_MISMATCH);
+    }
+    u64 handle;
+    {
+        std::lock_guard lock(state->mutex);
+        handle = state->next_inf;
+        state->next_inf += 4;
+        state->infs.emplace(handle, opened.inf);
+    }
+    VITREO_TRACE("[setupapi] SetupOpenInfFile '%s' -> 0x%llx\n", name->c_str(),
+                 static_cast<unsigned long long>(handle));
+    set_last_error(error_codes::ERROR_SUCCESS);
+    m.set_return(handle);
+}
+
+// VOID SetupCloseInfFile(HINF InfHandle)
+void setupapi_SetupCloseInfFile(Marshaler& m, const StatePtr& state) {
+    const u64 handle = m.arg(0);
+    std::lock_guard lock(state->mutex);
+    state->infs.erase(handle);
+}
+
+// BOOL SetupGetInfInformation(LPCVOID InfSpec, DWORD SearchControl,
+//     PSP_INF_INFORMATION ReturnBuffer, DWORD ReturnBufferSize, PDWORD RequiredSize)
+template <bool wide>
+void setupapi_SetupGetInfInformation(Marshaler& m, const StatePtr& state) {
+    const GuestAddr spec = m.arg_ptr(0);
+    const u32 search = static_cast<u32>(m.arg(1));
+    const GuestAddr buffer = m.arg_ptr(2);
+    const u32 size = static_cast<u32>(m.arg(3));
+    const GuestAddr required = m.arg_ptr(4);
+    std::shared_ptr<OpenInf> open;
+    if (search == INFINFO_INF_SPEC_IS_HINF) {
+        open = find_inf(state, spec);
+        if (!open) {
+            set_last_error(error_codes::ERROR_INVALID_HANDLE);
+            m.set_return(0);
+            return;
+        }
+    } else if (search >= INFINFO_INF_NAME_IS_ABSOLUTE && search <= INFINFO_INF_PATH_LIST_SEARCH) {
+        const auto name = read_text(m, spec, wide);
+        if (!name || state->vfs == nullptr) {
+            set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+            m.set_return(0);
+            return;
+        }
+        OpenResult opened = open_inf(*state->vfs, *name, search, m.cpu_is_64bit());
+        if (!opened.inf) {
+            set_last_error(opened.error);
+            m.set_return(0);
+            return;
+        }
+        open = opened.inf;
+        // Measured: the by-name forms leave the last error 0 on
+        // success, the HINF form leaves it untouched.
+        set_last_error(error_codes::ERROR_SUCCESS);
+    } else {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0);
+        return;
+    }
+    const std::vector<u8> info = build_inf_information(*open);
+    if (required != 0) (void)m.write_u32(required, static_cast<u32>(info.size()));
+    if (buffer == 0) {
+        m.set_return(1);
+        return;
+    }
+    if (size < info.size()) {
+        set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
+        m.set_return(0);
+        return;
+    }
+    for (usize i = 0; i < info.size(); ++i) (void)m.write_u8(buffer + i, info[i]);
+    m.set_return(1);
+}
+
+// BOOL SetupQueryInfVersionInformation(PSP_INF_INFORMATION, UINT InfIndex,
+//     PCTSTR Key, PTSTR ReturnBuffer, DWORD ReturnBufferSize, PDWORD RequiredSize)
+template <bool wide>
+void setupapi_SetupQueryInfVersionInformation(Marshaler& m) {
+    const auto block = read_info_block(m, m.arg_ptr(0), static_cast<u32>(m.arg(1)));
+    const GuestAddr key_ptr = m.arg_ptr(2);
+    if (!block) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0);
+        return;
+    }
+    if (key_ptr == 0) {
+        // Every key, each NUL-terminated, then a final NUL.
+        std::string all;
+        for (const auto& [k, v] : block->pairs) {
+            all += k;
+            all.push_back('\0');
+        }
+        return_text(m, all, wide, m.arg_ptr(3), static_cast<u32>(m.arg(4)), m.arg_ptr(5), true);
+        return;
+    }
+    const auto key = read_text(m, key_ptr, wide);
+    for (const auto& [k, v] : block->pairs) {
+        if (key && iequals(k, *key)) {
+            // Measured: success leaves the last error 0.
+            if (return_text(m, v, wide, m.arg_ptr(3), static_cast<u32>(m.arg(4)), m.arg_ptr(5))) {
+                set_last_error(error_codes::ERROR_SUCCESS);
             }
-            set_last_error(error_codes::ERROR_SUCCESS);
-            m.set_return(static_cast<u32>(open->inf.sections()[*index].lines.size()));
-        };
-    };
-    exports.entries.push_back({"SetupGetLineCountA", 0, line_count(false), 8});
-    exports.entries.push_back({"SetupGetLineCountW", 0, line_count(true), 8});
+            return;
+        }
+    }
+    set_last_error(error_codes::ERROR_INVALID_DATA);
+    m.set_return(0);
+}
 
-    // BOOL SetupGetLineByIndex(HINF, PCTSTR Section, DWORD Index, PINFCONTEXT)
-    const auto by_index = [state](bool wide) {
-        return [state, wide](Marshaler& m) {
-            const u64 hinf = m.arg(0);
-            const auto open = find_inf(state, hinf);
-            const auto section = read_text(m, m.arg_ptr(1), wide);
-            const u32 index = static_cast<u32>(m.arg(2));
-            const GuestAddr context = m.arg_ptr(3);
-            if (!open) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-            const auto s = section ? section_index(open->inf, *section) : std::nullopt;
-            if (!s || index >= open->inf.sections()[*s].lines.size() || context == 0) {
-                set_last_error(ERROR_LINE_NOT_FOUND);
+// BOOL SetupQueryInfFileInformation(PSP_INF_INFORMATION, UINT InfIndex,
+//     PTSTR ReturnBuffer, DWORD ReturnBufferSize, PDWORD RequiredSize)
+template <bool wide>
+void setupapi_SetupQueryInfFileInformation(Marshaler& m) {
+    const auto block = read_info_block(m, m.arg_ptr(0), static_cast<u32>(m.arg(1)));
+    if (!block) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0);
+        return;
+    }
+    return_text(m, block->path, wide, m.arg_ptr(2), static_cast<u32>(m.arg(3)), m.arg_ptr(4));
+}
+
+// BOOL SetupInstallFromInfSection(HWND Owner, HINF InfHandle, PCTSTR SectionName,
+//     UINT Flags, HKEY RelativeKeyRoot, PCTSTR SourceRootPath, UINT CopyFlags,
+//     PSP_FILE_CALLBACK MsgHandler, PVOID Context, HDEVINFO DeviceInfoSet,
+//     PSP_DEVINFO_DATA DeviceInfoData)
+template <bool wide>
+void setupapi_SetupInstallFromInfSection(Marshaler& m, const StatePtr& state) {
+    const u64 owner = m.arg(0);
+    const auto open = find_inf(state, m.arg(1));
+    const auto section_name = read_text(m, m.arg_ptr(2), wide);
+    const u32 flags = static_cast<u32>(m.arg(3));
+    const u64 relative_root = m.arg(4);
+    const auto source_root = read_text(m, m.arg_ptr(5), wide);
+    const u32 copy_style = static_cast<u32>(m.arg(6));
+    const GuestAddr handler = m.arg_ptr(7);
+    const GuestAddr context = m.arg_ptr(8);
+    const u64 device_set = m.arg(9);
+    const auto fail = [&](u32 error) {
+        set_last_error(error);
+        m.set_return(0);
+    };
+    if (!open) return fail(error_codes::ERROR_INVALID_HANDLE);
+    if (!section_name) return fail(error_codes::ERROR_INVALID_PARAMETER);
+    if (device_set != 0) {
+        log_unimplemented_once("setupapi!SetupInstallFromInfSection", "DeviceInfoSet installs");
+        return fail(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
+    }
+    const auto* section = open->inf.section(*section_name);
+    if (section == nullptr) {
+        // Measured: a section the INF lacks installs nothing, successfully.
+        set_last_error(error_codes::ERROR_SUCCESS);
+        m.set_return(1);
+        return;
+    }
+    // Directives this engine does not carry out fail instead of being
+    // skipped when the caller asked for their kind.
+    struct Unsupported { u32 flag; const char* directive; };
+    static constexpr Unsupported kUnsupported[] = {
+        {SPINST_INIFILES, "UpdateInis"}, {SPINST_INIFILES, "UpdateIniFields"},
+        {SPINST_INIFILES, "Ini2Reg"}, {SPINST_INI2REG, "Ini2Reg"},
+        {SPINST_BITREG, "BitReg"}, {SPINST_REGSVR, "RegisterDlls"},
+        {SPINST_UNREGSVR, "UnregisterDlls"}, {SPINST_PROFILEITEMS, "ProfileItems"},
+        {SPINST_LOGCONFIG, "LogConfig"}, {SPINST_COPYINF, "CopyINF"},
+        {SPINST_PROPERTIES, "AddProperty"}, {SPINST_PROPERTIES, "DelProperty"},
+        {0xFFFFFFFFu, "Include"}, {0xFFFFFFFFu, "Needs"},
+    };
+    for (const auto& line : section->lines) {
+        const std::string key = open->inf.key(line);
+        for (const auto& u : kUnsupported) {
+            if ((flags & u.flag) != 0 && iequals(key, u.directive)) {
+                log_unimplemented_once("setupapi!SetupInstallFromInfSection", u.directive);
+                return fail(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
+            }
+        }
+    }
+    if ((flags & SPINST_FILES) != 0) {
+        if ((copy_style & ~kSupportedCopyStyle) != 0) {
+            char what[64];
+            std::snprintf(what, sizeof what, "CopyFlags 0x%x", copy_style);
+            log_unimplemented_once("setupapi!SetupInstallFromInfSection", what);
+            return fail(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
+        }
+        const std::string root = source_root && !source_root->empty()
+                                     ? *source_root
+                                     : parent_dir(open->path);
+        InfInstaller installer(*open, root, copy_style, m.cpu_is_64bit());
+        Queue q;
+        if (auto e = installer.queue_files(*section, q)) return fail(e->error);
+        if (!q.deletes.empty() || !q.renames.empty() || !q.copies.empty()) {
+            Notifier notify(m, state, handler, context, wide);
+            if (!notify.usable() || state->vfs == nullptr) {
+                return fail(error_codes::ERROR_INVALID_PARAMETER);
+            }
+            if (!commit_queue(m, state, notify, owner, q)) {
                 m.set_return(0);
                 return;
             }
-            (void)write_context(m, context, LineRef{open, hinf, *s, index});
-            set_last_error(error_codes::ERROR_SUCCESS);
-            m.set_return(1);
-        };
-    };
-    exports.entries.push_back({"SetupGetLineByIndexA", 0, by_index(false), 16});
-    exports.entries.push_back({"SetupGetLineByIndexW", 0, by_index(true), 16});
-
-    // BOOL SetupGetLineText(PINFCONTEXT Context, HINF, PCTSTR Section, PCTSTR Key,
-    //     PTSTR ReturnBuffer, DWORD ReturnBufferSize, PDWORD RequiredSize)
-    const auto get_line_text = [state](bool wide) {
-        return [state, wide](Marshaler& m) {
-            std::optional<LineRef> ref;
-            if (m.arg_ptr(0) != 0) {
-                ref = read_context(m, state, m.arg_ptr(0));
-                if (!ref) { set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return; }
-            } else {
-                const u64 hinf = m.arg(1);
-                const auto open = find_inf(state, hinf);
-                const auto section = read_text(m, m.arg_ptr(2), wide);
-                const auto key = read_text(m, m.arg_ptr(3), wide);
-                if (!open) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-                const auto s = section ? section_index(open->inf, *section) : std::nullopt;
-                const auto line = s ? find_line(open->inf, *s, 0, key) : std::nullopt;
-                if (!line) { set_last_error(ERROR_LINE_NOT_FOUND); m.set_return(0); return; }
-                ref = LineRef{open, hinf, *s, *line};
+        }
+    }
+    if ((flags & SPINST_REGISTRY) != 0) {
+        for (const auto& line : section->lines) {
+            const std::string key = open->inf.key(line);
+            const bool add = iequals(key, "AddReg");
+            if (!add && !iequals(key, "DelReg")) continue;
+            if (state->registry == nullptr) return fail(error_codes::ERROR_INVALID_PARAMETER);
+            for (usize f = 1; f <= open->inf.field_count(line); ++f) {
+                const auto* reg_section = open->inf.section(*open->inf.field(line, f));
+                if (reg_section == nullptr) return fail(ERROR_SECTION_NOT_FOUND);
+                for (const auto& entry : reg_section->lines) {
+                    const u32 r = add ? apply_add_reg(*state->registry, open->inf, entry,
+                                                      relative_root, m.cpu_is_64bit())
+                                      : apply_del_reg(*state->registry, open->inf, entry,
+                                                      relative_root, m.cpu_is_64bit());
+                    if (r != error_codes::ERROR_SUCCESS) return fail(r);
+                }
             }
-            if (return_text(m, line_text(ref->open->inf, ref->get()), wide, m.arg_ptr(4),
-                            static_cast<u32>(m.arg(5)), m.arg_ptr(6))) {
-                set_last_error(error_codes::ERROR_SUCCESS);
-            }
-        };
-    };
-    exports.entries.push_back({"SetupGetLineTextA", 0, get_line_text(false), 28});
-    exports.entries.push_back({"SetupGetLineTextW", 0, get_line_text(true), 28});
-
-    // DWORD SetupGetFieldCount(PINFCONTEXT Context)
-    exports.entries.push_back({"SetupGetFieldCount", 0, [state](Marshaler& m) {
-        const auto ref = read_context(m, state, m.arg_ptr(0));
-        if (!ref) { set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return; }
-        set_last_error(error_codes::ERROR_SUCCESS);
-        m.set_return(static_cast<u32>(ref->open->inf.field_count(ref->get())));
-    }, 4});
-
-    // BOOL SetupGetStringField(PINFCONTEXT, DWORD FieldIndex, PTSTR ReturnBuffer,
-    //     DWORD ReturnBufferSize, PDWORD RequiredSize)
-    const auto string_field = [state](bool wide) {
-        return [state, wide](Marshaler& m) {
-            const auto ref = read_context(m, state, m.arg_ptr(0));
-            const auto value = ref ? ref->open->inf.field(ref->get(), static_cast<u32>(m.arg(1))) : std::nullopt;
-            if (!value) { set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return; }
-            if (return_text(m, *value, wide, m.arg_ptr(2), static_cast<u32>(m.arg(3)), m.arg_ptr(4))) {
-                set_last_error(error_codes::ERROR_SUCCESS);
-            }
-        };
-    };
-    exports.entries.push_back({"SetupGetStringFieldA", 0, string_field(false), 20});
-    exports.entries.push_back({"SetupGetStringFieldW", 0, string_field(true), 20});
-
-    // BOOL SetupGetIntField(PINFCONTEXT, DWORD FieldIndex, PINT IntegerValue)
-    exports.entries.push_back({"SetupGetIntField", 0, [state](Marshaler& m) {
-        const auto ref = read_context(m, state, m.arg_ptr(0));
-        const auto value = ref ? ref->open->inf.field(ref->get(), static_cast<u32>(m.arg(1))) : std::nullopt;
-        const GuestAddr out = m.arg_ptr(2);
-        if (!value || out == 0) { set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return; }
-        const auto number = int_field(*value);
-        if (!number) { set_last_error(error_codes::ERROR_INVALID_DATA); m.set_return(0); return; }
-        (void)m.write_u32(out, static_cast<u32>(*number));
-        set_last_error(error_codes::ERROR_SUCCESS);
-        m.set_return(1);
-    }, 12});
+        }
+    }
+    set_last_error(error_codes::ERROR_SUCCESS);
+    m.set_return(1);
 }
+
+// PVOID SetupInitDefaultQueueCallback(HWND OwnerWindow)
+// PVOID SetupInitDefaultQueueCallbackEx(HWND, HWND AlternateProgressWindow,
+//     UINT ProgressMessage, DWORD Reserved1, PVOID Reserved2)
+template <bool ex>
+void setupapi_SetupInitDefaultQueueCallback(Marshaler& m, const StatePtr& state) {
+    DefaultQueueContext ctx;
+    ctx.owner = m.arg(0);
+    ctx.progress_window = ex ? m.arg(1) : 0;
+    const bool no_progress = ex && (ctx.progress_window == invalid_handle_value(m) ||
+                                    static_cast<u32>(ctx.progress_window) == 0xFFFFFFFFu);
+    ctx.wants_ui = !no_progress;
+    if (ctx.wants_ui) {
+        log_unimplemented_once("setupapi!SetupInitDefaultQueueCallback",
+                               "progress and prompt dialogs (behaves as no-UI)");
+    }
+    std::lock_guard lock(state->mutex);
+    const u64 handle = state->next_default_context;
+    state->next_default_context += 4;
+    state->default_contexts.emplace(handle, ctx);
+    m.set_return(handle);
+}
+
+// VOID SetupTermDefaultQueueCallback(PVOID Context)
+void setupapi_SetupTermDefaultQueueCallback(Marshaler& m, const StatePtr& state) {
+    const u64 handle = m.arg(0);
+    std::lock_guard lock(state->mutex);
+    state->default_contexts.erase(handle);
+}
+
+// UINT SetupDefaultQueueCallback(PVOID Context, UINT Notification,
+//     UINT_PTR Param1, UINT_PTR Param2)
+//
+// Measured answers of a no-UI context: TRUE for the queue and sub-queue
+// notifications and the END* ones, FILEOP_DOIT for STARTCOPY and
+// NEEDMEDIA when the medium's file or tag is present, FILEOP_ABORT for a
+// NEEDMEDIA it cannot satisfy (the commit then fails with
+// ERROR_FILE_NOT_FOUND), 0 for FILEOPDELAYED, and 0 with
+// ERROR_INVALID_PARAMETER for a NULL context.
+template <bool wide>
+void setupapi_SetupDefaultQueueCallback(Marshaler& m, const StatePtr& state) {
+    const u64 context = m.arg(0);
+    const u32 note = static_cast<u32>(m.arg(1));
+    const GuestAddr p1 = m.arg_ptr(2);
+    bool known;
+    {
+        std::lock_guard lock(state->mutex);
+        known = state->default_contexts.count(context) != 0;
+    }
+    if (!known) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0);
+        return;
+    }
+    const bool is64 = m.cpu_is_64bit();
+    const u32 p = is64 ? 8 : 4;
+    switch (note) {
+        case SPFILENOTIFY_STARTQUEUE:
+        case SPFILENOTIFY_ENDQUEUE:
+        case SPFILENOTIFY_STARTSUBQUEUE:
+        case SPFILENOTIFY_ENDSUBQUEUE:
+        case SPFILENOTIFY_ENDCOPY:
+        case SPFILENOTIFY_ENDDELETE:
+        case SPFILENOTIFY_ENDRENAME:
+            m.set_return(1);
+            return;
+        case SPFILENOTIFY_STARTCOPY:
+        case SPFILENOTIFY_STARTDELETE:
+        case SPFILENOTIFY_STARTRENAME:
+            m.set_return(FILEOP_DOIT);
+            return;
+        case SPFILENOTIFY_FILEOPDELAYED:
+            m.set_return(0);
+            return;
+        case SPFILENOTIFY_NEEDMEDIA: {
+            const auto tag = read_text(m, static_cast<GuestAddr>(read_ptr_field(m, p1 + p, is64)), wide);
+            const auto path = read_text(m, static_cast<GuestAddr>(read_ptr_field(m, p1 + 3 * p, is64)), wide);
+            const auto file = read_text(m, static_cast<GuestAddr>(read_ptr_field(m, p1 + 4 * p, is64)), wide);
+            const bool present =
+                state->vfs != nullptr && path &&
+                ((file && vfs_is_file(*state->vfs, join_win_path(*path, *file))) ||
+                 (tag && !tag->empty() && vfs_is_file(*state->vfs, join_win_path(*path, *tag))));
+            if (present) {
+                m.set_return(FILEOP_DOIT);
+                return;
+            }
+            // No prompt is possible: the medium is missing.
+            set_last_error(error_codes::ERROR_FILE_NOT_FOUND);
+            m.set_return(FILEOP_ABORT);
+            return;
+        }
+        case SPFILENOTIFY_COPYERROR:
+        case SPFILENOTIFY_DELETEERROR:
+        case SPFILENOTIFY_RENAMEERROR: {
+            // Without a prompt the operation cannot be retried or
+            // redirected; the error stands.
+            const auto error = m.read_u32(p1 + 2 * p);
+            set_last_error(error.is_ok() ? error.value() : 0);
+            m.set_return(FILEOP_ABORT);
+            return;
+        }
+        default:
+            if ((note & (SPFILENOTIFY_LANGMISMATCH | SPFILENOTIFY_TARGETEXISTS |
+                         SPFILENOTIFY_TARGETNEWER)) != 0) {
+                // Learn: TRUE overwrites, FALSE skips; with no prompt
+                // the existing file is kept.
+                m.set_return(0);
+                return;
+            }
+            set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+            m.set_return(0);
+            return;
+    }
+}
+
+// BOOL SetupIterateCabinet(PCTSTR CabinetFile, DWORD Reserved,
+//     PSP_FILE_CALLBACK MsgHandler, PVOID Context)
+template <bool wide>
+void setupapi_SetupIterateCabinet(Marshaler& m, const StatePtr& state) {
+    const auto cab_path = read_text(m, m.arg_ptr(0), wide);
+    const GuestAddr handler = m.arg_ptr(2);
+    const GuestAddr context = m.arg_ptr(3);
+    const auto fail = [&](u32 error) {
+        set_last_error(error);
+        m.set_return(0);
+    };
+    Notifier notify(m, state, handler, context, wide);
+    if (!cab_path || state->vfs == nullptr || !notify.usable()) {
+        return fail(error_codes::ERROR_INVALID_PARAMETER);
+    }
+    capsule::Vfs& vfs = *state->vfs;
+    if (!vfs_is_file(vfs, *cab_path)) return fail(error_codes::ERROR_FILE_NOT_FOUND);
+    std::vector<u8> image;
+    if (!vfs_read_all(vfs, *cab_path, image)) return fail(error_codes::ERROR_ACCESS_DENIED);
+    auto parsed = compression::cabinet::Cabinet::parse(image);
+    if (parsed.is_err()) return fail(error_codes::ERROR_INVALID_DATA);
+    const auto& cab = parsed.value();
+    Scratch scratch(m, state);
+    const bool is64 = m.cpu_is_64bit();
+    const u32 p = is64 ? 8 : 4;
+
+    // CABINETINFO: CabinetPath (directory, with its separator),
+    // CabinetFile / DiskName (the next cabinet in the set, empty for
+    // the last), SetId, CabinetNumber.
+    const GuestAddr ci = scratch.alloc(3 * p + 4);
+    if (ci == 0) return fail(error_codes::ERROR_NOT_ENOUGH_MEMORY);
+    const std::string dir = parent_dir(*cab_path) + "\\";
+    (void)write_ptr_field(m, ci, scratch.text(dir, wide), is64);
+    (void)write_ptr_field(m, ci + p, scratch.text(cab.header().next_cabinet, wide), is64);
+    (void)write_ptr_field(m, ci + 2 * p, scratch.text(cab.header().next_disk, wide), is64);
+    (void)m.write_u16(ci + 3 * p, cab.header().set_id);
+    (void)m.write_u16(ci + 3 * p + 2, cab.header().cabinet_index);
+    if (const u32 r = notify(SPFILENOTIFY_CABINETINFO, ci, 0); r != error_codes::ERROR_SUCCESS) {
+        return fail(r);
+    }
+    std::map<usize, std::vector<u8>> folders;
+    const GuestAddr cab_name = scratch.text(*cab_path, wide);
+    for (const auto& file : cab.files()) {
+        if (file.spans_cabinets()) {
+            log_unimplemented_once("setupapi!SetupIterateCabinet",
+                                   "files continued across cabinets (NEEDNEWCABINET)");
+            return fail(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
+        }
+        // FILE_IN_CABINET_INFO: NameInCabinet, FileSize, Win32Error,
+        // DosDate, DosTime, DosAttribs, FullTargetName[MAX_PATH].
+        const u32 name_at = p + 14;
+        const u32 record_size = name_at + kMaxPath * (wide ? 2u : 1u);
+        const GuestAddr fi = scratch.alloc(record_size);
+        if (fi == 0) return fail(error_codes::ERROR_NOT_ENOUGH_MEMORY);
+        (void)write_ptr_field(m, fi, scratch.text(file.name, wide), is64);
+        (void)m.write_u32(fi + p, file.size);
+        (void)m.write_u32(fi + p + 4, 0);
+        (void)m.write_u16(fi + p + 8, file.date);
+        (void)m.write_u16(fi + p + 10, file.time);
+        (void)m.write_u16(fi + p + 12, file.attributes);
+        for (u32 i = 0; i < kMaxPath * (wide ? 2u : 1u); ++i) (void)m.write_u8(fi + name_at + i, 0);
+        const u32 answer = notify(SPFILENOTIFY_FILEINCABINET, fi, cab_name);
+        if (answer == FILEOP_ABORT) break;  // measured: TRUE, last error 0
+        if (answer == FILEOP_SKIP) continue;
+        if (answer != FILEOP_DOIT) return fail(error_codes::ERROR_INVALID_PARAMETER);
+        const auto target = read_text(m, fi + name_at, wide).value_or("");
+        u32 error = error_codes::ERROR_SUCCESS;
+        auto& data = folders[file.folder_index];
+        if (data.empty()) {
+            auto folder = cab.extract_folder(file.folder_index);
+            if (folder.is_ok()) data = std::move(folder).value();
+        }
+        auto bytes = compression::cabinet::Cabinet::slice_file(file, data);
+        if (bytes.is_err()) {
+            error = error_codes::ERROR_INVALID_DATA;
+        } else if (target.empty() || !vfs_write_all(vfs, target, bytes.value())) {
+            error = error_codes::ERROR_PATH_NOT_FOUND;
+        }
+        const GuestAddr fp = make_filepaths(m, scratch, wide, target, *cab_path, error, 0);
+        if (const u32 r = notify(SPFILENOTIFY_FILEEXTRACTED, fp, 0); r != error_codes::ERROR_SUCCESS) {
+            return fail(r);
+        }
+    }
+    set_last_error(error_codes::ERROR_SUCCESS);
+    m.set_return(1);
+}
+
+// In registration order (the thunk addresses follow it).
+constexpr ExportRow<InfExportsCtx> kInfExports[] = {
+    row<InfExportsCtx, setupapi_SetupOpenInfFile<false>>("SetupOpenInfFileA", 0, 16),
+    row<InfExportsCtx, setupapi_SetupOpenInfFile<true>>("SetupOpenInfFileW", 0, 16),
+    row<InfExportsCtx, setupapi_SetupCloseInfFile>("SetupCloseInfFile", 0, 4),
+    row<InfExportsCtx, setupapi_SetupGetInfInformation<false>>("SetupGetInfInformationA", 0, 20),
+    row<InfExportsCtx, setupapi_SetupGetInfInformation<true>>("SetupGetInfInformationW", 0, 20),
+    row<InfExportsCtx, setupapi_SetupQueryInfVersionInformation<false>>("SetupQueryInfVersionInformationA", 0, 24),
+    row<InfExportsCtx, setupapi_SetupQueryInfVersionInformation<true>>("SetupQueryInfVersionInformationW", 0, 24),
+    row<InfExportsCtx, setupapi_SetupQueryInfFileInformation<false>>("SetupQueryInfFileInformationA", 0, 20),
+    row<InfExportsCtx, setupapi_SetupQueryInfFileInformation<true>>("SetupQueryInfFileInformationW", 0, 20),
+    row<InfExportsCtx, setupapi_SetupInstallFromInfSection<false>>("SetupInstallFromInfSectionA", 0, 44),
+    row<InfExportsCtx, setupapi_SetupInstallFromInfSection<true>>("SetupInstallFromInfSectionW", 0, 44),
+    row<InfExportsCtx, setupapi_SetupInitDefaultQueueCallback<false>>("SetupInitDefaultQueueCallback", 0, 4),
+    row<InfExportsCtx, setupapi_SetupInitDefaultQueueCallback<true>>("SetupInitDefaultQueueCallbackEx", 0, 20),
+    row<InfExportsCtx, setupapi_SetupTermDefaultQueueCallback>("SetupTermDefaultQueueCallback", 0, 4),
+    row<InfExportsCtx, setupapi_SetupDefaultQueueCallback<false>>("SetupDefaultQueueCallbackA", 0, 16),
+    row<InfExportsCtx, setupapi_SetupDefaultQueueCallback<true>>("SetupDefaultQueueCallbackW", 0, 16),
+    // The undecorated name is the ANSI routine (SetupAPI.lib exports both).
+    row<InfExportsCtx, setupapi_SetupDefaultQueueCallback<false>>("SetupDefaultQueueCallback", 0, 16),
+    row<InfExportsCtx, setupapi_SetupIterateCabinet<false>>("SetupIterateCabinetA", 0, 16),
+    row<InfExportsCtx, setupapi_SetupIterateCabinet<true>>("SetupIterateCabinetW", 0, 16),
+};
+
+}  // namespace
 
 void setupapi_internal::add_inf_exports(DllExports& exports, const StatePtr& state) {
     add_inf_line_exports(exports, state);
-    // HINF SetupOpenInfFile(PCTSTR FileName, PCTSTR InfClass, DWORD InfStyle, PUINT ErrorLine)
-    const auto open_file = [state](bool wide) {
-        return [state, wide](Marshaler& m) {
-            const auto name = read_text(m, m.arg_ptr(0), wide);
-            const auto cls = read_text(m, m.arg_ptr(1), wide);
-            const u32 style = static_cast<u32>(m.arg(2));
-            const GuestAddr error_line = m.arg_ptr(3);
-            if (error_line != 0) (void)m.write_u32(error_line, 0);
-            const auto fail = [&](u32 error) {
-                set_last_error(error);
-                m.set_return(invalid_handle_value(m));
-            };
-            if (!name || state->vfs == nullptr) return fail(error_codes::ERROR_INVALID_PARAMETER);
-            OpenResult opened = open_inf(*state->vfs, *name, INFINFO_DEFAULT_SEARCH, m.cpu_is_64bit());
-            if (!opened.inf) {
-                if (error_line != 0) (void)m.write_u32(error_line, opened.line);
-                return fail(opened.error);
-            }
-            if ((style & opened.inf->inf.style()) == 0) return fail(ERROR_WRONG_INF_STYLE);
-            if (cls && opened.inf->inf.style() == setupapi_inf::INF_STYLE_WIN4) {
-                const auto declared = opened.inf->inf.value("Version", "Class");
-                if (!declared || !iequals(*declared, *cls)) return fail(ERROR_CLASS_MISMATCH);
-            }
-            u64 handle;
-            {
-                std::lock_guard lock(state->mutex);
-                handle = state->next_inf;
-                state->next_inf += 4;
-                state->infs.emplace(handle, opened.inf);
-            }
-            VITREO_TRACE("[setupapi] SetupOpenInfFile '%s' -> 0x%llx\n", name->c_str(),
-                         static_cast<unsigned long long>(handle));
-            set_last_error(error_codes::ERROR_SUCCESS);
-            m.set_return(handle);
-        };
-    };
-    exports.entries.push_back({"SetupOpenInfFileA", 0, open_file(false), 16});
-    exports.entries.push_back({"SetupOpenInfFileW", 0, open_file(true), 16});
-
-    // VOID SetupCloseInfFile(HINF InfHandle)
-    exports.entries.push_back({"SetupCloseInfFile", 0, [state](Marshaler& m) {
-        const u64 handle = m.arg(0);
-        std::lock_guard lock(state->mutex);
-        state->infs.erase(handle);
-    }, 4});
-
-    // BOOL SetupGetInfInformation(LPCVOID InfSpec, DWORD SearchControl,
-    //     PSP_INF_INFORMATION ReturnBuffer, DWORD ReturnBufferSize, PDWORD RequiredSize)
-    const auto get_info = [state](bool wide) {
-        return [state, wide](Marshaler& m) {
-            const GuestAddr spec = m.arg_ptr(0);
-            const u32 search = static_cast<u32>(m.arg(1));
-            const GuestAddr buffer = m.arg_ptr(2);
-            const u32 size = static_cast<u32>(m.arg(3));
-            const GuestAddr required = m.arg_ptr(4);
-            std::shared_ptr<OpenInf> open;
-            if (search == INFINFO_INF_SPEC_IS_HINF) {
-                open = find_inf(state, spec);
-                if (!open) {
-                    set_last_error(error_codes::ERROR_INVALID_HANDLE);
-                    m.set_return(0);
-                    return;
-                }
-            } else if (search >= INFINFO_INF_NAME_IS_ABSOLUTE && search <= INFINFO_INF_PATH_LIST_SEARCH) {
-                const auto name = read_text(m, spec, wide);
-                if (!name || state->vfs == nullptr) {
-                    set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-                    m.set_return(0);
-                    return;
-                }
-                OpenResult opened = open_inf(*state->vfs, *name, search, m.cpu_is_64bit());
-                if (!opened.inf) {
-                    set_last_error(opened.error);
-                    m.set_return(0);
-                    return;
-                }
-                open = opened.inf;
-                // Measured: the by-name forms leave the last error 0 on
-                // success, the HINF form leaves it untouched.
-                set_last_error(error_codes::ERROR_SUCCESS);
-            } else {
-                set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-                m.set_return(0);
-                return;
-            }
-            const std::vector<u8> info = build_inf_information(*open);
-            if (required != 0) (void)m.write_u32(required, static_cast<u32>(info.size()));
-            if (buffer == 0) {
-                m.set_return(1);
-                return;
-            }
-            if (size < info.size()) {
-                set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
-                m.set_return(0);
-                return;
-            }
-            for (usize i = 0; i < info.size(); ++i) (void)m.write_u8(buffer + i, info[i]);
-            m.set_return(1);
-        };
-    };
-    exports.entries.push_back({"SetupGetInfInformationA", 0, get_info(false), 20});
-    exports.entries.push_back({"SetupGetInfInformationW", 0, get_info(true), 20});
-
-    // BOOL SetupQueryInfVersionInformation(PSP_INF_INFORMATION, UINT InfIndex,
-    //     PCTSTR Key, PTSTR ReturnBuffer, DWORD ReturnBufferSize, PDWORD RequiredSize)
-    const auto query_version = [](bool wide) {
-        return [wide](Marshaler& m) {
-            const auto block = read_info_block(m, m.arg_ptr(0), static_cast<u32>(m.arg(1)));
-            const GuestAddr key_ptr = m.arg_ptr(2);
-            if (!block) {
-                set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-                m.set_return(0);
-                return;
-            }
-            if (key_ptr == 0) {
-                // Every key, each NUL-terminated, then a final NUL.
-                std::string all;
-                for (const auto& [k, v] : block->pairs) {
-                    all += k;
-                    all.push_back('\0');
-                }
-                return_text(m, all, wide, m.arg_ptr(3), static_cast<u32>(m.arg(4)), m.arg_ptr(5), true);
-                return;
-            }
-            const auto key = read_text(m, key_ptr, wide);
-            for (const auto& [k, v] : block->pairs) {
-                if (key && iequals(k, *key)) {
-                    // Measured: success leaves the last error 0.
-                    if (return_text(m, v, wide, m.arg_ptr(3), static_cast<u32>(m.arg(4)), m.arg_ptr(5))) {
-                        set_last_error(error_codes::ERROR_SUCCESS);
-                    }
-                    return;
-                }
-            }
-            set_last_error(error_codes::ERROR_INVALID_DATA);
-            m.set_return(0);
-        };
-    };
-    exports.entries.push_back({"SetupQueryInfVersionInformationA", 0, query_version(false), 24});
-    exports.entries.push_back({"SetupQueryInfVersionInformationW", 0, query_version(true), 24});
-
-    // BOOL SetupQueryInfFileInformation(PSP_INF_INFORMATION, UINT InfIndex,
-    //     PTSTR ReturnBuffer, DWORD ReturnBufferSize, PDWORD RequiredSize)
-    const auto query_file = [](bool wide) {
-        return [wide](Marshaler& m) {
-            const auto block = read_info_block(m, m.arg_ptr(0), static_cast<u32>(m.arg(1)));
-            if (!block) {
-                set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-                m.set_return(0);
-                return;
-            }
-            return_text(m, block->path, wide, m.arg_ptr(2), static_cast<u32>(m.arg(3)), m.arg_ptr(4));
-        };
-    };
-    exports.entries.push_back({"SetupQueryInfFileInformationA", 0, query_file(false), 20});
-    exports.entries.push_back({"SetupQueryInfFileInformationW", 0, query_file(true), 20});
-
-    // BOOL SetupInstallFromInfSection(HWND Owner, HINF InfHandle, PCTSTR SectionName,
-    //     UINT Flags, HKEY RelativeKeyRoot, PCTSTR SourceRootPath, UINT CopyFlags,
-    //     PSP_FILE_CALLBACK MsgHandler, PVOID Context, HDEVINFO DeviceInfoSet,
-    //     PSP_DEVINFO_DATA DeviceInfoData)
-    const auto install = [state](bool wide) {
-        return [state, wide](Marshaler& m) {
-            const u64 owner = m.arg(0);
-            const auto open = find_inf(state, m.arg(1));
-            const auto section_name = read_text(m, m.arg_ptr(2), wide);
-            const u32 flags = static_cast<u32>(m.arg(3));
-            const u64 relative_root = m.arg(4);
-            const auto source_root = read_text(m, m.arg_ptr(5), wide);
-            const u32 copy_style = static_cast<u32>(m.arg(6));
-            const GuestAddr handler = m.arg_ptr(7);
-            const GuestAddr context = m.arg_ptr(8);
-            const u64 device_set = m.arg(9);
-            const auto fail = [&](u32 error) {
-                set_last_error(error);
-                m.set_return(0);
-            };
-            if (!open) return fail(error_codes::ERROR_INVALID_HANDLE);
-            if (!section_name) return fail(error_codes::ERROR_INVALID_PARAMETER);
-            if (device_set != 0) {
-                log_unimplemented_once("setupapi!SetupInstallFromInfSection", "DeviceInfoSet installs");
-                return fail(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
-            }
-            const auto* section = open->inf.section(*section_name);
-            if (section == nullptr) {
-                // Measured: a section the INF lacks installs nothing, successfully.
-                set_last_error(error_codes::ERROR_SUCCESS);
-                m.set_return(1);
-                return;
-            }
-            // Directives this engine does not carry out fail instead of being
-            // skipped when the caller asked for their kind.
-            struct Unsupported { u32 flag; const char* directive; };
-            static constexpr Unsupported kUnsupported[] = {
-                {SPINST_INIFILES, "UpdateInis"}, {SPINST_INIFILES, "UpdateIniFields"},
-                {SPINST_INIFILES, "Ini2Reg"}, {SPINST_INI2REG, "Ini2Reg"},
-                {SPINST_BITREG, "BitReg"}, {SPINST_REGSVR, "RegisterDlls"},
-                {SPINST_UNREGSVR, "UnregisterDlls"}, {SPINST_PROFILEITEMS, "ProfileItems"},
-                {SPINST_LOGCONFIG, "LogConfig"}, {SPINST_COPYINF, "CopyINF"},
-                {SPINST_PROPERTIES, "AddProperty"}, {SPINST_PROPERTIES, "DelProperty"},
-                {0xFFFFFFFFu, "Include"}, {0xFFFFFFFFu, "Needs"},
-            };
-            for (const auto& line : section->lines) {
-                const std::string key = open->inf.key(line);
-                for (const auto& u : kUnsupported) {
-                    if ((flags & u.flag) != 0 && iequals(key, u.directive)) {
-                        log_unimplemented_once("setupapi!SetupInstallFromInfSection", u.directive);
-                        return fail(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
-                    }
-                }
-            }
-            if ((flags & SPINST_FILES) != 0) {
-                if ((copy_style & ~kSupportedCopyStyle) != 0) {
-                    char what[64];
-                    std::snprintf(what, sizeof what, "CopyFlags 0x%x", copy_style);
-                    log_unimplemented_once("setupapi!SetupInstallFromInfSection", what);
-                    return fail(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
-                }
-                const std::string root = source_root && !source_root->empty()
-                                             ? *source_root
-                                             : parent_dir(open->path);
-                InfInstaller installer(*open, root, copy_style, m.cpu_is_64bit());
-                Queue q;
-                if (auto e = installer.queue_files(*section, q)) return fail(e->error);
-                if (!q.deletes.empty() || !q.renames.empty() || !q.copies.empty()) {
-                    Notifier notify(m, state, handler, context, wide);
-                    if (!notify.usable() || state->vfs == nullptr) {
-                        return fail(error_codes::ERROR_INVALID_PARAMETER);
-                    }
-                    if (!commit_queue(m, state, notify, owner, q)) {
-                        m.set_return(0);
-                        return;
-                    }
-                }
-            }
-            if ((flags & SPINST_REGISTRY) != 0) {
-                for (const auto& line : section->lines) {
-                    const std::string key = open->inf.key(line);
-                    const bool add = iequals(key, "AddReg");
-                    if (!add && !iequals(key, "DelReg")) continue;
-                    if (state->registry == nullptr) return fail(error_codes::ERROR_INVALID_PARAMETER);
-                    for (usize f = 1; f <= open->inf.field_count(line); ++f) {
-                        const auto* reg_section = open->inf.section(*open->inf.field(line, f));
-                        if (reg_section == nullptr) return fail(ERROR_SECTION_NOT_FOUND);
-                        for (const auto& entry : reg_section->lines) {
-                            const u32 r = add ? apply_add_reg(*state->registry, open->inf, entry,
-                                                              relative_root, m.cpu_is_64bit())
-                                              : apply_del_reg(*state->registry, open->inf, entry,
-                                                              relative_root, m.cpu_is_64bit());
-                            if (r != error_codes::ERROR_SUCCESS) return fail(r);
-                        }
-                    }
-                }
-            }
-            set_last_error(error_codes::ERROR_SUCCESS);
-            m.set_return(1);
-        };
-    };
-    exports.entries.push_back({"SetupInstallFromInfSectionA", 0, install(false), 44});
-    exports.entries.push_back({"SetupInstallFromInfSectionW", 0, install(true), 44});
-
-    // PVOID SetupInitDefaultQueueCallback(HWND OwnerWindow)
-    // PVOID SetupInitDefaultQueueCallbackEx(HWND, HWND AlternateProgressWindow,
-    //     UINT ProgressMessage, DWORD Reserved1, PVOID Reserved2)
-    const auto init_default = [state](bool ex) {
-        return [state, ex](Marshaler& m) {
-            DefaultQueueContext ctx;
-            ctx.owner = m.arg(0);
-            ctx.progress_window = ex ? m.arg(1) : 0;
-            const bool no_progress = ex && (ctx.progress_window == invalid_handle_value(m) ||
-                                            static_cast<u32>(ctx.progress_window) == 0xFFFFFFFFu);
-            ctx.wants_ui = !no_progress;
-            if (ctx.wants_ui) {
-                log_unimplemented_once("setupapi!SetupInitDefaultQueueCallback",
-                                       "progress and prompt dialogs (behaves as no-UI)");
-            }
-            std::lock_guard lock(state->mutex);
-            const u64 handle = state->next_default_context;
-            state->next_default_context += 4;
-            state->default_contexts.emplace(handle, ctx);
-            m.set_return(handle);
-        };
-    };
-    exports.entries.push_back({"SetupInitDefaultQueueCallback", 0, init_default(false), 4});
-    exports.entries.push_back({"SetupInitDefaultQueueCallbackEx", 0, init_default(true), 20});
-
-    // VOID SetupTermDefaultQueueCallback(PVOID Context)
-    exports.entries.push_back({"SetupTermDefaultQueueCallback", 0, [state](Marshaler& m) {
-        const u64 handle = m.arg(0);
-        std::lock_guard lock(state->mutex);
-        state->default_contexts.erase(handle);
-    }, 4});
-
-    // UINT SetupDefaultQueueCallback(PVOID Context, UINT Notification,
-    //     UINT_PTR Param1, UINT_PTR Param2)
-    //
-    // Measured answers of a no-UI context: TRUE for the queue and sub-queue
-    // notifications and the END* ones, FILEOP_DOIT for STARTCOPY and
-    // NEEDMEDIA when the medium's file or tag is present, FILEOP_ABORT for a
-    // NEEDMEDIA it cannot satisfy (the commit then fails with
-    // ERROR_FILE_NOT_FOUND), 0 for FILEOPDELAYED, and 0 with
-    // ERROR_INVALID_PARAMETER for a NULL context.
-    const auto default_callback = [state](bool wide) {
-        return [state, wide](Marshaler& m) {
-            const u64 context = m.arg(0);
-            const u32 note = static_cast<u32>(m.arg(1));
-            const GuestAddr p1 = m.arg_ptr(2);
-            bool known;
-            {
-                std::lock_guard lock(state->mutex);
-                known = state->default_contexts.count(context) != 0;
-            }
-            if (!known) {
-                set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-                m.set_return(0);
-                return;
-            }
-            const bool is64 = m.cpu_is_64bit();
-            const u32 p = is64 ? 8 : 4;
-            switch (note) {
-                case SPFILENOTIFY_STARTQUEUE:
-                case SPFILENOTIFY_ENDQUEUE:
-                case SPFILENOTIFY_STARTSUBQUEUE:
-                case SPFILENOTIFY_ENDSUBQUEUE:
-                case SPFILENOTIFY_ENDCOPY:
-                case SPFILENOTIFY_ENDDELETE:
-                case SPFILENOTIFY_ENDRENAME:
-                    m.set_return(1);
-                    return;
-                case SPFILENOTIFY_STARTCOPY:
-                case SPFILENOTIFY_STARTDELETE:
-                case SPFILENOTIFY_STARTRENAME:
-                    m.set_return(FILEOP_DOIT);
-                    return;
-                case SPFILENOTIFY_FILEOPDELAYED:
-                    m.set_return(0);
-                    return;
-                case SPFILENOTIFY_NEEDMEDIA: {
-                    const auto tag = read_text(m, static_cast<GuestAddr>(read_ptr_field(m, p1 + p, is64)), wide);
-                    const auto path = read_text(m, static_cast<GuestAddr>(read_ptr_field(m, p1 + 3 * p, is64)), wide);
-                    const auto file = read_text(m, static_cast<GuestAddr>(read_ptr_field(m, p1 + 4 * p, is64)), wide);
-                    const bool present =
-                        state->vfs != nullptr && path &&
-                        ((file && vfs_is_file(*state->vfs, join_win_path(*path, *file))) ||
-                         (tag && !tag->empty() && vfs_is_file(*state->vfs, join_win_path(*path, *tag))));
-                    if (present) {
-                        m.set_return(FILEOP_DOIT);
-                        return;
-                    }
-                    // No prompt is possible: the medium is missing.
-                    set_last_error(error_codes::ERROR_FILE_NOT_FOUND);
-                    m.set_return(FILEOP_ABORT);
-                    return;
-                }
-                case SPFILENOTIFY_COPYERROR:
-                case SPFILENOTIFY_DELETEERROR:
-                case SPFILENOTIFY_RENAMEERROR: {
-                    // Without a prompt the operation cannot be retried or
-                    // redirected; the error stands.
-                    const auto error = m.read_u32(p1 + 2 * p);
-                    set_last_error(error.is_ok() ? error.value() : 0);
-                    m.set_return(FILEOP_ABORT);
-                    return;
-                }
-                default:
-                    if ((note & (SPFILENOTIFY_LANGMISMATCH | SPFILENOTIFY_TARGETEXISTS |
-                                 SPFILENOTIFY_TARGETNEWER)) != 0) {
-                        // Learn: TRUE overwrites, FALSE skips; with no prompt
-                        // the existing file is kept.
-                        m.set_return(0);
-                        return;
-                    }
-                    set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-                    m.set_return(0);
-                    return;
-            }
-        };
-    };
-    exports.entries.push_back({"SetupDefaultQueueCallbackA", 0, default_callback(false), 16});
-    exports.entries.push_back({"SetupDefaultQueueCallbackW", 0, default_callback(true), 16});
-    // The undecorated name is the ANSI routine (SetupAPI.lib exports both).
-    exports.entries.push_back({"SetupDefaultQueueCallback", 0, default_callback(false), 16});
-
-    // BOOL SetupIterateCabinet(PCTSTR CabinetFile, DWORD Reserved,
-    //     PSP_FILE_CALLBACK MsgHandler, PVOID Context)
-    const auto iterate = [state](bool wide) {
-        return [state, wide](Marshaler& m) {
-            const auto cab_path = read_text(m, m.arg_ptr(0), wide);
-            const GuestAddr handler = m.arg_ptr(2);
-            const GuestAddr context = m.arg_ptr(3);
-            const auto fail = [&](u32 error) {
-                set_last_error(error);
-                m.set_return(0);
-            };
-            Notifier notify(m, state, handler, context, wide);
-            if (!cab_path || state->vfs == nullptr || !notify.usable()) {
-                return fail(error_codes::ERROR_INVALID_PARAMETER);
-            }
-            capsule::Vfs& vfs = *state->vfs;
-            if (!vfs_is_file(vfs, *cab_path)) return fail(error_codes::ERROR_FILE_NOT_FOUND);
-            std::vector<u8> image;
-            if (!vfs_read_all(vfs, *cab_path, image)) return fail(error_codes::ERROR_ACCESS_DENIED);
-            auto parsed = compression::cabinet::Cabinet::parse(image);
-            if (parsed.is_err()) return fail(error_codes::ERROR_INVALID_DATA);
-            const auto& cab = parsed.value();
-            Scratch scratch(m, state);
-            const bool is64 = m.cpu_is_64bit();
-            const u32 p = is64 ? 8 : 4;
-
-            // CABINETINFO: CabinetPath (directory, with its separator),
-            // CabinetFile / DiskName (the next cabinet in the set, empty for
-            // the last), SetId, CabinetNumber.
-            const GuestAddr ci = scratch.alloc(3 * p + 4);
-            if (ci == 0) return fail(error_codes::ERROR_NOT_ENOUGH_MEMORY);
-            const std::string dir = parent_dir(*cab_path) + "\\";
-            (void)write_ptr_field(m, ci, scratch.text(dir, wide), is64);
-            (void)write_ptr_field(m, ci + p, scratch.text(cab.header().next_cabinet, wide), is64);
-            (void)write_ptr_field(m, ci + 2 * p, scratch.text(cab.header().next_disk, wide), is64);
-            (void)m.write_u16(ci + 3 * p, cab.header().set_id);
-            (void)m.write_u16(ci + 3 * p + 2, cab.header().cabinet_index);
-            if (const u32 r = notify(SPFILENOTIFY_CABINETINFO, ci, 0); r != error_codes::ERROR_SUCCESS) {
-                return fail(r);
-            }
-            std::map<usize, std::vector<u8>> folders;
-            const GuestAddr cab_name = scratch.text(*cab_path, wide);
-            for (const auto& file : cab.files()) {
-                if (file.spans_cabinets()) {
-                    log_unimplemented_once("setupapi!SetupIterateCabinet",
-                                           "files continued across cabinets (NEEDNEWCABINET)");
-                    return fail(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
-                }
-                // FILE_IN_CABINET_INFO: NameInCabinet, FileSize, Win32Error,
-                // DosDate, DosTime, DosAttribs, FullTargetName[MAX_PATH].
-                const u32 name_at = p + 14;
-                const u32 record_size = name_at + kMaxPath * (wide ? 2u : 1u);
-                const GuestAddr fi = scratch.alloc(record_size);
-                if (fi == 0) return fail(error_codes::ERROR_NOT_ENOUGH_MEMORY);
-                (void)write_ptr_field(m, fi, scratch.text(file.name, wide), is64);
-                (void)m.write_u32(fi + p, file.size);
-                (void)m.write_u32(fi + p + 4, 0);
-                (void)m.write_u16(fi + p + 8, file.date);
-                (void)m.write_u16(fi + p + 10, file.time);
-                (void)m.write_u16(fi + p + 12, file.attributes);
-                for (u32 i = 0; i < kMaxPath * (wide ? 2u : 1u); ++i) (void)m.write_u8(fi + name_at + i, 0);
-                const u32 answer = notify(SPFILENOTIFY_FILEINCABINET, fi, cab_name);
-                if (answer == FILEOP_ABORT) break;  // measured: TRUE, last error 0
-                if (answer == FILEOP_SKIP) continue;
-                if (answer != FILEOP_DOIT) return fail(error_codes::ERROR_INVALID_PARAMETER);
-                const auto target = read_text(m, fi + name_at, wide).value_or("");
-                u32 error = error_codes::ERROR_SUCCESS;
-                auto& data = folders[file.folder_index];
-                if (data.empty()) {
-                    auto folder = cab.extract_folder(file.folder_index);
-                    if (folder.is_ok()) data = std::move(folder).value();
-                }
-                auto bytes = compression::cabinet::Cabinet::slice_file(file, data);
-                if (bytes.is_err()) {
-                    error = error_codes::ERROR_INVALID_DATA;
-                } else if (target.empty() || !vfs_write_all(vfs, target, bytes.value())) {
-                    error = error_codes::ERROR_PATH_NOT_FOUND;
-                }
-                const GuestAddr fp = make_filepaths(m, scratch, wide, target, *cab_path, error, 0);
-                if (const u32 r = notify(SPFILENOTIFY_FILEEXTRACTED, fp, 0); r != error_codes::ERROR_SUCCESS) {
-                    return fail(r);
-                }
-            }
-            set_last_error(error_codes::ERROR_SUCCESS);
-            m.set_return(1);
-        };
-    };
-    exports.entries.push_back({"SetupIterateCabinetA", 0, iterate(false), 16});
-    exports.entries.push_back({"SetupIterateCabinetW", 0, iterate(true), 16});
+    append_rows(exports, kInfExports, std::make_shared<StatePtr>(state));
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::setupapi

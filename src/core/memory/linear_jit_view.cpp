@@ -3,12 +3,13 @@
 
 /// @file linear_jit_view.cpp
 /// @brief The JIT view: a second, protection-ENFORCING mapping of the linear
-///        reservation's pages, used only by translated code.
+///        reservation's pages AT THE GUEST ADDRESSES, used only by translated
+///        code (a direct access needs no base, no lookup and no window test).
 ///
 /// See GuestMemory::enable_linear_jit_view() for the contract. Three rules
 /// carry all of the correctness:
 ///
-///  1. ALIASING. The two views must map the same pages. mach_vm_remap with
+///  1. ALIASING. The two views must map the same pages. mach_vm_remap_new with
 ///     copy=FALSE makes them share VM objects, but anything that later
 ///     replaces the host view's backing (a MAP_FIXED drop on MEM_RELEASE, a
 ///     remap of shared memory) leaves the JIT view on the OLD pages, so each
@@ -22,6 +23,8 @@
 ///     access and takes the checked host-view path, which is slow but exact.
 
 #include "guest_memory.hpp"
+#include "core/memory/core_memory_switches.hpp"
+#include "core/memory/host_reservation_internal.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -41,6 +44,8 @@ namespace {
 
 constexpr usize kHostPage = usize{1} << kLinearHostPageShift;
 constexpr int kProtRW = PROT_READ | PROT_WRITE;
+/// End of the x64 Windows user address space (47 bits).
+constexpr GuestAddr kGuestUserSpaceEnd64 = GuestAddr{1} << 47;
 
 /// Most-restrictive protection shared by a MIXED host page's four guest pages,
 /// from its subpage byte (bit k: guest page k readable; bit 4+k: writable).
@@ -52,9 +57,11 @@ constexpr int kProtRW = PROT_READ | PROT_WRITE;
     return (subpage & kAllWrite) == kAllWrite ? kProtRW : PROT_READ;
 }
 
-/// The host-view VM entry holding @p addr: its protection (PROT_READ/WRITE
-/// bits only) and its end address. False when the kernel reports nothing.
-bool host_entry(mach_vm_address_t addr, int& prot, mach_vm_address_t& end) {
+/// The host-view VM entry holding @p addr: its protection and the highest one
+/// it can take (PROT_READ/WRITE bits only), and its end address. False when the
+/// kernel reports nothing.
+bool host_entry(mach_vm_address_t addr, int& prot, int& max_prot,
+                mach_vm_address_t& end) {
     mach_vm_address_t start = addr;
     mach_vm_size_t size = 0;
     vm_region_basic_info_data_64_t info{};
@@ -68,10 +75,12 @@ bool host_entry(mach_vm_address_t addr, int& prot, mach_vm_address_t& end) {
     if (start > addr) {
         // A hole: nothing maps addr, so nothing may be granted there.
         prot = PROT_NONE;
+        max_prot = PROT_NONE;
         end = start;
         return true;
     }
     prot = info.protection & (VM_PROT_READ | VM_PROT_WRITE);
+    max_prot = info.max_protection & (VM_PROT_READ | VM_PROT_WRITE);
     end = start + size;
     return true;
 }
@@ -102,20 +111,17 @@ bool backing_at(mach_vm_address_t addr, BackingAt& out) {
 }
 
 bool jit_view_verify_enabled() {
-    static const bool enabled = [] {
-        const char* v = std::getenv("VITREO_JIT_VIEW_VERIFY");
-        return v != nullptr && v[0] == '1';
-    }();
-    return enabled;
+    return switches::core_memory::jit_view_verify.enabled();
 }
 
 }  // namespace
 
 bool GuestMemory::enable_linear_jit_view() {
     std::unique_lock lk(m_regions_mutex);
-    if (m_linear_jit_view != nullptr) return false;
+    if (m_linear_jit_view_low != 0) return false;
     if (m_linear_base == nullptr || m_linear_identity) return false;
-    if (m_linear_size == 0 || m_linear_size > kLinearJitViewMaxWindow ||
+    if (m_linear_size <= kLinearJitViewLow ||
+        m_linear_size > kLinearJitViewMaxWindow ||
         (m_linear_size & (kHostPage - 1)) != 0) {
         return false;
     }
@@ -127,34 +133,43 @@ bool GuestMemory::enable_linear_jit_view() {
     }
     if (!regions_.empty()) return false;
 
-    const usize total = m_linear_size + 2 * kLinearJitViewGuardBytes;
-    void* raw = mmap(nullptr, total, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS,
-                     -1, 0);
-    if (raw == MAP_FAILED) return false;
-    u8* const view = static_cast<u8*>(raw) + kLinearJitViewGuardBytes;
+    // Claim the guest addresses themselves. FIXED without OVERWRITE: a host
+    // mapping already there is never displaced, the view is refused instead.
+    const usize span = m_linear_size - kLinearJitViewLow;
+    mach_vm_address_t claim = kLinearJitViewLow;
+    if (mach_vm_map(mach_task_self(), &claim, span, 0, VM_FLAGS_FIXED,
+                    MEMORY_OBJECT_NULL, 0, FALSE, VM_PROT_NONE, VM_PROT_NONE,
+                    VM_INHERIT_NONE) != KERN_SUCCESS) {
+        return false;
+    }
+    u8* const view = reinterpret_cast<u8*>(kLinearJitViewLow);
     const auto fail = [&] {
-        munmap(raw, total);
-        m_linear_jit_view = nullptr;
+        munmap(view, span);
+        m_linear_jit_view_low = 0;
         return false;
     };
 
     {
         std::lock_guard view_lock(m_jit_view_mutex);
-        m_linear_jit_view = view;
+        m_linear_jit_view_low = kLinearJitViewLow;
         m_linear_jit_view_poisoned = false;
-        linear_jit_view_realias_locked(0, m_linear_size);
+        m_jit_view_blocks.assign(((m_linear_size >> kJitViewBlockShift) + 64) / 64, 0);
+        if (!linear_materialize(kLinearJitViewLow, kHostPage)) return fail();
+        linear_jit_view_alias_blocks_locked(kLinearJitViewLow,
+                                            kLinearJitViewLow + kHostPage);
         if (m_linear_jit_view_poisoned) return fail();
 
-        // Prove the alias before anything relies on it, on a host page no
-        // guest can own (Windows never maps the low 64 KiB) -- once as
+        // Prove the alias before anything relies on it, on the view's first
+        // host page (nothing is mapped yet, checked above) -- once as
         // aliased now, once after the MAP_FIXED drop + re-alias that MEM_RELEASE
         // performs, since that is the path a broken kernel contract would
         // silently corrupt.
-        volatile u64* const h = reinterpret_cast<volatile u64*>(m_linear_base);
+        u8* const host = m_linear_base + kLinearJitViewLow;
+        volatile u64* const h = reinterpret_cast<volatile u64*>(host);
         volatile u64* const j = reinterpret_cast<volatile u64*>(view);
         bool proven = true;
         for (const u64 magic : {0x5649'5452'554D'4A56ull, 0x4A49'5456'4945'5721ull}) {
-            if (mprotect(m_linear_base, kHostPage, kProtRW) != 0 ||
+            if (mprotect(host, kHostPage, kProtRW) != 0 ||
                 mprotect(view, kHostPage, PROT_READ) != 0) {
                 proven = false;
                 break;
@@ -162,69 +177,159 @@ bool GuestMemory::enable_linear_jit_view() {
             *h = magic;
             proven = proven && *j == magic;
             *h = 0;
-            void* dropped = mmap(m_linear_base, kHostPage, PROT_NONE,
+            void* dropped = mmap(host, kHostPage, PROT_NONE,
                                  MAP_FIXED | MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-            if (dropped != m_linear_base) {
+            if (dropped != host) {
                 proven = false;
                 break;
             }
-            linear_jit_view_realias_locked(0, kHostPage);
+            linear_jit_view_realias_locked(kLinearJitViewLow,
+                                           kLinearJitViewLow + kHostPage);
             if (!proven || m_linear_jit_view_poisoned) break;
         }
-        (void)mprotect(m_linear_base, kHostPage, PROT_NONE);
+        (void)mprotect(host, kHostPage, PROT_NONE);
         if (!proven || m_linear_jit_view_poisoned) {
             std::fprintf(stderr,
                          "[jit-view] the two views do not alias; JIT view off\n");
             return fail();
         }
     }
-    std::fprintf(stderr, "[jit-view] JIT view %p..%p aliases the reservation\n",
-                 static_cast<void*>(view),
-                 static_cast<void*>(view + m_linear_size));
+    // A direct access carries no window test: outside the view it reaches
+    // whatever the HOST has at that address. Below 4 GiB nothing can (the
+    // executable's __PAGEZERO), so the access faults and takes the checked
+    // path. The two other ranges are the host's, so no guest region may ever
+    // lie there: a placement search skips them and an explicit request is
+    // refused as occupied, which Windows may answer for any address.
+    insert_reserved_hole(m_reserved_holes, GuestAddr{1} << 32, kLinearJitViewLow);
+    insert_reserved_hole(m_reserved_holes, m_linear_size, kGuestUserSpaceEnd64);
+    forget_fit_floors();
     return true;
 }
 
-void GuestMemory::linear_jit_view_realias_locked(usize lo, usize hi) {
-    if (m_linear_jit_view == nullptr || lo >= hi) return;
-    mach_vm_address_t target =
-        reinterpret_cast<mach_vm_address_t>(m_linear_jit_view + lo);
-    const mach_vm_address_t expected = target;
-    vm_prot_t cur = VM_PROT_NONE;
-    vm_prot_t max = VM_PROT_NONE;
-    const kern_return_t kr = mach_vm_remap(
-        mach_task_self(), &target, hi - lo, 0,
-        VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, mach_task_self(),
-        reinterpret_cast<mach_vm_address_t>(m_linear_base + lo),
-        /*copy=*/FALSE, &cur, &max, VM_INHERIT_NONE);
-    if (kr != KERN_SUCCESS || target != expected) {
+void GuestMemory::confine_to_linear_window() {
+    std::unique_lock lk(m_regions_mutex);
+    if (m_linear_base == nullptr || m_linear_identity ||
+        m_linear_size >= kGuestUserSpaceEnd64) {
+        return;
+    }
+    insert_reserved_hole(m_reserved_holes, m_linear_size, kGuestUserSpaceEnd64);
+    forget_fit_floors();
+}
+
+bool GuestMemory::linear_jit_view_block_aliased(usize block) const noexcept {
+    return (__atomic_load_n(&m_jit_view_blocks[block / 64], __ATOMIC_ACQUIRE) >>
+            (block % 64)) & 1u;
+}
+
+template <typename Fn>
+void GuestMemory::for_each_aliased_run(usize lo, usize hi, Fn&& fn) const {
+    constexpr usize kBlock = usize{1} << kJitViewBlockShift;
+    while (lo < hi) {
+        usize end = lo;
+        const bool aliased = linear_jit_view_block_aliased(lo >> kJitViewBlockShift);
+        do {
+            end = std::min(hi, (end & ~(kBlock - 1)) + kBlock);
+        } while (end < hi && linear_jit_view_block_aliased(
+                                 end >> kJitViewBlockShift) == aliased);
+        if (aliased) fn(lo, end);
+        lo = end;
+    }
+}
+
+void GuestMemory::linear_jit_view_alias_locked(usize lo, usize hi) {
+    // Closed from its first moment: the caller decides what it grants.
+    const auto alias = [this](usize from, usize to, vm_prot_t max) {
+        mach_vm_address_t target = from;  // the view lies at the guest addresses
+        vm_prot_t cur = VM_PROT_NONE;
+        const kern_return_t kr = mach_vm_remap_new(
+            mach_task_self(), &target, to - from, 0,
+            VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, mach_task_self(),
+            reinterpret_cast<mach_vm_address_t>(m_linear_base + from),
+            /*copy=*/FALSE, &cur, &max, VM_INHERIT_NONE);
+        return kr == KERN_SUCCESS && target != from ? KERN_FAILURE : kr;
+    };
+    constexpr vm_prot_t kMax = VM_PROT_READ | VM_PROT_WRITE;
+    kern_return_t kr = alias(lo, hi, kMax);
+    if (kr == KERN_PROTECTION_FAILURE) {
+        // Something in there can never be writable (a file the host opened
+        // read-only), and an alias may not ask for more than its source has.
+        kr = KERN_SUCCESS;
+        const mach_vm_address_t base = reinterpret_cast<mach_vm_address_t>(m_linear_base);
+        for (usize from = lo; from < hi && kr == KERN_SUCCESS;) {
+            int prot = PROT_NONE;
+            int max = PROT_NONE;
+            mach_vm_address_t end = 0;
+            if (!host_entry(base + from, prot, max, end)) {
+                kr = KERN_FAILURE;
+                break;
+            }
+            const usize to = std::min(hi, static_cast<usize>(end - base));
+            kr = alias(from, to, max & kMax);
+            from = to;
+        }
+    }
+    if (kr != KERN_SUCCESS) {
         // The JIT view may now map pages the host view no longer has. Nothing
         // short of denying every access through it is safe.
         std::fprintf(stderr,
                      "[jit-view] re-alias failed guest=0x%zx-0x%zx kr=%d; "
                      "JIT view POISONED (every access takes the checked path)\n",
                      lo, hi, static_cast<int>(kr));
-        m_linear_jit_view_poisoned = true;
-        (void)mprotect(m_linear_jit_view, m_linear_size, PROT_NONE);
-        return;
+        linear_jit_view_poison_locked();
     }
-    // The new entry inherits the host view's current protection; the caller
-    // decides the real one.
-    linear_jit_view_protect_locked(lo, hi, PROT_NONE);
+}
+
+void GuestMemory::linear_jit_view_alias_blocks_locked(usize lo, usize hi) {
+    const usize last = (hi - 1) >> kJitViewBlockShift;
+    for (usize block = lo >> kJitViewBlockShift; block <= last; ++block) {
+        if (linear_jit_view_block_aliased(block)) continue;
+        const usize start = std::max(block << kJitViewBlockShift,
+                                     static_cast<usize>(m_linear_jit_view_low));
+        linear_jit_view_alias_locked(
+            start, std::min((block + 1) << kJitViewBlockShift, m_linear_size));
+        if (m_linear_jit_view_poisoned) return;
+        __atomic_fetch_or(&m_jit_view_blocks[block / 64], u64{1} << (block % 64),
+                          __ATOMIC_ACQ_REL);
+    }
+}
+
+void GuestMemory::linear_jit_view_realias_locked(usize lo, usize hi) {
+    if (m_linear_jit_view_low == 0) return;
+    lo = std::max(lo, static_cast<usize>(m_linear_jit_view_low));
+    for_each_aliased_run(lo, hi, [&](usize from, usize to) {
+        if (!m_linear_jit_view_poisoned) linear_jit_view_alias_locked(from, to);
+    });
 }
 
 void GuestMemory::linear_jit_view_protect_locked(usize lo, usize hi, int prot) {
-    if (m_linear_jit_view == nullptr || lo >= hi) return;
-    if (m_linear_jit_view_poisoned) prot = PROT_NONE;
-    if (mprotect(m_linear_jit_view + lo, hi - lo, prot) != 0) {
+    if (m_linear_jit_view_low == 0) return;
+    lo = std::max(lo, static_cast<usize>(m_linear_jit_view_low));
+    if (lo >= hi || m_linear_jit_view_poisoned) return;
+    const auto protect = [&](usize from, usize to) {
+        if (m_linear_jit_view_poisoned ||
+            mprotect(reinterpret_cast<void*>(from), to - from, prot) == 0) {
+            return;
+        }
         // A protection the view could not take may be MORE permissive than
         // the decision; deny everything instead.
         std::fprintf(stderr,
                      "[jit-view] mprotect failed guest=0x%zx-0x%zx prot=%d "
                      "errno=%d; JIT view POISONED\n",
-                     lo, hi, prot, errno);
-        m_linear_jit_view_poisoned = true;
-        (void)mprotect(m_linear_jit_view, m_linear_size, PROT_NONE);
+                     from, to, prot, errno);
+        linear_jit_view_poison_locked();
+    };
+    if (prot == PROT_NONE) {  // what no block aliases denies everything already
+        for_each_aliased_run(lo, hi, protect);
+        return;
     }
+    linear_jit_view_alias_blocks_locked(lo, hi);
+    protect(lo, hi);
+}
+
+void GuestMemory::linear_jit_view_poison_locked() noexcept {
+    m_linear_jit_view_poisoned = true;
+    (void)mprotect(reinterpret_cast<void*>(m_linear_jit_view_low),
+                   m_linear_size - m_linear_jit_view_low, PROT_NONE);
 }
 
 int GuestMemory::linear_jit_view_final_prot(usize index, int meet) const noexcept {
@@ -236,14 +341,14 @@ int GuestMemory::linear_jit_view_final_prot(usize index, int meet) const noexcep
 }
 
 void GuestMemory::linear_jit_view_refresh(usize lo, usize hi) {
-    if (m_linear_jit_view == nullptr) return;
+    if (m_linear_jit_view_low == 0) return;
     std::lock_guard view_lock(m_jit_view_mutex);
     linear_jit_view_refresh_locked(lo, hi);
 }
 
 void GuestMemory::linear_jit_view_refresh_locked(usize lo, usize hi) {
-    if (m_linear_jit_view == nullptr) return;
-    lo &= ~(kHostPage - 1);
+    if (m_linear_jit_view_low == 0) return;
+    lo = std::max(lo & ~(kHostPage - 1), static_cast<usize>(m_linear_jit_view_low));
     hi = std::min((hi + kHostPage - 1) & ~(kHostPage - 1), m_linear_size);
     usize run_lo = lo;
     int run_prot = -1;
@@ -252,10 +357,11 @@ void GuestMemory::linear_jit_view_refresh_locked(usize lo, usize hi) {
     };
     for (usize page = lo; page < hi;) {
         int base = PROT_NONE;
+        int max = PROT_NONE;
         mach_vm_address_t end_abs = 0;
         usize entry_hi = hi;
         if (host_entry(reinterpret_cast<mach_vm_address_t>(m_linear_base + page),
-                       base, end_abs)) {
+                       base, max, end_abs)) {
             const usize end = static_cast<usize>(
                 end_abs - reinterpret_cast<mach_vm_address_t>(m_linear_base));
             entry_hi = std::min(hi, std::max(end, page + kHostPage));
@@ -284,28 +390,32 @@ void GuestMemory::linear_jit_view_refresh_locked(usize lo, usize hi) {
 }
 
 bool GuestMemory::linear_jit_view_coherent(GuestAddr lo, GuestAddr hi) const {
-    if (m_linear_jit_view == nullptr) return true;
-    usize x = static_cast<usize>(lo) & ~(kHostPage - 1);
+    if (m_linear_jit_view_low == 0) return true;
+    usize x = std::max(static_cast<usize>(lo) & ~(kHostPage - 1),
+                       static_cast<usize>(m_linear_jit_view_low));
     const usize end = std::min(static_cast<usize>(hi), m_linear_size);
     const auto host0 = reinterpret_cast<mach_vm_address_t>(m_linear_base);
-    const auto view0 = reinterpret_cast<mach_vm_address_t>(m_linear_jit_view);
     while (x < end) {
+        if (!linear_jit_view_block_aliased(x >> kJitViewBlockShift)) {
+            x = ((x >> kJitViewBlockShift) + 1) << kJitViewBlockShift;
+            continue;
+        }
         BackingAt h{};
         BackingAt j{};
-        if (!backing_at(host0 + x, h) || !backing_at(view0 + x, j)) return false;
+        if (!backing_at(host0 + x, h) || !backing_at(x, j)) return false;
         // Two entries with no object yet would fault in DIFFERENT pages.
         if (h.object_id == 0 || h.object_id != j.object_id ||
             h.offset != j.offset) {
             return false;
         }
         x = std::min(static_cast<usize>(h.entry_end - host0),
-                     static_cast<usize>(j.entry_end - view0));
+                     static_cast<usize>(j.entry_end));
     }
     return true;
 }
 
 bool GuestMemory::linear_jit_view_verify_after_reconcile(usize lo, usize hi) const {
-    if (m_linear_jit_view == nullptr || !jit_view_verify_enabled()) return true;
+    if (m_linear_jit_view_low == 0 || !jit_view_verify_enabled()) return true;
     if (linear_jit_view_coherent(static_cast<GuestAddr>(lo),
                                  static_cast<GuestAddr>(hi))) {
         return true;
@@ -315,10 +425,10 @@ bool GuestMemory::linear_jit_view_verify_after_reconcile(usize lo, usize hi) con
 }
 
 void GuestMemory::linear_jit_view_teardown() noexcept {
-    if (m_linear_jit_view == nullptr) return;
-    munmap(m_linear_jit_view - kLinearJitViewGuardBytes,
-           m_linear_size + 2 * kLinearJitViewGuardBytes);
-    m_linear_jit_view = nullptr;
+    if (m_linear_jit_view_low == 0) return;
+    munmap(reinterpret_cast<void*>(m_linear_jit_view_low),
+           m_linear_size - m_linear_jit_view_low);
+    m_linear_jit_view_low = 0;
 }
 
 }  // namespace vitreo

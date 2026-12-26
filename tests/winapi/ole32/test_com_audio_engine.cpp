@@ -313,6 +313,51 @@ TEST(CoreAudioPushVoiceTest, OnePeriodLeadPlaysGapFreeOnTheDevice) {
     EXPECT_LE(run.played, 480u * (run.events + 1u));
 }
 
+// A stall of the whole process (every thread suspended a quarter second: a
+// debugger, a hang dump, a long page-in) delivers one late engine pass. The
+// device ran dry meanwhile; afterwards the pipeline must settle back to
+// gap-free playback rather than stay in a run-dry / re-prime cycle.
+TEST(CoreAudioPushVoiceTest, RecoversGapFreePlaybackAfterAProcessStall) {
+    auto renderer = audio::create_audio_renderer();
+    ASSERT_NE(renderer, nullptr);
+    const audio::PcmFormat format{48000, 2, 32, true, 0x3};
+    auto voice = renderer->create_push_voice(format, 4096, false);
+    ASSERT_NE(voice, nullptr);
+    std::vector<u8> period(static_cast<usize>(format.block_align()) * 480u, 0u);
+    // Non-silent content (the voice treats all frames alike; kept realistic).
+    for (usize i = 0; i < period.size(); i += 4) period[i + 1] = 0x3c;
+    (void)pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+    ASSERT_TRUE(voice->submit(period.data(), 480, false));
+    ASSERT_TRUE(voice->start());
+    using clock = std::chrono::steady_clock;
+    auto next = clock::now();
+    auto last = next;
+    u64 dry_after_settle = 0;
+    u64 dry_at_settle = 0;
+    for (u32 pass = 0; pass < 300; ++pass) {
+        if (pass == 100) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            next = clock::now();
+        }
+        next += std::chrono::nanoseconds(kEnginePeriodNs);
+        std::this_thread::sleep_until(next);
+        const auto now = clock::now();
+        const u64 elapsed =
+            static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(now - last).count());
+        last = now;
+        // The client tops its buffer back up to one period of lead.
+        const u32 pad = voice->padding_frames();
+        if (pad < 960) (void)voice->submit(period.data(), 480, false);
+        if (pad < 480) (void)voice->submit(period.data(), 480, false);
+        voice->engine_pass(elapsed);
+        if (pass == 150) dry_at_settle = voice->counters().device_dry;
+    }
+    dry_after_settle = voice->counters().device_dry - dry_at_settle;
+    voice->pause();
+    // Half a second after the stall the device must be fed steadily again.
+    EXPECT_EQ(dry_after_settle, 0u);
+}
+
 // Starvation is reported only where the client under-supplies: writing one
 // period every other event leaves every other pass short.
 TEST(CoreAudioPushVoiceTest, UnderSupplyIsReportedAsShortPasses) {

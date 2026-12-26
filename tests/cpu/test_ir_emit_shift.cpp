@@ -25,7 +25,7 @@ namespace {
 /// count of 1. AF is undefined for every shift.
 ///
 /// The comparison is masked to these because Vitreo's lazy `Shl32`/`Shr32`/
-/// `Sar32` record and the interpreter disagree on the undefined ones — the
+/// `Sar32` record and the interpreter disagree on the undefined ones -- the
 /// record CLEARS AF and clears OF for counts above 1, while the interpreter
 /// leaves both unchanged. That difference is Tier 0's too: it publishes the
 /// same record through the same `emit_set_shift_lazy_flags`. Asserting on
@@ -45,7 +45,7 @@ void expect_shift_matches_interpreter(const std::vector<u8>& code,
     const auto seed = [](CpuState& cpu) {
         cpu.init_protected_mode();
         // Bit 31 and bit 0 both set, so a left shift drops a 1 into CF and a
-        // right shift does too — a lowering that got CF from the wrong end
+        // right shift does too -- a lowering that got CF from the wrong end
         // still differs from the oracle.
         cpu.gpr.set32(0, 0x8000'0001u);
         cpu.gpr.set32(1, 0x7FFF'FFFFu);
@@ -132,7 +132,7 @@ TEST(IrEmitShift, ZeroCountModifiesNothingIncludingFlags) {
 }
 
 // The count is masked to 5 bits, so 32 is a ZERO count (no flags at all) and
-// 33 is a shift by 1. A lowering that forgot the mask would shift by 32 —
+// 33 is a shift by 1. A lowering that forgot the mask would shift by 32 --
 // undefined on ARM and wrong either way.
 TEST(IrEmitShift, CountIsMaskedToFiveBits) {
     REQUIRE_IR_GATE();
@@ -151,7 +151,7 @@ TEST(IrEmitShift, ShiftThenConditionalBranchMatchesInterpreter) {
 }
 
 // A CL-count shift must still DECLINE: the count is a runtime value that may
-// be zero, and a zero count modifies no flags — so it cannot be lowered as a
+// be zero, and a zero count modifies no flags -- so it cannot be lowered as a
 // full-flag writer without a branch this form does not emit.
 TEST(IrEmitShift, ClCountShiftDeclines) {
     REQUIRE_IR_GATE();

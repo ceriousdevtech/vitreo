@@ -8,7 +8,7 @@
 
 #include <capsule/vfs/host_filesystem.hpp>
 #include <capsule/vfs/vfs.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/system/msi/msi_database.hpp>
 #include <winapi/system/msi/msi_package.hpp>
 #include <winapi/system/msi/msi_sql.hpp>

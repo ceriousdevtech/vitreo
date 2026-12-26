@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// WS2: microbenchmark, crossover rule and gate.
+// Microbenchmark, crossover rule and gate.
 //
 // LoopIdiomBench.Gate runs only with VITREO_BENCH_WS2=1, with no build or
 // ctest alongside. Phase 1 (crossover) times each (pattern, size) with the

@@ -13,7 +13,7 @@
 #include <mutex>
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 u32 ComCoreManager::filter_graph_render_file(Marshaler& m) {
     auto* st = find_filter_graph_by_iface(m.arg_ptr(0));
@@ -238,7 +238,9 @@ u32 ComCoreManager::filter_graph_media_control_run(Marshaler& m) {
     if (st->filter_state == 2) return com::S_OK;
     // Guest filters and no host decoder: the application built the graph
     // itself (IPin::Connect between its own filters); the filters play it.
-    if (!st->intelligent && st->player == nullptr && !st->guest_filters.empty()) st->intelligent = true;
+    // An empty graph changes state too (measured, dshow_graph_ext_probe
+    // mf_pause / mf_run / mf_stop: S_OK, states 1 / 2 / 0).
+    if (!st->intelligent && st->player == nullptr) st->intelligent = true;
     if (st->intelligent) return intelligent_run(m, *st);
     if (st->player == nullptr) return VFW_E_WRONG_STATE;
     graph_diag("run sid=%u\n", find_filter_graph_id_by_iface(m.arg_ptr(0)));
@@ -337,7 +339,9 @@ u32 ComCoreManager::filter_graph_media_control_run(Marshaler& m) {
 u32 ComCoreManager::filter_graph_media_control_pause(Marshaler& m) {
     auto* st = find_filter_graph_by_iface(m.arg_ptr(0));
     if (st == nullptr) return com::E_INVALIDARG;
-    if (!st->intelligent && st->player == nullptr && !st->guest_filters.empty()) st->intelligent = true;
+    // An empty graph changes state too (measured, dshow_graph_ext_probe
+    // mf_pause / mf_run / mf_stop: S_OK, states 1 / 2 / 0).
+    if (!st->intelligent && st->player == nullptr) st->intelligent = true;
     if (st->intelligent) {
         // Measured: Paused -> Pause is GetState(0) only.
         if (st->filter_state == 1) {
@@ -355,7 +359,7 @@ u32 ComCoreManager::filter_graph_media_control_pause(Marshaler& m) {
     // A caller re-issues Pause on an inactive graph every frame.
     // Re-entering the player for a state that is not changing takes the voice
     // mutex and can run CoreAudio's *synchronous* AudioQueueStop, which waits
-    // on the audio callback thread — on the UI thread that is a visible stall.
+    // on the audio callback thread -- on the UI thread that is a visible stall.
     // Pausing an already-paused graph is defined to succeed, so answer without
     // touching the pipeline. With guest filters the FGM asks them GetState(0)
     // (measured).
@@ -386,7 +390,9 @@ u32 ComCoreManager::filter_graph_media_control_pause(Marshaler& m) {
 u32 ComCoreManager::filter_graph_media_control_stop(Marshaler& m) {
     auto* st = find_filter_graph_by_iface(m.arg_ptr(0));
     if (st == nullptr) return com::E_INVALIDARG;
-    if (!st->intelligent && st->player == nullptr && !st->guest_filters.empty()) st->intelligent = true;
+    // An empty graph changes state too (measured, dshow_graph_ext_probe
+    // mf_pause / mf_run / mf_stop: S_OK, states 1 / 2 / 0).
+    if (!st->intelligent && st->player == nullptr) st->intelligent = true;
     if (st->intelligent) return intelligent_stop(m, *st);
     if (st->player == nullptr) return VFW_E_WRONG_STATE;
     graph_diag("stop sid=%u\n", find_filter_graph_id_by_iface(m.arg_ptr(0)));
@@ -490,10 +496,8 @@ u32 ComCoreManager::filter_graph_basic_audio_get_volume(Marshaler& m) {
 }
 
 void ComCoreManager::forward_basic_audio(Marshaler& m, FilterGraphState& st, u32 slot, u32 value) {
-    static constexpr Guid kIidBasicAudio{0x56A868B3u, 0x0AD4u, 0x11CEu,
-                                         {0xB0, 0x3A, 0x00, 0x20, 0xAF, 0x0B, 0xA7, 0x70}};
     for (const GuestAddr f : guest_filter_list(st)) {
-        const GuestAddr audio_iface = dshow_host().query(m, f, kIidBasicAudio);
+        const GuestAddr audio_iface = dshow_host().query(m, f, IID_IBASICAUDIO);
         if (audio_iface == 0) continue;
         (void)dshow_host().call(m, audio_iface, dshow::Iface::BasicAudio, slot, {value});
         (void)dshow_host().release(m, audio_iface);
@@ -687,4 +691,4 @@ u32 ComCoreManager::filter_graph_media_position(Marshaler& m, u32 op) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

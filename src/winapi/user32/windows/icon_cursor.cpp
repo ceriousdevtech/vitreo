@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file icon_cursor.cpp
-/// @brief Icon and cursor APIs.
+/// @brief Icon and cursor objects.
 ///
-/// Closed cut from user32_ext.cpp — verified with plan_extraction.py.
+/// HICON / HCURSOR creation, copying, inspection, drawing and destruction:
+/// CreateIconFromResource(Ex), CreateIconIndirect, CreateCursor, CopyIcon,
+/// CopyImage, GetIconInfo(Ex), DrawIcon(Ex), DestroyIcon and DestroyCursor.
 
 #include "winapi/user32/user32_ext.hpp"
 #include "windowing/model/diag_flags.hpp"
@@ -13,11 +15,11 @@
 #include "winapi/user32/messages/message_loop.hpp"
 #include "winapi/user32/messages/message_send.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "windowing/model/hwnd_manager.hpp"
@@ -47,7 +49,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // ----- Icon/Cursor APIs -----
 //
@@ -278,6 +280,9 @@ void User32ExtManager::impl_DrawIconEx(Marshaler& m) {
     draw.alpha = planes->has_alpha();
     u32 error = 0;
     const bool ok = m_gdi_mgr->draw_icon(hdc, x, y, cx, cy, draw, flags, brush, &error);
+    VITREO_TRACE("[icon] DrawIconEx icon=0x%x %ux%u -> %dx%d flags=0x%x alpha=%d brush=0x%llx ok=%d\n",
+                 icon, planes->width, planes->height, cx, cy, flags, draw.alpha ? 1 : 0,
+                 static_cast<unsigned long long>(brush), ok ? 1 : 0);
     if (!ok && error != 0) set_last_error(error);
     m.set_return(ok ? 1u : 0u);
 }
@@ -548,6 +553,92 @@ void User32ExtManager::impl_CreateIconIndirect(Marshaler& m) {
     m.set_return(handle);
 }
 
+void User32ExtManager::impl_CreateIcon(Marshaler& m) {
+    // HICON CreateIcon(HINSTANCE, int nWidth, int nHeight, BYTE cPlanes,
+    // BYTE cBitsPixel, const BYTE* lpbANDbits, const BYTE* lpbXORbits).
+    // Learn: the bits are CreateBitmap lpBits (rows WORD aligned, top row
+    // first); a monochrome icon uses the AND/XOR truth table. Measured on
+    // Windows 11 (wine_staples_ui_probe createicon, x86 = x64):
+    //  * nWidth or nHeight 0, or cPlanes * cBitsPixel > 32: NULL /
+    //    ERROR_INVALID_PARAMETER (width0, height0, bpp33, planes33,
+    //    planes2_bpp32); a negative size: NULL, last error untouched;
+    //  * cPlanes * cBitsPixel <= 1 is monochrome: the mask holds the AND rows
+    //    then the XOR rows, no colour bitmap (mono32_info mask_h=64,
+    //    planes0_info, bpp0_info);
+    //  * one plane of 32 bits takes lpbXORbits as BGRA rows with their alpha
+    //    (color32_draw, alpha32_draw); any other depth up to 32 makes a 32bpp
+    //    colour bitmap whose pixels are all zero (bpp4/8/16/24_draw black);
+    //  * hInstance is not used (hinst_null); the hotspot is the centre
+    //    (odd_info hx=6 hy=3 for 13x7).
+    // NULL lpbANDbits / lpbXORbits crash inside Windows' user32; here an
+    // unreadable plane fails with ERROR_NOACCESS.
+    (void)m.arg(0);
+    const i32 width = static_cast<i32>(m.arg32(1));
+    const i32 height = static_cast<i32>(m.arg32(2));
+    const u32 planes_count = static_cast<u8>(m.arg(3));
+    const u32 bits_pixel = static_cast<u8>(m.arg(4));
+    const GuestAddr and_bits = m.arg_ptr(5);
+    const GuestAddr xor_bits = m.arg_ptr(6);
+    if (width < 0 || height < 0) {
+        m.set_return(0);
+        return;
+    }
+    const u32 depth = planes_count * bits_pixel;
+    if (width == 0 || height == 0 || depth > 32 || m_resource_mgr == nullptr) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0);
+        return;
+    }
+    const usize w = static_cast<usize>(width), h = static_cast<usize>(height);
+    const usize mono_stride = (w + 15) / 16 * 2;
+    const bool monochrome = depth <= 1;
+    // A monochrome XOR plane follows the same WORD-aligned rows.
+    std::vector<u8> and_rows(mono_stride * h);
+    if (and_bits == 0 || m.memory().read_bytes(and_bits, and_rows.data(), and_rows.size()).is_err()) {
+        set_last_error(error_codes::ERROR_NOACCESS);
+        m.set_return(0);
+        return;
+    }
+    std::vector<u8> xor_rows(monochrome ? mono_stride * h : (depth == 32 && planes_count == 1 ? w * 4 * h : 0));
+    if (!xor_rows.empty() &&
+        (xor_bits == 0 || m.memory().read_bytes(xor_bits, xor_rows.data(), xor_rows.size()).is_err())) {
+        set_last_error(error_codes::ERROR_NOACCESS);
+        m.set_return(0);
+        return;
+    }
+    const auto bit = [&](const std::vector<u8>& rows, usize x, usize y) -> u8 {
+        return (rows[y * mono_stride + x / 8] >> (7 - (x % 8))) & 1u;
+    };
+    IconPlanes planes;
+    planes.is_icon = true;
+    planes.width = static_cast<u32>(w);
+    planes.height = static_cast<u32>(h);
+    planes.mask.resize(w * h * (monochrome ? 2 : 1));
+    for (usize y = 0; y < h; ++y) {
+        for (usize x = 0; x < w; ++x) {
+            planes.mask[y * w + x] = bit(and_rows, x, y);
+            if (monochrome) planes.mask[(h + y) * w + x] = bit(xor_rows, x, y);
+        }
+    }
+    if (!monochrome) {
+        planes.color.assign(w * h * 4, 0);
+        if (!xor_rows.empty()) {
+            for (usize i = 0; i < w * h; ++i) {
+                planes.color[i * 4 + 0] = xor_rows[i * 4 + 2];
+                planes.color[i * 4 + 1] = xor_rows[i * 4 + 1];
+                planes.color[i * 4 + 2] = xor_rows[i * 4 + 0];
+                planes.color[i * 4 + 3] = xor_rows[i * 4 + 3];
+            }
+        }
+    }
+    planes.hotspot_x = planes.width / 2;
+    planes.hotspot_y = planes.height / 2;
+    const u32 handle = m_resource_mgr->create_icon_object(std::move(planes));
+    VITREO_TRACE("[u32ext] CreateIcon %dx%d planes=%u bpp=%u -> 0x%x\n", width, height,
+                 planes_count, bits_pixel, handle);
+    m.set_return(handle);
+}
+
 void User32ExtManager::impl_CreateCursor(Marshaler& m) {
     // HCURSOR CreateCursor(hInst, xHotSpot, yHotSpot, nWidth, nHeight,
     //                      pvANDPlane, pvXORPlane): monochrome planes with
@@ -603,4 +694,4 @@ void User32ExtManager::impl_DestroyCursor(Marshaler& m) {
     impl_DestroyIcon(m);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

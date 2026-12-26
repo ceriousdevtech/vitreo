@@ -4,8 +4,8 @@
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
 #include <winapi/kernel32/locale/locale_string.hpp>
-#include <winapi/kernel32/locale/codepage_convert.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/nls/codepage_convert.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <core/cpu/state/cpu_state.hpp>
@@ -327,7 +327,7 @@ TEST_F(LocaleStringTest, GetLocaleInfoAQueryRequiredSize) {
     Marshaler m(memory_);
     m.attach_cpu(cpu_);
 
-    constexpr u32 LOCALE_SCURRENCY = 0x001F;
+    constexpr u32 LOCALE_SCURRENCY = 0x0014;   // winnls.h
 
     cpu_.gpr.rcx = 0x0409;
     cpu_.gpr.rdx = LOCALE_SCURRENCY;
@@ -821,7 +821,8 @@ TEST_F(LocaleStringTest, GetCurrencyFormatWSizeQueryIncludesNul) {
     set_stack_arg(5, 0);
 
     entry.handler(m);
-    EXPECT_EQ(cpu_.gpr.rax, 3u); // "$1" + NUL
+    // nls_format_probe CUR 2 null/v6: "1." -> "$1.00", so "1" needs 6 with the NUL.
+    EXPECT_EQ(cpu_.gpr.rax, 6u);
 }
 
 TEST_F(LocaleStringTest, EnumSystemLocalesWAlternateSortsMatchesOracle) {
@@ -1139,7 +1140,7 @@ TEST_F(LocaleStringTest, EnumCalendarInfoWEnumeratesGregorianEnUs) {
     EXPECT_EQ(seen[0], "1");
 
     EXPECT_EQ(call(0x0409, 1, 0x05), 1u);
-    ASSERT_EQ(seen.size(), 2u);
+    ASSERT_GE(seen.size(), 2u);   // Windows lists 7 (cldr_windows_differences calendar-lists)
     EXPECT_EQ(seen[0], "M/d/yyyy");
     EXPECT_EQ(seen[1], "M/d/yy");
 
@@ -1152,9 +1153,10 @@ TEST_F(LocaleStringTest, EnumCalendarInfoWEnumeratesGregorianEnUs) {
     EXPECT_EQ(call(0x0409, 1, 0x05), 1u);
     EXPECT_EQ(seen.size(), 1u);
 
+    // The empty 13th month is not reported (nls_calendar_probe ECAL 2 21:
+    // TRUE, no callback).
     set_last_error(0);
-    EXPECT_EQ(call(0x0409, 1, 0x21), 0u);
-    EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_PARAMETER);
+    EXPECT_EQ(call(0x0409, 1, 0x21), 1u);
     EXPECT_TRUE(seen.empty());
 
     set_last_error(0);
@@ -1712,18 +1714,17 @@ TEST_P(GetNumberFormatTest, ExLocaleNames) {
     }
 }
 
-// Known divergence, pinned so that a fix or a regression shows up. Windows
-// answers a well-formed name it has no data for (gnfex-name-xx-YY: ret=14
-// "-1,234,567.89") and real locales outside Vitreo's profile table
-// (gnfex-name-en-IN: ret=14 "-12,34,567.89"). Vitreo has no data for either and
-// fails them with ERROR_INVALID_PARAMETER, printing a one-time [vitreo] line
-// for each name.
-TEST_P(GetNumberFormatTest, ExWellFormedNamesOutsideTheProfileTableFail) {
-    for (const char16_t* name : {u"xx-YY", u"en-IN"}) {
+// Windows answers a well-formed name it does not list from its nearest listed
+// parent's data (gnfex-name-xx-YY: ret=14 "-1,234,567.89") and every listed
+// locale (gnfex-name-en-IN: ret=14 "-12,34,567.89").
+TEST_P(GetNumberFormatTest, ExConstructedAndListedNamesAnswer) {
+    const struct { const char16_t* name; const char16_t* out; } cases[] = {
+        {u"xx-YY", u"-1,234,567.89"}, {u"en-IN", u"-12,34,567.89"}};
+    for (const auto& c : cases) {
         fill_out();
-        EXPECT_EQ(ex(name, 0, u"-1234567.891", false, 128), 0u);
-        EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_PARAMETER);
-        EXPECT_EQ(out_a(2), "##");
+        const std::u16string want(c.out);
+        EXPECT_EQ(ex(c.name, 0, u"-1234567.891", false, 128), want.size() + 1);
+        EXPECT_EQ(out_w(want.size()), want);
     }
 }
 
@@ -1931,3 +1932,174 @@ INSTANTIATE_TEST_SUITE_P(Bitness, GetNumberFormatTest, ::testing::Values(false, 
                          [](const ::testing::TestParamInfo<bool>& info) { return info.param ? "x64" : "x86"; });
 
 }  // namespace
+
+// =============================================================================
+// SetThreadUILanguage: the rows of
+// tools/oracle_probe/thread_ui_language_probe.expected (Windows 11, en-US
+// system, x86 and x64 identical). Each Windows row ran on a fresh thread; here
+// each starts from a cleared list and no filter, which is the same state.
+// =============================================================================
+
+class ThreadUiLanguageTest : public LocaleStringTest {
+protected:
+    static constexpr GuestAddr kList = 0x6000;
+    static constexpr GuestAddr kNum = 0x6200;
+    static constexpr GuestAddr kCch = 0x6204;
+    static constexpr GuestAddr kBuf = 0x6300;
+
+    void SetUp() override {
+        LocaleStringTest::SetUp();
+        m_.attach_cpu(cpu_);
+    }
+
+    u32 call(const char* name, u64 a0 = 0, u64 a1 = 0, u64 a2 = 0, u64 a3 = 0) {
+        auto entry = find_export(name);
+        cpu_.gpr.rcx = a0;
+        cpu_.gpr.rdx = a1;
+        cpu_.gpr.r8 = a2;
+        cpu_.gpr.r9 = a3;
+        entry.handler(m_);
+        return static_cast<u32>(cpu_.gpr.rax);
+    }
+
+    // A thread with no UI language: empty list, filters reset.
+    void fresh() {
+        ASSERT_EQ(call("SetThreadPreferredUILanguages", 0x001 /*MUI_RESET_FILTERS*/), 1u);
+        (void)memory_.write_u32(kList, 0);  // an empty double-NUL list
+        ASSERT_EQ(call("SetThreadPreferredUILanguages", 0x4, kList, 0), 1u);
+    }
+
+    // The probe's "thread=" column: GetThreadPreferredUILanguages(
+    // MUI_THREAD_LANGUAGES | MUI_LANGUAGE_ID), comma-joined, or "<empty>".
+    std::string thread_list() {
+        (void)memory_.write_u32(kCch, 64);
+        if (call("GetThreadPreferredUILanguages", 0x40 | 0x4, kNum, kBuf, kCch) != 1u) {
+            return "<err>";
+        }
+        std::string out;
+        GuestAddr at = kBuf;
+        while (memory_.read_u16(at).value() != 0) {
+            if (!out.empty()) out += ",";
+            while (const u16 c = memory_.read_u16(at).value()) {
+                out.push_back(static_cast<char>(c));
+                at += 2;
+            }
+            at += 2;
+        }
+        return out.empty() ? "<empty>" : out;
+    }
+
+    struct Row { u32 ret; u32 err; u32 get; const char* thread; };
+
+    // One probe row: SetThreadUILanguage(id) with the last error 0xDEAD first.
+    void expect(u32 id, const Row& want, const char* label) {
+        SCOPED_TRACE(label);
+        set_last_error(0xDEAD);
+        EXPECT_EQ(call("SetThreadUILanguage", id), want.ret);
+        EXPECT_EQ(get_last_error(), want.err);
+        EXPECT_EQ(call("GetThreadUILanguage"), want.get);
+        EXPECT_EQ(thread_list(), want.thread);
+    }
+
+    Marshaler m_{memory_};
+};
+
+TEST_F(ThreadUiLanguageTest, ExportShape) {
+    EXPECT_EQ(find_export("SetThreadUILanguage").stdcall_bytes, 4);
+}
+
+// "zero", "en-US" ... "neutral-de", "lang-neutral-0c00-sublang".
+TEST_F(ThreadUiLanguageTest, KnownLanguagesBecomeTheThreadList) {
+    const struct { u32 id; Row row; const char* label; } rows[] = {
+        {0x0000, {0x0409, 0, 0x0409, "<empty>"}, "zero"},
+        {0x0409, {0x0409, 0, 0x0409, "0409"}, "en-US"},
+        {0x0809, {0x0809, 0, 0x0809, "0809"}, "en-GB"},
+        {0x0407, {0x0407, 0, 0x0407, "0407"}, "de-DE"},
+        {0x0411, {0x0411, 0, 0x0411, "0411"}, "ja-JP"},
+        {0x0401, {0x0401, 0, 0x0401, "0401"}, "ar-SA"},
+        {0x0009, {0x0009, 0, 0x0009, "0009"}, "neutral-en"},
+        {0x0007, {0x0007, 0, 0x0007, "0007"}, "neutral-de"},
+        {0x0001, {0x0001, 0, 0x0001, "0001"}, "invalid-0001 (neutral ar)"},
+        {0x0C09, {0x0C09, 0, 0x0C09, "0C09"}, "lang-neutral-0c00-sublang"},
+    };
+    for (const auto& r : rows) {
+        fresh();
+        expect(r.id, r.row, r.label);
+    }
+}
+
+// "invalid-*", "user-default-0400" ... "custom-ui-1400", "invariant-007f".
+TEST_F(ThreadUiLanguageTest, RefusedIdentifiersLeaveTheThreadAlone) {
+    const struct { u32 id; u32 err; } rows[] = {
+        {0x1234, error_codes::ERROR_FILE_NOT_FOUND},
+        {0xFFFF, error_codes::ERROR_FILE_NOT_FOUND},
+        {0x0400, error_codes::ERROR_NOT_SUPPORTED},
+        {0x0800, error_codes::ERROR_NOT_SUPPORTED},
+        {0x0C00, error_codes::ERROR_NOT_SUPPORTED},
+        {0x1000, error_codes::ERROR_NOT_SUPPORTED},
+        {0x1400, error_codes::ERROR_NOT_SUPPORTED},
+        {0x007F, error_codes::ERROR_NOT_SUPPORTED},
+    };
+    for (const auto& r : rows) {
+        fresh();
+        expect(r.id, {0x0409, r.err, 0x0409, "<empty>"}, "refused");
+    }
+    // "invalid-after-de": the earlier language stays and is returned.
+    fresh();
+    (void)call("SetThreadUILanguage", 0x0407);
+    expect(0x1234, {0x0407, error_codes::ERROR_FILE_NOT_FOUND, 0x0407, "0407"},
+           "invalid-after-de");
+}
+
+// "zero-after-*", "*-after-zero", "zero-twice", "cp437 zero-after-*".
+TEST_F(ThreadUiLanguageTest, ZeroKeepsTheListBehindTheConsoleFilter) {
+    struct Seq { u32 first; u32 id; Row row; const char* label; };
+    const Seq rows[] = {
+        {0x0407, 0, {0x0407, 0, 0x0407, "0407"}, "zero-after-de"},
+        {0x0411, 0, {0x0409, 0, 0x0409, "0409"}, "zero-after-ja"},
+        {0x0419, 0, {0x0409, 0, 0x0409, "0409"}, "zero-after-0419"},
+        {0x0401, 0, {0x0409, 0, 0x0409, "0409"}, "zero-after-0401"},
+        {0x0408, 0, {0x0409, 0, 0x0409, "0409"}, "zero-after-0408"},
+        {0x040D, 0, {0x0409, 0, 0x0409, "0409"}, "zero-after-040d"},
+        {0x041F, 0, {0x041F, 0, 0x041F, "041F"}, "zero-after-041f"},
+        {0x0804, 0, {0x0409, 0, 0x0409, "0409"}, "zero-after-0804"},
+        {0x041E, 0, {0x0409, 0, 0x0409, "0409"}, "zero-after-041e"},
+        {0x0415, 0, {0x0415, 0, 0x0415, "0415"}, "zero-after-0415"},
+        {0x042A, 0, {0x0409, 0, 0x0409, "0409"}, "zero-after-042a"},
+        {0x0405, 0, {0x0405, 0, 0x0405, "0405"}, "zero-after-0405"},
+        {0x042C, 0, {0x042C, 0, 0x042C, "042C"}, "zero-after-042c"},
+        {0x081A, 0, {0x081A, 0, 0x081A, "081A"}, "zero-after-081a"},
+        {0x0C1A, 0, {0x0409, 0, 0x0409, "0409"}, "zero-after-0c1a"},
+        {0x0437, 0, {0x0409, 0, 0x0409, "0409"}, "zero-after-0437"},
+        {0x0009, 0, {0x0009, 0, 0x0009, "0009"}, "zero-after-0009"},
+        {0x0019, 0, {0x0409, 0, 0x0409, "0409"}, "zero-after-0019"},
+        {0, 0x0407, {0x0407, 0, 0x0407, "0407"}, "de-after-zero"},
+        {0, 0x0411, {0x0411, 0, 0x0409, "0409"}, "ja-after-zero"},
+        {0, 0x0419, {0x0419, 0, 0x0409, "0409"}, "ru-after-zero"},
+        {0, 0x1234, {0x0409, error_codes::ERROR_FILE_NOT_FOUND, 0x0409, "<empty>"},
+         "invalid-after-zero"},
+        {0, 0, {0x0409, 0, 0x0409, "<empty>"}, "zero-twice"},
+        {0x0407, 0x0409, {0x0409, 0, 0x0409, "0409"}, "en-after-de"},
+    };
+    for (const auto& r : rows) {
+        fresh();
+        (void)call("SetThreadUILanguage", r.first);
+        expect(r.id, r.row, r.label);
+    }
+    // "zero-after-list-de": a list set by SetThreadPreferredUILanguages.
+    fresh();
+    const char16_t de[] = u"0407\0";
+    for (u32 i = 0; i < 6; ++i) (void)memory_.write_u16(kList + i * 2, de[i]);
+    ASSERT_EQ(call("SetThreadPreferredUILanguages", 0x4, kList, 0), 1u);
+    expect(0, {0x0407, 0, 0x0407, "0407"}, "zero-after-list-de");
+}
+
+// "filter-only": the documented twin of LangId 0 leaves the last error alone.
+TEST_F(ThreadUiLanguageTest, ConsoleFilterCallIsTheZeroCase) {
+    fresh();
+    set_last_error(0xDEAD);
+    EXPECT_EQ(call("SetThreadPreferredUILanguages", 0x100 /*MUI_CONSOLE_FILTER*/), 1u);
+    EXPECT_EQ(get_last_error(), 0xDEADu);
+    EXPECT_EQ(call("GetThreadUILanguage"), 0x0409u);
+    EXPECT_EQ(thread_list(), "<empty>");
+}

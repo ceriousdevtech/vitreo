@@ -11,7 +11,7 @@
 
 #include "winapi/graphics/d3d11/d3d11.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d10 {
 namespace {
 
 // Not every including file calls every function below; [[maybe_unused]]
@@ -65,4 +65,4 @@ constexpr u32 kD3D10BindMask = 0x7Fu;
 }
 
 } // namespace
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d10

@@ -4,7 +4,7 @@
 //
 // Integration checklist (modifications to existing files):
 //
-// 1. opcodes.hpp — add to Opcode enum (before _COUNT):
+// 1. opcodes.hpp -- add to Opcode enum (before _COUNT):
 //      // SSE Conversion Instructions
 //      CVTSI2SS_XMM_RM32, CVTSI2SS_XMM_RM64,
 //      CVTSI2SD_XMM_RM32, CVTSI2SD_XMM_RM64,
@@ -18,15 +18,15 @@
 //      CVTPS2PD_XMM_XMMM64, CVTPD2PS_XMM_XMMM128,
 //      CVTTPD2DQ_XMM_XMMM128, CVTTPS2DQ_XMM_XMMM128,
 //
-// 2. decode_ops.hpp — add declaration:
+// 2. decode_ops.hpp -- add declaration:
 //      [[nodiscard]] DecodeError decode_sse_conv(DecodeContext& ctx) noexcept;
 //
-// 3. two_byte.cpp — add cases in decode_two_byte switch (before default):
+// 3. two_byte.cpp -- add cases in decode_two_byte switch (before default):
 //      case 0x2A: case 0x2C: case 0x2D:
 //      case 0x5A: case 0x5B: case 0xE6:
 //          return decode_sse_conv(ctx);
 //
-// 4. src/CMakeLists.txt — add to vitreo_cpu_decode sources:
+// 4. src/CMakeLists.txt -- add to vitreo_cpu_decode sources:
 //      cpu/decode/opcodes/sse_conv.cpp
 
 #include "decode_ops.hpp"
@@ -139,7 +139,7 @@ DecodeError decode_sse_conv(DecodeContext& ctx) noexcept {
             out.opcode = is_64 ? Opcode::CVTSI2SD_XMM_RM64
                                : Opcode::CVTSI2SD_XMM_RM32;
         } else {
-            // NP: CVTPI2PS xmm, mm/m64 — 66: CVTPI2PD xmm, mm/m64.
+            // NP: CVTPI2PS xmm, mm/m64 -- 66: CVTPI2PD xmm, mm/m64.
             set_rm_mm_or_mem64();
             out.opcode = has_66 ? Opcode::CVTPI2PD_XMM_MMM64
                                 : Opcode::CVTPI2PS_XMM_MMM64;
@@ -164,7 +164,7 @@ DecodeError decode_sse_conv(DecodeContext& ctx) noexcept {
             out.opcode = is_64 ? Opcode::CVTSD2SI_R64_XMMM64
                                : Opcode::CVTSD2SI_R32_XMMM64;
         } else {
-            // NP: CVTPS2PI mm, xmm/m64 — 66: CVTPD2PI mm, xmm/m128.
+            // NP: CVTPS2PI mm, xmm/m64 -- 66: CVTPD2PI mm, xmm/m128.
             if (has_66) {
                 set_rm_xmm_or_mem128();
                 out.opcode = Opcode::CVTPD2PI_MM_XMMM128;
@@ -196,7 +196,7 @@ DecodeError decode_sse_conv(DecodeContext& ctx) noexcept {
             out.opcode = is_64 ? Opcode::CVTTSD2SI_R64_XMMM64
                                : Opcode::CVTTSD2SI_R32_XMMM64;
         } else {
-            // NP: CVTTPS2PI mm, xmm/m64 — 66: CVTTPD2PI mm, xmm/m128.
+            // NP: CVTTPS2PI mm, xmm/m64 -- 66: CVTTPD2PI mm, xmm/m128.
             if (has_66) {
                 set_rm_xmm_or_mem128();
                 out.opcode = Opcode::CVTTPD2PI_MM_XMMM128;
@@ -228,7 +228,7 @@ DecodeError decode_sse_conv(DecodeContext& ctx) noexcept {
             set_rm_xmm_or_mem128();
             out.opcode = Opcode::CVTPD2PS_XMM_XMMM128;
         } else {
-            // NP: CVTPS2PD — reads 64 bits (2×f32)
+            // NP: CVTPS2PD -- reads 64 bits (2×f32)
             set_rm_xmm_or_mem64();
             out.opcode = Opcode::CVTPS2PD_XMM_XMMM64;
         }

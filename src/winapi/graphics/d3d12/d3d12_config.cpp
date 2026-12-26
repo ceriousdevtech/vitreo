@@ -20,7 +20,7 @@
 
 #include <cstring>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 namespace {
 
@@ -95,29 +95,29 @@ u32 Frontend::device_configuration_flags(const DredConfig& dred) {
 // D3D12GetInterface / ID3D12DeviceFactory::GetConfigurationInterface
 // =============================================================================
 
-u32 Frontend::get_configuration_interface(const GuidBytes& clsid,
+u32 Frontend::get_configuration_interface(const Guid& clsid,
                                           GuestAddr iid_address, GuestAddr out,
                                           DeviceFactory* factory) {
     // Measured (a01 misc, a01c factory): a refused pair leaves the output
     // untouched; each successful call makes a new object ("second
     // GetInterface: same object: 0") holding one reference.
-    if (guid_equal(clsid, CLSID_D3D12DEBUG)) {
+    if (clsid == CLSID_D3D12DEBUG) {
         // The debug layer (Graphics Tools) is not installed: as
         // D3D12GetDebugInterface answers, whatever the IID.
         return DXGI_ERROR_SDK_COMPONENT_MISSING;
     }
     if (out == 0) return E_POINTER;
     std::unique_ptr<Object> object;
-    if (guid_equal(clsid, CLSID_D3D12DEVICEREMOVEDEXTENDEDDATA)) {
+    if (clsid == CLSID_D3D12DEVICEREMOVEDEXTENDEDDATA) {
         auto settings = std::make_unique<DredSettings>();
         settings->factory = factory != nullptr ? factory->address : 0;
         if (factory != nullptr) add_ref(*factory);
         object = std::move(settings);
     } else if (factory == nullptr &&
-               guid_equal(clsid, CLSID_D3D12SDKCONFIGURATION)) {
+               clsid == CLSID_D3D12SDKCONFIGURATION) {
         object = std::make_unique<SdkConfiguration>();
     } else if (factory == nullptr &&
-               guid_equal(clsid, CLSID_D3D12DEVICEFACTORY)) {
+               clsid == CLSID_D3D12DEVICEFACTORY) {
         object = std::make_unique<DeviceFactory>();
     } else {
         // CLSID_D3D12Tools and CLSID_D3D12DSRDeviceFactory are refused on
@@ -217,7 +217,7 @@ void Frontend::device_factory_method(Marshaler& m, DeviceFactory& factory,
         m.set_return(factory.flags);
         return;
     case DeviceFactorySlot::GetConfigurationInterface: {
-        GuidBytes clsid{};
+        Guid clsid{};
         if (!read_guid(m.arg_ptr(1), clsid)) {
             m.set_return(E_INVALIDARG);
             return;

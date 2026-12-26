@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): BSWAP, CMOVcc,
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): BSWAP, CMOVcc,
 // PUSH imm, shifts, SETcc and ROL/ROR.
 
 #include "jit_parity_64_fixture.hpp"
@@ -57,7 +57,7 @@ TEST_F(JitParity64Test, Mov32ZeroExtendsBeforeShiftAndTableAdd) {
 }
 
 TEST_F(JitParity64Test, BswapR64) {
-    // BSWAP RAX — 48 0F C8
+    // BSWAP RAX -- 48 0F C8
     check_parity({0x48, 0x0F, 0xC8},
         [](CpuState& cpu) { cpu.gpr.set64(RAX, 0x0123456789ABCDEFull); },
         false);
@@ -80,7 +80,7 @@ TEST_F(JitParity64Test, LzcntR64ZeroReturns64) {
 }
 
 TEST_F(JitParity64Test, BswapR8) {
-    // BSWAP R8 — 49 0F C8 (REX.B sets parent reg = R8)
+    // BSWAP R8 -- 49 0F C8 (REX.B sets parent reg = R8)
     check_parity({0x49, 0x0F, 0xC8},
         [](CpuState& cpu) { cpu.gpr.set64(R8, 0xFEEDFACECAFEBEEFull); },
         false);
@@ -216,14 +216,14 @@ TEST_F(JitParity64Test, CmovlR64) {
 }
 
 TEST_F(JitParity64Test, PushRm64Reg) {
-    // PUSH RAX via FF /6 (FF F0) — uses RM64 path
+    // PUSH RAX via FF /6 (FF F0) -- uses RM64 path
     check_parity({0xFF, 0xF0, 0x58},  // PUSH RAX (RM64); POP RAX
         [](CpuState& cpu) { cpu.gpr.set64(RAX, 0xAABBCCDDEEFF0011ull); },
         false);
 }
 
 TEST_F(JitParity64Test, PopRm64Reg) {
-    // PUSH RBX; POP RCX via 8F /0 (8F C1) — uses RM64 path
+    // PUSH RBX; POP RCX via 8F /0 (8F C1) -- uses RM64 path
     check_parity({0x53, 0x8F, 0xC1},
         [](CpuState& cpu) {
             cpu.gpr.set64(RBX, 0xFEDCBA9876543210ull);
@@ -237,12 +237,12 @@ TEST_F(JitParity64Test, PopRm64Reg) {
 // ============================================================================
 
 TEST_F(JitParity64Test, PushImm8) {
-    // PUSH 5 (6A 05); POP RAX — sign-extended i8 to 64 bits
+    // PUSH 5 (6A 05); POP RAX -- sign-extended i8 to 64 bits
     check_parity({0x6A, 0x05, 0x58}, {}, false);
 }
 
 TEST_F(JitParity64Test, PushImm8Negative) {
-    // PUSH -1 (6A FF); POP RAX — 0xFFFFFFFFFFFFFFFF
+    // PUSH -1 (6A FF); POP RAX -- 0xFFFFFFFFFFFFFFFF
     check_parity({0x6A, 0xFF, 0x58}, {}, false);
 }
 
@@ -252,38 +252,38 @@ TEST_F(JitParity64Test, PushImm32) {
 }
 
 TEST_F(JitParity64Test, PushImm32Negative) {
-    // PUSH -0x1000 (68 00 F0 FF FF); POP RAX — sign-extended to 0xFFFFFFFFFFFFF000
+    // PUSH -0x1000 (68 00 F0 FF FF); POP RAX -- sign-extended to 0xFFFFFFFFFFFFF000
     check_parity({0x68, 0x00, 0xF0, 0xFF, 0xFF, 0x58}, {}, false);
 }
 
 // ============================================================================
-// 64-bit shifts — by-1 form
+// 64-bit shifts -- by-1 form
 // ============================================================================
 
 TEST_F(JitParity64Test, ShlR64By1) {
-    // SHL RAX, 1 — 48 D1 E0
+    // SHL RAX, 1 -- 48 D1 E0
     check_parity({0x48, 0xD1, 0xE0},
         [](CpuState& cpu) { cpu.gpr.set64(RAX, 0x0000000100000000ull); });
 }
 
 TEST_F(JitParity64Test, ShrR64By1) {
-    // SHR RAX, 1 — 48 D1 E8 (logical; zero fills sign bit)
+    // SHR RAX, 1 -- 48 D1 E8 (logical; zero fills sign bit)
     check_parity({0x48, 0xD1, 0xE8},
         [](CpuState& cpu) { cpu.gpr.set64(RAX, 0x8000000000000001ull); });
 }
 
 TEST_F(JitParity64Test, SarR64By1) {
-    // SAR RAX, 1 — 48 D1 F8 (arithmetic; sign bit preserved)
+    // SAR RAX, 1 -- 48 D1 F8 (arithmetic; sign bit preserved)
     check_parity({0x48, 0xD1, 0xF8},
         [](CpuState& cpu) { cpu.gpr.set64(RAX, static_cast<u64>(-8)); });
 }
 
 // ============================================================================
-// 64-bit shifts — CL form
+// 64-bit shifts -- CL form
 // ============================================================================
 
 TEST_F(JitParity64Test, ShlR64ByCL) {
-    // SHL RAX, CL — 48 D3 E0; CL=32
+    // SHL RAX, CL -- 48 D3 E0; CL=32
     check_parity({0x48, 0xD3, 0xE0},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 1);
@@ -292,7 +292,7 @@ TEST_F(JitParity64Test, ShlR64ByCL) {
 }
 
 TEST_F(JitParity64Test, ShlR64ByCLZero) {
-    // SHL RAX, CL with CL=0 — flags must NOT change
+    // SHL RAX, CL with CL=0 -- flags must not change
     check_parity({0x48, 0xD3, 0xE0},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x12345678ABCDEFull);
@@ -301,7 +301,7 @@ TEST_F(JitParity64Test, ShlR64ByCLZero) {
 }
 
 TEST_F(JitParity64Test, ShrR64ByCL) {
-    // SHR RAX, CL — 48 D3 E8; CL=16
+    // SHR RAX, CL -- 48 D3 E8; CL=16
     check_parity({0x48, 0xD3, 0xE8},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x100000000ull);
@@ -310,7 +310,7 @@ TEST_F(JitParity64Test, ShrR64ByCL) {
 }
 
 TEST_F(JitParity64Test, SarR64ByCL) {
-    // SAR RAX, CL — 48 D3 F8; CL=4 with negative value
+    // SAR RAX, CL -- 48 D3 F8; CL=4 with negative value
     check_parity({0x48, 0xD3, 0xF8},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, static_cast<u64>(-16384));
@@ -323,7 +323,7 @@ TEST_F(JitParity64Test, SarR64ByCL) {
 // ============================================================================
 
 TEST_F(JitParity64Test, ImulR64R64Imm8) {
-    // IMUL RAX, RBX, 7 — 48 6B C3 07
+    // IMUL RAX, RBX, 7 -- 48 6B C3 07
     check_parity({0x48, 0x6B, 0xC3, 0x07},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0);
@@ -332,7 +332,7 @@ TEST_F(JitParity64Test, ImulR64R64Imm8) {
 }
 
 TEST_F(JitParity64Test, ImulR64R64Imm32) {
-    // IMUL RAX, RBX, 0x100 — 48 69 C3 00 01 00 00
+    // IMUL RAX, RBX, 0x100 -- 48 69 C3 00 01 00 00
     check_parity({0x48, 0x69, 0xC3, 0x00, 0x01, 0x00, 0x00},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0);
@@ -341,7 +341,7 @@ TEST_F(JitParity64Test, ImulR64R64Imm32) {
 }
 
 TEST_F(JitParity64Test, ImulR64Overflow) {
-    // IMUL RAX, RBX, 2 — result overflows signed 64-bit; CF=OF=1
+    // IMUL RAX, RBX, 2 -- result overflows signed 64-bit; CF=OF=1
     // 48 6B C3 02
     check_parity({0x48, 0x6B, 0xC3, 0x02},
         [](CpuState& cpu) {
@@ -355,13 +355,13 @@ TEST_F(JitParity64Test, ImulR64Overflow) {
 // ============================================================================
 
 TEST_F(JitParity64Test, TestRm64Imm32NonZero) {
-    // TEST RAX, 0xFF — 48 F7 C0 FF 00 00 00; RAX has bit 0-7 set
+    // TEST RAX, 0xFF -- 48 F7 C0 FF 00 00 00; RAX has bit 0-7 set
     check_parity({0x48, 0xF7, 0xC0, 0xFF, 0x00, 0x00, 0x00},
         [](CpuState& cpu) { cpu.gpr.set64(RAX, 0xFFull); });
 }
 
 TEST_F(JitParity64Test, TestRm64Imm32Zero) {
-    // TEST RAX, 0x1 — result is 0 since RAX has no low bits set
+    // TEST RAX, 0x1 -- result is 0 since RAX has no low bits set
     check_parity({0x48, 0xF7, 0xC0, 0x01, 0x00, 0x00, 0x00},
         [](CpuState& cpu) { cpu.gpr.set64(RAX, 0x100000000ull); });
 }
@@ -407,19 +407,19 @@ TEST_F(JitParity64Test, SetnzCl) {
 // ============================================================================
 
 TEST_F(JitParity64Test, RolR64By1) {
-    // ROL RAX, 1 — 48 D1 C0; MSB=1 → CF=1, OF = MSB(result) XOR CF
+    // ROL RAX, 1 -- 48 D1 C0; MSB=1 → CF=1, OF = MSB(result) XOR CF
     check_parity({0x48, 0xD1, 0xC0},
         [](CpuState& cpu) { cpu.gpr.set64(RAX, 0x8000000000000001ull); });
 }
 
 TEST_F(JitParity64Test, RolR64Imm8) {
-    // ROL RAX, 4 — 48 C1 C0 04
+    // ROL RAX, 4 -- 48 C1 C0 04
     check_parity({0x48, 0xC1, 0xC0, 0x04},
         [](CpuState& cpu) { cpu.gpr.set64(RAX, 0xF000000000000001ull); });
 }
 
 TEST_F(JitParity64Test, RolR64ByCL) {
-    // ROL RAX, CL — 48 D3 C0; CL=20
+    // ROL RAX, CL -- 48 D3 C0; CL=20
     check_parity({0x48, 0xD3, 0xC0},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xDEADBEEF12345678ull);
@@ -428,7 +428,7 @@ TEST_F(JitParity64Test, RolR64ByCL) {
 }
 
 TEST_F(JitParity64Test, RolR64ByCLZero) {
-    // ROL RAX, CL with CL=0 — flags must NOT change
+    // ROL RAX, CL with CL=0 -- flags must not change
     check_parity({0x48, 0xD3, 0xC0},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x1234567812345678ull);
@@ -437,19 +437,19 @@ TEST_F(JitParity64Test, RolR64ByCLZero) {
 }
 
 TEST_F(JitParity64Test, RorR64By1) {
-    // ROR RAX, 1 — 48 D1 C8; LSB=1 → bit 63 of result = 1
+    // ROR RAX, 1 -- 48 D1 C8; LSB=1 → bit 63 of result = 1
     check_parity({0x48, 0xD1, 0xC8},
         [](CpuState& cpu) { cpu.gpr.set64(RAX, 0x0000000000000001ull); });
 }
 
 TEST_F(JitParity64Test, RorR64Imm8) {
-    // ROR RAX, 8 — 48 C1 C8 08
+    // ROR RAX, 8 -- 48 C1 C8 08
     check_parity({0x48, 0xC1, 0xC8, 0x08},
         [](CpuState& cpu) { cpu.gpr.set64(RAX, 0x00000000000000FFull); });
 }
 
 TEST_F(JitParity64Test, RorR64ByCL) {
-    // ROR RAX, CL — 48 D3 C8; CL=12
+    // ROR RAX, CL -- 48 D3 C8; CL=12
     check_parity({0x48, 0xD3, 0xC8},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x123456789ABCDEF0ull);
@@ -458,7 +458,7 @@ TEST_F(JitParity64Test, RorR64ByCL) {
 }
 
 TEST_F(JitParity64Test, RorR64ByCLZero) {
-    // ROR RAX, CL with CL=0 — flags must NOT change
+    // ROR RAX, CL with CL=0 -- flags must not change
     check_parity({0x48, 0xD3, 0xC8},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xCAFEBABECAFEBABEull);

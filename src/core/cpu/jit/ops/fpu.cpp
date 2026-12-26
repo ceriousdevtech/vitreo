@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — x87 FPU ops
+// Vitreo JIT -- x87 FPU ops
 //
 // Every Opcode in the FNCLEX..FDIVR_M64 range (plus EMMS, FFREE_STI,
 // FBLD_M80, FBSTP_M80) compiles into compile_fpu. Hot paths lower natively;
@@ -22,44 +22,17 @@
 
 namespace vitreo::cpu::jit {
 
-namespace {
-
-const bool kNativeFpuArith =
-    std::getenv("VITREO_JIT_DISABLE_NATIVE_FPU_ARITH") == nullptr;
-
-// DIAGNOSTIC (VITREO_JIT_FPU_FORCE_HELPER=<id[,id...]>): route ONLY these
-// opcodes to jit_fpu_op, leaving every other x87 instruction on the native
-// ARM64 lowering. The global disable flag changes thousands of instructions at
-// once, so it cannot say WHICH one diverges; this bisects a single opcode
-// against a known-good baseline. Numeric Opcode enum ids (opcode_name() has no
-// case for the x87 memory forms, so names cannot be matched).
-const std::vector<u32> kForceHelperIds = [] {
-    std::vector<u32> ids;
-    const char* v = std::getenv("VITREO_JIT_FPU_FORCE_HELPER");
-    if (v == nullptr) return ids;
-    const char* p = v;
-    while (*p != '\0') {
-        char* end = nullptr;
-        const unsigned long id = std::strtoul(p, &end, 0);
-        if (end == p) break;
-        ids.push_back(static_cast<u32>(id));
-        p = (*end == ',') ? end + 1 : end;
+void JitCompiler::emit_x87_d0_valid_set(u32 valid) {
+    emit(arm64::movz_w(x87_d0_valid_reg(), static_cast<u16>(valid)));
+    if (m_block_is_64bit) {
+        emit(arm64::str_w_uoff(16, REG_JIT_CTX, JIT_CTX_OFF_X87_D0_VALID >> 2));
     }
-    return ids;
-}();
+}
 
-} // namespace
-
-// External linkage: the families split out of compile_fpu_native read
-// these too (fpu_internal.hpp). They are still defined once, here.
-const bool kDisableX87D0Forward =
-    std::getenv("VITREO_JIT_DISABLE_X87_D0_FORWARD") != nullptr;
-
-[[nodiscard]] bool native_arith_allowed(Opcode op) noexcept {
-    if (!kNativeFpuArith) return false;
-    if (kForceHelperIds.empty()) return true;
-    return std::find(kForceHelperIds.begin(), kForceHelperIds.end(),
-                     static_cast<u32>(op)) == kForceHelperIds.end();
+void JitCompiler::emit_x87_d0_valid_load() {
+    if (m_block_is_64bit) {
+        emit(arm64::ldr_w_uoff(16, REG_JIT_CTX, JIT_CTX_OFF_X87_D0_VALID >> 2));
+    }
 }
 
 namespace {
@@ -363,9 +336,7 @@ bool JitCompiler::compile_fpu(const DecodedInstruction& instr,
     const bool publish_d0 = (instr.opcode == Opcode::FADD_M64 ||
                              instr.opcode == Opcode::FMUL_M64 ||
                              publish_reg_d0) &&
-                            m_next_opcode == Opcode::FSTP_M64 &&
-                            !kDisableX87D0Forward &&
-                            native_arith_allowed(instr.opcode);
+                            m_next_opcode == Opcode::FSTP_M64;
     m_x87_d0_forward_out = publish_d0;
 
     // Precision control guard.
@@ -373,15 +344,15 @@ bool JitCompiler::compile_fpu(const DecodedInstruction& instr,
     // The native arithmetic paths compute in binary64. That naturally matches
     // PC = 53 (double) and is what the extended case is approximated with, but
     // PC = 24 (single) requires the significand to be narrowed to 23 fraction
-    // bits — which FpuState::round_result_to_precision does in the interpreter
+    // bits -- which FpuState::round_result_to_precision does in the interpreter
     // and the native paths do not. Guests that select PC = 24 therefore got
     // interpreter-correct results and JIT-wrong ones, differing in the low
     // bits. (The earlier fp_oracle capture recorded 206 diffs here, every one
     // at PC = 24.)
     //
     // Rather than teach ten native fast paths to narrow, this routes the whole
-    // instruction to the generic FPU helper — which runs the interpreter's
-    // code, PC handling included — when the control word selects single
+    // instruction to the generic FPU helper -- which runs the interpreter's
+    // code, PC handling included -- when the control word selects single
     // precision. PC = 24 is rare, so the common path pays one load, a mask and
     // a not-taken branch.
     // The guard also covers STACK FAULTS. Intel SDM Vol. 1 8.5.1.1: sourcing a
@@ -397,10 +368,10 @@ bool JitCompiler::compile_fpu(const DecodedInstruction& instr,
     // check has to be per-source, which means going through TOP.
     const bool guard_pc = pc_affects_result(instr.opcode);
     const bool guard_stack = sources_stack_register(instr.opcode);
-    // EVERY instruction that pushes, not just the constant loads.
+    // Every instruction that pushes, not just the constant loads.
     //
     // This guard used to name only FLD1/FLDZ/FLDPI/FLDL2T/FLDL2E/FLDLG2/FLDLN2
-    // — its own comment said "a constant push". But FLD m32/m64/m80, FILD
+    // -- its own comment said "a constant push". But FLD m32/m64/m80, FILD
     // m16/m32/m64, FLD ST(i) and FBLD push as well, and unguarded they wrote
     // the destination natively whatever its tag said. On a full slot that is a
     // stack overflow: the SDM requires SF and C1 in the status word (and, with
@@ -584,7 +555,7 @@ bool JitCompiler::compile_fpu(const DecodedInstruction& instr,
     // W6 is caller-saved under AAPCS64. Invalidate the adjacent D0 mirror
     // after the helper returns; clearing it before BLR lets the callee's
     // register allocation manufacture a false-valid forwarding edge.
-    if (publish_d0) emit(arm64::movz_w(kX87D0Valid, 0));
+    if (publish_d0) emit_x87_d0_valid_set(0);
     if (helper_hold) emit_nzcv_fill();
     if (kind == kFpuKindMem) emit_exit_if_pending_raise();
     const usize to_end = m_code_buf.size();
@@ -645,9 +616,7 @@ bool JitCompiler::compile_fpu_native(const DecodedInstruction& instr,
     // Cold-compile storms hit this per x87 insn. Do not call getenv here.
     // Intel SDM Vol. 2 FLD/FADD/FMUL m32: convert real32 through 80-bit
     // extended precision. Finite normals use the native ARM64 path; Inf,
-    // NaN, and subnormals stay on jit_fpu_op. Opt out with
-    // VITREO_JIT_DISABLE_NATIVE_FPU_ARITH if a guest needs the helper for
-    // every op.
+    // NaN, and subnormals stay on jit_fpu_op.
     //
     // The native lowerings, one family per ops/fpu_*.cpp (ADR-0006; the
     // blocks are the old single function's, verbatim). A family returns
@@ -740,9 +709,7 @@ bool JitCompiler::compile_fpu_native(const DecodedInstruction& instr,
             // This was a 32-bit MOV, which zero-extends: the fpu_op argument
             // was widened to u64 precisely so a >4 GB x87 access would work,
             // but this call site kept truncating it. Reaches FILD_M64,
-            // FBLD_M80 and FBSTP_M80 always (they have no native path), and
-            // every _M64 arithmetic form under
-            // VITREO_JIT_DISABLE_NATIVE_FPU_ARITH.
+            // FBLD_M80 and FBSTP_M80 always (they have no native path).
             emit(arm64::mov_x(3, REG_SCRATCH2));
         }
     } else if (is_immediate_operand(op0.type)) {

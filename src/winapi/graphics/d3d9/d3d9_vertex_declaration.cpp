@@ -10,7 +10,7 @@
 
 #include <cstdio>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 bool D3D9Manager::parse_vertex_declaration(GuestAddr elements_addr,
                                            VertexDeclarationState& out,
@@ -23,7 +23,7 @@ bool D3D9Manager::parse_vertex_declaration(GuestAddr elements_addr,
         return false;
     }
 
-    // D3DDECLTYPE values — Microsoft Learn / D3D9Types.h.
+    // D3DDECLTYPE values -- Microsoft Learn / D3D9Types.h.
     constexpr u8 D3DDECLTYPE_FLOAT1 = 0;
     constexpr u8 D3DDECLTYPE_FLOAT2 = 1;
     constexpr u8 D3DDECLTYPE_FLOAT3 = 2;
@@ -38,7 +38,7 @@ bool D3D9Manager::parse_vertex_declaration(GuestAddr elements_addr,
     constexpr u8 D3DDECLTYPE_USHORT2N = 11;
     constexpr u8 D3DDECLTYPE_USHORT4N = 12;
     // D3DDECLTYPE_UDEC3 (13) has no Metal float-compatible unnormalized
-    // 10:10:10 vertex format — refuse honestly in the default case.
+    // 10:10:10 vertex format -- refuse in the default case.
     constexpr u8 D3DDECLTYPE_DEC3N = 14;
     constexpr u8 D3DDECLTYPE_FLOAT16_2 = 15;
     constexpr u8 D3DDECLTYPE_FLOAT16_4 = 16;
@@ -86,83 +86,83 @@ bool D3D9Manager::parse_vertex_declaration(GuestAddr elements_addr,
             return false;
         }
 
-        graphics::BackendVertexFormat format =
-            graphics::BackendVertexFormat::Float4;
+        ::vitreo::graphics::BackendVertexFormat format =
+            ::vitreo::graphics::BackendVertexFormat::Float4;
         u32 type_bytes = 0;
         bool emit_attribute = true;
         switch (raw.type) {
         case D3DDECLTYPE_FLOAT1:
-            format = graphics::BackendVertexFormat::Float1;
+            format = ::vitreo::graphics::BackendVertexFormat::Float1;
             type_bytes = 4;
             break;
         case D3DDECLTYPE_FLOAT2:
-            format = graphics::BackendVertexFormat::Float2;
+            format = ::vitreo::graphics::BackendVertexFormat::Float2;
             type_bytes = 8;
             break;
         case D3DDECLTYPE_FLOAT3:
-            format = graphics::BackendVertexFormat::Float3;
+            format = ::vitreo::graphics::BackendVertexFormat::Float3;
             type_bytes = 12;
             break;
         case D3DDECLTYPE_FLOAT4:
-            format = graphics::BackendVertexFormat::Float4;
+            format = ::vitreo::graphics::BackendVertexFormat::Float4;
             type_bytes = 16;
             break;
         case D3DDECLTYPE_D3DCOLOR:
-            format = graphics::BackendVertexFormat::UByte4NormalizedBGRA;
+            format = ::vitreo::graphics::BackendVertexFormat::UByte4NormalizedBGRA;
             type_bytes = 4;
             break;
         case D3DDECLTYPE_UBYTE4N:
             // D3DCOLOR is the exceptional packed BGRA input. UBYTE4N keeps
             // the byte order supplied by the stream and merely normalizes
             // each component by 255.
-            format = graphics::BackendVertexFormat::UByte4Normalized;
+            format = ::vitreo::graphics::BackendVertexFormat::UByte4Normalized;
             type_bytes = 4;
             break;
         case D3DDECLTYPE_UBYTE4:
-            format = graphics::BackendVertexFormat::UByte4;
+            format = ::vitreo::graphics::BackendVertexFormat::UByte4;
             type_bytes = 4;
             break;
         case D3DDECLTYPE_SHORT2:
-            format = graphics::BackendVertexFormat::Short2;
+            format = ::vitreo::graphics::BackendVertexFormat::Short2;
             type_bytes = 4;
             break;
         case D3DDECLTYPE_SHORT4:
-            format = graphics::BackendVertexFormat::Short4;
+            format = ::vitreo::graphics::BackendVertexFormat::Short4;
             type_bytes = 8;
             break;
         case D3DDECLTYPE_SHORT2N:
-            format = graphics::BackendVertexFormat::Short2Normalized;
+            format = ::vitreo::graphics::BackendVertexFormat::Short2Normalized;
             type_bytes = 4;
             break;
         case D3DDECLTYPE_SHORT4N:
-            format = graphics::BackendVertexFormat::Short4Normalized;
+            format = ::vitreo::graphics::BackendVertexFormat::Short4Normalized;
             type_bytes = 8;
             break;
         case D3DDECLTYPE_USHORT2N:
-            format = graphics::BackendVertexFormat::UShort2Normalized;
+            format = ::vitreo::graphics::BackendVertexFormat::UShort2Normalized;
             type_bytes = 4;
             break;
         case D3DDECLTYPE_USHORT4N:
-            format = graphics::BackendVertexFormat::UShort4Normalized;
+            format = ::vitreo::graphics::BackendVertexFormat::UShort4Normalized;
             type_bytes = 8;
             break;
         case D3DDECLTYPE_DEC3N:
             // Learn: signed 10:10:10 normalized, expanded to
             // (v/511, v/511, v/511, 1). Metal Int1010102Normalized.
-            format = graphics::BackendVertexFormat::Dec3N;
+            format = ::vitreo::graphics::BackendVertexFormat::Dec3N;
             type_bytes = 4;
             break;
         case D3DDECLTYPE_FLOAT16_2:
-            format = graphics::BackendVertexFormat::Half2;
+            format = ::vitreo::graphics::BackendVertexFormat::Half2;
             type_bytes = 4;
             break;
         case D3DDECLTYPE_FLOAT16_4:
-            format = graphics::BackendVertexFormat::Half4;
+            format = ::vitreo::graphics::BackendVertexFormat::Half4;
             type_bytes = 8;
             break;
         case D3DDECLTYPE_UNUSED:
             // Learn: type unused (also the D3DDECL_END type). With DEFAULT
-            // method, treat as stream padding — size 0, no Metal attribute;
+            // method, treat as stream padding -- size 0, no Metal attribute;
             // offset can still extend the stream stride.
             emit_attribute = false;
             type_bytes = 0;
@@ -276,4 +276,4 @@ void D3D9Manager::dispatch_vertex_declaration(Marshaler& m, usize slot,
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

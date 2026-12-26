@@ -21,7 +21,7 @@ struct Win32FullPath {
     /// Fully qualified path with '\' separators.
     std::string path;
     /// Byte offset of the final component in @c path, or npos when the path
-    /// ends in a separator (a directory / a root) or names a DOS device —
+    /// ends in a separator (a directory / a root) or names a DOS device --
     /// GetFullPathNameW then stores NULL in *lpFilePart.
     usize file_part = std::string::npos;
 };

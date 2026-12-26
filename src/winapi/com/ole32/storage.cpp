@@ -4,38 +4,40 @@
 ///
 /// The tree lives in memory for the lifetime of the open docfile and is
 /// serialised to a real CFBF image on commit (and on final release, which is
-/// what direct-mode callers rely on — they never call Commit). Every object
+/// what direct-mode callers rely on -- they never call Commit). Every object
 /// handed to the guest is a vtable of thunk addresses plus host-side state,
 /// the same shape as ole32's SHCreateMemStream stream.
 
 #include "storage.hpp"
+#include "com_core.hpp"
 
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
 #include <cstring>
 #include <limits>
+#include <vitreo/winapi/hresult.hpp>
+#include <vitreo/com_iids.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 namespace {
 
-constexpr u32 E_NOINTERFACE = 0x80004002u;
-constexpr u32 E_INVALIDARG  = 0x80070057u;
+using hresult::E_NOINTERFACE;
+using hresult::E_INVALIDARG;
 
 constexpr u32 STGTY_STORAGE = 1;
 constexpr u32 STGTY_STREAM  = 2;
 constexpr u32 STATFLAG_NONAME = 1;
 
 /// IID_IUnknown, IID_IStorage, IID_IStream, IID_ISequentialStream.
-constexpr std::array<u8, 16> IID_IUNKNOWN{
-    0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xC0,0,0,0,0,0,0,0x46};
+constexpr std::array<u8, 16> IID_IUNKNOWN = guid_to_le_bytes(kIID_IUnknown);
 constexpr std::array<u8, 16> IID_ISTORAGE{
     0x0B,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xC0,0,0,0,0,0,0,0x46};
-constexpr std::array<u8, 16> IID_ISTREAM{
-    0x0C,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0xC0,0,0,0,0,0,0,0x46};
-constexpr std::array<u8, 16> IID_ISEQUENTIALSTREAM{
-    0xC7,0x33,0xA3,0x0C,0x2A,0x1C,0x11,0xCE,0xAD,0xE5,0x00,0xAA,0x00,0x44,0x77,0x3D};
+constexpr std::array<u8, 16> IID_ISTREAM = guid_to_le_bytes(kIID_IStream);
+constexpr std::array<u8, 16> IID_ISEQUENTIALSTREAM =
+    guid_to_le_bytes(kIID_ISequentialStream);
 
 [[nodiscard]] bool iid_is(Marshaler& m, GuestAddr ptr,
                           const std::array<u8, 16>& expected) {
@@ -97,6 +99,7 @@ u32 StorageManager::storage_add_ref(Marshaler& m) {
 u32 StorageManager::storage_release(Marshaler& m) {
     const GuestAddr object = m.arg_ptr(0);
     std::shared_ptr<DocFile> doc_to_flush;
+    GuestAddr lockbytes_to_release = 0;
     u32 remaining = 0;
     {
         std::lock_guard lock(m_mutex);
@@ -105,15 +108,25 @@ u32 StorageManager::storage_release(Marshaler& m) {
         remaining = --it->second->ref_count;
         if (remaining == 0) {
             // Direct-mode callers never call Commit, so the final release of
-            // the root storage is the last chance to get the file on disk.
-            if (it->second->doc != nullptr && it->second->doc->dirty &&
-                it->second->node == it->second->doc->root) {
+            // the root storage is the last chance to get the file on disk. A
+            // transacted root's uncommitted changes are discarded instead
+            // (measured: ole_moniker_storage_date_probe after-transacted-release).
+            const bool root = it->second->doc != nullptr && it->second->node == it->second->doc->root;
+            if (root && it->second->doc->dirty && (it->second->mode & stgm::TRANSACTED) == 0) {
                 doc_to_flush = it->second->doc;
+            }
+            if (root) {
+                lockbytes_to_release = it->second->doc->lockbytes;
+                if (doc_to_flush == nullptr) it->second->doc->lockbytes = 0;
             }
             m_storages.erase(it);
         }
     }
-    if (doc_to_flush != nullptr) (void)flush(*doc_to_flush);
+    if (doc_to_flush != nullptr) {
+        (void)flush(m, *doc_to_flush);
+        doc_to_flush->lockbytes = 0;
+    }
+    if (lockbytes_to_release != 0 && m_com != nullptr) m_com->guest_iunknown_release(m, lockbytes_to_release);
     return remaining;
 }
 
@@ -282,7 +295,7 @@ u32 StorageManager::storage_commit(Marshaler& m) {
     auto state = find_storage(m.arg_ptr(0));
     if (state == nullptr) return stg_error::E_INVALIDPARAMETER;
     if (!mode_allows_write(state->mode)) return stg_error::E_ACCESSDENIED;
-    return flush(*state->doc) ? stg_error::S_OK : stg_error::E_WRITEFAULT;
+    return flush(m, *state->doc) ? stg_error::S_OK : stg_error::E_WRITEFAULT;
 }
 
 u32 StorageManager::storage_revert(Marshaler& m) {
@@ -573,7 +586,7 @@ u32 StorageManager::stream_set_size(Marshaler& m) {
 u32 StorageManager::stream_commit(Marshaler& m) {
     auto state = find_stream(m.arg_ptr(0));
     if (state == nullptr) return stg_error::E_INVALIDPOINTER;
-    return flush(*state->doc) ? stg_error::S_OK : stg_error::E_WRITEFAULT;
+    return flush(m, *state->doc) ? stg_error::S_OK : stg_error::E_WRITEFAULT;
 }
 
 u32 StorageManager::stream_revert(Marshaler& m) {
@@ -647,90 +660,209 @@ u32 StorageManager::stream_clone(Marshaler& m) {
 // Export table
 // =============================================================================
 
-DllExports create_storage_thunks(StorageManager& mgr) {
-    DllExports exports;
-    const auto add = [&exports](std::string_view name, u16 bytes,
-                                ApiHandler handler) {
-        exports.entries.push_back(
-            ExportEntry{std::string(name), 0, std::move(handler), bytes});
-    };
+namespace {
 
-    add("StgCreateDocfile", 0,
-        [&mgr](Marshaler& m) { m.set_return(mgr.stg_create_docfile(m)); });
-    add("StgOpenStorage", 24,
-        [&mgr](Marshaler& m) { m.set_return(mgr.stg_open_storage(m)); });
-    add("StgIsStorageFile", 4,
-        [&mgr](Marshaler& m) { m.set_return(mgr.stg_is_storage_file(m)); });
+void ole32_StgCreateDocfile(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.stg_create_docfile(m));
+}
+
+void ole32_StgOpenStorage(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.stg_open_storage(m));
+}
+void ole32_StgCreateDocfileOnILockBytes(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.stg_create_docfile_on_ilockbytes(m));
+}
+void ole32_StgOpenStorageOnILockBytes(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.stg_open_storage_on_ilockbytes(m));
+}
+
+void ole32_StgIsStorageFile(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.stg_is_storage_file(m));
+}
+
+void ole32_Vitreo_Storage_QueryInterface(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.storage_query_interface(m));
+}
+
+void ole32_Vitreo_Storage_AddRef(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.storage_add_ref(m));
+}
+
+void ole32_Vitreo_Storage_Release(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.storage_release(m));
+}
+
+void ole32_Vitreo_Storage_CreateStream(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.storage_create_stream(m));
+}
+
+void ole32_Vitreo_Storage_OpenStream(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.storage_open_stream(m));
+}
+
+void ole32_Vitreo_Storage_CreateStorage(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.storage_create_storage(m));
+}
+
+void ole32_Vitreo_Storage_OpenStorage(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.storage_open_storage(m));
+}
+
+void ole32_Vitreo_Storage_CopyTo(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.storage_copy_to(m));
+}
+
+void ole32_Vitreo_Storage_MoveElementTo(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.storage_move_element_to(m));
+}
+
+void ole32_Vitreo_Storage_Commit(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.storage_commit(m));
+}
+
+void ole32_Vitreo_Storage_Revert(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.storage_revert(m));
+}
+
+void ole32_Vitreo_Storage_EnumElements(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.storage_enum_elements(m));
+}
+
+void ole32_Vitreo_Storage_DestroyElement(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.storage_destroy_element(m));
+}
+
+void ole32_Vitreo_Storage_RenameElement(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.storage_rename_element(m));
+}
+
+void ole32_Vitreo_Storage_SetElementTimes(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.storage_set_element_times(m));
+}
+
+void ole32_Vitreo_Storage_SetClass(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.storage_set_class(m));
+}
+
+void ole32_Vitreo_Storage_SetStateBits(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.storage_set_state_bits(m));
+}
+
+void ole32_Vitreo_Storage_Stat(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.storage_stat(m));
+}
+
+void ole32_Vitreo_StgStream_QueryInterface(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.stream_query_interface(m));
+}
+
+void ole32_Vitreo_StgStream_AddRef(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.stream_add_ref(m));
+}
+
+void ole32_Vitreo_StgStream_Release(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.stream_release(m));
+}
+
+void ole32_Vitreo_StgStream_Read(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.stream_read(m));
+}
+
+void ole32_Vitreo_StgStream_Write(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.stream_write(m));
+}
+
+void ole32_Vitreo_StgStream_Seek(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.stream_seek(m));
+}
+
+void ole32_Vitreo_StgStream_SetSize(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.stream_set_size(m));
+}
+
+void ole32_Vitreo_StgStream_CopyTo(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.stream_copy_to(m));
+}
+
+void ole32_Vitreo_StgStream_Commit(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.stream_commit(m));
+}
+
+void ole32_Vitreo_StgStream_Revert(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.stream_revert(m));
+}
+
+void ole32_Vitreo_StgStream_LockRegion(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.stream_lock_region(m));
+}
+
+void ole32_Vitreo_StgStream_UnlockRegion(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.stream_unlock_region(m));
+}
+
+void ole32_Vitreo_StgStream_Stat(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.stream_stat(m));
+}
+
+void ole32_Vitreo_StgStream_Clone(Marshaler& m, StorageManager& mgr) {
+    m.set_return(mgr.stream_clone(m));
+}
+
+constexpr ExportRow<StorageManager> kStorageExports[] = {
+    // StgCreateDocfile(pwcsName, grfMode, reserved, ppstgOpen): 16 stdcall
+    // bytes (coml2api.h); 0 left an x86 caller's stack unbalanced.
+    row<StorageManager, ole32_StgCreateDocfile>("StgCreateDocfile", 0, 16),
+    row<StorageManager, ole32_StgOpenStorage>("StgOpenStorage", 0, 24),
+    row<StorageManager, ole32_StgIsStorageFile>("StgIsStorageFile", 0, 4),
+    // coml2api.h: StgCreateDocfileOnILockBytes(ILockBytes*, DWORD, DWORD,
+    // IStorage**) and StgOpenStorageOnILockBytes(ILockBytes*, IStorage*,
+    // DWORD, SNB, DWORD, IStorage**).
+    row<StorageManager, ole32_StgCreateDocfileOnILockBytes>("StgCreateDocfileOnILockBytes", 0, 16),
+    row<StorageManager, ole32_StgOpenStorageOnILockBytes>("StgOpenStorageOnILockBytes", 0, 24),
 
     // IStorage vtable slots.
-    add("Vitreo_Storage_QueryInterface", 12,
-        [&mgr](Marshaler& m) { m.set_return(mgr.storage_query_interface(m)); });
-    add("Vitreo_Storage_AddRef", 4,
-        [&mgr](Marshaler& m) { m.set_return(mgr.storage_add_ref(m)); });
-    add("Vitreo_Storage_Release", 4,
-        [&mgr](Marshaler& m) { m.set_return(mgr.storage_release(m)); });
-    add("Vitreo_Storage_CreateStream", 24,
-        [&mgr](Marshaler& m) { m.set_return(mgr.storage_create_stream(m)); });
-    add("Vitreo_Storage_OpenStream", 24,
-        [&mgr](Marshaler& m) { m.set_return(mgr.storage_open_stream(m)); });
-    add("Vitreo_Storage_CreateStorage", 24,
-        [&mgr](Marshaler& m) { m.set_return(mgr.storage_create_storage(m)); });
-    add("Vitreo_Storage_OpenStorage", 28,
-        [&mgr](Marshaler& m) { m.set_return(mgr.storage_open_storage(m)); });
-    add("Vitreo_Storage_CopyTo", 20,
-        [&mgr](Marshaler& m) { m.set_return(mgr.storage_copy_to(m)); });
-    add("Vitreo_Storage_MoveElementTo", 20,
-        [&mgr](Marshaler& m) { m.set_return(mgr.storage_move_element_to(m)); });
-    add("Vitreo_Storage_Commit", 8,
-        [&mgr](Marshaler& m) { m.set_return(mgr.storage_commit(m)); });
-    add("Vitreo_Storage_Revert", 4,
-        [&mgr](Marshaler& m) { m.set_return(mgr.storage_revert(m)); });
-    add("Vitreo_Storage_EnumElements", 20,
-        [&mgr](Marshaler& m) { m.set_return(mgr.storage_enum_elements(m)); });
-    add("Vitreo_Storage_DestroyElement", 8,
-        [&mgr](Marshaler& m) { m.set_return(mgr.storage_destroy_element(m)); });
-    add("Vitreo_Storage_RenameElement", 12,
-        [&mgr](Marshaler& m) { m.set_return(mgr.storage_rename_element(m)); });
-    add("Vitreo_Storage_SetElementTimes", 20,
-        [&mgr](Marshaler& m) { m.set_return(mgr.storage_set_element_times(m)); });
-    add("Vitreo_Storage_SetClass", 8,
-        [&mgr](Marshaler& m) { m.set_return(mgr.storage_set_class(m)); });
-    add("Vitreo_Storage_SetStateBits", 12,
-        [&mgr](Marshaler& m) { m.set_return(mgr.storage_set_state_bits(m)); });
-    add("Vitreo_Storage_Stat", 12,
-        [&mgr](Marshaler& m) { m.set_return(mgr.storage_stat(m)); });
+    row<StorageManager, ole32_Vitreo_Storage_QueryInterface>("Vitreo_Storage_QueryInterface", 0, 12),
+    row<StorageManager, ole32_Vitreo_Storage_AddRef>("Vitreo_Storage_AddRef", 0, 4),
+    row<StorageManager, ole32_Vitreo_Storage_Release>("Vitreo_Storage_Release", 0, 4),
+    row<StorageManager, ole32_Vitreo_Storage_CreateStream>("Vitreo_Storage_CreateStream", 0, 24),
+    row<StorageManager, ole32_Vitreo_Storage_OpenStream>("Vitreo_Storage_OpenStream", 0, 24),
+    row<StorageManager, ole32_Vitreo_Storage_CreateStorage>("Vitreo_Storage_CreateStorage", 0, 24),
+    row<StorageManager, ole32_Vitreo_Storage_OpenStorage>("Vitreo_Storage_OpenStorage", 0, 28),
+    row<StorageManager, ole32_Vitreo_Storage_CopyTo>("Vitreo_Storage_CopyTo", 0, 20),
+    row<StorageManager, ole32_Vitreo_Storage_MoveElementTo>("Vitreo_Storage_MoveElementTo", 0, 20),
+    row<StorageManager, ole32_Vitreo_Storage_Commit>("Vitreo_Storage_Commit", 0, 8),
+    row<StorageManager, ole32_Vitreo_Storage_Revert>("Vitreo_Storage_Revert", 0, 4),
+    row<StorageManager, ole32_Vitreo_Storage_EnumElements>("Vitreo_Storage_EnumElements", 0, 20),
+    row<StorageManager, ole32_Vitreo_Storage_DestroyElement>("Vitreo_Storage_DestroyElement", 0, 8),
+    row<StorageManager, ole32_Vitreo_Storage_RenameElement>("Vitreo_Storage_RenameElement", 0, 12),
+    row<StorageManager, ole32_Vitreo_Storage_SetElementTimes>("Vitreo_Storage_SetElementTimes", 0, 20),
+    row<StorageManager, ole32_Vitreo_Storage_SetClass>("Vitreo_Storage_SetClass", 0, 8),
+    row<StorageManager, ole32_Vitreo_Storage_SetStateBits>("Vitreo_Storage_SetStateBits", 0, 12),
+    row<StorageManager, ole32_Vitreo_Storage_Stat>("Vitreo_Storage_Stat", 0, 12),
 
     // IStream vtable slots.
-    add("Vitreo_StgStream_QueryInterface", 12,
-        [&mgr](Marshaler& m) { m.set_return(mgr.stream_query_interface(m)); });
-    add("Vitreo_StgStream_AddRef", 4,
-        [&mgr](Marshaler& m) { m.set_return(mgr.stream_add_ref(m)); });
-    add("Vitreo_StgStream_Release", 4,
-        [&mgr](Marshaler& m) { m.set_return(mgr.stream_release(m)); });
-    add("Vitreo_StgStream_Read", 16,
-        [&mgr](Marshaler& m) { m.set_return(mgr.stream_read(m)); });
-    add("Vitreo_StgStream_Write", 16,
-        [&mgr](Marshaler& m) { m.set_return(mgr.stream_write(m)); });
-    add("Vitreo_StgStream_Seek", 20,
-        [&mgr](Marshaler& m) { m.set_return(mgr.stream_seek(m)); });
-    add("Vitreo_StgStream_SetSize", 12,
-        [&mgr](Marshaler& m) { m.set_return(mgr.stream_set_size(m)); });
-    add("Vitreo_StgStream_CopyTo", 24,
-        [&mgr](Marshaler& m) { m.set_return(mgr.stream_copy_to(m)); });
-    add("Vitreo_StgStream_Commit", 8,
-        [&mgr](Marshaler& m) { m.set_return(mgr.stream_commit(m)); });
-    add("Vitreo_StgStream_Revert", 4,
-        [&mgr](Marshaler& m) { m.set_return(mgr.stream_revert(m)); });
-    add("Vitreo_StgStream_LockRegion", 24,
-        [&mgr](Marshaler& m) { m.set_return(mgr.stream_lock_region(m)); });
-    add("Vitreo_StgStream_UnlockRegion", 24,
-        [&mgr](Marshaler& m) { m.set_return(mgr.stream_unlock_region(m)); });
-    add("Vitreo_StgStream_Stat", 12,
-        [&mgr](Marshaler& m) { m.set_return(mgr.stream_stat(m)); });
-    add("Vitreo_StgStream_Clone", 8,
-        [&mgr](Marshaler& m) { m.set_return(mgr.stream_clone(m)); });
+    row<StorageManager, ole32_Vitreo_StgStream_QueryInterface>("Vitreo_StgStream_QueryInterface", 0, 12),
+    row<StorageManager, ole32_Vitreo_StgStream_AddRef>("Vitreo_StgStream_AddRef", 0, 4),
+    row<StorageManager, ole32_Vitreo_StgStream_Release>("Vitreo_StgStream_Release", 0, 4),
+    row<StorageManager, ole32_Vitreo_StgStream_Read>("Vitreo_StgStream_Read", 0, 16),
+    row<StorageManager, ole32_Vitreo_StgStream_Write>("Vitreo_StgStream_Write", 0, 16),
+    row<StorageManager, ole32_Vitreo_StgStream_Seek>("Vitreo_StgStream_Seek", 0, 20),
+    row<StorageManager, ole32_Vitreo_StgStream_SetSize>("Vitreo_StgStream_SetSize", 0, 12),
+    row<StorageManager, ole32_Vitreo_StgStream_CopyTo>("Vitreo_StgStream_CopyTo", 0, 24),
+    row<StorageManager, ole32_Vitreo_StgStream_Commit>("Vitreo_StgStream_Commit", 0, 8),
+    row<StorageManager, ole32_Vitreo_StgStream_Revert>("Vitreo_StgStream_Revert", 0, 4),
+    row<StorageManager, ole32_Vitreo_StgStream_LockRegion>("Vitreo_StgStream_LockRegion", 0, 24),
+    row<StorageManager, ole32_Vitreo_StgStream_UnlockRegion>("Vitreo_StgStream_UnlockRegion", 0, 24),
+    row<StorageManager, ole32_Vitreo_StgStream_Stat>("Vitreo_StgStream_Stat", 0, 12),
+    row<StorageManager, ole32_Vitreo_StgStream_Clone>("Vitreo_StgStream_Clone", 0, 8),
+};
 
+}  // namespace
+
+DllExports create_storage_thunks(StorageManager& mgr) {
+    DllExports exports;
+    append_rows(exports, kStorageExports, mgr);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

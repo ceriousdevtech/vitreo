@@ -46,10 +46,10 @@
 
 #include <functional>
 #include <vector>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
-class Marshaler;
 class Kernel32ExtManager;
 class GlobalLocalManager;
 class LocaleStringManager;
@@ -101,4 +101,4 @@ DllExports make_format_message_exports(Kernel32ExtManager& resources,
                                        LocaleStringManager& locale);
 
 } // namespace format_message
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

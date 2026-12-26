@@ -26,7 +26,7 @@ using vitreo::cpu::jit::JitCompiler;
 
 /// Which GPRs a single ARM64 word writes.
 ///
-/// Deliberately NOT a general disassembler. It covers the encodings this JIT
+/// Deliberately not a general disassembler. It covers the encodings this JIT
 /// emits and reports anything else as UNKNOWN, which fails the test. Guessing
 /// would be worse than useless here: a contract check that silently passes on
 /// an encoding it does not understand is not a check.

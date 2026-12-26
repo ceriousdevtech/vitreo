@@ -16,7 +16,7 @@
 #include "graphics/contracts/backend_device.hpp"
 #include "core/memory/guest_memory.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 // -----------------------------------------------------------------------------
 // *SetShader / *GetShader with class instances (D3D11.3 7.19.6)
@@ -39,9 +39,9 @@ template <typename F>
 bool D3D11Manager::visit_stage_record(LinkedStage stage, GuestAddr shader,
                                       F&& f) {
     const auto visit = [&](auto& records) {
-        auto it = records.find(shader);
-        if (it == records.end()) return false;
-        f(it->second);
+        auto* record = records.find_live(shader);
+        if (record == nullptr) return false;
+        f(*record);
         return true;
     };
     switch (stage) {
@@ -64,8 +64,9 @@ D3D11Manager::ShaderLinkage* D3D11Manager::stage_shader_linkage(
 }
 
 bool D3D11Manager::retain_stage_shader(LinkedStage stage, GuestAddr shader) {
-    return visit_stage_record(stage, shader,
-                              [](auto& record) { ++record.ref_count; });
+    return visit_stage_record(stage, shader, [](auto& record) {
+        (void)record.ref_count.retain();
+    });
 }
 
 void D3D11Manager::release_stage_shader(LinkedStage stage, GuestAddr shader) {
@@ -142,9 +143,8 @@ void D3D11Manager::set_stage_shader(GuestAddr context, LinkedStage stage,
                  run != 0 && slot < first_slot + slots.count &&
                  slot < bound_instances.size();
                  ++slot) {
-                const auto instance =
-                    m_class_instances.find(bound_instances[slot]);
-                if (instance == m_class_instances.end()) {
+                const auto instance = m_class_instances.find_live(bound_instances[slot]);
+                if (instance == nullptr) {
                     run = 0;
                     break;
                 }
@@ -153,26 +153,26 @@ void D3D11Manager::set_stage_shader(GuestAddr context, LinkedStage stage,
                 // where the program placed the named instance (element
                 // InstanceIndex of an array: one class stride, texture count
                 // and sampler count further on).
-                u32 type = graphics::kDxbcClassNone;
+                u32 type = ::vitreo::graphics::kDxbcClassNone;
                 std::array<u32, 4> data{};
-                const auto& desc = instance->second.desc;
-                if (instance->second.created) {
+                const auto& desc = instance->desc;
+                if (instance->created) {
                     for (u32 t = 0; t < classes.types.size(); ++t) {
-                        if (classes.types[t].name == instance->second.type_name) {
+                        if (classes.types[t].name == instance->type_name) {
                             type = t;
                         }
                     }
                     data = {desc[3], desc[4], desc[5], desc[6]};
                 } else {
                     for (const auto& declared : classes.instances) {
-                        if (declared.name != instance->second.instance_name ||
+                        if (declared.name != instance->instance_name ||
                             desc[1] >= declared.count ||
                             declared.type >= classes.types.size()) {
                             continue;
                         }
                         const auto& klass = classes.types[declared.type];
                         const auto at = [](u32 value, u32 step, u32 index) {
-                            return value == graphics::kDxbcClassNone
+                            return value == ::vitreo::graphics::kDxbcClassNone
                                 ? 0u : value + step * index;
                         };
                         type = declared.type;
@@ -186,7 +186,7 @@ void D3D11Manager::set_stage_shader(GuestAddr context, LinkedStage stage,
                 }
                 const auto entry = std::find(slots.type_ids.begin(),
                                              slots.type_ids.end(), type);
-                if (type == graphics::kDxbcClassNone ||
+                if (type == ::vitreo::graphics::kDxbcClassNone ||
                     entry == slots.type_ids.end()) {
                     run = 0;
                     break;
@@ -267,20 +267,23 @@ GuestAddr D3D11Manager::specialise_shader(LinkedStage stage, GuestAddr shader,
                                           const std::vector<u32>& key) {
     ShaderLinkage* linkage = stage_shader_linkage(stage, shader);
     if (linkage == nullptr) return 0;
-    if (const auto known = linkage->specialisations.find(key);
-        known != linkage->specialisations.end()) {
-        return known->second;
+    {
+        d3d11::LeafLock::Guard lock(linkage->specialisations_lock);
+        if (const auto known = linkage->specialisations.find(key);
+            known != linkage->specialisations.end()) {
+            return known->second;
+        }
     }
-    std::vector<graphics::DxbcSlotBinding> bindings(key.size() / 5u);
+    std::vector<::vitreo::graphics::DxbcSlotBinding> bindings(key.size() / 5u);
     for (usize slot = 0; slot < bindings.size(); ++slot) {
         bindings[slot].table = key[slot * 5u];
         for (u32 c = 0; c < 4; ++c) {
             bindings[slot].this_data[c] = key[slot * 5u + 1u + c];
         }
     }
-    const std::vector<u8> bytes = graphics::dxbc_with_slot_bindings(
+    const std::vector<u8> bytes = ::vitreo::graphics::dxbc_with_slot_bindings(
         linkage->bytecode.data(), linkage->bytecode.size(), bindings);
-    const auto container = graphics::parse_dxbc(bytes.data(), bytes.size());
+    const auto container = ::vitreo::graphics::parse_dxbc(bytes.data(), bytes.size());
     GuestAddr device_owner = 0;
     (void)visit_stage_record(stage, shader, [&](auto& record) {
         device_owner = record.device_owner;
@@ -311,8 +314,8 @@ GuestAddr D3D11Manager::specialise_shader(LinkedStage stage, GuestAddr shader,
         }
         if ((hidden = allocate_object(m_geometry_shader_vtable)) == 0) break;
         copy.interface_address = hidden;
-        copy.ref_count = 1;
-        copy.public_refs = 0;
+        copy.ref_count.initialize(1);
+        copy.public_refs.initialize(0);
         m_geometry_shaders.emplace(hidden, std::move(copy));
         break;
     }
@@ -334,12 +337,12 @@ GuestAddr D3D11Manager::specialise_shader(LinkedStage stage, GuestAddr shader,
         if (hull) {
             hull_shader.interface_address = hidden;
             hull_shader.device_owner = device_owner;
-            hull_shader.public_refs = 0;
+            hull_shader.public_refs.initialize(0);
             m_hull_shaders.emplace(hidden, std::move(hull_shader));
         } else {
             domain_shader.interface_address = hidden;
             domain_shader.device_owner = device_owner;
-            domain_shader.public_refs = 0;
+            domain_shader.public_refs.initialize(0);
             if (hardware_domain) {
                 domain_shader.vertex_key = hidden | 1u;
                 domain_vertex.interface_address = domain_shader.vertex_key;
@@ -365,8 +368,17 @@ GuestAddr D3D11Manager::specialise_shader(LinkedStage stage, GuestAddr shader,
     // Look the owner up again: creating the specialisation may have grown
     // the map that holds it.
     linkage = stage_shader_linkage(stage, shader);
-    linkage->specialisations.emplace(key, hidden);
-    return hidden;
+    GuestAddr kept = hidden;
+    {
+        // Two contexts' threads may have built the same binding at once: the
+        // first insert wins, the other copy goes.
+        d3d11::LeafLock::Guard lock(linkage->specialisations_lock);
+        const auto [entry, inserted] =
+            linkage->specialisations.emplace(key, hidden);
+        kept = entry->second;
+    }
+    if (kept != hidden) release_stage_shader(stage, hidden);
+    return kept;
 }
 
 void D3D11Manager::destroy_specialisations(LinkedStage stage,
@@ -377,4 +389,4 @@ void D3D11Manager::destroy_specialisations(LinkedStage stage,
     linkage.specialisations.clear();
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d11

@@ -10,6 +10,8 @@
 
 #include "graphics/shaders/mesh_stage.hpp"
 #include <cmath>
+#include "graphics/metal/graphics_metal_switches.hpp"
+#include "graphics/metal/metal_backend_pipeline.hpp"
 #include "graphics/metal/metal_submit_queue.hpp"
 #include "graphics/metal/metal_submit_queue_internal.hpp"
 #include "graphics/metal/metal_tiled.hpp"
@@ -60,15 +62,15 @@ bool collect_uav_writes(const CsDraw& draw, void** out, u32 cap, u32& count) {
          ++i) {
         add(draw.textures[i]);
     }
-    if (draw.resident_read_count < draw.resident.size()) {
-        for (usize i = draw.resident_read_count; i < draw.resident.size(); ++i) {
-            add(draw.resident[i]);
+    if (draw.resident_read_count < draw.residency().size()) {
+        for (usize i = draw.resident_read_count; i < draw.residency().size(); ++i) {
+            add(draw.residency()[i]);
         }
     }
     // A UAV descriptor table with no resources wrote nothing. Treating that
     // pointer as an unnameable write armed a fragment scope barrier on the
-    // next draw, and that barrier stores every tile. Overflow — more writes
-    // than the name list can hold — is the only unnameable case.
+    // next draw, and that barrier stores every tile. Overflow -- more writes
+    // than the name list can hold -- is the only unnameable case.
     return !overflow;
 }
 }  // namespace
@@ -78,7 +80,8 @@ void MetalSubmitQueue::set_encode_hash_sink_for_test(
     g_encode_hash_sink.store(sink, std::memory_order_release);
 }
 
-void MetalSubmitQueue::encode_draw_in_pass(const CsDraw& draw, u64 pass_id) {
+void MetalSubmitQueue::encode_draw_in_pass(const CsDraw& draw, u64 pass_id,
+                                           bool repeated) {
     if (pass_id != 0 && pass_id != m_open_pass && draw.pipeline != nullptr &&
         m_recorder) [[unlikely]] {
         // The pass's encoder is not open: its BeginPass went into an earlier
@@ -92,6 +95,25 @@ void MetalSubmitQueue::encode_draw_in_pass(const CsDraw& draw, u64 pass_id) {
         }
     }
     if (pass_id != 0 && pass_id == m_open_pass) {
+        if (repeated && !m_open_pass_merged && m_open_begin != nullptr) {
+            // Repetition represents another preserving pass. As with a
+            // continued BeginPass, make its attachment roots available to
+            // the feedback check before deciding whether it may stay open.
+            u32 n = 0;
+            const auto add = [&](void* texture) {
+                if (texture == nullptr) return;
+                m_open_attachment_roots[n++] = texture;
+                void* root = texture_root(texture);
+                if (root != texture) m_open_attachment_roots[n++] = root;
+            };
+            for (u32 i = 0; i < m_open_begin->color_count &&
+                            i < m_open_begin->colors.size(); ++i) {
+                add(m_open_begin->colors[i]);
+            }
+            add(m_open_begin->depth);
+            m_open_attachment_root_count = n;
+            m_open_pass_merged = true;
+        }
         const bool restart =
             m_open_pass_merged && draw_needs_own_encoder(draw);
         if (restart) {
@@ -136,7 +158,7 @@ void MetalSubmitQueue::encode_draw_in_pass(const CsDraw& draw, u64 pass_id) {
             // VITREO_METAL_DS_PLANES=0 (bisection): one write dirties both
             // planes, as before the planes were tracked separately.
             static const bool planes =
-                environment_flag_enabled("VITREO_METAL_DS_PLANES", true);
+                switches::graphics_metal::metal_ds_planes.enabled();
             if (draw.writes_depth || !planes) m_open_depth_dirty = true;
             if (draw.writes_stencil || !planes) m_open_stencil_dirty = true;
         }
@@ -149,6 +171,52 @@ void MetalSubmitQueue::encode_draw_in_pass(const CsDraw& draw, u64 pass_id) {
         sink->push_back(cs_draw_state_hash(draw));
     }
     encode_draw(draw, pass_id);
+}
+
+void MetalSubmitQueue::encode_indirect_run(const CsDraw& draw, u64 pass_id, bool resumed) {
+    // Repetition i is the same draw reading its arguments indirect_stride
+    // bytes further on. The first two take the ordinary path (the second as
+    // a repetition, which settles the merged-pass bookkeeping); after them
+    // nothing the encoder holds differs but the argument offset, so each
+    // further one is the draw call alone -- unless the draw is one the
+    // ordinary path orders individually (its own encoder, UAV ordering).
+    const u32 count = draw.repetitions;
+    u32 i = 0;
+    for (; i < count && i < 2; ++i) {
+        m_indirect_bias = static_cast<usize>(i) * draw.indirect_stride;
+        encode_draw_in_pass(draw, pass_id, resumed || i != 0);
+    }
+    const bool plain =
+        m_recorder && draw.pipeline != nullptr && pass_id != 0 &&
+        pass_id == m_open_pass && m_recorder->has_render_encoder() &&
+        draw.indirect_args != nullptr && draw.tess_factors == nullptr &&
+        draw.mesh_object_groups == 0 && !draw.d3d12_mesh() &&
+        !draw_uav_orders(draw) && !draw_writes(draw) &&
+        !draw_needs_own_encoder(draw);
+    ClampView run_args{draw.indirect_args,
+                       draw.indirect_offset + static_cast<usize>(i) * draw.indirect_stride,
+                       draw.indirect_stride};
+    if (plain && i < count && draw.indexed) {
+        run_args = clamped_indexed_indirect_args(draw, pass_id, run_args.offset,
+                                                 run_args.stride, count - i, false);
+    }
+    if (plain && i < count && run_args.buffer != nullptr) {
+        if (std::vector<u64>* sink =
+                g_encode_hash_sink.load(std::memory_order_acquire)) {
+            const u64 hash = cs_draw_state_hash(draw);
+            for (u32 k = i; k < count; ++k) sink->push_back(hash);
+        }
+        m_recorder->draw_indirect_run(
+            draw.indexed, draw.primitive, draw.index_type, draw.index_buffer,
+            draw.index_offset, run_args.buffer, run_args.offset,
+            run_args.stride, count - i);
+        i = count;
+    }
+    for (; i < count; ++i) {
+        m_indirect_bias = static_cast<usize>(i) * draw.indirect_stride;
+        encode_draw_in_pass(draw, pass_id, true);
+    }
+    m_indirect_bias = 0;
 }
 
 void MetalSubmitQueue::encode_draw(const CsDraw& draw, u64 pass_id) {
@@ -171,10 +239,52 @@ void MetalSubmitQueue::encode_draw(const CsDraw& draw, u64 pass_id) {
                      m_recorder->has_render_encoder() ? 1 : 0);
         return;
     }
-    m_recorder->set_render_pipeline(draw.pipeline);
-    m_recorder->set_depth_stencil(draw.depth_stencil);
+    // D3D11.3 8.19: indices past the index buffer read 0 (index_clamp.mm).
+    // Resolved before any state is bound: building the clamp reopens the pass.
+    ClampView clamped_args;
+    if (draw.indexed && draw.indirect_args != nullptr &&
+        draw.tess_factors == nullptr) {
+        // The remaining repetitions' records are built together unless this
+        // draw may rewrite them between repetitions.
+        const usize stride = draw.indirect_stride ? draw.indirect_stride : sizeof(u32);
+        const u32 remaining =
+            draw.indirect_stride && !draw_rewrites_own_records(draw)
+                ? draw.repetitions - static_cast<u32>(m_indirect_bias / stride)
+                : 1u;
+        clamped_args = clamped_indexed_indirect_args(
+            draw, pass_id, draw.indirect_offset + m_indirect_bias, stride, remaining, true);
+        if (pass_id != m_open_pass || !m_recorder->has_render_encoder()) {
+            m_draws_dropped.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+    }
+    // A draw that may write an argument record a later draw of this list
+    // reads stales the shadows built from it before it; shadows of records
+    // it cannot reach stay valid (draw_may_write_range).
+    if (!m_clamp_cache_args.empty()) clamp_note_draw_writes(draw);
+    void* pipeline = draw.pipeline;
+    void* depth_stencil = draw.depth_stencil;
+    if (m_open_depth_free) [[unlikely]] {
+        // A depth-free encoder has no depth-stencil attachment: the draw
+        // binds its pipeline's twin that names none, and the disabled
+        // depth-stencil state. plan_depth_free found a twin for every draw
+        // of the pass; one without (a pipeline rebuilt since) gets the
+        // attachment back in a new encoder, which loads what memory holds.
+        if (void* twin = metal_depth_free_twin(pipeline); twin != nullptr) {
+            pipeline = twin;
+            depth_stencil = nullptr;
+        } else {
+            m_depth_free_fallbacks.fetch_add(1, std::memory_order_relaxed);
+            if (!reopen_pass(pass_id, m_open_begin, /*attach_depth=*/true) ||
+                pass_id != m_open_pass || !m_recorder->has_render_encoder()) {
+                m_draws_dropped.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+        }
+    }
+    m_recorder->set_render_pipeline(pipeline);
+    m_recorder->set_depth_stencil(depth_stencil);
     m_recorder->set_stencil_reference(draw.stencil_reference);
-    // ---- WS5 begin ----
     // A mesh draw: what the call bound on the vertex stage goes to the mesh
     // stage (the vertex binding caches stay valid: Metal keeps the tables
     // apart), the object stage gets the mesh-group total, and a barrier
@@ -208,10 +318,10 @@ void MetalSubmitQueue::encode_draw(const CsDraw& draw, u64 pass_id) {
             for (unsigned set = 0; set < BACKEND_MAX_DESCRIPTOR_SETS; ++set) {
                 const u32 index = BACKEND_DESCRIPTOR_TABLE_BUFFER_BASE + set;
                 if (draw.vs_descriptor_tables[set] != nullptr) {
-                    m_recorder->set_mesh_buffer(draw.vs_descriptor_tables[set], 0, index);
+                    m_recorder->set_mesh_buffer(draw.vs_descriptor_tables[set], draw.vs_descriptor_offsets[set], index);
                 }
                 if (draw.os_descriptor_tables[set] != nullptr) {
-                    m_recorder->set_object_buffer(draw.os_descriptor_tables[set], 0, index);
+                    m_recorder->set_object_buffer(draw.os_descriptor_tables[set], draw.os_descriptor_offsets[set], index);
                 }
             }
             if (!draw.os_const.empty()) {
@@ -256,20 +366,19 @@ void MetalSubmitQueue::encode_draw(const CsDraw& draw, u64 pass_id) {
         }
     }
     for (u32 i = 0; i < (mesh ? 0u : draw.vertex_stream_count); ++i) {
-    // ---- WS5 end ----
         if (draw.vertex_buffers[i] == nullptr) {
             continue;
         }
-        // Bits 8..: a dynamic-stride pipeline's stride (metal_backend_draw).
-        m_recorder->set_vertex_buffer(draw.vertex_buffers[i],
-                                      draw.vertex_offsets[i],
-                                      draw.vertex_slots[i] & 0xFFu,
-                                      draw.vertex_slots[i] >> 8u);
+        const u32 slot = draw.vertex_slots[i];
+        m_recorder->set_vertex_buffer(
+            draw.vertex_buffers[i], draw.vertex_offsets[i], slot & kVertexSlotIndexMask,
+            (slot & kVertexSlotDynamicStride) != 0 ? slot >> kVertexSlotStrideShift
+                                                   : MetalCommandRecorder::kStaticStride);
     }
     // push-intern: the recording arena's copy when the draw has one, else
     // the draw's own vectors. Either is bound in every encoder it lands in.
     if (mesh) {
-        // WS5: the mesh stage has its push block (above).
+        // The mesh stage has its push block (above).
     } else if (draw.vs_push != nullptr) {
         m_recorder->set_vertex_bytes(draw.vs_push, draw.vs_push_size, 0);
     } else {
@@ -284,8 +393,16 @@ void MetalSubmitQueue::encode_draw(const CsDraw& draw, u64 pass_id) {
             draw.ps_const.empty() ? nullptr : draw.ps_const.data(),
             draw.ps_const.size(), 0);
     }
-    for (u32 i = 0; i < 16; ++i) {
-        if (draw.vs_cbuffer[i] != nullptr && !mesh) {  // WS5
+    if (draw.resources_in_tables) {
+        constexpr u32 kOffsets = BACKEND_MAX_CONSTANT_BUFFER_SLOTS + BACKEND_VULKAN_DYNAMIC_OFFSETS_SRV_SLOT;
+        if (draw.vs_cbuffer[kOffsets] != nullptr) {
+            m_recorder->set_vertex_buffer(draw.vs_cbuffer[kOffsets], draw.vs_cbuffer_off[kOffsets], 2 + kOffsets);
+            m_recorder->set_fragment_buffer(draw.ps_cbuffer[kOffsets], draw.ps_cbuffer_off[kOffsets], 2 + kOffsets);
+        }
+        m_recorder->empty_texture_slots();
+    }
+    for (u32 i = 0; i < 16 && !draw.resources_in_tables; ++i) {
+        if (draw.vs_cbuffer[i] != nullptr && !mesh) {
             m_recorder->set_vertex_buffer(draw.vs_cbuffer[i],
                                           draw.vs_cbuffer_off[i], 2 + i);
         }
@@ -295,7 +412,7 @@ void MetalSubmitQueue::encode_draw(const CsDraw& draw, u64 pass_id) {
         }
         m_recorder->set_fragment_texture(draw.textures[i], i);
         m_recorder->set_fragment_sampler(draw.samplers[i], i);
-        if (!mesh) {  // WS5
+        if (!mesh) {
             m_recorder->set_vertex_texture(draw.vertex_textures[i], i);
             m_recorder->set_vertex_sampler(draw.vertex_samplers[i], i);
         }
@@ -353,21 +470,21 @@ void MetalSubmitQueue::encode_draw(const CsDraw& draw, u64 pass_id) {
     }
     for (unsigned set = 0; set < BACKEND_MAX_DESCRIPTOR_SETS; ++set) {
         const NSUInteger index = BACKEND_DESCRIPTOR_TABLE_BUFFER_BASE + set;
-        if (draw.vs_descriptor_tables[set] != nullptr && !mesh) {  // WS5
-            m_recorder->set_vertex_buffer(draw.vs_descriptor_tables[set], 0,
+        if (draw.vs_descriptor_tables[set] != nullptr && !mesh) {
+            m_recorder->set_vertex_buffer(draw.vs_descriptor_tables[set], draw.vs_descriptor_offsets[set],
                                           static_cast<u32>(index));
         }
         if (draw.ps_descriptor_tables[set] != nullptr) {
-            m_recorder->set_fragment_buffer(draw.ps_descriptor_tables[set], 0,
+            m_recorder->set_fragment_buffer(draw.ps_descriptor_tables[set], draw.ps_descriptor_offsets[set],
                                             static_cast<u32>(index));
         }
     }
     // Shader-resource and constant-buffer views are read-only. Only the
     // unordered-access suffix is writable. A zero count is a draw that
     // did not split the list; the certificate covers that whole list.
-    const u32 resident_n = static_cast<u32>(draw.resident.size());
+    const u32 resident_n = static_cast<u32>(draw.residency().size());
     const u32 read_n = std::min(draw.resident_read_count, resident_n);
-    void* const* const handles = draw.resident.data();
+    void* const* const handles = draw.residency().data();
     if (read_n == 0 || read_n == resident_n) {
         // A zero count did not split the list; the certificate covers it.
         // A count that covers a non-empty list is the shader-resource
@@ -387,7 +504,9 @@ void MetalSubmitQueue::encode_draw(const CsDraw& draw, u64 pass_id) {
     for (const MetalResidentToken& token : draw.resident_logs) {
         m_recorder->use_render_resident_log(token);
     }
-    // ---- WS5 begin ----
+    if (!mesh && draw.barrier_before_vertex) {
+        m_recorder->memory_barrier_vertex_to_vertex();
+    }
     if (mesh) {
         if (draw.barrier_before_mesh) {
             m_recorder->memory_barrier_vertex_to_mesh();
@@ -408,19 +527,23 @@ void MetalSubmitQueue::encode_draw(const CsDraw& draw, u64 pass_id) {
                               draw.mesh_object_threads, draw.mesh_threads);
         return;
     }
-    // ---- WS5 end ----
     if (draw.tess_factors != nullptr) {
         m_recorder->draw_patches(draw.tess_factors, draw.tess_factors_offset,
-                                 draw.patch_control_points, draw.patch_count,
-                                 draw.instance_count, draw.first_instance);
+                                 draw.patch_control_points, draw.patch_start,
+                                 draw.patch_count, draw.instance_count,
+                                 draw.first_instance, draw.indirect_args,
+                                 draw.indirect_offset + m_indirect_bias);
     } else if (draw.indirect_args != nullptr) {
         if (draw.indexed) {
             m_recorder->draw_indexed_instanced_indirect(
                 draw.primitive, draw.index_type, draw.index_buffer,
-                draw.index_offset, draw.indirect_args, draw.indirect_offset);
+                draw.index_offset,
+                clamped_args.buffer != nullptr ? clamped_args.buffer : draw.indirect_args,
+                clamped_args.buffer != nullptr ? clamped_args.offset : draw.indirect_offset + m_indirect_bias);
         } else {
             m_recorder->draw_instanced_indirect(
-                draw.primitive, draw.indirect_args, draw.indirect_offset);
+                draw.primitive, draw.indirect_args,
+                draw.indirect_offset + m_indirect_bias);
         }
     } else if (draw.indexed) {
         m_recorder->draw_indexed_instanced(

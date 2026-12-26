@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file thunk_direct.hpp
-/// @brief The direct API-thunk crossing (WP-R1, Track R C3 + C6).
+/// @brief The direct API-thunk crossing.
 ///
 /// An export with a direct entry (winapi::ThunkRegistry::direct_thunk -- the
 /// D3D11/DXGI COM method tables) is served as one plain call. Compared with
@@ -28,14 +28,12 @@
 /// sync (DirectThunk::sync_last_error), and neither note nor count as a
 /// direct COM crossing.
 ///
-/// For the direct entries, TEB.LastErrorValue is NOT synced: measured on Windows,
-/// D3D11 and DXGI COM methods leave the calling thread's last error as
-/// it was -- device creation calls that fail, context setters, draws, Map,
-/// queries, Present, ResizeBuffers, AddRef/Release. Not touching the TEB is
-/// therefore the contract, not a shortcut. (The three measured exceptions --
-/// a Flush that submits GPU work, the process's first CreateSwapChain and a
-/// swap chain's final Release -- are recorded in .docs/contracts/d3d11.md and
-/// dxgi.md; neither path models them.)
+/// For the direct entries, TEB.LastErrorValue is not synced: measured on Windows,
+/// D3D11 and DXGI COM methods leave the calling thread's last error as it was --
+/// device creation calls that fail, context setters, draws, Map, queries,
+/// Present, ResizeBuffers, AddRef/Release. Not touching the TEB is therefore the
+/// contract, not a shortcut. (The three measured exceptions -- a Flush that
+/// submits GPU work; neither path models them.)
 ///
 /// The table this reads is the target the in-chain call lever (L3) can
 /// branch to from translated code: a published DirectThunk never moves.
@@ -48,7 +46,7 @@
 #include "winapi/core/com_direct.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 
 #include <atomic>
 
@@ -56,6 +54,8 @@ namespace vitreo::cli {
 
 /// What a direct crossing left for its caller (each one maps onto the
 /// SlowThunkDispatch the full path would have returned).
+struct CrossingThread;
+
 enum class DirectThunkResult : u8 {
     /// The handler ran and the RET was emulated: rip is the return address.
     Returned,
@@ -111,7 +111,28 @@ extern std::atomic<int> g_direct_crossing_allowed;  // -1 not yet decided
     GuestMemory& memory,
     winapi::Marshaler& marshaler,
     winapi::ThreadSuspendRegistry::PublishGuard& suspend_guard,
+    cpu::jit::JitCodeArena::HostCallSafepoint* safepoint,
+    CrossingThread& thread);
+/// The same for a caller that keeps no CrossingThread.
+[[nodiscard]] DirectThunkResult run_direct_thunk(
+    const winapi::DirectThunk& direct,
+    cpu::CpuState& cpu,
+    GuestMemory& memory,
+    winapi::Marshaler& marshaler,
+    winapi::ThreadSuspendRegistry::PublishGuard& suspend_guard,
     cpu::jit::JitCodeArena::HostCallSafepoint* safepoint);
+
+/// Serve one crossing of an export that is DirectThunk::brief. What
+/// run_direct_thunk saves, publishes and parks around the call is left out,
+/// because by that contract nothing of it can be needed: the call runs no
+/// guest code, raises nothing, keeps every register and is over in a moment.
+/// Only an export's trampoline to a layer ends otherwise (ControlTransferred).
+[[nodiscard]] DirectThunkResult run_brief_thunk(
+    const winapi::DirectThunk& direct,
+    cpu::CpuState& cpu,
+    GuestMemory& memory,
+    winapi::Marshaler& marshaler,
+    CrossingThread& thread);
 
 /// Direct crossings the calling thread has made while counting was on.
 [[nodiscard]] u64 direct_thunk_crossings_this_thread() noexcept;

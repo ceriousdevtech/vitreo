@@ -25,7 +25,7 @@
 #include "winapi/core/host_in_chain.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
 #include "winapi/kernel32/process/vectored_exception.hpp"
 #include "winapi/msvcrt/guest_accel.hpp"
@@ -42,7 +42,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 /// ModuleManager's own friend hook (module.hpp): reaches the companion
 /// resolver import binding uses.
 class ModuleManagerTestAccessor {
@@ -51,7 +51,7 @@ public:
         return mm.make_companion_resolver(std::move(dir), nullptr);
     }
 };
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::ntdll
 
 using namespace vitreo;
 using namespace vitreo::winapi;
@@ -160,7 +160,7 @@ protected:
 };
 
 // ---------------------------------------------------------------------------
-// Task 3: arena split and stub encodings
+// Arena split and stub encodings
 // ---------------------------------------------------------------------------
 
 TEST_F(VcrtStub, AccelBlobLeavesTheStubRegionFree) {
@@ -288,7 +288,7 @@ TEST_F(VcrtStub, EnsureArenaThenInstallStillWritesBlob) {
 }
 
 // ---------------------------------------------------------------------------
-// Task 4: x86 accel memcpy is overlap-safe (every Windows memcpy is:
+// X86 accel memcpy is overlap-safe (every Windows memcpy is:
 // tests/oracle_data/crt_memcpy_overlap_probe32.expected)
 // ---------------------------------------------------------------------------
 
@@ -331,7 +331,7 @@ TEST_F(VcrtStub, AccelMemcpyIsMemmoveSafe) {
 }
 
 // ---------------------------------------------------------------------------
-// Task 5: identity, interposer, lookup hook
+// Identity, interposer, lookup hook
 // ---------------------------------------------------------------------------
 
 TEST_F(VcrtStub, IdentityIsTheExportDirectoryName) {
@@ -452,7 +452,7 @@ TEST_F(VcrtStub, FullStubRegionFallsBack) {
 }
 
 // ---------------------------------------------------------------------------
-// Task 6: end-to-end through the run loop
+// End-to-end through the run loop
 // ---------------------------------------------------------------------------
 
 enum class Arm { InChain, Dispatcher, Interpreter };

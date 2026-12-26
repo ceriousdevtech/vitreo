@@ -8,8 +8,9 @@
 #include "core/compression/cabinet.hpp"
 #include "capsule/registry/registry.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "capsule/vfs/vfs.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <array>
 #include <mutex>
@@ -20,7 +21,7 @@
 #include <set>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msi {
 
 namespace {
 
@@ -28,47 +29,8 @@ namespace {
 /// characters (UTF-16 code units), so the copy-out path needs the real code
 /// unit count, not the UTF-8 byte length.
 std::vector<u16> to_utf16(const std::string& str) {
-    std::vector<u16> out;
-    out.reserve(str.size());
-
-    usize i = 0;
-    while (i < str.size()) {
-        const u8 b0 = static_cast<u8>(str[i]);
-        u32 cp = 0;
-
-        if ((b0 & 0x80) == 0) {
-            cp = b0;
-            i += 1;
-        } else if ((b0 & 0xE0) == 0xC0) {
-            if (i + 1 >= str.size()) break;
-            cp = ((b0 & 0x1Fu) << 6) | (static_cast<u8>(str[i + 1]) & 0x3Fu);
-            i += 2;
-        } else if ((b0 & 0xF0) == 0xE0) {
-            if (i + 2 >= str.size()) break;
-            cp = ((b0 & 0x0Fu) << 12) |
-                 ((static_cast<u8>(str[i + 1]) & 0x3Fu) << 6) |
-                 (static_cast<u8>(str[i + 2]) & 0x3Fu);
-            i += 3;
-        } else if ((b0 & 0xF8) == 0xF0) {
-            if (i + 3 >= str.size()) break;
-            cp = ((b0 & 0x07u) << 18) |
-                 ((static_cast<u8>(str[i + 1]) & 0x3Fu) << 12) |
-                 ((static_cast<u8>(str[i + 2]) & 0x3Fu) << 6) |
-                 (static_cast<u8>(str[i + 3]) & 0x3Fu);
-            i += 4;
-        } else {
-            break;
-        }
-
-        if (cp >= 0x10000u) {
-            cp -= 0x10000u;
-            out.push_back(static_cast<u16>(0xD800u + (cp >> 10)));
-            out.push_back(static_cast<u16>(0xDC00u + (cp & 0x3FFu)));
-        } else {
-            out.push_back(static_cast<u16>(cp));
-        }
-    }
-    return out;
+    const std::u16string units = utf8_to_utf16_lossy(str);
+    return std::vector<u16>(units.begin(), units.end());
 }
 
 /// A product code must be a registry-format GUID: {8-4-4-4-12} with braces
@@ -125,7 +87,7 @@ bool MsiManager::ensure_parent_directories(const std::string& path) const {
     if (m_vfs == nullptr) return false;
 
     // Walk forward creating each level. create_dir on an existing directory is
-    // not an error worth stopping for — an install re-runs over a tree it
+    // not an error worth stopping for -- an install re-runs over a tree it
     // partly created all the time.
     const usize last = path.find_last_of('\\');
     if (last == std::string::npos) return true;
@@ -221,7 +183,7 @@ void MsiManager::impl_MsiFormatRecordW(Marshaler& m) {
     // Field 0 holds the template and the remaining fields substitute into it.
     // MS Learn documents three markers: [N] takes record field N, [[N]] is a
     // literal "[N]", and {...} is a block that disappears entirely when any
-    // [N] inside it is null or missing — which is how MSI keeps optional
+    // [N] inside it is null or missing -- which is how MSI keeps optional
     // clauses from leaving stray punctuation behind.
     const u32       record_handle = static_cast<u32>(m.arg(1));
     const GuestAddr buffer        = m.arg_ptr(2);
@@ -343,7 +305,7 @@ void MsiManager::impl_MsiQueryProductStateW(Marshaler& m) {
 // Installed-product registration
 //
 // Windows Installer keeps what it has installed in the registry, which is what
-// makes a product visible to a *different* process — and that matters here,
+// makes a product visible to a *different* process -- and that matters here,
 // because the install runs in an elevated child while the query often comes
 // from its parent. Vitreo stores the same facts under the documented
 // per-machine location so the state survives the process that created it.
@@ -647,7 +609,7 @@ void MsiManager::impl_MsiDetermineApplicablePatchesW(Marshaler& m) {
     //                                     PMSIPATCHSEQUENCEINFOW pPatchInfo)
     //
     // Each MSIPATCHSEQUENCEINFOW carries an out `uStatus` and `dwOrder`. With
-    // no patch support the honest result is that none apply, which must be
+    // no patch support the correct result is that none apply, which must be
     // written into every element rather than left as the caller's stack
     // garbage: a caller reading uninitialised uStatus would apply a patch
     // Vitreo cannot sequence.
@@ -725,7 +687,7 @@ void MsiManager::impl_MsiEnableLogW(Marshaler& m) {
     //                    DWORD dwLogAttributes)
     // A NULL szLogFile turns logging off. Vitreo's engine traces through
     // VITREO_TRACE rather than writing an MSI log file, so record the request
-    // and report success — the caller's own logging is unaffected either way.
+    // and report success -- the caller's own logging is unaffected either way.
     const u32       mode     = m.arg32(0);
     const GuestAddr file_ptr = m.arg_ptr(1);
     std::string path;
@@ -829,7 +791,7 @@ void MsiManager::impl_MsiEnumRelatedProductsW(Marshaler& m) {
     // Nothing has been installed through the Windows Installer engine in this
     // capsule, so no product carries any upgrade code. ERROR_NO_MORE_ITEMS at
     // index 0 is the real Windows answer for an upgrade code with no installed
-    // products — the same position MsiQueryProductStateW takes. Returning
+    // products -- the same position MsiQueryProductStateW takes. Returning
     // ERROR_SUCCESS with an invented product code would tell an installer that
     // an older version is present and send it down an upgrade path.
     VITREO_TRACE("[msi] MsiEnumRelatedProductsW(%s, index=%u) -> "
@@ -1016,8 +978,8 @@ u32 MsiManager::run_msiexec(const std::string& command_line_in) {
 // ---------------------------------------------------------------------------
 // InstallFiles
 //
-// The file-copy half of InstallExecuteSequence. The other standard actions —
-// registry, shortcuts, custom actions — are separate and are not run here; a
+// The file-copy half of InstallExecuteSequence. The other standard actions --
+// registry, shortcuts, custom actions -- are separate and are not run here; a
 // package that needs them is installed short, which install_files() reports
 // rather than papering over.
 // ---------------------------------------------------------------------------
@@ -1049,7 +1011,7 @@ u32 MsiManager::install_files(msi::Session& session, const std::string& package_
     }
 
     // Group compressed files by cabinet. A cabinet folder is the unit of
-    // decompression — its blocks share one history — so extracting files one
+    // decompression -- its blocks share one history -- so extracting files one
     // at a time would re-decode the whole folder per file, which for this
     // scale of payload is the difference between minutes and hours.
     std::map<std::string, std::vector<const msi::PlannedFile*>> by_cabinet;
@@ -1197,4 +1159,4 @@ void msi::register_legacy(MsiManager& mgr, msi::HandlerMap& map) {
     map["MsiDetermineApplicablePatchesW"] = [&mgr](Marshaler& m) { mgr.impl_MsiDetermineApplicablePatchesW(m); };
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msi

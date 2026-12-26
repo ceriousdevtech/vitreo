@@ -7,7 +7,6 @@
 /// Every emitted point array was measured on Windows 11 with
 /// tools/oracle_probe/gdiplus_geometry_probe.c (.x64.expected /
 /// .x86.expected). Probe case names are quoted beside the rule they fix.
-/// Notes and the remaining divergences: .docs/contracts/gdiplus/geometry.md.
 
 #include "winapi/graphics/gdiplus/gdiplus_geometry.hpp"
 
@@ -18,7 +17,7 @@
 #include <map>
 #include <utility>
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 namespace {
 

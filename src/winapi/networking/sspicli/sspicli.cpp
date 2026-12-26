@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 /// @file sspicli.cpp
-/// @brief SspiCli.dll — untrusted LSA connection and GetUserNameEx.
+/// @brief SspiCli.dll -- untrusted LSA connection and GetUserNameEx.
 ///
 /// Every value below is measured on Windows 11 (workgroup machine) by
 /// tools/oracle_probe/sspi_secur32_probe.c; see its .expected files.
 
+#include "platform/host_computer_name.hpp"
+#include "platform/host_user_name.hpp"
 #include "sspicli.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <cctype>
 #include <cstdio>
@@ -15,7 +18,7 @@
 #include <string>
 #include <unordered_set>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline sspicli {
 
 namespace {
 
@@ -33,10 +36,14 @@ constexpr u32 RPC_NT_NULL_REF_POINTER     = 0xC0030009u;
 constexpr u32 kNameSamCompatible = 2;
 constexpr u32 kNameFormatLast    = 14;
 
-// GetComputerNameW / GetUserNameW report these (kernel32 SysInfoManager
-// "VITREO", advapi32 SecurityStubs::USERNAME "VitUser"); the cross-check test
+// "<GetComputerNameW>\\<GetUserNameW>": the host's NetBIOS name
+// (platform/host_computer_name.hpp, read on every call) and the Mac user's
+// account name (platform/host_user_name.hpp, advapi32 GetUserName's source);
+// the cross-check test
 // SspiGetUserNameExTest.MatchesGetComputerNameAndGetUserName keeps them equal.
-constexpr char kSamCompatible[] = "VITREO\\VitUser";
+std::string sam_compatible_name() {
+    return platform::host_computer_name().netbios + "\\" + platform::host_user_name();
+}
 
 // Live LsaConnectUntrusted handles. Values fit a 32-bit HANDLE.
 struct LsaState {
@@ -121,13 +128,14 @@ void get_user_name_ex(Marshaler& m, bool wide) {
         return;
     }
 
-    const u32 len = static_cast<u32>(std::char_traits<char>::length(kSamCompatible));
+    const std::string sam = sam_compatible_name();
+    const u32 len = static_cast<u32>(sam.size());
     if (n_in <= len) {
         // The wide call copies the name when exactly len chars fit (no room
         // for the NUL) and still fails; the ANSI call never writes on failure.
         if (wide && n_in == len && buf != 0) {
             for (u32 i = 0; i < len; ++i)
-                (void)m.write_u16(buf + i * 2, static_cast<u8>(kSamCompatible[i]));
+                (void)m.write_u16(buf + i * 2, static_cast<u8>(sam[i]));
         }
         fail(error_codes::ERROR_MORE_DATA, len + 1);
         return;
@@ -138,8 +146,8 @@ void get_user_name_ex(Marshaler& m, bool wide) {
         m.set_return(0);
         return;
     }
-    const auto wr = wide ? m.write_wide_string(buf, kSamCompatible)
-                         : m.write_ansi_string(buf, kSamCompatible);
+    const auto wr = wide ? m.write_wide_string(buf, sam)
+                         : m.write_ansi_string(buf, sam);
     if (wr.is_err()) {
         set_last_error(error_codes::ERROR_NOACCESS);
         m.set_return(0);
@@ -274,7 +282,7 @@ void get_computer_object_name(Marshaler& m, bool wide) {
 
 } // namespace
 
-const char* sspi_sam_compatible_name() { return kSamCompatible; }
+std::string sspi_sam_compatible_name() { return sam_compatible_name(); }
 
 void sspi_unimplemented_once(const std::string& what) {
     static std::mutex mtx;
@@ -284,30 +292,37 @@ void sspi_unimplemented_once(const std::string& what) {
     std::fprintf(stderr, "[vitreo] UNIMPLEMENTED %s\n", what.c_str());
 }
 
+namespace {
+
+void sspicli_GetUserNameExA(Marshaler& m) { get_user_name_ex(m, false); }
+void sspicli_GetUserNameExW(Marshaler& m) { get_user_name_ex(m, true); }
+void secur32_GetComputerObjectNameA(Marshaler& m) { get_computer_object_name(m, false); }
+void secur32_GetComputerObjectNameW(Marshaler& m) { get_computer_object_name(m, true); }
+
+constexpr ExportRow<void> kSspicliForwardedExports[] = {
+    row<void, sspicli_GetUserNameExA>("GetUserNameExA", 0, 12),
+    row<void, sspicli_GetUserNameExW>("GetUserNameExW", 0, 12),
+    row<void, lsa_connect_untrusted>("LsaConnectUntrusted", 0, 4),
+    row<void, lsa_lookup_authentication_package>("LsaLookupAuthenticationPackage", 0, 12),
+    row<void, lsa_call_authentication_package>("LsaCallAuthenticationPackage", 0, 28),
+    row<void, lsa_logon_user>("LsaLogonUser", 0, 56),
+    row<void, lsa_free_return_buffer>("LsaFreeReturnBuffer", 0, 4),
+    row<void, lsa_deregister_logon_process>("LsaDeregisterLogonProcess", 0, 4),
+};
+
+constexpr ExportRow<void> kSecur32ComputerObjectNameExports[] = {
+    row<void, secur32_GetComputerObjectNameA>("GetComputerObjectNameA", 0, 12),
+    row<void, secur32_GetComputerObjectNameW>("GetComputerObjectNameW", 0, 12),
+};
+
+}  // namespace
+
 void append_sspicli_forwarded_exports(DllExports& exports) {
-    exports.entries.push_back(ExportEntry{"GetUserNameExA", 0,
-        [](Marshaler& m) { get_user_name_ex(m, false); }, 12});
-    exports.entries.push_back(ExportEntry{"GetUserNameExW", 0,
-        [](Marshaler& m) { get_user_name_ex(m, true); }, 12});
-    exports.entries.push_back(ExportEntry{"LsaConnectUntrusted", 0,
-        [](Marshaler& m) { lsa_connect_untrusted(m); }, 4});
-    exports.entries.push_back(ExportEntry{"LsaLookupAuthenticationPackage", 0,
-        [](Marshaler& m) { lsa_lookup_authentication_package(m); }, 12});
-    exports.entries.push_back(ExportEntry{"LsaCallAuthenticationPackage", 0,
-        [](Marshaler& m) { lsa_call_authentication_package(m); }, 28});
-    exports.entries.push_back(ExportEntry{"LsaLogonUser", 0,
-        [](Marshaler& m) { lsa_logon_user(m); }, 56});
-    exports.entries.push_back(ExportEntry{"LsaFreeReturnBuffer", 0,
-        [](Marshaler& m) { lsa_free_return_buffer(m); }, 4});
-    exports.entries.push_back(ExportEntry{"LsaDeregisterLogonProcess", 0,
-        [](Marshaler& m) { lsa_deregister_logon_process(m); }, 4});
+    append_rows(exports, kSspicliForwardedExports);
 }
 
 void append_secur32_computer_object_name_exports(DllExports& exports) {
-    exports.entries.push_back(ExportEntry{"GetComputerObjectNameA", 0,
-        [](Marshaler& m) { get_computer_object_name(m, false); }, 12});
-    exports.entries.push_back(ExportEntry{"GetComputerObjectNameW", 0,
-        [](Marshaler& m) { get_computer_object_name(m, true); }, 12});
+    append_rows(exports, kSecur32ComputerObjectNameExports);
 }
 
 DllExports create_sspicli_thunks(SspiCliManager& /*mgr*/) {
@@ -317,4 +332,4 @@ DllExports create_sspicli_thunks(SspiCliManager& /*mgr*/) {
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::sspicli

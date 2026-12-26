@@ -25,6 +25,7 @@
 ///   * rows run grouped by Root (-1, 0, 1, 2, 3), then by key in table order.
 
 #include "winapi/system/msi/msi_search.hpp"
+#include "vitreo/case_fold.hpp"
 #include "winapi/system/msi/msi_search_internal.hpp"
 
 #include "capsule/registry/registry.hpp"
@@ -32,7 +33,7 @@
 #include <algorithm>
 #include <memory>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 using namespace search_detail;
 using capsule::RegHandle;
@@ -400,11 +401,11 @@ std::vector<RegRow> read_rows(Session& session, const char* table, bool with_val
     }
     std::vector<std::string> key_order;
     for (const auto& r : rows) {
-        const std::string k = lower(r.key);
+        const std::string k = ascii_to_lower(r.key);
         if (std::find(key_order.begin(), key_order.end(), k) == key_order.end()) key_order.push_back(k);
     }
     auto key_rank = [&](const RegRow& r) {
-        return std::find(key_order.begin(), key_order.end(), lower(r.key)) - key_order.begin();
+        return std::find(key_order.begin(), key_order.end(), ascii_to_lower(r.key)) - key_order.begin();
     };
     std::stable_sort(rows.begin(), rows.end(), [&](const RegRow& a, const RegRow& b) {
         if (a.root != b.root) return a.root < b.root;

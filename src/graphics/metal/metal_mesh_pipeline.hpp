@@ -2,8 +2,8 @@
 #pragma once
 
 /// @file metal_mesh_pipeline.hpp
-/// @brief An object+mesh render pipeline (WS5: geometry shaders drawn as
-///        Metal mesh shaders, host-offload plan WS5).
+/// @brief An object+mesh render pipeline (geometry shaders drawn as Metal
+///        mesh shaders).
 
 #include "graphics/contracts/backend_pipeline.hpp"
 #include "graphics/metal/metal_minmax_rebuild.hpp"
@@ -25,8 +25,9 @@ public:
     bool is_mesh() const noexcept override { return true; }
     /// id<MTLRenderPipelineState>; rebuilt with the MIN/MAX reduction first
     /// when that was compiled out (metal_minmax_rebuild.hpp).
-    void* state() const noexcept {
-        return m_sampler_features ? m_sampler_features->current(m_state) : m_state.load(std::memory_order_acquire);
+    /// @p features: SamplerFeature bits the draw's own sampler tables ask for.
+    void* state(unsigned features = 0) const noexcept {
+        return m_sampler_features ? m_sampler_features->current(m_state, enabled_sampler_features() | features) : m_state.load(std::memory_order_acquire);
     }
     unsigned threads_per_object_threadgroup() const noexcept { return m_object_threads; }
     unsigned threads_per_mesh_threadgroup() const noexcept { return m_mesh_threads; }

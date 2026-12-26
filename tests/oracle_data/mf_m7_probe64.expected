@@ -1,0 +1,1083 @@
+== Environment
+probe: mf_m7_probe
+bits: 64
+os: 10.0.26200
+session: ssh
+com: MTA
+== M7 inproc servers
+CLSID_MFReadWriteClassFactory view64 InprocServer32: type=2 dir=%SystemRoot%\system32 file=mfreadwrite.dll
+CLSID_MFReadWriteClassFactory view64 ThreadingModel: type=1 both
+CLSID_MFReadWriteClassFactory view32 InprocServer32: type=2 dir=%SystemRoot%\system32 file=mfreadwrite.dll
+CLSID_MFReadWriteClassFactory view32 ThreadingModel: type=1 both
+CLSID_MFReadWriteClassFactory CoGetClassObject(IClassFactory) -> 00000000 set
+CLSID_MFReadWriteClassFactory CreateInstance(IUnknown) -> 00000000 set
+CLSID_MFReadWriteClassFactory CreateInstance(IMFTransform) -> 80004002 null
+CLSID_MFReadWriteClassFactory CoCreateInstance(IUnknown) -> 00000000 set
+CLSID_VideoProcessorMFT view64 InprocServer32: type=2 dir=%SystemRoot%\system32 file=msvproc.dll
+CLSID_VideoProcessorMFT view64 ThreadingModel: type=1 both
+CLSID_VideoProcessorMFT view32 InprocServer32: type=2 dir=%SystemRoot%\system32 file=msvproc.dll
+CLSID_VideoProcessorMFT view32 ThreadingModel: type=1 both
+CLSID_VideoProcessorMFT CoGetClassObject(IClassFactory) -> 00000000 set
+CLSID_VideoProcessorMFT CreateInstance(IUnknown) -> 00000000 set
+CLSID_VideoProcessorMFT CreateInstance(IMFTransform) -> 00000000 set
+CLSID_VideoProcessorMFT CoCreateInstance(IUnknown) -> 00000000 set
+CLSID_CColorConvertDMO view64 InprocServer32: type=1 dir=system32 file=colorcnv.dll
+CLSID_CColorConvertDMO view64 ThreadingModel: type=1 both
+CLSID_CColorConvertDMO view32 InprocServer32: type=1 dir=syswow64 file=colorcnv.dll
+CLSID_CColorConvertDMO view32 ThreadingModel: type=1 both
+CLSID_CColorConvertDMO CoGetClassObject(IClassFactory) -> 00000000 set
+CLSID_CColorConvertDMO CreateInstance(IUnknown) -> 00000000 set
+CLSID_CColorConvertDMO CreateInstance(IMFTransform) -> 00000000 set
+CLSID_CColorConvertDMO CoCreateInstance(IUnknown) -> 00000000 set
+CLSID_CResamplerMediaObject view64 InprocServer32: type=1 dir=system32 file=resampledmo.dll
+CLSID_CResamplerMediaObject view64 ThreadingModel: type=1 both
+CLSID_CResamplerMediaObject view32 InprocServer32: type=1 dir=syswow64 file=resampledmo.dll
+CLSID_CResamplerMediaObject view32 ThreadingModel: type=1 both
+CLSID_CResamplerMediaObject CoGetClassObject(IClassFactory) -> 00000000 set
+CLSID_CResamplerMediaObject CreateInstance(IUnknown) -> 00000000 set
+CLSID_CResamplerMediaObject CreateInstance(IMFTransform) -> 00000000 set
+CLSID_CResamplerMediaObject CoCreateInstance(IUnknown) -> 00000000 set
+CLSID_MFSourceResolver view64 InprocServer32: absent (2)
+CLSID_MFSourceResolver view32 InprocServer32: absent (2)
+CLSID_MFSourceResolver CoGetClassObject(IClassFactory) -> 80040154 null
+CLSID_MFSourceResolver CoCreateInstance(IUnknown) -> 80040154 null
+CLSID_MFSourceReader view64 InprocServer32: absent (2)
+CLSID_MFSourceReader view32 InprocServer32: absent (2)
+CLSID_MFSourceReader CoGetClassObject(IClassFactory) -> 80040154 null
+CLSID_MFSourceReader CoCreateInstance(IUnknown) -> 80040154 null
+CLSID_MFSinkWriter view64 InprocServer32: absent (2)
+CLSID_MFSinkWriter view32 InprocServer32: absent (2)
+CLSID_MFSinkWriter CoGetClassObject(IClassFactory) -> 80040154 null
+CLSID_MFSinkWriter CoCreateInstance(IUnknown) -> 80040154 null
+CLSID_CMSH264DecoderMFT view64 InprocServer32: type=1 dir=system32 file=msmpeg2vdec.dll
+CLSID_CMSH264DecoderMFT view64 ThreadingModel: type=1 both
+CLSID_CMSH264DecoderMFT view32 InprocServer32: type=1 dir=syswow64 file=msmpeg2vdec.dll
+CLSID_CMSH264DecoderMFT view32 ThreadingModel: type=1 both
+CLSID_CMSH264DecoderMFT CoGetClassObject(IClassFactory) -> 00000000 set
+CLSID_CMSH264DecoderMFT CreateInstance(IUnknown) -> 00000000 set
+CLSID_CMSH264DecoderMFT CreateInstance(IMFTransform) -> 00000000 set
+CLSID_CMSH264DecoderMFT CoCreateInstance(IUnknown) -> 00000000 set
+CLSID_MSAACDecMFT view64 InprocServer32: type=1 dir=system32 file=msauddecmft.dll
+CLSID_MSAACDecMFT view64 ThreadingModel: type=1 both
+CLSID_MSAACDecMFT view32 InprocServer32: type=1 dir=syswow64 file=msauddecmft.dll
+CLSID_MSAACDecMFT view32 ThreadingModel: type=1 both
+CLSID_MSAACDecMFT CoGetClassObject(IClassFactory) -> 00000000 set
+CLSID_MSAACDecMFT CreateInstance(IUnknown) -> 00000000 set
+CLSID_MSAACDecMFT CreateInstance(IMFTransform) -> 00000000 set
+CLSID_MSAACDecMFT CoCreateInstance(IUnknown) -> 00000000 set
+CLSID_CMSMPEGAudDecMFT view64 InprocServer32: type=1 dir=system32 file=msauddecmft.dll
+CLSID_CMSMPEGAudDecMFT view64 ThreadingModel: type=1 both
+CLSID_CMSMPEGAudDecMFT view32 InprocServer32: type=1 dir=syswow64 file=msauddecmft.dll
+CLSID_CMSMPEGAudDecMFT view32 ThreadingModel: type=1 both
+CLSID_CMSMPEGAudDecMFT CoGetClassObject(IClassFactory) -> 00000000 set
+CLSID_CMSMPEGAudDecMFT CreateInstance(IUnknown) -> 00000000 set
+CLSID_CMSMPEGAudDecMFT CreateInstance(IMFTransform) -> 00000000 set
+CLSID_CMSMPEGAudDecMFT CoCreateInstance(IUnknown) -> 00000000 set
+CLSID_CMP3DecMediaObject view64 InprocServer32: type=1 dir=system32 file=mp3dmod.dll
+CLSID_CMP3DecMediaObject view64 ThreadingModel: type=1 both
+CLSID_CMP3DecMediaObject view32 InprocServer32: type=1 dir=syswow64 file=mp3dmod.dll
+CLSID_CMP3DecMediaObject view32 ThreadingModel: type=1 both
+CLSID_CMP3DecMediaObject CoGetClassObject(IClassFactory) -> 00000000 set
+CLSID_CMP3DecMediaObject CreateInstance(IUnknown) -> 00000000 set
+CLSID_CMP3DecMediaObject CreateInstance(IMFTransform) -> 00000000 set
+CLSID_CMP3DecMediaObject CoCreateInstance(IUnknown) -> 00000000 set
+CLSID_MFVideoMixer9 view64 InprocServer32: type=1 dir=system32 file=evr.dll
+CLSID_MFVideoMixer9 view64 ThreadingModel: type=1 both
+CLSID_MFVideoMixer9 view32 InprocServer32: type=1 dir=syswow64 file=evr.dll
+CLSID_MFVideoMixer9 view32 ThreadingModel: type=1 both
+CLSID_MFVideoMixer9 CoGetClassObject(IClassFactory) -> 00000000 set
+CLSID_MFVideoMixer9 CreateInstance(IUnknown) -> 00000000 set
+CLSID_MFVideoMixer9 CreateInstance(IMFTransform) -> 00000000 set
+CLSID_MFVideoMixer9 CoCreateInstance(IUnknown) -> 00000000 set
+CLSID_MFVideoPresenter9 view64 InprocServer32: type=1 dir=system32 file=evr.dll
+CLSID_MFVideoPresenter9 view64 ThreadingModel: type=1 both
+CLSID_MFVideoPresenter9 view32 InprocServer32: type=1 dir=syswow64 file=evr.dll
+CLSID_MFVideoPresenter9 view32 ThreadingModel: type=1 both
+CLSID_MFVideoPresenter9 CoGetClassObject(IClassFactory) -> 00000000 set
+CLSID_MFVideoPresenter9 CreateInstance(IUnknown) -> 80070057 null
+CLSID_MFVideoPresenter9 CreateInstance(IMFTransform) -> 80070057 null
+CLSID_MFVideoPresenter9 CoCreateInstance(IUnknown) -> 80070057 null
+CLSID_EnhancedVideoRenderer view64 InprocServer32: type=1 dir=system32 file=evr.dll
+CLSID_EnhancedVideoRenderer view64 ThreadingModel: type=1 both
+CLSID_EnhancedVideoRenderer view32 InprocServer32: type=1 dir=syswow64 file=evr.dll
+CLSID_EnhancedVideoRenderer view32 ThreadingModel: type=1 both
+CLSID_EnhancedVideoRenderer CoGetClassObject(IClassFactory) -> 00000000 set
+CLSID_EnhancedVideoRenderer CreateInstance(IUnknown) -> 00000000 set
+CLSID_EnhancedVideoRenderer CreateInstance(IMFTransform) -> 80004002 null
+CLSID_EnhancedVideoRenderer CoCreateInstance(IUnknown) -> 00000000 set
+mfreadwrite.dll exports DllGetClassObject=1 DllCanUnloadNow=1 DllRegisterServer=0
+mfreadwrite.dll DllGetClassObject(CLSID_MFReadWriteClassFactory) -> 00000000 out=set
+mfreadwrite.dll DllGetClassObject(CLSID_VideoProcessorMFT) -> 80040111 out=null
+mfreadwrite.dll DllGetClassObject(CLSID_CColorConvertDMO) -> 80040111 out=null
+mfreadwrite.dll DllGetClassObject(CLSID_CResamplerMediaObject) -> 80040111 out=null
+mfreadwrite.dll DllGetClassObject(CLSID_MFSourceResolver) -> 80040111 out=null
+mfreadwrite.dll DllGetClassObject(CLSID_MFSourceReader) -> 80040111 out=null
+mfreadwrite.dll DllGetClassObject(CLSID_MFSinkWriter) -> 80040111 out=null
+mfreadwrite.dll DllGetClassObject(CLSID_CMSH264DecoderMFT) -> 80040111 out=null
+mfreadwrite.dll DllGetClassObject(CLSID_MSAACDecMFT) -> 80040111 out=null
+mfreadwrite.dll DllGetClassObject(CLSID_CMSMPEGAudDecMFT) -> 80040111 out=null
+mfreadwrite.dll DllGetClassObject(CLSID_CMP3DecMediaObject) -> 80040111 out=null
+mfreadwrite.dll DllGetClassObject(CLSID_MFVideoMixer9) -> 80040111 out=null
+mfreadwrite.dll DllGetClassObject(CLSID_MFVideoPresenter9) -> 80040111 out=null
+mfreadwrite.dll DllGetClassObject(CLSID_EnhancedVideoRenderer) -> 80040111 out=null
+mfreadwrite.dll DllGetClassObject(unknown clsid) -> 80040111 out=null
+msvproc.dll exports DllGetClassObject=1 DllCanUnloadNow=1 DllRegisterServer=0
+msvproc.dll DllGetClassObject(CLSID_MFReadWriteClassFactory) -> 80040111 out=null
+msvproc.dll DllGetClassObject(CLSID_VideoProcessorMFT) -> 00000000 out=set
+msvproc.dll DllGetClassObject(CLSID_CColorConvertDMO) -> 80040111 out=null
+msvproc.dll DllGetClassObject(CLSID_CResamplerMediaObject) -> 80040111 out=null
+msvproc.dll DllGetClassObject(CLSID_MFSourceResolver) -> 80040111 out=null
+msvproc.dll DllGetClassObject(CLSID_MFSourceReader) -> 80040111 out=null
+msvproc.dll DllGetClassObject(CLSID_MFSinkWriter) -> 80040111 out=null
+msvproc.dll DllGetClassObject(CLSID_CMSH264DecoderMFT) -> 80040111 out=null
+msvproc.dll DllGetClassObject(CLSID_MSAACDecMFT) -> 80040111 out=null
+msvproc.dll DllGetClassObject(CLSID_CMSMPEGAudDecMFT) -> 80040111 out=null
+msvproc.dll DllGetClassObject(CLSID_CMP3DecMediaObject) -> 80040111 out=null
+msvproc.dll DllGetClassObject(CLSID_MFVideoMixer9) -> 80040111 out=null
+msvproc.dll DllGetClassObject(CLSID_MFVideoPresenter9) -> 80040111 out=null
+msvproc.dll DllGetClassObject(CLSID_EnhancedVideoRenderer) -> 80040111 out=null
+msvproc.dll DllGetClassObject(unknown clsid) -> 80040111 out=null
+colorcnv.dll exports DllGetClassObject=1 DllCanUnloadNow=1 DllRegisterServer=1
+colorcnv.dll DllGetClassObject(CLSID_MFReadWriteClassFactory) -> 80040111 out=null
+colorcnv.dll DllGetClassObject(CLSID_VideoProcessorMFT) -> 80040111 out=null
+colorcnv.dll DllGetClassObject(CLSID_CColorConvertDMO) -> 00000000 out=set
+colorcnv.dll DllGetClassObject(CLSID_CResamplerMediaObject) -> 80040111 out=null
+colorcnv.dll DllGetClassObject(CLSID_MFSourceResolver) -> 80040111 out=null
+colorcnv.dll DllGetClassObject(CLSID_MFSourceReader) -> 80040111 out=null
+colorcnv.dll DllGetClassObject(CLSID_MFSinkWriter) -> 80040111 out=null
+colorcnv.dll DllGetClassObject(CLSID_CMSH264DecoderMFT) -> 80040111 out=null
+colorcnv.dll DllGetClassObject(CLSID_MSAACDecMFT) -> 80040111 out=null
+colorcnv.dll DllGetClassObject(CLSID_CMSMPEGAudDecMFT) -> 80040111 out=null
+colorcnv.dll DllGetClassObject(CLSID_CMP3DecMediaObject) -> 80040111 out=null
+colorcnv.dll DllGetClassObject(CLSID_MFVideoMixer9) -> 80040111 out=null
+colorcnv.dll DllGetClassObject(CLSID_MFVideoPresenter9) -> 80040111 out=null
+colorcnv.dll DllGetClassObject(CLSID_EnhancedVideoRenderer) -> 80040111 out=null
+colorcnv.dll DllGetClassObject(unknown clsid) -> 80040111 out=null
+resampledmo.dll exports DllGetClassObject=1 DllCanUnloadNow=1 DllRegisterServer=1
+resampledmo.dll DllGetClassObject(CLSID_MFReadWriteClassFactory) -> 80040111 out=null
+resampledmo.dll DllGetClassObject(CLSID_VideoProcessorMFT) -> 80040111 out=null
+resampledmo.dll DllGetClassObject(CLSID_CColorConvertDMO) -> 80040111 out=null
+resampledmo.dll DllGetClassObject(CLSID_CResamplerMediaObject) -> 00000000 out=set
+resampledmo.dll DllGetClassObject(CLSID_MFSourceResolver) -> 80040111 out=null
+resampledmo.dll DllGetClassObject(CLSID_MFSourceReader) -> 80040111 out=null
+resampledmo.dll DllGetClassObject(CLSID_MFSinkWriter) -> 80040111 out=null
+resampledmo.dll DllGetClassObject(CLSID_CMSH264DecoderMFT) -> 80040111 out=null
+resampledmo.dll DllGetClassObject(CLSID_MSAACDecMFT) -> 80040111 out=null
+resampledmo.dll DllGetClassObject(CLSID_CMSMPEGAudDecMFT) -> 80040111 out=null
+resampledmo.dll DllGetClassObject(CLSID_CMP3DecMediaObject) -> 80040111 out=null
+resampledmo.dll DllGetClassObject(CLSID_MFVideoMixer9) -> 80040111 out=null
+resampledmo.dll DllGetClassObject(CLSID_MFVideoPresenter9) -> 80040111 out=null
+resampledmo.dll DllGetClassObject(CLSID_EnhancedVideoRenderer) -> 80040111 out=null
+resampledmo.dll DllGetClassObject(unknown clsid) -> 80040111 out=null
+msmpeg2vdec.dll exports DllGetClassObject=1 DllCanUnloadNow=1 DllRegisterServer=1
+msmpeg2vdec.dll DllGetClassObject(CLSID_MFReadWriteClassFactory) -> 80040111 out=null
+msmpeg2vdec.dll DllGetClassObject(CLSID_VideoProcessorMFT) -> 80040111 out=null
+msmpeg2vdec.dll DllGetClassObject(CLSID_CColorConvertDMO) -> 80040111 out=null
+msmpeg2vdec.dll DllGetClassObject(CLSID_CResamplerMediaObject) -> 80040111 out=null
+msmpeg2vdec.dll DllGetClassObject(CLSID_MFSourceResolver) -> 80040111 out=null
+msmpeg2vdec.dll DllGetClassObject(CLSID_MFSourceReader) -> 80040111 out=null
+msmpeg2vdec.dll DllGetClassObject(CLSID_MFSinkWriter) -> 80040111 out=null
+msmpeg2vdec.dll DllGetClassObject(CLSID_CMSH264DecoderMFT) -> 00000000 out=set
+msmpeg2vdec.dll DllGetClassObject(CLSID_MSAACDecMFT) -> 80040111 out=null
+msmpeg2vdec.dll DllGetClassObject(CLSID_CMSMPEGAudDecMFT) -> 80040111 out=null
+msmpeg2vdec.dll DllGetClassObject(CLSID_CMP3DecMediaObject) -> 80040111 out=null
+msmpeg2vdec.dll DllGetClassObject(CLSID_MFVideoMixer9) -> 80040111 out=null
+msmpeg2vdec.dll DllGetClassObject(CLSID_MFVideoPresenter9) -> 80040111 out=null
+msmpeg2vdec.dll DllGetClassObject(CLSID_EnhancedVideoRenderer) -> 80040111 out=null
+msmpeg2vdec.dll DllGetClassObject(unknown clsid) -> 80040111 out=null
+msauddecmft.dll exports DllGetClassObject=1 DllCanUnloadNow=1 DllRegisterServer=1
+msauddecmft.dll DllGetClassObject(CLSID_MFReadWriteClassFactory) -> 80040111 out=null
+msauddecmft.dll DllGetClassObject(CLSID_VideoProcessorMFT) -> 80040111 out=null
+msauddecmft.dll DllGetClassObject(CLSID_CColorConvertDMO) -> 80040111 out=null
+msauddecmft.dll DllGetClassObject(CLSID_CResamplerMediaObject) -> 80040111 out=null
+msauddecmft.dll DllGetClassObject(CLSID_MFSourceResolver) -> 80040111 out=null
+msauddecmft.dll DllGetClassObject(CLSID_MFSourceReader) -> 80040111 out=null
+msauddecmft.dll DllGetClassObject(CLSID_MFSinkWriter) -> 80040111 out=null
+msauddecmft.dll DllGetClassObject(CLSID_CMSH264DecoderMFT) -> 80040111 out=null
+msauddecmft.dll DllGetClassObject(CLSID_MSAACDecMFT) -> 00000000 out=set
+msauddecmft.dll DllGetClassObject(CLSID_CMSMPEGAudDecMFT) -> 00000000 out=set
+msauddecmft.dll DllGetClassObject(CLSID_CMP3DecMediaObject) -> 80040111 out=null
+msauddecmft.dll DllGetClassObject(CLSID_MFVideoMixer9) -> 80040111 out=null
+msauddecmft.dll DllGetClassObject(CLSID_MFVideoPresenter9) -> 80040111 out=null
+msauddecmft.dll DllGetClassObject(CLSID_EnhancedVideoRenderer) -> 80040111 out=null
+msauddecmft.dll DllGetClassObject(unknown clsid) -> 80040111 out=null
+mp3dmod.dll exports DllGetClassObject=1 DllCanUnloadNow=1 DllRegisterServer=1
+mp3dmod.dll DllGetClassObject(CLSID_MFReadWriteClassFactory) -> 80040111 out=null
+mp3dmod.dll DllGetClassObject(CLSID_VideoProcessorMFT) -> 80040111 out=null
+mp3dmod.dll DllGetClassObject(CLSID_CColorConvertDMO) -> 80040111 out=null
+mp3dmod.dll DllGetClassObject(CLSID_CResamplerMediaObject) -> 80040111 out=null
+mp3dmod.dll DllGetClassObject(CLSID_MFSourceResolver) -> 80040111 out=null
+mp3dmod.dll DllGetClassObject(CLSID_MFSourceReader) -> 80040111 out=null
+mp3dmod.dll DllGetClassObject(CLSID_MFSinkWriter) -> 80040111 out=null
+mp3dmod.dll DllGetClassObject(CLSID_CMSH264DecoderMFT) -> 80040111 out=null
+mp3dmod.dll DllGetClassObject(CLSID_MSAACDecMFT) -> 80040111 out=null
+mp3dmod.dll DllGetClassObject(CLSID_CMSMPEGAudDecMFT) -> 80040111 out=null
+mp3dmod.dll DllGetClassObject(CLSID_CMP3DecMediaObject) -> 00000000 out=set
+mp3dmod.dll DllGetClassObject(CLSID_MFVideoMixer9) -> 80040111 out=null
+mp3dmod.dll DllGetClassObject(CLSID_MFVideoPresenter9) -> 80040111 out=null
+mp3dmod.dll DllGetClassObject(CLSID_EnhancedVideoRenderer) -> 80040111 out=null
+mp3dmod.dll DllGetClassObject(unknown clsid) -> 80040111 out=null
+evr.dll exports DllGetClassObject=1 DllCanUnloadNow=1 DllRegisterServer=1
+evr.dll DllGetClassObject(CLSID_MFReadWriteClassFactory) -> 80040111 out=null
+evr.dll DllGetClassObject(CLSID_VideoProcessorMFT) -> 80040111 out=null
+evr.dll DllGetClassObject(CLSID_CColorConvertDMO) -> 80040111 out=null
+evr.dll DllGetClassObject(CLSID_CResamplerMediaObject) -> 80040111 out=null
+evr.dll DllGetClassObject(CLSID_MFSourceResolver) -> 80040111 out=null
+evr.dll DllGetClassObject(CLSID_MFSourceReader) -> 80040111 out=null
+evr.dll DllGetClassObject(CLSID_MFSinkWriter) -> 80040111 out=null
+evr.dll DllGetClassObject(CLSID_CMSH264DecoderMFT) -> 80040111 out=null
+evr.dll DllGetClassObject(CLSID_MSAACDecMFT) -> 80040111 out=null
+evr.dll DllGetClassObject(CLSID_CMSMPEGAudDecMFT) -> 80040111 out=null
+evr.dll DllGetClassObject(CLSID_CMP3DecMediaObject) -> 80040111 out=null
+evr.dll DllGetClassObject(CLSID_MFVideoMixer9) -> 00000000 out=set
+evr.dll DllGetClassObject(CLSID_MFVideoPresenter9) -> 00000000 out=set
+evr.dll DllGetClassObject(CLSID_EnhancedVideoRenderer) -> 00000000 out=set
+evr.dll DllGetClassObject(unknown clsid) -> 80040111 out=null
+mf.dll exports DllGetClassObject=1 DllCanUnloadNow=1 DllRegisterServer=0
+mf.dll DllGetClassObject(CLSID_MFReadWriteClassFactory) -> 80040111 out=null
+mf.dll DllGetClassObject(CLSID_VideoProcessorMFT) -> 80040111 out=null
+mf.dll DllGetClassObject(CLSID_CColorConvertDMO) -> 80040111 out=null
+mf.dll DllGetClassObject(CLSID_CResamplerMediaObject) -> 80040111 out=null
+mf.dll DllGetClassObject(CLSID_MFSourceResolver) -> 80040111 out=null
+mf.dll DllGetClassObject(CLSID_MFSourceReader) -> 80040111 out=null
+mf.dll DllGetClassObject(CLSID_MFSinkWriter) -> 80040111 out=null
+mf.dll DllGetClassObject(CLSID_CMSH264DecoderMFT) -> 80040111 out=null
+mf.dll DllGetClassObject(CLSID_MSAACDecMFT) -> 80040111 out=null
+mf.dll DllGetClassObject(CLSID_CMSMPEGAudDecMFT) -> 80040111 out=null
+mf.dll DllGetClassObject(CLSID_CMP3DecMediaObject) -> 80040111 out=null
+mf.dll DllGetClassObject(CLSID_MFVideoMixer9) -> 80040111 out=null
+mf.dll DllGetClassObject(CLSID_MFVideoPresenter9) -> 80040111 out=null
+mf.dll DllGetClassObject(CLSID_EnhancedVideoRenderer) -> 80040111 out=null
+mf.dll DllGetClassObject(unknown clsid) -> 80040111 out=null
+mfplat.dll exports DllGetClassObject=0 DllCanUnloadNow=0 DllRegisterServer=0
+== M7 movie player
+player grabbers av.mp4 RGB32: video grabber type MFVideoFormat_RGB32 major+subtype only
+LoadLibrary(shlwapi.dll): loaded
+LoadLibrary(mf.dll): loaded
+LoadLibrary(mfplat.dll): loaded
+LoadLibrary(mfplay.dll): loaded
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+MFCreateMediaSession(NULL) -> 00000000 set
+CreateObjectFromURL(av.mp4, MEDIASOURCE) -> 00000000 type=0
+CreatePresentationDescriptor -> 00000000
+stream count -> 00000000 2
+stream 0: major=MFMediaType_Audio selected=1
+stream 0 MFCreateSampleGrabberSinkActivate(PCM) -> 00000000
+stream 1: major=MFMediaType_Video selected=1
+stream 1 MFCreateSampleGrabberSinkActivate(RGB32) -> 00000000
+SetTopology(0) -> 00000000
+player grabbers av.mp4 RGB32 event MESessionTopologySet -> 00000000
+player grabbers av.mp4 RGB32 event MESessionNotifyPresentationTime -> 00000000
+player grabbers av.mp4 RGB32 event MESessionCapabilitiesChanged -> 00000000
+player grabbers av.mp4 RGB32 event MESessionTopologyStatus -> 00000000 topostatus=100
+events to MESessionTopologyStatus(READY) -> 00000000
+Start(GUID_NULL, VT_EMPTY) -> 00000000
+player grabbers av.mp4 RGB32 event MESessionTopologyStatus -> 00000000 topostatus=200
+player grabbers av.mp4 RGB32 event MESessionCapabilitiesChanged -> 00000000
+player grabbers av.mp4 RGB32 event MESessionStarted -> 00000000
+events to MESessionStarted -> 00000000
+player grabbers av.mp4 RGB32 full topology node count -> 00000000 7
+player grabbers av.mp4 RGB32 node 0: type=1
+player grabbers av.mp4 RGB32 node 1: type=0
+player grabbers av.mp4 RGB32 node 2: transform objectid=CLSID_MSAACDecMFT in=MFAudioFormat_AAC out=MFAudioFormat_PCM
+player grabbers av.mp4 RGB32 node 3: type=1
+player grabbers av.mp4 RGB32 node 4: type=0
+player grabbers av.mp4 RGB32 node 5: transform objectid=CLSID_CMSH264DecoderMFT in=MFVideoFormat_H264 out=MFVideoFormat_YUY2
+player grabbers av.mp4 RGB32 node 6: transform objectid=CLSID_CColorConvertDMO in=MFVideoFormat_NV12 out=MFVideoFormat_RGB32
+player grabbers av.mp4 RGB32 event MEError -> c00d36b4
+events to MEEndOfPresentation -> c00d36b4
+player grabbers av.mp4 RGB32 video grabber: samples=0 first=-1 last=-1 clock_start=1 set_clock=1 shutdown=0
+player grabbers av.mp4 RGB32 audio grabber: samples=10 first=0 last=1920000 clock_start=1 set_clock=1 shutdown=0
+Stop -> 00000000
+player grabbers av.mp4 RGB32 event MESessionStopped -> c00d36e6
+events to MESessionStopped -> c00d36e6
+Close -> 00000000
+player grabbers av.mp4 RGB32 event MESessionStopped -> 00000000
+player grabbers av.mp4 RGB32 events: TIMEOUT (20 s)
+events to MESessionClosed -> 80070102
+source Shutdown -> 00000000
+session Shutdown -> 00000000
+player grabbers av.mp4 RGB32 video after shutdown grabber: samples=0 first=-1 last=-1 clock_start=1 set_clock=2 shutdown=1
+player grabbers av.mp4 RGB32 audio after shutdown grabber: samples=10 first=0 last=1920000 clock_start=1 set_clock=2 shutdown=1
+session final Release -> 00000000 0
+MFShutdown -> 00000000
+player grabbers sized av.mp4 RGB32: video grabber type MFVideoFormat_RGB32 major+subtype+frame size 176x144
+LoadLibrary(shlwapi.dll): loaded
+LoadLibrary(mf.dll): loaded
+LoadLibrary(mfplat.dll): loaded
+LoadLibrary(mfplay.dll): loaded
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+MFCreateMediaSession(NULL) -> 00000000 set
+CreateObjectFromURL(av.mp4, MEDIASOURCE) -> 00000000 type=0
+CreatePresentationDescriptor -> 00000000
+stream count -> 00000000 2
+stream 0: major=MFMediaType_Audio selected=1
+stream 0 MFCreateSampleGrabberSinkActivate(PCM) -> 00000000
+stream 1: major=MFMediaType_Video selected=1
+stream 1 MFCreateSampleGrabberSinkActivate(RGB32) -> 00000000
+SetTopology(0) -> 00000000
+player grabbers sized av.mp4 RGB32 event MESessionTopologySet -> 00000000
+player grabbers sized av.mp4 RGB32 event MESessionNotifyPresentationTime -> 00000000
+player grabbers sized av.mp4 RGB32 event MESessionCapabilitiesChanged -> 00000000
+player grabbers sized av.mp4 RGB32 event MESessionTopologyStatus -> 00000000 topostatus=100
+events to MESessionTopologyStatus(READY) -> 00000000
+Start(GUID_NULL, VT_EMPTY) -> 00000000
+player grabbers sized av.mp4 RGB32 event MESessionTopologyStatus -> 00000000 topostatus=200
+player grabbers sized av.mp4 RGB32 event MESessionCapabilitiesChanged -> 00000000
+player grabbers sized av.mp4 RGB32 event MESessionStarted -> 00000000
+events to MESessionStarted -> 00000000
+player grabbers sized av.mp4 RGB32 full topology node count -> 00000000 7
+player grabbers sized av.mp4 RGB32 node 0: type=1
+player grabbers sized av.mp4 RGB32 node 1: type=0
+player grabbers sized av.mp4 RGB32 node 2: transform objectid=CLSID_MSAACDecMFT in=MFAudioFormat_AAC out=MFAudioFormat_PCM
+player grabbers sized av.mp4 RGB32 node 3: type=1
+player grabbers sized av.mp4 RGB32 node 4: type=0
+player grabbers sized av.mp4 RGB32 node 5: transform objectid=CLSID_CMSH264DecoderMFT in=MFVideoFormat_H264 out=MFVideoFormat_YUY2
+player grabbers sized av.mp4 RGB32 node 6: transform objectid=CLSID_CColorConvertDMO in=MFVideoFormat_NV12 out=MFVideoFormat_RGB32
+player grabbers sized av.mp4 RGB32 event MEError -> c00d36b4
+events to MEEndOfPresentation -> c00d36b4
+player grabbers sized av.mp4 RGB32 video grabber: samples=0 first=-1 last=-1 clock_start=1 set_clock=1 shutdown=0
+player grabbers sized av.mp4 RGB32 audio grabber: samples=10 first=0 last=1920000 clock_start=1 set_clock=1 shutdown=0
+Stop -> 00000000
+player grabbers sized av.mp4 RGB32 event MESessionStopped -> c00d36e6
+events to MESessionStopped -> c00d36e6
+Close -> 00000000
+player grabbers sized av.mp4 RGB32 event MESessionStopped -> 00000000
+player grabbers sized av.mp4 RGB32 events: TIMEOUT (20 s)
+events to MESessionClosed -> 80070102
+source Shutdown -> 00000000
+session Shutdown -> 00000000
+player grabbers sized av.mp4 RGB32 video after shutdown grabber: samples=0 first=-1 last=-1 clock_start=1 set_clock=2 shutdown=1
+player grabbers sized av.mp4 RGB32 audio after shutdown grabber: samples=10 first=0 last=1920000 clock_start=1 set_clock=2 shutdown=1
+session final Release -> 00000000 0
+MFShutdown -> 00000000
+player grabbers v.mp4 RGB32: video grabber type MFVideoFormat_RGB32 major+subtype only
+LoadLibrary(shlwapi.dll): loaded
+LoadLibrary(mf.dll): loaded
+LoadLibrary(mfplat.dll): loaded
+LoadLibrary(mfplay.dll): loaded
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+MFCreateMediaSession(NULL) -> 00000000 set
+CreateObjectFromURL(v.mp4, MEDIASOURCE) -> 00000000 type=0
+CreatePresentationDescriptor -> 00000000
+stream count -> 00000000 1
+stream 0: major=MFMediaType_Video selected=1
+stream 0 MFCreateSampleGrabberSinkActivate(RGB32) -> 00000000
+SetTopology(0) -> 00000000
+player grabbers v.mp4 RGB32 event MESessionTopologySet -> 00000000
+player grabbers v.mp4 RGB32 event MESessionNotifyPresentationTime -> 00000000
+player grabbers v.mp4 RGB32 event MESessionCapabilitiesChanged -> 00000000
+player grabbers v.mp4 RGB32 event MESessionTopologyStatus -> 00000000 topostatus=100
+events to MESessionTopologyStatus(READY) -> 00000000
+Start(GUID_NULL, VT_EMPTY) -> 00000000
+player grabbers v.mp4 RGB32 event MESessionTopologyStatus -> 00000000 topostatus=200
+player grabbers v.mp4 RGB32 event MESessionCapabilitiesChanged -> 00000000
+player grabbers v.mp4 RGB32 event MESessionStarted -> 00000000
+events to MESessionStarted -> 00000000
+player grabbers v.mp4 RGB32 full topology node count -> 00000000 4
+player grabbers v.mp4 RGB32 node 0: type=1
+player grabbers v.mp4 RGB32 node 1: type=0
+player grabbers v.mp4 RGB32 node 2: transform objectid=CLSID_CMSH264DecoderMFT in=MFVideoFormat_H264 out=MFVideoFormat_YUY2
+player grabbers v.mp4 RGB32 node 3: transform objectid=CLSID_CColorConvertDMO in=MFVideoFormat_NV12 out=MFVideoFormat_RGB32
+player grabbers v.mp4 RGB32 event MEError -> c00d36b4
+events to MEEndOfPresentation -> c00d36b4
+player grabbers v.mp4 RGB32 video grabber: samples=0 first=-1 last=-1 clock_start=1 set_clock=1 shutdown=0
+player grabbers v.mp4 RGB32 audio grabber: samples=0 first=-1 last=-1 clock_start=0 set_clock=0 shutdown=0
+Stop -> 00000000
+player grabbers v.mp4 RGB32 event MESessionStopped -> c00d36e6
+events to MESessionStopped -> c00d36e6
+Close -> 00000000
+player grabbers v.mp4 RGB32 event MESessionStopped -> 00000000
+player grabbers v.mp4 RGB32 events: TIMEOUT (20 s)
+events to MESessionClosed -> 80070102
+source Shutdown -> 00000000
+session Shutdown -> 00000000
+player grabbers v.mp4 RGB32 video after shutdown grabber: samples=0 first=-1 last=-1 clock_start=1 set_clock=2 shutdown=1
+player grabbers v.mp4 RGB32 audio after shutdown grabber: samples=0 first=-1 last=-1 clock_start=0 set_clock=0 shutdown=0
+session final Release -> 00000000 0
+MFShutdown -> 00000000
+player grabbers v.mp4 NV12: video grabber type MFVideoFormat_NV12 major+subtype only
+LoadLibrary(shlwapi.dll): loaded
+LoadLibrary(mf.dll): loaded
+LoadLibrary(mfplat.dll): loaded
+LoadLibrary(mfplay.dll): loaded
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+MFCreateMediaSession(NULL) -> 00000000 set
+CreateObjectFromURL(v.mp4, MEDIASOURCE) -> 00000000 type=0
+CreatePresentationDescriptor -> 00000000
+stream count -> 00000000 1
+stream 0: major=MFMediaType_Video selected=1
+stream 0 MFCreateSampleGrabberSinkActivate(RGB32) -> 00000000
+SetTopology(0) -> 00000000
+player grabbers v.mp4 NV12 event MESessionTopologySet -> 00000000
+player grabbers v.mp4 NV12 event MESessionNotifyPresentationTime -> 00000000
+player grabbers v.mp4 NV12 event MESessionCapabilitiesChanged -> 00000000
+player grabbers v.mp4 NV12 event MESessionTopologyStatus -> 00000000 topostatus=100
+events to MESessionTopologyStatus(READY) -> 00000000
+Start(GUID_NULL, VT_EMPTY) -> 00000000
+player grabbers v.mp4 NV12 event MESessionTopologyStatus -> 00000000 topostatus=200
+player grabbers v.mp4 NV12 event MESessionCapabilitiesChanged -> 00000000
+player grabbers v.mp4 NV12 event MESessionStarted -> 00000000
+events to MESessionStarted -> 00000000
+player grabbers v.mp4 NV12 full topology node count -> 00000000 3
+player grabbers v.mp4 NV12 node 0: type=1
+player grabbers v.mp4 NV12 node 1: type=0
+player grabbers v.mp4 NV12 node 2: transform objectid=CLSID_CMSH264DecoderMFT in=MFVideoFormat_H264 out=MFVideoFormat_NV12
+player grabbers v.mp4 NV12 event MESessionStreamSinkFormatChanged -> 00000000
+player grabbers v.mp4 NV12 event MEEndOfPresentation -> 00000000
+events to MEEndOfPresentation -> 00000000
+player grabbers v.mp4 NV12 video grabber: samples=24 first=666666 last=8333332 clock_start=1 set_clock=1 shutdown=0
+player grabbers v.mp4 NV12 audio grabber: samples=0 first=-1 last=-1 clock_start=0 set_clock=0 shutdown=0
+Stop -> 00000000
+player grabbers v.mp4 NV12 event MESessionTopologyStatus -> 00000000 topostatus=400
+player grabbers v.mp4 NV12 event MESessionCapabilitiesChanged -> 00000000
+player grabbers v.mp4 NV12 event MESessionEnded -> 00000000
+player grabbers v.mp4 NV12 event MESessionStopped -> 00000000
+events to MESessionStopped -> 00000000
+Close -> 00000000
+player grabbers v.mp4 NV12 event MESessionCapabilitiesChanged -> 00000000
+player grabbers v.mp4 NV12 event MESessionClosed -> 00000000
+events to MESessionClosed -> 00000000
+source Shutdown -> 00000000
+session Shutdown -> 00000000
+player grabbers v.mp4 NV12 video after shutdown grabber: samples=24 first=666666 last=8333332 clock_start=1 set_clock=2 shutdown=1
+player grabbers v.mp4 NV12 audio after shutdown grabber: samples=0 first=-1 last=-1 clock_start=0 set_clock=0 shutdown=0
+session final Release -> 00000000 0
+MFShutdown -> 00000000
+player grabbers av.mp4 NV12: video grabber type MFVideoFormat_NV12 major+subtype only
+LoadLibrary(shlwapi.dll): loaded
+LoadLibrary(mf.dll): loaded
+LoadLibrary(mfplat.dll): loaded
+LoadLibrary(mfplay.dll): loaded
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+MFCreateMediaSession(NULL) -> 00000000 set
+CreateObjectFromURL(av.mp4, MEDIASOURCE) -> 00000000 type=0
+CreatePresentationDescriptor -> 00000000
+stream count -> 00000000 2
+stream 0: major=MFMediaType_Audio selected=1
+stream 0 MFCreateSampleGrabberSinkActivate(PCM) -> 00000000
+stream 1: major=MFMediaType_Video selected=1
+stream 1 MFCreateSampleGrabberSinkActivate(RGB32) -> 00000000
+SetTopology(0) -> 00000000
+player grabbers av.mp4 NV12 event MESessionTopologySet -> 00000000
+player grabbers av.mp4 NV12 event MESessionNotifyPresentationTime -> 00000000
+player grabbers av.mp4 NV12 event MESessionCapabilitiesChanged -> 00000000
+player grabbers av.mp4 NV12 event MESessionTopologyStatus -> 00000000 topostatus=100
+events to MESessionTopologyStatus(READY) -> 00000000
+Start(GUID_NULL, VT_EMPTY) -> 00000000
+player grabbers av.mp4 NV12 event MESessionTopologyStatus -> 00000000 topostatus=200
+player grabbers av.mp4 NV12 event MESessionCapabilitiesChanged -> 00000000
+player grabbers av.mp4 NV12 event MESessionStarted -> 00000000
+events to MESessionStarted -> 00000000
+player grabbers av.mp4 NV12 full topology node count -> 00000000 6
+player grabbers av.mp4 NV12 node 0: type=1
+player grabbers av.mp4 NV12 node 1: type=0
+player grabbers av.mp4 NV12 node 2: transform objectid=CLSID_MSAACDecMFT in=MFAudioFormat_AAC out=MFAudioFormat_PCM
+player grabbers av.mp4 NV12 node 3: type=1
+player grabbers av.mp4 NV12 node 4: type=0
+player grabbers av.mp4 NV12 node 5: transform objectid=CLSID_CMSH264DecoderMFT in=MFVideoFormat_H264 out=MFVideoFormat_NV12
+player grabbers av.mp4 NV12 event MESessionStreamSinkFormatChanged -> 00000000
+player grabbers av.mp4 NV12 event MEEndOfPresentation -> 00000000
+events to MEEndOfPresentation -> 00000000
+player grabbers av.mp4 NV12 video grabber: samples=24 first=666666 last=8333332 clock_start=1 set_clock=1 shutdown=0
+player grabbers av.mp4 NV12 audio grabber: samples=63 first=0 last=13226666 clock_start=1 set_clock=1 shutdown=0
+Stop -> 00000000
+player grabbers av.mp4 NV12 event MESessionTopologyStatus -> 00000000 topostatus=400
+player grabbers av.mp4 NV12 event MESessionCapabilitiesChanged -> 00000000
+player grabbers av.mp4 NV12 event MESessionEnded -> 00000000
+player grabbers av.mp4 NV12 event MESessionStopped -> 00000000
+events to MESessionStopped -> 00000000
+Close -> 00000000
+player grabbers av.mp4 NV12 event MESessionCapabilitiesChanged -> 00000000
+player grabbers av.mp4 NV12 event MESessionClosed -> 00000000
+events to MESessionClosed -> 00000000
+source Shutdown -> 00000000
+session Shutdown -> 00000000
+player grabbers av.mp4 NV12 video after shutdown grabber: samples=24 first=666666 last=8333332 clock_start=1 set_clock=2 shutdown=1
+player grabbers av.mp4 NV12 audio after shutdown grabber: samples=63 first=0 last=13226666 clock_start=1 set_clock=2 shutdown=1
+session final Release -> 00000000 0
+MFShutdown -> 00000000
+player grabbers hevc.mp4 RGB32: video grabber type MFVideoFormat_RGB32 major+subtype only
+LoadLibrary(shlwapi.dll): loaded
+LoadLibrary(mf.dll): loaded
+LoadLibrary(mfplat.dll): loaded
+LoadLibrary(mfplay.dll): loaded
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+MFCreateMediaSession(NULL) -> 00000000 set
+CreateObjectFromURL(hevc.mp4, MEDIASOURCE) -> 00000000 type=0
+CreatePresentationDescriptor -> 00000000
+stream count -> 00000000 2
+stream 0: major=MFMediaType_Audio selected=1
+stream 0 MFCreateSampleGrabberSinkActivate(PCM) -> 00000000
+stream 1: major=MFMediaType_Video selected=1
+stream 1 MFCreateSampleGrabberSinkActivate(RGB32) -> 00000000
+SetTopology(0) -> 00000000
+player grabbers hevc.mp4 RGB32 event MESessionTopologySet -> 00000000
+player grabbers hevc.mp4 RGB32 event MESessionNotifyPresentationTime -> 00000000
+player grabbers hevc.mp4 RGB32 event MESessionCapabilitiesChanged -> 00000000
+player grabbers hevc.mp4 RGB32 event MESessionTopologyStatus -> 00000000 topostatus=100
+events to MESessionTopologyStatus(READY) -> 00000000
+Start(GUID_NULL, VT_EMPTY) -> 00000000
+player grabbers hevc.mp4 RGB32 event MESessionTopologyStatus -> 00000000 topostatus=200
+player grabbers hevc.mp4 RGB32 event MESessionCapabilitiesChanged -> 00000000
+player grabbers hevc.mp4 RGB32 event MESessionStarted -> 00000000
+events to MESessionStarted -> 00000000
+player grabbers hevc.mp4 RGB32 full topology node count -> 00000000 7
+player grabbers hevc.mp4 RGB32 node 0: type=1
+player grabbers hevc.mp4 RGB32 node 1: type=0
+player grabbers hevc.mp4 RGB32 node 2: transform objectid=CLSID_MSAACDecMFT in=MFAudioFormat_AAC out=MFAudioFormat_PCM
+player grabbers hevc.mp4 RGB32 node 3: type=1
+player grabbers hevc.mp4 RGB32 node 4: type=0
+player grabbers hevc.mp4 RGB32 node 5: transform objectid=other in=MFVideoFormat_HEVC out=MFVideoFormat_NV12
+player grabbers hevc.mp4 RGB32 node 6: transform objectid=CLSID_CColorConvertDMO in=MFVideoFormat_NV12 out=MFVideoFormat_RGB32
+player grabbers hevc.mp4 RGB32 event MESessionStreamSinkFormatChanged -> 00000000
+player grabbers hevc.mp4 RGB32 event MEEndOfPresentation -> 00000000
+events to MEEndOfPresentation -> 00000000
+player grabbers hevc.mp4 RGB32 video grabber: samples=24 first=666666 last=8333333 clock_start=1 set_clock=1 shutdown=0
+player grabbers hevc.mp4 RGB32 audio grabber: samples=60 first=0 last=12586666 clock_start=1 set_clock=1 shutdown=0
+Stop -> 00000000
+player grabbers hevc.mp4 RGB32 event MESessionTopologyStatus -> 00000000 topostatus=400
+player grabbers hevc.mp4 RGB32 event MESessionCapabilitiesChanged -> 00000000
+player grabbers hevc.mp4 RGB32 event MESessionEnded -> 00000000
+player grabbers hevc.mp4 RGB32 event MESessionStopped -> 00000000
+events to MESessionStopped -> 00000000
+Close -> 00000000
+player grabbers hevc.mp4 RGB32 event MESessionCapabilitiesChanged -> 00000000
+player grabbers hevc.mp4 RGB32 event MESessionClosed -> 00000000
+events to MESessionClosed -> 00000000
+source Shutdown -> 00000000
+session Shutdown -> 00000000
+player grabbers hevc.mp4 RGB32 video after shutdown grabber: samples=24 first=666666 last=8333333 clock_start=1 set_clock=2 shutdown=1
+player grabbers hevc.mp4 RGB32 audio after shutdown grabber: samples=60 first=0 last=12586666 clock_start=1 set_clock=2 shutdown=1
+session final Release -> 00000000 0
+MFShutdown -> 00000000
+MFStartup again -> 00000000
+MFTEnumEx(VIDEO_DECODER, SYNC|ASYNC|HARDWARE|SORTANDFILTER, H264) after restart -> 00000000 1
+first activate: friendly name length=32 clsid=CLSID_CMSH264DecoderMFT hardware=0
+MFShutdown after restart -> 00000000
+== M7 source reader
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+RGB32 no video processing MFCreateAttributes(1) -> 00000000
+RGB32 no video processing MFCreateSourceResolver -> 00000000
+RGB32 no video processing CreateObjectFromURL(av.mp4) -> 00000000 type=0
+RGB32 no video processing MFCreateSourceReaderFromMediaSource -> 00000000 set
+RGB32 no video processing SetCurrentMediaType(FIRST_VIDEO, MFVideoFormat_RGB32 major+subtype) -> c00d36b4
+RGB32 no video processing current video type count -> 00000000 22
+RGB32 no video processing current video type MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+RGB32 no video processing current video type MF_MT_AVG_BITRATE -> 00000000 u32=226270
+RGB32 no video processing current video type MF_MT_MPEG4_SAMPLE_DESCRIPTION -> 00000000 blob len=160
+RGB32 no video processing current video type MF_MT_COMPRESSED -> 00000000 u32=1
+RGB32 no video processing current video type MF_MT_MPEG_SEQUENCE_HEADER -> 00000000 blob len=21
+RGB32 no video processing current video type MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+RGB32 no video processing current video type MF_MT_DEFAULT_STRIDE -> 00000000 u32=0
+RGB32 no video processing current video type MF_MT_AM_FORMAT_TYPE -> 00000000 guid=unnamed
+RGB32 no video processing current video type MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+RGB32 no video processing current video type {8f020eea-1508-471f-9da6-507d7cfa40db} -> 00000000 u32=1
+RGB32 no video processing current video type MF_MT_MPEG2_LEVEL -> 00000000 u32=12
+RGB32 no video processing current video type MF_MT_MPEG4_CURRENT_SAMPLE_ENTRY -> 00000000 u32=0
+RGB32 no video processing current video type {a7911d53-12a4-4965-ae70-6eadd6ff0551} -> 00000000 u32=1
+RGB32 no video processing current video type MF_MT_MPEG2_PROFILE -> 00000000 u32=100
+RGB32 no video processing current video type MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=0
+RGB32 no video processing current video type MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+RGB32 no video processing current video type MF_MT_FRAME_RATE -> 00000000 u64=30,1
+RGB32 no video processing current video type MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+RGB32 no video processing current video type MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=0
+RGB32 no video processing current video type MF_MT_SAMPLE_SIZE -> 00000000 u32=1
+RGB32 no video processing current video type MF_MT_INTERLACE_MODE -> 00000000 u32=7
+RGB32 no video processing current video type MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_H264
+RGB32 no video processing read 0: stream=1 flags=0 time=666666 duration=333334 buffers=1 length=3473
+RGB32 no video processing read 1: stream=1 flags=0 time=1999999 duration=333334 buffers=1 length=853
+RGB32 no video processing read 2: stream=1 flags=0 time=1333332 duration=333334 buffers=1 length=816
+RGB32 no video processing read 3: stream=1 flags=0 time=1000000 duration=333332 buffers=1 length=743
+RGB32 no video processing read 4: stream=1 flags=0 time=1666666 duration=333333 buffers=1 length=723
+RGB32 no video processing read 5: stream=1 flags=0 time=3333332 duration=333334 buffers=1 length=710
+RGB32 no video processing read 6: stream=1 flags=0 time=2666666 duration=333333 buffers=1 length=720
+RGB32 no video processing read 7: stream=1 flags=0 time=2333333 duration=333333 buffers=1 length=664
+RGB32 no video processing read 8: stream=1 flags=0 time=2999999 duration=333333 buffers=1 length=762
+RGB32 no video processing read 9: stream=1 flags=0 time=4000000 duration=333332 buffers=1 length=713
+RGB32 no video processing read 10: stream=1 flags=0 time=3666666 duration=333334 buffers=1 length=819
+RGB32 no video processing read 11: stream=1 flags=0 time=4333332 duration=333334 buffers=1 length=716
+RGB32 no video processing read 12: stream=1 flags=0 time=4666666 duration=333333 buffers=1 length=3389
+RGB32 no video processing read 13: stream=1 flags=0 time=5333333 duration=333333 buffers=1 length=803
+RGB32 no video processing read 14: stream=1 flags=0 time=4999999 duration=333334 buffers=1 length=718
+RGB32 no video processing read 15: stream=1 flags=0 time=6000000 duration=333333 buffers=1 length=692
+RGB32 no video processing read 16: stream=1 flags=0 time=5666666 duration=333334 buffers=1 length=740
+RGB32 no video processing read 17: stream=1 flags=0 time=6666666 duration=333333 buffers=1 length=684
+RGB32 no video processing read 18: stream=1 flags=0 time=6333333 duration=333333 buffers=1 length=726
+RGB32 no video processing read 19: stream=1 flags=0 time=7333333 duration=333333 buffers=1 length=653
+RGB32 no video processing read 20: stream=1 flags=0 time=6999999 duration=333334 buffers=1 length=661
+RGB32 no video processing read 21: stream=1 flags=0 time=8000000 duration=333332 buffers=1 length=590
+RGB32 no video processing read 22: stream=1 flags=0 time=7666666 duration=333334 buffers=1 length=643
+RGB32 no video processing read 23: stream=1 flags=0 time=8333332 duration=333333 buffers=1 length=658
+RGB32 no video processing read 24: stream=1 flags=MF_SOURCE_READERF_ENDOFSTREAM time=0 sample=null
+RGB32 no video processing samples=24
+RGB32 no video processing reader final Release -> 00000000 0
+RGB32 MFCreateAttributes(1) -> 00000000
+RGB32 SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1) -> 00000000
+RGB32 MFCreateSourceResolver -> 00000000
+RGB32 CreateObjectFromURL(av.mp4) -> 00000000 type=0
+RGB32 MFCreateSourceReaderFromMediaSource -> 00000000 set
+RGB32 SetCurrentMediaType(FIRST_VIDEO, MFVideoFormat_RGB32 major+subtype) -> 00000000
+RGB32 current video type count -> 00000000 14
+RGB32 current video type MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+RGB32 current video type MF_MT_AVG_BITRATE -> 00000000 u32=226270
+RGB32 current video type MF_MT_COMPRESSED -> 00000000 u32=0
+RGB32 current video type MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+RGB32 current video type MF_MT_DEFAULT_STRIDE -> 00000000 u32=704
+RGB32 current video type MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+RGB32 current video type MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+RGB32 current video type MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+RGB32 current video type MF_MT_FRAME_RATE -> 00000000 u64=30,1
+RGB32 current video type MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+RGB32 current video type MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+RGB32 current video type MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+RGB32 current video type MF_MT_INTERLACE_MODE -> 00000000 u32=2
+RGB32 current video type MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+GetServiceForStream MF_SOURCE_READER_MEDIASOURCE / IMFMediaSource -> 00000000 set
+MFGetService(reader GUID_NULL / IMFMediaSource -> 80004002 null
+MFGetService(reader MF_RATE_CONTROL_SERVICE / IMFRateSupport -> 80004002 null
+MFGetService(reader MF_RATE_CONTROL_SERVICE / IMFRateControl -> 80004002 null
+RGB32 read 0: stream=1 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED time=666666 duration=333334 buffers=1 length=110592
+RGB32 read 1: stream=1 flags=0 time=1000000 duration=333332 buffers=1 length=110592
+RGB32 read 2: stream=1 flags=0 time=1333332 duration=333334 buffers=1 length=110592
+RGB32 read 3: stream=1 flags=0 time=1666666 duration=333333 buffers=1 length=110592
+RGB32 read 4: stream=1 flags=0 time=1999999 duration=333334 buffers=1 length=110592
+RGB32 read 5: stream=1 flags=0 time=2333333 duration=333333 buffers=1 length=110592
+RGB32 read 6: stream=1 flags=0 time=2666666 duration=333333 buffers=1 length=110592
+RGB32 read 7: stream=1 flags=0 time=2999999 duration=333333 buffers=1 length=110592
+RGB32 read 8: stream=1 flags=0 time=3333332 duration=333334 buffers=1 length=110592
+RGB32 read 9: stream=1 flags=0 time=3666666 duration=333334 buffers=1 length=110592
+RGB32 read 10: stream=1 flags=0 time=4000000 duration=333332 buffers=1 length=110592
+RGB32 read 11: stream=1 flags=0 time=4333332 duration=333334 buffers=1 length=110592
+RGB32 read 12: stream=1 flags=0 time=4666666 duration=333333 buffers=1 length=110592
+RGB32 read 13: stream=1 flags=0 time=4999999 duration=333334 buffers=1 length=110592
+RGB32 read 14: stream=1 flags=0 time=5333333 duration=333333 buffers=1 length=110592
+RGB32 read 15: stream=1 flags=0 time=5666666 duration=333334 buffers=1 length=110592
+RGB32 read 16: stream=1 flags=0 time=6000000 duration=333333 buffers=1 length=110592
+RGB32 read 17: stream=1 flags=0 time=6333333 duration=333333 buffers=1 length=110592
+RGB32 read 18: stream=1 flags=0 time=6666666 duration=333333 buffers=1 length=110592
+RGB32 read 19: stream=1 flags=0 time=6999999 duration=333334 buffers=1 length=110592
+RGB32 read 20: stream=1 flags=0 time=7333333 duration=333333 buffers=1 length=110592
+RGB32 read 21: stream=1 flags=0 time=7666666 duration=333334 buffers=1 length=110592
+RGB32 read 22: stream=1 flags=0 time=8000000 duration=333332 buffers=1 length=110592
+RGB32 read 23: stream=1 flags=0 time=8333332 duration=333333 buffers=1 length=110592
+RGB32 read 24: stream=1 flags=MF_SOURCE_READERF_ENDOFSTREAM time=0 sample=null
+RGB32 samples=24
+NV12 MFCreateAttributes(1) -> 00000000
+NV12 MFCreateSourceResolver -> 00000000
+NV12 CreateObjectFromURL(av.mp4) -> 00000000 type=0
+NV12 MFCreateSourceReaderFromMediaSource -> 00000000 set
+NV12 SetCurrentMediaType(FIRST_VIDEO, MFVideoFormat_NV12 major+subtype) -> 00000000
+NV12 current video type count -> 00000000 14
+NV12 current video type MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+NV12 current video type MF_MT_AVG_BITRATE -> 00000000 u32=226270
+NV12 current video type MF_MT_COMPRESSED -> 00000000 u32=0
+NV12 current video type MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+NV12 current video type MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+NV12 current video type MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+NV12 current video type MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+NV12 current video type MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+NV12 current video type MF_MT_FRAME_RATE -> 00000000 u64=30,1
+NV12 current video type MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+NV12 current video type MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+NV12 current video type MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+NV12 current video type MF_MT_INTERLACE_MODE -> 00000000 u32=7
+NV12 current video type MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+NV12 read 0: stream=1 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED time=666666 duration=333334 buffers=1 length=41472
+NV12 read 1: stream=1 flags=0 time=1000000 duration=333332 buffers=1 length=41472
+NV12 read 2: stream=1 flags=0 time=1333332 duration=333334 buffers=1 length=41472
+NV12 read 3: stream=1 flags=0 time=1666666 duration=333333 buffers=1 length=41472
+NV12 read 4: stream=1 flags=0 time=1999999 duration=333334 buffers=1 length=41472
+NV12 read 5: stream=1 flags=0 time=2333333 duration=333333 buffers=1 length=41472
+NV12 read 6: stream=1 flags=0 time=2666666 duration=333333 buffers=1 length=41472
+NV12 read 7: stream=1 flags=0 time=2999999 duration=333333 buffers=1 length=41472
+NV12 read 8: stream=1 flags=0 time=3333332 duration=333334 buffers=1 length=41472
+NV12 read 9: stream=1 flags=0 time=3666666 duration=333334 buffers=1 length=41472
+NV12 read 10: stream=1 flags=0 time=4000000 duration=333332 buffers=1 length=41472
+NV12 read 11: stream=1 flags=0 time=4333332 duration=333334 buffers=1 length=41472
+NV12 read 12: stream=1 flags=0 time=4666666 duration=333333 buffers=1 length=41472
+NV12 read 13: stream=1 flags=0 time=4999999 duration=333334 buffers=1 length=41472
+NV12 read 14: stream=1 flags=0 time=5333333 duration=333333 buffers=1 length=41472
+NV12 read 15: stream=1 flags=0 time=5666666 duration=333334 buffers=1 length=41472
+NV12 read 16: stream=1 flags=0 time=6000000 duration=333333 buffers=1 length=41472
+NV12 read 17: stream=1 flags=0 time=6333333 duration=333333 buffers=1 length=41472
+NV12 read 18: stream=1 flags=0 time=6666666 duration=333333 buffers=1 length=41472
+NV12 read 19: stream=1 flags=0 time=6999999 duration=333334 buffers=1 length=41472
+NV12 read 20: stream=1 flags=0 time=7333333 duration=333333 buffers=1 length=41472
+NV12 read 21: stream=1 flags=0 time=7666666 duration=333334 buffers=1 length=41472
+NV12 read 22: stream=1 flags=0 time=8000000 duration=333332 buffers=1 length=41472
+NV12 read 23: stream=1 flags=0 time=8333332 duration=333333 buffers=1 length=41472
+NV12 read 24: stream=1 flags=MF_SOURCE_READERF_ENDOFSTREAM time=0 sample=null
+NV12 samples=24
+MFGetSystemTime: increasing=1
+RGB32 reader final Release -> 00000000 0
+NV12 reader final Release -> 00000000 0
+MFShutdown -> 00000000
+== M7 factory inventory
+export CreatePropertyStore: present
+export MFCombineSamples: present
+export MFSplitSample: present
+export MFConvertColorInfoFromDXVA: present
+export MFConvertColorInfoToDXVA: present
+export MFConvertFromFP16Array: present
+export MFConvertToFP16Array: present
+export MFCreateContentDecryptorContext: present
+export MFCreateContentProtectionDevice: present
+export MFIsContentProtectionDeviceSupported: present
+export MFGetContentProtectionSystemCLSID: present
+export MFCreateVideoDecryptorContext: present
+export MFStreamDescriptorProtectMediaType: present
+export MFCreateD3D12SynchronizationObject: present
+export MFCreateDXGICrossAdapterBuffer: present
+export MFCreateDXSurfaceBuffer: present
+export MFCreateMediaExtensionActivate: present
+export MFCreateMediaTypeFromProperties: present
+export MFCreatePropertiesFromMediaType: present
+export MFCreateMediaTypeFromRepresentation: present
+export MFCreateMuxStreamAttributes: present
+export MFCreateMuxStreamMediaType: present
+export MFCreateMuxStreamSample: present
+export MFCreateSharedMemoryMediaBufferFromMediaType: present
+export MFCreateVideoMediaTypeFromBitMapInfoHeader: present
+export MFCreateVideoMediaTypeFromBitMapInfoHeaderEx: present
+export MFCreateVideoMediaTypeFromVideoInfoHeader: present
+export MFCreateVideoMediaTypeFromVideoInfoHeader2: present
+export MFCreateWICBitmapBuffer: present
+export MFSerializeAttributesToStream: present
+export MFDeserializeAttributesFromStream: present
+export MFUnwrapMediaType: present
+export MFWrapMediaType: present
+export MFValidateMediaTypeSize: present
+export MFTraceError: present
+export MFTraceFuncEnter: present
+VideoInfoHeader2 NV12 176x144 -> 00000000 set
+VideoInfoHeader2 NV12 176x144 count -> 00000000 11
+VideoInfoHeader2 NV12 176x144 MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+VideoInfoHeader2 NV12 176x144 MF_MT_AVG_BITRATE -> 00000000 u32=1000000
+VideoInfoHeader2 NV12 176x144 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+VideoInfoHeader2 NV12 176x144 MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+VideoInfoHeader2 NV12 176x144 MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+VideoInfoHeader2 NV12 176x144 MF_MT_FRAME_RATE -> 00000000 u64=30,1
+VideoInfoHeader2 NV12 176x144 MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=12,11
+VideoInfoHeader2 NV12 176x144 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+VideoInfoHeader2 NV12 176x144 MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+VideoInfoHeader2 NV12 176x144 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+VideoInfoHeader2 NV12 176x144 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+VideoInfoHeader2 NV12 176x144 NULL subtype -> 00000000 set
+VideoInfoHeader2 NV12 176x144 NULL subtype count -> 00000000 11
+VideoInfoHeader2 NV12 176x144 NULL subtype MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+VideoInfoHeader2 NV12 176x144 NULL subtype MF_MT_AVG_BITRATE -> 00000000 u32=1000000
+VideoInfoHeader2 NV12 176x144 NULL subtype MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+VideoInfoHeader2 NV12 176x144 NULL subtype MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+VideoInfoHeader2 NV12 176x144 NULL subtype MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+VideoInfoHeader2 NV12 176x144 NULL subtype MF_MT_FRAME_RATE -> 00000000 u64=30,1
+VideoInfoHeader2 NV12 176x144 NULL subtype MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=12,11
+VideoInfoHeader2 NV12 176x144 NULL subtype MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+VideoInfoHeader2 NV12 176x144 NULL subtype MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+VideoInfoHeader2 NV12 176x144 NULL subtype MF_MT_INTERLACE_MODE -> 00000000 u32=2
+VideoInfoHeader2 NV12 176x144 NULL subtype MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+VideoInfoHeader2 NV12 source rect 160x120 interlace 0x80 -> 00000000 set
+VideoInfoHeader2 NV12 source rect 160x120 interlace 0x80 count -> 00000000 14
+VideoInfoHeader2 NV12 source rect 160x120 interlace 0x80 MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+VideoInfoHeader2 NV12 source rect 160x120 interlace 0x80 MF_MT_AVG_BITRATE -> 00000000 u32=1000000
+VideoInfoHeader2 NV12 source rect 160x120 interlace 0x80 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+VideoInfoHeader2 NV12 source rect 160x120 interlace 0x80 MF_MT_PAN_SCAN_ENABLED -> 00000000 u32=1
+VideoInfoHeader2 NV12 source rect 160x120 interlace 0x80 MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+VideoInfoHeader2 NV12 source rect 160x120 interlace 0x80 MF_MT_PAN_SCAN_APERTURE -> 00000000 blob len=16
+VideoInfoHeader2 NV12 source rect 160x120 interlace 0x80 MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+VideoInfoHeader2 NV12 source rect 160x120 interlace 0x80 MF_MT_FRAME_RATE -> 00000000 u64=30,1
+VideoInfoHeader2 NV12 source rect 160x120 interlace 0x80 MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=12,11
+VideoInfoHeader2 NV12 source rect 160x120 interlace 0x80 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+VideoInfoHeader2 NV12 source rect 160x120 interlace 0x80 MF_MT_MINIMUM_DISPLAY_APERTURE -> 00000000 blob len=16
+VideoInfoHeader2 NV12 source rect 160x120 interlace 0x80 MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+VideoInfoHeader2 NV12 source rect 160x120 interlace 0x80 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+VideoInfoHeader2 NV12 source rect 160x120 interlace 0x80 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+VideoInfoHeader2 short size -> 80070057
+VideoInfoHeader2 NULL out: exception c0000005
+VideoInfoHeader RGB32 176x144 -> 00000000 set
+VideoInfoHeader RGB32 176x144 count -> 00000000 10
+VideoInfoHeader RGB32 176x144 MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+VideoInfoHeader RGB32 176x144 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+VideoInfoHeader RGB32 176x144 MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966592
+VideoInfoHeader RGB32 176x144 MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+VideoInfoHeader RGB32 176x144 MF_MT_FRAME_RATE -> 00000000 u64=30,1
+VideoInfoHeader RGB32 176x144 MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+VideoInfoHeader RGB32 176x144 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+VideoInfoHeader RGB32 176x144 MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+VideoInfoHeader RGB32 176x144 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+VideoInfoHeader RGB32 176x144 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+VideoInfoHeader RGB32 176x144 NULL subtype -> 00000000 set
+VideoInfoHeader RGB32 176x144 NULL subtype count -> 00000000 10
+VideoInfoHeader RGB32 176x144 NULL subtype MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+VideoInfoHeader RGB32 176x144 NULL subtype MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+VideoInfoHeader RGB32 176x144 NULL subtype MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966592
+VideoInfoHeader RGB32 176x144 NULL subtype MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+VideoInfoHeader RGB32 176x144 NULL subtype MF_MT_FRAME_RATE -> 00000000 u64=30,1
+VideoInfoHeader RGB32 176x144 NULL subtype MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+VideoInfoHeader RGB32 176x144 NULL subtype MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+VideoInfoHeader RGB32 176x144 NULL subtype MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+VideoInfoHeader RGB32 176x144 NULL subtype MF_MT_INTERLACE_MODE -> 00000000 u32=2
+VideoInfoHeader RGB32 176x144 NULL subtype MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+BitMapInfoHeader RGB32 176x144 -> 80004005 null
+BitMapInfoHeader RGB32 176x-144 -> 80004005 null
+BitMapInfoHeaderEx RGB32 176x144 -> 00000000 set
+BitMapInfoHeaderEx RGB32 176x144 count -> 00000000 11
+BitMapInfoHeaderEx RGB32 176x144 MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BitMapInfoHeaderEx RGB32 176x144 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BitMapInfoHeaderEx RGB32 176x144 MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966592
+BitMapInfoHeaderEx RGB32 176x144 MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+BitMapInfoHeaderEx RGB32 176x144 MF_MT_FRAME_RATE -> 00000000 u64=30,1
+BitMapInfoHeaderEx RGB32 176x144 {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=32
+BitMapInfoHeaderEx RGB32 176x144 MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+BitMapInfoHeaderEx RGB32 176x144 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+BitMapInfoHeaderEx RGB32 176x144 MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+BitMapInfoHeaderEx RGB32 176x144 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+BitMapInfoHeaderEx RGB32 176x144 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+BitMapInfoHeaderEx NV12 176x144 -> 00000000 set
+BitMapInfoHeaderEx NV12 176x144 count -> 00000000 11
+BitMapInfoHeaderEx NV12 176x144 MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BitMapInfoHeaderEx NV12 176x144 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BitMapInfoHeaderEx NV12 176x144 MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+BitMapInfoHeaderEx NV12 176x144 MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+BitMapInfoHeaderEx NV12 176x144 MF_MT_FRAME_RATE -> 00000000 u64=30,1
+BitMapInfoHeaderEx NV12 176x144 {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=12
+BitMapInfoHeaderEx NV12 176x144 MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+BitMapInfoHeaderEx NV12 176x144 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+BitMapInfoHeaderEx NV12 176x144 MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+BitMapInfoHeaderEx NV12 176x144 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+BitMapInfoHeaderEx NV12 176x144 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+BitMapInfoHeaderEx short size -> 80070057
+FromRepresentation(AM_MEDIA_TYPE of NV12) -> 00000000 set
+FromRepresentation(AM_MEDIA_TYPE of NV12) count -> 00000000 10
+FromRepresentation(AM_MEDIA_TYPE of NV12) MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+FromRepresentation(AM_MEDIA_TYPE of NV12) MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+FromRepresentation(AM_MEDIA_TYPE of NV12) MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+FromRepresentation(AM_MEDIA_TYPE of NV12) MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+FromRepresentation(AM_MEDIA_TYPE of NV12) MF_MT_FRAME_RATE -> 00000000 u64=30,1
+FromRepresentation(AM_MEDIA_TYPE of NV12) MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+FromRepresentation(AM_MEDIA_TYPE of NV12) MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+FromRepresentation(AM_MEDIA_TYPE of NV12) MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+FromRepresentation(AM_MEDIA_TYPE of NV12) MF_MT_INTERLACE_MODE -> 00000000 u32=2
+FromRepresentation(AM_MEDIA_TYPE of NV12) MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+FromRepresentation(unknown representation GUID) -> c00d36b7
+FromRepresentation(NULL representation) -> 80070057
+MFWrapMediaType(NV12, Protected, sub) -> 00000000 set
+MFWrapMediaType(NV12, Protected, sub) count -> 00000000 3
+MFWrapMediaType(NV12, Protected, sub) MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Protected
+MFWrapMediaType(NV12, Protected, sub) MF_MT_WRAPPED_TYPE -> 00000000 blob len=168
+MFWrapMediaType(NV12, Protected, sub) MF_MT_SUBTYPE -> 00000000 guid=unnamed
+MFUnwrapMediaType -> 00000000 set
+unwrapped IsEqual flags=0xf identity=other
+MFUnwrapMediaType(not wrapped) -> c00d36e6 null
+MFWrapMediaType(NULL orig): exception c0000005
+MFValidateMediaTypeSize(FORMAT_VideoInfo 87) -> c00d36b4
+MFValidateMediaTypeSize(FORMAT_VideoInfo 88) -> c00d36b4
+MFValidateMediaTypeSize(FORMAT_VideoInfo2 111) -> c00d36b4
+MFValidateMediaTypeSize(FORMAT_VideoInfo2 112) -> c00d36b4
+MFValidateMediaTypeSize(FORMAT_WaveFormatEx 17) -> c00d36b4
+MFValidateMediaTypeSize(FORMAT_WaveFormatEx 18) -> 00000000
+MFValidateMediaTypeSize(FORMAT_MPEGVideo 99) -> c00d36b4
+MFValidateMediaTypeSize(FORMAT_MPEGVideo 100) -> c00d36b4
+MFValidateMediaTypeSize(FORMAT_MPEG2Video 131) -> c00d36b4
+MFValidateMediaTypeSize(FORMAT_MPEG2Video 132) -> c00d36b4
+MFValidateMediaTypeSize(FORMAT_MFVideoFormat 135) -> c00d36b4
+MFValidateMediaTypeSize(FORMAT_MFVideoFormat 136) -> c00d36b4
+MFValidateMediaTypeSize(GUID_NULL 0) -> 00000000
+MFValidateMediaTypeSize(GUID_NULL 4) -> 00000000
+MFValidateMediaTypeSize(FORMAT_VideoInfo, NULL, 88) -> c00d36b4
+MFValidateMediaTypeSize(FORMAT_VideoInfo, NULL, 0) -> c00d36b4
+MFCombineSamples(a, b, 1000 ms) -> 00000000 merged=1
+combined: buffers=2 length=160 time=0 duration=200000
+MFCombineSamples(over the 15 ms cap) -> 00000000 merged=0
+MFSplitSample(combined, 4) -> 00000000 count=2
+split 0: buffers=1 length=100 time=0 duration=100000
+split 1: buffers=1 length=60 time=100000 duration=100000
+MFSplitSample(single) -> 00000000 count=0 identity=none
+MFSplitSample(combined, max 1) -> 8007007a count=0
+MFSerializeAttributesToStream(4 items incl. IUnknown, 0) -> 00000000 bytes=117
+MFSerializeAttributesToStream(3 items, 0) -> 00000000 bytes=117
+MFDeserializeAttributesFromStream -> 00000000
+deserialized count -> 00000000 3
+deserialized {7a1c0703-3333-4c4c-9d9d-010203040506} -> 00000000 u32=7
+deserialized {7a1c0704-3333-4c4c-9d9d-010203040506} -> 00000000 str len=2
+deserialized {7a1c0705-3333-4c4c-9d9d-010203040506} -> 00000000 blob len=3
+MFSerializeAttributesToStream(UNKNOWN_BYREF) -> 00000000
+MFDeserializeAttributesFromStream(empty stream) -> 80070057
+MFSerializeAttributesToStream(NULL stream) -> c00d36b6
+MFConvertToFP16Array -> 00000000 0000 3c00 c000 7bff 0000 7c46 3555
+MFConvertFromFP16Array -> 00000000 00000000 3f800000 c0000000 477fe000 00000000 4788c000 3eaaa000
+MFConvertToFP16Array(count 0) -> 00000000
+MFConvertColorInfoToDXVA(BT.709 type) -> 00000000 0x288ca5cc
+MFConvertColorInfoFromDXVA(0) -> 00000000 matrix=0 primaries=0 transfer=0 range=0 siting=0 lighting=0
+MFConvertColorInfoFromDXVA(round trip) -> 00000000 matrix=1 primaries=2 transfer=5 range=2 siting=5 lighting=3
+MFConvertColorInfoFromDXVA(0xFFFFFFFF) -> 00000000 matrix=7 primaries=0 transfer=0 range=0 siting=0 lighting=0
+MFCreatePropertiesFromMediaType(NV12, IPropertyStore) -> 80004002 null
+MFCreatePropertiesFromMediaType(NV12, IMFAttributes) -> 80004002 null
+CreatePropertyStore -> 00000000 set
+CreatePropertyStore count -> 00000000 0
+CreatePropertyStore SetValue -> 00000000
+CreatePropertyStore count after SetValue -> 00000000 1
+CreatePropertyStore QI IID_IPropertyStore -> 00000000
+CreatePropertyStore QI IID_IMFAttributes -> 80004002
+CreatePropertyStore(NULL) -> 80070057
+MFCreateDXSurfaceBuffer(IDirect3DSurface9, NULL): exception c0000005
+MFCreateDXSurfaceBuffer(IDirect3DSurface9, a non-surface) -> 80004002 null
+MFCreateWICBitmapBuffer(IWICBitmap, NULL): exception c0000005
+MFCreateWICBitmapBuffer(IWICBitmap, a non-bitmap) -> 80004002 null
+MFCreateContentProtectionDevice(PlayReady) -> 80004002 out=null
+MFCreateContentProtectionDevice(GUID_NULL) -> 80004002 out=null
+MFCreateContentProtectionDevice(PlayReady, NULL) -> 80004003
+MFIsContentProtectionDeviceSupported(PlayReady) -> 00000000 supported=0
+MFIsContentProtectionDeviceSupported(GUID_NULL) -> 00000000 supported=0
+MFIsContentProtectionDeviceSupported(PlayReady, NULL) -> 80070057
+MFGetContentProtectionSystemCLSID(PlayReady) -> c00d36d5 clsid=null
+MFGetContentProtectionSystemCLSID(GUID_NULL) -> c00d36d5 clsid=null
+MFGetContentProtectionSystemCLSID(PlayReady, NULL) -> 80004003
+MFCreateContentDecryptorContext(PlayReady, NULL, NULL) -> 80070057
+MFCreateContentDecryptorContext(GUID_NULL, NULL, NULL) -> 80070057
+MFCreateD3D12SynchronizationObject(NULL device) -> 80070057
+MFCreateD3D12SynchronizationObject(NULL device) out=null
+MFCreateMediaExtensionActivate(Windows.Media.Nonexistent, IMFActivate) -> 00000000 out=set
+extension activate attribute count -> 00000000 2
+extension activate ActivateObject -> 80040154 null
+MFCreateMediaExtensionActivate(NULL) -> 80070057
+MFCreateMediaExtensionActivate(Windows.Media.Nonexistent, IMFTransform) -> 80004002 out=null
+MFCreateMuxStreamAttributes(empty) -> 00000000 set
+MFCreateMuxStreamAttributes(one type) -> 00000000 set
+MFCreateMuxStreamAttributes(one type) count -> 00000000 1
+MFCreateMuxStreamAttributes(one type) {6ea542b0-281f-4231-a464-fe2f5022501c} -> 00000000 unknown
+MFCreateMuxStreamAttributes(NULL) -> 80070057
+MFCreateMuxStreamMediaType(empty) -> 00000000 set
+MFCreateMuxStreamMediaType(one type) -> 00000000 set
+MFCreateMuxStreamMediaType(one type) count -> 00000000 2
+MFCreateMuxStreamMediaType(one type) {13c78fb5-f275-4ea0-bb5f-0249832b0d6e} -> 00000000 unknown
+MFCreateMuxStreamMediaType(one type) MF_MT_MAJOR_TYPE -> 00000000 guid=unnamed
+MFCreateMuxStreamSample(empty) -> 00000000 set
+MFCreateMuxStreamSample(one sample) -> 00000000 set
+mux sample: buffers=1 length=8 time=0 duration=1000
+== M7 D3D11 caps
+D3D11CreateDevice(HARDWARE, VIDEO_SUPPORT) -> 00000000 fl=0xb000
+CheckFormatSupport(NV12) -> 00000000 0xc282c320
+CheckFeatureSupport(FORMAT_SUPPORT2, NV12) -> 00000000 0x00010480
+CheckFormatSupport(P010) -> 00000000 0x0282c320
+CheckFeatureSupport(FORMAT_SUPPORT2, P010) -> 00000000 0x00000480
+CheckFormatSupport(P016) -> 00000000 0x0282c320
+CheckFeatureSupport(FORMAT_SUPPORT2, P016) -> 00000000 0x00000480
+CheckFormatSupport(YUY2) -> 00000000 0x02820320
+CheckFeatureSupport(FORMAT_SUPPORT2, YUY2) -> 00000000 0x00010480
+CheckFormatSupport(AYUV) -> 00000000 0x0282f320
+CheckFeatureSupport(FORMAT_SUPPORT2, AYUV) -> 00000000 0x00000480
+CheckFormatSupport(Y210) -> 00000000 0x02820320
+CheckFeatureSupport(FORMAT_SUPPORT2, Y210) -> 00000000 0x00000480
+CheckFormatSupport(Y410) -> 00000000 0x02820320
+CheckFeatureSupport(FORMAT_SUPPORT2, Y410) -> 00000000 0x00000480
+CheckFormatSupport(NV11) -> 80004005 0x00000000
+CheckFeatureSupport(FORMAT_SUPPORT2, NV11) -> 80004005 0x00000000
+CheckFormatSupport(420_OPAQUE) -> 00000000 0x00000020
+CheckFeatureSupport(FORMAT_SUPPORT2, 420_OPAQUE) -> 00000000 0x00000400
+CheckFormatSupport(B8G8R8A8_UNORM) -> 00000000 0x03fef3f3
+CheckFeatureSupport(FORMAT_SUPPORT2, B8G8R8A8_UNORM) -> 00000000 0x000106c0
+CheckFormatSupport(R8_UNORM) -> 00000000 0x02f6f3f3
+CheckFeatureSupport(FORMAT_SUPPORT2, R8_UNORM) -> 00000000 0x000006c0
+CreateTexture2D(NV12 176x144, BIND_DECODER) -> 80070057
+CreateTexture2D(NV12 176x144, BIND_DECODER|SHADER_RESOURCE) -> 80070057
+CreateTexture2D(NV12 176x144, BIND_DECODER|RENDER_TARGET) -> 80070057
+CreateTexture2D(NV12 176x144, BIND_DECODER array 23) -> 80070057
+CreateTexture2D(NV12 176x144, BIND_DECODER|SHADER_RESOURCE array 11) -> 80070057
+CreateTexture2D(NV12 176x144, BIND_DECODER misc SHARED|SHARED_NTHANDLE) -> 80070057
+CreateTexture2D(NV12 176x144, BIND_DECODER misc SHARED_KEYEDMUTEX) -> 80070057
+CreateTexture2D(NV12 176x144, BIND_DECODER misc SHARED) -> 80070057
+CreateTexture2D(NV12 176x144, SHADER_RESOURCE misc SHARED|SHARED_NTHANDLE) -> 00000000 bind=0x8 misc=0x802 array=1
+CreateTexture2D(NV12 176x144, BIND_VIDEO_ENCODER) -> 00000000 bind=0x400 misc=0x0 array=1
+CreateTexture2D(NV12 176x144, BIND_DECODER|UNORDERED_ACCESS) -> 80070057
+CreateTexture2D(P010 176x144, BIND_DECODER) -> 80070057
+CreateTexture2D(P010 176x144, BIND_DECODER|SHADER_RESOURCE) -> 80070057
+CreateTexture2D(P010 176x144, BIND_DECODER|RENDER_TARGET) -> 80070057
+CreateTexture2D(P010 176x144, BIND_DECODER array 23) -> 80070057
+CreateTexture2D(P010 176x144, BIND_DECODER|SHADER_RESOURCE array 11) -> 80070057
+CreateTexture2D(P010 176x144, BIND_DECODER misc SHARED|SHARED_NTHANDLE) -> 80070057
+CreateTexture2D(P010 176x144, BIND_DECODER misc SHARED_KEYEDMUTEX) -> 80070057
+CreateTexture2D(P010 176x144, BIND_DECODER misc SHARED) -> 80070057
+CreateTexture2D(P010 176x144, SHADER_RESOURCE misc SHARED|SHARED_NTHANDLE) -> 00000000 bind=0x8 misc=0x802 array=1
+CreateTexture2D(P010 176x144, BIND_VIDEO_ENCODER) -> 80070057
+CreateTexture2D(P010 176x144, BIND_DECODER|UNORDERED_ACCESS) -> 80070057
+CreateTexture2D(B8G8R8A8_UNORM 176x144, BIND_DECODER) -> 80070057
+CreateTexture2D(B8G8R8A8_UNORM 176x144, BIND_DECODER|SHADER_RESOURCE) -> 80070057
+CreateTexture2D(B8G8R8A8_UNORM 176x144, BIND_DECODER|RENDER_TARGET) -> 80070057
+CreateTexture2D(B8G8R8A8_UNORM 176x144, BIND_DECODER array 23) -> 80070057
+CreateTexture2D(B8G8R8A8_UNORM 176x144, BIND_DECODER|SHADER_RESOURCE array 11) -> 80070057
+CreateTexture2D(B8G8R8A8_UNORM 176x144, BIND_DECODER misc SHARED|SHARED_NTHANDLE) -> 80070057
+CreateTexture2D(B8G8R8A8_UNORM 176x144, BIND_DECODER misc SHARED_KEYEDMUTEX) -> 80070057
+CreateTexture2D(B8G8R8A8_UNORM 176x144, BIND_DECODER misc SHARED) -> 80070057
+CreateTexture2D(B8G8R8A8_UNORM 176x144, SHADER_RESOURCE misc SHARED|SHARED_NTHANDLE) -> 00000000 bind=0x8 misc=0x802 array=1
+CreateTexture2D(B8G8R8A8_UNORM 176x144, BIND_VIDEO_ENCODER) -> 80070057
+CreateTexture2D(B8G8R8A8_UNORM 176x144, BIND_DECODER|UNORDERED_ACCESS) -> 80070057
+CreateTexture2D(R8_UNORM 176x144, BIND_DECODER) -> 80070057
+CreateTexture2D(R8_UNORM 176x144, BIND_DECODER|SHADER_RESOURCE) -> 80070057
+CreateTexture2D(R8_UNORM 176x144, BIND_DECODER|RENDER_TARGET) -> 80070057
+CreateTexture2D(R8_UNORM 176x144, BIND_DECODER array 23) -> 80070057
+CreateTexture2D(R8_UNORM 176x144, BIND_DECODER|SHADER_RESOURCE array 11) -> 80070057
+CreateTexture2D(R8_UNORM 176x144, BIND_DECODER misc SHARED|SHARED_NTHANDLE) -> 80070057
+CreateTexture2D(R8_UNORM 176x144, BIND_DECODER misc SHARED_KEYEDMUTEX) -> 80070057
+CreateTexture2D(R8_UNORM 176x144, BIND_DECODER misc SHARED) -> 80070057
+CreateTexture2D(R8_UNORM 176x144, SHADER_RESOURCE misc SHARED|SHARED_NTHANDLE) -> 00000000 bind=0x8 misc=0x802 array=1
+CreateTexture2D(R8_UNORM 176x144, BIND_VIDEO_ENCODER) -> 80070057
+CreateTexture2D(R8_UNORM 176x144, BIND_DECODER|UNORDERED_ACCESS) -> 80070057
+CreateTexture2D(NV12 175x143, BIND_DECODER) -> 80070057
+device QI ID3D11VideoDevice -> 80004002 null
+== M7 reader D3D
+== Reader D3D
+D3D11CreateDevice(HARDWARE, VIDEO_SUPPORT|BGRA_SUPPORT) -> 00000000
+driver: hardware+video
+feature level: D3D_FEATURE_LEVEL_11_0
+ResetDevice -> 00000000
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 create -> 00000000
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 SetCurrentMediaType -> 00000000
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 first sample: dxgi format=103 192x144 array=1 usage=0 bind=0x400 misc=0x0 sub=0 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 transforms: count=1 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL] end=c00d36bf
+D3D_MANAGER MFVideoFormat_NV12 create -> 00000000
+D3D_MANAGER MFVideoFormat_NV12 SetCurrentMediaType -> 00000000
+D3D_MANAGER MFVideoFormat_NV12 first sample: dxgi format=103 192x144 array=1 usage=0 bind=0x400 misc=0x0 sub=0 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED
+D3D_MANAGER MFVideoFormat_NV12 transforms: count=1 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL] end=c00d36bf
+D3D_MANAGER+D3D_OPTIONAL MFVideoFormat_NV12 create -> 00000000
+D3D_MANAGER+D3D_OPTIONAL MFVideoFormat_NV12 SetCurrentMediaType -> 00000000
+D3D_MANAGER+D3D_OPTIONAL MFVideoFormat_NV12 first sample: dxgi format=103 192x144 array=1 usage=0 bind=0x400 misc=0x0 sub=0 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED
+D3D_MANAGER+D3D_OPTIONAL MFVideoFormat_NV12 transforms: count=1 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL] end=c00d36bf
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 create -> 00000000
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 SetCurrentMediaType -> 00000000
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 first sample: dxgi format=103 192x144 array=1 usage=0 bind=0x400 misc=0x0 sub=0 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 transforms: count=1 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL] end=c00d36bf
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_NV12 create -> 00000000
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_NV12 SetCurrentMediaType -> 00000000
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_NV12 first sample: dxgi format=103 192x144 array=1 usage=0 bind=0x400 misc=0x0 sub=0 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_NV12 transforms: count=1 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL] end=c00d36bf
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 create -> 00000000
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 SetCurrentMediaType -> 00000000
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 first sample: dxgi format=88 176x144 array=1 usage=0 bind=0x28 misc=0x0 sub=0 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 transforms: count=2 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL,MFT_CATEGORY_VIDEO_PROCESSOR/GUID_NULL] end=c00d36bf
+D3D_MANAGER MFVideoFormat_RGB32 create -> 00000000
+D3D_MANAGER MFVideoFormat_RGB32 SetCurrentMediaType -> c00d36b4
+D3D_MANAGER+D3D_OPTIONAL MFVideoFormat_RGB32 create -> 00000000
+D3D_MANAGER+D3D_OPTIONAL MFVideoFormat_RGB32 SetCurrentMediaType -> c00d36b4
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_RGB32 create -> 00000000
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_RGB32 SetCurrentMediaType -> c00d36b4
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_RGB32 create -> 00000000
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_RGB32 SetCurrentMediaType -> 00000000
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_RGB32 first sample: dxgi format=88 176x144 array=1 usage=0 bind=0x28 misc=0x0 sub=0 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_RGB32 transforms: count=2 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL,MFT_CATEGORY_VIDEO_PROCESSOR/GUID_NULL] end=c00d36bf
+D3D_MANAGER+ADVANCED MFVideoFormat_ARGB32 create -> 00000000
+D3D_MANAGER+ADVANCED MFVideoFormat_ARGB32 SetCurrentMediaType -> 00000000
+D3D_MANAGER+ADVANCED MFVideoFormat_ARGB32 first sample: dxgi format=87 176x144 array=1 usage=0 bind=0x28 misc=0x0 sub=0 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED
+D3D_MANAGER+ADVANCED MFVideoFormat_ARGB32 transforms: count=2 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL,MFT_CATEGORY_VIDEO_PROCESSOR/GUID_NULL] end=c00d36bf
+D3D_MANAGER MFVideoFormat_ARGB32 create -> 00000000
+D3D_MANAGER MFVideoFormat_ARGB32 SetCurrentMediaType -> c00d36b4
+D3D_MANAGER+D3D_OPTIONAL MFVideoFormat_ARGB32 create -> 00000000
+D3D_MANAGER+D3D_OPTIONAL MFVideoFormat_ARGB32 SetCurrentMediaType -> c00d36b4
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_ARGB32 create -> 00000000
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_ARGB32 SetCurrentMediaType -> c00d36b4
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_ARGB32 create -> 00000000
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_ARGB32 SetCurrentMediaType -> 00000000
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_ARGB32 first sample: dxgi format=87 176x144 array=1 usage=0 bind=0x28 misc=0x0 sub=0 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_ARGB32 transforms: count=2 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL,MFT_CATEGORY_VIDEO_PROCESSOR/GUID_NULL] end=c00d36bf
+== End
+faults -> 00000000 4

@@ -26,7 +26,7 @@
 #include <netinet/ip.h>
 #include <sys/socket.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ws2_32 {
 
 namespace {
 
@@ -582,4 +582,4 @@ u32 ws2_ntstatus_to_wsa_error(u32 status) {
     return static_cast<i32>(status) >= 0 ? 0u : WSAEINVAL;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ws2_32

@@ -947,7 +947,7 @@ TEST_F(InterpreterOracleContract, Pause) {
 
 // A non-linear MOV r, [mem] between a carry producer and its ADC/SBB consumer.
 // The load's two-region bounds check is a pair of SUBS and, unlike the store
-// path, does not spill/fill NZCV -- so compile_arithmetic must NOT take its
+// path, does not spill/fill NZCV -- so compile_arithmetic must not take its
 // "directly preceding ADD leaves NZCV live" fast path across one. The register
 // and store forms are here as controls: they genuinely do preserve NZCV, so a
 // fix that simply stopped fusing everywhere would still pass this test.

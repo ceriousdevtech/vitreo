@@ -2,30 +2,28 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file overlapped_io.cpp
-/// @brief GetOverlappedResult and CancelIo/CancelIoEx.
+/// @brief GetOverlappedResult(Ex) and CancelIo / CancelIoEx / CancelSynchronousIo.
 ///
-/// CPU-Z Overlapped I/O banner.
-///
-/// Closed cut from kernel32_ext.cpp — verified closed with
-/// tools/architecture/plan_extraction.py before moving.
+/// Reads the completion state an OVERLAPPED carries, waiting when asked to, and
+/// cancels pending I/O. Observed with CPU-Z.
 
 #include "winapi/kernel32/filesystem/directory_changes.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
 #include "winapi/kernel32/kernel32_ext_internal.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/filesystem/hid_io_status.generated.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
 #include "winapi/kernel32/filesystem/file_search.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/error/nt_status_to_dos.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/synchronization/critical_section.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include <vitreo/diagnostics.hpp>
@@ -45,7 +43,7 @@
 #include "capsule/vfs/filesystem.hpp"
 #include "capsule/vfs/win_path.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <array>
 #include <atomic>
@@ -82,40 +80,19 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
-// CPU-Z: Overlapped I/O
+// Overlapped I/O (observed with CPU-Z)
 // =============================================================================
 
 namespace {
 
-/// NTSTATUS left in OVERLAPPED.Internal by Vitreo's completion paths ->
-/// the Win32 error GetOverlappedResult reports (ntstatus.h / winerror.h;
-/// RtlNtStatusToDosError). Facility-7 statuses carry the Win32 code.
+/// NTSTATUS left in OVERLAPPED.Internal -> the Win32 error
+/// GetOverlappedResult reports: RtlNtStatusToDosError's mapping
+/// (overlapped_status_probe{32,64}.expected).
 u32 overlapped_status_to_win32(u32 status) {
-    const u32 facility_prefix = status & 0xFFFF0000u;
-    if (facility_prefix == 0x80070000u || facility_prefix == 0xC0070000u) {
-        return status & 0xFFFFu;
-    }
-    switch (status) {
-        case hid_io_status::kSTATUS_DEVICE_NOT_CONNECTED: return error_codes::ERROR_DEVICE_NOT_CONNECTED;
-        case hid_io_status::kSTATUS_NOT_SUPPORTED: return error_codes::ERROR_NOT_SUPPORTED;
-        case hid_io_status::kSTATUS_INVALID_PARAMETER: return error_codes::ERROR_INVALID_PARAMETER;
-        case hid_sdk::kSTATUS_INVALID_BUFFER_SIZE: return error_codes::ERROR_INVALID_USER_BUFFER;
-        case hid_io_status::kSTATUS_CANCELLED: return error_codes::ERROR_OPERATION_ABORTED;  // STATUS_CANCELLED
-        case hid_io_status::kSTATUS_ACCESS_DENIED: return error_codes::ERROR_ACCESS_DENIED;      // STATUS_ACCESS_DENIED
-        case hid_io_status::kSTATUS_INVALID_HANDLE: return error_codes::ERROR_INVALID_HANDLE;     // STATUS_INVALID_HANDLE
-        case 0xC0000011u: return error_codes::ERROR_HANDLE_EOF;         // STATUS_END_OF_FILE
-        case 0xC000014Bu: return error_codes::ERROR_BROKEN_PIPE;        // STATUS_PIPE_BROKEN
-        case 0xC00000B0u: return 233;  // STATUS_PIPE_DISCONNECTED -> ERROR_PIPE_NOT_CONNECTED
-        case 0xC00000B3u: return 536;  // STATUS_PIPE_LISTENING -> ERROR_PIPE_LISTENING
-        case 0x80000005u: return 234;  // STATUS_BUFFER_OVERFLOW -> ERROR_MORE_DATA
-        case hid_io_status::kSTATUS_ACCESS_VIOLATION: return error_codes::ERROR_NOACCESS;           // STATUS_ACCESS_VIOLATION
-        case 0x0000010Bu: return 745;   // STATUS_NOTIFY_CLEANUP -> ERROR_NOTIFY_CLEANUP
-        case 0x0000010Cu: return 1022;  // STATUS_NOTIFY_ENUM_DIR -> ERROR_NOTIFY_ENUM_DIR
-        default: return 31;            // ERROR_GEN_FAILURE
-    }
+    return rtl_nt_status_to_dos_error(status);
 }
 
 } // namespace
@@ -476,4 +453,4 @@ void Kernel32ExtManager::impl_CancelSynchronousIo(Marshaler& m) {
     m.set_return(1);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

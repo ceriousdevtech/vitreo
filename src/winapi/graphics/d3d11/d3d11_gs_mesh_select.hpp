@@ -2,9 +2,8 @@
 #pragma once
 
 /// @file d3d11_gs_mesh_select.hpp
-/// @brief WS5: which path a D3D11 geometry-shader draw takes -- one in-pass
-///        capture plus a Metal mesh draw, or the three-pass emulation
-///        (host-offload plan WS5, Task 7).
+/// @brief which path a D3D11 geometry-shader draw takes -- one in-pass
+///        capture plus a Metal mesh draw, or the three-pass emulation.
 ///
 /// The choice is total and static: a pure function of what the geometry
 /// shader is (GsMeshStatic, decided at creation), what the draw is
@@ -34,8 +33,8 @@ void force_for_test(Force) noexcept;
 struct GsMeshStatic {
     bool eligible{false};
     const char* why{"not built"};
-    graphics::GsMeshFit fit{};
-    graphics::GsMeshLayout layout{};
+    ::vitreo::graphics::GsMeshFit fit{};
+    ::vitreo::graphics::GsMeshLayout layout{};
 };
 
 // d3d11.h values (D3D11_BLEND_OP, D3D11_COMPARISON_FUNC, D3D11_STENCIL_OP).
@@ -76,7 +75,7 @@ struct GsDrawFacts {
     bool wireframe{false};
     bool ps_reads_builtin_primitive_id{false};
     /// The pixel shader reads SV_RenderTargetArrayIndex / SV_ViewportArrayIndex
-    /// and the geometry shader does NOT write that value. One it writes is
+    /// and the geometry shader does not write that value. One it writes is
     /// the mesh primitive's own [[render_target_array_index]] /
     /// [[viewport_array_index]], which the fragment stage reads back as the
     /// same builtin on either path.
@@ -100,7 +99,7 @@ struct GsDrawFacts {
 /// order across mesh threadgroups; D3D11 requires input-primitive order).
 [[nodiscard]] bool order_independent(const GsDrawFacts&) noexcept;
 
-/// True when the whole draw is ONE mesh: every invocation fits the shader's
+/// True when the whole draw is one mesh: every invocation fits the shader's
 /// threadgroup (GsMeshFit::invocations_per_group). A mesh's primitives are
 /// rasterized in primitive-index order, and the mesh lays them out
 /// invocation-major -- input primitive, then GS instance, then emit order,

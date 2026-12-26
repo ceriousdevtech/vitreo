@@ -1,0 +1,99 @@
+bitness	32
+pioinfo_present	1	1
+pioinfo_array	0	1
+pioinfo_array	1	0
+pioinfo_array	2	0
+pioinfo_array	3	0
+pioinfo_array	4	0
+pioinfo_array	5	0
+pioinfo_array	6	0
+pioinfo_array	7	0
+pioinfo_array	8	0
+pioinfo_array	9	0
+pioinfo_array	10	0
+pioinfo_array	11	0
+pioinfo_array	12	0
+pioinfo_array	13	0
+pioinfo_array	14	0
+pioinfo_array	15	0
+pioinfo_array	16	0
+pioinfo_array	17	0
+pioinfo_array	18	0
+pioinfo_array	19	0
+pioinfo_array	20	0
+pioinfo_array	21	0
+pioinfo_array	22	0
+pioinfo_array	23	0
+pioinfo_array	24	0
+pioinfo_array	25	0
+pioinfo_array	26	0
+pioinfo_array	27	0
+pioinfo_array	28	0
+pioinfo_array	29	0
+pioinfo_array	30	0
+pioinfo_array	31	0
+pioinfo_array	32	0
+pioinfo_array	33	0
+pioinfo_array	34	0
+pioinfo_array	35	0
+pioinfo_array	36	0
+pioinfo_array	37	0
+pioinfo_array	38	0
+pioinfo_array	39	0
+pioinfo_array	40	0
+pioinfo_array	41	0
+pioinfo_array	42	0
+pioinfo_array	43	0
+pioinfo_array	44	0
+pioinfo_array	45	0
+pioinfo_array	46	0
+pioinfo_array	47	0
+pioinfo_array	48	0
+pioinfo_array	49	0
+pioinfo_array	50	0
+pioinfo_array	51	0
+pioinfo_array	52	0
+pioinfo_array	53	0
+pioinfo_array	54	0
+pioinfo_array	55	0
+pioinfo_array	56	0
+pioinfo_array	57	0
+pioinfo_array	58	0
+pioinfo_array	59	0
+pioinfo_array	60	0
+pioinfo_array	61	0
+pioinfo_array	62	0
+pioinfo_array	63	0
+pioinfo_array	64	0
+pioinfo_array	65	0
+pioinfo_array	66	1
+pioinfo_array	67	1
+pioinfo_array	68	1
+pioinfo_array	69	0
+stride	36	244
+badioinfo	ffffffff800a000000000000000000000000000000000000000000000000000000000000
+fd	stdin	0	254	54020000810a0a0a04000000ffffffffffffffff000000000000000000000000a00f0000
+fd	stdout	1	244	44020000810a0a0a04000000ffffffffffffffff000000000000000000000000a00f0000
+fd	stderr	2	234	34020000890a0a0a04000000ffffffffffffffff000000000000000000000000a00f0000
+fd	rdwr_text	3	110	10010000810a0a0a04000000ffffffffffffffff000000000000000000000000a00f0000
+fd	wronly_binary	3	110	10010000010a0a0a04000000ffffffffffffffff000000000000000000000000a00f0000
+fd	append	3	110	10010000a10a0a0a04000000ffffffffffffffff000000000000000000000000a00f0000
+fd	noinherit	3	110	10010000910a0a0a04000000ffffffffffffffff000000000000000000000000a00f0000
+closed_fd_after	ffffffff000a0a0a04000000ffffffffffffffff000000000000000000000000a00f0000
+fd	pipe_read_text	3	114	14010000890a0a0a04000000ffffffffffffffff000000000000000000000000a00f0000
+fd	pipe_write_text	4	118	18010000890a0a0a04000000ffffffffffffffff000000000000000000000000a00f0000
+fd	pipe_read_bin_noinherit	3	118	18010000190a0a0a04000000ffffffffffffffff000000000000000000000000a00f0000
+fd	nul_device	3	114	14010000410a0a0a04000000ffffffffffffffff000000000000000000000000a00f0000
+fd	dup2_40	40	118	18010000010a000004000000ffffffffffffffff000000000000000000000000a00f0000
+after_dup2_100	111100
+fd	dup2_100	100	118	18010000810a000004000000ffffffffffffffff000000000000000000000000a00f0000
+mbsdec_mid	1	1234
+mbsdec_end	2	1234
+mbsdec_start	-99	1234
+mbsdec_before	-99	1234
+mbsdec_null_start	-99	22
+mbsdec_null_cur	0	22
+gets	0	1	6c696e65206f6e6500787878	1234
+gets	1	1	6c696e652074776f00787878	1234
+gets	2	0	787878787878787878787878	1234
+gets_null	skipped

@@ -29,7 +29,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 namespace {
 
 std::vector<std::string> read_lines(const char* name) {
@@ -556,45 +556,45 @@ TEST_F(D3D12CapsTest, LayoutRulesUseTheDeviceFacts) {
 
 /// A backend with an Apple GPU's answers: 1/2/4x MSAA, unified memory,
 /// 16 GiB buffers, no sparse textures.
-class AppleLikeBackend final : public graphics::GraphicsBackendDevice {
+class AppleLikeBackend final : public ::vitreo::graphics::GraphicsBackendDevice {
 public:
     [[nodiscard]] bool available() const noexcept override { return true; }
     [[nodiscard]] std::string backend_device_name() const override { return "Fake"; }
     [[nodiscard]] void* native_device() const noexcept override { return nullptr; }
     [[nodiscard]] void* native_command_queue() const noexcept override { return nullptr; }
-    [[nodiscard]] std::unique_ptr<graphics::BackendBuffer> create_buffer(
-        const graphics::BackendBufferDesc&, const void*) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendBuffer> create_buffer(
+        const ::vitreo::graphics::BackendBufferDesc&, const void*) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendTexture2D> create_texture_2d(
-        const graphics::BackendTexture2DDesc&, const void*, unsigned) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendTexture2D> create_texture_2d(
+        const ::vitreo::graphics::BackendTexture2DDesc&, const void*, unsigned) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendSwapChain> create_swap_chain(
-        const graphics::BackendSwapChainDesc&) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendSwapChain> create_swap_chain(
+        const ::vitreo::graphics::BackendSwapChainDesc&) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendPipeline> create_pipeline(
-        const graphics::BackendPipelineDesc&) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendPipeline> create_pipeline(
+        const ::vitreo::graphics::BackendPipelineDesc&) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendComputePipeline> create_compute_pipeline(
-        const graphics::BackendComputePipelineDesc&) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendComputePipeline> create_compute_pipeline(
+        const ::vitreo::graphics::BackendComputePipelineDesc&) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendRenderPass> create_render_pass_standalone(
-        const graphics::BackendRenderPassDesc&) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendRenderPass> create_render_pass_standalone(
+        const ::vitreo::graphics::BackendRenderPassDesc&) override {
         return nullptr;
     }
-    [[nodiscard]] bool dispatch(const graphics::BackendDispatchCall&) override { return false; }
-    [[nodiscard]] bool copy_buffer(graphics::BackendBuffer*, const graphics::BackendBuffer*) override {
+    [[nodiscard]] bool dispatch(const ::vitreo::graphics::BackendDispatchCall&) override { return false; }
+    [[nodiscard]] bool copy_buffer(::vitreo::graphics::BackendBuffer*, const ::vitreo::graphics::BackendBuffer*) override {
         return false;
     }
-    [[nodiscard]] bool copy_texture_2d(graphics::BackendTexture2D*,
-                                       const graphics::BackendTexture2D*) override {
+    [[nodiscard]] bool copy_texture_2d(::vitreo::graphics::BackendTexture2D*,
+                                       const ::vitreo::graphics::BackendTexture2D*) override {
         return false;
     }
-    [[nodiscard]] bool generate_mips(graphics::BackendTexture2D*) override { return false; }
+    [[nodiscard]] bool generate_mips(::vitreo::graphics::BackendTexture2D*) override { return false; }
     void flush() override {}
     [[nodiscard]] bool supports_texture_sample_count(u32 count) const override {
         return count == 1 || count == 2 || count == 4;

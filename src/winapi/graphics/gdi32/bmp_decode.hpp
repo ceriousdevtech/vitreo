@@ -13,7 +13,7 @@
 #include <span>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 struct DecodedBmp {
     i32 width{0};
@@ -40,4 +40,4 @@ struct DecodedBmp {
 [[nodiscard]] u16 compatible_bitmap_bpp(const DecodedBmp& bmp,
                                         u16 display_bpp) noexcept;
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::gdi32

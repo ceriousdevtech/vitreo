@@ -26,16 +26,18 @@
 /// None of them touches the thread's Win32 last error.
 
 #include "winapi/system/ntdll/nt_event.hpp"
+#include "winapi/core/export_table.hpp"
 
 #include "winapi/common/object_access_constants.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+#include "winapi/system/ntdll/object/object_namespace.hpp"
+#include "winapi/system/ntdll/object/object_attributes.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 
-#include <vector>
 
-namespace vitreo::winapi::ntdll {
+namespace vitreo::winapi::inline ntdll {
 
 namespace {
 
@@ -73,41 +75,38 @@ struct ObjectRequest {
 
 /// Read OBJECT_ATTRIBUTES (winternl): Length, RootDirectory, ObjectName,
 /// Attributes at pointer-sized strides; UNICODE_STRING Length then Buffer.
-u32 read_object_attributes(Marshaler& m, HandleTable& handles, GuestAddr oa,
-                           ObjectRequest& request) {
+u32 read_event_attributes(Marshaler& m, HandleTable& handles, GuestAddr oa,
+                          ObjectRequest& request) {
     if (oa == 0) return kStatusSuccess;
-    const bool is64 = m.cpu_is_64bit();
-    const u32 ptr = is64 ? 8u : 4u;
-    const auto length = m.read_u32(oa);
-    if (length.is_err() || length.value() != (is64 ? 48u : 24u)) return kStatusInvalidParameter;
-    const auto root = m.read_ptr(oa + ptr);
-    const auto name_ptr = m.read_ptr(oa + 2 * ptr);
-    const auto attributes = m.read_u32(oa + 3 * ptr);
-    if (root.is_err() || name_ptr.is_err() || attributes.is_err()) return kStatusInvalidParameter;
-    request.inherit = (attributes.value() & kObjInherit) != 0;
-    request.open_if = (attributes.value() & kObjOpenIf) != 0;
+    const ObjectAttributesPolicy policy{.fault_status = kStatusInvalidParameter};
+    ObjectAttributes attributes;
+    if (const u32 st = read_object_attributes(m, oa, policy, attributes); st != kStatusSuccess) {
+        return st;
+    }
+    request.inherit = (attributes.attributes & kObjInherit) != 0;
+    request.open_if = (attributes.attributes & kObjOpenIf) != 0;
 
     std::string nt_name;
-    if (name_ptr.value() != 0) {
-        const auto bytes = m.read_u16(name_ptr.value());
-        const auto buffer = m.read_ptr(name_ptr.value() + ptr);
-        if (bytes.is_err() || buffer.is_err()) return kStatusInvalidParameter;
-        if ((bytes.value() & 1u) != 0) return kStatusObjectNameInvalid;
-        std::vector<u16> text(bytes.value() / 2u);
-        for (usize i = 0; i < text.size(); ++i) {
-            const auto c = m.read_u16(buffer.value() + i * 2u);
-            if (c.is_err()) return kStatusInvalidParameter;
-            text[i] = c.value();
+    std::u16string text;
+    if (attributes.object_name != 0) {
+        if (const u32 st = read_object_name(m, attributes.object_name, policy.fault_status,
+                                            /*buffer_first=*/false, text);
+            st != kStatusSuccess) {
+            return st;
         }
-        if (!text.empty()) nt_name = utf16_to_utf8(text.data(), static_cast<int>(text.size()));
+        if (!text.empty()) {
+            nt_name = utf16_to_utf8(reinterpret_cast<const u16*>(text.data()),
+                                    static_cast<int>(text.size()));
+        }
     }
-    if (root.value() != 0) {
-        // Vitreo has no object directories (NtOpenDirectoryObject is an
-        // unsupported service), so a RootDirectory is never one: Windows
-        // rejects any other handle type as a mismatch.
-        return handles.get_type(static_cast<Handle>(root.value())) == HandleType::Invalid
-                   ? kStatusInvalidHandle
-                   : kStatusObjectTypeMismatch;
+    if (attributes.root != 0) {
+        // Relative to an object directory handle (nt_namespace_probe "event
+        // in dir"; no name is STATUS_OBJECT_NAME_INVALID, an absolute one
+        // STATUS_OBJECT_PATH_SYNTAX_BAD, another handle type a mismatch).
+        if (const u32 st = namespace_absolute_path(&handles, attributes.root, text, nt_name);
+            st != kStatusSuccess) {
+            return st;
+        }
     }
     if (nt_name.empty()) return kStatusSuccess;
     return nt_object_path_to_win32(nt_name, request.name);
@@ -163,26 +162,21 @@ u32 nt_object_path_to_win32(std::string_view nt_path, std::string& win32_name) {
     win32_name.clear();
     if (nt_path.empty()) return kStatusSuccess;
     if (nt_path.front() != '\\') return kStatusObjectPathSyntaxBad;
-    // Inside a BaseNamedObjects directory, "Global\", "Local\" and
-    // "Session\" are symbolic links; Vitreo honours the first two.
-    const auto leaf = [&](std::string_view rest, bool global) -> u32 {
-        if (rest.starts_with("Global\\")) {
-            rest.remove_prefix(7);
-            global = true;
-        } else if (rest.starts_with("Local\\")) {
-            rest.remove_prefix(6);
-        }
-        if (rest.empty()) return kStatusObjectNameInvalid;
-        if (rest.find('\\') != std::string_view::npos) return kStatusObjectPathNotFound;
-        win32_name = global ? "Global\\" + std::string(rest) : std::string(rest);
-        return kStatusSuccess;
-    };
-    const std::string session = session_directory();
-    if (nt_path.starts_with(session)) return leaf(nt_path.substr(session.size()), false);
-    if (nt_path.starts_with(kGlobalDirectory)) {
-        return leaf(nt_path.substr(kGlobalDirectory.size()), true);
+    // Walk the object namespace: links (Global, Local, Session, BNOLINKS\N)
+    // are followed, a missing directory is STATUS_OBJECT_PATH_NOT_FOUND, an
+    // object in the way a type mismatch (object/object_namespace.hpp).
+    const std::vector<u16> wide = utf8_to_utf16(std::string(nt_path));
+    std::u16string path(wide.begin(), wide.end());
+    while (!path.empty() && path.back() == 0) path.pop_back();
+    NamespaceLookup found;
+    if (const u32 st = namespace_lookup(nullptr, 0, path, /*follow_last=*/false, found);
+        st != kStatusSuccess) {
+        return st;
     }
-    return kStatusObjectPathNotFound;
+    // A directory or link is not an event, mutant, semaphore or section.
+    if (found.parent == nullptr || found.node != nullptr) return kStatusObjectTypeMismatch;
+    win32_name = namespace_object_key(*found.parent, found.leaf);
+    return kStatusSuccess;
 }
 
 std::string win32_object_name_to_nt(std::string_view win32_name) {
@@ -193,142 +187,410 @@ std::string win32_object_name_to_nt(std::string_view win32_name) {
     return session_directory() + std::string(win32_name);
 }
 
+/// What the event exports captured by reference: both outlive the
+/// registry, as the lambdas that held them already required.
+namespace {
+struct NtEventCtx {
+    SyncManager& sync;
+    HandleTable& handles;
+};
+}  // namespace
+
+static void ntdll_NtCreateEvent(Marshaler& m, NtEventCtx& c) {
+    SyncManager& sync = c.sync;
+    HandleTable& handles = c.handles;
+    const GuestAddr handle_out = m.arg_ptr(0);
+    const u32 access = static_cast<u32>(m.arg(1));
+    const GuestAddr oa = m.arg_ptr(2);
+    const u32 type = static_cast<u32>(m.arg(3));
+    const bool initial = (m.arg(4) & 0xFFu) != 0;
+    if (type > 1) {
+        m.set_return(kStatusInvalidParameter);
+        return;
+    }
+    ObjectRequest request;
+    if (const u32 st = read_event_attributes(m, handles, oa, request); st != kStatusSuccess) {
+        m.set_return(st);
+        return;
+    }
+    Handle h = NULL_HANDLE;
+    u32 error = 0;
+    {
+        PreserveLastError keep;
+        set_last_error(0);
+        h = sync.create_event(/*manual_reset=*/type == 0, initial, request.name, request.inherit,
+                              {}, access);
+        error = get_last_error();
+    }
+    if (h == NULL_HANDLE) {
+        m.set_return(error == error_codes::ERROR_INVALID_HANDLE  ? kStatusObjectTypeMismatch
+                     : error == error_codes::ERROR_ACCESS_DENIED ? kStatusAccessDenied
+                                                                 : kStatusNoMemory);
+        return;
+    }
+    u32 status = kStatusSuccess;
+    if (error == error_codes::ERROR_ALREADY_EXISTS) {
+        if (!request.open_if) {
+            PreserveLastError keep;
+            (void)sync.close_handle(h);
+            m.set_return(kStatusObjectNameCollision);
+            return;
+        }
+        status = kStatusObjectNameExists;
+    }
+    write_handle(m, handle_out, h);
+    m.set_return(status);
+}
+
+static void ntdll_NtOpenEvent(Marshaler& m, NtEventCtx& c) {
+    SyncManager& sync = c.sync;
+    HandleTable& handles = c.handles;
+    const GuestAddr handle_out = m.arg_ptr(0);
+    const u32 access = static_cast<u32>(m.arg(1));
+    ObjectRequest request;
+    if (const u32 st = read_event_attributes(m, handles, m.arg_ptr(2), request);
+        st != kStatusSuccess) {
+        m.set_return(st);
+        return;
+    }
+    if (request.name.empty()) {
+        m.set_return(kStatusObjectPathSyntaxBad);
+        return;
+    }
+    Handle h = NULL_HANDLE;
+    u32 error = 0;
+    {
+        PreserveLastError keep;
+        h = sync.open_event(access, request.name, request.inherit);
+        error = get_last_error();
+    }
+    if (h == NULL_HANDLE) {
+        m.set_return(error == error_codes::ERROR_INVALID_HANDLE  ? kStatusObjectTypeMismatch
+                     : error == error_codes::ERROR_ACCESS_DENIED ? kStatusAccessDenied
+                                                                 : kStatusObjectNameNotFound);
+        return;
+    }
+    write_handle(m, handle_out, h);
+    m.set_return(kStatusSuccess);
+}
+
+static void ntdll_NtSetEvent(Marshaler& m, NtEventCtx& c) {
+    SyncManager& sync = c.sync;
+    HandleTable& handles = c.handles;
+    change_event(m, sync, handles,
+                 [&sync](Handle h, bool* previous) { return sync.set_event(h, {}, previous); });
+}
+
+static void ntdll_NtResetEvent(Marshaler& m, NtEventCtx& c) {
+    SyncManager& sync = c.sync;
+    HandleTable& handles = c.handles;
+    change_event(m, sync, handles,
+                 [&sync](Handle h, bool* previous) { return sync.reset_event(h, {}, previous); });
+}
+
+static void ntdll_NtPulseEvent(Marshaler& m, NtEventCtx& c) {
+    SyncManager& sync = c.sync;
+    HandleTable& handles = c.handles;
+    change_event(m, sync, handles,
+                 [&sync](Handle h, bool* previous) { return sync.pulse_event(h, {}, previous); });
+}
+
+static void ntdll_NtClearEvent(Marshaler& m, NtEventCtx& c) {
+    SyncManager& sync = c.sync;
+    HandleTable& handles = c.handles;
+    const auto h = static_cast<Handle>(m.arg(0));
+    const u32 status = event_handle_status(sync, handles, h, sync_access::EVENT_MODIFY_STATE);
+    if (status != kStatusSuccess) {
+        m.set_return(status);
+        return;
+    }
+    PreserveLastError keep;
+    m.set_return(sync.reset_event(h) ? kStatusSuccess : kStatusInvalidHandle);
+}
+
+static void ntdll_NtQueryEvent(Marshaler& m, NtEventCtx& c) {
+    SyncManager& sync = c.sync;
+    HandleTable& handles = c.handles;
+    const auto h = static_cast<Handle>(m.arg(0));
+    const u32 info_class = static_cast<u32>(m.arg(1));
+    const GuestAddr info = m.arg_ptr(2);
+    const u32 length = static_cast<u32>(m.arg(3));
+    const GuestAddr return_length = m.arg_ptr(4);
+    if (info_class != 0) {
+        m.set_return(kStatusInvalidInfoClass);
+        return;
+    }
+    if (length != 8) {
+        m.set_return(kStatusInfoLengthMismatch);
+        return;
+    }
+    const u32 status = event_handle_status(sync, handles, h, kEventQueryState);
+    if (status != kStatusSuccess) {
+        m.set_return(status);
+        return;
+    }
+    bool manual_reset = false;
+    bool signaled = false;
+    if (!sync.query_event(h, manual_reset, signaled)) {
+        m.set_return(kStatusObjectTypeMismatch);
+        return;
+    }
+    (void)m.write_u32(info, manual_reset ? 0u : 1u);
+    (void)m.write_u32(info + 4, signaled ? 1u : 0u);
+    if (return_length != 0) (void)m.write_u32(return_length, 8);
+    m.set_return(kStatusSuccess);
+}
+
+// ---------------------------------------------------------------------------
+// Mutants and semaphores: the same OBJECT_ATTRIBUTES / namespace rules as
+// events (nt_namespace_probe "mutant in dir", "semaphore in dir", "mutant
+// over event"); Learn ZwCreateMutant-style prototypes (NtCreateMutant,
+// NtOpenMutant, NtReleaseMutant, NtCreateSemaphore, NtOpenSemaphore,
+// NtReleaseSemaphore).
+// ---------------------------------------------------------------------------
+
+namespace {
+
+constexpr u32 kStatusMutantNotOwned = 0xC0000046u;
+constexpr u32 kStatusSemaphoreLimitExceeded = 0xC0000047u;
+constexpr u32 kSemaphoreModifyState = 0x00000002u;
+
+/// The NTSTATUS for a failed SyncManager create / open (Win32 error).
+u32 sync_failure(u32 error, bool open) {
+    if (error == error_codes::ERROR_INVALID_HANDLE) return kStatusObjectTypeMismatch;
+    if (error == error_codes::ERROR_ACCESS_DENIED) return kStatusAccessDenied;
+    if (error == error_codes::ERROR_PATH_NOT_FOUND) return kStatusObjectPathNotFound;
+    return open ? kStatusObjectNameNotFound : kStatusNoMemory;
+}
+
+/// Finish a create: collision rules for a name that already exists.
+void finish_create(Marshaler& m, SyncManager& sync, const ObjectRequest& request,
+                   GuestAddr out, Handle h, u32 error) {
+    if (h == NULL_HANDLE) {
+        m.set_return(sync_failure(error, false));
+        return;
+    }
+    u32 status = kStatusSuccess;
+    if (!request.name.empty() && error == error_codes::ERROR_ALREADY_EXISTS) {
+        if (!request.open_if) {
+            PreserveLastError keep;
+            (void)sync.close_handle(h);
+            m.set_return(kStatusObjectNameCollision);
+            return;
+        }
+        status = kStatusObjectNameExists;
+    }
+    write_handle(m, out, h);
+    m.set_return(status);
+}
+
+u32 typed_handle_status(HandleTable& handles, Handle h, HandleType want, u32 access) {
+    const HandleType type = handles.get_type(h);
+    if (type == HandleType::Invalid) return kStatusInvalidHandle;
+    if (type != want) return kStatusObjectTypeMismatch;
+    const u32 granted = handles.get_access(h);
+    if (access != 0 && granted != HandleAccess::All && (granted & access) != access) {
+        return kStatusAccessDenied;
+    }
+    return kStatusSuccess;
+}
+
+}  // namespace
+
+// NTSTATUS NtCreateMutant(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES,
+//                         BOOLEAN InitialOwner)
+static void ntdll_NtCreateMutant(Marshaler& m, NtEventCtx& c) {
+    const GuestAddr out = m.arg_ptr(0);
+    const u32 access = static_cast<u32>(m.arg(1));
+    const bool owner = (m.arg(3) & 0xFFu) != 0;
+    ObjectRequest request;
+    if (const u32 st = read_event_attributes(m, c.handles, m.arg_ptr(2), request);
+        st != kStatusSuccess) {
+        m.set_return(st);
+        return;
+    }
+    Handle h = NULL_HANDLE;
+    u32 error = 0;
+    {
+        PreserveLastError keep;
+        set_last_error(0);
+        h = c.sync.create_mutex(owner, request.name, request.inherit, access, {});
+        error = get_last_error();
+    }
+    finish_create(m, c.sync, request, out, h, error);
+}
+
+// NTSTATUS NtOpenMutant(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES)
+static void ntdll_NtOpenMutant(Marshaler& m, NtEventCtx& c) {
+    const GuestAddr out = m.arg_ptr(0);
+    const u32 access = static_cast<u32>(m.arg(1));
+    ObjectRequest request;
+    if (const u32 st = read_event_attributes(m, c.handles, m.arg_ptr(2), request);
+        st != kStatusSuccess) {
+        m.set_return(st);
+        return;
+    }
+    if (request.name.empty()) {
+        m.set_return(kStatusObjectPathSyntaxBad);
+        return;
+    }
+    Handle h = NULL_HANDLE;
+    u32 error = 0;
+    {
+        PreserveLastError keep;
+        h = c.sync.open_mutex(request.name, access, request.inherit);
+        error = get_last_error();
+    }
+    if (h == NULL_HANDLE) {
+        m.set_return(sync_failure(error, true));
+        return;
+    }
+    write_handle(m, out, h);
+    m.set_return(kStatusSuccess);
+}
+
+// NTSTATUS NtReleaseMutant(HANDLE, PLONG PreviousCount)
+static void ntdll_NtReleaseMutant(Marshaler& m, NtEventCtx& c) {
+    const auto h = static_cast<Handle>(m.arg(0));
+    const GuestAddr previous_out = m.arg_ptr(1);
+    if (const u32 st = typed_handle_status(c.handles, h, HandleType::Mutex, 0); st != kStatusSuccess) {
+        m.set_return(st);
+        return;
+    }
+    i32 previous = 0;
+    bool ok = false;
+    {
+        PreserveLastError keep;
+        ok = c.sync.release_mutex(h, &previous);
+    }
+    if (!ok) {
+        m.set_return(kStatusMutantNotOwned);
+        return;
+    }
+    if (previous_out != 0) (void)m.write_u32(previous_out, static_cast<u32>(previous));
+    m.set_return(kStatusSuccess);
+}
+
+// NTSTATUS NtCreateSemaphore(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES,
+//                            LONG InitialCount, LONG MaximumCount)
+static void ntdll_NtCreateSemaphore(Marshaler& m, NtEventCtx& c) {
+    const GuestAddr out = m.arg_ptr(0);
+    const u32 access = static_cast<u32>(m.arg(1));
+    const auto initial = static_cast<i32>(static_cast<u32>(m.arg(3)));
+    const auto maximum = static_cast<i32>(static_cast<u32>(m.arg(4)));
+    if (maximum <= 0 || initial < 0 || initial > maximum) {
+        m.set_return(kStatusInvalidParameter);
+        return;
+    }
+    ObjectRequest request;
+    if (const u32 st = read_event_attributes(m, c.handles, m.arg_ptr(2), request);
+        st != kStatusSuccess) {
+        m.set_return(st);
+        return;
+    }
+    Handle h = NULL_HANDLE;
+    u32 error = 0;
+    {
+        PreserveLastError keep;
+        set_last_error(0);
+        h = c.sync.create_semaphore(initial, maximum, request.name, request.inherit, access);
+        error = get_last_error();
+    }
+    finish_create(m, c.sync, request, out, h, error);
+}
+
+// NTSTATUS NtOpenSemaphore(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES)
+static void ntdll_NtOpenSemaphore(Marshaler& m, NtEventCtx& c) {
+    const GuestAddr out = m.arg_ptr(0);
+    const u32 access = static_cast<u32>(m.arg(1));
+    ObjectRequest request;
+    if (const u32 st = read_event_attributes(m, c.handles, m.arg_ptr(2), request);
+        st != kStatusSuccess) {
+        m.set_return(st);
+        return;
+    }
+    if (request.name.empty()) {
+        m.set_return(kStatusObjectPathSyntaxBad);
+        return;
+    }
+    Handle h = NULL_HANDLE;
+    u32 error = 0;
+    {
+        PreserveLastError keep;
+        h = c.sync.open_semaphore(request.name, access, request.inherit);
+        error = get_last_error();
+    }
+    if (h == NULL_HANDLE) {
+        m.set_return(sync_failure(error, true));
+        return;
+    }
+    write_handle(m, out, h);
+    m.set_return(kStatusSuccess);
+}
+
+// NTSTATUS NtReleaseSemaphore(HANDLE, LONG ReleaseCount, PLONG PreviousCount)
+static void ntdll_NtReleaseSemaphore(Marshaler& m, NtEventCtx& c) {
+    const auto h = static_cast<Handle>(m.arg(0));
+    const auto count = static_cast<i32>(static_cast<u32>(m.arg(1)));
+    const GuestAddr previous_out = m.arg_ptr(2);
+    if (const u32 st = typed_handle_status(c.handles, h, HandleType::Semaphore, kSemaphoreModifyState);
+        st != kStatusSuccess) {
+        m.set_return(st);
+        return;
+    }
+    if (count <= 0) {
+        m.set_return(kStatusInvalidParameter);
+        return;
+    }
+    i32 previous = 0;
+    bool ok = false;
+    {
+        PreserveLastError keep;
+        ok = c.sync.release_semaphore(h, count, &previous);
+    }
+    if (!ok) {
+        m.set_return(kStatusSemaphoreLimitExceeded);
+        return;
+    }
+    if (previous_out != 0) (void)m.write_u32(previous_out, static_cast<u32>(previous));
+    m.set_return(kStatusSuccess);
+}
+
+namespace {
+constexpr ExportRow<NtEventCtx> kNtMutantSemaphoreExports[] = {
+    row<NtEventCtx, ntdll_NtCreateMutant>("NtCreateMutant", 0, 16),
+    row<NtEventCtx, ntdll_NtOpenMutant>("NtOpenMutant", 0, 12),
+    row<NtEventCtx, ntdll_NtReleaseMutant>("NtReleaseMutant", 0, 8),
+    row<NtEventCtx, ntdll_NtCreateSemaphore>("NtCreateSemaphore", 0, 20),
+    row<NtEventCtx, ntdll_NtOpenSemaphore>("NtOpenSemaphore", 0, 12),
+    row<NtEventCtx, ntdll_NtReleaseSemaphore>("NtReleaseSemaphore", 0, 12),
+};
+}  // namespace
+
+namespace {
+constexpr ExportRow<NtEventCtx> kNtEventExports[] = {
+    // NTSTATUS NtCreateEvent(PHANDLE EventHandle, ACCESS_MASK DesiredAccess,
+    //     POBJECT_ATTRIBUTES, EVENT_TYPE EventType, BOOLEAN InitialState)
+    row<NtEventCtx, ntdll_NtCreateEvent>("NtCreateEvent", 0, 20),
+    // NTSTATUS NtOpenEvent(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES)
+    row<NtEventCtx, ntdll_NtOpenEvent>("NtOpenEvent", 0, 12),
+    row<NtEventCtx, ntdll_NtSetEvent>("NtSetEvent", 0, 8),
+    row<NtEventCtx, ntdll_NtResetEvent>("NtResetEvent", 0, 8),
+    row<NtEventCtx, ntdll_NtPulseEvent>("NtPulseEvent", 0, 8),
+    // NTSTATUS NtClearEvent(HANDLE): NtResetEvent without PreviousState.
+    row<NtEventCtx, ntdll_NtClearEvent>("NtClearEvent", 0, 4),
+    // NTSTATUS NtQueryEvent(HANDLE, EVENT_INFORMATION_CLASS, PVOID, ULONG,
+    //     PULONG ReturnLength): EventBasicInformation {EVENT_TYPE; LONG}.
+    row<NtEventCtx, ntdll_NtQueryEvent>("NtQueryEvent", 0, 20),
+};
+}  // namespace
+
 DllExports make_nt_event_exports(SyncManager& sync, HandleTable& handles) {
     DllExports exports;
 
-    // NTSTATUS NtCreateEvent(PHANDLE EventHandle, ACCESS_MASK DesiredAccess,
-    //     POBJECT_ATTRIBUTES, EVENT_TYPE EventType, BOOLEAN InitialState)
-    exports.entries.push_back({"NtCreateEvent", 0, [&sync, &handles](Marshaler& m) {
-        const GuestAddr handle_out = m.arg_ptr(0);
-        const u32 access = static_cast<u32>(m.arg(1));
-        const GuestAddr oa = m.arg_ptr(2);
-        const u32 type = static_cast<u32>(m.arg(3));
-        const bool initial = (m.arg(4) & 0xFFu) != 0;
-        if (type > 1) {
-            m.set_return(kStatusInvalidParameter);
-            return;
-        }
-        ObjectRequest request;
-        if (const u32 st = read_object_attributes(m, handles, oa, request); st != kStatusSuccess) {
-            m.set_return(st);
-            return;
-        }
-        Handle h = NULL_HANDLE;
-        u32 error = 0;
-        {
-            PreserveLastError keep;
-            set_last_error(0);
-            h = sync.create_event(/*manual_reset=*/type == 0, initial, request.name, request.inherit,
-                                  {}, access);
-            error = get_last_error();
-        }
-        if (h == NULL_HANDLE) {
-            m.set_return(error == error_codes::ERROR_INVALID_HANDLE  ? kStatusObjectTypeMismatch
-                         : error == error_codes::ERROR_ACCESS_DENIED ? kStatusAccessDenied
-                                                                     : kStatusNoMemory);
-            return;
-        }
-        u32 status = kStatusSuccess;
-        if (error == error_codes::ERROR_ALREADY_EXISTS) {
-            if (!request.open_if) {
-                PreserveLastError keep;
-                (void)sync.close_handle(h);
-                m.set_return(kStatusObjectNameCollision);
-                return;
-            }
-            status = kStatusObjectNameExists;
-        }
-        write_handle(m, handle_out, h);
-        m.set_return(status);
-    }, 20});
-
-    // NTSTATUS NtOpenEvent(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES)
-    exports.entries.push_back({"NtOpenEvent", 0, [&sync, &handles](Marshaler& m) {
-        const GuestAddr handle_out = m.arg_ptr(0);
-        const u32 access = static_cast<u32>(m.arg(1));
-        ObjectRequest request;
-        if (const u32 st = read_object_attributes(m, handles, m.arg_ptr(2), request);
-            st != kStatusSuccess) {
-            m.set_return(st);
-            return;
-        }
-        if (request.name.empty()) {
-            m.set_return(kStatusObjectPathSyntaxBad);
-            return;
-        }
-        Handle h = NULL_HANDLE;
-        u32 error = 0;
-        {
-            PreserveLastError keep;
-            h = sync.open_event(access, request.name, request.inherit);
-            error = get_last_error();
-        }
-        if (h == NULL_HANDLE) {
-            m.set_return(error == error_codes::ERROR_INVALID_HANDLE  ? kStatusObjectTypeMismatch
-                         : error == error_codes::ERROR_ACCESS_DENIED ? kStatusAccessDenied
-                                                                     : kStatusObjectNameNotFound);
-            return;
-        }
-        write_handle(m, handle_out, h);
-        m.set_return(kStatusSuccess);
-    }, 12});
-
-    exports.entries.push_back({"NtSetEvent", 0, [&sync, &handles](Marshaler& m) {
-        change_event(m, sync, handles,
-                     [&sync](Handle h, bool* previous) { return sync.set_event(h, {}, previous); });
-    }, 8});
-    exports.entries.push_back({"NtResetEvent", 0, [&sync, &handles](Marshaler& m) {
-        change_event(m, sync, handles,
-                     [&sync](Handle h, bool* previous) { return sync.reset_event(h, {}, previous); });
-    }, 8});
-    exports.entries.push_back({"NtPulseEvent", 0, [&sync, &handles](Marshaler& m) {
-        change_event(m, sync, handles,
-                     [&sync](Handle h, bool* previous) { return sync.pulse_event(h, {}, previous); });
-    }, 8});
-    // NTSTATUS NtClearEvent(HANDLE): NtResetEvent without PreviousState.
-    exports.entries.push_back({"NtClearEvent", 0, [&sync, &handles](Marshaler& m) {
-        const auto h = static_cast<Handle>(m.arg(0));
-        const u32 status = event_handle_status(sync, handles, h, sync_access::EVENT_MODIFY_STATE);
-        if (status != kStatusSuccess) {
-            m.set_return(status);
-            return;
-        }
-        PreserveLastError keep;
-        m.set_return(sync.reset_event(h) ? kStatusSuccess : kStatusInvalidHandle);
-    }, 4});
-
-    // NTSTATUS NtQueryEvent(HANDLE, EVENT_INFORMATION_CLASS, PVOID, ULONG,
-    //     PULONG ReturnLength): EventBasicInformation {EVENT_TYPE; LONG}.
-    exports.entries.push_back({"NtQueryEvent", 0, [&sync, &handles](Marshaler& m) {
-        const auto h = static_cast<Handle>(m.arg(0));
-        const u32 info_class = static_cast<u32>(m.arg(1));
-        const GuestAddr info = m.arg_ptr(2);
-        const u32 length = static_cast<u32>(m.arg(3));
-        const GuestAddr return_length = m.arg_ptr(4);
-        if (info_class != 0) {
-            m.set_return(kStatusInvalidInfoClass);
-            return;
-        }
-        if (length != 8) {
-            m.set_return(kStatusInfoLengthMismatch);
-            return;
-        }
-        const u32 status = event_handle_status(sync, handles, h, kEventQueryState);
-        if (status != kStatusSuccess) {
-            m.set_return(status);
-            return;
-        }
-        bool manual_reset = false;
-        bool signaled = false;
-        if (!sync.query_event(h, manual_reset, signaled)) {
-            m.set_return(kStatusObjectTypeMismatch);
-            return;
-        }
-        (void)m.write_u32(info, manual_reset ? 0u : 1u);
-        (void)m.write_u32(info + 4, signaled ? 1u : 0u);
-        if (return_length != 0) (void)m.write_u32(return_length, 8);
-        m.set_return(kStatusSuccess);
-    }, 20});
+    auto ctx = std::make_shared<NtEventCtx>(NtEventCtx{sync, handles});
+    append_rows(exports, kNtEventExports, ctx);
+    append_rows(exports, kNtMutantSemaphoreExports, ctx);
 
     return exports;
 }

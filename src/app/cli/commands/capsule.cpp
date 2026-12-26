@@ -158,7 +158,7 @@ CommandResult CapsuleManager::create(const std::string& name) {
         drive_c / "ProgramData" / "Microsoft" / "Windows" / "Start Menu" / "Programs",
         drive_c / "ProgramData" / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup",
 
-        // Shell folders — installers place shortcuts here; must match the guest
+        // Shell folders -- installers place shortcuts here; must match the guest
         // paths seeded into HKCU\...\Explorer\Shell Folders (Registry::init_defaults).
         drive_c / "Windows" / "Desktop",
         drive_c / "Windows" / "Start Menu",

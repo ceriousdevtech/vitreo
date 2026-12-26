@@ -176,7 +176,7 @@ TEST_F(MarshalerCallContextTest, SetReturnNoOpWithoutCpu) {
 }
 
 // =============================================================================
-// PE32 (32-bit) stdcall tests — INFRA-005
+// PE32 (32-bit) stdcall tests -- INFRA-005
 // =============================================================================
 
 class MarshalerStdcallTest : public ::testing::Test {
@@ -278,7 +278,7 @@ TEST_F(MarshalerStdcallTest, SetReturnI64ClearsEdxForSmallValue) {
 }
 
 // =============================================================================
-// Guest return address — the call-site key used by allocation traces
+// Guest return address -- the call-site key used by allocation traces
 // =============================================================================
 
 // stdcall: on callee entry ESP points at the return address, the same fact
@@ -315,7 +315,7 @@ TEST_F(MarshalerCallContextTest, GuestReturnAddressWithoutCpuIsZero) {
 }
 
 // =============================================================================
-// Stack window (Marshaler::StackWindow; WP-R1 C6). The window's bytes are made
+// Stack window (Marshaler::StackWindow). The window's bytes are made
 // to differ from guest memory on purpose, so each read shows which one
 // answered.
 // =============================================================================

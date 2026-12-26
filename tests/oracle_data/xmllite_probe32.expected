@@ -1,0 +1,3066 @@
+ptr=4
+API create null ppv=80070057
+API create unknown=00000000
+API create writer-iid=80004002 out=NULL
+API create stream-iid=80004002 out=NULL
+API qi unknown=00000000
+API qi resolver=80004002 out=NULL
+API qi null=80070057
+API getprop 0 hr=00000000 v=0
+API getprop 1 hr=00000000 v=2
+API getprop 2 hr=00000000 v=0
+API getprop 3 hr=00000000 v=0
+API getprop 4 hr=00000000 v=0
+API getprop 5 hr=00000000 v=4
+API getprop 6 hr=00000000 v=256
+API getprop 7 hr=00000000 v=100000
+API getprop 8 hr=80004001 v=23130
+API getprop 9 hr=80004001 v=23130
+API getprop null=80070057
+API setprop 0 0 hr=00000000 now=0
+API setprop 1 -1 hr=80070057 now=2
+API setprop 1 0 hr=00000000 now=0
+API setprop 1 1 hr=00000000 now=1
+API setprop 1 2 hr=00000000 now=2
+API setprop 1 3 hr=80070057 now=2
+API setprop 1 2147483647 hr=80070057 now=2
+API setprop 2 -1 hr=00000000 now=1
+API setprop 2 0 hr=00000000 now=0
+API setprop 2 1 hr=00000000 now=1
+API setprop 2 2 hr=00000000 now=1
+API setprop 2 3 hr=00000000 now=1
+API setprop 2 2147483647 hr=00000000 now=1
+API setprop 3 0 hr=00000000 now=0
+API setprop 4 -1 hr=80070057 now=0
+API setprop 4 0 hr=00000000 now=0
+API setprop 4 1 hr=00000000 now=1
+API setprop 4 2 hr=80070057 now=1
+API setprop 4 3 hr=80070057 now=1
+API setprop 4 2147483647 hr=80070057 now=1
+API setprop 5 -1 hr=80070005 now=4
+API setprop 5 0 hr=80070005 now=4
+API setprop 5 1 hr=80070005 now=4
+API setprop 5 2 hr=80070005 now=4
+API setprop 5 3 hr=80070005 now=4
+API setprop 5 2147483647 hr=80070005 now=4
+API setprop 6 -1 hr=00000000 now=-1
+API setprop 6 0 hr=00000000 now=0
+API setprop 6 1 hr=00000000 now=1
+API setprop 6 2 hr=00000000 now=2
+API setprop 6 3 hr=00000000 now=3
+API setprop 6 2147483647 hr=00000000 now=2147483647
+API setprop 7 -1 hr=00000000 now=-1
+API setprop 7 0 hr=00000000 now=0
+API setprop 7 1 hr=00000000 now=1
+API setprop 7 2 hr=00000000 now=2
+API setprop 7 3 hr=00000000 now=3
+API setprop 7 2147483647 hr=00000000 now=2147483647
+API setprop 8 -1 hr=80004001 now=23130
+API setprop 8 0 hr=80004001 now=23130
+API setprop 8 1 hr=80004001 now=23130
+API setprop 8 2 hr=80004001 now=23130
+API setprop 8 3 hr=80004001 now=23130
+API setprop 8 2147483647 hr=80004001 now=23130
+API setprop 9 -1 hr=80004001 now=23130
+API setprop 9 0 hr=80004001 now=23130
+API setprop 9 1 hr=80004001 now=23130
+API setprop 9 2 hr=80004001 now=23130
+API setprop 9 3 hr=80004001 now=23130
+API setprop 9 2147483647 hr=80004001 now=23130
+API noinput dump
+API noinput t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+API first-noinput=00000001
+API toelement-noinput=00000001
+API setinput-null=00000000
+API gettype-null=80070057
+API getdepth-null=80070057
+API getline-null=80070057
+API getac-null=80070057
+API getvalue-null=80070057
+API chunk-noinput=00000001 got=0
+API setinput-log
+  qi {0b3ccc9b-9214-428b-a2ae-ef3aa871afda} no
+  qi {0000000c-0000-0000-c000-000000000046} ok
+API setinput-log hr=00000000 refs=2
+API read-nullout=00000000
+API getvalue-nullout=80070057
+API getlocal-nullptr=80070057 n=2748
+API getlocal-nulllen=00000000
+API chunk-null-buf=80070057
+API chunk-null-read=80070057
+API chunk-element=00000001 n=0
+API chunk-zero=00000000 n=0
+API setprop-after-input dtd=80070005
+API setprop-after-input conf=80070005
+API setprop-after-input depth=80070005
+API setprop-after-input state=80070005
+API setinput-again=00000000 refs=1
+API setinput-reader=80004002
+API read-after-bad=00000001 t=0
+API input-cp-null-out=80070057
+API input-cp-null-stream=80070057 out=untouched
+API input-cp-bad=00000000 out=set
+API input-cp-bad setinput=00000000
+API input-cp-bad read=c00cee04
+API input-name-null=00000000 out=set
+API input qi-stream=80004002
+API input qi-seq=80004002
+API input qi-unknown=00000000
+API input refs-stream=2
+API input release=0 refs-stream=1
+API release=0
+CASE decl_empty create=00000000
+ setinput=00000000
+ N t=17(0) d=0(0) l=1(0) p=3(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,3)=[xml] qn(0,3)=[xml] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=7(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,7)=[version] qn(0,7)=[version] ns(0,0)=[] v(0,3)=[1.0] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=23(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE decl_full create=00000000
+ setinput=00000000
+ N t=17(0) d=0(0) l=1(0) p=3(0) ac=3(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,3)=[xml] qn(0,3)=[xml] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=7(0) ac=3(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,7)=[version] qn(0,7)=[version] ns(0,0)=[] v(0,3)=[1.0] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=21(0) ac=3(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,8)=[encoding] qn(0,8)=[encoding] ns(0,0)=[] v(0,5)=[utf-8] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=38(0) ac=3(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,10)=[standalone] qn(0,10)=[standalone] ns(0,0)=[] v(0,3)=[yes] base(0,0)=[]
+ N t=13(0) d=0(0) l=1(0) p=56(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[\x0a] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=0(0) l=2(0) p=2(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,4)=[root] qn(0,4)=[root] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+   byname 0 hr=00000000 [a]
+   byname 1 hr=00000000 [a]
+   byname 2 hr=00000001
+   byname 3 hr=00000001
+   byname 4 hr=00000001
+   byname 5 hr=00000001
+   byname 6 hr=00000001
+   byname 7 hr=00000001
+   byname 8 hr=00000001
+   byname null hr=80070057
+   toelement hr=00000000
+  A t=2(0) d=1(0) l=2(0) p=7(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,1)=[1] base(0,0)=[]
+  A t=2(0) d=1(0) l=2(0) p=13(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[b] qn(0,1)=[b] ns(0,0)=[] v(0,1)=[2] base(0,0)=[]
+ N t=3(0) d=1(0) l=2(0) p=19(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,16)=[\x0a  text & <>"'AB] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=4(0) d=1(0) l=3(0) p=54(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,5)=[cd<>&] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=8(0) d=1(0) l=3(0) p=66(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,3)=[ c ] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=7(0) d=1(0) l=3(0) p=74(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,2)=[pi] qn(0,2)=[pi] ns(0,0)=[] v(0,5)=[data ] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=1(0) l=3(0) p=86(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[e] qn(0,1)=[e] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+   byname 0 hr=00000001
+   byname 1 hr=00000001
+   byname 2 hr=00000001
+   byname 3 hr=00000001
+   byname 4 hr=00000001
+   byname 5 hr=00000001
+   byname 6 hr=00000001
+   byname 7 hr=00000001
+   byname 8 hr=00000001
+   byname null hr=80070057
+   toelement hr=00000001
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=3(0) p=91(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,4)=[root] qn(0,4)=[root] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=13(0) d=0(0) l=3(0) p=96(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[\x0a] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE no_decl create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[x] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=7(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE leading_ws create=00000000
+ setinput=00000000
+ N t=13(0) d=0(0) l=1(0) p=1(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,3)=[  \x0a] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=0(0) l=2(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=13(0) d=1(0) l=2(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,2)=[  ] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=2(0) p=8(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=13(0) d=0(0) l=2(0) p=10(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,2)=[  ] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE ws_between create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=13(0) d=1(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,3)=[\x0a  ] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=1(0) l=2(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[b] qn(0,1)=[b] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=2(0) l=2(0) p=6(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,3)=[ t ] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=2(0) l=2(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[b] qn(0,1)=[b] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=13(0) d=1(0) l=2(0) p=13(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,3)=[\x0a  ] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=1(0) l=3(0) p=4(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[c] qn(0,1)=[c] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=13(0) d=1(0) l=3(0) p=7(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[\x0a] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=4(0) p=3(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE crlf create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=4(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[b] qn(0,1)=[b] ns(0,0)=[] v(0,5)=[x y z] base(0,0)=[]
+ N t=3(0) d=1(0) l=2(0) p=6(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,9)=[l1\x0al2\x0al3\x0a] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=5(0) p=3(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE attr_norm create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=2(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=4(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[b] qn(0,1)=[b] ns(0,0)=[] v(0,9)=[ \x09 \x0a \x0d x ] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=29(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[c] qn(0,1)=[c] ns(0,0)=[] v(0,2)=[< ] base(0,0)=[]
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE ns create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=4(0) empty=0 def=0 eof=0 pfx(0,1)=[p] ln(0,1)=[a] qn(0,3)=[p:a] ns(0,5)=[urn:p] v(0,0)=[] base(0,0)=[]
+   byname 0 hr=00000001
+   byname 1 hr=00000001
+   byname 2 hr=00000000 [p:x]
+   byname 3 hr=00000000 [y]
+   byname 4 hr=00000000 [y]
+   byname 5 hr=00000000 [xmlns:p]
+   byname 6 hr=00000000 [xmlns]
+   byname 7 hr=00000001
+   byname 8 hr=00000001
+   byname null hr=80070057
+   toelement hr=00000000
+  A t=2(0) d=1(0) l=1(0) p=6(0) ac=4(0) empty=0 def=0 eof=0 pfx(0,5)=[xmlns] ln(0,1)=[p] qn(0,7)=[xmlns:p] ns(0,29)=[http://www.w3.org/2000/xmlns/] v(0,5)=[urn:p] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=22(0) ac=4(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,5)=[xmlns] qn(0,5)=[xmlns] ns(0,29)=[http://www.w3.org/2000/xmlns/] v(0,5)=[urn:d] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=36(0) ac=4(0) empty=0 def=0 eof=0 pfx(0,1)=[p] ln(0,1)=[x] qn(0,3)=[p:x] ns(0,5)=[urn:p] v(0,1)=[1] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=44(0) ac=4(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[y] qn(0,1)=[y] ns(0,0)=[] v(0,1)=[2] base(0,0)=[]
+ N t=1(0) d=1(0) l=1(0) p=51(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[b] qn(0,1)=[b] ns(0,5)=[urn:d] v(0,0)=[] base(0,0)=[]
+   byname 0 hr=00000001
+   byname 1 hr=00000001
+   byname 2 hr=00000001
+   byname 3 hr=00000001
+   byname 4 hr=00000001
+   byname 5 hr=00000001
+   byname 6 hr=00000001
+   byname 7 hr=00000001
+   byname 8 hr=00000001
+   byname null hr=80070057
+   toelement hr=00000001
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=1(0) l=1(0) p=55(0) ac=2(0) empty=1 def=0 eof=0 pfx(0,1)=[p] ln(0,1)=[c] qn(0,3)=[p:c] ns(0,5)=[urn:q] v(0,0)=[] base(0,0)=[]
+   byname 0 hr=00000001
+   byname 1 hr=00000001
+   byname 2 hr=00000001
+   byname 3 hr=00000001
+   byname 4 hr=00000001
+   byname 5 hr=00000000 [xmlns:p]
+   byname 6 hr=00000001
+   byname 7 hr=00000001
+   byname 8 hr=00000000 [p:z]
+   byname null hr=80070057
+   toelement hr=00000000
+  A t=2(0) d=2(0) l=1(0) p=59(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,5)=[xmlns] ln(0,1)=[p] qn(0,7)=[xmlns:p] ns(0,29)=[http://www.w3.org/2000/xmlns/] v(0,5)=[urn:q] base(0,0)=[]
+  A t=2(0) d=2(0) l=1(0) p=75(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,1)=[p] ln(0,1)=[z] qn(0,3)=[p:z] ns(0,5)=[urn:q] v(0,1)=[3] base(0,0)=[]
+ N t=1(0) d=1(0) l=1(0) p=85(0) ac=1(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[d] qn(0,1)=[d] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+   byname 0 hr=00000001
+   byname 1 hr=00000001
+   byname 2 hr=00000001
+   byname 3 hr=00000001
+   byname 4 hr=00000001
+   byname 5 hr=00000001
+   byname 6 hr=00000000 [xmlns]
+   byname 7 hr=00000001
+   byname 8 hr=00000001
+   byname null hr=80070057
+   toelement hr=00000000
+  A t=2(0) d=2(0) l=1(0) p=87(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,5)=[xmlns] qn(0,5)=[xmlns] ns(0,29)=[http://www.w3.org/2000/xmlns/] v(0,0)=[] base(0,0)=[]
+ N t=15(0) d=1(0) l=1(0) p=99(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,1)=[p] ln(0,1)=[a] qn(0,3)=[p:a] ns(0,5)=[urn:p] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE xml_prefix create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=4(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,3)=[xml] ln(0,4)=[lang] qn(0,8)=[xml:lang] ns(0,36)=[http://www.w3.org/XML/1998/namespace] v(0,2)=[en] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=18(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,3)=[xml] ln(0,5)=[space] qn(0,9)=[xml:space] ns(0,36)=[http://www.w3.org/XML/1998/namespace] v(0,8)=[preserve] base(0,0)=[]
+ N t=13(0) d=1(0) l=1(0) p=39(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[ ] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=42(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE pi_comment create=00000000
+ setinput=00000000
+ N t=7(0) d=0(0) l=1(0) p=3(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,6)=[target] qn(0,6)=[target] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=8(0) d=0(0) l=1(0) p=15(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[x] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=0(0) l=1(0) p=20(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=7(0) d=1(0) l=1(0) p=24(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,2)=[t2] qn(0,2)=[t2] ns(0,0)=[] v(0,1)=[v] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=8(0) d=1(0) l=1(0) p=34(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=39(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=8(0) d=0(0) l=1(0) p=45(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,6)=[ tail ] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE cdata_only create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=4(0) d=1(0) l=1(0) p=13(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=4(0) d=1(0) l=1(0) p=25(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,3)=[x\x5d\x5d] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=33(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE char_refs create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,5)=[\ud800\udc00\udbff\udfff\x7f] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=31(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE dtd_prohibit create=00000000
+ setinput=00000000
+ END hr=c00cee4f t=0 state=2 line=1 pos=3 eof=0
+  after t=0(c00cee4f) d=0(0) l=1(0) p=3(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee4f,0)=[] base(0,0)=[]
+ again hr=c00cee4f t=0
+ closed state=0 refs=1
+ release=0
+CASE dtd_parse create=00000000
+ setprop dtd hr=00000000
+ setinput=00000000
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,76)=[<!ENTITY e "val"><!ATTLIST r d CDATA "def" f CDATA #IMPLIED><!ELEMENT r ANY>] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=0(0) l=1(0) p=93(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=43(0) ac=1(0) empty=0 def=1 eof=0 pfx(0,0)=[] ln(0,1)=[d] qn(0,1)=[d] ns(0,0)=[] v(0,3)=[def] base(0,0)=[]
+ N t=3(0) d=1(0) l=1(0) p=95(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,3)=[val] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=100(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE dtd_system create=00000000
+ setprop dtd hr=00000000
+ setinput=00000000
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=13(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,6)=[SYSTEM] qn(0,6)=[SYSTEM] ns(0,0)=[] v(0,5)=[r.dtd] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=29(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE dtd_public create=00000000
+ setprop dtd hr=00000000
+ setinput=00000000
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=13(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,6)=[PUBLIC] qn(0,6)=[PUBLIC] ns(0,0)=[] v(0,7)=[-//X//Y] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=13(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,6)=[SYSTEM] qn(0,6)=[SYSTEM] ns(0,0)=[] v(0,5)=[r.dtd] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=39(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE dtd_entity_nested create=00000000
+ setprop dtd hr=00000000
+ setinput=00000000
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,41)=[<!ENTITY a "1&b;2"><!ENTITY b "<i>x</i>">] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=0(0) l=1(0) p=58(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=60(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[1] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=1(0) l=1(0) p=46(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[i] qn(0,1)=[i] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=2(0) l=1(0) p=48(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[x] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=2(0) l=1(0) p=51(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[i] qn(0,1)=[i] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=30(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[2] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=65(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE dtd_entity_recursive create=00000000
+ setprop dtd hr=00000000
+ setinput=00000000
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,34)=[<!ENTITY a "&b;"><!ENTITY b "&a;">] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=0(0) l=1(0) p=51(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee45 t=0 state=2 line=1 pos=44 eof=0
+  after t=0(c00cee45) d=0(0) l=1(0) p=44(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee45,0)=[] base(0,0)=[]
+ again hr=c00cee45 t=0
+ closed state=0 refs=1
+ release=0
+CASE dtd_entity_attr create=00000000
+ setprop dtd hr=00000000
+ setinput=00000000
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,15)=[<!ENTITY e "v">] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=0(0) l=1(0) p=32(0) ac=1(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=34(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[x] qn(0,1)=[x] ns(0,0)=[] v(0,3)=[avb] base(0,0)=[]
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE dtd_maxent create=00000000
+ setprop dtd hr=00000000
+ setprop maxent hr=00000000
+ setinput=00000000
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,15)=[<!ENTITY e "v">] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=0(0) l=1(0) p=32(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=34(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,2)=[vv] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=42(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE err_unclosed create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee01 t=0 state=2 line=1 pos=4 eof=0
+  after t=0(c00cee01) d=0(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee01,0)=[] base(0,0)=[]
+ again hr=c00cee01 t=0
+ closed state=0 refs=1
+ release=0
+CASE err_mismatch create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee3b t=0 state=2 line=1 pos=6 eof=0
+  after t=0(c00cee3b) d=0(0) l=1(0) p=6(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee3b,0)=[] base(0,0)=[]
+ again hr=c00cee3b t=0
+ closed state=0 refs=1
+ release=0
+CASE err_dupattr create=00000000
+ setinput=00000000
+ END hr=c00cee3c t=0 state=2 line=1 pos=17 eof=0
+  after t=0(c00cee3c) d=0(0) l=1(0) p=17(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee3c,0)=[] base(0,0)=[]
+ again hr=c00cee3c t=0
+ closed state=0 refs=1
+ release=0
+CASE err_undef_entity create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee47 t=0 state=2 line=1 pos=5 eof=0
+  after t=0(c00cee47) d=0(0) l=1(0) p=5(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee47,0)=[] base(0,0)=[]
+ again hr=c00cee47 t=0
+ closed state=0 refs=1
+ release=0
+CASE err_unquoted create=00000000
+ setinput=00000000
+ END hr=c00cee24 t=0 state=2 line=1 pos=6 eof=0
+  after t=0(c00cee24) d=0(0) l=1(0) p=6(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee24,0)=[] base(0,0)=[]
+ again hr=c00cee24 t=0
+ closed state=0 refs=1
+ release=0
+CASE err_lt_eof create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee01 t=0 state=2 line=1 pos=5 eof=0
+  after t=0(c00cee01) d=0(0) l=1(0) p=5(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee01,0)=[] base(0,0)=[]
+ again hr=c00cee01 t=0
+ closed state=0 refs=1
+ release=0
+CASE err_empty create=00000000
+ setinput=00000000
+ END hr=c00cee3a t=0 state=2 line=1 pos=1 eof=0
+  after t=0(c00cee3a) d=0(0) l=1(0) p=1(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee3a,0)=[] base(0,0)=[]
+ again hr=c00cee3a t=0
+ closed state=0 refs=1
+ release=0
+CASE err_ws_only create=00000000
+ setinput=00000000
+ N t=13(0) d=0(0) l=1(0) p=1(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,2)=[  ] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee3a t=0 state=2 line=1 pos=3 eof=0
+  after t=0(c00cee3a) d=0(0) l=1(0) p=3(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee3a,0)=[] base(0,0)=[]
+ again hr=c00cee3a t=0
+ closed state=0 refs=1
+ release=0
+CASE err_text_root create=00000000
+ setinput=00000000
+ END hr=c00cee2d t=0 state=2 line=1 pos=1 eof=0
+  after t=0(c00cee2d) d=0(0) l=1(0) p=1(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2d,0)=[] base(0,0)=[]
+ again hr=c00cee2d t=0
+ closed state=0 refs=1
+ release=0
+CASE err_two_roots create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee3a t=0 state=2 line=1 pos=6 eof=0
+  after t=0(c00cee3a) d=0(0) l=1(0) p=6(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee3a,0)=[] base(0,0)=[]
+ again hr=c00cee3a t=0
+ closed state=0 refs=1
+ release=0
+CASE err_decl_late create=00000000
+ setinput=00000000
+ N t=13(0) d=0(0) l=1(0) p=1(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[ ] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee3d t=0 state=2 line=1 pos=4 eof=0
+  after t=0(c00cee3d) d=0(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee3d,0)=[] base(0,0)=[]
+ again hr=c00cee3d t=0
+ closed state=0 refs=1
+ release=0
+CASE err_decl_twice create=00000000
+ setinput=00000000
+ N t=17(0) d=0(0) l=1(0) p=3(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,3)=[xml] qn(0,3)=[xml] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=7(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,7)=[version] qn(0,7)=[version] ns(0,0)=[] v(0,3)=[1.0] base(0,0)=[]
+ END hr=c00cee3d t=0 state=2 line=1 pos=24 eof=0
+  after t=0(c00cee3d) d=0(0) l=1(0) p=24(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee3d,0)=[] base(0,0)=[]
+ again hr=c00cee3d t=0
+ closed state=0 refs=1
+ release=0
+CASE err_cdend create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee4d t=0 state=2 line=1 pos=4 eof=0
+  after t=0(c00cee4d) d=0(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee4d,0)=[] base(0,0)=[]
+ again hr=c00cee4d t=0
+ closed state=0 refs=1
+ release=0
+CASE err_badname create=00000000
+ setinput=00000000
+ END hr=c00cee61 t=0 state=2 line=1 pos=2 eof=0
+  after t=0(c00cee61) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee61,0)=[] base(0,0)=[]
+ again hr=c00cee61 t=0
+ closed state=0 refs=1
+ release=0
+CASE err_qname create=00000000
+ setinput=00000000
+ END hr=c00cee62 t=0 state=2 line=1 pos=5 eof=0
+  after t=0(c00cee62) d=0(0) l=1(0) p=5(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee62,0)=[] base(0,0)=[]
+ again hr=c00cee62 t=0
+ closed state=0 refs=1
+ release=0
+CASE err_undeclared_prefix create=00000000
+ setinput=00000000
+ END hr=c00cee65 t=0 state=2 line=1 pos=7 eof=0
+  after t=0(c00cee65) d=0(0) l=1(0) p=7(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee65,0)=[] base(0,0)=[]
+ again hr=c00cee65 t=0
+ closed state=0 refs=1
+ release=0
+CASE err_empty_ns_prefix create=00000000
+ setinput=00000000
+ END hr=c00cee66 t=0 state=2 line=1 pos=14 eof=0
+  after t=0(c00cee66) d=0(0) l=1(0) p=14(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee66,0)=[] base(0,0)=[]
+ again hr=c00cee66 t=0
+ closed state=0 refs=1
+ release=0
+CASE err_charref_zero create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee2b t=0 state=2 line=1 pos=6 eof=0
+  after t=0(c00cee2b) d=0(0) l=1(0) p=6(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2b,0)=[] base(0,0)=[]
+ again hr=c00cee2b t=0
+ closed state=0 refs=1
+ release=0
+CASE err_charref_hex create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee22 t=0 state=2 line=1 pos=7 eof=0
+  after t=0(c00cee22) d=0(0) l=1(0) p=7(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee22,0)=[] base(0,0)=[]
+ again hr=c00cee22 t=0
+ closed state=0 refs=1
+ release=0
+CASE err_charref_dec create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee22 t=0 state=2 line=1 pos=7 eof=0
+  after t=0(c00cee22) d=0(0) l=1(0) p=7(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee22,0)=[] base(0,0)=[]
+ again hr=c00cee22 t=0
+ closed state=0 refs=1
+ release=0
+CASE err_charref_big create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee2b t=0 state=2 line=1 pos=7 eof=0
+  after t=0(c00cee2b) d=0(0) l=1(0) p=7(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2b,0)=[] base(0,0)=[]
+ again hr=c00cee2b t=0
+ closed state=0 refs=1
+ release=0
+CASE err_comment_dash create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee2f t=0 state=2 line=1 pos=11 eof=0
+  after t=0(c00cee2f) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2f,0)=[] base(0,0)=[]
+ again hr=c00cee2f t=0
+ closed state=0 refs=1
+ release=0
+CASE err_ctrl_char create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee2b t=0 state=2 line=1 pos=4 eof=0
+  after t=0(c00cee2b) d=0(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2b,0)=[] base(0,0)=[]
+ again hr=c00cee2b t=0
+ closed state=0 refs=1
+ release=0
+CASE err_xml_space create=00000000
+ setinput=00000000
+ END hr=c00cee50 t=0 state=2 line=1 pos=19 eof=0
+  after t=0(c00cee50) d=0(0) l=1(0) p=19(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee50,0)=[] base(0,0)=[]
+ again hr=c00cee50 t=0
+ closed state=0 refs=1
+ release=0
+CASE err_lt_in_attr create=00000000
+ setinput=00000000
+ END hr=c00cee26 t=0 state=2 line=1 pos=7 eof=0
+  after t=0(c00cee26) d=0(0) l=1(0) p=7(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee26,0)=[] base(0,0)=[]
+ again hr=c00cee26 t=0
+ closed state=0 refs=1
+ release=0
+CASE err_pi_xml create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee3d t=0 state=2 line=1 pos=6 eof=0
+  after t=0(c00cee3d) d=0(0) l=1(0) p=6(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee3d,0)=[] base(0,0)=[]
+ again hr=c00cee3d t=0
+ closed state=0 refs=1
+ release=0
+CASE err_no_eq create=00000000
+ setinput=00000000
+ END hr=c00cee25 t=0 state=2 line=1 pos=6 eof=0
+  after t=0(c00cee25) d=0(0) l=1(0) p=6(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee25,0)=[] base(0,0)=[]
+ again hr=c00cee25 t=0
+ closed state=0 refs=1
+ release=0
+CASE err_decl_version create=00000000
+ setinput=00000000
+ END hr=c00cee40 t=0 state=2 line=1 pos=7 eof=0
+  after t=0(c00cee40) d=0(0) l=1(0) p=7(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee40,0)=[] base(0,0)=[]
+ again hr=c00cee40 t=0
+ closed state=0 refs=1
+ release=0
+CASE err_decl_standalone create=00000000
+ setinput=00000000
+ END hr=c00cee40 t=0 state=2 line=1 pos=33 eof=0
+  after t=0(c00cee40) d=0(0) l=1(0) p=33(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee40,0)=[] base(0,0)=[]
+ again hr=c00cee40 t=0
+ closed state=0 refs=1
+ release=0
+CASE err_xmlns_prefix create=00000000
+ setinput=00000000
+ END hr=c00cee68 t=0 state=2 line=1 pos=23 eof=0
+  after t=0(c00cee68) d=0(0) l=1(0) p=23(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee68,0)=[] base(0,0)=[]
+ again hr=c00cee68 t=0
+ closed state=0 refs=1
+ release=0
+CASE err_xml_prefix_uri create=00000000
+ setinput=00000000
+ END hr=c00cee67 t=0 state=2 line=1 pos=21 eof=0
+  after t=0(c00cee67) d=0(0) l=1(0) p=21(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee67,0)=[] base(0,0)=[]
+ again hr=c00cee67 t=0
+ closed state=0 refs=1
+ release=0
+CASE err_line_pos create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=13(0) d=1(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,3)=[\x0a  ] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=1(0) l=2(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[b] qn(0,1)=[b] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=13(0) d=2(0) l=2(0) p=6(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,5)=[\x0a    ] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee3c t=0 state=2 line=3 pos=21 eof=0
+  after t=0(c00cee3c) d=0(0) l=3(0) p=21(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee3c,0)=[] base(0,0)=[]
+ again hr=c00cee3c t=0
+ closed state=0 refs=1
+ release=0
+CASE err_end_tag_space create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=6(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee2d t=0 state=2 line=1 pos=9 eof=0
+  after t=0(c00cee2d) d=0(0) l=1(0) p=9(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2d,0)=[] base(0,0)=[]
+ again hr=c00cee2d t=0
+ closed state=0 refs=1
+ release=0
+CASE err_amp_alone create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2c,0)=[NULL] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee2c t=0 state=2 line=1 pos=7 eof=0
+  after t=0(c00cee2c) d=0(0) l=1(0) p=7(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2c,0)=[] base(0,0)=[]
+ again hr=c00cee2c t=0
+ closed state=0 refs=1
+ release=0
+CASE err_doc_after_root create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee2d t=0 state=2 line=1 pos=5 eof=0
+  after t=0(c00cee2d) d=0(0) l=1(0) p=5(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2d,0)=[] base(0,0)=[]
+ again hr=c00cee2d t=0
+ closed state=0 refs=1
+ release=0
+CASE frag_text create=00000000
+ setprop conf hr=00000000
+ setinput=00000000
+ N t=3(0) d=0(0) l=1(0) p=1(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,4)=[text] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=0(0) l=1(0) p=6(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=0(0) l=1(0) p=10(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[b] qn(0,1)=[b] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=12(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[x] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=15(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[b] qn(0,1)=[b] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=0(0) l=1(0) p=17(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,4)=[tail] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE frag_decl create=00000000
+ setprop conf hr=00000000
+ setinput=00000000
+ N t=17(0) d=0(0) l=1(0) p=3(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,3)=[xml] qn(0,3)=[xml] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=7(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,7)=[version] qn(0,7)=[version] ns(0,0)=[] v(0,3)=[1.0] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=23(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=0(0) l=1(0) p=27(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[b] qn(0,1)=[b] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE doc_level create=00000000
+ setprop conf hr=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee3a t=0 state=2 line=1 pos=6 eof=0
+  after t=0(c00cee3a) d=0(0) l=1(0) p=6(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee3a,0)=[] base(0,0)=[]
+ again hr=c00cee3a t=0
+ closed state=0 refs=1
+ release=0
+CASE maxdepth create=00000000
+ setprop depth hr=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=1(0) l=1(0) p=5(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[b] qn(0,1)=[b] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee81 t=0 state=2 line=1 pos=8 eof=0
+  after t=0(c00cee81) d=0(0) l=1(0) p=8(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee81,0)=[] base(0,0)=[]
+ again hr=c00cee81 t=0
+ closed state=0 refs=1
+ release=0
+CASE maxent_many create=00000000
+ setprop dtd hr=00000000
+ setprop maxent hr=00000000
+ setinput=00000000
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,15)=[<!ENTITY e "v">] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=0(0) l=1(0) p=32(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=34(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,10)=[vvvvvvvvvv] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=66(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE maxent_nested create=00000000
+ setprop dtd hr=00000000
+ setprop maxent hr=00000000
+ setinput=00000000
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,35)=[<!ENTITY a "&b;&b;"><!ENTITY b "x">] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=0(0) l=1(0) p=52(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=54(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,2)=[xx] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=59(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE lazy_text_err create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee47,0)=[NULL] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee47 t=0 state=2 line=1 pos=7 eof=0
+  after t=0(c00cee47) d=0(0) l=1(0) p=7(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee47,0)=[] base(0,0)=[]
+ again hr=c00cee47 t=0
+ closed state=0 refs=1
+ release=0
+CASE ws_then_badref create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee47 t=0 state=2 line=1 pos=6 eof=0
+  after t=0(c00cee47) d=0(0) l=1(0) p=6(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee47,0)=[] base(0,0)=[]
+ again hr=c00cee47 t=0
+ closed state=0 refs=1
+ release=0
+CASE ws_then_text create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,4)=[ \x0a x] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=2(0) p=5(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE chunks_ws create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ chunks-first t=13
+   chunk hr=00000000 got=2 [  ]
+   chunk hr=00000001 got=0 []
+   value-after hr=00000000 n=0 []
+ N t=13(0) d=1(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=1(0) l=1(0) p=7(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[b] qn(0,1)=[b] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ chunks-first t=13
+   chunk hr=00000000 got=1 [\x0a]
+   chunk hr=00000001 got=0 []
+   value-after hr=00000000 n=0 []
+ N t=13(0) d=1(0) l=1(0) p=10(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=2(0) p=3(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE chunks create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=4(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[x] qn(0,1)=[x] ns(0,0)=[] v(0,9)=[attrvalue] base(0,0)=[]
+   chunk hr=00000001 got=0 []
+   value-after hr=00000000 n=9 [attrvalue]
+ chunks-first t=3
+   chunk hr=00000000 got=3 [som]
+   chunk hr=00000000 got=3 [e t]
+   value-mid hr=00000000 n=8 [ext here]
+   chunk hr=00000001 got=0 []
+   value-after hr=00000000 n=8 [ext here]
+ N t=3(0) d=1(0) l=1(0) p=18(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,8)=[ext here] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ chunks-first t=8
+   chunk hr=00000000 got=3 [com]
+   chunk hr=00000000 got=3 [men]
+   value-mid hr=00000000 n=2 [t!]
+   chunk hr=00000001 got=0 []
+   value-after hr=00000000 n=2 [t!]
+ N t=8(0) d=1(0) l=1(0) p=36(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,2)=[t!] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=49(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE enc_utf8_bom create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[\xe9] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=7(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE enc_utf16le_bom create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[\xe9] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=7(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE enc_utf16be_bom create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[\xe9] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=7(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE enc_utf16le_nobom create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[x] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=7(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE enc_latin1 create=00000000
+ setinput=00000000
+ N t=17(0) d=0(0) l=1(0) p=3(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,3)=[xml] qn(0,3)=[xml] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=7(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,7)=[version] qn(0,7)=[version] ns(0,0)=[] v(0,3)=[1.0] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=21(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,8)=[encoding] qn(0,8)=[encoding] ns(0,0)=[] v(0,10)=[ISO-8859-1] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=45(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=47(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,2)=[\xe9\xff] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=51(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE enc_1252 create=00000000
+ setinput=00000000
+ N t=17(0) d=0(0) l=1(0) p=3(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,3)=[xml] qn(0,3)=[xml] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=7(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,7)=[version] qn(0,7)=[version] ns(0,0)=[] v(0,3)=[1.0] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=21(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,8)=[encoding] qn(0,8)=[encoding] ns(0,0)=[] v(0,12)=[windows-1252] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=47(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=49(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,2)=[\u20ac\u0178] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=53(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE enc_unknown create=00000000
+ setinput=00000000
+ END hr=c00cee04 t=0 state=2 line=1 pos=47 eof=0
+  after t=0(c00cee04) d=0(0) l=1(0) p=47(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee04,0)=[] base(0,0)=[]
+ again hr=c00cee04 t=0
+ closed state=0 refs=1
+ release=0
+CASE enc_utf16_label_utf8 create=00000000
+ setinput=00000000
+ END hr=c00cee03 t=0 state=2 line=1 pos=40 eof=0
+  after t=0(c00cee03) d=0(0) l=1(0) p=40(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee03,0)=[] base(0,0)=[]
+ again hr=c00cee03 t=0
+ closed state=0 refs=1
+ release=0
+CASE enc_bad_utf8 create=00000000
+ setinput=00000000
+ END hr=c00cee2b t=0 state=2 line=1 pos=4 eof=0
+  after t=0(c00cee2b) d=0(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2b,0)=[] base(0,0)=[]
+ again hr=c00cee2b t=0
+ closed state=0 refs=1
+ release=0
+CASE enc_ascii create=00000000
+ setinput=00000000
+ N t=17(0) d=0(0) l=1(0) p=3(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,3)=[xml] qn(0,3)=[xml] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=7(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,7)=[version] qn(0,7)=[version] ns(0,0)=[] v(0,3)=[1.0] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=21(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,8)=[encoding] qn(0,8)=[encoding] ns(0,0)=[] v(0,8)=[us-ascii] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=43(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=45(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[z] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=48(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE enc_badname create=00000000
+ setinput=00000000
+ END hr=c00cee41 t=0 state=2 line=1 pos=31 eof=0
+  after t=0(c00cee41) d=0(0) l=1(0) p=31(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee41,0)=[] base(0,0)=[]
+ again hr=c00cee41 t=0
+ closed state=0 refs=1
+ release=0
+CASE enc_utf16bom_decl_utf8 create=00000000
+ setinput=00000000
+ END hr=c00cee03 t=0 state=2 line=1 pos=39 eof=0
+  after t=0(c00cee03) d=0(0) l=1(0) p=39(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee03,0)=[] base(0,0)=[]
+ again hr=c00cee03 t=0
+ closed state=0 refs=1
+ release=0
+CASE enc_utf16bom_decl_utf16 create=00000000
+ setinput=00000000
+ N t=17(0) d=0(0) l=1(0) p=3(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,3)=[xml] qn(0,3)=[xml] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=7(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,7)=[version] qn(0,7)=[version] ns(0,0)=[] v(0,3)=[1.0] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=21(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,8)=[encoding] qn(0,8)=[encoding] ns(0,0)=[] v(0,5)=[UCS-2] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=40(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE enc_utf8bom_decl_1252 create=00000000
+ setinput=00000000
+ N t=17(0) d=0(0) l=1(0) p=3(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,3)=[xml] qn(0,3)=[xml] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=7(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,7)=[version] qn(0,7)=[version] ns(0,0)=[] v(0,3)=[1.0] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=21(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,8)=[encoding] qn(0,8)=[encoding] ns(0,0)=[] v(0,12)=[windows-1252] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=47(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=49(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[\xe9] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=52(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE enc_utf8bom_decl_ascii create=00000000
+ setinput=00000000
+ N t=17(0) d=0(0) l=1(0) p=3(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,3)=[xml] qn(0,3)=[xml] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=7(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,7)=[version] qn(0,7)=[version] ns(0,0)=[] v(0,3)=[1.0] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=21(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,8)=[encoding] qn(0,8)=[encoding] ns(0,0)=[] v(0,8)=[us-ascii] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=43(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=45(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[z] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=48(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE enc_ucs4le create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE enc_truncated_utf8 create=00000000
+ setinput=00000000
+ END hr=c00cee04 t=0 state=2 line=1 pos=4 eof=0
+  after t=0(c00cee04) d=0(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee04,0)=[] base(0,0)=[]
+ again hr=c00cee04 t=0
+ closed state=0 refs=1
+ release=0
+CASE enc_utf16_odd create=00000000
+ setinput=00000000
+ END hr=c00cee04 t=0 state=2 line=1 pos=4 eof=0
+  after t=0(c00cee04) d=0(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee04,0)=[] base(0,0)=[]
+ again hr=c00cee04 t=0
+ closed state=0 refs=1
+ release=0
+CASE auto_text create=00000000
+ setprop conf hr=00000000
+ setinput=00000000
+ N t=3(0) d=0(0) l=1(0) p=1(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,4)=[text] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=0(0) l=1(0) p=6(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE auto_two create=00000000
+ setprop conf hr=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=0(0) l=1(0) p=6(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[b] qn(0,1)=[b] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE auto_decl_text create=00000000
+ setprop conf hr=00000000
+ setinput=00000000
+ N t=17(0) d=0(0) l=1(0) p=3(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,3)=[xml] qn(0,3)=[xml] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=7(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,7)=[version] qn(0,7)=[version] ns(0,0)=[] v(0,3)=[1.0] base(0,0)=[]
+ N t=3(0) d=0(0) l=1(0) p=22(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[x] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=0(0) l=1(0) p=24(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE ws_before_text_top create=00000000
+ setinput=00000000
+ END hr=c00cee2d t=0 state=2 line=1 pos=2 eof=0
+  after t=0(c00cee2d) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2d,0)=[] base(0,0)=[]
+ again hr=c00cee2d t=0
+ closed state=0 refs=1
+ release=0
+CASE cdata_top create=00000000
+ setinput=00000000
+ END hr=c00cee3a t=0 state=2 line=1 pos=3 eof=0
+  after t=0(c00cee3a) d=0(0) l=1(0) p=3(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee3a,0)=[] base(0,0)=[]
+ again hr=c00cee3a t=0
+ closed state=0 refs=1
+ release=0
+CASE end_top create=00000000
+ setinput=00000000
+ END hr=c00cee61 t=0 state=2 line=1 pos=2 eof=0
+  after t=0(c00cee61) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee61,0)=[] base(0,0)=[]
+ again hr=c00cee61 t=0
+ closed state=0 refs=1
+ release=0
+CASE pi_xml_upper create=00000000
+ setinput=00000000
+ END hr=c00cee3d t=0 state=2 line=1 pos=3 eof=0
+  after t=0(c00cee3d) d=0(0) l=1(0) p=3(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee3d,0)=[] base(0,0)=[]
+ again hr=c00cee3d t=0
+ closed state=0 refs=1
+ release=0
+CASE pi_colon create=00000000
+ setinput=00000000
+ END hr=c00cee63 t=0 state=2 line=1 pos=4 eof=0
+  after t=0(c00cee63) d=0(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee63,0)=[] base(0,0)=[]
+ again hr=c00cee63 t=0
+ closed state=0 refs=1
+ release=0
+CASE pi_nows create=00000000
+ setinput=00000000
+ N t=7(0) d=0(0) l=1(0) p=3(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,2)=[pi] qn(0,2)=[pi] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=7(0) d=0(0) l=1(0) p=9(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,2)=[pi] qn(0,2)=[pi] ns(0,0)=[] v(0,2)=[v ] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=0(0) l=1(0) p=17(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE attr_nows create=00000000
+ setinput=00000000
+ END hr=c00cee21 t=0 state=2 line=1 pos=9 eof=0
+  after t=0(c00cee21) d=0(0) l=1(0) p=9(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee21,0)=[] base(0,0)=[]
+ again hr=c00cee21 t=0
+ closed state=0 refs=1
+ release=0
+CASE lt_name_space create=00000000
+ setinput=00000000
+ END hr=c00cee61 t=0 state=2 line=1 pos=2 eof=0
+  after t=0(c00cee61) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee61,0)=[] base(0,0)=[]
+ again hr=c00cee61 t=0
+ closed state=0 refs=1
+ release=0
+CASE colon_start create=00000000
+ setinput=00000000
+ END hr=c00cee61 t=0 state=2 line=1 pos=2 eof=0
+  after t=0(c00cee61) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee61,0)=[] base(0,0)=[]
+ again hr=c00cee61 t=0
+ closed state=0 refs=1
+ release=0
+CASE colon_end create=00000000
+ setinput=00000000
+ END hr=c00cee39 t=0 state=2 line=1 pos=4 eof=0
+  after t=0(c00cee39) d=0(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee39,0)=[] base(0,0)=[]
+ again hr=c00cee39 t=0
+ closed state=0 refs=1
+ release=0
+CASE unclosed_attr create=00000000
+ setinput=00000000
+ END hr=c00cee01 t=0 state=2 line=1 pos=7 eof=0
+  after t=0(c00cee01) d=0(0) l=1(0) p=7(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee01,0)=[] base(0,0)=[]
+ again hr=c00cee01 t=0
+ closed state=0 refs=1
+ release=0
+CASE end_tag_noclose create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee61 t=0 state=2 line=1 pos=6 eof=0
+  after t=0(c00cee61) d=0(0) l=1(0) p=6(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee61,0)=[] base(0,0)=[]
+ again hr=c00cee61 t=0
+ closed state=0 refs=1
+ release=0
+CASE bad_end_start create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=1(0) d=1(0) l=1(0) p=5(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[b] qn(0,1)=[b] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee3b t=0 state=2 line=1 pos=9 eof=0
+  after t=0(c00cee3b) d=0(0) l=1(0) p=9(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee3b,0)=[] base(0,0)=[]
+ again hr=c00cee3b t=0
+ closed state=0 refs=1
+ release=0
+CASE xmlns_xml_ok create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=1(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=4(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,5)=[xmlns] ln(0,3)=[xml] qn(0,9)=[xmlns:xml] ns(0,29)=[http://www.w3.org/2000/xmlns/] v(0,36)=[http://www.w3.org/XML/1998/namespace] base(0,0)=[]
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE xmlns_uri_reserved create=00000000
+ setinput=00000000
+ END hr=c00cee69 t=0 state=2 line=1 pos=50 eof=0
+  after t=0(c00cee69) d=0(0) l=1(0) p=50(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee69,0)=[] base(0,0)=[]
+ again hr=c00cee69 t=0
+ closed state=0 refs=1
+ release=0
+CASE xmlns_ns_reserved create=00000000
+ setinput=00000000
+ END hr=c00cee6a t=0 state=2 line=1 pos=41 eof=0
+  after t=0(c00cee6a) d=0(0) l=1(0) p=41(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee6a,0)=[] base(0,0)=[]
+ again hr=c00cee6a t=0
+ closed state=0 refs=1
+ release=0
+CASE dup_expanded create=00000000
+ setinput=00000000
+ END hr=c00cee3c t=0 state=2 line=1 pos=45 eof=0
+  after t=0(c00cee3c) d=0(0) l=1(0) p=45(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee3c,0)=[] base(0,0)=[]
+ again hr=c00cee3c t=0
+ closed state=0 refs=1
+ release=0
+CASE decl_single_quotes create=00000000
+ setinput=00000000
+ N t=17(0) d=0(0) l=1(0) p=3(0) ac=3(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,3)=[xml] qn(0,3)=[xml] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=7(0) ac=3(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,7)=[version] qn(0,7)=[version] ns(0,0)=[] v(0,3)=[1.0] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=21(0) ac=3(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,8)=[encoding] qn(0,8)=[encoding] ns(0,0)=[] v(0,5)=[UTF-8] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=38(0) ac=3(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,10)=[standalone] qn(0,10)=[standalone] ns(0,0)=[] v(0,2)=[no] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=57(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE decl_bad_version create=00000000
+ setinput=00000000
+ END hr=c00cee40 t=0 state=2 line=1 pos=16 eof=0
+  after t=0(c00cee40) d=0(0) l=1(0) p=16(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee40,0)=[] base(0,0)=[]
+ again hr=c00cee40 t=0
+ closed state=0 refs=1
+ release=0
+CASE decl_noquote create=00000000
+ setinput=00000000
+ END hr=c00cee24 t=0 state=2 line=1 pos=15 eof=0
+  after t=0(c00cee24) d=0(0) l=1(0) p=15(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee24,0)=[] base(0,0)=[]
+ again hr=c00cee24 t=0
+ closed state=0 refs=1
+ release=0
+CASE decl_order create=00000000
+ setinput=00000000
+ END hr=c00cee40 t=0 state=2 line=1 pos=38 eof=0
+  after t=0(c00cee40) d=0(0) l=1(0) p=38(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee40,0)=[] base(0,0)=[]
+ again hr=c00cee40 t=0
+ closed state=0 refs=1
+ release=0
+CASE decl_noclose create=00000000
+ setinput=00000000
+ END hr=c00cee40 t=0 state=2 line=1 pos=21 eof=0
+  after t=0(c00cee40) d=0(0) l=1(0) p=21(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee40,0)=[] base(0,0)=[]
+ again hr=c00cee40 t=0
+ closed state=0 refs=1
+ release=0
+CASE surrogates create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,2)=[\ud83d\ude00] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=8(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE char_fffe create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee2b t=0 state=2 line=1 pos=4 eof=0
+  after t=0(c00cee2b) d=0(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2b,0)=[] base(0,0)=[]
+ again hr=c00cee2b t=0
+ closed state=0 refs=1
+ release=0
+CASE cdata_bad create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=4(0) d=1(0) l=1(0) p=13(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2e,0)=[NULL] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee2e t=0 state=2 line=1 pos=18 eof=0
+  after t=0(c00cee2e) d=0(0) l=1(0) p=18(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2e,0)=[] base(0,0)=[]
+ again hr=c00cee2e t=0
+ closed state=0 refs=1
+ release=0
+CASE cdata_typo create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee2e t=0 state=2 line=1 pos=7 eof=0
+  after t=0(c00cee2e) d=0(0) l=1(0) p=7(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2e,0)=[] base(0,0)=[]
+ again hr=c00cee2e t=0
+ closed state=0 refs=1
+ release=0
+CASE comment_end_dash create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee2f t=0 state=2 line=1 pos=11 eof=0
+  after t=0(c00cee2f) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2f,0)=[] base(0,0)=[]
+ again hr=c00cee2f t=0
+ closed state=0 refs=1
+ release=0
+CASE comment_unclosed create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee2f t=0 state=2 line=1 pos=8 eof=0
+  after t=0(c00cee2f) d=0(0) l=1(0) p=8(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2f,0)=[] base(0,0)=[]
+ again hr=c00cee2f t=0
+ closed state=0 refs=1
+ release=0
+CASE bang_other create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee2d t=0 state=2 line=1 pos=6 eof=0
+  after t=0(c00cee2d) d=0(0) l=1(0) p=6(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2d,0)=[] base(0,0)=[]
+ again hr=c00cee2d t=0
+ closed state=0 refs=1
+ release=0
+CASE entref_noname create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee2c t=0 state=2 line=1 pos=5 eof=0
+  after t=0(c00cee2c) d=0(0) l=1(0) p=5(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2c,0)=[] base(0,0)=[]
+ again hr=c00cee2c t=0
+ closed state=0 refs=1
+ release=0
+CASE entref_nosemi create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee22 t=0 state=2 line=1 pos=7 eof=0
+  after t=0(c00cee22) d=0(0) l=1(0) p=7(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee22,0)=[] base(0,0)=[]
+ again hr=c00cee22 t=0
+ closed state=0 refs=1
+ release=0
+CASE charref_nosemi create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee22 t=0 state=2 line=1 pos=8 eof=0
+  after t=0(c00cee22) d=0(0) l=1(0) p=8(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee22,0)=[] base(0,0)=[]
+ again hr=c00cee22 t=0
+ closed state=0 refs=1
+ release=0
+CASE charref_empty create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee2b t=0 state=2 line=1 pos=6 eof=0
+  after t=0(c00cee2b) d=0(0) l=1(0) p=6(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2b,0)=[] base(0,0)=[]
+ again hr=c00cee2b t=0
+ closed state=0 refs=1
+ release=0
+CASE charref_surrogate create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=c00cee2b t=0 state=2 line=1 pos=7 eof=0
+  after t=0(c00cee2b) d=0(0) l=1(0) p=7(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2b,0)=[] base(0,0)=[]
+ again hr=c00cee2b t=0
+ closed state=0 refs=1
+ release=0
+CASE attr_charref_lt create=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=1(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=4(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[x] qn(0,1)=[x] ns(0,0)=[] v(0,2)=[<<] base(0,0)=[]
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=1
+ release=0
+CASE attr_amp_bad create=00000000
+ setinput=00000000
+ END hr=c00cee22 t=0 state=2 line=1 pos=10 eof=0
+  after t=0(c00cee22) d=0(0) l=1(0) p=10(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee22,0)=[] base(0,0)=[]
+ again hr=c00cee22 t=0
+ closed state=0 refs=1
+ release=0
+CASE input_cp0 create=00000000
+ input_cp hr=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,8)=[urn:base]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[\xe9] base(0,8)=[urn:base]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=7(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,8)=[urn:base]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,8)=[urn:base]
+ again hr=00000001 t=0
+ closed state=0 refs=2
+ wrapped release=0
+ release=0
+CASE input_cp1200_ascii create=00000000
+ input_cp hr=00000000
+ setinput=00000000
+ END hr=c00cee2d t=0 state=2 line=1 pos=1 eof=0
+  after t=0(c00cee2d) d=0(0) l=1(0) p=1(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee2d,0)=[] base(0,8)=[urn:base]
+ again hr=c00cee2d t=0
+ closed state=0 refs=2
+ wrapped release=0
+ release=0
+CASE input_cp1252 create=00000000
+ input_cp hr=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,8)=[urn:base]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,2)=[\u20ac\xe9] base(0,8)=[urn:base]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=8(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,8)=[urn:base]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,8)=[urn:base]
+ again hr=00000001 t=0
+ closed state=0 refs=2
+ wrapped release=0
+ release=0
+CASE input_cp1252_hint create=00000000
+ input_cp hr=00000000
+ setinput=00000000
+ N t=17(0) d=0(0) l=1(0) p=3(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,3)=[xml] qn(0,3)=[xml] ns(0,0)=[] v(0,0)=[] base(0,8)=[urn:base]
+  A t=2(0) d=1(0) l=1(0) p=7(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,7)=[version] qn(0,7)=[version] ns(0,0)=[] v(0,3)=[1.0] base(0,8)=[urn:base]
+  A t=2(0) d=1(0) l=1(0) p=21(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,8)=[encoding] qn(0,8)=[encoding] ns(0,0)=[] v(0,5)=[utf-8] base(0,8)=[urn:base]
+ N t=1(0) d=0(0) l=1(0) p=40(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,8)=[urn:base]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=42(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[\xe9] base(0,8)=[urn:base]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=45(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,8)=[urn:base]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,8)=[urn:base]
+ again hr=00000001 t=0
+ closed state=0 refs=2
+ wrapped release=0
+ release=0
+CASE input_cp1252_nohint_decl create=00000000
+ input_cp hr=00000000
+ setinput=00000000
+ N t=17(0) d=0(0) l=1(0) p=3(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,3)=[xml] qn(0,3)=[xml] ns(0,0)=[] v(0,0)=[] base(0,8)=[urn:base]
+  A t=2(0) d=1(0) l=1(0) p=7(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,7)=[version] qn(0,7)=[version] ns(0,0)=[] v(0,3)=[1.0] base(0,8)=[urn:base]
+  A t=2(0) d=1(0) l=1(0) p=21(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,8)=[encoding] qn(0,8)=[encoding] ns(0,0)=[] v(0,5)=[utf-8] base(0,8)=[urn:base]
+ N t=1(0) d=0(0) l=1(0) p=40(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,8)=[urn:base]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=42(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[\xe9] base(0,8)=[urn:base]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=45(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,8)=[urn:base]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,8)=[urn:base]
+ again hr=00000001 t=0
+ closed state=0 refs=2
+ wrapped release=0
+ release=0
+CASE input_name_latin1 create=00000000
+ input_name hr=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=3(0) d=1(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,1)=[\xe9] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ N t=15(0) d=1(0) l=1(0) p=7(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ again hr=00000001 t=0
+ closed state=0 refs=2
+ wrapped release=0
+ release=0
+CASE input_name_bad create=00000000
+ input_name hr=00000000
+ setinput=00000000
+ END hr=c00cee04 t=0 state=2 line=0 pos=1 eof=0
+  after t=0(c00cee04) d=0(0) l=0(0) p=1(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(c00cee04,0)=[] base(0,0)=[]
+ again hr=c00cee04 t=0
+ closed state=0 refs=2
+ wrapped release=0
+ release=0
+CASE input_cp_utf16 create=00000000
+ input_cp hr=00000000
+ setinput=00000000
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,0)=[] base(0,8)=[urn:base]
+  first=00000001
+  toelement=00000001
+ END hr=00000001 t=0 state=3 line=0 pos=0 eof=1
+  after t=0(1) d=0(0) l=0(1) p=0(1) ac=0(0) empty=0 def=0 eof=1 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,0)=[] base(0,8)=[urn:base]
+ again hr=00000001 t=0
+ closed state=0 refs=2
+ wrapped release=0
+ release=0
+WAPI create null ppv=80070057
+WAPI create unknown=00000000
+WAPI create lite=00000000
+WAPI create reader-iid=80004002 out=NULL
+WAPI qi lite=80004002
+WAPI qi stream=80004002 out=NULL
+WAPI getprop null=80070057
+WAPI setprop 0 0 hr=00000000 now=0
+WAPI setprop 1 -1 hr=00000000 now=1
+WAPI setprop 1 0 hr=00000000 now=0
+WAPI setprop 1 1 hr=00000000 now=1
+WAPI setprop 1 2 hr=00000000 now=1
+WAPI setprop 1 3 hr=00000000 now=1
+WAPI setprop 2 -1 hr=00000000 now=1
+WAPI setprop 2 0 hr=00000000 now=0
+WAPI setprop 2 1 hr=00000000 now=1
+WAPI setprop 2 2 hr=00000000 now=1
+WAPI setprop 2 3 hr=00000000 now=1
+WAPI setprop 3 -1 hr=00000000 now=1
+WAPI setprop 3 0 hr=00000000 now=0
+WAPI setprop 3 1 hr=00000000 now=1
+WAPI setprop 3 2 hr=00000000 now=1
+WAPI setprop 3 3 hr=00000000 now=1
+WAPI setprop 4 -1 hr=80070057 now=2
+WAPI setprop 4 0 hr=00000000 now=0
+WAPI setprop 4 1 hr=00000000 now=1
+WAPI setprop 4 2 hr=00000000 now=2
+WAPI setprop 4 3 hr=80070057 now=2
+WAPI setprop 5 -1 hr=00000000 now=1
+WAPI setprop 5 0 hr=00000000 now=0
+WAPI setprop 5 1 hr=00000000 now=1
+WAPI setprop 5 2 hr=00000000 now=1
+WAPI setprop 5 3 hr=00000000 now=1
+WAPI setprop 6 -1 hr=80004001 now=23130
+WAPI setprop 6 0 hr=80004001 now=23130
+WAPI setprop 6 1 hr=80004001 now=23130
+WAPI setprop 6 2 hr=80004001 now=23130
+WAPI setprop 6 3 hr=80004001 now=23130
+WAPI setoutput-log
+  qi {c1131708-0f59-477f-9359-7d332451bc1a} no
+  qi {0000000c-0000-0000-c000-000000000046} ok
+WAPI setoutput-log hr=00000000 refs=2
+WAPI setoutput-null hr=00000000 refs=1
+WAPI setoutput-reader hr=80004002
+WAPI output-cp-null-out=80070057
+WAPI output-cp-null-stream=80070057 out=untouched
+WAPI output-cp-bad=00000000 out=set
+WAPI output-cp-bad setoutput=00000000
+WAPI output-cp-bad start=c00cee02
+WAPI output-cp-bad flush=00000000
+WAPI output-name-null=00000000 out=set
+WAPI stream-refs=1
+WAPI release=0
+SCENARIO [defaults] create=00000000
+ setoutput=00000000
+ op0 k=3 hr=00000000 v=0 w=0
+ op1 k=3 hr=00000000 v=0 w=0
+ op2 k=3 hr=00000000 v=1 w=0
+ op3 k=3 hr=00000000 v=0 w=0
+ op4 k=3 hr=00000000 v=2 w=0
+ op5 k=3 hr=00000000 v=0 w=0
+ op6 k=3 hr=80004001 v=23130 w=0
+ op7 k=2 hr=80004001 w=0
+ op8 k=2 hr=00000000 w=0
+ op9 k=3 hr=00000000 v=1 w=0
+ op10 k=2 hr=80070057 w=0
+ op11 k=3 hr=00000000 v=2 w=0
+ op12 k=31 hr=00000000 w=0
+  out n=0 []
+ release=0 stream-refs=3
+  final n=0 []
+ stream-refs-end=1
+SCENARIO [simple] create=00000000
+ setoutput=00000000
+ op0 k=26 hr=00000000 w=0
+ op1 k=27 hr=00000000 w=0
+ op2 k=7 hr=00000000 w=0
+ op3 k=28 hr=00000000 w=0
+ op4 k=8 hr=00000000 w=0
+ op5 k=11 hr=00000000 w=0
+ op6 k=22 hr=00000000 w=0
+ op7 k=9 hr=00000000 w=0
+ op8 k=9 hr=00000000 w=0
+ op9 k=10 hr=00000000 w=0
+ op10 k=24 hr=00000000 w=0
+ op11 k=25 hr=00000000 w=0
+ op12 k=13 hr=00000000 w=0
+ op13 k=13 hr=00000000 w=0
+ op14 k=27 hr=00000000 w=0
+ op15 k=15 hr=00000000 w=0
+ op16 k=27 hr=00000000 w=0
+ op17 k=17 hr=00000000 w=0
+ op18 k=16 hr=00000000 w=0
+ op19 k=18 hr=00000000 w=0
+ op20 k=19 hr=00000000 w=0
+ op21 k=29 hr=00000000 w=0
+ op22 k=30 hr=00000000 w=0
+ op23 k=15 hr=00000000 w=0
+ op24 k=14 hr=00000000 w=0
+ op25 k=31 hr=00000000 w=271
+  out n=271 [<?xml version="1.0" encoding="UTF-8"?><root a="v&lt;>&amp;&quot;'&#x9;&#xA;&#xD;">t&lt;&gt;&amp;"'\x09\x0d\x0a\x0d\x0a\x5d\x5d&gt;<![CDATA[c\x5d\x5d\x5d\x5d><![CDATA[>d\x5d\x5d><!--c- -d- --><?tgt some ? > data?>&#x41;&#xE9;abc<raw/>&xy<child>val</child><empty /><e2 /><e3></e3>&amp;a:b-x.1&#x10000; \x09\x0d\x0a</root>]
+ release=0 stream-refs=4
+  final n=271 [<?xml version="1.0" encoding="UTF-8"?><root a="v&lt;>&amp;&quot;'&#x9;&#xA;&#xD;">t&lt;&gt;&amp;"'\x09\x0d\x0a\x0d\x0a\x5d\x5d&gt;<![CDATA[c\x5d\x5d\x5d\x5d><![CDATA[>d\x5d\x5d><!--c- -d- --><?tgt some ? > data?>&#x41;&#xE9;abc<raw/>&xy<child>val</child><empty /><e2 /><e3></e3>&amp;a:b-x.1&#x10000; \x09\x0d\x0a</root>]
+ stream-refs-end=1
+SCENARIO [indent] create=00000000
+ setoutput=00000000
+ op0 k=2 hr=00000000 w=0
+ op1 k=26 hr=00000000 w=0
+ op2 k=11 hr=00000000 w=0
+ op3 k=27 hr=00000000 w=0
+ op4 k=7 hr=00000000 w=0
+ op5 k=27 hr=00000000 w=0
+ op6 k=13 hr=00000000 w=0
+ op7 k=13 hr=00000000 w=0
+ op8 k=11 hr=00000000 w=0
+ op9 k=22 hr=00000000 w=0
+ op10 k=15 hr=00000000 w=0
+ op11 k=27 hr=00000000 w=0
+ op12 k=28 hr=00000000 w=0
+ op13 k=27 hr=00000000 w=0
+ op14 k=15 hr=00000000 w=0
+ op15 k=15 hr=00000000 w=0
+ op16 k=27 hr=00000000 w=0
+ op17 k=17 hr=00000000 w=0
+ op18 k=8 hr=00000000 w=0
+ op19 k=14 hr=00000000 w=0
+ op20 k=31 hr=00000000 w=194
+  out n=194 [<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\x0d\x0a<!--top-->\x0d\x0a<r a="1">\x0d\x0a  <b>\x0d\x0a    <c>x</c>\x0d\x0a    <d />\x0d\x0a    <!--in-->\x0d\x0a    <?p?>\x0d\x0a  </b>\x0d\x0a  <m>mixed<i /></m>\x0d\x0a  <f></f><![CDATA[cd\x5d\x5d></r>]
+ release=0 stream-refs=4
+  final n=194 [<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\x0d\x0a<!--top-->\x0d\x0a<r a="1">\x0d\x0a  <b>\x0d\x0a    <c>x</c>\x0d\x0a    <d />\x0d\x0a    <!--in-->\x0d\x0a    <?p?>\x0d\x0a  </b>\x0d\x0a  <m>mixed<i /></m>\x0d\x0a  <f></f><![CDATA[cd\x5d\x5d></r>]
+ stream-refs-end=1
+SCENARIO [indent_ws] create=00000000
+ setoutput=00000000
+ op0 k=2 hr=00000000 w=0
+ op1 k=27 hr=00000000 w=0
+ op2 k=30 hr=00000000 w=0
+ op3 k=27 hr=00000000 w=0
+ op4 k=15 hr=00000000 w=0
+ op5 k=15 hr=00000000 w=0
+ op6 k=31 hr=00000000 w=14
+  out n=14 [<r>\x0d\x0a<b /></r>]
+ release=0 stream-refs=4
+  final n=14 [<r>\x0d\x0a<b /></r>]
+ stream-refs-end=1
+SCENARIO [omit_decl_no_bom] create=00000000
+ setoutput=00000000
+ op0 k=2 hr=00000000 w=0
+ op1 k=2 hr=00000000 w=0
+ op2 k=26 hr=00000000 w=0
+ op3 k=27 hr=00000000 w=0
+ op4 k=15 hr=00000000 w=0
+ op5 k=31 hr=00000000 w=5
+  out n=5 [<a />]
+ release=0 stream-refs=4
+  final n=5 [<a />]
+ stream-refs-end=1
+SCENARIO [no_compact] create=00000000
+ setoutput=00000000
+ op0 k=2 hr=00000000 w=0
+ op1 k=27 hr=00000000 w=0
+ op2 k=27 hr=00000000 w=0
+ op3 k=15 hr=00000000 w=0
+ op4 k=13 hr=00000000 w=0
+ op5 k=15 hr=00000000 w=0
+ op6 k=31 hr=00000000 w=17
+  out n=17 [<a><b /><c /></a>]
+ release=0 stream-refs=4
+  final n=17 [<a><b /><c /></a>]
+ stream-refs-end=1
+SCENARIO [namespaces] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=7 hr=00000000 w=0
+ op2 k=7 hr=00000000 w=0
+ op3 k=7 hr=00000000 w=0
+ op4 k=7 hr=00000000 w=0
+ op5 k=27 hr=00000000 w=0
+ op6 k=27 hr=00000000 w=0
+ op7 k=13 hr=00000000 w=0
+ op8 k=13 hr=00000000 w=0
+ op9 k=27 hr=00000000 w=0
+ op10 k=14 hr=00000000 w=0
+ op11 k=31 hr=00000000 w=159
+  out n=159 [<p:a xmlns:q="urn:q" q:x="1" p2:y="2" p:z="3" xmlns:p2="urn:r" xmlns:p="urn:p"><b xmlns="urn:d"><c><p:e>v</p:e><p:f /><p:g xmlns:p="urn:other" /></c></b></p:a>]
+ release=0 stream-refs=4
+  final n=159 [<p:a xmlns:q="urn:q" q:x="1" p2:y="2" p:z="3" xmlns:p2="urn:r" xmlns:p="urn:p"><b xmlns="urn:d"><c><p:e>v</p:e><p:f /><p:g xmlns:p="urn:other" /></c></b></p:a>]
+ stream-refs-end=1
+SCENARIO [ns_default_attr] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=7 hr=c00cef02 w=0
+ op2 k=7 hr=00000000 w=0
+ op3 k=7 hr=00000000 w=0
+ op4 k=27 hr=00000000 w=0
+ op5 k=23 hr=00000000 w=0
+ op6 k=15 hr=00000000 w=0
+ op7 k=15 hr=00000000 w=0
+ op8 k=31 hr=00000000 w=64
+  out n=64 [<a xml:lang="en" xml:space="preserve"><b xmlns="urn:d">q</b></a>]
+ release=0 stream-refs=4
+  final n=64 [<a xml:lang="en" xml:space="preserve"><b xmlns="urn:d">q</b></a>]
+ stream-refs-end=1
+SCENARIO [errors_ns] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=c00cef03 w=0
+ op1 k=27 hr=00000000 w=0
+ op2 k=7 hr=00000000 w=0
+ op3 k=7 hr=c00cef05 w=0
+ op4 k=7 hr=c00cef06 w=0
+ op5 k=7 hr=c00cef07 w=0
+ op6 k=7 hr=c00cef08 w=0
+ op7 k=7 hr=00000000 w=0
+ op8 k=7 hr=c00cef04 w=0
+ op9 k=7 hr=c00cef0a w=0
+ op10 k=23 hr=c00cef09 w=0
+ op11 k=31 hr=00000000 w=57
+  out n=57 [<p:a p1:x="1" d="1" xmlns:p1="urn:other" xmlns:p="urn:p">]
+ release=0 stream-refs=4
+  final n=63 [<p:a p1:x="1" d="1" xmlns:p1="urn:other" xmlns:p="urn:p"></p:a>]
+ stream-refs-end=1
+SCENARIO [errors_sequence] create=00000000
+ setoutput=00000000
+ op0 k=15 hr=80070057 w=0
+ op1 k=27 hr=00000000 w=0
+ op2 k=26 hr=c00cef0b w=0
+ op3 k=28 hr=c00cef0b w=0
+ op4 k=7 hr=c00cef0b w=0
+ op5 k=30 hr=c00cef01 w=0
+ op6 k=29 hr=c00cee2b w=0
+ op7 k=9 hr=c00cee2b w=0
+ op8 k=10 hr=80070057 w=0
+ op9 k=28 hr=c00cef0b w=0
+ op10 k=11 hr=c00cef0b w=0
+ op11 k=22 hr=c00cef0b w=0
+ op12 k=22 hr=c00cee2c w=0
+ op13 k=27 hr=c00cee2c w=0
+ op14 k=27 hr=80070057 w=0
+ op15 k=18 hr=c00cee2c w=0
+ op16 k=19 hr=c00cee2c w=0
+ op17 k=16 hr=c00cee2c w=0
+ op18 k=12 hr=c00cef0b w=0
+ op19 k=15 hr=c00cef0b w=0
+ op20 k=15 hr=c00cef0b w=0
+ op21 k=28 hr=c00cef0b w=0
+ op22 k=14 hr=c00cef0b w=0
+ op23 k=27 hr=c00cef0b w=0
+ op24 k=31 hr=00000000 w=2
+  out n=2 [<a]
+ release=0 stream-refs=4
+  final n=2 [<a]
+ stream-refs-end=1
+SCENARIO [doctype] create=00000000
+ setoutput=00000000
+ op0 k=26 hr=00000000 w=0
+ op1 k=12 hr=00000000 w=0
+ op2 k=12 hr=c00cef0b w=0
+ op3 k=27 hr=c00cef0b w=0
+ op4 k=14 hr=c00cef0b w=0
+ op5 k=31 hr=00000000 w=93
+  out n=93 [<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE r PUBLIC "-//P//Q" "r.dtd" [<!ENTITY e "v">\x5d>]
+ release=0 stream-refs=4
+  final n=93 [<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE r PUBLIC "-//P//Q" "r.dtd" [<!ENTITY e "v">\x5d>]
+ stream-refs-end=1
+SCENARIO [doctype_variants] create=00000000
+ setoutput=00000000
+ op0 k=12 hr=00000000 w=0
+ op1 k=31 hr=00000000 w=27
+  out n=27 [<!DOCTYPE r SYSTEM "s.dtd">]
+ release=0 stream-refs=4
+  final n=27 [<!DOCTYPE r SYSTEM "s.dtd">]
+ stream-refs-end=1
+SCENARIO [doctype_pub_only] create=00000000
+ setoutput=00000000
+ op0 k=12 hr=00000000 w=0
+ op1 k=12 hr=80070057 w=0
+ op2 k=31 hr=00000000 w=29
+  out n=29 [<!DOCTYPE r PUBLIC "-//P" "">]
+ release=0 stream-refs=4
+  final n=29 [<!DOCTYPE r PUBLIC "-//P" "">]
+ stream-refs-end=1
+SCENARIO [doctype_bad] create=00000000
+ setoutput=00000000
+ op0 k=12 hr=c00cee42 w=0
+ op1 k=12 hr=c00cee2c w=0
+ op2 k=31 hr=00000000 w=0
+  out n=0 []
+ release=0 stream-refs=3
+  final n=0 []
+ stream-refs-end=1
+SCENARIO [fragment] create=00000000
+ setoutput=00000000
+ op0 k=2 hr=00000000 w=0
+ op1 k=28 hr=00000000 w=0
+ op2 k=27 hr=00000000 w=0
+ op3 k=15 hr=00000000 w=0
+ op4 k=27 hr=00000000 w=0
+ op5 k=15 hr=00000000 w=0
+ op6 k=26 hr=c00cef0b w=0
+ op7 k=31 hr=00000000 w=14
+  out n=14 [text<a /><b />]
+ release=0 stream-refs=4
+  final n=14 [text<a /><b />]
+ stream-refs-end=1
+SCENARIO [document_level] create=00000000
+ setoutput=00000000
+ op0 k=2 hr=00000000 w=0
+ op1 k=28 hr=c00cef0b w=0
+ op2 k=27 hr=c00cef0b w=0
+ op3 k=15 hr=80070057 w=0
+ op4 k=27 hr=c00cef0b w=0
+ op5 k=15 hr=80070057 w=0
+ op6 k=31 hr=00000000 w=0
+  out n=0 []
+ release=0 stream-refs=4
+  final n=0 []
+ stream-refs-end=1
+SCENARIO [auto_two_roots] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=15 hr=00000000 w=0
+ op2 k=27 hr=c00cef0b w=0
+ op3 k=15 hr=80070057 w=0
+ op4 k=11 hr=c00cef0b w=0
+ op5 k=31 hr=00000000 w=5
+  out n=5 [<a />]
+ release=0 stream-refs=4
+  final n=5 [<a />]
+ stream-refs-end=1
+SCENARIO [auto_startdoc_then_text] create=00000000
+ setoutput=00000000
+ op0 k=26 hr=00000000 w=0
+ op1 k=28 hr=c00cef0b w=0
+ op2 k=30 hr=c00cef0b w=0
+ op3 k=27 hr=c00cef0b w=0
+ op4 k=31 hr=00000000 w=38
+  out n=38 [<?xml version="1.0" encoding="UTF-8"?>]
+ release=0 stream-refs=4
+  final n=38 [<?xml version="1.0" encoding="UTF-8"?>]
+ stream-refs-end=1
+SCENARIO [enddoc_closes] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=27 hr=00000000 w=0
+ op2 k=7 hr=00000000 w=0
+ op3 k=28 hr=00000000 w=0
+ op4 k=27 hr=00000000 w=0
+ op5 k=14 hr=00000000 w=0
+ op6 k=31 hr=00000000 w=26
+  out n=26 [<a><b x="1">t<c /></b></a>]
+ release=0 stream-refs=4
+  final n=26 [<a><b x="1">t<c /></b></a>]
+ stream-refs-end=1
+SCENARIO [props_after_output] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=2 hr=80070005 w=0
+ op2 k=3 hr=00000000 v=0 w=0
+ op3 k=4 hr=00000000 w=5
+ op4 k=27 hr=00000000 w=5
+ op5 k=31 hr=00000000 w=7
+  out n=7 [<a /><b]
+ release=0 stream-refs=4
+  final n=10 [<a /><b />]
+ stream-refs-end=1
+SCENARIO [output_null] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=5 hr=00000000 w=5
+ op2 k=27 hr=8000ffff w=5
+ op3 k=31 hr=00000000 w=5
+  out n=5 [<a />]
+ release=0 stream-refs=2
+  final n=5 [<a />]
+ stream-refs-end=1
+SCENARIO [no_output] create=00000000
+ op0 k=27 hr=8000ffff w=0
+ op1 k=15 hr=80070057 w=0
+ op2 k=31 hr=00000000 w=0
+ op3 k=3 hr=00000000 v=0 w=0
+  out n=0 []
+ release=0 stream-refs=1
+  final n=0 []
+ stream-refs-end=1
+SCENARIO [enc_utf16] create=00000000
+ output_name hr=00000000
+ setoutput=00000000
+ op0 k=26 hr=00000000 w=0
+ op1 k=13 hr=00000000 w=0
+ op2 k=14 hr=00000000 w=0
+ op3 k=31 hr=00000000 w=100
+  out n=100 [\xff\xfe<\x00?\x00x\x00m\x00l\x00 \x00v\x00e\x00r\x00s\x00i\x00o\x00n\x00=\x00"\x001\x00.\x000\x00"\x00 \x00e\x00n\x00c\x00o\x00d\x00i\x00n\x00g\x00=\x00"\x00u\x00t\x00f\x00-\x001\x006\x00"\x00?\x00>\x00<\x00a\x00>\x00\xe9\x00=\xd8\x00\xde<\x00/\x00a\x00>\x00]
+ release=0 stream-refs=4
+ output release=0
+  final n=100 [\xff\xfe<\x00?\x00x\x00m\x00l\x00 \x00v\x00e\x00r\x00s\x00i\x00o\x00n\x00=\x00"\x001\x00.\x000\x00"\x00 \x00e\x00n\x00c\x00o\x00d\x00i\x00n\x00g\x00=\x00"\x00u\x00t\x00f\x00-\x001\x006\x00"\x00?\x00>\x00<\x00a\x00>\x00\xe9\x00=\xd8\x00\xde<\x00/\x00a\x00>\x00]
+ stream-refs-end=1
+SCENARIO [enc_utf16_nobom] create=00000000
+ output_name hr=00000000
+ setoutput=00000000
+ op0 k=2 hr=00000000 w=0
+ op1 k=13 hr=00000000 w=0
+ op2 k=31 hr=00000000 w=16
+  out n=16 [<\x00a\x00>\x00x\x00<\x00/\x00a\x00>\x00]
+ release=0 stream-refs=4
+ output release=0
+  final n=16 [<\x00a\x00>\x00x\x00<\x00/\x00a\x00>\x00]
+ stream-refs-end=1
+SCENARIO [enc_cp1252] create=00000000
+ output_cp hr=00000000
+ setoutput=00000000
+ op0 k=26 hr=00000000 w=0
+ op1 k=27 hr=00000000 w=0
+ op2 k=7 hr=00000000 w=0
+ op3 k=28 hr=00000000 w=0
+ op4 k=8 hr=00000000 w=0
+ op5 k=11 hr=00000000 w=0
+ op6 k=14 hr=00000000 w=0
+ op7 k=31 hr=80004005 w=0
+  out n=0 []
+ release=0 stream-refs=4
+ output release=0
+  final n=110 [<?xml version="1.0" encoding="WINDOWS-1252"?><a v="\xe9\x80&#x4E2D;">\xe9\x80&#x4E2D;<![CDATA[\xe9\x5d\x5d>&#x4E2D;<![CDATA[\x5d\x5d><!--]
+ stream-refs-end=1
+SCENARIO [enc_latin1] create=00000000
+ output_name hr=00000000
+ setoutput=00000000
+ op0 k=26 hr=00000000 w=0
+ op1 k=13 hr=00000000 w=0
+ op2 k=31 hr=00000000 w=58
+  out n=58 [<?xml version="1.0" encoding="iso-8859-1"?><a>\xe9&#x100;</a>]
+ release=0 stream-refs=4
+ output release=0
+  final n=58 [<?xml version="1.0" encoding="iso-8859-1"?><a>\xe9&#x100;</a>]
+ stream-refs-end=1
+SCENARIO [enc_ascii] create=00000000
+ output_name hr=00000000
+ setoutput=00000000
+ op0 k=26 hr=00000000 w=0
+ op1 k=13 hr=00000000 w=0
+ op2 k=29 hr=c00cef0b w=0
+ op3 k=31 hr=00000000 w=54
+  out n=54 [<?xml version="1.0" encoding="us-ascii"?><a>&#xE9;</a>]
+ release=0 stream-refs=4
+ output release=0
+  final n=54 [<?xml version="1.0" encoding="us-ascii"?><a>&#xE9;</a>]
+ stream-refs-end=1
+SCENARIO [enc_bad_name] create=00000000
+ output_name hr=00000000
+ setoutput=00000000
+ op0 k=13 hr=c00cee02 w=0
+ op1 k=31 hr=00000000 w=0
+  out n=0 []
+ release=0 stream-refs=3
+ output release=0
+  final n=0 []
+ stream-refs-end=1
+SCENARIO [enc_cp1200] create=00000000
+ output_cp hr=00000000
+ setoutput=00000000
+ op0 k=13 hr=00000000 w=0
+ op1 k=31 hr=00000000 w=12
+  out n=12 [\xff\xfe<\x00a\x00 \x00/\x00>\x00]
+ release=0 stream-refs=4
+ output release=0
+  final n=12 [\xff\xfe<\x00a\x00 \x00/\x00>\x00]
+ stream-refs-end=1
+SCENARIO [enc_cp65001_decl] create=00000000
+ output_cp hr=00000000
+ setoutput=00000000
+ op0 k=26 hr=00000000 w=0
+ op1 k=13 hr=00000000 w=0
+ op2 k=31 hr=00000000 w=43
+  out n=43 [<?xml version="1.0" encoding="UTF-8"?><a />]
+ release=0 stream-refs=4
+ output release=0
+  final n=43 [<?xml version="1.0" encoding="UTF-8"?><a />]
+ stream-refs-end=1
+SCENARIO [from_reader] create=00000000
+ setoutput=00000000
+  node t=17 hr=00000000 after=8
+  node t=1 hr=00000001 after=0
+ op0 k=20 hr=00000000 w=0
+ op1 k=31 hr=00000000 w=120
+  out n=120 [<?xml version="1.0" encoding="UTF-8"?><r a="1" xmlns:p="urn:p"><p:b p:c="2">t&amp;<![CDATA[x\x5d\x5d></p:b><?pi d?><e />\x0d\x0a</r>]
+ release=0 stream-refs=4
+  final n=120 [<?xml version="1.0" encoding="UTF-8"?><r a="1" xmlns:p="urn:p"><p:b p:c="2">t&amp;<![CDATA[x\x5d\x5d></p:b><?pi d?><e />\x0d\x0a</r>]
+ stream-refs-end=1
+SCENARIO [from_reader_shallow] create=00000000
+ setoutput=00000000
+  node t=1 hr=00000000 after=1
+  node t=1 hr=00000000 after=1
+  node t=3 hr=00000000 after=3
+  node t=15 hr=00000000 after=15
+  node t=1 hr=00000000 after=1
+  node t=15 hr=00000000 after=15
+ op0 k=21 hr=00000000 w=0
+ op1 k=31 hr=00000000 w=26
+  out n=26 [<r a="1"><b>t</b><e /></r>]
+ release=0 stream-refs=4
+  final n=26 [<r a="1"><b>t</b><e /></r>]
+ stream-refs-end=1
+SCENARIO [from_reader_attrs] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=6 hr=00000000 w=0
+ op2 k=15 hr=00000000 w=0
+ op3 k=31 hr=00000000 w=44
+  out n=44 [<w a="1" b="&lt;" xmlns:p="urn:p" p:c="3" />]
+ release=0 stream-refs=4
+  final n=44 [<w a="1" b="&lt;" xmlns:p="urn:p" p:c="3" />]
+ stream-refs-end=1
+SCENARIO [compact] create=00000000
+ setoutput=00000000
+ op0 k=2 hr=00000000 w=0
+ op1 k=27 hr=00000000 w=0
+ op2 k=27 hr=00000000 w=0
+ op3 k=7 hr=00000000 w=0
+ op4 k=15 hr=00000000 w=0
+ op5 k=13 hr=00000000 w=0
+ op6 k=13 hr=00000000 w=0
+ op7 k=15 hr=00000000 w=0
+ op8 k=31 hr=00000000 w=28
+  out n=28 [<a><b x="1"/><c/><d></d></a>]
+ release=0 stream-refs=4
+  final n=28 [<a><b x="1"/><c/><d></d></a>]
+ stream-refs-end=1
+SCENARIO [auto_prefix] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=7 hr=00000000 w=0
+ op2 k=7 hr=00000000 w=0
+ op3 k=7 hr=00000000 w=0
+ op4 k=27 hr=00000000 w=0
+ op5 k=7 hr=00000000 w=0
+ op6 k=7 hr=00000000 w=0
+ op7 k=27 hr=00000000 w=0
+ op8 k=7 hr=00000000 w=0
+ op9 k=7 hr=00000000 w=0
+ op10 k=7 hr=00000000 w=0
+ op11 k=14 hr=00000000 w=0
+ op12 k=31 hr=00000000 w=219
+  out n=219 [<a p1:x="1" p2:y="2" p1:z="3" xmlns:p2="urn:2" xmlns:p1="urn:1" xmlns="urn:a"><b p4:w="4" p2:v="5" xmlns:p4="urn:3"><c p:u="6" p8:t="7" p9:s="8" xmlns:p9="urn:7" xmlns:p8="urn:6" xmlns:p="urn:5" xmlns="urn:4" /></b></a>]
+ release=0 stream-refs=4
+  final n=219 [<a p1:x="1" p2:y="2" p1:z="3" xmlns:p2="urn:2" xmlns:p1="urn:1" xmlns="urn:a"><b p4:w="4" p2:v="5" xmlns:p4="urn:3"><c p:u="6" p8:t="7" p9:s="8" xmlns:p9="urn:7" xmlns:p8="urn:6" xmlns:p="urn:5" xmlns="urn:4" /></b></a>]
+ stream-refs-end=1
+SCENARIO [default_ns_attrs] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=7 hr=00000000 w=0
+ op2 k=7 hr=00000000 w=0
+ op3 k=7 hr=00000000 w=0
+ op4 k=7 hr=00000000 w=0
+ op5 k=27 hr=00000000 w=0
+ op6 k=27 hr=00000000 w=0
+ op7 k=14 hr=00000000 w=0
+ op8 k=31 hr=00000000 w=93
+  out n=93 [<a p1:x="1" y="2" xmlns="urn:a" xmlns:q="urn:q" xmlns:p1="urn:a"><b xmlns=""><p1:c /></b></a>]
+ release=0 stream-refs=4
+  final n=93 [<a p1:x="1" y="2" xmlns="urn:a" xmlns:q="urn:q" xmlns:p1="urn:a"><b xmlns=""><p1:c /></b></a>]
+ stream-refs-end=1
+SCENARIO [indent_top] create=00000000
+ setoutput=00000000
+ op0 k=2 hr=00000000 w=0
+ op1 k=26 hr=00000000 w=0
+ op2 k=22 hr=00000000 w=0
+ op3 k=12 hr=00000000 w=0
+ op4 k=27 hr=00000000 w=0
+ op5 k=28 hr=00000000 w=0
+ op6 k=15 hr=00000000 w=0
+ op7 k=11 hr=00000000 w=0
+ op8 k=30 hr=00000000 w=0
+ op9 k=14 hr=00000000 w=0
+ op10 k=31 hr=00000000 w=111
+  out n=111 [<?xml version="1.0" encoding="UTF-8" standalone="no"?>\x0d\x0a<?p d?>\x0d\x0a<!DOCTYPE r>\x0d\x0a<r>only text</r>\x0d\x0a<!--after-->\x0d\x0a]
+ release=0 stream-refs=4
+  final n=111 [<?xml version="1.0" encoding="UTF-8" standalone="no"?>\x0d\x0a<?p d?>\x0d\x0a<!DOCTYPE r>\x0d\x0a<r>only text</r>\x0d\x0a<!--after-->\x0d\x0a]
+ stream-refs-end=1
+SCENARIO [indent_nested_empty] create=00000000
+ setoutput=00000000
+ op0 k=2 hr=00000000 w=0
+ op1 k=27 hr=00000000 w=0
+ op2 k=27 hr=00000000 w=0
+ op3 k=27 hr=00000000 w=0
+ op4 k=15 hr=00000000 w=0
+ op5 k=17 hr=00000000 w=0
+ op6 k=27 hr=00000000 w=0
+ op7 k=8 hr=00000000 w=0
+ op8 k=15 hr=00000000 w=0
+ op9 k=27 hr=00000000 w=0
+ op10 k=11 hr=00000000 w=0
+ op11 k=15 hr=00000000 w=0
+ op12 k=27 hr=00000000 w=0
+ op13 k=24 hr=00000000 w=0
+ op14 k=15 hr=00000000 w=0
+ op15 k=27 hr=00000000 w=0
+ op16 k=9 hr=00000000 w=0
+ op17 k=15 hr=00000000 w=0
+ op18 k=27 hr=00000000 w=0
+ op19 k=30 hr=00000000 w=0
+ op20 k=27 hr=00000000 w=0
+ op21 k=15 hr=00000000 w=0
+ op22 k=15 hr=00000000 w=0
+ op23 k=15 hr=00000000 w=0
+ op24 k=31 hr=00000000 w=137
+  out n=137 [<r>\x0d\x0a  <a>\x0d\x0a    <b />\x0d\x0a  </a>\x0d\x0a  <c><![CDATA[x\x5d\x5d></c>\x0d\x0a  <d>\x0d\x0a    <!--x-->\x0d\x0a  </d>\x0d\x0a  <e><x/></e>\x0d\x0a  <f>&#x41;</f>\x0d\x0a  <g> <h /></g>\x0d\x0a</r>]
+ release=0 stream-refs=4
+  final n=137 [<r>\x0d\x0a  <a>\x0d\x0a    <b />\x0d\x0a  </a>\x0d\x0a  <c><![CDATA[x\x5d\x5d></c>\x0d\x0a  <d>\x0d\x0a    <!--x-->\x0d\x0a  </d>\x0d\x0a  <e><x/></e>\x0d\x0a  <f>&#x41;</f>\x0d\x0a  <g> <h /></g>\x0d\x0a</r>]
+ stream-refs-end=1
+SCENARIO [release_pending] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=28 hr=00000000 w=0
+ op2 k=27 hr=00000000 w=0
+ op3 k=7 hr=00000000 w=0
+  out n=0 []
+ release=0 stream-refs=4
+  final n=19 [<a>t<b x="1" /></a>]
+ stream-refs-end=1
+SCENARIO [nulls] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=7 hr=00000000 w=0
+ op2 k=7 hr=80070057 w=0
+ op3 k=13 hr=00000000 w=0
+ op4 k=28 hr=00000000 w=0
+ op5 k=8 hr=00000000 w=0
+ op6 k=11 hr=00000000 w=0
+ op7 k=22 hr=00000000 w=0
+ op8 k=24 hr=00000000 w=0
+ op9 k=30 hr=00000000 w=0
+ op10 k=10 hr=00000000 w=0
+ op11 k=25 hr=80070057 w=0
+ op12 k=18 hr=80070057 w=0
+ op13 k=19 hr=80070057 w=0
+ op14 k=16 hr=80070057 w=0
+ op15 k=23 hr=80070057 w=0
+ op16 k=23 hr=00000000 w=0
+ op17 k=23 hr=00000000 w=0
+ op18 k=10 hr=00000000 w=0
+ op19 k=29 hr=c00cee2b w=0
+ op20 k=9 hr=c00cee2b w=0
+ op21 k=9 hr=c00cee2b w=0
+ op22 k=9 hr=00000000 w=0
+ op23 k=28 hr=c00cee2b w=0
+ op24 k=28 hr=c00cee2b w=0
+ op25 k=28 hr=00000000 w=0
+ op26 k=28 hr=c00cef0c w=0
+ op27 k=28 hr=00000000 w=0
+ op28 k=15 hr=00000000 w=0
+ op29 k=31 hr=00000000 w=73
+  out n=73 [<a n=""><e></e><![CDATA[\x5d\x5d><!----><?p?>qq&lt;&amp;&gt;\x0d\x0a&#x9;\xf0\x9f\x98\x80 oky</a>]
+ release=0 stream-refs=4
+  final n=73 [<a n=""><e></e><![CDATA[\x5d\x5d><!----><?p?>qq&lt;&amp;&gt;\x0d\x0a&#x9;\xf0\x9f\x98\x80 oky</a>]
+ stream-refs-end=1
+SCENARIO [attr_specials] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=7 hr=c00cee2b w=0
+ op2 k=7 hr=00000000 w=0
+ op3 k=7 hr=c00cee2c w=0
+ op4 k=7 hr=c00cee2c w=0
+ op5 k=31 hr=00000000 w=20
+ op6 k=7 hr=00000000 w=20
+ op7 k=15 hr=00000000 w=20
+ op8 k=31 hr=00000000 w=39
+  out n=39 [<a x=" y="a\x5d\x5d>b\xf0\x9f\x98\x80" after_flush="v" />]
+ release=0 stream-refs=4
+  final n=39 [<a x=" y="a\x5d\x5d>b\xf0\x9f\x98\x80" after_flush="v" />]
+ stream-refs-end=1
+SCENARIO [pi_comment_specials] create=00000000
+ setoutput=00000000
+ op0 k=22 hr=c00cee4a w=0
+ op1 k=22 hr=00000000 w=0
+ op2 k=22 hr=00000000 w=0
+ op3 k=11 hr=00000000 w=0
+ op4 k=11 hr=00000000 w=0
+ op5 k=11 hr=c00cee2b w=0
+ op6 k=8 hr=c00cef0b w=0
+ op7 k=27 hr=c00cef0b w=0
+ op8 k=8 hr=c00cef0b w=0
+ op9 k=8 hr=c00cef0b w=0
+ op10 k=14 hr=c00cef0b w=0
+ op11 k=31 hr=00000000 w=49
+  out n=49 [<?p  lead?><?p ? >? >?><!--- --><!--a- --b--><!--]
+ release=0 stream-refs=4
+  final n=49 [<?p  lead?><?p ? >? >?><!--- --><!--a- --b--><!--]
+ stream-refs-end=1
+SCENARIO [prefix_s1] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=7 hr=00000000 w=0
+ op2 k=7 hr=00000000 w=0
+ op3 k=14 hr=00000000 w=0
+ op4 k=31 hr=00000000 w=57
+  out n=57 [<a p1:x="1" p2:y="2" xmlns:p2="urn:2" xmlns:p1="urn:1" />]
+ release=0 stream-refs=4
+  final n=57 [<a p1:x="1" p2:y="2" xmlns:p2="urn:2" xmlns:p1="urn:1" />]
+ stream-refs-end=1
+SCENARIO [prefix_s2] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=7 hr=00000000 w=0
+ op2 k=7 hr=00000000 w=0
+ op3 k=14 hr=00000000 w=0
+ op4 k=31 hr=00000000 w=69
+  out n=69 [<a p:u="1" p2:t="2" xmlns:p2="urn:6" xmlns:p="urn:5" xmlns="urn:a" />]
+ release=0 stream-refs=4
+  final n=69 [<a p:u="1" p2:t="2" xmlns:p2="urn:6" xmlns:p="urn:5" xmlns="urn:a" />]
+ stream-refs-end=1
+SCENARIO [prefix_s3] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=7 hr=00000000 w=0
+ op2 k=7 hr=00000000 w=0
+ op3 k=14 hr=00000000 w=0
+ op4 k=31 hr=00000000 w=69
+  out n=69 [<a p:u="1" p2:t="2" xmlns:p2="urn:6" xmlns:p="urn:5" xmlns="urn:a" />]
+ release=0 stream-refs=4
+  final n=69 [<a p:u="1" p2:t="2" xmlns:p2="urn:6" xmlns:p="urn:5" xmlns="urn:a" />]
+ stream-refs-end=1
+SCENARIO [prefix_s4] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=7 hr=00000000 w=0
+ op2 k=14 hr=00000000 w=0
+ op3 k=31 hr=00000000 w=49
+  out n=49 [<q:a p1:t="2" xmlns:p1="urn:6" xmlns:q="urn:a" />]
+ release=0 stream-refs=4
+  final n=49 [<q:a p1:t="2" xmlns:p1="urn:6" xmlns:q="urn:a" />]
+ stream-refs-end=1
+SCENARIO [prefix_s5] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=27 hr=00000000 w=0
+ op2 k=7 hr=00000000 w=0
+ op3 k=14 hr=00000000 w=0
+ op4 k=31 hr=00000000 w=38
+  out n=38 [<a><b p2:x="1" xmlns:p2="urn:1" /></a>]
+ release=0 stream-refs=4
+  final n=38 [<a><b p2:x="1" xmlns:p2="urn:1" /></a>]
+ stream-refs-end=1
+SCENARIO [prefix_s6] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=7 hr=00000000 w=0
+ op2 k=7 hr=00000000 w=0
+ op3 k=14 hr=00000000 w=0
+ op4 k=31 hr=00000000 w=47
+  out n=47 [<a xmlns:q="urn:q" p2:x="1" xmlns:p2="urn:1" />]
+ release=0 stream-refs=4
+  final n=47 [<a xmlns:q="urn:q" p2:x="1" xmlns:p2="urn:1" />]
+ stream-refs-end=1
+SCENARIO [prefix_s7] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=7 hr=00000000 w=0
+ op2 k=7 hr=00000000 w=0
+ op3 k=14 hr=00000000 w=0
+ op4 k=31 hr=00000000 w=55
+  out n=55 [<a p:u="1" p2:x="1" xmlns:p2="urn:1" xmlns:p="urn:5" />]
+ release=0 stream-refs=4
+  final n=55 [<a p:u="1" p2:x="1" xmlns:p2="urn:1" xmlns:p="urn:5" />]
+ stream-refs-end=1
+SCENARIO [prefix_s8] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=7 hr=00000000 w=0
+ op2 k=15 hr=00000000 w=0
+ op3 k=27 hr=c00cef0b w=0
+ op4 k=7 hr=c00cef0b w=0
+ op5 k=14 hr=c00cef0b w=0
+ op6 k=31 hr=00000000 w=31
+  out n=31 [<a p1:x="1" xmlns:p1="urn:1" />]
+ release=0 stream-refs=4
+  final n=31 [<a p1:x="1" xmlns:p1="urn:1" />]
+ stream-refs-end=1
+SCENARIO [prefix_s9] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=7 hr=00000000 w=0
+ op2 k=14 hr=00000000 w=0
+ op3 k=31 hr=00000000 w=53
+  out n=53 [<p1:a p10:x="1" xmlns:p10="urn:1" xmlns:p1="urn:a" />]
+ release=0 stream-refs=4
+  final n=53 [<p1:a p10:x="1" xmlns:p10="urn:1" xmlns:p1="urn:a" />]
+ stream-refs-end=1
+SCENARIO [prefix_s10] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=27 hr=00000000 w=0
+ op2 k=7 hr=00000000 w=0
+ op3 k=14 hr=00000000 w=0
+ op4 k=31 hr=00000000 w=76
+  out n=76 [<p:a xmlns:p="urn:a"><p:b p2:x="1" xmlns:p2="urn:a" xmlns:p="urn:b" /></p:a>]
+ release=0 stream-refs=4
+  final n=76 [<p:a xmlns:p="urn:a"><p:b p2:x="1" xmlns:p2="urn:a" xmlns:p="urn:b" /></p:a>]
+ stream-refs-end=1
+SCENARIO [granularity] create=00000000
+ setoutput=00000000
+ op0 k=27 hr=00000000 w=0
+ op1 k=28 hr=00000000 w=0
+ op2 k=15 hr=00000000 w=0
+ op3 k=14 hr=00000000 w=0
+ op4 k=27 hr=c00cef0b w=0
+ op5 k=31 hr=00000000 w=77
+  out n=77 [<a>0123456789012345678901234567890123456789012345678901234567890123456789</a>]
+ release=0 stream-refs=4
+  final n=77 [<a>0123456789012345678901234567890123456789012345678901234567890123456789</a>]
+ stream-refs-end=1
+LITE create=00000000
+LITE setoutput=00000000
+LITE getprop conf=00000000 v=2
+LITE startdoc=00000000
+LITE start=00000000
+LITE attr=00000000
+LITE attr-dup=00000000
+LITE attr-ns=00000000
+LITE elstr=00000000
+LITE elstr-null=00000000
+LITE start2=00000000
+LITE end-wrong=00000000
+LITE start3=00000000
+LITE fullend=00000000
+LITE string=00000000
+LITE end=00000000
+LITE enddoc=00000000
+LITE flush=00000000
+  lite n=103 [<?xml version="1.0" encoding="UTF-8"?><p:a x="1&lt;" x="2" q:y=""><b>v&amp;</b><c /><d /><e></e>s</p:a>]
+LITE release=0
+  lite-final n=103 [<?xml version="1.0" encoding="UTF-8"?><p:a x="1&lt;" x="2" q:y=""><b>v&amp;</b><c /><d /><e></e>s</p:a>]
+ENC read utf-8 hr=c00cee2b [NULL]
+ENC write utf-8 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="utf-8"?><a>\xc3\xa9\xe2\x82\xac\xd0\x96</a>]
+ENC read UTF-8 hr=c00cee2b [NULL]
+ENC write UTF-8 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="UTF-8"?><a>\xc3\xa9\xe2\x82\xac\xd0\x96</a>]
+ENC read utf8 hr=c00cee04 [NULL]
+ENC write utf8 hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read utf-16 hr=c00cee03 [NULL]
+ENC write utf-16 hr=00000000 00000000 00000000 00000000 [\xff\xfe<\x00?\x00x\x00m\x00l\x00 \x00v\x00e\x00r\x00s\x00i\x00o\x00n\x00=\x00"\x001\x00.\x000\x00"\x00 \x00e\x00n\x00c\x00o\x00d\x00i\x00n\x00g\x00=\x00"\x00u\x00t\x00f\x00-\x001\x006\x00"\x00?\x00>\x00<\x00a\x00>\x00\xe9\x00\xac \x16\x04<\x00/\x00a\x00>\x00]
+ENC read UTF-16LE hr=c00cee03 [NULL]
+ENC write UTF-16LE hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read utf-16be hr=c00cee03 [NULL]
+ENC write utf-16be hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read ucs-2 hr=c00cee03 [NULL]
+ENC write ucs-2 hr=00000000 00000000 00000000 00000000 [\xff\xfe<\x00?\x00x\x00m\x00l\x00 \x00v\x00e\x00r\x00s\x00i\x00o\x00n\x00=\x00"\x001\x00.\x000\x00"\x00 \x00e\x00n\x00c\x00o\x00d\x00i\x00n\x00g\x00=\x00"\x00u\x00c\x00s\x00-\x002\x00"\x00?\x00>\x00<\x00a\x00>\x00\xe9\x00\xac \x16\x04<\x00/\x00a\x00>\x00]
+ENC read unicode hr=c00cee03 [NULL]
+ENC write unicode hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read unicodeFFFE hr=c00cee04 [NULL]
+ENC write unicodeFFFE hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read iso-10646-ucs-2 hr=c00cee03 [NULL]
+ENC write iso-10646-ucs-2 hr=00000000 00000000 00000000 00000000 [\xff\xfe<\x00?\x00x\x00m\x00l\x00 \x00v\x00e\x00r\x00s\x00i\x00o\x00n\x00=\x00"\x001\x00.\x000\x00"\x00 \x00e\x00n\x00c\x00o\x00d\x00i\x00n\x00g\x00=\x00"\x00i\x00s\x00o\x00-\x001\x000\x006\x004\x006\x00-\x00u\x00c\x00s\x00-\x002\x00"\x00?\x00>\x00<\x00a\x00>\x00\xe9\x00\xac \x16\x04<\x00/\x00a\x00>\x00]
+ENC read utf-32 hr=c00cee03 [NULL]
+ENC write utf-32 hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read iso-8859-1 hr=00000000 [\xe9\x80]
+ENC write iso-8859-1 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="iso-8859-1"?><a>\xe9&#x20AC;&#x416;</a>]
+ENC read latin1 hr=c00cee04 [NULL]
+ENC write latin1 hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read ISO_8859-1 hr=c00cee04 [NULL]
+ENC write ISO_8859-1 hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read l1 hr=c00cee04 [NULL]
+ENC write l1 hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read iso-8859-2 hr=00000000 [\xe9\x80]
+ENC write iso-8859-2 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="iso-8859-2"?><a>\xe9&#x20AC;&#x416;</a>]
+ENC read iso-8859-5 hr=00000000 [\u0449\x80]
+ENC write iso-8859-5 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="iso-8859-5"?><a>&#xE9;&#x20AC;\xb6</a>]
+ENC read iso-8859-7 hr=00000000 [\u03b9\x80]
+ENC write iso-8859-7 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="iso-8859-7"?><a>&#xE9;&#x20AC;&#x416;</a>]
+ENC read iso-8859-9 hr=00000000 [\xe9\x80]
+ENC write iso-8859-9 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="iso-8859-9"?><a>\xe9&#x20AC;&#x416;</a>]
+ENC read iso-8859-15 hr=c00cee04 [NULL]
+ENC write iso-8859-15 hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read windows-1250 hr=00000000 [\xe9\u20ac]
+ENC write windows-1250 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="windows-1250"?><a>\xe9\x80&#x416;</a>]
+ENC read windows-1251 hr=00000000 [\u0439\u0402]
+ENC write windows-1251 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="windows-1251"?><a>&#xE9;\x88\xc6</a>]
+ENC read windows-1252 hr=00000000 [\xe9\u20ac]
+ENC write windows-1252 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="windows-1252"?><a>\xe9\x80&#x416;</a>]
+ENC read windows-1253 hr=00000000 [\u03b9\u20ac]
+ENC write windows-1253 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="windows-1253"?><a>&#xE9;\x80&#x416;</a>]
+ENC read windows-1254 hr=00000000 [\xe9\u20ac]
+ENC write windows-1254 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="windows-1254"?><a>\xe9\x80&#x416;</a>]
+ENC read windows-1255 hr=00000000 [\u05d9\u20ac]
+ENC write windows-1255 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="windows-1255"?><a>&#xE9;\x80&#x416;</a>]
+ENC read windows-1256 hr=00000000 [\xe9\u20ac]
+ENC write windows-1256 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="windows-1256"?><a>\xe9\x80&#x416;</a>]
+ENC read windows-1257 hr=00000000 [\xe9\u20ac]
+ENC write windows-1257 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="windows-1257"?><a>\xe9\x80&#x416;</a>]
+ENC read windows-1258 hr=00000000 [\xe9\u20ac]
+ENC write windows-1258 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="windows-1258"?><a>\xe9\x80&#x416;</a>]
+ENC read cp1252 hr=c00cee04 [NULL]
+ENC write cp1252 hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read us-ascii hr=c00cee2b [NULL]
+ENC write us-ascii hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="us-ascii"?><a>&#xE9;&#x20AC;&#x416;</a>]
+ENC read ascii hr=c00cee04 [NULL]
+ENC write ascii hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read ANSI_X3.4-1968 hr=c00cee04 [NULL]
+ENC write ANSI_X3.4-1968 hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read shift_jis hr=c00cee04 [NULL]
+ENC write shift_jis hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read sjis hr=c00cee04 [NULL]
+ENC write sjis hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read euc-jp hr=c00cee04 [NULL]
+ENC write euc-jp hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read iso-2022-jp hr=c00cee04 [NULL]
+ENC write iso-2022-jp hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read gb2312 hr=c00cee04 [NULL]
+ENC write gb2312 hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read gbk hr=c00cee04 [NULL]
+ENC write gbk hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read gb18030 hr=c00cee04 [NULL]
+ENC write gb18030 hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read big5 hr=c00cee04 [NULL]
+ENC write big5 hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read euc-kr hr=c00cee04 [NULL]
+ENC write euc-kr hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read ks_c_5601-1987 hr=c00cee04 [NULL]
+ENC write ks_c_5601-1987 hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read koi8-r hr=c00cee04 [NULL]
+ENC write koi8-r hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read koi8-u hr=c00cee04 [NULL]
+ENC write koi8-u hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read ibm437 hr=c00cee04 [NULL]
+ENC write ibm437 hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read cp437 hr=c00cee04 [NULL]
+ENC write cp437 hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read ibm850 hr=c00cee04 [NULL]
+ENC write ibm850 hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read macintosh hr=c00cee04 [NULL]
+ENC write macintosh hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read x-mac-roman hr=c00cee04 [NULL]
+ENC write x-mac-roman hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read utf-7 hr=c00cee04 [NULL]
+ENC write utf-7 hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read x-unknown hr=c00cee04 [NULL]
+ENC write x-unknown hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read iso-8859-3 hr=00000000 [\xe9\x80]
+ENC write iso-8859-3 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="iso-8859-3"?><a>\xe9&#x20AC;&#x416;</a>]
+ENC read iso-8859-4 hr=00000000 [\xe9\x80]
+ENC write iso-8859-4 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="iso-8859-4"?><a>\xe9&#x20AC;&#x416;</a>]
+ENC read iso-8859-6 hr=00000000 [\u0649\x80]
+ENC write iso-8859-6 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="iso-8859-6"?><a>&#xE9;&#x20AC;&#x416;</a>]
+ENC read iso-8859-8 hr=00000000 [\u05d9\x80]
+ENC write iso-8859-8 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="iso-8859-8"?><a>&#xE9;&#x20AC;&#x416;</a>]
+ENC read iso-8859-10 hr=c00cee04 [NULL]
+ENC write iso-8859-10 hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read iso-8859-13 hr=c00cee04 [NULL]
+ENC write iso-8859-13 hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read ucs-4 hr=c00cee03 [NULL]
+ENC write ucs-4 hr=00000000 00000000 00000000 00000000 [\xff\xfe\x00\x00<\x00\x00\x00?\x00\x00\x00x\x00\x00\x00m\x00\x00\x00l\x00\x00\x00 \x00\x00\x00v\x00\x00\x00e\x00\x00\x00r\x00\x00\x00s\x00\x00\x00i\x00\x00\x00o\x00\x00\x00n\x00\x00\x00=\x00\x00\x00"\x00\x00\x001\x00\x00\x00.\x00\x00\x000\x00\x00\x00"\x00\x00\x00 \x00\x00\x00e\x00\x00\x00n\x00\x00\x00c\x00\x00\x00o\x00\x00\x00d\x00\x00\x00i\x00\x00\x00n\x00\x00\x00g\x00\x00\x00=\x00\x00\x00"\x00\x00\x00u\x00\x00\x00c\x00\x00\x00s\x00\x00\x00-\x00\x00\x004\x00\x00\x00"\x00\x00\x00?\x00\x00\x00>\x00\x00\x00<\x00\x00\x00a\x00\x00\x00>\x00\x00\x00\xe9\x00\x00\x00\xac \x00\x00\x16\x04\x00\x00<\x00\x00\x00/\x00\x00\x00a\x00\x00\x00>\x00\x00\x00]
+ENC read iso-10646-ucs-4 hr=c00cee03 [NULL]
+ENC write iso-10646-ucs-4 hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read UCS-4 hr=c00cee03 [NULL]
+ENC write UCS-4 hr=00000000 00000000 00000000 00000000 [\xff\xfe\x00\x00<\x00\x00\x00?\x00\x00\x00x\x00\x00\x00m\x00\x00\x00l\x00\x00\x00 \x00\x00\x00v\x00\x00\x00e\x00\x00\x00r\x00\x00\x00s\x00\x00\x00i\x00\x00\x00o\x00\x00\x00n\x00\x00\x00=\x00\x00\x00"\x00\x00\x001\x00\x00\x00.\x00\x00\x000\x00\x00\x00"\x00\x00\x00 \x00\x00\x00e\x00\x00\x00n\x00\x00\x00c\x00\x00\x00o\x00\x00\x00d\x00\x00\x00i\x00\x00\x00n\x00\x00\x00g\x00\x00\x00=\x00\x00\x00"\x00\x00\x00U\x00\x00\x00C\x00\x00\x00S\x00\x00\x00-\x00\x00\x004\x00\x00\x00"\x00\x00\x00?\x00\x00\x00>\x00\x00\x00<\x00\x00\x00a\x00\x00\x00>\x00\x00\x00\xe9\x00\x00\x00\xac \x00\x00\x16\x04\x00\x00<\x00\x00\x00/\x00\x00\x00a\x00\x00\x00>\x00\x00\x00]
+ENC read utf-32le hr=c00cee03 [NULL]
+ENC write utf-32le hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read  utf-8 hr=c00cee41 [NULL]
+ENC write  utf-8 hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read utf-8  hr=c00cee41 [NULL]
+ENC write utf-8  hr=00000000 c00cee02 c00cee02 00000000 []
+ENC read Windows-1252 hr=00000000 [\xe9\u20ac]
+ENC write Windows-1252 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="Windows-1252"?><a>\xe9\x80&#x416;</a>]
+ENC read ISO-8859-1 hr=00000000 [\xe9\x80]
+ENC write ISO-8859-1 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="ISO-8859-1"?><a>\xe9&#x20AC;&#x416;</a>]
+CP write 0 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 0 hr=00000000 c00cee2b [NULL]
+CP write 1 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 1 hr=00000000 c00cee04 [NULL]
+CP write 2 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 2 hr=00000000 c00cee04 [NULL]
+CP write 3 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 3 hr=00000000 c00cee04 [NULL]
+CP write 37 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 37 hr=00000000 c00cee04 [NULL]
+CP write 437 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 437 hr=00000000 c00cee04 [NULL]
+CP write 850 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 850 hr=00000000 c00cee04 [NULL]
+CP write 874 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 874 hr=00000000 c00cee04 [NULL]
+CP write 932 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 932 hr=00000000 c00cee04 [NULL]
+CP write 936 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 936 hr=00000000 c00cee04 [NULL]
+CP write 949 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 949 hr=00000000 c00cee04 [NULL]
+CP write 950 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 950 hr=00000000 c00cee04 [NULL]
+CP write 1200 hr=00000000 00000000 00000000 00000000 [\xff\xfe<\x00?\x00x\x00m\x00l\x00 \x00v\x00e\x00r\x00s\x00i\x00o\x00n\x00=\x00"\x001\x00.\x000\x00"\x00 \x00e\x00n\x00c\x00o\x00d\x00i\x00n\x00g\x00=\x00"\x00U\x00T\x00F\x00-\x001\x006\x00"\x00?\x00>\x00<\x00a\x00>\x00\xe9\x00\xac \x16\x04<\x00/\x00a\x00>\x00]
+CP read 1200 hr=00000000 c00cee04 [NULL]
+CP write 1201 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 1201 hr=00000000 c00cee04 [NULL]
+CP write 1250 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="WINDOWS-1250"?><a>\xe9\x80&#x416;</a>]
+CP read 1250 hr=00000000 00000000 [\xe9\u20ac]
+CP write 1251 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="WINDOWS-1251"?><a>&#xE9;\x88\xc6</a>]
+CP read 1251 hr=00000000 00000000 [\u0439\u0402]
+CP write 1252 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="WINDOWS-1252"?><a>\xe9\x80&#x416;</a>]
+CP read 1252 hr=00000000 00000000 [\xe9\u20ac]
+CP write 1253 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="WINDOWS-1253"?><a>&#xE9;\x80&#x416;</a>]
+CP read 1253 hr=00000000 00000000 [\u03b9\u20ac]
+CP write 1254 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="WINDOWS-1254"?><a>\xe9\x80&#x416;</a>]
+CP read 1254 hr=00000000 00000000 [\xe9\u20ac]
+CP write 1255 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="WINDOWS-1255"?><a>&#xE9;\x80&#x416;</a>]
+CP read 1255 hr=00000000 00000000 [\u05d9\u20ac]
+CP write 1256 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="WINDOWS-1256"?><a>\xe9\x80&#x416;</a>]
+CP read 1256 hr=00000000 00000000 [\xe9\u20ac]
+CP write 1257 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="WINDOWS-1257"?><a>\xe9\x80&#x416;</a>]
+CP read 1257 hr=00000000 00000000 [\xe9\u20ac]
+CP write 1258 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="WINDOWS-1258"?><a>\xe9\x80&#x416;</a>]
+CP read 1258 hr=00000000 00000000 [\xe9\u20ac]
+CP write 10000 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 10000 hr=00000000 c00cee04 [NULL]
+CP write 12000 hr=00000000 00000000 00000000 00000000 [\xff\xfe\x00\x00<\x00\x00\x00?\x00\x00\x00x\x00\x00\x00m\x00\x00\x00l\x00\x00\x00 \x00\x00\x00v\x00\x00\x00e\x00\x00\x00r\x00\x00\x00s\x00\x00\x00i\x00\x00\x00o\x00\x00\x00n\x00\x00\x00=\x00\x00\x00"\x00\x00\x001\x00\x00\x00.\x00\x00\x000\x00\x00\x00"\x00\x00\x00 \x00\x00\x00e\x00\x00\x00n\x00\x00\x00c\x00\x00\x00o\x00\x00\x00d\x00\x00\x00i\x00\x00\x00n\x00\x00\x00g\x00\x00\x00=\x00\x00\x00"\x00\x00\x00U\x00\x00\x00C\x00\x00\x00S\x00\x00\x00-\x00\x00\x004\x00\x00\x00"\x00\x00\x00?\x00\x00\x00>\x00\x00\x00<\x00\x00\x00a\x00\x00\x00>\x00\x00\x00\xe9\x00\x00\x00\xac \x00\x00\x16\x04\x00\x00<\x00\x00\x00/\x00\x00\x00a\x00\x00\x00>\x00\x00\x00]
+CP read 12000 hr=00000000 c00cee2b [NULL]
+CP write 12001 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 12001 hr=00000000 c00cee2b [NULL]
+CP write 20127 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="us-ascii"?><a>&#xE9;&#x20AC;&#x416;</a>]
+CP read 20127 hr=00000000 c00cee2b [NULL]
+CP write 20866 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 20866 hr=00000000 c00cee04 [NULL]
+CP write 21866 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 21866 hr=00000000 c00cee04 [NULL]
+CP write 28591 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="iso-8859-1"?><a>\xe9&#x20AC;&#x416;</a>]
+CP read 28591 hr=00000000 00000000 [\xe9\x80]
+CP write 28592 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="iso-8859-2"?><a>\xe9&#x20AC;&#x416;</a>]
+CP read 28592 hr=00000000 00000000 [\xe9\x80]
+CP write 28595 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="iso-8859-5"?><a>&#xE9;&#x20AC;\xb6</a>]
+CP read 28595 hr=00000000 00000000 [\u0449\x80]
+CP write 28605 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 28605 hr=00000000 c00cee04 [NULL]
+CP write 50220 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 50220 hr=00000000 c00cee04 [NULL]
+CP write 51932 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 51932 hr=00000000 c00cee04 [NULL]
+CP write 54936 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 54936 hr=00000000 c00cee04 [NULL]
+CP write 65000 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 65000 hr=00000000 c00cee04 [NULL]
+CP write 65001 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="UTF-8"?><a>\xc3\xa9\xe2\x82\xac\xd0\x96</a>]
+CP read 65001 hr=00000000 c00cee2b [NULL]
+CP write 28593 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="iso-8859-3"?><a>\xe9&#x20AC;&#x416;</a>]
+CP read 28593 hr=00000000 00000000 [\xe9\x80]
+CP write 28594 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="iso-8859-4"?><a>\xe9&#x20AC;&#x416;</a>]
+CP read 28594 hr=00000000 00000000 [\xe9\x80]
+CP write 28596 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="iso-8859-6"?><a>&#xE9;&#x20AC;&#x416;</a>]
+CP read 28596 hr=00000000 00000000 [\u0649\x80]
+CP write 28597 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="iso-8859-7"?><a>&#xE9;&#x20AC;&#x416;</a>]
+CP read 28597 hr=00000000 00000000 [\u03b9\x80]
+CP write 28598 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="iso-8859-8"?><a>&#xE9;&#x20AC;&#x416;</a>]
+CP read 28598 hr=00000000 00000000 [\u05d9\x80]
+CP write 28599 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="iso-8859-9"?><a>\xe9&#x20AC;&#x416;</a>]
+CP read 28599 hr=00000000 00000000 [\xe9\x80]
+CP write 28603 hr=00000000 c00cee02 c00cee02 00000000 []
+CP read 28603 hr=00000000 c00cee04 [NULL]
+CP write 1252 hr=00000000 00000000 00000000 00000000 [<?xml version="1.0" encoding="WINDOWS-1252"?><a>\xe9\x80&#x416;</a>]
+CP read 1252 hr=00000000 00000000 [\xe9\u20ac]
+RCASE ext_noresolver
+ getresolver same=1
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,26)=[<!ENTITY e SYSTEM "e.xml">] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=43(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ N t=15(0) d=1(0) l=1(0) p=50(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ END hr=00000001 line=0 pos=0
+ release=0 resolver-refs=1
+RCASE ext_resolver
+ setresolver=00000000 refs=1
+ getresolver same=1
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,26)=[<!ENTITY e SYSTEM "e.xml">] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=43(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  resolve base=[] pub=[] sys=[e.xml] mode=0
+ N t=1(0) d=1(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[x] qn(0,1)=[x] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ N t=3(0) d=2(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,3)=[ext] base(0,0)=[]
+ N t=15(0) d=2(0) l=1(0) p=9(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[x] qn(0,1)=[x] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ N t=15(0) d=1(0) l=1(0) p=50(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ END hr=00000001 line=0 pos=0
+ release=0 resolver-refs=3
+RCASE ext_textdecl
+ setresolver=00000000 refs=1
+ getresolver same=1
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,26)=[<!ENTITY e SYSTEM "t.xml">] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=43(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  resolve base=[] pub=[] sys=[t.xml] mode=0
+ N t=3(0) d=1(0) l=1(0) p=45(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,5)=[tdecl] base(0,0)=[]
+ N t=15(0) d=1(0) l=1(0) p=50(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ END hr=00000001 line=0 pos=0
+ release=0 resolver-refs=3
+RCASE ext_public
+ setresolver=00000000 refs=1
+ getresolver same=1
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,33)=[<!ENTITY e PUBLIC "-//E" "e.xml">] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=50(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  resolve base=[] pub=[-//E] sys=[e.xml] mode=0
+ N t=1(0) d=1(0) l=1(0) p=2(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[x] qn(0,1)=[x] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ N t=3(0) d=2(0) l=1(0) p=4(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,3)=[ext] base(0,0)=[]
+ N t=15(0) d=2(0) l=1(0) p=9(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[x] qn(0,1)=[x] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ N t=15(0) d=1(0) l=1(0) p=57(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ END hr=00000001 line=0 pos=0
+ release=0 resolver-refs=3
+RCASE ext_fail
+ setresolver=00000000 refs=1
+ getresolver same=1
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,26)=[<!ENTITY e SYSTEM "e.xml">] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=43(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  resolve base=[] pub=[] sys=[e.xml] mode=1
+ END hr=80004005 line=1 pos=48
+ release=0 resolver-refs=3
+RCASE ext_null
+ setresolver=00000000 refs=1
+ getresolver same=1
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,26)=[<!ENTITY e SYSTEM "e.xml">] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=43(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  resolve base=[] pub=[] sys=[e.xml] mode=2
+ N t=15(0) d=1(0) l=1(0) p=50(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ END hr=00000001 line=0 pos=0
+ release=0 resolver-refs=3
+RCASE ext_in_attr
+ setresolver=00000000 refs=1
+ getresolver same=1
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,26)=[<!ENTITY e SYSTEM "e.xml">] base(0,0)=[]
+ END hr=c00cee49 line=1 pos=49
+ release=0 resolver-refs=3
+RCASE ext_dtd
+ setresolver=00000000 refs=1
+ getresolver same=1
+  resolve base=[] pub=[] sys=[r.dtd] mode=0
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=13(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,6)=[SYSTEM] qn(0,6)=[SYSTEM] ns(0,0)=[] v(0,5)=[r.dtd] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=29(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=31(0) ac=2(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,1)=[1] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=29(0) ac=2(0) empty=0 def=1 eof=0 pfx(0,0)=[] ln(0,1)=[b] qn(0,1)=[b] ns(0,0)=[] v(0,4)=[bdef] base(0,0)=[]
+ N t=3(0) d=1(0) l=1(0) p=37(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,2)=[dd] base(0,0)=[]
+ N t=15(0) d=1(0) l=1(0) p=42(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ END hr=00000001 line=0 pos=0
+ release=0 resolver-refs=3
+RCASE ext_dtd_noresolver
+ getresolver same=1
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=13(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,6)=[SYSTEM] qn(0,6)=[SYSTEM] ns(0,0)=[] v(0,5)=[r.dtd] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=29(0) ac=1(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=31(0) ac=1(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[a] qn(0,1)=[a] ns(0,0)=[] v(0,1)=[1] base(0,0)=[]
+ END hr=00000001 line=0 pos=0
+ release=0 resolver-refs=1
+RCASE ndata
+ setresolver=00000000 refs=1
+ getresolver same=1
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,58)=[<!NOTATION n SYSTEM "n"><!ENTITY u SYSTEM "u.bin" NDATA n>] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=75(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ END hr=c00cee48 line=1 pos=78
+ release=0 resolver-refs=3
+RCASE pe_between
+ setresolver=00000000 refs=1
+ getresolver same=1
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,37)=[<!ENTITY % p "<!ENTITY e 'pe'>"> %p; ] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=54(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ N t=3(0) d=1(0) l=1(0) p=56(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,2)=[pe] base(0,0)=[]
+ N t=15(0) d=1(0) l=1(0) p=61(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ END hr=00000001 line=0 pos=0
+ release=0 resolver-refs=3
+RCASE pe_inside
+ setresolver=00000000 refs=1
+ getresolver same=1
+ END hr=c00cee43 line=1 pos=47
+ release=0 resolver-refs=3
+RCASE pe_external
+ setresolver=00000000 refs=1
+ getresolver same=1
+  resolve base=[] pub=[] sys=[p.dtd] mode=0
+ END hr=c00cee2d line=1 pos=1
+ release=0 resolver-refs=3
+RCASE ent_lt_attr
+ getresolver same=1
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,17)=[<!ENTITY e "a<b">] base(0,0)=[]
+ END hr=c00cee26 line=1 pos=27
+ release=0 resolver-refs=1
+RCASE ent_predef_redecl
+ getresolver same=1
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,49)=[<!ENTITY lt "&#38;#60;"><!ENTITY amp "&#38;#38;">] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=66(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ N t=3(0) d=1(0) l=1(0) p=68(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,0)=[] qn(0,0)=[] ns(0,0)=[] v(0,2)=[<&] base(0,0)=[]
+ N t=15(0) d=1(0) l=1(0) p=79(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ END hr=00000001 line=0 pos=0
+ release=0 resolver-refs=1
+RCASE ent_charref_in_value
+ getresolver same=1
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,26)=[<!ENTITY e "&#60;i/&#62;">] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=43(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ N t=1(0) d=1(0) l=1(0) p=27(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[i] qn(0,1)=[i] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ N t=15(0) d=1(0) l=1(0) p=50(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ END hr=00000001 line=0 pos=0
+ release=0 resolver-refs=1
+RCASE attlist_types
+ getresolver same=1
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,81)=[<!ATTLIST r t NMTOKENS "  a   b  " i ID #IMPLIED f CDATA #FIXED "fx" e (x|y) "y">] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=98(0) ac=4(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=100(0) ac=4(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[t] qn(0,1)=[t] ns(0,0)=[] v(0,3)=[c d] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=112(0) ac=4(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[i] qn(0,1)=[i] ns(0,0)=[] v(0,3)=[id1] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=83(0) ac=4(0) empty=0 def=1 eof=0 pfx(0,0)=[] ln(0,1)=[e] qn(0,1)=[e] ns(0,0)=[] v(0,1)=[y] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=63(0) ac=4(0) empty=0 def=1 eof=0 pfx(0,0)=[] ln(0,1)=[f] qn(0,1)=[f] ns(0,0)=[] v(0,2)=[fx] base(0,0)=[]
+ END hr=00000001 line=0 pos=0
+ release=0 resolver-refs=1
+RCASE attlist_xmlns_default
+ getresolver same=1
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,68)=[<!ATTLIST r xmlns CDATA "urn:d" xmlns:p CDATA "urn:p" p:z CDATA "9">] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=85(0) ac=3(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,5)=[urn:d] v(0,0)=[] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=46(0) ac=3(0) empty=0 def=1 eof=0 pfx(0,5)=[xmlns] ln(0,1)=[p] qn(0,7)=[xmlns:p] ns(0,29)=[http://www.w3.org/2000/xmlns/] v(0,5)=[urn:p] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=68(0) ac=3(0) empty=0 def=1 eof=0 pfx(0,1)=[p] ln(0,1)=[z] qn(0,3)=[p:z] ns(0,5)=[urn:p] v(0,1)=[9] base(0,0)=[]
+  A t=2(0) d=1(0) l=1(0) p=26(0) ac=3(0) empty=0 def=1 eof=0 pfx(0,0)=[] ln(0,5)=[xmlns] qn(0,5)=[xmlns] ns(0,29)=[http://www.w3.org/2000/xmlns/] v(0,5)=[urn:d] base(0,0)=[]
+ END hr=00000001 line=0 pos=0
+ release=0 resolver-refs=1
+RCASE dtd_comment_pi
+ getresolver same=1
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,40)=[<!-- c --><?pi x?><!ELEMENT r (#PCDATA)>] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=57(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ END hr=00000001 line=0 pos=0
+ release=0 resolver-refs=1
+RCASE dtd_bad_decl
+ getresolver same=1
+ END hr=c00cee21 line=1 pos=23
+ release=0 resolver-refs=1
+RCASE dtd_bad_entity
+ getresolver same=1
+ END hr=c00cee21 line=1 pos=24
+ release=0 resolver-refs=1
+RCASE dtd_bad_attlist
+ getresolver same=1
+ END hr=c00cee31 line=1 pos=28
+ release=0 resolver-refs=1
+RCASE dtd_bad_notation
+ getresolver same=1
+ END hr=c00cee21 line=1 pos=26
+ release=0 resolver-refs=1
+RCASE dtd_unclosed
+ getresolver same=1
+ END hr=c00cee01 line=1 pos=29
+ release=0 resolver-refs=1
+RCASE dtd_after_root
+ getresolver same=1
+ N t=1(0) d=0(0) l=1(0) p=2(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ END hr=c00cee2d line=1 pos=7
+ release=0 resolver-refs=1
+RCASE dtd_twice
+ getresolver same=1
+ N t=10(0) d=0(0) l=1(0) p=11(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ END hr=c00cee2d line=1 pos=15
+ release=0 resolver-refs=1
+RCASE dtd_ws
+ getresolver same=1
+ N t=10(0) d=0(0) l=1(0) p=13(0) ac=0(0) empty=0 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,1)=[ ] base(0,0)=[]
+ N t=1(0) d=0(0) l=1(0) p=24(0) ac=0(0) empty=1 def=0 eof=0 pfx(0,0)=[] ln(0,1)=[r] qn(0,1)=[r] ns(0,0)=[] v(0,0)=[] base(0,0)=[]
+ END hr=00000001 line=0 pos=0
+ release=0 resolver-refs=1
+RCASE dtd_condsect
+ getresolver same=1
+ END hr=c00cee2d line=1 pos=17
+ release=0 resolver-refs=1

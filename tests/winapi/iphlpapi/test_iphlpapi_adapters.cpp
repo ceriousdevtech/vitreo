@@ -14,13 +14,17 @@
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/memory/heap.hpp>
-#include <winapi/kernel32/memory/memory.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/system/ntdll/heap/heap.hpp>
+#include <winapi/system/ntdll/vm/memory.hpp>
+#include <winapi/networking/host_routing.hpp>
 #include <winapi/networking/iphlpapi/iphlpapi.hpp>
-#include <winapi/kernel32/synchronization/sync.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
+#include <winapi/networking/iphlpapi/ipv6_route_projection.hpp>
+#include <winapi/networking/iphlpapi/host_interfaces.hpp>
+#include <winapi/networking/route_state.hpp>
+#include <winapi/system/ntdll/sync/sync.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
 #include <winapi/com/ole32/com_core.hpp>
 #include <winapi/com/ole32/task_memory.hpp>
 #include <winapi/core/thunk_registry.hpp>
@@ -29,6 +33,7 @@
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <net/if_dl.h>
+#include <net/route.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -36,6 +41,7 @@
 #include <algorithm>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -559,6 +565,60 @@ TEST_F(IphlpapiAdaptersTest, GetInterfaceInfoListsIpv4AdaptersByTcpipDeviceName)
     }
 }
 
+// GetIpAddrTable (Learn): NULL pdwSize is ERROR_INVALID_PARAMETER; a missing
+// or short buffer is ERROR_INSUFFICIENT_BUFFER with the size written back;
+// MIB_IPADDRTABLE is dwNumEntries then 24-byte MIB_IPADDRROWs on both
+// bitnesses; bOrder sorts ascending in network byte order. Rows are host
+// IPv4 addresses on the interface getifaddrs names, loopback included.
+TEST_F(IphlpapiAdaptersTest, GetIpAddrTableMapsHostIpv4AddressesToInterfaceIndices) {
+    const auto links = host_links();
+    const u32 lo = ::if_nametoindex("lo0");
+    for (bool w : {false, true}) {
+        SCOPED_TRACE(w ? "x64" : "x86");
+        mode(w);
+        const GuestAddr size = DATA + 0x10, table = DATA + 0x80000;
+        EXPECT_EQ(call("GetIpAddrTable", {table, 0, 0}), 87u);
+        ASSERT_TRUE(memory.write_u32(size, 0).is_ok());
+        ASSERT_EQ(call("GetIpAddrTable", {0, size, 0}), 122u);
+        const u32 need = u32at(size);
+        ASSERT_GE(need, 4u + 24u);
+        EXPECT_EQ((need - 4) % 24, 0u);
+        ASSERT_TRUE(memory.write_u32(size, need - 1).is_ok());
+        EXPECT_EQ(call("GetIpAddrTable", {table, size, 0}), 122u);
+        EXPECT_EQ(u32at(size), need);
+        for (u32 order : {0u, 1u}) {
+            SCOPED_TRACE(order ? "bOrder" : "unordered");
+            ASSERT_TRUE(memory.write_u32(size, need).is_ok());
+            ASSERT_EQ(call("GetIpAddrTable", {table, size, order}), 0u);
+            const u32 count = u32at(table);
+            ASSERT_EQ(need, 4 + count * 24);
+            bool saw_loopback = false;
+            u32 previous = 0;
+            for (u32 i = 0; i < count; ++i) {
+                const GuestAddr row = table + 4 + i * 24;
+                in_addr addr{}, mask{};
+                addr.s_addr = u32at(row);
+                mask.s_addr = u32at(row + 8);
+                char a[INET_ADDRSTRLEN] = {}, k[INET_ADDRSTRLEN] = {};
+                ::inet_ntop(AF_INET, &addr, a, sizeof(a));
+                ::inet_ntop(AF_INET, &mask, k, sizeof(k));
+                const HostLink* link = link_by_index(links, u32at(row + 4));
+                ASSERT_NE(link, nullptr) << a;
+                EXPECT_TRUE(std::any_of(link->v4.begin(), link->v4.end(), [&](const HostIpv4& v) {
+                    return v.address == a && v.mask == k;
+                })) << a << "/" << k;
+                EXPECT_EQ(u32at(row + 16), 65535u);  // dwReasmSize: RFC 791 maximum datagram
+                if (u32at(row + 4) == lo && std::string(a) == "127.0.0.1") saw_loopback = true;
+                if (order) {
+                    EXPECT_LE(previous, ntohl(addr.s_addr));
+                    previous = ntohl(addr.s_addr);
+                }
+            }
+            EXPECT_TRUE(saw_loopback);
+        }
+    }
+}
+
 // GetIfTable2 writes a whole pointer (a u32 used to land in the 8-byte slot on
 // x64) to a process-heap table FreeMibTable releases; rows agree with GAA.
 TEST_F(IphlpapiAdaptersTest, GetIfTable2AllocatesRowsMatchingAdaptersAndFreeMibTableReleases) {
@@ -608,6 +668,41 @@ TEST_F(IphlpapiAdaptersTest, GetIfTable2AllocatesRowsMatchingAdaptersAndFreeMibT
         call("FreeMibTable", {table});
         EXPECT_EQ(heap.heap_size(heap.get_process_heap(), 0, table), ~0ULL) << "FreeMibTable released the table";
         EXPECT_EQ(call("GetIfTable2", {0}), 87u);
+    }
+}
+
+// GetIfTable2Ex (iftable2ex_ftime_s_probe): levels 0 and 1 are GetIfTable2's
+// table, level 2 the same rows with the statistics 0, level 3
+// ERROR_INVALID_PARAMETER with the last error and *Table untouched.
+TEST_F(IphlpapiAdaptersTest, GetIfTable2ExLevels) {
+    for (bool w : {false, true}) {
+        SCOPED_TRACE(w ? "x64" : "x86");
+        mode(w);
+        const GuestAddr out = DATA + 0x20;
+        ASSERT_EQ(call("GetIfTable2", {out}), 0u);
+        const u64 base = w ? u64at(out) : u32at(out);
+        const u32 count = u32at(base);
+        for (u32 level : {0u, 1u, 2u}) {
+            ASSERT_TRUE(memory.write_u64(out, 0).is_ok());
+            ASSERT_EQ(call("GetIfTable2Ex", {level, out}), 0u) << level;
+            const u64 table = w ? u64at(out) : u32at(out);
+            ASSERT_NE(table, 0u);
+            EXPECT_EQ(u32at(table), count);
+            if (level == 2) {
+                for (u32 i = 0; i < u32at(table); ++i) {
+                    const GuestAddr row = table + 8 + i * 1352;
+                    // InOctets .. OutQLen (MIB_IF_ROW2 1208..1351, if_row2_contract.inc): all 0.
+                    for (u32 off = 1208; off < 1352; off += 8) EXPECT_EQ(u64at(row + off), 0u) << off;
+                }
+            }
+            call("FreeMibTable", {table});
+        }
+        ASSERT_TRUE(memory.write_u64(out, 0x1234).is_ok());
+        set_last_error(77);
+        EXPECT_EQ(call("GetIfTable2Ex", {3, out}), 87u);
+        EXPECT_EQ(get_last_error(), 77u);
+        EXPECT_EQ(u64at(out), 0x1234u);
+        call("FreeMibTable", {base});
     }
 }
 
@@ -982,6 +1077,15 @@ TEST_F(IphlpapiAdaptersTest, NetworkListAdapterIdIsTheDefaultRouteAdapterName) {
     u8 guid[16];
     for (int b = 0; b < 16; ++b) guid[b] = memory.read_u8(out + 32 + b).value_or(0);
     EXPECT_EQ(braced_guid(guid), expected);
+    // Past the end: S_FALSE, fetched 0 and the element NULL
+    // (nlm_enum_end_probe64.expected "Conn Next(1) hr=00000001 fetched=0 out=NULL").
+    for (int i = 0; i < 64; ++i) {
+        ASSERT_TRUE(memory.write_u64(out + 48, 0x1234).is_ok());
+        args({enumerator, 1, out + 48, out + 56});
+        if (com_mgr.network_list_manager_enum_next(marshaler) != com::S_OK) break;
+    }
+    EXPECT_EQ(memory.read_u32(out + 56).value_or(77), 0u);
+    EXPECT_EQ(u64at(out + 48), 0u);
     com_mgr.co_uninitialize();
 }
 
@@ -1042,6 +1146,548 @@ TEST_F(IphlpapiAdaptersTest, NotifyIpInterfaceChangeMatchesWindowsBothBitnesses)
         EXPECT_EQ(call("CancelMibChangeNotify2", {ptrat(out)}), 0u);
         EXPECT_EQ(call("CancelMibChangeNotify2", {0}), 6u);
     }
+}
+
+TEST(HostRouteMessageTest, ReadsScopedIpv4DumpAndSkipsItByItsDeclaredLength) {
+    // XNU NET_RT_DUMP2 uses rt_msghdr2 and rounds every sockaddr to 4 bytes.
+    rt_msghdr2 header{};
+    header.rtm_version = RTM_VERSION;
+    header.rtm_type = RTM_GET2;
+    header.rtm_index = 10;
+    header.rtm_flags = RTF_UP | RTF_GATEWAY | RTF_IFSCOPE;
+    header.rtm_addrs = RTA_DST | RTA_GATEWAY | RTA_NETMASK;
+    header.rtm_rmx.rmx_expire = 1795313012;
+    sockaddr_in destination{}, gateway{};
+    destination.sin_len = sizeof(destination);
+    destination.sin_family = AF_INET;
+    destination.sin_addr.s_addr = htonl(0xC0000200);
+    gateway.sin_len = sizeof(gateway);
+    gateway.sin_family = AF_INET;
+    gateway.sin_addr.s_addr = htonl(0xC0000201);
+    const std::array<u8, 8> mask{7, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0};
+    header.rtm_msglen = sizeof(header) + sizeof(destination) + sizeof(gateway) + mask.size();
+    std::vector<u8> dump(header.rtm_msglen + 5); // Further bytes belong to the next frame.
+    usize offset = 0;
+    const auto append = [&](const auto& value) {
+        std::memcpy(dump.data() + offset, &value, sizeof(value));
+        offset += sizeof(value);
+    };
+    append(header);
+    append(destination);
+    append(gateway);
+    append(mask);
+
+    const auto decoded = networking::decode_host_route_message(dump);
+    ASSERT_TRUE(decoded);
+    EXPECT_EQ(decoded->length, header.rtm_msglen);
+    EXPECT_EQ(decoded->route.index, 10u);
+    EXPECT_EQ(decoded->route.prefix_length, 24u);
+    EXPECT_TRUE(decoded->route.usable);
+    EXPECT_TRUE(decoded->route.interface_scoped);
+    EXPECT_TRUE(decoded->route.via_gateway);
+    EXPECT_FALSE(decoded->route.multicast);
+    EXPECT_EQ(decoded->route.expires_at, 1795313012);
+    const auto& next_hop = reinterpret_cast<const sockaddr_in&>(decoded->route.gateway);
+    EXPECT_EQ(next_hop.sin_addr.s_addr, htonl(0xC0000201));
+    EXPECT_FALSE(networking::decode_host_route_message(
+        std::span<const u8>(dump).first(header.rtm_msglen - 1)));
+
+    header.rtm_flags |= RTF_MULTICAST;
+    std::memcpy(dump.data(), &header, sizeof(header));
+    const auto multicast = networking::decode_host_route_message(dump);
+    ASSERT_TRUE(multicast);
+    EXPECT_TRUE(multicast->route.multicast);
+}
+
+TEST(HostRouteMessageTest, ReadsUnpaddedIpv6GetAndRejectsNoncontiguousMask) {
+    // The last RTM_GET sockaddr may have no trailing alignment padding.
+    rt_msghdr header{};
+    header.rtm_version = RTM_VERSION;
+    header.rtm_type = RTM_GET;
+    header.rtm_flags = RTF_UP;
+    header.rtm_addrs = RTA_DST | RTA_NETMASK;
+    sockaddr_in6 destination{};
+    destination.sin6_len = sizeof(destination);
+    destination.sin6_family = AF_INET6;
+    ASSERT_EQ(::inet_pton(AF_INET6, "2001:db8::", &destination.sin6_addr), 1);
+    std::array<u8, 18> mask{};
+    mask[0] = mask.size();
+    std::fill_n(mask.begin() + offsetof(sockaddr_in6, sin6_addr), 9, 0xFF);
+    mask.back() = 0x80;
+    header.rtm_msglen = sizeof(header) + sizeof(destination) + mask.size();
+    std::vector<u8> bytes(header.rtm_msglen);
+    std::memcpy(bytes.data(), &header, sizeof(header));
+    std::memcpy(bytes.data() + sizeof(header), &destination, sizeof(destination));
+    const usize mask_start = sizeof(header) + sizeof(destination);
+    std::memcpy(bytes.data() + mask_start, mask.data(), mask.size());
+
+    const auto decoded = networking::decode_host_route_message(bytes);
+    ASSERT_TRUE(decoded);
+    EXPECT_EQ(decoded->route.destination.ss_family, AF_INET6);
+    EXPECT_EQ(decoded->route.prefix_length, 73u);
+    EXPECT_FALSE(decoded->route.via_gateway);
+    bytes.back() = 0x40;
+    EXPECT_FALSE(networking::decode_host_route_message(bytes));
+    bytes.back() = 0x80;
+    bytes[mask_start] = 19;
+    EXPECT_FALSE(networking::decode_host_route_message(bytes));
+    bytes[mask_start] = mask.size();
+    bytes[offsetof(rt_msghdr, rtm_version)] = RTM_VERSION + 1;
+    EXPECT_FALSE(networking::decode_host_route_message(bytes));
+}
+
+TEST(HostRouteMessageTest, PublishesOnlyCompleteRequestedInventory) {
+    const auto append = [](std::vector<u8>& dump, u32 index, const auto& destination,
+                           int flags = RTF_UP | RTF_HOST, int parent_flags = 0,
+                           bool direct_gateway = false) {
+        rt_msghdr2 message{};
+        message.rtm_version = RTM_VERSION;
+        message.rtm_type = RTM_GET2;
+        message.rtm_index = static_cast<u16>(index);
+        message.rtm_flags = flags;
+        message.rtm_parentflags = parent_flags;
+        const bool has_gateway = direct_gateway || (flags & RTF_GATEWAY) != 0;
+        message.rtm_addrs = has_gateway ? RTA_DST | RTA_GATEWAY : RTA_DST;
+        message.rtm_msglen = sizeof(message) + (has_gateway ? 2 : 1) * sizeof(destination);
+        const usize start = dump.size();
+        dump.resize(start + message.rtm_msglen);
+        std::memcpy(dump.data() + start, &message, sizeof(message));
+        std::memcpy(dump.data() + start + sizeof(message), &destination, sizeof(destination));
+        if (has_gateway) {
+            std::memcpy(dump.data() + start + sizeof(message) + sizeof(destination),
+                        &destination, sizeof(destination));
+        }
+    };
+    sockaddr_in admitted{};
+    admitted.sin_len = sizeof(admitted);
+    admitted.sin_family = AF_INET;
+    admitted.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    sockaddr_in6 unknown{};
+    unknown.sin6_len = sizeof(unknown);
+    unknown.sin6_family = AF_INET6;
+    unknown.sin6_addr = in6addr_loopback;
+
+    const auto describe = [](const networking::HostRoute& host) -> std::optional<networking::RouteEntry> {
+        if (host.index != 7) return std::nullopt;
+        networking::RouteEntry complete;
+        complete.index = host.index;
+        complete.destination = host.destination;
+        complete.prefix_length = host.prefix_length;
+        return complete;
+    };
+
+    std::vector<u8> dump;
+    append(dump, 7, admitted);
+    auto result = networking::resolve_host_route_inventory(dump, 23, describe);
+    EXPECT_EQ(result.status, networking::RouteStatus::NoRoutes);
+    EXPECT_TRUE(result.rows.empty());
+
+    append(dump, 8, unknown);
+    result = networking::resolve_host_route_inventory(dump, 2, describe);
+    EXPECT_EQ(result.status, networking::RouteStatus::Complete);
+    ASSERT_EQ(result.rows.size(), 1u);
+    EXPECT_EQ(result.rows.front().index, 7u);
+    EXPECT_EQ(result.rows.front().prefix_length, 32u);
+
+    constexpr int child = RTF_UP | RTF_HOST | RTF_GATEWAY | RTF_WASCLONED | RTF_IFSCOPE;
+    constexpr int parent = RTF_UP | RTF_GATEWAY | RTF_PRCLONING | RTF_STATIC;
+    append(dump, 9, admitted, child, parent);
+    result = networking::resolve_host_route_inventory(dump, 2, describe);
+    EXPECT_EQ(result.status, networking::RouteStatus::Complete);
+    EXPECT_EQ(result.rows.size(), 1u);
+
+    {
+        std::vector<u8> ipv6_dump;
+        append(ipv6_dump, 7, unknown);
+        constexpr int direct_child = RTF_UP | RTF_HOST | RTF_WASCLONED | RTF_IFSCOPE;
+        constexpr int direct_parent = RTF_UP | RTF_PRCLONING | RTF_IFSCOPE;
+        append(ipv6_dump, 9, unknown, direct_child, direct_parent, true);
+        const auto ipv6 = networking::resolve_host_route_inventory(ipv6_dump, 23, describe);
+        EXPECT_EQ(ipv6.status, networking::RouteStatus::Complete);
+        EXPECT_EQ(ipv6.rows.size(), 1u);
+        append(ipv6_dump, 9, unknown, direct_child, direct_parent | RTF_CONDEMNED, true);
+        EXPECT_EQ(networking::resolve_host_route_inventory(ipv6_dump, 23, describe).status,
+                  networking::RouteStatus::Unavailable);
+    }
+
+    {
+        // 127.0.0.2 after a datagram to it: no G flag, the interface's address
+        // as the gateway, and the unscoped 127/8 as the parent.
+        std::vector<u8> ipv4_dump;
+        append(ipv4_dump, 7, admitted);
+        constexpr int direct_child = RTF_UP | RTF_HOST | RTF_WASCLONED | RTF_IFSCOPE | RTF_PROTO3;
+        constexpr int loopback_parent = RTF_UP | RTF_CLONING | RTF_STATIC;
+        append(ipv4_dump, 9, admitted, direct_child, loopback_parent, true);
+        const auto ipv4 = networking::resolve_host_route_inventory(ipv4_dump, 2, describe);
+        EXPECT_EQ(ipv4.status, networking::RouteStatus::Complete);
+        EXPECT_EQ(ipv4.rows.size(), 1u);
+        append(ipv4_dump, 9, admitted, direct_child, loopback_parent | RTF_HOST, true);
+        EXPECT_EQ(networking::resolve_host_route_inventory(ipv4_dump, 2, describe).status,
+                  networking::RouteStatus::Unavailable);
+    }
+
+    append(dump, 9, admitted, child | RTF_STATIC, parent);
+    result = networking::resolve_host_route_inventory(dump, 2, describe);
+    EXPECT_EQ(result.status, networking::RouteStatus::Unavailable);
+    EXPECT_TRUE(result.rows.empty());
+
+    result = networking::resolve_host_route_inventory(dump, 0, describe);
+    EXPECT_EQ(result.status, networking::RouteStatus::Unavailable);
+    EXPECT_TRUE(result.rows.empty());
+    dump.pop_back();
+    result = networking::resolve_host_route_inventory(dump, 2, describe);
+    EXPECT_EQ(result.status, networking::RouteStatus::Unavailable);
+    EXPECT_TRUE(result.rows.empty());
+}
+
+TEST_F(IphlpapiAdaptersTest, GetBestRouteErrorsMatchWindowsBothBitnesses) {
+    // Layout and results from get_best_route_probe on winoracle.
+    constexpr usize route_size = 56;
+    constexpr u8 canary = 0xCD;
+    const GuestAddr route = DATA + 0x100;
+    std::array<u8, route_size + 1> sentinel;
+    sentinel.fill(canary);
+    const u32 loopback = htonl(0x7f000001);
+    const u32 absent = htonl(0xc00002fe);
+
+    for (bool is_wide : {true, false}) {
+        SCOPED_TRACE(is_wide ? "x64" : "x86");
+        mode(is_wide);
+        set_last_error(0x1234);
+        EXPECT_EQ(call("GetBestRoute", {loopback, 0, 0}), 87u);
+        EXPECT_EQ(get_last_error(), 0x1234u);
+
+        ASSERT_TRUE(memory.write_bytes(route, sentinel.data(), sentinel.size()).is_ok());
+        EXPECT_EQ(call("GetBestRoute", {loopback, absent, route}), 1168u);
+        EXPECT_EQ(get_last_error(), 0u);
+        for (usize i = 0; i < sentinel.size(); ++i) {
+            EXPECT_EQ(memory.read_u8(route + i).value(), canary);
+        }
+
+        for (u32 destination : {htonl(0xe0000001), htonl(0xeffffffa)}) {
+            ASSERT_TRUE(memory.write_bytes(route, sentinel.data(), sentinel.size()).is_ok());
+            set_last_error(0x1234);
+            EXPECT_EQ(call("GetBestRoute", {destination, 0, route}), 2u);
+            EXPECT_EQ(get_last_error(), 0u);
+            for (usize i = 0; i < route_size; ++i) {
+                EXPECT_EQ(memory.read_u8(route + i).value(), 0u);
+            }
+            EXPECT_EQ(memory.read_u8(route + route_size).value(), canary);
+        }
+    }
+}
+
+TEST_F(IphlpapiAdaptersTest, GetBestRouteReturnsAdmittedCapsuleLoopbackBothBitnesses) {
+    // get_best_route_loopback_probe{32,64}: the software loopback host route
+    // and on-link network route use Windows' same direct/local metrics.
+    auto route_state = networking::open_capsule_route_state();
+    mgr.set_route_state(*route_state);
+    const u32 loopback_index = ::if_nametoindex("lo0");
+    ASSERT_NE(loopback_index, 0u);
+    constexpr GuestAddr row = DATA + 0x100;
+    for (bool wide : {false, true}) {
+        SCOPED_TRACE(wide ? "x64" : "x86");
+        mode(wide);
+        for (u32 last_byte : {1u, 2u}) {
+            SCOPED_TRACE(last_byte);
+            set_last_error(0x1234);
+            ASSERT_EQ(call("GetBestRoute", {htonl(0x7F000000u + last_byte),
+                                            htonl(INADDR_LOOPBACK), row}), 0u);
+            EXPECT_EQ(get_last_error(), 0u);
+            EXPECT_EQ(u32at(row), htonl(last_byte == 1 ? 0x7F000001u : 0x7F000000u));
+            EXPECT_EQ(u32at(row + 4), htonl(last_byte == 1 ? 0xFFFFFFFFu : 0xFF000000u));
+            EXPECT_EQ(u32at(row + 8), 0u);  // policy
+            EXPECT_EQ(u32at(row + 12), 0u); // next hop
+            EXPECT_EQ(u32at(row + 16), loopback_index);
+            EXPECT_EQ(u32at(row + 20), 3u); // direct
+            EXPECT_EQ(u32at(row + 24), 2u); // local
+            EXPECT_NE(u32at(row + 28), 0xFFFFFFFFu);
+            EXPECT_EQ(u32at(row + 32), 0u); // next-hop autonomous system
+            EXPECT_EQ(u32at(row + 36), 331u);
+            for (GuestAddr offset = 40; offset < 56; offset += 4) {
+                EXPECT_EQ(u32at(row + offset), 0xFFFFFFFFu);
+            }
+        }
+    }
+}
+
+TEST_F(IphlpapiAdaptersTest, GetIpForwardTable2ParameterErrorsMatchWindowsBothBitnesses) {
+    // ip_forward_table2_probe observed no output or LastError change.
+    const GuestAddr table = DATA + 0x100;
+    constexpr u64 sentinel = 0x123456789ABCDEF0ull;
+    for (bool is_wide : {true, false}) {
+        SCOPED_TRACE(is_wide ? "x64" : "x86");
+        mode(is_wide);
+        ASSERT_TRUE(memory.write_u64(table, sentinel).is_ok());
+        set_last_error(0x1234);
+        EXPECT_EQ(call("GetIpForwardTable2", {999, table}), 87u);
+        EXPECT_EQ(memory.read_u64(table).value(), sentinel);
+        EXPECT_EQ(get_last_error(), 0x1234u);
+        EXPECT_EQ(call("GetIpForwardTable2", {0, 0}), 87u);
+        EXPECT_EQ(get_last_error(), 0x1234u);
+    }
+}
+
+namespace {
+
+class RecordedRoutes final : public networking::RouteState {
+public:
+    networking::RouteTableResult query_routes(u16 family) override {
+        requested_family = family;
+        return table;
+    }
+
+    networking::BestRouteResult query_best_ipv4_route(u32 destination, u32 source) override {
+        requested_destination = destination;
+        requested_source = source;
+        return best;
+    }
+
+    networking::RouteTableResult table;
+    networking::BestRouteResult best;
+    u16 requested_family = 0xFFFF;
+    u32 requested_destination = 0;
+    u32 requested_source = 0;
+};
+
+} // namespace
+
+TEST_F(IphlpapiAdaptersTest, GetBestRouteSerializesProviderRowBothBitnesses) {
+    // SDK ipmib.h declares 14 consecutive DWORDs in MIB_IPFORWARDROW.
+    // get_best_route_probe observed success clearing LastError at both widths.
+    RecordedRoutes state;
+    mgr.set_route_state(state);
+    state.best.status = networking::RouteStatus::Complete;
+    auto& route = state.best.row;
+    auto& destination = reinterpret_cast<sockaddr_in&>(route.destination);
+    destination.sin_family = AF_INET;
+    destination.sin_addr.s_addr = htonl(0xC0000200);
+    auto& next_hop = reinterpret_cast<sockaddr_in&>(route.next_hop);
+    next_hop.sin_family = AF_INET;
+    next_hop.sin_addr.s_addr = htonl(0xC0000201);
+    route.prefix_length = 24;
+    route.policy = 6;
+    route.index = 17;
+    route.type = 4;
+    route.protocol = 3;
+    route.age = 73;
+    route.next_hop_as = 65432;
+    route.metric = 26;
+    route.legacy_metric = 48;
+    route.alternate_metrics = {61, 62, 63, 64};
+
+    const std::array<u32, 14> expected{
+        htonl(0xC0000200), htonl(0xFFFFFF00), 6, htonl(0xC0000201),
+        17, 4, 3, 73, 65432, 48, 61, 62, 63, 64,
+    };
+    constexpr GuestAddr out = DATA + 0x100;
+    const u32 guest_source = htonl(0xC000020B);
+    for (bool wide : {false, true}) {
+        SCOPED_TRACE(wide ? "x64" : "x86");
+        mode(wide);
+        state.best.status = networking::RouteStatus::Complete;
+        ASSERT_TRUE(memory.write_u8(out + sizeof(expected), 0xCD).is_ok());
+        set_last_error(0x1234);
+        ASSERT_EQ(call("GetBestRoute", {htonl(0xC0000264), guest_source, out}), 0u);
+        EXPECT_EQ(state.requested_destination, htonl(0xC0000264));
+        EXPECT_EQ(state.requested_source, guest_source);
+        EXPECT_EQ(get_last_error(), 0u);
+        for (usize i = 0; i < expected.size(); ++i) {
+            EXPECT_EQ(u32at(out + i * sizeof(u32)), expected[i]) << "DWORD " << i;
+        }
+        EXPECT_EQ(memory.read_u8(out + sizeof(expected)).value(), 0xCDu);
+
+        state.best.status = networking::RouteStatus::SourceNotFound;
+        set_last_error(0x1234);
+        EXPECT_EQ(call("GetBestRoute", {htonl(0xC0000264), guest_source, out}), 1168u);
+        EXPECT_EQ(get_last_error(), 0u);
+        for (usize i = 0; i < expected.size(); ++i) {
+            EXPECT_EQ(u32at(out + i * sizeof(u32)), expected[i]) << "DWORD " << i;
+        }
+    }
+}
+
+TEST_F(IphlpapiAdaptersTest, GetIpForwardTable2SerializesAndFreesProviderRowsBothBitnesses) {
+    // Field offsets and table stride from ip_forward_table2_probe{32,64}.
+    RecordedRoutes state;
+    mgr.set_route_state(state);
+    networking::RouteEntry ipv4;
+    auto& ipv4_destination = reinterpret_cast<sockaddr_in&>(ipv4.destination);
+    ipv4_destination.sin_family = AF_INET;
+    ipv4_destination.sin_addr.s_addr = htonl(0xC0000200);
+    auto& ipv4_next_hop = reinterpret_cast<sockaddr_in&>(ipv4.next_hop);
+    ipv4_next_hop.sin_family = AF_INET;
+    ipv4_next_hop.sin_addr.s_addr = htonl(0xC0000201);
+    ipv4.luid = 0x0006000011000000ull;
+    ipv4.index = 17;
+    ipv4.prefix_length = 24;
+    ipv4.site_prefix_length = 8;
+    ipv4.valid_lifetime = 60;
+    ipv4.preferred_lifetime = 50;
+    ipv4.metric = 21;
+    ipv4.protocol = 3;
+    ipv4.loopback = true;
+    ipv4.publish = true;
+    ipv4.age = 13;
+    ipv4.origin = 2;
+
+    networking::RouteEntry ipv6;
+    auto& ipv6_destination = reinterpret_cast<sockaddr_in6&>(ipv6.destination);
+    ipv6_destination.sin6_family = AF_INET6;
+    ASSERT_EQ(inet_pton(AF_INET6, "2001:db8:1::", &ipv6_destination.sin6_addr), 1);
+    auto& ipv6_next_hop = reinterpret_cast<sockaddr_in6&>(ipv6.next_hop);
+    ipv6_next_hop.sin6_family = AF_INET6;
+    ipv6_next_hop.sin6_scope_id = 19;
+    ASSERT_EQ(inet_pton(AF_INET6, "fe80::a8", &ipv6_next_hop.sin6_addr), 1);
+    ipv6.luid = 0x0006000013000000ull;
+    ipv6.index = 19;
+    ipv6.prefix_length = 64;
+    ipv6.site_prefix_length = 56;
+    ipv6.valid_lifetime = 25;
+    ipv6.preferred_lifetime = 20;
+    ipv6.metric = 27;
+    ipv6.protocol = 4;
+    ipv6.autoconfigure_address = true;
+    ipv6.immortal = true;
+    ipv6.age = 7;
+    ipv6.origin = 3;
+
+    constexpr GuestAddr out = DATA + 0x100;
+    constexpr usize table_header = 8;
+    constexpr usize row_size = 104;
+    constexpr u64 sentinel = 0x123456789ABCDEF0ull;
+    const auto check_ipv4 = [&](GuestAddr row) {
+        EXPECT_EQ(u64at(row), 0x0006000011000000ull);
+        EXPECT_EQ(u32at(row + 8), 17u);
+        EXPECT_EQ(u32at(row + 12), 2u);
+        EXPECT_EQ(u32at(row + 16), htonl(0xC0000200));
+        EXPECT_EQ(u32at(row + 40), 24u);
+        EXPECT_EQ(u32at(row + 44), 2u);
+        EXPECT_EQ(u32at(row + 48), htonl(0xC0000201));
+        EXPECT_EQ(u32at(row + 72), 8u);
+        EXPECT_EQ(u32at(row + 76), 60u);
+        EXPECT_EQ(u32at(row + 80), 50u);
+        EXPECT_EQ(u32at(row + 84), 21u);
+        EXPECT_EQ(u32at(row + 88), 3u);
+        EXPECT_EQ(u32at(row + 92), 0x00010001u);
+        EXPECT_EQ(u32at(row + 96), 13u);
+        EXPECT_EQ(u32at(row + 100), 2u);
+    };
+    const auto check_ipv6 = [&](GuestAddr row) {
+        EXPECT_EQ(u64at(row), 0x0006000013000000ull);
+        EXPECT_EQ(u32at(row + 8), 19u);
+        EXPECT_EQ(u32at(row + 12), 23u);
+        EXPECT_EQ(u32at(row + 20), htonl(0x20010DB8));
+        EXPECT_EQ(u32at(row + 24), htonl(0x00010000));
+        EXPECT_EQ(u32at(row + 40), 64u);
+        EXPECT_EQ(u32at(row + 44), 23u);
+        EXPECT_EQ(u32at(row + 52), htonl(0xFE800000));
+        EXPECT_EQ(u32at(row + 64), htonl(0xA8));
+        EXPECT_EQ(u32at(row + 68), 19u);
+        EXPECT_EQ(u32at(row + 72), 56u);
+        EXPECT_EQ(u32at(row + 76), 25u);
+        EXPECT_EQ(u32at(row + 80), 20u);
+        EXPECT_EQ(u32at(row + 84), 27u);
+        EXPECT_EQ(u32at(row + 88), 4u);
+        EXPECT_EQ(u32at(row + 92), 0x01000100u);
+        EXPECT_EQ(u32at(row + 96), 7u);
+        EXPECT_EQ(u32at(row + 100), 3u);
+    };
+    for (bool wide : {false, true}) {
+        SCOPED_TRACE(wide ? "x64" : "x86");
+        mode(wide);
+        for (u16 family : {0, 2, 23}) {
+            SCOPED_TRACE(family);
+            state.table = {networking::RouteStatus::Complete, {}};
+            if (family != 23) state.table.rows.push_back(ipv4);
+            if (family != 2) state.table.rows.push_back(ipv6);
+            ASSERT_TRUE(memory.write_u64(out, sentinel).is_ok());
+            set_last_error(0x1234);
+            ASSERT_EQ(call("GetIpForwardTable2", {family, out}), 0u);
+            EXPECT_EQ(state.requested_family, family);
+            EXPECT_EQ(get_last_error(), 0u);
+            const GuestAddr table = ptrat(out);
+            ASSERT_NE(table, 0u);
+            ASSERT_NE(table, wide ? sentinel : static_cast<u32>(sentinel));
+            if (!wide) EXPECT_EQ(u32at(out + 4), static_cast<u32>(sentinel >> 32));
+            EXPECT_EQ(u32at(table), family == 0 ? 2u : 1u);
+            EXPECT_EQ(u32at(table + 4), 0u);
+            const GuestAddr first = table + table_header;
+            if (family != 23) check_ipv4(first);
+            if (family != 2) check_ipv6(first + (family == 0 ? row_size : 0));
+            EXPECT_EQ(heap.heap_size(heap.get_process_heap(), 0, table),
+                      table_header + row_size * (family == 0 ? 2 : 1));
+            set_last_error(0x1234);
+            call("FreeMibTable", {table});
+            EXPECT_EQ(get_last_error(), 0x1234u);
+            EXPECT_EQ(heap.heap_size(heap.get_process_heap(), 0, table), ~0ULL);
+        }
+
+        ASSERT_TRUE(memory.write_u64(out, sentinel).is_ok());
+        state.table = {networking::RouteStatus::NoRoutes, {}};
+        EXPECT_EQ(call("GetIpForwardTable2", {23, out}), 1168u);
+        EXPECT_EQ(u64at(out), sentinel);
+        state.table = {networking::RouteStatus::NoMemory, {}};
+        EXPECT_EQ(call("GetIpForwardTable2", {23, out}), 8u);
+        EXPECT_EQ(u64at(out), sentinel);
+        state.table = {networking::RouteStatus::Unavailable, {}};
+        EXPECT_EQ(call("GetIpForwardTable2", {23, out}), 50u);
+        EXPECT_EQ(u64at(out), sentinel);
+        state.table = {networking::RouteStatus::Complete, {ipv6}};
+        mgr.set_heap_manager(nullptr);
+        EXPECT_EQ(call("GetIpForwardTable2", {23, out}), 8u);
+        EXPECT_EQ(u64at(out), sentinel);
+        mgr.set_heap_manager(&heap);
+    }
+}
+
+// Darwin gives every connected interface after the first its own default,
+// subnet, link-local and router routes with RTF_IFSCOPE (Ethernet and Wi-Fi on
+// one network). Windows lists the rows of every interface, and
+// GetIpForwardTable2 does not fail because a second interface is connected.
+// Host-dependent: runs where the host has such an interface.
+TEST_F(IphlpapiAdaptersTest, GetIpForwardTable2ListsScopedSecondInterfaceRoutes) {
+    const auto inventory = networking::read_host_route_inventory(2);
+    ASSERT_EQ(inventory.status, networking::RouteStatus::Complete);
+    std::set<u32> scoped_defaults;
+    for (const auto& route : inventory.routes) {
+        if (route.interface_scoped && route.via_gateway && route.usable && !route.defunct &&
+            !route.neighbor_cache && !route.derived_gateway_cache && route.prefix_length == 0 &&
+            route.destination.ss_family == AF_INET) {
+            scoped_defaults.insert(route.index);
+        }
+    }
+    if (scoped_defaults.empty()) GTEST_SKIP() << "host has no interface-scoped IPv4 default route";
+
+    mgr.initialize_capsule_route_state();
+    constexpr GuestAddr out = DATA + 0x100;
+    constexpr usize table_header = 8;
+    constexpr usize row_size = 104;
+    mode(true);
+    ASSERT_EQ(call("GetIpForwardTable2", {2, out}), 0u);
+    const GuestAddr table = ptrat(out);
+    ASSERT_NE(table, 0u);
+    std::set<u32> listed_defaults;
+    std::set<u32> listed_subnets;
+    std::string rows_text;
+    for (u32 i = 0; i < u32at(table); ++i) {
+        const GuestAddr row = table + table_header + row_size * i;
+        const u32 index = u32at(row + 8);
+        const u8 prefix = static_cast<u8>(u32at(row + 40)); // SOCKADDR_INET at +12 is 28 bytes
+        rows_text += "  if=" + std::to_string(index) + " dst=" + std::to_string(ntohl(u32at(row + 16)) >> 24) +
+                     "." + std::to_string((ntohl(u32at(row + 16)) >> 16) & 255) + "." +
+                     std::to_string((ntohl(u32at(row + 16)) >> 8) & 255) + "." +
+                     std::to_string(ntohl(u32at(row + 16)) & 255) + "/" + std::to_string(prefix) + "\n";
+        if (prefix == 0) listed_defaults.insert(index);
+        else if (prefix < 32 && u32at(row + 16) != htonl(0xA9FE0000u) &&
+                 u32at(row + 16) != htonl(0xE0000000u)) listed_subnets.insert(index);
+    }
+    for (u32 index : scoped_defaults) {
+        SCOPED_TRACE(index);
+        EXPECT_TRUE(listed_defaults.contains(index)) << rows_text;
+        EXPECT_TRUE(listed_subnets.contains(index)) << rows_text;
+    }
+    call("FreeMibTable", {table});
 }
 
 // GetBestRoute2 (netio_notify_route_probe): parameter errors are 87 with the
@@ -1114,3 +1760,90 @@ TEST_F(IphlpapiAdaptersTest, GetBestRoute2MatchesWindowsBothBitnesses) {
         EXPECT_EQ(memory.read_u16(src).value_or(0), 23u);
     }
 }
+
+namespace vitreo::winapi::networking {
+namespace {
+
+HostRoute direct(const char* prefix, u8 width) {
+    HostRoute route;
+    auto& ipv6 = reinterpret_cast<sockaddr_in6&>(route.destination);
+    ipv6.sin6_family = AF_INET6;
+    EXPECT_EQ(::inet_pton(AF_INET6, prefix, &ipv6.sin6_addr), 1);
+    route.index = 444;
+    route.prefix_length = width;
+    route.usable = true;
+    route.interface_scoped = true;
+    return route;
+}
+
+TEST(Ipv6RouteProjection, AdmitsOnlyVerifiedIntrinsicRows) {
+    constexpr u32 infinite = std::numeric_limits<u32>::max();
+    iphlp::Snapshot interfaces;
+    interfaces.ok = true;
+    auto& iface = interfaces.interfaces.emplace_back();
+    iface.index = 444;
+    iface.luid = 0x00180001bc000000ull;
+    iface.ipv6_enabled = true;
+    iface.loopback = true;
+    auto& address = iface.unicast.emplace_back();
+    address.address.family = iphlp::kGuestAfInet6;
+    ASSERT_EQ(::inet_pton(AF_INET6, "fe80::1", address.address.bytes.data()), 1);
+    address.valid_lifetime = address.preferred_lifetime = infinite;
+
+    auto local = direct("::1", 128);
+    local.local = true;
+    auto link = direct("fe80:1bc::", 64); // KAME embeds the interface index.
+    auto multicast = direct("ff02:1bc::", 32);
+    multicast.multicast = true;
+    auto other_zone = multicast;
+    other_zone.index++;
+    auto inconsistent_zone = direct("ff02:1bb::", 32);
+    inconsistent_zone.multicast = true;
+    auto default_route = direct("::", 0);
+    default_route.via_gateway = true;
+    auto expiring = direct("fe80:1bc::1", 128);
+    expiring.local = true;
+    expiring.expires_at = 300;
+    auto arbitrary = direct("2001:db8::", 64);
+    const std::array routes{local, link, multicast, other_zone, inconsistent_zone,
+                            default_route, expiring, arbitrary};
+
+    Ipv6RouteProjection projection(routes, interfaces);
+    const auto loopback = projection.describe(local);
+    ASSERT_TRUE(loopback);
+    EXPECT_TRUE(loopback->loopback);
+    EXPECT_EQ(loopback->valid_lifetime, infinite);
+    EXPECT_EQ(loopback->preferred_lifetime, infinite);
+    EXPECT_EQ(loopback->metric, 256u);
+    EXPECT_EQ(loopback->protocol, 2u);
+    EXPECT_EQ(loopback->origin, 0u);
+    EXPECT_TRUE(loopback->autoconfigure_address);
+    EXPECT_FALSE(loopback->publish);
+    EXPECT_FALSE(loopback->immortal);
+    EXPECT_EQ(loopback->next_hop.ss_family, AF_INET6);
+
+    const auto on_link = projection.describe(link);
+    ASSERT_TRUE(on_link);
+    EXPECT_FALSE(on_link->loopback);
+    EXPECT_EQ(on_link->luid, iface.luid);
+    const auto& link_prefix = reinterpret_cast<const sockaddr_in6&>(on_link->destination);
+    EXPECT_EQ(link_prefix.sin6_scope_id, 0u);
+    EXPECT_EQ(link_prefix.sin6_addr.s6_addr[2], 0u);
+    EXPECT_EQ(link_prefix.sin6_addr.s6_addr[3], 0u);
+
+    const auto known = projection.describe(multicast);
+    ASSERT_TRUE(known);
+    EXPECT_EQ(known->origin, 1u);
+    EXPECT_EQ(known->prefix_length, 32u);
+    EXPECT_EQ(known->index, iface.index);
+    EXPECT_FALSE(projection.describe(other_zone));
+    EXPECT_FALSE(projection.describe(inconsistent_zone));
+    EXPECT_FALSE(projection.describe(default_route));
+    EXPECT_FALSE(projection.describe(expiring));
+    EXPECT_FALSE(projection.describe(arbitrary));
+    multicast.interface_scoped = false;
+    EXPECT_FALSE(projection.describe(multicast));
+}
+
+} // namespace
+} // namespace vitreo::winapi::networking

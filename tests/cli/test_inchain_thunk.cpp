@@ -33,8 +33,8 @@
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 
 #include <vitreo/ab_cycle.hpp>
 
@@ -430,6 +430,10 @@ protected:
         c.raw({0x45, 0x31, 0xF6});                  // xor r14d, r14d
         c.raw({0x45, 0x31, 0xED});                  // xor r13d, r13d
         c.raw({0x49, 0xBC}); c.u64le(kWitness);     // mov r12, witness
+        // Win64: RBX/RBP/RDI/RSI are nonvolatile. The export writes them.
+        c.raw({0x48, 0xBD}); c.u64le(kWitness);     // mov rbp, witness
+        c.raw({0x48, 0xBF}); c.u64le(kWitness);     // mov rdi, witness
+        c.raw({0x48, 0xBE}); c.u64le(kWitness);     // mov rsi, witness
         if (loop_head_block) c.raw({0xEB, 0x00});   // jmp loop (own block)
         const GuestAddr loop = c.here();
         c.loop_at = loop;
@@ -587,6 +591,9 @@ protected:
                 << "CF lost across the crossing";
             EXPECT_EQ(o.cpu.gpr.r13, kWitness) << "XMM7 not callee-saved";
             EXPECT_EQ(o.cpu.gpr.r12, kWitness);
+            EXPECT_EQ(o.cpu.gpr.rbp, kWitness);
+            EXPECT_EQ(o.cpu.gpr.rdi, kWitness);
+            EXPECT_EQ(o.cpu.gpr.rsi, kWitness);
             EXPECT_EQ(o.cpu.gpr.rbx, 0u);
             EXPECT_EQ(o.cpu.sp(), kSp64 + 8u);
             EXPECT_EQ(o.cpu.sse.xmm[7].u64_[0], kWitness);
@@ -710,6 +717,112 @@ protected:
         EXPECT_EQ(disp.resumed, 0u);
         EXPECT_EQ(interp.in_chain_served, 0u);
     }
+
+    // Three guest frames, then a tail JMP to a host thunk that returns 1:
+    //   outer -> mid -> pop -> (xor r8d; jmp [iat])
+    // pop's next instruction is `mov rax, rbp`. The thunk's BOOL must not
+    // become pop's pointer. Win64 CALL pushes the next RIP; JMP does not;
+    // RET pops that address (Intel SDM Vol. 2).
+    Outcome run_nested_tail(Arm arm, InChainClass cls = InChainClass::A) {
+        constexpr u64 kPointer = 0x6205690ull;
+        g_probe = nullptr;
+        Probe probe;
+        g_probe = &probe;
+        JitCompiler::set_inchain_thunks_codegen_for_test(
+            arm == Arm::InChain ? 1 : 0);
+        JitCompiler::set_jit_hot_threshold_for_test(
+            arm == Arm::Interpreter ? JitCompiler::kJitHotThresholdMax : 1);
+
+        GuestMemory memory;
+        EXPECT_TRUE(memory.map_region(kMemBase, kMemSize,
+                                      MemoryProtection::ReadWrite).is_ok());
+        winapi::ThunkRegistry registry{kThunkBase};
+        winapi::DllExports exports;
+        exports.entries.push_back(winapi::make_direct_export(
+            "Probe", winapi::DirectHandler{&probe_method, nullptr, 1},
+            /*stdcall_bytes=*/24, cls));
+        EXPECT_TRUE(registry.register_dll("probe.dll", std::move(exports))
+                        .is_ok());
+        const GuestAddr stub =
+            registry.get_thunk_address("probe.dll", "Probe").value();
+        map_thunk_slab(memory, registry);
+        EXPECT_TRUE(memory.write_u64(kIat, stub).is_ok());
+
+        // pop: reserve the home space the export reads, call the tail, then
+        // publish rbp. rcx is 1 and the other arguments are 0, so the export
+        // returns 1.
+        Code pop(0x21200);
+        // Shadow plus the two stack arguments, both zero, so the export's
+        // sum is exactly rcx (1). Stored before the CALL, which is where
+        // the callee reads them (at [rsp+0x28] and [rsp+0x30]).
+        pop.raw({0x48, 0x83, 0xEC, 0x30});              // sub rsp, 0x30
+        pop.raw({0x48, 0xC7, 0x44, 0x24, 0x20, 0, 0, 0, 0});
+        pop.raw({0x48, 0xC7, 0x44, 0x24, 0x28, 0, 0, 0, 0});
+        pop.raw({0xE8}); pop.rel32_to(0x21400);         // call the framed helper
+        pop.raw({0x48, 0x89, 0xE8});                    // mov rax, rbp
+        pop.raw({0x48, 0x83, 0xC4, 0x30});              // add rsp, 0x30
+        pop.raw({0xC3});                                // ret
+        EXPECT_TRUE(memory.write_bytes(pop.base, pop.bytes.data(),
+                                       pop.bytes.size()).is_ok());
+
+        Code tail(0x21300);
+        tail.raw({0x41, 0xB8, 0x33, 0, 0, 0});          // mov r8d, 0x33
+        tail.raw({0x45, 0x31, 0xC0});                   // xor r8d, r8d
+        tail.raw({0x31, 0xC9});                         // xor ecx, ecx
+        tail.raw({0xFF, 0xC1});                         // inc ecx
+        tail.raw({0x31, 0xD2});                         // xor edx, edx
+        tail.raw({0x45, 0x31, 0xC9});                   // xor r9d, r9d
+        tail.raw({0xFF, 0x25}); tail.rel32_to(kIat);    // jmp [rip+disp32]
+        EXPECT_TRUE(memory.write_bytes(tail.base, tail.bytes.data(),
+                                       tail.bytes.size()).is_ok());
+
+        // The frame that actually calls the tail: push, shadow, call, pop,
+        // ret. Matches a helper whose only result is the export's BOOL,
+        // which the frame above must replace with its own pointer.
+        Code framed(0x21400);
+        framed.raw({0x53});                             // push rbx
+        framed.raw({0x48, 0x83, 0xEC, 0x20});           // sub rsp, 0x20
+        framed.raw({0xBB, 0x01, 0x00, 0x00, 0x00});     // mov ebx, 1
+        framed.raw({0xE8}); framed.rel32_to(tail.base); // call tail
+        framed.raw({0x48, 0x83, 0xC4, 0x20});           // add rsp, 0x20
+        framed.raw({0x5B});                             // pop rbx
+        framed.raw({0xC3});                             // ret
+        EXPECT_TRUE(memory.write_bytes(framed.base, framed.bytes.data(),
+                                       framed.bytes.size()).is_ok());
+
+        Code mid(0x21100);
+        mid.raw({0x48, 0xBD}); mid.u64le(kPointer);     // mov rbp, pointer
+        mid.raw({0x48, 0x83, 0xEC, 0x28});              // sub rsp, 0x28
+        mid.raw({0xE8}); mid.rel32_to(pop.base);        // call pop
+        mid.raw({0x48, 0x83, 0xC4, 0x28});              // add rsp, 0x28
+        mid.raw({0xC3});                                // ret  (rax is the pointer)
+        EXPECT_TRUE(memory.write_bytes(mid.base, mid.bytes.data(),
+                                       mid.bytes.size()).is_ok());
+
+        Code outer(kCode);
+        outer.raw({0xE8}); outer.rel32_to(mid.base);    // call mid
+        outer.raw({0x48, 0x89, 0xC3});                  // mov rbx, rax
+        outer.raw({0xC3});                              // ret to the sentinel
+        EXPECT_TRUE(memory.write_bytes(outer.base, outer.bytes.data(),
+                                       outer.bytes.size()).is_ok());
+
+        Outcome out;
+        cpu::CpuState& cpu = out.cpu;
+        cpu.init_long_mode();
+        cpu.set_sp(kSp64);
+        EXPECT_TRUE(memory.write_u64(kSp64, PROCESS_RETURN_SENTINEL).is_ok());
+        cpu.rip = kCode;
+        winapi::ProcessManager process_mgr;
+        probe.memory = &memory;
+        probe.registry = &registry;
+        probe.process = &process_mgr;
+        RunConfig config;
+        config.max_instructions = 1'000'000;
+        out.result = run_execution_loop(cpu, memory, registry, process_mgr,
+                                        config);
+        out.calls = probe.calls;
+        return out;
+    }
 };
 
 }  // namespace
@@ -724,6 +837,23 @@ TEST_F(InChainThunkTest, X64CallRel32ToTheStubMatchesInterpreter) {
 
 TEST_F(InChainThunkTest, X64JmpTailCallReturnsToTheCallersCaller) {
     parity(true, CallForm::JmpTail);
+}
+
+TEST_F(InChainThunkTest, X64ThreeFramesThenTailJmpKeepThePointersRax) {
+    // The host thunk returns 1. The frame above it must still execute
+    // `mov rax, rbp` and hand that pointer to its caller.
+    constexpr u64 kPointer = 0x6205690ull;
+    const Outcome jit = run_nested_tail(Arm::InChain);
+    const Outcome disp = run_nested_tail(Arm::Dispatcher, InChainClass::None);
+    const Outcome interp = run_nested_tail(Arm::Interpreter);
+    EXPECT_TRUE(jit.result.success) << jit.result.error_message;
+    EXPECT_TRUE(disp.result.success) << disp.result.error_message;
+    EXPECT_TRUE(interp.result.success) << interp.result.error_message;
+    EXPECT_EQ(interp.cpu.gpr.rbx, kPointer);
+    EXPECT_EQ(jit.cpu.gpr.rbx, kPointer);
+    EXPECT_EQ(disp.cpu.gpr.rbx, kPointer);
+    EXPECT_EQ(jit.calls, 1u);
+    EXPECT_EQ(interp.calls, 1u);
 }
 
 TEST_F(InChainThunkTest, X64CallThroughTheGatewayMatchesInterpreter) {
@@ -840,13 +970,13 @@ TEST_F(InChainThunkTest, ExportWritingTranslatedCodeLeavesTheChainLoop) {
     // F1: a write to guest memory holding translated code frees the cached
     // blocks it overlaps on the spot (the writer's executable-write
     // observer). Here the export rewrites the loop's continuation -- the
-    // block the chain loop entered and holds. The crossing must leave for
-    // the OUTER dispatcher without the chain loop touching that block again
-    // (reading it, or re-running it on its self-RIP path), and the
-    // rewritten instruction must take effect. (The stale read itself does
-    // not fault here: measured 2026-10-12, neither guard malloc nor
-    // MallocScribble caught it -- the freed block read back as zeros -- so
-    // the test checks the rule instead: this crossing breaks Outer.)
+    // block the chain loop entered and holds. The crossing must leave for the
+    // OUTER dispatcher without the chain loop touching that block again
+    // (reading it, or re-running it on its self-RIP path), and the rewritten
+    // instruction must take effect. (The stale read itself does not fault
+    // here: measured, neither guard malloc nor MallocScribble caught it --
+    // the freed block read back as zeros -- so the test checks the rule
+    // instead: this crossing breaks Outer.)
     smc_during_the_crossing(/*from_guest=*/false);
 }
 

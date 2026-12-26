@@ -6,7 +6,8 @@
 #include <vector>
 #include <atomic>
 #include <vitreo/common.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/kernel32/error_exports.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <core/memory/memory_region.hpp>

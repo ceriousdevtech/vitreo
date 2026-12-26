@@ -2,6 +2,8 @@
 // See write_sha1_debug.hpp for the contract.
 
 #include "winapi/common/write_sha1_debug.hpp"
+#include "vitreo/case_fold.hpp"
+#include "winapi/common/winapi_common_switches.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -56,8 +58,7 @@ void emit_partial_locked(const WriteDigest& d) {
 } // namespace
 
 bool write_sha1_enabled() {
-    static const bool on = (std::getenv("VITREO_WRITE_SHA1") != nullptr);
-    return on;
+    return switches::winapi_common::write_sha1.enabled();
 }
 
 void write_sha1_open(Handle h, std::string_view path) {
@@ -139,8 +140,7 @@ void emit_read_partial_locked(const WriteDigest& d) {
 } // namespace
 
 bool read_sha1_enabled() {
-    static const bool on = (std::getenv("VITREO_READ_SHA1") != nullptr);
-    return on;
+    return switches::winapi_common::read_sha1.enabled();
 }
 
 void read_sha1_open(Handle h, std::string_view path) {
@@ -202,8 +202,7 @@ std::unordered_map<Handle, std::string>& watch_map() {
     static std::unordered_map<Handle, std::string> m; return m;
 }
 const char* watch_substr() {
-    static const char* s = std::getenv("VITREO_WATCH_PATH");
-    return s;
+    return switches::winapi_common::watch_path.c_str();
 }
 
 } // namespace
@@ -215,15 +214,8 @@ void watch_open(Handle h, std::string_view path) {
     const char* needle = watch_substr();
     if (!needle || !*needle) return;
     std::string p(path);
-    std::string folded_path = p;
-    std::string folded_needle(needle);
-    auto fold_ascii = [](unsigned char ch) {
-        return static_cast<char>(std::tolower(ch));
-    };
-    std::transform(folded_path.begin(), folded_path.end(), folded_path.begin(),
-                   fold_ascii);
-    std::transform(folded_needle.begin(), folded_needle.end(),
-                   folded_needle.begin(), fold_ascii);
+    const std::string folded_path = ascii_to_lower(p);
+    const std::string folded_needle = ascii_to_lower(needle);
     if (folded_path.find(folded_needle) == std::string::npos) return;
     std::lock_guard<std::mutex> lk(watch_mutex());
     watch_map()[h] = std::move(p);

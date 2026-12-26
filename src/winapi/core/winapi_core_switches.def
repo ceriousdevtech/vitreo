@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/winapi/core. No include guard: this file is
+// included several times with different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+VITREO_SWITCH(api_profile_every, "VITREO_API_PROFILE_EVERY", Integer, U64Strtoull(10), 0,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Dump the API profile every this many calls; 0 or absent means 2000000 (applied at the site)")
+// A fractional number of seconds: no integer rule reads it, so the row
+// yields the text and the site keeps its std::atof.
+VITREO_SWITCH(api_profile_secs, "VITREO_API_PROFILE_SECS", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Dump the API profile every this many seconds; the site reads it with atof and uses 5 when absent or not positive")
+// Read into the namespace-scope com_direct::detail::g_config, before main.
+// With it off the run loop can close the in-chain stub codegen gate.
+VITREO_SWITCH(d3d11_com_direct, "VITREO_D3D11_COM_DIRECT", Flag, Not0Exact, On, StaticInit,
+              NoMarker, User, AffectsEmitter,
+              "Direct COM crossing and the D3D11 per-call cuts; 0 turns them off and says so on stderr")
+// host_in_chain decide_enabled() reads it on each call and keeps the answer
+// in its own atomic; the row is never latched.
+VITREO_SWITCH(l3k, "VITREO_L3K", Flag, Not0Exact, On, EveryCall,
+              NoMarker, User, AffectsEmitter,
+              "In-chain kernel32 exports; 0 turns them off and says so on stderr")
+VITREO_SWITCH(log_thunkmap, "VITREO_LOG_THUNKMAP", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log each registered thunk address with its dll!name")
+VITREO_SWITCH(strict_missing_exports, "VITREO_STRICT_MISSING_EXPORTS", Flag, NonEmptyNotFirst0, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Abort on the first call to an unimplemented export")
+
+VITREO_SWITCH(api_profile, "VITREO_API_PROFILE", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Profile API thunk calls by name and report at exit")

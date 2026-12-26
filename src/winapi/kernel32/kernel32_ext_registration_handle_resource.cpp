@@ -5,29 +5,30 @@
 ///
 /// A contiguous slice of the table that create_kernel32_ext_thunks builds
 /// (see kernel32_ext_registration.cpp). The slice boundaries follow the
-/// table's registration order, which is load-bearing: a name registered
+/// table's registration order, which matters: a name registered
 /// twice resolves last-wins, and thunk addresses are assigned in
 /// registration order. Do not reorder entries or call the parts out of
 /// order.
 
 #include "winapi/kernel32/kernel32_ext_registration_parts.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
-#include "winapi/kernel32/thread/context64.hpp"
+#include "winapi/system/ntdll/thread/context64.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
 #include "winapi/kernel32/filesystem/file_search.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/synchronization/critical_section.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include <vitreo/diagnostics.hpp>
 #include "winapi/system/ntdll/ntdll_ext.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/core/export_table.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "winapi/kernel32/memory/remote_memory.hpp"
 #include "core/pe/loader/teb_setup.hpp"
@@ -38,450 +39,168 @@
 #include "capsule/vfs/filesystem.hpp"
 #include "capsule/vfs/win_path.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/thread/restore_context64.hpp"
+#include "winapi/system/ntdll/thread/restore_context64.hpp"
 
-#include "winapi/kernel32/synchronization/slist.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/sync/slist.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
-void append_handle_resource_exports(Kernel32ExtManager& mgr, DllExports& exports) {
-    // DuplicateHandle (7 args)
-    exports.entries.push_back(ExportEntry{
-        "DuplicateHandle", 0,
-        [&mgr](Marshaler& m) {
+namespace {
+
+void k32ext_DuplicateHandle(Marshaler& m, Kernel32ExtManager& mgr) {
         // hTargetProcessHandle may be NULL with DUPLICATE_CLOSE_SOURCE
         // (Learn); impl_DuplicateHandle decides that case.
         if (m.arg(0) == 0 || m.arg(1) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-        mgr.impl_DuplicateHandle(m); },
-        28
-    });
+        mgr.impl_DuplicateHandle(m);
+}
 
-    // SetHandleInformation (3 args)
-    exports.entries.push_back(ExportEntry{
-        "SetHandleInformation", 0,
-        [&mgr](Marshaler& m) {
+void k32ext_SetHandleInformation(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-        mgr.impl_SetHandleInformation(m); },
-        12
-    });
+        mgr.impl_SetHandleInformation(m);
+}
 
-    // GetHandleInformation (2 args). A recipient verifies an adopted handle
-    // with this API before wrapping it.
-    exports.entries.push_back(ExportEntry{
-        "GetHandleInformation", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetHandleInformation(m); },
-        8
-    });
-
-    // FlushFileBuffers (1 arg)
-    exports.entries.push_back(ExportEntry{
-        "FlushFileBuffers", 0,
-        [&mgr](Marshaler& m) {
+void k32ext_FlushFileBuffers(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-        mgr.impl_FlushFileBuffers(m); },
-        4
-    });
+        mgr.impl_FlushFileBuffers(m);
+}
 
-    // SetEndOfFile (1 arg)
-    exports.entries.push_back(ExportEntry{
-        "SetEndOfFile", 0,
-        [&mgr](Marshaler& m) { mgr.impl_SetEndOfFile(m); },
-        4
-    });
-
-    // GetFileTime (4 args)
-    exports.entries.push_back(ExportEntry{
-        "GetFileTime", 0,
-        [&mgr](Marshaler& m) {
+void k32ext_GetFileTime(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-        mgr.impl_GetFileTime(m); },
-        16
-    });
+        mgr.impl_GetFileTime(m);
+}
 
-    // GetFileInformationByHandle (2 args)
-    exports.entries.push_back(ExportEntry{
-        "GetFileInformationByHandle", 0,
-        [&mgr](Marshaler& m) {
+void k32ext_GetFileInformationByHandle(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-        mgr.impl_GetFileInformationByHandle(m); },
-        8
-    });
+        mgr.impl_GetFileInformationByHandle(m);
+}
 
-    // FindFirstFileExW (6 args)
-    exports.entries.push_back(ExportEntry{
-        "FindFirstFileExW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_FindFirstFileExW(m); },
-        24
-    });
-
-    // DeviceIoControl (8 args)
-    exports.entries.push_back(ExportEntry{
-        "DeviceIoControl", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DeviceIoControl(m); },
-        32
-    });
-
-    // CreateIoCompletionPort (4 args)
-    exports.entries.push_back(ExportEntry{
-        "CreateIoCompletionPort", 0,
-        [&mgr](Marshaler& m) {
+void k32ext_CreateIoCompletionPort(Marshaler& m, Kernel32ExtManager& mgr) {
             if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
             mgr.impl_CreateIoCompletionPort(m);
-            },
-        16
-    });
+}
 
-    // PostQueuedCompletionStatus (4 args)
-    exports.entries.push_back(ExportEntry{
-        "PostQueuedCompletionStatus", 0,
-        [&mgr](Marshaler& m) { mgr.impl_PostQueuedCompletionStatus(m); },
-        16
-    });
+// IsBadReadPtr(const void* lp, UINT_PTR ucb) -- Vitreo guest pointers passed
+// by real apps are valid; report readable (FALSE). (2 args)
+void k32ext_IsBadReadPtr(Marshaler& m) { (void)m.arg_ptr(0); (void)m.arg(1); m.set_return(0); }
 
-    // GetQueuedCompletionStatus (5 args, stdcall_bytes=20)
-    exports.entries.push_back(ExportEntry{
-        "GetQueuedCompletionStatus", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetQueuedCompletionStatus(m); },
-        20
-    });
+// IsBadCodePtr(FARPROC lpfn) -- report executable (FALSE). (1 arg)
+void k32ext_IsBadCodePtr(Marshaler& m) { (void)m.arg_ptr(0); m.set_return(0); }
 
-    // GetQueuedCompletionStatusEx (6 args, stdcall_bytes=24)
-    exports.entries.push_back(ExportEntry{
-        "GetQueuedCompletionStatusEx", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetQueuedCompletionStatusEx(m); },
-        24
-    });
+// IsBadStringPtrA/W(lpsz, ucchMax) -- report valid string (FALSE). (2 args)
+void k32ext_IsBadStringPtrA(Marshaler& m) { (void)m.arg_ptr(0); (void)m.arg(1); m.set_return(0); }
+void k32ext_IsBadStringPtrW(Marshaler& m) { (void)m.arg_ptr(0); (void)m.arg(1); m.set_return(0); }
 
-    // SetFileCompletionNotificationModes (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "SetFileCompletionNotificationModes", 0,
-        [&mgr](Marshaler& m) { mgr.impl_SetFileCompletionNotificationModes(m); },
-        8
-    });
+// VirtualLock(lpAddress, dwSize) -- pages are always resident here. TRUE. (2 args)
+void k32ext_VirtualLock(Marshaler& m) { (void)m.arg_ptr(0); (void)m.arg(1); m.set_return(1); }
 
-    // FindResourceA (3 args)
-    exports.entries.push_back(ExportEntry{
-        "FindResourceA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_FindResourceA(m); },
-        12
-    });
+// VirtualUnlock(lpAddress, dwSize) -- TRUE. (2 args)
+void k32ext_VirtualUnlock(Marshaler& m) { (void)m.arg_ptr(0); (void)m.arg(1); m.set_return(1); }
 
-    // LoadResource (2 args)
-    exports.entries.push_back(ExportEntry{
-        "LoadResource", 0,
-        [&mgr](Marshaler& m) { mgr.impl_LoadResource(m); },
-        8
-    });
+// SetVolumeLabelA(lpRootPathName, lpVolumeName) -- the capsule VFS has no
+// persistent volume label; accept the request. (2 args)
+void k32ext_SetVolumeLabelA(Marshaler& m) { (void)m.arg_ptr(0); (void)m.arg_ptr(1); m.set_return(1); }
 
-    // LockResource (1 arg)
-    exports.entries.push_back(ExportEntry{
-        "LockResource", 0,
-        [&mgr](Marshaler& m) { mgr.impl_LockResource(m); },
-        4
-    });
-
-    // SizeofResource (2 args)
-    exports.entries.push_back(ExportEntry{
-        "SizeofResource", 0,
-        [&mgr](Marshaler& m) { mgr.impl_SizeofResource(m); },
-        8
-    });
-
-    // LoadStringW — Learn winuser.h; also exported from
-    // api-ms-win-core-libraryloader (host kernel32). Missing export became
-    // a fail-thunk returning 0xFFFFFFFF, which callers treat as a length.
-    exports.entries.push_back(ExportEntry{
-        "LoadStringW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_LoadStringW(m); },
-        16
-    });
-
-    // FindResourceW (3 args, stdcall_bytes=12)
-    exports.entries.push_back(ExportEntry{
-        "FindResourceW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_FindResourceW(m); },
-        12
-    });
-
-    // GetPrivateProfileIntW (4 args, stdcall_bytes=16)
-    exports.entries.push_back(ExportEntry{
-        "GetPrivateProfileIntW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetPrivateProfileIntW(m); },
-        16
-    });
-
-    // LoadLibraryExA (3 args)
-    exports.entries.push_back(ExportEntry{
-        "LoadLibraryExA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_LoadLibraryExA(m); },
-        12
-    });
-
-    // GetModuleHandleExA (3 args)
-    exports.entries.push_back(ExportEntry{
-        "GetModuleHandleExA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetModuleHandleExA(m); },
-        12
-    });
-
-    // GetModuleHandleExW (3 args)
-    exports.entries.push_back(ExportEntry{
-        "GetModuleHandleExW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetModuleHandleExW(m); },
-        12
-    });
-
-    // IsBadWritePtr (2 args)
-    exports.entries.push_back(ExportEntry{
-        "IsBadWritePtr", 0,
-        [&mgr](Marshaler& m) { mgr.impl_IsBadWritePtr(m); },
-        8
-    });
-
-    // IsBadReadPtr(const void* lp, UINT_PTR ucb) — Vitreo guest pointers passed
-    // by real apps are valid; report readable (FALSE). (2 args)
-    exports.entries.push_back(ExportEntry{
-        "IsBadReadPtr", 0,
-        [](Marshaler& m) { (void)m.arg_ptr(0); (void)m.arg(1); m.set_return(0); },
-        8
-    });
-
-    // IsBadCodePtr(FARPROC lpfn) — report executable (FALSE). (1 arg)
-    exports.entries.push_back(ExportEntry{
-        "IsBadCodePtr", 0,
-        [](Marshaler& m) { (void)m.arg_ptr(0); m.set_return(0); },
-        4
-    });
-
-    // IsBadStringPtrA/W(lpsz, ucchMax) — report valid string (FALSE). (2 args)
-    exports.entries.push_back(ExportEntry{
-        "IsBadStringPtrA", 0,
-        [](Marshaler& m) { (void)m.arg_ptr(0); (void)m.arg(1); m.set_return(0); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "IsBadStringPtrW", 0,
-        [](Marshaler& m) { (void)m.arg_ptr(0); (void)m.arg(1); m.set_return(0); },
-        8
-    });
-
-    // VirtualLock(lpAddress, dwSize) — pages are always resident here. TRUE. (2 args)
-    exports.entries.push_back(ExportEntry{
-        "VirtualLock", 0,
-        [](Marshaler& m) { (void)m.arg_ptr(0); (void)m.arg(1); m.set_return(1); },
-        8
-    });
-
-    // VirtualUnlock(lpAddress, dwSize) — TRUE. (2 args)
-    exports.entries.push_back(ExportEntry{
-        "VirtualUnlock", 0,
-        [](Marshaler& m) { (void)m.arg_ptr(0); (void)m.arg(1); m.set_return(1); },
-        8
-    });
-
-    // SetVolumeLabelA(lpRootPathName, lpVolumeName) — the capsule VFS has no
-    // persistent volume label; accept the request. (2 args)
-    exports.entries.push_back(ExportEntry{
-        "SetVolumeLabelA", 0,
-        [](Marshaler& m) { (void)m.arg_ptr(0); (void)m.arg_ptr(1); m.set_return(1); },
-        8
-    });
-
-    // GlobalMemoryStatusEx (1 arg)
-    exports.entries.push_back(ExportEntry{
-        "GlobalMemoryStatusEx", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GlobalMemoryStatusEx(m); },
-        4
-    });
-
-    // GetConsoleCP (0 args)
-    exports.entries.push_back(ExportEntry{
-        "GetConsoleCP", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetConsoleCP(m); },
-        0
-    });
-
-    // ReadConsoleW (5 args)
-    exports.entries.push_back(ExportEntry{
-        "ReadConsoleW", 0,
-        [&mgr](Marshaler& m) {
+void k32ext_ReadConsoleW(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-        mgr.impl_ReadConsoleW(m); },
-        20
-    });
+        mgr.impl_ReadConsoleW(m);
+}
 
-    // SetConsoleCtrlHandler (2 args)
-    exports.entries.push_back(ExportEntry{
-        "SetConsoleCtrlHandler", 0,
-        [&mgr](Marshaler& m) { mgr.impl_SetConsoleCtrlHandler(m); },
-        8
-    });
-
-    // SetStdHandle (2 args)
-    exports.entries.push_back(ExportEntry{
-        "SetStdHandle", 0,
-        [&mgr](Marshaler& m) {
+void k32ext_SetStdHandle(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-        mgr.impl_SetStdHandle(m); },
-        8
-    });
+        mgr.impl_SetStdHandle(m);
+}
 
-    // GetCurrentDirectoryA (2 args)
-    exports.entries.push_back(ExportEntry{
-        "GetCurrentDirectoryA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetCurrentDirectoryA(m); },
-        8
-    });
-
-    // RemoveDirectoryA (1 arg)
-    exports.entries.push_back(ExportEntry{
-        "RemoveDirectoryA", 0,
-        [&mgr](Marshaler& m) {
+void k32ext_RemoveDirectoryA(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_PATH_NOT_FOUND); m.set_return(0); return; }
-        mgr.impl_RemoveDirectoryA(m); },
-        4
-    });
+        mgr.impl_RemoveDirectoryA(m);
+}
 
-    // GetDriveTypeW (1 arg)
-    exports.entries.push_back(ExportEntry{
-        "GetDriveTypeW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetDriveTypeW(m); },
-        4
-    });
-
-    // GetDiskFreeSpaceA (5 args)
-    exports.entries.push_back(ExportEntry{
-        "GetDiskFreeSpaceA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetDiskFreeSpaceA(m); },
-        20
-    });
-
-    // GetDiskFreeSpaceExW (4 args)
-    exports.entries.push_back(ExportEntry{
-        "GetDiskFreeSpaceExW", 0,
-        [&mgr](Marshaler& m) {
+void k32ext_GetDiskFreeSpaceExW(Marshaler& m, Kernel32ExtManager& mgr) {
             // Real Windows treats NULL lpDirectoryName as the root of the
             // current drive and returns TRUE. The out pointers may be NULL
             // (caller doesn't care about them). Fall through to the impl,
             // which already accepts NULL path.
             mgr.impl_GetDiskFreeSpaceExW(m);
-        },
-        16
-    });
-
-    // GetTimeZoneInformation (1 arg)
-    exports.entries.push_back(ExportEntry{
-        "GetTimeZoneInformation", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetTimeZoneInformation(m); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "GetDynamicTimeZoneInformation", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetDynamicTimeZoneInformation(m); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "GetTimeZoneInformationForYear", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetTimeZoneInformationForYear(m); },
-        12
-    });
-
-    // LoadModule (2 args)
-    exports.entries.push_back(ExportEntry{
-        "LoadModule", 0,
-        [&mgr](Marshaler& m) { mgr.impl_LoadModule(m); },
-        8
-    });
-
-    // GetDateFormatA (6 args)
-    exports.entries.push_back(ExportEntry{
-        "GetDateFormatA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetDateFormatA(m); },
-        24
-    });
-
-    // GetDateFormatW (6 args)
-    exports.entries.push_back(ExportEntry{
-        "GetDateFormatW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetDateFormatW(m); },
-        24
-    });
-
-    // SystemTimeToTzSpecificLocalTime (3 args)
-    exports.entries.push_back(ExportEntry{
-        "SystemTimeToTzSpecificLocalTime", 0,
-        [&mgr](Marshaler& m) { mgr.impl_SystemTimeToTzSpecificLocalTime(m); },
-        12
-    });
-    // TzSpecificLocalTimeToSystemTime — last registration wins over the
-    // locale_string_registration stub (dll_registry merges ext after locale).
-    exports.entries.push_back(ExportEntry{
-        "TzSpecificLocalTimeToSystemTime", 0,
-        [&mgr](Marshaler& m) { mgr.impl_TzSpecificLocalTimeToSystemTime(m); },
-        12
-    });
-
-    // HeapLock (1 arg)
-    exports.entries.push_back(ExportEntry{
-        "HeapLock", 0,
-        [&mgr](Marshaler& m) { mgr.impl_HeapLock(m); },
-        4
-    });
-
-    // HeapUnlock (1 arg)
-    exports.entries.push_back(ExportEntry{
-        "HeapUnlock", 0,
-        [&mgr](Marshaler& m) { mgr.impl_HeapUnlock(m); },
-        4
-    });
-
-    // HeapQueryInformation (5 args)
-    exports.entries.push_back(ExportEntry{
-        "HeapQueryInformation", 0,
-        [&mgr](Marshaler& m) { mgr.impl_HeapQueryInformation(m); },
-        20
-    });
-
-    // HeapWalk (2 args)
-    exports.entries.push_back(ExportEntry{
-        "HeapWalk", 0,
-        [&mgr](Marshaler& m) { mgr.impl_HeapWalk(m); },
-        8
-    });
-
-    // VerifyVersionInfoW (ptr + DWORD + DWORDLONG = 16 bytes)
-    exports.entries.push_back(ExportEntry{
-        "VerifyVersionInfoW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_VerifyVersionInfoW(m); },
-        16
-    });
-
-    // VerifyVersionInfoA (ptr + DWORD + DWORDLONG = 16 bytes)
-    exports.entries.push_back(ExportEntry{
-        "VerifyVersionInfoA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_VerifyVersionInfoA(m); },
-        16
-    });
-
-    // VerSetConditionMask (ULONGLONG + DWORD + BYTE-as-DWORD = 16 bytes)
-    exports.entries.push_back(ExportEntry{
-        "VerSetConditionMask", 0,
-        // No early-out on a zero input mask: the very first call in a chain
-        // passes ConditionMask=0, and it must still set the requested
-        // condition bits rather than return 0.
-        [&mgr](Marshaler& m) { mgr.impl_VerSetConditionMask(m); },
-        16
-    });
-
-    // GetLogicalProcessorInformationEx (3 args, stdcall_bytes=12)
-    exports.entries.push_back(ExportEntry{
-        "GetLogicalProcessorInformationEx", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetLogicalProcessorInformationEx(m); },
-        12
-    });
 }
 
-} // namespace vitreo::winapi
+using K = Kernel32ExtManager;
+
+constexpr ExportRow<K> kHandleResourceExports[] = {
+    row<K, k32ext_DuplicateHandle>("DuplicateHandle", 0, 28),                 // 7 args
+    row<K, k32ext_SetHandleInformation>("SetHandleInformation", 0, 12),       // 3 args
+    // GetHandleInformation (2 args). A recipient verifies an adopted handle
+    // with this API before wrapping it.
+    row<K, &K::impl_GetHandleInformation>("GetHandleInformation", 0, 8),
+    row<K, k32ext_FlushFileBuffers>("FlushFileBuffers", 0, 4),                // 1 arg
+    row<K, &K::impl_SetEndOfFile>("SetEndOfFile", 0, 4),                      // 1 arg
+    row<K, k32ext_GetFileTime>("GetFileTime", 0, 16),                         // 4 args
+    row<K, k32ext_GetFileInformationByHandle>("GetFileInformationByHandle", 0, 8),  // 2 args
+    row<K, &K::impl_FindFirstFileExW>("FindFirstFileExW", 0, 24),             // 6 args
+    row<K, &K::impl_DeviceIoControl>("DeviceIoControl", 0, 32),               // 8 args
+    row<K, k32ext_CreateIoCompletionPort>("CreateIoCompletionPort", 0, 16),   // 4 args
+    row<K, &K::impl_PostQueuedCompletionStatus>("PostQueuedCompletionStatus", 0, 16),  // 4 args
+    row<K, &K::impl_GetQueuedCompletionStatus>("GetQueuedCompletionStatus", 0, 20),    // 5 args
+    row<K, &K::impl_GetQueuedCompletionStatusEx>("GetQueuedCompletionStatusEx", 0, 24),  // 6 args
+    row<K, &K::impl_SetFileCompletionNotificationModes>("SetFileCompletionNotificationModes", 0, 8),  // 2 args
+    row<K, &K::impl_FindResourceA>("FindResourceA", 0, 12),                   // 3 args
+    row<K, &K::impl_LoadResource>("LoadResource", 0, 8),                      // 2 args
+    row<K, &K::impl_LockResource>("LockResource", 0, 4),                      // 1 arg
+    row<K, &K::impl_SizeofResource>("SizeofResource", 0, 8),                  // 2 args
+    // LoadStringW -- Learn winuser.h; also exported from
+    // api-ms-win-core-libraryloader (host kernel32). Missing export became
+    // a fail-thunk returning 0xFFFFFFFF, which callers treat as a length.
+    row<K, &K::impl_LoadStringW>("LoadStringW", 0, 16),
+    row<K, &K::impl_FindResourceW>("FindResourceW", 0, 12),                   // 3 args
+    row<K, &K::impl_GetPrivateProfileIntW>("GetPrivateProfileIntW", 0, 16),   // 4 args
+    row<K, &K::impl_LoadLibraryExA>("LoadLibraryExA", 0, 12),                 // 3 args
+    row<K, &K::impl_GetModuleHandleExA>("GetModuleHandleExA", 0, 12),         // 3 args
+    row<K, &K::impl_GetModuleHandleExW>("GetModuleHandleExW", 0, 12),         // 3 args
+    row<K, &K::impl_IsBadWritePtr>("IsBadWritePtr", 0, 8),                    // 2 args
+    row<K, k32ext_IsBadReadPtr>("IsBadReadPtr", 0, 8),
+    row<K, k32ext_IsBadCodePtr>("IsBadCodePtr", 0, 4),
+    row<K, k32ext_IsBadStringPtrA>("IsBadStringPtrA", 0, 8),
+    row<K, k32ext_IsBadStringPtrW>("IsBadStringPtrW", 0, 8),
+    row<K, k32ext_VirtualLock>("VirtualLock", 0, 8),
+    row<K, k32ext_VirtualUnlock>("VirtualUnlock", 0, 8),
+    row<K, k32ext_SetVolumeLabelA>("SetVolumeLabelA", 0, 8),
+    row<K, &K::impl_GlobalMemoryStatusEx>("GlobalMemoryStatusEx", 0, 4),      // 1 arg
+    row<K, &K::impl_GetConsoleCP>("GetConsoleCP", 0, 0),                      // 0 args
+    row<K, k32ext_ReadConsoleW>("ReadConsoleW", 0, 20),                       // 5 args
+    row<K, &K::impl_SetConsoleCtrlHandler>("SetConsoleCtrlHandler", 0, 8),    // 2 args
+    row<K, k32ext_SetStdHandle>("SetStdHandle", 0, 8),                        // 2 args
+    row<K, &K::impl_GetCurrentDirectoryA>("GetCurrentDirectoryA", 0, 8),      // 2 args
+    row<K, k32ext_RemoveDirectoryA>("RemoveDirectoryA", 0, 4),                // 1 arg
+    row<K, &K::impl_GetDriveTypeW>("GetDriveTypeW", 0, 4),                    // 1 arg
+    row<K, &K::impl_GetDiskFreeSpaceA>("GetDiskFreeSpaceA", 0, 20),           // 5 args
+    row<K, k32ext_GetDiskFreeSpaceExW>("GetDiskFreeSpaceExW", 0, 16),         // 4 args
+    row<K, &K::impl_GetTimeZoneInformation>("GetTimeZoneInformation", 0, 4),  // 1 arg
+    row<K, &K::impl_GetDynamicTimeZoneInformation>("GetDynamicTimeZoneInformation", 0, 4),
+    row<K, &K::impl_GetTimeZoneInformationForYear>("GetTimeZoneInformationForYear", 0, 12),
+    row<K, &K::impl_LoadModule>("LoadModule", 0, 8),                          // 2 args
+    // GetDateFormatA/W: kernel32/locale/nls_format.cpp (locale database).
+    row<K, &K::impl_SystemTimeToTzSpecificLocalTime>("SystemTimeToTzSpecificLocalTime", 0, 12),  // 3 args
+    // TzSpecificLocalTimeToSystemTime -- last registration wins over the
+    // locale_string_registration stub (dll_registry merges ext after locale).
+    row<K, &K::impl_TzSpecificLocalTimeToSystemTime>("TzSpecificLocalTimeToSystemTime", 0, 12),
+    row<K, &K::impl_HeapQueryInformation>("HeapQueryInformation", 0, 20),     // 5 args
+    // VerifyVersionInfoW/A (ptr + DWORD + DWORDLONG = 16 bytes)
+    row<K, &K::impl_VerifyVersionInfoW>("VerifyVersionInfoW", 0, 16),
+    row<K, &K::impl_VerifyVersionInfoA>("VerifyVersionInfoA", 0, 16),
+    // VerSetConditionMask (ULONGLONG + DWORD + BYTE-as-DWORD = 16 bytes).
+    // No early-out on a zero input mask: the very first call in a chain
+    // passes ConditionMask=0, and it must still set the requested
+    // condition bits rather than return 0.
+    row<K, &K::impl_VerSetConditionMask>("VerSetConditionMask", 0, 16),
+    row<K, &K::impl_GetLogicalProcessorInformationEx>("GetLogicalProcessorInformationEx", 0, 12),  // 3 args
+};
+
+}  // namespace
+
+void append_handle_resource_exports(Kernel32ExtManager& mgr, DllExports& exports) {
+    append_rows(exports, kHandleResourceExports, mgr);
+}
+
+} // namespace vitreo::winapi::kernel32

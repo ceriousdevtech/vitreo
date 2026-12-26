@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo — oledlg.dll (OLE common dialogs)
+// Vitreo -- oledlg.dll (OLE common dialogs)
 //
 // OleUIInsertObject / OLEUIINSERTOBJECT:
 // https://learn.microsoft.com/en-us/windows/win32/api/oledlg/nf-oledlg-oleuiinsertobjecta
@@ -40,7 +40,10 @@
 
 #include "oledlg.hpp"
 #include "capsule/registry/registry.hpp"
+#include "winapi/common/guid_text.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -48,11 +51,9 @@
 #include <cstring>
 #include <set>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline oledlg {
 
 namespace {
-
-using namespace oledlg;
 
 constexpr u32 kWmClose = 0x0010;
 constexpr u32 kWmInitDialog = 0x0110;
@@ -116,25 +117,7 @@ std::string utf8(const std::wstring& ws) {
 }
 
 std::u16string utf16(std::string_view s) {
-    std::u16string out;
-    for (usize i = 0; i < s.size();) {
-        const u8 b = static_cast<u8>(s[i]);
-        u32 c = b;
-        usize n = 1;
-        if (b >= 0xF0) { c = b & 0x07; n = 4; }
-        else if (b >= 0xE0) { c = b & 0x0F; n = 3; }
-        else if (b >= 0xC0) { c = b & 0x1F; n = 2; }
-        for (usize k = 1; k < n && i + k < s.size(); ++k) c = (c << 6) | (static_cast<u8>(s[i + k]) & 0x3F);
-        i += n;
-        if (c >= 0x10000) {
-            c -= 0x10000;
-            out.push_back(static_cast<char16_t>(0xD800 | (c >> 10)));
-            out.push_back(static_cast<char16_t>(0xDC00 | (c & 0x3FF)));
-        } else {
-            out.push_back(static_cast<char16_t>(c));
-        }
-    }
-    return out;
+    return utf8_to_utf16_lossy(s);
 }
 
 /// Default value of HKCR\<path>, or empty.
@@ -254,52 +237,12 @@ std::vector<u8> default_template() {
 
 } // namespace
 
-namespace oledlg {
-
-std::string guid_string(const std::array<u8, 16>& g) {
-    char buf[40];
-    const u32 d1 = g[0] | (u32{g[1]} << 8) | (u32{g[2]} << 16) | (u32{g[3]} << 24);
-    const u32 d2 = g[4] | (u32{g[5]} << 8);
-    const u32 d3 = g[6] | (u32{g[7]} << 8);
-    std::snprintf(buf, sizeof buf, "{%08X-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}", d1, d2, d3, g[8], g[9],
-                  g[10], g[11], g[12], g[13], g[14], g[15]);
-    return buf;
-}
+std::string guid_string(const std::array<u8, 16>& g) { return format_guid_braced(g); }
 
 std::optional<std::array<u8, 16>> parse_guid(std::string_view t) {
     while (!t.empty() && (t.back() == ' ' || t.back() == '\0')) t.remove_suffix(1);
-    if (t.size() != 38 || t[0] != '{' || t[37] != '}' || t[9] != '-' || t[14] != '-' || t[19] != '-' ||
-        t[24] != '-') {
-        return std::nullopt;
-    }
-    auto hex = [&](usize pos, usize n, u64& out) {
-        out = 0;
-        for (usize i = 0; i < n; ++i) {
-            const char c = t[pos + i];
-            u64 v;
-            if (c >= '0' && c <= '9') v = static_cast<u64>(c - '0');
-            else if (c >= 'a' && c <= 'f') v = static_cast<u64>(c - 'a' + 10);
-            else if (c >= 'A' && c <= 'F') v = static_cast<u64>(c - 'A' + 10);
-            else return false;
-            out = (out << 4) | v;
-        }
-        return true;
-    };
-    std::array<u8, 16> g{};
-    u64 d1, d2, d3, d4, d5;
-    if (!hex(1, 8, d1) || !hex(10, 4, d2) || !hex(15, 4, d3) || !hex(20, 4, d4) || !hex(25, 12, d5)) {
-        return std::nullopt;
-    }
-    for (usize i = 0; i < 4; ++i) g[i] = static_cast<u8>(d1 >> (8 * i));
-    for (usize i = 0; i < 2; ++i) g[4 + i] = static_cast<u8>(d2 >> (8 * i));
-    for (usize i = 0; i < 2; ++i) g[6 + i] = static_cast<u8>(d3 >> (8 * i));
-    g[8] = static_cast<u8>(d4 >> 8);
-    g[9] = static_cast<u8>(d4);
-    for (usize i = 0; i < 6; ++i) g[10 + i] = static_cast<u8>(d5 >> (8 * (5 - i)));
-    return g;
+    return parse_guid_braced(t);
 }
-
-} // namespace oledlg
 
 // --- guest calls -----------------------------------------------------------
 
@@ -1011,6 +954,15 @@ void OledlgManager::impl_OleUIInsertObject(Marshaler& m, bool wide) {
 
 // --- exports ---------------------------------------------------------------
 
+namespace {
+
+constexpr ExportRow<OledlgManager> kOledlgInternalExports[] = {
+    internal_row<OledlgManager, &OledlgManager::impl_InsertObjectDlgProc>(
+        "VitreoOleUIInsertObjectDlgProc", 0, 16),
+};
+
+} // namespace
+
 DllExports create_oledlg_thunks(OledlgManager& mgr) {
     DllExports exports;
     for (const ExportSpec& spec : kExports) {
@@ -1051,11 +1003,8 @@ DllExports create_oledlg_thunks(OledlgManager& mgr) {
         }
         exports.entries.push_back(ExportEntry{name, spec.ordinal, std::move(handler), spec.stdcall_bytes});
     }
-    ExportEntry proc{"VitreoOleUIInsertObjectDlgProc", 0,
-                     [&mgr](Marshaler& m) { mgr.impl_InsertObjectDlgProc(m); }, 16};
-    proc.internal = true;
-    exports.entries.push_back(std::move(proc));
+    append_rows(exports, kOledlgInternalExports, mgr);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::oledlg

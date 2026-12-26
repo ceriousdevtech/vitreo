@@ -8,16 +8,21 @@
 #include <winapi/ui/comctl32/comctl32.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/user32/painting/painting.hpp>
-#include <winapi/kernel32/synchronization/sync.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/sync/sync.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <core/sync/ntsync.hpp>
+#include <ipc/input_idle.hpp>
+#include <ipc/process_handle.hpp>
 
 #include <atomic>
 #include <chrono>
+#include <memory>
 #include <thread>
 #include <utility>
 #include <vector>
+#include <sys/wait.h>
+#include <unistd.h>
 
 using namespace vitreo;
 using namespace vitreo::winapi;
@@ -398,7 +403,7 @@ TEST_F(MessageLoopManagerTest, TranslateMessageReturnsTrueForNonCharacterKey) {
     MSG msg{};
     msg.hwnd    = test_hwnd;
     msg.message = WM::KEYDOWN;
-    msg.wParam  = 0x70; // VK_F1 — non-character key
+    msg.wParam  = 0x70; // VK_F1 -- non-character key
 
     EXPECT_TRUE(mlm.translate_message(msg));
     MSG posted{};
@@ -457,7 +462,7 @@ TEST_F(MessageLoopManagerTest, ExportsIncludeExtendedMessageWait) {
 // ============================================================================
 //
 // The character a key produces depends on the modifier state as of the message
-// being processed — GetKeyState's documented contract — not the live hardware
+// being processed -- GetKeyState's documented contract -- not the live hardware
 // state, which may already show the key released by the time a queued message
 // is dispatched.
 
@@ -545,7 +550,7 @@ TEST_F(MessageLoopManagerTest, TranslateMessageProducesControlCharForCtrlLetter)
 //
 // Windows produces a WM_CHAR carrying the ASCII control code for Escape,
 // Backspace, Tab and Return. Escape was previously absent, so applications
-// that cancel on WM_CHAR 0x1B — StarCraft's in-game menu among them — saw the
+// that cancel on WM_CHAR 0x1B -- StarCraft's in-game menu among them -- saw the
 // key as dead.
 
 TEST_F(MessageLoopManagerTest, TranslateMessageProducesCharForEscape) {
@@ -587,9 +592,9 @@ TEST_F(MessageLoopManagerTest, TranslateMessageProducesControlCharsForEditingKey
 // ---------------------------------------------------------------------------
 //
 // Workers own per-thread queues (HWND owner_thread_id / PostThreadMessage).
-// MsgWait must still consult object handles (StarCraft Modem,
-// .docs/starcraft-bringup.md §33) *and* wake when a matching message is posted
-// (Chromium MessagePumpForUI on a non-tid=1 UI thread).
+// MsgWait must still consult object handles (StarCraft Modem) *and* wake when
+// a matching message is posted (Chromium MessagePumpForUI on a non-tid=1 UI
+// thread).
 
 class WorkerMsgWaitTest : public MessageLoopManagerTest {
 protected:
@@ -692,6 +697,326 @@ TEST_F(WorkerMsgWaitTest, WaitForInputIdleRejectsInvalidAndCurrentProcess) {
     EXPECT_EQ(get_last_error(), 0xDEADu);
 }
 
+namespace {
+
+/// A Windows client ID no capsule process has, so each block is the test's.
+u32 unused_client_id() {
+    static std::atomic<u32> next{0x7FF00000u};
+    return next.fetch_add(4);
+}
+
+bool wait_for_idle_bits(ipc::InputIdleBlock& block, u32 bits,
+                        std::chrono::milliseconds limit) {
+    const auto deadline = std::chrono::steady_clock::now() + limit;
+    for (;;) {
+        const u32 state = block.state();
+        if ((state & bits) == bits) return true;
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+            deadline - std::chrono::steady_clock::now()).count();
+        if (left <= 0) return false;
+        block.wait_while(state, static_cast<u32>(left));
+    }
+}
+
+constexpr u32 kIdle = ipc::InputIdleBlock::kInputIdle;
+
+} // namespace
+
+// Learn WaitForInputIdle: idle is "waiting for user input with no input
+// pending". A thread blocking in GetMessage with nothing queued is idle
+// (wait_input_idle_probe gui getmessage).
+TEST_F(WorkerMsgWaitTest, BlockingGetMessagePublishesInputIdle) {
+    auto mlm = make_mlm();
+    auto block = ipc::InputIdleBlock::open(unused_client_id(), ::getpid());
+    ASSERT_NE(block, nullptr);
+    mlm.set_input_idle_block(block.get());
+
+    std::thread pump([&]() {
+        ThreadManager::set_current_thread_id(5);
+        MSG msg{};
+        (void)mlm.get_message(msg);
+    });
+    const bool idle = wait_for_idle_bits(*block, kIdle,
+                                         std::chrono::milliseconds(2000));
+    windowing::MSG release{};
+    release.message = 0x0401;
+    release.target_thread_id = 5;
+    ASSERT_TRUE(queue.post(release));
+    pump.join();
+    EXPECT_TRUE(idle);
+}
+
+// The empty-peek rows of wait_input_idle_probe. A MsgWait with a zero timeout
+// stands in for the thread's first non-peek USER32 call: it never blocks.
+class PeekInputIdleTest : public WorkerMsgWaitTest {
+protected:
+    void SetUp() override {
+        WorkerMsgWaitTest::SetUp();
+        block_ = ipc::InputIdleBlock::open(unused_client_id(), ::getpid());
+        ASSERT_NE(block_, nullptr);
+        mlm_.set_input_idle_block(block_.get());
+        mlm_.set_sync_manager(&sync_);
+    }
+    void first_user32_call() {
+        ASSERT_EQ(mlm_.msg_wait_for_multiple_objects(nullptr, 0, false, 0,
+                                                     QS::ALLINPUT),
+                  WAIT_TIMEOUT);
+    }
+    void empty_peeks(int count, u32 flags = PM::NOREMOVE) {
+        MSG msg{};
+        for (int i = 0; i < count; ++i) {
+            ASSERT_FALSE(mlm_.peek_message(msg, 0, 0, 0, flags));
+        }
+    }
+    void post_and_retrieve() {
+        windowing::MSG work{};
+        work.message = 0x0401;
+        work.target_thread_id = 5;
+        ASSERT_TRUE(queue.post(work));
+        MSG msg{};
+        ASSERT_TRUE(mlm_.peek_message(msg, 0, 0, 0, PM::REMOVE));
+    }
+    [[nodiscard]] bool idle() const { return (block_->state() & kIdle) != 0; }
+
+    std::unique_ptr<ipc::InputIdleBlock> block_;
+    MessageLoopManager mlm_{make_mlm()};
+};
+
+// thread_peek: a thread whose first USER32 call is an empty peek is idle.
+TEST_F(PeekInputIdleTest, FirstCallEmptyPeekIsIdle) {
+    empty_peeks(1);
+    EXPECT_TRUE(idle());
+}
+
+// peek_noremove: the primary thread starts USER32 with the process, so one
+// early empty peek is not idle.
+TEST_F(PeekInputIdleTest, EarlyEmptyPeekOnPrimaryThreadIsNotIdle) {
+    queue.set_primary_thread_id(5);
+    MessageLoopManager mlm = make_mlm();
+    mlm.set_input_idle_block(block_.get());
+    MSG msg{};
+    EXPECT_FALSE(mlm.peek_message(msg, 0, 0, 0, PM::NOREMOVE));
+    EXPECT_FALSE(idle());
+}
+
+// burstn99 / burstn100 / burstr99 / burstr100: the 100th empty peek is idle,
+// PM_REMOVE or not.
+TEST_F(PeekInputIdleTest, HundredthEmptyPeekIsIdle) {
+    first_user32_call();
+    empty_peeks(99);
+    EXPECT_FALSE(idle());
+    empty_peeks(1);
+    EXPECT_TRUE(idle());
+}
+
+TEST_F(PeekInputIdleTest, HundredthEmptyRemovingPeekIsIdle) {
+    first_user32_call();
+    empty_peeks(99, PM::REMOVE);
+    EXPECT_FALSE(idle());
+    empty_peeks(1, PM::REMOVE);
+    EXPECT_TRUE(idle());
+}
+
+// burst99_retrieve_peek / burst99_retrieve_burst100: the 100th peek retrieved
+// a message, and later empty peeks never count again.
+TEST_F(PeekInputIdleTest, HundredthPeekThatRetrievesNeverCounts) {
+    first_user32_call();
+    empty_peeks(99);
+    post_and_retrieve();
+    empty_peeks(100);
+    EXPECT_FALSE(idle());
+}
+
+// burst60_retrieve_burst40: a retrieving peek counts toward the 100.
+TEST_F(PeekInputIdleTest, RetrievingPeekCountsTowardHundred) {
+    first_user32_call();
+    empty_peeks(60);
+    post_and_retrieve();
+    empty_peeks(38);
+    EXPECT_FALSE(idle());
+    empty_peeks(1);
+    EXPECT_TRUE(idle());
+}
+
+// nonempty_peeks: peeks that find a message are never idle.
+TEST_F(PeekInputIdleTest, NonEmptyPeeksAreNotIdle) {
+    first_user32_call();
+    windowing::MSG work{};
+    work.message = 0x0401;
+    work.target_thread_id = 5;
+    ASSERT_TRUE(queue.post(work));
+    MSG msg{};
+    for (int i = 0; i < 150; ++i) {
+        ASSERT_TRUE(mlm_.peek_message(msg, 0, 0, 0, PM::NOREMOVE));
+    }
+    EXPECT_FALSE(idle());
+}
+
+// delay_peek / retrieve_then_peeks: an empty peek is idle once a second has
+// passed since the thread last removed a message, its USER32 start before.
+TEST_F(PeekInputIdleTest, EmptyPeekIsIdleAfterAQuietSecond) {
+    first_user32_call();
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    post_and_retrieve();
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    empty_peeks(1);
+    EXPECT_FALSE(idle());
+    std::this_thread::sleep_for(std::chrono::milliseconds(450));
+    empty_peeks(1);
+    EXPECT_TRUE(idle());
+}
+
+// msgwait: a MsgWait that blocks is idle; one with a zero timeout is not.
+TEST_F(WorkerMsgWaitTest, MsgWaitPublishesInputIdleOnlyWhenItBlocks) {
+    auto mlm = make_mlm();
+    mlm.set_sync_manager(&sync_);
+    auto block = ipc::InputIdleBlock::open(unused_client_id(), ::getpid());
+    ASSERT_NE(block, nullptr);
+    mlm.set_input_idle_block(block.get());
+
+    EXPECT_EQ(mlm.msg_wait_for_multiple_objects(nullptr, 0, false, 0,
+                                                QS::ALLINPUT),
+              WAIT_TIMEOUT);
+    EXPECT_EQ(block->state(), 0u);
+    EXPECT_EQ(mlm.msg_wait_for_multiple_objects(nullptr, 0, false, 20,
+                                                QS::ALLINPUT),
+              WAIT_TIMEOUT);
+    EXPECT_EQ(block->state(), kIdle);
+}
+
+// WaitForInputIdle on a real child host process. The child only waits for
+// its release pipe; the test publishes the child's input-idle state for it.
+class WaitForInputIdleTest : public WorkerMsgWaitTest {
+protected:
+    void SetUp() override {
+        WorkerMsgWaitTest::SetUp();
+        ASSERT_EQ(::pipe(release_), 0);
+        child_ = ::fork();
+        ASSERT_GE(child_, 0);
+        if (child_ == 0) {
+            ::close(release_[1]);
+            char byte = 0;
+            (void)::read(release_[0], &byte, 1);
+            ::_exit(0);
+        }
+        ::close(release_[0]);
+        process_ = sync_.create_process_handle(child_);
+        ASSERT_NE(process_, 0u);
+        object_ = ipc::find_tracked_process(child_);
+        ASSERT_NE(object_, nullptr);
+        const u32 client_id = unused_client_id();
+        object_->client_id.store(client_id);
+        child_block_ = ipc::InputIdleBlock::open(client_id, child_);
+        ASSERT_NE(child_block_, nullptr);
+        mlm_.set_sync_manager(&sync_);
+    }
+    void TearDown() override {
+        end_child();
+        WorkerMsgWaitTest::TearDown();
+    }
+    void end_child() {
+        if (release_[1] >= 0) {
+            ::close(release_[1]);
+            release_[1] = -1;
+        }
+        if (child_ > 0) {
+            (void)::waitpid(child_, nullptr, 0);
+            child_ = -1;
+        }
+    }
+    /// End the child and wait until this process has seen it exit.
+    [[nodiscard]] bool end_child_and_observe_exit() {
+        end_child();
+        const auto deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!object_->exited.load()) {
+            if (std::chrono::steady_clock::now() >= deadline) return false;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return true;
+    }
+
+    int release_[2] = {-1, -1};
+    pid_t child_ = -1;
+    Handle process_ = 0;
+    ipc::ProcessObject* object_ = nullptr;
+    std::unique_ptr<ipc::InputIdleBlock> child_block_;
+    MessageLoopManager mlm_{make_mlm()};
+};
+
+// wait_input_idle_probe gui sleep / window / peek_noremove: a GUI child that
+// never waits for input times out.
+TEST_F(WaitForInputIdleTest, NotYetIdleChildTimesOut) {
+    EXPECT_EQ(mlm_.wait_for_input_idle(process_, 0), WAIT_TIMEOUT);
+    const auto t0 = std::chrono::steady_clock::now();
+    EXPECT_EQ(mlm_.wait_for_input_idle(process_, 60), WAIT_TIMEOUT);
+    EXPECT_GE(std::chrono::steady_clock::now() - t0,
+              std::chrono::milliseconds(60));
+}
+
+TEST_F(WaitForInputIdleTest, ReturnsPromptlyOnceChildIsIdle) {
+    std::chrono::steady_clock::time_point published_at{};
+    std::thread child_pump([&]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        published_at = std::chrono::steady_clock::now();
+        child_block_->publish(kIdle);
+    });
+    const u32 result = mlm_.wait_for_input_idle(process_, 2000);
+    const auto returned_at = std::chrono::steady_clock::now();
+    child_pump.join();
+
+    EXPECT_EQ(result, 0u);
+    EXPECT_LT(returned_at - published_at, std::chrono::milliseconds(50));
+    // Learn: once idle, later calls return immediately.
+    EXPECT_EQ(mlm_.wait_for_input_idle(process_, 0), 0u);
+}
+
+// wait_input_idle_probe console sleep: WAIT_FAILED with ERROR_NOT_GUI_PROCESS
+// at once.
+TEST_F(WaitForInputIdleTest, ConsoleChildFailsAtOnce) {
+    child_block_->publish(ipc::InputIdleBlock::kConsole);
+    const auto t0 = std::chrono::steady_clock::now();
+    set_last_error(0xDEAD);
+    EXPECT_EQ(mlm_.wait_for_input_idle(process_, 0xFFFFFFFFu), WAIT_FAILED);
+    EXPECT_EQ(get_last_error(), 0x5BFu);
+    EXPECT_LT(std::chrono::steady_clock::now() - t0,
+              std::chrono::milliseconds(50));
+}
+
+// wait_input_idle_probe exit_none / exit_window during_5000ms: a child that
+// exits during the wait satisfies it, never having gone idle.
+TEST_F(WaitForInputIdleTest, ChildExitingDuringWaitSatisfiesWait) {
+    std::thread exiter([&]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        end_child();
+    });
+    set_last_error(0xDEAD);
+    EXPECT_EQ(mlm_.wait_for_input_idle(process_, 5000), 0u);
+    EXPECT_EQ(get_last_error(), 0xDEADu);
+    exiter.join();
+}
+
+// wait_input_idle_probe after_exit_*: once the child has exited the wait
+// fails and leaves last-error, even after it went idle.
+TEST_F(WaitForInputIdleTest, ExitedChildFailsWithoutLastError) {
+    child_block_->publish(kIdle);
+    ASSERT_TRUE(end_child_and_observe_exit());
+    set_last_error(0xDEAD);
+    EXPECT_EQ(mlm_.wait_for_input_idle(process_, 0), WAIT_FAILED);
+    EXPECT_EQ(get_last_error(), 0xDEADu);
+    EXPECT_EQ(mlm_.wait_for_input_idle(process_, 1000), WAIT_FAILED);
+    EXPECT_EQ(get_last_error(), 0xDEADu);
+}
+
+// console exit_none after_exit_*: exit is checked before the subsystem.
+TEST_F(WaitForInputIdleTest, ExitedConsoleChildFailsWithoutLastError) {
+    child_block_->publish(ipc::InputIdleBlock::kConsole);
+    ASSERT_TRUE(end_child_and_observe_exit());
+    set_last_error(0xDEAD);
+    EXPECT_EQ(mlm_.wait_for_input_idle(process_, 0), WAIT_FAILED);
+    EXPECT_EQ(get_last_error(), 0xDEADu);
+}
+
 TEST_F(WorkerMsgWaitTest, DelayedSetEventWakesBlockingWait) {
     auto mlm = make_mlm();
     mlm.set_sync_manager(&sync_);
@@ -769,7 +1094,7 @@ TEST_F(WorkerMsgWaitTest, PostedThreadMessageWakesMsgWait) {
 
     const u32 result = mlm.msg_wait_for_multiple_objects(
         nullptr, 0, /*wait_all=*/false, /*timeout_ms=*/0, 0xFF);
-    EXPECT_EQ(result, 0u /* WAIT_OBJECT_0 — message ready */);
+    EXPECT_EQ(result, 0u /* WAIT_OBJECT_0 -- message ready */);
 }
 
 // Learn MsgWaitForMultipleObjectsEx without MWMO_INPUTAVAILABLE: Peek/Get
@@ -796,7 +1121,7 @@ TEST_F(WorkerMsgWaitTest, SeenInputIgnoredUnlessInputAvailable) {
     EXPECT_EQ(mlm.msg_wait_for_multiple_objects(
                   nullptr, 0, false, 30, QS::ALLINPUT,
                   /*alertable=*/false, /*input_available=*/true),
-              0u /* WAIT_OBJECT_0 — message still queued */);
+              0u /* WAIT_OBJECT_0 -- message still queued */);
 }
 
 // MWMO_WAITALL must surface WAIT_ABANDONED_0 after acquiring an abandoned
@@ -821,7 +1146,7 @@ TEST_F(WorkerMsgWaitTest, WaitAllReportsAbandonedMutex) {
     const u32 result = mlm.msg_wait_for_multiple_objects(
         handles, 2, /*wait_all=*/true, /*timeout_ms=*/0, QS::ALLINPUT,
         /*alertable=*/false, /*input_available=*/true);
-    EXPECT_EQ(result, 0x80u /* WAIT_ABANDONED_0 — mutex at index 0 */);
+    EXPECT_EQ(result, 0x80u /* WAIT_ABANDONED_0 -- mutex at index 0 */);
 }
 
 TEST_F(WorkerMsgWaitTest, AnotherThreadsMessageDoesNotWakeMsgWait) {
@@ -1005,19 +1330,36 @@ TEST_F(MessageLoopManagerTest, RepeatedFilteredPeekTerminates) {
     EXPECT_EQ(iterations, 0u);
 }
 
-TEST_F(MessageLoopManagerTest, WheelPreservesEventScreenCoordinates) {
+// ncinput_probe{32,64}.expected "pt" cases: hardware mouse input keeps the
+// screen point it was generated at; a posted WM_MOUSEFIRST..WM_MOUSELAST
+// message gets its raw lParam as MSG.pt.
+TEST_F(MessageLoopManagerTest, MousePtIsTheInputPointOrThePostedLParam) {
     auto mlm = make_mlm();
     hwnd_mgr.find(test_hwnd)->rect = {100, 200, 500, 500};
-    for (u32 kind : {0x020au, 0x020eu}) {
+    const auto lp = [](i32 x, i32 y) {
+        return (static_cast<u64>(static_cast<u16>(y)) << 16) | static_cast<u16>(x);
+    };
+    for (u32 kind : {0x0200u, 0x0201u, 0x020au, 0x020eu}) {
         MSG input{};
         input.hwnd = test_hwnd; input.message = kind;
-        input.lParam = (static_cast<u32>(static_cast<u16>(-40)) << 16) | static_cast<u16>(-20);
+        input.lParam = lp(82, 29);
+        input.pt = {-20, -40};
         queue.post_input(input);
         MSG output{};
         ASSERT_TRUE(mlm.get_message(output));
         EXPECT_EQ(output.hwnd, test_hwnd);
         EXPECT_EQ(output.pt.x, -20); EXPECT_EQ(output.pt.y, -40);
         EXPECT_EQ(output.lParam, input.lParam);
+    }
+    for (u32 kind : {0x0200u, 0x0201u, 0x020au, 0x020cu}) {
+        MSG posted{};
+        posted.hwnd = test_hwnd; posted.message = kind;
+        posted.lParam = lp(7, -9);
+        posted.pt = {300, 300};
+        queue.post(posted);
+        MSG output{};
+        ASSERT_TRUE(mlm.get_message(output));
+        EXPECT_EQ(output.pt.x, 7); EXPECT_EQ(output.pt.y, -9);
     }
 }
 

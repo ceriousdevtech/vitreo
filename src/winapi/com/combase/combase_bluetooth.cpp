@@ -5,7 +5,7 @@
 #include "winapi/com/combase/combase.hpp"
 #include "winapi/com/combase/combase_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline combase {
 
 // ---------------------------------------------------------------------------
 // Windows.Devices.Bluetooth.BluetoothAdapter
@@ -193,7 +193,7 @@ void CombaseManager::impl_BluetoothAdapterGetPeripheralRoleSupported(
     GuestAddr out = 0;
     Object* adapter = adapter_arg(m, &out);
     // macOS exposes no peripheral-role control through IOBluetooth, so the
-    // honest answer for a host radio Vitreo can only observe is false.
+    // correct answer for a host radio Vitreo can only observe is false.
     m.set_return(adapter == nullptr
                      ? (out == 0 ? E_POINTER : E_INVALIDARG)
                      : write_bool_property(m, out, false));
@@ -251,7 +251,7 @@ void CombaseManager::impl_BluetoothAdapterGetRadioAsync(Marshaler& m) {
 }
 
 // ---------------------------------------------------------------------------
-// Windows.Devices.Radios.Radio — the host radio behind the adapter.
+// Windows.Devices.Radios.Radio -- the host radio behind the adapter.
 // ---------------------------------------------------------------------------
 
 void CombaseManager::impl_RadioGetState(Marshaler& m) {
@@ -318,7 +318,7 @@ void CombaseManager::impl_RadioAddStateChanged(Marshaler& m) {
     const GuestAddr out = m.arg_ptr(2);
     if (out == 0) { m.set_return(E_POINTER); return; }
     // No host notification source is wired up, so no event will ever fire.
-    // A zero token is the honest "nothing registered" answer.
+    // A zero token is the right "nothing registered" answer.
     m.set_return(m.write_u64(out, 0).is_ok() ? S_OK : E_POINTER);
 }
 
@@ -327,4 +327,4 @@ void CombaseManager::impl_RadioRemoveStateChanged(Marshaler& m) {
     m.set_return(S_OK);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::combase

@@ -484,7 +484,7 @@ DxilToDxbcResult Lowerer::run_hull() {
         if (!declare_stage_signatures()) return false;
         decls_.inst(kDclTemps, {}, {next_reg_ + 1});
         for (usize i = 0; i < indexable_sizes_.size(); ++i) {
-            decls_.inst(kDclIndexableTemp, {}, {static_cast<u32>(i), indexable_sizes_[i], 4});
+            decls_.inst(kDclIndexableTemp, {}, {static_cast<u32>(i), indexable_sizes_[i], 1});
         }
         for (u32 token : prologue_.code()) decls_.raw(token);
         for (u32 token : body_.code()) decls_.raw(token);

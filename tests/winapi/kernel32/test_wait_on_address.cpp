@@ -12,10 +12,10 @@
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/synchronization/sync.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
-#include <winapi/kernel32/thread/thread_suspend.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/sync/sync.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
+#include <winapi/system/ntdll/thread/thread_suspend.hpp>
 
 #include <atomic>
 #include <chrono>

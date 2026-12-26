@@ -9,10 +9,10 @@
 #include "windowing/model/hwnd_manager.hpp"
 #include "windowing/messages/message_queue.hpp"
 #include "windowing/messages/message_types.hpp"
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
-class Marshaler;
 class PaintingManager;
 class MessageLoopManager;
 class MessageSendManager;
@@ -84,4 +84,4 @@ void impl_EnableWindow(Marshaler& m, ShowWindowManager& sm);
 
 [[nodiscard]] DllExports make_show_window_exports(ShowWindowManager& sm);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

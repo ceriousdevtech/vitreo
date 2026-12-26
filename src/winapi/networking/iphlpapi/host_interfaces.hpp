@@ -18,6 +18,7 @@
 
 #include <vitreo/common.hpp>
 #include "interface_identity.hpp"
+#include "winapi/common/guid_text.hpp"
 
 #include <array>
 #include <map>
@@ -155,7 +156,7 @@ struct Snapshot {
 [[nodiscard]] constexpr u32 luid_net_index(u64 luid) noexcept { return static_cast<u32>((luid >> 24) & 0xFFFFFFu); }
 
 /// "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}" of a struct-order GUID.
-[[nodiscard]] std::string format_guid_braced(const std::array<u8, 16>& guid);
+using ::vitreo::winapi::format_guid_braced;
 // interface_guid_for_name(): interface_identity.hpp (shared with ole32's
 // INetworkConnection::GetAdapterId).
 

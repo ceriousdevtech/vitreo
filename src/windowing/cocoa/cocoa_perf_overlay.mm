@@ -12,12 +12,16 @@
 /// VITREO_PERF_OVERLAY=0|compact|full (or 1, full) overrides it for one
 /// launch.
 ///
-/// Sources: frames are graphics::recent_presents (every frame the Metal
+/// The API row names the graphics API whose Present the guest called last
+/// (graphics::recent_present_api): DirectX 8 to 12, DirectDraw, OpenGL or
+/// Vulkan. Sources: frames are graphics::recent_presents (every frame the Metal
 /// swapchain presents); GPU time is graphics::recent_gpu_busy, the union of
 /// the command buffers' GPUStartTime..GPUEndTime, recorded only while the
 /// overlay shows; CPU is getrusage(RUSAGE_SELF) over wall time, as Activity
 /// Monitor counts it (100% = one core); memory is the task's phys_footprint,
 /// Activity Monitor's "Memory"; GPU memory is MTLDevice.currentAllocatedSize.
+/// Heat is NSProcessInfo.thermalState: from "hot" on, macOS lowers the clocks
+/// of the processor and the GPU, and the same scene runs at fewer frames.
 ///
 /// Built without ARC, as the rest of src/windowing/cocoa.
 
@@ -25,20 +29,19 @@
 #import <QuartzCore/QuartzCore.h>
 
 #include "windowing/cocoa/cocoa_perf_overlay.h"
+#include "windowing/cocoa/user_preferences.hpp"
+#include "windowing/windowing_switches.hpp"
 #include "graphics/common/gpu_busy.hpp"
 #include "graphics/common/present_rate.hpp"
 #include "platform/host_hardware.hpp"
 
 #include <mach/mach.h>
 #include <sys/resource.h>
-#include <sys/stat.h>
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
-#include <map>
 #include <sstream>
 #include <string>
 
@@ -69,27 +72,6 @@ Mode g_mode = Mode::off;
 bool g_swallow_key_up = false;
 NSTimer* g_timer = nil;
 
-// --- ~/.vitreo/preferences: one key=value per line --------------------------
-
-std::string preferences_path() {
-    const char* home = std::getenv("HOME");
-    return home != nullptr ? std::string(home) + "/.vitreo/preferences" : std::string();
-}
-
-std::map<std::string, std::string> read_preferences() {
-    std::map<std::string, std::string> values;
-    const std::string path = preferences_path();
-    if (path.empty()) return values;
-    std::ifstream in(path);
-    std::string line;
-    while (std::getline(in, line)) {
-        const auto eq = line.find('=');
-        if (eq == std::string::npos || line.empty() || line[0] == '#') continue;
-        values[line.substr(0, eq)] = line.substr(eq + 1);
-    }
-    return values;
-}
-
 const char* mode_name(Mode mode) {
     switch (mode) {
         case Mode::compact: return "compact";
@@ -106,28 +88,14 @@ Mode parse_mode(const std::string& text) {
 }
 
 void remember_mode(Mode mode) {
-    const std::string path = preferences_path();
-    if (path.empty()) return;
-    auto values = read_preferences();
-    values["perf_overlay"] = mode_name(mode);
-    const std::string dir = path.substr(0, path.rfind('/'));
-    ::mkdir(dir.c_str(), 0755);
-    const std::string temp = path + ".tmp";
-    {
-        std::ofstream out(temp, std::ios::trunc);
-        for (const auto& [key, value] : values) out << key << '=' << value << '\n';
-        if (!out) return;
-    }
-    std::rename(temp.c_str(), path.c_str());
+    vitreo::windowing::set_preference("perf_overlay", mode_name(mode));
 }
 
 Mode initial_mode() {
-    if (const char* env = std::getenv("VITREO_PERF_OVERLAY"); env != nullptr && *env) {
+    if (const char* env = vitreo::switches::windowing::perf_overlay.read_now(); env != nullptr && *env) {
         return parse_mode(env);
     }
-    const auto values = read_preferences();
-    const auto it = values.find("perf_overlay");
-    return it != values.end() ? parse_mode(it->second) : Mode::off;
+    return parse_mode(vitreo::windowing::preference("perf_overlay"));
 }
 
 // --- The numbers ---------------------------------------------------------------
@@ -136,12 +104,14 @@ struct Sample {
     vitreo::graphics::RecentPresents frames;
     float intervals[kMaxIntervals] = {};
     size_t interval_count = 0;
+    const char* api = nullptr;      // the graphics API of the latest frame
     double gpu_ms_per_frame = 0.0;  // 0: no GPU work seen
     double gpu_percent = 0.0;
     double cpu_percent = 0.0;
     unsigned cpu_cores = 0;
     unsigned long long memory_bytes = 0;
     unsigned long long gpu_memory_bytes = 0;
+    NSProcessInfoThermalState heat = NSProcessInfoThermalStateNominal;
 };
 
 Sample g_sample;
@@ -171,6 +141,8 @@ void take_sample() {
     s.interval_count = recent_frame_intervals_ms(now_ns, kGraphWindowNs, s.intervals,
                                                  kMaxIntervals);
 
+    s.api = present_api_name(recent_present_api());
+
     const RecentGpuBusy gpu = recent_gpu_busy(gpu_busy_clock_s());
     s.gpu_percent = gpu.window_ms > 0 ? 100.0 * gpu.busy_ms / gpu.window_ms : 0.0;
     s.gpu_ms_per_frame =
@@ -192,6 +164,7 @@ void take_sample() {
         s.memory_bytes = process_footprint();
     }
     s.cpu_cores = static_cast<unsigned>([[NSProcessInfo processInfo] activeProcessorCount]);
+    s.heat = [[NSProcessInfo processInfo] thermalState];
 }
 
 // --- Drawing helpers -------------------------------------------------------------
@@ -223,6 +196,20 @@ NSColor* load_color(double percent) {
     if (percent < 70.0) return good_color();
     if (percent < 90.0) return fair_color();
     return poor_color();
+}
+
+NSString* heat_name(NSProcessInfoThermalState heat) {
+    switch (heat) {
+        case NSProcessInfoThermalStateNominal: return @"normal";
+        case NSProcessInfoThermalStateFair: return @"warm";
+        case NSProcessInfoThermalStateSerious: return @"hot, Mac slows down";
+        case NSProcessInfoThermalStateCritical: return @"too hot, Mac slows down";
+    }
+    return @"--";
+}
+
+double heat_percent(NSProcessInfoThermalState heat) {
+    return 25.0 + 25.0 * static_cast<double>(std::clamp<NSInteger>(heat, 0, 3));
 }
 
 NSFont* mono(CGFloat size, NSFontWeight weight) {
@@ -429,8 +416,8 @@ NSString* host_line(int which) {
 
 - (NSSize)sizeForMode {
     if (g_mode == Mode::compact) return NSMakeSize([self compactWidth], 28.0);
-    // header + graph + 4 rows + divider + 2 footer lines
-    const CGFloat height = kPad + 30.0 + 6.0 + kGraphHeight + 10.0 + 4 * kRowHeight +
+    // header + graph + 6 rows + divider + 2 footer lines
+    const CGFloat height = kPad + 30.0 + 6.0 + kGraphHeight + 10.0 + 6 * kRowHeight +
                            9.0 + 2 * 14.0 + kPad - 2.0;
     return NSMakeSize(kFullWidth, height);
 }
@@ -452,6 +439,7 @@ NSString* host_line(int which) {
     const Sample& s = g_sample;
     char text[64];
     NSMutableArray* fields = [NSMutableArray array];
+    if (s.api != nullptr) [fields addObject:ns(s.api)];
     std::snprintf(text, sizeof text, "%.1f ms", s.frames.average_ms);
     [fields addObject:ns(text)];
     if (s.gpu_ms_per_frame > 0.0) {
@@ -461,6 +449,7 @@ NSString* host_line(int which) {
     std::snprintf(text, sizeof text, "CPU %.0f%%", s.cpu_percent);
     [fields addObject:ns(text)];
     if (s.memory_bytes > 0) [fields addObject:ns(format_bytes(s.memory_bytes).c_str())];
+    if (s.heat >= NSProcessInfoThermalStateSerious) [fields addObject:@"Mac hot"];
     return fields;
 }
 
@@ -595,6 +584,7 @@ NSString* host_line(int which) {
     y = NSMaxY(graph) + 10.0;
 
     // Rows.
+    y = [self drawRow:@"API" value:s.api != nullptr ? ns(s.api) : @"--" y:y meter:-1.0];
     if (s.gpu_ms_per_frame > 0.0) {
         std::snprintf(text, sizeof text, "%.1f ms  %.0f%%", s.gpu_ms_per_frame,
                       s.gpu_percent);
@@ -614,6 +604,8 @@ NSString* host_line(int which) {
     } else {
         y = [self drawRow:@"Frame" value:@"--" y:y meter:-1.0];
     }
+    y = [self drawRow:@"Heat" value:heat_name(s.heat) y:y
+                meter:s.heat < NSProcessInfoThermalStateSerious ? heat_percent(s.heat) : -1.0];
 
     // The host machine.
     y += 3.0;

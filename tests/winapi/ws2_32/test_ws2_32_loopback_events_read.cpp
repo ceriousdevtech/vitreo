@@ -264,17 +264,17 @@ TEST_F(Ws2LoopbackTest, WsaRecvReenablesFdReadAndGracefulCloseRecordsFdCloseOnce
 // Learn (WSASendMsg / WSARecvMsg): both are provider extensions with no
 // ws2_32 export, reachable only through
 // WSAIoctl(SIO_GET_EXTENSION_FUNCTION_POINTER). A UDP sender that uses
-// WSASendMsg — Valve's SteamNetworkingSockets does — gets no function pointer
+// WSASendMsg -- Valve's SteamNetworkingSockets does -- gets no function pointer
 // if the ioctl does not know the GUID, and then never transmits at all: its
 // sockets bind and stay silent, which surfaces far away as an unreachable
 // relay network rather than as a socket error.
 // Learn (WSASendMsg): the send-side twin of WSARecvMsg. It is the only UDP
 // send path some senders use, so returning WSAEOPNOTSUPP makes them transmit
-// nothing while every other socket call still succeeds — the datagrams simply
+// nothing while every other socket call still succeeds -- the datagrams simply
 // never leave, which looks like an unreachable network rather than an error.
 // SteamNetworkingSockets' service thread (GameNetworkingSockets,
 // steamnetworkingsockets_socketthread.cpp) associates *every* UDP socket with a
-// single **auto-reset** event — CreateEvent(nullptr, false, false, nullptr) —
+// single **auto-reset** event -- CreateEvent(nullptr, false, false, nullptr) --
 // via WSAEventSelect(FD_READ), waits with WaitForSingleObject (which consumes
 // the signal), and then calls WSAEnumNetworkEvents(sock, NULL, &events) with a
 // NULL handle.
@@ -313,7 +313,7 @@ TEST_F(Ws2LoopbackTest, EnumNetworkEventsWithNullHandleReArmsTheSharedEvent) {
     // CreateEvent(nullptr, /*manual reset*/ false, /*initial*/ false, nullptr).
     // WSACreateEvent would give a *manual-reset* event (Learn), which stays
     // signalled once set and therefore cannot show whether the provider
-    // re-signals — the distinction this test exists to make.
+    // re-signals -- the distinction this test exists to make.
     const u64 event = static_cast<u64>(
         sync_->create_event(/*manual_reset=*/false, /*initial_state=*/false,
                             ""));
@@ -333,7 +333,7 @@ TEST_F(Ws2LoopbackTest, EnumNetworkEventsWithNullHandleReArmsTheSharedEvent) {
     // enumerate reports: a socket that still has data will report FD_READ from
     // a fresh readiness poll regardless. Valve's service thread blocks on the
     // auto-reset event with kernel32 WaitForSingleObject, so wait through the
-    // SyncManager directly — going through WSAWaitForMultipleEvents would take
+    // SyncManager directly -- going through WSAWaitForMultipleEvents would take
     // a different path that lifts the latch on its own and hide the defect.
     const auto event_wakes_within = [&](u32 timeout_ms) {
         return sync_->wait_for_single_object(

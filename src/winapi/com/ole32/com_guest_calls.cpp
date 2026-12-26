@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 /// @file com_guest_calls.cpp
-/// @brief Host-side helpers that call back into guest code: QueryInterface/AddRef on
-/// a guest object, oleaut32 and arbitrary guest exports, and plain guest
+/// @brief Host-side helpers that call back into guest code: QueryInterface/AddRef/
+/// Release on a guest object, oleaut32 and arbitrary guest exports, and plain guest
 /// functions.
 
 #include "com_core.hpp"
@@ -10,7 +10,7 @@
 
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 u32 ComCoreManager::guest_query_interface(Marshaler& m, GuestAddr punk,
                                           GuestAddr iid, GuestAddr out) {
@@ -57,4 +57,47 @@ u64 ComCoreManager::call_guest_function(Marshaler& m, GuestAddr fn,
     return m_guest_call(fn, values.data(), values.size(), m.cpu_is_64bit());
 }
 
-} // namespace vitreo::winapi
+u32 ComCoreManager::guest_iunknown_addref(Marshaler& m, GuestAddr punk) {
+    if (punk == 0 || !m_guest_call) return 0;
+    auto vtable_r = m.read_ptr(punk);
+    if (!vtable_r.is_ok() || vtable_r.value() == 0) return 0;
+    const GuestAddr vtable = static_cast<GuestAddr>(vtable_r.value());
+    // IUnknown::AddRef is slot 1 (offset 4 on 32-bit).
+    auto method_r = m.read_ptr(vtable + (m.cpu_is_64bit() ? 8u : 4u));
+    if (!method_r.is_ok() || method_r.value() == 0) return 0;
+    const u64 args[1] = {static_cast<u64>(punk)};
+    return static_cast<u32>(m_guest_call(
+        static_cast<GuestAddr>(method_r.value()), args, 1, m.cpu_is_64bit()));
+}
+
+void ComCoreManager::guest_iunknown_release(Marshaler& m, GuestAddr punk) {
+    if (punk == 0 || !m_guest_call) return;
+    auto vtable_r = m.read_ptr(punk);
+    if (!vtable_r.is_ok() || vtable_r.value() == 0) return;
+    const GuestAddr vtable = static_cast<GuestAddr>(vtable_r.value());
+    // IUnknown::Release is slot 2 (offset 8 on 32-bit).
+    auto method_r = m.read_ptr(vtable + (m.cpu_is_64bit() ? 16u : 8u));
+    if (!method_r.is_ok() || method_r.value() == 0) return;
+    const u64 args[1] = {static_cast<u64>(punk)};
+    (void)m_guest_call(static_cast<GuestAddr>(method_r.value()), args, 1,
+                       m.cpu_is_64bit());
+}
+
+u32 ComCoreManager::guest_iunknown_qi(Marshaler& m, GuestAddr punk,
+                                      GuestAddr iid_ptr, GuestAddr out_ptr) {
+    if (punk == 0 || iid_ptr == 0 || out_ptr == 0 || !m_guest_call) {
+        return com::E_INVALIDARG;
+    }
+    auto vtable_r = m.read_ptr(punk);
+    if (!vtable_r.is_ok() || vtable_r.value() == 0) return com::E_INVALIDARG;
+    const GuestAddr vtable = static_cast<GuestAddr>(vtable_r.value());
+    // IUnknown::QueryInterface is slot 0.
+    auto method_r = m.read_ptr(vtable);
+    if (!method_r.is_ok() || method_r.value() == 0) return com::E_INVALIDARG;
+    const u64 args[3] = {static_cast<u64>(punk), static_cast<u64>(iid_ptr),
+                         static_cast<u64>(out_ptr)};
+    return static_cast<u32>(m_guest_call(
+        static_cast<GuestAddr>(method_r.value()), args, 3, m.cpu_is_64bit()));
+}
+
+} // namespace vitreo::winapi::ole32

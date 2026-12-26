@@ -9,7 +9,7 @@
 /// records hostcalls.
 ///
 /// Resolving that by calling the owner's symbol directly inverts the
-/// dependency — and because everything historically linked into one binary,
+/// dependency -- and because everything historically linked into one binary,
 /// the inversion was invisible to CMake. These hooks make the direction
 /// explicit: low layers *request* a dump, the owning layer *installs* how one
 /// is produced, and neither has to link the other.
@@ -53,7 +53,7 @@ bool trace_milestone_reached() noexcept;
 
 /// Depth of module-initialization code (DllMain, TLS callbacks) on the current
 /// guest thread's stack, maintained by the module loader so a trace can be
-/// restricted to — or excluded from — module init.
+/// restricted to -- or excluded from -- module init.
 ///
 /// Per-thread, because the guest stack this describes is per-thread.
 void enter_module_init() noexcept;
@@ -100,7 +100,7 @@ void phase_mark(LoadPhase phase) noexcept;
 /// Present300 / Present1000 / Present5000 on those counts.
 void phase_note_present() noexcept;
 
-/// Accumulate Present host time. Always on — the load-phase heartbeat
+/// Accumulate Present host time. Always on -- the load-phase heartbeat
 /// prints it so the official interval can be attributed without
 /// `VITREO_PERF_WINDOW`.
 void phase_add_present_wall(u64 ns) noexcept;
@@ -432,7 +432,7 @@ void perf_note_block_miss(u64 rip, bool empty_decode) noexcept;
 void perf_note_chain_lookup_miss(u64 rip) noexcept;
 
 /// Count a chain lookup miss whose RIP sits inside a cached block body
-/// (not at that block's start). Probe only — do not execute the covering block.
+/// (not at that block's start). Probe only -- do not execute the covering block.
 void perf_note_chain_miss_mid_block() noexcept;
 
 /// Count a chain lookup miss whose RIP is in the API thunk region.
@@ -463,7 +463,7 @@ void perf_note_rep_emit_inline() noexcept;
 void perf_note_rep_emit_helper() noexcept;
 
 /// Compile time: how one x86 CF capture (emit_lazy_cf_to_call_tmp) was
-/// lowered. `nzcv` is the cheapest — a live host NZCV read straight off the
+/// lowered. `nzcv` is the cheapest -- a live host NZCV read straight off the
 /// predecessor. `known` is the named-CarrySource formula. `dispatch` is the
 /// eight-way runtime FlagOp fallback, and a class of block that keeps landing
 /// there is a missing CarrySource publisher, not a missing lowering.

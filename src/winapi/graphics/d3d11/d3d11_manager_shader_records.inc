@@ -21,26 +21,27 @@
     /// reference, and nothing hands its address to the application).
     struct ShaderLinkage {
         /// The program's IFCE chunk; null for a program without interfaces.
-        std::shared_ptr<const graphics::DxbcClassLinkage> classes;
+        std::shared_ptr<const ::vitreo::graphics::DxbcClassLinkage> classes;
         std::vector<u8> bytecode;
-        /// Specialisations by binding (per slot: table, this[4]).
+        /// Specialisations by binding (per slot: table, this[4]), built by
+        /// *SetShader on any context's thread: under their record lock.
+        d3d11::RecordLock specialisations_lock;
         std::map<std::vector<u32>, GuestAddr> specialisations;
     };
 
-    struct VertexShader {
+    struct VertexShader : d3d11::RecordHeader {
         /// R4 ia-memo: process-unique, so a memo keyed by it never meets a
         /// later shader at a recycled address.
         u64 serial{d3d11::draw_memo::next_serial()};
         GuestAddr interface_address{0};
         GuestAddr device_owner{0};
-        u32 ref_count{1};
-        /// The references the application holds (see retain_object).
-        u32 public_refs{1};
         std::vector<u8> bytecode;
         std::string msl_source;
         /// std::hash of msl_source (set once, at creation), worked out at the
         /// first draw; 0 = not yet. Every draw keys its pipeline on it.
-        u64 msl_source_hash{0};
+        /// Relaxed atomic: draws of several contexts may work it out at once;
+        /// every writer stores the same value.
+        d3d11::CopyableAtomic<u64> msl_source_hash{0};
         /// DXBC ISGN: SemanticName+Index → register, which becomes the MSL
         /// [[attribute(n)]] / SPIR-V Location. CreateInputLayout must bind
         /// by this mapping, not by element-array order.
@@ -57,7 +58,7 @@
         ShaderLinkage linkage;
         /// Where the capture records hold SV_Position and the clip distances
         /// (PIPELINE_STATISTICS CPrimitives); set with capture_registers.
-        graphics::StatsClipLayout stats_clip{};
+        ::vitreo::graphics::StatsClipLayout stats_clip{};
         /// Pass C drawing this shader's captured lines (key 2; 4 with
         /// adjacency) or wireframe triangles (3) as the rectangles D3D
         /// rasterizes (graphics::generate_line_quad_vertex_msl), built on
@@ -66,16 +67,15 @@
         PrivateDataStore private_data;
     };
 
-    struct PixelShader {
+    struct PixelShader : d3d11::RecordHeader {
         GuestAddr interface_address{0};
         GuestAddr device_owner{0};
-        u32 ref_count{1};
-        /// The references the application holds (see retain_object).
-        u32 public_refs{1};
         std::vector<u8> bytecode;
         std::string msl_source;
-        /// As VertexShader::msl_source_hash.
-        u64 msl_source_hash{0};
+        /// As VertexShader::msl_source_hash. Relaxed atomic: draws of several
+        /// contexts may work it out at once; every writer stores the same
+        /// value.
+        d3d11::CopyableAtomic<u64> msl_source_hash{0};
         std::string dual_source_msl;
         bool dual_source_compile_attempted{false};
         /// Variants, keyed by {border-twin mask | 0x10000 for dual-source |
@@ -104,12 +104,9 @@
         PrivateDataStore private_data;
     };
 
-    struct ComputeShader {
+    struct ComputeShader : d3d11::RecordHeader {
         GuestAddr interface_address{0};
         GuestAddr device_owner{0};
-        u32 ref_count{1};
-        /// The references the application holds (see retain_object).
-        u32 public_refs{1};
         std::vector<u8> bytecode;
         std::string msl_source;
         u32 workgroup_size_x{1};
@@ -123,7 +120,7 @@
         /// compile). Built once per variant, as draws are: building one per
         /// Dispatch was a Metal library and pipeline state on every call.
         std::map<std::pair<u64, u64>,
-                 std::shared_ptr<graphics::BackendComputePipeline>>
+                 std::shared_ptr<::vitreo::graphics::BackendComputePipeline>>
             pipelines;
         d3d11::ShaderBindingLayout binding_layout{};
         ShaderLinkage linkage;
@@ -148,12 +145,9 @@
 
     /// ID3D11HullShader: lowered to a per-patch compute kernel, compiled per
     /// vertex-shader record layout like a geometry program's.
-    struct HullShader {
+    struct HullShader : d3d11::RecordHeader {
         GuestAddr interface_address{0};
         GuestAddr device_owner{0};
-        u32 ref_count{1};
-        /// The references the application holds (see retain_object).
-        u32 public_refs{1};
         std::vector<u8> bytecode;
         u32 domain{0};
         u32 partitioning{0};
@@ -165,40 +159,37 @@
         u32 pc_record_vec4s{0};
         d3d11::ShaderBindingLayout binding_layout{};
         std::map<std::vector<u32>,
-                 std::shared_ptr<graphics::BackendComputePipeline>>
+                 std::shared_ptr<::vitreo::graphics::BackendComputePipeline>>
             kernels;
         /// The same kernel writing raw float32 factors for the software
         /// tessellator, per vertex-shader record layout.
         std::map<std::vector<u32>,
-                 std::shared_ptr<graphics::BackendComputePipeline>>
+                 std::shared_ptr<::vitreo::graphics::BackendComputePipeline>>
             software_kernels;
         ShaderLinkage linkage;
         PrivateDataStore private_data;
     };
-    /// ID3D11DomainShader. Two ways to run it (.docs/design-tessellation-
-    /// emulation.md): as the post-tessellation vertex function of Metal's
-    /// tessellator (`vertex_key` is the hidden VertexShader entry, set when
-    /// the domain is tri or quad), and as a compute kernel over the software
-    /// tessellator's points, writing records of `record_registers` that the
-    /// pass-through rasterizes and stream output / a geometry shader read.
-    struct DomainShader {
+    /// ID3D11DomainShader. Two ways to run it: as the post-tessellation
+    /// vertex function of Metal's tessellator (`vertex_key` is the hidden
+    /// VertexShader entry, set when the domain is tri or quad), and as a
+    /// compute kernel over the software tessellator's points, writing records
+    /// of `record_registers` that the pass-through rasterizes and stream
+    /// output / a geometry shader read.
+    struct DomainShader : d3d11::RecordHeader {
         GuestAddr interface_address{0};
         GuestAddr device_owner{0};
-        u32 ref_count{1};
-        /// The references the application holds (see retain_object).
-        u32 public_refs{1};
         u32 domain{0};
         u32 input_control_points{0};
         GuestAddr vertex_key{0};
         std::string compute_msl;
         d3d11::ShaderBindingLayout compute_layout{};
         std::vector<u32> record_registers;
-        std::shared_ptr<graphics::BackendComputePipeline> compute_kernel;
+        std::shared_ptr<::vitreo::graphics::BackendComputePipeline> compute_kernel;
         bool compute_kernel_built{false};
         /// The bytecode, and the compute kernel's variants reducing through
         /// MINIMUM_ / MAXIMUM_ samplers, per s# mask (built on first use).
         std::vector<u8> bytecode;
-        std::map<u32, std::shared_ptr<graphics::BackendComputePipeline>>
+        std::map<u32, std::shared_ptr<::vitreo::graphics::BackendComputePipeline>>
             minmax_kernels;
         /// Empty without an SV_Position (such a domain shader only streams).
         std::string passthrough_msl;
@@ -209,7 +200,7 @@
         /// pass-through per output primitive size (the hull shader decides
         /// it), built on first use from `passthrough_outputs`.
         bool cull_distances{false};
-        std::vector<graphics::GsPassthroughOutput> passthrough_outputs;
+        std::vector<::vitreo::graphics::GsPassthroughOutput> passthrough_outputs;
         std::map<u32, std::string> culling_passthrough_msl;
         /// The pass-through for a hull shader's POINT output (it writes
         /// Metal's [[point_size]]), built on first use; empty until then.
@@ -217,23 +208,18 @@
         ShaderLinkage linkage;
         /// Where its records hold SV_Position and the clip distances
         /// (PIPELINE_STATISTICS CPrimitives).
-        graphics::StatsClipLayout stats_clip{};
+        ::vitreo::graphics::StatsClipLayout stats_clip{};
         PrivateDataStore private_data;
     };
 
     /// ID3D11GeometryShader. Two kinds share the interface:
     ///  - CreateGeometryShaderWithStreamOutput over VERTEX bytecode: a
     ///    pass-through stage whose whole job is stream output (`program` false);
-    ///  - CreateGeometryShader: a geometry PROGRAM, run by the compute
-    ///    emulation in .docs/design-geometry-shader-emulation.md;
     ///  - CreateGeometryShaderWithStreamOutput over GEOMETRY bytecode: a
     ///    program that also streams its expansion (both field sets).
-    struct GeometryShader {
+    struct GeometryShader : d3d11::RecordHeader {
         GuestAddr interface_address{0};
         GuestAddr device_owner{0};
-        u32 ref_count{1};
-        /// The references the application holds (see retain_object).
-        u32 public_refs{1};
         bool program{false};
         std::vector<u8> bytecode;
         /// Vertices per input primitive: 1, 2, 3, or 4 / 6 with adjacency.
@@ -254,7 +240,7 @@
         /// the pass C that draws its lines -- or its triangles in
         /// WIREFRAME fill -- as the rectangles D3D rasterizes
         /// (graphics::generate_line_quad_vertex_msl), built on first use.
-        std::vector<graphics::GsPassthroughOutput> passthrough_outputs;
+        std::vector<::vitreo::graphics::GsPassthroughOutput> passthrough_outputs;
         std::string line_quad_msl;
         /// OSGN declares SV_ViewportArrayIndex: pass C carries the whole
         /// viewport/scissor array.
@@ -263,12 +249,10 @@
         /// The expansion kernel depends on the vertex shader's record layout,
         /// so it is built per layout. A null entry records a failed build.
         std::map<std::vector<u32>,
-                 std::shared_ptr<graphics::BackendComputePipeline>>
+                 std::shared_ptr<::vitreo::graphics::BackendComputePipeline>>
             kernels;
-        // ---- WS5 begin ----
         /// Whether, and in what shape, this program can be drawn as a Metal
-        /// mesh (in-pass capture + mesh draw), decided at creation
-        /// (host-offload plan WS5).
+        /// mesh (in-pass capture + mesh draw), decided at creation.
         gs_mesh::GsMeshStatic mesh{};
         /// The object+mesh library per kernel_variant_key (vertex-shader
         /// record layout, min/max samplers), as `kernels`; "" records a
@@ -278,7 +262,6 @@
         /// only inputs this program writes, bit 2 it reads SV_PrimitiveID,
         /// bit 3 SV_RenderTargetArrayIndex / SV_ViewportArrayIndex.
         std::unordered_map<u64, u8> mesh_ps_link;
-        // ---- WS5 end ----
         std::vector<StreamOutDeclEntry> stream_out;
         std::array<u32, 4> stream_out_strides{};
         /// Slots each stream's declaration writes (bit n = slot n; a slot
@@ -298,7 +281,7 @@
         /// clip distances (PIPELINE_STATISTICS CPrimitives), worked out on
         /// first use.
         bool stats_clip_ready{false};
-        std::array<graphics::StatsClipLayout, 4> stats_clip{};
+        std::array<::vitreo::graphics::StatsClipLayout, 4> stats_clip{};
         PrivateDataStore private_data;
     };
 
@@ -312,24 +295,21 @@
         u32 instance_data_step_rate{0};
     };
 
-    struct InputLayout {
+    struct InputLayout : d3d11::RecordHeader {
         GuestAddr interface_address{0};
         GuestAddr device_owner{0};
-        u32 ref_count{1};
-        /// The references the application holds (see retain_object).
-        u32 public_refs{1};
         std::vector<InputLayoutElement> elements;
         /// Which backend input stream serves each of the 32 IA slots, or
         /// kNoBackendStream. A slot whose stream has a Metal buffer index
         /// keeps that stream; a higher slot takes a bindable stream no lower
-        /// slot of THIS layout uses. Fixed at creation, so every draw with
+        /// slot of this layout uses. Fixed at creation, so every draw with
         /// the layout maps identically (the pipeline cache keys on the
         /// stream indices).
         static constexpr u8 kNoBackendStream = 0xFF;
         std::array<u8, d3d11::VERTEX_BUFFER_SLOTS> backend_stream{};
         /// The inverse: the IA slot each backend stream reads, or
         /// kNoBackendStream for a stream the layout leaves unused.
-        std::array<u8, graphics::BACKEND_MAX_VERTEX_BUFFERS> stream_slot{};
+        std::array<u8, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS> stream_slot{};
         /// The layout reads more slots than Metal has vertex buffer
         /// indices: every draw fetches through the vertex-pull table
         /// (graphics::DxbcTranslationOptions::vertex_pulling), stream s =
@@ -344,12 +324,12 @@
             u64 vs_serial{0};
             bool unservable{false};
             u32 unservable_slot{0};
-            std::vector<graphics::BackendVertexAttribute> attributes;
-            std::array<bool, graphics::BACKEND_MAX_VERTEX_BUFFERS>
+            std::vector<::vitreo::graphics::BackendVertexAttribute> attributes;
+            std::array<bool, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS>
                 per_instance{};
-            std::array<unsigned, graphics::BACKEND_MAX_VERTEX_BUFFERS>
+            std::array<unsigned, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS>
                 step_rates{};
-            std::array<unsigned, graphics::BACKEND_MAX_VERTEX_BUFFERS>
+            std::array<unsigned, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS>
                 inferred{};
         };
         IaMemo ia_memo;

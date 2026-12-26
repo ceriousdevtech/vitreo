@@ -7,13 +7,13 @@
 #include <array>
 #include <limits>
 
-namespace vitreo::winapi::d3d11 {
+namespace vitreo::winapi::inline d3d11 {
 
 enum class VertexComponentKind : u8 { Float, UInt, SInt, UNorm, SNorm };
 
 struct VertexFormatInfo {
     u32 dxgi_format;
-    graphics::BackendVertexFormat backend_format;
+    ::vitreo::graphics::BackendVertexFormat backend_format;
     u8 byte_size;
     VertexComponentKind component_kind;
 };
@@ -22,57 +22,57 @@ struct VertexFormatInfo {
 // Unsupported formats stay unsupported: treating one as Float4 would change
 // both its byte width and conversion contract.
 inline constexpr std::array kVertexFormats{
-    VertexFormatInfo{2, graphics::BackendVertexFormat::Float4, 16, VertexComponentKind::Float},
-    VertexFormatInfo{3, graphics::BackendVertexFormat::UInt4, 16, VertexComponentKind::UInt},
-    VertexFormatInfo{4, graphics::BackendVertexFormat::SInt4, 16, VertexComponentKind::SInt},
-    VertexFormatInfo{6, graphics::BackendVertexFormat::Float3, 12, VertexComponentKind::Float},
-    VertexFormatInfo{7, graphics::BackendVertexFormat::UInt3, 12, VertexComponentKind::UInt},
-    VertexFormatInfo{8, graphics::BackendVertexFormat::SInt3, 12, VertexComponentKind::SInt},
-    VertexFormatInfo{10, graphics::BackendVertexFormat::Half4, 8, VertexComponentKind::Float},
-    VertexFormatInfo{11, graphics::BackendVertexFormat::UShort4Normalized, 8, VertexComponentKind::UNorm},
-    VertexFormatInfo{12, graphics::BackendVertexFormat::UShort4, 8, VertexComponentKind::UInt},
-    VertexFormatInfo{13, graphics::BackendVertexFormat::Short4Normalized, 8, VertexComponentKind::SNorm},
-    VertexFormatInfo{14, graphics::BackendVertexFormat::Short4, 8, VertexComponentKind::SInt},
-    VertexFormatInfo{16, graphics::BackendVertexFormat::Float2, 8, VertexComponentKind::Float},
-    VertexFormatInfo{17, graphics::BackendVertexFormat::UInt2, 8, VertexComponentKind::UInt},
-    VertexFormatInfo{18, graphics::BackendVertexFormat::SInt2, 8, VertexComponentKind::SInt},
-    VertexFormatInfo{24, graphics::BackendVertexFormat::UInt1010102Normalized, 4, VertexComponentKind::UNorm},
+    VertexFormatInfo{2, ::vitreo::graphics::BackendVertexFormat::Float4, 16, VertexComponentKind::Float},
+    VertexFormatInfo{3, ::vitreo::graphics::BackendVertexFormat::UInt4, 16, VertexComponentKind::UInt},
+    VertexFormatInfo{4, ::vitreo::graphics::BackendVertexFormat::SInt4, 16, VertexComponentKind::SInt},
+    VertexFormatInfo{6, ::vitreo::graphics::BackendVertexFormat::Float3, 12, VertexComponentKind::Float},
+    VertexFormatInfo{7, ::vitreo::graphics::BackendVertexFormat::UInt3, 12, VertexComponentKind::UInt},
+    VertexFormatInfo{8, ::vitreo::graphics::BackendVertexFormat::SInt3, 12, VertexComponentKind::SInt},
+    VertexFormatInfo{10, ::vitreo::graphics::BackendVertexFormat::Half4, 8, VertexComponentKind::Float},
+    VertexFormatInfo{11, ::vitreo::graphics::BackendVertexFormat::UShort4Normalized, 8, VertexComponentKind::UNorm},
+    VertexFormatInfo{12, ::vitreo::graphics::BackendVertexFormat::UShort4, 8, VertexComponentKind::UInt},
+    VertexFormatInfo{13, ::vitreo::graphics::BackendVertexFormat::Short4Normalized, 8, VertexComponentKind::SNorm},
+    VertexFormatInfo{14, ::vitreo::graphics::BackendVertexFormat::Short4, 8, VertexComponentKind::SInt},
+    VertexFormatInfo{16, ::vitreo::graphics::BackendVertexFormat::Float2, 8, VertexComponentKind::Float},
+    VertexFormatInfo{17, ::vitreo::graphics::BackendVertexFormat::UInt2, 8, VertexComponentKind::UInt},
+    VertexFormatInfo{18, ::vitreo::graphics::BackendVertexFormat::SInt2, 8, VertexComponentKind::SInt},
+    VertexFormatInfo{24, ::vitreo::graphics::BackendVertexFormat::UInt1010102Normalized, 4, VertexComponentKind::UNorm},
     // R10G10B10A2_UINT is an IA-required format at every D3D11 feature level
     // (Learn, "Format support for Direct3D feature level 11.0 hardware").
     // Fetched normalized and restored to integers by the vertex shader.
-    VertexFormatInfo{25, graphics::BackendVertexFormat::UInt1010102, 4, VertexComponentKind::UInt},
-    VertexFormatInfo{26, graphics::BackendVertexFormat::FloatRG11B10, 4, VertexComponentKind::Float},
-    VertexFormatInfo{28, graphics::BackendVertexFormat::UByte4Normalized, 4, VertexComponentKind::UNorm},
-    VertexFormatInfo{30, graphics::BackendVertexFormat::UByte4, 4, VertexComponentKind::UInt},
-    VertexFormatInfo{31, graphics::BackendVertexFormat::SByte4Normalized, 4, VertexComponentKind::SNorm},
-    VertexFormatInfo{32, graphics::BackendVertexFormat::SByte4, 4, VertexComponentKind::SInt},
-    VertexFormatInfo{34, graphics::BackendVertexFormat::Half2, 4, VertexComponentKind::Float},
-    VertexFormatInfo{35, graphics::BackendVertexFormat::UShort2Normalized, 4, VertexComponentKind::UNorm},
-    VertexFormatInfo{36, graphics::BackendVertexFormat::UShort2, 4, VertexComponentKind::UInt},
-    VertexFormatInfo{37, graphics::BackendVertexFormat::Short2Normalized, 4, VertexComponentKind::SNorm},
-    VertexFormatInfo{38, graphics::BackendVertexFormat::Short2, 4, VertexComponentKind::SInt},
-    VertexFormatInfo{41, graphics::BackendVertexFormat::Float1, 4, VertexComponentKind::Float},
-    VertexFormatInfo{42, graphics::BackendVertexFormat::UInt1, 4, VertexComponentKind::UInt},
-    VertexFormatInfo{43, graphics::BackendVertexFormat::SInt1, 4, VertexComponentKind::SInt},
-    VertexFormatInfo{49, graphics::BackendVertexFormat::UByte2Normalized, 2, VertexComponentKind::UNorm},
-    VertexFormatInfo{50, graphics::BackendVertexFormat::UByte2, 2, VertexComponentKind::UInt},
-    VertexFormatInfo{51, graphics::BackendVertexFormat::SByte2Normalized, 2, VertexComponentKind::SNorm},
-    VertexFormatInfo{52, graphics::BackendVertexFormat::SByte2, 2, VertexComponentKind::SInt},
-    VertexFormatInfo{54, graphics::BackendVertexFormat::Half1, 2, VertexComponentKind::Float},
+    VertexFormatInfo{25, ::vitreo::graphics::BackendVertexFormat::UInt1010102, 4, VertexComponentKind::UInt},
+    VertexFormatInfo{26, ::vitreo::graphics::BackendVertexFormat::FloatRG11B10, 4, VertexComponentKind::Float},
+    VertexFormatInfo{28, ::vitreo::graphics::BackendVertexFormat::UByte4Normalized, 4, VertexComponentKind::UNorm},
+    VertexFormatInfo{30, ::vitreo::graphics::BackendVertexFormat::UByte4, 4, VertexComponentKind::UInt},
+    VertexFormatInfo{31, ::vitreo::graphics::BackendVertexFormat::SByte4Normalized, 4, VertexComponentKind::SNorm},
+    VertexFormatInfo{32, ::vitreo::graphics::BackendVertexFormat::SByte4, 4, VertexComponentKind::SInt},
+    VertexFormatInfo{34, ::vitreo::graphics::BackendVertexFormat::Half2, 4, VertexComponentKind::Float},
+    VertexFormatInfo{35, ::vitreo::graphics::BackendVertexFormat::UShort2Normalized, 4, VertexComponentKind::UNorm},
+    VertexFormatInfo{36, ::vitreo::graphics::BackendVertexFormat::UShort2, 4, VertexComponentKind::UInt},
+    VertexFormatInfo{37, ::vitreo::graphics::BackendVertexFormat::Short2Normalized, 4, VertexComponentKind::SNorm},
+    VertexFormatInfo{38, ::vitreo::graphics::BackendVertexFormat::Short2, 4, VertexComponentKind::SInt},
+    VertexFormatInfo{41, ::vitreo::graphics::BackendVertexFormat::Float1, 4, VertexComponentKind::Float},
+    VertexFormatInfo{42, ::vitreo::graphics::BackendVertexFormat::UInt1, 4, VertexComponentKind::UInt},
+    VertexFormatInfo{43, ::vitreo::graphics::BackendVertexFormat::SInt1, 4, VertexComponentKind::SInt},
+    VertexFormatInfo{49, ::vitreo::graphics::BackendVertexFormat::UByte2Normalized, 2, VertexComponentKind::UNorm},
+    VertexFormatInfo{50, ::vitreo::graphics::BackendVertexFormat::UByte2, 2, VertexComponentKind::UInt},
+    VertexFormatInfo{51, ::vitreo::graphics::BackendVertexFormat::SByte2Normalized, 2, VertexComponentKind::SNorm},
+    VertexFormatInfo{52, ::vitreo::graphics::BackendVertexFormat::SByte2, 2, VertexComponentKind::SInt},
+    VertexFormatInfo{54, ::vitreo::graphics::BackendVertexFormat::Half1, 2, VertexComponentKind::Float},
     // dxgiformat.h: 55 is D16_UNORM (no IA support); R16_UNORM/UINT/SNORM/
     // SINT are 56..59. These four rows were one number low, so R16_UNORM
     // fetched as integers, R16_SINT was refused and D16 was accepted.
-    VertexFormatInfo{56, graphics::BackendVertexFormat::UShort1Normalized, 2, VertexComponentKind::UNorm},
-    VertexFormatInfo{57, graphics::BackendVertexFormat::UShort1, 2, VertexComponentKind::UInt},
-    VertexFormatInfo{58, graphics::BackendVertexFormat::Short1Normalized, 2, VertexComponentKind::SNorm},
-    VertexFormatInfo{59, graphics::BackendVertexFormat::Short1, 2, VertexComponentKind::SInt},
-    VertexFormatInfo{61, graphics::BackendVertexFormat::UByte1Normalized, 1, VertexComponentKind::UNorm},
-    VertexFormatInfo{62, graphics::BackendVertexFormat::UByte1, 1, VertexComponentKind::UInt},
-    VertexFormatInfo{63, graphics::BackendVertexFormat::SByte1Normalized, 1, VertexComponentKind::SNorm},
-    VertexFormatInfo{64, graphics::BackendVertexFormat::SByte1, 1, VertexComponentKind::SInt},
+    VertexFormatInfo{56, ::vitreo::graphics::BackendVertexFormat::UShort1Normalized, 2, VertexComponentKind::UNorm},
+    VertexFormatInfo{57, ::vitreo::graphics::BackendVertexFormat::UShort1, 2, VertexComponentKind::UInt},
+    VertexFormatInfo{58, ::vitreo::graphics::BackendVertexFormat::Short1Normalized, 2, VertexComponentKind::SNorm},
+    VertexFormatInfo{59, ::vitreo::graphics::BackendVertexFormat::Short1, 2, VertexComponentKind::SInt},
+    VertexFormatInfo{61, ::vitreo::graphics::BackendVertexFormat::UByte1Normalized, 1, VertexComponentKind::UNorm},
+    VertexFormatInfo{62, ::vitreo::graphics::BackendVertexFormat::UByte1, 1, VertexComponentKind::UInt},
+    VertexFormatInfo{63, ::vitreo::graphics::BackendVertexFormat::SByte1Normalized, 1, VertexComponentKind::SNorm},
+    VertexFormatInfo{64, ::vitreo::graphics::BackendVertexFormat::SByte1, 1, VertexComponentKind::SInt},
     // No R9G9B9E5_SHAREDEXP (67): Learn's FL11 format-support table gives it no
     // IA vertex-buffer support, so an input layout naming it is invalid.
-    VertexFormatInfo{87, graphics::BackendVertexFormat::UByte4NormalizedBGRA, 4, VertexComponentKind::UNorm},
+    VertexFormatInfo{87, ::vitreo::graphics::BackendVertexFormat::UByte4NormalizedBGRA, 4, VertexComponentKind::UNorm},
 };
 
 [[nodiscard]] constexpr const VertexFormatInfo*
@@ -83,19 +83,19 @@ vertex_format_info(u32 dxgi_format) noexcept {
     return nullptr;
 }
 
-[[nodiscard]] constexpr graphics::BackendVertexFormat
+[[nodiscard]] constexpr ::vitreo::graphics::BackendVertexFormat
 vertex_format_from_dxgi(u32 dxgi_format) noexcept {
     const auto* info = vertex_format_info(dxgi_format);
     return info != nullptr ? info->backend_format
-                           : graphics::BackendVertexFormat::Invalid;
+                           : ::vitreo::graphics::BackendVertexFormat::Invalid;
 }
 
 [[nodiscard]] constexpr unsigned
-vertex_format_stride(graphics::BackendVertexFormat format) noexcept {
+vertex_format_stride(::vitreo::graphics::BackendVertexFormat format) noexcept {
     for (const auto& info : kVertexFormats) {
         if (info.backend_format == format) return info.byte_size;
     }
-    return format == graphics::BackendVertexFormat::Dec3N ? 4u : 0u;
+    return format == ::vitreo::graphics::BackendVertexFormat::Dec3N ? 4u : 0u;
 }
 
 [[nodiscard]] constexpr unsigned vertex_format_stride_from_dxgi(
@@ -104,17 +104,17 @@ vertex_format_stride(graphics::BackendVertexFormat format) noexcept {
     return info != nullptr ? info->byte_size : 0u;
 }
 
-[[nodiscard]] constexpr graphics::BackendVertexComponentType
+[[nodiscard]] constexpr ::vitreo::graphics::BackendVertexComponentType
 vertex_storage_component_type(u32 dxgi_format) noexcept {
     const auto* info = vertex_format_info(dxgi_format);
-    if (info == nullptr) return graphics::BackendVertexComponentType::Float;
+    if (info == nullptr) return ::vitreo::graphics::BackendVertexComponentType::Float;
     if (info->component_kind == VertexComponentKind::UInt) {
-        return graphics::BackendVertexComponentType::UInt;
+        return ::vitreo::graphics::BackendVertexComponentType::UInt;
     }
     if (info->component_kind == VertexComponentKind::SInt) {
-        return graphics::BackendVertexComponentType::SInt;
+        return ::vitreo::graphics::BackendVertexComponentType::SInt;
     }
-    return graphics::BackendVertexComponentType::Float;
+    return ::vitreo::graphics::BackendVertexComponentType::Float;
 }
 
 /// Channels of an IA vertex format (dxgiformat.h: the R/G/B/A of each
@@ -153,8 +153,8 @@ vertex_storage_component_type(u32 dxgi_format) noexcept {
 /// The vertex-pull form of an IA format (graphics::VertexPullElement kind,
 /// components, bits, storage type); false for a format the IA cannot read.
 [[nodiscard]] constexpr bool vertex_pull_format(
-    u32 dxgi_format, graphics::VertexPullElement& out) noexcept {
-    using graphics::VertexPullKind;
+    u32 dxgi_format, ::vitreo::graphics::VertexPullElement& out) noexcept {
+    using ::vitreo::graphics::VertexPullKind;
     if (pulled_only_vertex_format_bytes(dxgi_format) != 0) {
         out.storage_type = 3u;
         out.components = dxgi_format == 85 || dxgi_format == 88 ? 3u : 4u;
@@ -175,16 +175,16 @@ vertex_storage_component_type(u32 dxgi_format) noexcept {
         : info->component_kind == VertexComponentKind::SInt ? 2u
                                                             : 3u;
     switch (info->backend_format) {
-    case graphics::BackendVertexFormat::UInt1010102Normalized:
+    case ::vitreo::graphics::BackendVertexFormat::UInt1010102Normalized:
         out.kind = VertexPullKind::UNorm1010102;
         return true;
-    case graphics::BackendVertexFormat::UInt1010102:
+    case ::vitreo::graphics::BackendVertexFormat::UInt1010102:
         out.kind = VertexPullKind::UInt1010102;
         return true;
-    case graphics::BackendVertexFormat::FloatRG11B10:
+    case ::vitreo::graphics::BackendVertexFormat::FloatRG11B10:
         out.kind = VertexPullKind::Float111110;
         return true;
-    case graphics::BackendVertexFormat::UByte4NormalizedBGRA:
+    case ::vitreo::graphics::BackendVertexFormat::UByte4NormalizedBGRA:
         out.kind = VertexPullKind::UNormBGRA8;
         return true;
     default:
@@ -204,8 +204,8 @@ vertex_storage_component_type(u32 dxgi_format) noexcept {
 
 /// The pull form of the IA format whose fetch form is @p format.
 [[nodiscard]] constexpr bool vertex_pull_format_of_backend(
-    graphics::BackendVertexFormat format,
-    graphics::VertexPullElement& out) noexcept {
+    ::vitreo::graphics::BackendVertexFormat format,
+    ::vitreo::graphics::VertexPullElement& out) noexcept {
     for (const auto& info : kVertexFormats) {
         if (info.backend_format == format) {
             return vertex_pull_format(info.dxgi_format, out);
@@ -217,12 +217,12 @@ vertex_storage_component_type(u32 dxgi_format) noexcept {
 /// Every IA format has a pull form (checked against the table).
 [[nodiscard]] constexpr bool every_vertex_format_pulls() noexcept {
     for (const auto& info : kVertexFormats) {
-        graphics::VertexPullElement element{};
+        ::vitreo::graphics::VertexPullElement element{};
         if (!vertex_pull_format(info.dxgi_format, element)) return false;
         if (element.bits * element.components != info.byte_size * 8u &&
-            element.kind != graphics::VertexPullKind::Float111110 &&
-            element.kind != graphics::VertexPullKind::UNorm1010102 &&
-            element.kind != graphics::VertexPullKind::UInt1010102) {
+            element.kind != ::vitreo::graphics::VertexPullKind::Float111110 &&
+            element.kind != ::vitreo::graphics::VertexPullKind::UNorm1010102 &&
+            element.kind != ::vitreo::graphics::VertexPullKind::UInt1010102) {
             return false;
         }
     }

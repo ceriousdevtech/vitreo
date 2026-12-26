@@ -25,7 +25,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi::setupapi_inf {
+namespace vitreo::winapi::inline setupapi::setupapi_inf {
 
 /// INF_STYLE_* (SetupAPI.h).
 constexpr u32 INF_STYLE_NONE = 0x0;
@@ -127,4 +127,4 @@ private:
 
 [[nodiscard]] bool iequals(std::string_view a, std::string_view b) noexcept;
 
-}  // namespace vitreo::winapi::setupapi_inf
+}  // namespace vitreo::winapi::setupapi::setupapi_inf

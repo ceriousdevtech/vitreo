@@ -21,7 +21,7 @@
 
 #include <array>
 
-namespace vitreo::winapi::d3d11 {
+namespace vitreo::winapi::inline d3d11 {
 
 /// D3D11_FORMAT_SUPPORT (d3d11.h).
 enum : u32 {
@@ -91,7 +91,7 @@ struct FormatCapsContext {
     /// GraphicsBackendDevice::supports_shared_texture, per storage format:
     /// the formats whose textures have storage another device or process
     /// can open (FORMAT_SUPPORT2_SHAREABLE).
-    std::array<bool, static_cast<usize>(graphics::PixelFormat::Count)>
+    std::array<bool, static_cast<usize>(::vitreo::graphics::PixelFormat::Count)>
         shared_storage{};
     /// GraphicsBackendDevice::supports_extended_sharing: every shape of a
     /// shareable format shares (D3D11_OPTIONS.ExtendedResourceSharing), so
@@ -106,6 +106,11 @@ struct FormatCapsContext {
     /// the DXGI 1.0 formats and the D3D10 support bits only (measured; see
     /// windows_support in d3d11_format_caps.cpp).
     bool dxgi_1_0_formats_only{false};
+    /// The gate's decoder caps (D3D11Manager::set_media_decoder_caps): NV12 /
+    /// P010 add FORMAT_SUPPORT_DECODER_OUTPUT and accept BIND_DECODER
+    /// (recorded on winoracle-gpu: alone, with SHADER_RESOURCE or
+    /// UNORDERED_ACCESS, arrays, every sharing misc; not with RENDER_TARGET).
+    bool media_decoder{false};
     /// Tiled resources (D3D11_TILED_RESOURCES_TIER_1 from feature level
     /// 11_0): per DXGI format, whether a tiled 2D texture of it can be made
     /// with the standard tile shape (standard_tile_shape) on this GPU, single
@@ -137,7 +142,7 @@ struct FormatSupportAnswer {
 /// The Metal storage of a texture created with @p dxgi_format, or Unknown
 /// when this implementation cannot create one. Unlike the view mapping
 /// (pixel_format_from_dxgi) this covers formats that exist only as storage.
-[[nodiscard]] graphics::PixelFormat texture_storage_format(
+[[nodiscard]] ::vitreo::graphics::PixelFormat texture_storage_format(
     u32 dxgi_format) noexcept;
 
 /// ID3D11Device::CheckFormatSupport, and identically
@@ -171,9 +176,9 @@ struct FormatSupportAnswer {
 /// Whether a shader can load from / store to a typed UAV of this host format
 /// (Metal Tier-2 read/write set and the Apple7+ Write set).
 [[nodiscard]] bool supports_typed_uav_load(
-    graphics::PixelFormat pixel_format) noexcept;
+    ::vitreo::graphics::PixelFormat pixel_format) noexcept;
 [[nodiscard]] bool supports_typed_uav_store(
-    graphics::PixelFormat pixel_format) noexcept;
+    ::vitreo::graphics::PixelFormat pixel_format) noexcept;
 
 /// Bytes in one element of a typed buffer view, 0 when the format cannot be
 /// a typed buffer view.

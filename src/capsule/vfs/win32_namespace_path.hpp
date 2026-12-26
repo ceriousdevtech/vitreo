@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 #pragma once
+#include <optional>
 #include <string_view>
 #include <string>
 #include <cctype>
 namespace vitreo::capsule {
+struct VolumeGuidPrefix {
+    std::string_view guid;
+    std::string_view rest;
+};
+
+[[nodiscard]] std::optional<VolumeGuidPrefix> split_volume_guid_path(std::string_view path);
+
 // File-I/O namespaces, deliberately separate from GetFullPathName's lexical
 // normalization. Source: Learn Naming Files; disk_space_namespace_probe.
 struct Win32NamespacePath {

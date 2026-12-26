@@ -3,16 +3,16 @@
 #include "capsule/vfs/vfs.hpp"
 #include "capsule/vfs/win32_full_path.hpp"
 #include "capsule/vfs/win32_namespace_path.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include <cstdio>
 #include <cctype>
 #include <vector>
 #include <mutex>
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 // Generated from SDK-compatible windows.h MAX_PATH; independently checked by
 // Windows namespace-probe raw UTF16 boundary rows (259 succeeds, 260 fails).
 inline constexpr usize kLegacyDiskPathUnits = 260;
@@ -140,4 +140,4 @@ inline DiskDirectoryVolume query_disk_directory_volume(capsule::Vfs& vfs,
 
     return result;
 }
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

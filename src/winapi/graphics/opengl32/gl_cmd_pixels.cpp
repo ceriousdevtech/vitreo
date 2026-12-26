@@ -4,7 +4,7 @@
 ///        2.12), glBitmap (3.7), glDrawPixels (3.6.4-3.6.5, 4.3.1),
 ///        glCopyPixels (4.3.3) and glReadPixels (4.3.2), and their exports.
 ///
-/// Design 7. Client images go through the CPU unpack and pixel transfer
+/// Client images go through the CPU unpack and pixel transfer
 /// pipeline of gl_pixels.cpp (pixel store, scale and bias, the maps, index
 /// to RGBA, index arithmetic, the stencil and depth paths). The fragments
 /// they produce are found on the CPU by the spec's rules (3.6.5's zoomed
@@ -62,7 +62,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 namespace {
 
@@ -253,15 +253,15 @@ void draw_groups(GlContext& ctx, const PixelGroups& g, i32 width, i32 height) {
                 for (usize k = 0; k < 4; ++k) t[k] = std::clamp(v[k], 0.0f, 1.0f);
             }
         }
-        graphics::GraphicsBackendDevice* device = graphics::active_backend_device();
+        ::vitreo::graphics::GraphicsBackendDevice* device = ::vitreo::graphics::active_backend_device();
         if (device == nullptr) return;
-        graphics::BackendTexture2DDesc desc{};
+        ::vitreo::graphics::BackendTexture2DDesc desc{};
         desc.width = pw;
         desc.height = ph;
         desc.mip_levels = 1;
-        desc.pixel_format = graphics::PixelFormat::RGBA32Float;
+        desc.pixel_format = ::vitreo::graphics::PixelFormat::RGBA32Float;
         desc.shader_resource = true;
-        std::unique_ptr<graphics::BackendTexture2D> created = device->create_texture_2d(desc, nullptr, 0);
+        std::unique_ptr<::vitreo::graphics::BackendTexture2D> created = device->create_texture_2d(desc, nullptr, 0);
         if (!created || !created->valid() || !created->update(0, texels.data(), pw * 16u)) {
             gl_log_once(g_no_texture_logged, "the backend refused a glDrawPixels image texture; nothing is drawn");
             return;

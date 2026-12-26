@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048):
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048):
 // XCHG/XADD/CMPXCHG, ADC/SBB imm32 and LOCK atomics.
 
 #include "jit_parity_64_fixture.hpp"
@@ -10,7 +10,7 @@
 // ============================================================================
 
 TEST_F(JitParity64Test, NativeXchgRm64R64Reg) {
-    // XCHG RCX, RAX — 48 87 C1
+    // XCHG RCX, RAX -- 48 87 C1
     check_native_parity({0x48, 0x87, 0xC1},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x1111111111111111ull);
@@ -20,7 +20,7 @@ TEST_F(JitParity64Test, NativeXchgRm64R64Reg) {
 }
 
 TEST_F(JitParity64Test, NativeXchgRm64R64Mem) {
-    // XCHG [RAX], RCX — 48 87 08
+    // XCHG [RAX], RCX -- 48 87 08
     ASSERT_TRUE(m_memory->write_u64(0x3000, 0xAAAAAAAAAAAAAAAAull).is_ok());
     check_native_parity({0x48, 0x87, 0x08},
         [](CpuState& cpu) {
@@ -31,7 +31,7 @@ TEST_F(JitParity64Test, NativeXchgRm64R64Mem) {
 }
 
 TEST_F(JitParity64Test, NativeXaddRm64R64Reg) {
-    // XADD RAX, RCX — 48 0F C1 C8
+    // XADD RAX, RCX -- 48 0F C1 C8
     check_native_parity({0x48, 0x0F, 0xC1, 0xC8},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x10);
@@ -41,7 +41,7 @@ TEST_F(JitParity64Test, NativeXaddRm64R64Reg) {
 }
 
 TEST_F(JitParity64Test, NativeXaddRm64R64Mem) {
-    // XADD [RAX], RCX — 48 0F C1 08
+    // XADD [RAX], RCX -- 48 0F C1 08
     ASSERT_TRUE(m_memory->write_u64(0x3000, 0x100).is_ok());
     check_native_parity({0x48, 0x0F, 0xC1, 0x08},
         [](CpuState& cpu) {
@@ -52,7 +52,7 @@ TEST_F(JitParity64Test, NativeXaddRm64R64Mem) {
 }
 
 TEST_F(JitParity64Test, NativeCmpxchgRm64R64Match) {
-    // CMPXCHG RCX, RDX — 48 0F B1 D1 ; RAX==RCX → RCX:=RDX, ZF=1
+    // CMPXCHG RCX, RDX -- 48 0F B1 D1 ; RAX==RCX → RCX:=RDX, ZF=1
     check_native_parity({0x48, 0x0F, 0xB1, 0xD1},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x42);
@@ -63,7 +63,7 @@ TEST_F(JitParity64Test, NativeCmpxchgRm64R64Match) {
 }
 
 TEST_F(JitParity64Test, NativeCmpxchgRm64R64Mismatch) {
-    // CMPXCHG RCX, RDX — 48 0F B1 D1 ; RAX!=RCX → RAX:=RCX, ZF=0
+    // CMPXCHG RCX, RDX -- 48 0F B1 D1 ; RAX!=RCX → RAX:=RCX, ZF=0
     check_native_parity({0x48, 0x0F, 0xB1, 0xD1},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x42);
@@ -74,7 +74,7 @@ TEST_F(JitParity64Test, NativeCmpxchgRm64R64Mismatch) {
 }
 
 TEST_F(JitParity64Test, NativeCmpxchgRm64R64MemMatch) {
-    // CMPXCHG [RBX], RCX — 48 0F B1 0B
+    // CMPXCHG [RBX], RCX -- 48 0F B1 0B
     ASSERT_TRUE(m_memory->write_u64(0x3000, 0x55).is_ok());
     check_native_parity({0x48, 0x0F, 0xB1, 0x0B},
         [](CpuState& cpu) {
@@ -86,7 +86,7 @@ TEST_F(JitParity64Test, NativeCmpxchgRm64R64MemMatch) {
 }
 
 TEST_F(JitParity64Test, NativeCmpxchgRm64R64MemMismatch) {
-    // CMPXCHG [RBX], RCX — 48 0F B1 0B ; RAX != [RBX] → RAX:=mem
+    // CMPXCHG [RBX], RCX -- 48 0F B1 0B ; RAX != [RBX] → RAX:=mem
     ASSERT_TRUE(m_memory->write_u64(0x3000, 0x55).is_ok());
     check_native_parity({0x48, 0x0F, 0xB1, 0x0B},
         [](CpuState& cpu) {
@@ -98,7 +98,7 @@ TEST_F(JitParity64Test, NativeCmpxchgRm64R64MemMismatch) {
 }
 
 TEST_F(JitParity64Test, NativeAdcRaxImm32WithCarry) {
-    // ADC RAX, imm32 — 48 15 01 00 00 00
+    // ADC RAX, imm32 -- 48 15 01 00 00 00
     check_native_parity({0x48, 0x15, 0x01, 0x00, 0x00, 0x00},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xFFFFFFFFFFFFFFFFull);
@@ -107,7 +107,7 @@ TEST_F(JitParity64Test, NativeAdcRaxImm32WithCarry) {
 }
 
 TEST_F(JitParity64Test, NativeAdcRm64Imm32Reg) {
-    // ADC RCX, imm32 — 48 81 D1 EF BE AD 0E
+    // ADC RCX, imm32 -- 48 81 D1 EF BE AD 0E
     check_native_parity({0x48, 0x81, 0xD1, 0xEF, 0xBE, 0xAD, 0x0E},
         [](CpuState& cpu) {
             cpu.gpr.set64(RCX, 0x10);
@@ -116,7 +116,7 @@ TEST_F(JitParity64Test, NativeAdcRm64Imm32Reg) {
 }
 
 TEST_F(JitParity64Test, NativeAdcRm64Imm32Mem) {
-    // ADC qword [RAX], imm32 — 48 81 10 02 00 00 00
+    // ADC qword [RAX], imm32 -- 48 81 10 02 00 00 00
     ASSERT_TRUE(m_memory->write_u64(0x3000, 0xFFFFFFFFFFFFFFFFull).is_ok());
     check_native_parity({0x48, 0x81, 0x10, 0x02, 0x00, 0x00, 0x00},
         [](CpuState& cpu) {
@@ -163,7 +163,7 @@ TEST_F(JitParity64Test, NativeAdcR64R64ContainsAdcs) {
 }
 
 TEST_F(JitParity64Test, NativeSbbRaxImm32WithBorrow) {
-    // SBB RAX, imm32 — 48 1D 01 00 00 00
+    // SBB RAX, imm32 -- 48 1D 01 00 00 00
     check_native_parity({0x48, 0x1D, 0x01, 0x00, 0x00, 0x00},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x10);
@@ -172,7 +172,7 @@ TEST_F(JitParity64Test, NativeSbbRaxImm32WithBorrow) {
 }
 
 TEST_F(JitParity64Test, NativeSbbRm64Imm32Reg) {
-    // SBB RCX, imm32 — 48 81 D9 EF BE AD 0E
+    // SBB RCX, imm32 -- 48 81 D9 EF BE AD 0E
     check_native_parity({0x48, 0x81, 0xD9, 0xEF, 0xBE, 0xAD, 0x0E},
         [](CpuState& cpu) {
             cpu.gpr.set64(RCX, 0x100000000ULL);
@@ -181,7 +181,7 @@ TEST_F(JitParity64Test, NativeSbbRm64Imm32Reg) {
 }
 
 TEST_F(JitParity64Test, NativeSbbRm64Imm32Mem) {
-    // SBB qword [RAX], imm32 — 48 81 18 02 00 00 00
+    // SBB qword [RAX], imm32 -- 48 81 18 02 00 00 00
     ASSERT_TRUE(m_memory->write_u64(0x3000, 0x10).is_ok());
     check_native_parity({0x48, 0x81, 0x18, 0x02, 0x00, 0x00, 0x00},
         [](CpuState& cpu) {
@@ -191,7 +191,7 @@ TEST_F(JitParity64Test, NativeSbbRm64Imm32Mem) {
 }
 
 // ============================================================================
-// LOCK r/m64 atomics (Intel SDM Vol. 2 LOCK) — native helpers, no delegate
+// LOCK r/m64 atomics (Intel SDM Vol. 2 LOCK) -- native helpers, no delegate
 // ============================================================================
 
 TEST_F(JitParity64Test, LockIncRm64) {
@@ -291,7 +291,7 @@ TEST_F(JitParity64Test, LockXchgRm64R64) {
 }
 
 TEST_F(JitParity64Test, ImplicitLockXchgRm64R64Mem) {
-    // 48 87 08 — no F0; Intel SDM: XCHG mem still asserts LOCK#
+    // 48 87 08 -- no F0; Intel SDM: XCHG mem still asserts LOCK#
     ASSERT_TRUE(m_memory->write_u64(0x3000, 0x1111111111111111ull).is_ok());
     check_native_parity({0x48, 0x87, 0x08},
         [](CpuState& cpu) {
@@ -304,7 +304,7 @@ TEST_F(JitParity64Test, ImplicitLockXchgRm64R64Mem) {
 
 TEST_F(JitParity64Test, LockOrAndXorAddSubRm64) {
     ASSERT_TRUE(m_memory->write_u64(0x3000, 0xF0F0F0F0F0F0F0F0ull).is_ok());
-    // LOCK OR [RAX], RCX — F0 48 09 08
+    // LOCK OR [RAX], RCX -- F0 48 09 08
     check_native_parity({0xF0, 0x48, 0x09, 0x08},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x3000);
@@ -314,7 +314,7 @@ TEST_F(JitParity64Test, LockOrAndXorAddSubRm64) {
     EXPECT_EQ(m_memory->read_u64(0x3000).value_or(0), 0xFFFFFFFFFFFFFFFFull);
 
     ASSERT_TRUE(m_memory->write_u64(0x3000, 0xFFFFFFFFFFFFFFFFull).is_ok());
-    // LOCK AND [RAX], imm8 — F0 48 83 20 FE
+    // LOCK AND [RAX], imm8 -- F0 48 83 20 FE
     check_native_parity({0xF0, 0x48, 0x83, 0x20, 0xFE},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x3000);
@@ -323,7 +323,7 @@ TEST_F(JitParity64Test, LockOrAndXorAddSubRm64) {
     EXPECT_EQ(m_memory->read_u64(0x3000).value_or(0), 0xFFFFFFFFFFFFFFFEull);
 
     ASSERT_TRUE(m_memory->write_u64(0x3000, 0x1111).is_ok());
-    // LOCK XOR [RAX], RCX — F0 48 31 08
+    // LOCK XOR [RAX], RCX -- F0 48 31 08
     check_native_parity({0xF0, 0x48, 0x31, 0x08},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x3000);
@@ -333,7 +333,7 @@ TEST_F(JitParity64Test, LockOrAndXorAddSubRm64) {
     EXPECT_EQ(m_memory->read_u64(0x3000).value_or(0), 0x3333u);
 
     ASSERT_TRUE(m_memory->write_u64(0x3000, 100).is_ok());
-    // LOCK ADD [RAX], RCX — F0 48 01 08
+    // LOCK ADD [RAX], RCX -- F0 48 01 08
     check_native_parity({0xF0, 0x48, 0x01, 0x08},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x3000);
@@ -343,7 +343,7 @@ TEST_F(JitParity64Test, LockOrAndXorAddSubRm64) {
     EXPECT_EQ(m_memory->read_u64(0x3000).value_or(0), 107u);
 
     ASSERT_TRUE(m_memory->write_u64(0x3000, 100).is_ok());
-    // LOCK SUB [RAX], RCX — F0 48 29 08
+    // LOCK SUB [RAX], RCX -- F0 48 29 08
     check_native_parity({0xF0, 0x48, 0x29, 0x08},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x3000);
@@ -355,14 +355,14 @@ TEST_F(JitParity64Test, LockOrAndXorAddSubRm64) {
 
 TEST_F(JitParity64Test, LockNotNegRm64) {
     ASSERT_TRUE(m_memory->write_u64(0x3000, 0x0F0F0F0F0F0F0F0Full).is_ok());
-    // LOCK NOT [RAX] — F0 48 F7 10
+    // LOCK NOT [RAX] -- F0 48 F7 10
     check_native_parity({0xF0, 0x48, 0xF7, 0x10},
         [](CpuState& cpu) { cpu.gpr.set64(RAX, 0x3000); },
         false);
     EXPECT_EQ(m_memory->read_u64(0x3000).value_or(0), 0xF0F0F0F0F0F0F0F0ull);
 
     ASSERT_TRUE(m_memory->write_u64(0x3000, 5).is_ok());
-    // LOCK NEG [RAX] — F0 48 F7 18
+    // LOCK NEG [RAX] -- F0 48 F7 18
     check_native_parity({0xF0, 0x48, 0xF7, 0x18},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x3000);
@@ -374,7 +374,7 @@ TEST_F(JitParity64Test, LockNotNegRm64) {
 
 TEST_F(JitParity64Test, LockAdcSbbRm64) {
     ASSERT_TRUE(m_memory->write_u64(0x3000, 100).is_ok());
-    // LOCK ADC [RAX], RCX — F0 48 11 08
+    // LOCK ADC [RAX], RCX -- F0 48 11 08
     check_native_parity({0xF0, 0x48, 0x11, 0x08},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x3000);
@@ -384,7 +384,7 @@ TEST_F(JitParity64Test, LockAdcSbbRm64) {
     EXPECT_EQ(m_memory->read_u64(0x3000).value_or(0), 108u);
 
     ASSERT_TRUE(m_memory->write_u64(0x3000, 100).is_ok());
-    // LOCK SBB [RAX], imm8 — F0 48 83 18 07
+    // LOCK SBB [RAX], imm8 -- F0 48 83 18 07
     check_native_parity({0xF0, 0x48, 0x83, 0x18, 0x07},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x3000);
@@ -395,7 +395,7 @@ TEST_F(JitParity64Test, LockAdcSbbRm64) {
 
 TEST_F(JitParity64Test, LockBtBtsBtrBtcRm64) {
     ASSERT_TRUE(m_memory->write_u64(0x3000, 0).is_ok());
-    // LOCK BTS [RAX], imm8=5 — F0 48 0F BA 28 05
+    // LOCK BTS [RAX], imm8=5 -- F0 48 0F BA 28 05
     check_native_parity({0xF0, 0x48, 0x0F, 0xBA, 0x28, 0x05},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x3000);
@@ -403,7 +403,7 @@ TEST_F(JitParity64Test, LockBtBtsBtrBtcRm64) {
         });
     EXPECT_EQ(m_memory->read_u64(0x3000).value_or(0), 0x20u);
 
-    // BT [RAX], imm8=5 — 48 0F BA 20 05 (CF from bit; no write).
+    // BT [RAX], imm8=5 -- 48 0F BA 20 05 (CF from bit; no write).
     //
     // Deliberately NOT LOCK-prefixed. BT only reads, so it is absent from the
     // SDM's enumerated lockable set and `LOCK BT` is #UD on hardware; the
@@ -414,7 +414,7 @@ TEST_F(JitParity64Test, LockBtBtsBtrBtcRm64) {
             cpu.flags.rflags = 0x202;
         });
 
-    // LOCK BTR [RAX], RCX=5 — F0 48 0F B3 08
+    // LOCK BTR [RAX], RCX=5 -- F0 48 0F B3 08
     check_native_parity({0xF0, 0x48, 0x0F, 0xB3, 0x08},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x3000);
@@ -424,7 +424,7 @@ TEST_F(JitParity64Test, LockBtBtsBtrBtcRm64) {
     EXPECT_EQ(m_memory->read_u64(0x3000).value_or(0), 0u);
 
     ASSERT_TRUE(m_memory->write_u64(0x3000, 0x20).is_ok());
-    // LOCK BTC [RAX], imm8=5 — F0 48 0F BA 38 05
+    // LOCK BTC [RAX], imm8=5 -- F0 48 0F BA 38 05
     check_native_parity({0xF0, 0x48, 0x0F, 0xBA, 0x38, 0x05},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x3000);

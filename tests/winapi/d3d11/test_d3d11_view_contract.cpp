@@ -18,7 +18,7 @@ namespace vitreo::winapi::d3d11_test {
 namespace {
 
 // ---------------------------------------------------------------------------
-// Area 03 (views) and area 04 (state objects) contracts. Every expected value
+// View and state object contracts. Every expected value
 // is a line of tools/oracle_probe/d3d11_a03_views_probe.expected,
 // d3d11_a03_rgb32_buffer_probe.expected, d3d11_a03_cross_device_probe.expected
 // or d3d11_a04_state_objects_probe.expected (Windows, WARP, FL 11_0).
@@ -235,18 +235,18 @@ TEST_F(D3D11ViewContractTest, Rgb32TypedBufferShaderResourceViews) {
     EXPECT_EQ(srv_desc(), (std::vector<u32>{6, 1, 0, 21, 0, 0}));
     ASSERT_FALSE(backend.state.texture_buffer_creations.empty());
     auto made_buffer = backend.state.texture_buffer_creations.back();
-    EXPECT_EQ(made_buffer.pixel_format, graphics::PixelFormat::R32Float);
+    EXPECT_EQ(made_buffer.pixel_format, ::vitreo::graphics::PixelFormat::R32Float);
     EXPECT_EQ(made_buffer.first_element, 0u);
     EXPECT_EQ(made_buffer.num_elements, 63u);
     EXPECT_EQ(view(7, typed, {6, 1, 0, 22}), d3d11::E_INVALIDARG);
     ASSERT_EQ(view(7, typed, {7, 1, 1, 4}), d3d11::S_OK);
     made_buffer = backend.state.texture_buffer_creations.back();
-    EXPECT_EQ(made_buffer.pixel_format, graphics::PixelFormat::R32Uint);
+    EXPECT_EQ(made_buffer.pixel_format, ::vitreo::graphics::PixelFormat::R32Uint);
     EXPECT_EQ(made_buffer.first_element, 3u);
     EXPECT_EQ(made_buffer.num_elements, 12u);
     ASSERT_EQ(view(7, typed, {8, 1, 2, 3}), d3d11::S_OK);
     EXPECT_EQ(backend.state.texture_buffer_creations.back().pixel_format,
-              graphics::PixelFormat::R32Sint);
+              ::vitreo::graphics::PixelFormat::R32Sint);
     for (const u32 format : {6u, 7u, 8u}) {
         EXPECT_EQ(view(8, typed, {format, 1, 0, 4, 0}), d3d11::E_INVALIDARG)
             << format;
@@ -440,7 +440,7 @@ TEST_F(D3D11ViewContractTest, SrvSummaryInvalidatesOnViewCreateAndRelease) {
     };
     const auto t1_size_words = [&]() -> u32 {
         const auto& push = backend.state.last_draw_fragment_constants;
-        const usize at = graphics::kGuardSizeTableOffset + 4;
+        const usize at = ::vitreo::graphics::kGuardSizeTableOffset + 4;
         if (push.size() < at + 4) return ~0u;
         u32 words = 0;
         std::memcpy(&words, push.data() + at, 4);
@@ -518,22 +518,22 @@ TEST_F(D3D11ViewContractTest, VolumeUavFormatCastBindsThroughAView) {
     };
     EXPECT_TRUE(dispatch_with(28)) << "the storage's own format binds";
     EXPECT_EQ(backend.state.last_dispatch_uav_3d_format,
-              graphics::PixelFormat::RGBA8Unorm);
+              ::vitreo::graphics::PixelFormat::RGBA8Unorm);
     EXPECT_EQ(backend.state.last_dispatch_uav_3d_mips, 1u) << "one mip";
     EXPECT_TRUE(dispatch_with(42)) << "an R32_UINT cast binds as R32Uint";
     EXPECT_EQ(backend.state.last_dispatch_uav_3d_format,
-              graphics::PixelFormat::R32Uint);
+              ::vitreo::graphics::PixelFormat::R32Uint);
     EXPECT_TRUE(dispatch_with(42, 1)) << "mip 1, whole";
     EXPECT_EQ(backend.state.last_dispatch_uav_3d_mips, 1u);
     constexpr usize kWindowWord =
-        graphics::kGuardSizeTableOffset / 4 + graphics::kGuardSizeSrvSlots;
+        ::vitreo::graphics::kGuardSizeTableOffset / 4 + ::vitreo::graphics::kGuardSizeSrvSlots;
     ASSERT_GT(backend.state.last_dispatch_constants.size(), kWindowWord);
     EXPECT_EQ(backend.state.last_dispatch_constants[kWindowWord], 0u)
         << "a whole mip has no window";
     EXPECT_TRUE(dispatch_with(42, 0, 1, 1)) << "a W window binds its mip";
     EXPECT_EQ(backend.state.last_dispatch_uav_3d_mips, 1u);
     EXPECT_EQ(backend.state.last_dispatch_constants[kWindowWord],
-              (1u << graphics::kVolumeUavWindowSizeShift) | 1u);
+              (1u << ::vitreo::graphics::kVolumeUavWindowSizeShift) | 1u);
 }
 
 // W19: multisample dimensions over one-sample resources. RTV and DSV render

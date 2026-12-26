@@ -6,8 +6,7 @@
 /// "MsiPublishAssemblies Action", "MsiUnpublishAssemblies Action",
 /// "Installation of Win32 Assemblies", MsiProvideAssembly).
 ///
-/// Measured on Windows 11 (tools/oracle_probe/msi_assembly_*, contract notes
-/// in .docs/contracts/msi/registration.md "Assemblies"):
+/// Measured on Windows 11 (tools/oracle_probe/msi_assembly_*):
 ///   * A global .NET assembly's files go to the assembly cache, not to the
 ///     component's directory: .NET 4 metadata ->
 ///     %WINDIR%\Microsoft.NET\assembly\GAC_MSIL|GAC_32|GAC_64\<name>\
@@ -46,7 +45,7 @@ class Vfs;
 class Registry;
 }  // namespace vitreo::capsule
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 class Session;
 

@@ -11,7 +11,7 @@
 #include <array>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ddraw {
 
 using namespace ddraw_internal;
 
@@ -29,7 +29,7 @@ namespace {
 
 /// Pack a D3DCOLOR (0xAARRGGBB) into one pixel of a surface with @p bpp bits.
 /// Returns false for formats the DirectDraw surface layer does not describe
-/// with fixed channel masks — an 8-bit surface is palettized, so a literal
+/// with fixed channel masks -- an 8-bit surface is palettized, so a literal
 /// colour has no defined index.
 bool pack_clear_color(u32 color, u32 bpp, u32& out) {
     switch (bpp) {
@@ -64,7 +64,7 @@ u32 DirectDrawManager::device_query_interface(GuestAddr device, GuestAddr iid,
             iid, reinterpret_cast<Byte*>(&requested), sizeof(requested)).is_err()) {
         return ddraw::E_INVALIDARG;
     }
-    if (!guid_equal(requested, IID_IUNKNOWN) &&
+    if (!guid_equal(requested, kIID_IUnknown) &&
         !guid_equal(requested, IID_IDIRECT3DDEVICE7)) {
         // Earlier device interfaces (IDirect3DDevice / 2 / 3) are separate
         // vtables this object does not implement, so they are refused rather
@@ -120,7 +120,7 @@ u32 DirectDrawManager::device_enum_texture_formats(GuestAddr device,
     (void)context;
     // A D3D7 texture is a DirectDrawSurface the device samples from. Nothing
     // in this implementation samples a surface yet, so there is no format it
-    // can honestly offer: enumerating one would promise a texture upload path
+    // can offer: enumerating one would promise a texture upload path
     // that does not exist. The empty walk is the truthful answer until the
     // draw path lands.
     VITREO_TRACE("[d3d7] EnumTextureFormats -> none (no texture sampling "
@@ -288,4 +288,4 @@ u32 DirectDrawManager::device_clear(GuestAddr device, u32 count,
     return ddraw::DD_OK;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ddraw

@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/core/pe: vitreo::switches::core_pe.
+// Compiled into vitreo_pe_parser, which the mapper, the import resolver and
+// the loader all link.
+// Columns and their spellings: include/vitreo/switch.hpp. No include guard: this file is included several times with
+// different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// --- core/pe/imports/import_resolver.cpp -----------------------------------
+VITREO_SWITCH(log_import_resolution, "VITREO_LOG_IMPORT_RESOLUTION", Flag,
+              Present, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Log how every PE import is resolved")
+
+// --- core/pe/mapper/image_layout_file.cpp ----------------------------------
+// Read on every call, never latched.
+VITREO_SWITCH(image_layout_serial, "VITREO_IMAGE_LAYOUT_SERIAL", Flag, First1,
+              Off, EveryCall, NoMarker, User, NoEmitter,
+              "Calculate the image layout cache key on one thread (=1)")
+VITREO_SWITCH(image_file_backing, "VITREO_IMAGE_FILE_BACKING", Flag, NotFirst0,
+              On, EveryCall, NoMarker, User, NoEmitter,
+              "0 turns off file-backed image layouts")
+// Read on every call, never latched.
+VITREO_SWITCH(image_layout_cache_dir, "VITREO_IMAGE_LAYOUT_CACHE_DIR", String,
+              String, nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Directory of the image layout cache, overriding "
+              "~/Library/Caches")

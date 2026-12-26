@@ -7,6 +7,12 @@
 
 namespace vitreo::cpu::ops {
 
+// Flags the SDM leaves undefined (AF for every non-zero count, OF for a count
+// other than 1) take the values Intel processors produce, recorded by
+// tools/oracle_probe/scalar_insn_checksum_probe "--all-flags": AF is cleared,
+// and OF is what a count of 1 would give for the ORIGINAL operands whatever
+// the count is. Code that saves the flags register (PUSHF, LAHF) sees them.
+
 namespace {
 
 /// Get operand byte-size from SHL opcode
@@ -63,6 +69,18 @@ void update_zsp_by_size(ExecContext& ctx, u64 result, u8 size) noexcept {
     }
 }
 
+/// A masked count of zero leaves every flag alone, but the destination is
+/// written all the same: a 32-bit register zero-extends in 64-bit mode
+/// (tools/oracle_probe/scalar_insn_checksum_probe "shld32"), and a read-only
+/// page takes a write fault (tools/oracle_probe/shift_zero_count_write_probe.c,
+/// SHL SHR SAR SHLD SHRD in every width).
+ExecResult write_unshifted(ExecContext& ctx, const DecodedInstruction& instr,
+                           u64 value) noexcept {
+    if (write_operand(ctx, instr, 0, value)) return ExecResult::Continue;
+    ctx.exception = CpuException::GeneralProtection;
+    return ExecResult::Exception;
+}
+
 } // anonymous namespace
 
 ExecResult exec_shl(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
@@ -79,16 +97,7 @@ ExecResult exec_shl(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
     u8 count = static_cast<u8>(cnt.value()) & ((size == 8) ? 63 : 31);
     
     if (count == 0) {
-        // Flags unchanged. In long mode a 32-bit dest write still happens
-        // (zero-extends the GPR); Intel silicon agrees.
-        if (size == 4 && ctx.cpu.is_64bit()) {
-            auto wr = write_operand(ctx, instr, 0, value);
-            if (!wr) {
-                ctx.exception = CpuException::GeneralProtection;
-                return ExecResult::Exception;
-            }
-        }
-        return ExecResult::Continue;
+        return write_unshifted(ctx, instr, value);
     }
     
     // CF = last bit shifted out = bit (bits - count) of original value. An
@@ -111,11 +120,10 @@ ExecResult exec_shl(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
     ctx.cpu.flags.set_cf(cf);
     update_zsp_by_size(ctx, result, size);
     
-    // OF defined only for count == 1: MSB(result) XOR CF
-    if (count == 1) {
-        bool msb = (result >> (bits - 1)) & 1;
-        ctx.cpu.flags.set_of(msb ^ cf);
-    }
+    ctx.cpu.flags.set_af(false);
+    // OF: the top two bits of the original operand differ (for a count of 1
+    // that is the SDM's MSB(result) XOR CF).
+    ctx.cpu.flags.set_of((((value >> (bits - 1)) ^ (value >> (bits - 2))) & 1) != 0);
     
     return ExecResult::Continue;
 }
@@ -134,14 +142,7 @@ ExecResult exec_shr(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
     u8 count = static_cast<u8>(cnt.value()) & ((size == 8) ? 63 : 31);
     
     if (count == 0) {
-        if (size == 4 && ctx.cpu.is_64bit()) {
-            auto wr = write_operand(ctx, instr, 0, value);
-            if (!wr) {
-                ctx.exception = CpuException::GeneralProtection;
-                return ExecResult::Exception;
-            }
-        }
-        return ExecResult::Continue;
+        return write_unshifted(ctx, instr, value);
     }
     
     // CF = last bit shifted out = bit (count - 1) of original value
@@ -160,11 +161,9 @@ ExecResult exec_shr(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
     ctx.cpu.flags.set_cf(cf);
     update_zsp_by_size(ctx, result, size);
     
-    // OF defined only for count == 1: MSB of original value
-    if (count == 1) {
-        bool msb_orig = (value >> (bits - 1)) & 1;
-        ctx.cpu.flags.set_of(msb_orig);
-    }
+    ctx.cpu.flags.set_af(false);
+    // OF: MSB of the original operand.
+    ctx.cpu.flags.set_of(((value >> (bits - 1)) & 1) != 0);
     
     return ExecResult::Continue;
 }
@@ -183,14 +182,7 @@ ExecResult exec_sar(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
     u8 count = static_cast<u8>(cnt.value()) & ((size == 8) ? 63 : 31);
     
     if (count == 0) {
-        if (size == 4 && ctx.cpu.is_64bit()) {
-            auto wr = write_operand(ctx, instr, 0, value);
-            if (!wr) {
-                ctx.exception = CpuException::GeneralProtection;
-                return ExecResult::Exception;
-            }
-        }
-        return ExecResult::Continue;
+        return write_unshifted(ctx, instr, value);
     }
     
     // CF = last bit shifted out.
@@ -241,10 +233,8 @@ ExecResult exec_sar(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
     ctx.cpu.flags.set_cf(cf);
     update_zsp_by_size(ctx, result, size);
     
-    // OF defined only for count == 1: always 0 for SAR
-    if (count == 1) {
-        ctx.cpu.flags.set_of(false);
-    }
+    ctx.cpu.flags.set_af(false);
+    ctx.cpu.flags.set_of(false);
     
     return ExecResult::Continue;
 }
@@ -276,18 +266,26 @@ ExecResult exec_shld(ExecContext& ctx, const DecodedInstruction& instr) noexcept
     u8 count = static_cast<u8>(cnt.value()) & ((size == 8) ? 63 : 31);
     
     if (count == 0) {
-        return ExecResult::Continue;
+        return write_unshifted(ctx, instr, dest_val);
     }
     
     // For SHLD: result = (dest << count) | (src >> (bits - count))
-    // CF = last bit shifted out = bit (bits - count) of dest
-    bool cf = (dest_val >> (bits - count)) & 1;
-    
+    // CF = last bit shifted out = bit (bits - count) of dest.
+    // A 16-bit operand can have a count of 17..31, where the SDM leaves the
+    // result and flags undefined; the processor shifts the 48-bit value
+    // dest:src:dest (probe cases "shld16", "shld16_20").
+    bool cf;
     u64 result;
-    if (count >= bits) {
-        result = src_val << (count - bits);
+    if (count > bits) {
+        const u64 wide = (dest_val << 32) | (src_val << 16) | dest_val;
+        result = (wide << count) >> 32;
+        cf = ((wide >> (48 - count)) & 1) != 0;
+    } else if (count == bits) {
+        result = src_val;
+        cf = (dest_val & 1) != 0;
     } else {
         result = (dest_val << count) | (src_val >> (bits - count));
+        cf = ((dest_val >> (bits - count)) & 1) != 0;
     }
     result = mask_to_size(result, size);
     
@@ -300,17 +298,10 @@ ExecResult exec_shld(ExecContext& ctx, const DecodedInstruction& instr) noexcept
     ctx.cpu.flags.set_cf(cf);
     update_zsp_by_size(ctx, result, size);
     
-    // OF: SDM says defined only for count==1. Empirically the oracle agrees
-    // for IMM8-form (only count==1 sets OF via sign-change), but for the CL
-    // form the oracle computes sign-change for any non-zero count.
-    bool is_cl_form = (instr.opcode == Opcode::SHLD_RM16_R16_CL ||
-                       instr.opcode == Opcode::SHLD_RM32_R32_CL ||
-                       instr.opcode == Opcode::SHLD_RM64_R64_CL);
-    if (count == 1 || is_cl_form) {
-        bool msb_orig = (dest_val >> (bits - 1)) & 1;
-        bool msb_result = (result >> (bits - 1)) & 1;
-        ctx.cpu.flags.set_of(msb_orig != msb_result);
-    }
+    ctx.cpu.flags.set_af(false);
+    // OF: the top two bits of the original destination differ (the sign
+    // change of a count of 1), for the CL and the immediate form alike.
+    ctx.cpu.flags.set_of((((dest_val >> (bits - 1)) ^ (dest_val >> (bits - 2))) & 1) != 0);
     
     return ExecResult::Continue;
 }
@@ -342,18 +333,24 @@ ExecResult exec_shrd(ExecContext& ctx, const DecodedInstruction& instr) noexcept
     u8 count = static_cast<u8>(cnt.value()) & ((size == 8) ? 63 : 31);
     
     if (count == 0) {
-        return ExecResult::Continue;
+        return write_unshifted(ctx, instr, dest_val);
     }
     
     // For SHRD: result = (dest >> count) | (src << (bits - count))
-    // CF = last bit shifted out = bit (count - 1) of dest
-    bool cf = (dest_val >> (count - 1)) & 1;
-    
+    // CF = last bit shifted out = bit (count - 1) of dest. A 16-bit count of
+    // 17..31 shifts the 48-bit value dest:src:dest, as for SHLD.
+    bool cf;
     u64 result;
-    if (count >= bits) {
-        result = src_val >> (count - bits);
+    if (count > bits) {
+        const u64 wide = (dest_val << 32) | (src_val << 16) | dest_val;
+        result = wide >> count;
+        cf = ((wide >> (count - 1)) & 1) != 0;
+    } else if (count == bits) {
+        result = src_val;
+        cf = ((dest_val >> (bits - 1)) & 1) != 0;
     } else {
         result = (dest_val >> count) | (src_val << (bits - count));
+        cf = ((dest_val >> (count - 1)) & 1) != 0;
     }
     result = mask_to_size(result, size);
     
@@ -366,15 +363,10 @@ ExecResult exec_shrd(ExecContext& ctx, const DecodedInstruction& instr) noexcept
     ctx.cpu.flags.set_cf(cf);
     update_zsp_by_size(ctx, result, size);
     
-    // OF: see note in exec_shld.
-    bool is_cl_form = (instr.opcode == Opcode::SHRD_RM16_R16_CL ||
-                       instr.opcode == Opcode::SHRD_RM32_R32_CL ||
-                       instr.opcode == Opcode::SHRD_RM64_R64_CL);
-    if (count == 1 || is_cl_form) {
-        bool msb_orig = (dest_val >> (bits - 1)) & 1;
-        bool msb_result = (result >> (bits - 1)) & 1;
-        ctx.cpu.flags.set_of(msb_orig != msb_result);
-    }
+    ctx.cpu.flags.set_af(false);
+    // OF: MSB of the original destination XOR the bit a count of 1 would
+    // shift in (bit 0 of the source).
+    ctx.cpu.flags.set_of((((dest_val >> (bits - 1)) ^ src_val) & 1) != 0);
     
     return ExecResult::Continue;
 }

@@ -24,6 +24,7 @@
 
 #include "winapi/msvcrt/runtime/crt_exception_class.hpp"
 
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
 #include "winapi/msvcrt/memory/crt_memory.hpp"
@@ -34,7 +35,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 namespace {
 
 std::atomic<u64> g_vftable{0};
@@ -97,97 +98,113 @@ void put_u64(std::vector<u8>& b, usize at, u64 v) {
 
 } // namespace
 
-void add_crt_exception_class_exports(DllExports& exports, CrtMemoryManager& mgr) {
-    auto ctor0 = [](Marshaler& m) {
-        const Obj o{m, self_of(m), m.cpu_is_64bit() ? 8u : 4u};
-        o.set(0, 0);
-        m.set_return(o.self);
-    };
-    auto ctor1 = [&mgr](Marshaler& m) {
-        const Obj o{m, self_of(m), m.cpu_is_64bit() ? 8u : 4u};
-        const GuestAddr ref = m.arg_ptr(first_arg(m));
-        const GuestAddr text = static_cast<GuestAddr>(m.read_ptr(ref).value_or(0));
-        if (text == 0) {
-            o.set(0, 0);
-        } else {
-            const GuestAddr copy = duplicate(mgr, m, text);
-            o.set(copy, copy != 0 ? 1 : 0);
-        }
-        m.set_return(o.self);
-    };
-    auto ctor2 = [](Marshaler& m) {
-        const Obj o{m, self_of(m), m.cpu_is_64bit() ? 8u : 4u};
-        const GuestAddr ref = m.arg_ptr(first_arg(m));
-        o.set(static_cast<GuestAddr>(m.read_ptr(ref).value_or(0)), 0);
-        m.set_return(o.self);
-    };
-    auto copy = [&mgr](Marshaler& m) {
-        const Obj o{m, self_of(m), m.cpu_is_64bit() ? 8u : 4u};
-        copy_from(mgr, m, o, m.arg_ptr(first_arg(m)));
-        m.set_return(o.self);
-    };
-    auto assign = [&mgr](Marshaler& m) {
-        const Obj o{m, self_of(m), m.cpu_is_64bit() ? 8u : 4u};
-        const GuestAddr src = m.arg_ptr(first_arg(m));
-        if (src != o.self) {
-            destroy(mgr, o);
-            copy_from(mgr, m, o, src);
-        }
-        m.set_return(o.self);
-    };
-    auto dtor = [&mgr](Marshaler& m) {
-        destroy(mgr, Obj{m, self_of(m), m.cpu_is_64bit() ? 8u : 4u});
-    };
-    auto what = [](Marshaler& m) {
-        const Obj o{m, self_of(m), m.cpu_is_64bit() ? 8u : 4u};
-        const GuestAddr text = o.what();
-        m.set_return(text != 0 ? text : g_unknown_text.load());
-    };
-    // void* exception::`deleting destructor'(unsigned flags): bit 0 frees the
-    // storage; bit 1 (vector form) destroys the array whose element count
-    // precedes it (MSVC's vector deleting destructor ABI).
-    // The scalar form (??_G) only looks at bit 0.
-    auto deleting_impl = [&mgr](Marshaler& m, bool vector) {
-        const u32 ps = m.cpu_is_64bit() ? 8u : 4u;
-        const GuestAddr self = self_of(m);
-        const u32 flags = m.arg32(first_arg(m));
-        const u32 size = ps == 8 ? 24u : 12u;  // sizeof(exception)
-        if (vector && (flags & 2)) {
-            const GuestAddr block = self - ps;
-            const u64 count = ps == 8 ? m.read_u64(block).value_or(0) : m.read_u32(block).value_or(0);
-            for (u64 i = count; i > 0; --i) destroy(mgr, Obj{m, self + static_cast<GuestAddr>((i - 1) * size), ps});
-            if (flags & 1) mgr.crt_free(block);
-            m.set_return(block);
-            return;
-        }
-        destroy(mgr, Obj{m, self, ps});
-        if (flags & 1) mgr.crt_free(self);
-        m.set_return(self);
-    };
-    auto deleting = [deleting_impl](Marshaler& m) { deleting_impl(m, true); };
-    auto scalar_deleting = [deleting_impl](Marshaler& m) { deleting_impl(m, false); };
+namespace {
 
+void msvcrt_exception_ctor0(Marshaler& m) {
+    const Obj o{m, self_of(m), m.cpu_is_64bit() ? 8u : 4u};
+    o.set(0, 0);
+    m.set_return(o.self);
+}
+
+void msvcrt_exception_ctor1(Marshaler& m, CrtMemoryManager& mgr) {
+    const Obj o{m, self_of(m), m.cpu_is_64bit() ? 8u : 4u};
+    const GuestAddr ref = m.arg_ptr(first_arg(m));
+    const GuestAddr text = static_cast<GuestAddr>(m.read_ptr(ref).value_or(0));
+    if (text == 0) {
+        o.set(0, 0);
+    } else {
+        const GuestAddr copy = duplicate(mgr, m, text);
+        o.set(copy, copy != 0 ? 1 : 0);
+    }
+    m.set_return(o.self);
+}
+
+void msvcrt_exception_ctor2(Marshaler& m) {
+    const Obj o{m, self_of(m), m.cpu_is_64bit() ? 8u : 4u};
+    const GuestAddr ref = m.arg_ptr(first_arg(m));
+    o.set(static_cast<GuestAddr>(m.read_ptr(ref).value_or(0)), 0);
+    m.set_return(o.self);
+}
+
+void msvcrt_exception_copy(Marshaler& m, CrtMemoryManager& mgr) {
+    const Obj o{m, self_of(m), m.cpu_is_64bit() ? 8u : 4u};
+    copy_from(mgr, m, o, m.arg_ptr(first_arg(m)));
+    m.set_return(o.self);
+}
+
+void msvcrt_exception_assign(Marshaler& m, CrtMemoryManager& mgr) {
+    const Obj o{m, self_of(m), m.cpu_is_64bit() ? 8u : 4u};
+    const GuestAddr src = m.arg_ptr(first_arg(m));
+    if (src != o.self) {
+        destroy(mgr, o);
+        copy_from(mgr, m, o, src);
+    }
+    m.set_return(o.self);
+}
+
+void msvcrt_exception_dtor(Marshaler& m, CrtMemoryManager& mgr) {
+    destroy(mgr, Obj{m, self_of(m), m.cpu_is_64bit() ? 8u : 4u});
+}
+
+void msvcrt_exception_what(Marshaler& m) {
+    const Obj o{m, self_of(m), m.cpu_is_64bit() ? 8u : 4u};
+    const GuestAddr text = o.what();
+    m.set_return(text != 0 ? text : g_unknown_text.load());
+}
+
+// void* exception::`deleting destructor'(unsigned flags): bit 0 frees the
+// storage; bit 1 (vector form) destroys the array whose element count
+// precedes it (MSVC's vector deleting destructor ABI).
+// The scalar form (??_G) only looks at bit 0.
+void exception_deleting_impl(Marshaler& m, CrtMemoryManager& mgr, bool vector) {
+    const u32 ps = m.cpu_is_64bit() ? 8u : 4u;
+    const GuestAddr self = self_of(m);
+    const u32 flags = m.arg32(first_arg(m));
+    const u32 size = ps == 8 ? 24u : 12u;  // sizeof(exception)
+    if (vector && (flags & 2)) {
+        const GuestAddr block = self - ps;
+        const u64 count = ps == 8 ? m.read_u64(block).value_or(0) : m.read_u32(block).value_or(0);
+        for (u64 i = count; i > 0; --i) destroy(mgr, Obj{m, self + static_cast<GuestAddr>((i - 1) * size), ps});
+        if (flags & 1) mgr.crt_free(block);
+        m.set_return(block);
+        return;
+    }
+    destroy(mgr, Obj{m, self, ps});
+    if (flags & 1) mgr.crt_free(self);
+    m.set_return(self);
+}
+
+void msvcrt_exception_deleting(Marshaler& m, CrtMemoryManager& mgr) { exception_deleting_impl(m, mgr, true); }
+
+void msvcrt_exception_scalar_deleting(Marshaler& m, CrtMemoryManager& mgr) { exception_deleting_impl(m, mgr, false); }
+
+constexpr ExportRow<CrtMemoryManager> kCrtExceptionClassExports[] = {
     // x86: __thiscall, `this` in ECX, callee pops the stack arguments.
-    exports.entries.push_back(ExportEntry{"??0exception@@QAE@XZ", 0, ctor0, 0});
-    exports.entries.push_back(ExportEntry{"??0exception@@QAE@ABQBD@Z", 0, ctor1, 4});
-    exports.entries.push_back(ExportEntry{"??0exception@@QAE@ABQBDH@Z", 0, ctor2, 8});
-    exports.entries.push_back(ExportEntry{"??0exception@@QAE@ABV0@@Z", 0, copy, 4});
-    exports.entries.push_back(ExportEntry{"??4exception@@QAEAAV0@ABV0@@Z", 0, assign, 4});
-    exports.entries.push_back(ExportEntry{"??1exception@@UAE@XZ", 0, dtor, 0});
-    exports.entries.push_back(ExportEntry{kWhat32, 0, what, 0});
-    exports.entries.push_back(ExportEntry{kDeleting32, 0, deleting, 4});
-    exports.entries.push_back(ExportEntry{kScalarDeleting32, 0, scalar_deleting, 4});
+    row<CrtMemoryManager, msvcrt_exception_ctor0>("??0exception@@QAE@XZ", 0, 0),
+    row<CrtMemoryManager, msvcrt_exception_ctor1>("??0exception@@QAE@ABQBD@Z", 0, 4),
+    row<CrtMemoryManager, msvcrt_exception_ctor2>("??0exception@@QAE@ABQBDH@Z", 0, 8),
+    row<CrtMemoryManager, msvcrt_exception_copy>("??0exception@@QAE@ABV0@@Z", 0, 4),
+    row<CrtMemoryManager, msvcrt_exception_assign>("??4exception@@QAEAAV0@ABV0@@Z", 0, 4),
+    row<CrtMemoryManager, msvcrt_exception_dtor>("??1exception@@UAE@XZ", 0, 0),
+    row<CrtMemoryManager, msvcrt_exception_what>(kWhat32, 0, 0),
+    row<CrtMemoryManager, msvcrt_exception_deleting>(kDeleting32, 0, 4),
+    row<CrtMemoryManager, msvcrt_exception_scalar_deleting>(kScalarDeleting32, 0, 4),
     // x64: `this` in RCX.
-    exports.entries.push_back(ExportEntry{"??0exception@@QEAA@XZ", 0, ctor0});
-    exports.entries.push_back(ExportEntry{"??0exception@@QEAA@AEBQEBD@Z", 0, ctor1});
-    exports.entries.push_back(ExportEntry{"??0exception@@QEAA@AEBQEBDH@Z", 0, ctor2});
-    exports.entries.push_back(ExportEntry{"??0exception@@QEAA@AEBV0@@Z", 0, copy});
-    exports.entries.push_back(ExportEntry{"??4exception@@QEAAAEAV0@AEBV0@@Z", 0, assign});
-    exports.entries.push_back(ExportEntry{"??1exception@@UEAA@XZ", 0, dtor});
-    exports.entries.push_back(ExportEntry{kWhat64, 0, what});
-    ExportEntry deleting64{kDeleting64, 0, scalar_deleting};
-    deleting64.internal = true;  // x64 msvcrt does not export it; the vftable slot needs it
-    exports.entries.push_back(std::move(deleting64));
+    row<CrtMemoryManager, msvcrt_exception_ctor0>("??0exception@@QEAA@XZ", 0, 0),
+    row<CrtMemoryManager, msvcrt_exception_ctor1>("??0exception@@QEAA@AEBQEBD@Z", 0, 0),
+    row<CrtMemoryManager, msvcrt_exception_ctor2>("??0exception@@QEAA@AEBQEBDH@Z", 0, 0),
+    row<CrtMemoryManager, msvcrt_exception_copy>("??0exception@@QEAA@AEBV0@@Z", 0, 0),
+    row<CrtMemoryManager, msvcrt_exception_assign>("??4exception@@QEAAAEAV0@AEBV0@@Z", 0, 0),
+    row<CrtMemoryManager, msvcrt_exception_dtor>("??1exception@@UEAA@XZ", 0, 0),
+    row<CrtMemoryManager, msvcrt_exception_what>(kWhat64, 0, 0),
+    // x64 msvcrt does not export it; the vftable slot needs it
+    internal_row<CrtMemoryManager, msvcrt_exception_scalar_deleting>(kDeleting64, 0, 0),
+};
+
+}  // namespace
+
+void add_crt_exception_class_exports(DllExports& exports, CrtMemoryManager& mgr) {
+    append_rows(exports, kCrtExceptionClassExports, mgr);
 }
 
 GuestAddr publish_crt_exception_vftable(GuestMemory& memory, const ThunkRegistry& thunks, bool is64,
@@ -263,4 +280,4 @@ GuestAddr publish_crt_exception_vftable(GuestMemory& memory, const ThunkRegistry
 
 GuestAddr crt_exception_vftable() noexcept { return static_cast<GuestAddr>(g_vftable.load()); }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

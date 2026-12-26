@@ -65,9 +65,9 @@ TEST_F(AuthzManagerTest, FreeClaimDictionaryDoesNotCrash) {
 // Thunk Table Tests
 // =============================================================================
 
-TEST_F(AuthzManagerTest, ThunksContainFourEntries) {
+TEST_F(AuthzManagerTest, ThunksContainEveryExport) {
     DllExports exports = create_authz_thunks(mgr_);
-    EXPECT_EQ(exports.entries.size(), 4u);
+    EXPECT_EQ(exports.entries.size(), 12u);  // 4 claim helpers + 8 Authz* exports
 }
 
 TEST_F(AuthzManagerTest, ThunkFreeClaimDefinitions) {

@@ -108,7 +108,7 @@ protected:
 // BMI1
 // ---------------------------------------------------------------------------
 
-// ANDN EAX, ECX, EDX — C4 E2 70 F2 C2 (dest=EAX, src1=ECX via vvvv, src2=EDX)
+// ANDN EAX, ECX, EDX -- C4 E2 70 F2 C2 (dest=EAX, src1=ECX via vvvv, src2=EDX)
 TEST_F(OracleBmi64, Andn32) {
     for (uint64_t a : probes()) {
         for (uint64_t b : probes()) {
@@ -118,7 +118,7 @@ TEST_F(OracleBmi64, Andn32) {
     }
 }
 
-// ANDN RAX, RCX, RDX — C4 E2 F0 F2 C2 (VEX.W1)
+// ANDN RAX, RCX, RDX -- C4 E2 F0 F2 C2 (VEX.W1)
 TEST_F(OracleBmi64, Andn64) {
     for (uint64_t a : probes()) {
         for (uint64_t b : probes()) {
@@ -128,7 +128,7 @@ TEST_F(OracleBmi64, Andn64) {
     }
 }
 
-// BLSR EAX, ECX — C4 E2 78 F3 C9 (dest in vvvv, /1)
+// BLSR EAX, ECX -- C4 E2 78 F3 C9 (dest in vvvv, /1)
 TEST_F(OracleBmi64, Blsr32) {
     for (uint64_t v : probes()) {
         run_triplet(seed(0, v, 0), {0xC4, 0xE2, 0x78, 0xF3, 0xC9});
@@ -141,7 +141,7 @@ TEST_F(OracleBmi64, Blsr64) {
     }
 }
 
-// BLSMSK EAX, ECX — /2
+// BLSMSK EAX, ECX -- /2
 TEST_F(OracleBmi64, Blsmsk32) {
     for (uint64_t v : probes()) {
         run_triplet(seed(0, v, 0), {0xC4, 0xE2, 0x78, 0xF3, 0xD1});
@@ -154,7 +154,7 @@ TEST_F(OracleBmi64, Blsmsk64) {
     }
 }
 
-// BLSI EAX, ECX — /3
+// BLSI EAX, ECX -- /3
 TEST_F(OracleBmi64, Blsi32) {
     for (uint64_t v : probes()) {
         run_triplet(seed(0, v, 0), {0xC4, 0xE2, 0x78, 0xF3, 0xD9});
@@ -172,7 +172,7 @@ TEST_F(OracleBmi64, Blsi64) {
 // the other BMI1 writers, so it needs its own mask.
 constexpr uint32_t kBextrFlagsMask = kBmiFlagsMask & ~0x80u;
 
-// BEXTR EAX, ECX, EDX — C4 E2 68 F7 C1. EDX[7:0] = start, EDX[15:8] = length.
+// BEXTR EAX, ECX, EDX -- C4 E2 68 F7 C1. EDX[7:0] = start, EDX[15:8] = length.
 TEST_F(OracleBmi64, Bextr32) {
     static const uint64_t controls[] = {
         0x0000, 0x0800, 0x0801, 0x1008, 0x2000, 0x0020, 0xFFFF, 0x4010,
@@ -201,7 +201,7 @@ TEST_F(OracleBmi64, Bextr64) {
 // BMI2
 // ---------------------------------------------------------------------------
 
-// BZHI EAX, ECX, EDX — C4 E2 68 F5 C1. EDX[7:0] is the bit index.
+// BZHI EAX, ECX, EDX -- C4 E2 68 F5 C1. EDX[7:0] is the bit index.
 TEST_F(OracleBmi64, Bzhi32) {
     static const uint64_t indices[] = {0, 1, 8, 31, 32, 33, 63, 64, 0xFF, 0x100};
     for (uint64_t v : probes()) {
@@ -220,7 +220,7 @@ TEST_F(OracleBmi64, Bzhi64) {
     }
 }
 
-// MULX EAX, ECX, EDX — C4 E2 73 F6 C2. Implicit EDX multiplicand; high half to
+// MULX EAX, ECX, EDX -- C4 E2 73 F6 C2. Implicit EDX multiplicand; high half to
 // the ModRM.reg dest, low half to vvvv. No flags.
 TEST_F(OracleBmi64, Mulx32) {
     for (uint64_t a : probes()) {
@@ -238,7 +238,7 @@ TEST_F(OracleBmi64, Mulx64) {
     }
 }
 
-// RORX EAX, ECX, imm8 — C4 E3 7B F0 C1 ib. No flags; count masks to 5/6 bits.
+// RORX EAX, ECX, imm8 -- C4 E3 7B F0 C1 ib. No flags; count masks to 5/6 bits.
 TEST_F(OracleBmi64, Rorx32) {
     static const uint8_t counts[] = {0, 1, 7, 31, 32, 33, 63, 255};
     for (uint64_t v : probes()) {
@@ -316,7 +316,7 @@ TEST_F(OracleBmi64, Sarx64) {
     }
 }
 
-// PEXT / PDEP EAX, ECX, EDX — mask in EDX. No flags. These have no ARM64
+// PEXT / PDEP EAX, ECX, EDX -- mask in EDX. No flags. These have no ARM64
 // equivalent, so a helper call is the correct lowering rather than an
 // open-coded loop.
 TEST_F(OracleBmi64, Pext32) {
@@ -352,29 +352,29 @@ TEST_F(OracleBmi64, Pdep64) {
 }
 
 // ---------------------------------------------------------------------------
-// MOVBE — byte-swapped load/store, no flags. Memory operand only (the
+// MOVBE -- byte-swapped load/store, no flags. Memory operand only (the
 // register-source form is #UD).
 // ---------------------------------------------------------------------------
 
-// MOVBE EAX, [RDI] — 0F 38 F0 07
+// MOVBE EAX, [RDI] -- 0F 38 F0 07
 TEST_F(OracleBmi64, MovbeLoad32) {
     run_triplet(seed(0xDEAD'BEEF'DEAD'BEEFull, 0, 0),
                 {0x0F, 0x38, 0xF0, 0x07}, kArithFlagsMask);
 }
 
-// MOVBE RAX, [RDI] — REX.W 0F 38 F0 07
+// MOVBE RAX, [RDI] -- REX.W 0F 38 F0 07
 TEST_F(OracleBmi64, MovbeLoad64) {
     run_triplet(seed(0xDEAD'BEEF'DEAD'BEEFull, 0, 0),
                 {0x48, 0x0F, 0x38, 0xF0, 0x07}, kArithFlagsMask);
 }
 
-// MOVBE AX, [RDI] — 66 0F 38 F0 07. Only the low 16 bits of RAX are written.
+// MOVBE AX, [RDI] -- 66 0F 38 F0 07. Only the low 16 bits of RAX are written.
 TEST_F(OracleBmi64, MovbeLoad16) {
     run_triplet(seed(0xDEAD'BEEF'DEAD'BEEFull, 0, 0),
                 {0x66, 0x0F, 0x38, 0xF0, 0x07}, kArithFlagsMask);
 }
 
-// MOVBE [RDI], EAX — 0F 38 F1 07
+// MOVBE [RDI], EAX -- 0F 38 F1 07
 TEST_F(OracleBmi64, MovbeStore32) {
     run_triplet(seed(0x0123'4567'89AB'CDEFull, 0, 0),
                 {0x0F, 0x38, 0xF1, 0x07}, kArithFlagsMask);
@@ -385,7 +385,7 @@ TEST_F(OracleBmi64, MovbeStore64) {
                 {0x48, 0x0F, 0x38, 0xF1, 0x07}, kArithFlagsMask);
 }
 
-// MOVBE [RDI], AX — writes exactly two bytes; the rest of the page must not move.
+// MOVBE [RDI], AX -- writes exactly two bytes; the rest of the page must not move.
 TEST_F(OracleBmi64, MovbeStore16) {
     run_triplet(seed(0x0123'4567'89AB'CDEFull, 0, 0),
                 {0x66, 0x0F, 0x38, 0xF1, 0x07}, kArithFlagsMask);
@@ -412,7 +412,7 @@ static State f16_seed(const uint32_t lanes[4]) {
     return s;
 }
 
-// VCVTPH2PS xmm0, xmm1 — C4 E2 79 13 C1
+// VCVTPH2PS xmm0, xmm1 -- C4 E2 79 13 C1
 TEST_F(OracleBmi64, Vcvtph2psWidens) {
     static const uint32_t cases[][4] = {
         {0x3C00BC00u, 0x00008000u, 0u, 0u},  // halves: 1, -1, +0, -0

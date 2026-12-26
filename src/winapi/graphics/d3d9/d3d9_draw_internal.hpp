@@ -140,13 +140,13 @@ inline constexpr u32 D3DFVF_TEXCOUNT_SHIFT = 8;
 
 /// Matrix math is shared with the DirectX 7 fixed-function path; see
 /// `graphics/shaders/ff_uniforms.hpp` for the row-major/row-vector contract.
-using Matrix = graphics::FFMatrix;
+using Matrix = ::vitreo::graphics::FFMatrix;
 
-inline constexpr Matrix IDENTITY = graphics::FF_IDENTITY_MATRIX;
+inline constexpr Matrix IDENTITY = ::vitreo::graphics::FF_IDENTITY_MATRIX;
 
 /// Unpack a D3DCOLOR into the RGBA order the generated shaders expect.
 [[nodiscard]] inline std::array<float, 4> color_to_rgba(u32 color) {
-    return graphics::ff_color_to_rgba(color);
+    return ::vitreo::graphics::ff_color_to_rgba(color);
 }
 
 [[nodiscard]] inline const D3D9Manager::FvfElement* find_fvf_element(

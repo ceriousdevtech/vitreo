@@ -3,15 +3,19 @@
 
 #include "capsule/registry/registry.hpp"
 
+#include <vitreo/case_fold.hpp>
+
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 
 #include <codecvt>
 #include <charconv>
-#include <cwctype>
+#include <csignal>
 #include <cstdio>
 #include <fstream>
 #include <locale>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <unistd.h>
@@ -39,6 +43,15 @@ void store_value(RegNode* node, const std::wstring& name, RegValue value) {
     } else {
         node->values.emplace(name, std::move(value));
     }
+}
+
+/// Whether @p node holds exactly @p value under @p name. Storing it again
+/// changes nothing a reader can see, here or in another process (the live
+/// journal is replayed first), so it needs no journal record.
+bool holds_value(const RegNode* node, const std::wstring& name, const RegValue& value) {
+    const auto it = node->values.find(name);
+    return it != node->values.end() && it->second.type == value.type &&
+           it->second.raw_type == value.raw_type && it->second.data == value.data;
 }
 
 /// A key's value names in enumeration (creation) order.
@@ -316,6 +329,7 @@ VoidResult Registry::set_value(RegHandle key,
         const bool user = merged->second.user != nullptr;
         RegNode* target = user ? merged->second.user : merged->second.machine;
         if (target == nullptr) return VoidResult::err(Error::InvalidHandle);
+        if (holds_value(target, std::wstring(name), value)) return VoidResult::ok();
         store_value(target, std::wstring(name), value);
         record_live_value(journal_path(user ? merged->second.user_path
                                            : merged->second.machine_path),
@@ -329,6 +343,7 @@ VoidResult Registry::set_value(RegHandle key,
     }
 
     std::wstring name_str(name);
+    if (holds_value(node, name_str, value)) return VoidResult::ok();
     store_value(node, name_str, value);
     if (const auto info = m_handle_info.find(key); info != m_handle_info.end()) {
         record_live_value(journal_path(info->second.path), name, value);
@@ -475,7 +490,7 @@ RegNode* Registry::walk_path(RegNode* root,
 }
 
 // =============================================================================
-// Persistence helpers — simple line-based text format
+// Persistence helpers -- simple line-based text format
 // =============================================================================
 //
 // Format per hive file (e.g. HKLM.reg):
@@ -726,14 +741,19 @@ bool deserialize_value(const std::string& type_data, RegValue& out) {
 /// at every process start, so a saved copy would only resurrect stale values.
 bool volatile_hardware_key(const RegNode* parent, const RegNode* child) {
     if (parent == nullptr || parent->name != L"HKEY_LOCAL_MACHINE") return false;
-    std::wstring name = child->name;
-    for (wchar_t& c : name) c = static_cast<wchar_t>(std::towupper(c));
-    return name == L"HARDWARE";
+    return ordinal_iequals(child->name, L"HARDWARE");
 }
 
 void write_node(std::ofstream& out, const RegNode* node, const std::string& path) {
     // Write key header
     out << "[" << escape_string(path) << "]\n";
+    // A '#' line, so readers that predate key security skip it.
+    if (!node->security.empty()) {
+        static constexpr char kHex[] = "0123456789abcdef";
+        out << "#Security=";
+        for (const u8 byte : node->security) out << kHex[byte >> 4] << kHex[byte & 15];
+        out << "\n";
+    }
 
     // Write values
     // In enumeration order, so a reload recreates the same order.
@@ -763,6 +783,24 @@ void read_hive(std::ifstream& in, RegNode* root) {
     RegNode* current_node = root;
 
     while (std::getline(in, line)) {
+        // The key's stored security descriptor (written by write_node).
+        constexpr std::string_view kSecurity = "#Security=";
+        if (line.starts_with(kSecurity)) {
+            const std::string_view hex = std::string_view(line).substr(kSecurity.size());
+            std::vector<u8> sd;
+            bool ok = hex.size() % 2 == 0;
+            auto nibble = [&ok](char c) -> u8 {
+                if (c >= '0' && c <= '9') return static_cast<u8>(c - '0');
+                if (c >= 'a' && c <= 'f') return static_cast<u8>(c - 'a' + 10);
+                ok = false;
+                return 0;
+            };
+            for (usize i = 0; ok && i + 1 < hex.size(); i += 2) {
+                sd.push_back(static_cast<u8>((nibble(hex[i]) << 4) | nibble(hex[i + 1])));
+            }
+            if (ok) current_node->security = std::move(sd);
+            continue;
+        }
         // Skip empty lines
         if (line.empty() || line[0] == '#') continue;
 
@@ -834,6 +872,25 @@ std::string live_hex(std::string_view text) {
     return bytes_to_hex(std::vector<u8>(text.begin(), text.end()));
 }
 
+/// Removes the temporary hive files ("HKLM.reg.tmp.<pid>.<address>") of
+/// processes that ended while they were saving.
+void remove_abandoned_hive_files(const std::filesystem::path& directory) {
+    constexpr std::string_view kInfix = ".reg.tmp.";
+    std::error_code ec;
+    std::vector<std::filesystem::path> abandoned;
+    for (const auto& entry : std::filesystem::directory_iterator(directory, ec)) {
+        const std::string name = entry.path().filename().string();
+        const usize at = name.find(kInfix);
+        if (at == std::string::npos) continue;
+        long long pid = 0;
+        const char* const first = name.data() + at + kInfix.size();
+        const auto parsed = std::from_chars(first, name.data() + name.size(), pid);
+        if (parsed.ec != std::errc{} || pid <= 0) continue;
+        if (::kill(static_cast<pid_t>(pid), 0) != 0 && errno == ESRCH) abandoned.push_back(entry.path());
+    }
+    for (const auto& path : abandoned) std::filesystem::remove(path, ec);
+}
+
 std::string live_unhex(std::string_view text) {
     const auto bytes = hex_to_bytes(std::string(text));
     return std::string(bytes.begin(), bytes.end());
@@ -861,9 +918,7 @@ RegNode* Registry::live_write_node(std::wstring_view canonical_path,
     // only the root name is matched case-folded.
     const std::wstring path(canonical_path);
     const usize separator = path.find(L'\\');
-    std::wstring root_name = path.substr(0, separator);
-    std::transform(root_name.begin(), root_name.end(), root_name.begin(),
-                   [](wchar_t ch) { return std::towlower(ch); });
+    const std::wstring root_name = ordinal_lower_key(path.substr(0, separator));
     const std::wstring relative = separator == std::wstring::npos
         ? std::wstring{} : path.substr(separator + 1);
     const auto parts = split_reg_path(relative);
@@ -896,9 +951,7 @@ void Registry::live_delete_node(std::wstring_view canonical_path) {
     // only the root name is matched case-folded.
     const std::wstring path(canonical_path);
     const usize separator = path.find(L'\\');
-    std::wstring root_name = path.substr(0, separator);
-    std::transform(root_name.begin(), root_name.end(), root_name.begin(),
-                   [](wchar_t ch) { return std::towlower(ch); });
+    const std::wstring root_name = ordinal_lower_key(path.substr(0, separator));
     const std::wstring relative = separator == std::wstring::npos
         ? std::wstring{} : path.substr(separator + 1);
     auto parts = split_reg_path(relative);
@@ -962,10 +1015,18 @@ void Registry::apply_live_record(std::string_view record) {
         (void)rename_physical(split_reg_path(path),utf8_to_wstring(live_unhex(fields[2])));
         return;
     }
+    if (fields[0] == "X" && fields.size() == 3) {
+        RegNode* node = live_write_node(path, false);
+        if (node != nullptr) {
+            const std::string bytes = live_unhex(fields[2]);
+            node->security.assign(bytes.begin(), bytes.end());
+        }
+        return;
+    }
     if (fields[0] == "K") live_delete_node(path);
 }
 
-void Registry::sync_live_journal(const SnapshotOffsets* snapshot_offsets) {
+void Registry::sync_live_journal(const SnapshotOffsets* saved_offsets) {
     if (m_registry_dir.empty()) return;
     const auto path = m_registry_dir / "live.reglog";
     const int fd = ::open(path.c_str(), O_RDONLY | O_CREAT, 0600);
@@ -982,7 +1043,16 @@ void Registry::sync_live_journal(const SnapshotOffsets* snapshot_offsets) {
     }
     const u64 file_size = static_cast<u64>(status.st_size);
     if (m_live_journal_offset > file_size) m_live_journal_offset = 0;
-    if (snapshot_offsets != nullptr && !snapshot_offsets->empty()) {
+    std::optional<SnapshotOffsets> snapshot_offsets;
+    if (saved_offsets != nullptr) {
+        snapshot_offsets = *saved_offsets;
+        // A hive that is ahead of the journal was saved before the journal was
+        // emptied (restart_journal): it has none of what is in it now.
+        for (auto& [root, offset] : *snapshot_offsets) {
+            if (offset > file_size) offset = 0;
+        }
+    }
+    if (snapshot_offsets && !snapshot_offsets->empty()) {
         const auto earliest = std::min_element(
             snapshot_offsets->begin(), snapshot_offsets->end(),
             [](const auto& a, const auto& b) { return a.second < b.second; });
@@ -1109,6 +1179,81 @@ void Registry::record_live_key_delete(std::wstring_view canonical_path) {
         wstring_to_utf8(std::wstring(canonical_path))));
 }
 
+void Registry::record_live_security(std::wstring_view canonical_path,
+                                    const std::vector<u8>& sd) {
+    append_live_record("X\t" + live_hex(wstring_to_utf8(std::wstring(canonical_path))) +
+                       "\t" + live_hex(std::string(sd.begin(), sd.end())));
+}
+
+std::optional<Registry::KeyPath> Registry::physical_path(RegHandle key) const {
+    std::lock_guard lock(m_mutex);
+    if (const auto merged = m_merged_handles.find(key); merged != m_merged_handles.end()) {
+        if (key == HKEY_CLASSES_ROOT) return merged->second.machine_path;
+        if (merged->second.user != nullptr) return merged->second.user_path;
+        if (merged->second.machine != nullptr) return merged->second.machine_path;
+        return std::nullopt;
+    }
+    // The predefined roots name their hive's root key.
+    if (key == HKEY_LOCAL_MACHINE) return KeyPath{m_hklm->name};
+    if (key == HKEY_CURRENT_USER) return KeyPath{m_hkcu->name};
+    if (key == HKEY_USERS) return KeyPath{m_hku->name};
+    if (resolve(key) == nullptr) return std::nullopt;
+    const auto info = m_handle_info.find(key);
+    if (info == m_handle_info.end()) return std::nullopt;
+    return info->second.path;
+}
+
+std::optional<std::vector<u8>> Registry::security_at(const KeyPath& path) const {
+    std::lock_guard lock(m_mutex);
+    const_cast<Registry*>(this)->sync_live_journal();
+    const RegNode* node = const_cast<Registry*>(this)->walk_physical(path, false);
+    if (node == nullptr) return std::nullopt;
+    return node->security;
+}
+
+VoidResult Registry::set_security_at(const KeyPath& path, std::vector<u8> sd) {
+    std::lock_guard lock(m_mutex);
+    sync_live_journal();
+    RegNode* node = walk_physical(path, false);
+    if (node == nullptr) return VoidResult::err(Error::NotFound);
+    node->security = sd;
+    record_live_security(journal_path(path), sd);
+    return VoidResult::ok();
+}
+
+std::optional<std::vector<std::vector<u8>>> Registry::security_chain(const KeyPath& path) const {
+    std::lock_guard lock(m_mutex);
+    const_cast<Registry*>(this)->sync_live_journal();
+    if (path.empty()) return std::nullopt;
+    const RegNode* node = root_node(path[0]);
+    if (node == nullptr) return std::nullopt;
+    std::vector<std::vector<u8>> chain;
+    chain.reserve(path.size());
+    chain.push_back(node->security);
+    for (usize i = 1; i < path.size(); ++i) {
+        const auto it = node->children.find(path[i]);
+        if (it == node->children.end()) return std::nullopt;
+        node = it->second.get();
+        chain.push_back(node->security);
+    }
+    return chain;
+}
+
+bool Registry::key_security_legacy() const {
+    std::lock_guard lock(m_mutex);
+    return m_key_security_legacy;
+}
+
+std::vector<std::wstring> Registry::child_names_at(const KeyPath& path) const {
+    std::lock_guard lock(m_mutex);
+    const_cast<Registry*>(this)->sync_live_journal();
+    std::vector<std::wstring> out;
+    const RegNode* node = const_cast<Registry*>(this)->walk_physical(path, false);
+    if (node == nullptr) return out;
+    for (const auto& [name, child] : node->children) out.push_back(child->name);
+    return out;
+}
+
 void Registry::record_live_key_rename(std::wstring_view canonical_path,
                                       std::wstring_view new_name) {
     append_live_record("R\t" + live_hex(wstring_to_utf8(std::wstring(canonical_path))) +
@@ -1125,6 +1270,12 @@ void Registry::save(const std::filesystem::path& registry_dir) {
     sync_live_journal();
     std::error_code ec;
     std::filesystem::create_directories(registry_dir, ec);
+    (void)write_hives(registry_dir, m_live_journal_offset);
+}
+
+bool Registry::write_hives(const std::filesystem::path& registry_dir, u64 journal_offset) {
+    std::error_code ec;
+    bool all_written = true;
 
     struct HiveInfo {
         const char* filename;
@@ -1147,14 +1298,23 @@ void Registry::save(const std::filesystem::path& registry_dir) {
         if (!out.is_open()) {
             VITREO_TRACE( "[registry] Warning: cannot write %s\n",
                          path.string().c_str());
+            all_written = false;
             continue;
         }
         out << "# Vitreo Registry Hive: " << hive.filename << "\n"
-            << "# Vitreo Journal Offset: " << m_live_journal_offset << "\n\n";
+            << "# Vitreo Journal Offset: " << journal_offset << "\n"
+            << "# Vitreo Key Security: " << (m_key_security_legacy ? "legacy" : "enforced") << "\n\n";
         write_node(out, hive.root, "");
         out.close();
+        if (out.fail()) {  // a full disk: the hive that is there stays
+            std::filesystem::remove(temporary, ec);
+            ec.clear();
+            all_written = false;
+            continue;
+        }
         std::filesystem::rename(temporary, path, ec);
         if (ec) {
+            all_written = false;
             VITREO_TRACE("[registry] Warning: cannot replace %s: %s\n",
                          path.string().c_str(), ec.message().c_str());
             std::filesystem::remove(temporary, ec);
@@ -1163,6 +1323,52 @@ void Registry::save(const std::filesystem::path& registry_dir) {
         }
         VITREO_TRACE( "[registry] Saved %s\n", path.string().c_str());
     }
+    return all_written;
+}
+
+// =============================================================================
+// The journal's life
+// =============================================================================
+
+Registry::~Registry() {
+    if (m_users_fd >= 0) ::close(m_users_fd);
+}
+
+bool Registry::join_users(const std::filesystem::path& registry_dir) {
+    if (m_users_fd >= 0) {
+        ::close(m_users_fd);
+        m_users_fd = -1;
+    }
+    const auto path = registry_dir / "live.users";
+    m_users_fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (m_users_fd < 0) return false;
+    if (::flock(m_users_fd, LOCK_EX | LOCK_NB) == 0) return true;
+    // Waits only for a process that is restarting the journal.
+    (void)::flock(m_users_fd, LOCK_SH);
+    return false;
+}
+
+void Registry::restart_journal() {
+    // Short journals stay: saving the hives costs more than reading them.
+    constexpr u64 kLongJournal = 1024 * 1024;
+    if (m_live_journal_offset < kLongJournal) return;
+    const auto path = m_registry_dir / "live.reglog";
+    const int fd = ::open(path.c_str(), O_RDWR | O_CLOEXEC);
+    if (fd < 0) return;
+    struct stat status{};
+    // The hives take over everything the journal says, so it must have been
+    // read to its end. Their offset is its end until it is empty: a journal
+    // must not be replayed over what it led to (a key renamed since would come
+    // back). A stop after that leaves hives ahead of the journal, which load()
+    // puts right.
+    if (::flock(fd, LOCK_EX) == 0 && ::fstat(fd, &status) == 0 &&
+        static_cast<u64>(status.st_size) == m_live_journal_offset &&
+        write_hives(m_registry_dir, m_live_journal_offset) && ::ftruncate(fd, 0) == 0) {
+        m_live_journal_offset = 0;
+        (void)write_hives(m_registry_dir, 0);
+        remove_abandoned_hive_files(m_registry_dir);
+    }
+    ::close(fd);
 }
 
 // =============================================================================
@@ -1175,6 +1381,7 @@ void Registry::load(const std::filesystem::path& registry_dir) {
     m_live_journal_offset = 0;
     std::error_code directory_error;
     std::filesystem::create_directories(registry_dir, directory_error);
+    const bool only_user = join_users(registry_dir);
     struct HiveInfo {
         const char* filename;
         RegNode* root;
@@ -1195,7 +1402,7 @@ void Registry::load(const std::filesystem::path& registry_dir) {
         auto path = registry_dir / hive.filename;
         std::ifstream in(path);
         if (!in.is_open()) {
-            // Missing file — silently skip (first run or empty hive)
+            // Missing file -- silently skip (first run or empty hive)
             continue;
         }
         // Each atomic hive snapshot records which journal prefix it includes.
@@ -1211,11 +1418,28 @@ void Registry::load(const std::filesystem::path& registry_dir) {
             if (parsed.ec != std::errc{} || parsed.ptr != number.data()+number.size()) snapshot_offset = 0;
         }
         snapshot->second = snapshot_offset;
+        // A hive saved before keys carried descriptors has no key-security
+        // header; one saved since says which mode the capsule is in.
+        std::string security_line;
+        std::getline(in, security_line);
+        constexpr std::string_view security_marker = "# Vitreo Key Security: ";
+        if (!security_line.starts_with(security_marker) ||
+            std::string_view(security_line).substr(security_marker.size()) != "enforced") {
+            m_key_security_legacy = true;
+        }
         in.clear();in.seekg(0);
         read_hive(in, hive.root);
         VITREO_TRACE( "[registry] Loaded %s\n", path.string().c_str());
     }
     sync_live_journal(&snapshot_offsets);
+    if (only_user) {
+        const bool ahead = std::any_of(
+            snapshot_offsets.begin(), snapshot_offsets.end(),
+            [this](const auto& saved) { return saved.second > m_live_journal_offset; });
+        if (ahead) (void)write_hives(registry_dir, m_live_journal_offset);
+        restart_journal();
+        (void)::flock(m_users_fd, LOCK_SH);
+    }
 }
 
 } // namespace vitreo::capsule

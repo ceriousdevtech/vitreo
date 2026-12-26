@@ -5,14 +5,12 @@
 
 #include <vitreo/common.hpp>
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 
 #include <mutex>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class FileManager;
-class Marshaler;
+namespace vitreo::winapi::inline imagehlp {
 
 /// Implements the ImageHlp certificate APIs against capsule-backed file
 /// handles. Microsoft documents ImageHlp as single-threaded, so the manager
@@ -36,4 +34,4 @@ private:
 
 DllExports create_imagehlp_thunks(ImageHlpManager& manager);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::imagehlp

@@ -2,12 +2,117 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 
 /// @file ir_runtime_helpers.cpp
-/// @brief Host helpers that emitted Tier 1 code calls by BLR: DIV/IDIV and the PUSHF/POPF flag image (declared in
-///        ir_emit_internal.hpp).
+/// @brief Host helpers that emitted Tier 1 code calls by BLR: DIV/IDIV, the PUSHF/POPF flag image and the slow path
+///        of a LOCKed read-modify-write (declared in ir_emit_internal.hpp).
 
+#include <atomic>
+
+#include "../jit_helpers_internal.hpp"
+#include "../jit_helpers_lock_internal.hpp"
+#include "core/cpu/divide64.hpp"
+#include "core/cpu/lock_prefix.hpp"
+#include "core/memory/write_watch_traps.hpp"
 #include "ir_emit_internal.hpp"
 
 namespace vitreo::cpu::jit {
+
+namespace {
+
+template <typename T>
+[[nodiscard]] T atomic_result(ir::AtomicKind kind, T old, T source,
+                              T expected) noexcept {
+    switch (kind) {
+    case ir::AtomicKind::Add: return static_cast<T>(old + source);
+    case ir::AtomicKind::Clr: return static_cast<T>(old & static_cast<T>(~source));
+    case ir::AtomicKind::Set: return static_cast<T>(old | source);
+    case ir::AtomicKind::Eor: return static_cast<T>(old ^ source);
+    case ir::AtomicKind::Swp: return source;
+    case ir::AtomicKind::Cas: return old == expected ? source : old;
+    }
+    return old;
+}
+
+template <typename T>
+[[nodiscard]] T host_atomic_rmw(Byte* host, ir::AtomicKind kind, T source,
+                                T expected) noexcept {
+    std::atomic_ref<T> cell(*reinterpret_cast<T*>(host));
+    switch (kind) {
+    case ir::AtomicKind::Add: return cell.fetch_add(source);
+    case ir::AtomicKind::Clr: return cell.fetch_and(static_cast<T>(~source));
+    case ir::AtomicKind::Set: return cell.fetch_or(source);
+    case ir::AtomicKind::Eor: return cell.fetch_xor(source);
+    case ir::AtomicKind::Swp: return cell.exchange(source);
+    case ir::AtomicKind::Cas: cell.compare_exchange_strong(expected, source); return expected;
+    }
+    return 0;
+}
+
+template <typename T>
+[[nodiscard]] u64 locked_rmw(CpuState* cpu, GuestMemory* mem, GuestAddr addr,
+                             ir::AtomicKind kind, u64 source_bits,
+                             u64 expected_bits) {
+    const T source = static_cast<T>(source_bits);
+    const T expected = static_cast<T>(expected_bits);
+    // A locked RMW is a store through the host mapping, which nothing else
+    // records for GetWriteWatch: over-report, never under-report.
+    write_watch::record_store(addr, sizeof(T));
+    Byte* host = mem->host_ptr_store(addr, sizeof(T));
+    LockPrefixGuard guard(host, sizeof(T));
+    if (host != nullptr && reinterpret_cast<uintptr_t>(host) % sizeof(T) == 0)
+        return host_atomic_rmw<T>(host, kind, source, expected);
+    // No writable host pointer, or a split lock. CMPXCHG checks that the
+    // destination is writable whether or not it stores.
+    if (kind == ir::AtomicKind::Cas && host == nullptr &&
+        jit_cmpxchg_dest_faults(cpu, mem, addr, sizeof(T))) {
+        return 0;
+    }
+    T old{};
+    bool ok = false;
+    const auto access = [&](auto read, auto write) {
+        const auto result = read();
+        if (!result.is_ok()) return;
+        old = result.value();
+        const T next = atomic_result(kind, old, source, expected);
+        ok = (kind == ir::AtomicKind::Cas && old != expected) ||
+             !write(next).is_err();
+    };
+    if constexpr (sizeof(T) == 1)
+        access([&] { return mem->read_u8(addr); }, [&](T v) { return mem->write_u8(addr, v); });
+    else if constexpr (sizeof(T) == 2)
+        access([&] { return mem->read_u16(addr); }, [&](T v) { return mem->write_u16(addr, v); });
+    else if constexpr (sizeof(T) == 4)
+        access([&] { return mem->read_u32(addr); }, [&](T v) { return mem->write_u32(addr, v); });
+    else
+        access([&] { return mem->read_u64(addr); }, [&](T v) { return mem->write_u64(addr, v); });
+    if (!ok) {
+        jit_lock_raise_av(cpu, addr, true);
+        return 0;
+    }
+    return old;
+}
+
+}  // namespace
+
+extern "C" u64 jit_ir_atomic_rmw(CpuState* cpu, GuestMemory* mem, u64 addr,
+                                 u64 source, u64 expected, u32 form) {
+    const auto kind = static_cast<ir::AtomicKind>(form >> 4);
+    const u32 size = 1u << (form & 3u);
+    const GuestAddr at = static_cast<GuestAddr>(addr);
+    // XCHG into translated code is left to the interpreter, as for the
+    // stencil's XCHG.
+    if (kind == ir::AtomicKind::Swp &&
+        jit_exchange_rewrites_code(cpu, mem, addr, size)) {
+        return 0;
+    }
+    const ExchangeBesideCode report(
+        kind == ir::AtomicKind::Swp ? mem : nullptr, addr, size);
+    switch (size) {
+    case 1: return locked_rmw<u8>(cpu, mem, at, kind, source, expected);
+    case 2: return locked_rmw<u16>(cpu, mem, at, kind, source, expected);
+    case 4: return locked_rmw<u32>(cpu, mem, at, kind, source, expected);
+    default: return locked_rmw<u64>(cpu, mem, at, kind, source, expected);
+    }
+}
 
 // DIV / IDIV at every width.
 //
@@ -85,34 +190,10 @@ extern "C" int jit_ir_divide(CpuState* cpu, u64 divisor_bits, u32 kind) {
         cpu->gpr.set32(kRdx, static_cast<u32>(static_cast<i32>(dividend % divisor)));
         return 0;
     }
-    case ir::DivideKind::Div64: {
-        using u128 = unsigned __int128;
-        const u64 divisor = divisor_bits;
-        if (divisor == 0) return 1;
-        const u128 dividend =
-            (static_cast<u128>(cpu->gpr.get64(kRdx)) << 64) | cpu->gpr.get64(kRax);
-        const u128 quotient = dividend / divisor;
-        if (quotient > UINT64_MAX) return 1;
-        cpu->gpr.set64(kRax, static_cast<u64>(quotient));
-        cpu->gpr.set64(kRdx, static_cast<u64>(dividend % divisor));
-        return 0;
-    }
-    case ir::DivideKind::Idiv64: {
-        using i128 = __int128;
-        using u128 = unsigned __int128;
-        const i64 divisor = static_cast<i64>(divisor_bits);
-        if (divisor == 0) return 1;
-        const i128 dividend = static_cast<i128>(
-            (static_cast<u128>(cpu->gpr.get64(kRdx)) << 64) | cpu->gpr.get64(kRax));
-        // The i128 analogue of the Idiv32 guard: -2^127 / -1 overflows i128.
-        if (divisor == -1 && dividend == static_cast<i128>(u128{1} << 127))
-            return 1;
-        const i128 quotient = dividend / divisor;
-        if (quotient > INT64_MAX || quotient < INT64_MIN) return 1;
-        cpu->gpr.set64(kRax, static_cast<u64>(static_cast<i64>(quotient)));
-        cpu->gpr.set64(kRdx, static_cast<u64>(static_cast<i64>(dividend % divisor)));
-        return 0;
-    }
+    case ir::DivideKind::Div64:
+        return divide_rdx_rax<false>(*cpu, divisor_bits) ? 0 : 1;
+    case ir::DivideKind::Idiv64:
+        return divide_rdx_rax<true>(*cpu, divisor_bits) ? 0 : 1;
     case ir::DivideKind::Idiv16: {
         const i16 divisor = static_cast<i16>(static_cast<u16>(divisor_bits));
         if (divisor == 0) return 1;

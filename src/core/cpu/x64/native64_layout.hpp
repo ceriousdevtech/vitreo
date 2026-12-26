@@ -85,11 +85,6 @@ enum : u32 {
     kN64FaultAddress = 0x1EB8,   ///< faulting linear address
     kN64FaultWrite   = 0x1EC0,   ///< 1 if the access was a write
 
-    // Scratch used only by the Mach GS-repair trampoline. This cannot share
-    // kN64Rdi/kN64Rip: an interrupted entry or collector still owns those
-    // saved guest values.
-    kN64RepairRdi = 0x1EC8,
-    kN64RepairRip = 0x1ED0,
 };
 
 /// Size of an FXSAVE64 image.
@@ -100,7 +95,7 @@ static_assert(kN64FxSave % 16 == 0, "FXSAVE64 needs a 16-byte aligned operand");
 
 /// First and last byte of the block, for mapping and overlap checks.
 inline constexpr u32 kN64BlockBegin = kN64Rax;
-inline constexpr u32 kN64BlockEnd   = kN64RepairRip + 8;
+inline constexpr u32 kN64BlockEnd   = kN64FaultWrite + 8;
 
 /// The TEB mapping must cover the block. teb_setup.cpp maps 8 KiB.
 inline constexpr u32 kN64RequiredTebSize = 0x2000;

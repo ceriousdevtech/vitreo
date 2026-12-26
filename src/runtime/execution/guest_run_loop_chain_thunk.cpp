@@ -8,7 +8,7 @@
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/cpu/jit/block_cache.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "graphics/common/perf_diag.hpp"
 #include "core/memory/guest_memory.hpp"
 #include <vitreo/diagnostics.hpp>
@@ -16,6 +16,7 @@
 #include "runtime/execution/thunk_fast_path.hpp"
 #include "runtime/execution/thunk_direct.hpp"
 #include "runtime/execution/thunk_inchain.hpp"
+#include "runtime/execution/runtime_execution_switches.hpp"
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -118,6 +119,133 @@ private:
     diagnostics::PerfThunkKind m_kind{diagnostics::PerfThunkKind::NotServed};
 };
 
+/// DIAGNOSTIC (VITREO_ABI_ALIGN_TRAP): track the last 16-byte-aligned x64
+/// thunk crossing and report the first misaligned one on this thread.
+void check_thunk_abi_alignment(cpu::CpuState& cpu, GuestMemory& memory) {
+    static thread_local bool align_violation_reported = false;
+    static thread_local u64 last_aligned_thunk_rip = 0;
+    static thread_local u64 last_aligned_return_to = 0;
+    static thread_local u64 last_aligned_rsp = 0;
+    static thread_local u64 aligned_thunk_calls = 0;
+    if ((cpu.sp() & 0xFu) == 8u) {
+        last_aligned_thunk_rip = cpu.rip;
+        last_aligned_return_to = memory.read_u64(cpu.sp()).value_or(0);
+        last_aligned_rsp = cpu.sp();
+        ++aligned_thunk_calls;
+    } else if (!align_violation_reported) {
+        align_violation_reported = true;
+        // The last correctly aligned call bounds the window the shift
+        // happened in; without it the violation names only where the
+        // damage surfaced.
+        std::fprintf(stderr,
+            "[abi-align] VIOLATION x64 thunk rsp=0x%llx mod16=%llu "
+            "thunk_rip=0x%llx return_to=0x%llx\n"
+            "[abi-align]   last good: rsp=0x%llx thunk_rip=0x%llx "
+            "return_to=0x%llx (after %llu aligned calls)\n",
+            static_cast<unsigned long long>(cpu.sp()),
+            static_cast<unsigned long long>(cpu.sp() & 0xFu),
+            static_cast<unsigned long long>(cpu.rip),
+            static_cast<unsigned long long>(
+                memory.read_u64(cpu.sp()).value_or(0)),
+            static_cast<unsigned long long>(last_aligned_rsp),
+            static_cast<unsigned long long>(last_aligned_thunk_rip),
+            static_cast<unsigned long long>(last_aligned_return_to),
+            static_cast<unsigned long long>(aligned_thunk_calls));
+    }
+}
+
+/// DIAGNOSTIC (VITREO_TRAP_NULL_ICALL=1): __guard_dispatch_icall reached
+/// with RAX == 0.
+void report_null_guard_icall(cpu::CpuState& cpu, GuestMemory& memory) {
+    static const bool trap_null =
+        switches::runtime_execution::trap_null_icall.enabled();
+    if (trap_null) {
+        std::fprintf(stderr,
+            "[icall-null] __guard_dispatch_icall with RAX=0 "
+            "rsp=0x%llx rbx=0x%llx rcx=0x%llx rdx=0x%llx r10=0x%llx "
+            "r11=0x%llx\n",
+            static_cast<unsigned long long>(cpu.gpr.rsp),
+            static_cast<unsigned long long>(cpu.gpr.rbx),
+            static_cast<unsigned long long>(cpu.gpr.rcx),
+            static_cast<unsigned long long>(cpu.gpr.rdx),
+            static_cast<unsigned long long>(cpu.gpr.r10),
+            static_cast<unsigned long long>(cpu.gpr.r11));
+        // The return address the caller pushed still sits at [rsp];
+        // it names the guest call site that produced this target.
+        for (int i = 0; i < 4; ++i) {
+            const auto w = memory.read_u64(
+                static_cast<GuestAddr>(cpu.gpr.rsp) +
+                static_cast<GuestAddr>(i) * 8);
+            std::fprintf(stderr, "[icall-null]   [rsp+%2d] = 0x%llx\n",
+                         i * 8,
+                         static_cast<unsigned long long>(
+                             w.is_ok() ? w.value() : 0));
+        }
+        std::fflush(stderr);
+    }
+}
+
+/// DIAGNOSTIC (VITREO_THUNK_MISS_BYTES=1): bytes at a thunk-region RIP
+/// that is not a dispatch gateway, once per distinct address.
+void log_thunk_miss_bytes(cpu::CpuState& cpu, GuestMemory& memory,
+                          const winapi::ThunkRegistry& thunk_registry) {
+    static std::mutex bmu;
+    static std::unordered_map<u32, u64> seen;
+    std::lock_guard<std::mutex> lk(bmu);
+    auto& n = seen[static_cast<u32>(cpu.rip)];
+    if (n++ == 0) {
+        u8 b[4] = {0, 0, 0, 0};
+        for (int i = 0; i < 4; ++i) {
+            const auto r = memory.read_u8(cpu.rip +
+                                          static_cast<GuestAddr>(i));
+            b[i] = r.is_ok() ? r.value() : 0xFFu;
+        }
+        std::fprintf(stderr,
+            "[thunk-miss] rip=0x%08llx bytes=%02x %02x %02x %02x "
+            "dispatch_target=0x%08llx\n",
+            (unsigned long long)cpu.rip, b[0], b[1], b[2], b[3],
+            (unsigned long long)
+                thunk_registry.stub_dispatch_target(cpu.rip));
+    }
+}
+
+/// DIAGNOSTIC (VITREO_SLOW_THUNK_HIST=1): count one slow dispatch at RIP
+/// and periodically print the histogram.
+void record_slow_thunk_hist(cpu::CpuState& cpu,
+                            const winapi::ThunkRegistry& thunk_registry) {
+    static std::mutex hmu;
+    static std::unordered_map<GuestAddr, u64> hist;
+    static u64 total = 0;
+    static const u64 every = [] {
+        const u64 n = switches::runtime_execution::slow_thunk_hist_every.value();
+        return n != 0 ? n : u64{500000};
+    }();
+    std::lock_guard<std::mutex> lk(hmu);
+    ++hist[cpu.rip];
+    if (++total % every == 0) {
+        std::vector<std::pair<GuestAddr, u64>> rows(hist.begin(),
+                                                    hist.end());
+        std::sort(rows.begin(), rows.end(),
+                  [](const auto& a, const auto& b) {
+                      return a.second > b.second;
+                  });
+        std::fprintf(stderr,
+                     "[slow-thunk-hist pid=%d] total=%llu distinct=%zu\n",
+                     static_cast<int>(::getpid()),
+                     static_cast<unsigned long long>(total),
+                     rows.size());
+        for (usize i = 0; i < rows.size() && i < 25; ++i) {
+            std::fprintf(stderr,
+                         "[slow-thunk-hist pid=%d]   %-52s %llu\n",
+                         static_cast<int>(::getpid()),
+                         thunk_registry.debug_name_for(rows[i].first)
+                             .c_str(),
+                         static_cast<unsigned long long>(rows[i].second));
+        }
+        std::fflush(stderr);
+    }
+}
+
 } // namespace
 
 /// Before chain `lookup_fast`: if RIP is in the thunk region, skip an
@@ -155,36 +283,7 @@ private:
     static const bool abi_align_trap =
         std::getenv("VITREO_ABI_ALIGN_TRAP") != nullptr;
     if (abi_align_trap && cpu.is_64bit()) {
-        static thread_local bool align_violation_reported = false;
-        static thread_local u64 last_aligned_thunk_rip = 0;
-        static thread_local u64 last_aligned_return_to = 0;
-        static thread_local u64 last_aligned_rsp = 0;
-        static thread_local u64 aligned_thunk_calls = 0;
-        if ((cpu.sp() & 0xFu) == 8u) {
-            last_aligned_thunk_rip = cpu.rip;
-            last_aligned_return_to = memory.read_u64(cpu.sp()).value_or(0);
-            last_aligned_rsp = cpu.sp();
-            ++aligned_thunk_calls;
-        } else if (!align_violation_reported) {
-            align_violation_reported = true;
-            // The last correctly aligned call bounds the window the shift
-            // happened in; without it the violation names only where the
-            // damage surfaced.
-            std::fprintf(stderr,
-                "[abi-align] VIOLATION x64 thunk rsp=0x%llx mod16=%llu "
-                "thunk_rip=0x%llx return_to=0x%llx\n"
-                "[abi-align]   last good: rsp=0x%llx thunk_rip=0x%llx "
-                "return_to=0x%llx (after %llu aligned calls)\n",
-                static_cast<unsigned long long>(cpu.sp()),
-                static_cast<unsigned long long>(cpu.sp() & 0xFu),
-                static_cast<unsigned long long>(cpu.rip),
-                static_cast<unsigned long long>(
-                    memory.read_u64(cpu.sp()).value_or(0)),
-                static_cast<unsigned long long>(last_aligned_rsp),
-                static_cast<unsigned long long>(last_aligned_thunk_rip),
-                static_cast<unsigned long long>(last_aligned_return_to),
-                static_cast<unsigned long long>(aligned_thunk_calls));
-        }
+        check_thunk_abi_alignment(cpu, memory);
     }
     maybe_skip_thunk_nop_sled(cpu, memory, thunk_registry);
     // Control Flow Guard dispatch (Microsoft Learn, Control Flow Guard):
@@ -194,7 +293,7 @@ private:
     // Vitreo maintains no CFG bitmap, so the validation is a no-op and the
     // whole export is "RIP := RAX".
     //
-    // A CFG-compiled image routes EVERY indirect call through this pointer, so
+    // A CFG-compiled image routes every indirect call through this pointer, so
     // paying the full marshaling path for it is ruinous: measured on a
     // browser helper, 6,545,925 of 8,500,000 slow thunk dispatches (77%)
     // were this one export. Serve it here, inside the chain, so it costs a
@@ -203,39 +302,14 @@ private:
     if (cpu.is_64bit() && cpu.rip != 0 &&
         cpu.rip == thunk_registry.guard_dispatch_icall_address()) {
         // DIAGNOSTIC (VITREO_TRAP_NULL_ICALL=1): a CFG-compiled image routes
-        // EVERY indirect call through here, so a wrong RAX at this point is a
+        // Every indirect call through here, so a wrong RAX at this point is a
         // jump to an arbitrary address, and RAX==0 lands on address zero,
         // whose padding decodes as an illegal instruction. That is the shape
         // of a null indirect-call target. Naming the source of the bad target
         // separates a miscompiled indirect call from a stale RAX left in
         // CpuState because a pin was not spilled.
         if (cpu.gpr.rax == 0) {
-            static const bool trap_null =
-                std::getenv("VITREO_TRAP_NULL_ICALL") != nullptr;
-            if (trap_null) {
-                std::fprintf(stderr,
-                    "[icall-null] __guard_dispatch_icall with RAX=0 "
-                    "rsp=0x%llx rbx=0x%llx rcx=0x%llx rdx=0x%llx r10=0x%llx "
-                    "r11=0x%llx\n",
-                    static_cast<unsigned long long>(cpu.gpr.rsp),
-                    static_cast<unsigned long long>(cpu.gpr.rbx),
-                    static_cast<unsigned long long>(cpu.gpr.rcx),
-                    static_cast<unsigned long long>(cpu.gpr.rdx),
-                    static_cast<unsigned long long>(cpu.gpr.r10),
-                    static_cast<unsigned long long>(cpu.gpr.r11));
-                // The return address the caller pushed still sits at [rsp];
-                // it names the guest call site that produced this target.
-                for (int i = 0; i < 4; ++i) {
-                    const auto w = memory.read_u64(
-                        static_cast<GuestAddr>(cpu.gpr.rsp) +
-                        static_cast<GuestAddr>(i) * 8);
-                    std::fprintf(stderr, "[icall-null]   [rsp+%2d] = 0x%llx\n",
-                                 i * 8,
-                                 static_cast<unsigned long long>(
-                                     w.is_ok() ? w.value() : 0));
-                }
-                std::fflush(stderr);
-            }
+            report_null_guard_icall(cpu, memory);
         }
         cpu.rip = cpu.gpr.rax;
         diagnostics::perf_note_chain_thunk_inline_fast();
@@ -251,7 +325,7 @@ private:
         // real x86 instead of a host thunk.
         //
         // Breaking out to the outer interpreter for that one jump costs a
-        // chain break, a single interpreted step and a re-entry on EVERY such
+        // chain break, a single interpreted step and a re-entry on every such
         // call. Measured on one load: the memcpy slot alone executed
         // 4,068,195 times as a 1-instruction non-JIT block, and the
         // accelerators together account for ~30M calls -- which is why they
@@ -265,7 +339,7 @@ private:
         if (first_byte.is_ok() && first_byte.value() == 0xE9u) {
             return ChainThunkOutcome::NotThunk;
         }
-        // Patched with something else, or mid-sled — outer interpreter owns it.
+        // Patched with something else, or mid-sled -- outer interpreter owns it.
         // DIAGNOSTIC (VITREO_THUNK_MISS_BYTES=1): 19.7M of these per 32-bit
         // title load, topped by memset / Enter+LeaveCriticalSection / _setjmp3 --
         // all of which guest_accel.cpp is supposed to have patched with a
@@ -276,24 +350,7 @@ private:
             static const bool log_bytes =
                 std::getenv("VITREO_THUNK_MISS_BYTES") != nullptr;
             if (log_bytes) {
-                static std::mutex bmu;
-                static std::unordered_map<u32, u64> seen;
-                std::lock_guard<std::mutex> lk(bmu);
-                auto& n = seen[static_cast<u32>(cpu.rip)];
-                if (n++ == 0) {
-                    u8 b[4] = {0, 0, 0, 0};
-                    for (int i = 0; i < 4; ++i) {
-                        const auto r = memory.read_u8(cpu.rip +
-                                                      static_cast<GuestAddr>(i));
-                        b[i] = r.is_ok() ? r.value() : 0xFFu;
-                    }
-                    std::fprintf(stderr,
-                        "[thunk-miss] rip=0x%08llx bytes=%02x %02x %02x %02x "
-                        "dispatch_target=0x%08llx\n",
-                        (unsigned long long)cpu.rip, b[0], b[1], b[2], b[3],
-                        (unsigned long long)
-                            thunk_registry.stub_dispatch_target(cpu.rip));
-                }
+                log_thunk_miss_bytes(cpu, memory, thunk_registry);
             }
         }
         diagnostics::perf_note_chain_miss_thunk();
@@ -303,9 +360,9 @@ private:
     // RIP is a live dispatch gateway, so from here on a host handler runs.
     // Every host call is a safepoint: the chain lease is parked for its
     // duration and taken back before any compiled pointer is looked up again
-    // (JitCodeArena::HostCallSafepoint). The fast set includes waits — Sleep,
+    // (JitCodeArena::HostCallSafepoint). The fast set includes waits -- Sleep,
     // WaitForSingleObject, EnterCriticalSection, the SRW acquires,
-    // SleepConditionVariableCS — that park the thread for arbitrarily long.
+    // SleepConditionVariableCS -- that park the thread for arbitrarily long.
     // Holding the lease across them pinned the arena for as long as any
     // thread stayed parked, and an exclusive-mode title always had one, so no
     // slot could ever be retired and every block compiled after the arena
@@ -368,38 +425,7 @@ private:
         static const bool hist_on =
             std::getenv("VITREO_SLOW_THUNK_HIST") != nullptr;
         if (hist_on) {
-            static std::mutex hmu;
-            static std::unordered_map<GuestAddr, u64> hist;
-            static u64 total = 0;
-            static const u64 every = [] {
-                const char* v = std::getenv("VITREO_SLOW_THUNK_HIST_EVERY");
-                const u64 n = v != nullptr ? std::strtoull(v, nullptr, 0) : 0;
-                return n != 0 ? n : u64{500000};
-            }();
-            std::lock_guard<std::mutex> lk(hmu);
-            ++hist[cpu.rip];
-            if (++total % every == 0) {
-                std::vector<std::pair<GuestAddr, u64>> rows(hist.begin(),
-                                                            hist.end());
-                std::sort(rows.begin(), rows.end(),
-                          [](const auto& a, const auto& b) {
-                              return a.second > b.second;
-                          });
-                std::fprintf(stderr,
-                             "[slow-thunk-hist pid=%d] total=%llu distinct=%zu\n",
-                             static_cast<int>(::getpid()),
-                             static_cast<unsigned long long>(total),
-                             rows.size());
-                for (usize i = 0; i < rows.size() && i < 25; ++i) {
-                    std::fprintf(stderr,
-                                 "[slow-thunk-hist pid=%d]   %-52s %llu\n",
-                                 static_cast<int>(::getpid()),
-                                 thunk_registry.debug_name_for(rows[i].first)
-                                     .c_str(),
-                                 static_cast<unsigned long long>(rows[i].second));
-                }
-                std::fflush(stderr);
-            }
+            record_slow_thunk_hist(cpu, thunk_registry);
         }
     }
 

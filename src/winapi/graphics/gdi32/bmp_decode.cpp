@@ -7,7 +7,7 @@
 
 #include "bmp_decode.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 std::optional<DecodedBmp> decode_bmp_file(std::span<const u8> d) {
     if (d.size() < 14 + 12) return std::nullopt;
@@ -159,4 +159,4 @@ u16 compatible_bitmap_bpp(const DecodedBmp& bmp, u16 display_bpp) noexcept {
     return bmp.bits_per_pixel;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::gdi32

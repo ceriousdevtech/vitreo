@@ -7,9 +7,9 @@
 #include <capsule/vfs/vfs.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/filesystem/file.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/io/file.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <winapi/kernel32/kernel32_ext.hpp>
 #include <winapi/core/marshaler.hpp>
 
@@ -151,7 +151,7 @@ TEST_F(FileInformationTest, GetFileTimeStoresRealTimestamps) {
     // Learn (GetFileTime): each non-NULL pointer receives that time as a
     // FILETIME (100 ns intervals since 1601-01-01 UTC). Returning TRUE while
     // storing nothing leaves the caller reading a zero FILETIME, which no real
-    // file has — MSVC's time conversion then fails with ERROR_INVALID_DATA.
+    // file has -- MSVC's time conversion then fails with ERROR_INVALID_DATA.
     const Handle handle = files->create_file(
         "C:\\Folder\\data.bin", GENERIC_READ, FILE_SHARE_READ,
         OPEN_EXISTING, 0);

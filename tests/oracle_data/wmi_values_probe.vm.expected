@@ -1,0 +1,230 @@
+Q I Win32_Processor obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_Processor obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_Processor"
+Q I Win32_Processor obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_Processor"
+Q I Win32_Processor obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+Q I Win32_Processor obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8 "Win32_Processor.DeviceID="CPU0""
+Q I Win32_Processor obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 57
+Q I Win32_Processor obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_Processor","CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+Q I Win32_Processor obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_Processor obj0  AddressWidth cim=18 flavor=0 hr=00000000 vt=3 64
+Q I Win32_Processor obj0  Architecture cim=18 flavor=0 hr=00000000 vt=3 9
+Q I Win32_Processor obj0  AssetTag cim=8 flavor=0 hr=00000000 vt=8 ""
+Q I Win32_Processor obj0  Availability cim=18 flavor=0 hr=00000000 vt=3 3
+Q I Win32_Processor obj0  Caption cim=8 flavor=0 hr=00000000 vt=8 "Intel64 Family 6 Model 151 Stepping 2"
+Q I Win32_Processor obj0  Characteristics cim=19 flavor=0 hr=00000000 vt=3 2
+Q I Win32_Processor obj0  ConfigManagerErrorCode cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  ConfigManagerUserConfig cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  CpuStatus cim=18 flavor=0 hr=00000000 vt=3 1
+Q I Win32_Processor obj0  CreationClassName cim=8 flavor=0 hr=00000000 vt=8 "Win32_Processor"
+Q I Win32_Processor obj0  CurrentClockSpeed cim=19 flavor=0 hr=00000000 vt=3 3187
+Q I Win32_Processor obj0  CurrentVoltage cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  DataWidth cim=18 flavor=0 hr=00000000 vt=3 64
+Q I Win32_Processor obj0  Description cim=8 flavor=0 hr=00000000 vt=8 "Intel64 Family 6 Model 151 Stepping 2"
+Q I Win32_Processor obj0  DeviceID cim=8 flavor=0 hr=00000000 vt=8 "CPU0"
+Q I Win32_Processor obj0  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  ExtClock cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  Family cim=18 flavor=0 hr=00000000 vt=3 1
+Q I Win32_Processor obj0  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  L2CacheSize cim=19 flavor=0 hr=00000000 vt=3 3328
+Q I Win32_Processor obj0  L2CacheSpeed cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  L3CacheSize cim=19 flavor=0 hr=00000000 vt=3 30720
+Q I Win32_Processor obj0  L3CacheSpeed cim=19 flavor=0 hr=00000000 vt=3 0
+Q I Win32_Processor obj0  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  Level cim=18 flavor=0 hr=00000000 vt=3 6
+Q I Win32_Processor obj0  LoadPercentage cim=18 flavor=0 hr=00000000 vt=3 7
+Q I Win32_Processor obj0  Manufacturer cim=8 flavor=0 hr=00000000 vt=8 "GenuineIntel"
+Q I Win32_Processor obj0  MaxClockSpeed cim=19 flavor=0 hr=00000000 vt=3 3187
+Q I Win32_Processor obj0  Name cim=8 flavor=0 hr=00000000 vt=8 "12th Gen Intel(R) Core(TM) i9-12900KF"
+Q I Win32_Processor obj0  NumberOfCores cim=19 flavor=0 hr=00000000 vt=3 8
+Q I Win32_Processor obj0  NumberOfEnabledCore cim=19 flavor=0 hr=00000000 vt=3 8
+Q I Win32_Processor obj0  NumberOfLogicalProcessors cim=19 flavor=0 hr=00000000 vt=3 16
+Q I Win32_Processor obj0  OtherFamilyDescription cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  PartNumber cim=8 flavor=0 hr=00000000 vt=8 ""
+Q I Win32_Processor obj0  PNPDeviceID cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  PowerManagementSupported cim=11 flavor=0 hr=00000000 vt=11 0
+Q I Win32_Processor obj0  ProcessorId cim=8 flavor=0 hr=00000000 vt=8 "0F8BFBFF00090672"
+Q I Win32_Processor obj0  ProcessorType cim=18 flavor=0 hr=00000000 vt=3 3
+Q I Win32_Processor obj0  Revision cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  Role cim=8 flavor=0 hr=00000000 vt=8 "CPU"
+Q I Win32_Processor obj0  SecondLevelAddressTranslationExtensions cim=11 flavor=0 hr=00000000 vt=11 1
+Q I Win32_Processor obj0  SerialNumber cim=8 flavor=0 hr=00000000 vt=8 ""
+Q I Win32_Processor obj0  SocketDesignation cim=8 flavor=0 hr=00000000 vt=8 "CPU 0"
+Q I Win32_Processor obj0  Status cim=8 flavor=0 hr=00000000 vt=8 "OK"
+Q I Win32_Processor obj0  StatusInfo cim=18 flavor=0 hr=00000000 vt=3 3
+Q I Win32_Processor obj0  Stepping cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  SystemCreationClassName cim=8 flavor=0 hr=00000000 vt=8 "Win32_ComputerSystem"
+Q I Win32_Processor obj0  ThreadCount cim=19 flavor=0 hr=00000000 vt=3 16
+Q I Win32_Processor obj0  UniqueId cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  UpgradeMethod cim=18 flavor=0 hr=00000000 vt=3 1
+Q I Win32_Processor obj0  Version cim=8 flavor=0 hr=00000000 vt=8 ""
+Q I Win32_Processor obj0  VirtualizationFirmwareEnabled cim=11 flavor=0 hr=00000000 vt=11 1
+Q I Win32_Processor obj0  VMMonitorModeExtensions cim=11 flavor=0 hr=00000000 vt=11 1
+Q I Win32_Processor obj0  VoltageCaps cim=19 flavor=0 hr=00000000 vt=3 0
+Q I Win32_ComputerSystem obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_ComputerSystem obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_ComputerSystem"
+Q I Win32_ComputerSystem obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_UnitaryComputerSystem"
+Q I Win32_ComputerSystem obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+Q I Win32_ComputerSystem obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 64
+Q I Win32_ComputerSystem obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_UnitaryComputerSystem","CIM_ComputerSystem","CIM_System","CIM_LogicalElement","CIM_ManagedSystemElement"]
+Q I Win32_ComputerSystem obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_ComputerSystem obj0  AdminPasswordStatus cim=18 flavor=0 hr=00000000 vt=3 3
+Q I Win32_ComputerSystem obj0  AutomaticManagedPagefile cim=11 flavor=0 hr=00000000 vt=11 1
+Q I Win32_ComputerSystem obj0  AutomaticResetBootOption cim=11 flavor=0 hr=00000000 vt=11 1
+Q I Win32_ComputerSystem obj0  AutomaticResetCapability cim=11 flavor=0 hr=00000000 vt=11 1
+Q I Win32_ComputerSystem obj0  BootOptionOnLimit cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  BootOptionOnWatchDog cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  BootROMSupported cim=11 flavor=0 hr=00000000 vt=11 1
+Q I Win32_ComputerSystem obj0  BootStatus cim=8210 flavor=0 hr=00000000 vt=8195 [0,0,0,0,26,0,0,1,2,0]
+Q I Win32_ComputerSystem obj0  BootupState cim=8 flavor=0 hr=00000000 vt=8 "Normal boot"
+Q I Win32_ComputerSystem obj0  ChassisBootupState cim=18 flavor=0 hr=00000000 vt=3 3
+Q I Win32_ComputerSystem obj0  ChassisSKUNumber cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  CreationClassName cim=8 flavor=0 hr=00000000 vt=8 "Win32_ComputerSystem"
+Q I Win32_ComputerSystem obj0  CurrentTimeZone cim=2 flavor=0 hr=00000000 vt=2 -420
+Q I Win32_ComputerSystem obj0  DaylightInEffect cim=11 flavor=0 hr=00000000 vt=11 0
+Q I Win32_ComputerSystem obj0  Description cim=8 flavor=0 hr=00000000 vt=8 "AT/AT COMPATIBLE"
+Q I Win32_ComputerSystem obj0  Domain cim=8 flavor=0 hr=00000000 vt=8 "WORKGROUP"
+Q I Win32_ComputerSystem obj0  DomainRole cim=18 flavor=0 hr=00000000 vt=3 0
+Q I Win32_ComputerSystem obj0  EnableDaylightSavingsTime cim=11 flavor=0 hr=00000000 vt=11 1
+Q I Win32_ComputerSystem obj0  FrontPanelResetStatus cim=18 flavor=0 hr=00000000 vt=3 3
+Q I Win32_ComputerSystem obj0  HypervisorPresent cim=11 flavor=0 hr=00000000 vt=11 1
+Q I Win32_ComputerSystem obj0  InfraredSupported cim=11 flavor=0 hr=00000000 vt=11 0
+Q I Win32_ComputerSystem obj0  InitialLoadInfo cim=8200 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  KeyboardPasswordStatus cim=18 flavor=0 hr=00000000 vt=3 3
+Q I Win32_ComputerSystem obj0  LastLoadInfo cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  Manufacturer cim=8 flavor=0 hr=00000000 vt=8 "QEMU"
+Q I Win32_ComputerSystem obj0  Model cim=8 flavor=0 hr=00000000 vt=8 "Standard PC (i440FX + PIIX, 1996)"
+Q I Win32_ComputerSystem obj0  NameFormat cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  NetworkServerModeEnabled cim=11 flavor=0 hr=00000000 vt=11 1
+Q I Win32_ComputerSystem obj0  NumberOfLogicalProcessors cim=19 flavor=0 hr=00000000 vt=3 16
+Q I Win32_ComputerSystem obj0  NumberOfProcessors cim=19 flavor=0 hr=00000000 vt=3 1
+Q I Win32_ComputerSystem obj0  OEMLogoBitmap cim=8209 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  OEMStringArray cim=8200 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  PartOfDomain cim=11 flavor=0 hr=00000000 vt=11 0
+Q I Win32_ComputerSystem obj0  PauseAfterReset cim=20 flavor=0 hr=00000000 vt=8 "-1"
+Q I Win32_ComputerSystem obj0  PCSystemType cim=18 flavor=0 hr=00000000 vt=3 1
+Q I Win32_ComputerSystem obj0  PCSystemTypeEx cim=18 flavor=0 hr=00000000 vt=3 1
+Q I Win32_ComputerSystem obj0  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  PowerOnPasswordStatus cim=18 flavor=0 hr=00000000 vt=3 3
+Q I Win32_ComputerSystem obj0  PowerState cim=18 flavor=0 hr=00000000 vt=3 0
+Q I Win32_ComputerSystem obj0  PowerSupplyState cim=18 flavor=0 hr=00000000 vt=3 3
+Q I Win32_ComputerSystem obj0  PrimaryOwnerContact cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  ResetCapability cim=18 flavor=0 hr=00000000 vt=3 1
+Q I Win32_ComputerSystem obj0  ResetCount cim=2 flavor=0 hr=00000000 vt=2 -1
+Q I Win32_ComputerSystem obj0  ResetLimit cim=2 flavor=0 hr=00000000 vt=2 -1
+Q I Win32_ComputerSystem obj0  Roles cim=8200 flavor=0 hr=00000000 vt=8200 ["LM_Workstation","LM_Server","NT"]
+Q I Win32_ComputerSystem obj0  Status cim=8 flavor=0 hr=00000000 vt=8 "OK"
+Q I Win32_ComputerSystem obj0  SupportContactDescription cim=8200 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  SystemFamily cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  SystemSKUNumber cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  SystemStartupDelay cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  SystemStartupOptions cim=8200 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  SystemStartupSetting cim=17 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  SystemType cim=8 flavor=0 hr=00000000 vt=8 "x64-based PC"
+Q I Win32_ComputerSystem obj0  ThermalState cim=18 flavor=0 hr=00000000 vt=3 3
+Q I Win32_ComputerSystem obj0  TotalPhysicalMemory cim=21 flavor=0 hr=00000000 vt=8 "25761636352"
+Q I Win32_ComputerSystem obj0  UserName cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  WakeUpType cim=18 flavor=0 hr=00000000 vt=3 6
+Q I Win32_ComputerSystem obj0  Workgroup cim=8 flavor=0 hr=00000000 vt=8 "WORKGROUP"
+Q I Win32_ComputerSystemProduct obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_ComputerSystemProduct obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_ComputerSystemProduct"
+Q I Win32_ComputerSystemProduct obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_Product"
+Q I Win32_ComputerSystemProduct obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_Product"
+Q I Win32_ComputerSystemProduct obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8 "Win32_ComputerSystemProduct.IdentifyingNumber="",Name="Standard PC (i440FX + PIIX, 1996)",Version="pc-i440fx-7.1""
+Q I Win32_ComputerSystemProduct obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 8
+Q I Win32_ComputerSystemProduct obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_Product"]
+Q I Win32_ComputerSystemProduct obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_ComputerSystemProduct obj0  Caption cim=8 flavor=0 hr=00000000 vt=8 "Computer System Product"
+Q I Win32_ComputerSystemProduct obj0  Description cim=8 flavor=0 hr=00000000 vt=8 "Computer System Product"
+Q I Win32_ComputerSystemProduct obj0  IdentifyingNumber cim=8 flavor=0 hr=00000000 vt=8 ""
+Q I Win32_ComputerSystemProduct obj0  Name cim=8 flavor=0 hr=00000000 vt=8 "Standard PC (i440FX + PIIX, 1996)"
+Q I Win32_ComputerSystemProduct obj0  SKUNumber cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystemProduct obj0  UUID cim=8 flavor=0 hr=00000000 vt=8 "C92BCE84-8D02-AB24-B8BF-58F786DE83FF"
+Q I Win32_ComputerSystemProduct obj0  Vendor cim=8 flavor=0 hr=00000000 vt=8 "QEMU"
+Q I Win32_ComputerSystemProduct obj0  Version cim=8 flavor=0 hr=00000000 vt=8 "pc-i440fx-7.1"
+Q I Win32_BIOS obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_BIOS obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_BIOS"
+Q I Win32_BIOS obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_BIOSElement"
+Q I Win32_BIOS obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+Q I Win32_BIOS obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8 "Win32_BIOS.Name="unknown",SoftwareElementID="unknown",SoftwareElementState=3,TargetOperatingSystem=0,Version="BOCHS  - 1""
+Q I Win32_BIOS obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 31
+Q I Win32_BIOS obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_BIOSElement","CIM_SoftwareElement","CIM_LogicalElement","CIM_ManagedSystemElement"]
+Q I Win32_BIOS obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_BIOS obj0  BiosCharacteristics cim=8210 flavor=0 hr=00000000 vt=8195 [3,42,43,44]
+Q I Win32_BIOS obj0  BIOSVersion cim=8200 flavor=0 hr=00000000 vt=8200 ["BOCHS  - 1","unknown","EDK II - 10000"]
+Q I Win32_BIOS obj0  BuildNumber cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_BIOS obj0  Caption cim=8 flavor=0 hr=00000000 vt=8 "unknown"
+Q I Win32_BIOS obj0  CodeSet cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_BIOS obj0  CurrentLanguage cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_BIOS obj0  Description cim=8 flavor=0 hr=00000000 vt=8 "unknown"
+Q I Win32_BIOS obj0  EmbeddedControllerMajorVersion cim=17 flavor=0 hr=00000000 vt=17 255
+Q I Win32_BIOS obj0  EmbeddedControllerMinorVersion cim=17 flavor=0 hr=00000000 vt=17 255
+Q I Win32_BIOS obj0  IdentificationCode cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_BIOS obj0  InstallableLanguages cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_BIOS obj0  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+Q I Win32_BIOS obj0  LanguageEdition cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_BIOS obj0  ListOfLanguages cim=8200 flavor=20 hr=00000000 vt=1
+Q I Win32_BIOS obj0  Manufacturer cim=8 flavor=0 hr=00000000 vt=8 "EDK II"
+Q I Win32_BIOS obj0  Name cim=8 flavor=0 hr=00000000 vt=8 "unknown"
+Q I Win32_BIOS obj0  OtherTargetOS cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_BIOS obj0  PrimaryBIOS cim=11 flavor=0 hr=00000000 vt=11 1
+Q I Win32_BIOS obj0  ReleaseDate cim=101 flavor=0 hr=00000000 vt=8 "20220202000000.000000+000"
+Q I Win32_BIOS obj0  SerialNumber cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_BIOS obj0  SMBIOSBIOSVersion cim=8 flavor=0 hr=00000000 vt=8 "unknown"
+Q I Win32_BIOS obj0  SMBIOSMajorVersion cim=18 flavor=0 hr=00000000 vt=3 2
+Q I Win32_BIOS obj0  SMBIOSMinorVersion cim=18 flavor=0 hr=00000000 vt=3 8
+Q I Win32_BIOS obj0  SMBIOSPresent cim=11 flavor=0 hr=00000000 vt=11 1
+Q I Win32_BIOS obj0  SoftwareElementID cim=8 flavor=0 hr=00000000 vt=8 "unknown"
+Q I Win32_BIOS obj0  SoftwareElementState cim=18 flavor=0 hr=00000000 vt=3 3
+Q I Win32_BIOS obj0  Status cim=8 flavor=0 hr=00000000 vt=8 "OK"
+Q I Win32_BIOS obj0  SystemBiosMajorVersion cim=17 flavor=0 hr=00000000 vt=17 0
+Q I Win32_BIOS obj0  SystemBiosMinorVersion cim=17 flavor=0 hr=00000000 vt=17 0
+Q I Win32_BIOS obj0  TargetOperatingSystem cim=18 flavor=0 hr=00000000 vt=3 0
+Q I Win32_BIOS obj0  Version cim=8 flavor=0 hr=00000000 vt=8 "BOCHS  - 1"
+Q I Win32_PhysicalMemory obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_PhysicalMemory obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_PhysicalMemory"
+Q I Win32_PhysicalMemory obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_PhysicalMemory"
+Q I Win32_PhysicalMemory obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+Q I Win32_PhysicalMemory obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8 "Win32_PhysicalMemory.Tag="Physical Memory 0""
+Q I Win32_PhysicalMemory obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 36
+Q I Win32_PhysicalMemory obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_PhysicalMemory","CIM_Chip","CIM_PhysicalComponent","CIM_PhysicalElement","CIM_ManagedSystemElement"]
+Q I Win32_PhysicalMemory obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_PhysicalMemory obj0  Attributes cim=19 flavor=0 hr=00000000 vt=3 0
+Q I Win32_PhysicalMemory obj0  BankLabel cim=8 flavor=0 hr=00000000 vt=8 ""
+Q I Win32_PhysicalMemory obj0  Capacity cim=21 flavor=0 hr=00000000 vt=8 "17179869184"
+Q I Win32_PhysicalMemory obj0  Caption cim=8 flavor=0 hr=00000000 vt=8 "Physical Memory"
+Q I Win32_PhysicalMemory obj0  ConfiguredClockSpeed cim=19 flavor=0 hr=00000000 vt=3 0
+Q I Win32_PhysicalMemory obj0  ConfiguredVoltage cim=19 flavor=0 hr=00000000 vt=3 0
+Q I Win32_PhysicalMemory obj0  CreationClassName cim=8 flavor=0 hr=00000000 vt=8 "Win32_PhysicalMemory"
+Q I Win32_PhysicalMemory obj0  DataWidth cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  Description cim=8 flavor=0 hr=00000000 vt=8 "Physical Memory"
+Q I Win32_PhysicalMemory obj0  DeviceLocator cim=8 flavor=0 hr=00000000 vt=8 "DIMM 0"
+Q I Win32_PhysicalMemory obj0  FormFactor cim=18 flavor=0 hr=00000000 vt=3 8
+Q I Win32_PhysicalMemory obj0  HotSwappable cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  InterleaveDataDepth cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  InterleavePosition cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  Manufacturer cim=8 flavor=0 hr=00000000 vt=8 "QEMU"
+Q I Win32_PhysicalMemory obj0  MaxVoltage cim=19 flavor=0 hr=00000000 vt=3 0
+Q I Win32_PhysicalMemory obj0  MemoryType cim=18 flavor=0 hr=00000000 vt=3 9
+Q I Win32_PhysicalMemory obj0  MinVoltage cim=19 flavor=0 hr=00000000 vt=3 0
+Q I Win32_PhysicalMemory obj0  Model cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  Name cim=8 flavor=0 hr=00000000 vt=8 "Physical Memory"
+Q I Win32_PhysicalMemory obj0  OtherIdentifyingInfo cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  PartNumber cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  PositionInRow cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  PoweredOn cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  Removable cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  Replaceable cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  SerialNumber cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  SKU cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  SMBIOSMemoryType cim=19 flavor=0 hr=00000000 vt=3 7
+Q I Win32_PhysicalMemory obj0  Speed cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  Status cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  Tag cim=8 flavor=0 hr=00000000 vt=8 "Physical Memory 0"
+Q I Win32_PhysicalMemory obj0  TotalWidth cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  TypeDetail cim=18 flavor=0 hr=00000000 vt=3 2
+Q I Win32_PhysicalMemory obj0  Version cim=8 flavor=20 hr=00000000 vt=1

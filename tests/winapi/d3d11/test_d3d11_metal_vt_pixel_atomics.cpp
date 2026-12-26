@@ -101,7 +101,7 @@ TEST_F(VtFeedbackTest, DepthTestAndUavSideEffects) {
     const GuestAddr late = shader(15, vtfb_ps_feedback, sizeof(vtfb_ps_feedback));
     const GuestAddr occluder = shader(15, vtfb_ps_colour, sizeof(vtfb_ps_colour));
     constexpr u32 kD32Float = 40;  // DXGI_FORMAT_D32_FLOAT
-    // D3D11_DEPTH_STENCIL_DESC: depth on, write ALL, LESS; stencil off.
+    // D3D11_DEPTH_STENCIL_DESC: depth on, write all, LESS; stencil off.
     const std::array<u32, 13> dss_desc{1, 1, 2, 0, 0x0000FFFFu,
                                        1, 1, 1, 8, 1, 1, 1, 8};
     GuestAddr out = out_slot();

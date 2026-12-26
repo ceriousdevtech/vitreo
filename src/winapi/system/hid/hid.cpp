@@ -5,14 +5,15 @@
 
 #include "winapi/system/hid/hid.hpp"
 #include "winapi/common/gamepad_hid_report.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
 
 #include "hardware/contracts/bluetooth_host.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/handle.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 
 #include <algorithm>
 #include <array>
@@ -25,7 +26,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline hid {
 
 namespace {
 
@@ -189,7 +190,7 @@ void gamepad_get_usages(Marshaler& m, bool extended) {
     const GuestAddr count_ptr=m.arg_ptr(4-shift),out=m.arg_ptr(3-shift);
     const auto capacity=m.read_u32(count_ptr);
     if(capacity.is_err()) {(void)m.raise_access_violation(false,count_ptr);return;}
-    // Windows clears a USAGE-sized prefix for BOTH variants, even though
+    // Windows clears a USAGE-sized prefix for both variants, even though
     // GetUsagesEx subsequently emits larger usage/page pairs. This happens
     // before type/length validation, but after preparsed-data validation.
     const u64 bytes=m.cpu_is_64bit() ? u64(capacity.value())*sizeof(u16) :
@@ -268,33 +269,105 @@ ApiHandler unsupported_gamepad_parser(u32 args, u32 preparsed_arg, const char* n
     };
 }
 
-} // namespace
+struct Allocations {std::mutex mutex;std::unordered_set<GuestAddr> pointers;};
 
-DllExports create_hid_thunks(HandleTable* handles, FileManager* files, GlobalLocalManager* allocator) {
-    struct Allocations {std::mutex mutex;std::unordered_set<GuestAddr> pointers;};
-    auto allocations=std::make_shared<Allocations>();
-    DllExports hid;
-    // void HidD_GetHidGuid(LPGUID): GUID_DEVINTERFACE_HID
-    // {4D1E55B2-F16F-11CF-88CB-001111000030} (hidclass.h; hid_probe guid).
-    hid.entries.push_back({"HidD_GetHidGuid", 0,
-        [](Marshaler& m) {
+/// What the HidD_FreePreparsedData handler captured: the preparsed-data
+/// allocations (shared with the HidD_* device handlers) and the allocator.
+struct HidCtx {
+    std::shared_ptr<Allocations> allocations;
+    GlobalLocalManager* allocator;
+};
+
+// void HidD_GetHidGuid(LPGUID): GUID_DEVINTERFACE_HID
+// {4D1E55B2-F16F-11CF-88CB-001111000030} (hidclass.h; hid_probe guid).
+void hid_HidD_GetHidGuid(Marshaler& m) {
             const GuestAddr out = m.arg_ptr(0);
             static constexpr std::array<u8, 16> kHidGuid{
                 0xB2, 0x55, 0x1E, 0x4D, 0x6F, 0xF1, 0xCF, 0x11,
                 0x88, 0xCB, 0x00, 0x11, 0x11, 0x00, 0x00, 0x30};
             if (out != 0) (void)m.memory().write_bytes(out, kHidGuid.data(), kHidGuid.size());
             m.set_return(0);
-        }, 4});
-    // BOOLEAN HidD_FreePreparsedData(PHIDP_PREPARSED_DATA): nothing this DLL
-    // issued, so FALSE with the last error untouched (hid_probe free_fake).
-    hid.entries.push_back({"HidD_FreePreparsedData", 0,
-        [allocations,allocator](Marshaler& m) {
-            std::lock_guard lock(allocations->mutex);
+}
+
+// BOOLEAN HidD_FreePreparsedData(PHIDP_PREPARSED_DATA): nothing this DLL
+// issued, so FALSE with the last error untouched (hid_probe free_fake).
+void hid_HidD_FreePreparsedData(Marshaler& m, HidCtx& c) {
+            std::lock_guard lock(c.allocations->mutex);
             const auto at=m.arg_ptr(0);
-            if(!allocator || !allocations->pointers.erase(at)) {m.set_return(0);return;}
-            const auto saved=get_last_error();const bool ok=allocator->global_free(at)==0;
+            if(!c.allocator || !c.allocations->pointers.erase(at)) {m.set_return(0);return;}
+            const auto saved=get_last_error();const bool ok=c.allocator->global_free(at)==0;
             set_last_error(saved);m.set_return(ok ? 1:0);
-        }, 4});
+}
+
+// The original, copyable preparsed collection is shared with Raw Input.
+// Microsoft hidpi.h / HidP_GetCaps: the only status failure is invalid
+// preparsed data; successful output is the complete HIDP_CAPS structure.
+void hid_HidP_GetCaps(Marshaler& m) {
+        if (!gamepad_preparsed(m, m.arg_ptr(0))) {
+            m.set_return(hid_sdk::kHIDP_STATUS_INVALID_PREPARSED_DATA);
+            return;
+        }
+        const auto caps = gamepad_hid::capabilities(m.cpu_is_64bit());
+        const GuestAddr out = m.arg_ptr(1);
+        if (m.memory().write_bytes(out, caps.data(), caps.size()).is_err()) {
+            (void)m.raise_access_violation(true, out);
+            return;
+        }
+        m.set_return(hid_sdk::kHIDP_STATUS_SUCCESS);
+}
+void hid_HidP_GetButtonCaps(Marshaler& m) { gamepad_caps_query(m,false,false); }
+void hid_HidP_GetSpecificButtonCaps(Marshaler& m) { gamepad_caps_query(m,false,true); }
+void hid_HidP_GetValueCaps(Marshaler& m) { gamepad_caps_query(m,true,false); }
+void hid_HidP_GetSpecificValueCaps(Marshaler& m) { gamepad_caps_query(m,true,true); }
+void hid_HidP_GetUsageValue(Marshaler& m){gamepad_get_usage_value(m,false);}
+void hid_HidP_GetScaledUsageValue(Marshaler& m){gamepad_get_usage_value(m,true);}
+void hid_HidP_GetUsages(Marshaler& m){gamepad_get_usages(m,false);}
+void hid_HidP_GetUsagesEx(Marshaler& m){gamepad_get_usages(m,true);}
+
+// ULONG HidP_MaxDataListLength(HIDP_REPORT_TYPE, PHIDP_PREPARSED_DATA)
+// and HidP_MaxUsageListLength(HIDP_REPORT_TYPE, USAGE, PHIDP_PREPARSED_DATA):
+// "zero if the preparsed data is not valid" (Learn; hid_probe maxdata_*).
+void hid_HidP_MaxDataListLength(Marshaler& m) {
+            m.set_return(m.arg32(0) == hid_sdk::kHidP_Input &&
+                gamepad_preparsed(m, m.arg_ptr(1)) ? gamepad_hid::kHatDataIndex + 1 : 0);
+}
+void hid_HidP_MaxUsageListLength(Marshaler& m) {
+            const u16 page = static_cast<u16>(m.arg32(1));
+            m.set_return(m.arg32(0) == hid_sdk::kHidP_Input &&
+                (page == 0 || page == hid_sdk::kHID_USAGE_PAGE_BUTTON) &&
+                gamepad_preparsed(m, m.arg_ptr(2)) ? gamepad_hid::kButtonMasks.size() : 0);
+}
+
+constexpr ExportRow<HidCtx> kHidGuidAndFreeExports[] = {
+    row<HidCtx, hid_HidD_GetHidGuid>("HidD_GetHidGuid", 0, 4),
+    row<HidCtx, hid_HidD_FreePreparsedData>("HidD_FreePreparsedData", 0, 4),
+};
+
+constexpr ExportRow<void> kHidParserExports[] = {
+    row<void, hid_HidP_GetCaps>("HidP_GetCaps", 0, 8),
+    row<void, hid_HidP_GetButtonCaps>("HidP_GetButtonCaps", 0, 16),
+    row<void, hid_HidP_GetSpecificButtonCaps>("HidP_GetSpecificButtonCaps", 0, 28),
+    row<void, hid_HidP_GetValueCaps>("HidP_GetValueCaps", 0, 16),
+    row<void, hid_HidP_GetSpecificValueCaps>("HidP_GetSpecificValueCaps", 0, 28),
+    row<void, gamepad_get_data>("HidP_GetData", 0, 24),
+    row<void, hid_HidP_GetUsageValue>("HidP_GetUsageValue", 0, 32),
+    row<void, hid_HidP_GetScaledUsageValue>("HidP_GetScaledUsageValue", 0, 32),
+    row<void, hid_HidP_GetUsages>("HidP_GetUsages", 0, 32),
+    row<void, hid_HidP_GetUsagesEx>("HidP_GetUsagesEx", 0, 28),
+};
+
+constexpr ExportRow<void> kHidListLengthExports[] = {
+    row<void, hid_HidP_MaxDataListLength>("HidP_MaxDataListLength", 0, 8),
+    row<void, hid_HidP_MaxUsageListLength>("HidP_MaxUsageListLength", 0, 12),
+};
+
+} // namespace
+
+DllExports create_hid_thunks(HandleTable* handles, FileManager* files, GlobalLocalManager* allocator) {
+    auto allocations=std::make_shared<Allocations>();
+    DllExports hid;
+    append_rows(hid, kHidGuidAndFreeExports,
+                std::make_shared<HidCtx>(HidCtx{allocations, allocator}));
 
     struct Row { const char* name; u16 args; };
     static constexpr Row kDevice[] = {
@@ -352,7 +425,7 @@ DllExports create_hid_thunks(HandleTable* handles, FileManager* files, GlobalLoc
                 completed();m.set_return(1);return;
             }
             if(name=="HidD_GetProductString" || name=="HidD_GetManufacturerString" || name=="HidD_GetSerialNumberString") {
-                const std::string text=name=="HidD_GetProductString" ? "Vitreo Virtual Gamepad" : name=="HidD_GetManufacturerString" ? "Vitreo" : std::to_string(file->slot)+"&"+std::to_string(file->generation);
+                const std::string text=name=="HidD_GetProductString" ? std::string(kXusbGamepadProductName) : name=="HidD_GetManufacturerString" ? "Vitreo" : std::to_string(file->slot)+"&"+std::to_string(file->generation);
                 gamepad_hid::Bytes bytes((text.size()+1)*2);
                 for(usize i=0;i<text.size();++i) bytes[i*2]=static_cast<u8>(text[i]);
                 if(m.arg32(2)<bytes.size()) {fail(error_codes::ERROR_INVALID_USER_BUFFER);return;}
@@ -398,39 +471,7 @@ DllExports create_hid_thunks(HandleTable* handles, FileManager* files, GlobalLoc
             fail(error_codes::ERROR_NOT_SUPPORTED);
         },static_cast<u16>(row.args*4)});
     }
-    // The original, copyable preparsed collection is shared with Raw Input.
-    // Microsoft hidpi.h / HidP_GetCaps: the only status failure is invalid
-    // preparsed data; successful output is the complete HIDP_CAPS structure.
-    hid.entries.push_back({"HidP_GetCaps", 0, [](Marshaler& m) {
-        if (!gamepad_preparsed(m, m.arg_ptr(0))) {
-            m.set_return(hid_sdk::kHIDP_STATUS_INVALID_PREPARSED_DATA);
-            return;
-        }
-        const auto caps = gamepad_hid::capabilities(m.cpu_is_64bit());
-        const GuestAddr out = m.arg_ptr(1);
-        if (m.memory().write_bytes(out, caps.data(), caps.size()).is_err()) {
-            (void)m.raise_access_violation(true, out);
-            return;
-        }
-        m.set_return(hid_sdk::kHIDP_STATUS_SUCCESS);
-    }, 8});
-    hid.entries.push_back({"HidP_GetButtonCaps",0,
-        [](Marshaler& m) { gamepad_caps_query(m,false,false); },16});
-    hid.entries.push_back({"HidP_GetSpecificButtonCaps",0,
-        [](Marshaler& m) { gamepad_caps_query(m,false,true); },28});
-    hid.entries.push_back({"HidP_GetValueCaps",0,
-        [](Marshaler& m) { gamepad_caps_query(m,true,false); },16});
-    hid.entries.push_back({"HidP_GetSpecificValueCaps",0,
-        [](Marshaler& m) { gamepad_caps_query(m,true,true); },28});
-    hid.entries.push_back({"HidP_GetData",0,gamepad_get_data,24});
-    hid.entries.push_back({"HidP_GetUsageValue",0,
-        [](Marshaler& m){gamepad_get_usage_value(m,false);},32});
-    hid.entries.push_back({"HidP_GetScaledUsageValue",0,
-        [](Marshaler& m){gamepad_get_usage_value(m,true);},32});
-    hid.entries.push_back({"HidP_GetUsages",0,
-        [](Marshaler& m){gamepad_get_usages(m,false);},32});
-    hid.entries.push_back({"HidP_GetUsagesEx",0,
-        [](Marshaler& m){gamepad_get_usages(m,true);},28});
+    append_rows(hid, kHidParserExports);
     struct ParserRow { const char* name; u16 args; u16 preparsed_arg; };
     static constexpr ParserRow kParser[] = {
         {"HidP_GetExtendedAttributes",5,2},
@@ -444,31 +485,17 @@ DllExports create_hid_thunks(HandleTable* handles, FileManager* files, GlobalLoc
         hid.entries.push_back({row.name,0,
             unsupported_gamepad_parser(row.args,row.preparsed_arg,row.name),static_cast<u16>(row.args*4)});
     }
-    // ULONG HidP_MaxDataListLength(HIDP_REPORT_TYPE, PHIDP_PREPARSED_DATA)
-    // and HidP_MaxUsageListLength(HIDP_REPORT_TYPE, USAGE, PHIDP_PREPARSED_DATA):
-    // "zero if the preparsed data is not valid" (Learn; hid_probe maxdata_*).
-    hid.entries.push_back({"HidP_MaxDataListLength", 0,
-        [](Marshaler& m) {
-            m.set_return(m.arg32(0) == hid_sdk::kHidP_Input &&
-                gamepad_preparsed(m, m.arg_ptr(1)) ? gamepad_hid::kHatDataIndex + 1 : 0);
-        }, 8});
-    hid.entries.push_back({"HidP_MaxUsageListLength", 0,
-        [](Marshaler& m) {
-            const u16 page = static_cast<u16>(m.arg32(1));
-            m.set_return(m.arg32(0) == hid_sdk::kHidP_Input &&
-                (page == 0 || page == hid_sdk::kHID_USAGE_PAGE_BUTTON) &&
-                gamepad_preparsed(m, m.arg_ptr(2)) ? gamepad_hid::kButtonMasks.size() : 0);
-        }, 12});
+    append_rows(hid, kHidListLengthExports);
     return hid;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::hid
 
 // =============================================================================
 // winusb.dll
 // =============================================================================
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline hid {
 
 namespace {
 
@@ -495,85 +522,56 @@ void usb_fail(Marshaler& m, u32 error) {
     return 0;
 }
 
-} // namespace
-
-DllExports create_winusb_thunks() {
-    DllExports usb;
-    // Every call that takes a WINUSB_INTERFACE_HANDLE (or an isochronous
-    // buffer handle registered on one) the process never received fails
-    // ERROR_INVALID_HANDLE (s7_winusb_probe *_null). Byte counts: winusb.lib.
-    struct Row { const char* name; u16 bytes; u32 error; };
-    static constexpr Row kHandleCalls[] = {
-        {"WinUsb_GetAssociatedInterface", 12, 6}, {"WinUsb_GetDescriptor", 28, 6},
-        {"WinUsb_QueryInterfaceSettings", 12, 6}, {"WinUsb_QueryDeviceInformation", 16, 6},
-        {"WinUsb_SetCurrentAlternateSetting", 8, 6}, {"WinUsb_GetCurrentAlternateSetting", 8, 6},
-        {"WinUsb_QueryPipe", 16, 6}, {"WinUsb_QueryPipeEx", 16, 6},
-        {"WinUsb_SetPipePolicy", 20, 6}, {"WinUsb_GetPipePolicy", 20, 6},
-        {"WinUsb_ReadPipe", 24, 6}, {"WinUsb_WritePipe", 24, 6},
-        // WINUSB_SETUP_PACKET is 8 bytes passed by value: _WinUsb_ControlTransfer@28.
-        {"WinUsb_ControlTransfer", 28, 6},
-        {"WinUsb_ResetPipe", 8, 6}, {"WinUsb_AbortPipe", 8, 6}, {"WinUsb_FlushPipe", 8, 6},
-        {"WinUsb_SetPowerPolicy", 16, 6}, {"WinUsb_GetPowerPolicy", 16, 6},
-        {"WinUsb_RegisterIsochBuffer", 20, 6}, {"WinUsb_UnregisterIsochBuffer", 4, 6},
-        {"WinUsb_AbortPipeAsync", 12, 6}, {"WinUsb_ResetPipeAsync", 12, 6},
-        {"WinUsb_SetCurrentAlternateSettingAsync", 12, 6},
-        // Windows dereferences these handles without checking (a NULL one
-        // faults there); an unknown handle is reported, not dereferenced.
-        {"WinUsb_GetOverlappedResult", 16, 6}, {"WinUsb_GetCurrentFrameNumber", 12, 6},
-        // Isochronous transfers on an unregistered buffer, and the time-sync
-        // calls without an interface: ERROR_INVALID_PARAMETER.
-        {"WinUsb_WriteIsochPipe", 20, 87}, {"WinUsb_ReadIsochPipe", 28, 87},
-        {"WinUsb_WriteIsochPipeAsap", 20, 87}, {"WinUsb_ReadIsochPipeAsap", 28, 87},
-        {"WinUsb_StartTrackingForTimeSync", 8, 87}, {"WinUsb_GetCurrentFrameNumberAndQpc", 8, 87},
-        {"WinUsb_StopTrackingForTimeSync", 8, 87},
-    };
-    for (const Row& row : kHandleCalls) {
-        const u32 error = row.error;
-        const u32 args = row.bytes / 4u;
-        usb.entries.push_back({row.name, 0, [error, args](Marshaler& m) {
+// Every call that takes a WINUSB_INTERFACE_HANDLE (or an isochronous
+// buffer handle registered on one) the process never received fails
+// ERROR_INVALID_HANDLE (s7_winusb_probe *_null). Byte counts: winusb.lib.
+// One instantiation per export: @p error and @p bytes are its table values.
+template <u32 error, u16 bytes>
+void winusb_unknown_handle(Marshaler& m) {
+    const u32 args = bytes / 4u;
             for (u32 i = 0; i < args; ++i) (void)m.arg(i);
             usb_fail(m, error);
-        }, row.bytes});
-    }
-    // BOOL WinUsb_Initialize(HANDLE DeviceHandle, PWINUSB_INTERFACE_HANDLE):
-    // no handle is a WinUSB device here, so ERROR_INVALID_HANDLE with the
-    // output set to NULL (init_null / init_invalid / init_file).
-    usb.entries.push_back({"WinUsb_Initialize", 0, [](Marshaler& m) {
+}
+
+// BOOL WinUsb_Initialize(HANDLE DeviceHandle, PWINUSB_INTERFACE_HANDLE):
+// no handle is a WinUSB device here, so ERROR_INVALID_HANDLE with the
+// output set to NULL (init_null / init_invalid / init_file).
+void winusb_WinUsb_Initialize(Marshaler& m) {
         (void)m.arg(0);
         const GuestAddr out = m.arg_ptr(1);
         if (out != 0) (void)m.write_ptr(out, 0);
         usb_fail(m, error_codes::ERROR_INVALID_HANDLE);
-    }, 8});
-    // BOOL WinUsb_Free(WINUSB_INTERFACE_HANDLE): "TRUE" (Learn) and the last
-    // error untouched (free_null).
-    usb.entries.push_back({"WinUsb_Free", 0, [](Marshaler& m) {
+}
+// BOOL WinUsb_Free(WINUSB_INTERFACE_HANDLE): "TRUE" (Learn) and the last
+// error untouched (free_null).
+void winusb_WinUsb_Free(Marshaler& m) {
         (void)m.arg(0);
         m.set_return(1);
-    }, 4});
-    // BOOL WinUsb_GetAdjustedFrameNumber(PULONG CurrentFrameNumber,
-    // LARGE_INTEGER TimeStamp): no frame-number reference exists without a
-    // USB bus (adjframe: ERROR_INVALID_PARAMETER, output untouched).
-    usb.entries.push_back({"WinUsb_GetAdjustedFrameNumber", 0, [](Marshaler& m) {
+}
+// BOOL WinUsb_GetAdjustedFrameNumber(PULONG CurrentFrameNumber,
+// LARGE_INTEGER TimeStamp): no frame-number reference exists without a
+// USB bus (adjframe: ERROR_INVALID_PARAMETER, output untouched).
+void winusb_WinUsb_GetAdjustedFrameNumber(Marshaler& m) {
         (void)m.arg(0);
         usb_fail(m, error_codes::ERROR_INVALID_PARAMETER);
-    }, 12});
-    // PUSB_COMMON_DESCRIPTOR WinUsb_ParseDescriptors(PVOID Buffer, ULONG
-    // TotalLength, PVOID StartPosition, LONG DescriptorType).
-    usb.entries.push_back({"WinUsb_ParseDescriptors", 0, [](Marshaler& m) {
+}
+// PUSB_COMMON_DESCRIPTOR WinUsb_ParseDescriptors(PVOID Buffer, ULONG
+// TotalLength, PVOID StartPosition, LONG DescriptorType).
+void winusb_WinUsb_ParseDescriptors(Marshaler& m) {
         const GuestAddr buffer = m.arg_ptr(0);
         const u32 total = m.arg32(1);
         const GuestAddr start = m.arg_ptr(2);
         const u32 type = m.arg32(3);
         m.set_return(buffer == 0 ? 0 : parse_usb_descriptors(m, buffer, total, start,
                                                              static_cast<u8>(type)));
-    }, 16});
-    // PUSB_INTERFACE_DESCRIPTOR WinUsb_ParseConfigurationDescriptor(
-    //     PUSB_CONFIGURATION_DESCRIPTOR, PVOID StartPosition, LONG
-    //     InterfaceNumber, LONG AlternateSetting, LONG InterfaceClass,
-    //     LONG InterfaceSubClass, LONG InterfaceProtocol)
-    // The first interface descriptor (within wTotalLength) matching every
-    // criterion that is not -1 (s7_winusb_probe pcd_*).
-    usb.entries.push_back({"WinUsb_ParseConfigurationDescriptor", 0, [](Marshaler& m) {
+}
+// PUSB_INTERFACE_DESCRIPTOR WinUsb_ParseConfigurationDescriptor(
+//     PUSB_CONFIGURATION_DESCRIPTOR, PVOID StartPosition, LONG
+//     InterfaceNumber, LONG AlternateSetting, LONG InterfaceClass,
+//     LONG InterfaceSubClass, LONG InterfaceProtocol)
+// The first interface descriptor (within wTotalLength) matching every
+// criterion that is not -1 (s7_winusb_probe pcd_*).
+void winusb_WinUsb_ParseConfigurationDescriptor(Marshaler& m) {
         const GuestAddr config = m.arg_ptr(0);
         GuestAddr start = m.arg_ptr(1);
         const i32 want[5] = {static_cast<i32>(m.arg32(2)), static_cast<i32>(m.arg32(3)),
@@ -598,7 +596,58 @@ DllExports create_winusb_thunks() {
             if (length.is_err() || length.value() == 0) return m.set_return(0);
             start = found + length.value();
         }
-    }, 28});
+}
+
+constexpr ExportRow<void> kWinUsbExports[] = {
+    row<void, winusb_unknown_handle<6, 12>>("WinUsb_GetAssociatedInterface", 0, 12),
+    row<void, winusb_unknown_handle<6, 28>>("WinUsb_GetDescriptor", 0, 28),
+    row<void, winusb_unknown_handle<6, 12>>("WinUsb_QueryInterfaceSettings", 0, 12),
+    row<void, winusb_unknown_handle<6, 16>>("WinUsb_QueryDeviceInformation", 0, 16),
+    row<void, winusb_unknown_handle<6, 8>>("WinUsb_SetCurrentAlternateSetting", 0, 8),
+    row<void, winusb_unknown_handle<6, 8>>("WinUsb_GetCurrentAlternateSetting", 0, 8),
+    row<void, winusb_unknown_handle<6, 16>>("WinUsb_QueryPipe", 0, 16),
+    row<void, winusb_unknown_handle<6, 16>>("WinUsb_QueryPipeEx", 0, 16),
+    row<void, winusb_unknown_handle<6, 20>>("WinUsb_SetPipePolicy", 0, 20),
+    row<void, winusb_unknown_handle<6, 20>>("WinUsb_GetPipePolicy", 0, 20),
+    row<void, winusb_unknown_handle<6, 24>>("WinUsb_ReadPipe", 0, 24),
+    row<void, winusb_unknown_handle<6, 24>>("WinUsb_WritePipe", 0, 24),
+    // WINUSB_SETUP_PACKET is 8 bytes passed by value: _WinUsb_ControlTransfer@28.
+    row<void, winusb_unknown_handle<6, 28>>("WinUsb_ControlTransfer", 0, 28),
+    row<void, winusb_unknown_handle<6, 8>>("WinUsb_ResetPipe", 0, 8),
+    row<void, winusb_unknown_handle<6, 8>>("WinUsb_AbortPipe", 0, 8),
+    row<void, winusb_unknown_handle<6, 8>>("WinUsb_FlushPipe", 0, 8),
+    row<void, winusb_unknown_handle<6, 16>>("WinUsb_SetPowerPolicy", 0, 16),
+    row<void, winusb_unknown_handle<6, 16>>("WinUsb_GetPowerPolicy", 0, 16),
+    row<void, winusb_unknown_handle<6, 20>>("WinUsb_RegisterIsochBuffer", 0, 20),
+    row<void, winusb_unknown_handle<6, 4>>("WinUsb_UnregisterIsochBuffer", 0, 4),
+    row<void, winusb_unknown_handle<6, 12>>("WinUsb_AbortPipeAsync", 0, 12),
+    row<void, winusb_unknown_handle<6, 12>>("WinUsb_ResetPipeAsync", 0, 12),
+    row<void, winusb_unknown_handle<6, 12>>("WinUsb_SetCurrentAlternateSettingAsync", 0, 12),
+    // Windows dereferences these handles without checking (a NULL one
+    // faults there); an unknown handle is reported, not dereferenced.
+    row<void, winusb_unknown_handle<6, 16>>("WinUsb_GetOverlappedResult", 0, 16),
+    row<void, winusb_unknown_handle<6, 12>>("WinUsb_GetCurrentFrameNumber", 0, 12),
+    // Isochronous transfers on an unregistered buffer, and the time-sync
+    // calls without an interface: ERROR_INVALID_PARAMETER.
+    row<void, winusb_unknown_handle<87, 20>>("WinUsb_WriteIsochPipe", 0, 20),
+    row<void, winusb_unknown_handle<87, 28>>("WinUsb_ReadIsochPipe", 0, 28),
+    row<void, winusb_unknown_handle<87, 20>>("WinUsb_WriteIsochPipeAsap", 0, 20),
+    row<void, winusb_unknown_handle<87, 28>>("WinUsb_ReadIsochPipeAsap", 0, 28),
+    row<void, winusb_unknown_handle<87, 8>>("WinUsb_StartTrackingForTimeSync", 0, 8),
+    row<void, winusb_unknown_handle<87, 8>>("WinUsb_GetCurrentFrameNumberAndQpc", 0, 8),
+    row<void, winusb_unknown_handle<87, 8>>("WinUsb_StopTrackingForTimeSync", 0, 8),
+    row<void, winusb_WinUsb_Initialize>("WinUsb_Initialize", 0, 8),
+    row<void, winusb_WinUsb_Free>("WinUsb_Free", 0, 4),
+    row<void, winusb_WinUsb_GetAdjustedFrameNumber>("WinUsb_GetAdjustedFrameNumber", 0, 12),
+    row<void, winusb_WinUsb_ParseDescriptors>("WinUsb_ParseDescriptors", 0, 16),
+    row<void, winusb_WinUsb_ParseConfigurationDescriptor>("WinUsb_ParseConfigurationDescriptor", 0, 28),
+};
+
+} // namespace
+
+DllExports create_winusb_thunks() {
+    DllExports usb;
+    append_rows(usb, kWinUsbExports);
     return usb;
 }
 
@@ -792,7 +841,7 @@ struct SdpAttribute {
     SdpElement value;
 };
 
-/// Walk an SDP record — a SEQUENCE of (UINT16 id, value) pairs — calling
+/// Walk an SDP record -- a SEQUENCE of (UINT16 id, value) pairs -- calling
 /// @p visit for each attribute until it returns false. The walk is bounded by
 /// the buffer, not the sequence header (probe cbig/attr_trailing). Returns
 /// false for a malformed record or pair (probe attr_notseq/altrec/id32/
@@ -841,7 +890,7 @@ constexpr u16 kMibUnconverted[] = {17, 18, 19, 36, 37, 38, 39, 40, 57, 85, 114, 
                                    2024, 2025, 2026, 2085};
 
 /// The measured conversion: the longest prefix that converts without an
-/// invalid sequence, or — when no non-empty prefix does — the whole string
+/// invalid sequence, or -- when no non-empty prefix does -- the whole string
 /// with replacement characters (s7_bluetooth_probe str_bytes / str_badutf8).
 [[nodiscard]] std::vector<u16> sdp_decode(u32 code_page, const u8* text, usize length) {
     constexpr u32 MB_ERR_INVALID_CHARS = 0x8;
@@ -953,108 +1002,104 @@ void sdp_get_string(Marshaler& m) {
     m.set_return(error_codes::ERROR_SUCCESS);
 }
 
-} // namespace
-
-DllExports create_bthprops_thunks(hardware::BluetoothHost* host, HandleTable* handles,
-                                  GuestFunctionCaller caller) {
-    auto state = std::make_shared<BthState>();
-    state->host = host;
-    state->handles = handles;
-    state->caller = std::move(caller);
-    DllExports bt;
-
-    // HBLUETOOTH_RADIO_FIND BluetoothFindFirstRadio(const
-    //     BLUETOOTH_FIND_RADIO_PARAMS*, HANDLE* phRadio)
-    // s7_bluetooth_probe ffr_*: NULL params 87, dwSize != 4 1306 (phRadio
-    // untouched); no radio NULL + ERROR_NO_MORE_ITEMS. The radio handle is a
-    // real kernel handle the caller closes with CloseHandle.
-    bt.entries.push_back({"BluetoothFindFirstRadio", 0, [state](Marshaler& m) {
+// HBLUETOOTH_RADIO_FIND BluetoothFindFirstRadio(const
+//     BLUETOOTH_FIND_RADIO_PARAMS*, HANDLE* phRadio)
+// s7_bluetooth_probe ffr_*: NULL params 87, dwSize != 4 1306 (phRadio
+// untouched); no radio NULL + ERROR_NO_MORE_ITEMS. The radio handle is a
+// real kernel handle the caller closes with CloseHandle.
+void bthprops_BluetoothFindFirstRadio(Marshaler& m, BthState& state) {
         const GuestAddr params = m.arg_ptr(0);
         const GuestAddr radio_out = m.arg_ptr(1);
         if (params == 0) return bt_fail(m, error_codes::ERROR_INVALID_PARAMETER);
         if (m.read_u32(params).value_or(0) != BLUETOOTH_FIND_RADIO_PARAMS_SIZE) {
             return bt_fail(m, ERROR_REVISION_MISMATCH);
         }
-        if (!state->adapter().present) return bt_fail(m, error_codes::ERROR_NO_MORE_ITEMS);
-        if (radio_out == 0 || state->handles == nullptr) {
+        if (!state.adapter().present) return bt_fail(m, error_codes::ERROR_NO_MORE_ITEMS);
+        if (radio_out == 0 || state.handles == nullptr) {
             return bt_fail(m, error_codes::ERROR_INVALID_PARAMETER);
         }
-        const Handle radio = state->handles->allocate(HandleType::Device,
+        const Handle radio = state.handles->allocate(HandleType::Device,
                                                       new std::string(kRadioObject));
         if (m.write_ptr(radio_out, radio).is_err()) {
-            (void)state->handles->close(radio);
+            (void)state.handles->close(radio);
             return bt_fail(m, error_codes::ERROR_INVALID_PARAMETER);
         }
-        std::lock_guard lock(state->mutex);
-        const u64 find = state->next_find += 4;
-        state->radio_finds.insert(find);
+        std::lock_guard lock(state.mutex);
+        const u64 find = state.next_find += 4;
+        state.radio_finds.insert(find);
         m.set_return(find);
-    }, 8});
-    // BOOL BluetoothFindNextRadio(HBLUETOOTH_RADIO_FIND, HANDLE*): a host has
-    // one radio, so a live find is exhausted (ERROR_NO_MORE_ITEMS); NULL or
-    // unknown ERROR_INVALID_HANDLE with phRadio untouched (fnr_null).
-    bt.entries.push_back({"BluetoothFindNextRadio", 0, [state](Marshaler& m) {
+}
+// BOOL BluetoothFindNextRadio(HBLUETOOTH_RADIO_FIND, HANDLE*): a host has
+// one radio, so a live find is exhausted (ERROR_NO_MORE_ITEMS); NULL or
+// unknown ERROR_INVALID_HANDLE with phRadio untouched (fnr_null).
+void bthprops_BluetoothFindNextRadio(Marshaler& m, BthState& state) {
         const u64 find = m.arg(0);
         (void)m.arg_ptr(1);
-        std::lock_guard lock(state->mutex);
-        if (state->radio_finds.count(find) == 0) return bt_fail(m, error_codes::ERROR_INVALID_HANDLE);
+        std::lock_guard lock(state.mutex);
+        if (state.radio_finds.count(find) == 0) return bt_fail(m, error_codes::ERROR_INVALID_HANDLE);
         bt_fail(m, error_codes::ERROR_NO_MORE_ITEMS);
-    }, 8});
-    bt.entries.push_back({"BluetoothFindRadioClose", 0, [state](Marshaler& m) {
+}
+void bthprops_BluetoothFindRadioClose(Marshaler& m, BthState& state) {
         const u64 find = m.arg(0);
-        std::lock_guard lock(state->mutex);
-        if (state->radio_finds.erase(find) == 0) return bt_fail(m, error_codes::ERROR_INVALID_HANDLE);
+        std::lock_guard lock(state.mutex);
+        if (state.radio_finds.erase(find) == 0) return bt_fail(m, error_codes::ERROR_INVALID_HANDLE);
         m.set_return(1);
-    }, 4});
-    // DWORD BluetoothGetRadioInfo(HANDLE hRadio, PBLUETOOTH_RADIO_INFO)
-    // s7_bluetooth_probe gri_*: NULL info or NULL radio 87; dwSize != 520
-    // 1306; a handle that is not a radio ERROR_INVALID_HANDLE. The host
-    // contract cannot supply the BD_ADDR, local name, class of device, LMP
-    // subversion or manufacturer (reading them needs CoreBluetooth, whose TCC
-    // denial kills the process: hardware/macos/bluetooth_host_iobluetooth.mm),
-    // so the radio's own information is not reported.
-    bt.entries.push_back({"BluetoothGetRadioInfo", 0, [state](Marshaler& m) {
+}
+// DWORD BluetoothGetRadioInfo(HANDLE hRadio, PBLUETOOTH_RADIO_INFO)
+// s7_bluetooth_probe gri_*: NULL info or NULL radio 87; dwSize != 520
+// 1306; a handle that is not a radio ERROR_INVALID_HANDLE. The host
+// contract cannot supply the BD_ADDR, local name, class of device, LMP
+// subversion or manufacturer (reading them needs CoreBluetooth, whose TCC
+// denial kills the process: hardware/macos/bluetooth_host_iobluetooth.mm),
+// so the radio's own information is not reported.
+void bthprops_BluetoothGetRadioInfo(Marshaler& m, BthState& state) {
         const u64 radio = m.arg(0);
         const GuestAddr info = m.arg_ptr(1);
         if (info == 0 || radio == 0) return m.set_return(error_codes::ERROR_INVALID_PARAMETER);
         if (m.read_u32(info).value_or(0) != BLUETOOTH_RADIO_INFO_SIZE) {
             return m.set_return(ERROR_REVISION_MISMATCH);
         }
-        if (!state->is_radio(radio)) return m.set_return(error_codes::ERROR_INVALID_HANDLE);
+        if (!state.is_radio(radio)) return m.set_return(error_codes::ERROR_INVALID_HANDLE);
         static std::once_flag once;
         std::call_once(once, [] {
             std::fprintf(stderr, "[vitreo] UNIMPLEMENTED bthprops!BluetoothGetRadioInfo: "
                                  "host radio address/name/class/LMP version are unavailable\n");
         });
         m.set_return(error_codes::ERROR_NOT_SUPPORTED);
-    }, 8});
-    // BOOL BluetoothIsConnectable(HANDLE hRadio): NULL asks about every radio;
-    // a handle that is not a radio is FALSE + ERROR_INVALID_HANDLE
-    // (isconn_event). The host radio accepts connections while powered.
-    bt.entries.push_back({"BluetoothIsConnectable", 0, [state](Marshaler& m) {
+}
+// BOOL BluetoothIsConnectable(HANDLE hRadio): NULL asks about every radio;
+// a handle that is not a radio is FALSE + ERROR_INVALID_HANDLE
+// (isconn_event). The host radio accepts connections while powered.
+void bthprops_BluetoothIsConnectable(Marshaler& m, BthState& state) {
         const u64 radio = m.arg(0);
-        if (radio != 0 && !state->is_radio(radio)) {
+        if (radio != 0 && !state.is_radio(radio)) {
             return bt_fail(m, error_codes::ERROR_INVALID_HANDLE);
         }
-        const auto adapter = state->adapter();
+        const auto adapter = state.adapter();
         m.set_return(adapter.present && adapter.powered ? 1u : 0u);
-    }, 4});
-    for (const char* name : {"BluetoothEnableDiscovery", "BluetoothEnableIncomingConnections"}) {
-        bt.entries.push_back({name, 0, [name](Marshaler& m) {
+}
+
+// Both Enable* exports: the old registration loop captured @p name.
+void bt_enable_policy(Marshaler& m, const char* name) {
             (void)m.arg(0);
             (void)m.arg(1);
             // Discoverability and incoming connections are the user's macOS
             // setting; Vitreo does not change them.
             VITREO_TRACE("[bthprops] %s -> FALSE (host radio policy is the user's)\n", name);
             bt_fail(m, error_codes::ERROR_NOT_SUPPORTED);
-        }, 8});
-    }
-    // HBLUETOOTH_DEVICE_FIND BluetoothFindFirstDevice(const
-    //     BLUETOOTH_DEVICE_SEARCH_PARAMS*, BLUETOOTH_DEVICE_INFO*)
-    // s7_bluetooth_probe ffd_*: NULL arguments 87, a wrong dwSize in either
-    // structure 1306. Remembered/connected devices are known only to
-    // CoreBluetooth, so the search finds nothing.
-    bt.entries.push_back({"BluetoothFindFirstDevice", 0, [state](Marshaler& m) {
+}
+void bthprops_BluetoothEnableDiscovery(Marshaler& m) {
+    bt_enable_policy(m, "BluetoothEnableDiscovery");
+}
+void bthprops_BluetoothEnableIncomingConnections(Marshaler& m) {
+    bt_enable_policy(m, "BluetoothEnableIncomingConnections");
+}
+// HBLUETOOTH_DEVICE_FIND BluetoothFindFirstDevice(const
+//     BLUETOOTH_DEVICE_SEARCH_PARAMS*, BLUETOOTH_DEVICE_INFO*)
+// s7_bluetooth_probe ffd_*: NULL arguments 87, a wrong dwSize in either
+// structure 1306. Remembered/connected devices are known only to
+// CoreBluetooth, so the search finds nothing.
+void bthprops_BluetoothFindFirstDevice(Marshaler& m, BthState& state) {
         const GuestAddr params = m.arg_ptr(0);
         const GuestAddr info = m.arg_ptr(1);
         if (params == 0 || info == 0) return bt_fail(m, error_codes::ERROR_INVALID_PARAMETER);
@@ -1065,28 +1110,28 @@ DllExports create_bthprops_thunks(hardware::BluetoothHost* host, HandleTable* ha
         }
         // hRadio: the last field of BLUETOOTH_DEVICE_SEARCH_PARAMS.
         const u64 radio = m.read_ptr(params + (m.cpu_is_64bit() ? 32u : 28u)).value_or(0);
-        if (radio != 0 && !state->is_radio(radio)) return bt_fail(m, error_codes::ERROR_INVALID_HANDLE);
+        if (radio != 0 && !state.is_radio(radio)) return bt_fail(m, error_codes::ERROR_INVALID_HANDLE);
         static std::once_flag once;
         std::call_once(once, [] {
             std::fprintf(stderr, "[vitreo] UNIMPLEMENTED bthprops!BluetoothFindFirstDevice: "
                                  "paired/connected device enumeration needs CoreBluetooth\n");
         });
         bt_fail(m, error_codes::ERROR_NO_MORE_ITEMS);
-    }, 8});
-    // No device-find handle is ever issued: ERROR_INVALID_HANDLE (fnd_null,
-    // fdc_null).
-    bt.entries.push_back({"BluetoothFindNextDevice", 0, [](Marshaler& m) {
+}
+// No device-find handle is ever issued: ERROR_INVALID_HANDLE (fnd_null,
+// fdc_null).
+void bthprops_BluetoothFindNextDevice(Marshaler& m) {
         (void)m.arg(0);
         (void)m.arg_ptr(1);
         bt_fail(m, error_codes::ERROR_INVALID_HANDLE);
-    }, 8});
-    bt.entries.push_back({"BluetoothFindDeviceClose", 0, [](Marshaler& m) {
+}
+void bthprops_BluetoothFindDeviceClose(Marshaler& m) {
         (void)m.arg(0);
         bt_fail(m, error_codes::ERROR_INVALID_HANDLE);
-    }, 4});
+}
 
-    // DWORD BluetoothSdpGetElementData(LPBYTE, ULONG, PSDP_ELEMENT_DATA)
-    bt.entries.push_back({"BluetoothSdpGetElementData", 0, [](Marshaler& m) {
+// DWORD BluetoothSdpGetElementData(LPBYTE, ULONG, PSDP_ELEMENT_DATA)
+void bthprops_BluetoothSdpGetElementData(Marshaler& m) {
         const GuestAddr stream_ptr = m.arg_ptr(0);
         const u32 length = m.arg32(1);
         const GuestAddr out = m.arg_ptr(2);
@@ -1097,13 +1142,13 @@ DllExports create_bthprops_thunks(hardware::BluetoothHost* host, HandleTable* ha
             return m.set_return(error_codes::ERROR_INVALID_PARAMETER);
         }
         m.set_return(error_codes::ERROR_SUCCESS);
-    }, 12});
-    // DWORD BluetoothSdpGetContainerElementData(LPBYTE, ULONG,
-    //     HBLUETOOTH_CONTAINER_ELEMENT* pElement, PSDP_ELEMENT_DATA)
-    // *pElement is the element last returned (NULL to start); the walk is
-    // bounded by the buffer, a truncated element ends it (259) and an invalid
-    // descriptor is 87 (s7_bluetooth_probe cont_* / cw* / ctr / cbig).
-    bt.entries.push_back({"BluetoothSdpGetContainerElementData", 0, [](Marshaler& m) {
+}
+// DWORD BluetoothSdpGetContainerElementData(LPBYTE, ULONG,
+//     HBLUETOOTH_CONTAINER_ELEMENT* pElement, PSDP_ELEMENT_DATA)
+// *pElement is the element last returned (NULL to start); the walk is
+// bounded by the buffer, a truncated element ends it (259) and an invalid
+// descriptor is 87 (s7_bluetooth_probe cont_* / cw* / ctr / cbig).
+void bthprops_BluetoothSdpGetContainerElementData(Marshaler& m) {
         const GuestAddr stream_ptr = m.arg_ptr(0);
         const u32 length = m.arg32(1);
         const GuestAddr element_ptr = m.arg_ptr(2);
@@ -1145,12 +1190,12 @@ DllExports create_bthprops_thunks(hardware::BluetoothHost* host, HandleTable* ha
             return m.set_return(error_codes::ERROR_INVALID_PARAMETER);
         }
         m.set_return(error_codes::ERROR_SUCCESS);
-    }, 16});
-    // DWORD BluetoothSdpGetAttributeValue(LPBYTE, ULONG, USHORT, PSDP_ELEMENT_DATA)
-    // s7_bluetooth_probe attr_*: the first pair with the id (a linear walk:
-    // order is not required); missing ERROR_FILE_NOT_FOUND; a malformed
-    // record or a malformed pair before the match 87.
-    bt.entries.push_back({"BluetoothSdpGetAttributeValue", 0, [](Marshaler& m) {
+}
+// DWORD BluetoothSdpGetAttributeValue(LPBYTE, ULONG, USHORT, PSDP_ELEMENT_DATA)
+// s7_bluetooth_probe attr_*: the first pair with the id (a linear walk:
+// order is not required); missing ERROR_FILE_NOT_FOUND; a malformed
+// record or a malformed pair before the match 87.
+void bthprops_BluetoothSdpGetAttributeValue(Marshaler& m) {
         const GuestAddr record_ptr = m.arg_ptr(0);
         const u32 length = m.arg32(1);
         const u16 wanted = static_cast<u16>(m.arg32(2));
@@ -1170,15 +1215,15 @@ DllExports create_bthprops_thunks(hardware::BluetoothHost* host, HandleTable* ha
             return m.set_return(error_codes::ERROR_INVALID_PARAMETER);
         }
         m.set_return(error_codes::ERROR_SUCCESS);
-    }, 16});
-    // BOOL BluetoothSdpEnumAttributes(LPBYTE, ULONG,
-    //     PFN_BLUETOOTH_ENUM_ATTRIBUTES_CALLBACK, LPVOID)
-    // The callback gets (id, value element, its size, pvParam); FALSE stops.
-    // s7_bluetooth_probe enum_*: NULL stream/callback or a zero size 87; a
-    // record that is not a sequence, or a malformed pair, FALSE +
-    // ERROR_INVALID_DATA; a completed or stopped walk TRUE, and the last
-    // error is ERROR_INVALID_DATA either way.
-    bt.entries.push_back({"BluetoothSdpEnumAttributes", 0, [state](Marshaler& m) {
+}
+// BOOL BluetoothSdpEnumAttributes(LPBYTE, ULONG,
+//     PFN_BLUETOOTH_ENUM_ATTRIBUTES_CALLBACK, LPVOID)
+// The callback gets (id, value element, its size, pvParam); FALSE stops.
+// s7_bluetooth_probe enum_*: NULL stream/callback or a zero size 87; a
+// record that is not a sequence, or a malformed pair, FALSE +
+// ERROR_INVALID_DATA; a completed or stopped walk TRUE, and the last
+// error is ERROR_INVALID_DATA either way.
+void bthprops_BluetoothSdpEnumAttributes(Marshaler& m, BthState& state) {
         const GuestAddr record_ptr = m.arg_ptr(0);
         const u32 length = m.arg32(1);
         const GuestAddr callback = m.arg_ptr(2);
@@ -1188,7 +1233,7 @@ DllExports create_bthprops_thunks(hardware::BluetoothHost* host, HandleTable* ha
         }
         const auto record = read_stream(m, record_ptr, length);
         if (!record) return bt_fail(m, error_codes::ERROR_INVALID_DATA);
-        if (!state->caller) {
+        if (!state.caller) {
             std::fprintf(stderr, "[vitreo] UNIMPLEMENTED bthprops!BluetoothSdpEnumAttributes: "
                                  "no guest callback path\n");
             return bt_fail(m, error_codes::ERROR_CALL_NOT_IMPLEMENTED);
@@ -1203,7 +1248,7 @@ DllExports create_bthprops_thunks(hardware::BluetoothHost* host, HandleTable* ha
         complete = ok;
         for (const SdpAttribute& a : attributes) {
             const u64 args[4] = {a.id, record_ptr + a.value_pos, a.value.total(), param};
-            if ((state->caller(callback, args, 4) & 0xFFFFFFFFu) == 0) {
+            if ((state.caller(callback, args, 4) & 0xFFFFFFFFu) == 0) {
                 complete = true;
                 break;
             }
@@ -1211,9 +1256,37 @@ DllExports create_bthprops_thunks(hardware::BluetoothHost* host, HandleTable* ha
         if (!complete) return bt_fail(m, error_codes::ERROR_INVALID_DATA);
         set_last_error(error_codes::ERROR_INVALID_DATA);
         m.set_return(1);
-    }, 16});
-    bt.entries.push_back({"BluetoothSdpGetString", 0, [](Marshaler& m) { sdp_get_string(m); }, 24});
+}
+
+constexpr ExportRow<BthState> kBthpropsExports[] = {
+    row<BthState, bthprops_BluetoothFindFirstRadio>("BluetoothFindFirstRadio", 0, 8),
+    row<BthState, bthprops_BluetoothFindNextRadio>("BluetoothFindNextRadio", 0, 8),
+    row<BthState, bthprops_BluetoothFindRadioClose>("BluetoothFindRadioClose", 0, 4),
+    row<BthState, bthprops_BluetoothGetRadioInfo>("BluetoothGetRadioInfo", 0, 8),
+    row<BthState, bthprops_BluetoothIsConnectable>("BluetoothIsConnectable", 0, 4),
+    row<BthState, bthprops_BluetoothEnableDiscovery>("BluetoothEnableDiscovery", 0, 8),
+    row<BthState, bthprops_BluetoothEnableIncomingConnections>("BluetoothEnableIncomingConnections", 0, 8),
+    row<BthState, bthprops_BluetoothFindFirstDevice>("BluetoothFindFirstDevice", 0, 8),
+    row<BthState, bthprops_BluetoothFindNextDevice>("BluetoothFindNextDevice", 0, 8),
+    row<BthState, bthprops_BluetoothFindDeviceClose>("BluetoothFindDeviceClose", 0, 4),
+    row<BthState, bthprops_BluetoothSdpGetElementData>("BluetoothSdpGetElementData", 0, 12),
+    row<BthState, bthprops_BluetoothSdpGetContainerElementData>("BluetoothSdpGetContainerElementData", 0, 16),
+    row<BthState, bthprops_BluetoothSdpGetAttributeValue>("BluetoothSdpGetAttributeValue", 0, 16),
+    row<BthState, bthprops_BluetoothSdpEnumAttributes>("BluetoothSdpEnumAttributes", 0, 16),
+    row<BthState, sdp_get_string>("BluetoothSdpGetString", 0, 24),
+};
+
+} // namespace
+
+DllExports create_bthprops_thunks(hardware::BluetoothHost* host, HandleTable* handles,
+                                  GuestFunctionCaller caller) {
+    auto state = std::make_shared<BthState>();
+    state->host = host;
+    state->handles = handles;
+    state->caller = std::move(caller);
+    DllExports bt;
+    append_rows(bt, kBthpropsExports, state);
     return bt;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::hid

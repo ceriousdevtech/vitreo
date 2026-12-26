@@ -7,16 +7,17 @@
 #include "ole_guid_internal.hpp"
 #include "wic.hpp"
 #include "com_core_internal.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "capsule/registry/registry.hpp"
 
+#include <functional>
 #include <optional>
 #include <limits>
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 #include "winapi/com/ole32/com_factory_contract.inc"
 
@@ -33,8 +34,41 @@ u32 unsupported_class_object(const char* reason) {
 
 
 namespace {
+/// ExpandEnvironmentStrings' rule: %NAME% of a defined, non-empty variable
+/// is replaced; an undefined one, and a lone '%', stay literally.
+std::wstring expand_percent_tokens(const std::wstring& in,
+    const std::function<std::optional<std::string>(std::string_view)>& lookup) {
+    if (!lookup) return in;
+    std::wstring out;
+    usize i = 0;
+    while (i < in.size()) {
+        const usize open = in.find(L'%', i);
+        if (open == std::wstring::npos) { out.append(in, i, std::wstring::npos); break; }
+        const usize close = in.find(L'%', open + 1);
+        if (close == std::wstring::npos) { out.append(in, i, std::wstring::npos); break; }
+        out.append(in, i, open - i);
+        std::string name;
+        bool ascii = true;
+        for (usize k = open + 1; k < close; ++k) {
+            if (in[k] >= 0x80) ascii = false;
+            name.push_back(static_cast<char>(in[k]));
+        }
+        std::optional<std::string> value;
+        if (ascii && !name.empty()) value = lookup(name);
+        if (value && !value->empty()) {
+            for (unsigned char c : *value) out.push_back(static_cast<wchar_t>(c));
+            i = close + 1;
+        } else {
+            out.append(in, open, close - open);  // keep "%NAME" and look again from the second '%'
+            i = close;
+        }
+    }
+    return out;
+}
+
 std::optional<u32> resolve_inproc_server_path(capsule::Registry* registry,
-    const Guid& clsid, std::string& server_utf8) {
+    const Guid& clsid, std::string& server_utf8,
+    const std::function<std::optional<std::string>(std::string_view)>& env_lookup) {
     if (registry == nullptr) return std::nullopt;
     const std::string clsid_text = format_guid(clsid);
     const std::wstring clsid_w(clsid_text.begin(), clsid_text.end());
@@ -59,9 +93,8 @@ std::optional<u32> resolve_inproc_server_path(capsule::Registry* registry,
                 return unsupported_class_object("registry value read-error HRESULT translation");
             return std::nullopt;
         }
-        if (value.value().type == capsule::RegType::ExpandSz)
-            return unsupported_class_object("InprocServer32 expandable environment path");
-        if (value.value().type != capsule::RegType::Sz ||
+        if ((value.value().type != capsule::RegType::Sz &&
+             value.value().type != capsule::RegType::ExpandSz) ||
             !std::holds_alternative<std::wstring>(value.value().data))
             return unsupported_class_object("InprocServer32 non-string registry value");
         if (value.is_ok() &&
@@ -69,6 +102,8 @@ std::optional<u32> resolve_inproc_server_path(capsule::Registry* registry,
              value.value().type == capsule::RegType::ExpandSz) &&
             std::holds_alternative<std::wstring>(value.value().data)) {
             server = std::get<std::wstring>(value.value().data);
+            if (value.value().type == capsule::RegType::ExpandSz)
+                server = expand_percent_tokens(server, env_lookup);
         }
     }
     if (server.empty()) return std::nullopt;
@@ -95,7 +130,7 @@ std::optional<u32> ComCoreManager::get_inproc_class_object(
     GuestAddr riid_ptr, GuestAddr ppv_ptr) {
     const bool is64 = m.cpu_is_64bit();
     std::string server_utf8;
-    const auto resolved = resolve_inproc_server_path(m_registry, clsid, server_utf8);
+    const auto resolved = resolve_inproc_server_path(m_registry, clsid, server_utf8, m_environment_lookup);
     if (!resolved || *resolved != com::S_OK) return resolved;
     if (m_modules == nullptr || !m_guest_call) return com::CO_E_DLLNOTFOUND;
     const GuestAddr module = m_modules->load_library(server_utf8);
@@ -118,7 +153,7 @@ std::optional<u32> ComCoreManager::activate_inproc_server(
     // Resolve absence/invalid registration before allocating factory scratch,
     // preserving CoCreateInstance's class-not-registered failure precedence.
     std::string server;
-    const auto resolved = resolve_inproc_server_path(m_registry, clsid, server);
+    const auto resolved = resolve_inproc_server_path(m_registry, clsid, server, m_environment_lookup);
     if (!resolved || *resolved != com::S_OK) return resolved;
     if (m_modules == nullptr || !m_guest_call) return com::CO_E_DLLNOTFOUND;
     static constexpr Guid kIClassFactory = com_factory_contract::iid_class_factory;
@@ -157,6 +192,8 @@ u32 ComCoreManager::co_get_class_object(Marshaler& m) {
     if (m.write_ptr(out, 0).is_err()) return com::E_INVALIDARG;
     auto clsid = m.read_struct<Guid>(clsid_ptr), iid = m.read_struct<Guid>(iid_ptr);
     if (!clsid_ptr || !iid_ptr || clsid.is_err() || iid.is_err()) return com::E_INVALIDARG;
+    VITREO_TRACE("[ole32] CoGetClassObject(%s, ctx=0x%x, iid=%s)\n",
+                 format_guid(clsid.value()).c_str(), context, format_guid(iid.value()).c_str());
     if (!thread_in_apartment(m)) return CO_E_NOTINITIALIZED;
     const auto unsupported = unsupported_class_object;
     // COSERVERINFO has DWORD reserved fields surrounding two guest pointers.
@@ -230,7 +267,11 @@ u32 ComCoreManager::co_get_class_object(Marshaler& m) {
         }
         if (key.error() != Error::NotFound) return unsupported("registry handler read-error HRESULT translation");
     }
-    if (context & (CLSCTX_LOCAL_SERVER | CLSCTX_REMOTE_SERVER)) return unsupported("local-server launch / remote class-object proxy");
+    if (context & (CLSCTX_LOCAL_SERVER | CLSCTX_REMOTE_SERVER)) {
+        const std::string reason = "local-server launch / remote class-object proxy (" +
+                                   format_guid(clsid.value()) + ")";
+        return unsupported(reason.c_str());
+    }
     return com::REGDB_E_CLASSNOTREG;
 }
 
@@ -282,4 +323,4 @@ GuestAddr ComCoreManager::allocate_builtin_object(
     return object;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

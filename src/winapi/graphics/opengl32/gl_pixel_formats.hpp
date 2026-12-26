@@ -19,7 +19,7 @@
 #include <array>
 #include <vector>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 // PIXELFORMATDESCRIPTOR dwFlags (wingdi.h).
 inline constexpr u32 PFD_DOUBLEBUFFER = 0x00000001;
@@ -90,8 +90,8 @@ gl_pixel_format_descriptor(const GlPixelFormat& format);
 
 /// The backend textures a drawable of @p format needs.
 struct GlBackendTargets {
-    graphics::PixelFormat color;          ///< back and front buffer
-    graphics::PixelFormat depth_stencil;  ///< Unknown when the format has none
+    ::vitreo::graphics::PixelFormat color;          ///< back and front buffer
+    ::vitreo::graphics::PixelFormat depth_stencil;  ///< Unknown when the format has none
 };
 [[nodiscard]] GlBackendTargets gl_backend_targets(const GlPixelFormat& format);
 

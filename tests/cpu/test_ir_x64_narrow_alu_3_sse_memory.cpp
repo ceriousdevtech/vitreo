@@ -19,7 +19,7 @@ namespace {
 // why a vector never has to be staged across the access: it is produced by the
 // load or consumed by the store.
 //
-// The aligned and unaligned spellings are the SAME copy and differ only in
+// The aligned and unaligned spellings are the same copy and differ only in
 // whether a misaligned address raises #GP, so both are driven at every
 // alignment from 0 to 15 -- an implementation that dropped the check would
 // agree on all sixteen at a 16-byte-aligned base and disagree on fifteen of
@@ -229,14 +229,13 @@ TEST_F(IrEmit64NarrowAlu, VectorAndRmwFaultsCommitNothing) {
     faults_like_the_reference({0xF6, 0x30}, "div byte [rax]");
 }
 
-// Vector forwarding must STOP at a may-fault op.
+// Vector forwarding across a guest access.
 //
-// An `XmmRead` of a register an earlier `XmmWrite` in the same block already
-// produced can reuse that vector register instead of reloading it -- which is
-// the repeated-operation win. But V0-V7 are caller-saved, so a helper a guest
-// access can call destroys them: forwarding across one would read a register
-// the callee owned. The scan stops at the first may-fault op, and this is what
-// says so.
+// An `XmmRead` of a register that is already in its host register costs no
+// load -- which is the repeated-operation win. An access that may call a
+// helper destroys every vector register, so forwarding stops there, unless
+// the access is a linear-model one: only its cold stub calls, and the stub
+// saves and reloads the registers in use.
 //
 // Counted by SLOT rather than by register number: which vector register holds
 // the forwarded value is the allocator's choice.
@@ -265,16 +264,19 @@ TEST_F(IrEmit64NarrowAlu, VectorForwardingStopsAtAFaultableAccess) {
     EXPECT_EQ(xmm3_loads({0x66, 0x0F, 0xFC, 0xD9,
                           0x66, 0x0F, 0xFC, 0xD9}), 1)
         << "a repeated operation must not reload its destination";
-    // The same pair with a faultable access between them: forwarding must
-    // stop, so the slot is loaded TWICE.
+    // The same pair with a faultable access between them. On the linear model
+    // the access keeps the register: its cold stub reloads it, and the fault
+    // handler reads it. Elsewhere the access may call a helper that clobbers
+    // every vector register, so the slot is loaded TWICE.
+    const long across = std::getenv("VITREO_TEST_IR_LINEAR64") ? 1 : 2;
     EXPECT_EQ(xmm3_loads({0x66, 0x0F, 0xFC, 0xD9,
                           0x48, 0x8B, 0x08,            // mov rcx,[rax]
-                          0x66, 0x0F, 0xFC, 0xD9}), 2)
-        << "forwarding must not cross a helper that can clobber V0-V7";
+                          0x66, 0x0F, 0xFC, 0xD9}), across)
+        << "forwarding must not cross a helper that can clobber the register";
     // And with a faultable access that is itself the vector operand.
     EXPECT_EQ(xmm3_loads({0x66, 0x0F, 0xFC, 0xD9,
                           0x66, 0x0F, 0xFC, 0x18,      // paddb xmm3,[rax]
-                          0x66, 0x0F, 0xFC, 0xD9}), 2);
+                          0x66, 0x0F, 0xFC, 0xD9}), across);
 }
 } // namespace
 #endif

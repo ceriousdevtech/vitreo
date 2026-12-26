@@ -1,5 +1,4 @@
 /// @file test_crt_audit_contracts.cpp
-/// @brief CRT contracts from .docs/audits/2026-09-23-peak-api-contracts/09_crt.md.
 ///
 /// Expected values come from Windows runs of ucrtbase.dll, or from the
 /// Learn page cited per test.
@@ -17,7 +16,7 @@
 #include "winapi/msvcrt/system/crt_environment.hpp"
 #include "winapi/msvcrt/crt_ordinals.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/kernel32/process/process.hpp"
 
 #include <algorithm>
@@ -96,7 +95,7 @@ protected:
     DllExports table;
 };
 
-// 09_crt.md HIGH 9/10 -- crt_ucrt_str_probe.expected: strlen_big n=100000,
+// crt_ucrt_str_probe.expected: strlen_big n=100000,
 // wcslen_big n=100000 (the old walk stopped at 65536).
 TEST_F(CrtAuditTest, StrlenAndWcslenAreUnbounded) {
     const std::string big(100000, 'x');
@@ -115,7 +114,6 @@ TEST_F(CrtAuditTest, StrlenAndWcslenAreUnbounded) {
 
 namespace {
 
-// 09_crt.md HIGH 11/12, MEDIUM _wtoi/wcstod, LOW atoi/_wtoi64 --
 // crt_ucrt_str_probe.expected (strtol*, wcstoul*, wtoi*, atoi*, atoll*).
 TEST_F(CrtAuditTest, StrtolFamilyMatchesUcrt) {
     const GuestAddr end = kBase + 0x80000;
@@ -172,7 +170,7 @@ TEST_F(CrtAuditTest, StrtolFamilyMatchesUcrt) {
 
 namespace {
 
-// 09_crt.md HIGH 2 + MEDIUM _beginthreadex error path -- crt_ucrt_rt_probe:
+// crt_ucrt_rt_probe:
 // bte_suspended (routine runs once, after ResumeThread), bte_null_start
 // h=0x0 errno=22 ip=1, bt_null_start h=all-ones errno=22.
 TEST_F(CrtAuditTest, BeginthreadexMarksLaunchedAndFailsWithZero) {
@@ -210,7 +208,7 @@ TEST_F(CrtAuditTest, BeginthreadexMarksLaunchedAndFailsWithZero) {
 
 namespace {
 
-// 09_crt.md HIGH 4 -- crt_ucrt_rt_probe: exit runs _crt_atexit/atexit
+// crt_ucrt_rt_probe: exit runs _crt_atexit/atexit
 // registrations LIFO then terminates; _cexit runs them and returns.
 TEST_F(CrtAuditTest, ExitAndCexitRunAtexitHandlersLifo) {
     ProcessManager process_mgr;
@@ -241,7 +239,7 @@ TEST_F(CrtAuditTest, ExitAndCexitRunAtexitHandlersLifo) {
     EXPECT_EQ(process_mgr.exit_code(), 5u);
 }
 
-// 09_crt.md HIGH 5 -- x64 __argv is pointer-width; _configure_narrow_argv
+// x64 __argv is pointer-width; _configure_narrow_argv
 // modes 0/1/2 match crt_ucrt_rt_probe.expected (argv / argv0 / argv2_wild).
 // __p___argv must not overwrite a table configure already published.
 TEST_F(CrtAuditTest, ConfigureNarrowArgvX64PointerWidthAndModes) {
@@ -274,7 +272,7 @@ TEST_F(CrtAuditTest, ConfigureNarrowArgvX64PointerWidthAndModes) {
     EXPECT_EQ(marshaler.read_ansi_string(a2).value(), "b c");
     EXPECT_EQ(marshaler.read_ansi_string(a3).value(), "d\"e");
 
-    // Mode 0: argc 0, argv NULL — and __p___argv must leave that alone.
+    // Mode 0: argc 0, argv NULL -- and __p___argv must leave that alone.
     EXPECT_EQ(call("_configure_narrow_argv", {0}) & 0xFFFFFFFF, 0u);
     EXPECT_EQ(memory.read_u32(crt_data.argc_addr()).value(), 0u);
     EXPECT_EQ(memory.read_u64(crt_data.argv_var_addr()).value(), 0u);
@@ -391,7 +389,7 @@ INSTANTIATE_TEST_SUITE_P(WindowsPe, CrtExportSurfaceTest,
 
 namespace {
 
-// 09_crt.md LOW _initialize_onexit_table -- crt_ucrt_rt_probe "onexit":
+// crt_ucrt_rt_probe "onexit":
 // re-initialising a populated table keeps it; _execute_onexit_table runs a
 // function registered during execution right after its registrant.
 TEST_F(CrtAuditTest, OnexitTableReinitKeepsAndLateRegistrationRuns) {

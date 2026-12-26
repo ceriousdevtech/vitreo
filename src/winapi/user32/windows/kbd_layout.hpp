@@ -6,7 +6,8 @@
 /// (tools/oracle_probe/s2msg_kbdlayout_probe -> tools/generate_keyboard_layout.py
 /// -> kbd_us_layout.inc): MapVirtualKeyEx for all five map types,
 /// VkKeyScanExW, and ToUnicodeEx under every Shift/Ctrl/Alt/CapsLock
-/// combination. MapVirtualKey*, VkKeyScan*, ToUnicode*/ToAscii* and
+/// combination, and GetKeyNameText for every scan code
+/// (tools/oracle_probe/keyname_probe). MapVirtualKey*, VkKeyScan*, ToUnicode*/ToAscii* and
 /// TranslateMessage all read these, so they cannot disagree.
 
 #include <vitreo/common.hpp>
@@ -33,6 +34,13 @@ struct ToUnicodeRow {
     u8 mods;     ///< kShift | kCtrl | kAlt | kCaps
     i8 ret;      ///< ToUnicodeEx's return (negative for a dead key)
     u16 units[4];
+};
+struct KeyNameRow {
+    u8 flags;         ///< 1 = lParam bit 24 (extended), 2 = bit 25 (do not care)
+    u8 scan;          ///< lParam bits 16-23
+    u16 error;        ///< last error the call sets (0 = left untouched)
+    u8 length;        ///< name length in UTF-16 units; 0 = no name
+    const char16_t* name;
 };
 
 #include "kbd_us_layout.inc"
@@ -95,6 +103,18 @@ inline constexpr u32 kCaps = 8u;
 [[nodiscard]] inline const ToUnicodeRow* to_unicode(u32 vk, u32 mods) noexcept {
     for (const ToUnicodeRow& row : kToUnicodeRows) {
         if (row.vk == vk && row.mods == mods) return &row;
+    }
+    return nullptr;
+}
+
+/// GetKeyNameText's answer for @p lparam: only bits 16-25 select the row
+/// (keyname_probe X rows). nullptr when the scan code has no name and the call
+/// leaves the last error untouched.
+[[nodiscard]] inline const KeyNameRow* key_name(u32 lparam) noexcept {
+    const u32 scan = (lparam >> 16) & 0xFFu;
+    const u32 flags = (lparam >> 24) & 0x3u;
+    for (const KeyNameRow& row : kKeyNameRows) {
+        if (row.scan == scan && row.flags == flags) return &row;
     }
     return nullptr;
 }

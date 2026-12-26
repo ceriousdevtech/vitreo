@@ -1,13 +1,13 @@
 /// @file d3dkmt_dxcore.cpp
 /// @brief D3DKMT ordinals on the dxcore API-set contracts.
 ///
-/// Identity source: dumpbin /exports gdi32.dll on Windows — each D3DKMT*
+/// Identity source: dumpbin /exports gdi32.dll on Windows -- each D3DKMT*
 /// export is a forward to ext-ms-win-dx-d3dkmt-dxcore-l1-1-5.#N. The same
 /// ordinal numbers are imported from the older l1-1-{0,1,3,4} contracts.
 ///
 /// Vitreo has no WDDM kernel / dxgkrnl path. Bodies return
 /// STATUS_NOT_IMPLEMENTED and log once per API so GetProcAddress succeeds
-/// while callers see an honest failure (never a fake success).
+/// while callers see a failure (never a fake success).
 
 #include "d3dkmt_dxcore.hpp"
 
@@ -18,7 +18,7 @@
 #include <string_view>
 #include <unordered_set>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3dkmt {
 namespace {
 
 constexpr u32 STATUS_NOT_IMPLEMENTED = 0xC0000002u;
@@ -30,10 +30,10 @@ struct OrdinalName {
 
 // clang-format off
 static constexpr OrdinalName kD3dkmtOrdinals[] = {
-// AUTO-GENERATED from dumpbin /exports C:\Windows\System32\gdi32.dll
-// on Windows (Hostx64 dumpbin, 2026-09-23). Ordinal identity comes from
-// gdi32 forward entries "D3DKMT* (forwarded to ext-ms-win-dx-d3dkmt-dxcore-l1-1-5.#N)".
-// Do not hand-type ordinals; re-run the dumpbin parse to refresh.
+// AUTO-GENERATED from dumpbin /exports C:\Windows\System32\gdi32.dll on Windows
+// (Hostx64 dumpbin). Ordinal identity comes from gdi32 forward entries "D3DKMT*
+// (forwarded to ext-ms-win-dx-d3dkmt-dxcore-l1-1-5.#N)". Do not hand-type ordinals;
+// re-run the dumpbin parse to refresh.
     {2, "D3DKMTCreateAllocation2"},
     {3, "D3DKMTQueryResourceInfo"},
     {4, "D3DKMTQueryResourceInfoFromNtHandle"},
@@ -277,4 +277,4 @@ DllExports create_d3dkmt_dxcore_thunks(std::string_view contract_dll) {
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3dkmt

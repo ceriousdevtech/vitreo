@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — on-demand Comba bignum throughput benchmark
+// JIT execution tests -- on-demand Comba bignum throughput benchmark
 
 #include "jit_exec_test_fixture.hpp"
 
 // Throughput benchmark on the real Battle.net Agent OpenSSL bignum hot block
-// (guest VA 0x604c50 — the unrolled Comba squaring accumulation that dominates
+// (guest VA 0x604c50 -- the unrolled Comba squaring accumulation that dominates
 // RSA-4096 keygen). DISABLED_ so it only runs on demand:
 //   ./vitreo_tests --gtest_also_run_disabled_tests \
 //                  --gtest_filter='*CombaBignumThroughput*'

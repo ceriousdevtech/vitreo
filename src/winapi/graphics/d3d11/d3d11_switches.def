@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/winapi/graphics/d3d11. No include guard: this
+// file is included several times with different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+VITREO_SWITCH(d3d11_create_buffer_stats, "VITREO_D3D11_CREATE_BUFFER_STATS",
+              Flag, Present, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Print CreateBuffer counts and host time by bind class, usage "
+              "and size every 5 s on stderr")
+VITREO_SWITCH(d3d11_cs_thread, "VITREO_D3D11_CS_THREAD", Flag, Not0Exact, On,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Record immediate-context calls and replay them on a per-device "
+              "worker thread; exactly 0 runs every call on the calling thread")
+VITREO_SWITCH(d3d11_deferred_translate, "VITREO_D3D11_DEFERRED_TRANSLATE", Flag,
+              Not0Exact, On, FirstUse, NoMarker, User, NoEmitter,
+              "Translate a deferred context's draws at record time; exactly "
+              "0 records only and replays")
+// The site compares the text with "force" and "off".
+VITREO_SWITCH(d3d11_descriptor_tables, "VITREO_D3D11_DESCRIPTOR_TABLES", String,
+              String, nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Descriptor-table bisection knob: force or off; anything else "
+              "is automatic")
+VITREO_SWITCH(d3d11_bounded_sine, "VITREO_D3D11_BOUNDED_SINE", Flag,
+              NonEmptyNotFirst0, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Use bounded range reduction for SM4/5 sine in Metal shaders")
+VITREO_SWITCH(d3d11_diag_readback, "VITREO_D3D11_DIAG_READBACK", Flag, Present,
+              Off, FirstUse, NoMarker, User, NoEmitter,
+              "Let the compute-dispatch diagnostic read its input textures "
+              "back (drains the GPU)")
+VITREO_SWITCH(d3d11_dispatch_sync, "VITREO_D3D11_DISPATCH_SYNC", Integer, Atoi,
+              0, FirstUse, NoMarker, User, NoEmitter,
+              "Race bisection: 1 submits after every compute dispatch, 2 "
+              "drains the GPU after each")
+VITREO_SWITCH(d3d11_draw_unlock, "VITREO_D3D11_DRAW_UNLOCK", Flag, Not0Exact,
+              On, FirstUse, NoMarker, User, NoEmitter,
+              "Let a draw's pipeline compile release the device lock; "
+              "exactly 0 keeps it held")
+// The site treats an empty value like an absent one.
+VITREO_SWITCH(d3d11_dump_depth_at_stencil_draw,
+              "VITREO_D3D11_DUMP_DEPTH_AT_STENCIL_DRAW", String, String,
+              nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Write the depth buffer seen by the first stencil-tested draw "
+              "to this path")
+// Read on every candidate draw, never latched.
+VITREO_SWITCH(d3d11_dump_depth_at_stencil_draw_trigger,
+              "VITREO_D3D11_DUMP_DEPTH_AT_STENCIL_DRAW_TRIGGER", String, String,
+              nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Hold the depth dump until this file exists")
+VITREO_SWITCH(d3d11_dump_draw, "VITREO_D3D11_DUMP_DRAW", String, String,
+              nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Path prefix for per-draw input dumps; non-empty arms the "
+              "draw dump")
+// The VITREO_D3D11_DUMP_DRAW_* filters below are read on every draw while a
+// draw dump is armed, never latched.
+VITREO_SWITCH(d3d11_dump_draw_indirect, "VITREO_D3D11_DUMP_DRAW_INDIRECT", Flag,
+              Present, Off, EveryCall, NoMarker, User, NoEmitter,
+              "Draw dump: read back and log the indirect argument words")
+VITREO_SWITCH(d3d11_dump_draw_max, "VITREO_D3D11_DUMP_DRAW_MAX", String, String,
+              nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Draw dump: capture budget (strtol base 0, at least 0; "
+              "default 16 when absent or empty)")
+VITREO_SWITCH(d3d11_dump_draw_meta_only, "VITREO_D3D11_DUMP_DRAW_META_ONLY",
+              Flag, Present, Off, EveryCall, NoMarker, User, NoEmitter,
+              "Draw dump: write metadata only, no buffer or texture "
+              "contents")
+VITREO_SWITCH(d3d11_dump_draw_min_base, "VITREO_D3D11_DUMP_DRAW_MIN_BASE",
+              String, String, nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Draw dump: only draws whose base vertex is at least this "
+              "(strtol base 0)")
+VITREO_SWITCH(d3d11_dump_draw_no_ps, "VITREO_D3D11_DUMP_DRAW_NO_PS", Flag,
+              Present, Off, EveryCall, NoMarker, User, NoEmitter,
+              "Draw dump: only draws without a pixel shader")
+VITREO_SWITCH(d3d11_dump_draw_ps_bytes, "VITREO_D3D11_DUMP_DRAW_PS_BYTES",
+              String, String, nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Draw dump: exact pixel shader bytecode length in bytes")
+VITREO_SWITCH(d3d11_dump_draw_rt, "VITREO_D3D11_DUMP_DRAW_RT", String, String,
+              nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Draw dump: only draws whose first render target is this "
+              "guest address (strtoull base 0)")
+VITREO_SWITCH(d3d11_dump_draw_textures, "VITREO_D3D11_DUMP_DRAW_TEXTURES", Flag,
+              Present, Off, EveryCall, NoMarker, User, NoEmitter,
+              "Draw dump: read back bound plain 2D color texture mips and "
+              "retain legacy RGBA8/BGRA8 output")
+VITREO_SWITCH(d3d11_dump_draw_trigger, "VITREO_D3D11_DUMP_DRAW_TRIGGER", String,
+              String, nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Draw dump: hold the capture budget until this file can be "
+              "opened")
+VITREO_SWITCH(d3d11_dump_draw_vp_w, "VITREO_D3D11_DUMP_DRAW_VP_W", String,
+              String, nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Draw dump: only draws whose viewport width matches (strtol "
+              "base 0)")
+VITREO_SWITCH(d3d11_dump_draw_vs_buffers, "VITREO_D3D11_DUMP_DRAW_VS_BUFFERS",
+              Flag, Present, Off, EveryCall, NoMarker, User, NoEmitter,
+              "Draw dump: read back and write the vertex shader's buffer "
+              "resources")
+VITREO_SWITCH(d3d11_dump_draw_with_dsv, "VITREO_D3D11_DUMP_DRAW_WITH_DSV", Flag,
+              Present, Off, EveryCall, NoMarker, User, NoEmitter,
+              "Draw dump: only draws with a depth-stencil view bound")
+VITREO_SWITCH(d3d11_dump_draw_with_ps, "VITREO_D3D11_DUMP_DRAW_WITH_PS", Flag,
+              Present, Off, EveryCall, NoMarker, User, NoEmitter,
+              "Draw dump: only draws with a pixel shader")
+VITREO_SWITCH(d3d11_dump_draw_with_rt, "VITREO_D3D11_DUMP_DRAW_WITH_RT", Flag,
+              Present, Off, EveryCall, NoMarker, User, NoEmitter,
+              "Draw dump: only draws with a colour target bound")
+VITREO_SWITCH(d3d11_dump_draw_with_stencil,
+              "VITREO_D3D11_DUMP_DRAW_WITH_STENCIL", Flag, Present, Off,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Draw dump: only draws whose depth-stencil state enables the "
+              "stencil test")
+// Read on every successful shader translation, never latched.
+VITREO_SWITCH(d3d11_dump_msl, "VITREO_D3D11_DUMP_MSL", String, String, nullptr,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Path prefix for the MSL of the first 64 translated vertex "
+              "and pixel shaders")
+// The site was strtoul truncated to u32: read it with value_u32().
+VITREO_SWITCH(d3d11_early_submit, "VITREO_D3D11_EARLY_SUBMIT", Integer,
+              U64Strtoull(10), 256, FirstUse, NoMarker, User, NoEmitter,
+              "Draws accumulated before an early submit; 0 turns early "
+              "submission off")
+VITREO_SWITCH(d3d11_gpu_index_diag_trigger,
+              "VITREO_D3D11_GPU_INDEX_DIAG_TRIGGER", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "When this file exists, the next index warning candidate gets "
+              "one GPU readback")
+VITREO_SWITCH(d3d11_gs_batch, "VITREO_D3D11_GS_BATCH", Flag, NotFirst0, On,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Capture, expand and draw a geometry-shader draw's instances "
+              "together; 0 restores one per instance")
+VITREO_SWITCH(d3d11_host_timestamps, "VITREO_D3D11_HOST_TIMESTAMPS", Flag,
+              Present, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Answer timestamp queries from the host clock at End, without "
+              "a command-buffer split")
+VITREO_SWITCH(d3d11_present_test_pattern, "VITREO_D3D11_PRESENT_TEST_PATTERN",
+              Flag, Present, Off, FirstUse,
+              Or("/tmp/vitreo-present-test-pattern"), User, NoEmitter,
+              "Clear the presented surface to a known colour; the marker "
+              "file enables it for a store-launched guest")
+VITREO_SWITCH(d3d11_query_wait_diag, "VITREO_D3D11_QUERY_WAIT_DIAG", Flag,
+              Present, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Log how long GetData callers wait on queries")
+VITREO_SWITCH(d3d11_reject_diag, "VITREO_D3D11_REJECT_DIAG", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Log the first 96 rejected draws on stderr")
+VITREO_SWITCH(d3d11_repeat_capture, "VITREO_D3D11_REPEAT_CAPTURE", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Repeat an identical translated deferred draw instead of "
+              "translating it again")
+VITREO_SWITCH(d3d11_shader_survey, "VITREO_D3D11_SHADER_SURVEY", Flag,
+              NotStr0NonEmpty, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Accept shaders whose translation failed so one run lists "
+              "every unsupported shader")
+VITREO_SWITCH(d3d11_deferred_run_profile, "VITREO_D3D11_DEFERRED_RUN_PROFILE",
+              Flag, Exactly1, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Profile runs of indirect draws in deferred command lists (exactly 1)")
+// Read in the TranslateCensus singleton's constructor, never latched.
+VITREO_SWITCH(d3d11_deferred_translate_census,
+              "VITREO_D3D11_DEFERRED_TRANSLATE_CENSUS", Flag, Exactly1, Off,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Count deferred draws translated or replayed, by reason (exactly 1)")
+// The variable alone is latched; the marker file
+// /tmp/vitreo-d3d11-skip-stats is re-probed raw beside it.
+VITREO_SWITCH(d3d11_skip_stats, "VITREO_D3D11_SKIP_STATS", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Count skipped D3D11 draws by reason (the marker file is probed separately)")
+VITREO_SWITCH(d3d11_unmap_timing, "VITREO_D3D11_UNMAP_TIMING", Flag, Not0Exact,
+              Off, FirstUse, NoMarker, User, NoEmitter,
+              "Time each Unmap of a dynamic buffer")
+VITREO_SWITCH(d3d11_wide_compare, "VITREO_D3D11_WIDE_COMPARE", Flag, Not0Exact,
+              On, FirstUse, NoMarker, User, NoEmitter,
+              "Skip equal spans with a vectorised compare on Unmap; exactly 0 turns it off")
+// The text is parsed by d3d11_ws6_parse, which tests call directly.
+VITREO_SWITCH(ws6, "VITREO_WS6", String, String, nullptr, FirstUse, NoMarker,
+              User, NoEmitter,
+              "The buffer ring kill switch text, parsed by d3d11_ws6_parse")

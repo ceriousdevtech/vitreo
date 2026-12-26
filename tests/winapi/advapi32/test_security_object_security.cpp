@@ -5,6 +5,10 @@
 
 #include "security_stubs_fixture.hpp"
 
+#include "capsule/registry/registry.hpp"
+#include "winapi/advapi32/registry/registry.hpp"
+#include "winapi/common/elevation.hpp"
+
 TEST_F(SecurityStubsTest, GetKernelObjectSecuritySizeQueryAndCopy) {
     GuestMemory memory;
     ASSERT_TRUE(memory.map_region(
@@ -53,7 +57,7 @@ TEST_F(SecurityStubsTest, GetKernelObjectSecuritySizeQueryAndCopy) {
 
 TEST_F(SecurityStubsTest, GetKernelObjectSecurityLabelReturnsMandatorySacl) {
     // CEF gpu-process: GetKernelObjectSecurity(..., LABEL=0x10) then
-    // GetSecurityDescriptorSacl and deref SACL+4 — must be non-NULL.
+    // GetSecurityDescriptorSacl and deref SACL+4 -- must be non-NULL.
     GuestMemory memory;
     ASSERT_TRUE(memory.map_region(
         0x1000, 0x4000, MemoryProtection::ReadWrite).is_ok());
@@ -361,6 +365,17 @@ TEST_F(SecurityStubsTest, GetNamedSecurityInfoWSupportsRegistryKeys) {
 
     constexpr GuestAddr kName = 0x10000;
     const char* path = "MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Battle.net";
+    // The key exists, and an installer (elevated) secures it.
+    capsule::Registry registry;
+    RegistryThunks reg{registry, *m_handles};
+    GuestElevationState elevated{true};
+    SecurityStubs admin{*m_handles, nullptr, &elevated};
+    DllExports key_security;
+    add_registry_key_security_exports(key_security, admin, reg);
+    ASSERT_TRUE(registry.open_key(capsule::HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Battle.net", true).is_ok());
+    exports = create_advapi32_security_thunks(admin);
+    get_entry = find_export(exports, "GetNamedSecurityInfoW");
+    set_entry = find_export(exports, "SetNamedSecurityInfoW");
     for (usize i = 0; path[i] != 0; ++i) {
         ASSERT_TRUE(memory.write_u16(kName + i * 2, static_cast<u8>(path[i])).is_ok());
     }
@@ -430,6 +445,17 @@ TEST_F(SecurityStubsTest, NamedSecurityInfoAcceptsWow64_64RegistryKey) {
 
     constexpr GuestAddr kName = 0x10000;
     const char* path = "MACHINE\\SOFTWARE\\Valve\\Steam";
+    // The key exists, and an installer (elevated) secures it.
+    capsule::Registry registry;
+    RegistryThunks reg{registry, *m_handles};
+    GuestElevationState elevated{true};
+    SecurityStubs admin{*m_handles, nullptr, &elevated};
+    DllExports key_security;
+    add_registry_key_security_exports(key_security, admin, reg);
+    ASSERT_TRUE(registry.open_key(capsule::HKEY_LOCAL_MACHINE, L"SOFTWARE\\Valve\\Steam", true).is_ok());
+    exports = create_advapi32_security_thunks(admin);
+    get_entry = find_export(exports, "GetNamedSecurityInfoW");
+    set_entry = find_export(exports, "SetNamedSecurityInfoW");
     for (usize i = 0; path[i] != 0; ++i) {
         ASSERT_TRUE(memory.write_u16(kName + i * 2, static_cast<u8>(path[i])).is_ok());
     }
@@ -472,4 +498,55 @@ TEST_F(SecurityStubsTest, NamedSecurityInfoAcceptsWow64_64RegistryKey) {
     get_entry->handler(marshaler);
     EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0u);
     EXPECT_NE(memory.read_u32(kOut + 16).value_or(0), 0u);
+}
+
+// GetSecurityInfo needs READ_CONTROL on the handle for the owner, group and
+// DACL (Learn GetSecurityInfo: "the handle must have READ_CONTROL access").
+// A file handle opened GENERIC_READ has it: the object manager maps
+// GENERIC_READ through the file GENERIC_MAPPING to FILE_GENERIC_READ
+// (winnt.h: STANDARD_RIGHTS_READ | FILE_READ_DATA | FILE_READ_ATTRIBUTES |
+// FILE_READ_EA | SYNCHRONIZE, 0x120089), and STANDARD_RIGHTS_READ is
+// READ_CONTROL. A handle opened FILE_READ_DATA alone does not.
+TEST_F(SecurityStubsTest, GetSecurityInfoMapsAFileHandlesGenericRead) {
+    auto exports = create_advapi32_security_thunks(*m_stubs);
+    auto* get_entry = find_export(exports, "GetSecurityInfo");
+    ASSERT_NE(get_entry, nullptr);
+
+    GuestMemory memory;
+    ASSERT_TRUE(memory.map_region(0x10000, 0x4000, MemoryProtection::ReadWrite).is_ok());
+    ASSERT_TRUE(memory.map_region(0x80000, 0x1000, MemoryProtection::ReadWrite).is_ok());
+    ASSERT_TRUE(memory.map_region(0x5D000000, 0x10000, MemoryProtection::ReadWrite).is_ok());
+    cpu::CpuState cpu;
+    cpu.init_protected_mode();
+    cpu.set_sp(0x80000 + 0x800);
+    Marshaler marshaler{memory};
+    marshaler.attach_cpu(cpu);
+    auto push = [&](u32 index, u32 value) {
+        (void)memory.write_u32(static_cast<u32>(cpu.gpr.rsp + 4 + index * 4), value);
+    };
+    constexpr u32 SE_FILE_OBJECT = 1;
+    constexpr u32 OWNER_DACL = 0x1 | 0x4;
+    constexpr u32 GENERIC_READ = 0x80000000u, FILE_READ_DATA = 0x1u;
+    constexpr u32 FILE_READ_ATTRIBUTES = 0x80u;   // CreateFile adds it
+    constexpr GuestAddr kOut = 0x11000;
+    const auto query = [&](Handle handle) {
+        for (u32 i = 0; i < 4; ++i) (void)memory.write_u32(kOut + 4 * i, 0);
+        push(0, handle);
+        push(1, SE_FILE_OBJECT);
+        push(2, OWNER_DACL);
+        push(3, static_cast<u32>(kOut + 0));
+        push(4, 0);
+        push(5, static_cast<u32>(kOut + 4));
+        push(6, 0);
+        push(7, static_cast<u32>(kOut + 8));
+        get_entry->handler(marshaler);
+        return static_cast<u32>(cpu.gpr.rax);
+    };
+    const Handle generic = m_handles->allocate(HandleType::File, nullptr, 0,
+                                               GENERIC_READ | FILE_READ_ATTRIBUTES);
+    EXPECT_EQ(query(generic), 0u) << "GENERIC_READ carries READ_CONTROL";
+    EXPECT_NE(memory.read_u32(kOut + 8).value_or(0), 0u) << "no descriptor returned";
+    const Handle data_only = m_handles->allocate(HandleType::File, nullptr, 0,
+                                                 FILE_READ_DATA | FILE_READ_ATTRIBUTES);
+    EXPECT_EQ(query(data_only), 5u) << "ERROR_ACCESS_DENIED without READ_CONTROL";
 }

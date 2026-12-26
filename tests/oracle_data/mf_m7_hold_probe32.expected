@@ -1,0 +1,851 @@
+== M7 hold trace
+bits: 32
+trace h264_m7_720 mode=0 aus=30
+trace h264_m7_720 mode=0 prefix client sample -> c00d6d72
+trace h264_m7_720 mode=0 AU 0 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 1 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 2 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 3 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 4 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 5 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 6 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 7 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 8 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 9 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 10 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 11 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 12 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 13 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 14 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 15 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 16 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 17 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 18 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 19 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 20 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 21 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 22 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   out 0 sub=0 barcode=0 held=1
+trace h264_m7_720 mode=0   out 1 sub=1 barcode=1 held=2
+trace h264_m7_720 mode=0   out 2 sub=3 barcode=2 held=3
+trace h264_m7_720 mode=0   out 3 sub=4 barcode=3 held=4
+trace h264_m7_720 mode=0   out 4 sub=2 barcode=4 held=5
+trace h264_m7_720 mode=0   out 5 sub=5 barcode=5 held=6
+trace h264_m7_720 mode=0   out 6 sub=7 barcode=6 held=7
+trace h264_m7_720 mode=0   out 7 sub=8 barcode=7 held=8
+trace h264_m7_720 mode=0   blocks outputs=8 held=8
+trace h264_m7_720 mode=0   release sub=0
+trace h264_m7_720 mode=0   out 8 sub=6 barcode=8 held=8
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 23 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   out 9 sub=10 barcode=9 held=9
+trace h264_m7_720 mode=0   out 10 sub=9 barcode=10 held=10
+trace h264_m7_720 mode=0   out 11 sub=11 barcode=11 held=11
+trace h264_m7_720 mode=0   blocks outputs=12 held=11
+trace h264_m7_720 mode=0   release sub=1
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 24 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   blocks outputs=12 held=10
+trace h264_m7_720 mode=0   release sub=3
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 25 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   blocks outputs=12 held=9
+trace h264_m7_720 mode=0   release sub=4
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 26 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   blocks outputs=12 held=8
+trace h264_m7_720 mode=0   release sub=2
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 27 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   blocks outputs=12 held=7
+trace h264_m7_720 mode=0   release sub=5
+trace h264_m7_720 mode=0   out 12 sub=0 barcode=12 held=7
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 28 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   out 13 sub=3 barcode=13 held=8
+trace h264_m7_720 mode=0   blocks outputs=14 held=8
+trace h264_m7_720 mode=0   release sub=7
+trace h264_m7_720 mode=0   out 14 sub=1 barcode=14 held=8
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 AU 29 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=0   out 15 sub=2 barcode=15 held=9
+trace h264_m7_720 mode=0   blocks outputs=16 held=9
+trace h264_m7_720 mode=0   release sub=8
+trace h264_m7_720 mode=0   need more input
+trace h264_m7_720 mode=0 drain -> 00000000
+trace h264_m7_720 mode=0 drain   blocks outputs=16 held=8
+trace h264_m7_720 mode=0 drain   release sub=6
+trace h264_m7_720 mode=0 drain   out 16 sub=4 barcode=16 held=8
+trace h264_m7_720 mode=0 drain   out 17 sub=7 barcode=17 held=9
+trace h264_m7_720 mode=0 drain   blocks outputs=18 held=9
+trace h264_m7_720 mode=0 drain   release sub=10
+trace h264_m7_720 mode=0 drain   stays blocked
+trace h264_m7_720 mode=0 total outputs=18 held=8
+trace 0 child process exit 00000000
+trace h264_m7_720 mode=1 aus=30
+trace h264_m7_720 mode=1 AU 0 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 1 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 2 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 3 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 4 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 5 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 6 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 7 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 8 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 9 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 10 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   stream change; SetOutputType -> 00000000
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 11 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 12 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 13 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 14 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 15 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 16 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 17 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 18 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 19 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 20 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 21 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 22 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   out 0 sub=0 barcode=0 held=1
+trace h264_m7_720 mode=1   out 1 sub=3 barcode=1 held=2
+trace h264_m7_720 mode=1   out 2 sub=2 barcode=2 held=3
+trace h264_m7_720 mode=1   out 3 sub=4 barcode=3 held=4
+trace h264_m7_720 mode=1   out 4 sub=1 barcode=4 held=5
+trace h264_m7_720 mode=1   out 5 sub=7 barcode=5 held=6
+trace h264_m7_720 mode=1   out 6 sub=6 barcode=6 held=7
+trace h264_m7_720 mode=1   out 7 sub=8 barcode=7 held=8
+trace h264_m7_720 mode=1   blocks outputs=8 held=8
+trace h264_m7_720 mode=1   release sub=0
+trace h264_m7_720 mode=1   out 8 sub=5 barcode=8 held=8
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 23 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   out 9 sub=10 barcode=9 held=9
+trace h264_m7_720 mode=1   out 10 sub=9 barcode=10 held=10
+trace h264_m7_720 mode=1   out 11 sub=11 barcode=11 held=11
+trace h264_m7_720 mode=1   blocks outputs=12 held=11
+trace h264_m7_720 mode=1   release sub=3
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 24 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   blocks outputs=12 held=10
+trace h264_m7_720 mode=1   release sub=2
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 25 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   blocks outputs=12 held=9
+trace h264_m7_720 mode=1   release sub=4
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 26 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   blocks outputs=12 held=8
+trace h264_m7_720 mode=1   release sub=1
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 27 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   blocks outputs=12 held=7
+trace h264_m7_720 mode=1   release sub=7
+trace h264_m7_720 mode=1   out 12 sub=0 barcode=12 held=7
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 28 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   out 13 sub=2 barcode=13 held=8
+trace h264_m7_720 mode=1   blocks outputs=14 held=8
+trace h264_m7_720 mode=1   release sub=6
+trace h264_m7_720 mode=1   out 14 sub=3 barcode=14 held=8
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 AU 29 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=1   out 15 sub=1 barcode=15 held=9
+trace h264_m7_720 mode=1   blocks outputs=16 held=9
+trace h264_m7_720 mode=1   release sub=8
+trace h264_m7_720 mode=1   need more input
+trace h264_m7_720 mode=1 drain -> 00000000
+trace h264_m7_720 mode=1 drain   blocks outputs=16 held=8
+trace h264_m7_720 mode=1 drain   release sub=5
+trace h264_m7_720 mode=1 drain   out 16 sub=4 barcode=16 held=8
+trace h264_m7_720 mode=1 drain   out 17 sub=6 barcode=17 held=9
+trace h264_m7_720 mode=1 drain   blocks outputs=18 held=9
+trace h264_m7_720 mode=1 drain   release sub=10
+trace h264_m7_720 mode=1 drain   stays blocked
+trace h264_m7_720 mode=1 total outputs=18 held=8
+trace 1 child process exit 00000000
+trace h264_m7_720 mode=2 aus=30
+trace h264_m7_720 mode=2 AU 0 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 1 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 2 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 3 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 4 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 5 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 6 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 7 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 8 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 9 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 10 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   stream change; SetOutputType -> 00000000
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 11 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 12 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 13 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 14 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 15 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 16 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 17 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 18 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 19 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 20 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 21 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 22 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 23 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 24 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 25 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 26 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 27 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 28 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 AU 29 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_720 mode=2   need more input
+trace h264_m7_720 mode=2 drain -> 00000000
+trace h264_m7_720 mode=2 drain   out 0 sub=0 barcode=0 held=1
+trace h264_m7_720 mode=2 drain   out 1 sub=3 barcode=1 held=2
+trace h264_m7_720 mode=2 drain   out 2 sub=2 barcode=2 held=3
+trace h264_m7_720 mode=2 drain   out 3 sub=4 barcode=3 held=4
+trace h264_m7_720 mode=2 drain   out 4 sub=1 barcode=4 held=5
+trace h264_m7_720 mode=2 drain   out 5 sub=7 barcode=5 held=6
+trace h264_m7_720 mode=2 drain   out 6 sub=6 barcode=6 held=7
+trace h264_m7_720 mode=2 drain   out 7 sub=8 barcode=7 held=8
+trace h264_m7_720 mode=2 drain   out 8 sub=5 barcode=8 held=9
+trace h264_m7_720 mode=2 drain   out 9 sub=10 barcode=9 held=10
+trace h264_m7_720 mode=2 drain   out 10 sub=9 barcode=10 held=11
+trace h264_m7_720 mode=2 drain   out 11 sub=11 barcode=11 held=12
+trace h264_m7_720 mode=2 drain   out 12 sub=12 barcode=12 held=13
+trace h264_m7_720 mode=2 drain   out 13 sub=14 barcode=13 held=14
+trace h264_m7_720 mode=2 drain   out 14 sub=13 barcode=14 held=15
+trace h264_m7_720 mode=2 drain   out 15 sub=16 barcode=15 held=16
+trace h264_m7_720 mode=2 drain   out 16 sub=15 barcode=16 held=17
+trace h264_m7_720 mode=2 drain   out 17 sub=18 barcode=17 held=18
+trace h264_m7_720 mode=2 drain   out 18 sub=17 barcode=18 held=19
+trace h264_m7_720 mode=2 drain   out 19 sub=20 barcode=19 held=20
+trace h264_m7_720 mode=2 drain   blocks outputs=20 held=20
+trace h264_m7_720 mode=2 drain   release sub=0
+trace h264_m7_720 mode=2 drain   stays blocked
+trace h264_m7_720 mode=2 total outputs=20 held=19
+trace 2 child process exit 00000000
+trace h264_m7_1080 mode=0 aus=30
+trace h264_m7_1080 mode=0 prefix client sample -> c00d6d72
+trace h264_m7_1080 mode=0 AU 0 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 1 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 2 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 3 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 4 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 5 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 6 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 7 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 8 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 9 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 10 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 11 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 12 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 13 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 14 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 15 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 16 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 17 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 18 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 19 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 20 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 21 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   out 0 sub=4 barcode=0 held=1
+trace h264_m7_1080 mode=0   out 1 sub=1 barcode=1 held=2
+trace h264_m7_1080 mode=0   out 2 sub=7 barcode=2 held=3
+trace h264_m7_1080 mode=0   out 3 sub=8 barcode=3 held=4
+trace h264_m7_1080 mode=0   out 4 sub=2 barcode=4 held=5
+trace h264_m7_1080 mode=0   out 5 sub=5 barcode=5 held=6
+trace h264_m7_1080 mode=0   out 6 sub=10 barcode=6 held=7
+trace h264_m7_1080 mode=0   out 7 sub=0 barcode=7 held=8
+trace h264_m7_1080 mode=0   out 8 sub=6 barcode=8 held=9
+trace h264_m7_1080 mode=0   out 9 sub=3 barcode=9 held=10
+trace h264_m7_1080 mode=0   blocks outputs=10 held=10
+trace h264_m7_1080 mode=0   release sub=4
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 22 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   blocks outputs=10 held=9
+trace h264_m7_1080 mode=0   release sub=1
+trace h264_m7_1080 mode=0   out 10 sub=9 barcode=10 held=9
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 23 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   out 11 sub=4 barcode=11 held=10
+trace h264_m7_1080 mode=0   blocks outputs=12 held=10
+trace h264_m7_1080 mode=0   release sub=7
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 24 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   blocks outputs=12 held=9
+trace h264_m7_1080 mode=0   release sub=8
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 25 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   blocks outputs=12 held=8
+trace h264_m7_1080 mode=0   release sub=2
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 26 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   blocks outputs=12 held=7
+trace h264_m7_1080 mode=0   release sub=5
+trace h264_m7_1080 mode=0   out 12 sub=1 barcode=12 held=7
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 27 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   out 13 sub=8 barcode=13 held=8
+trace h264_m7_1080 mode=0   blocks outputs=14 held=8
+trace h264_m7_1080 mode=0   release sub=10
+trace h264_m7_1080 mode=0   out 14 sub=7 barcode=14 held=8
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 28 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   out 15 sub=5 barcode=15 held=9
+trace h264_m7_1080 mode=0   blocks outputs=16 held=9
+trace h264_m7_1080 mode=0   release sub=0
+trace h264_m7_1080 mode=0   out 16 sub=2 barcode=16 held=9
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 AU 29 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=0   out 17 sub=0 barcode=17 held=10
+trace h264_m7_1080 mode=0   blocks outputs=18 held=10
+trace h264_m7_1080 mode=0   release sub=6
+trace h264_m7_1080 mode=0   need more input
+trace h264_m7_1080 mode=0 drain -> 00000000
+trace h264_m7_1080 mode=0 drain   blocks outputs=18 held=9
+trace h264_m7_1080 mode=0 drain   release sub=3
+trace h264_m7_1080 mode=0 drain   out 18 sub=10 barcode=18 held=9
+trace h264_m7_1080 mode=0 drain   out 19 sub=3 barcode=19 held=10
+trace h264_m7_1080 mode=0 drain   blocks outputs=20 held=10
+trace h264_m7_1080 mode=0 drain   release sub=9
+trace h264_m7_1080 mode=0 drain   stays blocked
+trace h264_m7_1080 mode=0 total outputs=20 held=9
+trace 3 child process exit 00000000
+trace h264_m7_1080 mode=1 aus=30
+trace h264_m7_1080 mode=1 AU 0 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 1 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 2 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 3 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 4 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 5 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 6 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 7 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 8 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 9 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 10 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   stream change; SetOutputType -> 00000000
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 11 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 12 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 13 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 14 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   out 0 sub=0 barcode=0 held=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 15 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 16 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 17 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 18 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 19 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 20 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 21 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   out 1 sub=3 barcode=1 held=2
+trace h264_m7_1080 mode=1   out 2 sub=2 barcode=2 held=3
+trace h264_m7_1080 mode=1   out 3 sub=4 barcode=3 held=4
+trace h264_m7_1080 mode=1   out 4 sub=1 barcode=4 held=5
+trace h264_m7_1080 mode=1   out 5 sub=7 barcode=5 held=6
+trace h264_m7_1080 mode=1   out 6 sub=6 barcode=6 held=7
+trace h264_m7_1080 mode=1   out 7 sub=8 barcode=7 held=8
+trace h264_m7_1080 mode=1   out 8 sub=5 barcode=8 held=9
+trace h264_m7_1080 mode=1   out 9 sub=10 barcode=9 held=10
+trace h264_m7_1080 mode=1   blocks outputs=10 held=10
+trace h264_m7_1080 mode=1   release sub=0
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 22 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   blocks outputs=10 held=9
+trace h264_m7_1080 mode=1   release sub=3
+trace h264_m7_1080 mode=1   out 10 sub=9 barcode=10 held=9
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 23 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   out 11 sub=0 barcode=11 held=10
+trace h264_m7_1080 mode=1   blocks outputs=12 held=10
+trace h264_m7_1080 mode=1   release sub=2
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 24 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   blocks outputs=12 held=9
+trace h264_m7_1080 mode=1   release sub=4
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 25 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   blocks outputs=12 held=8
+trace h264_m7_1080 mode=1   release sub=1
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 26 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   blocks outputs=12 held=7
+trace h264_m7_1080 mode=1   release sub=7
+trace h264_m7_1080 mode=1   out 12 sub=3 barcode=12 held=7
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 27 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   out 13 sub=4 barcode=13 held=8
+trace h264_m7_1080 mode=1   blocks outputs=14 held=8
+trace h264_m7_1080 mode=1   release sub=6
+trace h264_m7_1080 mode=1   out 14 sub=2 barcode=14 held=8
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 28 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   out 15 sub=7 barcode=15 held=9
+trace h264_m7_1080 mode=1   blocks outputs=16 held=9
+trace h264_m7_1080 mode=1   release sub=8
+trace h264_m7_1080 mode=1   out 16 sub=1 barcode=16 held=9
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 AU 29 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=1   out 17 sub=8 barcode=17 held=10
+trace h264_m7_1080 mode=1   blocks outputs=18 held=10
+trace h264_m7_1080 mode=1   release sub=5
+trace h264_m7_1080 mode=1   need more input
+trace h264_m7_1080 mode=1 drain -> 00000000
+trace h264_m7_1080 mode=1 drain   blocks outputs=18 held=9
+trace h264_m7_1080 mode=1 drain   release sub=10
+trace h264_m7_1080 mode=1 drain   out 18 sub=6 barcode=18 held=9
+trace h264_m7_1080 mode=1 drain   out 19 sub=10 barcode=19 held=10
+trace h264_m7_1080 mode=1 drain   blocks outputs=20 held=10
+trace h264_m7_1080 mode=1 drain   release sub=9
+trace h264_m7_1080 mode=1 drain   stays blocked
+trace h264_m7_1080 mode=1 total outputs=20 held=9
+trace 4 child process exit 00000000
+trace h264_m7_1080 mode=2 aus=30
+trace h264_m7_1080 mode=2 AU 0 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 1 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 2 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 3 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 4 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 5 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 6 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 7 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 8 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 9 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 10 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   stream change; SetOutputType -> 00000000
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 11 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 12 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 13 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 14 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   out 0 sub=0 barcode=0 held=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 15 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 16 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 17 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 18 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 19 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 20 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 21 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 22 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 23 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 24 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 25 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 26 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 27 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 28 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 AU 29 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_m7_1080 mode=2   need more input
+trace h264_m7_1080 mode=2 drain -> 00000000
+trace h264_m7_1080 mode=2 drain   out 1 sub=3 barcode=1 held=2
+trace h264_m7_1080 mode=2 drain   out 2 sub=2 barcode=2 held=3
+trace h264_m7_1080 mode=2 drain   out 3 sub=4 barcode=3 held=4
+trace h264_m7_1080 mode=2 drain   out 4 sub=1 barcode=4 held=5
+trace h264_m7_1080 mode=2 drain   out 5 sub=7 barcode=5 held=6
+trace h264_m7_1080 mode=2 drain   out 6 sub=6 barcode=6 held=7
+trace h264_m7_1080 mode=2 drain   out 7 sub=8 barcode=7 held=8
+trace h264_m7_1080 mode=2 drain   out 8 sub=5 barcode=8 held=9
+trace h264_m7_1080 mode=2 drain   out 9 sub=10 barcode=9 held=10
+trace h264_m7_1080 mode=2 drain   out 10 sub=9 barcode=10 held=11
+trace h264_m7_1080 mode=2 drain   out 11 sub=11 barcode=11 held=12
+trace h264_m7_1080 mode=2 drain   out 12 sub=12 barcode=12 held=13
+trace h264_m7_1080 mode=2 drain   out 13 sub=14 barcode=13 held=14
+trace h264_m7_1080 mode=2 drain   out 14 sub=13 barcode=14 held=15
+trace h264_m7_1080 mode=2 drain   out 15 sub=16 barcode=15 held=16
+trace h264_m7_1080 mode=2 drain   out 16 sub=15 barcode=16 held=17
+trace h264_m7_1080 mode=2 drain   out 17 sub=18 barcode=17 held=18
+trace h264_m7_1080 mode=2 drain   out 18 sub=17 barcode=18 held=19
+trace h264_m7_1080 mode=2 drain   out 19 sub=20 barcode=19 held=20
+trace h264_m7_1080 mode=2 drain   blocks outputs=20 held=20
+trace h264_m7_1080 mode=2 drain   release sub=0
+trace h264_m7_1080 mode=2 drain   out 20 sub=19 barcode=20 held=20
+trace h264_m7_1080 mode=2 drain   out 21 sub=0 barcode=21 held=21
+trace h264_m7_1080 mode=2 drain   blocks outputs=22 held=21
+trace h264_m7_1080 mode=2 drain   release sub=3
+trace h264_m7_1080 mode=2 drain   stays blocked
+trace h264_m7_1080 mode=2 total outputs=22 held=20
+trace 5 child process exit 00000000
+trace h264_a mode=0 aus=24
+trace h264_a mode=0 prefix client sample -> c00d6d72
+trace h264_a mode=0 AU 0 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 1 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 2 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 3 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 4 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 5 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 6 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 7 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 8 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 9 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 10 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 11 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 12 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 13 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 14 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 15 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 16 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 17 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 18 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 19 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 20 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 21 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 22 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 AU 23 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=0   need more input
+trace h264_a mode=0 drain -> 00000000
+trace h264_a mode=0 drain   out 0 sub=3 barcode=0 held=1
+trace h264_a mode=0 drain   out 1 sub=1 barcode=1 held=2
+trace h264_a mode=0 drain   out 2 sub=4 barcode=2 held=3
+trace h264_a mode=0 drain   out 3 sub=7 barcode=3 held=4
+trace h264_a mode=0 drain   out 4 sub=2 barcode=4 held=5
+trace h264_a mode=0 drain   out 5 sub=5 barcode=5 held=6
+trace h264_a mode=0 drain   out 6 sub=8 barcode=6 held=7
+trace h264_a mode=0 drain   out 7 sub=10 barcode=7 held=8
+trace h264_a mode=0 drain   out 8 sub=6 barcode=8 held=9
+trace h264_a mode=0 drain   out 9 sub=11 barcode=9 held=10
+trace h264_a mode=0 drain   out 10 sub=9 barcode=10 held=11
+trace h264_a mode=0 drain   out 11 sub=12 barcode=11 held=12
+trace h264_a mode=0 drain   blocks outputs=12 held=12
+trace h264_a mode=0 drain   release sub=3
+trace h264_a mode=0 drain   out 12 sub=14 barcode=12 held=12
+trace h264_a mode=0 drain   out 13 sub=16 barcode=13 held=13
+trace h264_a mode=0 drain   out 14 sub=13 barcode=14 held=14
+trace h264_a mode=0 drain   out 15 sub=18 barcode=15 held=15
+trace h264_a mode=0 drain   out 16 sub=15 barcode=16 held=16
+trace h264_a mode=0 drain   out 17 sub=20 barcode=17 held=17
+trace h264_a mode=0 drain   out 18 sub=17 barcode=18 held=18
+trace h264_a mode=0 drain   out 19 sub=22 barcode=19 held=19
+trace h264_a mode=0 drain   out 20 sub=19 barcode=20 held=20
+trace h264_a mode=0 drain   out 21 sub=0 barcode=21 held=21
+trace h264_a mode=0 drain   out 22 sub=21 barcode=22 held=22
+trace h264_a mode=0 drain   out 23 sub=3 barcode=23 held=23
+trace h264_a mode=0 drain   need more input
+trace h264_a mode=0 drain   need more input
+trace h264_a mode=0 end outputs=24
+trace h264_a mode=0 total outputs=24 held=23
+trace 6 child process exit 00000000
+trace h264_a mode=1 aus=24
+trace h264_a mode=1 AU 0 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 1 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 2 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 3 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 4 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 5 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 6 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 7 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 8 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 9 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 10 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   stream change; SetOutputType -> 00000000
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 11 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 12 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 13 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 14 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 15 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 16 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 17 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 18 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 19 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 20 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 21 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 22 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   out 0 sub=0 barcode=0 held=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 AU 23 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=1   need more input
+trace h264_a mode=1 drain -> 00000000
+trace h264_a mode=1 drain   out 1 sub=3 barcode=1 held=2
+trace h264_a mode=1 drain   out 2 sub=2 barcode=2 held=3
+trace h264_a mode=1 drain   out 3 sub=4 barcode=3 held=4
+trace h264_a mode=1 drain   out 4 sub=1 barcode=4 held=5
+trace h264_a mode=1 drain   out 5 sub=7 barcode=5 held=6
+trace h264_a mode=1 drain   out 6 sub=6 barcode=6 held=7
+trace h264_a mode=1 drain   out 7 sub=8 barcode=7 held=8
+trace h264_a mode=1 drain   out 8 sub=5 barcode=8 held=9
+trace h264_a mode=1 drain   out 9 sub=10 barcode=9 held=10
+trace h264_a mode=1 drain   out 10 sub=9 barcode=10 held=11
+trace h264_a mode=1 drain   out 11 sub=11 barcode=11 held=12
+trace h264_a mode=1 drain   blocks outputs=12 held=12
+trace h264_a mode=1 drain   release sub=0
+trace h264_a mode=1 drain   out 12 sub=12 barcode=12 held=12
+trace h264_a mode=1 drain   out 13 sub=14 barcode=13 held=13
+trace h264_a mode=1 drain   out 14 sub=13 barcode=14 held=14
+trace h264_a mode=1 drain   out 15 sub=16 barcode=15 held=15
+trace h264_a mode=1 drain   out 16 sub=15 barcode=16 held=16
+trace h264_a mode=1 drain   out 17 sub=18 barcode=17 held=17
+trace h264_a mode=1 drain   out 18 sub=17 barcode=18 held=18
+trace h264_a mode=1 drain   out 19 sub=20 barcode=19 held=19
+trace h264_a mode=1 drain   out 20 sub=19 barcode=20 held=20
+trace h264_a mode=1 drain   out 21 sub=22 barcode=21 held=21
+trace h264_a mode=1 drain   out 22 sub=21 barcode=22 held=22
+trace h264_a mode=1 drain   out 23 sub=0 barcode=23 held=23
+trace h264_a mode=1 drain   need more input
+trace h264_a mode=1 drain   need more input
+trace h264_a mode=1 end outputs=24
+trace h264_a mode=1 total outputs=24 held=23
+trace 7 child process exit 00000000
+trace h264_a mode=2 aus=24
+trace h264_a mode=2 AU 0 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 1 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 2 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 3 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 4 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 5 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 6 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 7 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 8 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 9 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 10 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   stream change; SetOutputType -> 00000000
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 11 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 12 key=1 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 13 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 14 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 15 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 16 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 17 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 18 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 19 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 20 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 21 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 22 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 AU 23 key=0 in -> 00000000 output_status=0 input_status=1
+trace h264_a mode=2   need more input
+trace h264_a mode=2 drain -> 00000000
+trace h264_a mode=2 drain   out 0 sub=0 barcode=0 held=1
+trace h264_a mode=2 drain   out 1 sub=3 barcode=1 held=2
+trace h264_a mode=2 drain   out 2 sub=2 barcode=2 held=3
+trace h264_a mode=2 drain   out 3 sub=4 barcode=3 held=4
+trace h264_a mode=2 drain   out 4 sub=1 barcode=4 held=5
+trace h264_a mode=2 drain   out 5 sub=7 barcode=5 held=6
+trace h264_a mode=2 drain   out 6 sub=6 barcode=6 held=7
+trace h264_a mode=2 drain   out 7 sub=8 barcode=7 held=8
+trace h264_a mode=2 drain   out 8 sub=5 barcode=8 held=9
+trace h264_a mode=2 drain   out 9 sub=10 barcode=9 held=10
+trace h264_a mode=2 drain   out 10 sub=9 barcode=10 held=11
+trace h264_a mode=2 drain   out 11 sub=11 barcode=11 held=12
+trace h264_a mode=2 drain   out 12 sub=12 barcode=12 held=13
+trace h264_a mode=2 drain   out 13 sub=14 barcode=13 held=14
+trace h264_a mode=2 drain   out 14 sub=13 barcode=14 held=15
+trace h264_a mode=2 drain   out 15 sub=16 barcode=15 held=16
+trace h264_a mode=2 drain   out 16 sub=15 barcode=16 held=17
+trace h264_a mode=2 drain   out 17 sub=18 barcode=17 held=18
+trace h264_a mode=2 drain   out 18 sub=17 barcode=18 held=19
+trace h264_a mode=2 drain   out 19 sub=20 barcode=19 held=20
+trace h264_a mode=2 drain   out 20 sub=19 barcode=20 held=21
+trace h264_a mode=2 drain   out 21 sub=22 barcode=21 held=22
+trace h264_a mode=2 drain   out 22 sub=21 barcode=22 held=23
+trace h264_a mode=2 drain   out 23 sub=23 barcode=23 held=24
+trace h264_a mode=2 drain   need more input
+trace h264_a mode=2 drain   need more input
+trace h264_a mode=2 end outputs=24
+trace h264_a mode=2 total outputs=24 held=24
+trace 8 child process exit 00000000
+== End

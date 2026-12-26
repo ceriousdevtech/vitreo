@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/winapi/system (crypt32, shell32, setupapi,
+// msi, ...; ntdll has its own table). No include guard: this file is included
+// several times with different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+VITREO_SWITCH(crypt32_diag, "VITREO_CRYPT32_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log CRYPT32 certificate and chain calls through the IPC log")
+// crypt32 DPAPI: read at each master-key lookup, never latched (a test sets
+// it per case).
+VITREO_SWITCH(dpapi_key_file, "VITREO_DPAPI_KEY_FILE", String, String, nullptr,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Read the DPAPI master key from this file instead of the Keychain")

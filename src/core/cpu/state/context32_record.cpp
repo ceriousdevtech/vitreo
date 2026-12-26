@@ -5,6 +5,7 @@
 /// @brief See context32_record.hpp for the measured contract.
 
 #include "core/cpu/state/context32_record.hpp"
+#include "core/cpu/state/xstate_context.hpp"
 
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/cpu/state/fx_image.hpp"
@@ -167,6 +168,12 @@ Context32Status store_context32(GuestMemory& memory, GuestAddr record,
         w32(kEsp, cpu.gpr.get32(4));
         w32(kSegSs, kUserData);
     }
+    // CONTEXT_XSTATE: the extended features the CONTEXT_EX header selects
+    // (xstate_context.hpp).
+    if (ok && selected(flags, kContext32I386 | kContextXState)) {
+        ok = store_xstate(memory, record, kContext32Size, cpu,
+                          guest_xstate_config(/*long_mode=*/false));
+    }
     return ok ? Context32Status::Ok : Context32Status::Fault;
 }
 
@@ -233,6 +240,11 @@ Context32Status load_context32(GuestMemory& memory, GuestAddr record,
         next.sse.mxcsr &= mxcsr_mask;
     }
     // CONTEXT_SEGMENTS is not applied: WOW64 user selectors are fixed.
+    if (selected(flags, kContext32I386 | kContextXState) &&
+        !load_xstate(memory, record, kContext32Size, next,
+                     guest_xstate_config(/*long_mode=*/false))) {
+        return Context32Status::Fault;
+    }
     cpu = next;
     return Context32Status::Ok;
 }

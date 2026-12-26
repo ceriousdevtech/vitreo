@@ -10,7 +10,7 @@
 
 #include "winapi/system/setupapi/setupapi_internal.hpp"
 
-namespace vitreo::winapi::setupapi_internal {
+namespace vitreo::winapi::inline setupapi::setupapi_internal {
 
 // ---- cfgmgr32 ---------------------------------------------------------------------
 
@@ -64,4 +64,4 @@ void cm_get_device_id_list(Marshaler& m, const CfgPtr& state, bool wide);
 void cm_get_interface_list_size(Marshaler& m, const CfgPtr& state, bool wide);
 void cm_get_interface_list(Marshaler& m, const CfgPtr& state, bool wide);
 
-} // namespace vitreo::winapi::setupapi_internal
+} // namespace vitreo::winapi::setupapi::setupapi_internal

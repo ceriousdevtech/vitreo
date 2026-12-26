@@ -3,13 +3,21 @@
 /// @brief D3D9 guest COM object model and the IDirect3D9 factory interface.
 
 #include "winapi/graphics/d3d9/d3d9_state.hpp"
+#include "vitreo/com_iids.hpp"
+#include "winapi/graphics/d3d9/d3d9_switches.hpp"
 #include "winapi/graphics/d3d9/d3d9_frame_dump.hpp"
+#include "winapi/graphics/d3d9/d3d9_resources_internal.hpp"
 
 #include "core/memory/guest_memory.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/common/display_device_identity.hpp"
+#include "vitreo/graphics_iids.hpp"
+#include "winapi/graphics/d3d9/d3d9ex_sdk.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <vitreo/virtual_tsc.hpp>
 #include <cstdio>
 #include <unistd.h>
 #include <array>
@@ -22,7 +30,7 @@
 #include <string>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 namespace {
 
 /// Object memory and vtables live in one region. Each object occupies a fixed
@@ -41,7 +49,7 @@ constexpr GuestAddr STORAGE_MAX = 0x6E000000;
 
 constexpr GuestAddr LOCK_REGION_MIN = 0x50000000;
 /// Preferred window ends here (256 MiB). Search continues below the TEB
-/// island when this range is full — CreateVertexBuffer must not fail
+/// island when this range is full -- CreateVertexBuffer must not fail
 /// while the process still has user VA (Learn: E_OUTOFMEMORY / D3DERR_).
 constexpr GuestAddr LOCK_REGION_PREFERRED_END = 0x60000000;
 constexpr GuestAddr LOCK_REGION_SEARCH_END = 0x7F000000;
@@ -50,32 +58,22 @@ constexpr u32 D3DADAPTER_IDENTIFIER9_SIZE = 1100;
 constexpr u32 D3DENUM_WHQL_LEVEL = 0x2;
 constexpr u32 PRIMARY_MONITOR_HANDLE = 0x000D0001;
 
-[[nodiscard]] bool d3d9_texture_lifetime_diag_enabled() noexcept {
-    static const bool enabled =
-        std::getenv("VITREO_D3D9_TEXTURE_LIFETIME_DIAG") != nullptr;
-    return enabled;
-}
+using d3d9_resources_detail::d3d9_texture_lifetime_diag_enabled;
 
 using GuidBytes = std::array<u8, 16>;
 
-constexpr GuidBytes IID_IUNKNOWN{
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46};
+constexpr GuidBytes IID_IUNKNOWN = guid_to_le_bytes(kIID_IUnknown);
 constexpr GuidBytes IID_IDIRECT3D9{
     0xCA, 0xCB, 0xBD, 0x81, 0xD4, 0x64, 0x6D, 0x42,
     0xAE, 0x8D, 0xAD, 0x01, 0x47, 0xF4, 0x27, 0x5C};
-constexpr GuidBytes IID_IDIRECT3DDEVICE9{
-    0x96, 0x3B, 0x22, 0xD0, 0x7A, 0xBF, 0xFD, 0x43,
-    0x92, 0xBD, 0xA4, 0x3B, 0x0D, 0x82, 0xB9, 0xEB};
+constexpr GuidBytes IID_IDIRECT3DDEVICE9 = guid_to_le_bytes(kIID_IDirect3DDevice9);
 constexpr GuidBytes IID_IDIRECT3DSWAPCHAIN9{
     0xF2, 0x50, 0x49, 0x79, 0xFC, 0xAD, 0x8A, 0x45,
     0x90, 0x5E, 0x10, 0xA1, 0x0B, 0x0B, 0x50, 0x3B};
 constexpr GuidBytes IID_IDIRECT3DRESOURCE9{
     0x5D, 0xC0, 0xEE, 0x05, 0x7D, 0x8F, 0x62, 0x43,
     0xB9, 0x99, 0xD1, 0xBA, 0xF3, 0x57, 0xC7, 0x04};
-constexpr GuidBytes IID_IDIRECT3DSURFACE9{
-    0x3A, 0xAF, 0xFB, 0x0C, 0xF6, 0x9F, 0x9A, 0x42,
-    0x99, 0xB3, 0xA2, 0x79, 0x6A, 0xF8, 0xB8, 0x9B};
+constexpr GuidBytes IID_IDIRECT3DSURFACE9 = guid_to_le_bytes(kIID_IDirect3DSurface9);
 constexpr GuidBytes IID_IDIRECT3DBASETEXTURE9{
     0x7E, 0xA8, 0x0C, 0x58, 0x3C, 0x1D, 0x54, 0x4D,
     0x99, 0x1D, 0xB7, 0xD3, 0xE3, 0xC2, 0x98, 0xCE};
@@ -187,50 +185,38 @@ void write_u32_at(std::array<u8, D3DADAPTER_IDENTIFIER9_SIZE>& destination,
     std::memcpy(destination.data() + offset, &value, sizeof(u32));
 }
 
-/// PCI vendor/device the adapter reports, and the matching Description.
+/// PCI vendor/device the adapter reports.
 ///
-/// Zero by default. A guest that ships a per-GPU database keys off these, and
-/// an unmatched adapter takes the unknown-card fallback: a 32 MB texture
-/// budget. Overriding lets a run present a known identity without baking a
-/// per-title lie into the default path.
-///
-/// The per-capsule knob is the display-class registry key (see
-/// display_device_identity.hpp). VITREO_D3D9_ADAPTER_ID="vendor:device" (hex)
-/// and VITREO_D3D9_ADAPTER_DESC are the per-run overrides above it.
-///
-/// The default stays 0:0 -- D3D9 has never advertised Apple's DXGI vendor ID
-/// here, and an unconfigured capsule must keep reporting exactly what it
-/// reported before this knob existed.
+/// The host GPU's identity (display_device_identity::resolved_pci_identity:
+/// Apple's vendor ID and the SoC chip number on Apple silicon), the same
+/// tuple DXGI, DirectDraw and Vulkan report, so a guest that reads two APIs
+/// sees one adapter. A capsule may configure another identity in the
+/// display-class registry key (display_device_identity.hpp);
+/// VITREO_D3D9_ADAPTER_ID="vendor:device" (hex) is the per-run override
+/// above it.
 [[nodiscard]] std::pair<u32, u32> adapter_pci_identity() {
     namespace identity = display_device_identity;
     const auto spec =
-        identity::parse_vendor_device_spec(std::getenv("VITREO_D3D9_ADAPTER_ID"));
+        identity::parse_vendor_device_spec(
+            switches::d3d9::d3d9_adapter_id.read_now());
     if (spec) return *spec;
-    const auto& configured = identity::adapter_identity();
-    return {configured.vendor_id.value_or(0u),
-            configured.device_id.value_or(0u)};
+    const auto resolved = identity::resolved_pci_identity();
+    return {resolved.vendor_id, resolved.device_id};
 }
 
-/// Subsystem ID and revision follow the same configured identity. They stay
-/// zero unless a capsule asserts one, matching the pre-knob behaviour.
+/// Subsystem ID and revision, from the same resolution.
 [[nodiscard]] std::pair<u32, u32> adapter_subsystem_revision() {
-    const auto& configured = display_device_identity::adapter_identity();
-    return {configured.subsystem_id.value_or(0u),
-            configured.revision.value_or(0u)};
+    const auto resolved = display_device_identity::resolved_pci_identity();
+    return {resolved.subsystem_id, resolved.revision};
 }
 
-/// D3DADAPTER_IDENTIFIER9::liDriverVersion. Zero when nothing is configured,
-/// so an unconfigured capsule is byte-identical to before; a capsule that
-/// asserts an identity gets the same driver version DXGI reports, because a
-/// guest that reads both must not see two different drivers.
+/// D3DADAPTER_IDENTIFIER9::liDriverVersion: the user-mode driver version
+/// DXGI reports (CheckInterfaceSupport, dxdiag), configured or the default,
+/// so the adapter has one driver whichever API a guest reads it through.
 [[nodiscard]] u64 adapter_driver_version() {
     namespace identity = display_device_identity;
-    const auto& configured = identity::adapter_identity();
-    if (configured.driver_version) return *configured.driver_version;
-    if (configured.has_pci_identity() || configured.description) {
-        return identity::DEFAULT_DRIVER_VERSION;
-    }
-    return 0;
+    return identity::adapter_identity().driver_version.value_or(
+        identity::DEFAULT_DRIVER_VERSION);
 }
 
 /// Resolved on every call rather than cached: the per-capsule identity is
@@ -246,7 +232,7 @@ void write_u32_at(std::array<u8, D3DADAPTER_IDENTIFIER9_SIZE>& destination,
 /// budget). Leaking the host name makes guest behaviour vary by host
 /// hardware. One consistent name puts every host on the same path.
 [[nodiscard]] std::string adapter_description() {
-    if (const char* env = std::getenv("VITREO_D3D9_ADAPTER_DESC")) {
+    if (const char* env = switches::d3d9::d3d9_adapter_desc.read_now()) {
         return std::string(env);
     }
     const auto& configured = display_device_identity::adapter_identity();
@@ -529,7 +515,8 @@ void D3D9Manager::destroy_object(u32 object) {
     clear_private_data(entry, object);
 
     // Release guest mappings this object owns before dropping its state.
-    if (entry.surface && entry.surface->pixels != 0) {
+    if (entry.surface && entry.surface->pixels != 0 &&
+        !entry.surface->pixels_borrowed) {
         unmap_lock_region(entry.surface->pixels, entry.surface->pixel_bytes);
     }
     if (entry.volume && entry.volume->pixels != 0) {
@@ -753,6 +740,20 @@ bool D3D9Manager::dispatch_unknown(Marshaler& m, usize slot, u32 self,
                 break;
             }
         }
+        // The Ex interface of an Ex-model object is the same object: the
+        // Ex vtable only appends to the base one (SDK shared\d3d9.h).
+        if (!accepted) {
+            const ComObject* entry = find(self, iface);
+            if (entry != nullptr && entry->ex) {
+                accepted =
+                    (iface == D3D9InterfaceId::Direct3D9 &&
+                     iid == sdk::IID_IDirect3D9Ex_BYTES) ||
+                    (iface == D3D9InterfaceId::Device &&
+                     iid == sdk::IID_IDirect3DDevice9Ex_BYTES) ||
+                    (iface == D3D9InterfaceId::SwapChain &&
+                     iid == sdk::IID_IDirect3DSwapChain9Ex_BYTES);
+            }
+        }
         if (!accepted) {
             m.set_return(E_NOINTERFACE_D3D);
             return true;
@@ -878,16 +879,40 @@ void D3D9Manager::resolve_present_back_buffer(bool windowed, u32 window,
 
 void D3D9Manager::get_raster_status(Marshaler& m, u32 swap_chain_index,
                                     GuestAddr out) {
-    // Learn (D3DRASTER_STATUS): when InVBlank is TRUE, ScanLine is zero and
-    // may be ignored. Vitreo's Metal present path is host-synchronous from
-    // the guest's POV — once Present returns (or no draw is mid-flight), the
-    // frame has already been submitted/presented, so report vertical blank
-    // rather than fabricating progressive scanline numbers we cannot observe.
+    // Learn (D3DRASTER_STATUS): InVBlank is TRUE while the raster is in the
+    // vertical blank; otherwise ScanLine is "roughly the current scan line
+    // painted by the raster", 0 at the top of the primary surface up to its
+    // height - 1 at the bottom; in vertical blank ScanLine is zero. The
+    // raster sweeps the display once per refresh, so a caller that polls
+    // this (a video renderer timing its present to a scan-line window) sees
+    // it advance. macOS exposes no scan-out position, so the raster is the
+    // display's refresh clock on the guest's monotonic time base (the same
+    // clock vblank_index_now and QueryPerformanceCounter read), over the
+    // adapter mode's height plus a vertical blank of VESA CVT reduced
+    // blanking's minimum 460 us. A constant "in vblank" froze such a caller.
     if (swap_chain_index != 0 || out == 0) {
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    const u32 status[2] = {1u /* InVBlank = TRUE */, 0u /* ScanLine */};
+    std::array<u32, 4> mode{};
+    if (!current_display_mode(mode) || mode[1] == 0) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    const long double hz = display_refresh_hz();
+    const long double period_ns = 1e9L / hz;
+    constexpr long double kMinVBlankNs = 460'000.0L;
+    const long double active_fraction =
+        std::max(0.5L, 1.0L - kMinVBlankNs / period_ns);
+    const long double phase =
+        std::fmod(static_cast<long double>(virtual_monotonic_ns()), period_ns) / period_ns;
+    const bool in_vblank = phase >= active_fraction;
+    const u32 scan_line =
+        in_vblank ? 0u
+                  : std::min<u32>(mode[1] - 1u,
+                                  static_cast<u32>(phase / active_fraction *
+                                                   static_cast<long double>(mode[1])));
+    const u32 status[2] = {in_vblank ? 1u : 0u, scan_line};
     if (m.memory()
             .write_bytes(out, reinterpret_cast<const Byte*>(status),
                          D3DRASTER_STATUS_SIZE)
@@ -937,12 +962,11 @@ namespace {
 /// the oracle suite names the paths a game uses that no test touches, which
 /// is where graphics bugs survive.
 constexpr u32 kCovIfaces = 24;
-constexpr u32 kCovSlots = 128;
+constexpr u32 kCovSlots = 136;  // IDirect3DDevice9Ex has 134 slots
 std::array<std::atomic<u64>, kCovIfaces * kCovSlots> g_d3d9_cov{};
 
 [[nodiscard]] bool d3d9_coverage_enabled() noexcept {
-    static const bool on = std::getenv("VITREO_D3D9_COVERAGE") != nullptr;
-    return on;
+    return switches::d3d9::d3d9_coverage.enabled();
 }
 
 struct D3d9CoverageReporter {
@@ -974,9 +998,7 @@ std::map<u64, u64> g_d3d9_state_cov;
 std::map<std::string, u64> g_d3d9_decl_cov;
 
 [[nodiscard]] bool d3d9_state_coverage_enabled() noexcept {
-    static const bool on =
-        std::getenv("VITREO_D3D9_STATE_COVERAGE") != nullptr;
-    return on;
+    return switches::d3d9::d3d9_state_coverage.enabled();
 }
 
 /// Caller must hold `g_d3d9_state_cov_mutex`.
@@ -1116,6 +1138,474 @@ void D3D9Manager::impl_method(Marshaler& m, D3D9InterfaceId iface,
 // IDirect3D9
 // =============================================================================
 
+// IDirect3D9::GetAdapterIdentifier
+[[gnu::always_inline]] void D3D9Manager::direct3d9_get_adapter_identifier(Marshaler& m) {
+    const u32 adapter = static_cast<u32>(m.arg(1));
+    const u32 flags = static_cast<u32>(m.arg(2));
+    const GuestAddr identifier = m.arg_ptr(3);
+    // D3DENUM_NO_DRIVERVERSION is an IDirect3D9Ex flag (SDK d3d9.h, "D3D9Ex
+    // only"): DriverVersion is left zero and is not mixed into the
+    // DeviceIdentifier GUID (which Vitreo reports as zero anyway).
+    const ComObject* factory = find(static_cast<u32>(m.arg_ptr(0)),
+                                    D3D9InterfaceId::Direct3D9);
+    const bool ex_factory = factory != nullptr && factory->ex;
+    const u32 accepted_flags =
+        D3DENUM_WHQL_LEVEL | (ex_factory ? sdk::D3DENUM_NO_DRIVERVERSION : 0u);
+    if (!valid_adapter(adapter, D3DDEVTYPE_HAL) ||
+        (flags & ~accepted_flags) != 0 || identifier == 0) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    std::array<u8, D3DADAPTER_IDENTIFIER9_SIZE> bytes{};
+    copy_c_string(bytes, 0, 512, "vitreo-metal");
+    // A fixed Description, not the host GPU name. Guests ship per-GPU
+    // databases keyed on this string. A host name that substring-matches
+    // a recognized card sizes loading pools for that card (about 2 GB of
+    // committed blocks, more than a non-large-address-aware 2 GB window).
+    // A name that matches nothing takes the unknown-card fallback (32 MB
+    // texture budget). The identity here is already synthetic -- driver
+    // "vitreo-metal", zero PCI ids -- so leaking the host name only makes
+    // guest behaviour vary by host hardware. One consistent name puts
+    // every host on the same path.
+    copy_c_string(bytes, 512, 512, adapter_description());
+    copy_c_string(bytes, 1024, 32, "\\\\.\\DISPLAY1");
+    // The host Metal adapter does not expose a Windows PCI identity,
+    // driver version, Windows device GUID, or WHQL level. Those fields
+    // are zero unless an identity is configured -- see
+    // adapter_pci_identity() for why a guest may need a real one.
+    const auto [vendor_id, device_id] = adapter_pci_identity();
+    const auto [subsystem_id, revision] = adapter_subsystem_revision();
+    const u64 driver_version =
+        (flags & sdk::D3DENUM_NO_DRIVERVERSION) != 0 ? 0 : adapter_driver_version();
+    // D3DADAPTER_IDENTIFIER9: szDriver[512], szDescription[512],
+    // szDeviceName[32], LARGE_INTEGER liDriverVersion at 1056.
+    write_u32_at(bytes, 1056, static_cast<u32>(driver_version & 0xFFFFFFFFull));
+    write_u32_at(bytes, 1060, static_cast<u32>(driver_version >> 32));
+    write_u32_at(bytes, 1064, vendor_id);
+    write_u32_at(bytes, 1068, device_id);
+    write_u32_at(bytes, 1072, subsystem_id);
+    write_u32_at(bytes, 1076, revision);
+    if (m.memory().write_bytes(identifier, bytes.data(),
+                               bytes.size()).is_err()) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    m.set_return(D3D_OK);
+}
+
+// IDirect3D9::GetAdapterModeCount
+[[gnu::always_inline]] void D3D9Manager::direct3d9_get_adapter_mode_count(Marshaler& m) {
+    // The list is the adapter's, built from the desktop: an exclusive
+    // 800x600 in force must not shrink it to the modes that fit 800x600,
+    // or a game can never pick a larger size again.
+    u32 desktop_width = 0;
+    u32 desktop_height = 0;
+    const u32 adapter = static_cast<u32>(m.arg(1));
+    const u32 format = static_cast<u32>(m.arg(2));
+    if (adapter != 0 ||
+        adapter_mode_format(format, m_low_color_modes_emulated) == D3DFMT_UNKNOWN ||
+        !desktop_display_size(desktop_width, desktop_height)) {
+        m.set_return(0);
+        return;
+    }
+    m.set_return(count_adapter_modes(desktop_width, desktop_height));
+}
+
+// IDirect3D9::EnumAdapterModes
+[[gnu::always_inline]] void D3D9Manager::direct3d9_enum_adapter_modes(Marshaler& m) {
+    const u32 adapter = static_cast<u32>(m.arg(1));
+    const u32 format = static_cast<u32>(m.arg(2));
+    const u32 mode_index = static_cast<u32>(m.arg(3));
+    const GuestAddr mode_out = m.arg_ptr(4);
+    u32 desktop_width = 0;
+    u32 desktop_height = 0;
+    u32 width = 0;
+    u32 height = 0;
+    const u32 mode_format =
+        adapter_mode_format(format, m_low_color_modes_emulated);
+    if (adapter != 0 || mode_format == D3DFMT_UNKNOWN || mode_out == 0 ||
+        !desktop_display_size(desktop_width, desktop_height) ||
+        !resolve_adapter_mode(desktop_width, desktop_height, mode_index,
+                              width, height)) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    const std::array<u32, 4> mode{width, height, 0, mode_format};
+    if (m.memory()
+            .write_bytes(mode_out,
+                         reinterpret_cast<const Byte*>(mode.data()),
+                         sizeof(mode))
+            .is_err()) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    VITREO_TRACE("[d3d9] EnumAdapterModes(%u) -> %ux%u fmt=%u\n",
+                 mode_index, width, height, mode_format);
+    m.set_return(D3D_OK);
+}
+
+// IDirect3D9::GetAdapterDisplayMode
+[[gnu::always_inline]] void D3D9Manager::direct3d9_get_adapter_display_mode(Marshaler& m) {
+    const u32 adapter = static_cast<u32>(m.arg(1));
+    const GuestAddr mode_out = m.arg_ptr(2);
+    std::array<u32, 4> mode{};
+    if (adapter != 0 || mode_out == 0 || !current_display_mode(mode) ||
+        m.memory().write_bytes(
+            mode_out, reinterpret_cast<const Byte*>(mode.data()),
+            sizeof(mode)).is_err()) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    m.set_return(D3D_OK);
+}
+
+// IDirect3D9::CheckDeviceType
+[[gnu::always_inline]] void D3D9Manager::direct3d9_check_device_type(Marshaler& m) {
+    const u32 adapter = static_cast<u32>(m.arg(1));
+    const u32 device_type = static_cast<u32>(m.arg(2));
+    const u32 adapter_format = static_cast<u32>(m.arg(3));
+    const u32 back_buffer_format = static_cast<u32>(m.arg(4));
+    m.set_return(valid_adapter(adapter, device_type) &&
+                         format_supported(adapter_format) &&
+                         format_supported(back_buffer_format)
+                     ? D3D_OK
+                     : D3DERR_NOTAVAILABLE);
+}
+
+// IDirect3D9::CheckDeviceFormat
+[[gnu::always_inline]] void D3D9Manager::direct3d9_check_device_format(Marshaler& m) {
+    const u32 adapter = static_cast<u32>(m.arg(1));
+    const u32 device_type = static_cast<u32>(m.arg(2));
+    const u32 adapter_format = static_cast<u32>(m.arg(3));
+    const u32 usage = static_cast<u32>(m.arg(4));
+    const u32 resource_type = static_cast<u32>(m.arg(5));
+    const u32 check_format = static_cast<u32>(m.arg(6));
+    constexpr u32 D3DUSAGE_QUERY_VERTEXTEXTURE = 0x00100000u;
+    constexpr u32 D3DUSAGE_QUERY_LEGACYBUMPMAP = 0x00008000u;
+    const bool vertex_texture_query =
+        (usage & D3DUSAGE_QUERY_VERTEXTEXTURE) != 0;
+    const bool legacy_bump_query =
+        (usage & D3DUSAGE_QUERY_LEGACYBUMPMAP) != 0;
+    const ::vitreo::graphics::FormatInfo checked_format = ::vitreo::graphics::format_table(
+        d3d9_backend_format(check_format));
+    const bool vertex_texture_compatible =
+        !vertex_texture_query ||
+        ((resource_type == 3 || resource_type == 4 ||
+          resource_type == 5) &&
+         !checked_format.is_depth);
+    // The fixed-function bump path consumes signed DU/DV from formats that
+    // map exactly onto the shared signed-normalized texture contract.
+    const bool legacy_bump_compatible =
+        !legacy_bump_query ||
+        (resource_type == 3 /* D3DRTYPE_TEXTURE */ &&
+         (check_format == 60 /* D3DFMT_V8U8 */ ||
+          check_format == 62 /* D3DFMT_X8L8V8U8 */ ||
+          check_format == 63 /* D3DFMT_Q8W8V8U8 */ ||
+          check_format == 64 /* D3DFMT_V16U16 */ ||
+          check_format == 117 /* D3DFMT_CxV8U8 */));
+    // Measured (d3d9_format_probe): DEPTHSTENCIL usage with a colour
+    // format is rejected as an invalid call, before support is
+    // considered.
+    const bool depth_enum =
+        check_format == 70 || check_format == 71 || check_format == 73 ||
+        check_format == 75 || check_format == 77 || check_format == 79 ||
+        check_format == 80 || check_format == 82 || check_format == 83 ||
+        check_format == 84 || check_format == 85;
+    // The FOURCCs the runtime itself defines (d3d9types.h: DXT1-5,
+    // R8G8_B8G8, G8R8_G8B8, UYVY, YUY2, MULTI2_ARGB8) count as colour
+    // formats; vendor FOURCCs (INTZ, ATI1, NULL, ...) are left to support.
+    constexpr auto fourcc = [](char a, char b, char c, char d) {
+        return static_cast<u32>(static_cast<u8>(a)) |
+               (static_cast<u32>(static_cast<u8>(b)) << 8) |
+               (static_cast<u32>(static_cast<u8>(c)) << 16) |
+               (static_cast<u32>(static_cast<u8>(d)) << 24);
+    };
+    const bool runtime_colour_fourcc =
+        check_format == fourcc('D', 'X', 'T', '1') ||
+        check_format == fourcc('D', 'X', 'T', '2') ||
+        check_format == fourcc('D', 'X', 'T', '3') ||
+        check_format == fourcc('D', 'X', 'T', '4') ||
+        check_format == fourcc('D', 'X', 'T', '5') ||
+        check_format == fourcc('R', 'G', 'B', 'G') ||
+        check_format == fourcc('G', 'R', 'G', 'B') ||
+        check_format == fourcc('U', 'Y', 'V', 'Y') ||
+        check_format == fourcc('Y', 'U', 'Y', '2') ||
+        check_format == fourcc('M', 'E', 'T', '1');
+    if ((usage & 0x00000002u /* D3DUSAGE_DEPTHSTENCIL */) != 0 && !depth_enum &&
+        (check_format <= 0xFFu || runtime_colour_fourcc)) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    if (check_format > 0xFFu && !runtime_colour_fourcc) {
+        // Vendor FOURCCs are how applications probe driver extensions
+        // (INTZ, NULL, ATOC, A2M1, ...): name each one once.
+        static std::mutex fourcc_mutex;
+        static std::map<u32, bool> fourcc_seen;
+        std::lock_guard<std::mutex> fourcc_lock(fourcc_mutex);
+        if (fourcc_seen.emplace(check_format, true).second) {
+            std::fprintf(stderr,
+                         "[d3d9] CheckDeviceFormat vendor FOURCC '%c%c%c%c' "
+                         "usage=0x%x rtype=%u\n",
+                         static_cast<char>(check_format & 0xFF),
+                         static_cast<char>((check_format >> 8) & 0xFF),
+                         static_cast<char>((check_format >> 16) & 0xFF),
+                         static_cast<char>((check_format >> 24) & 0xFF),
+                         usage, resource_type);
+        }
+    }
+    // Buffers keep the plain format check; images ask the table every
+    // Create* also enforces.
+    const bool buffer = resource_type == 6 || resource_type == 7;
+    const u32 resource_answer =
+        buffer ? (format_supported(check_format) ? D3D_OK
+                                                 : D3DERR_NOTAVAILABLE)
+               : d3d9_check_format_usage(check_format, resource_type,
+                                         usage);
+    const bool ok = valid_adapter(adapter, device_type) &&
+                    format_supported(adapter_format) &&
+                    resource_type >= 1 && resource_type <= 7 &&
+                    resource_answer != D3DERR_NOTAVAILABLE &&
+                    vertex_texture_compatible && legacy_bump_compatible;
+    VITREO_TRACE("[d3d9] CheckDeviceFormat adapter=%u type=%u "
+                 "afmt=0x%x usage=0x%x rtype=%u cfmt=0x%x -> %s\n",
+                 adapter, device_type, adapter_format, usage,
+                 resource_type, check_format,
+                 ok ? "OK" : "NOTAVAILABLE");
+    m.set_return(ok ? resource_answer : D3DERR_NOTAVAILABLE);
+}
+
+// IDirect3D9::CheckDeviceMultiSampleType
+[[gnu::always_inline]] void D3D9Manager::direct3d9_check_device_multisample_type(Marshaler& m) {
+    const u32 adapter = static_cast<u32>(m.arg(1));
+    const u32 device_type = static_cast<u32>(m.arg(2));
+    const u32 surface_format = static_cast<u32>(m.arg(3));
+    const u32 sample_type = static_cast<u32>(m.arg(5));
+    const GuestAddr quality_out = m.arg_ptr(6);
+    const bool supported = valid_adapter(adapter, device_type) &&
+                           format_supported(surface_format) &&
+                           d3d9_multisample_supported(m_backend,
+                                                      sample_type);
+    const u32 levels =
+        supported ? d3d9_multisample_quality_levels(m_backend, sample_type)
+                  : 0u;
+    if (quality_out != 0 && m.write_u32(quality_out, levels).is_err()) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    m.set_return(supported ? D3D_OK : D3DERR_NOTAVAILABLE);
+}
+
+// IDirect3D9::CheckDepthStencilMatch
+[[gnu::always_inline]] void D3D9Manager::direct3d9_check_depth_stencil_match(Marshaler& m) {
+    const u32 adapter = static_cast<u32>(m.arg(1));
+    const u32 device_type = static_cast<u32>(m.arg(2));
+    const u32 adapter_format = static_cast<u32>(m.arg(3));
+    const u32 render_target_format = static_cast<u32>(m.arg(4));
+    const u32 depth_format = static_cast<u32>(m.arg(5));
+    m.set_return(valid_adapter(adapter, device_type) &&
+                         format_supported(adapter_format) &&
+                         format_supported(render_target_format) &&
+                         format_supported(depth_format)
+                     ? D3D_OK
+                     : D3DERR_NOTAVAILABLE);
+}
+
+// IDirect3D9::CheckDeviceFormatConversion
+[[gnu::always_inline]] void D3D9Manager::direct3d9_check_device_format_conversion(Marshaler& m) {
+    const u32 adapter = static_cast<u32>(m.arg(1));
+    const u32 device_type = static_cast<u32>(m.arg(2));
+    const u32 source = static_cast<u32>(m.arg(3));
+    const u32 target = static_cast<u32>(m.arg(4));
+    // No D3D9 blit/conversion path is exposed yet. Identity conversion is
+    // the only conversion contract that can be claimed.
+    m.set_return(valid_adapter(adapter, device_type) &&
+                         source == target && format_supported(source)
+                     ? D3D_OK
+                     : D3DERR_NOTAVAILABLE);
+}
+
+// IDirect3D9::GetDeviceCaps
+[[gnu::always_inline]] void D3D9Manager::direct3d9_get_device_caps(Marshaler& m) {
+    const u32 adapter = static_cast<u32>(m.arg(1));
+    const u32 device_type = static_cast<u32>(m.arg(2));
+    const GuestAddr caps_out = m.arg_ptr(3);
+    if (!valid_adapter(adapter, device_type) || caps_out == 0) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    std::array<u8, D3DCAPS9_SIZE> caps{};
+    fill_d3d9_device_caps(caps, D3DDEVTYPE_HAL, adapter);
+    if (m.memory().write_bytes(caps_out, caps.data(),
+                               caps.size()).is_err()) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    m.set_return(D3D_OK);
+}
+
+// IDirect3D9::GetAdapterMonitor
+[[gnu::always_inline]] void D3D9Manager::direct3d9_get_adapter_monitor(Marshaler& m) {
+    const u32 adapter = static_cast<u32>(m.arg(1));
+    m.set_return(adapter == 0 ? PRIMARY_MONITOR_HANDLE : 0);
+}
+
+u32 d3d9_adapter_mode_format(u32 requested, bool low_color_emulated) noexcept {
+    return adapter_mode_format(requested, low_color_emulated);
+}
+
+u32 D3D9Manager::write_display_mode_ex(Marshaler& m, GuestAddr mode_out,
+                                       GuestAddr rotation_out,
+                                       bool mode_required) {
+    // D3DDISPLAYMODEEX {Size, Width, Height, RefreshRate, Format,
+    // ScanLineOrdering}: 24 bytes on x86 and x64 (d3d9ex_sdk.hpp). Learn:
+    // Size "should always be set to sizeof(D3DDISPLAYMODEEX)".
+    static_assert(sdk::D3DDISPLAYMODEEX_SIZE_X86 == sdk::D3DDISPLAYMODEEX_SIZE_X64);
+    if (mode_out == 0 && mode_required) return D3DERR_INVALIDCALL;
+    std::array<u32, 4> mode{};
+    if (!current_display_mode(mode)) return D3DERR_INVALIDCALL;
+    if (mode_out != 0) {
+        const auto size = m.read_u32(mode_out + sdk::D3DDISPLAYMODEEX_Size_X86);
+        if (size.is_err() || size.value() != sdk::D3DDISPLAYMODEEX_SIZE_X86) {
+            return D3DERR_INVALIDCALL;
+        }
+        if (m.write_u32(mode_out + sdk::D3DDISPLAYMODEEX_Width_X86, mode[0]).is_err() ||
+            m.write_u32(mode_out + sdk::D3DDISPLAYMODEEX_Height_X86, mode[1]).is_err() ||
+            m.write_u32(mode_out + sdk::D3DDISPLAYMODEEX_RefreshRate_X86, mode[2]).is_err() ||
+            m.write_u32(mode_out + sdk::D3DDISPLAYMODEEX_Format_X86, mode[3]).is_err() ||
+            m.write_u32(mode_out + sdk::D3DDISPLAYMODEEX_ScanLineOrdering_X86,
+                        sdk::D3DSCANLINEORDERING_PROGRESSIVE).is_err()) {
+            return D3DERR_INVALIDCALL;
+        }
+    }
+    // The host desktop is never rotated.
+    if (rotation_out != 0 &&
+        m.write_u32(rotation_out, sdk::D3DDISPLAYROTATION_IDENTITY).is_err()) {
+        return D3DERR_INVALIDCALL;
+    }
+    return D3D_OK;
+}
+
+namespace {
+/// A D3DDISPLAYMODEFILTER the Ex enumeration accepts: Size must be the
+/// structure's size; the format is matched like EnumAdapterModes' format.
+/// Every Vitreo mode is progressive, so UNKNOWN and PROGRESSIVE select
+/// them all and INTERLACED none.
+struct ModeFilter {
+    u32 format{D3DFMT_UNKNOWN};
+    bool interlaced_only{false};
+};
+[[nodiscard]] bool read_mode_filter(Marshaler& m, GuestAddr address,
+                                    bool low_color, ModeFilter& out) {
+    if (address == 0) return false;
+    const auto size = m.read_u32(address + sdk::D3DDISPLAYMODEFILTER_Size_X86);
+    const auto format = m.read_u32(address + sdk::D3DDISPLAYMODEFILTER_Format_X86);
+    const auto order =
+        m.read_u32(address + sdk::D3DDISPLAYMODEFILTER_ScanLineOrdering_X86);
+    if (size.is_err() || format.is_err() || order.is_err() ||
+        size.value() != sdk::D3DDISPLAYMODEFILTER_SIZE_X86 ||
+        order.value() > sdk::D3DSCANLINEORDERING_INTERLACED) {
+        return false;
+    }
+    out.format = adapter_mode_format(format.value(), low_color);
+    out.interlaced_only = order.value() == sdk::D3DSCANLINEORDERING_INTERLACED;
+    return true;
+}
+} // namespace
+
+void D3D9Manager::dispatch_direct3d9_ex(Marshaler& m, usize slot, u32 self) {
+    const ComObject* entry = find(self, D3D9InterfaceId::Direct3D9);
+    if (entry == nullptr || !entry->ex) {
+        // Only an object Direct3DCreate9Ex made has these slots.
+        m.set_return(slot == 17 ? 0u : D3DERR_INVALIDCALL);
+        return;
+    }
+    const u32 adapter = static_cast<u32>(m.arg(1));
+    switch (slot) {
+    case 17: { // UINT GetAdapterModeCountEx(Adapter, CONST FILTER*)
+        // Learn: zero means "no such display mode is supported or simply
+        // this monitor is no longer available".
+        ModeFilter filter;
+        u32 desktop_width = 0;
+        u32 desktop_height = 0;
+        if (adapter != 0 ||
+            !read_mode_filter(m, m.arg_ptr(2), m_low_color_modes_emulated,
+                              filter) ||
+            filter.format == D3DFMT_UNKNOWN || filter.interlaced_only ||
+            !desktop_display_size(desktop_width, desktop_height)) {
+            m.set_return(0u);
+            return;
+        }
+        m.set_return(count_adapter_modes(desktop_width, desktop_height));
+        return;
+    }
+    case 18: { // EnumAdapterModesEx(Adapter, FILTER*, Mode, MODEEX*)
+        ModeFilter filter;
+        const u32 mode_index = static_cast<u32>(m.arg(3));
+        const GuestAddr mode_out = m.arg_ptr(4);
+        u32 desktop_width = 0;
+        u32 desktop_height = 0;
+        u32 width = 0;
+        u32 height = 0;
+        if (adapter != 0 || mode_out == 0 ||
+            !read_mode_filter(m, m.arg_ptr(2), m_low_color_modes_emulated,
+                              filter) ||
+            filter.format == D3DFMT_UNKNOWN || filter.interlaced_only ||
+            !desktop_display_size(desktop_width, desktop_height) ||
+            !resolve_adapter_mode(desktop_width, desktop_height, mode_index,
+                                  width, height)) {
+            m.set_return(D3DERR_INVALIDCALL);
+            return;
+        }
+        const auto size = m.read_u32(mode_out);
+        if (size.is_err() || size.value() != sdk::D3DDISPLAYMODEEX_SIZE_X86) {
+            m.set_return(D3DERR_INVALIDCALL);
+            return;
+        }
+        // RefreshRate is reported as EnumAdapterModes reports it.
+        if (m.write_u32(mode_out + sdk::D3DDISPLAYMODEEX_Width_X86, width).is_err() ||
+            m.write_u32(mode_out + sdk::D3DDISPLAYMODEEX_Height_X86, height).is_err() ||
+            m.write_u32(mode_out + sdk::D3DDISPLAYMODEEX_RefreshRate_X86, 0).is_err() ||
+            m.write_u32(mode_out + sdk::D3DDISPLAYMODEEX_Format_X86, filter.format).is_err() ||
+            m.write_u32(mode_out + sdk::D3DDISPLAYMODEEX_ScanLineOrdering_X86,
+                        sdk::D3DSCANLINEORDERING_PROGRESSIVE).is_err()) {
+            m.set_return(D3DERR_INVALIDCALL);
+            return;
+        }
+        m.set_return(D3D_OK);
+        return;
+    }
+    case 19: // GetAdapterDisplayModeEx(Adapter, MODEEX*, ROTATION*)
+        // Learn: pMode "Can be set to NULL"; pRotation may be NULL.
+        if (adapter != 0) {
+            m.set_return(D3DERR_INVALIDCALL);
+            return;
+        }
+        m.set_return(write_display_mode_ex(m, m.arg_ptr(2), m.arg_ptr(3),
+                                           false));
+        return;
+    case 20: // CreateDeviceEx(.., pPresentationParameters,
+             //   pFullscreenDisplayMode, ppReturnedDeviceInterface)
+        create_device_common(m, self, true, m.arg_ptr(6), 7);
+        return;
+    case 21: { // GetAdapterLUID(Adapter, LUID*)
+        // Learn: the LUID maps the adapter across D3D9 and DXGI, so it is
+        // the one IDXGIAdapter::GetDesc reports.
+        const GuestAddr luid = m.arg_ptr(2);
+        if (adapter != 0 || luid == 0 ||
+            m.write_u32(luid, display_device_identity::ADAPTER_LUID_LOW).is_err() ||
+            m.write_u32(luid + 4, display_device_identity::ADAPTER_LUID_HIGH).is_err()) {
+            m.set_return(D3DERR_INVALIDCALL);
+            return;
+        }
+        m.set_return(D3D_OK);
+        return;
+    }
+    default:
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+}
+
 void D3D9Manager::dispatch_direct3d9(Marshaler& m, usize slot, u32 self) {
     usize method_count = 0;
     const D3D9MethodDesc* methods =
@@ -1133,299 +1623,48 @@ void D3D9Manager::dispatch_direct3d9(Marshaler& m, usize slot, u32 self) {
     case 4:
         m.set_return(m_backend != nullptr && m_backend->available() ? 1 : 0);
         return;
-    case 5: { // GetAdapterIdentifier
-        const u32 adapter = static_cast<u32>(m.arg(1));
-        const u32 flags = static_cast<u32>(m.arg(2));
-        const GuestAddr identifier = m.arg_ptr(3);
-        if (!valid_adapter(adapter, D3DDEVTYPE_HAL) ||
-            (flags & ~D3DENUM_WHQL_LEVEL) != 0 || identifier == 0) {
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        std::array<u8, D3DADAPTER_IDENTIFIER9_SIZE> bytes{};
-        copy_c_string(bytes, 0, 512, "vitreo-metal");
-        // A fixed Description, not the host GPU name. Guests ship per-GPU
-        // databases keyed on this string. A host name that substring-matches
-        // a recognized card sizes loading pools for that card (about 2 GB of
-        // committed blocks, more than a non-large-address-aware 2 GB window).
-        // A name that matches nothing takes the unknown-card fallback (32 MB
-        // texture budget). The identity here is already synthetic — driver
-        // "vitreo-metal", zero PCI ids — so leaking the host name only makes
-        // guest behaviour vary by host hardware. One consistent name puts
-        // every host on the same path.
-        copy_c_string(bytes, 512, 512, adapter_description());
-        copy_c_string(bytes, 1024, 32, "\\\\.\\DISPLAY1");
-        // The host Metal adapter does not expose a Windows PCI identity,
-        // driver version, Windows device GUID, or WHQL level. Those fields
-        // are zero unless an identity is configured -- see
-        // adapter_pci_identity() for why a guest may need a real one.
-        const auto [vendor_id, device_id] = adapter_pci_identity();
-        const auto [subsystem_id, revision] = adapter_subsystem_revision();
-        const u64 driver_version = adapter_driver_version();
-        // D3DADAPTER_IDENTIFIER9: szDriver[512], szDescription[512],
-        // szDeviceName[32], LARGE_INTEGER liDriverVersion at 1056.
-        write_u32_at(bytes, 1056, static_cast<u32>(driver_version & 0xFFFFFFFFull));
-        write_u32_at(bytes, 1060, static_cast<u32>(driver_version >> 32));
-        write_u32_at(bytes, 1064, vendor_id);
-        write_u32_at(bytes, 1068, device_id);
-        write_u32_at(bytes, 1072, subsystem_id);
-        write_u32_at(bytes, 1076, revision);
-        if (m.memory().write_bytes(identifier, bytes.data(),
-                                   bytes.size()).is_err()) {
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        m.set_return(D3D_OK);
+    case 5: // GetAdapterIdentifier
+        direct3d9_get_adapter_identifier(m);
         return;
-    }
-    case 6: { // GetAdapterModeCount
-        // The list is the adapter's, built from the desktop: an exclusive
-        // 800x600 in force must not shrink it to the modes that fit 800x600,
-        // or a game can never pick a larger size again.
-        u32 desktop_width = 0;
-        u32 desktop_height = 0;
-        const u32 adapter = static_cast<u32>(m.arg(1));
-        const u32 format = static_cast<u32>(m.arg(2));
-        if (adapter != 0 ||
-            adapter_mode_format(format, m_low_color_modes_emulated) == D3DFMT_UNKNOWN ||
-            !desktop_display_size(desktop_width, desktop_height)) {
-            m.set_return(0);
-            return;
-        }
-        m.set_return(count_adapter_modes(desktop_width, desktop_height));
+    case 6: // GetAdapterModeCount
+        direct3d9_get_adapter_mode_count(m);
         return;
-    }
-    case 7: { // EnumAdapterModes
-        const u32 adapter = static_cast<u32>(m.arg(1));
-        const u32 format = static_cast<u32>(m.arg(2));
-        const u32 mode_index = static_cast<u32>(m.arg(3));
-        const GuestAddr mode_out = m.arg_ptr(4);
-        u32 desktop_width = 0;
-        u32 desktop_height = 0;
-        u32 width = 0;
-        u32 height = 0;
-        const u32 mode_format =
-            adapter_mode_format(format, m_low_color_modes_emulated);
-        if (adapter != 0 || mode_format == D3DFMT_UNKNOWN || mode_out == 0 ||
-            !desktop_display_size(desktop_width, desktop_height) ||
-            !resolve_adapter_mode(desktop_width, desktop_height, mode_index,
-                                  width, height)) {
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        const std::array<u32, 4> mode{width, height, 0, mode_format};
-        if (m.memory()
-                .write_bytes(mode_out,
-                             reinterpret_cast<const Byte*>(mode.data()),
-                             sizeof(mode))
-                .is_err()) {
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        VITREO_TRACE("[d3d9] EnumAdapterModes(%u) -> %ux%u fmt=%u\n",
-                     mode_index, width, height, mode_format);
-        m.set_return(D3D_OK);
+    case 7: // EnumAdapterModes
+        direct3d9_enum_adapter_modes(m);
         return;
-    }
-    case 8: { // GetAdapterDisplayMode
-        const u32 adapter = static_cast<u32>(m.arg(1));
-        const GuestAddr mode_out = m.arg_ptr(2);
-        std::array<u32, 4> mode{};
-        if (adapter != 0 || mode_out == 0 || !current_display_mode(mode) ||
-            m.memory().write_bytes(
-                mode_out, reinterpret_cast<const Byte*>(mode.data()),
-                sizeof(mode)).is_err()) {
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        m.set_return(D3D_OK);
+    case 8: // GetAdapterDisplayMode
+        direct3d9_get_adapter_display_mode(m);
         return;
-    }
-    case 9: { // CheckDeviceType
-        const u32 adapter = static_cast<u32>(m.arg(1));
-        const u32 device_type = static_cast<u32>(m.arg(2));
-        const u32 adapter_format = static_cast<u32>(m.arg(3));
-        const u32 back_buffer_format = static_cast<u32>(m.arg(4));
-        m.set_return(valid_adapter(adapter, device_type) &&
-                             format_supported(adapter_format) &&
-                             format_supported(back_buffer_format)
-                         ? D3D_OK
-                         : D3DERR_NOTAVAILABLE);
+    case 9: // CheckDeviceType
+        direct3d9_check_device_type(m);
         return;
-    }
-    case 10: { // CheckDeviceFormat
-        const u32 adapter = static_cast<u32>(m.arg(1));
-        const u32 device_type = static_cast<u32>(m.arg(2));
-        const u32 adapter_format = static_cast<u32>(m.arg(3));
-        const u32 usage = static_cast<u32>(m.arg(4));
-        const u32 resource_type = static_cast<u32>(m.arg(5));
-        const u32 check_format = static_cast<u32>(m.arg(6));
-        constexpr u32 D3DUSAGE_QUERY_VERTEXTEXTURE = 0x00100000u;
-        constexpr u32 D3DUSAGE_QUERY_LEGACYBUMPMAP = 0x00008000u;
-        const bool vertex_texture_query =
-            (usage & D3DUSAGE_QUERY_VERTEXTEXTURE) != 0;
-        const bool legacy_bump_query =
-            (usage & D3DUSAGE_QUERY_LEGACYBUMPMAP) != 0;
-        const graphics::FormatInfo checked_format = graphics::format_table(
-            d3d9_backend_format(check_format));
-        const bool vertex_texture_compatible =
-            !vertex_texture_query ||
-            ((resource_type == 3 || resource_type == 4 ||
-              resource_type == 5) &&
-             !checked_format.is_depth);
-        // The fixed-function bump path consumes signed DU/DV from formats that
-        // map exactly onto the shared signed-normalized texture contract.
-        const bool legacy_bump_compatible =
-            !legacy_bump_query ||
-            (resource_type == 3 /* D3DRTYPE_TEXTURE */ &&
-             (check_format == 60 /* D3DFMT_V8U8 */ ||
-              check_format == 62 /* D3DFMT_X8L8V8U8 */ ||
-              check_format == 63 /* D3DFMT_Q8W8V8U8 */ ||
-              check_format == 64 /* D3DFMT_V16U16 */ ||
-              check_format == 117 /* D3DFMT_CxV8U8 */));
-        // Measured (d3d9_format_probe): DEPTHSTENCIL usage with a colour
-        // format is rejected as an invalid call, before support is
-        // considered.
-        const bool depth_enum =
-            check_format == 70 || check_format == 71 || check_format == 73 ||
-            check_format == 75 || check_format == 77 || check_format == 79 ||
-            check_format == 80 || check_format == 82 || check_format == 83 ||
-            check_format == 84 || check_format == 85;
-        // The FOURCCs the runtime itself defines (d3d9types.h: DXT1-5,
-        // R8G8_B8G8, G8R8_G8B8, UYVY, YUY2, MULTI2_ARGB8) count as colour
-        // formats; vendor FOURCCs (INTZ, ATI1, NULL, ...) are left to support.
-        constexpr auto fourcc = [](char a, char b, char c, char d) {
-            return static_cast<u32>(static_cast<u8>(a)) |
-                   (static_cast<u32>(static_cast<u8>(b)) << 8) |
-                   (static_cast<u32>(static_cast<u8>(c)) << 16) |
-                   (static_cast<u32>(static_cast<u8>(d)) << 24);
-        };
-        const bool runtime_colour_fourcc =
-            check_format == fourcc('D', 'X', 'T', '1') ||
-            check_format == fourcc('D', 'X', 'T', '2') ||
-            check_format == fourcc('D', 'X', 'T', '3') ||
-            check_format == fourcc('D', 'X', 'T', '4') ||
-            check_format == fourcc('D', 'X', 'T', '5') ||
-            check_format == fourcc('R', 'G', 'B', 'G') ||
-            check_format == fourcc('G', 'R', 'G', 'B') ||
-            check_format == fourcc('U', 'Y', 'V', 'Y') ||
-            check_format == fourcc('Y', 'U', 'Y', '2') ||
-            check_format == fourcc('M', 'E', 'T', '1');
-        if ((usage & 0x00000002u /* D3DUSAGE_DEPTHSTENCIL */) != 0 && !depth_enum &&
-            (check_format <= 0xFFu || runtime_colour_fourcc)) {
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        if (check_format > 0xFFu && !runtime_colour_fourcc) {
-            // Vendor FOURCCs are how applications probe driver extensions
-            // (INTZ, NULL, ATOC, A2M1, ...): name each one once.
-            static std::mutex fourcc_mutex;
-            static std::map<u32, bool> fourcc_seen;
-            std::lock_guard<std::mutex> fourcc_lock(fourcc_mutex);
-            if (fourcc_seen.emplace(check_format, true).second) {
-                std::fprintf(stderr,
-                             "[d3d9] CheckDeviceFormat vendor FOURCC '%c%c%c%c' "
-                             "usage=0x%x rtype=%u\n",
-                             static_cast<char>(check_format & 0xFF),
-                             static_cast<char>((check_format >> 8) & 0xFF),
-                             static_cast<char>((check_format >> 16) & 0xFF),
-                             static_cast<char>((check_format >> 24) & 0xFF),
-                             usage, resource_type);
-            }
-        }
-        // Buffers keep the plain format check; images ask the table every
-        // Create* also enforces.
-        const bool buffer = resource_type == 6 || resource_type == 7;
-        const u32 resource_answer =
-            buffer ? (format_supported(check_format) ? D3D_OK
-                                                     : D3DERR_NOTAVAILABLE)
-                   : d3d9_check_format_usage(check_format, resource_type,
-                                             usage);
-        const bool ok = valid_adapter(adapter, device_type) &&
-                        format_supported(adapter_format) &&
-                        resource_type >= 1 && resource_type <= 7 &&
-                        resource_answer != D3DERR_NOTAVAILABLE &&
-                        vertex_texture_compatible && legacy_bump_compatible;
-        VITREO_TRACE("[d3d9] CheckDeviceFormat adapter=%u type=%u "
-                     "afmt=0x%x usage=0x%x rtype=%u cfmt=0x%x -> %s\n",
-                     adapter, device_type, adapter_format, usage,
-                     resource_type, check_format,
-                     ok ? "OK" : "NOTAVAILABLE");
-        m.set_return(ok ? resource_answer : D3DERR_NOTAVAILABLE);
+    case 10: // CheckDeviceFormat
+        direct3d9_check_device_format(m);
         return;
-    }
-    case 11: { // CheckDeviceMultiSampleType
-        const u32 adapter = static_cast<u32>(m.arg(1));
-        const u32 device_type = static_cast<u32>(m.arg(2));
-        const u32 surface_format = static_cast<u32>(m.arg(3));
-        const u32 sample_type = static_cast<u32>(m.arg(5));
-        const GuestAddr quality_out = m.arg_ptr(6);
-        const bool supported = valid_adapter(adapter, device_type) &&
-                               format_supported(surface_format) &&
-                               d3d9_multisample_supported(m_backend,
-                                                          sample_type);
-        const u32 levels =
-            supported ? d3d9_multisample_quality_levels(m_backend, sample_type)
-                      : 0u;
-        if (quality_out != 0 && m.write_u32(quality_out, levels).is_err()) {
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        m.set_return(supported ? D3D_OK : D3DERR_NOTAVAILABLE);
+    case 11: // CheckDeviceMultiSampleType
+        direct3d9_check_device_multisample_type(m);
         return;
-    }
-    case 12: { // CheckDepthStencilMatch
-        const u32 adapter = static_cast<u32>(m.arg(1));
-        const u32 device_type = static_cast<u32>(m.arg(2));
-        const u32 adapter_format = static_cast<u32>(m.arg(3));
-        const u32 render_target_format = static_cast<u32>(m.arg(4));
-        const u32 depth_format = static_cast<u32>(m.arg(5));
-        m.set_return(valid_adapter(adapter, device_type) &&
-                             format_supported(adapter_format) &&
-                             format_supported(render_target_format) &&
-                             format_supported(depth_format)
-                         ? D3D_OK
-                         : D3DERR_NOTAVAILABLE);
+    case 12: // CheckDepthStencilMatch
+        direct3d9_check_depth_stencil_match(m);
         return;
-    }
-    case 13: { // CheckDeviceFormatConversion
-        const u32 adapter = static_cast<u32>(m.arg(1));
-        const u32 device_type = static_cast<u32>(m.arg(2));
-        const u32 source = static_cast<u32>(m.arg(3));
-        const u32 target = static_cast<u32>(m.arg(4));
-        // No D3D9 blit/conversion path is exposed yet. Identity conversion is
-        // the only conversion contract that can be claimed.
-        m.set_return(valid_adapter(adapter, device_type) &&
-                             source == target && format_supported(source)
-                         ? D3D_OK
-                         : D3DERR_NOTAVAILABLE);
+    case 13: // CheckDeviceFormatConversion
+        direct3d9_check_device_format_conversion(m);
         return;
-    }
-    case 14: { // GetDeviceCaps
-        const u32 adapter = static_cast<u32>(m.arg(1));
-        const u32 device_type = static_cast<u32>(m.arg(2));
-        const GuestAddr caps_out = m.arg_ptr(3);
-        if (!valid_adapter(adapter, device_type) || caps_out == 0) {
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        std::array<u8, D3DCAPS9_SIZE> caps{};
-        fill_d3d9_device_caps(caps, D3DDEVTYPE_HAL, adapter);
-        if (m.memory().write_bytes(caps_out, caps.data(),
-                                   caps.size()).is_err()) {
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        m.set_return(D3D_OK);
+    case 14: // GetDeviceCaps
+        direct3d9_get_device_caps(m);
         return;
-    }
-    case 15: {
-        const u32 adapter = static_cast<u32>(m.arg(1));
-        m.set_return(adapter == 0 ? PRIMARY_MONITOR_HANDLE : 0);
+    case 15:
+        direct3d9_get_adapter_monitor(m);
         return;
-    }
     case 16: // CreateDevice
         create_device(m, self);
+        return;
+    case 17: // GetAdapterModeCountEx
+    case 18: // EnumAdapterModesEx
+    case 19: // GetAdapterDisplayModeEx
+    case 20: // CreateDeviceEx
+    case 21: // GetAdapterLUID
+        dispatch_direct3d9_ex(m, slot, self);
         return;
     default:
         m.set_return(E_NOTIMPL_D3D);
@@ -1441,21 +1680,9 @@ static void impl_Direct3DCreate9(Marshaler& m, D3D9Manager& manager) {
     m.set_return(manager.direct3d_create9(static_cast<u32>(m.arg(0))));
 }
 
-static void impl_Direct3DCreate9Ex(Marshaler& m) {
-    const u32 sdk_version = static_cast<u32>(m.arg(0));
-    const GuestAddr object_out = m.arg_ptr(1);
-    if (object_out != 0) (void)m.write_ptr(object_out, 0);
-    // Measured: an unsupported SDK version is D3DERR_NOTAVAILABLE with the
-    // out pointer cleared, before any object is considered.
-    if (!d3d9_sdk_version_supported(sdk_version)) {
-        m.set_return(D3DERR_NOTAVAILABLE);
-        return;
-    }
-    // IDirect3D9Ex adds the reset/lost-free presentation model, which needs
-    // its own device interface; claiming it here would be a fabricated object.
-    d3d9_log_unimplemented_once("d3d9!Direct3DCreate9Ex",
-                           "IDirect3D9Ex / IDirect3DDevice9Ex");
-    m.set_return(E_NOTIMPL_D3D);
+static void impl_Direct3DCreate9Ex(Marshaler& m, D3D9Manager& manager) {
+    m.set_return(manager.direct3d_create9_ex(
+        m, static_cast<u32>(m.arg(0)), m.arg_ptr(1)));
 }
 
 /// `IDirect3D9* WINAPI Direct3DCreate9On12(UINT SDKVersion,
@@ -1501,17 +1728,24 @@ static void impl_Direct3DCreate9On12(Marshaler& m, D3D9Manager& manager) {
     m.set_return(manager.direct3d_create9(sdk_version));
 }
 
-static void impl_Direct3DCreate9On12Ex(Marshaler& m) {
+/// `HRESULT WINAPI Direct3DCreate9On12Ex(UINT SDKVersion, D3D9ON12_ARGS*
+///     pOverrideList, UINT NumOverrideEntries, IDirect3D9Ex**)`: the Ex
+/// factory with the same override rules as Direct3DCreate9On12.
+static void impl_Direct3DCreate9On12Ex(Marshaler& m, D3D9Manager& manager) {
     const u32 sdk_version = static_cast<u32>(m.arg(0));
+    const GuestAddr list = m.arg_ptr(1);
+    const u32 count = static_cast<u32>(m.arg(2));
     const GuestAddr object_out = m.arg_ptr(3);
     if (object_out != 0) (void)m.write_ptr(object_out, 0);
     if (!d3d9_sdk_version_supported(sdk_version)) {
         m.set_return(D3DERR_NOTAVAILABLE);
         return;
     }
-    d3d9_log_unimplemented_once("d3d9!Direct3DCreate9On12Ex",
-                           "IDirect3D9Ex / IDirect3DDevice9Ex");
-    m.set_return(E_NOTIMPL_D3D);
+    if (list != 0 && !d3d9on12_overrides_supported(m, list, count)) {
+        m.set_return(D3DERR_NOTAVAILABLE);
+        return;
+    }
+    m.set_return(manager.direct3d_create9_ex(m, sdk_version, object_out));
 }
 
 /// Export signature: `void WINAPI DebugSetMute(void)` (DebugSetMute@0).
@@ -1548,113 +1782,74 @@ static void impl_Direct3D9EnableMaximizedWindowedModeShim(Marshaler& m) {
     m.set_return(0);
 }
 
+// PIX markers (SDK shared\d3d9.h). Ordinals from the SysWOW64 and
+// System32 d3d9.dll export tables: 27 D3DPERF_BeginEvent, 28 EndEvent,
+// 29 GetStatus, 30 QueryRepeatFrame, 31 SetMarker, 32 SetOptions,
+// 33 SetRegion. All are WINAPI, so each must remove exactly its argument
+// bytes: a missing export is bound to a fail stub that cannot know its
+// arity, which left Goat Simulator's SetOptions(1) argument on the stack
+// and failed the caller's /GS check.
+// No profiler is attached, so GetStatus is 0 and the event calls do
+// not record. BeginEvent/EndEvent return -1 in that case (the documented
+// failure value of BeginEvent), QueryRepeatFrame returns FALSE, and
+// SetOptions changes nothing observable. Last-error is left untouched.
+// Measured: tools/oracle_probe/d3d9_perf_probe{32,64}.expected.
+static void d3d9_D3DPERF_BeginEvent(Marshaler& m) {
+    (void)m.arg(0);
+    (void)m.arg_ptr(1);
+    m.set_return(static_cast<u64>(static_cast<i64>(-1)));
+}
+
+static void d3d9_D3DPERF_EndEvent(Marshaler& m) {
+    m.set_return(static_cast<u64>(static_cast<i64>(-1)));
+}
+
+static void d3d9_D3DPERF_GetStatus(Marshaler& m) { m.set_return(0); }
+
+static void d3d9_D3DPERF_QueryRepeatFrame(Marshaler& m) { m.set_return(0); }  // FALSE
+
+static void d3d9_D3DPERF_SetMarker(Marshaler& m) {
+    (void)m.arg(0);
+    (void)m.arg_ptr(1);
+}
+
+static void d3d9_D3DPERF_SetOptions(Marshaler& m) { (void)m.arg(0); }  // DWORD dwOptions
+
+static void d3d9_D3DPERF_SetRegion(Marshaler& m) {
+    (void)m.arg(0);
+    (void)m.arg_ptr(1);
+}
+
+namespace {
+// Ordinals from the Windows 11 SysWOW64 and System32 d3d9.dll export
+// tables (tools/oracle_probe/d3d9_exports_probe{32,64}.winoracle-gpu
+// .expected). Not exported here: PSGPError (25, throws a C++ exception
+// carrying D3DERR_INVALIDCALL) and PSGPSampleTexture (26), private hooks
+// of the old processor-specific geometry pipeline with no documented
+// signature, and the unnamed private ordinals 16-19, 22 and 23.
+constexpr ExportRow<D3D9Manager> kD3d9Exports[] = {
+    row<D3D9Manager, impl_Direct3DCreate9On12>("Direct3DCreate9On12", 20, 12),
+    row<D3D9Manager, impl_Direct3DCreate9On12Ex>("Direct3DCreate9On12Ex", 21, 16),
+    row<D3D9Manager, impl_Direct3DShaderValidatorCreate9>("Direct3DShaderValidatorCreate9", 24, 0),
+    row<D3D9Manager, impl_DebugSetLevel>("DebugSetLevel", 34, 0),
+    row<D3D9Manager, impl_DebugSetMute>("DebugSetMute", 35, 0),
+    row<D3D9Manager, impl_Direct3D9EnableMaximizedWindowedModeShim>(
+        "Direct3D9EnableMaximizedWindowedModeShim", 36, 4),
+    row<D3D9Manager, impl_Direct3DCreate9>("Direct3DCreate9", 37, 4),
+    row<D3D9Manager, impl_Direct3DCreate9Ex>("Direct3DCreate9Ex", 38, 8),
+    row<D3D9Manager, d3d9_D3DPERF_BeginEvent>("D3DPERF_BeginEvent", 27, 8),
+    row<D3D9Manager, d3d9_D3DPERF_EndEvent>("D3DPERF_EndEvent", 28, 0),
+    row<D3D9Manager, d3d9_D3DPERF_GetStatus>("D3DPERF_GetStatus", 29, 0),
+    row<D3D9Manager, d3d9_D3DPERF_QueryRepeatFrame>("D3DPERF_QueryRepeatFrame", 30, 0),
+    row<D3D9Manager, d3d9_D3DPERF_SetMarker>("D3DPERF_SetMarker", 31, 8),
+    row<D3D9Manager, d3d9_D3DPERF_SetOptions>("D3DPERF_SetOptions", 32, 4),
+    row<D3D9Manager, d3d9_D3DPERF_SetRegion>("D3DPERF_SetRegion", 33, 8),
+};
+}  // namespace
+
 DllExports create_d3d9_thunks(D3D9Manager& manager) {
     DllExports exports;
-    // Ordinals from the Windows 11 SysWOW64 and System32 d3d9.dll export
-    // tables (tools/oracle_probe/d3d9_exports_probe{32,64}.winoracle-gpu
-    // .expected). Not exported here: PSGPError (25, throws a C++ exception
-    // carrying D3DERR_INVALIDCALL) and PSGPSampleTexture (26), private hooks
-    // of the old processor-specific geometry pipeline with no documented
-    // signature, and the unnamed private ordinals 16-19, 22 and 23.
-    exports.entries.push_back(ExportEntry{
-        "Direct3DCreate9On12", 20,
-        [&manager](Marshaler& m) { impl_Direct3DCreate9On12(m, manager); },
-        12,
-    });
-    exports.entries.push_back(ExportEntry{
-        "Direct3DCreate9On12Ex", 21,
-        [](Marshaler& m) { impl_Direct3DCreate9On12Ex(m); },
-        16,
-    });
-    exports.entries.push_back(ExportEntry{
-        "Direct3DShaderValidatorCreate9", 24,
-        [](Marshaler& m) { impl_Direct3DShaderValidatorCreate9(m); },
-        0,
-    });
-    exports.entries.push_back(ExportEntry{
-        "DebugSetLevel", 34,
-        [](Marshaler& m) { impl_DebugSetLevel(m); },
-        0,
-    });
-    exports.entries.push_back(ExportEntry{
-        "DebugSetMute", 35,
-        [](Marshaler& m) { impl_DebugSetMute(m); },
-        0,
-    });
-    exports.entries.push_back(ExportEntry{
-        "Direct3D9EnableMaximizedWindowedModeShim", 36,
-        [](Marshaler& m) { impl_Direct3D9EnableMaximizedWindowedModeShim(m); },
-        4,
-    });
-    exports.entries.push_back(ExportEntry{
-        "Direct3DCreate9", 37,
-        [&manager](Marshaler& m) { impl_Direct3DCreate9(m, manager); },
-        4,
-    });
-    exports.entries.push_back(ExportEntry{
-        "Direct3DCreate9Ex", 38,
-        [](Marshaler& m) { impl_Direct3DCreate9Ex(m); },
-        8,
-    });
-    // PIX markers (SDK shared\d3d9.h). Ordinals from the SysWOW64 and
-    // System32 d3d9.dll export tables: 27 D3DPERF_BeginEvent, 28 EndEvent,
-    // 29 GetStatus, 30 QueryRepeatFrame, 31 SetMarker, 32 SetOptions,
-    // 33 SetRegion. All are WINAPI, so each must remove exactly its argument
-    // bytes: a missing export is bound to a fail stub that cannot know its
-    // arity, which left Goat Simulator's SetOptions(1) argument on the stack
-    // and failed the caller's /GS check.
-    // No profiler is attached, so GetStatus is 0 and the event calls do
-    // not record. BeginEvent/EndEvent return -1 in that case (the documented
-    // failure value of BeginEvent), QueryRepeatFrame returns FALSE, and
-    // SetOptions changes nothing observable. Last-error is left untouched.
-    // Measured: tools/oracle_probe/d3d9_perf_probe{32,64}.expected.
-    exports.entries.push_back(ExportEntry{
-        "D3DPERF_BeginEvent", 27,
-        [](Marshaler& m) {
-            (void)m.arg(0);
-            (void)m.arg_ptr(1);
-            m.set_return(static_cast<u64>(static_cast<i64>(-1)));
-        },
-        8,
-    });
-    exports.entries.push_back(ExportEntry{
-        "D3DPERF_EndEvent", 28,
-        [](Marshaler& m) {
-            m.set_return(static_cast<u64>(static_cast<i64>(-1)));
-        },
-        0,
-    });
-    exports.entries.push_back(ExportEntry{
-        "D3DPERF_GetStatus", 29,
-        [](Marshaler& m) { m.set_return(0); },
-        0,
-    });
-    exports.entries.push_back(ExportEntry{
-        "D3DPERF_QueryRepeatFrame", 30,
-        [](Marshaler& m) { m.set_return(0); },  // FALSE
-        0,
-    });
-    exports.entries.push_back(ExportEntry{
-        "D3DPERF_SetMarker", 31,
-        [](Marshaler& m) {
-            (void)m.arg(0);
-            (void)m.arg_ptr(1);
-        },
-        8,
-    });
-    exports.entries.push_back(ExportEntry{
-        "D3DPERF_SetOptions", 32,
-        [](Marshaler& m) { (void)m.arg(0); },  // DWORD dwOptions
-        4,
-    });
-    exports.entries.push_back(ExportEntry{
-        "D3DPERF_SetRegion", 33,
-        [](Marshaler& m) {
-            (void)m.arg(0);
-            (void)m.arg_ptr(1);
-        },
-        8,
-    });
+    append_rows(exports, kD3d9Exports, manager);
 
     for (usize index = 0; index < D3D9_INTERFACE_COUNT; ++index) {
         const auto iface = static_cast<D3D9InterfaceId>(index);
@@ -1673,4 +1868,4 @@ DllExports create_d3d9_thunks(D3D9Manager& manager) {
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

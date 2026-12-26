@@ -22,7 +22,7 @@
 #include <optional>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 // resolve_dc_font / dc_font_em_pixels live in text_engine.cpp: the face GDI
 // maps the logical font to and its pixels per em.
@@ -301,4 +301,4 @@ u32 get_glyph_outline(GdiManager& mgr, Marshaler& m) {
 
 }  // namespace gdi_font_data
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::gdi32

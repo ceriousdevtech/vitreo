@@ -392,6 +392,17 @@ bool UnixPipe::wait_writable(int timeout_ms) {
            (descriptor.revents & (POLLOUT | POLLHUP | POLLERR)) != 0;
 }
 
+bool UnixPipe::peer_closed() {
+    if (m_fd < 0 || m_listen) return false;
+    pollfd p{m_fd, POLLIN, 0};
+    for (;;) {
+        const int r = ::poll(&p, 1, 0);
+        if (r < 0 && errno == EINTR) continue;
+        if (r < 0) return true;
+        return (p.revents & (POLLHUP | POLLERR | POLLNVAL)) != 0;
+    }
+}
+
 int UnixPipe::peer_pid() {
     if (m_fd < 0) return -1;
 #ifdef LOCAL_PEERPID

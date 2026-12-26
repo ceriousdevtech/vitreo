@@ -137,7 +137,7 @@ TEST_F(D3D11ManagerTest, MapsAndUploadsDynamicBuffer) {
     EXPECT_EQ(backend.state.last_buffer_update,
               std::vector<u8>(update.begin(), update.end()));
     EXPECT_EQ(backend.state.last_buffer_update_mode,
-              graphics::BufferWrite::Discard);
+              ::vitreo::graphics::BufferWrite::Discard);
 
     // Learn: WRITE_DISCARD makes previous contents undefined. A second
     // discard map must not spend bandwidth restoring or zero-initializing the
@@ -187,7 +187,7 @@ TEST_F(D3D11ManagerTest, MapsAndUploadsDynamicBuffer) {
     EXPECT_EQ(backend.state.last_buffer_update,
               std::vector<u8>(patch.begin(), patch.end()));
     EXPECT_EQ(backend.state.last_buffer_update_mode,
-              graphics::BufferWrite::NoOverwrite);
+              ::vitreo::graphics::BufferWrite::NoOverwrite);
 }
 
 TEST_F(D3D11ManagerTest, DISABLED_NoOverwriteUnchangedBufferThroughput) {
@@ -279,7 +279,7 @@ TEST_F(D3D11ManagerTest, NoOverwriteSkipsEqualSpansAndPreservesExactDirtyRanges)
         EXPECT_EQ(backend.state.last_buffer_update_offset, offset);
         EXPECT_EQ(backend.state.last_buffer_update, std::vector<u8>{0x7b});
         EXPECT_EQ(backend.state.last_buffer_update_mode,
-              graphics::BufferWrite::NoOverwrite);
+              ::vitreo::graphics::BufferWrite::NoOverwrite);
         map();
         ASSERT_EQ(cpu.gpr.rax, d3d11::S_OK);
         unmap();

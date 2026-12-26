@@ -16,10 +16,10 @@
 #include "iphlpapi.hpp"
 #include "host_interfaces.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/memory/heap.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/heap/heap.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 #include <thread>
 #include <condition_variable>
 #include <poll.h>
@@ -57,7 +57,7 @@
 #include <sys/proc_info.h>
 #endif
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline iphlpapi {
 
 namespace {
 
@@ -216,4 +216,4 @@ private:
 
 } // namespace
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::iphlpapi

@@ -1,0 +1,39 @@
+#stdout 342
+C:\vcmdprobe\work\cd_cmd
+C:\vcmdprobe\work\cd_cmd
+[cd test]
+[sub dir]
+[cd test]
+[\cd_cmd]
+el=1
+el=1
+[cd test]
+[C:\]
+[C:\Windows]
+[C:\]
+[\cd_cmd\]
+[cd test]
+[sub dir]
+[cd test]
+[cd_cmd]
+el=0
+el=1
+el=0
+[cd test]
+[cd_cmd]
+[sub dir]
+el=0 [sub dir]
+[sub dir]
+[cd test]
+[cd_cmd]
+C:\vcmdprobe\work\cd_cmd
+[cd_cmd]
+el=1
+
+#stderr 176
+The system cannot find the path specified.
+The system cannot find the path specified.
+The system cannot find the path specified.
+The system cannot find the path specified.
+
+#exit 0

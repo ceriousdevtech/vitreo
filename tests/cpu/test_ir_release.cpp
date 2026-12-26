@@ -9,9 +9,9 @@
 /// Battle.net guest: 136,178 live blocks / 957,731 compiled x86 instructions,
 /// ~400 MB of dirty MALLOC_SMALL per process attributed to Vitreo's own heap.
 ///
-/// The array may only be dropped when generated code did NOT bake
+/// The array may only be dropped when generated code did not bake
 /// `&instructions[i]` into the arena. These tests pin both arms: the release
-/// arm (so the win cannot silently regress) and — much more importantly — the
+/// arm (so the win cannot silently regress) and -- much more importantly -- the
 /// FAIL-CLOSED arm, because freeing an array a delegate stencil still points
 /// into is a use-after-free that surfaces as guest corruption far from here.
 
@@ -32,7 +32,7 @@ namespace {
 
 constexpr GuestAddr kBase = 0x140300000;
 
-/// `xor eax,eax ; ret` — two instructions, no delegate.
+/// `xor eax,eax ; ret` -- two instructions, no delegate.
 const std::vector<u8> kBlockBytes = {0x31, 0xC0, 0xC3};
 
 class IrReleaseTest : public ::testing::Test {
@@ -82,7 +82,7 @@ TEST_F(IrReleaseTest, ReleasesArrayButKeepsScalars) {
 }
 
 // The fail-closed arm. This is the one that matters: a delegate-bearing block
-// must NEVER lose its array, whatever the gate says.
+// must never lose its array, whatever the gate says.
 TEST_F(IrReleaseTest, RetainsWhenGeneratedCodeBakedPointers) {
     auto block = decode_basic_block(m_memory, kBase, true);
     ASSERT_EQ(block.instructions.size(), 2u);
@@ -139,7 +139,7 @@ TEST_F(IrReleaseTest, RematerializeFailsWhenGuestBytesChanged) {
     ASSERT_EQ(block.instruction_count, 2u);
     ASSERT_TRUE(jit::release_block_decoded(block, false));
 
-    // `nop ; nop ; nop` — same span, different shape (three instructions).
+    // `nop ; nop ; nop` -- same span, different shape (three instructions).
     const std::vector<u8> rewritten = {0x90, 0x90, 0x90};
     ASSERT_TRUE(m_memory.write_bytes(kBase, rewritten.data(),
                                      rewritten.size()));
@@ -150,7 +150,7 @@ TEST_F(IrReleaseTest, RematerializeFailsWhenGuestBytesChanged) {
 }
 
 // A block that never decoded anything is not a release candidate and is not a
-// re-decode candidate either — `instruction_count == 0` is the "interpret this
+// re-decode candidate either -- `instruction_count == 0` is the "interpret this
 // one instruction at a time" signal, not a released array.
 TEST_F(IrReleaseTest, EmptyBlockIsNeitherReleasedNorRematerialized) {
     jit::BasicBlock empty;

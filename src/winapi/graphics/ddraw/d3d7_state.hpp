@@ -184,14 +184,14 @@ struct Viewport {
 /// only the enable bit is tracked separately because SetLight and LightEnable
 /// are independent calls in D3D7.
 struct LightSlot {
-    graphics::FFLight light{};
+    ::vitreo::graphics::FFLight light{};
     bool enabled{false};
 };
 
 /// Guest-visible IDirect3DDevice7 state.
 ///
 /// Render and texture-stage states are kept as the raw DWORDs the guest set so
-/// GetRenderState / GetTextureStageState return exactly what was written —
+/// GetRenderState / GetTextureStageState return exactly what was written --
 /// including the DX3-era and sampler states that no longer describe anything
 /// in the shared pipeline description.
 struct DeviceState {
@@ -207,7 +207,7 @@ struct DeviceState {
     /// D3D7 does not bound the light index a guest may set, only how many may
     /// be enabled at once, so the container is sparse and ordered by index.
     std::map<u32, LightSlot> lights;
-    graphics::FFMaterial material{};
+    ::vitreo::graphics::FFMaterial material{};
 
     /// IDirectDrawSurface7 bound per stage (0 = none).
     std::array<GuestAddr, MAX_TEXTURE_STAGES> textures{};
@@ -256,10 +256,10 @@ struct DeviceState {
 /// `state_to_ff` describes what the generated shader *is*; this describes the
 /// values it reads each draw. They are separate because the FFPipelineState
 /// hash decides shader reuse, so per-draw values must not participate in it.
-[[nodiscard]] graphics::FFUniformInputs state_to_ff_uniform_inputs(
+[[nodiscard]] ::vitreo::graphics::FFUniformInputs state_to_ff_uniform_inputs(
     const DeviceState& s);
 
-[[nodiscard]] graphics::FFPipelineState state_to_ff(const DeviceState& s,
+[[nodiscard]] ::vitreo::graphics::FFPipelineState state_to_ff(const DeviceState& s,
                                                     u32 fvf);
 
 } // namespace vitreo::winapi::d3d7

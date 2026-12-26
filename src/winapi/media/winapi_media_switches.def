@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/winapi/media (dsound, winmm, ...). No include
+// guard: this file is included several times with different VITREO_SWITCH
+// definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+VITREO_SWITCH(dsound_diag, "VITREO_DSOUND_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log DirectSound calls to stderr with a [dsound-diag] prefix")
+VITREO_SWITCH(winmm_diag, "VITREO_WINMM_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log winmm wave, MIDI and mixer calls to stderr with timestamps")

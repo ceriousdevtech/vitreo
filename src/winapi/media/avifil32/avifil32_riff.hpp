@@ -26,7 +26,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi::avifil32 {
+namespace vitreo::winapi::inline avifil32 {
 
 /// Random access to a file's bytes.
 class ByteSource {

@@ -185,7 +185,7 @@ TEST_F(D3D11ManagerTest, DispatchBindsAVolumeUnorderedAccessView) {
     d3d11.impl_ContextMethod(marshaler, 69); // CSSetShader
 
     // Learn D3D11_BIND_UNORDERED_ACCESS on a Texture3D: 8x8x4 R8_UNORM (61),
-    // SHADER_RESOURCE | UNORDERED_ACCESS — the volume a compute shader fills.
+    // SHADER_RESOURCE | UNORDERED_ACCESS -- the volume a compute shader fills.
     const std::array<u32, 9> tex{8, 8, 4, 1, 61, 0, 0x8 | 0x80, 0, 0};
     ASSERT_TRUE(memory.write_bytes(
         TEX3D_DESC, reinterpret_cast<const Byte*>(tex.data()),
@@ -261,10 +261,10 @@ TEST_F(D3D11ManagerTest, DispatchBindsAVolumeUnorderedAccessView) {
     EXPECT_EQ(backend.state.dispatches, 2u);
     EXPECT_TRUE(backend.state.last_dispatch_has_uav_3d);
     constexpr usize kWindowWord =
-        graphics::kGuardSizeTableOffset / 4 + graphics::kGuardSizeSrvSlots;
+        ::vitreo::graphics::kGuardSizeTableOffset / 4 + ::vitreo::graphics::kGuardSizeSrvSlots;
     ASSERT_GT(backend.state.last_dispatch_constants.size(), kWindowWord);
     EXPECT_EQ(backend.state.last_dispatch_constants[kWindowWord],
-              (2u << graphics::kVolumeUavWindowSizeShift) | 1u);
+              (2u << ::vitreo::graphics::kVolumeUavWindowSizeShift) | 1u);
 }
 
 TEST_F(D3D11ManagerTest, ComputeShaderCreationAndBindingOwnReferences) {
@@ -481,14 +481,14 @@ TEST_F(D3D11ManagerTest, ComputeShaderCreationAndBindingOwnReferences) {
     // carries the 1/64 tie nudge (1.5 + 1/64 = 0x3FC20000) and member 6
     // flags it for the explicit-LOD rounding to take back out.
     ASSERT_EQ(backend.state.last_dispatch_constants.size(),
-              graphics::kPushBlockBytes / 4u);
+              ::vitreo::graphics::kPushBlockBytes / 4u);
     EXPECT_EQ(backend.state.last_dispatch_constants[0], 0x3FC20000u);
     EXPECT_EQ(backend.state.last_dispatch_constants
-                  [graphics::kPointMipNudgeMaskOffset / 4u],
+                  [::vitreo::graphics::kPointMipNudgeMaskOffset / 4u],
               1u);
     EXPECT_EQ(backend.state.last_dispatch_constants[1], 0u);
     EXPECT_EQ(backend.state.last_dispatch_constants
-                  [graphics::kPointMipMaskOffset / 4u],
+                  [::vitreo::graphics::kPointMipMaskOffset / 4u],
               1u);
 
     // A second Dispatch of the same shader and variant reuses the pipeline:
@@ -588,16 +588,16 @@ TEST_F(D3D11ManagerTest, ComputeShaderCreationAndBindingOwnReferences) {
 }
 
 TEST_F(D3D11ManagerTest, BlendFactorsMapAndOmSetStoresDynamicBlendColor) {
-    EXPECT_EQ(d3d11_backend_blend_factor(16), graphics::BackendBlendFactor::Source1Color);
-    EXPECT_EQ(d3d11_backend_blend_factor(17), graphics::BackendBlendFactor::OneMinusSource1Color);
-    EXPECT_EQ(d3d11_backend_blend_factor(18), graphics::BackendBlendFactor::Source1Alpha);
-    EXPECT_EQ(d3d11_backend_blend_factor(19), graphics::BackendBlendFactor::OneMinusSource1Alpha);
+    EXPECT_EQ(d3d11_backend_blend_factor(16), ::vitreo::graphics::BackendBlendFactor::Source1Color);
+    EXPECT_EQ(d3d11_backend_blend_factor(17), ::vitreo::graphics::BackendBlendFactor::OneMinusSource1Color);
+    EXPECT_EQ(d3d11_backend_blend_factor(18), ::vitreo::graphics::BackendBlendFactor::Source1Alpha);
+    EXPECT_EQ(d3d11_backend_blend_factor(19), ::vitreo::graphics::BackendBlendFactor::OneMinusSource1Alpha);
     EXPECT_EQ(d3d11_backend_blend_factor(11),
-              graphics::BackendBlendFactor::SourceAlphaSaturated);
+              ::vitreo::graphics::BackendBlendFactor::SourceAlphaSaturated);
     EXPECT_EQ(d3d11_backend_blend_factor(14),
-              graphics::BackendBlendFactor::BlendColor);
+              ::vitreo::graphics::BackendBlendFactor::BlendColor);
     EXPECT_EQ(d3d11_backend_blend_factor(15),
-              graphics::BackendBlendFactor::OneMinusBlendColor);
+              ::vitreo::graphics::BackendBlendFactor::OneMinusBlendColor);
 
     create_default_device();
     const GuestAddr context = memory.read_u64(CONTEXT_OUT).value();
@@ -702,8 +702,8 @@ TEST_F(D3D11ManagerTest, BlendFactorsMapAndOmSetStoresDynamicBlendColor) {
 }
 
 // Learn (Typed unordered access view (UAV) loads): R32_FLOAT always supports a
-// typed load, and a further group — R32G32B32A32, R16G16B16A16, R8G8B8A8_UNORM,
-// R16_FLOAT, R8_UNORM and their integer siblings — is all-or-nothing, reported
+// typed load, and a further group -- R32G32B32A32, R16G16B16A16, R8G8B8A8_UNORM,
+// R16_FLOAT, R8_UNORM and their integer siblings -- is all-or-nothing, reported
 // through D3D11_FEATURE_DATA_D3D11_OPTIONS2::TypedUAVLoadAdditionalFormats.
 // Vitreo binds every UAV texture as Metal access::read_write, which is the set
 // MTLReadWriteTextureTier2 enumerates, so it reports that group in both

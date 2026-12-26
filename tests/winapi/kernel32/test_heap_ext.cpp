@@ -4,8 +4,8 @@
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
 #include <winapi/kernel32/memory/heap_ext.hpp>
-#include <winapi/kernel32/memory/memory.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/vm/memory.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <core/memory/guest_memory.hpp>
 
 using namespace vitreo;
@@ -220,17 +220,22 @@ TEST_F(HeapExtTest, GetProcessHeapsReturnsAtLeastOne) {
 
 TEST_F(HeapExtTest, ThunksCreatedWithExpectedNames) {
     DllExports exports = create_heap_ext_thunks(ext, hm);
-    ASSERT_EQ(exports.entries.size(), 11u);
+    // HeapLock, HeapUnlock and HeapWalk joined the table (kernel32 heap
+    // enumeration); the order is the table's.
+    ASSERT_EQ(exports.entries.size(), 14u);
 
-    EXPECT_EQ(exports.entries[0].name, "HeapReAlloc");
-    EXPECT_EQ(exports.entries[1].name, "HeapSize");
-    EXPECT_EQ(exports.entries[2].name, "HeapValidate");
-    EXPECT_EQ(exports.entries[3].name, "HeapCompact");
-    EXPECT_EQ(exports.entries[4].name, "HeapCreate");
-    EXPECT_EQ(exports.entries[5].name, "HeapDestroy");
-    EXPECT_EQ(exports.entries[6].name, "GetProcessHeaps");
-    EXPECT_EQ(exports.entries[7].name, "HeapSetInformation");
-    EXPECT_EQ(exports.entries[8].name, "HeapAlloc");
-    EXPECT_EQ(exports.entries[9].name, "HeapFree");
-    EXPECT_EQ(exports.entries[10].name, "GetProcessHeap");
+    EXPECT_EQ(exports.entries[0].name, "HeapLock");
+    EXPECT_EQ(exports.entries[1].name, "HeapUnlock");
+    EXPECT_EQ(exports.entries[2].name, "HeapWalk");
+    EXPECT_EQ(exports.entries[3].name, "HeapReAlloc");
+    EXPECT_EQ(exports.entries[4].name, "HeapSize");
+    EXPECT_EQ(exports.entries[5].name, "HeapValidate");
+    EXPECT_EQ(exports.entries[6].name, "HeapCompact");
+    EXPECT_EQ(exports.entries[7].name, "HeapCreate");
+    EXPECT_EQ(exports.entries[8].name, "HeapDestroy");
+    EXPECT_EQ(exports.entries[9].name, "GetProcessHeaps");
+    EXPECT_EQ(exports.entries[10].name, "HeapSetInformation");
+    EXPECT_EQ(exports.entries[11].name, "HeapAlloc");
+    EXPECT_EQ(exports.entries[12].name, "HeapFree");
+    EXPECT_EQ(exports.entries[13].name, "GetProcessHeap");
 }

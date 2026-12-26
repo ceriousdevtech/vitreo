@@ -1,0 +1,186 @@
+== SELECT * FROM Win32_ComputerSystemProduct hr=00000000
+RELPATH Win32_ComputerSystemProduct.IdentifyingNumber="",Name="Standard PC (i440FX + PIIX, 1996)",Version="pc-i440fx-7.1"
+PATH \\TINY11\ROOT\CIMV2:Win32_ComputerSystemProduct.IdentifyingNumber="",Name="Standard PC (i440FX + PIIX, 1996)",Version="pc-i440fx-7.1"
+TEXT<<\n
+instance of Win32_ComputerSystemProduct\n
+{\n
+\tCaption = "Computer System Product";\n
+\tDescription = "Computer System Product";\n
+\tIdentifyingNumber = "";\n
+\tName = "Standard PC (i440FX + PIIX, 1996)";\n
+\tUUID = "C92BCE84-8D02-AB24-B8BF-58F786DE83FF";\n
+\tVendor = "QEMU";\n
+\tVersion = "pc-i440fx-7.1";\n
+};\n
+>>
+== SELECT * FROM Win32_LogicalDiskToPartition hr=00000000
+RELPATH Win32_LogicalDiskToPartition.Antecedent="\\\\TINY11\\root\\cimv2:Win32_DiskPartition.DeviceID=\"Disk #0, Partition #1\"",Dependent="\\\\TINY11\\root\\cimv2:Win32_LogicalDisk.DeviceID=\"C:\""
+PATH \\TINY11\ROOT\CIMV2:Win32_LogicalDiskToPartition.Antecedent="\\\\TINY11\\root\\cimv2:Win32_DiskPartition.DeviceID=\"Disk #0, Partition #1\"",Dependent="\\\\TINY11\\root\\cimv2:Win32_LogicalDisk.DeviceID=\"C:\""
+TEXT<<\n
+instance of Win32_LogicalDiskToPartition\n
+{\n
+\tAntecedent = "\\\\TINY11\\root\\cimv2:Win32_DiskPartition.DeviceID=\"Disk #0, Partition #1\"";\n
+\tDependent = "\\\\TINY11\\root\\cimv2:Win32_LogicalDisk.DeviceID=\"C:\"";\n
+\tEndingAddress = "535905173503";\n
+\tStartingAddress = "122683392";\n
+};\n
+>>
+== SELECT * FROM Win32_DiskPartition hr=00000000
+RELPATH Win32_DiskPartition.DeviceID="Disk #0, Partition #0"
+PATH \\TINY11\ROOT\CIMV2:Win32_DiskPartition.DeviceID="Disk #0, Partition #0"
+TEXT<<\n
+instance of Win32_DiskPartition\n
+{\n
+\tBlockSize = "512";\n
+\tBootable = TRUE;\n
+\tBootPartition = TRUE;\n
+\tCaption = "Disk #0, Partition #0";\n
+\tCreationClassName = "Win32_DiskPartition";\n
+\tDescription = "GPT: System";\n
+\tDeviceID = "Disk #0, Partition #0";\n
+\tDiskIndex = 0;\n
+\tIndex = 0;\n
+\tName = "Disk #0, Partition #0";\n
+\tNumberOfBlocks = "204800";\n
+\tPrimaryPartition = TRUE;\n
+\tSize = "104857600";\n
+\tStartingOffset = "1048576";\n
+\tSystemCreationClassName = "Win32_ComputerSystem";\n
+\tSystemName = "TINY11";\n
+\tType = "GPT: System";\n
+};\n
+>>
+== SELECT * FROM Win32_Processor hr=00000000
+RELPATH Win32_Processor.DeviceID="CPU0"
+PATH \\TINY11\ROOT\CIMV2:Win32_Processor.DeviceID="CPU0"
+TEXT<<\n
+instance of Win32_Processor\n
+{\n
+\tAddressWidth = 64;\n
+\tArchitecture = 9;\n
+\tAssetTag = "";\n
+\tAvailability = 3;\n
+\tCaption = "Intel64 Family 6 Model 151 Stepping 2";\n
+\tCharacteristics = 2;\n
+\tCpuStatus = 1;\n
+\tCreationClassName = "Win32_Processor";\n
+\tCurrentClockSpeed = 3187;\n
+\tDataWidth = 64;\n
+\tDescription = "Intel64 Family 6 Model 151 Stepping 2";\n
+\tDeviceID = "CPU0";\n
+\tFamily = 1;\n
+\tL2CacheSize = 3328;\n
+\tL3CacheSize = 30720;\n
+\tL3CacheSpeed = 0;\n
+\tLevel = 6;\n
+\tLoadPercentage = 37;\n
+\tManufacturer = "GenuineIntel";\n
+\tMaxClockSpeed = 3187;\n
+\tName = "12th Gen Intel(R) Core(TM) i9-12900KF";\n
+\tNumberOfCores = 8;\n
+\tNumberOfEnabledCore = 8;\n
+\tNumberOfLogicalProcessors = 16;\n
+\tPartNumber = "";\n
+\tPowerManagementSupported = FALSE;\n
+\tProcessorId = "0F8BFBFF00090672";\n
+\tProcessorType = 3;\n
+\tRole = "CPU";\n
+\tSecondLevelAddressTranslationExtensions = TRUE;\n
+\tSerialNumber = "";\n
+\tSocketDesignation = "CPU 0";\n
+\tStatus = "OK";\n
+\tStatusInfo = 3;\n
+\tSystemCreationClassName = "Win32_ComputerSystem";\n
+\tSystemName = "TINY11";\n
+\tThreadCount = 16;\n
+\tUpgradeMethod = 1;\n
+\tVersion = "";\n
+\tVirtualizationFirmwareEnabled = TRUE;\n
+\tVMMonitorModeExtensions = TRUE;\n
+\tVoltageCaps = 0;\n
+};\n
+>>
+== SELECT * FROM Win32_BIOS hr=00000000
+RELPATH Win32_BIOS.Name="unknown",SoftwareElementID="unknown",SoftwareElementState=3,TargetOperatingSystem=0,Version="BOCHS  - 1"
+PATH \\TINY11\ROOT\CIMV2:Win32_BIOS.Name="unknown",SoftwareElementID="unknown",SoftwareElementState=3,TargetOperatingSystem=0,Version="BOCHS  - 1"
+TEXT<<\n
+instance of Win32_BIOS\n
+{\n
+\tBiosCharacteristics = {3, 42, 43, 44};\n
+\tBIOSVersion = {"BOCHS  - 1", "unknown", "EDK II - 10000"};\n
+\tCaption = "unknown";\n
+\tDescription = "unknown";\n
+\tEmbeddedControllerMajorVersion = 255;\n
+\tEmbeddedControllerMinorVersion = 255;\n
+\tManufacturer = "EDK II";\n
+\tName = "unknown";\n
+\tPrimaryBIOS = TRUE;\n
+\tReleaseDate = "20220202000000.000000+000";\n
+\tSMBIOSBIOSVersion = "unknown";\n
+\tSMBIOSMajorVersion = 2;\n
+\tSMBIOSMinorVersion = 8;\n
+\tSMBIOSPresent = TRUE;\n
+\tSoftwareElementID = "unknown";\n
+\tSoftwareElementState = 3;\n
+\tStatus = "OK";\n
+\tSystemBiosMajorVersion = 0;\n
+\tSystemBiosMinorVersion = 0;\n
+\tTargetOperatingSystem = 0;\n
+\tVersion = "BOCHS  - 1";\n
+};\n
+>>
+== SELECT Name,Version,IdentifyingNumber FROM Win32_ComputerSystemProduct hr=00000000
+RELPATH Win32_ComputerSystemProduct.IdentifyingNumber="",Name="Standard PC (i440FX + PIIX, 1996)",Version="pc-i440fx-7.1"
+PATH (null)
+TEXT<<\n
+instance of Win32_ComputerSystemProduct\n
+{\n
+\tIdentifyingNumber = "";\n
+\tName = "Standard PC (i440FX + PIIX, 1996)";\n
+\tVersion = "pc-i440fx-7.1";\n
+};\n
+>>
+== SELECT * FROM meta_class WHERE __CLASS = 'Win32_ComputerSystemProduct' hr=00000000
+RELPATH Win32_ComputerSystemProduct
+PATH \\TINY11\ROOT\CIMV2:Win32_ComputerSystemProduct
+TEXT<<[dynamic: ToInstance, provider("CIMWin32"): ToInstance, Locale(1033): ToInstance, UUID("{FAF76B96-798C-11D2-AAD1-006008C78BC7}"): ToInstance]\n
+class Win32_ComputerSystemProduct : CIM_Product\n
+{\n
+\t[read: ToSubClass, MappingStrings{"SMBIOS|Type 1|UUID"}: ToSubClass] String UUID;\n
+};\n
+>>
+== SELECT * FROM Win32_MountPoint hr=00000000
+RELPATH Win32_MountPoint.Directory="Win32_Directory.Name=\"C:\\\\\"",Volume="Win32_Volume.DeviceID=\"\\\\\\\\?\\\\Volume{652729c8-590b-4585-bc47-2c4d80581cd5}\\\\\""
+PATH \\TINY11\ROOT\CIMV2:Win32_MountPoint.Directory="Win32_Directory.Name=\"C:\\\\\"",Volume="Win32_Volume.DeviceID=\"\\\\\\\\?\\\\Volume{652729c8-590b-4585-bc47-2c4d80581cd5}\\\\\""
+TEXT<<\n
+instance of Win32_MountPoint\n
+{\n
+\tDirectory = "Win32_Directory.Name=\"C:\\\\\"";\n
+\tVolume = "Win32_Volume.DeviceID=\"\\\\\\\\?\\\\Volume{652729c8-590b-4585-bc47-2c4d80581cd5}\\\\\"";\n
+};\n
+>>
+== SELECT * FROM Win32_PnPEntity WHERE DeviceID LIKE '%\\%' hr=00000000
+RELPATH Win32_PnPEntity.DeviceID="ACPI\\PNP0F13\\4&2C352A27&0"
+PATH \\TINY11\ROOT\CIMV2:Win32_PnPEntity.DeviceID="ACPI\\PNP0F13\\4&2C352A27&0"
+TEXT<<\n
+instance of Win32_PnPEntity\n
+{\n
+\tCaption = "PS/2 Compatible Mouse";\n
+\tClassGuid = "{4d36e96f-e325-11ce-bfc1-08002be10318}";\n
+\tConfigManagerErrorCode = 0;\n
+\tConfigManagerUserConfig = FALSE;\n
+\tCreationClassName = "Win32_PnPEntity";\n
+\tDescription = "PS/2 Compatible Mouse";\n
+\tDeviceID = "ACPI\\PNP0F13\\4&2C352A27&0";\n
+\tHardwareID = {"ACPI\\VEN_PNP&DEV_0F13", "ACPI\\PNP0F13", "*PNP0F13"};\n
+\tManufacturer = "Microsoft";\n
+\tName = "PS/2 Compatible Mouse";\n
+\tPNPClass = "Mouse";\n
+\tPNPDeviceID = "ACPI\\PNP0F13\\4&2C352A27&0";\n
+\tPresent = TRUE;\n
+\tService = "i8042prt";\n
+\tStatus = "OK";\n
+\tSystemCreationClassName = "Win32_ComputerSystem";\n
+\tSystemName = "TINY11";\n
+};\n
+>>

@@ -11,7 +11,7 @@
 /// test here builds a block that *must not* verify.
 ///
 /// No `JitCompiler` is constructed anywhere in this file, and none can be:
-/// the IR deliberately has no dependency on it (plan §1, Seam A).
+/// the IR deliberately has no dependency on it.
 
 #include <gtest/gtest.h>
 
@@ -81,7 +81,7 @@ bool ok(const IrBlock& block) {
 
 // `add eax, ecx` as the IR sees it: two reads, one add, one flag definition,
 // one write back to the pin. Guest registers never become plain SSA values --
-// plan §3.2 Option A keeps the existing pin ABI as their only home, because a
+// This keeps the existing pin ABI as their only home, because a
 // guest register living somewhere the fault handler cannot see is silently
 // lost inside an SEH handler.
 TEST(JitIr, BuildsRegisterAluBlock) {
@@ -129,6 +129,35 @@ TEST(JitIr, LeaWithoutIndexVerifies) {
 // =============================================================================
 // SSA violations
 // =============================================================================
+
+// MemAccess::stack (VITREO_JIT_TSO_SCALAR_STACK): RSP itself and an
+// index-free Lea of it are stack slots; any other base, an indexed Lea, or a
+// 32-bit RSP read are not.
+TEST(JitIr, StackAddressTagsRspBasedLoadsAndStores) {
+    IrBlock block = make_block();
+    block.is_64bit = true;
+    IrBuilder b(block);
+    b.set_rip(kRip0);
+    const GuestReg rsp{4, Type::I64};
+    const GuestReg rbx{3, Type::I64};
+    const ValueId rsp0 = b.gpr_read(rsp);
+    const ValueId slot = b.lea(Type::I64, rsp0, kInvalidValue, 1, 0x28);
+    const ValueId rbx0 = b.gpr_read(rbx);
+    const ValueId indexed = b.lea(Type::I64, rsp0, rbx0, 8, 0);
+    const ValueId esp = b.gpr_read(GuestReg{4, Type::I32});
+    (void)b.load(Type::I64, rsp0, FaultState::RipOnly);
+    EXPECT_TRUE(block.insts.back().mem.stack) << "[rsp]";
+    (void)b.load(Type::I64, slot, FaultState::RipOnly);
+    EXPECT_TRUE(block.insts.back().mem.stack) << "[rsp+0x28]";
+    b.store(Type::I64, slot, rbx0, FaultState::RipOnly);
+    EXPECT_TRUE(block.insts.back().mem.stack) << "store [rsp+0x28]";
+    (void)b.load(Type::I64, rbx0, FaultState::RipOnly);
+    EXPECT_FALSE(block.insts.back().mem.stack) << "[rbx]";
+    (void)b.load(Type::I64, indexed, FaultState::RipOnly);
+    EXPECT_FALSE(block.insts.back().mem.stack) << "[rsp+rbx*8]";
+    (void)b.load(Type::I32, esp, FaultState::RipOnly);
+    EXPECT_FALSE(block.insts.back().mem.stack) << "32-bit esp is not tagged";
+}
 
 TEST(JitIr, RejectsUseBeforeDef) {
     IrBlock block = make_block();
@@ -293,7 +322,7 @@ TEST(JitIr, RejectsRuntimeShiftCountThatIsNotI8) {
     const ValueId eax = b.gpr_read(kEax);
     const ValueId ecx = b.gpr_read(kEcx);
     b.shift_reg(Op::Shl, Type::I32, eax, ecx);
-    // Typed honestly, so the shift's own rule is what rejects it rather than
+    // Typed as it is, so the shift's own rule is what rejects it rather than
     // the generic use-type check. A 32-bit shift count is a category error:
     // x86 masks the count to 5 bits and the masking must be an explicit op.
     block.insts[2].operands[1] = Operand::value(ecx, Type::I32);
@@ -430,7 +459,7 @@ TEST(JitIr, RejectsKeepOverlayOnALiveDefinition) {
 }
 
 // =============================================================================
-// The may_fault / flag-liveness invariant (plan §3.3)
+// The may_fault / flag-liveness invariant
 //
 // This is the one the hand-written scan gets wrong today:
 // `compute_omit_lazy_flags` (flag_liveness.cpp:604-609) crosses instructions
@@ -439,7 +468,7 @@ TEST(JitIr, RejectsKeepOverlayOnALiveDefinition) {
 // general path.
 // =============================================================================
 
-/// `cmp eax, imm ; <faulting op> ; add eax, 1` -- the exact shape from plan §3.
+/// `cmp eax, imm ; <faulting op> ; add eax, 1` -- the exact shape.
 /// `repr` and the faulting op's `fault_state` are the two knobs the tests turn.
 IrBlock cmp_fault_add(FlagDef cmp_flags, FaultState fault_state) {
     IrBlock block = make_block();
@@ -585,8 +614,8 @@ TEST(JitIr, PrintsLeaOperandsReadably) {
 }
 
 TEST(JitIr, VerifierReasonNamesTheOffendingOp) {
-    // The decline reason is what VITREO_JIT_IR_STATS reports (plan §4); a
-    // reason that does not identify the op is not actionable.
+    // The decline reason is what VITREO_JIT_IR_STATS reports; a reason that
+    // does not identify the op is not actionable.
     IrBlock block = cmp_fault_add(dead_def(), FaultState::RipAndFlags);
     std::string why;
     ASSERT_FALSE(verify(block, &why));
@@ -618,7 +647,7 @@ TEST(JitIr, LoadAndStoreVerify) {
 
 // THE address-width rule. Vitreo has a recorded FAMILY of bugs (four
 // instances) where a 64-bit effective address was marshalled through a 32-bit
-// move and silently truncated — invisible below 4 GB, which is where oracle
+// move and silently truncated -- invisible below 4 GB, which is where oracle
 // tests run, so every one of them survived the suite and surfaced as a wild
 // pointer in a real guest. In this IR the mistake is not representable: the
 // address operand carries its type and the verifier demands the block's
@@ -664,7 +693,7 @@ TEST(JitIr, RejectsStoreValueDisagreeingWithAccessWidth) {
 }
 
 // A guest access with no fault path does not exist. The builder cannot make
-// one, so the test has to reach in and clear the flag — which is the point:
+// one, so the test has to reach in and clear the flag -- which is the point:
 // the verifier is what catches a hand-built or pass-mangled node.
 TEST(JitIr, RejectsAMemoryOpThatClaimsItCannotFault) {
     IrBlock block = make_block();
@@ -759,7 +788,7 @@ TEST(JitIr, JccAndJmpVerify) {
 }
 
 // The rule that keeps the flag-demand pass sound: a terminator ends its block.
-// Anything after it is unreachable, and — more importantly — a flag definition
+// Anything after it is unreachable, and -- more importantly -- a flag definition
 // after a branch would mean a definition could be killed ACROSS one, which the
 // pass's linear killer scan cannot reason about.
 TEST(JitIr, RejectsOpsAfterATerminator) {

@@ -11,7 +11,7 @@
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
 #include <winapi/kernel32/text/format_message.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>

@@ -5,10 +5,9 @@
 #include "graphics/contracts/backend_device.hpp"
 #include "winapi/common/display_device_identity.hpp"
 
-#include <cstdio>
 #include <cstring>
 
-namespace vitreo::winapi::setupapi_internal {
+namespace vitreo::winapi::inline setupapi::setupapi_internal {
 
 // ---- the device tree ----------------------------------------------------------
 
@@ -28,20 +27,6 @@ constexpr char COMPUTER_CONTAINER_ID[] = "{00000000-0000-0000-FFFF-FFFFFFFFFFFF}
 
 } // namespace
 
-[[nodiscard]] std::string display_hardware_id() {
-    const auto& identity = display_device_identity::adapter_identity();
-    if (!identity.has_pci_identity()) {
-        return display_device_identity::HARDWARE_ID_A;
-    }
-    std::array<char, 96> id{};
-    std::snprintf(
-        id.data(), id.size(),
-        "PCI\\VEN_%04X&DEV_%04X&SUBSYS_%08X&REV_%02X",
-        identity.vendor_id.value_or(0), identity.device_id.value_or(0),
-        identity.subsystem_id.value_or(0), identity.revision.value_or(0));
-    return id.data();
-}
-
 /// The devnodes that exist right now. The display adapter is present only
 /// while the host exposes a Metal device (an empty name means none).
 [[nodiscard]] std::vector<NodeRecord> device_nodes(const std::string& display_name,const std::shared_ptr<GamepadHidCatalog>& gamepads) {
@@ -60,7 +45,7 @@ constexpr char COMPUTER_CONTAINER_ID[] = "{00000000-0000-0000-FFFF-FFFFFFFFFFFF}
         display.class_name = "Display";
         display.device_desc = display_name;
         display.friendly_name = display_name;
-        display.hardware_ids = {display_hardware_id()};
+        display.hardware_ids = {display_device_identity::resolved_hardware_id()};
         display.mfg = "Apple Inc.";
         display.enumerator = "ROOT";
         display.driver = guid_string(GUID_DEVCLASS_DISPLAY) + "\\0000";
@@ -88,7 +73,7 @@ constexpr char COMPUTER_CONTAINER_ID[] = "{00000000-0000-0000-FFFF-FFFFFFFFFFFF}
             hid_sdk::kGUID_DEVINTERFACE_HID_Data4_4,hid_sdk::kGUID_DEVINTERFACE_HID_Data4_5,
             hid_sdk::kGUID_DEVINTERFACE_HID_Data4_6,hid_sdk::kGUID_DEVINTERFACE_HID_Data4_7};
         for(usize i=0;i<8;++i) iface[8+i]=static_cast<u8>(tail[i]);
-        pad.interfaces={iface};pad.device_desc="Vitreo Virtual Gamepad";pad.friendly_name=pad.device_desc;
+        pad.interfaces={iface};pad.device_desc=std::string(kXusbGamepadProductName);pad.friendly_name=pad.device_desc;
         pad.hardware_ids={device.instance_id().substr(0,device.instance_id().find_last_of('\\'))};pad.mfg="Vitreo";pad.enumerator="HID";
         if(pad.class_guid) pad.driver=guid_string(*pad.class_guid)+"\\000"+std::to_string(device.slot);
         pad.container_id=COMPUTER_CONTAINER_ID;
@@ -103,7 +88,7 @@ constexpr char COMPUTER_CONTAINER_ID[] = "{00000000-0000-0000-FFFF-FFFFFFFFFFFF}
 [[nodiscard]] const NodeRecord* find_node(const std::vector<NodeRecord>& nodes,
                                           std::string_view id) {
     for (const auto& node : nodes) {
-        if (iequal(node.instance_id, id)) return &node;
+        if (ascii_iequals(node.instance_id, id)) return &node;
     }
     return nullptr;
 }
@@ -120,7 +105,7 @@ constexpr char COMPUTER_CONTAINER_ID[] = "{00000000-0000-0000-FFFF-FFFFFFFFFFFF}
     for (const char c : instance_id) path.push_back(c == '\\' ? '#' : c);
     path += '#';
     path += guid_string(interface_guid);
-    return lower_case ? ascii_lower(path) : path;
+    return lower_case ? ascii_to_lower(path) : path;
 }
 
 // ---- device properties --------------------------------------------------------
@@ -159,7 +144,7 @@ constexpr char COMPUTER_CONTAINER_ID[] = "{00000000-0000-0000-FFFF-FFFFFFFFFFFF}
         case Prop::Parent: return string_prop(node.parent);
         case Prop::Children: {
             for (const auto& other : nodes) {
-                if (iequal(other.parent, node.instance_id)) v.list.push_back(other.instance_id);
+                if (ascii_iequals(other.parent, node.instance_id)) v.list.push_back(other.instance_id);
             }
             if (v.list.empty()) return std::nullopt;
             v.kind = PropValue::Kind::List;
@@ -373,11 +358,35 @@ std::function<std::string()> default_display_name_provider(
     std::function<std::string()> provider) {
     if (provider) return provider;
     return [] {
-        const auto* backend = graphics::active_backend_device();
+        const auto* backend = ::vitreo::graphics::active_backend_device();
         return (backend != nullptr && backend->available())
             ? backend->backend_device_name()
             : std::string{};
     };
 }
 
-} // namespace vitreo::winapi::setupapi_internal
+} // namespace vitreo::winapi::setupapi::setupapi_internal
+
+namespace vitreo::winapi::inline setupapi {
+
+std::vector<PresentDevice> present_devices(std::function<std::string()> display_name_provider,
+                                           const std::shared_ptr<GamepadHidCatalog>& gamepads) {
+    using namespace setupapi_internal;
+    const auto name = default_display_name_provider(std::move(display_name_provider))();
+    std::vector<PresentDevice> out;
+    for (const auto& node : device_nodes(name, gamepads)) {
+        PresentDevice d;
+        d.instance_id = node.instance_id;
+        if (node.class_guid) d.class_guid = guid_string(*node.class_guid);
+        d.class_name = node.class_name;
+        d.description = node.device_desc;
+        d.friendly_name = node.friendly_name;
+        d.manufacturer = node.mfg;
+        d.hardware_ids = node.hardware_ids;
+        d.problem = node.problem;
+        out.push_back(std::move(d));
+    }
+    return out;
+}
+
+} // namespace vitreo::winapi::setupapi

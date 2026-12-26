@@ -1,24 +1,21 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file getoutlinetextmetrics.cpp
-/// @brief GetOutlineTextMetricsA/W — TrueType outline metrics.
+/// @brief GetOutlineTextMetricsA/W -- TrueType outline metrics.
 
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/graphics/dwrite/font_backend.hpp"
 #include "core/memory/guest_memory.hpp"
 
+#include <vitreo/common.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 namespace {
-
-u32 align_up(u32 value, u32 alignment) {
-    return (value + alignment - 1u) & ~(alignment - 1u);
-}
 
 void write_u32(std::vector<u8>& buf, u32 offset, u32 value) {
     if (offset + 4 > buf.size()) buf.resize(offset + 4);
@@ -44,7 +41,7 @@ std::string ansi_from_utf16(const std::u16string& text) {
 }
 
 u32 append_wide(std::vector<u8>& buf, const std::u16string& text) {
-    const u32 offset = align_up(static_cast<u32>(buf.size()), 2);
+    const u32 offset = align_up<u32>(static_cast<u32>(buf.size()), 2);
     buf.resize(offset);
     for (char16_t ch : text) {
         buf.push_back(static_cast<u8>(ch & 0xFF));
@@ -79,8 +76,8 @@ u32 GdiManager::get_outline_text_metrics(
     const u32 tm_bytes = wide ? 60u : 56u;
     const u32 ptr_size = is_64bit ? 8u : 4u;
     const u32 panose_end = 4u + tm_bytes + 1u + 10u;
-    const u32 metrics_off = align_up(panose_end, 4);
-    const u32 names_off = align_up(metrics_off + 124u, ptr_size);
+    const u32 metrics_off = align_up<u32>(panose_end, 4);
+    const u32 names_off = align_up<u32>(metrics_off + 124u, ptr_size);
     const u32 struct_size = names_off + 4u * ptr_size;
 
     auto table = [&](u32 id) {
@@ -213,4 +210,4 @@ u32 GdiManager::get_outline_text_metrics(
     return copy;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::gdi32

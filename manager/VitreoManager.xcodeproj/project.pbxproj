@@ -13,16 +13,21 @@
 		14897DBF504048AF01334F61 /* ExternalLaunchRuleStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1283F793DEECB3D784962BF6 /* ExternalLaunchRuleStore.swift */; };
 		2A76F1BCDE74198B31A2E16F /* ActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F1A7271B4FBD32EC1C1122E /* ActivityView.swift */; };
 		2E12DFB95ACB4A55511D2432 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 073056A6280F56B6587D53F2 /* SettingsView.swift */; };
+		32F68FCEA29B34D732578716 /* WindowsExitCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF2D40844E8B554A86229C4A /* WindowsExitCode.swift */; };
+		45483431209A791A12BFB1BD /* DotNetRuntimeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A730A78353D7D845CE95A766 /* DotNetRuntimeTests.swift */; };
 		4A69E78E1D2143495FD9A679 /* CapsuleScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5D59CA42DB90B22EFB0F75B /* CapsuleScanner.swift */; };
 		5E90FC84598D30D177273C96 /* VitreoService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9795277F9D191A63DF5F113 /* VitreoService.swift */; };
 		61F72BCA7D3D03D1EFA638A0 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D1559CE1F1967BC4AD60148 /* SidebarView.swift */; };
+		80B673EDFCE075A6BB7299FC /* RuntimeOfferWindowPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A133A9DCE0174A8A07641B4 /* RuntimeOfferWindowPresenter.swift */; };
 		86CCB5D719B752655AC30A88 /* CommandLineLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 565E99A6AA16DA3463345CE5 /* CommandLineLinkTests.swift */; };
 		9456BC15A5C0A09028D0F76C /* LegalTerms.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F85D1178A63F5FA969FB3FA /* LegalTerms.swift */; };
 		A2F22A2DEA4F9C4FDDBD4DFE /* PEInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 325BB3FDC0D29B2A23D4400A /* PEInspector.swift */; };
 		A7FC421D98E6EE8FA531056C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 95EDACF657C2F9180DC753FF /* Assets.xcassets */; };
 		AA56672E2190C77308D86F66 /* AppRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9BE80315A91D312F77F1CF9 /* AppRowView.swift */; };
 		AB9C03605FC2F50755FF51C1 /* AppListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3604E99C48350EB6F7675D69 /* AppListView.swift */; };
+		BB17C49D01541C174ED6A86F /* RuntimeOfferSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE94E3B9376CDD68289F1C7D /* RuntimeOfferSheet.swift */; };
 		C0495E94DB72920639151972 /* ExternalLaunchCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 743EF57AD0C171CA13D2C7BA /* ExternalLaunchCoordinator.swift */; };
+		C16AE664B8794A1EB5C64CB9 /* ExistingAppAndExitCodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3ADAA91F0F7A898B8BBE217 /* ExistingAppAndExitCodeTests.swift */; };
 		C84BA66C30822CD7EA65A804 /* ExternalLaunchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28B9126588EF26A151CB0229 /* ExternalLaunchSheet.swift */; };
 		CE57B772C6CE682CB65837E4 /* CapsuleScannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D940CEEDACE16EDA8C52494F /* CapsuleScannerTests.swift */; };
 		CF93FBF7B554E583F4D6A5DB /* CommandLineLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFE6F8C58FFE57C0853762E7 /* CommandLineLink.swift */; };
@@ -30,7 +35,9 @@
 		E057ED94C894C81BC65E964F /* PEIconExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 216975E8ABCC0FCD0E42CB2E /* PEIconExtractor.swift */; };
 		E5B27F447779FAFBB4BAD466 /* VitreoManagerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2F2355CFD762113BAA34C6F /* VitreoManagerApp.swift */; };
 		EA987D1A84CDEF918E9BB67A /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11B07C197B2D0CFE2A88EC76 /* ContentView.swift */; };
+		EC2FA6F4398DB48896C5FE44 /* DotNetRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 458C56A7AC1E9DD892741676 /* DotNetRuntime.swift */; };
 		F1A95C30BD1F3E0E9FAD90B6 /* VitreoCLIClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF19E2CB6214332E9C2C5F61 /* VitreoCLIClient.swift */; };
+		F3A08A1C943C00CB3637D48C /* MonoInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D4AA7CA83C81FD0AFCBE3E7 /* MonoInstaller.swift */; };
 		FA49758DDA9E7E1EBC892CDC /* CapsuleClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 655D958CF4CA4B90CC77E9A6 /* CapsuleClassifier.swift */; };
 		FB33EB16726C524A925A9A54 /* MacOpenEventBroker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AA026EBE1C277219E9D696C /* MacOpenEventBroker.swift */; };
 		FDCB9E5F741F4C392467AFCD /* CapsuleListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A18769ED7820D20BEAA9D6AD /* CapsuleListView.swift */; };
@@ -50,11 +57,14 @@
 		073056A6280F56B6587D53F2 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		11B07C197B2D0CFE2A88EC76 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		1283F793DEECB3D784962BF6 /* ExternalLaunchRuleStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalLaunchRuleStore.swift; sourceTree = "<group>"; };
+		1A133A9DCE0174A8A07641B4 /* RuntimeOfferWindowPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeOfferWindowPresenter.swift; sourceTree = "<group>"; };
 		216975E8ABCC0FCD0E42CB2E /* PEIconExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PEIconExtractor.swift; sourceTree = "<group>"; };
 		28B9126588EF26A151CB0229 /* ExternalLaunchSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalLaunchSheet.swift; sourceTree = "<group>"; };
 		325BB3FDC0D29B2A23D4400A /* PEInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PEInspector.swift; sourceTree = "<group>"; };
 		3604E99C48350EB6F7675D69 /* AppListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppListView.swift; sourceTree = "<group>"; };
+		3D4AA7CA83C81FD0AFCBE3E7 /* MonoInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonoInstaller.swift; sourceTree = "<group>"; };
 		3E08DA9E647ED52BB56CF7D7 /* CapsuleProbeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapsuleProbeTests.swift; sourceTree = "<group>"; };
+		458C56A7AC1E9DD892741676 /* DotNetRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DotNetRuntime.swift; sourceTree = "<group>"; };
 		4F1A7271B4FBD32EC1C1122E /* ActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityView.swift; sourceTree = "<group>"; };
 		565E99A6AA16DA3463345CE5 /* CommandLineLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandLineLinkTests.swift; sourceTree = "<group>"; };
 		5A79EF835160D8BFBD9E24BD /* AppInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppInfo.swift; sourceTree = "<group>"; };
@@ -67,12 +77,16 @@
 		9D1559CE1F1967BC4AD60148 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
 		9F85D1178A63F5FA969FB3FA /* LegalTerms.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegalTerms.swift; sourceTree = "<group>"; };
 		A18769ED7820D20BEAA9D6AD /* CapsuleListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapsuleListView.swift; sourceTree = "<group>"; };
+		A730A78353D7D845CE95A766 /* DotNetRuntimeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DotNetRuntimeTests.swift; sourceTree = "<group>"; };
 		A9FCF0D5BE17F3DF674D85F8 /* VitreoManagerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VitreoManagerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		AF19E2CB6214332E9C2C5F61 /* VitreoCLIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VitreoCLIClient.swift; sourceTree = "<group>"; };
+		AF2D40844E8B554A86229C4A /* WindowsExitCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowsExitCode.swift; sourceTree = "<group>"; };
 		B2F2355CFD762113BAA34C6F /* VitreoManagerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VitreoManagerApp.swift; sourceTree = "<group>"; };
+		D3ADAA91F0F7A898B8BBE217 /* ExistingAppAndExitCodeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExistingAppAndExitCodeTests.swift; sourceTree = "<group>"; };
 		D940CEEDACE16EDA8C52494F /* CapsuleScannerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapsuleScannerTests.swift; sourceTree = "<group>"; };
 		D9BE80315A91D312F77F1CF9 /* AppRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRowView.swift; sourceTree = "<group>"; };
 		DCA904E67C3463FD8AF94026 /* VitreoManager.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = VitreoManager.entitlements; sourceTree = "<group>"; };
+		DE94E3B9376CDD68289F1C7D /* RuntimeOfferSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeOfferSheet.swift; sourceTree = "<group>"; };
 		E5D59CA42DB90B22EFB0F75B /* CapsuleScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapsuleScanner.swift; sourceTree = "<group>"; };
 		F9795277F9D191A63DF5F113 /* VitreoService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VitreoService.swift; sourceTree = "<group>"; };
 		FCC7BA2412C05852C946BB82 /* ExternalLaunchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalLaunchTests.swift; sourceTree = "<group>"; };
@@ -128,13 +142,16 @@
 				655D958CF4CA4B90CC77E9A6 /* CapsuleClassifier.swift */,
 				E5D59CA42DB90B22EFB0F75B /* CapsuleScanner.swift */,
 				FFE6F8C58FFE57C0853762E7 /* CommandLineLink.swift */,
+				458C56A7AC1E9DD892741676 /* DotNetRuntime.swift */,
 				743EF57AD0C171CA13D2C7BA /* ExternalLaunchCoordinator.swift */,
 				1283F793DEECB3D784962BF6 /* ExternalLaunchRuleStore.swift */,
 				7AA026EBE1C277219E9D696C /* MacOpenEventBroker.swift */,
+				3D4AA7CA83C81FD0AFCBE3E7 /* MonoInstaller.swift */,
 				216975E8ABCC0FCD0E42CB2E /* PEIconExtractor.swift */,
 				325BB3FDC0D29B2A23D4400A /* PEInspector.swift */,
 				AF19E2CB6214332E9C2C5F61 /* VitreoCLIClient.swift */,
 				F9795277F9D191A63DF5F113 /* VitreoService.swift */,
+				AF2D40844E8B554A86229C4A /* WindowsExitCode.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -149,6 +166,8 @@
 				A18769ED7820D20BEAA9D6AD /* CapsuleListView.swift */,
 				28B9126588EF26A151CB0229 /* ExternalLaunchSheet.swift */,
 				9F85D1178A63F5FA969FB3FA /* LegalTerms.swift */,
+				DE94E3B9376CDD68289F1C7D /* RuntimeOfferSheet.swift */,
+				1A133A9DCE0174A8A07641B4 /* RuntimeOfferWindowPresenter.swift */,
 				073056A6280F56B6587D53F2 /* SettingsView.swift */,
 				9D1559CE1F1967BC4AD60148 /* SidebarView.swift */,
 			);
@@ -161,6 +180,8 @@
 				3E08DA9E647ED52BB56CF7D7 /* CapsuleProbeTests.swift */,
 				D940CEEDACE16EDA8C52494F /* CapsuleScannerTests.swift */,
 				565E99A6AA16DA3463345CE5 /* CommandLineLinkTests.swift */,
+				A730A78353D7D845CE95A766 /* DotNetRuntimeTests.swift */,
+				D3ADAA91F0F7A898B8BBE217 /* ExistingAppAndExitCodeTests.swift */,
 				FCC7BA2412C05852C946BB82 /* ExternalLaunchTests.swift */,
 			);
 			path = VitreoManagerTests;
@@ -267,7 +288,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "ENGINE=\"${SRCROOT}/../build/src/vitreo\"\nHELPERS=\"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers\"\nRESOURCES=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\nSWIFTC=\"${SWIFT_EXEC:-$(xcrun --find swiftc)}\"\nmkdir -p \"${HELPERS}\"\nif [ -x \"${ENGINE}\" ]; then\n  cp \"${ENGINE}\" \"${HELPERS}/vitreo\"\n  chmod 755 \"${HELPERS}/vitreo\"\nelse\n  echo \"warning: Vitreo engine not found at ${ENGINE}; select one in Manager Settings\"\nfi\nrm -f \"${RESOURCES}/vitreo\"\n\"${SWIFTC}\" \\\n  -O \\\n  -target \"arm64-apple-macos${MACOSX_DEPLOYMENT_TARGET}\" \\\n  -sdk \"${SDKROOT}\" \\\n  -o \"${RESOURCES}/VitreoLauncher\" \\\n  \"${SRCROOT}/LauncherHelper/main.swift\"\nchmod 755 \"${RESOURCES}/VitreoLauncher\"\n";
+			shellScript = "ENGINE=\"${SRCROOT}/../build/src/vitreo\"\nHELPERS=\"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers\"\nRESOURCES=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\nSWIFTC=\"${SWIFT_EXEC:-$(xcrun --find swiftc)}\"\nmkdir -p \"${HELPERS}\"\nif [ -x \"${ENGINE}\" ]; then\n  cp \"${ENGINE}\" \"${HELPERS}/vitreo\"\n  chmod 755 \"${HELPERS}/vitreo\"\nelse\n  echo \"warning: Vitreo engine not found at ${ENGINE}; select one in Manager Settings\"\nfi\nrm -f \"${RESOURCES}/vitreo\"\n\"${SWIFTC}\" \\\n  -O \\\n  -target \"arm64-apple-macos${MACOSX_DEPLOYMENT_TARGET}\" \\\n  -sdk \"${SDKROOT}\" \\\n  -o \"${RESOURCES}/VitreoLauncher\" \\\n  \"${SRCROOT}/LauncherHelper/main.swift\"\nchmod 755 \"${RESOURCES}/VitreoLauncher\"\n# Compiled in a capsule when Mono is installed there\n# (Services/MonoInstaller.swift).\nrm -rf \"${RESOURCES}/mono-webkit\"\nmkdir -p \"${RESOURCES}/mono-webkit\"\ncp \"${SRCROOT}\"/../src/dotnet/mono-webkit/*.cs \"${RESOURCES}/mono-webkit/\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -286,18 +307,23 @@
 				4A69E78E1D2143495FD9A679 /* CapsuleScanner.swift in Sources */,
 				CF93FBF7B554E583F4D6A5DB /* CommandLineLink.swift in Sources */,
 				EA987D1A84CDEF918E9BB67A /* ContentView.swift in Sources */,
+				EC2FA6F4398DB48896C5FE44 /* DotNetRuntime.swift in Sources */,
 				C0495E94DB72920639151972 /* ExternalLaunchCoordinator.swift in Sources */,
 				14897DBF504048AF01334F61 /* ExternalLaunchRuleStore.swift in Sources */,
 				C84BA66C30822CD7EA65A804 /* ExternalLaunchSheet.swift in Sources */,
 				9456BC15A5C0A09028D0F76C /* LegalTerms.swift in Sources */,
 				FB33EB16726C524A925A9A54 /* MacOpenEventBroker.swift in Sources */,
+				F3A08A1C943C00CB3637D48C /* MonoInstaller.swift in Sources */,
 				E057ED94C894C81BC65E964F /* PEIconExtractor.swift in Sources */,
 				A2F22A2DEA4F9C4FDDBD4DFE /* PEInspector.swift in Sources */,
+				BB17C49D01541C174ED6A86F /* RuntimeOfferSheet.swift in Sources */,
+				80B673EDFCE075A6BB7299FC /* RuntimeOfferWindowPresenter.swift in Sources */,
 				2E12DFB95ACB4A55511D2432 /* SettingsView.swift in Sources */,
 				61F72BCA7D3D03D1EFA638A0 /* SidebarView.swift in Sources */,
 				F1A95C30BD1F3E0E9FAD90B6 /* VitreoCLIClient.swift in Sources */,
 				E5B27F447779FAFBB4BAD466 /* VitreoManagerApp.swift in Sources */,
 				5E90FC84598D30D177273C96 /* VitreoService.swift in Sources */,
+				32F68FCEA29B34D732578716 /* WindowsExitCode.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -308,6 +334,8 @@
 				08CA4D75BBA75AAC491B5607 /* CapsuleProbeTests.swift in Sources */,
 				CE57B772C6CE682CB65837E4 /* CapsuleScannerTests.swift in Sources */,
 				86CCB5D719B752655AC30A88 /* CommandLineLinkTests.swift in Sources */,
+				45483431209A791A12BFB1BD /* DotNetRuntimeTests.swift in Sources */,
+				C16AE664B8794A1EB5C64CB9 /* ExistingAppAndExitCodeTests.swift in Sources */,
 				05DD39B90D528E61FE3F6BC7 /* ExternalLaunchTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

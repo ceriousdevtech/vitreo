@@ -95,6 +95,10 @@ struct RegNode {
     /// Values stored under this key, ordered case-insensitively
     std::map<std::wstring, RegValue, RegCaseInsensitive> values;
 
+    /// The key's security descriptor (self-relative bytes) when one has been
+    /// stored with it; empty when the key carries none and inherits.
+    std::vector<u8> security;
+
     explicit RegNode(std::wstring key_name = {})
         : name(std::move(key_name)) {}
 };

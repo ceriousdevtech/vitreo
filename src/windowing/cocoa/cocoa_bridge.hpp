@@ -11,6 +11,7 @@
 #include "windowing/contracts/syslink_markup.hpp"
 #include "windowing/contracts/theme_host.hpp"
 #include "windowing/cocoa/cursor_warp_deltas.hpp"
+#include "windowing/cocoa/guest_quit.hpp"
 #include "windowing/model/cursor_confinement.hpp"
 #include "windowing/cocoa/wheel_delta.hpp"
 #include <vitreo/common.hpp>
@@ -39,6 +40,18 @@ struct HostHttpHandler {
 /// Launch that host app when @p guest_executable is the path just reported.
 [[nodiscard]] bool launch_host_http_handler(const std::string& guest_executable,
                                             const std::string& parameters);
+
+/// The host app a document is handed to (notepad.exe / vitreo_open.exe):
+/// the default app for the file, the default text editor, or the default
+/// browser, which is the app https links open with (host_http_handler).
+enum class HostDocumentApp { Default, TextEditor, Browser };
+/// Opens @p host_path (an existing host file) with that app through
+/// LaunchServices and waits for its answer. @p app_name is the app used (or
+/// what was asked); false when LaunchServices refused or no app exists.
+[[nodiscard]] bool host_open_document(const std::string& host_path, HostDocumentApp app, std::string& app_name);
+/// Opens @p url with the host's default app for its scheme and waits for
+/// LaunchServices' answer.
+[[nodiscard]] bool host_open_url(const std::string& url);
 
 // Cocoa NSWindow style mask values (from AppKit)
 namespace NSWindowStyleMask {
@@ -180,7 +193,8 @@ public:
     }
 
     /// What reconcile_space_fullscreen does: nothing while a transition runs
-    /// (AppKit ignores a toggle then, and the style mask is not final);
+    /// (AppKit ignores a toggle then, and the style mask is not final), the
+    /// window's own or another's;
     /// enter when the Space is wanted, the window is on screen (an
     /// ordered-out window cannot form one) and the app is active (forming a
     /// Space switches to it: a background app must not pull the user there;
@@ -201,9 +215,8 @@ public:
     /// Whether a press may start an AppKit window drag. Win32 moves a window
     /// only for WM_NCHITTEST HTCAPTION (Learn WM_NCHITTEST / DefWindowProc
     /// WM_NCLBUTTONDOWN) on a guest-drawn frame; a window in a Space or in
-    /// exclusive mode never moves (.docs/windowing-native-presentation.md
-    /// rule 3), and any other hit code -- HTCLIENT, HTNOWHERE, HTTRANSPARENT
-    /// (-1), HTERROR (-2) -- is client input.
+    /// exclusive mode never moves, and any other hit code -- HTCLIENT,
+    /// HTNOWHERE, HTTRANSPARENT (-1), HTERROR (-2) -- is client input.
     [[nodiscard]] static bool guest_frame_drag_allowed(
         i32 hit_test, bool client_drawn_frame, bool fullscreen,
         bool in_space) noexcept {
@@ -252,10 +265,23 @@ public:
                                    u32 mouse_message, u64 w_param,
                                    u64 l_param);
 
+    /// A click on a Win32 BUTTON's native view (VtrWin32Button): AppKit's
+    /// tracking loop consumes the host mouse events, so the button's own
+    /// WM_LBUTTONDOWN / WM_LBUTTONDBLCLK / WM_MOUSEMOVE / WM_LBUTTONUP are
+    /// posted straight to it (as captured input: the Button class procedure
+    /// captures the mouse on its button-down) with lParam in its client
+    /// coordinates. @p ns_view is the button's NSView, @p window_point the
+    /// event's point in its window. The pump then skips @p ns_down_event.
+    void post_button_mouse_message(HWND button, u32 mouse_message, u64 w_param,
+                                   void* ns_view, double window_x, double window_y);
+    void note_button_consumed_mouse_down(void* ns_down_event) noexcept {
+        m_button_consumed_mouse_down = ns_down_event;
+    }
+
     /// Map a point inside a fitted presentation viewport to guest pixels.
     /// Returns false when the point is outside the viewport or dimensions are
     /// invalid. When `clamp_outside` is true, points in the letterbox bars are
-    /// clamped to the nearest viewport edge before mapping — the right contract
+    /// clamped to the nearest viewport edge before mapping -- the right contract
     /// for exclusive full-screen modes, where Windows has no letterbox and the
     /// cursor cannot leave the guest display.
     [[nodiscard]] static bool map_presentation_point(double point_x,
@@ -281,7 +307,7 @@ public:
     /// Whether GetCursorPos should map through the presented guest surface
     /// (CAMetalLayer drawable / GDI framebuffer) rather than raw view points.
     /// Exclusive fullscreen always does. Windowed must as well while the
-    /// cursor is over the content — D3D9 Reset to a listed pixel mode leaves
+    /// cursor is over the content -- D3D9 Reset to a listed pixel mode leaves
     /// the Cocoa view in points and the backbuffer in the chosen mode, and
     /// WM_MOUSEMOVE already remaps through that fit in retarget.
     [[nodiscard]] static bool native_cursor_pos_maps_presentation(
@@ -315,7 +341,7 @@ public:
     /// Whether an installed guest ClipCursor may confine the host cursor.
     /// Learn (ClipCursor): the cursor is a shared resource that a window may
     /// hold only while active, and Windows drops the confinement when the
-    /// owning application stops being foreground — so an inactive app, or one
+    /// owning application stops being foreground -- so an inactive app, or one
     /// whose windows are all minimised/hidden, must not keep the cursor.
     /// The guest rectangle itself is retained; only enforcement stops.
     [[nodiscard]] static bool guest_clip_should_apply(
@@ -381,8 +407,9 @@ public:
         return m_automatic_termination_guard_active;
     }
 
-    /// Dock Quit / Cmd+Q: post WM_CLOSE to every top-level HWND so the guest
-    /// can save or cancel. If no such window exists, post WM_QUIT.
+    /// Dock Quit / Cmd+Q, for every process under this Dock tile: WM_CLOSE to
+    /// the windows the user sees, so the guest can save or cancel; then, once
+    /// none is left, end the processes that stay (guest_quit.hpp).
     void request_guest_quit();
 
     /// Run the main CFRunLoop briefly so pending vtr_run_on_main_sync blocks
@@ -393,11 +420,11 @@ public:
     /// wait_events observes a just-signaled ntsync object without waiting out
     /// the slice timeout.
     /// Wake the AppKit thread out of nextEventMatchingMask:untilDate:. A bare
-    /// CFRunLoopWakeUp does NOT do that (AppKit keeps waiting for an event or
+    /// CFRunLoopWakeUp does not do that (AppKit keeps waiting for an event or
     /// the date), so this posts one coalesced application-defined NSEvent that
     /// the pump recognises and drops. Safe from any thread.
     void wake_main_runloop() noexcept;
-    /// Arm/disarm the wake: set true BEFORE the final readiness probe that
+    /// Arm/disarm the wake: set true before the final readiness probe that
     /// precedes a main-thread park, false after the park returns.
     void set_main_thread_parked(bool parked) noexcept;
 
@@ -429,8 +456,8 @@ public:
     /// Re-place the process's other top-level windows when exclusive mode
     /// starts or ends. Main thread.
     void replace_windows_for_exclusive_display(HWND exclusive);
-    /// Content view @p ns_view's bounds become (0,0,width,height) — the guest
-    /// client size under a scaled placement — and its full-cover subviews are
+    /// Content view @p ns_view's bounds become (0,0,width,height) -- the guest
+    /// client size under a scaled placement -- and its full-cover subviews are
     /// laid onto them.
     static void set_content_bounds(void* ns_view, double width, double height);
 
@@ -446,7 +473,7 @@ public:
     /// Show or hide the native macOS mouse cursor via CGDisplayHideCursor /
     /// ShowCursor, tracking a single hidden state so the calls stay paired.
     /// Used when a guest hides the OS cursor via `ShowCursor(FALSE)`.
-    /// Idempotent. Do not install a blank NSCursor — AppKit rejects it as
+    /// Idempotent. Do not install a blank NSCursor -- AppKit rejects it as
     /// the system arrow on the next click.
     void set_cursor_visible(bool visible) override;
 
@@ -499,9 +526,13 @@ public:
     /// @param text     Message body.
     /// @param type     The Win32 uType; only the MB_TYPE_MASK button set is
     ///                 honored today (icons and modality flags are ignored).
+    /// @param timeout_ms  0 waits for the user; otherwise the alert is
+    ///                    closed after that long and the result is
+    ///                    IDTIMEOUT (32000), as WTSSendMessage reports it.
     [[nodiscard]] int show_message_box(const std::string& caption,
                                        const std::string& text,
-                                       unsigned int type);
+                                       unsigned int type,
+                                       unsigned int timeout_ms = 0);
 
     /// Show a modal alert for TaskDialog/TaskDialogIndirect and return the id
     /// of the button pressed.
@@ -527,7 +558,7 @@ public:
         bool& verification_checked,
         bool warning);
 
-    /// Put a top-level window into (or out of) macOS Space fullscreen — the
+    /// Put a top-level window into (or out of) macOS Space fullscreen -- the
     /// host presentation for DirectDraw/Direct3D exclusive mode and for
     /// document Full Screen. The guest keeps its own back-buffer resolution
     /// (e.g. 640x480); the presenter scales it, aspect-preserved, to fill
@@ -542,7 +573,7 @@ public:
     bool set_window_opacity(HWND hwnd, u8 alpha) override;
     bool set_window_per_pixel_alpha(HWND hwnd, bool enabled) override;
 
-    /// Win32 ClipCursor — confine the macOS cursor to a screen rectangle
+    /// Win32 ClipCursor -- confine the macOS cursor to a screen rectangle
     /// (Windows Y-down coordinates matching GetCursorPos / monitors). In
     /// exclusive fullscreen those guest coordinates are mapped through the
     /// presentation surface, same as SetCursorPos. Pass enabled=false to
@@ -572,7 +603,7 @@ public:
     /// Size a hosted peer NSView that is still a SetParent placeholder to the
     /// current DXGI/DComp surface. IDCompositionVisual::SetContent draws the
     /// swapchain bitmap at (0,0) at the bitmap's own size, and a later
-    /// SetContent replaces that bitmap — so a 256×256 probe must not freeze a
+    /// SetContent replaces that bitmap -- so a 256×256 probe must not freeze a
     /// later 700×440 composition surface. Present must not resize an HWND that
     /// already has a real SetWindowPos/CreateWindow size (Learn: Present draws
     /// into the client area; it does not change the window). Preserves the
@@ -613,7 +644,7 @@ public:
     [[nodiscard]] bool presentation_view_is_hidden(HWND hwnd) const;
 
     /// True when @p hwnd is a cross-process peer host (NSView only; no local
-    /// WindowData/wndproc). Mouse must not be retargeted here — dispatch drops
+    /// WindowData/wndproc). Mouse must not be retargeted here -- dispatch drops
     /// messages for unknown HWNDs.
     [[nodiscard]] bool is_hosted_peer_child(HWND hwnd) const;
     /// Same HWND selection the input pump uses for a client-area click.
@@ -644,6 +675,12 @@ public:
     /// Call on the main thread after any change to @p parent_view's child
     /// order.
     void restack_transparent_children(void* parent_view);
+    /// The bottom-most subview of @p parent_view that presents a child
+    /// window (other than @p exclude), or nullptr. Main thread only.
+    [[nodiscard]] void* lowest_child_window_view(void* parent_view, void* exclude) const;
+    /// The top-most subview of @p parent_view that presents a child window
+    /// (other than @p exclude), or nullptr. Main thread only.
+    [[nodiscard]] void* highest_child_window_view(void* parent_view, void* exclude) const;
 
     /// Drop cached presentation geometry for @p hwnd. Called from any path that
     /// changes a control's frame outside grow_hosted_peer_child_to_present_size,
@@ -667,6 +704,15 @@ public:
     bool rebind_child_control(HWND hwnd, const WindowData& data, u16 ordinal,
                               const std::wstring& base_class, const std::wstring& text);
 
+    /// Give a top-level window of a system control class (or of a superclass
+    /// of one) its native control: the control view fills the window's client
+    /// area and is registered under the window's own HWND, so the control's
+    /// text, state and messages work exactly as for a child control
+    /// (toplevel_control_probe.expected). False when @p hwnd has no native
+    /// window or the class has no native control.
+    bool bind_toplevel_control(HWND hwnd, const WindowData& data, u16 ordinal,
+                               const std::wstring& base_class, const std::wstring& text);
+
     /// Add a generic container view as a child of a parent (used for WS_CHILD dialogs).
     /// The created view is stored in the control map using container_hwnd.
     void add_container_view(HWND parent_hwnd, HWND container_hwnd,
@@ -674,11 +720,6 @@ public:
 
     /// Pump events from native layer into message queue
     void set_mouse_capture(HWND hwnd) override;
-    void track_mouse_event(HWND hwnd, bool leave, bool hover,
-                           u32 hover_ms) override;
-    void cancel_mouse_tracking(HWND hwnd, bool leave, bool hover) override;
-    void query_mouse_tracking(HWND hwnd, bool& leave, bool& hover,
-                              u32& hover_ms) const override;
     void show_tooltip(HWND hwnd, const std::wstring& text,
                       i32 screen_x, i32 screen_y) override;
     void hide_tooltip(HWND hwnd) override;
@@ -746,8 +787,8 @@ public:
     /// machinery (window updates, timers, etc.) while we idle.
     void wait_events(MessageQueue& queue, u32 timeout_ms) override;
     /// Recheck completion after publishing the native wait's wake interest.
-    void wait_events(MessageQueue& queue, u32 timeout_ms,
-                     std::function<bool()> ready);
+    bool wait_events(MessageQueue& queue, u32 timeout_ms,
+                     std::function<bool()> ready) override;
     /// wait_events, reporting whether it actually waited. False means it
     /// returned at once WITHOUT waiting or observing a wake: live resize,
     /// teardown, the app not launched yet, or the native dispatch scope held
@@ -758,6 +799,58 @@ public:
 private:
     bool wait_events_impl(MessageQueue& queue, u32 timeout_ms,
                           std::function<bool()> ready);
+
+    // Phases of pump_events and wait_events_impl, defined and called only in
+    // cocoa_event_pump.mm. `ns_event` is an NSEvent*. Per-event phases are
+    // forced inline into their one caller; rare ones stay out of line.
+    __attribute__((internal_linkage))
+    void pump_dump_control_frames();
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void pump_bind_queue(MessageQueue& queue);
+    __attribute__((internal_linkage))
+    void pump_patch_queue_handlers(MessageQueue& queue);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    [[nodiscard]] bool pump_drain_native_events(MessageQueue& queue);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void pump_translate_event(void* ns_event, MessageQueue& queue);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void pump_left_mouse_down(void* ns_event, MessageQueue& queue);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void pump_left_mouse_up(void* ns_event, MessageQueue& queue);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void pump_right_mouse_down(void* ns_event, MessageQueue& queue);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void pump_right_mouse_up(void* ns_event, MessageQueue& queue);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void pump_mouse_moved(void* ns_event, MessageQueue& queue);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void pump_key_down(void* ns_event, MessageQueue& queue);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void pump_key_up(void* ns_event, MessageQueue& queue);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void pump_flags_changed(void* ns_event, MessageQueue& queue);
+    __attribute__((internal_linkage))
+    void pump_flush_pending_activation(HWND pending_activation);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void wait_bind_queue(MessageQueue& queue);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void wait_translate_event(void* ns_event, MessageQueue& queue);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void wait_left_mouse_down(void* ns_event, MessageQueue& queue);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void wait_left_mouse_up(void* ns_event, MessageQueue& queue);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void wait_right_mouse_down(void* ns_event, MessageQueue& queue);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void wait_right_mouse_up(void* ns_event, MessageQueue& queue);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void wait_mouse_moved(void* ns_event, MessageQueue& queue);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void wait_key_down(void* ns_event, MessageQueue& queue);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void wait_flags_changed(void* ns_event, MessageQueue& queue);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void wait_key_up(void* ns_event, MessageQueue& queue);
 
 public:
     /// True after finish_app_launch (finishLaunching). SendMessage host waits
@@ -799,8 +892,14 @@ public:
     bool set_control_text(HWND ctrl_hwnd,
                           const std::wstring& text) override;
 
-    /// Activate a Windows dialog mnemonic from a native Control/Option key event.
-    bool activate_native_mnemonic(void* ns_window, u32 character);
+    /// While a native text editor (EDIT / RichEdit view) is the first
+    /// responder AppKit types the keys itself, except the ones the Win32
+    /// dialog manager owns (IsDialogMessage, the edit class): Tab, Enter
+    /// (Return / keypad Enter), Esc, and Option+<mnemonic> of a control of
+    /// that window. Those go to the guest as WM_KEYDOWN / WM_SYSKEYDOWN and
+    /// never reach AppKit's key-view loop or the field editor. Cmd chords
+    /// stay AppKit's.
+    [[nodiscard]] bool native_editor_key_to_guest(void* ns_window, void* ns_event) const;
 
     /// Register a BMP file image and return a bitmap handle suitable for STM_SETIMAGE.
     /// Input must be a full BMP file (BITMAPFILEHEADER + DIB).
@@ -813,6 +912,11 @@ public:
     /// An AppKit checkbox / radio glyph, straight-alpha RGBA top-down.
     [[nodiscard]] bool render_button_glyph(ButtonGlyph glyph, i32 width, i32 height,
                                            std::vector<u8>& rgba) override;
+    [[nodiscard]] bool render_command_link_glyph(CommandLinkGlyph glyph, u32 rgb, i32 width, i32 height,
+                                                 std::vector<u8>& rgba) override;
+    /// Command links are drawn by the guest-side Button class procedure
+    /// (comctl32 v6 is active): their native view only takes the mouse.
+    void set_command_links_self_drawn(bool on) { m_command_links_self_drawn = on; }
 
     /// ThemeHost: AppKit's semantic colours under @p appearance, resolved on
     /// the main thread (cocoa_theme_palette.mm).
@@ -855,7 +959,7 @@ public:
     ///
     /// Full-screen guest windows sit at NSMainMenuWindowLevel+1 so they cover
     /// the menu bar and Dock. A dialog created afterwards defaults to
-    /// NSNormalWindowLevel and is therefore ordered *behind* it — invisible and
+    /// NSNormalWindowLevel and is therefore ordered *behind* it -- invisible and
     /// unreachable, while the guest waits in a modal loop. Windows puts an
     /// owned dialog above its owner, so any other top-level window is lifted
     /// above the full-screen one while that state lasts.
@@ -1001,6 +1105,26 @@ public:
 
     /// BM_SETCHECK: BST_UNCHECKED / BST_CHECKED / BST_INDETERMINATE.
     bool set_button_state(HWND ctrl_hwnd, u32 check);
+    /// BM_SETSTYLE between BS_PUSHBUTTON and BS_DEFPUSHBUTTON: the native
+    /// push button shows (or stops showing) the default-button look. Return
+    /// never reaches AppKit's key equivalents (the dialog manager owns it).
+    bool set_push_button_default(HWND ctrl_hwnd, bool is_default);
+    /// BM_SETSTATE: the native button's pushed highlight.
+    bool set_button_highlight(HWND ctrl_hwnd, bool pushed);
+    /// BCM_SETSHIELD: the native push button shows (or stops showing) an
+    /// elevation glyph before its text. The glyph is AppKit's own system
+    /// symbol (lock.shield), never Windows artwork.
+    bool set_button_shield(HWND ctrl_hwnd, bool shield);
+    /// BM_SETIMAGE: how the native button shows its image (user32 decides
+    /// from the button's style and text; button_control_messages.cpp).
+    enum class ButtonImagePlacement { None, ImageOnly, ImageLeft };
+    /// Show straight-alpha top-down RGBA pixels on a native button at their
+    /// own size (None / empty pixels: no image).
+    bool set_button_image_rgba(HWND ctrl_hwnd, u32 width, u32 height, const std::vector<u8>& rgba,
+                               ButtonImagePlacement placement);
+    /// The same with a bitmap the bridge registered (LoadImage of a
+    /// resource); false when @p bitmap_handle is not one.
+    bool set_button_bitmap(HWND ctrl_hwnd, u32 bitmap_handle, ButtonImagePlacement placement);
 
     // === SysLink (WC_LINK) presentation ===
     // user32 owns the link items and their LIS_* state; the view renders them
@@ -1020,21 +1144,25 @@ public:
 
     /// Add an item to a combo box; insert if index >= 0, append otherwise.
     /// @return inserted item index, or -1 on failure.
-    struct ToolbarButton { i32 image = -1; u32 command = 0; u8 state = 0; u8 style = 0; u64 data = 0; std::wstring text; u64 string_ref = 0; };
     bool rebar_attach_child(HWND rebar, HWND child);
-    i32 toolbar_add_bitmap(HWND hwnd, u32 bitmap, u32 count);
-    bool toolbar_insert_buttons(HWND hwnd, i32 index, const std::vector<ToolbarButton>& buttons);
-    bool toolbar_set_state(HWND hwnd, u32 command, u8 mask, bool on);
     bool update_window_scrollbar(HWND hwnd, u32 bar, const ScrollBarState& state, bool redraw) override;
     bool get_scrollbar_tracking(HWND hwnd, u32 bar, i32& position) const override;
-    void toolbar_set_size(HWND hwnd, i32 width, i32 height);
-    i32 toolbar_width(HWND hwnd) const;
-    std::vector<ToolbarButton> toolbar_buttons(HWND hwnd) const;
 
-    bool status_set_parts(HWND hwnd, const std::vector<i32>& edges);
-    bool status_set_text(HWND hwnd, u32 part, const std::wstring& text);
-    std::wstring status_get_text(HWND hwnd, u32 part) const;
-    std::vector<i32> status_get_parts(HWND hwnd) const;
+    /// An SF Symbol rendered to @p cx x @p cy straight RGBA (Vitreo's own art
+    /// for the comctl32 standard toolbar images). False if unavailable.
+    [[nodiscard]] bool render_symbol_rgba(const char* name, i32 cx, i32 cy, bool disabled,
+                                          std::vector<u8>& rgba);
+    /// The Finder's icon for a kind of shell item, @p px square, straight
+    /// RGBA (the shell's system image list; Vitreo carries no Windows icon
+    /// art). @p extension is the file extension without the dot.
+    /// AliasBadge: the host's alias (shortcut) arrow badge on a transparent
+    /// icon canvas, the shell's link overlay image.
+    enum class HostIconKind : u8 { Folder, OpenFolder, Drive, Extension, Executable, Document, AliasBadge };
+    [[nodiscard]] bool host_icon_rgba(HostIconKind kind, const std::string& extension, i32 px,
+                                      std::vector<u8>& rgba);
+    /// The current image of a native control's view (WM_PRINTCLIENT).
+    [[nodiscard]] bool control_snapshot_rgba(HWND hwnd, i32& width, i32& height,
+                                             std::vector<u8>& rgba);
 
     i32 combo_add_item(HWND ctrl_hwnd, const std::wstring& text, i32 index = -1);
 
@@ -1055,47 +1183,13 @@ public:
     /// Get item text by index.
     std::wstring combo_get_item_text(HWND ctrl_hwnd, i32 index) const;
 
-    /// CB_SETITEMDATA — store per-item LPARAM (NSMenuItem.tag).
+    /// CB_SETITEMDATA -- store per-item LPARAM (NSMenuItem.tag).
     /// @return true if index is valid.
     bool combo_set_item_data(HWND ctrl_hwnd, i32 index, u64 data);
 
-    /// CB_GETITEMDATA — retrieve per-item LPARAM.
+    /// CB_GETITEMDATA -- retrieve per-item LPARAM.
     /// @param ok set false if index is invalid.
     u64 combo_get_item_data(HWND ctrl_hwnd, i32 index, bool* ok = nullptr) const;
-
-    // === Tab control support (NSTabView-backed SysTabControl32) ===
-
-    i32 tab_insert_item(HWND ctrl_hwnd, i32 index, const std::wstring& text,
-                        u64 lparam = 0);
-    bool tab_delete_item(HWND ctrl_hwnd, i32 index);
-    i32 tab_get_item_count(HWND ctrl_hwnd) const override;
-    i32 tab_get_cur_sel(HWND ctrl_hwnd) const;
-    i32 tab_set_cur_sel(HWND ctrl_hwnd, i32 index);
-    bool tab_get_item_rect(HWND ctrl_hwnd, i32 index, Rect& rect) const;
-    /// Retrieve tab label text for TCM_GETITEM (Learn: TCIF_TEXT).
-    [[nodiscard]] bool tab_get_item_text(
-        HWND ctrl_hwnd, i32 index, std::wstring& text_out) const;
-    /// Retrieve per-tab LPARAM for TCM_GETITEM (Learn: TCIF_PARAM).
-    [[nodiscard]] bool tab_get_item_lparam(
-        HWND ctrl_hwnd, i32 index, u64& lparam_out) const;
-    /// Update tab attributes for TCM_SETITEM (Learn: TCIF_TEXT / TCIF_PARAM).
-    [[nodiscard]] bool tab_set_item(
-        HWND ctrl_hwnd, i32 index,
-        const std::optional<std::wstring>& text,
-        const std::optional<u64>& lparam);
-    /// Draw Win32-like tab strip chrome into the native view.
-    void draw_tab_strip(HWND ctrl_hwnd);
-    /// User clicked a tab cell on the native strip.
-    void tab_strip_clicked(HWND ctrl_hwnd, i32 index, bool notify);
-
-    /// Queue the WM_NOTIFY generated by a native tab selection.
-    /// The marker payload is marshaled into a guest NMHDR by user32 before
-    /// the message is exposed to the application.
-    void enqueue_tab_notify(HWND ctrl_hwnd, bool selection_changing);
-
-    /// Decode an internal native-tab notification marker.
-    [[nodiscard]] static bool decode_tab_notify_lparam(
-        u64 lparam, HWND* ctrl_out, bool* selection_changing_out) noexcept;
 
     // === ListBox support (NSScrollView + NSTextView-backed) ===
 
@@ -1130,19 +1224,75 @@ public:
 
     // === ListView (SysListView32) support ===
 
-    /// Append a new line to a listview-backed NSTextView.
-    /// @return new item index, or -1 if hwnd is not a listview.
-    i32 listview_insert_item(HWND ctrl_hwnd, const std::wstring& text);
+    /// SysListView32 presentation (user32's model is the authority; AppKit
+    /// draws it as an NSTableView and reports user actions back as events).
+    struct ListViewColumnView { std::u16string text; i32 width = 0; u32 fmt = 0; i32 subitem = 0; };
+    struct ListViewStructure {
+        std::vector<ListViewColumnView> columns;  ///< display order
+        bool header = true;
+        bool report = true;
+        bool single_select = false;
+        bool grid = false;
+        bool sortable_header = true;
+        i32 row_height = 19;
+        i32 count = 0;
+        i32 image_cx = 16, image_cy = 16;
+    };
+    struct ListViewRow {
+        std::vector<std::u16string> texts;  ///< per displayed column
+        i32 image = -1;
+        u32 state = 0;  ///< LVIS_*
+    };
+    struct ListViewImage { std::vector<u8> rgba; i32 cx = 0, cy = 0; };
+    struct ListViewEvent {
+        enum Kind : u8 { Selection, Click, DoubleClick, RightClick, ColumnClick, Key, NeedRows,
+                         ColumnResized, Scrolled, FocusIn, FocusOut };
+        Kind kind = Selection;
+        i32 row = -1;
+        i32 column = -1;      ///< displayed column index
+        u32 vk = 0;
+        u32 modifiers = 0;    ///< bit0 shift, bit1 control, bit2 alt
+        i32 x = 0, y = 0;     ///< client point (Click/RightClick/DoubleClick)
+        std::vector<i32> selection;
+        i32 focus = -1;
+        i32 first = 0, last = -1;  ///< NeedRows / Scrolled visible range
+        i32 width = 0;             ///< ColumnResized
+    };
+    void listview_set_structure(HWND hwnd, const ListViewStructure& structure);
+    void listview_set_rows(HWND hwnd, i32 first, std::vector<ListViewRow> rows);
+    void listview_set_images(HWND hwnd, std::vector<std::pair<i32, ListViewImage>> images, bool reset);
+    void listview_set_selection(HWND hwnd, const std::vector<i32>& selected, i32 focus);
+    void listview_ensure_visible(HWND hwnd, i32 row);
+    /// Events since the last call, oldest first.
+    [[nodiscard]] bool listview_take_events(HWND hwnd, std::vector<ListViewEvent>& out);
+    /// Called (AppKit thread) when a list view has new events, to wake its thread.
+    void set_listview_event_wake(std::function<void(HWND)> wake) { m_listview_wake = std::move(wake); }
+    void listview_push_event(HWND hwnd, ListViewEvent event);
 
-    /// Replace a specific line in a listview.
-    /// @return true if replacement succeeded.
-    bool listview_set_item_text(HWND ctrl_hwnd, i32 item_index, const std::wstring& text);
-
-    /// Get number of items in a listview.
-    i32 listview_get_item_count(HWND ctrl_hwnd) const;
-
-    /// Scroll the listview to make the specified item visible.
-    void listview_ensure_visible(HWND ctrl_hwnd, i32 item_index);
+    /// ComboBoxEx32 presentation: the edit item's image and text, and the
+    /// items its drop-down menu lists (user32's model is the authority).
+    struct ComboExMenuItem { std::u16string text; i32 indent = 0; i32 image = -1; std::vector<u8> rgba; i32 image_cx = 0, image_cy = 0; };
+    struct ComboExPresentation {
+        std::u16string text;
+        bool editable = true;
+        std::vector<u8> rgba;
+        i32 image_cx = 0, image_cy = 0;
+        std::vector<ComboExMenuItem> items;
+        i32 selected = -1;
+    };
+    struct ComboExEvent {
+        enum Kind : u8 { DropDown, Select, Cancel, EditChange, BeginEdit, EndEdit };
+        Kind kind = DropDown;
+        i32 index = -1;
+        std::u16string text;
+        u32 why = 0;  ///< CBENF_KILLFOCUS 1, RETURN 2, ESCAPE 3, DROPDOWN 4
+    };
+    void comboex_present(HWND hwnd, const ComboExPresentation& view);
+    /// Show the drop-down menu under the control (asynchronously); the
+    /// choice comes back as a Select or Cancel event.
+    void comboex_popup(HWND hwnd);
+    [[nodiscard]] bool comboex_take_events(HWND hwnd, std::vector<ComboExEvent>& out);
+    void comboex_push_event(HWND hwnd, ComboExEvent event);
 
     // === TreeView (SysTreeView32) support ===
 
@@ -1166,8 +1316,8 @@ public:
     /// Currently-selected HTREEITEM (0 if none).
     u64 treeview_get_selection(HWND ctrl_hwnd) const;
 
-    /// Set the selection (updates the native control; does NOT itself fire a
-    /// notification — callers fire TVN_SELCHANGED explicitly).
+    /// Set the selection (updates the native control; does not itself fire a
+    /// notification -- callers fire TVN_SELCHANGED explicitly).
     void treeview_select_item(HWND ctrl_hwnd, u64 h_item);
 
     /// Resolve a treeview's parent HWND + control id (for WM_NOTIFY routing).
@@ -1228,17 +1378,23 @@ public:
     [[nodiscard]] bool guest_pixel_surface_is_behind_native_children(
         HWND hwnd) const;
 
-    /// Install a parsed Win32 menu bar as native macOS NSMenu.
-    /// Menu item clicks post WM_COMMAND to the message queue for the given HWND.
+    /// The menu bar of @p hwnd (empty: it has none). Each window keeps its
+    /// own; the macOS menu bar shows the active window's (menu_bar_window).
+    /// Menu item clicks post WM_COMMAND to the message queue for that HWND.
     void install_menu_bar(HWND hwnd, const Win32MenuBar& menu_bar) override;
 
-    /// Update the check state of a menu item by its WM_COMMAND ID.
-    /// @param item_id  The Win32 menu item ID
-    /// @param checked  true = checked, false = unchecked
-    void check_menu_item(u16 item_id, bool checked) override;
+    /// Update the check state of an item of @p hwnd's menu bar by its
+    /// WM_COMMAND ID.
+    void check_menu_item(HWND hwnd, u16 item_id, bool checked) override;
 
     /// Enable or disable (gray out) a menu item by its WM_COMMAND ID.
-    void enable_menu_item(u16 item_id, bool enabled) override;
+    void enable_menu_item(HWND hwnd, u16 item_id, bool enabled) override;
+
+    /// The window whose menu bar the macOS menu bar shows: the active
+    /// window's, else its owner's, else the one already shown while that
+    /// window is still on screen (a window without a menu does not take the
+    /// main window's away). NULL_HWND: the default menu. Main thread.
+    [[nodiscard]] HWND menu_bar_window() const;
 
     /// Append an item to a live popup/submenu identified by its HMENU handle.
     /// @param hmenu       The Win32 HMENU handle of the target popup
@@ -1265,6 +1421,16 @@ public:
 
     /// Check if a native window was created for this HWND (for testing)
     bool has_native_window(HWND hwnd) const override;
+    /// AnimateWindow effects and EndMenu (cocoa_window_animation.mm).
+    bool cancel_menu_tracking(HWND hwnd) override;
+    /// TrackPopupMenu's native popup menu (cocoa_popup_menu.mm).
+    bool show_popup_menu(const PopupMenuRequest& request) override;
+    void cancel_popup_menu(const std::shared_ptr<PopupMenuTracker>& tracker) override;
+    void popup_menu_key(const std::shared_ptr<PopupMenuTracker>& tracker, u32 vk) override;
+    void refresh_popup_menu(const std::shared_ptr<PopupMenuTracker>& tracker) override;
+    bool prepare_window_animation(HWND hwnd, u32 flags) override;
+    bool run_window_animation(HWND hwnd, u32 duration_ms, u32 flags) override;
+    void finish_window_animation(HWND hwnd) override;
 
     /// True when the HWND's NSWindow is ordered on screen (ShowWindow visible).
     bool native_window_is_visible(HWND hwnd) const;
@@ -1302,6 +1468,10 @@ public:
     /// presentable surface. Visible composition into the foreign window is a
     /// separate step; the swap chain side effects themselves are real.
     void* native_presentation_view(HWND hwnd);
+    std::shared_ptr<void> retain_local_presentation_view(HWND hwnd);
+    /// The NSView that presents child window @p hwnd (its control or pixel
+    /// view), or nullptr. For hosting a host view inside a guest child window.
+    void* control_native_view(HWND hwnd);
     /// Return a root-hosted Metal view for a foreign child surface that must
     /// composite above the target HWND's native descendants.
     void* native_foreign_presentation_view(HWND hwnd);
@@ -1387,7 +1557,7 @@ public:
     bool in_live_resize() const { return m_in_live_resize.load(std::memory_order_relaxed); }
 
     /// Set the live-resize tracking flag (called from delegate callbacks).
-    void set_live_resize(bool v) { m_in_live_resize.store(v, std::memory_order_relaxed); }
+    void set_live_resize(bool active);
 
     /// Render a UTF-8 text string to an off-screen RGBA pixel buffer using
     /// Core Text.  The caller can then blit the result into a GDI framebuffer.
@@ -1441,6 +1611,9 @@ public:
     [[nodiscard]] std::vector<MonitorInfo>
     get_all_monitor_info() const override;
 
+    /// Counter for completed physical display mode and topology changes.
+    [[nodiscard]] u32 display_mode_generation() const;
+
 private:
     /// Cache for get_all_monitor_info(). Enumerating NSScreen means an
     /// autoreleasepool plus a deviceDescription dictionary per screen, and the
@@ -1472,9 +1645,10 @@ public:
     [[nodiscard]] i16 get_native_async_key_state(u32 vk_code) override;
 
     /// Record a native key transition for USER32 key-state polling APIs.
-    void note_native_key_transition(u32 vk_code, bool down) noexcept;
+    void note_native_key_transition(u32 vk_code, bool down,
+                                    bool repeat = false) noexcept;
 
-    using NativeKeyTransitionCallback = std::function<void(u32, bool)>;
+    using NativeKeyTransitionCallback = std::function<void(u32, bool, bool)>;
     using NativeMouseButtonCallback = std::function<void(u32, bool, HWND)>;
     /// (screen_x, screen_y, hwnd, device_dx, device_dy): the cursor position
     /// in guest screen space plus the DEVICE motion of this event (NSEvent
@@ -1557,7 +1731,7 @@ public:
     /// Y-down). Counterpart to get_native_cursor_pos, so the value a guest
     /// writes and the value it reads back agree.
     ///
-    /// This is load-bearing for mouse capture. Games implement a captured
+    /// This matters for mouse capture. Games implement a captured
     /// pointer by warping the cursor to the window centre every frame and
     /// treating the next reported position as a relative delta. Without a
     /// real warp those deltas are nonsense and the pointer drifts.
@@ -1589,6 +1763,22 @@ public:
     };
     [[nodiscard]] ColorDialogResult show_color_dialog(u32 initial_colorref);
 
+    /// ChooseFont's panel (NSFontPanel run modally with OK / Cancel;
+    /// cocoa_font_dialog.mm). Sizes are in points, colours COLORREFs.
+    struct FontDialogChoice {
+        std::string family;      ///< UTF-8 family name
+        std::string style;       ///< UTF-8 face (typeface) name, e.g. "Bold Italic"
+        double points = 12.0;
+        u32 weight = 400;        ///< LOGFONT weight
+        bool italic = false, underline = false, strikeout = false;
+        u32 colorref = 0;
+    };
+    struct FontDialogResult {
+        bool ok = false;
+        FontDialogChoice choice;
+    };
+    [[nodiscard]] FontDialogResult show_font_dialog(const FontDialogChoice& initial, bool effects);
+
     /// Show a native Save File dialog.
     [[nodiscard]] FileDialogResult show_save_file_dialog(
         const std::string& initial_dir,
@@ -1614,10 +1804,34 @@ public:
         /// isolated: anything outside them is disabled in the panel and a
         /// choice there is refused with an alert. Empty = no restriction.
         std::vector<std::string> allowed_roots;
+        /// IFileDialogCustomize controls, in the order they were added,
+        /// presented in the panel's accessory view.
+        enum class ControlKind { Menu, PushButton, ComboBox, RadioList, CheckButton, EditBox, Separator,
+                                 Text, VisualGroup, OpenDropDown };
+        struct Control {
+            ControlKind kind = ControlKind::Text;
+            u32 id = 0;
+            std::string label;          ///< label, or an edit box's text
+            bool enabled = true;
+            u32 checked = 0;
+            std::vector<std::pair<u32, std::string>> items;   ///< visible items
+            i64 selected = -1;          ///< selected item ID, -1 = none
+            u32 group = 0;              ///< enclosing visual group's ID + 1
+            bool prominent = false;
+        };
+        std::vector<Control> controls;
     };
     struct ItemDialogResult {
         bool ok = false;
         std::vector<std::string> paths;
+        /// The controls' state when the panel closed (OK or cancel).
+        struct ControlValue {
+            u32 id = 0;
+            u32 checked = 0;
+            std::string text;
+            i64 selected = -1;
+        };
+        std::vector<ControlValue> controls;
     };
     [[nodiscard]] ItemDialogResult show_item_dialog(const ItemDialogRequest& request);
 
@@ -1629,6 +1843,23 @@ public:
     bool shell_open(const std::string& target);
 
 private:
+    /// The steps of add_child_view (cocoa_control_classes.mm). ChildViewBuild
+    /// holds AppKit objects, so it is defined there.
+    struct ChildViewBuild;
+    void resolve_child_view_parent(ChildViewBuild& b);
+    void build_button_view(ChildViewBuild& b);
+    void build_edit_view(ChildViewBuild& b);
+    void build_static_view(ChildViewBuild& b);
+    void build_listbox_view(ChildViewBuild& b);
+    void build_scrollbar_view(ChildViewBuild& b);
+    void build_combobox_view(ChildViewBuild& b);
+    void build_richedit_view(ChildViewBuild& b);
+    void build_listview_view(ChildViewBuild& b);
+    void build_app_painted_view(ChildViewBuild& b);
+    void build_custom_class_view(ChildViewBuild& b);
+    void attach_child_view(ChildViewBuild& b);
+    void register_child_view(ChildViewBuild& b);
+
     struct NativeWindowState {
         HWND hwnd;
         bool visible = false;
@@ -1644,6 +1875,7 @@ private:
         u32 guest_ex_style = 0;
         bool client_drawn_frame = false;
         HWND owner = NULL_HWND;       ///< Win32 owner (not parent) for z-order
+        bool disabled = false;        ///< EnableWindow(FALSE) on this top-level
         std::wstring title;
         Rect frame;
         void* ns_window = nullptr;    ///< NSWindow* (opaque to avoid ObjC in header)
@@ -1664,7 +1896,9 @@ private:
         /// user's green button / Ctrl-Cmd-F), so its end re-checks the
         /// desired state, which may have changed meanwhile.
         bool space_toggle_ours = false;
-        /// SetWindowRgn installed an empty region — window must not be shown
+        /// A toggle was due while another window's transition ran.
+        bool space_waiting = false;
+        /// SetWindowRgn installed an empty region -- window must not be shown
         /// even if ShowWindow asks for visible (a skinned wizard host).
         bool empty_window_rgn = false;
         /// A non-rectangular SetWindowRgn made the window see-through outside
@@ -1745,6 +1979,9 @@ private:
     /// The first eligible child window consumes its launch activation grant.
     /// This is independent of the session's single Dock identity.
     bool m_used_child_first_show_grant{false};
+    GuestQuit m_guest_quit;
+    void* m_guest_quit_timer{nullptr};  ///< NSTimer*, retained while a quit runs
+    std::function<void()> m_guest_session_end;
     std::atomic<void*> m_dock_session{nullptr}; ///< Session observer, owned on AppKit main thread.
 
     /// True while exclusive-fullscreen windows are ordered out / demoted
@@ -1789,7 +2026,11 @@ public:
 
     void set_active_hwnd(HWND hwnd) override {
         m_active_hwnd.store(hwnd, std::memory_order_release);
+        // The capsule's foreground window, for GetForegroundWindow in the
+        // other processes (cocoa_activation.mm).
+        if (hwnd != NULL_HWND) publish_foreground_hwnd(hwnd);
     }
+    static void publish_foreground_hwnd(HWND hwnd);
     void clear_active_hwnd(HWND hwnd) {
         m_active_hwnd.compare_exchange_strong(hwnd, NULL_HWND, std::memory_order_acq_rel);
     }
@@ -1801,7 +2042,24 @@ public:
     /// keyboard messages belong to the focused child when one is set.
     void set_keyboard_focus_hwnd(HWND hwnd) override {
         m_keyboard_focus_hwnd.store(hwnd, std::memory_order_release);
+        follow_keyboard_focus(hwnd);
     }
+    /// The AppKit first responder follows the Win32 focus: a natively hosted
+    /// control that takes keys becomes first responder, anything else leaves
+    /// the window's content view first responder (so a text field stops
+    /// receiving keys the guest now routes elsewhere).
+    void follow_keyboard_focus(HWND hwnd);
+    /// A mouse-down made a natively hosted control the first responder:
+    /// Win32 gives that control the focus too (a button's or edit's
+    /// WM_LBUTTONDOWN). Routed to USER32's SetFocus.
+    using NativeControlFocusCallback = std::function<void(HWND)>;
+    void set_native_control_focus_callback(NativeControlFocusCallback callback) {
+        m_native_control_focus_callback = std::move(callback);
+    }
+    void note_native_first_responder(void* ns_window);
+    /// The mouse-down a VtrWin32Button translated itself (not retained;
+    /// compared by identity only).
+    void* m_button_consumed_mouse_down = nullptr;
     [[nodiscard]] HWND keyboard_focus_hwnd() const {
         return m_keyboard_focus_hwnd.load(std::memory_order_acquire);
     }
@@ -1845,12 +2103,17 @@ public:
     /// windowDidFailToEnterFullScreen / windowDidFailToExitFullScreen.
     void on_native_space_transition_failed(HWND hwnd);
     /// Toggle the window's Space toward its desired state when AppKit can
-    /// take the request now (main thread).
+    /// take the request now (main thread). AppKit runs one Space transition
+    /// at a time: while another window's is running the request waits for it
+    /// (space_waiting, retry_waiting_spaces).
     void reconcile_space_fullscreen(HWND hwnd);
+    /// The transition of a window destroyed while it ran has ended and the
+    /// window is closed (main thread).
+    void on_closing_space_window_done(void* closer);
     void apply_exclusive_space_system_ui(bool hide);
     void sync_exclusive_space_system_ui();
 
-    /// NSApplication became/resigned active — suspend or restore exclusive
+    /// NSApplication became/resigned active -- suspend or restore exclusive
     /// fullscreen presentation so Cmd-Tab does not leave a menu-bar-level
     /// window covering every other app.
     void on_app_did_resign_active();
@@ -1867,9 +2130,62 @@ public:
     void activate_dock_session_target();
     [[nodiscard]] bool dock_session_has_tray_target() const;
     void broadcast_dock_session_quit();
+    /// Another process whose menu bar this one, the Dock tile's owner, shows.
+    struct MenuBarPeer {
+        pid_t pid{};
+        u64 birth{};
+        bool operator==(const MenuBarPeer&) const = default;
+    };
+    void show_peer_menu_bar(const MenuBarPeer& peer, HWND hwnd, const Win32MenuBar& bar);
+    void show_own_menu_bar();
+    /// An accessory process has no menu bar (Apple, NSApplication
+    /// ActivationPolicy.accessory): when one of its windows is clicked,
+    /// macOS leaves the previous application's menu bar on screen. The Dock
+    /// tile's owner, a regular application, shows it instead. This process
+    /// sends the owner its bar and, if some other application still owns the
+    /// menu bar, lends the owner activation for the moment it takes macOS to
+    /// switch. Main thread.
+    void claim_menu_bar();
+    /// This process's menu bar changed while the owner may be showing it.
+    void publish_menu_bar();
+    /// A choice the owner's copy of this process's bar delivered: a menu
+    /// command of @p hwnd, or (@p action) a standard edit or window action.
+    void perform_forwarded_menu_choice(HWND hwnd, u16 item_id, const char* action);
+    /// The deactivation AppKit reported during a handoff was the user's.
+    void deliver_deferred_deactivation(HWND hwnd);
+    /// The owner side: this activation only moves the menu bar here; hand
+    /// activation back. True when it was that.
+    bool return_lent_activation();
+    /// The owner's side of a handoff is over: it gave activation back.
+    void finish_lent_activation();
+    /// Activation is moving between this process and a peer to switch the
+    /// menu bar: AppKit's notifications are not the user's.
+    [[nodiscard]] bool menu_bar_handoff_active() const;
+    /// A guest window sits on another Space, which activation would switch to.
+    [[nodiscard]] bool has_window_on_another_space() const;
+    /// One step of a Dock Quit (guest_quit.hpp). Main thread.
+    void tick_guest_quit();
+    void start_guest_quit();
+    void cancel_guest_quit();
+    [[nodiscard]] std::vector<GuestQuit::Window> quit_windows() const;
+    /// Ask this process to exit: WM_QUERYENDSESSION / WM_ENDSESSION, then
+    /// termination (winapi/user32/messages/session_end.hpp).
+    /// The user can see a window of this process (any thread).
+    [[nodiscard]] bool quit_window_visible() const;
+    void set_guest_session_end_handler(std::function<void()> handler) {
+        m_guest_session_end = std::move(handler);
+    }
     /// The AppUserModelID group the Dock tile of @p hwnd belongs to
     /// (NULL_HWND: the process's own identity). See dock_session_election.hpp.
     [[nodiscard]] std::string dock_session_group(HWND hwnd) const;
+    /// A window of this process is full screen (exclusive or the borderless
+    /// rule) and presents through a GPU swap chain, with VITREO_GAME_MODE on.
+    /// Such a process is a regular (foreground) app while it lasts: macOS
+    /// Game Mode is for the frontmost full-screen app, and an accessory
+    /// (agent) app is not one. AppKit main thread.
+    [[nodiscard]] bool game_presentation_active() const;
+    /// Re-run the Dock session's activation-policy decision now. Main thread.
+    void refresh_dock_session_policy();
     /// Installed by the runtime: shell::effective_app_user_model_id for this
     /// process. Without it every member of a family is one group.
     void set_app_user_model_id_resolver(std::function<std::string(HWND)> resolver);
@@ -1939,38 +2255,28 @@ private:
     /// discards the button-down of that click for this window (Learn).
     std::atomic<HWND> m_mouse_activate_eat_hwnd{NULL_HWND};
     NativeKeyboardFocusCallback m_native_keyboard_focus_callback;
+    NativeControlFocusCallback m_native_control_focus_callback;
 
     std::unordered_map<HWND, NativeWindowState> m_windows;
+    /// True while a window other than @p hwnd, destroyed ones included, is
+    /// entering or leaving its Space.
+    /// A Space transition this bridge asked for is running, or waits for
+    /// another window's: AppKit's sizes and positions are not the user's.
+    [[nodiscard]] static bool in_own_space_transition(const NativeWindowState& state) noexcept;
+    [[nodiscard]] bool other_space_transition_running(HWND hwnd) const;
+    void retry_waiting_spaces();
+    /// Close @p ns_window, now or when its running Space transition ends.
+    void close_native_window(void* ns_window, bool in_space_transition);
+    /// VtrClosingSpaceWindow* (retained) of the destroyed windows whose
+    /// transition is still running.
+    std::vector<void*> m_closing_space_windows;
 
-    /// One armed TrackMouseEvent request. Windows cancels a request when it
-    /// fires, so each flag is genuinely one-shot.
-    struct MouseTracking {
-        bool leave{false};
-        bool hover{false};
-        u32 hover_ms{0};
-        i32 origin_x{0};
-        i32 origin_y{0};
-        double hover_deadline{0.0};   ///< CACurrentMediaTime seconds
-    };
-    std::unordered_map<HWND, MouseTracking> m_mouse_tracking;
-    /// HWND the pointer was last seen over, which is what leave is measured
-    /// against.
-    HWND m_mouse_last_hwnd{NULL_HWND};
     /// Window holding mouse capture, or NULL_HWND.
     std::atomic<HWND> m_mouse_capture_hwnd{NULL_HWND};
     /// The window whose native chrome is being pressed (native_chrome_mouse_event),
     /// and which buttons (bit 0 left, bit 1 right) are down on it.
     HWND m_native_chrome_press_hwnd = NULL_HWND;
     u32 m_native_chrome_press_buttons = 0;
-    /// Last client-space pointer position seen by the pump, which is the
-    /// origin a newly armed hover dwell measures from.
-    i32 m_last_mouse_x{0};
-    i32 m_last_mouse_y{0};
-    /// Deliver any WM_MOUSELEAVE / WM_MOUSEHOVER the current pointer position
-    /// has made due. Called from the event pump.
-    void flush_mouse_tracking(MessageQueue& queue, HWND over_hwnd,
-                              i32 client_x, i32 client_y);
-
     /// Live tooltip bubbles, keyed by the tooltip control's HWND.
     std::unordered_map<HWND, void*> m_tooltip_panels;
     /// Detached Metal presentation views for HWNDs without a local NSWindow
@@ -2008,6 +2314,10 @@ private:
     mutable std::unordered_map<HWND, std::pair<i32, i32>> m_peer_present_size;
     std::unordered_map<u64, void*> m_window_scrollers; // (HWND << 1) | axis; owned by view tree.
     std::unordered_map<HWND, void*> m_controls;  ///< Child HWND → NSView* for SetWindowText
+    /// Owned top-level dialogs presented as container views inside their
+    /// owner family's window (should_embed_owned_dialog), as opposed to
+    /// WS_CHILD dialog pages, which are plain children of their parent.
+    std::unordered_set<HWND> m_embedded_owned_dialogs;
     /// Controls the guest hid with ShowWindow(SW_HIDE). Re-showing the host
     /// window must not resurrect them: a dialog that reflows itself (hiding
     /// the controls it does not need) would otherwise keep painting them.
@@ -2028,6 +2338,10 @@ private:
     /// So these views are composited beneath their siblings whatever their
     /// HWND z-order. See restack_transparent_children().
     std::unordered_set<HWND> m_transparent_children;
+    /// Statics placed above their siblings because they take no part in hit
+    /// testing (no SS_NOTIFY, no WS_CLIPSIBLINGS; cocoa_control_classes.mm),
+    /// each with its parent HWND.
+    std::unordered_map<HWND, HWND> m_paint_over_statics;
     /// Explicit SetParent relationship for peer-process compositor hosts.
     /// The HWND relationship remains stable when an OOP GPU process replaces
     /// its probe surface and the native view hierarchy is rebuilt.
@@ -2060,34 +2374,24 @@ private:
     std::unordered_map<HWND, std::vector<HWND>> m_tab_order;
     std::unordered_map<HWND, std::unordered_map<u32, HWND>> m_mnemonics;
     std::unordered_map<HWND, u32> m_pending_static_mnemonic;
-    struct ToolbarControl { std::vector<ToolbarButton> buttons; std::vector<void*> images; i32 width = 24; i32 height = 22; };
-    std::unordered_map<HWND, ToolbarControl> m_toolbars;
-    void render_toolbar(HWND hwnd);
+    std::function<void(HWND)> m_listview_wake;
+    std::mutex m_listview_event_mutex;
+    std::unordered_map<HWND, std::vector<ListViewEvent>> m_listview_events;
+    std::unordered_map<HWND, void*> m_listviews;  ///< VtrListViewController (retained)
+    std::unordered_map<HWND, std::vector<ComboExEvent>> m_comboex_events;  ///< m_listview_event_mutex
+    std::unordered_map<HWND, ComboExPresentation> m_comboex_views;
     void forget_common_control(HWND hwnd);
-    struct StatusParts { std::vector<i32> edges; std::vector<std::wstring> text; };
-    std::unordered_map<HWND, StatusParts> m_status_parts;
-    void render_status_parts(HWND hwnd);
     std::unordered_map<HWND, std::vector<u64>> m_combo_item_data;
     std::unordered_map<HWND, std::vector<std::wstring>> m_listbox_items; ///< ListBox line storage
     std::unordered_map<HWND, i32> m_listbox_selection; ///< ListBox selection index
     std::unordered_map<HWND, std::vector<std::wstring>> m_listview_items; ///< SysListView32 line storage
 
-    struct TabControlData {
-        void* tab_view{nullptr}; ///< VtrTabStripView*
-        HWND parent{0};
-        u32 ctrl_id{0};
-        std::vector<std::wstring> labels;
-        std::vector<u64> lparams;
-        std::vector<void*> page_views; ///< optional dialog page NSViews*
-        i32 selected{0};
-        usize next_page_index{0};
-    };
-    std::unordered_map<HWND, TabControlData> m_tab_controls;
 
     // WS_GROUP-aware radio grouping: each Win32 WS_GROUP group gets a distinct
     // native click selector so macOS treats it as an independent radio group.
     u32 m_radio_group_seq{0};     ///< monotonic group id source
     u32 m_active_radio_group{0};  ///< group id the next radios join
+    bool m_command_links_self_drawn{false};  ///< set_command_links_self_drawn
 
     // SysTreeView32 state, keyed by control HWND.
     struct TreeItemData {
@@ -2120,16 +2424,33 @@ private:
     /// NSMenuItem* keyed by Win32 menu item ID (for CheckMenuItem/EnableMenuItem)
     std::unordered_map<u16, void*> m_menu_items_by_id;
 
-    /// Pending check states queued before install_menu_bar (true = checked)
-    std::unordered_map<u16, bool> m_pending_check_states;
-
     /// NSMenu* keyed by Win32 HMENU handle (for AppendMenuW to find submenus)
     std::unordered_map<u32, void*> m_submenus_by_handle;
 
-    /// The HWND that owns the menu bar (for WM_COMMAND dispatch on new items)
-    HWND m_menu_target_hwnd{0};
+    /// The HWND whose menu bar is shown (for WM_COMMAND dispatch and EndMenu)
+    std::atomic<HWND> m_menu_target_hwnd{0};
+    /// Every window's menu bar. AppKit main thread.
+    std::unordered_map<HWND, Win32MenuBar> m_window_menu_bars;
+    /// The window that set its menu last: shown until one is active.
+    HWND m_last_menu_bar_hwnd{0};
+    /// install_menu_bar from a guest thread: the newest bar of each window
+    /// waiting for one coalesced main-thread update.
+    std::mutex m_menu_bar_mutex;
+    std::unordered_map<HWND, Win32MenuBar> m_menu_bars_pending;
+    HWND m_menu_bar_pending_last{0};
+    bool m_menu_bar_scheduled{false};
+    /// The bar on screen is a peer's; this process's windows do not replace
+    /// it until one of them is activated.
+    bool m_peer_menu_bar_shown{false};
+    void store_menu_bar(HWND hwnd, Win32MenuBar menu_bar);
+    /// Show the right bar if it is not the one already shown.
+    void present_menu_bar();
+    void build_menu_bar(HWND hwnd, const Win32MenuBar& menu_bar,
+                        const MenuBarPeer* peer = nullptr);
+    void update_menu_item(HWND hwnd, u16 item_id,
+                          const std::function<void(Win32MenuItem&)>& update);
 
-    bool m_app_initialized = false;
+    std::atomic<bool> m_app_initialized{false};
     bool m_app_launched = false;     ///< True once finishLaunching has been called
     bool m_automatic_termination_guard_active = false;
     bool m_app_name_set = false;  ///< True once the app name has been set from the first window
@@ -2227,6 +2548,12 @@ private:
     std::atomic<bool> m_in_live_resize{false}; ///< True while NSWindow is in live resize tracking
     std::atomic<bool> m_shutdown{false}; ///< Teardown: skip/bail cross-thread pumps
     u32 m_mouse_buttons{0};  ///< Bit 0 = left, bit 1 = right (tracked across events)
+    /// Buttons whose release an AppKit tracking loop consumed and the pump
+    /// translated in its place (pump_release_consumed_buttons): the next
+    /// matching button-up for a button that is no longer down is that same
+    /// release arriving late (a posted event), not a second one.
+    u32 m_released_by_tracking{0};
+    void pump_release_consumed_buttons(void* ns_event, MessageQueue& queue, bool wait_path = false);
     WheelDeltaAccumulator m_wheel_delta_x;
     WheelDeltaAccumulator m_wheel_delta_y;
     std::atomic<u32> m_async_mouse_presses{0}; ///< Mouse buttons pressed since async query

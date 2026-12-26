@@ -1,0 +1,7 @@
+#stdout 0
+
+#stderr 117
+C:\vvbsprobe\scripts\err_compile_const.vbs(1, 16) Microsoft VBScript compilation error: Expected literal constant
+
+
+#exit 1

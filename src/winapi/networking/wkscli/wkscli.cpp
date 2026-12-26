@@ -2,11 +2,16 @@
 /// @file wkscli.cpp
 /// @brief wkscli.dll / netapi32 join and DS role APIs
 
+#include "platform/host_computer_name.hpp"
+#include "platform/host_user_name.hpp"
 #include "wkscli.hpp"
 #include "winapi/advapi32/security/security.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/memory/heap.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/heap/heap.hpp"
+#include "winapi/kernel32/system/sysinfo.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -15,7 +20,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline wkscli {
 
 namespace {
 
@@ -40,9 +45,12 @@ constexpr u32 kUfNormalAccount = 0x0200;
 constexpr u32 kUfScript = 0x0001;
 constexpr u32 kUfDontExpirePasswd = 0x10000;
 
-// Capsule local account (matches TEB/username used elsewhere).
-static constexpr char16_t kLocalUser[] = u"VitUser";
-constexpr usize kLocalUserBytes = sizeof(kLocalUser);
+// The capsule's one local account: the Mac user's account name
+// (platform/host_user_name, advapi32 GetUserName's source), ASCII.
+static std::u16string local_user() {
+    const std::string& name = platform::host_user_name();
+    return std::u16string(name.begin(), name.end());
+}
 
 [[nodiscard]] GuestAddr heap_alloc_bytes(HeapManager* heap, usize n) {
     if (!heap || n == 0) {
@@ -224,7 +232,7 @@ void WksCliManager::net_user_get_info(Marshaler& m) {
     // error is cleared on every path, *bufptr is NULL on every failure, a NULL
     // name is NERR_BadUsername, levels other than 0/1/2/3/4/10/11/20/23/24 are
     // ERROR_INVALID_LEVEL.
-    (void)m.arg_ptr(0); // servername — local when NULL
+    (void)m.arg_ptr(0); // servername -- local when NULL
     const GuestAddr username_ptr = m.arg_ptr(1);
     const u32 level = m.arg32(2);
     const GuestAddr bufptr = m.arg_ptr(3);
@@ -240,14 +248,15 @@ void WksCliManager::net_user_get_info(Marshaler& m) {
         m.set_return(kNerrBadUsername);  // user-null-name
         return;
     }
-    // The capsule has one local account, VitUser (advapi32 SecurityStubs).
+    // The capsule has one local account (advapi32 SecurityStubs).
     std::u16string guest_name;
     for (u32 i = 0; i < 257; ++i) {
         const u16 ch = m.read_u16(username_ptr + i * 2).value_or(0);
         if (ch == 0) break;
         guest_name.push_back(static_cast<char16_t>(ch >= 'a' && ch <= 'z' ? ch - 32 : ch));
     }
-    std::u16string account(kLocalUser, kLocalUser + (kLocalUserBytes / 2 - 1));
+    const std::u16string user = local_user();
+    std::u16string account = user;
     for (auto& c : account) if (c >= u'a' && c <= u'z') c = static_cast<char16_t>(c - 32);
     if (guest_name != account) {
         m.set_return(kNerrUserNotFound);
@@ -284,7 +293,8 @@ void WksCliManager::net_user_get_info(Marshaler& m) {
                       : (is_64 ? 32u : 20u);  // level 24
     constexpr char16_t kEmpty[] = u"";
     const usize name_off = fixed;
-    const usize empty_off = name_off + kLocalUserBytes;
+    const usize user_bytes = (user.size() + 1) * sizeof(char16_t);
+    const usize empty_off = name_off + user_bytes;
     const usize sid_off = (empty_off + sizeof(kEmpty) + 3) & ~usize{3};
     const usize total = sid_off + sid.size();
     const GuestAddr buf = heap_alloc_bytes(m_heap, total);
@@ -298,7 +308,7 @@ void WksCliManager::net_user_get_info(Marshaler& m) {
         else { const u32 v = static_cast<u32>(p); std::memcpy(blob.data() + off, &v, 4); }
     };
     auto put32 = [&](usize off, u32 v) { std::memcpy(blob.data() + off, &v, 4); };
-    std::memcpy(blob.data() + name_off, kLocalUser, kLocalUserBytes);
+    std::memcpy(blob.data() + name_off, user.c_str(), user_bytes);
     std::memcpy(blob.data() + sid_off, sid.data(), sid.size());
     const GuestAddr name = buf + name_off, empty = buf + empty_off, user_sid = buf + sid_off;
     const u32 flags = kUfNormalAccount | kUfScript | kUfDontExpirePasswd;
@@ -351,8 +361,9 @@ void WksCliManager::net_user_get_info(Marshaler& m) {
         m.set_return(kErrorNotEnoughMemory);
         return;
     }
-    VITREO_TRACE("[wkscli] NetUserGetInfo level=%u -> VitUser buf=0x%llx\n",
-                 level, static_cast<unsigned long long>(buf));
+    VITREO_TRACE("[wkscli] NetUserGetInfo level=%u -> %s buf=0x%llx\n",
+                 level, platform::host_user_name().c_str(),
+                 static_cast<unsigned long long>(buf));
     m.set_return(kNerrSuccess);
 }
 
@@ -381,6 +392,126 @@ void WksCliManager::net_share_enum(Marshaler& m) {
         (void)m.write_u32(resume, 0);
     }
     VITREO_TRACE("[wkscli] NetShareEnum -> empty share list\n");
+    m.set_return(kNerrSuccess);
+}
+
+// NET_API_STATUS NetWkstaGetInfo(LMSTR servername, DWORD level, LPBYTE* bufptr)
+// https://learn.microsoft.com/en-us/windows/win32/api/lmwksta/nf-lmwksta-netwkstagetinfo
+// Levels 100 / 101 / 102 (WKSTA_INFO_10x, lmwksta.h) and 502
+// (WKSTA_INFO_502); any other level is ERROR_INVALID_LEVEL with *bufptr NULL.
+// Learn: levels 102 and 502 are for Administrators (and the Server, System and
+// Print Operators). Measured on Windows 11 (wine_staples_security_probe
+// wksta_*, x86 = x64): the last error is ERROR_IO_PENDING on every path (the
+// RPC client leaves it), PLATFORM_ID_NT (500), version 10.0, the workgroup
+// "WORKGROUP" (as NetGetJoinInformation), an empty LAN root, a NULL, empty
+// or own "\\name" server is the local computer, and level 502 is the fixed
+// workstation-service defaults below. The buffer is one process-heap block
+// freed with NetApiBufferFree.
+void WksCliManager::net_wksta_get_info(Marshaler& m) {
+    constexpr u32 kPlatformIdNt = 500;
+    constexpr u32 kErrorAccessDenied = 5;
+    // WKSTA_INFO_502 as the workstation service reports it (35 DWORDs).
+    static constexpr u32 kInfo502[35] = {
+        0x0, 0xfa, 0x10, 0x258, 0x32, 0x3c, 0x200, 0x11, 0x1800, 0xa, 0x1f4, 0xa,
+        0x1f4, 0xa, 0x3ff, 0x0, 0x3, 0x14, 0x5, 0xe10, 0x0, 0x1, 0x1, 0x1,
+        0x1, 0x1, 0x1, 0x1, 0x1, 0x0, 0x1, 0x0, 0x0, 0x0, 0x0};
+    const GuestAddr server = m.arg_ptr(0);
+    const u32 level = m.arg32(1);
+    const GuestAddr bufptr = m.arg_ptr(2);
+    const bool is_64 = m.cpu_is_64bit();
+    set_last_error(kErrorIoPending);
+    if (bufptr == 0) {
+        m.set_return(kErrorInvalidParameter);
+        return;
+    }
+    (void)m.write_ptr(bufptr, 0);
+
+    const std::string computer =
+        m_computer_name ? m_computer_name() : platform::host_computer_name().netbios;
+    if (server != 0) {
+        std::u16string name;
+        for (u32 i = 0; i < 260; ++i) {
+            const u16 ch = m.read_u16(server + i * 2).value_or(0);
+            if (ch == 0) break;
+            name.push_back(static_cast<char16_t>(ch));
+        }
+        if (name.size() >= 2 && name[0] == u'\\' && name[1] == u'\\') name.erase(0, 2);
+        auto upper = [](char16_t c) { return c >= u'a' && c <= u'z' ? static_cast<char16_t>(c - 32) : c; };
+        const std::vector<u16> own = utf8_to_utf16(computer);
+        bool local = name.empty() || name.size() == own.size();
+        for (usize i = 0; local && i < name.size(); ++i)
+            local = upper(name[i]) == upper(static_cast<char16_t>(own[i]));
+        if (!local) {
+            static std::once_flag once;
+            std::call_once(once, [] {
+                std::fprintf(stderr, "[vitreo] UNIMPLEMENTED netapi32!NetWkstaGetInfo: remote servername\n");
+            });
+            m.set_return(kErrorNotSupported);
+            return;
+        }
+    }
+    if (level != 100 && level != 101 && level != 102 && level != 502) {
+        m.set_return(kErrorInvalidLevel);
+        return;
+    }
+    if (level == 102 || level == 502) {
+        // S-1-5-32-544, enabled and not deny-only in the caller's token.
+        static const std::vector<u8> kAdministrators{1, 2, 0, 0, 0, 0, 0, 5, 32, 0, 0, 0, 0x20, 2, 0, 0};
+        bool admin = false;
+        if (m_security != nullptr) {
+            bool impersonating = false;
+            const auto id = m_security->effective_identity(impersonating);
+            for (const auto& g : id.groups) {
+                if (g.sid == kAdministrators && (g.attributes & 0x4u) != 0 && (g.attributes & 0x10u) == 0)
+                    admin = true;
+            }
+        }
+        if (!admin) {
+            m.set_return(kErrorAccessDenied);
+            return;
+        }
+    }
+
+    const usize ptr = is_64 ? 8 : 4;
+    // platform_id, computername, langroup, ver_major, ver_minor
+    // [, lanroot [, logged_on_users]], pointer-aligned; the strings follow.
+    const usize fixed = level == 100 ? (is_64 ? 32u : 20u)
+                      : level == 101 ? (is_64 ? 40u : 24u)
+                      : level == 102 ? (is_64 ? 48u : 28u)
+                                     : sizeof(kInfo502);
+    const std::vector<u16> name16 = utf8_to_utf16(computer);
+    static constexpr char16_t kWorkgroup[] = u"WORKGROUP";
+    const usize name_off = fixed;
+    const usize group_off = name_off + (name16.size() + 1) * 2;
+    const usize root_off = group_off + sizeof(kWorkgroup);
+    std::vector<u8> blob(level == 502 ? fixed : root_off + 2, 0);
+    auto put32 = [&](usize off, u32 v) { std::memcpy(blob.data() + off, &v, 4); };
+    const GuestAddr buf = heap_alloc_bytes(m_heap, blob.size());
+    if (buf == 0) {
+        m.set_return(kErrorNotEnoughMemory);
+        return;
+    }
+    auto put_ptr = [&](usize off, u64 v) { std::memcpy(blob.data() + off, &v, ptr); };
+    if (level == 502) {
+        std::memcpy(blob.data(), kInfo502, sizeof(kInfo502));
+    } else {
+        const OsVersionInfo version{};
+        std::memcpy(blob.data() + name_off, name16.data(), name16.size() * 2);
+        std::memcpy(blob.data() + group_off, kWorkgroup, sizeof(kWorkgroup));
+        put32(0, kPlatformIdNt);
+        put_ptr(ptr, buf + name_off);
+        put_ptr(2 * ptr, buf + group_off);
+        put32(3 * ptr, version.major_version);
+        put32(3 * ptr + 4, version.minor_version);
+        if (level >= 101) put_ptr(3 * ptr + 8, buf + root_off);
+        if (level == 102) put32(4 * ptr + 8, 1);  // the one interactive user
+    }
+    if (m.memory().write_bytes(buf, blob.data(), blob.size()).is_err() || m.write_ptr(bufptr, buf).is_err()) {
+        heap_free_ptr(m_heap, buf);
+        (void)m.write_ptr(bufptr, 0);
+        m.set_return(kErrorNotEnoughMemory);
+        return;
+    }
     m.set_return(kNerrSuccess);
 }
 
@@ -416,51 +547,36 @@ static void impl_NetShareEnum(Marshaler& m, WksCliManager& mgr) {
     mgr.net_share_enum(m);
 }
 
+static void impl_NetWkstaGetInfo(Marshaler& m, WksCliManager& mgr) {
+    mgr.net_wksta_get_info(m);
+}
+
 // =============================================================================
 // Export Table Factory
 // =============================================================================
 
+namespace {
+
+constexpr ExportRow<WksCliManager> kWksCliExports[] = {
+    row<WksCliManager, impl_NetGetJoinInformation>("NetGetJoinInformation", 1, 12),
+    row<WksCliManager, impl_DsRoleGetPrimaryDomainInformation>("DsRoleGetPrimaryDomainInformation", 2, 12),
+    row<WksCliManager, impl_DsRoleFreeMemory>("DsRoleFreeMemory", 3, 4),
+    row<WksCliManager, impl_NetGetAadJoinInformation>("NetGetAadJoinInformation", 4, 8),
+    row<WksCliManager, impl_NetFreeAadJoinInformation>("NetFreeAadJoinInformation", 5, 4),
+    row<WksCliManager, impl_NetUserGetInfo>("NetUserGetInfo", 6, 16),
+    row<WksCliManager, impl_NetShareEnum>("NetShareEnum", 7, 28),
+    row<WksCliManager, impl_NetWkstaGetInfo>("NetWkstaGetInfo", 0, 12),
+};
+
+}  // namespace
+
 DllExports create_wkscli_thunks(WksCliManager& mgr) {
     DllExports exports;
-    exports.entries.reserve(7);
+    exports.entries.reserve(8);
 
-    exports.entries.push_back(ExportEntry{
-        "NetGetJoinInformation", 1,
-        [&mgr](Marshaler& m) { impl_NetGetJoinInformation(m, mgr); },
-        12
-    });
-    exports.entries.push_back(ExportEntry{
-        "DsRoleGetPrimaryDomainInformation", 2,
-        [&mgr](Marshaler& m) { impl_DsRoleGetPrimaryDomainInformation(m, mgr); },
-        12
-    });
-    exports.entries.push_back(ExportEntry{
-        "DsRoleFreeMemory", 3,
-        [&mgr](Marshaler& m) { impl_DsRoleFreeMemory(m, mgr); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "NetGetAadJoinInformation", 4,
-        [&mgr](Marshaler& m) { impl_NetGetAadJoinInformation(m, mgr); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "NetFreeAadJoinInformation", 5,
-        [&mgr](Marshaler& m) { impl_NetFreeAadJoinInformation(m, mgr); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "NetUserGetInfo", 6,
-        [&mgr](Marshaler& m) { impl_NetUserGetInfo(m, mgr); },
-        16
-    });
-    exports.entries.push_back(ExportEntry{
-        "NetShareEnum", 7,
-        [&mgr](Marshaler& m) { impl_NetShareEnum(m, mgr); },
-        28
-    });
+    append_rows(exports, kWksCliExports, mgr);
 
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::wkscli

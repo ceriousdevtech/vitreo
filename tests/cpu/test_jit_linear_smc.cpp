@@ -17,7 +17,7 @@ namespace {
 // Gap #1: the linear store path must still drive SMC invalidation. A store
 // whose address is in the compiled-code span routes through the write helper
 // (which calls notify_executable_write), so a cached block on that page is
-// invalidated — even though the raw inline store would have skipped it.
+// invalidated -- even though the raw inline store would have skipped it.
 TEST_F(JitLinearTest, LinearStoreIntoCodePageInvalidatesBlock) {
     // Cache a victim block at the code region so its page is in the code span.
     std::vector<u8> victim = {0xB8, 0x11, 0x22, 0x33, 0x44,  // MOV EAX, imm32
@@ -158,6 +158,139 @@ TEST_F(JitLinearTest, ExecutableWriteLogOverflowSentinelClearsAllBlocks) {
     m_memory->notify_executable_write(0, 0);
     EXPECT_EQ(m_cache->size(), 0u)
         << "executable-write overflow sentinel did not clear JIT cache";
+}
+
+// A thread that slept through more executable writes than the history ring
+// holds gets the lost-history sentinel at its next sync. When every write it
+// missed was purged by its writer (another JIT thread's observer, which also
+// unlinks the edges into what it wrote), only this thread's cache can be
+// stale: it is cleared, and the process-wide link generation stays put so no
+// other thread's patched links fail closed.
+TEST_F(JitLinearTest, LostHistoryOfWriterPurgedWritesClearsOnlyThisCache) {
+    std::vector<u8> victim = {0xB8, 0x11, 0x22, 0x33, 0x44, 0xC3};
+    ASSERT_TRUE(m_memory->write_bytes(kCode, victim.data(), victim.size()));
+    BasicBlock vblock = build_block(victim);
+    ASSERT_NE(m_jit->compile(vblock), nullptr);
+    m_cache->insert(vblock);
+    ASSERT_EQ(m_cache->size(), 1u);
+    const u32 generation_before = JitCompiler::link_generation_for_test();
+
+    std::thread writer([&] {
+        m_memory->set_thread_executable_write_observer(
+            [](GuestAddr, usize, u64) { return true; });
+        // Too wide to follow page by page: sleeping past it loses history.
+        m_memory->notify_executable_write(kData, usize{64} << 20);
+        for (int i = 0; i < 5000; ++i) {
+            m_memory->notify_executable_write(
+                kData + static_cast<GuestAddr>(i) * 0x1000, 16);
+        }
+        m_memory->clear_thread_executable_write_observer();
+    });
+    writer.join();
+
+    EXPECT_TRUE(m_jit->synchronize_executable_writes());
+    EXPECT_EQ(m_cache->size(), 0u) << "lost history left this cache's blocks";
+    EXPECT_EQ(JitCompiler::link_generation_for_test(), generation_before)
+        << "writer-purged lost history failed every link in the process closed";
+    EXPECT_NE(m_jit->compile(vblock), nullptr);
+}
+
+// The same lag with one lost write no observer purged (a foreign writer):
+// nothing may have unlinked the sites into it, so every patched link in the
+// process must fail closed.
+TEST_F(JitLinearTest, LostHistoryWithForeignWriteBumpsLinkGeneration) {
+    std::vector<u8> victim = {0xB8, 0x11, 0x22, 0x33, 0x44, 0xC3};
+    ASSERT_TRUE(m_memory->write_bytes(kCode, victim.data(), victim.size()));
+    BasicBlock vblock = build_block(victim);
+    ASSERT_NE(m_jit->compile(vblock), nullptr);
+    m_cache->insert(vblock);
+    const u32 generation_before = JitCompiler::link_generation_for_test();
+
+    std::thread writers([&] {
+        m_memory->notify_executable_write(kCode, victim.size());  // no observer
+        m_memory->set_thread_executable_write_observer(
+            [](GuestAddr, usize, u64) { return true; });
+        // Too wide to follow page by page: sleeping past it loses history.
+        m_memory->notify_executable_write(kData, usize{64} << 20);
+        for (int i = 0; i < 5000; ++i) {
+            m_memory->notify_executable_write(
+                kData + static_cast<GuestAddr>(i) * 0x1000, 16);
+        }
+        m_memory->clear_thread_executable_write_observer();
+    });
+    writers.join();
+
+    EXPECT_TRUE(m_jit->synchronize_executable_writes());
+    EXPECT_EQ(m_cache->size(), 0u);
+    EXPECT_NE(JitCompiler::link_generation_for_test(), generation_before)
+        << "lost history hid an unpurged foreign write";
+}
+
+// Every thread that slept through the same foreign write used to reset the
+// whole process again, one after the other. The first reset covers them all;
+// the others still clear their own caches.
+TEST_F(JitLinearTest, LostForeignWriteResetsLinksOnceForAllThreads) {
+    std::vector<u8> victim = {0xB8, 0x11, 0x22, 0x33, 0x44, 0xC3};
+    ASSERT_TRUE(m_memory->write_bytes(kCode, victim.data(), victim.size()));
+    BasicBlock vblock = build_block(victim);
+    ASSERT_NE(m_jit->compile(vblock), nullptr);
+    m_cache->insert(vblock);
+
+    const auto lose_history = [&] {
+        std::thread([&] {
+            m_memory->notify_executable_write(kCode, victim.size());  // no observer
+            m_memory->set_thread_executable_write_observer(
+                [](GuestAddr, usize, u64) { return true; });
+            // Too wide to follow page by page: sleeping past it loses history.
+            m_memory->notify_executable_write(kData, usize{64} << 20);
+            for (int i = 0; i < 5000; ++i) {
+                m_memory->notify_executable_write(
+                    kData + static_cast<GuestAddr>(i) * 0x1000, 16);
+            }
+            m_memory->clear_thread_executable_write_observer();
+        }).join();
+    };
+    std::atomic<int> stage{0};
+    u32 other_before = 0, other_after = 0;
+    std::thread other([&] {
+        BlockCache cache;
+        JitCompiler jit(*m_memory);
+        jit.set_block_cache(&cache);
+        stage.store(1);
+        while (stage.load() != 2) std::this_thread::yield();
+        other_before = JitCompiler::link_generation_for_test();
+        EXPECT_TRUE(jit.synchronize_executable_writes());
+        other_after = JitCompiler::link_generation_for_test();
+        jit.set_block_cache(nullptr);
+    });
+    while (stage.load() != 1) std::this_thread::yield();
+    lose_history();
+    const u32 before = JitCompiler::link_generation_for_test();
+    EXPECT_TRUE(m_jit->synchronize_executable_writes());
+    EXPECT_NE(JitCompiler::link_generation_for_test(), before);
+    EXPECT_EQ(m_cache->size(), 0u);
+    stage.store(2);
+    other.join();
+    EXPECT_EQ(other_after, other_before) << "the same writes reset links twice";
+
+    // A later foreign write needs its own reset.
+    lose_history();
+    const u32 again = JitCompiler::link_generation_for_test();
+    EXPECT_TRUE(m_jit->synchronize_executable_writes());
+    EXPECT_NE(JitCompiler::link_generation_for_test(), again);
+}
+
+TEST(JitPatchedTargets, MergeIntoPagesCoversEveryRange) {
+    std::vector<std::pair<GuestAddr, GuestAddr>> targets = {
+        {0x5010, 0x5020}, {0x1000, 0x1001}, {0x1FF0, 0x2010},
+        {0x5800, 0x5900}, {0x9000, 0xA000}, {0x7FFF, 0x8000}};
+    JitCompiler::merge_targets_into_pages(targets);
+    const std::vector<std::pair<GuestAddr, GuestAddr>> pages = {
+        {0x1000, 0x3000}, {0x5000, 0x6000}, {0x7000, 0x8000}, {0x9000, 0xA000}};
+    EXPECT_EQ(targets, pages);
+    std::vector<std::pair<GuestAddr, GuestAddr>> none;
+    JitCompiler::merge_targets_into_pages(none);
+    EXPECT_TRUE(none.empty());
 }
 
 TEST_F(JitLinearTest, ForeignThreadFlushInvalidatesOwningThreadCache) {

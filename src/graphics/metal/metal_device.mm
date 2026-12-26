@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file metal_device.mm
-/// @brief Metal GPU device singleton — Objective-C++ implementation
+/// @brief Metal GPU device singleton -- Objective-C++ implementation
 
 #import <Metal/Metal.h>
 #import <IOSurface/IOSurface.h>
@@ -22,12 +22,14 @@
 #include <chrono>
 #include "graphics/metal/metal_texture.hpp"
 #include "graphics/metal/metal_shared_resource.hpp"
+#include "graphics/metal/graphics_metal_switches.hpp"
 #include "core/memory/host_memory_floor.hpp"
 
 #include <mach/mach.h>
 
 #include <algorithm>
 #include <array>
+#include <numeric>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -49,6 +51,7 @@
 #include "graphics/metal/metal_backend_texture_2d.hpp"
 #include "graphics/metal/metal_backend_state.hpp"
 #include "graphics/metal/metal_backend_descriptor_table.hpp"
+#include "core/base/status_log.hpp"
 
 using namespace vitreo;
 
@@ -64,11 +67,46 @@ MetalDevice::MetalDevice() {
 
         m_device = (__bridge_retained void*)device;
         m_device_name = [[device name] UTF8String];
+        // Apple Metal Feature Set Tables, “Texture buffer pixel formats”.
+        // Query only these formats: the API asserts on unavailable formats.
+        constexpr MTLPixelFormat typed_buffer_formats[] = {
+            MTLPixelFormatA8Unorm,
+            MTLPixelFormatR8Unorm, MTLPixelFormatR8Snorm,
+            MTLPixelFormatR8Uint, MTLPixelFormatR8Sint,
+            MTLPixelFormatRG8Unorm, MTLPixelFormatRG8Snorm,
+            MTLPixelFormatRG8Uint, MTLPixelFormatRG8Sint,
+            MTLPixelFormatRGBA8Unorm, MTLPixelFormatRGBA8Snorm,
+            MTLPixelFormatRGBA8Uint, MTLPixelFormatRGBA8Sint,
+            MTLPixelFormatBGRA8Unorm,
+            MTLPixelFormatR16Unorm, MTLPixelFormatR16Snorm,
+            MTLPixelFormatR16Uint, MTLPixelFormatR16Sint, MTLPixelFormatR16Float,
+            MTLPixelFormatRG16Unorm, MTLPixelFormatRG16Snorm,
+            MTLPixelFormatRG16Uint, MTLPixelFormatRG16Sint, MTLPixelFormatRG16Float,
+            MTLPixelFormatRGBA16Unorm, MTLPixelFormatRGBA16Snorm,
+            MTLPixelFormatRGBA16Uint, MTLPixelFormatRGBA16Sint, MTLPixelFormatRGBA16Float,
+            MTLPixelFormatR32Uint, MTLPixelFormatR32Sint, MTLPixelFormatR32Float,
+            MTLPixelFormatRG32Uint, MTLPixelFormatRG32Sint, MTLPixelFormatRG32Float,
+            MTLPixelFormatRGBA32Uint, MTLPixelFormatRGBA32Sint, MTLPixelFormatRGBA32Float,
+            MTLPixelFormatRGB10A2Unorm, MTLPixelFormatRGB10A2Uint, MTLPixelFormatRG11B10Float,
+        };
+        for (const auto format : typed_buffer_formats) {
+            const auto alignment = [device minimumLinearTextureAlignmentForPixelFormat:format];
+            if (alignment != 0) {
+                m_typed_buffer_alignment =
+                    std::lcm(m_typed_buffer_alignment, static_cast<usize>(alignment));
+            }
+        }
         m_recommended_working_set_size =
             static_cast<u64>([device recommendedMaxWorkingSetSize]);
 
         // -- Command queue ---------------------------------------------------
-        id<MTLCommandQueue> queue = [device newCommandQueue];
+        // Room for MetalSubmitQueue::kMaxListsInFlight uncompleted command
+        // buffers and the helpers' own: a queue from newCommandQueue stops
+        // handing out command buffers at 64 (Apple, MTLDevice
+        // newCommandQueueWithMaxCommandBufferCount:), which a frame of
+        // spliced command lists -- one command buffer each -- reaches.
+        id<MTLCommandQueue> queue =
+            [device newCommandQueueWithMaxCommandBufferCount:1024];
         m_command_queue = (__bridge_retained void*)queue;
 
         // -- Capability queries ----------------------------------------------
@@ -88,7 +126,7 @@ MetalDevice::MetalDevice() {
         // 32-bit float filtering / MSAA (Apple family)
         m_msaa_32bit = [device supportsFamily:MTLGPUFamilyApple1];
 
-        std::fprintf(stderr,
+        VITREO_LOG(
             "[metal] device : %s\n"
             "[metal] maxBuf : %llu MB\n"
             "[metal] maxTex : %u\n"
@@ -213,10 +251,15 @@ bool MetalDevice::supports_float32_multisample_resolve() const {
 }
 
 u64 MetalDevice::max_buffer_length() const {
+    // Asked for every storage-buffer descriptor a Vulkan app writes.
+    return m_device == nullptr ? 0 : m_max_buffer_size;
+}
+
+u32 MetalDevice::max_threadgroup_memory_length() const {
     if (m_device == nullptr) return 0;
     @autoreleasepool {
         id<MTLDevice> device = (__bridge id<MTLDevice>)m_device;
-        return static_cast<u64>([device maxBufferLength]);
+        return static_cast<u32>([device maxThreadgroupMemoryLength]);
     }
 }
 
@@ -229,6 +272,16 @@ bool MetalDevice::supports_framebuffer_fetch() const {
         id<MTLDevice> device = (__bridge id<MTLDevice>)m_device;
         return [device supportsFamily:MTLGPUFamilyApple1];
     }
+}
+
+bool MetalDevice::requires_buffer_atomic_lowering() const noexcept {
+    if (@available(macOS 14.0, *)) {
+        id<MTLDevice> device = (__bridge id<MTLDevice>)m_device;
+        // MSL 3.1 and a texture-atomic GPU family are both required.
+        return ![device supportsFamily:MTLGPUFamilyMetal3] &&
+               ![device supportsFamily:MTLGPUFamilyApple6];
+    }
+    return true;
 }
 
 bool MetalDevice::supports_raster_order_groups() const {
@@ -297,7 +350,7 @@ bool MetalDevice::supports_descriptor_tables() const noexcept {
     // argument buffer, which D3D's u# space needs, and the higher resource
     // counts that are the whole reason for using one. A Tier 1 device reports
     // false and its frontends stay on the flat path with its narrower register
-    // counts, which is honest rather than silently wrong.
+    // counts, which is right rather than silently wrong.
     id<MTLDevice> device = (__bridge id<MTLDevice>)native_device();
     if (device == nil) return false;
     return device.argumentBuffersSupport == MTLArgumentBuffersTier2;
@@ -306,10 +359,23 @@ bool MetalDevice::supports_descriptor_tables() const noexcept {
 std::unique_ptr<BackendDescriptorTable> MetalDevice::create_descriptor_table(
     const BackendDescriptorTableDesc& desc) {
     if (!supports_descriptor_tables() || desc.slot_count == 0) return nullptr;
-    auto table = std::make_unique<MetalBackendDescriptorTable>(
-        native_device(), desc);
+    std::unique_ptr<BackendDescriptorTable> table;
+    if (desc.held_by_frontend && MetalResidency::instance().available()) {
+        table = std::make_unique<MetalHeldDescriptorTable>(native_device(), desc);
+    } else {
+        table = std::make_unique<MetalBackendDescriptorTable>(native_device(), desc);
+    }
     if (!table->valid()) return nullptr;
     return table;
+}
+
+u64 MetalDevice::sampler_word(const BackendSamplerDesc& desc) {
+    if (!available()) return 0;
+    // The cache keeps its states for the process's life.
+    MetalPassStateCache cache(native_device());
+    void* const state = cache.sampler_state(desc);
+    if (state == nullptr) return 0;
+    @autoreleasepool { return ((__bridge id<MTLSamplerState>)state).gpuResourceID._impl; }
 }
 
 std::unique_ptr<BackendSamplerState> MetalDevice::create_sampler_state(
@@ -471,25 +537,51 @@ void MetalDevice::attachment_barrier(BackendTexture2D* texture) {
         auto* metal = static_cast<MetalBackendTexture2D*>(texture);
         const auto& local = metal->local_texture();
         const auto& desc = texture->desc();
-        id<MTLTexture> native = (__bridge id<MTLTexture>)metal->native_handle();
         // Standalone private allocations and ordinary placement heaps have
         // stable native allocation identities/ranges. Shared, sparse,
         // linear and borrowed storage keep the unconditional boundary.
-        const bool known_storage = local &&
-            (native.heap != nil
-                 ? native.heap.type == MTLHeapTypePlacement
-                 : desc.heap == nullptr && !local->desc().heap_placed);
-        if (local && !metal->shared_local() && !desc.shareable &&
-            !desc.tiled && known_storage &&
-            [native respondsToSelector:@selector(isSparse)] && !native.isSparse &&
-            !local->desc().shareable &&
-            !local->desc().placement_sparse &&
-            native.storageMode == MTLStorageModePrivate &&
-            native.buffer == nil && native.iosurface == nullptr) {
-            scope = metal->native_handle();
+        if (local && metal->native_handle() == local->handle() &&
+            !metal->shared_local() && !desc.shareable && !desc.tiled &&
+            !local->desc().shareable && !local->desc().placement_sparse) {
+            using Storage = MetalTexture::NativeStorage;
+            const Storage storage = local->native_storage();
+            if (storage == Storage::Placed ||
+                (storage == Storage::Own && desc.heap == nullptr && !local->desc().heap_placed)) {
+                scope = local->handle();
+            }
         }
     }
     MetalSubmitQueue::instance().record_attachment_barrier(scope);
+}
+
+bool MetalDevice::precise_attachment_transitions() const {
+    return switches::graphics_metal::metal_precise_attachment_barriers.enabled();
+}
+
+void MetalDevice::attachment_transition(BackendTexture2D* texture) {
+    if (!precise_attachment_transitions()) {
+        attachment_barrier(texture);
+        return;
+    }
+    // A transition needs only the identity of what it names: the open pass
+    // ends when that texture (or a view of it) is one of its attachments
+    // (encode_op_attachment_barrier). Storage mode and heap placement do not
+    // matter. The identity must be the one a pass binds, though: borrowed
+    // handles and mirrored shared stores can swap theirs, and tiled storage
+    // is mapped elsewhere, so those keep the unconditional boundary.
+    void* scope = nullptr;
+    if (texture != nullptr && texture->valid()) {
+        auto* metal = static_cast<MetalBackendTexture2D*>(texture);
+        const auto& local = metal->local_texture();
+        const auto& desc = texture->desc();
+        if (local && !metal->shared_local() && !desc.shareable && !desc.tiled &&
+            !local->desc().shareable && !local->desc().placement_sparse &&
+            metal->native_handle() != nullptr &&
+            metal->native_handle() == local->handle()) {
+            scope = metal->native_handle();
+        }
+    }
+    MetalSubmitQueue::instance().record_attachment_barrier(scope, true);
 }
 
 bool MetalDevice::tiled_resource_barrier() {

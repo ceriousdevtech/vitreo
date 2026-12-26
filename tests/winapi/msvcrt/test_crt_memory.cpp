@@ -2,18 +2,24 @@
 /// @brief Tests for CRT guest-memory operations
 
 #include <gtest/gtest.h>
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include <winapi/msvcrt/memory/crt_memory.hpp>
 #include "winapi/msvcrt/text/crt_string.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/msvcrt/runtime/cxx_eh.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/memory/guest_memory.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nt_status.hpp"
+#include "winapi/msvcrt/runtime/cxx_eh.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <sstream>
 #include <limits>
 #include <mutex>
 #include <thread>
@@ -30,6 +36,130 @@ protected:
 
 namespace {
 #include "crt_errno_oracle.inc"
+}
+
+TEST_F(CrtMemoryTest, CxxThrowExceptionRecordsMatchWindowsAbi) {
+    const auto exports = create_crt_memory_thunks(manager);
+    const auto entry = std::find_if(exports.entries.begin(), exports.entries.end(),
+                                    [](const auto& row) { return row.name == "_CxxThrowException"; });
+    ASSERT_NE(entry, exports.entries.end());
+
+    for (const bool x64 : {false, true}) {
+        SCOPED_TRACE(x64 ? "x64" : "x86");
+        const GuestAddr image = x64 ? 0x140000000ull : 0x400000u;
+        const GuestAddr heap = x64 ? 0x210000000ull : 0x500000u;
+        constexpr GuestAddr launch_raise = 0x76001000u;
+        constexpr GuestAddr crt_entry = 0x77002000u;
+        ASSERT_TRUE(memory.map_region(image, 0x1000, MemoryProtection::ReadWrite).is_ok());
+        ASSERT_TRUE(memory.map_region(heap, 0x1000, MemoryProtection::ReadWrite).is_ok());
+        manager.set_cxx_throw_services({
+            [image](GuestAddr address) { return address >= image && address < image + 0x1000 ? image : 0; },
+            [] { return launch_raise; },
+        });
+        const GuestAddr object_slot = image + 0x180;
+        const GuestAddr info_slot = image + 0x220;
+        const GuestAddr prefix_slot = heap + 0x100;
+        const GuestAddr info_object = heap + 0x200;
+        const GuestAddr stack = heap + 0x800;
+        const u32 pointer_size = x64 ? 8 : 4;
+        const auto write_pointer = [&](GuestAddr address, GuestAddr value) {
+            if (x64) {
+                ASSERT_TRUE(memory.write_u64(address, value).is_ok());
+            } else {
+                ASSERT_TRUE(memory.write_u32(address, static_cast<u32>(value)).is_ok());
+            }
+        };
+
+        std::ifstream rows(std::string(VITREO_ORACLE_PROBE_DIR) +
+                           (x64 ? "/cxx_throw_record_probe64.expected"
+                                : "/cxx_throw_record_probe32.expected"));
+        ASSERT_TRUE(rows.good());
+        unsigned replayed = 0;
+        for (std::string row; std::getline(rows, row);) {
+            if (!row.starts_with("msvcrt.dll ")) continue;
+            std::istringstream line(row);
+            std::string dll, scenario;
+            line >> dll >> scenario;
+            SCOPED_TRACE(scenario);
+            std::map<std::string, std::string> fields;
+            for (std::string field; line >> field;) {
+                const auto position = field.find('=');
+                ASSERT_NE(position, std::string::npos);
+                fields.emplace(field.substr(0, position), field.substr(position + 1));
+            }
+            const auto number = [&](const char* name) -> u64 {
+                const auto it = fields.find(name);
+                if (it == fields.end()) {
+                    ADD_FAILURE() << "missing oracle field " << name;
+                    return 0;
+                }
+                return std::strtoull(it->second.c_str(), nullptr, 16);
+            };
+
+            GuestAddr object = object_slot;
+            GuestAddr info = info_slot;
+            u32 attributes = 0;
+            write_pointer(object_slot, 0);
+            write_pointer(prefix_slot, 0);
+            if (scenario == "heap") info = heap;
+            else if (scenario == "null") object = info = 0;
+            else if (scenario == "no-info") info = 0;
+            else if (scenario == "no-object") object = 0;
+            else if (scenario == "bad-info") info = 1;
+            else if (scenario.starts_with("attr-")) {
+                attributes = static_cast<u32>(std::strtoul(scenario.c_str() + 5, nullptr, 16));
+            } else if (scenario.starts_with("winrt-")) {
+                attributes = 0x10;
+                write_pointer(object_slot, prefix_slot + pointer_size);
+                if (scenario == "winrt-no-object") object = 0;
+                if (scenario == "winrt-bad-prefix") write_pointer(prefix_slot, 1);
+                if (scenario == "winrt-empty-info" || scenario == "winrt-prepare") {
+                    write_pointer(prefix_slot, info_object);
+                }
+            }
+            ASSERT_TRUE(memory.write_u32(info_slot, attributes).is_ok());
+
+            cpu::CpuState cpu;
+            Marshaler marshaler(memory);
+            if (x64) {
+                cpu.init_long_mode();
+                cpu.gpr.rcx = object;
+                cpu.gpr.rdx = info;
+            } else {
+                cpu.init_protected_mode();
+                write_pointer(stack + 4, object);
+                write_pointer(stack + 8, info);
+            }
+            cpu.rip = crt_entry;
+            cpu.set_sp(stack);
+            marshaler.attach_cpu(cpu);
+            entry->handler(marshaler);
+            const auto& raised = cpu.pending_raise;
+            ASSERT_TRUE(raised.active);
+            if (scenario == "winrt-empty-info" || scenario == "winrt-prepare") {
+                EXPECT_EQ(raised.code, nt_status::STATUS_NOT_IMPLEMENTED);
+                EXPECT_EQ(raised.address, crt_entry);
+                continue;
+            }
+            ++replayed;
+            EXPECT_EQ(raised.code, number("code"));
+            EXPECT_EQ(raised.flags, number("flags"));
+            EXPECT_EQ(raised.num_args, number("args"));
+            EXPECT_EQ(raised.record, number("chain"));
+            EXPECT_EQ(raised.address, fields["addr"] == "kernelbase" ? launch_raise : crt_entry);
+            if (fields.contains("magic")) {
+                EXPECT_EQ(raised.args[0], number("magic"));
+                EXPECT_EQ(raised.args[1] == object, number("object_matches") != 0);
+                EXPECT_EQ(raised.args[2] == info, number("info_matches") != 0);
+                if (x64) EXPECT_EQ(raised.args[3], fields["base"] == "image" ? image : 0);
+                note_cxx_exception_caught();
+            } else {
+                EXPECT_EQ(raised.args[0], number("access"));
+                EXPECT_EQ(raised.args[1], number("fault"));
+            }
+        }
+        EXPECT_EQ(replayed, 17u);
+    }
 }
 
 TEST_F(CrtMemoryTest, ErrnoAccessorsMatchWindowsBothAbisAndThreads) {
@@ -93,7 +223,7 @@ TEST_F(CrtMemoryTest, ErrnoAccessorsMatchWindowsBothAbisAndThreads) {
 //
 // Missing one is worse than it looks. Vitreo derives every `_o_`-prefixed
 // downlevel forwarder from an existing export, so no `_free_base` also means no
-// `_o__free_base` — and a DLL importing that gets the missing-export stub,
+// `_o__free_base` -- and a DLL importing that gets the missing-export stub,
 // whose 0xFFFFFFFF is then used as a heap pointer.
 TEST_F(CrtMemoryTest, BaseHeapEntryPointsShareTheWrapperHeap) {
     auto exports = create_crt_memory_thunks(manager);
@@ -336,7 +466,7 @@ TEST(CrtMemoryGrowthTest, FreeReturnsTheBlockForReuse) {
     EXPECT_EQ(second, first) << "a freed block of the same capacity must be "
                                 "reused rather than growing the arena";
 
-    // A larger request must NOT take that block: the free lists are keyed on
+    // A larger request must not take that block: the free lists are keyed on
     // exact capacity precisely so a recycled block can never be too small.
     manager.crt_free(second);
     const GuestAddr bigger = manager.crt_malloc(4096);
@@ -377,7 +507,7 @@ TEST(CrtMemoryGrowthTest, OversizedRequestFailsAndSetsErrno) {
 
     // Learn malloc: fail only when memory is unavailable or size exceeds
     // _HEAP_MAXREQ (≈ SIZE_MAX). A request of 4 GiB+1 must not be rejected by
-    // an artificial u32 ceiling — it may still fail with ENOMEM if the guest
+    // an artificial u32 ceiling -- it may still fail with ENOMEM if the guest
     // address space cannot map it.
     EXPECT_EQ(
         manager.crt_malloc(static_cast<usize>(

@@ -1,0 +1,47 @@
+bits=64
+Open(NULL) rc=0 handle_set=1 gle=0
+Open(NULL,NULL) rc=87
+Open("") rc=0 handle_set=1
+Close(q2) rc=0
+empty size-call rc=14 need=0 gle=4660
+empty full rc=14 need=0 total=3435973632 counters=3435973836 freq_nonzero=0 stamp_nonzero=0 time_nonzero=0 year_ok=0
+empty small(8) rc=14 need=0
+empty null-need rc=87
+Add(unknown set, wildcard) rc=0 status=4200 size=44 index=0
+after-unknown size-call rc=8 need=48 gle=4660
+after-unknown full rc=0 need=48 total=48 counters=0 freq_nonzero=1 stamp_nonzero=1 time_nonzero=1 year_ok=1
+after-unknown   byte_after_total=0xcc
+after-unknown small(8) rc=8 need=48
+after-unknown null-need rc=87
+Info size-call rc=0 need=0
+Add(unknown set, id 1, no name) rc=0 status=4200
+Add(size 8) rc=87 status=30583
+Add(NULL,0) rc=87
+Add(cb 4) rc=87
+Delete(unknown) rc=0 status=4200
+Add(valid, size 8) rc=87 status0=30583 status1=30583
+Add(valid, valid) rc=0 status0=4200 status1=4200
+Add(valid, truncated) rc=87 status0=30583 status1=30583
+Add(size 46 unaligned) rc=87 status0=30583
+Info(buffer) rc=0 need=0 byte0=0x00
+Info(null need) rc=87
+Delete(NULL,0) rc=87
+fresh Delete(unknown) rc=0 status=4200
+fresh-after-delete size-call rc=8 need=48 gle=4660
+fresh-after-delete full rc=0 need=48 total=48 counters=0 freq_nonzero=1 stamp_nonzero=1 time_nonzero=1 year_ok=1
+fresh-after-delete   byte_after_total=0xcc
+fresh-after-delete small(8) rc=8 need=48
+fresh-after-delete null-need rc=87
+Add(NULL handle) rc=87
+Close rc=0
+Close(NULL) rc=87
+NtQSI(0x91,len=0) st=0xc0000004 ret=2 b0_bool=0 b1_bool=0 b2=0xcc
+NtQSI(0x91,len=1) st=0xc0000004 ret=2 b0_bool=0 b1_bool=0 b2=0xcc
+NtQSI(0x91,len=2) st=0x00000000 ret=2 b0_bool=1 b1_bool=1 b2=0xcc
+NtQSI(0x91,len=3) st=0x00000000 ret=2 b0_bool=1 b1_bool=1 b2=0xcc
+NtQSI(0x91,len=4) st=0x00000000 ret=2 b0_bool=1 b1_bool=1 b2=0xcc
+NtQSI(0x91,NULL,2) st=0xc0000005 ret=3735928559
+NtQSI(0x91,buf,2,NULL) st=0x00000000
+reg BuildLab rc=0 type=1 nonempty=1
+reg BuildLabEx rc=0 type=1 nonempty=1
+reg BuildBranch rc=0 type=1 nonempty=1

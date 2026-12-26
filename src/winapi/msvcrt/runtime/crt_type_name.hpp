@@ -19,10 +19,10 @@
 #include <string>
 #include <string_view>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 /// The text msvcrt's type_info::name() returns for the decorated name stored
 /// in type_info::_M_d_name (including its leading '.').
 [[nodiscard]] std::string msvcrt_type_info_name(std::string_view decorated);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

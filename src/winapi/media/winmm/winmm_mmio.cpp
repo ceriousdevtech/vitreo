@@ -23,8 +23,8 @@
 #include "winapi/media/winmm/winmm_internal.hpp"
 #include "winapi/media/winmm/winmm_mmio_abi.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/user32/messages/user32_case.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "capsule/vfs/win32_full_path.hpp"
@@ -36,7 +36,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline winmm {
 
 using namespace mmio_sdk;
 
@@ -1601,4 +1601,4 @@ void WinmmManager::impl_mmioBuiltinIOProc(Marshaler& m, bool mem) {
     m.set_return(static_cast<u64>(r));
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winmm

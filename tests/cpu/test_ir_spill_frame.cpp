@@ -45,16 +45,50 @@ TEST(IrSpillFrame, PlannerReusesDeadSlotsAcrossMixedWidths) {
     block.is_64bit = true;
     block.entry_rip = 0x100010000ull;
     IrBuilder builder(block);
+    std::vector<u32> last_use;
     for (std::size_t i = 0; i < SpillFrame::kSlotCount * 3; ++i) {
         builder.set_rip(block.entry_rip + i * 5);
         const auto width = (i & 1) ? Type::I32 : Type::I64;
         const auto value = builder.constant(width, i);
+        last_use.resize(block.next_value);
+        last_use[value] = static_cast<u32>(block.insts.size());
         builder.gpr_write(GuestReg{static_cast<u8>(i % 16), width}, value);
     }
     std::vector<u8> slots(block.next_value, 0xFF);
-    ASSERT_TRUE(plan_spill_slots(block, &slots));
+    ASSERT_TRUE(plan_spill_slots(block, last_use, &slots));
     for (const auto& instruction : block.insts) {
         if (instruction.defines_value()) EXPECT_EQ(slots[instruction.result], 0u);
+    }
+}
+
+TEST(IrSpillFrame, PlannerKeepsInputsThroughUseAndReusesLowestHole) {
+    for (bool wide : {false, true}) {
+        IrBlock block;
+        block.is_64bit = wide;
+        const Type type = wide ? Type::I64 : Type::I32;
+        IrBuilder builder(block);
+        const auto a = builder.constant(type, 1);
+        const auto b = builder.constant(type, 2);
+        const auto unused = builder.constant(type, 3);
+        const auto sum = builder.binary(Op::Add, type, a, b);
+        const auto next = builder.binary(Op::Add, type, a, sum);
+        const auto result = builder.binary(Op::Add, type, next, sum);
+        builder.gpr_write(GuestReg{0, type}, result);
+        std::vector<u32> last_use(block.next_value);
+        last_use[a] = 4;
+        last_use[b] = 3;
+        last_use[sum] = 5;
+        last_use[next] = 5;
+        last_use[result] = 6;
+
+        std::vector<u8> slots(block.next_value, 0xFF);
+        ASSERT_TRUE(plan_spill_slots(block, last_use, &slots));
+        EXPECT_EQ(slots[a], 0u);
+        EXPECT_EQ(slots[b], 1u);
+        EXPECT_EQ(slots[unused], 2u); // Dead immediately after its definition.
+        EXPECT_EQ(slots[sum], 2u); // Both inputs are live at this definition.
+        EXPECT_EQ(slots[next], 1u); // Only b has expired.
+        EXPECT_EQ(slots[result], 0u); // a has now expired too.
     }
 }
 
@@ -69,10 +103,14 @@ TEST(IrSpillFrame, PlannerAcceptsCapacityAndRejectsOneMoreLiveValue) {
         for (std::size_t i = 0; i < count; ++i)
             values.push_back(builder.constant(Type::I64, i));
         // Every definition remains live until after the last definition.
-        for (auto value : values)
+        std::vector<u32> last_use(block.next_value);
+        for (auto value : values) {
+            last_use[value] = static_cast<u32>(block.insts.size());
             builder.gpr_write(GuestReg{0, Type::I64}, value);
+        }
         std::vector<u8> slots(block.next_value, 0xFF);
-        EXPECT_EQ(plan_spill_slots(block, &slots), count <= SpillFrame::kSlotCount);
+        EXPECT_EQ(plan_spill_slots(block, last_use, nullptr), count <= SpillFrame::kSlotCount);
+        EXPECT_EQ(plan_spill_slots(block, last_use, &slots), count <= SpillFrame::kSlotCount);
         if (count <= SpillFrame::kSlotCount) {
             for (std::size_t i = 0; i < count; ++i)
                 EXPECT_EQ(slots[values[i]], i);

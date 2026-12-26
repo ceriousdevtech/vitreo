@@ -14,7 +14,7 @@
 #include <core/memory/guest_memory.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/core/thunk_registry.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/system/shlwapi/shlwapi.hpp>
 
 #include <cstdio>

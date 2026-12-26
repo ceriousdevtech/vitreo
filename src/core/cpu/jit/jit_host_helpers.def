@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+// Vitreo - Windows Runtime Engine for macOS ARM64
+//
+// Host helpers emitted code may call through emit_host_addr_imm64, by stable
+// ID: the line number order below IS the ID. A translation image calls a
+// helper as `LDR X16, [X20, #host_helpers + id*8]`, so the same words call the
+// same helper in every process and across vitreo rebuilds, as long as this
+// list (and each helper's ABI) is unchanged; the image header carries
+// host_helper_list_hash() and a mismatched image is refused.
+//
+// APPEND ONLY. Never reorder or remove a line (that renumbers every helper
+// after it and invalidates every image); retire a helper by leaving its line.
+// Changing a listed helper's arguments or results: bump kHostHelperAbiVersion
+// (jit_host_helpers.hpp). A helper missing here still compiles everywhere,
+// but an image declines its block (a relocation).
+VITREO_HOST_HELPER(jit_atomic_xchg16)
+VITREO_HOST_HELPER(jit_atomic_xchg64)
+VITREO_HOST_HELPER(jit_atomic_xchg8)
+VITREO_HOST_HELPER(jit_check_call_alignment)
+VITREO_HOST_HELPER(jit_cmpxchg16)
+VITREO_HOST_HELPER(jit_cmpxchg16b)
+VITREO_HOST_HELPER(jit_cmpxchg64)
+VITREO_HOST_HELPER(jit_cmpxchg8)
+VITREO_HOST_HELPER(jit_cvtsi2sd_r32)
+VITREO_HOST_HELPER(jit_cvtsi2sd_r64)
+VITREO_HOST_HELPER(jit_cvtsi2ss_r64)
+VITREO_HOST_HELPER(jit_discard_mxcsr_exceptions)
+VITREO_HOST_HELPER(jit_div_rm64)
+VITREO_HOST_HELPER(jit_fnsave)
+VITREO_HOST_HELPER(jit_fpu_apply_loaded_control_word)
+VITREO_HOST_HELPER(jit_fpu_apply_rounding)
+VITREO_HOST_HELPER(jit_fpu_clear_host)
+VITREO_HOST_HELPER(jit_fpu_deliver_pending)
+VITREO_HOST_HELPER(jit_fpu_harvest)
+VITREO_HOST_HELPER(jit_fpu_math)
+VITREO_HOST_HELPER(jit_frstor)
+VITREO_HOST_HELPER(jit_fxsave_fxrstor)
+VITREO_HOST_HELPER(jit_idiv_rm64)
+VITREO_HOST_HELPER(jit_ir_atomic_rmw)
+VITREO_HOST_HELPER(jit_ir_divide)
+VITREO_HOST_HELPER(jit_ir_flags_image)
+VITREO_HOST_HELPER(jit_ir_flags_install)
+VITREO_HOST_HELPER(jit_lock_adc32)
+VITREO_HOST_HELPER(jit_lock_adc64)
+VITREO_HOST_HELPER(jit_lock_add64)
+VITREO_HOST_HELPER(jit_lock_alu16)
+VITREO_HOST_HELPER(jit_lock_alu8)
+VITREO_HOST_HELPER(jit_lock_and64)
+VITREO_HOST_HELPER(jit_lock_bt64)
+VITREO_HOST_HELPER(jit_lock_btc64)
+VITREO_HOST_HELPER(jit_lock_btr64)
+VITREO_HOST_HELPER(jit_lock_bts64)
+VITREO_HOST_HELPER(jit_lock_cmpxchg16)
+VITREO_HOST_HELPER(jit_lock_cmpxchg16b)
+VITREO_HOST_HELPER(jit_lock_cmpxchg64)
+VITREO_HOST_HELPER(jit_lock_dec64)
+VITREO_HOST_HELPER(jit_lock_inc64)
+VITREO_HOST_HELPER(jit_lock_neg32)
+VITREO_HOST_HELPER(jit_lock_neg64)
+VITREO_HOST_HELPER(jit_lock_not32)
+VITREO_HOST_HELPER(jit_lock_not64)
+VITREO_HOST_HELPER(jit_lock_or64)
+VITREO_HOST_HELPER(jit_lock_sbb32)
+VITREO_HOST_HELPER(jit_lock_sbb64)
+VITREO_HOST_HELPER(jit_lock_sub64)
+VITREO_HOST_HELPER(jit_lock_xadd16)
+VITREO_HOST_HELPER(jit_lock_xadd64)
+VITREO_HOST_HELPER(jit_lock_xadd8)
+VITREO_HOST_HELPER(jit_lock_xor32)
+VITREO_HOST_HELPER(jit_lock_xor64)
+VITREO_HOST_HELPER(jit_pcmpxstrx)
+VITREO_HOST_HELPER(jit_publish_mxcsr)
+VITREO_HOST_HELPER(jit_raise_divide_error)
+VITREO_HOST_HELPER(jit_require_align16)
+VITREO_HOST_HELPER(jit_require_align32)
+VITREO_HOST_HELPER(jit_round_op)
+VITREO_HOST_HELPER(jit_sse41_op)
+VITREO_HOST_HELPER(jit_sse_apply_rounding)
+VITREO_HOST_HELPER(jit_virtual_tsc_ticks)

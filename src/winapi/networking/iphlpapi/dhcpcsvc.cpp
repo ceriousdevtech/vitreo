@@ -2,8 +2,9 @@
 /// @brief dhcpcsvc.dll: DHCP client API over the host's cached DHCPv4 lease.
 
 #include "iphlpapi_internal.hpp"
+#include "winapi/core/export_table.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline iphlpapi {
 
 namespace {
 
@@ -135,21 +136,29 @@ void impl_DhcpRequestParams(Marshaler& m) {
     m.set_return(NO_ERROR);
 }
 
+// DWORD DhcpCApiInitialize(LPDWORD Version): Windows reports
+// DHCPCAPI_VERSION_V2 and accepts NULL (iphlp_misc_probe dhcp-init*).
+void dhcpcsvc_DhcpCApiInitialize(Marshaler& m) {
+        const GuestAddr version = m.arg_ptr(0);
+        if (version) (void)m.write_u32(version, kDhcpcapiVersionV2);
+        m.set_return(NO_ERROR);
+}
+
+// VOID DhcpCApiCleanup(void).
+void dhcpcsvc_DhcpCApiCleanup(Marshaler& m) { m.set_return(0u); }
+
+constexpr ExportRow<void> kDhcpcsvcExports[] = {
+    row<void, dhcpcsvc_DhcpCApiInitialize>("DhcpCApiInitialize", 0, 4),
+    row<void, dhcpcsvc_DhcpCApiCleanup>("DhcpCApiCleanup", 0, 0),
+    row<void, impl_DhcpRequestParams>("DhcpRequestParams", 0, 44),
+};
+
 }  // namespace
 
 DllExports create_dhcpcsvc_thunks() {
     DllExports exports;
-    // DWORD DhcpCApiInitialize(LPDWORD Version): Windows reports
-    // DHCPCAPI_VERSION_V2 and accepts NULL (iphlp_misc_probe dhcp-init*).
-    exports.entries.push_back({"DhcpCApiInitialize", 0, [](Marshaler& m) {
-        const GuestAddr version = m.arg_ptr(0);
-        if (version) (void)m.write_u32(version, kDhcpcapiVersionV2);
-        m.set_return(NO_ERROR);
-    }, 4});
-    // VOID DhcpCApiCleanup(void).
-    exports.entries.push_back({"DhcpCApiCleanup", 0, [](Marshaler& m) { m.set_return(0u); }, 0});
-    exports.entries.push_back({"DhcpRequestParams", 0, [](Marshaler& m) { impl_DhcpRequestParams(m); }, 44});
+    append_rows(exports, kDhcpcsvcExports);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::iphlpapi

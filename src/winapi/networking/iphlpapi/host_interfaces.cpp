@@ -368,14 +368,385 @@ void split_addrs(const u8* p, const u8* end, int addrs, std::array<const sockadd
     }
     return v6_address(a, scope);
 }
-#endif
 
-[[nodiscard]] std::string ascii_upper_hex(u32 v, int digits) {
-    static constexpr char kHex[] = "0123456789ABCDEF";
-    std::string out(static_cast<usize>(digits), '0');
-    for (int i = digits - 1; i >= 0; --i) { out[static_cast<usize>(i)] = kHex[v & 15u]; v >>= 4; }
-    return out;
+// ---------------------------------------------------------------------------
+// snapshot_host_interfaces phases
+// ---------------------------------------------------------------------------
+/// Link layer: build one interface from its AF_LINK entry.
+[[nodiscard]] HostInterface link_interface(const ifaddrs* e,
+                                           const std::unordered_map<std::string, ScInterface>& sc_ifaces,
+                                           int media_socket) {
+    const auto* link = reinterpret_cast<const sockaddr_dl*>(e->ifa_addr);
+    const auto* data = static_cast<const if_data*>(e->ifa_data);
+    HostInterface iface;
+    iface.bsd_name = e->ifa_name;
+    iface.index = link->sdl_index;
+    iface.host_flags = e->ifa_flags;
+    iface.loopback = (e->ifa_flags & IFF_LOOPBACK) != 0;
+    const u32 host_type = data ? data->ifi_type : 0;
+    iface.link_mtu = data ? data->ifi_mtu : 0;
+    iface.ip_mtu = iface.link_mtu;
+    iface.link_speed = data ? data->ifi_baudrate : 0;
+    if (link->sdl_alen > 0 && link->sdl_alen <= kIF_MAX_PHYS_ADDRESS_LENGTH) {
+        const auto* mac = reinterpret_cast<const u8*>(LLADDR(link));
+        iface.mac.assign(mac, mac + link->sdl_alen);
+    }
+    const auto sc = sc_ifaces.find(iface.bsd_name);
+    const std::string sc_type = sc == sc_ifaces.end() ? std::string() : sc->second.type;
+    const bool wireless = sc_type == "IEEE80211";
+    iface.hardware = sc != sc_ifaces.end() && (sc_type == "Ethernet" || wireless || sc_type == "FireWire");
+    const bool p2p = (e->ifa_flags & IFF_POINTOPOINT) != 0;
+
+    // ipifcons.h IFTYPE is the IANA ifType the host already reports, except
+    // where BSD uses private numbers (gif, stf) or reports Wi-Fi as Ethernet.
+    if (iface.loopback) {
+        iface.if_type = kIF_TYPE_SOFTWARE_LOOPBACK;
+        iface.media_type = static_cast<u32>(kLoopbackMediaType);
+        iface.physical_medium = static_cast<u32>(kLoopbackPhysicalMediumType);
+        iface.access_type = static_cast<u32>(kLoopbackAccessType);
+        iface.tunnel_type = static_cast<u32>(kLoopbackTunnelType);
+        iface.link_speed = kLoopbackTransmitLinkSpeed;
+        iface.ip_mtu = kLoopbackIpMtu;
+        iface.link_mtu = kLoopbackLinkMtu;
+    } else if (wireless) {
+        iface.if_type = kIF_TYPE_IEEE80211;
+        iface.media_type = kNdisMediumNative802_11;
+        iface.physical_medium = kNdisPhysicalMediumNative802_11;
+        iface.access_type = kNET_IF_ACCESS_BROADCAST;
+    } else if (host_type == IFT_GIF || host_type == IFT_STF) {
+        iface.if_type = kIF_TYPE_TUNNEL;
+        iface.tunnel_type = host_type == IFT_STF ? kTUNNEL_TYPE_6TO4 : kTUNNEL_TYPE_DIRECT;
+        iface.media_type = kNdisMediumTunnel;
+        iface.physical_medium = kNdisPhysicalMediumUnspecified;
+        iface.access_type = kNET_IF_ACCESS_POINT_TO_POINT;
+    } else if (host_type == IFT_PPP) {
+        iface.if_type = kIF_TYPE_PPP;
+        iface.media_type = kNdisMediumWan;
+        iface.physical_medium = kNdisPhysicalMediumUnspecified;
+        iface.access_type = kNET_IF_ACCESS_POINT_TO_POINT;
+    } else if (host_type == IFT_ETHER || host_type == IFT_BRIDGE || host_type == IFT_L2VLAN ||
+               host_type == IFT_IEEE8023ADLAG) {
+        iface.if_type = host_type;
+        iface.media_type = kNdisMedium802_3;
+        iface.physical_medium = iface.hardware ? kNdisPhysicalMedium802_3 : kNdisPhysicalMediumUnspecified;
+        iface.access_type = kNET_IF_ACCESS_BROADCAST;
+    } else {
+        // Layer-3 interfaces without a link header (utun, ipsec, cellular).
+        iface.if_type = host_type ? host_type : kIF_TYPE_OTHER;
+        iface.media_type = kNdisMediumIP;
+        iface.physical_medium = kNdisPhysicalMediumUnspecified;
+        iface.access_type = p2p ? kNET_IF_ACCESS_POINT_TO_POINT : kNET_IF_ACCESS_POINT_TO_MULTI_POINT;
+    }
+    iface.connection_type = kNET_IF_CONNECTION_DEDICATED;
+    const bool up = (e->ifa_flags & IFF_UP) != 0;
+    bool running = (e->ifa_flags & IFF_RUNNING) != 0;
+    // Carrier: Darwin keeps IFF_RUNNING on Ethernet ports with no link;
+    // the media status is what ifconfig reports as active/inactive.
+    if (media_socket >= 0) {
+        ifmediareq media{};
+        std::strncpy(media.ifm_name, e->ifa_name, sizeof(media.ifm_name) - 1);
+        if (::ioctl(media_socket, SIOCGIFMEDIA, &media) == 0 && (media.ifm_status & IFM_AVALID))
+            running = running && (media.ifm_status & IFM_ACTIVE) != 0;
+    }
+    iface.admin_status = up ? kNET_IF_ADMIN_STATUS_UP : kNET_IF_ADMIN_STATUS_DOWN;
+    iface.oper_status = up && running ? kIfOperStatusUp : kIfOperStatusDown;
+    iface.media_connect_state = !up ? kMediaConnectStateUnknown
+                              : running ? kMediaConnectStateConnected : kMediaConnectStateDisconnected;
+    if (!iface.loopback) {
+        if (iface.hardware) iface.status_flags |= kStatusHardwareInterface | kStatusConnectorPresent;
+        if (up && !running) iface.status_flags |= kStatusNotMediaConnected;
+    }
+    iface.guid = interface_guid_for_name(iface.bsd_name);
+    // A distinct, stable identity for the network the interface is on.
+    iface.network_guid = interface_guid_for_name(iface.bsd_name + "/network");
+    // NET_LUID: the software loopback adapter is NetLuidIndex 0 on Windows
+    // (iphlp_adapters_probe gaa-loopback luid_index_is_nonzero=0).
+    iface.luid = make_luid(iface.if_type, iface.loopback ? 0 : iface.index);
+    if (iface.loopback) {
+        iface.friendly_name = kLoopbackFriendlyName;
+        iface.description = kLoopbackDescription;
+    } else if (sc != sc_ifaces.end() && !sc->second.display_name.empty()) {
+        iface.friendly_name = sc->second.display_name;
+        iface.description = sc->second.display_name;
+    } else {
+        iface.friendly_name = iface.bsd_name;
+        iface.description = iface.bsd_name;
+    }
+    return iface;
 }
+
+/// IPv4 address of one AF_INET entry.
+void add_v4_address(const ifaddrs* e, HostInterface& iface) {
+    UnicastAddress u;
+    u.address = v4_address(reinterpret_cast<const sockaddr_in*>(e->ifa_addr)->sin_addr);
+    if (e->ifa_netmask) {
+        const auto& mask = reinterpret_cast<const sockaddr_in*>(e->ifa_netmask)->sin_addr;
+        u.prefix_length = prefix_from_mask(reinterpret_cast<const u8*>(&mask), 4);
+    } else {
+        u.prefix_length = 32;
+    }
+    iface.ipv4_enabled = true;
+    iface.unicast.push_back(u);
+}
+
+/// IPv6 address of one AF_INET6 entry, with flags and lifetimes when v6_socket is open.
+void add_v6_address(const ifaddrs* e, HostInterface& iface, int v6_socket, i64 now) {
+    const auto* sin6 = reinterpret_cast<const sockaddr_in6*>(e->ifa_addr);
+    UnicastAddress u;
+    u.address = kernel_v6(sin6, iface.index);
+    // Windows' software loopback adapter has ::1 only; lo0's fe80::1 is
+    // a Darwin artefact with no Windows counterpart.
+    if (iface.loopback && v6_link_local(u.address.bytes)) return;
+    if (e->ifa_netmask) {
+        const auto& mask = reinterpret_cast<const sockaddr_in6*>(e->ifa_netmask)->sin6_addr;
+        u.prefix_length = prefix_from_mask(mask.s6_addr, 16);
+    } else {
+        u.prefix_length = 128;
+    }
+    iface.ipv6_enabled = true;
+    // Address flags and lifetimes (netinet6/in6_var.h); both are only
+    // needed for the full adapter view.
+    u32 flags6 = 0;
+    if (v6_socket >= 0) {
+        in6_ifreq request{};
+        std::strncpy(request.ifr_name, e->ifa_name, sizeof(request.ifr_name) - 1);
+        request.ifr_ifru.ifru_addr = *sin6;
+        if (::ioctl(v6_socket, SIOCGIFAFLAG_IN6, &request) == 0) flags6 = static_cast<u32>(request.ifr_ifru.ifru_flags6);
+        in6_ifreq life{};
+        std::strncpy(life.ifr_name, e->ifa_name, sizeof(life.ifr_name) - 1);
+        life.ifr_ifru.ifru_addr = *sin6;
+        if (::ioctl(v6_socket, SIOCGIFALIFETIME_IN6, &life) == 0) {
+            const auto& lt = life.ifr_ifru.ifru_lifetime;
+            auto remaining = [&](time_t at) -> u32 {
+                if (at == 0) return 0xFFFFFFFFu;
+                return at <= now ? 0u : static_cast<u32>(std::min<i64>(at - now, 0xFFFFFFFEll));
+            };
+            u.valid_lifetime = remaining(lt.ia6t_expire);
+            u.preferred_lifetime = remaining(lt.ia6t_preferred);
+            u.lease_lifetime = u.valid_lifetime;
+        }
+    }
+    if (flags6 & IN6_IFF_ANYCAST) {
+        iface.anycast.push_back(u.address);
+        return;
+    }
+    if (flags6 & IN6_IFF_DUPLICATED) u.dad_state = kIpDadStateDuplicate;
+    else if (flags6 & (IN6_IFF_TENTATIVE | IN6_IFF_OPTIMISTIC)) u.dad_state = kIpDadStateTentative;
+    else if (flags6 & (IN6_IFF_DEPRECATED | IN6_IFF_DETACHED)) u.dad_state = kIpDadStateDeprecated;
+    else u.dad_state = kIpDadStatePreferred;
+    const bool link_local = v6_link_local(u.address.bytes);
+    if (v6_loopback(u.address.bytes)) {
+        u.prefix_origin = kIpPrefixOriginWellKnown;
+        u.suffix_origin = kIpSuffixOriginWellKnown;
+    } else if (link_local) {
+        // Windows reports LinkLayerAddress for link-local suffixes even
+        // when they are randomized (iphlp_adapters_probe raw-gaa).
+        u.prefix_origin = kIpPrefixOriginWellKnown;
+        u.suffix_origin = kIpSuffixOriginLinkLayerAddress;
+    } else if (flags6 & IN6_IFF_DYNAMIC) {
+        u.prefix_origin = kIpPrefixOriginDhcp;
+        u.suffix_origin = kIpSuffixOriginDhcp;
+    } else if (flags6 & IN6_IFF_AUTOCONF) {
+        u.prefix_origin = kIpPrefixOriginRouterAdvertisement;
+        u.suffix_origin = (flags6 & (IN6_IFF_TEMPORARY | IN6_IFF_SECURED))
+            ? kIpSuffixOriginRandom : kIpSuffixOriginLinkLayerAddress;
+    } else {
+        u.prefix_origin = kIpPrefixOriginManual;
+        u.suffix_origin = kIpSuffixOriginManual;
+    }
+    // Only global, stable addresses are registered in DNS.
+    if (!link_local && !v6_loopback(u.address.bytes) && !(flags6 & IN6_IFF_TEMPORARY))
+        u.flags |= kIP_ADAPTER_ADDRESS_DNS_ELIGIBLE;
+    iface.unicast.push_back(u);
+}
+
+/// IP addresses of every interface already found on the link layer.
+void collect_addresses(ifaddrs* head, std::map<std::string, HostInterface>& by_name, int v6_socket, i64 now) {
+    for (auto* e = head; e; e = e->ifa_next) {
+        if (!e->ifa_name || !e->ifa_addr) continue;
+        auto it = by_name.find(e->ifa_name);
+        if (it == by_name.end()) continue;
+        HostInterface& iface = it->second;
+        if (e->ifa_addr->sa_family == AF_INET) {
+            add_v4_address(e, iface);
+        } else if (e->ifa_addr->sa_family == AF_INET6) {
+            add_v6_address(e, iface, v6_socket, now);
+        }
+    }
+}
+
+/// Counters and 64-bit link speed (RTM_IFINFO2) and multicast groups (RTM_NEWMADDR2).
+/// Returns the interfaces by index, which read_default_gateways also uses.
+[[nodiscard]] std::unordered_map<u32, HostInterface*> read_interface_list(
+    std::map<std::string, HostInterface>& by_name) {
+    const auto list = route_sysctl(0, NET_RT_IFLIST2);
+    std::unordered_map<u32, HostInterface*> by_index;
+    for (auto& [name, iface] : by_name) by_index[iface.index] = &iface;
+    for (usize off = 0; off + sizeof(u16) + 2 <= list.size();) {
+        const auto* hdr = reinterpret_cast<const rt_msghdr*>(list.data() + off);
+        if (hdr->rtm_msglen == 0 || off + hdr->rtm_msglen > list.size()) break;
+        const u8* msg = list.data() + off;
+        off += hdr->rtm_msglen;
+        if (hdr->rtm_type == RTM_IFINFO2) {
+            const auto* ifm = reinterpret_cast<const if_msghdr2*>(msg);
+            auto found = by_index.find(ifm->ifm_index);
+            if (found == by_index.end()) continue;
+            HostInterface& iface = *found->second;
+            const auto& d = ifm->ifm_data;
+            if (!iface.loopback) {
+                iface.link_speed = d.ifi_baudrate;
+                iface.counters.in_octets = d.ifi_ibytes;
+                iface.counters.in_ucast = d.ifi_ipackets >= d.ifi_imcasts ? d.ifi_ipackets - d.ifi_imcasts : 0;
+                iface.counters.in_nucast = d.ifi_imcasts;
+                iface.counters.in_discards = d.ifi_iqdrops;
+                iface.counters.in_errors = d.ifi_ierrors;
+                iface.counters.in_unknown = d.ifi_noproto;
+                iface.counters.out_octets = d.ifi_obytes;
+                iface.counters.out_ucast = d.ifi_opackets >= d.ifi_omcasts ? d.ifi_opackets - d.ifi_omcasts : 0;
+                iface.counters.out_nucast = d.ifi_omcasts;
+                iface.counters.out_errors = d.ifi_oerrors;
+            }
+        } else if (hdr->rtm_type == RTM_NEWMADDR2) {
+            const auto* ifmam = reinterpret_cast<const ifma_msghdr2*>(msg);
+            auto found = by_index.find(ifmam->ifmam_index);
+            if (found == by_index.end()) continue;
+            std::array<const sockaddr*, RTAX_MAX> addrs{};
+            split_addrs(msg + sizeof(ifma_msghdr2), msg + ifmam->ifmam_msglen, ifmam->ifmam_addrs, addrs);
+            const sockaddr* group = addrs[RTAX_IFA];
+            if (!group) continue;
+            HostInterface& iface = *found->second;
+            if (group->sa_family == AF_INET) {
+                iface.multicast.push_back(v4_address(reinterpret_cast<const sockaddr_in*>(group)->sin_addr));
+            } else if (group->sa_family == AF_INET6) {
+                NetAddress a = kernel_v6(reinterpret_cast<const sockaddr_in6*>(group), iface.index);
+                a.scope_id = v6_scope_id(a.bytes, iface.zone_indices());
+                iface.multicast.push_back(a);
+            }
+        }
+    }
+    return by_index;
+}
+
+/// Default gateways from the routing table (both families, scoped or not).
+void read_default_gateways(const std::unordered_map<u32, HostInterface*>& by_index) {
+    for (int family : {AF_INET6, AF_INET}) {
+        const auto dump = route_sysctl(family, NET_RT_DUMP);
+        for (usize off = 0; off + sizeof(rt_msghdr) <= dump.size();) {
+            const auto* rtm = reinterpret_cast<const rt_msghdr*>(dump.data() + off);
+            if (rtm->rtm_msglen == 0 || off + rtm->rtm_msglen > dump.size()) break;
+            const u8* msg = dump.data() + off;
+            off += rtm->rtm_msglen;
+            if ((rtm->rtm_flags & (RTF_UP | RTF_GATEWAY)) != (RTF_UP | RTF_GATEWAY) || (rtm->rtm_flags & RTF_HOST)) continue;
+            std::array<const sockaddr*, RTAX_MAX> addrs{};
+            split_addrs(msg + sizeof(rt_msghdr), msg + rtm->rtm_msglen, rtm->rtm_addrs, addrs);
+            const sockaddr* dst = addrs[RTAX_DST];
+            const sockaddr* gw = addrs[RTAX_GATEWAY];
+            const sockaddr* mask = addrs[RTAX_NETMASK];
+            if (!dst || !gw || dst->sa_family != family || gw->sa_family != family) continue;
+            // Default route: destination and netmask all zero.
+            bool zero_dst = true, zero_mask = true;
+            const u8* dbytes = family == AF_INET
+                ? reinterpret_cast<const u8*>(&reinterpret_cast<const sockaddr_in*>(dst)->sin_addr)
+                : reinterpret_cast<const u8*>(&reinterpret_cast<const sockaddr_in6*>(dst)->sin6_addr);
+            for (usize i = 0; i < (family == AF_INET ? 4u : 16u); ++i) if (dbytes[i]) zero_dst = false;
+            if (mask && mask->sa_len > 0) {
+                const usize start = family == AF_INET ? offsetof(sockaddr_in, sin_addr) : offsetof(sockaddr_in6, sin6_addr);
+                for (usize i = start; i < mask->sa_len; ++i) if (reinterpret_cast<const u8*>(mask)[i]) zero_mask = false;
+            }
+            if (!zero_dst || !zero_mask) continue;
+            auto found = by_index.find(rtm->rtm_index);
+            if (found == by_index.end()) continue;
+            HostInterface& iface = *found->second;
+            NetAddress a = family == AF_INET
+                ? v4_address(reinterpret_cast<const sockaddr_in*>(gw)->sin_addr)
+                : kernel_v6(reinterpret_cast<const sockaddr_in6*>(gw), iface.index);
+            if (family == AF_INET6) a.scope_id = v6_scope_id(a.bytes, iface.zone_indices());
+            if (std::find(iface.gateways.begin(), iface.gateways.end(), a) == iface.gateways.end())
+                iface.gateways.push_back(a);
+        }
+    }
+}
+
+/// Configuration from SystemConfiguration: IP enablement, DHCP lease,
+/// per-service DNS servers and suffix.
+void apply_sc_services(std::map<std::string, HostInterface>& by_name) {
+    const auto services = sc_services();
+    for (auto& [name, iface] : by_name) {
+        const auto svc = services.find(name);
+        if (svc == services.end()) continue;
+        const ScService& s = svc->second;
+        if (!s.ipv4_method.empty()) iface.ipv4_enabled = true;
+        if (!s.ipv6_method.empty()) iface.ipv6_enabled = true;
+        iface.dhcp_enabled = s.ipv4_method == "DHCP" || s.ipv4_method == "BOOTP";
+        iface.dns_suffix = s.domain;
+        for (const auto& text : s.dns_servers) {
+            in_addr a4{};
+            in6_addr a6{};
+            if (::inet_pton(AF_INET, text.c_str(), &a4) == 1) {
+                iface.dns_servers.push_back(v4_address(a4));
+            } else {
+                const std::string bare = text.substr(0, text.find('%'));
+                if (::inet_pton(AF_INET6, bare.c_str(), &a6) == 1) {
+                    NetAddress a = v6_address(a6, 0);
+                    a.scope_id = v6_scope_id(a.bytes, iface.zone_indices());
+                    iface.dns_servers.push_back(a);
+                }
+            }
+        }
+        if (iface.dhcp_enabled && s.has_lease) {
+            iface.lease_obtained = s.lease_start;
+            iface.lease_expires = s.lease_expires;
+            iface.dhcp_options = s.dhcp_options;
+            if (s.dhcp_server) {
+                NetAddress server;
+                server.family = kGuestAfInet;
+                std::memcpy(server.bytes.data(), s.dhcp_server->data(), 4);
+                iface.dhcp_server = server;
+            }
+        }
+    }
+}
+
+/// IPv4 address origins, address/gateway ordering and metrics of one interface.
+void finalize_interface(HostInterface& iface, i64 now) {
+    for (auto& u : iface.unicast) {
+        if (!u.address.is_v4()) continue;
+        u.dad_state = kIpDadStatePreferred;
+        const u8 first = u.address.bytes[0], second = u.address.bytes[1];
+        if (first == 127) {
+            u.prefix_origin = kIpPrefixOriginWellKnown;
+            u.suffix_origin = kIpSuffixOriginWellKnown;
+        } else if (first == 169 && second == 254) {
+            u.prefix_origin = kIpPrefixOriginWellKnown;
+            u.suffix_origin = kIpSuffixOriginLinkLayerAddress;
+        } else if (iface.dhcp_enabled && iface.lease_obtained) {
+            u.prefix_origin = kIpPrefixOriginDhcp;
+            u.suffix_origin = kIpSuffixOriginDhcp;
+            const i64 left = iface.lease_expires > now ? iface.lease_expires - now : 0;
+            u.valid_lifetime = static_cast<u32>(std::min<i64>(left, 0xFFFFFFFEll));
+            u.preferred_lifetime = u.valid_lifetime;
+            u.lease_lifetime = u.valid_lifetime;
+        } else {
+            u.prefix_origin = kIpPrefixOriginManual;
+            u.suffix_origin = kIpSuffixOriginManual;
+        }
+        if (first != 127 && !(first == 169 && second == 254)) u.flags |= kIP_ADAPTER_ADDRESS_DNS_ELIGIBLE;
+    }
+    // Windows lists IPv6 unicast addresses before IPv4 ones (gaa-loopback).
+    std::stable_partition(iface.unicast.begin(), iface.unicast.end(),
+                          [](const UnicastAddress& u) { return !u.address.is_v4(); });
+    auto multicast_less = [](const NetAddress& a, const NetAddress& b) {
+        if (a.family != b.family) return a.family == kGuestAfInet6;
+        return a.bytes < b.bytes;
+    };
+    std::sort(iface.multicast.begin(), iface.multicast.end(), multicast_less);
+    iface.multicast.erase(std::unique(iface.multicast.begin(), iface.multicast.end()), iface.multicast.end());
+    std::stable_partition(iface.gateways.begin(), iface.gateways.end(),
+                          [](const NetAddress& a) { return !a.is_v4(); });
+    iface.ipv4_metric = iface.ipv4_enabled ? automatic_metric(iface) : 0;
+    iface.ipv6_metric = iface.ipv6_enabled ? automatic_metric(iface) : 0;
+}
+#endif
 
 struct TypeName { u32 type; const char* name; };
 // NDIS interface-name prefixes (iphlp_adapters_probe name-type): any other
@@ -496,19 +867,6 @@ const HostInterface* Snapshot::by_guid(const std::array<u8, 16>& guid) const noe
     return nullptr;
 }
 
-std::string format_guid_braced(const std::array<u8, 16>& g) {
-    const u32 d1 = static_cast<u32>(g[0]) | (static_cast<u32>(g[1]) << 8) | (static_cast<u32>(g[2]) << 16) |
-                   (static_cast<u32>(g[3]) << 24);
-    const u32 d2 = static_cast<u32>(g[4]) | (static_cast<u32>(g[5]) << 8);
-    const u32 d3 = static_cast<u32>(g[6]) | (static_cast<u32>(g[7]) << 8);
-    std::string out = "{" + ascii_upper_hex(d1, 8) + "-" + ascii_upper_hex(d2, 4) + "-" + ascii_upper_hex(d3, 4) + "-";
-    for (usize i = 8; i < 16; ++i) {
-        if (i == 10) out += "-";
-        out += ascii_upper_hex(g[i], 2);
-    }
-    return out + "}";
-}
-
 std::string ndis_interface_name(u64 luid) {
     const u32 type = luid_if_type(luid);
     std::string prefix;
@@ -575,102 +933,7 @@ Snapshot snapshot_host_interfaces(SnapshotDetail detail) {
     // Link layer first: every interface has exactly one AF_LINK entry.
     for (auto* e = head; e; e = e->ifa_next) {
         if (!e->ifa_name || !e->ifa_addr || e->ifa_addr->sa_family != AF_LINK) continue;
-        const auto* link = reinterpret_cast<const sockaddr_dl*>(e->ifa_addr);
-        const auto* data = static_cast<const if_data*>(e->ifa_data);
-        HostInterface iface;
-        iface.bsd_name = e->ifa_name;
-        iface.index = link->sdl_index;
-        iface.host_flags = e->ifa_flags;
-        iface.loopback = (e->ifa_flags & IFF_LOOPBACK) != 0;
-        const u32 host_type = data ? data->ifi_type : 0;
-        iface.link_mtu = data ? data->ifi_mtu : 0;
-        iface.ip_mtu = iface.link_mtu;
-        iface.link_speed = data ? data->ifi_baudrate : 0;
-        if (link->sdl_alen > 0 && link->sdl_alen <= kIF_MAX_PHYS_ADDRESS_LENGTH) {
-            const auto* mac = reinterpret_cast<const u8*>(LLADDR(link));
-            iface.mac.assign(mac, mac + link->sdl_alen);
-        }
-        const auto sc = sc_ifaces.find(iface.bsd_name);
-        const std::string sc_type = sc == sc_ifaces.end() ? std::string() : sc->second.type;
-        const bool wireless = sc_type == "IEEE80211";
-        iface.hardware = sc != sc_ifaces.end() && (sc_type == "Ethernet" || wireless || sc_type == "FireWire");
-        const bool p2p = (e->ifa_flags & IFF_POINTOPOINT) != 0;
-
-        // ipifcons.h IFTYPE is the IANA ifType the host already reports, except
-        // where BSD uses private numbers (gif, stf) or reports Wi-Fi as Ethernet.
-        if (iface.loopback) {
-            iface.if_type = kIF_TYPE_SOFTWARE_LOOPBACK;
-            iface.media_type = static_cast<u32>(kLoopbackMediaType);
-            iface.physical_medium = static_cast<u32>(kLoopbackPhysicalMediumType);
-            iface.access_type = static_cast<u32>(kLoopbackAccessType);
-            iface.tunnel_type = static_cast<u32>(kLoopbackTunnelType);
-            iface.link_speed = kLoopbackTransmitLinkSpeed;
-            iface.ip_mtu = kLoopbackIpMtu;
-            iface.link_mtu = kLoopbackLinkMtu;
-        } else if (wireless) {
-            iface.if_type = kIF_TYPE_IEEE80211;
-            iface.media_type = kNdisMediumNative802_11;
-            iface.physical_medium = kNdisPhysicalMediumNative802_11;
-            iface.access_type = kNET_IF_ACCESS_BROADCAST;
-        } else if (host_type == IFT_GIF || host_type == IFT_STF) {
-            iface.if_type = kIF_TYPE_TUNNEL;
-            iface.tunnel_type = host_type == IFT_STF ? kTUNNEL_TYPE_6TO4 : kTUNNEL_TYPE_DIRECT;
-            iface.media_type = kNdisMediumTunnel;
-            iface.physical_medium = kNdisPhysicalMediumUnspecified;
-            iface.access_type = kNET_IF_ACCESS_POINT_TO_POINT;
-        } else if (host_type == IFT_PPP) {
-            iface.if_type = kIF_TYPE_PPP;
-            iface.media_type = kNdisMediumWan;
-            iface.physical_medium = kNdisPhysicalMediumUnspecified;
-            iface.access_type = kNET_IF_ACCESS_POINT_TO_POINT;
-        } else if (host_type == IFT_ETHER || host_type == IFT_BRIDGE || host_type == IFT_L2VLAN ||
-                   host_type == IFT_IEEE8023ADLAG) {
-            iface.if_type = host_type;
-            iface.media_type = kNdisMedium802_3;
-            iface.physical_medium = iface.hardware ? kNdisPhysicalMedium802_3 : kNdisPhysicalMediumUnspecified;
-            iface.access_type = kNET_IF_ACCESS_BROADCAST;
-        } else {
-            // Layer-3 interfaces without a link header (utun, ipsec, cellular).
-            iface.if_type = host_type ? host_type : kIF_TYPE_OTHER;
-            iface.media_type = kNdisMediumIP;
-            iface.physical_medium = kNdisPhysicalMediumUnspecified;
-            iface.access_type = p2p ? kNET_IF_ACCESS_POINT_TO_POINT : kNET_IF_ACCESS_POINT_TO_MULTI_POINT;
-        }
-        iface.connection_type = kNET_IF_CONNECTION_DEDICATED;
-        const bool up = (e->ifa_flags & IFF_UP) != 0;
-        bool running = (e->ifa_flags & IFF_RUNNING) != 0;
-        // Carrier: Darwin keeps IFF_RUNNING on Ethernet ports with no link;
-        // the media status is what ifconfig reports as active/inactive.
-        if (media_socket >= 0) {
-            ifmediareq media{};
-            std::strncpy(media.ifm_name, e->ifa_name, sizeof(media.ifm_name) - 1);
-            if (::ioctl(media_socket, SIOCGIFMEDIA, &media) == 0 && (media.ifm_status & IFM_AVALID))
-                running = running && (media.ifm_status & IFM_ACTIVE) != 0;
-        }
-        iface.admin_status = up ? kNET_IF_ADMIN_STATUS_UP : kNET_IF_ADMIN_STATUS_DOWN;
-        iface.oper_status = up && running ? kIfOperStatusUp : kIfOperStatusDown;
-        iface.media_connect_state = !up ? kMediaConnectStateUnknown
-                                  : running ? kMediaConnectStateConnected : kMediaConnectStateDisconnected;
-        if (!iface.loopback) {
-            if (iface.hardware) iface.status_flags |= kStatusHardwareInterface | kStatusConnectorPresent;
-            if (up && !running) iface.status_flags |= kStatusNotMediaConnected;
-        }
-        iface.guid = interface_guid_for_name(iface.bsd_name);
-        // A distinct, stable identity for the network the interface is on.
-        iface.network_guid = interface_guid_for_name(iface.bsd_name + "/network");
-        // NET_LUID: the software loopback adapter is NetLuidIndex 0 on Windows
-        // (iphlp_adapters_probe gaa-loopback luid_index_is_nonzero=0).
-        iface.luid = make_luid(iface.if_type, iface.loopback ? 0 : iface.index);
-        if (iface.loopback) {
-            iface.friendly_name = kLoopbackFriendlyName;
-            iface.description = kLoopbackDescription;
-        } else if (sc != sc_ifaces.end() && !sc->second.display_name.empty()) {
-            iface.friendly_name = sc->second.display_name;
-            iface.description = sc->second.display_name;
-        } else {
-            iface.friendly_name = iface.bsd_name;
-            iface.description = iface.bsd_name;
-        }
+        HostInterface iface = link_interface(e, sc_ifaces, media_socket);
         by_name.emplace(iface.bsd_name, std::move(iface));
     }
 
@@ -679,260 +942,22 @@ Snapshot snapshot_host_interfaces(SnapshotDetail detail) {
     // IP addresses.
     const int v6_socket = detail == SnapshotDetail::Full ? ::socket(AF_INET6, SOCK_DGRAM, 0) : -1;
     const i64 now = static_cast<i64>(std::time(nullptr));
-    for (auto* e = head; e; e = e->ifa_next) {
-        if (!e->ifa_name || !e->ifa_addr) continue;
-        auto it = by_name.find(e->ifa_name);
-        if (it == by_name.end()) continue;
-        HostInterface& iface = it->second;
-        if (e->ifa_addr->sa_family == AF_INET) {
-            UnicastAddress u;
-            u.address = v4_address(reinterpret_cast<const sockaddr_in*>(e->ifa_addr)->sin_addr);
-            if (e->ifa_netmask) {
-                const auto& mask = reinterpret_cast<const sockaddr_in*>(e->ifa_netmask)->sin_addr;
-                u.prefix_length = prefix_from_mask(reinterpret_cast<const u8*>(&mask), 4);
-            } else {
-                u.prefix_length = 32;
-            }
-            iface.ipv4_enabled = true;
-            iface.unicast.push_back(u);
-        } else if (e->ifa_addr->sa_family == AF_INET6) {
-            const auto* sin6 = reinterpret_cast<const sockaddr_in6*>(e->ifa_addr);
-            UnicastAddress u;
-            u.address = kernel_v6(sin6, iface.index);
-            // Windows' software loopback adapter has ::1 only; lo0's fe80::1 is
-            // a Darwin artefact with no Windows counterpart.
-            if (iface.loopback && v6_link_local(u.address.bytes)) continue;
-            if (e->ifa_netmask) {
-                const auto& mask = reinterpret_cast<const sockaddr_in6*>(e->ifa_netmask)->sin6_addr;
-                u.prefix_length = prefix_from_mask(mask.s6_addr, 16);
-            } else {
-                u.prefix_length = 128;
-            }
-            iface.ipv6_enabled = true;
-            // Address flags and lifetimes (netinet6/in6_var.h); both are only
-            // needed for the full adapter view.
-            u32 flags6 = 0;
-            if (v6_socket >= 0) {
-                in6_ifreq request{};
-                std::strncpy(request.ifr_name, e->ifa_name, sizeof(request.ifr_name) - 1);
-                request.ifr_ifru.ifru_addr = *sin6;
-                if (::ioctl(v6_socket, SIOCGIFAFLAG_IN6, &request) == 0) flags6 = static_cast<u32>(request.ifr_ifru.ifru_flags6);
-                in6_ifreq life{};
-                std::strncpy(life.ifr_name, e->ifa_name, sizeof(life.ifr_name) - 1);
-                life.ifr_ifru.ifru_addr = *sin6;
-                if (::ioctl(v6_socket, SIOCGIFALIFETIME_IN6, &life) == 0) {
-                    const auto& lt = life.ifr_ifru.ifru_lifetime;
-                    auto remaining = [&](time_t at) -> u32 {
-                        if (at == 0) return 0xFFFFFFFFu;
-                        return at <= now ? 0u : static_cast<u32>(std::min<i64>(at - now, 0xFFFFFFFEll));
-                    };
-                    u.valid_lifetime = remaining(lt.ia6t_expire);
-                    u.preferred_lifetime = remaining(lt.ia6t_preferred);
-                    u.lease_lifetime = u.valid_lifetime;
-                }
-            }
-            if (flags6 & IN6_IFF_ANYCAST) {
-                iface.anycast.push_back(u.address);
-                continue;
-            }
-            if (flags6 & IN6_IFF_DUPLICATED) u.dad_state = kIpDadStateDuplicate;
-            else if (flags6 & (IN6_IFF_TENTATIVE | IN6_IFF_OPTIMISTIC)) u.dad_state = kIpDadStateTentative;
-            else if (flags6 & (IN6_IFF_DEPRECATED | IN6_IFF_DETACHED)) u.dad_state = kIpDadStateDeprecated;
-            else u.dad_state = kIpDadStatePreferred;
-            const bool link_local = v6_link_local(u.address.bytes);
-            if (v6_loopback(u.address.bytes)) {
-                u.prefix_origin = kIpPrefixOriginWellKnown;
-                u.suffix_origin = kIpSuffixOriginWellKnown;
-            } else if (link_local) {
-                // Windows reports LinkLayerAddress for link-local suffixes even
-                // when they are randomized (iphlp_adapters_probe raw-gaa).
-                u.prefix_origin = kIpPrefixOriginWellKnown;
-                u.suffix_origin = kIpSuffixOriginLinkLayerAddress;
-            } else if (flags6 & IN6_IFF_DYNAMIC) {
-                u.prefix_origin = kIpPrefixOriginDhcp;
-                u.suffix_origin = kIpSuffixOriginDhcp;
-            } else if (flags6 & IN6_IFF_AUTOCONF) {
-                u.prefix_origin = kIpPrefixOriginRouterAdvertisement;
-                u.suffix_origin = (flags6 & (IN6_IFF_TEMPORARY | IN6_IFF_SECURED))
-                    ? kIpSuffixOriginRandom : kIpSuffixOriginLinkLayerAddress;
-            } else {
-                u.prefix_origin = kIpPrefixOriginManual;
-                u.suffix_origin = kIpSuffixOriginManual;
-            }
-            // Only global, stable addresses are registered in DNS.
-            if (!link_local && !v6_loopback(u.address.bytes) && !(flags6 & IN6_IFF_TEMPORARY))
-                u.flags |= kIP_ADAPTER_ADDRESS_DNS_ELIGIBLE;
-            iface.unicast.push_back(u);
-        }
-    }
+    collect_addresses(head, by_name, v6_socket, now);
     if (v6_socket >= 0) ::close(v6_socket);
     ::freeifaddrs(head);
 
     if (detail == SnapshotDetail::Full) {
-        // Counters and 64-bit link speed (RTM_IFINFO2) and multicast groups
-        // (RTM_NEWMADDR2), one sysctl.
-        const auto list = route_sysctl(0, NET_RT_IFLIST2);
-        std::unordered_map<u32, HostInterface*> by_index;
-        for (auto& [name, iface] : by_name) by_index[iface.index] = &iface;
-        for (usize off = 0; off + sizeof(u16) + 2 <= list.size();) {
-            const auto* hdr = reinterpret_cast<const rt_msghdr*>(list.data() + off);
-            if (hdr->rtm_msglen == 0 || off + hdr->rtm_msglen > list.size()) break;
-            const u8* msg = list.data() + off;
-            off += hdr->rtm_msglen;
-            if (hdr->rtm_type == RTM_IFINFO2) {
-                const auto* ifm = reinterpret_cast<const if_msghdr2*>(msg);
-                auto found = by_index.find(ifm->ifm_index);
-                if (found == by_index.end()) continue;
-                HostInterface& iface = *found->second;
-                const auto& d = ifm->ifm_data;
-                if (!iface.loopback) {
-                    iface.link_speed = d.ifi_baudrate;
-                    iface.counters.in_octets = d.ifi_ibytes;
-                    iface.counters.in_ucast = d.ifi_ipackets >= d.ifi_imcasts ? d.ifi_ipackets - d.ifi_imcasts : 0;
-                    iface.counters.in_nucast = d.ifi_imcasts;
-                    iface.counters.in_discards = d.ifi_iqdrops;
-                    iface.counters.in_errors = d.ifi_ierrors;
-                    iface.counters.in_unknown = d.ifi_noproto;
-                    iface.counters.out_octets = d.ifi_obytes;
-                    iface.counters.out_ucast = d.ifi_opackets >= d.ifi_omcasts ? d.ifi_opackets - d.ifi_omcasts : 0;
-                    iface.counters.out_nucast = d.ifi_omcasts;
-                    iface.counters.out_errors = d.ifi_oerrors;
-                }
-            } else if (hdr->rtm_type == RTM_NEWMADDR2) {
-                const auto* ifmam = reinterpret_cast<const ifma_msghdr2*>(msg);
-                auto found = by_index.find(ifmam->ifmam_index);
-                if (found == by_index.end()) continue;
-                std::array<const sockaddr*, RTAX_MAX> addrs{};
-                split_addrs(msg + sizeof(ifma_msghdr2), msg + ifmam->ifmam_msglen, ifmam->ifmam_addrs, addrs);
-                const sockaddr* group = addrs[RTAX_IFA];
-                if (!group) continue;
-                HostInterface& iface = *found->second;
-                if (group->sa_family == AF_INET) {
-                    iface.multicast.push_back(v4_address(reinterpret_cast<const sockaddr_in*>(group)->sin_addr));
-                } else if (group->sa_family == AF_INET6) {
-                    NetAddress a = kernel_v6(reinterpret_cast<const sockaddr_in6*>(group), iface.index);
-                    a.scope_id = v6_scope_id(a.bytes, iface.zone_indices());
-                    iface.multicast.push_back(a);
-                }
-            }
-        }
+        const auto by_index = read_interface_list(by_name);
 
-        // Default gateways from the routing table (both families, scoped or not).
-        for (int family : {AF_INET6, AF_INET}) {
-            const auto dump = route_sysctl(family, NET_RT_DUMP);
-            for (usize off = 0; off + sizeof(rt_msghdr) <= dump.size();) {
-                const auto* rtm = reinterpret_cast<const rt_msghdr*>(dump.data() + off);
-                if (rtm->rtm_msglen == 0 || off + rtm->rtm_msglen > dump.size()) break;
-                const u8* msg = dump.data() + off;
-                off += rtm->rtm_msglen;
-                if ((rtm->rtm_flags & (RTF_UP | RTF_GATEWAY)) != (RTF_UP | RTF_GATEWAY) || (rtm->rtm_flags & RTF_HOST)) continue;
-                std::array<const sockaddr*, RTAX_MAX> addrs{};
-                split_addrs(msg + sizeof(rt_msghdr), msg + rtm->rtm_msglen, rtm->rtm_addrs, addrs);
-                const sockaddr* dst = addrs[RTAX_DST];
-                const sockaddr* gw = addrs[RTAX_GATEWAY];
-                const sockaddr* mask = addrs[RTAX_NETMASK];
-                if (!dst || !gw || dst->sa_family != family || gw->sa_family != family) continue;
-                // Default route: destination and netmask all zero.
-                bool zero_dst = true, zero_mask = true;
-                const u8* dbytes = family == AF_INET
-                    ? reinterpret_cast<const u8*>(&reinterpret_cast<const sockaddr_in*>(dst)->sin_addr)
-                    : reinterpret_cast<const u8*>(&reinterpret_cast<const sockaddr_in6*>(dst)->sin6_addr);
-                for (usize i = 0; i < (family == AF_INET ? 4u : 16u); ++i) if (dbytes[i]) zero_dst = false;
-                if (mask && mask->sa_len > 0) {
-                    const usize start = family == AF_INET ? offsetof(sockaddr_in, sin_addr) : offsetof(sockaddr_in6, sin6_addr);
-                    for (usize i = start; i < mask->sa_len; ++i) if (reinterpret_cast<const u8*>(mask)[i]) zero_mask = false;
-                }
-                if (!zero_dst || !zero_mask) continue;
-                auto found = by_index.find(rtm->rtm_index);
-                if (found == by_index.end()) continue;
-                HostInterface& iface = *found->second;
-                NetAddress a = family == AF_INET
-                    ? v4_address(reinterpret_cast<const sockaddr_in*>(gw)->sin_addr)
-                    : kernel_v6(reinterpret_cast<const sockaddr_in6*>(gw), iface.index);
-                if (family == AF_INET6) a.scope_id = v6_scope_id(a.bytes, iface.zone_indices());
-                if (std::find(iface.gateways.begin(), iface.gateways.end(), a) == iface.gateways.end())
-                    iface.gateways.push_back(a);
-            }
-        }
+        read_default_gateways(by_index);
 
-        // Configuration from SystemConfiguration: IP enablement, DHCP lease,
-        // per-service DNS servers and suffix.
-        const auto services = sc_services();
-        for (auto& [name, iface] : by_name) {
-            const auto svc = services.find(name);
-            if (svc == services.end()) continue;
-            const ScService& s = svc->second;
-            if (!s.ipv4_method.empty()) iface.ipv4_enabled = true;
-            if (!s.ipv6_method.empty()) iface.ipv6_enabled = true;
-            iface.dhcp_enabled = s.ipv4_method == "DHCP" || s.ipv4_method == "BOOTP";
-            iface.dns_suffix = s.domain;
-            for (const auto& text : s.dns_servers) {
-                in_addr a4{};
-                in6_addr a6{};
-                if (::inet_pton(AF_INET, text.c_str(), &a4) == 1) {
-                    iface.dns_servers.push_back(v4_address(a4));
-                } else {
-                    const std::string bare = text.substr(0, text.find('%'));
-                    if (::inet_pton(AF_INET6, bare.c_str(), &a6) == 1) {
-                        NetAddress a = v6_address(a6, 0);
-                        a.scope_id = v6_scope_id(a.bytes, iface.zone_indices());
-                        iface.dns_servers.push_back(a);
-                    }
-                }
-            }
-            if (iface.dhcp_enabled && s.has_lease) {
-                iface.lease_obtained = s.lease_start;
-                iface.lease_expires = s.lease_expires;
-                iface.dhcp_options = s.dhcp_options;
-                if (s.dhcp_server) {
-                    NetAddress server;
-                    server.family = kGuestAfInet;
-                    std::memcpy(server.bytes.data(), s.dhcp_server->data(), 4);
-                    iface.dhcp_server = server;
-                }
-            }
-        }
+        apply_sc_services(by_name);
     }
 
     // IPv4 address origins: well-known loopback, APIPA link-local, the DHCP
     // lease, or manual (iphlp_adapters_probe gaa-primary-v4 origin_matches_dhcp).
     for (auto& [name, iface] : by_name) {
-        for (auto& u : iface.unicast) {
-            if (!u.address.is_v4()) continue;
-            u.dad_state = kIpDadStatePreferred;
-            const u8 first = u.address.bytes[0], second = u.address.bytes[1];
-            if (first == 127) {
-                u.prefix_origin = kIpPrefixOriginWellKnown;
-                u.suffix_origin = kIpSuffixOriginWellKnown;
-            } else if (first == 169 && second == 254) {
-                u.prefix_origin = kIpPrefixOriginWellKnown;
-                u.suffix_origin = kIpSuffixOriginLinkLayerAddress;
-            } else if (iface.dhcp_enabled && iface.lease_obtained) {
-                u.prefix_origin = kIpPrefixOriginDhcp;
-                u.suffix_origin = kIpSuffixOriginDhcp;
-                const i64 left = iface.lease_expires > now ? iface.lease_expires - now : 0;
-                u.valid_lifetime = static_cast<u32>(std::min<i64>(left, 0xFFFFFFFEll));
-                u.preferred_lifetime = u.valid_lifetime;
-                u.lease_lifetime = u.valid_lifetime;
-            } else {
-                u.prefix_origin = kIpPrefixOriginManual;
-                u.suffix_origin = kIpSuffixOriginManual;
-            }
-            if (first != 127 && !(first == 169 && second == 254)) u.flags |= kIP_ADAPTER_ADDRESS_DNS_ELIGIBLE;
-        }
-        // Windows lists IPv6 unicast addresses before IPv4 ones (gaa-loopback).
-        std::stable_partition(iface.unicast.begin(), iface.unicast.end(),
-                              [](const UnicastAddress& u) { return !u.address.is_v4(); });
-        auto multicast_less = [](const NetAddress& a, const NetAddress& b) {
-            if (a.family != b.family) return a.family == kGuestAfInet6;
-            return a.bytes < b.bytes;
-        };
-        std::sort(iface.multicast.begin(), iface.multicast.end(), multicast_less);
-        iface.multicast.erase(std::unique(iface.multicast.begin(), iface.multicast.end()), iface.multicast.end());
-        std::stable_partition(iface.gateways.begin(), iface.gateways.end(),
-                              [](const NetAddress& a) { return !a.is_v4(); });
-        iface.ipv4_metric = iface.ipv4_enabled ? automatic_metric(iface) : 0;
-        iface.ipv6_metric = iface.ipv6_enabled ? automatic_metric(iface) : 0;
+        finalize_interface(iface, now);
         snap.interfaces.push_back(std::move(iface));
     }
     std::sort(snap.interfaces.begin(), snap.interfaces.end(),

@@ -2,8 +2,8 @@
 #pragma once
 
 /// @file d3d11_draw_memo.hpp
-/// @brief Track R round 4 (R4): draw-state memos keyed by binding stamps,
-///        one switch for its parts, default ON.
+/// @brief draw-state memos keyed by binding stamps, one switch for its parts,
+///        default ON.
 ///
 /// A D3D11 draw re-derived everything it binds from the context's GuestAddr
 /// arrays: per stage, a 1 KB compare of the 128 t# addresses and of the 16
@@ -63,6 +63,8 @@
 #include <vitreo/ab_cycle.hpp>
 #include <vitreo/types.hpp>
 
+#include "core/base/graphics_shared_switches.hpp"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -70,7 +72,7 @@
 #include <cstdlib>
 #include <span>
 
-namespace vitreo::winapi::d3d11 {
+namespace vitreo::winapi::inline d3d11 {
 
 namespace draw_memo_detail {
 /// The process-wide stamp source. 0 is the stamp of the all-zero array.
@@ -243,8 +245,7 @@ inline std::atomic<int>& mutation_for_test() noexcept {
 /// The process-wide switch, read once and announced once on stderr.
 [[nodiscard]] inline bool enabled() noexcept {
     static const bool on = [] {
-        const char* text = std::getenv("VITREO_D3D11_DRAW_MEMO");
-        const bool off = text != nullptr && text[0] == '0';
+        const bool off = !switches::graphics_shared::d3d11_draw_memo.enabled();
         std::fprintf(stderr, off ? "[r4] VITREO_D3D11_DRAW_MEMO=0: draw memo OFF\n"
                                  : "[r4] draw memo on\n");
         return !off;
@@ -255,8 +256,8 @@ inline std::atomic<int>& mutation_for_test() noexcept {
 /// VITREO_D3D11_DRAW_MEMO_VERIFY=1: DIAGNOSTIC. Read once.
 [[nodiscard]] inline bool verify() noexcept {
     static const bool on = [] {
-        const char* text = std::getenv("VITREO_D3D11_DRAW_MEMO_VERIFY");
-        const bool v = text != nullptr && text[0] != '\0' && text[0] != '0';
+        const bool v =
+            switches::graphics_shared::d3d11_draw_memo_verify.enabled();
         if (v) {
             std::fprintf(stderr, "[r4] VITREO_D3D11_DRAW_MEMO_VERIFY: every "
                                  "memo hit is recomputed (diagnostic)\n");
@@ -266,41 +267,16 @@ inline std::atomic<int>& mutation_for_test() noexcept {
     return on;
 }
 
-/// Whether @p part is on for the calling draw: a test pin, the switch, and
-/// the part's in-process ab-cycle arm (its own name or "r4").
-[[nodiscard]] inline bool active(Part part) noexcept {
-    const int pinned = detail::forced(part).load(std::memory_order_relaxed);
-    if (pinned != 0) return pinned == static_cast<int>(Force::On);
-    if (!enabled()) return false;
-    const unsigned index = static_cast<unsigned>(part);
-    static thread_local ::vitreo::diagnostics::AbCycleSampler own[kParts];
-    static thread_local ::vitreo::diagnostics::AbCycleSampler group[kParts];
-    static thread_local int seen[kParts]{-1, -1, -1, -1, -1, -1, -1};
-    const bool on =
-        !::vitreo::diagnostics::ab_cycle_off_sampled(own[index], name(part)) &&
-        !::vitreo::diagnostics::ab_cycle_off_sampled(group[index], kGroupArm);
-    if (seen[index] != static_cast<int>(on)) {
-        seen[index] = static_cast<int>(on);
-        if (detail::announced(part).exchange(static_cast<int>(on),
-                                             std::memory_order_relaxed) !=
-            static_cast<int>(on)) {
-            std::fprintf(stderr, on ? "[r4] %s on\n"
-                                    : "[r4] %s off (ab-cycle arm)\n",
-                         name(part));
-        }
-    }
-    return on;
-}
-
 /// A process-unique serial for a record a memo is keyed by (never 0).
 [[nodiscard]] inline u64 next_serial() noexcept {
     static std::atomic<u64> next{0};
     return next.fetch_add(1, std::memory_order_relaxed) + 1;
 }
 
-/// Every part's active() at once, as a bit mask (bit = Part): one
-/// thread-local lookup per draw instead of one per part per query. Same
-/// pins, switch and arms as active().
+/// Which parts are on for the calling draw, as a bit mask (bit = Part):
+/// one thread-local lookup per draw instead of one per part per query. A
+/// part is on by a test pin, else by the switch and the part's in-process
+/// ab-cycle arm (its own name or "r4").
 [[nodiscard]] inline u32 active_mask() noexcept {
     struct Arms {
         ::vitreo::diagnostics::AbCycleSampler own[kParts];

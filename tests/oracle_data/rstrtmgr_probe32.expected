@@ -1,0 +1,227 @@
+ptr_size=4 sizeof_process_info=668 sizeof_unique=12 sizeof_filter_info=24
+start rc=0 handle=0 keylen=32 hex=1 upper=0
+start2 rc=0 handle_delta=1 keys_differ=1
+registry hkcu_subkeys>=2:1
+start_null_handle rc=160
+start_null_key rc=160 handle=untouched
+start_flags1 rc=0
+join rc=0 distinct=1
+join_addfilter rc=1219
+join_getfilterlist rc=1219
+join_register rc=0
+join_getlist rc=1219 needed=57005 count=8 reasons=0xdead
+join_shutdown rc=1219
+join_restart rc=1219
+join_cancel rc=0
+join_bogus rc=1219 handle=written
+join_upper rc=0
+join_short rc=1219
+join_null_handle rc=160
+join_null_key rc=160
+join_twice rc=0 distinct=1
+end_join rc=0
+end_primary rc=0
+joined_after_primary_end rc=1219 needed=57005 count=8 reasons=0xdead
+end_join_after rc=0
+join_ended rc=1219
+end_again rc=6
+end_invalid rc=6
+end_zero rc=6
+end2 rc=0
+limit opened=64 rc=353
+limit_after_end rc=0 handle_reused=0
+reg_invalid rc=6
+reg_nothing rc=0
+reg_files_null rc=160
+reg_apps_null rc=160
+reg_svcs_null rc=160
+reg_file_entry_null rc=0
+list_empty_session rc=0 needed=0 count=0 reasons=0x0
+reg_missing rc=0
+list_missing rc=0 needed=0 count=0 reasons=0x0
+reg_relative rc=0
+list_relative rc=0 needed=0 count=0 reasons=0x0
+reg_dir rc=0
+list_dir rc=5 needed=57005 count=8 reasons=0xdead
+reg_bogus_app rc=0
+list_bogus_app rc=0 needed=1 count=1 reasons=0x0
+list_bogus_app [0] who=other start_match=0 app='' svc='' type=0 status=0x4 ts_match=0 restartable=0
+reg_bogus_svc rc=0
+list_bogus_svc rc=0 needed=1 count=1 reasons=0x0
+list_bogus_svc [0] who=other start_match=0 app='' svc='RmProbeNoSuchService' type=3 status=0x4 ts_match=1 restartable=1
+reg_self_exe rc=0
+list_self_exe rc=0 needed=1 count=1 reasons=0x10
+list_self_exe [0] who=self start_match=1 app='rstrtmgr_probe32.exe' svc='' type=1000 status=0x1 ts_match=1 restartable=0
+reg_self_app rc=0
+list_self_app rc=0 needed=1 count=1 reasons=0x10
+list_self_app [0] who=self start_match=1 app='rstrtmgr_probe32.exe' svc='' type=1000 status=0x1 ts_match=1 restartable=0
+reg_self_open rc=0
+list_self_open rc=0 needed=1 count=1 reasons=0x10
+list_self_open [0] who=self start_match=1 app='rstrtmgr_probe32.exe' svc='' type=1000 status=0x1 ts_match=1 restartable=0
+list_self_closed rc=0 needed=0 count=0 reasons=0x0
+list_self_open_slashes rc=0 needed=1 count=1 reasons=0x10
+list_self_open_slashes [0] who=self start_match=1 app='rstrtmgr_probe32.exe' svc='' type=1000 status=0x1 ts_match=1 restartable=0
+list_self_open_upper rc=0 needed=1 count=1 reasons=0x10
+list_self_open_upper [0] who=self start_match=1 app='rstrtmgr_probe32.exe' svc='' type=1000 status=0x1 ts_match=1 restartable=0
+list_self_dupes rc=0 needed=1 count=1 reasons=0x10
+list_self_dupes [0] who=self start_match=1 app='rstrtmgr_probe32.exe' svc='' type=1000 status=0x1 ts_match=1 restartable=0
+getlist_zero rc=234 needed=1 count=0 reasons=0x10
+getlist_null_array rc=160 needed=57005 count=2 reasons=0xdead
+getlist_null_needed rc=160 count=2 reasons=0xdead
+getlist_null_count rc=160 needed=57005 reasons=0xdead
+getlist_null_reasons rc=160 needed=57005 count=2
+getlist_invalid rc=6 needed=57005 count=2 reasons=0xdead
+getlist_nothing_zero rc=0 needed=0 count=0 reasons=0x0
+list_child_exe rc=0 needed=1 count=1 reasons=0x0
+list_child_exe [0] who=child start_match=1 app='rmchild.exe' svc='' type=5 status=0x1 ts_match=1 restartable=0
+list_child_open rc=0 needed=1 count=1 reasons=0x0
+list_child_open [0] who=child start_match=1 app='rmchild.exe' svc='' type=5 status=0x1 ts_match=1 restartable=0
+list_child_dll rc=0 needed=1 count=1 reasons=0x0
+list_child_dll [0] who=child start_match=1 app='rmchild.exe' svc='' type=5 status=0x1 ts_match=1 restartable=0
+list_closed rc=0 needed=0 count=0 reasons=0x0
+list_child_app rc=0 needed=1 count=1 reasons=0x0
+list_child_app [0] who=child start_match=1 app='rmchild.exe' svc='' type=5 status=0x1 ts_match=1 restartable=0
+list_child_app_wrong_time rc=0 needed=1 count=1 reasons=0x0
+list_child_app_wrong_time [0] who=child start_match=1 app='rmchild.exe' svc='' type=5 status=0x1 ts_match=1 restartable=0
+list_child_app_zero_time rc=0 needed=1 count=1 reasons=0x0
+list_child_app_zero_time [0] who=child start_match=1 app='rmchild.exe' svc='' type=5 status=0x1 ts_match=1 restartable=0
+list_child_multi rc=0 needed=1 count=1 reasons=0x0
+list_child_multi [0] who=child start_match=1 app='rmchild.exe' svc='' type=5 status=0x1 ts_match=1 restartable=0
+getlist_more rc=234 needed=1 count=0 reasons=0x0
+restart_before_shutdown_empty rc=776
+restart_before_shutdown rc=776
+shutdown_badflags rc=0
+shutdown_onlyregistered rc=0 alive=0
+shutdown_onlyregistered progress=8,16,25,33,41,50,58,66,75,83,91,100
+after_onlyregistered rc=0 needed=1 count=1 reasons=0x0
+after_onlyregistered [0] who=child start_match=1 app='rmchild.exe' svc='' type=5 status=0x2 ts_match=1 restartable=0
+shutdown_gui rc=0 exited=1 code=0 fast=1
+shutdown_gui progress=8,16,25,33,41,50,58,66,75,83,91,100
+shutdown_gui childlog=WM_QUERYENDSESSION wp=0 lp=0x1|WM_ENDSESSION wp=1 lp=0x1|WM_CLOSE|WM_DESTROY|exit|
+after_shutdown_gui rc=0 needed=1 count=1 reasons=0x0
+after_shutdown_gui [0] who=child start_match=1 app='rmchild.exe' svc='' type=5 status=0x2 ts_match=1 restartable=0
+shutdown_again rc=0
+restart_gui rc=0
+restart_gui progress=25,50,75,100
+after_restart_gui rc=0 needed=1 count=1 reasons=0x0
+after_restart_gui [0] who=child start_match=1 app='rmchild.exe' svc='' type=5 status=0x2 ts_match=1 restartable=0
+restart_again rc=0
+register_after_restart rc=776
+shutdown_refuse rc=351 alive=1 fast=1
+shutdown_refuse childlog=WM_QUERYENDSESSION wp=0 lp=0x1|WM_ENDSESSION wp=0 lp=0x1|
+after_shutdown_refuse rc=0 needed=1 count=1 reasons=0x0
+after_shutdown_refuse [0] who=child start_match=1 app='rmchild.exe' svc='' type=5 status=0x1 ts_match=1 restartable=0
+restart_after_refuse rc=0
+shutdown_force rc=776 exited=0 code=0x103 secs=5
+shutdown_force childlog=WM_QUERYENDSESSION wp=0 lp=0x1|WM_ENDSESSION wp=0 lp=0x1|
+after_shutdown_force rc=0 needed=1 count=1 reasons=0x0
+after_shutdown_force [0] who=child start_match=1 app='rmchild.exe' svc='' type=5 status=0x1 ts_match=1 restartable=0
+list_console rc=0 needed=1 count=1 reasons=0x0
+list_console [0] who=child start_match=1 app='rmchild.exe' svc='' type=5 status=0x1 ts_match=1 restartable=0
+shutdown_console rc=0 exited=1 code=7
+shutdown_console childlog=ctrl 2|
+after_shutdown_console rc=0 needed=1 count=1 reasons=0x0
+after_shutdown_console [0] who=child start_match=1 app='rmchild.exe' svc='' type=5 status=0x2 ts_match=1 restartable=0
+shutdown_self rc=350
+after_shutdown_self rc=0 needed=1 count=1 reasons=0x10
+after_shutdown_self [0] who=self start_match=1 app='rstrtmgr_probe32.exe' svc='' type=1000 status=0x1 ts_match=1 restartable=0
+shutdown_invalid rc=6
+restart_invalid rc=6
+shutdown_empty rc=0
+shutdown_empty progress=8,16,25,33,41,50,58,66,75,83,91,100
+restart_flags1 rc=0
+restart_empty rc=0
+restart_empty progress=25,50,75,100
+cancel_idle rc=0
+cancel_invalid rc=6
+filters_empty size rc=0 needed=0
+addfilter_invalid rc=6
+addfilter_none rc=160
+addfilter_two rc=160
+addfilter_action0 rc=160
+addfilter_action3 rc=160
+addfilter_file rc=0
+addfilter_proc rc=0
+addfilter_svc rc=0
+filters_three size rc=234 needed=120
+filters_three short rc=234 needed=120 untouched=1
+filters_three full rc=0 needed=120
+filters_three entry off=0 action=1 trigger=1 next=48 str_off=24 str='C:\x\a.exe'
+filters_three entry off=48 action=2 trigger=2 next=24 pid_match=1 time=0123456789abcdef
+filters_three entry off=72 action=1 trigger=3 next=0 str_off=96 str='RmProbeSvc'
+filters_three bytes=010000000100000030000000aaaaaaaa000000000000000043003a005c0078005c0061002e006500780065000000cccc02000000020000001800000034120000efcdab8967452301010000000300000000000000aaaaaaaa000000000000000052006d00500072006f00620065005300760063000000cccc
+addfilter_file_override rc=0
+addfilter_file_case rc=0
+filters_override size rc=234 needed=120
+filters_override short rc=234 needed=120 untouched=1
+filters_override full rc=0 needed=120
+filters_override entry off=0 action=2 trigger=1 next=48 str_off=24 str='C:\x\a.exe'
+filters_override entry off=48 action=2 trigger=2 next=24 pid_match=1 time=0123456789abcdef
+filters_override entry off=72 action=1 trigger=3 next=0 str_off=96 str='RmProbeSvc'
+filters_override bytes=020000000100000030000000aaaaaaaa000000000000000043003a005c0078005c0061002e006500780065000000cccc02000000020000001800000034120000efcdab8967452301010000000300000000000000aaaaaaaa000000000000000052006d00500072006f00620065005300760063000000cccc
+getfilterlist_null_needed rc=160
+getfilterlist_buf_null_needed rc=160
+getfilterlist_invalid rc=6 needed=57005
+removefilter_missing rc=2
+removefilter_none rc=160
+removefilter_two rc=160
+removefilter_invalid rc=6
+removefilter_file rc=0
+removefilter_file_again rc=2
+filters_removed size rc=234 needed=72
+filters_removed short rc=234 needed=72 untouched=1
+filters_removed full rc=0 needed=72
+filters_removed entry off=0 action=2 trigger=2 next=24 pid_match=1 time=0123456789abcdef
+filters_removed entry off=24 action=1 trigger=3 next=0 str_off=48 str='RmProbeSvc'
+filters_removed bytes=02000000020000001800000034120000efcdab8967452301010000000300000000000000aaaaaaaa000000000000000052006d00500072006f00620065005300760063000000cccc
+removefilter_proc rc=0
+removefilter_svc rc=0
+filters_final size rc=0 needed=0
+list_filtered_noshutdown rc=0 needed=1 count=1 reasons=0x0
+list_filtered_noshutdown [0] who=child start_match=1 app='rmchild.exe' svc='' type=5 status=0xc1 ts_match=1 restartable=0
+shutdown_filtered rc=0 alive=1
+shutdown_filtered childlog=(none)
+after_shutdown_filtered rc=0 needed=1 count=1 reasons=0x0
+after_shutdown_filtered [0] who=child start_match=1 app='rmchild.exe' svc='' type=5 status=0xc1 ts_match=1 restartable=0
+shutdown_norestart rc=0 exited=1
+after_shutdown_norestart rc=0 needed=1 count=1 reasons=0x0
+after_shutdown_norestart [0] who=child start_match=1 app='rmchild.exe' svc='' type=5 status=0x82 ts_match=1 restartable=0
+restart_norestart rc=0
+after_restart_norestart rc=0 needed=1 count=1 reasons=0x0
+after_restart_norestart [0] who=child start_match=1 app='rmchild.exe' svc='' type=5 status=0x82 ts_match=1 restartable=0
+raw_bogus_app rc=0 count=1 pid=nonzero time=2222222211111111 ts=-1 type=0 status=0x4 restartable=0 app=''
+raw_bogus_svc rc=0 count=1 pid=0 time=0000000000000000 ts=0 type=3 status=0x4 restartable=1 app=''
+shutdown_bogus_svc rc=0
+after_shutdown_bogus_svc rc=0 count=1 pid=0 time=0000000000000000 ts=0 type=3 status=0x4 restartable=1 app=''
+shutdown_bogus_app rc=0
+after_shutdown_bogus_app rc=0 count=1 pid=nonzero time=2222222211111111 ts=-1 type=0 status=0x4 restartable=0 app=''
+restart_bogus_app rc=0
+after_restart_bogus_app rc=0 count=1 pid=nonzero time=2222222211111111 ts=-1 type=0 status=0x4 restartable=0 app=''
+raw_bogus_both_first rc=0 count=2 pid=nonzero time=2222222211111111 ts=-1 type=0 status=0x4 restartable=0 app=''
+join_bogus2 rc=1219 handle=0xffffffff
+list_gui_subsystem rc=0 needed=1 count=1 reasons=0x0
+list_gui_subsystem [0] who=child start_match=1 app='rmchildgui.exe' svc='' type=1 status=0x1 ts_match=1 restartable=0
+shutdown_onlyreg_alone rc=350 alive=1
+shutdown_onlyreg_alone childlog=(none)
+after_onlyreg_alone rc=0 needed=1 count=1 reasons=0x0
+after_onlyreg_alone [0] who=child start_match=1 app='rmchildgui.exe' svc='' type=1 status=0x1 ts_match=1 restartable=0
+restart_after_onlyreg rc=0
+shutdown_flags100_alone rc=0 alive=0
+list_gui_hidden rc=0 needed=1 count=1 reasons=0x0
+list_gui_hidden [0] who=child start_match=1 app='rmchildgui.exe' svc='' type=2 status=0x1 ts_match=1 restartable=0
+shutdown_force2 rc=0 exited=1 code=0x0 secs=0
+shutdown_force2 progress=8,16,25,33,41,50,58,66,75,83,91,100
+shutdown_force2 childlog=WM_QUERYENDSESSION wp=0 lp=0x1|WM_ENDSESSION wp=1 lp=0x1|WM_CLOSE|WM_DESTROY|exit|
+after_shutdown_force2 rc=0 needed=1 count=1 reasons=0x0
+after_shutdown_force2 [0] who=child start_match=1 app='rmchildgui.exe' svc='' type=1 status=0x2 ts_match=1 restartable=0
+shutdown_refuse_a rc=351
+shutdown_refuse_b rc=351
+register_after_refuse rc=776
+list_filter_norestart rc=0 needed=1 count=1 reasons=0x0
+list_filter_norestart [0] who=child start_match=1 app='rmchildgui.exe' svc='' type=1 status=0x81 ts_match=1 restartable=0
+register_after_filter rc=0
+list_charmap rc=0 needed=1 count=1 reasons=0x0
+list_charmap [0] who=child start_match=1 app='Character Map' svc='' type=1 status=0x1 ts_match=1 restartable=1
+list_cmd rc=0 needed=1 count=1 reasons=0x0
+list_cmd [0] who=child start_match=1 app='Windows Command Processor' svc='' type=5 status=0x1 ts_match=1 restartable=0
+raw_eventlog_svc rc=0 count=1 pid=nonzero time=01dd723d35814619 ts=0 type=3 status=0x1 restartable=1 app='Windows Event Log'

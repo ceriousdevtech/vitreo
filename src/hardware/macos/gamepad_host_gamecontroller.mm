@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <mutex>
 #include <unordered_map>
 
@@ -148,6 +149,17 @@ std::shared_ptr<BackgroundInputState> process_background_input() {
     static auto state=std::make_shared<BackgroundInputState>();return state;
 }
 
+// Shared with the notification blocks, which can outlive the host object.
+struct ConnectionListener {
+    std::mutex mutex;
+    std::function<void()> callback;
+    void notify() {
+        std::function<void()> call;
+        {std::lock_guard lock(mutex);call=callback;}
+        if(call) call();
+    }
+};
+
 class GameControllerHost final : public GamepadHost {
 public:
     GameControllerHost() {
@@ -165,6 +177,7 @@ public:
             // Configure nonatomic framework properties only on the main queue.
             const auto observing = m_observing;
             const auto identities=m_identities;
+            const auto listener=m_connection_listener;
             m_connection_observer = [[NSNotificationCenter defaultCenter]
                 addObserverForName:GCControllerDidConnectNotification object:nil
                 queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification* note) {
@@ -172,12 +185,16 @@ public:
                         GCController* controller = note.object;
                         (void)identities->identify(controller);
                         configure_mapped_system_gestures(controller);
+                        listener->notify();
                     }
                 }];
             m_disconnection_observer=[[NSNotificationCenter defaultCenter]
                 addObserverForName:GCControllerDidDisconnectNotification object:nil
                 queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification* note) {
-                    if(observing->load(std::memory_order_acquire)) identities->retire(note.object);
+                    if(observing->load(std::memory_order_acquire)) {
+                        identities->retire(note.object);
+                        listener->notify();
+                    }
                 }];
             (void)[GCController controllers];
             [[NSOperationQueue mainQueue] addOperationWithBlock:^{
@@ -202,6 +219,11 @@ public:
     std::shared_ptr<GamepadBackgroundInputLease> acquire_background_input() override {
         if(@available(macOS 11.3,*)) return std::make_shared<BackgroundInputLease>(process_background_input());
         return {};
+    }
+
+    void set_connection_listener(std::function<void()> listener) override {
+        std::lock_guard lock(m_connection_listener->mutex);
+        m_connection_listener->callback=std::move(listener);
     }
 
     [[nodiscard]] bool query_state(u32 index, GamepadState& out) override {
@@ -243,6 +265,7 @@ private:
     std::shared_ptr<std::atomic<bool>> m_observing =
         std::make_shared<std::atomic<bool>>(true);
     std::shared_ptr<ConnectionIdentities> m_identities=std::make_shared<ConnectionIdentities>();
+    std::shared_ptr<ConnectionListener> m_connection_listener=std::make_shared<ConnectionListener>();
     id m_connection_observer{nil};
     id m_disconnection_observer{nil};
 };

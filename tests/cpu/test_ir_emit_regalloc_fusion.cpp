@@ -16,7 +16,7 @@ using namespace vitreo::cpu::jit::test::ir_emit;
 // =============================================================================
 
 // The shape that exposed the old allocator. `sub [ecx], imm` defines FOUR
-// values — the address, the loaded value, the constant, and the result — but
+// values -- the address, the loaded value, the constant, and the result -- but
 // never has more than three simultaneously live. A running count of
 // DEFINITIONS rejected it; live intervals accept it.
 //
@@ -47,7 +47,7 @@ TEST(IrEmit, MixedBlockAllocatesWithoutCollision) {
 // =============================================================================
 
 // Asserted on the EMITTED WORDS, because a fusion that silently fails back to
-// lazy evaluation is still correct — every condition test would keep passing
+// lazy evaluation is still correct -- every condition test would keep passing
 // while the optimization did nothing.
 TEST(IrEmit, CompareAndBranchFuseIntoAFlagSettingSubAndBcond) {
     REQUIRE_IR_GATE();
@@ -82,7 +82,7 @@ TEST(IrEmit, CompareAndBranchFuseIntoAFlagSettingSubAndBcond) {
         << "a CBZ means the condition was reconstructed from the record";
 }
 
-// ...and the case that must NOT fuse. `test` leaves ARM C and V cleared, so
+// ...and the case that must not fuse. `test` leaves ARM C and V cleared, so
 // the UNSIGNED conditions invert: `fused_arm_cond` rejects them and the branch
 // falls back to reading the architectural record. Correctness is covered by
 // EveryConditionCodeMatchesTheInterpreter; this pins the mechanism.

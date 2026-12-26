@@ -1,35 +1,36 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file ntdll_ext.cpp
-/// @brief ntdll.dll extended function stubs (WIN32-086)
+/// @file ntquerydirectoryfile_implementation.cpp
+/// @brief NtQueryDirectoryFile on the capsule VFS: directory enumeration
+///        and the FILE_*_DIRECTORY_INFORMATION record encoders.
+///
+/// Also holds the per-handle enumeration state queries. Argument decoding
+/// from the guest is in ntquerydirectoryfile_thunk.cpp.
 
 #include "winapi/system/ntdll/ntdll_ext.hpp"
+#include "winapi/system/ntdll/io/vfs_status.hpp"
 #include "winapi/system/ntdll/ntdll_internal.hpp"
 #include "winapi/system/ntdll/ntdll.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
-#include "winapi/kernel32/module/module.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/common/write_sha1_debug.hpp"
 #include "capsule/vfs/filesystem.hpp"
+#include "winapi/system/ntdll/io/name_expression.hpp"
 
+#include <vitreo/common.hpp>
 #include <algorithm>
-#include <cwctype>
 #include <cstring>
 #include <vector>
 #include <unistd.h>
 #include <sys/time.h>
 
-/// @file ntquerydirectoryfile_implementation.cpp
-/// @brief NtQueryDirectoryFile Implementation
-///
-/// Closed cut from ntdll_ext.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 
 // =============================================================================
 // NtQueryDirectoryFile Implementation
@@ -63,10 +64,6 @@ struct NtDirectoryLayout {
     }
 }
 
-[[nodiscard]] usize align_directory_offset(usize value, usize alignment) {
-    return (value + alignment - 1) & ~(alignment - 1);
-}
-
 void nt_dir_put_u16(std::span<u8> buffer, usize offset, u16 value) {
     buffer[offset] = static_cast<u8>(value);
     buffer[offset + 1] = static_cast<u8>(value >> 8);
@@ -84,56 +81,14 @@ void nt_dir_put_u64(std::span<u8> buffer, usize offset, u64 value) {
     }
 }
 
-[[nodiscard]] u16 fold_directory_char(u16 value) {
-    return static_cast<u16>(
-        std::towupper(static_cast<std::wint_t>(value)));
-}
-
 [[nodiscard]] bool nt_directory_name_matches(
     const std::optional<std::vector<u16>>& expression,
     const std::vector<u16>& name) {
     if (!expression.has_value()) return true;
-
-    // Windows treats the ubiquitous DOS expression "*.*" as matching names
-    // without a period too. Collapse it to the equivalent all-names scan.
-    const std::vector<u16>* pattern = &*expression;
-    static const std::vector<u16> all_names{u'*'};
-    static const std::vector<u16> star_dot_star{u'*', u'.', u'*'};
-    if (*pattern == star_dot_star) {
-        pattern = &all_names;
-    }
-
-    usize pattern_index = 0;
-    usize name_index = 0;
-    std::optional<usize> star_pattern;
-    usize star_name = 0;
-    while (name_index < name.size()) {
-        if (pattern_index < pattern->size() &&
-            (*pattern)[pattern_index] == u'*') {
-            star_pattern = pattern_index++;
-            star_name = name_index;
-            continue;
-        }
-        if (pattern_index < pattern->size() &&
-            ((*pattern)[pattern_index] == u'?' ||
-             fold_directory_char((*pattern)[pattern_index]) ==
-                 fold_directory_char(name[name_index]))) {
-            ++pattern_index;
-            ++name_index;
-            continue;
-        }
-        if (star_pattern.has_value()) {
-            pattern_index = *star_pattern + 1;
-            name_index = ++star_name;
-            continue;
-        }
-        return false;
-    }
-    while (pattern_index < pattern->size() &&
-           (*pattern)[pattern_index] == u'*') {
-        ++pattern_index;
-    }
-    return pattern_index == pattern->size();
+    const auto view = [](const std::vector<u16>& units) {
+        return std::u16string_view(reinterpret_cast<const char16_t*>(units.data()), units.size());
+    };
+    return directory_entry_in_expression(view(*expression), view(name));
 }
 
 void encode_nt_directory_entry(
@@ -235,6 +190,12 @@ NtdllExtManager::nt_query_directory_file(
         result.status = nt_status::STATUS_INVALID_HANDLE;
         return result;
     }
+    // ntquerydir_expr_probe: FileName "\\a.txt" is STATUS_OBJECT_NAME_INVALID.
+    if (file_name.has_value() &&
+        std::find(file_name->begin(), file_name->end(), u16{u'\\'}) != file_name->end()) {
+        result.status = nt_status::STATUS_OBJECT_NAME_INVALID;
+        return result;
+    }
     auto state_found = m_directory_queries.find(handle);
     const bool first_query = state_found == m_directory_queries.end();
     if (first_query) {
@@ -268,8 +229,8 @@ NtdllExtManager::nt_query_directory_file(
     }
 
     auto& state = state_found->second;
-    // Learn (ZwQueryDirectoryFile): FileName is honoured on EVERY call, not
-    // just the first — supplying it restarts the enumeration using that
+    // Learn (ZwQueryDirectoryFile): FileName is honoured on every call, not
+    // just the first -- supplying it restarts the enumeration using that
     // expression. Caching the first call's mask made a directory answer every
     // later lookup with the first match it had already found, so a guest that
     // probes a directory one name at a time (ReturnSingleEntry plus a fresh
@@ -319,7 +280,7 @@ NtdllExtManager::nt_query_directory_file(
         names.push_back(std::move(name));
         ++candidate_index;
         if (return_single_entry) break;
-        next_offset = align_directory_offset(
+        next_offset = align_up<usize>(
             next_offset + raw_size, layout->alignment);
     }
 
@@ -374,4 +335,4 @@ NtdllExtManager::nt_query_directory_file(
     return result;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ntdll

@@ -103,8 +103,10 @@ TEST_F(SecurityStubsTest, AdjustTokenPrivilegesWritesPreviousStateAndEnablesRest
     ASSERT_TRUE(open_primary_token(*m_stubs, token));
 
     u64 restore_luid = 0;
+    // SeTimeZonePrivilege: held, disabled, by the limited token
+    // (nt_token_probe class 3: 19:0 23:3 25:0 33:0 34:0).
     ASSERT_TRUE(m_stubs->lookup_privilege_value_w(
-        L"SeRestorePrivilege", restore_luid));
+        L"SeTimeZonePrivilege", restore_luid));
     ASSERT_TRUE(memory.write_u32(new_state, 1).is_ok());
     ASSERT_TRUE(memory.write_u64(new_state + 4, restore_luid).is_ok());
     ASSERT_TRUE(memory.write_u32(new_state + 12, 0x2u).is_ok()); // ENABLED
@@ -194,7 +196,7 @@ TEST_F(SecurityStubsTest,
     std::memcpy(&group_count, data.data() + 40, sizeof(group_count));
     std::memcpy(&privilege_count, data.data() + 44,
                 sizeof(privilege_count));
-    EXPECT_EQ(group_count, 5u);
+    EXPECT_EQ(group_count, 14u);  // nt_token_probe class 2: 14 groups
     EXPECT_EQ(privilege_count,
               SecurityStubs::default_process_token_privileges().size());
 
@@ -284,7 +286,7 @@ TEST_F(SecurityStubsTest, GetTokenInformation_InvalidToken_ReturnsFalse) {
 
 TEST_F(SecurityStubsTest, GetTokenInformation_PseudoHandles_Accepted) {
     // GetCurrentProcessToken()=-4, GetCurrentThreadToken()=-5,
-    // GetCurrentThreadEffectiveToken()=-6 — Crashpad/chrome_elf query
+    // GetCurrentThreadEffectiveToken()=-6 -- Crashpad/chrome_elf query
     // TokenUser through these without ever calling OpenProcessToken.
     for (Handle pseudo : {0xFFFFFFFCu, 0xFFFFFFFBu, 0xFFFFFFFAu}) {
         std::vector<u8> data;
@@ -334,6 +336,10 @@ TEST_F(SecurityStubsTest, GetTokenInformation_TokenOwnerReturnsTokenUserSid) {
 }
 
 TEST_F(SecurityStubsTest, GetTokenInformation_TokenPrimaryGroupReturnsUsersSid) {
+    // The primary group is the account domain's "None" group, the user's
+    // domain with RID 513 (nt_token_probe class 5: sid=DOM-513, x64 0x24,
+    // x86 0x20).
+    const std::vector<u8> user = SecurityStubs::synthetic_sid();
     for (const bool is64 : {false, true}) {
         std::vector<u8> data;
         u32 return_length = 0;
@@ -341,19 +347,16 @@ TEST_F(SecurityStubsTest, GetTokenInformation_TokenPrimaryGroupReturnsUsersSid) 
             0xFFFFFFFCu, 5, data, return_length, is64));
 
         const u32 sid_offset = is64 ? 8u : 4u;
-        EXPECT_EQ(return_length, sid_offset + 16u);
+        EXPECT_EQ(return_length, sid_offset + user.size());
         u32 relative = 0;
         std::memcpy(&relative, data.data(), sizeof(relative));
         EXPECT_EQ(relative, sid_offset);
-        ASSERT_GE(data.size(), sid_offset + 16u);
-        EXPECT_EQ(data[sid_offset], 1u);
-        EXPECT_EQ(data[sid_offset + 1], 2u);
-        u32 builtin = 0;
-        u32 users = 0;
-        std::memcpy(&builtin, data.data() + sid_offset + 8, 4);
-        std::memcpy(&users, data.data() + sid_offset + 12, 4);
-        EXPECT_EQ(builtin, 32u);
-        EXPECT_EQ(users, 545u);
+        ASSERT_GE(data.size(), sid_offset + user.size());
+        // Same authority and sub-authorities as the user, last RID 513.
+        EXPECT_TRUE(std::equal(user.begin(), user.end() - 4, data.begin() + sid_offset));
+        u32 rid = 0;
+        std::memcpy(&rid, data.data() + sid_offset + user.size() - 4, 4);
+        EXPECT_EQ(rid, 513u);
     }
 }
 

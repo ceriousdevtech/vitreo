@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): 16-bit memory
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): 16-bit memory
 // paths, MOVSXD and PUSH/POP.
 
 #include "jit_parity_64_fixture.hpp"
@@ -14,9 +14,9 @@
 // ============================================================================
 
 TEST_F(JitParity64Test, NativeMovR16FromMem) {
-    // MOV BX, [RAX] — 66 8B 18.  Loads 16 bits into BX; upper 48 bits of RBX
+    // MOV BX, [RAX] -- 66 8B 18.  Loads 16 bits into BX; upper 48 bits of RBX
     // must be preserved (no zero-extension for a 16-bit destination).
-    constexpr GuestAddr data_address = 0x140002000ull;
+    constexpr GuestAddr data_address = 0x10140002000ull;
     ASSERT_TRUE(m_memory->map_region(data_address, 0x1000,
                                      MemoryProtection::ReadWrite));
     u8 val[2] = {0x34, 0x12};  // little-endian 0x1234
@@ -32,7 +32,7 @@ TEST_F(JitParity64Test, NativeMovR16FromMem) {
 TEST_F(JitParity64Test, NativeMovR16InMixedBlockPreservesFlags) {
     // TEST RAX,RAX (sets ZF/SF/PF) ; MOV DX,[RCX] (native helper load).
     // The MOV must leave the TEST's flags intact.
-    //   TEST RAX, RAX — 48 85 C0 ; MOV DX, [RCX] — 66 8B 11
+    //   TEST RAX, RAX -- 48 85 C0 ; MOV DX, [RCX] -- 66 8B 11
     u8 val[2] = {0x78, 0x56};  // 0x5678
     ASSERT_TRUE(m_memory->write_bytes(0x2000, val, sizeof(val)));
     check_native_parity({0x48, 0x85, 0xC0, 0x66, 0x8B, 0x11},
@@ -87,7 +87,7 @@ TEST_F(JitParity64Test, NativeMovzxR32Rm16LowCacheSurvivesStackReseed) {
 }
 
 TEST_F(JitParity64Test, NativeMovzxR32Rm16HighMemory) {
-    constexpr GuestAddr data_address = 0x140004000ull;
+    constexpr GuestAddr data_address = 0x10140004000ull;
     ASSERT_TRUE(m_memory->map_region(data_address, 0x1000,
                                      MemoryProtection::ReadWrite));
     ASSERT_TRUE(m_memory->write_u16(data_address, 0xD27B));
@@ -100,7 +100,7 @@ TEST_F(JitParity64Test, NativeMovzxR32Rm16HighMemory) {
 }
 
 TEST_F(JitParity64Test, NativeMovR16ToMem) {
-    // MOV [RAX], BX — 66 89 18.
+    // MOV [RAX], BX -- 66 89 18.
     check_native_parity({0x66, 0x89, 0x18},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x2000);
@@ -113,9 +113,9 @@ TEST_F(JitParity64Test, NativeMovR16ToMem) {
 }
 
 TEST_F(JitParity64Test, NativeMovR16ToHighMemUsesFullAddress) {
-    // MOV [RAX], BX — the low-cache guard must route this PE32+-range
+    // MOV [RAX], BX -- the low-cache guard must route this PE32+-range
     // address through the checked full-width helper without truncation.
-    constexpr GuestAddr data_address = 0x140004000ull;
+    constexpr GuestAddr data_address = 0x10140004000ull;
     ASSERT_TRUE(m_memory->map_region(data_address, 0x1000,
                                      MemoryProtection::ReadWrite));
     check_native_parity({0x66, 0x89, 0x18},
@@ -130,7 +130,7 @@ TEST_F(JitParity64Test, NativeMovR16ToHighMemUsesFullAddress) {
 }
 
 TEST_F(JitParity64Test, NativeMovRm16Imm16ToMem) {
-    // MOV word ptr [RAX], 0xBEEF — 66 C7 00 EF BE.
+    // MOV word ptr [RAX], 0xBEEF -- 66 C7 00 EF BE.
     check_native_parity({0x66, 0xC7, 0x00, 0xEF, 0xBE},
         [](CpuState& cpu) { cpu.gpr.set64(RAX, 0x2000); },
         false);
@@ -140,9 +140,9 @@ TEST_F(JitParity64Test, NativeMovRm16Imm16ToMem) {
 }
 
 TEST_F(JitParity64Test, NativeAddR16FromHighMemory) {
-    // ADD BX, [RAX] — 66 03 18. The source is above 4 GB, so truncating the
+    // ADD BX, [RAX] -- 66 03 18. The source is above 4 GB, so truncating the
     // long-mode effective address would fault or read the wrong region.
-    constexpr GuestAddr data_address = 0x140003000ull;
+    constexpr GuestAddr data_address = 0x10140003000ull;
     ASSERT_TRUE(m_memory->map_region(data_address, 0x1000,
                                      MemoryProtection::ReadWrite));
     ASSERT_TRUE(m_memory->write_u16(data_address, 0x0002));
@@ -154,7 +154,7 @@ TEST_F(JitParity64Test, NativeAddR16FromHighMemory) {
 }
 
 TEST_F(JitParity64Test, NativeAddRm16R16ToMem) {
-    // ADD [RAX], BX — 66 01 18.
+    // ADD [RAX], BX -- 66 01 18.
     ASSERT_TRUE(m_memory->write_u16(0x2000, 0x7FFF));
     check_native_parity({0x66, 0x01, 0x18},
         [](CpuState& cpu) {
@@ -167,7 +167,7 @@ TEST_F(JitParity64Test, NativeAddRm16R16ToMem) {
 }
 
 TEST_F(JitParity64Test, NativeSubRm16Imm8FromMem) {
-    // SUB word ptr [RAX], -1 — 66 83 28 FF (equivalent to +1 modulo 16 bits).
+    // SUB word ptr [RAX], -1 -- 66 83 28 FF (equivalent to +1 modulo 16 bits).
     ASSERT_TRUE(m_memory->write_u16(0x2000, 0xFFFF));
     check_native_parity({0x66, 0x83, 0x28, 0xFF},
         [](CpuState& cpu) { cpu.gpr.set64(RAX, 0x2000); });
@@ -177,7 +177,7 @@ TEST_F(JitParity64Test, NativeSubRm16Imm8FromMem) {
 }
 
 TEST_F(JitParity64Test, NativeLeaR32UsesFullEaThenZeroExtends) {
-    // LEA EAX, [RBX + RCX*4 + 0x20] — 8D 44 8B 20.
+    // LEA EAX, [RBX + RCX*4 + 0x20] -- 8D 44 8B 20.
     check_native_parity({0x8D, 0x44, 0x8B, 0x20},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xFFFFFFFFFFFFFFFFull);
@@ -187,8 +187,17 @@ TEST_F(JitParity64Test, NativeLeaR32UsesFullEaThenZeroExtends) {
         false);
 }
 
+TEST_F(JitParity64Test, NativeLeaR32SelfClearsUpperHalf) {
+    // The same 32-bit write with default and overridden address size.
+    const auto setup = [](CpuState& cpu) {
+        cpu.gpr.r10 = 0x1234FFFF00000087ull;
+    };
+    check_native_parity({0x45, 0x8D, 0x12}, setup);
+    check_native_parity({0x67, 0x45, 0x8D, 0x12}, setup);
+}
+
 TEST_F(JitParity64Test, NativeIncR32PreservesCarry) {
-    // INC EAX — FF C0. Result zero-extends, while CF remains set.
+    // INC EAX -- FF C0. Result zero-extends, while CF remains set.
     check_native_parity({0xFF, 0xC0},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xAAAAAAAAFFFFFFFFull);
@@ -197,7 +206,7 @@ TEST_F(JitParity64Test, NativeIncR32PreservesCarry) {
 }
 
 TEST_F(JitParity64Test, NativeDecR32PreservesCarry) {
-    // DEC EAX — FF C8.
+    // DEC EAX -- FF C8.
     check_native_parity({0xFF, 0xC8},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xBBBBBBBB80000000ull);
@@ -206,7 +215,7 @@ TEST_F(JitParity64Test, NativeDecR32PreservesCarry) {
 }
 
 TEST_F(JitParity64Test, NativeNegR32) {
-    // NEG EAX — F7 D8.
+    // NEG EAX -- F7 D8.
     check_native_parity({0xF7, 0xD8},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xCCCCCCCC80000000ull);
@@ -214,7 +223,7 @@ TEST_F(JitParity64Test, NativeNegR32) {
 }
 
 TEST_F(JitParity64Test, NativeIncRm32Memory) {
-    // INC dword ptr [RAX] — FF 00.
+    // INC dword ptr [RAX] -- FF 00.
     constexpr GuestAddr data_address = 0x2000;
     ASSERT_TRUE(m_memory->write_u32(data_address, 0x7FFFFFFF));
     check_native_parity({0xFF, 0x00},
@@ -228,9 +237,9 @@ TEST_F(JitParity64Test, NativeIncRm32Memory) {
 }
 
 TEST_F(JitParity64Test, NativeNegRm32HighMemory) {
-    // NEG dword ptr [RAX] — F7 18. This exercises both full-width narrow
+    // NEG dword ptr [RAX] -- F7 18. This exercises both full-width narrow
     // access fallbacks and the architectural zero-minus-value flags.
-    constexpr GuestAddr data_address = 0x140005000ull;
+    constexpr GuestAddr data_address = 0x10140005000ull;
     ASSERT_TRUE(m_memory->map_region(data_address, 0x1000,
                                      MemoryProtection::ReadWrite));
     ASSERT_TRUE(m_memory->write_u32(data_address, 0x80000000u));
@@ -242,7 +251,7 @@ TEST_F(JitParity64Test, NativeNegRm32HighMemory) {
 }
 
 TEST_F(JitParity64Test, NativeSbbRm32Imm8ConsumesCarryAndZeroExtends) {
-    // SBB EAX,2 — 83 D8 02. Incoming CF participates in the subtraction and
+    // SBB EAX,2 -- 83 D8 02. Incoming CF participates in the subtraction and
     // the architectural r32 write clears RAX[63:32].
     check_native_parity({0x83, 0xD8, 0x02},
         [](CpuState& cpu) {
@@ -252,7 +261,7 @@ TEST_F(JitParity64Test, NativeSbbRm32Imm8ConsumesCarryAndZeroExtends) {
 }
 
 TEST_F(JitParity64Test, NativeSbbRm32Imm8MemoryRmw) {
-    // SBB dword ptr [RAX+4],127 — 83 58 04 7F. Exercise checked memory RMW
+    // SBB dword ptr [RAX+4],127 -- 83 58 04 7F. Exercise checked memory RMW
     // and preservation of the incoming borrow. Full-width addressing is
     // covered independently by the memory-source case below.
     constexpr GuestAddr data_address = 0x2040;
@@ -268,9 +277,9 @@ TEST_F(JitParity64Test, NativeSbbRm32Imm8MemoryRmw) {
 }
 
 TEST_F(JitParity64Test, NativeSbbR32Rm32MemorySourceUsesFullEa) {
-    // SBB ECX,dword ptr [RAX+4] — 1B 48 04. This is the opposite ModRM
+    // SBB ECX,dword ptr [RAX+4] -- 1B 48 04. This is the opposite ModRM
     // direction and covers the second hot SBB opcode.
-    constexpr GuestAddr data_address = 0x140008000ull;
+    constexpr GuestAddr data_address = 0x10140008000ull;
     ASSERT_TRUE(m_memory->map_region(data_address, 0x1000,
                                      MemoryProtection::ReadWrite));
     ASSERT_TRUE(m_memory->write_u32(data_address + 4, 0x00000020u));
@@ -287,14 +296,14 @@ TEST_F(JitParity64Test, NativeSbbR32Rm32MemorySourceUsesFullEa) {
 // ============================================================================
 
 TEST_F(JitParity64Test, Movsxd) {
-    // MOVSXD RAX, EBX — 48 63 C3
+    // MOVSXD RAX, EBX -- 48 63 C3
     check_parity({0x48, 0x63, 0xC3},
         [](CpuState& cpu) { cpu.gpr.set32(RBX, 0x80000000); },
         false);
 }
 
 TEST_F(JitParity64Test, NativeMovsxR64Rm8Register) {
-    // MOVSX RAX,CL — 48 0F BE C1.
+    // MOVSX RAX,CL -- 48 0F BE C1.
     check_native_parity({0x48, 0x0F, 0xBE, 0xC1},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x0123456789ABCDEFull);
@@ -304,11 +313,11 @@ TEST_F(JitParity64Test, NativeMovsxR64Rm8Register) {
 }
 
 TEST_F(JitParity64Test, NativeMovsxR64Rm8MemoryUsesFullEa) {
-    constexpr GuestAddr data_address = 0x14000C000ull;
+    constexpr GuestAddr data_address = 0x1014000C000ull;
     ASSERT_TRUE(m_memory->map_region(data_address, 0x1000,
                                      MemoryProtection::ReadWrite));
     ASSERT_TRUE(m_memory->write_u8(data_address + 5, 0x81u).is_ok());
-    // MOVSX R9,byte ptr [RAX+5] — 4C 0F BE 48 05.
+    // MOVSX R9,byte ptr [RAX+5] -- 4C 0F BE 48 05.
     check_native_parity({0x4C, 0x0F, 0xBE, 0x48, 0x05},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, data_address);
@@ -319,7 +328,7 @@ TEST_F(JitParity64Test, NativeMovsxR64Rm8MemoryUsesFullEa) {
 }
 
 TEST_F(JitParity64Test, NativeBsrR64NonzeroAndZero) {
-    // BSR R9,R10 — 4D 0F BD CA.
+    // BSR R9,R10 -- 4D 0F BD CA.
     check_native_parity({0x4D, 0x0F, 0xBD, 0xCA},
         [](CpuState& cpu) {
             cpu.gpr.set64(static_cast<u8>(RegIndex::R9),
@@ -337,11 +346,11 @@ TEST_F(JitParity64Test, NativeBsrR64NonzeroAndZero) {
 }
 
 TEST_F(JitParity64Test, NativeBsrR64MemoryUsesFullEa) {
-    constexpr GuestAddr data_address = 0x14000F000ull;
+    constexpr GuestAddr data_address = 0x1014000F000ull;
     ASSERT_TRUE(m_memory->map_region(data_address, 0x1000,
                                      MemoryProtection::ReadWrite));
     ASSERT_TRUE(m_memory->write_u64(data_address + 8, 1ull << 63).is_ok());
-    // BSR R9,[RAX+8] — 4C 0F BD 48 08.
+    // BSR R9,[RAX+8] -- 4C 0F BD 48 08.
     check_native_parity({0x4C, 0x0F, 0xBD, 0x48, 0x08},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, data_address);
@@ -352,7 +361,7 @@ TEST_F(JitParity64Test, NativeBsrR64MemoryUsesFullEa) {
 }
 
 TEST_F(JitParity64Test, NativeBsfR64NonzeroAndZero) {
-    // BSF R9,R10 — 4D 0F BC CA.
+    // BSF R9,R10 -- 4D 0F BC CA.
     check_native_parity({0x4D, 0x0F, 0xBC, 0xCA},
         [](CpuState& cpu) {
             cpu.gpr.set64(static_cast<u8>(RegIndex::R9),
@@ -370,11 +379,11 @@ TEST_F(JitParity64Test, NativeBsfR64NonzeroAndZero) {
 }
 
 TEST_F(JitParity64Test, NativeBsfR64MemoryUsesFullEa) {
-    constexpr GuestAddr data_address = 0x140010000ull;
+    constexpr GuestAddr data_address = 0x10140010000ull;
     ASSERT_TRUE(m_memory->map_region(data_address, 0x1000,
                                      MemoryProtection::ReadWrite));
     ASSERT_TRUE(m_memory->write_u64(data_address + 8, 1ull << 12).is_ok());
-    // BSF R9,[RAX+8] — 4C 0F BC 48 08.
+    // BSF R9,[RAX+8] -- 4C 0F BC 48 08.
     check_native_parity({0x4C, 0x0F, 0xBC, 0x48, 0x08},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, data_address);
@@ -389,7 +398,7 @@ TEST_F(JitParity64Test, NativeBsfR64MemoryUsesFullEa) {
 // ============================================================================
 
 TEST_F(JitParity64Test, PushPop64) {
-    // PUSH RAX; POP RBX — 50 5B
+    // PUSH RAX; POP RBX -- 50 5B
     check_parity({0x50, 0x5B},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xDEADBEEFCAFEBABEull);
@@ -399,7 +408,7 @@ TEST_F(JitParity64Test, PushPop64) {
 }
 
 TEST_F(JitParity64Test, NativeOrAlImm8PreservesUpperRaxAndClearsCarry) {
-    // OR AL,0x81 — 0C 81.
+    // OR AL,0x81 -- 0C 81.
     check_native_parity({0x0C, 0x81},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x1122334455667702ull);
@@ -409,7 +418,7 @@ TEST_F(JitParity64Test, NativeOrAlImm8PreservesUpperRaxAndClearsCarry) {
 
 TEST_F(JitParity64Test, NativeOrRm8R8MemoryRmw) {
     ASSERT_TRUE(m_memory->write_u8(0x3003, 0x80u).is_ok());
-    // OR byte ptr [RAX+3],CL — 08 48 03.
+    // OR byte ptr [RAX+3],CL -- 08 48 03.
     check_native_parity({0x08, 0x48, 0x03},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x3000);
@@ -419,11 +428,11 @@ TEST_F(JitParity64Test, NativeOrRm8R8MemoryRmw) {
 }
 
 TEST_F(JitParity64Test, NativeOrR8Rm8MemoryUsesFullEa) {
-    constexpr GuestAddr data_address = 0x14000E000ull;
+    constexpr GuestAddr data_address = 0x1014000E000ull;
     ASSERT_TRUE(m_memory->map_region(data_address, 0x1000,
                                      MemoryProtection::ReadWrite));
     ASSERT_TRUE(m_memory->write_u8(data_address + 3, 0x81u).is_ok());
-    // OR CL,byte ptr [RAX+3] — 0A 48 03.
+    // OR CL,byte ptr [RAX+3] -- 0A 48 03.
     check_native_parity({0x0A, 0x48, 0x03},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, data_address);
@@ -433,7 +442,7 @@ TEST_F(JitParity64Test, NativeOrR8Rm8MemoryUsesFullEa) {
 }
 
 TEST_F(JitParity64Test, NativeIncDecBytePreserveCarryAndPartialRegister) {
-    // INC AL — FE C0. 0x7F -> 0x80 sets OF while preserving set CF and all
+    // INC AL -- FE C0. 0x7F -> 0x80 sets OF while preserving set CF and all
     // non-AL bits of RAX.
     check_native_parity({0xFE, 0xC0},
         [](CpuState& cpu) {
@@ -442,7 +451,7 @@ TEST_F(JitParity64Test, NativeIncDecBytePreserveCarryAndPartialRegister) {
             cpu.flags.set_cf(true);
         });
 
-    // DEC AH — FE CC. 0x80 -> 0x7F sets OF while preserving clear CF and
+    // DEC AH -- FE CC. 0x80 -> 0x7F sets OF while preserving clear CF and
     // every byte except AH.
     check_native_parity({0xFE, 0xCC},
         [](CpuState& cpu) {
@@ -454,7 +463,7 @@ TEST_F(JitParity64Test, NativeIncDecBytePreserveCarryAndPartialRegister) {
 
 TEST_F(JitParity64Test, NativeIncByteMemoryRmw) {
     ASSERT_TRUE(m_memory->write_u8(0x3003, 0xFFu).is_ok());
-    // INC byte ptr [RAX+3] — FE 40 03.
+    // INC byte ptr [RAX+3] -- FE 40 03.
     check_native_parity({0xFE, 0x40, 0x03},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x3000);

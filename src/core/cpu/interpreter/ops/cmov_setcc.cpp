@@ -2,6 +2,7 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 // CMOVcc/SETcc execution (CPU-021)
 
+#include "core/cpu/core_cpu_switches.hpp"
 #include "exec_ops.hpp"
 #include "helpers.hpp"
 
@@ -64,6 +65,18 @@ ExecResult exec_cmov(ExecContext& ctx, const DecodedInstruction& instr) noexcept
     ctx.cpu.materialize_lazy_flags();
 
     bool condition = evaluate_cc(cc, ctx.cpu.flags);
+
+    // Intel SDM Vol. 2 CMOVcc Operation: TEMP <- SRC happens whether or not
+    // the condition holds, so a memory source faults either way -- as the
+    // JIT's lowerings and hardware do (VITREO_INTERP_CMOV_ALWAYS_READ).
+    static const bool always_read =
+        switches::core_cpu::interp_cmov_always_read.enabled();
+    if (!condition && always_read && is_memory_operand(instr.operands[1].type)) {
+        if (!read_operand(ctx, instr, 1)) {
+            ctx.exception = CpuException::GeneralProtection;
+            return ExecResult::Exception;
+        }
+    }
 
     if (condition) {
         auto src = read_operand(ctx, instr, 1);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
 //
-// VEX.256 VPMOVSX / VPMOVZX: the widening forms take ONE source that is still
+// VEX.256 VPMOVSX / VPMOVZX: the widening forms take one source that is still
 // at most 128 bits, and the high destination lane comes from the UPPER HALF OF
 // THAT SOURCE -- not from the source register's YMM[255:128], and not from
 // +16 bytes of a memory source.
@@ -59,7 +59,7 @@ void seed_source(CpuState& cpu, u8 reg) {
 
 }  // namespace
 
-// VEX.256.66.0F38.WIG 30 /r — vpmovzxbw ymm0, xmm1
+// VEX.256.66.0F38.WIG 30 /r -- vpmovzxbw ymm0, xmm1
 TEST_F(Avx256WideningTest, VpmovzxbwYmmRegHighLaneComesFromSourceUpperHalf) {
     auto cpu = fresh();
     seed_source(cpu, 1);
@@ -105,7 +105,7 @@ TEST_F(Avx256WideningTest, VpmovzxbwYmmMemoryHighLaneReadsPlusEight) {
     }
 }
 
-// VEX.256.66.0F38.WIG 20 /r — vpmovsxbw ymm0, xmm1, negative bytes sign-extend.
+// VEX.256.66.0F38.WIG 20 /r -- vpmovsxbw ymm0, xmm1, negative bytes sign-extend.
 TEST_F(Avx256WideningTest, VpmovsxbwYmmSignExtendsBothLanes) {
     auto cpu = fresh();
     for (u8 i = 0; i < 16; ++i) cpu.sse.xmm[1].u8_[i] = 0x80;
@@ -119,7 +119,7 @@ TEST_F(Avx256WideningTest, VpmovsxbwYmmSignExtendsBothLanes) {
     }
 }
 
-// VEX.256.66.0F38.WIG 33 /r — vpmovzxwd ymm0, xmm1 (m128 source, half = 8).
+// VEX.256.66.0F38.WIG 33 /r -- vpmovzxwd ymm0, xmm1 (m128 source, half = 8).
 TEST_F(Avx256WideningTest, VpmovzxwdYmmHighLaneComesFromSourceUpperHalf) {
     auto cpu = fresh();
     for (int i = 0; i < 8; ++i) cpu.sse.xmm[1].u16_[i] = static_cast<u16>(0x1000 + i);
@@ -134,7 +134,7 @@ TEST_F(Avx256WideningTest, VpmovzxwdYmmHighLaneComesFromSourceUpperHalf) {
     }
 }
 
-// VEX.256.66.0F38.WIG 31 /r — vpmovzxbd ymm0, xmm1 (m64 source, half = 4).
+// VEX.256.66.0F38.WIG 31 /r -- vpmovzxbd ymm0, xmm1 (m64 source, half = 4).
 TEST_F(Avx256WideningTest, VpmovzxbdYmmHighLaneComesFromPlusFour) {
     auto cpu = fresh();
     seed_source(cpu, 1);
@@ -148,7 +148,7 @@ TEST_F(Avx256WideningTest, VpmovzxbdYmmHighLaneComesFromPlusFour) {
     }
 }
 
-// VEX.256.66.0F38.WIG 35 /r — vpmovzxdq ymm0, xmm1 (m128 source, half = 8).
+// VEX.256.66.0F38.WIG 35 /r -- vpmovzxdq ymm0, xmm1 (m128 source, half = 8).
 TEST_F(Avx256WideningTest, VpmovzxdqYmmHighLaneComesFromSourceUpperHalf) {
     auto cpu = fresh();
     for (int i = 0; i < 4; ++i) cpu.sse.xmm[1].u32_[i] = static_cast<u32>(0xA0 + i);

@@ -486,7 +486,7 @@ TEST_F(D3D11ManagerTest, DeferredWorkIsInvisibleBeforeExecuteAndCorrectAfter) {
     context_call(immediate, 58, {map_list, 0});
     ASSERT_EQ(backend.state.buffer_updates, updates_before_map + 1);
     EXPECT_EQ(backend.state.last_buffer_update_mode,
-              graphics::BufferWrite::Discard);
+              ::vitreo::graphics::BufferWrite::Discard);
     EXPECT_EQ(backend.state.last_buffer_update,
               std::vector<u8>(mapped_bytes.begin(), mapped_bytes.end()));
     EXPECT_EQ(backend.state.buffer_copies, copies + 1);

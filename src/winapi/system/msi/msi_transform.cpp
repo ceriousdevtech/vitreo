@@ -37,7 +37,7 @@
 #include <map>
 #include <set>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 namespace {
 

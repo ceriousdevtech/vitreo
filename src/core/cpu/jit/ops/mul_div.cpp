@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — Multiply/divide opcodes (MUL, IMUL, IDIV, DIV)
+// Vitreo JIT -- Multiply/divide opcodes (MUL, IMUL, IDIV, DIV)
 
 #include "../jit_helpers.hpp"
 #include "../../seh/seh32.hpp"
@@ -20,9 +20,9 @@ extern "C" void jit_raise_divide_error(CpuState* cpu, u64 instr_rip) {
     pending.num_args = 0;
 }
 
-bool JitCompiler::compile_mul_div(const DecodedInstruction& instr,
-                                   u64 instr_rip, u64 next_rip,
-                                   bool is_last) {
+// compile_mul_div: two- and three-operand IMUL r16/r32.
+void JitCompiler::compile_mul_div_imul_two_operand(const DecodedInstruction& instr,
+                                                   u64 next_rip) {
     const auto& op0 = instr.operands[0];
     const auto& op1 = instr.operands[1];
 
@@ -38,7 +38,7 @@ bool JitCompiler::compile_mul_div(const DecodedInstruction& instr,
         // Load the SOURCE before the destination, matching IMUL_R32_RM32 and
         // IMUL_R64_RM64 below. This arm used to stage the destination in W0
         // ahead of the branch, and emit_guest_load16 reaches a helper call on
-        // the non-linear region path, which clobbers W0 — so `imul ax, [ebx]`
+        // the non-linear region path, which clobbers W0 -- so `imul ax, [ebx]`
         // multiplied by zero. Masked in production because 32-bit guests
         // default to the linear path, where the load is an inline LDRH; found
         // by the ISA matrix sweep. Same defect as the ADC/SBB r8 memory form.
@@ -94,73 +94,6 @@ bool JitCompiler::compile_mul_div(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- MUL r/m8 — unsigned AL * r/m8 → AX ----
-    // Intel SDM Vol. 2A, MUL r/m8: AX := AL * r/m8; CF=OF=(AH != 0).
-    case Opcode::MUL_RM8: {
-        if (is_register_operand(op0.type)) {
-            emit_load_gpr8(REG_SCRATCH1, op0.reg, instr.prefixes.has_rex());
-        } else {
-            emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
-            emit_guest_load8(REG_SCRATCH1, REG_SCRATCH2);
-        }
-        emit_load_gpr8(REG_SCRATCH0, static_cast<u8>(RegIndex::RAX));
-        emit(arm64::uxtb_w(REG_SCRATCH0, REG_SCRATCH0));
-        emit(arm64::uxtb_w(REG_SCRATCH1, REG_SCRATCH1));
-        emit(arm64::umull(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH1));
-        emit_store_gpr16(REG_SCRATCH0, static_cast<u8>(RegIndex::RAX));
-        // High byte of AX → flag_dst for FlagOp::Mul32 (CF/OF := high != 0).
-        emit(0xD348FC00u | (static_cast<u32>(REG_SCRATCH0) << 5)
-                         | static_cast<u32>(REG_SCRATCH1)); // LSR X1, X0, #8
-        emit(arm64::uxtb_w(REG_SCRATCH1, REG_SCRATCH1));
-        emit_set_lazy_flags(CpuState::FlagOp::Mul32,
-                            REG_SCRATCH0, REG_SCRATCH1);
-        break;
-    }
-
-    // ---- MUL r/m16 — unsigned AX * r/m16 → DX:AX ----
-    // Intel SDM Vol. 2A, MUL r/m16: DX:AX := AX * r/m16; CF=OF=(DX != 0).
-    case Opcode::MUL_RM16: {
-        if (is_register_operand(op0.type)) {
-            emit_load_gpr16(REG_SCRATCH1, op0.reg);
-        } else {
-            emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
-            emit_guest_load16(REG_SCRATCH1, REG_SCRATCH2);
-        }
-        emit_load_gpr16(REG_SCRATCH0, static_cast<u8>(RegIndex::RAX));
-        emit(arm64::umull(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH1));
-        emit_store_gpr16(REG_SCRATCH0, static_cast<u8>(RegIndex::RAX));
-        // High half of product → DX and flag_dst (CF/OF := high != 0).
-        emit(0xD350FC00u | (static_cast<u32>(REG_SCRATCH0) << 5)
-                         | static_cast<u32>(REG_SCRATCH1)); // LSR X1, X0, #16
-        emit(arm64::uxth_w(REG_SCRATCH1, REG_SCRATCH1));
-        emit_store_gpr16(REG_SCRATCH1, static_cast<u8>(RegIndex::RDX));
-        emit_set_lazy_flags(CpuState::FlagOp::Mul32,
-                            REG_SCRATCH0, REG_SCRATCH1);
-        break;
-    }
-
-    // ---- MUL r/m32 — unsigned EAX * r/m32 → EDX:EAX ----
-    case Opcode::MUL_RM32: {
-        if (is_register_operand(op0.type)) {
-            emit_load_gpr32(REG_SCRATCH1, op0.reg);
-        } else {
-            emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
-            emit_guest_load32(REG_SCRATCH1, REG_SCRATCH2);
-        }
-        emit_load_gpr32(REG_SCRATCH0,
-                         static_cast<u8>(RegIndex::RAX));
-        emit(arm64::umull(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH1));
-        emit_store_gpr32(REG_SCRATCH0,
-                          static_cast<u8>(RegIndex::RAX));
-        emit(0xD360FC00u | (static_cast<u32>(REG_SCRATCH0) << 5)
-                         | static_cast<u32>(REG_SCRATCH1));
-        emit_store_gpr32(REG_SCRATCH1,
-                          static_cast<u8>(RegIndex::RDX));
-        emit_set_lazy_flags(CpuState::FlagOp::Mul32,
-                            REG_SCRATCH0, REG_SCRATCH1);
-        break;
-    }
-
     // ---- IMUL r32, r/m32 ----
     case Opcode::IMUL_R32_RM32: {
         if (is_register_operand(op1.type)) {
@@ -212,7 +145,83 @@ bool JitCompiler::compile_mul_div(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- IMUL r/m8 — signed AL × r/m8 → AX (single-operand) ----
+    default: break;
+    }
+}
+
+// compile_mul_div: one-operand MUL/IMUL r/m8, r/m16, r/m32.
+void JitCompiler::compile_mul_div_widening_mul(const DecodedInstruction& instr,
+                                               u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+
+    switch (instr.opcode) {
+
+    // ---- MUL r/m8 -- unsigned AL * r/m8 → AX ----
+    // Intel SDM Vol. 2A, MUL r/m8: AX := AL * r/m8; CF=OF=(AH != 0).
+    case Opcode::MUL_RM8: {
+        if (is_register_operand(op0.type)) {
+            emit_load_gpr8(REG_SCRATCH1, op0.reg, instr.prefixes.has_rex());
+        } else {
+            emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
+            emit_guest_load8(REG_SCRATCH1, REG_SCRATCH2);
+        }
+        emit_load_gpr8(REG_SCRATCH0, static_cast<u8>(RegIndex::RAX));
+        emit(arm64::uxtb_w(REG_SCRATCH0, REG_SCRATCH0));
+        emit(arm64::uxtb_w(REG_SCRATCH1, REG_SCRATCH1));
+        emit(arm64::umull(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH1));
+        emit_store_gpr16(REG_SCRATCH0, static_cast<u8>(RegIndex::RAX));
+        // FlagOp::Mul8 reads the whole 16-bit product from flag_src.
+        emit_set_lazy_flags(CpuState::FlagOp::Mul8,
+                            REG_SCRATCH0, REG_SCRATCH0);
+        break;
+    }
+
+    // ---- MUL r/m16 -- unsigned AX * r/m16 → DX:AX ----
+    // Intel SDM Vol. 2A, MUL r/m16: DX:AX := AX * r/m16; CF=OF=(DX != 0).
+    case Opcode::MUL_RM16: {
+        if (is_register_operand(op0.type)) {
+            emit_load_gpr16(REG_SCRATCH1, op0.reg);
+        } else {
+            emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
+            emit_guest_load16(REG_SCRATCH1, REG_SCRATCH2);
+        }
+        emit_load_gpr16(REG_SCRATCH0, static_cast<u8>(RegIndex::RAX));
+        emit(arm64::umull(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH1));
+        emit_store_gpr16(REG_SCRATCH0, static_cast<u8>(RegIndex::RAX));
+        // High half of product → DX and flag_dst (CF/OF := high != 0).
+        emit(0xD350FC00u | (static_cast<u32>(REG_SCRATCH0) << 5)
+                         | static_cast<u32>(REG_SCRATCH1)); // LSR X1, X0, #16
+        emit(arm64::uxth_w(REG_SCRATCH1, REG_SCRATCH1));
+        emit_store_gpr16(REG_SCRATCH1, static_cast<u8>(RegIndex::RDX));
+        // FlagOp::Mul16 reads the whole 32-bit product from flag_src.
+        emit_set_lazy_flags(CpuState::FlagOp::Mul16,
+                            REG_SCRATCH0, REG_SCRATCH0);
+        break;
+    }
+
+    // ---- MUL r/m32 -- unsigned EAX * r/m32 → EDX:EAX ----
+    case Opcode::MUL_RM32: {
+        if (is_register_operand(op0.type)) {
+            emit_load_gpr32(REG_SCRATCH1, op0.reg);
+        } else {
+            emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
+            emit_guest_load32(REG_SCRATCH1, REG_SCRATCH2);
+        }
+        emit_load_gpr32(REG_SCRATCH0,
+                         static_cast<u8>(RegIndex::RAX));
+        emit(arm64::umull(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH1));
+        emit_store_gpr32(REG_SCRATCH0,
+                          static_cast<u8>(RegIndex::RAX));
+        emit(0xD360FC00u | (static_cast<u32>(REG_SCRATCH0) << 5)
+                         | static_cast<u32>(REG_SCRATCH1));
+        emit_store_gpr32(REG_SCRATCH1,
+                          static_cast<u8>(RegIndex::RDX));
+        emit_set_lazy_flags(CpuState::FlagOp::Mul32,
+                            REG_SCRATCH0, REG_SCRATCH1);
+        break;
+    }
+
+    // ---- IMUL r/m8 -- signed AL × r/m8 → AX (single-operand) ----
     // Intel SDM Vol. 2A, IMUL r/m8: CF/OF when AX does not equal sign-extended AL.
     case Opcode::IMUL_RM8: {
         if (is_register_operand(op0.type)) {
@@ -240,7 +249,7 @@ bool JitCompiler::compile_mul_div(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- IMUL r/m16 — signed AX × r/m16 → DX:AX (single-operand) ----
+    // ---- IMUL r/m16 -- signed AX × r/m16 → DX:AX (single-operand) ----
     // Intel SDM Vol. 2A, IMUL r/m16: CF/OF when DX:AX does not equal
     // sign-extended AX. Keep the full 32-bit product in FlagOp::Imul16.
     case Opcode::IMUL_RM16: {
@@ -274,7 +283,7 @@ bool JitCompiler::compile_mul_div(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- IMUL r/m32 — signed EAX × r/m32 → EDX:EAX (single-operand) ----
+    // ---- IMUL r/m32 -- signed EAX × r/m32 → EDX:EAX (single-operand) ----
     case Opcode::IMUL_RM32: {
         if (is_register_operand(op0.type)) {
             emit_load_gpr32(REG_SCRATCH1, op0.reg);
@@ -307,7 +316,18 @@ bool JitCompiler::compile_mul_div(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- DIV r/m8 — unsigned AX / r/m8 → AL remainder AH ----
+    default: break;
+    }
+}
+
+// compile_mul_div: DIV r/m8, r/m16, r/m32 with the #DE path.
+void JitCompiler::compile_mul_div_unsigned_divide(const DecodedInstruction& instr,
+                                                  u64 instr_rip, u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+
+    switch (instr.opcode) {
+
+    // ---- DIV r/m8 -- unsigned AX / r/m8 → AL remainder AH ----
     // Intel SDM Vol. 2A, DIV r/m8. Quotient must fit in AL; else #DE.
     case Opcode::DIV_RM8: {
         if (is_register_operand(op0.type)) {
@@ -359,7 +379,7 @@ bool JitCompiler::compile_mul_div(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- DIV r/m16 — unsigned DX:AX / r/m16 → AX remainder DX ----
+    // ---- DIV r/m16 -- unsigned DX:AX / r/m16 → AX remainder DX ----
     // Intel SDM Vol. 2A, DIV. Quotient fits in 16 bits iff DX < divisor.
     // emit_store_gpr16 clobbers REG_SCRATCH4, so move the quotient aside
     // before committing AX/DX.
@@ -414,7 +434,7 @@ bool JitCompiler::compile_mul_div(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- DIV r/m32 — unsigned EDX:EAX / r/m32 -> EAX remainder EDX ----
+    // ---- DIV r/m32 -- unsigned EDX:EAX / r/m32 -> EAX remainder EDX ----
     // Intel SDM Vol. 2A, DIV. For an unsigned double-width dividend, the
     // quotient fits in 32 bits iff EDX < divisor. Check that and zero before
     // issuing ARM UDIV, because AArch64 division itself does not raise #DE.
@@ -468,7 +488,18 @@ bool JitCompiler::compile_mul_div(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- IDIV r/m8 — signed AX / r/m8 → AL remainder AH ----
+    default: break;
+    }
+}
+
+// compile_mul_div: IDIV r/m8, r/m16, r/m32 with the #DE path.
+void JitCompiler::compile_mul_div_signed_divide(const DecodedInstruction& instr,
+                                                u64 instr_rip, u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+
+    switch (instr.opcode) {
+
+    // ---- IDIV r/m8 -- signed AX / r/m8 → AL remainder AH ----
     // Intel SDM Vol. 2A, IDIV r/m8. Quotient must fit in signed AL; else #DE.
     case Opcode::IDIV_RM8: {
         if (is_register_operand(op0.type)) {
@@ -524,7 +555,7 @@ bool JitCompiler::compile_mul_div(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- IDIV r/m16 — signed DX:AX / r/m16 → AX remainder DX ----
+    // ---- IDIV r/m16 -- signed DX:AX / r/m16 → AX remainder DX ----
     // Intel SDM Vol. 2A, IDIV. Check the 32-bit quotient against its
     // sign-extended low 16 bits before committing; inequality is #DE.
     // emit_store_gpr16 clobbers REG_SCRATCH4.
@@ -581,7 +612,7 @@ bool JitCompiler::compile_mul_div(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- IDIV r/m32 — signed EDX:EAX / r/m32 -> EAX remainder EDX ----
+    // ---- IDIV r/m32 -- signed EDX:EAX / r/m32 -> EAX remainder EDX ----
     // Intel SDM Vol. 2A, IDIV. ARM SDIV truncates toward zero like x86. Check
     // the full 64-bit quotient against its sign-extended low 32 bits before
     // committing architectural registers; inequality is x86 quotient
@@ -636,6 +667,44 @@ bool JitCompiler::compile_mul_div(const DecodedInstruction& instr,
             static_cast<i32>(done - done_branch) * 4);
         break;
     }
+
+    default: break;
+    }
+}
+
+bool JitCompiler::compile_mul_div(const DecodedInstruction& instr,
+                                   u64 instr_rip, u64 next_rip,
+                                   bool is_last) {
+    switch (instr.opcode) {
+    case Opcode::IMUL_R16_RM16:
+    case Opcode::IMUL_R16_RM16_IMM8:
+    case Opcode::IMUL_R16_RM16_IMM16:
+    case Opcode::IMUL_R32_RM32:
+    case Opcode::IMUL_R32_RM32_IMM32:
+    case Opcode::IMUL_R32_RM32_IMM8:
+        compile_mul_div_imul_two_operand(instr, next_rip);
+        break;
+
+    case Opcode::MUL_RM8:
+    case Opcode::MUL_RM16:
+    case Opcode::MUL_RM32:
+    case Opcode::IMUL_RM8:
+    case Opcode::IMUL_RM16:
+    case Opcode::IMUL_RM32:
+        compile_mul_div_widening_mul(instr, next_rip);
+        break;
+
+    case Opcode::DIV_RM8:
+    case Opcode::DIV_RM16:
+    case Opcode::DIV_RM32:
+        compile_mul_div_unsigned_divide(instr, instr_rip, next_rip);
+        break;
+
+    case Opcode::IDIV_RM8:
+    case Opcode::IDIV_RM16:
+    case Opcode::IDIV_RM32:
+        compile_mul_div_signed_divide(instr, instr_rip, next_rip);
+        break;
 
     default: return false;
     }

@@ -1,0 +1,1537 @@
+ptr=4
+class ok=49483 style=4008 cbWndExtra=4 cursor_is_arrow=1 bg=0
+== create TVS_HASLINES|TVS_HASBUTTONS|TVS_LINESATROOT 200x200
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36301e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,200 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+defaults style=50000007 client=200,200 indent=19 itemheight=18 bk=ffffff text=ffffffff line=ff000000 imark=ff000000 scrolltime=-1 exstyle=0 tooltips_nonnull=1 count=0 visible=11 il_normal=0 il_state=0 font_null=0 unicode=1 version=6
+defaultfont lfHeight=-12 weight=400 tmHeight=15 tmExt=0 tmAveChar=6
+  parent msg 0210 wparam=70002
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36401e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36401e4 ret=0
+fontheight nonevel=0 lf=-8 tmHeight=11 tmExt=0 itemheight=14 indent=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36401e4 ret=0
+fontheight nonevel=0 lf=-9 tmHeight=12 tmExt=0 itemheight=14 indent=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36401e4 ret=0
+fontheight nonevel=0 lf=-11 tmHeight=13 tmExt=0 itemheight=16 indent=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36401e4 ret=0
+fontheight nonevel=0 lf=-12 tmHeight=15 tmExt=0 itemheight=18 indent=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36401e4 ret=0
+fontheight nonevel=0 lf=-13 tmHeight=17 tmExt=0 itemheight=20 indent=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36401e4 ret=0
+fontheight nonevel=0 lf=-15 tmHeight=20 tmExt=0 itemheight=22 indent=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36401e4 ret=0
+fontheight nonevel=0 lf=-16 tmHeight=21 tmExt=0 itemheight=24 indent=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36401e4 ret=0
+fontheight nonevel=0 lf=-17 tmHeight=23 tmExt=0 itemheight=26 indent=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36401e4 ret=0
+fontheight nonevel=0 lf=-20 tmHeight=28 tmExt=0 itemheight=30 indent=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36401e4 ret=0
+fontheight nonevel=0 lf=-24 tmHeight=32 tmExt=0 itemheight=34 indent=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36401e4 ret=0
+fontheight nonevel=0 lf=-31 tmHeight=42 tmExt=0 itemheight=44 indent=19
+  parent msg 0210 wparam=70002
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36501e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36501e4 ret=0
+fontheight nonevel=1 lf=-8 tmHeight=11 tmExt=0 itemheight=14 indent=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36501e4 ret=0
+fontheight nonevel=1 lf=-9 tmHeight=12 tmExt=0 itemheight=15 indent=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36501e4 ret=0
+fontheight nonevel=1 lf=-11 tmHeight=13 tmExt=0 itemheight=16 indent=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36501e4 ret=0
+fontheight nonevel=1 lf=-12 tmHeight=15 tmExt=0 itemheight=18 indent=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36501e4 ret=0
+fontheight nonevel=1 lf=-13 tmHeight=17 tmExt=0 itemheight=20 indent=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36501e4 ret=0
+fontheight nonevel=1 lf=-15 tmHeight=20 tmExt=0 itemheight=23 indent=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36501e4 ret=0
+fontheight nonevel=1 lf=-16 tmHeight=21 tmExt=0 itemheight=24 indent=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36501e4 ret=0
+fontheight nonevel=1 lf=-17 tmHeight=23 tmExt=0 itemheight=26 indent=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36501e4 ret=0
+fontheight nonevel=1 lf=-20 tmHeight=28 tmExt=0 itemheight=31 indent=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36501e4 ret=0
+fontheight nonevel=1 lf=-24 tmHeight=32 tmExt=0 itemheight=35 indent=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36501e4 ret=0
+fontheight nonevel=1 lf=-31 tmHeight=42 tmExt=0 itemheight=45 indent=19
+  parent msg 0210 wparam=70002
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36601e4 ret=0
+  parent msg 0210 wparam=70001
+setitemheight 15 prev=18 now=14
+setitemheight 16 prev=14 now=16
+setitemheight 1 prev=16 now=1
+setitemheight 0 prev=1 now=1
+setitemheight 33 prev=1 now=32
+setitemheight -1 prev=32 now=18
+setitemheight 2 prev=18 now=2
+setitemheight 3 prev=2 now=2
+setitemheight 200 prev=2 now=200
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1674548005 text=18d9000 bk=000000 ret=0
+setindent 5 ret=0 now=5
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1674548005 text=18d9000 bk=000000 ret=0
+setindent 0 ret=0 now=17
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1674548005 text=18d9000 bk=000000 ret=0
+setindent 19 ret=0 now=19
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1674548005 text=18d9000 bk=000000 ret=0
+setindent 100 ret=0 now=100
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1674548005 text=18d9000 bk=000000 ret=0
+setindent -1 ret=0 now=-1
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1674548005 text=18d9000 bk=000000 ret=0
+setindent 1000 ret=0 now=1000
+colors setbk=ffffff,30201 settext=ffffffff,60504 setline=ff000000,90807 setimark=ff000000 get=c0b0a scroll=-1,50 setex=0 get=4 setex0=4 get=10
+misc unicode_set=1 now=1 setborder=3 setautoscroll=1 gethot=1 selectedcount=0
+== insert
+  parent msg 0210 wparam=70002
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36701e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=2097268 text=73006f bk=66006f ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36701e4 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=000000 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=-1066822428 text=7761dc49 bk=000008 ret=0
+  notify TVN_GETDISPINFOW(-452) id=7 from_tv=1 item{mask=1 h=?00B700B8 state=0 smask=0} cch=260
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386328 text=7ff364 bk=000000 ret=0
+insert a=1 b=1 c=1 d=1 a1=1 a2=1 a2a=1 e=1 cb=1 zero=1 bad=1 nomask_nonnull=1 null=0
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=731228c6 old{mask=14 h=?00B706A0 state=b706a0 smask=b62738 lp=0} new{mask=0 h=NULL state=0 smask=0} pt=0,0
+tree after insert count=11 visible=12
+  i0 text=Apple state=0 lp=100 ch=1 img=0 sel=0 int=1 parent=NULL next=i7 child=i4 textrc=1:22,32,53,48 fullrc=1:0,32,200,48
+  i1 text=Banana state=0 lp=101 ch=0 img=0 sel=0 int=1 parent=NULL next=i8 child=NULL textrc=1:22,64,63,80 fullrc=1:0,64,200,80
+  i2 text=Cherry state=0 lp=102 ch=0 img=0 sel=0 int=1 parent=NULL next=i0 child=NULL textrc=1:22,16,56,32 fullrc=1:0,16,200,32
+  i3 text=Bilberry state=0 lp=103 ch=0 img=0 sel=0 int=1 parent=NULL next=i2 child=NULL textrc=1:22,0,60,16 fullrc=1:0,0,200,16
+  i4 text=A1 state=0 lp=104 ch=0 img=0 sel=0 int=1 parent=i0 next=i5 child=NULL textrc=0:11993200,0,60,16 fullrc=0:11993200,0,200,16
+  i5 text=A2 state=0 lp=105 ch=1 img=0 sel=0 int=1 parent=i0 next=NULL child=i6 textrc=0:11994136,0,60,16 fullrc=0:11994136,0,200,16
+  i6 text=A2a state=0 lp=106 ch=0 img=0 sel=0 int=1 parent=i5 next=NULL child=NULL textrc=0:11993992,0,60,16 fullrc=0:11993992,0,200,16
+  i7 text=Elder state=0 lp=107 ch=0 img=0 sel=0 int=1 parent=NULL next=i1 child=NULL textrc=1:22,48,50,64 fullrc=1:0,48,200,64
+  notify TVN_GETDISPINFOW(-452) id=7 from_tv=1 item{mask=41 h=i8 state=0 smask=0 ch=0} cch=32
+  i8 text=CB state=0 lp=108 ch=1 img=0 sel=0 int=1 parent=NULL next=i9 child=NULL textrc=1:22,80,40,96 fullrc=1:0,80,200,96
+  i9 text=Zed state=0 lp=109 ch=0 img=0 sel=0 int=1 parent=NULL next=i10 child=NULL textrc=1:22,96,45,112 fullrc=1:0,96,200,112
+  i10 text=Bad state=0 lp=10a ch=0 img=0 sel=0 int=1 parent=NULL next=NULL child=NULL textrc=1:22,112,45,128 fullrc=1:0,112,200,128
+nav root=i3 first_visible=i3 caret=NULL drop=NULL last_visible=i10 next_of_root?=NULL
+nav i0 prev=i2 nextvis=i7 prevvis=i2 child=i4 nextsel=NULL
+nav i1 prev=i7 nextvis=i8 prevvis=i7 child=NULL nextsel=NULL
+nav i2 prev=i3 nextvis=i0 prevvis=i3 child=NULL nextsel=NULL
+nav i3 prev=NULL nextvis=i2 prevvis=NULL child=NULL nextsel=NULL
+nav i4 prev=NULL nextvis=i5 prevvis=i0 child=NULL nextsel=NULL
+nav i5 prev=i4 nextvis=i7 prevvis=i4 child=i6 nextsel=NULL
+nav i6 prev=NULL nextvis=i7 prevvis=i5 child=NULL nextsel=NULL
+nav i7 prev=i0 nextvis=i1 prevvis=i0 child=NULL nextsel=NULL
+nav i8 prev=i1 nextvis=i9 prevvis=i1 child=NULL nextsel=NULL
+nav i9 prev=i8 nextvis=i10 prevvis=i8 child=NULL nextsel=NULL
+nav i10 prev=i9 nextvis=NULL prevvis=i9 child=NULL nextsel=NULL
+nav child_of_root=i3 child_of_null=i3 parent_of_root_item=NULL
+== expand
+  notify TVN_ITEMEXPANDINGW(-454) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=0 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385816 text=67f197a bk=7ff518 ret=0
+  notify TVN_ITEMEXPANDEDW(-455) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=20 smask=0 lp=100 img=0 sel=0} pt=0,0
+expand a TVE_EXPAND ret=1
+expand a TVE_EXPAND again ret=1
+  notify TVN_ITEMEXPANDINGW(-454) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i5 state=0 smask=0 lp=105 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385816 text=67f197a bk=7ff518 ret=0
+  notify TVN_ITEMEXPANDEDW(-455) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i5 state=20 smask=0 lp=105 img=0 sel=0} pt=0,0
+expand a2 ret=1
+tree after expand count=11 visible=12
+  i0 text=Apple state=60 lp=100 ch=1 img=0 sel=0 int=1 parent=NULL next=i7 child=i4 textrc=1:22,32,53,48 fullrc=1:0,32,200,48
+  i1 text=Banana state=0 lp=101 ch=0 img=0 sel=0 int=1 parent=NULL next=i8 child=NULL textrc=1:22,112,63,128 fullrc=1:0,112,200,128
+  i2 text=Cherry state=0 lp=102 ch=0 img=0 sel=0 int=1 parent=NULL next=i0 child=NULL textrc=1:22,16,56,32 fullrc=1:0,16,200,32
+  i3 text=Bilberry state=0 lp=103 ch=0 img=0 sel=0 int=1 parent=NULL next=i2 child=NULL textrc=1:22,0,60,16 fullrc=1:0,0,200,16
+  i4 text=A1 state=0 lp=104 ch=0 img=0 sel=0 int=1 parent=i0 next=i5 child=NULL textrc=1:41,48,58,64 fullrc=1:0,48,200,64
+  i5 text=A2 state=60 lp=105 ch=1 img=0 sel=0 int=1 parent=i0 next=NULL child=i6 textrc=1:41,64,58,80 fullrc=1:0,64,200,80
+  i6 text=A2a state=0 lp=106 ch=0 img=0 sel=0 int=1 parent=i5 next=NULL child=NULL textrc=1:60,80,83,96 fullrc=1:0,80,200,96
+  i7 text=Elder state=0 lp=107 ch=0 img=0 sel=0 int=1 parent=NULL next=i1 child=NULL textrc=1:22,96,50,112 fullrc=1:0,96,200,112
+  notify TVN_GETDISPINFOW(-452) id=7 from_tv=1 item{mask=41 h=i8 state=0 smask=0 ch=0} cch=32
+  i8 text=CB state=0 lp=108 ch=1 img=0 sel=0 int=1 parent=NULL next=i9 child=NULL textrc=1:22,128,40,144 fullrc=1:0,128,200,144
+  i9 text=Zed state=0 lp=109 ch=0 img=0 sel=0 int=1 parent=NULL next=i10 child=NULL textrc=1:22,144,45,160 fullrc=1:0,144,200,160
+  i10 text=Bad state=0 lp=10a ch=0 img=0 sel=0 int=1 parent=NULL next=NULL child=NULL textrc=1:22,160,45,176 fullrc=1:0,160,200,176
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385816 text=67f197a bk=7ff518 ret=0
+expand a TVE_COLLAPSE ret=1
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385816 text=67f197a bk=7ff518 ret=0
+expand a TVE_TOGGLE ret=1
+expand b (no children) ret=0
+  notify TVN_GETDISPINFOW(-452) id=7 from_tv=1 item{mask=40 h=i8 state=0 smask=0 ch=0} cch=0
+  notify TVN_ITEMEXPANDINGW(-454) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=7e h=i8 state=0 smask=0 lp=108 img=0 sel=0 ch=1} pt=0,0
+expand cb (callback children) ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385816 text=67f197a bk=7ff518 ret=0
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=7318cae9 old{mask=14 h=i6 state=7ff4c4 smask=b70418 lp=106} new{mask=0 h=?00015B10 state=b62738 smask=b70418} pt=0,1987738278
+expand a2 COLLAPSE|RESET ret=1 count=10
+expand a EXPAND|PARTIAL ret=1
+expand a code0 ret=0
+expand NULL ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385816 text=67f197a bk=7ff518 ret=0
+expand a collapse vetoed ret=1
+tree after expand2 count=10 visible=12
+  i0 text=Apple state=40 lp=100 ch=1 img=0 sel=0 int=1 parent=NULL next=i7 child=i4 textrc=1:22,32,53,48 fullrc=1:0,32,200,48
+  i1 text=Banana state=0 lp=101 ch=0 img=0 sel=0 int=1 parent=NULL next=i8 child=NULL textrc=1:22,64,63,80 fullrc=1:0,64,200,80
+  i2 text=Cherry state=0 lp=102 ch=0 img=0 sel=0 int=1 parent=NULL next=i0 child=NULL textrc=1:22,16,56,32 fullrc=1:0,16,200,32
+  i3 text=Bilberry state=0 lp=103 ch=0 img=0 sel=0 int=1 parent=NULL next=i2 child=NULL textrc=1:22,0,60,16 fullrc=1:0,0,200,16
+  i4 text=A1 state=0 lp=104 ch=0 img=0 sel=0 int=1 parent=i0 next=i5 child=NULL textrc=0:11993200,0,60,16 fullrc=0:11993200,0,200,16
+  i5 text=A2 state=0 lp=105 ch=1 img=0 sel=0 int=1 parent=i0 next=NULL child=NULL textrc=0:11994136,0,60,16 fullrc=0:11994136,0,200,16
+  i7 text=Elder state=0 lp=107 ch=0 img=0 sel=0 int=1 parent=NULL next=i1 child=NULL textrc=1:22,48,50,64 fullrc=1:0,48,200,64
+  notify TVN_GETDISPINFOW(-452) id=7 from_tv=1 item{mask=41 h=i8 state=0 smask=0 ch=0} cch=32
+  i8 text=CB state=0 lp=108 ch=1 img=0 sel=0 int=1 parent=NULL next=i9 child=NULL textrc=1:22,80,40,96 fullrc=1:0,80,200,96
+  i9 text=Zed state=0 lp=109 ch=0 img=0 sel=0 int=1 parent=NULL next=i10 child=NULL textrc=1:22,96,45,112 fullrc=1:0,96,200,112
+  i10 text=Bad state=0 lp=10a ch=0 img=0 sel=0 int=1 parent=NULL next=NULL child=NULL textrc=1:22,112,45,128 fullrc=1:0,112,200,128
+== select
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=0 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i1 state=0 smask=0 lp=101} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i1 new=2 old=0 lp=101
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i1 new=2 old=0 lp=101
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=0 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i1 state=2 smask=0 lp=101} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,200 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+  notify TVN_GETDISPINFOW(-452) id=7 from_tv=1 item{mask=41 h=i8 state=0 smask=0 ch=0} cch=260
+  notify TVN_GETDISPINFOW(-452) id=7 from_tv=1 item{mask=1 h=i8 state=0 smask=0} cch=260
+  notify TVN_GETDISPINFOW(-452) id=7 from_tv=1 item{mask=40 h=i8 state=0 smask=0 ch=0} cch=0
+select b ret=1 caret=i1
+select b again ret=1
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=0 old{mask=1c h=i1 state=2 smask=0 lp=101} new{mask=1c h=i2 state=0 smask=0 lp=102} pt=0,0
+select c vetoed ret=0 caret=i1
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=0 old{mask=1c h=i1 state=2 smask=0 lp=101} new{mask=1c h=i4 state=0 smask=0 lp=104} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i1 new=0 old=2 lp=101
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i1 new=0 old=2 lp=101
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i4 new=2 old=0 lp=104
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i4 new=2 old=0 lp=104
+  notify TVN_ITEMEXPANDINGW(-454) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=40 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385728 text=67f1922 bk=7ff4c0 ret=0
+  notify TVN_ITEMEXPANDEDW(-455) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=60 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=0 old{mask=1c h=i1 state=0 smask=0 lp=101} new{mask=1c h=i4 state=2 smask=0 lp=104} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,32,200,112 state=0000 lparam=0 level=200 text=000000 bk=000020 ret=0
+select a1 (collapsed parent) ret=1
+tree after select hidden count=10 visible=12
+  i0 text=Apple state=60 lp=100 ch=1 img=0 sel=0 int=1 parent=NULL next=i7 child=i4 textrc=1:22,32,53,48 fullrc=1:0,32,200,48
+  i1 text=Banana state=0 lp=101 ch=0 img=0 sel=0 int=1 parent=NULL next=i8 child=NULL textrc=1:22,96,63,112 fullrc=1:0,96,200,112
+  i2 text=Cherry state=0 lp=102 ch=0 img=0 sel=0 int=1 parent=NULL next=i0 child=NULL textrc=1:22,16,56,32 fullrc=1:0,16,200,32
+  i3 text=Bilberry state=0 lp=103 ch=0 img=0 sel=0 int=1 parent=NULL next=i2 child=NULL textrc=1:22,0,60,16 fullrc=1:0,0,200,16
+  i4 text=A1 state=2 lp=104 ch=0 img=0 sel=0 int=1 parent=i0 next=i5 child=NULL textrc=1:41,48,58,64 fullrc=1:0,48,200,64
+  i5 text=A2 state=0 lp=105 ch=1 img=0 sel=0 int=1 parent=i0 next=NULL child=NULL textrc=1:41,64,58,80 fullrc=1:0,64,200,80
+  i7 text=Elder state=0 lp=107 ch=0 img=0 sel=0 int=1 parent=NULL next=i1 child=NULL textrc=1:22,80,50,96 fullrc=1:0,80,200,96
+  notify TVN_GETDISPINFOW(-452) id=7 from_tv=1 item{mask=41 h=i8 state=0 smask=0 ch=0} cch=32
+  i8 text=CB state=0 lp=108 ch=1 img=0 sel=0 int=1 parent=NULL next=i9 child=NULL textrc=1:22,112,40,128 fullrc=1:0,112,200,128
+  i9 text=Zed state=0 lp=109 ch=0 img=0 sel=0 int=1 parent=NULL next=i10 child=NULL textrc=1:22,128,45,144 fullrc=1:0,128,200,144
+  i10 text=Bad state=0 lp=10a ch=0 img=0 sel=0 int=1 parent=NULL next=NULL child=NULL textrc=1:22,144,45,160 fullrc=1:0,144,200,160
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,16,200,64 state=0000 lparam=0 level=200 text=000000 bk=000010 ret=0
+drophilite c ret=1 drop=i2
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,16,200,64 state=0000 lparam=0 level=200 text=000000 bk=000010 ret=0
+drophilite NULL ret=1
+firstvisible e ret=1 first=i3
+firstvisible c ret=1 first=i3
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=0 old{mask=1c h=i4 state=2 smask=0 lp=104} new{mask=1c h=i3 state=0 smask=0 lp=103} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i4 new=0 old=2 lp=104
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i4 new=0 old=2 lp=104
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i3 new=2 old=0 lp=103
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i3 new=2 old=0 lp=103
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=0 old{mask=1c h=i4 state=0 smask=0 lp=104} new{mask=1c h=i3 state=2 smask=0 lp=103} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,64 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+select d NOSINGLEEXPAND ret=1
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=0 old{mask=1c h=i3 state=2 smask=0 lp=103} new{mask=1c h=NULL state=0 smask=0 lp=0} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i3 new=0 old=2 lp=103
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i3 new=0 old=2 lp=103
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=0 old{mask=1c h=i3 state=0 smask=0 lp=103} new{mask=1c h=NULL state=0 smask=0 lp=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,16 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+select NULL ret=1 caret=NULL
+select code99 ret=0
+ensurevisible a2a ret=0
+ensurevisible a2a again ret=0
+tree after ensurevisible count=10 visible=12
+  i0 text=Apple state=60 lp=100 ch=1 img=0 sel=0 int=1 parent=NULL next=i7 child=i4 textrc=1:22,32,53,48 fullrc=1:0,32,200,48
+  i1 text=Banana state=0 lp=101 ch=0 img=0 sel=0 int=1 parent=NULL next=i8 child=NULL textrc=1:22,96,63,112 fullrc=1:0,96,200,112
+  i2 text=Cherry state=0 lp=102 ch=0 img=0 sel=0 int=1 parent=NULL next=i0 child=NULL textrc=1:22,16,56,32 fullrc=1:0,16,200,32
+  i3 text=Bilberry state=0 lp=103 ch=0 img=0 sel=0 int=1 parent=NULL next=i2 child=NULL textrc=1:22,0,60,16 fullrc=1:0,0,200,16
+  i4 text=A1 state=0 lp=104 ch=0 img=0 sel=0 int=1 parent=i0 next=i5 child=NULL textrc=1:41,48,58,64 fullrc=1:0,48,200,64
+  i5 text=A2 state=0 lp=105 ch=1 img=0 sel=0 int=1 parent=i0 next=NULL child=NULL textrc=1:41,64,58,80 fullrc=1:0,64,200,80
+  i7 text=Elder state=0 lp=107 ch=0 img=0 sel=0 int=1 parent=NULL next=i1 child=NULL textrc=1:22,80,50,96 fullrc=1:0,80,200,96
+  notify TVN_GETDISPINFOW(-452) id=7 from_tv=1 item{mask=41 h=i8 state=0 smask=0 ch=0} cch=32
+  i8 text=CB state=0 lp=108 ch=1 img=0 sel=0 int=1 parent=NULL next=i9 child=NULL textrc=1:22,112,40,128 fullrc=1:0,112,200,128
+  i9 text=Zed state=0 lp=109 ch=0 img=0 sel=0 int=1 parent=NULL next=i10 child=NULL textrc=1:22,128,45,144 fullrc=1:0,128,200,144
+  i10 text=Bad state=0 lp=10a ch=0 img=0 sel=0 int=1 parent=NULL next=NULL child=NULL textrc=1:22,144,45,160 fullrc=1:0,144,200,160
+== setitem
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i1 new=10 old=0 lp=101
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i1 new=10 old=0 lp=101
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=6619240 text=53004d bk=530020 ret=0
+setitem bold ret=1 state=10
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i1 new=2010 old=10 lp=101
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i1 new=2010 old=10 lp=101
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=11937592 text=7ff504 bk=b42050 ret=0
+setitem stateimage2 ret=1 state=2010
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i1 new=2110 old=2010 lp=101
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i1 new=2110 old=2010 lp=101
+setitem overlay1 ret=1 state=2110
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i1 new=2112 old=2110 lp=101
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i1 new=2112 old=2110 lp=101
+setitem selected ret=1 state=2112 caret=NULL
+setitem a expanded ret=1 state=60
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=5 text=157fc5d4 bk=7ff4dc ret=0
+setitem text ret=1
+setitem images+integral ret=1
+setitem NULL item ret=0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i1 new=2102 old=2112 lp=101
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=11937592 text=7ff504 bk=b42050 ret=0
+setitem bold off vetoed ret=1 state=2112
+getitem ret=1 mask=2ff state=2112 smask=10 text=Ban0 img=3 sel=4 exp=5 int=2 ch=0 lp=101
+  notify TVN_GETDISPINFOW(-452) id=7 from_tv=1 item{mask=41 h=i8 state=0 smask=0 ch=0} cch=8
+getitem callback ret=1 text=CB ch=1
+getitem NULL ret=0
+tree after setitem count=10 visible=12
+  i0 text=Apple state=60 lp=100 ch=1 img=0 sel=0 int=1 parent=NULL next=i7 child=i4 textrc=1:22,32,53,48 fullrc=1:0,32,200,48
+  i1 text=Banana2 state=2112 lp=101 ch=0 img=3 sel=4 int=2 parent=NULL next=i8 child=NULL textrc=1:22,96,76,128 fullrc=1:0,96,200,128
+  i2 text=Cherry state=0 lp=102 ch=0 img=0 sel=0 int=1 parent=NULL next=i0 child=NULL textrc=1:22,16,56,32 fullrc=1:0,16,200,32
+  i3 text=Bilberry state=0 lp=103 ch=0 img=0 sel=0 int=1 parent=NULL next=i2 child=NULL textrc=1:22,0,60,16 fullrc=1:0,0,200,16
+  i4 text=A1 state=0 lp=104 ch=0 img=0 sel=0 int=1 parent=i0 next=i5 child=NULL textrc=1:41,48,58,64 fullrc=1:0,48,200,64
+  i5 text=A2 state=0 lp=105 ch=1 img=0 sel=0 int=1 parent=i0 next=NULL child=NULL textrc=1:41,64,58,80 fullrc=1:0,64,200,80
+  i7 text=Elder state=0 lp=107 ch=0 img=0 sel=0 int=1 parent=NULL next=i1 child=NULL textrc=1:22,80,50,96 fullrc=1:0,80,200,96
+  notify TVN_GETDISPINFOW(-452) id=7 from_tv=1 item{mask=41 h=i8 state=0 smask=0 ch=0} cch=32
+  i8 text=CB state=0 lp=108 ch=1 img=0 sel=0 int=1 parent=NULL next=i9 child=NULL textrc=1:22,128,40,144 fullrc=1:0,128,200,144
+  i9 text=Zed state=0 lp=109 ch=0 img=0 sel=0 int=1 parent=NULL next=i10 child=NULL textrc=1:22,144,45,160 fullrc=1:0,144,200,160
+  i10 text=Bad state=0 lp=10a ch=0 img=0 sel=0 int=1 parent=NULL next=NULL child=NULL textrc=1:22,160,45,176 fullrc=1:0,160,200,176
+== sort
+  notify TVN_GETDISPINFOW(-452) id=7 from_tv=1 item{mask=1 h=i8 state=0 smask=0} cch=260
+sortchildren root ret=1
+tree after sort count=10 visible=12
+  i0 text=Apple state=60 lp=100 ch=1 img=0 sel=0 int=1 parent=NULL next=i10 child=i4 textrc=1:22,0,53,16 fullrc=1:0,0,200,16
+  i1 text=Banana2 state=2112 lp=101 ch=0 img=3 sel=4 int=2 parent=NULL next=i3 child=NULL textrc=1:22,64,76,96 fullrc=1:0,64,200,96
+  i2 text=Cherry state=0 lp=102 ch=0 img=0 sel=0 int=1 parent=NULL next=i7 child=NULL textrc=1:22,128,56,144 fullrc=1:0,128,200,144
+  i3 text=Bilberry state=0 lp=103 ch=0 img=0 sel=0 int=1 parent=NULL next=i8 child=NULL textrc=1:22,96,60,112 fullrc=1:0,96,200,112
+  i4 text=A1 state=0 lp=104 ch=0 img=0 sel=0 int=1 parent=i0 next=i5 child=NULL textrc=1:41,16,58,32 fullrc=1:0,16,200,32
+  i5 text=A2 state=0 lp=105 ch=1 img=0 sel=0 int=1 parent=i0 next=NULL child=NULL textrc=1:41,32,58,48 fullrc=1:0,32,200,48
+  i7 text=Elder state=0 lp=107 ch=0 img=0 sel=0 int=1 parent=NULL next=i9 child=NULL textrc=1:22,144,50,160 fullrc=1:0,144,200,160
+  notify TVN_GETDISPINFOW(-452) id=7 from_tv=1 item{mask=41 h=i8 state=0 smask=0 ch=0} cch=32
+  i8 text=CB state=0 lp=108 ch=1 img=0 sel=0 int=1 parent=NULL next=i2 child=NULL textrc=1:22,112,40,128 fullrc=1:0,112,200,128
+  i9 text=Zed state=0 lp=109 ch=0 img=0 sel=0 int=1 parent=NULL next=NULL child=NULL textrc=1:22,160,45,176 fullrc=1:0,160,200,176
+  i10 text=Bad state=0 lp=10a ch=0 img=0 sel=0 int=1 parent=NULL next=i1 child=NULL textrc=1:22,48,45,64 fullrc=1:0,48,200,64
+  notify TVN_GETDISPINFOW(-452) id=7 from_tv=1 item{mask=1 h=i8 state=0 smask=0} cch=260
+sortchildren NULL ret=1 first=i0
+== edit
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=1000 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i0 state=60 smask=0 lp=100} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i1 new=2110 old=2112 lp=101
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i1 new=2110 old=2112 lp=101
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i0 new=62 old=60 lp=100
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i0 new=62 old=60 lp=100
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=1000 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i0 state=62 smask=0 lp=100} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,200 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+  notify TVN_GETDISPINFOW(-452) id=7 from_tv=1 item{mask=41 h=i8 state=0 smask=0 ch=0} cch=260
+  notify TVN_GETDISPINFOW(-452) id=7 from_tv=1 item{mask=1 h=i8 state=0 smask=0} cch=260
+  notify TVN_GETDISPINFOW(-452) id=7 from_tv=1 item{mask=40 h=i8 state=0 smask=0 ch=0} cch=0
+  notify NM_SETFOCUS(-7) id=7 from_tv=1
+editlabel ed_nonnull=0 class= getedit_same=1 style=0 rect=0,0,0,0 parent_is_tv=0
+endeditlabelnow ret=1 edit_alive=0
+editlabel vetoed ed=0
+tree after edit count=10 visible=12
+  i0 text=Apple state=62 lp=100 ch=1 img=0 sel=0 int=1 parent=NULL next=i10 child=i4 textrc=1:22,0,53,16 fullrc=1:0,0,200,16
+  i1 text=Banana2 state=2110 lp=101 ch=0 img=3 sel=4 int=2 parent=NULL next=i3 child=NULL textrc=1:22,64,76,96 fullrc=1:0,64,200,96
+  i2 text=Cherry state=0 lp=102 ch=0 img=0 sel=0 int=1 parent=NULL next=i7 child=NULL textrc=1:22,128,56,144 fullrc=1:0,128,200,144
+  i3 text=Bilberry state=0 lp=103 ch=0 img=0 sel=0 int=1 parent=NULL next=i8 child=NULL textrc=1:22,96,60,112 fullrc=1:0,96,200,112
+  i4 text=A1 state=0 lp=104 ch=0 img=0 sel=0 int=1 parent=i0 next=i5 child=NULL textrc=1:41,16,58,32 fullrc=1:0,16,200,32
+  i5 text=A2 state=0 lp=105 ch=1 img=0 sel=0 int=1 parent=i0 next=NULL child=NULL textrc=1:41,32,58,48 fullrc=1:0,32,200,48
+  i7 text=Elder state=0 lp=107 ch=0 img=0 sel=0 int=1 parent=NULL next=i9 child=NULL textrc=1:22,144,50,160 fullrc=1:0,144,200,160
+  notify TVN_GETDISPINFOW(-452) id=7 from_tv=1 item{mask=41 h=i8 state=0 smask=0 ch=0} cch=32
+  i8 text=CB state=0 lp=108 ch=1 img=0 sel=0 int=1 parent=NULL next=i2 child=NULL textrc=1:22,112,40,128 fullrc=1:0,112,200,128
+  i9 text=Zed state=0 lp=109 ch=0 img=0 sel=0 int=1 parent=NULL next=NULL child=NULL textrc=1:22,160,45,176 fullrc=1:0,160,200,176
+  i10 text=Bad state=0 lp=10a ch=0 img=0 sel=0 int=1 parent=NULL next=i1 child=NULL textrc=1:22,48,45,64 fullrc=1:0,48,200,64
+== delete
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385792 text=67f1962 bk=7ff500 ret=0
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=77631819 old{mask=14 h=i4 state=9 smask=2f905c0 lp=104} new{mask=0 h=?00000001 state=7312881e smask=67f195e} pt=8386328,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=77631819 old{mask=14 h=i5 state=9 smask=2f905c0 lp=105} new{mask=0 h=?00000001 state=7312881e smask=67f195e} pt=8386328,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=36701e4 old{mask=14 h=i0 state=b41ea0 smask=b62738 lp=100} new{mask=0 h=?00000062 state=0 smask=0} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i0 new=40 old=42 lp=100
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i0 new=40 old=42 lp=100
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=0 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i10 state=0 smask=0 lp=10a} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i10 new=2 old=0 lp=10a
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i10 new=2 old=0 lp=10a
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=0 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i10 state=2 smask=0 lp=10a} pt=0,0
+delete a ret=1 count=7
+delete a again ret=0
+  notify TVN_GETDISPINFOW(-452) id=7 from_tv=1 item{mask=40 h=i8 state=0 smask=0 ch=0} cch=0
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=b61f20 old{mask=14 h=i10 state=fffffffe smask=b702b0 lp=10a} new{mask=0 h=?77631819 state=b62738 smask=b702b0} pt=0,1987738278
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i10 new=0 old=2 lp=10a
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i10 new=0 old=2 lp=10a
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=0 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i1 state=2110 smask=0 lp=101} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i1 new=2112 old=2110 lp=101
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i1 new=2112 old=2110 lp=101
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=0 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i1 state=2112 smask=0 lp=101} pt=0,0
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=b61f20 old{mask=14 h=i1 state=fffffffe smask=b702b0 lp=101} new{mask=0 h=?77631819 state=b62738 smask=b702b0} pt=0,1987738278
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i1 new=2110 old=2112 lp=101
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i1 new=2110 old=2112 lp=101
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=0 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i3 state=0 smask=0 lp=103} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i3 new=2 old=0 lp=103
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i3 new=2 old=0 lp=103
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=0 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i3 state=2 smask=0 lp=103} pt=0,0
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=b61f20 old{mask=14 h=i3 state=fffffffe smask=b702b0 lp=103} new{mask=0 h=?77631819 state=b62738 smask=b702b0} pt=0,1987738278
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i3 new=0 old=2 lp=103
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i3 new=0 old=2 lp=103
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=0 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i8 state=0 smask=0 lp=108} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i8 new=2 old=0 lp=108
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i8 new=2 old=0 lp=108
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=0 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i8 state=2 smask=0 lp=108} pt=0,0
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=b61f20 old{mask=14 h=i8 state=fffffffe smask=b702b0 lp=108} new{mask=0 h=?77631819 state=b62738 smask=b702b0} pt=0,1987738278
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i8 new=0 old=2 lp=108
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i8 new=0 old=2 lp=108
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=0 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i2 state=0 smask=0 lp=102} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i2 new=2 old=0 lp=102
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i2 new=2 old=0 lp=102
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=0 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i2 state=2 smask=0 lp=102} pt=0,0
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=b61f20 old{mask=14 h=i2 state=fffffffe smask=b702b0 lp=102} new{mask=0 h=?77631819 state=b62738 smask=b702b0} pt=0,1987738278
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i2 new=0 old=2 lp=102
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i2 new=0 old=2 lp=102
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=0 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i7 state=0 smask=0 lp=107} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i7 new=2 old=0 lp=107
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i7 new=2 old=0 lp=107
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=0 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i7 state=2 smask=0 lp=107} pt=0,0
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=b61f20 old{mask=14 h=i7 state=fffffffe smask=b702b0 lp=107} new{mask=0 h=?77631819 state=b62738 smask=b702b0} pt=0,1987738278
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i7 new=0 old=2 lp=107
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i7 new=0 old=2 lp=107
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=0 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i9 state=0 smask=0 lp=109} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i9 new=2 old=0 lp=109
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i9 new=2 old=0 lp=109
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=0 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i9 state=2 smask=0 lp=109} pt=0,0
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=b61f20 old{mask=14 h=i9 state=fffffffe smask=b702b0 lp=109} new{mask=0 h=?77631819 state=b62738 smask=b702b0} pt=0,1987738278
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i9 new=0 old=2 lp=109
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i9 new=0 old=2 lp=109
+delete NULL ret=1 count=0
+== geometry
+  parent msg 0210 wparam=70002
+  notify NM_KILLFOCUS(-8) id=7 from_tv=1
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36801e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=2097268 text=73006f bk=66006f ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36801e4 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify TVN_ITEMEXPANDINGW(-454) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=0 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385816 text=67f197a bk=7ff518 ret=0
+  notify TVN_ITEMEXPANDEDW(-455) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=20 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify TVN_ITEMEXPANDINGW(-454) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i1 state=0 smask=0 lp=101 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385816 text=67f197a bk=7ff518 ret=0
+  notify TVN_ITEMEXPANDEDW(-455) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i1 state=20 smask=0 lp=101 img=0 sel=0} pt=0,0
+geometry variant=0 style=50000007 indent=19 itemheight=16 client=200,200
+tree geometry count=4 visible=12
+  i0 text=Alpha state=60 lp=100 ch=1 img=0 sel=0 int=1 parent=NULL next=i3 child=i1 textrc=1:22,0,53,16 fullrc=1:0,0,200,16
+  i1 text=Child one state=60 lp=101 ch=1 img=0 sel=0 int=1 parent=i0 next=NULL child=i2 textrc=1:41,16,89,32 fullrc=1:0,16,200,32
+  i2 text=Grand state=0 lp=102 ch=0 img=0 sel=0 int=1 parent=i1 next=NULL child=NULL textrc=1:60,32,93,48 fullrc=1:0,32,200,48
+  i3 text=Beta state=0 lp=103 ch=0 img=0 sel=0 int=1 parent=NULL next=NULL child=NULL textrc=1:22,48,48,64 fullrc=1:0,48,200,64
+hittest row y=8: [-2]800/NULL [0]8/i0 [3]10/i0 [22]4/i0 [54]20/i0 [201]400/NULL
+hittest row y=24: [-2]800/NULL [0]8/i1 [22]10/i1 [41]4/i1 [90]20/i1 [201]400/NULL
+hittest row y=40: [-2]800/NULL [0]8/i2 [60]4/i2 [94]20/i2 [201]400/NULL
+hittest row y=56: [-2]800/NULL [0]8/i3 [22]4/i3 [49]20/i3 [201]400/NULL
+hittest below y=66: [-2]800/NULL [0]1/NULL
+hittest pts outside: (5,-1)=100/NULL (5,200)=1/NULL (-1,5)=800/NULL (200,5)=20/i0 (-1,-1)=900/NULL (200,200)=1/NULL (5,199)=1/NULL (199,5)=20/i0
+partrect button ret=1 rc=3,0,22,16
+  parent msg 0210 wparam=70002
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=11804680 text=b42050 bk=7311f647 ret=0
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=4e old{mask=14 h=i2 state=4aa0 smask=7 lp=102} new{mask=0 h=?017B002A state=0 smask=0} pt=24838186,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=7 old{mask=14 h=i1 state=b62738 smask=7318cae9 lp=101} new{mask=0 h=?007FF444 state=7ff3d4 smask=e76} pt=-1409209665,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=b421b8 old{mask=14 h=i0 state=b62738 smask=b421b8 lp=100} new{mask=0 h=i0 state=b62738 smask=b421b8} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=b421b8 old{mask=14 h=i3 state=b62738 smask=b421b8 lp=103} new{mask=0 h=i0 state=b62738 smask=b421b8} pt=0,1987738278
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36901e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac012abf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=2097268 text=73006f bk=66006f ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36901e4 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385912 text=731a18c0 bk=b71588 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify TVN_ITEMEXPANDINGW(-454) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=0 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385816 text=67f197a bk=7ff518 ret=0
+  notify TVN_ITEMEXPANDEDW(-455) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=20 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify TVN_ITEMEXPANDINGW(-454) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i1 state=0 smask=0 lp=101 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385816 text=67f197a bk=7ff518 ret=0
+  notify TVN_ITEMEXPANDEDW(-455) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i1 state=20 smask=0 lp=101 img=0 sel=0} pt=0,0
+geometry variant=1 style=50000007 indent=19 itemheight=16 client=200,200
+tree geometry count=4 visible=12
+  i0 text=Alpha state=60 lp=100 ch=1 img=0 sel=0 int=1 parent=NULL next=i3 child=i1 textrc=1:41,0,72,16 fullrc=1:0,0,200,16
+  i1 text=Child one state=60 lp=101 ch=1 img=0 sel=0 int=1 parent=i0 next=NULL child=i2 textrc=1:60,16,108,32 fullrc=1:0,16,200,32
+  i2 text=Grand state=0 lp=102 ch=0 img=0 sel=0 int=1 parent=i1 next=NULL child=NULL textrc=1:79,32,112,48 fullrc=1:0,32,200,48
+  i3 text=Beta state=0 lp=103 ch=0 img=0 sel=0 int=1 parent=NULL next=NULL child=NULL textrc=1:41,48,67,64 fullrc=1:0,48,200,64
+hittest row y=8: [-2]800/NULL [0]8/i0 [6]10/i0 [22]2/i0 [41]4/i0 [73]20/i0 [201]400/NULL
+hittest row y=24: [-2]800/NULL [0]8/i1 [25]10/i1 [41]2/i1 [60]4/i1 [109]20/i1 [201]400/NULL
+hittest row y=40: [-2]800/NULL [0]8/i2 [60]2/i2 [79]4/i2 [113]20/i2 [201]400/NULL
+hittest row y=56: [-2]800/NULL [0]8/i3 [22]2/i3 [41]4/i3 [68]20/i3 [201]400/NULL
+hittest below y=66: [-2]800/NULL [0]1/NULL
+hittest pts outside: (5,-1)=100/NULL (5,200)=1/NULL (-1,5)=800/NULL (200,5)=20/i0 (-1,-1)=900/NULL (200,200)=1/NULL (5,199)=1/NULL (199,5)=20/i0
+partrect button ret=1 rc=6,0,22,16
+  parent msg 0210 wparam=70002
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=11804680 text=b421b8 bk=7311f647 ret=0
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=4e old{mask=14 h=i2 state=4aa0 smask=7 lp=102} new{mask=0 h=?017B002A state=0 smask=0} pt=24838186,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=7 old{mask=14 h=i1 state=b62738 smask=7318cae9 lp=101} new{mask=0 h=?007FF444 state=7ff3d4 smask=e76} pt=-1409207329,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=b42098 old{mask=14 h=i0 state=b62738 smask=b42098 lp=100} new{mask=0 h=i0 state=b62738 smask=b42098} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=b42098 old{mask=14 h=i3 state=b62738 smask=b42098 lp=103} new{mask=0 h=i0 state=b62738 smask=b42098} pt=0,1987738278
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac0133df bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36a01e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac0133df bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=2097268 text=73006f bk=66006f ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36a01e4 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify TVN_ITEMEXPANDINGW(-454) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=1000 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385816 text=67f197a bk=7ff518 ret=0
+  notify TVN_ITEMEXPANDEDW(-455) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=1020 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify TVN_ITEMEXPANDINGW(-454) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i1 state=1000 smask=0 lp=101 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385816 text=67f197a bk=7ff518 ret=0
+  notify TVN_ITEMEXPANDEDW(-455) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i1 state=1020 smask=0 lp=101 img=0 sel=0} pt=0,0
+geometry variant=2 style=50000107 indent=19 itemheight=16 client=200,200
+tree geometry count=4 visible=12
+  i0 text=Alpha state=1060 lp=100 ch=1 img=0 sel=0 int=1 parent=NULL next=i3 child=i1 textrc=1:22,0,53,16 fullrc=1:0,0,200,16
+  i1 text=Child one state=1060 lp=101 ch=1 img=0 sel=0 int=1 parent=i0 next=NULL child=i2 textrc=1:41,16,89,32 fullrc=1:0,16,200,32
+  i2 text=Grand state=1000 lp=102 ch=0 img=0 sel=0 int=1 parent=i1 next=NULL child=NULL textrc=1:60,32,93,48 fullrc=1:0,32,200,48
+  i3 text=Beta state=1000 lp=103 ch=0 img=0 sel=0 int=1 parent=NULL next=NULL child=NULL textrc=1:22,48,48,64 fullrc=1:0,48,200,64
+hittest row y=8: [-2]800/NULL [0]8/i0 [3]10/i0 [22]4/i0 [54]20/i0 [201]400/NULL
+hittest row y=24: [-2]800/NULL [0]8/i1 [22]10/i1 [41]4/i1 [90]20/i1 [201]400/NULL
+hittest row y=40: [-2]800/NULL [0]8/i2 [60]4/i2 [94]20/i2 [201]400/NULL
+hittest row y=56: [-2]800/NULL [0]8/i3 [22]4/i3 [49]20/i3 [201]400/NULL
+hittest below y=66: [-2]800/NULL [0]1/NULL
+hittest pts outside: (5,-1)=100/NULL (5,200)=1/NULL (-1,5)=800/NULL (200,5)=20/i0 (-1,-1)=900/NULL (200,200)=1/NULL (5,199)=1/NULL (199,5)=20/i0
+partrect button ret=1 rc=3,0,22,16
+checkbox statelist nonnull=0 count=-1 size=0x0 item_a_state=1060
+  parent msg 0210 wparam=70002
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=11804320 text=b42050 bk=7311f647 ret=0
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=4e old{mask=14 h=i2 state=4aa0 smask=7 lp=102} new{mask=0 h=?017B002A state=0 smask=0} pt=24838186,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=7 old{mask=14 h=i1 state=b62738 smask=7318cae9 lp=101} new{mask=0 h=?007FF444 state=7ff3d4 smask=e76} pt=-1409207329,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=b42098 old{mask=14 h=i0 state=b62738 smask=b42098 lp=100} new{mask=0 h=i0 state=b62738 smask=b42098} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=b42098 old{mask=14 h=i3 state=b62738 smask=b42098 lp=103} new{mask=0 h=i0 state=b62738 smask=b42098} pt=0,1987738278
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac0133df bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36b01e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac0133df bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=2097268 text=73006f bk=66006f ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36b01e4 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify TVN_ITEMEXPANDINGW(-454) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=0 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385816 text=67f197a bk=7ff518 ret=0
+  notify TVN_ITEMEXPANDEDW(-455) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=20 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify TVN_ITEMEXPANDINGW(-454) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i1 state=0 smask=0 lp=101 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385816 text=67f197a bk=7ff518 ret=0
+  notify TVN_ITEMEXPANDEDW(-455) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i1 state=20 smask=0 lp=101 img=0 sel=0} pt=0,0
+geometry variant=3 style=50000000 indent=19 itemheight=16 client=200,200
+tree geometry count=4 visible=12
+  i0 text=Alpha state=60 lp=100 ch=1 img=0 sel=0 int=1 parent=NULL next=i3 child=i1 textrc=1:3,0,34,16 fullrc=1:0,0,200,16
+  i1 text=Child one state=60 lp=101 ch=1 img=0 sel=0 int=1 parent=i0 next=NULL child=i2 textrc=1:22,16,70,32 fullrc=1:0,16,200,32
+  i2 text=Grand state=0 lp=102 ch=0 img=0 sel=0 int=1 parent=i1 next=NULL child=NULL textrc=1:41,32,74,48 fullrc=1:0,32,200,48
+  i3 text=Beta state=0 lp=103 ch=0 img=0 sel=0 int=1 parent=NULL next=NULL child=NULL textrc=1:3,48,29,64 fullrc=1:0,48,200,64
+hittest row y=8: [-2]800/NULL [0]8/i0 [3]4/i0 [35]20/i0 [201]400/NULL
+hittest row y=24: [-2]800/NULL [0]8/i1 [22]4/i1 [71]20/i1 [201]400/NULL
+hittest row y=40: [-2]800/NULL [0]8/i2 [41]4/i2 [75]20/i2 [201]400/NULL
+hittest row y=56: [-2]800/NULL [0]8/i3 [3]4/i3 [30]20/i3 [201]400/NULL
+hittest below y=66: [-2]800/NULL [0]1/NULL
+hittest pts outside: (5,-1)=100/NULL (5,200)=1/NULL (-1,5)=800/NULL (200,5)=20/i0 (-1,-1)=900/NULL (200,200)=1/NULL (5,199)=1/NULL (199,5)=20/i0
+partrect button ret=0 rc=11804320,-1,5,200
+  parent msg 0210 wparam=70002
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=11804320 text=b42008 bk=7311f647 ret=0
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=4e old{mask=14 h=i2 state=4aa0 smask=7 lp=102} new{mask=0 h=?017B002A state=0 smask=0} pt=24838186,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=7 old{mask=14 h=i1 state=b62738 smask=7318cae9 lp=101} new{mask=0 h=?007FF444 state=7ff3d4 smask=e76} pt=-1409207329,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=b421b8 old{mask=14 h=i0 state=b62738 smask=b421b8 lp=100} new{mask=0 h=i0 state=b62738 smask=b421b8} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=b421b8 old{mask=14 h=i3 state=b62738 smask=b421b8 lp=103} new{mask=0 h=i0 state=b62738 smask=b421b8} pt=0,1987738278
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac0133df bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36c01e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac0133df bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=2097268 text=73006f bk=66006f ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36c01e4 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify TVN_ITEMEXPANDINGW(-454) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=0 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385816 text=67f197a bk=7ff518 ret=0
+  notify TVN_ITEMEXPANDEDW(-455) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=20 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify TVN_ITEMEXPANDINGW(-454) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i1 state=0 smask=0 lp=101 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385816 text=67f197a bk=7ff518 ret=0
+  notify TVN_ITEMEXPANDEDW(-455) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i1 state=20 smask=0 lp=101 img=0 sel=0} pt=0,0
+geometry variant=4 style=50001007 indent=19 itemheight=16 client=200,200
+tree geometry count=4 visible=12
+  i0 text=Alpha state=60 lp=100 ch=1 img=0 sel=0 int=1 parent=NULL next=i3 child=i1 textrc=1:22,0,53,16 fullrc=1:0,0,200,16
+  i1 text=Child one state=60 lp=101 ch=1 img=0 sel=0 int=1 parent=i0 next=NULL child=i2 textrc=1:41,16,89,32 fullrc=1:0,16,200,32
+  i2 text=Grand state=0 lp=102 ch=0 img=0 sel=0 int=1 parent=i1 next=NULL child=NULL textrc=1:60,32,93,48 fullrc=1:0,32,200,48
+  i3 text=Beta state=0 lp=103 ch=0 img=0 sel=0 int=1 parent=NULL next=NULL child=NULL textrc=1:22,48,48,64 fullrc=1:0,48,200,64
+hittest row y=8: [-2]800/NULL [0]8/i0 [3]10/i0 [22]4/i0 [54]20/i0 [201]400/NULL
+hittest row y=24: [-2]800/NULL [0]8/i1 [22]10/i1 [41]4/i1 [90]20/i1 [201]400/NULL
+hittest row y=40: [-2]800/NULL [0]8/i2 [60]4/i2 [94]20/i2 [201]400/NULL
+hittest row y=56: [-2]800/NULL [0]8/i3 [22]4/i3 [49]20/i3 [201]400/NULL
+hittest below y=66: [-2]800/NULL [0]1/NULL
+hittest pts outside: (5,-1)=100/NULL (5,200)=1/NULL (-1,5)=800/NULL (200,5)=20/i0 (-1,-1)=900/NULL (200,200)=1/NULL (5,199)=1/NULL (199,5)=20/i0
+partrect button ret=1 rc=3,0,22,16
+== checkbox lists
+  parent msg 0210 wparam=70002
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=11805112 text=b42008 bk=7311f647 ret=0
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=4e old{mask=14 h=i2 state=4aa0 smask=7 lp=102} new{mask=0 h=?017B002A state=0 smask=0} pt=24838186,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=7 old{mask=14 h=i1 state=b62738 smask=7318cae9 lp=101} new{mask=0 h=?007FF444 state=7ff3d4 smask=e76} pt=-1409207329,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=b42098 old{mask=14 h=i0 state=b62738 smask=b42098 lp=100} new{mask=0 h=i0 state=b62738 smask=b42098} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=b42098 old{mask=14 h=i3 state=b62738 smask=b42098 lp=103} new{mask=0 h=i0 state=b62738 smask=b42098} pt=0,1987738278
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac0133df bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36d01e4 ret=0
+  parent msg 0210 wparam=70001
+exstyle 0 set_ret=0 style=50000002 statelist nonnull=0 count=-1 size=0x0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  item default state=0
+  parent msg 0210 wparam=70002
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i0 state=7ff794 smask=b42008 lp=100} new{mask=0 h=?00000082 state=b62738 smask=b42008} pt=0,1987738278
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac0133df bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36e01e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1931088018 text=b71c30 bk=b62738 ret=0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=?00B421B8 new=1060 old=60 lp=0
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=?00B421B8 new=1060 old=60 lp=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=11937592 text=7ff47c bk=b421b8 ret=0
+exstyle 80 set_ret=0 style=50000002 statelist nonnull=1 count=4 size=13x13
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  item default state=1000
+  parent msg 0210 wparam=70002
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i0 state=7ff794 smask=b42008 lp=100} new{mask=0 h=?00000082 state=b62738 smask=b42008} pt=0,1987738278
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac01387f bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=36f01e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1931088018 text=b722d8 bk=b62738 ret=0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=?00B42008 new=1060 old=60 lp=0
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=?00B42008 new=1060 old=60 lp=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=11937592 text=7ff47c bk=b42008 ret=0
+exstyle 100 set_ret=0 style=50000002 statelist nonnull=1 count=4 size=13x13
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  item default state=1000
+  parent msg 0210 wparam=70002
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i0 state=7ff794 smask=b42098 lp=100} new{mask=0 h=?00000082 state=b62738 smask=b42098} pt=0,1987738278
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=ac013dbf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=37001e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1931088018 text=b72980 bk=b62738 ret=0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=?00B42008 new=1060 old=60 lp=0
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=?00B42008 new=1060 old=60 lp=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=11937592 text=7ff47c bk=b42008 ret=0
+exstyle 200 set_ret=0 style=50000002 statelist nonnull=1 count=4 size=13x13
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  item default state=1000
+  parent msg 0210 wparam=70002
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i0 state=7ff794 smask=b421b8 lp=100} new{mask=0 h=?00000082 state=b62738 smask=b421b8} pt=0,1987738278
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=a803245f bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=37101e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1931088018 text=b73028 bk=b62738 ret=0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=?00B42008 new=1060 old=60 lp=0
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=?00B42008 new=1060 old=60 lp=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=11937592 text=7ff47c bk=b42008 ret=0
+exstyle 380 set_ret=0 style=50000002 statelist nonnull=1 count=6 size=13x13
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  item default state=1000
+  parent msg 0210 wparam=70002
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i0 state=7ff794 smask=b707c0 lp=100} new{mask=0 h=?00000082 state=b62738 smask=b707c0} pt=0,1987738278
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=a803299f bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=37201e4 ret=0
+  parent msg 0210 wparam=70001
+checkboxes statelist count=-1
+checkboxes+partial set_ret=0 same_list=1 count=-1
+  parent msg 0210 wparam=70002
+after destroy list_count=0 (list survives the control)
+== input
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=a803299f bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=37301e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=a803299f bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=2097268 text=73006f bk=66006f ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=37301e4 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=1000 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i0 state=1000 smask=0 lp=100} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i0 new=1002 old=1000 lp=100
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i0 new=1002 old=1000 lp=100
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=1000 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i0 state=1002 smask=0 lp=100} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1931088018 text=b736d0 bk=b62738 ret=0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=?00B42008 new=1060 old=60 lp=0
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=?00B42008 new=1060 old=60 lp=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=11937592 text=7ff0bc bk=b42008 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,200 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+  notify NM_SETFOCUS(-7) id=7 from_tv=1
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,200 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+focus_is_tv=1 itemheight=16 beta_text=22,16,48,32
+-- click beta label
+  notify NM_CLICK(-2) id=7 from_tv=1
+  notify NM_TVSTATEIMAGECHANGING(-24) id=7 from_tv=1 item=i2 old=1 new=2
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i2 new=2000 old=1000 lp=102
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i2 new=2000 old=1000 lp=102
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,32 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+  caret=i0
+-- click beta checkbox x=-1 state before=2000
+  notify NM_CLICK(-2) id=7 from_tv=1
+  state after=2000
+-- click beta checkbox, NM_TVSTATEIMAGECHANGING vetoed
+  notify NM_CLICK(-2) id=7 from_tv=1
+  state after=2000
+-- click beta checkbox, TVN_ITEMCHANGING vetoed
+  notify NM_CLICK(-2) id=7 from_tv=1
+  state after=2000
+-- space on caret
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=20 flags=0
+  notify NM_TVSTATEIMAGECHANGING(-24) id=7 from_tv=1 item=i0 old=1 new=2
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i0 new=2002 old=1002 lp=100
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i0 new=2002 old=1002 lp=100
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,16 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+  state after=2000
+-- click alpha button x=5
+  notify NM_CLICK(-2) id=7 from_tv=1
+  notify TVN_ITEMEXPANDINGW(-454) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=2002 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385672 text=67f19ea bk=7ff488 ret=0
+  notify TVN_ITEMEXPANDEDW(-455) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=2022 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,32 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+  alpha state=2062 caret=i0
+-- double click alpha label
+  notify NM_CLICK(-2) id=7 from_tv=1
+  notify NM_DBLCLK(-3) id=7 from_tv=1
+  notify TVN_ITEMEXPANDINGW(-454) id=7 from_tv=1 action=1 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=2062 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385672 text=67f19ea bk=7ff488 ret=0
+  notify TVN_ITEMEXPANDEDW(-455) id=7 from_tv=1 action=1 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=2042 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,200 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+  alpha state=2042 caret=i0
+-- right click beta
+  notify NM_RCLICK(-5) id=7 from_tv=1
+  parent msg 007b wparam_is_tv=1 lparam=18001b
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,32 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+-- click empty area below
+  notify NM_CLICK(-2) id=7 from_tv=1
+  caret=i0
+-- key HOME
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=24 flags=0
+  caret=i0 alpha=2042 edit=0
+-- key DOWN
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=28 flags=0
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=2 old{mask=1c h=i0 state=2042 smask=0 lp=100} new{mask=1c h=i2 state=2000 smask=0 lp=102} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i0 new=2040 old=2042 lp=100
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i0 new=2040 old=2042 lp=100
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i2 new=2002 old=2000 lp=102
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i2 new=2002 old=2000 lp=102
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=2 old{mask=1c h=i0 state=2040 smask=0 lp=100} new{mask=1c h=i2 state=2002 smask=0 lp=102} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,32 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+  caret=i2 alpha=2040 edit=0
+-- key DOWN
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=28 flags=0
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=2 old{mask=1c h=i2 state=2002 smask=0 lp=102} new{mask=1c h=i3 state=1000 smask=0 lp=103} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i2 new=2000 old=2002 lp=102
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i2 new=2000 old=2002 lp=102
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i3 new=1002 old=1000 lp=103
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i3 new=1002 old=1000 lp=103
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=2 old{mask=1c h=i2 state=2000 smask=0 lp=102} new{mask=1c h=i3 state=1002 smask=0 lp=103} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,16,200,48 state=0000 lparam=0 level=200 text=000000 bk=000010 ret=0
+  caret=i3 alpha=2040 edit=0
+-- key UP
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=26 flags=0
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=2 old{mask=1c h=i3 state=1002 smask=0 lp=103} new{mask=1c h=i2 state=2000 smask=0 lp=102} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i3 new=1000 old=1002 lp=103
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i3 new=1000 old=1002 lp=103
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i2 new=2002 old=2000 lp=102
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i2 new=2002 old=2000 lp=102
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=2 old{mask=1c h=i3 state=1000 smask=0 lp=103} new{mask=1c h=i2 state=2002 smask=0 lp=102} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,16,200,48 state=0000 lparam=0 level=200 text=000000 bk=000010 ret=0
+  caret=i2 alpha=2040 edit=0
+-- key LEFT
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=25 flags=0
+  caret=i2 alpha=2040 edit=0
+-- key RIGHT
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=27 flags=0
+  caret=i2 alpha=2040 edit=0
+-- key RIGHT
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=27 flags=0
+  caret=i2 alpha=2040 edit=0
+-- key LEFT
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=25 flags=0
+  caret=i2 alpha=2040 edit=0
+-- key LEFT
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=25 flags=0
+  caret=i2 alpha=2040 edit=0
+-- key MULTIPLY
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=6a flags=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=11934280 text=000001 bk=b62738 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,200 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+  caret=i2 alpha=2040 edit=0
+-- key SUBTRACT
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=6d flags=0
+  caret=i2 alpha=2040 edit=0
+-- key ADD
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=6b flags=0
+  caret=i2 alpha=2040 edit=0
+-- key END
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=23 flags=0
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=2 old{mask=1c h=i2 state=2002 smask=0 lp=102} new{mask=1c h=i3 state=1000 smask=0 lp=103} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i2 new=2000 old=2002 lp=102
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i2 new=2000 old=2002 lp=102
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i3 new=1002 old=1000 lp=103
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i3 new=1002 old=1000 lp=103
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=2 old{mask=1c h=i2 state=2000 smask=0 lp=102} new{mask=1c h=i3 state=1002 smask=0 lp=103} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,16,200,48 state=0000 lparam=0 level=200 text=000000 bk=000010 ret=0
+  caret=i3 alpha=2040 edit=0
+-- key RETURN
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=d flags=0
+  notify NM_RETURN(-4) id=7 from_tv=1
+  caret=i3 alpha=2040 edit=0
+-- key F2
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=71 flags=0
+  caret=i3 alpha=2040 edit=0
+-- key ESC
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=1b flags=0
+  caret=i3 alpha=2040 edit=0
+-- chars b r
+  caret=i3 isearch=3:
+  caret=i3 isearch=4:
+dlgcode=81
+== customdraw
+  parent msg 0210 wparam=70002
+  notify NM_KILLFOCUS(-8) id=7 from_tv=1
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=7679941f old{mask=14 h=i1 state=0 smask=0 lp=101} new{mask=0 h=?759D7591 state=b596d8 smask=1c72ac34} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i0 state=4e smask=b703d0 lp=100} new{mask=0 h=?00000082 state=b62738 smask=b703d0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i2 state=4e smask=b703d0 lp=102} new{mask=0 h=?00000082 state=b62738 smask=b703d0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i3 state=4e smask=b703d0 lp=103} new{mask=0 h=?00000082 state=b62738 smask=b703d0} pt=0,1987738278
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i3 new=1000 old=1002 lp=103
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i3 new=1000 old=1002 lp=103
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=a803363f bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=37401e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=a803363f bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=2097268 text=73006f bk=66006f ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=37401e4 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify TVN_ITEMEXPANDINGW(-454) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=0 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385816 text=67f197a bk=7ff518 ret=0
+  notify TVN_ITEMEXPANDEDW(-455) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=20 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=0 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i2 state=0 smask=0 lp=102} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i2 new=2 old=0 lp=102
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i2 new=2 old=0 lp=102
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=0 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i2 state=2 smask=0 lp=102} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,100 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+-- UpdateWindow (focus elsewhere)
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,100 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=30
+  notify NM_CUSTOMDRAW stage=00010001 item=i0 rc=0,0,200,16 state=0000 lparam=100 level=0 text=000000 bk=ffffff ret=10
+  notify NM_CUSTOMDRAW stage=00010002 item=i0 rc=0,0,200,16 state=0000 lparam=100 level=-2 text=000000 bk=ffffff ret=0
+  notify NM_CUSTOMDRAW stage=00010001 item=i1 rc=0,16,200,32 state=0000 lparam=101 level=1 text=000000 bk=ffffff ret=10
+  notify NM_CUSTOMDRAW stage=00010002 item=i1 rc=0,16,200,32 state=0000 lparam=101 level=-2 text=000000 bk=ffffff ret=0
+  notify NM_CUSTOMDRAW stage=00010001 item=i2 rc=0,32,200,48 state=0000 lparam=102 level=0 text=000000 bk=ffffff ret=10
+  notify NM_CUSTOMDRAW stage=00010002 item=i2 rc=0,32,200,48 state=0000 lparam=102 level=-2 text=000000 bk=ffffff ret=0
+  notify NM_CUSTOMDRAW stage=00000002 item=- rc=0,0,200,100 state=0000 lparam=0 level=200 text=000000 bk=000030 ret=0
+-- UpdateWindow (focused)
+  notify NM_SETFOCUS(-7) id=7 from_tv=1
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,32,200,48 state=0000 lparam=0 level=200 text=000000 bk=000020 ret=30
+  notify NM_CUSTOMDRAW stage=00010001 item=i1 rc=0,16,200,32 state=0000 lparam=101 level=1 text=000000 bk=ffffff ret=10
+  notify NM_CUSTOMDRAW stage=00010002 item=i1 rc=0,16,200,32 state=0000 lparam=101 level=-2 text=000000 bk=ffffff ret=0
+  notify NM_CUSTOMDRAW stage=00010001 item=i2 rc=0,32,200,48 state=0011 lparam=102 level=0 text=ffffff bk=d77800 ret=10
+  notify NM_CUSTOMDRAW stage=00010002 item=i2 rc=0,32,200,48 state=0011 lparam=102 level=-2 text=ffffff bk=d77800 ret=0
+  notify NM_CUSTOMDRAW stage=00000002 item=- rc=0,32,200,48 state=0000 lparam=0 level=200 text=000000 bk=000030 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,100 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=30
+  notify NM_CUSTOMDRAW stage=00010001 item=i0 rc=0,0,200,16 state=0000 lparam=100 level=0 text=000000 bk=ffffff ret=10
+  notify NM_CUSTOMDRAW stage=00010002 item=i0 rc=0,0,200,16 state=0000 lparam=100 level=-2 text=000000 bk=ffffff ret=0
+  notify NM_CUSTOMDRAW stage=00010001 item=i1 rc=0,16,200,32 state=0000 lparam=101 level=1 text=000000 bk=ffffff ret=10
+  notify NM_CUSTOMDRAW stage=00010002 item=i1 rc=0,16,200,32 state=0000 lparam=101 level=-2 text=000000 bk=ffffff ret=0
+  notify NM_CUSTOMDRAW stage=00010001 item=i2 rc=0,32,200,48 state=0011 lparam=102 level=0 text=ffffff bk=d77800 ret=10
+  notify NM_CUSTOMDRAW stage=00010002 item=i2 rc=0,32,200,48 state=0011 lparam=102 level=-2 text=ffffff bk=d77800 ret=0
+  notify NM_CUSTOMDRAW stage=00000002 item=- rc=0,0,200,100 state=0000 lparam=0 level=200 text=000000 bk=000030 ret=0
+-- WM_PRINTCLIENT
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,100 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=30
+  notify NM_CUSTOMDRAW stage=00010001 item=i0 rc=0,0,200,16 state=0000 lparam=100 level=0 text=000000 bk=ffffff ret=10
+  notify NM_CUSTOMDRAW stage=00010002 item=i0 rc=0,0,200,16 state=0000 lparam=100 level=-2 text=000000 bk=ffffff ret=0
+  notify NM_CUSTOMDRAW stage=00010001 item=i1 rc=0,16,200,32 state=0000 lparam=101 level=1 text=000000 bk=ffffff ret=10
+  notify NM_CUSTOMDRAW stage=00010002 item=i1 rc=0,16,200,32 state=0000 lparam=101 level=-2 text=000000 bk=ffffff ret=0
+  notify NM_CUSTOMDRAW stage=00010001 item=i2 rc=0,32,200,48 state=0011 lparam=102 level=0 text=ffffff bk=d77800 ret=10
+  notify NM_CUSTOMDRAW stage=00010002 item=i2 rc=0,32,200,48 state=0011 lparam=102 level=-2 text=ffffff bk=d77800 ret=0
+  notify NM_CUSTOMDRAW stage=00000002 item=- rc=0,0,200,100 state=0000 lparam=0 level=200 text=000000 bk=000030 ret=0
+== scroll
+  parent msg 0210 wparam=70002
+  notify NM_KILLFOCUS(-8) id=7 from_tv=1
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=11994424 text=000000 bk=000100 ret=0
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=7 old{mask=14 h=i1 state=b62738 smask=7318cae9 lp=101} new{mask=0 h=?007FF444 state=7ff3d4 smask=122e} pt=-1476184513,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=b70388 old{mask=14 h=i0 state=b62738 smask=b70388 lp=100} new{mask=0 h=i0 state=b62738 smask=b70388} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=b70388 old{mask=14 h=i2 state=b62738 smask=b70388 lp=102} new{mask=0 h=i0 state=b62738 smask=b70388} pt=0,1987738278
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i2 new=0 old=2 lp=102
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i2 new=0 old=2 lp=102
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=a803363f bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=37501e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=a803363f bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=2097268 text=73006f bk=66006f ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=37501e4 ret=0
+empty style=50000007
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,103,83 state=0000 lparam=0 level=103 text=000000 bk=000000 ret=0
+filled style=50300007 client=103,83 visible=5 v=0..19 page=5 pos=0 h_ok=1 h=0..132 page=103 pos=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,67,103,83 state=0000 lparam=0 level=103 text=000000 bk=000043 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,19,103,83 state=0000 lparam=0 level=103 text=000000 bk=000013 ret=0
+after linedown+pagedown pos=5 first=i5
+after thumbposition 10 pos=5 first=i5
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=98,0,103,83 state=0000 lparam=0 level=103 text=000062 bk=000000 ret=0
+after lineright hpos=5 i10 text=17,80,128,96
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,35,103,83 state=0000 lparam=0 level=103 text=000000 bk=000023 ret=0
+after wheel down pos=8
+  parent msg 0210 wparam=70002
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i0 state=7ff794 smask=b70808 lp=100} new{mask=0 h=?00000082 state=b62738 smask=b70808} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i1 state=7ff794 smask=b70808 lp=101} new{mask=0 h=?00000082 state=b62738 smask=b70808} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i2 state=7ff794 smask=b70808 lp=102} new{mask=0 h=?00000082 state=b62738 smask=b70808} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i3 state=7ff794 smask=b70808 lp=103} new{mask=0 h=?00000082 state=b62738 smask=b70808} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i4 state=7ff794 smask=b70808 lp=104} new{mask=0 h=?00000082 state=b62738 smask=b70808} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i5 state=7ff794 smask=b70808 lp=105} new{mask=0 h=?00000082 state=b62738 smask=b70808} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i6 state=7ff794 smask=b70808 lp=106} new{mask=0 h=?00000082 state=b62738 smask=b70808} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i7 state=7ff794 smask=b70808 lp=107} new{mask=0 h=?00000082 state=b62738 smask=b70808} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i8 state=7ff794 smask=b70808 lp=108} new{mask=0 h=?00000082 state=b62738 smask=b70808} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i9 state=7ff794 smask=b70808 lp=109} new{mask=0 h=?00000082 state=b62738 smask=b70808} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i10 state=7ff794 smask=b70808 lp=10a} new{mask=0 h=?00000082 state=b62738 smask=b70808} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i11 state=7ff794 smask=b70808 lp=10b} new{mask=0 h=?00000082 state=b62738 smask=b70808} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i12 state=7ff794 smask=b70808 lp=10c} new{mask=0 h=?00000082 state=b62738 smask=b70808} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i13 state=7ff794 smask=b70808 lp=10d} new{mask=0 h=?00000082 state=b62738 smask=b70808} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i14 state=7ff794 smask=b70808 lp=10e} new{mask=0 h=?00000082 state=b62738 smask=b70808} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i15 state=7ff794 smask=b70808 lp=10f} new{mask=0 h=?00000082 state=b62738 smask=b70808} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i16 state=7ff794 smask=b70808 lp=110} new{mask=0 h=?00000082 state=b62738 smask=b70808} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i17 state=7ff794 smask=b70808 lp=111} new{mask=0 h=?00000082 state=b62738 smask=b70808} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i18 state=7ff794 smask=b70808 lp=112} new{mask=0 h=?00000082 state=b62738 smask=b70808} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i19 state=7ff794 smask=b70808 lp=113} new{mask=0 h=?00000082 state=b62738 smask=b70808} pt=0,1987738278
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=a803363f bk=000000 ret=0
+  parent msg 0210 wparam=70001
+noscroll style=50002002
+  parent msg 0210 wparam=70002
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i0 state=7ff794 smask=b707c0 lp=100} new{mask=0 h=?00000082 state=b736c8 smask=b707c0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i1 state=7ff794 smask=b707c0 lp=101} new{mask=0 h=?00000082 state=b736c8 smask=b707c0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i2 state=7ff794 smask=b707c0 lp=102} new{mask=0 h=?00000082 state=b736c8 smask=b707c0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i3 state=7ff794 smask=b707c0 lp=103} new{mask=0 h=?00000082 state=b736c8 smask=b707c0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i4 state=7ff794 smask=b707c0 lp=104} new{mask=0 h=?00000082 state=b736c8 smask=b707c0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i5 state=7ff794 smask=b707c0 lp=105} new{mask=0 h=?00000082 state=b736c8 smask=b707c0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i6 state=7ff794 smask=b707c0 lp=106} new{mask=0 h=?00000082 state=b736c8 smask=b707c0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i7 state=7ff794 smask=b707c0 lp=107} new{mask=0 h=?00000082 state=b736c8 smask=b707c0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i8 state=7ff794 smask=b707c0 lp=108} new{mask=0 h=?00000082 state=b736c8 smask=b707c0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i9 state=7ff794 smask=b707c0 lp=109} new{mask=0 h=?00000082 state=b736c8 smask=b707c0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i10 state=7ff794 smask=b707c0 lp=10a} new{mask=0 h=?00000082 state=b736c8 smask=b707c0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i11 state=7ff794 smask=b707c0 lp=10b} new{mask=0 h=?00000082 state=b736c8 smask=b707c0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i12 state=7ff794 smask=b707c0 lp=10c} new{mask=0 h=?00000082 state=b736c8 smask=b707c0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i13 state=7ff794 smask=b707c0 lp=10d} new{mask=0 h=?00000082 state=b736c8 smask=b707c0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i14 state=7ff794 smask=b707c0 lp=10e} new{mask=0 h=?00000082 state=b736c8 smask=b707c0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i15 state=7ff794 smask=b707c0 lp=10f} new{mask=0 h=?00000082 state=b736c8 smask=b707c0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i16 state=7ff794 smask=b707c0 lp=110} new{mask=0 h=?00000082 state=b736c8 smask=b707c0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i17 state=7ff794 smask=b707c0 lp=111} new{mask=0 h=?00000082 state=b736c8 smask=b707c0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i18 state=7ff794 smask=b707c0 lp=112} new{mask=0 h=?00000082 state=b736c8 smask=b707c0} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i19 state=7ff794 smask=b707c0 lp=113} new{mask=0 h=?00000082 state=b736c8 smask=b707c0} pt=0,1987738278
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=a803363f bk=000000 ret=0
+  parent msg 0210 wparam=70001
+nohscroll style=50208002
+accid item0=1 map_back=i0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=58130916 text=000000 bk=63cf93b5 ret=0
+insertmark ret=1 dragimage_nonnull=0
+== interactive
+  parent msg 0210 wparam=70002
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i0 state=7ff794 smask=b70610 lp=100} new{mask=0 h=?00000082 state=b736c8 smask=b70610} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i1 state=7ff794 smask=b70610 lp=101} new{mask=0 h=?00000082 state=b736c8 smask=b70610} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i2 state=7ff794 smask=b70610 lp=102} new{mask=0 h=?00000082 state=b736c8 smask=b70610} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i3 state=7ff794 smask=b70610 lp=103} new{mask=0 h=?00000082 state=b736c8 smask=b70610} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i4 state=7ff794 smask=b70610 lp=104} new{mask=0 h=?00000082 state=b736c8 smask=b70610} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i5 state=7ff794 smask=b70610 lp=105} new{mask=0 h=?00000082 state=b736c8 smask=b70610} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i6 state=7ff794 smask=b70610 lp=106} new{mask=0 h=?00000082 state=b736c8 smask=b70610} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i7 state=7ff794 smask=b70610 lp=107} new{mask=0 h=?00000082 state=b736c8 smask=b70610} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i8 state=7ff794 smask=b70610 lp=108} new{mask=0 h=?00000082 state=b736c8 smask=b70610} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i9 state=7ff794 smask=b70610 lp=109} new{mask=0 h=?00000082 state=b736c8 smask=b70610} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i10 state=7ff794 smask=b70610 lp=10a} new{mask=0 h=?00000082 state=b736c8 smask=b70610} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i11 state=7ff794 smask=b70610 lp=10b} new{mask=0 h=?00000082 state=b736c8 smask=b70610} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i12 state=7ff794 smask=b70610 lp=10c} new{mask=0 h=?00000082 state=b736c8 smask=b70610} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i13 state=7ff794 smask=b70610 lp=10d} new{mask=0 h=?00000082 state=b736c8 smask=b70610} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i14 state=7ff794 smask=b70610 lp=10e} new{mask=0 h=?00000082 state=b736c8 smask=b70610} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i15 state=7ff794 smask=b70610 lp=10f} new{mask=0 h=?00000082 state=b736c8 smask=b70610} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i16 state=7ff794 smask=b70610 lp=110} new{mask=0 h=?00000082 state=b736c8 smask=b70610} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i17 state=7ff794 smask=b70610 lp=111} new{mask=0 h=?00000082 state=b736c8 smask=b70610} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i18 state=7ff794 smask=b70610 lp=112} new{mask=0 h=?00000082 state=b736c8 smask=b70610} pt=0,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=1 old{mask=14 h=i19 state=7ff794 smask=b70610 lp=113} new{mask=0 h=?00000082 state=b736c8 smask=b70610} pt=0,1987738278
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=a803363f bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=37801e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=a803363f bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=2097268 text=73006f bk=66006f ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=37801e4 ret=0
+cb create list=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+cb after insert list=0 state=1000
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1931088018 text=b740a0 bk=b736c8 ret=0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=?00B704F0 new=1060 old=60 lp=0
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=?00B704F0 new=1060 old=60 lp=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=12007112 text=7ff374 bk=b704f0 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,200 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,200 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+cb after paint list=1
+images TVS_CHECKBOXES count=3 size=13x13
+  image 0:
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+  image 1:
+    | ########### |
+    |#+.........+#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#+.........+#|
+    | ########### |
+  image 2:
+    | bbbbbbbbbbb |
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbb.bbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    | bbbbbbbbbbb |
+  notify TVN_ITEMEXPANDINGW(-454) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=1000 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385816 text=67f197a bk=7ff518 ret=0
+  notify TVN_ITEMEXPANDEDW(-455) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=1020 smask=0 lp=100 img=0 sel=0} pt=0,0
+tree checkboxes count=3 visible=12
+  i0 text=Alpha state=1060 lp=100 ch=1 img=0 sel=0 int=1 parent=NULL next=i2 child=i1 textrc=1:35,0,66,16 fullrc=1:0,0,200,16
+  i1 text=Child one state=1000 lp=101 ch=0 img=0 sel=0 int=1 parent=i0 next=NULL child=NULL textrc=1:54,16,102,32 fullrc=1:0,16,200,32
+  i2 text=Beta state=1000 lp=102 ch=0 img=0 sel=0 int=1 parent=NULL next=NULL child=NULL textrc=1:35,32,61,48 fullrc=1:0,32,200,48
+hittest cbrow y=8: [-2]800/NULL [0]8/i0 [3]10/i0 [22]40/i0 [35]4/i0 [67]20/i0
+hittest cbrow y=24: [-2]800/NULL [0]8/i1 [41]40/i1 [54]4/i1 [103]20/i1
+hittest cbrow y=40: [-2]800/NULL [0]8/i2 [22]40/i2 [35]4/i2 [62]20/i2
+textwidth Alpha=27 Child_one=44 Beta=22
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=1000 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i0 state=1060 smask=0 lp=100} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i0 new=1062 old=1060 lp=100
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i0 new=1062 old=1060 lp=100
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=1000 old{mask=1c h=NULL state=0 smask=0 lp=0} new{mask=1c h=i0 state=1062 smask=0 lp=100} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,32 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+  notify NM_SETFOCUS(-7) id=7 from_tv=1
+-- click beta checkbox x=25 state before=1000 caret=i0
+  notify NM_CLICK(-2) id=7 from_tv=1
+  notify NM_TVSTATEIMAGECHANGING(-24) id=7 from_tv=1 item=i2 old=1 new=2
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i2 new=2000 old=1000 lp=102
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i2 new=2000 old=1000 lp=102
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,48 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+  state after=2000 caret=i0
+-- click beta checkbox again
+  notify NM_CLICK(-2) id=7 from_tv=1
+  notify NM_TVSTATEIMAGECHANGING(-24) id=7 from_tv=1 item=i2 old=2 new=1
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i2 new=1000 old=2000 lp=102
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i2 new=1000 old=2000 lp=102
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,48 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+  state after=1000
+-- click beta checkbox, NM_TVSTATEIMAGECHANGING vetoed
+  notify NM_CLICK(-2) id=7 from_tv=1
+  notify NM_TVSTATEIMAGECHANGING(-24) id=7 from_tv=1 item=i2 old=1 new=2
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,48 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+  state after=1000
+-- click beta checkbox, TVN_ITEMCHANGING vetoed
+  notify NM_CLICK(-2) id=7 from_tv=1
+  notify NM_TVSTATEIMAGECHANGING(-24) id=7 from_tv=1 item=i2 old=1 new=2
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i2 new=2000 old=1000 lp=102
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,48 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+  state after=1000
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=0 old{mask=1c h=i0 state=1062 smask=0 lp=100} new{mask=1c h=i2 state=1000 smask=0 lp=102} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i0 new=1060 old=1062 lp=100
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i0 new=1060 old=1062 lp=100
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i2 new=1002 old=1000 lp=102
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i2 new=1002 old=1000 lp=102
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=0 old{mask=1c h=i0 state=1060 smask=0 lp=100} new{mask=1c h=i2 state=1002 smask=0 lp=102} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,48 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+-- space on beta
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=20 flags=0
+  notify NM_TVSTATEIMAGECHANGING(-24) id=7 from_tv=1 item=i2 old=1 new=2
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i2 new=2002 old=1002 lp=102
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i2 new=2002 old=1002 lp=102
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,32,200,48 state=0000 lparam=0 level=200 text=000000 bk=000020 ret=0
+  state after=2002
+-- set state image 3 then space
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i2 new=3002 old=2002 lp=102
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i2 new=3002 old=2002 lp=102
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=20 flags=0
+  notify NM_TVSTATEIMAGECHANGING(-24) id=7 from_tv=1 item=i2 old=3 new=2
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i2 new=2002 old=3002 lp=102
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i2 new=2002 old=3002 lp=102
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,32,200,48 state=0000 lparam=0 level=200 text=000000 bk=000020 ret=0
+  state after=2002
+-- keys on child: LEFT moves to parent?
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=0 old{mask=1c h=i2 state=2002 smask=0 lp=102} new{mask=1c h=i1 state=1000 smask=0 lp=101} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i2 new=2000 old=2002 lp=102
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i2 new=2000 old=2002 lp=102
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i1 new=1002 old=1000 lp=101
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i1 new=1002 old=1000 lp=101
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=0 old{mask=1c h=i2 state=2000 smask=0 lp=102} new{mask=1c h=i1 state=1002 smask=0 lp=101} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,16,200,48 state=0000 lparam=0 level=200 text=000000 bk=000010 ret=0
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=25 flags=0
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=2 old{mask=1c h=i1 state=1002 smask=0 lp=101} new{mask=1c h=i0 state=1060 smask=0 lp=100} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i1 new=1000 old=1002 lp=101
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i1 new=1000 old=1002 lp=101
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i0 new=1062 old=1060 lp=100
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i0 new=1062 old=1060 lp=100
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=2 old{mask=1c h=i1 state=1000 smask=0 lp=101} new{mask=1c h=i0 state=1062 smask=0 lp=100} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,32 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+  caret=i0 a=1062
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=25 flags=0
+  notify TVN_ITEMEXPANDINGW(-454) id=7 from_tv=1 action=1 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=1062 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385720 text=67f191a bk=7ff4b8 ret=0
+  notify TVN_ITEMEXPANDEDW(-455) id=7 from_tv=1 action=1 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=1042 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,200 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+  caret=i0 a=1042 (LEFT on expanded parent)
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=27 flags=0
+  notify TVN_ITEMEXPANDINGW(-454) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=1042 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8385720 text=67f191a bk=7ff4b8 ret=0
+  notify TVN_ITEMEXPANDEDW(-455) id=7 from_tv=1 action=2 old{mask=0 h=NULL state=0 smask=0} new{mask=3e h=i0 state=1062 smask=0 lp=100 img=0 sel=0} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,32 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+  caret=i0 a=1062 (RIGHT on collapsed parent)
+  notify TVN_KEYDOWN(-412) id=7 from_tv=1 vkey=27 flags=0
+  notify TVN_SELCHANGINGW(-450) id=7 from_tv=1 action=2 old{mask=1c h=i0 state=1062 smask=0 lp=100} new{mask=1c h=i1 state=1000 smask=0 lp=101} pt=0,0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i0 new=1060 old=1062 lp=100
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i0 new=1060 old=1062 lp=100
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i1 new=1002 old=1000 lp=101
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i1 new=1002 old=1000 lp=101
+  notify TVN_SELCHANGEDW(-451) id=7 from_tv=1 action=2 old{mask=1c h=i0 state=1060 smask=0 lp=100} new{mask=1c h=i1 state=1002 smask=0 lp=101} pt=0,0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,32 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+  caret=i1 a=1060 (RIGHT on expanded parent)
+-- custom draw while painting
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,200 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=30
+  notify NM_CUSTOMDRAW stage=00010001 item=i0 rc=0,0,200,16 state=0000 lparam=100 level=0 text=000000 bk=ffffff ret=10
+  notify NM_CUSTOMDRAW stage=00010002 item=i0 rc=0,0,200,16 state=0000 lparam=100 level=-2 text=000000 bk=ffffff ret=0
+  notify NM_CUSTOMDRAW stage=00010001 item=i1 rc=0,16,200,32 state=0011 lparam=101 level=1 text=ffffff bk=d77800 ret=10
+  notify NM_CUSTOMDRAW stage=00010002 item=i1 rc=0,16,200,32 state=0011 lparam=101 level=-2 text=ffffff bk=d77800 ret=0
+  notify NM_CUSTOMDRAW stage=00010001 item=i2 rc=0,32,200,48 state=0000 lparam=102 level=0 text=000000 bk=ffffff ret=10
+  notify NM_CUSTOMDRAW stage=00010002 item=i2 rc=0,32,200,48 state=0000 lparam=102 level=-2 text=000000 bk=ffffff ret=0
+  notify NM_CUSTOMDRAW stage=00000002 item=- rc=0,0,200,200 state=0000 lparam=0 level=200 text=000000 bk=000030 ret=0
+-- editlabel focused
+editlabel ed_nonnull=0 class= getedit_same=1 style=0 ex=0 rect=0,0,0,0 parent_is_tv=0 focus_is_ed=0
+endeditlabelnow ret=1 edit_alive=0
+tree after edit count=3 visible=12
+  i0 text=Alpha state=1060 lp=100 ch=1 img=0 sel=0 int=1 parent=NULL next=i2 child=i1 textrc=1:35,0,66,16 fullrc=1:0,0,200,16
+  i1 text=Child one state=1002 lp=101 ch=0 img=0 sel=0 int=1 parent=i0 next=NULL child=NULL textrc=1:54,16,102,32 fullrc=1:0,16,200,32
+  i2 text=Beta state=2000 lp=102 ch=0 img=0 sel=0 int=1 parent=NULL next=NULL child=NULL textrc=1:35,32,61,48 fullrc=1:0,32,200,48
+dragimage_nonnull=0
+  parent msg 0210 wparam=70002
+  notify NM_KILLFOCUS(-8) id=7 from_tv=1
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=11993992 text=000000 bk=000100 ret=0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i1 new=1000 old=1002 lp=101
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i1 new=1000 old=1002 lp=101
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i0 new=1042 old=1040 lp=100
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i0 new=1042 old=1040 lp=100
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=0 old{mask=14 h=i1 state=7ff424 smask=7318cadc lp=101} new{mask=0 h=?FFFFFE5D state=0 smask=7ff444} pt=-1476184801,1987738278
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=77631819 old{mask=14 h=i0 state=9 smask=b706e8 lp=100} new{mask=0 h=?7311F7CB state=b736c8 smask=b706e8} pt=0,1987738278
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i0 new=1040 old=1042 lp=100
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i0 new=1040 old=1042 lp=100
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i2 new=2002 old=2000 lp=102
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i2 new=2002 old=2000 lp=102
+  notify TVN_DELETEITEMW(-458) id=7 from_tv=1 action=77631819 old{mask=14 h=i2 state=9 smask=b706e8 lp=102} new{mask=0 h=?7311F7CB state=b736c8 smask=b706e8} pt=0,1987738278
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=i2 new=2000 old=2002 lp=102
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=i2 new=2000 old=2002 lp=102
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=a803351f bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=37901e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1931088018 text=b74748 bk=b736c8 ret=0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=?00B70538 new=1060 old=60 lp=0
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=?00B70538 new=1060 old=60 lp=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=12007112 text=7ff47c bk=b70538 ret=0
+images EX 380 count=6 size=13x13
+  image 0:
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+  image 1:
+    | ########### |
+    |#+.........+#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#+.........+#|
+    | ########### |
+  image 2:
+    | bbbbbbbbbbb |
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbb.bbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    | bbbbbbbbbbb |
+  image 3:
+    | bbbbbbbbbbb |
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    | bbbbbbbbbbb |
+  image 4:
+    | bbbbbbbbbbb |
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbb.bbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    | bbbbbbbbbbb |
+  image 5:
+    | bbbbbbbbbbb |
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbb.bbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    | bbbbbbbbbbb |
+  parent msg 0210 wparam=70002
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=a803387f bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=37a01e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1931088018 text=b74df0 bk=b736c8 ret=0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=?00B700B8 new=1060 old=60 lp=0
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=?00B700B8 new=1060 old=60 lp=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=12007112 text=7ff47c bk=b700b8 ret=0
+images EX 200 count=4 size=13x13
+  image 0:
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+    |             |
+  image 1:
+    | ########### |
+    |#+.........+#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#...........#|
+    |#+.........+#|
+    | ########### |
+  image 2:
+    | bbbbbbbbbbb |
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbb.bbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    | bbbbbbbbbbb |
+  image 3:
+    | bbbbbbbbbbb |
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbb.bbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    |bbbbbbbbbbbbb|
+    | bbbbbbbbbbb |
+ex200 style=50000002
+  parent msg 0210 wparam=70002
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=a8033dbf bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=37b01e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1931088018 text=b75498 bk=b736c8 ret=0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=?00B704F0 new=1060 old=60 lp=0
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=?00B704F0 new=1060 old=60 lp=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=12007112 text=7ff47c bk=b704f0 ret=0
+imagesum ex=80: [0]0b06ca7f/w169/g0 [1]934bcc5d/w113/g56 [2]cfcf5088/w4/g0 [3]6aa80114/w4/g0
+  parent msg 0210 wparam=70002
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=a811245f bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=37c01e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1931088018 text=b75b40 bk=b736c8 ret=0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=?00B704A8 new=1060 old=60 lp=0
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=?00B704A8 new=1060 old=60 lp=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=12007112 text=7ff47c bk=b704a8 ret=0
+imagesum ex=100: [0]0b06ca7f/w169/g0 [1]934bcc5d/w113/g56 [2]cfcf5088/w4/g0 [3]6b79bb26/w5/g0
+  parent msg 0210 wparam=70002
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=a811299f bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=37d01e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1931088018 text=b761e8 bk=b736c8 ret=0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=?00B70388 new=1060 old=60 lp=0
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=?00B70388 new=1060 old=60 lp=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=12007112 text=7ff47c bk=b70388 ret=0
+imagesum ex=200: [0]0b06ca7f/w169/g0 [1]934bcc5d/w113/g56 [2]cfcf5088/w4/g0 [3]cfcf5088/w4/g0
+  parent msg 0210 wparam=70002
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=a81133df bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=37e01e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1931088018 text=b76890 bk=b736c8 ret=0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=?00B70190 new=1060 old=60 lp=0
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=?00B70190 new=1060 old=60 lp=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=12007112 text=7ff47c bk=b70190 ret=0
+imagesum ex=380: [0]0b06ca7f/w169/g0 [1]934bcc5d/w113/g56 [2]cfcf5088/w4/g0 [3]6aa80114/w4/g0 [4]cfcf5088/w4/g0 [5]6b79bb26/w5/g0
+  parent msg 0210 wparam=70002
+  parent msg 0055 wparam_is_tv=0 lparam=3
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1964487912 text=a811351f bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=200065 bk=490055 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=28 text=7312366c bk=000000 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=0 text=731235de bk=37f01e4 ret=0
+  parent msg 0210 wparam=70001
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=1931088018 text=b76f38 bk=b736c8 ret=0
+  notify TVN_ITEMCHANGINGW(-417) id=7 from_tv=1 chg=8 item=?00B70730 new=1060 old=60 lp=0
+  notify TVN_ITEMCHANGEDW(-419) id=7 from_tv=1 chg=8 item=?00B70730 new=1060 old=60 lp=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=12007112 text=7ff42c bk=b70730 ret=0
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=4096 text=000008 bk=b70730 ret=0
+setwindowlong checkboxes list=1
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,0,0 state=0000 lparam=0 level=8386216 text=7ff2f4 bk=000000 ret=0
+  item state=1000
+== static paint order
+clip=0 zorder first=1 next=1 next=1
+  static0 WM_PAINT update=0,0,200,40 sysrgn=1 type=2 box(client)=0,0,200,100
+  static1 WM_PAINT update=0,0,100,15 sysrgn=1 type=2 box(client)=-50,-5,150,95
+  static2 WM_PAINT update=0,0,100,15 sysrgn=1 type=2 box(client)=-55,-20,145,80
+-- pump
+  notify NM_CUSTOMDRAW stage=00000001 item=- rc=0,0,200,200 state=0000 lparam=0 level=200 text=000000 bk=000000 ret=0
+clip=0 dark pixels title=110 sub=101
+clip=1 zorder first=1 next=1 next=1
+  static0 WM_PAINT update=0,0,200,40 sysrgn=1 type=2 box(client)=0,0,200,100
+  static1 WM_PAINT update=0,0,100,15 sysrgn=1 type=1 box(client)=-650,-55,-650,-55
+  static2 WM_PAINT update=0,0,100,15 sysrgn=1 type=2 box(client)=-55,-20,145,80
+-- pump
+clip=1 dark pixels title=0 sub=101
+done

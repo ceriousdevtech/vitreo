@@ -4,14 +4,14 @@
 // What is measured, per process, at the end of the run:
 //   refused        native entries refused because the arena gate was closed
 //                  (JitCodeArena::arena_gate_refusals) plus dispatch-chain
-//                  leases this test could not take — each one is a block the
+//                  leases this test could not take -- each one is a block the
 //                  real dispatcher would have interpreted instead.
 //   retirements    arena retirements (JitCodeArena::arena_reclaim_count).
 //   deferred       compiles that returned null with compile_deferred() set;
 //                  max_streak is the longest run of consecutive deferrals on
 //                  one thread, i.e. how long a thread went without being able
 //                  to land any new code.
-//   wrong          executions whose result did not match the block — the one
+//   wrong          executions whose result did not match the block -- the one
 //                  number that must be exactly zero: it means recycled bytes
 //                  were entered.
 //
@@ -21,8 +21,8 @@
 // them). VITREO_JIT_ARENA_SEGMENT_MB is the pre-chunk slot ring's knob; it is
 // still set so the same source reports the old model when built against it.
 //
-// MEASURED (6 workers, 16 MB budget, 96 B blocks, ~350k compiles):
-//   slot ring (512 MB-shaped, 4 x 4 MB here): refused=353,178 native entries
+// Measured (6 workers, 16 MB budget, 96 B blocks, ~350k compiles): slot ring
+//   (512 MB-shaped, 4 x 4 MB here): refused=353,178 native entries
 //     (gate=176,589 + chain leases=176,589), retirements=8, window=YES.
 //   chunked arena (16 x 1 MB): refused=0, gate never closed, chunk
 //     retirements=35, wrong=0, window=no.

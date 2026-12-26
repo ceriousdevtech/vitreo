@@ -466,7 +466,7 @@ TEST_F(PeParserTest, ParsePe_InvalidPeOffsetTooSmall) {
 TEST_F(PeParserTest, ParsePe_InvalidPeOffsetPastEof) {
     auto data = create_minimal_pe32();
     
-    // e_lfanew past EOF — retail PEs may use large DOS stubs, but the NT
+    // e_lfanew past EOF -- retail PEs may use large DOS stubs, but the NT
     // headers must still lie within the file.
     u32 bad_offset = static_cast<u32>(data.size() + 64);
     std::memcpy(data.data() + 0x3c, &bad_offset, sizeof(u32));

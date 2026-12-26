@@ -29,7 +29,7 @@
 #include <type_traits>
 #include <unordered_set>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 namespace {
 

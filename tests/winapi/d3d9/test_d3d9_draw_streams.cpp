@@ -13,7 +13,7 @@ using vitreo::winapi::d3d9_test::D3D9ManagerTest;
 using vitreo::winapi::d3d9_test::test_f32_bits;
 
 TEST_F(D3D9ManagerTest, DrawPrimitiveUPSubmitsFromUserMemory) {
-    // Learn: DrawPrimitiveUP — stream-0 user pointer, then stream 0 is NULL.
+    // Learn: DrawPrimitiveUP -- stream-0 user pointer, then stream 0 is NULL.
     const auto [factory, device] = create_device();
     constexpr u32 fvf = 0x002 | 0x040; // XYZ | DIFFUSE
     EXPECT_EQ(invoke(D3D9InterfaceId::Device, 89, {device, fvf}), D3D_OK);
@@ -42,7 +42,7 @@ TEST_F(D3D9ManagerTest, DrawPrimitiveUPSubmitsFromUserMemory) {
 }
 
 TEST_F(D3D9ManagerTest, DrawIndexedPrimitiveUPSubmitsAndClearsIndices) {
-    // Learn: DrawIndexedPrimitiveUP — also resets the index buffer binding.
+    // Learn: DrawIndexedPrimitiveUP -- also resets the index buffer binding.
     const auto [factory, device] = create_device();
     constexpr u32 fvf = 0x002 | 0x040;
     EXPECT_EQ(invoke(D3D9InterfaceId::Device, 89, {device, fvf}), D3D_OK);
@@ -194,7 +194,7 @@ TEST_F(D3D9ManagerTest, SetStreamSourceFreqRoundTrip) {
 }
 
 TEST_F(D3D9ManagerTest, DrawIndexedPrimitiveHonorsStreamSourceFreqInstancing) {
-    // Learn: SetStreamSourceFreq — INDEXEDDATA on stream 0 is the instance
+    // Learn: SetStreamSourceFreq -- INDEXEDDATA on stream 0 is the instance
     // count for DrawIndexedPrimitive; INSTANCEDATA marks a per-instance
     // stream with the given step rate.
     const auto [factory, device] = create_device();
@@ -270,7 +270,7 @@ TEST_F(D3D9ManagerTest, DrawIndexedPrimitiveHonorsStreamSourceFreqInstancing) {
               D3D_OK);
 
     ASSERT_EQ(backend_.record.draws, 1u);
-    const graphics::BackendDrawCall& call = backend_.record.draw_calls.front();
+    const ::vitreo::graphics::BackendDrawCall& call = backend_.record.draw_calls.front();
     EXPECT_EQ(call.instance_count, instance_count);
     EXPECT_EQ(call.index_count, 3u);
     EXPECT_NE(call.vertex_buffers[0], nullptr);
@@ -289,7 +289,7 @@ TEST_F(D3D9ManagerTest, DrawIndexedPrimitiveHonorsStreamSourceFreqInstancing) {
 // =============================================================================
 
 TEST_F(D3D9ManagerTest, DrawPrimitiveMultiStreamVertexDeclaration) {
-    // Learn: programming one or more streams — SetStreamSource per stream,
+    // Learn: programming one or more streams -- SetStreamSource per stream,
     // declaration elements name Stream; DrawPrimitive assembles from all.
     const auto [factory, device] = create_device();
     ASSERT_NE(device, 0u);
@@ -351,7 +351,7 @@ TEST_F(D3D9ManagerTest, DrawPrimitiveMultiStreamVertexDeclaration) {
               D3D_OK);
 
     ASSERT_EQ(backend_.record.draws, 1u);
-    const graphics::BackendDrawCall& call = backend_.record.draw_calls.front();
+    const ::vitreo::graphics::BackendDrawCall& call = backend_.record.draw_calls.front();
     EXPECT_NE(call.vertex_buffer, nullptr);
     EXPECT_EQ(call.vertex_buffers[0], call.vertex_buffer);
     EXPECT_NE(call.vertex_buffers[1], nullptr);
@@ -360,11 +360,11 @@ TEST_F(D3D9ManagerTest, DrawPrimitiveMultiStreamVertexDeclaration) {
     const auto& desc = backend_.record.last_pipeline_desc;
     ASSERT_EQ(desc.vertex_attributes.size(), 2u);
     EXPECT_EQ(desc.vertex_attributes[0].format,
-              graphics::BackendVertexFormat::Float3);
+              ::vitreo::graphics::BackendVertexFormat::Float3);
     EXPECT_EQ(desc.vertex_attributes[0].offset, 0u);
     EXPECT_EQ(desc.vertex_attributes[0].buffer_index, 0u);
     EXPECT_EQ(desc.vertex_attributes[1].format,
-              graphics::BackendVertexFormat::Float2);
+              ::vitreo::graphics::BackendVertexFormat::Float2);
     EXPECT_EQ(desc.vertex_attributes[1].offset, 0u);
     EXPECT_EQ(desc.vertex_attributes[1].buffer_index, 1u);
     EXPECT_EQ(desc.vertex_stride, 12u);
@@ -442,8 +442,8 @@ TEST_F(D3D9ManagerTest, DrawPrimitiveBuildsAPipelineAndSubmitsAThroughDraw) {
 
     EXPECT_EQ(backend_.record.pipelines_created, 1u);
     ASSERT_EQ(backend_.record.draws, 1u);
-    const graphics::BackendDrawCall& call = backend_.record.draw_calls.front();
-    EXPECT_EQ(call.topology, graphics::BackendPrimitiveTopology::TriangleList);
+    const ::vitreo::graphics::BackendDrawCall& call = backend_.record.draw_calls.front();
+    EXPECT_EQ(call.topology, ::vitreo::graphics::BackendPrimitiveTopology::TriangleList);
     EXPECT_EQ(call.vertex_count, 3u);
     EXPECT_EQ(call.index_buffer, nullptr);
     EXPECT_NE(call.vertex_buffer, nullptr);
@@ -461,10 +461,10 @@ TEST_F(D3D9ManagerTest, DrawPrimitiveBuildsAPipelineAndSubmitsAThroughDraw) {
     // XYZ|DIFFUSE is a float3 position plus a packed colour.
     ASSERT_EQ(desc.vertex_attributes.size(), 2u);
     EXPECT_EQ(desc.vertex_attributes[0].format,
-              graphics::BackendVertexFormat::Float3);
+              ::vitreo::graphics::BackendVertexFormat::Float3);
     EXPECT_EQ(desc.vertex_attributes[0].offset, 0u);
     EXPECT_EQ(desc.vertex_attributes[1].format,
-              graphics::BackendVertexFormat::UByte4NormalizedBGRA);
+              ::vitreo::graphics::BackendVertexFormat::UByte4NormalizedBGRA);
     EXPECT_EQ(desc.vertex_attributes[1].offset, 12u);
     EXPECT_EQ(desc.vertex_stride, 16u);
 

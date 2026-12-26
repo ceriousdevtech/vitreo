@@ -7,7 +7,7 @@
 
 #include <algorithm>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline combase {
 
 namespace {
 
@@ -56,7 +56,7 @@ constexpr u32 SMTC_OBJECT_VTABLE_SLOTS = 36;
 // add/remove pairs (Windows.Media.idl declaration order).
 constexpr u32 SMTC2_OBJECT_VTABLE_SLOTS = 21;
 // ISystemMediaTransportControlsDisplayUpdater: IInspectable + 12 members.
-// ClearAll precedes Update in MIDL order — the docs list them alphabetically.
+// ClearAll precedes Update in MIDL order -- the docs list them alphabetically.
 constexpr u32 DU_VTABLE_SLOTS = 18;
 // IMusicDisplayProperties: IInspectable + Title/AlbumArtist/Artist get+put.
 constexpr u32 MUSIC_VTABLE_SLOTS = 12;     // + Create, CreateWithProcessIdForUser
@@ -76,6 +76,27 @@ constexpr u32 TIMELINE_VTABLE_SLOTS = 16;
 constexpr u32 TIMELINE_FIRST_THUNK = 135;
 // ISystemMediaTransportControls2 get/put AutoRepeatMode and ShuffleEnabled.
 constexpr u32 SMTC2_REPEAT_SHUFFLE_FIRST_THUNK = 145;
+// Windows.UI.ViewManagement.UISettings (windows.ui.viewmanagement.idl, SDK
+// 10.0.26100): thunks 149-161 are IUISettings' 13 members in vtable order;
+// 162 TextScaleFactor, 163 the shared event add, 164 the shared event remove,
+// 165 GetColorValue, 166 AdvancedEffectsEnabled, 167 IUISettings4's event
+// add (a NULL handler leaves its token alone there), 168 AutoHideScrollBars.
+constexpr u32 UISETTINGS_FIRST_THUNK = 149;
+// Windows.Storage.ApplicationData: 169 IApplicationDataStatics::get_Current,
+// 170 IApplicationDataStatics2::GetForUserAsync (windows.storage.idl).
+constexpr u32 APPDATA_GET_CURRENT_THUNK = 169;
+constexpr u32 APPDATA_GET_FOR_USER_THUNK = 170;
+constexpr u32 UI_EVENT_ADD = 163;
+constexpr u32 UI_EVENT_REMOVE = 164;
+constexpr u32 UISETTINGS_SLOTS = 19;
+constexpr u32 UISETTINGS_VIEW_SLOTS_MAX = 10;
+constexpr std::array<std::array<u32, 4>, 5> UISETTINGS_VIEW_THUNKS = {{
+    {162, UI_EVENT_ADD, UI_EVENT_REMOVE, 0},          // IUISettings2
+    {165, UI_EVENT_ADD, UI_EVENT_REMOVE, 0},          // IUISettings3
+    {166, 167, UI_EVENT_REMOVE, 0},                   // IUISettings4
+    {168, UI_EVENT_ADD, UI_EVENT_REMOVE, 0},          // IUISettings5
+    {UI_EVENT_ADD, UI_EVENT_REMOVE, UI_EVENT_ADD, UI_EVENT_REMOVE},  // IUISettings6
+}};
 
 } // namespace
 
@@ -381,6 +402,74 @@ bool CombaseManager::ensure_storage() {
             }
         }
     }
+    // UISettings: the factory (IActivationFactory), IUISettings and the five
+    // views. They live in the storage area so the object area keeps its size.
+    for (usize mode = 0; mode < 2; ++mode) {
+        const bool is_64bit = mode != 0;
+        const usize pointer_size = is_64bit ? 8 : 4;
+        const auto table = [&](u32 slots) {
+            return allocate_storage(slots * pointer_size, pointer_size);
+        };
+        m_uisettings_factory_vtables[mode] = table(ACTIVATION_FACTORY_VTABLE_SLOTS);
+        m_uisettings_vtables[0][mode] = table(UISETTINGS_SLOTS);
+        for (usize view = 0; view < UISETTINGS_VIEW_THUNKS.size(); ++view) {
+            m_uisettings_vtables[view + 1][mode] = table(
+                view == 4 ? UISETTINGS_VIEW_SLOTS_MAX : UISETTINGS_VIEW_SLOTS_MAX - 1);
+        }
+        if (m_uisettings_factory_vtables[mode] == 0) return false;
+        for (const auto& vtables : m_uisettings_vtables) {
+            if (vtables[mode] == 0) return false;
+        }
+        for (u32 slot = 0; slot < ACTIVATION_FACTORY_VTABLE_SLOTS; ++slot) {
+            const GuestAddr thunk = slot < INSPECTABLE_VTABLE_SLOTS ? m_method_thunks[slot]
+                                                                    : m_method_thunks[16];
+            if (!write_pointer(m_uisettings_factory_vtables[mode] + slot * pointer_size, thunk,
+                               is_64bit)) {
+                return false;
+            }
+        }
+        for (u32 slot = 0; slot < UISETTINGS_SLOTS; ++slot) {
+            const GuestAddr thunk =
+                slot < INSPECTABLE_VTABLE_SLOTS
+                    ? m_method_thunks[slot]
+                    : m_method_thunks[UISETTINGS_FIRST_THUNK + (slot - INSPECTABLE_VTABLE_SLOTS)];
+            if (!write_pointer(m_uisettings_vtables[0][mode] + slot * pointer_size, thunk,
+                               is_64bit)) {
+                return false;
+            }
+        }
+        for (usize view = 0; view < UISETTINGS_VIEW_THUNKS.size(); ++view) {
+            const u32 slots = view == 4 ? UISETTINGS_VIEW_SLOTS_MAX : UISETTINGS_VIEW_SLOTS_MAX - 1;
+            for (u32 slot = 0; slot < slots; ++slot) {
+                const GuestAddr thunk =
+                    slot < INSPECTABLE_VTABLE_SLOTS
+                        ? m_method_thunks[slot]
+                        : m_method_thunks[UISETTINGS_VIEW_THUNKS[view]
+                                                                [slot - INSPECTABLE_VTABLE_SLOTS]];
+                if (!write_pointer(m_uisettings_vtables[view + 1][mode] + slot * pointer_size,
+                                   thunk, is_64bit)) {
+                    return false;
+                }
+            }
+        }
+    }
+    // ApplicationData: the factory (IActivationFactory, ActivateInstance is
+    // thunk 16) and its two statics views (IInspectable + one method each).
+    for (usize mode = 0; mode < 2; ++mode) {
+        const bool is_64bit = mode != 0;
+        const usize pointer_size = is_64bit ? 8 : 4;
+        constexpr std::array<u32, 3> sixth = {16, APPDATA_GET_CURRENT_THUNK, APPDATA_GET_FOR_USER_THUNK};
+        for (usize table = 0; table < m_appdata_vtables.size(); ++table) {
+            const GuestAddr vtable = allocate_storage(7 * pointer_size, pointer_size);
+            if (vtable == 0) return false;
+            m_appdata_vtables[table][mode] = vtable;
+            for (u32 slot = 0; slot < 7; ++slot) {
+                const GuestAddr thunk = slot < INSPECTABLE_VTABLE_SLOTS ? m_method_thunks[slot]
+                                                                        : m_method_thunks[sixth[table]];
+                if (!write_pointer(vtable + slot * pointer_size, thunk, is_64bit)) return false;
+            }
+        }
+    }
     return true;
 }
 
@@ -495,6 +584,24 @@ GuestAddr CombaseManager::allocate_object(
     case ObjectType::TimelineProperties:
         vtable = m_timeline_vtables[mode];
         break;
+    case ObjectType::UISettingsFactory:
+        vtable = m_uisettings_factory_vtables[mode];
+        break;
+    case ObjectType::UISettings:
+    case ObjectType::UISettings2:
+    case ObjectType::UISettings3:
+    case ObjectType::UISettings4:
+    case ObjectType::UISettings5:
+    case ObjectType::UISettings6:
+        vtable = m_uisettings_vtables[static_cast<usize>(object.type) -
+                                      static_cast<usize>(ObjectType::UISettings)][mode];
+        break;
+    case ObjectType::ApplicationDataFactory:
+    case ObjectType::ApplicationDataStatics:
+    case ObjectType::ApplicationDataStatics2:
+        vtable = m_appdata_vtables[static_cast<usize>(object.type) -
+                                   static_cast<usize>(ObjectType::ApplicationDataFactory)][mode];
+        break;
     }
     if (!write_pointer(address, vtable, is_64bit)) return 0;
     m_objects.emplace(address, std::move(object));
@@ -507,4 +614,4 @@ GuestAddr CombaseManager::create_vector_view(
         Object{ObjectType::StringVectorView, 1, values}, is_64bit);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::combase

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file test_d3d11_map_zero_copy_bench.cpp
-/// @brief WS6 gate: CPU cost of Map(WRITE_DISCARD) + Unmap of a 64 KiB
-///        DYNAMIC constant buffer, shadow path (arm A, the VITREO_WS6=0 kill
-///        switch) against the zero-copy ring (arm B).
+/// @brief gate: CPU cost of Map(WRITE_DISCARD) + Unmap of a 64 KiB DYNAMIC
+///        constant buffer, shadow path (arm A, the VITREO_WS6=0 kill switch)
+///        against the zero-copy ring (arm B).
 ///
 /// One frame is 1,000 x (Map DISCARD, write W bytes, Unmap, bind, use) then
 /// Flush; the use reads cb0, so every DISCARD finds its slice in use and the
@@ -40,7 +40,7 @@ class D3D11MapZeroCopyBench : public VtFeedbackTest {
 protected:
     void TearDown() override {
         d3d11_ws6_override_for_test(std::nullopt);
-        graphics::MetalSubmitQueue::instance().drain();
+        ::vitreo::graphics::MetalSubmitQueue::instance().drain();
         VtFeedbackTest::TearDown();
     }
 
@@ -114,7 +114,7 @@ protected:
             }
             context_call(111, {});  // Flush
         }
-        graphics::MetalSubmitQueue::instance().drain();
+        ::vitreo::graphics::MetalSubmitQueue::instance().drain();
         if (draw) {
             context_call(33, {0, 0, 0});
             set_arg(0, rtv);
@@ -170,12 +170,12 @@ protected:
                         "%7.0f %7.0f %5.2f\n",
                         w, ra, rb, ma, mb, ma / mb, mab, mbb, mab / mbb);
             EXPECT_LE(mbb, mab * 1.10)
-                << "WS6 gate: no regression on the " << use << " side, W=" << w;
+                << "gate: no regression on the " << use << " side, W=" << w;
             if (w == 65536u) { a64 = ma; b64 = mb; }
             if (w == 256u) { a256 = ma; b256 = mb; }
         }
-        EXPECT_LE(b64 * 2.0, a64) << "WS6 gate: >= 2x CPU reduction at 64 KiB";
-        EXPECT_LE(b256, a256 * 1.05) << "WS6 gate: no regression at 256 B";
+        EXPECT_LE(b64 * 2.0, a64) << "gate: >= 2x CPU reduction at 64 KiB";
+        EXPECT_LE(b256, a256 * 1.05) << "gate: no regression at 256 B";
     }
 
     static bool enabled() {

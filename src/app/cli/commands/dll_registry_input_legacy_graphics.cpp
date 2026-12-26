@@ -14,10 +14,13 @@
 #include <cmath>
 #include <optional>
 #include <vector>
+#include <vitreo/winapi/hresult.hpp>
 
 namespace vitreo::cli {
 
-void register_input_and_legacy_graphics_dlls(RuntimeContext& ctx, GuestMemory& memory) {
+namespace {
+
+void register_input_and_directx_dlls(RuntimeContext& ctx, GuestMemory& memory) {
     auto& reg = ctx.thunk_registry;
 
     // -- dinput.dll (DirectInput 3-7) + dinput8.dll --
@@ -35,8 +38,8 @@ void register_input_and_legacy_graphics_dlls(RuntimeContext& ctx, GuestMemory& m
         ctx.dinput_mgr.set_cocoa_bridge(&ctx.cocoa_bridge);
         ctx.dinput_mgr.set_sync_manager(&ctx.sync_mgr);
         ctx.cocoa_bridge.set_native_input_callbacks(
-            [&ctx](u32 vk_code, bool down) {
-                ctx.dinput_mgr.note_key_transition(vk_code, down);
+            [&ctx](u32 vk_code, bool down, bool repeat) {
+                ctx.dinput_mgr.note_key_transition(vk_code, down, repeat);
                 ctx.u32_ext_mgr.note_raw_keyboard_transition(vk_code, down);
             },
         [&ctx](u32 button, bool down, windowing::HWND hwnd) {
@@ -134,7 +137,7 @@ void register_input_and_legacy_graphics_dlls(RuntimeContext& ctx, GuestMemory& m
     {
         auto make_d3dx = []() {
             winapi::DllExports dx;
-            // UINT D3DXGetShaderSize(CONST DWORD*) — stdcall=4.
+            // UINT D3DXGetShaderSize(CONST DWORD*) -- stdcall=4.
             // Walk SM1–3 tokens until END (0xFFFF), matching D3DX9Shader.h.
             dx.entries.push_back({"D3DXGetShaderSize", 0,
                 [](winapi::Marshaler& m) {
@@ -183,7 +186,7 @@ void register_input_and_legacy_graphics_dlls(RuntimeContext& ctx, GuestMemory& m
                     }
                     m.set_return(0);
                 }, 4});
-            // HRESULT D3DXFillVolumeTexture(...) — stdcall=12. Not implemented.
+            // HRESULT D3DXFillVolumeTexture(...) -- stdcall=12. Not implemented.
             dx.entries.push_back({"D3DXFillVolumeTexture", 0,
                 [](winapi::Marshaler& m) {
                     (void)m.arg(0); (void)m.arg(1); (void)m.arg(2);
@@ -194,19 +197,23 @@ void register_input_and_legacy_graphics_dlls(RuntimeContext& ctx, GuestMemory& m
         };
         (void)reg.register_dll("d3dx9_31.dll", make_d3dx());
     }
+}
+
+void register_uniscribe_and_vulkan_dlls(RuntimeContext& ctx) {
+    auto& reg = ctx.thunk_registry;
 
     // -- usp10.dll (Uniscribe) --
     // Minimal LTR Uniscribe surface for callers that only need simple Latin
-    // shaping. Unsupported complex runs fail honestly rather than publishing
+    // shaping. Unsupported complex runs fail rather than publishing
     // fabricated glyph data.
     {
         winapi::DllExports usp;
         // HRESULT ScriptItemize(WCHAR*, int, int, SCRIPT_CONTROL*,
-        //   SCRIPT_STATE*, SCRIPT_ITEM*, int*) — stdcall=28.
+        //   SCRIPT_STATE*, SCRIPT_ITEM*, int*) -- stdcall=28.
         usp.entries.push_back({"ScriptItemize", 0,
             [](winapi::Marshaler& m) {
-                constexpr u32 E_INVALIDARG = 0x80070057u;
-                constexpr u32 E_OUTOFMEMORY = 0x8007000Eu;
+                using vitreo::winapi::hresult::E_INVALIDARG;
+                using vitreo::winapi::hresult::E_OUTOFMEMORY;
                 const vitreo::GuestAddr chars = m.arg_ptr(0);
                 const i32 c_chars = static_cast<i32>(m.arg(1));
                 const i32 c_max = static_cast<i32>(m.arg(2));
@@ -234,10 +241,10 @@ void register_input_and_legacy_graphics_dlls(RuntimeContext& ctx, GuestMemory& m
                 m.set_return(0);
             }, 28});
         // HRESULT ScriptBreak(WCHAR*, int, SCRIPT_ANALYSIS*, SCRIPT_LOGATTR*)
-        // — stdcall=16. Mark every character as soft-breakable (fCharStop).
+        // -- stdcall=16. Mark every character as soft-breakable (fCharStop).
         usp.entries.push_back({"ScriptBreak", 0,
             [](winapi::Marshaler& m) {
-                constexpr u32 E_INVALIDARG = 0x80070057u;
+                using vitreo::winapi::hresult::E_INVALIDARG;
                 const vitreo::GuestAddr chars = m.arg_ptr(0);
                 const i32 c_chars = static_cast<i32>(m.arg(1));
                 (void)m.arg(2); // psa
@@ -257,16 +264,16 @@ void register_input_and_legacy_graphics_dlls(RuntimeContext& ctx, GuestMemory& m
             }, 16});
         // HRESULT ScriptShape(HDC, SCRIPT_CACHE*, WCHAR*, int, int,
         //   SCRIPT_ANALYSIS*, WORD*, WORD*, SCRIPT_VISATTR*, int*)
-        // — stdcall=40. For the simple Latin run emitted by ScriptItemize,
+        // -- stdcall=40. For the simple Latin run emitted by ScriptItemize,
         // resolve real glyph IDs from the DC's selected font. Complex shaping
         // remains unsupported and returns E_NOTIMPL.
         usp.entries.push_back({"ScriptShape", 0,
             [&ctx](winapi::Marshaler& m) {
-                constexpr u32 S_OK = 0;
+                using vitreo::winapi::hresult::S_OK;
                 constexpr u32 E_PENDING = 0x8000000Au;
-                constexpr u32 E_NOTIMPL = 0x80004001u;
-                constexpr u32 E_INVALIDARG = 0x80070057u;
-                constexpr u32 E_OUTOFMEMORY = 0x8007000Eu;
+                using vitreo::winapi::hresult::E_NOTIMPL;
+                using vitreo::winapi::hresult::E_INVALIDARG;
+                using vitreo::winapi::hresult::E_OUTOFMEMORY;
                 const auto hdc = static_cast<winapi::Handle>(m.arg(0));
                 const vitreo::GuestAddr cache = m.arg_ptr(1);
                 const vitreo::GuestAddr chars = m.arg_ptr(2);
@@ -366,7 +373,7 @@ void register_input_and_legacy_graphics_dlls(RuntimeContext& ctx, GuestMemory& m
             }, 40});
         // HRESULT ScriptPlace(HDC, SCRIPT_CACHE*, const WORD* pwGlyphs,
         //   int cGlyphs, const SCRIPT_VISATTR*, SCRIPT_ANALYSIS*,
-        //   int* piAdvance, GOFFSET* pGoffset, ABC* pABC) — stdcall=36.
+        //   int* piAdvance, GOFFSET* pGoffset, ABC* pABC) -- stdcall=36.
         // Learn (ScriptPlace): advances come from the DC's font; with no DC
         // and nothing cached the answer is E_PENDING. The simple Latin path
         // positions every glyph at its own advance (no GPOS adjustment), so
@@ -374,10 +381,10 @@ void register_input_and_legacy_graphics_dlls(RuntimeContext& ctx, GuestMemory& m
         // C of the last, B the rest of the advance.
         usp.entries.push_back({"ScriptPlace", 0,
             [&ctx](winapi::Marshaler& m) {
-                constexpr u32 S_OK = 0;
+                using vitreo::winapi::hresult::S_OK;
                 constexpr u32 E_PENDING = 0x8000000Au;
-                constexpr u32 E_NOTIMPL = 0x80004001u;
-                constexpr u32 E_INVALIDARG = 0x80070057u;
+                using vitreo::winapi::hresult::E_NOTIMPL;
+                using vitreo::winapi::hresult::E_INVALIDARG;
                 const auto hdc = static_cast<winapi::Handle>(m.arg(0));
                 const vitreo::GuestAddr cache = m.arg_ptr(1);
                 const vitreo::GuestAddr glyphs_in = m.arg_ptr(2);
@@ -440,12 +447,12 @@ void register_input_and_legacy_graphics_dlls(RuntimeContext& ctx, GuestMemory& m
                 }
                 m.set_return(S_OK);
             }, 36});
-        // HRESULT ScriptFreeCache(SCRIPT_CACHE*) — stdcall=4. Windows always
+        // HRESULT ScriptFreeCache(SCRIPT_CACHE*) -- stdcall=4. Windows always
         // nulls the caller's cache slot, even though Vitreo's simple Latin
         // path does not allocate host cache state.
         usp.entries.push_back({"ScriptFreeCache", 0,
             [](winapi::Marshaler& m) {
-                constexpr u32 E_INVALIDARG = 0x80070057u;
+                using vitreo::winapi::hresult::E_INVALIDARG;
                 const vitreo::GuestAddr cache = m.arg_ptr(0);
                 if (cache == 0 || m.write_ptr(cache, 0).is_err()) {
                     m.set_return(E_INVALIDARG);
@@ -466,6 +473,13 @@ void register_input_and_legacy_graphics_dlls(RuntimeContext& ctx, GuestMemory& m
         auto vulkan_exports = winapi::create_vulkan_thunks(ctx.vulkan_mgr);
         (void)reg.register_dll("vulkan-1.dll", std::move(vulkan_exports));
     }
+}
+
+} // namespace
+
+void register_input_and_legacy_graphics_dlls(RuntimeContext& ctx, GuestMemory& memory) {
+    register_input_and_directx_dlls(ctx, memory);
+    register_uniscribe_and_vulkan_dlls(ctx);
 }
 
 } // namespace vitreo::cli

@@ -7,6 +7,7 @@
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/com_direct.hpp"
 #include "winapi/core/host_in_chain.hpp"
+#include "winapi/core/winapi_core_switches.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -25,7 +26,7 @@ namespace {
 struct ThunkResolveCache {
     u64 owner_id{0};  ///< ThunkRegistry::instance_id_; 0 is never assigned
     GuestAddr addr{0};
-    const ApiHandler* handler{nullptr};
+    const HostCall* handler{nullptr};
     u16 stdcall_bytes{0};
     u64 gen{0};
 };
@@ -56,16 +57,16 @@ thread_local std::array<ThunkResolveCache, kThunkResolveEntries> t_resolve;
 // convention:
 //
 //   0xFFFFFFFF  BOOL     -> TRUE            (looks like SUCCESS)
-//               HRESULT  -> S=1, FAILED()   (honest failure)
-//               NTSTATUS -> high bit set    (honest failure)
-//               LSTATUS  -> != ERROR_SUCCESS(honest failure)
-//               errno_t  -> != 0            (honest failure)
+//               HRESULT  -> S=1, FAILED()   (failure)
+//               NTSTATUS -> high bit set    (failure)
+//               LSTATUS  -> != ERROR_SUCCESS(failure)
+//               errno_t  -> != 0            (failure)
 //               HANDLE   -> INVALID_HANDLE_VALUE for the Create* family
-//                           (honest), but non-NULL for the Open*/NULL-on-
+//                           (mirrors), but non-NULL for the Open*/NULL-on-
 //                           failure family (looks like SUCCESS)
 //               pointer  -> non-NULL garbage (looks like SUCCESS until deref)
 //               count    -> 4294967295      (catastrophic if used as a length)
-//   0x00000000  is the exact mirror: honest for BOOL/pointer/handle/count and
+//   0x00000000  is the exact mirror: right for BOOL/pointer/handle/count and
 //               a silent SUCCESS for HRESULT/NTSTATUS/LSTATUS/errno_t.
 //
 // So the default stays 0xFFFFFFFF (failure under the four status conventions,
@@ -83,13 +84,15 @@ bool name_starts_with(std::string_view name, std::string_view prefix) {
 }
 
 bool strict_missing_exports() {
-    static const bool strict = [] {
-        const char* v = std::getenv("VITREO_STRICT_MISSING_EXPORTS");
-        return v != nullptr && v[0] != '\0' && v[0] != '0';
-    }();
-    return strict;
+    return switches::winapi_core::strict_missing_exports.enabled();
 }
 }  // namespace
+
+void abort_empty_host_call() noexcept {
+    std::fprintf(stderr, "[vitreo] BUG: an export with no handler was called\n");
+    std::fflush(stderr);
+    std::abort();
+}
 
 u64 ThunkRegistry::missing_export_return_value(std::string_view dll_name,
                                                std::string_view func_name) {
@@ -156,10 +159,10 @@ ThunkRegistry::ThunkRegistry(GuestAddr thunk_region_base, usize thunk_spacing)
 namespace {
 
 /// The DirectHandler of an in_chain_only entry (L3-K): the export's
-/// registered handler, the same object resolve_handler returns (it lives in
+/// registered handler, the same HostCall resolve_handler returns (it lives in
 /// thunks_, a deque, so it never moves).
 void call_registered_handler(void* context, Marshaler& m, u32 /*slot*/) {
-    (*static_cast<const ApiHandler*>(context))(m);
+    (*static_cast<const HostCall*>(context))(m);
 }
 
 /// Structural: an export that ends the thread or process is never in-chain,
@@ -193,6 +196,7 @@ VoidResult ThunkRegistry::register_dll(std::string_view dll_name, DllExports exp
     auto dll_id = static_cast<u16>(dll_entries_.size());
     DllEntry dll_entry{};
     dll_entry.dll_id = dll_id;
+    dll_entry.forwarders = std::move(exports.forwarders);
     
     // Direct entries this DLL brings (direct_thunk), by slab index. Never under
     // VITREO_API_PROFILE: the profile times `handler`, so profiling keeps every
@@ -246,7 +250,9 @@ VoidResult ThunkRegistry::register_dll(std::string_view dll_name, DllExports exp
                              normalized.c_str(), entry.name.c_str());
             }
         }
-        ApiHandler handler = std::move(entry.handler);
+        // The profile wrapper holds the inner handler as an ExportHandler, so
+        // a table-backed entry and a lambda-backed one are timed alike.
+        ExportHandler handler = std::move(entry.handler);
         if (api_profile::enabled()) {
             api_profile::set_name_source(this);
             const GuestAddr key = thunk_addr + STUB_SIZE;   // dispatch gateway
@@ -261,10 +267,14 @@ VoidResult ThunkRegistry::register_dll(std::string_view dll_name, DllExports exp
         thunks_.push_back(ThunkEntry{
             api_id,
             thunk_addr,
-            std::move(handler),
+            handler.call(),
             entry.stdcall_bytes,
             std::move(debug_name),
-            entry.internal
+            entry.internal,
+            handler.keepalive(),
+            entry.ordinal,
+            entry.direct.fn != nullptr,
+            entry.in_chain
         });
         // L3-K: an export without a direct entry whose contract class lets
         // it resume in-chain gets an in-chain-only entry around the handler
@@ -283,6 +293,9 @@ VoidResult ThunkRegistry::register_dll(std::string_view dll_name, DllExports exp
                     entry.stdcall_bytes, in_chain};
                 host.in_chain_only = true;
                 host.sync_last_error = true;
+                host.brief = entry.brief && in_chain == InChainClass::A;
+                host.shares_pool =
+                    host.brief || host_in_chain::shares_autorelease_pool(entry.name);
                 direct_entries.emplace_back(thunk_index, host);
             }
         }
@@ -304,8 +317,7 @@ VoidResult ThunkRegistry::register_dll(std::string_view dll_name, DllExports exp
         dispatch_alias_gen_.fetch_add(1, std::memory_order_release);
 
         // Optional: correlate a raw thunk address back to its dll!name.
-        static const bool log_thunkmap =
-            std::getenv("VITREO_LOG_THUNKMAP") != nullptr;
+        const bool log_thunkmap = switches::winapi_core::log_thunkmap.enabled();
         if (log_thunkmap && !entry.name.empty()) {
             std::fprintf(stderr, "[thunkmap] %s!%s -> 0x%llx\n",
                          normalized.c_str(), entry.name.c_str(),
@@ -319,6 +331,10 @@ VoidResult ThunkRegistry::register_dll(std::string_view dll_name, DllExports exp
     // Store DLL entry
     lifecycles_[normalized] = std::move(exports.lifecycle);
     dll_entries_[normalized] = std::move(dll_entry);
+    // What the handlers point at without owning it (DllExports::keepalive).
+    for (auto& kept : exports.keepalive) {
+        keepalive_.push_back(std::move(kept));
+    }
 
     if (!direct_entries.empty()) {
         // Publish a whole new table: every slab index so far, the previous
@@ -421,7 +437,7 @@ const u8* ThunkRegistry::empty_in_chain_slot_map() noexcept {
 ExportEntry make_direct_export(std::string name, DirectHandler direct,
                                u16 stdcall_bytes, InChainClass in_chain) {
     // `handler` stays empty: register_dll derives it (ExportEntry::direct).
-    ExportEntry entry{std::move(name), 0, ApiHandler{}, stdcall_bytes};
+    ExportEntry entry{std::move(name), 0, ExportHandler{}, stdcall_bytes};
     entry.direct = direct;
     entry.in_chain = in_chain;
     return entry;
@@ -499,7 +515,7 @@ GuestAddr ThunkRegistry::register_missing_export(
     const u64 return_value = missing_export_return_value(normalized_dll, func_name);
     std::string captured = pretty; // owned copy for the lambda
 
-    ApiHandler handler = [call_count, captured, return_value](Marshaler& m) {
+    ExportHandler handler = [call_count, captured, return_value](Marshaler& m) {
         const u64 n = call_count->fetch_add(1, std::memory_order_relaxed) + 1;
         if (n == 1) {
             std::fprintf(stderr,
@@ -536,7 +552,7 @@ GuestAddr ThunkRegistry::register_missing_export(
         }
         // Return-convention-aware explicit failure; see
         // missing_export_return_value() for why the default stays 0xFFFFFFFF
-        // and where it is overridden. Note 0xFFFFFFFF is NOT null-ish for a
+        // and where it is overridden. Note 0xFFFFFFFF is not null-ish for a
         // pointer return -- that is exactly one of the conventions it fails to
         // serve, which is why the override table exists.
         m.set_return(return_value);
@@ -545,9 +561,11 @@ GuestAddr ThunkRegistry::register_missing_export(
     thunks_.push_back(ThunkEntry{
         api_id,
         thunk_addr,
-        std::move(handler),
+        handler.call(),
         0, // Caller cleans up. Safe for cdecl; stdcall argument size is unknown.
-        pretty
+        pretty,
+        false,
+        handler.keepalive()
     });
     addr_to_thunk_[thunk_addr] = thunk_index;
     addr_to_thunk_[thunk_addr + STUB_SIZE] = thunk_index;
@@ -589,6 +607,19 @@ void ThunkRegistry::register_data_export(std::string_view dll_name,
     // "#<ordinal>" cannot collide with a name: export names are C identifiers
     // or decorated names, never starting with '#'.
     if (ordinal != 0) data_exports_[dll + "!#" + std::to_string(ordinal)] = address;
+}
+
+std::vector<std::pair<std::string, std::string>>
+ThunkRegistry::enumerate_data_exports() const {
+    std::shared_lock lock(*dispatch_alias_mutex_);
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const auto& [key, address] : data_exports_) {
+        (void)address;
+        const auto bang = key.find('!');
+        if (bang == std::string::npos || key.compare(bang + 1, 1, "#") == 0) continue;
+        out.emplace_back(key.substr(0, bang), key.substr(bang + 1));
+    }
+    return out;
 }
 
 GuestAddr ThunkRegistry::lookup_data_export(std::string_view dll_name,
@@ -725,19 +756,21 @@ bool ThunkRegistry::register_dispatch_alias(
 }
 
 void ThunkRegistry::publish_native_services(
-    std::vector<GuestAddr> thunks_by_number) {
+    std::vector<GuestAddr> thunks_by_number, u32 table) {
+    if (table >= kNativeServiceTables) return;
     std::atomic_store_explicit(
-        &native_services_,
-        std::shared_ptr<const std::vector<GuestAddr>>(
-            std::make_shared<const std::vector<GuestAddr>>(
-                std::move(thunks_by_number))),
+        &native_services_[table],
+        NativeServiceTable(std::make_shared<const std::vector<GuestAddr>>(
+            std::move(thunks_by_number))),
         std::memory_order_release);
 }
 
 GuestAddr ThunkRegistry::native_service_thunk(u32 number) const noexcept {
-    const auto table =
-        std::atomic_load_explicit(&native_services_, std::memory_order_acquire);
-    return number < table->size() ? (*table)[number] : 0;
+    const u32 table_index = (number >> kNativeServiceIndexBits) & 1u;
+    const u32 index = number & ((1u << kNativeServiceIndexBits) - 1u);
+    const auto table = std::atomic_load_explicit(
+        &native_services_[table_index], std::memory_order_acquire);
+    return index < table->size() ? (*table)[index] : 0;
 }
 
 // =============================================================================
@@ -770,7 +803,7 @@ VResult<ApiId> ThunkRegistry::resolve_address(GuestAddr thunk_address) const {
     return VResult<ApiId>::ok(thunks_[it->second].api_id);
 }
 
-VResult<const ApiHandler*> ThunkRegistry::resolve_handler(GuestAddr thunk_address) const {
+VResult<const HostCall*> ThunkRegistry::resolve_handler(GuestAddr thunk_address) const {
     if (g_count_resolve_handler_calls.load(std::memory_order_relaxed)) {
         ++t_resolve_handler_calls;
     }
@@ -778,7 +811,7 @@ VResult<const ApiHandler*> ThunkRegistry::resolve_handler(GuestAddr thunk_addres
     ThunkResolveCache& cached = resolve_entry(thunk_address);
     if (cached.owner_id == instance_id_ && cached.addr == thunk_address &&
         cached.gen == gen && cached.handler != nullptr) {
-        return VResult<const ApiHandler*>::ok(cached.handler);
+        return VResult<const HostCall*>::ok(cached.handler);
     }
     // Cache miss only (the per-thread cache above answers the hot path):
     // one shared hold covers the slab index and the deque read.
@@ -787,17 +820,17 @@ VResult<const ApiHandler*> ThunkRegistry::resolve_handler(GuestAddr thunk_addres
     if (!slab_thunk_index(thunk_address, idx)) {
         auto it = addr_to_thunk_.find(thunk_address);
         if (it == addr_to_thunk_.end()) {
-            return VResult<const ApiHandler*>::err(Error::NotFound);
+            return VResult<const HostCall*>::err(Error::NotFound);
         }
         idx = it->second;
     }
-    const ApiHandler* handler = &thunks_[idx].handler;
+    const HostCall* handler = &thunks_[idx].handler;
     cached.owner_id = instance_id_;
     cached.addr = thunk_address;
     cached.handler = handler;
     cached.stdcall_bytes = thunks_[idx].stdcall_bytes;
     cached.gen = gen;
-    return VResult<const ApiHandler*>::ok(handler);
+    return VResult<const HostCall*>::ok(handler);
 }
 
 u16 ThunkRegistry::resolve_stdcall_bytes(GuestAddr thunk_address) const {
@@ -822,7 +855,7 @@ u16 ThunkRegistry::resolve_stdcall_bytes(GuestAddr thunk_address) const {
     return cached.stdcall_bytes;
 }
 
-VResult<const ApiHandler*> ThunkRegistry::get_handler(ApiId api_id) const {
+VResult<const HostCall*> ThunkRegistry::get_handler(ApiId api_id) const {
     std::shared_lock lock(*dispatch_alias_mutex_);
     // Search through DLLs to find matching entry
     for (const auto& [dll_name, dll_entry] : dll_entries_) {
@@ -830,13 +863,13 @@ VResult<const ApiHandler*> ThunkRegistry::get_handler(ApiId api_id) const {
             // Search ordinal map for matching function
             for (const auto& [ordinal, thunk_idx] : dll_entry.by_ordinal) {
                 if (thunks_[thunk_idx].api_id == api_id) {
-                    return VResult<const ApiHandler*>::ok(&thunks_[thunk_idx].handler);
+                    return VResult<const HostCall*>::ok(&thunks_[thunk_idx].handler);
                 }
             }
         }
     }
     
-    return VResult<const ApiHandler*>::err(Error::NotFound);
+    return VResult<const HostCall*>::err(Error::NotFound);
 }
 
 // =============================================================================
@@ -874,34 +907,87 @@ std::string ThunkRegistry::resolve_name(GuestAddr thunk_address) const {
     return thunks_[it->second].debug_name;
 }
 
+std::vector<ExportForwarder> ThunkRegistry::export_forwarders(
+    std::string_view dll_name) const {
+    std::shared_lock lock(*dispatch_alias_mutex_);
+    const auto entry = dll_entries_.find(normalize_dll_name(dll_name));
+    if (entry == dll_entries_.end()) return {};
+    return entry->second.forwarders;
+}
+
+void ThunkRegistry::append_exports(const std::string& dll_name,
+                                   const DllEntry& dll_entry,
+                                   std::vector<ExportInfo>& out) const {
+    // Build thunk_idx -> ordinal lookup so we can attach an ordinal
+    // when one was registered for a given name.
+    std::unordered_map<usize, u16> idx_to_ord;
+    idx_to_ord.reserve(dll_entry.by_ordinal.size());
+    for (const auto& [ordinal, thunk_idx] : dll_entry.by_ordinal) {
+        idx_to_ord[thunk_idx] = ordinal;
+    }
+    // Iterate every named export. Many of Vitreo's thunks are
+    // registered by name only (ordinal=0) -- those are still real
+    // exports we want to enumerate.
+    for (const auto& [func_name, thunk_idx] : dll_entry.by_name) {
+        const auto& t = thunks_[thunk_idx];
+        if (t.internal) continue;
+        ExportInfo info{};
+        info.dll_name      = dll_name;
+        info.function_name = func_name;
+        auto oit           = idx_to_ord.find(thunk_idx);
+        info.ordinal       = (oit != idx_to_ord.end()) ? oit->second : 0;
+        info.stdcall_bytes = t.stdcall_bytes;
+        info.thunk_address = t.thunk_address;
+        out.push_back(std::move(info));
+    }
+}
+
 std::vector<ThunkRegistry::ExportInfo>
 ThunkRegistry::enumerate_exports() const {
     std::vector<ExportInfo> out;
     std::shared_lock lock(*dispatch_alias_mutex_);
     out.reserve(thunks_.size());
     for (const auto& [dll_name, dll_entry] : dll_entries_) {
-        // Build thunk_idx -> ordinal lookup so we can attach an ordinal
-        // when one was registered for a given name.
-        std::unordered_map<usize, u16> idx_to_ord;
-        idx_to_ord.reserve(dll_entry.by_ordinal.size());
-        for (const auto& [ordinal, thunk_idx] : dll_entry.by_ordinal) {
-            idx_to_ord[thunk_idx] = ordinal;
+        append_exports(dll_name, dll_entry, out);
+    }
+    return out;
+}
+
+std::vector<ThunkRegistry::ExportInfo>
+ThunkRegistry::enumerate_exports(std::string_view dll_name) const {
+    std::vector<ExportInfo> out;
+    const std::string normalized = normalize_dll_name(dll_name);
+    std::shared_lock lock(*dispatch_alias_mutex_);
+    const auto it = dll_entries_.find(normalized);
+    if (it != dll_entries_.end()) append_exports(it->first, it->second, out);
+    return out;
+}
+
+std::vector<ThunkRegistry::SlotInfo> ThunkRegistry::enumerate_slots() const {
+    std::vector<SlotInfo> out;
+    std::shared_lock lock(*dispatch_alias_mutex_);
+    std::unordered_map<u16, const std::string*> dll_by_id;
+    dll_by_id.reserve(dll_entries_.size());
+    for (const auto& [dll_name, dll_entry] : dll_entries_) {
+        dll_by_id[dll_entry.dll_id] = &dll_name;
+    }
+    out.reserve(thunks_.size());
+    for (const ThunkEntry& t : thunks_) {
+        SlotInfo info{};
+        // A missing-export stub carries the synthetic DLL id 0xFFFF; a
+        // registry with that many DLLs does not exist.
+        const bool missing_stub = missing_export_names_.contains(t.thunk_address);
+        if (const auto dll = dll_by_id.find(t.api_id.dll_id);
+            !missing_stub && dll != dll_by_id.end()) {
+            info.dll_name = *dll->second;
         }
-        // Iterate every named export. Many of Vitreo's thunks are
-        // registered by name only (ordinal=0) — those are still real
-        // exports we want to enumerate.
-        for (const auto& [func_name, thunk_idx] : dll_entry.by_name) {
-            const auto& t = thunks_[thunk_idx];
-            if (t.internal) continue;
-            ExportInfo info{};
-            info.dll_name      = dll_name;
-            info.function_name = func_name;
-            auto oit           = idx_to_ord.find(thunk_idx);
-            info.ordinal       = (oit != idx_to_ord.end()) ? oit->second : 0;
-            info.stdcall_bytes = t.stdcall_bytes;
-            info.thunk_address = t.thunk_address;
-            out.push_back(std::move(info));
-        }
+        info.debug_name = t.debug_name;
+        info.ordinal = t.ordinal;
+        info.stdcall_bytes = t.stdcall_bytes;
+        info.internal = t.internal;
+        info.direct = t.direct;
+        info.in_chain = t.in_chain;
+        out.push_back(std::move(info));
     }
     return out;
 }

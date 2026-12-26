@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 #pragma once
 
-#import <Metal/Metal.h>
-
 #include <cstdio>
 #include <cstdlib>
+
+#include "graphics/metal/graphics_metal_switches.hpp"
 
 namespace vitreo::graphics {
 
@@ -15,8 +15,7 @@ namespace vitreo::graphics {
 /// Applies to guest render, compute and mesh pipeline creation only.
 inline bool metal_shader_validation_requested() {
     static const bool requested = [] {
-        const char* value = std::getenv("VITREO_METAL_SHADER_VALIDATION");
-        if (value == nullptr || value[0] == '\0' || value[0] == '0') return false;
+        if (!switches::graphics_metal::metal_shader_validation.enabled()) return false;
         if (@available(macOS 15.0, *)) {
             std::fprintf(stderr, "[metal] per-pipeline shader validation requested\n");
             return true;

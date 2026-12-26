@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): SHLD/SHRD,
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): SHLD/SHRD,
 // BT/BTS/BTR/BTC, LZCNT/TZCNT and CVTSI2SD.
 
 #include "jit_parity_64_fixture.hpp"
@@ -105,7 +105,7 @@ TEST_F(JitParity64Test, Shld64MemoryDest) {
 // ============================================================================
 
 TEST_F(JitParity64Test, NativeBtR64RegisterSetsCarry) {
-    // BT RAX, RCX — 48 0F A3 C8
+    // BT RAX, RCX -- 48 0F A3 C8
     check_native_parity({0x48, 0x0F, 0xA3, 0xC8},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x0000000000000080ull);
@@ -116,7 +116,7 @@ TEST_F(JitParity64Test, NativeBtR64RegisterSetsCarry) {
 }
 
 TEST_F(JitParity64Test, NativeBtcR64RegisterComplementsBit) {
-    // BTC RAX, RCX — 48 0F BB C8
+    // BTC RAX, RCX -- 48 0F BB C8
     check_native_parity({0x48, 0x0F, 0xBB, 0xC8},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x8000000000000001ull);
@@ -127,7 +127,7 @@ TEST_F(JitParity64Test, NativeBtcR64RegisterComplementsBit) {
 
 TEST_F(JitParity64Test, NativeBtsR64MemorySetsBitAcrossQword) {
     // BTS [RAX], RCX with index 70 → bit 6 of byte at base+8.
-    constexpr GuestAddr data_address = 0x14002D000ull;
+    constexpr GuestAddr data_address = 0x1014002D000ull;
     map_tracked_region(data_address, 0x1000);
     ASSERT_TRUE(m_memory->write_u64(data_address, 0));
     ASSERT_TRUE(m_memory->write_u64(data_address + 8, 0));
@@ -146,7 +146,7 @@ TEST_F(JitParity64Test, NativeBtsR64MemorySetsBitAcrossQword) {
 }
 
 TEST_F(JitParity64Test, NativeBtrR64Imm8ClearsBit) {
-    // BTR RAX, 5 — 48 0F BA F0 05
+    // BTR RAX, 5 -- 48 0F BA F0 05
     check_native_parity({0x48, 0x0F, 0xBA, 0xF0, 0x05},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x000000000000003Full);
@@ -155,7 +155,7 @@ TEST_F(JitParity64Test, NativeBtrR64Imm8ClearsBit) {
 }
 
 TEST_F(JitParity64Test, NativeBtcR64Imm8Memory) {
-    // BTC qword ptr [RAX], 0 — 48 0F BA 38 00
+    // BTC qword ptr [RAX], 0 -- 48 0F BA 38 00
     ASSERT_TRUE(m_memory->write_u64(0x2100, 0x1ull));
     check_native_parity({0x48, 0x0F, 0xBA, 0x38, 0x00},
         [](CpuState& cpu) {
@@ -168,7 +168,7 @@ TEST_F(JitParity64Test, NativeBtcR64Imm8Memory) {
 }
 
 TEST_F(JitParity64Test, NativeLzcntR64ZeroSetsCarry) {
-    // LZCNT RAX, RCX — F3 48 0F BD C1
+    // LZCNT RAX, RCX -- F3 48 0F BD C1
     check_native_parity({0xF3, 0x48, 0x0F, 0xBD, 0xC1},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xDEADBEEFull);
@@ -179,7 +179,7 @@ TEST_F(JitParity64Test, NativeLzcntR64ZeroSetsCarry) {
 }
 
 TEST_F(JitParity64Test, NativeTzcntR64Memory) {
-    // TZCNT RDX, [RAX] — F3 48 0F BC 10
+    // TZCNT RDX, [RAX] -- F3 48 0F BC 10
     ASSERT_TRUE(m_memory->write_u64(0x2200, 0x0000000100000000ull));
     check_native_parity({0xF3, 0x48, 0x0F, 0xBC, 0x10},
         [](CpuState& cpu) {
@@ -191,7 +191,7 @@ TEST_F(JitParity64Test, NativeTzcntR64Memory) {
 }
 
 TEST_F(JitParity64Test, NativeCvtsi2sdR64PreservesHighQword) {
-    // CVTSI2SD XMM8, RCX — F2 4C 0F 2A C1
+    // CVTSI2SD XMM8, RCX -- F2 4C 0F 2A C1
     check_native_parity({0xF2, 0x4C, 0x0F, 0x2A, 0xC1},
         [](CpuState& cpu) {
             cpu.gpr.set64(RCX, static_cast<u64>(static_cast<i64>(-42)));

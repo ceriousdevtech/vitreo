@@ -4,7 +4,7 @@
 /// MPNowPlayingInfoCenter is the same idea as the Windows system media
 /// transport controls: the process publishes what it is playing and the shell
 /// displays it. It is not privacy-gated, so unlike the Bluetooth bridge there
-/// is no TCC hazard here — but it only surfaces for a process that is a real
+/// is no TCC hazard here -- but it only surfaces for a process that is a real
 /// app bundle, which a relaunched Vitreo guest is.
 
 #include "hardware/contracts/now_playing.hpp"

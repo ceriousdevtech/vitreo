@@ -72,7 +72,7 @@ TEST_F(SseIntTest, PaddbWrapping) {
     src.u8_[0] = 1;
     src.u8_[1] = 50;
 
-    // 66 0F FC C1 — PADDB xmm0, xmm1
+    // 66 0F FC C1 -- PADDB xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0xFC, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -95,7 +95,7 @@ TEST_F(SseIntTest, PaddwBasic) {
     src.u16_[0] = 2000;
     src.u16_[3] = 3000;
 
-    // 66 0F FD C1 — PADDW xmm0, xmm1
+    // 66 0F FD C1 -- PADDW xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0xFD, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -118,7 +118,7 @@ TEST_F(SseIntTest, PadddBasic) {
     src.u32_[0] = 50000;
     src.u32_[2] = 300000;
 
-    // 66 0F FE C1 — PADDD xmm0, xmm1
+    // 66 0F FE C1 -- PADDD xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0xFE, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -141,7 +141,7 @@ TEST_F(SseIntTest, PaddqBasic) {
     src.u64_[0] = 0x200000000ULL;
     src.u64_[1] = 58;
 
-    // 66 0F D4 C1 — PADDQ xmm0, xmm1
+    // 66 0F D4 C1 -- PADDQ xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0xD4, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -164,7 +164,7 @@ TEST_F(SseIntTest, PsubbBasic) {
     src.u8_[0] = 30;
     src.u8_[1] = 1;
 
-    // 66 0F F8 C1 — PSUBB xmm0, xmm1
+    // 66 0F F8 C1 -- PSUBB xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0xF8, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -187,7 +187,7 @@ TEST_F(SseIntTest, PaddusbSaturates) {
     src.u8_[0] = 100;   // 200+100=300 → clamped to 255
     src.u8_[1] = 50;    // 100+50=150
 
-    // 66 0F DC C1 — PADDUSB xmm0, xmm1
+    // 66 0F DC C1 -- PADDUSB xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0xDC, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -210,7 +210,7 @@ TEST_F(SseIntTest, PsubusbSaturates) {
     src.u8_[0] = 50;    // 10-50 → clamped to 0
     src.u8_[1] = 100;   // 200-100=100
 
-    // 66 0F D8 C1 — PSUBUSB xmm0, xmm1
+    // 66 0F D8 C1 -- PSUBUSB xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0xD8, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -233,7 +233,7 @@ TEST_F(SseIntTest, PmullwLow) {
     src.i16_[0] = 200;
     src.i16_[1] = 3;
 
-    // 66 0F D5 C1 — PMULLW xmm0, xmm1
+    // 66 0F D5 C1 -- PMULLW xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0xD5, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -260,7 +260,7 @@ TEST_F(SseIntTest, PmulhwHigh) {
     dst.i16_[1] = 2;
     src.i16_[1] = 3;
 
-    // 66 0F E5 C1 — PMULHW xmm0, xmm1
+    // 66 0F E5 C1 -- PMULHW xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0xE5, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -292,7 +292,7 @@ TEST_F(SseIntTest, PmaddwdBasic) {
     src.i16_[2] = -2;
     src.i16_[3] = 3;
 
-    // 66 0F F5 C1 — PMADDWD xmm0, xmm1
+    // 66 0F F5 C1 -- PMADDWD xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0xF5, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -302,7 +302,7 @@ TEST_F(SseIntTest, PmaddwdBasic) {
 }
 
 // ============================================================================
-// 10b. PMULUDQ basic — unsigned dword multiply → qword
+// 10b. PMULUDQ basic -- unsigned dword multiply → qword
 // ============================================================================
 TEST_F(SseIntTest, PmuludqBasic) {
     auto& dst = m_cpu->sse.xmm[0];
@@ -317,7 +317,7 @@ TEST_F(SseIntTest, PmuludqBasic) {
     src.u32_[0] = 2000;
     src.u32_[2] = 300;
 
-    // 66 0F F4 C1 — PMULUDQ xmm0, xmm1
+    // 66 0F F4 C1 -- PMULUDQ xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0xF4, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -327,7 +327,7 @@ TEST_F(SseIntTest, PmuludqBasic) {
 }
 
 // ============================================================================
-// 10c. PMULUDQ large values — Ed25519 uses large 32-bit multiplies
+// 10c. PMULUDQ large values -- Ed25519 uses large 32-bit multiplies
 // ============================================================================
 TEST_F(SseIntTest, PmuludqLargeValues) {
     auto& dst = m_cpu->sse.xmm[0];
@@ -389,7 +389,7 @@ TEST_F(SseIntTest, PminubSelectsMin) {
     src.u8_[0] = 100;
     src.u8_[1] = 150;
 
-    // 66 0F DA C1 — PMINUB xmm0, xmm1
+    // 66 0F DA C1 -- PMINUB xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0xDA, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -412,7 +412,7 @@ TEST_F(SseIntTest, PmaxubSelectsMax) {
     src.u8_[0] = 100;
     src.u8_[1] = 150;
 
-    // 66 0F DE C1 — PMAXUB xmm0, xmm1
+    // 66 0F DE C1 -- PMAXUB xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0xDE, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -437,7 +437,7 @@ TEST_F(SseIntTest, PavgbRounding) {
     dst.u8_[1] = 11;
     src.u8_[1] = 20;
 
-    // 66 0F E0 C1 — PAVGB xmm0, xmm1
+    // 66 0F E0 C1 -- PAVGB xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0xE0, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -466,7 +466,7 @@ TEST_F(SseIntTest, PsadbwBasic) {
         src.u8_[i] = 45;
     }
 
-    // 66 0F F6 C1 — PSADBW xmm0, xmm1
+    // 66 0F F6 C1 -- PSADBW xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0xF6, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -549,7 +549,7 @@ TEST_F(SseIntTest, VectorizedByteCountMatchesScalarCount) {
 // compare, extract one bit per byte, then population-count the mask. PMOVMSKB
 // takes the *sign* bit of each byte and zero-extends the 16-bit result into a
 // 32-bit register, so a byte with bit 7 set in the source data must not leak
-// into the mask on its own — only the compare result may.
+// into the mask on its own -- only the compare result may.
 // ============================================================================
 TEST_F(SseIntTest, ByteMaskPopcountMatchesScalarCount) {
     constexpr u8 kNeedle = '_';
@@ -678,7 +678,7 @@ TEST_F(SseIntTest, PandPorPxor) {
     m_cpu->sse.xmm[1].u64_[0] = 0x0F0F0F0F0F0F0F0FULL;
     m_cpu->sse.xmm[1].u64_[1] = 0x5555555555555555ULL;
 
-    // 66 0F DB C1 — PAND xmm0, xmm1
+    // 66 0F DB C1 -- PAND xmm0, xmm1
     u8 code_and[] = { 0x66, 0x0F, 0xDB, 0xC1 };
     write_code(code_and, sizeof(code_and));
     m_cpu->rip = 0x1000;
@@ -694,7 +694,7 @@ TEST_F(SseIntTest, PandPorPxor) {
     m_cpu->sse.xmm[1].u64_[1] = 0x00000000FFFFFFFFULL;
     m_cpu->rip = 0x1000;
 
-    // 66 0F EB C1 — POR xmm0, xmm1
+    // 66 0F EB C1 -- POR xmm0, xmm1
     u8 code_or[] = { 0x66, 0x0F, 0xEB, 0xC1 };
     write_code(code_or, sizeof(code_or));
 
@@ -709,7 +709,7 @@ TEST_F(SseIntTest, PandPorPxor) {
     m_cpu->sse.xmm[1].u64_[1] = 0x1234567890ABCDEFULL;
     m_cpu->rip = 0x1000;
 
-    // 66 0F EF C1 — PXOR xmm0, xmm1
+    // 66 0F EF C1 -- PXOR xmm0, xmm1
     u8 code_xor[] = { 0x66, 0x0F, 0xEF, 0xC1 };
     write_code(code_xor, sizeof(code_xor));
 
@@ -727,7 +727,7 @@ TEST_F(SseIntTest, PandnNotDstAndSrc) {
     m_cpu->sse.xmm[1].u64_[0] = 0xFFFFFFFFFFFFFFFFULL;
     m_cpu->sse.xmm[1].u64_[1] = 0xFFFFFFFFFFFFFFFFULL;
 
-    // 66 0F DF C1 — PANDN xmm0, xmm1
+    // 66 0F DF C1 -- PANDN xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0xDF, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -743,7 +743,7 @@ TEST_F(SseIntTest, PandnNotDstAndSrc) {
 // ============================================================================
 
 TEST(SseIntDecoder, PaddbXmm0Xmm1) {
-    // 66 0F FC C1 — PADDB xmm0, xmm1
+    // 66 0F FC C1 -- PADDB xmm0, xmm1
     auto inst = decode({0x66, 0x0F, 0xFC, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::PADDB_XMM_XMMM128);
     EXPECT_EQ(inst.operand_count, 2);
@@ -754,7 +754,7 @@ TEST(SseIntDecoder, PaddbXmm0Xmm1) {
 }
 
 TEST(SseIntDecoder, PxorXmm2Xmm3) {
-    // 66 0F EF D3 — PXOR xmm2, xmm3
+    // 66 0F EF D3 -- PXOR xmm2, xmm3
     auto inst = decode({0x66, 0x0F, 0xEF, 0xD3});
     EXPECT_EQ(inst.opcode, Opcode::PXOR_XMM_XMMM128);
     EXPECT_EQ(inst.operands[0].reg, 2);
@@ -762,13 +762,13 @@ TEST(SseIntDecoder, PxorXmm2Xmm3) {
 }
 
 TEST(SseIntDecoder, PmaddwdXmm0Xmm1) {
-    // 66 0F F5 C1 — PMADDWD xmm0, xmm1
+    // 66 0F F5 C1 -- PMADDWD xmm0, xmm1
     auto inst = decode({0x66, 0x0F, 0xF5, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::PMADDWD_XMM_XMMM128);
 }
 
 TEST(SseIntDecoder, PsadbwXmm4Xmm5) {
-    // 66 0F F6 E5 — PSADBW xmm4, xmm5
+    // 66 0F F6 E5 -- PSADBW xmm4, xmm5
     auto inst = decode({0x66, 0x0F, 0xF6, 0xE5});
     EXPECT_EQ(inst.opcode, Opcode::PSADBW_XMM_XMMM128);
     EXPECT_EQ(inst.operands[0].reg, 4);
@@ -1106,7 +1106,7 @@ TEST_F(SseInt32Test, Palignr32_Shift16) {
 }
 
 // ============================================================================
-// AESKEYGENASSIST — AES-128 key expansion correctness (Intel spec §Table 4-11)
+// AESKEYGENASSIST -- AES-128 key expansion correctness (Intel spec §Table 4-11)
 // ============================================================================
 //
 // AESKEYGENASSIST dst, src, RCON:
@@ -1152,7 +1152,7 @@ TEST_F(SseInt32Test, AeskeygenassistVector) {
 }
 
 // ============================================================================
-// PEXTRD r32, xmm, imm8 — decode
+// PEXTRD r32, xmm, imm8 -- decode
 // ============================================================================
 
 TEST_F(SseIntTest, PextrdDecode) {
@@ -1164,7 +1164,7 @@ TEST_F(SseIntTest, PextrdDecode) {
 }
 
 // ============================================================================
-// PEXTRD r32, xmm, imm8 — execute
+// PEXTRD r32, xmm, imm8 -- execute
 // ============================================================================
 
 TEST_F(SseIntTest, PextrdExec) {
@@ -1182,7 +1182,7 @@ TEST_F(SseIntTest, PextrdExec) {
 }
 
 // ============================================================================
-// PINSRD xmm, r32, imm8 — decode
+// PINSRD xmm, r32, imm8 -- decode
 // ============================================================================
 
 TEST_F(SseIntTest, PinsrdDecode) {
@@ -1194,7 +1194,7 @@ TEST_F(SseIntTest, PinsrdDecode) {
 }
 
 // ============================================================================
-// PINSRD xmm, r32, imm8 — execute
+// PINSRD xmm, r32, imm8 -- execute
 // ============================================================================
 
 TEST_F(SseIntTest, PinsrdExec) {

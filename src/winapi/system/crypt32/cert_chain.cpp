@@ -23,26 +23,30 @@
 ///    authorityKeyIdentifier form, IS_SELF_SIGNED, HAS_PREFERRED_ISSUER once
 ///    the issuer verified, IS_FROM_EXCLUSIVE_TRUST_STORE on an exclusive
 ///    root; the chain carries HAS_PREFERRED_ISSUER only if every element does;
-///  - revocation is reported the way Windows reports it when no status can be
-///    fetched (Vitreo has no CRL/OCSP retrieval): UNKNOWN (+ IS_OFFLINE when
-///    the chain is not trusted or the certificate names a URL).
+///  - revocation of a trusted chain's elements is asked at the OCSP responder
+///    and then the CRL addresses each names (revocation.cpp); with no usable
+///    answer it is reported the way Windows reports it: UNKNOWN (+ IS_OFFLINE
+///    when the chain is not trusted or the certificate names a URL).
 
 #include "crypt32.hpp"
+#include "vitreo/case_fold.hpp"
+#include "vitreo/filetime.hpp"
 #include "winapi/system/crypt32/crypt32_internal.hpp"
 #include "winapi/system/crypt32/guest_block.hpp"
 #include "x509_parse.hpp"
+#include "winapi/system/crypt32/revocation.hpp"
+#include "strong_sign_policy.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <algorithm>
 #include <functional>
 #include <cctype>
 #include <cstdlib>
-#include <ctime>
 #include <optional>
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline crypt32 {
 
 namespace {
 
@@ -54,6 +58,7 @@ constexpr u32 kUntrustedRoot = 0x00000020u;
 constexpr u32 kRevocationUnknown = 0x00000040u;
 constexpr u32 kIsRevoked = 0x00000004u;
 constexpr u32 kPartialChain = 0x00010000u;
+constexpr u32 kHasWeakSignature = 0x00100000u;
 constexpr u32 kOfflineRevocation = 0x01000000u;
 // dwInfoStatus
 constexpr u32 kExactMatchIssuer = 0x00000001u;
@@ -66,6 +71,7 @@ constexpr u32 kFromExclusiveTrustStore = 0x00002000u;
 constexpr u32 kRevocationEndCert = 0x10000000u;
 constexpr u32 kRevocationChain = 0x20000000u;
 constexpr u32 kRevocationChainExcludeRoot = 0x40000000u;
+constexpr u32 kRevocationCacheOnly = 0x80000000u;
 // Revocation results
 constexpr u32 kCryptENoRevocationCheck = 0x80092012u;
 constexpr u32 kCryptERevocationOffline = 0x80092013u;
@@ -85,10 +91,6 @@ constexpr u32 kUsageMatchOr = 1;
 constexpr u32 kHcceCurrentUser = 0;
 constexpr u32 kHcceLocalMachine = 1;
 constexpr u32 kHcceSerialLocalMachine = 2;
-
-u64 current_filetime() {
-    return (static_cast<u64>(std::time(nullptr)) + 11644473600ULL) * 10000000ULL;
-}
 
 struct Node {
     std::vector<u8> der;
@@ -268,8 +270,7 @@ u32 Crypt32Manager::cert_get_certificate_chain(Marshaler& m) {
             static_cast<GuestAddr>(m.read_ptr(para + usage_offset + 2 * ps).value_or(0));
         requested = read_oid_array(m, array, count);
     }
-    // The optional tail (RequestedIssuancePolicy, freshness, strong-sign
-    // parameters) is only honoured when unused.
+    // The optional issuance-policy matching tail is only supported unused.
     const u32 issuance_offset = usage_offset + usage_size;
     if (para_size >= issuance_offset + usage_size &&
         m.read_u32(para + issuance_offset + ps).value_or(0) != 0) {
@@ -277,18 +278,37 @@ u32 Crypt32Manager::cert_get_certificate_chain(Marshaler& m) {
         set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
         return 0;
     }
-    const u32 strong_offset = issuance_offset + usage_size + 4 * 4 + ps;
-    if (para_size >= strong_offset + ps &&
-        m.read_ptr(para + strong_offset).value_or(0) != 0) {
-        crypt32::report_unimplemented(kApi, "CERT_CHAIN_PARA.pStrongSignPara");
-        set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
-        return 0;
-    }
-
     ChainRequest request;
+    StrongSignPolicy strong_sign;
+    // wincrypt.h CERT_CHAIN_PARA, checked against both SDK layouts in
+    // crypt_chain_strong_probe. x86 does not have the pre-FILETIME pad.
+    const u32 strong_offset = is64 ? 80u : 44u;
+    if (para_size >= strong_offset + ps) {
+        const auto strong = m.read_ptr(para + strong_offset);
+        if (strong.is_err()) {
+            set_last_error(err::kEInvalidArg);
+            return 0;
+        }
+        if (strong.value() != 0) {
+            u32 strong_flags = 0;
+            if (para_size >= strong_offset + ps + sizeof(u32)) {
+                const auto value = m.read_u32(para + strong_offset + ps);
+                if (value.is_err()) {
+                    set_last_error(err::kEInvalidArg);
+                    return 0;
+                }
+                strong_flags = value.value();
+            }
+            if (const u32 error = read_strong_sign_policy(m, strong.value(), strong_flags, strong_sign)) {
+                set_last_error(error);
+                return 0;
+            }
+            request.strong_sign = &strong_sign;
+        }
+    }
     request.engine = engine_handle;
     request.additional_store = additional_store;
-    request.when = current_filetime();
+    request.when = filetime_now_system_clock();
     if (time_ptr != 0) {
         const u32 low = m.read_u32(time_ptr).value_or(0);
         const u32 high = m.read_u32(time_ptr + 4).value_or(0);
@@ -368,6 +388,369 @@ u32 Crypt32Manager::build_chain_locked(const ChainRequest& request,
     return build_chain_once_locked(request, leaf_der, leaf_eku, out);
 }
 
+namespace {
+
+struct ChainElement {
+    Node node;
+    u32 error{0};
+    u32 info{0};
+    bool issuer_verified{false};
+};
+
+struct ChainPath {
+    std::vector<const Node*> nodes;
+    std::vector<bool> verified;  // issuer signature of nodes[k] checked
+    bool complete{false};
+    bool top_trusted{false};
+    u32 signature_failures{0};
+    std::vector<bool> weak_signatures;
+    usize weak_count{0};
+    u32 key_matches{0};
+};
+
+struct ChainRevocation {
+    bool present{false};
+    u32 result{0};
+    bool has_freshness{false};
+    u32 freshness{0};
+};
+
+std::vector<Node> build_candidate_pool(std::vector<std::vector<u8>>& candidates) {
+    std::vector<Node> pool;
+    pool.reserve(candidates.size());
+    for (auto& der : candidates) {
+        if (std::any_of(pool.begin(), pool.end(),
+                        [&](const Node& n) { return n.der == der; })) {
+            continue;
+        }
+        auto parsed = x509::parse_certificate(der);
+        if (!parsed) continue;
+        Node node{std::move(der), std::move(*parsed), {}};
+        node.ski = x509::certificate_key_identifier(node.parsed);
+        pool.push_back(std::move(node));
+    }
+    return pool;
+}
+
+x509::AuthorityKeyId authority_key(const x509::ParsedCertificate& cert) {
+    x509::AuthorityKeyId aki;
+    for (const auto& extension : cert.extensions) {
+        if (extension.oid == "2.5.29.35") aki = x509::decode_authority_key_id(extension.value);
+    }
+    return aki;
+}
+
+std::vector<ChainPath> enumerate_chain_paths(const Node& leaf_node, const std::vector<Node>& pool,
+                                             const std::vector<std::vector<u8>>& trusted) {
+    auto is_trusted = [&](const std::vector<u8>& der) {
+        return std::find(trusted.begin(), trusted.end(), der) != trusted.end();
+    };
+    std::vector<ChainPath> paths;
+    constexpr usize kMaxPaths = 64;
+    std::function<void(ChainPath&)> extend = [&](ChainPath& path) {
+        if (paths.size() >= kMaxPaths) return;
+        const Node& current = *path.nodes.back();
+        const auto& cert = current.parsed;
+        if (is_trusted(current.der) && cert.issuer_der != cert.subject_der) {
+            // A trust anchor that is not self-issued still ends the chain.
+            path.complete = path.top_trusted = true;
+            paths.push_back(path);
+            return;
+        }
+        if (cert.issuer_der == cert.subject_der && certificate_signed_by(cert, cert)) {
+            path.complete = true;
+            path.top_trusted = is_trusted(current.der);
+            path.verified.back() = true;
+            paths.push_back(path);
+            return;
+        }
+        const auto aki = authority_key(cert);
+        bool extended = false;
+        if (path.nodes.size() < 20) {
+            for (const Node& node : pool) {
+                if (node.parsed.subject_der != cert.issuer_der) continue;
+                if (std::any_of(path.nodes.begin(), path.nodes.end(),
+                                [&](const Node* n) { return n->der == node.der; })) {
+                    continue;
+                }
+                const bool verifies = certificate_signed_by(cert, node.parsed);
+                const bool key_match = !aki.key_id.empty() && node.ski == aki.key_id;
+                ChainPath next = path;
+                next.verified.back() = verifies;
+                next.signature_failures += verifies ? 0u : 1u;
+                next.key_matches += key_match ? 1u : 0u;
+                next.nodes.push_back(&node);
+                next.verified.push_back(false);
+                extended = true;
+                extend(next);
+            }
+        }
+        if (!extended) paths.push_back(path);  // partial chain
+    };
+    {
+        ChainPath first;
+        first.nodes.push_back(&leaf_node);
+        first.verified.push_back(false);
+        extend(first);
+    }
+    return paths;
+}
+
+bool better_chain_path(const ChainPath& a, const ChainPath& b) {
+    const int qa = a.complete ? (a.top_trusted ? 2 : 1) : 0;
+    const int qb = b.complete ? (b.top_trusted ? 2 : 1) : 0;
+    if (qa != qb) return qa > qb;
+    if (a.signature_failures != b.signature_failures)
+        return a.signature_failures < b.signature_failures;
+    if (a.weak_count != b.weak_count) return a.weak_count < b.weak_count;
+    if (a.key_matches != b.key_matches) return a.key_matches > b.key_matches;
+    for (usize k = 1; k < std::min(a.nodes.size(), b.nodes.size()); ++k) {
+        const auto& x = a.nodes[k]->parsed;
+        const auto& y = b.nodes[k]->parsed;
+        if (x.not_before_filetime != y.not_before_filetime)
+            return x.not_before_filetime > y.not_before_filetime;
+        if (x.not_after_filetime != y.not_after_filetime)
+            return x.not_after_filetime > y.not_after_filetime;
+    }
+    return a.nodes.size() < b.nodes.size();
+}
+
+void evaluate_strong_signatures(ChainPath& path, const StrongSignPolicy& policy) {
+    path.weak_signatures.assign(path.nodes.size(), false);
+    for (usize k = 0; k + 1 < path.nodes.size(); ++k) {
+        const auto& certificate = path.nodes[k]->parsed;
+        const auto& issuer = path.nodes[k + 1]->parsed;
+        if (!policy.accepts_signature(strong_signature(certificate.signature_algorithm.oid,
+                                                       issuer.spki))) {
+            path.weak_signatures[k] = true;
+            ++path.weak_count;
+        }
+    }
+    // Trust anchors do not have an issuer signature to check. Their public
+    // keys must still satisfy the policy, independent of the leaf-key flag.
+    if (path.complete && !policy.accepts_key(path.nodes.back()->parsed.spki)) {
+        path.weak_signatures.back() = true;
+        ++path.weak_count;
+    }
+    if (path.weak_count == 0 && path.signature_failures == 0 &&
+        !policy.disable_end_check && !policy.accepts_key(path.nodes.front()->parsed.spki)) {
+        path.weak_signatures.front() = true;
+        ++path.weak_count;
+    }
+}
+
+std::vector<ChainElement> chain_elements_from_path(const ChainPath* best) {
+    std::vector<ChainElement> chain;
+    for (usize k = 0; k < best->nodes.size(); ++k) {
+        ChainElement element{*best->nodes[k]};
+        if (!best->weak_signatures.empty() && best->weak_signatures[k]) {
+            element.error |= kHasWeakSignature | kNotSignatureValid;
+        }
+        const auto aki = authority_key(element.node.parsed);
+        element.info |= !aki.key_id.empty() ? kKeyMatchIssuer
+                      : aki.has_issuer_serial ? kExactMatchIssuer
+                      : kNameMatchIssuer;
+        const bool top = k + 1 == best->nodes.size();
+        const auto& cert = element.node.parsed;
+        if (top && best->complete && cert.issuer_der == cert.subject_der) {
+            element.info |= kSelfSigned | kPreferredIssuer;
+            element.issuer_verified = true;
+        } else if (!top) {
+            if (best->verified[k]) {
+                element.info |= kPreferredIssuer;
+                element.issuer_verified = true;
+            } else {
+                element.error |= kNotSignatureValid;
+            }
+        }
+        chain.push_back(std::move(element));
+    }
+    return chain;
+}
+
+// Time validity, application / issuance usage (top down).
+void evaluate_chain_validity(
+    std::vector<ChainElement>& chain, u64 when, const std::vector<u8>* leaf_eku_property,
+    const std::optional<crypt32::AuthRootEntry>& root_entry,
+    const std::vector<std::string>& requested, u32 usage_type,
+    std::vector<std::optional<std::vector<std::string>>>& app,
+    std::vector<std::optional<std::vector<std::string>>>& issuance) {
+    std::optional<std::vector<std::string>> app_upper;
+    std::optional<std::vector<std::string>> iss_upper;
+    for (usize k = chain.size(); k-- > 0;) {
+        ChainElement& element = chain[k];
+        const auto& cert = element.node.parsed;
+        if (when < cert.not_before_filetime || when > cert.not_after_filetime) {
+            element.error |= kNotTimeValid;
+        }
+        const std::vector<u8>* property = k == 0 ? leaf_eku_property : nullptr;
+        if (k + 1 == chain.size() && root_entry && root_entry->eku) property = &*root_entry->eku;
+        app[k] = intersect(app_upper, certificate_usage(cert, property));
+        app_upper = app[k];
+        if (!usage_satisfies(app[k], requested, usage_type)) {
+            element.error |= kNotValidForUsage;
+        }
+        const bool self_signed_top = k + 1 == chain.size() && (element.info & kSelfSigned);
+        if (!self_signed_top) {
+            std::optional<std::vector<std::string>> own;
+            for (const auto& extension : cert.extensions) {
+                if (extension.oid == "2.5.29.32") {
+                    own = x509::decode_certificate_policies(extension.value);
+                }
+            }
+            std::vector<std::string> policies =
+                iss_upper && !iss_upper->empty() &&
+                        std::find(iss_upper->begin(), iss_upper->end(), "2.5.29.32.0") ==
+                            iss_upper->end()
+                    ? *intersect(iss_upper, own ? own : std::optional<std::vector<std::string>>(
+                                                          std::vector<std::string>{}))
+                    : own.value_or(std::vector<std::string>{});
+            issuance[k] = policies;
+            iss_upper = issuance[k];
+        }
+    }
+}
+
+// Revocation (revocation.cpp): each wanted element is asked about at the OCSP
+// responder and then the CRL addresses it names. Measured on Windows with a
+// live chain: an answer of "good" leaves the element's error status alone and
+// gives it a CERT_REVOCATION_INFO with result 0 and a freshness time; with
+// CERT_CHAIN_REVOCATION_CHECK_CACHE_ONLY and nothing cached, and whenever no
+// usable answer is obtained, the element is REVOCATION_STATUS_UNKNOWN |
+// IS_OFFLINE_REVOCATION with CRYPT_E_REVOCATION_OFFLINE. A self-signed top is
+// never asked about.
+// @p engine_flags is the engine's CERT_CHAIN_ENGINE_CONFIG.dwFlags, or null
+// for a predefined engine.
+std::vector<ChainRevocation> check_chain_revocation(std::vector<ChainElement>& chain, u32 flags,
+                                                    const u32* engine_flags, bool chain_trusted,
+                                                    const StrongSignPolicy* strong_sign,
+                                                    const char* api, u32& last_error_after) {
+    std::vector<ChainRevocation> revocation(chain.size());
+    const bool check_end = (flags & (kRevocationEndCert | kRevocationChain |
+                                     kRevocationChainExcludeRoot)) != 0;
+    if (check_end) {
+        constexpr u32 kEngineCacheOnlyUrlRetrieval = 0x00000004u;
+        const bool cache_only =
+            (flags & kRevocationCacheOnly) != 0 ||
+            (engine_flags != nullptr && (*engine_flags & kEngineCacheOnlyUrlRetrieval) != 0);
+        const u64 now = filetime_now_system_clock();
+        for (usize k = 0; k < chain.size(); ++k) {
+            const bool self_signed_top = k + 1 == chain.size() &&
+                                         (chain[k].info & kSelfSigned) != 0;
+            const bool wanted = k == 0 || (flags & (kRevocationChain |
+                                                    kRevocationChainExcludeRoot)) != 0;
+            if (!wanted) continue;
+            if (self_signed_top) {
+                if ((flags & kRevocationChain) != 0 &&
+                    (flags & kRevocationChainExcludeRoot) == 0) {
+                    revocation[k] = {true, 0};
+                }
+                continue;
+            }
+            const bool urls = x509::has_revocation_urls(chain[k].node.parsed);
+            if (chain_trusted && !urls) {
+                chain[k].error |= kRevocationUnknown;
+                revocation[k] = {true, kCryptENoRevocationCheck};
+                continue;
+            }
+            std::optional<crypt32::RevocationAnswer> answer;
+            bool weak_answer = false;
+            // The issuer is the next element; an untrusted or incomplete
+            // chain is not asked about (measured: offline).
+            if (chain_trusted && k + 1 < chain.size()) {
+                answer = crypt32::check_revocation(chain[k].node.parsed,
+                                                   chain[k + 1].node.parsed, now, cache_only,
+                                                   {}, strong_sign, &weak_answer);
+            }
+            if (!answer) {
+                chain[k].error |= kRevocationUnknown | kOfflineRevocation;
+                revocation[k] = {true, weak_answer ? err::kNteBadAlgid : kCryptERevocationOffline};
+            } else if (answer->status == crypt32::RevocationStatus::Revoked) {
+                chain[k].error |= kIsRevoked;
+                revocation[k] = {true, kCryptERevoked};
+            } else {
+                const u64 age = now > answer->this_update_filetime
+                                    ? (now - answer->this_update_filetime) / 10000000ULL : 0;
+                revocation[k] = {true, 0, true, static_cast<u32>(age)};
+                // Windows also hands out the CRL (for OCSP, one it
+                // synthesizes) through pCrlInfo.
+                crypt32::report_unimplemented(
+                    api, "CERT_REVOCATION_INFO.pCrlInfo (left NULL)");
+            }
+        }
+        if (chain_trusted) last_error_after = 0;
+    }
+    return revocation;
+}
+
+// The chain's freshness is the oldest answer's, and exists only when
+// every element that has a revocation record has one.
+void chain_revocation_freshness(const std::vector<ChainRevocation>& revocation,
+                                bool& chain_has_freshness, u32& chain_freshness) {
+    chain_has_freshness = false;
+    chain_freshness = 0;
+    for (const ChainRevocation& r : revocation) {
+        if (!r.present) continue;
+        if (!r.has_freshness) {
+            chain_has_freshness = false;
+            chain_freshness = 0;
+            break;
+        }
+        chain_has_freshness = true;
+        chain_freshness = std::max(chain_freshness, r.freshness);
+    }
+}
+
+void chain_trust_status(const std::vector<ChainElement>& chain, bool complete,
+                        u32& chain_error, u32& chain_info) {
+    chain_error = complete ? 0u : kPartialChain;
+    chain_info = kPreferredIssuer;
+    for (const auto& element : chain) {
+        chain_error |= element.error;
+        if ((element.info & kPreferredIssuer) == 0) chain_info = 0;
+    }
+    if (!complete) chain_info = 0;
+    chain_info |= chain.back().info & kFromExclusiveTrustStore;
+}
+
+} // namespace
+
+void Crypt32Manager::gather_chain_certificates_locked(
+    const ChainRequest& request, const ChainEngine* engine, bool machine,
+    std::vector<std::vector<u8>>& candidates, std::vector<std::vector<u8>>& trusted) {
+    auto append_store = [&](u32 store, std::vector<std::vector<u8>>& into) {
+        for (auto& der : store_certificates_locked(store)) into.push_back(std::move(der));
+    };
+    auto append_system = [&](const std::string& key, std::vector<std::vector<u8>>& into) {
+        if (!load_system_store_locked(key)) return;
+        for (const auto& record : m_system_store_certs[key]) into.push_back(record.der_data);
+    };
+    if (request.additional_store != 0) append_store(request.additional_store, candidates);
+    for (const auto& der : request.extra_certificates) candidates.push_back(der);
+    if (engine != nullptr) {
+        for (const u32 store : engine->additional_stores) append_store(store, candidates);
+    }
+    const std::string location = machine ? "LocalMachine" : "CurrentUser";
+    append_system(location + "\\CA", candidates);
+    if (!machine) append_system("LocalMachine\\CA", candidates);
+    const bool exclusive = engine != nullptr && engine->exclusive_root != 0;
+    if (exclusive) {
+        append_store(engine->exclusive_root, trusted);
+    } else {
+        append_system(location + "\\ROOT", trusted);
+        if (!machine) append_system("LocalMachine\\ROOT", trusted);
+        if (engine != nullptr && engine->restricted_root != 0) {
+            std::vector<std::vector<u8>> restricted;
+            append_store(engine->restricted_root, restricted);
+            std::erase_if(trusted, [&](const std::vector<u8>& der) {
+                return std::find(restricted.begin(), restricted.end(), der) ==
+                       restricted.end();
+            });
+        }
+    }
+    for (const auto& der : trusted) candidates.push_back(der);
+}
+
 u32 Crypt32Manager::build_chain_once_locked(const ChainRequest& request,
                                             const std::vector<u8>& leaf_der,
                                             const std::optional<std::vector<u8>>& leaf_eku,
@@ -396,179 +779,32 @@ u32 Crypt32Manager::build_chain_once_locked(const ChainRequest& request,
 
         std::vector<std::vector<u8>> candidates;  // intermediates and roots
         std::vector<std::vector<u8>> trusted;     // trust anchors
-        auto append_store = [&](u32 store, std::vector<std::vector<u8>>& into) {
-            for (auto& der : store_certificates_locked(store)) into.push_back(std::move(der));
-        };
-        auto append_system = [&](const std::string& key, std::vector<std::vector<u8>>& into) {
-            if (!load_system_store_locked(key)) return;
-            for (const auto& record : m_system_store_certs[key]) into.push_back(record.der_data);
-        };
-        if (request.additional_store != 0) append_store(request.additional_store, candidates);
-        for (const auto& der : request.extra_certificates) candidates.push_back(der);
-        if (engine != nullptr) {
-            for (const u32 store : engine->additional_stores) append_store(store, candidates);
-        }
-        const std::string location = machine ? "LocalMachine" : "CurrentUser";
-        append_system(location + "\\CA", candidates);
-        if (!machine) append_system("LocalMachine\\CA", candidates);
+        gather_chain_certificates_locked(request, engine, machine, candidates, trusted);
         const bool exclusive = engine != nullptr && engine->exclusive_root != 0;
-        if (exclusive) {
-            append_store(engine->exclusive_root, trusted);
-        } else {
-            append_system(location + "\\ROOT", trusted);
-            if (!machine) append_system("LocalMachine\\ROOT", trusted);
-            if (engine != nullptr && engine->restricted_root != 0) {
-                std::vector<std::vector<u8>> restricted;
-                append_store(engine->restricted_root, restricted);
-                std::erase_if(trusted, [&](const std::vector<u8>& der) {
-                    return std::find(restricted.begin(), restricted.end(), der) ==
-                           restricted.end();
-                });
-            }
-        }
-        for (const auto& der : trusted) candidates.push_back(der);
 
         // --- build ---------------------------------------------------------
-        std::vector<Node> pool;
-        pool.reserve(candidates.size());
-        for (auto& der : candidates) {
-            if (std::any_of(pool.begin(), pool.end(),
-                            [&](const Node& n) { return n.der == der; })) {
-                continue;
-            }
-            auto parsed = x509::parse_certificate(der);
-            if (!parsed) continue;
-            Node node{std::move(der), std::move(*parsed), {}};
-            node.ski = x509::certificate_key_identifier(node.parsed);
-            pool.push_back(std::move(node));
-        }
-        auto is_trusted = [&](const std::vector<u8>& der) {
-            return std::find(trusted.begin(), trusted.end(), der) != trusted.end();
-        };
+        std::vector<Node> pool = build_candidate_pool(candidates);
 
-        struct Element {
-            Node node;
-            u32 error{0};
-            u32 info{0};
-            bool issuer_verified{false};
-        };
         // Every candidate path from the leaf, then the one CAPI2 selects:
         // highest quality (complete and trusted, then complete; fewer
         // signature failures; more key-identifier matches), then the later
         // NotBefore of the issuers starting at the end entity's issuer, then
         // the later NotAfter, then the shorter chain (Microsoft, "Certificate
         // Path Validation in Bridge CA and Cross-Certification Environments";
-        // tools/oracle_probe/wintrust_signer_name_probe.expected: socialclub's
+        // tools/oracle_probe/wintrust_signer_name_probe.expected: the
         // signer chain takes the newer G4 cross-certificate to the Assured ID
         // root, not the 2013 self-signed G4 root).
         Node leaf_node{leaf_der, std::move(*leaf_parsed), {}};
         leaf_node.ski = x509::certificate_key_identifier(leaf_node.parsed);
-        struct Path {
-            std::vector<const Node*> nodes;
-            std::vector<bool> verified;  // issuer signature of nodes[k] checked
-            bool complete{false};
-            bool top_trusted{false};
-            u32 signature_failures{0};
-            u32 key_matches{0};
-        };
-        auto authority_key = [](const x509::ParsedCertificate& cert) {
-            x509::AuthorityKeyId aki;
-            for (const auto& extension : cert.extensions) {
-                if (extension.oid == "2.5.29.35") aki = x509::decode_authority_key_id(extension.value);
-            }
-            return aki;
-        };
-        std::vector<Path> paths;
-        constexpr usize kMaxPaths = 64;
-        std::function<void(Path&)> extend = [&](Path& path) {
-            if (paths.size() >= kMaxPaths) return;
-            const Node& current = *path.nodes.back();
-            const auto& cert = current.parsed;
-            if (is_trusted(current.der) && cert.issuer_der != cert.subject_der) {
-                // A trust anchor that is not self-issued still ends the chain.
-                path.complete = path.top_trusted = true;
-                paths.push_back(path);
-                return;
-            }
-            if (cert.issuer_der == cert.subject_der && certificate_signed_by(cert, cert)) {
-                path.complete = true;
-                path.top_trusted = is_trusted(current.der);
-                path.verified.back() = true;
-                paths.push_back(path);
-                return;
-            }
-            const auto aki = authority_key(cert);
-            bool extended = false;
-            if (path.nodes.size() < 20) {
-                for (const Node& node : pool) {
-                    if (node.parsed.subject_der != cert.issuer_der) continue;
-                    if (std::any_of(path.nodes.begin(), path.nodes.end(),
-                                    [&](const Node* n) { return n->der == node.der; })) {
-                        continue;
-                    }
-                    const bool verifies = certificate_signed_by(cert, node.parsed);
-                    const bool key_match = !aki.key_id.empty() && node.ski == aki.key_id;
-                    Path next = path;
-                    next.verified.back() = verifies;
-                    next.signature_failures += verifies ? 0u : 1u;
-                    next.key_matches += key_match ? 1u : 0u;
-                    next.nodes.push_back(&node);
-                    next.verified.push_back(false);
-                    extended = true;
-                    extend(next);
-                }
-            }
-            if (!extended) paths.push_back(path);  // partial chain
-        };
-        {
-            Path first;
-            first.nodes.push_back(&leaf_node);
-            first.verified.push_back(false);
-            extend(first);
+        std::vector<ChainPath> paths = enumerate_chain_paths(leaf_node, pool, trusted);
+        if (request.strong_sign != nullptr) {
+            for (ChainPath& path : paths) evaluate_strong_signatures(path, *request.strong_sign);
         }
-        const auto better = [](const Path& a, const Path& b) {
-            const int qa = a.complete ? (a.top_trusted ? 2 : 1) : 0;
-            const int qb = b.complete ? (b.top_trusted ? 2 : 1) : 0;
-            if (qa != qb) return qa > qb;
-            if (a.signature_failures != b.signature_failures)
-                return a.signature_failures < b.signature_failures;
-            if (a.key_matches != b.key_matches) return a.key_matches > b.key_matches;
-            for (usize k = 1; k < std::min(a.nodes.size(), b.nodes.size()); ++k) {
-                const auto& x = a.nodes[k]->parsed;
-                const auto& y = b.nodes[k]->parsed;
-                if (x.not_before_filetime != y.not_before_filetime)
-                    return x.not_before_filetime > y.not_before_filetime;
-                if (x.not_after_filetime != y.not_after_filetime)
-                    return x.not_after_filetime > y.not_after_filetime;
-            }
-            return a.nodes.size() < b.nodes.size();
-        };
-        const Path* best = &paths.front();
-        for (const Path& path : paths)
-            if (better(path, *best)) best = &path;
+        const ChainPath* best = &paths.front();
+        for (const ChainPath& path : paths)
+            if (better_chain_path(path, *best)) best = &path;
 
-        std::vector<Element> chain;
-        for (usize k = 0; k < best->nodes.size(); ++k) {
-            Element element{*best->nodes[k]};
-            const auto aki = authority_key(element.node.parsed);
-            element.info |= !aki.key_id.empty() ? kKeyMatchIssuer
-                          : aki.has_issuer_serial ? kExactMatchIssuer
-                          : kNameMatchIssuer;
-            const bool top = k + 1 == best->nodes.size();
-            const auto& cert = element.node.parsed;
-            if (top && best->complete && cert.issuer_der == cert.subject_der) {
-                element.info |= kSelfSigned | kPreferredIssuer;
-                element.issuer_verified = true;
-            } else if (!top) {
-                if (best->verified[k]) {
-                    element.info |= kPreferredIssuer;
-                    element.issuer_verified = true;
-                } else {
-                    element.error |= kNotSignatureValid;
-                }
-            }
-            chain.push_back(std::move(element));
-        }
+        std::vector<ChainElement> chain = chain_elements_from_path(best);
         const bool complete = best->complete;
         bool top_trusted = best->top_trusted;
         // A root the automatic update installed carries the restrictions of
@@ -594,88 +830,21 @@ u32 Crypt32Manager::build_chain_once_locked(const ChainRequest& request,
         if (complete && top_trusted && exclusive) chain.back().info |= kFromExclusiveTrustStore;
         const bool chain_trusted = complete && top_trusted;
 
-        // Time validity, application / issuance usage (top down).
         std::vector<std::optional<std::vector<std::string>>> app(chain.size());
         std::vector<std::optional<std::vector<std::string>>> issuance(chain.size());
-        std::optional<std::vector<std::string>> app_upper;
-        std::optional<std::vector<std::string>> iss_upper;
-        for (usize k = chain.size(); k-- > 0;) {
-            Element& element = chain[k];
-            const auto& cert = element.node.parsed;
-            if (when < cert.not_before_filetime || when > cert.not_after_filetime) {
-                element.error |= kNotTimeValid;
-            }
-            const std::vector<u8>* property = k == 0 ? leaf_eku_property : nullptr;
-            if (k + 1 == chain.size() && root_entry && root_entry->eku) property = &*root_entry->eku;
-            app[k] = intersect(app_upper, certificate_usage(cert, property));
-            app_upper = app[k];
-            if (!usage_satisfies(app[k], requested, usage_type)) {
-                element.error |= kNotValidForUsage;
-            }
-            const bool self_signed_top = k + 1 == chain.size() && (element.info & kSelfSigned);
-            if (!self_signed_top) {
-                std::optional<std::vector<std::string>> own;
-                for (const auto& extension : cert.extensions) {
-                    if (extension.oid == "2.5.29.32") {
-                        own = x509::decode_certificate_policies(extension.value);
-                    }
-                }
-                std::vector<std::string> policies =
-                    iss_upper && !iss_upper->empty() &&
-                            std::find(iss_upper->begin(), iss_upper->end(), "2.5.29.32.0") ==
-                                iss_upper->end()
-                        ? *intersect(iss_upper, own ? own : std::optional<std::vector<std::string>>(
-                                                              std::vector<std::string>{}))
-                        : own.value_or(std::vector<std::string>{});
-                issuance[k] = policies;
-                iss_upper = issuance[k];
-            }
-        }
+        evaluate_chain_validity(chain, when, leaf_eku_property, root_entry, requested, usage_type,
+                                app, issuance);
 
-        // Revocation: reported as Windows reports it when no status can be
-        // retrieved, since Vitreo fetches neither CRLs nor OCSP responses.
-        struct Revocation { bool present{false}; u32 result{0}; };
-        std::vector<Revocation> revocation(chain.size());
-        const bool check_end = (flags & (kRevocationEndCert | kRevocationChain |
-                                         kRevocationChainExcludeRoot)) != 0;
-        if (check_end) {
-            for (usize k = 0; k < chain.size(); ++k) {
-                const bool self_signed_top = k + 1 == chain.size() &&
-                                             (chain[k].info & kSelfSigned) != 0;
-                const bool wanted = k == 0 || (flags & (kRevocationChain |
-                                                        kRevocationChainExcludeRoot)) != 0;
-                if (!wanted) continue;
-                if (self_signed_top) {
-                    if ((flags & kRevocationChain) != 0 &&
-                        (flags & kRevocationChainExcludeRoot) == 0) {
-                        revocation[k] = {true, 0};
-                    }
-                    continue;
-                }
-                const bool urls = x509::has_revocation_urls(chain[k].node.parsed);
-                if (chain_trusted && !urls) {
-                    chain[k].error |= kRevocationUnknown;
-                    revocation[k] = {true, kCryptENoRevocationCheck};
-                } else {
-                    if (chain_trusted) {
-                        crypt32::report_unimplemented(
-                            kApi, "CRL/OCSP retrieval (revocation reported offline)");
-                    }
-                    chain[k].error |= kRevocationUnknown | kOfflineRevocation;
-                    revocation[k] = {true, kCryptERevocationOffline};
-                }
-            }
-            if (chain_trusted) out.last_error_after = 0;
-        }
+        std::vector<ChainRevocation> revocation =
+            check_chain_revocation(chain, flags, engine != nullptr ? &engine->flags : nullptr,
+                                   chain_trusted, request.strong_sign, kApi, out.last_error_after);
+        bool chain_has_freshness = false;
+        u32 chain_freshness = 0;
+        chain_revocation_freshness(revocation, chain_has_freshness, chain_freshness);
 
-        u32 chain_error = complete ? 0u : kPartialChain;
-        u32 chain_info = kPreferredIssuer;
-        for (const auto& element : chain) {
-            chain_error |= element.error;
-            if ((element.info & kPreferredIssuer) == 0) chain_info = 0;
-        }
-        if (!complete) chain_info = 0;
-        chain_info |= chain.back().info & kFromExclusiveTrustStore;
+        u32 chain_error = 0;
+        u32 chain_info = 0;
+        chain_trust_status(chain, complete, chain_error, chain_info);
 
 
         out.elements.clear();
@@ -688,12 +857,16 @@ u32 Crypt32Manager::build_chain_once_locked(const ChainRequest& request,
             element.issuance = std::move(issuance[k]);
             element.revocation_present = revocation[k].present;
             element.revocation_result = revocation[k].result;
+            element.revocation_has_freshness = revocation[k].has_freshness;
+            element.revocation_freshness = revocation[k].freshness;
             out.elements.push_back(std::move(element));
         }
         out.error = chain_error;
         out.info = chain_info;
         out.complete = complete;
         out.trusted = chain_trusted;
+        out.has_revocation_freshness = chain_has_freshness;
+        out.revocation_freshness = chain_freshness;
         out.flags = flags;
     }
     }
@@ -747,6 +920,15 @@ Crypt32Manager::MaterializedChain Crypt32Manager::materialize_chain(
     block.put_u32(simple + 12, static_cast<u32>(result.elements.size()));
     const u32 element_array = block.reserve(static_cast<u32>(result.elements.size()) * ps);
     block.put_ptr(simple + 16, element_array);
+    // CERT_SIMPLE_CHAIN { cbSize; TrustStatus; cElement; rgpElement;
+    // pTrustListInfo; fHasRevocationFreshnessTime; dwRevocationFreshnessTime }.
+    block.put_u32(simple + 16 + 2 * ps, result.has_revocation_freshness ? 1u : 0u);
+    block.put_u32(simple + 20 + 2 * ps, result.revocation_freshness);
+    // CERT_CHAIN_CONTEXT { cbSize; TrustStatus; cChain; rgpChain;
+    // cLowerQualityChainContext; rgpLowerQualityChainContext;
+    // fHasRevocationFreshnessTime; dwRevocationFreshnessTime; ... }.
+    block.put_u32(c + (is64 ? 40u : 28u), result.has_revocation_freshness ? 1u : 0u);
+    block.put_u32(c + (is64 ? 44u : 32u), result.revocation_freshness);
     auto put_usage = [&](u32 at, const std::optional<std::vector<std::string>>& usage) {
         if (!usage) return;
         const u32 header = block.reserve(2 * ps);
@@ -777,6 +959,11 @@ Crypt32Manager::MaterializedChain Crypt32Manager::materialize_chain(
             const u32 r = block.reserve(revocation_size);
             block.put_u32(r + 0, revocation_size);
             block.put_u32(r + 4, element.revocation_result);
+            // CERT_REVOCATION_INFO { cbSize; dwRevocationResult;
+            // pszRevocationOid; pvOidSpecificInfo; fHasFreshnessTime;
+            // dwFreshnessTime; pCrlInfo }.
+            block.put_u32(r + 8 + 2 * ps, element.revocation_has_freshness ? 1u : 0u);
+            block.put_u32(r + 12 + 2 * ps, element.revocation_freshness);
             block.put_ptr(e + revocation_field, r);
         }
         put_usage(e + revocation_field + ps, element.issuance);
@@ -945,14 +1132,10 @@ u32 Crypt32Manager::cert_verify_certificate_chain_policy(Marshaler& m) {
                         }
                     }
                 }
-                auto lower = [](std::string text) {
-                    for (char& ch : text) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-                    return text;
-                };
-                const std::string host = wanted.is_ok() ? lower(wanted.value()) : std::string{};
+                const std::string host = wanted.is_ok() ? ascii_to_lower(wanted.value()) : std::string{};
                 bool matched = false;
                 for (const auto& raw : names) {
-                    const std::string pattern = lower(raw);
+                    const std::string pattern = ascii_to_lower(raw);
                     if (!host.empty() && pattern == host) matched = true;
                     if (!host.empty() && pattern.size() > 2 && pattern[0] == '*' &&
                         pattern[1] == '.') {
@@ -973,11 +1156,11 @@ u32 Crypt32Manager::cert_verify_certificate_chain_policy(Marshaler& m) {
     }
 
     // CERT_CHAIN_POLICY_STATUS { cbSize; dwError; lChainIndex; lElementIndex;
-    // pvExtraPolicyStatus } — pvExtraPolicyStatus is not written.
+    // pvExtraPolicyStatus } -- pvExtraPolicyStatus is not written.
     (void)m.write_u32(status + 4, error);
     (void)m.write_u32(status + 8, static_cast<u32>(chain_index));
     (void)m.write_u32(status + 12, static_cast<u32>(element_index));
     return 1;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::crypt32

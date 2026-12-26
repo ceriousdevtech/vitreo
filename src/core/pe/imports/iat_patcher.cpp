@@ -64,7 +64,7 @@ Result<PatchResult, ImportError> IatPatcher::patch(
             }
             
             if (thunk_address == 0) {
-                // Unresolved import — zero out the IAT slot so that stale
+                // Unresolved import -- zero out the IAT slot so that stale
                 // "bound import" addresses from the original PE don't cause
                 // the guest to jump into unmapped memory.
                 (void)patch_slot(entry.iat_address, 0, imports.is_64bit);

@@ -1,0 +1,490 @@
+b	4
+p	DelayLoadFailureHook	1
+p	GetSystemTimeAdjustment	1
+p	SetSystemTimeAdjustment	1
+p	WerSetFlags	1
+p	WerGetFlags	1
+p	WerRegisterFile	1
+p	WerUnregisterFile	1
+p	WerRegisterMemoryBlock	1
+p	WerUnregisterMemoryBlock	1
+p	WerRegisterExcludedMemoryBlock	1
+p	WerUnregisterExcludedMemoryBlock	1
+p	WerRegisterAppLocalDump	1
+p	WerUnregisterAppLocalDump	1
+p	CreateConsoleScreenBuffer	1
+p	SetConsoleActiveScreenBuffer	1
+p	WriteConsoleOutputW	1
+p	WriteConsoleOutputA	1
+p	ReadConsoleOutputW	1
+p	ReadConsoleOutputA	1
+p	DnsHostnameToComputerNameW	1
+p	DnsHostnameToComputerNameA	1
+p	EnumSystemLanguageGroupsW	1
+p	EnumSystemLanguageGroupsA	1
+p	GetApplicationRestartSettings	1
+p	UnregisterApplicationRestart	1
+p	GetProcessIoCounters	1
+p	GetUserDefaultGeoName	1
+p	K32EnumPageFilesW	1
+p	K32EnumPageFilesA	1
+p	K32QueryWorkingSet	1
+p	QueryIdleProcessorCycleTime	1
+p	QueryIdleProcessorCycleTimeEx	1
+p	_lwrite	1
+p	_lcreat	1
+p	_hwrite	1
+dlhook_exc	0	505	1	2	arg	arg
+dlhook_child	0	0
+dlhook_exc	1	505	1	2	arg	arg
+dlhook_child	1	0
+dlhook	2	1	5a5a	kernelbase.dll	0	7f
+dlhook_child	2	0
+dlhook	3	1	5a5a	kernelbase.dll	0	5a5a
+dlhook_child	3	0
+dlhook_exc	4	505	1	2	arg	arg
+dlhook_child	4	0
+dlhook_exc	5	505	1	2	arg	arg
+dlhook_child	5	0
+~sta	1	5a5a	2625a	2625a	1
+~sta_vs_timer	1	0
+wergetflags	initial	80070490	deadbeef	5a5a
+wersetflags	1	0	0	0	1
+wersetflags	2	0	5a5a	0	2
+wersetflags	4	0	5a5a	0	4
+wersetflags	8	0	5a5a	0	8
+wersetflags	f	0	5a5a	0	f
+wersetflags	10	0	5a5a	0	10
+wersetflags	20	0	5a5a	0	20
+wersetflags	80000000	0	5a5a	0	80000000
+wersetflags	ffffffff	0	5a5a	0	ffffffff
+wersetflags	0	0	5a5a	0	0
+wergetflags	nullproc	80070057	deadbeef	5a5a
+wergetflags	badhandle	d0000008	deadbeef	6
+wergetflags	nullout	80070057	-	5a5a
+wergetflags	limitedhandle	80070005	deadbeef	5
+wergetflags	vmreadhandle	0	4	5a5a
+werregfile	0	0	5a5a
+werregfile	1	0	5a5a
+werregfile	2	0	5a5a
+werregfile	3	0	5a5a
+werregfile	4	80070057	5a5a
+werregfile	5	80070057	5a5a
+werregfile	6	80070057	5a5a
+werregfile	7	0	5a5a
+werregfile	8	0	5a5a
+werregfile	9	0	5a5a
+werregfile	10	80070057	5a5a
+werregfile	11	80070057	5a5a
+werregfile	12	0	5a5a
+werregfile	13	0	5a5a
+werregfile	14	80070057	5a5a
+werregfile	long300	800700ce	5a5a
+werregfile	long259	0	5a5a
+werregfile	long260	800700ce	5a5a
+werunregfile	0	0	5a5a
+werunregfile	1	80070490	5a5a
+werunregfile	2	80070490	5a5a
+werunregfile	3	80070490	5a5a
+werunregfile	4	0	5a5a
+werunregfile	5	80070057	5a5a
+werregfile	capacity	200	8007007a
+werregmem	0	0	5a5a
+werregmem	1	0	5a5a
+werregmem	2	0	5a5a
+werregmem	3	0	5a5a
+werregmem	4	80070057	5a5a
+werregmem	5	0	5a5a
+werregmem	6	0	5a5a
+werregmem	7	80070057	5a5a
+werregmem	8	80070057	5a5a
+werunregmem	0	0	5a5a
+werunregmem	1	80070490	5a5a
+werunregmem	2	0	5a5a
+werunregmem	3	80070490	5a5a
+werunregmem	4	0	5a5a
+werunregmem	5	0	5a5a
+werunregmem	6	80070490	5a5a
+werunregmem	7	80070490	5a5a
+werunregmem	8	80070057	5a5a
+werregmem	capacity	200	8007007a
+werregexcl	0	0	5a5a
+werregexcl	1	0	5a5a
+werregexcl	2	0	5a5a
+werregexcl	3	0	5a5a
+werregexcl	4	80070057	5a5a
+werregexcl	5	0	5a5a
+werregexcl	6	0	5a5a
+werregexcl	7	0	5a5a
+werregexcl	8	80070057	5a5a
+werunregexcl	0	0	5a5a
+werunregexcl	1	80070490	5a5a
+werunregexcl	2	0	5a5a
+werunregexcl	3	80070490	5a5a
+werunregexcl	4	0	5a5a
+werunregexcl	5	0	5a5a
+werunregexcl	6	0	5a5a
+werunregexcl	7	80070490	5a5a
+werunregexcl	8	80070057	5a5a
+werregexcl	capacity	200	8007007a
+wermemcross	0	0	0	80070490	0
+werunreglocal	none	0	5a5a
+werreglocal	0	0	5a5a	0
+werreglocal	1	0	5a5a	0
+werreglocal	2	0	5a5a	0
+werreglocal	3	0	5a5a	0
+werreglocal	4	0	5a5a	0
+werreglocal	5	80070057	5a5a	5a5a
+werreglocal	long300	80070057	5a5a
+werreglocal	len	1	0	5a5a
+werreglocal	len	3f	0	5a5a
+werreglocal	len	40	80070057	5a5a
+werreglocal	len	c8	80070057	5a5a
+werreglocal	len	103	80070057	5a5a
+werreglocal	len	104	80070057	5a5a
+werreglocal	path	0	80070057	5a5a
+werreglocal	path	1	80070057	5a5a
+werreglocal	path	2	80070057	5a5a
+werreglocal	path	3	80070057	5a5a
+werreglocal	path	4	0	5a5a
+werreglocal	path	5	0	5a5a
+werreglocal	path	6	0	5a5a
+werreglocal	path	7	0	5a5a
+werreglocal	path	8	80070057	5a5a
+werreglocal	second	0	5a5a	0
+werunreglocal	after	0	5a5a
+dnsw	0	20	1	5a5a	7	MY-HOST
+dnsw	0	10	1	5a5a	7	MY-HOST
+dnsw	0	0	0	ea	7	0023
+dnsw	1	20	1	5a5a	f	AVERYVERYVERYLO
+dnsw	1	10	1	5a5a	f	AVERYVERYVERYLO
+dnsw	1	0	0	ea	f	0023
+dnsw	2	20	1	5a5a	5	SHORT
+dnsw	2	10	1	5a5a	5	SHORT
+dnsw	2	0	0	ea	5	0023
+dnsw	3	20	1	5a5a	5	MIXED
+dnsw	3	10	1	5a5a	5	MIXED
+dnsw	3	0	0	ea	5	0023
+dnsw	4	20	1	5a5a	3	A_B
+dnsw	4	10	1	5a5a	3	A_B
+dnsw	4	0	0	ea	3	0023
+dnsw	5	20	1	5a5a	3	A\u0020B
+dnsw	5	10	1	5a5a	3	A\u0020B
+dnsw	5	0	0	ea	3	0023
+dnsw	6	20	1	5a5a	1	X
+dnsw	6	10	1	5a5a	1	X
+dnsw	6	0	0	ea	1	0023
+dnsw	7	20	0	4ba	20	0023
+dnsw	7	10	0	4ba	10	0023
+dnsw	7	0	0	4ba	0	0023
+dnsw	8	20	0	4ba	20	0023
+dnsw	8	10	0	4ba	10	0023
+dnsw	8	0	0	4ba	0	0023
+dnsw	9	20	1	5a5a	f	EXACTLY15CHARS1
+dnsw	9	10	1	5a5a	f	EXACTLY15CHARS1
+dnsw	9	0	0	ea	f	0023
+dnsw	10	20	1	5a5a	f	SIXTEEN16CHARS1
+dnsw	10	10	1	5a5a	f	SIXTEEN16CHARS1
+dnsw	10	0	0	ea	f	0023
+dnsw	11	20	1	5a5a	4	\u00dcBER
+dnsw	11	10	1	5a5a	4	\u00dcBER
+dnsw	11	0	0	ea	4	0023
+dnsw	12	20	1	5a5a	3	123
+dnsw	12	10	1	5a5a	3	123
+dnsw	12	0	0	ea	3	0023
+dnsw	13	20	1	5a5a	5	A*B?C
+dnsw	13	10	1	5a5a	5	A*B?C
+dnsw	13	0	0	ea	5	0023
+dnsw	14	20	1	5a5a	4	DOTS
+dnsw	14	10	1	5a5a	4	DOTS
+dnsw	14	0	0	ea	4	0023
+dnsw	tight	5	0	ea	7	0023	0023
+dnsw	tight	6	0	ea	7	0023	0023
+dnsw	tight	7	0	ea	7	0023	0023
+dnsw	tight	8	1	5a5a	7	004d	0000
+dnsw	tight	9	1	5a5a	7	004d	0023
+dnsw	nullname	0	4ba	20
+dnsw	nullbuf0	0	ea	3
+dnsa	0	20	1	5a5a	7	MY-HOST
+dnsa	0	4	0	ea	4	4d592d0023
+dnsa	0	0	0	ea	0	2323232323
+dnsa	1	20	1	5a5a	f	AVERYVERYVERYLO
+dnsa	1	4	0	ea	4	4156450023
+dnsa	1	0	0	ea	0	2323232323
+dnsa	2	20	1	5a5a	5	MIXED
+dnsa	2	4	0	ea	4	4d49580023
+dnsa	2	0	0	ea	0	2323232323
+dnsa	3	20	1	5a5a	4	\xdcBER
+dnsa	3	4	0	ea	4	dc42450023
+dnsa	3	0	0	ea	0	2323232323
+dnsa	4	20	0	4ba	20	2323232323
+dnsa	4	4	0	4ba	4	2323232323
+dnsa	4	0	0	4ba	0	2323232323
+dnsa	nullname	0	4ba	20
+lgrpw	100	1	1	Western\u0020Europe\u0020and\u0020United\u0020States	1
+lgrpw	100	2	2	Central\u0020Europe	1
+lgrpw	100	3	3	Baltic	1
+lgrpw	100	4	4	Greek	1
+lgrpw	100	5	5	Cyrillic	1
+lgrpw	100	6	6	Turkic	1
+lgrpw	100	7	7	Japanese	1
+lgrpw	100	8	8	Korean	1
+lgrpw	100	9	9	Traditional\u0020Chinese	1
+lgrpw	100	a	a	Simplified\u0020Chinese	1
+lgrpw	100	b	b	Thai	1
+lgrpw	100	c	c	Hebrew	1
+lgrpw	100	d	d	Arabic	1
+lgrpw	100	e	e	Vietnamese	1
+lgrpw	100	f	f	Indic	1
+lgrpw	100	10	10	Georgian	1
+lgrpw	100	11	11	Armenian	1
+lgrpw_ret	1	1	0	11
+lgrpw	101	1	1	Western\u0020Europe\u0020and\u0020United\u0020States	1
+lgrpw	101	2	2	Central\u0020Europe	1
+lgrpw	101	3	3	Baltic	1
+lgrpw	101	4	4	Greek	1
+lgrpw	101	5	5	Cyrillic	1
+lgrpw	101	6	6	Turkic	1
+lgrpw	101	7	7	Japanese	1
+lgrpw	101	8	8	Korean	1
+lgrpw	101	9	9	Traditional\u0020Chinese	1
+lgrpw	101	a	a	Simplified\u0020Chinese	1
+lgrpw	101	b	b	Thai	1
+lgrpw	101	c	c	Hebrew	1
+lgrpw	101	d	d	Arabic	1
+lgrpw	101	e	e	Vietnamese	1
+lgrpw	101	f	f	Indic	1
+lgrpw	101	10	10	Georgian	1
+lgrpw	101	11	11	Armenian	1
+lgrpw_ret	2	1	5a5a	11
+lgrpw	102	1	1	Western\u0020Europe\u0020and\u0020United\u0020States	1
+lgrpw	102	2	2	Central\u0020Europe	1
+lgrpw	102	3	3	Baltic	1
+lgrpw	102	4	4	Greek	1
+lgrpw	102	5	5	Cyrillic	1
+lgrpw	102	6	6	Turkic	1
+lgrpw	102	7	7	Japanese	1
+lgrpw	102	8	8	Korean	1
+lgrpw	102	9	9	Traditional\u0020Chinese	1
+lgrpw	102	a	a	Simplified\u0020Chinese	1
+lgrpw	102	b	b	Thai	1
+lgrpw	102	c	c	Hebrew	1
+lgrpw	102	d	d	Arabic	1
+lgrpw	102	e	e	Vietnamese	1
+lgrpw	102	f	f	Indic	1
+lgrpw	102	10	10	Georgian	1
+lgrpw	102	11	11	Armenian	1
+lgrpw_ret	0	1	5a5a	11
+lgrpw_ret	3	0	3ec	0
+lgrpw_ret	4	0	3ec	0
+lgrpw_ret	80000000	0	3ec	0
+lgrpw	200	1	1	Western\u0020Europe\u0020and\u0020United\u0020States	1
+lgrpw	200	2	2	Central\u0020Europe	1
+lgrpw	200	3	3	Baltic	1
+lgrpw_ret	stop3	1	5a5a	3
+lgrpw_ret	nullproc	0	57
+lgrpa	300	1	1	Western\x20Europe\x20and\x20United\x20States	1
+lgrpa	300	2	2	Central\x20Europe	1
+lgrpa	300	3	3	Baltic	1
+lgrpa	300	4	4	Greek	1
+lgrpa	300	5	5	Cyrillic	1
+lgrpa	300	6	6	Turkic	1
+lgrpa	300	7	7	Japanese	1
+lgrpa	300	8	8	Korean	1
+lgrpa	300	9	9	Traditional\x20Chinese	1
+lgrpa	300	a	a	Simplified\x20Chinese	1
+lgrpa	300	b	b	Thai	1
+lgrpa	300	c	c	Hebrew	1
+lgrpa	300	d	d	Arabic	1
+lgrpa	300	e	e	Vietnamese	1
+lgrpa	300	f	f	Indic	1
+lgrpa	300	10	10	Georgian	1
+lgrpa	300	11	11	Armenian	1
+lgrpa_ret	2	1	5a5a	11
+lgrpa_ret	nullproc	0	57
+lgrpa	301	1	1	Western\x20Europe\x20and\x20United\x20States	1
+lgrpa	301	2	2	Central\x20Europe	1
+lgrpa	301	3	3	Baltic	1
+lgrpa	301	4	4	Greek	1
+lgrpa	301	5	5	Cyrillic	1
+lgrpa	301	6	6	Turkic	1
+lgrpa	301	7	7	Japanese	1
+lgrpa	301	8	8	Korean	1
+lgrpa	301	9	9	Traditional\x20Chinese	1
+lgrpa	301	a	a	Simplified\x20Chinese	1
+lgrpa	301	b	b	Thai	1
+lgrpa	301	c	c	Hebrew	1
+lgrpa	301	d	d	Arabic	1
+lgrpa	301	e	e	Vietnamese	1
+lgrpa	301	f	f	Indic	1
+lgrpa	301	10	10	Georgian	1
+lgrpa	301	11	11	Armenian	1
+lgrpa_ret	0	1	5a5a	11
+getrestart	none	80070490	5a5a	0	77
+getrestart	none_null	80070490	5a5a	0	77
+unregrestart	none	0	5a5a
+getrestart	nullsize	80070057	5a5a
+getrestart	nullproc	80070057	5a5a	40
+getrestart	nullflags	80070490	5a5a	0
+regrestart	basic	0	5a5a
+getrestart	registered	0	5a5a	b	0	/restarted
+getrestart	registered_null	0	5a5a	b
+getrestart	registered_small	8007007a	5a5a	b
+unregrestart	registered	0	5a5a
+getrestart	after_unreg	80070490	5a5a	0
+~geoname	full	3	5a5a	US
+geoname	query	1	5a5a
+geoname	small	1	0	7a	0023
+geoname	small	2	0	7a	0023
+geoname	nullbuf	0	57
+geoname	negative	0	57
+geoname	exact	1	5a5a
+geoname	matches_iso2	1
+~pagefilew	1234	14	0	1	1	C:\u005cpagefile.sys
+~pagefilew_ret	1	5a5a	1
+~pagefilea	4321	14	0	C:\x5cpagefile.sys
+~pagefilea_ret	1	5a5a	1
+~qws	small	0	18	1	2222
+~qws	countonly	0	18	1
+qws	toosmall	0	18	010203
+qws	null0	0	18
+qws	nullproc	0	6
+qws	limited	0	18
+qws	query_no_vmread	0	18
+~qws	full	1	5a5a	1	0
+qws	page	0	1	3	1	0
+qws	page	1	1	4	0	0
+qws	page	2	1	4	0	0
+qws	page	3	0	0	0	0
+qws	page	4	1	3	1	0
+idle	full	1	5a5a	1	1
+idle	query	1	5a5a	1
+idle	one	0	18	1	1	88
+idle	zero_withbuf	0	7a	1
+idle	oversize	1	5a5a	1
+idle	unaligned12	0	18	1
+idle	monotonic	1	1
+idleex	group0	1	5a5a	1
+idleex	group1	0	57	800
+idleex	groupffff	0	57	800
+idleex	query	1	5a5a	1
+lcreat	new	1	0	20
+lwrite	11	b	5a5a
+hwrite	6	6	5a5a
+lwrite	truncate0	0	5a5a	4
+hwrite	truncate0	0	5a5a	2
+lwrite	nullbuf	ffffffff	6f8
+lcreat	is_win32_handle	1	2	4
+lfile	content	4	hezz
+lwrite	createfile_handle	1	5a5a
+lcreat	attr	0	1	0	20	1
+lcreat	attr	1	1	0	21	1
+lcreat	attr	2	1	0	22	1
+lcreat	attr	4	1	0	24	1
+lcreat	attr	6	1	0	26	1
+lcreat	attr	20	1	0	20	1
+lcreat	attr	80	1	0	20	1
+lcreat	attr	100	1	0	120	1
+lcreat	existing	1	b7	0
+lcreat	share_read	1	0
+lcreat	nodir	ffffffff	3
+lcreat	null	ffffffff	3
+lwrite	badhandle	ffffffff	6
+lwrite	nullhandle	ffffffff	6
+hwrite	badhandle	ffffffff	6
+lwrite	readonly	ffffffff	5
+lopen	0	1	0	3	5a5a	ffffffff	5	1	1
+lopen	1	1	0	ffffffff	5	1	5a5a	1	1
+lopen	2	1	0	3	5a5a	1	5a5a	1	1
+lopen	3	1	0	3	5a5a	1	5a5a	1	1
+lopen	10	1	0	3	5a5a	ffffffff	5	0	0
+lopen	20	1	0	3	5a5a	ffffffff	5	1	0
+lopen	30	1	0	3	5a5a	ffffffff	5	0	1
+lopen	40	1	0	3	5a5a	ffffffff	5	1	1
+lopen	50	1	0	3	5a5a	ffffffff	5	1	1
+lopen	12	1	0	3	5a5a	1	5a5a	0	0
+lopen	42	1	0	3	5a5a	1	5a5a	1	1
+llseek	begin3	3	5a5a
+llseek	cur2	5	5a5a
+llseek	endm1	9	5a5a
+llseek	negative	ffffffff	83
+llseek	origin3	ffffffff	5a5a
+llseek	past_end	64	5a5a
+lread	at_past_end	0	5a5a
+lread	zero	0	5a5a
+lread	nullbuf	ffffffff	3e6
+hread	15	a	5a5a	w12w456789
+lclose	open	0	5a5a
+lclose	again	ffffffff	6
+lclose	bad	0	5a5a
+lread	bad	ffffffff	6
+llseek	bad	ffffffff	6
+lopen	missing	ffffffff	2
+~io	self	1	5a5a	e	19	409	2c	438	2bb6
+io	write100	0	1	0	0	64	0
+io	read60	1	0	0	3c	0	0
+io	read_eof_partial	28	1	0	0	28	0	0
+io	read_at_eof	0	1	0	0	0	0	0
+io	write0	0	1	0	0	0	0
+io	ioctl	0	0	1	0	0	0
+io	pipewrite10	0	1	0	0	a	0
+io	nullproc	0	6
+io	badhandle	0	6
+io	limited	1	5a5a
+io	threadhandle	0	6
+ccsb	before_alloc	1	5a5a
+~sbi_conout	1	5a5a	78	2329	3	4	1e	0	0	4f	18	78	2e
+ccsb	0	1	5a5a	1	3	2
+ccsb	1	1	5a5a	1	3	2
+ccsb	2	1	5a5a	0	deadbeef	2
+ccsb	3	1	5a5a	1	3	2
+ccsb	4	1	5a5a	0	deadbeef	2
+ccsb	5	1	5a5a	1	3	2
+ccsb	6	0	57	0	deadbeef	ff
+ccsb	7	0	5	0	deadbeef	ff
+ccsb	8	0	5	0	deadbeef	ff
+ccsb	9	0	57	0	deadbeef	ff
+ccsb	data	1	5a5a
+ccsb	inherit	1	5a5a	1
+~sbi_new	1	5a5a	50	19	0	0	1e	0	0	4f	18	50	19
+cursorinfo_new	1	5a5a	19	1
+writeconsole_new	1	5a5a	2
+readchars_new	4	0061	0062	0020	0020
+readchars_conout	2	0020	0020
+~sbi_conout_after	1	5a5a	78	2329	3	4	1e	0	0	4f	18	78	2e
+~sbi_new_after	1	5a5a	50	19	7	6	1e	0	0	4f	18	50	19
+scasb	new	1	5a5a
+scasb	same	1	5a5a
+scasb	conout	1	5a5a
+scasb	conin	0	6
+scasb	null	0	6
+scasb	invalid	0	6
+scasb	bogus	0	6
+scasb	event	0	6
+conout_follows_active	1
+wcow	0	1	5a5a	1	1	4	3
+wcow	1	1	5a5a	10	10	12	11
+wcow	2	1	5a5a	78	0	79	2
+wcow	3	1	5a5a	0	0	1	1
+wcow	4	1	5a5a	0	0	0	0
+wcow	5	0	57	0	0	3	2
+wcow	6	0	57	5	5	4	5
+wcow	7	0	57	5	5	5	4
+wcow	8	1	5a5a	100	0	103	2
+wcow	9	0	57	0	0	3	2
+wcow	10	1	5a5a	0	299	3	301
+rcow	grid	1	5a5a	0	0	5	4	004c:001b	0048:0017	0020:001e	0020:001e	0020:001e	0020:001e	004b:001a	004c:001b	0042:0011	0043:0012	0044:0013	0020:001e	0020:001e	0045:0014	0046:0015	0047:0016	0048:0017	0020:001e	0020:001e	0049:0018	004a:0019	004b:001a	004c:001b	0020:001e	0020:001e	0020:001e	0020:001e	0020:001e	0020:001e	0020:001e
+rcow	clip	1	5a5a	77	0	79	0	0020:001e	0041:0010	0042:0011	eeee:eeee	eeee:eeee	eeee:eeee
+rcow	inverted	0	1	5	5	4	4
+rcow	conin	0	6
+wcoa	437	1	5a5a	0	20	3	20
+rcow	after_wcoa	0078	00e9	2588	0000
+rcoa	437	1	5a5a	0082	003f	00db
+rcow	conout_untouched	0020	0007
+wcow	conin	0	6
+wcow	null	0	57
+wcow	readonly	0	57
+rcow	readonly	0	1
+rcow	writeonly	0	5
+close_active	1	5a5a
+conout_after_close_active	1	1	1	1e

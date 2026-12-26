@@ -9,7 +9,7 @@
 
 #include <limits>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 // ---- Conversions ---------------------------------------------------------------
 
@@ -64,7 +64,7 @@ u32 GetError(GlContext& ctx) {
 
 const char* GetString(GlContext& ctx, u32 name) {
     if (ctx.reject_inside_begin_end()) return nullptr;
-    // Design 10: Vitreo's own identity, GL 1.1. The extensions are GDI
+    // Vitreo's own identity, GL 1.1. The extensions are GDI
     // Generic's, implemented (gl_cmd_extensions.cpp, gl_pixels.cpp): the
     // string is winoracle's, x86 and x64 (glgetstring-GL_EXTENSIONS).
     switch (name) {
@@ -359,7 +359,7 @@ bool Get(GlContext& ctx, u32 pname, GlQuery& out) {
     case GL_MAX_ATTRIB_STACK_DEPTH: i(kMaxAttribStackDepth); break;
     case GL_MAX_CLIENT_ATTRIB_STACK_DEPTH: i(kMaxClientAttribStackDepth); break;
     case GL_AUX_BUFFERS: i(fb.aux_buffers); break;
-    case GL_RGBA_MODE: b(true); break;     // Vitreo formats are RGBA only (Design 8)
+    case GL_RGBA_MODE: b(true); break;     // Vitreo formats are RGBA only
     case GL_INDEX_MODE: b(false); break;
     case GL_DOUBLEBUFFER: b(fb.double_buffer); break;
     case GL_STEREO: b(fb.stereo); break;

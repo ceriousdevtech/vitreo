@@ -14,7 +14,7 @@
 
 #include <zlib.h>
 
-namespace vitreo::winapi::gdip::fmt {
+namespace vitreo::winapi::inline gdip::fmt {
 
 namespace {
 
@@ -360,7 +360,7 @@ void exif_properties(std::span<const u8> tiff, std::vector<Property>& props, flo
 // ---- PNG ------------------------------------------------------------------------------------
 
 bool inflate_all(std::span<const u8> in,std::vector<u8>& out,usize expected){
- return graphics::png_decode::inflate_all(in,out,expected);
+ return ::vitreo::graphics::png_decode::inflate_all(in,out,expected);
 }
 
 /// ICC profile description ('desc' textDescriptionType / 'mluc'), or empty.
@@ -473,8 +473,8 @@ Status decode_png(std::span<const u8> b, Decoded& out) {
     }
     const u32 channels = ct == 0 ? 1 : ct == 2 ? 3 : ct == 3 ? 1 : ct == 4 ? 2 : ct == 6 ? 4 : 0;
     if (channels == 0) return Status::OutOfMemory;
-    graphics::png_decode::Pixels native_samples;
-    if(!graphics::png_decode::samples({w,h,bd,ct,interlace},idat,native_samples))return Status::OutOfMemory;
+    ::vitreo::graphics::png_decode::Pixels native_samples;
+    if(!::vitreo::graphics::png_decode::samples({w,h,bd,ct,interlace},idat,native_samples))return Status::OutOfMemory;
     std::vector<u32> argb(static_cast<usize>(w) * h, 0);
     std::vector<i32> index(ct == 3 ? static_cast<usize>(w) * h : 0, 0);
     auto palette_color = [&](u32 i) {

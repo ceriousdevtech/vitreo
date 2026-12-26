@@ -12,10 +12,11 @@
 #include <ipc/ipc_gate.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <core/cpu/state/cpu_state.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/synchronization/sync.hpp>
-#include <winapi/kernel32/synchronization/critical_section.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/sync/sync.hpp>
+#include <winapi/system/ntdll/sync/critical_section.hpp>
+#include <winapi/kernel32/synchronization/sync_exports.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/common/object_access_constants.hpp>
 #include <core/sync/ntsync.hpp>

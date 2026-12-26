@@ -2,22 +2,13 @@
 /// @brief Lookups over Aero's measured theme metrics.
 
 #include "winapi/ui/uxtheme/theme_data.hpp"
+#include "vitreo/case_fold.hpp"
 
-namespace vitreo::winapi::uxtheme {
+namespace vitreo::winapi::inline uxtheme {
 
 namespace {
 
 #include "winapi/ui/uxtheme/theme_aero_metrics.inc"
-
-char16_t fold(char16_t c) { return (c >= u'a' && c <= u'z') ? static_cast<char16_t>(c - 32) : c; }
-
-bool equal_nocase(std::u16string_view a, std::u16string_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i) {
-        if (fold(a[i]) != fold(b[i])) return false;
-    }
-    return true;
-}
 
 }  // namespace
 
@@ -68,8 +59,8 @@ const PropertyRecord* find_property(Variant v, i32 part, i32 state, i32 id, Orig
 Variant find_variant(std::u16string_view subapp, std::u16string_view cls) {
     i32 base = -1;
     for (usize i = 0; i < std::size(kVariants); ++i) {
-        if (!equal_nocase(kVariants[i].cls, cls)) continue;
-        if (!subapp.empty() && equal_nocase(kVariants[i].subapp, subapp)) return Variant{static_cast<i32>(i)};
+        if (!ascii_iequals(kVariants[i].cls, cls)) continue;
+        if (!subapp.empty() && ascii_iequals(kVariants[i].subapp, subapp)) return Variant{static_cast<i32>(i)};
         if (kVariants[i].subapp.empty()) base = static_cast<i32>(i);
     }
     return Variant{base};

@@ -15,9 +15,11 @@
 #include "jit_helpers.hpp"
 #include "jit_helpers_internal.hpp"
 #include "core/memory/mem_watch.hpp"
+#include "core/memory/guard_page_traps.hpp"
 
 #include <vitreo/diagnostics.hpp>
 
+#include <atomic>
 #include <cstdio>
 #include <unistd.h>
 
@@ -25,7 +27,7 @@ namespace vitreo::cpu::jit {
 
 // Raise STATUS_ACCESS_VIOLATION on the active CPU when guest code tries to
 // read or write an unmapped/non-readable/non-writable address. This matches
-// real Windows behavior — the dispatcher (after the JIT block finishes the
+// real Windows behavior -- the dispatcher (after the JIT block finishes the
 // current iteration) walks the SEH chain via cpu->pending_raise. Without
 // this, the JIT silently returns 0 from unmapped reads, allowing guest code
 // to dereference NULL/garbage pointers without ever signaling failure.
@@ -33,9 +35,9 @@ namespace vitreo::cpu::jit {
 // Notes on contract:
 //   - args[0] = type: 0 = read attempted, 1 = write attempted, 8 = DEP/exec.
 //   - args[1] = the bad guest virtual address.
-//   - flags  = 0 (continuable; SEH may handle and resume — though we don't
+//   - flags  = 0 (continuable; SEH may handle and resume -- though we don't
 //              currently support resume after AV from a JIT helper).
-//   - from_helper = true so the dispatcher does NOT simulate a RET-from-
+//   - from_helper = true so the dispatcher does not simulate a RET-from-
 //                   thunk on cpu.sp; cpu.rip is already at the faulting
 //                   block start.
 // The [jit-av] dump is DEFERRED, not emitted from inside the helper.
@@ -55,13 +57,14 @@ namespace {
 struct PendingAvDump {
     JitContext* ctx = nullptr;
     GuestAddr addr = 0;
+    GuestAddr reported_addr = 0;
     bool is_write = false;
     bool armed = false;
 };
 thread_local PendingAvDump g_pending_av_dump;
 }  // namespace
 
-static void jit_print_av_dump(JitContext* ctx, GuestAddr addr, bool is_write);
+static void jit_print_av_dump(const PendingAvDump& fault);
 
 /// The address Windows reports for an access violation raised by a checked
 /// access of `width` bytes at `addr` (EXCEPTION_RECORD.ExceptionInformation[1],
@@ -86,7 +89,9 @@ static GuestAddr jit_av_address(GuestMemory* memory, GuestAddr addr,
 
 static inline void jit_raise_access_violation(JitContext* ctx,
                                               GuestAddr addr,
-                                              bool is_write) {
+                                              bool is_write,
+                                              GuestAddr reported_addr,
+                                              bool reported_write) {
     if (!ctx || !ctx->cpu) return;
     auto& pr = ctx->cpu->pending_raise;
     if (pr.active) return;  // first AV wins; don't clobber pending raise
@@ -95,9 +100,13 @@ static inline void jit_raise_access_violation(JitContext* ctx,
     pr.code = 0xC0000005u;  // STATUS_ACCESS_VIOLATION
     pr.flags = 0;
     pr.num_args = 2;
-    pr.args[0] = is_write ? 1u : 0u;
-    pr.args[1] = static_cast<u64>(addr);
-    g_pending_av_dump = PendingAvDump{ctx, addr, is_write, true};
+    pr.args[0] = reported_write ? 1u : 0u;
+    pr.args[1] = static_cast<u64>(reported_addr);
+    // A touch of an armed PAGE_GUARD page is not a crash: the dispatcher
+    // turns it into stack growth or STATUS_GUARD_PAGE_VIOLATION
+    // (runtime/execution/stack_guard_growth.hpp), so it gets no [jit-av] dump.
+    if (guard_page::is_armed(reported_addr)) return;
+    g_pending_av_dump = PendingAvDump{ctx, addr, reported_addr, is_write, true};
 }
 
 /// A checked guest access of @p width bytes at @p addr failed. x64 raises
@@ -115,11 +124,11 @@ void jit_raise_memory_av(JitContext* ctx, GuestAddr addr, usize width,
                                 bool is_write) {
     const GuestAddr last = addr + static_cast<GuestAddr>(width - 1);
     if (!x64_canonical(addr) || !x64_canonical(last)) {
-        jit_raise_access_violation(ctx, ~GuestAddr{0}, /*is_write=*/false);
+        jit_raise_access_violation(ctx, addr, is_write, ~GuestAddr{0}, false);
         return;
     }
-    jit_raise_access_violation(
-        ctx, jit_av_address(ctx->memory, addr, width, is_write), is_write);
+    jit_raise_access_violation(ctx, addr, is_write,
+        jit_av_address(ctx->memory, addr, width, is_write), is_write);
 }
 
 void jit_raise_guest_av(CpuState* cpu, GuestMemory* mem, GuestAddr addr,
@@ -164,23 +173,24 @@ void jit_flush_pending_av_dump() {
     PendingAvDump d = g_pending_av_dump;
     g_pending_av_dump.armed = false;
     if (!d.armed || d.ctx == nullptr || d.ctx->cpu == nullptr) return;
-    jit_print_av_dump(d.ctx, d.addr, d.is_write);
+    jit_print_av_dump(d);
 }
 
-static void jit_print_av_dump(JitContext* ctx, GuestAddr addr,
-                              bool is_write) {
+static void jit_print_av_dump(const PendingAvDump& fault) {
+    auto* ctx = fault.ctx;
     auto* c = ctx->cpu;
     std::fprintf(stderr,
-        "[jit-av pid=%d htid=%llu] %s at 0x%016llx (rip=0x%016llx) raised STATUS_ACCESS_VIOLATION\n"
+        "[jit-av pid=%d htid=%llu] %s at 0x%016llx (rip=0x%016llx) raised STATUS_ACCESS_VIOLATION reporting 0x%016llx\n"
         "[jit-av]   RAX=%016llx RCX=%016llx RDX=%016llx RBX=%016llx\n"
         "[jit-av]   RSP=%016llx RBP=%016llx RSI=%016llx RDI=%016llx\n"
         "[jit-av]   R8 =%016llx R9 =%016llx R10=%016llx R11=%016llx\n"
         "[jit-av]   R12=%016llx R13=%016llx R14=%016llx R15=%016llx\n",
         static_cast<int>(::getpid()),
         static_cast<unsigned long long>(mem_watch_host_tid()),
-        is_write ? "WRITE" : "READ",
-        static_cast<unsigned long long>(addr),
+        fault.is_write ? "WRITE" : "READ",
+        static_cast<unsigned long long>(fault.addr),
         static_cast<unsigned long long>(c->rip),
+        static_cast<unsigned long long>(fault.reported_addr),
         (unsigned long long)c->gpr.get64(0), (unsigned long long)c->gpr.get64(1),
         (unsigned long long)c->gpr.get64(2), (unsigned long long)c->gpr.get64(3),
         (unsigned long long)c->gpr.get64(4), (unsigned long long)c->gpr.get64(5),
@@ -189,7 +199,7 @@ static void jit_print_av_dump(JitContext* ctx, GuestAddr addr,
         (unsigned long long)c->gpr.get64(10),(unsigned long long)c->gpr.get64(11),
         (unsigned long long)c->gpr.get64(12),(unsigned long long)c->gpr.get64(13),
         (unsigned long long)c->gpr.get64(14),(unsigned long long)c->gpr.get64(15));
-    // Dump 16 x 8-byte slots from RSP — return addresses are somewhere in here.
+    // Dump 16 x 8-byte slots from RSP -- return addresses are somewhere in here.
     {
         GuestAddr rsp = static_cast<GuestAddr>(c->gpr.get64(4));
         auto sd = ctx->memory->probe_access(rsp, 128);

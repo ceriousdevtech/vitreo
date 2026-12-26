@@ -4,21 +4,17 @@
 /// @brief VirtualProtect / VirtualQuery / FlushInstructionCache thunks (WIN32-036)
 ///
 /// Provides the VirtualQueryManager for querying guest memory region info,
-/// FlushInstructionCache (invalidates Vitreo's JIT code cache — the guest
+/// FlushInstructionCache (invalidates Vitreo's JIT code cache -- the guest
 /// instruction-cache analogue), and wires up thunks for VirtualProtect,
 /// VirtualQuery, and FlushInstructionCache.
 
 #include <vitreo/common.hpp>
 #include "core/memory/guest_memory.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-// Forward declaration
-class Marshaler;
-class FileMappingManager;
-class ModuleManager;
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // Win32 Memory-Type Constants (not defined in memory.hpp)
@@ -175,4 +171,4 @@ void impl_ResetWriteWatch(Marshaler& m, VirtualMemoryManager& vmm);
 DllExports make_virtual_protect_exports(VirtualMemoryManager& vmm,
                                         VirtualQueryManager& vqm);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

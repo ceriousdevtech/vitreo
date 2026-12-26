@@ -16,6 +16,8 @@
 
 namespace vitreo::ipc {
 
+class InputIdleBlock;
+
 /// Guest-visible startup facts which a parent may query for a process it
 /// created. These describe the independent guest address space, not host
 /// pointers in the worker process.
@@ -27,7 +29,7 @@ struct GuestProcessMetadata {
 };
 
 /// Liveness state for a tracked host process. Stable for the lifetime of the
-/// host process (the reaper never frees these — child-process count is tiny).
+/// host process (the reaper never frees these -- child-process count is tiny).
 struct ProcessObject {
     pid_t            pid{0};
     /// Windows client ID. Zero until the creator or OpenProcess publishes it.
@@ -58,9 +60,11 @@ struct ProcessObject {
     std::atomic<u64> user_filetime{0};
     std::atomic<bool> times_cached{false};
 
-    /// WaitForInputIdle (Learn): once a process has been observed idle, later
-    /// WaitForInputIdle calls return immediately without waiting again.
-    std::atomic<bool> input_idle_latched{false};
+    /// This host's mapping of the process's shared WaitForInputIdle state
+    /// (input_idle.hpp), installed by the first wait and never freed. Its
+    /// bits latch, so once the process has been idle later WaitForInputIdle
+    /// calls return immediately (Learn).
+    std::atomic<InputIdleBlock*> input_idle{nullptr};
 
     void attach_windows_exit_fd(int read_fd) noexcept {
         if (windows_exit_read_fd >= 0 && windows_exit_read_fd != read_fd) {
@@ -138,7 +142,7 @@ void set_child_exit_observer(ChildExitObserver observer);
 /// waitable handle carrying a real exit code, which is all a parent that does
 /// CreateProcess/WaitForSingleObject/GetExitCodeProcess can observe.
 ///
-/// The exit event is created already signaled — a process handle whose event
+/// The exit event is created already signaled -- a process handle whose event
 /// never fires makes the parent's wait fail outright rather than return.
 [[nodiscard]] ProcessObject* create_completed_process(u32 exit_code);
 
@@ -155,6 +159,12 @@ void set_child_exit_observer(ChildExitObserver observer);
 /// Child-side: write the guest ExitProcess / termination DWORD to the inherited
 /// write end so the parent reaper can publish it via GetExitCodeProcess.
 void publish_windows_exit_code(int write_fd, u32 exit_code) noexcept;
+
+/// The worker may publish from its ordinary launcher epilogue or directly
+/// from a hard termination observer. Only the first publisher owns the fd.
+void set_worker_exit_channel(int write_fd) noexcept;
+void publish_worker_exit_code(u32 exit_code) noexcept;
+[[noreturn]] void terminate_worker(u32 exit_code) noexcept;
 
 /// Make a write to `fd` whose reader has gone fail with EPIPE instead of
 /// raising SIGPIPE. Every host control pipe between Vitreo processes needs

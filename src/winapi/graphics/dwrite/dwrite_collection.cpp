@@ -5,7 +5,7 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/graphics/dwrite/font_backend.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -25,7 +25,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dwrite {
 namespace {
 
 // The sfnt container signatures (OpenType spec, "Organization of an OpenType
@@ -37,6 +37,27 @@ bool has_sfnt_signature(const u8* data, usize size) {
                     (u32{data[2]} << 8) | u32{data[3]};
     return tag == 0x00010000u || tag == 0x74727565u || tag == 0x4F54544Fu ||
            tag == 0x74746366u;
+}
+
+std::vector<std::shared_ptr<std::vector<dwrite::MatchedFont>>>
+group_font_families(std::vector<dwrite::MatchedFont>& fonts) {
+    std::vector<std::shared_ptr<std::vector<dwrite::MatchedFont>>> families;
+    for (auto& font : fonts) {
+        auto found = std::find_if(
+            families.begin(), families.end(), [&](const auto& family) {
+                return !family->empty() &&
+                       family->front().family_name == font.family_name;
+            });
+        if (found == families.end()) {
+            auto family =
+                std::make_shared<std::vector<dwrite::MatchedFont>>();
+            family->push_back(std::move(font));
+            families.push_back(std::move(family));
+        } else {
+            (*found)->push_back(std::move(font));
+        }
+    }
+    return families;
 }
 
 } // namespace
@@ -225,6 +246,48 @@ void DWriteManager::impl_CreateCustomFontCollection(Marshaler& m) {
     }
     std::vector<dwrite::MatchedFont> fonts;
     u32 file_count = 0;
+    u32 result_hr = load_custom_collection_files(
+        self, enumerator, scratch_address, has_current_out, file_out, fonts,
+        file_count);
+    if (file_count == 4096) result_hr = E_OUTOFMEMORY;
+    release_guest_object(enumerator);
+    if ((result_hr & 0x80000000u) != 0) {
+        m.set_return(result_hr);
+        return;
+    }
+
+    std::vector<std::shared_ptr<std::vector<dwrite::MatchedFont>>> families =
+        group_font_families(fonts);
+    if (const auto owner = m_objects.find(self);
+        collection_key && owner != m_objects.end()) {
+        owner->second.custom_collections[*collection_key] = families;
+    }
+    const GuestAddr collection = create_object(ObjectType::FontCollection);
+    if (collection == 0 ||
+        m.write_ptr(collection_out, collection).is_err()) {
+        if (collection != 0) m_objects.erase(collection);
+        m.set_return(E_OUTOFMEMORY);
+        return;
+    }
+    auto& object = m_objects.at(collection);
+    object.custom_collection = true;
+    object.collection_families = std::move(families);
+    if (dwrite_diag_enabled()) {
+        dwrite_diag_printf(
+                     "[dwrite-diag] CreateCustomFontCollection "
+                     "loader=0x%llx files=%u families=%zu -> S_OK "
+                     "collection=0x%llx\n",
+                     static_cast<unsigned long long>(loader), file_count,
+                     object.collection_families.size(),
+                     static_cast<unsigned long long>(collection));
+    }
+    m.set_return(S_OK);
+}
+
+u32 DWriteManager::load_custom_collection_files(
+    GuestAddr self, GuestAddr enumerator, GuestAddr scratch_address,
+    GuestAddr has_current_out, GuestAddr file_out,
+    std::vector<dwrite::MatchedFont>& fonts, u32& file_count) {
     u32 result_hr = S_OK;
     for (; file_count < 4096; ++file_count) {
         if (m_memory.write_u32(has_current_out, 0).is_err()) {
@@ -371,54 +434,9 @@ void DWriteManager::impl_CreateCustomFontCollection(Marshaler& m) {
         }
         fonts.insert(fonts.end(), parsed.begin(), parsed.end());
     }
-    if (file_count == 4096) result_hr = E_OUTOFMEMORY;
-    release_guest_object(enumerator);
-    if ((result_hr & 0x80000000u) != 0) {
-        m.set_return(result_hr);
-        return;
-    }
-
-    std::vector<std::shared_ptr<std::vector<dwrite::MatchedFont>>> families;
-    for (auto& font : fonts) {
-        auto found = std::find_if(
-            families.begin(), families.end(), [&](const auto& family) {
-                return !family->empty() &&
-                       family->front().family_name == font.family_name;
-            });
-        if (found == families.end()) {
-            auto family =
-                std::make_shared<std::vector<dwrite::MatchedFont>>();
-            family->push_back(std::move(font));
-            families.push_back(std::move(family));
-        } else {
-            (*found)->push_back(std::move(font));
-        }
-    }
-    if (const auto owner = m_objects.find(self);
-        collection_key && owner != m_objects.end()) {
-        owner->second.custom_collections[*collection_key] = families;
-    }
-    const GuestAddr collection = create_object(ObjectType::FontCollection);
-    if (collection == 0 ||
-        m.write_ptr(collection_out, collection).is_err()) {
-        if (collection != 0) m_objects.erase(collection);
-        m.set_return(E_OUTOFMEMORY);
-        return;
-    }
-    auto& object = m_objects.at(collection);
-    object.custom_collection = true;
-    object.collection_families = std::move(families);
-    if (dwrite_diag_enabled()) {
-        dwrite_diag_printf(
-                     "[dwrite-diag] CreateCustomFontCollection "
-                     "loader=0x%llx files=%u families=%zu -> S_OK "
-                     "collection=0x%llx\n",
-                     static_cast<unsigned long long>(loader), file_count,
-                     object.collection_families.size(),
-                     static_cast<unsigned long long>(collection));
-    }
-    m.set_return(S_OK);
+    return result_hr;
 }
+
 
 void DWriteManager::impl_GetFontFamilyCount(Marshaler& m) {
     auto collection = m_objects.find(m.arg_ptr(0));
@@ -441,7 +459,7 @@ void DWriteManager::impl_GetFontFamilyCount(Marshaler& m) {
 
 void DWriteManager::impl_GetFontFamily(Marshaler& m) {
     auto collection = m_objects.find(m.arg_ptr(0));
-    const usize index = static_cast<usize>(m.arg(1));
+    const usize index = static_cast<usize>(m.arg32(1));
     const GuestAddr family_out = m.arg_ptr(2);
     if (family_out == 0) {
         m.set_return(E_POINTER);
@@ -556,7 +574,7 @@ void DWriteManager::impl_FamilyGetFontCount(Marshaler& m) {
 
 void DWriteManager::impl_FamilyGetFont(Marshaler& m) {
     auto family = m_objects.find(m.arg_ptr(0));
-    const usize index = static_cast<usize>(m.arg(1));
+    const usize index = static_cast<usize>(m.arg32(1));
     const GuestAddr font_out = m.arg_ptr(2);
     if (font_out == 0) {
         m.set_return(E_POINTER);
@@ -646,26 +664,37 @@ void DWriteManager::impl_GetFirstMatchingFont(Marshaler& m) {
         m.set_return(DWRITE_E_FILEFORMAT);
         return;
     }
-    const auto score = [&](const dwrite::MatchedFont& font) {
-        const u32 weight_distance = font.weight > weight
-            ? font.weight - weight : weight - font.weight;
-        const u32 stretch_distance = font.stretch > stretch
-            ? font.stretch - stretch : stretch - font.stretch;
-        const u32 style_distance = font.style == style ? 0u : 1u;
-        return weight_distance + stretch_distance * 1000u +
-               style_distance * 10000u;
+    // tests/oracle_data/font_matching.x64.expected: the requested style
+    // first (italic and oblique stand in for each other before upright), then
+    // the nearest stretch, then the nearest weight with a tie going to the
+    // heavier face (500 -> 600 over 400, 800 -> 900 over 700, Tahoma 550 ->
+    // 700). An italic or oblique request that only finds an upright face
+    // gets that face as a simulated oblique (DWRITE_FONT_STYLE_OBLIQUE,
+    // DWRITE_FONT_SIMULATIONS_OBLIQUE): Tahoma italic -> "Oblique", sims 2.
+    const auto score = [&](const dwrite::MatchedFont& font) -> u64 {
+        const u64 weight_distance = font.weight > weight ? font.weight - weight : weight - font.weight;
+        const u64 stretch_distance = font.stretch > stretch ? font.stretch - stretch : stretch - font.stretch;
+        const u64 style_rank = font.style == style ? 0 : (style != 0 && font.style != 0) ? 1 : 2;
+        return style_rank * 100000000ull + stretch_distance * 100000ull + weight_distance * 2 +
+               (font.weight >= weight ? 0 : 1);
     };
     const auto matched = std::min_element(
         fonts->begin(), fonts->end(), [&](const auto& left, const auto& right) {
             return score(left) < score(right);
         });
+    dwrite::MatchedFont chosen = *matched;
+    u32 simulations = 0;
+    // The face name and style a simulated oblique reports come from its
+    // simulations (dwrite_font.cpp reported_style / simulated_face_name).
+    if (style != 0 && chosen.style == 0) simulations = 2;  // DWRITE_FONT_SIMULATIONS_OBLIQUE
     const GuestAddr font = create_object(
-        ObjectType::Font, family->second.family_index, *matched);
+        ObjectType::Font, family->second.family_index, std::move(chosen));
     if (font == 0 || m.write_ptr(font_out, font).is_err()) {
         m.set_return(E_POINTER);
         return;
     }
     m_objects.at(font).family_fonts = fonts;
+    m_objects.at(font).simulations = simulations;
     if (dwrite_diag_enabled()) {
         dwrite_diag_printf(
             "[dwrite-diag] GetFirstMatchingFont family=0x%llx weight=%u "
@@ -676,4 +705,4 @@ void DWriteManager::impl_GetFirstMatchingFont(Marshaler& m) {
     m.set_return(S_OK);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dwrite

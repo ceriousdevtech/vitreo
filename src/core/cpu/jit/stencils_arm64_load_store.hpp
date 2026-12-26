@@ -28,7 +28,7 @@ constexpr u32 str_w_uoff(u8 t, u8 n, u64 imm12) noexcept {
 }
 
 /// Encode ARM64 LDR Xt, [Xn, #imm12] (unsigned 64-bit, scaled by 8)
-/// LDRSW Xt, [Xn, #imm12*4] — load 32 bits and SIGN-extend to 64. Gather
+/// LDRSW Xt, [Xn, #imm12*4] -- load 32 bits and SIGN-extend to 64. Gather
 /// index elements are sign-extended before scaling, so a plain LDR W would
 /// turn a negative index into a huge positive offset.
 constexpr u32 ldrsw_uoff(u8 t, u8 n, u64 imm12) noexcept {
@@ -161,7 +161,7 @@ constexpr u32 strh_uoff(u8 t, u8 n, u64 imm12) noexcept {
 
 // ---------------------------------------------------------------------------
 // UXTW register-offset load/store: access [Xn + zero_extend32(Wm)]. Used by the
-// linear (guest-base) memory path — one instruction does host_base +
+// linear (guest-base) memory path -- one instruction does host_base +
 // zext(guest_addr32) + access. Encodings verified against the assembler.
 // ---------------------------------------------------------------------------
 constexpr u32 ldr_w_uxtw(u8 t, u8 n, u8 m) noexcept {

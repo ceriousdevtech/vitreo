@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file guest_memory.cpp
-/// @brief Implementation of GuestMemory
+/// @file write_operations.cpp
+/// @brief GuestMemory: checked guest stores
+///
+/// write_u8/u16/u32/u64 and write_bytes check that the target is mapped and
+/// writable, record the store for write-watch regions and the memory-watch
+/// diagnostics, and then store.
 
 #include "guest_memory.hpp"
 #include "mem_watch.hpp"
@@ -20,11 +24,6 @@
 #include <cstdlib>
 #include <cerrno>
 
-/// @file write_operations.cpp
-/// @brief Write Operations
-///
-/// Closed cut from guest_memory.cpp — verified with plan_extraction.py.
-
 namespace vitreo {
 
 // =============================================================================
@@ -42,6 +41,11 @@ WriteResult GuestMemory::write_u8(GuestAddr addr, u8 value) {
     }
     if (mem_watch_enabled() || store_ring_enabled()) {
         mem_watch_check(addr, 1, value, "interp.u8");
+    }
+    if (executable && *p == value) {
+        // Storing the bytes already there changes no translation (see
+        // jit_store_matches_code_bytes); linearize it at the comparison.
+        return WriteResult::ok();
     }
     *p = value;
     if (executable) {
@@ -62,6 +66,9 @@ WriteResult GuestMemory::write_u16(GuestAddr addr, u16 value) {
     if (mem_watch_enabled() || store_ring_enabled()) {
         mem_watch_check(addr, sizeof(u16), value, "interp.u16");
     }
+    if (executable && std::memcmp(p, &value, sizeof(u16)) == 0) {
+        return WriteResult::ok();
+    }
     std::memcpy(p, &value, sizeof(u16));
     if (executable) {
         notify_executable_write(addr, sizeof(u16));
@@ -81,6 +88,9 @@ WriteResult GuestMemory::write_u32(GuestAddr addr, u32 value) {
     if (mem_watch_enabled() || store_ring_enabled()) {
         mem_watch_check(addr, sizeof(u32), value, "interp.u32");
     }
+    if (executable && std::memcmp(p, &value, sizeof(u32)) == 0) {
+        return WriteResult::ok();
+    }
     std::memcpy(p, &value, sizeof(u32));
     if (executable) {
         notify_executable_write(addr, sizeof(u32));
@@ -99,6 +109,9 @@ WriteResult GuestMemory::write_u64(GuestAddr addr, u64 value) {
     }
     if (mem_watch_enabled() || store_ring_enabled()) {
         mem_watch_check(addr, sizeof(u64), value, "interp.u64");
+    }
+    if (executable && std::memcmp(p, &value, sizeof(u64)) == 0) {
+        return WriteResult::ok();
     }
     std::memcpy(p, &value, sizeof(u64));
     if (executable) {
@@ -164,11 +177,13 @@ WriteResult GuestMemory::write_bytes(GuestAddr addr, const Byte* buffer, usize s
     if (write_watch::any_active()) {
         write_watch::record_store(addr, size);
     }
-    std::memcpy(p, buffer, size);
+    const bool unchanged =
+        executable && std::memcmp(p, buffer, size) == 0;
+    if (!unchanged) std::memcpy(p, buffer, size);
     if (mem_watch_enabled() || store_ring_enabled()) {
         mem_watch_bytes(addr, buffer, size, "interp.bytes");
     }
-    if (executable) {
+    if (executable && !unchanged) {
         notify_executable_write(addr, size);
     }
     return WriteResult::ok();

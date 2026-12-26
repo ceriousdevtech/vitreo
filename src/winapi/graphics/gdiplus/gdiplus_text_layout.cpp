@@ -50,7 +50,7 @@
 #include <limits>
 #include <map>
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 namespace {
 
@@ -728,7 +728,9 @@ struct DriverArgs {
 
 }  // namespace
 
-void register_text_layout(GdiplusManager& mgr, HandlerMap& map) {
+namespace {
+
+void register_string_layout(GdiplusManager& mgr, HandlerMap& map) {
     // ---- MeasureString ----
     map["GdipMeasureString"] = [&mgr](Marshaler& m) {
         GpGraphics* g = mgr.objects().get<GpGraphics>(handle_arg(m, 0));
@@ -902,7 +904,9 @@ void register_text_layout(GdiplusManager& mgr, HandlerMap& map) {
         }
         write_status(m, Status::Ok);
     };
+}
 
+void register_driver_and_path_strings(GdiplusManager& mgr, HandlerMap& map) {
     // ---- Driver strings ----
     auto driver_args = [&mgr](Marshaler& m, bool draw, DriverArgs& a) -> Status {
         // Measure: (g, text, length, font, positions, flags, matrix, bbox)
@@ -1044,6 +1048,13 @@ void register_text_layout(GdiplusManager& mgr, HandlerMap& map) {
     };
     map["GdipAddPathString"] = [add_path_string](Marshaler& m) { add_path_string(m, false); };
     map["GdipAddPathStringI"] = [add_path_string](Marshaler& m) { add_path_string(m, true); };
+}
+
+} // namespace
+
+void register_text_layout(GdiplusManager& mgr, HandlerMap& map) {
+    register_string_layout(mgr, map);
+    register_driver_and_path_strings(mgr, map);
 }
 
 }  // namespace vitreo::winapi::gdip

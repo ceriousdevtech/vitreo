@@ -5,7 +5,7 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/graphics/dwrite/font_backend.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -25,7 +25,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dwrite {
 namespace {
 
 // Learn IDWriteTextAnalyzer::GetGlyphs: clusterMap[i] is the first glyph
@@ -283,7 +283,7 @@ void DWriteManager::impl_AnalyzerAnalyzeLineBreakpoints(Marshaler& m) {
     } scratch{m_memory, breakpoints, mapping_size};
 
     // Fetch text via IDWriteTextAnalysisSource::GetTextAtPosition (slot 3)
-    // when possible so whitespace gets honest soft-break opportunities.
+    // when possible so whitespace gets soft-break opportunities.
     std::vector<u8> breakpoint_bytes(text_length, 0);
     // Prefer reading source text into a temporary host buffer via callback.
     // GetTextAtPosition writes WCHAR const** and UINT32* length.
@@ -335,7 +335,7 @@ void DWriteManager::impl_AnalyzerAnalyzeLineBreakpoints(Marshaler& m) {
 
 void DWriteManager::impl_AnalyzerGetGlyphs(Marshaler& m) {
     const GuestAddr text_address = m.arg_ptr(1);
-    const usize text_length = static_cast<usize>(m.arg(2));
+    const usize text_length = static_cast<usize>(m.arg32(2));
     const GuestAddr font_face = m.arg_ptr(3);
     const u32 max_glyph_count = static_cast<u32>(m.arg(12));
     const GuestAddr cluster_map = m.arg_ptr(13);
@@ -428,7 +428,7 @@ void DWriteManager::impl_AnalyzerGetGlyphPlacements(Marshaler& m) {
     const GuestAddr font_face = m.arg_ptr(8);
     const float em_size = read_float_argument(m, 9);
     const u32 is_sideways = static_cast<u32>(m.arg(10));
-    const usize glyph_count = static_cast<usize>(m.arg(7));
+    const usize glyph_count = static_cast<usize>(m.arg32(7));
     const GuestAddr glyphs_address = m.arg_ptr(5);
     const GuestAddr advances_address = m.arg_ptr(17);
     const GuestAddr offsets_address = m.arg_ptr(18);
@@ -463,4 +463,4 @@ void DWriteManager::impl_AnalyzerGetGdiCompatibleGlyphPlacements(Marshaler& m) {
     m.set_return(E_NOTIMPL);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dwrite

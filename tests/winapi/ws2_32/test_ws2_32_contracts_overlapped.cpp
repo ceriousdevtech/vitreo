@@ -178,7 +178,7 @@ TEST_P(Ws2ContractTest, WsaSendCompletionRoutineDoesNotSignalHEvent) {
             u32 flags) {
             seen = {tid, pfn, err, bytes, ov, flags};
         });
-    const u64 s = call("socket", {2, 2, 17});  // UDP — sendto-less WSASend needs connect
+    const u64 s = call("socket", {2, 2, 17});  // UDP -- sendto-less WSASend needs connect
     ASSERT_NE(s, invalid_socket());
     const GuestAddr sa = kData;
     (void)mem_.write_u16(sa, 2);

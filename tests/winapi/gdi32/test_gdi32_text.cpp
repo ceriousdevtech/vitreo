@@ -14,7 +14,7 @@
 #include <winapi/graphics/dwrite/font_backend.hpp>
 #include <winapi/user32/painting/painting.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 

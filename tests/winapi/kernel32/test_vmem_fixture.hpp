@@ -5,7 +5,7 @@
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
 #include <core/memory/guest_memory.hpp>
-#include <winapi/kernel32/memory/memory.hpp>
+#include <winapi/system/ntdll/vm/memory.hpp>
 
 using namespace vitreo;
 using namespace vitreo::winapi;

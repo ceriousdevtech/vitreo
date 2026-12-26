@@ -21,7 +21,7 @@
 #include <memory>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 namespace {
 
@@ -928,4 +928,4 @@ std::string msvcrt_type_info_name(std::string_view decorated) {
     return out;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

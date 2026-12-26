@@ -1,0 +1,1084 @@
+== Environment
+probe: mf_m7_probe
+bits: 32
+os: 10.0.26200
+session: interactive
+com: MTA
+== M7 movie player
+player sar av.mp4 RGB32: video grabber type MFVideoFormat_RGB32 major+subtype only
+LoadLibrary(shlwapi.dll): loaded
+LoadLibrary(mf.dll): loaded
+LoadLibrary(mfplat.dll): loaded
+LoadLibrary(mfplay.dll): loaded
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+MFCreateMediaSession(NULL) -> 00000000 set
+CreateObjectFromURL(av.mp4, MEDIASOURCE) -> 00000000 type=0
+CreatePresentationDescriptor -> 00000000
+stream count -> 00000000 2
+stream 0: major=MFMediaType_Audio selected=1
+stream 0 MFCreateAudioRendererActivate -> 00000000
+stream 1: major=MFMediaType_Video selected=1
+stream 1 MFCreateSampleGrabberSinkActivate(RGB32) -> 00000000
+SetTopology(0) -> 00000000
+player sar av.mp4 RGB32 event MESessionTopologySet -> 00000000
+player sar av.mp4 RGB32 event MESessionNotifyPresentationTime -> 00000000
+player sar av.mp4 RGB32 event MESessionCapabilitiesChanged -> 00000000
+player sar av.mp4 RGB32 event MESessionTopologyStatus -> 00000000 topostatus=100
+events to MESessionTopologyStatus(READY) -> 00000000
+Start(GUID_NULL, VT_EMPTY) -> 00000000
+player sar av.mp4 RGB32 event MESessionTopologyStatus -> 00000000 topostatus=200
+player sar av.mp4 RGB32 event MEExtendedType -> 00000000
+player sar av.mp4 RGB32 event MESessionCapabilitiesChanged -> 00000000
+player sar av.mp4 RGB32 event MESessionStarted -> 00000000
+events to MESessionStarted -> 00000000
+player sar av.mp4 RGB32 full topology node count -> 00000000 7
+player sar av.mp4 RGB32 node 0: type=1
+player sar av.mp4 RGB32 node 1: type=0
+player sar av.mp4 RGB32 node 2: transform objectid=CLSID_MSAACDecMFT in=MFAudioFormat_AAC out=MFAudioFormat_Float
+player sar av.mp4 RGB32 node 3: type=1
+player sar av.mp4 RGB32 node 4: type=0
+player sar av.mp4 RGB32 node 5: transform objectid=CLSID_CMSH264DecoderMFT in=MFVideoFormat_H264 out=MFVideoFormat_YUY2
+player sar av.mp4 RGB32 node 6: transform objectid=CLSID_CColorConvertDMO in=MFVideoFormat_NV12 out=MFVideoFormat_RGB32
+player sar av.mp4 RGB32 event MEError -> c00d36b4
+events to MEEndOfPresentation -> c00d36b4
+player sar av.mp4 RGB32 video grabber: samples=0 first=-1 last=-1 clock_start=1 set_clock=1 shutdown=0
+Stop -> 00000000
+player sar av.mp4 RGB32 event MESessionStopped -> c00d36e6
+events to MESessionStopped -> c00d36e6
+Close -> 00000000
+player sar av.mp4 RGB32 event MESessionStopped -> 00000000
+player sar av.mp4 RGB32 events: TIMEOUT (20 s)
+events to MESessionClosed -> 80070102
+source Shutdown -> 00000000
+session Shutdown -> 00000000
+player sar av.mp4 RGB32 video after shutdown grabber: samples=0 first=-1 last=-1 clock_start=1 set_clock=2 shutdown=1
+session final Release -> 00000000 0
+MFShutdown -> 00000000
+player sar sized av.mp4 RGB32: video grabber type MFVideoFormat_RGB32 major+subtype+frame size 176x144
+LoadLibrary(shlwapi.dll): loaded
+LoadLibrary(mf.dll): loaded
+LoadLibrary(mfplat.dll): loaded
+LoadLibrary(mfplay.dll): loaded
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+MFCreateMediaSession(NULL) -> 00000000 set
+CreateObjectFromURL(av.mp4, MEDIASOURCE) -> 00000000 type=0
+CreatePresentationDescriptor -> 00000000
+stream count -> 00000000 2
+stream 0: major=MFMediaType_Audio selected=1
+stream 0 MFCreateAudioRendererActivate -> 00000000
+stream 1: major=MFMediaType_Video selected=1
+stream 1 MFCreateSampleGrabberSinkActivate(RGB32) -> 00000000
+SetTopology(0) -> 00000000
+player sar sized av.mp4 RGB32 event MESessionTopologySet -> 00000000
+player sar sized av.mp4 RGB32 event MESessionNotifyPresentationTime -> 00000000
+player sar sized av.mp4 RGB32 event MESessionCapabilitiesChanged -> 00000000
+player sar sized av.mp4 RGB32 event MESessionTopologyStatus -> 00000000 topostatus=100
+events to MESessionTopologyStatus(READY) -> 00000000
+Start(GUID_NULL, VT_EMPTY) -> 00000000
+player sar sized av.mp4 RGB32 event MESessionTopologyStatus -> 00000000 topostatus=200
+player sar sized av.mp4 RGB32 event MEExtendedType -> 00000000
+player sar sized av.mp4 RGB32 event MESessionCapabilitiesChanged -> 00000000
+player sar sized av.mp4 RGB32 event MESessionStarted -> 00000000
+events to MESessionStarted -> 00000000
+player sar sized av.mp4 RGB32 full topology node count -> 00000000 7
+player sar sized av.mp4 RGB32 node 0: type=1
+player sar sized av.mp4 RGB32 node 1: type=0
+player sar sized av.mp4 RGB32 node 2: transform objectid=CLSID_MSAACDecMFT in=MFAudioFormat_AAC out=MFAudioFormat_Float
+player sar sized av.mp4 RGB32 node 3: type=1
+player sar sized av.mp4 RGB32 node 4: type=0
+player sar sized av.mp4 RGB32 node 5: transform objectid=CLSID_CMSH264DecoderMFT in=MFVideoFormat_H264 out=MFVideoFormat_YUY2
+player sar sized av.mp4 RGB32 node 6: transform objectid=CLSID_CColorConvertDMO in=MFVideoFormat_NV12 out=MFVideoFormat_RGB32
+player sar sized av.mp4 RGB32 event MEError -> c00d36b4
+events to MEEndOfPresentation -> c00d36b4
+player sar sized av.mp4 RGB32 video grabber: samples=0 first=-1 last=-1 clock_start=1 set_clock=1 shutdown=0
+Stop -> 00000000
+player sar sized av.mp4 RGB32 event MESessionStopped -> c00d36e6
+events to MESessionStopped -> c00d36e6
+Close -> 00000000
+player sar sized av.mp4 RGB32 event MESessionStopped -> 00000000
+player sar sized av.mp4 RGB32 events: TIMEOUT (20 s)
+events to MESessionClosed -> 80070102
+source Shutdown -> 00000000
+session Shutdown -> 00000000
+player sar sized av.mp4 RGB32 video after shutdown grabber: samples=0 first=-1 last=-1 clock_start=1 set_clock=2 shutdown=1
+session final Release -> 00000000 0
+MFShutdown -> 00000000
+player sar v.mp4 RGB32: video grabber type MFVideoFormat_RGB32 major+subtype only
+LoadLibrary(shlwapi.dll): loaded
+LoadLibrary(mf.dll): loaded
+LoadLibrary(mfplat.dll): loaded
+LoadLibrary(mfplay.dll): loaded
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+MFCreateMediaSession(NULL) -> 00000000 set
+CreateObjectFromURL(v.mp4, MEDIASOURCE) -> 00000000 type=0
+CreatePresentationDescriptor -> 00000000
+stream count -> 00000000 1
+stream 0: major=MFMediaType_Video selected=1
+stream 0 MFCreateSampleGrabberSinkActivate(RGB32) -> 00000000
+SetTopology(0) -> 00000000
+player sar v.mp4 RGB32 event MESessionTopologySet -> 00000000
+player sar v.mp4 RGB32 event MESessionNotifyPresentationTime -> 00000000
+player sar v.mp4 RGB32 event MESessionCapabilitiesChanged -> 00000000
+player sar v.mp4 RGB32 event MESessionTopologyStatus -> 00000000 topostatus=100
+events to MESessionTopologyStatus(READY) -> 00000000
+Start(GUID_NULL, VT_EMPTY) -> 00000000
+player sar v.mp4 RGB32 event MESessionTopologyStatus -> 00000000 topostatus=200
+player sar v.mp4 RGB32 event MESessionCapabilitiesChanged -> 00000000
+player sar v.mp4 RGB32 event MESessionStarted -> 00000000
+events to MESessionStarted -> 00000000
+player sar v.mp4 RGB32 full topology node count -> 00000000 4
+player sar v.mp4 RGB32 node 0: type=1
+player sar v.mp4 RGB32 node 1: type=0
+player sar v.mp4 RGB32 node 2: transform objectid=CLSID_CMSH264DecoderMFT in=MFVideoFormat_H264 out=MFVideoFormat_YUY2
+player sar v.mp4 RGB32 node 3: transform objectid=CLSID_CColorConvertDMO in=MFVideoFormat_NV12 out=MFVideoFormat_RGB32
+player sar v.mp4 RGB32 event MEError -> c00d36b4
+events to MEEndOfPresentation -> c00d36b4
+player sar v.mp4 RGB32 video grabber: samples=0 first=-1 last=-1 clock_start=1 set_clock=1 shutdown=0
+Stop -> 00000000
+player sar v.mp4 RGB32 event MESessionStopped -> c00d36e6
+events to MESessionStopped -> c00d36e6
+Close -> 00000000
+player sar v.mp4 RGB32 event MESessionStopped -> 00000000
+player sar v.mp4 RGB32 events: TIMEOUT (20 s)
+events to MESessionClosed -> 80070102
+source Shutdown -> 00000000
+session Shutdown -> 00000000
+player sar v.mp4 RGB32 video after shutdown grabber: samples=0 first=-1 last=-1 clock_start=1 set_clock=2 shutdown=1
+session final Release -> 00000000 0
+MFShutdown -> 00000000
+player sar v.mp4 NV12: video grabber type MFVideoFormat_NV12 major+subtype only
+LoadLibrary(shlwapi.dll): loaded
+LoadLibrary(mf.dll): loaded
+LoadLibrary(mfplat.dll): loaded
+LoadLibrary(mfplay.dll): loaded
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+MFCreateMediaSession(NULL) -> 00000000 set
+CreateObjectFromURL(v.mp4, MEDIASOURCE) -> 00000000 type=0
+CreatePresentationDescriptor -> 00000000
+stream count -> 00000000 1
+stream 0: major=MFMediaType_Video selected=1
+stream 0 MFCreateSampleGrabberSinkActivate(RGB32) -> 00000000
+SetTopology(0) -> 00000000
+player sar v.mp4 NV12 event MESessionTopologySet -> 00000000
+player sar v.mp4 NV12 event MESessionNotifyPresentationTime -> 00000000
+player sar v.mp4 NV12 event MESessionCapabilitiesChanged -> 00000000
+player sar v.mp4 NV12 event MESessionTopologyStatus -> 00000000 topostatus=100
+events to MESessionTopologyStatus(READY) -> 00000000
+Start(GUID_NULL, VT_EMPTY) -> 00000000
+player sar v.mp4 NV12 event MESessionTopologyStatus -> 00000000 topostatus=200
+player sar v.mp4 NV12 event MESessionCapabilitiesChanged -> 00000000
+player sar v.mp4 NV12 event MESessionStarted -> 00000000
+events to MESessionStarted -> 00000000
+player sar v.mp4 NV12 full topology node count -> 00000000 3
+player sar v.mp4 NV12 node 0: type=1
+player sar v.mp4 NV12 node 1: type=0
+player sar v.mp4 NV12 node 2: transform objectid=CLSID_CMSH264DecoderMFT in=MFVideoFormat_H264 out=MFVideoFormat_NV12
+player sar v.mp4 NV12 event MESessionStreamSinkFormatChanged -> 00000000
+player sar v.mp4 NV12 event MEEndOfPresentation -> 00000000
+events to MEEndOfPresentation -> 00000000
+player sar v.mp4 NV12 video grabber: samples=24 first=666666 last=8333332 clock_start=1 set_clock=1 shutdown=0
+Stop -> 00000000
+player sar v.mp4 NV12 event MESessionTopologyStatus -> 00000000 topostatus=400
+player sar v.mp4 NV12 event MESessionCapabilitiesChanged -> 00000000
+player sar v.mp4 NV12 event MESessionEnded -> 00000000
+player sar v.mp4 NV12 event MESessionStopped -> 00000000
+events to MESessionStopped -> 00000000
+Close -> 00000000
+player sar v.mp4 NV12 event MESessionCapabilitiesChanged -> 00000000
+player sar v.mp4 NV12 event MESessionClosed -> 00000000
+events to MESessionClosed -> 00000000
+source Shutdown -> 00000000
+session Shutdown -> 00000000
+player sar v.mp4 NV12 video after shutdown grabber: samples=24 first=666666 last=8333332 clock_start=1 set_clock=2 shutdown=1
+session final Release -> 00000000 0
+MFShutdown -> 00000000
+player sar av.mp4 NV12: video grabber type MFVideoFormat_NV12 major+subtype only
+LoadLibrary(shlwapi.dll): loaded
+LoadLibrary(mf.dll): loaded
+LoadLibrary(mfplat.dll): loaded
+LoadLibrary(mfplay.dll): loaded
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+MFCreateMediaSession(NULL) -> 00000000 set
+CreateObjectFromURL(av.mp4, MEDIASOURCE) -> 00000000 type=0
+CreatePresentationDescriptor -> 00000000
+stream count -> 00000000 2
+stream 0: major=MFMediaType_Audio selected=1
+stream 0 MFCreateAudioRendererActivate -> 00000000
+stream 1: major=MFMediaType_Video selected=1
+stream 1 MFCreateSampleGrabberSinkActivate(RGB32) -> 00000000
+SetTopology(0) -> 00000000
+player sar av.mp4 NV12 event MESessionTopologySet -> 00000000
+player sar av.mp4 NV12 event MESessionNotifyPresentationTime -> 00000000
+player sar av.mp4 NV12 event MESessionCapabilitiesChanged -> 00000000
+player sar av.mp4 NV12 event MESessionTopologyStatus -> 00000000 topostatus=100
+events to MESessionTopologyStatus(READY) -> 00000000
+Start(GUID_NULL, VT_EMPTY) -> 00000000
+player sar av.mp4 NV12 event MESessionTopologyStatus -> 00000000 topostatus=200
+player sar av.mp4 NV12 event MEExtendedType -> 00000000
+player sar av.mp4 NV12 event MESessionCapabilitiesChanged -> 00000000
+player sar av.mp4 NV12 event MESessionStarted -> 00000000
+events to MESessionStarted -> 00000000
+player sar av.mp4 NV12 full topology node count -> 00000000 6
+player sar av.mp4 NV12 node 0: type=1
+player sar av.mp4 NV12 node 1: type=0
+player sar av.mp4 NV12 node 2: transform objectid=CLSID_MSAACDecMFT in=MFAudioFormat_AAC out=MFAudioFormat_Float
+player sar av.mp4 NV12 node 3: type=1
+player sar av.mp4 NV12 node 4: type=0
+player sar av.mp4 NV12 node 5: transform objectid=CLSID_CMSH264DecoderMFT in=MFVideoFormat_H264 out=MFVideoFormat_NV12
+player sar av.mp4 NV12 event MESessionStreamSinkFormatChanged -> 00000000
+player sar av.mp4 NV12 event MEEndOfPresentation -> 00000000
+events to MEEndOfPresentation -> 00000000
+player sar av.mp4 NV12 video grabber: samples=24 first=666666 last=8333332 clock_start=1 set_clock=1 shutdown=0
+Stop -> 00000000
+player sar av.mp4 NV12 event MESessionTopologyStatus -> 00000000 topostatus=400
+player sar av.mp4 NV12 event MESessionCapabilitiesChanged -> 00000000
+player sar av.mp4 NV12 event MESessionStopped -> 00000000
+events to MESessionStopped -> 00000000
+Close -> 00000000
+player sar av.mp4 NV12 event MESessionCapabilitiesChanged -> 00000000
+player sar av.mp4 NV12 event MESessionClosed -> 00000000
+events to MESessionClosed -> 00000000
+source Shutdown -> 00000000
+session Shutdown -> 00000000
+player sar av.mp4 NV12 video after shutdown grabber: samples=24 first=666666 last=8333332 clock_start=1 set_clock=2 shutdown=1
+session final Release -> 00000000 0
+MFShutdown -> 00000000
+player sar hevc.mp4 RGB32: video grabber type MFVideoFormat_RGB32 major+subtype only
+LoadLibrary(shlwapi.dll): loaded
+LoadLibrary(mf.dll): loaded
+LoadLibrary(mfplat.dll): loaded
+LoadLibrary(mfplay.dll): loaded
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+MFCreateMediaSession(NULL) -> 00000000 set
+CreateObjectFromURL(hevc.mp4, MEDIASOURCE) -> 00000000 type=0
+CreatePresentationDescriptor -> 00000000
+stream count -> 00000000 2
+stream 0: major=MFMediaType_Audio selected=1
+stream 0 MFCreateAudioRendererActivate -> 00000000
+stream 1: major=MFMediaType_Video selected=1
+stream 1 MFCreateSampleGrabberSinkActivate(RGB32) -> 00000000
+SetTopology(0) -> 00000000
+player sar hevc.mp4 RGB32 event MESessionTopologySet -> 00000000
+player sar hevc.mp4 RGB32 event MESessionNotifyPresentationTime -> 00000000
+player sar hevc.mp4 RGB32 event MESessionCapabilitiesChanged -> 00000000
+player sar hevc.mp4 RGB32 event MESessionTopologyStatus -> 00000000 topostatus=100
+events to MESessionTopologyStatus(READY) -> 00000000
+Start(GUID_NULL, VT_EMPTY) -> 00000000
+player sar hevc.mp4 RGB32 event MESessionTopologyStatus -> 00000000 topostatus=200
+player sar hevc.mp4 RGB32 event MEExtendedType -> 00000000
+player sar hevc.mp4 RGB32 event MESessionCapabilitiesChanged -> 00000000
+player sar hevc.mp4 RGB32 event MESessionStarted -> 00000000
+events to MESessionStarted -> 00000000
+player sar hevc.mp4 RGB32 full topology node count -> 00000000 7
+player sar hevc.mp4 RGB32 node 0: type=1
+player sar hevc.mp4 RGB32 node 1: type=0
+player sar hevc.mp4 RGB32 node 2: transform objectid=CLSID_MSAACDecMFT in=MFAudioFormat_AAC out=MFAudioFormat_Float
+player sar hevc.mp4 RGB32 node 3: type=1
+player sar hevc.mp4 RGB32 node 4: type=0
+player sar hevc.mp4 RGB32 node 5: transform objectid=other in=MFVideoFormat_HEVC out=MFVideoFormat_NV12
+player sar hevc.mp4 RGB32 node 6: transform objectid=CLSID_CColorConvertDMO in=MFVideoFormat_NV12 out=MFVideoFormat_RGB32
+player sar hevc.mp4 RGB32 event MESessionStreamSinkFormatChanged -> 00000000
+player sar hevc.mp4 RGB32 event MEEndOfPresentation -> 00000000
+events to MEEndOfPresentation -> 00000000
+player sar hevc.mp4 RGB32 video grabber: samples=24 first=666666 last=8333333 clock_start=1 set_clock=1 shutdown=0
+Stop -> 00000000
+player sar hevc.mp4 RGB32 event MESessionTopologyStatus -> 00000000 topostatus=400
+player sar hevc.mp4 RGB32 event MESessionCapabilitiesChanged -> 00000000
+player sar hevc.mp4 RGB32 event MESessionStopped -> 00000000
+events to MESessionStopped -> 00000000
+Close -> 00000000
+player sar hevc.mp4 RGB32 event MESessionCapabilitiesChanged -> 00000000
+player sar hevc.mp4 RGB32 event MESessionClosed -> 00000000
+events to MESessionClosed -> 00000000
+source Shutdown -> 00000000
+session Shutdown -> 00000000
+player sar hevc.mp4 RGB32 video after shutdown grabber: samples=24 first=666666 last=8333333 clock_start=1 set_clock=2 shutdown=1
+session final Release -> 00000000 0
+MFShutdown -> 00000000
+MFStartup again -> 00000000
+MFTEnumEx(VIDEO_DECODER, SYNC|ASYNC|HARDWARE|SORTANDFILTER, H264) after restart -> 00000000 1
+first activate: friendly name length=32 clsid=CLSID_CMSH264DecoderMFT hardware=0
+MFShutdown after restart -> 00000000
+== M7 D3D11 caps
+D3D11CreateDevice(HARDWARE, VIDEO_SUPPORT) -> 00000000 fl=0xb000
+CheckFormatSupport(NV12) -> 00000000 0xfa82c320
+CheckFeatureSupport(FORMAT_SUPPORT2, NV12) -> 00000000 0x00014480
+CheckFormatSupport(P010) -> 00000000 0x3a82c320
+CheckFeatureSupport(FORMAT_SUPPORT2, P010) -> 00000000 0x00014480
+CheckFormatSupport(P016) -> 80004005 0x00000000
+CheckFeatureSupport(FORMAT_SUPPORT2, P016) -> 80004005 0x00000000
+CheckFormatSupport(YUY2) -> 00000000 0x3a820320
+CheckFeatureSupport(FORMAT_SUPPORT2, YUY2) -> 00000000 0x00014480
+CheckFormatSupport(AYUV) -> 00000000 0x2a82f320
+CheckFeatureSupport(FORMAT_SUPPORT2, AYUV) -> 00000000 0x00000480
+CheckFormatSupport(Y210) -> 00000000 0x22820320
+CheckFeatureSupport(FORMAT_SUPPORT2, Y210) -> 00000000 0x00000480
+CheckFormatSupport(Y410) -> 00000000 0x2a820320
+CheckFeatureSupport(FORMAT_SUPPORT2, Y410) -> 00000000 0x00000480
+CheckFormatSupport(NV11) -> 80004005 0x00000000
+CheckFeatureSupport(FORMAT_SUPPORT2, NV11) -> 80004005 0x00000000
+CheckFormatSupport(420_OPAQUE) -> 00000000 0x38000020
+CheckFeatureSupport(FORMAT_SUPPORT2, 420_OPAQUE) -> 00000000 0x00000400
+CheckFormatSupport(B8G8R8A8_UNORM) -> 00000000 0x33fef3f3
+CheckFeatureSupport(FORMAT_SUPPORT2, B8G8R8A8_UNORM) -> 00000000 0x000146c0
+CheckFormatSupport(R8_UNORM) -> 00000000 0x02f6f3f3
+CheckFeatureSupport(FORMAT_SUPPORT2, R8_UNORM) -> 00000000 0x000006c0
+CreateTexture2D(NV12 176x144, BIND_DECODER) -> 00000000 bind=0x200 misc=0x0 array=1
+CreateTexture2D(NV12 176x144, BIND_DECODER|SHADER_RESOURCE) -> 00000000 bind=0x208 misc=0x0 array=1
+CreateTexture2D(NV12 176x144, BIND_DECODER|RENDER_TARGET) -> 80070057
+CreateTexture2D(NV12 176x144, BIND_DECODER array 23) -> 00000000 bind=0x200 misc=0x0 array=23
+CreateTexture2D(NV12 176x144, BIND_DECODER|SHADER_RESOURCE array 11) -> 00000000 bind=0x208 misc=0x0 array=11
+CreateTexture2D(NV12 176x144, BIND_DECODER misc SHARED|SHARED_NTHANDLE) -> 00000000 bind=0x200 misc=0x802 array=1
+CreateTexture2D(NV12 176x144, BIND_DECODER misc SHARED_KEYEDMUTEX) -> 00000000 bind=0x200 misc=0x100 array=1
+CreateTexture2D(NV12 176x144, BIND_DECODER misc SHARED) -> 00000000 bind=0x200 misc=0x2 array=1
+CreateTexture2D(NV12 176x144, SHADER_RESOURCE misc SHARED|SHARED_NTHANDLE) -> 00000000 bind=0x8 misc=0x802 array=1
+CreateTexture2D(NV12 176x144, BIND_VIDEO_ENCODER) -> 00000000 bind=0x400 misc=0x0 array=1
+CreateTexture2D(NV12 176x144, BIND_DECODER|UNORDERED_ACCESS) -> 00000000 bind=0x280 misc=0x0 array=1
+CreateTexture2D(P010 176x144, BIND_DECODER) -> 00000000 bind=0x200 misc=0x0 array=1
+CreateTexture2D(P010 176x144, BIND_DECODER|SHADER_RESOURCE) -> 00000000 bind=0x208 misc=0x0 array=1
+CreateTexture2D(P010 176x144, BIND_DECODER|RENDER_TARGET) -> 80070057
+CreateTexture2D(P010 176x144, BIND_DECODER array 23) -> 00000000 bind=0x200 misc=0x0 array=23
+CreateTexture2D(P010 176x144, BIND_DECODER|SHADER_RESOURCE array 11) -> 00000000 bind=0x208 misc=0x0 array=11
+CreateTexture2D(P010 176x144, BIND_DECODER misc SHARED|SHARED_NTHANDLE) -> 00000000 bind=0x200 misc=0x802 array=1
+CreateTexture2D(P010 176x144, BIND_DECODER misc SHARED_KEYEDMUTEX) -> 00000000 bind=0x200 misc=0x100 array=1
+CreateTexture2D(P010 176x144, BIND_DECODER misc SHARED) -> 00000000 bind=0x200 misc=0x2 array=1
+CreateTexture2D(P010 176x144, SHADER_RESOURCE misc SHARED|SHARED_NTHANDLE) -> 00000000 bind=0x8 misc=0x802 array=1
+CreateTexture2D(P010 176x144, BIND_VIDEO_ENCODER) -> 80070057
+CreateTexture2D(P010 176x144, BIND_DECODER|UNORDERED_ACCESS) -> 00000000 bind=0x280 misc=0x0 array=1
+CreateTexture2D(B8G8R8A8_UNORM 176x144, BIND_DECODER) -> 80070057
+CreateTexture2D(B8G8R8A8_UNORM 176x144, BIND_DECODER|SHADER_RESOURCE) -> 80070057
+CreateTexture2D(B8G8R8A8_UNORM 176x144, BIND_DECODER|RENDER_TARGET) -> 80070057
+CreateTexture2D(B8G8R8A8_UNORM 176x144, BIND_DECODER array 23) -> 80070057
+CreateTexture2D(B8G8R8A8_UNORM 176x144, BIND_DECODER|SHADER_RESOURCE array 11) -> 80070057
+CreateTexture2D(B8G8R8A8_UNORM 176x144, BIND_DECODER misc SHARED|SHARED_NTHANDLE) -> 80070057
+CreateTexture2D(B8G8R8A8_UNORM 176x144, BIND_DECODER misc SHARED_KEYEDMUTEX) -> 80070057
+CreateTexture2D(B8G8R8A8_UNORM 176x144, BIND_DECODER misc SHARED) -> 80070057
+CreateTexture2D(B8G8R8A8_UNORM 176x144, SHADER_RESOURCE misc SHARED|SHARED_NTHANDLE) -> 00000000 bind=0x8 misc=0x802 array=1
+CreateTexture2D(B8G8R8A8_UNORM 176x144, BIND_VIDEO_ENCODER) -> 80070057
+CreateTexture2D(B8G8R8A8_UNORM 176x144, BIND_DECODER|UNORDERED_ACCESS) -> 80070057
+CreateTexture2D(R8_UNORM 176x144, BIND_DECODER) -> 80070057
+CreateTexture2D(R8_UNORM 176x144, BIND_DECODER|SHADER_RESOURCE) -> 80070057
+CreateTexture2D(R8_UNORM 176x144, BIND_DECODER|RENDER_TARGET) -> 80070057
+CreateTexture2D(R8_UNORM 176x144, BIND_DECODER array 23) -> 80070057
+CreateTexture2D(R8_UNORM 176x144, BIND_DECODER|SHADER_RESOURCE array 11) -> 80070057
+CreateTexture2D(R8_UNORM 176x144, BIND_DECODER misc SHARED|SHARED_NTHANDLE) -> 80070057
+CreateTexture2D(R8_UNORM 176x144, BIND_DECODER misc SHARED_KEYEDMUTEX) -> 80070057
+CreateTexture2D(R8_UNORM 176x144, BIND_DECODER misc SHARED) -> 80070057
+CreateTexture2D(R8_UNORM 176x144, SHADER_RESOURCE misc SHARED|SHARED_NTHANDLE) -> 00000000 bind=0x8 misc=0x802 array=1
+CreateTexture2D(R8_UNORM 176x144, BIND_VIDEO_ENCODER) -> 80070057
+CreateTexture2D(R8_UNORM 176x144, BIND_DECODER|UNORDERED_ACCESS) -> 80070057
+CreateTexture2D(NV12 175x143, BIND_DECODER) -> 80070057
+device QI ID3D11VideoDevice -> 00000000 set
+== M7 reader D3D
+== Reader D3D
+D3D11CreateDevice(HARDWARE, VIDEO_SUPPORT|BGRA_SUPPORT) -> 00000000
+driver: hardware+video
+feature level: D3D_FEATURE_LEVEL_11_0
+ResetDevice -> 00000000
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 create -> 00000000
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 SetCurrentMediaType -> 00000000
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 first sample: dxgi format=103 192x144 array=24 usage=0 bind=0x600 misc=0x0 sub=0 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 transforms: count=1 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL] end=c00d36bf
+D3D_MANAGER MFVideoFormat_NV12 create -> 00000000
+D3D_MANAGER MFVideoFormat_NV12 SetCurrentMediaType -> 00000000
+D3D_MANAGER MFVideoFormat_NV12 first sample: dxgi format=103 192x144 array=24 usage=0 bind=0x600 misc=0x0 sub=0 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED
+D3D_MANAGER MFVideoFormat_NV12 transforms: count=1 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL] end=c00d36bf
+D3D_MANAGER+D3D_OPTIONAL MFVideoFormat_NV12 create -> 00000000
+D3D_MANAGER+D3D_OPTIONAL MFVideoFormat_NV12 SetCurrentMediaType -> 00000000
+D3D_MANAGER+D3D_OPTIONAL MFVideoFormat_NV12 first sample: dxgi format=103 192x144 array=24 usage=0 bind=0x600 misc=0x0 sub=0 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED
+D3D_MANAGER+D3D_OPTIONAL MFVideoFormat_NV12 transforms: count=1 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL] end=c00d36bf
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 create -> 00000000
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 SetCurrentMediaType -> 00000000
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 first sample: dxgi format=103 192x144 array=1 usage=0 bind=0x400 misc=0x0 sub=0 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 transforms: count=1 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL] end=c00d36bf
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_NV12 create -> 00000000
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_NV12 SetCurrentMediaType -> 00000000
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_NV12 first sample: dxgi format=103 192x144 array=1 usage=0 bind=0x400 misc=0x0 sub=0 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_NV12 transforms: count=1 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL] end=c00d36bf
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 create -> 00000000
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 SetCurrentMediaType -> 00000000
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 first sample: dxgi format=88 176x144 array=1 usage=0 bind=0x28 misc=0x0 sub=0 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 transforms: count=2 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL,MFT_CATEGORY_VIDEO_PROCESSOR/GUID_NULL] end=c00d36bf
+D3D_MANAGER MFVideoFormat_RGB32 create -> 00000000
+D3D_MANAGER MFVideoFormat_RGB32 SetCurrentMediaType -> c00d36b4
+D3D_MANAGER+D3D_OPTIONAL MFVideoFormat_RGB32 create -> 00000000
+D3D_MANAGER+D3D_OPTIONAL MFVideoFormat_RGB32 SetCurrentMediaType -> c00d36b4
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_RGB32 create -> 00000000
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_RGB32 SetCurrentMediaType -> c00d36b4
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_RGB32 create -> 00000000
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_RGB32 SetCurrentMediaType -> 00000000
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_RGB32 first sample: dxgi format=88 176x144 array=1 usage=0 bind=0x28 misc=0x0 sub=0 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_RGB32 transforms: count=2 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL,MFT_CATEGORY_VIDEO_PROCESSOR/GUID_NULL] end=c00d36bf
+D3D_MANAGER+ADVANCED MFVideoFormat_ARGB32 create -> 00000000
+D3D_MANAGER+ADVANCED MFVideoFormat_ARGB32 SetCurrentMediaType -> 00000000
+D3D_MANAGER+ADVANCED MFVideoFormat_ARGB32 first sample: dxgi format=87 176x144 array=1 usage=0 bind=0x28 misc=0x0 sub=0 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED
+D3D_MANAGER+ADVANCED MFVideoFormat_ARGB32 transforms: count=2 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL,MFT_CATEGORY_VIDEO_PROCESSOR/GUID_NULL] end=c00d36bf
+D3D_MANAGER MFVideoFormat_ARGB32 create -> 00000000
+D3D_MANAGER MFVideoFormat_ARGB32 SetCurrentMediaType -> c00d36b4
+D3D_MANAGER+D3D_OPTIONAL MFVideoFormat_ARGB32 create -> 00000000
+D3D_MANAGER+D3D_OPTIONAL MFVideoFormat_ARGB32 SetCurrentMediaType -> c00d36b4
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_ARGB32 create -> 00000000
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_ARGB32 SetCurrentMediaType -> c00d36b4
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_ARGB32 create -> 00000000
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_ARGB32 SetCurrentMediaType -> 00000000
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_ARGB32 first sample: dxgi format=87 176x144 array=1 usage=0 bind=0x28 misc=0x0 sub=0 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED
+D3D_MANAGER+ADVANCED+DISABLE_DXVA MFVideoFormat_ARGB32 transforms: count=2 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL,MFT_CATEGORY_VIDEO_PROCESSOR/GUID_NULL] end=c00d36bf
+== M7 D3D video more
+bits: 32
+H264 h264_m7_720 SET_D3D_MANAGER(dxgi manager) -> 00000000
+H264 h264_m7_720 manager refcount before=1 after=2
+H264 h264_m7_720 configure -> 00000000
+H264 h264_m7_720 output types -> c00d36b9 count=5 [NV12,YV12,IYUV,I420,YUY2]
+H264 h264_m7_720 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_m7_720 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=1843200 align=0
+H264 h264_m7_720 with MFVideoFormat_NV12 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_m7_720 with MFVideoFormat_NV12 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=1843200 align=0
+H264 h264_m7_720 with MFVideoFormat_YV12 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_m7_720 with MFVideoFormat_YV12 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=1843200 align=0
+H264 h264_m7_720 with MFVideoFormat_IYUV GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_m7_720 with MFVideoFormat_IYUV GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=1843200 align=0
+H264 h264_m7_720 with MFVideoFormat_I420 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_m7_720 with MFVideoFormat_I420 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=1843200 align=0
+H264 h264_m7_720 with MFVideoFormat_YUY2 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_m7_720 with MFVideoFormat_YUY2 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=1843200 align=0
+H264 h264_m7_720 stream change after 0 outputs; SetOutputType -> 00000000
+H264 h264_m7_720 texture: 1280x720 fmt=DXGI_FORMAT_NV12 array=12 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_m7_720 output 0: buffers=1 dxgi=1 sub=0 barcode=0
+H264 h264_m7_720 output 1: buffers=1 dxgi=1 sub=3 barcode=1
+H264 h264_m7_720 output 2: buffers=1 dxgi=1 sub=2 barcode=2
+H264 h264_m7_720 drain output 3: buffers=1 dxgi=1 sub=4 barcode=3
+H264 h264_m7_720 drain output 4: buffers=1 dxgi=1 sub=1 barcode=4
+H264 h264_m7_720 drain output 5: buffers=1 dxgi=1 sub=7 barcode=5
+H264 h264_m7_720 drain output 6: buffers=1 dxgi=1 sub=6 barcode=6
+H264 h264_m7_720 drain output 7: buffers=1 dxgi=1 sub=8 barcode=7
+H264 h264_m7_720 drain output 8: buffers=1 dxgi=1 sub=5 barcode=8
+H264 h264_m7_720 drain output 9: buffers=1 dxgi=1 sub=10 barcode=9
+H264 h264_m7_720 drain output 10: buffers=1 dxgi=1 sub=9 barcode=10
+H264 h264_m7_720 drain output 11: buffers=1 dxgi=1 sub=11 barcode=11
+H264 h264_m7_720 drain output 12: buffers=1 dxgi=1 sub=0 barcode=12
+H264 h264_m7_720 drain output 13: buffers=1 dxgi=1 sub=2 barcode=13
+H264 h264_m7_720 drain output 14: buffers=1 dxgi=1 sub=3 barcode=14
+H264 h264_m7_720 drain output 15: buffers=1 dxgi=1 sub=1 barcode=15
+H264 h264_m7_720 drain output 16: buffers=1 dxgi=1 sub=4 barcode=16
+H264 h264_m7_720 drain output 17: buffers=1 dxgi=1 sub=6 barcode=17
+H264 h264_m7_720 drain output 18: buffers=1 dxgi=1 sub=7 barcode=18
+H264 h264_m7_720 drain output 19: buffers=1 dxgi=1 sub=5 barcode=19
+H264 h264_m7_720 drain output 20: buffers=1 dxgi=1 sub=8 barcode=20
+H264 h264_m7_720 drain output 21: buffers=1 dxgi=1 sub=9 barcode=21
+H264 h264_m7_720 drain output 22: buffers=1 dxgi=1 sub=10 barcode=22
+H264 h264_m7_720 drain output 23: buffers=1 dxgi=1 sub=11 barcode=23
+H264 h264_m7_720 outputs=24 distinct_textures=1 subs=[0,3,2,4,1,7,6,8,5,10,9,11,0,2,3,1,4,6,7,5,8,9,10,11]
+H264 h264_m7_720 ProcessOutput with a client sample -> c00d6d72 sample=client
+H264 h264_m7_720 NOTIFY_START_OF_STREAM after flush -> 00000000
+H264 h264_m7_720 hold texture: 1280x720 fmt=DXGI_FORMAT_NV12 array=12 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_m7_720 hold output 0: buffers=1 dxgi=1 sub=0 barcode=0
+H264 h264_m7_720 hold output 1: buffers=1 dxgi=1 sub=1 barcode=1
+H264 h264_m7_720 hold output 2: buffers=1 dxgi=1 sub=3 barcode=2
+H264 h264_m7_720 hold output 3: buffers=1 dxgi=1 sub=4 barcode=3
+H264 h264_m7_720 hold output 4: buffers=1 dxgi=1 sub=2 barcode=4
+H264 h264_m7_720 hold output 5: buffers=1 dxgi=1 sub=5 barcode=5
+H264 h264_m7_720 hold output 6: buffers=1 dxgi=1 sub=7 barcode=6
+H264 h264_m7_720 hold output 7: buffers=1 dxgi=1 sub=8 barcode=7
+H264 h264_m7_720 hold ProcessOutput after 8 outputs: blocks
+H264 h264_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_m7_720 hold output 8: buffers=1 dxgi=1 sub=6 barcode=8
+H264 h264_m7_720 hold output 9: buffers=1 dxgi=1 sub=10 barcode=9
+H264 h264_m7_720 hold output 10: buffers=1 dxgi=1 sub=9 barcode=10
+H264 h264_m7_720 hold output 11: buffers=1 dxgi=1 sub=11 barcode=11
+H264 h264_m7_720 hold ProcessOutput after 12 outputs: blocks
+H264 h264_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_m7_720 hold ProcessOutput after 12 outputs: blocks
+H264 h264_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_m7_720 hold ProcessOutput after 12 outputs: blocks
+H264 h264_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_m7_720 hold ProcessOutput after 12 outputs: blocks
+H264 h264_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_m7_720 hold ProcessOutput after 12 outputs: blocks
+H264 h264_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_m7_720 hold output 12: buffers=1 dxgi=1 sub=0 barcode=12
+H264 h264_m7_720 hold output 13: buffers=1 dxgi=1 sub=3 barcode=13
+H264 h264_m7_720 hold ProcessOutput after 14 outputs: blocks
+H264 h264_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_m7_720 hold output 14: buffers=1 dxgi=1 sub=1 barcode=14
+H264 h264_m7_720 hold output 15: buffers=1 dxgi=1 sub=2 barcode=15
+H264 h264_m7_720 hold ProcessOutput after 16 outputs: blocks
+H264 h264_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_m7_720 hold drain ProcessOutput after 16 outputs: blocks
+H264 h264_m7_720 hold drain after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_m7_720 hold drain output 16: buffers=1 dxgi=1 sub=4 barcode=16
+H264 h264_m7_720 hold drain output 17: buffers=1 dxgi=1 sub=7 barcode=17
+H264 h264_m7_720 hold drain ProcessOutput after 18 outputs: blocks
+H264 h264_m7_720 hold drain after one release the blocked ProcessOutput returns -> 00000000 0
+H264 h264_m7_720 hold drain ProcessOutput stays blocked; codec run ends here
+H264 h264_m7_720 child process exit 00005354
+H264 h264_m7_1080 SET_D3D_MANAGER(dxgi manager) -> 00000000
+H264 h264_m7_1080 manager refcount before=1 after=2
+H264 h264_m7_1080 configure -> 00000000
+H264 h264_m7_1080 output types -> c00d36b9 count=5 [NV12,YV12,IYUV,I420,YUY2]
+H264 h264_m7_1080 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_m7_1080 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=4147200 align=0
+H264 h264_m7_1080 with MFVideoFormat_NV12 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_m7_1080 with MFVideoFormat_NV12 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=4147200 align=0
+H264 h264_m7_1080 with MFVideoFormat_YV12 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_m7_1080 with MFVideoFormat_YV12 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=4147200 align=0
+H264 h264_m7_1080 with MFVideoFormat_IYUV GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_m7_1080 with MFVideoFormat_IYUV GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=4147200 align=0
+H264 h264_m7_1080 with MFVideoFormat_I420 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_m7_1080 with MFVideoFormat_I420 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=4147200 align=0
+H264 h264_m7_1080 with MFVideoFormat_YUY2 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_m7_1080 with MFVideoFormat_YUY2 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=4147200 align=0
+H264 h264_m7_1080 stream change after 0 outputs; SetOutputType -> 00000000
+H264 h264_m7_1080 texture: 1920x1088 fmt=DXGI_FORMAT_NV12 array=11 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_m7_1080 output 0: buffers=1 dxgi=1 sub=0 barcode=0
+H264 h264_m7_1080 output 1: buffers=1 dxgi=1 sub=3 barcode=1
+H264 h264_m7_1080 output 2: buffers=1 dxgi=1 sub=2 barcode=2
+H264 h264_m7_1080 drain output 3: buffers=1 dxgi=1 sub=4 barcode=3
+H264 h264_m7_1080 drain output 4: buffers=1 dxgi=1 sub=1 barcode=4
+H264 h264_m7_1080 drain output 5: buffers=1 dxgi=1 sub=7 barcode=5
+H264 h264_m7_1080 drain output 6: buffers=1 dxgi=1 sub=6 barcode=6
+H264 h264_m7_1080 drain output 7: buffers=1 dxgi=1 sub=8 barcode=7
+H264 h264_m7_1080 drain output 8: buffers=1 dxgi=1 sub=5 barcode=8
+H264 h264_m7_1080 drain output 9: buffers=1 dxgi=1 sub=10 barcode=9
+H264 h264_m7_1080 drain output 10: buffers=1 dxgi=1 sub=9 barcode=10
+H264 h264_m7_1080 drain output 11: buffers=1 dxgi=1 sub=0 barcode=11
+H264 h264_m7_1080 drain output 12: buffers=1 dxgi=1 sub=3 barcode=12
+H264 h264_m7_1080 drain output 13: buffers=1 dxgi=1 sub=4 barcode=13
+H264 h264_m7_1080 drain output 14: buffers=1 dxgi=1 sub=2 barcode=14
+H264 h264_m7_1080 drain output 15: buffers=1 dxgi=1 sub=7 barcode=15
+H264 h264_m7_1080 drain output 16: buffers=1 dxgi=1 sub=1 barcode=16
+H264 h264_m7_1080 drain output 17: buffers=1 dxgi=1 sub=8 barcode=17
+H264 h264_m7_1080 drain output 18: buffers=1 dxgi=1 sub=6 barcode=18
+H264 h264_m7_1080 drain output 19: buffers=1 dxgi=1 sub=10 barcode=19
+H264 h264_m7_1080 drain output 20: buffers=1 dxgi=1 sub=5 barcode=20
+H264 h264_m7_1080 drain output 21: buffers=1 dxgi=1 sub=0 barcode=21
+H264 h264_m7_1080 drain output 22: buffers=1 dxgi=1 sub=9 barcode=22
+H264 h264_m7_1080 drain output 23: buffers=1 dxgi=1 sub=3 barcode=23
+H264 h264_m7_1080 outputs=24 distinct_textures=1 subs=[0,3,2,4,1,7,6,8,5,10,9,0,3,4,2,7,1,8,6,10,5,0,9,3]
+H264 h264_m7_1080 ProcessOutput with a client sample -> c00d6d72 sample=client
+H264 h264_m7_1080 NOTIFY_START_OF_STREAM after flush -> 00000000
+H264 h264_m7_1080 hold texture: 1920x1088 fmt=DXGI_FORMAT_NV12 array=11 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_m7_1080 hold output 0: buffers=1 dxgi=1 sub=4 barcode=0
+H264 h264_m7_1080 hold output 1: buffers=1 dxgi=1 sub=1 barcode=1
+H264 h264_m7_1080 hold output 2: buffers=1 dxgi=1 sub=7 barcode=2
+H264 h264_m7_1080 hold output 3: buffers=1 dxgi=1 sub=8 barcode=3
+H264 h264_m7_1080 hold output 4: buffers=1 dxgi=1 sub=2 barcode=4
+H264 h264_m7_1080 hold output 5: buffers=1 dxgi=1 sub=5 barcode=5
+H264 h264_m7_1080 hold output 6: buffers=1 dxgi=1 sub=10 barcode=6
+H264 h264_m7_1080 hold output 7: buffers=1 dxgi=1 sub=0 barcode=7
+H264 h264_m7_1080 hold output 8: buffers=1 dxgi=1 sub=6 barcode=8
+H264 h264_m7_1080 hold output 9: buffers=1 dxgi=1 sub=3 barcode=9
+H264 h264_m7_1080 hold ProcessOutput after 10 outputs: blocks
+H264 h264_m7_1080 hold after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_m7_1080 hold ProcessOutput after 10 outputs: blocks
+H264 h264_m7_1080 hold after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_m7_1080 hold output 10: buffers=1 dxgi=1 sub=9 barcode=10
+H264 h264_m7_1080 hold output 11: buffers=1 dxgi=1 sub=4 barcode=11
+H264 h264_m7_1080 hold ProcessOutput after 12 outputs: blocks
+H264 h264_m7_1080 hold after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_m7_1080 hold ProcessOutput after 12 outputs: blocks
+H264 h264_m7_1080 hold after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_m7_1080 hold ProcessOutput after 12 outputs: blocks
+H264 h264_m7_1080 hold after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_m7_1080 hold ProcessOutput after 12 outputs: blocks
+H264 h264_m7_1080 hold after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_m7_1080 hold output 12: buffers=1 dxgi=1 sub=1 barcode=12
+H264 h264_m7_1080 hold output 13: buffers=1 dxgi=1 sub=8 barcode=13
+H264 h264_m7_1080 hold ProcessOutput after 14 outputs: blocks
+H264 h264_m7_1080 hold after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_m7_1080 hold output 14: buffers=1 dxgi=1 sub=7 barcode=14
+H264 h264_m7_1080 hold output 15: buffers=1 dxgi=1 sub=5 barcode=15
+H264 h264_m7_1080 hold ProcessOutput after 16 outputs: blocks
+H264 h264_m7_1080 hold after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_m7_1080 hold output 16: buffers=1 dxgi=1 sub=2 barcode=16
+H264 h264_m7_1080 hold output 17: buffers=1 dxgi=1 sub=0 barcode=17
+H264 h264_m7_1080 hold ProcessOutput after 18 outputs: blocks
+H264 h264_m7_1080 hold after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_m7_1080 hold drain ProcessOutput after 18 outputs: blocks
+H264 h264_m7_1080 hold drain after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_m7_1080 hold drain output 18: buffers=1 dxgi=1 sub=10 barcode=18
+H264 h264_m7_1080 hold drain output 19: buffers=1 dxgi=1 sub=3 barcode=19
+H264 h264_m7_1080 hold drain ProcessOutput after 20 outputs: blocks
+H264 h264_m7_1080 hold drain after one release the blocked ProcessOutput returns -> 00000000 0
+H264 h264_m7_1080 hold drain ProcessOutput stays blocked; codec run ends here
+H264 h264_m7_1080 child process exit 00005354
+HEVC hevc_m7_720 SET_D3D_MANAGER(dxgi manager) -> 00000000
+HEVC hevc_m7_720 manager refcount before=1 after=2
+HEVC hevc_m7_720 configure -> 00000000
+HEVC hevc_m7_720 output types -> c00d36b9 count=1 [NV12]
+HEVC hevc_m7_720 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER size=1382400 lookahead=0 align=0
+HEVC hevc_m7_720 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=1382400 align=0
+HEVC hevc_m7_720 with MFVideoFormat_NV12 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER size=1382400 lookahead=0 align=0
+HEVC hevc_m7_720 with MFVideoFormat_NV12 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=1382400 align=0
+HEVC hevc_m7_720 stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_m7_720 texture: 1280x720 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_m7_720 output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_m7_720 output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_m7_720 output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_m7_720 output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_m7_720 output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_m7_720 output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_m7_720 output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_m7_720 output 7: buffers=1 dxgi=1 sub=0 barcode=7
+HEVC hevc_m7_720 output 8: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_m7_720 output 9: buffers=1 dxgi=1 sub=0 barcode=9
+HEVC hevc_m7_720 output 10: buffers=1 dxgi=1 sub=0 barcode=10
+HEVC hevc_m7_720 output 11: buffers=1 dxgi=1 sub=0 barcode=11
+HEVC hevc_m7_720 output 12: buffers=1 dxgi=1 sub=0 barcode=12
+HEVC hevc_m7_720 output 13: buffers=1 dxgi=1 sub=0 barcode=13
+HEVC hevc_m7_720 output 14: buffers=1 dxgi=1 sub=0 barcode=14
+HEVC hevc_m7_720 output 15: buffers=1 dxgi=1 sub=0 barcode=15
+HEVC hevc_m7_720 output 16: buffers=1 dxgi=1 sub=0 barcode=16
+HEVC hevc_m7_720 output 17: buffers=1 dxgi=1 sub=0 barcode=17
+HEVC hevc_m7_720 output 18: buffers=1 dxgi=1 sub=0 barcode=18
+HEVC hevc_m7_720 output 19: buffers=1 dxgi=1 sub=0 barcode=19
+HEVC hevc_m7_720 drain output 20: buffers=1 dxgi=1 sub=0 barcode=20
+HEVC hevc_m7_720 drain output 21: buffers=1 dxgi=1 sub=0 barcode=21
+HEVC hevc_m7_720 drain output 22: buffers=1 dxgi=1 sub=0 barcode=22
+HEVC hevc_m7_720 drain output 23: buffers=1 dxgi=1 sub=0 barcode=24
+HEVC hevc_m7_720 outputs=24 distinct_textures=6 subs=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+HEVC hevc_m7_720 ProcessOutput with a client sample -> 80070057 sample=client
+HEVC hevc_m7_720 NOTIFY_START_OF_STREAM after flush -> 00000000
+HEVC hevc_m7_720 hold texture: 1280x720 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_m7_720 hold output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_m7_720 hold output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_m7_720 hold output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_m7_720 hold output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_m7_720 hold output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_m7_720 hold output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_m7_720 hold output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_m7_720 hold output 7: buffers=1 dxgi=1 sub=0 barcode=7
+HEVC hevc_m7_720 hold output 8: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_m7_720 hold output 9: buffers=1 dxgi=1 sub=0 barcode=9
+HEVC hevc_m7_720 hold output 10: buffers=1 dxgi=1 sub=0 barcode=10
+HEVC hevc_m7_720 hold ProcessOutput after 11 outputs: blocks
+HEVC hevc_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold output 11: buffers=1 dxgi=1 sub=0 barcode=11
+HEVC hevc_m7_720 hold ProcessOutput after 12 outputs: blocks
+HEVC hevc_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold output 12: buffers=1 dxgi=1 sub=0 barcode=12
+HEVC hevc_m7_720 hold ProcessOutput after 13 outputs: blocks
+HEVC hevc_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold output 13: buffers=1 dxgi=1 sub=0 barcode=13
+HEVC hevc_m7_720 hold ProcessOutput after 14 outputs: blocks
+HEVC hevc_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold output 14: buffers=1 dxgi=1 sub=0 barcode=14
+HEVC hevc_m7_720 hold ProcessOutput after 15 outputs: blocks
+HEVC hevc_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold output 15: buffers=1 dxgi=1 sub=0 barcode=15
+HEVC hevc_m7_720 hold ProcessOutput after 16 outputs: blocks
+HEVC hevc_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold output 16: buffers=1 dxgi=1 sub=0 barcode=16
+HEVC hevc_m7_720 hold ProcessOutput after 17 outputs: blocks
+HEVC hevc_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold output 17: buffers=1 dxgi=1 sub=0 barcode=17
+HEVC hevc_m7_720 hold ProcessOutput after 18 outputs: blocks
+HEVC hevc_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold output 18: buffers=1 dxgi=1 sub=0 barcode=18
+HEVC hevc_m7_720 hold ProcessOutput after 19 outputs: blocks
+HEVC hevc_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold output 19: buffers=1 dxgi=1 sub=0 barcode=19
+HEVC hevc_m7_720 hold ProcessOutput after 20 outputs: blocks
+HEVC hevc_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold output 20: buffers=1 dxgi=1 sub=0 barcode=20
+HEVC hevc_m7_720 hold ProcessOutput after 21 outputs: blocks
+HEVC hevc_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold output 21: buffers=1 dxgi=1 sub=0 barcode=21
+HEVC hevc_m7_720 hold ProcessOutput after 22 outputs: blocks
+HEVC hevc_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold output 22: buffers=1 dxgi=1 sub=0 barcode=22
+HEVC hevc_m7_720 hold ProcessOutput after 23 outputs: blocks
+HEVC hevc_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold output 23: buffers=1 dxgi=1 sub=0 barcode=23
+HEVC hevc_m7_720 hold ProcessOutput after 24 outputs: blocks
+HEVC hevc_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold output 24: buffers=1 dxgi=1 sub=0 barcode=24
+HEVC hevc_m7_720 hold ProcessOutput after 25 outputs: blocks
+HEVC hevc_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold output 25: buffers=1 dxgi=1 sub=0 barcode=25
+HEVC hevc_m7_720 hold ProcessOutput after 26 outputs: blocks
+HEVC hevc_m7_720 hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold drain output 26: buffers=1 dxgi=1 sub=0 barcode=26
+HEVC hevc_m7_720 hold drain ProcessOutput after 27 outputs: blocks
+HEVC hevc_m7_720 hold drain after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold drain output 27: buffers=1 dxgi=1 sub=0 barcode=27
+HEVC hevc_m7_720 hold drain ProcessOutput after 28 outputs: blocks
+HEVC hevc_m7_720 hold drain after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold drain output 28: buffers=1 dxgi=1 sub=0 barcode=28
+HEVC hevc_m7_720 hold drain output 29: buffers=1 dxgi=1 sub=0 barcode=29
+HEVC hevc_m7_720 hold outputs=30 distinct_textures=13 subs=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+HEVC hevc_m7_720 hold min=0 texture: 1280x720 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_m7_720 hold min=0 output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_m7_720 hold min=0 output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_m7_720 hold min=0 output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_m7_720 hold min=0 output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_m7_720 hold min=0 output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_m7_720 hold min=0 output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_m7_720 hold min=0 output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_m7_720 hold min=0 output 7: buffers=1 dxgi=1 sub=0 barcode=7
+HEVC hevc_m7_720 hold min=0 output 8: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_m7_720 hold min=0 output 9: buffers=1 dxgi=1 sub=0 barcode=9
+HEVC hevc_m7_720 hold min=0 output 10: buffers=1 dxgi=1 sub=0 barcode=10
+HEVC hevc_m7_720 hold min=0 ProcessOutput after 11 outputs: blocks
+HEVC hevc_m7_720 hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=0 output 11: buffers=1 dxgi=1 sub=0 barcode=11
+HEVC hevc_m7_720 hold min=0 ProcessOutput after 12 outputs: blocks
+HEVC hevc_m7_720 hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=0 output 12: buffers=1 dxgi=1 sub=0 barcode=12
+HEVC hevc_m7_720 hold min=0 ProcessOutput after 13 outputs: blocks
+HEVC hevc_m7_720 hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=0 output 13: buffers=1 dxgi=1 sub=0 barcode=13
+HEVC hevc_m7_720 hold min=0 ProcessOutput after 14 outputs: blocks
+HEVC hevc_m7_720 hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=0 output 14: buffers=1 dxgi=1 sub=0 barcode=14
+HEVC hevc_m7_720 hold min=0 ProcessOutput after 15 outputs: blocks
+HEVC hevc_m7_720 hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=0 output 15: buffers=1 dxgi=1 sub=0 barcode=15
+HEVC hevc_m7_720 hold min=0 ProcessOutput after 16 outputs: blocks
+HEVC hevc_m7_720 hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=0 output 16: buffers=1 dxgi=1 sub=0 barcode=16
+HEVC hevc_m7_720 hold min=0 ProcessOutput after 17 outputs: blocks
+HEVC hevc_m7_720 hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=0 output 17: buffers=1 dxgi=1 sub=0 barcode=17
+HEVC hevc_m7_720 hold min=0 ProcessOutput after 18 outputs: blocks
+HEVC hevc_m7_720 hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=0 output 18: buffers=1 dxgi=1 sub=0 barcode=18
+HEVC hevc_m7_720 hold min=0 ProcessOutput after 19 outputs: blocks
+HEVC hevc_m7_720 hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=0 output 19: buffers=1 dxgi=1 sub=0 barcode=19
+HEVC hevc_m7_720 hold min=0 ProcessOutput after 20 outputs: blocks
+HEVC hevc_m7_720 hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=0 output 20: buffers=1 dxgi=1 sub=0 barcode=20
+HEVC hevc_m7_720 hold min=0 ProcessOutput after 21 outputs: blocks
+HEVC hevc_m7_720 hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=0 output 21: buffers=1 dxgi=1 sub=0 barcode=21
+HEVC hevc_m7_720 hold min=0 ProcessOutput after 22 outputs: blocks
+HEVC hevc_m7_720 hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=0 output 22: buffers=1 dxgi=1 sub=0 barcode=22
+HEVC hevc_m7_720 hold min=0 ProcessOutput after 23 outputs: blocks
+HEVC hevc_m7_720 hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=0 output 23: buffers=1 dxgi=1 sub=0 barcode=23
+HEVC hevc_m7_720 hold min=0 ProcessOutput after 24 outputs: blocks
+HEVC hevc_m7_720 hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=0 output 24: buffers=1 dxgi=1 sub=0 barcode=24
+HEVC hevc_m7_720 hold min=0 ProcessOutput after 25 outputs: blocks
+HEVC hevc_m7_720 hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=0 output 25: buffers=1 dxgi=1 sub=0 barcode=25
+HEVC hevc_m7_720 hold min=0 ProcessOutput after 26 outputs: blocks
+HEVC hevc_m7_720 hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=0 drain output 26: buffers=1 dxgi=1 sub=0 barcode=26
+HEVC hevc_m7_720 hold min=0 drain ProcessOutput after 27 outputs: blocks
+HEVC hevc_m7_720 hold min=0 drain after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=0 drain output 27: buffers=1 dxgi=1 sub=0 barcode=27
+HEVC hevc_m7_720 hold min=0 drain ProcessOutput after 28 outputs: blocks
+HEVC hevc_m7_720 hold min=0 drain after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=0 drain output 28: buffers=1 dxgi=1 sub=0 barcode=28
+HEVC hevc_m7_720 hold min=0 drain output 29: buffers=1 dxgi=1 sub=0 barcode=29
+HEVC hevc_m7_720 hold min=0 outputs=30 distinct_textures=13 subs=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+HEVC hevc_m7_720 hold min=4 texture: 1280x720 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_m7_720 hold min=4 output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_m7_720 hold min=4 output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_m7_720 hold min=4 output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_m7_720 hold min=4 output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_m7_720 hold min=4 output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_m7_720 hold min=4 output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_m7_720 hold min=4 output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_m7_720 hold min=4 output 7: buffers=1 dxgi=1 sub=0 barcode=7
+HEVC hevc_m7_720 hold min=4 output 8: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_m7_720 hold min=4 output 9: buffers=1 dxgi=1 sub=0 barcode=9
+HEVC hevc_m7_720 hold min=4 output 10: buffers=1 dxgi=1 sub=0 barcode=10
+HEVC hevc_m7_720 hold min=4 ProcessOutput after 11 outputs: blocks
+HEVC hevc_m7_720 hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=4 output 11: buffers=1 dxgi=1 sub=0 barcode=11
+HEVC hevc_m7_720 hold min=4 ProcessOutput after 12 outputs: blocks
+HEVC hevc_m7_720 hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=4 output 12: buffers=1 dxgi=1 sub=0 barcode=12
+HEVC hevc_m7_720 hold min=4 ProcessOutput after 13 outputs: blocks
+HEVC hevc_m7_720 hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=4 output 13: buffers=1 dxgi=1 sub=0 barcode=13
+HEVC hevc_m7_720 hold min=4 ProcessOutput after 14 outputs: blocks
+HEVC hevc_m7_720 hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=4 output 14: buffers=1 dxgi=1 sub=0 barcode=14
+HEVC hevc_m7_720 hold min=4 ProcessOutput after 15 outputs: blocks
+HEVC hevc_m7_720 hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=4 output 15: buffers=1 dxgi=1 sub=0 barcode=15
+HEVC hevc_m7_720 hold min=4 ProcessOutput after 16 outputs: blocks
+HEVC hevc_m7_720 hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=4 output 16: buffers=1 dxgi=1 sub=0 barcode=16
+HEVC hevc_m7_720 hold min=4 ProcessOutput after 17 outputs: blocks
+HEVC hevc_m7_720 hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=4 output 17: buffers=1 dxgi=1 sub=0 barcode=17
+HEVC hevc_m7_720 hold min=4 ProcessOutput after 18 outputs: blocks
+HEVC hevc_m7_720 hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=4 output 18: buffers=1 dxgi=1 sub=0 barcode=18
+HEVC hevc_m7_720 hold min=4 ProcessOutput after 19 outputs: blocks
+HEVC hevc_m7_720 hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=4 output 19: buffers=1 dxgi=1 sub=0 barcode=19
+HEVC hevc_m7_720 hold min=4 ProcessOutput after 20 outputs: blocks
+HEVC hevc_m7_720 hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=4 output 20: buffers=1 dxgi=1 sub=0 barcode=20
+HEVC hevc_m7_720 hold min=4 ProcessOutput after 21 outputs: blocks
+HEVC hevc_m7_720 hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=4 output 21: buffers=1 dxgi=1 sub=0 barcode=21
+HEVC hevc_m7_720 hold min=4 ProcessOutput after 22 outputs: blocks
+HEVC hevc_m7_720 hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=4 output 22: buffers=1 dxgi=1 sub=0 barcode=22
+HEVC hevc_m7_720 hold min=4 ProcessOutput after 23 outputs: blocks
+HEVC hevc_m7_720 hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=4 output 23: buffers=1 dxgi=1 sub=0 barcode=23
+HEVC hevc_m7_720 hold min=4 ProcessOutput after 24 outputs: blocks
+HEVC hevc_m7_720 hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=4 output 24: buffers=1 dxgi=1 sub=0 barcode=24
+HEVC hevc_m7_720 hold min=4 ProcessOutput after 25 outputs: blocks
+HEVC hevc_m7_720 hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=4 output 25: buffers=1 dxgi=1 sub=0 barcode=25
+HEVC hevc_m7_720 hold min=4 ProcessOutput after 26 outputs: blocks
+HEVC hevc_m7_720 hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=4 drain output 26: buffers=1 dxgi=1 sub=0 barcode=26
+HEVC hevc_m7_720 hold min=4 drain ProcessOutput after 27 outputs: blocks
+HEVC hevc_m7_720 hold min=4 drain after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=4 drain output 27: buffers=1 dxgi=1 sub=0 barcode=27
+HEVC hevc_m7_720 hold min=4 drain ProcessOutput after 28 outputs: blocks
+HEVC hevc_m7_720 hold min=4 drain after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=4 drain output 28: buffers=1 dxgi=1 sub=0 barcode=28
+HEVC hevc_m7_720 hold min=4 drain output 29: buffers=1 dxgi=1 sub=0 barcode=29
+HEVC hevc_m7_720 hold min=4 outputs=30 distinct_textures=13 subs=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+HEVC hevc_m7_720 hold min=16 texture: 1280x720 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_m7_720 hold min=16 output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_m7_720 hold min=16 output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_m7_720 hold min=16 output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_m7_720 hold min=16 output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_m7_720 hold min=16 output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_m7_720 hold min=16 output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_m7_720 hold min=16 output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_m7_720 hold min=16 output 7: buffers=1 dxgi=1 sub=0 barcode=7
+HEVC hevc_m7_720 hold min=16 output 8: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_m7_720 hold min=16 output 9: buffers=1 dxgi=1 sub=0 barcode=9
+HEVC hevc_m7_720 hold min=16 output 10: buffers=1 dxgi=1 sub=0 barcode=10
+HEVC hevc_m7_720 hold min=16 ProcessOutput after 11 outputs: blocks
+HEVC hevc_m7_720 hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=16 output 11: buffers=1 dxgi=1 sub=0 barcode=11
+HEVC hevc_m7_720 hold min=16 ProcessOutput after 12 outputs: blocks
+HEVC hevc_m7_720 hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=16 output 12: buffers=1 dxgi=1 sub=0 barcode=12
+HEVC hevc_m7_720 hold min=16 ProcessOutput after 13 outputs: blocks
+HEVC hevc_m7_720 hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=16 output 13: buffers=1 dxgi=1 sub=0 barcode=13
+HEVC hevc_m7_720 hold min=16 ProcessOutput after 14 outputs: blocks
+HEVC hevc_m7_720 hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=16 output 14: buffers=1 dxgi=1 sub=0 barcode=14
+HEVC hevc_m7_720 hold min=16 ProcessOutput after 15 outputs: blocks
+HEVC hevc_m7_720 hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=16 output 15: buffers=1 dxgi=1 sub=0 barcode=15
+HEVC hevc_m7_720 hold min=16 ProcessOutput after 16 outputs: blocks
+HEVC hevc_m7_720 hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=16 output 16: buffers=1 dxgi=1 sub=0 barcode=16
+HEVC hevc_m7_720 hold min=16 ProcessOutput after 17 outputs: blocks
+HEVC hevc_m7_720 hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=16 output 17: buffers=1 dxgi=1 sub=0 barcode=17
+HEVC hevc_m7_720 hold min=16 ProcessOutput after 18 outputs: blocks
+HEVC hevc_m7_720 hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=16 output 18: buffers=1 dxgi=1 sub=0 barcode=18
+HEVC hevc_m7_720 hold min=16 ProcessOutput after 19 outputs: blocks
+HEVC hevc_m7_720 hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=16 output 19: buffers=1 dxgi=1 sub=0 barcode=19
+HEVC hevc_m7_720 hold min=16 ProcessOutput after 20 outputs: blocks
+HEVC hevc_m7_720 hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=16 output 20: buffers=1 dxgi=1 sub=0 barcode=20
+HEVC hevc_m7_720 hold min=16 ProcessOutput after 21 outputs: blocks
+HEVC hevc_m7_720 hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=16 output 21: buffers=1 dxgi=1 sub=0 barcode=21
+HEVC hevc_m7_720 hold min=16 ProcessOutput after 22 outputs: blocks
+HEVC hevc_m7_720 hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=16 output 22: buffers=1 dxgi=1 sub=0 barcode=22
+HEVC hevc_m7_720 hold min=16 ProcessOutput after 23 outputs: blocks
+HEVC hevc_m7_720 hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=16 output 23: buffers=1 dxgi=1 sub=0 barcode=23
+HEVC hevc_m7_720 hold min=16 ProcessOutput after 24 outputs: blocks
+HEVC hevc_m7_720 hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=16 output 24: buffers=1 dxgi=1 sub=0 barcode=24
+HEVC hevc_m7_720 hold min=16 ProcessOutput after 25 outputs: blocks
+HEVC hevc_m7_720 hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=16 output 25: buffers=1 dxgi=1 sub=0 barcode=25
+HEVC hevc_m7_720 hold min=16 ProcessOutput after 26 outputs: blocks
+HEVC hevc_m7_720 hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=16 drain output 26: buffers=1 dxgi=1 sub=0 barcode=26
+HEVC hevc_m7_720 hold min=16 drain ProcessOutput after 27 outputs: blocks
+HEVC hevc_m7_720 hold min=16 drain after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=16 drain output 27: buffers=1 dxgi=1 sub=0 barcode=27
+HEVC hevc_m7_720 hold min=16 drain ProcessOutput after 28 outputs: blocks
+HEVC hevc_m7_720 hold min=16 drain after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_m7_720 hold min=16 drain output 28: buffers=1 dxgi=1 sub=0 barcode=28
+HEVC hevc_m7_720 hold min=16 drain output 29: buffers=1 dxgi=1 sub=0 barcode=29
+HEVC hevc_m7_720 hold min=16 outputs=30 distinct_textures=13 subs=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+HEVC hevc_m7_720 [stream BINDFLAGS=SHADER_RESOURCE] attribute store -> 00000000
+HEVC hevc_m7_720 [stream BINDFLAGS=SHADER_RESOURCE] stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_m7_720 [stream BINDFLAGS=SHADER_RESOURCE] texture: 1280x720 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_m7_720 [stream BINDFLAGS=SHADER_RESOURCE] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_m7_720 [stream BINDFLAGS=SHADER_RESOURCE] output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_m7_720 [stream BINDFLAGS=SHADER_RESOURCE] output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_m7_720 [stream BINDFLAGS=SHADER_RESOURCE] output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_m7_720 [stream BINDFLAGS=SHADER_RESOURCE] output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_m7_720 [stream BINDFLAGS=SHADER_RESOURCE] output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_m7_720 [stream BINDFLAGS=SHADER_RESOURCE] output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_m7_720 [stream BINDFLAGS=SHADER_RESOURCE] output 7: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_m7_720 [stream BINDFLAGS=SHADER_RESOURCE] outputs=8 distinct_textures=6 subs=[0,0,0,0,0,0,0,0]
+HEVC hevc_m7_720 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] attribute store -> 00000000
+HEVC hevc_m7_720 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_m7_720 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] texture: 1280x720 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_m7_720 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_m7_720 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_m7_720 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_m7_720 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_m7_720 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_m7_720 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_m7_720 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_m7_720 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 7: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_m7_720 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] outputs=8 distinct_textures=6 subs=[0,0,0,0,0,0,0,0]
+HEVC hevc_m7_720 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] attribute store -> 00000000
+HEVC hevc_m7_720 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_m7_720 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] texture: 1280x720 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_m7_720 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_m7_720 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_m7_720 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_m7_720 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_m7_720 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_m7_720 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_m7_720 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_m7_720 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 7: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_m7_720 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] outputs=8 distinct_textures=6 subs=[0,0,0,0,0,0,0,0]
+HEVC hevc_m7_720 [stream USAGE=STAGING] attribute store -> 00000000
+HEVC hevc_m7_720 [stream USAGE=STAGING] stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_m7_720 [stream USAGE=STAGING] texture: 1280x720 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_m7_720 [stream USAGE=STAGING] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_m7_720 [stream USAGE=STAGING] output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_m7_720 [stream USAGE=STAGING] output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_m7_720 [stream USAGE=STAGING] output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_m7_720 [stream USAGE=STAGING] output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_m7_720 [stream USAGE=STAGING] output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_m7_720 [stream USAGE=STAGING] output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_m7_720 [stream USAGE=STAGING] output 7: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_m7_720 [stream USAGE=STAGING] outputs=8 distinct_textures=6 subs=[0,0,0,0,0,0,0,0]
+HEVC hevc_m7_720 [stream SHARED=1] attribute store -> 00000000
+HEVC hevc_m7_720 [stream SHARED=1] stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_m7_720 [stream SHARED=1] outputs=0 distinct_textures=0 subs=[]
+HEVC hevc_m7_720 [stream SHARED_WITHOUT_MUTEX=1] attribute store -> 00000000
+HEVC hevc_m7_720 [stream SHARED_WITHOUT_MUTEX=1] stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_m7_720 [stream SHARED_WITHOUT_MUTEX=1] texture: 1280x720 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=D3D11_RESOURCE_MISC_SHARED cpu=0
+HEVC hevc_m7_720 [stream SHARED_WITHOUT_MUTEX=1] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_m7_720 [stream SHARED_WITHOUT_MUTEX=1] output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_m7_720 [stream SHARED_WITHOUT_MUTEX=1] output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_m7_720 [stream SHARED_WITHOUT_MUTEX=1] output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_m7_720 [stream SHARED_WITHOUT_MUTEX=1] output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_m7_720 [stream SHARED_WITHOUT_MUTEX=1] output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_m7_720 [stream SHARED_WITHOUT_MUTEX=1] output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_m7_720 [stream SHARED_WITHOUT_MUTEX=1] output 7: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_m7_720 [stream SHARED_WITHOUT_MUTEX=1] outputs=8 distinct_textures=6 subs=[0,0,0,0,0,0,0,0]
+HEVC hevc_m7_720 before reset stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_m7_720 before reset texture: 1280x720 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_m7_720 before reset output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_m7_720 before reset output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_m7_720 before reset output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_m7_720 before reset output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_m7_720 before reset output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_m7_720 before reset output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_m7_720 before reset output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_m7_720 before reset output 7: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_m7_720 before reset outputs=8 distinct_textures=6 subs=[0,0,0,0,0,0,0,0]
+HEVC hevc_m7_720 ResetDevice(dev2) mid-stream -> 00000000
+HEVC hevc_m7_720 ProcessOutput after ResetDevice -> 00000000
+HEVC hevc_m7_720 GetVideoService(ID3D11VideoDevice) -> 00000000
+HEVC hevc_m7_720 before clear ProcessOutput after 0 outputs: blocks
+HEVC hevc_m7_720 before clear ProcessOutput stays blocked; codec run ends here
+HEVC hevc_m7_720 child process exit 00005354
+H264 h264_a D3D mode MFVideoFormat_YV12 SetOutputType -> 00000000
+H264 h264_a D3D mode MFVideoFormat_YV12 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_a D3D mode MFVideoFormat_YV12 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=50688 align=0
+H264 h264_a D3D mode MFVideoFormat_YV12 first provided sample: none
+H264 h264_a D3D mode MFVideoFormat_IYUV SetOutputType -> 00000000
+H264 h264_a D3D mode MFVideoFormat_IYUV GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_a D3D mode MFVideoFormat_IYUV GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=50688 align=0
+H264 h264_a D3D mode MFVideoFormat_IYUV first provided sample: none
+H264 h264_a D3D mode MFVideoFormat_I420 SetOutputType -> 00000000
+H264 h264_a D3D mode MFVideoFormat_I420 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_a D3D mode MFVideoFormat_I420 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=50688 align=0
+H264 h264_a D3D mode MFVideoFormat_I420 first provided sample: none
+H264 h264_a D3D mode MFVideoFormat_YUY2 SetOutputType -> 00000000
+H264 h264_a D3D mode MFVideoFormat_YUY2 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_a D3D mode MFVideoFormat_YUY2 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=50688 align=0
+H264 h264_a D3D mode MFVideoFormat_YUY2 first provided sample: none
+H264 h264_a COMMAND_DRAIN after 6 AUs, no pulls -> 00000000
+H264 h264_a client sample after drain 0 -> c00d6d61 sample=client status=0x100
+H264 h264_a client sample after drain 1 -> 00000000 sample=other status=0x0
+H264 h264_a client sample after drain 2 -> 00000000 sample=other status=0x0
+H264 h264_a after client rows NULL-sample outputs=0
+H264 h264_a reset: ResetDevice(dev2) -> 00000000
+H264 h264_a reset: after stream change at AU 10; SetOutputType -> 00000000
+H264 h264_a reset: outputs after 20 AUs=0
+H264 h264_a reset: SET_D3D_MANAGER(mgr) again -> 00000000
+H264 h264_a reset: re-set ProcessOutput after AU 20: blocks
+more H264 h264_a child process exit 00005354
+HEVC hevc_a D3D mode MFVideoFormat_YV12 SetOutputType -> c00d36b9
+HEVC hevc_a D3D mode MFVideoFormat_YV12 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER size=38016 lookahead=0 align=0
+HEVC hevc_a D3D mode MFVideoFormat_YV12 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=38016 align=0
+HEVC hevc_a D3D mode MFVideoFormat_YV12 stream change at AU 0; SetOutputType -> 00000000
+HEVC hevc_a D3D mode MFVideoFormat_YV12 output 0 at AU 4: buffer=dxgi device=dev
+HEVC hevc_a D3D mode MFVideoFormat_YV12 output 1 at AU 5: buffer=dxgi device=dev
+HEVC hevc_a D3D mode MFVideoFormat_YV12 output 2 at AU 6: buffer=dxgi device=dev
+HEVC hevc_a D3D mode MFVideoFormat_YV12 output 3 at AU 7: buffer=dxgi device=dev
+HEVC hevc_a D3D mode MFVideoFormat_YV12 first provided sample: buffers=1 dxgi=1 2d=1 max=38016 current=38016
+HEVC hevc_a D3D mode MFVideoFormat_YV12 first provided sample texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_a D3D mode MFVideoFormat_IYUV SetOutputType -> c00d36b9
+HEVC hevc_a D3D mode MFVideoFormat_IYUV GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER size=38016 lookahead=0 align=0
+HEVC hevc_a D3D mode MFVideoFormat_IYUV GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=38016 align=0
+HEVC hevc_a D3D mode MFVideoFormat_IYUV stream change at AU 0; SetOutputType -> 00000000
+HEVC hevc_a D3D mode MFVideoFormat_IYUV output 0 at AU 4: buffer=dxgi device=dev
+HEVC hevc_a D3D mode MFVideoFormat_IYUV output 1 at AU 5: buffer=dxgi device=dev
+HEVC hevc_a D3D mode MFVideoFormat_IYUV output 2 at AU 6: buffer=dxgi device=dev
+HEVC hevc_a D3D mode MFVideoFormat_IYUV output 3 at AU 7: buffer=dxgi device=dev
+HEVC hevc_a D3D mode MFVideoFormat_IYUV first provided sample: buffers=1 dxgi=1 2d=1 max=38016 current=38016
+HEVC hevc_a D3D mode MFVideoFormat_IYUV first provided sample texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_a D3D mode MFVideoFormat_I420 SetOutputType -> c00d36b9
+HEVC hevc_a D3D mode MFVideoFormat_I420 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER size=38016 lookahead=0 align=0
+HEVC hevc_a D3D mode MFVideoFormat_I420 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=38016 align=0
+HEVC hevc_a D3D mode MFVideoFormat_I420 stream change at AU 0; SetOutputType -> 00000000
+HEVC hevc_a D3D mode MFVideoFormat_I420 output 0 at AU 4: buffer=dxgi device=dev
+HEVC hevc_a D3D mode MFVideoFormat_I420 output 1 at AU 5: buffer=dxgi device=dev
+HEVC hevc_a D3D mode MFVideoFormat_I420 output 2 at AU 6: buffer=dxgi device=dev
+HEVC hevc_a D3D mode MFVideoFormat_I420 output 3 at AU 7: buffer=dxgi device=dev
+HEVC hevc_a D3D mode MFVideoFormat_I420 first provided sample: buffers=1 dxgi=1 2d=1 max=38016 current=38016
+HEVC hevc_a D3D mode MFVideoFormat_I420 first provided sample texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_a D3D mode MFVideoFormat_YUY2 SetOutputType -> c00d36b9
+HEVC hevc_a D3D mode MFVideoFormat_YUY2 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER size=38016 lookahead=0 align=0
+HEVC hevc_a D3D mode MFVideoFormat_YUY2 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=38016 align=0
+HEVC hevc_a D3D mode MFVideoFormat_YUY2 stream change at AU 0; SetOutputType -> 00000000
+HEVC hevc_a D3D mode MFVideoFormat_YUY2 output 0 at AU 4: buffer=dxgi device=dev
+HEVC hevc_a D3D mode MFVideoFormat_YUY2 output 1 at AU 5: buffer=dxgi device=dev
+HEVC hevc_a D3D mode MFVideoFormat_YUY2 output 2 at AU 6: buffer=dxgi device=dev
+HEVC hevc_a D3D mode MFVideoFormat_YUY2 output 3 at AU 7: buffer=dxgi device=dev
+HEVC hevc_a D3D mode MFVideoFormat_YUY2 first provided sample: buffers=1 dxgi=1 2d=1 max=38016 current=38016
+HEVC hevc_a D3D mode MFVideoFormat_YUY2 first provided sample texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_a COMMAND_DRAIN after 6 AUs, no pulls -> 00000000
+HEVC hevc_a client sample after drain 0 -> 80070057 sample=client status=0x0
+HEVC hevc_a client sample after drain 1 -> 80070057 sample=client status=0x0
+HEVC hevc_a client sample after drain 2 -> 80070057 sample=client status=0x0
+HEVC hevc_a after client rows NULL-sample outputs=0
+HEVC hevc_a reset: before stream change at AU 0; SetOutputType -> 00000000
+HEVC hevc_a reset: ResetDevice(dev2) -> 00000000
+HEVC hevc_a reset: after ProcessOutput after AU 5: blocks
+more HEVC hevc_a child process exit 00005354
+HEVC hevc_main10 SetInputType -> 00000000
+HEVC hevc_main10 before the stream output types -> c00d36b9 count=1 [NV12]
+HEVC hevc_main10 SetOutputType(P010 major+subtype+size+rate) before the stream -> 00000000
+HEVC hevc_main10 SetOutputType(P010) TEST_ONLY before the stream -> 00000000
+HEVC output MFVideoFormat_P010 not offered before the stream (c00d36b9); first offered type -> 00000000
+HEVC hevc_main10 COMMAND_DRAIN after 6 AUs, no pulls -> 00000000
+HEVC hevc_main10 client sample after drain 0 -> 80070057 sample=client status=0x0
+HEVC hevc_main10 client sample after drain 1 -> 80070057 sample=client status=0x0
+HEVC hevc_main10 client sample after drain 2 -> 80070057 sample=client status=0x0
+HEVC hevc_main10 after client rows NULL-sample outputs=0
+HEVC output MFVideoFormat_P010 not offered before the stream (c00d36b9); first offered type -> 00000000
+HEVC hevc_main10 reset: before stream change at AU 0; SetOutputType -> 00000000
+HEVC hevc_main10 reset: ResetDevice(dev2) -> 00000000
+HEVC hevc_main10 reset: after ProcessOutput after AU 5: blocks
+more HEVC hevc_main10 child process exit 00005354
+== End

@@ -1,0 +1,13 @@
+#stdout 254
+Microsoft Windows [Version 10.0.26200.9974]
+(c) Microsoft Corporation. All rights reserved.
+
+C:\vcmdprobe\work\banner>el=0
+Microsoft Windows [Version 10.0.26200.9974]
+(c) Microsoft Corporation. All rights reserved.
+
+C:\vcmdprobe\work\banner>el=0
+
+#stderr 0
+
+#exit 0

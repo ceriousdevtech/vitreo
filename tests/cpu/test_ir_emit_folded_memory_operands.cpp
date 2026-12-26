@@ -127,7 +127,7 @@ TEST(IrEmit, FaultingAluLoadCommitsNothing) {
 
     // THE flag assertion. The CMP's record is live across the faulting load,
     // so the flag-demand pass must not have killed it and the guest must see
-    // the CMP's flags — not stale pre-CMP flags, and not the ADD's.
+    // the CMP's flags -- not stale pre-CMP flags, and not the ADD's.
     cpu.materialize_lazy_flags();
     EXPECT_EQ(cpu.flags.rflags, oracle.flags.rflags)
         << "a fault must expose the PREVIOUS instruction's flags";
@@ -137,7 +137,7 @@ TEST(IrEmit, FaultingAluLoadCommitsNothing) {
 // The measured blockers (session 9/10)
 // =============================================================================
 
-// `[edx*4 + disp]` — an index with NO base. A compiler emits this to scale an
+// `[edx*4 + disp]` -- an index with no base. A compiler emits this to scale an
 // array subscript, and it was the single reason LEA still declined once
 // everything else was supported.
 TEST(IrEmit, IndexWithoutBaseAddressing) {
@@ -214,7 +214,7 @@ TEST(IrEmit, AbsoluteAddressingMoffs) {
     EXPECT_EQ(stored.value(), 0x1234'ABCDu);
 }
 
-// Indirect CALL, register form. The target is read BEFORE the push so
+// Indirect CALL, register form. The target is read before the push so
 // `call esp` branches to the value ESP held on entry.
 TEST(IrEmit, IndirectCallRegisterForm) {
     REQUIRE_IR_GATE();
@@ -302,7 +302,7 @@ TEST(IrEmit, PushImmediateAndMemoryForms) {
 // What does a FAULTING `add [mem], eax` do to the flags?
 //
 // This decides the whole RMW lowering. If the instruction aborts, the flag
-// definition must be published only AFTER the store retires — which in turn
+// definition must be published only after the store retires -- which in turn
 // requires the flag operands to survive an access that clobbers the scratch
 // pool. If instead the flags are updated regardless, the much cheaper
 // publish-then-store order is correct.
@@ -414,10 +414,10 @@ TEST(IrEmit, RmwInsideALongerBlockStillLowers) {
 
 // `call [mem]` performs TWO faulting accesses: the target load and the
 // return-address push. Their relative order decides what a fault leaves
-// behind, so it is measured against the interpreter rather than assumed —
+// behind, so it is measured against the interpreter rather than assumed --
 // exactly as the read-modify-write ordering was.
 //
-// Case: the TARGET LOAD faults. Nothing may commit — no push, no ESP change.
+// Case: the TARGET LOAD faults. Nothing may commit -- no push, no ESP change.
 TEST(IrEmit, FaultingIndirectCallTargetLoadCommitsNothing) {
     GuestMemory memory;
     ASSERT_TRUE(memory.map_region(0x1000, 0x10000, MemoryProtection::ReadWrite));

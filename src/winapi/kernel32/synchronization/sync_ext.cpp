@@ -1,29 +1,33 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file sync_ext.cpp
-/// @brief One-time initialisation, condition variables and slim reader/writer locks.
+/// @brief One-time initialisation, condition variables, slim reader/writer locks and SLists.
 ///
 /// The synchronisation primitives whose state lives in guest memory rather than
 /// in a kernel object, which is why they are here and not in sync.cpp: an
-/// INIT_ONCE or an SRWLOCK is a pointer-sized word the guest owns, and Vitreo
-/// reads and writes it in place.
+/// INIT_ONCE, an SRWLOCK, a CONDITION_VARIABLE (SleepConditionVariableCS
+/// included) or an SLIST_HEADER (InitializeSListHead, InterlockedPush/
+/// PopEntrySList) is memory the guest owns, and Vitreo reads and writes it in
+/// place.
 ///
 /// InitOnceExecuteOnce was 4,000 lines away in a run named "Additional Win32
 /// stubs", while its two siblings and all six of its helpers were here. Moving
 /// the section without it would have left six symbols leaking across the cut;
 /// gathering it in leaves none.
 
-#include "srw_word.hpp"
+#include "winapi/system/ntdll/sync/srw_word.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
+#include "winapi/kernel32/kernel32_switches.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
 #include "winapi/kernel32/kernel32_ext_internal.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/system/ntdll/ntdll_ext.hpp"
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 #include "winapi/common/host_yield.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "capsule/vfs/vfs.hpp"
@@ -43,9 +47,9 @@
 #include <utility>
 #include <vector>
 
-#include "winapi/kernel32/synchronization/slist.hpp"
+#include "winapi/system/ntdll/sync/slist.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // Synchronization Primitives
@@ -69,6 +73,12 @@ void Kernel32ExtManager::impl_InterlockedPushEntrySList(Marshaler& m) {
         return;
     }
     m.set_return(slist::push(m_memory, head, entry, m.cpu_is_64bit()));
+}
+
+void Kernel32ExtManager::impl_InterlockedPopEntrySList(Marshaler& m) {
+    // PSLIST_ENTRY InterlockedPopEntrySList(PSLIST_HEADER ListHead)
+    const GuestAddr head = m.arg_ptr(0);
+    m.set_return(head == 0 ? 0 : slist::pop(m_memory, head, m.cpu_is_64bit()));
 }
 
 void Kernel32ExtManager::impl_InitializeSRWLock(Marshaler& m) {
@@ -131,7 +141,7 @@ constexpr u32 kInitOnceAsync = 0x00000002u;
 constexpr u32 kInitOnceInitFailed = 0x00000004u;
 
 [[nodiscard]] bool initonce_diag_enabled() noexcept {
-    return std::getenv("VITREO_INITONCE_DIAG") != nullptr;
+    return switches::kernel32::initonce_diag.enabled();
 }
 
 void initonce_diag(const char* format, ...) noexcept {
@@ -304,7 +314,7 @@ void Kernel32ExtManager::impl_InitOnceBeginInitialize(Marshaler& m) {
             return;
         }
 
-        // Another thread owns sync initialization — wait for Complete/fail.
+        // Another thread owns sync initialization -- wait for Complete/fail.
         initonce_diag(
             "Begin sync wait addr=0x%llx state=0x%llx\n",
             static_cast<unsigned long long>(init_once),
@@ -574,8 +584,12 @@ void Kernel32ExtManager::impl_SwitchToThread(Marshaler& m) {
         m_thread_manager != nullptr &&
         m_thread_manager->any_live_thread_except(self);
     thread_local u32 spins = 0;
-    if ((++spins & 1023u) == 0) host_yield_timeslice();
-    else host_yield_processor_hint();
+    if (++spins >= 1024u) {
+        spins = 0;
+        host_yield_timeslice();
+    } else if (host_yield_processor_hint()) {
+        spins += 31;  // one rest takes as long as many calls without
+    }
     m.set_return(others ? 1u : 0u);
 }
 
@@ -734,4 +748,51 @@ void Kernel32ExtManager::execute_once(Marshaler& m, bool native_status) {
     m.set_return(native_status ? 0u : 1u);
 }
 
-} // namespace vitreo::winapi
+
+void Kernel32ExtManager::impl_SleepConditionVariableCS(Marshaler& m) {
+    // BOOL SleepConditionVariableCS(
+    //   PCONDITION_VARIABLE ConditionVariable,
+    //   PCRITICAL_SECTION   CriticalSection,
+    //   DWORD               dwMilliseconds)
+    //
+    // EnterCriticalSection is owned by CriticalSectionManager (guest layout).
+    // Sleeping must release *that* CS -- SyncManager's parallel CS map is not
+    // the lock the guest holds, and releasing the wrong one deadlocks the
+    // UI thread in EnterCriticalSection.
+    GuestAddr cv_addr = m.arg_ptr(0);
+    GuestAddr cs_addr = m.arg_ptr(1);
+    u32 milliseconds = static_cast<u32>(m.arg(2));
+
+    if (m_sync_manager == nullptr) {
+        m.set_return(1u);
+        return;
+    }
+
+    if (m_critical_section_manager != nullptr && cs_addr != 0) {
+        srw_word::Word cvw;
+        if (srw_word::resolve(m_memory, cv_addr, m.cpu_is_64bit(), cvw)) {
+            const u32 tid = ThreadManager::get_current_thread_id_static();
+            auto& cs = *m_critical_section_manager;
+            if (cs.owning_thread(cs_addr) != tid || cs.recursion_count(cs_addr) != 1) {
+                set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+                m.set_return(0);
+                return;
+            }
+            const bool woken = srw_word::cv_sleep_with(
+                cvw, milliseconds, m_sync_manager->shutdown_flag(),
+                [&] { cs.leave(cs_addr); }, [&] { cs.enter(cs_addr); });
+            if (!woken) set_last_error(error_codes::ERROR_TIMEOUT);
+            m.set_return(woken ? 1u : 0u);
+            return;
+        }
+        const bool ok = m_sync_manager->sleep_condition_variable_cs(
+            *m_critical_section_manager, cv_addr, cs_addr, milliseconds);
+        m.set_return(ok ? 1u : 0u);
+        return;
+    }
+
+    bool ok = m_sync_manager->sleep_condition_variable_cs(cv_addr, cs_addr, milliseconds);
+    m.set_return(ok ? 1u : 0u);
+}
+
+} // namespace vitreo::winapi::kernel32

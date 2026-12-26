@@ -1,0 +1,5 @@
+loopback prefix=128 scope=0 next_hop_family=23 direct=1 gateway_scope=0 site=0 valid=4294967295 preferred=4294967295 metric=256 protocol=2 loop=1 auto=1 publish=0 immortal=0 origin=0 age_finite=1
+link-local prefix=64 scope=0 next_hop_family=23 direct=1 gateway_scope=0 site=0 valid=4294967295 preferred=4294967295 metric=256 protocol=2 loop=0 auto=1 publish=0 immortal=0 origin=0 age_finite=1
+link-local prefix=128 scope=0 next_hop_family=23 direct=1 gateway_scope=0 site=0 valid=4294967295 preferred=4294967295 metric=256 protocol=2 loop=1 auto=1 publish=0 immortal=0 origin=0 age_finite=1
+multicast prefix=8 scope=0 next_hop_family=23 direct=1 gateway_scope=0 site=0 valid=4294967295 preferred=4294967295 metric=256 protocol=2 loop=0 auto=1 publish=0 immortal=0 origin=1 age_finite=1
+multicast prefix=8 scope=0 next_hop_family=23 direct=1 gateway_scope=0 site=0 valid=4294967295 preferred=4294967295 metric=256 protocol=2 loop=0 auto=1 publish=0 immortal=0 origin=1 age_finite=1

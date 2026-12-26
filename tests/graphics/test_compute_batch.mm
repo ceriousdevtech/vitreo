@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 #import <Metal/Metal.h>
 #include <gtest/gtest.h>
+#include "graphics/common/frame_profile.hpp"
 #include "graphics/metal/metal_command.hpp"
 #include "graphics/metal/metal_device.hpp"
+#include "graphics/metal/metal_gpu_profile.hpp"
+#include "graphics/metal/graphics_metal_switches.hpp"
+#include "graphics/metal/metal_residency.hpp"
 #include "graphics/metal/metal_submit_queue.hpp"
+#include <cstdio>
+#include <cstdlib>
 #include <future>
 #include <thread>
 
@@ -43,6 +49,29 @@ TEST(ComputeBatch, SerialRecorderDispatchesPublishBufferWrites) {
     for (unsigned i = 0; i < 1024; ++i) EXPECT_EQ(numbers[i], 1073741824u);
 }
 
+// The GPU profile measures the encoder the program gets: a batch that runs
+// concurrent without the profile runs concurrent with it.
+TEST(ComputeBatch, ProfiledEncoderKeepsTheDispatchType) {
+    auto& backend = MetalDevice::instance();
+    ASSERT_TRUE(backend.available());
+    id<MTLCommandQueue> queue = (__bridge id<MTLCommandQueue>)backend.command_queue_ptr();
+    for (const bool concurrent : {false, true}) {
+        id<MTLCommandBuffer> commands = [queue commandBuffer];
+        gpu_profile::RecordingPtr recording;
+        id<MTLComputeCommandEncoder> encoder =
+            (__bridge id<MTLComputeCommandEncoder>)gpu_profile::begin_compute(
+                recording, (__bridge void*)queue, (__bridge void*)commands, concurrent);
+        if (encoder == nil) GTEST_SKIP() << "no stage-boundary timestamp counters";
+        EXPECT_EQ(encoder.dispatchType,
+                  concurrent ? MTLDispatchTypeConcurrent : MTLDispatchTypeSerial);
+        [encoder endEncoding];
+        [encoder release];  // begin_compute returns it retained; no ARC here
+        [commands commit];
+        [commands waitUntilCompleted];
+        EXPECT_EQ(commands.status, MTLCommandBufferStatusCompleted);
+    }
+}
+
 TEST(ComputeBatch, EmptySubmitDoesNotWaitForGpuListCapacity) {
     auto& backend = MetalDevice::instance();
     ASSERT_TRUE(backend.available());
@@ -56,7 +85,7 @@ TEST(ComputeBatch, EmptySubmitDoesNotWaitForGpuListCapacity) {
     gate.signaledValue = 0;
     std::atomic<bool> released{false};
     std::thread safety([&] {
-        for (unsigned n = 0; n < 100; ++n) {
+        for (unsigned n = 0; n < 900; ++n) {
             if (released.load(std::memory_order_acquire)) return;
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
@@ -64,7 +93,7 @@ TEST(ComputeBatch, EmptySubmitDoesNotWaitForGpuListCapacity) {
     });
     std::atomic<unsigned> encoded{0};
     unsigned queued = 0;
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(700);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(8000);
     const auto handoff = [&] {
         const unsigned marker = ++queued;
         queue.record_encode([&, marker](void*) {
@@ -81,7 +110,8 @@ TEST(ComputeBatch, EmptySubmitDoesNotWaitForGpuListCapacity) {
     // completion (wait_encoded also waits for GPU completion). Saturation
     // below is the GPU bound, not transient pending work.
     unsigned submitted = 0;
-    while (!queue.submit_would_block() && submitted < 128 &&
+    // More than MetalSubmitQueue's bound on GPU-incomplete lists (768).
+    while (!queue.submit_would_block() && submitted < 1536 &&
            std::chrono::steady_clock::now() < deadline) {
         queue.record_fill_buffer((__bridge void*)buffer, 0, 4, 0x42);
         last = handoff();
@@ -102,6 +132,161 @@ TEST(ComputeBatch, EmptySubmitDoesNotWaitForGpuListCapacity) {
     EXPECT_TRUE(returned) << "an empty submit waited for unrelated GPU work";
     EXPECT_LT(completed_while_blocked, last);
     EXPECT_EQ(empty_generation, last);
+}
+
+TEST(ComputeBatch, PollableCompletionStopsAtItsOwnSubmission) {
+    auto& device = MetalDevice::instance();
+    ASSERT_TRUE(device.available());
+    auto& queue = MetalSubmitQueue::instance();
+    queue.drain();
+    id<MTLDevice> native = (__bridge id<MTLDevice>)device.device_ptr();
+    id<MTLSharedEvent> first_gate = [native newSharedEvent];
+    id<MTLSharedEvent> later_gate = [native newSharedEvent];
+    ASSERT_TRUE(first_gate != nil && later_gate != nil);
+    const u64 generation = queue.recording_generation();
+    auto empty = device.flush_pollable_completion();
+    ASSERT_TRUE(empty && empty->ready());
+    EXPECT_EQ(queue.recording_generation(), generation);
+    queue.record_wait_fence((__bridge void*)first_gate, 1);
+    auto first = device.flush_pollable_completion();
+    queue.record_wait_fence((__bridge void*)later_gate, 1);
+    auto later = device.flush_pollable_completion();
+    EXPECT_TRUE(first && !first->ready());
+    EXPECT_TRUE(later && !later->ready());
+    first_gate.signaledValue = 1;
+    auto first_wait = std::async(std::launch::async, [&] { return first && first->wait(); });
+    const bool independent = first_wait.wait_for(std::chrono::seconds(1)) ==
+                             std::future_status::ready;
+    EXPECT_TRUE(first && first->ready());
+    EXPECT_TRUE(later && !later->ready());
+    later_gate.signaledValue = 1;
+    EXPECT_TRUE(independent);
+    EXPECT_TRUE(first_wait.get());
+    ASSERT_TRUE(later && later->wait());
+    EXPECT_TRUE(later->ready());
+
+    id<MTLSharedEvent> immediate_gate = [native newSharedEvent];
+    ASSERT_NE(immediate_gate, nil);
+    {
+        auto lease = device.begin_immediate_execution();
+        ASSERT_TRUE(lease);
+        queue.record_wait_fence((__bridge void*)immediate_gate, 1);
+        auto completion = device.flush_pollable_completion();
+        EXPECT_TRUE(completion && !completion->ready());
+        immediate_gate.signaledValue = 1;
+        ASSERT_TRUE(completion && completion->wait());
+        EXPECT_TRUE(completion->ready());
+    }
+    queue.drain();
+
+    const char* bench = std::getenv("VITREO_TEST_PRESENT_COMPLETION_BENCH");
+    if (bench == nullptr) return;
+    const bool use_timestamp = bench[0] == '0';
+    constexpr u32 frames = 256;
+    const u64 begin_generation = queue.recording_generation();
+    const u64 start = frame_profile::now_ns();
+    for (u32 i = 0; i < frames; ++i) {
+        if (use_timestamp) {
+            auto stamp = device.record_timestamp();
+            auto completion = device.flush_completion();
+            ASSERT_TRUE(stamp && completion && completion->wait() && stamp->ready());
+        } else {
+            auto completion = device.flush_pollable_completion();
+            ASSERT_TRUE(completion && completion->ready());
+        }
+    }
+    const u64 elapsed = frame_profile::now_ns() - start;
+    const u64 submissions = queue.recording_generation() - begin_generation;
+    EXPECT_EQ(submissions, use_timestamp ? frames : 0u);
+    std::printf("[present-completion-bench] submissions=%llu wall-us=%.3f\n",
+                static_cast<unsigned long long>(submissions),
+                static_cast<double>(elapsed) / (1000.0 * frames));
+}
+
+TEST(ComputeBatch, HostOnlyListsRetireWithThePrecedingGpuWork) {
+    using namespace frame_profile;
+    auto& device = MetalDevice::instance();
+    ASSERT_TRUE(device.available());
+    auto& queue = MetalSubmitQueue::instance();
+    queue.drain();
+    id<MTLDevice> native = (__bridge id<MTLDevice>)device.device_ptr();
+    id<MTLSharedEvent> first_gate = [native newSharedEvent];
+    id<MTLSharedEvent> second_gate = [native newSharedEvent];
+    ASSERT_TRUE(first_gate != nil && second_gate != nil);
+    struct ProfileScope {
+        bool was_enabled = enabled();
+        ProfileScope() { set_enabled_for_testing(true); }
+        ~ProfileScope() { set_enabled_for_testing(was_enabled); }
+    } profile;
+    (void)take();
+    queue.record_wait_fence((__bridge void*)first_gate, 1);
+    const u64 first_gpu = queue.submit();
+    queue.record_ordering_barrier();
+    const u64 first_host = queue.submit();
+    queue.record_ordering_barrier();
+    const u64 second_host = queue.submit();
+    queue.record_wait_fence((__bridge void*)second_gate, 1);
+    const u64 second_gpu = queue.submit();
+    queue.record_ordering_barrier();
+    const u64 third_host = queue.submit();
+    EXPECT_EQ(first_host, first_gpu + 1u);
+    EXPECT_EQ(second_host, first_host + 1u);
+    EXPECT_EQ(second_gpu, second_host + 1u);
+    EXPECT_EQ(third_host, second_gpu + 1u);
+    auto first_done = std::async(std::launch::async, [&] {
+        return queue.wait_for_generation(second_host);
+    });
+    EXPECT_EQ(first_done.wait_for(std::chrono::milliseconds(20)),
+              std::future_status::timeout);
+    first_gate.signaledValue = 1;
+    const bool first_ready = first_done.wait_for(std::chrono::seconds(1)) ==
+                             std::future_status::ready;
+    const u64 still_blocked = queue.completed_generation();
+    second_gate.signaledValue = 1;
+    EXPECT_TRUE(first_ready);
+    EXPECT_TRUE(first_done.get());
+    EXPECT_GE(still_blocked, second_host);
+    EXPECT_LT(still_blocked, second_gpu);
+    ASSERT_TRUE(queue.wait_for_generation(third_host));
+    queue.drain();
+    const bool enabled = switches::graphics_metal::metal_retire_host_only_lists.enabled();
+    const usize host_counter = static_cast<usize>(Counter::HostOnlyLists);
+    EXPECT_EQ(take().counters[host_counter], enabled ? 3u : 0u);
+    auto& residency = MetalResidency::instance();
+    if (residency.available()) {
+        id<MTLBuffer> buffer = [native newBufferWithLength:4096 options:MTLResourceStorageModePrivate];
+        ASSERT_NE(buffer, nil);
+        void* const resource = (__bridge void*)buffer;
+        residency.change(nullptr, resource);
+        residency.change(resource, nullptr);
+        ASSERT_TRUE(residency.has_pending_removals());
+        queue.record_ordering_barrier();
+        ASSERT_TRUE(queue.wait_for_generation(queue.submit()));
+        EXPECT_FALSE(residency.has_pending_removals());
+        EXPECT_EQ(take().counters[host_counter], 0u);
+    }
+
+    if (std::getenv("VITREO_TEST_HOST_ONLY_LIST_BENCH") == nullptr) return;
+    constexpr u32 frames = 64;
+    constexpr u32 lists = 23;
+    const u64 start = now_ns();
+    for (u32 frame = 0; frame < frames; ++frame) {
+        u64 generation = 0;
+        for (u32 list = 0; list < lists; ++list) {
+            queue.record_ordering_barrier();
+            generation = queue.submit();
+        }
+        ASSERT_TRUE(queue.wait_for_generation(generation));
+    }
+    queue.drain();
+    const u64 end = now_ns();
+    const auto stats = take();
+    EXPECT_EQ(stats.counters[host_counter], enabled ? frames * lists : 0u);
+    std::printf("[host-only-list-bench] lists=%u native=%llu encode-ms=%.6f wall-ms=%.6f\n",
+                lists, static_cast<unsigned long long>(
+                    frames * lists - stats.counters[host_counter]) / frames,
+                static_cast<double>(stats.times[static_cast<usize>(Time::Encode)]) /
+                    (1e6 * frames), static_cast<double>(end - start) / (1e6 * frames));
 }
 
 TEST(ComputeBatch, QueueAdjacentDispatchesPublishTheirWrites) {
@@ -266,6 +451,100 @@ TEST(ComputeBatch, QueueBudgetInvalidPipelineAndListBoundariesKeepState) {
     ASSERT_TRUE(d.dispatch(op)); ASSERT_TRUE(d.wait_idle()); // end-list closes
     ASSERT_TRUE(d.dispatch(op)); ASSERT_TRUE(d.wait_idle());
     u32 value=0; ASSERT_TRUE(output->read(0,&value,sizeof(value))); EXPECT_EQ(value,602u);
+}
+
+TEST(ComputeBatch, OrderingBarriersKeepComputeVisibilityAndAvoidNewEncoders) {
+    auto& device = MetalDevice::instance();
+    ASSERT_TRUE(device.available());
+    auto increment = batch_pipeline(
+        "kernel void main0(device atomic_uint* out [[buffer(0)]], "
+        "uint i [[thread_position_in_grid]]) { "
+        "atomic_fetch_add_explicit(out+i, 1u, memory_order_relaxed); }");
+    auto indirect = batch_pipeline(
+        "kernel void main0(device uint* out [[buffer(0)]], "
+        "uint i [[thread_position_in_grid]]) { out[i] = i+1; }");
+    auto args_writer = batch_pipeline(
+        "kernel void main0(device uint* a [[buffer(0)]]) { a[0]=1024;a[1]=1;a[2]=1; }");
+    auto output = batch_buffer(std::vector<u32>(1024, 0));
+    auto args = batch_buffer({0, 0, 0});
+    ASSERT_TRUE(increment && indirect && args_writer && output && args);
+    ASSERT_TRUE(device.wait_idle());
+    using namespace frame_profile;
+    struct ProfileScope {
+        bool was_enabled = enabled();
+        ProfileScope() { set_enabled_for_testing(true); }
+        ~ProfileScope() { set_enabled_for_testing(was_enabled); }
+    } profile;
+    (void)take();
+    const bool bench = std::getenv("VITREO_TEST_COMPUTE_BARRIER_BENCH") != nullptr;
+    auto start = bench ? device.record_timestamp() : nullptr;
+    const u64 wall_start = bench ? now_ns() : 0;
+    // Settle any ordering group left by the prior test before the measured
+    // dispatches. They start with no earlier encoder in their group.
+    device.ordering_barrier();
+    auto write = batch_call(args_writer.get());
+    write.buffers[0] = args.get();
+    ASSERT_TRUE(device.dispatch(write));
+    device.ordering_barrier();
+    device.ordering_barrier();
+    auto first = batch_call(indirect.get());
+    first.buffers[0] = output.get();
+    first.indirect.buffer = args.get();
+    ASSERT_TRUE(device.dispatch(first));
+    auto add = batch_call(increment.get(), 1024);
+    add.buffers[0] = output.get();
+    for (u32 i = 0; i < 63; ++i) {
+        if (i % 2 == 0) device.attachment_barrier();
+        device.ordering_barrier();
+        ASSERT_TRUE(device.dispatch(add));
+    }
+    auto end = bench ? device.record_timestamp() : nullptr;
+    ASSERT_TRUE(device.wait_idle());
+    const auto snapshot = take();
+    const bool batched = switches::graphics_metal::metal_compute_batch.enabled() &&
+        switches::graphics_metal::metal_compute_batch_barriers.enabled() &&
+        !switches::graphics_metal::gpu_watch_split.enabled() &&
+        !(switches::graphics_metal::gpu_profile.enabled() &&
+          switches::graphics_metal::gpu_profile_dispatch.enabled());
+    EXPECT_EQ(snapshot.counters[static_cast<usize>(Counter::ComputeEncoders)],
+              batched ? 1u : 65u);
+    if (bench) {
+        ASSERT_TRUE(start && end && start->ready() && end->ready());
+        std::printf("[compute-barrier-bench] encoders=%llu encode-ms=%.6f gpu-interval-ms=%.6f wall-ms=%.6f\n",
+            static_cast<unsigned long long>(
+                snapshot.counters[static_cast<usize>(Counter::ComputeEncoders)]),
+            static_cast<double>(snapshot.times[static_cast<usize>(Time::Encode)]) / 1e6,
+            static_cast<double>(end->gpu_time_ns() - start->gpu_time_ns()) / 1e6,
+            static_cast<double>(now_ns() - wall_start) / 1e6);
+    }
+    std::vector<u32> words(1024);
+    ASSERT_TRUE(output->read(0, words.data(), words.size() * sizeof(u32)));
+    for (u32 i = 0; i < words.size(); ++i) EXPECT_EQ(words[i], i + 64u);
+}
+
+TEST(ComputeBatch, OrderingBarrierWaitsForAnEarlierNonComputeEncoder) {
+    auto& device = MetalDevice::instance();
+    ASSERT_TRUE(device.available());
+    auto no_op = batch_pipeline("kernel void main0() {}");
+    auto copy = batch_pipeline(
+        "kernel void main0(device uint* dst [[buffer(0)]], "
+        "const device uint* src [[buffer(1)]]) { dst[0] = src[0]; }");
+    auto input = batch_buffer({0});
+    auto output = batch_buffer({0});
+    ASSERT_TRUE(no_op && copy && input && output);
+    ASSERT_TRUE(device.wait_idle());
+    device.ordering_barrier();
+    ASSERT_TRUE(device.fill_buffer_region(input.get(), 0, 4, 0x5a));
+    ASSERT_TRUE(device.dispatch(batch_call(no_op.get())));
+    device.ordering_barrier();
+    auto consume = batch_call(copy.get());
+    consume.buffers[0] = output.get();
+    consume.buffers[1] = input.get();
+    ASSERT_TRUE(device.dispatch(consume));
+    ASSERT_TRUE(device.wait_idle());
+    u32 word = 0;
+    ASSERT_TRUE(output->read(0, &word, sizeof(word)));
+    EXPECT_EQ(word, 0x5a5a5a5au);
 }
 
 TEST(ComputeBatch, IndirectArgumentsSurviveBudgetCrossListAndTimestampBoundaries) {

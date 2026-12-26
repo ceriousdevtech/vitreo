@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file char_nav.cpp
-/// @brief CharNext / CharPrev navigation.
+/// @brief CharNext / CharPrev string navigation.
 ///
-/// Closed cut from user32_ext.cpp — verified with plan_extraction.py.
+/// CharNextA, CharNextW, CharNextExA, CharPrevA and CharPrevW: stepping one
+/// character through ANSI (lead-byte aware) and UTF-16 strings.
 
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/user32/user32_internal.hpp"
@@ -12,11 +13,12 @@
 #include "winapi/user32/messages/message_loop.hpp"
 #include "winapi/user32/messages/message_send.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "windowing/model/hwnd_manager.hpp"
@@ -48,7 +50,7 @@
 // for C3_NONSPACING.
 extern "C" int8_t u_charType(int32_t c);
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // ---------- Character navigation ----------
 //
@@ -118,6 +120,75 @@ void User32ExtManager::impl_CharNextExA(Marshaler& m) {
     m.set_return(ch.is_ok() && ch.value() != 0 ? ptr + 1 : ptr);
 }
 
+namespace {
+struct InstalledCodePage {
+    u16 code_page;
+    u8 max_char_size;
+    u8 range_count;
+    u8 ranges[6][2];
+};
+constexpr InstalledCodePage kInstalledCodePages[] = {
+#include "winapi/user32/messages/dbcs_lead_bytes.inc"
+};
+
+/// The installed code page @p code_page (pseudo code pages resolved), or
+/// nullptr when Windows has no such code page.
+const InstalledCodePage* installed_code_page(u32 code_page) {
+    const u32 real = codepage::resolve_pseudo(code_page);
+    for (const auto& cp : kInstalledCodePages) {
+        if (cp.code_page == real) return &cp;
+    }
+    return nullptr;
+}
+
+bool is_lead_byte(const InstalledCodePage& cp, u8 byte) noexcept {
+    for (u32 i = 0; i < cp.range_count; ++i) {
+        if (byte >= cp.ranges[i][0] && byte <= cp.ranges[i][1]) return true;
+    }
+    return false;
+}
+} // namespace
+
+void User32ExtManager::impl_CharPrevExA(Marshaler& m) {
+    // LPSTR CharPrevExA(WORD CodePage, LPCSTR lpStart, LPCSTR lpCurrentChar,
+    // DWORD dwFlags). Learn: the preceding character, or lpStart when
+    // lpCurrentChar equals it; CodePage selects the lead-byte ranges.
+    // Measured (wine_staples_ui_probe charprevexa, x86 = x64):
+    //  * lpCurrentChar <= lpStart returns lpCurrentChar (before_start_932
+    //    off=-2, null_current null);
+    //  * a code page without lead bytes (SBCS, UTF-8, UTF-7, GB18030) steps
+    //    one byte; an unknown code page also steps one byte but sets
+    //    ERROR_INVALID_PARAMETER (trail3_12345 err=57);
+    //  * in a DBCS code page the step is decided by the run of lead bytes
+    //    just before lpCurrentChar - 1, never reading before lpStart: an even
+    //    run means lpCurrentChar - 1 starts a character, an odd run that it
+    //    is a trail byte (sj_cp932_*, trail3/trail4, hi3/hi4, null_start
+    //    off=1 with lpStart NULL);
+    //  * dwFlags is reserved and ignored (flags1_932, flags80_932).
+    const u32 code_page = static_cast<u16>(m.arg(0));
+    const GuestAddr start = m.arg_ptr(1);
+    const GuestAddr current = m.arg_ptr(2);
+    (void)m.arg(3);
+    if (current <= start) {
+        m.set_return(current);
+        return;
+    }
+    const InstalledCodePage* cp = installed_code_page(code_page);
+    if (cp == nullptr) set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+    const GuestAddr previous = current - 1;
+    if (cp == nullptr || cp->range_count == 0) {
+        m.set_return(previous);
+        return;
+    }
+    GuestAddr run = previous;
+    while (run > start) {
+        auto byte = m_memory.read_u8(run - 1);
+        if (!byte.is_ok() || !is_lead_byte(*cp, byte.value())) break;
+        --run;
+    }
+    m.set_return(((previous - run) & 1u) != 0 ? previous - 1 : previous);
+}
+
 void User32ExtManager::impl_CharPrevA(Marshaler& m) {
     // LPSTR CharPrevA(LPCSTR lpszStart, LPCSTR lpszCurrent)
     // Single-byte (CP_ACP) path matching CharNextA: step back one byte, or
@@ -146,4 +217,4 @@ void User32ExtManager::impl_CharPrevW(Marshaler& m) {
     m.set_return(prev);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

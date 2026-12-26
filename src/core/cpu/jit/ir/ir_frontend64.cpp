@@ -16,8 +16,8 @@ namespace vitreo::cpu::jit::ir {
 /// Build an effective address as an IR value, or return `kInvalidValue` if the
 /// addressing form is not expressible.
 ///
-/// Shared by `LEA` and by every memory access, which is the whole point of
-/// plan §C: the address is a value produced by a node the EA-commoning pass
+/// Shared by `LEA` and by every memory access, which is the point:
+/// the address is a value produced by a node the EA-commoning pass
 /// can CSE, not a `MemoryOperand` re-decoded at each use site.
 // Intel SDM Vol. 1, 3.3.7 and 3.7.5: address-size arithmetic wraps before
 // zero extension; only FS/GS contribute a segment base in 64-bit mode.
@@ -79,27 +79,36 @@ namespace vitreo::cpu::jit::ir {
     if (const auto v = try_long_mode_rcl_rcr_imm(builder, insn, next_rip,
                                                  live_flags))
         return *v;
-    if (const auto v = try_long_mode_sse(builder, insn, next_rip))
+    if (const auto v = try_long_mode_sse(builder, insn, next_rip, live_flags))
         return *v;
     if (const auto v = try_long_mode_stack(builder, insn, next_rip, live_flags))
         return *v;
     if (const auto v = try_long_mode_lea(builder, insn, next_rip))
         return *v;
-    if (const auto v = try_long_mode_cmpxchg(builder, insn, live_flags))
+    if (const auto v = try_long_mode_atomics(builder, insn, next_rip, live_flags))
         return *v;
-    if (const auto v = try_long_mode_xchg_xadd(builder, insn, next_rip,
-                                               live_flags))
+    if (const auto v = try_long_mode_bits(builder, insn, next_rip, live_flags))
         return *v;
+    // No family after these looks at LOCK: ADC, SBB, NEG and CMPXCHG16B have
+    // no lowering, and on anything else the prefix is #UD.
+    if (insn.prefixes.lock)
+        return InsnVerdict{false, DeclineReason::UnsupportedPrefix};
     if (const auto v = try_long_mode_divide(builder, insn, next_rip))
         return *v;
-    if (const auto v = try_long_mode_mul_accumulator(builder, insn, next_rip))
+    if (const auto v = try_long_mode_mul_wide(builder, insn, next_rip, live_flags))
         return *v;
-    if (const auto v = try_long_mode_imul(builder, insn, next_rip))
+    if (const auto v = try_long_mode_mul_accumulator(builder, insn, next_rip,
+                                                     live_flags))
+        return *v;
+    if (const auto v = try_long_mode_imul(builder, insn, next_rip, live_flags))
         return *v;
     if (const auto v = try_long_mode_double_shift(builder, insn, next_rip,
                                                   live_flags))
         return *v;
     if (const auto v = try_long_mode_shift_rotate64(builder, insn, next_rip,
+                                                    live_flags))
+        return *v;
+    if (const auto v = try_long_mode_rotate_cl_wide(builder, insn, next_rip,
                                                     live_flags))
         return *v;
     if (const auto v = try_long_mode_rotate_cl(builder, insn, next_rip,

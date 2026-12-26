@@ -11,7 +11,7 @@
 #include <mutex>
 #include <set>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dwrite {
 using namespace dwrite_text_contract;
 namespace {
 
@@ -855,9 +855,9 @@ u32 DWriteManager::collect_drawing(TextState& state, TextDrawing& out) {
 }
 
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::dwrite
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dwrite {
 
 bool DWriteManager::font_face_description(GuestAddr face, dwrite::MatchedFont& font, u32& simulations) {
     std::lock_guard lock(m_api_mutex);
@@ -875,4 +875,4 @@ std::optional<u32> DWriteManager::rendering_params_mode(GuestAddr params) {
     return found->second.rendering_mode;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::dwrite

@@ -1,6 +1,8 @@
 /// @file test_env_store.cpp
 /// @brief Tests for ENV-001 capsule environment variable store
 
+#include "platform/host_computer_name.hpp"
+#include "platform/host_user_name.hpp"
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
 #include <capsule/env/env_store.hpp>
@@ -42,6 +44,15 @@ TEST_F(EnvStoreTest, GetIsCaseInsensitive) {
     EXPECT_EQ(*v1, L"some_value");
     EXPECT_EQ(*v2, L"some_value");
     EXPECT_EQ(*v3, L"some_value");
+}
+
+// case_domains_probe{32,64}.expected "env": u00e4_u00c4 match, u00b5_u039c not.
+TEST_F(EnvStoreTest, GetFoldsThroughTheNlsUpcaseTable) {
+    store.set(L"\u00e4x", L"1");
+    store.set(L"\u00b5x", L"2");
+    ASSERT_TRUE(store.get(L"\u00c4X").has_value());
+    EXPECT_EQ(*store.get(L"\u00c4X"), L"1");
+    EXPECT_FALSE(store.get(L"\u039cX").has_value());
 }
 
 // ---------------------------------------------------------------------------
@@ -166,7 +177,9 @@ TEST_F(EnvStoreTest, InitDefaultsPopulatesExpected) {
 
     auto comp = store.get(L"COMPUTERNAME");
     ASSERT_TRUE(comp.has_value());
-    EXPECT_EQ(*comp, L"VITREO");
+    // The host's NetBIOS name (platform/host_computer_name.hpp).
+    const std::string netbios = platform::host_computer_name().netbios;
+    EXPECT_EQ(*comp, std::wstring(netbios.begin(), netbios.end()));
 
     auto windir = store.get(L"WINDIR");
     ASSERT_TRUE(windir.has_value());
@@ -174,7 +187,10 @@ TEST_F(EnvStoreTest, InitDefaultsPopulatesExpected) {
 
     auto username = store.get(L"USERNAME");
     ASSERT_TRUE(username.has_value());
-    EXPECT_EQ(*username, L"Default");
+    // The Mac user's account name, GetUserName's source
+    // (platform/host_user_name.hpp).
+    const std::string& user = platform::host_user_name();
+    EXPECT_EQ(*username, std::wstring(user.begin(), user.end()));
 }
 
 // ---------------------------------------------------------------------------

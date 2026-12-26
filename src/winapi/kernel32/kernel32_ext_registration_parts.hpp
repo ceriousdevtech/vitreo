@@ -19,7 +19,7 @@
 
 #include "winapi/kernel32/kernel32_ext.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 void append_unwind_path_exports(Kernel32ExtManager& mgr, DllExports& exports);
 void append_crt_thread_exports(Kernel32ExtManager& mgr, DllExports& exports);
@@ -30,5 +30,14 @@ void append_additional_win32_exports(Kernel32ExtManager& mgr, DllExports& export
 void append_wave_forwarder_exports(Kernel32ExtManager& mgr, DllExports& exports);
 void append_cef_wer_exports(Kernel32ExtManager& mgr, DllExports& exports);
 void append_atom_comm_exports(Kernel32ExtManager& mgr, DllExports& exports);
+/// BackupRead, BackupSeek (filesystem/backup_streams.cpp).
+void append_backup_stream_exports(Kernel32ExtManager& mgr, DllExports& exports);
+/// BeginUpdateResourceA/W, UpdateResourceA/W, EndUpdateResourceA/W
+/// (module/update_resource_exports.cpp).
+void append_update_resource_exports(Kernel32ExtManager& mgr, DllExports& exports);
+/// App-model package queries, AppPolicyGetWindowingModel,
+/// NeedCurrentDirectoryForExePathW, Heap32ListFirst/Next
+/// (kernel32_ext_registration_app_model.cpp).
+void append_app_model_exports(Kernel32ExtManager& mgr, DllExports& exports);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

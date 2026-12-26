@@ -3,6 +3,7 @@
 #include "core/cpu/x64/segment_override_rewrite.hpp"
 
 #include "core/cpu/decode/decoder.hpp"
+#include "core/cpu/x64/core_cpu_x64_switches.hpp"
 #include "core/memory/guest_memory.hpp"
 
 #include <sys/mman.h>
@@ -107,7 +108,7 @@ private:
     // it is therefore mostly a way to write 0x3E over a byte that is not an
     // instruction. Opt in with VITREO_NATIVE64_TRANSLATE_FS=1.
     static const bool translate_fs =
-        std::getenv("VITREO_NATIVE64_TRANSLATE_FS") != nullptr;
+        switches::core_cpu_x64::native64_translate_fs.enabled();
     if (translate_fs && instr.prefixes.segment == SegReg::FS &&
         prefix == 0x64) {
         // Win64 guest code effectively never uses FS, so this branch is
@@ -347,7 +348,7 @@ private:
             // Already decoded from here. An unbounded walk can stop: what
             // follows is known. A bounded one keeps going -- .pdata carries
             // overlapping fragments for one function and the walk must reach
-            // the rest of the range -- but it must NOT translate the
+            // the rest of the range -- but it must not translate the
             // instruction a second time: the first pass already turned guest
             // GS (0x65) into host FS (0x64), and translating that again reads
             // it as guest FS and produces DS, whose base is zero. That is how
@@ -528,7 +529,7 @@ usize rewrite_segment_overrides_in_range(GuestMemory& memory,
     // writable. Do NOT replay the host's per-page protections here (as the
     // CPUID patcher does): on a native64 CEF renderer that left pages the
     // guest owns inaccessible and stalled steam.exe's UI thread for 11-69 s,
-    // until Steam quit on a WebUI transport timeout. Measured 2026-11-06.
+    // until Steam quit on a WebUI transport timeout. Measured.
     int restore = PROT_READ | PROT_EXEC;
     if (was_writable) restore |= PROT_WRITE;
     (void)mprotect(lo, span, restore);

@@ -31,6 +31,7 @@
 
 #include <array>
 #include <atomic>
+#include <map>
 #include <memory>
 #include <shared_mutex>
 #include <type_traits>
@@ -46,6 +47,9 @@ struct CompileFlightState;
 /// 32-message log cap left the size of the demoted set invisible.
 void smc_note_demote() noexcept;
 
+/// Drop every inline continuation compiled from @p memory (jit_direct_link.cpp).
+void forget_inline_cont_sites(const GuestMemory* memory) noexcept;
+
 /// The process-wide compiled-block store. All state is static.
 class JitCompileMemo {
 public:
@@ -54,17 +58,17 @@ public:
     // winhttp, kernel32 helpers, …).  Without sharing, every thread re-decodes
     // and re-codegens those blocks, wasting CPU and arena bytes.
     // Once a fully self-contained block at guest VA `start_addr` has been
-    // compiled by ANY thread, every other thread can reuse the same arena
+    // compiled by any thread, every other thread can reuse the same arena
     // pointer.
     //
-    // A block with pre-decoded delegates embeds `&instructions[i]` — the one
+    // A block with pre-decoded delegates embeds `&instructions[i]` -- the one
     // genuinely thread-owned thing in generated code, since everything else
     // reaches per-thread state through the pinned CpuState (X19) and
     // JitContext (X20). Such blocks used to be excluded outright, which on a
     // multi-process browser startup is a large share of all compiles. They
     // are shareable if the memo record itself owns the decoded array, because
     // the array is immutable (DecodedInsns is copy-on-write) and the key
-    // already pins the exact guest bytes it was decoded from — so the
+    // already pins the exact guest bytes it was decoded from -- so the
     // reusing thread's own decode would be byte-identical to it.
     // `CompiledRecord::insns` holds
     // that ownership and `publish_compiled` adopts the array into the
@@ -90,6 +94,10 @@ public:
         bool native_ud2;
         bool forward_join_state;
         bool native_callret;
+        // VITREO_JIT_CALL_CONT_INLINE: inline CALL continuations.
+        bool call_cont_inline;
+        // VITREO_JIT_NATIVE_CALLRET_ARENA: arena code on the native chain.
+        bool native_callret_arena;
         // Every field after the guest-identity ones describes the OPTIMIZATION
         // POLICY the cached code was emitted under. The memo is process-wide,
         // so a policy missing from this tuple lets one configuration serve its
@@ -109,6 +117,9 @@ public:
         // Eager slow paths in a lazy-site process (cold_eager_requested):
         // a lazy translation of the block is exactly what must not be reused.
         bool cold_eager;
+        // VITREO_JIT_TIER_RELAYOUT: emissions after a relayout never adopt
+        // the scattered pre-relayout code.
+        u32 relayout_epoch{0};
 
         bool operator==(const CompiledKey&) const = default;
     };
@@ -129,7 +140,13 @@ public:
                     (hash << 6) + (hash >> 2);
             hash ^= std::hash<bool>{}(key.native_callret) + 0x9e3779b9u +
                     (hash << 6) + (hash >> 2);
+            hash ^= std::hash<bool>{}(key.call_cont_inline) + 0x9e3779b9u +
+                    (hash << 6) + (hash >> 2);
+            hash ^= std::hash<bool>{}(key.native_callret_arena) + 0x9e3779b9u +
+                    (hash << 6) + (hash >> 2);
             hash ^= std::hash<u32>{}(key.ir_policy) + 0x9e3779b9u +
+                    (hash << 6) + (hash >> 2);
+            hash ^= std::hash<u32>{}(key.relayout_epoch) + 0x9e3779b9u +
                     (hash << 6) + (hash >> 2);
             hash ^= std::hash<bool>{}(key.linear64_jit_view) + 0x9e3779b9u +
                     (hash << 6) + (hash >> 2);
@@ -186,7 +203,7 @@ public:
         void* code{nullptr};
         // Patchable direct-edge slots in `code` (byte offsets, one per
         // constant forward edge). Stored so a memo reuse can still patch the
-        // shared arena copy — never a heap pointer.
+        // shared arena copy -- never a heap pointer.
         std::vector<DirectLinkMeta> links;
         // Strong reference to the decoded array whose element addresses this
         // block's interpreter-delegate stencils baked in. Non-null only for
@@ -235,10 +252,10 @@ public:
 
     /// Every translation published at one guest start address.
     ///
-    /// Almost every address has exactly ONE (the memo key pins the bytes and
+    /// Almost every address has exactly one (the memo key pins the bytes and
     /// the emission policy, and both are constant for the life of a loaded
     /// image), so that one lives inline in the map node. A second variant at
-    /// the same address — a recompile after an executable write — spills to
+    /// the same address -- a recompile after an executable write -- spills to
     /// a heap vector.
     ///
     /// Before this the memo was three tables per record: a key-indexed map
@@ -342,6 +359,16 @@ public:
         u32 count{0};
     };
 
+    /// Where records on a page start, and how far the longest of them reaches:
+    /// a write next to them need not look any of them up.
+    struct PageStart {
+        i32 from_page;  ///< negative when they start on an earlier page
+        u32 bytes;
+        [[nodiscard]] GuestAddr start(GuestAddr page) const noexcept {
+            return page + static_cast<GuestAddr>(static_cast<i64>(from_page));
+        }
+    };
+
     /// One slice of the store. Every record, its page-index entries and the
     /// rewrite history at its address live in the shard of the record's
     /// START PAGE (shard_index), so every per-address operation -- compile
@@ -362,11 +389,19 @@ public:
         /// the block is decoded, when the full key is not yet known) and the
         /// page purge below, all from one node.
         std::unordered_map<GuestAddr, CompiledList> compiled;
+        /// Arena generation -> addresses published in that generation.
+        /// Each fresh bump allocation can publish once. Addresses removed by
+        /// executable writes remain here until the generation retires, so the
+        /// index is bounded by the code emitted into those arena chunks.
+        std::unordered_map<u64, std::vector<GuestAddr>> arena_publications;
         /// Guest page -> start addresses of every record IN THIS SHARD
         /// touching it, so an executable write purges exactly the
         /// overlapping records instead of walking the whole table.
-        std::unordered_map<GuestAddr, std::vector<GuestAddr>> pages;
-        std::unordered_map<GuestAddr, SmcRewriteCount> smc_rewrites;
+        std::unordered_map<GuestAddr, std::vector<PageStart>> pages;
+        /// Ordered by address: releasing guest memory erases the histories of
+        /// the released range (forget_churn_in_range), and a JIT guest frees
+        /// small ranges while tens of thousands of histories are live.
+        std::map<GuestAddr, SmcRewriteCount> smc_rewrites;
         /// Records published in this shard. Written under the exclusive
         /// lock; read without it by compile_memo_size().
         std::atomic<usize> records{0};
@@ -387,6 +422,8 @@ public:
     /// [P - span, P], which bounds the shards a page purge must visit.
     static std::atomic<u64>                                 s_max_span_pages;
     static std::atomic<bool>                                s_compiled_memo_enabled;
+    static bool drain_retirement_front_locked(u64 generation,
+                                              usize budget) noexcept;
 
     [[nodiscard]] static usize shard_index(GuestAddr start_addr) noexcept {
         // Fibonacci hash of the page number: neighbouring pages land in
@@ -408,6 +445,8 @@ public:
     static void release_record_locked(Shard& shard, const CompiledKey& key,
                                       CompiledRecord& record,
                                       bool last_at_addr) noexcept;
+    static bool make_room_for_key_locked(Shard& shard, CompiledList& list,
+                                         const CompiledKey& key) noexcept;
     /// Erase every record in @p shard for which @p retire returns true,
     /// releasing each through release_record_locked. Caller holds @p shard's
     /// lock exclusively.
@@ -427,14 +466,25 @@ public:
     static void release_record_pages(const CompiledKey& key,
                                      GuestMemory* memory) noexcept;
     /// Purge pass of purge_shared_records_overlapping over one shard.
+    /// @p verify non-null: a revalidation; keep records whose bytes in
+    /// @p verify still hash to the key's code_hash.
     static usize purge_shard_overlapping(Shard& shard, GuestAddr addr,
                                          GuestAddr end, GuestAddr first_page,
                                          GuestAddr last_page,
-                                         u64 generation) noexcept;
+                                         u64 generation,
+                                         GuestMemory* verify = nullptr) noexcept;
 
 public:
+    /// Best-effort admission for optional background work. A busy shard or
+    /// any published variant lets dispatch handle this address on demand.
+    [[nodiscard]] static bool should_speculate_at(GuestAddr address) noexcept {
+        Shard& shard = shard_for(address);
+        std::shared_lock<JitMemoLock> lock(shard.lock, std::try_to_lock);
+        return lock.owns_lock() && !shard.compiled.contains(address);
+    }
+
     /// Enable the process-wide compile memo.  Call once from the main
-    /// runtime after JIT init.  Tests should NOT enable this.
+    /// runtime after JIT init.  Tests should not enable this.
     static void enable_compile_memo() noexcept {
         s_compiled_memo_enabled.store(true, std::memory_order_release);
     }
@@ -443,10 +493,13 @@ public:
         s_compiled_memo_enabled.store(false, std::memory_order_release);
     }
 
-    /// Drop every memo record whose code lives in one of these arena chunks.
+    /// Queue revoked generations for bounded physical cleanup. Readers
+    /// refuse revoked records immediately using the arena generation guard.
     /// Registered with JitCodeArena as its retirement observer; see the hook's
     /// comment for why the arena calls out rather than reaching in.
-    static void purge_memo_for_retired_chunks(const std::vector<usize>& victims);
+    static void queue_retired_generations(
+        const std::vector<u64>& generations);
+    static void maintain_retirements() noexcept;
     static void clear_compile_memo() noexcept;
 
     /// Number of records currently published in the shared table.
@@ -455,7 +508,7 @@ public:
     /// Shared-table counters. `fresh_emits` is every block that actually ran
     /// the emitter into the arena; `compile_hits` are compile() calls the
     /// memo answered instead; `cold_adoptions` are dispatcher cold-path misses
-    /// the table answered BEFORE the block was decoded. The sum of the three
+    /// the table answered before the block was decoded. The sum of the three
     /// is roughly "blocks that became executable somewhere", and the ratio
     /// of fresh_emits to that sum is how much duplicated emission remains.
     struct CompileMemoStats {
@@ -484,7 +537,38 @@ public:
     /// @return number of records erased
     static usize purge_shared_records_overlapping(GuestAddr addr,
                                                   usize size,
-                                                  u64 generation = 0) noexcept;
+                                                  u64 generation = 0,
+                                                  GuestMemory* verify = nullptr) noexcept;
+
+    /// FNV-1a over the guest bytes [addr, addr+len): the identity every
+    /// compile keys the memo with (JitCompiler::compile_attempt). False when
+    /// the range is unreadable or empty.
+    [[nodiscard]] static bool hash_guest_bytes(GuestMemory& memory,
+                                               GuestAddr addr, u32 len,
+                                               u64& hash_out) noexcept;
+
+    /// Revalidation: true when @p block's compiled code is a translation of
+    /// the CURRENT guest bytes: a shared record publishes exactly that code
+    /// pointer under a key whose byte hash matches the bytes now in memory.
+    /// Without such a record (memo off, record evicted or denied admission)
+    /// nothing vouches for the block and it is retranslated.
+    [[nodiscard]] static bool translation_matches_current_bytes(
+        GuestMemory& memory, const BasicBlock& block) noexcept;
+
+    /// Translation churn (kChurnRecompileLimit) counts rewrites of code at
+    /// one address. Once that memory is decommitted or released the code it
+    /// counted no longer exists, and an allocation reusing the address holds
+    /// new code (a guest GC reusing a code-space page): its history starts
+    /// over. Registered as GuestMemory's range-released hook.
+    static void forget_churn_in_range(GuestMemory* memory, GuestAddr addr,
+                                      usize size) noexcept;
+    /// Released ranges for per-compiler churn backstops: a sequence that
+    /// moves on every release, and the ranges released after @p since.
+    /// Returns false when the ring no longer holds all of them (forget all).
+    [[nodiscard]] static u64 churn_release_sequence() noexcept;
+    struct ReleasedRange { GuestAddr lo; GuestAddr hi; };
+    [[nodiscard]] static bool churn_releases_after(
+        u64 since, std::vector<ReleasedRange>& out) noexcept;
 
     /// True when repeated executable writes demoted the block at `addr` to the
     /// interpreter process-wide.
@@ -503,7 +587,7 @@ public:
     /// @p generation, or the retained-IR budget refuses @p ir_bytes. The
     /// record is built and the map node allocated before the shard's
     /// exclusive lock is taken; under it every refusal condition is
-    /// re-checked, so an insert racing purge_memo_for_retired_chunks (which
+    /// re-checked, so an insert racing the retirement observer (which
     /// write-locks every shard after the generation moved) either precedes
     /// the purge of its shard (which erases it) or sees the retired
     /// generation, and adopters (who read under the shard's shared lock)
@@ -520,12 +604,12 @@ public:
             static_cast<void*>(&build));
     }
 
-    /// A/B arm: VITREO_JIT_MEMO_LEGACY_LOCK=1 (read once) makes
+    /// The tests' comparison arm (off unless a test forces it) makes
     /// accept_smc_compilation and publish_record take the shard lock
     /// exclusively for the whole lookup/build/insert, with no lock-free or
     /// shared-lock probe first.
     [[nodiscard]] static bool legacy_memo_locking() noexcept;
-    /// Tests: 1 legacy, 0 reader-first, -1 re-read the environment.
+    /// Tests: 1 legacy; 0 or -1 reader-first (the default).
     static void set_legacy_memo_locking_for_test(int mode) noexcept;
 
 private:

@@ -8,6 +8,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <vitreo/com_iids.hpp>
 
 using namespace vitreo;
 using namespace vitreo::winapi;
@@ -116,6 +117,7 @@ TEST_F(DWriteManagerTest, UnsupportedFactoryMethodsUseSignatureCompatibleThunks)
         case 6: expected = UNREGISTER_COLLECTION_LOADER_THUNK; break;
         case 7: expected = CREATE_FONT_FILE_REFERENCE_THUNK; break;
         case 8: expected = CREATE_CUSTOM_FONT_FILE_REFERENCE_THUNK; break;
+        case 9: expected = CREATE_FONT_FACE_THUNK; break;  // IDWriteFactory::CreateFontFace
         case 10: expected = CREATE_RENDERING_PARAMS_THUNK; break;
         case 11: expected = CREATE_MONITOR_RENDERING_PARAMS_THUNK; break;
         case 13: expected = REGISTER_FILE_LOADER_THUNK; break;
@@ -247,9 +249,7 @@ TEST_F(DWriteManagerTest, QueryInterfaceRejectsNullOutParameter) {
 // carry that object's own fully populated vtable.
 TEST_F(DWriteManagerTest, IUnknownQuerySucceedsWithFullyPopulatedVtable) {
     const GuestAddr factory = create_factory();
-    const Guid iid_unknown{
-        0x00000000u, 0x0000u, 0x0000u,
-        {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+    const Guid iid_unknown = kIID_IUnknown;
     ASSERT_TRUE(memory.write_bytes(
         IID_ADDRESS, reinterpret_cast<const Byte*>(&iid_unknown),
         sizeof(iid_unknown)).is_ok());

@@ -6,14 +6,14 @@
 
 #include "winapi/media/winmm/winmm_internal.hpp"
 #include "audio/contracts/audio_capture.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include <algorithm>
 #include <cstring>
 #include <deque>
 #include <mutex>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline winmm {
 
 // ---------------------------------------------------------------------------
 // waveIn (capture)
@@ -734,4 +734,4 @@ void WinmmManager::impl_waveInMessage(Marshaler& m) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winmm

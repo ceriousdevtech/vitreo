@@ -19,6 +19,7 @@
 #include "graphics/shaders/indirect_count.hpp"
 #include "winapi/graphics/d3d12/d3d12_internal.hpp"
 #include "winapi/graphics/d3d12/d3d12_replay_internal.hpp"
+#include "winapi/graphics/d3d12/d3d12_switches.hpp"
 #include "winapi/graphics/common/d3d_sampler.hpp"
 #include "winapi/graphics/common/gpu_event_signaler.hpp"
 #include "winapi/graphics/d3d11/d3d11_format_caps.hpp"
@@ -32,7 +33,7 @@
 #include <cstring>
 #include <thread>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 void Replayer::set_root_signature(ReplayState& st,
                                   const cmd::SetRootSignature& c) {
@@ -85,8 +86,8 @@ void Replayer::execute_indirect(ReplayState& st, const cmd::ExecuteIndirect& c) 
                           : action == D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED
                               ? 5u
                               : 4u;
-        graphics::BackendComputePipeline* kernel = f.indirect_count_kernel();
-        graphics::BackendBufferDesc desc{};
+        ::vitreo::graphics::BackendComputePipeline* kernel = f.indirect_count_kernel();
+        ::vitreo::graphics::BackendBufferDesc desc{};
         desc.byte_width = static_cast<usize>(c.max_count) * words * 4u;
         desc.shader_resource = true;
         desc.unordered_access = true;
@@ -97,34 +98,34 @@ void Replayer::execute_indirect(ReplayState& st, const cmd::ExecuteIndirect& c) 
                           "kernel or its scratch buffer is unavailable");
             return;
         }
-        graphics::IndirectCountParams params{};
+        ::vitreo::graphics::IndirectCountParams params{};
         params.stride_words = stride / 4u;
         params.command_words = words;
         params.max_count = c.max_count;
         params.has_count = 1;
-        graphics::BackendDispatchCall call{};
+        ::vitreo::graphics::BackendDispatchCall call{};
         call.pipeline = kernel;
-        call.threads_per_group_x = graphics::INDIRECT_COUNT_THREADS;
+        call.threads_per_group_x = ::vitreo::graphics::INDIRECT_COUNT_THREADS;
         call.threads_per_group_y = call.threads_per_group_z = 1;
-        call.group_count_x = (c.max_count + graphics::INDIRECT_COUNT_THREADS - 1u) /
-                             graphics::INDIRECT_COUNT_THREADS;
+        call.group_count_x = (c.max_count + ::vitreo::graphics::INDIRECT_COUNT_THREADS - 1u) /
+                             ::vitreo::graphics::INDIRECT_COUNT_THREADS;
         call.group_count_y = call.group_count_z = 1;
         call.constants = &params;
         call.constants_size = sizeof(params);
-        call.buffers[graphics::INDIRECT_COUNT_SOURCE_INDEX] = args->buffer();
-        call.buffer_offsets[graphics::INDIRECT_COUNT_SOURCE_INDEX] =
+        call.buffers[::vitreo::graphics::INDIRECT_COUNT_SOURCE_INDEX] = args->buffer();
+        call.buffer_offsets[::vitreo::graphics::INDIRECT_COUNT_SOURCE_INDEX] =
             args->offset + c.args_offset;
-        call.buffers[graphics::INDIRECT_COUNT_COUNT_INDEX] =
+        call.buffers[::vitreo::graphics::INDIRECT_COUNT_COUNT_INDEX] =
             count_resource->buffer();
-        call.buffer_offsets[graphics::INDIRECT_COUNT_COUNT_INDEX] =
+        call.buffer_offsets[::vitreo::graphics::INDIRECT_COUNT_COUNT_INDEX] =
             count_resource->offset + c.count_offset;
-        call.buffers[graphics::INDIRECT_COUNT_DEST_INDEX] = scratch.get();
+        call.buffers[::vitreo::graphics::INDIRECT_COUNT_DEST_INDEX] = scratch.get();
         if (!f.m_backend.dispatch(call)) {
-            d3d12_diag("ExecuteIndirect: the count kernel was refused");
+            d3d12_dropped("ExecuteIndirect: the count kernel was refused");
             return;
         }
         for (u32 index = 0; index < c.max_count; ++index) {
-            graphics::BackendIndirectArgs indirect{};
+            ::vitreo::graphics::BackendIndirectArgs indirect{};
             indirect.buffer = scratch.get();
             indirect.offset = index * words * 4u;
             if (action == D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH) {
@@ -144,7 +145,7 @@ void Replayer::execute_indirect(ReplayState& st, const cmd::ExecuteIndirect& c) 
         action != D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH_RAYS &&
         last <= 0xFFFFFFFFull) {
         for (u32 index = 0; index < c.max_count; ++index) {
-            graphics::BackendIndirectArgs indirect{};
+            ::vitreo::graphics::BackendIndirectArgs indirect{};
             indirect.buffer = args->buffer();
             indirect.offset = static_cast<unsigned>(
                 args->offset + c.args_offset + static_cast<u64>(index) * stride);
@@ -168,43 +169,21 @@ void Replayer::execute_indirect(ReplayState& st, const cmd::ExecuteIndirect& c) 
         u32 value = 0;
         if (count_buffer == nullptr ||
             !gpu_read(*count_buffer, c.count_offset, &value, 4)) {
-            d3d12_diag("ExecuteIndirect: the count buffer could not be read");
+            d3d12_dropped("ExecuteIndirect: the count buffer could not be read");
             return;
         }
         count = std::min(count, value);
     }
     if (count == 0) return;
-    u32 command_bytes = 0;
-    for (const auto& argument : signature->arguments) {
-        switch (argument.type) {
-        case D3D12_INDIRECT_ARGUMENT_TYPE_DRAW: command_bytes += 16; break;
-        case D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED: command_bytes += 20; break;
-        case D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH: command_bytes += 12; break;
-        case D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH_MESH: command_bytes += 12; break;
-        case D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH_RAYS:
-            command_bytes += layout::D3D12_DISPATCH_RAYS_DESC[1].size;
-            break;
-        case D3D12_INDIRECT_ARGUMENT_TYPE_VERTEX_BUFFER_VIEW:
-        case D3D12_INDIRECT_ARGUMENT_TYPE_INDEX_BUFFER_VIEW:
-            command_bytes += 16;
-            break;
-        case D3D12_INDIRECT_ARGUMENT_TYPE_CONSTANT:
-            command_bytes += argument.num_values * 4u;
-            break;
-        default:
-            command_bytes += 8;  // a root CBV / SRV / UAV GPU VA
-            break;
-        }
-    }
-    const u64 total = static_cast<u64>(count - 1) * stride + command_bytes;
+    const u64 total = static_cast<u64>(count - 1) * stride + signature->command_bytes;
     if (c.args_offset > args->desc.width ||
         total > args->desc.width - c.args_offset) {
-        d3d12_diag("ExecuteIndirect: the commands run past the argument buffer");
+        d3d12_dropped("ExecuteIndirect: the commands run past the argument buffer");
         return;
     }
     std::vector<u8> data(static_cast<usize>(total));
     if (!gpu_read(*args, c.args_offset, data.data(), data.size())) {
-        d3d12_diag("ExecuteIndirect: the argument buffer could not be read");
+        d3d12_dropped("ExecuteIndirect: the argument buffer could not be read");
         return;
     }
     const bool compute = action == D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH ||
@@ -330,22 +309,24 @@ void Replayer::write_immediate(const cmd::WriteImmediate& c) {
     // WriteBufferImmediate: each value lands in order with the GPU work
     // around it -- a GPU copy from upload space, never a CPU store into a
     // buffer the GPU may still be reading.
-    graphics::BackendBuffer* staging = nullptr;
+    ::vitreo::graphics::BackendBuffer* staging = nullptr;
     u64 staging_offset = 0;
     u8* host = nullptr;
     if (!reserve(c.writes.size() * 4u, staging, staging_offset, host)) {
-        d3d12_diag("WriteBufferImmediate: no upload space");
+        d3d12_dropped("WriteBufferImmediate: no upload space");
         return;
     }
     for (usize index = 0; index < c.writes.size(); ++index) {
         const auto& [va, value] = c.writes[index];
         std::memcpy(host + index * 4u, &value, 4u);
-        graphics::BackendBuffer* target = nullptr;
+        ::vitreo::graphics::BackendBuffer* target = nullptr;
         u64 offset = 0;
-        if (!f.resolve_va(va, 4, target, offset) ||
+        const bool resolved = f.resolve_va(va, 4, target, offset);
+        if (resolved) f.order_after_resolves(target);
+        if (!resolved ||
             !f.m_backend.copy_buffer_region(target, offset, staging,
                                             staging_offset + index * 4u, 4)) {
-            d3d12_diag("WriteBufferImmediate: the backend refused the copy");
+            d3d12_dropped("WriteBufferImmediate: the backend refused the copy");
         }
     }
 }
@@ -355,173 +336,345 @@ void Frontend::end_execute_batch() {
     if (m_replay) m_replay->suspended = {};
 }
 
-void Replayer::run(const std::vector<Command>& commands, ReplayState& st) {
-    // Copy the viewed subresource. A base-level single-slice texture uses
-    // the whole-resource copy; anything else copies that mip and those
-    // slices. False when the backend cannot, which fails the suspend
-    // loudly rather than claiming the local copy was kept.
-    const auto copy_surface = [&](graphics::BackendTexture2D* dst,
-                                  graphics::BackendTexture2D* src,
-                                  const cmd::RenderPassSurface& surface) {
-        if (dst == nullptr || src == nullptr || !dst->valid() || !src->valid()) {
+// Copy the viewed subresource. A base-level single-slice texture uses
+// the whole-resource copy; anything else copies that mip and those
+// slices. False when the backend cannot, which fails the suspend
+// loudly rather than claiming the local copy was kept.
+bool Replayer::copy_surface(::vitreo::graphics::BackendTexture2D* dst,
+                            ::vitreo::graphics::BackendTexture2D* src,
+                            const cmd::RenderPassSurface& surface) {
+    if (dst == nullptr || src == nullptr || !dst->valid() || !src->valid()) {
+        return false;
+    }
+    const auto& desc = src->desc();
+    if (surface.mip >= desc.mip_levels) return false;
+    const u32 slices = std::max(1u, surface.array_size);
+    if (surface.slice > desc.array_size ||
+        slices > desc.array_size - surface.slice) {
+        return false;
+    }
+    const bool base = surface.mip == 0 && surface.slice == 0 &&
+                      slices == 1 && desc.mip_levels <= 1 &&
+                      desc.array_size <= 1;
+    if (base) return f.m_backend.copy_texture_2d(dst, src);
+    const u32 width = std::max(1u, desc.width >> surface.mip);
+    const u32 height = std::max(1u, desc.height >> surface.mip);
+    for (u32 index = 0; index < slices; ++index) {
+        const unsigned slice = surface.slice + index;
+        if (!f.m_backend.copy_texture_2d_region(
+                dst, 0, 0, src, 0, 0, width, height, surface.mip, slice,
+                surface.mip, slice)) {
             return false;
         }
-        const auto& desc = src->desc();
-        if (surface.mip >= desc.mip_levels) return false;
-        const u32 slices = std::max(1u, surface.array_size);
-        if (surface.slice > desc.array_size ||
-            slices > desc.array_size - surface.slice) {
-            return false;
+    }
+    return true;
+}
+
+// One mip, and the W slices the view names (Learn, D3D12_TEX3D_RTV:
+// MipSlice, FirstWSlice, WSize). Tier 0 keeps that box with an ordinary
+// copy (Learn, D3D12_RENDER_PASS_TIER_0; BeginRenderPass
+// SUSPENDING_PASS / RESUMING_PASS). False when the backend cannot.
+bool Replayer::copy_volume(::vitreo::graphics::BackendTexture3D* dst,
+                           ::vitreo::graphics::BackendTexture3D* src,
+                           const cmd::RenderPassSurface& surface) {
+    if (dst == nullptr || src == nullptr || !dst->valid() ||
+        !src->valid()) {
+        return false;
+    }
+    const auto& desc = src->desc();
+    if (surface.mip >= desc.mip_levels || surface.array_size == 0) {
+        return false;
+    }
+    const u32 level_depth = std::max(1u, desc.depth >> surface.mip);
+    if (surface.slice >= level_depth ||
+        surface.array_size > level_depth - surface.slice) {
+        return false;
+    }
+    const u32 width = std::max(1u, desc.width >> surface.mip);
+    const u32 height = std::max(1u, desc.height >> surface.mip);
+    ::vitreo::graphics::BackendTextureLocation to{};
+    ::vitreo::graphics::BackendTextureLocation from{};
+    to.texture_3d = dst;
+    to.mip = surface.mip;
+    to.z = surface.slice;
+    from.texture_3d = src;
+    from.mip = surface.mip;
+    from.z = surface.slice;
+    return f.m_backend.copy_texture_elements(
+        to, from, width, height, surface.array_size);
+}
+
+void Replayer::take_local(const cmd::RenderPassSuspend& c) {
+    const AttachmentCopies ordered(f.m_backend);
+    ReplayResources::SuspendedPass next{};
+    next.surfaces = c.surfaces;
+    next.allow_uav = c.allow_uav;
+    next.locals.reserve(c.surfaces.size());
+    for (const cmd::RenderPassSurface& surface : c.surfaces) {
+        Resource* r = resource(surface.resource, surface.serial);
+        if (r == nullptr ||
+            (r->texture == nullptr && r->texture3d == nullptr)) {
+            unimplemented("ID3D12GraphicsCommandList4::BeginRenderPass",
+                          "SUSPENDING_PASS local render-target copy");
+            rr.suspended = {};
+            return;
         }
-        const bool base = surface.mip == 0 && surface.slice == 0 &&
-                          slices == 1 && desc.mip_levels <= 1 &&
-                          desc.array_size <= 1;
-        if (base) return f.m_backend.copy_texture_2d(dst, src);
-        const u32 width = std::max(1u, desc.width >> surface.mip);
-        const u32 height = std::max(1u, desc.height >> surface.mip);
-        for (u32 index = 0; index < slices; ++index) {
-            const unsigned slice = surface.slice + index;
-            if (!f.m_backend.copy_texture_2d_region(
-                    dst, 0, 0, src, 0, 0, width, height, surface.mip, slice,
-                    surface.mip, slice)) {
-                return false;
-            }
-        }
-        return true;
-    };
-    // One mip, and the W slices the view names (Learn, D3D12_TEX3D_RTV:
-    // MipSlice, FirstWSlice, WSize). Tier 0 keeps that box with an ordinary
-    // copy (Learn, D3D12_RENDER_PASS_TIER_0; BeginRenderPass
-    // SUSPENDING_PASS / RESUMING_PASS). False when the backend cannot.
-    const auto copy_volume = [&](graphics::BackendTexture3D* dst,
-                                 graphics::BackendTexture3D* src,
-                                 const cmd::RenderPassSurface& surface) {
-        if (dst == nullptr || src == nullptr || !dst->valid() ||
-            !src->valid()) {
-            return false;
-        }
-        const auto& desc = src->desc();
-        if (surface.mip >= desc.mip_levels || surface.array_size == 0) {
-            return false;
-        }
-        const u32 level_depth = std::max(1u, desc.depth >> surface.mip);
-        if (surface.slice >= level_depth ||
-            surface.array_size > level_depth - surface.slice) {
-            return false;
-        }
-        const u32 width = std::max(1u, desc.width >> surface.mip);
-        const u32 height = std::max(1u, desc.height >> surface.mip);
-        graphics::BackendTextureLocation to{};
-        graphics::BackendTextureLocation from{};
-        to.texture_3d = dst;
-        to.mip = surface.mip;
-        to.z = surface.slice;
-        from.texture_3d = src;
-        from.mip = surface.mip;
-        from.z = surface.slice;
-        return f.m_backend.copy_texture_elements(
-            to, from, width, height, surface.array_size);
-    };
-    const auto take_local = [&](const cmd::RenderPassSuspend& c) {
-        ReplayResources::SuspendedPass next{};
-        next.surfaces = c.surfaces;
-        next.allow_uav = c.allow_uav;
-        next.locals.reserve(c.surfaces.size());
-        for (const cmd::RenderPassSurface& surface : c.surfaces) {
-            Resource* r = resource(surface.resource, surface.serial);
-            if (r == nullptr ||
-                (r->texture == nullptr && r->texture3d == nullptr)) {
+        if (r->texture3d) {
+            ::vitreo::graphics::BackendTexture3DDesc desc = r->texture3d->desc();
+            // The local copy is not another placement of the guest heap.
+            desc.heap = nullptr;
+            desc.heap_offset = 0;
+            desc.shareable = false;
+            desc.shared_metadata.clear();
+            auto copy = f.m_backend.create_texture_3d(desc, nullptr, 0, 0);
+            if (!copy || !copy->valid() ||
+                !copy_volume(copy.get(), r->texture3d.get(), surface)) {
                 unimplemented("ID3D12GraphicsCommandList4::BeginRenderPass",
                               "SUSPENDING_PASS local render-target copy");
                 rr.suspended = {};
                 return;
             }
-            if (r->texture3d) {
-                graphics::BackendTexture3DDesc desc = r->texture3d->desc();
-                // The local copy is not another placement of the guest heap.
-                desc.heap = nullptr;
-                desc.heap_offset = 0;
-                desc.shareable = false;
-                desc.shared_metadata.clear();
-                auto copy = f.m_backend.create_texture_3d(desc, nullptr, 0, 0);
-                if (!copy || !copy->valid() ||
-                    !copy_volume(copy.get(), r->texture3d.get(), surface)) {
-                    unimplemented("ID3D12GraphicsCommandList4::BeginRenderPass",
-                                  "SUSPENDING_PASS local render-target copy");
-                    rr.suspended = {};
-                    return;
-                }
-                ReplayResources::SuspendedPass::Local local;
-                local.volume = std::move(copy);
-                local.surface = surface;
-                next.locals.push_back(std::move(local));
+            ReplayResources::SuspendedPass::Local local;
+            local.volume = std::move(copy);
+            local.surface = surface;
+            next.locals.push_back(std::move(local));
+            continue;
+        }
+        auto copy = f.m_backend.create_texture_2d(r->texture->desc(),
+                                                  nullptr, 0);
+        if (!copy || !copy->valid() ||
+            !copy_surface(copy.get(), r->texture.get(), surface)) {
+            unimplemented("ID3D12GraphicsCommandList4::BeginRenderPass",
+                          "SUSPENDING_PASS local render-target copy");
+            rr.suspended = {};
+            return;
+        }
+        next.locals.push_back(
+            {std::move(copy), surface});
+    }
+    next.active = true;
+    rr.suspended = std::move(next);
+}
+
+void Replayer::resume_local(ReplayState& st, const cmd::RenderPassResume& c) {
+    auto& suspended = rr.suspended;
+    if (!suspended.active ||
+        !cmd::same_render_pass(suspended.surfaces, suspended.allow_uav,
+                               c.surfaces, c.allow_uav)) {
+        unimplemented(
+            "ID3D12GraphicsCommandList4::BeginRenderPass",
+            suspended.active
+                ? "RESUMING_PASS does not match the suspended pass"
+                : "RESUMING_PASS without a suspended pass");
+        suspended = {};
+        return;
+    }
+    // Put the suspending segment's contents back. A UAV write (or any
+    // other write) to these surfaces since the suspend lands in the
+    // resource and is then overwritten: that is the hazard of writing
+    // across the suspend instead of inside the pass.
+    const AttachmentCopies ordered(f.m_backend);
+    for (const auto& local : suspended.locals) {
+        Resource* r = resource(local.surface.resource, local.surface.serial);
+        if (r != nullptr && r->texture3d) {
+            if (local.volume &&
+                copy_volume(r->texture3d.get(), local.volume.get(),
+                            local.surface)) {
                 continue;
             }
-            auto copy = f.m_backend.create_texture_2d(r->texture->desc(),
-                                                      nullptr, 0);
-            if (!copy || !copy->valid() ||
-                !copy_surface(copy.get(), r->texture.get(), surface)) {
-                unimplemented("ID3D12GraphicsCommandList4::BeginRenderPass",
-                              "SUSPENDING_PASS local render-target copy");
-                rr.suspended = {};
-                return;
-            }
-            next.locals.push_back(
-                {std::move(copy), surface});
-        }
-        next.active = true;
-        rr.suspended = std::move(next);
-    };
-    const auto resume_local = [&](const cmd::RenderPassResume& c) {
-        auto& suspended = rr.suspended;
-        if (!suspended.active ||
-            !cmd::same_render_pass(suspended.surfaces, suspended.allow_uav,
-                                   c.surfaces, c.allow_uav)) {
-            unimplemented(
-                "ID3D12GraphicsCommandList4::BeginRenderPass",
-                suspended.active
-                    ? "RESUMING_PASS does not match the suspended pass"
-                    : "RESUMING_PASS without a suspended pass");
+            unimplemented("ID3D12GraphicsCommandList4::BeginRenderPass",
+                          "RESUMING_PASS local render-target restore");
             suspended = {};
             return;
         }
-        // Put the suspending segment's contents back. A UAV write (or any
-        // other write) to these surfaces since the suspend lands in the
-        // resource and is then overwritten: that is the hazard of writing
-        // across the suspend instead of inside the pass.
-        for (const auto& local : suspended.locals) {
-            Resource* r = resource(local.surface.resource, local.surface.serial);
-            if (r != nullptr && r->texture3d) {
-                if (local.volume &&
-                    copy_volume(r->texture3d.get(), local.volume.get(),
-                                local.surface)) {
-                    continue;
-                }
-                unimplemented("ID3D12GraphicsCommandList4::BeginRenderPass",
-                              "RESUMING_PASS local render-target restore");
-                suspended = {};
-                return;
-            }
-            if (r == nullptr || r->texture == nullptr ||
-                !copy_surface(r->texture.get(), local.copy.get(),
-                              local.surface)) {
-                unimplemented("ID3D12GraphicsCommandList4::BeginRenderPass",
-                              "RESUMING_PASS local render-target restore");
-                suspended = {};
-                return;
-            }
+        if (r == nullptr || r->texture == nullptr ||
+            !copy_surface(r->texture.get(), local.copy.get(),
+                          local.surface)) {
+            unimplemented("ID3D12GraphicsCommandList4::BeginRenderPass",
+                          "RESUMING_PASS local render-target restore");
+            suspended = {};
+            return;
         }
-        st.skip_pass_clears = c.clear_count;
-        suspended = {};
+    }
+    st.skip_pass_clears = c.clear_count;
+    suspended = {};
+}
+
+/// The commands that only set replay state: run() and hoist_window apply
+/// them alike. ClearState and SetStreamOutput are not among them (they also
+/// reset the frontend's stream-output targets).
+bool Replayer::apply_state(const Command& command, ReplayState& st) {
+    return std::visit(
+        [&](const auto& c) -> bool {
+            using T = std::decay_t<decltype(c)>;
+            if constexpr (std::is_same_v<T, cmd::SetPipelineState>) {
+                st.pso = f.find_serial<PipelineState>(c.pso, c.serial,
+                                                      Kind::PipelineState);
+                return true;
+            } else if constexpr (std::is_same_v<T, cmd::SetRootSignature>) {
+                set_root_signature(st, c);
+                return true;
+            } else if constexpr (std::is_same_v<T,
+                                                cmd::SetDescriptorHeaps>) {
+                for (u32 i = 0; i < 2; ++i) {
+                    st.heaps[i] = c.heaps[i] != 0
+                                      ? f.find_serial<DescriptorHeap>(
+                                            c.heaps[i], c.serials[i],
+                                            Kind::DescriptorHeap)
+                                      : nullptr;
+                }
+                return true;
+            } else if constexpr (std::is_same_v<T, cmd::SetRootTable>) {
+                auto& args = st.args[c.compute ? 1 : 0];
+                if (c.index < args.size()) {
+                    args[c.index].set = true;
+                    args[c.index].table = c.handle;
+                }
+                return true;
+            } else if constexpr (std::is_same_v<T, cmd::SetRootConstants>) {
+                const u32 bp = c.compute ? 1u : 0u;
+                auto& args = st.args[bp];
+                if (c.index < args.size() && st.roots[bp]) {
+                    const u32 total =
+                        st.roots[bp]->parameters[c.index].num_32bit_values;
+                    auto& values = args[c.index].constants;
+                    if (values.size() < total) values.resize(total, 0u);
+                    for (usize i = 0; i < c.values.size(); ++i) {
+                        if (c.offset + i < values.size()) {
+                            values[c.offset + i] = c.values[i];
+                        }
+                    }
+                    args[c.index].set = true;
+                }
+                return true;
+            } else if constexpr (std::is_same_v<T, cmd::SetRootView>) {
+                auto& args = st.args[c.compute ? 1 : 0];
+                if (c.index < args.size()) {
+                    args[c.index].set = true;
+                    args[c.index].va = c.va;
+                }
+                return true;
+            } else if constexpr (std::is_same_v<T, cmd::SetTopology>) {
+                st.topology = c.topology;
+                return true;
+            } else if constexpr (std::is_same_v<T, cmd::SetVertexBuffers>) {
+                for (usize i = 0; i < c.views.size(); ++i) {
+                    if (c.start + i < st.vbs.size()) {
+                        st.vbs[c.start + i] = c.views[i];
+                    }
+                }
+                return true;
+            } else if constexpr (std::is_same_v<T, cmd::SetIndexBuffer>) {
+                st.ib = c;
+                return true;
+            } else if constexpr (std::is_same_v<T, cmd::SetViewports>) {
+                st.viewports = c.viewports;
+                return true;
+            } else if constexpr (std::is_same_v<T, cmd::SetScissors>) {
+                st.scissors = c.rects;
+                return true;
+            } else if constexpr (std::is_same_v<T, cmd::BindRenderTargets>) {
+                st.targets = *c.targets;
+                return true;
+            } else if constexpr (std::is_same_v<T, cmd::SetBlendFactor>) {
+                st.blend_factor = c.factor;
+                return true;
+            } else if constexpr (std::is_same_v<T, cmd::SetStencilRef>) {
+                st.stencil_ref = c.front;
+                return true;
+            } else if constexpr (std::is_same_v<T, cmd::SetViewInstanceMask>) {
+                st.view_mask = c.mask;
+                return true;
+            } else if constexpr (std::is_same_v<T, cmd::SetDepthBounds>) {
+                // Depth-bounds testing is reported unsupported; no PSO
+                // enabling it can be created, so the bounds are inert.
+                return true;
+            } else {
+                return false;
+            }
+        },
+        command);
+}
+
+void Replayer::run_list(const Recording& recording, ReplayState& st, u64* early_flush_ns) {
+    using Backend = ::vitreo::graphics::GraphicsBackendDevice;
+    constexpr u32 kGraphics = Backend::kStageVertex | Backend::kStageFragment;
+    const bool stages = switches::d3d12::d3d12_stage_barriers.enabled();
+    common_orders_ = !recording.graphics_writes && !recording.vertex_textures;
+    // The barriers of the lists before this one may have left out the stages
+    // it reads or writes from (cmd::Barrier::common), and theirs after it
+    // leave out the ones it writes from.
+    if (stages && recording.graphics_writes) {
+        f.m_backend.stage_barrier(Backend::kStagesAll, kGraphics);
+    } else if (stages && recording.vertex_textures) {
+        f.m_backend.stage_barrier(Backend::kStageFragment | Backend::kStageCompute,
+                                  Backend::kStageVertex);
+    }
+    run(recording.commands, st, recording.compute_binding_plans, early_flush_ns);
+    if (stages && recording.graphics_writes) {
+        f.m_backend.stage_barrier(kGraphics, Backend::kStagesAll);
+    }
+}
+
+void Replayer::run(const CommandStore& commands, ReplayState& st,
+                   std::span<const ClosedComputeBindingPlan> compute_bindings,
+                   u64* early_flush_ns) {
+    namespace fp = ::vitreo::graphics::frame_profile;
+    u32 stream_minimum = early_flush_ns != nullptr
+        ? switches::d3d12::d3d12_stream_list.value_u32() : 0;
+    if (stream_minimum && (commands.size() / 2 < stream_minimum ||
+        std::any_of(commands.begin(), commands.end(), [](const Command& command) {
+            const auto* debug = std::get_if<cmd::Event>(&command);
+            return (debug != nullptr && debug->kind != 0) ||
+                   std::holds_alternative<cmd::ExecuteBundle>(command) ||
+                   std::holds_alternative<cmd::BuildAccelerationStructure>(command) ||
+                   std::holds_alternative<cmd::CopyAccelerationStructure>(command);
+        }))) {
+        stream_minimum = 0;
+    }
+    // Recording forbids the copy and dispatch commands in an explicit
+    // render pass. Keep the same guest replay state and Execute boundary
+    // across the native submission.
+    const auto maybe_stream = [&](usize index) {
+        if (!stream_minimum || index + 1 < stream_minimum ||
+            commands.size() - (index + 1) < stream_minimum ||
+            rr.suspended.active || st.skip_pass_clears != 0 ||
+            st.occlusion || !st.statistics.empty() ||
+            !hoisted_.empty() || !prepared_instance_culls_.empty() ||
+            instance_cull_barrier_pending_ ||
+            std::any_of(f.m_so_targets.begin(), f.m_so_targets.end(),
+                        [](const auto& target) { return target.bound; }) ||
+            !f.m_backend.wants_early_submit()) {
+            return;
+        }
+        const bool profile = fp::enabled();
+        const u64 began = profile ? fp::now_ns() : 0;
+        f.m_backend.flush();
+        stream_minimum = 0;
+        if (profile) {
+            *early_flush_ns += fp::now_ns() - began;
+            fp::note_internal("d3d12-stream-list-submit");
+        }
     };
-    for (const Command& command : commands) {
+    const bool instance_prepass = switches::d3d12::d3d12_instance_prepass.enabled() ||
+        switches::d3d12::d3d12_indirect_instance_cull.enabled();
+    usize instance_window_end = 0;
+    const auto prepare_instance = [&](usize index, const cmd::DrawIndexed& counts) {
+        if (instance_prepass && index >= instance_window_end && instance_cull_eligible(st, counts)) {
+            instance_window_end = prepare_instance_cull_window(commands, index, st);
+        }
+    };
+    for (usize index = 0; index < commands.size(); ++index) {
+        // A parallel worker that met a readback stops here: the call is
+        // replayed again serially (t_parallel_replay_abort).
+        if (t_parallel_replay_abort != nullptr && *t_parallel_replay_abort) return;
+        const Command& command = commands[index];
+        current_command_ = &command;
+        if (apply_state(command, st)) continue;
         std::visit(
             [&](const auto& c) {
                 using T = std::decay_t<decltype(c)>;
-                if constexpr (std::is_same_v<T, cmd::SetPipelineState>) {
-                    st.pso = f.find_serial<PipelineState>(c.pso, c.serial,
-                                                          Kind::PipelineState);
-                } else if constexpr (std::is_same_v<T, cmd::ClearState>) {
+                if constexpr (std::is_same_v<T, cmd::ClearState>) {
                     PipelineState* pso =
                         c.pso != 0 ? f.find_serial<PipelineState>(
                                          c.pso, c.serial, Kind::PipelineState)
@@ -537,80 +690,34 @@ void Replayer::run(const std::vector<Command>& commands, ReplayState& st) {
                         f.m_so_targets[slot] = {view.bound, view.data_va,
                                                 view.size, view.filled_va};
                     }
-                } else if constexpr (std::is_same_v<T, cmd::SetRootSignature>) {
-                    set_root_signature(st, c);
-                } else if constexpr (std::is_same_v<T,
-                                                    cmd::SetDescriptorHeaps>) {
-                    for (u32 i = 0; i < 2; ++i) {
-                        st.heaps[i] = c.heaps[i] != 0
-                                          ? f.find_serial<DescriptorHeap>(
-                                                c.heaps[i], c.serials[i],
-                                                Kind::DescriptorHeap)
-                                          : nullptr;
-                    }
-                } else if constexpr (std::is_same_v<T, cmd::SetRootTable>) {
-                    auto& args = st.args[c.compute ? 1 : 0];
-                    if (c.index < args.size()) {
-                        args[c.index].set = true;
-                        args[c.index].table = c.handle;
-                    }
-                } else if constexpr (std::is_same_v<T, cmd::SetRootConstants>) {
-                    const u32 bp = c.compute ? 1u : 0u;
-                    auto& args = st.args[bp];
-                    if (c.index < args.size() && st.roots[bp]) {
-                        const u32 total =
-                            st.roots[bp]->parameters[c.index].num_32bit_values;
-                        auto& values = args[c.index].constants;
-                        if (values.size() < total) values.resize(total, 0u);
-                        for (usize i = 0; i < c.values.size(); ++i) {
-                            if (c.offset + i < values.size()) {
-                                values[c.offset + i] = c.values[i];
-                            }
-                        }
-                        args[c.index].set = true;
-                    }
-                } else if constexpr (std::is_same_v<T, cmd::SetRootView>) {
-                    auto& args = st.args[c.compute ? 1 : 0];
-                    if (c.index < args.size()) {
-                        args[c.index].set = true;
-                        args[c.index].va = c.va;
-                    }
-                } else if constexpr (std::is_same_v<T, cmd::SetTopology>) {
-                    st.topology = c.topology;
-                } else if constexpr (std::is_same_v<T, cmd::SetVertexBuffers>) {
-                    for (usize i = 0; i < c.views.size(); ++i) {
-                        if (c.start + i < st.vbs.size()) {
-                            st.vbs[c.start + i] = c.views[i];
-                        }
-                    }
-                } else if constexpr (std::is_same_v<T, cmd::SetIndexBuffer>) {
-                    st.ib = c;
-                } else if constexpr (std::is_same_v<T, cmd::SetViewports>) {
-                    st.viewports = c.viewports;
-                } else if constexpr (std::is_same_v<T, cmd::SetScissors>) {
-                    st.scissors = c.rects;
-                } else if constexpr (std::is_same_v<T, cmd::SetRenderTargets>) {
-                    st.targets = c;
-                } else if constexpr (std::is_same_v<T, cmd::SetBlendFactor>) {
-                    st.blend_factor = c.factor;
-                } else if constexpr (std::is_same_v<T, cmd::SetStencilRef>) {
-                    st.stencil_ref = c.front;
-                } else if constexpr (std::is_same_v<T, cmd::SetViewInstanceMask>) {
-                    st.view_mask = c.mask;
-                } else if constexpr (std::is_same_v<T, cmd::SetDepthBounds>) {
-                    // Depth-bounds testing is reported unsupported; no PSO
-                    // enabling it can be created, so the bounds are inert.
                 } else if constexpr (std::is_same_v<T, cmd::Draw>) {
                     if (st.predicated_off) return;
-                    draw(st, false,
-                         cmd::DrawIndexed{c.vertex_count, c.instance_count,
-                                          c.start_vertex, 0, c.start_instance});
+                    if (!hoisted_.contains(&command) && lowered_hoistable(st, false)) {
+                        hoist_window(commands, index, st);
+                    }
+                    const cmd::DrawIndexed counts{c.vertex_count, c.instance_count,
+                                                   c.start_vertex, 0, c.start_instance};
+                    prepare_instance(index, counts);
+                    draw(st, false, counts);
+                    hoisted_.erase(&command);
+                    if (instance_prepass) prepared_instance_culls_.erase(&command);
                 } else if constexpr (std::is_same_v<T, cmd::DrawIndexed>) {
                     if (st.predicated_off) return;
+                    if (!hoisted_.contains(&command) && lowered_hoistable(st, true)) {
+                        hoist_window(commands, index, st);
+                    }
+                    prepare_instance(index, c);
                     draw(st, true, c);
+                    if (instance_prepass) prepared_instance_culls_.erase(&command);
+                    // A prepared draw that did not reach its pass C (its
+                    // path refused it) leaves nothing behind.
+                    hoisted_.erase(&command);
                 } else if constexpr (std::is_same_v<T, cmd::Dispatch>) {
                     if (st.predicated_off) return;
-                    dispatch(st, c);
+                    const auto* plan = c.binding_plan < compute_bindings.size()
+                                           ? &compute_bindings[c.binding_plan]
+                                           : nullptr;
+                    if (dispatch(st, c, nullptr, plan)) maybe_stream(index);
                 } else if constexpr (std::is_same_v<T, cmd::DispatchMesh>) {
                     if (st.predicated_off) return;
                     dispatch_mesh(st, c);
@@ -618,22 +725,34 @@ void Replayer::run(const std::vector<Command>& commands, ReplayState& st) {
                     if (st.predicated_off) return;
                     Resource* dst = resource(c.dst, c.dst_serial);
                     Resource* src = resource(c.src, c.src_serial);
-                    if (dst != nullptr && src != nullptr && c.bytes != 0 &&
-                        !f.m_backend.copy_buffer_region(
+                    if (dst == nullptr || src == nullptr || c.bytes == 0) return;
+                    if (!order_readback_write(dst, c.dst_serial)) return;
+                    if (!f.m_backend.copy_buffer_region(
                             dst->buffer(), dst->offset + c.dst_offset,
-                            src->buffer(), src->offset + c.src_offset,
-                            c.bytes)) {
-                        d3d12_diag("CopyBufferRegion: backend refused");
+                            src->buffer(), src->offset + c.src_offset, c.bytes)) {
+                        d3d12_dropped("CopyBufferRegion: backend refused");
+                        return;
                     }
+                    maybe_stream(index);
                 } else if constexpr (std::is_same_v<T,
                                                     cmd::CopyTextureRegion>) {
                     if (st.predicated_off) return;
+                    if (!order_readback_write(resource(c.dst.resource, c.dst.serial),
+                                              c.dst.serial)) {
+                        return;
+                    }
                     copy_texture_region(c);
                 } else if constexpr (std::is_same_v<T, cmd::CopyResource>) {
                     if (st.predicated_off) return;
+                    if (!order_readback_write(resource(c.dst, c.dst_serial), c.dst_serial)) return;
                     copy_resource(c);
                 } else if constexpr (std::is_same_v<T, cmd::CopyTiles>) {
                     if (st.predicated_off) return;
+                    if (!c.to_tiled &&
+                        !order_readback_write(resource(c.buffer, c.buffer_serial),
+                                              c.buffer_serial)) {
+                        return;
+                    }
                     f.replay_copy_tiles(c);
                 } else if constexpr (std::is_same_v<T,
                                                     cmd::ResolveSubresource>) {
@@ -665,6 +784,11 @@ void Replayer::run(const std::vector<Command>& commands, ReplayState& st) {
                                                     cmd::ClearUnorderedAccess>) {
                     if (st.predicated_off) return;
                     clear_unordered_access(c);
+                } else if constexpr (std::is_same_v<T, cmd::DiscardResource>) {
+                    // Skipping a discard keeps the contents, a defined
+                    // outcome, so a predicated-off one is simply dropped.
+                    if (st.predicated_off) return;
+                    discard_resource(c);
                 } else if constexpr (std::is_same_v<T, cmd::Event>) {
                     if (c.kind == 0) {
                         f.m_backend.insert_debug_signpost(c.label);
@@ -699,18 +823,41 @@ void Replayer::run(const std::vector<Command>& commands, ReplayState& st) {
                     // by a texture read the backend cannot see (a heap
                     // window's), so the open pass ends here.
                     if (c.attachments) {
-                        if (c.attachment_textures.empty()) {
-                            f.m_backend.attachment_barrier();
-                        } else {
-                            for (const auto& weak : c.attachment_textures) {
+                        // Transitions are scoped to what they name
+                        // (attachment_transition); aliasing barriers to the
+                        // memory their endpoints share (attachment_barrier).
+                        const auto scoped = [&](const auto& textures,
+                                                bool transition) {
+                            for (const auto& weak : textures) {
                                 const auto texture = weak.lock();
                                 if (!texture) {
                                     f.m_backend.attachment_barrier();
-                                    break;
+                                    return false;
                                 }
-                                f.m_backend.attachment_barrier(texture.get());
+                                if (transition)
+                                    f.m_backend.attachment_transition(texture.get());
+                                else
+                                    f.m_backend.attachment_barrier(texture.get());
                             }
+                            return true;
+                        };
+                        if ((c.attachment_textures.empty() && c.alias_textures.empty()) ||
+                            (c.enhanced && !f.m_backend.precise_attachment_transitions())) {
+                            f.m_backend.attachment_barrier();
+                        } else if (scoped(c.attachment_textures, true)) {
+                            (void)scoped(c.alias_textures, false);
                         }
+                    }
+                    // Every barrier orders what the heap windows and the
+                    // textures placed in heaps reach, which no backend hazard
+                    // tracking sees (BackendHeapDesc::stage_ordering,
+                    // BackendDescriptorTableDesc::explicit_ordering).
+                    if (switches::d3d12::d3d12_stage_barriers.enabled()) {
+                        (common_orders_ ? c.common : c.order).record(f.m_backend);
+                    } else if (c.fragment_consumers) {
+                        f.m_backend.ordering_barrier_fragment();
+                    } else {
+                        f.m_backend.ordering_barrier();
                     }
                 } else if constexpr (std::is_same_v<T, cmd::Query>) {
                     query(st, c);
@@ -724,7 +871,7 @@ void Replayer::run(const std::vector<Command>& commands, ReplayState& st) {
                 } else if constexpr (std::is_same_v<T, cmd::RenderPassSuspend>) {
                     take_local(c);
                 } else if constexpr (std::is_same_v<T, cmd::RenderPassResume>) {
-                    resume_local(c);
+                    resume_local(st, c);
                 } else if constexpr (std::is_same_v<T,
                                                     cmd::BuildAccelerationStructure>) {
                     build_acceleration_structure(c);
@@ -746,7 +893,31 @@ void Replayer::run(const std::vector<Command>& commands, ReplayState& st) {
     }
 }
 
-void Frontend::replay_list(CommandQueue& queue, const Recording& recording) {
+void Frontend::replay_list_parallel(ReplayResources& resources, u64 generation,
+                                    const Recording& recording) {
+    ReplayState state{};
+    if (recording.initial_pso != 0) {
+        state.pso = find_serial<PipelineState>(recording.initial_pso,
+                                               recording.initial_pso_serial,
+                                               Kind::PipelineState);
+    }
+    Replayer replayer(*this, resources, generation);
+    replayer.run_list(recording, state);
+}
+
+void Frontend::replay_list_close(CloseTranslation& translation, const Recording& recording) {
+    ReplayState state{};
+    if (recording.initial_pso != 0) {
+        state.pso = find_serial<PipelineState>(recording.initial_pso,
+                                               recording.initial_pso_serial,
+                                               Kind::PipelineState);
+    }
+    Replayer replayer(*this, *translation.resources, translation);
+    replayer.run_list(recording, state);
+}
+
+void Frontend::replay_list(CommandQueue& queue, const Recording& recording,
+                           u64* early_flush_ns) {
     (void)queue;
     if (!m_replay) m_replay = std::make_shared<ReplayResources>();
     m_so_targets = {};
@@ -769,7 +940,7 @@ void Frontend::replay_list(CommandQueue& queue, const Recording& recording) {
         return m_backend.generation_complete(transient.generation);
     });
     Replayer replayer(*this, *m_replay);
-    replayer.run(recording.commands, state);
+    replayer.run_list(recording, state, early_flush_ns);
 }
 
 }  // namespace vitreo::winapi::d3d12

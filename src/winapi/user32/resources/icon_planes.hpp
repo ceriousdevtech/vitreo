@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 struct IconPlanes {
     bool is_icon = true;
@@ -68,4 +68,4 @@ struct IconPlanes {
 /// inverting pixel cannot be drawn by the host cursor and is left clear).
 [[nodiscard]] std::vector<u8> icon_display_rgba(const IconPlanes& planes);
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::user32

@@ -7,8 +7,7 @@
 ///
 /// The fixtures are the test-PKI cabinets of tests/winapi/crypt32/fixtures/cab
 /// and the bad-signature / bad-digest PEs of fixtures/pe, served from a
-/// capsule drive. Three probe rows use a message from CryptMsgOpenToDecode,
-/// which Vitreo does not export; they are left out of the replay.
+/// capsule drive.
 
 #include "crypt32_api_harness.hpp"
 
@@ -40,11 +39,6 @@ std::vector<std::string> expected(bool is64) {
     std::vector<std::string> lines;
     for (std::string line; std::getline(in, line);) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        // CryptMsgOpenToDecode messages: not exported by Vitreo.
-        if (line.rfind("gav undecoded", 0) == 0 || line.rfind("dataupdate", 0) == 0 ||
-            line.rfind("gav data-msg", 0) == 0) {
-            continue;
-        }
         lines.push_back(line);
     }
     return lines;
@@ -169,6 +163,20 @@ std::vector<std::string> replay(bool is64) {
     gav("flag8", msg, {}, 8, true, true, 0x77);
     gav("flags-all", msg, {}, 0xffffffff, true, true, 0);
     gav("tampered", tampered, {}, 0, true, true, 0x77);
+    {
+        // CryptMsgOpenToDecode messages: one never updated, and a bare Data
+        // ContentInfo (no signers to find).
+        const u64 fresh = api.call("CryptMsgOpenToDecode", {X509 | PKCS7, 0, 0, 0, 0, 0});
+        gav("undecoded", fresh, {}, 0, true, true, 0x77);
+        (void)api.call("CryptMsgClose", {fresh});
+        static const u8 data_ci[] = {0x30, 0x13, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01,
+                                     0x07, 0x01, 0xa0, 0x06, 0x04, 0x04, 0x61, 0x62, 0x63, 0x64};
+        const u64 data = api.call("CryptMsgOpenToDecode", {X509 | PKCS7, 0, 0, 0, 0, 0});
+        out.push_back("dataupdate\t" +
+                      hex(api.call("CryptMsgUpdate", {data, api.put(data_ci, sizeof data_ci), sizeof data_ci, 1})));
+        gav("data-msg", data, {}, 0, true, true, 0x77);
+        (void)api.call("CryptMsgClose", {data});
+    }
 
     {
         // PKCS7_SIGNER_INFO. The encoded signer comes from Windows'

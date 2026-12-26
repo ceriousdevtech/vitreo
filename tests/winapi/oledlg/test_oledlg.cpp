@@ -127,7 +127,7 @@ protected:
         }
         Marshaler m(memory_);
         m.attach_cpu(cpu);
-        const ApiHandler* entry = handler.value();
+        const HostCall* entry = handler.value();
         (*entry)(m);
         --depth_;
         return x64() ? cpu.gpr.rax : (cpu.gpr.rax & 0xFFFFFFFFu);

@@ -1,3 +1,4 @@
+#include "graphics/common/graphics_core_switches.hpp"
 #include "graphics/common/perf_diag.hpp"
 
 #include <array>
@@ -128,7 +129,7 @@ void emit_report_locked(double elapsed_seconds) {
 
 bool enabled() noexcept {
     static const bool on = [] {
-        const bool value = std::getenv("VITREO_PERF_DIAG") != nullptr;
+        const bool value = switches::graphics_core::perf_diag.enabled();
         if (value) {
             State& s = state();
             s.started = now();

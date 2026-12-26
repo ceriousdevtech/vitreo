@@ -14,7 +14,7 @@
 
 extern char** environ;
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline combase {
 
 namespace {
 
@@ -126,4 +126,4 @@ void CombaseManager::impl_LauncherLaunchUri(Marshaler& m) {
     m.set_return(m.write_ptr(out, op).is_ok() ? S_OK : E_POINTER);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::combase

@@ -11,7 +11,7 @@
 
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 // =============================================================================
 // PROPVARIANT (propidl.h). vt at +0, the value union at +8; 16 bytes on x86,
@@ -361,4 +361,4 @@ u32 ComCoreManager::prop_variant_copy(Marshaler& m) {
     return prop_variant_copy_at(m, m.arg_ptr(0), m.arg_ptr(1));
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

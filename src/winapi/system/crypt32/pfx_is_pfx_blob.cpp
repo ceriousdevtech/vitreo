@@ -40,13 +40,13 @@
 #include "winapi/system/crypt32/pfx_is_pfx_blob.hpp"
 
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <algorithm>
 #include <optional>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline crypt32 {
 namespace {
 
 constexpr u32 kClassUniversal = 0;
@@ -291,8 +291,6 @@ bool pfx(BerReader& rd, u64 size) {
 
 } // namespace
 
-namespace crypt32 {
-
 PfxBlobResult classify_pfx_blob(std::span<const u8> readable, u64 declared_size) {
     if (declared_size == 0) return {PfxBlobResult::Kind::NotPfx, 0};
     BerReader rd(readable, declared_size);
@@ -342,6 +340,4 @@ void impl_PFXIsPFXBlob(Marshaler& m) {
     }
     m.set_return(result.kind == PfxBlobResult::Kind::Pfx ? 1 : 0);
 }
-
-} // namespace crypt32
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::crypt32

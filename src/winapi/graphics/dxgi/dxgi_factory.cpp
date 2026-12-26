@@ -29,7 +29,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dxgi {
 
 void DxgiManager::enum_adapter(Marshaler& m, bool version1) {
     const GuestAddr self = m.arg_ptr(0);
@@ -49,7 +49,7 @@ void DxgiManager::enum_adapter(Marshaler& m, bool version1) {
     if (index != 0) {
         dxgi_diag("EnumAdapters%s(%u) -> DXGI_ERROR_NOT_FOUND",
                   version1 ? "1" : "", index);
-        m.set_return(dxgi::ERROR_NOT_FOUND);
+        m.set_return(dxgi::DXGI_ERROR_NOT_FOUND);
         return;
     }
     GuestAddr adapter = 0;
@@ -322,4 +322,4 @@ void DxgiManager::impl_Factory2Unsupported(Marshaler& m, const char* method,
     m.set_return(dxgi::ERROR_INVALID_CALL);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dxgi

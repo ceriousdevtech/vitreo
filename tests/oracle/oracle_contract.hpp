@@ -16,14 +16,14 @@ namespace vitreo::oracle::contract {
 constexpr uint32_t kArithFlagsMask = 0x0000'08D5u;
 
 // The oracle runner executes under Rosetta, which is itself a translator and
-// not silicon — so it is authoritative for *most* semantics, but not all.
+// not silicon -- so it is authoritative for *most* semantics, but not all.
 //
 // One known defect: Rosetta does not implement the "OF, AF, PF, SF := 0" half
 // of the PTEST / VTESTPS / VTESTPD flag contract. It computes ZF and CF
-// correctly and leaves the other four at their incoming values. Verified
-// 2026-08-19 by running the identical probe on real x86 silicon (the
-// `Windows` Windows host), which clears them exactly as Intel SDM Vol. 2
-// PTEST specifies, and matches Vitreo.
+// correctly and leaves the other four at their incoming values. Verified by
+// running the identical probe on real x86 silicon (the `Windows` Windows
+// host), which clears them exactly as Intel SDM Vol. 2 PTEST specifies, and
+// matches Vitreo.
 //
 // For those three instructions the Rosetta oracle can adjudicate ZF and CF but
 // not the cleared flags, so compare only what it can actually answer. The
@@ -38,10 +38,10 @@ constexpr uint32_t kTestFlagsRosettaMask = 0x0000'0041u;  // ZF | CF only
 // write each 16-bit field into a 32-bit slot, and real hardware leaves the
 // unused upper halves as ALL ONES. Rosetta zero-extends them.
 //
-// Probe (`fnstenv [m]`) on the `Windows` host, 2026-08-30:
-//   silicon : 7f03 ffff 0000 ffff ffffffff 00000000 00000000 00000000 0000ffff
-//   Vitreo  : 7f03 ffff 0000 ffff ffffffff 00000000 00000000 00000000 0000ffff
-//   Rosetta : 7f03 0000 0000 0000 ffff0000 ...
+// Probe (`fnstenv [m]`) on the `Windows` host: silicon: 7f03 ffff 0000 ffff
+//   ffffffff 00000000 00000000 00000000 0000ffff Vitreo: 7f03 ffff 0000 ffff
+//   ffffffff 00000000 00000000 00000000 0000ffff Rosetta: 7f03 0000 0000 0000
+//   ffff0000 ...
 //
 // Vitreo is byte-identical to hardware. A guest that reloads the image with
 // FLDENV/FRSTOR sees those bytes, so zero-extending is not cosmetic.
@@ -58,7 +58,7 @@ State run_on_interpreter(const State& in, const std::vector<uint8_t>& code);
 //   0 = clean JIT execution (full block executed)
 //   5 = JIT faulted / incomplete
 //   6 = setup failure
-//   7 = instruction unsupported by JIT (no stencil) — skip, don't compare
+//   7 = instruction unsupported by JIT (no stencil) -- skip, don't compare
 State run_on_jit(const State& in, const std::vector<uint8_t>& code);
 
 // 64-bit (long mode) counterparts. Same `status` convention as above. The
@@ -74,7 +74,7 @@ State run_on_jit_64(const State& in, const std::vector<uint8_t>& code);
 
 // Compare two states using kArithFlagsMask for EFLAGS and ignoring GPR[ESP]
 // (which neither side loads into the real RSP). The register/XMM width
-// compared is taken from `State::mode` — 8 GPRs and XMM0-7 in kMode32, all 16
+// compared is taken from `State::mode` -- 8 GPRs and XMM0-7 in kMode32, all 16
 // of each in kMode64. MXCSR is compared. Returns empty string if identical,
 // otherwise a human-readable diff.
 //
@@ -101,7 +101,7 @@ struct CompareOpts {
 
     // ---- x87 / MMX register file -------------------------------------------
     // The wire protocol has always carried FCW/FSW/FTW and ST(0)..ST(7), but
-    // the comparator ignored them until 2026-08-30 -- so 86 x87 and 47 MMX
+    // the comparator once ignored them -- so 86 x87 and 47 MMX
     // mnemonics were adjudicated only through their GPR/XMM/memory side
     // effects, and the stack, tag word and status word went unchecked.
     // Defaults on; narrow it per test only where the oracle genuinely cannot
@@ -133,8 +133,8 @@ struct CompareOpts {
     //
     // Settled on real silicon rather than by argument, the same way the
     // PTEST/VTEST flag defect above was. Probe: `movq mm0,[m]; movq mm1,[m+8];
-    // pxor mm0,mm1; movq [m+16],mm0` seeded with FTW=0x00, run on the
-    // `Windows` Windows host 2026-08-30 (tools/oracle_probe/x87_silicon_probe.c):
+    // pxor mm0,mm1; movq [m+16],mm0` seeded with FTW=0x00, run on the `Windows`
+    // Windows host (tools/oracle_probe/x87_silicon_probe.c):
     //
     //   silicon : ftw=ff  ST0=ffff0808080808080808  ST1=ffff1f1e1d1c1b1a1918
     //   Vitreo  : ftw=ff  ST0=ffff0808080808080808  ST1=ffff1f1e1d1c1b1a1918

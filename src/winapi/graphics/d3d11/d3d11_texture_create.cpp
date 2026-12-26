@@ -41,15 +41,15 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 GuestAddr D3D11Manager::create_texture_2d(
     GuestAddr device_owner, const Texture2DDesc& desc,
     const void* initial_data, u32 initial_row_pitch,
     GuestAddr swap_chain_owner,
-    std::unique_ptr<graphics::BackendTexture2D> opened_backend,
+    std::unique_ptr<::vitreo::graphics::BackendTexture2D> opened_backend,
     u32 dimension,
-    std::shared_ptr<graphics::BackendSharedMemory> opened_memory,
+    std::shared_ptr<::vitreo::graphics::BackendSharedMemory> opened_memory,
     u64 opened_nonce) {
     auto device = m_devices.find(device_owner);
     if (device == m_devices.end() || !ensure_storage()) {
@@ -67,13 +67,13 @@ GuestAddr D3D11Manager::create_texture_2d(
     const bool opening = opened_backend != nullptr || opened_memory != nullptr;
     const u64 shared_nonce =
         opening ? opened_nonce : shared_flags ? new_shared_nonce() : 0u;
-    std::unique_ptr<graphics::BackendTexture2D> backend_texture =
+    std::unique_ptr<::vitreo::graphics::BackendTexture2D> backend_texture =
         std::move(opened_backend);
     if (!staging) {
-        // Always create a Metal backend texture for GPU resources — including
+        // Always create a Metal backend texture for GPU resources -- including
         // DXGI swapchain back buffers. STAGING resources deliberately remain
         // CPU shadow storage and cross the GPU boundary only through Copy*.
-        graphics::BackendTexture2DDesc backend_desc{};
+        ::vitreo::graphics::BackendTexture2DDesc backend_desc{};
         // A packed 4:2:2 video texture is its element format at half the
         // width: one host texel per pixel pair (dxgi_pixels_per_texel).
         backend_desc.width = desc.width / dxgi_pixels_per_texel(desc.format);
@@ -92,13 +92,22 @@ GuestAddr D3D11Manager::create_texture_2d(
             (desc.bind_flags & D3D11_BIND_SHADER_RESOURCE) != 0 &&
             d3d11::view_swizzle_for(
                 desc.format,
-                graphics::format_table(backend_desc.pixel_format).is_depth) !=
+                ::vitreo::graphics::format_table(backend_desc.pixel_format).is_depth) !=
                 d3d11::ViewSwizzle::Identity;
         // A packed video texture is read and written through its element
         // views, UNORM, UINT and R32_UINT alike (dxgi_video_view_plane).
+        // A one-plane depth format (D16, D32, their TYPELESS) is viewed only
+        // in its storage format: an SRV reads the depth plane through an
+        // (d, 0, 0, 1) swizzle of the same format (d3d11_resource_binding
+        // .cpp), which Metal makes without PixelFormatView -- the flag would
+        // turn the depth buffer's lossless compression off.
+        const bool depth_only =
+            ::vitreo::graphics::format_table(backend_desc.pixel_format).is_depth &&
+            dxgi_plane_count(desc.format) == 1;
         backend_desc.pixel_format_view =
-            dxgi_format_is_typeless(desc.format) || swap_chain_owner != 0 ||
-            swizzled_reads ||
+            (!depth_only &&
+             (dxgi_format_is_typeless(desc.format) || swizzled_reads)) ||
+            swap_chain_owner != 0 ||
             (dxgi_format_has_video_views(desc.format) &&
              !dxgi_format_is_planar(desc.format));
         backend_desc.render_target =
@@ -109,7 +118,7 @@ GuestAddr D3D11Manager::create_texture_2d(
         // Windows, d3d11_a02_create_matrix_probe [format x shape]).
         backend_desc.depth_stencil =
             (desc.bind_flags & D3D11_BIND_DEPTH_STENCIL) != 0 ||
-            graphics::format_table(backend_desc.pixel_format).is_depth;
+            ::vitreo::graphics::format_table(backend_desc.pixel_format).is_depth;
         backend_desc.shader_resource =
             (desc.bind_flags & D3D11_BIND_SHADER_RESOURCE) != 0;
         backend_desc.unordered_access =
@@ -127,7 +136,7 @@ GuestAddr D3D11Manager::create_texture_2d(
         backend_desc.cpu_writable =
             desc.usage == D3D11_USAGE_DYNAMIC && swap_chain_owner == 0 &&
             !backend_desc.depth_stencil && desc.sample_count == 1;
-        const auto swap_chain = m_swap_chains.find(swap_chain_owner);
+        const auto swap_chain = m_swap_chains.find_live(swap_chain_owner);
         // Composition swap chains may be rebound to an HWND owned by another
         // guest process after their back buffer is created. Keep that buffer
         // IOSurface-backed so cross-process Present can hand the GPU resource
@@ -136,8 +145,8 @@ GuestAddr D3D11Manager::create_texture_2d(
             (desc.misc_flags &
              (D3D11_RESOURCE_MISC_SHARED |
               D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX)) != 0 ||
-            (swap_chain != m_swap_chains.end() &&
-             swap_chain->second.composition);
+            (swap_chain != nullptr &&
+             swap_chain->composition);
         if (backend_desc.shareable && !backend_texture) {
             backend_desc.shared_metadata = shared_texture_metadata(
                 desc, shared_nonce != 0 ? shared_nonce : new_shared_nonce(),
@@ -201,9 +210,9 @@ GuestAddr D3D11Manager::create_texture_2d(
         // The storage format: identical to the view mapping except for
         // storage-only formats (R10G10B10_XR_BIAS_A2 is 32-bit opaque texels).
         const auto storage_format = d3d11::texture_storage_format(desc.format);
-        const auto format = graphics::format_table(storage_format);
+        const auto format = ::vitreo::graphics::format_table(storage_format);
         const u32 block_bytes =
-            graphics::compressed_block_bytes(storage_format);
+            ::vitreo::graphics::compressed_block_bytes(storage_format);
         usize byte_count = 0;
         texture.subresources.reserve(
             static_cast<usize>(desc.mip_levels) * desc.array_size);
@@ -290,7 +299,7 @@ GuestAddr D3D11Manager::create_texture_2d(
         // reference until GetBuffer, which then counts on the chain
         // (measured, a12 refmodel [swap]: GetBuffer's count is 1, the
         // chain's goes 1 -> 2, the device's does not move).
-        texture.public_refs = 0;
+        texture.public_refs.initialize(0);
         m_textures.emplace(address, std::move(texture));
         return address;
     }
@@ -301,8 +310,8 @@ GuestAddr D3D11Manager::create_texture_2d(
 
 GuestAddr D3D11Manager::create_texture_3d_object(
     GuestAddr device_owner, const Texture3DDesc& desc,
-    std::unique_ptr<graphics::BackendTexture3D> backend,
-    std::shared_ptr<graphics::BackendSharedMemory> memory, u64 nonce,
+    std::unique_ptr<::vitreo::graphics::BackendTexture3D> backend,
+    std::shared_ptr<::vitreo::graphics::BackendSharedMemory> memory, u64 nonce,
     bool opening) {
     auto device = m_devices.find(device_owner);
     if (device == m_devices.end() || !ensure_storage()) return 0;
@@ -313,14 +322,14 @@ GuestAddr D3D11Manager::create_texture_3d_object(
         (desc.usage == D3D11_USAGE_DEFAULT && desc.cpu_access_flags != 0);
     if (!staging && !backend) return 0;
     const auto pixel_format = d3d11::texture_storage_format(desc.format);
-    const auto format = graphics::format_table(pixel_format);
+    const auto format = ::vitreo::graphics::format_table(pixel_format);
     // Map/Unmap and CopyResource address a CPU-mappable volume through
     // per-mip subresource storage: RowPitch, DepthPitch (one W slice) and
     // the stacked size, laid out like the 2D staging path.
     std::vector<Texture2D::SubresourceStorage> volume_storage;
     usize byte_count = 0;
     if (cpu_mappable) {
-        const u32 block_bytes = graphics::compressed_block_bytes(pixel_format);
+        const u32 block_bytes = ::vitreo::graphics::compressed_block_bytes(pixel_format);
         for (u32 mip = 0; mip < desc.mip_levels; ++mip) {
             Texture2D::SubresourceStorage storage{};
             storage.width = std::max(1u, desc.width >> mip);
@@ -470,7 +479,7 @@ bool D3D11Manager::upload_initial_subresource(Texture2D& texture, u32 mip,
         return true;
     }
     if (texture.backend == nullptr) return false;
-    if (is_packed_depth_stencil(texture.desc.format)) {
+    if (dxgi_packed_depth_stencil(texture.desc.format)) {
         return write_packed_depth_stencil(texture, mip, slice, data,
                                           row_bytes);
     }
@@ -478,4 +487,4 @@ bool D3D11Manager::upload_initial_subresource(Texture2D& texture, u32 mip,
                                          static_cast<u32>(row_bytes));
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

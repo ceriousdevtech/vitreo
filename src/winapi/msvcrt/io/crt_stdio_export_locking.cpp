@@ -9,7 +9,8 @@
 #include "winapi/msvcrt/memory/crt_memory.hpp"
 #include "winapi/msvcrt/runtime/crt_data.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/kernel32/process/process.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -87,12 +88,25 @@ void lock_crt_stdio_exports(DllExports& exports, const StdioContext& ctx,
         const bool read_api = api == "_read";
         const bool ordinary_fread = api == "fread";
         const bool ordinary_fgets = api == "fgets";
-        ApiHandler handler = std::move(entry.handler);
+        // msvcrt's __pioinfo mirror follows descriptor changes.
+        const bool mirror_ioinfo = stdio_export_changes_descriptors(entry.name);
+        // Per-entry state, so a closure per entry. The inner handler stays
+        // an ExportHandler: a table row is wrapped exactly like a lambda.
+        ExportHandler handler = std::move(entry.handler);
         entry.handler = [arena, handler = std::move(handler), fixed_index,
                          descriptor_argument, file_argument, common_options,
                          ordinary_fread, ordinary_fgets, duplicate_target, read_api,
+                         mirror_ioinfo, &crt_data,
                          &memory_manager, &mgr, standard_stream_index](Marshaler& marshaler) {
             StdioArenaScope arena_scope(*arena);
+            if (!arena->inheritance_adopted && !guest_startup_info().reserved2.empty()) {
+                // The creator's descriptors are this CRT's before any of its
+                // exports looks at the table (lowio initialization).
+                StdioStateLock adopt_lock;
+                stdio_adopt_inherited(mgr, marshaler.cpu_is_64bit());
+                if (crt_data.ioinfo_owner() == arena.get())
+                    stdio_sync_ioinfo(mgr, crt_data, memory_manager);
+            }
             i32 standard_index = fixed_index;
             bool read_was_open = false;
             if (descriptor_argument || file_argument >= 0) {
@@ -111,8 +125,8 @@ void lock_crt_stdio_exports(DllExports& exports, const StdioContext& ctx,
                     const GuestAddr stream = marshaler.arg_ptr(argument);
                     if (stream != 0) {
                         standard_index = standard_stream_index(stream);
-                        if (standard_index < 0 && stream <= 0xFFFFFFFFULL) {
-                            auto file = stdio_arena().files.find(static_cast<u32>(stream));
+                        if (standard_index < 0) {
+                            auto file = stdio_arena().files.find(stream);
                             if (file != stdio_arena().files.end()) standard_index = file->second.host_std_fd;
                             if (standard_index < 0) {
                                 for (i32 fd = 0; fd <= 2; ++fd) {
@@ -159,6 +173,9 @@ void lock_crt_stdio_exports(DllExports& exports, const StdioContext& ctx,
                 return;
             }
             handler(marshaler);
+            if (mirror_ioinfo && crt_data.ioinfo_owner() == arena.get()) {
+                stdio_sync_ioinfo(mgr, crt_data, memory_manager);
+            }
         };
     }
 }

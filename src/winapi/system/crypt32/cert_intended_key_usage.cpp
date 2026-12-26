@@ -2,13 +2,13 @@
 // CertGetIntendedKeyUsage: Microsoft Learn wincrypt contract, with Windows
 // decoding/precedence observations in tools/oracle_probe/cert_usage_probe.c.
 #include "crypt32_internal.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include <algorithm>
 #include <span>
 #include <vector>
 
-namespace vitreo::winapi::crypt32 {
+namespace vitreo::winapi::inline crypt32 {
 namespace {
 #include "cert_usage_abi.inc"
 using Bytes = std::span<const u8>;

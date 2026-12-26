@@ -1,0 +1,73 @@
+bits=32 patched=5
+CALL W dx=36 src=|a\b\c\d\e\f\g|
+  GetTextExtentPointW n=13 |a\b\c\d\e\f\g| cx=75
+  GetTextExtentPointW n=3 |...| cx=12
+  GetGlyphIndicesW n=13 flags=0 ret=13
+  GetTextExtentPointW n=1 |g| cx=8
+  GetTextExtentPointW n=4 |...\| cx=16
+  GetTextExtentExPointI n=12 max=12 fit=1 cx=102 dxs=
+RESULT ret=1 |a...\g|
+CALL W dx=67 src=|a\b\c\d\e\f\g|
+  GetTextExtentPointW n=13 |a\b\c\d\e\f\g| cx=75
+  GetTextExtentPointW n=3 |...| cx=12
+  GetGlyphIndicesW n=13 flags=0 ret=13
+  GetTextExtentPointW n=1 |g| cx=8
+  GetTextExtentPointW n=4 |...\| cx=16
+  GetTextExtentExPointI n=12 max=43 fit=5 cx=102 dxs=
+RESULT ret=1 |a\b\c...\g|
+CALL W dx=125 src=|C:\Program Files\MPC-HC\mpc-hc64.exe|
+  GetTextExtentPointW n=36 |C:\Program Files\MPC-HC\mpc-hc64.exe| cx=259
+  GetTextExtentPointW n=3 |...| cx=12
+  GetGlyphIndicesW n=36 flags=0 ret=36
+  GetTextExtentPointW n=12 |mpc-hc64.exe| cx=90
+  GetTextExtentPointW n=4 |...\| cx=16
+  GetTextExtentExPointI n=24 max=19 fit=2 cx=183 dxs=
+RESULT ret=1 |C:...\mpc-hc64.exe|
+CALL W dx=60 src=|C:\Program Files\MPC-HC\mpc-hc64.exe|
+  GetTextExtentPointW n=36 |C:\Program Files\MPC-HC\mpc-hc64.exe| cx=259
+  GetTextExtentPointW n=3 |...| cx=12
+  GetGlyphIndicesW n=36 flags=0 ret=36
+  GetTextExtentPointW n=12 |mpc-hc64.exe| cx=90
+  GetTextExtentPointW n=4 |...\| cx=16
+  GetTextExtentExPointI n=12 max=32 fit=3 cx=92 dxs=
+RESULT ret=1 |...\mpc...|
+CALL W dx=10 src=|C:\Program Files\MPC-HC\mpc-hc64.exe|
+  GetTextExtentPointW n=36 |C:\Program Files\MPC-HC\mpc-hc64.exe| cx=259
+  GetTextExtentPointW n=3 |...| cx=12
+  GetGlyphIndicesW n=36 flags=0 ret=36
+  GetTextExtentPointW n=12 |mpc-hc64.exe| cx=90
+  GetTextExtentPointW n=4 |...\| cx=16
+  GetTextExtentExPointI n=12 max=-18 fit=12 cx=92 dxs=
+RESULT ret=1 |...\mpc-hc64.exe...|
+CALL W dx=25 src=|file.txt|
+  GetTextExtentPointW n=8 |file.txt| cx=40
+  GetTextExtentPointW n=3 |...| cx=12
+  GetGlyphIndicesW n=8 flags=0 ret=8
+  GetTextExtentPointW n=8 |file.txt| cx=40
+  GetTextExtentExPointI n=8 max=13 fit=2 cx=58 dxs=
+RESULT ret=1 |fi...|
+CALL W dx=300 src=|C:\a\b|
+  GetTextExtentPointW n=6 |C:\a\b| cx=37
+RESULT ret=1 |C:\a\b|
+CALL A dx=67 src=|a\b\c\d\e\f\g|
+  GetTextExtentPointA n=13 |a\b\c\d\e\f\g| cx=75
+  GetTextExtentPointA n=3 |...| cx=12
+  GetTextExtentPointA n=1 |g| cx=8
+  GetTextExtentPointA n=4 |...\| cx=16
+  GetTextExtentExPointI n=12 max=43 fit=5 cx=102 dxs=
+RESULT ret=1 |a\b\c...\g|
+CALL A dx=60 src=|C:\Program Files\MPC-HC\mpc-hc64.exe|
+  GetTextExtentPointA n=36 |C:\Program Files\MPC-HC\mpc-hc64.exe| cx=259
+  GetTextExtentPointA n=3 |...| cx=12
+  GetTextExtentPointA n=12 |mpc-hc64.exe| cx=90
+  GetTextExtentPointA n=4 |...\| cx=16
+  GetTextExtentExPointI n=12 max=32 fit=3 cx=92 dxs=
+RESULT ret=1 |...\mpc...|
+CALL W dx=60 src=|c:\dir\file.txt|
+  GetTextExtentPointW n=15 |c:\dir\file.txt| cx=76
+  GetTextExtentPointW n=3 |...| cx=12
+  GetGlyphIndicesW n=15 flags=0 ret=15
+  GetTextExtentPointW n=8 |file.txt| cx=40
+  GetTextExtentPointW n=4 |...\| cx=16
+  GetTextExtentExPointI n=7 max=4 fit=0 cx=53 dxs=
+RESULT ret=1 |...\file.txt|

@@ -264,7 +264,7 @@ TEST_F(DirHandleTest, MoveConstructorTransfersOwnership) {
 
     DirHandle h2(std::move(h1));
     EXPECT_TRUE(h2.is_open());
-    EXPECT_FALSE(h1.is_open());  // NOLINT — intentional use-after-move check
+    EXPECT_FALSE(h1.is_open());  // NOLINT -- intentional use-after-move check
     EXPECT_EQ(h2.count(), 2u);
     EXPECT_EQ(h2.remaining(), 1u);
 

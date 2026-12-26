@@ -9,7 +9,7 @@
 
 #include "core/memory/guest_memory.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d8 {
 
 using namespace d3d8c;
 
@@ -27,7 +27,7 @@ bool failed(u32 hr) { return (hr & 0x80000000u) != 0; }
 // D3DPRESENT_INTERVAL_IMMEDIATE as the windowed "do not wait" interval;
 // D3D9 also added MultiSampleQuality. A D3D8 windowed swap chain presents
 // without waiting for the vertical blank unless its swap effect is
-// COPY_VSYNC, so a windowed D3D8 chain is IMMEDIATE (or ONE for COPY_VSYNC),
+// COPY_VSYNC, so a windowed D3D8 chain is IMMEDIATE (or one for COPY_VSYNC),
 // and a full-screen chain keeps its interval.
 
 GuestAddr D3D8Manager::present_parameters_to9(GuestAddr pp8, u32& hr) {
@@ -255,4 +255,4 @@ u32 D3D8Manager::get_adapter_mode_list(u32 d3d9, u32 adapter,
     return D3D_OK;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d8

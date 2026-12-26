@@ -13,30 +13,35 @@
 #include "winapi/core/thunk_registry.hpp"
 #include "winapi/core/guest_com.hpp"
 #include "winapi/graphics/common/device_lock_profile.hpp"
+#include "winapi/graphics/common/graphics_locks.hpp"
 #include "winapi/graphics/dxgi/dxgi_exclusive_fullscreen.hpp"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <condition_variable>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <pthread.h>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#include <vitreo/winapi/hresult.hpp>
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
 class GuestMemory;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::graphics {
+struct BackendVideoMemoryInfo;
+}
 
-class Marshaler;
-
-namespace dxgi {
+namespace vitreo::winapi::inline dxgi {
 
 /// The stable process-local LUID of the one adapter.
 ///
@@ -48,15 +53,15 @@ namespace dxgi {
 inline constexpr u32 ADAPTER_LUID_LOW = 0x5654524Du;
 inline constexpr u32 ADAPTER_LUID_HIGH = 1u;
 
-
-constexpr u32 S_OK = 0;
-constexpr u32 E_NOINTERFACE = 0x80004002u;
-constexpr u32 E_POINTER = 0x80004003u;
-constexpr u32 E_INVALIDARG = 0x80070057u;
-constexpr u32 E_NOTIMPL = 0x80004001u;
+using hresult::S_OK;
+using hresult::E_NOINTERFACE;
+using hresult::E_POINTER;
+using hresult::E_INVALIDARG;
+using hresult::E_NOTIMPL;
+using hresult::E_OUTOFMEMORY;
 constexpr u32 ERROR_INVALID_CALL = 0x887A0001u;
-constexpr u32 ERROR_NOT_FOUND = 0x887A0002u;
-constexpr u32 ERROR_MORE_DATA = 0x887A0003u;
+using hresult::DXGI_ERROR_NOT_FOUND;
+using hresult::DXGI_ERROR_MORE_DATA;
 constexpr u32 ERROR_UNSUPPORTED = 0x887A0004u;
 /// DXGI_ERROR_SDK_COMPONENT_MISSING: the debug layer (dxgidebug.dll) is not
 /// installed, which is the state of every non-developer Windows machine.
@@ -104,8 +109,6 @@ struct OutputInfo {
             static_cast<u32>(std::max(0, info.bottom - info.top))};
 }
 
-} // namespace dxgi
-
 class DxgiManager {
 public:
     /// Shared by DXGI and its D3D11 frontend. Both directions of interop
@@ -118,8 +121,10 @@ public:
     public:
         explicit ApiLock(const DxgiManager& manager)
             : m_lock(manager.api_mutex(), std::defer_lock),
-              m_depth(manager.api_lock_depth()), m_outer(m_depth == 0) {
+              m_depth(manager.api_lock_depth()),
+              m_outer(m_depth == 0 && graphics_locks::thread_entry_depth() == 0) {
             device_lock_profile::lock(manager.api_mutex());
+            graphics_locks::rank_acquired(graphics_locks::Rank::Dxgi);
             m_lock = std::unique_lock<std::recursive_mutex>(
                 manager.api_mutex(), std::adopt_lock);
             if (m_outer) device_lock_profile::begin_hold();
@@ -128,39 +133,55 @@ public:
         ~ApiLock() {
             --m_depth;
             if (m_outer) device_lock_profile::end_hold("IDXGI", 0);
+            graphics_locks::rank_released(graphics_locks::Rank::Dxgi);
         }
         ApiLock(const ApiLock&) = delete;
         ApiLock& operator=(const ApiLock&) = delete;
     private:
         // Constructed before the lock and popped after it is released.
-        graphics::AutoreleaseScope m_autorelease;
+        ::vitreo::graphics::AutoreleaseScope m_autorelease;
         std::unique_lock<std::recursive_mutex> m_lock;
         int& m_depth;
         bool m_outer;
     };
-    /// Suspend every tracked acquisition around external calls and waits.
-    /// No iterator into graphics state may survive across this scope.
+    /// Suspend every tracked acquisition around external calls and waits:
+    /// this lock's depth and -- in the split topology -- every D3D11 DeviceCS and
+    /// ContextLane hold of the thread (a blocking wait or a guest callback
+    /// gives up every hold, and takes them back in rank order: DeviceCS ->
+    /// ContextLane -> DXGI lock). No iterator into graphics state may survive
+    /// across this scope.
     class ApiUnlock {
     public:
         explicit ApiUnlock(const DxgiManager& manager)
             : m_mutex(manager.api_mutex()), m_current_depth(manager.api_lock_depth()),
               m_depth(m_current_depth) {
             m_current_depth = 0;
-            if (m_depth > 0) device_lock_profile::suspend();
-            for (int i = 0; i < m_depth; ++i) m_mutex.unlock();
+            m_device_holds = graphics_locks::thread_holds_any();
+            if (m_depth > 0 || m_device_holds) device_lock_profile::suspend();
+            for (int i = 0; i < m_depth; ++i) {
+                graphics_locks::rank_released(graphics_locks::Rank::Dxgi);
+                m_mutex.unlock();
+            }
+            if (m_device_holds) m_holds = graphics_locks::suspend_all();
         }
         ApiUnlock(const ApiUnlock&) = delete;
         ApiUnlock& operator=(const ApiUnlock&) = delete;
         ~ApiUnlock() {
+            if (m_device_holds) graphics_locks::resume_all(m_holds);
             if (m_depth > 0) device_lock_profile::lock(m_mutex);
             for (int i = 1; i < m_depth; ++i) m_mutex.lock();
+            for (int i = 0; i < m_depth; ++i) {
+                graphics_locks::rank_acquired(graphics_locks::Rank::Dxgi);
+            }
             m_current_depth = m_depth;
-            if (m_depth > 0) device_lock_profile::resume();
+            if (m_depth > 0 || m_device_holds) device_lock_profile::resume();
         }
     private:
         std::recursive_mutex& m_mutex;
         int& m_current_depth;
         int m_depth;
+        bool m_device_holds{false};
+        graphics_locks::SuspendedHolds m_holds{};
     };
     using SwapChainCreator = std::function<void(Marshaler&)>;
     /// Injected host->guest call, used to AddRef/Release an interface the guest
@@ -240,6 +261,7 @@ public:
     void set_swap_chain_for_hwnd_creator(SwapChainCreator creator);
     void set_swap_chain_for_composition_creator(SwapChainCreator creator);
     void set_output_resolver(OutputResolver resolver);
+    void set_sync_manager(SyncManager& sync) noexcept { m_sync_manager = &sync; }
     /// Supply the host->guest call used to AddRef/Release guest-owned
     /// interfaces. Without it SetPrivateDataInterface refuses, because storing
     /// the pointer without the reference is how a frontend reads freed memory.
@@ -248,6 +270,12 @@ public:
     /// Host-side interop used by graphics frontends that receive an
     /// IDXGIAdapter pointer from the guest.
     [[nodiscard]] bool is_adapter_object(GuestAddr address) const;
+    /// The adapter description GetDesc* reports, for other components that
+    /// describe the same adapter (dxdiagn's DxDiag_DisplayDevices).
+    [[nodiscard]] dxgi::AdapterInfo adapter_info() const {
+        ApiLock lock(*this);
+        return m_adapter_info;
+    }
     [[nodiscard]] GuestAddr create_default_adapter();
     [[nodiscard]] bool retain_adapter(GuestAddr address);
     void release_adapter(GuestAddr address);
@@ -423,6 +451,23 @@ private:
     [[nodiscard]] bool write_mode_desc(Marshaler& m, GuestAddr address,
                                        const dxgi::OutputInfo& info,
                                        u32 format) const;
+    // impl_OutputMethod's larger slots (dxgi_output_methods.cpp).
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void output_get_display_mode_list(Marshaler& m, usize slot,
+                                      const dxgi::OutputInfo& info,
+                                      u32 native_width, u32 native_height);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void output_find_closest_matching_mode(Marshaler& m,
+                                           const dxgi::OutputInfo& info,
+                                           u32 native_width,
+                                           u32 native_height);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void output_find_closest_matching_mode1(Marshaler& m,
+                                            const dxgi::OutputInfo& info,
+                                            u32 native_width,
+                                            u32 native_height);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void output_wait_for_vblank(Marshaler& m, const dxgi::OutputInfo& info);
     void create_factory(Marshaler& m);
     void create_factory_at(Marshaler& m, GuestAddr iid, GuestAddr factory_out);
     void enum_adapter(Marshaler& m, bool version1);
@@ -430,6 +475,8 @@ private:
     [[nodiscard]] u32 register_adapter3_event(Marshaler& m,
                                               std::unordered_set<u32>& cookies,
                                               u32& next_cookie);
+    [[nodiscard]] ::vitreo::graphics::BackendVideoMemoryInfo video_memory_info(u32 segment) const;
+    void watch_video_memory_budget();
 
     [[nodiscard]] u32 guest_reference(GuestAddr interface_ptr, usize slot);
     [[nodiscard]] PrivateInterface own_private_interface(GuestAddr address);
@@ -461,12 +508,20 @@ private:
     std::unordered_map<u32, bool> m_status_cookies;
     u32 m_next_status_cookie{1};
     std::function<bool(u64)> m_shared_resource_query;
-    /// IDXGIAdapter3 notification cookies. Budget never changes and HWCP
-    /// teardown never fires on this host; the cookies exist so Unregister can
-    /// drop a registration that was actually issued.
-    std::unordered_set<u32> m_budget_change_cookies;
+    struct BudgetNotification {
+        GuestAddr handle;
+        std::shared_ptr<SyncEvent> event;
+    };
+    SyncManager* m_sync_manager{nullptr};
+    std::unordered_map<GuestAddr, std::unordered_map<u32, BudgetNotification>>
+        m_budget_notifications;
+    u64 m_last_notified_budget{0};
+    std::condition_variable_any m_budget_cv;
+    pthread_t m_budget_worker{};
+    bool m_budget_worker_started{false};
+    bool m_budget_worker_stopping{false};
+    /// HWCP teardown never fires on this host.
     std::unordered_set<u32> m_hwcp_teardown_cookies;
-    u32 m_next_budget_change_cookie{1};
     u32 m_next_hwcp_teardown_cookie{1};
     GuestAddr m_region_base{0};
     GuestAddr m_factory_vtable{0};
@@ -478,6 +533,16 @@ private:
 };
 
 [[nodiscard]] DllExports create_dxgi_thunks(DxgiManager& manager);
+/// DXGI_ADAPTER_DESC::DedicatedVideoMemory under the discrete-class adapter
+/// profile: the GPU's recommended working set @p working_set, but never more
+/// than half of the Mac's physical memory @p physical_bytes. On unified
+/// memory the reported video pool and the application's own system memory are
+/// the same RAM, so a pool larger than what is left for the system side
+/// describes a machine that cannot exist. 0 for either input means unknown
+/// and leaves the other.
+[[nodiscard]] u64 discrete_profile_dedicated_video_memory(u64 working_set,
+                                                          u64 physical_bytes) noexcept;
+
 [[nodiscard]] std::string dxgi_output_method_export_name(usize slot);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dxgi

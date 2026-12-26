@@ -11,19 +11,20 @@
 #include "winapi/msvcrt/text/crt_wctype_internal.hpp"
 #include "winapi/msvcrt/text/crt_string_registration_internal.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/core/export_table.hpp"
 #include <xlocale.h>
 #include <locale.h>
 #include <cwctype>
 #include <cwchar>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 namespace {
 
 // ---------------------------------------------------------------------------
 // Wide character classification, measured against real Windows.
 //
-// Three separate behaviours, and they do NOT come from one locale:
+// Three separate behaviours, and they do not come from one locale:
 //
 //   * CLASSIFICATION is Unicode-aware regardless of the CRT locale. The host's
 //     iswalpha in the "C" locale answers 0 for every non-ASCII character, so
@@ -97,102 +98,124 @@ namespace {
     return b;
 }
 
-void add_crt_wide_ctype_exports(DllExports& exports) {
-    // ---------------------------------------------------------------------
-    // Wide ctype helpers.
-    // ---------------------------------------------------------------------
-    // Windows `wint_t` is `unsigned short`. On x64 the high 16 bits of the
-    // argument register are undefined after a 16-bit move, so classify only
-    // the low 16 bits (Learn iswctype / wint_t).
-    auto arg_wint = [](Marshaler& m) -> wint_t {
-        return static_cast<wint_t>(static_cast<u16>(m.arg(0) & 0xFFFFu));
-    };
+namespace {
 
-    exports.entries.push_back(ExportEntry{
-        "iswspace", 0,
-        [arg_wint](Marshaler& m) {
-            m.set_return(iswspace_l(arg_wint(m), unicode_ctype_locale()) ? 1 : 0);
-        }
-    });
-    exports.entries.push_back(ExportEntry{
-        "iswalpha", 0,
-        [arg_wint](Marshaler& m) {
-            m.set_return(iswalpha_l(arg_wint(m), unicode_ctype_locale()) ? 1 : 0);
-        }
-    });
-    // int iswascii(wint_t c) — Microsoft extension, true for U+0000..U+007F.
-    // Purely a range test: it does NOT consult the locale, so it must not go
-    // through iswctype.
-    exports.entries.push_back(ExportEntry{
-        "iswascii", 0,
-        [](Marshaler& m) {
-            const u16 c = static_cast<u16>(m.arg(0) & 0xFFFFu);
-            m.set_return(c <= 0x7Fu ? 1u : 0u);
-        }
-    });
-    exports.entries.push_back(ExportEntry{
-        "iswdigit", 0,
-        [arg_wint](Marshaler& m) {
-            m.set_return(iswdigit_l(arg_wint(m), unicode_ctype_locale()) ? 1 : 0);
-        }
-    });
-    exports.entries.push_back(ExportEntry{
-        "iswalnum", 0,
-        [arg_wint](Marshaler& m) {
-            m.set_return(iswalnum_l(arg_wint(m), unicode_ctype_locale()) ? 1 : 0);
-        }
-    });
-    exports.entries.push_back(ExportEntry{
-        "iswlower", 0,
-        [arg_wint](Marshaler& m) {
-            m.set_return(iswlower_l(arg_wint(m), unicode_ctype_locale()) ? 1 : 0);
-        }
-    });
-    exports.entries.push_back(ExportEntry{
-        "iswupper", 0,
-        [arg_wint](Marshaler& m) {
-            m.set_return(iswupper_l(arg_wint(m), unicode_ctype_locale()) ? 1 : 0);
-        }
-    });
-    exports.entries.push_back(ExportEntry{
-        "iswcntrl", 0,
-        [arg_wint](Marshaler& m) {
-            m.set_return(iswcntrl_l(arg_wint(m), unicode_ctype_locale()) ? 1 : 0);
-        }
-    });
-    exports.entries.push_back(ExportEntry{
-        "iswpunct", 0,
-        [arg_wint](Marshaler& m) {
-            m.set_return(iswpunct_l(arg_wint(m), unicode_ctype_locale()) ? 1 : 0);
-        }
-    });
-    // iswgraph is "printable and not a space"; iswprint is "printable",
-    // which includes the space. Both are separate msvcrt exports rather than
-    // iswctype macros, so neither is covered by win_wctype_bits.
-    exports.entries.push_back(ExportEntry{
-        "iswgraph", 0,
-        [arg_wint](Marshaler& m) {
-            m.set_return(iswgraph_l(arg_wint(m), unicode_ctype_locale()) ? 1 : 0);
-        }
-    });
-    exports.entries.push_back(ExportEntry{
-        "iswprint", 0,
-        [arg_wint](Marshaler& m) {
-            m.set_return(iswprint_l(arg_wint(m), unicode_ctype_locale()) ? 1 : 0);
-        }
-    });
-    exports.entries.push_back(ExportEntry{
-        "towlower", 0,
-        [arg_wint](Marshaler& m) {
-            m.set_return(win_towlower(static_cast<u32>(arg_wint(m))));
-        }
-    });
-    exports.entries.push_back(ExportEntry{
-        "towupper", 0,
-        [arg_wint](Marshaler& m) {
-            m.set_return(win_towupper(static_cast<u32>(arg_wint(m))));
-        }
-    });
+// ---------------------------------------------------------------------
+// Wide ctype helpers.
+// ---------------------------------------------------------------------
+// Windows `wint_t` is `unsigned short`. On x64 the high 16 bits of the
+// argument register are undefined after a 16-bit move, so classify only
+// the low 16 bits (Learn iswctype / wint_t).
+wint_t arg_wint(Marshaler& m) {
+    return static_cast<wint_t>(static_cast<u16>(m.arg(0) & 0xFFFFu));
 }
 
-} // namespace vitreo::winapi
+// _iswalpha_l ... _iswxdigit_l (wint_t c, _locale_t): Windows wide
+// classification does not depend on the locale (the "C" locale is the only
+// one here anyway). Measured (ucrt_gimp_probe "_isw*_l"): the result is the
+// ctype bits under the macro's mask (_ALPHA = 0x103, _PRINT = 0x157, ...),
+// equal to the non-_l function; of the blanks only U+0020 carries _BLANK.
+template <u32 Mask>
+void crt_iswctype_l(Marshaler& m) {
+    const u32 c = static_cast<u16>(m.arg(0) & 0xFFFFu);
+    if (c == 0xFFFFu) {  // WEOF
+        m.set_return(0u);
+        return;
+    }
+    u32 bits = win_wctype_bits(c) & ~0x40u;
+    if (c == 0x20) bits |= 0x40u;
+    m.set_return(bits & Mask);
+}
+
+void crt_iswspace(Marshaler& m) {
+    m.set_return(iswspace_l(arg_wint(m), unicode_ctype_locale()) ? 1 : 0);
+}
+
+void crt_iswalpha(Marshaler& m) {
+    m.set_return(iswalpha_l(arg_wint(m), unicode_ctype_locale()) ? 1 : 0);
+}
+
+// int iswascii(wint_t c) -- Microsoft extension, true for U+0000..U+007F.
+// Purely a range test: it does not consult the locale, so it must not go
+// through iswctype.
+void crt_iswascii(Marshaler& m) {
+    const u16 c = static_cast<u16>(m.arg(0) & 0xFFFFu);
+    m.set_return(c <= 0x7Fu ? 1u : 0u);
+}
+
+void crt_iswdigit(Marshaler& m) {
+    m.set_return(iswdigit_l(arg_wint(m), unicode_ctype_locale()) ? 1 : 0);
+}
+
+void crt_iswalnum(Marshaler& m) {
+    m.set_return(iswalnum_l(arg_wint(m), unicode_ctype_locale()) ? 1 : 0);
+}
+
+void crt_iswlower(Marshaler& m) {
+    m.set_return(iswlower_l(arg_wint(m), unicode_ctype_locale()) ? 1 : 0);
+}
+
+void crt_iswupper(Marshaler& m) {
+    m.set_return(iswupper_l(arg_wint(m), unicode_ctype_locale()) ? 1 : 0);
+}
+
+void crt_iswcntrl(Marshaler& m) {
+    m.set_return(iswcntrl_l(arg_wint(m), unicode_ctype_locale()) ? 1 : 0);
+}
+
+void crt_iswpunct(Marshaler& m) {
+    m.set_return(iswpunct_l(arg_wint(m), unicode_ctype_locale()) ? 1 : 0);
+}
+
+// iswgraph is "printable and not a space"; iswprint is "printable",
+// which includes the space. Both are separate msvcrt exports rather than
+// iswctype macros, so neither is covered by win_wctype_bits.
+void crt_iswgraph(Marshaler& m) {
+    m.set_return(iswgraph_l(arg_wint(m), unicode_ctype_locale()) ? 1 : 0);
+}
+
+void crt_iswprint(Marshaler& m) {
+    m.set_return(iswprint_l(arg_wint(m), unicode_ctype_locale()) ? 1 : 0);
+}
+
+void crt_towlower(Marshaler& m) {
+    m.set_return(win_towlower(static_cast<u32>(arg_wint(m))));
+}
+
+void crt_towupper(Marshaler& m) {
+    m.set_return(win_towupper(static_cast<u32>(arg_wint(m))));
+}
+
+constexpr ExportRow<void> kWideCtypeExports[] = {
+    row<void, crt_iswspace>("iswspace", 0, 0),
+    row<void, crt_iswctype_l<0x103u>>("_iswalpha_l", 0, 0),
+    row<void, crt_iswctype_l<0x020u>>("_iswcntrl_l", 0, 0),
+    row<void, crt_iswctype_l<0x004u>>("_iswdigit_l", 0, 0),
+    row<void, crt_iswctype_l<0x002u>>("_iswlower_l", 0, 0),
+    row<void, crt_iswctype_l<0x157u>>("_iswprint_l", 0, 0),
+    row<void, crt_iswctype_l<0x010u>>("_iswpunct_l", 0, 0),
+    row<void, crt_iswctype_l<0x008u>>("_iswspace_l", 0, 0),
+    row<void, crt_iswctype_l<0x001u>>("_iswupper_l", 0, 0),
+    row<void, crt_iswctype_l<0x080u>>("_iswxdigit_l", 0, 0),
+    row<void, crt_iswalpha>("iswalpha", 0, 0),
+    row<void, crt_iswascii>("iswascii", 0, 0),
+    row<void, crt_iswdigit>("iswdigit", 0, 0),
+    row<void, crt_iswalnum>("iswalnum", 0, 0),
+    row<void, crt_iswlower>("iswlower", 0, 0),
+    row<void, crt_iswupper>("iswupper", 0, 0),
+    row<void, crt_iswcntrl>("iswcntrl", 0, 0),
+    row<void, crt_iswpunct>("iswpunct", 0, 0),
+    row<void, crt_iswgraph>("iswgraph", 0, 0),
+    row<void, crt_iswprint>("iswprint", 0, 0),
+    row<void, crt_towlower>("towlower", 0, 0),
+    row<void, crt_towupper>("towupper", 0, 0),
+};
+
+}  // namespace
+
+void add_crt_wide_ctype_exports(DllExports& exports) {
+    append_rows(exports, kWideCtypeExports);
+}
+
+
+} // namespace vitreo::winapi::msvcrt

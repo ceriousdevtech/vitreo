@@ -40,7 +40,7 @@
 ///
 /// **FS, not GS.** 32-bit Windows reaches the TEB through FS, which macOS does
 /// not use -- unlike GS, which holds pthread TLS and whose base cannot be
-/// restored once disturbed (§5.2). That is why the 32-bit path is viable while
+/// restored once disturbed. That is why the 32-bit path is viable while
 /// the Win64 one is still an open question.
 
 #include <vitreo/types.hpp>
@@ -174,7 +174,7 @@ public:
     /// Publish guest GPRs captured from a Mach exception's thread state.
     ///
     /// A faulting guest cannot be routed through exit32 to capture its own
-    /// registers: `thread_set_state` will NOT resume a thread into
+    /// registers: `thread_set_state` will not resume a thread into
     /// compatibility mode. Setting CS to the 32-bit selector reports success
     /// and the thread then resumes with CS back at the 64-bit selector, so the
     /// 32-bit stubs are unreachable and their bytes would be decoded as 64-bit
@@ -226,7 +226,7 @@ public:
     /// mode and restored on exit. Zero disables (leaves the host's FS).
     ///
     /// 32-bit Windows reaches the TEB through FS. macOS does not use FS --
-    /// unlike GS, whose base cannot be restored once disturbed (§5.2) -- which
+    /// unlike GS, whose base cannot be restored once disturbed -- which
     /// is precisely why the 32-bit path is viable and the Win64 one is not.
     void set_fs_selector(u16 selector) noexcept { m_fs_sel = selector; }
     [[nodiscard]] u16 fs_selector() const noexcept { return m_fs_sel; }

@@ -1,32 +1,34 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file console_apis.cpp
-/// @brief Console banner APIs.
+/// @brief GetConsoleCP / SetConsoleCP, ReadConsoleW, the console control handlers and SetStdHandle.
 ///
-/// Closed cut from kernel32_ext.cpp — verified with plan_extraction.py.
+/// The console code-page and input exports of Kernel32ExtManager,
+/// SetConsoleCtrlHandler with GenerateConsoleCtrlEvent, which runs the
+/// registered handlers, and the standard-handle setter.
 
 #include "winapi/kernel32/kernel32_ext.hpp"
 #include "winapi/kernel32/kernel32_ext_internal.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
 #include "winapi/kernel32/filesystem/file_search.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/synchronization/critical_section.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include <vitreo/diagnostics.hpp>
 #include "winapi/system/ntdll/ntdll_ext.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/kernel32/console/console.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "ipc/process_handle.hpp"
 #include "winapi/kernel32/memory/remote_memory.hpp"
@@ -40,7 +42,7 @@
 #include "capsule/vfs/filesystem.hpp"
 #include "capsule/vfs/win_path.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <algorithm>
 #include <array>
@@ -75,7 +77,7 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // Console
@@ -208,4 +210,59 @@ void Kernel32ExtManager::impl_SetStdHandle(Marshaler& m) {
     m.set_return(ok ? 1u : 0u);
 }
 
-} // namespace vitreo::winapi
+
+void Kernel32ExtManager::impl_GenerateConsoleCtrlEvent(Marshaler& m) {
+    // BOOL GenerateConsoleCtrlEvent(DWORD dwCtrlEvent, DWORD dwProcessGroupId)
+    // https://learn.microsoft.com/en-us/windows/console/generateconsolectrlevent
+    constexpr u32 kCtrlCEvent = 0;
+    constexpr u32 kCtrlBreakEvent = 1;
+    const u32 ctrl_event = static_cast<u32>(m.arg(0));
+    const u32 process_group = static_cast<u32>(m.arg(1));
+    if (ctrl_event != kCtrlCEvent && ctrl_event != kCtrlBreakEvent) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0);
+        return;
+    }
+    if (m_console_manager == nullptr || !m_console_manager->is_attached()) {
+        set_last_error(error_codes::ERROR_INVALID_HANDLE);
+        m.set_return(0);
+        return;
+    }
+    // Learn: CTRL_C with nonzero group succeeds but is not received by that
+    // group. ignore-Ctrl+C attribute skips CTRL_C handlers only.
+    const bool deliver =
+        !(ctrl_event == kCtrlCEvent && process_group != 0) &&
+        !(ctrl_event == kCtrlCEvent && m_console_manager->ignore_ctrl_c());
+    if (deliver) {
+        const auto handlers = m_console_manager->ctrl_handlers(); // LIFO
+        bool handled = false;
+        if (m_guest_call) {
+            for (const GuestAddr routine : handlers) {
+                if (routine == 0) continue;
+                const u64 args[1] = {ctrl_event};
+                const u64 ret =
+                    m_guest_call(routine, args, 1, m.cpu_is_64bit());
+                if (ret != 0) {
+                    handled = true;
+                    break;
+                }
+            }
+        }
+        if (!handled) {
+            // Default console handler calls ExitProcess (Learn).
+            static bool logged = false;
+            if (!logged) {
+                logged = true;
+                VITREO_TRACE(
+                    "[vitreo] GenerateConsoleCtrlEvent: default ExitProcess "
+                    "for CTRL_* (no HandlerRoutine returned TRUE)\n");
+            }
+            if (m_process_manager != nullptr) {
+                m_process_manager->exit_process(0);
+            }
+        }
+    }
+    m.set_return(1);
+}
+
+} // namespace vitreo::winapi::kernel32

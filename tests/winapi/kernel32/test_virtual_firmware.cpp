@@ -131,16 +131,17 @@ TEST_F(VirtualFirmwareTest, ProcessorAndCaches) {
     std::vector<const Parsed*> caches;
     for (const Parsed& p : structures) if (p.type == 7) caches.push_back(&p);
     ASSERT_EQ(caches.size(), 2u);
-    // L1: 10 x (128K + 192K) + 4 x (64K + 128K) = 3968 KB, 8-way.
+    // L1: every core reports the performance class's caches (CPUID leaf 4 is
+    // the same on every core), 14 x (128K + 192K) = 4480 KB, 8-way.
     EXPECT_EQ(caches[0]->str(0x04), "L1 Cache");
     EXPECT_EQ(caches[0]->u16_at(0x05) & 0x7, 0u);
-    EXPECT_EQ(caches[0]->u16_at(0x07), 3968u);
-    EXPECT_EQ(caches[0]->u32_at(0x13), 3968u);
+    EXPECT_EQ(caches[0]->u16_at(0x07), 4480u);
+    EXPECT_EQ(caches[0]->u32_at(0x13), 4480u);
     EXPECT_EQ(caches[0]->formatted[0x12], 0x07u);
-    // L2: 2 x 16 MB + 4 MB = 36864 KB, above 32767 KB so 64K granularity.
+    // L2: three clusters x 16 MB = 49152 KB, above 32767 KB so 64K granularity.
     EXPECT_EQ(caches[1]->u16_at(0x05) & 0x7, 1u);
-    EXPECT_EQ(caches[1]->u16_at(0x07), 0x8000u | (36864u / 64));
-    EXPECT_EQ(caches[1]->u32_at(0x13), 36864u);
+    EXPECT_EQ(caches[1]->u16_at(0x07), 0x8000u | (49152u / 64));
+    EXPECT_EQ(caches[1]->u32_at(0x13), 49152u);
     EXPECT_EQ(caches[1]->formatted[0x12], 0x08u);   // 16-way
 }
 

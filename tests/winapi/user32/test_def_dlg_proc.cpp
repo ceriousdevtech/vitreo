@@ -12,8 +12,10 @@
 #include <winapi/user32/windows/def_window_proc.hpp>
 #include <winapi/user32/messages/message_send.hpp>
 #include <winapi/user32/painting/sys_colors.hpp>
+#include <winapi/user32/painting/painting.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/graphics/gdi32/gdi32.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <windowing/model/window_types.hpp>
 #include <windowing/cocoa/cocoa_bridge.hpp>
 #include <functional>
@@ -197,6 +199,66 @@ TEST_P(DefDlgProcTest, EraseBackgroundUsesTheDialogBrush) {
     EXPECT_EQ(gdi_.get_pixel(dc, 15, 15), 0x0000FFu);
 }
 
+// WM_PAINT (Learn): DefWindowProc "validates the update region" and "may
+// also ... send the WM_ERASEBKGND message if the window background must be
+// erased" -- BeginPaint/EndPaint. A dialog whose DLGPROC leaves WM_PAINT to
+// the predefined procedure is erased with the WM_CTLCOLORDLG brush; the
+// background is never left unpainted.
+TEST_P(DefDlgProcTest, UnhandledPaintErasesWithTheDialogBrushAndValidates) {
+    PaintingManager paint(&hwnd_mgr_);
+    paint.set_gdi_manager(&gdi_);
+    paint.set_erase_background_callback([this](u64 hwnd, u64 hdc) -> u64 {
+        return dwp_.dialog_procedure(static_cast<HWND>(hwnd), kWmEraseBkgnd, hdc, 0, kDlgProc);
+    });
+    dwp_.set_paint_manager(&paint);
+    // Only a visible window has a pending paint.
+    hwnd_mgr_.find(dialog_)->visible = true;
+    hwnd_mgr_.find(dialog_)->style |= WS::VISIBLE;
+    ASSERT_TRUE(paint.invalidate_rect(dialog_, nullptr, true));
+    ASSERT_TRUE(paint.needs_paint(dialog_));
+    constexpr u32 kWmPaint = 0x000F;
+    EXPECT_EQ(send(kWmPaint, 0, 0, 0), 0u);
+    EXPECT_EQ(ctlcolordlg_calls_, 1);
+    EXPECT_FALSE(paint.needs_paint(dialog_));
+    // Nothing left to erase: a second unhandled WM_PAINT sends no erase.
+    EXPECT_EQ(send(kWmPaint, 0, 0, 0), 0u);
+    EXPECT_EQ(ctlcolordlg_calls_, 1);
+    dwp_.set_paint_manager(nullptr);
+}
+
+// WM_SETICON / WM_GETICON reach DefWindowProc. Values from
+// tests/oracle_data/button_click_icon_probe{32,64}.expected ("-- icons").
+TEST_P(DefDlgProcTest, SetIconAndGetIconFollowWindows) {
+    constexpr u32 kWmSetIcon = 0x0080, kWmGetIcon = 0x007F;
+    constexpr u64 kSmall = 0, kBig = 1, kSmall2 = 2;
+    constexpr u64 big = 0x10021, small = 0x10027;
+    // geticon_big_initial / _small_initial / _small2_initial: 0
+    EXPECT_EQ(send(kWmGetIcon, kBig, 0, 0), 0u);
+    EXPECT_EQ(send(kWmGetIcon, kSmall, 0, 0), 0u);
+    EXPECT_EQ(send(kWmGetIcon, kSmall2, 0, 0), 0u);
+    // seticon_big_prev: 0, then the previous big icon
+    EXPECT_EQ(send(kWmSetIcon, kBig, big, 0), 0u);
+    EXPECT_EQ(send(kWmSetIcon, kBig, big, 0), big);
+    EXPECT_EQ(send(kWmGetIcon, kBig, 0, 0), big);
+    // geticon_small_after_big: 0; ICON_SMALL2 then gives a small icon
+    EXPECT_EQ(send(kWmGetIcon, kSmall, 0, 0), 0u);
+    EXPECT_NE(send(kWmGetIcon, kSmall2, 0, 0), 0u);
+    EXPECT_EQ(send(kWmSetIcon, kSmall, small, 0), 0u);
+    EXPECT_EQ(send(kWmGetIcon, kSmall, 0, 0), small);
+    EXPECT_EQ(send(kWmGetIcon, kSmall2, 0, 0), small);
+    // seticon_bad_type / geticon_bad_type: 0, ERROR_INVALID_PARAMETER
+    set_last_error(0xDEAD);
+    EXPECT_EQ(send(kWmSetIcon, 7, big, 0), 0u);
+    EXPECT_EQ(get_last_error(), 87u);
+    set_last_error(0xDEAD);
+    EXPECT_EQ(send(kWmGetIcon, 7, 0, 0), 0u);
+    EXPECT_EQ(get_last_error(), 87u);
+    // seticon_big_null: returns the old big icon; the small one stays
+    EXPECT_EQ(send(kWmSetIcon, kBig, 0, 0), big);
+    EXPECT_EQ(send(kWmGetIcon, kBig, 0, 0), 0u);
+    EXPECT_EQ(send(kWmGetIcon, kSmall, 0, 0), small);
+}
+
 TEST_P(DefDlgProcTest, CloseClicksCancel) {
     // "close enabled cancel -> 0 during_send=0 after_pump=1 wp=2 lp_is_cancel=1"
     EXPECT_EQ(send(kWmClose, 0, 0, 0), 0u);
@@ -251,7 +313,8 @@ TEST_P(DefDlgProcTest, SetCursorFalseSetsTheClassCursor) {
     dwp_.set_apply_cursor([&](u32 cursor) { applied.push_back(cursor); });
     constexpr u32 kWmSetCursor = 0x0020;
     const u64 client = 1u | (0x0200u << 16);  // HTCLIENT, WM_MOUSEMOVE
-    EXPECT_EQ(send(kWmSetCursor, dialog_, client, 0), 1u);
+    // DefWindowProc's result for HTCLIENT is FALSE (setcursor_probe).
+    EXPECT_EQ(send(kWmSetCursor, dialog_, client, 0), 0u);
     EXPECT_EQ(applied, (std::vector<u32>{0x10011}));
     applied.clear();
     // Handled by the DLGPROC: the result is DWLP_MSGRESULT ("user TRUE stale
@@ -266,8 +329,26 @@ TEST_P(DefDlgProcTest, SetCursorFalseSetsTheClassCursor) {
     hwnd_mgr_.find(dialog_)->class_atom = dialog_class->atom;
     classes.set_system_cursor_provider([] { return u64{0x10003}; });
     applied.clear();
-    EXPECT_EQ(send(kWmSetCursor, dialog_, client, 0), 1u);
+    EXPECT_EQ(send(kWmSetCursor, dialog_, client, 0), 0u);
     EXPECT_EQ(applied, (std::vector<u32>{0x10003}));
     dwp_.set_apply_cursor({});
     dwp_.set_wclass_manager(nullptr);
+}
+
+// WM_NOTIFYFORMAT default handling (notifyformat_default_probe{32,64}:
+// "dlg_unicode query=2 requery=0 bad=0", "dlg_ansi query=1 requery=0 bad=0",
+// "direct defwindowproca_on_unicode=2 defwindowprocw_on_ansi=1").
+TEST_P(DefDlgProcTest, NotifyFormatAnswersByTheWindowsCharacterSet) {
+    constexpr u32 kWmNotifyFormat = 0x0055;
+    constexpr u64 kNfQuery = 3, kNfRequery = 4, kNfrAnsi = 1, kNfrUnicode = 2;
+    hwnd_mgr_.find(dialog_)->unicode = true;
+    EXPECT_EQ(send(kWmNotifyFormat, ok_, kNfQuery, 0), kNfrUnicode);
+    EXPECT_EQ(send(kWmNotifyFormat, ok_, kNfRequery, 0), 0u);
+    EXPECT_EQ(send(kWmNotifyFormat, ok_, 7, 0), 0u);
+    // DefWindowProcA on a Unicode window still answers by the window.
+    EXPECT_EQ(dwp_.def_window_proc_as(dialog_, kWmNotifyFormat, ok_, kNfQuery, true, GetParam()), kNfrUnicode);
+    hwnd_mgr_.find(dialog_)->unicode = false;
+    EXPECT_EQ(send(kWmNotifyFormat, ok_, kNfQuery, 0), kNfrAnsi);
+    EXPECT_EQ(send(kWmNotifyFormat, ok_, kNfRequery, 0), 0u);
+    EXPECT_EQ(dwp_.def_window_proc_as(dialog_, kWmNotifyFormat, ok_, kNfQuery, false, GetParam()), kNfrAnsi);
 }

@@ -9,8 +9,8 @@
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <capsule/registry/registry.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <capsule/vfs/host_filesystem.hpp>
 #include <capsule/vfs/vfs.hpp>
 
@@ -35,7 +35,7 @@ static ExportEntry* find_export(DllExports& exports, const char* name) {
 }
 
 // =============================================================================
-// Test Fixture — 32-bit stdcall calling convention
+// Test Fixture -- 32-bit stdcall calling convention
 // =============================================================================
 
 class Advapi32CpuzTest : public ::testing::Test {
@@ -571,7 +571,10 @@ TEST_F(Advapi32CpuzTest, GetNamedSecurityInfoWReturnsOwnerAndInheritedDacl) {
     char* root = ::mkdtemp(root_template);
     ASSERT_NE(root, nullptr);
     const std::filesystem::path root_path(root);
-    ASSERT_TRUE(std::filesystem::create_directory(root_path / "target"));
+    // Under the profile root, whose default descriptor (SYSTEM,
+    // Administrators, user; OI|CI; protected, not auto-inherited) a new
+    // directory inherits (file_security_probe tree_profile, base_fresh).
+    ASSERT_TRUE(std::filesystem::create_directories(root_path / "Users" / "Default" / "target"));
 
     capsule::Vfs vfs;
     ASSERT_TRUE(vfs.mount_drive(
@@ -584,7 +587,7 @@ TEST_F(Advapi32CpuzTest, GetNamedSecurityInfoWReturnsOwnerAndInheritedDacl) {
     constexpr GuestAddr owner_out = DATA_BASE + 0x780;
     constexpr GuestAddr dacl_out = DATA_BASE + 0x784;
     constexpr GuestAddr descriptor_out = DATA_BASE + 0x788;
-    const std::string path_text = "C:\\target";
+    const std::string path_text = "C:\\Users\\Default\\target";
     for (usize i = 0; i < path_text.size(); ++i) {
         ASSERT_TRUE(memory.write_u16(
             path + i * 2, static_cast<u8>(path_text[i])).is_ok());
@@ -1122,7 +1125,7 @@ TEST_F(Advapi32CpuzTest, RegisterTraceGuidsTracksProviderHandle) {
 
 
 // =============================================================================
-// ImpersonateSelf — 1 arg, returns TRUE
+// ImpersonateSelf -- 1 arg, returns TRUE
 // =============================================================================
 
 TEST_F(Advapi32CpuzTest, ImpersonateSelf_ReturnsTrue) {
@@ -1168,7 +1171,7 @@ TEST_F(Advapi32CpuzTest, ImpersonateLoggedOnUserAcceptsProcessToken) {
 }
 
 // =============================================================================
-// RevertToSelf — 0 args, returns TRUE
+// RevertToSelf -- 0 args, returns TRUE
 // =============================================================================
 
 TEST_F(Advapi32CpuzTest, RevertToSelf_ReturnsTrue) {
@@ -1181,7 +1184,7 @@ TEST_F(Advapi32CpuzTest, RevertToSelf_ReturnsTrue) {
 }
 
 // =============================================================================
-// IsValidSecurityDescriptor — 1 arg, returns TRUE
+// IsValidSecurityDescriptor -- 1 arg, returns TRUE
 // =============================================================================
 
 TEST_F(Advapi32CpuzTest, IsValidSecurityDescriptor_ReturnsTrue) {
@@ -1206,7 +1209,7 @@ TEST_F(Advapi32CpuzTest, IsValidSecurityDescriptor_ReturnsTrue) {
 }
 
 // =============================================================================
-// FreeSid — 1 arg, returns 0 (NULL on success)
+// FreeSid -- 1 arg, returns 0 (NULL on success)
 // =============================================================================
 
 TEST_F(Advapi32CpuzTest, FreeSid_ReturnsNull) {
@@ -1220,7 +1223,7 @@ TEST_F(Advapi32CpuzTest, FreeSid_ReturnsNull) {
 }
 
 // =============================================================================
-// LookupPrivilegeValueA — 3 args, write "SeDebugPrivilege", returns TRUE
+// LookupPrivilegeValueA -- 3 args, write "SeDebugPrivilege", returns TRUE
 // =============================================================================
 
 TEST_F(Advapi32CpuzTest, LookupPrivilegeValueA_ReturnsTrue) {
@@ -1253,7 +1256,7 @@ TEST_F(Advapi32CpuzTest, LookupPrivilegeValueA_ReturnsTrue) {
 }
 
 // =============================================================================
-// InitializeAcl — 3 args, returns TRUE and writes ACL header
+// InitializeAcl -- 3 args, returns TRUE and writes ACL header
 // =============================================================================
 
 TEST_F(Advapi32CpuzTest, InitializeAcl_ReturnsTrueAndWritesHeader) {

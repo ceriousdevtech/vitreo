@@ -1,0 +1,6 @@
+mode=0 child=0 hwnd_null=1 error=4660
+mode=0 child=1 hwnd_null=1 error=4660
+mode=1 child=0 hwnd_null=1 error=4660
+mode=1 child=1 hwnd_null=1 error=4660
+mode=2 child=0 hwnd_null=1 error=17185
+mode=2 child=1 hwnd_null=1 error=17185

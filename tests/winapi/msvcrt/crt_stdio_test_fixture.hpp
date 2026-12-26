@@ -21,13 +21,13 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/msvcrt/runtime/crt_data.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/msvcrt/memory/crt_memory.hpp"
 #include "winapi/msvcrt/io/crt_stdio.hpp"
 #include "winapi/msvcrt/io/crt_printf.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
 #include "winapi/kernel32/console/console.hpp"
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 
 #include <algorithm>
 #include <atomic>

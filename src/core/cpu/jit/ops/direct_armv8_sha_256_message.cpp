@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — SSE/SSE2 ops (MOVDQA, MOVUPS, MOVLHPS, MOVHLPS, MOVLPS,
-//              CVTPS2PD, MOVD, MOVQ, PMOVMSKB, packed shifts, shuffles,
-//              PUNPCK, PINSRW, PEXTRW, MOVSS, and all xmm,xmm/m128 integer ops)
+// Vitreo JIT -- SHA extension ops (SHA256MSG1, SHA256MSG2, SHA256RNDS2)
 
 #include "../jit_helpers.hpp"
 
 /// @file direct_armv8_sha_256_message.cpp
-/// @brief Direct ARMv8 SHA-256 message schedule.
+/// @brief Direct ARMv8 lowering of the x86 SHA-256 instructions.
 ///
-/// Closed cut from sse.cpp — verified with plan_extraction.py.
+/// Lowers SHA256MSG1 and SHA256MSG2 to SHA256SU0/SHA256SU1 and SHA256RNDS2
+/// to SHA256H/SHA256H2 inline, instead of crossing into the SSE helper.
 
 namespace vitreo::cpu::jit {
 
@@ -45,14 +44,6 @@ bool JitCompiler::emit_sha256_msg_direct(Opcode opcode, u8 dst_xmm,
         return false;
     }
 
-    // Opt-out for the control arm of a before/after measurement, and for
-    // bisecting a suspected SHA mismatch against the helper path.
-    static const bool disabled =
-        std::getenv("VITREO_JIT_NO_SHA256_DIRECT") != nullptr;
-    if (disabled) {
-        return false;
-    }
-
     const u32 off_d = xmm_u64_off(dst_xmm, 0);
     const u32 off_s = xmm_u64_off(src_xmm, 0);
     if (!fits_ldr_q_offset(off_d) || !fits_ldr_q_offset(off_s)) {
@@ -76,7 +67,7 @@ bool JitCompiler::emit_sha256_msg_direct(Opcode opcode, u8 dst_xmm,
 }
 
 // ---------------------------------------------------------------------------
-// WS3: SHA256RNDS2 (register and memory) and the SHA256MSG1/2 memory forms.
+// SHA256RNDS2 (register and memory) and the SHA256MSG1/2 memory forms.
 //
 // SHA256RNDS2 xmm1, xmm2/m128, <XMM0> (Intel SDM Vol. 2):
 //   A = SRC2[127:96] B = SRC2[95:64]  C = SRC1[127:96] D = SRC1[95:64]
@@ -116,8 +107,7 @@ bool JitCompiler::emit_sha256_direct(const DecodedInstruction& instr,
         return false;
     }
     if (!host_supports_sha256()) return false;
-    // The register MSG1/MSG2 forms keep their own (pre-WS3) emitter and its
-    // VITREO_JIT_NO_SHA256_DIRECT opt-out.
+    // The register MSG1/MSG2 forms keep their own emitter.
     if (op != Opcode::SHA256RNDS2_XMM_XMMM128 &&
         is_register_operand(instr.operands[1].type)) {
         return false;
@@ -128,23 +118,41 @@ bool JitCompiler::emit_sha256_direct(const DecodedInstruction& instr,
     const u32 wk_off = xmm_u64_off(0, 0);
     if (!fits_ldr_q_offset(dst_off) || !fits_ldr_q_offset(wk_off)) return false;
 
-    const usize mark = m_code_buf.size();
-    if (!emit_crypto_src128(1, instr, instr.operands[1], next_rip)) {
-        m_code_buf.resize(mark);
-        return false;
+    const auto& src = instr.operands[1];
+    const bool register_source = is_register_operand(src.type);
+    const u8 src_xmm = register_source ? static_cast<u8>(src.reg & 15) : 0;
+    const bool cached = op == Opcode::SHA256RNDS2_XMM_XMMM128 &&
+                        register_source &&
+                        xmm_cache_fits(dst_xmm, src_xmm);
+    u8 dst_v = 0;
+    u8 src_v = 1;
+    u8 wk_v = 2;
+    if (cached) {
+        // Read all three inputs before writing back, including when XMM0
+        // aliases either explicit operand.
+        dst_v = xmm_cache_source(dst_xmm);
+        src_v = xmm_cache_source(src_xmm);
+        wk_v = xmm_cache_source(0);
+    } else {
+        const usize mark = m_code_buf.size();
+        if (!emit_crypto_src128(src_v, instr, src, next_rip)) {
+            m_code_buf.resize(mark);
+            return false;
+        }
+        emit(arm64::ldr_q_uoff(dst_v, REG_CPU_STATE, dst_off >> 4));
+        if (op == Opcode::SHA256RNDS2_XMM_XMMM128)
+            emit(arm64::ldr_q_uoff(wk_v, REG_CPU_STATE, wk_off >> 4));
     }
-    emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, dst_off >> 4));
     if (op == Opcode::SHA256RNDS2_XMM_XMMM128) {
-        emit(arm64::ldr_q_uoff(2, REG_CPU_STATE, wk_off >> 4));
-        emit(arm64::zip2_v(3, 1, 0, arm64::VS_D));
+        emit(arm64::zip2_v(3, src_v, dst_v, arm64::VS_D));
         emit(arm64::rev64_v4s(3, 3));
-        emit(arm64::zip1_v(4, 1, 0, arm64::VS_D));
+        emit(arm64::zip1_v(4, src_v, dst_v, arm64::VS_D));
         emit(arm64::rev64_v4s(4, 4));
         emit(arm64::mov_v16b(5, 3));
-        emit(arm64::sha256h(3, 4, 2));
-        emit(arm64::sha256h2(4, 5, 2));
-        emit(arm64::zip2_v(0, 4, 3, arm64::VS_D));
-        emit(arm64::rev64_v4s(0, 0));
+        emit(arm64::sha256h(3, 4, wk_v));
+        emit(arm64::sha256h2(4, 5, wk_v));
+        emit(arm64::zip2_v(dst_v, 4, 3, arm64::VS_D));
+        emit(arm64::rev64_v4s(dst_v, dst_v));
     } else if (op == Opcode::SHA256MSG1_XMM_XMMM128) {
         emit(arm64::sha256su0(0, 1));
     } else {
@@ -153,7 +161,11 @@ bool JitCompiler::emit_sha256_direct(const DecodedInstruction& instr,
         emit(arm64::ins_v_d1_from_d1(3, 1));                 // {0,0,s2,s3}
         emit(arm64::sha256su1(0, 2, 3));
     }
-    emit(arm64::str_q_uoff(0, REG_CPU_STATE, dst_off >> 4));
+    emit(arm64::str_q_uoff(dst_v, REG_CPU_STATE, dst_off >> 4));
+    if (cached) {
+        xmm_cache_publish(dst_xmm);
+        m_xmm_cache_aware = true;
+    }
     return true;
 }
 

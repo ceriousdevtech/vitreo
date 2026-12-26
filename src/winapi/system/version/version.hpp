@@ -12,13 +12,11 @@
 #include <span>
 #include <string>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo { namespace capsule { class Vfs; } }
 
-namespace vitreo::winapi {
-
-class Marshaler;
-class ModuleManager;
+namespace vitreo::winapi::inline version {
 
 /// Error code for missing version resource
 constexpr u32 ERROR_RESOURCE_TYPE_NOT_FOUND = 1813;
@@ -64,7 +62,7 @@ public:
     void set_module_manager(ModuleManager* modules) {
         m_module_manager = modules;
     }
-    /// DLLs Vitreo itself provides (no file in the capsule) — a bare name of
+    /// DLLs Vitreo itself provides (no file in the capsule) -- a bare name of
     /// one of these still resolves, as it would to System32 on Windows.
     void set_builtin_dll_query(std::function<bool(std::string_view)> query) {
         m_builtin_dll = std::move(query);
@@ -74,28 +72,28 @@ public:
         m_path_lookup = std::move(lookup);
     }
 
-    /// GetFileVersionInfoSizeW/A — size of the file's RT_VERSION resource,
+    /// GetFileVersionInfoSizeW/A -- size of the file's RT_VERSION resource,
     /// or 0 with ERROR_RESOURCE_TYPE_NOT_FOUND when it has none.
     [[nodiscard]] u32 get_file_version_info_size(const std::string& filename,
                                                   u32& handle) const;
 
-    /// GetFileVersionInfoW/A — copy the file's RT_VERSION resource out.
+    /// GetFileVersionInfoW/A -- copy the file's RT_VERSION resource out.
     [[nodiscard]] bool get_file_version_info(const std::string& filename,
                                               u32 handle, u32 len,
                                               void* data) const;
 
-    /// GetFileVersionInfoExW — delegates to get_file_version_info
+    /// GetFileVersionInfoExW -- delegates to get_file_version_info
     [[nodiscard]] bool get_file_version_info_ex(u32 flags,
                                                  const std::string& filename,
                                                  u32 handle, u32 len,
                                                  void* data) const;
 
-    /// VerQueryValueW/A — resolve a sub-block within a bounded version block.
+    /// VerQueryValueW/A -- resolve a sub-block within a bounded version block.
     [[nodiscard]] std::optional<VersionQueryResult> ver_query_value(
         std::span<const u8> block,
         const std::string& sub_block) const;
 
-    /// VerInstallFileA — install a plain or SZDD-compressed source file through
+    /// VerInstallFileA -- install a plain or SZDD-compressed source file through
     /// the capsule VFS. Existing destinations conservatively produce a
     /// recoverable mismatch unless VIFF_FORCEINSTALL is requested.
     [[nodiscard]] u32 install_file(
@@ -115,7 +113,7 @@ private:
     /// Extract the RT_VERSION resource bytes. Empty on miss with `error` set
     /// to the Win32 reason (ERROR_FILE_NOT_FOUND for a missing file,
     /// ERROR_RESOURCE_DATA_NOT_FOUND for a non-PE file,
-    /// ERROR_RESOURCE_TYPE_NOT_FOUND for a PE without RT_VERSION —
+    /// ERROR_RESOURCE_TYPE_NOT_FOUND for a PE without RT_VERSION --
     /// version_probe.expected).
     [[nodiscard]] std::vector<u8> read_version_resource(const std::string& path,
                                                         u32& error) const;
@@ -144,4 +142,4 @@ public:
 /// Create version.dll export thunks
 DllExports create_version_thunks(VersionManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::version

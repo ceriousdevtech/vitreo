@@ -81,11 +81,15 @@ protected:
 
     // Decode machine code into a BasicBlock
     BasicBlock build_block(const u8* code, usize len) {
-        auto wr = m_memory->write_bytes(0x1000, code, len);
+        return build_block_at(0x1000, code, len);
+    }
+
+    BasicBlock build_block_at(GuestAddr address, const u8* code, usize len) {
+        auto wr = m_memory->write_bytes(address, code, len);
         EXPECT_TRUE(wr);
 
         BasicBlock block;
-        block.start_addr = 0x1000;
+        block.start_addr = address;
 
         MemoryByteReader reader(code, len);
         while (reader.remaining() > 0) {

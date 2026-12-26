@@ -39,6 +39,7 @@ struct WorkerLaunchSpec {
     std::string pseudo_console_handles;
     std::string inherited_sync;
     std::string inherited_mappings;
+    std::string inherited_jobs;
     /// UTF-16LE hexadecimal StartService arguments carried separately from
     /// the process command line so the worker can deliver ServiceMain argv.
     std::vector<std::string> guest_service_arguments_utf16;
@@ -62,7 +63,7 @@ struct WorkerLaunchSpec {
 
     /// Extra "NAME=VALUE" entries added to the child's environment on top of
     /// the parent's. Used to hand a launched process facts it must know before
-    /// it runs any guest code — e.g. VITREO_SERVICE_NAME, which tells a service
+    /// it runs any guest code -- e.g. VITREO_SERVICE_NAME, which tells a service
     /// binary which service it was started as. Passing them here (via execve)
     /// rather than setenv() avoids mutating this multi-threaded process's own
     /// environment just to reach a child.
@@ -100,7 +101,7 @@ consume_worker_token_context_capability(int fd);
 /// Watch the parent-death descriptor inherited by a supervised worker.
 ///
 /// The parent holds the sole write end of @p death_read_fd. When that end
-/// closes — normal exit, `SIGKILL`, or a host crash — the worker keeps
+/// closes -- normal exit, `SIGKILL`, or a host crash -- the worker keeps
 /// running. CreateProcess does not terminate a child because its creator
 /// exited. `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` terminates only processes
 /// assigned to that job, when the job's last handle closes. This is a no-op

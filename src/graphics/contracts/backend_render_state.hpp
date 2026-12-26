@@ -75,28 +75,28 @@ enum class BackendVertexFormat {
     Float2,
     Float3,
     Float4,
-    /// Four bytes normalized to 0..1, in BGRA order — the layout of a
+    /// Four bytes normalized to 0..1, in BGRA order -- the layout of a
     /// D3DCOLOR vertex element.
     UByte4NormalizedBGRA,
     /// DXGI_FORMAT_R8G8B8A8_UNORM vertex elements (RGBA memory order).
     UByte4Normalized,
-    /// D3DDECLTYPE_UBYTE4 — four unsigned bytes, not normalized.
+    /// D3DDECLTYPE_UBYTE4 -- four unsigned bytes, not normalized.
     UByte4,
-    /// D3DDECLTYPE_SHORT2 / SHORT4 — signed 16-bit integers.
+    /// D3DDECLTYPE_SHORT2 / SHORT4 -- signed 16-bit integers.
     Short2,
     Short4,
-    /// D3DDECLTYPE_SHORT2N / SHORT4N — signed 16-bit normalized.
+    /// D3DDECLTYPE_SHORT2N / SHORT4N -- signed 16-bit normalized.
     Short2Normalized,
     Short4Normalized,
-    /// D3DDECLTYPE_USHORT2N / USHORT4N — unsigned 16-bit normalized.
+    /// D3DDECLTYPE_USHORT2N / USHORT4N -- unsigned 16-bit normalized.
     UShort2Normalized,
     UShort4Normalized,
-    /// D3DDECLTYPE_FLOAT16_2 / FLOAT16_4 — IEEE half floats.
+    /// D3DDECLTYPE_FLOAT16_2 / FLOAT16_4 -- IEEE half floats.
     Half2,
     Half4,
-    /// D3DDECLTYPE_DEC3N — packed signed 10:10:10 (:2) normalized.
+    /// D3DDECLTYPE_DEC3N -- packed signed 10:10:10 (:2) normalized.
     Dec3N,
-    /// DXGI_FORMAT_R16G16_UINT — two unsigned 16-bit integers, not normalized.
+    /// DXGI_FORMAT_R16G16_UINT -- two unsigned 16-bit integers, not normalized.
     UShort2,
     /// Sentinel used when a guest vertex format has no native backend form.
     Invalid,
@@ -169,6 +169,9 @@ enum class BackendBlendFactor {
     BlendColor, OneMinusBlendColor,
     Source1Color, OneMinusSource1Color,
     Source1Alpha, OneMinusSource1Alpha,
+    /// The blend constant's alpha (Vulkan CONSTANT_ALPHA /
+    /// ONE_MINUS_CONSTANT_ALPHA; Metal BlendAlpha / OneMinusBlendAlpha).
+    BlendAlpha, OneMinusBlendAlpha,
 };
 
 enum class BackendBlendOperation { Add, Subtract, ReverseSubtract, Min, Max };
@@ -198,6 +201,15 @@ struct BackendSamplerDesc {
     /// When false, sample level 0 only (`D3DTEXF_NONE`). Mapping NONE to
     /// Nearest mip incorrectly pulls distant LODs (blocky UI / green mips).
     bool mipmaps_enabled{true};
+    /// False: texel coordinates (Vulkan unnormalizedCoordinates, Metal
+    /// MTLSamplerDescriptor.normalizedCoordinates = NO). D3D samplers are
+    /// always normalized. Kept beside mipmaps_enabled, in its padding.
+    bool normalized_coordinates{true};
+    /// The sampler itself adds `lod_bias` to the level of detail (Vulkan
+    /// VkSamplerCreateInfo::mipLodBias; Metal MTLSamplerDescriptor.lodBias,
+    /// macOS 26). False: a D3D frontend applies the bias in the translated
+    /// shader and `lod_bias` only keys the state. In the same padding.
+    bool sampler_lod_bias{false};
     BackendAddressMode address_u{BackendAddressMode::Wrap};
     BackendAddressMode address_v{BackendAddressMode::Wrap};
     BackendAddressMode address_w{BackendAddressMode::Wrap};
@@ -232,7 +244,9 @@ struct BackendSamplerDesc {
            std::memcmp(&a.lod_min_clamp, &b.lod_min_clamp, sizeof(float)) == 0 &&
            std::memcmp(&a.lod_max_clamp, &b.lod_max_clamp, sizeof(float)) == 0 &&
            std::memcmp(&a.lod_bias, &b.lod_bias, sizeof(float)) == 0 &&
-           a.border_color == b.border_color;
+           a.sampler_lod_bias == b.sampler_lod_bias &&
+           a.border_color == b.border_color &&
+           a.normalized_coordinates == b.normalized_coordinates;
 }
 
 /// native-state (delta_record.hpp, R3c): a sampler built once from desc(),

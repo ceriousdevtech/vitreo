@@ -2,10 +2,10 @@
 //
 // VITREO_SCOPED_ENV: a switch meant for one process of a guest tree must either
 // reach the knobs that process reads at static initialisation, or say loudly
-// that it did not. The defect these tests pin (measured on a Chromium guest,
-// 2026-10-23): the variables were setenv()'d when the guest launched, ~290
-// knobs had already been read into namespace-scope constants, and every
-// process printed "scoped env: VITREO_JIT_MAP=1" while the knob did nothing.
+// that it did not. The defect these tests pin (measured on a Chromium guest):
+// the variables were setenv()'d when the guest launched, ~290 knobs had already
+// been read into namespace-scope constants, and every process printed "scoped
+// env: VITREO_JIT_MAP=1" while the knob did nothing.
 //
 // The parsing and delivery rules are tested on their own; the claim itself is
 // tested with a real process (scoped_environment_probe.cpp) that latches a knob

@@ -12,12 +12,15 @@ class MessageQueue;
 class CocoaBridge;
 } // namespace vitreo::windowing
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 class WindowClassManager;
 class WindowManager;
 class PaintingManager;
+} // namespace vitreo::winapi::user32
+
+namespace vitreo::winapi::inline gdi32 {
 class GdiManager;
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::gdi32
 
 namespace vitreo {
 

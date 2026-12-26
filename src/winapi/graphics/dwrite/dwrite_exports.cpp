@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 #include "winapi/graphics/dwrite/dwrite_internal.hpp"
+#include "winapi/graphics/dwrite/dwrite_switches.hpp"
 
 #include "capsule/vfs/vfs.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "winapi/graphics/dwrite/font_backend.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -25,32 +27,182 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dwrite {
 namespace {
 
 // Every interface method, not just the ones with hand-written diagnostics, so
 // a caller that stops mid-sequence shows its last successful call.
 bool dwrite_call_trace_enabled() {
-    static const bool on = std::getenv("VITREO_DWRITE_CALLS") != nullptr;
-    return on;
+    return switches::dwrite::dwrite_calls.enabled();
 }
+
+/// Every export runs serialized on the manager (invoke_serialized).
+void dwrite_serialized(void* wctx, HostCall inner, Marshaler& m) {
+    static_cast<DWriteManager*>(wctx)->invoke_serialized(inner, m);
+}
+
+constexpr ExportRow<DWriteManager> kDWriteFactoryExports[] = {
+    row<DWriteManager, &DWriteManager::impl_DWriteCreateFactory>("DWriteCreateFactory", 0, 12),
+    // DWriteCore.dll exports DWriteCoreCreateFactory with the same
+    // (factoryType, iid, factory**) contract as DWriteCreateFactory.
+    row<DWriteManager, &DWriteManager::impl_DWriteCreateFactory>("DWriteCoreCreateFactory", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_QueryInterface>("_DWrite_QueryInterface", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_AddRef>("_DWrite_AddRef", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_Release>("_DWrite_Release", 0, 4),
+};
+
+/// The _DWrite_* entries registered after the NotImpl/ReturnZero families.
+constexpr ExportRow<DWriteManager> kDWriteMethodExports[] = {
+    row<DWriteManager, &DWriteManager::impl_GetSystemFontCollection>("_DWrite_GetSystemFontCollection", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_CreateCustomFontCollection>("_DWrite_CreateCustomFontCollection", 0, 20),
+    row<DWriteManager, &DWriteManager::impl_RegisterFontCollectionLoader>("_DWrite_RegisterFontCollectionLoader", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_UnregisterFontCollectionLoader>("_DWrite_UnregisterFontCollectionLoader", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_CreateFontFileReference>("_DWrite_CreateFontFileReference", 0, 16),
+    row<DWriteManager, &DWriteManager::impl_CreateCustomFontFileReference>("_DWrite_CreateCustomFontFileReference", 0, 20),
+    row<DWriteManager, &DWriteManager::impl_RegisterFontFileLoader>("_DWrite_RegisterFontFileLoader", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_UnregisterFontFileLoader>("_DWrite_UnregisterFontFileLoader", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_GetGdiInterop>("_DWrite_GetGdiInterop", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_CreateRenderingParams>("_DWrite_CreateRenderingParams", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_CreateMonitorRenderingParams>("_DWrite_CreateMonitorRenderingParams", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_CreateTypography>("_DWrite_CreateTypography", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_CreateTextAnalyzer>("_DWrite_CreateTextAnalyzer", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_TypographyAddFontFeature>("_DWrite_TypographyAddFontFeature", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_TypographyGetFontFeatureCount>("_DWrite_TypographyGetFontFeatureCount", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_TypographyGetFontFeature>("_DWrite_TypographyGetFontFeature", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_AnalyzerAnalyzeScript>("_DWrite_AnalyzerAnalyzeScript", 0, 20),
+    row<DWriteManager, &DWriteManager::impl_AnalyzerAnalyzeBidi>("_DWrite_AnalyzerAnalyzeBidi", 0, 20),
+    row<DWriteManager, &DWriteManager::impl_AnalyzerAnalyzeNumberSubstitution>("_DWrite_AnalyzerAnalyzeNumberSubstitution", 0, 20),
+    row<DWriteManager, &DWriteManager::impl_AnalyzerAnalyzeLineBreakpoints>("_DWrite_AnalyzerAnalyzeLineBreakpoints", 0, 20),
+    row<DWriteManager, &DWriteManager::impl_AnalyzerGetGlyphs>("_DWrite_AnalyzerGetGlyphs", 0, 72),
+    row<DWriteManager, &DWriteManager::impl_AnalyzerGetGlyphPlacements>("_DWrite_AnalyzerGetGlyphPlacements", 0, 76),
+    row<DWriteManager, &DWriteManager::impl_AnalyzerGetGdiCompatibleGlyphPlacements>("_DWrite_AnalyzerGetGdiCompatibleGlyphPlacements", 0, 88),
+    row<DWriteManager, &DWriteManager::impl_RenderingParamsGetGamma>("_DWrite_RenderingParamsGetGamma", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_RenderingParamsGetEnhancedContrast>("_DWrite_RenderingParamsGetEnhancedContrast", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_RenderingParamsGetClearTypeLevel>("_DWrite_RenderingParamsGetClearTypeLevel", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_RenderingParamsGetPixelGeometry>("_DWrite_RenderingParamsGetPixelGeometry", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_RenderingParamsGetRenderingMode>("_DWrite_RenderingParamsGetRenderingMode", 0, 4),
+    // IDWriteGdiInterop slots 3-5: x86 stdcall bytes include `this`.
+    row<DWriteManager, &DWriteManager::impl_GdiCreateFontFromLogfont>("_DWrite_GdiCreateFontFromLOGFONT", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_GdiConvertFontToLogfont>("_DWrite_GdiConvertFontToLOGFONT", 0, 16),
+    row<DWriteManager, &DWriteManager::impl_GdiConvertFontFaceToLogfont>("_DWrite_GdiConvertFontFaceToLOGFONT", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_GdiCreateFontFaceFromHdc>("_DWrite_GdiCreateFontFaceFromHdc", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_CreateGlyphRunAnalysis>("_DWrite_CreateGlyphRunAnalysis", 0, 36),
+    row<DWriteManager, &DWriteManager::impl_CreateGlyphRunAnalysis2>("_DWrite_CreateGlyphRunAnalysis2", 0, 40),
+    row<DWriteManager, &DWriteManager::impl_AnalysisGetAlphaTextureBounds>("_DWrite_AnalysisGetAlphaTextureBounds", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_AnalysisCreateAlphaTexture>("_DWrite_AnalysisCreateAlphaTexture", 0, 20),
+    row<DWriteManager, &DWriteManager::impl_AnalysisGetAlphaBlendParams>("_DWrite_AnalysisGetAlphaBlendParams", 0, 20),
+    row<DWriteManager, &DWriteManager::impl_GetSystemFontFallback>("_DWrite_GetSystemFontFallback", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_CreateFontFallbackBuilder>("_DWrite_CreateFontFallbackBuilder", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_GetSystemFontSet>("_DWrite_GetSystemFontSet", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_GetFontDownloadQueue>("_DWrite_GetFontDownloadQueue", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_FontSetGetFontCount>("_DWrite_FontSetGetFontCount", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_FontSetGetMatchingFontsFamily>("_DWrite_FontSetGetMatchingFontsFamily", 0, 24),
+    row<DWriteManager, &DWriteManager::impl_FontSetGetMatchingFontsProperties>("_DWrite_FontSetGetMatchingFontsProperties", 0, 16),
+    row<DWriteManager, &DWriteManager::impl_FallbackBuilderAddMapping>("_DWrite_FallbackBuilderAddMapping", 0, 36),
+    row<DWriteManager, &DWriteManager::impl_FallbackBuilderAddMappings>("_DWrite_FallbackBuilderAddMappings", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_FallbackBuilderCreateFontFallback>("_DWrite_FallbackBuilderCreateFontFallback", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_DownloadQueueIsEmpty>("_DWrite_DownloadQueueIsEmpty", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_DownloadQueueBeginDownload>("_DWrite_DownloadQueueBeginDownload", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_DownloadQueueGetGenerationCount>("_DWrite_DownloadQueueGetGenerationCount", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_CreateNumberSubstitution>("_DWrite_CreateNumberSubstitution", 0, 20),
+    row<DWriteManager, &DWriteManager::impl_FallbackMapCharacters>("_DWrite_FallbackMapCharacters", 0, 48),
+    row<DWriteManager, &DWriteManager::impl_GetFontFamilyCount>("_DWrite_GetFontFamilyCount", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_GetFontFamily>("_DWrite_GetFontFamily", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_FindFamilyName>("_DWrite_FindFamilyName", 0, 16),
+    row<DWriteManager, &DWriteManager::impl_FamilyGetFontCount>("_DWrite_FamilyGetFontCount", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_FamilyGetFont>("_DWrite_FamilyGetFont", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_FamilyGetNames>("_DWrite_FamilyGetNames", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_GetFirstMatchingFont>("_DWrite_GetFirstMatchingFont", 0, 20),
+    row<DWriteManager, &DWriteManager::impl_FontGetFamily>("_DWrite_FontGetFamily", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_FontGetWeight>("_DWrite_FontGetWeight", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_FontGetStretch>("_DWrite_FontGetStretch", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_FontGetStyle>("_DWrite_FontGetStyle", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_FontIsSymbolFont>("_DWrite_FontIsSymbolFont", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_FontGetFaceNames>("_DWrite_FontGetFaceNames", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_FontGetSimulations>("_DWrite_FontGetSimulations", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_FontGetMetrics>("_DWrite_FontGetMetrics", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_FontCreateFontFace>("_DWrite_FontCreateFontFace", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_FaceGetType>("_DWrite_FaceGetType", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_FaceGetFiles>("_DWrite_FaceGetFiles", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_FaceGetIndex>("_DWrite_FaceGetIndex", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_FaceGetSimulations>("_DWrite_FaceGetSimulations", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_FaceIsSymbolFont>("_DWrite_FaceIsSymbolFont", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_FaceGetMetrics>("_DWrite_FaceGetMetrics", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_FaceGetGlyphCount>("_DWrite_FaceGetGlyphCount", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_FaceGetDesignGlyphMetrics>("_DWrite_FaceGetDesignGlyphMetrics", 0, 20),
+    row<DWriteManager, &DWriteManager::impl_FaceGetGdiCompatibleGlyphMetrics>("_DWrite_FaceGetGdiCompatibleGlyphMetrics", 0, 36),
+    row<DWriteManager, &DWriteManager::impl_FaceGetGdiCompatibleGlyphAdvances>("_DWrite_FaceGetGdiCompatibleGlyphAdvances", 0, 36),
+    row<DWriteManager, &DWriteManager::impl_FaceGetGdiCompatibleMetrics>("_DWrite_FaceGetGdiCompatibleMetrics", 0, 20),
+    row<DWriteManager, &DWriteManager::impl_FaceGetGdiCompatibleMetrics1>("_DWrite_FaceGetGdiCompatibleMetrics1", 0, 20),
+    row<DWriteManager, &DWriteManager::impl_FontGetInformationalStrings>("_DWrite_FontGetInformationalStrings", 0, 16),
+    row<DWriteManager, &DWriteManager::impl_CreateFontFace>("_DWrite_CreateFontFace", 0, 28),
+    row<DWriteManager, &DWriteManager::impl_FaceGetFontAxisValueCount>("_DWrite_FaceGetFontAxisValueCount", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_FaceGetFontAxisValues>("_DWrite_FaceGetFontAxisValues", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_FaceHasVariations>("_DWrite_FaceHasVariations", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_FaceGetFontResource>("_DWrite_FaceGetFontResource", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_ResourceGetFontFile>("_DWrite_ResourceGetFontFile", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_ResourceGetFontFaceIndex>("_DWrite_ResourceGetFontFaceIndex", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_ResourceGetFontAxisCount>("_DWrite_ResourceGetFontAxisCount", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_ResourceGetDefaultFontAxisValues>("_DWrite_ResourceGetDefaultFontAxisValues", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_ResourceGetFontAxisRanges>("_DWrite_ResourceGetFontAxisRanges", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_ResourceGetFontAxisAttributes>("_DWrite_ResourceGetFontAxisAttributes", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_ResourceGetAxisNames>("_DWrite_ResourceGetAxisNames", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_ResourceGetAxisValueNameCount>("_DWrite_ResourceGetAxisValueNameCount", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_ResourceGetAxisValueNames>("_DWrite_ResourceGetAxisValueNames", 0, 20),
+    row<DWriteManager, &DWriteManager::impl_ResourceCreateFontFace>("_DWrite_ResourceCreateFontFace", 0, 20),
+    row<DWriteManager, &DWriteManager::impl_FaceGetGlyphIndices>("_DWrite_FaceGetGlyphIndices", 0, 16),
+    row<DWriteManager, &DWriteManager::impl_FaceTryGetFontTable>("_DWrite_FaceTryGetFontTable", 0, 24),
+    row<DWriteManager, &DWriteManager::impl_FaceReleaseFontTable>("_DWrite_FaceReleaseFontTable", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_FaceGetGlyphRunOutline>("_DWrite_FaceGetGlyphRunOutline", 0, 36),
+    row<DWriteManager, &DWriteManager::impl_FaceGetMetrics1>("_DWrite_FaceGetMetrics1", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_FaceGetCaretMetrics>("_DWrite_FaceGetCaretMetrics", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_FaceGetUnicodeRanges>("_DWrite_FaceGetUnicodeRanges", 0, 16),
+    row<DWriteManager, &DWriteManager::impl_FaceGetDesignGlyphAdvances>("_DWrite_FaceGetDesignGlyphAdvances", 0, 20),
+    row<DWriteManager, &DWriteManager::impl_FaceGetKerningPairAdjustments>("_DWrite_FaceGetKerningPairAdjustments", 0, 16),
+    row<DWriteManager, &DWriteManager::impl_FaceGetRecommendedRenderingMode>("_DWrite_FaceGetRecommendedRenderingMode", 0, 24),
+    row<DWriteManager, &DWriteManager::impl_FaceGetRecommendedRenderingMode1>("_DWrite_FaceGetRecommendedRenderingMode1", 0, 36),
+    row<DWriteManager, &DWriteManager::impl_FaceGetRecommendedRenderingMode2>("_DWrite_FaceGetRecommendedRenderingMode2", 0, 44),
+    row<DWriteManager, &DWriteManager::impl_FaceGetWeight>("_DWrite_FaceGetWeight", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_FaceGetStretch>("_DWrite_FaceGetStretch", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_FaceGetStyle>("_DWrite_FaceGetStyle", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_FaceGetPanose>("_DWrite_FaceGetPanose", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_FaceGetFamilyNames>("_DWrite_FaceGetFamilyNames", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_FaceGetFaceNames>("_DWrite_FaceGetFaceNames", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_FaceGetFamilyNamesLocale>("_DWrite_FaceGetFamilyNamesLocale", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_FaceGetFaceNamesLocale>("_DWrite_FaceGetFaceNamesLocale", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_FaceGetInformationalStrings>("_DWrite_FaceGetInformationalStrings", 0, 16),
+    row<DWriteManager, &DWriteManager::impl_FaceHasCharacter>("_DWrite_FaceHasCharacter", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_FaceIsLocal>("_DWrite_FaceIsLocal", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_FaceAreLocal>("_DWrite_FaceAreLocal", 0, 20),
+    row<DWriteManager, &DWriteManager::impl_FaceEquals>("_DWrite_FaceEquals", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_StringsGetCount>("_DWrite_StringsGetCount", 0, 4),
+    row<DWriteManager, &DWriteManager::impl_StringsFindLocaleName>("_DWrite_StringsFindLocaleName", 0, 16),
+    row<DWriteManager, &DWriteManager::impl_StringsGetLocaleNameLength>("_DWrite_StringsGetLocaleNameLength", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_StringsGetLocaleName>("_DWrite_StringsGetLocaleName", 0, 16),
+    row<DWriteManager, &DWriteManager::impl_StringsGetStringLength>("_DWrite_StringsGetStringLength", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_StringsGetString>("_DWrite_StringsGetString", 0, 16),
+    row<DWriteManager, &DWriteManager::impl_FileGetReferenceKey>("_DWrite_FileGetReferenceKey", 0, 12),
+    row<DWriteManager, &DWriteManager::impl_FileGetLoader>("_DWrite_FileGetLoader", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_FileAnalyze>("_DWrite_FileAnalyze", 0, 20),
+    row<DWriteManager, &DWriteManager::impl_LocalLoaderGetPathLength>("_DWrite_LocalLoaderGetPathLength", 0, 16),
+    row<DWriteManager, &DWriteManager::impl_LocalLoaderGetPath>("_DWrite_LocalLoaderGetPath", 0, 20),
+    row<DWriteManager, &DWriteManager::impl_LocalLoaderGetLastWriteTime>("_DWrite_LocalLoaderGetLastWriteTime", 0, 16),
+    row<DWriteManager, &DWriteManager::impl_LocalLoaderCreateStreamFromKey>("_DWrite_LocalLoaderCreateStreamFromKey", 0, 16),
+    row<DWriteManager, &DWriteManager::impl_StreamReadFileFragment>("_DWrite_StreamReadFileFragment", 0, 28),
+    row<DWriteManager, &DWriteManager::impl_StreamReleaseFileFragment>("_DWrite_StreamReleaseFileFragment", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_StreamGetFileSize>("_DWrite_StreamGetFileSize", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_StreamGetLastWriteTime>("_DWrite_StreamGetLastWriteTime", 0, 8),
+    row<DWriteManager, &DWriteManager::impl_CreateTextFormat>("_DWrite_CreateTextFormat", 0, 36),
+    row<DWriteManager, &DWriteManager::impl_CreateTextLayout>("_DWrite_CreateTextLayout", 0, 28),
+    row<DWriteManager, &DWriteManager::impl_CreateGdiCompatibleTextLayout>("_DWrite_CreateGdiCompatibleTextLayout", 0, 40),
+    row<DWriteManager, &DWriteManager::impl_CreateEllipsisTrimmingSign>("_DWrite_CreateEllipsisTrimmingSign", 0, 12),
+};
 
 } // namespace
 
 DllExports create_dwrite_thunks(DWriteManager& manager) {
     DllExports exports;
-    exports.entries.push_back({"DWriteCreateFactory", 0,
-        [&manager](Marshaler& m) { manager.impl_DWriteCreateFactory(m); }, 12});
-    // DWriteCore.dll exports DWriteCoreCreateFactory with the same
-    // (factoryType, iid, factory**) contract as DWriteCreateFactory.
-    exports.entries.push_back({"DWriteCoreCreateFactory", 0,
-        [&manager](Marshaler& m) { manager.impl_DWriteCreateFactory(m); }, 12});
-    exports.entries.push_back({"_DWrite_QueryInterface", 0,
-        [&manager](Marshaler& m) { manager.impl_QueryInterface(m); }, 12});
-    exports.entries.push_back({"_DWrite_AddRef", 0,
-        [&manager](Marshaler& m) { manager.impl_AddRef(m); }, 4});
-    exports.entries.push_back({"_DWrite_Release", 0,
-        [&manager](Marshaler& m) { manager.impl_Release(m); }, 4});
+    append_rows(exports, kDWriteFactoryExports, manager);
     const auto add_not_impl = [&exports, &manager](
                                   std::string name, u16 stdcall_bytes) {
         exports.entries.push_back({std::move(name), 0,
@@ -72,347 +224,7 @@ DllExports create_dwrite_thunks(DWriteManager& manager) {
              [&manager](Marshaler& m) { manager.impl_ReturnZero(m); },
              static_cast<u16>(arg_count * sizeof(u32))});
     }
-    exports.entries.push_back({"_DWrite_GetSystemFontCollection", 0,
-        [&manager](Marshaler& m) { manager.impl_GetSystemFontCollection(m); }, 12});
-    exports.entries.push_back({"_DWrite_CreateCustomFontCollection", 0,
-        [&manager](Marshaler& m) { manager.impl_CreateCustomFontCollection(m); }, 20});
-    exports.entries.push_back({"_DWrite_RegisterFontCollectionLoader", 0,
-        [&manager](Marshaler& m) { manager.impl_RegisterFontCollectionLoader(m); }, 8});
-    exports.entries.push_back({"_DWrite_UnregisterFontCollectionLoader", 0,
-        [&manager](Marshaler& m) { manager.impl_UnregisterFontCollectionLoader(m); }, 8});
-    exports.entries.push_back({"_DWrite_CreateFontFileReference", 0,
-        [&manager](Marshaler& m) { manager.impl_CreateFontFileReference(m); }, 16});
-    exports.entries.push_back({"_DWrite_CreateCustomFontFileReference", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_CreateCustomFontFileReference(m);
-        }, 20});
-    exports.entries.push_back({"_DWrite_RegisterFontFileLoader", 0,
-        [&manager](Marshaler& m) { manager.impl_RegisterFontFileLoader(m); }, 8});
-    exports.entries.push_back({"_DWrite_UnregisterFontFileLoader", 0,
-        [&manager](Marshaler& m) { manager.impl_UnregisterFontFileLoader(m); }, 8});
-    exports.entries.push_back({"_DWrite_GetGdiInterop", 0,
-        [&manager](Marshaler& m) { manager.impl_GetGdiInterop(m); }, 8});
-    exports.entries.push_back({"_DWrite_CreateRenderingParams", 0,
-        [&manager](Marshaler& m) { manager.impl_CreateRenderingParams(m); }, 8});
-    exports.entries.push_back({"_DWrite_CreateMonitorRenderingParams", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_CreateMonitorRenderingParams(m);
-        }, 12});
-    exports.entries.push_back({"_DWrite_CreateTypography", 0,
-        [&manager](Marshaler& m) { manager.impl_CreateTypography(m); }, 8});
-    exports.entries.push_back({"_DWrite_CreateTextAnalyzer", 0,
-        [&manager](Marshaler& m) { manager.impl_CreateTextAnalyzer(m); }, 8});
-    exports.entries.push_back({"_DWrite_TypographyAddFontFeature", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_TypographyAddFontFeature(m);
-        }, 12});
-    exports.entries.push_back({"_DWrite_TypographyGetFontFeatureCount", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_TypographyGetFontFeatureCount(m);
-        }, 4});
-    exports.entries.push_back({"_DWrite_TypographyGetFontFeature", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_TypographyGetFontFeature(m);
-        }, 12});
-    exports.entries.push_back({"_DWrite_AnalyzerAnalyzeScript", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_AnalyzerAnalyzeScript(m);
-        }, 20});
-    exports.entries.push_back({"_DWrite_AnalyzerAnalyzeBidi", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_AnalyzerAnalyzeBidi(m);
-        }, 20});
-    exports.entries.push_back({"_DWrite_AnalyzerAnalyzeNumberSubstitution", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_AnalyzerAnalyzeNumberSubstitution(m);
-        }, 20});
-    exports.entries.push_back({"_DWrite_AnalyzerAnalyzeLineBreakpoints", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_AnalyzerAnalyzeLineBreakpoints(m);
-        }, 20});
-    exports.entries.push_back({"_DWrite_AnalyzerGetGlyphs", 0,
-        [&manager](Marshaler& m) { manager.impl_AnalyzerGetGlyphs(m); }, 72});
-    exports.entries.push_back({"_DWrite_AnalyzerGetGlyphPlacements", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_AnalyzerGetGlyphPlacements(m);
-        }, 76});
-    exports.entries.push_back(
-        {"_DWrite_AnalyzerGetGdiCompatibleGlyphPlacements", 0,
-         [&manager](Marshaler& m) {
-             manager.impl_AnalyzerGetGdiCompatibleGlyphPlacements(m);
-         },
-         88});
-    exports.entries.push_back({"_DWrite_RenderingParamsGetGamma", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_RenderingParamsGetGamma(m);
-        }, 4});
-    exports.entries.push_back({"_DWrite_RenderingParamsGetEnhancedContrast", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_RenderingParamsGetEnhancedContrast(m);
-        }, 4});
-    exports.entries.push_back({"_DWrite_RenderingParamsGetClearTypeLevel", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_RenderingParamsGetClearTypeLevel(m);
-        }, 4});
-    exports.entries.push_back({"_DWrite_RenderingParamsGetPixelGeometry", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_RenderingParamsGetPixelGeometry(m);
-        }, 4});
-    exports.entries.push_back({"_DWrite_RenderingParamsGetRenderingMode", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_RenderingParamsGetRenderingMode(m);
-        }, 4});
-    // IDWriteGdiInterop slots 3-5: x86 stdcall bytes include `this`.
-    exports.entries.push_back({"_DWrite_GdiCreateFontFromLOGFONT", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_GdiCreateFontFromLogfont(m);
-        }, 12});
-    exports.entries.push_back({"_DWrite_GdiConvertFontToLOGFONT", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_GdiConvertFontToLogfont(m);
-        }, 16});
-    exports.entries.push_back({"_DWrite_GdiConvertFontFaceToLOGFONT", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_GdiConvertFontFaceToLogfont(m);
-        }, 12});
-    exports.entries.push_back({"_DWrite_GdiCreateFontFaceFromHdc", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_GdiCreateFontFaceFromHdc(m);
-        }, 12});
-    exports.entries.push_back({"_DWrite_CreateGlyphRunAnalysis", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_CreateGlyphRunAnalysis(m);
-        }, 36});
-    exports.entries.push_back({"_DWrite_CreateGlyphRunAnalysis2", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_CreateGlyphRunAnalysis2(m);
-        }, 40});
-    exports.entries.push_back({"_DWrite_AnalysisGetAlphaTextureBounds", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_AnalysisGetAlphaTextureBounds(m);
-        }, 12});
-    exports.entries.push_back({"_DWrite_AnalysisCreateAlphaTexture", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_AnalysisCreateAlphaTexture(m);
-        }, 20});
-    exports.entries.push_back({"_DWrite_AnalysisGetAlphaBlendParams", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_AnalysisGetAlphaBlendParams(m);
-        }, 20});
-    exports.entries.push_back({"_DWrite_GetSystemFontFallback", 0,
-        [&manager](Marshaler& m) { manager.impl_GetSystemFontFallback(m); }, 8});
-    exports.entries.push_back({"_DWrite_CreateFontFallbackBuilder", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_CreateFontFallbackBuilder(m);
-        }, 8});
-    exports.entries.push_back({"_DWrite_GetSystemFontSet", 0,
-        [&manager](Marshaler& m) { manager.impl_GetSystemFontSet(m); }, 8});
-    exports.entries.push_back({"_DWrite_GetFontDownloadQueue", 0,
-        [&manager](Marshaler& m) { manager.impl_GetFontDownloadQueue(m); }, 8});
-    exports.entries.push_back({"_DWrite_FontSetGetFontCount", 0,
-        [&manager](Marshaler& m) { manager.impl_FontSetGetFontCount(m); }, 4});
-    exports.entries.push_back({"_DWrite_FontSetGetMatchingFontsFamily", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_FontSetGetMatchingFontsFamily(m);
-        }, 24});
-    exports.entries.push_back({"_DWrite_FontSetGetMatchingFontsProperties", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_FontSetGetMatchingFontsProperties(m);
-        }, 16});
-    exports.entries.push_back({"_DWrite_FallbackBuilderAddMapping", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_FallbackBuilderAddMapping(m);
-        }, 36});
-    exports.entries.push_back({"_DWrite_FallbackBuilderAddMappings", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_FallbackBuilderAddMappings(m);
-        }, 8});
-    exports.entries.push_back({"_DWrite_FallbackBuilderCreateFontFallback", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_FallbackBuilderCreateFontFallback(m);
-        }, 8});
-    exports.entries.push_back({"_DWrite_DownloadQueueIsEmpty", 0,
-        [&manager](Marshaler& m) { manager.impl_DownloadQueueIsEmpty(m); }, 4});
-    exports.entries.push_back({"_DWrite_DownloadQueueBeginDownload", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_DownloadQueueBeginDownload(m);
-        }, 8});
-    exports.entries.push_back({"_DWrite_DownloadQueueGetGenerationCount", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_DownloadQueueGetGenerationCount(m);
-        }, 4});
-    exports.entries.push_back({"_DWrite_CreateNumberSubstitution", 0,
-        [&manager](Marshaler& m) { manager.impl_CreateNumberSubstitution(m); }, 20});
-    exports.entries.push_back({"_DWrite_FallbackMapCharacters", 0,
-        [&manager](Marshaler& m) { manager.impl_FallbackMapCharacters(m); }, 48});
-    exports.entries.push_back({"_DWrite_GetFontFamilyCount", 0,
-        [&manager](Marshaler& m) { manager.impl_GetFontFamilyCount(m); }, 4});
-    exports.entries.push_back({"_DWrite_GetFontFamily", 0,
-        [&manager](Marshaler& m) { manager.impl_GetFontFamily(m); }, 12});
-    exports.entries.push_back({"_DWrite_FindFamilyName", 0,
-        [&manager](Marshaler& m) { manager.impl_FindFamilyName(m); }, 16});
-    exports.entries.push_back({"_DWrite_FamilyGetFontCount", 0,
-        [&manager](Marshaler& m) { manager.impl_FamilyGetFontCount(m); }, 4});
-    exports.entries.push_back({"_DWrite_FamilyGetFont", 0,
-        [&manager](Marshaler& m) { manager.impl_FamilyGetFont(m); }, 12});
-    exports.entries.push_back({"_DWrite_FamilyGetNames", 0,
-        [&manager](Marshaler& m) { manager.impl_FamilyGetNames(m); }, 8});
-    exports.entries.push_back({"_DWrite_GetFirstMatchingFont", 0,
-        [&manager](Marshaler& m) { manager.impl_GetFirstMatchingFont(m); }, 20});
-    exports.entries.push_back({"_DWrite_FontGetFamily", 0,
-        [&manager](Marshaler& m) { manager.impl_FontGetFamily(m); }, 8});
-    exports.entries.push_back({"_DWrite_FontGetWeight", 0,
-        [&manager](Marshaler& m) { manager.impl_FontGetWeight(m); }, 4});
-    exports.entries.push_back({"_DWrite_FontGetStretch", 0,
-        [&manager](Marshaler& m) { manager.impl_FontGetStretch(m); }, 4});
-    exports.entries.push_back({"_DWrite_FontGetStyle", 0,
-        [&manager](Marshaler& m) { manager.impl_FontGetStyle(m); }, 4});
-    exports.entries.push_back({"_DWrite_FontIsSymbolFont", 0,
-        [&manager](Marshaler& m) { manager.impl_FontIsSymbolFont(m); }, 4});
-    exports.entries.push_back({"_DWrite_FontGetFaceNames", 0,
-        [&manager](Marshaler& m) { manager.impl_FontGetFaceNames(m); }, 8});
-    exports.entries.push_back({"_DWrite_FontGetSimulations", 0,
-        [&manager](Marshaler& m) { manager.impl_FontGetSimulations(m); }, 4});
-    exports.entries.push_back({"_DWrite_FontGetMetrics", 0,
-        [&manager](Marshaler& m) { manager.impl_FontGetMetrics(m); }, 8});
-    exports.entries.push_back({"_DWrite_FontCreateFontFace", 0,
-        [&manager](Marshaler& m) { manager.impl_FontCreateFontFace(m); }, 8});
-    exports.entries.push_back({"_DWrite_FaceGetType", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceGetType(m); }, 4});
-    exports.entries.push_back({"_DWrite_FaceGetFiles", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceGetFiles(m); }, 12});
-    exports.entries.push_back({"_DWrite_FaceGetIndex", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceGetIndex(m); }, 4});
-    exports.entries.push_back({"_DWrite_FaceGetSimulations", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceGetSimulations(m); }, 4});
-    exports.entries.push_back({"_DWrite_FaceIsSymbolFont", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceIsSymbolFont(m); }, 4});
-    exports.entries.push_back({"_DWrite_FaceGetMetrics", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceGetMetrics(m); }, 8});
-    exports.entries.push_back({"_DWrite_FaceGetGlyphCount", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceGetGlyphCount(m); }, 4});
-    exports.entries.push_back({"_DWrite_FaceGetDesignGlyphMetrics", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_FaceGetDesignGlyphMetrics(m);
-        }, 20});
-    exports.entries.push_back({"_DWrite_FaceGetGdiCompatibleGlyphMetrics", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_FaceGetGdiCompatibleGlyphMetrics(m);
-        }, 36});
-    exports.entries.push_back({"_DWrite_FaceGetGlyphIndices", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceGetGlyphIndices(m); }, 16});
-    exports.entries.push_back({"_DWrite_FaceTryGetFontTable", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceTryGetFontTable(m); }, 24});
-    exports.entries.push_back({"_DWrite_FaceReleaseFontTable", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceReleaseFontTable(m); }, 8});
-    exports.entries.push_back({"_DWrite_FaceGetGlyphRunOutline", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_FaceGetGlyphRunOutline(m);
-        }, 36});
-    exports.entries.push_back({"_DWrite_FaceGetMetrics1", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceGetMetrics1(m); }, 8});
-    exports.entries.push_back({"_DWrite_FaceGetCaretMetrics", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceGetCaretMetrics(m); }, 8});
-    exports.entries.push_back({"_DWrite_FaceGetUnicodeRanges", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceGetUnicodeRanges(m); }, 16});
-    exports.entries.push_back({"_DWrite_FaceGetDesignGlyphAdvances", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_FaceGetDesignGlyphAdvances(m);
-        }, 20});
-    exports.entries.push_back({"_DWrite_FaceGetKerningPairAdjustments", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_FaceGetKerningPairAdjustments(m);
-        }, 16});
-    exports.entries.push_back({"_DWrite_FaceGetRecommendedRenderingMode", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_FaceGetRecommendedRenderingMode(m);
-        }, 24});
-    exports.entries.push_back({"_DWrite_FaceGetRecommendedRenderingMode1", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_FaceGetRecommendedRenderingMode1(m);
-        }, 36});
-    exports.entries.push_back({"_DWrite_FaceGetRecommendedRenderingMode2", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_FaceGetRecommendedRenderingMode2(m);
-        }, 44});
-    exports.entries.push_back({"_DWrite_FaceGetWeight", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceGetWeight(m); }, 4});
-    exports.entries.push_back({"_DWrite_FaceGetStretch", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceGetStretch(m); }, 4});
-    exports.entries.push_back({"_DWrite_FaceGetStyle", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceGetStyle(m); }, 4});
-    exports.entries.push_back({"_DWrite_FaceGetPanose", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceGetPanose(m); }, 8});
-    exports.entries.push_back({"_DWrite_FaceGetFamilyNames", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceGetFamilyNames(m); }, 8});
-    exports.entries.push_back({"_DWrite_FaceGetFaceNames", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceGetFaceNames(m); }, 8});
-    exports.entries.push_back({"_DWrite_FaceGetFamilyNamesLocale", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_FaceGetFamilyNamesLocale(m);
-        }, 12});
-    exports.entries.push_back({"_DWrite_FaceGetFaceNamesLocale", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_FaceGetFaceNamesLocale(m);
-        }, 12});
-    exports.entries.push_back({"_DWrite_FaceGetInformationalStrings", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_FaceGetInformationalStrings(m);
-        }, 16});
-    exports.entries.push_back({"_DWrite_FaceHasCharacter", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceHasCharacter(m); }, 8});
-    exports.entries.push_back({"_DWrite_FaceIsLocal", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceIsLocal(m); }, 8});
-    exports.entries.push_back({"_DWrite_FaceAreLocal", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceAreLocal(m); }, 20});
-    exports.entries.push_back({"_DWrite_FaceEquals", 0,
-        [&manager](Marshaler& m) { manager.impl_FaceEquals(m); }, 8});
-    exports.entries.push_back({"_DWrite_StringsGetCount", 0,
-        [&manager](Marshaler& m) { manager.impl_StringsGetCount(m); }, 4});
-    exports.entries.push_back({"_DWrite_StringsFindLocaleName", 0,
-        [&manager](Marshaler& m) { manager.impl_StringsFindLocaleName(m); }, 16});
-    exports.entries.push_back({"_DWrite_StringsGetLocaleNameLength", 0,
-        [&manager](Marshaler& m) { manager.impl_StringsGetLocaleNameLength(m); }, 12});
-    exports.entries.push_back({"_DWrite_StringsGetLocaleName", 0,
-        [&manager](Marshaler& m) { manager.impl_StringsGetLocaleName(m); }, 16});
-    exports.entries.push_back({"_DWrite_StringsGetStringLength", 0,
-        [&manager](Marshaler& m) { manager.impl_StringsGetStringLength(m); }, 12});
-    exports.entries.push_back({"_DWrite_StringsGetString", 0,
-        [&manager](Marshaler& m) { manager.impl_StringsGetString(m); }, 16});
-    exports.entries.push_back({"_DWrite_FileGetReferenceKey", 0,
-        [&manager](Marshaler& m) { manager.impl_FileGetReferenceKey(m); }, 12});
-    exports.entries.push_back({"_DWrite_FileGetLoader", 0,
-        [&manager](Marshaler& m) { manager.impl_FileGetLoader(m); }, 8});
-    exports.entries.push_back({"_DWrite_FileAnalyze", 0,
-        [&manager](Marshaler& m) { manager.impl_FileAnalyze(m); }, 20});
-    exports.entries.push_back({"_DWrite_LocalLoaderGetPathLength", 0,
-        [&manager](Marshaler& m) { manager.impl_LocalLoaderGetPathLength(m); }, 16});
-    exports.entries.push_back({"_DWrite_LocalLoaderGetPath", 0,
-        [&manager](Marshaler& m) { manager.impl_LocalLoaderGetPath(m); }, 20});
-    exports.entries.push_back({"_DWrite_LocalLoaderGetLastWriteTime", 0,
-        [&manager](Marshaler& m) { manager.impl_LocalLoaderGetLastWriteTime(m); }, 16});
-    exports.entries.push_back({"_DWrite_LocalLoaderCreateStreamFromKey", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_LocalLoaderCreateStreamFromKey(m);
-        }, 16});
-    exports.entries.push_back({"_DWrite_StreamReadFileFragment", 0,
-        [&manager](Marshaler& m) { manager.impl_StreamReadFileFragment(m); }, 28});
-    exports.entries.push_back({"_DWrite_StreamReleaseFileFragment", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_StreamReleaseFileFragment(m);
-        }, 8});
-    exports.entries.push_back({"_DWrite_StreamGetFileSize", 0,
-        [&manager](Marshaler& m) { manager.impl_StreamGetFileSize(m); }, 8});
-    exports.entries.push_back({"_DWrite_StreamGetLastWriteTime", 0,
-        [&manager](Marshaler& m) { manager.impl_StreamGetLastWriteTime(m); }, 8});
-    exports.entries.push_back({"_DWrite_CreateTextFormat", 0,
-        [&manager](Marshaler& m) { manager.impl_CreateTextFormat(m); }, 36});
-    exports.entries.push_back({"_DWrite_CreateTextLayout", 0,
-        [&manager](Marshaler& m) { manager.impl_CreateTextLayout(m); }, 28});
-    exports.entries.push_back({"_DWrite_CreateGdiCompatibleTextLayout", 0,
-        [&manager](Marshaler& m) { manager.impl_CreateGdiCompatibleTextLayout(m); }, 40});
-    exports.entries.push_back({"_DWrite_CreateEllipsisTrimmingSign", 0,
-        [&manager](Marshaler& m) { manager.impl_CreateEllipsisTrimmingSign(m); }, 12});
+    append_rows(exports, kDWriteMethodExports, manager);
     // Text objects: one thunk per slot (IUnknown slots use the shared ones),
     // stdcall byte counts from dwrite_text_contract.inc.
     const auto add_text = [&](const char* prefix, const auto& methods,
@@ -429,14 +241,10 @@ DllExports create_dwrite_thunks(DWriteManager& manager) {
              DWriteManager::TextInterface::Layout);
     add_text("_DWrite_InlineObject_", dwrite_text_contract::inline_object_methods,
              DWriteManager::TextInterface::InlineObject);
-    for (auto& entry : exports.entries) {
-        ApiHandler handler = std::move(entry.handler);
-        entry.handler = [&manager, handler = std::move(handler)](
-                            Marshaler& m) {
-            manager.invoke_serialized(handler, m);
-        };
-    }
+    wrap_each(exports, &dwrite_serialized, &manager, &wrap_every_entry);
     if (dwrite_call_trace_enabled()) {
+        // Per-entry state (the name), so a closure per entry; `handler` is an
+        // ExportHandler, whatever backs the entry.
         for (auto& entry : exports.entries) {
             entry.handler = [name = entry.name, handler = entry.handler](
                                 Marshaler& m) {
@@ -451,4 +259,4 @@ DllExports create_dwrite_thunks(DWriteManager& manager) {
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dwrite

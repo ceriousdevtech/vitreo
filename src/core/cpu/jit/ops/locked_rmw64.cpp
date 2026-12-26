@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — compile_locked's LOCK r/m64 forms: INC/DEC/NOT/NEG, XADD,
+// Vitreo JIT -- compile_locked's LOCK r/m64 forms: INC/DEC/NOT/NEG, XADD,
 // CMPXCHG, XCHG and OR/AND/XOR/ADD/SUB/ADC/SBB r/m64.
 //
 // One family of compile_locked's opcode space, split out of
@@ -24,6 +24,9 @@ std::optional<bool> JitCompiler::compile_locked_rmw64(
     const auto& op0 = instr.operands[0];
     const auto& op1 = instr.operands[1];
     const auto emit_locked_ea = [&](u8 dst_arm_reg, const MemoryOperand& mem) {
+        // The helper may raise, or hand the instruction to the interpreter:
+        // either names it by the RIP published here.
+        emit_publish_rip_for_raising_helper(dst_arm_reg);
         if (m_block_is_64bit) {
             emit_compute_ea64(dst_arm_reg, mem, next_rip);
         } else {
@@ -33,7 +36,7 @@ std::optional<bool> JitCompiler::compile_locked_rmw64(
 
     switch (instr.opcode) {
 
-    // ---- LOCK r/m64 (Intel SDM Vol. 2 LOCK) — immediate helper BLR ----
+    // ---- LOCK r/m64 (Intel SDM Vol. 2 LOCK) -- immediate helper BLR ----
     case Opcode::INC_RM64: {
         if (is_register_operand(op0.type)) return false;
         NativeLockSite nl;
@@ -46,6 +49,7 @@ std::optional<bool> JitCompiler::compile_locked_rmw64(
         emit_host_addr_imm64(16, static_cast<i64>(reinterpret_cast<uintptr_t>(
                               &jit_lock_inc64)));
         emit_helper_blr();
+        emit_exit_if_pending_raise();
         join_native_lock(nl);
         break;
     }
@@ -62,6 +66,7 @@ std::optional<bool> JitCompiler::compile_locked_rmw64(
         emit_host_addr_imm64(16, static_cast<i64>(reinterpret_cast<uintptr_t>(
                               &jit_lock_dec64)));
         emit_helper_blr();
+        emit_exit_if_pending_raise();
         join_native_lock(nl);
         break;
     }
@@ -75,6 +80,7 @@ std::optional<bool> JitCompiler::compile_locked_rmw64(
         emit_host_addr_imm64(16, static_cast<i64>(reinterpret_cast<uintptr_t>(
                               &jit_lock_not64)));
         emit_helper_blr();
+        emit_exit_if_pending_raise();
         break;
     }
 
@@ -87,6 +93,7 @@ std::optional<bool> JitCompiler::compile_locked_rmw64(
         emit_host_addr_imm64(16, static_cast<i64>(reinterpret_cast<uintptr_t>(
                               &jit_lock_neg64)));
         emit_helper_blr();
+        emit_exit_if_pending_raise();
         break;
     }
 
@@ -103,6 +110,7 @@ std::optional<bool> JitCompiler::compile_locked_rmw64(
         emit_host_addr_imm64(16, static_cast<i64>(reinterpret_cast<uintptr_t>(
                               &jit_lock_xadd64)));
         emit_helper_blr();
+        emit_exit_if_pending_raise();
         join_native_lock(nl);
         break;
     }
@@ -113,12 +121,12 @@ std::optional<bool> JitCompiler::compile_locked_rmw64(
         (void)emit_native_lock_rmw(nl, NativeLockKind::Cmpxchg, 8, op0.mem,
                                    next_rip, &op1);
         emit_load_gpr64(REG_SCRATCH1, op1.reg);
-        emit(arm64::mov_x(10, REG_SCRATCH1));
+        emit(arm64::mov_x(kValueStage, REG_SCRATCH1));
         emit_locked_ea(REG_SCRATCH2, op0.mem);
         emit(arm64::mov_x(0, REG_CPU_STATE));
         emit(arm64::ldr_x_uoff(1, REG_JIT_CTX, JIT_CTX_OFF_MEMORY >> 3));
         emit(arm64::mov_x(2, REG_SCRATCH2));
-        emit(arm64::mov_x(3, 10));
+        emit(arm64::mov_x(3, kValueStage));
         emit_host_addr_imm64(16, static_cast<i64>(reinterpret_cast<uintptr_t>(
                               &jit_lock_cmpxchg64)));
         emit_helper_blr();
@@ -144,6 +152,7 @@ std::optional<bool> JitCompiler::compile_locked_rmw64(
         emit_host_addr_imm64(16, static_cast<i64>(reinterpret_cast<uintptr_t>(
                               &jit_atomic_xchg64)));
         emit_helper_blr();
+        emit_exit_if_pending_raise();
         join_native_lock(nl);
         break;
     }
@@ -202,16 +211,16 @@ std::optional<bool> JitCompiler::compile_locked_rmw64(
             instr.opcode == Opcode::SBB_RM64_R64;
         if (is_reg_src) {
             emit_load_gpr64(REG_SCRATCH1, op1.reg);
-            emit(arm64::mov_x(10, REG_SCRATCH1));
+            emit(arm64::mov_x(kValueStage, REG_SCRATCH1));
         } else {
             // Decoder already sign-extends IMM8/IMM32 into op1.imm.
-            emit_mov_imm64(10, static_cast<i64>(op1.imm));
+            emit_mov_imm64(kValueStage, static_cast<i64>(op1.imm));
         }
         emit_locked_ea(REG_SCRATCH2, op0.mem);
         emit(arm64::mov_x(0, REG_CPU_STATE));
         emit(arm64::ldr_x_uoff(1, REG_JIT_CTX, JIT_CTX_OFF_MEMORY >> 3));
         emit(arm64::mov_x(2, REG_SCRATCH2));
-        emit(arm64::mov_x(3, 10));
+        emit(arm64::mov_x(3, kValueStage));
         void* helper = reinterpret_cast<void*>(&jit_lock_or64);
         switch (instr.opcode) {
         case Opcode::AND_RM64_R64:
@@ -249,6 +258,7 @@ std::optional<bool> JitCompiler::compile_locked_rmw64(
         }
         emit_host_addr_imm64(16, static_cast<i64>(reinterpret_cast<uintptr_t>(helper)));
         emit_helper_blr();
+        emit_exit_if_pending_raise();
         join_native_lock(nl);
         break;
     }

@@ -49,7 +49,7 @@
 #include <unistd.h>
 #include <mach/mach_time.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 namespace {
 
@@ -79,8 +79,8 @@ constexpr GuidBytes IID_ID3D11SAMPLERSTATE{
 
 void D3D11Manager::impl_BlendStateMethod(Marshaler& m, usize slot) {
     const GuestAddr self = m.arg_ptr(0);
-    auto it = m_blend_states.find(self);
-    if (it == m_blend_states.end()) {
+    auto it = m_blend_states.find_live(self);
+    if (it == nullptr) {
         m.set_return(slot == 1 || slot == 2 ? 0 : d3d11::E_INVALIDARG);
         return;
     }
@@ -125,7 +125,7 @@ void D3D11Manager::impl_BlendStateMethod(Marshaler& m, usize slot) {
         return;
     case 3: {
         const GuestAddr device_out = m.arg_ptr(1);
-        auto device = m_devices.find(it->second.device_owner);
+        auto device = m_devices.find(it->device_owner);
         if (device_out != 0 && device != m_devices.end()) {
             (void)add_ref(device->second.device_interface);
             if (m.write_ptr(device_out,
@@ -137,22 +137,22 @@ void D3D11Manager::impl_BlendStateMethod(Marshaler& m, usize slot) {
         return;
     }
     case 4:
-        m.set_return(get_private_data(m, it->second.private_data));
+        m.set_return(get_private_data(m, it->private_data));
         return;
     case 5:
-        m.set_return(set_private_data(m, it->second.private_data));
+        m.set_return(set_private_data(m, it->private_data));
         return;
     case 6:
-        m.set_return(set_private_data_interface(m, it->second.private_data));
+        m.set_return(set_private_data_interface(m, it->private_data));
         return;
     case 7: {
-        // GetDesc — write AlphaToCoverage / IndependentBlend / RT[0..7].
+        // GetDesc -- write AlphaToCoverage / IndependentBlend / RT[0..7].
         const GuestAddr desc_out = m.arg_ptr(1);
         if (desc_out == 0) {
             m.set_return(0);
             return;
         }
-        const auto& d = it->second.desc;
+        const auto& d = it->desc;
         (void)m_memory.write_u32(desc_out, d.alpha_to_coverage_enable);
         (void)m_memory.write_u32(desc_out + 4, d.independent_blend_enable);
         for (u32 target = 0; target < 8; ++target) {
@@ -180,7 +180,7 @@ void D3D11Manager::impl_BlendStateMethod(Marshaler& m, usize slot) {
             m.set_return(0);
             return;
         }
-        const auto& d = it->second.desc;
+        const auto& d = it->desc;
         (void)m_memory.write_u32(out, d.alpha_to_coverage_enable);
         (void)m_memory.write_u32(out + 4, d.independent_blend_enable);
         for (u32 target = 0; target < 8; ++target) {
@@ -207,8 +207,8 @@ void D3D11Manager::impl_BlendStateMethod(Marshaler& m, usize slot) {
 
 void D3D11Manager::impl_RasterizerStateMethod(Marshaler& m, usize slot) {
     const GuestAddr self = m.arg_ptr(0);
-    auto it = m_rasterizer_states.find(self);
-    if (it == m_rasterizer_states.end()) {
+    auto it = m_rasterizer_states.find_live(self);
+    if (it == nullptr) {
         m.set_return(slot == 1 || slot == 2 ? 0 : d3d11::E_INVALIDARG);
         return;
     }
@@ -264,7 +264,7 @@ void D3D11Manager::impl_RasterizerStateMethod(Marshaler& m, usize slot) {
     }
     if (slot == 3) {
         const GuestAddr device_out = m.arg_ptr(1);
-        auto device = m_devices.find(it->second.device_owner);
+        auto device = m_devices.find(it->device_owner);
         if (device_out != 0 && device != m_devices.end()) {
             (void)add_ref(device->second.device_interface);
             if (m.write_ptr(device_out,
@@ -276,17 +276,17 @@ void D3D11Manager::impl_RasterizerStateMethod(Marshaler& m, usize slot) {
         return;
     }
     if (slot == 4) {
-        m.set_return(get_private_data(m, it->second.private_data));
+        m.set_return(get_private_data(m, it->private_data));
         return;
     }
     if (slot == 5) {
-        m.set_return(set_private_data(m, it->second.private_data));
+        m.set_return(set_private_data(m, it->private_data));
         return;
     }
     if (slot == 6) {
         // SetPrivateDataInterface, as on every other device child (measured,
         // "rs setprivatedatainterface").
-        m.set_return(set_private_data_interface(m, it->second.private_data));
+        m.set_return(set_private_data_interface(m, it->private_data));
         return;
     }
     if (slot >= 7 && slot <= 9) {
@@ -295,7 +295,7 @@ void D3D11Manager::impl_RasterizerStateMethod(Marshaler& m, usize slot) {
             m.set_return(0);
             return;
         }
-        const auto& d = it->second.desc;
+        const auto& d = it->desc;
         (void)m_memory.write_u32(desc_out, d.fill_mode);
         (void)m_memory.write_u32(desc_out + 4, d.cull_mode);
         (void)m_memory.write_u32(desc_out + 8, d.front_counter_clockwise);
@@ -325,8 +325,8 @@ void D3D11Manager::impl_RasterizerStateMethod(Marshaler& m, usize slot) {
 
 void D3D11Manager::impl_DepthStencilStateMethod(Marshaler& m, usize slot) {
     const GuestAddr self = m.arg_ptr(0);
-    auto it = m_depth_stencil_states.find(self);
-    if (it == m_depth_stencil_states.end()) {
+    auto it = m_depth_stencil_states.find_live(self);
+    if (it == nullptr) {
         m.set_return(slot == 1 || slot == 2 ? 0 : d3d11::E_INVALIDARG);
         return;
     }
@@ -371,7 +371,7 @@ void D3D11Manager::impl_DepthStencilStateMethod(Marshaler& m, usize slot) {
     }
     if (slot == 3) {
         const GuestAddr device_out = m.arg_ptr(1);
-        auto device = m_devices.find(it->second.device_owner);
+        auto device = m_devices.find(it->device_owner);
         if (device_out != 0 && device != m_devices.end()) {
             (void)add_ref(device->second.device_interface);
             if (m.write_ptr(device_out,
@@ -383,21 +383,21 @@ void D3D11Manager::impl_DepthStencilStateMethod(Marshaler& m, usize slot) {
         return;
     }
     if (slot == 4) {
-        m.set_return(get_private_data(m, it->second.private_data));
+        m.set_return(get_private_data(m, it->private_data));
         return;
     }
     if (slot == 6) {
         // SetPrivateDataInterface, as on every other device child.
-        m.set_return(set_private_data_interface(m, it->second.private_data));
+        m.set_return(set_private_data_interface(m, it->private_data));
         return;
     }
     if (slot == 5) {
-        m.set_return(set_private_data(m, it->second.private_data));
+        m.set_return(set_private_data(m, it->private_data));
         return;
     }
     if (slot == 7) {
         const GuestAddr out = m.arg_ptr(1);
-        const auto& d = it->second.desc;
+        const auto& d = it->desc;
         bool ok = out != 0 &&
             m_memory.write_u32(out, d.depth_enable).is_ok() &&
             m_memory.write_u32(out + 4, d.depth_write_mask).is_ok() &&
@@ -423,8 +423,8 @@ void D3D11Manager::impl_DepthStencilStateMethod(Marshaler& m, usize slot) {
 
 void D3D11Manager::impl_SamplerStateMethod(Marshaler& m, usize slot) {
     const GuestAddr self = m.arg_ptr(0);
-    auto it = m_sampler_states.find(self);
-    if (it == m_sampler_states.end()) {
+    auto it = m_sampler_states.find_live(self);
+    if (it == nullptr) {
         m.set_return(slot == 1 || slot == 2 ? 0 : d3d11::E_INVALIDARG);
         return;
     }
@@ -469,7 +469,7 @@ void D3D11Manager::impl_SamplerStateMethod(Marshaler& m, usize slot) {
     }
     if (slot == 3) {
         const GuestAddr device_out = m.arg_ptr(1);
-        auto device = m_devices.find(it->second.device_owner);
+        auto device = m_devices.find(it->device_owner);
         if (device_out != 0 && device != m_devices.end()) {
             (void)add_ref(device->second.device_interface);
             if (m.write_ptr(device_out,
@@ -481,21 +481,21 @@ void D3D11Manager::impl_SamplerStateMethod(Marshaler& m, usize slot) {
         return;
     }
     if (slot == 4) {
-        m.set_return(get_private_data(m, it->second.private_data));
+        m.set_return(get_private_data(m, it->private_data));
         return;
     }
     if (slot == 6) {
         // SetPrivateDataInterface, as on every other device child.
-        m.set_return(set_private_data_interface(m, it->second.private_data));
+        m.set_return(set_private_data_interface(m, it->private_data));
         return;
     }
     if (slot == 5) {
-        m.set_return(set_private_data(m, it->second.private_data));
+        m.set_return(set_private_data(m, it->private_data));
         return;
     }
     if (slot == 7) {
         const GuestAddr out = m.arg_ptr(1);
-        const auto& d = it->second.desc;
+        const auto& d = it->desc;
         bool ok = out != 0 &&
             m_memory.write_u32(out, d.filter).is_ok() &&
             m_memory.write_u32(out + 4, d.address_u).is_ok() &&
@@ -539,4 +539,4 @@ std::string d3d11_sampler_state_method_export_name(usize slot) {
     return name;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

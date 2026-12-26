@@ -85,13 +85,13 @@ public:
     ElevationAuthorizationResult authorize(
         const ElevationRequest& request,
         std::string& credential) override {
-        // Capsule elevation is granted without a prompt (product decision,
-        // 2026-09-26). It only flips Windows-visible token state inside the
-        // capsule and grants nothing on the Mac, and a modal consent alert
-        // parked the requesting guest thread until someone answered it:
-        // A launcher runs each title's install script through an elevated
-        // service on every play, so each launch waited on the alert for
-        // anywhere from 44 seconds to 8 minutes.
+        // Capsule elevation is granted without a prompt (product decision).
+        // It only flips Windows-visible token state inside the capsule and
+        // grants nothing on the Mac, and a modal consent alert parked the
+        // requesting guest thread until someone answered it: A launcher runs
+        // each title's install script through an elevated service on every
+        // play, so each launch waited on the alert for anywhere from 44
+        // seconds to 8 minutes.
         static std::atomic<bool> logged{false};
         if (!logged.exchange(true, std::memory_order_relaxed)) {
             std::fprintf(stderr,

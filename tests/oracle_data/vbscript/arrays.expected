@@ -1,0 +1,38 @@
+#stdout 559
+0 3 Variant() 8204
+1 x -1
+2 2 3 5 0
+4 p q -1
+1 p
+3 9
+1 99
+m
+3
+3 -1
+ubound erased: 9 Subscript out of range
+out of range: 9 Subscript out of range
+preserve first dim: 9 Subscript out of range
+redim fixed: 10 This array is fixed or temporarily locked
+ubound scalar: 13 Type mismatch
+ubound dim: 9 Subscript out of range
+empty array: -1 0
+wrong dims: 9 Subscript out of range
+string index: s 0
+real index: r 0
+null index: 13 Type mismatch
+redim -1: 0 -1
+2
+7
+c 1
+each: 1
+each: two
+each: 3.5
+2d count: 12
+1,2,3
+-1 0 Integer
+3
+-1 5
+
+#stderr 0
+
+#exit 0

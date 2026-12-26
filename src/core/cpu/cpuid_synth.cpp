@@ -7,11 +7,15 @@
 
 #include "core/cpu/cpuid_synth.hpp"
 
+#include "core/cpu/core_cpu_switches.hpp"
+
 #include "platform/host_hardware.hpp"
 
+#include <cstdio>
 #include <vitreo/virtual_tsc.hpp>
 
 #include <algorithm>
+#include <atomic>
 #if defined(__x86_64__)
 #include <cpuid.h>
 #endif
@@ -35,20 +39,19 @@ struct CpuidKnobMasks {
 
 const CpuidKnobMasks& cpuid_knob_masks() noexcept {
     static const CpuidKnobMasks masks = [] {
-        const auto set = [](const char* name) { return std::getenv(name) != nullptr; };
         CpuidKnobMasks m;
-        if (set("VITREO_CPUID_NO_AESNI"))  m.leaf1_ecx_clear |= 1u << 25;
-        if (set("VITREO_CPUID_NO_PCLMUL")) m.leaf1_ecx_clear |= 1u << 1;
-        if (set("VITREO_CPUID_NO_SSE42"))  m.leaf1_ecx_clear |= 1u << 20;
-        if (set("VITREO_CPUID_NO_SSE41"))  m.leaf1_ecx_clear |= 1u << 19;
-        if (set("VITREO_CPUID_NO_SSSE3"))  m.leaf1_ecx_clear |= 1u << 9;
-        if (set("VITREO_CPUID_NO_AVX"))    m.leaf1_ecx_clear |= (1u << 28) | (1u << 12);  // AVX + FMA
-        if (set("VITREO_CPUID_NO_FMA"))    m.leaf1_ecx_clear |= 1u << 12;  // FMA only
-        if (set("VITREO_CPUID_NO_SSE3"))   m.leaf1_ecx_clear |= 1u << 0;
-        if (set("VITREO_CPUID_NO_SHA"))    m.leaf7_ebx_clear |= 1u << 29;
-        if (set("VITREO_CPUID_NO_AVX2"))   m.leaf7_ebx_clear |= 1u << 5;
-        if (set("VITREO_CPUID_NO_BMI"))    m.leaf7_ebx_clear |= (1u << 3) | (1u << 8);  // BMI1 + BMI2
-        if (set("VITREO_CPUID_NO_ADX"))    m.leaf7_ebx_clear |= 1u << 19;  // ADCX/ADOX
+        if (switches::core_cpu::cpuid_no_aesni.enabled()) m.leaf1_ecx_clear |= 1u << 25;
+        if (switches::core_cpu::cpuid_no_pclmul.enabled()) m.leaf1_ecx_clear |= 1u << 1;
+        if (switches::core_cpu::cpuid_no_sse42.enabled()) m.leaf1_ecx_clear |= 1u << 20;
+        if (switches::core_cpu::cpuid_no_sse41.enabled()) m.leaf1_ecx_clear |= 1u << 19;
+        if (switches::core_cpu::cpuid_no_ssse3.enabled()) m.leaf1_ecx_clear |= 1u << 9;
+        if (switches::core_cpu::cpuid_no_avx.enabled()) m.leaf1_ecx_clear |= (1u << 28) | (1u << 12);  // AVX + FMA
+        if (switches::core_cpu::cpuid_no_fma.enabled()) m.leaf1_ecx_clear |= 1u << 12;  // FMA only
+        if (switches::core_cpu::cpuid_no_sse3.enabled()) m.leaf1_ecx_clear |= 1u << 0;
+        if (switches::core_cpu::cpuid_no_sha.enabled()) m.leaf7_ebx_clear |= 1u << 29;
+        if (switches::core_cpu::cpuid_no_avx2.enabled()) m.leaf7_ebx_clear |= 1u << 5;
+        if (switches::core_cpu::cpuid_no_bmi.enabled()) m.leaf7_ebx_clear |= (1u << 3) | (1u << 8);  // BMI1 + BMI2
+        if (switches::core_cpu::cpuid_no_adx.enabled()) m.leaf7_ebx_clear |= 1u << 19;  // ADCX/ADOX
         return m;
     }();
     return masks;
@@ -131,13 +134,6 @@ const std::array<u8, 48>& brand_bytes(const platform::HostHardwareProfile& host)
     return bytes;
 }
 
-const platform::HostCoreClass* core_class_of(const platform::HostHardwareProfile& host, u32 processor) {
-    if (host.cpu.core_classes.empty()) return nullptr;
-    const u32 index = processor < host.cpu.processors.size()
-        ? host.cpu.processors[processor].core_class : 0;
-    return &host.cpu.core_classes[std::min<usize>(index, host.cpu.core_classes.size() - 1)];
-}
-
 /// One leaf 4 entry: the host cache's exact size and line size, with the
 /// associativity of platform::reported_cache_ways (macOS does not expose it).
 void cache_leaf(u32 type, u32 level, u64 size, u32 line, u32 sharing_bits, u32 package_shift,
@@ -173,7 +169,7 @@ void synth_cpuid_on(u32 processor, u32 leaf, u32 subleaf, bool long_mode,
     const GuestTopology& topo = topology();
     if (processor >= topo.apic_ids.size()) processor = 0;
     const u32 apic_id = topo.apic_ids[processor];
-    const u32 line = host.cpu.cache_line_bytes;
+    const u32 line = platform::kReportedCacheLineBytes;
     switch (leaf) {
         // Leaf 0: highest standard leaf and the vendor "GenuineIntel".
         case 0x00:
@@ -208,9 +204,11 @@ void synth_cpuid_on(u32 processor, u32 leaf, u32 subleaf, bool long_mode,
             eax = 0x0000FF01;
             break;
 
-        // Leaf 4: deterministic cache parameters of this processor's core.
+        // Leaf 4: deterministic cache parameters. Every core reports the same
+        // caches (platform::reported_core_class): a non-hybrid part has one
+        // cache description; only the APIC-derived sharing fields vary.
         case 0x04: {
-            const platform::HostCoreClass* core = core_class_of(host, processor);
+            const platform::HostCoreClass* core = platform::reported_core_class(host);
             if (core == nullptr) break;
             // L2 is shared by the cluster; an L3 (Intel Macs) by the package.
             const u32 l2_bits = topo.cluster_shift;
@@ -318,7 +316,10 @@ void synth_cpuid_on(u32 processor, u32 leaf, u32 subleaf, bool long_mode,
         // Leaf 0x80000001: Extended feature flags
         case 0x80000001:
             ecx = 0x00000021;   // LAHF in long mode | LZCNT (ABM)
-            edx = 0x20000800;   // SYSCALL | Long Mode
+            // SYSCALL | Execute Disable (NX, bit 20) | Long Mode. Windows 8
+            // and later do not run on a processor without NX, and
+            // IsProcessorFeaturePresent(PF_NX_ENABLED) reports it enabled.
+            edx = 0x20100800;
             break;
 
         // Leaves 0x80000002-4: the processor brand string.
@@ -334,10 +335,10 @@ void synth_cpuid_on(u32 processor, u32 leaf, u32 subleaf, bool long_mode,
             break;
         }
 
-        // Leaf 0x80000006: this core's L2 (line size, associativity code,
-        // size in KB), the same cache leaf 4 sub-leaf 2 describes.
+        // Leaf 0x80000006: the L2 (line size, associativity code, size in KB),
+        // the same cache leaf 4 sub-leaf 2 describes, identical on every core.
         case 0x80000006: {
-            const platform::HostCoreClass* core = core_class_of(host, processor);
+            const platform::HostCoreClass* core = platform::reported_core_class(host);
             if (core == nullptr || core->l2_bytes == 0) break;
             const u32 ways = platform::reported_cache_ways(2, core->l2_bytes, line);
             ecx = (line & 0xFF) | (l2_associativity_code(ways) << 12) |
@@ -403,9 +404,27 @@ void synth_cpuid_on(u32 processor, u32 leaf, u32 subleaf, bool long_mode,
 #endif
 }
 
+namespace {
+std::atomic<CpuidObserver> g_cpuid_observer{nullptr};
+} // namespace
+
+void set_cpuid_observer(CpuidObserver observer) noexcept {
+    g_cpuid_observer.store(observer, std::memory_order_release);
+}
+
 void synth_cpuid(u32 leaf, u32 subleaf, bool long_mode,
                  u32& eax, u32& ebx, u32& ecx, u32& edx) noexcept {
-    synth_cpuid_on(platform::current_processor(), leaf, subleaf, long_mode, eax, ebx, ecx, edx);
+    const u32 processor = platform::current_processor();
+    synth_cpuid_on(processor, leaf, subleaf, long_mode, eax, ebx, ecx, edx);
+    if (CpuidObserver obs = g_cpuid_observer.load(std::memory_order_acquire)) {
+        obs(processor, leaf, subleaf, eax, ebx, ecx, edx);
+    }
+    // VITREO_CPUID_TRACE: which leaves a guest asks for, and the answers.
+    static const bool trace = switches::core_cpu::cpuid_trace.enabled();
+    if (trace) {
+        std::fprintf(stderr, "[cpuid] leaf=0x%x subleaf=0x%x -> eax=%08x ebx=%08x ecx=%08x edx=%08x\n",
+                     leaf, subleaf, eax, ebx, ecx, edx);
+    }
 }
 
 } // namespace vitreo::cpu::ops

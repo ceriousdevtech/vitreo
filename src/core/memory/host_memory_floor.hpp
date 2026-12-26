@@ -17,7 +17,9 @@
 /// - Pageable memory (guest MEM_COMMIT): Windows charges commit against
 ///   RAM + pagefile, not free RAM, and macOS backs it with the compressor and
 ///   swap. It is refused only while the kernel reports critical memory
-///   pressure.
+///   pressure AND the commit would take obtainable memory below the floor:
+///   macOS reports critical with gigabytes still reclaimable (Hogwarts Legacy
+///   died on a refused 1 MiB commit with 5 GiB obtainable over a 3 GiB floor).
 /// - Non-pageable GPU memory (Metal resources): refused when the memory the
 ///   kernel can still reclaim minus the request falls below the floor, or
 ///   while pressure is critical. Metal's recommended working set is only the
@@ -45,6 +47,9 @@ struct HostMemoryReadings {
 /// Current host readings. Cached for 20 ms: allocation paths call this per
 /// resource.
 [[nodiscard]] HostMemoryReadings host_memory_readings() noexcept;
+
+/// Installed memory (hw.memsize); 0 when unknown.
+[[nodiscard]] u64 host_physical_bytes() noexcept;
 
 /// Pin the readings (tests); nullptr restores the live host readings.
 void set_host_memory_readings_override(const HostMemoryReadings* readings) noexcept;

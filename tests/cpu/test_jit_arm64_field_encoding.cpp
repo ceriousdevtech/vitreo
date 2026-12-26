@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — ARM64 immediate/field encoding range checks
+// JIT execution tests -- ARM64 immediate/field encoding range checks
 
 #include "jit_exec_test_fixture.hpp"
 

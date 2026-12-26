@@ -6,12 +6,13 @@
 ///
 /// A contiguous slice of the table that make_ntdll_ext_exports builds
 /// (see ntdll_registration.cpp). The slice boundaries follow the table's
-/// registration order, which is load-bearing: ordinals come from the
+/// registration order, which matters: ordinals come from the
 /// running `ordinal++` counter and ModuleManager derives the service
 /// veneers from entry order. Do not reorder entries or call the parts out
 /// of order.
 
 #include "winapi/system/ntdll/ntdll_registration_parts.hpp"
+#include "winapi/core/export_table.hpp"
 #include "ipc/process_handle.hpp"
 #include <algorithm>
 #include <atomic>
@@ -19,76 +20,20 @@
 #include <vector>
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 
-using namespace ntdll;
+namespace {
 
-void append_object_query_exports(NtdllExtManager& mgr,
-                                 DllExports& exports, u16& ordinal) {
-    // NtQuerySemaphore(HANDLE, SEMAPHORE_INFORMATION_CLASS, PVOID, ULONG, PULONG)
-    // Resolved via GetProcAddress(ntdll) and called through the pointer. A
-    // miss leaves EAX=0 and faults at EIP=0 (STATUS_ILLEGAL_INSTRUCTION).
-    exports.entries.push_back(ExportEntry{
-        "NtQuerySemaphore", ordinal++,
-        [&mgr](Marshaler& m) { impl_NtQuerySemaphore(m, mgr); },
-        20
-    });
-    exports.entries.push_back(ExportEntry{
-        "ZwQuerySemaphore", ordinal++,
-        [&mgr](Marshaler& m) { impl_NtQuerySemaphore(m, mgr); },
-        20
-    });
-
-    // NtQueryVirtualMemory (6 args, stdcall_bytes=24)
-    exports.entries.push_back(ExportEntry{
-        "NtQueryVirtualMemory", ordinal++,
-        [&mgr](Marshaler& m) { impl_NtQueryVirtualMemory(m, mgr); },
-        24
-    });
-
-    // NtQuerySystemInformation (4 args, stdcall_bytes=16)
-    exports.entries.push_back(ExportEntry{
-        "NtQuerySystemInformation", ordinal++,
-        [&mgr](Marshaler& m) { impl_NtQuerySystemInformation(m, mgr); },
-        16
-    });
-
-    exports.entries.push_back(ExportEntry{
-        "NtQuerySection", ordinal++,
-        [&mgr](Marshaler& m) { impl_NtQuerySection(m, mgr); },
-        20
-    });
-
-    exports.entries.push_back(ExportEntry{
-        "NtCreateSection", ordinal++,
-        [&mgr](Marshaler& m) { impl_NtCreateSection(m, mgr); },
-        28
-    });
-
-    exports.entries.push_back(ExportEntry{
-        "NtMapViewOfSection", ordinal++,
-        [&mgr](Marshaler& m) { impl_NtMapViewOfSection(m, mgr); },
-        40
-    });
-
-    exports.entries.push_back(ExportEntry{
-        "NtUnmapViewOfSection", ordinal++,
-        [&mgr](Marshaler& m) { impl_NtUnmapViewOfSection(m, mgr); },
-        8
-    });
-
-    // NTSTATUS NtGetNextThread(HANDLE ProcessHandle, HANDLE ThreadHandle,
-    //   ACCESS_MASK DesiredAccess, ULONG HandleAttributes, ULONG Flags,
-    //   PHANDLE NewThreadHandle)
-    // Undocumented (dbgcore.dll's minidump writer imports it); measured by
-    // tools/oracle_probe/s4_ntgetnextthread_probe.c, x86 == x64: threads come
-    // in creation order starting with the main thread; the end is
-    // STATUS_NO_MORE_ENTRIES; Flags != 0 is STATUS_INVALID_PARAMETER; a bad
-    // process or thread handle is STATUS_INVALID_HANDLE; *NewThreadHandle is
-    // 0 on every failure; OBJ_INHERIT makes the new handle inheritable.
-    exports.entries.push_back(ExportEntry{
-        "NtGetNextThread", ordinal++,
-        [&mgr](Marshaler& m) {
+// NTSTATUS NtGetNextThread(HANDLE ProcessHandle, HANDLE ThreadHandle,
+//   ACCESS_MASK DesiredAccess, ULONG HandleAttributes, ULONG Flags,
+//   PHANDLE NewThreadHandle)
+// Undocumented (dbgcore.dll's minidump writer imports it); measured by
+// tools/oracle_probe/s4_ntgetnextthread_probe.c, x86 == x64: threads come
+// in creation order starting with the main thread; the end is
+// STATUS_NO_MORE_ENTRIES; Flags != 0 is STATUS_INVALID_PARAMETER; a bad
+// process or thread handle is STATUS_INVALID_HANDLE; *NewThreadHandle is
+// 0 on every failure; OBJ_INHERIT makes the new handle inheritable.
+void ntdll_NtGetNextThread(Marshaler& m, NtdllExtManager& mgr) {
             constexpr u32 kStatusNoMoreEntries = 0x8000001A;
             constexpr u32 kStatusInvalidParameter = 0xC000000D;
             constexpr u32 kStatusNotImplemented = 0xC0000002;
@@ -163,19 +108,15 @@ void append_object_query_exports(NtdllExtManager& mgr,
                 return;
             }
             m.set_return(kStatusNoMoreEntries);
-        },
-        24
-    });
+}
 
-    // NTSTATUS RtlAcquirePrivilege(PULONG Privilege, ULONG NumPriv,
-    //   ULONG Flags, PVOID* ReturnedState) / VOID RtlReleasePrivilege(PVOID)
-    // Enabling privileges for the caller (by default on a thread
-    // impersonation copy of the process token) is not modelled by the
-    // capsule token layer, so acquisition fails honestly and no state is
-    // handed out; a release can therefore only receive NULL.
-    exports.entries.push_back(ExportEntry{
-        "RtlAcquirePrivilege", ordinal++,
-        [](Marshaler& m) {
+// NTSTATUS RtlAcquirePrivilege(PULONG Privilege, ULONG NumPriv,
+//   ULONG Flags, PVOID* ReturnedState) / VOID RtlReleasePrivilege(PVOID)
+// Enabling privileges for the caller (by default on a thread
+// impersonation copy of the process token) is not modelled by the
+// capsule token layer, so acquisition fails and no state is
+// handed out; a release can therefore only receive NULL.
+void ntdll_RtlAcquirePrivilege(Marshaler& m) {
             const GuestAddr state_out = m.arg_ptr(3);
             if (state_out != 0) {
                 if (m.cpu_is_64bit()) {
@@ -191,14 +132,44 @@ void append_object_query_exports(NtdllExtManager& mgr,
                     "privilege acquisition (thread/process token)\n");
             }
             m.set_return(0xC0000002u);  // STATUS_NOT_IMPLEMENTED
-        },
-        16
-    });
-    exports.entries.push_back(ExportEntry{
-        "RtlReleasePrivilege", ordinal++,
-        [](Marshaler& m) { (void)m.arg_ptr(0); },
-        4
-    });
 }
 
-} // namespace vitreo::winapi
+void ntdll_RtlReleasePrivilege(Marshaler& m) { (void)m.arg_ptr(0);
+}
+
+// The ordinals here are placeholders: append_object_query_exports gives
+// each appended row the next value of the running `ordinal` counter, in
+// row order, exactly as each `ordinal++` push did.
+constexpr ExportRow<NtdllExtManager> kObjectQueryExports[] = {
+    // NtQuerySemaphore(HANDLE, SEMAPHORE_INFORMATION_CLASS, PVOID, ULONG, PULONG)
+    // Resolved via GetProcAddress(ntdll) and called through the pointer. A
+    // miss leaves EAX=0 and faults at EIP=0 (STATUS_ILLEGAL_INSTRUCTION).
+    row<NtdllExtManager, ntdll::impl_NtQuerySemaphore>("NtQuerySemaphore", 0, 20),
+    row<NtdllExtManager, ntdll::impl_NtQuerySemaphore>("ZwQuerySemaphore", 0, 20),
+    // NtQueryVirtualMemory (6 args, stdcall_bytes=24)
+    row<NtdllExtManager, ntdll::impl_NtQueryVirtualMemory>("NtQueryVirtualMemory", 0, 24),
+    // NtQuerySystemInformation (4 args, stdcall_bytes=16). The cast picks the
+    // NtdllExtManager overload over ntdll.hpp's NtdllManager one.
+    row<NtdllExtManager, static_cast<void (*)(Marshaler&, NtdllExtManager&)>(
+                             ntdll::impl_NtQuerySystemInformation)>("NtQuerySystemInformation", 0, 16),
+    row<NtdllExtManager, ntdll::impl_NtQuerySection>("NtQuerySection", 0, 20),
+    row<NtdllExtManager, ntdll::impl_NtCreateSection>("NtCreateSection", 0, 28),
+    row<NtdllExtManager, ntdll::impl_NtMapViewOfSection>("NtMapViewOfSection", 0, 40),
+    row<NtdllExtManager, ntdll::impl_NtUnmapViewOfSection>("NtUnmapViewOfSection", 0, 8),
+    row<NtdllExtManager, ntdll_NtGetNextThread>("NtGetNextThread", 0, 24),
+    row<NtdllExtManager, ntdll_RtlAcquirePrivilege>("RtlAcquirePrivilege", 0, 16),
+    row<NtdllExtManager, ntdll_RtlReleasePrivilege>("RtlReleasePrivilege", 0, 4),
+};
+
+}  // namespace
+
+void append_object_query_exports(NtdllExtManager& mgr,
+                                 DllExports& exports, u16& ordinal) {
+    const usize first = exports.entries.size();
+    append_rows(exports, kObjectQueryExports, mgr);
+    for (usize i = first; i < exports.entries.size(); ++i) {
+        exports.entries[i].ordinal = ordinal++;
+    }
+}
+
+} // namespace vitreo::winapi::ntdll

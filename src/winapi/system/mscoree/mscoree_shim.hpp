@@ -107,6 +107,50 @@ public:
 /// names no build.
 [[nodiscard]] std::optional<std::u16string> implementation_path(ShimHost& host);
 
+// -----------------------------------------------------------------------------
+// Mono as the capsule's .NET Framework for what Microsoft's cannot run
+// -----------------------------------------------------------------------------
+//
+// Windows 8+ has no installable .NET Framework 2.0-3.5: it is the optional
+// feature NetFx3, whose package cannot be consumed here. A capsule can
+// instead hold Mono, the open-source implementation, installed by its own
+// Windows installer. This is a Vitreo decision, not Windows behaviour: when
+// no Microsoft runtime in the capsule can run a managed EXE and Mono is
+// installed, the EXE starts on Mono, in its own process, the way `mono.exe
+// app.exe` starts it (mono-project.com "Embedding Mono": mono_main). A
+// runtime Microsoft's shim can bind always wins.
+
+/// What a managed EXE asks for and what the capsule holds.
+struct ExeRuntimeFacts {
+    std::string metadata_version;     ///< the image's metadata root version, e.g. "v2.0.50727"
+    bool config_supports_v4{false};   ///< app.config <supportedRuntime> names a v4 runtime
+    bool net4_installed{false};       ///< the shim implementation (mscoreei.dll) is there
+    bool built_for_installed{false};  ///< <InstallRoot><metadata_version>\ holds a runtime
+    bool mono_installed{false};
+};
+enum class ExeRuntime : u8 { Microsoft, Mono };
+
+/// Microsoft's shim when it can bind a runtime for the image (or when there
+/// is nothing else: it then reports the failure as Windows does), else Mono.
+[[nodiscard]] ExeRuntime choose_exe_runtime(const ExeRuntimeFacts& facts);
+
+/// True when Microsoft's shim can bind a runtime for the image.
+[[nodiscard]] bool microsoft_can_run(const ExeRuntimeFacts& facts);
+
+/// The line the engine writes to stderr when nothing in the capsule can run a
+/// managed EXE: no Microsoft runtime binds and Mono is not installed. Empty
+/// otherwise. A supervisor (the Vitreo app) reads it to offer installing
+/// Mono; the format is fixed:
+///   [vitreo] runtime-needed: mono arch=<x86|x64> clr=<metadata version> image=<path>
+/// arch is the process's bitness, which decides which Mono build serves it.
+/// The image is last because a path may hold spaces.
+[[nodiscard]] std::string runtime_needed_line(const ExeRuntimeFacts& facts, bool is_64bit,
+                                              std::string_view image);
+
+/// Learn "<supportedRuntime> element": true when an application
+/// configuration file lists a version 4 runtime. Comments are skipped.
+[[nodiscard]] bool config_supports_v4(std::string_view xml);
+
 /// The shim's binding to mscoreei.dll; one per process.
 class MscoreeShim {
 public:

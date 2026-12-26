@@ -66,7 +66,7 @@ DecodeError decode_int(DecodeContext& ctx) noexcept {
             return DecodeError::Success;
         }
 
-        // INTO (CE) — Intel SDM INT n/INTO/INT3: #OF if OF=1.
+        // INTO (CE) -- Intel SDM INT n/INTO/INT3: #OF if OF=1.
         // Invalid in 64-bit long mode (#UD).
         case 0xCE:
             if (ctx.mode == DecodeMode::Mode64) {

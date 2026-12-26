@@ -8,11 +8,12 @@
 #include <core/memory/guest_memory.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/system/ntdll/ntdll.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/nt_debug_services.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <ipc/process_handle.hpp>
-#include <winapi/kernel32/synchronization/critical_section.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/sync/critical_section.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 
 using namespace vitreo;
 using namespace vitreo::winapi;
@@ -55,7 +56,7 @@ TEST_F(NtdllManagerTest, PublishesUserExceptionDispatcherImageEntryPoint) {
 // =============================================================================
 
 TEST_F(NtdllManagerTest, InitUnicodeStringKnownString) {
-    // "Hello" — 5 char16_t characters
+    // "Hello" -- 5 char16_t characters
     const char16_t source[] = u"Hello";
     const u32 guest_addr = 0x1000;
 
@@ -135,15 +136,25 @@ TEST_F(NtdllManagerTest, QueryBasicInfoUsesX64LayoutAndTebPeb) {
     cpu.gpr.r9 = 48;
     ASSERT_TRUE(memory.write_u64(cpu.gpr.rsp + 0x28, kData + 0x80).is_ok());
 
+    // The process affinity comes from kernel32's affinity state in a real
+    // process; give it a known mask here.
+    constexpr u64 kAffinity = 0xFFu;
+    ntdll::ProcessAffinityHooks hooks;
+    hooks.process_mask = [](Marshaler&) { return kAffinity; };
+    ntdll::set_process_affinity_hooks(hooks);
+
     Marshaler marshaler(memory);
     marshaler.attach_cpu(cpu);
     impl_NtQueryInformationProcess(marshaler, mgr);
+    ntdll::set_process_affinity_hooks({});
 
     EXPECT_EQ(cpu.gpr.rax, nt_status::STATUS_SUCCESS);
-    EXPECT_EQ(memory.read_u32(kData + 0).value(), 0u);
+    // PROCESS_BASIC_INFORMATION.ExitStatus is STATUS_PENDING (0x103) while
+    // the process runs; AffinityMask is the process affinity.
+    EXPECT_EQ(memory.read_u32(kData + 0).value(), 0x103u);
     EXPECT_EQ(memory.read_u32(kData + 4).value(), 0u);
     EXPECT_EQ(memory.read_u64(kData + 8).value(), kPeb);
-    EXPECT_EQ(memory.read_u64(kData + 16).value(), 1u);
+    EXPECT_EQ(memory.read_u64(kData + 16).value(), kAffinity);
     EXPECT_EQ(memory.read_u32(kData + 24).value(), 8u);
     EXPECT_NE(memory.read_u64(kData + 32).value(), 0u);
     EXPECT_EQ(memory.read_u64(kData + 40).value(), 0u);

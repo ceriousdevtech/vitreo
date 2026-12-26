@@ -5,11 +5,9 @@
 
 #include <vitreo/common.hpp>
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
-class Ws2Manager;
+namespace vitreo::winapi::inline mswsock {
 
 // =============================================================================
 // MswsockManager
@@ -31,4 +29,4 @@ public:
 /// ws2_32.
 DllExports create_mswsock_thunks(MswsockManager& mgr, Ws2Manager& ws2);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::mswsock

@@ -41,7 +41,7 @@ constexpr usize kPageSize = 4096;
 // Shared state the recoverable handler communicates through. Process-global
 // because signal handlers are; guarded by only ever having one test touch the
 // fault at a time.
-u8*  g_bad_page = nullptr;        // PROT_NONE region — the "unmapped" page
+u8*  g_bad_page = nullptr;        // PROT_NONE region -- the "unmapped" page
 void* g_trampoline = nullptr;      // where the handler resumes execution
 volatile sig_atomic_t g_fault_seen = 0;
 volatile uintptr_t    g_fault_addr = 0;
@@ -62,7 +62,7 @@ void recoverable_handler(int sig, siginfo_t* info, void* uc_raw) {
         uc->uc_mcontext->__ss.__pc = reinterpret_cast<uintptr_t>(g_trampoline);
         return;
     }
-    // Not our fault — restore the previous disposition and let it re-raise so a
+    // Not our fault -- restore the previous disposition and let it re-raise so a
     // genuine bug still crashes loudly rather than being swallowed.
     sigaction(SIGSEGV, &g_old_segv, nullptr);
     sigaction(SIGBUS, &g_old_bus, nullptr);
@@ -151,7 +151,7 @@ TEST_F(RecoverableFaultTest, ValidAccessReturnsZero) {
 
 // The crux: a load through a PROT_NONE page faults in hardware, the handler
 // redirects to the trampoline, and the stub returns the "raised" result to its
-// caller — no crash. Proves recoverable block-restart.
+// caller -- no crash. Proves recoverable block-restart.
 TEST_F(RecoverableFaultTest, FaultRecoversToTrampoline) {
     const int r = m_stub(g_bad_page);
     EXPECT_EQ(r, 1) << "stub did not return via the trampoline";
@@ -172,7 +172,7 @@ TEST_F(RecoverableFaultTest, RecoveryIsRepeatable) {
     EXPECT_EQ(g_fault_seen, 1);
 }
 
-// The fault address the handler recovers is the exact guest-page byte touched —
+// The fault address the handler recovers is the exact guest-page byte touched --
 // this is what a real handler turns into guest_addr = fault - linear_base.
 TEST_F(RecoverableFaultTest, FaultAddressIsPrecise) {
     // Point the stub at an offset within the bad page.

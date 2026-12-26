@@ -113,7 +113,7 @@ TEST_F(JitParityTest, MemRoundtrip) {
 }
 
 TEST_F(JitParityTest, XchgRegReg) {
-    // XCHG EAX, EBX — 93
+    // XCHG EAX, EBX -- 93
     check_parity({0x93},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0x11111111);
@@ -123,7 +123,7 @@ TEST_F(JitParityTest, XchgRegReg) {
 }
 
 TEST_F(JitParityTest, XchgRm16R16) {
-    // 66 87 C3 => XCHG AX, BX — preserves EAX/EBX upper 16 bits
+    // 66 87 C3 => XCHG AX, BX -- preserves EAX/EBX upper 16 bits
     check_parity({0x66, 0x87, 0xC3},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0xAAAA1111);
@@ -146,7 +146,7 @@ TEST_F(JitParityTest, CmovzR16TakenPreservesUpper) {
 }
 
 TEST_F(JitParityTest, CmovzR16NotTakenPreservesUpper) {
-    // 66 0F 44 C3 => CMOVZ AX, BX with ZF=0 — AX unchanged including high half
+    // 66 0F 44 C3 => CMOVZ AX, BX with ZF=0 -- AX unchanged including high half
     check_parity({0x66, 0x0F, 0x44, 0xC3},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0xAAAA1111);
@@ -169,7 +169,7 @@ TEST_F(JitParityTest, CmovnzR16FromMem) {
 
 // Intel SDM Vol. 2 CMPXCHG r/m16,r16: compare AX with r/m16; ZF; store.
 TEST_F(JitParityTest, CmpxchgRm16Match) {
-    // 66 0F B1 CB => CMPXCHG BX, CX — AX==BX → BX:=CX, ZF=1; EAX upper kept
+    // 66 0F B1 CB => CMPXCHG BX, CX -- AX==BX → BX:=CX, ZF=1; EAX upper kept
     check_parity({0x66, 0x0F, 0xB1, 0xCB},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0xAAAA1234);
@@ -200,7 +200,7 @@ TEST_F(JitParityTest, CmpxchgRm16MemMatch) {
 
 // Intel SDM Vol. 2C XADD r/m16,r16: exchange-and-add; Add16 flags.
 TEST_F(JitParityTest, XaddRm16R16) {
-    // 66 0F C1 CB => XADD BX, CX — BX:=BX+CX, CX:=old BX; upper bits kept
+    // 66 0F C1 CB => XADD BX, CX -- BX:=BX+CX, CX:=old BX; upper bits kept
     check_parity({0x66, 0x0F, 0xC1, 0xCB},
         [](CpuState& cpu) {
             cpu.gpr.set32(EBX, 0xBBBB0010);
@@ -350,9 +350,9 @@ TEST_F(JitParityTest, SmcInvalidationAllowsBoundedRecompilation) {
 }
 
 // ============================================================================
-// Sims 3 .package decompressor (RefPack/QFS) — real guest bytes.
+// Sims 3 .package decompressor (RefPack/QFS) -- real guest bytes.
 //
-// Forcing ONLY these blocks to the interpreter (VITREO_PC_WATCH_ADDR) changes
+// Forcing only these blocks to the interpreter (VITREO_PC_WATCH_ADDR) changes
 // in-game behaviour, so the JIT and the interpreter disagree somewhere in this
 // loop. The loop is a literal-run / back-reference copier whose control flow
 // hangs off flags produced by SHR and by SUB/TEST, which is the shape of three

@@ -13,7 +13,7 @@
 // than one part.
 //
 // The tables are only declared here. The handler reads what the registry
-// and the installer write, so each must stay ONE object process-wide: it
+// and the installer write, so each must stay one object process-wide: it
 // is defined once, in the file named beside it, instead of being copied
 // into an anonymous namespace per file. Their types are in the named
 // namespace for the same reason; a type from an anonymous namespace would
@@ -60,7 +60,10 @@ struct Window { std::atomic<u8*> base{nullptr}; std::atomic<usize> size{0}; };
 constexpr int kMaxWindows = 8;
 // Defined in linear_fault_registry.cpp.
 extern Window g_windows[kMaxWindows];
-extern Window g_views[kMaxWindows];
+// The registered JIT view, [low, high) in guest = host addresses; 0, 0: none.
+// Two views would lie at the same addresses, so there is one at most.
+extern std::atomic<u64> g_view_low;
+extern std::atomic<u64> g_view_high;
 
 // Defined in linear_fault.cpp.
 extern std::atomic<void*> g_trampoline;
@@ -87,6 +90,15 @@ extern std::atomic<const JitCodeRangeSnapshot*> g_jit_ranges;
 // The preservation trampoline the handler redirects a faulting site to.
 // Defined in linear_fault_patch.cpp.
 extern "C" void vitreo_jit_tso_patch_trampoline();
+// Where a refused direct access goes, X30 = its site.
+// Defined in linear_fault_direct.cpp.
+extern "C" void vitreo_jit_direct_fault();
+
+/// Leave the block of @p pc at its guest instruction, whose access has done
+/// nothing: recover CpuState from the registers in @p uc and point @p uc at
+/// the block's exit. Whatever CpuState::pending_raise holds is raised there.
+/// False: the stack pointer is none that translated code has.
+[[nodiscard]] bool leave_block_at(ucontext_t* uc, uintptr_t pc) noexcept;
 
 namespace {
 
@@ -137,7 +149,6 @@ inline bool lazy_slot_crossing_of(uintptr_t t, uintptr_t site) noexcept {
     __builtin_memcpy(&w0, reinterpret_cast<const void*>(t + 4), 4);
     __builtin_memcpy(&w2, reinterpret_cast<const void*>(t + 12), 4);
     return (w2 & ColdLazyRecord::kCrossingVariant) != 0 &&
-           (w2 & ColdLazyRecord::kLeanVariant) == 0 &&
            t + static_cast<uintptr_t>(ColdLazyRecord::lo(w0) * 4) == site + 4;
 }
 
@@ -209,7 +220,17 @@ inline bool crossing_variant_site(uintptr_t pc, uintptr_t& variant) noexcept {
             if (!lazy_slot_crossing_of(target, pc)) return false;
             variant = target;
             return true;
-        case LazySlot::Materialized: target = stub; break;
+        case LazySlot::Materialized:
+            // A stub in another chunk is entered through the slot only: the
+            // slot is what that chunk's retirement restores.
+            if (!JitCodeArena::same_chunk(reinterpret_cast<const void*>(stub),
+                                          reinterpret_cast<const void*>(target))) {
+                if (!lazy_slot_crossing_of(target, pc)) return false;
+                variant = target;
+                return true;
+            }
+            target = stub;
+            break;
         case LazySlot::None: break;
     }
     const uintptr_t candidate = target - 4u * tso_crossing_variant_words();
@@ -263,7 +284,17 @@ inline bool range_variant_site(uintptr_t site, uintptr_t& variant) noexcept {
             if (!lazy_slot_range_of(target, site)) return false;
             variant = target;
             return true;
-        case LazySlot::Materialized: target = stub; break;
+        case LazySlot::Materialized:
+            // A stub in another chunk is entered through the slot only: the
+            // slot is what that chunk's retirement restores.
+            if (!JitCodeArena::same_chunk(reinterpret_cast<const void*>(stub),
+                                          reinterpret_cast<const void*>(target))) {
+                if (!lazy_slot_range_of(target, site)) return false;
+                variant = target;
+                return true;
+            }
+            target = stub;
+            break;
         case LazySlot::None: break;
     }
     uintptr_t candidate = target - 4u * kRangeVariantWords;
@@ -309,104 +340,72 @@ inline bool patched_range_variant_site(uintptr_t site) noexcept {
                site + 8;
 }
 
-// A JIT-view lean site (linear_fault.hpp, JitConfig::linear64_jit_view): its
-// guard `CBNZ X16, V` (`CBNZ XZR, V` for a constant EA), then either
-//
-//     ADD X17, X15, Xm ; LDAPR | LDAR | STLR Rt, [X17]   (scalar)
-//     ADD X17, X15, Xm ; LDP | STP Qa, Qb, [X17]         (256-bit)
-//     LDR | STR Q Rt, [X15, Xm]                          (128-bit)
-//
-// with V the site's checked variant. X15 is the JIT view's base and is used
-// this way by lean sites only, so the shapes are unambiguous. The fault
-// handler rewrites the GUARD to `B V`: a thread already past it still faults
-// at the access and must be sent back to it, so a guard that is already
-// `B V` is recognized too.
-enum class LeanAccess { None, ViaX17, Direct };
-
-inline LeanAccess lean_access_kind(u32 w) noexcept {
-    const u32 family = w & 0x3FFFFC00u;
-    if ((family == 0x38BFC000u || family == 0x08DFFC00u ||
-         family == 0x089FFC00u) &&
-        ((w >> 5) & 31u) == 17u) {
-        return LeanAccess::ViaX17;
-    }
-    constexpr u32 kPairMask = ~(0x1Fu | (0x1Fu << 10));  // any Rt, Rt2
-    if ((w & kPairMask) == (arm64::ldp_q_off(0, 0, 17, 0) & kPairMask) ||
-        (w & kPairMask) == (arm64::stp_q_off(0, 0, 17, 0) & kPairMask)) {
-        return LeanAccess::ViaX17;
-    }
-    constexpr u32 kRegMask = 0xFFE0FFE0u;  // any Rt, Rm
-    if ((w & kRegMask) == (arm64::ldr_q_reg(0, 15, 0) & kRegMask) ||
-        (w & kRegMask) == (arm64::str_q_reg(0, 15, 0) & kRegMask)) {
-        return LeanAccess::Direct;
-    }
-    return LeanAccess::None;
+// True when a JIT view is registered: direct accesses may be running.
+inline bool jit_view_registered() noexcept {
+    return g_view_high.load(std::memory_order_acquire) != 0;
 }
 
-// The lean site whose access is at @p pc: its guard word and V.
-inline bool lean_site(uintptr_t pc, uintptr_t& guard, uintptr_t& variant) noexcept {
-    if (pc < 8 || !jit_code_range_contains(pc - 8)) return false;
-    u32 insn = 0;
-    __builtin_memcpy(&insn, reinterpret_cast<const void*>(pc), 4);
-    const LeanAccess kind = lean_access_kind(insn);
-    if (kind == LeanAccess::None) return false;
-    if (kind == LeanAccess::ViaX17) {
-        u32 add = 0;
-        __builtin_memcpy(&add, reinterpret_cast<const void*>(pc - 4), 4);
-        if ((add & 0xFFE0FFFFu) != (0x8B000000u | (15u << 5) | 17u)) return false;
-        guard = pc - 8;
-    } else {
-        guard = pc - 4;
-    }
+// True when @p addr lies in the registered JIT view.
+inline bool jit_view_contains(u64 addr) noexcept {
+    return addr >= g_view_low.load(std::memory_order_acquire) &&
+           addr < g_view_high.load(std::memory_order_acquire);
+}
+
+// A field site (jit_memory_emit_field.cpp):
+//
+//     LDRB | LDRH W8, [X15, X3]        ; the head
+//     (AND W8, W8, #kFieldReadMask)
+//     CBNZ X8 | TBNZ W8, #MixedRead -> C
+//     LDAPUR | STLUR Rt, [X17, #disp]
+//
+// with C the whole access again in the ordinary form. X8 is loaded from the
+// check map this way by field sites only. The fault handler sends an access the
+// site cannot do to C by rewriting the HEAD to `B C`: one word, and a thread
+// past it still faults where it did, or does its access.
+
+inline constexpr u32 kFieldMaskWord = arm64::and_w_imm(8, 8, kFieldReadMask);
+
+// The branch at @p at, and C.
+inline bool field_branch(uintptr_t at, uintptr_t& cold) noexcept {
+    if (!jit_code_range_contains(at)) return false;
     u32 w = 0;
-    __builtin_memcpy(&w, reinterpret_cast<const void*>(guard), 4);
-    uintptr_t target = 0;
-    if ((w & 0xFF000000u) == 0xB5000000u &&                // CBNZ (64-bit)
-        ((w & 31u) == 16u || (w & 31u) == 31u)) {
-        target = guard + static_cast<uintptr_t>(
-                             sign_extend((w >> 5) & 0x7FFFFu, 19) * 4);
-    } else if ((w & 0xFC000000u) == 0x14000000u) {         // already B V
-        target = guard + static_cast<uintptr_t>(
-                             sign_extend(w & 0x3FFFFFFu, 26) * 4);
+    __builtin_memcpy(&w, reinterpret_cast<const void*>(at), 4);
+    if ((w & 0xFF00001Fu) == 0xB5000008u) {          // CBNZ X8
+        cold = at + static_cast<uintptr_t>(sign_extend((w >> 5) & 0x7FFFFu, 19) * 4);
+    } else if ((w & 0xFFF8001Fu) == 0x37180008u) {   // TBNZ W8, #3
+        cold = at + static_cast<uintptr_t>(sign_extend((w >> 5) & 0x3FFFu, 14) * 4);
     } else {
         return false;
     }
-    if (!jit_code_range_contains(target)) return false;
-    variant = target;
-    return true;
+    return jit_code_range_contains(cold);
 }
 
-// The patcher's view: @p guard is an UNPATCHED lean guard. Returns V.
-inline bool lean_guard(uintptr_t guard, uintptr_t& variant) noexcept {
-    if (!jit_code_range_contains(guard)) return false;
+// @p head is a field site's head, not rewritten yet.
+inline bool field_head(uintptr_t head, uintptr_t& cold) noexcept {
+    if (!jit_code_range_contains(head)) return false;
     u32 w = 0;
-    __builtin_memcpy(&w, reinterpret_cast<const void*>(guard), 4);
-    if ((w & 0xFF000000u) != 0xB5000000u ||
-        ((w & 31u) != 16u && (w & 31u) != 31u)) {
-        return false;
-    }
-    uintptr_t g = 0;
-    for (const uintptr_t access : {guard + 4, guard + 8}) {
-        if (jit_code_range_contains(access) &&
-            lean_site(access, g, variant) && g == guard) {
-            return true;
-        }
-    }
-    return false;
+    __builtin_memcpy(&w, reinterpret_cast<const void*>(head), 4);
+    if (w != arm64::ldrb_reg(8, 15, 3) && w != arm64::ldrh_reg(8, 15, 3)) return false;
+    __builtin_memcpy(&w, reinterpret_cast<const void*>(head + 4), 4);
+    return field_branch(w == kFieldMaskWord ? head + 8 : head + 4, cold);
 }
 
-// True when @p addr lies in a registered JIT view or one of its guards.
-inline bool jit_view_envelope_contains(uintptr_t addr) noexcept {
-    for (int i = 0; i < kMaxWindows; ++i) {
-        u8* const b = g_views[i].base.load(std::memory_order_acquire);
-        if (b == nullptr) continue;
-        const usize size = g_views[i].size.load(std::memory_order_acquire);
-        const uintptr_t lo = reinterpret_cast<uintptr_t>(b) - kLinearJitViewGuardBytes;
-        const uintptr_t hi =
-            reinterpret_cast<uintptr_t>(b) + size + kLinearJitViewGuardBytes;
-        if (addr >= lo && addr < hi) return true;
-    }
-    return false;
+// @p pc holds a field site's access: its head, rewritten or not, and C.
+inline bool field_site(uintptr_t pc, uintptr_t& head, uintptr_t& cold) noexcept {
+    const auto word_at = [](uintptr_t at) {
+        u32 w = 0;
+        if (jit_code_range_contains(at)) __builtin_memcpy(&w, reinterpret_cast<const void*>(at), 4);
+        return w;
+    };
+    const u32 access = word_at(pc);
+    if ((access & 0x3F200C00u) != 0x19000000u || ((access >> 5) & 31u) != 17u) return false;
+    const uintptr_t at = pc - 4;
+    if (!field_branch(at, cold)) return false;
+    head = word_at(at - 4) == kFieldMaskWord ? at - 8 : at - 4;
+    if (uintptr_t same = 0; field_head(head, same)) return true;
+    const u32 w = word_at(head);
+    return (w & 0xFC000000u) == 0x14000000u &&
+           head + static_cast<uintptr_t>(sign_extend(w & 0x3FFFFFFu, 26) * 4) == cold;
 }
 
 inline bool ordered_tso_site(uintptr_t pc, uintptr_t& site) noexcept {
@@ -422,10 +421,10 @@ inline bool ordered_tso_site(uintptr_t pc, uintptr_t& site) noexcept {
         site = pc;
         return true;
     }
-    // The neighbour word identifies the two-word site in BOTH of its fault-
+    // The neighbour word identifies the two-word site in both of its fault-
     // reachable states. vitreo_jit_patch_tso_site rewrites the pair in two
     // separate CASes (marker -> DMB first, then the ordered access -> plain),
-    // and only the fully patched pair stops faulting — so a SECOND thread
+    // and only the fully patched pair stops faulting -- so a SECOND thread
     // executing the same hot site inside that window takes its alignment
     // SIGBUS against [DMB, STLR]. Accepting only the marker sent exactly those
     // faults down the guest-ACCESS_VIOLATION path: measured on the GPU and

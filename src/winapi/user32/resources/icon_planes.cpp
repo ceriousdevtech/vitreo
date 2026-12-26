@@ -6,12 +6,12 @@
 #include "winapi/user32/resources/icon_planes.hpp"
 
 #include "winapi/graphics/gdi32/bitmap_codec.hpp"
-#include "winapi/graphics/gdiplus/image_decode.hpp"
+#include "platform/macos/image_decode.hpp"
 
 #include <algorithm>
 #include <cstring>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 namespace {
 
@@ -28,7 +28,7 @@ bool is_png(std::span<const u8> d) {
 }
 
 std::optional<IconPlanes> decode_png(std::span<const u8> d, bool is_icon) {
-    auto image = gdiplus_decode::decode(d);
+    auto image = platform::macos::decode_raster_image(d);
     if (!image || image->width == 0 || image->height == 0 || image->width > kMaxIconDim ||
         image->height > kMaxIconDim) {
         return std::nullopt;
@@ -300,4 +300,4 @@ std::vector<u8> icon_display_rgba(const IconPlanes& p) {
     return out;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::user32

@@ -3,17 +3,22 @@
 /// @brief `[d3d11-lock]` (device_lock_profile.hpp).
 
 #include "winapi/graphics/common/device_lock_profile.hpp"
+#include "winapi/graphics/common/winapi_graphics_common_switches.hpp"
 
 #include <vitreo/common.hpp>
+#include <vitreo/ab_cycle.hpp>
 #include <vitreo/present_cpu.hpp>
 
 #include <mach/mach_time.h>
 
+#include <array>
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
+#include <vector>
 
-namespace vitreo::winapi::device_lock_profile {
+namespace vitreo::winapi::inline graphics::device_lock_profile {
 
 namespace {
 
@@ -38,13 +43,53 @@ std::atomic<u64> g_long_holds{0};
 std::atomic<u64> g_suppressed{0};
 std::atomic<u32> g_lines{0};
 
+enum class Family : usize {
+    DeferredScalar, DeferredIndirect, DeferredMap, DeferredOther,
+    Execute, ImmediateOther, Other, Count,
+};
+
+constexpr std::array<const char*, static_cast<usize>(Family::Count)>
+    kFamilyNames{"deferred_scalar", "deferred_indirect", "deferred_map",
+                 "deferred_other", "execute", "immediate_other", "other"};
+
 struct ThreadHold {
     bool active{false};
     bool suspended{false};
-    u64 start{0};   // approximate ticks
-    u64 held{0};    // approximate ticks before the last suspend
+    bool lockless{false};
+    u64 start{0};
+    u64 held{0};
+    Family family{Family::Other};
+    u32 context_slot{0};
+    u64 wait_ticks{0};
+    u64 waits{0};
 };
 thread_local ThreadHold t_hold;
+
+// Only populated with family attribution enabled, and only while an unlock
+// scope is open. A guest callback may acquire the lock during that scope.
+thread_local std::vector<ThreadHold> t_suspended_holds;
+thread_local u64 t_acquisition_wait{0};
+
+struct FamilyTotals {
+    u64 calls{0};
+    u64 hold_ticks{0};
+    u64 waits{0};
+    u64 wait_ticks{0};
+};
+thread_local std::array<FamilyTotals, static_cast<usize>(Family::Count)>
+    t_families{};
+thread_local u64 t_family_start{0};
+
+[[nodiscard]] u64 hold_clock() noexcept {
+    return family_enabled() ? mach_absolute_time() : mach_approximate_time();
+}
+
+void take_acquisition_wait() noexcept {
+    const u64 waited = std::exchange(t_acquisition_wait, 0);
+    if (waited == 0 || !t_hold.active) return;
+    t_hold.wait_ticks += waited;
+    ++t_hold.waits;
+}
 
 [[nodiscard]] const mach_timebase_info_data_t& timebase() noexcept {
     static const mach_timebase_info_data_t info = [] {
@@ -65,6 +110,45 @@ thread_local ThreadHold t_hold;
 [[nodiscard]] std::FILE* out() noexcept {
     std::FILE* file = g_out.load(std::memory_order_relaxed);
     return file != nullptr ? file : stderr;
+}
+
+void note_family_hold(const char* iface, u32 slot, u64 now, u64 held) noexcept {
+    Family family = t_hold.family;
+    if (t_hold.context_slot != slot || iface == nullptr ||
+        std::strcmp(iface, "ID3D11DeviceContext") != 0) {
+        family = Family::Other;
+    }
+    auto& totals = t_families[static_cast<usize>(family)];
+    ++totals.calls;
+    totals.hold_ticks += held;
+    totals.waits += t_hold.waits;
+    totals.wait_ticks += t_hold.wait_ticks;
+    if (t_family_start == 0) t_family_start = now;
+    const auto& tb = timebase();
+    if (!detail::ticks_reach_ns(now - t_family_start, kWindowNs,
+                               tb.numer, tb.denom)) {
+        return;
+    }
+    const unsigned tid = g_vitreo_trace_tid;
+    const auto ms = [](u64 ticks) { return ticks_to_ns(ticks) / 1e6; };
+    char row[1024];
+    const int header = std::snprintf(
+        row, sizeof(row), "[d3d11-lock-family] t_ms=%.1f tid=%u window_ms=%.1f",
+        diagnostics::present_cpu::host_mono_ms(), tid, ms(now - t_family_start));
+    usize length = header > 0 ? static_cast<usize>(header) : sizeof(row);
+    for (usize i = 0; i < kFamilyNames.size() && length < sizeof(row); ++i) {
+        const auto& data = t_families[i];
+        const int appended = std::snprintf(
+            row + length, sizeof(row) - length, " %s=%llu/%.3f/%llu/%.3f",
+            kFamilyNames[i], static_cast<unsigned long long>(data.calls),
+            ms(data.hold_ticks), static_cast<unsigned long long>(data.waits),
+            ms(data.wait_ticks));
+        if (appended < 0) break;
+        length += static_cast<usize>(appended);
+    }
+    std::fprintf(out(), "%s\n", row);
+    t_families = {};
+    t_family_start = now;
 }
 
 void store_max(std::atomic<u64>& slot, u64 value) noexcept {
@@ -124,46 +208,135 @@ void maybe_close_window(u64 now_ticks) noexcept {
 
 }  // namespace
 
+namespace {
+void finish_wait(u64 start, bool profile, bool families) noexcept;
+}  // namespace
+
 bool enabled() noexcept {
-    static const bool from_env = [] {
-        const char* value = std::getenv("VITREO_D3D11_LOCK_PROFILE");
-        return value == nullptr || std::strcmp(value, "0") != 0;
-    }();
+    const bool from_env =
+        switches::winapi_graphics_common::d3d11_lock_profile.enabled();
     return from_env || g_forced.load(std::memory_order_relaxed);
 }
 
 void lock(std::recursive_mutex& mutex) noexcept {
     if (mutex.try_lock()) return;
-    if (!enabled()) {
-        mutex.lock();
-        return;
+    const bool profile = enabled();
+    const bool families = family_enabled();
+    const u64 start = profile || families ? mach_absolute_time() : 0;
+    if (profile) {
+        store_max(g_waiters_peak,
+                  g_waiters.fetch_add(1, std::memory_order_relaxed) + 1);
     }
-    const u64 t0 = mach_absolute_time();
-    store_max(g_waiters_peak,
-              g_waiters.fetch_add(1, std::memory_order_relaxed) + 1);
-    mutex.lock();
+    // Opt-in measurement: short graphics entries can complete before a
+    // waiter parks. Bound the retry time so a long hold still blocks.
+    static const bool retry =
+        switches::winapi_graphics_common::graphics_lock_retry.enabled();
+    bool acquired = false;
+    if (retry) {
+        thread_local diagnostics::AbCycleSampler sampler;
+        if (!diagnostics::ab_cycle_off_sampled(sampler, "graphics-lock-retry")) {
+            constexpr u64 kRetryNs = 2'000;
+            const auto& tb = timebase();
+            const u64 retry_start = profile || families ? start : mach_absolute_time();
+            do {
+#if defined(__aarch64__)
+                __builtin_arm_yield();
+#elif defined(__x86_64__)
+                __builtin_ia32_pause();
+#endif
+                acquired = mutex.try_lock();
+            } while (!acquired && !detail::ticks_reach_ns(
+                         mach_absolute_time() - retry_start, kRetryNs,
+                         tb.numer, tb.denom));
+        }
+    }
+    if (!acquired) mutex.lock();
+    finish_wait(start, profile, families);
+}
+
+u64 wait_started() noexcept {
+    const bool profile = enabled();
+    const bool families = family_enabled();
+    if (!profile && !families) return 0;
+    if (profile) {
+        store_max(g_waiters_peak,
+                  g_waiters.fetch_add(1, std::memory_order_relaxed) + 1);
+    }
+    return mach_absolute_time();
+}
+
+void wait_finished(u64 start) noexcept {
+    if (start == 0) return;
+    finish_wait(start, enabled(), family_enabled());
+}
+
+namespace {
+void finish_wait(u64 start, bool profile, bool families) noexcept {
+    const u64 t1 = profile || families ? mach_absolute_time() : 0;
+    if (families) t_acquisition_wait += t1 - start;
+    if (!profile) return;
     g_waiters.fetch_sub(1, std::memory_order_relaxed);
-    const u64 t1 = mach_absolute_time();
-    const u64 waited = ticks_to_ns(t1 - t0);
+    const u64 waited = ticks_to_ns(t1 - start);
     g_wait_ns.fetch_add(waited, std::memory_order_relaxed);
     g_waits.fetch_add(1, std::memory_order_relaxed);
     store_max(g_max_wait_ns, waited);
     maybe_close_window(t1);
 }
+}  // namespace
 
-void begin_hold() noexcept {
-    if (!enabled()) return;
-    t_hold = ThreadHold{true, false, mach_approximate_time(), 0};
-    g_waiters_peak.store(g_waiters.load(std::memory_order_relaxed),
-                         std::memory_order_relaxed);
+void begin_hold(bool lockless) noexcept {
+    const bool profile = enabled();
+    const bool families = family_enabled();
+    if (!profile && !families) return;
+    t_hold = ThreadHold{true, false, lockless, hold_clock()};
+    if (families) take_acquisition_wait();
+    if (profile) {
+        g_waiters_peak.store(g_waiters.load(std::memory_order_relaxed),
+                             std::memory_order_relaxed);
+    }
+}
+
+void note_context_method(bool deferred, u32 slot) noexcept {
+    if (!t_hold.active || t_hold.family != Family::Other) {
+        return;
+    }
+    t_hold.context_slot = slot;
+    if (!deferred) {
+        t_hold.family = slot == 58 ? Family::Execute : Family::ImmediateOther;
+        return;
+    }
+    switch (slot) {
+    case 12:  // DrawIndexed
+    case 13:  // Draw
+    case 20:  // DrawIndexedInstanced
+    case 21:  // DrawInstanced
+    case 38:  // DrawAuto
+    case 41:  // Dispatch
+        t_hold.family = Family::DeferredScalar;
+        break;
+    case 39:  // DrawIndexedInstancedIndirect
+    case 40:  // DrawInstancedIndirect
+    case 42:  // DispatchIndirect
+        t_hold.family = Family::DeferredIndirect;
+        break;
+    case 14:  // Map
+    case 15:  // Unmap
+        t_hold.family = Family::DeferredMap;
+        break;
+    default:
+        t_hold.family = Family::DeferredOther;
+        break;
+    }
 }
 
 void end_hold(const char* iface, u32 slot) noexcept {
     if (!t_hold.active) return;
-    const u64 now = mach_approximate_time();
+    const u64 now = hold_clock();
     const u64 held_ticks =
         t_hold.held + (t_hold.suspended ? 0 : now - t_hold.start);
     t_hold.active = false;
+    if (family_enabled()) note_family_hold(iface, slot, now, held_ticks);
+    if (!enabled()) return;
     const u64 long_hold_ns = g_long_hold_ns.load(std::memory_order_relaxed);
     const auto& tb = timebase();
     // Most entries are far below the reporting threshold. Avoid two 128-bit
@@ -173,7 +346,7 @@ void end_hold(const char* iface, u32 slot) noexcept {
     const u64 held_ns =
         detail::ticks_reach_ns(held_ticks, long_hold_ns, tb.numer, tb.denom)
             ? ticks_to_ns(held_ticks) : 0;
-    if (held_ns >= long_hold_ns) {
+    if (held_ns >= long_hold_ns && !t_hold.lockless) {
         g_long_holds.fetch_add(1, std::memory_order_relaxed);
         if (g_lines.fetch_add(1, std::memory_order_relaxed) <
             kLinesPerWindow) {
@@ -199,12 +372,26 @@ void end_hold(const char* iface, u32 slot) noexcept {
 }
 
 void suspend() noexcept {
+    if (family_enabled()) {
+        if (t_hold.active) t_hold.held += hold_clock() - t_hold.start;
+        t_suspended_holds.push_back(t_hold);
+        t_hold = {};
+        return;
+    }
     if (!t_hold.active || t_hold.suspended) return;
     t_hold.held += mach_approximate_time() - t_hold.start;
     t_hold.suspended = true;
 }
 
 void resume() noexcept {
+    if (family_enabled()) {
+        if (t_suspended_holds.empty()) return;
+        t_hold = t_suspended_holds.back();
+        t_suspended_holds.pop_back();
+        take_acquisition_wait();
+        if (t_hold.active) t_hold.start = hold_clock();
+        return;
+    }
     if (!t_hold.active || !t_hold.suspended) return;
     t_hold.start = mach_approximate_time();
     t_hold.suspended = false;
@@ -218,4 +405,4 @@ void configure_for_test(std::FILE* file, u64 long_hold_ns) noexcept {
     g_forced.store(true, std::memory_order_relaxed);
 }
 
-}  // namespace vitreo::winapi::device_lock_profile
+}  // namespace vitreo::winapi::graphics::device_lock_profile

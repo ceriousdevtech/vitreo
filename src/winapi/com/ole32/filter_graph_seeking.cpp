@@ -31,7 +31,7 @@
 #include <cstring>
 #include <mutex>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 namespace {
 
@@ -559,7 +559,7 @@ void ComCoreManager::log_graph_shape(Marshaler& m, FilterGraphState& st, const c
                 std::fprintf(stderr,
                              "[quartz]     %s pin '%s' -> '%s'.'%s' major=%08x sub=%08x\n",
                              output ? "out" : "in", name.c_str(), filter_name(peer_owner).c_str(),
-                             peer_name.c_str(), major.Data1, sub.Data1);
+                             peer_name.c_str(), major.data1, sub.data1);
                 (void)host.release(m, peer);
             }
             (void)host.release(m, pin);
@@ -569,4 +569,4 @@ void ComCoreManager::log_graph_shape(Marshaler& m, FilterGraphState& st, const c
     host.free_scratch(s);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

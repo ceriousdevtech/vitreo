@@ -8,9 +8,9 @@
 #include <vitreo/common.hpp>
 #include <winapi/system/psapi/psapi.hpp>
 #include <winapi/kernel32/kernel32_ext.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/module/module.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/system/ntdll/loader/module.hpp>
 #include <winapi/kernel32/process/process.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/core/thunk_registry.hpp>

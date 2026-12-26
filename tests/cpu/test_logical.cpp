@@ -343,7 +343,7 @@ TEST_F(LogicalInterpreterTest, NotRm64) {
     u8 code[] = { 0x48, 0xF7, 0xD0 };
     write_code(code, sizeof(code));
 
-    // Set flags - NOT should NOT modify them
+    // Set flags - NOT should not modify them
     m_cpu->flags.set_cf(true);
     m_cpu->flags.set_zf(true);
 

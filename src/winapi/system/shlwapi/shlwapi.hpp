@@ -1,20 +1,21 @@
 #pragma once
 
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/fwd.hpp"
 
 namespace vitreo::capsule { class Vfs; }
 
-namespace vitreo::winapi {
-
-class ComCoreManager;
-class RegistryThunks;
-class LocaleStringManager;
-class GlobalLocalManager;
+namespace vitreo::winapi::inline shlwapi {
 
 /// The process's CompareString implementation, which the StrCmpN / StrCmpI
 /// family compares with (set once at process start; without it those
 /// exports fail as CompareString does without a locale: 0 - CSTR_EQUAL).
 void set_shlwapi_locale_strings(LocaleStringManager* strings);
+
+/// The process's file manager, which SHCreateStreamOnFileEx opens files
+/// through (set once at process start; without it that export fails with
+/// E_NOTIMPL and a one-time UNIMPLEMENTED line).
+void set_shlwapi_file_manager(FileManager* files);
 
 /// Minimal SHLWAPI exports for shell and installer callers.
 ///
@@ -32,4 +33,4 @@ DllExports create_shlwapi_thunks(capsule::Vfs* vfs = nullptr,
                                  RegistryThunks* registry = nullptr,
                                  GlobalLocalManager* local_heap = nullptr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::shlwapi

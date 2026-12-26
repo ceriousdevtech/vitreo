@@ -3,8 +3,8 @@
 ///        guest process, keyed by the host file identity (st_dev, st_ino).
 ///
 /// Learn (CreateFileW dwShareMode): an open whose requested access conflicts
-/// with the share mode of an existing open — or whose share mode refuses the
-/// access an existing open holds — fails ERROR_SHARING_VIOLATION. Only data
+/// with the share mode of an existing open -- or whose share mode refuses the
+/// access an existing open holds -- fails ERROR_SHARING_VIOLATION. Only data
 /// access participates (read = FILE_READ_DATA|FILE_EXECUTE, write =
 /// FILE_WRITE_DATA|FILE_APPEND_DATA, delete = DELETE); an attribute-only open
 /// neither checks nor records sharing (files_core_probe share0_then_attr_only).
@@ -52,6 +52,11 @@ using ShareToken = u64;
 [[nodiscard]] bool share_access_would_admit(u64 dev, u64 ino, u32 access,
                                             u32 share);
 
+/// True when any open in any process holds data access (read, write or
+/// delete) to (dev, ino). MoveFileEx refuses to replace such a destination
+/// whatever its share mode (movefile_open_target_probe).
+[[nodiscard]] bool share_access_any_open(u64 dev, u64 ino);
+
 /// Release a token returned by share_access_acquire (0 is ignored).
 void share_access_release(ShareToken token);
 
@@ -66,7 +71,7 @@ enum class RangeLockResult { Ok, Conflict, NotLocked };
 void range_unlock_all(u64 owner);
 /// I/O admission: may @p owner read (or write) [offset, offset+length)?
 /// Learn (ReadFile/WriteFile): fails when the range overlaps a region locked
-/// by another handle (exclusive, or any lock for a write) — files_core_probe
+/// by another handle (exclusive, or any lock for a write) -- files_core_probe
 /// ReadFile_h2_locked_region / ReadFile_h1_other_lock.
 [[nodiscard]] bool range_io_allowed(u64 dev, u64 ino, u64 owner, u64 offset,
                                     u64 length, bool write);

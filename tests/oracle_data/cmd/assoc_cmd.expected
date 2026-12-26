@@ -1,0 +1,14 @@
+#stdout 69
+el=1
+el=2
+.bat=batfile
+el=2
+.cmd=cmdfile
+batfile="%1" %*
+el=2
+
+#stderr 133
+File association not found for extension .vcmdprobezz
+File type 'vcmdprobezzfile' not found or no open command associated with it.
+
+#exit 0

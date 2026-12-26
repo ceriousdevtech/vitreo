@@ -1,0 +1,130 @@
+#stdout 4429
+ Volume in drive C has no label.
+ Volume Serial Number is EA02-58D9
+
+ Directory of C:\vcmdprobe\work\dir_format\df
+
+11/27/2026  05:25 PM    <DIR>          .
+11/27/2026  05:25 PM    <DIR>          ..
+11/27/2026  05:25 PM                14 a.txt
+11/27/2026  05:25 PM                 7 bigname_file.txt
+11/27/2026  05:25 PM    <DIR>          sub
+               2 File(s)             21 bytes
+               3 Dir(s)   1,708,056,576 bytes free
+ Volume in drive C has no label.
+ Volume Serial Number is EA02-58D9
+
+ Directory of C:\vcmdprobe\work\dir_format\df
+
+[.]                [..]               a.txt              bigname_file.txt
+[sub]              
+               2 File(s)             21 bytes
+               3 Dir(s)   1,708,052,480 bytes free
+ Volume in drive C has no label.
+ Volume Serial Number is EA02-58D9
+
+ Directory of C:\vcmdprobe\work\dir_format\df
+
+[.]                a.txt              [sub]              
+[..]               bigname_file.txt   
+               2 File(s)             21 bytes
+               3 Dir(s)   1,708,052,480 bytes free
+ Volume in drive C has no label.
+ Volume Serial Number is EA02-58D9
+
+ Directory of C:\vcmdprobe\work\dir_format\df
+
+11/27/2026  05:25 PM    <DIR>          .
+11/27/2026  05:25 PM    <DIR>          ..
+11/27/2026  05:25 PM                14 a.txt
+11/27/2026  05:25 PM                 7 bigname_file.txt
+11/27/2026  05:25 PM    <DIR>          sub
+               2 File(s)             21 bytes
+
+ Directory of C:\vcmdprobe\work\dir_format\df\sub
+
+11/27/2026  05:25 PM    <DIR>          .
+11/27/2026  05:25 PM    <DIR>          ..
+11/27/2026  05:25 PM                 3 in.txt
+               1 File(s)              3 bytes
+
+     Total Files Listed:
+               3 File(s)             24 bytes
+               5 Dir(s)   1,708,052,480 bytes free
+ Volume in drive C has no label.
+ Volume Serial Number is EA02-58D9
+
+ Directory of C:\vcmdprobe\work\dir_format\df
+
+11/27/2026  05:25 PM                14 a.txt
+11/27/2026  05:25 PM                 7 bigname_file.txt
+               2 File(s)             21 bytes
+               0 Dir(s)   1,708,052,480 bytes free
+ Volume in drive C has no label.
+ Volume Serial Number is EA02-58D9
+
+ Directory of C:\vcmdprobe\work\dir_format\df
+
+11/27/2026  05:25 PM    <DIR>          .
+11/27/2026  05:25 PM    <DIR>          ..
+11/27/2026  05:25 PM                14 a.txt
+11/27/2026  05:25 PM                 7 bigname_file.txt
+11/27/2026  05:25 PM    <DIR>          sub
+               2 File(s)             21 bytes
+               3 Dir(s)      1708052480 bytes free
+ Volume in drive C has no label.
+ Volume Serial Number is EA02-58D9
+
+ Directory of C:\vcmdprobe\work\dir_format\df
+
+11/27/2026  05:25 PM                14 a.txt
+11/27/2026  05:25 PM                 7 bigname_file.txt
+               2 File(s)             21 bytes
+               0 Dir(s)   1,708,052,480 bytes free
+ Volume in drive C has no label.
+ Volume Serial Number is EA02-58D9
+
+ Directory of C:\vcmdprobe\work\dir_format\df
+
+el=1
+ Volume in drive C has no label.
+ Volume Serial Number is EA02-58D9
+
+ Directory of C:\vcmdprobe\work\dir_format\df
+
+11/27/2026  05:25 PM    <DIR>          .
+11/27/2026  05:25 PM    <DIR>          ..
+11/27/2026  05:25 PM                14 a.txt
+11/27/2026  05:25 PM                 7 bigname_file.txt
+11/27/2026  05:25 PM    <DIR>          sub
+               2 File(s)             21 bytes
+               3 Dir(s)   1,708,052,480 bytes free
+ Volume in drive C has no label.
+ Volume Serial Number is EA02-58D9
+
+ Directory of C:\vcmdprobe\work\dir_format\df
+
+11/27/2026  05:25 PM    <DIR>          .
+11/27/2026  05:25 PM    <DIR>          ..
+11/27/2026  05:25 PM                14 a.txt
+11/27/2026  05:25 PM                 7 bigname_file.txt
+11/27/2026  05:25 PM    <DIR>          sub
+               2 File(s)             21 bytes
+               3 Dir(s)   1,708,052,480 bytes free
+ Volume in drive C has no label.
+ Volume Serial Number is EA02-58D9
+
+ Directory of C:\vcmdprobe\work\dir_format\df
+
+11/27/2026  05:25 PM    <DIR>          .
+11/27/2026  05:25 PM    <DIR>          ..
+11/27/2026  05:25 PM                14 a.txt
+11/27/2026  05:25 PM                 7 bigname_file.txt
+11/27/2026  05:25 PM    <DIR>          sub
+               2 File(s)             21 bytes
+               3 Dir(s)   1,708,048,384 bytes free
+
+#stderr 16
+File Not Found
+
+#exit 0

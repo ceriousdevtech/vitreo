@@ -32,7 +32,7 @@
                                               Texture2D& back_buffer);
     /// The window's client size; nullopt when @p hwnd is not a window or no
     /// window services are wired.
-    [[nodiscard]] std::optional<std::pair<u32, u32>> window_client_size(
+    [[nodiscard]] std::optional<std::pair<u32, u32>> infer_window_buffer_size(
         u64 hwnd) const;
     /// False only when the window services positively say @p hwnd is not a
     /// window.
@@ -51,7 +51,7 @@
                                                 u32 format, u32 flags);
     /// The offered flag of the resource behind an IDXGIResource pointer (a
     /// texture's or buffer's DXGI facet); null when it is not one.
-    [[nodiscard]] bool* dxgi_resource_offered_flag(GuestAddr resource);
+    [[nodiscard]] d3d11::CopyableAtomic<bool>* dxgi_resource_offered_flag(GuestAddr resource);
     /// IDXGIDevice::QueryResourceResidency's DXGI_RESIDENCY for the buffer or
     /// texture behind @p resource (the resource itself or any of its DXGI
     /// facets); nullopt when it is not one.
@@ -69,15 +69,16 @@
                                 u32 offset_2d, u32 offset_2d_array);
     /// IDXGIResource1::CreateSubresourceSurface objects: surface -> the
     /// texture and subresource it stands for. Each holds a texture reference.
-    struct SubresourceSurface {
+    struct SubresourceSurface : d3d11::CountedRecord {
         GuestAddr texture{0};
         u32 subresource{0};
-        u32 ref_count{1};
         PrivateDataStore private_data;
     };
-    std::unordered_map<GuestAddr, SubresourceSurface> m_subresource_surfaces;
+    d3d11::ObjectMap<SubresourceSurface> m_subresource_surfaces{m_object_table,
+        d3d11::ObjectKind::SubresourceSurface};
     /// Keyed-mutex state of this process's shared resources, by storage id,
     /// so every opening attaches the same state once.
+    std::mutex m_keyed_mutex_states_mutex;
     std::unordered_map<u64, std::weak_ptr<SharedKeyedMutex>>
         m_keyed_mutex_states;
     /// Attach a KEYEDMUTEX resource to its keyed-mutex state: shared by
@@ -96,7 +97,7 @@
     u32 m_next_keyed_mutex_opening{0};
     void subresource_surface_method(Marshaler& m, usize slot, GuestAddr self);
     /// The process handle table, where IDXGIResource1::CreateSharedHandle
-    /// creates its NT handles (winapi/kernel32/shared_resource_handle.hpp).
+    /// creates its NT handles (winapi/system/ntdll/object/shared_resource_handle.hpp).
     HandleTable* m_handle_table{nullptr};
     /// IDXGIResource::GetSharedHandle / IDXGIResource1::CreateSharedHandle
     /// bodies (d3d11_sharing.cpp).
@@ -110,13 +111,13 @@
     [[nodiscard]] bool extended_nv12_sharing(u32 feature_level) const;
     /// Synchronization points of shared resources (D3D11 Flush, Present,
     /// ReleaseSync): publish what this process wrote to them.
-    [[nodiscard]] std::shared_ptr<graphics::GpuCompletion>
+    [[nodiscard]] std::shared_ptr<::vitreo::graphics::GpuCompletion>
     publish_shared_writes();
     /// A GPU copy between @p texture (a shared STAGING resource's memory)
     /// and a GPU texture location; false when the backend cannot.
     [[nodiscard]] bool copy_shared_staging(
         Texture2D& staging, u32 subresource, bool to_staging,
-        const graphics::BackendTextureLocation& gpu, u32 x, u32 y, u32 z,
+        const ::vitreo::graphics::BackendTextureLocation& gpu, u32 x, u32 y, u32 z,
         u32 width, u32 height, u32 depth);
     /// Before the CPU reads or writes a shared STAGING resource (Map, CPU
     /// copies): its GPU copies and other devices' published writes are in.
@@ -132,8 +133,8 @@
     /// backend: the tail of CreateTexture3D.
     [[nodiscard]] GuestAddr create_texture_3d_object(
         GuestAddr device_owner, const Texture3DDesc& desc,
-        std::unique_ptr<graphics::BackendTexture3D> backend,
-        std::shared_ptr<graphics::BackendSharedMemory> memory, u64 nonce,
+        std::unique_ptr<::vitreo::graphics::BackendTexture3D> backend,
+        std::shared_ptr<::vitreo::graphics::BackendSharedMemory> memory, u64 nonce,
         bool opening);
     /// ID3D11Device::OpenSharedResource / Device1::OpenSharedResource1 /
     /// OpenSharedResourceByName bodies.
@@ -173,8 +174,11 @@
         const std::vector<u8>& bytes, Texture2DDesc& desc, u64& nonce);
     [[nodiscard]] static u64 new_shared_nonce();
     /// Present1's DXGI_PRESENT_PARAMETERS rules (dirty / scroll rects).
-    [[nodiscard]] u32 validate_present_parameters(const SwapChain& chain,
-                                                  GuestAddr params) const;
+    /// On S_OK, @p damage (when given) receives what the frame changed: the
+    /// dirty rectangles plus the scrolled destination, or the whole frame.
+    [[nodiscard]] u32 validate_present_parameters(
+        const SwapChain& chain, GuestAddr params,
+        SwapChain::PresentDamage* damage = nullptr) const;
     /// DXGI_FRAME_STATISTICS for @p chain into @p stats; returns the HRESULT
     /// GetFrameStatistics(Media) answers.
     [[nodiscard]] u32 write_frame_statistics(const SwapChain& chain,
@@ -187,7 +191,7 @@
     void release_swap_chain_index_buffers(SwapChain& chain);
     [[nodiscard]] bool swap_chain_color_space_supported(
         const SwapChain& chain, u32 color_space) const;
-    [[nodiscard]] static graphics::BackendColorSpace
+    [[nodiscard]] static ::vitreo::graphics::BackendColorSpace
     swap_chain_backend_color_space(u32 color_space);
     /// Configure a bound composition chain's layer: the visual's transform
     /// combined with IDXGISwapChain2::SetMatrixTransform.
@@ -200,6 +204,53 @@
     void close_swap_chain_latency_object(SwapChain& swap_chain);
     /// Create the frame-latency semaphore on first use.
     [[nodiscard]] bool ensure_swap_chain_latency_object(SwapChain& swap_chain);
+    /// impl_SwapChainMethod's per-slot methods (d3d11_swapchain_methods.cpp):
+    /// each sets the call's return value on @p m.
+    void swap_chain_query_interface(Marshaler& m, GuestAddr self,
+                                    SwapChain& chain);
+    void swap_chain_set_private_data(Marshaler& m, GuestAddr self,
+                                     SwapChain& chain);
+    void swap_chain_get_private_data(Marshaler& m, GuestAddr self,
+                                     SwapChain& chain);
+    void swap_chain_get_parent(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_device(Marshaler& m, SwapChain& chain);
+    void hold_present_to_limit(GuestAddr chain, u32 flags);
+    void swap_chain_present(Marshaler& m, GuestAddr self, SwapChain& chain);
+    void swap_chain_get_buffer(Marshaler& m, GuestAddr self, SwapChain& chain);
+    void swap_chain_set_fullscreen_state(Marshaler& m, GuestAddr self,
+                                         SwapChain& chain, bool waitable);
+    void swap_chain_get_fullscreen_state(Marshaler& m, GuestAddr self);
+    void swap_chain_resize_buffers(Marshaler& m, GuestAddr self,
+                                   SwapChain& chain);
+    void swap_chain_resize_target(Marshaler& m, GuestAddr self,
+                                  SwapChain& chain);
+    void swap_chain_get_containing_output(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_frame_statistics(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_last_present_count(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_desc1(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_fullscreen_desc(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_hwnd(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_core_window(Marshaler& m);
+    void swap_chain_present1(Marshaler& m, GuestAddr self, SwapChain& chain);
+    void swap_chain_get_restrict_to_output(Marshaler& m, SwapChain& chain);
+    void swap_chain_set_background_color(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_background_color(Marshaler& m, SwapChain& chain);
+    void swap_chain_set_rotation(Marshaler& m, SwapChain& chain, bool flip);
+    void swap_chain_get_rotation(Marshaler& m, SwapChain& chain, bool flip);
+    void swap_chain_set_source_size(Marshaler& m, SwapChain& chain, bool flip);
+    void swap_chain_get_source_size(Marshaler& m, SwapChain& chain);
+    void swap_chain_set_maximum_frame_latency(Marshaler& m, SwapChain& chain,
+                                              bool waitable);
+    void swap_chain_get_maximum_frame_latency(Marshaler& m, SwapChain& chain,
+                                              bool waitable);
+    void swap_chain_get_frame_latency_waitable_object(Marshaler& m,
+                                                      SwapChain& chain,
+                                                      bool waitable);
+    void swap_chain_set_matrix_transform(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_matrix_transform(Marshaler& m, SwapChain& chain);
+    void swap_chain_check_color_space_support(Marshaler& m, SwapChain& chain);
+    void swap_chain_set_color_space1(Marshaler& m, SwapChain& chain);
+    void swap_chain_set_hdr_metadata(Marshaler& m, SwapChain& chain);
     [[nodiscard]] Device* find_device(GuestAddr interface_address,
                                       InterfaceType* type = nullptr);
     [[nodiscard]] u32 add_ref(GuestAddr interface_address);

@@ -1,0 +1,7 @@
+n=1 flags=3 buckets=-1 elements_sorted_by_key=1 search_after_data=-1
+n=3 flags=1 buckets=3 elements_sorted_by_key=1 search_after_data=1
+  n=5 bucket[0] chain=3: key%bc=0(el#0) key%bc=0(el#1) key%bc=0(el#2)
+  n=5 bucket[1] chain=0:
+  n=5 bucket[2] chain=2: key%bc=2(el#3) key%bc=2(el#4)
+n=15 flags=1 buckets=11 elements_sorted_by_key=0 search_after_data=1
+n=100 flags=1 buckets=101 elements_sorted_by_key=0 search_after_data=1

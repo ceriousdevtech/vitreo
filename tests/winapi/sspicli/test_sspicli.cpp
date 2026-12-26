@@ -11,8 +11,8 @@
 #include <winapi/networking/secur32/secur32.hpp>
 #include <winapi/advapi32/security/security.hpp>
 #include <winapi/kernel32/system/sysinfo.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/core/thunk_registry.hpp>
 #include <core/cpu/state/cpu_state.hpp>

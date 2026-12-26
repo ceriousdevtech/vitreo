@@ -4,10 +4,12 @@
 // programs the runtime provides as executables (module/system_programs.hpp).
 
 #include "dll_registry_internal.hpp"
+#include "dll_registry_guest_calls.hpp"
+#include "winapi/core/guest_text.hpp"
 
 #include "core/memory/guest_memory.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
-#include "winapi/kernel32/module/system_programs.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+#include "winapi/system/ntdll/loader/system_programs.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "winapi/system/msi/msi.hpp"
 #include "winapi/system/msi/msi_customaction.hpp"
@@ -15,6 +17,8 @@
 #include "winapi/system/msi/msi_service.hpp"
 #include "winapi/system/msi/msi_ui.hpp"
 #include "winapi/system/sysprog/regsvr32.hpp"
+#include "winapi/system/sysprog/rundll32.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -31,16 +35,9 @@ namespace vitreo::cli {
 namespace {
 
 /// regsvr32's guest operations, each a call of the guest-visible export.
-class GuestRegsvr32Host final : public winapi::sysprog::Regsvr32Host {
+class GuestRegsvr32Host final : public winapi::sysprog::Regsvr32Host, public GuestProgramCalls {
 public:
-    GuestRegsvr32Host(RuntimeContext& ctx, GuestMemory& memory, bool is64) : ctx_(ctx), memory_(memory), is64_(is64) {
-        scratch_ = static_cast<GuestAddr>(ctx_.vmm.virtual_alloc(0, kScratch, 0x3000, 0x04));
-    }
-    ~GuestRegsvr32Host() override {
-        if (scratch_ != 0) (void)ctx_.vmm.virtual_free_internal(scratch_);
-    }
-
-    [[nodiscard]] bool usable() const { return scratch_ != 0 && static_cast<bool>(ctx_.system_program_call); }
+    using GuestProgramCalls::GuestProgramCalls;
 
     void ole_initialize() override { (void)call("ole32.dll", "OleInitialize", {0}); }
     void ole_uninitialize() override { (void)call("ole32.dll", "OleUninitialize", {}); }
@@ -60,122 +57,86 @@ public:
         return static_cast<u32>(invoke(entry, {install ? 1u : 0u, wide(command_line)}));
     }
     [[nodiscard]] bool is_64bit() const override { return is64_; }
-    u16 image_machine(const std::u16string& path) override {
-        // CreateFileW(GENERIC_READ, FILE_SHARE_READ|FILE_SHARE_WRITE,
-        // OPEN_EXISTING); the DOS header's e_lfanew, then "PE\0\0" and the
-        // IMAGE_FILE_HEADER Machine that follows it.
-        constexpr u64 GENERIC_READ = 0x80000000ull, SHARE_RW = 0x3, OPEN_EXISTING = 3, FILE_BEGIN = 0;
-        const Mark mark(*this);
-        const GuestAddr name = wide(path);
-        const GuestAddr buf = take(64);
-        const GuestAddr got = take(4);
-        if (name == 0 || buf == 0 || got == 0) return 0;
-        const u64 file = call("kernel32.dll", "CreateFileW", {name, GENERIC_READ, SHARE_RW, 0, OPEN_EXISTING, 0, 0});
-        if (file == 0 || file == (is64_ ? ~0ull : 0xFFFFFFFFull)) return 0;
-        auto read = [&](u32 offset, u32 bytes) {
-            return (call("kernel32.dll", "SetFilePointer", {file, offset, 0, FILE_BEGIN}) & 0xFFFFFFFFull) == offset &&
-                   call("kernel32.dll", "ReadFile", {file, buf, bytes, got, 0}) != 0 &&
-                   memory_.read_u32(got).value_or(0) == bytes;
-        };
-        u16 machine = 0;
-        if (read(0, 64) && memory_.read_u16(buf).value_or(0) == 0x5A4D /* "MZ" */) {
-            const u32 lfanew = memory_.read_u32(buf + 0x3C).value_or(0);
-            if (read(lfanew, 6) && memory_.read_u32(buf).value_or(0) == 0x00004550 /* "PE\0\0" */) {
-                machine = memory_.read_u16(buf + 4).value_or(0);
-            }
-        }
-        (void)call("kernel32.dll", "CloseHandle", {file});
-        return machine;
-    }
+    u16 image_machine(const std::u16string& path) override { return machine_of(path); }
     std::optional<u32> run_other_regsvr32(const std::u16string& command_line) override {
-        constexpr u32 kMaxPath = 260;
-        constexpr u64 INFINITE = 0xFFFFFFFF;
-        const u32 si_size = is64_ ? 104 : 68;  // sizeof(STARTUPINFOW)
-        const u32 pi_size = is64_ ? 24 : 16;   // sizeof(PROCESS_INFORMATION)
+        return run_other_program(u"regsvr32.exe", command_line);
+    }
+};
+
+/// rundll32's guest operations (sysprog/rundll32.hpp).
+class GuestRundll32Host final : public winapi::sysprog::Rundll32Host, public GuestProgramCalls {
+public:
+    using GuestProgramCalls::GuestProgramCalls;
+
+    u64 load_library(const std::u16string& path, u32& error) override {
+        constexpr u64 LOAD_WITH_ALTERED_SEARCH_PATH = 0x8;
         const Mark mark(*this);
-        const GuestAddr dir = take(kMaxPath * 2);
-        if (dir == 0) return std::nullopt;
-        const u64 len = call("kernel32.dll", "GetWindowsDirectoryW", {dir, kMaxPath});
-        if (len == 0 || len >= kMaxPath) return std::nullopt;
-        std::u16string app;
-        for (u64 i = 0; i < len; ++i) app.push_back(static_cast<char16_t>(memory_.read_u16(dir + i * 2).value_or(0)));
-        // From a 32-bit process System32 is redirected: Sysnative names the
-        // native directory (WOW64 file-system redirection).
-        app += is64_ ? u"\\SysWOW64\\regsvr32.exe" : u"\\Sysnative\\regsvr32.exe";
-        const GuestAddr app_at = wide(app);
-        const GuestAddr cmd_at = wide(command_line);  // CreateProcessW may write to it
-        const GuestAddr si = take(si_size);
-        const GuestAddr pi = take(pi_size);
-        const GuestAddr code = take(4);
-        if (app_at == 0 || cmd_at == 0 || si == 0 || pi == 0 || code == 0) return std::nullopt;
-        for (u32 i = 0; i < si_size; i += 4) (void)memory_.write_u32(si + i, 0);
-        (void)memory_.write_u32(si, si_size);
-        if (call("kernel32.dll", "CreateProcessW", {app_at, cmd_at, 0, 0, 0, 0, 0, 0, si, pi}) == 0) return std::nullopt;
-        const u64 process = read_ptr(pi);
-        (void)call("kernel32.dll", "CloseHandle", {read_ptr(pi + (is64_ ? 8 : 4))});
-        (void)call("kernel32.dll", "WaitForSingleObject", {process, INFINITE});
-        std::optional<u32> exit_code;
-        if (call("kernel32.dll", "GetExitCodeProcess", {process, code}) != 0) exit_code = memory_.read_u32(code).value_or(0);
-        (void)call("kernel32.dll", "CloseHandle", {process});
-        return exit_code;
+        const u64 module = call("kernel32.dll", "LoadLibraryExW", {wide(path), 0, LOAD_WITH_ALTERED_SEARCH_PATH});
+        error = module == 0 ? static_cast<u32>(call("kernel32.dll", "GetLastError", {})) : 0;
+        return module;
     }
-
-private:
-    static constexpr u32 kScratch = 0x10000;
-
-    /// Returns the scratch taken during one operation when it ends.
-    class Mark {
-    public:
-        explicit Mark(GuestRegsvr32Host& host) : host_(host), cursor_(host.cursor_) {}
-        ~Mark() { host_.cursor_ = cursor_; }
-        Mark(const Mark&) = delete;
-        Mark& operator=(const Mark&) = delete;
-
-    private:
-        GuestRegsvr32Host& host_;
-        u32 cursor_;
-    };
-
-    [[nodiscard]] u64 read_ptr(GuestAddr at) const {
-        return is64_ ? memory_.read_u64(at).value_or(0) : memory_.read_u32(at).value_or(0);
+    void free_library(u64 module) override { (void)call("kernel32.dll", "FreeLibrary", {module}); }
+    u64 get_proc_address(u64 module, const std::u16string& name) override {
+        const Mark mark(*this);
+        const GuestAddr text = ansi_acp(name);
+        return text == 0 ? 0 : call("kernel32.dll", "GetProcAddress", {module, text});
     }
-    u64 invoke(u64 fn, std::vector<u64> args) {
-        const u64 r = ctx_.system_program_call(static_cast<GuestAddr>(fn), args.data(), args.size(), is64_);
-        return is64_ ? r : (r & 0xFFFFFFFFull);
+    u64 get_proc_ordinal(u64 module, u16 ordinal) override {
+        return call("kernel32.dll", "GetProcAddress", {module, ordinal});
     }
-    u64 call(const char* dll, const char* name, std::vector<u64> args) {
-        auto fn = ctx_.thunk_registry.get_thunk_address(dll, name);
-        if (fn.is_err()) return 0;
-        return invoke(fn.value(), std::move(args));
+    u64 own_instance() override { return call("kernel32.dll", "GetModuleHandleW", {0}); }
+    u64 create_window(u64 instance) override {
+        // WNDCLASSW { style, lpfnWndProc, cbClsExtra, cbWndExtra, hInstance,
+        // hIcon, hCursor, hbrBackground, lpszMenuName, lpszClassName }.
+        constexpr u64 WS_EX_TOOLWINDOW = 0x80, WS_OVERLAPPED = 0, CW_USEDEFAULT = 0x80000000ull;
+        const Mark mark(*this);
+        auto def_proc = ctx_.thunk_registry.get_thunk_address("user32.dll", "DefWindowProcW");
+        const GuestAddr cls_name = wide(u"RunDLL");
+        const GuestAddr title = wide(u"");
+        const u32 wc_size = is64_ ? 72 : 40;
+        const GuestAddr wc = take(wc_size);
+        if (def_proc.is_err() || cls_name == 0 || title == 0 || wc == 0) return 0;
+        for (u32 i = 0; i < wc_size; i += 4) (void)memory_.write_u32(wc + i, 0);
+        const auto put_ptr = [&](u32 at, u64 v) {
+            if (is64_) (void)memory_.write_u64(wc + at, v); else (void)memory_.write_u32(wc + at, static_cast<u32>(v));
+        };
+        // x64: style@0, lpfnWndProc@8, extras@16, hInstance@24, ...,
+        // lpszClassName@64; x86: 4-byte fields, lpszClassName@36.
+        put_ptr(is64_ ? 8 : 4, def_proc.value());
+        put_ptr(is64_ ? 24 : 16, instance);
+        put_ptr(is64_ ? 64 : 36, cls_name);
+        (void)call("user32.dll", "RegisterClassW", {wc});
+        const u64 cw = is64_ ? CW_USEDEFAULT : (CW_USEDEFAULT & 0xFFFFFFFFull);
+        return call("user32.dll", "CreateWindowExW",
+                    {WS_EX_TOOLWINDOW, cls_name, title, WS_OVERLAPPED, cw, cw, cw, cw, 0, 0, instance, 0});
     }
-    GuestAddr wide(const std::u16string& text) {
-        const GuestAddr at = take(static_cast<u32>((text.size() + 1) * 2));
-        for (usize i = 0; at != 0 && i <= text.size(); ++i) {
-            (void)memory_.write_u16(at + i * 2, i < text.size() ? static_cast<u16>(text[i]) : 0);
-        }
-        return at;
+    void destroy_window(u64 hwnd) override { (void)call("user32.dll", "DestroyWindow", {hwnd}); }
+    void call_entry(u64 entry, u64 hwnd, u64 instance, const std::u16string& args, bool wide_arg, i32 show) override {
+        const Mark mark(*this);
+        const GuestAddr text = wide_arg ? wide(args) : ansi_acp(args);
+        (void)invoke(entry, {hwnd, instance, text, static_cast<u64>(static_cast<u32>(show))});
     }
-    GuestAddr ansi(const char* text) {
-        const std::string s(text);
-        const GuestAddr at = take(static_cast<u32>(s.size() + 1));
-        for (usize i = 0; at != 0 && i <= s.size(); ++i) {
-            (void)memory_.write_u8(at + i, i < s.size() ? static_cast<u8>(s[i]) : 0);
-        }
-        return at;
+    void message_box(const std::u16string& text, const std::u16string& caption, u32 icon) override {
+        const Mark mark(*this);
+        (void)call("user32.dll", "MessageBoxW", {0, wide(text), wide(caption), icon});
     }
-    GuestAddr take(u32 bytes) {
-        const u32 aligned = (bytes + 15u) & ~15u;
-        if (scratch_ == 0 || cursor_ + aligned > kScratch) return 0;
-        const GuestAddr at = scratch_ + cursor_;
-        cursor_ += aligned;
-        return at;
+    std::u16string system_message(u32 code, const std::u16string& insert) override {
+        constexpr u64 FROM_SYSTEM = 0x1000, ARGUMENT_ARRAY = 0x2000;
+        constexpr u32 kChars = 1024;
+        const Mark mark(*this);
+        const GuestAddr buf = take(kChars * 2);
+        const GuestAddr arg = wide(insert);
+        const GuestAddr args = take(8);
+        if (buf == 0 || arg == 0 || args == 0) return {};
+        if (is64_) (void)memory_.write_u64(args, arg); else (void)memory_.write_u32(args, static_cast<u32>(arg));
+        const u64 n = call("kernel32.dll", "FormatMessageW", {FROM_SYSTEM | ARGUMENT_ARRAY, 0, code, 0, buf, kChars, args});
+        return read_wide(buf, n);
     }
-
-    RuntimeContext& ctx_;
-    GuestMemory& memory_;
-    bool is64_;
-    GuestAddr scratch_ = 0;
-    u32 cursor_ = 0;
+    [[nodiscard]] bool is_64bit() const override { return is64_; }
+    u16 image_machine(const std::u16string& path) override { return machine_of(path); }
+    std::optional<u32> run_other_rundll32(const std::u16string& command_line) override {
+        return run_other_program(u"rundll32.exe", command_line);
+    }
 };
 
 /// msiexec.exe's custom-action host (msi_customaction.hpp): every operation
@@ -189,6 +150,7 @@ public:
 
     [[nodiscard]] bool usable() const { return static_cast<bool>(ctx_.system_program_call); }
     [[nodiscard]] bool is_64bit() const override { return is64_; }
+    [[nodiscard]] winapi::vbscript::EngineHost* script_host() override { return process_script_host(); }
 
     u64 load_library_from_bytes(const std::vector<u8>& bytes, std::u16string& temp_path) override {
         if (!write_temp_file(bytes, {}, temp_path)) return 0;
@@ -463,13 +425,8 @@ private:
             return at;
         }
         std::u16string read_wide(GuestAddr at) const {
-            std::u16string out;
-            for (usize i = 0; i < 32768; ++i) {
-                const u16 c = host_.memory_.read_u16(at + i * 2).value_or(0);
-                if (c == 0) break;
-                out.push_back(static_cast<char16_t>(c));
-            }
-            return out;
+            return winapi::guest_text::read_u16z(host_.memory_, at, 32768, winapi::guest_text::OnFault::Truncate,
+                                                winapi::guest_text::OnCap::Truncate).value_or(u"");
         }
 
     private:
@@ -508,12 +465,6 @@ private:
     std::mutex mutex_;
     std::set<u64> processes_;
 };
-
-[[nodiscard]] bool same_name(std::string_view a, std::string_view b) {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
-           });
-}
 
 [[nodiscard]] std::u16string to_u16(std::string_view utf8) {
     const auto units = winapi::utf8_to_utf16(utf8);
@@ -637,7 +588,7 @@ void register_system_program_dll(RuntimeContext& ctx) {
         std::string(winapi::kSystemProgramEntry), 0,
         [&ctx](winapi::Marshaler& m) {
             const std::string image = leaf_of(ctx.module_mgr.main_module_path());
-            if (same_name(image, "msiexec.exe")) {
+            if (ascii_iequals(image, "msiexec.exe")) {
                 auto* host = g_msi_process_host.get();
                 if (host == nullptr || !host->usable()) {
                     m.set_return(winapi::MSI_ERROR_INSTALL_FAILURE);
@@ -645,13 +596,13 @@ void register_system_program_dll(RuntimeContext& ctx) {
                 }
                 const std::string command_line = ctx.env_mgr.get_command_line_w_utf8();
                 const std::vector<std::string> args = command_arguments(command_line);
-                if (args.size() >= 2 && (same_name(args[0], "-Embedding") || same_name(args[0], "/Embedding"))) {
+                if (args.size() >= 2 && (ascii_iequals(args[0], "-Embedding") || ascii_iequals(args[0], "/Embedding"))) {
                     // A custom-action server (msi_remote.hpp): DLL custom
                     // actions of this process's bitness run here.
                     m.set_return(winapi::msi::run_custom_action_server(ctx.msi_mgr, args[1], *host));
                     return;
                 }
-                if (args.size() == 1 && (same_name(args[0], "/V") || same_name(args[0], "-V"))) {
+                if (args.size() == 1 && (ascii_iequals(args[0], "/V") || ascii_iequals(args[0], "-V"))) {
                     // The Windows Installer service (msi_service.hpp): the
                     // SCM starts it as "msiserver"; run directly it fails to
                     // reach the service controller, as on Windows.
@@ -671,7 +622,22 @@ void register_system_program_dll(RuntimeContext& ctx) {
                 m.set_return(code);
                 return;
             }
-            if (same_name(image, "regsvr32.exe")) {
+            if (ascii_iequals(image, "cscript.exe") || ascii_iequals(image, "wscript.exe")) {
+                // Windows Script Host (winapi/script/wsh).
+                m.set_return(run_wsh_program(ctx, m.memory(), m.cpu_is_64bit(), ascii_iequals(image, "wscript.exe")));
+                return;
+            }
+            if (ascii_iequals(image, "notepad.exe") || ascii_iequals(image, "vitreo_open.exe")) {
+                // In-box document handlers (dll_registry_host_documents.cpp).
+                m.set_return(run_host_document_program(ctx, image));
+                return;
+            }
+            if (ascii_iequals(image, "cmd.exe")) {
+                // The command interpreter (sysprog/cmd/cmd.hpp).
+                m.set_return(run_cmd_program(ctx, m.memory(), m.cpu_is_64bit()));
+                return;
+            }
+            if (ascii_iequals(image, "regsvr32.exe")) {
                 GuestRegsvr32Host host(ctx, m.memory(), m.cpu_is_64bit());
                 if (!host.usable()) {
                     m.set_return(winapi::sysprog::REGSVR32_FAIL_ARGS);
@@ -681,6 +647,19 @@ void register_system_program_dll(RuntimeContext& ctx) {
                 const std::u16string command_line = to_u16(ctx.env_mgr.get_command_line_w_utf8());
                 ctx.shell_mgr.command_line_to_argv(command_line, to_u16(ctx.module_mgr.main_module_path()), argv);
                 m.set_return(winapi::sysprog::run_regsvr32(command_line, argv, host));
+                return;
+            }
+            if (ascii_iequals(image, "icacls.exe")) {
+                m.set_return(run_icacls_program(ctx, m.memory(), m.cpu_is_64bit()));
+                return;
+            }
+            if (ascii_iequals(image, "rundll32.exe")) {
+                GuestRundll32Host host(ctx, m.memory(), m.cpu_is_64bit());
+                if (!host.usable()) {
+                    m.set_return(1);
+                    return;
+                }
+                m.set_return(winapi::sysprog::run_rundll32(to_u16(ctx.env_mgr.get_command_line_w_utf8()), host));
                 return;
             }
             std::fprintf(stderr, "[vitreo] UNIMPLEMENTED %s: system program '%s'\n",
@@ -702,7 +681,7 @@ void register_system_program_dll(RuntimeContext& ctx) {
         host->set_service_status(status, kStartPending, 0);
         u64 execute_mutex = 0;
         // Windows stops an idle installer service after a while; ten minutes
-        // without a client (open point, .docs/contracts/msi/process.md).
+        // without a client (open point).
         constexpr u32 kIdleMs = 10 * 60 * 1000;
         winapi::msi::run_installer_service(
             ctx.msi_mgr, [&] { host->set_service_status(status, kRunning, kAcceptStop | kAcceptShutdown); },

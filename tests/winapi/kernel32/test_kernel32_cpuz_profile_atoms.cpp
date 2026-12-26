@@ -5,7 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <capsule/vfs/host_filesystem.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <filesystem>
 #include <fstream>
 #include <thread>

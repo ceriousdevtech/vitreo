@@ -1,34 +1,30 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file kernel32_environment.cpp
-/// @brief The process environment block and the path APIs that read it.
+/// @file environment_ext.cpp
+/// @brief ExpandEnvironmentStrings and the path APIs that read the process environment.
 ///
-/// GetEnvironmentVariable / SetEnvironmentVariable and the environment strings
-/// block, ExpandEnvironmentStrings, and the path queries a guest uses to find
-/// itself: GetModuleFileName's directory, GetTempPath, GetFullPathName,
-/// GetCurrentDirectory, SearchPath, GetDiskFreeSpace.
+/// ExpandEnvironmentStringsA/W, GetFullPathNameW, GetShortPathNameW,
+/// GetTempFileNameW, GetTempPathW / GetTempPath2W, GetWindowsDirectoryW,
+/// GetSystemWow64DirectoryA/W, GetCurrentDirectoryW / SetCurrentDirectoryW, and
+/// SearchPathA/W with SetSearchPathMode.
 ///
 /// Environment values are guest-visible strings in a capsule, not host ones, so
-/// %-token expansion happens here rather than through getenv.
-///
-/// Split out of kernel32_ext.cpp. Contiguous and closed: the one anonymous
-/// helper it carries, expand_environment_percent_tokens, is used nowhere else,
-/// and nothing here needed a file-local helper from outside the region.
+/// %-token expansion happens here rather than through getenv. The anonymous
+/// helper expand_environment_percent_tokens is used nowhere else.
 
 #include "winapi/kernel32/kernel32_ext.hpp"
 #include "winapi/kernel32/kernel32_ext_internal.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/system/userenv/profile_environment.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
 #include "winapi/kernel32/filesystem/file_search.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "capsule/vfs/win_path.hpp"
 #include "capsule/vfs/win32_full_path.hpp"
 #include "capsule/vfs/path_encoding.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/kernel32/system/time.hpp"
 #include "core/memory/guest_memory.hpp"
 
@@ -40,7 +36,7 @@
 
 #include <sys/statvfs.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // Environment / Paths
@@ -62,36 +58,7 @@ std::string expand_environment_percent_tokens(
 
 // GetCurrentDirectoryW reports TCHAR (UTF-16) units, not host UTF-8 bytes.
 u32 utf8_utf16_units(std::string_view s) {
-    u32 units = 0;
-    usize i = 0;
-    while (i < s.size()) {
-        const u8 b = static_cast<u8>(s[i]);
-        u32 cp = 0;
-        if ((b & 0x80) == 0) {
-            cp = b;
-            i += 1;
-        } else if ((b & 0xE0) == 0xC0 && i + 1 < s.size()) {
-            cp = (static_cast<u32>(b & 0x1F) << 6) |
-                 (static_cast<u8>(s[i + 1]) & 0x3F);
-            i += 2;
-        } else if ((b & 0xF0) == 0xE0 && i + 2 < s.size()) {
-            cp = (static_cast<u32>(b & 0x0F) << 12) |
-                 ((static_cast<u8>(s[i + 1]) & 0x3F) << 6) |
-                 (static_cast<u8>(s[i + 2]) & 0x3F);
-            i += 3;
-        } else if ((b & 0xF8) == 0xF0 && i + 3 < s.size()) {
-            cp = (static_cast<u32>(b & 0x07) << 18) |
-                 ((static_cast<u8>(s[i + 1]) & 0x3F) << 12) |
-                 ((static_cast<u8>(s[i + 2]) & 0x3F) << 6) |
-                 (static_cast<u8>(s[i + 3]) & 0x3F);
-            i += 4;
-        } else {
-            ++i;
-            continue;
-        }
-        units += (cp >= 0x10000u) ? 2u : 1u;
-    }
-    return units;
+    return static_cast<u32>(utf8_to_utf16_lossy(s).size());
 }
 
 } // namespace
@@ -863,4 +830,20 @@ void Kernel32ExtManager::impl_SearchPathCommon(Marshaler& m, bool wide) {
 }
 
 
-} // namespace vitreo::winapi
+void Kernel32ExtManager::impl_GetTempPath2W(Marshaler& m) {
+    // DWORD GetTempPath2W(DWORD nBufferLength, LPWSTR lpBuffer)
+    // Identical to GetTempPathW -- write the capsule temp path.
+    u32 buf_len = static_cast<u32>(m.arg(0));
+    GuestAddr buf_ptr = m.arg_ptr(1);
+    const char* temp = "C:\\Users\\Default\\AppData\\Local\\Temp\\";
+    u32 len = static_cast<u32>(std::strlen(temp));
+    if (buf_len == 0 || buf_ptr == 0) {
+        m.set_return(len + 1);
+        return;
+    }
+    u32 to_write = (len < buf_len) ? len : buf_len - 1;
+    write_wide_literal(buf_ptr, temp);
+    m.set_return(to_write);
+}
+
+} // namespace vitreo::winapi::kernel32

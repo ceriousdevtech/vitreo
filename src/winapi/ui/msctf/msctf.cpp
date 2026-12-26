@@ -1,15 +1,17 @@
 #include "msctf.hpp"
 
 #include <atomic>
+#include <memory>
 #include <cstdio>
 #include <mutex>
 #include <unordered_map>
 
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msctf {
 
 namespace {
 
@@ -256,6 +258,29 @@ void impl_SetInputScopeXML(Marshaler& m, windowing::HwndManager* hwnd_mgr) {
     m.set_return(kSOk);
 }
 
+/// The HwndManager the handlers captured by value (may be null).
+struct MsctfCtx {
+    windowing::HwndManager* hwnd_mgr;
+};
+
+void msctf_SetInputScope(Marshaler& m, MsctfCtx& c) { impl_SetInputScope(m, c.hwnd_mgr); }
+void msctf_SetInputScopes(Marshaler& m, MsctfCtx& c) { impl_SetInputScopes(m, c.hwnd_mgr); }
+void msctf_SetInputScopes2(Marshaler& m, MsctfCtx& c) { impl_SetInputScopes2(m, c.hwnd_mgr); }
+void msctf_SetInputScopeXML(Marshaler& m, MsctfCtx& c) { impl_SetInputScopeXML(m, c.hwnd_mgr); }
+
+constexpr ExportRow<MsctfCtx> kMsctfExports[] = {
+    // HRESULT SetInputScope(HWND, InputScope) -- stdcall 8.
+    row<MsctfCtx, msctf_SetInputScope>("SetInputScope", 0, 8),
+    // HRESULT SetInputScopes(HWND, const InputScope*, UINT, PWSTR*, UINT,
+    //                        PWSTR, PWSTR) -- stdcall 28.
+    row<MsctfCtx, msctf_SetInputScopes>("SetInputScopes", 0, 28),
+    // HRESULT SetInputScopes2(HWND, const InputScope*, UINT, IEnumString*,
+    //                         PWSTR, PWSTR) -- stdcall 24.
+    row<MsctfCtx, msctf_SetInputScopes2>("SetInputScopes2", 0, 24),
+    // HRESULT SetInputScopeXML(HWND, PWSTR) -- stdcall 8.
+    row<MsctfCtx, msctf_SetInputScopeXML>("SetInputScopeXML", 0, 8),
+};
+
 } // namespace
 
 std::optional<StoredInputScope> stored_input_scope(u32 hwnd) {
@@ -276,33 +301,8 @@ DllExports create_msctf_thunks(windowing::HwndManager* hwnd_mgr) {
     DllExports exports;
     exports.entries.reserve(4);
 
-    // HRESULT SetInputScope(HWND, InputScope) — stdcall 8.
-    exports.entries.push_back(ExportEntry{
-        "SetInputScope", 0,
-        [hwnd_mgr](Marshaler& m) { impl_SetInputScope(m, hwnd_mgr); },
-        8
-    });
-    // HRESULT SetInputScopes(HWND, const InputScope*, UINT, PWSTR*, UINT,
-    //                        PWSTR, PWSTR) — stdcall 28.
-    exports.entries.push_back(ExportEntry{
-        "SetInputScopes", 0,
-        [hwnd_mgr](Marshaler& m) { impl_SetInputScopes(m, hwnd_mgr); },
-        28
-    });
-    // HRESULT SetInputScopes2(HWND, const InputScope*, UINT, IEnumString*,
-    //                         PWSTR, PWSTR) — stdcall 24.
-    exports.entries.push_back(ExportEntry{
-        "SetInputScopes2", 0,
-        [hwnd_mgr](Marshaler& m) { impl_SetInputScopes2(m, hwnd_mgr); },
-        24
-    });
-    // HRESULT SetInputScopeXML(HWND, PWSTR) — stdcall 8.
-    exports.entries.push_back(ExportEntry{
-        "SetInputScopeXML", 0,
-        [hwnd_mgr](Marshaler& m) { impl_SetInputScopeXML(m, hwnd_mgr); },
-        8
-    });
+    append_rows(exports, kMsctfExports, std::make_shared<MsctfCtx>(MsctfCtx{hwnd_mgr}));
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msctf

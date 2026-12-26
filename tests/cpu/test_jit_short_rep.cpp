@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — REP MOVS/STOS lowering and the short-REP knob
+// JIT execution tests -- REP MOVS/STOS lowering and the short-REP knob
 
 #include "jit_exec_test_fixture.hpp"
 

@@ -43,7 +43,7 @@ TEST(D3D11DrawDumpConfig, ParsesTheMarkersTokens) {
 }
 
 TEST(D3D11DrawDumpConfig, SemanticMatchesTheInputSignatureByNameOrNameAndIndex) {
-    using graphics::DxbcSignatureElement;
+    using ::vitreo::graphics::DxbcSignatureElement;
     const std::vector<DxbcSignatureElement> signature = {
         DxbcSignatureElement{"SV_Position", 0, 0, 0xF, 3, 1, 0},
         DxbcSignatureElement{"TEXCOORD", 3, 1, 0x3, 3, 0, 0},
@@ -304,6 +304,12 @@ TEST_F(D3D11LiveDiagTest, IndirectArgumentBlocksFollowTheMeasuredBounds) {
     const GuestAddr cs = compute_shader(cs_lifetime, sizeof(cs_lifetime));
     ASSERT_NE(cs, 0u);
     context_call(69, {cs, 0, 0});  // CSSetShader
+    constexpr GuestAddr deferred_out = A6_ARG;
+    constexpr GuestAddr list_out = A6_ARG + 8;
+    ASSERT_EQ(device_call(27, {0, deferred_out}), d3d11::S_OK);
+    const GuestAddr deferred = memory.read_u64(deferred_out).value();
+    ASSERT_NE(deferred, 0u);
+    const GuestAddr immediate = context;
 
     std::ifstream in(std::string(VITREO_ORACLE_PROBE_DIR) +
                      "/d3d11_indirect_args_bounds_probe.expected");
@@ -345,11 +351,95 @@ TEST_F(D3D11LiveDiagTest, IndirectArgumentBlocksFollowTheMeasuredBounds) {
                                  : backend.state.indirect_draws == draws + 1;
         EXPECT_EQ(reached, ran) << "WARP " << (ran ? "ran" : "dropped")
                                 << ": " << row;
+        if (call == "DrawIndexedInstancedIndirect") {
+            const unsigned before_replay = backend.state.indirect_draws;
+            context = deferred;
+            context_call(11, {vs, 0, 0});
+            context_call(24, {4});
+            context_call(19, {indices, 57, 0});
+            context_call(39, {args, offset});
+            context_call(114, {0, list_out});
+            ASSERT_EQ(cpu.gpr.rax, d3d11::S_OK);
+            const auto list = memory.read_u64(list_out).value();
+            ASSERT_NE(list, 0u);
+            context = immediate;
+            EXPECT_EQ(backend.state.indirect_draws, before_replay);
+            // Release the public buffer reference, then replay twice. The
+            // sealed list must keep the buffer usable for both submissions.
+            set_arg(0, args);
+            d3d11.impl_BufferMethod(marshaler, 2);
+            for (unsigned pass = 1; pass <= 2; ++pass) {
+                context_call(58, {list, 1});
+                EXPECT_EQ(backend.state.indirect_draws,
+                          before_replay + (ran ? pass : 0)) << row;
+            }
+            set_arg(0, list);
+            d3d11.impl_CommandListMethod(marshaler, 2);
+        }
         ++rows;
         ran_rows += ran ? 1 : 0;
     }
     EXPECT_EQ(rows, 26u) << "every measured row";
     EXPECT_EQ(ran_rows, 8u) << "the in-bounds, aligned rows";
+}
+
+TEST_F(D3D11ManagerX86Test, ReplaysIndexedIndirectDrawFromStdcallArguments) {
+    for (usize index = 0; index < 10; ++index) set_arg(index, 0);
+    set_arg(1, d3d11::DRIVER_TYPE_HARDWARE);
+    set_arg(6, d3d11::SDK_VERSION);
+    set_arg(7, DEVICE_OUT);
+    set_arg(8, LEVEL_OUT);
+    set_arg(9, CONTEXT_OUT);
+    Marshaler marshaler(memory);
+    marshaler.attach_cpu(cpu);
+    d3d11.impl_D3D11CreateDevice(marshaler);
+    ASSERT_EQ(cpu.gpr.rax, d3d11::S_OK);
+    const u32 device = memory.read_u32(DEVICE_OUT).value();
+    const u32 immediate = memory.read_u32(CONTEXT_OUT).value();
+    constexpr u32 out = DATA_BASE + 0x1000;
+    constexpr u32 data = DATA_BASE + 0x1100;
+    const auto device_call = [&](usize slot, std::initializer_list<u32> args) {
+        set_arg(0, device);
+        usize index = 1;
+        for (const u32 value : args) set_arg(index++, value);
+        d3d11.impl_DeviceMethod(marshaler, slot);
+        EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK);
+        return memory.read_u32(out).value();
+    };
+    const auto context_call = [&](u32 self, usize slot,
+                                  std::initializer_list<u32> args) {
+        set_arg(0, self);
+        usize index = 1;
+        for (const u32 value : args) set_arg(index++, value);
+        d3d11.impl_ContextMethod(marshaler, slot);
+    };
+    ASSERT_TRUE(memory.write_bytes(data, dd_vs_wave, sizeof(dd_vs_wave)).is_ok());
+    const u32 shader = device_call(12, {data, sizeof(dd_vs_wave), 0, out});
+    ASSERT_NE(shader, 0u);
+    const auto make_buffer = [&](const std::array<u32, 6>& desc) {
+        EXPECT_TRUE(memory.write_bytes(data, reinterpret_cast<const u8*>(desc.data()),
+                                       sizeof(desc)).is_ok());
+        return device_call(3, {data, 0, out});
+    };
+    const u32 indices = make_buffer({32, 0, 0x2, 0, 0, 0});
+    const u32 indirect = make_buffer({40, 0, 0, 0, 0x10, 0});
+    ASSERT_NE(indices, 0u);
+    ASSERT_NE(indirect, 0u);
+    const u32 deferred = device_call(27, {0, out});
+    ASSERT_NE(deferred, 0u);
+    context_call(deferred, 11, {shader, 0, 0});
+    context_call(deferred, 24, {4});
+    context_call(deferred, 19, {indices, 57, 0});
+    const auto before = backend.state.indirect_draws;
+    // The Windows oracle executes a 20-byte block ending exactly at byte 40
+    // and drops the same draw at offset 24.
+    context_call(deferred, 39, {indirect, 20});
+    context_call(deferred, 39, {indirect, 24});
+    context_call(deferred, 114, {0, out});
+    ASSERT_EQ(cpu.gpr.rax, d3d11::S_OK);
+    EXPECT_EQ(backend.state.indirect_draws, before);
+    context_call(immediate, 58, {memory.read_u32(out).value(), 0});
+    EXPECT_EQ(backend.state.indirect_draws, before + 1);
 }
 
 }  // namespace

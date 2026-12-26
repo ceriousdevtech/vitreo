@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — shared vector emit primitives: vec_off, the x86 FMA NaN
+// Vitreo JIT -- shared vector emit primitives: vec_off, the x86 FMA NaN
 // fix-up, the SSE register copy and 128-bit fast load/store, the vector
 // block tail and the XMM qword store.
 //
@@ -86,7 +86,8 @@ void JitCompiler::emit_sse_reg_copy(u8 dst_xmm, u8 src_xmm, u16 fallback_op_id) 
     EMIT_SSE_OP_CALL();
 }
 
-void JitCompiler::emit_sse_load_mem128_fast(u8 dst_xmm, u8 guest_addr_reg, u32 mem_op_id) {
+void JitCompiler::emit_sse_load_mem128_fast(u8 dst_xmm, u8 guest_addr_reg,
+                                            u32 mem_op_id, bool aligned16) {
     const u32 off_lo = xmm_u64_off(dst_xmm, 0);
     const u32 off_hi = xmm_u64_off(dst_xmm, 1);
     auto emit_sse_helper = [&]() {
@@ -103,7 +104,7 @@ void JitCompiler::emit_sse_load_mem128_fast(u8 dst_xmm, u8 guest_addr_reg, u32 m
     // block can land all 16 bytes inline instead of calling the C helper.
     if (m_block_is_64bit && m_cfg.linear64 && m_cfg.linear64_vec128 && m_linear_base_pinned &&
         fits_ldr_q_offset(off_lo)) {
-        emit_linear64_load128(0, guest_addr_reg);
+        emit_linear64_load128(0, guest_addr_reg, aligned16);
         emit(arm64::str_q_uoff(0, REG_CPU_STATE, off_lo >> 4));
         return;
     }
@@ -255,9 +256,9 @@ void JitCompiler::emit_vec_store_span(u8 addr_reg, u32 lo_off, u32 hi_off,
     // An operand that runs into the next guest page takes the helper: a host
     // STR that faults on its second page may already have written its first,
     // and x86 writes none of a faulting store.
-    emit(arm64::ubfx_w(6, 9, 0, 12));
-    emit(arm64::add_w_imm(6, 6, last));
-    emit(arm64::lsr_w_imm(6, 6, 12));
+    emit(arm64::ubfx_w(16, 9, 0, 12));
+    emit(arm64::add_w_imm(16, 16, last));
+    emit(arm64::lsr_w_imm(16, 16, 12));
     const u32 cross_cbnz = static_cast<u32>(m_code_buf.size());
     emit(0);
     // One guest page, so one host page: its linear check byte, the probe
@@ -295,7 +296,7 @@ void JitCompiler::emit_vec_store_span(u8 addr_reg, u32 lo_off, u32 hi_off,
     auto disp = [](u32 from, u32 to) {
         return static_cast<i32>(to - from) * 4;
     };
-    m_code_buf[cross_cbnz] = arm64::cbnz_w(6, disp(cross_cbnz, helper_idx));
+    m_code_buf[cross_cbnz] = arm64::cbnz_w(16, disp(cross_cbnz, helper_idx));
     m_code_buf[page_cbnz] = arm64::cbnz_w(5, disp(page_cbnz, helper_idx));
     m_code_buf[b_done] = arm64::b_imm(disp(b_done, done_idx));
 }
@@ -408,7 +409,7 @@ void JitCompiler::finish_vector_block(u64 next_rip, bool is_last) {
 bool JitCompiler::emit_xmm_qword_store(u8 xmm, unsigned half,
                                        const DecodedInstruction& instr,
                                        const Operand& dst, u64 next_rip) {
-    // MOVSD/MOVLPS/MOVLPD/MOVHPS/MOVHPD m64, xmm store ONE quadword (Intel
+    // MOVSD/MOVLPS/MOVLPD/MOVHPS/MOVHPD m64, xmm store one quadword (Intel
     // SDM Vol. 2). As one 64-bit guest store a straddle into an unmapped or
     // read-only page faults before writing anything, as on x86; as two
     // 32-bit stores it wrote the low half first. The value sits in

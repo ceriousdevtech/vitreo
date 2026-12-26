@@ -1,0 +1,123 @@
+# shell_html_probe x86. Recorded 2026-11-28 on winoracle (Windows 10.0.26200.9974), interactive desktop session (schtasks /it), user owner.
+# winoracle is not a stock image: Chrome and Visual Studio registered ChromeHTML / VisualStudio.* under OpenWithProgids; the UserChoice is still MSEdgeHTM. In the desktop session Windows started the Open With picker for .html (new handlers since the choice was made); over SSH (no picker) it ran the UserChoice handler msedge.exe directly. started=[] lists the watched programs (msedge, notepad, OpenWith, rundll32) that started a new process; the probe closed only those.
+ptr=4
+[reg]
+html_default type=1 value=[htmlfile]
+html_content_type type=1 value=[text/html]
+html_perceived type=1 value=[text]
+html_openwithprogids values=[MSEdgeHTM(1) ChromeHTML(1) VisualStudio.html.9fd68f5b(1)]
+html_ext_shell rc=2
+html_userchoice type=1 value=[MSEdgeHTM]
+html_progid=htmlfile_default type=1 value=[HTML Document]
+html_progid=htmlfile_shell_default type=1 value=[open]
+html_progid=htmlfile_verbs keys=[print printto]
+html_progid=htmlfile_print_command type=2 value=["%systemroot%\system32\rundll32.exe" "%systemroot%\system32\mshtml.dll",PrintHTML "%1"]
+html_progid=htmlfile_print_delegate rc=2
+html_progid=htmlfile_printto_command type=2 value=["%systemroot%\system32\rundll32.exe" "%systemroot%\system32\mshtml.dll",PrintHTML "%1" "%2" "%3" "%4"]
+html_progid=htmlfile_printto_delegate rc=2
+html_progid=htmlfile_aumid rc=2
+html_progid=htmlfile_clsid type=1 value=[{25336920-03F9-11cf-8FD0-00AA00686F13}]
+html_progid=MSEdgeHTM_default type=1 value=[Microsoft Edge HTML Document]
+html_progid=MSEdgeHTM_shell_default rc=2
+html_progid=MSEdgeHTM_verbs keys=[open runas]
+html_progid=MSEdgeHTM_open_command type=1 value=["C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --single-argument %1]
+html_progid=MSEdgeHTM_open_delegate rc=2
+html_progid=MSEdgeHTM_runas_command type=1 value=["C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --do-not-de-elevate --single-argument %1]
+html_progid=MSEdgeHTM_runas_delegate rc=2
+html_progid=MSEdgeHTM_aumid type=1 value=[MSEdge]
+html_progid=MSEdgeHTM_clsid rc=2
+htm_default type=1 value=[htmlfile]
+htm_content_type type=1 value=[text/html]
+htm_perceived type=1 value=[text]
+htm_openwithprogids values=[MSEdgeHTM(1) ChromeHTML(1) VisualStudio.htm.9fd68f5b(1)]
+htm_ext_shell rc=2
+htm_userchoice type=1 value=[MSEdgeHTM]
+htm_progid=htmlfile_default type=1 value=[HTML Document]
+htm_progid=htmlfile_shell_default type=1 value=[open]
+htm_progid=htmlfile_verbs keys=[print printto]
+htm_progid=htmlfile_print_command type=2 value=["%systemroot%\system32\rundll32.exe" "%systemroot%\system32\mshtml.dll",PrintHTML "%1"]
+htm_progid=htmlfile_print_delegate rc=2
+htm_progid=htmlfile_printto_command type=2 value=["%systemroot%\system32\rundll32.exe" "%systemroot%\system32\mshtml.dll",PrintHTML "%1" "%2" "%3" "%4"]
+htm_progid=htmlfile_printto_delegate rc=2
+htm_progid=htmlfile_aumid rc=2
+htm_progid=htmlfile_clsid type=1 value=[{25336920-03F9-11cf-8FD0-00AA00686F13}]
+htm_progid=MSEdgeHTM_default type=1 value=[Microsoft Edge HTML Document]
+htm_progid=MSEdgeHTM_shell_default rc=2
+htm_progid=MSEdgeHTM_verbs keys=[open runas]
+htm_progid=MSEdgeHTM_open_command type=1 value=["C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --single-argument %1]
+htm_progid=MSEdgeHTM_open_delegate rc=2
+htm_progid=MSEdgeHTM_runas_command type=1 value=["C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --do-not-de-elevate --single-argument %1]
+htm_progid=MSEdgeHTM_runas_delegate rc=2
+htm_progid=MSEdgeHTM_aumid type=1 value=[MSEdge]
+htm_progid=MSEdgeHTM_clsid rc=2
+url_default type=1 value=[InternetShortcut]
+url_content_type rc=2
+url_perceived rc=2
+url_openwithprogids rc=2
+url_ext_shell rc=2
+url_userchoice type=1 value=[InternetShortcut]
+url_progid=InternetShortcut_default rc=2
+url_progid=InternetShortcut_shell_default rc=2
+url_progid=InternetShortcut_verbs keys=[Open print printto]
+url_progid=InternetShortcut_Open_command type=1 value=["C:\Windows\System32\rundll32.exe" "C:\Windows\System32\ieframe.dll",OpenURL %l]
+url_progid=InternetShortcut_Open_delegate rc=2
+url_progid=InternetShortcut_print_command type=1 value=["C:\Windows\System32\rundll32.exe" "C:\Windows\System32\mshtml.dll",PrintHTML "%1"]
+url_progid=InternetShortcut_print_delegate rc=2
+url_progid=InternetShortcut_printto_command type=1 value=["C:\Windows\System32\rundll32.exe" "C:\Windows\System32\mshtml.dll",PrintHTML "%1" "%2" "%3" "%4"]
+url_progid=InternetShortcut_printto_delegate rc=2
+url_progid=InternetShortcut_aumid rc=2
+url_progid=InternetShortcut_clsid type=1 value=[{FBF23B40-E3F0-101B-8488-00AA003E56F8}]
+[assoc]
+assoc_html_null_command hr=0x00000000 out=["C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --single-argument %1]
+assoc_html_null_executable hr=0x00000000 out=[C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe]
+assoc_html_null_friendlyapp hr=0x00000000 out=[Microsoft Edge]
+assoc_html_null_friendlydoc hr=0x00000000 out=[Microsoft Edge HTML Document]
+assoc_html_null_progid hr=0x00000000 out=[MSEdgeHTM]
+assoc_html_null_delegate hr=0x80070483 out=[]
+assoc_html_null_appid hr=0x00000000 out=[MSEdge]
+assoc_html_open_command hr=0x00000000 out=["C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --single-argument %1]
+assoc_html_open_delegate hr=0x80070483 out=[]
+assoc_html_edit_command hr=0x80070483 out=[]
+assoc_html_edit_delegate hr=0x80070483 out=[]
+assoc_html_print_command hr=0x80070483 out=[]
+assoc_html_print_delegate hr=0x80070483 out=[]
+assoc_htm_null_command hr=0x00000000 out=["C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --single-argument %1]
+assoc_htm_null_executable hr=0x00000000 out=[C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe]
+assoc_htm_null_friendlyapp hr=0x00000000 out=[Microsoft Edge]
+assoc_htm_null_friendlydoc hr=0x00000000 out=[Microsoft Edge HTML Document]
+assoc_htm_null_progid hr=0x00000000 out=[MSEdgeHTM]
+assoc_htm_null_delegate hr=0x80070483 out=[]
+assoc_htm_null_appid hr=0x00000000 out=[MSEdge]
+assoc_htm_open_command hr=0x00000000 out=["C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --single-argument %1]
+assoc_htm_open_delegate hr=0x80070483 out=[]
+assoc_htm_edit_command hr=0x80070483 out=[]
+assoc_htm_edit_delegate hr=0x80070483 out=[]
+assoc_htm_print_command hr=0x80070483 out=[]
+assoc_htm_print_delegate hr=0x80070483 out=[]
+assoc_url_null_command hr=0x00000000 out=["C:\Windows\System32\rundll32.exe" "C:\Windows\System32\ieframe.dll",OpenURL %l]
+assoc_url_null_executable hr=0x00000000 out=[C:\Windows\System32\ieframe.dll]
+assoc_url_null_friendlyapp hr=0x00000000 out=[Internet Browser]
+assoc_url_null_friendlydoc hr=0x00000000 out=[Internet Shortcut]
+assoc_url_null_progid hr=0x00000000 out=[InternetShortcut]
+assoc_url_null_delegate hr=0x80070483 out=[]
+assoc_url_null_appid hr=0x80070483 out=[]
+assoc_url_open_command hr=0x00000000 out=["C:\Windows\System32\rundll32.exe" "C:\Windows\System32\ieframe.dll",OpenURL %l]
+assoc_url_open_delegate hr=0x80070483 out=[]
+assoc_url_edit_command hr=0x80070483 out=[]
+assoc_url_edit_delegate hr=0x80070483 out=[]
+assoc_url_print_command hr=0x00000000 out=["C:\Windows\System32\rundll32.exe" "C:\Windows\System32\mshtml.dll",PrintHTML "%1"]
+assoc_url_print_delegate hr=0x80070483 out=[]
+[exec]
+seW_null ret=42 gle=0 started=[OpenWith.exe] ownui=0 blocked=0
+seW_open ret=42 gle=0 started=[OpenWith.exe] ownui=0 blocked=0
+seW_edit ret=31 gle=1155 started=[] ownui=0 blocked=0
+seW_zzverb ret=31 gle=1155 started=[] ownui=0 blocked=0
+seA_null ret=42 gle=0 started=[OpenWith.exe] ownui=0 blocked=0
+seeW_null ok=1 gle=0 inst=42 hproc=null started=[OpenWith.exe] ownui=0 blocked=0
+seeW_null_noui ok=1 gle=0 inst=42 hproc=null started=[OpenWith.exe] ownui=0 blocked=0
+seeW_null_noui_nocp ok=1 gle=0 inst=42 hproc=null started=[OpenWith.exe] ownui=0 blocked=0
+seeW_open_noui_noasync ok=1 gle=0 inst=42 hproc=null started=[OpenWith.exe] ownui=0 blocked=0
+seeW_edit_noui ok=0 gle=1155 inst=31 hproc=null started=[] ownui=0 blocked=0
+seeW_zzverb_noui ok=0 gle=1155 inst=31 hproc=null started=[] ownui=0 blocked=0
+seeA_null_noui ok=1 gle=0 inst=42 hproc=null started=[OpenWith.exe] ownui=0 blocked=0
+done

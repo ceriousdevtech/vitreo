@@ -5,6 +5,7 @@
 
 #include "winapi/graphics/opengl32/gl_drawable.hpp"
 
+#include "graphics/common/present_rate.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/contracts/backend_render_pass.hpp"
 #include "graphics/contracts/backend_swap_chain.hpp"
@@ -18,7 +19,7 @@
 #include <cstring>
 #include <string>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 std::optional<GlBufferSet> gl_buffers_named(u32 mode) noexcept {
     GlBufferSet s;
@@ -53,12 +54,12 @@ Registry& registry() {
     return *r;
 }
 
-std::unique_ptr<graphics::BackendTexture2D> make_color(graphics::GraphicsBackendDevice& device, u32 w,
+std::unique_ptr<::vitreo::graphics::BackendTexture2D> make_color(::vitreo::graphics::GraphicsBackendDevice& device, u32 w,
                                                        u32 h) {
-    graphics::BackendTexture2DDesc desc{};
+    ::vitreo::graphics::BackendTexture2DDesc desc{};
     desc.width = w;
     desc.height = h;
-    desc.pixel_format = graphics::PixelFormat::BGRA8Unorm;
+    desc.pixel_format = ::vitreo::graphics::PixelFormat::BGRA8Unorm;
     desc.render_target = true;
     desc.shader_resource = true;
     auto t = device.create_texture_2d(desc, nullptr, 0);
@@ -116,12 +117,12 @@ std::shared_ptr<GlDrawable> GlDrawable::attach(u64 hwnd, i32 format_index, u32 w
     if (format == nullptr) return nullptr;
     if (hwnd == 0) {
         // A DC without a window (a memory DC): rendering into a bitmap needs a
-        // PFD_DRAW_TO_BITMAP format, which no Vitreo format has (Phase 2).
+        // PFD_DRAW_TO_BITMAP format, which no Vitreo format has.
         gl_log_once(no_window, "UNIMPLEMENTED opengl32: rendering to a DC without a window "
                             "(PFD_DRAW_TO_BITMAP) has no drawable");
         return nullptr;
     }
-    graphics::GraphicsBackendDevice* device = graphics::active_backend_device();
+    ::vitreo::graphics::GraphicsBackendDevice* device = ::vitreo::graphics::active_backend_device();
     if (device == nullptr) {
         gl_log_once(no_device, "no graphics backend device: GL rendering has no drawable");
         return nullptr;
@@ -167,7 +168,7 @@ void GlDrawable::detach_all() {
 }
 
 void GlDrawable::window_destroyed() {
-    std::shared_ptr<graphics::BackendSwapChain> chain;
+    std::shared_ptr<::vitreo::graphics::BackendSwapChain> chain;
     {
         std::lock_guard<std::recursive_mutex> lock(m_mutex);
         end_pass_locked();
@@ -188,7 +189,7 @@ void GlDrawable::window_destroyed() {
 
 // ---- Construction and size -------------------------------------------------------
 
-GlDrawable::GlDrawable(graphics::GraphicsBackendDevice& device, const GlPixelFormat& format,
+GlDrawable::GlDrawable(::vitreo::graphics::GraphicsBackendDevice& device, const GlPixelFormat& format,
                        i32 format_index, u64 hwnd, u32 width, u32 height, GlSwapChainFactory factory)
     : m_device(device), m_format(format), m_format_index(format_index), m_hwnd(hwnd),
       m_factory(std::move(factory)) {
@@ -231,8 +232,8 @@ void GlDrawable::allocate_locked(u32 width, u32 height) {
     m_front = make_color(m_device, width, height);
     if (m_format.double_buffer) m_back = make_color(m_device, width, height);
     const GlBackendTargets targets = gl_backend_targets(m_format);
-    if (targets.depth_stencil != graphics::PixelFormat::Unknown) {
-        graphics::BackendTexture2DDesc desc{};
+    if (targets.depth_stencil != ::vitreo::graphics::PixelFormat::Unknown) {
+        ::vitreo::graphics::BackendTexture2DDesc desc{};
         desc.width = width;
         desc.height = height;
         desc.pixel_format = targets.depth_stencil;
@@ -241,7 +242,7 @@ void GlDrawable::allocate_locked(u32 width, u32 height) {
         if (m_depth_stencil && !m_depth_stencil->valid()) m_depth_stencil.reset();
     }
     if (!m_front || (m_format.double_buffer && !m_back) ||
-        (targets.depth_stencil != graphics::PixelFormat::Unknown && !m_depth_stencil)) {
+        (targets.depth_stencil != ::vitreo::graphics::PixelFormat::Unknown && !m_depth_stencil)) {
         std::fprintf(stderr, "[vitreo] opengl32: the backend refused a %ux%u drawable\n", width, height);
         m_back.reset();
         m_front.reset();
@@ -263,12 +264,12 @@ void GlDrawable::allocate_locked(u32 width, u32 height) {
 
 // ---- Targets ---------------------------------------------------------------------
 
-graphics::BackendTexture2D* GlDrawable::target(u32 buffer) {
+::vitreo::graphics::BackendTexture2D* GlDrawable::target(u32 buffer) {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     return target_locked(buffer);
 }
 
-graphics::BackendTexture2D* GlDrawable::target_locked(u32 buffer) {
+::vitreo::graphics::BackendTexture2D* GlDrawable::target_locked(u32 buffer) {
     // Spec 4.3.2: FRONT and LEFT read the front-left buffer, BACK the back-left.
     switch (buffer) {
     case GL_FRONT: case GL_LEFT: case GL_FRONT_LEFT: return m_front.get();
@@ -277,12 +278,12 @@ graphics::BackendTexture2D* GlDrawable::target_locked(u32 buffer) {
     }
 }
 
-u32 GlDrawable::draw_targets(u32 draw_buffer, std::array<graphics::BackendTexture2D*, 2>& out) {
+u32 GlDrawable::draw_targets(u32 draw_buffer, std::array<::vitreo::graphics::BackendTexture2D*, 2>& out) {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     return draw_targets_locked(draw_buffer, out);
 }
 
-u32 GlDrawable::draw_targets_locked(u32 draw_buffer, std::array<graphics::BackendTexture2D*, 2>& out) {
+u32 GlDrawable::draw_targets_locked(u32 draw_buffer, std::array<::vitreo::graphics::BackendTexture2D*, 2>& out) {
     out = {};
     const auto set = gl_buffers_named(draw_buffer);
     if (!set) return 0;   // GL_NONE
@@ -293,7 +294,7 @@ u32 GlDrawable::draw_targets_locked(u32 draw_buffer, std::array<graphics::Backen
     return n;
 }
 
-graphics::BackendTexture2D* GlDrawable::depth_stencil() {
+::vitreo::graphics::BackendTexture2D* GlDrawable::depth_stencil() {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     return m_depth_stencil.get();
 }
@@ -303,27 +304,27 @@ graphics::BackendTexture2D* GlDrawable::depth_stencil() {
 GlPassLayout GlDrawable::pass_layout(u32 draw_buffer) {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     GlPassLayout l;
-    std::array<graphics::BackendTexture2D*, 2> t{};
+    std::array<::vitreo::graphics::BackendTexture2D*, 2> t{};
     l.color_count = draw_targets_locked(draw_buffer, t);
-    l.depth_format = m_depth_stencil ? m_depth_stencil->desc().pixel_format : graphics::PixelFormat::Unknown;
+    l.depth_format = m_depth_stencil ? m_depth_stencil->desc().pixel_format : ::vitreo::graphics::PixelFormat::Unknown;
     l.has_stencil = m_depth_stencil && m_format.stencil_bits != 0;
     l.width = m_width;
     l.height = m_height;
     return l;
 }
 
-graphics::BackendRenderPass* GlDrawable::open_pass(u32 draw_buffer) {
+::vitreo::graphics::BackendRenderPass* GlDrawable::open_pass(u32 draw_buffer) {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     return open_pass_locked(draw_buffer);
 }
 
-graphics::BackendRenderPass* GlDrawable::open_pass_locked(u32 draw_buffer) {
-    std::array<graphics::BackendTexture2D*, 2> t{};
+::vitreo::graphics::BackendRenderPass* GlDrawable::open_pass_locked(u32 draw_buffer) {
+    std::array<::vitreo::graphics::BackendTexture2D*, 2> t{};
     const u32 n = draw_targets_locked(draw_buffer, t);
     if (m_pass && (n != m_pass_target_count || t != m_pass_targets)) end_pass_locked();
     if (m_pass) return m_pass.get();
     if (n == 0 && !m_depth_stencil) return nullptr;
-    graphics::BackendRenderPassDesc desc{};
+    ::vitreo::graphics::BackendRenderPassDesc desc{};
     for (u32 i = 0; i < n; ++i) desc.color_targets[i] = t[i];
     desc.preserve_color_contents = true;   // GL keeps what earlier work left there
     desc.depth_stencil_target = m_depth_stencil.get();
@@ -342,9 +343,9 @@ graphics::BackendRenderPass* GlDrawable::open_pass_locked(u32 draw_buffer) {
     return m_pass.get();
 }
 
-bool GlDrawable::record_draw(u32 draw_buffer, const graphics::BackendDrawCall& call) {
+bool GlDrawable::record_draw(u32 draw_buffer, const ::vitreo::graphics::BackendDrawCall& call) {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
-    graphics::BackendRenderPass* pass = open_pass_locked(draw_buffer);
+    ::vitreo::graphics::BackendRenderPass* pass = open_pass_locked(draw_buffer);
     if (pass == nullptr || !pass->draw(call)) return false;
     ++m_pending_draws;
     return true;
@@ -437,7 +438,7 @@ void GlDrawable::clear(const GlClearParams& p) {
     // Primitives issued before the clear are drawn before it.
     flush_pending_batch_locked();
     if (m_width == 0 || m_height == 0) return;
-    std::array<graphics::BackendTexture2D*, 2> t{};
+    std::array<::vitreo::graphics::BackendTexture2D*, 2> t{};
     const u32 n = draw_targets_locked(p.draw_buffer, t);
     const u32 channels = color_channels();
     u32 color_mask = 0;
@@ -462,7 +463,7 @@ void GlDrawable::clear(const GlClearParams& p) {
         whole = r[0] == 0 && r[1] == 0 && static_cast<u32>(r[2]) == m_width &&
                 static_cast<u32>(r[3]) == m_height;
     }
-    // Design 2: a load-action clear only when nothing restricts it and no
+    // A load-action clear only when nothing restricts it and no
     // draws are pending in the open pass (which a clear outside it would
     // reorder); otherwise a quad at the clear values inside the pass.
     const bool full_masks = (!color || color_mask == channels) &&
@@ -483,21 +484,21 @@ void GlDrawable::clear(const GlClearParams& p) {
     (void)draw_clear_quad_locked(p, color, depth, stencil);
 }
 
-graphics::BackendPipeline* GlDrawable::clear_pipeline_locked(u32 color_count, u32 write_mask) {
+::vitreo::graphics::BackendPipeline* GlDrawable::clear_pipeline_locked(u32 color_count, u32 write_mask) {
     const u32 key = (color_count << 8) | write_mask;
     auto& slot = m_clear_pipelines[key];
     if (slot) return slot.get();
-    graphics::BackendPipelineDesc desc{};
+    ::vitreo::graphics::BackendPipelineDesc desc{};
     desc.vertex_shader_msl = clear_vertex_msl();
     desc.fragment_shader_msl = clear_fragment_msl(color_count);
     desc.vertex_entry_point = "gl_clear_vertex";
     desc.fragment_entry_point = "gl_clear_fragment";
-    desc.color_format = color_count != 0 ? graphics::PixelFormat::BGRA8Unorm : graphics::PixelFormat::Unknown;
-    for (u32 i = 0; i < color_count; ++i) desc.color_formats[i] = graphics::PixelFormat::BGRA8Unorm;
+    desc.color_format = color_count != 0 ? ::vitreo::graphics::PixelFormat::BGRA8Unorm : ::vitreo::graphics::PixelFormat::Unknown;
+    for (u32 i = 0; i < color_count; ++i) desc.color_formats[i] = ::vitreo::graphics::PixelFormat::BGRA8Unorm;
     desc.color_write_mask = write_mask;
     desc.color_write_masks.fill(write_mask);
     desc.depth_attachment = m_depth_stencil != nullptr;
-    desc.depth_format = m_depth_stencil ? m_depth_stencil->desc().pixel_format : graphics::PixelFormat::Unknown;
+    desc.depth_format = m_depth_stencil ? m_depth_stencil->desc().pixel_format : ::vitreo::graphics::PixelFormat::Unknown;
     const u64 depth_code = static_cast<u64>(desc.depth_format);
     desc.cache_key = 0x474C434C52000000ull ^ (depth_code << 16) ^ key;   // "GLCLR"
     slot = m_device.create_pipeline(desc);
@@ -507,23 +508,23 @@ graphics::BackendPipeline* GlDrawable::clear_pipeline_locked(u32 color_count, u3
 
 bool GlDrawable::draw_clear_quad_locked(const GlClearParams& p, bool color, bool depth, bool stencil) {
     static std::atomic<bool> logged{false};
-    graphics::BackendRenderPass* pass = open_pass_locked(p.draw_buffer);
+    ::vitreo::graphics::BackendRenderPass* pass = open_pass_locked(p.draw_buffer);
     if (pass == nullptr) return false;
     u32 write_mask = 0;
     if (color) {
         for (u32 i = 0; i < 4; ++i) write_mask |= p.color_mask[i] ? (1u << i) : 0u;
         write_mask &= color_channels();
     }
-    graphics::BackendPipeline* pipeline = clear_pipeline_locked(m_pass_target_count, write_mask);
+    ::vitreo::graphics::BackendPipeline* pipeline = clear_pipeline_locked(m_pass_target_count, write_mask);
     if (pipeline == nullptr) {
         gl_log_once(logged, "the backend refused the glClear pipeline");
         return false;
     }
     const std::array<float, 4> depth_constants{p.depth_value, 0.0f, 0.0f, 0.0f};
     std::array<float, 4> color_constants = p.color_value;
-    graphics::BackendDrawCall call{};
+    ::vitreo::graphics::BackendDrawCall call{};
     call.pipeline = pipeline;
-    call.topology = graphics::BackendPrimitiveTopology::TriangleStrip;
+    call.topology = ::vitreo::graphics::BackendPrimitiveTopology::TriangleStrip;
     call.vertex_count = 4;
     call.viewport = {0.0f, 0.0f, static_cast<float>(m_width), static_cast<float>(m_height), 0.0f, 1.0f};
     if (p.scissor) {
@@ -535,11 +536,11 @@ bool GlDrawable::draw_clear_quad_locked(const GlClearParams& p, bool color, bool
     call.vertex_constants_size = sizeof(depth_constants);
     call.fragment_constants = color_constants.data();
     call.fragment_constants_size = sizeof(color_constants);
-    call.cull_mode = graphics::BackendCullMode::None;
+    call.cull_mode = ::vitreo::graphics::BackendCullMode::None;
     // Depth: written unconditionally (compare Always) when cleared.
     call.depth_test_enabled = depth;
     call.depth_write_enabled = depth;
-    call.depth_compare = graphics::BackendCompare::Always;
+    call.depth_compare = ::vitreo::graphics::BackendCompare::Always;
     // Stencil: every pixel replaced with the value under the write mask.
     if (stencil) {
         const u32 all = (1u << m_format.stencil_bits) - 1u;
@@ -547,11 +548,11 @@ bool GlDrawable::draw_clear_quad_locked(const GlClearParams& p, bool color, bool
         call.stencil_read_mask = 0xFF;
         call.stencil_write_mask = static_cast<u8>(p.stencil_mask & all);
         call.stencil_reference = p.stencil_value & all;
-        graphics::BackendStencilFaceDesc face{};
-        face.stencil_fail = graphics::BackendStencilOperation::Keep;
-        face.depth_fail = graphics::BackendStencilOperation::Replace;
-        face.pass = graphics::BackendStencilOperation::Replace;
-        face.compare = graphics::BackendCompare::Always;
+        ::vitreo::graphics::BackendStencilFaceDesc face{};
+        face.stencil_fail = ::vitreo::graphics::BackendStencilOperation::Keep;
+        face.depth_fail = ::vitreo::graphics::BackendStencilOperation::Replace;
+        face.pass = ::vitreo::graphics::BackendStencilOperation::Replace;
+        face.compare = ::vitreo::graphics::BackendCompare::Always;
         call.front_stencil = face;
         call.back_stencil = face;
     }
@@ -608,7 +609,7 @@ void GlDrawable::run_presents() {
 
 void GlDrawable::present_one(const PresentRequest& request) {
     static std::atomic<bool> no_view{false};
-    std::shared_ptr<graphics::BackendSwapChain> chain;
+    std::shared_ptr<::vitreo::graphics::BackendSwapChain> chain;
     GlSwapChainFactory factory;
     {
         std::lock_guard<std::recursive_mutex> lock(m_mutex);
@@ -623,7 +624,7 @@ void GlDrawable::present_one(const PresentRequest& request) {
         // The first present makes the swap chain (MetalSwapchain's constructor
         // synchronises with the main thread), then installs it unless the
         // window was destroyed meanwhile.
-        std::shared_ptr<graphics::BackendSwapChain> made = factory(m_hwnd, request.width, request.height);
+        std::shared_ptr<::vitreo::graphics::BackendSwapChain> made = factory(m_hwnd, request.width, request.height);
         if (made && !made->valid()) made.reset();
         {
             std::lock_guard<std::recursive_mutex> lock(m_mutex);
@@ -637,8 +638,9 @@ void GlDrawable::present_one(const PresentRequest& request) {
     }
     if (!chain) return;
     if (chain->desc().width != request.width || chain->desc().height != request.height) {
-        (void)chain->resize(request.width, request.height, graphics::PixelFormat::BGRA8Unorm, 2);
+        (void)chain->resize(request.width, request.height, ::vitreo::graphics::PixelFormat::BGRA8Unorm, 2);
     }
+    ::vitreo::graphics::note_present_api(::vitreo::graphics::PresentApi::OpenGL);
     (void)chain->present_texture(request.source.get(), kPresentInterval, 0);
 }
 
@@ -672,7 +674,7 @@ bool GlDrawable::swap() {
                 // into. The back buffer becomes a copy of it instead
                 // (PFD_SWAP_EXCHANGE: the back holds the old front), and the
                 // presented texture lives until its present ends.
-                std::shared_ptr<graphics::BackendTexture2D> copy = make_color(m_device, m_width, m_height);
+                std::shared_ptr<::vitreo::graphics::BackendTexture2D> copy = make_color(m_device, m_width, m_height);
                 if (copy && m_device.copy_texture_2d_region(copy.get(), 0, 0, m_front.get(), 0, 0, m_width,
                                                             m_height)) {
                     m_front = std::move(copy);
@@ -723,7 +725,7 @@ void GlDrawable::finish() {
 bool GlDrawable::read_color(u32 buffer, std::vector<u8>& bgra) {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     end_pass_locked();
-    graphics::BackendTexture2D* t = target_locked(buffer);
+    ::vitreo::graphics::BackendTexture2D* t = target_locked(buffer);
     if (t == nullptr) return false;
     bgra.assign(static_cast<usize>(m_width) * m_height * 4u, 0);
     return t->readback(0, bgra.data(), m_width * 4u);
@@ -735,7 +737,7 @@ bool GlDrawable::read_depth(std::vector<float>& depth) {
     if (!m_depth_stencil) return false;
     const usize count = static_cast<usize>(m_width) * m_height;
     depth.assign(count, 0.0f);
-    if (m_depth_stencil->desc().pixel_format == graphics::PixelFormat::D16Unorm) {
+    if (m_depth_stencil->desc().pixel_format == ::vitreo::graphics::PixelFormat::D16Unorm) {
         std::vector<u16> raw(count, 0);
         if (!m_depth_stencil->readback(0, raw.data(), m_width * 2u)) return false;
         for (usize i = 0; i < count; ++i) depth[i] = static_cast<float>(raw[i]) / 65535.0f;

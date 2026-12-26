@@ -8,9 +8,10 @@
 /// com_core_thunks*.cpp.
 
 #include "com_core.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "com_core_internal.hpp"
+#include "winapi/com/com_switches.hpp"
 
 #include <optional>
 #include <cstdio>
@@ -18,7 +19,7 @@
 
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 // =============================================================================
 // Thread COM apartment state
@@ -89,12 +90,10 @@ constexpr GuestAddr kOleTlsArenaMin = 0x5E0A0000;
 
 namespace {
 
-// VITREO_COM_DIAG, or the /tmp/vitreo-com-diag marker file: a store-launched
-// guest does not reliably inherit the environment.
+// The COM diagnostic switch, or its marker file: a store-launched guest does
+// not reliably inherit the environment (com_switches.def).
 bool com_diag_enabled() {
-    static const bool enabled = std::getenv("VITREO_COM_DIAG") != nullptr ||
-                                ::access("/tmp/vitreo-com-diag", F_OK) == 0;
-    return enabled;
+    return switches::com::com_diag.enabled();
 }
 
 } // namespace
@@ -342,6 +341,15 @@ void ComCoreManager::release_apartment_resources(Marshaler& m, GuestAddr key) {
         }
     }
     for (const GuestAddr object : class_objects) guest_iunknown_release(m, object);
+    // The STA's message filter goes with it (CoRegisterMessageFilter holds a
+    // reference until revoked or the apartment ends).
+    GuestAddr filter = 0;
+    {
+        std::lock_guard<std::mutex> lock(m_com_mutex);
+        auto it = m_apartments.find(key);
+        if (it != m_apartments.end()) std::swap(filter, it->second.message_filter);
+    }
+    if (filter != 0) guest_iunknown_release(m, filter);
     std::vector<GuestAddr> libraries;
     {
         std::lock_guard<std::mutex> lock(m_com_mutex);
@@ -369,8 +377,7 @@ u32 ComCoreManager::co_increment_mta_usage(GuestAddr* cookie) {
     const GuestAddr value = m_next_mta_usage_cookie++;
     m_mta_usage_cookies.insert(value);
     *cookie = value;
-    static const bool com_diag = std::getenv("VITREO_COM_DIAG") != nullptr;
-    if (com_diag) {
+    if (switches::com::com_diag_env_only.enabled()) {
         std::fprintf(stderr, "[com_diag pid=%d] CoIncrementMTAUsage\n",
                      static_cast<int>(::getpid()));
     }
@@ -692,4 +699,4 @@ void ComCoreManager::ole_uninitialize(Marshaler& m) {
     co_uninitialize(m);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

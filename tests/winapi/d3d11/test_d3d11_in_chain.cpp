@@ -94,7 +94,6 @@ TEST(D3D11InChainClassTest, RecordsCopiesValuesAndGettersAreClassA) {
 }
 
 TEST(D3D11InChainClassTest, ClassCountsMatchTheContractInventory) {
-    // .docs/contracts/d3d11.md, "In-chain contract classes": 93 / 49 / 7.
     usize a = 0, r = 0, none = 0;
     for (usize slot = 0; slot < d3d11::CONTEXT_METHOD_NAMES.size(); ++slot) {
         switch (d3d11::context_method_in_chain_class(slot)) {

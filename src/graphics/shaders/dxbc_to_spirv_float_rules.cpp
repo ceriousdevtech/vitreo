@@ -32,8 +32,11 @@ u32 DxbcTranslator::make_uvec4_imm(u32 x, u32 y, u32 z, u32 w) {
 // false, `x == x` and `x >= x` to true. isnan() itself is honoured there,
 // for loaded and computed values alike (measured on an M4 Pro, Relaxed and
 // Safe), so every NaN-observing lane of a compare is decided by it instead.
-// An immediate without a NaN needs no test.
+// An immediate without a NaN needs no test. In a Safe library the compare
+// itself is IEEE-754's, and the tests would only repeat it (3-5% of the code
+// of Satisfactory's light passes).
 u32 DxbcTranslator::source_nan_lanes(const Sm4Operand& operand, u32 value) {
+    if (m_safe_math) return 0;
     if (operand.is_immediate || operand.type == Sm4OperandType::Immediate32) {
         bool any_nan = false;
         for (const float component : operand.immediate) {

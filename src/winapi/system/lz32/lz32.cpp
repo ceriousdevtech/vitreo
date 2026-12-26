@@ -4,6 +4,7 @@
 #include "lz32.hpp"
 
 #include "capsule/vfs/vfs.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -13,7 +14,7 @@
 #include <span>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline lz32 {
 
 namespace {
 
@@ -287,9 +288,10 @@ void Lz32Manager::close(i32 handle) {
     files_.erase(file);
 }
 
-DllExports create_lz32_thunks(Lz32Manager& manager) {
-    const auto open_file = [&manager](bool wide) {
-        return [&manager, wide](Marshaler& m) {
+namespace {
+
+template <bool wide>
+void lz32_LZOpenFile(Marshaler& m, Lz32Manager& manager) {
             const auto path = wide ? m.read_wide_string(m.arg_ptr(0))
                                    : m.read_ansi_string(m.arg_ptr(0));
             const GuestAddr ofstruct_address = m.arg_ptr(1);
@@ -309,10 +311,10 @@ DllExports create_lz32_thunks(Lz32Manager& manager) {
                 }
             }
             m.set_return(static_cast<u32>(result.handle));
-        };
-    };
-    const auto expanded_name = [&manager](bool wide) {
-        return [&manager, wide](Marshaler& m) {
+}
+
+template <bool wide>
+void lz32_GetExpandedName(Marshaler& m, Lz32Manager& manager) {
             const auto path = wide ? m.read_wide_string(m.arg_ptr(0))
                                    : m.read_ansi_string(m.arg_ptr(0));
             const GuestAddr buffer = m.arg_ptr(1);
@@ -328,29 +330,38 @@ DllExports create_lz32_thunks(Lz32Manager& manager) {
                 if (written.is_err()) result.code = lz_errors::BADVALUE;
             }
             m.set_return(static_cast<u32>(result.code));
-        };
-    };
+}
 
-    DllExports exports;
-    exports.entries.reserve(6);
-    exports.entries.push_back({"LZOpenFileA", 9, open_file(false), 12});
-    exports.entries.push_back({"LZOpenFileW", 10, open_file(true), 12});
-    exports.entries.push_back({"LZCopy", 5,
-        [&manager](Marshaler& m) {
+void lz32_LZCopy(Marshaler& m, Lz32Manager& manager) {
             const i32 result = manager.copy(
                 static_cast<i32>(m.arg(0)), static_cast<i32>(m.arg(1)));
             m.set_return(static_cast<u32>(result));
-        }, 8});
-    exports.entries.push_back({"LZClose", 3,
-        [&manager](Marshaler& m) {
+}
+
+void lz32_LZClose(Marshaler& m, Lz32Manager& manager) {
             manager.close(static_cast<i32>(m.arg(0)));
             m.set_return(0);
-        }, 4});
+}
+
+// Every lz32 export, in registration order (thunk addresses follow it).
+constexpr ExportRow<Lz32Manager> kLz32Exports[] = {
+    row<Lz32Manager, lz32_LZOpenFile<false>>("LZOpenFileA", 9, 12),
+    row<Lz32Manager, lz32_LZOpenFile<true>>("LZOpenFileW", 10, 12),
+    row<Lz32Manager, lz32_LZCopy>("LZCopy", 5, 8),
+    row<Lz32Manager, lz32_LZClose>("LZClose", 3, 4),
     // GetExpandedNameA/W: two LPSTR/LPWSTR arguments, stdcall 8.
     // https://learn.microsoft.com/en-us/windows/win32/api/lzexpand/nf-lzexpand-getexpandednamea
-    exports.entries.push_back({"GetExpandedNameA", 7, expanded_name(false), 8});
-    exports.entries.push_back({"GetExpandedNameW", 8, expanded_name(true), 8});
+    row<Lz32Manager, lz32_GetExpandedName<false>>("GetExpandedNameA", 7, 8),
+    row<Lz32Manager, lz32_GetExpandedName<true>>("GetExpandedNameW", 8, 8),
+};
+
+}  // namespace
+
+DllExports create_lz32_thunks(Lz32Manager& manager) {
+    DllExports exports;
+    exports.entries.reserve(6);
+    append_rows(exports, kLz32Exports, manager);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::lz32

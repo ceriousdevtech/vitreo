@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dwrite {
 
 /// Formatting a text range carries (IDWriteTextLayout range setters).
 /// Every GuestAddr here is a COM reference this state holds.
@@ -81,4 +81,4 @@ struct DWriteManager::TextState {
     void invalidate() { formatted.reset(); format_error = 0; }
 };
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::dwrite

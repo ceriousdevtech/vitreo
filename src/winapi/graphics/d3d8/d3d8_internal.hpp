@@ -10,19 +10,18 @@
 #include <array>
 #include <map>
 #include <vector>
+#include <vitreo/winapi/hresult.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d8 {
 
-namespace d3d8 {
-
-constexpr u32 S_FALSE = 1;
+using hresult::S_FALSE;
 constexpr u32 D3DERR_NOTAVAILABLE = 0x8876086Au;
 constexpr u32 D3DERR_NOTFOUND = 0x88760866u;
-constexpr u32 E_NOINTERFACE = 0x80004002u;
-constexpr u32 E_POINTER = 0x80004003u;
-constexpr u32 E_NOTIMPL = 0x80004001u;
-constexpr u32 E_FAIL = 0x80004005u;
-constexpr u32 E_OUTOFMEMORY = 0x8007000Eu;
+using hresult::E_NOINTERFACE;
+using hresult::E_POINTER;
+using hresult::E_NOTIMPL;
+using hresult::E_FAIL;
+using hresult::E_OUTOFMEMORY;
 
 /// @p base plus a generated (non-negative) structure offset.
 [[nodiscard]] constexpr GuestAddr at(GuestAddr base, i32 offset) {
@@ -34,10 +33,6 @@ constexpr u32 D3D9_SDK_VERSION = 32;
 
 /// D3D9 slot of a method, resolved by name from the D3D9 vtable tables once.
 [[nodiscard]] usize d3d9_slot(D3D9InterfaceId iface, const char* name);
-
-}  // namespace d3d8
-
-using d3d8::at;
 
 #define D3D8_SLOT9(IFACE, NAME)                                               \
     ([]() -> usize {                                                          \
@@ -102,4 +97,4 @@ struct D3D8Manager::DeviceState {
     bool cursor_set{false};
 };
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d8

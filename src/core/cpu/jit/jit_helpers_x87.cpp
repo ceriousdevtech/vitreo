@@ -121,8 +121,8 @@ extern "C" void jit_fpu_math(CpuState* cpu, u32 opcode) {
         double r = ieee ? std::remainder(a, b) : std::fmod(a, b);
         // An exactly-zero remainder takes the DIVIDEND's sign, whatever the
         // rounding mode: std::remainder/std::fmod subtract, so RC=round-down
-        // turns `1.0 rem 1.0` into -0.0. Confirmed +0 on silicon (Windows,
-        // 2026-08-30). Mirrors exec_fpu.
+        // turns `1.0 rem 1.0` into -0.0. Confirmed +0 on silicon (Windows).
+        // Mirrors exec_fpu.
         if (r == 0.0) {
             r = std::signbit(a) ? -0.0 : 0.0;
         }

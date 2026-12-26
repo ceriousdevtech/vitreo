@@ -1,0 +1,266 @@
+probe=dwrite_alpha_texture arch=amd64
+glyphs l=79 H=43 space=3
+l.v1.default create hr=0x80070057
+l.v2.default.aa0 create hr=0x80070057
+l.v2.default.aa1 create hr=0x80070057
+l.v1.aliased create hr=0x00000000
+l.v1.aliased.bounds0 hr=0x00000000 rect=1,-9,2,0
+l.v1.aliased.texture0 hr=0x00000000 w=1 h=9 bpp=1 tail=ee
+l.v1.aliased.row0.00 ff
+l.v1.aliased.row0.01 ff
+l.v1.aliased.row0.02 ff
+l.v1.aliased.row0.03 ff
+l.v1.aliased.row0.04 ff
+l.v1.aliased.row0.05 ff
+l.v1.aliased.row0.06 ff
+l.v1.aliased.row0.07 ff
+l.v1.aliased.row0.08 ff
+l.v1.aliased.small0 hr=0x8007007a
+l.v1.aliased.wide0 hr=0x00000000 border_nonzero=0
+l.v1.aliased.bounds1 hr=0x00000000 rect=0,0,0,0
+l.v2.aliased.aa0 create hr=0x00000000
+l.v2.aliased.aa0.bounds0 hr=0x00000000 rect=1,-9,2,0
+l.v2.aliased.aa0.texture0 hr=0x00000000 w=1 h=9 bpp=1 tail=ee
+l.v2.aliased.aa0.row0.00 ff
+l.v2.aliased.aa0.row0.01 ff
+l.v2.aliased.aa0.row0.02 ff
+l.v2.aliased.aa0.row0.03 ff
+l.v2.aliased.aa0.row0.04 ff
+l.v2.aliased.aa0.row0.05 ff
+l.v2.aliased.aa0.row0.06 ff
+l.v2.aliased.aa0.row0.07 ff
+l.v2.aliased.aa0.row0.08 ff
+l.v2.aliased.aa0.small0 hr=0x8007007a
+l.v2.aliased.aa0.wide0 hr=0x00000000 border_nonzero=0
+l.v2.aliased.aa0.bounds1 hr=0x00000000 rect=0,0,0,0
+l.v2.aliased.aa1 create hr=0x00000000
+l.v2.aliased.aa1.bounds0 hr=0x00000000 rect=1,-9,2,0
+l.v2.aliased.aa1.texture0 hr=0x00000000 w=1 h=9 bpp=1 tail=ee
+l.v2.aliased.aa1.row0.00 ff
+l.v2.aliased.aa1.row0.01 ff
+l.v2.aliased.aa1.row0.02 ff
+l.v2.aliased.aa1.row0.03 ff
+l.v2.aliased.aa1.row0.04 ff
+l.v2.aliased.aa1.row0.05 ff
+l.v2.aliased.aa1.row0.06 ff
+l.v2.aliased.aa1.row0.07 ff
+l.v2.aliased.aa1.row0.08 ff
+l.v2.aliased.aa1.small0 hr=0x8007007a
+l.v2.aliased.aa1.wide0 hr=0x00000000 border_nonzero=0
+l.v2.aliased.aa1.bounds1 hr=0x00000000 rect=0,0,0,0
+l.v1.gdiclassic create hr=0x00000000
+l.v1.gdiclassic.bounds0 hr=0x00000000 rect=0,0,0,0
+l.v1.gdiclassic.bounds1 hr=0x00000000 rect=0,-9,3,0
+l.v1.gdiclassic.texture1 hr=0x00000000 w=3 h=9 bpp=3 tail=ee
+l.v1.gdiclassic.row1.00 002b80d5ffaa550000
+l.v1.gdiclassic.row1.01 002b80d5ffaa550000
+l.v1.gdiclassic.row1.02 002b80d5ffaa550000
+l.v1.gdiclassic.row1.03 002b80d5ffaa550000
+l.v1.gdiclassic.row1.04 002b80d5ffaa550000
+l.v1.gdiclassic.row1.05 002b80d5ffaa550000
+l.v1.gdiclassic.row1.06 002b80d5ffaa550000
+l.v1.gdiclassic.row1.07 002b80d5ffaa550000
+l.v1.gdiclassic.row1.08 002b80d5ffaa550000
+l.v1.gdiclassic.small1 hr=0x8007007a
+l.v1.gdiclassic.wide1 hr=0x00000000 border_nonzero=0
+l.v2.gdiclassic.aa0 create hr=0x00000000
+l.v2.gdiclassic.aa0.bounds0 hr=0x00000000 rect=0,0,0,0
+l.v2.gdiclassic.aa0.bounds1 hr=0x00000000 rect=0,-9,3,0
+l.v2.gdiclassic.aa0.texture1 hr=0x00000000 w=3 h=9 bpp=3 tail=ee
+l.v2.gdiclassic.aa0.row1.00 002b80d5ffaa550000
+l.v2.gdiclassic.aa0.row1.01 002b80d5ffaa550000
+l.v2.gdiclassic.aa0.row1.02 002b80d5ffaa550000
+l.v2.gdiclassic.aa0.row1.03 002b80d5ffaa550000
+l.v2.gdiclassic.aa0.row1.04 002b80d5ffaa550000
+l.v2.gdiclassic.aa0.row1.05 002b80d5ffaa550000
+l.v2.gdiclassic.aa0.row1.06 002b80d5ffaa550000
+l.v2.gdiclassic.aa0.row1.07 002b80d5ffaa550000
+l.v2.gdiclassic.aa0.row1.08 002b80d5ffaa550000
+l.v2.gdiclassic.aa0.small1 hr=0x8007007a
+l.v2.gdiclassic.aa0.wide1 hr=0x00000000 border_nonzero=0
+l.v2.gdiclassic.aa1 create hr=0x00000000
+l.v2.gdiclassic.aa1.bounds0 hr=0x00000000 rect=0,-9,3,0
+l.v2.gdiclassic.aa1.texture0 hr=0x00000000 w=3 h=9 bpp=1 tail=ee
+l.v2.gdiclassic.aa1.row0.00 20ff40
+l.v2.gdiclassic.aa1.row0.01 20ff40
+l.v2.gdiclassic.aa1.row0.02 20ff40
+l.v2.gdiclassic.aa1.row0.03 20ff40
+l.v2.gdiclassic.aa1.row0.04 20ff40
+l.v2.gdiclassic.aa1.row0.05 20ff40
+l.v2.gdiclassic.aa1.row0.06 20ff40
+l.v2.gdiclassic.aa1.row0.07 20ff40
+l.v2.gdiclassic.aa1.row0.08 20ff40
+l.v2.gdiclassic.aa1.small0 hr=0x8007007a
+l.v2.gdiclassic.aa1.wide0 hr=0x00000000 border_nonzero=0
+l.v2.gdiclassic.aa1.bounds1 hr=0x00000000 rect=0,0,0,0
+l.v1.gdinatural create hr=0x00000000
+l.v1.gdinatural.bounds0 hr=0x00000000 rect=0,0,0,0
+l.v1.gdinatural.bounds1 hr=0x00000000 rect=0,-9,3,0
+l.v1.gdinatural.texture1 hr=0x00000000 w=3 h=9 bpp=3 tail=ee
+l.v1.gdinatural.row1.00 002b80d5ffaa550000
+l.v1.gdinatural.row1.01 002b80d5ffaa550000
+l.v1.gdinatural.row1.02 002b80d5ffaa550000
+l.v1.gdinatural.row1.03 002b80d5ffaa550000
+l.v1.gdinatural.row1.04 002b80d5ffaa550000
+l.v1.gdinatural.row1.05 002b80d5ffaa550000
+l.v1.gdinatural.row1.06 002b80d5ffaa550000
+l.v1.gdinatural.row1.07 002b80d5ffaa550000
+l.v1.gdinatural.row1.08 002b80d5ffaa550000
+l.v1.gdinatural.small1 hr=0x8007007a
+l.v1.gdinatural.wide1 hr=0x00000000 border_nonzero=0
+l.v2.gdinatural.aa0 create hr=0x00000000
+l.v2.gdinatural.aa0.bounds0 hr=0x00000000 rect=0,0,0,0
+l.v2.gdinatural.aa0.bounds1 hr=0x00000000 rect=0,-9,3,0
+l.v2.gdinatural.aa0.texture1 hr=0x00000000 w=3 h=9 bpp=3 tail=ee
+l.v2.gdinatural.aa0.row1.00 002b80d5ffaa550000
+l.v2.gdinatural.aa0.row1.01 002b80d5ffaa550000
+l.v2.gdinatural.aa0.row1.02 002b80d5ffaa550000
+l.v2.gdinatural.aa0.row1.03 002b80d5ffaa550000
+l.v2.gdinatural.aa0.row1.04 002b80d5ffaa550000
+l.v2.gdinatural.aa0.row1.05 002b80d5ffaa550000
+l.v2.gdinatural.aa0.row1.06 002b80d5ffaa550000
+l.v2.gdinatural.aa0.row1.07 002b80d5ffaa550000
+l.v2.gdinatural.aa0.row1.08 002b80d5ffaa550000
+l.v2.gdinatural.aa0.small1 hr=0x8007007a
+l.v2.gdinatural.aa0.wide1 hr=0x00000000 border_nonzero=0
+l.v2.gdinatural.aa1 create hr=0x00000000
+l.v2.gdinatural.aa1.bounds0 hr=0x00000000 rect=0,-9,2,0
+l.v2.gdinatural.aa1.texture0 hr=0x00000000 w=2 h=9 bpp=1 tail=ee
+l.v2.gdinatural.aa1.row0.00 40ff
+l.v2.gdinatural.aa1.row0.01 40ff
+l.v2.gdinatural.aa1.row0.02 40ff
+l.v2.gdinatural.aa1.row0.03 40ff
+l.v2.gdinatural.aa1.row0.04 40ff
+l.v2.gdinatural.aa1.row0.05 40ff
+l.v2.gdinatural.aa1.row0.06 40ff
+l.v2.gdinatural.aa1.row0.07 40ff
+l.v2.gdinatural.aa1.row0.08 40ff
+l.v2.gdinatural.aa1.small0 hr=0x8007007a
+l.v2.gdinatural.aa1.wide0 hr=0x00000000 border_nonzero=0
+l.v2.gdinatural.aa1.bounds1 hr=0x00000000 rect=0,0,0,0
+l.v1.natural create hr=0x00000000
+l.v1.natural.bounds0 hr=0x00000000 rect=0,0,0,0
+l.v1.natural.bounds1 hr=0x00000000 rect=0,-9,3,0
+l.v1.natural.texture1 hr=0x00000000 w=3 h=9 bpp=3 tail=ee
+l.v1.natural.row1.00 002b80d5ffaa550000
+l.v1.natural.row1.01 002b80d5ffaa550000
+l.v1.natural.row1.02 002b80d5ffaa550000
+l.v1.natural.row1.03 002b80d5ffaa550000
+l.v1.natural.row1.04 002b80d5ffaa550000
+l.v1.natural.row1.05 002b80d5ffaa550000
+l.v1.natural.row1.06 002b80d5ffaa550000
+l.v1.natural.row1.07 002b80d5ffaa550000
+l.v1.natural.row1.08 002b80d5ffaa550000
+l.v1.natural.small1 hr=0x8007007a
+l.v1.natural.wide1 hr=0x00000000 border_nonzero=0
+l.v2.natural.aa0 create hr=0x00000000
+l.v2.natural.aa0.bounds0 hr=0x00000000 rect=0,0,0,0
+l.v2.natural.aa0.bounds1 hr=0x00000000 rect=0,-9,3,0
+l.v2.natural.aa0.texture1 hr=0x00000000 w=3 h=9 bpp=3 tail=ee
+l.v2.natural.aa0.row1.00 002b80d5ffaa550000
+l.v2.natural.aa0.row1.01 002b80d5ffaa550000
+l.v2.natural.aa0.row1.02 002b80d5ffaa550000
+l.v2.natural.aa0.row1.03 002b80d5ffaa550000
+l.v2.natural.aa0.row1.04 002b80d5ffaa550000
+l.v2.natural.aa0.row1.05 002b80d5ffaa550000
+l.v2.natural.aa0.row1.06 002b80d5ffaa550000
+l.v2.natural.aa0.row1.07 002b80d5ffaa550000
+l.v2.natural.aa0.row1.08 002b80d5ffaa550000
+l.v2.natural.aa0.small1 hr=0x8007007a
+l.v2.natural.aa0.wide1 hr=0x00000000 border_nonzero=0
+l.v2.natural.aa1 create hr=0x00000000
+l.v2.natural.aa1.bounds0 hr=0x00000000 rect=0,-9,2,0
+l.v2.natural.aa1.texture0 hr=0x00000000 w=2 h=9 bpp=1 tail=ee
+l.v2.natural.aa1.row0.00 40ff
+l.v2.natural.aa1.row0.01 40ff
+l.v2.natural.aa1.row0.02 40ff
+l.v2.natural.aa1.row0.03 40ff
+l.v2.natural.aa1.row0.04 40ff
+l.v2.natural.aa1.row0.05 40ff
+l.v2.natural.aa1.row0.06 40ff
+l.v2.natural.aa1.row0.07 40ff
+l.v2.natural.aa1.row0.08 40ff
+l.v2.natural.aa1.small0 hr=0x8007007a
+l.v2.natural.aa1.wide0 hr=0x00000000 border_nonzero=0
+l.v2.natural.aa1.bounds1 hr=0x00000000 rect=0,0,0,0
+l.v1.natsym create hr=0x00000000
+l.v1.natsym.bounds0 hr=0x00000000 rect=0,0,0,0
+l.v1.natsym.bounds1 hr=0x00000000 rect=0,-9,3,0
+l.v1.natsym.texture1 hr=0x00000000 w=3 h=9 bpp=3 tail=ee
+l.v1.natsym.row1.00 002b80d5ffaa550000
+l.v1.natsym.row1.01 002b80d5ffaa550000
+l.v1.natsym.row1.02 002b80d5ffaa550000
+l.v1.natsym.row1.03 002b80d5ffaa550000
+l.v1.natsym.row1.04 002b80d5ffaa550000
+l.v1.natsym.row1.05 002b80d5ffaa550000
+l.v1.natsym.row1.06 002b80d5ffaa550000
+l.v1.natsym.row1.07 002b80d5ffaa550000
+l.v1.natsym.row1.08 002b80d5ffaa550000
+l.v1.natsym.small1 hr=0x8007007a
+l.v1.natsym.wide1 hr=0x00000000 border_nonzero=0
+l.v2.natsym.aa0 create hr=0x00000000
+l.v2.natsym.aa0.bounds0 hr=0x00000000 rect=0,0,0,0
+l.v2.natsym.aa0.bounds1 hr=0x00000000 rect=0,-9,3,0
+l.v2.natsym.aa0.texture1 hr=0x00000000 w=3 h=9 bpp=3 tail=ee
+l.v2.natsym.aa0.row1.00 002b80d5ffaa550000
+l.v2.natsym.aa0.row1.01 002b80d5ffaa550000
+l.v2.natsym.aa0.row1.02 002b80d5ffaa550000
+l.v2.natsym.aa0.row1.03 002b80d5ffaa550000
+l.v2.natsym.aa0.row1.04 002b80d5ffaa550000
+l.v2.natsym.aa0.row1.05 002b80d5ffaa550000
+l.v2.natsym.aa0.row1.06 002b80d5ffaa550000
+l.v2.natsym.aa0.row1.07 002b80d5ffaa550000
+l.v2.natsym.aa0.row1.08 002b80d5ffaa550000
+l.v2.natsym.aa0.small1 hr=0x8007007a
+l.v2.natsym.aa0.wide1 hr=0x00000000 border_nonzero=0
+l.v2.natsym.aa1 create hr=0x00000000
+l.v2.natsym.aa1.bounds0 hr=0x00000000 rect=0,-9,2,0
+l.v2.natsym.aa1.texture0 hr=0x00000000 w=2 h=9 bpp=1 tail=ee
+l.v2.natsym.aa1.row0.00 40ff
+l.v2.natsym.aa1.row0.01 40ff
+l.v2.natsym.aa1.row0.02 40ff
+l.v2.natsym.aa1.row0.03 40ff
+l.v2.natsym.aa1.row0.04 40ff
+l.v2.natsym.aa1.row0.05 40ff
+l.v2.natsym.aa1.row0.06 40ff
+l.v2.natsym.aa1.row0.07 40ff
+l.v2.natsym.aa1.row0.08 40ff
+l.v2.natsym.aa1.small0 hr=0x8007007a
+l.v2.natsym.aa1.wide0 hr=0x00000000 border_nonzero=0
+l.v2.natsym.aa1.bounds1 hr=0x00000000 rect=0,0,0,0
+l.v1.outline create hr=0x80070057
+l.v2.outline.aa0 create hr=0x80070057
+l.v2.outline.aa1 create hr=0x80070057
+H.v2.natsym.aa0 create hr=0x00000000
+H.v2.natsym.aa0.bounds0 hr=0x00000000 rect=0,0,0,0
+H.v2.natsym.aa0.bounds1 hr=0x00000000 rect=0,-9,8,0
+H.v2.natsym.aa0.texture1 hr=0x00000000 w=8 h=9 bpp=3 tail=ee
+H.v2.natsym.aa0.row1.00 000055aaffffaa55000000000000000000002b80d5ffaa55
+H.v2.natsym.aa0.row1.01 000055aaffffaa55000000000000000000002b80d5ffaa55
+H.v2.natsym.aa0.row1.02 000055aaffffaa55000000000000000000002b80d5ffaa55
+H.v2.natsym.aa0.row1.03 000055aaffffaa55000000000000000000002b80d5ffaa55
+H.v2.natsym.aa0.row1.04 000055aaffffffffffffffffffffffffffffffffffffaa55
+H.v2.natsym.aa0.row1.05 000055aaffffaa55000000000000000000002b80d5ffaa55
+H.v2.natsym.aa0.row1.06 000055aaffffaa55000000000000000000002b80d5ffaa55
+H.v2.natsym.aa0.row1.07 000055aaffffaa55000000000000000000002b80d5ffaa55
+H.v2.natsym.aa0.row1.08 000055aaffffaa55000000000000000000002b80d5ffaa55
+H.v2.natsym.aa0.small1 hr=0x8007007a
+H.v2.natsym.aa0.wide1 hr=0x00000000 border_nonzero=0
+H.v2.natsym.aa1 create hr=0x00000000
+H.v2.natsym.aa1.bounds0 hr=0x00000000 rect=1,-9,8,0
+H.v2.natsym.aa1.texture0 hr=0x00000000 w=7 h=9 bpp=1 tail=ee
+H.v2.natsym.aa1.row0.00 ff4000000080bf
+H.v2.natsym.aa1.row0.01 ff4000000080bf
+H.v2.natsym.aa1.row0.02 ff4000000080bf
+H.v2.natsym.aa1.row0.03 ff4000000080bf
+H.v2.natsym.aa1.row0.04 ffffffffffffbf
+H.v2.natsym.aa1.row0.05 ff4000000080bf
+H.v2.natsym.aa1.row0.06 ff4000000080bf
+H.v2.natsym.aa1.row0.07 ff4000000080bf
+H.v2.natsym.aa1.row0.08 ff4000000080bf
+H.v2.natsym.aa1.small0 hr=0x8007007a
+H.v2.natsym.aa1.wide0 hr=0x00000000 border_nonzero=0
+H.v2.natsym.aa1.bounds1 hr=0x00000000 rect=0,0,0,0
+space.v2.natsym.aa0 create hr=0x00000000
+space.v2.natsym.aa0.bounds0 hr=0x00000000 rect=0,0,0,0
+space.v2.natsym.aa0.bounds1 hr=0x00000000 rect=0,0,0,0

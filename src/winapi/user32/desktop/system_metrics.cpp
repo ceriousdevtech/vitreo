@@ -28,11 +28,11 @@
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/user32/windows/nc_metrics.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <array>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 namespace {
 
@@ -64,7 +64,8 @@ i32 measured(const std::array<i32, 9>& values, u32 dpi) noexcept {
 
 constexpr std::array<i32, 9> kMinTrackWidth{136, 154, 166, 198, 232, 258, 324, 384, 510};
 constexpr std::array<i32, 9> kMinTrackHeight{39, 44, 47, 56, 64, 71, 88, 103, 135};
-constexpr std::array<i32, 9> kCaptionButtonWidth{36, 41, 46, 54, 64, 72, 91, 109, 145};
+constexpr std::array<i32, 9> kCaptionButtonWidth{nc_metrics::kCaptionButtonWidth, 41, 46, 54, 64, 72,
+                                                 91, 109, 145};
 constexpr std::array<i32, 9> kMenuCheck{15, 19, 19, 25, 29, 31, 41, 47, 65};
 
 /// Cursors come in 32, 48, 64, 96 and 128 pixels (measured: 32 up to 120
@@ -125,7 +126,7 @@ i32 User32ExtManager::system_metric(i32 index, u32 dpi, bool& valid) const {
     case 28: case 34: return measured(kMinTrackWidth, dpi);    // SM_CXMIN / SM_CXMINTRACK
     case 29: case 35: return measured(kMinTrackHeight, dpi);   // SM_CYMIN / SM_CYMINTRACK
     case 30: return measured(kCaptionButtonWidth, dpi);        // SM_CXSIZE
-    case 31: return scale(22, dpi);                            // SM_CYSIZE
+    case 31: return scale(nc::kCaptionButtonHeight, dpi);      // SM_CYSIZE
     case 32: case 33:                                          // SM_CXFRAME
         if (!for_dpi && m_legacy_frame_metrics) return nc::kSizeFrame + nc::kPaddedBorder;
         return nc::size_frame_for_dpi(dpi);
@@ -141,7 +142,7 @@ i32 User32ExtManager::system_metric(i32 index, u32 dpi, bool& valid) const {
     case 48: return 28;                                        // SM_CYMINSPACING
     case 49: case 50: return scale(16, dpi);                   // SM_CXSMICON
     case 51: return nc::caption_for_dpi(dpi, true);            // SM_CYSMCAPTION
-    case 52: case 53: return scale(22, dpi);                   // SM_CXSMSIZE
+    case 52: case 53: return scale(nc::kSmallCaptionButton, dpi); // SM_CXSMSIZE
     case 54: case 55: return scale(19, dpi);                   // SM_CXMENUSIZE
     case 56: return 8;                                         // SM_ARRANGE (ARW_HIDE)
     case 57: return 160;                                       // SM_CXMINIMIZED
@@ -209,4 +210,4 @@ void User32ExtManager::impl_GetSystemMetricsForDpi(Marshaler& m) {
     m.set_return(static_cast<u64>(static_cast<u32>(result)));
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

@@ -1,14 +1,18 @@
 /// @file security.cpp
 /// @brief advapi32 security stubs implementation (WIN32-062)
 
+#include "platform/host_computer_name.hpp"
+#include "platform/host_user_name.hpp"
 #include "winapi/advapi32/security/security.hpp"
+#include "vitreo/case_fold.hpp"
 #include "winapi/advapi32/security/security_internal.hpp"
 #include "winapi/common/elevation.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "capsule/vfs/security_store.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "ipc/ipc_gate.hpp"
 
@@ -39,7 +43,7 @@
 #include <sys/xattr.h>
 #endif
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
 
 // =============================================================================
 // Static constants
@@ -48,9 +52,6 @@ namespace vitreo::winapi {
 static std::wstring to_wide(const std::string& s) {
     return std::wstring(s.begin(), s.end());
 }
-
-constexpr const char* kSecurityDescriptorXattr =
-    "com.vitreo.security_descriptor";
 
 // SID and ACE builders shared with security_registration.cpp.
 //
@@ -184,7 +185,7 @@ std::vector<u8> make_default_grant_dacl_bytes() {
     return acl;
 }
 
-// Declared in security_internal.hpp — these must stay out of the anonymous
+// Declared in security_internal.hpp -- these must stay out of the anonymous
 // namespace above, which would give them internal linkage and leave the
 // export table's references unresolved.
 
@@ -409,6 +410,10 @@ const std::vector<WellKnownAccount>& well_known_accounts() {
         {5, {113}, L"Local account", L"NT AUTHORITY", kSidTypeWellKnownGroup},
         {5, {114}, L"Local account and member of Administrators group",
          L"NT AUTHORITY", kSidTypeWellKnownGroup},
+        // NT SERVICE\TrustedInstaller, the service SID of TrustedInstaller
+        // (icacls on winoracle lists it so; default file tree owner).
+        {5, {80, 956008885u, 3418522649u, 1831038044u, 1853292631u, 2271478464u}, L"TrustedInstaller",
+         L"NT SERVICE", kSidTypeWellKnownGroup},
         {5, {32, 544}, L"Administrators", L"BUILTIN", kSidTypeAlias},
         {5, {32, 545}, L"Users", L"BUILTIN", kSidTypeAlias},
         {5, {32, 546}, L"Guests", L"BUILTIN", kSidTypeAlias},
@@ -443,8 +448,7 @@ bool ascii_ieq(std::string_view lhs, std::wstring_view rhs) {
     if (lhs.size() != rhs.size()) return false;
     for (usize i = 0; i < lhs.size(); ++i) {
         if (rhs[i] > 0x7F ||
-            std::tolower(static_cast<unsigned char>(lhs[i])) !=
-                std::tolower(static_cast<int>(rhs[i]))) {
+            ascii_lower(static_cast<unsigned char>(lhs[i])) != ascii_lower(rhs[i])) {
             return false;
         }
     }
@@ -472,12 +476,13 @@ bool sid_from_account_name(std::string_view name, std::vector<u8>& sid_out) {
         sid_out = encode_sid(entry.authority, entry.subs);
         return true;
     }
-    // TRUSTEE_W documents CURRENT_USER as a special trustee name; VITREO\
-    // VitUser is the synthetic account itself.
+    // TRUSTEE_W documents CURRENT_USER as a special trustee name;
+    // <computer>\<user name> is the synthetic account itself.
     if ((!has_domain && ascii_ieq(account, L"CURRENT_USER")) ||
-        (ascii_ieq(account, L"VitUser") &&
-         // "." names the local computer, whose account domain is VITREO.
-         (!has_domain || ascii_ieq(domain, L"VITREO") || domain == "."))) {
+        (ascii_ieq(account, SecurityStubs::user_name()) &&
+         // "." names the local computer, the account's domain.
+         (!has_domain || ascii_ieq(domain, SecurityStubs::domain_name()) ||
+          domain == "."))) {
         sid_out = SecurityStubs::synthetic_sid();
         return true;
     }
@@ -491,8 +496,8 @@ bool account_from_sid(std::span<const u8> sid, std::wstring& name_out,
                std::equal(sid.begin(), sid.end(), other.begin());
     };
     if (matches(SecurityStubs::synthetic_sid())) {
-        name_out = L"VitUser";
-        domain_out = L"VITREO";
+        name_out = SecurityStubs::user_name();
+        domain_out = SecurityStubs::domain_name();
         use_out = kSidTypeUser;
         return true;
     }
@@ -522,58 +527,32 @@ bool account_from_sid(std::span<const u8> sid, std::wstring& name_out,
     return false;
 }
 
+namespace {
+
+/// Win32 error for a capsule security-store status.
+u32 store_status_error(capsule::security_store::Status st) {
+    using capsule::security_store::Status;
+    switch (st) {
+    case Status::Ok: return error_codes::ERROR_SUCCESS;
+    case Status::NotFound: return error_codes::ERROR_FILE_NOT_FOUND;
+    case Status::AccessDenied: return error_codes::ERROR_ACCESS_DENIED;
+    case Status::ReadFault: return error_codes::ERROR_READ_FAULT;
+    case Status::TooLarge: return error_codes::ERROR_INVALID_DATA;
+    case Status::NotSupported: break;
+    }
+    return error_codes::ERROR_NOT_SUPPORTED;
+}
+
+}  // namespace
+
 bool load_security_descriptor(capsule::Vfs& vfs,
-                                     const std::string& path,
-                                     std::vector<u8>& descriptor,
-                                     bool& found,
-                                     u32& error) {
-    found = false;
-    auto host_path = vfs.resolve_host_path(path);
-    if (host_path.is_err()) {
-        error = error_codes::ERROR_FILE_NOT_FOUND;
-        return false;
-    }
-#ifdef __APPLE__
-    errno = 0;
-    const ssize_t size = ::getxattr(host_path.value().c_str(),
-                                    kSecurityDescriptorXattr,
-                                    nullptr, 0, 0, 0);
-    if (size < 0) {
-        if (errno == ENOATTR) {
-            return true;
-        }
-        error = errno == EACCES ? error_codes::ERROR_ACCESS_DENIED
-                                : error_codes::ERROR_NOT_SUPPORTED;
-        return false;
-    }
-    // A SECURITY_DESCRIPTOR is at least the 20-byte header. Shorter xattrs are
-    // leftover partial writes; treat them as "no descriptor" so a directory
-    // grant is not failed with ERROR_INVALID_DATA.
-    if (size < 20) {
-        return true;
-    }
-    // A sandbox grant stores a DACL that can land a few bytes over 64 KiB.
-    // Reject only values no real descriptor reaches.
-    if (size > (1 << 20)) {
-        error = error_codes::ERROR_INVALID_DATA;
-        return false;
-    }
-    descriptor.resize(static_cast<usize>(size));
-    const ssize_t read_size = ::getxattr(host_path.value().c_str(),
-                                         kSecurityDescriptorXattr,
-                                         descriptor.data(), descriptor.size(),
-                                         0, 0);
-    if (read_size != size) {
-        error = error_codes::ERROR_READ_FAULT;
-        return false;
-    }
-    found = true;
-    return true;
-#else
-    (void)descriptor;
-    error = error_codes::ERROR_NOT_SUPPORTED;
-    return false;
-#endif
+                              const std::string& path,
+                              std::vector<u8>& descriptor,
+                              bool& found,
+                              u32& error) {
+    const auto st = capsule::security_store::load(vfs, path, descriptor, found);
+    error = store_status_error(st);
+    return st == capsule::security_store::Status::Ok;
 }
 
 std::vector<u8> make_default_null_dacl_sd(bool include_owner,
@@ -606,11 +585,6 @@ std::vector<u8> make_default_null_dacl_sd(bool include_owner,
         std::memcpy(descriptor.data() + group_offset, sid.data(), sid.size());
     }
     return descriptor;
-}
-
-NamedRegistrySdStore& named_registry_sds() {
-    static auto* store = new NamedRegistrySdStore();
-    return *store;
 }
 
 std::string normalize_registry_object_name(std::string path) {
@@ -692,31 +666,16 @@ void sd_write_u32_at(std::vector<u8>& descriptor, usize field, u32 value) {
 }
 
 bool store_security_descriptor(capsule::Vfs& vfs,
-                                      const std::string& path,
-                                      const std::vector<u8>& descriptor,
-                                      u32& error) {
-    auto host_path = vfs.resolve_host_path(path);
-    if (host_path.is_err()) {
-        error = error_codes::ERROR_FILE_NOT_FOUND;
-        return false;
-    }
-#ifdef __APPLE__
+                               const std::string& path,
+                               const std::vector<u8>& descriptor,
+                               u32& error) {
     if (descriptor.size() < 20) {
         error = error_codes::ERROR_INVALID_PARAMETER;
         return false;
     }
-    if (::setxattr(host_path.value().c_str(), kSecurityDescriptorXattr,
-                   descriptor.data(), descriptor.size(), 0, 0) == 0) {
-        return true;
-    }
-    error = errno == EACCES ? error_codes::ERROR_ACCESS_DENIED
-                            : error_codes::ERROR_NOT_SUPPORTED;
-    return false;
-#else
-    (void)descriptor;
-    error = error_codes::ERROR_NOT_SUPPORTED;
-    return false;
-#endif
+    const auto st = capsule::security_store::store(vfs, path, descriptor);
+    error = store_status_error(st);
+    return st == capsule::security_store::Status::Ok;
 }
 
 
@@ -816,9 +775,14 @@ static std::optional<std::vector<u8>> hex_decode(std::string_view encoded) {
     return decoded;
 }
 
-const std::string  SecurityStubs::USERNAME_A = "VitUser";
-const std::wstring SecurityStubs::USERNAME   = L"VitUser";
-const std::wstring SecurityStubs::DOMAIN_NAME = L"VITREO";
+std::wstring SecurityStubs::user_name() {
+    const std::string& name = platform::host_user_name();  // ASCII
+    return std::wstring(name.begin(), name.end());
+}
+std::wstring SecurityStubs::domain_name() {
+    const std::string netbios = platform::host_computer_name().netbios;  // ASCII
+    return std::wstring(netbios.begin(), netbios.end());
+}
 
 // =============================================================================
 // Constructor
@@ -831,6 +795,7 @@ SecurityStubs::SecurityStubs(HandleTable& handles,
     , m_local_memory(local_memory)
     , m_elevation(elevation) {
     m_primary_token_state.elevated = is_elevated();
+    m_primary_token_state.privileges = default_process_token_privileges(is_elevated());
     // A new process token supplies an ACL, not an empty deny-all ACL.
     // Windows sync_security_probe: owner/system GENERIC_ALL and logon
     // GENERIC_READ|GENERIC_EXECUTE. Capsule token import below may replace it.
@@ -940,7 +905,7 @@ SecurityStubs::SecurityStubs(HandleTable& handles,
             m_primary_token_state.restricting_sids = std::move(sids);
         }
     }
-    // CreateRestrictedToken(SidsToDisable) — the child primary token must
+    // CreateRestrictedToken(SidsToDisable) -- the child primary token must
     // see the same deny-only groups the parent prepared.
     if (const char* value = std::getenv("VITREO_TOKEN_DISABLED_SIDS");
         value != nullptr) {
@@ -956,12 +921,13 @@ SecurityStubs::SecurityStubs(HandleTable& handles,
 // =============================================================================
 
 bool SecurityStubs::get_user_name_w(std::wstring& name_out, u32& size_inout) {
-    u32 needed = static_cast<u32>(USERNAME.size() + 1); // include null
+    const std::wstring name = user_name();
+    u32 needed = static_cast<u32>(name.size() + 1); // include null
     if (size_inout < needed) {
         size_inout = needed;
         return false;
     }
-    name_out = USERNAME;
+    name_out = name;
     size_inout = needed;
     return true;
 }
@@ -971,12 +937,13 @@ bool SecurityStubs::get_user_name_w(std::wstring& name_out, u32& size_inout) {
 // =============================================================================
 
 bool SecurityStubs::get_user_name_a(std::string& name_out, u32& size_inout) {
-    u32 needed = static_cast<u32>(USERNAME_A.size() + 1);
+    const std::string& name = platform::host_user_name();
+    u32 needed = static_cast<u32>(name.size() + 1);
     if (size_inout < needed) {
         size_inout = needed;
         return false;
     }
-    name_out = USERNAME_A;
+    name_out = name;
     size_inout = needed;
     return true;
 }
@@ -1017,7 +984,8 @@ bool SecurityStubs::duplicate_token(Handle existing, u32 impersonation_level,
 }
 
 u32 SecurityStubs::duplicate_token_ex(Handle existing, u32 access, u32 level,
-                                      u32 token_type, Handle& token_out) {
+                                      u32 token_type, Handle& token_out,
+                                      bool effective_only) {
     constexpr u32 ERROR_BAD_IMPERSONATION_LEVEL = 1346;
     constexpr u32 ERROR_PRIVILEGE_NOT_HELD = 1314;
     constexpr u32 TOKEN_DUPLICATE = 0x0002;
@@ -1067,6 +1035,14 @@ u32 SecurityStubs::duplicate_token_ex(Handle existing, u32 access, u32 level,
     }
     state.type = token_type;
     if (token_type == 2) state.impersonation_level = level;
+    if (effective_only) {
+        // Learn NtDuplicateToken EffectiveOnly: the copy keeps only the
+        // enabled parts. Every group of a Vitreo token is enabled, deny-only
+        // or the label (token_groups), so only privileges drop out.
+        std::erase_if(state.privileges, [](const TokenPrivilege& p) {
+            return (p.attributes & 0x2u) == 0;
+        });
+    }
     token_out = m_handles.allocate(HandleType::Token, nullptr, 0, granted);
     if (token_out == 0) return error_codes::ERROR_NOT_ENOUGH_MEMORY;
     std::lock_guard lock(m_token_mutex);
@@ -1290,8 +1266,53 @@ bool SecurityStubs::set_token_integrity_level(
     return true;
 }
 
+u32 SecurityStubs::set_token_owner_or_group(Handle token, bool owner,
+                                            const std::vector<u8>& sid) {
+    if (!is_token_handle(token)) return error_codes::ERROR_INVALID_HANDLE;
+    std::lock_guard lock(m_token_mutex);
+    const auto found = m_token_states.find(token);
+    if (found == m_token_states.end()) return error_codes::ERROR_INVALID_HANDLE;
+    TokenState& state = *found->second;
+    bool allowed = sid == synthetic_sid();
+    for (const auto& g : token_groups(state)) {
+        if (g.sid != sid) continue;
+        // SE_GROUP_OWNER for an owner; any group but the label for a
+        // primary group.
+        if (owner ? (g.attributes & 0x8u) != 0 : (g.attributes & 0x20u) == 0) allowed = true;
+    }
+    if (!allowed) return owner ? 1307u /*ERROR_INVALID_OWNER*/ : 1308u /*ERROR_INVALID_PRIMARY_GROUP*/;
+    (owner ? state.owner : state.primary_group) = sid;
+    return error_codes::ERROR_SUCCESS;
+}
+
+u32 SecurityStubs::adjust_token_groups_status(
+    Handle token, bool reset_to_default,
+    const std::vector<std::pair<std::vector<u8>, u32>>& requested) const {
+    if (!is_token_handle(token)) return 0xC0000008u;
+    if (reset_to_default) return 0;
+    const TokenState state = token_state(token);
+    const auto groups = token_groups(state);
+    bool all_assigned = true;
+    for (const auto& [sid, attributes] : requested) {
+        const auto g = std::find_if(groups.begin(), groups.end(),
+                                    [&](const TokenGroup& x) { return x.sid == sid; });
+        if (g == groups.end()) {
+            all_assigned = false;
+            continue;
+        }
+        const bool enable = (attributes & 0x4u) != 0;
+        if (!enable && (g->attributes & 0x1u) != 0) return 0xC000005Du;  // CANT_DISABLE_MANDATORY
+        if (enable && (g->attributes & 0x10u) != 0) return 0xC00002B3u;  // CANT_ENABLE_DENY_ONLY
+    }
+    return all_assigned ? 0u : 0x00000106u;   // STATUS_NOT_ALL_ASSIGNED
+}
+
 u32 SecurityStubs::token_type(Handle token) const {
     return is_token_handle(token) ? token_state(token).type : 0;
+}
+
+u32 SecurityStubs::token_impersonation_level(Handle token) const {
+    return is_token_handle(token) ? token_state(token).impersonation_level : 0;
 }
 
 bool SecurityStubs::token_has_restrictions(Handle token) const {
@@ -1299,7 +1320,7 @@ bool SecurityStubs::token_has_restrictions(Handle token) const {
 }
 
 bool SecurityStubs::token_is_restricted(Handle token) const {
-    // Learn IsTokenRestricted: only restricting SIDs count — disabled SIDs or
+    // Learn IsTokenRestricted: only restricting SIDs count -- disabled SIDs or
     // deleted privileges alone leave the token unrestricted.
     return is_token_handle(token) &&
            !token_state(token).restricting_sids.empty();
@@ -1361,6 +1382,17 @@ named_sd::Principal SecurityStubs::principal() {
         if (privilege.luid == 8u) who.has_security_privilege = true;  // SeSecurityPrivilege
         if (privilege.luid == 18u) who.has_restore_privilege = true;  // SeRestorePrivilege
     }
+    // The creator defaults a new file or directory takes: TokenOwner,
+    // TokenPrimaryGroup and TokenDefaultDacl exactly as GetTokenInformation
+    // reports them (gettokeninformation.cpp owner / primary_group /
+    // default_dacl).
+    who.owner = token_owner_sid(*state);
+    who.primary_group = token_primary_group_sid(*state);
+    if (state->default_dacl.size() >= 8) {
+        u8 revision = 2;
+        who.default_dacl_present =
+            named_sd::parse_acl(state->default_dacl, revision, who.default_dacl);
+    }
     return who;
 }
 
@@ -1386,7 +1418,14 @@ bool SecurityStubs::open_linked_token(Handle token, Handle& linked_out,
     }
     std::lock_guard lock(m_token_mutex);
     if (auto found = m_token_states.find(linked_out); found != m_token_states.end()) {
-        found->second->elevated = false; // the limited half of the split token
+        // The other half of the split token: the full token for a limited
+        // one, the filtered token for an elevated one.
+        TokenState& linked = *found->second;
+        linked.elevated = !linked.elevated;
+        linked.privileges = default_process_token_privileges(linked.elevated);
+        linked.owner.clear();
+        linked.integrity_rid.reset();
+        linked.has_restrictions = false;
     }
     error = error_codes::ERROR_SUCCESS;
     return true;
@@ -1541,4 +1580,4 @@ const std::vector<u8>& SecurityStubs::synthetic_sid() {
 
 
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::advapi32

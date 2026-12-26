@@ -137,7 +137,7 @@ ExecResult exec_enter(ExecContext& ctx, const DecodedInstruction& instr) noexcep
                 }
             }
         }
-        // Push(FrameTemp) — nesting level 1..31
+        // Push(FrameTemp) -- nesting level 1..31
         r = push_value(ctx, frame_temp, stack_size);
         if (!r) {
             ctx.exception = stack_access_exception(r.error());

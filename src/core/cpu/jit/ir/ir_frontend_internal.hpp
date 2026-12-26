@@ -21,6 +21,10 @@
 
 namespace vitreo::cpu::jit::ir {
 
+/// Number of instructions replayed by this thread, for differential tests.
+[[nodiscard]] u64 decoded_plan_replays() noexcept;
+[[nodiscard]] u64 verified_return_replays() noexcept;
+
 using FlagOp = FlagState::FlagOp;
 
 /// The decoder's `Operand` and this IR's `Operand` are different types with
@@ -46,7 +50,7 @@ enum class Form : u8 {
     /// is not, which this slice does not model.
     XorpsRR,
     /// `MOVSS`, whose three forms disagree about bits 127:32 of the
-    /// destination — see `Op::VInsertLow32`.
+    /// destination -- see `Op::VInsertLow32`.
     Movss,
     /// `MOVAPS` between two XMM registers: a whole-register copy. The memory
     /// forms require a 16-byte-aligned operand and raise #GP otherwise, a
@@ -57,7 +61,7 @@ enum class Form : u8 {
     /// This is the cheap half of partial-register support, and the reason it
     /// is a separate form from `AluCompare` rather than a width parameter on
     /// it: the operands are sub-register READS, so x86's merge-on-write rule
-    /// — where `mov al,5` leaves EAX[31:8] untouched — never arises. The
+    /// -- where `mov al,5` leaves EAX[31:8] untouched -- never arises. The
     /// 32-bit path carries a lot of measured correctness (RMW fault ordering,
     /// flag publication order) that is not worth reopening to widen.
     NarrowCompare,
@@ -68,12 +72,12 @@ enum class Form : u8 {
     ///
     /// Immediate counts only. A CL count is a different instruction: the
     /// count is a runtime value that may be ZERO, and a zero-count shift
-    /// modifies no flags at all — so a CL shift cannot be a full-flag writer
+    /// modifies no flags at all -- so a CL shift cannot be a full-flag writer
     /// and needs a runtime branch this form does not emit. `flag_liveness.cpp`
     /// draws the same line, calling immediate shifts FullWriter and CL shifts
     /// Barrier.
     ShiftImm,
-    /// `MOV` at 8 or 16 bits — the half that DOES need x86's merge rule.
+    /// `MOV` at 8 or 16 bits -- the half that DOES need x86's merge rule.
     ///
     /// `mov al, 5` leaves EAX[31:8] untouched and `mov ah, 5` writes bits
     /// 15:8, unlike a 32-bit write which replaces the register. Lowered as a
@@ -121,7 +125,7 @@ inline constexpr u8 kEspIndex = 4;
 /// Every guest memory access declares `RipAndFlags`.
 ///
 /// It is the stronger of the two, and always legal. `RipOnly` would be a claim
-/// that no flag value is live across the access — true for many blocks, and a
+/// that no flag value is live across the access -- true for many blocks, and a
 /// claim this frontend has no business making, because the thing that decides
 /// it is the flag-demand pass running LATER over this output. Declaring the
 /// weaker state and being wrong means a fault exposes stale RFLAGS, which is
@@ -244,12 +248,17 @@ struct FamilyVerdict : std::optional<InsnVerdict> {
 [[nodiscard]] FamilyVerdict try_long_mode_carry_alu(
     IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
     ValueId& live_flags);
-[[nodiscard]] FamilyVerdict try_long_mode_cmpxchg(
-    IrBuilder& builder, const DecodedInstruction& insn, ValueId& live_flags);
-[[nodiscard]] FamilyVerdict try_long_mode_xchg_xadd(
+[[nodiscard]] FamilyVerdict try_long_mode_narrow_alu(
     IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
     ValueId& live_flags);
-[[nodiscard]] FamilyVerdict try_long_mode_narrow_alu(
+
+// ir_frontend64_atomics.cpp
+[[nodiscard]] FamilyVerdict try_long_mode_atomics(
+    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
+    ValueId& live_flags);
+
+// ir_frontend64_bits.cpp
+[[nodiscard]] FamilyVerdict try_long_mode_bits(
     IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
     ValueId& live_flags);
 
@@ -257,9 +266,14 @@ struct FamilyVerdict : std::optional<InsnVerdict> {
 [[nodiscard]] FamilyVerdict try_long_mode_divide(
     IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip);
 [[nodiscard]] FamilyVerdict try_long_mode_mul_accumulator(
-    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip);
+    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
+    ValueId& live_flags);
+[[nodiscard]] FamilyVerdict try_long_mode_mul_wide(
+    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
+    ValueId& live_flags);
 [[nodiscard]] FamilyVerdict try_long_mode_imul(
-    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip);
+    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
+    ValueId& live_flags);
 
 // ir_frontend64_shifts.cpp
 [[nodiscard]] FamilyVerdict try_long_mode_double_shift(
@@ -282,12 +296,26 @@ struct FamilyVerdict : std::optional<InsnVerdict> {
 [[nodiscard]] FamilyVerdict try_long_mode_rotate_cl(
     IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
     ValueId& live_flags);
+[[nodiscard]] FamilyVerdict try_long_mode_rotate_cl_wide(
+    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
+    ValueId& live_flags);
 [[nodiscard]] FamilyVerdict try_long_mode_rotate_imm(
     IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip);
 
 // ir_frontend64_sse.cpp
 [[nodiscard]] FamilyVerdict try_long_mode_sse(
-    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip);
+    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
+    ValueId& live_flags);
+
+// ir_frontend64_sse_fp.cpp
+[[nodiscard]] FamilyVerdict try_long_mode_sse_fp(
+    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
+    ValueId& live_flags);
+
+// ir_frontend64_sse_move.cpp
+[[nodiscard]] FamilyVerdict try_long_mode_sse_move(
+    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
+    ValueId& live_flags);
 
 // ir_frontend64_stack.cpp
 [[nodiscard]] FamilyVerdict try_long_mode_stack(

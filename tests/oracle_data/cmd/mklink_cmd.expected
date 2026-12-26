@@ -1,0 +1,12 @@
+#stdout 111
+Hardlink created for hard.txt <<===>> t.txt
+el=0
+target
+Junction created for junc <<===>> tdir
+el=0
+el=1
+
+#stderr 53
+Cannot create a file when that file already exists.
+
+#exit 0

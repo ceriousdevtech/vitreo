@@ -125,61 +125,61 @@ protected:
     }
 };
 
-// VFMADD132PS xmm0, xmm1, xmm2 — C4 E2 71 98 C2.
+// VFMADD132PS xmm0, xmm1, xmm2 -- C4 E2 71 98 C2.
 // DEST := DEST * SRC3 + SRC2 (Intel SDM Vol. 2 VFMADD132PS).
 TEST_F(OracleFma64, Vfmadd132psXmm0Xmm1Xmm2) {
     run_triplet(ps_state(), {0xC4, 0xE2, 0x71, 0x98, 0xC2});
 }
 
-// VFMADD213PD xmm0, xmm1, xmm2 — C4 E2 F1 A8 C2.
+// VFMADD213PD xmm0, xmm1, xmm2 -- C4 E2 F1 A8 C2.
 // DEST := SRC2 * DEST + SRC3.
 TEST_F(OracleFma64, Vfmadd213pdXmm0Xmm1Xmm2) {
     run_triplet(pd_state(), {0xC4, 0xE2, 0xF1, 0xA8, 0xC2});
 }
 
-// VFMADD231SS xmm0, xmm1, xmm2 — C4 E2 71 B9 C2.
+// VFMADD231SS xmm0, xmm1, xmm2 -- C4 E2 71 B9 C2.
 // DEST[31:0] := SRC2 * SRC3 + DEST; upper dest lanes preserved.
 TEST_F(OracleFma64, Vfmadd231ssXmm0Xmm1Xmm2) {
     run_triplet(ps_state(), {0xC4, 0xE2, 0x71, 0xB9, 0xC2});
 }
 
-// VFMSUB132SD xmm0, xmm1, xmm2 — C4 E2 F1 9B C2.
+// VFMSUB132SD xmm0, xmm1, xmm2 -- C4 E2 F1 9B C2.
 // DEST[63:0] := DEST * SRC3 - SRC2.
 TEST_F(OracleFma64, Vfmsub132sdXmm0Xmm1Xmm2) {
     run_triplet(pd_state(), {0xC4, 0xE2, 0xF1, 0x9B, 0xC2});
 }
 
-// VFNMADD132PS xmm0, xmm1, xmm2 — C4 E2 71 9C C2.
+// VFNMADD132PS xmm0, xmm1, xmm2 -- C4 E2 71 9C C2.
 // DEST := -(DEST * SRC3) + SRC2.
 TEST_F(OracleFma64, Vfnmadd132psXmm0Xmm1Xmm2) {
     run_triplet(ps_state(), {0xC4, 0xE2, 0x71, 0x9C, 0xC2});
 }
 
-// VFNMSUB213PD xmm0, xmm1, xmm2 — C4 E2 F1 AE C2.
+// VFNMSUB213PD xmm0, xmm1, xmm2 -- C4 E2 F1 AE C2.
 // DEST := -(SRC2 * DEST) - SRC3.
 TEST_F(OracleFma64, Vfnmsub213pdXmm0Xmm1Xmm2) {
     run_triplet(pd_state(), {0xC4, 0xE2, 0xF1, 0xAE, 0xC2});
 }
 
-// VFMADDSUB231PS xmm0, xmm1, xmm2 — C4 E2 71 B6 C2.
+// VFMADDSUB231PS xmm0, xmm1, xmm2 -- C4 E2 71 B6 C2.
 // Even lanes subtract, odd lanes add (Intel SDM Vol. 2 VFMADDSUB).
 TEST_F(OracleFma64, Vfmaddsub231psXmm0Xmm1Xmm2) {
     run_triplet(ps_state(), {0xC4, 0xE2, 0x71, 0xB6, 0xC2});
 }
 
-// VFMSUBADD132PD xmm0, xmm1, xmm2 — C4 E2 F1 97 C2.
+// VFMSUBADD132PD xmm0, xmm1, xmm2 -- C4 E2 F1 97 C2.
 // Even lanes add, odd lanes subtract.
 TEST_F(OracleFma64, Vfmsubadd132pdXmm0Xmm1Xmm2) {
     run_triplet(pd_state(), {0xC4, 0xE2, 0xF1, 0x97, 0xC2});
 }
 
-// VFNMSUB132SS xmm0, xmm1, xmm2 — C4 E2 71 9F C2.
+// VFNMSUB132SS xmm0, xmm1, xmm2 -- C4 E2 71 9F C2.
 // DEST[31:0] := -(DEST * SRC3) - SRC2; upper dest lanes preserved.
 TEST_F(OracleFma64, Vfnmsub132ssXmm0Xmm1Xmm2) {
     run_triplet(ps_state(), {0xC4, 0xE2, 0x71, 0x9F, 0xC2});
 }
 
-// VFNMSUB231SD xmm0, xmm1, xmm2 — C4 E2 F1 BF C2.
+// VFNMSUB231SD xmm0, xmm1, xmm2 -- C4 E2 F1 BF C2.
 // DEST[63:0] := -(SRC2 * SRC3) - DEST.
 TEST_F(OracleFma64, Vfnmsub231sdXmm0Xmm1Xmm2) {
     run_triplet(pd_state(), {0xC4, 0xE2, 0xF1, 0xBF, 0xC2});

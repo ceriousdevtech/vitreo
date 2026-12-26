@@ -15,14 +15,14 @@
 
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/fwd.hpp"
 
 namespace vitreo::capsule {
 class Vfs;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
 
-class Kernel32ExtManager;
 class SecurityStubs;
 
 /// Read the owner (or group) SID pointer out of a guest security descriptor
@@ -40,7 +40,8 @@ void add_token_exports(DllExports& exports, SecurityStubs& stubs);
 void add_account_lookup_exports(DllExports& exports, SecurityStubs& stubs);
 
 /// Register SetFileSecurityA/W.
-void add_set_file_security_exports(DllExports& exports, capsule::Vfs* vfs);
+void add_set_file_security_exports(DllExports& exports, capsule::Vfs* vfs,
+                                   SecurityStubs* stubs);
 
 /// Register DeregisterEventSource, RegisterEventSourceW, ReportEventW.
 void add_event_source_exports(DllExports& exports);
@@ -52,6 +53,10 @@ void add_sd_layout_exports(DllExports& exports);
 void add_lookup_privilege_value_a_export(DllExports& exports,
                                          SecurityStubs& stubs);
 
+/// Register LookupPrivilegeDisplayNameA.
+void add_lookup_privilege_display_name_a_export(DllExports& exports,
+                                                SecurityStubs& stubs);
+
 /// Register the Impersonate* family, OpenThreadToken, RevertToSelf,
 /// AllocateLocallyUniqueId, AllocateAndInitializeSid, GetAclInformation,
 /// SetSecurityDescriptorGroup/Owner and FreeSid.
@@ -60,6 +65,9 @@ void add_impersonation_exports(DllExports& exports, SecurityStubs& stubs);
 /// Register CryptEnumProvidersA/W, CryptAcquireContextA/W,
 /// CryptReleaseContext, CryptContextAddRef.
 void add_crypto_provider_exports(DllExports& exports, SecurityStubs& stubs);
+
+/// Register the Software Restriction Policy (Safer*) family (safer_exports.cpp).
+void add_safer_exports(DllExports& exports, SecurityStubs& stubs);
 
 /// Register CryptCreateHash, CryptHashData, CryptGetHashParam,
 /// CryptDestroyHash, CryptDestroyKey.
@@ -70,6 +78,12 @@ void add_crypto_key_exports(DllExports& exports);
 
 /// Register CryptGetProvParam, CryptSetHashParam, CryptExportKey.
 void add_crypto_param_exports(DllExports& exports);
+
+/// Register CryptSetProvParam.
+void add_crypt_set_prov_param_export(DllExports& exports);
+
+/// Register IsTextUnicode (the RtlIsTextUnicode contract).
+void add_is_text_unicode_export(DllExports& exports);
 
 /// Register CryptSignHashA/W, CryptVerifySignatureA/W.
 void add_crypto_signature_exports(DllExports& exports);
@@ -136,5 +150,7 @@ void add_event_log_open_export(DllExports& exports, bool wide);
 
 /// Register the explicit unsupported shutdown-service boundary.
 void add_shutdown_exports(DllExports& exports);
+/// PerfLib V2 consumer API (perflib_consumer_exports.cpp).
+void add_perflib_consumer_exports(DllExports& exports);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::advapi32

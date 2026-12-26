@@ -4,7 +4,8 @@
 /// @brief Where a window is, and converting between the spaces that answer it.
 ///
 /// SetWindowPos and MoveWindow, the parent and ancestor queries, and the
-/// coordinate mappings — ScreenToClient, MapWindowPoints, MapDialogRect.
+/// coordinate mappings -- ScreenToClient, MapWindowPoints, MapDialogRect -- and
+/// AdjustWindowRectEx, which sizes a window rectangle from a client rectangle.
 ///
 /// Three coordinate spaces meet here and a guest expects all three to agree:
 /// desktop coordinates, a window's client area, and dialog units, which are
@@ -23,7 +24,7 @@
 #include "winapi/user32/windows/windowpos_layout.hpp"
 #include "winapi/user32/user32_internal.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/user32/windows/window.hpp"
 #include "winapi/user32/windows/show_window.hpp"
 #include "winapi/user32/messages/message_send.hpp"
@@ -35,8 +36,7 @@
 #include "winapi/kernel32/memory/remote_memory.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "vitreo/result.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "windowing/cocoa/cocoa_bridge.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -45,7 +45,7 @@
 
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 void User32ExtManager::recalculate_client_area(
     windowing::HWND hwnd,
@@ -84,9 +84,9 @@ void User32ExtManager::recalculate_client_area(
     };
 
     windowing::Rect client = default_client();
-    if (m_msgsend_mgr && win->wndproc != 0 && m_windowpos_scratch != 0) {
-        const GuestAddr wp = m_windowpos_scratch;
-        const GuestAddr params = m_windowpos_scratch + 0x100;
+    if (m_msgsend_mgr && win->wndproc != 0 && m_windowpos_scratch.address() != 0) {
+        const GuestAddr wp = m_windowpos_scratch.address();
+        const GuestAddr params = m_windowpos_scratch.address() + 0x100;
         auto write_rect = [&](GuestAddr address, const windowing::Rect& rect) {
             (void)m_memory.write_u32(address + 0, static_cast<u32>(rect.left));
             (void)m_memory.write_u32(address + 4, static_cast<u32>(rect.top));
@@ -187,7 +187,8 @@ void User32ExtManager::impl_SetWindowPos(Marshaler& m) {
     i32 cy = static_cast<i32>(m.arg(5));
     u32 flags = static_cast<u32>(m.arg(6));
 
-    if (std::getenv("VITREO_WIN_DIAG")) {
+    static const bool win_diag_on = std::getenv("VITREO_WIN_DIAG") != nullptr;
+    if (win_diag_on) {
         const auto* target = m_hwnd_mgr.find(hwnd);
         fprintf(stderr, "[swp] t=%.3f SetWindowPos hwnd=0x%x -> (%d,%d %dx%d) flags=0x%x "
                 "caller_tid=%u owner_tid=%u\n",
@@ -217,7 +218,33 @@ void User32ExtManager::impl_SetWindowPos(Marshaler& m) {
         return;
     }
 
-    if (m_hwnd_mgr.find(hwnd) != nullptr) {
+    if (const auto* target = m_hwnd_mgr.find(hwnd)) {
+        // Learn (SetWindowPos, SWP_ASYNCWINDOWPOS 0x4000): "If the calling
+        // thread and the thread that owns the window are attached to
+        // different input queues, the system posts the request to the thread
+        // that owns the window. This prevents the calling thread from
+        // blocking its execution while other threads process the request."
+        // The owner runs it the next time it RETRIEVES messages (GetMessage /
+        // PeekMessage), not while it services sent messages inside its own
+        // SendMessage wait; the call returns TRUE at once.
+        constexpr u32 kSwpAsyncWindowPos = 0x4000u;
+        const u32 caller = ThreadManager::get_current_thread_id_static();
+        const u32 owner = target->owner_thread_id;
+        if ((flags & kSwpAsyncWindowPos) != 0 && owner != 0 && owner != caller &&
+            !shares_input_queue(owner, caller)) {
+            const u32 posted = flags & ~kSwpAsyncWindowPos;
+            const bool queued = m_queue.post_thread_task(
+                owner, [this, hwnd, hWndInsertAfter, x, y, cx, cy, posted] {
+                    if (m_hwnd_mgr.find(hwnd) != nullptr) {
+                        (void)apply_set_window_pos(hwnd, hWndInsertAfter, x, y, cx, cy, posted, true);
+                    }
+                });
+            if (queued) {
+                m.set_return(1);
+                return;
+            }
+            // The owner thread has no queue to post to: run it here.
+        }
         const bool ok = apply_set_window_pos(
             hwnd, hWndInsertAfter, x, y, cx, cy, flags, true);
         // Success leaves the last error untouched (measured on Windows 11:
@@ -292,7 +319,8 @@ void User32ExtManager::impl_MoveWindow(Marshaler& m) {
     i32 cy    = static_cast<i32>(m.arg(4));
     bool repaint = m.arg(5) != 0;
 
-    if (std::getenv("VITREO_WIN_DIAG"))
+    static const bool win_diag_on = std::getenv("VITREO_WIN_DIAG") != nullptr;
+    if (win_diag_on)
         fprintf(stderr, "[move] MoveWindow hwnd=0x%x -> (%d,%d %dx%d)\n", hwnd, x, y, cx, cy);
 
     if (m_hwnd_mgr.find(hwnd) == nullptr) {
@@ -744,4 +772,21 @@ void User32ExtManager::impl_SubtractRect(Marshaler& m) {
     m.set_return(1u);
 }
 
-} // namespace vitreo::winapi
+void User32ExtManager::impl_AdjustWindowRectEx(Marshaler& m) {
+    // BOOL AdjustWindowRectEx(LPRECT, DWORD dwStyle, BOOL bMenu, DWORD dwExStyle)
+    const GuestAddr rp = m.arg_ptr(0);
+    const auto style = static_cast<u32>(m.arg(1));
+    const bool has_menu = m.arg(2) != 0;
+    const auto ex_style = static_cast<u32>(m.arg(3));
+    if (rp == 0) {
+        // Windows returns TRUE for a null RECT and leaves LastError alone.
+        m.set_return(1u);
+        return;
+    }
+    const bool ok = adjust_window_rect(memory(), rp, style, has_menu, ex_style);
+    VITREO_TRACE("[u32ext] AdjustWindowRectEx style=0x%x ex=0x%x menu=%d -> %u\n",
+                 style, ex_style, has_menu ? 1 : 0, ok ? 1u : 0u);
+    m.set_return(ok ? 1u : 0u);
+}
+
+} // namespace vitreo::winapi::user32

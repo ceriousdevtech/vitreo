@@ -105,7 +105,7 @@ static_assert(offsetof(JitContext, rep_movsw) == 264, "JitContext offset mismatc
     static_assert(offsetof(JitContext, repne_scasd) == 784, "JitContext offset mismatch");
     static_assert(offsetof(JitContext, repe_scasb) == 792, "JitContext offset mismatch");
     static_assert(offsetof(JitContext, repne_cmpsb) == 800, "JitContext offset mismatch");
-    static_assert(offsetof(JitContext, cond_fns) == 320, "JitContext offset mismatch");
+    static_assert(offsetof(JitContext, stack_window) == 320, "JitContext offset mismatch");
 static_assert(offsetof(JitContext, wregion_base) == 448, "JitContext offset mismatch");
 static_assert(offsetof(JitContext, wregion_end) == 452, "JitContext offset mismatch");
 static_assert(offsetof(JitContext, wregion_host_base) == 456, "JitContext offset mismatch");
@@ -204,7 +204,7 @@ void JitCompiler::emit_merge_gpr_narrow(u8 value_reg, u8 x86_reg, u8 lsb,
     // skipped the one line that matters here: `m_esp_frame_live`. X15 caches
     // `linear_base + ESP` for stack accesses and is documented as killed on
     // any write to ESP. A 16-bit `mov sp, bx` updated the ESP pin and left
-    // that cache live, and the next stack access dereferenced a stale base —
+    // that cache live, and the next stack access dereferenced a stale base --
     // a host SIGSEGV at a small address, from generated code, with the linear
     // fault handler correctly declining to recover it because the address was
     // nowhere near the guest reservation.
@@ -250,6 +250,49 @@ void JitCompiler::emit_store_gpr32(u8 arm_reg, u8 x86_reg) {
     emit_store_gpr32_mem(arm_reg, x86_reg);
 }
 
+void JitCompiler::emit_high_pin_moves(bool store, const u8* host) {
+    // CpuState's GPR slots are contiguous u64s in guest order, so two
+    // adjacent pinned registers move as one pair.
+    static_assert(offsetof(CpuState, gpr) == 0);
+    for (u8 g = 8; g < 16; g += 2) {
+        const u8 a = host[g - 8];
+        const u8 b = host[g - 7];
+        if (a != 0xFF && b != 0xFF) {
+            emit(store ? arm64::stp_x_off(a, b, REG_CPU_STATE, g)
+                       : arm64::ldp_x_off(a, b, REG_CPU_STATE, g));
+            continue;
+        }
+        for (u8 k = 0; k < 2; ++k) {
+            const u8 h = host[g - 8 + k];
+            if (h == 0xFF) continue;
+            if (store) emit_store_gpr64_mem(h, static_cast<u8>(g + k));
+            else emit_load_gpr64_mem(h, static_cast<u8>(g + k));
+        }
+    }
+}
+
+void JitCompiler::emit_std_high_pins(bool store) {
+    emit_high_pin_moves(store, kStdHighPins64);
+}
+
+namespace {
+constexpr u8 kNzcvTmp = 11;
+}  // namespace
+
+void JitCompiler::emit_nzcv_tmp_save() {
+    if (m_shared_stub_emission != 0 || !m_pins_live || !m_block_is_64bit) return;
+    for (u8 g = 8; g < 16; ++g) {
+        if (m_pin_arm[g] == kNzcvTmp) emit_store_gpr64_mem(kNzcvTmp, g);
+    }
+}
+
+void JitCompiler::emit_nzcv_tmp_restore() {
+    if (m_shared_stub_emission != 0 || !m_pins_live || !m_block_is_64bit) return;
+    for (u8 g = 8; g < 16; ++g) {
+        if (m_pin_arm[g] == kNzcvTmp) emit_load_gpr64_mem(kNzcvTmp, g);
+    }
+}
+
 void JitCompiler::emit_load_pins() {
     AttrScope attr_scope(*this, EmitAttribution::GprState);
     if (!m_pins_live) return;
@@ -279,6 +322,7 @@ void JitCompiler::emit_load_pins() {
         emit(arm64::ldp_x_off(m_pin_arm[2], m_pin_arm[3], REG_CPU_STATE, 2));
         emit(arm64::ldp_x_off(m_pin_arm[4], m_pin_arm[5], REG_CPU_STATE, 4));
         emit(arm64::ldp_x_off(m_pin_arm[6], m_pin_arm[7], REG_CPU_STATE, 6));
+        emit_high_pin_moves(/*store=*/false, m_pin_arm + 8);
         return;
     }
     for (u8 x = 0; x < 16; ++x) {
@@ -302,6 +346,7 @@ void JitCompiler::emit_store_pins() {
         emit(arm64::stp_x_off(m_pin_arm[2], m_pin_arm[3], REG_CPU_STATE, 2));
         emit(arm64::stp_x_off(m_pin_arm[4], m_pin_arm[5], REG_CPU_STATE, 4));
         emit(arm64::stp_x_off(m_pin_arm[6], m_pin_arm[7], REG_CPU_STATE, 6));
+        emit_high_pin_moves(/*store=*/true, m_pin_arm + 8);
         return;
     }
     for (u8 x = 0; x < 16; ++x) {
@@ -346,7 +391,7 @@ void JitCompiler::emit_pin_spill_one(u8 x86_reg) {
         emit_store_gpr64_mem(m_pin_arm[x86_reg], x86_reg);
         return;
     }
-    // Raw 32-bit store, deliberately NOT emit_store_gpr32_mem: that applies
+    // Raw 32-bit store, deliberately not emit_store_gpr32_mem: that applies
     // x86-64's zero-extension and would blank bits 63:32, which a 32-bit
     // block keeps in CpuState and never had in the pin. Same reasoning as
     // emit_store_pins.
@@ -370,31 +415,23 @@ void JitCompiler::emit_pin_reload_one(u8 x86_reg) {
 }
 
 void JitCompiler::emit_load_linear_base() {
+    // An x64 block runs on the stack window's copy of the base, which a
+    // revocation poisons (core/memory/stack_window.hpp).
     emit(arm64::ldr_x_uoff(REG_LINEAR_BASE, REG_JIT_CTX,
-                            JIT_CTX_OFF_LINEAR_BASE >> 3));
+                            (m_block_is_64bit ? JIT_CTX_OFF_WINDOW_BASE
+                                              : JIT_CTX_OFF_LINEAR_BASE) >> 3));
 }
 
 void JitCompiler::emit_load_linear64_check_map() {
-    // Under the JIT view X15 is the view's base and the map is reached only
-    // through emit_linear64_check_map_base.
     emit(arm64::ldr_x_uoff(REG_LINEAR64_CHECK_MAP, REG_JIT_CTX,
-                           (m_cfg.linear64_jit_view
-                                ? JIT_CTX_OFF_JIT_VIEW_BASE
-                                : JIT_CTX_OFF_LINEAR_CHECK_MAP) >> 3));
-}
-
-u8 JitCompiler::emit_linear64_check_map_base(u8 scratch) {
-    if (!m_cfg.linear64_jit_view) return REG_LINEAR64_CHECK_MAP;
-    emit(arm64::ldr_x_uoff(scratch, REG_JIT_CTX,
                            JIT_CTX_OFF_LINEAR_CHECK_MAP >> 3));
-    return scratch;
 }
 
-void JitCompiler::emit_helper_blr() {
+void JitCompiler::emit_helper_blr(bool pins_stored) {
     AttrScope attr_scope(*this, EmitAttribution::Helper);
     m_flags.helper_blr_this_insn = true;
     m_vregs_clobbered = true;
-    if (m_pins_live) emit_store_pins();
+    if (m_pins_live && !pins_stored) emit_store_pins();
     emit(0xD63F0200u); // BLR X16
     emit_probe_poison_vregs();
     if (m_pins_live) emit_load_pins();
@@ -427,15 +464,18 @@ void JitCompiler::emit_memory_helper_blr() {
     // a 32-bit one.
     constexpr u8 kRsp = 4;
     constexpr u8 kRbp = 5;
+    // So are the homes of R8..R15 (kStdHighPins64).
     if (m_pins_live) {
         emit_pin_spill_one(kRsp);
         emit_pin_spill_one(kRbp);
+        for (u8 x = 8; x < 16; ++x) emit_pin_spill_one(x);
     }
     emit(0xD63F0200u); // BLR X16
     emit_probe_poison_vregs();
     if (m_pins_live) {
         emit_pin_reload_one(kRsp);
         emit_pin_reload_one(kRbp);
+        for (u8 x = 8; x < 16; ++x) emit_pin_reload_one(x);
     }
     if (m_linear_base_pinned) emit_load_linear_base();
     if (m_block_is_64bit && m_cfg.linear64 && m_linear_base_pinned) {
@@ -467,7 +507,7 @@ void JitCompiler::emit_load_gpr8(u8 arm_reg, u8 x86_reg, bool has_rex) {
         }
     }
     if (x86_reg >= 4 && x86_reg <= 7 && !has_rex) {
-        // Legacy high byte register (AH=4, CH=5, DH=6, BH=7) — no REX.
+        // Legacy high byte register (AH=4, CH=5, DH=6, BH=7) -- no REX.
         // Load parent register (reg - 4), extract bits [15:8].
         emit_load_gpr32(arm_reg, x86_reg - 4);
         // UBFX Wd, Wn, #8, #8 = UBFM Wd, Wn, #8, #15
@@ -514,7 +554,7 @@ void JitCompiler::emit_store_gpr8(u8 arm_reg, u8 x86_reg, bool has_rex) {
         }
     }
     if (x86_reg >= 4 && x86_reg <= 7 && !has_rex) {
-        // Legacy high byte register (AH=4, CH=5, DH=6, BH=7) — no REX.
+        // Legacy high byte register (AH=4, CH=5, DH=6, BH=7) -- no REX.
         u8 parent_reg = x86_reg - 4;
         if (m_block_is_64bit) {
             emit_load_gpr64(REG_SCRATCH4, parent_reg);

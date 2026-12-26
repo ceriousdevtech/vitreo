@@ -223,6 +223,13 @@ DecodeError decode_bswap(DecodeContext& ctx) noexcept {
     if (is_64bit_operand) {
         out.opcode = Opcode::BSWAP_R64;
         out.add_operand(Operand::make_reg(OperandType::Reg64, reg));
+    } else if (prefix.operand_size) {
+        // 66 0F C8+rd is undefined in the SDM. Silicon clears the 16-bit
+        // register and touches no flag, which is MOV r16, 0
+        // (tools/oracle_probe/isa_corner_probe, "bswap16").
+        out.opcode = Opcode::MOV_R16_IMM16;
+        out.add_operand(Operand::make_reg(OperandType::Reg16, reg));
+        out.add_operand(Operand::make_imm(OperandType::Imm16, 0));
     } else {
         out.opcode = Opcode::BSWAP_R32;
         out.add_operand(Operand::make_reg(OperandType::Reg32, reg));

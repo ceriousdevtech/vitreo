@@ -10,7 +10,7 @@
 // Chromium TCPSocketWin::DoConnect: WSAEventSelect(FD_CONNECT) then connect().
 // MSDN: nonblocking connect returns SOCKET_ERROR + WSAEWOULDBLOCK, never 0.
 // Vitreo's Steam poll-wait must not convert EINPROGRESS→0 when FD_CONNECT is
-// registered — that trips Chromium's NOTREACHED and kills NetworkService.
+// registered -- that trips Chromium's NOTREACHED and kills NetworkService.
 // Learn WSAEventSelect: the provider signals the event when connect completes;
 // Chromium ObjectWatcher uses RegisterWaitForSingleObject (not
 // WSAWaitForMultipleEvents), so SetEvent must happen asynchronously.

@@ -102,7 +102,7 @@ TEST_F(DxgiManagerTest, Factory2StatusRegistrationsAndCoreWindowAsOnWindows) {
               dxgi::ERROR_INVALID_CALL);
 }
 
-// The three swap-chain paths that Vitreo does serve each refuse honestly when no
+// The three swap-chain paths that Vitreo does serve each refuse when no
 // creator is registered, and null their out-parameter while doing it.
 TEST_F(DxgiManagerTest, SwapChainPathsRefuseAndNullWithoutACreator) {
     constexpr GuestAddr OUT = DATA_BASE + 0xA80;
@@ -149,8 +149,8 @@ TEST_F(DxgiManagerTest, SwapChainPathsRefuseAndNullWithoutACreator) {
 // IDXGIFactory3 through IDXGIFactory7.
 //
 // A guest that cannot obtain IDXGIFactory6 falls back to EnumAdapters1, so the
-// old E_NOINTERFACE was honest -- but every method these versions add has a
-// definite, honest answer here, and answering is better than making the guest
+// old E_NOINTERFACE was true -- but every method these versions add has a
+// definite answer here, and answering is better than making the guest
 // guess. The assertion that matters most is the LUID round trip: the adapter
 // descriptor writes a LUID and EnumAdapterByLuid matches one, and if those two
 // literals ever drift the factory reports NOT_FOUND for the adapter it just
@@ -231,7 +231,7 @@ TEST_F(DxgiManagerTest, Factory3Through7MethodsAnswerDefinitively) {
         << "the LUID the adapter reports must be the one EnumAdapterByLuid "
            "accepts";
     EXPECT_NE(memory.read_u64(OUT_PTR).value(), 0u);
-    EXPECT_EQ(by_luid(luid_low ^ 0xFFu, luid_high), dxgi::ERROR_NOT_FOUND);
+    EXPECT_EQ(by_luid(luid_low ^ 0xFFu, luid_high), dxgi::DXGI_ERROR_NOT_FOUND);
     EXPECT_EQ(memory.read_u64(OUT_PTR).value(), 0u)
         << "a failed lookup must null the out-parameter";
 
@@ -247,7 +247,7 @@ TEST_F(DxgiManagerTest, Factory3Through7MethodsAnswerDefinitively) {
         marshaler.attach_cpu(cpu);
         manager.impl_EnumWarpAdapter(marshaler);
     }
-    EXPECT_EQ(cpu.gpr.rax, dxgi::ERROR_NOT_FOUND);
+    EXPECT_EQ(cpu.gpr.rax, dxgi::DXGI_ERROR_NOT_FOUND);
     EXPECT_EQ(memory.read_u64(OUT_PTR).value(), 0u);
 
     // CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING) must answer FALSE
@@ -299,7 +299,7 @@ TEST_F(DxgiManagerTest, Factory3Through7MethodsAnswerDefinitively) {
             << "preference " << preference;
         EXPECT_NE(memory.read_u64(OUT_PTR).value(), 0u);
     }
-    EXPECT_EQ(by_preference(1, 0), dxgi::ERROR_NOT_FOUND);
+    EXPECT_EQ(by_preference(1, 0), dxgi::DXGI_ERROR_NOT_FOUND);
     EXPECT_EQ(memory.read_u64(OUT_PTR).value(), 0u);
 
     // Adapters-changed registration succeeds and the event never fires, which is
@@ -328,10 +328,10 @@ TEST_F(DxgiManagerTest, Factory3Through7MethodsAnswerDefinitively) {
     // Measured (dxgi_a11_contracts_probe64.expected): an unknown cookie and
     // a second unregister are both DXGI_ERROR_NOT_FOUND. This used to expect
     // INVALID_CALL.
-    EXPECT_EQ(unregister(cookie + 1000), dxgi::ERROR_NOT_FOUND)
+    EXPECT_EQ(unregister(cookie + 1000), dxgi::DXGI_ERROR_NOT_FOUND)
         << "a cookie this factory never issued is not found";
     EXPECT_EQ(unregister(cookie), dxgi::S_OK);
-    EXPECT_EQ(unregister(cookie), dxgi::ERROR_NOT_FOUND)
+    EXPECT_EQ(unregister(cookie), dxgi::DXGI_ERROR_NOT_FOUND)
         << "a second unregister finds nothing";
 
     // A null event handle has nothing to signal.
@@ -382,7 +382,7 @@ TEST_F(DxgiManagerTest, ReleasedFactoryStorageIsReusable) {
 }
 
 // Learn CreateDXGIFactory2 (dxgi.dll, Windows 8.1+): the flags-taking form
-// every modern engine imports statically — Unity 6 for both its D3D12 and
+// every modern engine imports statically -- Unity 6 for both its D3D12 and
 // D3D11 back ends. DXGI_CREATE_FACTORY_DEBUG needs the SDK debug layer,
 // which a non-developer machine does not have; an undefined flag is refused.
 TEST_F(DxgiManagerTest, CreateDXGIFactory2HonoursItsFlags) {

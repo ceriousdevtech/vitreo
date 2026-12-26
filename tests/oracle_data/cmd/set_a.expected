@@ -1,0 +1,59 @@
+#stdout 394
+[7] el=0
+[9] [4]
+[1]
+[8] [31] [-5] [1] [-1] [3] [0]
+[16] [64] [8] [15] [6]
+[-2147483648] [] []
+[8]
+[7]
+[28]
+[9]
+[1]
+[8]
+[4]
+[4]
+[13]
+[14]
+[1]
+[10]
+[7]
+el=1073750993
+el=1073750991
+el=1073750991
+el=1073750989
+el=1073750989
+el=1073750989
+el=1
+el=1073750993
+[7]
+[1] [2] [4]
+el=1073750990 []
+[-3] [-1]
+el=1073750992
+[-1] []
+[15]
+[1]
+[4] [4]
+el=1073750990
+42
+6
+
+#stderr 564
+Invalid number.  Numbers are limited to 32-bits of precision.
+Divide by zero error.
+Invalid number.  Numeric constants are either decimal (17),
+hexadecimal (0x11), or octal (021).
+Invalid number.  Numeric constants are either decimal (17),
+hexadecimal (0x11), or octal (021).
+Missing operand.
+Missing operand.
+Missing operand.
+The syntax of the command is incorrect.
+Divide by zero error.
+Missing operator.
+Invalid number.  Numbers are limited to 32-bits of precision.
+Invalid number.  Numbers are limited to 32-bits of precision.
+Missing operator.
+
+#exit 0

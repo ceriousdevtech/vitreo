@@ -50,9 +50,9 @@ protected:
                          CompareOpts opts = {}) {
         // Rosetta does not model the MMX -> x87 aliasing bookkeeping: an MMX
         // write must set FTW to all-valid and stamp the written register's
-        // exponent field to all ones. Verified on real silicon (Windows,
-        // 2026-08-30) that hardware does both and Vitreo matches it byte for
-        // byte, while Rosetta leaves FTW at its incoming value. See
+        // exponent field to all ones. Verified on real silicon (Windows) that
+        // hardware does both and Vitreo matches it byte for byte, while
+        // Rosetta leaves FTW at its incoming value. See
         // CompareOpts::skip_x87_tags_and_regs. The VALUE side of every MMX op
         // is still fully adjudicated -- these snippets store the result to
         // memory and the memory compare is the contract.
@@ -79,7 +79,7 @@ protected:
     }
 };
 
-// PSHUFW mm0, mm1, 0x1B — reverse packed words. NP 0F 70 C1 1B.
+// PSHUFW mm0, mm1, 0x1B -- reverse packed words. NP 0F 70 C1 1B.
 TEST_F(OracleMmxMore64, PshufwMm0Mm1) {
     State s = seed_state();
     const uint8_t a[8] = {0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77};
@@ -90,7 +90,7 @@ TEST_F(OracleMmxMore64, PshufwMm0Mm1) {
                  0x1B, 0x0F, 0x7F, 0x47, 0x10});
 }
 
-// MASKMOVQ mm0, mm1 — store selected bytes of mm0 to [rdi].
+// MASKMOVQ mm0, mm1 -- store selected bytes of mm0 to [rdi].
 TEST_F(OracleMmxMore64, MaskmovqMm0Mm1) {
     State s = seed_state();
     const uint8_t data[8] = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88};
@@ -109,7 +109,7 @@ TEST_F(OracleMmxMore64, MovntqMemMm0) {
     run_pair(s, {0x0F, 0x6F, 0x47, 0x08, 0x0F, 0xE7, 0x07});
 }
 
-// CVTPI2PS xmm0, mm1 — two i32 → two f32 in low xmm0.
+// CVTPI2PS xmm0, mm1 -- two i32 → two f32 in low xmm0.
 TEST_F(OracleMmxMore64, Cvtpi2psXmm0Mm1) {
     State s = seed_state();
     const uint8_t src[8] = {0x02, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00};
@@ -117,7 +117,7 @@ TEST_F(OracleMmxMore64, Cvtpi2psXmm0Mm1) {
     run_pair(s, {0x0F, 0x6F, 0x0F, 0x0F, 0x2A, 0xC1});
 }
 
-// CVTTPS2PI / CVTPS2PI mm0, xmm1 — exact f32 so MXCSR.PE stays clear.
+// CVTTPS2PI / CVTPS2PI mm0, xmm1 -- exact f32 so MXCSR.PE stays clear.
 TEST_F(OracleMmxMore64, Cvttps2piMm0Xmm1) {
     State s = seed_state();
     const float f0 = 1.0f;
@@ -136,7 +136,7 @@ TEST_F(OracleMmxMore64, Cvtps2piMm0Xmm1) {
     run_pair(s, {0x0F, 0x2D, 0xC1, 0x0F, 0x7F, 0x07});
 }
 
-// CVTPI2PD xmm0, mm1 — 66 0F 2A C1. Two i32 → two f64.
+// CVTPI2PD xmm0, mm1 -- 66 0F 2A C1. Two i32 → two f64.
 TEST_F(OracleMmxMore64, Cvtpi2pdXmm0Mm1) {
     State s = seed_state();
     const uint8_t src[8] = {0x02, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00};
@@ -144,7 +144,7 @@ TEST_F(OracleMmxMore64, Cvtpi2pdXmm0Mm1) {
     run_pair(s, {0x0F, 0x6F, 0x0F, 0x66, 0x0F, 0x2A, 0xC1});
 }
 
-// CVTTPD2PI mm0, xmm1 — 66 0F 2C C1. Exact f64 so MXCSR.PE stays clear.
+// CVTTPD2PI mm0, xmm1 -- 66 0F 2C C1. Exact f64 so MXCSR.PE stays clear.
 TEST_F(OracleMmxMore64, Cvttpd2piMm0Xmm1) {
     State s = seed_state();
     const double d0 = 1.0;

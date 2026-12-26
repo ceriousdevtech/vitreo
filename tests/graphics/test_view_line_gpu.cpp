@@ -16,6 +16,15 @@
 //   VolumeView...         an R32_UINT view of one mip of an RGBA8 volume
 //                         (functional spec 5.3.9.5 casts).
 //   LineQuad...           the line-quad pass C shaders compile.
+//   LiteralConstant...    literal cb# reads past the bound window read 0.
+//   TableConstant...      the same through a descriptor table's view size.
+//   StructuredLoad...     ld_structured reads only the words its swizzle
+//                         selects for written components; past the view, 0.
+//   RawLoadCrossing...    a four-word ld_raw whose window crosses the end of
+//                         its view reads the words inside and 0 for each
+//                         word outside (Learn ld_raw: "Out of bounds
+//                         addressing on u#/t# of any given 32-bit component
+//                         returns 0 for that component"); not a WARP line.
 
 #include <gtest/gtest.h>
 
@@ -407,6 +416,361 @@ TEST(ViewLineGpu, VolumeUavWindowCountsZFromItsFirstSlice) {
         0x40000018u, 0x40000019u, 0x4000001Au, 0x4000001Bu,
         0x4000001Cu, 0x4000001Du, 0x4000001Eu, 0x4000001Fu};
     EXPECT_EQ(slice, warp);
+}
+
+TEST(ViewLineGpu, RawLoadCrossingTheViewEndReadsZeroPerWord) {
+    // cs_5_0, one thread:
+    //   ld_raw r0.xyzw, l(16), t0.xyzw ; store_raw u1.xyzw, l(0), r0.xyzw
+    //   ld_raw r0.xyzw, l(0),  t0.xyzw ; store_raw u1.xyzw, l(16), r0.xyzw
+    // The guarded translation loads a four-word window with one test of its
+    // last word; a window that crosses the view's end takes the per-word
+    // path (load_guarded_word_span).
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal";
+    DxbcContainer container{};
+    container.shader_model_major = 5;
+    container.shader_model_minor = 0;
+    container.stage = ShaderStage::Compute;
+    const std::vector<u32> tokens{
+        0x00050050u, 0u,                                 // cs_5_0, length
+        161u | (3u << 24), 0x00107000u, 0u,              // dcl_resource_raw t0
+        157u | (3u << 24), 0x0011E000u, 1u,              // dcl_uav_raw u1
+        104u | (2u << 24), 1u,                           // dcl_temps 1
+        155u | (4u << 24), 1u, 1u, 1u,                   // dcl_thread_group 1, 1, 1
+        165u | (7u << 24), 0x001000F2u, 0u, 0x00004001u, 16u, 0x00107E46u, 0u,
+        166u | (7u << 24), 0x0011E0F2u, 1u, 0x00004001u, 0u, 0x00100E46u, 0u,
+        165u | (7u << 24), 0x001000F2u, 0u, 0x00004001u, 0u, 0x00107E46u, 0u,
+        166u | (7u << 24), 0x0011E0F2u, 1u, 0x00004001u, 16u, 0x00100E46u, 0u,
+        62u | (1u << 24)};                               // ret
+    std::vector<u32> words = tokens;
+    words[1] = static_cast<u32>(words.size());
+    container.bytecode.resize(words.size() * 4);
+    std::memcpy(container.bytecode.data(), words.data(), container.bytecode.size());
+    DxbcTranslationOptions options{};
+    options.guard_buffer_bounds = true;
+    const auto spirv = translate_dxbc_to_spirv(container, options);
+    ASSERT_TRUE(spirv.valid()) << spirv.failure;
+    MslCompileOptions flat{};
+    flat.argument_buffers = false;
+    const auto msl = compile_spirv_to_msl(spirv.spirv.data(), spirv.spirv.size(),
+                                          ShaderStage::Compute, flat);
+    ASSERT_TRUE(msl.valid()) << msl.failure;
+    BackendComputePipelineDesc pd{};
+    pd.compute_shader_msl = msl.msl_text();
+    pd.compute_entry_point = "main0";
+    pd.cache_key = 0x3D3D0003u;
+    const auto pipeline = device.create_compute_pipeline(pd);
+    ASSERT_TRUE(pipeline && pipeline->valid()) << msl.msl_text();
+
+    std::vector<u32> source(8);
+    for (u32 i = 0; i < 8; ++i) source[i] = 0x100u + i;
+    // The view's size in words: whole window inside, crossing after two
+    // words, wholly past the end.
+    const struct {
+        u32 view_words;
+        std::array<u32, 8> want;
+    } cases[] = {
+        {8u, {0x104u, 0x105u, 0x106u, 0x107u, 0x100u, 0x101u, 0x102u, 0x103u}},
+        {6u, {0x104u, 0x105u, 0u, 0u, 0x100u, 0x101u, 0x102u, 0x103u}},
+        {4u, {0u, 0u, 0u, 0u, 0x100u, 0x101u, 0x102u, 0x103u}},
+    };
+    for (const auto& c : cases) {
+        auto input = buffer(32, source.data());
+        const std::vector<u32> poison(8, 0xDDDDDDDDu);
+        auto output = buffer(32, poison.data());
+        ASSERT_TRUE(input && output);
+        BackendDispatchCall call{};
+        call.pipeline = pipeline.get();
+        call.group_count_x = call.group_count_y = call.group_count_z = 1;
+        call.threads_per_group_x = call.threads_per_group_y =
+            call.threads_per_group_z = 1;
+        call.buffers[BACKEND_SRV_BUFFER_BASE] = input.get();
+        call.buffers[BACKEND_UAV_BUFFER_BASE + 1] = output.get();
+        std::array<u32, kPushBlockBytes / 4> push{};
+        push[kGuardSizeTableOffset / 4] = c.view_words;                       // t0
+        push[kGuardSizeTableOffset / 4 + kGuardSizeSrvSlots + 1] = 8u;       // u1
+        call.constants = push.data();
+        call.constants_size = sizeof(push);
+        ASSERT_TRUE(device.dispatch(call));
+        ASSERT_TRUE(device.wait_idle());
+        const auto got = read_words(*output, 8);
+        EXPECT_EQ(std::vector<u32>(c.want.begin(), c.want.end()), got)
+            << "view of " << c.view_words << " words";
+    }
+}
+
+TEST(ViewLineGpu, StructuredLoadReadsOnlyTheSelectedWords) {
+    // cs_5_0, one thread, t0 a StructuredBuffer of 16-byte structures
+    // viewed as two of them (8 words):
+    //   mov r1, l(0, 0, 0, 0)
+    //   ld_structured r0.xyzw, l(1), l(0), t0.yxxw   ; element 1, swizzled
+    //   ld_structured r1.x,    l(2), l(0), t0.zzzz   ; element 2: past the view
+    //   store_raw u1.xyzw, l(0), r0 ; store_raw u1.xyzw, l(16), r1
+    // Learn ld_structured: the resource swizzle selects among the four words
+    // at the address; a read outside the view returns 0. The translation
+    // loads only the words a written component selects.
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal";
+    DxbcContainer container{};
+    container.shader_model_major = 5;
+    container.shader_model_minor = 0;
+    container.stage = ShaderStage::Compute;
+    std::vector<u32> words{
+        0x00050050u, 0u,                                    // cs_5_0, length
+        162u | (4u << 24), 0x00107000u, 0u, 16u,            // dcl_resource_structured t0, 16
+        157u | (3u << 24), 0x0011E000u, 1u,                 // dcl_uav_raw u1
+        104u | (2u << 24), 2u,                              // dcl_temps 2
+        155u | (4u << 24), 1u, 1u, 1u,                      // dcl_thread_group 1, 1, 1
+        54u | (8u << 24), 0x001000F2u, 1u, 0x00004002u, 0u, 0u, 0u, 0u,
+        167u | (9u << 24), 0x001000F2u, 0u, 0x00004001u, 1u, 0x00004001u, 0u,
+        0x00107C16u, 0u,                                    // t0.yxxw
+        167u | (9u << 24), 0x00100012u, 1u, 0x00004001u, 2u, 0x00004001u, 0u,
+        0x00107AA6u, 0u,                                    // t0.zzzz
+        166u | (7u << 24), 0x0011E0F2u, 1u, 0x00004001u, 0u, 0x00100E46u, 0u,
+        166u | (7u << 24), 0x0011E0F2u, 1u, 0x00004001u, 16u, 0x00100E46u, 1u,
+        62u | (1u << 24)};                                  // ret
+    words[1] = static_cast<u32>(words.size());
+    container.bytecode.resize(words.size() * 4);
+    std::memcpy(container.bytecode.data(), words.data(), container.bytecode.size());
+    DxbcTranslationOptions options{};
+    options.guard_buffer_bounds = true;
+    const auto spirv = translate_dxbc_to_spirv(container, options);
+    ASSERT_TRUE(spirv.valid()) << spirv.failure;
+    MslCompileOptions flat{};
+    flat.argument_buffers = false;
+    const auto msl = compile_spirv_to_msl(spirv.spirv.data(), spirv.spirv.size(),
+                                          ShaderStage::Compute, flat);
+    ASSERT_TRUE(msl.valid()) << msl.failure;
+    BackendComputePipelineDesc pd{};
+    pd.compute_shader_msl = msl.msl_text();
+    pd.compute_entry_point = "main0";
+    pd.cache_key = 0x3D3D0004u;
+    const auto pipeline = device.create_compute_pipeline(pd);
+    ASSERT_TRUE(pipeline && pipeline->valid()) << msl.msl_text();
+
+    std::vector<u32> source(12);  // three structures; the view covers two
+    for (u32 i = 0; i < 12; ++i) source[i] = 0x100u + i;
+    auto input = buffer(48, source.data());
+    const std::vector<u32> poison(8, 0xDDDDDDDDu);
+    auto output = buffer(32, poison.data());
+    ASSERT_TRUE(input && output);
+    BackendDispatchCall call{};
+    call.pipeline = pipeline.get();
+    call.group_count_x = call.group_count_y = call.group_count_z = 1;
+    call.threads_per_group_x = call.threads_per_group_y =
+        call.threads_per_group_z = 1;
+    call.buffers[BACKEND_SRV_BUFFER_BASE] = input.get();
+    call.buffers[BACKEND_UAV_BUFFER_BASE + 1] = output.get();
+    std::array<u32, kPushBlockBytes / 4> push{};
+    push[kGuardSizeTableOffset / 4] = 8u;                                 // t0
+    push[kGuardSizeTableOffset / 4 + kGuardSizeSrvSlots + 1] = 8u;        // u1
+    call.constants = push.data();
+    call.constants_size = sizeof(push);
+    ASSERT_TRUE(device.dispatch(call));
+    ASSERT_TRUE(device.wait_idle());
+    // Element 1 is words 4..7: yxxw = (5, 4, 4, 7). Element 2 is outside
+    // the view: its z reads 0, and r1.yzw keep the mov's 0.
+    EXPECT_EQ(read_words(*output, 8),
+              (std::vector<u32>{0x105u, 0x104u, 0x104u, 0x107u, 0u, 0u, 0u, 0u}));
+}
+
+TEST(ViewLineGpu, LiteralConstantBufferReadsPastTheWindowReadZero) {
+    // cs_5_0, one thread, cb0 declared as 6 elements:
+    //   mov r0, cb0[1] ; store_raw u1.xyzw, l(0), r0
+    //   mov r0, cb0[5] ; store_raw u1.xyzw, l(16), r0
+    // D3D11.3 7.5: an element past what is bound at the slot reads 0 (the
+    // fl111 cbwin probe records it for a dynamic index; this is the literal
+    // index): the window covering both reads, the window ending between
+    // them, and an empty window.
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal";
+    DxbcContainer container{};
+    container.shader_model_major = 5;
+    container.shader_model_minor = 0;
+    container.stage = ShaderStage::Compute;
+    std::vector<u32> words{
+        0x00050050u, 0u,                                     // cs_5_0, length
+        0x04000059u, 0x00208E46u, 0u, 6u,                    // dcl_constantbuffer cb0[6]
+        157u | (3u << 24), 0x0011E000u, 1u,                  // dcl_uav_raw u1
+        104u | (2u << 24), 1u,                               // dcl_temps 1
+        155u | (4u << 24), 1u, 1u, 1u,                       // dcl_thread_group 1, 1, 1
+        0x06000036u, 0x001000F2u, 0u, 0x00208E46u, 0u, 1u,   // mov r0, cb0[1]
+        166u | (7u << 24), 0x0011E0F2u, 1u, 0x00004001u, 0u, 0x00100E46u, 0u,
+        0x06000036u, 0x001000F2u, 0u, 0x00208E46u, 0u, 5u,   // mov r0, cb0[5]
+        166u | (7u << 24), 0x0011E0F2u, 1u, 0x00004001u, 16u, 0x00100E46u, 0u,
+        62u | (1u << 24)};                                   // ret
+    words[1] = static_cast<u32>(words.size());
+    container.bytecode.resize(words.size() * 4);
+    std::memcpy(container.bytecode.data(), words.data(), container.bytecode.size());
+    DxbcTranslationOptions options{};
+    options.guard_buffer_bounds = true;
+    options.guard_constant_buffers = true;
+    const auto spirv = translate_dxbc_to_spirv(container, options);
+    ASSERT_TRUE(spirv.valid()) << spirv.failure;
+    MslCompileOptions flat{};
+    flat.argument_buffers = false;
+    const auto msl = compile_spirv_to_msl(spirv.spirv.data(), spirv.spirv.size(),
+                                          ShaderStage::Compute, flat);
+    ASSERT_TRUE(msl.valid()) << msl.failure;
+    BackendComputePipelineDesc pd{};
+    pd.compute_shader_msl = msl.msl_text();
+    pd.compute_entry_point = "main0";
+    pd.cache_key = 0x3D3D0005u;
+    const auto pipeline = device.create_compute_pipeline(pd);
+    ASSERT_TRUE(pipeline && pipeline->valid()) << msl.msl_text();
+
+    std::vector<u32> elements(8 * 4);  // element i word c = 0x10000 + 4i + c
+    for (u32 i = 0; i < elements.size(); ++i) elements[i] = 0x10000u + i;
+    BackendBufferDesc cb_desc{};
+    cb_desc.byte_width = elements.size() * 4;
+    cb_desc.constant_buffer = true;
+    auto cb = device.create_buffer(cb_desc, elements.data());
+    ASSERT_TRUE(cb);
+    const auto run = [&](u32 readable) {
+        const std::vector<u32> poison(8, 0xDDDDDDDDu);
+        auto output = buffer(32, poison.data());
+        EXPECT_TRUE(output);
+        std::array<u32, kPushBlockBytes / 4> push{};
+        push[kConstantBufferLimitOffset / 4] = kConstantBufferLimitKnown | readable;
+        push[kGuardSizeTableOffset / 4 + kGuardSizeSrvSlots + 1] = 8u;  // u1
+        BackendDispatchCall call{};
+        call.pipeline = pipeline.get();
+        call.group_count_x = call.group_count_y = call.group_count_z = 1;
+        call.threads_per_group_x = call.threads_per_group_y =
+            call.threads_per_group_z = 1;
+        call.buffers[BACKEND_CONSTANT_BUFFER_BASE] = cb.get();
+        call.buffers[BACKEND_UAV_BUFFER_BASE + 1] = output.get();
+        call.constants = push.data();
+        call.constants_size = sizeof(push);
+        EXPECT_TRUE(device.dispatch(call));
+        EXPECT_TRUE(device.wait_idle());
+        return read_words(*output, 8);
+    };
+    EXPECT_EQ(run(8), (std::vector<u32>{0x10004u, 0x10005u, 0x10006u, 0x10007u,
+                                        0x10014u, 0x10015u, 0x10016u, 0x10017u}));
+    EXPECT_EQ(run(4), (std::vector<u32>{0x10004u, 0x10005u, 0x10006u, 0x10007u,
+                                        0u, 0u, 0u, 0u}));
+    EXPECT_EQ(run(0), (std::vector<u32>(8, 0u)));
+}
+
+TEST(ViewLineGpu, TableConstantBufferReadsPastTheViewReadZero) {
+    // The same through a descriptor table (DxbcTranslationOptions::
+    // constant_buffer_limits: one vector count per slot), and with a dynamic
+    // element: cs_5_0, one thread, cb0 declared as 6 elements:
+    //   mov r0, cb0[1]        ; store_raw u1.xyzw, l(0), r0
+    //   mov r0, cb0[5]        ; store_raw u1.xyzw, l(16), r0
+    //   mov r1.x, l(4)
+    //   mov r0, cb0[r1.x + 1] ; store_raw u1.xyzw, l(32), r0
+    // An empty view reads 0 as well; its slot names memory (element 0 is
+    // loaded and dropped).
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal";
+    if (!device.supports_descriptor_tables()) GTEST_SKIP() << "no Tier-2 argument buffers";
+    DxbcContainer container{};
+    container.shader_model_major = 5;
+    container.shader_model_minor = 0;
+    container.stage = ShaderStage::Compute;
+    std::vector<u32> words{
+        0x00050050u, 0u,                                     // cs_5_0, length
+        0x04000859u, 0x00208E46u, 0u, 6u,                    // dcl_constantbuffer cb0[6], dynamic
+        157u | (3u << 24), 0x0011E000u, 1u,                  // dcl_uav_raw u1
+        104u | (2u << 24), 2u,                               // dcl_temps 2
+        155u | (4u << 24), 1u, 1u, 1u,                       // dcl_thread_group 1, 1, 1
+        0x06000036u, 0x001000F2u, 0u, 0x00208E46u, 0u, 1u,   // mov r0, cb0[1]
+        166u | (7u << 24), 0x0011E0F2u, 1u, 0x00004001u, 0u, 0x00100E46u, 0u,
+        0x06000036u, 0x001000F2u, 0u, 0x00208E46u, 0u, 5u,   // mov r0, cb0[5]
+        166u | (7u << 24), 0x0011E0F2u, 1u, 0x00004001u, 16u, 0x00100E46u, 0u,
+        0x05000036u, 0x00100012u, 1u, 0x00004001u, 4u,       // mov r1.x, l(4)
+        0x08000036u, 0x001000F2u, 0u, 0x06208E46u, 0u, 1u,   // mov r0, cb0[r1.x + 1]
+        0x0010000Au, 1u,
+        166u | (7u << 24), 0x0011E0F2u, 1u, 0x00004001u, 32u, 0x00100E46u, 0u,
+        62u | (1u << 24)};                                   // ret
+    words[1] = static_cast<u32>(words.size());
+    container.bytecode.resize(words.size() * 4);
+    std::memcpy(container.bytecode.data(), words.data(), container.bytecode.size());
+    DxbcBindingDeclaration constant{};
+    constant.register_class = DxbcRegisterClass::ConstantBuffer;
+    constant.opcode = 89u;
+    constant.cb_vectors = 6u;
+    constant.dynamically_indexed = true;
+    DxbcBindingDeclaration store{};
+    store.register_class = DxbcRegisterClass::UnorderedAccess;
+    store.range_id = store.lower = store.upper = 1u;
+    store.opcode = 157u;
+    container.binding_declarations = {constant, store};
+    DxbcTranslationOptions options{};
+    // register_class, space, first_register, register_count, set, first_slot
+    options.register_remap = {{DxbcRegisterClass::ConstantBuffer, 0u, 0u, 1u, 0u, 0u},
+                              {DxbcRegisterClass::UnorderedAccess, 0u, 1u, 1u, 3u, 1u}};
+    options.constant_buffer_limits.enabled = true;
+    options.constant_buffer_limits.descriptor_set = 0;
+    options.constant_buffer_limits.binding = 1;
+    const auto spirv = translate_dxbc_to_spirv(container, options);
+    ASSERT_TRUE(spirv.valid()) << spirv.failure;
+    MslCompileOptions tables{};
+    tables.argument_buffers = true;
+    for (const u32 set : {0u, 3u}) {
+        tables.argument_buffer_sets[set] = {2u, BACKEND_DESCRIPTOR_TABLE_BUFFER_BASE + set,
+                                            MslDescriptorClass::Buffer};
+    }
+    const auto msl = compile_spirv_to_msl(spirv.spirv.data(), spirv.spirv.size(),
+                                          ShaderStage::Compute, tables);
+    ASSERT_TRUE(msl.valid()) << msl.failure;
+    // No control flow: Metal then computes what a literal element reads once
+    // per draw (DxbcTranslator::load_constant_buffer_operand).
+    const std::string text(msl.msl_text());
+    EXPECT_EQ(text.find("if ("), std::string::npos) << text;
+    EXPECT_NE(text.find("select(float4(0.0)"), std::string::npos) << text;
+    EXPECT_EQ(text.find(": float4(0.0)"), std::string::npos) << text;
+    BackendComputePipelineDesc pd{};
+    pd.compute_shader_msl = msl.msl_text();
+    pd.compute_entry_point = "main0";
+    pd.cache_key = 0x3D3D0006u;
+    const auto pipeline = device.create_compute_pipeline(pd);
+    ASSERT_TRUE(pipeline && pipeline->valid()) << text;
+
+    std::vector<u32> elements(8 * 4);  // element i word c = 0x10000 + 4i + c
+    for (u32 i = 0; i < elements.size(); ++i) elements[i] = 0x10000u + i;
+    const auto cb = buffer(elements.size() * 4, elements.data());
+    ASSERT_TRUE(cb);
+    const auto run = [&](u32 readable) {
+        const std::vector<u32> poison(12, 0xDDDDDDDDu);
+        const std::array<u32, 2> limits{readable, 0u};
+        auto output = buffer(48, poison.data());
+        auto limit = buffer(8, limits.data());
+        auto constants = device.create_descriptor_table({2, BackendDescriptorClass::Buffer});
+        auto writable = device.create_descriptor_table({2, BackendDescriptorClass::Buffer});
+        EXPECT_TRUE(output && limit && constants && writable);
+        EXPECT_TRUE(constants->set_buffer(0, cb.get(), 0));
+        EXPECT_TRUE(constants->set_buffer(1, limit.get(), 0));
+        EXPECT_TRUE(writable->set_buffer(1, output.get(), 0));
+        BackendDispatchCall call{};
+        call.pipeline = pipeline.get();
+        call.group_count_x = call.group_count_y = call.group_count_z = 1;
+        call.threads_per_group_x = call.threads_per_group_y =
+            call.threads_per_group_z = 1;
+        call.descriptor_tables[0] = constants.get();
+        call.descriptor_tables[3] = writable.get();
+        EXPECT_TRUE(device.dispatch(call));
+        EXPECT_TRUE(device.wait_idle());
+        return read_words(*output, 12);
+    };
+    const auto element = [](u32 i) {
+        return std::array<u32, 4>{0x10000u + 4u * i, 0x10001u + 4u * i, 0x10002u + 4u * i,
+                                  0x10003u + 4u * i};
+    };
+    const auto expect = [&](std::initializer_list<u32> read) {
+        std::vector<u32> all;
+        for (const u32 i : read) {
+            const auto four = i == ~0u ? std::array<u32, 4>{} : element(i);
+            all.insert(all.end(), four.begin(), four.end());
+        }
+        return all;
+    };
+    EXPECT_EQ(run(8), expect({1u, 5u, 5u}));
+    EXPECT_EQ(run(5), expect({1u, ~0u, ~0u}));
+    EXPECT_EQ(run(1), expect({~0u, ~0u, ~0u}));
+    EXPECT_EQ(run(0), expect({~0u, ~0u, ~0u}));
 }
 
 TEST(ViewLineGpu, LineQuadShadersCompile) {

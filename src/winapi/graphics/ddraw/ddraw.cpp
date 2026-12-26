@@ -11,7 +11,7 @@
 
 #include <array>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ddraw {
 
 using namespace ddraw_internal;
 
@@ -278,7 +278,7 @@ u32 DirectDrawManager::query_interface(GuestAddr object, GuestAddr iid,
                      static_cast<unsigned long long>(object));
         return ddraw::DD_OK;
     }
-    if (!guid_equal(requested, IID_IUNKNOWN) &&
+    if (!guid_equal(requested, kIID_IUnknown) &&
         !guid_equal(requested, IID_IDIRECTDRAW) && !want_v2 && !want_v7) {
         return ddraw::E_NOINTERFACE;
     }
@@ -329,4 +329,4 @@ u32 DirectDrawManager::display_bpp(GuestAddr object) const {
     return find_object(object) ? m_presentation.display_mode().bits_per_pixel : 0;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ddraw

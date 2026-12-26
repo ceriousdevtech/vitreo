@@ -19,9 +19,10 @@
 /// one returns EXCEPTION_CONTINUE_EXECUTION.
 
 #include <vitreo/common.hpp>
+#include "core/memory/guest_memory.hpp"
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 /// Register @p handler (NULL included). Returns a non-zero handle.
 [[nodiscard]] u64 add_vectored_exception_handler(u32 first, u64 handler) noexcept;
@@ -35,9 +36,16 @@ namespace vitreo::winapi {
 /// The continue-handler list: same rules, its own registrations.
 [[nodiscard]] u64 add_vectored_continue_handler(u32 first, u64 handler) noexcept;
 [[nodiscard]] bool remove_vectored_continue_handler(u64 handle) noexcept;
+
+/// Mirror the two handler lists into PEB.CrossProcessFlags, which a process
+/// (and a debugger looking at it) reads directly: ProcessUsingVEH (0x4) while
+/// any vectored exception handler is registered, ProcessUsingVCH (0x8) while
+/// any vectored continue handler is (process_startup_state_probe "after
+/// AddVectored..."; both clear again when the last handler is removed).
+void publish_vectored_handler_flags(GuestMemory& memory, bool is_64bit) noexcept;
 [[nodiscard]] std::vector<u64> snapshot_vectored_continue_handlers();
 
-/// Test isolation only — not a Windows API.
+/// Test isolation only -- not a Windows API.
 void clear_vectored_exception_handlers_for_test() noexcept;
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

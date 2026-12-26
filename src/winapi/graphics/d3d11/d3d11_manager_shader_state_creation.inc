@@ -19,7 +19,7 @@
     };
     /// @p stage Vertex, Fragment or Compute.
     [[nodiscard]] ShaderTranslation translate_shader(
-        const u8* bytecode, usize size, graphics::ShaderStage stage);
+        const u8* bytecode, usize size, ::vitreo::graphics::ShaderStage stage);
     /// @param hidden a class-linkage specialisation (ShaderLinkage): no
     ///   application reference, so it does not hold the device either.
     /// @param translation translate_shader's result for this bytecode, or
@@ -102,7 +102,26 @@
     void state_pool_insert(u8 family, GuestAddr device_owner,
                            const std::string& key, GuestAddr state);
     void state_pool_erase(u8 family, GuestAddr device_owner,
-                          const std::string& key);
+                          const std::string& key, GuestAddr state);
+    /// A dedupe hit's new application reference, unless the object is
+    /// dying: its count is taken only from non-zero (try_retain), except a
+    /// runtime default, which is never destroyed at 0 (StatePoolEntry).
+    template <typename Map>
+    [[nodiscard]] bool retain_pool_hit(Map& map, GuestAddr existing) {
+        auto* record = map.find_live(existing);
+        if (record == nullptr) return false;
+        if (record->pool.runtime_default) {
+            (void)retain_object(existing);
+            return true;
+        }
+        auto* held = map.try_retain(existing);
+        if (held == nullptr) return false;
+        (void)retain_object(existing);
+        (void)held->ref_count.release();
+        return true;
+    }
+    /// Serialises the acquire_* lookup -> create -> insert section.
+    std::mutex m_state_pool_create_mutex;
     [[nodiscard]] u32 release_vertex_shader(GuestAddr address);
     [[nodiscard]] u32 release_pixel_shader(GuestAddr address);
     [[nodiscard]] u32 release_compute_shader(GuestAddr address);
@@ -137,7 +156,7 @@
     /// or a shader model above the feature level; nullptr when accepted.
     [[nodiscard]] const char* shader_bytecode_refused(
         GuestAddr device_interface, const u8* bytecode, usize size,
-        std::initializer_list<graphics::ShaderStage> stages) const;
+        std::initializer_list<::vitreo::graphics::ShaderStage> stages) const;
     [[nodiscard]] bool uav_requirements_unavailable(
         GuestAddr device_interface, const u8* bytecode, usize size) const;
     /// D3D11_FEATURE_DATA_D3D11_OPTIONS2.PSSpecifiedStencilRefSupported on a

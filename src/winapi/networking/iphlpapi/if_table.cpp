@@ -3,7 +3,7 @@
 
 #include "iphlpapi_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline iphlpapi {
 
 namespace {
 constexpr usize kIfRowSize = 860;
@@ -58,6 +58,50 @@ u32 if_row_index(const IfRow& row) {
     std::memcpy(&index, row.data() + 512, 4);
     return index;
 }
+
+/// MIB_IPADDRROW (ipmib.h): dwAddr, dwIndex, dwMask, dwBCastAddr,
+/// dwReasmSize, unused1, wType. 24 bytes and 4-aligned on both bitnesses, so
+/// MIB_IPADDRTABLE's rows follow dwNumEntries without padding.
+constexpr usize kIpAddrRowSize = 24;
+/// wType bits (ipmib.h MIB_IPADDR_*).
+constexpr u16 kMibIpAddrPrimary = 0x0001;
+constexpr u16 kMibIpAddrDynamic = 0x0004;
+/// The largest IPv4 datagram (RFC 791 total length is 16 bits).
+constexpr u32 kIpv4MaxReassembly = 0xFFFF;
+
+struct IpAddrRow {
+    u32 addr = 0;  // network byte order
+    u32 index = 0;
+    u32 mask = 0;  // network byte order
+    u16 type = 0;
+};
+
+/// One row per IPv4 address of an operational interface, loopback included
+/// (Vista and later return only valid addresses: Learn GetIpAddrTable
+/// remarks). Rows keep interface order, addresses in host order within it.
+std::optional<std::vector<IpAddrRow>> collect_ip_addr_rows() {
+    const auto snapshot = iphlp::snapshot_host_interfaces(iphlp::SnapshotDetail::Full);
+    if (!snapshot.ok) return std::nullopt;
+    std::vector<IpAddrRow> rows;
+    for (const auto& i : snapshot.interfaces) {
+        if (!i.ipv4_enabled || (!i.loopback && i.oper_status != kIfOperStatusUp)) continue;
+        bool first = true;
+        for (const auto& u : i.unicast) {
+            if (!u.address.is_v4()) continue;
+            const u32 prefix = std::min<u32>(u.prefix_length, 32);
+            const u32 host_mask = prefix == 0 ? 0u : ~u32{0} << (32 - prefix);
+            IpAddrRow row;
+            row.addr = u.address.v4_network_order();
+            row.index = i.index;
+            row.mask = __builtin_bswap32(host_mask);
+            row.type = static_cast<u16>((first ? kMibIpAddrPrimary : 0) |
+                                        (i.dhcp_enabled && !i.loopback ? kMibIpAddrDynamic : 0));
+            first = false;
+            rows.push_back(row);
+        }
+    }
+    return rows;
+}
 } // namespace
 
 void IphlpapiManager::impl_GetIfEntry(Marshaler& m) {
@@ -73,6 +117,15 @@ void IphlpapiManager::impl_GetIfEntry(Marshaler& m) {
         return;
     }
     m.set_return(ERROR_NOT_FOUND);
+}
+
+void IphlpapiManager::impl_GetNumberOfInterfaces(Marshaler& m) {
+    // DWORD GetNumberOfInterfaces(PDWORD): the rows of GetIfTable (number).
+    const auto snapshot = iphlp::snapshot_host_interfaces(iphlp::SnapshotDetail::Identity);
+    if (!snapshot.ok) { m.set_return(ERROR_NOT_SUPPORTED); return; }
+    const GuestAddr out = m.arg_ptr(0);
+    m.set_return(out != 0 && m.write_u32(out, static_cast<u32>(snapshot.interfaces.size())).is_ok()
+                     ? NO_ERROR : ERROR_INVALID_PARAMETER);
 }
 
 void IphlpapiManager::impl_GetIfTable(Marshaler& m) {
@@ -95,4 +148,42 @@ void IphlpapiManager::impl_GetIfTable(Marshaler& m) {
                      ? NO_ERROR : ERROR_INVALID_PARAMETER);
 }
 
-} // namespace vitreo::winapi
+void IphlpapiManager::impl_GetIpAddrTable(Marshaler& m) {
+    // DWORD GetIpAddrTable(PMIB_IPADDRTABLE pIpAddrTable, PULONG pdwSize, BOOL bOrder)
+    // https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getipaddrtable
+    const GuestAddr output = m.arg_ptr(0), size_ptr = m.arg_ptr(1);
+    const auto supplied = m.read_u32(size_ptr);
+    if (!size_ptr || supplied.is_err() || !m.memory().guest_can_write(size_ptr, 4)) {
+        m.set_return(ERROR_INVALID_PARAMETER);
+        return;
+    }
+    auto rows = collect_ip_addr_rows();
+    if (!rows) { m.set_return(ERROR_NOT_SUPPORTED); return; }
+    // bOrder: ascending IPv4 address compared in network byte order
+    // (10.0.0.255 before 10.0.1.0).
+    if (m.arg(2)) std::stable_sort(rows->begin(), rows->end(), [](const IpAddrRow& a, const IpAddrRow& b) {
+        return __builtin_bswap32(a.addr) < __builtin_bswap32(b.addr);
+    });
+    const u32 needed = static_cast<u32>(4 + rows->size() * kIpAddrRowSize);
+    if (!output || supplied.value() < needed) {
+        (void)m.write_u32(size_ptr, needed);
+        m.set_return(ERROR_INSUFFICIENT_BUFFER);
+        return;
+    }
+    std::vector<u8> table(needed, 0);
+    const u32 count = static_cast<u32>(rows->size());
+    std::memcpy(table.data(), &count, 4);
+    for (usize i = 0; i < rows->size(); ++i) {
+        u8* row = table.data() + 4 + i * kIpAddrRowSize;
+        const auto& r = (*rows)[i];
+        // dwBCastAddr: Learn states GetIpAddrTable does not return the proper
+        // broadcast address; Windows reports the convention bit 1.
+        const u32 fields[5] = {r.addr, r.index, r.mask, 1u, kIpv4MaxReassembly};
+        std::memcpy(row, fields, sizeof(fields));
+        std::memcpy(row + 22, &r.type, 2);
+    }
+    m.set_return(m.memory().write_bytes(output, table.data(), table.size()).is_ok()
+                     ? NO_ERROR : ERROR_INVALID_PARAMETER);
+}
+
+} // namespace vitreo::winapi::iphlpapi

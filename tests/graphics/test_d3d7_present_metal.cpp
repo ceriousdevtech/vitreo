@@ -21,17 +21,17 @@ using namespace vitreo::winapi::d3d7;
 
 // End-to-end: render on the GPU, read back, land in surface memory.
 TEST(D3D7Present, BackendClearReachesSurfaceMemory) {
-    auto& device = graphics::MetalDevice::instance();
+    auto& device = ::vitreo::graphics::MetalDevice::instance();
     if (!device.available()) {
         GTEST_SKIP() << "no Metal device on this machine";
     }
     constexpr u32 kSize = 4;
-    graphics::BackendTexture2DDesc desc{};
+    ::vitreo::graphics::BackendTexture2DDesc desc{};
     desc.width = kSize;
     desc.height = kSize;
     desc.mip_levels = 1;
     desc.array_size = 1;
-    desc.pixel_format = graphics::PixelFormat::BGRA8Unorm;
+    desc.pixel_format = ::vitreo::graphics::PixelFormat::BGRA8Unorm;
     desc.render_target = true;
     desc.shader_resource = true;
     auto texture = device.create_texture_2d(desc, nullptr, 0);
@@ -58,20 +58,20 @@ TEST(D3D7Present, BackendClearReachesSurfaceMemory) {
 // If this renders, the defect is in the D3D7 front-end; if it does not, it is
 // in the shared FF path or in how these backend calls are being made.
 TEST(FFDirectDraw, FixedFunctionTriangleRendersWithoutD3D7) {
-    auto& device = graphics::MetalDevice::instance();
+    auto& device = ::vitreo::graphics::MetalDevice::instance();
     if (!device.available()) GTEST_SKIP() << "no Metal device";
 
     constexpr u32 kSize = 8;
-    constexpr u32 kFvf = graphics::fvf::XYZRHW | graphics::fvf::DIFFUSE;
+    constexpr u32 kFvf = ::vitreo::graphics::fvf::XYZRHW | ::vitreo::graphics::fvf::DIFFUSE;
 
-    graphics::FFPipelineState ff;
+    ::vitreo::graphics::FFPipelineState ff;
     ff.fvf_flags = kFvf;
     ff.lighting_enabled = false;
     ff.vertex_color_enable = true;
     ff.active_texture_stages = 0;
     for (auto& stage : ff.texture_stages) {
-        stage.color_op = graphics::TexStageOp::Disable;
-        stage.alpha_op = graphics::TexStageOp::Disable;
+        stage.color_op = ::vitreo::graphics::TexStageOp::Disable;
+        stage.alpha_op = ::vitreo::graphics::TexStageOp::Disable;
     }
     std::printf("[differential] ff: hash=%llu lighting=%d vcolor=%d stages=%u "
                 "alpha=%d fog=%u specular=%d fvf=0x%x\n",
@@ -79,13 +79,13 @@ TEST(FFDirectDraw, FixedFunctionTriangleRendersWithoutD3D7) {
                 ff.vertex_color_enable ? 1 : 0, ff.active_texture_stages,
                 ff.alpha_test_enable ? 1 : 0, (unsigned)ff.fog_mode,
                 ff.specular_enable ? 1 : 0, ff.fvf_flags);
-    const auto shaders = graphics::generate_ff_shaders(ff);
+    const auto shaders = ::vitreo::graphics::generate_ff_shaders(ff);
     ASSERT_TRUE(shaders.valid());
 
-    std::vector<graphics::BackendVertexAttribute> attributes;
+    std::vector<::vitreo::graphics::BackendVertexAttribute> attributes;
     u32 stride = 0;
     const char* rejection = nullptr;
-    ASSERT_TRUE(graphics::ff_build_vertex_layout(kFvf, attributes, stride,
+    ASSERT_TRUE(::vitreo::graphics::ff_build_vertex_layout(kFvf, attributes, stride,
                                                  rejection));
     ASSERT_EQ(stride, 20u);
 
@@ -95,19 +95,19 @@ TEST(FFDirectDraw, FixedFunctionTriangleRendersWithoutD3D7) {
         {8.0f, 0.0f, 0.5f, 1.0f, 0xFF00FF00u},
         {0.0f, 8.0f, 0.5f, 1.0f, 0xFF00FF00u},
     };
-    graphics::BackendBufferDesc vb_desc{};
+    ::vitreo::graphics::BackendBufferDesc vb_desc{};
     vb_desc.byte_width = sizeof(tri);
     vb_desc.vertex_buffer = true;
     auto vb = device.create_buffer(vb_desc, tri);
     ASSERT_NE(vb, nullptr);
     ASSERT_TRUE(vb->valid());
 
-    graphics::BackendTexture2DDesc rt_desc{};
+    ::vitreo::graphics::BackendTexture2DDesc rt_desc{};
     rt_desc.width = kSize;
     rt_desc.height = kSize;
     rt_desc.mip_levels = 1;
     rt_desc.array_size = 1;
-    rt_desc.pixel_format = graphics::PixelFormat::BGRA8Unorm;
+    rt_desc.pixel_format = ::vitreo::graphics::PixelFormat::BGRA8Unorm;
     rt_desc.render_target = true;
     rt_desc.shader_resource = true;
     auto color = device.create_texture_2d(rt_desc, nullptr, 0);
@@ -115,7 +115,7 @@ TEST(FFDirectDraw, FixedFunctionTriangleRendersWithoutD3D7) {
     ASSERT_TRUE(color->valid());
     ASSERT_TRUE(color->clear_render_target({0.0f, 0.0f, 0.0f, 1.0f}));
 
-    graphics::BackendPipelineDesc pipe{};
+    ::vitreo::graphics::BackendPipelineDesc pipe{};
     pipe.vertex_shader_msl = shaders.vertex_msl;
     pipe.fragment_shader_msl = shaders.fragment_msl;
     pipe.vertex_entry_point = "ff_vertex";
@@ -123,7 +123,7 @@ TEST(FFDirectDraw, FixedFunctionTriangleRendersWithoutD3D7) {
     pipe.vertex_attributes = attributes;
     pipe.vertex_buffer_strides[0] = stride;
     pipe.vertex_stride = stride;
-    pipe.color_format = graphics::PixelFormat::BGRA8Unorm;
+    pipe.color_format = ::vitreo::graphics::PixelFormat::BGRA8Unorm;
     pipe.color_write_mask = 0xF;
     pipe.color_write_masks[0] = 0xF;
     pipe.cache_key = shaders.state_hash;
@@ -131,23 +131,23 @@ TEST(FFDirectDraw, FixedFunctionTriangleRendersWithoutD3D7) {
     ASSERT_NE(pipeline, nullptr) << "pipeline creation failed";
     ASSERT_TRUE(pipeline->valid());
 
-    graphics::FFUniformInputs inputs;
+    ::vitreo::graphics::FFUniformInputs inputs;
     inputs.viewport_width = static_cast<float>(kSize);
     inputs.viewport_height = static_cast<float>(kSize);
     std::vector<u8> vs_uniforms, fs_uniforms;
-    graphics::pack_ff_vertex_uniforms(ff, inputs, vs_uniforms);
-    graphics::pack_ff_fragment_uniforms(ff, inputs, fs_uniforms);
+    ::vitreo::graphics::pack_ff_vertex_uniforms(ff, inputs, vs_uniforms);
+    ::vitreo::graphics::pack_ff_fragment_uniforms(ff, inputs, fs_uniforms);
 
-    graphics::BackendRenderPassDesc pass_desc{};
+    ::vitreo::graphics::BackendRenderPassDesc pass_desc{};
     pass_desc.color_targets[0] = color.get();
     pass_desc.preserve_color_contents = true;
     auto pass = device.create_render_pass_standalone(pass_desc);
     ASSERT_NE(pass, nullptr);
     ASSERT_TRUE(pass->valid());
 
-    graphics::BackendDrawCall call{};
+    ::vitreo::graphics::BackendDrawCall call{};
     call.pipeline = pipeline.get();
-    call.topology = graphics::BackendPrimitiveTopology::TriangleList;
+    call.topology = ::vitreo::graphics::BackendPrimitiveTopology::TriangleList;
     call.vertex_buffer = vb.get();
     call.vertex_buffers[0] = vb.get();
     call.vertex_count = 3;

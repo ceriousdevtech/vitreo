@@ -38,11 +38,14 @@
 
 #include "winapi/system/msi/msi_customaction.hpp"
 #include "winapi/system/msi/msi.hpp"
+#include "winapi/system/msi/msi_automation.hpp"
+#include "winapi/script/vbscript/vbs_engine.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "winapi/system/msi/msi_database.hpp"
 #include "winapi/system/msi/msi_engine.hpp"
 #include "winapi/system/msi/msi_features.hpp"
 #include "winapi/system/msi/msi_remote.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "ipc/unix_pipe.hpp"
 
 #include <algorithm>
@@ -54,7 +57,7 @@
 
 #include <unistd.h>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 namespace {
 
@@ -68,6 +71,8 @@ constexpr i32 kErrBinaryMissing = 2721;    ///< custom action not found in Binar
 constexpr i32 kErrBadAction = 2717;        ///< bad action condition or error calling custom action
 constexpr i32 kErrUnsupportedType = 2723;  ///< custom action specifies unsupported type
 constexpr i32 kErrNotInScript = 2762;      ///< cannot schedule: not between InstallInitialize and InstallFinalize
+constexpr i32 kErrVbsRuntime = 2738;       ///< could not access VBScript run time for custom action
+constexpr i32 kErrJsRuntime = 2739;        ///< could not access JScript run time for custom action
 
 constexpr u16 kMachineI386 = 0x014C;   ///< IMAGE_FILE_MACHINE_I386 (winnt.h)
 constexpr u16 kMachineAmd64 = 0x8664;  ///< IMAGE_FILE_MACHINE_AMD64 (winnt.h)
@@ -294,10 +299,16 @@ void release_server(Session& session, std::shared_ptr<CaServer> server) {
 }
 
 /// Outcome of one DLL action in its server (Wire::Done).
-enum DoneStatus : u32 { kDoneRan = 0, kDoneLoadFailed = 1, kDoneNoEntry = 2, kDoneNoThread = 3 };
+enum DoneStatus : u32 {
+    kDoneRan = 0, kDoneLoadFailed = 1, kDoneNoEntry = 2, kDoneNoThread = 3,
+    kDoneScriptError = 4,  ///< a script compilation or runtime error (its fields follow)
+    kDoneCallFailed = 5,   ///< the entry function is missing or takes arguments
+    kDoneNoEngine = 6,     ///< the server cannot host scripts
+};
 
-/// Serve @p server's relayed calls until the action it runs ends.
-std::optional<std::pair<u32, u32>> wait_for_action(Session& session, Services& services, CaServer& server) {
+/// Serve @p server's relayed calls until the action it runs ends; the
+/// Wire::Done body.
+std::optional<std::vector<u8>> wait_for_done(Services& services, CaServer& server) {
     CustomActionProcess* host = process_custom_action_host();
     if (host == nullptr || services.manager == nullptr) return std::nullopt;
     RelayExecutor executor(*services.manager, *host);
@@ -305,7 +316,13 @@ std::optional<std::pair<u32, u32>> wait_for_action(Session& session, Services& s
     if (services.ui != nullptr) idle = [host] { host->pump_messages(); };
     auto done = serve_custom_action(*server.channel, executor, idle);
     executor.close_all();
+    return done;
+}
+
+/// Serve @p server's relayed calls until the action it runs ends.
+std::optional<std::pair<u32, u32>> wait_for_action(Session& session, Services& services, CaServer& server) {
     (void)session;
+    auto done = wait_for_done(services, server);
     if (!done) return std::nullopt;
     WireReader r(*done);
     const u32 status = r.u32_();
@@ -360,7 +377,7 @@ u32 run_dll(const Run& run) {
     // the engine hands out the restricted deferred handle carrying the
     // CustomActionData set below. The server gets a proxy for it.
     Engine* engine = run.session->engine();
-    HandleTable* handles = run.services->manager != nullptr ? &run.services->manager->handles() : nullptr;
+    MsiHandleTable* handles = run.services->manager != nullptr ? &run.services->manager->handles() : nullptr;
     if (engine == nullptr || handles == nullptr) {
         log_unimplemented("CustomAction", "DLL custom action on a session without an engine");
         run.post(kMsgError, {std::to_string(kErrDllFailed), run.action(), entry, library});
@@ -477,14 +494,138 @@ u32 run_exe(const Run& run) {
 
 // ---- the other basic types ------------------------------------------------------------
 
+/// The text of a script custom action (Learn "Custom Action Types": 6 from
+/// the Binary table, 22 an installed file, 38 the Target itself, 54 a
+/// property) and the function Target names (none for 38). The Binary
+/// stream and the file are ANSI text (measured: a UTF-16 stream with a BOM
+/// fails to compile, "Invalid character" at its first byte).
+std::optional<std::pair<std::u16string, std::string>> script_text(const Run& run, bool& missing_binary) {
+    const auto ansi = [](const std::vector<u8>& bytes) {
+        std::u16string out(bytes.size() + 1, u'\0');
+        auto r = codepage::multi_byte_to_wide(codepage::ansi_code_page(), 0, bytes.data(), bytes.size(),
+                                              reinterpret_cast<u16*>(out.data()), out.size());
+        out.resize(r.count);
+        return out;
+    };
+    switch (run.type() & 0x30) {
+    case kCaBinaryData: {
+        const std::vector<u8>* bytes = binary_stream(*run.session, run.source);
+        if (bytes == nullptr) {
+            missing_binary = true;
+            return std::nullopt;
+        }
+        return std::make_pair(ansi(*bytes), run.target);
+    }
+    case kCaSourceFile: {
+        const std::string path = run.session->format("[#" + run.source + "]");
+        if (run.services->manager == nullptr) return std::nullopt;
+        auto bytes = run.services->manager->engine_read_file(path);
+        if (!bytes) return std::nullopt;
+        return std::make_pair(ansi(*bytes), run.target);
+    }
+    case kCaDirectory:
+        return std::make_pair(to_u16(run.target), std::string());
+    default:  // kCaProperty
+        return std::make_pair(to_u16(run.session->property(run.source)), run.target);
+    }
+}
+
 u32 run_script(const Run& run) {
-    // Types 5/6/21/22/37/38/53/54 need an Active Scripting engine (JScript /
-    // VBScript) with the installer's Session object attached; this runtime
-    // has none.
-    log_unimplemented("CustomAction", (run.type() & 7) == kCaJScript ? "JScript custom action (no Active Scripting engine)"
-                                                                     : "VBScript custom action (no Active Scripting engine)");
-    run.post(kMsgError, {std::to_string(kErrScriptFailed), run.action(), run.target});
-    return run.failed();
+    // Types 5/21/37/53: Vitreo has no JScript engine (Learn: error 2739,
+    // "Could not access JScript run time for custom action [2]").
+    const u32 msg = run.cont() ? kMsgInfo : kMsgError;
+    if ((run.type() & 7) == kCaJScript) {
+        log_unimplemented("CustomAction", "JScript custom action (Vitreo has no JScript engine)");
+        run.post(msg, {std::to_string(kErrJsRuntime), run.action()});
+        return run.failed();
+    }
+    CustomActionProcess* host = run.host();
+    Engine* engine = run.session->engine();
+    MsiHandleTable* handles = run.services->manager != nullptr ? &run.services->manager->handles() : nullptr;
+    if (host == nullptr || engine == nullptr || handles == nullptr) {
+        log_unimplemented("CustomAction", "script custom action outside a custom-action host process");
+        run.post(msg, {std::to_string(kErrVbsRuntime), run.action()});
+        return run.failed();
+    }
+    bool missing_binary = false;
+    auto text = script_text(run, missing_binary);
+    if (!text) {
+        if (missing_binary) {
+            run.post(kMsgError, {std::to_string(kErrBinaryMissing), run.action()});
+            return kActionFailure;
+        }
+        run.post(msg, {std::to_string(kErrScriptFailed)});
+        return run.failed();
+    }
+    // Learn "64-Bit Custom Actions": msidbCustomActionType64BitScript runs
+    // the script in a 64-bit server, otherwise a 32-bit one (measured:
+    // PROCESSOR_ARCHITECTURE is x86 for a plain script action).
+    const bool x64 = (run.type() & kCa64BitScript) != 0;
+    const bool elevated = run.mode != Mode::Immediate && (run.type() & kCaNoImpersonate) != 0;
+    std::shared_ptr<CaServer> server = acquire_server(run, x64, elevated);
+    if (!server) {
+        run.post(msg, {std::to_string(kErrVbsRuntime), run.action()});
+        return run.failed();
+    }
+    if (run.mode != Mode::Immediate) engine->set_custom_action_data(run.custom_action_data);
+    const u32 install = engine->open_install_handle();
+    WireWriter w;
+    w.str(run.action());
+    w.u16str(text->first);
+    w.str(text->second);
+    w.u32_(install);
+    if (!server->channel->send(Wire::RunScript, w.data())) {
+        (void)handles->close(install);
+        run.post(msg, {std::to_string(kErrVbsRuntime), run.action()});
+        return run.failed();
+    }
+    auto done = wait_for_done(*run.services, *server);
+    (void)handles->close(install);
+    if (!done) {
+        run.post(msg, {std::to_string(kErrScriptFailed)});
+        return run.failed();
+    }
+    release_server(*run.session, server);
+    WireReader r(*done);
+    const u32 status = r.u32_();
+    const u32 rc = r.u32_();
+    if (!r.ok()) return run.failed();
+    switch (status) {
+    case kDoneRan:
+        if (run.cont()) return kActionSuccess;
+        // Learn "Return Values of JScript and VBScript Custom Actions";
+        // measured: Empty and a Sub are 0, "1" is 1, True / -1 / 6 fail.
+        switch (rc) {
+        case 0: return kActionNotCalled;
+        case 1: return kActionSuccess;
+        case 2: return kActionUserExit;
+        case 3: return kActionFailure;
+        case 4: return kActionSuspend;
+        case 5: return kActionSkipRemaining;
+        default: return kActionFailure;
+        }
+    case kDoneScriptError: {
+        // Error 1720 "... Custom action [2] script error [3], [4]: [5]
+        // Line [6], Column [7], [8]" (an Info message under Continue).
+        const i32 number = static_cast<i32>(r.u32_());
+        const std::string source = to_utf8(r.u16str());
+        const std::string description = to_utf8(r.u16str());
+        const u32 line = r.u32_();
+        const u32 column = r.u32_();
+        const std::string line_text = to_utf8(r.u16str());
+        run.post(msg, {std::to_string(kErrScriptFailed), run.action(), std::to_string(number), source, description,
+                       std::to_string(line), std::to_string(column), line_text});
+        return run.failed();
+    }
+    case kDoneNoEngine:
+        run.post(msg, {std::to_string(kErrVbsRuntime), run.action()});
+        return run.failed();
+    default:
+        // A missing entry function, or one taking arguments: 1720 with no
+        // fields (measured).
+        run.post(msg, {std::to_string(kErrScriptFailed)});
+        return run.failed();
+    }
 }
 
 u32 run_nested_install(const Run& run) {
@@ -611,6 +752,74 @@ std::string custom_action_server_pipe(const std::string& token) {
     return "\\\\.\\pipe\\Vitreo.MsiCustomActionServer." + token;
 }
 
+namespace {
+
+/// One script custom action in this server: the script runs with the
+/// Session object over a proxy of the engine's hInstall, then its entry
+/// function is called (Learn "Scripts"; the Windows Installer script host
+/// adds no other named item: measured, WScript is not an object and the
+/// type library constants are not defined).
+bool run_script_in_server(MsiManager& mgr, const std::shared_ptr<RemoteChannel>& channel, CustomActionProcess& host,
+                          const std::vector<u8>& body) {
+    WireReader r(body);
+    const std::string action = r.str();
+    const std::u16string script = r.u16str();
+    const std::string function = r.str();
+    const u32 install = r.u32_();
+    (void)action;
+    WireWriter w;
+    vbscript::EngineHost* script_host = host.script_host();
+    if (!r.ok() || script_host == nullptr) {
+        if (script_host == nullptr) log_unimplemented("CustomAction", "script custom action in a process without a script host");
+        w.u32_(kDoneNoEngine);
+        w.u32_(0);
+        return channel->send(Wire::Done, w.data());
+    }
+    const u32 handle = add_remote_handle(mgr, channel, install);
+    u32 status = kDoneRan;
+    u32 rc = 0;
+    std::optional<vbscript::ScriptError> error;
+    {
+        vbscript::ObjectRef session = make_session_object(make_automation_api(mgr, host), handle);
+        vbscript::Engine engine(*script_host);
+        engine.add_named_item(u"Session", vbscript::SCRIPTITEM_ISVISIBLE, [session] { return session; });
+        error = engine.execute(script, 1, 0);
+        if (!error && !function.empty()) {
+            vbscript::Value result;
+            vbscript::ScriptError e;
+            switch (engine.call_entry(to_u16(function), result, e)) {
+            case vbscript::Engine::CallStatus::Ok: {
+                auto n = vbscript::Engine::long_value(result);
+                rc = n ? static_cast<u32>(*n) : 3;
+                break;
+            }
+            case vbscript::Engine::CallStatus::Error: error = std::move(e); break;
+            default: status = kDoneCallFailed; break;
+            }
+        }
+        engine.close();
+    }
+    (void)mgr.handles().close(handle);
+    if (error) {
+        w.u32_(kDoneScriptError);
+        w.u32_(0);
+        w.u32_(static_cast<u32>(error->hresult()));
+        w.u16str(error->source);
+        w.u16str(error->report_description());
+        w.u32_(error->line);
+        w.u32_(error->column);
+        // The source line is reported for compilation errors only
+        // (measured: runtime errors leave field 8 empty).
+        w.u16str(error->compile ? error->line_text : std::u16string());
+    } else {
+        w.u32_(status);
+        w.u32_(rc);
+    }
+    return channel->send(Wire::Done, w.data());
+}
+
+}  // namespace
+
 u32 run_custom_action_server(MsiManager& mgr, const std::string& token, CustomActionProcess& host) {
     set_custom_action_server_process(true);
     std::shared_ptr<ipc::UnixPipe> pipe;
@@ -629,6 +838,10 @@ u32 run_custom_action_server(MsiManager& mgr, const std::string& token, CustomAc
     for (;;) {
         auto frame = channel->receive();
         if (!frame || frame->kind == Wire::Shutdown) return 0;
+        if (frame->kind == Wire::RunScript) {
+            if (!run_script_in_server(mgr, channel, host, frame->body)) return 0;
+            continue;
+        }
         if (frame->kind != Wire::RunDll) return kActionFailure;
         WireReader r(frame->body);
         const std::string action = r.str();

@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 // unit_to_device / world_to_device: gdiplus_graphics.cpp (graphics area).
 

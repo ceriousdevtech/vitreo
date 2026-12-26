@@ -7,7 +7,7 @@
 /// The regression these guard is specific and was live in production: the memo
 /// entry held only a weak reference, and `publish_compiled` releases the IR of
 /// a FULLY-NATIVE block, so the memo expired the instant the first thread
-/// finished compiling. Every other guest thread then re-decoded from scratch —
+/// finished compiling. Every other guest thread then re-decoded from scratch --
 /// which is why `decode_basic_block` was 30.5% of the execution loop on a
 /// 40-thread CEF guest. `MemoHitsAfterFullyNativePublishOnAnotherThread` fails
 /// if the strong reference is ever removed again.
@@ -18,6 +18,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/cpu/decode/guest_mapped_reader.hpp"
 #include "core/cpu/jit/jit_compiler.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "runtime/execution/block_decoder.hpp"
@@ -30,7 +31,7 @@ namespace {
 
 constexpr GuestAddr kBase = 0x140200000;
 
-/// `xor eax,eax ; ret` — decodes to two instructions and compiles fully
+/// `xor eax,eax ; ret` -- decodes to two instructions and compiles fully
 /// native, which is exactly the class of block the weak reference dropped.
 const std::vector<u8> kNativeBlock = {0x31, 0xC0, 0xC3};
 
@@ -41,7 +42,10 @@ protected:
         ASSERT_TRUE(m_memory.map_region(kBase, 0x1000,
                                         MemoryProtection::ReadWriteExecute));
     }
-    void TearDown() override { reset_decode_memo(); }
+    void TearDown() override {
+        set_decode_memo_out_of_sight(false);
+        reset_decode_memo();
+    }
 
     void write(GuestAddr addr, const std::vector<u8>& bytes) {
         ASSERT_TRUE(m_memory.write_bytes(addr, bytes.data(), bytes.size()));
@@ -64,7 +68,7 @@ void publish_fully_native(jit::BasicBlock& block) {
 
 // The bug, stated as a test: after a fully-native publish drops the compiling
 // thread's IR, a second thread decoding the same address must still HIT the
-// memo and receive the SAME array, not decode it again.
+// memo and receive the same array, not decode it again.
 TEST_F(DecodeMemoTest, MemoHitsAfterFullyNativePublishOnAnotherThread) {
     write(kBase, kNativeBlock);
 
@@ -114,6 +118,38 @@ TEST_F(DecodeMemoTest, StrongRetentionIsChargedAndReleased) {
     EXPECT_EQ(decode_memo_stats().strong_entries, 0u);
 }
 
+// A program out of sight on a machine short of memory gives back all but 8 MB
+// of the arrays, keeps to that, and remembers the full budget afterwards.
+TEST_F(DecodeMemoTest, OutOfSightShrinksTheRetainedArrays) {
+    constexpr GuestAddr kManyBase = 0x150000000;
+    constexpr usize kInsns = 100;  // 99 nops and a ret
+    constexpr usize kFull = usize{16} << 20;
+    constexpr usize kSmall = usize{8} << 20;
+    const usize count = kFull / (kInsns * sizeof(DecodedInstruction));
+    std::vector<u8> code(count * kInsns, 0x90);
+    for (usize i = 0; i < count; ++i) code[i * kInsns + kInsns - 1] = 0xC3;
+    ASSERT_TRUE(m_memory.map_region(kManyBase, (code.size() + 0xFFFF) & ~usize{0xFFFF},
+                                    MemoryProtection::ReadWriteExecute));
+    ASSERT_TRUE(m_memory.write_bytes(kManyBase, code.data(), code.size()));
+    const auto decode_all = [&] {
+        for (usize i = 0; i < count; ++i) {
+            auto b = decode_basic_block(m_memory, kManyBase + i * kInsns, true);
+            publish_fully_native(b);
+        }
+        return decode_memo_stats().retained_bytes;
+    };
+    ASSERT_GT(decode_all(), kSmall);
+    set_decode_memo_out_of_sight(true);
+    const auto small = decode_memo_stats();
+    EXPECT_LE(small.retained_bytes, kSmall);
+    EXPECT_GT(small.retained_bytes, kSmall / 2);
+    EXPECT_EQ(small.strong_entries * kInsns * sizeof(DecodedInstruction),
+              small.retained_bytes);
+    EXPECT_LE(decode_all(), kSmall);
+    set_decode_memo_out_of_sight(false);
+    EXPECT_GT(decode_all(), kSmall);
+}
+
 // Correctness rests on decode being a pure function of (addr, mode, bytes).
 // A strong reference must not turn the memo into a cache of stale code.
 TEST_F(DecodeMemoTest, SelfModifiedCodeMissesAndReDecodes) {
@@ -123,7 +159,7 @@ TEST_F(DecodeMemoTest, SelfModifiedCodeMissesAndReDecodes) {
     const Opcode xor_opcode = first.instructions[0].opcode;
     publish_fully_native(first);
 
-    // inc eax ; ret — same length, different bytes.
+    // inc eax ; ret -- same length, different bytes.
     write(kBase, {0xFF, 0xC0, 0xC3});
     const auto before = decode_memo_stats();
     auto second = decode_basic_block(m_memory, kBase, true);
@@ -328,4 +364,42 @@ TEST_F(DecodeMemoTest, EnvFlagCacheIsRefreshable) {
 
     EXPECT_LT(off.instruction_count, on.instruction_count)
         << "cached decode flags ignored a same-process environment change";
+}
+
+TEST_F(DecodeMemoTest, InstructionReuseChecksModeAndEntireImmediateAcrossAddresses) {
+    // Same encoding as the mov fixture in test_jit_shadow_ret.cpp.
+    std::vector<u8> bytes = {0x48, 0xB8, 0x00, 0x30, 0, 0, 0, 0, 0, 0};
+    for (auto mode : {DecodeMode::Mode64, DecodeMode::Mode32, DecodeMode::Mode64}) {
+        for (GuestAddr addr : {kBase, kBase + 64, kBase}) {
+            write(addr, bytes);
+            GuestMappedByteReader reader(m_memory, addr);
+            MemoryByteReader reference(bytes.data(), bytes.size());
+            DecodedInstruction actual, expected;
+            ASSERT_EQ(decode_instruction(reference, mode, expected), DecodeError::Success);
+            ASSERT_EQ(reader.decode_cached(mode, actual), DecodeError::Success);
+            EXPECT_EQ(reader.position(), reference.position());
+            EXPECT_EQ(actual.opcode, expected.opcode);
+            EXPECT_EQ(actual.length, expected.length);
+            ASSERT_EQ(actual.operand_count, expected.operand_count);
+            if (mode == DecodeMode::Mode64)
+                EXPECT_EQ(actual.operands[1].imm, expected.operands[1].imm);
+            if (addr != kBase) ++bytes.back();
+        }
+    }
+}
+
+TEST_F(DecodeMemoTest, CachedInstructionCannotSupplyMissingSuffix) {
+    for (auto mode : {DecodeMode::Mode32, DecodeMode::Mode64}) {
+        write(kBase, {0xB8, 0x78, 0x56, 0x34, 0x12});
+        GuestMappedByteReader full(m_memory, kBase);
+        DecodedInstruction instr;
+        ASSERT_EQ(full.decode_cached(mode, instr), DecodeError::Success);
+        const auto edge = kBase + 0xFFC;
+        write(edge, {0xB8, 0x78, 0x56, 0x34});
+        GuestMappedByteReader cached(m_memory, edge), reference(m_memory, edge);
+        const auto error = decode_instruction(reference, mode, instr);
+        ASSERT_NE(error, DecodeError::Success);
+        EXPECT_EQ(cached.decode_cached(mode, instr), error);
+        EXPECT_EQ(cached.position(), reference.position());
+    }
 }

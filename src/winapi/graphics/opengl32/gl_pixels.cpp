@@ -11,7 +11,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 bool gl_pixel_type_valid(u32 type, bool allow_bitmap) noexcept {
     switch (type) {

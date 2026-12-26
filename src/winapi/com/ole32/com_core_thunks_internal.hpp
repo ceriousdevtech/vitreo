@@ -8,7 +8,7 @@
 
 #include "com_core.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 /// CoInitialize through CoCreateInstance: apartment lifecycle and class
 /// creation.
@@ -50,4 +50,4 @@ void append_com_guid_string_thunks(DllExports& exports, ComCoreManager& mgr);
 /// registration, marshal helpers, security and PropVariantClear.
 void append_com_ole_stub_thunks(DllExports& exports, ComCoreManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

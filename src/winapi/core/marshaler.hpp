@@ -138,7 +138,7 @@ public:
                               : write_u32(addr, static_cast<u32>(value));
     }
 
-    /// Read a pointer-sized value at the guest's pointer width — the
+    /// Read a pointer-sized value at the guest's pointer width -- the
     /// counterpart to write_ptr. Reading an out-parameter the guest owns
     /// (e.g. the RPC_CSTR* passed to RpcStringFree) with read_u32 on x64
     /// truncates a valid 64-bit pointer to its low dword.
@@ -188,7 +188,7 @@ public:
     /// @return Argument value (0 if no CPU attached)
     ///
     /// Inline for the register arguments: every handler reads its arguments
-    /// here, and a draw-heavy D3D11 frame makes ~18k crossings (WP-R1 C4).
+    /// here, and a draw-heavy D3D11 frame makes ~18k crossings.
     /// Stack slots stay out of line (stack_arg64 / stack_arg32).
     [[nodiscard]] u64 arg(usize index) const {
         // Caller must attach CPU state before calling arg()
@@ -209,7 +209,7 @@ public:
     /// The host bytes behind [base, base + size) of guest memory, located by
     /// the crossing that is running this handler (cli::run_direct_thunk),
     /// where `base` was the stack pointer at entry: the return address and
-    /// the stack arguments of both ABIs, found with ONE guest-memory lookup
+    /// the stack arguments of both ABIs, found with one guest-memory lookup
     /// instead of one per slot, and read in place.
     ///
     /// A window over stack arguments exists only when that single checked

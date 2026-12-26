@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — backedge safepoint hop budget on linked edges
+// JIT execution tests -- backedge safepoint hop budget on linked edges
 
 #include "jit_exec_test_fixture.hpp"
+
+#include "core/cpu/jit/core_jit_switches.hpp"
+#include "core/cpu/jit/jit_helpers.hpp"
 
 // ---------------------------------------------------------------------------
 // Backedge safepoint (block-link phase 1).
 //
 // The linked-tail hop budget (ADD W22 / UBFX W4, W22, #12, #1 / CBNZ W4) exists
-// so a chain still returns to execute() for the 16 ms GUI pump and so the
+// so a chain still returns to execute() for thread control and so the
 // ArenaReadLease is not held indefinitely. It is now emitted only on guest
-// edges that do NOT increase the block start RIP, because a chain of purely
+// edges that do not increase the block start RIP, because a chain of purely
 // forward edges has a strictly increasing block-start sequence and therefore
 // cannot cycle.
 // ---------------------------------------------------------------------------
@@ -25,6 +28,23 @@ namespace {
 // tracks the emitter: it is now the bit test on the W22 count.
 constexpr u32 kHopBudgetCmp = JitCompiler::kHopCapTestWord;  // UBFX W4, W22, #12, #1
 
+// Arena code tests the budget with one TBNZ W22, #12 by default
+// (VITREO_JIT_HOP_CAP_TBNZ); shared stubs and =0 keep UBFX W4 + CBNZ W4.
+// Either word is "the budget test".
+[[nodiscard]] bool is_budget_word(u32 w) noexcept {
+    return w == kHopBudgetCmp ||
+           (w & 0xFFF8001Fu) == (0x37000000u | (12u << 19) | 22u);  // TBNZ W22, #12
+}
+[[nodiscard]] unsigned count_budget(const CompiledBlock& cb) {
+    unsigned n = 0;
+    for (const WordRange& range : block_word_ranges(cb)) {
+        for (const u32* w = range.begin; w != range.end; ++w) {
+            if (is_budget_word(*w)) ++n;
+        }
+    }
+    return n;
+}
+
 }  // namespace
 
 // TRUE NEGATIVE CONTROL: fails before the change (the budget used to be
@@ -36,7 +56,7 @@ TEST_F(JitExecTest, ForwardJmpEdgeCarriesNoHopBudget) {
     BasicBlock block = build_block(code, sizeof(code));
     CompiledBlock* cb = m_jit->compile(block);
     ASSERT_NE(cb, nullptr);
-    EXPECT_FALSE(code_contains_word(*cb, kHopBudgetCmp))
+    EXPECT_FALSE((count_budget(*cb) != 0))
         << "forward linked tail must not pay the 5-word hop budget";
 }
 
@@ -67,7 +87,7 @@ TEST_F(JitExecTest, BackwardJmpEdgeKeepsHopBudget) {
     const bool slotted =
         JitCompiler::link_edge_enabled(JitCompiler::LinkEdge::JmpRel) &&
         JitCompiler::backward_link_enabled();
-    EXPECT_EQ(count_word(*cb, kHopBudgetCmp),
+    EXPECT_EQ(count_budget(*cb),
               (slotted ? 1u : 0u) + stub_budget_words())
         << "backward linked tail must keep the hop budget on every path";
 }
@@ -92,7 +112,7 @@ TEST_F(JitExecTest, TerminalJccBudgetsOnlyTheBackwardLeg) {
     const bool slotted =
         JitCompiler::link_edge_enabled(JitCompiler::LinkEdge::TermJcc) &&
         JitCompiler::backward_link_enabled();
-    EXPECT_EQ(count_word(*cb, kHopBudgetCmp),
+    EXPECT_EQ(count_budget(*cb),
               (slotted ? 1u : 0u) + stub_budget_words())
         << "exactly one of the two Jcc legs is a guest-backward edge";
 }
@@ -101,6 +121,19 @@ TEST_F(JitExecTest, TerminalJccBudgetsOnlyTheBackwardLeg) {
 // kMaxLinkedHops instead of spinning forever inside JIT code.
 TEST_F(JitExecTest, BackwardChainStillHitsTheHopCap) {
     JitLinkGuard link_guard;
+    // Keep tier-up and cold-residency counters from crossing: with
+    // VITREO_JIT_TIERUP_DRAIN a crossing ends the chain at its next hop by
+    // design (and with VITREO_JIT_COLD_LINK_FALLBACK this self-link counts
+    // residency entries). This test measures the hop cap alone.
+    JitCompiler::set_ir_tier_threshold_for_test(
+        static_cast<int>(JitCompiler::kMaxIrTierThreshold));
+    JitCompiler::set_cold_residency_for_test(0);
+    struct CounterRestore {
+        ~CounterRestore() {
+            JitCompiler::set_ir_tier_threshold_for_test(-1);
+            JitCompiler::set_cold_residency_for_test(-1);
+        }
+    } counter_restore;
     BlockCache cache;
     m_jit->set_block_cache(&cache);
 
@@ -131,6 +164,84 @@ TEST_F(JitExecTest, BackwardChainStillHitsTheHopCap) {
     m_jit->set_block_cache(nullptr);
 }
 
+// A linked backward edge runs ADD W22; TBNZ; B <target>: the budget goes
+// ahead of the generation guard, so the guard's LDR can become the branch as
+// a forward slot's does. RED before the change: the budget sat between the
+// guard and the B, and every loop iteration ran all seven words. A link
+// generation bump puts the guard back, and the chain keeps its exact cap
+// linked and unlinked.
+TEST_F(JitExecTest, LinkedBackwardEdgeRunsItsBudgetAndOneBranch) {
+    JitLinkGuard link_guard;
+    if (!switches::core_jit::jit_link_head_patch.enabled() ||
+        !JitCompiler::backward_link_enabled()) {
+        GTEST_SKIP() << "backward slots are not patched at their head";
+    }
+    JitCompiler::set_ir_tier_threshold_for_test(
+        static_cast<int>(JitCompiler::kMaxIrTierThreshold));
+    JitCompiler::set_cold_residency_for_test(0);
+    struct CounterRestore {
+        ~CounterRestore() {
+            JitCompiler::set_ir_tier_threshold_for_test(-1);
+            JitCompiler::set_cold_residency_for_test(-1);
+        }
+    } counter_restore;
+    BlockCache cache;
+    m_jit->set_block_cache(&cache);
+    // 0x1000: INC EAX ; JMP 0x1000
+    const u8 code[] = {0x40, 0xEB, 0xFD};
+    BasicBlock* cached = cache.insert(build_block(code, sizeof(code)));
+    ASSERT_NE(cached, nullptr);
+    CompiledBlock* cb = m_jit->compile(*cached);
+    ASSERT_NE(cb, nullptr);
+    m_jit->publish_compiled_block(*cached, *cb);
+
+    const u32 bump = arm64::add_w_imm(REG_LOOP_CTR, REG_LOOP_CTR, 1);
+    const u32 load_gen = arm64::ldr_w_uoff(
+        17, REG_JIT_CTX, offsetof(JitContext, link_generation) >> 2);
+    // The slot's guard word: the one ahead of MOVZ W3, #gen; EOR; CBNZ; B.
+    const u32* guard = nullptr;
+    for (const WordRange& range : block_word_ranges(*cb)) {
+        for (const u32* w = range.begin; range.end - w >= 5; ++w) {
+            if ((w[1] & 0xFFE0001Fu) == arm64::movz_w(3, 0) &&
+                w[2] == arm64::eor_w(3, 3, 17)) {
+                ASSERT_EQ(guard, nullptr) << "one edge, one slot";
+                ASSERT_GE(w - range.begin, 2);
+                guard = w;
+            }
+        }
+    }
+    ASSERT_NE(guard, nullptr);
+    const auto lands = [](const u32* at) -> const void* {
+        if ((*at & 0xFC000000u) != 0x14000000u) return nullptr;
+        return at + (static_cast<i32>(*at << 6) >> 6);
+    };
+    const auto expect_cap = [&](const char* when) {
+        m_cpu->gpr.set32(EAX, 0);
+        m_cpu->rip = 0x1000;
+        EXPECT_EQ(test::execute_like_dispatcher(*m_jit, *cb, *m_cpu), JitExecResult::Continue)
+            << when;
+        EXPECT_EQ(m_cpu->gpr.get32(EAX), JitCompiler::kMaxLinkedHops - 1u) << when;
+        EXPECT_EQ(m_cpu->rip, 0x1000u) << when;
+    };
+
+    EXPECT_TRUE(is_budget_word(guard[-1]));
+    EXPECT_NE(guard[-1], kHopBudgetCmp) << "arena code tests the budget with one TBNZ";
+    EXPECT_EQ(guard[-2], bump);
+    EXPECT_EQ(lands(guard), cb->link_entry());
+    EXPECT_EQ(lands(guard), lands(guard + 4));
+    expect_cap("linked");
+
+    JitCompiler::bump_link_generation_for_test();
+    EXPECT_EQ(*guard, load_gen) << "a bump must put the guard back";
+    // Until the next publish the edge takes the probe tail, whose own count
+    // of the hop replaces the slot's.
+    expect_cap("unlinked");
+    m_jit->publish_compiled_block(*cached, *cb);
+    EXPECT_EQ(lands(guard), cb->link_entry()) << "linked again";
+    expect_cap("linked again");
+    m_jit->set_block_cache(nullptr);
+}
+
 // The hop budget counts in the chain-wide loop register (W22), which every
 // dispatcher entry already sets to 1, instead of a JitContext word: the old
 // LDR/ADD/STR round trip was two extra words and a memory RMW on every
@@ -154,11 +265,11 @@ TEST_F(JitExecTest, HopBudgetCountsInTheLoopRegisterNotJitContext) {
         BasicBlock block = build_block(form.code.data(), form.code.size());
         CompiledBlock* cb = m_jit->compile(block);
         ASSERT_NE(cb, nullptr) << form.name;
-        EXPECT_GE(count_word(*cb, kHopBudgetCmp), 1u) << form.name;
+        EXPECT_GE(count_budget(*cb), 1u) << form.name;
         // Each test word is preceded by the W22 bump it tests.
         for (const WordRange& range : block_word_ranges(*cb)) {
             for (const u32* w = range.begin; w != range.end; ++w) {
-                if (*w != kHopBudgetCmp) continue;
+                if (!is_budget_word(*w)) continue;
                 ASSERT_NE(w, range.begin) << form.name;
                 EXPECT_EQ(w[-1], bump) << form.name;
             }
@@ -382,7 +493,7 @@ TEST_F(JitExecTest, PatchedBackwardSlotStillStopsAtTheHopCap) {
 }
 
 // REGRESSION TEST: a forward chain has no budget at all, so it must terminate
-// on its own — it does, because block start RIPs strictly increase and the
+// on its own -- it does, because block start RIPs strictly increase and the
 // last block's target is simply not resident.
 TEST_F(JitExecTest, ForwardChainTerminatesWithoutABudget) {
     JitLinkGuard link_guard;
@@ -417,12 +528,12 @@ TEST_F(JitExecTest, ForwardChainTerminatesWithoutABudget) {
         CompiledBlock* cb = m_jit->compile(*cached);
         ASSERT_NE(cb, nullptr);
         // No budget anywhere in this chain: every edge is forward.
-        EXPECT_FALSE(code_contains_word(*cb, kHopBudgetCmp))
+        EXPECT_FALSE((count_budget(*cb) != 0))
             << "forward-only block at 0x" << std::hex << addr;
         publish_compiled(*cached, *cb);
         ASSERT_NE(cache.lookup(addr), nullptr);
         // compile() returns a pointer into a vector that later compiles may
-        // reallocate — take a copy of the entry block.
+        // reallocate -- take a copy of the entry block.
         if (i == 0) first = *cb;
     }
 
@@ -519,4 +630,46 @@ TEST_F(JitExecTest, ForwardTailMissPersistsLiveNzcv) {
         EXPECT_EQ(m_cpu->gpr.get32(EBX) & 0xFFu, eax == 5 ? 1u : 0u)
             << "SETZ after a missed forward tail, eax=" << eax;
     }
+}
+
+// JitContext::block_cache_l1 is never null: with no block cache attached it
+// is BlockCache::empty_l1(), every slot tag 0, so the L1 probes of the
+// indirect / RET tail and the cont-tail stub drop their null-table CBZ
+// (VITREO_JIT_L1_ALWAYS_PRESENT) and still miss to the dispatcher with the
+// target published; with a cache attached the same probe hops.
+TEST_F(JitExecTest, L1ProbesNeedNoNullTestAndMissWithoutACache) {
+    JitLinkGuard link_guard;
+    const u32 l1_load = arm64::ldr_x_uoff(16, REG_JIT_CTX, JIT_CTX_OFF_L1_BASE >> 3);
+    const u32 l1_load17 = arm64::ldr_x_uoff(17, REG_JIT_CTX, JIT_CTX_OFF_L1_BASE >> 3);
+    // 0x1000: INC EAX ; JMP EBX
+    const u8 code[] = {0x40, 0xFF, 0xE3};
+    BasicBlock decoded = build_block(code, sizeof(code));
+    CompiledBlock* cb = m_jit->compile(decoded);
+    ASSERT_NE(cb, nullptr);
+    const auto* w = static_cast<const u32*>(cb->code);
+    const usize n = cb->code_size / 4;
+    usize loads = 0, null_tests = 0;
+    for (usize i = 0; i + 1 < n; ++i) {
+        if (w[i] != l1_load && w[i] != l1_load17) continue;
+        ++loads;
+        const u32 next = w[i + 1];
+        // CBZ X16 / CBZ X17 straight after the table load: the null test.
+        if ((next & 0xFF00001Fu) == 0xB4000010u || (next & 0xFF00001Fu) == 0xB4000011u) {
+            ++null_tests;
+        }
+    }
+    ASSERT_GE(loads, 1u) << "the indirect tail probes L1";
+    if (switches::core_jit::jit_l1_always_present.read_now()) {
+        EXPECT_EQ(null_tests, 0u);
+    } else {
+        EXPECT_EQ(null_tests, loads) << "VITREO_JIT_L1_ALWAYS_PRESENT=0 keeps every test";
+    }
+
+    // No cache: the empty table misses; the block exits with RIP = target.
+    m_cpu->gpr.set32(EAX, 0);
+    m_cpu->gpr.set32(EBX, 0x2000);
+    m_cpu->rip = 0x1000;
+    ASSERT_EQ(test::execute_like_dispatcher(*m_jit, *cb, *m_cpu), JitExecResult::Continue);
+    EXPECT_EQ(m_cpu->gpr.get32(EAX), 1u);
+    EXPECT_EQ(m_cpu->rip, 0x2000u);
 }

@@ -1,13 +1,15 @@
 #include "comdlg32.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "windowing/cocoa/cocoa_bridge.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <memory>
 #include <mutex>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline comdlg32 {
 namespace {
 thread_local u32 dialog_error = 0;
 
@@ -43,18 +45,27 @@ std::optional<std::string> guest_dialog_path(capsule::Vfs* vfs, const std::strin
 }
 }
 
+void set_comdlg_extended_error(u32 error) { dialog_error = error; }
+
 std::optional<std::string> guest_path_for_host(capsule::Vfs* vfs, const std::string& host) {
     return guest_dialog_path(vfs, host);
 }
 
-DllExports create_comdlg32_thunks(windowing::CocoaBridge* bridge, capsule::Vfs* vfs,
-                                  FileDialogPresenter presenter,
-                                  ColorDialogPresenter color_presenter) {
-    DllExports exports;
-    auto file_dialog = [bridge, vfs, presenter](Marshaler& m, bool save, bool wide) {
+namespace {
+
+/// What the comdlg32 exports captured by value: the bridge and VFS (not
+/// owned; they outlive the registry) and the two presenters.
+struct Comdlg32Ctx {
+    windowing::CocoaBridge* bridge;
+    capsule::Vfs* vfs;
+    FileDialogPresenter presenter;
+    ColorDialogPresenter color_presenter;
+};
+
+void comdlg32_file_dialog(Marshaler& m, Comdlg32Ctx& c, bool save, bool wide) {
         dialog_error = 0;
         const GuestAddr ofn = m.arg_ptr(0);
-        if (!ofn || (!bridge && !presenter)) { m.set_return(0u); return; }
+        if (!ofn || (!c.bridge && !c.presenter)) { m.set_return(0u); return; }
         const bool x64 = m.cpu_is_64bit();
         const auto pointer = [&](u32 off32, u32 off64) {
             return m.read_ptr(ofn + (x64 ? off64 : off32)).value_or(0);
@@ -81,25 +92,25 @@ DllExports create_comdlg32_thunks(windowing::CocoaBridge* bridge, capsule::Vfs* 
             if (i == index) request.filter = pattern;
             filter += (string_units(pattern, wide) + 1) * (wide ? 2 : 1);
         }
-        if (vfs) {
-            auto dir = vfs->resolve_host_path(request.initial_directory.empty()
-                ? vfs->cwd() : request.initial_directory);
+        if (c.vfs) {
+            auto dir = c.vfs->resolve_host_path(request.initial_directory.empty()
+                ? c.vfs->cwd() : request.initial_directory);
             if (dir.is_ok()) request.initial_directory = dir.value();
             else request.initial_directory.clear();
         }
         const auto separator = request.default_name.find_last_of("\\/");
         if (separator != std::string::npos) request.default_name.erase(0, separator + 1);
         std::optional<std::string> selected;
-        if (presenter) selected = presenter(request);
+        if (c.presenter) selected = c.presenter(request);
         else {
             auto result = save
-                ? bridge->show_save_file_dialog(request.initial_directory, request.default_name,
+                ? c.bridge->show_save_file_dialog(request.initial_directory, request.default_name,
                                                 request.filter, request.title)
-                : bridge->show_open_file_dialog(request.initial_directory, request.filter, request.title);
+                : c.bridge->show_open_file_dialog(request.initial_directory, request.filter, request.title);
             if (result.ok) selected = result.selected_path;
         }
         if (!selected) { m.set_return(0u); return; }
-        auto guest = guest_dialog_path(vfs, *selected);
+        auto guest = guest_dialog_path(c.vfs, *selected);
         if (!guest) { dialog_error = 0x3002; m.set_return(0u); return; }
         const auto units = string_units(*guest, wide);
         if (units + 1 > capacity) {
@@ -129,26 +140,24 @@ DllExports create_comdlg32_thunks(windowing::CocoaBridge* bridge, capsule::Vfs* 
                         : m.write_ansi_string(title_buffer, title_text));
         }
         m.set_return(1u);
-    };
-    exports.entries.push_back({"GetOpenFileNameW", 0,
-        [file_dialog](Marshaler& m) { file_dialog(m, false, true); }, 4});
-    exports.entries.push_back({"GetOpenFileNameA", 0,
-        [file_dialog](Marshaler& m) { file_dialog(m, false, false); }, 4});
-    exports.entries.push_back({"GetSaveFileNameW", 0,
-        [file_dialog](Marshaler& m) { file_dialog(m, true, true); }, 4});
-    exports.entries.push_back({"GetSaveFileNameA", 0,
-        [file_dialog](Marshaler& m) { file_dialog(m, true, false); }, 4});
-    // BOOL ChooseColorA/W(LPCHOOSECOLOR)
-    // Learn ChooseColor / CHOOSECOLOR: lStructSize must be sizeof(CHOOSECOLOR)
-    // (36 x86 / 72 x64, from commdlg.h) or CDERR_STRUCTSIZE; CC_RGBINIT seeds
-    // the panel with rgbResult (black otherwise); OK writes rgbResult and
-    // returns TRUE; Cancel returns FALSE with CommDlgExtendedError 0. The
-    // panel is the native NSColorPanel; lpCustColors is left as it was,
-    // because the panel offers no way to edit the 16 custom slots. A hook or
-    // template dialog is guest UI the native panel cannot host: a missing
-    // hook is CDERR_NOHOOK, a missing template CDERR_NOTEMPLATE, and a real
-    // one fails loudly (CDERR_DIALOGFAILURE) instead of being dropped.
-    auto choose_color = [bridge, color_presenter](Marshaler& m, bool wide) {
+}
+
+void comdlg32_GetOpenFileNameW(Marshaler& m, Comdlg32Ctx& c) { comdlg32_file_dialog(m, c, false, true); }
+void comdlg32_GetOpenFileNameA(Marshaler& m, Comdlg32Ctx& c) { comdlg32_file_dialog(m, c, false, false); }
+void comdlg32_GetSaveFileNameW(Marshaler& m, Comdlg32Ctx& c) { comdlg32_file_dialog(m, c, true, true); }
+void comdlg32_GetSaveFileNameA(Marshaler& m, Comdlg32Ctx& c) { comdlg32_file_dialog(m, c, true, false); }
+
+// BOOL ChooseColorA/W(LPCHOOSECOLOR)
+// Learn ChooseColor / CHOOSECOLOR: lStructSize must be sizeof(CHOOSECOLOR)
+// (36 x86 / 72 x64, from commdlg.h) or CDERR_STRUCTSIZE; CC_RGBINIT seeds
+// the panel with rgbResult (black otherwise); OK writes rgbResult and
+// returns TRUE; Cancel returns FALSE with CommDlgExtendedError 0. The
+// panel is the native NSColorPanel; lpCustColors is left as it was,
+// because the panel offers no way to edit the 16 custom slots. A hook or
+// template dialog is guest UI the native panel cannot host: a missing
+// hook is CDERR_NOHOOK, a missing template CDERR_NOTEMPLATE, and a real
+// one fails loudly (CDERR_DIALOGFAILURE) instead of being dropped.
+void comdlg32_choose_color(Marshaler& m, Comdlg32Ctx& c, bool wide) {
         constexpr u32 CC_RGBINIT = 0x1;
         constexpr u32 CC_ENABLEHOOK = 0x10;
         constexpr u32 CC_ENABLETEMPLATE = 0x20;
@@ -204,10 +213,10 @@ DllExports create_comdlg32_thunks(windowing::CocoaBridge* bridge, capsule::Vfs* 
             ? (m.read_u32(cc + rgb_offset).value_or(0) & 0x00FFFFFFu)
             : 0u;
         std::optional<u32> chosen;
-        if (color_presenter) {
-            chosen = color_presenter(initial);
-        } else if (bridge != nullptr) {
-            const auto result = bridge->show_color_dialog(initial);
+        if (c.color_presenter) {
+            chosen = c.color_presenter(initial);
+        } else if (c.bridge != nullptr) {
+            const auto result = c.bridge->show_color_dialog(initial);
             if (result.ok) chosen = result.colorref;
         } else {
             dialog_error = CDERR_DIALOGFAILURE;
@@ -220,19 +229,15 @@ DllExports create_comdlg32_thunks(windowing::CocoaBridge* bridge, capsule::Vfs* 
         }
         (void)m.write_u32(cc + rgb_offset, *chosen & 0x00FFFFFFu);
         m.set_return(1u);
-    };
-    exports.entries.push_back({"ChooseColorA", 0,
-        [choose_color](Marshaler& m) { choose_color(m, false); }, 4});
-    exports.entries.push_back({"ChooseColorW", 0,
-        [choose_color](Marshaler& m) { choose_color(m, true); }, 4});
+}
 
-    exports.entries.push_back({"CommDlgExtendedError", 0,
-        [](Marshaler& m) { m.set_return(dialog_error); }, 0});
+void comdlg32_ChooseColorA(Marshaler& m, Comdlg32Ctx& c) { comdlg32_choose_color(m, c, false); }
+void comdlg32_ChooseColorW(Marshaler& m, Comdlg32Ctx& c) { comdlg32_choose_color(m, c, true); }
 
-    // short GetFileTitleW(LPCWSTR lpszFile, LPWSTR Buf, WORD cchSize)
-    exports.entries.push_back(ExportEntry{
-        "GetFileTitleW", 0,
-        [](Marshaler& m) {
+void comdlg32_CommDlgExtendedError(Marshaler& m) { m.set_return(dialog_error); }
+
+// short GetFileTitleW(LPCWSTR lpszFile, LPWSTR Buf, WORD cchSize)
+void comdlg32_GetFileTitleW(Marshaler& m) {
             GuestAddr file_ptr = m.arg_ptr(0);
             GuestAddr buf_ptr = m.arg_ptr(1);
             u32 cch = static_cast<u32>(m.arg(2) & 0xFFFF);
@@ -257,14 +262,10 @@ DllExports create_comdlg32_thunks(windowing::CocoaBridge* bridge, capsule::Vfs* 
             }
             VITREO_TRACE("[comdlg32] GetFileTitleW('%s') -> '%s'\n", s.c_str(), filename.c_str());
             m.set_return(0);
-        },
-        12
-    });
+}
 
-    // short GetFileTitleA(LPCSTR lpszFile, LPSTR Buf, WORD cchSize)
-    exports.entries.push_back(ExportEntry{
-        "GetFileTitleA", 0,
-        [](Marshaler& m) {
+// short GetFileTitleA(LPCSTR lpszFile, LPSTR Buf, WORD cchSize)
+void comdlg32_GetFileTitleA(Marshaler& m) {
             GuestAddr file_ptr = m.arg_ptr(0);
             GuestAddr buf_ptr = m.arg_ptr(1);
             u32 cch = static_cast<u32>(m.arg(2) & 0xFFFF);
@@ -289,11 +290,31 @@ DllExports create_comdlg32_thunks(windowing::CocoaBridge* bridge, capsule::Vfs* 
             }
             VITREO_TRACE("[comdlg32] GetFileTitleA('%s') -> '%s'\n", s.c_str(), filename.c_str());
             m.set_return(0);
-        },
-        12
-    });
+}
 
+constexpr ExportRow<Comdlg32Ctx> kComdlg32Exports[] = {
+    row<Comdlg32Ctx, comdlg32_GetOpenFileNameW>("GetOpenFileNameW", 0, 4),
+    row<Comdlg32Ctx, comdlg32_GetOpenFileNameA>("GetOpenFileNameA", 0, 4),
+    row<Comdlg32Ctx, comdlg32_GetSaveFileNameW>("GetSaveFileNameW", 0, 4),
+    row<Comdlg32Ctx, comdlg32_GetSaveFileNameA>("GetSaveFileNameA", 0, 4),
+    row<Comdlg32Ctx, comdlg32_ChooseColorA>("ChooseColorA", 0, 4),
+    row<Comdlg32Ctx, comdlg32_ChooseColorW>("ChooseColorW", 0, 4),
+    row<Comdlg32Ctx, comdlg32_CommDlgExtendedError>("CommDlgExtendedError", 0, 0),
+    row<Comdlg32Ctx, comdlg32_GetFileTitleW>("GetFileTitleW", 0, 12),
+    row<Comdlg32Ctx, comdlg32_GetFileTitleA>("GetFileTitleA", 0, 12),
+};
+
+}  // namespace
+
+DllExports create_comdlg32_thunks(windowing::CocoaBridge* bridge, capsule::Vfs* vfs,
+                                  FileDialogPresenter presenter,
+                                  ColorDialogPresenter color_presenter) {
+    DllExports exports;
+    auto ctx = std::make_shared<Comdlg32Ctx>(Comdlg32Ctx{
+        bridge, vfs, std::move(presenter), std::move(color_presenter)});
+    append_rows(exports, kComdlg32Exports, ctx);
+    add_comdlg32_font_find_print(exports, bridge);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::comdlg32

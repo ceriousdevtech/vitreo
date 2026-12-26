@@ -11,9 +11,9 @@
 #include <set>
 #include <thread>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
-u64 HandleTable::current_thread_key() {
+u64 MsiHandleTable::current_thread_key() {
     return static_cast<u64>(std::hash<std::thread::id>{}(std::this_thread::get_id()));
 }
 
@@ -29,7 +29,7 @@ void log_unimplemented(std::string_view api, std::string_view what) {
 
 }  // namespace vitreo::winapi::msi
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msi {
 
 namespace {
 
@@ -90,4 +90,4 @@ DllExports create_msi_thunks(MsiManager& mgr) {
     return exports;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::msi

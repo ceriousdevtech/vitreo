@@ -5,6 +5,7 @@
 
 #include "filter_graph_internal.hpp"
 #include "winapi/com/ole32/dshow_host.hpp"
+#include "winapi/core/guest_text.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -13,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 namespace {
 
@@ -70,16 +71,7 @@ void write_video_media_type(Marshaler& m, GuestAddr mt, GuestAddr format,
 
 /// LPCWSTR as UTF-16 code units, exactly (FindFilterByName compares them
 /// case-sensitively, measured).
-[[nodiscard]] std::u16string read_u16_string(Marshaler& m, GuestAddr ptr) {
-    std::u16string text;
-    if (ptr == 0) return text;
-    for (GuestAddr at = ptr; text.size() < 0x8000u; at += 2) {
-        auto unit = m.memory().read_u16(at);
-        if (!unit.is_ok() || unit.value() == 0) break;
-        text.push_back(static_cast<char16_t>(unit.value()));
-    }
-    return text;
-}
+constexpr guest_text::U16zLimits kNameText{0x8000, guest_text::OnFault::Truncate, guest_text::OnCap::Truncate};
 
 [[nodiscard]] std::u16string decimal4(u32 value) {
     char buffer[16];
@@ -676,7 +668,7 @@ u32 ComCoreManager::filter_graph_stream_thread(Marshaler& m) {
             std::unique_lock<std::mutex> lock(s->mutex);
             // Idle until there is something to send: stopped, prerolled in
             // Paused, told to stop sending (Receive S_FALSE / failure), or
-            // past the end — each lasts until the next state command.
+            // past the end -- each lasts until the next state command.
             const u32 seen = s->generation;
             const auto idle = [&] {
                 return s->target == 0 || s->halted || s->eos_sent ||
@@ -785,7 +777,8 @@ u32 ComCoreManager::filter_graph_run_worker(Marshaler& m) {
             s->run_pending = false;
         }
         if (s->player != nullptr) (void)s->player->run();
-        (void)call_guest_filters_state(m, filters, 6, graph_run_start(m, s->clock));
+        (void)call_guest_filters_state(
+            m, filters, 6, s->run_start_override.value_or(graph_run_start(m, s->clock)));
         {
             std::lock_guard<std::mutex> lock(s->mutex);
             if (!s->exit && s->generation == generation) {
@@ -852,7 +845,7 @@ u32 ComCoreManager::filter_graph_add_filter(Marshaler& m) {
     const GuestAddr filter = m.arg_ptr(1);
     const GuestAddr name_arg = m.arg_ptr(2);
     if (filter == 0) return E_POINTER;
-    const std::u16string requested = read_u16_string(m, name_arg);
+    const std::u16string requested = guest_text::read_u16z(m.memory(), name_arg, kNameText).value_or(u"");
     return add_filter_internal(m, *st, filter, name_arg != 0 ? &requested : nullptr);
 }
 
@@ -962,7 +955,7 @@ u32 ComCoreManager::filter_graph_find_filter_by_name(Marshaler& m) {
     const GuestAddr out = m.arg_ptr(2);
     // Measured: either NULL is E_POINTER and *ppFilter is left untouched.
     if (out == 0 || name_ptr == 0) return E_POINTER;
-    const std::u16string name = read_u16_string(m, name_ptr);
+    const std::u16string name = guest_text::read_u16z(m.memory(), name_ptr, kNameText).value_or(u"");
     for (auto it = st->guest_filters.rbegin(); it != st->guest_filters.rend();
          ++it) {
         if (it->name != name) continue;  // case-sensitive (measured)
@@ -1121,4 +1114,4 @@ u32 ComCoreManager::filter_graph_enum_filters_method(Marshaler& m, u32 op) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

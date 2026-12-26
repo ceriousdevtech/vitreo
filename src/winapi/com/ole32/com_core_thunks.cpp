@@ -8,10 +8,19 @@
 #include "com_core.hpp"
 #include "filter_graph.hpp"
 #include "wic.hpp"
+#include "dxdiag_provider.hpp"
+#include "drag_drop_helper.hpp"
+#include "wmi_provider.hpp"
+#include "wmi_utilities.hpp"
+#include "system_device_enum.hpp"
+#include "filter_mapper.hpp"
+#include "com_system_monikers.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/com/rpcrt4/rpcrt4.hpp"
 #include "com_core_thunks_internal.hpp"
 #include "ole_guid_internal.hpp"
+#include "winapi/com/com_switches.hpp"
 
 #include <atomic>
 #include <cstdio>
@@ -20,7 +29,7 @@
 #include <set>
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 #include "winapi/com/ole32/com_factory_contract.inc"
 
@@ -41,12 +50,19 @@ DllExports create_com_core_thunks(ComCoreManager& mgr) {
     append_com_shelllink_thunks(exports, mgr);
     append_filter_graph_thunks(exports, mgr);
     append_wic_thunks(exports, mgr);
+    append_dxdiag_thunks(exports, mgr);
+    append_drag_drop_helper_thunks(exports, mgr);
+    append_wmi_thunks(exports, mgr);
+    append_wmi_utility_thunks(exports, mgr);
+    append_devenum_thunks(exports, mgr);
+    append_filter_mapper_thunks(exports, mgr);
+    append_system_moniker_thunks(exports, mgr);
     append_com_memory_stream_thunks(exports, mgr);
     append_com_runtime_thunks(exports, mgr);
     append_com_guid_string_thunks(exports, mgr);
     append_com_ole_stub_thunks(exports, mgr);
 
-    if (std::getenv("VITREO_WASAPI_DIAG") != nullptr) {
+    if (switches::com::wasapi_diag.read_now()) {
         for (auto& entry : exports.entries) {
             const std::string& name = entry.name;
             if (name.rfind("Vitreo_Audio", 0) != 0 &&
@@ -78,39 +94,27 @@ DllExports create_com_core_thunks(ComCoreManager& mgr) {
     return exports;
 }
 
-/// CoInitialize through CoCreateInstance: apartment lifecycle and class
-/// creation.
-void append_com_lifecycle_thunks(DllExports& exports, ComCoreManager& mgr) {
-    // CoInitialize (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "CoInitialize", 0,
-        [&mgr](Marshaler& m) {
+namespace {
+
+// CoInitialize (1 arg, stdcall_bytes=4)
+void ole32_CoInitialize(Marshaler& m, ComCoreManager& mgr) {
             u32 hr = mgr.co_initialize(m);
             m.set_return(hr);
-        },
-        4
-    });
-    // CoInitializeEx (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "CoInitializeEx", 0,
-        [&mgr](Marshaler& m) {
+}
+
+// CoInitializeEx (2 args, stdcall_bytes=8)
+void ole32_CoInitializeEx(Marshaler& m, ComCoreManager& mgr) {
             u32 coinit = static_cast<u32>(m.arg(1));
             u32 hr = mgr.co_initialize_ex(m, coinit);
             m.set_return(hr);
-        },
-        8
-    });
-    // CoUninitialize (0 args, stdcall_bytes=0)
-    exports.entries.push_back(ExportEntry{
-        "CoUninitialize", 0,
-        [&mgr](Marshaler& m) {
+}
+
+// CoUninitialize (0 args, stdcall_bytes=0)
+void ole32_CoUninitialize(Marshaler& m, ComCoreManager& mgr) {
             mgr.co_uninitialize(m);
-        },
-        0
-    });
-    exports.entries.push_back(ExportEntry{
-        "CoIncrementMTAUsage", 0,
-        [&mgr](Marshaler& m) {
+}
+
+void ole32_CoIncrementMTAUsage(Marshaler& m, ComCoreManager& mgr) {
             const GuestAddr cookie_ptr = m.arg_ptr(0);
             if (cookie_ptr == 0 || m.write_ptr(cookie_ptr, 0).is_err()) {
                 m.set_return(com::E_INVALIDARG);
@@ -124,61 +128,40 @@ void append_com_lifecycle_thunks(DllExports& exports, ComCoreManager& mgr) {
                 return;
             }
             m.set_return(hr);
-        },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "CoDecrementMTAUsage", 0,
-        [&mgr](Marshaler& m) {
+}
+
+void ole32_CoDecrementMTAUsage(Marshaler& m, ComCoreManager& mgr) {
             m.set_return(mgr.co_decrement_mta_usage(m.arg_ptr(0)));
-        },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "CoAddRefServerProcess", 0,
-        [&mgr](Marshaler& m) {
+}
+
+void ole32_CoAddRefServerProcess(Marshaler& m, ComCoreManager& mgr) {
             m.set_return(mgr.co_add_ref_server_process());
-        },
-        0
-    });
-    exports.entries.push_back(ExportEntry{
-        "CoReleaseServerProcess", 0,
-        [&mgr](Marshaler& m) {
+}
+
+void ole32_CoReleaseServerProcess(Marshaler& m, ComCoreManager& mgr) {
             m.set_return(mgr.co_release_server_process());
-        },
-        0
-    });
-    exports.entries.push_back(ExportEntry{
-        "CoResumeClassObjects", 0,
-        [&mgr](Marshaler& m) {
+}
+
+void ole32_CoResumeClassObjects(Marshaler& m, ComCoreManager& mgr) {
             m.set_return(mgr.co_resume_class_objects());
-        },
-        0
-    });
-    exports.entries.push_back(ExportEntry{
-        "CoSuspendClassObjects", 0,
-        [&mgr](Marshaler& m) {
+}
+
+void ole32_CoSuspendClassObjects(Marshaler& m, ComCoreManager& mgr) {
             m.set_return(mgr.co_suspend_class_objects());
-        },
-        0
-    });
-    // CoGetCallContext(REFIID, void**). Standard marshaling exposes
-    // IServerSecurity only while dispatching an incoming COM call.
-    exports.entries.push_back(ExportEntry{
-        "CoGetCallContext", 0,
-        [&mgr](Marshaler& m) {
+}
+
+// CoGetCallContext(REFIID, void**). Standard marshaling exposes
+// IServerSecurity only while dispatching an incoming COM call.
+void ole32_CoGetCallContext(Marshaler& m, ComCoreManager& mgr) {
             m.set_return(mgr.co_get_call_context(m));
-        },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "CoGetClassObject", 0, [&mgr](Marshaler& m) {
+}
+
+void ole32_CoGetClassObject(Marshaler& m, ComCoreManager& mgr) {
             m.set_return(mgr.co_get_class_object(m));
-        }, static_cast<u16>(com_factory_contract::co_get_stdcall_bytes)});
-    // CoCreateInstance (5 args, stdcall_bytes=20)
-    exports.entries.push_back(ExportEntry{
-        "CoCreateInstance", 0,
-        [&mgr](Marshaler& m) {
+}
+
+// CoCreateInstance (5 args, stdcall_bytes=20)
+void ole32_CoCreateInstance(Marshaler& m, ComCoreManager& mgr) {
             u32 hr = mgr.co_create_instance(m);
             if ((hr & 0x80000000u) != 0) {
                 // One line per (class, interface, HRESULT): a guest that does
@@ -208,61 +191,10 @@ void append_com_lifecycle_thunks(DllExports& exports, ComCoreManager& mgr) {
                 }
             }
             m.set_return(hr);
-        },
-        20
-    });
 }
 
-/// CoGetMalloc and the IMalloc vtable, task memory, OLE init, CoCreateGuid
-/// and library loading.
-void append_com_runtime_thunks(DllExports& exports, ComCoreManager& mgr) {
-    // CoGetMalloc(DWORD dwMemContext, LPMALLOC* ppMalloc) → HRESULT
-    exports.entries.push_back(ExportEntry{
-        "CoGetMalloc", 0,
-        [&mgr](Marshaler& m) { mgr.impl_CoGetMalloc(m); },
-        8});
-    // CoRegisterInitializeSpy(IInitializeSpy*, ULARGE_INTEGER*) → HRESULT
-    exports.entries.push_back(ExportEntry{
-        "CoRegisterInitializeSpy", 0,
-        [&mgr](Marshaler& m) { mgr.impl_CoRegisterInitializeSpy(m); },
-        8});
-    // CoRevokeInitializeSpy(ULARGE_INTEGER) — x86 stdcall pops 8 (two dwords).
-    exports.entries.push_back(ExportEntry{
-        "CoRevokeInitializeSpy", 0,
-        [&mgr](Marshaler& m) { mgr.impl_CoRevokeInitializeSpy(m); },
-        8});
-    exports.entries.push_back(ExportEntry{
-        "Vitreo_IMalloc_QueryInterface", 0,
-        [&mgr](Marshaler& m) { mgr.imalloc_query_interface(m); }, 12});
-    exports.entries.push_back(ExportEntry{
-        "Vitreo_IMalloc_AddRef", 0,
-        [&mgr](Marshaler& m) { mgr.imalloc_add_ref(m); }, 4});
-    exports.entries.push_back(ExportEntry{
-        "Vitreo_IMalloc_Release", 0,
-        [&mgr](Marshaler& m) { mgr.imalloc_release(m); }, 4});
-    exports.entries.push_back(ExportEntry{
-        "Vitreo_IMalloc_Alloc", 0,
-        [&mgr](Marshaler& m) { mgr.imalloc_alloc(m); }, 8});
-    exports.entries.push_back(ExportEntry{
-        "Vitreo_IMalloc_Realloc", 0,
-        [&mgr](Marshaler& m) { mgr.imalloc_realloc(m); }, 12});
-    exports.entries.push_back(ExportEntry{
-        "Vitreo_IMalloc_Free", 0,
-        [&mgr](Marshaler& m) { mgr.imalloc_free(m); }, 8});
-    exports.entries.push_back(ExportEntry{
-        "Vitreo_IMalloc_GetSize", 0,
-        [&mgr](Marshaler& m) { mgr.imalloc_get_size(m); }, 8});
-    exports.entries.push_back(ExportEntry{
-        "Vitreo_IMalloc_DidAlloc", 0,
-        [&mgr](Marshaler& m) { mgr.imalloc_did_alloc(m); }, 8});
-    exports.entries.push_back(ExportEntry{
-        "Vitreo_IMalloc_HeapMinimize", 0,
-        [&mgr](Marshaler& m) { mgr.imalloc_heap_minimize(m); }, 4});
-
-    // CoTaskMemAlloc (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "CoTaskMemAlloc", 0,
-        [&mgr](Marshaler& m) {
+// CoTaskMemAlloc (1 arg, stdcall_bytes=4)
+void ole32_CoTaskMemAlloc(Marshaler& m, ComCoreManager& mgr) {
             const u64 size = m.arg(0);
             const GuestAddr addr = mgr.co_task_mem_alloc_guest(size);
             VITREO_TRACE(
@@ -270,36 +202,26 @@ void append_com_runtime_thunks(DllExports& exports, ComCoreManager& mgr) {
                 static_cast<unsigned long long>(size),
                 static_cast<unsigned long long>(addr));
             m.set_return(static_cast<u64>(addr));
-        },
-        4
-    });
-    // CoTaskMemFree (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "CoTaskMemFree", 0,
-        [&mgr](Marshaler& m) {
+}
+
+// CoTaskMemFree (1 arg, stdcall_bytes=4)
+void ole32_CoTaskMemFree(Marshaler& m, ComCoreManager& mgr) {
             const GuestAddr address = m.arg_ptr(0);
             VITREO_TRACE(
                 "[ole32] CoTaskMemFree(0x%llx)\n",
                 static_cast<unsigned long long>(address));
             mgr.co_task_mem_free_guest(address);
-        },
-        4
-    });
-    // CoTaskMemRealloc (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "CoTaskMemRealloc", 0,
-        [&mgr](Marshaler& m) {
+}
+
+// CoTaskMemRealloc (2 args, stdcall_bytes=8)
+void ole32_CoTaskMemRealloc(Marshaler& m, ComCoreManager& mgr) {
             const GuestAddr address = m.arg_ptr(0);
             const u64 size = m.arg(1);
             m.set_return(mgr.co_task_mem_realloc_guest(address, size));
-        },
-        8
-    });
+}
 
-    // OleInitialize (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "OleInitialize", 0,
-        [&mgr](Marshaler& m) {
+// OleInitialize (1 arg, stdcall_bytes=4)
+void ole32_OleInitialize(Marshaler& m, ComCoreManager& mgr) {
             // OleInitialize(NULL) is the only documented call: it enters an
             // STA (so a later CoInitializeEx(MULTITHREADED) is
             // RPC_E_CHANGED_MODE) and takes an init count. pvReserved is
@@ -307,23 +229,15 @@ void append_com_runtime_thunks(DllExports& exports, ComCoreManager& mgr) {
             (void)m.arg(0);
             u32 hr = mgr.ole_initialize(m);
             m.set_return(hr);
-        },
-        4
-    });
+}
 
-    // OleUninitialize (0 args, stdcall_bytes=0)
-    exports.entries.push_back(ExportEntry{
-        "OleUninitialize", 0,
-        [&mgr](Marshaler& m) {
+// OleUninitialize (0 args, stdcall_bytes=0)
+void ole32_OleUninitialize(Marshaler& m, ComCoreManager& mgr) {
             mgr.ole_uninitialize(m);
-        },
-        0
-    });
+}
 
-    // CoCreateGuid (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "CoCreateGuid", 0,
-        [](Marshaler& m) {
+// CoCreateGuid (1 arg, stdcall_bytes=4)
+void ole32_CoCreateGuid(Marshaler& m) {
             const GuestAddr output = m.arg_ptr(0);
             if (output == 0) {
                 m.set_return(com::E_INVALIDARG);
@@ -336,43 +250,90 @@ void append_com_runtime_thunks(DllExports& exports, ComCoreManager& mgr) {
                 return;
             }
             m.set_return(com::S_OK);
-        },
-        4
-    });
-
-    // -------------------------------------------------------------------------
-    // CoLoadLibrary / CoFreeLibrary / CoFreeUnusedLibraries
-    //
-    // These are LoadLibrary/FreeLibrary plus COM's "unload when unused"
-    // bookkeeping. Callers pass the returned HINSTANCE to GetProcAddress.
-    // A missing-export stub returns 0xFFFFFFFF; GetProcAddress on that
-    // non-module returns NULL, and the caller then calls through it.
-    // -------------------------------------------------------------------------
-
-    // HINSTANCE CoLoadLibrary(LPOLESTR lpszLibName, BOOL bAutoFree)
-    exports.entries.push_back(ExportEntry{
-        "CoLoadLibrary", 0,
-        [&mgr](Marshaler& m) { m.set_return(mgr.co_load_library(m)); },
-        8
-    });
-
-    // void CoFreeLibrary(HINSTANCE hInst)
-    exports.entries.push_back(ExportEntry{
-        "CoFreeLibrary", 0,
-        [&mgr](Marshaler& m) { mgr.co_free_library(m); m.set_return(0u); },
-        4
-    });
-
-    // void CoFreeUnusedLibraries(void)
-    //
-    // Vitreo never marks a library auto-free (CoLoadLibrary's bAutoFree only
-    // affects unload timing), so there is nothing to release here. Doing
-    // nothing is what Windows does when no library is eligible.
-    exports.entries.push_back(ExportEntry{
-        "CoFreeUnusedLibraries", 0,
-        [](Marshaler& m) { m.set_return(0u); },
-        0
-    });
 }
 
-} // namespace vitreo::winapi
+// -------------------------------------------------------------------------
+// CoLoadLibrary / CoFreeLibrary / CoFreeUnusedLibraries
+//
+// These are LoadLibrary/FreeLibrary plus COM's "unload when unused"
+// bookkeeping. Callers pass the returned HINSTANCE to GetProcAddress.
+// A missing-export stub returns 0xFFFFFFFF; GetProcAddress on that
+// non-module returns NULL, and the caller then calls through it.
+// -------------------------------------------------------------------------
+
+// HINSTANCE CoLoadLibrary(LPOLESTR lpszLibName, BOOL bAutoFree)
+void ole32_CoLoadLibrary(Marshaler& m, ComCoreManager& mgr) { m.set_return(mgr.co_load_library(m)); }
+
+// void CoFreeLibrary(HINSTANCE hInst)
+void ole32_CoFreeLibrary(Marshaler& m, ComCoreManager& mgr) { mgr.co_free_library(m); m.set_return(0u); }
+
+// void CoFreeUnusedLibraries(void)
+//
+// Vitreo never marks a library auto-free (CoLoadLibrary's bAutoFree only
+// affects unload timing), so there is nothing to release here. Doing
+// nothing is what Windows does when no library is eligible.
+void ole32_CoFreeUnusedLibraries(Marshaler& m) { m.set_return(0u); }
+
+constexpr ExportRow<ComCoreManager> kComLifecycleExports[] = {
+    row<ComCoreManager, ole32_CoInitialize>("CoInitialize", 0, 4),
+    row<ComCoreManager, ole32_CoInitializeEx>("CoInitializeEx", 0, 8),
+    row<ComCoreManager, ole32_CoUninitialize>("CoUninitialize", 0, 0),
+    row<ComCoreManager, ole32_CoIncrementMTAUsage>("CoIncrementMTAUsage", 0, 4),
+    row<ComCoreManager, ole32_CoDecrementMTAUsage>("CoDecrementMTAUsage", 0, 4),
+    row<ComCoreManager, ole32_CoAddRefServerProcess>("CoAddRefServerProcess", 0, 0),
+    row<ComCoreManager, ole32_CoReleaseServerProcess>("CoReleaseServerProcess", 0, 0),
+    row<ComCoreManager, ole32_CoResumeClassObjects>("CoResumeClassObjects", 0, 0),
+    row<ComCoreManager, ole32_CoSuspendClassObjects>("CoSuspendClassObjects", 0, 0),
+    row<ComCoreManager, ole32_CoGetCallContext>("CoGetCallContext", 0, 8),
+    row<ComCoreManager, ole32_CoGetClassObject>(
+        "CoGetClassObject", 0,
+        static_cast<u16>(com_factory_contract::co_get_stdcall_bytes)),
+    row<ComCoreManager, ole32_CoCreateInstance>("CoCreateInstance", 0, 20),
+};
+
+constexpr ExportRow<ComCoreManager> kComRuntimeExports[] = {
+    // CoGetMalloc(DWORD dwMemContext, LPMALLOC* ppMalloc) → HRESULT
+    row<ComCoreManager, &ComCoreManager::impl_CoGetMalloc>("CoGetMalloc", 0, 8),
+    // CoRegisterInitializeSpy(IInitializeSpy*, ULARGE_INTEGER*) → HRESULT
+    row<ComCoreManager, &ComCoreManager::impl_CoRegisterInitializeSpy>(
+        "CoRegisterInitializeSpy", 0, 8),
+    // CoRevokeInitializeSpy(ULARGE_INTEGER) -- x86 stdcall pops 8 (two dwords).
+    row<ComCoreManager, &ComCoreManager::impl_CoRevokeInitializeSpy>(
+        "CoRevokeInitializeSpy", 0, 8),
+    row<ComCoreManager, &ComCoreManager::imalloc_query_interface>(
+        "Vitreo_IMalloc_QueryInterface", 0, 12),
+    row<ComCoreManager, &ComCoreManager::imalloc_add_ref>("Vitreo_IMalloc_AddRef", 0, 4),
+    row<ComCoreManager, &ComCoreManager::imalloc_release>("Vitreo_IMalloc_Release", 0, 4),
+    row<ComCoreManager, &ComCoreManager::imalloc_alloc>("Vitreo_IMalloc_Alloc", 0, 8),
+    row<ComCoreManager, &ComCoreManager::imalloc_realloc>("Vitreo_IMalloc_Realloc", 0, 12),
+    row<ComCoreManager, &ComCoreManager::imalloc_free>("Vitreo_IMalloc_Free", 0, 8),
+    row<ComCoreManager, &ComCoreManager::imalloc_get_size>("Vitreo_IMalloc_GetSize", 0, 8),
+    row<ComCoreManager, &ComCoreManager::imalloc_did_alloc>("Vitreo_IMalloc_DidAlloc", 0, 8),
+    row<ComCoreManager, &ComCoreManager::imalloc_heap_minimize>(
+        "Vitreo_IMalloc_HeapMinimize", 0, 4),
+    row<ComCoreManager, ole32_CoTaskMemAlloc>("CoTaskMemAlloc", 0, 4),
+    row<ComCoreManager, ole32_CoTaskMemFree>("CoTaskMemFree", 0, 4),
+    row<ComCoreManager, ole32_CoTaskMemRealloc>("CoTaskMemRealloc", 0, 8),
+    row<ComCoreManager, ole32_OleInitialize>("OleInitialize", 0, 4),
+    row<ComCoreManager, ole32_OleUninitialize>("OleUninitialize", 0, 0),
+    row<ComCoreManager, ole32_CoCreateGuid>("CoCreateGuid", 0, 4),
+    row<ComCoreManager, ole32_CoLoadLibrary>("CoLoadLibrary", 0, 8),
+    row<ComCoreManager, ole32_CoFreeLibrary>("CoFreeLibrary", 0, 4),
+    row<ComCoreManager, ole32_CoFreeUnusedLibraries>("CoFreeUnusedLibraries", 0, 0),
+};
+
+}  // namespace
+
+/// CoInitialize through CoCreateInstance: apartment lifecycle and class
+/// creation.
+void append_com_lifecycle_thunks(DllExports& exports, ComCoreManager& mgr) {
+    append_rows(exports, kComLifecycleExports, mgr);
+}
+
+/// CoGetMalloc and the IMalloc vtable, task memory, OLE init, CoCreateGuid
+/// and library loading.
+void append_com_runtime_thunks(DllExports& exports, ComCoreManager& mgr) {
+    append_rows(exports, kComRuntimeExports, mgr);
+}
+
+} // namespace vitreo::winapi::ole32

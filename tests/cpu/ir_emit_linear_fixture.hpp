@@ -11,7 +11,7 @@
 namespace vitreo::cpu::jit::test::ir_emit {
 
 // =============================================================================
-// The LINEAR path — production lowering
+// The LINEAR path -- production lowering
 // =============================================================================
 //
 // Everything above runs on a plain `GuestMemory`, which has no reservation, so
@@ -19,10 +19,10 @@ namespace vitreo::cpu::jit::test::ir_emit {
 // that raises in software. That is not what a real 32-bit guest uses.
 //
 // With `VITREO_JIT_LINEAR` (the default) and a registered reservation, a guest
-// access becomes a single `LDR W, [X14, Wn, UXTW]` with NO bounds check at all,
+// access becomes a single `LDR W, [X14, Wn, UXTW]` with no bounds check at all,
 // and a bad address is a real SIGSEGV recovered by the fault handler from the
 // host-PC side table. Different instructions, different fault path, different
-// RIP recovery — so it needs its own tests or the production path ships
+// RIP recovery -- so it needs its own tests or the production path ships
 // unexercised.
 class IrEmitLinear : public ::testing::Test {
 protected:
@@ -126,13 +126,13 @@ class IrEmitFaultRecovery : public IrEmitLinear {
 protected:
     /// Seeds asymmetric, sign-crossing values on purpose. A symmetric seed
     /// makes SF/OF/CF agree by accident, and a flag-recovery bug that swaps
-    /// the record's two operands is then invisible — the same trap that hid
+    /// the record's two operands is then invisible -- the same trap that hid
     /// the `GprWrite`-clobbers-a-pin bug until an asymmetric operand was used.
     static void seed(CpuState& cpu, u32 edx) {
         cpu.init_protected_mode();
         cpu.gpr.set32(0, 0x8000'0001u);   // EAX
         cpu.gpr.set32(1, 0x7FFF'FFFFu);   // ECX
-        cpu.gpr.set32(2, edx);            // EDX — the faulting pointer
+        cpu.gpr.set32(2, edx);            // EDX -- the faulting pointer
         cpu.gpr.set32(3, 0x0000'00FFu);   // EBX
         cpu.gpr.set32(4, kLinData + 0x800);
         cpu.gpr.set32(5, kLinData + 0x400);
@@ -142,7 +142,7 @@ protected:
     }
 
     /// The address is inside the reservation and unmapped, so the access is a
-    /// real SIGSEGV that the linear handler owns — not a software raise.
+    /// real SIGSEGV that the linear handler owns -- not a software raise.
     static constexpr u32 kUnmapped = 0x7F00'0000u;
 
     void expect_matches_interpreter(const std::vector<u8>& code,
@@ -152,7 +152,7 @@ protected:
         // The interpreter reports a fault by returning something other than
         // Continue; `pending_raise` is the JIT's own channel and the
         // interpreter never sets it. So the oracle's "did it fault" comes from
-        // the step result, and only RIP/GPRs/EFLAGS are compared against it —
+        // the step result, and only RIP/GPRs/EFLAGS are compared against it --
         // the exception code and address are asserted on the JIT side.
         CpuState interp_cpu;
         seed(interp_cpu, kUnmapped);

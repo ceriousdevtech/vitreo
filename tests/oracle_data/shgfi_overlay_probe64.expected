@@ -1,0 +1,262 @@
+== x64
+CoInitialize hr=00000000
+metrics cxicon=32 cyicon=32 cxsmicon=16 cysmicon=16 logpixels=96
+CoCreateInstance(ShellLink) hr=00000000
+IPersistFile::Save hr=00000000
+sysimagelist large_nonnull=1 small_nonnull=1 same=0
+SHGetImageList by name found=1
+SHGetImageList(SHIL_LARGE) hr=00000000 is_large=1 is_small=0 size=32x32
+SHGetImageList(SHIL_SMALL) hr=00000000 is_large=0 is_small=1 size=16x16
+SHGetImageList(SHIL_EXTRALARGE) hr=00000000 is_large=0 is_small=0 size=48x48
+SHGetImageList(SHIL_SYSSMALL) hr=00000000 is_large=0 is_small=0 size=16x16
+SHGetImageList(SHIL_JUMBO) hr=00000000 is_large=0 is_small=0 size=256x256
+SHGetImageList(5(past last)) hr=00000000 is_large=0 is_small=0 size=12x12
+SHGetIconOverlayIndexW(NULL,IDO_SHGIOI_SHARE=fffffff)=1 err=0000007f
+SHGetIconOverlayIndexW(NULL,IDO_SHGIOI_LINK=ffffffe)=2 err=deadbeef
+SHGetIconOverlayIndexW(NULL,IDO_SHGIOI_SLOWFILE=fffffffd)=4 err=deadbeef
+SHGetIconOverlayIndexW(NULL,IDO_SHGIOI_DEFAULT=fffffffc)=3 err=deadbeef
+SHGetIconOverlayIndexW(NULL,IDO_SHGIOI_0=0)=-1 err=deadbeef
+SHGetIconOverlayIndexW(NULL,IDO_SHGIOI_-1=ffffffff)=-1 err=deadbeef
+large(before registering icon-resource overlays) iconsize=32x32 count=503
+large(before registering icon-resource overlays) draw image0 ok=1 hash=5277922c
+large(before registering icon-resource overlays) overlay 1 ok=1 diff=169 bbox=0,19,13,32
+large(before registering icon-resource overlays) overlay 2 ok=1 diff=169 bbox=0,19,13,32
+large(before registering icon-resource overlays) overlay 3 ok=1 diff=193 bbox=17,17,32,32
+large(before registering icon-resource overlays) overlay 4 ok=1 diff=203 bbox=0,18,17,31
+large(before registering icon-resource overlays) overlay 5 ok=0 diff=1024 bbox=0,0,32,32
+large(before registering icon-resource overlays) overlay 6 ok=0 diff=1024 bbox=0,0,32,32
+large(before registering icon-resource overlays) overlay 7 ok=0 diff=1024 bbox=0,0,32,32
+large(before registering icon-resource overlays) overlay 8 ok=0 diff=1024 bbox=0,0,32,32
+large(before registering icon-resource overlays) overlay 9 ok=0 diff=1024 bbox=0,0,32,32
+large(before registering icon-resource overlays) overlay 10 ok=0 diff=1024 bbox=0,0,32,32
+large(before registering icon-resource overlays) overlay 11 ok=0 diff=1024 bbox=0,0,32,32
+large(before registering icon-resource overlays) overlay 12 ok=0 diff=1024 bbox=0,0,32,32
+large(before registering icon-resource overlays) overlay 13 ok=0 diff=1024 bbox=0,0,32,32
+large(before registering icon-resource overlays) overlay 14 ok=0 diff=1024 bbox=0,0,32,32
+large(before registering icon-resource overlays) overlay 15 ok=0 diff=1024 bbox=0,0,32,32
+small(before registering icon-resource overlays) iconsize=16x16 count=503
+small(before registering icon-resource overlays) draw image0 ok=1 hash=d61c11ca
+small(before registering icon-resource overlays) overlay 1 ok=1 diff=64 bbox=0,8,8,16
+small(before registering icon-resource overlays) overlay 2 ok=1 diff=64 bbox=0,8,8,16
+small(before registering icon-resource overlays) overlay 3 ok=1 diff=60 bbox=8,8,16,16
+small(before registering icon-resource overlays) overlay 4 ok=1 diff=80 bbox=0,8,10,16
+small(before registering icon-resource overlays) overlay 5 ok=0 diff=256 bbox=0,0,16,16
+small(before registering icon-resource overlays) overlay 6 ok=0 diff=256 bbox=0,0,16,16
+small(before registering icon-resource overlays) overlay 7 ok=0 diff=256 bbox=0,0,16,16
+small(before registering icon-resource overlays) overlay 8 ok=0 diff=256 bbox=0,0,16,16
+small(before registering icon-resource overlays) overlay 9 ok=0 diff=256 bbox=0,0,16,16
+small(before registering icon-resource overlays) overlay 10 ok=0 diff=256 bbox=0,0,16,16
+small(before registering icon-resource overlays) overlay 11 ok=0 diff=256 bbox=0,0,16,16
+small(before registering icon-resource overlays) overlay 12 ok=0 diff=256 bbox=0,0,16,16
+small(before registering icon-resource overlays) overlay 13 ok=0 diff=256 bbox=0,0,16,16
+small(before registering icon-resource overlays) overlay 14 ok=0 diff=256 bbox=0,0,16,16
+small(before registering icon-resource overlays) overlay 15 ok=0 diff=256 bbox=0,0,16,16
+SHGetIconOverlayIndexW(shell32.dll,-16769) (link icon resource)=14
+SHGetIconOverlayIndexW(shell32.dll,29)=2
+== file
+file flags=SYSICONINDEX ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=0
+file flags=SYSICONINDEX|SMALLICON ret=SMALL_IL err=00000000 iIcon=000000b3 hIcon=0
+file flags=SYSICONINDEX|LINKOVERLAY ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=0
+file flags=SYSICONINDEX|OVERLAYINDEX ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=0
+file flags=SYSICONINDEX|ADDOVERLAYS ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=0
+file flags=SYSICONINDEX|SELECTED ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=0
+file flags=SYSICONINDEX|OPENICON ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=0
+file flags=OVERLAYINDEX ret=1 err=00000057 iIcon=cccccccc hIcon=0
+file flags=ADDOVERLAYS ret=1 err=00000057 iIcon=cccccccc hIcon=0
+file flags=LINKOVERLAY ret=1 err=00000057 iIcon=cccccccc hIcon=0
+file flags=ICON ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=726a8adb diff=0
+file flags=ICON|SMALLICON ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=16x16 hash=50429b7d diff=0
+file flags=ICON|LINKOVERLAY ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=55bfb8f8 diff=169 bbox=0,19,13,32
+file flags=ICON|SMALLICON|LINKOVERLAY ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=16x16 hash=edcf5391 diff=64 bbox=0,8,8,16
+file flags=ICON|ADDOVERLAYS ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=726a8adb diff=0
+file flags=ICON|SMALLICON|ADDOVERLAYS ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=16x16 hash=50429b7d diff=0
+file flags=ICON|OVERLAYINDEX ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=726a8adb diff=0
+file flags=ICON|ADDOVERLAYS|OVERLAYINDEX ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=726a8adb diff=0
+file flags=ICON|LINKOVERLAY|OVERLAYINDEX ret=1 err=00000000 iIcon=020000b3 hIcon=1 size=32x32 hash=55bfb8f8 diff=169 bbox=0,19,13,32
+file flags=ICON|SELECTED ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=337905f0 diff=578 bbox=5,2,26,30
+file flags=ICON|SMALLICON|SELECTED ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=16x16 hash=e7a3416b diff=189 bbox=2,0,14,16
+file flags=ICON|LINKOVERLAY|SELECTED ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=b51eb9af diff=659 bbox=0,2,26,32
+file flags=ICON|OPENICON ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=726a8adb diff=0
+file flags=ICON|SYSICONINDEX ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=726a8adb diff=0
+file flags=ICON|SYSICONINDEX|SMALLICON ret=SMALL_IL err=00000000 iIcon=000000b3 hIcon=1 size=16x16 hash=50429b7d diff=0
+file flags=ICON|SYSICONINDEX|LINKOVERLAY ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=55bfb8f8 diff=169 bbox=0,19,13,32
+file flags=ICON|SYSICONINDEX|ADDOVERLAYS|OVERLAYINDEX ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=726a8adb diff=0
+== dir
+dir flags=SYSICONINDEX ret=LARGE_IL err=00000000 iIcon=00000003 hIcon=0
+dir flags=SYSICONINDEX|SMALLICON ret=SMALL_IL err=00000000 iIcon=00000003 hIcon=0
+dir flags=SYSICONINDEX|LINKOVERLAY ret=LARGE_IL err=00000000 iIcon=00000003 hIcon=0
+dir flags=SYSICONINDEX|OVERLAYINDEX ret=LARGE_IL err=00000000 iIcon=00000003 hIcon=0
+dir flags=SYSICONINDEX|ADDOVERLAYS ret=LARGE_IL err=00000000 iIcon=00000003 hIcon=0
+dir flags=SYSICONINDEX|SELECTED ret=LARGE_IL err=00000000 iIcon=00000003 hIcon=0
+dir flags=SYSICONINDEX|OPENICON ret=LARGE_IL err=00000000 iIcon=00000003 hIcon=0
+dir flags=OVERLAYINDEX ret=1 err=00000057 iIcon=cccccccc hIcon=0
+dir flags=ADDOVERLAYS ret=1 err=00000057 iIcon=cccccccc hIcon=0
+dir flags=LINKOVERLAY ret=1 err=00000057 iIcon=cccccccc hIcon=0
+dir flags=ICON ret=1 err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=9c3a0355 diff=0
+dir flags=ICON|SMALLICON ret=1 err=00000000 iIcon=00000003 hIcon=1 size=16x16 hash=7e0c931e diff=0
+dir flags=ICON|LINKOVERLAY ret=1 err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=e34ca1b9 diff=169 bbox=0,19,13,32
+dir flags=ICON|SMALLICON|LINKOVERLAY ret=1 err=00000000 iIcon=00000003 hIcon=1 size=16x16 hash=04ac6c27 diff=64 bbox=0,8,8,16
+dir flags=ICON|ADDOVERLAYS ret=1 err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=9c3a0355 diff=0
+dir flags=ICON|SMALLICON|ADDOVERLAYS ret=1 err=00000000 iIcon=00000003 hIcon=1 size=16x16 hash=7e0c931e diff=0
+dir flags=ICON|OVERLAYINDEX ret=1 err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=9c3a0355 diff=0
+dir flags=ICON|ADDOVERLAYS|OVERLAYINDEX ret=1 err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=9c3a0355 diff=0
+dir flags=ICON|LINKOVERLAY|OVERLAYINDEX ret=1 err=00000000 iIcon=02000003 hIcon=1 size=32x32 hash=e34ca1b9 diff=169 bbox=0,19,13,32
+dir flags=ICON|SELECTED ret=1 err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=8df05607 diff=561 bbox=2,4,30,26
+dir flags=ICON|SMALLICON|SELECTED ret=1 err=00000000 iIcon=00000003 hIcon=1 size=16x16 hash=a79fa638 diff=187 bbox=0,1,16,14
+dir flags=ICON|LINKOVERLAY|SELECTED ret=1 err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=23a84a4a diff=654 bbox=0,4,30,32
+dir flags=ICON|OPENICON ret=1 err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=9c3a0355 diff=0
+dir flags=ICON|SYSICONINDEX ret=LARGE_IL err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=9c3a0355 diff=0
+dir flags=ICON|SYSICONINDEX|SMALLICON ret=SMALL_IL err=00000000 iIcon=00000003 hIcon=1 size=16x16 hash=7e0c931e diff=0
+dir flags=ICON|SYSICONINDEX|LINKOVERLAY ret=LARGE_IL err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=e34ca1b9 diff=169 bbox=0,19,13,32
+dir flags=ICON|SYSICONINDEX|ADDOVERLAYS|OVERLAYINDEX ret=LARGE_IL err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=9c3a0355 diff=0
+== lnk
+lnk flags=SYSICONINDEX ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=0
+lnk flags=SYSICONINDEX|SMALLICON ret=SMALL_IL err=00000000 iIcon=000000b3 hIcon=0
+lnk flags=SYSICONINDEX|LINKOVERLAY ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=0
+lnk flags=SYSICONINDEX|OVERLAYINDEX ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=0
+lnk flags=SYSICONINDEX|ADDOVERLAYS ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=0
+lnk flags=SYSICONINDEX|SELECTED ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=0
+lnk flags=SYSICONINDEX|OPENICON ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=0
+lnk flags=OVERLAYINDEX ret=1 err=00000057 iIcon=cccccccc hIcon=0
+lnk flags=ADDOVERLAYS ret=1 err=00000057 iIcon=cccccccc hIcon=0
+lnk flags=LINKOVERLAY ret=1 err=00000057 iIcon=cccccccc hIcon=0
+lnk flags=ICON ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=55bfb8f8 diff=0
+lnk flags=ICON|SMALLICON ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=16x16 hash=edcf5391 diff=0
+lnk flags=ICON|LINKOVERLAY ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=55bfb8f8 diff=0
+lnk flags=ICON|SMALLICON|LINKOVERLAY ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=16x16 hash=edcf5391 diff=0
+lnk flags=ICON|ADDOVERLAYS ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=55bfb8f8 diff=0
+lnk flags=ICON|SMALLICON|ADDOVERLAYS ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=16x16 hash=edcf5391 diff=0
+lnk flags=ICON|OVERLAYINDEX ret=1 err=00000000 iIcon=020000b3 hIcon=1 size=32x32 hash=55bfb8f8 diff=0
+lnk flags=ICON|ADDOVERLAYS|OVERLAYINDEX ret=1 err=00000000 iIcon=020000b3 hIcon=1 size=32x32 hash=55bfb8f8 diff=0
+lnk flags=ICON|LINKOVERLAY|OVERLAYINDEX ret=1 err=00000000 iIcon=020000b3 hIcon=1 size=32x32 hash=55bfb8f8 diff=0
+lnk flags=ICON|SELECTED ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=b51eb9af diff=491 bbox=5,2,26,30
+lnk flags=ICON|SMALLICON|SELECTED ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=16x16 hash=3a53a2e0 diff=143 bbox=2,0,14,16
+lnk flags=ICON|LINKOVERLAY|SELECTED ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=b51eb9af diff=491 bbox=5,2,26,30
+lnk flags=ICON|OPENICON ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=55bfb8f8 diff=0
+lnk flags=ICON|SYSICONINDEX ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=55bfb8f8 diff=0
+lnk flags=ICON|SYSICONINDEX|SMALLICON ret=SMALL_IL err=00000000 iIcon=000000b3 hIcon=1 size=16x16 hash=edcf5391 diff=0
+lnk flags=ICON|SYSICONINDEX|LINKOVERLAY ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=55bfb8f8 diff=0
+lnk flags=ICON|SYSICONINDEX|ADDOVERLAYS|OVERLAYINDEX ret=LARGE_IL err=00000000 iIcon=020000b3 hIcon=1 size=32x32 hash=55bfb8f8 diff=0
+== missing.txt+USEFILEATTRIBUTES
+missing.txt+USEFILEATTRIBUTES flags=SYSICONINDEX|USEFILEATTRIBUTES ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=0
+missing.txt+USEFILEATTRIBUTES flags=SYSICONINDEX|SMALLICON|USEFILEATTRIBUTES ret=SMALL_IL err=00000000 iIcon=000000b3 hIcon=0
+missing.txt+USEFILEATTRIBUTES flags=SYSICONINDEX|LINKOVERLAY|USEFILEATTRIBUTES ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=0
+missing.txt+USEFILEATTRIBUTES flags=SYSICONINDEX|OVERLAYINDEX|USEFILEATTRIBUTES ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=0
+missing.txt+USEFILEATTRIBUTES flags=SYSICONINDEX|ADDOVERLAYS|USEFILEATTRIBUTES ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=0
+missing.txt+USEFILEATTRIBUTES flags=SYSICONINDEX|SELECTED|USEFILEATTRIBUTES ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=0
+missing.txt+USEFILEATTRIBUTES flags=SYSICONINDEX|OPENICON|USEFILEATTRIBUTES ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=0
+missing.txt+USEFILEATTRIBUTES flags=OVERLAYINDEX|USEFILEATTRIBUTES ret=1 err=00000057 iIcon=cccccccc hIcon=0
+missing.txt+USEFILEATTRIBUTES flags=ADDOVERLAYS|USEFILEATTRIBUTES ret=1 err=00000057 iIcon=cccccccc hIcon=0
+missing.txt+USEFILEATTRIBUTES flags=LINKOVERLAY|USEFILEATTRIBUTES ret=1 err=00000057 iIcon=cccccccc hIcon=0
+missing.txt+USEFILEATTRIBUTES flags=ICON|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=726a8adb diff=0
+missing.txt+USEFILEATTRIBUTES flags=ICON|SMALLICON|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=16x16 hash=50429b7d diff=0
+missing.txt+USEFILEATTRIBUTES flags=ICON|LINKOVERLAY|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=55bfb8f8 diff=169 bbox=0,19,13,32
+missing.txt+USEFILEATTRIBUTES flags=ICON|SMALLICON|LINKOVERLAY|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=16x16 hash=edcf5391 diff=64 bbox=0,8,8,16
+missing.txt+USEFILEATTRIBUTES flags=ICON|ADDOVERLAYS|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=726a8adb diff=0
+missing.txt+USEFILEATTRIBUTES flags=ICON|SMALLICON|ADDOVERLAYS|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=16x16 hash=50429b7d diff=0
+missing.txt+USEFILEATTRIBUTES flags=ICON|OVERLAYINDEX|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=726a8adb diff=0
+missing.txt+USEFILEATTRIBUTES flags=ICON|ADDOVERLAYS|OVERLAYINDEX|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=726a8adb diff=0
+missing.txt+USEFILEATTRIBUTES flags=ICON|LINKOVERLAY|OVERLAYINDEX|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=020000b3 hIcon=1 size=32x32 hash=55bfb8f8 diff=169 bbox=0,19,13,32
+missing.txt+USEFILEATTRIBUTES flags=ICON|SELECTED|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=337905f0 diff=578 bbox=5,2,26,30
+missing.txt+USEFILEATTRIBUTES flags=ICON|SMALLICON|SELECTED|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=16x16 hash=e7a3416b diff=189 bbox=2,0,14,16
+missing.txt+USEFILEATTRIBUTES flags=ICON|LINKOVERLAY|SELECTED|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=b51eb9af diff=659 bbox=0,2,26,32
+missing.txt+USEFILEATTRIBUTES flags=ICON|OPENICON|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=726a8adb diff=0
+missing.txt+USEFILEATTRIBUTES flags=ICON|SYSICONINDEX|USEFILEATTRIBUTES ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=726a8adb diff=0
+missing.txt+USEFILEATTRIBUTES flags=ICON|SYSICONINDEX|SMALLICON|USEFILEATTRIBUTES ret=SMALL_IL err=00000000 iIcon=000000b3 hIcon=1 size=16x16 hash=50429b7d diff=0
+missing.txt+USEFILEATTRIBUTES flags=ICON|SYSICONINDEX|LINKOVERLAY|USEFILEATTRIBUTES ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=55bfb8f8 diff=169 bbox=0,19,13,32
+missing.txt+USEFILEATTRIBUTES flags=ICON|SYSICONINDEX|ADDOVERLAYS|OVERLAYINDEX|USEFILEATTRIBUTES ret=LARGE_IL err=00000000 iIcon=000000b3 hIcon=1 size=32x32 hash=726a8adb diff=0
+== missing.lnk+USEFILEATTRIBUTES
+missing.lnk+USEFILEATTRIBUTES flags=SYSICONINDEX|USEFILEATTRIBUTES ret=LARGE_IL err=00000002 iIcon=00000000 hIcon=0
+missing.lnk+USEFILEATTRIBUTES flags=SYSICONINDEX|SMALLICON|USEFILEATTRIBUTES ret=SMALL_IL err=00000002 iIcon=00000000 hIcon=0
+missing.lnk+USEFILEATTRIBUTES flags=SYSICONINDEX|LINKOVERLAY|USEFILEATTRIBUTES ret=LARGE_IL err=00000002 iIcon=00000000 hIcon=0
+missing.lnk+USEFILEATTRIBUTES flags=SYSICONINDEX|OVERLAYINDEX|USEFILEATTRIBUTES ret=LARGE_IL err=00000002 iIcon=00000000 hIcon=0
+missing.lnk+USEFILEATTRIBUTES flags=SYSICONINDEX|ADDOVERLAYS|USEFILEATTRIBUTES ret=LARGE_IL err=00000002 iIcon=00000000 hIcon=0
+missing.lnk+USEFILEATTRIBUTES flags=SYSICONINDEX|SELECTED|USEFILEATTRIBUTES ret=LARGE_IL err=00000002 iIcon=00000000 hIcon=0
+missing.lnk+USEFILEATTRIBUTES flags=SYSICONINDEX|OPENICON|USEFILEATTRIBUTES ret=LARGE_IL err=00000002 iIcon=00000000 hIcon=0
+missing.lnk+USEFILEATTRIBUTES flags=OVERLAYINDEX|USEFILEATTRIBUTES ret=1 err=00000057 iIcon=cccccccc hIcon=0
+missing.lnk+USEFILEATTRIBUTES flags=ADDOVERLAYS|USEFILEATTRIBUTES ret=1 err=00000057 iIcon=cccccccc hIcon=0
+missing.lnk+USEFILEATTRIBUTES flags=LINKOVERLAY|USEFILEATTRIBUTES ret=1 err=00000057 iIcon=cccccccc hIcon=0
+missing.lnk+USEFILEATTRIBUTES flags=ICON|USEFILEATTRIBUTES ret=1 err=00000002 iIcon=00000000 hIcon=1 size=32x32 hash=ac8a41d8 diff=0
+missing.lnk+USEFILEATTRIBUTES flags=ICON|SMALLICON|USEFILEATTRIBUTES ret=1 err=00000002 iIcon=00000000 hIcon=1 size=16x16 hash=9f7007f4 diff=0
+missing.lnk+USEFILEATTRIBUTES flags=ICON|LINKOVERLAY|USEFILEATTRIBUTES ret=1 err=00000002 iIcon=00000000 hIcon=1 size=32x32 hash=ac8a41d8 diff=0
+missing.lnk+USEFILEATTRIBUTES flags=ICON|SMALLICON|LINKOVERLAY|USEFILEATTRIBUTES ret=1 err=00000002 iIcon=00000000 hIcon=1 size=16x16 hash=9f7007f4 diff=0
+missing.lnk+USEFILEATTRIBUTES flags=ICON|ADDOVERLAYS|USEFILEATTRIBUTES ret=1 err=00000002 iIcon=00000000 hIcon=1 size=32x32 hash=ac8a41d8 diff=0
+missing.lnk+USEFILEATTRIBUTES flags=ICON|SMALLICON|ADDOVERLAYS|USEFILEATTRIBUTES ret=1 err=00000002 iIcon=00000000 hIcon=1 size=16x16 hash=9f7007f4 diff=0
+missing.lnk+USEFILEATTRIBUTES flags=ICON|OVERLAYINDEX|USEFILEATTRIBUTES ret=1 err=00000002 iIcon=02000000 hIcon=1 size=32x32 hash=ac8a41d8 diff=0
+missing.lnk+USEFILEATTRIBUTES flags=ICON|ADDOVERLAYS|OVERLAYINDEX|USEFILEATTRIBUTES ret=1 err=00000002 iIcon=02000000 hIcon=1 size=32x32 hash=ac8a41d8 diff=0
+missing.lnk+USEFILEATTRIBUTES flags=ICON|LINKOVERLAY|OVERLAYINDEX|USEFILEATTRIBUTES ret=1 err=00000002 iIcon=02000000 hIcon=1 size=32x32 hash=ac8a41d8 diff=0
+missing.lnk+USEFILEATTRIBUTES flags=ICON|SELECTED|USEFILEATTRIBUTES ret=1 err=00000002 iIcon=00000000 hIcon=1 size=32x32 hash=4202c371 diff=567 bbox=5,1,28,31
+missing.lnk+USEFILEATTRIBUTES flags=ICON|SMALLICON|SELECTED|USEFILEATTRIBUTES ret=1 err=00000002 iIcon=00000000 hIcon=1 size=16x16 hash=ea52946d diff=140 bbox=2,0,14,16
+missing.lnk+USEFILEATTRIBUTES flags=ICON|LINKOVERLAY|SELECTED|USEFILEATTRIBUTES ret=1 err=00000002 iIcon=00000000 hIcon=1 size=32x32 hash=4202c371 diff=567 bbox=5,1,28,31
+missing.lnk+USEFILEATTRIBUTES flags=ICON|OPENICON|USEFILEATTRIBUTES ret=1 err=00000002 iIcon=00000000 hIcon=1 size=32x32 hash=ac8a41d8 diff=0
+missing.lnk+USEFILEATTRIBUTES flags=ICON|SYSICONINDEX|USEFILEATTRIBUTES ret=LARGE_IL err=00000002 iIcon=00000000 hIcon=1 size=32x32 hash=ac8a41d8 diff=0
+missing.lnk+USEFILEATTRIBUTES flags=ICON|SYSICONINDEX|SMALLICON|USEFILEATTRIBUTES ret=SMALL_IL err=00000002 iIcon=00000000 hIcon=1 size=16x16 hash=9f7007f4 diff=0
+missing.lnk+USEFILEATTRIBUTES flags=ICON|SYSICONINDEX|LINKOVERLAY|USEFILEATTRIBUTES ret=LARGE_IL err=00000002 iIcon=00000000 hIcon=1 size=32x32 hash=ac8a41d8 diff=0
+missing.lnk+USEFILEATTRIBUTES flags=ICON|SYSICONINDEX|ADDOVERLAYS|OVERLAYINDEX|USEFILEATTRIBUTES ret=LARGE_IL err=00000002 iIcon=02000000 hIcon=1 size=32x32 hash=ac8a41d8 diff=0
+== missingdir+USEFILEATTRIBUTES(DIRECTORY)
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=SYSICONINDEX|USEFILEATTRIBUTES ret=LARGE_IL err=00000000 iIcon=00000003 hIcon=0
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=SYSICONINDEX|SMALLICON|USEFILEATTRIBUTES ret=SMALL_IL err=00000000 iIcon=00000003 hIcon=0
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=SYSICONINDEX|LINKOVERLAY|USEFILEATTRIBUTES ret=LARGE_IL err=00000000 iIcon=00000003 hIcon=0
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=SYSICONINDEX|OVERLAYINDEX|USEFILEATTRIBUTES ret=LARGE_IL err=00000000 iIcon=00000003 hIcon=0
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=SYSICONINDEX|ADDOVERLAYS|USEFILEATTRIBUTES ret=LARGE_IL err=00000000 iIcon=00000003 hIcon=0
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=SYSICONINDEX|SELECTED|USEFILEATTRIBUTES ret=LARGE_IL err=00000000 iIcon=00000003 hIcon=0
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=SYSICONINDEX|OPENICON|USEFILEATTRIBUTES ret=LARGE_IL err=00000000 iIcon=00000003 hIcon=0
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=OVERLAYINDEX|USEFILEATTRIBUTES ret=1 err=00000057 iIcon=cccccccc hIcon=0
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=ADDOVERLAYS|USEFILEATTRIBUTES ret=1 err=00000057 iIcon=cccccccc hIcon=0
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=LINKOVERLAY|USEFILEATTRIBUTES ret=1 err=00000057 iIcon=cccccccc hIcon=0
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=ICON|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=9c3a0355 diff=0
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=ICON|SMALLICON|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=00000003 hIcon=1 size=16x16 hash=7e0c931e diff=0
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=ICON|LINKOVERLAY|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=e34ca1b9 diff=169 bbox=0,19,13,32
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=ICON|SMALLICON|LINKOVERLAY|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=00000003 hIcon=1 size=16x16 hash=04ac6c27 diff=64 bbox=0,8,8,16
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=ICON|ADDOVERLAYS|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=9c3a0355 diff=0
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=ICON|SMALLICON|ADDOVERLAYS|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=00000003 hIcon=1 size=16x16 hash=7e0c931e diff=0
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=ICON|OVERLAYINDEX|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=9c3a0355 diff=0
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=ICON|ADDOVERLAYS|OVERLAYINDEX|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=9c3a0355 diff=0
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=ICON|LINKOVERLAY|OVERLAYINDEX|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=02000003 hIcon=1 size=32x32 hash=e34ca1b9 diff=169 bbox=0,19,13,32
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=ICON|SELECTED|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=8df05607 diff=561 bbox=2,4,30,26
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=ICON|SMALLICON|SELECTED|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=00000003 hIcon=1 size=16x16 hash=a79fa638 diff=187 bbox=0,1,16,14
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=ICON|LINKOVERLAY|SELECTED|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=23a84a4a diff=654 bbox=0,4,30,32
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=ICON|OPENICON|USEFILEATTRIBUTES ret=1 err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=9c3a0355 diff=0
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=ICON|SYSICONINDEX|USEFILEATTRIBUTES ret=LARGE_IL err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=9c3a0355 diff=0
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=ICON|SYSICONINDEX|SMALLICON|USEFILEATTRIBUTES ret=SMALL_IL err=00000000 iIcon=00000003 hIcon=1 size=16x16 hash=7e0c931e diff=0
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=ICON|SYSICONINDEX|LINKOVERLAY|USEFILEATTRIBUTES ret=LARGE_IL err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=e34ca1b9 diff=169 bbox=0,19,13,32
+missingdir+USEFILEATTRIBUTES(DIRECTORY) flags=ICON|SYSICONINDEX|ADDOVERLAYS|OVERLAYINDEX|USEFILEATTRIBUTES ret=LARGE_IL err=00000000 iIcon=00000003 hIcon=1 size=32x32 hash=9c3a0355 diff=0
+missing.txt without USEFILEATTRIBUTES SYSICONINDEX ret=0 err=00000002 iIcon=cccccccc
+missing.txt without USEFILEATTRIBUTES ICON ret=0 err=00000002 hIcon=0
+file SYSICONINDEX psfi=NULL ret=0
+file SYSICONINDEX cbFileInfo=0 ret=LARGE_IL
+large(end) iconsize=32x32 count=503
+large(end) draw image0 ok=1 hash=5277922c
+large(end) overlay 1 ok=1 diff=169 bbox=0,19,13,32
+large(end) overlay 2 ok=1 diff=169 bbox=0,19,13,32
+large(end) overlay 3 ok=1 diff=193 bbox=17,17,32,32
+large(end) overlay 4 ok=1 diff=203 bbox=0,18,17,31
+large(end) overlay 5 ok=0 diff=1024 bbox=0,0,32,32
+large(end) overlay 6 ok=0 diff=1024 bbox=0,0,32,32
+large(end) overlay 7 ok=0 diff=1024 bbox=0,0,32,32
+large(end) overlay 8 ok=0 diff=1024 bbox=0,0,32,32
+large(end) overlay 9 ok=0 diff=1024 bbox=0,0,32,32
+large(end) overlay 10 ok=0 diff=1024 bbox=0,0,32,32
+large(end) overlay 11 ok=0 diff=1024 bbox=0,0,32,32
+large(end) overlay 12 ok=0 diff=1024 bbox=0,0,32,32
+large(end) overlay 13 ok=0 diff=1024 bbox=0,0,32,32
+large(end) overlay 14 ok=1 diff=780 bbox=2,2,30,30
+large(end) overlay 15 ok=0 diff=1024 bbox=0,0,32,32
+small(end) iconsize=16x16 count=503
+small(end) draw image0 ok=1 hash=d61c11ca
+small(end) overlay 1 ok=1 diff=64 bbox=0,8,8,16
+small(end) overlay 2 ok=1 diff=64 bbox=0,8,8,16
+small(end) overlay 3 ok=1 diff=60 bbox=8,8,16,16
+small(end) overlay 4 ok=1 diff=80 bbox=0,8,10,16
+small(end) overlay 5 ok=0 diff=256 bbox=0,0,16,16
+small(end) overlay 6 ok=0 diff=256 bbox=0,0,16,16
+small(end) overlay 7 ok=0 diff=256 bbox=0,0,16,16
+small(end) overlay 8 ok=0 diff=256 bbox=0,0,16,16
+small(end) overlay 9 ok=0 diff=256 bbox=0,0,16,16
+small(end) overlay 10 ok=0 diff=256 bbox=0,0,16,16
+small(end) overlay 11 ok=0 diff=256 bbox=0,0,16,16
+small(end) overlay 12 ok=0 diff=256 bbox=0,0,16,16
+small(end) overlay 13 ok=0 diff=256 bbox=0,0,16,16
+small(end) overlay 14 ok=1 diff=256 bbox=0,0,16,16
+small(end) overlay 15 ok=0 diff=256 bbox=0,0,16,16
+done

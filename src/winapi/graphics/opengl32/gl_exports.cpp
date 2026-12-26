@@ -21,7 +21,7 @@
 #include <type_traits>
 #include <unordered_map>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 // ---- GlCall ------------------------------------------------------------------
 
@@ -576,7 +576,7 @@ void call_lists_cmd(GlCall& c) {
     const u32 size = gl_call_lists_type_bytes(type);
     if (n > 0 && size != 0) {
         // Nothing of n's size is allocated before the guest range is known
-        // to hold the n offsets (final review, Finding 3 / Task 12 M1).
+        // to hold the n offsets.
         const bool read =
             gl_read_client_bytes(c, c.p(2), static_cast<usize>(n) * size, MemoryProtection::Read, bytes);
         if (read) gl_decode_call_lists(type, bytes, n, offsets);

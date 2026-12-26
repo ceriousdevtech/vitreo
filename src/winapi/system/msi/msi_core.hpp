@@ -24,18 +24,18 @@
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo::capsule {
 class Registry;
 class Vfs;
 }  // namespace vitreo::capsule
 
-namespace vitreo::winapi {
-class Marshaler;
+namespace vitreo::winapi::inline msi {
 class MsiManager;
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::msi
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 class Session;
 
@@ -46,7 +46,7 @@ class Session;
 /// `unsigned long`). MsiCloseHandle closes any of them. Objects are shared,
 /// so a view keeps its database alive after the database handle closes, as
 /// Windows does. Thread-safe: custom actions call in from guest threads.
-class HandleTable {
+class MsiHandleTable {
     using TypeTag = const void*;
     template <typename T>
     static TypeTag tag() { static const char t{}; return &t; }

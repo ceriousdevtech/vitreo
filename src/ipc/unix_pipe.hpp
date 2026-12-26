@@ -68,6 +68,9 @@ public:
     [[nodiscard]] bool  wait_readable(int timeout_ms, std::atomic<bool>* cancel);
     [[nodiscard]] bool  wait_writable(int timeout_ms);
     [[nodiscard]] int   peer_pid();         ///< LOCAL_PEERPID, -1 if unknown
+    /// True once the peer's end is closed (its process may have died), even
+    /// while bytes it wrote are still unread: poll reports POLLHUP.
+    [[nodiscard]] bool  peer_closed();
 
     [[nodiscard]] bool is_server() const noexcept { return m_listen; }
     [[nodiscard]] int  fd() const noexcept { return m_fd; }

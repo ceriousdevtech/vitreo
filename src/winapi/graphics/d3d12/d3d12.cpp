@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file d3d12.cpp
-/// @brief d3d12.dll — the module's exported entry points, the vtable thunks,
+/// @brief d3d12.dll -- the module's exported entry points, the vtable thunks,
 /// and D3D12Manager's forwarding to the Frontend.
 
 #include "winapi/graphics/d3d12/d3d12.hpp"
+#include "winapi/graphics/d3d12/d3d12_in_chain.hpp"
 #include "winapi/graphics/d3d12/d3d12_internal.hpp"
+#include "winapi/graphics/d3d12/d3d12_switches.hpp"
 #include "winapi/graphics/dxgi/dxgi.hpp"
 #include "winapi/graphics/common/adapter_device_presence.hpp"
 #include "winapi/graphics/common/gpu_event_signaler.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "core/memory/guest_memory.hpp"
 
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -20,16 +24,10 @@
 #include <string>
 #include <unordered_map>
 
-namespace vitreo::winapi {
-
-namespace d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 bool d3d12_enabled() {
-    static const bool enabled = [] {
-        const char* value = std::getenv("VITREO_D3D12");
-        return value == nullptr || std::strcmp(value, "0") != 0;
-    }();
-    return enabled;
+    return switches::d3d12::d3d12.enabled();
 }
 
 void unimplemented(const char* api, const char* what) {
@@ -43,11 +41,37 @@ void unimplemented(const char* api, const char* what) {
     std::fprintf(stderr, "[vitreo] UNIMPLEMENTED d3d12!%s\n", key.c_str());
 }
 
+void d3d12_dropped(const char* format, ...) {
+    // Keyed by the format: a reason that names a value is one reason.
+    static std::mutex mutex;
+    static std::set<std::string> logged;
+    char buffer[768];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(buffer, sizeof(buffer), format, args);
+    va_end(args);
+    d3d12_diag("%s", buffer);
+    std::lock_guard lock(mutex);
+    if (logged.insert(format).second) std::fprintf(stderr, "[d3d12] dropped: %s\n", buffer);
+}
+
 Frontend::Frontend(GuestMemory& memory, bool is_64bit,
-                   graphics::GraphicsBackendDevice& backend)
+                   ::vitreo::graphics::GraphicsBackendDevice& backend)
     : m_memory(memory), m_is_64bit(is_64bit), m_backend(backend) {}
 
 Frontend::~Frontend() {
+    // Submissions still queued run first: they read every object below.
+    {
+        std::lock_guard<std::mutex> lock(m_submit_mutex);
+        m_submit_stop = true;
+        m_submit_work.notify_one();
+    }
+    if (m_submit_thread.joinable()) m_submit_thread.join();
+    // They hold the frontend lock while they translate, and wait for builds.
+    m_close_workers.reset();
+    // The build pool reads pipelines and the backend: stop it first (a
+    // build still queued is cancelled when its pipeline goes below).
+    m_build_pool.stop();
     // Objects first, while the maps their memory retires from still exist.
     // The guest's memory may already be gone (the runtime context tears the
     // address space down first at process exit), so nothing here may touch
@@ -65,6 +89,8 @@ Frontend::~Frontend() {
     }
     detach_shared_payloads();
     m_command_queues.clear();
+    m_buffer_resources.clear();
+    m_deferred_releases.clear();
     m_objects.clear();
     m_replay.reset();
 }
@@ -155,7 +181,7 @@ u32 Frontend::create_device(GuestAddr adapter, u32 minimum_feature_level,
         // could be created, S_FALSE when it could.
         return S_FALSE;
     }
-    GuidBytes iid{};
+    Guid iid{};
     if (!read_guid(iid_address, iid)) {
         return E_INVALIDARG;
     }
@@ -243,7 +269,7 @@ void Frontend::D3D12GetInterface(Marshaler& m) {
     // D3D12GetInterface(REFCLSID rclsid, REFIID riid, void **ppvDebug).
     // Measured (a01 misc): a refused pair leaves *ppvDebug untouched.
     FrontendLock lock(*this);
-    GuidBytes clsid{};
+    Guid clsid{};
     if (!read_guid(m.arg_ptr(0), clsid)) {
         m.set_return(E_INVALIDARG);
         return;
@@ -251,8 +277,6 @@ void Frontend::D3D12GetInterface(Marshaler& m) {
     m.set_return(get_configuration_interface(clsid, m.arg_ptr(1), m.arg_ptr(2),
                                              nullptr));
 }
-
-}  // namespace d3d12
 
 // =============================================================================
 // D3D12Manager
@@ -277,7 +301,7 @@ std::unordered_map<const GuestMemory*, D3D12Manager*> g_d3d12_by_memory;
 }  // namespace
 
 D3D12Manager::D3D12Manager(GuestMemory& memory, bool is_64bit,
-                           graphics::GraphicsBackendDevice& backend)
+                           ::vitreo::graphics::GraphicsBackendDevice& backend)
     : m_frontend(std::make_unique<d3d12::Frontend>(memory, is_64bit,
                                                    backend)),
       m_memory(memory), m_is_64bit(is_64bit) {
@@ -337,7 +361,7 @@ void D3D12Manager::release_swap_chain_reference(GuestAddr address) {
 
 bool D3D12Manager::bind_composition_swap_chain(
     GuestAddr address, GuestAddr hwnd,
-    const graphics::BackendCompositionLayerDesc& layer) {
+    const ::vitreo::graphics::BackendCompositionLayerDesc& layer) {
     d3d12::FrontendLock lock(*m_frontend);
     return m_frontend->bind_composition_swap_chain(address, hwnd, layer);
 }
@@ -357,9 +381,9 @@ bool D3D12Manager::write_pointer(GuestAddr address, GuestAddr value) {
                : m_memory.write_u32(address, static_cast<u32>(value)).is_ok();
 }
 
-bool D3D12Manager::read_guid(GuestAddr address, GuidBytes& out) const {
+bool D3D12Manager::read_guid(GuestAddr address, Guid& out) const {
     if (address == 0) return false;
-    return m_memory.read_bytes(address, out.data(), out.size()).is_ok();
+    return m_memory.read_bytes(address, reinterpret_cast<Byte*>(&out), sizeof(out)).is_ok();
 }
 
 bool D3D12Manager::ensure_storage() {
@@ -557,47 +581,60 @@ void D3D12Manager::impl_Method(Marshaler& m, usize table, usize slot) {
     m_frontend->method(m, table, slot);
 }
 
+void D3D12Manager::impl_CommandListEntry(Marshaler& m, usize slot) {
+    m_frontend->command_list_entry(m, slot);
+}
+
+void D3D12Manager::impl_DeviceEntry(Marshaler& m, usize slot) {
+    m_frontend->device_entry(m, slot);
+}
+
+namespace {
+
+// Cleanup counts from the SDK prototypes: every parameter is a pointer or a
+// 32-bit value, so each is one x86 stack slot. These are module exports,
+// not vtable slots, so there is no `this`.
+//
+// Ordinals are the real d3d12.dll's, read off its export table on Windows
+// (ordinal base 99). They are not decoration: the SDK's d3d12.lib binds
+// D3D12CreateDevice and D3D12GetDebugInterface BY ORDINAL, so a
+// delay-import of #101 and #102 cannot find them by name at all.
+constexpr ExportRow<D3D12Manager> kD3d12Exports[] = {
+    row<D3D12Manager, &D3D12Manager::impl_D3D12CreateDevice>(
+        "D3D12CreateDevice", 101, 16),
+    row<D3D12Manager, &D3D12Manager::impl_D3D12GetDebugInterface>(
+        "D3D12GetDebugInterface", 102, 8),
+    row<D3D12Manager, &D3D12Manager::impl_D3D12SerializeRootSignature>(
+        "D3D12SerializeRootSignature", 115, 16),
+    row<D3D12Manager, &D3D12Manager::impl_D3D12SerializeVersionedRootSignature>(
+        "D3D12SerializeVersionedRootSignature", 116, 12),
+    // Four parameters each: the SDK's x86 d3d12.lib decorates both @16.
+    row<D3D12Manager, &D3D12Manager::impl_D3D12CreateRootSignatureDeserializer>(
+        "D3D12CreateRootSignatureDeserializer", 106, 16),
+    row<D3D12Manager,
+        &D3D12Manager::impl_D3D12CreateVersionedRootSignatureDeserializer>(
+        "D3D12CreateVersionedRootSignatureDeserializer", 107, 16),
+    row<D3D12Manager, &D3D12Manager::impl_D3D12EnableExperimentalFeatures>(
+        "D3D12EnableExperimentalFeatures", 109, 16),
+    // Ordinal 110 (Windows dumpbin /exports); three pointers.
+    row<D3D12Manager, &D3D12Manager::impl_D3D12GetInterface>(
+        "D3D12GetInterface", 110, 12),
+    // Runtime-internal, by name (cleanup from libd3d12.a's decorations).
+    row<D3D12Manager, &D3D12Manager::impl_D3D12PIXGetThreadInfo>(
+        "D3D12PIXGetThreadInfo", 0, 0),
+    row<D3D12Manager, &D3D12Manager::impl_D3D12PIXEventsReplaceBlock>(
+        "D3D12PIXEventsReplaceBlock", 0, 4),
+    row<D3D12Manager, &D3D12Manager::impl_D3D12PIXNotifyWakeFromFenceSignal>(
+        "D3D12PIXNotifyWakeFromFenceSignal", 0, 4),
+    row<D3D12Manager, &D3D12Manager::impl_D3D12PIXReportCounter>(
+        "D3D12PIXReportCounter", 0, 8),
+};
+
+}  // namespace
+
 DllExports create_d3d12_thunks(D3D12Manager& manager) {
     DllExports exports;
-    const auto add = [&](const char* name, u16 ordinal, u16 stdcall_bytes,
-                         void (D3D12Manager::*method)(Marshaler&)) {
-        exports.entries.push_back({
-            name, ordinal,
-            [&manager, method](Marshaler& m) { (manager.*method)(m); },
-            stdcall_bytes});
-    };
-    // Cleanup counts from the SDK prototypes: every parameter is a pointer or a
-    // 32-bit value, so each is one x86 stack slot. These are module exports,
-    // not vtable slots, so there is no `this`.
-    //
-    // Ordinals are the real d3d12.dll's, read off its export table on Windows
-    // (ordinal base 99). They are not decoration: the SDK's d3d12.lib binds
-    // D3D12CreateDevice and D3D12GetDebugInterface BY ORDINAL, so a
-    // delay-import of #101 and #102 cannot find them by name at all.
-    add("D3D12CreateDevice", 101, 16, &D3D12Manager::impl_D3D12CreateDevice);
-    add("D3D12GetDebugInterface", 102, 8,
-        &D3D12Manager::impl_D3D12GetDebugInterface);
-    add("D3D12SerializeRootSignature", 115, 16,
-        &D3D12Manager::impl_D3D12SerializeRootSignature);
-    add("D3D12SerializeVersionedRootSignature", 116, 12,
-        &D3D12Manager::impl_D3D12SerializeVersionedRootSignature);
-    // Four parameters each: the SDK's x86 d3d12.lib decorates both @16.
-    add("D3D12CreateRootSignatureDeserializer", 106, 16,
-        &D3D12Manager::impl_D3D12CreateRootSignatureDeserializer);
-    add("D3D12CreateVersionedRootSignatureDeserializer", 107, 16,
-        &D3D12Manager::impl_D3D12CreateVersionedRootSignatureDeserializer);
-    add("D3D12EnableExperimentalFeatures", 109, 16,
-        &D3D12Manager::impl_D3D12EnableExperimentalFeatures);
-    // Ordinal 110 (Windows dumpbin /exports); three pointers.
-    add("D3D12GetInterface", 110, 12, &D3D12Manager::impl_D3D12GetInterface);
-    // Runtime-internal, by name (cleanup from libd3d12.a's decorations).
-    add("D3D12PIXGetThreadInfo", 0, 0, &D3D12Manager::impl_D3D12PIXGetThreadInfo);
-    add("D3D12PIXEventsReplaceBlock", 0, 4,
-        &D3D12Manager::impl_D3D12PIXEventsReplaceBlock);
-    add("D3D12PIXNotifyWakeFromFenceSignal", 0, 4,
-        &D3D12Manager::impl_D3D12PIXNotifyWakeFromFenceSignal);
-    add("D3D12PIXReportCounter", 0, 8,
-        &D3D12Manager::impl_D3D12PIXReportCounter);
+    append_rows(exports, kD3d12Exports, manager);
     const auto internal = [&](const char* name, u16 stdcall_bytes) {
         exports.entries.push_back({
             name, 0,
@@ -614,9 +651,60 @@ DllExports create_d3d12_thunks(D3D12Manager& manager) {
 
     // Every slot of every interface, stdcall cleanup from the generated
     // tables (d3d12_vtables.hpp).
+    const bool fast_list_entry =
+        switches::d3d12::d3d12_cmdlist_fast_entry.enabled();
     for (usize table = 0; table < d3d12::INTERFACE_TABLE_COUNT; ++table) {
         const d3d12::InterfaceTable& row = d3d12::INTERFACE_TABLES[table];
         for (usize slot = 0; slot < row.method_count; ++slot) {
+            // Recording calls use the same body through a direct crossing,
+            // including its locks and deferred errors. Argument cleanup is
+            // still taken from the SDK-generated vtable. The in-chain class
+            // (d3d12_in_chain.cpp, VITREO_D3D12_IN_CHAIN) lets translated
+            // code resume after the call without a dispatcher round trip.
+            const InChainClass in_chain = d3d12_method_in_chain_class(table, slot);
+            if (table == d3d12::table_for(d3d12::Kind::CommandList) &&
+                slot >= d3d12::GraphicsCommandListSlot::Close) {
+                // VITREO_D3D12_CMDLIST_FAST_ENTRY: the short prelude
+                // (Frontend::command_list_entry); 0 keeps method()'s.
+                const DirectHandler handler =
+                    fast_list_entry
+                        ? DirectHandler{[](void* context, Marshaler& m, u32 method) {
+                              static_cast<D3D12Manager*>(context)->impl_CommandListEntry(
+                                  m, method);
+                          }, &manager, static_cast<u32>(slot)}
+                        : DirectHandler{[](void* context, Marshaler& m, u32 method) {
+                              static_cast<D3D12Manager*>(context)->impl_Method(
+                                  m, d3d12::table_for(d3d12::Kind::CommandList), method);
+                          }, &manager, static_cast<u32>(slot)};
+                exports.entries.push_back(make_direct_export(
+                    d3d12_method_export_name(row.export_name, slot), handler,
+                    row.stdcall_bytes[slot], in_chain));
+                continue;
+            }
+            // The device's descriptor calls and the descriptor heap's
+            // queries, made on the recording threads to fill an online heap:
+            // the same body through a direct crossing, in-chain by contract.
+            if (in_chain_eligible(in_chain) &&
+                table == d3d12::table_for(d3d12::Kind::Device)) {
+                exports.entries.push_back(make_direct_export(
+                    d3d12_method_export_name(row.export_name, slot),
+                    {[](void* context, Marshaler& m, u32 method) {
+                         static_cast<D3D12Manager*>(context)->impl_DeviceEntry(m, method);
+                     }, &manager, static_cast<u32>(slot)},
+                    row.stdcall_bytes[slot], in_chain));
+                continue;
+            }
+            if (in_chain_eligible(in_chain) &&
+                table == d3d12::table_for(d3d12::Kind::DescriptorHeap)) {
+                exports.entries.push_back(make_direct_export(
+                    d3d12_method_export_name(row.export_name, slot),
+                    {[](void* context, Marshaler& m, u32 method) {
+                         static_cast<D3D12Manager*>(context)->impl_Method(
+                             m, d3d12::table_for(d3d12::Kind::DescriptorHeap), method);
+                     }, &manager, static_cast<u32>(slot)},
+                    row.stdcall_bytes[slot], in_chain));
+                continue;
+            }
             exports.entries.push_back({
                 d3d12_method_export_name(row.export_name, slot), 0,
                 [&manager, table, slot](Marshaler& m) {
@@ -629,4 +717,4 @@ DllExports create_d3d12_thunks(D3D12Manager& manager) {
     return exports;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d12

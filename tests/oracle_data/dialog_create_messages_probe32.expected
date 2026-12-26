@@ -1,0 +1,17 @@
+== popup
+  hook cs: x=20 y=20 cx=206 cy=129 style=0x80c00004 class_atom=1
+  create cs: x=20 y=20 cx=206 cy=129 style=0x80c00004 exstyle=0x10100 class_atom=1 name_null=0 param_set=0
+popup order: HOOK,w:NCCREATE,w:NCCALCSIZE,w:CREATE,w:SIZE,w:MOVE,w:INITDIALOG,d:INITDIALOG,w:GETDLGCODE,d:GETDLGCODE,w:WPCHANGING,d:WPCHANGING,w:GETDLGCODE,d:GETDLGCODE,w:CHANGEUISTATE,d:CHANGEUISTATE,w:UPDATEUISTATE,d:UPDATEUISTATE
+== popup_font
+  hook cs: x=15 y=16 cx=156 cy=110 style=0x80c00044 class_atom=1
+  create cs: x=15 y=16 cx=156 cy=110 style=0x80c00044 exstyle=0x10100 class_atom=1 name_null=0 param_set=0
+popup_font order: HOOK,w:NCCREATE,w:NCCALCSIZE,w:CREATE,w:SIZE,w:MOVE,w:SETFONT,d:SETFONT,w:INITDIALOG,d:INITDIALOG,w:GETDLGCODE,d:GETDLGCODE,w:WPCHANGING,d:WPCHANGING,w:GETDLGCODE,d:GETDLGCODE,w:CHANGEUISTATE,d:CHANGEUISTATE,w:UPDATEUISTATE,d:UPDATEUISTATE
+== child
+  hook cs: x=20 y=20 cx=200 cy=100 style=0x40000004 class_atom=1
+  create cs: x=20 y=20 cx=200 cy=100 style=0x40000004 exstyle=0x0 class_atom=1 name_null=0 param_set=0
+child order: HOOK,w:NCCREATE,w:NCCALCSIZE,w:CREATE,w:SIZE,w:MOVE,w:INITDIALOG,d:INITDIALOG,w:GETDLGCODE,d:GETDLGCODE,w:GETDLGCODE,d:GETDLGCODE,w:GETDLGCODE,d:GETDLGCODE
+== child_font_visible
+  hook cs: x=15 y=16 cx=150 cy=81 style=0x40000044 class_atom=1
+  create cs: x=15 y=16 cx=150 cy=81 style=0x40000044 exstyle=0x0 class_atom=1 name_null=0 param_set=0
+child_font_visible order: HOOK,w:NCCREATE,w:NCCALCSIZE,w:CREATE,w:SIZE,w:MOVE,w:SETFONT,d:SETFONT,w:INITDIALOG,d:INITDIALOG,w:GETDLGCODE,d:GETDLGCODE,w:GETDLGCODE,d:GETDLGCODE,w:GETDLGCODE,d:GETDLGCODE,w:SHOWWINDOW,d:SHOWWINDOW
+nohook order: d:SETFONT,d:INITDIALOG,d:GETDLGCODE,d:WPCHANGING,d:GETDLGCODE,d:CHANGEUISTATE,d:UPDATEUISTATE

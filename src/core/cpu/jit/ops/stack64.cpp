@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — 64-bit block lowering: the stack. PUSH/POP r64,
+// Vitreo JIT -- 64-bit block lowering: the stack. PUSH/POP r64,
 // PUSH/POP r/m64 and PUSH imm, plus the stack-limit helper that
 // generated code calls through jit_ctx.
 //
@@ -24,7 +24,10 @@ extern "C" void jit_require_stack_limit(
     // SetThreadStackGuarantee reserves recovery space for handling an
     // overflow; it does not move NT_TIB.StackLimit or reduce the stack
     // available to ordinary calls and pushes.
-    if (next_rsp >= stack_limit.value()) {
+    // Below DeallocationStack (TEB +0x1478) the pointer is not on the stack
+    // this TEB describes (push_value has the same rule and the reason).
+    const u64 reservation = memory->read_u64(teb + 0x1478).value_or(0);
+    if (next_rsp >= stack_limit.value() || next_rsp < reservation) {
         cpu->stack_overflow_active = false;
         return;
     }
@@ -88,12 +91,14 @@ std::optional<bool> JitCompiler::compile_stack64(
             emit(arm64::sub_x_imm(rsp_reg, rsp_reg, 8));
             m_esp_frame_live = false;
             m_insn_rsp_undo[m_current_site] = 8;
+            note_stack_window_push(rsp_reg);
             emit_guest_store64(value_reg, rsp_reg);
         } else {
             // RSP moves only after the store retires (the CALL lowering's
             // order); the slot lives in X21, callee-saved, across the
             // store's helper call.
             emit(arm64::sub_x_imm(REG_CALL_TMP, rsp_reg, 8));
+            note_stack_window_push(REG_CALL_TMP);
             emit_guest_store64(value_reg, REG_CALL_TMP);
             if (pinned_rsp) {
                 emit(arm64::mov_x(rsp_reg, REG_CALL_TMP));
@@ -131,7 +136,7 @@ std::optional<bool> JitCompiler::compile_stack64(
 
         // R64 = [RSP]; RSP += 8.
         // Use REG_CALL_TMP (X21, callee-saved) to hold the old RSP across the
-        // BLR inside emit_guest_load64 — caller-saved X2 is not preserved.
+        // BLR inside emit_guest_load64 -- caller-saved X2 is not preserved.
         emit_load_gpr64(REG_CALL_TMP, rsp_index);
         emit_guest_load64(REG_SCRATCH0, REG_CALL_TMP);
         emit(arm64::add_x_imm(REG_CALL_TMP, REG_CALL_TMP, 8));
@@ -144,7 +149,7 @@ std::optional<bool> JitCompiler::compile_stack64(
     // PUSH / POP r/m64 (memory or extended-register forms)
     // ========================================================================
 
-    // PUSH r/m64  — FF /6 (REX.W implicit in 64-bit mode)
+    // PUSH r/m64  -- FF /6 (REX.W implicit in 64-bit mode)
     case Opcode::PUSH_RM64: {
         if (instr.prefixes.operand_size) return false;  // 66H: 2-byte slot
         // value = R/M64; RSP -= 8; [RSP] = value
@@ -158,12 +163,13 @@ std::optional<bool> JitCompiler::compile_stack64(
         // RSP moves only after the stack write retires (see PUSH r64).
         emit_load_gpr64(REG_CALL_TMP, static_cast<u8>(RegIndex::RSP));
         emit(arm64::sub_x_imm(REG_CALL_TMP, REG_CALL_TMP, 8));
+        note_stack_window_push(REG_CALL_TMP);
         emit_guest_store64(REG_SCRATCH0, REG_CALL_TMP);
         emit_store_gpr64(REG_CALL_TMP, static_cast<u8>(RegIndex::RSP));
         break;
     }
 
-    // POP r/m64  — 8F /0
+    // POP r/m64  -- 8F /0
     case Opcode::POP_RM64: {
         if (instr.prefixes.operand_size) return false;  // 66H: 2-byte slot
         // value = [RSP]; RSP += 8; R/M64 = value.
@@ -196,7 +202,7 @@ std::optional<bool> JitCompiler::compile_stack64(
     }
 
     // ========================================================================
-    // PUSH IMM — 64-bit mode: sign-extend immediate to 64 bits, push 8 bytes.
+    // PUSH IMM -- 64-bit mode: sign-extend immediate to 64 bits, push 8 bytes.
     // PUSH_IMM16 is intentionally omitted (rare; delegate handles it).
     // ========================================================================
     case Opcode::PUSH_IMM8:
@@ -205,6 +211,7 @@ std::optional<bool> JitCompiler::compile_stack64(
         // RSP moves only after the stack write retires (see PUSH r64).
         emit_load_gpr64(REG_CALL_TMP, static_cast<u8>(RegIndex::RSP));
         emit(arm64::sub_x_imm(REG_CALL_TMP, REG_CALL_TMP, 8));
+        note_stack_window_push(REG_CALL_TMP);
         emit_guest_store64(REG_SCRATCH0, REG_CALL_TMP);
         emit_store_gpr64(REG_CALL_TMP, static_cast<u8>(RegIndex::RSP));
         break;

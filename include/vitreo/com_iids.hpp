@@ -1,0 +1,40 @@
+#pragma once
+
+/// @file com_iids.hpp
+/// @brief Interface IDs every COM-speaking DLL needs.
+
+#include "vitreo/guid.hpp"
+
+namespace vitreo {
+
+/// IID_IUnknown {00000000-0000-0000-C000-000000000046} (unknwn.h).
+inline constexpr Guid kIID_IUnknown{0x00000000, 0x0000, 0x0000, {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+
+static_assert(guid_to_le_bytes(kIID_IUnknown) ==
+              std::array<u8, 16>{0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46});
+
+/// IID_IClassFactory {00000001-0000-0000-C000-000000000046} (unknwn.h).
+inline constexpr Guid kIID_IClassFactory{0x00000001, 0x0000, 0x0000, {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+
+/// IID_IMarshal {00000003-0000-0000-C000-000000000046} (objidl.h).
+inline constexpr Guid kIID_IMarshal{0x00000003, 0x0000, 0x0000, {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+
+/// IID_ISequentialStream {0C733A30-2A1C-11CE-ADE5-00AA0044773D} (objidl.h).
+inline constexpr Guid kIID_ISequentialStream{0x0C733A30, 0x2A1C, 0x11CE, {0xAD, 0xE5, 0x00, 0xAA, 0x00, 0x44, 0x77, 0x3D}};
+
+/// IID_IStream {0000000C-0000-0000-C000-000000000046} (objidl.h).
+inline constexpr Guid kIID_IStream{0x0000000C, 0x0000, 0x0000, {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+
+/// IID_IPersistStream {00000109-0000-0000-C000-000000000046} (objidl.h).
+inline constexpr Guid kIID_IPersistStream{0x00000109, 0x0000, 0x0000, {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+
+/// IID_IPersist {0000010C-0000-0000-C000-000000000046} (objidl.h).
+inline constexpr Guid kIID_IPersist{0x0000010C, 0x0000, 0x0000, {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+
+/// IID_IDispatch {00020400-0000-0000-C000-000000000046} (oaidl.h).
+inline constexpr Guid kIID_IDispatch{0x00020400, 0x0000, 0x0000, {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+
+/// IID_IPropertyStore {886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99} (propsys.h).
+inline constexpr Guid kIID_IPropertyStore{0x886D8EEB, 0x8CF2, 0x4446, {0x8D, 0x02, 0xCD, 0xBA, 0x1D, 0xBD, 0xCF, 0x99}};
+
+} // namespace vitreo

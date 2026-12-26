@@ -169,8 +169,8 @@ TEST_F(D3D9ManagerTest, DepthTextureCreatesDepthAttachmentAndRejectsManagedPool)
         EXPECT_FALSE(backend_.record.last_texture_desc.render_target);
         EXPECT_FALSE(backend_.record.last_texture_desc.cpu_writable);
         EXPECT_EQ(backend_.record.last_texture_desc.pixel_format,
-                  format == 80 ? graphics::PixelFormat::D16Unorm
-                               : graphics::PixelFormat::D32Float_S8Uint);
+                  format == 80 ? ::vitreo::graphics::PixelFormat::D16Unorm
+                               : ::vitreo::graphics::PixelFormat::D32Float_S8Uint);
         ASSERT_EQ(invoke(D3D9InterfaceId::Texture, 18,
                          {texture, 0, static_cast<u32>(SCRATCH_ADDR + 8)}), D3D_OK);
         const auto surface = memory_.read_u32(SCRATCH_ADDR + 8).value();

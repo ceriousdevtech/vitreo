@@ -5,6 +5,7 @@
 /// usage, CoGetMalloc, task memory and SHCreateMemStream tests.
 
 #include "com_test_common.hpp"
+#include "vitreo/com_iids.hpp"
 #include "com_test_memory_stream_fixture.hpp"
 
 TEST_F(MemoryStreamTest, CoCreateInstanceWaitsForLocalServerPublication) {
@@ -13,8 +14,7 @@ TEST_F(MemoryStreamTest, CoCreateInstanceWaitsForLocalServerPublication) {
     constexpr GuestAddr output_ptr = DATA_BASE + 0xC40;
     constexpr Guid clsid{0x12345678u, 0xABCDu, 0x4321u,
         {0x80,0x00,0x11,0x22,0x33,0x44,0x55,0x66}};
-    constexpr Guid iid{0x00000000u, 0x0000u, 0x0000u,
-        {0xC0,0x00,0x00,0x00,0x00,0x00,0x00,0x46}};
+    constexpr Guid iid = kIID_IUnknown;
     ASSERT_TRUE(marshaler.write_struct<Guid>(clsid_ptr, clsid).is_ok());
     ASSERT_TRUE(marshaler.write_struct<Guid>(iid_ptr, iid).is_ok());
 
@@ -23,8 +23,6 @@ TEST_F(MemoryStreamTest, CoCreateInstanceWaitsForLocalServerPublication) {
     std::error_code class_table_error;
     std::filesystem::remove_all(class_table_root, class_table_error);
     manager.set_capsule_root(class_table_root.string());
-    manager.set_local_server_registration_timeout(
-        std::chrono::milliseconds(50));
 
     capsule::Registry capsule_registry;
     manager.set_registry(&capsule_registry);
@@ -45,12 +43,14 @@ TEST_F(MemoryStreamTest, CoCreateInstanceWaitsForLocalServerPublication) {
     std::unique_ptr<ipc::ComClassRegistration> published;
     u32 activations = 0;
     manager.set_local_server_activator(
-        [&](const std::wstring&, const std::wstring&, u32& error) {
+        [&](const std::wstring&, const std::wstring&, u32& error,
+            pid_t& server_pid) {
             ++activations;
             published = std::make_unique<ipc::ComClassRegistration>(
                 class_table_root.string(), class_id, 23, 0x12346000,
                 4, 1, 4, false);
             error = 0;
+            server_pid = ::getpid();
             return published->valid();
         });
 

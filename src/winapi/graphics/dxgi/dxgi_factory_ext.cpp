@@ -29,7 +29,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dxgi {
 namespace {
 
 /// DXGI_FEATURE.
@@ -43,7 +43,7 @@ u32 DxgiManager::write_single_adapter(Marshaler& m, GuestAddr factory,
     if (created != nullptr) *created = 0;
     if (m_adapter_info.description.empty()) {
         dxgi_diag("%s -> DXGI_ERROR_NOT_FOUND (no host Metal adapter)", caller);
-        return dxgi::ERROR_NOT_FOUND;
+        return dxgi::DXGI_ERROR_NOT_FOUND;
     }
     const GuestAddr adapter = create_adapter(factory);
     if (adapter == 0 || m.write_ptr(adapter_out, adapter).is_err()) {
@@ -105,7 +105,7 @@ void DxgiManager::impl_EnumAdapterByLuid(Marshaler& m) {
     if (low != ADAPTER_LUID_LOW || high != ADAPTER_LUID_HIGH) {
         dxgi_diag("EnumAdapterByLuid(%08x:%08x) -> DXGI_ERROR_NOT_FOUND",
                   high, low);
-        m.set_return(dxgi::ERROR_NOT_FOUND);
+        m.set_return(dxgi::DXGI_ERROR_NOT_FOUND);
         return;
     }
     m.set_return(write_single_adapter(m, self, adapter_out,
@@ -131,7 +131,7 @@ void DxgiManager::impl_EnumWarpAdapter(Marshaler& m) {
         return;
     }
     dxgi_diag("EnumWarpAdapter -> DXGI_ERROR_NOT_FOUND (no software adapter)");
-    m.set_return(dxgi::ERROR_NOT_FOUND);
+    m.set_return(dxgi::DXGI_ERROR_NOT_FOUND);
 }
 
 void DxgiManager::impl_FactoryCheckFeatureSupport(Marshaler& m) {
@@ -149,7 +149,7 @@ void DxgiManager::impl_FactoryCheckFeatureSupport(Marshaler& m) {
         return;
     }
     if (feature != DXGI_FEATURE_PRESENT_ALLOW_TEARING) {
-        // Measured on Windows 2026-09-22: an unrecognised DXGI_FEATURE is
+        // Measured on Windows: an unrecognised DXGI_FEATURE is
         // DXGI_ERROR_INVALID_CALL, not DXGI_ERROR_UNSUPPORTED. Learn documents
         // neither, and the guess was wrong.
         dxgi_diag("IDXGIFactory5::CheckFeatureSupport feature=%u -> "
@@ -210,7 +210,7 @@ void DxgiManager::impl_EnumAdapterByGpuPreference(Marshaler& m) {
     if (index != 0) {
         dxgi_diag("EnumAdapterByGpuPreference(%u, pref=%u) -> "
                   "DXGI_ERROR_NOT_FOUND", index, preference);
-        m.set_return(dxgi::ERROR_NOT_FOUND);
+        m.set_return(dxgi::DXGI_ERROR_NOT_FOUND);
         return;
     }
     m.set_return(write_single_adapter(m, self, adapter_out,
@@ -261,10 +261,10 @@ void DxgiManager::impl_UnregisterAdaptersChangedEvent(Marshaler& m) {
     // A cookie this factory never issued (or one already unregistered) is
     // DXGI_ERROR_NOT_FOUND (measured).
     if (m_adapters_changed_cookies.erase(cookie) == 0) {
-        m.set_return(dxgi::ERROR_NOT_FOUND);
+        m.set_return(dxgi::DXGI_ERROR_NOT_FOUND);
         return;
     }
     m.set_return(dxgi::S_OK);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dxgi

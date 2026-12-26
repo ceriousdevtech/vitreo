@@ -42,7 +42,7 @@ protocol ExternalLaunchRuleStoring: AnyObject {
 /// `UserDefaults`-backed rule store using versioned keys.
 ///
 /// Rules are keyed by canonical absolute host path. A moved or renamed file
-/// simply has no rule — the Manager asks again rather than guessing, and no
+/// simply has no rule -- the Manager asks again rather than guessing, and no
 /// executable content is hashed, so opening a multi-gigabyte installer stays
 /// instant.
 @MainActor

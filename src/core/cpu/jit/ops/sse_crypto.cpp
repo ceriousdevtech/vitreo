@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — AES-NI, SHA and PCLMULQDQ.
+// Vitreo JIT -- AES-NI, SHA and PCLMULQDQ.
 //
 // One family of compile_sse's legacy SSE opcode space, split out of
 // ops/sse.cpp (ADR-0006 step 3) as pure code motion: the case arms are
@@ -108,12 +108,12 @@ void JitCompiler::emit_sha1_native(Opcode op, u8 dst, u8 imm8) {
     }
 }
 
-// WS3 entry point: the direct ARMv8 crypto lowerings that replace the
-// remaining jit_sse_op arms below (SHA256RNDS2, SHA256MSG1/2 memory, SHA-1 in
-// every form, PCLMULQDQ memory, AESKEYGENASSIST, the AES 32-bit non-linear
-// memory arm and the VEX.128 AES/PCLMULQDQ forms). Each family emitter emits
-// nothing when it declines, so VITREO_WS3=0 (or a missing host feature)
-// leaves exactly the pre-WS3 sequence below.
+// Entry point: the direct ARMv8 crypto lowerings that replace the remaining
+// jit_sse_op arms below (SHA256RNDS2, SHA256MSG1/2 memory, SHA-1 in every
+// form, PCLMULQDQ memory, AESKEYGENASSIST, the AES 32-bit non-linear memory
+// arm and the VEX.128 AES/PCLMULQDQ forms). Each family emitter emits nothing
+// when it declines, so VITREO_WS3=0 (or a missing host feature) leaves
+// exactly the pre-sequence below.
 bool JitCompiler::emit_crypto_direct(const DecodedInstruction& instr,
                                      u64 next_rip) {
     if (!ws3_crypto_direct_enabled() || m_vec_lane_split) return false;
@@ -170,7 +170,7 @@ std::optional<bool> JitCompiler::compile_sse_crypto(
     switch (instr.opcode) {
 
     // ---- AES-NI (op_ids 240-249) ----
-    // The round transforms map onto ARMv8 FEAT_AES and are emitted inline —
+    // The round transforms map onto ARMv8 FEAT_AES and are emitted inline --
     // see ops/direct_armv8_aes.cpp for the derivation. emit_aes_direct emits
     // nothing when it declines, so the helper sequence below stays exact.
     case Opcode::AESENC_XMM_XMMM128:
@@ -191,9 +191,9 @@ std::optional<bool> JitCompiler::compile_sse_crypto(
 
     // ---- SHA-256 (op_ids 260-265) ----
     // The register-source message-schedule forms map onto ARMv8 SHA-256 and
-    // are emitted directly. With WS3 on, emit_crypto_direct (above) has
-    // already lowered SHA256RNDS2 and the memory forms; these helper arms are
-    // the VITREO_WS3=0 / no-FEAT_SHA256 path.
+    // are emitted directly. With on, emit_crypto_direct (above) has already
+    // lowered SHA256RNDS2 and the memory forms; these helper arms are the
+    // VITREO_WS3=0 / no-FEAT_SHA256 path.
     case Opcode::SHA256RNDS2_XMM_XMMM128: EMIT_SSE_XMM_XMMM128(260, 261)
     case Opcode::SHA256MSG1_XMM_XMMM128:
         if (is_register_operand(op1.type) &&

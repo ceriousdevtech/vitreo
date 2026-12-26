@@ -1,0 +1,11 @@
+ptr=4 sizeof(MIB_IF_ROW2)=1352
+GetIfTable2Ex(0) -> 0 gle=0 table=set entries_same_as_GetIfTable2=1 stats_nonzero=1 speed_nonzero=1
+GetIfTable2Ex(1) -> 0 gle=0 table=set entries_same_as_GetIfTable2=1 stats_nonzero=1 speed_nonzero=1
+GetIfTable2Ex(2) -> 0 gle=0 table=set entries_same_as_GetIfTable2=1 stats_nonzero=0 speed_nonzero=1
+GetIfTable2Ex(3) -> 87 gle=77 table=untouched
+msvcrt.dll _ftime32_s: export=1 ok -> 0 errno=77 iph=0 ms_ok=1 tz=420 dst_set=1 tail=cccc | NULL -> 22 errno=22 iph=0
+msvcrt.dll _ftime64_s: export=1 ok -> 0 errno=77 iph=0 ms_ok=1 tz=420 dst_set=1 tail=cccc | NULL -> 22 errno=22 iph=0
+msvcrt.dll _ftime_s: export=0
+ucrtbase.dll _ftime32_s: export=1 ok -> 0 errno=77 iph=0 ms_ok=1 tz=420 dst_set=1 tail=cccc | NULL -> 22 errno=22 iph=1
+ucrtbase.dll _ftime64_s: export=1 ok -> 0 errno=77 iph=0 ms_ok=1 tz=420 dst_set=1 tail=cccc | NULL -> 22 errno=22 iph=1
+ucrtbase.dll _ftime_s: export=0

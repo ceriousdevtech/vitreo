@@ -32,7 +32,7 @@
 #include <limits>
 #include <map>
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 namespace {
 
@@ -619,12 +619,10 @@ bool fixed_palette(i32 type, std::vector<u32>& out) {
 }
 
 const std::array<u32, 256>& halftone_palette_entries() {
-    // GDI's 8bpp system table (gdi32 default_palettes.hpp, documented in
-    // .docs/contracts/gdi32.md "GetDIBits colour tables"): the 20 static
+    // GDI's 8bpp system table (gdi32 default_palettes.hpp): the 20 static
     // colours (flags 0) at the ends, and between them 236 PC_NOCOLLAPSE (4)
     // entries, the 6x6x6 cube and a 20-step gray ramp. Windows' four extra
-    // static colours and its 236-entry order are not copied (contract note
-    // in .docs/contracts/gdiplus/image.md).
+    // static colours and its 236-entry order are not copied.
     static const std::array<u32, 256> kTable = [] {
         std::array<u32, 256> t{};
         for (usize i = 0; i < t.size(); ++i) {

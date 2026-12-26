@@ -81,6 +81,66 @@ std::string select_application_display_name(
     return fallback;
 }
 
+std::vector<std::string> imported_dll_names(std::span<const u8> pe_data) {
+    std::vector<std::string> names;
+    auto parsed = pe::parse_pe(pe_data);
+    if (parsed.is_err()) return names;
+    const pe::ParsedPe& pe = parsed.value();
+
+    auto read_u32 = [&](u32 offset, u32& value) {
+        if (offset > pe_data.size() || pe_data.size() - offset < 4) return false;
+        value = static_cast<u32>(pe_data[offset]) |
+                (static_cast<u32>(pe_data[offset + 1]) << 8) |
+                (static_cast<u32>(pe_data[offset + 2]) << 16) |
+                (static_cast<u32>(pe_data[offset + 3]) << 24);
+        return true;
+    };
+    auto read_name = [&](u32 rva) {
+        auto offset = pe.rva_to_file_offset(rva);
+        if (offset.is_err() || offset.value() >= pe_data.size()) return;
+        std::string name;
+        for (usize i = offset.value(); i < pe_data.size() && name.size() < 260;
+             ++i) {
+            if (pe_data[i] == 0) {
+                if (!name.empty()) names.push_back(std::move(name));
+                return;
+            }
+            name.push_back(static_cast<char>(pe_data[i]));
+        }
+    };
+    // IMAGE_IMPORT_DESCRIPTOR (20 bytes, Name at +12) and
+    // IMAGE_DELAYLOAD_DESCRIPTOR (32 bytes, Attributes at +0, DllNameRVA at
+    // +4; Attributes bit 0 clear means the old VC6 layout holding VAs).
+    struct Directory { u32 index; u32 entry_size; u32 name_offset; bool delay; };
+    for (const Directory dir : {Directory{pe::DIR_IMPORT, 20, 12, false},
+                                Directory{pe::DIR_DELAY_IMPORT, 32, 4, true}}) {
+        if (pe.num_data_directories <= dir.index) continue;
+        const u32 rva = pe.data_directories[dir.index].VirtualAddress;
+        if (rva == 0) continue;
+        auto start = pe.rva_to_file_offset(rva);
+        if (start.is_err()) continue;
+        for (u32 entry = 0; entry < 4096; ++entry) {
+            const u64 base = static_cast<u64>(start.value()) +
+                             static_cast<u64>(entry) * dir.entry_size;
+            if (base + dir.entry_size > pe_data.size()) break;
+            u32 name_rva = 0;
+            if (!read_u32(static_cast<u32>(base + dir.name_offset), name_rva) ||
+                name_rva == 0) {
+                break;
+            }
+            if (dir.delay) {
+                u32 attributes = 0;
+                (void)read_u32(static_cast<u32>(base), attributes);
+                if ((attributes & 1u) == 0 && name_rva >= pe.image_base) {
+                    name_rva = static_cast<u32>(name_rva - pe.image_base);
+                }
+            }
+            read_name(name_rva);
+        }
+    }
+    return names;
+}
+
 ApplicationLaunchMetadata extract_application_metadata_for_launch(
     const std::string& pe_path,
     const std::string& capsule_name) {
@@ -124,6 +184,7 @@ ApplicationLaunchMetadata extract_application_metadata_for_launch(
         : read_file_bytes(resolved_path, pe_data);
     if (!read_result.success) return metadata;
 
+    metadata.imported_dlls = imported_dll_names(std::span<const u8>(pe_data));
     auto parsed = pe::parse_pe(std::span<const u8>(pe_data));
     if (parsed.is_err() ||
         parsed.value().subsystem != pe::Subsystem::WindowsGui ||

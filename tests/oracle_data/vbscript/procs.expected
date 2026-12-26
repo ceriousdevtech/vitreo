@@ -1,0 +1,37 @@
+#stdout 515
+3628800 Long 2.43290200817664E+18 Double
+byref default 2
+byval 2
+byref 3
+paren 3
+call 4
+call paren 4
+array elem 2
+func byref 6 6
+func paren 6 12
+noret Empty -1
+start end
+s2 1 2
+s2 3 4
+shadow local
+global still global
+implicit is -1
+changed
+IRegExp2
+2 1
+in
+100
+2
+mutual 2
+mutual 1
+mutual 0
+5
+r f1
+rf1
+too many args: 450 Wrong number of arguments or invalid property assignment
+too few args: 450 Wrong number of arguments or invalid property assignment
+undefined sub: 13 Type mismatch
+
+#stderr 0
+
+#exit 0

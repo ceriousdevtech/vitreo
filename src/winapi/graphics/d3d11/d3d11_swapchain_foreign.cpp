@@ -44,7 +44,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 bool D3D11Manager::present_shared_window_surface(
     u64 hwnd, u64 shared_handle, u32 width, u32 height, u32 sync_interval,
@@ -74,11 +74,11 @@ bool D3D11Manager::present_shared_window_surface(
                          surface.native_view != native_view ||
                          !surface.swap_chain;
     if (rebuild) {
-        graphics::BackendSwapChainDesc desc{};
+        ::vitreo::graphics::BackendSwapChainDesc desc{};
         desc.native_view = native_view;
         desc.width = width;
         desc.height = height;
-        desc.pixel_format = graphics::PixelFormat::BGRA8Unorm;
+        desc.pixel_format = ::vitreo::graphics::PixelFormat::BGRA8Unorm;
         desc.buffer_count = 2;
         // Microsoft Learn, IDXGISwapChain::Present: SyncInterval 0 presents
         // immediately; 1-4 wait that many vertical blanks. This is the
@@ -123,7 +123,7 @@ bool D3D11Manager::present_shared_window_surface(
         // the whole texture unless a composition clip scoped it.
         if (imported->desc().width < src_x + width ||
             imported->desc().height < src_y + height ||
-            imported->desc().pixel_format != graphics::PixelFormat::BGRA8Unorm) {
+            imported->desc().pixel_format != ::vitreo::graphics::PixelFormat::BGRA8Unorm) {
             d3d11_diag(
                 "present_shared_window_surface texture mismatch hwnd=0x%llx "
                 "handle=0x%llx expected=%ux%u BGRA8 got=%ux%u fmt=%u",
@@ -143,7 +143,7 @@ bool D3D11Manager::present_shared_window_surface(
                                               sync_interval, 0)
         : surface.swap_chain->present_texture_region(
               texture->second.get(),
-              graphics::BackendSwapChain::PresentRegion{src_x, src_y, width, height},
+              ::vitreo::graphics::BackendSwapChain::PresentRegion{src_x, src_y, width, height},
               sync_interval, 0);
     if (!presented) {
         d3d11_diag(
@@ -177,7 +177,7 @@ bool D3D11Manager::present_shared_window_surface(
 
 void D3D11Manager::enqueue_foreign_surface_present(
     u64 hwnd, u64 shared_handle, u32 width, u32 height, u32 sync_interval,
-    u32 src_x, u32 src_y) {
+    u32 src_x, u32 src_y, std::shared_ptr<void> retained_storage) {
     auto completion = m_backend.flush_completion();
     std::lock_guard<std::mutex> lock(m_foreign_present_mutex);
     if (const auto old = m_pending_foreign_surfaces.find(hwnd);
@@ -185,7 +185,7 @@ void D3D11Manager::enqueue_foreign_surface_present(
         // SyncInterval 0 permits a newer flip-model frame to supersede a
         // queued frame. The old IOSurface was never handed to the owner, so
         // it no longer needs transport-side reuse protection.
-        m_foreign_surfaces_in_flight.erase(old->second.shared_handle);
+        release_foreign_surface_locked(old->second.shared_handle);
     }
     m_pending_foreign_surfaces[hwnd] = PendingForeignSurface{
         .hwnd = hwnd,
@@ -196,15 +196,21 @@ void D3D11Manager::enqueue_foreign_surface_present(
         .src_y = src_y,
         .sync_interval = sync_interval,
         .completion = std::move(completion),
+        .retained_storage = std::move(retained_storage),
     };
-    m_foreign_surfaces_in_flight.insert(shared_handle);
+    ++m_foreign_surfaces_in_flight[shared_handle];
     if (!m_foreign_present_worker.joinable()) {
         m_foreign_present_worker = std::jthread(
             [this](std::stop_token stop) {
                 run_foreign_present_worker(stop);
             });
     }
-    m_foreign_present_cv.notify_one();
+    m_foreign_present_cv.notify_all();
+}
+
+void D3D11Manager::release_foreign_surface_locked(u64 shared_handle) {
+    auto readers = m_foreign_surfaces_in_flight.find(shared_handle);
+    if (--readers->second == 0) m_foreign_surfaces_in_flight.erase(readers);
 }
 
 void D3D11Manager::wait_for_foreign_surface_reuse(u64 shared_handle) {
@@ -212,6 +218,85 @@ void D3D11Manager::wait_for_foreign_surface_reuse(u64 shared_handle) {
     m_foreign_present_cv.wait(lock, [this, shared_handle] {
         return !m_foreign_surfaces_in_flight.contains(shared_handle);
     });
+}
+
+std::array<u64, 2> D3D11Manager::present_reuse_handles(
+    const SwapChain& chain) const {
+    std::array<u64, 2> handles{0, 0};
+    const auto* texture = m_textures.find_live(chain.back_buffer);
+    const ::vitreo::graphics::BackendTexture2D* source = nullptr;
+    if (texture != nullptr && texture->backend && texture->backend->valid()) {
+        source = texture->backend.get();
+    }
+    // present_swap_chain_frame: a multisampled back buffer is shown through
+    // its resolve, so that is the allocation handed to the owner.
+    if (source != nullptr && chain.msaa_resolve) {
+        source = chain.msaa_resolve.get();
+    }
+    if (source != nullptr) handles[0] = source->shared_handle();
+    // advance_flip_back_buffer: buffer 1 of the ring is the GetBuffer(1)
+    // texture's allocation once one exists, else the chain's own storage.
+    if (dxgi_ring_effect(chain.desc.swap_effect) &&
+        chain.desc.buffer_count >= 2) {
+        const ::vitreo::graphics::BackendTexture2D* next = nullptr;
+        if (!chain.index_buffers.empty() && chain.index_buffers[0] != 0) {
+            const auto* owned = m_textures.find_live(chain.index_buffers[0]);
+            if (owned != nullptr) next = owned->backend.get();
+        }
+        if (next == nullptr && !chain.flip_back_buffers.empty()) {
+            next = chain.flip_back_buffers[0].get();
+        }
+        if (next != nullptr && next->valid()) {
+            handles[1] = next->shared_handle();
+        }
+    }
+    return handles;
+}
+
+bool D3D11Manager::present_reuse_busy(GuestAddr address) {
+    const auto* found = m_swap_chains.find_live(address);
+    if (found == nullptr) return false;
+    const auto handles = present_reuse_handles(*found);
+    std::lock_guard<std::mutex> lock(m_foreign_present_mutex);
+    for (const u64 handle : handles) {
+        if (handle != 0 && m_foreign_surfaces_in_flight.contains(handle)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool D3D11Manager::wait_for_present_reuse_unlocked(GuestAddr address) {
+    // Learn ID3D11Multithread::Enter: the application holds the device's
+    // critical section until Leave, so other threads stay blocked even while
+    // this thread is inside Present. Its hold is counted in api_lock_depth,
+    // which ApiUnlock would give up: wait with the lock held instead (the
+    // locked waits in present_swap_chain_frame / advance_flip_back_buffer).
+    if (d3d11_multithread_enter_depth() > 0) return false;
+    const auto* found = m_swap_chains.find_live(address);
+    if (found == nullptr) return false;
+    const auto handles = present_reuse_handles(*found);
+    const auto busy = [this, &handles] {
+        for (const u64 handle : handles) {
+            if (handle != 0 && m_foreign_surfaces_in_flight.contains(handle)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    {
+        std::lock_guard<std::mutex> lock(m_foreign_present_mutex);
+        if (!busy()) return false;
+    }
+    // The owner process releases these allocations on its own schedule (its
+    // GPU read, then the IPC reply). Holding the API lock across that would
+    // stall every other thread's D3D11/DXGI call for a whole cross-process
+    // round trip; give it up while waiting, as IDXGIKeyedMutex::AcquireSync
+    // does (keyed_mutex_acquire). Only the handle values are used here.
+    DxgiManager::ApiUnlock unlocked(m_dxgi);
+    std::unique_lock<std::mutex> lock(m_foreign_present_mutex);
+    m_foreign_present_cv.wait(lock, [&busy] { return !busy(); });
+    return true;
 }
 
 void D3D11Manager::run_foreign_present_worker(std::stop_token stop) {
@@ -231,7 +316,7 @@ void D3D11Manager::run_foreign_present_worker(std::stop_token stop) {
         m_pending_foreign_surfaces.clear();
         lock.unlock();
         // Command-queue order is per-process. Wait only for the submission
-        // captured at Present — later GPU work must not stall this frame
+        // captured at Present -- later GPU work must not stall this frame
         // (Microsoft Learn: SyncInterval 0 queues and returns).
         for (auto& [hwnd, frame] : pending) {
             bool synchronized = true;
@@ -256,7 +341,7 @@ void D3D11Manager::run_foreign_present_worker(std::stop_token stop) {
                     presented ? "ok" : "failed");
             }
             lock.lock();
-            m_foreign_surfaces_in_flight.erase(frame.shared_handle);
+            release_foreign_surface_locked(frame.shared_handle);
             m_foreign_present_cv.notify_all();
             lock.unlock();
         }
@@ -265,4 +350,4 @@ void D3D11Manager::run_foreign_present_worker(std::stop_token stop) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

@@ -12,18 +12,20 @@
 
 #include "winapi/user32/registration/registration_parts.hpp"
 
+#include "winapi/core/export_table.hpp"
+
 #include "ipc/hwnd_registry.hpp"
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/user32/windows/nc_metrics.hpp"
 #include "winapi/user32/windows/set_cursor_pos.hpp"
 #include "winapi/user32/messages/mouse_in_pointer.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/user32/user32_internal.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "winapi/user32/windows/kbd_layout.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 #include "winapi/user32/windows/window.hpp"
@@ -46,7 +48,7 @@
 
 #include <unordered_map>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 namespace {
 
@@ -219,6 +221,231 @@ void oem_translate(Marshaler& m, OemDir dir, bool buff) {
     m.set_return(1u);
 }
 
+/// The CharToOem / OemToChar exports: one instantiation per entry point.
+template <OemDir Dir, bool Buff>
+void user32_oem_translate(Marshaler& m) { oem_translate(m, Dir, Buff); }
+
+void user32_AddClipboardFormatListener(Marshaler& m) {
+    const u32 hwnd = static_cast<u32>(m.arg(0));
+    if (hwnd == 0) {
+        set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
+        m.set_return(0u);
+        return;
+    }
+    std::lock_guard lock(clipboard_listener_mutex());
+    auto& listeners = clipboard_listeners();
+    if (!listeners.insert(hwnd).second) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0u);
+        return;
+    }
+    m.set_return(1u);
+}
+
+void user32_RemoveClipboardFormatListener(Marshaler& m) {
+    const u32 hwnd = static_cast<u32>(m.arg(0));
+    std::lock_guard lock(clipboard_listener_mutex());
+    if (clipboard_listeners().erase(hwnd) == 0) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0u);
+        return;
+    }
+    m.set_return(1u);
+}
+
+void user32_GetWindowDisplayAffinity(Marshaler& m) {
+    const u32 hwnd = static_cast<u32>(m.arg(0));
+    const GuestAddr out = m.arg_ptr(1);
+    if (hwnd == 0 || out == 0) {
+        set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
+        m.set_return(0u);
+        return;
+    }
+    std::lock_guard lock(window_attribute_mutex());
+    const auto it = display_affinity().find(hwnd);
+    const u32 affinity = it == display_affinity().end() ? 0u
+                                                        : it->second;
+    m.set_return(m.write_u32(out, affinity).is_ok() ? 1u : 0u);
+}
+
+void user32_SetWindowDisplayAffinity(Marshaler& m) {
+    const u32 hwnd = static_cast<u32>(m.arg(0));
+    const u32 affinity = static_cast<u32>(m.arg(1));
+    if (hwnd == 0) {
+        set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
+        m.set_return(0u);
+        return;
+    }
+    if (affinity != 0) {
+        // WDA_MONITOR / WDA_EXCLUDEFROMCAPTURE would have to be
+        // enforced by the compositor; refuse instead of pretending
+        // the window is protected.
+        VITREO_TRACE(
+            "[u32ext] SetWindowDisplayAffinity(0x%x) refused: capture "
+            "exclusion is not enforced\n", affinity);
+        set_last_error(error_codes::ERROR_NOT_SUPPORTED);
+        m.set_return(0u);
+        return;
+    }
+    std::lock_guard lock(window_attribute_mutex());
+    display_affinity()[hwnd] = affinity;
+    m.set_return(1u);
+}
+
+void user32_GetPointerType(Marshaler& m) {
+    const GuestAddr out = m.arg_ptr(1);
+    u32 type = 0;
+    const u32 error = mouse_in_pointer::pointer_type(
+        static_cast<u32>(m.arg(0)), type);
+    if (error != 0 || out == 0) {
+        set_last_error(error != 0 ? error
+                                  : error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0u);
+        return;
+    }
+    if (m.write_u32(out, type).is_err()) {
+        set_last_error(error_codes::ERROR_NOACCESS);
+        m.set_return(0u);
+        return;
+    }
+    m.set_return(1u);
+}
+
+void user32_GetPointerDevice(Marshaler& m) {
+    // Vitreo exposes no pointer (touch/pen) device, so no device
+    // handle is valid: FALSE / ERROR_INVALID_HANDLE, as Windows answers
+    // for a handle that names none (s2msg_input_probe
+    // getpointerdevice_bogus).
+    (void)m.arg(0);
+    (void)m.arg_ptr(1);
+    set_last_error(error_codes::ERROR_INVALID_HANDLE);
+    m.set_return(0u);
+}
+
+void user32_GetPointerPenInfo(Marshaler& m) {
+    // No pointer is ever a pen here; Windows answers a non-pen pointer
+    // id with FALSE / ERROR_INVALID_PARAMETER (getpointerpeninfo_1).
+    (void)m.arg(0);
+    (void)m.arg_ptr(1);
+    set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+    m.set_return(0u);
+}
+
+void user32_CloseTouchInputHandle(Marshaler& m) {
+    (void)m.arg(0);
+    // No touch input is ever delivered, so no handle is ever open.
+    set_last_error(error_codes::ERROR_INVALID_HANDLE);
+    m.set_return(0u);
+}
+
+void user32_DefRawInputProc(Marshaler& m) {
+    // LRESULT DefRawInputProc(PRAWINPUT*, INT nInput, UINT
+    // cbSizeHeader): nothing to clean up, 0 -- but a header size that
+    // is not sizeof(RAWINPUTHEADER) is -1 with the last error
+    // untouched (s2msg_input_probe defrawinputproc_bad_size).
+    (void)m.arg_ptr(0);
+    (void)m.arg(1);
+    const u32 header = static_cast<u32>(m.arg(2));
+    const u32 expected = m.cpu_is_64bit() ? 24u : 16u;
+    m.set_return(header == expected ? 0u : static_cast<u64>(-1));
+}
+
+void user32_GetRawInputDeviceInfoW(Marshaler& m, User32ExtManager& mgr) {
+    if (m.arg(3) == 0) { set_last_error(error_codes::ERROR_NOACCESS); m.set_return(0xFFFFFFFFu); return; }
+    mgr.impl_GetRawInputDeviceInfoW(m);
+}
+
+void user32_SetLastErrorEx(Marshaler& m) {
+    (void)m.arg(1);
+    set_last_error(static_cast<u32>(m.arg(0)));
+}
+
+void user32_MessageBoxExA(Marshaler& m) {
+    auto text = m.read_ansi_string(m.arg_ptr(1));
+    auto caption = m.read_ansi_string(m.arg_ptr(2));
+    std::fprintf(stderr, "[u32ext] MessageBoxExA: %s / %s\n",
+                 caption.is_ok() ? caption.value().c_str() : "",
+                 text.is_ok() ? text.value().c_str() : "");
+    constexpr u32 IDOK = 1;
+    m.set_return(IDOK);
+}
+
+/// Registration order of the audit slice before the DDEML exports.
+constexpr ExportRow<User32ExtManager> kAuditExportsBeforeDde[] = {
+    // -- Clipboard format listeners. Windows posts WM_CLIPBOARDUPDATE to
+    // registered windows; the registration itself is the observable contract,
+    // and duplicate registration is ERROR_INVALID_PARAMETER.
+    row<User32ExtManager, user32_AddClipboardFormatListener>("AddClipboardFormatListener", 0, 4),
+    row<User32ExtManager, user32_RemoveClipboardFormatListener>("RemoveClipboardFormatListener", 0, 4),
+
+    // -- OEM/ANSI translation (Learn CharToOemA ... OemToCharBuffW). Vitreo's
+    // OEM code page is 437, ANSI the capsule's CP_ACP; each direction goes
+    // through Unicode with the measured converters (helpers above).
+    row<User32ExtManager, user32_oem_translate<OemDir::AnsiToOem, false>>("CharToOemA", 0, 8),
+    row<User32ExtManager, user32_oem_translate<OemDir::AnsiToOem, true>>("CharToOemBuffA", 0, 12),
+    row<User32ExtManager, user32_oem_translate<OemDir::WideToOem, false>>("CharToOemW", 0, 8),
+    row<User32ExtManager, user32_oem_translate<OemDir::WideToOem, true>>("CharToOemBuffW", 0, 12),
+    row<User32ExtManager, user32_oem_translate<OemDir::OemToAnsi, false>>("OemToCharA", 0, 8),
+    row<User32ExtManager, user32_oem_translate<OemDir::OemToAnsi, true>>("OemToCharBuffA", 0, 12),
+    row<User32ExtManager, user32_oem_translate<OemDir::OemToWide, false>>("OemToCharW", 0, 8),
+    row<User32ExtManager, user32_oem_translate<OemDir::OemToWide, true>>("OemToCharBuffW", 0, 12),
+
+    // -- Layered window attributes. The setter records them so the getter is
+    // a real read-back rather than an invention (Windows pairs them).
+    row<User32ExtManager, &User32ExtManager::impl_GetLayeredWindowAttributes>("GetLayeredWindowAttributes", 0, 16),
+
+    // -- Display affinity. WDA_NONE is the default; Vitreo cannot exclude a
+    // window from capture, so a request to do so is refused rather than
+    // silently accepted.
+    row<User32ExtManager, user32_GetWindowDisplayAffinity>("GetWindowDisplayAffinity", 0, 8),
+    row<User32ExtManager, user32_SetWindowDisplayAffinity>("SetWindowDisplayAffinity", 0, 8),
+
+    // -- Hot keys. macOS global hot keys need an event tap with accessibility
+    // consent, which Vitreo does not take, so registration fails
+    // instead of swallowing the guest's media keys.
+    row<User32ExtManager, &User32ExtManager::impl_RegisterHotKey>("RegisterHotKey", 0, 16),
+    row<User32ExtManager, &User32ExtManager::impl_UnregisterHotKey>("UnregisterHotKey", 0, 8),
+
+    // -- Pointer / touch / pen. This host reports a mouse; there is no
+    // digitizer, so the pointer queries answer for a mouse or fail the way
+    // Windows does for an unknown pointer id.
+    row<User32ExtManager, user32_GetPointerType>("GetPointerType", 0, 8),
+    row<User32ExtManager, user32_GetPointerDevice>("GetPointerDevice", 0, 8),
+    row<User32ExtManager, user32_GetPointerPenInfo>("GetPointerPenInfo", 0, 8),
+    row<User32ExtManager, user32_CloseTouchInputHandle>("CloseTouchInputHandle", 0, 4),
+    row<User32ExtManager, user32_DefRawInputProc>("DefRawInputProc", 0, 12),
+    row<User32ExtManager, user32_GetRawInputDeviceInfoW>("GetRawInputDeviceInfoW", 0, 16),
+
+    // -- GUI resource counts, PrintWindow, ChildWindowFromPoint and
+    // SetLastErrorEx: see windows/window_state.cpp.
+    row<User32ExtManager, &User32ExtManager::impl_GetGuiResources>("GetGuiResources", 0, 8),
+    row<User32ExtManager, &User32ExtManager::impl_PrintWindow>("PrintWindow", 0, 12),
+    // POINT is passed by value: two DWORDs on x86, one register on x64.
+    row<User32ExtManager, &User32ExtManager::impl_ChildWindowFromPoint>("ChildWindowFromPoint", 0, 12),
+    row<User32ExtManager, &User32ExtManager::impl_RealChildWindowFromPoint>("RealChildWindowFromPoint", 0, 12),
+    row<User32ExtManager, &User32ExtManager::impl_SetWindowContextHelpId>("SetWindowContextHelpId", 0, 8),
+    row<User32ExtManager, &User32ExtManager::impl_GetWindowContextHelpId>("GetWindowContextHelpId", 0, 4),
+    // void SetLastErrorEx(DWORD dwErrCode, DWORD dwType): Learn -- dwType
+    // is ignored; the error is set (measured, setlasterrorex_*).
+    row<User32ExtManager, user32_SetLastErrorEx>("SetLastErrorEx", 0, 8),
+
+    // -- Shutdown block reasons (windows/window_state.cpp).
+    row<User32ExtManager, &User32ExtManager::impl_ShutdownBlockReasonCreate>("ShutdownBlockReasonCreate", 0, 8),
+    row<User32ExtManager, &User32ExtManager::impl_ShutdownBlockReasonQuery>("ShutdownBlockReasonQuery", 0, 12),
+    row<User32ExtManager, &User32ExtManager::impl_ShutdownBlockReasonDestroy>("ShutdownBlockReasonDestroy", 0, 4),
+};
+
+/// Registration order of the audit slice after the DDEML exports.
+constexpr ExportRow<User32ExtManager> kAuditExportsAfterDde[] = {
+    // -- Menu info (menus/menu.cpp).
+    row<User32ExtManager, &User32ExtManager::impl_SetMenuInfo>("SetMenuInfo", 0, 8),
+    row<User32ExtManager, &User32ExtManager::impl_GetMenuInfo>("GetMenuInfo", 0, 8),
+
+    // -- MessageBoxExA: the language id selects button captions only; the
+    // dialog itself is MessageBoxA's.
+    row<User32ExtManager, user32_MessageBoxExA>("MessageBoxExA", 0, 20),
+};
+
 } // namespace
 
 std::vector<u32> clipboard_listener_snapshot() {
@@ -233,252 +460,12 @@ void add_user32_ext_exports_audit(DllExports& exports, User32ExtManager& mgr) {
     // success-shaped value for work that did not happen.
     // ======================================================================
 
-    // -- Clipboard format listeners. Windows posts WM_CLIPBOARDUPDATE to
-    // registered windows; the registration itself is the observable contract,
-    // and duplicate registration is ERROR_INVALID_PARAMETER.
-    exports.entries.push_back(ExportEntry{
-        "AddClipboardFormatListener", 0,
-        [](Marshaler& m) {
-            const u32 hwnd = static_cast<u32>(m.arg(0));
-            if (hwnd == 0) {
-                set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
-                m.set_return(0u);
-                return;
-            }
-            std::lock_guard lock(clipboard_listener_mutex());
-            auto& listeners = clipboard_listeners();
-            if (!listeners.insert(hwnd).second) {
-                set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-                m.set_return(0u);
-                return;
-            }
-            m.set_return(1u);
-        }, 4});
-    exports.entries.push_back(ExportEntry{
-        "RemoveClipboardFormatListener", 0,
-        [](Marshaler& m) {
-            const u32 hwnd = static_cast<u32>(m.arg(0));
-            std::lock_guard lock(clipboard_listener_mutex());
-            if (clipboard_listeners().erase(hwnd) == 0) {
-                set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-                m.set_return(0u);
-                return;
-            }
-            m.set_return(1u);
-        }, 4});
-
-    // -- OEM/ANSI translation (Learn CharToOemA ... OemToCharBuffW). Vitreo's
-    // OEM code page is 437, ANSI the capsule's CP_ACP; each direction goes
-    // through Unicode with the measured converters (helpers above).
-    struct OemExport { const char* name; OemDir dir; bool buff; u16 bytes; };
-    static constexpr OemExport kOemExports[] = {
-        {"CharToOemA", OemDir::AnsiToOem, false, 8},
-        {"CharToOemBuffA", OemDir::AnsiToOem, true, 12},
-        {"CharToOemW", OemDir::WideToOem, false, 8},
-        {"CharToOemBuffW", OemDir::WideToOem, true, 12},
-        {"OemToCharA", OemDir::OemToAnsi, false, 8},
-        {"OemToCharBuffA", OemDir::OemToAnsi, true, 12},
-        {"OemToCharW", OemDir::OemToWide, false, 8},
-        {"OemToCharBuffW", OemDir::OemToWide, true, 12},
-    };
-    for (const OemExport& e : kOemExports) {
-        const OemDir dir = e.dir;
-        const bool buff = e.buff;
-        exports.entries.push_back(ExportEntry{
-            e.name, 0, [dir, buff](Marshaler& m) { oem_translate(m, dir, buff); },
-            e.bytes});
-    }
-
-    // -- Layered window attributes. The setter records them so the getter is
-    // a real read-back rather than an invention (Windows pairs them).
-    exports.entries.push_back(ExportEntry{
-        "GetLayeredWindowAttributes", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetLayeredWindowAttributes(m); }, 16});
-
-    // -- Display affinity. WDA_NONE is the default; Vitreo cannot exclude a
-    // window from capture, so a request to do so is refused rather than
-    // silently accepted.
-    exports.entries.push_back(ExportEntry{
-        "GetWindowDisplayAffinity", 0,
-        [](Marshaler& m) {
-            const u32 hwnd = static_cast<u32>(m.arg(0));
-            const GuestAddr out = m.arg_ptr(1);
-            if (hwnd == 0 || out == 0) {
-                set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
-                m.set_return(0u);
-                return;
-            }
-            std::lock_guard lock(window_attribute_mutex());
-            const auto it = display_affinity().find(hwnd);
-            const u32 affinity = it == display_affinity().end() ? 0u
-                                                                : it->second;
-            m.set_return(m.write_u32(out, affinity).is_ok() ? 1u : 0u);
-        }, 8});
-    exports.entries.push_back(ExportEntry{
-        "SetWindowDisplayAffinity", 0,
-        [](Marshaler& m) {
-            const u32 hwnd = static_cast<u32>(m.arg(0));
-            const u32 affinity = static_cast<u32>(m.arg(1));
-            if (hwnd == 0) {
-                set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
-                m.set_return(0u);
-                return;
-            }
-            if (affinity != 0) {
-                // WDA_MONITOR / WDA_EXCLUDEFROMCAPTURE would have to be
-                // enforced by the compositor; refuse instead of pretending
-                // the window is protected.
-                VITREO_TRACE(
-                    "[u32ext] SetWindowDisplayAffinity(0x%x) refused: capture "
-                    "exclusion is not enforced\n", affinity);
-                set_last_error(error_codes::ERROR_NOT_SUPPORTED);
-                m.set_return(0u);
-                return;
-            }
-            std::lock_guard lock(window_attribute_mutex());
-            display_affinity()[hwnd] = affinity;
-            m.set_return(1u);
-        }, 8});
-
-    // -- Hot keys. macOS global hot keys need an event tap with accessibility
-    // consent, which Vitreo does not take, so registration honestly fails
-    // instead of swallowing the guest's media keys.
-    exports.entries.push_back(ExportEntry{
-        "RegisterHotKey", 0,
-        [&mgr](Marshaler& m) { mgr.impl_RegisterHotKey(m); }, 16});
-    exports.entries.push_back(ExportEntry{
-        "UnregisterHotKey", 0,
-        [&mgr](Marshaler& m) { mgr.impl_UnregisterHotKey(m); }, 8});
-
-    // -- Pointer / touch / pen. This host reports a mouse; there is no
-    // digitizer, so the pointer queries answer for a mouse or fail the way
-    // Windows does for an unknown pointer id.
-    exports.entries.push_back(ExportEntry{
-        "GetPointerType", 0,
-        [](Marshaler& m) {
-            const GuestAddr out = m.arg_ptr(1);
-            u32 type = 0;
-            const u32 error = mouse_in_pointer::pointer_type(
-                static_cast<u32>(m.arg(0)), type);
-            if (error != 0 || out == 0) {
-                set_last_error(error != 0 ? error
-                                          : error_codes::ERROR_INVALID_PARAMETER);
-                m.set_return(0u);
-                return;
-            }
-            if (m.write_u32(out, type).is_err()) {
-                set_last_error(error_codes::ERROR_NOACCESS);
-                m.set_return(0u);
-                return;
-            }
-            m.set_return(1u);
-        }, 8});
-    exports.entries.push_back(ExportEntry{
-        "GetPointerDevice", 0,
-        [](Marshaler& m) {
-            // Vitreo exposes no pointer (touch/pen) device, so no device
-            // handle is valid: FALSE / ERROR_INVALID_HANDLE, as Windows answers
-            // for a handle that names none (s2msg_input_probe
-            // getpointerdevice_bogus).
-            (void)m.arg(0);
-            (void)m.arg_ptr(1);
-            set_last_error(error_codes::ERROR_INVALID_HANDLE);
-            m.set_return(0u);
-        }, 8});
-    exports.entries.push_back(ExportEntry{
-        "GetPointerPenInfo", 0,
-        [](Marshaler& m) {
-            // No pointer is ever a pen here; Windows answers a non-pen pointer
-            // id with FALSE / ERROR_INVALID_PARAMETER (getpointerpeninfo_1).
-            (void)m.arg(0);
-            (void)m.arg_ptr(1);
-            set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-            m.set_return(0u);
-        }, 8});
-    exports.entries.push_back(ExportEntry{
-        "CloseTouchInputHandle", 0,
-        [](Marshaler& m) {
-            (void)m.arg(0);
-            // No touch input is ever delivered, so no handle is ever open.
-            set_last_error(error_codes::ERROR_INVALID_HANDLE);
-            m.set_return(0u);
-        }, 4});
-    exports.entries.push_back(ExportEntry{
-        "DefRawInputProc", 0,
-        [](Marshaler& m) {
-            // LRESULT DefRawInputProc(PRAWINPUT*, INT nInput, UINT
-            // cbSizeHeader): nothing to clean up, 0 -- but a header size that
-            // is not sizeof(RAWINPUTHEADER) is -1 with the last error
-            // untouched (s2msg_input_probe defrawinputproc_bad_size).
-            (void)m.arg_ptr(0);
-            (void)m.arg(1);
-            const u32 header = static_cast<u32>(m.arg(2));
-            const u32 expected = m.cpu_is_64bit() ? 24u : 16u;
-            m.set_return(header == expected ? 0u : static_cast<u64>(-1));
-        }, 12});
-    exports.entries.push_back(ExportEntry{
-        "GetRawInputDeviceInfoW", 0,
-        [&mgr](Marshaler& m) {
-            if (m.arg(3) == 0) { set_last_error(error_codes::ERROR_NOACCESS); m.set_return(0xFFFFFFFFu); return; }
-            mgr.impl_GetRawInputDeviceInfoW(m);
-        }, 16});
-
-    // -- GUI resource counts, PrintWindow, ChildWindowFromPoint and
-    // SetLastErrorEx: see windows/window_state.cpp.
-    exports.entries.push_back(ExportEntry{
-        "GetGuiResources", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetGuiResources(m); }, 8});
-    exports.entries.push_back(ExportEntry{
-        "PrintWindow", 0,
-        [&mgr](Marshaler& m) { mgr.impl_PrintWindow(m); }, 12});
-    exports.entries.push_back(ExportEntry{
-        // POINT is passed by value: two DWORDs on x86, one register on x64.
-        "ChildWindowFromPoint", 0,
-        [&mgr](Marshaler& m) { mgr.impl_ChildWindowFromPoint(m); }, 12});
-    exports.entries.push_back(ExportEntry{
-        // void SetLastErrorEx(DWORD dwErrCode, DWORD dwType): Learn — dwType
-        // is ignored; the error is set (measured, setlasterrorex_*).
-        "SetLastErrorEx", 0,
-        [](Marshaler& m) {
-            (void)m.arg(1);
-            set_last_error(static_cast<u32>(m.arg(0)));
-        }, 8});
-
-    // -- Shutdown block reasons (windows/window_state.cpp).
-    exports.entries.push_back(ExportEntry{
-        "ShutdownBlockReasonCreate", 0,
-        [&mgr](Marshaler& m) { mgr.impl_ShutdownBlockReasonCreate(m); }, 8});
-    exports.entries.push_back(ExportEntry{
-        "ShutdownBlockReasonQuery", 0,
-        [&mgr](Marshaler& m) { mgr.impl_ShutdownBlockReasonQuery(m); }, 12});
-    exports.entries.push_back(ExportEntry{
-        "ShutdownBlockReasonDestroy", 0,
-        [&mgr](Marshaler& m) { mgr.impl_ShutdownBlockReasonDestroy(m); }, 4});
+    append_rows(exports, kAuditExportsBeforeDde, mgr);
 
     // -- DDEML client (desktop/dde.cpp).
     add_dde_exports(exports, mgr.global_local_manager_slot());
 
-    // -- Menu info (menus/menu.cpp).
-    exports.entries.push_back(ExportEntry{
-        "SetMenuInfo", 0,
-        [&mgr](Marshaler& m) { mgr.impl_SetMenuInfo(m); }, 8});
-    exports.entries.push_back(ExportEntry{
-        "GetMenuInfo", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetMenuInfo(m); }, 8});
-
-    // -- MessageBoxExA: the language id selects button captions only; the
-    // dialog itself is MessageBoxA's.
-    exports.entries.push_back(ExportEntry{
-        "MessageBoxExA", 0,
-        [](Marshaler& m) {
-            auto text = m.read_ansi_string(m.arg_ptr(1));
-            auto caption = m.read_ansi_string(m.arg_ptr(2));
-            std::fprintf(stderr, "[u32ext] MessageBoxExA: %s / %s\n",
-                         caption.is_ok() ? caption.value().c_str() : "",
-                         text.is_ok() ? text.value().c_str() : "");
-            constexpr u32 IDOK = 1;
-            m.set_return(IDOK);
-        }, 20});
+    append_rows(exports, kAuditExportsAfterDde, mgr);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

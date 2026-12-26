@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — branch-reach decline and in-chain API-exit reach
+// JIT execution tests -- branch-reach decline and in-chain API-exit reach
 
 #include "jit_exec_test_fixture.hpp"
 

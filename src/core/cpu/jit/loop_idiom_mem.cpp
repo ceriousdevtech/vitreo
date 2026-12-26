@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
 //
-// WS2 loop-idiom memory primitives. See loop_idiom_mem.hpp.
+// Loop-idiom memory primitives. See loop_idiom_mem.hpp.
 //
 // Ordering (Intel SDM Vol. 3 8.2.2): x86-TSO keeps loads in order with
 // loads, stores in order with stores, and stores after older loads. When the

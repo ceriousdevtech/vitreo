@@ -856,7 +856,7 @@ private:
         if (!m_want_running || m_completion_reported) {
             return;
         }
-        // Learn EC_COMPLETE: a renderer finished. !is_playing() is not EOS —
+        // Learn EC_COMPLETE: a renderer finished. !is_playing() is not EOS --
         // CoreAudio is often not playing in the first milliseconds after Run,
         // and a WMV audio voice must not complete a video graph.
         if (m_duration_100ns <= 0) {

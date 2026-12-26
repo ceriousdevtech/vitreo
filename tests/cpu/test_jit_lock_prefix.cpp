@@ -91,9 +91,16 @@ protected:
         CpuState jcpu;
         init_cpu(jcpu);
         if (setup) setup(jcpu);
-        CompiledBlock* cb = m_jit->compile(block);
-        ASSERT_NE(cb, nullptr) << "JIT compilation failed";
-        auto jit_result = m_jit->execute(*cb, jcpu);
+        // An arena retirement between compile and entry (the suite can leave
+        // the arena near its budget) returns StaleCode before any guest
+        // instruction runs; the dispatcher recompiles and re-enters, so do we.
+        auto jit_result = JitExecResult::StaleCode;
+        for (int attempt = 0;
+             attempt < 3 && jit_result == JitExecResult::StaleCode; ++attempt) {
+            CompiledBlock* cb = m_jit->compile(block);
+            ASSERT_NE(cb, nullptr) << "JIT compilation failed";
+            jit_result = m_jit->execute(*cb, jcpu);
+        }
         EXPECT_EQ(jit_result, JitExecResult::Continue)
             << "JIT execution failed";
         jcpu.materialize_lazy_flags();
@@ -388,7 +395,7 @@ TEST_F(JitLockPrefixTest, LockCmpxchg8bMismatch) {
 }
 
 // ============================================================================
-// LOCK OR / LOCK AND [m32] — Chromium AtomicFlagSet / WorkQueueSets
+// LOCK OR / LOCK AND [m32] -- Chromium AtomicFlagSet / WorkQueueSets
 // ============================================================================
 
 TEST_F(JitLockPrefixTest, LockOrMem32Imm8) {
@@ -567,7 +574,7 @@ TEST_F(JitLockPrefixTest, LockXaddUnmappedRaisesAccessViolationAndStopsBlock) {
 }
 
 // ============================================================================
-// LOCK r/m64 helpers — cross-process atomicity (Intel SDM Vol. 2 LOCK)
+// LOCK r/m64 helpers -- cross-process atomicity (Intel SDM Vol. 2 LOCK)
 // ============================================================================
 
 TEST(JitLockPrefixCrossProcessTest, LockInc64IsAtomicOnSharedMapping) {
@@ -616,7 +623,7 @@ TEST(JitLockPrefixCrossProcessTest, LockInc64IsAtomicOnSharedMapping) {
 //
 // Intel SDM Vol. 3A 9.1.2.2: the LOCK prefix works for any operand alignment.
 // An unaligned operand that crosses a cache line simply escalates from a cache
-// lock to a bus lock -- it is NOT a fault, and the operation is still atomic.
+// lock to a bus lock -- it is not a fault, and the operation is still atomic.
 // Vitreo has no host atomic for a split operand, so every LOCK helper falls
 // back to a plain read/modify/write serialized on the process-wide LOCK mutex.
 // That whole fallback half of jit_helpers_lock.cpp had no test: every existing
@@ -838,7 +845,7 @@ TEST_F(JitLockPrefixTest, LockBtcMem32Imm8Unaligned) {
 
 TEST_F(JitLockPrefixTest, LockBtsMem32RegUnalignedPastOperandByte) {
     // F0 0F AB 0D 01200000 = LOCK BTS DWORD PTR [0x2001], ECX with ECX = 100.
-    // Bit 100 is byte 0x2001 + 12 = 0x200D, bit 4 — outside the four bytes the
+    // Bit 100 is byte 0x2001 + 12 = 0x200D, bit 4 -- outside the four bytes the
     // operand names, which is the case a byte-offset truncation would miss.
     check_parity(
         {0xF0, 0x0F, 0xAB, 0x0D, 0x01, 0x20, 0x00, 0x00},
@@ -849,7 +856,7 @@ TEST_F(JitLockPrefixTest, LockBtsMem32RegUnalignedPastOperandByte) {
     EXPECT_EQ(m_memory->read_u8(0x200D).value_or(0xFF), 0x10u);
 }
 
-// Intel SDM Vol. 2 CMPXCHG8B: unlike CMPXCHG16B, the m64 operand carries NO
+// Intel SDM Vol. 2 CMPXCHG8B: unlike CMPXCHG16B, the m64 operand carries no
 // alignment requirement, so an unaligned CMPXCHG8B must complete, not fault.
 TEST_F(JitLockPrefixTest, LockCmpxchg8bUnalignedDoesNotFault) {
     // F0 0F C7 0D 01200000 = LOCK CMPXCHG8B [0x2001]
@@ -1017,7 +1024,7 @@ TEST_F(JitLockPrefixTest, LockCmpxchg8bUnalignedHelperDoesNotFault) {
     EXPECT_EQ(m_memory->read_u32(kUnaligned + 4).value_or(0), 0x22222222u);
 }
 
-// Intel SDM Vol. 2 CMPXCHG16B: the m128 operand MUST be 16-byte aligned;
+// Intel SDM Vol. 2 CMPXCHG16B: the m128 operand must be 16-byte aligned;
 // otherwise #GP(0). Windows reports that as STATUS_ACCESS_VIOLATION with
 // [0] = 0 and [1] = 0xFFFFFFFFFFFFFFFF (a #GP has no fault address;
 // tests/oracle_data/cmpxchg16b_align_probe.expected), plain and LOCK.
@@ -1040,7 +1047,7 @@ TEST_F(JitLockPrefixTest, LockCmpxchg16bUnalignedRaisesAccessViolation) {
 }
 
 // ---------------------------------------------------------------------------
-// Write-watch: the helpers call record_store() BEFORE taking the mutex, and an
+// Write-watch: the helpers call record_store() before taking the mutex, and an
 // unaligned operand can straddle two guest pages. A GC reading GetWriteWatch
 // treats an unmarked page as clean and frees live objects
 // (getwritewatch_gc_landmine), so both pages must be marked.
@@ -1345,7 +1352,13 @@ TEST(LockPrefixGuardTest, FallbackAndAtomicNeverOverlap) {
         });
     }
 
-    for (int round = 0; round < 2000; ++round) {
+    // Under load the readers may start late: keep the fallbacks coming until
+    // they have overlapped with enough reader work, not for a fixed count.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    for (int round = 0;
+         round < 2000 || (reader_iterations.load(std::memory_order_relaxed) <= 1000 &&
+                          std::chrono::steady_clock::now() < deadline);
+         ++round) {
         vitreo::cpu::LockPrefixGuard guard(nullptr, sizeof(word));
         fallback_inside.store(true, std::memory_order_seq_cst);
         if (atomics_inside.load(std::memory_order_seq_cst) != 0) {

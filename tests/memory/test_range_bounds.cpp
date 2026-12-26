@@ -5,7 +5,7 @@
 /// A guest address near UINT64_MAX must never resolve to a host pointer. The
 /// TLB fast path used to test `addr + size <= limit`, which wraps: with
 /// addr = 0xFFFFFFFFFFFFFFFF and size = 4 the sum is 3, the bound passed, and
-/// the caller received host_data + (addr - base) — a wild pointer that the
+/// the caller received host_data + (addr - base) -- a wild pointer that the
 /// write then dereferenced, crashing the host with SIGBUS instead of reporting
 /// a guest fault.
 
@@ -80,6 +80,22 @@ TEST_F(RangeBoundsTest, RangeWritableRejectsReadOnlySpan) {
     constexpr GuestAddr ro = 0x40000;
     ASSERT_TRUE(mem_.map_region(ro, 0x1000, MemoryProtection::Read).is_ok());
     EXPECT_FALSE(mem_.is_range_writable(ro, 4, true));
+}
+
+TEST_F(RangeBoundsTest, RangeWritableChecksEveryProtectionSpan) {
+    constexpr usize page = 0x1000;
+    ASSERT_TRUE(mem_.map_region(kBase + kSize, page,
+                                MemoryProtection::ReadWrite).is_ok());
+    const GuestAddr start = kBase + kSize - 2;
+    EXPECT_TRUE(mem_.is_range_writable(start, page + 2, true));
+    EXPECT_FALSE(mem_.is_range_writable(start, page + 3, true));
+
+    ASSERT_TRUE(mem_.protect_region(kBase + page, page,
+                                    MemoryProtection::ReadWriteExecute).is_ok());
+    EXPECT_TRUE(mem_.is_range_writable(kBase, kSize + page, false));
+    ASSERT_TRUE(mem_.protect_region(kBase + page, page,
+                                    MemoryProtection::Read).is_ok());
+    EXPECT_FALSE(mem_.is_range_writable(kBase, kSize + page, false));
 }
 
 } // namespace

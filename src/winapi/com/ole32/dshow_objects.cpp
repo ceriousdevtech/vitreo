@@ -72,16 +72,6 @@ GuestAddr alloc_media_type(DShowHost& host, Marshaler& m, const MediaType& type)
     return mt;
 }
 
-std::u16string read_wide(Marshaler& m, GuestAddr ptr, usize limit) {
-    std::u16string text;
-    if (ptr == 0) return text;
-    for (GuestAddr at = ptr; text.size() < limit; at += 2) {
-        const u16 unit = m.memory().read_u16(at).value_or(0);
-        if (unit == 0) break;
-        text.push_back(static_cast<char16_t>(unit));
-    }
-    return text;
-}
 
 void write_wide(Marshaler& m, GuestAddr ptr, const std::u16string& text) {
     for (usize i = 0; i < text.size(); ++i) {
@@ -374,7 +364,7 @@ u32 FilterBase::call(Marshaler& m, Iface iface, u32 slot, std::span<const u64> a
         const GuestAddr id = static_cast<GuestAddr>(arg(0));
         const GuestAddr out = static_cast<GuestAddr>(arg(1));
         if (id == 0 || out == 0) return hr::E_POINTER;
-        const std::u16string wanted = read_wide(m, id);
+        const std::u16string wanted = guest_text::read_u16z(m.memory(), id, kDshowText).value_or(u"");
         for (auto& pin : visible_pins()) {
             if (pin->name == wanted) {
                 const GuestAddr p = pin->pointer(Iface::Pin);
@@ -405,7 +395,9 @@ u32 FilterBase::call(Marshaler& m, Iface iface, u32 slot, std::span<const u64> a
     case 13: {  // JoinFilterGraph(IFilterGraph*, LPCWSTR): no reference (cycle)
         std::lock_guard<std::mutex> lock(filter_mutex);
         graph = static_cast<GuestAddr>(arg(0));
-        name = graph != 0 ? read_wide(m, static_cast<GuestAddr>(arg(1)), kMaxName - 1) : u"";
+        name = graph != 0 ? guest_text::read_u16z(m.memory(), static_cast<GuestAddr>(arg(1)), kMaxName - 1, guest_text::OnFault::Truncate,
+                                                     guest_text::OnCap::Truncate)
+                                  .value_or(u"") : u"";
         return hr::S_OK;
     }
     case 14:  // QueryVendorInfo

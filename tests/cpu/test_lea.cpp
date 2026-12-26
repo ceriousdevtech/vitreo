@@ -151,7 +151,7 @@ TEST_F(LeaInterpreterTest, LeaScaledIndex) {
 
 TEST_F(LeaInterpreterTest, LeaDoesNotReadMemory) {
     // LEA computes an address without accessing memory.
-    // Use an address in unmapped region — should NOT fault.
+    // Use an address in unmapped region -- should not fault.
     // LEA RAX, [RBP-8]: 48 8D 45 F8
     // RBP points to unmapped memory
     m_cpu->gpr.set64(static_cast<u8>(RegIndex::RBP), 0xDEAD0000);

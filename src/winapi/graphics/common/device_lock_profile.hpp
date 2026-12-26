@@ -22,15 +22,22 @@
 /// shares. Cost when uncontended: one try_lock and two commpage time reads
 /// (mach_approximate_time, a few ms of resolution -- ample for a 20 ms
 /// threshold); a contended acquisition also reads mach_absolute_time twice.
+/// VITREO_D3D11_LOCK_FAMILIES=1 adds exact, per-thread hold and acquisition
+/// totals for deferred scalar calls, other deferred calls, immediate
+/// ExecuteCommandList, other immediate context calls, and other interfaces.
 
 #pragma once
 
 #include <vitreo/types.hpp>
 
+#include "core/base/graphics_shared_switches.hpp"
+
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <mutex>
 
-namespace vitreo::winapi::device_lock_profile {
+namespace vitreo::winapi::inline graphics::device_lock_profile {
 
 namespace detail {
 // Apple QA1398: nanoseconds = ticks * numer / denom. Compare the rational
@@ -49,9 +56,24 @@ namespace detail {
 /// Take @p mutex once, counting the wait when another thread holds it.
 void lock(std::recursive_mutex& mutex) noexcept;
 
+/// A contended acquisition of another graphics lock (a DeviceCS or a
+/// ContextLane, graphics_locks.hpp) starts after its try failed / has
+/// finished: counted as lock() counts one. wait_started returns the start.
+[[nodiscard]] u64 wait_started() noexcept;
+void wait_finished(u64 start) noexcept;
+
 /// The calling thread just took the lock for an outermost guest entry (it
-/// held it through no other entry).
-void begin_hold() noexcept;
+/// held it through no other entry). @p lockless: the entry took no lock that
+/// excludes another thread's entries (a deferred context call, an AddRef): it
+/// is counted in its family but never reported as a long hold.
+void begin_hold(bool lockless = false) noexcept;
+[[nodiscard]] inline bool family_enabled() noexcept {
+    static const bool on =
+        switches::graphics_shared::d3d11_lock_families.enabled();
+    return on;
+}
+/// Classify the outer hold after the context's kind has been resolved.
+void note_context_method(bool deferred, u32 slot) noexcept;
 /// That entry is about to give its hold up; @p iface and @p slot name it.
 void end_hold(const char* iface, u32 slot) noexcept;
 
@@ -66,4 +88,4 @@ void resume() noexcept;
 /// (0: 20 ms), and the meter on regardless of the environment.
 void configure_for_test(std::FILE* out, u64 long_hold_ns) noexcept;
 
-}  // namespace vitreo::winapi::device_lock_profile
+}  // namespace vitreo::winapi::graphics::device_lock_profile

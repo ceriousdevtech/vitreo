@@ -21,7 +21,7 @@ std::filesystem::path PathTranslator::to_host(const WinPath& win_path) const {
     std::filesystem::path result = m_capsule_root / DRIVES_DIR;
     
     // Add drive letter as lowercase directory name
-    char drive_lower = to_lower(win_path.drive_letter());
+    char drive_lower = ascii_lower(win_path.drive_letter());
     result /= std::string(1, drive_lower);
     
     // Add each component
@@ -91,7 +91,7 @@ std::optional<WinPath> PathTranslator::to_windows(
     
     char c = drive_component[0];
     if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
-        drive_letter = to_upper(c);
+        drive_letter = ascii_upper(c);
     } else {
         return std::nullopt;
     }
@@ -144,7 +144,7 @@ std::optional<char> PathTranslator::get_drive_for_path(
 }
 
 std::filesystem::path PathTranslator::drive_path(char drive) const {
-    char drive_lower = to_lower(drive);
+    char drive_lower = ascii_lower(drive);
     return m_capsule_root / DRIVES_DIR / std::string(1, drive_lower);
 }
 

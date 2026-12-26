@@ -1,0 +1,432 @@
+probe=actctx_private_search arch=x86
+res1.CreateActCtx=1
+res1.assembly2.identity=pa,type="win32",version="1.0.0.0"
+res1.assembly2.manifest=<CASE>\pa.DLL
+res1.assembly2.manifest_path_type=2
+res1.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+res1.assembly2.flags=0x10 files=0
+res1.assembly3=absent err=87
+res1.find.pa.dll=1 roster=2 err=0
+res2.CreateActCtx=1
+res2.assembly2.identity=pa,type="win32",version="1.0.0.0"
+res2.assembly2.manifest=<CASE>\pa.DLL
+res2.assembly2.manifest_path_type=2
+res2.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+res2.assembly2.flags=0x10 files=0
+res2.assembly3=absent err=87
+res2.find.pa.dll=1 roster=2 err=0
+res3.CreateActCtx=1
+res3.assembly2.identity=pa,type="win32",version="1.0.0.0"
+res3.assembly2.manifest=<CASE>\pa.DLL
+res3.assembly2.manifest_path_type=2
+res3.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+res3.assembly2.flags=0x10 files=0
+res3.assembly3=absent err=87
+res3.find.pa.dll=1 roster=2 err=0
+res16.CreateActCtx=1
+res16.assembly2.identity=pa,type="win32",version="1.0.0.0"
+res16.assembly2.manifest=<CASE>\pa.DLL
+res16.assembly2.manifest_path_type=2
+res16.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+res16.assembly2.flags=0x10 files=0
+res16.assembly3=absent err=87
+res16.find.pa.dll=1 roster=2 err=0
+res17.CreateActCtx=1
+res17.assembly2.identity=pa,type="win32",version="1.0.0.0"
+res17.assembly2.manifest=<CASE>\pa.DLL
+res17.assembly2.manifest_path_type=2
+res17.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+res17.assembly2.flags=0x10 files=0
+res17.assembly3=absent err=87
+res17.find.pa.dll=1 roster=2 err=0
+res_named.CreateActCtx=0 err=14001
+res_named.event.0.id=33
+res_named.event.0.text=Activation context generation failed for "<CASE>\app.manifest". Dependent Assembly pa,language="&#x2a;",type="win32",version="1.0.0.0" could not be found. Please use sxstrace.exe for detailed diagnosis.
+res2_lang0.CreateActCtx=1
+res2_lang0.assembly2.identity=pa,type="win32",version="1.0.0.0"
+res2_lang0.assembly2.manifest=<CASE>\pa.DLL
+res2_lang0.assembly2.manifest_path_type=2
+res2_lang0.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+res2_lang0.assembly2.flags=0x10 files=0
+res2_lang0.assembly3=absent err=87
+res2_lang0.find.pa.dll=1 roster=2 err=0
+res2_lang1031.CreateActCtx=1
+res2_lang1031.assembly2.identity=pa,type="win32",version="1.0.0.0"
+res2_lang1031.assembly2.manifest=<CASE>\pa.DLL
+res2_lang1031.assembly2.manifest_path_type=2
+res2_lang1031.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+res2_lang1031.assembly2.flags=0x10 files=0
+res2_lang1031.assembly3=absent err=87
+res2_lang1031.find.pa.dll=1 roster=2 err=0
+res1_wrong_res2_right.CreateActCtx=0 err=14001
+res1_wrong_res2_right.event.0.id=35
+res1_wrong_res2_right.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.DLL" on line 2. Component identity found in manifest does not match the identity of the component requested. Reference is pa,type="win32",version="1.0.0.0". Definition is pa,type="win32",version="9.0.0.0". Please use sxstrace.exe for detailed diagnosis.
+res1_right_res2_wrong.CreateActCtx=1
+res1_right_res2_wrong.assembly2.identity=pa,type="win32",version="1.0.0.0"
+res1_right_res2_wrong.assembly2.manifest=<CASE>\pa.DLL
+res1_right_res2_wrong.assembly2.manifest_path_type=2
+res1_right_res2_wrong.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+res1_right_res2_wrong.assembly2.flags=0x10 files=0
+res1_right_res2_wrong.assembly3=absent err=87
+res1_right_res2_wrong.find.pa.dll=1 roster=2 err=0
+res2_wrong_res3_right.CreateActCtx=0 err=14001
+res2_wrong_res3_right.event.0.id=35
+res2_wrong_res3_right.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.DLL" on line 2. Component identity found in manifest does not match the identity of the component requested. Reference is pa,type="win32",version="1.0.0.0". Definition is pa,type="win32",version="9.0.0.0". Please use sxstrace.exe for detailed diagnosis.
+file_manifest.CreateActCtx=1
+file_manifest.assembly2.identity=pa,type="win32",version="1.0.0.0"
+file_manifest.assembly2.manifest=<CASE>\pa.MANIFEST
+file_manifest.assembly2.manifest_path_type=2
+file_manifest.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+file_manifest.assembly2.flags=0x10 files=0
+file_manifest.assembly3=absent err=87
+file_manifest.find.pa.dll=1 roster=2 err=0
+sub_dll_res1.CreateActCtx=1
+sub_dll_res1.assembly2.identity=pa,type="win32",version="1.0.0.0"
+sub_dll_res1.assembly2.manifest=<CASE>\pa\pa.DLL
+sub_dll_res1.assembly2.manifest_path_type=2
+sub_dll_res1.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+sub_dll_res1.assembly2.flags=0x10 files=0
+sub_dll_res1.assembly3=absent err=87
+sub_dll_res1.find.pa.dll=1 roster=2 err=0
+sub_dll_res2.CreateActCtx=1
+sub_dll_res2.assembly2.identity=pa,type="win32",version="1.0.0.0"
+sub_dll_res2.assembly2.manifest=<CASE>\pa\pa.DLL
+sub_dll_res2.assembly2.manifest_path_type=2
+sub_dll_res2.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+sub_dll_res2.assembly2.flags=0x10 files=0
+sub_dll_res2.assembly3=absent err=87
+sub_dll_res2.find.pa.dll=1 roster=2 err=0
+sub_manifest.CreateActCtx=1
+sub_manifest.assembly2.identity=pa,type="win32",version="1.0.0.0"
+sub_manifest.assembly2.manifest=<CASE>\pa\pa.MANIFEST
+sub_manifest.assembly2.manifest_path_type=2
+sub_manifest.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+sub_manifest.assembly2.flags=0x10 files=0
+sub_manifest.assembly3=absent err=87
+sub_manifest.find.pa.dll=1 roster=2 err=0
+order_all4.CreateActCtx=1
+order_all4.assembly2.identity=pa,type="win32",version="1.0.0.0"
+order_all4.assembly2.manifest=<CASE>\pa.DLL
+order_all4.assembly2.manifest_path_type=2
+order_all4.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+order_all4.assembly2.flags=0x10 files=0
+order_all4.assembly3=absent err=87
+order_all4.find.pa.dll=1 roster=2 err=0
+order_manifest_vs_sub.CreateActCtx=1
+order_manifest_vs_sub.assembly2.identity=pa,type="win32",version="1.0.0.0"
+order_manifest_vs_sub.assembly2.manifest=<CASE>\pa.MANIFEST
+order_manifest_vs_sub.assembly2.manifest_path_type=2
+order_manifest_vs_sub.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+order_manifest_vs_sub.assembly2.flags=0x10 files=0
+order_manifest_vs_sub.assembly3=absent err=87
+order_manifest_vs_sub.find.pa.dll=1 roster=2 err=0
+dll_nomanifest_then_file.CreateActCtx=1
+dll_nomanifest_then_file.assembly2.identity=pa,type="win32",version="1.0.0.0"
+dll_nomanifest_then_file.assembly2.manifest=<CASE>\pa.MANIFEST
+dll_nomanifest_then_file.assembly2.manifest_path_type=2
+dll_nomanifest_then_file.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+dll_nomanifest_then_file.assembly2.flags=0x10 files=0
+dll_nomanifest_then_file.assembly3=absent err=87
+dll_nomanifest_then_file.find.pa.dll=1 roster=2 err=0
+dll_wrongver_then_file.CreateActCtx=0 err=14001
+dll_wrongver_then_file.event.0.id=35
+dll_wrongver_then_file.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.DLL" on line 2. Component identity found in manifest does not match the identity of the component requested. Reference is pa,type="win32",version="1.0.0.0". Definition is pa,type="win32",version="9.0.0.0". Please use sxstrace.exe for detailed diagnosis.
+file_wrongver_then_sub.CreateActCtx=0 err=14001
+file_wrongver_then_sub.event.0.id=35
+file_wrongver_then_sub.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.MANIFEST" on line 2. Component identity found in manifest does not match the identity of the component requested. Reference is pa,type="win32",version="1.0.0.0". Definition is pa,type="win32",version="9.0.0.0". Please use sxstrace.exe for detailed diagnosis.
+file_wrongname_then_sub.CreateActCtx=0 err=14001
+file_wrongname_then_sub.event.0.id=35
+file_wrongname_then_sub.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.MANIFEST" on line 2. Component identity found in manifest does not match the identity of the component requested. Reference is pa,type="win32",version="1.0.0.0". Definition is other,type="win32",version="1.0.0.0". Please use sxstrace.exe for detailed diagnosis.
+file_malformed_then_sub.CreateActCtx=0 err=14001
+file_malformed_then_sub.event.0.id=59
+file_malformed_then_sub.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.MANIFEST" on line 2. Invalid Xml syntax.
+dll_notpe_then_file.CreateActCtx=0 err=14001
+none.CreateActCtx=0 err=14001
+none.event.0.id=33
+none.event.0.text=Activation context generation failed for "<CASE>\app.manifest". Dependent Assembly pa,language="&#x2a;",type="win32",version="1.0.0.0" could not be found. Please use sxstrace.exe for detailed diagnosis.
+ver_higher.CreateActCtx=0 err=14001
+ver_higher.event.0.id=35
+ver_higher.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.MANIFEST" on line 2. Component identity found in manifest does not match the identity of the component requested. Reference is pa,type="win32",version="1.0.0.0". Definition is pa,type="win32",version="1.0.0.1". Please use sxstrace.exe for detailed diagnosis.
+ver_lower.CreateActCtx=0 err=14001
+ver_lower.event.0.id=35
+ver_lower.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.MANIFEST" on line 2. Component identity found in manifest does not match the identity of the component requested. Reference is pa,type="win32",version="1.0.0.1". Definition is pa,type="win32",version="1.0.0.0". Please use sxstrace.exe for detailed diagnosis.
+ver_3part_ref.CreateActCtx=0 err=14001
+ver_3part_ref.event.0.id=63
+ver_3part_ref.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\app.manifest" on line 2. The value "1.0.0" of attribute "version" in element "assemblyIdentity" is invalid.
+ver_missing_ref.CreateActCtx=0 err=14001
+ver_missing_ref.event.0.id=62
+ver_missing_ref.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\app.manifest" on line 2. The required attribute version is missing from element urn:schemas-microsoft-com:asm.v1^dependentAssembly.
+ver_missing_def.CreateActCtx=0 err=14001
+ver_missing_def.event.0.id=62
+ver_missing_def.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.MANIFEST" on line 2. The required attribute version is missing from element assemblyIdentity.
+name_case.CreateActCtx=1
+name_case.assembly2.identity=PA,type="win32",version="1.0.0.0"
+name_case.assembly2.manifest=<CASE>\pa.MANIFEST
+name_case.assembly2.manifest_path_type=2
+name_case.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+name_case.assembly2.flags=0x10 files=0
+name_case.assembly3=absent err=87
+name_case.find.pa.dll=1 roster=2 err=0
+name_case_ref.CreateActCtx=1
+name_case_ref.assembly2.identity=pa,type="win32",version="1.0.0.0"
+name_case_ref.assembly2.manifest=<CASE>\Pa.MANIFEST
+name_case_ref.assembly2.manifest_path_type=2
+name_case_ref.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+name_case_ref.assembly2.flags=0x10 files=0
+name_case_ref.assembly3=absent err=87
+name_case_ref.find.pa.dll=1 roster=2 err=0
+type_case.CreateActCtx=1
+type_case.assembly2.identity=pa,type="Win32",version="1.0.0.0"
+type_case.assembly2.manifest=<CASE>\pa.MANIFEST
+type_case.assembly2.manifest_path_type=2
+type_case.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+type_case.assembly2.flags=0x10 files=0
+type_case.assembly3=absent err=87
+type_case.find.pa.dll=1 roster=2 err=0
+type_missing_def.CreateActCtx=0 err=14001
+type_missing_def.event.0.id=35
+type_missing_def.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.MANIFEST" on line 2. Component identity found in manifest does not match the identity of the component requested. Reference is pa,type="win32",version="1.0.0.0". Definition is pa,version="1.0.0.0". Please use sxstrace.exe for detailed diagnosis.
+type_missing_ref.CreateActCtx=0 err=14001
+type_missing_ref.event.0.id=35
+type_missing_ref.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.MANIFEST" on line 2. Component identity found in manifest does not match the identity of the component requested. Reference is pa,version="1.0.0.0". Definition is pa,type="win32",version="1.0.0.0". Please use sxstrace.exe for detailed diagnosis.
+type_missing_both.CreateActCtx=1
+type_missing_both.assembly2.identity=pa,version="1.0.0.0"
+type_missing_both.assembly2.manifest=<CASE>\pa.MANIFEST
+type_missing_both.assembly2.manifest_path_type=2
+type_missing_both.assembly2.directory=none_pa_none_1.0.0.0_none_8473d7225843b93b
+type_missing_both.assembly2.flags=0x10 files=0
+type_missing_both.assembly3=absent err=87
+type_missing_both.find.pa.dll=1 roster=2 err=0
+type_other_both.CreateActCtx=1
+type_other_both.assembly2.identity=pa,type="foo",version="1.0.0.0"
+type_other_both.assembly2.manifest=<CASE>\pa.MANIFEST
+type_other_both.assembly2.manifest_path_type=2
+type_other_both.assembly2.directory=none_pa_none_1.0.0.0_none_8092fa685b12dc4f
+type_other_both.assembly2.flags=0x10 files=0
+type_other_both.assembly3=absent err=87
+type_other_both.find.pa.dll=1 roster=2 err=0
+token_ref_only.CreateActCtx=0 err=14001
+token_ref_only.event.0.id=35
+token_ref_only.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.MANIFEST" on line 2. Component identity found in manifest does not match the identity of the component requested. Reference is pa,publicKeyToken="0123456789abcdef",type="win32",version="1.0.0.0". Definition is pa,type="win32",version="1.0.0.0". Please use sxstrace.exe for detailed diagnosis.
+token_def_only.CreateActCtx=0 err=14001
+token_def_only.event.0.id=35
+token_def_only.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.MANIFEST" on line 2. Component identity found in manifest does not match the identity of the component requested. Reference is pa,type="win32",version="1.0.0.0". Definition is pa,publicKeyToken="0123456789abcdef",type="win32",version="1.0.0.0". Please use sxstrace.exe for detailed diagnosis.
+token_both.CreateActCtx=1
+token_both.assembly2.identity=pa,publicKeyToken="0123456789abcdef",type="win32",version="1.0.0.0"
+token_both.assembly2.manifest=<CASE>\pa.MANIFEST
+token_both.assembly2.manifest_path_type=2
+token_both.assembly2.directory=none_pa_0123456789abcdef_1.0.0.0_none_49989435850baefb
+token_both.assembly2.flags=0x10 files=0
+token_both.assembly3=absent err=87
+token_both.find.pa.dll=1 roster=2 err=0
+token_case.CreateActCtx=1
+token_case.assembly2.identity=pa,publicKeyToken="0123456789abcdef",type="win32",version="1.0.0.0"
+token_case.assembly2.manifest=<CASE>\pa.MANIFEST
+token_case.assembly2.manifest_path_type=2
+token_case.assembly2.directory=none_pa_0123456789ABCDEF_1.0.0.0_none_49989435850baefb
+token_case.assembly2.flags=0x10 files=0
+token_case.assembly3=absent err=87
+token_case.find.pa.dll=1 roster=2 err=0
+arch_def_star_ref_none.CreateActCtx=0 err=14001
+arch_def_star_ref_none.event.0.id=35
+arch_def_star_ref_none.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.MANIFEST" on line 2. Component identity found in manifest does not match the identity of the component requested. Reference is pa,type="win32",version="1.0.0.0". Definition is pa,processorArchitecture="&#x2a;",type="win32",version="1.0.0.0". Please use sxstrace.exe for detailed diagnosis.
+arch_def_star_ref_star.CreateActCtx=0 err=14001
+arch_def_star_ref_star.event.0.id=35
+arch_def_star_ref_star.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.MANIFEST" on line 2. Component identity found in manifest does not match the identity of the component requested. Reference is pa,processorArchitecture="x86",type="win32",version="1.0.0.0". Definition is pa,processorArchitecture="&#x2a;",type="win32",version="1.0.0.0". Please use sxstrace.exe for detailed diagnosis.
+arch_def_upper_ref_own.CreateActCtx=1
+arch_def_upper_ref_own.assembly2.identity=pa,processorArchitecture="x86",type="win32",version="1.0.0.0"
+arch_def_upper_ref_own.assembly2.manifest=<CASE>\pa.MANIFEST
+arch_def_upper_ref_own.assembly2.manifest_path_type=2
+arch_def_upper_ref_own.assembly2.directory=x86_pa_none_1.0.0.0_none_c6149aab6dd75e21
+arch_def_upper_ref_own.assembly2.flags=0x10 files=0
+arch_def_upper_ref_own.assembly3=absent err=87
+arch_def_upper_ref_own.find.pa.dll=1 roster=2 err=0
+arch_msil_def_ref_none.CreateActCtx=0 err=14001
+arch_msil_def_ref_none.event.0.id=35
+arch_msil_def_ref_none.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.MANIFEST" on line 2. Component identity found in manifest does not match the identity of the component requested. Reference is pa,type="win32",version="1.0.0.0". Definition is pa,processorArchitecture="msil",type="win32",version="1.0.0.0". Please use sxstrace.exe for detailed diagnosis.
+arch_neutral_def_ref_none.CreateActCtx=0 err=14001
+arch_neutral_def_ref_none.event.0.id=63
+arch_neutral_def_ref_none.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.MANIFEST" on line 2. The value "neutral" of attribute "processorArchitecture" in element "assemblyIdentity" is invalid.
+arch_wow64_ref.CreateActCtx=1
+arch_wow64_ref.assembly2.identity=pa,processorArchitecture="wow64",type="win32",version="1.0.0.0"
+arch_wow64_ref.assembly2.manifest=<CASE>\pa.MANIFEST
+arch_wow64_ref.assembly2.manifest_path_type=2
+arch_wow64_ref.assembly2.directory=wow64_pa_none_1.0.0.0_none_a835aaee1aa5ca38
+arch_wow64_ref.assembly2.flags=0x10 files=0
+arch_wow64_ref.assembly3=absent err=87
+arch_wow64_ref.find.pa.dll=1 roster=2 err=0
+lang_refstar_defen.CreateActCtx=0 err=14001
+lang_refstar_defen.event.0.id=35
+lang_refstar_defen.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.MANIFEST" on line 2. Component identity found in manifest does not match the identity of the component requested. Reference is pa,type="win32",version="1.0.0.0". Definition is pa,language="en-us",type="win32",version="1.0.0.0". Please use sxstrace.exe for detailed diagnosis.
+lang_refstar_defstar.CreateActCtx=0 err=14001
+lang_refstar_defstar.event.0.id=63
+lang_refstar_defstar.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.MANIFEST" on line 2. The value "*" of attribute "language" in element "assemblyIdentity" is invalid.
+lang_refnone_defen.CreateActCtx=0 err=14001
+lang_refnone_defen.event.0.id=35
+lang_refnone_defen.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.MANIFEST" on line 2. Component identity found in manifest does not match the identity of the component requested. Reference is pa,type="win32",version="1.0.0.0". Definition is pa,language="en-us",type="win32",version="1.0.0.0". Please use sxstrace.exe for detailed diagnosis.
+lang_refnone_defstar.CreateActCtx=0 err=14001
+lang_refnone_defstar.event.0.id=63
+lang_refnone_defstar.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.MANIFEST" on line 2. The value "*" of attribute "language" in element "assemblyIdentity" is invalid.
+lang_refneutral_defnone.CreateActCtx=1
+lang_refneutral_defnone.assembly2.identity=pa,type="win32",version="1.0.0.0"
+lang_refneutral_defnone.assembly2.manifest=<CASE>\pa.MANIFEST
+lang_refneutral_defnone.assembly2.manifest_path_type=2
+lang_refneutral_defnone.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+lang_refneutral_defnone.assembly2.flags=0x10 files=0
+lang_refneutral_defnone.assembly3=absent err=87
+lang_refneutral_defnone.find.pa.dll=1 roster=2 err=0
+lang_en_culture_manifest.CreateActCtx=1
+lang_en_culture_manifest.assembly2.identity=pa,language="en-us",type="win32",version="1.0.0.0"
+lang_en_culture_manifest.assembly2.manifest=<CASE>\en-us\pa.MANIFEST
+lang_en_culture_manifest.assembly2.manifest_path_type=2
+lang_en_culture_manifest.assembly2.directory=none_pa_none_1.0.0.0_en-us_75d2a3d7f8a59884
+lang_en_culture_manifest.assembly2.flags=0x10 files=0
+lang_en_culture_manifest.assembly3=absent err=87
+lang_en_culture_manifest.find.pa.dll=1 roster=2 err=0
+lang_en_culture_sub_manifest.CreateActCtx=1
+lang_en_culture_sub_manifest.assembly2.identity=pa,language="en-us",type="win32",version="1.0.0.0"
+lang_en_culture_sub_manifest.assembly2.manifest=<CASE>\en-us\pa\pa.MANIFEST
+lang_en_culture_sub_manifest.assembly2.manifest_path_type=2
+lang_en_culture_sub_manifest.assembly2.directory=none_pa_none_1.0.0.0_en-us_75d2a3d7f8a59884
+lang_en_culture_sub_manifest.assembly2.flags=0x10 files=0
+lang_en_culture_sub_manifest.assembly3=absent err=87
+lang_en_culture_sub_manifest.find.pa.dll=1 roster=2 err=0
+lang_en_culture_dll.CreateActCtx=1
+lang_en_culture_dll.assembly2.identity=pa,language="en-us",type="win32",version="1.0.0.0"
+lang_en_culture_dll.assembly2.manifest=<CASE>\en-us\pa.DLL
+lang_en_culture_dll.assembly2.manifest_path_type=2
+lang_en_culture_dll.assembly2.directory=none_pa_none_1.0.0.0_en-us_75d2a3d7f8a59884
+lang_en_culture_dll.assembly2.flags=0x10 files=0
+lang_en_culture_dll.assembly3=absent err=87
+lang_en_culture_dll.find.pa.dll=1 roster=2 err=0
+lang_en_culture_sub_dll.CreateActCtx=1
+lang_en_culture_sub_dll.assembly2.identity=pa,language="en-us",type="win32",version="1.0.0.0"
+lang_en_culture_sub_dll.assembly2.manifest=<CASE>\en-us\pa\pa.DLL
+lang_en_culture_sub_dll.assembly2.manifest_path_type=2
+lang_en_culture_sub_dll.assembly2.directory=none_pa_none_1.0.0.0_en-us_75d2a3d7f8a59884
+lang_en_culture_sub_dll.assembly2.flags=0x10 files=0
+lang_en_culture_sub_dll.assembly3=absent err=87
+lang_en_culture_sub_dll.find.pa.dll=1 roster=2 err=0
+lang_en_appdir.CreateActCtx=0 err=14001
+lang_en_appdir.event.0.id=33
+lang_en_appdir.event.0.text=Activation context generation failed for "<CASE>\app.manifest". Dependent Assembly pa,language="en-us",type="win32",version="1.0.0.0" could not be found. Please use sxstrace.exe for detailed diagnosis.
+lang_en_ref_neutral_def_appdir.CreateActCtx=0 err=14001
+lang_en_ref_neutral_def_appdir.event.0.id=33
+lang_en_ref_neutral_def_appdir.event.0.text=Activation context generation failed for "<CASE>\app.manifest". Dependent Assembly pa,language="en-us",type="win32",version="1.0.0.0" could not be found. Please use sxstrace.exe for detailed diagnosis.
+lang_en_parent_culture_dir.CreateActCtx=0 err=14001
+lang_en_parent_culture_dir.event.0.id=33
+lang_en_parent_culture_dir.event.0.text=Activation context generation failed for "<CASE>\app.manifest". Dependent Assembly pa,language="en-us",type="win32",version="1.0.0.0" could not be found. Please use sxstrace.exe for detailed diagnosis.
+lang_en_def_upper.CreateActCtx=1
+lang_en_def_upper.assembly2.identity=pa,language="EN-US",type="win32",version="1.0.0.0"
+lang_en_def_upper.assembly2.manifest=<CASE>\en-us\pa.MANIFEST
+lang_en_def_upper.assembly2.manifest_path_type=2
+lang_en_def_upper.assembly2.directory=none_pa_none_1.0.0.0_en-us_75d2a3d7f8a59884
+lang_en_def_upper.assembly2.flags=0x10 files=0
+lang_en_def_upper.assembly3=absent err=87
+lang_en_def_upper.find.pa.dll=1 roster=2 err=0
+lang_en_def_en.CreateActCtx=0 err=14001
+lang_en_def_en.event.0.id=33
+lang_en_def_en.event.0.text=Activation context generation failed for "<CASE>\app.manifest". Dependent Assembly pa,language="en-us",type="win32",version="1.0.0.0" could not be found. Please use sxstrace.exe for detailed diagnosis.
+lang_refstar_culture_only.CreateActCtx=1
+lang_refstar_culture_only.assembly2.identity=pa,language="en-us",type="win32",version="1.0.0.0"
+lang_refstar_culture_only.assembly2.manifest=<CASE>\en-US\pa.MANIFEST
+lang_refstar_culture_only.assembly2.manifest_path_type=2
+lang_refstar_culture_only.assembly2.directory=none_pa_none_1.0.0.0_en-us_75d2a3d7f8a59884
+lang_refstar_culture_only.assembly2.flags=0x10 files=0
+lang_refstar_culture_only.assembly3=absent err=87
+lang_refstar_culture_only.find.pa.dll=1 roster=2 err=0
+lang_order_culture_vs_appdir.CreateActCtx=1
+lang_order_culture_vs_appdir.assembly2.identity=pa,language="en-us",type="win32",version="1.0.0.0"
+lang_order_culture_vs_appdir.assembly2.manifest=<CASE>\en-us\pa.MANIFEST
+lang_order_culture_vs_appdir.assembly2.manifest_path_type=2
+lang_order_culture_vs_appdir.assembly2.directory=none_pa_none_1.0.0.0_en-us_75d2a3d7f8a59884
+lang_order_culture_vs_appdir.assembly2.flags=0x10 files=0
+lang_order_culture_vs_appdir.assembly3=absent err=87
+lang_order_culture_vs_appdir.find.pa.dll=1 roster=2 err=0
+lang_star_both.CreateActCtx=1
+lang_star_both.assembly2.identity=pa,language="en-us",type="win32",version="1.0.0.0"
+lang_star_both.assembly2.manifest=<CASE>\en-US\pa.MANIFEST
+lang_star_both.assembly2.manifest_path_type=2
+lang_star_both.assembly2.directory=none_pa_none_1.0.0.0_en-us_75d2a3d7f8a59884
+lang_star_both.assembly2.flags=0x10 files=0
+lang_star_both.assembly3=absent err=87
+lang_star_both.find.pa.dll=1 roster=2 err=0
+lang_star_en_dir.CreateActCtx=1
+lang_star_en_dir.assembly2.identity=pa,language="en",type="win32",version="1.0.0.0"
+lang_star_en_dir.assembly2.manifest=<CASE>\en\pa.MANIFEST
+lang_star_en_dir.assembly2.manifest_path_type=2
+lang_star_en_dir.assembly2.directory=none_pa_none_1.0.0.0_en_3fb02bdf0fc4bb75
+lang_star_en_dir.assembly2.flags=0x10 files=0
+lang_star_en_dir.assembly3=absent err=87
+lang_star_en_dir.find.pa.dll=1 roster=2 err=0
+lang_star_frbe_dir.CreateActCtx=0 err=14001
+lang_star_frbe_dir.event.0.id=33
+lang_star_frbe_dir.event.0.text=Activation context generation failed for "<CASE>\app.manifest". Dependent Assembly pa,language="&#x2a;",type="win32",version="1.0.0.0" could not be found. Please use sxstrace.exe for detailed diagnosis.
+lang_star_culture_neutral_def.CreateActCtx=0 err=14001
+lang_star_culture_neutral_def.event.0.id=35
+lang_star_culture_neutral_def.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\en-US\pa.MANIFEST" on line 2. Component identity found in manifest does not match the identity of the component requested. Reference is pa,language="en-US",type="win32",version="1.0.0.0". Definition is pa,type="win32",version="1.0.0.0". Please use sxstrace.exe for detailed diagnosis.
+lang_star_culture_dll.CreateActCtx=1
+lang_star_culture_dll.assembly2.identity=pa,language="en-us",type="win32",version="1.0.0.0"
+lang_star_culture_dll.assembly2.manifest=<CASE>\en-US\pa.DLL
+lang_star_culture_dll.assembly2.manifest_path_type=2
+lang_star_culture_dll.assembly2.directory=none_pa_none_1.0.0.0_en-us_75d2a3d7f8a59884
+lang_star_culture_dll.assembly2.flags=0x10 files=0
+lang_star_culture_dll.assembly3=absent err=87
+lang_star_culture_dll.find.pa.dll=1 roster=2 err=0
+lang_star_empty_culture_dir.CreateActCtx=1
+lang_star_empty_culture_dir.assembly2.identity=pa,type="win32",version="1.0.0.0"
+lang_star_empty_culture_dir.assembly2.manifest=<CASE>\pa.MANIFEST
+lang_star_empty_culture_dir.assembly2.manifest_path_type=2
+lang_star_empty_culture_dir.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+lang_star_empty_culture_dir.assembly2.flags=0x10 files=0
+lang_star_empty_culture_dir.assembly3=absent err=87
+lang_star_empty_culture_dir.find.pa.dll=1 roster=2 err=0
+lang_star_culture_wrong_then_appdir.CreateActCtx=0 err=14001
+lang_star_culture_wrong_then_appdir.event.0.id=35
+lang_star_culture_wrong_then_appdir.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\en-US\pa.MANIFEST" on line 2. Component identity found in manifest does not match the identity of the component requested. Reference is pa,language="en-US",type="win32",version="1.0.0.0". Definition is pa,language="en-us",type="win32",version="9.0.0.0". Please use sxstrace.exe for detailed diagnosis.
+lang_frbe_fr_dir.CreateActCtx=0 err=14001
+lang_frbe_fr_dir.event.0.id=33
+lang_frbe_fr_dir.event.0.text=Activation context generation failed for "<CASE>\app.manifest". Dependent Assembly pa,language="fr-be",type="win32",version="1.0.0.0" could not be found. Please use sxstrace.exe for detailed diagnosis.
+lang_frbe_fr_def.CreateActCtx=0 err=14001
+lang_frbe_fr_def.event.0.id=33
+lang_frbe_fr_def.event.0.text=Activation context generation failed for "<CASE>\app.manifest". Dependent Assembly pa,language="fr-be",type="win32",version="1.0.0.0" could not be found. Please use sxstrace.exe for detailed diagnosis.
+lang_frbe_enus_dir.CreateActCtx=0 err=14001
+lang_frbe_enus_dir.event.0.id=33
+lang_frbe_enus_dir.event.0.text=Activation context generation failed for "<CASE>\app.manifest". Dependent Assembly pa,language="fr-be",type="win32",version="1.0.0.0" could not be found. Please use sxstrace.exe for detailed diagnosis.
+lang_frbe_own_dir.CreateActCtx=1
+lang_frbe_own_dir.assembly2.identity=pa,language="fr-be",type="win32",version="1.0.0.0"
+lang_frbe_own_dir.assembly2.manifest=<CASE>\fr-be\pa.MANIFEST
+lang_frbe_own_dir.assembly2.manifest_path_type=2
+lang_frbe_own_dir.assembly2.directory=none_pa_none_1.0.0.0_fr-be_764d598d11d0d2ac
+lang_frbe_own_dir.assembly2.flags=0x10 files=0
+lang_frbe_own_dir.assembly3=absent err=87
+lang_frbe_own_dir.find.pa.dll=1 roster=2 err=0
+lang_frbe_neutral_appdir.CreateActCtx=0 err=14001
+lang_frbe_neutral_appdir.event.0.id=33
+lang_frbe_neutral_appdir.event.0.text=Activation context generation failed for "<CASE>\app.manifest". Dependent Assembly pa,language="fr-be",type="win32",version="1.0.0.0" could not be found. Please use sxstrace.exe for detailed diagnosis.
+lang_frbe_neutral_in_dir.CreateActCtx=0 err=14001
+lang_frbe_neutral_in_dir.event.0.id=35
+lang_frbe_neutral_in_dir.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\fr-be\pa.MANIFEST" on line 2. Component identity found in manifest does not match the identity of the component requested. Reference is pa,language="fr-be",type="win32",version="1.0.0.0". Definition is pa,type="win32",version="1.0.0.0". Please use sxstrace.exe for detailed diagnosis.
+lang_ref_neutral_culture_only.CreateActCtx=0 err=14001
+lang_ref_neutral_culture_only.event.0.id=33
+lang_ref_neutral_culture_only.event.0.text=Activation context generation failed for "<CASE>\app.manifest". Dependent Assembly pa,type="win32",version="1.0.0.0" could not be found. Please use sxstrace.exe for detailed diagnosis.
+res_named_and_2.CreateActCtx=1
+res_named_and_2.assembly2.identity=pa,type="win32",version="1.0.0.0"
+res_named_and_2.assembly2.manifest=<CASE>\pa.DLL
+res_named_and_2.assembly2.manifest_path_type=2
+res_named_and_2.assembly2.directory=none_pa_none_1.0.0.0_none_e704693247d3427e
+res_named_and_2.assembly2.flags=0x10 files=0
+res_named_and_2.assembly3=absent err=87
+res_named_and_2.find.pa.dll=1 roster=2 err=0
+sub_notpe_then_manifest.CreateActCtx=0 err=14001
+def_extra_attr.CreateActCtx=0 err=14001
+def_extra_attr.event.0.id=64
+def_extra_attr.event.0.text=Activation context generation failed for "<CASE>\app.manifest".Error in manifest or policy file "<CASE>\pa.MANIFEST" on line 2. The attribute foo is not permitted in this context on element assemblyIdentity.
+launch_res2.CreateProcess=1 exit=0x102
+launch_res1.CreateProcess=1 exit=0x102
+launch_missing.CreateProcess=0 err=14001
+launch_missing.event.0.id=33
+launch_missing.event.0.text=Activation context generation failed for "<CASE>\child.exe". Dependent Assembly pa,language="&#x2a;",type="win32",version="1.0.0.0" could not be found. Please use sxstrace.exe for detailed diagnosis.
+launch_wrongver.CreateProcess=0 err=14001
+launch_wrongver.event.0.id=35
+launch_wrongver.event.0.text=Activation context generation failed for "<CASE>\child.exe".Error in manifest or policy file "<CASE>\pa.MANIFEST" on line 2. Component identity found in manifest does not match the identity of the component requested. Reference is pa,type="win32",version="1.0.0.0". Definition is pa,type="win32",version="2.0.0.0". Please use sxstrace.exe for detailed diagnosis.

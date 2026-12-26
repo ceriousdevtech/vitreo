@@ -1,0 +1,168 @@
+ARCH 8
+ORDINAL 25 SafeArrayAllocData found=1 same_as_name=1
+ORDINAL 29 SafeArrayAllocDescriptorEx found=1 same_as_name=1
+ORDINAL 2c SafeArraySetRecordInfo found=1 same_as_name=1
+ORDINAL a4 QueryPathOfRegTypeLib found=1 same_as_name=1
+ORDINAL e4 VarCyFromDec found=1 same_as_name=1
+ORDINAL 143 GetRecordInfoFromTypeInfo found=1 same_as_name=1
+ALLOCDESCEX vt=10 cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=10 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/10
+ALLOCDESCEX vt=11 cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=11 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/11
+ALLOCDESCEX vt=2 cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=2 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/2
+ALLOCDESCEX vt=3 cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=3 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/3
+ALLOCDESCEX vt=5 cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=5 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/5
+ALLOCDESCEX vt=6 cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=6 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/6
+ALLOCDESCEX vt=7 cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=7 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/7
+ALLOCDESCEX vt=8 cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=8 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/8
+ALLOCDESCEX vt=9 cDims=2 hr=0
+  DESC cDims=2 fFeatures=40 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=46000000 hdr[-8]=c0 hdr[-12]=0 hdr[-16]=20400 GetVartype=0/d
+ALLOCDESCEX vt=a cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=a hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/a
+ALLOCDESCEX vt=b cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=b hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/b
+ALLOCDESCEX vt=c cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=c hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/c
+ALLOCDESCEX vt=d cDims=2 hr=0
+  DESC cDims=2 fFeatures=40 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=46000000 hdr[-8]=c0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/d
+ALLOCDESCEX vt=e cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=e hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/e
+ALLOCDESCEX vt=14 cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=14 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/14
+ALLOCDESCEX vt=24 cDims=2 hr=0
+  DESC cDims=2 fFeatures=20 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=0 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/24
+ALLOCDESCEX vt=25 cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=25 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/25
+ALLOCDESCEX vt=0 cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=0 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/0
+ALLOCDESCEX vt=1 cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=1 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/1
+ALLOCDESCEX vt=18 cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=18 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/18
+ALLOCDESCEX vt=1e cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=1e hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/1e
+ALLOCDESCEX vt=1f cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=1f hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/1f
+ALLOCDESCEX vt=1a cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=1a hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/1a
+ALLOCDESCEX vt=1b cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=1b hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/1b
+ALLOCDESCEX vt=19 cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=19 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/19
+ALLOCDESCEX vt=16 cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=16 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/16
+ALLOCDESCEX vt=17 cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=17 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/17
+ALLOCDESCEX vt=4003 cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=4003 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/4003
+ALLOCDESCEX vt=7fff cDims=2 hr=0
+  DESC cDims=2 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=7fff hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/7fff
+ALLOCDESCEX vt=3 cDims=0 hr=80070057 psa_out=1111
+ALLOCDESCEX vt=3 cDims=1 hr=0 psa.cDims=1 fFeatures=80
+ALLOCDESCEX vt=3 cDims=3c hr=0 psa.cDims=3c fFeatures=80
+ALLOCDESCEX vt=3 cDims=ffff hr=0 psa.cDims=ffff fFeatures=80
+ALLOCDESCEX vt=3 cDims=10000 hr=80070057 psa_out=1111
+ALLOCDESCEX vt=3 cDims=10000000 hr=80070057 psa_out=1111
+ALLOCDESCEX nullout hr=80004003
+ALLOCDESC(plain) cDims=1 hr=0
+  DESC cDims=1 fFeatures=0 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=0 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=80070057/cccc
+ALLOCDATA vt=3 cElements=5 hr=0 zeroed=1
+  DESC cDims=1 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=1 bound0.cElements=5 bound0.lLbound=fffffffe hdr[-4]=3 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/3
+ALLOCDATA again hr=0 same_ptr=0
+ALLOCDATA destroy hr=0
+ALLOCDATA vt=8 cElements=5 hr=0 zeroed=1
+  DESC cDims=1 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=1 bound0.cElements=5 bound0.lLbound=fffffffe hdr[-4]=8 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/8
+ALLOCDATA again hr=0 same_ptr=0
+ALLOCDATA vt=c cElements=5 hr=0 zeroed=1
+  DESC cDims=1 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=1 bound0.cElements=5 bound0.lLbound=fffffffe hdr[-4]=c hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/c
+ALLOCDATA again hr=0 same_ptr=0
+ALLOCDATA vt=11 cElements=5 hr=0 zeroed=1
+  DESC cDims=1 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=1 bound0.cElements=5 bound0.lLbound=fffffffe hdr[-4]=11 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/11
+ALLOCDATA again hr=0 same_ptr=0
+ALLOCDATA vt=e cElements=5 hr=0 zeroed=1
+  DESC cDims=1 fFeatures=80 cbElements=0 cLocks=0 pvData_nonnull=1 bound0.cElements=5 bound0.lLbound=fffffffe hdr[-4]=e hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/e
+ALLOCDATA again hr=0 same_ptr=0
+ALLOCDATA vt=d cElements=5 hr=0 zeroed=1
+  DESC cDims=1 fFeatures=40 cbElements=0 cLocks=0 pvData_nonnull=1 bound0.cElements=5 bound0.lLbound=fffffffe hdr[-4]=46000000 hdr[-8]=c0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/d
+ALLOCDATA again hr=0 same_ptr=0
+ALLOCDATA cElements=0 hr=0 pvData_nonnull=1
+ALLOCDATA null hr=80070057
+ALLOCDATA plain_desc_cbElements0 hr=0 pvData_nonnull=1
+MKREC CreateTypeLib2=0
+MKREC CreateTypeInfo kind=1 hr=0
+MKREC LayOut=0
+MKREC QI(ITypeInfo)=0
+MKREC CreateTypeLib2=0
+MKREC CreateTypeInfo kind=1 hr=0
+MKREC LayOut=0
+MKREC QI(ITypeInfo)=0
+MKREC CreateTypeLib2=0
+MKREC CreateTypeInfo kind=0 hr=0
+MKREC LayOut=0
+MKREC QI(ITypeInfo)=0
+GETRECINFO record_with_guid hr=0 ri_nonnull=1
+  RI GetSize=0/14 GetName=0 00500072006f00620065005200650063006f00720064 GetGuid=0/6a1d2b32
+  RI second_call_same_object=1
+GETRECINFO record_no_guid hr=80070057 out=0
+GETRECINFO enum hr=80070057 out=0
+GETRECINFO null_ti hr=80070057 out=1111
+GETRECINFO null_out hr=80070057
+GETRECINFO LoadRegTypeLib(stdole2) hr=0
+GETRECINFO stdole IDispatch typeinfo hr=0
+GETRECINFO interface hr=80070057 out=0
+SETRECINFO desc_before cDims=1 fFeatures=20 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=0 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/24
+SETRECINFO record_array hr=0
+  DESC cDims=1 fFeatures=20 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=18b hdr[-8]=f9d98e00 hdr[-12]=0 hdr[-16]=0 GetVartype=0/24
+  GetRecordInfo=0 same=1
+SETRECINFO record_array_null_ri hr=0
+  DESC cDims=1 fFeatures=20 cbElements=0 cLocks=0 pvData_nonnull=0 bound0.cElements=0 bound0.lLbound=0 hdr[-4]=0 hdr[-8]=0 hdr[-12]=0 hdr[-16]=0 GetVartype=0/24
+  GetRecordInfo=0 out=0
+SETRECINFO record_array_again hr=0
+SETRECINFO then AllocData hr=0 cbElements=0
+SETRECINFO destroy hr=0
+SETRECINFO i4_array hr=80070057
+SETRECINFO variant_array hr=80070057
+SETRECINFO plain_desc hr=80070057
+SETRECINFO null_psa hr=80070057
+SETRECINFO CreateEx(VT_RECORD) psa_nonnull=1
+  DESC cDims=1 fFeatures=20 cbElements=14 cLocks=0 pvData_nonnull=1 bound0.cElements=2 bound0.lLbound=0 hdr[-4]=18b hdr[-8]=f9d98e00 hdr[-12]=0 hdr[-16]=0 GetVartype=0/24
+QUERYPATH stdole2_2.0_lcid0 hr=0 len=1f bytelen=3e 0043003a005c00570069006e0064006f00770073005c00530079007300740065006d00330032005c007300740064006f006c00650032002e0074006c0062
+QUERYPATH stdole2_2.0_lcid409 hr=0 len=1f bytelen=3e 0043003a005c00570069006e0064006f00770073005c00530079007300740065006d00330032005c007300740064006f006c00650032002e0074006c0062
+QUERYPATH stdole2_2.0_lcid407 hr=0 len=1f bytelen=3e 0043003a005c00570069006e0064006f00770073005c00530079007300740065006d00330032005c007300740064006f006c00650032002e0074006c0062
+QUERYPATH stdole2_2.1 hr=8002801d out=0
+QUERYPATH stdole2_1.0 hr=0 len=20 bytelen=40 0043003a005c00570069006e0064006f00770073005c00530079007300740065006d00330032005c007300740064006f006c006500330032002e0074006c0062
+QUERYPATH stdole2_3.0 hr=8002801d out=0
+QUERYPATH stdole2_ffff.ffff hr=0 len=1f bytelen=3e 0043003a005c00570069006e0064006f00770073005c00530079007300740065006d00330032005c007300740064006f006c00650032002e0074006c0062
+QUERYPATH stdole2_0.0 hr=8002801d out=0
+QUERYPATH IID_IDispatch_as_libid hr=8002801d out=0
+QUERYPATH nullout hr=80070057
+VARCYFROMDEC 1.5 scale=1 sign=0 hi=0 lo=f hr=0 cy=3a98
+VARCYFROMDEC -1.5 scale=1 sign=80 hi=0 lo=f hr=0 cy=ffffffffffffc568
+VARCYFROMDEC 0 scale=0 sign=0 hi=0 lo=0 hr=0 cy=0
+VARCYFROMDEC -0 scale=0 sign=80 hi=0 lo=0 hr=0 cy=0
+VARCYFROMDEC 123.45678 scale=5 sign=0 hi=0 lo=bc614e hr=0 cy=12d688
+VARCYFROMDEC 123.45675_bankers scale=5 sign=0 hi=0 lo=bc614b hr=0 cy=12d688
+VARCYFROMDEC 123.45665_bankers scale=5 sign=0 hi=0 lo=bc6141 hr=0 cy=12d686
+VARCYFROMDEC -123.45675 scale=5 sign=80 hi=0 lo=bc614b hr=0 cy=ffffffffffed2978
+VARCYFROMDEC 1e-28 scale=1c sign=0 hi=0 lo=1 hr=0 cy=0
+VARCYFROMDEC 0.00005 scale=5 sign=0 hi=0 lo=5 hr=0 cy=0
+VARCYFROMDEC 0.00015 scale=5 sign=0 hi=0 lo=f hr=0 cy=2
+VARCYFROMDEC 922337203685477.5807 scale=4 sign=0 hi=0 lo=7fffffffffffffff hr=0 cy=7fffffffffffffff
+VARCYFROMDEC 922337203685477.5808 scale=4 sign=0 hi=0 lo=8000000000000000 hr=8002000a cy=5a5a5a5a5a5a5a5a
+VARCYFROMDEC -922337203685477.5808 scale=4 sign=80 hi=0 lo=8000000000000000 hr=0 cy=8000000000000000
+VARCYFROMDEC -922337203685477.5809 scale=4 sign=80 hi=0 lo=8000000000000001 hr=8002000a cy=5a5a5a5a5a5a5a5a
+VARCYFROMDEC max96_scale0 scale=0 sign=0 hi=ffffffff lo=ffffffffffffffff hr=8002000a cy=5a5a5a5a5a5a5a5a
+VARCYFROMDEC max96_scale28 scale=1c sign=0 hi=ffffffff lo=ffffffffffffffff hr=0 cy=1357c
+VARCYFROMDEC hi1_scale10 scale=a sign=0 hi=1 lo=0 hr=0 cy=10c6f7a0b5ee
+VARCYFROMDEC scale29 scale=1d sign=0 hi=0 lo=1 hr=80070057 cy=5a5a5a5a5a5a5a5a
+VARCYFROMDEC scale255 scale=ff sign=0 hi=0 lo=1 hr=80070057 cy=5a5a5a5a5a5a5a5a
+VARCYFROMDEC sign1 scale=0 sign=1 hi=0 lo=5 hr=80070057 cy=5a5a5a5a5a5a5a5a
+VARCYFROMDEC sign7f scale=0 sign=7f hi=0 lo=5 hr=80070057 cy=5a5a5a5a5a5a5a5a
+VARCYFROMDEC signff scale=0 sign=ff hi=0 lo=5 hr=80070057 cy=5a5a5a5a5a5a5a5a
+VARCYFROMDEC wReserved=1234 (vt slot) lo=7 hr=0 cy=11170

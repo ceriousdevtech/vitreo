@@ -4,8 +4,11 @@
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/graphics/common/vertical_blank.hpp"
 #include "winapi/graphics/dwmapi/dwmapi.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+
+#include <chrono>
 
 using namespace vitreo;
 using namespace vitreo::winapi;
@@ -46,7 +49,7 @@ TEST_F(DwmApiTest, ExtendFrameSheetOfGlassMarksClientDrawn) {
     ASSERT_NE(entry, nullptr);
     ASSERT_TRUE(static_cast<bool>(entry->handler));
 
-    // MARGINS{-1,-1,-1,-1}: Learn "sheet of glass" — no window border.
+    // MARGINS{-1,-1,-1,-1}: Learn "sheet of glass" -- no window border.
     const GuestAddr margins = 0x10000;
     for (u32 i = 0; i < 4; ++i) {
         ASSERT_TRUE(memory_.write_u32(margins + i * 4, static_cast<u32>(-1))
@@ -101,6 +104,39 @@ TEST_F(DwmApiTest, CompositionTimingUsesDisplayRefreshRate) {
 
 // DwmEnableBlurBehindWindow, measured on Windows 11 (interactive session,
 // tools/oracle_probe/gfx_media_exports_probe.expected).
+TEST_F(DwmApiTest, FlushBlocksUntilTheNextPresent) {
+    const DllExports exports = create_dwmapi_thunks({}, 20.0);
+    const ExportEntry* flush = find_export(exports, "DwmFlush");
+    ASSERT_NE(flush, nullptr);
+    flush->handler(marshaler_); // up to the display's next blank
+    EXPECT_EQ(cpu_.gpr.rax, 0u);
+    const auto begin = std::chrono::steady_clock::now();
+    flush->handler(marshaler_);
+    flush->handler(marshaler_);
+    // Two whole refreshes of 50 ms, less what the first return was late.
+    EXPECT_GE(std::chrono::steady_clock::now() - begin,
+              std::chrono::milliseconds(60));
+}
+
+TEST(VerticalBlankTest, AProcessBehindAGameIsWokenForFewerBlanks) {
+    using namespace std::chrono_literals;
+    using display_clock::until_vertical_blank;
+    using ipc::WindowActivity;
+    // 4 ms into a 100 Hz refresh.
+    const std::chrono::nanoseconds now = 1s + 4ms;
+    for (const auto activity :
+         {WindowActivity::Unclassified, WindowActivity::High,
+          WindowActivity::Medium, WindowActivity::Low}) {
+        EXPECT_EQ(until_vertical_blank(now, 100.0, activity), 6ms);
+    }
+    // Still a blank, the first one 100 ms or more away.
+    EXPECT_EQ(until_vertical_blank(now, 100.0, WindowActivity::Background), 106ms);
+    EXPECT_EQ(until_vertical_blank(1s, 100.0, WindowActivity::Background), 100ms);
+    EXPECT_EQ(until_vertical_blank(1s + 1ms, 4.0, WindowActivity::Background), 249ms);
+    // No rate is 60 Hz.
+    EXPECT_EQ(until_vertical_blank(0ns, 0.0, WindowActivity::High), 16666666ns);
+}
+
 TEST_F(DwmApiTest, EnableBlurBehindWindowValidatesLikeWindows) {
     DwmWindowServices services{
         [](u32 hwnd) {
@@ -289,4 +325,102 @@ TEST_F(DwmApiTest, ColorizationUnsupportedPreservesOutputsAndX86Abi) {
         EXPECT_EQ(memory_.read_u32(0x10004).value(), 0x55667788u);
         EXPECT_EQ(get_last_error(), 123u);
     }
+}
+
+// DwmSetIconicThumbnail / DwmSetIconicLivePreviewBitmap /
+// DwmInvalidateIconicBitmaps: tests/oracle_data/ui_staples_probe64.expected
+// ("dwm" lines; the x86 recording is identical).
+TEST_F(DwmApiTest, IconicBitmapsFollowMeasuredRules) {
+    constexpr u32 kTop = 0x10010, kChild = 0x10020, kNoAttr = 0x10030;
+    constexpr u64 kDib32 = 0x5000, kDib24 = 0x5001, kDdb = 0x5002, kBig = 0x5003, kWide = 0x5004,
+                  kThumbMax = 0x5005, kThumbTall = 0x5006, kLiveMax = 0x5007, kLiveOver = 0x5008;
+    DwmWindowServices services;
+    services.classify_window = [](u32 hwnd) {
+        if (hwnd == kTop || hwnd == kNoAttr) return DwmWindowKind::TopLevel;
+        if (hwnd == kChild) return DwmWindowKind::Child;
+        return DwmWindowKind::Invalid;
+    };
+    services.bitmap_info = [](u64 h, DwmBitmapInfo& info) {
+        switch (h) {
+        case kDib32: info = {true, 32, 64, 64}; return true;
+        case kDib24: info = {true, 24, 64, 64}; return true;
+        case kDdb: info = {false, 32, 64, 64}; return true;
+        case kBig: info = {true, 32, 2000, 2000}; return true;
+        case kWide: info = {true, 32, 201, 10}; return true;
+        case kThumbMax: info = {true, 32, 200, 108}; return true;
+        case kThumbTall: info = {true, 32, 10, 109}; return true;
+        case kLiveMax: info = {true, 32, 300, 200}; return true;
+        case kLiveOver: info = {true, 32, 301, 200}; return true;
+        default: return false;
+        }
+    };
+    services.window_size = [](u32, i32& w, i32& h) { w = 300; h = 200; return true; };
+    auto exports = create_dwmapi_thunks({}, 60.0, services);
+    const auto* thumb = find_export(exports, "DwmSetIconicThumbnail");
+    const auto* live = find_export(exports, "DwmSetIconicLivePreviewBitmap");
+    const auto* inval = find_export(exports, "DwmInvalidateIconicBitmaps");
+    const auto* attr = find_export(exports, "DwmSetWindowAttribute");
+    ASSERT_NE(thumb, nullptr);
+    ASSERT_NE(live, nullptr);
+    ASSERT_NE(inval, nullptr);
+    ASSERT_NE(attr, nullptr);
+    EXPECT_EQ(thumb->stdcall_bytes, 12);
+    EXPECT_EQ(live->stdcall_bytes, 16);
+    EXPECT_EQ(inval->stdcall_bytes, 4);
+    struct Result { u32 hr, err; };
+    const auto run = [&](const ExportEntry* e, u64 a0, u64 a1, u64 a2, u64 a3) {
+        cpu_.gpr.rcx = a0; cpu_.gpr.rdx = a1; cpu_.gpr.r8 = a2; cpu_.gpr.r9 = a3;
+        set_last_error(0xDEAD);
+        e->handler(marshaler_);
+        return Result{static_cast<u32>(cpu_.gpr.rax), get_last_error()};
+    };
+    const auto both = [&](u32 hwnd, u64 bmp, u32 flags, u32 hr, u32 err) {
+        const Result t = run(thumb, hwnd, bmp, flags, 0);
+        EXPECT_EQ(t.hr, hr) << std::hex << hwnd << " " << bmp;
+        EXPECT_EQ(t.err, err) << std::hex << hwnd << " " << bmp;
+        const Result l = run(live, hwnd, bmp, 0, flags);
+        EXPECT_EQ(l.hr, hr) << std::hex << hwnd << " " << bmp;
+        EXPECT_EQ(l.err, err) << std::hex << hwnd << " " << bmp;
+    };
+    constexpr u32 kE = 0x80070057u;
+    // dwm inval noattr: S_OK without any attribute, error untouched.
+    EXPECT_EQ(run(inval, kTop, 0, 0, 0).hr, 0u);
+    EXPECT_EQ(run(inval, kTop, 0, 0, 0).err, 0xDEADu);
+    // noattr_b32: the error is 0 past the bitmap checks.
+    both(kTop, kDib32, 0, kE, 0);
+    const GuestAddr value = 0x10000;
+    ASSERT_TRUE(memory_.write_u32(value, 1).is_ok());
+    EXPECT_EQ(run(attr, kTop, 10, value, 4).hr, 0u);   // attr10 (HAS_ICONIC_BITMAP) alone suffices
+    both(kTop, kDib32, 0, 0, 0);                        // attr_b32 / attr10_only
+    both(kTop, kDib32, 1, 0, 0);                        // attr_b32_frame
+    both(kTop, kDib32, 0xFFFFFFFFu, 0, 0);              // flags unchecked
+    both(kTop, kDib24, 0, kE, 0xDEAD);                  // attr_b24
+    both(kTop, kDdb, 0, kE, 0xDEAD);                    // attr_ddb
+    both(kTop, 0, 0, kE, 0xDEAD);                       // attr_null_bmp
+    both(kTop, 0x9999, 0, kE, 6);                       // attr_bad_bmp
+    both(0, kDib32, 0, kE, 0xDEAD);                     // null_hwnd
+    both(0x123456, kDib32, 0, kE, 1400);                // bad_hwnd
+    both(kChild, kDib32, 0, kE, 0);                     // child
+    both(kNoAttr, kDib32, 0, kE, 0);                    // hidden_noattr
+    // attr_big: thumbnail rejected before the error reset, live after.
+    EXPECT_EQ(run(thumb, kTop, kBig, 0, 0).err, 0xDEADu);
+    EXPECT_EQ(run(live, kTop, kBig, 0, 0).err, 0u);
+    EXPECT_EQ(run(live, kTop, kBig, 0, 0).hr, kE);
+    // dwm thumb_max 200 x 108.
+    EXPECT_EQ(run(thumb, kTop, kThumbMax, 0, 0).hr, 0u);
+    EXPECT_EQ(run(thumb, kTop, kWide, 0, 0).hr, kE);
+    EXPECT_EQ(run(thumb, kTop, kThumbTall, 0, 0).hr, kE);
+    // dwm livesize: bounded by the window rectangle.
+    EXPECT_EQ(run(live, kTop, kLiveMax, 0x10000, 0).hr, 0u);
+    EXPECT_EQ(run(live, kTop, kLiveOver, 0, 0).hr, kE);
+    EXPECT_EQ(run(live, kTop, kLiveOver, 0, 0).err, 0u);
+    // dwm inval null / bad / child.
+    EXPECT_EQ(run(inval, 0, 0, 0, 0).hr, kE);
+    EXPECT_EQ(run(inval, 0, 0, 0, 0).err, 0xDEADu);
+    EXPECT_EQ(run(inval, 0x123456, 0, 0, 0).err, 1400u);
+    EXPECT_EQ(run(inval, kChild, 0, 0, 0).hr, 0u);
+    // attr10_cleared.
+    ASSERT_TRUE(memory_.write_u32(value, 0).is_ok());
+    EXPECT_EQ(run(attr, kTop, 10, value, 4).hr, 0u);
+    both(kTop, kDib32, 0, kE, 0);
 }

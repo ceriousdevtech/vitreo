@@ -7,13 +7,15 @@
 /// GetConsoleMode, and SetConsoleMode for Win32 guest processes.
 
 #include <vitreo/common.hpp>
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 #include "winapi/kernel32/console/pseudo_console.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/fwd.hpp"
 
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -24,9 +26,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
-
-class SyncManager;
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // Standard Handle Constants (matches Windows)
@@ -107,6 +107,27 @@ constexpr u32 kValidOutputModeMask =
 /// @endcode
 class ConsoleManager {
 public:
+    /// What a standard stream the process was started with really is. A
+    /// process whose creator redirected a stream does not have a console
+    /// handle there: GetFileType reports the pipe or file, GetConsoleMode
+    /// fails with ERROR_INVALID_HANDLE, and the handle keeps working after
+    /// FreeConsole (freeconsole_probe.expected).
+    enum class HostStream : u8 { Console, Pipe, Disk, CharDevice };
+
+    /// Declare stream @p index (0 input, 1 output, 2 error) redirected.
+    void set_host_stream(u32 index, HostStream kind) noexcept;
+    /// The redirection of the stream @p h was started as; Console when @p h
+    /// is not one of the initial standard handles or was not redirected.
+    [[nodiscard]] HostStream host_stream(Handle h) const noexcept;
+    [[nodiscard]] bool is_redirected(Handle h) const noexcept {
+        return host_stream(h) != HostStream::Console;
+    }
+    /// WriteFile on a redirected standard output or error handle: the bytes
+    /// go to the host stream untouched, console attached or not.
+    bool write_redirected(Handle h, std::string_view bytes);
+    /// ReadFile on a redirected standard input handle.
+    [[nodiscard]] std::string read_redirected();
+
     /// DuplicateHandle of a console input/output handle: a new handle to the
     /// same console object (Learn lists Console input/output among the
     /// duplicable types). Returns NULL_HANDLE (last error set) if `source` is
@@ -152,7 +173,7 @@ public:
     // Win32 API Implementations
     // -------------------------------------------------------------------------
 
-    /// GetStdHandle — retrieve a standard device handle
+    /// GetStdHandle -- retrieve a standard device handle
     /// @param n_std_handle One of STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE
     /// @return Corresponding handle, or INVALID_HANDLE for unknown values
     /// GetStdHandle: the handle currently stored in the slot (SetStdHandle
@@ -170,7 +191,8 @@ public:
         std::lock_guard lock(m_std_mutex);
         return m_std_slots[index];
     }
-    /// Which console object @p h names: 0 none, 1 console input, 2 output.
+    /// Which standard console stream @p h names: 0 none, 1 input, 2 output,
+    /// 3 error.
     [[nodiscard]] u32 console_handle_role(Handle h) const noexcept;
     /// The console input / output (stdout, stderr) handles of this process's
     /// own console, independent of any redirection; NULL when unattached.
@@ -179,7 +201,7 @@ public:
         return error_stream ? m_stderr_handle : m_stdout_handle;
     }
 
-    /// WriteConsoleA — write ANSI text to console output
+    /// WriteConsoleA -- write ANSI text to console output
     /// @param h Console output handle (stdout or stderr)
     /// @param buffer Guest address of the character buffer
     /// @param chars_to_write Number of characters to write
@@ -189,7 +211,7 @@ public:
     bool write_console_a(Handle h, GuestAddr buffer, u32 chars_to_write,
                          GuestAddr chars_written_addr, Marshaler& m);
 
-    /// WriteConsoleW — write wide (UTF-16LE) text to console output
+    /// WriteConsoleW -- write wide (UTF-16LE) text to console output
     /// @param h Console output handle (stdout or stderr)
     /// @param buffer Guest address of the wide character buffer
     /// @param chars_to_write Number of wide characters to write
@@ -199,7 +221,7 @@ public:
     bool write_console_w(Handle h, GuestAddr buffer, u32 chars_to_write,
                          GuestAddr chars_written_addr, Marshaler& m);
 
-    /// ReadConsoleA — read ANSI text from console input
+    /// ReadConsoleA -- read ANSI text from console input
     /// @param h Console input handle
     /// @param buffer Guest address of the destination buffer
     /// @param chars_to_read Maximum number of characters to read
@@ -209,23 +231,27 @@ public:
     bool read_console_a(Handle h, GuestAddr buffer, u32 chars_to_read,
                         GuestAddr chars_read_addr, Marshaler& m);
 
-    /// GetConsoleMode — retrieve the current console mode
+    /// GetConsoleMode -- retrieve the current console mode
     /// @param h Console handle
     /// @param mode_addr Guest address to receive the mode flags (u32)
     /// @param m Marshaler for guest memory access
     /// @return true on success, false on failure (sets last error)
     bool get_console_mode(Handle h, GuestAddr mode_addr, Marshaler& m);
 
-    /// SetConsoleMode — set the console mode
+    /// SetConsoleMode -- set the console mode
     /// @param h Console handle
     /// @param mode New console mode flags
     /// @return true on success, false on failure (sets last error)
     bool set_console_mode(Handle h, u32 mode);
 
-    /// SetConsoleTitleW — retain the console's UTF-16 title.
+    /// SetConsoleTitleW -- retain the console's UTF-16 title.
     bool set_console_title_w(GuestAddr title_addr, Marshaler& m);
 
-    /// GetConsoleTitleW — copy the retained title and return UTF-16 code units
+    /// SetConsoleTitleA -- convert from the console code page and retain the
+    /// result as the title GetConsoleTitleW reads.
+    bool set_console_title_a(GuestAddr title_addr, Marshaler& m);
+
+    /// GetConsoleTitleW -- copy the retained title and return UTF-16 code units
     /// copied, excluding the null terminator.
     u32 get_console_title_w(GuestAddr buffer_addr, u32 buffer_chars,
                             Marshaler& m);
@@ -277,6 +303,94 @@ public:
     u32 fill_output_attribute(i16 x, i16 y, u16 attr, u32 count);
 
     // ---------------------------------------------------------------
+    // Additional screen buffers (CreateConsoleScreenBuffer)
+    //
+    // The process's original buffer is the state above, named by the
+    // standard output/error handles. CreateConsoleScreenBuffer adds buffers
+    // of its own, each with its own cells, cursor, attributes, cursor shape
+    // and mode, named by HandleType::ConsoleOutput handles whose object is
+    // the buffer. SetConsoleActiveScreenBuffer picks the one the console
+    // displays (and CONOUT$ opens). Contract measured by
+    // m1e_kernel32_probe (ccsb / scasb / wcow / rcow rows).
+    // ---------------------------------------------------------------
+
+    /// SMALL_RECT.
+    struct Region { i16 left, top, right, bottom; };
+
+    struct ScreenBuffer {
+        i16 cols{80};
+        i16 rows{25};
+        i16 cursor_x{0};
+        i16 cursor_y{0};
+        u16 attributes{0x07};
+        CursorInfo cursor_info{};
+        u32 mode{ENABLE_PROCESSED_OUTPUT | ENABLE_WRAP_AT_EOL};
+        std::vector<Cell> cells;
+        Handle first_handle{NULL_HANDLE};
+        Region window{0, 0, 79, 24};
+    };
+
+    /// CONSOLE_SCREEN_BUFFER_INFO of a buffer.
+    struct BufferInfo {
+        i16 cols, rows;
+        i16 cursor_x, cursor_y;
+        u16 attributes;
+        Region window;
+        i16 max_window_cols, max_window_rows;
+    };
+    /// GetConsoleScreenBufferInfo body: the additional buffer @p h names,
+    /// otherwise the original one. The original buffer follows the host
+    /// terminal (window = terminal, 50 screens of scrollback) until
+    /// SetConsoleScreenBufferSize or SetConsoleWindowInfo sets its extent.
+    [[nodiscard]] BufferInfo screen_buffer_info(Handle h);
+    /// SetConsoleScreenBufferSize / SetConsoleWindowInfo bodies. Set the
+    /// last error and return false on failure.
+    bool set_screen_buffer_size(Handle h, i16 cols, i16 rows);
+    bool set_console_window(Handle h, bool absolute, const Region& rect);
+
+    /// The console window size in cells (default: the host terminal's,
+    /// 80x25 without one). Tests pin it.
+    using WindowSizeQuery = std::function<std::pair<i16, i16>()>;
+    void set_window_size_query(WindowSizeQuery q) { m_window_size_query = std::move(q); }
+    /// CreateConsoleScreenBuffer body (CONSOLE_TEXTMODE_BUFFER). Sets the
+    /// last error and returns INVALID_HANDLE on failure.
+    [[nodiscard]] Handle create_screen_buffer(u32 access, u32 share, bool inherit,
+                                              u32 flags);
+    /// SetConsoleActiveScreenBuffer body.
+    bool set_active_screen_buffer(Handle h);
+    /// The handle CONOUT$ should name: the active buffer's.
+    [[nodiscard]] Handle active_screen_buffer_handle();
+    /// True for a handle naming one of this console's screen buffers.
+    [[nodiscard]] bool is_screen_buffer(Handle h) const;
+    /// The largest console window, in cells (GetLargestConsoleWindowSize):
+    /// the host terminal the console draws in is the display, so its size
+    /// bounds every window; the screen buffer size does not enter into it.
+    [[nodiscard]] std::pair<i16, i16> largest_window_size() const { return console_window_size(); }
+    /// Run @p f on the additional buffer @p h names; false when it names
+    /// none (the original buffer, or not a buffer at all).
+    template <typename F>
+    bool with_screen_buffer(Handle h, F&& f) {
+        std::lock_guard<std::mutex> lock(m_screen_mutex);
+        ScreenBuffer* b = find_buffer_locked(h);
+        if (b == nullptr) return false;
+        f(*b);
+        return true;
+    }
+    /// WriteConsole into an additional buffer: processed/wrapped output into
+    /// its cells, mirrored to the host terminal when it is displayed.
+    void write_screen_buffer_text(Handle h, const std::vector<u16>& text);
+    /// Redraw an additional buffer on the host terminal if it is displayed.
+    void mirror_if_active(Handle h);
+    /// WriteConsoleOutputW/A and ReadConsoleOutputW/A bodies over any
+    /// buffer. @p cells is the caller's dwBufferSize array (read fills only
+    /// the cells it copies). Set the last error and return false on failure.
+    bool write_output_cells(Handle h, const std::vector<Cell>& cells, i16 buf_cols,
+                            i16 buf_rows, i16 from_x, i16 from_y, Region& region);
+    bool read_output_cells(Handle h, std::vector<Cell>& cells, i16 buf_cols,
+                           i16 buf_rows, i16 from_x, i16 from_y, Region& region,
+                           std::vector<u8>& copied);
+
+    // ---------------------------------------------------------------
     // Input queue  (INPUT_RECORD)
     // ---------------------------------------------------------------
 
@@ -298,7 +412,7 @@ public:
     using HandleWriter = std::function<bool(Handle, std::string_view)>;
     void set_handle_writer(HandleWriter w) { m_handle_writer = std::move(w); }
 
-    /// Adopt a pseudoconsole as THIS process's console.
+    /// Adopt a pseudoconsole as this process's console.
     ///
     /// Called in a child launched with PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE.
     /// Console output then goes to `output` as VT instead of the host stdout,
@@ -328,12 +442,15 @@ public:
 
     /// GetNumberOfConsoleInputEvents.
     [[nodiscard]] u32 pending_input_events() const;
+    /// FlushConsoleInputBuffer: discard every unread input record, including
+    /// host keystrokes already available.
+    void flush_input();
 
     /// ReadConsoleInput (removes) / PeekConsoleInput (leaves in place).
     /// @return records produced, at most `max_records`.
     u32 read_input(std::vector<InputRecord>& out, u32 max_records, bool peek);
 
-    /// WriteConsoleInput — append to the queue.
+    /// WriteConsoleInput -- append to the queue.
     u32 write_input(const std::vector<InputRecord>& records);
 
     /// ReadConsoleA/W body: up to @p max_units UTF-16 units of typed text
@@ -349,6 +466,10 @@ public:
     [[nodiscard]] bool is_attached() const noexcept { return m_attached; }
     /// GetConsoleCP / SetConsoleCP: the console input code page (default
     /// OEM-US 437; process_contract_probe.expected: 0x1b5).
+    /// The console output code page (GetConsoleOutputCP), from the owner of
+    /// SetConsoleOutputCP; OEM-US 437 until one is supplied.
+    void set_output_code_page_query(std::function<u32()> q) { m_output_cp_query = std::move(q); }
+    [[nodiscard]] u32 output_code_page() const { return m_output_cp_query ? m_output_cp_query() : 437u; }
     [[nodiscard]] u32 input_code_page() const noexcept { return m_input_cp.load(); }
     void set_input_code_page(u32 cp) noexcept { m_input_cp.store(cp); }
     /// SetConsoleCtrlHandler list (most recently added first) and the
@@ -365,7 +486,7 @@ public:
     /// (process_contract_probe.expected "console state").
     void detach();
 
-    /// SetConsoleCtrlHandler — register/remove a guest HandlerRoutine, or
+    /// SetConsoleCtrlHandler -- register/remove a guest HandlerRoutine, or
     /// (handler==0) set/clear the ignore-Ctrl+C process attribute. Removing a
     /// handler that was never added fails with ERROR_INVALID_PARAMETER
     /// (process_contract_probe.expected "== SetConsoleCtrlHandler").
@@ -390,6 +511,27 @@ private:
     u16 m_attributes{0x07};
     CursorInfo m_cursor_info{};
     std::vector<Cell> m_cells;      ///< m_buf_cols * m_buf_rows, row-major
+    Region m_window{0, 0, 79, 24};  ///< the original buffer's window
+    /// Set once the guest sets the original buffer's extent; until then it
+    /// follows the host terminal.
+    bool m_extent_set{false};
+    /// Buffers from CreateConsoleScreenBuffer (guarded by m_screen_mutex);
+    /// a buffer lives until its last handle closes.
+    std::vector<std::unique_ptr<ScreenBuffer>> m_buffers;
+    /// The displayed buffer; nullptr = the original one.
+    ScreenBuffer* m_active_buffer{nullptr};
+    WindowSizeQuery m_window_size_query;
+    /// The console window size: the query's, else the host terminal's.
+    [[nodiscard]] std::pair<i16, i16> console_window_size() const;
+    /// Re-derive the original buffer's extent from the console window
+    /// unless the guest has set it. Caller holds m_screen_mutex.
+    void follow_host_extent_locked();
+    /// The buffer @p h names, collecting buffers whose handles all closed
+    /// (the original buffer becomes active again if the active one went).
+    ScreenBuffer* find_buffer_locked(Handle h);
+    void collect_buffers_locked();
+    /// VT for the whole of @p b (alternate-screen redraw).
+    [[nodiscard]] std::string render_buffer_locked(const ScreenBuffer& b) const;
 
     PseudoConsoleManager m_pseudo_consoles;
 
@@ -404,6 +546,7 @@ private:
     std::deque<InputRecord> m_input_queue;
     std::condition_variable m_input_cv;
     std::atomic<u32> m_input_cp{437};
+    std::function<u32()> m_output_cp_query;
     std::atomic<bool> m_ignore_ctrl_c{false};
     mutable std::mutex m_ctrl_mutex;
     std::vector<GuestAddr> m_ctrl_handlers;   ///< registration order
@@ -429,6 +572,8 @@ private:
     mutable std::mutex m_std_mutex;
     /// Current GetStdHandle values, indexed STD_INPUT/OUTPUT/ERROR.
     Handle m_std_slots[3]{NULL_HANDLE, NULL_HANDLE, NULL_HANDLE};
+    /// How each initial standard stream was redirected by the host.
+    HostStream m_host_streams[3]{HostStream::Console, HostStream::Console, HostStream::Console};
 
     /// Waitable ntsync event for ConsoleInput (WaitForSingleObject on stdin).
     SyncManager* m_sync_manager{nullptr};
@@ -505,5 +650,9 @@ void impl_GetConsoleTitleW(Marshaler& m, ConsoleManager& cm);
 /// @param cm Reference to the ConsoleManager (captured by thunk lambdas)
 /// @return DllExports containing the console API entries
 DllExports make_console_exports(ConsoleManager& cm);
+/// ScrollConsoleScreenBufferA/W, the tape APIs, GetConsoleProcessList,
+/// SetConsoleCP and SetComputerNameExW (console_scroll_tape.cpp).
+DllExports make_console_scroll_tape_exports(ConsoleManager& console, HandleTable& handles,
+                                            ProcessManager& processes, Kernel32ExtManager& k32);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

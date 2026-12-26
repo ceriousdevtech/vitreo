@@ -16,7 +16,7 @@
 #include <cstdio>
 #include <mutex>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 namespace {
 
@@ -140,4 +140,4 @@ constexpr u32 kDxgiFormatR16G16B16A16Float = 10;
 
 } // namespace
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

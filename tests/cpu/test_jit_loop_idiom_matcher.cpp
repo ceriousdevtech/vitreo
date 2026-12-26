@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// WS2: loop-idiom matcher -- structure, data flow, exits, kinds, near misses.
+// Loop-idiom matcher -- structure, data flow, exits, kinds, near misses.
 
 #include "test_jit_loop_idiom_fixture.hpp"
+
+#include <array>
 
 using namespace vitreo;
 using namespace vitreo::cpu;
@@ -76,7 +78,9 @@ const Expect kCatalogue[] = {
 TEST(LoopIdiomMatcher, ClassifiesCatalogue) {
     for (const Expect& e : kCatalogue) {
         SCOPED_TRACE(e.name);
-        const MatchResult r = match_bytes(e.code, e.is64);
+        const BasicBlock block = decode_block(e.code, e.is64);
+        EXPECT_TRUE(has_self_loop_tail(block));
+        const MatchResult r = match_loop_idiom(block, {});
         ASSERT_TRUE(r.match.has_value()) << reject_reason_name(r.reason);
         const Desc& d = r.match->desc;
         EXPECT_EQ(d.kind, e.kind);
@@ -93,6 +97,20 @@ TEST(LoopIdiomMatcher, ClassifiesCatalogue) {
         EXPECT_EQ(r.match->gate.form, e.gate);
         EXPECT_TRUE(pack(d).has_value());
     }
+}
+
+TEST(LoopIdiomMatcher, TailFilterRejectsBranchesAwayFromStart) {
+    auto code = std::to_array(kF1);
+    EXPECT_TRUE(has_self_loop_tail(decode_block(code, false, 0xFFFFFFFCu)));
+    EXPECT_TRUE(has_self_loop_tail(decode_block(kF4, true, 0x100000000ull)));
+
+    ++code.back(); // JNZ targets the byte after the start.
+    EXPECT_FALSE(has_self_loop_tail(decode_block(code, false)));
+    code.back() = 0; // JNZ targets the following block.
+    EXPECT_FALSE(has_self_loop_tail(decode_block(code, false)));
+
+    constexpr u8 return_block[] = {0x90, 0xC3}; // NOP; RET
+    EXPECT_FALSE(has_self_loop_tail(decode_block(return_block, true)));
 }
 
 TEST(LoopIdiomMatcher, ExactDescriptors) {
@@ -309,7 +327,7 @@ TEST(LoopIdiomMatcher, NearMissRejects) {
 
 TEST(LoopIdiomMatcher, ExistingZeroFillShapeStillMatchesOnlyAsZeroFill) {
     // mov byte [eax],0; lea eax,[eax+1]; sub ecx,1; jne: the zero-fill hook
-    // takes precedence in the JIT; the WS2 matcher also understands it.
+    // takes precedence in the JIT; the matcher also understands it.
     const u8 code[] = {0xC6, 0x00, 0x00, 0x8D, 0x40, 0x01, 0x83, 0xE9, 0x01, 0x75, 0xF5};
     const auto r = match_bytes(code, false);
     ASSERT_TRUE(r.match);

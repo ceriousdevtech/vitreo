@@ -1,0 +1,48 @@
+exports	_lock_file	0	_unlock_file	0	_lock	1	_unlock	1
+sizeof_file	20	sizeof_cs	18
+stream	0	iob	3
+stream	1	iob	4
+stream	2	iob	5
+stream	3	iob	6
+stream	4	iob	7
+stream	5	iob	8
+stream	6	iob	9
+stream	7	iob	a
+stream	8	iob	b
+stream	9	iob	c
+stream	a	iob	d
+stream	b	iob	e
+stream	c	iob	f
+stream	d	iob	10
+stream	e	iob	11
+stream	f	iob	12
+stream	10	iob	13
+stream	11	heap	 debug=ffffffff lock=ffffffff rec=0 owner=0 sem=0 spin=fa0
+locked	11	 debug=ffffffff lock=fffffffe rec=1 owner=1 sem=0 spin=fa0
+relocked	11	 debug=ffffffff lock=fffffffe rec=2 owner=1 sem=0 spin=fa0
+unlocked	11	 debug=ffffffff lock=ffffffff rec=0 owner=0 sem=0 spin=fa0
+stream	12	heap	 debug=ffffffff lock=ffffffff rec=0 owner=0 sem=0 spin=fa0
+locked	12	 debug=ffffffff lock=fffffffe rec=1 owner=1 sem=0 spin=fa0
+relocked	12	 debug=ffffffff lock=fffffffe rec=2 owner=1 sem=0 spin=fa0
+unlocked	12	 debug=ffffffff lock=ffffffff rec=0 owner=0 sem=0 spin=fa0
+stream	13	heap	 debug=ffffffff lock=ffffffff rec=0 owner=0 sem=0 spin=fa0
+locked	13	 debug=ffffffff lock=fffffffe rec=1 owner=1 sem=0 spin=fa0
+relocked	13	 debug=ffffffff lock=fffffffe rec=2 owner=1 sem=0 spin=fa0
+unlocked	13	 debug=ffffffff lock=ffffffff rec=0 owner=0 sem=0 spin=fa0
+stream	14	heap	 debug=ffffffff lock=ffffffff rec=0 owner=0 sem=0 spin=fa0
+locked	14	 debug=ffffffff lock=fffffffe rec=1 owner=1 sem=0 spin=fa0
+relocked	14	 debug=ffffffff lock=fffffffe rec=2 owner=1 sem=0 spin=fa0
+unlocked	14	 debug=ffffffff lock=ffffffff rec=0 owner=0 sem=0 spin=fa0
+stream	15	heap	 debug=ffffffff lock=ffffffff rec=0 owner=0 sem=0 spin=fa0
+locked	15	 debug=ffffffff lock=fffffffe rec=1 owner=1 sem=0 spin=fa0
+relocked	15	 debug=ffffffff lock=fffffffe rec=2 owner=1 sem=0 spin=fa0
+unlocked	15	 debug=ffffffff lock=ffffffff rec=0 owner=0 sem=0 spin=fa0
+stream	16	heap	 debug=ffffffff lock=ffffffff rec=0 owner=0 sem=0 spin=fa0
+locked	16	 debug=ffffffff lock=fffffffe rec=1 owner=1 sem=0 spin=fa0
+relocked	16	 debug=ffffffff lock=fffffffe rec=2 owner=1 sem=0 spin=fa0
+unlocked	16	 debug=ffffffff lock=ffffffff rec=0 owner=0 sem=0 spin=fa0
+stream	17	heap	 debug=ffffffff lock=ffffffff rec=0 owner=0 sem=0 spin=fa0
+locked	17	 debug=ffffffff lock=fffffffe rec=1 owner=1 sem=0 spin=fa0
+relocked	17	 debug=ffffffff lock=fffffffe rec=2 owner=1 sem=0 spin=fa0
+unlocked	17	 debug=ffffffff lock=ffffffff rec=0 owner=0 sem=0 spin=fa0
+exit 0

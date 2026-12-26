@@ -15,15 +15,23 @@ struct ExceptionState {
         bool active = false;
         // When true, the raise originated from a JIT slow-path helper
         // (e.g. unmapped guest memory access) rather than from a Win32
-        // RaiseException thunk. The SEH dispatcher must NOT simulate a
-        // RET-from-thunk in this case — cpu.rip / cpu.sp already reflect
+        // RaiseException thunk. The SEH dispatcher must not simulate a
+        // RET-from-thunk in this case -- cpu.rip / cpu.sp already reflect
         // the faulting instruction.
         bool from_helper = false;
         u32 code = 0;
         u32 flags = 0;
         u32 num_args = 0;
         u64 args[15] = {};
-        void clear() noexcept { active = false; from_helper = false; code = 0; flags = 0; num_args = 0; }
+        // An exception the unwinder raises about another (x86): the record
+        // it chains as ExceptionRecord, and the ntdll address it reports as
+        // ExceptionAddress and EIP. 0: none / the caller's return address.
+        u32 record = 0;
+        u64 address = 0;
+        void clear() noexcept {
+            active = false; from_helper = false; code = 0; flags = 0;
+            num_args = 0; record = 0; address = 0;
+        }
     };
 
     struct PendingUnwind {
@@ -54,7 +62,7 @@ struct ExceptionState {
         /// been unwound (their language handlers ran). The level must leave
         /// without walking them again; run_guest_callback clears this when it
         /// returns, so the level that called the host code goes on from its
-        /// own thunk's caller (winapi/kernel32/thread/unwind64.hpp).
+        /// own thunk's caller (winapi/system/ntdll/thread/unwind64.hpp).
         bool level_walked = false;
         void clear() noexcept {
             active = false;

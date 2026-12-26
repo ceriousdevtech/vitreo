@@ -43,7 +43,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 bool D3D11Manager::ensure_swap_chain_latency_object(SwapChain& chain) {
     if (chain.latency) return true;
@@ -126,4 +126,4 @@ u64 D3D11Manager::qpc_refresh_period() const {
     return period == 0 ? 1 : period;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

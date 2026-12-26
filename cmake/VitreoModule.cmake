@@ -27,7 +27,7 @@ include_guard(GLOBAL)
 # Dependency direction is the point of the split between PUBLIC_DEPS and
 # PRIVATE_DEPS: a dependency belongs in PUBLIC only when it appears in this
 # module's own headers. Putting it in PRIVATE is what stops it leaking to
-# dependents and keeps the graph honest.
+# dependents and keeps the graph accurate.
 function(vitreo_add_module)
     set(options OBJC_ARC)
     set(one_value NAME)
@@ -94,7 +94,7 @@ endfunction()
 # DEPS is deliberately the whole story: a test target that needs more than the
 # module under test is telling you the module is not independently usable, and
 # that signal is the reason the monolithic test binary is being split at all.
-# Resist widening DEPS to make a link error go away — the link error is data.
+# Resist widening DEPS to make a link error go away -- the link error is data.
 function(vitreo_add_test)
     set(options NO_DISCOVER)
     set(one_value NAME)

@@ -7,7 +7,7 @@
 
 // Learn EnableMouseInPointer: success means mouse input is delivered as
 // WM_POINTER* messages *instead of* WM_MOUSE*. This host has no WM_POINTER
-// pipeline, so asking to enable it has to fail — reporting success sends the
+// pipeline, so asking to enable it has to fail -- reporting success sends the
 // caller to wait for pointer messages that never arrive, and it stops taking
 // mouse input entirely. Unity 6 calls this during input init, and the
 // unresolved-import thunk answered 0xFFFFFFFF, which is nonzero, so success.
@@ -175,7 +175,13 @@ TEST_F(User32ExtThunkTest, TrackMouseEventArmsQueriesAndCancels) {
 
     WindowData wd{};
     wd.parent = HWND_DESKTOP;
-    wd.style = WS::POPUP;
+    wd.style = WS::POPUP | WS::VISIBLE;
+    wd.visible = true;
+    wd.owner_thread_id = ThreadManager::get_current_thread_id_static();
+    windowing::Point pointer;
+    bridge_.get_native_cursor_pos(pointer.x, pointer.y);
+    wd.rect = {pointer.x - 10, pointer.y - 10, pointer.x + 10, pointer.y + 10};
+    wd.client_rect = {0, 0, 20, 20};
     const HWND hwnd = hwnd_mgr_.create(wd);
 
     const auto write_request = [&](u32 size, u32 flags, u64 track,
@@ -208,14 +214,6 @@ TEST_F(User32ExtThunkTest, TrackMouseEventArmsQueriesAndCancels) {
     write_request(24, TME_LEAVE | TME_HOVER, hwnd, 250);
     mgr_->impl_TrackMouseEvent(m);
     EXPECT_EQ(cpu_.gpr.rax, 1u);
-    bool leave = false;
-    bool hover = false;
-    u32 hover_ms = 0;
-    bridge_.query_mouse_tracking(hwnd, leave, hover, hover_ms);
-    EXPECT_TRUE(leave);
-    EXPECT_TRUE(hover);
-    EXPECT_EQ(hover_ms, 250u);
-
     // TME_QUERY reports what is armed by overwriting dwFlags/dwHoverTime.
     write_request(24, TME_QUERY, hwnd, 0);
     mgr_->impl_TrackMouseEvent(m);
@@ -227,9 +225,12 @@ TEST_F(User32ExtThunkTest, TrackMouseEventArmsQueriesAndCancels) {
     write_request(24, TME_CANCEL | TME_HOVER, hwnd, 0);
     mgr_->impl_TrackMouseEvent(m);
     EXPECT_EQ(cpu_.gpr.rax, 1u);
-    bridge_.query_mouse_tracking(hwnd, leave, hover, hover_ms);
-    EXPECT_TRUE(leave);
-    EXPECT_FALSE(hover);
+    write_request(24, TME_QUERY, 0, 0);
+    mgr_->impl_TrackMouseEvent(m);
+    EXPECT_EQ(cpu_.gpr.rax, 1u);
+    EXPECT_EQ(memory_.read_u32(BUF_ADDR + 4).value(), TME_LEAVE);
+    EXPECT_EQ(memory_.read_u64(BUF_ADDR + 8).value(), hwnd);
+    EXPECT_EQ(memory_.read_u32(BUF_ADDR + 16).value(), 0u);
 }
 
 TEST_F(User32ExtThunkTest, TouchRegistrationFlagsOwnershipAndOutputsMatchWindowsBothBitnesses) {

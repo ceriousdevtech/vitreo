@@ -26,8 +26,9 @@ GuestAddr l1_alias_of(GuestAddr base, GuestAddr min_distance) {
 
 /// BlockCache::sticky_index is private; mirror it (see block_cache.hpp).
 usize sticky_index_of(GuestAddr a) {
-    return static_cast<usize>(((a >> BlockCache::l1_index_fold()) ^ (a >> 32)) &
-                              255u);
+    const u64 set = BlockCache::l1_set_index(a);
+    const u64 above = a >> 20;
+    return static_cast<usize>((set ^ (set >> 8) ^ above ^ (above >> 8) ^ (a & 7) << 5) & 255u);
 }
 
 BasicBlock make_block(GuestAddr addr, u32 byte_len = 10, u32 instr_count = 3) {
@@ -42,7 +43,7 @@ BasicBlock make_block(GuestAddr addr, u32 byte_len = 10, u32 instr_count = 3) {
 
 class BlockCacheTest : public ::testing::Test {
 protected:
-    // Declaration order is load-bearing. ~BlockCache calls back into
+    // Declaration order matters. ~BlockCache calls back into
     // GuestMemory::release_jit_code_page for any block still holding a code
     // page, so the memory must outlive the cache. Members are destroyed in
     // reverse declaration order, which makes this ordering (memory first,
@@ -273,7 +274,7 @@ TEST_F(BlockCacheTest, EvictsLRUWhenFull) {
     small_cache.insert(make_block(0x4000));
     EXPECT_EQ(small_cache.size(), 4u);
 
-    // Insert 5th block — should evict 0x1000 (LRU)
+    // Insert 5th block -- should evict 0x1000 (LRU)
     small_cache.insert(make_block(0x5000));
     EXPECT_EQ(small_cache.size(), 4u);
     EXPECT_EQ(small_cache.lookup(0x1000), nullptr);
@@ -336,16 +337,48 @@ TEST_F(BlockCacheTest, InvalidateUnknownReturnsFalse) {
 TEST_F(BlockCacheTest, InvalidateRangeRemovesOverlapping) {
     // Block at 0x1000, length 10 => [0x1000, 0x100A)
     cache.insert(make_block(0x1000, 10));
-    // Block at 0x1008, length 10 => [0x1008, 0x1012) — overlaps
+    // Block at 0x1008, length 10 => [0x1008, 0x1012) -- overlaps
     cache.insert(make_block(0x1008, 10));
-    // Block at 0x2000, length 10 => [0x2000, 0x200A) — no overlap
+    // Block at 0x2000, length 10 => [0x2000, 0x200A) -- no overlap
     cache.insert(make_block(0x2000, 10));
 
-    // Invalidate range [0x1005, 0x100F) — overlaps first two blocks
+    // Invalidate range [0x1005, 0x100F) -- overlaps first two blocks
     usize removed = cache.invalidate_range(0x1005, 10);
     EXPECT_EQ(removed, 2u);
     EXPECT_EQ(cache.size(), 1u);
     EXPECT_NE(cache.lookup(0x2000), nullptr);
+}
+
+TEST_F(BlockCacheTest, RevalidationVisitsEachOverlappingStartOnceWhileErasing) {
+    for (bool wide : {false, true}) {
+        const GuestAddr base = wide ? 0x100002000ull : 0x2000ull;
+        for (unsigned count : {32u, 33u}) {
+            // Start one block on the previous page. A write on this page
+            // overlaps it, and a subsequent two-page write sees it twice
+            // in the index but must revalidate it only once.
+            for (unsigned i = 0; i < count; ++i) {
+                auto block = make_block(base - 4 + i * 8, 8);
+                block.is_64bit = wide;
+                cache.insert(std::move(block));
+            }
+            std::vector<unsigned> visits(count);
+            auto keep_even = [&](const BasicBlock& block) {
+                const auto i = (block.start_addr - (base - 4)) / 8;
+                ++visits.at(i);
+                return i % 2 == 0;
+            };
+            EXPECT_EQ(cache.revalidate_range(base, count * 8, keep_even), count / 2);
+            for (unsigned i = 0; i < count; ++i) {
+                EXPECT_EQ(visits[i], 1u);
+                EXPECT_EQ(cache.lookup(base - 4 + i * 8) != nullptr, i % 2 == 0);
+            }
+            EXPECT_EQ(cache.revalidate_range(base - 1, 2, keep_even), 0u);
+            EXPECT_EQ(visits[0], 2u);
+            EXPECT_EQ(cache.invalidate_range(base, count * 8), (count + 1) / 2);
+            EXPECT_EQ(cache.size(), 0u);
+            EXPECT_TRUE(cache.range_is_code_free(base - 4, count * 8));
+        }
+    }
 }
 
 // 9. InvalidateRangeIgnoresNonOverlapping
@@ -493,6 +526,40 @@ TEST_F(BlockCacheTest, L1AndHashHitsAreSplit) {
     EXPECT_EQ(cache.hash_hits(), 1u);
 }
 
+TEST_F(BlockCacheTest, L1HitRefreshesMatchedOwnerAfterPublication) {
+    using Lookup = BasicBlock* (BlockCache::*)(GuestAddr);
+    for (Lookup lookup : {&BlockCache::lookup, &BlockCache::lookup_fast}) {
+        BlockCache local_cache;
+        constexpr GuestAddr target = 0x1000;
+        const GuestAddr alias = l1_alias_of(target, 0x1000);
+        ASSERT_NE(alias, 0u);
+        BasicBlock* block = local_cache.insert(make_block(target));
+        BasicBlock* other = local_cache.insert(make_block(alias));
+        ASSERT_NE(block, nullptr);
+        ASSERT_NE(other, nullptr);
+
+        const usize idx = BlockCache::l1_index(target);
+        ASSERT_EQ(local_cache.l1_view(idx + 1).block, block);
+        ASSERT_EQ(local_cache.l1_view(idx + 1).link_code, nullptr);
+        u32 code_word = 0;
+        block->compiled_link_code = &code_word;
+        block->compiled_pin_layout = 7;
+
+        EXPECT_EQ((local_cache.*lookup)(target), block);
+        const bool way0 = local_cache.l1_view(idx).block == block;
+        const auto matched = local_cache.l1_view(way0 ? idx : idx + 1);
+        const auto neighbor = local_cache.l1_view(way0 ? idx + 1 : idx);
+        EXPECT_EQ(matched.block, block);
+        EXPECT_EQ(matched.tag, target);
+        EXPECT_EQ(matched.link_code, &code_word);
+        EXPECT_EQ(matched.block->compiled_pin_layout, 7u);
+        EXPECT_EQ(matched.shared_entry, 0u);
+        EXPECT_EQ(neighbor.block, other);
+        EXPECT_EQ(neighbor.tag, alias);
+        EXPECT_EQ(neighbor.link_code, nullptr);
+    }
+}
+
 TEST_F(BlockCacheTest, LookupFastFillsL1WithoutAlwaysPromoting) {
     // Force the hash path: steal the sticky slot for 0x1000, then displace
     // it from L1 with a 256 KiB alias. lookup_fast must still find it via
@@ -539,45 +606,145 @@ TEST_F(BlockCacheTest, LookupFastLastHitSkipsL1AndHash) {
     const u64 hash_before = cache.hash_hits();
     const u64 hits_before = cache.total_hits();
 
-    // Same RIP again: last-hit compare only — no L1/hash counter bumps.
+    // Same RIP again: last-hit compare only -- no L1/hash counter bumps.
     EXPECT_NE(cache.lookup_fast(0x1000), nullptr);
     EXPECT_EQ(cache.l1_hits(), l1_before);
     EXPECT_EQ(cache.hash_hits(), hash_before);
     EXPECT_EQ(cache.total_hits(), hits_before + 1u);
 }
 
-TEST_F(BlockCacheTest, InstallL1PrefersCoveringBlock) {
-    constexpr GuestAddr kCover = 0x1000;
-    // Far enough out to need a real alias search, close enough that one
-    // decoded block can still span the gap (byte_length below covers it).
-    const GuestAddr kSuffix = l1_alias_of(kCover, BlockCache::l1_capacity());
-    ASSERT_NE(kSuffix, 0u);
-    // Exact-index aliases can still overlap when a decoded block spans a full
-    // L1 window. A suffix insert/lookup must not
-    // displace the covering block from L1 (JIT linked continues key on
-    // start_addr match).
-    ASSERT_EQ(BlockCache::l1_index(kCover), BlockCache::l1_index(kSuffix));
+// 70,000 blocks over 3 MB of generated code stay resident: the dispatcher's
+// hash map must not serve a working set of that size.
+TEST_F(BlockCacheTest, L1HoldsALargeWorkingSet) {
+    BlockCache big(1u << 20);
+    constexpr u32 kBlocks = 70'000;
+    const auto addr = [](u32 i) { return GuestAddr{0x3FF7'0000'0000} + GuestAddr{i} * 45; };
+    for (u32 i = 0; i < kBlocks; ++i) big.insert(make_block(addr(i)));
+    // A block whose set was full when the table was still smaller comes back
+    // with its first lookup.
+    for (u32 i = 0; i < kBlocks; ++i) ASSERT_NE(big.lookup_fast(addr(i)), nullptr);
+    const u64 before = big.hash_hits();
+    for (u32 i = 0; i < kBlocks; ++i) ASSERT_NE(big.lookup_fast(addr(i)), nullptr);
+    EXPECT_LT(big.hash_hits() - before, kBlocks / 10);
+    for (u32 i = 0; i < kBlocks; ++i) big.invalidate(addr(i));
+    for (usize i = 0; i < BlockCache::l1_capacity(); ++i) {
+        ASSERT_EQ(big.l1_view(i).tag, 0u);
+        ASSERT_EQ(big.l1_view(i).block, nullptr);
+    }
+}
 
-    BasicBlock cover = make_block(kCover);
-    cover.byte_length = static_cast<u32>(kSuffix - kCover + 16);
-    BasicBlock suffix = make_block(kSuffix);
-    suffix.byte_length = 8;
+// A thread with few blocks has a small table, seen again and again across the
+// window the emitted index reaches. It grows under the code that reads it, at
+// the same address, and keeps what it holds.
+TEST_F(BlockCacheTest, L1GrowsInPlaceWithItsBlocks) {
+    BlockCache local(1u << 20);
+    const auto* const base = local.l1_base();
+    const usize first = local.l1_entries();
+    ASSERT_LT(first, BlockCache::l1_capacity());
+    const auto addr = [](u32 i) { return GuestAddr{0x1'4000'0000} + GuestAddr{i} * 40; };
+    // One entry shows at every place of the window that its address may index.
+    local.insert(make_block(addr(0)));
+    const usize home = BlockCache::l1_index(addr(0));
+    for (usize at = home % first; at < BlockCache::l1_capacity(); at += first) {
+        ASSERT_EQ(local.l1_view(at).tag, addr(0));
+    }
+    usize sizes = 1;
+    for (u32 i = 1; i < 60'000; ++i) {
+        const usize before = local.l1_entries();
+        std::vector<GuestAddr> held;
+        for (u32 k = i > 64 ? i - 64 : 0; k < i; ++k) {
+            const usize set = BlockCache::l1_index(addr(k));
+            if (local.l1_view(set).tag == addr(k) || local.l1_view(set + 1).tag == addr(k)) {
+                held.push_back(addr(k));
+            }
+        }
+        local.insert(make_block(addr(i)));
+        ASSERT_EQ(local.l1_base(), base);
+        if (local.l1_entries() == before) continue;
+        ++sizes;
+        ASSERT_EQ(local.l1_entries(), before * 2);
+        usize lost = 0;
+        for (const GuestAddr a : held) {
+            const usize set = BlockCache::l1_index(a);
+            if (local.l1_view(set).tag != a && local.l1_view(set + 1).tag != a) ++lost;
+        }
+        EXPECT_LE(lost, 1u) << "at " << i;  // the new block's own set may drop one
+    }
+    EXPECT_EQ(local.l1_entries(), BlockCache::l1_capacity());
+    EXPECT_GT(sizes, 2u);
+    local.clear();
+    for (usize i = 0; i < BlockCache::l1_capacity(); ++i) {
+        ASSERT_EQ(local.l1_view(i).tag, 0u);
+    }
+}
 
-    cache.insert(std::move(cover));
-    EXPECT_EQ(cache.l1_base()[BlockCache::l1_index(kCover)].block->start_addr,
-              kCover);
+// Few blocks may still displace each other for good: more of them than a set
+// has ways, at a distance the small table folds onto one set.
+TEST_F(BlockCacheTest, L1GrowsUnderBlocksThatDisplaceEachOther) {
+    BlockCache local(1u << 20);
+    const usize first = local.l1_entries();
+    const GuestAddr base = 0x40'0000;
+    std::vector<GuestAddr> same;
+    for (GuestAddr a = base; same.size() < 2 * BlockCache::kL1Ways; a += 16) {
+        if (BlockCache::l1_index(a) % first == BlockCache::l1_index(base) % first) same.push_back(a);
+    }
+    for (const GuestAddr a : same) local.insert(make_block(a));
+    const auto run = [&](u32 rounds) {
+        for (u32 i = 0; i < rounds; ++i) {
+            for (const GuestAddr a : same) ASSERT_EQ(local.lookup_fast(a)->start_addr, a);
+        }
+    };
+    // Now and then costs nothing worth the memory.
+    run(100);
+    EXPECT_EQ(local.l1_entries(), first);
+    run(100'000);
+    EXPECT_GT(local.l1_entries(), first);
+    // Wide enough to hold them all, it neither misses nor grows any more.
+    const usize wide = local.l1_entries();
+    run(100'000);
+    EXPECT_EQ(local.l1_entries(), wide);
+    EXPECT_LT(wide, BlockCache::l1_capacity());
+    for (const GuestAddr a : same) {
+        const usize set = BlockCache::l1_index(a);
+        EXPECT_TRUE(local.l1_view(set).tag == a || local.l1_view(set + 1).tag == a);
+    }
+}
 
-    cache.insert(std::move(suffix));
-    EXPECT_EQ(cache.l1_base()[BlockCache::l1_index(kCover)].block->start_addr,
-              kCover);
+// A block and a start inside it share a set. Linked code enters both, so
+// neither may keep the other out, in either order of insertion.
+TEST_F(BlockCacheTest, L1HoldsABlockAndTheStartInsideIt) {
+    for (const bool cover_first : {true, false}) {
+        SCOPED_TRACE(cover_first);
+        BlockCache local_cache;
+        const BasicBlock cover = make_block(0x1000);
+        const BasicBlock suffix = make_block(0x1002, 8);
+        ASSERT_EQ(BlockCache::l1_index(0x1000), BlockCache::l1_index(0x1002));
+        local_cache.insert(cover_first ? cover : suffix);
+        local_cache.insert(cover_first ? suffix : cover);
+        for (int pass = 0; pass < 2; ++pass) {
+            for (const GuestAddr start : {0x1000u, 0x1002u}) {
+                ASSERT_NE(local_cache.lookup(start), nullptr);
+                ASSERT_NE(local_cache.lookup_fast(start), nullptr);
+            }
+        }
+        EXPECT_EQ(local_cache.hash_hits(), 0u);
+        const usize set = BlockCache::l1_index(0x1000);
+        EXPECT_EQ(local_cache.l1_view(set).tag + local_cache.l1_view(set + 1).tag, 0x2002u);
+    }
+}
 
-    EXPECT_NE(cache.lookup(kSuffix), nullptr);
-    EXPECT_EQ(cache.l1_base()[BlockCache::l1_index(kCover)].block->start_addr,
-              kCover);
-
-    EXPECT_NE(cache.lookup_fast(kSuffix), nullptr);
-    EXPECT_EQ(cache.l1_base()[BlockCache::l1_index(kCover)].block->start_addr,
-              kCover);
+// Three 5-byte CALLs in a row have three return sites 5 bytes apart. All of
+// them stay resident wherever the first one lies in its window.
+TEST_F(BlockCacheTest, L1HoldsTheReturnSitesOfAdjacentCalls) {
+    for (GuestAddr first = 0x1000; first < 0x1010; ++first) {
+        SCOPED_TRACE(first);
+        BlockCache local_cache;
+        for (GuestAddr i = 0; i < 4; ++i) local_cache.insert(make_block(first + i * 5, 5));
+        for (GuestAddr i = 0; i < 4; ++i) {
+            ASSERT_NE(local_cache.lookup_fast(first + i * 5), nullptr);
+        }
+        EXPECT_EQ(local_cache.hash_hits(), 0u);
+    }
 }
 
 TEST_F(BlockCacheTest, LookupFastStickySurvivesL1AliasThrash) {
@@ -647,7 +814,7 @@ TEST_F(BlockCacheTest, FindCoveringMidBodyNotExactStart) {
     BasicBlock* mid = cache.find_covering(0x1004);
     ASSERT_NE(mid, nullptr);
     EXPECT_EQ(mid->start_addr, 0x1000u);
-    // Exact start is not "covering" — diagnostics probe for mid-block only.
+    // Exact start is not "covering" -- diagnostics probe for mid-block only.
     EXPECT_EQ(cache.find_covering(0x1000), nullptr);
     EXPECT_EQ(cache.find_covering(0x100A), nullptr);
     EXPECT_EQ(cache.find_covering(0x2000), nullptr);
@@ -682,7 +849,7 @@ TEST_F(BlockCacheTest, InsertDuplicateUpdatesBlock) {
 // An arena retire drops compiled code but keeps the decode. A block that was
 // published fully-native no longer HAS a decode (publish_compiled releases it
 // once generated code stops referring to it) while instruction_count stays
-// set, so keeping that entry would leave it recompilable — and both
+// set, so keeping that entry would leave it recompilable -- and both
 // JitCompiler::compile and the interpreter block path walk
 // [0, instruction_count) through `instructions`. Such an entry must be evicted
 // so the next execution re-decodes.

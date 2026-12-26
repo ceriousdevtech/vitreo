@@ -1,17 +1,15 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file ws2_32_protocol.cpp
-/// @brief WSAEnumProtocols and AcceptEx address helpers.
+/// @brief WSAEnumProtocols and the AcceptEx family.
 ///
-/// Closed cut from ws2_32.cpp — verified with plan_extraction.py.
-
-/// @file ws2_32.cpp
-/// @brief Implementation of ws2_32.dll API stubs (Winsock 2)
+/// WSAEnumProtocolsA/W report the TCP/UDP catalog entries; AcceptEx and
+/// GetAcceptExSockaddrs share the address block written to the output buffer.
 
 #include "ws2_32.hpp"
 #include "winapi/networking/ws2_32/ws2_32_internal.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -21,13 +19,11 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
-#include <ctime>
-#include <chrono>
-#include <condition_variable>
 #include <cstdlib>
+#include <memory>
 #include <string>
-#include <thread>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 #ifdef __APPLE__
@@ -47,10 +43,10 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ws2_32 {
 
 // -----------------------------------------------------------------------------
-// WSAEnumProtocolsA/W — report the TCP/UDP AF_INET catalog entries
+// WSAEnumProtocolsA/W -- report the TCP/UDP AF_INET catalog entries
 // -----------------------------------------------------------------------------
 // Real ws2_32.dll exports these at ordinals 101 (A) and 102 (W). Ordinal 101
 // is imported by ordinal. A missing ordinal installs a fail-thunk that returns
@@ -190,15 +186,330 @@ void write_acceptex_addrs(GuestMemory& memory, GuestAddr output_buf,
 
 } // namespace
 
+// Everything the reactor needs to finish an AcceptEx once the call has
+// returned.
+struct PendingAcceptRequest {
+    u32 listen_socket;
+    u32 accept_socket;
+    int listen_fd;
+    int accept_fd;
+    GuestMemory* memory;
+    GuestAddr overlapped;
+    bool is_64bit;
+    GuestAddr output_buf;
+    u32 recv_len;
+    u32 local_len;
+    u32 remote_len;
+    GuestAddr bytes_received_ptr;
+    // The accepted connection while it waits for its first data.
+    int accepted_fd = -1;
+    sockaddr_storage peer{};
+    socklen_t peer_len = 0;
+};
+
+void release_pending_accept(PendingAcceptRequest& request) {
+    if (request.accepted_fd < 0) return;
+    ::close(request.accepted_fd);
+    request.accepted_fd = -1;
+}
+
+namespace {
+
+// A request the reactor finished under the lock, completed once it is
+// released.
+struct ServedAccept {
+    std::shared_ptr<PendingAcceptRequest> request;
+    int new_fd = -1;
+    sockaddr_storage peer{};
+    socklen_t peer_len = 0;
+    u32 nt_status = STATUS_SUCCESS;
+    u32 win_error = 0;
+    std::vector<u8> data;
+};
+
+ServedAccept failed_accept(std::shared_ptr<PendingAcceptRequest> request,
+                           u32 win_error) {
+    ServedAccept served;
+    served.request = std::move(request);
+    served.nt_status = 0xC0000001u;
+    served.win_error = win_error;
+    return served;
+}
+
+ServedAccept accepted(std::shared_ptr<PendingAcceptRequest> request,
+                      int new_fd, const sockaddr_storage& peer,
+                      socklen_t peer_len, std::vector<u8> data = {}) {
+    ServedAccept served;
+    served.request = std::move(request);
+    served.new_fd = new_fd;
+    served.peer = peer;
+    served.peer_len = peer_len;
+    served.data = std::move(data);
+    return served;
+}
+
+void complete_served_accept(Ws2Manager& mgr, const ServedAccept& served) {
+    const PendingAcceptRequest& req = *served.request;
+    const u32 received = static_cast<u32>(served.data.size());
+    if (served.win_error == 0 && served.new_fd >= 0) {
+        ::close(req.accept_fd);
+        mgr.replace_native_fd(req.accept_socket, served.new_fd);
+        if (!served.data.empty() && req.memory) {
+            (void)req.memory->write_bytes(req.output_buf, served.data.data(),
+                                          served.data.size());
+        }
+        sockaddr_storage local_ss{};
+        socklen_t local_sslen = sizeof(local_ss);
+        (void)::getsockname(served.new_fd, reinterpret_cast<sockaddr*>(&local_ss),
+                            &local_sslen);
+        if (req.memory) {
+            write_acceptex_addrs(*req.memory, req.output_buf, req.recv_len,
+                                 req.local_len, req.remote_len, local_ss,
+                                 served.peer);
+        }
+        if (req.bytes_received_ptr && req.memory) {
+            (void)req.memory->write_u32(req.bytes_received_ptr, received);
+        }
+        MappedSockaddr peer{};
+        peer.ss = served.peer;
+        peer.len = served.peer_len;
+        char addr_str[INET6_ADDRSTRLEN] = {};
+        u16 port = 0;
+        format_mapped_sockaddr(peer, addr_str, sizeof(addr_str), &port);
+        ipc::ipc_log("AcceptEx complete listen=0x%x -> accept=0x%x peer=%s:%u",
+                     req.listen_socket, req.accept_socket, addr_str,
+                     static_cast<unsigned>(port));
+    } else if (served.new_fd >= 0) {
+        ::close(served.new_fd);
+    }
+    mgr.notify_overlapped_completion(
+        static_cast<Handle>(req.listen_socket), received, req.overlapped,
+        req.is_64bit, served.nt_status, served.win_error,
+        /*completed_synchronously=*/false);
+}
+
+std::vector<std::shared_ptr<PendingAcceptRequest>> queued_accepts_locked(
+    Ws2Manager& mgr, u32 listen_socket) {
+    auto qit = mgr.m_pending_accepts.find(listen_socket);
+    if (qit == mgr.m_pending_accepts.end()) return {};
+    return {qit->second.begin(), qit->second.end()};
+}
+
+// Take a request the reactor is about to complete out of both tables.
+void retire_accept_locked(Ws2Manager& mgr, const PendingAcceptRequest& request) {
+    (void)mgr.consume_pending_socket_io_locked(request.overlapped);
+    auto qit = mgr.m_pending_accepts.find(request.listen_socket);
+    if (qit == mgr.m_pending_accepts.end()) return;
+    std::erase_if(qit->second, [&request](const auto& queued) {
+        return queued.get() == &request;
+    });
+    if (qit->second.empty()) mgr.m_pending_accepts.erase(qit);
+}
+
+// Drop the queued requests the reactor must not serve, closing any
+// connection they accepted: one already completed (closesocket, CancelIoEx),
+// one teardown cancelled without a completion, and one whose listening socket
+// no longer owns the host fd it was issued on -- never accept on a stale fd;
+// that one completes aborted.
+void drop_stale_accepts_locked(Ws2Manager& mgr, u32 listen_socket,
+                               int native_fd, std::vector<ServedAccept>& served) {
+    for (auto& req : queued_accepts_locked(mgr, listen_socket)) {
+        const auto it = mgr.m_pending_socket_io.find(req->overlapped);
+        const bool pending = it != mgr.m_pending_socket_io.end();
+        if (pending && !it->second.cancel && req->listen_fd == native_fd) continue;
+        release_pending_accept(*req);
+        const bool abort = pending && !it->second.cancel;
+        retire_accept_locked(mgr, *req);
+        if (abort) {
+            ServedAccept& done = served.emplace_back(failed_accept(std::move(req), 0));
+            done.nt_status = STATUS_CANCELLED;
+            done.win_error = WSA_OPERATION_ABORTED;
+        }
+    }
+}
+
+// True when the listening socket has a connection to accept; requests waiting
+// for one fail when the readiness check itself reports an error.
+bool listen_ready_locked(Ws2Manager& mgr, int listen_fd,
+                         const std::vector<std::shared_ptr<PendingAcceptRequest>>& waiting,
+                         std::vector<ServedAccept>& served) {
+    struct pollfd pfd{};
+    pfd.fd = listen_fd;
+    pfd.events = POLLIN | POLLERR | POLLHUP;
+    int pr = 0;
+    do {
+        pr = ::poll(&pfd, 1, 0);
+    } while (pr < 0 && errno == EINTR);
+    if (pr == 0) return false;
+    u32 win_error = 0;
+    if (pr < 0) {
+        win_error = Ws2Manager::errno_to_wsa(errno);
+    } else if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+        win_error = WSAENOTSOCK;
+    } else {
+        return true;
+    }
+    for (const auto& req : waiting) {
+        retire_accept_locked(mgr, *req);
+        served.push_back(failed_accept(req, win_error));
+    }
+    return false;
+}
+
+// One accepted connection for @p req: complete it, or keep it waiting for
+// its first data on a read filter of its own.
+void take_connection_locked(Ws2Manager& mgr, u32 listen_socket,
+                            const std::shared_ptr<PendingAcceptRequest>& req,
+                            int new_fd, const sockaddr_storage& peer,
+                            socklen_t peer_len, std::vector<ServedAccept>& served) {
+    if (req->recv_len == 0) {
+        retire_accept_locked(mgr, *req);
+        served.push_back(accepted(req, new_fd, peer, peer_len));
+        return;
+    }
+    req->accepted_fd = new_fd;
+    req->peer = peer;
+    req->peer_len = peer_len;
+    const int err = mgr.arm_socket_io_read(new_fd, listen_socket);
+    if (err == 0) return;
+    release_pending_accept(*req);
+    retire_accept_locked(mgr, *req);
+    served.push_back(failed_accept(req, Ws2Manager::errno_to_wsa(err)));
+}
+
+// Accept connections for the requests waiting on the listening socket, in
+// issue order, until it has none left. The reactor must never block, whatever
+// mode the guest left the listening socket in.
+void accept_connections_locked(Ws2Manager& mgr, u32 listen_socket,
+                               int listen_fd, std::vector<ServedAccept>& served) {
+    std::vector<std::shared_ptr<PendingAcceptRequest>> waiting;
+    for (auto& req : queued_accepts_locked(mgr, listen_socket)) {
+        if (req->accepted_fd < 0) waiting.push_back(std::move(req));
+    }
+    if (waiting.empty() || !listen_ready_locked(mgr, listen_fd, waiting, served)) return;
+    const int flags = ::fcntl(listen_fd, F_GETFL, 0);
+    const bool toggle = flags >= 0 && (flags & O_NONBLOCK) == 0;
+    if (toggle) (void)::fcntl(listen_fd, F_SETFL, flags | O_NONBLOCK);
+    for (const auto& req : waiting) {
+        sockaddr_storage peer{};
+        socklen_t peer_len = sizeof(peer);
+        int new_fd = -1;
+        do {
+            const IoPendingScope in_socket_request;  // GetThreadIOPendingFlag: may block
+            new_fd = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&peer), &peer_len);
+        } while (new_fd < 0 && errno == EINTR);
+        if (new_fd < 0) {
+            const int err = errno;
+            if (err == EAGAIN || err == EWOULDBLOCK) break;
+            retire_accept_locked(mgr, *req);
+            served.push_back(failed_accept(req, Ws2Manager::errno_to_wsa(err)));
+            continue;
+        }
+        take_connection_locked(mgr, listen_socket, req, new_fd, peer, peer_len, served);
+    }
+    if (toggle) (void)::fcntl(listen_fd, F_SETFL, flags);
+}
+
+// Learn AcceptEx: with dwReceiveDataLength > 0 the request completes once
+// the first block of data (or the peer's close, with 0 bytes) is read, at
+// most dwReceiveDataLength of it.
+void receive_first_data_locked(Ws2Manager& mgr, u32 listen_socket,
+                               std::vector<ServedAccept>& served) {
+    for (auto& req : queued_accepts_locked(mgr, listen_socket)) {
+        if (req->accepted_fd < 0) continue;
+        std::vector<u8> first(req->recv_len);
+        ssize_t got = -1;
+        do {
+            got = ::recv(req->accepted_fd, first.data(), req->recv_len, MSG_DONTWAIT);
+        } while (got < 0 && errno == EINTR);
+        const int err = errno;
+        if (got < 0 && (err == EAGAIN || err == EWOULDBLOCK)) continue;
+        retire_accept_locked(mgr, *req);
+        if (got < 0) {
+            release_pending_accept(*req);
+            served.push_back(failed_accept(std::move(req), Ws2Manager::errno_to_wsa(err)));
+            continue;
+        }
+        first.resize(static_cast<usize>(got));
+        mgr.disarm_socket_io_read(req->accepted_fd);
+        const int new_fd = std::exchange(req->accepted_fd, -1);
+        const sockaddr_storage peer = req->peer;
+        const socklen_t peer_len = req->peer_len;
+        served.push_back(accepted(std::move(req), new_fd, peer, peer_len, std::move(first)));
+    }
+}
+
+void append_served_accepts(Ws2Manager& mgr, std::vector<ServedAccept> served,
+                           SocketIoCompletions& done) {
+    if (served.empty()) return;
+    done.emplace_back([&mgr, served = std::move(served)] {
+        for (const ServedAccept& accept : served) complete_served_accept(mgr, accept);
+    });
+}
+
+// Hand a pending AcceptEx to the reactor. False (last error set) when the
+// reactor cannot run.
+bool queue_pending_accept(Ws2Manager& mgr,
+                          std::shared_ptr<PendingAcceptRequest> request) {
+    const u32 listen_socket = request->listen_socket;
+    const GuestAddr overlapped = request->overlapped;
+    int err = 0;
+    {
+        std::lock_guard<std::mutex> lock(mgr.m_overlapped_socket_io_mutex);
+        mgr.track_pending_socket_io(listen_socket, overlapped,
+                                    ThreadManager::get_current_thread_id_static(), 0,
+                                    request->is_64bit);
+        mgr.m_pending_accepts[listen_socket].push_back(request);
+        err = mgr.wake_socket_io_locked(listen_socket);
+        if (err != 0) retire_accept_locked(mgr, *request);
+    }
+    if (err == 0) return true;
+    static std::atomic<bool> once{false};
+    if (!once.exchange(true)) {
+        std::fprintf(stderr,
+                     "[vitreo] ws2_32!AcceptEx: socket reactor unavailable "
+                     "(errno=%d); AcceptEx requests that would pend fail\n",
+                     err);
+    }
+    mgr.set_last_error(Ws2Manager::errno_to_wsa(err));
+    return false;
+}
+
+} // namespace
+
+bool Ws2Manager::serve_pending_accepts_locked(u32 guest_socket, int native_fd,
+                                              SocketIoCompletions& done) {
+    if (!m_pending_accepts.contains(guest_socket)) return false;
+    std::vector<ServedAccept> served;
+    drop_stale_accepts_locked(*this, guest_socket, native_fd, served);
+    accept_connections_locked(*this, guest_socket, native_fd, served);
+    receive_first_data_locked(*this, guest_socket, served);
+    append_served_accepts(*this, std::move(served), done);
+    const auto queued = queued_accepts_locked(*this, guest_socket);
+    return std::any_of(queued.begin(), queued.end(),
+                       [](const auto& req) { return req->accepted_fd < 0; });
+}
+
+void Ws2Manager::fail_pending_accepts_locked(u32 guest_socket, int err,
+                                             SocketIoCompletions& done) {
+    std::vector<ServedAccept> served;
+    for (auto& req : queued_accepts_locked(*this, guest_socket)) {
+        if (req->accepted_fd >= 0) continue;
+        retire_accept_locked(*this, *req);
+        served.push_back(failed_accept(std::move(req), errno_to_wsa(err)));
+    }
+    append_served_accepts(*this, std::move(served), done);
+}
+
 // -----------------------------------------------------------------------------
-// AcceptEx — Async accept with initial data receive
+// AcceptEx -- Async accept with initial data receive
 // -----------------------------------------------------------------------------
 void ws2_AcceptEx(Marshaler& m, Ws2Manager& mgr) {
     // BOOL AcceptEx(SOCKET sListenSocket, SOCKET sAcceptSocket,
     //               PVOID lpOutputBuffer, DWORD dwReceiveDataLength,
     //               DWORD dwLocalAddressLength, DWORD dwRemoteAddressLength,
     //               LPDWORD lpdwBytesReceived, LPOVERLAPPED lpOverlapped)
-    // Contract: Learn mswsock!AcceptEx — with lpOverlapped, a would-block
+    // Contract: Learn mswsock!AcceptEx -- with lpOverlapped, a would-block
     // listen completes later via IOCP/event; never fabricate success.
     u32 listen_socket = static_cast<u32>(m.arg(0));
     u32 accept_socket = static_cast<u32>(m.arg(1));
@@ -281,12 +592,13 @@ void ws2_AcceptEx(Marshaler& m, Ws2Manager& mgr) {
 
     // Learn AcceptEx: with dwReceiveDataLength > 0 the request "will not
     // complete until a connection is accepted and data is read", so it never
-    // completes inline; the worker accepts and then waits for the first block.
+    // completes inline; the reactor accepts and then waits for the first block.
     sockaddr_storage remote_ss{};
     socklen_t remote_sslen = sizeof(remote_ss);
     int new_fd = -1;
     int accept_errno = EAGAIN;
     if (recv_len == 0) {
+        const IoPendingScope in_socket_request;  // GetThreadIOPendingFlag: may block
         new_fd = ::accept(listen_fd, reinterpret_cast<sockaddr*>(&remote_ss),
                           &remote_sslen);
         accept_errno = errno;
@@ -335,145 +647,13 @@ void ws2_AcceptEx(Marshaler& m, Ws2Manager& mgr) {
         (void)memory->write_u32(overlapped + 4, 0);
     }
 
-    {
-        ReapedWorkers::Finished finished;
-        std::lock_guard<std::mutex> lock(mgr.m_overlapped_socket_io_mutex);
-        mgr.track_pending_socket_io(listen_socket, overlapped);
-        mgr.m_overlapped_socket_io_workers.spawn(
-            [&mgr, listen_socket, accept_socket, listen_fd, accept_fd, memory,
-             overlapped, is_64bit, output_buf, recv_len, local_len, remote_len,
-             bytes_received_ptr](std::stop_token stop_token) {
-                auto still_active = [&]() -> bool {
-                    std::lock_guard<std::mutex> lk(
-                        mgr.m_overlapped_socket_io_mutex);
-                    auto it = mgr.m_pending_socket_io.find(overlapped);
-                    return it != mgr.m_pending_socket_io.end() &&
-                           !it->second.cancel;
-                };
-                auto finish = [&](int new_fd, sockaddr_storage remote,
-                                  socklen_t remote_host_len, u32 nt_status,
-                                  u32 win_error, u32 received = 0) {
-                    const auto pending =
-                        mgr.consume_pending_socket_io(overlapped);
-                    if (!pending.has_value() || *pending) {
-                        if (new_fd >= 0) ::close(new_fd);
-                        return;
-                    }
-                    if (win_error == 0 && new_fd >= 0) {
-                        ::close(accept_fd);
-                        mgr.replace_native_fd(accept_socket, new_fd);
-
-                        sockaddr_storage local_ss{};
-                        socklen_t local_sslen = sizeof(local_ss);
-                        (void)::getsockname(
-                            new_fd, reinterpret_cast<sockaddr*>(&local_ss),
-                            &local_sslen);
-                        if (memory) {
-                            write_acceptex_addrs(*memory, output_buf, recv_len,
-                                                 local_len, remote_len, local_ss,
-                                                 remote);
-                        }
-                        if (bytes_received_ptr && memory) {
-                            (void)memory->write_u32(bytes_received_ptr, received);
-                        }
-
-                        MappedSockaddr peer{};
-                        peer.ss = remote;
-                        peer.len = remote_host_len;
-                        char addr_str[INET6_ADDRSTRLEN] = {};
-                        u16 port = 0;
-                        format_mapped_sockaddr(peer, addr_str, sizeof(addr_str),
-                                               &port);
-                        ipc::ipc_log(
-                            "AcceptEx complete listen=0x%x -> accept=0x%x "
-                            "peer=%s:%u",
-                            listen_socket, accept_socket, addr_str,
-                            static_cast<unsigned>(port));
-                    } else if (new_fd >= 0) {
-                        ::close(new_fd);
-                    }
-                    mgr.notify_overlapped_completion(
-                        static_cast<Handle>(listen_socket), received, overlapped,
-                        is_64bit, nt_status, win_error,
-                        /*completed_synchronously=*/false);
-                };
-
-                for (;;) {
-                    if (stop_token.stop_requested() || !still_active()) {
-                        (void)mgr.consume_pending_socket_io(overlapped);
-                        return;
-                    }
-                    struct pollfd pfd{};
-                    pfd.fd = listen_fd;
-                    pfd.events = POLLIN | POLLERR | POLLHUP;
-                    const int pr = ::poll(&pfd, 1, 50);
-                    if (pr < 0) {
-                        if (errno == EINTR) continue;
-                        finish(-1, {}, 0, 0xC0000001u,
-                               Ws2Manager::errno_to_wsa(errno));
-                        return;
-                    }
-                    if (pr == 0) continue;
-                    if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
-                        finish(-1, {}, 0, 0xC0000001u, WSAENOTSOCK);
-                        return;
-                    }
-
-                    sockaddr_storage remote{};
-                    socklen_t rlen = sizeof(remote);
-                    const int new_fd = ::accept(
-                        listen_fd, reinterpret_cast<sockaddr*>(&remote), &rlen);
-                    if (new_fd < 0) {
-                        if (errno == EAGAIN || errno == EWOULDBLOCK ||
-                            errno == EINTR) {
-                            continue;
-                        }
-                        finish(-1, {}, 0, 0xC0000001u,
-                               Ws2Manager::errno_to_wsa(errno));
-                        return;
-                    }
-                    if (recv_len == 0) {
-                        finish(new_fd, remote, rlen, STATUS_SUCCESS, 0);
-                        return;
-                    }
-                    // Wait for the first block of data (or the peer's close,
-                    // which completes with 0 bytes), read at most
-                    // dwReceiveDataLength into the front of lpOutputBuffer.
-                    for (;;) {
-                        if (stop_token.stop_requested() || !still_active()) {
-                            ::close(new_fd);
-                            (void)mgr.consume_pending_socket_io(overlapped);
-                            return;
-                        }
-                        struct pollfd dfd{};
-                        dfd.fd = new_fd;
-                        dfd.events = POLLIN | POLLHUP | POLLERR;
-                        const int dr = ::poll(&dfd, 1, 50);
-                        if (dr < 0 && errno == EINTR) continue;
-                        if (dr == 0) continue;
-                        std::vector<u8> first(recv_len);
-                        const ssize_t got =
-                            ::recv(new_fd, first.data(), recv_len, MSG_DONTWAIT);
-                        if (got < 0) {
-                            if (errno == EAGAIN || errno == EWOULDBLOCK ||
-                                errno == EINTR) {
-                                continue;
-                            }
-                            const u32 wsa = Ws2Manager::errno_to_wsa(errno);
-                            ::close(new_fd);
-                            finish(-1, {}, 0, 0xC0000001u, wsa);
-                            return;
-                        }
-                        if (got > 0 && memory) {
-                            (void)memory->write_bytes(output_buf, first.data(),
-                                                      static_cast<usize>(got));
-                        }
-                        finish(new_fd, remote, rlen, STATUS_SUCCESS, 0,
-                               static_cast<u32>(got));
-                        return;
-                    }
-                }
-            }, finished);
+    if (!queue_pending_accept(
+            mgr, std::make_shared<PendingAcceptRequest>(PendingAcceptRequest{
+                     listen_socket, accept_socket, listen_fd, accept_fd, memory,
+                     overlapped, is_64bit, output_buf, recv_len, local_len,
+                     remote_len, bytes_received_ptr}))) {
+        m.set_return(0);
+        return;
     }
 
     mgr.set_last_error(WSA_IO_PENDING);
@@ -484,7 +664,7 @@ void ws2_AcceptEx(Marshaler& m, Ws2Manager& mgr) {
 }
 
 // -----------------------------------------------------------------------------
-// GetAcceptExSockaddrs — Extract addresses from AcceptEx buffer
+// GetAcceptExSockaddrs -- Extract addresses from AcceptEx buffer
 // -----------------------------------------------------------------------------
 void ws2_GetAcceptExSockaddrs(Marshaler& m, Ws2Manager& /*mgr*/) {
     // void GetAcceptExSockaddrs(PVOID lpOutputBuffer,
@@ -538,4 +718,4 @@ void ws2_GetAcceptExSockaddrs(Marshaler& m, Ws2Manager& /*mgr*/) {
     // No return value (void function)
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ws2_32

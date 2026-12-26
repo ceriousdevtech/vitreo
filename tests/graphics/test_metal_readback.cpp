@@ -445,6 +445,30 @@ TEST(MetalReadback, SeesUnpresentedClear) {
     EXPECT_EQ(pixels[3], 255u);  // A
 }
 
+TEST(MetalReadback, RegionReadsQueuedUploadAtNonzeroOrigin) {
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal device";
+
+    BackendTexture2DDesc desc{};
+    desc.width = desc.height = 8;
+    desc.mip_levels = 2;
+    desc.array_size = 2;
+    desc.pixel_format = PixelFormat::RGBA8Unorm;
+    auto texture = device.create_texture_2d(desc, nullptr, 0);
+    ASSERT_NE(texture, nullptr);
+    std::array<vitreo::u8, 64> source{};
+    for (unsigned byte = 0; byte < source.size(); ++byte) {
+        source[byte] = static_cast<vitreo::u8>(byte);
+    }
+    ASSERT_TRUE(texture->update_slice(1, 1, source.data(), 16));
+
+    std::vector<vitreo::u8> stripe;
+    ASSERT_TRUE(texture->readback_region(1, 1, 2, 1, 1, 2, stripe));
+    EXPECT_EQ(stripe, (std::vector<vitreo::u8>{24, 25, 26, 27, 40, 41, 42, 43}));
+    EXPECT_FALSE(texture->readback_region(1, 1, 3, 3, 1, 2, stripe));
+    EXPECT_EQ(stripe.size(), 8u);
+}
+
 TEST(MetalReadback, PrivateTextureUpdateBlitsThenReadback) {
     auto& device = MetalDevice::instance();
     if (!device.available()) {
@@ -898,7 +922,7 @@ TEST(MetalReadback, SrvMipWindowHidesCoarserLevels) {
 
     std::vector<std::uint8_t> pixels(8u * 8u * 4u, 0);
     ASSERT_TRUE(target->readback(0, pixels.data(), 32));
-    EXPECT_EQ(pixels[0], 0u);    // B — mip 0 red, not green/blue/black
+    EXPECT_EQ(pixels[0], 0u);    // B -- mip 0 red, not green/blue/black
     EXPECT_EQ(pixels[1], 0u);    // G
     EXPECT_EQ(pixels[2], 255u);  // R
     EXPECT_EQ(pixels[3], 255u);  // A
@@ -1232,8 +1256,8 @@ TEST(MetalRenderPass, DepthTestEnabledWithoutDepthTargetStillDraws) {
 // CAMetalLayer.pixelFormat throws CAMetalLayerInvalid -- an uncaught
 // NSException that aborts the host -- for any format outside its set. A DXGI
 // swap chain in R32G32B32A32_FLOAT (MTLPixelFormatRGBA32Float, 125) or a
-// depth format did exactly that (2026-09-28 D3D11 audit, area 11). The set
-// was measured on macOS 26 by assigning each MTLPixelFormat to a fresh layer.
+// depth format did exactly that. The set was measured on macOS 26 by
+// assigning each MTLPixelFormat to a fresh layer.
 TEST(MetalSwapchainFormats, LayerFormatSetMatchesCoreAnimation) {
     for (const vitreo::u32 accepted : {80u, 81u, 70u, 71u, 115u, 90u, 94u, 552u,
                                553u, 554u, 555u}) {

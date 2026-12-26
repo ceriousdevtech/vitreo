@@ -7,7 +7,9 @@
 
 #include "ir_passes.hpp"
 #include "ir_spill_frame.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
@@ -32,11 +34,13 @@ constexpr u32 kAllPasses = static_cast<u32>(Pass::FlagDemand) |
 /// applies is a runtime configuration the IR cannot see. A CF-preserving
 /// definition captures the incoming carry through `emit_lazy_cf_to_call_tmp`,
 /// which may make a helper call. Marking both as clobbering costs a fusion
-/// opportunity that `cmp ; jcc` never has anyway — nothing sits between them.
+/// opportunity that `cmp ; jcc` never has anyway -- nothing sits between them.
 [[nodiscard]] bool clobbers_nzcv(const Inst& in) noexcept {
-    if (in.op == Op::Load || in.op == Op::Store) return true;
-    // Its condition is evaluated from the lazy record, destroying NZCV.
-    if (in.op == Op::CondExit) return true;
+    if (in.op == Op::Load || in.op == Op::Store || in.op == Op::AtomicRmw)
+        return true;
+    // Its condition is evaluated from the lazy record, destroying NZCV. Over
+    // a join, host NZCV is whatever the edge taken left.
+    if (in.op == Op::CondExit || in.op == Op::Join) return true;
     // Helper calls, and Select's compare of its condition value against zero.
     if (in.op == Op::Select || in.op == Op::EvalCc || in.op == Op::Divide ||
         in.op == Op::FlagsImage || in.op == Op::FlagsInstall ||
@@ -44,6 +48,8 @@ constexpr u32 kAllPasses = static_cast<u32>(Pass::FlagDemand) |
         return true;
     }
     if (in.op == Op::DefFlags && in.operand_count == 3) return true;
+    // An FP compare or PTEST sets host flags of its own.
+    if (in.is_vector_compare()) return true;
     // ADCS/SBCS, and the carry-in setup when C is not already the carry.
     if (in.op == Op::AddCarry || in.op == Op::SubBorrow) return true;
     return false;
@@ -56,7 +62,7 @@ std::atomic<bool> g_pass_mask_ready{false};
     if (g_pass_mask_ready.load(std::memory_order_relaxed))
         return g_pass_mask.load(std::memory_order_relaxed);
     u32 mask = kAllPasses;
-    const char* env = std::getenv("VITREO_JIT_IR_PASSES");
+    const char* env = switches::core_jit::jit_ir_passes.read_now();
     if (env != nullptr && *env != '\0') {
         char* end = nullptr;
         const unsigned long parsed = std::strtoul(env, &end, 0);
@@ -93,8 +99,8 @@ u32 defining_op(const IrBlock& block, ValueId v, u32 before) noexcept {
 /// Resolve one x86 operand to something a fault handler can find: a guest
 /// register whose pin still holds it, or a literal.
 ///
-/// Anything else — a value computed into a scratch, a load result, a
-/// zero-extension — is deliberately NOT resolvable. The emitter resets its
+/// Anything else -- a value computed into a scratch, a load result, a
+/// zero-extension -- is deliberately not resolvable. The emitter resets its
 /// value-to-register map at every guest instruction boundary, so a temporary
 /// simply does not exist at the later instruction where the fault happens.
 /// That is the whole reason this analysis is restricted to register and
@@ -125,7 +131,7 @@ bool resolve_operand(const IrBlock& block, const Operand& op, u32 before,
 
 /// The records whose x86 operation the fault handler can redo, at 32 and 64
 /// bits. Kept in lockstep with `jit_rebuild_flag_record` and with publication
-/// validation — three places, deliberately, because a record the handler
+/// validation -- three places, deliberately, because a record the handler
 /// cannot rebuild must never be elided in the first place.
 bool recoverable_record(FlagState::FlagOp op) noexcept {
     switch (op) {
@@ -173,15 +179,31 @@ bool is_recoverable_merge(const IrBlock& block, const Inst& def) noexcept {
 bool leaves_cpu_flag_state_alone(Op op) noexcept {
     switch (op) {
     case Op::FlagsIn:  // names the entry state; emits nothing
+    case Op::Join:     // names the state here
     case Op::Const: case Op::GprRead: case Op::GprWrite:
-    case Op::Lea: case Op::SegBase:
+    case Op::Lea: case Op::SegBase: case Op::CtxLoad:
     case Op::Trunc: case Op::Zext: case Op::Sext:
     case Op::Add: case Op::Sub: case Op::And: case Op::Or: case Op::Xor:
     case Op::Not: case Op::Neg:
     case Op::Shl: case Op::Shr: case Op::Sar: case Op::Rol: case Op::Ror:
-    case Op::Mul: case Op::SMulH:
-    case Op::Load: case Op::Store:
+    case Op::Mul: case Op::SMulH: case Op::UMulH:
+    case Op::Clz: case Op::Ctz: case Op::Popcnt: case Op::Bswap:
+    // The helper of the atomic's slow path returns a value and touches no
+    // flag state either.
+    case Op::Load: case Op::Store: case Op::AtomicRmw:
     case Op::XmmRead: case Op::XmmWrite:
+    case Op::VInsertLow64: case Op::VZext64: case Op::VLow64:
+    case Op::FAddSd: case Op::FSubSd: case Op::FMulSd: case Op::CvtSi2Sd:
+    case Op::VXor: case Op::VAnd: case Op::VOr:
+    case Op::VAdd: case Op::VSub: case Op::VCmpEq: case Op::VCmpGt:
+    case Op::VMinU: case Op::VMaxU: case Op::VMinS: case Op::VMaxS:
+    case Op::VMulLo: case Op::VAvgU: case Op::VZipLo: case Op::VZipHi:
+    case Op::VQAddS: case Op::VQAddU: case Op::VQSubS: case Op::VQSubU:
+    case Op::VAbs: case Op::VPackS: case Op::VPackU:
+    case Op::VShlImm: case Op::VShrImm: case Op::VSarImm:
+    case Op::VInsertLow32: case Op::VZext32: case Op::VLow32:
+    case Op::VUnaryFn: case Op::VBinaryFn: case Op::VTernaryFn:
+    case Op::VToGprFn: case Op::VFromGprFn: case Op::YmmClearHigh:
         return true;
     default:
         return false;
@@ -192,8 +214,8 @@ bool leaves_cpu_flag_state_alone(Op op) noexcept {
 /// fault the plan covers, so the handler can read it there (`lazy_cf`).
 ///
 /// The merge captures CF at the start of its instruction from the flags it
-/// names: the block's entry state (`FlagsIn`, which CpuState holds on entry)
-/// or the definition just before it, which must be PUBLISHED so its record is
+/// names: the block's entry state (`FlagsIn`, which CpuState holds on entry),
+/// the state at a `Join`, or the definition just before it, which must be PUBLISHED so its record is
 /// what CpuState holds. From that capture to the last covered fault nothing
 /// may change the CpuState flag state: the merge itself publishes nothing
 /// (that is the elision), no other definition intervenes (the killer is the
@@ -212,7 +234,7 @@ bool merge_carry_source_live(const IrBlock& block, u32 def_index,
             m.flags.record == FlagState::FlagOp::None) {
             return false;
         }
-    } else if (m.op != Op::FlagsIn) {
+    } else if (m.op != Op::FlagsIn && m.op != Op::Join) {
         return false;
     }
     // From the merge's own instruction start through the last covered fault.
@@ -260,7 +282,7 @@ bool try_plan_flag_recovery(const IrBlock& block, u32 def_index,
     // A CF-preserving record (three operands) needs the OLD carry, which no
     // register holds by then -- but CpuState may: see merge_carry_source_live.
     // An overlay live over this definition must survive, but the handler's
-    // reconstruction clears overlays — correctly, for a full-flag writer and
+    // reconstruction clears overlays -- correctly, for a full-flag writer and
     // for the merge, whose captured CF already includes any overlay.
     const bool merge = is_recoverable_merge(block, def);
     if (def.operand_count != 2 && !merge) {
@@ -288,7 +310,7 @@ bool try_plan_flag_recovery(const IrBlock& block, u32 def_index,
         const Inst& mid = block.insts[j];
         if (!mid.may_fault) continue;
         // A may-fault op inside the DEFINITION's own instruction sits after
-        // this definition's `DefFlags` — everything before it has a lower
+        // this definition's `DefFlags` -- everything before it has a lower
         // index and is not scanned. That is the aborting read-modify-write
         // shape, where a faulting store leaves the flags UNCHANGED, so the
         // record that must be visible is the PREVIOUS one, not this one.
@@ -323,16 +345,26 @@ bool try_plan_flag_recovery(const IrBlock& block, u32 def_index,
         if (j > last_fault_index) last_fault_index = j;
     }
     if (first_rip == kInvalidRip) return refuse(RecoveryDecline::Structural);
+    // A partial writer (ROL/ROR, BT, SHLD, an SHL by an immediate) replaces CF
+    // or OF through the overlay. The handler rebuilds the whole record and
+    // clears the overlays, so a fault past the partial writer would show this
+    // definition's CF: `test edx,edx; ror r8w,1; mov [bad],r10d`.
+    for (u32 j = def_index + 1; j < last_fault_index; ++j) {
+        const Op op = block.insts[j].op;
+        if (op == Op::SetCf || op == Op::SetOf) {
+            return refuse(RecoveryDecline::OverlayLive);
+        }
+    }
 
     // A may-fault op in the KILLER's own instruction is the opposite case, and
     // it is the single largest reason this producer used to refuse (35 of 57
-    // on Solitaire). Such an op runs BEFORE the killer's `DefFlags` — the
-    // frontend emits the access, then the ALU, then the record — so at a fault
+    // on Solitaire). Such an op runs before the killer's `DefFlags` -- the
+    // frontend emits the access, then the ALU, then the record -- so at a fault
     // there the killer has defined nothing and the architectural flags are
-    // still this definition's. That interval therefore MUST be covered rather
+    // still this definition's. That interval therefore must be covered rather
     // than refused: refusing it was not conservative, it was just smaller.
     //
-    // The guard is for a may-fault op AFTER the killer's record, which would
+    // The guard is for a may-fault op after the killer's record, which would
     // fault with the killer's own flags already committed and must not be
     // handed this definition's. Unreachable while Tier 1 has no
     // read-modify-write, and checked rather than assumed.
@@ -383,8 +415,8 @@ bool try_plan_flag_recovery(const IrBlock& block, u32 def_index,
     }
 
     // Where does the result live at fault time? If the instruction wrote it to
-    // a guest register, that register's pin holds it. If nothing wrote it —
-    // CMP and TEST — then both x86 inputs are still live precisely BECAUSE
+    // a guest register, that register's pin holds it. If nothing wrote it --
+    // CMP and TEST -- then both x86 inputs are still live precisely BECAUSE
     // neither was written, and the handler can redo the operation.
     const Operand& dst_op = def.operands[1];
     u32 result_write = kNoDef;
@@ -445,7 +477,7 @@ bool try_plan_flag_recovery(const IrBlock& block, u32 def_index,
     // other write to a named register is.
     // Clobber analysis is by OP INDEX, not by guest RIP.
     //
-    // A write that happens after every fault this plan covers is harmless —
+    // A write that happens after every fault this plan covers is harmless --
     // the fault already happened, and the register still held the right value
     // when it did. Comparing RIPs instead would refuse the whole
     // `cmp eax,ecx ; mov [edx],ebx ; add eax,[mem]` shape, because the killer
@@ -503,6 +535,117 @@ bool try_plan_flag_recovery(const IrBlock& block, u32 def_index,
     return true;
 }
 
+/// Joins at which no flag is live: the code after one redefines all of them
+/// before anything can read them, leave the block or fault. Such a join names
+/// no definition, so the fall-through owes none, and the edges into it publish
+/// nothing.
+u32 drop_dead_join_flags(IrBlock& block) noexcept {
+    const u32 n = static_cast<u32>(block.insts.size());
+    u32 dropped = 0;
+    for (u32 i = 0; i < n; ++i) {
+        Inst& join = block.insts[i];
+        if (join.op != Op::Join || join.operand_count == 0) continue;
+        bool dead = false;
+        for (u32 j = i + 1; j < n; ++j) {
+            const Inst& in = block.insts[j];
+            if (in.op == Op::DefFlags) {
+                // A CF merge, a by-CL shift and the records that leave CF or
+                // OF elsewhere depend on the flags before them.
+                dead = in.is_vector_compare() ||
+                       (in.operand_count == 2 && in.flags.shift_count == 0 &&
+                        record_owns_cf_and_of(in.flags.record));
+                break;
+            }
+            if (in.may_fault || is_terminator(in.op) || in.op == Op::CondExit ||
+                in.op == Op::Join || !leaves_cpu_flag_state_alone(in.op)) break;
+            bool reads = false;
+            for (u32 k = 0; k < in.operand_count; ++k)
+                reads |= in.operands[k].type == Type::Flags &&
+                         in.operands[k].kind == OperandKind::Value;
+            if (reads) break;
+        }
+        if (!dead) continue;
+        join.operand_count = 0;
+        join.operands[0] = Operand{};
+        for (u32 j = 0; j < i; ++j) {
+            Inst& edge = block.insts[j];
+            if (edge.op == Op::CondExit && edge.branch.internal &&
+                edge.branch.target == join.guest_rip)
+                edge.branch.flags_dead = true;
+        }
+        ++dropped;
+    }
+    return dropped;
+}
+
+namespace {
+
+/// Pure integer value ops: no side effect, cannot fault, read no flags. Only
+/// these are removed by the dead-code sweep that follows overlay removal.
+[[nodiscard]] bool pure_value_op(Op op) noexcept {
+    switch (op) {
+    case Op::Const: case Op::GprRead:
+    case Op::Add: case Op::Sub: case Op::And: case Op::Or: case Op::Xor:
+    case Op::Not: case Op::Neg:
+    case Op::Shl: case Op::Shr: case Op::Sar: case Op::Rol: case Op::Ror:
+    case Op::Mul: case Op::SMulH: case Op::UMulH:
+    case Op::Clz: case Op::Ctz: case Op::Popcnt: case Op::Bswap:
+    case Op::Trunc: case Op::Zext: case Op::Sext: case Op::Lea:
+    case Op::AddCarry: case Op::SubBorrow: case Op::Select:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/// Remove the ops marked in `drop` (indexed by op; empty when there are none)
+/// and every pure value then left unread. Uses always follow definitions in a
+/// straight-line block, so one backward walk removes whole chains.
+void sweep_unread_values(IrBlock& block, std::vector<u8> drop,
+                         PassStats& stats) {
+    const u32 n = static_cast<u32>(block.insts.size());
+    bool any = !drop.empty();
+    drop.resize(n, 0);
+    std::vector<u32> uses(block.next_value, 0);
+    for (u32 i = 0; i < n; ++i) {
+        if (drop[i]) continue;
+        const Inst& in = block.insts[i];
+        for (u32 k = 0; k < in.operand_count; ++k) {
+            if (in.operands[k].kind == OperandKind::Value &&
+                in.operands[k].as_value() < uses.size()) {
+                ++uses[in.operands[k].as_value()];
+            }
+        }
+    }
+    for (u32 i = n; i-- > 0;) {
+        if (drop[i]) continue;
+        const Inst& in = block.insts[i];
+        if (!pure_value_op(in.op) || in.may_fault || !in.defines_value() ||
+            in.result >= uses.size() || uses[in.result] != 0) {
+            continue;
+        }
+        drop[i] = 1;
+        any = true;
+        ++stats.values_dce;
+        for (u32 k = 0; k < in.operand_count; ++k) {
+            if (in.operands[k].kind == OperandKind::Value &&
+                in.operands[k].as_value() < uses.size()) {
+                --uses[in.operands[k].as_value()];
+            }
+        }
+    }
+    if (!any) return;
+    usize output = 0;
+    for (u32 i = 0; i < n; ++i) {
+        if (drop[i]) continue;
+        if (output != i) block.insts[output] = block.insts[i];
+        ++output;
+    }
+    block.insts.resize(output);
+}
+
+}  // namespace
+
 u32 eliminate_dead_flags(IrBlock& block, PassStats& stats,
                          bool recovery_available) {
     const u32 n = static_cast<u32>(block.insts.size());
@@ -551,7 +694,7 @@ u32 eliminate_dead_flags(IrBlock& block, PassStats& stats,
         bool observable = false;
         bool fault_blocked = false;
         bool used = false;
-        // A fault does not end the scan: a use AFTER it (`cmp ; adc [m], r`
+        // A fault does not end the scan: a use after it (`cmp ; adc [m], r`
         // reads CF past its own load) must still be seen, or recovery would
         // kill a record that is read.
         for (u32 j = i + 1; j <= killer && !used; ++j) {
@@ -575,8 +718,8 @@ u32 eliminate_dead_flags(IrBlock& block, PassStats& stats,
             }
             if (used) break;
 
-            // 2. A FAULT, strictly BEFORE the killer. A faulting op at the
-            //    killer's own index is a different question — the killer has
+            // 2. A FAULT, strictly before the killer. A faulting op at the
+            //    killer's own index is a different question -- the killer has
             //    not redefined anything yet at that point, so the definition
             //    is still architecturally live and must have been published.
             //    Handled by the `j < killer` guard here rather than by the
@@ -584,7 +727,7 @@ u32 eliminate_dead_flags(IrBlock& block, PassStats& stats,
             //
             //    The signal handler reconstructs architectural state from the
             //    lazy record, so a fault here would read whatever the elided
-            //    store left behind — the pre-definition flags.
+            //    store left behind -- the pre-definition flags.
             //
             //    This single line is the correctness hole in the stencil
             //    equivalent: `compute_omit_lazy_flags` crosses
@@ -600,7 +743,7 @@ u32 eliminate_dead_flags(IrBlock& block, PassStats& stats,
         }
         bool recovered = false;
         if (observable) {
-            // A definition blocked ONLY by faults is the population recovery
+            // A definition blocked only by faults is the population recovery
             // metadata exists for: if the record can be rebuilt at every
             // covered instruction, the fault stops being an observation and
             // the definition is dead after all.
@@ -644,14 +787,14 @@ u32 eliminate_dead_flags(IrBlock& block, PassStats& stats,
         // just removed.
         //
         // `keep_overlay` stays false. That is not an oversight, and it is not
-        // a general claim either — it is the same distinction
+        // a general claim either -- it is the same distinction
         // `flag_liveness.cpp` draws between marking an omission 1 and marking
         // it 2.
         //
         // Publishing a record retires the CF/OF overlay: every published
         // record goes through `emit_lazy_flag_store_raw`, which ends in
         // `emit_clear_cf_overlay()` (jit_compiler.cpp:1944). So for a killed
-        // definition whose KILLER publishes, nothing is owed — the killer's
+        // definition whose KILLER publishes, nothing is owed -- the killer's
         // own store performs the clear. That is the stencil path's "marked 1"
         // case, and it needs nothing extra either.
         //
@@ -660,9 +803,9 @@ u32 eliminate_dead_flags(IrBlock& block, PassStats& stats,
         // record, so it never clears the overlay, and a stale CLC/STC would
         // win over the real carry (`flag_liveness.cpp:344-347`). This IR has
         // no ADC/SBB, and more to the point the pass never kills the LAST
-        // definition — so every block still ends with a published record.
+        // definition -- so every block still ends with a published record.
         //
-        // The load-bearing precondition is therefore the use-scan above, not
+        // The important precondition is therefore the use-scan above, not
         // an absence of overlays: the overlay has THREE readers that consult
         // it before any record fast path (`emit_eval_lazy_condition`'s gate,
         // `emit_lazy_cf_to_call_tmp`, and `CpuState::try_lazy_condition`), so
@@ -670,26 +813,19 @@ u32 eliminate_dead_flags(IrBlock& block, PassStats& stats,
         // scan keeps a definition alive whenever anything can observe it,
         // those readers can never see an elided one.
         //
-        // CONTROL FLOW, and why the linear killer scan survived it.
+        // CONTROL FLOW, and why a linear killer scan is enough.
         //
-        // The hazard was real: with a branch between a definition and its
-        // killer, the taken edge escapes the block with the elided record
-        // still owed — which is precisely why the stencil path replays it from
-        // `m_pending_stub_store`. A linear scan cannot see that edge.
-        //
-        // It cannot arise here because the verifier requires a TERMINATOR TO
-        // BE THE LAST OP IN ITS BLOCK (`is_terminator`). Nothing can redefine
-        // flags after a branch, so no definition is ever killed across one,
-        // and every branch's flag consumer is caught by the use-scan above as
-        // an ordinary operand.
-        //
-        // If a later milestone admits a NON-TERMINAL branch — an in-block
-        // forward Jcc, which the stencil path does support — this reasoning
-        // lapses and the scan has to become a CFG query. The verifier rule is
-        // the thing holding it up; do not relax that rule without revisiting
-        // this pass.
+        // The hazard is an edge between a definition and its killer that
+        // leaves with the elided record still owed. Both kinds of mid-block
+        // edge name the flags they carry as an operand, so the use-scan above
+        // sees them: a `CondExit` the live definition at the branch, a `Join`
+        // the one live on its fall-through. A definition a branch jumps over
+        // reaches the join only over that fall-through. The one join without
+        // an operand is one where the flags are dead (drop_dead_join_flags):
+        // its killer follows with no reader and no fault in between, so the
+        // definition is dead over it as well.
         def.flags.repr = FlagRepr::Dead;
-        // A dead definition claims no home AT ALL — including the shift count,
+        // A dead definition claims no home AT ALL -- including the shift count,
 
         // which the verifier rejects on a record that is no longer a shift.
 
@@ -705,12 +841,16 @@ u32 eliminate_dead_flags(IrBlock& block, PassStats& stats,
         //
         // Leaving it attached is what `inc eax ; add eax,ecx` did: the pass
         // killed the INC's dead record, the dangling edge failed verification,
-        // and the whole block declined. Note the shape of that failure — the
+        // and the whole block declined. Note the shape of that failure -- the
         // verifier turned a pass bug into LOST COVERAGE, not a miscompiled
         // carry. That is the reason passes run before it.
         if (def.operand_count == 3) def.operand_count = 2;
+        // In a long-mode block it stops naming its operands as well, so what
+        // was computed only for it goes with it. (An FP compare still runs.)
+        if (block.is_64bit && !def.is_vector_compare()) def.operand_count = 0;
         ++killed;
     }
+    if (killed != 0 && block.is_64bit) sweep_unread_values(block, {}, stats);
 
     stats.flags_killed += killed;
     return killed;
@@ -738,23 +878,6 @@ bool record_owns_cf_and_of(FlagState::FlagOp record) noexcept {
 
 namespace {
 
-/// Pure integer value ops: no side effect, cannot fault, read no flags. Only
-/// these are removed by the dead-code sweep that follows overlay removal.
-[[nodiscard]] bool pure_value_op(Op op) noexcept {
-    switch (op) {
-    case Op::Const: case Op::GprRead:
-    case Op::Add: case Op::Sub: case Op::And: case Op::Or: case Op::Xor:
-    case Op::Not: case Op::Neg:
-    case Op::Shl: case Op::Shr: case Op::Sar: case Op::Rol: case Op::Ror:
-    case Op::Mul: case Op::SMulH:
-    case Op::Trunc: case Op::Zext: case Op::Sext: case Op::Lea:
-    case Op::AddCarry: case Op::SubBorrow:
-        return true;
-    default:
-        return false;
-    }
-}
-
 [[nodiscard]] bool reads_flags_operand(const Inst& in) noexcept {
     for (u32 k = 0; k < in.operand_count; ++k) {
         if (in.operands[k].kind == OperandKind::Value &&
@@ -769,6 +892,16 @@ namespace {
 
 u32 eliminate_dead_overlays(IrBlock& block, PassStats& stats) {
     if (!block.is_64bit) return 0;
+    // VITREO_JIT_IR_OVERLAY_CHAIN: the overlay is one byte per flag, so a
+    // later write of the same overlay with nothing observing it in between
+    // (no flag reader, fault, exit -- the break conditions below) makes this
+    // one dead too, as when every SHR r64, imm of a bit-twiddling run writes
+    // CF through the overlay. A live definition between that does not own
+    // CF/OF is then scanned past instead of ending the search: publishing it
+    // observes no overlay (a CF merge reads a Flags value and stops the
+    // scan), and if no later write of the same overlay follows, the scan
+    // still ends at a reader, fault or exit with the overlay kept.
+    const bool chain = switches::core_jit::jit_ir_overlay_chain.read_now();
     const u32 n = static_cast<u32>(block.insts.size());
     // Ordinary scalar blocks have no dead overlay. Materialize the mask only
     // after proving a removal, so a no-op pass needs no allocation or clearing.
@@ -804,6 +937,12 @@ u32 eliminate_dead_overlays(IrBlock& block, PassStats& stats) {
                 mid.op == Op::FlagsInstall || mid.op == Op::FlagsImage) {
                 break;
             }
+            // A conditional write (a rotate by CL) replaces nothing when its
+            // count is zero.
+            if (chain && mid.op == overlay.op && mid.operand_count == 1) {
+                dead = true;
+                break;
+            }
             if (mid.op != Op::DefFlags) continue;
             // A definition the demand pass killed emits nothing; its own
             // killer is further on.
@@ -815,6 +954,7 @@ u32 eliminate_dead_overlays(IrBlock& block, PassStats& stats) {
             // nothing) and a merge edge already stopped the scan above.
             dead = mid.operand_count == 2 && mid.flags.shift_count == 0 &&
                    record_owns_cf_and_of(mid.flags.record);
+            if (!dead && chain) continue;
             break;
         }
         if (!dead) continue;
@@ -824,45 +964,8 @@ u32 eliminate_dead_overlays(IrBlock& block, PassStats& stats) {
     }
     if (killed == 0) return 0;
 
-    // Dead-code sweep. Uses always follow definitions in a straight-line
-    // block, so one backward walk removes whole chains.
-    std::vector<u32> uses(block.next_value, 0);
-    for (u32 i = 0; i < n; ++i) {
-        if (drop[i]) continue;
-        const Inst& in = block.insts[i];
-        for (u32 k = 0; k < in.operand_count; ++k) {
-            if (in.operands[k].kind == OperandKind::Value &&
-                in.operands[k].as_value() < uses.size()) {
-                ++uses[in.operands[k].as_value()];
-            }
-        }
-    }
-    u32 swept = 0;
-    for (u32 i = n; i-- > 0;) {
-        if (drop[i]) continue;
-        const Inst& in = block.insts[i];
-        if (!pure_value_op(in.op) || in.may_fault || !in.defines_value() ||
-            in.result >= uses.size() || uses[in.result] != 0) {
-            continue;
-        }
-        drop[i] = 1;
-        ++swept;
-        for (u32 k = 0; k < in.operand_count; ++k) {
-            if (in.operands[k].kind == OperandKind::Value &&
-                in.operands[k].as_value() < uses.size()) {
-                --uses[in.operands[k].as_value()];
-            }
-        }
-    }
-    usize output = 0;
-    for (u32 i = 0; i < n; ++i) {
-        if (drop[i]) continue;
-        if (output != i) block.insts[output] = block.insts[i];
-        ++output;
-    }
-    block.insts.resize(output);
+    sweep_unread_values(block, std::move(drop), stats);
     stats.overlays_killed += killed;
-    stats.values_dce += swept;
     return killed;
 }
 
@@ -912,17 +1015,25 @@ u32 assign_nzcv_residency(IrBlock& block, PassStats& stats) {
             }
         }
         // A `FlagsIn` condition has no definition in this block, so there is
-        // nothing to keep resident — the flags were computed before entry and
+        // nothing to keep resident -- the flags were computed before entry and
         // host PSTATE says nothing about them.
         if (def_at == at) continue;
 
         Inst& def = block.insts[def_at];
         // A definition the demand pass proved dead computes nothing to be
-        // resident, and one already marked stays as it is.
-        if (def.flags.repr != FlagRepr::InCpuStateRecord) continue;
+        // resident, and one already marked stays as it is. An FP compare
+        // lives in RFLAGS and leaves FCMP's flags in PSTATE beside them; a CF
+        // merge has no capture for that kind and reads RFLAGS.
+        const bool fp_compare = def.flags.repr == FlagRepr::InRflags &&
+            (def.vec_fn == VecFn::FComi || def.vec_fn == VecFn::FUcomi);
+        if (def.flags.repr != FlagRepr::InCpuStateRecord &&
+            !(fp_compare && !merge)) {
+            continue;
+        }
         if (def.flags.nzcv != NzcvKind::None) continue;
 
-        NzcvKind kind = nzcv_kind_for(def.flags.record);
+        NzcvKind kind = fp_compare ? NzcvKind::FpCmp
+                                   : nzcv_kind_for(def.flags.record);
         // Long mode: a narrow AND/TEST claims the full And kind, because the
         // snapshot emitter sets its flags with a width-shifted ANDS -- N is
         // the operand's own sign bit, Z its result, C and V clear, exactly
@@ -954,8 +1065,8 @@ u32 assign_nzcv_residency(IrBlock& block, PassStats& stats) {
         if (clobbered) continue;
 
         // Two homes at once, which the lattice allows by design: the record
-        // stays the architectural home — a fault or a successor still needs
-        // it — and the kind is the additional fast-path fact the branch reads.
+        // stays the architectural home -- a fault or a successor still needs
+        // it -- and the kind is the additional fast-path fact the branch reads.
         def.flags.nzcv = kind;
         ++stats.nzcv_resident;
         ++claimed;
@@ -971,12 +1082,13 @@ namespace {
 [[nodiscard]] bool pstate_window_op(Op op) noexcept {
     switch (op) {
     case Op::Const: case Op::GprRead: case Op::GprWrite:
-    case Op::Lea: case Op::SegBase:
+    case Op::Lea: case Op::SegBase: case Op::CtxLoad:
     case Op::Trunc: case Op::Zext: case Op::Sext:
     case Op::Add: case Op::Sub: case Op::And: case Op::Or: case Op::Xor:
     case Op::Not: case Op::Neg:
     case Op::Shl: case Op::Shr: case Op::Sar: case Op::Rol: case Op::Ror:
-    case Op::Mul: case Op::SMulH:
+    case Op::Mul: case Op::SMulH: case Op::UMulH:
+    case Op::Clz: case Op::Ctz: case Op::Popcnt: case Op::Bswap:
     case Op::AddCarry: case Op::SubBorrow:
     case Op::EvalCc:
         return true;
@@ -989,6 +1101,28 @@ namespace {
 [[nodiscard]] bool may_claim_nzcv(Op op) noexcept {
     return op == Op::Add || op == Op::Sub || op == Op::And ||
            op == Op::AddCarry || op == Op::SubBorrow;
+}
+
+}  // namespace
+
+namespace {
+
+/// VITREO_JIT_PSTATE_ALL_CC. Off: only CF readers (B/NB) may sit in a
+/// PSTATE-only window, the rule this pass was built with.
+[[nodiscard]] bool pstate_all_cc() noexcept {
+    static const bool on = switches::core_jit::jit_pstate_all_cc.enabled();
+    return on;
+}
+
+/// Whether the snapshot emitter takes x86 condition @p cc straight off a
+/// live claim of @p kind: JitCompiler::fused_arm_cond's mapping for an
+/// unguarded Sub / Add claim. Parity has no NZCV form; ADDS's carry is
+/// not inverted, so CF|ZF (BE/A) is no single ARM condition after an ADD.
+[[nodiscard]] bool pstate_reads_cc(NzcvKind kind, u64 cc) noexcept {
+    if (cc == 0x2 || cc == 0x3) return true;
+    if (!pstate_all_cc() || cc > 0xF || cc == 0xA || cc == 0xB) return false;
+    if (kind == NzcvKind::Add && (cc == 0x6 || cc == 0x7)) return false;
+    return kind == NzcvKind::Sub || kind == NzcvKind::Add;
 }
 
 }  // namespace
@@ -1055,8 +1189,12 @@ u32 keep_carry_in_pstate(IrBlock& block, PassStats& stats) {
                     mid.operands[k].as_value() == def.result) reads = true;
             }
             if (mid.op == Op::DefFlags) {
-                // A CF merge or a by-CL shift reads or may keep this one.
-                if (reads || mid.operand_count != 2 || mid.flags.shift_count != 0) {
+                // A CF merge or a by-CL shift reads or may keep this one. (A
+                // dead definition names nothing: all its flags are rewritten
+                // before anything looks.)
+                if (reads || mid.flags.shift_count != 0 ||
+                    (mid.operand_count != 2 &&
+                     mid.flags.repr != FlagRepr::Dead)) {
                     ok = false;
                     break;
                 }
@@ -1093,7 +1231,7 @@ u32 keep_carry_in_pstate(IrBlock& block, PassStats& stats) {
             if (reads) {
                 ok = mid.op == Op::EvalCc && !claim_may_change &&
                      mid.operand_count == 2 &&
-                     (mid.operands[1].payload == 0x2 || mid.operands[1].payload == 0x3);
+                     pstate_reads_cc(kind, mid.operands[1].payload);
             }
             if (may_claim_nzcv(mid.op)) claim_may_change = true;
         }
@@ -1115,94 +1253,11 @@ u32 keep_carry_in_pstate(IrBlock& block, PassStats& stats) {
         def.operand_count = 1;
         ++demoted;
     }
-    // A dead ADC/SBB definition publishes nothing, but its operands still
-    // name the packed carry and widened result built only for the record.
-    // Naming the carry op's own result instead keeps it well-formed and lets
-    // the sweep drop that work, and with it the CF materialization.
-    u32 retargeted = 0;
-    for (Inst& def : block.insts) {
-        if (def.op != Op::DefFlags || def.flags.repr != FlagRepr::Dead ||
-            def.operand_count != 2) continue;
-        const u32 w = defined_at(def.operands[1]);
-        if (w == 0xFFFFFFFFu || block.insts[w].op != Op::Zext) continue;
-        const u32 c = defined_at(block.insts[w].operands[0]);
-        if (c == 0xFFFFFFFFu) continue;
-        const Inst& carry = block.insts[c];
-        if (carry.op != Op::AddCarry && carry.op != Op::SubBorrow) continue;
-        def.operands[0] = Operand::value(carry.result, carry.type);
-        def.operands[1] = Operand::value(carry.result, carry.type);
-        ++retargeted;
-    }
-    // Any other dead definition: its operands are equally unread, but they
-    // keep their values live to it -- SHLD's original destination, through
-    // the pool and into a spill slot. Name one operand twice, preferring one
-    // something else reads, so the other's chain can go.
-    {
-        std::vector<u32> live_uses(block.next_value, 0);
-        for (const Inst& in : block.insts) {
-            if (in.op == Op::DefFlags && in.flags.repr == FlagRepr::Dead) continue;
-            for (u32 k = 0; k < in.operand_count; ++k) {
-                if (in.operands[k].kind == OperandKind::Value &&
-                    in.operands[k].as_value() < live_uses.size()) {
-                    ++live_uses[in.operands[k].as_value()];
-                }
-            }
-        }
-        for (Inst& def : block.insts) {
-            if (def.op != Op::DefFlags || def.flags.repr != FlagRepr::Dead ||
-                def.operand_count != 2 ||
-                def.operands[0].kind != OperandKind::Value ||
-                def.operands[1].kind != OperandKind::Value ||
-                def.operands[0].as_value() == def.operands[1].as_value()) continue;
-            const ValueId a = def.operands[0].as_value();
-            const ValueId b = def.operands[1].as_value();
-            const bool keep_a = b >= live_uses.size() || (live_uses[b] == 0 &&
-                a < live_uses.size() && live_uses[a] != 0);
-            def.operands[keep_a ? 1 : 0] = def.operands[keep_a ? 0 : 1];
-            ++retargeted;
-        }
-    }
-
-    // The record's operands (ADC/SBB's packed carry and widened result, a
-    // dead definition's other source) are now unread, and the frontend can
-    // leave a value nothing reads (SHLD's sign change).
-    std::vector<u32> uses(block.next_value, 0);
-    for (const Inst& in : block.insts) {
-        for (u32 k = 0; k < in.operand_count; ++k) {
-            if (in.operands[k].kind == OperandKind::Value &&
-                in.operands[k].as_value() < uses.size()) {
-                ++uses[in.operands[k].as_value()];
-            }
-        }
-    }
-    std::vector<u8> drop(n, 0);
-    u32 swept = 0;
-    for (u32 i = n; i-- > 0;) {
-        const Inst& in = block.insts[i];
-        if (!pure_value_op(in.op) || in.may_fault || !in.defines_value() ||
-            in.result >= uses.size() || uses[in.result] != 0) {
-            continue;
-        }
-        drop[i] = 1;
-        ++swept;
-        for (u32 k = 0; k < in.operand_count; ++k) {
-            if (in.operands[k].kind == OperandKind::Value &&
-                in.operands[k].as_value() < uses.size()) {
-                --uses[in.operands[k].as_value()];
-            }
-        }
-    }
-    if (swept != 0) {
-        usize output = 0;
-        for (u32 i = 0; i < n; ++i) {
-            if (drop[i]) continue;
-            if (output != i) block.insts[output] = block.insts[i];
-            ++output;
-        }
-        block.insts.resize(output);
-    }
+    // The records' operands (ADC/SBB's packed carry and widened result) are now
+    // unread, and the frontend can leave a value nothing reads (SHLD's sign
+    // change).
+    sweep_unread_values(block, {}, stats);
     stats.flags_pstate_only += demoted;
-    stats.values_dce += swept;
     return demoted;
 }
 
@@ -1223,7 +1278,7 @@ void measure_cross_instruction_opportunity(const IrBlock& block,
             const Operand& op = in.operands[k];
             if (op.kind != OperandKind::Value) continue;
             // A Flags value's home is the lazy record in CpuState, which is
-            // architectural and outlives the instruction by design — it is not
+            // architectural and outlives the instruction by design -- it is not
             // something a register allocator would hold.
             if (op.type == Type::Flags) continue;
             const ValueId v = op.as_value();
@@ -1242,7 +1297,7 @@ void measure_cross_instruction_opportunity(const IrBlock& block,
     // its definition to a guest register or a literal.
     //
     // A pair only counts if nothing writes any guest register they name in
-    // between — otherwise the two LEAs compute different addresses and folding
+    // between -- otherwise the two LEAs compute different addresses and folding
     // them would be wrong, so counting them would overstate the opportunity.
     struct Canon { bool is_reg; u8 reg; u64 imm; bool ok; };
     const auto canon = [&](const Operand& op, u32 before) -> Canon {
@@ -1301,28 +1356,22 @@ void measure_cross_instruction_opportunity(const IrBlock& block,
     }
 }
 
-// Spill slots are immutable SSA snapshots, reused only after their last use.
-// Slot allocation is shared by feasibility and emission just like registers.
-bool plan_spill_slots(const IrBlock& block, std::vector<u8>* assignment) {
-    std::vector<usize> last(block.next_value, 0);
+// Spill slots are immutable SSA snapshots. The result and its inputs are
+// simultaneously live at a definition, so equality cannot release a slot.
+bool plan_spill_slots(const IrBlock& block, const std::vector<u32>& last_use,
+                      std::vector<u8>* assignment) {
+    usize ends[SpillFrame::kSlotCount];
+    usize used = 0;
     for (usize i = 0; i < block.insts.size(); ++i) {
-        const auto& in = block.insts[i];
-        if (in.defines_value()) last[in.result] = i;
-        for (u32 k = 0; k < in.operand_count; ++k)
-            if (in.operands[k].kind == OperandKind::Value)
-                last[in.operands[k].as_value()] = i;
-    }
-    ValueId held[SpillFrame::kSlotCount];
-    for (auto& value : held) value = kInvalidValue;
-    for (usize i = 0; i < block.insts.size(); ++i) {
-        for (auto& value : held)
-            if (value != kInvalidValue && last[value] < i) value = kInvalidValue;
         const auto& in = block.insts[i];
         if (!in.defines_value() || in.type == Type::Flags) continue;
+        // Only the initialized prefix can be occupied. Scan in slot order
+        // to preserve the first-free assignment, including interior holes.
         usize slot = 0;
-        while (slot < SpillFrame::kSlotCount && held[slot] != kInvalidValue) ++slot;
+        while (slot < used && ends[slot] >= i) ++slot;
         if (slot == SpillFrame::kSlotCount) return false;
-        held[slot] = in.result;
+        if (slot == used) ++used;
+        ends[slot] = std::max<usize>(i, last_use[in.result]);
         if (assignment) (*assignment)[in.result] = static_cast<u8>(slot);
     }
     return true;
@@ -1356,6 +1405,9 @@ static bool scalar_allocatable(const IrBlock& block, bool memory) noexcept {
             break;
         case Op::SegBase:
             if (!memory || in.type != (block.is_64bit ? Type::I64 : Type::I32)) return false;
+            break;
+        case Op::CtxLoad:
+            if (!block.is_64bit || in.type != Type::I64) return false;
             break;
         case Op::Trunc:
             if (!memory || !block.is_64bit) return false;
@@ -1407,11 +1459,23 @@ static bool scalar_allocatable(const IrBlock& block, bool memory) noexcept {
                 in.type != Type::I32) return false;
             break;
         case Op::DefFlags:
+            // Two vector operands and no scalar result.
+            if (in.is_vector_compare()) {
+                if (!memory || !block.is_64bit) return false;
+                break;
+            }
             // A PSTATE-resident definition names only its producer's result
             // (keep_carry_in_pstate) and emits nothing.
             if (in.flags.repr == FlagRepr::InPstate) {
                 if (!memory || !block.is_64bit || in.operand_count != 1)
                     return false;
+                break;
+            }
+            // Every arithmetic flag from one value (def_flags_image), or that
+            // definition proved dead.
+            if (block.is_64bit && memory &&
+                (in.flags.repr == FlagRepr::InRflags ? in.operand_count == 1
+                                                     : in.operand_count == 0)) {
                 break;
             }
             // A three-operand DefFlags is either a CF merge (INC/DEC) or a
@@ -1437,7 +1501,7 @@ static bool scalar_allocatable(const IrBlock& block, bool memory) noexcept {
         case Op::EvalCc:
             if (!memory || !block.is_64bit || in.type != Type::I8) return false;
             break;
-        case Op::CondExit:
+        case Op::CondExit: case Op::Join:
             // Long-mode snapshot emitter only: it evaluates the condition
             // with the same helper-capable sequence as EvalCc.
             if (!memory || !block.is_64bit) return false;
@@ -1465,9 +1529,13 @@ static bool scalar_allocatable(const IrBlock& block, bool memory) noexcept {
             // NOT replace the pending record, so it is not a DefFlags.
             if (!memory || !block.is_64bit) return false;
             break;
-        case Op::Mul: case Op::SMulH:
+        case Op::Mul: case Op::SMulH: case Op::UMulH:
             if (!memory || !block.is_64bit) return false;
             if (in.type != Type::I64) return false;
+            break;
+        case Op::Clz: case Op::Ctz: case Op::Popcnt: case Op::Bswap:
+        case Op::AtomicRmw:
+            if (!memory || !block.is_64bit) return false;
             break;
         case Op::XmmRead: case Op::XmmWrite:
         case Op::VXor: case Op::VAnd: case Op::VOr:
@@ -1479,6 +1547,10 @@ static bool scalar_allocatable(const IrBlock& block, bool memory) noexcept {
         case Op::VPackS: case Op::VPackU:
         case Op::VShlImm: case Op::VShrImm: case Op::VSarImm:
         case Op::VInsertLow32: case Op::VZext32: case Op::VLow32:
+        case Op::VInsertLow64: case Op::VZext64: case Op::VLow64:
+        case Op::FAddSd: case Op::FSubSd: case Op::FMulSd: case Op::CvtSi2Sd:
+        case Op::VUnaryFn: case Op::VBinaryFn: case Op::VTernaryFn:
+        case Op::VToGprFn: case Op::VFromGprFn: case Op::YmmClearHigh:
             // Vector values get their OWN register pool and never compete for
             // the GPR one, so they cost this allocator nothing. What they do
             // need is that no may-fault op sits between a definition and its
@@ -1627,6 +1699,10 @@ u32 reuse_register_reads(IrBlock& block, PassStats& stats) {
                 if (operand.kind == OperandKind::Value && alias[operand.as_value()] != kInvalidValue)
                     operand = Operand::value(alias[operand.as_value()], operand.type);
             }
+            if (in.op == Op::Join) {
+                // Another edge arrives here with other values.
+                for (auto& reg : current) reg[0] = reg[1] = kInvalidValue;
+            }
             if (in.op == Op::GprRead) {
                 // Only FULL-width reads are reusable. A sub-register read is an
                 // extract of a different field, and the two-slot cache below
@@ -1724,7 +1800,7 @@ u32 reuse_register_reads(IrBlock& block, PassStats& stats) {
     return removed;
 }
 
-/// Move a record whose only reader is a mid-block exit onto that exit.
+/// Move a record that only mid-block exits read onto those exits.
 ///
 /// `cmp ; jcc` with the branch fused to the compare's host NZCV still
 /// published the compare's record inline, because `CondExit` names the
@@ -1735,14 +1811,15 @@ u32 reuse_register_reads(IrBlock& block, PassStats& stats) {
 /// by a recovery plan -- the same proof eliminate_dead_flags uses. Such a
 /// definition is marked `exit_deferred`: the emitter keeps its operands and
 /// publishes the record in the exit's cold stub, or inline at the exit when
-/// the branch cannot be fused (the evaluator reads the record).
+/// the branch cannot be fused (the evaluator reads the record). `cmp ; ja ;
+/// je` has two exits, and each one's stub publishes the record.
 ///
-/// The shape is kept narrow so the operands provably survive to the exit:
-/// between the definition and its exit only full-width guest register
+/// The shape is kept narrow so the operands provably survive to the exits:
+/// between the definition and its last exit only full-width guest register
 /// commits (GprWrite I32/I64), which define no value and so cannot take a
 /// register the record names. The emitter re-checks the one hazard left --
-/// a commit into the very register holding an operand -- and publishes at
-/// the definition when it occurs.
+/// a commit into the very register holding an operand -- and publishes the
+/// record ahead of that commit.
 u32 defer_records_to_exits(IrBlock& block, PassStats& stats,
                            bool recovery_available) {
     if (!block.is_64bit) return 0;
@@ -1765,13 +1842,14 @@ u32 defer_records_to_exits(IrBlock& block, PassStats& stats,
             }
             return false;
         };
-        // The exit: after only full-width register commits.
+        // The last exit: after only full-width register commits.
         u32 exit_at = n;
         for (u32 j = i + 1; j < n; ++j) {
             const Inst& mid = block.insts[j];
             if (mid.op == Op::CondExit) {
-                if (reads_def(mid) && mid.operand_count == 1) exit_at = j;
-                break;
+                if (!reads_def(mid) || mid.operand_count != 1) break;
+                exit_at = j;
+                continue;
             }
             if (mid.op != Op::GprWrite || mid.may_fault ||
                 (mid.operands[0].type != Type::I32 &&
@@ -1789,7 +1867,9 @@ u32 defer_records_to_exits(IrBlock& block, PassStats& stats,
             if (mid.op == Op::DefFlags) {
                 // A CF merge or a by-CL shift (a conditional writer) reads or
                 // may keep this definition.
-                if (reads_def(mid) || mid.operand_count != 2) ok = false;
+                if (reads_def(mid) ||
+                    (mid.operand_count != 2 && mid.flags.repr != FlagRepr::Dead))
+                    ok = false;
                 killer = j;
                 break;
             }
@@ -1812,6 +1892,66 @@ u32 defer_records_to_exits(IrBlock& block, PassStats& stats,
     return deferred;
 }
 
+u32 prove_alignment(IrBlock& block) {
+    // An address as a sum the block repeats: base + index * scale + offset.
+    // Values are SSA, so equal ids are equal numbers.
+    struct Address {
+        ValueId base{kInvalidValue}, index{kInvalidValue};
+        u64 scale{0};
+        u64 offset{0};
+    };
+    const usize n = block.insts.size();
+    std::vector<u32> def_index(block.next_value, 0xFFFFFFFFu);
+    for (usize i = 0; i < n; ++i) {
+        const Inst& in = block.insts[i];
+        if (in.defines_value()) def_index[in.result] = static_cast<u32>(i);
+    }
+    const auto address_of = [&](ValueId v) {
+        Address a;
+        a.base = v;
+        while (def_index[a.base] != 0xFFFFFFFFu) {
+            const Inst& def = block.insts[def_index[a.base]];
+            if (def.op == Op::Const) {   // a RIP-relative operand
+                a.offset += def.operands[0].payload;
+                a.base = kInvalidValue;
+                break;
+            }
+            if (def.op != Op::Lea || def.type != Type::I64 ||
+                def.operands[0].kind != OperandKind::Value) break;
+            if (def.operands[1].kind == OperandKind::Value) {
+                if (a.index != kInvalidValue) break;
+                a.index = def.operands[1].as_value();
+                a.scale = def.operands[2].payload;
+            }
+            a.offset += def.operands[3].payload;
+            a.base = def.operands[0].as_value();
+        }
+        return a;
+    };
+    std::vector<Address> checked;
+    u32 proven = 0;
+    for (usize i = 0; i < n; ++i) {
+        Inst& in = block.insts[i];
+        // Another edge arrives here without this path's checks.
+        if (in.op == Op::Join) checked.clear();
+        if ((in.op != Op::Load && in.op != Op::Store) || !in.mem.align16) continue;
+        const Address a = address_of(in.operands[0].as_value());
+        const auto same = [&](const Address& c) {
+            return c.base == a.base && c.index == a.index && c.scale == a.scale &&
+                   ((c.offset ^ a.offset) & 15) == 0;
+        };
+        const bool constant = a.base == kInvalidValue && a.index == kInvalidValue;
+        if (constant ? (a.offset & 15) == 0
+                     : std::any_of(checked.begin(), checked.end(), same)) {
+            in.mem.align_proven = true;
+            ++proven;
+        } else {
+            checked.push_back(a);
+        }
+    }
+    return proven;
+}
+
 PassStats run_passes(IrBlock& block, bool recovery_available) {
     PassStats stats;
     if (pass_enabled(Pass::RegisterReadReuse)) reuse_register_reads(block, stats);
@@ -1821,7 +1961,7 @@ PassStats run_passes(IrBlock& block, bool recovery_available) {
     // only ever turn it off. Deciding once is the conservative direction and
     // halves the analysis cost of every long-mode compile.
     //
-    // EVERY long-mode block takes the snapshot emitter, so asking
+    // Every long-mode block takes the snapshot emitter, so asking
     // `requires_snapshot_backing` about one is a full-block scan whose answer
     // cannot matter. The bitness short-circuit skips it on exactly the path
     // that pays for it most.
@@ -1831,6 +1971,7 @@ PassStats run_passes(IrBlock& block, bool recovery_available) {
     // block's does not, so only that one keeps every record.
     const bool snapshot_backed = block.is_64bit || requires_snapshot_backing(block);
     if (pass_enabled(Pass::FlagDemand)) {
+        if (block.is_64bit) drop_dead_join_flags(block);
         eliminate_dead_flags(block, stats,
                              recovery_available &&
                                  (block.is_64bit || !snapshot_backed));
@@ -1853,8 +1994,10 @@ PassStats run_passes(IrBlock& block, bool recovery_available) {
     // pass left published are the ones it may move.
     if (pass_enabled(Pass::ExitRecord))
         defer_records_to_exits(block, stats, recovery_available);
-    // `measure_cross_instruction_opportunity` is NOT called here. It changes
-    // no code — it counts opportunities for `VITREO_JIT_IR_STATS` — and its
+    // After register-read reuse, which gives one register one value.
+    if (block.is_64bit) stats.alignment_checks_dropped = prove_alignment(block);
+    // `measure_cross_instruction_opportunity` is not called here. It changes
+    // no code -- it counts opportunities for `VITREO_JIT_IR_STATS` -- and its
     // equivalent-Lea search is quadratic in block length. Gating the counter
     // inside the reporting function would still have paid for the whole
     // computation here, which is the same mistake as a diagnostic whose

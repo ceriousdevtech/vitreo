@@ -75,7 +75,7 @@ void hwnd_registry_scene_changed();
 /// Capsule-wide when VITREO_IPC_SCOPE is set (`runtime/next-cid`); otherwise
 /// one process-local counter so a test process cannot hand the same ID to a
 /// process and a thread. Returns 0 when the namespace is exhausted or the
-/// counter file is damaged — live IDs are never recycled.
+/// counter file is damaged -- live IDs are never recycled.
 [[nodiscard]] u32 allocate_client_id();
 
 /// Allocate a guest thread ID. Thread IDs are client IDs, so this is
@@ -98,7 +98,7 @@ void hwnd_registry_publish(u32 hwnd, i32 client_w, i32 client_h,
                            std::string_view class_name = {},
                            std::string_view title = {});
 
-/// Find a published window by class and/or title across EVERY live guest
+/// Find a published window by class and/or title across every live guest
 /// process in the capsule, which is what Win32 FindWindow does -- it searches
 /// the desktop, not the caller's process. An empty field matches any value,
 /// and both empty returns nullopt (Win32 returns NULL for FindWindow(NULL,
@@ -142,6 +142,100 @@ struct WindowShellProperty {
 /// the values could not be read or written back.
 bool hwnd_registry_update_shell_properties(
     u32 hwnd, const std::function<void(std::vector<WindowShellProperty>&)>& edit);
+
+/// The desktop's Z order of top-level windows: one list for every process of
+/// the capsule, as on Windows (EnumWindows, GetTopWindow(NULL) and
+/// GetWindow(GW_HWNDNEXT) walk it across processes).
+struct TopLevelBand {
+    u32 hwnd{0};
+    bool topmost{false};  ///< WS_EX_TOPMOST: above every window without it
+};
+/// Put `moved` (top first, kept together) at the top of its band
+/// (after == 0, HWND_TOP), at the very bottom (1, HWND_BOTTOM), or directly
+/// below the window `after`; a window not on the list yet joins it. `bands`
+/// carries the topmost state of the caller's windows, which it also updates.
+/// False when the list could not be written; true without a capsule scope.
+bool hwnd_registry_place_top_level(const std::vector<u32>& moved, u32 after,
+                                   const std::vector<TopLevelBand>& bands);
+/// The window is no longer a top-level window (destroyed, or a child now).
+void hwnd_registry_remove_top_level(u32 hwnd);
+/// The live windows of that list, topmost first.
+[[nodiscard]] std::vector<u32> hwnd_registry_top_level_order();
+
+/// A SetWinEventHook registration that wants events of other processes
+/// (Learn: idProcess 0 receives events from all processes on the desktop).
+struct WinEventListener {
+    u32 host_pid{0};
+    u32 event_min{0}, event_max{0};
+    u32 process_id{0};  ///< Windows process ID filter, 0 for every process
+    u32 thread_id{0};   ///< Windows thread ID filter, 0 for every thread
+    u32 handle{0};      ///< HWINEVENTHOOK, unique within host_pid
+};
+void hwnd_registry_add_win_event_listener(const WinEventListener& listener);
+/// Withdraw this process's registration `handle`.
+void hwnd_registry_remove_win_event_listener(u32 handle);
+/// Host pids of the live peer processes with a registration that takes
+/// `event` raised by guest process `process_id`, thread `thread_id`.
+[[nodiscard]] std::vector<u32> hwnd_registry_win_event_peers(u32 event, u32 process_id,
+                                                             u32 thread_id);
+
+/// The capsule's foreground window: the top-level window most recently made
+/// active by any process of the capsule. GetForegroundWindow (Learn) answers
+/// with the foreground window whichever thread or process owns it, so a
+/// process with no active window of its own -- one that has not created its
+/// window yet -- still sees the window of the process in front.
+void hwnd_registry_set_foreground(u32 hwnd);
+/// The window hwnd_registry_set_foreground last recorded, while it is still a
+/// live published window; nullopt otherwise or outside a capsule scope.
+[[nodiscard]] std::optional<u32> hwnd_registry_foreground();
+
+/// The window state USER keeps for every window and answers from whichever
+/// process asks: GetWindowLong(GWL_STYLE / GWL_EXSTYLE / GWLP_HINSTANCE /
+/// GWLP_ID), GetWindowRect, GetWindowInfo and GetWindowPlacement all work on
+/// another process's window (cross_process_find_window_probe). The owning
+/// process publishes it; a peer reads it.
+struct HwndRegistryAttributes {
+    u32 style{0};
+    u32 ex_style{0};
+    /// Window rectangle in screen coordinates.
+    i32 left{0}, top{0}, right{0}, bottom{0};
+    /// Restored ("normal") rectangle, as GetWindowPlacement reports it.
+    i32 normal_left{0}, normal_top{0}, normal_right{0}, normal_bottom{0};
+    /// Client-area origin relative to the window rectangle's origin.
+    i32 client_x{0}, client_y{0};
+    u64 hinstance{0};
+    u32 ctrl_id{0};
+    u32 class_style{0};
+    /// GWLP_USERDATA, which a peer can read (probe "after owner
+    /// SetWindowText ... USERDATA").
+    u64 user_data{0};
+    /// The window class atom GetWindowInfo reports as atomWindowType.
+    u32 class_atom{0};
+    bool enabled{true};
+    bool minimized{false};
+    bool maximized{false};
+    bool unicode{true};
+    /// The owner declares itself a game to macOS (platform::guest_is_game).
+    bool game{false};
+};
+
+/// Publish @p hwnd's attributes (owner process). No-op when the HWND has no
+/// record or no IPC scope is configured.
+void hwnd_registry_set_attributes(u32 hwnd, const HwndRegistryAttributes& attributes);
+/// The attributes the owner last published; nullopt when the window is not
+/// published, its owner is dead, or it never published any.
+[[nodiscard]] std::optional<HwndRegistryAttributes> hwnd_registry_attributes(u32 hwnd);
+
+/// A published window's class name and title (UTF-8), which GetClassName and
+/// GetWindowText answer for a window of another process.
+struct HwndRegistryIdentity {
+    std::string class_name;
+    std::string title;
+};
+[[nodiscard]] std::optional<HwndRegistryIdentity> hwnd_registry_identity(u32 hwnd);
+/// Replace a published window's title (SetWindowText on a top-level window).
+/// Unlike hwnd_registry_publish, an empty title is stored as empty.
+void hwnd_registry_set_title(u32 hwnd, std::string_view title);
 
 /// Remove a previously published HWND (best-effort). Also drops its shell
 /// properties: a destroyed window's store holds nothing (probe

@@ -1,0 +1,46 @@
+#stdout 841
+s5=n5 Boolean False
+s5=5 Boolean True
+5=s5 Boolean True
+"5"=5 Boolean True
+"5"=n5 Boolean True
+s5>n5 Boolean True
+s5<n5 Boolean False
+s5>4 Boolean True
+"10">9 Boolean True
+"10">"9" Boolean False
+e=0 Boolean True
+e="" Boolean True
+e=e Boolean True
+e<1 Boolean True
+nu=nu Null 
+nu=1 Null 
+sa=sb Boolean False
+sa<sb Boolean False
+sa>sb Boolean True
+1<>2 Boolean True
+1.5=1.5 Boolean True
+True=-1 Boolean True
+True=1 Boolean False
+#date#=n Boolean True
+date>n Boolean True
+cur=dbl Boolean True
+sng=dbl Boolean True
+s5="5.0" Boolean False
+n5="5.0" Boolean False
+a<=a Boolean True
+a>=b Boolean False
+b=s Boolean True
+bv=s Boolean True
+o1 is o2 Boolean True
+o1 is nothing Boolean False
+nothing is nothing Boolean True
+1 -1 1 0 null
+0 1 -1
+0 -1 -1 -1 -1
+438 Object doesn't support this property or method
+13
+
+#stderr 0
+
+#exit 0

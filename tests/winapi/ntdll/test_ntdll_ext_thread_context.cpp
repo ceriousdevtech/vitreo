@@ -3,6 +3,10 @@
 /// @brief Unit tests for ntdll extended functions (WIN32-086): thread CONTEXT, NtCreateThreadEx and NtGetNextThread
 
 #include "ntdll_ext_test_fixture.hpp"
+#include <winapi/system/ntdll/thread/restore_context64.hpp>
+
+#include <filesystem>
+#include <sstream>
 
 TEST_F(NtdllExtTest, NtContinueRestoresAmd64ContextAndTransfersControl) {
     const auto exports = make_ntdll_ext_exports(mgr);
@@ -42,6 +46,49 @@ TEST_F(NtdllExtTest, NtContinueRestoresAmd64ContextAndTransfersControl) {
     EXPECT_EQ(cpu.gpr.rbx, 0x2222u);
     EXPECT_EQ(cpu.gpr.r12, 0x1212u);
     EXPECT_EQ(cpu.flags.rflags, 0x246u);
+}
+
+// RtlRestoreContext(STATUS_UNWIND_CONSOLIDATE) runs the callback from a
+// trampoline page mapped when the first consolidation needs it. Its preferred
+// slot in the synthetic arena may by then be a guest allocation (seen in a
+// running game: "cannot map trampoline", so the C++ catch never ran); the
+// trampoline then lives on another page and leaves the guest's page alone.
+TEST_F(NtdllExtTest, UnwindConsolidateTrampolineMovesOffATakenSlot) {
+    GuestMemory memory;
+    memory.set_maximum_user_address(0x00007FFF'FFFEFFFFULL);
+    capsule::Vfs vfs;
+    ThunkRegistry registry(0x00007FFB'00000000ULL);
+    DllExports exports;
+    exports.entries.push_back(ExportEntry{"NtContinue", 1, [](Marshaler&) {}, 16});
+    ASSERT_TRUE(registry.register_dll("ntdll.dll", std::move(exports)).is_ok());
+    ModuleManager modules(registry);
+    modules.attach_dynamic_loader(memory, vfs, true);
+
+    const GuestAddr preferred = modules.synthetic_module_arena() + 0xF0000;
+    ASSERT_TRUE(memory.map_region(preferred, 0x1000, MemoryProtection::ReadWrite).is_ok());
+    ASSERT_TRUE(memory.write_u32(preferred, 0x5A5A5A5Au).is_ok());
+
+    constexpr GuestAddr kContext = 0x20000, kRecord = 0x22000, kStack = 0x30000;
+    ASSERT_TRUE(memory.map_region(kContext, 0x3000, MemoryProtection::ReadWrite).is_ok());
+    ASSERT_TRUE(memory.map_region(kStack, 0x10000, MemoryProtection::ReadWrite).is_ok());
+    ASSERT_TRUE(memory.write_u32(kContext + 0x30, 0x0010000Bu).is_ok());   // ContextFlags
+    ASSERT_TRUE(memory.write_u64(kContext + 0x98, kStack + 0x8000).is_ok()); // Rsp
+    ASSERT_TRUE(memory.write_u64(kContext + 0xF8, 0x140001234u).is_ok());   // Rip
+    ASSERT_TRUE(memory.write_u32(kRecord + 0x00, STATUS_UNWIND_CONSOLIDATE_CODE).is_ok());
+    ASSERT_TRUE(memory.write_u32(kRecord + 0x18, 1).is_ok());               // NumberParameters
+    ASSERT_TRUE(memory.write_u64(kRecord + 0x20, 0x140005678u).is_ok());    // the callback
+
+    cpu::CpuState cpu;
+    cpu.init_long_mode();
+    Marshaler marshaler(memory);
+    marshaler.attach_cpu(cpu);
+    ASSERT_TRUE(restore_context64_with_record(marshaler, modules, kContext, kRecord, kStack + 0x10000));
+
+    EXPECT_NE(cpu.rip & ~u64{0xFFF}, preferred);
+    EXPECT_EQ(memory.read_u16(cpu.rip).value_or(0), 0xD0FFu);  // call rax
+    EXPECT_EQ(cpu.gpr.rax, 0x140005678u);
+    EXPECT_EQ(cpu.gpr.rcx, kRecord);
+    EXPECT_EQ(memory.read_u32(preferred).value_or(0), 0x5A5A5A5Au);
 }
 
 TEST_F(NtdllExtTest, LdrInitializeThunkContinuesSuppliedAmd64Context) {
@@ -386,7 +433,7 @@ TEST_F(NtdllExtTest, QueryThreadWin32StartAddressReturnsTrackedEntryPoint) {
 // NtGetNextThread (tools/oracle_probe/s4_ntgetnextthread_probe.expected):
 // creation order, STATUS_NO_MORE_ENTRIES at the end, *NewThreadHandle = 0 on
 // every failure, Flags != 0 -> STATUS_INVALID_PARAMETER, bad handles ->
-// STATUS_INVALID_HANDLE. RtlAcquirePrivilege fails honestly with no state.
+// STATUS_INVALID_HANDLE. RtlAcquirePrivilege fails with no state.
 TEST_F(NtdllExtTest, NtGetNextThreadWalksThisProcessInCreationOrder) {
     HandleTable handles;
     ThreadManager threads(handles);
@@ -450,4 +497,83 @@ TEST_F(NtdllExtTest, NtGetNextThreadWalksThisProcessInCreationOrder) {
     EXPECT_EQ(call(0x1230, 0, 0), 0xC0000008u);         // bad_process
     EXPECT_EQ(call(kSelf, 0x1230, 0), 0xC0000008u);     // bad_thread
     EXPECT_EQ(memory.read_u64(kOut).value(), 0u);
+}
+
+// NtSetInformationThread's class, length, buffer and handle-type checks for
+// THREADINFOCLASS 0..0x40, replayed from
+// tests/oracle_data/set_information_thread_probe{,.x86}.expected (Windows 11).
+// Rows where Windows accepts the zeroed request act on the thread and are not
+// replayed here. Protector integrity checks compare exactly these statuses
+// (Assassin's Creed Syndicate probes class 0x28 with the process handle).
+TEST_F(NtdllExtTest, SetInformationThreadStatusesMatchWindowsBothBitnesses) {
+    for (bool wide : {false, true}) {
+        SCOPED_TRACE(wide);
+        HandleTable handles;
+        ThreadManager threads(handles);
+        const auto old_tid = ThreadManager::get_current_thread_id_static();
+        ThreadManager::set_current_thread_id(threads.main_thread_id());
+        mgr.set_handle_table(&handles);
+        mgr.set_thread_manager(&threads);
+        GuestMemory memory;
+        const GuestAddr data = wide ? 0x100020000ull : 0x20000;
+        ASSERT_TRUE(memory.map_region(data, 0x2000, MemoryProtection::ReadWrite).is_ok());
+        cpu::CpuState cpu;
+        if (wide) cpu.init_long_mode(); else cpu.init_protected_mode();
+        cpu.set_sp(data + 0x1800);
+        Marshaler m(memory);
+        m.attach_cpu(cpu);
+        const auto exports = make_ntdll_ext_exports(mgr);
+        const auto entry = std::find_if(exports.entries.begin(), exports.entries.end(),
+            [](const ExportEntry& e) { return e.name == "NtSetInformationThread"; });
+        ASSERT_NE(entry, exports.entries.end());
+        u32 tid = 0;
+        const Handle worker = threads.create_thread(0, 0x21000, 0, CREATE_SUSPENDED, &tid);
+        auto call = [&](u64 h, u32 cls, GuestAddr buf, u32 len) {
+            for (u32 i = 0; i < 0x40; ++i) (void)memory.write_u8(data + i, 0);
+            const u64 args[] = {h, cls, buf, len};
+            if (wide) {
+                cpu.gpr.rcx = args[0]; cpu.gpr.rdx = args[1];
+                cpu.gpr.r8 = args[2]; cpu.gpr.r9 = args[3];
+            } else {
+                for (usize i = 0; i < 4; ++i)
+                    (void)memory.write_u32(cpu.sp() + 4 + i * 4, static_cast<u32>(args[i]));
+            }
+            entry->handler(m);
+            return static_cast<u32>(cpu.gpr.rax);
+        };
+        const auto path = std::filesystem::path(__FILE__).parent_path().parent_path()
+                              .parent_path().parent_path() / "tests/oracle_data" /
+            (wide ? "set_information_thread_probe.expected"
+                  : "set_information_thread_probe.x86.expected");
+        std::ifstream in(path);
+        ASSERT_TRUE(in.good()) << path;
+        const u64 process = wide ? ~u64{0} : 0xffffffffu;
+        usize rows = 0;
+        for (std::string line; std::getline(in, line);) {
+            if (line.rfind("class=", 0) != 0) continue;
+            std::istringstream fields(line);
+            std::string cls_field, handle_field;
+            fields >> cls_field >> handle_field;
+            const u32 cls = static_cast<u32>(std::stoul(cls_field.substr(6), nullptr, 16));
+            const std::string kind = handle_field.substr(7);
+            const u64 h = kind == "process" ? process : kind == "null" ? 0
+                        : kind == "bogus" ? 0x1234 : worker;
+            static constexpr u32 kLengths[] = {0, 4, 8, 0x10, 0x40};
+            for (usize col = 0; col < 6; ++col) {
+                std::string cell;
+                fields >> cell;
+                const u32 expected = static_cast<u32>(std::stoul(cell.substr(cell.find('=') + 1), nullptr, 16));
+                if (expected == 0) continue;  // Windows acts on the request
+                if (cls == 4 || cls == 17) continue;  // own tests (affinity, hide)
+                const bool null_buffer = col == 5;
+                const u32 got = call(h, cls, null_buffer ? 0 : data, null_buffer ? 0x10 : kLengths[col]);
+                EXPECT_EQ(got, expected) << line << " column " << col;
+                ++rows;
+            }
+        }
+        EXPECT_GT(rows, 1000u);
+        ThreadManager::set_current_thread_id(old_tid);
+        mgr.set_handle_table(nullptr);
+        mgr.set_thread_manager(nullptr);
+    }
 }

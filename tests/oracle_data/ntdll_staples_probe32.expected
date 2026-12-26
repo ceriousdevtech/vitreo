@@ -1,0 +1,336 @@
+== x86
+lasterr get=00000001 set=00000001 restore=00000001 
+lasterr get_after_SetLastError v=00000055 
+lasterr GetLastError_after_set v=00001234 
+lasterr set0 v=00000000 
+cmpmem diff3 r=00000003 
+cmpmem same r=00000006 
+cmpmem zero r=00000000 
+cmpmem first r=00000000 
+qpc ret=00000001 err=0000dead nonzero=00000001 le_kernel32=00000001 has_freq=00000001 freq_eq=00000001 
+cvsrw excl_rel1ms st=00000102 err=0000dead held=00000001 
+cvsrw excl_zero st=00000102 
+cvsrw excl_abs_past st=00000102 
+cvsrw flags2 st=c00000f0 held=00000001 
+cvsrw flagsFFFFFFFE st=c00000f0 
+cvsrw shared_rel1ms st=00000102 held_shared=00000001 
+cvsrw not_owner_excl timeout
+cvsrw not_owner_shared exc=c0000005
+cvsrw lock_after word=0167fa4f 
+dos abs st=00000000 err=0000dead len=36 max=38 heap=00000001 nul=00000001 part_off=11 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\foo\bar.txt
+dos abs_nopart st=00000000 err=0000dead len=36 max=38 heap=00000001 nul=00000001 name=\??\C:\foo\bar.txt
+dos abs_dir st=00000000 err=0000dead len=22 max=24 heap=00000001 nul=00000001 part=NULL rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\foo\
+dos root st=00000000 err=0000dead len=14 max=16 heap=00000001 nul=00000001 part=NULL rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\
+dos unc st=00000000 err=0000dead len=52 max=54 heap=00000001 nul=00000001 part_off=21 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\UNC\server\share\x.txt
+dos unc_share st=00000000 err=0000dead len=40 max=42 heap=00000001 nul=00000001 part=NULL rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\UNC\server\share
+dos dev_q st=00000000 err=0000dead len=26 max=28 heap=00000001 nul=00000001 part_off=12 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\x\..\y
+dos dev_dot st=00000000 err=0000dead len=16 max=18 heap=00000001 nul=00000001 part_off=4 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\COM1
+dos dev_dot_path st=00000000 err=0000dead len=16 max=18 heap=00000001 nul=00000001 part_off=7 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\b
+dos nt_prefix st=00000000 err=0000dead len=16 max=18 heap=00000001 nul=00000001 part_off=7 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\x
+dos rel st=00000000 err=0000dead len=44 max=46 heap=00000001 nul=00000001 part_off=15 rlen=14 rmax=14 rbuf_off=15 rdir=00000000 rref=00000000 name=\??\C:\Windows\foo.txt
+dos rel_sub st=00000000 err=0000dead len=52 max=54 heap=00000001 nul=00000001 part_off=19 rlen=22 rmax=22 rbuf_off=15 rdir=00000000 rref=00000000 name=\??\C:\Windows\sub\foo.txt
+dos rel_dotdot st=00000000 err=0000dead len=28 max=30 heap=00000001 nul=00000001 part_off=7 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\foo.txt
+dos rooted st=00000000 err=0000dead len=28 max=30 heap=00000001 nul=00000001 part_off=7 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\foo.txt
+dos drive_rel st=00000000 err=0000dead len=44 max=46 heap=00000001 nul=00000001 part_off=15 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\Windows\foo.txt
+dos other_drive_rel st=00000000 err=0000dead len=28 max=30 heap=00000001 nul=00000001 part_off=7 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\D:\foo.txt
+dos empty st=c0000033 err=0000dead out=cccccccccccccccc part=00000000 rel=cccccccccccccccccccccccccccccccc
+dos nul st=00000000 err=0000dead len=14 max=16 heap=00000001 nul=00000001 part=NULL rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\NUL
+dos con_ext st=00000000 err=0000dead len=36 max=38 heap=00000001 nul=00000001 part_off=11 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\dir\con.txt
+dos com1_dir st=00000000 err=0000dead len=30 max=32 heap=00000001 nul=00000001 part_off=11 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\dir\COM1
+dos slashes st=00000000 err=0000dead len=20 max=22 heap=00000001 nul=00000001 part_off=9 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\c:\b\c
+dos trail_dot_space st=00000000 err=0000dead len=20 max=22 heap=00000001 nul=00000001 part_off=7 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\foo
+dos spaces st=c0000033 err=0000dead out=cccccccccccccccc part=00000000 rel=cccccccccccccccccccccccccccccccc
+dos dotonly st=00000000 err=0000dead len=28 max=30 heap=00000001 nul=00000001 part_off=7 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\Windows
+dos long300 st=c0000106 err=0000dead out=cccccccccccccccc part=00000000 rel=cccccccccccccccccccccccccccccccc
+dos long32800 st=c0000106 err=0000dead out=cccccccccccccccc part=11111111 rel=cccccccccccccccccccccccccccccccc
+dos long32763 st=c0000106 err=0000dead out=cccccccccccccccc part=00000000 rel=cccccccccccccccccccccccccccccccc
+dos long32766 st=c0000106 err=0000dead out=cccccccccccccccc part=00000000 rel=cccccccccccccccccccccccccccccccc
+dos abslen255 st=00000000 err=0000dead len=518 max=520 heap=00000001 nul=00000001 part_off=255 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbb
+dos abslen256 st=00000000 err=0000dead len=520 max=522 heap=00000001 nul=00000001 part_off=255 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbb
+dos abslen257 st=00000000 err=0000dead len=522 max=524 heap=00000001 nul=00000001 part_off=255 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbb
+dos abslen258 st=00000000 err=0000dead len=524 max=526 heap=00000001 nul=00000001 part_off=255 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbb
+dos abslen259 st=00000000 err=0000dead len=526 max=528 heap=00000001 nul=00000001 part_off=255 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\bbbbbbbb
+dos abslen260 st=c0000106 err=0000dead out=cccccccccccccccc part=00000000 rel=cccccccccccccccccccccccccccccccc
+dos abslen261 st=c0000106 err=0000dead out=cccccccccccccccc part=00000000 rel=cccccccccccccccccccccccccccccccc
+dos abslen262 st=c0000106 err=0000dead out=cccccccccccccccc part=00000000 rel=cccccccccccccccccccccccccccccccc
+dos rellen246 st=00000000 err=0000dead len=522 max=524 heap=00000001 nul=00000001 part_off=15 rlen=492 rmax=492 rbuf_off=15 rdir=00000000 rref=00000000 name=\??\C:\Windows\rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+dos rellen247 st=00000000 err=0000dead len=524 max=526 heap=00000001 nul=00000001 part_off=15 rlen=494 rmax=494 rbuf_off=15 rdir=00000000 rref=00000000 name=\??\C:\Windows\rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+dos rellen248 st=00000000 err=0000dead len=526 max=528 heap=00000001 nul=00000001 part_off=15 rlen=496 rmax=496 rbuf_off=15 rdir=00000000 rref=00000000 name=\??\C:\Windows\rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr
+dos rellen249 st=c0000106 err=0000dead out=cccccccccccccccc part=00000000 rel=cccccccccccccccccccccccccccccccc
+dos devq_long400 st=00000000 err=0000dead len=800 max=802 heap=00000001 nul=00000001 part_off=351 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq
+dos unc_long300 st=c0000106 err=0000dead out=cccccccccccccccc part=00000000 rel=cccccccccccccccccccccccccccccccc
+dos tab_char st=00000000 err=0000dead len=20 max=22 heap=00000001 nul=00000001 part_off=7 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\a?b
+dos question st=00000000 err=0000dead len=20 max=22 heap=00000001 nul=00000001 part_off=7 rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\C:\a?b
+dos lead_space st=00000000 err=0000dead len=42 max=44 heap=00000001 nul=00000001 part_off=20 rlen=12 rmax=12 rbuf_off=15 rdir=00000000 rref=00000000 name=\??\C:\Windows\  C:\x
+dos dev_dot_only st=00000000 err=0000dead len=8 max=10 heap=00000001 nul=00000001 part=NULL rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\
+dos dev_q_only st=00000000 err=0000dead len=8 max=10 heap=00000001 nul=00000001 part=NULL rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\
+dos unc_server_only st=00000000 err=0000dead len=28 max=30 heap=00000001 nul=00000001 part=NULL rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\UNC\server
+dos drive_only st=00000000 err=0000dead len=14 max=16 heap=00000001 nul=00000001 part=NULL rlen=0 rmax=0 rbuf=NULL rdir=00000000 rref=00000000 name=\??\D:\
+dos rel_under_cwd_dot st=00000000 err=0000dead len=32 max=34 heap=00000001 nul=00000001 part_off=15 rlen=2 rmax=2 rbuf_off=15 rdir=00000000 rref=00000000 name=\??\C:\Windows\x
+dos null_out ret=c000000d
+dos null_in ret=c0000033
+gtab init table=0,T+04,T+04,T+04,0,0,CMP,ALLOC,FREE,00007777,cccccccc,cccccccc,
+gtab init_written_bytes n=40 
+gtab enum_empty r=00000000 restart=00005555 
+gtab enum_empty_null r=00000000 restart=00000000 
+gtab lookup_empty r=00000000 cmp_calls=00000000 
+gtab insert key=5 size=28 data_off=24 new=00000001 cmp_calls=0 cbtable=00000001 data=05000000000000009dd038cf
+gtab insert count=1
+gtab insert key=3 size=36 data_off=24 new=00000001 cmp_calls=1 first_is_buf=00000001 second_is_elem_data=00000001 cbtable=00000001 data=030000001111000022220000
+gtab insert count=2
+gtab insert key=8 size=28 data_off=24 new=00000001 cmp_calls=2 first_is_buf=00000001 second_is_elem_data=00000001 cbtable=00000001 data=080000006200620092d038c0
+gtab insert count=3
+gtab insert key=1 size=28 data_off=24 new=00000001 cmp_calls=3 first_is_buf=00000001 second_is_elem_data=00000001 cbtable=00000001 data=01000000620062008dd038df
+gtab insert count=4
+gtab insert key=4 size=28 data_off=24 new=00000001 cmp_calls=4 first_is_buf=00000001 second_is_elem_data=00000001 cbtable=00000001 data=040000006200620088d038da
+gtab insert count=5
+gtab insert key=7 size=28 data_off=24 new=00000001 cmp_calls=3 first_is_buf=00000001 second_is_elem_data=00000001 cbtable=00000001 data=070000006200620083d038d1
+gtab insert count=6
+gtab after_inserts table=E5,012a7ab4,012a7b84,T+04,0,00000006,CMP,ALLOC,FREE,00007777,cccccccc,cccccccc,
+gtab after_inserts E0: E4 0 0 E0+34 00548084
+gtab after_inserts E1: E3 0 0 E1+3c E0+0c
+gtab after_inserts E2: E5 0 0 E2+34 E0+34
+gtab after_inserts E3: E4 0 E1 E3+34 E1+3c
+gtab after_inserts E4: E5 E3 E0 E4+34 E2+34
+gtab after_inserts E5: E5 E4 E2 00548084 E3+34
+gtab insert_dup new=00000000 allocated=00000000 elem=00000001 data_off_from_E4=24 cmp_calls=2 
+gtab insert_dup_nullnew data_off_from_E4=24 
+gtab after_dup table=E4,012a7ab4,012a7b84,T+04,0,00000006,CMP,ALLOC,FREE,00007777,cccccccc,cccccccc,
+gtab after_dup E0: E5 0 0 E0+34 00548084
+gtab after_dup E1: E3 0 0 E1+3c E0+0c
+gtab after_dup E2: E5 0 0 E2+34 E0+34
+gtab after_dup E3: E4 0 E1 E3+34 E1+3c
+gtab after_dup E4: E4 E3 E5 E4+34 E2+34
+gtab after_dup E5: E4 E0 E2 00548084 E3+34
+gtab lookup8 data_off_from_E2=24 cmp_calls=3 
+gtab after_lookup8 table=E2,012a7ab4,012a7b84,T+04,0,00000006,CMP,ALLOC,FREE,00007777,cccccccc,cccccccc,
+gtab after_lookup8 E0: E4 0 0 E0+34 00548084
+gtab after_lookup8 E1: E3 0 0 E1+3c E0+0c
+gtab after_lookup8 E2: E2 E5 0 E2+34 E0+34
+gtab after_lookup8 E3: E4 0 E1 E3+34 E1+3c
+gtab after_lookup8 E4: E5 E3 E0 E4+34 E2+34
+gtab after_lookup8 E5: E2 E4 0 00548084 E3+34
+gtab lookup6_missing r=00000000 
+gtab after_lookup6 table=E2,012a7ab4,012a7b84,T+04,0,00000006,CMP,ALLOC,FREE,00007777,cccccccc,cccccccc,
+gtab after_lookup6 E0: E4 0 0 E0+34 00548084
+gtab after_lookup6 E1: E3 0 0 E1+3c E0+0c
+gtab after_lookup6 E2: E2 E5 0 E2+34 E0+34
+gtab after_lookup6 E3: E4 0 E1 E3+34 E1+3c
+gtab after_lookup6 E4: E5 E3 E0 E4+34 E2+34
+gtab after_lookup6 E5: E2 E4 0 00548084 E3+34
+gtab enum 1@rk=3  3@rk=1  4@rk=4  5@rk=0  7@rk=5  8@rk=2 
+gtab enum_end restart_after=00000002 
+gtab after_enum table=E2,012a7ab4,012a7b84,T+04,0,00000006,CMP,ALLOC,FREE,00007777,cccccccc,cccccccc,
+gtab after_enum E0: E4 0 0 E0+34 00548084
+gtab after_enum E1: E3 0 0 E1+3c E0+0c
+gtab after_enum E2: E2 E5 0 E2+34 E0+34
+gtab after_enum E3: E4 0 E1 E3+34 E1+3c
+gtab after_enum E4: E5 E3 E0 E4+34 E2+34
+gtab after_enum E5: E2 E4 0 00548084 E3+34
+gtab delete3 r=00000001 freed=1 count=00000005 
+gtab after_delete3 table=E3,012a7ab4,012a7b84,T+04,0,00000005,CMP,ALLOC,FREE,00007777,cccccccc,cccccccc,
+gtab after_delete3 E0: E5 0 0 E1+3c 00548084
+gtab after_delete3 E2: E3 E4 0 E2+34 E0+0c
+gtab after_delete3 E3: E3 0 E2 E3+34 E1+3c
+gtab after_delete3 E4: E2 0 E5 E4+34 E2+34
+gtab after_delete3 E5: E4 E0 0 00548084 E3+34
+gtab delete99 r=00000000 freed=00000000 
+gtab delete5_root? r=00000001 freed=0 
+gtab after_delete5 table=E5,012a7b0c,012a7b84,T+04,0,00000004,CMP,ALLOC,FREE,00007777,cccccccc,cccccccc,
+gtab after_delete5 E2: E5 0 0 E2+34 00548084
+gtab after_delete5 E3: E5 0 E4 E3+34 E1+3c
+gtab after_delete5 E4: E3 0 0 E4+34 E2+34
+gtab after_delete5 E5: E5 E3 E2 00548084 E3+34
+gtab insert_allocfail r=00000000 new=00000000 count=00000004 
+gtab after_allocfail table=E5,012a7b0c,012a7b84,T+04,0,00000004,CMP,ALLOC,FREE,00007777,cccccccc,cccccccc,
+gtab after_allocfail E2: E5 0 0 E2+34 00548084
+gtab after_allocfail E3: E5 0 E4 E3+34 E1+3c
+gtab after_allocfail E4: E3 0 0 E4+34 E2+34
+gtab after_allocfail E5: E5 E3 E2 00548084 E3+34
+gtab delete7_two_children r=00000001 freed=5 
+gtab after_delete7 table=E3,012a7b0c,012a7b5c,T+04,0,00000003,CMP,ALLOC,FREE,00007777,cccccccc,cccccccc,
+gtab after_delete7 E2: E4 0 0 E2+34 00548084
+gtab after_delete7 E3: E3 0 E4 E3+34 E1+3c
+gtab after_delete7 E4: E3 0 E2 00548084 E2+34
+gtab after_more table=E9,012a7b0c,012a7c24,T+04,0,00000007,CMP,ALLOC,FREE,00007777,cccccccc,cccccccc,
+gtab after_more E2: E7 E3 0 E2+34 00548084
+gtab after_more E3: E2 0 E4 E3+34 E1+3c
+gtab after_more E4: E3 0 0 E5+34 E2+34
+gtab after_more E6: E8 0 0 E6+34 E3+34
+gtab after_more E7: E9 E2 0 E7+34 E5+34
+gtab after_more E8: E9 E6 0 E8+34 E6+34
+gtab after_more E9: E9 E7 E8 00548084 E7+34
+gtab delete20 r=00000001 freed=6 
+gtab after_delete20 table=E8,012a7b0c,012a7c24,T+04,0,00000006,CMP,ALLOC,FREE,00007777,cccccccc,cccccccc,
+gtab after_delete20 E2: E7 E3 0 E2+34 00548084
+gtab after_delete20 E3: E2 0 E4 E3+34 E1+3c
+gtab after_delete20 E4: E3 0 0 E6+34 E2+34
+gtab after_delete20 E7: E9 E2 0 E7+34 E3+34
+gtab after_delete20 E8: E8 E9 0 E8+34 E6+34
+gtab after_delete20 E9: E8 E7 0 00548084 E7+34
+gtab delete10 r=00000001 freed=7 
+gtab after_delete10 table=E9,012a7b0c,012a7c24,T+04,0,00000005,CMP,ALLOC,FREE,00007777,cccccccc,cccccccc,
+gtab after_delete10 E2: E9 E3 0 E2+34 00548084
+gtab after_delete10 E3: E2 0 E4 E3+34 E1+3c
+gtab after_delete10 E4: E3 0 0 E7+34 E2+34
+gtab after_delete10 E8: E9 0 0 E8+34 E3+34
+gtab after_delete10 E9: E9 E2 E8 00548084 E7+34
+gtab empty r=00000000 
+alpc size flag=80000000 st=c0000023 req=00000014 
+alpc size flag=40000000 st=c0000023 req=00000018 
+alpc size flag=20000000 st=c0000023 req=0000001c 
+alpc size flag=10000000 st=c0000023 req=00000018 
+alpc size flag=08000000 st=c0000023 req=00000020 
+alpc size flag=04000000 st=c0000023 req=0000000c 
+alpc size flag=02000000 st=c0000023 req=00000010 
+alpc size flag=01000000 st=c0000023 req=00000008 
+alpc size flag=00800000 st=c0000023 req=00000008 
+alpc size flag=00400000 st=c0000023 req=00000008 
+alpc size flag=00200000 st=c0000023 req=00000008 
+alpc size flag=00100000 st=c0000023 req=00000008 
+alpc size flag=00080000 st=c0000023 req=00000008 
+alpc size flag=00040000 st=c0000023 req=00000008 
+alpc size flag=00020000 st=c0000023 req=00000008 
+alpc size flag=00010000 st=c0000023 req=00000008 
+alpc size flag=00008000 st=c0000023 req=00000008 
+alpc size flag=00004000 st=c0000023 req=00000008 
+alpc size flag=00002000 st=c0000023 req=00000008 
+alpc size flag=00001000 st=c0000023 req=00000008 
+alpc size flag=00000800 st=c0000023 req=00000008 
+alpc size flag=00000400 st=c0000023 req=00000008 
+alpc size flag=00000200 st=c0000023 req=00000008 
+alpc size flag=00000100 st=c0000023 req=00000008 
+alpc size flag=00000080 st=c0000023 req=00000008 
+alpc size flag=00000040 st=c0000023 req=00000008 
+alpc size flag=00000020 st=c0000023 req=00000008 
+alpc size flag=00000010 st=c0000023 req=00000008 
+alpc size flag=00000008 st=c0000023 req=00000008 
+alpc size flag=00000004 st=c0000023 req=00000008 
+alpc size flag=00000002 st=c0000023 req=00000008 
+alpc size flag=00000001 st=c0000023 req=00000008 
+alpc size0 st=c0000023 req=00000008 
+alpc sizeFF st=c0000023 req=0000006c 
+alpc short st=c0000023 req=0000006c hdr=cccccccccccccccccccccccccccccccc
+alpc full st=00000000 req=0000006c bytes=000000ff00000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+alpc get flag=80000000 off=8 
+alpc get flag=40000000 off=20 
+alpc get flag=20000000 off=36 
+alpc get flag=10000000 off=56 
+alpc get flag=08000000 off=72 
+alpc get flag=04000000 off=96 
+alpc get flag=02000000 off=100 
+alpc get flag=01000000 off=108 
+alpc get flag=00800000 NULL
+alpc get flag=00400000 NULL
+alpc get flag=00200000 NULL
+alpc get flag=00100000 NULL
+alpc get flag=00080000 NULL
+alpc get flag=00040000 NULL
+alpc get flag=00020000 NULL
+alpc get flag=00010000 NULL
+alpc get flag=00008000 NULL
+alpc get flag=00004000 NULL
+alpc get flag=00002000 NULL
+alpc get flag=00001000 NULL
+alpc get flag=00000800 NULL
+alpc get flag=00000400 NULL
+alpc get flag=00000200 NULL
+alpc get flag=00000100 NULL
+alpc get flag=00000080 NULL
+alpc get flag=00000040 NULL
+alpc get flag=00000020 NULL
+alpc get flag=00000010 NULL
+alpc get flag=00000008 NULL
+alpc get flag=00000004 NULL
+alpc get flag=00000002 NULL
+alpc get flag=00000001 NULL
+alpc get_two NULL
+alpc get_zero NULL
+alpc nullreq exc=c0000005
+alpc nullreq_short exc=c0000005
+alpc sub st=00000000 req=0000002c hdr=0000003000000000
+alpc get_sub off=28  sec=NULL
+alpc lowbit st=00000000 req=00000008 hdr=0100000000000000
+alpc all st=00000000 req=0000006c hdr=ffffffff00000000
+alpc get_all flag=02000000 off=100 
+alpc get_all flag=01000000 off=108 
+alpc get_all flag=00800000 off=108 
+alpc get_all flag=00400000 off=108 
+alpc get_all flag=00200000 off=108 
+alpc get_all flag=00100000 off=108 
+alpc get_all flag=00080000 off=108 
+alpc get_all flag=00040000 off=108 
+alpc get_all flag=00020000 off=108 
+alpc get_all flag=00010000 off=108 
+alpc get_all flag=00008000 off=108 
+alpc get_all flag=00004000 off=108 
+alpc get_all flag=00002000 off=108 
+alpc get_all flag=00001000 off=108 
+alpc get_all flag=00000800 off=108 
+alpc get_all flag=00000400 off=108 
+alpc get_all flag=00000200 off=108 
+alpc get_all flag=00000100 off=108 
+alpc get_all flag=00000080 off=108 
+alpc get_all flag=00000040 off=108 
+alpc get_all flag=00000020 off=108 
+alpc get_all flag=00000010 off=108 
+alpc get_all flag=00000008 off=108 
+alpc get_all flag=00000004 off=108 
+alpc get_all flag=00000002 off=108 
+alpc get_all flag=00000001 off=108 
+alpc get_all sec=off=8 
+alpc get_valid_only NULL
+alpc get_alloc_not_valid off=8 
+alpc big st=00000000 req=00000018 bytes=0000004000000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+prompt has_debugger=0
+prompt call exc=80000003
+prompt resp=cccccccccccccccccccccccccccccccc
+family uap=000a0000665826f6 family=00000003 form=00000000 err=0000dead 
+family nulls family=00000003 
+multisession r=00000001 err=0000dead 
+multisession code=e83bfe000085c00f85ffcb0800a1f002fe7fc1e8082401c3cccccccccccc8bff
+multisession kusd_shared_data_flags=0000090f
+actx q none_basic st=00000000 ret=00000008 err=0000dead buf=00000000,00000000,
+actx q none_basic_short st=c0000023 ret=00000008 err=0000dead 
+actx q none_basic_null0 st=c0000023 ret=00000008 err=0000dead 
+actx q none_class0 st=c00000f1 ret=00000000 err=0000dead 
+actx q none_class99 st=c00000f1 ret=00000000 err=0000dead 
+actx create ok=00000001 err=00000000 
+actx act ret_is_frame=00000001 ret_is_ext=00000000 
+actx after_act size=00000024 format=00000001 prev=0 ctx=H flags=00000020 x1=ffffffff x2=fed53e9b x3=00542cee x4=cccccccc 
+actx current is_h=00000001 
+actx q active_basic st=00000000 ret=00000008 err=0000dead buf=H,00000000,
+actx q active_basic_short st=c0000023 ret=00000008 err=0000dead 
+actx q active_basic_null0 st=c0000023 ret=00000008 err=0000dead 
+actx q detailed_size st=c0000023 ret=000000e0 
+actx nested_null_ctx size=00000024 format=00000001 prev=F1 ctx=00000000 flags=00000020 x1=ffab7fb7 x2=ffffffff x3=00542e75 x4=cccccccc 
+actx current_nested_null h=00000000 
+actx q nested_null_basic st=00000000 ret=00000008 err=0000dead buf=00000000,00000000,
+actx after_deact_f2 size=00000024 format=00000001 prev=F1 ctx=00000000 flags=00000060 x1=ffab7fb7 x2=ffffffff x3=00542e75 x4=00542eea 
+actx after_deact_f1 size=00000024 format=00000001 prev=0 ctx=H flags=00000060 x1=ffffffff x2=fed53e9b x3=00542cee x4=00542f04 
+actx current_after h=00000000 
+actx early_deact ret=0000600d
+actx never_act exc=c0150011
+actx bad_format_after size=00000024 format=00000007 prev=0 ctx=H flags=00000020 x1=ffffffff x2=fed53e9b x3=00542ab5 x4=cccccccc 
+actx bad_format ret=00548048
+actx bad_size_after size=00000004 format=00000001 prev=0 ctx=H flags=00000020 x1=cccccccc x2=cccccccc x3=cccccccc x4=cccccccc 
+actx bad_size ret=00548048
+actx release_done
+dbgbuf create0 nonnull=00000001 base_eq=00000001 region=00001000 state=00001000 protect=00000004 type=00040000 
+dbgbuf hdr0 000000f4,B+000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000068,00001000,00400000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,
+dbgbuf query flags=00000001 st=00000000 
+dbgbuf hdr_mod 000000f4,B+000000,00000000,00000000,00000000,00000000,00000000,00000000,00000001,000004dc,00001000,00400000,B+000068,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000004,00000000,00000000,00540000,0001b000,000022cc,00030000,0014ffff,555c3a43,73726573,72614a5c,6e5c6465,5c707374,3370736e,
+dbgbuf block field=12 bytes=0400000000000000000000000000540000b00100cc22000000000300ffff1400433a5c55736572735c4f776e65725c6e7473705c6e737033322e657865000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+dbgbuf query flags=00000002 st=00000000 
+dbgbuf query flags=00000004 st=00000000 
+dbgbuf query flags=00000008 st=00000000 
+dbgbuf query flags=00000010 st=00000000 
+dbgbuf query flags=00000020 st=00000000 
+dbgbuf query flags=00000040 st=00000000 
+dbgbuf query flags=00000080 st=00000000 
+dbgbuf query_system_pid st=c0000022 
+dbgbuf query_bad_pid st=c000000b 
+dbgbuf destroy st=00000000 
+dbgbuf create64k region=00001000 state=00001000 
+dbgbuf hdr64k 000000f4,01680000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000068,00001000,00010000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,00000000,
+== done

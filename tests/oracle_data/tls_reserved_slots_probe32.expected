@@ -1,0 +1,41 @@
+b	4
+bitmap	0	10001
+bitmap	1	0
+xbitmap	0	0
+xbitmap	1	0
+xbitmap	2	0
+xbitmap	3	0
+xbitmap	4	0
+xbitmap	5	0
+xbitmap	6	0
+xbitmap	7	0
+xbitmap	8	0
+xbitmap	9	0
+xbitmap	a	0
+xbitmap	b	0
+xbitmap	c	0
+xbitmap	d	0
+xbitmap	e	0
+xbitmap	f	0
+xbitmap	10	0
+xbitmap	11	0
+xbitmap	12	0
+xbitmap	13	0
+xbitmap	14	0
+xbitmap	15	0
+xbitmap	16	0
+xbitmap	17	0
+xbitmap	18	0
+xbitmap	19	0
+xbitmap	1a	0
+xbitmap	1b	0
+xbitmap	1c	0
+xbitmap	1d	0
+xbitmap	1e	0
+xbitmap	1f	0
+alloc	43e	1	43f	0,10
+refree	4	4
+refree	100	100
+slot16	1	0
+freereserved	10	1	0	fffeffff	10
+freereserved	0	1	0	fffffffe	0

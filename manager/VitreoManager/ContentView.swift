@@ -63,6 +63,10 @@ struct ContentView: View {
         .sheet(isPresented: $showHelp) {
             HelpView()
         }
+        .sheet(item: $service.runtimeOffer) { offer in
+            RuntimeOfferSheet(offer: offer)
+                .environmentObject(service)
+        }
         .alert("Vitreo", isPresented: Binding(
             get: { service.lastError != nil },
             set: { if !$0 { service.lastError = nil } }

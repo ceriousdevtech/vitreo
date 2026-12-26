@@ -4,6 +4,8 @@
 /// @brief Guest-side x86 implementations of hot CRT primitives. See header.
 
 #include "winapi/msvcrt/guest_accel.hpp"
+#include "winapi/msvcrt/msvcrt_switches.hpp"
+#include "core/base/runtime_shared_switches.hpp"
 #include "winapi/msvcrt/memory/vcruntime_interpose.hpp"
 #include "winapi/msvcrt/io/crt_stdio_buffer.hpp"
 #include "winapi/core/thunk_registry.hpp"
@@ -18,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 namespace {
 
@@ -390,7 +392,7 @@ void emit_enter_critical_section(Asm& a) {
 
     a.patch(to_recursive);
     // Reading OwningThread unsynchronised is safe only because a releaser
-    // clears it BEFORE unlocking (see emit_leave_critical_section): a stale
+    // clears it before unlocking (see emit_leave_critical_section): a stale
     // read can therefore never match a thread that does not hold the section.
     a.inc_ecx_off(kCsRecursion);
     a.ret_4();
@@ -406,7 +408,7 @@ void emit_leave_critical_section(Asm& a) {
     a.cmp_eax_imm8(1);
     const usize to_nested = a.jg();
     a.mov_ecx_off_imm32(kCsRecursion, 0u);
-    a.mov_ecx_off_imm32(kCsOwner, 0u);      // clear owner BEFORE releasing
+    a.mov_ecx_off_imm32(kCsOwner, 0u);      // clear owner before releasing
     // Learn LeaveCriticalSection: do not access the CRITICAL_SECTION after
     // ownership is released. Unlock with a full barrier, then jmp to the host
     // leave_wake helper which inspects host-only registered_waiters (and pops
@@ -614,7 +616,8 @@ usize install_guest_crt_accelerators(GuestMemory& memory,
     // The checked CRT memory bodies' fault-resume record lives in this arena
     // whether or not the accelerators below are installed.
     (void)vcrt::publish_resume_record(memory, registry, /*x64=*/false);
-    static const bool cs_accel = std::getenv("VITREO_NO_CS_ACCEL") == nullptr;
+    static const bool cs_accel =
+        !switches::runtime_shared::no_cs_accel.enabled();
     CrtAccelBlob blob = build_guest_crt_code(CRT_ACCEL_BASE_X86, cs_accel);
     const auto& entry = blob.entries;
     if (blob.code.size() > CRT_ACCEL_STUB_OFFSET_X86) return 0;
@@ -637,7 +640,7 @@ usize install_guest_crt_accelerators(GuestMemory& memory,
     }
 
     // The arena is built once, but the sled patches are re-applied on every
-    // call. native32_prepare rewrites EVERY slot in the thunk arena with its
+    // call. native32_prepare rewrites every slot in the thunk arena with its
     // own entry stub, which erases the jumps installed earlier from run.cpp;
     // that path therefore has to call this again afterwards and have it take
     // effect. Guarding the whole function would silently leave those exports
@@ -683,7 +686,7 @@ usize install_guest_crt_accelerators(GuestMemory& memory,
         }
     }
 
-    if (std::getenv("VITREO_LOG_CRT_ACCEL")) {
+    if (switches::msvcrt::log_crt_accel.read_now()) {
         std::fprintf(stderr,
                      "[crt-accel] %zu/%zu primitives now run guest-side "
                      "(%zu bytes at 0x%08x)\n",
@@ -693,4 +696,4 @@ usize install_guest_crt_accelerators(GuestMemory& memory,
     return redirected;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

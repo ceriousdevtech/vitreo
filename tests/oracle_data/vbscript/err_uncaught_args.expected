@@ -1,0 +1,7 @@
+#stdout 0
+
+#stderr 148
+C:\vvbsprobe\scripts\err_uncaught_args.vbs(3, 1) Microsoft VBScript runtime error: Wrong number of arguments or invalid property assignment: 'F'
+
+
+#exit 0

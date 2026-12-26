@@ -34,7 +34,7 @@
         u32 desc1_scaling{0};
     };
 
-    struct SwapChain {
+    struct SwapChain : d3d11::CountedRecord {
         GuestAddr interface_address{0};
         GuestAddr device_owner{0};
         GuestAddr back_buffer{0};
@@ -42,10 +42,9 @@
         // while DXGI rotates the physical buffers behind that interface.
         // The current physical buffer lives on Texture2D::backend; these are
         // the remaining buffers advertised by BufferCount.
-        std::vector<std::unique_ptr<graphics::BackendTexture2D>>
+        std::vector<std::unique_ptr<::vitreo::graphics::BackendTexture2D>>
             flip_back_buffers;
         usize next_flip_back_buffer{0};
-        u32 ref_count{1};
         u32 present_count{0};
         u32 pending_sync_interval{0};
         u32 pending_present_flags{0};
@@ -93,7 +92,7 @@
         std::shared_ptr<LatencyObject> latency;
         /// Single-sample target a multisampled (bitblt) back buffer is
         /// resolved into at Present.
-        std::unique_ptr<graphics::BackendTexture2D> msaa_resolve;
+        std::unique_ptr<::vitreo::graphics::BackendTexture2D> msaa_resolve;
         /// IDXGISwapChain3::SetColorSpace1.
         u32 color_space{0};
         /// IDXGISwapChain4::SetHDRMetaData (type + the HDR10 bytes).
@@ -104,6 +103,26 @@
                                               1.0f, 0.0f, 0.0f};
         /// IDXGISwapChain3::GetCurrentBackBufferIndex.
         u32 current_back_buffer_index{0};
+        /// The pixels of buffer zero that may differ from the frame it was
+        /// rotated in with. Learn DXGI_PRESENT_PARAMETERS: an application
+        /// "must not update any pixel outside of the dirty rectangles" (and a
+        /// scrolled destination), so the union of a frame's dirty and scroll
+        /// rectangles is everything it changed; a Present without them (or
+        /// anything else that cannot name its pixels) changes the whole
+        /// frame. Rectangles are {left, top, right, bottom} in buffer pixels.
+        struct PresentDamage {
+            bool full{true};
+            std::vector<std::array<u32, 4>> rects;
+        };
+        /// Accumulated over every Present since the last ring rotation.
+        PresentDamage pending_damage;
+        /// One entry per ring rotation of a sequential chain, newest last,
+        /// at most BufferCount - 1: what the frames still missing from the
+        /// buffer that becomes buffer zero next changed.
+        std::vector<PresentDamage> damage_history;
+        /// Rotations since the ring was (re)allocated; until BufferCount - 1
+        /// have happened the next buffer has never held a presented frame.
+        u32 sequential_rotations{0};
         /// Virtual QPC tick of the last counted Present (frame statistics).
         u64 last_present_qpc{0};
         /// GetBuffer(n) textures for n > 0 on the sequential effects (index
@@ -111,7 +130,7 @@
         std::vector<GuestAddr> index_buffers;
         /// The DirectComposition visual state last bound, re-applied with
         /// the chain's own matrix transform.
-        std::shared_ptr<graphics::BackendCompositionLayerDesc>
+        std::shared_ptr<::vitreo::graphics::BackendCompositionLayerDesc>
             composition_layer;
 
         bool pending_present{false};
@@ -122,8 +141,15 @@
             bool valid{false};
             float left{0}, top{0}, right{0}, bottom{0};
         } composition_clip;
+        // The last shared composition frame lives in the read-only tail of
+        // the flip ring. Rotation or buffer replacement invalidates it.
+        struct ForeignCompositionFrame {
+            u64 handle{0};
+            u32 width{0};
+            u32 height{0};
+        } foreign_composition_frame;
         SwapChainDesc desc{};
-        std::unique_ptr<graphics::BackendSwapChain> backend;
+        std::unique_ptr<::vitreo::graphics::BackendSwapChain> backend;
         PrivateDataStore private_data;
     };
 
@@ -135,8 +161,8 @@
         // Keep the CAMetalLayer stable for the HWND and cache each imported
         // IOSurface by handle instead of rebuilding the layer every frame.
         std::unordered_map<
-            u64, std::unique_ptr<graphics::BackendTexture2D>> textures;
-        std::unique_ptr<graphics::BackendSwapChain> swap_chain;
+            u64, std::unique_ptr<::vitreo::graphics::BackendTexture2D>> textures;
+        std::unique_ptr<::vitreo::graphics::BackendSwapChain> swap_chain;
     };
 
     enum class InterfaceType {

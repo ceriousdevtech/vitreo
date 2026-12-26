@@ -1,5 +1,5 @@
 /// @file test_esent.cpp
-/// @brief esent.dll JET_API stdcall exports — honest errors, no fake engine.
+/// @brief esent.dll JET_API stdcall exports -- errors, no fake engine.
 
 #include <gtest/gtest.h>
 

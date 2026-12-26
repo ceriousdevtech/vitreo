@@ -15,14 +15,14 @@ using namespace vitreo::cpu::jit::test::ir_emit;
 //
 // This matters to the flag-recovery elision. The linear store's cold stub
 // calls the write helper and then `emit_exit_if_pending_raise`, so a write the
-// helper refuses leaves the block through the shared raise stub — which
+// helper refuses leaves the block through the shared raise stub -- which
 // persists live NZCV but knows nothing about recovery plans and cannot rebuild
 // an elided record. The SIGSEGV handler, which does rebuild, is not involved.
 //
 // The test is written as a PARITY check of one store, stepping the interpreter
 // exactly as many times as there are instructions. An earlier version looped a
 // fixed four times over a three-instruction block, so the interpreter's fourth
-// step ran whatever followed in memory and "faulted" on garbage — which made
+// step ran whatever followed in memory and "faulted" on garbage -- which made
 // the test report a divergence that was its own.
 //
 // This FAILED when written: the interpreter refused the store and the JIT
@@ -70,7 +70,7 @@ TEST_F(IrEmitFaultRecovery, StoreToAReadOnlyPageMatchesTheInterpreter) {
 //
 // `GuestMemory::write_u32` refuses one, but several interpreter store paths
 // take a `host_ptr_mut` fast path instead, and `host_ptr_mut` passes nullptr
-// for its `writable` out-parameter — it resolves the address and never
+// for its `writable` out-parameter -- it resolves the address and never
 // consults the protection. So the read-modify-write forms may disagree with
 // the plain store. Measured rather than assumed, because the interpreter is
 // the semantic oracle and an inconsistent oracle cannot be used to judge the
@@ -135,11 +135,10 @@ TEST(GuestProtection, GuestStoresToAReadOnlyPageAreRefusedNotCrashes) {
 // PROT_NONE in the reservation and faults correctly, which is the case that
 // does work.
 //
-// So the honest state is "unmeasured", not "safe" and not "broken", and a
-// test asserting either would be inventing its own premise. Recorded in
-// BASELINE.md. The x64 model does test the mixed-protection bit on loads
+// So the right state is "unmeasured", not "safe" and not "broken", and a
+// test asserting either would be inventing its own premise. The x64 model does test the mixed-protection bit on loads
 // (`emit_linear64_check_page_test`), so if this is ever closed for 32-bit
-// there is a shape to copy — and it costs a check on the hottest instruction
+// there is a shape to copy -- and it costs a check on the hottest instruction
 // in the JIT, which is a measurement, not a bug fix.
 
 // Can an elided flag record escape through the HELPER-raise path?
@@ -150,7 +149,7 @@ TEST(GuestProtection, GuestStoresToAReadOnlyPageAreRefusedNotCrashes) {
 // guest page sharing a host page with a writable one cannot be expressed in
 // hardware: reconciliation relaxes the host page to RW and sets
 // `kLinearCheckMixedProt`. The store then finds a nonzero check byte, takes
-// the cold stub, and the write helper refuses it in software — raising through
+// the cold stub, and the write helper refuses it in software -- raising through
 // `emit_exit_if_pending_raise`, NOT through the SIGSEGV handler that is the
 // only thing able to rebuild an elided record.
 //
@@ -166,7 +165,7 @@ TEST_F(IrEmitFaultRecovery, ElidedRecordSurvivesAHelperRefusedStore) {
     constexpr GuestAddr kRo = kMixedBase + 0x1000;
     ASSERT_TRUE(m_memory->map_region(kRo, 0x1000, MemoryProtection::Read));
 
-    // add eax,ecx ; mov [edx],ebx ; xor ecx,ecx  — the ADD's record is elided
+    // add eax,ecx ; mov [edx],ebx ; xor ecx,ecx  -- the ADD's record is elided
     // across the store, and the store is refused.
     const std::vector<u8> code = {0x01, 0xC8, 0x89, 0x1A, 0x31, 0xC9};
     ASSERT_TRUE(m_memory->write_bytes(kLinCode, code.data(), code.size()));
@@ -227,9 +226,9 @@ TEST_F(IrEmitFaultRecovery, ElidedCompareRecordIsRecomputedAfterAFaultingStore) 
 
 // The same, with the store's guest page WRITE-WATCHED rather than refused.
 // The watched path takes the cold stub, does the store inline and returns
-// WITHOUT calling the helper — so it must not raise, must not disturb the
+// WITHOUT calling the helper -- so it must not raise, must not disturb the
 // flags, and the block must finish normally. It is the case where the replay
-// must NOT fire.
+// must not fire.
 TEST_F(IrEmitFaultRecovery, ElidedRecordIsUnharmedByAColdStubThatDoesNotRaise) {
     constexpr GuestAddr kOk = kLinData + 0x100;
     const std::vector<u8> code = {0x01, 0xC8,        // add eax, ecx

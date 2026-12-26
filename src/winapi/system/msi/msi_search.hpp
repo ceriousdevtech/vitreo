@@ -13,8 +13,8 @@
 /// Contract sources: Microsoft Learn (AppSearch, CCPSearch, RMCCPSearch,
 /// WriteRegistryValues, RemoveRegistryValues, WriteIniValues,
 /// RemoveIniValues, WriteEnvironmentStrings, RemoveEnvironmentStrings,
-/// InstallODBC, RemoveODBC, SetODBCFolders, InstallServices,
-/// StartServices, StopServices, DeleteServices, MsiConfigureServices and
+/// InstallODBC, RemoveODBC, SetODBCFolders, InstallServices, StartServices,
+/// StopServices, DeleteServices, MsiConfigureServices and
 /// AllocateRegistrySpace actions; the AppSearch, Signature, CompLocator,
 /// RegLocator, IniLocator, DrLocator, CCPSearch, Registry, RemoveRegistry,
 /// IniFile, RemoveIniFile, Environment, ServiceInstall, ServiceControl,
@@ -22,7 +22,7 @@
 /// MsiDefs.h, and the winoracle probes tools/oracle_probe/msi_search_probe.c
 /// (msi_search32/64.expected) and msi_search_install_probe.c
 /// (msi_search_install_*.expected) for what Learn leaves open or states
-/// differently. Contract notes and gaps: .docs/contracts/msi/search.md.
+/// differently.
 
 #include <vitreo/common.hpp>
 #include "capsule/registry/hive.hpp"
@@ -31,11 +31,11 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo::capsule { class Registry; class Vfs; }
-namespace vitreo::winapi { class ScmManager; }
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 class Session;
 class ActionContext;

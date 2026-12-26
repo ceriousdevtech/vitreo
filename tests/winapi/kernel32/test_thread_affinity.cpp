@@ -15,10 +15,10 @@
 #include "platform/host_hardware.hpp"
 #include "platform/host_hardware_fixtures.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 
 #include <algorithm>
 

@@ -94,7 +94,7 @@ static Result<XmmReg, Error> read_pd(ExecContext& ctx, const Operand& op,
 // ============================================================================
 
 static void set_comiss_flags(ExecContext& ctx, f32 a, f32 b, bool signaling) noexcept {
-    // COMISS/UCOMISS write ALL six arithmetic flags (Intel SDM Vol. 2), so
+    // COMISS/UCOMISS write all six arithmetic flags (Intel SDM Vol. 2), so
     // they are full-flag writers: any pending lazy FlagOp is dead and the
     // CF/OF overlays a partial writer (STC/CLC/CMC/BT/ROR) left behind must
     // not survive to be re-applied by the next materialize_lazy_flags.
@@ -108,11 +108,11 @@ static void set_comiss_flags(ExecContext& ctx, f32 a, f32 b, bool signaling) noe
     // Intel SDM Vol. 2 COMISS: "Invalid (if SNaN or QNaN operands)";
     // UCOMISS: "Invalid (if SNaN Operands)". Raised in the host accumulator,
     // where the JIT's FCMPE/FCMP put it (sse_raise_invalid).
-    if ((signaling && (std::isnan(a) || std::isnan(b))) ||
+    if ((signaling && (sse_is_nan(a) || sse_is_nan(b))) ||
         sse_is_snan(a) || sse_is_snan(b)) {
         sse_raise_invalid();
     }
-    if (std::isnan(a) || std::isnan(b)) {
+    if (sse_is_nan(a) || sse_is_nan(b)) {
         // Unordered
         f.set_zf(true);
         f.set_pf(true);
@@ -134,7 +134,7 @@ static void set_comiss_flags(ExecContext& ctx, f32 a, f32 b, bool signaling) noe
 }
 
 static void set_comisd_flags(ExecContext& ctx, f64 a, f64 b, bool signaling) noexcept {
-    // Full-flag writer — see set_comiss_flags.
+    // Full-flag writer -- see set_comiss_flags.
     ctx.cpu.set_flag_op(CpuState::FlagOp::None);
     auto& f = ctx.cpu.flags;
     f.set_of(false);
@@ -142,11 +142,11 @@ static void set_comisd_flags(ExecContext& ctx, f64 a, f64 b, bool signaling) noe
     f.set_af(false);
 
     // COMISD / UCOMISD: as COMISS / UCOMISS above.
-    if ((signaling && (std::isnan(a) || std::isnan(b))) ||
+    if ((signaling && (sse_is_nan(a) || sse_is_nan(b))) ||
         sse_is_snan(a) || sse_is_snan(b)) {
         sse_raise_invalid();
     }
-    if (std::isnan(a) || std::isnan(b)) {
+    if (sse_is_nan(a) || sse_is_nan(b)) {
         f.set_zf(true);
         f.set_pf(true);
         f.set_cf(true);
@@ -244,16 +244,8 @@ ExecResult exec_sse_minmax(ExecContext& ctx, const DecodedInstruction& instr) no
         const usize bytes = pd ? sizeof(u64) : sizeof(u32);
         auto value = read_memory_av(ctx,address.value(),bytes);
         if (!value) {
+            // read_memory_av recorded the address Windows reports.
             ctx.exception = CpuException::PageFault;
-            ctx.exception_addr = address.value();
-            // Native Windows reports the first inaccessible byte.
-            for (usize byte=0;byte<bytes;++byte) {
-                if (address.value() > std::numeric_limits<u64>::max()-byte ||
-                    ctx.mem.read_u8(address.value()+byte).is_err()) {
-                    ctx.exception_addr = address.value()+byte;
-                    break;
-                }
-            }
             return ExecResult::Exception;
         }
         if (pd) second[0].u64_[0] = value.value();
@@ -276,18 +268,9 @@ ExecResult exec_sse_minmax(ExecContext& ctx, const DecodedInstruction& instr) no
         for (usize half=0;half<halves;++half) for (usize word=0;word<2;++word) {
             auto value = read_memory_av(ctx,address.value()+half*sizeof(XmmReg)+word*sizeof(u64),sizeof(u64));
             if (!value) {
+                // read_memory_av recorded the first inaccessible byte, or
+                // all ones for a non-canonical address (#GP has no CR2).
                 ctx.exception = CpuException::PageFault;
-                const u64 start = address.value()+half*sizeof(XmmReg)+word*sizeof(u64);
-                ctx.exception_addr = start;
-                // Native Windows reports the first inaccessible byte, not
-                // the start of a qword spanning a protection boundary.
-                for (usize byte=0;byte<sizeof(u64);++byte) {
-                    if (start > std::numeric_limits<u64>::max()-byte ||
-                        ctx.mem.read_u8(start+byte).is_err()) {
-                        ctx.exception_addr = start+byte;
-                        break;
-                    }
-                }
                 return ExecResult::Exception;
             }
             second[half].u64_[word] = value.value();
@@ -334,28 +317,12 @@ ExecResult exec_sse_minmax(ExecContext& ctx, const DecodedInstruction& instr) no
     return ExecResult::Continue;
 }
 
-ExecResult exec_sse_arith(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+// ADD / SUB / MUL / DIV, scalar and packed: one case group of exec_sse_arith, which has
+// already installed MXCSR.RC; it only passes the opcodes listed here.
+[[gnu::always_inline]] static inline ExecResult exec_sse_basic_arith(
+        ExecContext& ctx, const DecodedInstruction& instr, const Operand& dst_op,
+        const Operand& src_op, bool aligned_form) noexcept {
     switch (instr.opcode) {
-    case Opcode::MINPS_XMM_XMMM128: case Opcode::MAXPS_XMM_XMMM128:
-    case Opcode::MINPD_XMM_XMMM128: case Opcode::MAXPD_XMM_XMMM128:
-    case Opcode::MINSS_XMM_XMMM32: case Opcode::MAXSS_XMM_XMMM32:
-    case Opcode::MINSD_XMM_XMMM64: case Opcode::MAXSD_XMM_XMMM64:
-        return exec_sse_minmax(ctx,instr);
-    default: break;
-    }
-    // The SSE half of the same contract as exec_fpu: MXCSR.RC governs SSE
-    // arithmetic, and it is independent of x87's FCW.RC. Installing it here is
-    // what makes DIVSD/DIVSS/ADDSD/... actually honour the guest's rounding
-    // mode instead of inheriting whatever x87 last asked for.
-    math::apply_sse_rounding(ctx.cpu.sse.mxcsr);
-    // VEX encodings carry no 16-byte alignment requirement; `ctx.vex_origin`
-    // is how that survives `avx_sse_bridge` clearing `prefixes.vex`.
-    const bool aligned_form = !instr.prefixes.vex && !ctx.vex_origin;
-    const auto& dst_op = instr.operands[0];
-    const auto& src_op = instr.operands[1];
-
-    switch (instr.opcode) {
-
     // ========================================================================
     // ADDSS / ADDSD / ADDPS / ADDPD
     // ========================================================================
@@ -465,14 +432,14 @@ ExecResult exec_sse_arith(ExecContext& ctx, const DecodedInstruction& instr) noe
         auto src = read_ss(ctx, src_op);
         if (!src) { ctx.exception = CpuException::SimdFloatingPoint; return ExecResult::Exception; }
         { auto& d = get_xmm(ctx, dst_op.reg);
-          d.f32_[0] = sse_div(d.f32_[0], src.value(), ctx.cpu.sse.mxcsr); }
+          d.f32_[0] = sse_div(d.f32_[0], src.value()); }
         return ExecResult::Continue;
     }
     case Opcode::DIVSD_XMM_XMMM64: {
         auto src = read_sd(ctx, src_op);
         if (!src) { ctx.exception = CpuException::SimdFloatingPoint; return ExecResult::Exception; }
         { auto& d = get_xmm(ctx, dst_op.reg);
-          d.f64_[0] = sse_div(d.f64_[0], src.value(), ctx.cpu.sse.mxcsr); }
+          d.f64_[0] = sse_div(d.f64_[0], src.value()); }
         return ExecResult::Continue;
     }
     case Opcode::DIVPS_XMM_XMMM128: {
@@ -480,7 +447,7 @@ ExecResult exec_sse_arith(ExecContext& ctx, const DecodedInstruction& instr) noe
         if (!src) { ctx.exception = CpuException::SimdFloatingPoint; return ExecResult::Exception; }
         auto& dst = get_xmm(ctx, dst_op.reg);
         for (int i = 0; i < 4; ++i)
-            dst.f32_[i] = sse_div(dst.f32_[i], src.value().f32_[i], ctx.cpu.sse.mxcsr);
+            dst.f32_[i] = sse_div(dst.f32_[i], src.value().f32_[i]);
         return ExecResult::Continue;
     }
     case Opcode::DIVPD_XMM_XMMM128: {
@@ -488,10 +455,22 @@ ExecResult exec_sse_arith(ExecContext& ctx, const DecodedInstruction& instr) noe
         if (!src) { ctx.exception = CpuException::SimdFloatingPoint; return ExecResult::Exception; }
         auto& dst = get_xmm(ctx, dst_op.reg);
         for (int i = 0; i < 2; ++i)
-            dst.f64_[i] = sse_div(dst.f64_[i], src.value().f64_[i], ctx.cpu.sse.mxcsr);
+            dst.f64_[i] = sse_div(dst.f64_[i], src.value().f64_[i]);
         return ExecResult::Continue;
     }
 
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// SQRTSS / SQRTSD / SQRTPS / SQRTPD: one case group of exec_sse_arith, which has
+// already installed MXCSR.RC; it only passes the opcodes listed here.
+[[gnu::always_inline]] static inline ExecResult exec_sse_sqrt(
+        ExecContext& ctx, const DecodedInstruction& instr, const Operand& dst_op,
+        const Operand& src_op, bool aligned_form) noexcept {
+    switch (instr.opcode) {
     // ========================================================================
     // SQRTSS / SQRTSD / SQRTPS / SQRTPD
     // x86: sqrt of a negative non-NaN input returns the "Floating-point
@@ -504,7 +483,7 @@ ExecResult exec_sse_arith(ExecContext& ctx, const DecodedInstruction& instr) noe
         if (!src) { ctx.exception = CpuException::SimdFloatingPoint; return ExecResult::Exception; }
         f32 v = src.value();
         f32 r = std::sqrt(v);
-        if (std::isnan(r) && !std::isnan(v) && std::signbit(v)) {
+        if (sse_is_nan(r) && !sse_is_nan(v) && std::signbit(v)) {
             u32 bits = 0xffc00000u;
             std::memcpy(&r, &bits, 4);
         }
@@ -516,7 +495,7 @@ ExecResult exec_sse_arith(ExecContext& ctx, const DecodedInstruction& instr) noe
         if (!src) { ctx.exception = CpuException::SimdFloatingPoint; return ExecResult::Exception; }
         f64 v = src.value();
         f64 r = std::sqrt(v);
-        if (std::isnan(r) && !std::isnan(v) && std::signbit(v)) {
+        if (sse_is_nan(r) && !sse_is_nan(v) && std::signbit(v)) {
             u64 bits = 0xfff8000000000000ull;
             std::memcpy(&r, &bits, 8);
         }
@@ -530,7 +509,7 @@ ExecResult exec_sse_arith(ExecContext& ctx, const DecodedInstruction& instr) noe
         for (int i = 0; i < 4; ++i) {
             f32 v = src.value().f32_[i];
             f32 r = std::sqrt(v);
-            if (std::isnan(r) && !std::isnan(v) && std::signbit(v)) {
+            if (sse_is_nan(r) && !sse_is_nan(v) && std::signbit(v)) {
                 u32 bits = 0xffc00000u;
                 std::memcpy(&r, &bits, 4);
             }
@@ -545,7 +524,7 @@ ExecResult exec_sse_arith(ExecContext& ctx, const DecodedInstruction& instr) noe
         for (int i = 0; i < 2; ++i) {
             f64 v = src.value().f64_[i];
             f64 r = std::sqrt(v);
-            if (std::isnan(r) && !std::isnan(v) && std::signbit(v)) {
+            if (sse_is_nan(r) && !sse_is_nan(v) && std::signbit(v)) {
                 u64 bits = 0xfff8000000000000ull;
                 std::memcpy(&r, &bits, 8);
             }
@@ -554,6 +533,18 @@ ExecResult exec_sse_arith(ExecContext& ctx, const DecodedInstruction& instr) noe
         return ExecResult::Continue;
     }
 
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// SSE3 ADDSUB / HADD / HSUB: one case group of exec_sse_arith, which has
+// already installed MXCSR.RC; it only passes the opcodes listed here.
+[[gnu::always_inline]] static inline ExecResult exec_sse3_horizontal(
+        ExecContext& ctx, const DecodedInstruction& instr, const Operand& dst_op,
+        const Operand& src_op, bool aligned_form) noexcept {
+    switch (instr.opcode) {
     // ========================================================================
     // MAXSS / MAXSD / MAXPS / MAXPD
     // Intel SDM: if either operand is NaN, or if operands are equal (incl.
@@ -641,6 +632,19 @@ ExecResult exec_sse_arith(ExecContext& ctx, const DecodedInstruction& instr) noe
         return ExecResult::Continue;
     }
 
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// COMISS / COMISD / UCOMISS / UCOMISD: one case group of exec_sse_arith, which has
+// already installed MXCSR.RC; it only passes the opcodes listed here.
+[[gnu::always_inline]] static inline ExecResult exec_sse_compare(
+        ExecContext& ctx, const DecodedInstruction& instr, const Operand& dst_op,
+        const Operand& src_op, bool aligned_form) noexcept {
+    (void)aligned_form;
+    switch (instr.opcode) {
     // ========================================================================
     // COMISS / COMISD
     // ========================================================================
@@ -677,6 +681,18 @@ ExecResult exec_sse_arith(ExecContext& ctx, const DecodedInstruction& instr) noe
         return ExecResult::Continue;
     }
 
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// RCPSS / RCPPS / RSQRTSS / RSQRTPS: one case group of exec_sse_arith, which has
+// already installed MXCSR.RC; it only passes the opcodes listed here.
+[[gnu::always_inline]] static inline ExecResult exec_sse_reciprocal(
+        ExecContext& ctx, const DecodedInstruction& instr, const Operand& dst_op,
+        const Operand& src_op, bool aligned_form) noexcept {
+    switch (instr.opcode) {
     // ========================================================================
     // RCPSS / RCPPS  (reciprocal approximation)
     // Intel SDM: max relative error 1.5 * 2^-12. Exact reciprocal is within
@@ -712,6 +728,73 @@ ExecResult exec_sse_arith(ExecContext& ctx, const DecodedInstruction& instr) noe
         for (int i = 0; i < 4; ++i) dst.f32_[i] = 1.0f / std::sqrt(src.value().f32_[i]);
         return ExecResult::Continue;
     }
+
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+ExecResult exec_sse_arith(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    switch (instr.opcode) {
+    case Opcode::MINPS_XMM_XMMM128: case Opcode::MAXPS_XMM_XMMM128:
+    case Opcode::MINPD_XMM_XMMM128: case Opcode::MAXPD_XMM_XMMM128:
+    case Opcode::MINSS_XMM_XMMM32: case Opcode::MAXSS_XMM_XMMM32:
+    case Opcode::MINSD_XMM_XMMM64: case Opcode::MAXSD_XMM_XMMM64:
+        return exec_sse_minmax(ctx,instr);
+    default: break;
+    }
+    // The SSE half of the same contract as exec_fpu: MXCSR.RC governs SSE
+    // arithmetic, and it is independent of x87's FCW.RC. Installing it here is
+    // what makes DIVSD/DIVSS/ADDSD/... actually honour the guest's rounding
+    // mode instead of inheriting whatever x87 last asked for.
+    math::apply_sse_rounding(ctx.cpu.sse.mxcsr);
+    // VEX encodings carry no 16-byte alignment requirement; `ctx.vex_origin`
+    // is how that survives `avx_sse_bridge` clearing `prefixes.vex`.
+    const bool aligned_form = !instr.prefixes.vex && !ctx.vex_origin;
+    const auto& dst_op = instr.operands[0];
+    const auto& src_op = instr.operands[1];
+
+    switch (instr.opcode) {
+    case Opcode::ADDSS_XMM_XMMM32:
+    case Opcode::ADDSD_XMM_XMMM64:
+    case Opcode::ADDPS_XMM_XMMM128:
+    case Opcode::ADDPD_XMM_XMMM128:
+    case Opcode::SUBSS_XMM_XMMM32:
+    case Opcode::SUBSD_XMM_XMMM64:
+    case Opcode::SUBPS_XMM_XMMM128:
+    case Opcode::SUBPD_XMM_XMMM128:
+    case Opcode::MULSS_XMM_XMMM32:
+    case Opcode::MULSD_XMM_XMMM64:
+    case Opcode::MULPS_XMM_XMMM128:
+    case Opcode::MULPD_XMM_XMMM128:
+    case Opcode::DIVSS_XMM_XMMM32:
+    case Opcode::DIVSD_XMM_XMMM64:
+    case Opcode::DIVPS_XMM_XMMM128:
+    case Opcode::DIVPD_XMM_XMMM128:
+        return exec_sse_basic_arith(ctx, instr, dst_op, src_op, aligned_form);
+    case Opcode::SQRTSS_XMM_XMMM32:
+    case Opcode::SQRTSD_XMM_XMMM64:
+    case Opcode::SQRTPS_XMM_XMMM128:
+    case Opcode::SQRTPD_XMM_XMMM128:
+        return exec_sse_sqrt(ctx, instr, dst_op, src_op, aligned_form);
+    case Opcode::ADDSUBPD_XMM_XMMM128:
+    case Opcode::ADDSUBPS_XMM_XMMM128:
+    case Opcode::HADDPD_XMM_XMMM128:
+    case Opcode::HADDPS_XMM_XMMM128:
+    case Opcode::HSUBPD_XMM_XMMM128:
+    case Opcode::HSUBPS_XMM_XMMM128:
+        return exec_sse3_horizontal(ctx, instr, dst_op, src_op, aligned_form);
+    case Opcode::COMISS_XMM_XMMM32:
+    case Opcode::COMISD_XMM_XMMM64:
+    case Opcode::UCOMISS_XMM_XMMM32:
+    case Opcode::UCOMISD_XMM_XMMM64:
+        return exec_sse_compare(ctx, instr, dst_op, src_op, aligned_form);
+    case Opcode::RCPSS_XMM_XMMM32:
+    case Opcode::RCPPS_XMM_XMMM128:
+    case Opcode::RSQRTSS_XMM_XMMM32:
+    case Opcode::RSQRTPS_XMM_XMMM128:
+        return exec_sse_reciprocal(ctx, instr, dst_op, src_op, aligned_form);
 
     default:
         ctx.exception = CpuException::InvalidOpcode;

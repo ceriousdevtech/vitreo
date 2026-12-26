@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — store-ring diagnostic
+// JIT execution tests -- store-ring diagnostic
 
 #include "jit_exec_test_fixture.hpp"
 
@@ -134,6 +134,45 @@ TEST_F(JitExecTest, StoreRingLowWordFilterPreservesGuestStoresAndFlags) {
                 found |= store_ring_buffer()[i & (store_ring_capacity() - 1)].addr == address;
             EXPECT_EQ(found, c.retained);
         }
+    }
+}
+
+TEST_F(JitExecTest, StoreRingHighWordFilterRetainsOnlyMatchingQwords) {
+    const char* filter = std::getenv("VITREO_STORE_RING_MATCH_HI32");
+    if (!store_ring_enabled() || !filter || std::strcmp(filter, "0xffff0003") != 0 ||
+        std::getenv("VITREO_STORE_RING_MATCH32"))
+        GTEST_SKIP() << "Run with VITREO_STORE_RING=256 VITREO_STORE_RING_MATCH_HI32=0xffff0003";
+    struct Case { u32 width; u64 value; bool retained; std::vector<u8> code; };
+    const std::vector<Case> cases{
+        {8, 0xFFFF000300000000ull, true, {0x48, 0x89, 0x07}},
+        {8, 0xFFFF00030000FD00ull, true, {0x48, 0x89, 0x07}},
+        {8, 0xFFFF000400000000ull, false, {0x48, 0x89, 0x07}},
+        {4, 0xFFFF0003ull, false, {0x89, 0x07}},
+    };
+    const GuestAddr address = 0x100004000ull;
+    ASSERT_TRUE(m_memory->map_region(address, 0x1000, MemoryProtection::ReadWrite));
+    for (const auto& c : cases) {
+        SCOPED_TRACE(testing::Message() << std::hex << c.value << " w=" << c.width);
+        m_cpu->init_long_mode();
+        m_cpu->rip = 0x1000;
+        m_cpu->gpr.set64(EDI, address);
+        m_cpu->gpr.set64(EAX, c.value);
+        m_cpu->gpr.set64(ESP, 0x10000);
+        m_jit = std::make_unique<JitCompiler>(*m_memory);
+        const auto block = build_block64(c.code.data(), c.code.size());
+        auto* compiled = m_jit->compile(block);
+        ASSERT_NE(compiled, nullptr);
+        const u64 first = store_ring_cursor().load();
+        ASSERT_EQ(test::execute_like_dispatcher(*m_jit, *compiled, *m_cpu), JitExecResult::Continue);
+        u64 stored = 0;
+        ASSERT_TRUE(m_memory->read_bytes(address, reinterpret_cast<u8*>(&stored), c.width));
+        const u64 mask = c.width == 8 ? ~u64{0} : (u64{1} << (c.width * 8)) - 1;
+        EXPECT_EQ(stored & mask, c.value & mask);
+        std::lock_guard<std::mutex> lock(store_ring_mutex());
+        bool found = false;
+        for (u64 i = first; i < store_ring_cursor().load(); ++i)
+            found |= store_ring_buffer()[i & (store_ring_capacity() - 1)].addr == address;
+        EXPECT_EQ(found, c.retained);
     }
 }
 

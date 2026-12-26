@@ -16,7 +16,23 @@
 #include <vector>
 
 namespace vitreo::graphics {
-std::shared_ptr<const std::string> intern_msl_source(const std::string& text);
+/// Translated MSL a pipeline keeps only to rebuild itself later (a sampler
+/// feature turned on after it was compiled). Interned by content and held
+/// LZ4-compressed: a game precompiling thousands of pipelines kept ~1 GB of
+/// these texts uncompressed, and most are never rebuilt.
+class PackedMslSource {
+public:
+    explicit PackedMslSource(const std::string& text);
+    /// The text (decompressed now).
+    [[nodiscard]] std::string str() const;
+    [[nodiscard]] bool same_text(const std::string& text) const;
+
+private:
+    std::vector<u8> m_packed;
+    usize m_size{0};
+    bool m_raw{false};  ///< m_packed holds the text itself
+};
+std::shared_ptr<const PackedMslSource> intern_msl_source(const std::string& text);
 void release_retained_metal_object(void* object);
 
 class SamplerFeatureRebuild {
@@ -43,6 +59,9 @@ public:
             compiled = m_compiled.load(std::memory_order_relaxed);
             if (compiled == kFailed) return nullptr;
             if ((needed & ~compiled) != 0) {
+                // What the state had stays: a draw's own features are not in
+                // enabled_sampler_features().
+                const ScopedSamplerFeatures scoped(needed | compiled);
                 void* fresh = m_rebuild ? m_rebuild() : nullptr;
                 if (void* old = state.exchange(fresh, std::memory_order_acq_rel))
                     m_retired.push_back(old);

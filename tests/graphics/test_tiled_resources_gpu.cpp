@@ -10,7 +10,7 @@
 ///   * two tiled resources mapped to one pool tile show the same texels
 ///     (Learn, "Tile access limitations with duplicate mappings": compatible
 ///     resources share data), across a TiledResourceBarrier;
-///   * two tiles of ONE resource on one pool tile stay ordered like accesses
+///   * two tiles of one resource on one pool tile stay ordered like accesses
 ///     to one resource (a write through one, then a read through the other);
 ///   * every mip round-trips through a mapped packed tail.
 /// Everything is read back through the GPU into CPU-visible memory.
@@ -21,6 +21,7 @@
 #include "graphics/metal/metal_device.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <vector>
 
@@ -79,6 +80,72 @@ void map(GraphicsBackendDevice& device, BackendTexture2D* texture,
 }
 
 }  // namespace
+
+TEST(MetalTiledResources, ReadsRenderedHalfFloatMultisampleTexels) {
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal device";
+    constexpr u32 width = 2560;
+    constexpr u32 height = 1440;
+    BackendTexture2DDesc td{};
+    td.width = width;
+    td.height = height;
+    td.sample_count = 4;
+    td.pixel_format = PixelFormat::RGBA16Float;
+    td.render_target = true;
+    td.shader_resource = true;
+    auto target = device.create_texture_2d(td, nullptr, 0);
+    ASSERT_TRUE(target);
+
+    BackendPipelineDesc pd{};
+    pd.vertex_shader_msl = R"(
+#include <metal_stdlib>
+using namespace metal;
+vertex float4 msaa_vertex(uint id [[vertex_id]]) {
+    return float4(id == 2 ? 3.0 : -1.0, id == 1 ? 3.0 : -1.0, 0.0, 1.0);
+}
+)";
+    pd.fragment_shader_msl = R"(
+#include <metal_stdlib>
+using namespace metal;
+fragment float4 msaa_fragment(uint sample [[sample_id]]) {
+    return float4(0.25, 0.5, float(sample), 1.0);
+}
+)";
+    pd.vertex_entry_point = "msaa_vertex";
+    pd.fragment_entry_point = "msaa_fragment";
+    pd.color_format = td.pixel_format;
+    pd.sample_count = td.sample_count;
+    pd.input_primitive_class = BackendPrimitiveClass::Triangle;
+    auto pipeline = device.create_pipeline(pd);
+    ASSERT_TRUE(pipeline && pipeline->valid());
+    BackendRenderPassDesc pass_desc{};
+    pass_desc.color_targets[0] = target.get();
+    pass_desc.color_formats[0] = td.pixel_format;
+    auto pass = device.create_render_pass_standalone(pass_desc);
+    ASSERT_TRUE(pass && pass->valid());
+    BackendDrawCall call{};
+    call.pipeline = pipeline.get();
+    call.topology = BackendPrimitiveTopology::TriangleList;
+    call.vertex_count = 3;
+    call.instance_count = 1;
+    call.viewport = {0, 0, width, height, 0, 1};
+    ASSERT_TRUE(pass->draw(call));
+    pass->end();
+
+    // IEEE binary16 bits in RGBA order, then sample-index order.
+    const std::array<u32, 8> expected{
+        0x38003400, 0x3c000000, 0x38003400, 0x3c003c00,
+        0x38003400, 0x3c004000, 0x38003400, 0x3c004200};
+    auto readback = host_buffer(device, sizeof(expected));
+    ASSERT_TRUE(readback);
+    ASSERT_TRUE(device.copy_texture_buffer_region(
+        target.get(), 0, 0, 1260, 296, 1, 1, readback.get(), 0,
+        sizeof(expected), false));
+    ASSERT_TRUE(device.wait_idle());
+    std::array<u32, 8> samples{};
+    ASSERT_TRUE(readback->read(0, samples.data(), sizeof(samples)));
+    EXPECT_EQ(samples, expected);
+}
 
 TEST(MetalTiledResources, TileShapesAreTheStandardOnes) {
     MetalDevice* device = tiled_device();

@@ -16,8 +16,8 @@
 using namespace vitreo::cli;
 
 TEST(Seh64CallbackFrameTest, NoInterruptedFrameOutsideCallback) {
-    Seh64HostCallbackFrame frame{};
-    EXPECT_FALSE(seh64_interrupted_guest_frame(&frame));
+    vitreo::cpu::CpuState cursor{};
+    EXPECT_FALSE(seh64_interrupted_guest_frame(innermost_callback_level(), cursor));
 }
 
 TEST(Seh64CallbackFrameTest, ProcessSentinelIsDistinctFromCallbackSentinel) {

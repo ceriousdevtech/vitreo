@@ -8,6 +8,7 @@
 /// fprintf family share.
 
 #include "winapi/msvcrt/io/crt_stdio_registration_internal.hpp"
+#include "winapi/msvcrt/msvcrt_switches.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "core/memory/guest_memory.hpp"
 
@@ -33,6 +34,23 @@ void release_guest_stream_lock(VfsFile& vf) {
     }
 }
 
+GuestAddr guest_buffer_ptr(VfsFile& vf) {
+    if (vf.guest_memory == nullptr || vf.guest_stream == 0) return 0;
+    const GuestAddr cell = vf.guest_stream + crt_stdio_buffer::cells(vf.layout).ptr;
+    return crt_stdio_buffer::wide_pointers(vf.layout) ? vf.guest_memory->read_u64(cell).value_or(0)
+                                                      : vf.guest_memory->read_u32(cell).value_or(0);
+}
+
+void set_guest_buffer_ptr(VfsFile& vf, GuestAddr ptr) {
+    if (vf.guest_memory == nullptr || vf.guest_stream == 0) return;
+    const GuestAddr cell = vf.guest_stream + crt_stdio_buffer::cells(vf.layout).ptr;
+    if (crt_stdio_buffer::wide_pointers(vf.layout)) {
+        (void)vf.guest_memory->write_u64(cell, ptr);
+    } else {
+        (void)vf.guest_memory->write_u32(cell, static_cast<u32>(ptr));
+    }
+}
+
 usize pending_guest_buffer(VfsFile& vf) {
     if (vf.guest_buffer == 0 || vf.guest_memory == nullptr) return 0;
     const auto public_cells = crt_stdio_buffer::cells(vf.layout);
@@ -45,8 +63,7 @@ usize pending_guest_buffer(VfsFile& vf) {
 void clear_guest_buffer_cells(VfsFile& vf) {
     if (vf.guest_buffer == 0 || vf.guest_memory == nullptr) return;
     const auto public_cells = crt_stdio_buffer::cells(vf.layout);
-    (void)vf.guest_memory->write_u32(
-        vf.guest_stream + public_cells.ptr, vf.guest_buffer);
+    set_guest_buffer_ptr(vf, vf.guest_buffer);
     (void)vf.guest_memory->write_u32(
         vf.guest_stream + public_cells.count, 0);
     (void)vf.guest_memory->write_u32(
@@ -60,8 +77,7 @@ namespace {
 /// as 8-byte pointers and copies straight into *ptr, so a stale or foreign
 /// value there becomes a wild memcpy in guest code, far from the CRT call.
 bool stdio_diag_enabled() {
-    static const bool enabled = std::getenv("VITREO_STDIO_DIAG") != nullptr;
-    return enabled;
+    return switches::msvcrt::stdio_diag.enabled();
 }
 
 } // namespace
@@ -90,7 +106,7 @@ void stdio_diag_cells(Marshaler& m, const char* who, GuestAddr stream,
         wild ? "  <-- PTR OUTSIDE BUFFER" : "");
 }
 
-void stdio_diag_vfs(Marshaler& m, const char* who, u32 stream, VfsFile& vf) {
+void stdio_diag_vfs(Marshaler& m, const char* who, GuestAddr stream, VfsFile& vf) {
     if (!stdio_diag_enabled()) return;
     const auto public_cells = crt_stdio_buffer::cells(vf.layout);
     stdio_diag_cells(m, who, stream, stream + public_cells.ptr,
@@ -137,8 +153,11 @@ capsule::FileHandle stream_handle(capsule::Vfs& vfs, VfsFile& vf) {
     // The per-stream guest lock makes this the same synchronization domain as
     // accelerated fgetc/ungetc.
     GuestStreamLock guest_lock(vf);
+    // A HANDLE stream has no position to restore: its buffered input is
+    // dropped, as msvcrt drops a pipe stream's buffer (stream_seek).
+    const bool kernel = stream_is_kernel(vf);
     const usize guest_pending = pending_guest_buffer(vf);
-    if (guest_pending != 0) {
+    if (guest_pending != 0 && !kernel) {
         (void)vfs.seek(vf.raw_handle, -static_cast<i64>(guest_pending),
                        capsule::SeekOrigin::Current);
     }
@@ -146,7 +165,7 @@ capsule::FileHandle stream_handle(capsule::Vfs& vfs, VfsFile& vf) {
     vf.pushback_valid = false;
 
     const usize pending = pending_read_ahead(vf);
-    if (pending != 0) {
+    if (pending != 0 && !kernel) {
         (void)vfs.seek(vf.raw_handle, -static_cast<i64>(pending),
                        capsule::SeekOrigin::Current);
     }
@@ -159,7 +178,7 @@ capsule::FileHandle stream_handle(capsule::Vfs& vfs, VfsFile& vf) {
 /// that every write lands at end-of-file.
 capsule::FileHandle stream_write_handle(capsule::Vfs& vfs, VfsFile& vf) {
     const capsule::FileHandle h = stream_handle(vfs, vf);
-    if (vf.append) (void)vfs.seek(h, 0, capsule::SeekOrigin::End);
+    if (vf.append && !stream_is_kernel(vf)) (void)vfs.seek(h, 0, capsule::SeekOrigin::End);
     return h;
 }
 
@@ -183,17 +202,20 @@ usize stream_raw_read(capsule::Vfs& vfs, VfsFile& vf, std::span<u8> dst) {
         const usize want = dst.size() - delivered;
         if (want >= kBlockBytes) {
             // A bulk request gains nothing from staging through the block.
-            auto direct = vfs.read(vf.raw_handle, dst.subspan(delivered, want));
+            auto direct = stream_io_read(vfs, vf, dst.subspan(delivered, want));
             const usize got = direct.is_ok() ? direct.value() : 0;
             delivered += got;
-            if (got < want) break; // EOF
+            // A pipe read returns what is there; only 0 is end of file.
+            if (stream_is_kernel(vf)) vf.kernel_block = 0;
+            if (got < want && (!stream_is_kernel(vf) || got == 0)) break; // EOF
             continue;
         }
         vf.read_ahead.assign(kBlockBytes, 0);
         vf.read_ahead_pos = 0;
-        auto block = vfs.read(vf.raw_handle, std::span<u8>(vf.read_ahead));
+        auto block = stream_io_read(vfs, vf, std::span<u8>(vf.read_ahead));
         const usize got = block.is_ok() ? block.value() : 0;
         vf.read_ahead.resize(got);
+        vf.kernel_block = got;
         if (got == 0) break; // EOF
     }
     return delivered;
@@ -216,8 +238,7 @@ usize drain_guest_character_buffer(VfsFile& vf, std::span<u8> dst) {
     const auto public_cells = cells(vf.layout);
     const u32 count = vf.guest_memory->read_u32(
         vf.guest_stream + public_cells.count).value_or(0);
-    const u32 ptr = vf.guest_memory->read_u32(
-        vf.guest_stream + public_cells.ptr).value_or(0);
+    const GuestAddr ptr = guest_buffer_ptr(vf);
     const u32 capacity = vf.guest_memory->read_u32(
         vf.guest_stream + kCapacity).value_or(0);
     if (count == 0 || ptr < vf.guest_buffer ||
@@ -228,8 +249,7 @@ usize drain_guest_character_buffer(VfsFile& vf, std::span<u8> dst) {
 
     const usize take = std::min<usize>(count, dst.size());
     if (vf.guest_memory->read_bytes(ptr, dst.data(), take).is_err()) return 0;
-    (void)vf.guest_memory->write_u32(
-        vf.guest_stream + public_cells.ptr, ptr + static_cast<u32>(take));
+    set_guest_buffer_ptr(vf, ptr + take);
     (void)vf.guest_memory->write_u32(
         vf.guest_stream + public_cells.count,
         count - static_cast<u32>(take));
@@ -337,7 +357,7 @@ usize stdio_vfs_read_translated(capsule::Vfs& vfs, VfsFile& vf, std::span<u8> ds
             vfs, vf, dst.subspan(delivered));
     }
     if (delivered != 0) vf.has_read_character = true;
-    // A short read means the stream hit end-of-file. This is the ONLY
+    // A short read means the stream hit end-of-file. This is the only
     // thing that may set the EOF indicator -- feof() reports this flag
     // and must not infer EOF from position.
     if (delivered < dst.size()) set_stream_eof(vf, true);
@@ -409,7 +429,7 @@ usize stdio_vfs_read_line(capsule::Vfs& vfs, VfsFile& vf, std::span<u8> dst) {
 usize stdio_vfs_write_translated(capsule::Vfs& vfs, VfsFile& vf, std::span<const u8> src) {
     if (src.empty()) return 0;
     if (!vf.text_mode) {
-        auto res = vfs.write(stream_write_handle(vfs, vf), src);
+        auto res = stream_write(vfs, vf, src);
         return res.is_ok() ? res.value() : 0;
     }
     std::vector<u8> out;
@@ -418,8 +438,7 @@ usize stdio_vfs_write_translated(capsule::Vfs& vfs, VfsFile& vf, std::span<const
         if (b == '\n') out.push_back('\r');
         out.push_back(b);
     }
-    auto res = vfs.write(stream_write_handle(vfs, vf),
-                         std::span<const u8>(out));
+    auto res = stream_write(vfs, vf, std::span<const u8>(out));
     if (!res.is_ok()) return 0;
     // Map bytes-written back to guest bytes consumed. A partial write
     // must not claim more guest bytes than actually made it out.

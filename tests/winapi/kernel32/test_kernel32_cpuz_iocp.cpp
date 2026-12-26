@@ -3,8 +3,8 @@
 
 #include "kernel32_cpuz_fixture.hpp"
 #include <atomic>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/filesystem/file_pipe_internal.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/io/file_pipe_internal.hpp>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <thread>
@@ -74,7 +74,7 @@ TEST_F(Kernel32CpuzTest, CreateIoCompletionPortAcceptsWs2SocketHandles) {
     const Handle port = static_cast<Handle>(cpu.gpr.rax);
     ASSERT_NE(port, NULL_HANDLE);
 
-    // Without a probe, unknown handles must still fail honestly.
+    // Without a probe, unknown handles must still fail.
     ASSERT_TRUE(memory.write_u32(stack + 4, kFakeSocket).is_ok());
     ASSERT_TRUE(memory.write_u32(stack + 8, port).is_ok());
     ASSERT_TRUE(memory.write_u32(stack + 12, 0x42).is_ok());
@@ -120,7 +120,7 @@ TEST_F(Kernel32CpuzTest, HandleInformationAcceptsWs2SocketHandles) {
     // Detach on every exit path: mgr must not keep a dangling FileManager.
     const std::shared_ptr<void> detach_files(nullptr, [&](void*) { mgr.set_file_manager(nullptr); });
 
-    // Without a probe an unknown handle still fails honestly.
+    // Without a probe an unknown handle still fails.
     ASSERT_TRUE(memory.write_u32(stack + 4, kFakeSocket).is_ok());
     ASSERT_TRUE(memory.write_u32(stack + 8, 0x1).is_ok());
     ASSERT_TRUE(memory.write_u32(stack + 12, 0x0).is_ok());

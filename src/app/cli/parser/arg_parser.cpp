@@ -121,7 +121,7 @@ ParseResult parse_args(int argc, const char* const* argv) {
             ++i;
         } else if (arg == "--guest-cmdline") {
             // Full Windows command line for a CreateProcess-spawned child,
-            // passed as ONE argv element so GetCommandLineW returns it verbatim
+            // passed as one argv element so GetCommandLineW returns it verbatim
             // (browser subprocesses are entirely command-line driven).
             ++i;
             if (i >= argc) {
@@ -158,6 +158,10 @@ ParseResult parse_args(int argc, const char* const* argv) {
             }
             args.inherited_mappings = argv[i];
             ++i;
+        } else if (arg == "--inherited-jobs") {
+            ++i;
+            if (i >= argc) return ParseResult::err("--inherited-jobs requires a value");
+            args.inherited_jobs = argv[i++];
         } else if (arg == "--guest-service-arg-utf16") {
             ++i;
             if (i >= argc) {

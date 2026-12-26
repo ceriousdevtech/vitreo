@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file gdi32.cpp
-/// @brief GDI32 device context stubs (WIN32-063)
+/// @file stock_objects.cpp
+/// @brief GetStockObject and SelectObject.
+///
+/// SelectObject selects an object into a DC and returns the one it
+/// replaced; an object whose DeleteObject was deferred while it was selected
+/// is freed once no DC holds it.
 
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/graphics/gdi32/gdi32_internal.hpp"
 #include "winapi/common/display_device_identity.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -26,12 +30,7 @@
 #include <vector>
 #include <unistd.h>
 
-/// @file stock_objects.cpp
-/// @brief Stock Objects
-///
-/// Closed cut from gdi32.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 // =============================================================================
 // Stock Objects
@@ -84,7 +83,8 @@ Handle GdiManager::select_object(Handle hdc, Handle obj, u32* error) {
         dc.selected_bitmap_handle = obj;
         dc.bitmap = std::move(surface);
         if (!stock) m_bitmap_owner_dc[obj] = hdc;
-        if (std::getenv("VITREO_GDI_DIAG")) {
+        static const bool gdi_diag_on = std::getenv("VITREO_GDI_DIAG") != nullptr;
+        if (gdi_diag_on) {
             VITREO_TRACE("[gdi-diag] SelectObject bitmap dc=0x%x obj=0x%x prev=0x%x size=%dx%d\n",
                          hdc, obj, prev, dc.bitmap->width, dc.bitmap->height);
         }
@@ -123,4 +123,4 @@ Handle GdiManager::select_object(Handle hdc, Handle obj, u32* error) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::gdi32

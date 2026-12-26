@@ -2,8 +2,7 @@
 #pragma once
 
 /// @file delta_record.hpp
-/// @brief The delta draw record (Track R round 3, R3): one switch for its
-///        three parts, default ON.
+/// @brief The delta draw record: one switch for its three parts, default ON.
 ///
 /// After WP-R2 (slim_record.hpp) a D3D11 draw still reached Metal as a
 /// ~2 KB CsDraw inside a ~3.4 KB queue op holding ~15 retained handles, with
@@ -44,6 +43,8 @@
 #include <vitreo/ab_cycle.hpp>
 #include <vitreo/types.hpp>
 
+#include "core/base/graphics_shared_switches.hpp"
+
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -76,10 +77,6 @@ inline std::atomic<int>& announced(Part part) noexcept {
     static std::atomic<int> value[kParts]{-1, -1, -1};
     return value[static_cast<unsigned>(part)];
 }
-[[nodiscard]] inline bool env_set(const char* name) noexcept {
-    const char* v = std::getenv(name);
-    return v != nullptr && v[0] != '\0';
-}
 }  // namespace detail
 
 inline void force_for_test(Part part, Force force) noexcept {
@@ -95,16 +92,14 @@ inline void force_all_for_test(Force force) noexcept {
 /// The process-wide switch, read once and announced once on stderr.
 [[nodiscard]] inline bool enabled() noexcept {
     static const bool on = [] {
-        const char* text = std::getenv("VITREO_METAL_DELTA_RECORD");
-        const char* slim = std::getenv("VITREO_METAL_SLIM_RECORD");
         const char* why = nullptr;
-        if (text != nullptr && text[0] == '0') {
+        if (!switches::graphics_shared::metal_delta_record.enabled()) {
             why = "VITREO_METAL_DELTA_RECORD=0";
-        } else if (slim != nullptr && slim[0] == '0') {
+        } else if (!switches::graphics_shared::metal_slim_record.enabled()) {
             why = "VITREO_METAL_SLIM_RECORD=0";
-        } else if (detail::env_set("VITREO_GPU_DUMP")) {
+        } else if (switches::graphics_shared::gpu_dump_non_empty.enabled()) {
             why = "VITREO_GPU_DUMP";
-        } else if (detail::env_set("VITREO_METAL_PASS_BREAK_DIAG")) {
+        } else if (switches::graphics_shared::metal_pass_break_diag_non_empty.enabled()) {
             why = "VITREO_METAL_PASS_BREAK_DIAG";
         }
         if (why != nullptr) {
@@ -120,8 +115,7 @@ inline void force_all_for_test(Force force) noexcept {
 /// VITREO_METAL_DELTA_VERIFY=1: DIAGNOSTIC. Read once.
 [[nodiscard]] inline bool verify() noexcept {
     static const bool on = [] {
-        const bool v = detail::env_set("VITREO_METAL_DELTA_VERIFY") &&
-                       std::getenv("VITREO_METAL_DELTA_VERIFY")[0] != '0';
+        const bool v = switches::graphics_shared::metal_delta_verify.enabled();
         if (v) {
             std::fprintf(stderr, "[r3] VITREO_METAL_DELTA_VERIFY: every delta "
                                  "draw is checked against its full state "

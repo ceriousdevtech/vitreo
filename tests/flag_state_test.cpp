@@ -7,7 +7,7 @@
 using namespace vitreo::cpu;
 
 // ===========================================================================
-// FlagOp::None — flags struct is authoritative, materialize is a no-op
+// FlagOp::None -- flags struct is authoritative, materialize is a no-op
 // ===========================================================================
 
 TEST(FlagStateTest, NoneDoesNotModifyFlags) {
@@ -137,7 +137,7 @@ TEST(FlagStateTest, Sub32_ZeroResult) {
 }
 
 // ===========================================================================
-// FlagOp::And32 — clears CF and OF, sets ZF/SF
+// FlagOp::And32 -- clears CF and OF, sets ZF/SF
 // ===========================================================================
 
 TEST(FlagStateTest, And32_ZeroResult) {
@@ -171,7 +171,7 @@ TEST(FlagStateTest, And32_NonZeroNegative) {
 }
 
 // ===========================================================================
-// FlagOp::Sub8 — 8-bit subtraction
+// FlagOp::Sub8 -- 8-bit subtraction
 // ===========================================================================
 
 TEST(FlagStateTest, Sub8_ZeroResult) {
@@ -221,7 +221,7 @@ TEST(FlagStateTest, MaterializeResetsOp) {
 }
 
 // ===========================================================================
-// try_condition() — direct condition evaluation without materializing
+// try_condition() -- direct condition evaluation without materializing
 //
 // The JIT's Jcc/SETcc/CMOVcc helpers answer a condition straight from the
 // lazy state and only fall back to materialize() when the recorded op does
@@ -276,8 +276,8 @@ using vitreo::usize;
 
 TEST(FlagStateTest, TryConditionMatchesMaterializeExhaustively) {
     // Operand patterns chosen to hit each width's sign bit, zero, all-ones,
-    // and — for the shift encodings, which pack the count into bits 32..36 of
-    // flag_dst — counts of 0, 1, and several multi-bit values.
+    // and -- for the shift encodings, which pack the count into bits 32..36 of
+    // flag_dst -- counts of 0, 1, and several multi-bit values.
     static constexpr u64 kValues[] = {
         0x0000000000000000ull, 0x0000000000000001ull, 0x000000000000007Full,
         0x0000000000000080ull, 0x00000000000000FFull, 0x0000000000007FFFull,

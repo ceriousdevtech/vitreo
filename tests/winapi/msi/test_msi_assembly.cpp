@@ -18,7 +18,7 @@
 #include <capsule/registry/registry.hpp>
 #include <capsule/vfs/host_filesystem.hpp>
 #include <capsule/vfs/vfs.hpp>
-#include <winapi/kernel32/locale/string_conv.hpp>
+#include <winapi/system/ntdll/nls/string_conv.hpp>
 #include <winapi/system/msi/msi_assembly.hpp>
 #include <winapi/system/msi/msi_engine.hpp>
 #include <winapi/system/msi/msi_register.hpp>
@@ -87,7 +87,7 @@ bool comparable(const std::string& l) {
 }
 
 /// The side-by-side store names end in an undocumented 16-hex-digit hash
-/// (Vitreo uses its own: .docs/contracts/sxs.md); compare the rest.
+/// (Vitreo uses its own); compare the rest.
 std::string without_store_hash(std::string s) {
     for (usize p = 0; (p = s.find("_none_", p)) != std::string::npos;) {
         p += 6;
@@ -450,7 +450,7 @@ TEST_P(MsiAssemblyTest, AFailedInstallCommitsNoAssembly) {
 }
 
 TEST_P(MsiAssemblyTest, AGlobalWin32AssemblyGoesToTheSideBySideStoreAndLeavesWithTheProduct) {
-    // Measured layout (registration.md "Assemblies"; the api*.expected paths):
+    // Measured layout:
     // WinSxS\Fusion\<arch>_<name>_<token>_none_<hash>\<maj.min>\<version>\ with the
     // assembly's files and its manifest and catalog renamed after the identity.
     ASSERT_EQ(install("assembly_x86", {{"ALLUSERS", "1"}, {"W32", "1"}}), 0u);

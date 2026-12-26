@@ -7,7 +7,7 @@
 /// Shared by the interpreter (`interpreter/ops/sse_arith.cpp`) and the JIT's
 /// SSE helper (`jit/jit_helpers.cpp`). The interpreter is the CPU semantic
 /// reference and the JIT must match it, so this contract lives in one place
-/// rather than being implemented twice — a second copy is a second chance to
+/// rather than being implemented twice -- a second copy is a second chance to
 /// get the operand ordering wrong.
 ///
 /// Intel SDM Vol. 1 §4.8.3.4 ("Operating on NaNs"), Table 4-7, with exceptions
@@ -27,7 +27,7 @@
 ///    different kinds.
 /// 2. **Plain C++ operators are not safe.** Writing `dst *= src` lets the
 ///    optimiser emit ARM64 `fmul` with the operands in either order, since
-///    multiplication is commutative to the optimiser — but ARM's NaN selection
+///    multiplication is commutative to the optimiser -- but ARM's NaN selection
 ///    is order-dependent, so a reassociated multiply silently returns the
 ///    wrong NaN. ARM's default NaN also has its sign clear where x86's
 ///    Indefinite QNaN has it set.
@@ -47,23 +47,61 @@
 
 namespace vitreo::cpu {
 
+/// The bits of a float, opaque to the optimizer: it turns a class test on
+/// known float bits back into the FCMP whose flags these tests avoid.
+inline u32 sse_opaque_bits(f32 v) noexcept {
+    u32 b = std::bit_cast<u32>(v);
+    __asm__("" : "+r"(b));
+    return b;
+}
+inline u64 sse_opaque_bits(f64 v) noexcept {
+    u64 b = std::bit_cast<u64>(v);
+    __asm__("" : "+r"(b));
+    return b;
+}
+
 template <typename F> inline bool sse_is_snan(F v) noexcept;
 
 template <> inline bool sse_is_snan<f32>(f32 v) noexcept {
-    u32 b;
-    std::memcpy(&b, &v, sizeof(b));
+    const u32 b = sse_opaque_bits(v);
     // Exponent all ones, mantissa non-zero, mantissa MSB clear.
     return (b & 0x7F800000u) == 0x7F800000u && (b & 0x007FFFFFu) != 0
         && (b & 0x00400000u) == 0;
 }
 
 template <> inline bool sse_is_snan<f64>(f64 v) noexcept {
-    u64 b;
-    std::memcpy(&b, &v, sizeof(b));
+    const u64 b = sse_opaque_bits(v);
     return (b & 0x7FF0000000000000ull) == 0x7FF0000000000000ull
         && (b & 0x000FFFFFFFFFFFFFull) != 0
         && (b & 0x0008000000000000ull) == 0;
 }
+
+/// Any NaN, read from the bits. A host compare (std::isnan) of a denormal
+/// raises FPSR.IDC, which is MXCSR.DE under FPCR.AH, and x86 signals neither
+/// the test nor a denormal beside a NaN operand (Intel SDM Vol. 1 §4.9.2).
+inline bool sse_is_nan(f32 v) noexcept {
+    return (sse_opaque_bits(v) & 0x7FFFFFFFu) > 0x7F800000u;
+}
+inline bool sse_is_nan(f64 v) noexcept {
+    return (sse_opaque_bits(v) & 0x7FFFFFFFFFFFFFFFull) > 0x7FF0000000000000ull;
+}
+
+/// The host operations in its scope model an x86 instruction that never
+/// signals a denormal operand: a denormal flag they raise is dropped.
+class SseNoDenormalFlag {
+public:
+    SseNoDenormalFlag() noexcept : m_before(std::fetestexcept(kFlag)) {}
+    ~SseNoDenormalFlag() { if (m_before == 0) (void)std::feclearexcept(kFlag); }
+    SseNoDenormalFlag(const SseNoDenormalFlag&) = delete;
+    SseNoDenormalFlag& operator=(const SseNoDenormalFlag&) = delete;
+private:
+#if defined(FE_FLUSHTOZERO)
+    static constexpr int kFlag = FE_FLUSHTOZERO;
+#else
+    static constexpr int kFlag = 0;
+#endif
+    int m_before;
+};
 
 /// Quieten an SNaN by setting the mantissa MSB, preserving sign and payload.
 inline f32 sse_quieten(f32 v) noexcept {
@@ -145,17 +183,20 @@ template <typename F> inline void sse_signal_snan(F a, F b) noexcept {
 }
 
 /// Apply one binary arithmetic op with x86 NaN-propagation semantics.
-/// `a` is src1/destination, `b` is src2/source. Order matters — see above.
+/// `a` is src1/destination, `b` is src2/source. Order matters -- see above.
 /// Invalid operation is signalled for an SNaN operand and for an invalid
 /// operation (the op itself producing a NaN: inf - inf, 0 * inf), which
 /// returns the indefinite.
 template <typename F, typename Op>
 inline F sse_binop(F a, F b, Op op) noexcept {
+    // Without this the compiler runs `op` ahead of the NaN tests, and its
+    // denormal flag shows for an operand beside a NaN.
+#pragma STDC FENV_ACCESS ON
     sse_signal_snan(a, b);
-    if (std::isnan(a)) return sse_is_snan(a) ? sse_quieten(a) : a;
-    if (std::isnan(b)) return sse_is_snan(b) ? sse_quieten(b) : b;
+    if (sse_is_nan(a)) return sse_is_snan(a) ? sse_quieten(a) : a;
+    if (sse_is_nan(b)) return sse_is_snan(b) ? sse_quieten(b) : b;
     const F r = op(a, b);
-    if (std::isnan(r)) {
+    if (sse_is_nan(r)) {
         sse_raise_invalid();
         return sse_indefinite_qnan<F>();
     }
@@ -172,61 +213,24 @@ template <typename F> inline F sse_mul(F a, F b) noexcept {
     return sse_binop(a, b, [](F x, F y) { return x * y; });
 }
 
-/// Intel SDM Vol. 1 §11.5.2.6: sticky PE when the quotient is not exact.
-/// Residual `a - r*b` via FMA is 0 iff the rounded divide was exact.
-/// Finite / ±0 sets ZE (Vol. 1 §4.9.1.3); 0/0 and inf/inf are invalid
-/// operations and yield the indefinite; an SNaN operand is invalid too.
-/// Invalid is signalled through sse_raise_invalid, as for sse_binop.
-template <typename F> inline F sse_div(F a, F b, u32& mxcsr) noexcept {
-    sse_signal_snan(a, b);
-    if (std::isnan(a)) return sse_is_snan(a) ? sse_quieten(a) : a;
-    if (std::isnan(b)) return sse_is_snan(b) ? sse_quieten(b) : b;
-    // Classified on the bits, so the host's flush mode cannot change it.
-    // MXCSR.DAZ (bit 6) makes a denormal dividend a zero (Intel SDM Vol. 1
-    // §10.2.3.4): denormal / 0 is 0 / 0, invalid and not divide-by-zero. A
-    // denormal DIVISOR under DAZ divides by zero in the host FDIV itself,
-    // which raises the flag the MXCSR harvest reports.
-    {
-        using Bits = std::conditional_t<sizeof(F) == 4, u32, u64>;
-        constexpr Bits magnitude = ~std::bit_cast<Bits>(F(-0.0));
-        constexpr Bits infinity =
-            std::bit_cast<Bits>(std::numeric_limits<F>::infinity());
-        constexpr Bits normal = std::bit_cast<Bits>(std::numeric_limits<F>::min());
-        const Bits am = std::bit_cast<Bits>(a) & magnitude;
-        const Bits bm = std::bit_cast<Bits>(b) & magnitude;
-        const bool a_zero = am == 0 || ((mxcsr & (1u << 6)) != 0 && am < normal);
-        if (bm == 0 && am < infinity && !a_zero) {
-            mxcsr |= (1u << 2);  // MXCSR_ZE
-        }
-    }
-    const F r = a / b;
-    if (std::isnan(r)) {
-        sse_raise_invalid();
-        return sse_indefinite_qnan<F>();
-    }
-    if (std::isfinite(a) && std::isfinite(b) && b != F(0) && std::isfinite(r) &&
-        std::fma(-r, b, a) != F(0)) {
-        mxcsr |= (1u << 5);  // MXCSR_PE
-    }
-    return r;
-}
-
+/// Divide. ZE (finite / ±0, Intel SDM Vol. 1 §4.9.1.3), PE and the rest are
+/// the host FDIV's own flags, the channel the JIT's FDIV raises them in; 0/0
+/// and inf/inf are invalid operations and yield the indefinite.
 template <typename F> inline F sse_div(F a, F b) noexcept {
-    u32 unused = 0;
-    return sse_div(a, b, unused);
+    return sse_binop(a, b, [](F x, F y) { return x / y; });
 }
 
 /// Intel SDM Vol. 2 MINPS/MINSS/MINPD/MINSD: if either lane is NaN, or dest
 /// is not strictly less than src, return src. ARM FMIN / std::fmin return
 /// NaN when either input is NaN and would poison an AABB walk.
 template <typename F> inline F sse_min(F dest, F src) noexcept {
-    return (std::isnan(dest) || std::isnan(src) || !(dest < src)) ? src : dest;
+    return (sse_is_nan(dest) || sse_is_nan(src) || !(dest < src)) ? src : dest;
 }
 
 /// Intel SDM Vol. 2 MAXPS/MAXSS/MAXPD/MAXSD: NaN or dest not strictly greater
 /// → src. Same contract as MIN* with the compare flipped.
 template <typename F> inline F sse_max(F dest, F src) noexcept {
-    return (std::isnan(dest) || std::isnan(src) || !(dest > src)) ? src : dest;
+    return (sse_is_nan(dest) || sse_is_nan(src) || !(dest > src)) ? src : dest;
 }
 
 /// MXCSR.DAZ applied to an input that an op returns by SELECTION rather than
@@ -248,37 +252,33 @@ template <typename F> inline F sse_daz_in(F v, u32 mxcsr) noexcept {
 /// MIN/MAX (exec_sse_minmax) uses: they select with integer compares, so no
 /// host FP operation signals for them.
 template <typename F> inline F sse_min(F dest, F src, u32& mxcsr) noexcept {
-    if (std::isnan(dest) || std::isnan(src)) mxcsr |= kSseMxcsrIE;
+    if (sse_is_nan(dest) || sse_is_nan(src)) mxcsr |= kSseMxcsrIE;
     return sse_min(sse_daz_in(dest, mxcsr), sse_daz_in(src, mxcsr));
 }
 template <typename F> inline F sse_max(F dest, F src, u32& mxcsr) noexcept {
-    if (std::isnan(dest) || std::isnan(src)) mxcsr |= kSseMxcsrIE;
+    if (sse_is_nan(dest) || sse_is_nan(src)) mxcsr |= kSseMxcsrIE;
     return sse_max(sse_daz_in(dest, mxcsr), sse_daz_in(src, mxcsr));
+}
+
+/// Signal SSE Precision through the host sticky accumulator, the channel the
+/// JIT's native conversions raise it in (sse_raise_invalid).
+inline void sse_raise_inexact() noexcept {
+    (void)std::feraiseexcept(FE_INEXACT);
 }
 
 /// Intel SDM Vol. 2 CVT*2SI / CVT*2DQ: Precision when a finite in-range
 /// conversion is inexact. Invalid (NaN / overflow → indefinite) is not PE.
 template <typename F, typename I>
-inline void sse_cvt_int_pe(F src, I dst, u32& mxcsr) noexcept {
-    if (std::isfinite(src) && static_cast<F>(dst) != src) {
-        mxcsr |= (1u << 5);  // MXCSR_PE
-    }
+inline void sse_cvt_int_pe(F src, I dst) noexcept {
+    const SseNoDenormalFlag scope;
+    if (std::isfinite(src) && static_cast<F>(dst) != src) sse_raise_inexact();
 }
 
 /// Intel SDM Vol. 2 CVTSD2SS / CVTPD2PS: PE when the narrow store is inexact.
 template <typename Wide, typename Narrow>
-inline void sse_cvt_narrow_pe(Wide src, Narrow dst, u32& mxcsr) noexcept {
-    if (std::isfinite(src) && static_cast<Wide>(dst) != src) {
-        mxcsr |= (1u << 5);
-    }
-}
-
-/// Intel SDM Vol. 2 CVTSI2SS / CVTDQ2PS: PE when the integer is not exact in f32.
-template <typename I>
-inline void sse_cvt_int_to_f32_pe(I src, f32 dst, u32& mxcsr) noexcept {
-    if (static_cast<I>(dst) != src) {
-        mxcsr |= (1u << 5);
-    }
+inline void sse_cvt_narrow_pe(Wide src, Narrow dst) noexcept {
+    const SseNoDenormalFlag scope;
+    if (std::isfinite(src) && static_cast<Wide>(dst) != src) sse_raise_inexact();
 }
 
 }  // namespace vitreo::cpu

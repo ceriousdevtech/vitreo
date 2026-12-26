@@ -14,7 +14,7 @@
 #include "winapi/graphics/d3d11/d3d11_internal.hpp"
 #include "winapi/graphics/d3d11/d3d11_vertex_formats.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/contracts/gpu_resource.hpp"
 #include "graphics/shaders/dxbc_parser.hpp"
@@ -31,7 +31,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 // ---------------------------------------------------------------------------
 // State objects: validation, the canonical description, deduplication.
@@ -223,7 +223,7 @@ D3D11Manager::RasterizerStateDesc D3D11Manager::canonical_rasterizer_desc(
 D3D11Manager::DepthStencilStateDesc
 D3D11Manager::canonical_depth_stencil_desc(const DepthStencilStateDesc& desc) {
     // Measured ("ds * getdesc"): BOOLs are 1; with depth disabled the mask
-    // reads ALL and the function LESS; with stencil disabled both masks read
+    // reads all and the function LESS; with stencil disabled both masks read
     // 0xFF and both faces KEEP / KEEP / KEEP / ALWAYS.
     DepthStencilStateDesc canonical = desc;
     canonical.depth_enable = desc.depth_enable != 0;
@@ -250,7 +250,7 @@ D3D11Manager::canonical_depth_stencil_desc(const DepthStencilStateDesc& desc) {
 D3D11Manager::SamplerStateDesc D3D11Manager::canonical_sampler_desc(
     const SamplerStateDesc& desc) {
     // Measured ("smp * getdesc", "smp dedup * vs *"): MaxAnisotropy reads 0
-    // unless the filter is anisotropic, ComparisonFunc NEVER unless it is a
+    // unless the filter is anisotropic, ComparisonFunc never unless it is a
     // COMPARISON filter, and BorderColor 0 unless an address mode is BORDER.
     // Floats are otherwise kept bit for bit (-0.0 stays -0.0).
     SamplerStateDesc canonical = desc;
@@ -298,6 +298,7 @@ u32 D3D11Manager::state_pool_lookup(u8 family, const std::string& key,
                                     GuestAddr device_owner,
                                     GuestAddr& existing) const {
     existing = 0;
+    const d3d11::LeafLock::Guard lock(m_state_pool_lock);
     if (const auto hit = m_state_pool.find(key); hit != m_state_pool.end()) {
         existing = hit->second;
         return d3d11::S_OK;
@@ -337,13 +338,19 @@ u32 D3D11Manager::state_pool_lookup(u8 family, const std::string& key,
 
 void D3D11Manager::state_pool_insert(u8 family, GuestAddr device_owner,
                                      const std::string& key, GuestAddr state) {
+    const d3d11::LeafLock::Guard lock(m_state_pool_lock);
     m_state_pool[key] = state;
     ++m_state_pool_counts[{device_owner, family}];
 }
 
 void D3D11Manager::state_pool_erase(u8 family, GuestAddr device_owner,
-                                    const std::string& key) {
-    if (m_state_pool.erase(key) == 0) return;
+                                    const std::string& key, GuestAddr state) {
+    const d3d11::LeafLock::Guard lock(m_state_pool_lock);
+    // Only the entry this object owns: a dying object's key may already
+    // name its replacement (created after its count reached 0).
+    const auto entry = m_state_pool.find(key);
+    if (entry == m_state_pool.end() || entry->second != state) return;
+    m_state_pool.erase(entry);
     const auto count = m_state_pool_counts.find({device_owner, family});
     if (count != m_state_pool_counts.end() && count->second != 0) {
         --count->second;
@@ -376,14 +383,17 @@ u32 D3D11Manager::acquire_blend_state(GuestAddr device_owner,
     const BlendStateDesc canonical = canonical_blend_desc(desc);
     const std::string key = key_of(canonical);
     const std::string default_key = key_of(canonical_blend_desc(defaults));
+    // Lookup -> create -> insert is one section: two threads creating the
+    // same description get the same object.
+    const std::lock_guard creating(m_state_pool_create_mutex);
     GuestAddr existing = 0;
     const u32 hr = state_pool_lookup(STATE_FAMILY_BLEND, key, default_key,
                                      device_owner, existing);
     if (hr != d3d11::S_OK) return hr;
-    if (auto it = m_blend_states.find(existing); it != m_blend_states.end()) {
+    if (retain_pool_hit(m_blend_states, existing)) {
         // A deduplicated object: one more reference for the application
         // (measured: count 2, and no second device reference).
-        (void)retain_object(existing);
+
         state = existing;
         return d3d11::S_OK;
     }
@@ -427,15 +437,17 @@ u32 D3D11Manager::acquire_rasterizer_state(GuestAddr device_owner,
     const std::string key = key_of(canonical);
     const std::string default_key =
         key_of(canonical_rasterizer_desc(defaults));
+    // Lookup -> create -> insert is one section: two threads creating the
+    // same description get the same object.
+    const std::lock_guard creating(m_state_pool_create_mutex);
     GuestAddr existing = 0;
     const u32 hr = state_pool_lookup(STATE_FAMILY_RASTERIZER, key,
                                      default_key, device_owner, existing);
     if (hr != d3d11::S_OK) return hr;
-    if (auto it = m_rasterizer_states.find(existing);
-        it != m_rasterizer_states.end()) {
+    if (retain_pool_hit(m_rasterizer_states, existing)) {
         // A deduplicated object: one more reference for the application
         // (measured: count 2, and no second device reference).
-        (void)retain_object(existing);
+
         state = existing;
         return d3d11::S_OK;
     }
@@ -467,7 +479,7 @@ u32 D3D11Manager::acquire_depth_stencil_state(
         }
         return key.take();
     };
-    // Learn D3D11_DEPTH_STENCIL_DESC defaults: depth test LESS writing ALL,
+    // Learn D3D11_DEPTH_STENCIL_DESC defaults: depth test LESS writing all,
     // stencil off.
     DepthStencilStateDesc defaults{};
     defaults.depth_enable = 1u;
@@ -477,15 +489,17 @@ u32 D3D11Manager::acquire_depth_stencil_state(
     const std::string key = key_of(canonical);
     const std::string default_key =
         key_of(canonical_depth_stencil_desc(defaults));
+    // Lookup -> create -> insert is one section: two threads creating the
+    // same description get the same object.
+    const std::lock_guard creating(m_state_pool_create_mutex);
     GuestAddr existing = 0;
     const u32 hr = state_pool_lookup(STATE_FAMILY_DEPTH_STENCIL, key,
                                      default_key, device_owner, existing);
     if (hr != d3d11::S_OK) return hr;
-    if (auto it = m_depth_stencil_states.find(existing);
-        it != m_depth_stencil_states.end()) {
+    if (retain_pool_hit(m_depth_stencil_states, existing)) {
         // A deduplicated object: one more reference for the application
         // (measured: count 2, and no second device reference).
-        (void)retain_object(existing);
+
         state = existing;
         return d3d11::S_OK;
     }
@@ -519,7 +533,7 @@ u32 D3D11Manager::acquire_sampler_state(GuestAddr device_owner,
         return key.take();
     };
     // Learn D3D11_SAMPLER_DESC defaults: MIN_MAG_MIP_LINEAR, CLAMP, no bias,
-    // MaxAnisotropy 1, NEVER, border (1,1,1,1), LOD -FLT_MAX..FLT_MAX.
+    // MaxAnisotropy 1, never, border (1,1,1,1), LOD -FLT_MAX..FLT_MAX.
     SamplerStateDesc defaults{};
     defaults.filter = 0x15u;
     defaults.address_u = defaults.address_v = defaults.address_w = 3u;
@@ -531,15 +545,17 @@ u32 D3D11Manager::acquire_sampler_state(GuestAddr device_owner,
     const SamplerStateDesc canonical = canonical_sampler_desc(desc);
     const std::string key = key_of(canonical);
     const std::string default_key = key_of(canonical_sampler_desc(defaults));
+    // Lookup -> create -> insert is one section: two threads creating the
+    // same description get the same object.
+    const std::lock_guard creating(m_state_pool_create_mutex);
     GuestAddr existing = 0;
     const u32 hr = state_pool_lookup(STATE_FAMILY_SAMPLER, key, default_key,
                                      device_owner, existing);
     if (hr != d3d11::S_OK) return hr;
-    if (auto it = m_sampler_states.find(existing);
-        it != m_sampler_states.end()) {
+    if (retain_pool_hit(m_sampler_states, existing)) {
         // A deduplicated object: one more reference for the application
         // (measured: count 2, and no second device reference).
-        (void)retain_object(existing);
+
         state = existing;
         return d3d11::S_OK;
     }
@@ -553,4 +569,4 @@ u32 D3D11Manager::acquire_sampler_state(GuestAddr device_owner,
     return d3d11::S_OK;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

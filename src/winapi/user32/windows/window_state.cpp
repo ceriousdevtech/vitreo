@@ -8,23 +8,27 @@
 /// Contracts: the Microsoft Learn page of each function. What Learn leaves
 /// open (error codes, the cbSize and NULL-argument cases) is measured in
 /// tools/oracle_probe/s1win_api_probe.c ("-- state") on Windows 11.
+/// window_destroyed, which drops the per-window state this manager keeps,
+/// is here too.
 
 #include "winapi/user32/user32_ext.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/user32/user32_internal.hpp"
 #include "winapi/user32/user32_errors.hpp"
 #include "winapi/user32/classes/window_class.hpp"
+#include "winapi/user32/messages/message_send.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 #include "ipc/hwnd_registry.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <mutex>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 namespace {
 
@@ -46,7 +50,7 @@ bool User32ExtManager::window_exists(windowing::HWND hwnd) const {
 //
 // WINDOWINFO (winuser.h): cbSize, rcWindow, rcClient, dwStyle, dwExStyle,
 // dwWindowStatus, cxWindowBorders, cyWindowBorders, atomWindowType,
-// wCreatorVersion — 60 bytes on x86 and x64. Measured
+// wCreatorVersion -- 60 bytes on x86 and x64. Measured
 // (s1win_api_probe getwindowinfo_*): a wrong cbSize still succeeds but sets
 // ERROR_INVALID_PARAMETER and leaves cbSize as the caller wrote it;
 // wCreatorVersion is 0x0500; the border widths are the frame's.
@@ -54,7 +58,10 @@ void User32ExtManager::impl_GetWindowInfo(Marshaler& m) {
     const auto hwnd = static_cast<windowing::HWND>(m.arg(0));
     const GuestAddr pwi = m.arg_ptr(1);
     const windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
-    if (!win) {
+    const auto remote = win ? std::nullopt : ipc::hwnd_registry_lookup(static_cast<u32>(hwnd));
+    const auto attrs = remote ? ipc::hwnd_registry_attributes(static_cast<u32>(hwnd))
+                              : std::nullopt;
+    if (!win && !attrs) {
         set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
         m.set_return(0u);
         return;
@@ -67,6 +74,34 @@ void User32ExtManager::impl_GetWindowInfo(Marshaler& m) {
     constexpr u32 kWindowInfoSize = 60;
     if (m.read_u32(pwi).value_or(0) != kWindowInfoSize) {
         set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+    }
+    if (!win) {
+        // Another process's window, from the state its owner published
+        // (cross_process_find_window_probe "GetWindowInfo").
+        i32 border = 0;
+        if (attrs->style & windowing::WS::THICKFRAME) border = 8;
+        else if (attrs->style & windowing::WS::DLGFRAME) border = 4;
+        else if (attrs->style & windowing::WS::BORDER) border = 1;
+        const i32 client_left = attrs->left + attrs->client_x;
+        const i32 client_top = attrs->top + attrs->client_y;
+        constexpr u32 kWsActiveCaption = 0x0001;
+        const auto foreground = ipc::hwnd_registry_foreground();
+        const u32 status =
+            foreground && *foreground == static_cast<u32>(hwnd) ? kWsActiveCaption : 0u;
+        const u32 words[14] = {
+            static_cast<u32>(attrs->left), static_cast<u32>(attrs->top),
+            static_cast<u32>(attrs->right), static_cast<u32>(attrs->bottom),
+            static_cast<u32>(client_left), static_cast<u32>(client_top),
+            static_cast<u32>(client_left + remote->client_w),
+            static_cast<u32>(client_top + remote->client_h),
+            (attrs->style & ~windowing::WS::VISIBLE) |
+                (remote->visible ? windowing::WS::VISIBLE : 0u),
+            attrs->ex_style, status,
+            static_cast<u32>(border), static_cast<u32>(border),
+            (attrs->class_atom & 0xFFFFu) | (0x0500u << 16)};
+        for (u32 i = 0; i < 14; ++i) (void)m.write_u32(pwi + 4 + i * 4, words[i]);
+        m.set_return(1u);
+        return;
     }
     const auto origin = client_origin_to_desktop(m_hwnd_mgr, hwnd);
     windowing::Rect outer{origin.x - win->client_offset.x, origin.y - win->client_offset.y, 0, 0};
@@ -134,11 +169,11 @@ void User32ExtManager::impl_LockWindowUpdate(Marshaler& m) {
 
 // BOOL FlashWindow(HWND hWnd, BOOL bInvert) / BOOL FlashWindowEx(PFLASHWINFO)
 //
-// Learn: the return value is the window's state before the call — nonzero
+// Learn: the return value is the window's state before the call -- nonzero
 // when its caption was drawn active. The macOS equivalent of a taskbar flash
-// is Dock attention (.docs/windowing-native-presentation.md). Measured
-// (flashwindow*): a bad window is ERROR_INVALID_PARAMETER for both, a bad
-// cbSize is ERROR_INVALID_PARAMETER, a NULL FLASHWINFO is ERROR_NOACCESS.
+// is Dock attention. Measured (flashwindow*): a bad window is
+// ERROR_INVALID_PARAMETER for both, a bad cbSize is ERROR_INVALID_PARAMETER,
+// a NULL FLASHWINFO is ERROR_NOACCESS.
 void User32ExtManager::impl_FlashWindow(Marshaler& m) {
     const auto hwnd = static_cast<windowing::HWND>(m.arg(0));
     const bool invert = m.arg(1) != 0;
@@ -280,6 +315,91 @@ void User32ExtManager::impl_ChildWindowFromPoint(Marshaler& m) {
     m.set_return(m_hwnd_mgr.child_window_from_point(parent, windowing::Point{x, y}, 0));
 }
 
+// HWND RealChildWindowFromPoint(HWND hwndParent, POINT ptParentClientCoords)
+//
+// Learn: the immediate child at a point in parent-client coordinates; a
+// group box's transparent area yields the child behind it. Measured
+// (cbt_create_probe realchild_*, x86 and x64): hidden children are skipped;
+// disabled, WS_EX_TRANSPARENT and WM_NCHITTEST-HTTRANSPARENT children are
+// returned; a group box is returned only when no other child is under the
+// point; no child gives the parent; outside the parent gives NULL; an
+// invalid or NULL parent is NULL with ERROR_INVALID_WINDOW_HANDLE.
+void User32ExtManager::impl_RealChildWindowFromPoint(Marshaler& m) {
+    const auto parent = static_cast<windowing::HWND>(m.arg(0));
+    i32 x = 0;
+    i32 y = 0;
+    if (m.cpu_is_64bit()) {
+        const u64 packed = m.arg(1);
+        x = static_cast<i32>(static_cast<u32>(packed));
+        y = static_cast<i32>(static_cast<u32>(packed >> 32));
+    } else {
+        x = static_cast<i32>(m.arg(1));
+        y = static_cast<i32>(m.arg(2));
+    }
+    if (parent == windowing::NULL_HWND || !m_hwnd_mgr.is_valid(parent)) {
+        if (parent != windowing::NULL_HWND &&
+            ipc::hwnd_registry_is_window(static_cast<u32>(parent))) {
+            static std::atomic<bool> logged{false};
+            if (!logged.exchange(true)) {
+                std::fprintf(stderr, "[vitreo] UNIMPLEMENTED user32!RealChildWindowFromPoint: "
+                                     "a parent window of another process\n");
+            }
+        }
+        set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
+        m.set_return(0u);
+        return;
+    }
+    m.set_return(m_hwnd_mgr.real_child_window_from_point(parent, windowing::Point{x, y}));
+}
+
+// BOOL SetWindowContextHelpId(HWND, DWORD) / DWORD GetWindowContextHelpId(HWND)
+//
+// Learn: associates a Help context identifier with a window; Get returns
+// it, or 0 when there is none. Measured (cbt_create_probe helpid_*, x86 and
+// x64): Get does not inherit a parent's or owner's identifier; 0 clears;
+// the desktop window accepts one; success leaves the last error alone; an
+// invalid or NULL window fails (FALSE / 0) with ERROR_INVALID_WINDOW_HANDLE.
+void User32ExtManager::impl_SetWindowContextHelpId(Marshaler& m) {
+    const auto hwnd = static_cast<windowing::HWND>(m.arg(0));
+    const u32 id = static_cast<u32>(m.arg(1));
+    const bool ok = hwnd != windowing::NULL_HWND &&
+        m_hwnd_mgr.update_geometry(hwnd, [&](windowing::WindowData& w) {
+            w.context_help_id = id;
+        }).has_value();
+    if (!ok) {
+        if (hwnd != windowing::NULL_HWND &&
+            ipc::hwnd_registry_is_window(static_cast<u32>(hwnd))) {
+            static std::atomic<bool> logged{false};
+            if (!logged.exchange(true)) {
+                std::fprintf(stderr, "[vitreo] UNIMPLEMENTED user32!SetWindowContextHelpId: "
+                                     "a window of another process\n");
+            }
+        }
+        set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
+    }
+    m.set_return(ok ? 1u : 0u);
+}
+
+void User32ExtManager::impl_GetWindowContextHelpId(Marshaler& m) {
+    const auto hwnd = static_cast<windowing::HWND>(m.arg(0));
+    const windowing::WindowData* w =
+        hwnd != windowing::NULL_HWND ? m_hwnd_mgr.find(hwnd) : nullptr;
+    if (w == nullptr) {
+        if (hwnd != windowing::NULL_HWND &&
+            ipc::hwnd_registry_is_window(static_cast<u32>(hwnd))) {
+            static std::atomic<bool> logged{false};
+            if (!logged.exchange(true)) {
+                std::fprintf(stderr, "[vitreo] UNIMPLEMENTED user32!GetWindowContextHelpId: "
+                                     "a window of another process\n");
+            }
+        }
+        set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
+        m.set_return(0u);
+        return;
+    }
+    m.set_return(w->context_help_id);
+}
+
 // ---------------------------------------------------------------------------
 // ShutdownBlockReasonCreate / Query / Destroy.
 //
@@ -370,4 +490,29 @@ void User32ExtManager::impl_ShutdownBlockReasonDestroy(Marshaler& m) {
     m.set_return(1u);
 }
 
-} // namespace vitreo::winapi
+void User32ExtManager::window_destroyed(windowing::HWND hwnd) {
+    // The display keeps its mode; the next window to cover it presents it.
+    if (hwnd == m_virtual_fullscreen_hwnd) m_virtual_fullscreen_hwnd = windowing::NULL_HWND;
+    {
+        std::lock_guard lock(m_window_state_mutex);
+        m_window_regions.erase(hwnd);
+        m_touch_windows.erase(hwnd);
+    }
+    drop_window_props(hwnd);
+    window_menus_destroyed(hwnd);
+    if (m_msgsend_mgr != nullptr) m_msgsend_mgr->control_destroyed(hwnd);
+    {
+        std::lock_guard lock(m_shutdown_reason_mutex);
+        m_shutdown_reasons.erase(hwnd);
+    }
+    {
+        std::lock_guard<std::mutex> procs(m_wndproc_mutex);
+        m_original_wndproc.erase(hwnd);
+    }
+    {
+        std::lock_guard lock(m_layered_mutex);
+        m_layered.erase(hwnd);
+    }
+}
+
+} // namespace vitreo::winapi::user32

@@ -1,0 +1,254 @@
+ptr=4
+setpath hr=0x00000000
+setarguments hr=0x00000000
+setdescription hr=0x00000000
+setworkingdirectory hr=0x00000000
+seticonlocation hr=0x00000000
+sethotkey hr=0x00000000
+setshowcmd hr=0x00000000
+set getpath flags=0 hr=0x00000000 "C:\Windows\System32\notepad.exe"
+set   finddata attrs=0x20 sizelow=307712 name=notepad.exe ctime_nz=1
+set getpath flags=1 hr=0x00000000 "C:\Windows\System32\notepad.exe"
+set   finddata attrs=0x20 sizelow=307712 name=notepad.exe ctime_nz=1
+set getpath flags=2 hr=0x00000000 "C:\Windows\System32\notepad.exe"
+set   finddata attrs=0x20 sizelow=307712 name=notepad.exe ctime_nz=1
+set getpath flags=4 hr=0x00000000 "C:\Windows\System32\notepad.exe"
+set   finddata attrs=0x20 sizelow=307712 name=notepad.exe ctime_nz=1
+set getarguments hr=0x00000000 "/a "b c""
+set getdescription hr=0x00000000 "Probe description"
+set getworkingdirectory hr=0x00000000 "C:\Windows"
+set geticonlocation index=3 hr=0x00000000 "C:\Windows\System32\shell32.dll"
+set gethotkey hr=0x00000000 hotkey=0x0641
+set getshowcmd hr=0x00000000 show=7
+set getidlist hr=0x00000000 pidl=set path_ok=1 path hr=0x00000000 "C:\Windows\System32\notepad.exe"
+set ansi getpath hr=0x00000000 "C:\Windows\System32\notepad.exe"
+set ansi getarguments hr=0x00000000 "/a "b c""
+set ansi getdescription hr=0x00000000 "Probe description"
+set getcurfile hr=0x00000001 out=NULL
+set isdirty hr=0x00000000
+trunc getdescription cch=5 hr=0x00000000 chars=0050 0072 006f 0062 0000 5555 
+trunc getpath cch=5 hr=0x8007007a chars=0043 003a 005c 0057 0000 5555 
+trunc getarguments cch=5 hr=0x00000000 chars=002f 0061 0020 0022 0000 5555 
+trunc geticonlocation cch=5 hr=0x00000000 icon=3 chars=0043 003a 005c 0057 0000 5555 
+trunc getdescription cch=0 hr=0x00000000 first=5555
+isdirty_before_save hr=0x00000000
+save hr=0x00000000
+isdirty_after_save hr=0x00000001
+file bytes=1881
+  header size=0x4c clsid.Data1=00021401 flags=0x000040ff attrs=0x20 ctime_nz=1 atime_nz=1 wtime_nz=1 filesize_nz=1 icon=3 show=7 hotkey=0x0641 r1=0 r2=0 r3=0
+  idlist size=321
+    item size=20 type=0x1f root clsid.Data1=20d04fe0
+    item size=25 type=0x2f volume "C:\"
+    item size=86 type=0x31 file filesize_nz=0 attrs=0x10 short="Windows"
+    item size=90 type=0x31 file filesize_nz=0 attrs=0x10 short="System32"
+    item size=98 type=0x32 file filesize_nz=1 attrs=0x20 short="notepad.exe"
+    terminator
+  linkinfo size=112 headersize=0x1c flags=0x3 volid_off=28 lbp_off=45 cnr_off=52 cps_off=83
+    volumeid size=17 drivetype=3 serial_nz=1 label_off=16 label=""
+    localbasepath="C:\"
+    commonpathsuffix="Windows\System32\notepad.exe"
+  stringdata name count=17 "Probe description"
+  stringdata relpath count=43 "..\..\..\..\..\Windows\System32\notepad.exe"
+  stringdata workdir count=10 "C:\Windows"
+  stringdata args count=8 "/a "b c""
+  stringdata icon count=31 "C:\Windows\System32\shell32.dll"
+  extradata size=788 signature=0xa0000007
+  extradata size=16 signature=0xa0000005
+  extradata size=28 signature=0xa000000b
+  extradata size=96 signature=0xa0000003
+  extradata size=210 signature=0xa0000009
+  extradata terminal=0x0 at_end=1
+load full hr=0x00000000
+full getpath flags=0 hr=0x00000000 "C:\Windows\System32\notepad.exe"
+full   finddata attrs=0x20 sizelow=307712 name=notepad.exe ctime_nz=1
+full getpath flags=1 hr=0x00000000 "C:\Windows\System32\notepad.exe"
+full   finddata attrs=0x20 sizelow=307712 name=notepad.exe ctime_nz=1
+full getpath flags=2 hr=0x00000000 "C:\Windows\System32\notepad.exe"
+full   finddata attrs=0x20 sizelow=307712 name=notepad.exe ctime_nz=1
+full getpath flags=4 hr=0x00000000 "C:\Windows\System32\notepad.exe"
+full   finddata attrs=0x20 sizelow=307712 name=notepad.exe ctime_nz=1
+full getarguments hr=0x00000000 "/a "b c""
+full getdescription hr=0x00000000 "Probe description"
+full getworkingdirectory hr=0x00000000 "C:\Windows"
+full geticonlocation index=3 hr=0x00000000 "C:\Windows\System32\shell32.dll"
+full gethotkey hr=0x00000000 hotkey=0x0641
+full getshowcmd hr=0x00000000 show=7
+full getidlist hr=0x00000000 pidl=set path_ok=1 path hr=0x00000000 "C:\Windows\System32\notepad.exe"
+full ansi getpath hr=0x00000000 "C:\Windows\System32\notepad.exe"
+full ansi getarguments hr=0x00000000 "/a "b c""
+full ansi getdescription hr=0x00000000 "Probe description"
+full getcurfile hr=0x00000000 is_loaded_file=1
+full isdirty hr=0x00000001
+load full readwrite hr=0x00000000
+save_null_after_load_unchanged hr=0x00000000
+save_null_after_load_dirty hr=0x00000000 isdirty=0x00000001
+load minimal hr=0x00000000
+minimal getpath flags=0 hr=0x00000001 ""
+minimal   finddata attrs=0x0 sizelow=0 name= ctime_nz=0
+minimal getpath flags=1 hr=0x00000001 ""
+minimal   finddata attrs=0x0 sizelow=0 name= ctime_nz=0
+minimal getpath flags=2 hr=0x00000001 ""
+minimal   finddata attrs=0x0 sizelow=0 name= ctime_nz=0
+minimal getpath flags=4 hr=0x00000001 ""
+minimal   finddata attrs=0x0 sizelow=0 name= ctime_nz=0
+minimal getarguments hr=0x00000000 "/k echo"
+minimal getdescription hr=0x00000000 "Minimal description"
+minimal getworkingdirectory hr=0x00000000 "C:\Users"
+minimal geticonlocation index=2 hr=0x00000000 "C:\Windows\System32\imageres.dll"
+minimal gethotkey hr=0x00000000 hotkey=0x0242
+minimal getshowcmd hr=0x00000000 show=3
+minimal getidlist hr=0x00000001 pidl=NULL
+minimal ansi getpath hr=0x00000001 ""
+minimal ansi getarguments hr=0x00000000 "/k echo"
+minimal ansi getdescription hr=0x00000000 "Minimal description"
+minimal getcurfile hr=0x00000000 is_loaded_file=1
+minimal isdirty hr=0x00000001
+minimal resolve hr=0x00000000 then getpath hr=0x00000001 ""
+load relative hr=0x00000000
+relative getpath flags=0 hr=0x00000001 ""
+relative   finddata attrs=0x0 sizelow=0 name= ctime_nz=0
+relative getpath flags=1 hr=0x00000001 ""
+relative   finddata attrs=0x0 sizelow=0 name= ctime_nz=0
+relative getpath flags=2 hr=0x00000001 ""
+relative   finddata attrs=0x0 sizelow=0 name= ctime_nz=0
+relative getpath flags=4 hr=0x00000001 ""
+relative   finddata attrs=0x0 sizelow=0 name= ctime_nz=0
+relative getarguments hr=0x00000000 ""
+relative getdescription hr=0x00000000 ""
+relative getworkingdirectory hr=0x00000000 ""
+relative geticonlocation index=0 hr=0x00000000 ""
+relative gethotkey hr=0x00000000 hotkey=0x0000
+relative getshowcmd hr=0x00000000 show=1
+relative getidlist hr=0x00000001 pidl=NULL
+relative ansi getpath hr=0x00000001 ""
+relative ansi getarguments hr=0x00000000 ""
+relative ansi getdescription hr=0x00000000 ""
+relative getcurfile hr=0x00000000 is_loaded_file=1
+relative isdirty hr=0x00000001
+relative resolve hr=0x00000000 then getpath hr=0x00000001 ""
+load ansi hr=0x00000000
+ansi getpath flags=0 hr=0x00000001 ""
+ansi   finddata attrs=0x0 sizelow=0 name= ctime_nz=0
+ansi getpath flags=1 hr=0x00000001 ""
+ansi   finddata attrs=0x0 sizelow=0 name= ctime_nz=0
+ansi getpath flags=2 hr=0x00000001 ""
+ansi   finddata attrs=0x0 sizelow=0 name= ctime_nz=0
+ansi getpath flags=4 hr=0x00000001 ""
+ansi   finddata attrs=0x0 sizelow=0 name= ctime_nz=0
+ansi getarguments hr=0x00000000 "/c ver"
+ansi getdescription hr=0x00000000 "Ansi description"
+ansi getworkingdirectory hr=0x00000000 ""
+ansi geticonlocation index=0 hr=0x00000000 ""
+ansi gethotkey hr=0x00000000 hotkey=0x0000
+ansi getshowcmd hr=0x00000000 show=1
+ansi getidlist hr=0x00000001 pidl=NULL
+ansi ansi getpath hr=0x00000001 ""
+ansi ansi getarguments hr=0x00000000 "/c ver"
+ansi ansi getdescription hr=0x00000000 "Ansi description"
+ansi getcurfile hr=0x00000000 is_loaded_file=1
+ansi isdirty hr=0x00000001
+ansi resolve hr=0x00000000 then getpath hr=0x00000001 ""
+load linkinfo hr=0x00000000
+linkinfo getpath flags=0 hr=0x00000001 ""
+linkinfo   finddata attrs=0x0 sizelow=0 name= ctime_nz=0
+linkinfo getpath flags=1 hr=0x00000001 ""
+linkinfo   finddata attrs=0x0 sizelow=0 name= ctime_nz=0
+linkinfo getpath flags=2 hr=0x00000001 ""
+linkinfo   finddata attrs=0x0 sizelow=0 name= ctime_nz=0
+linkinfo getpath flags=4 hr=0x00000001 ""
+linkinfo   finddata attrs=0x0 sizelow=0 name= ctime_nz=0
+linkinfo getarguments hr=0x00000000 ""
+linkinfo getdescription hr=0x00000000 ""
+linkinfo getworkingdirectory hr=0x00000000 ""
+linkinfo geticonlocation index=0 hr=0x00000000 ""
+linkinfo gethotkey hr=0x00000000 hotkey=0x0000
+linkinfo getshowcmd hr=0x00000000 show=1
+linkinfo getidlist hr=0x00000001 pidl=NULL
+linkinfo ansi getpath hr=0x00000001 ""
+linkinfo ansi getarguments hr=0x00000000 ""
+linkinfo ansi getdescription hr=0x00000000 ""
+linkinfo getcurfile hr=0x00000000 is_loaded_file=1
+linkinfo isdirty hr=0x00000001
+linkinfo resolve hr=0x00000000 then getpath hr=0x00000001 ""
+load garbage hr=0x80004005 description_after= hr=0x00000000 ""
+load short hr=0x80004005 description_after= hr=0x00000000 ""
+load badsize hr=0x80004005 description_after= hr=0x00000000 ""
+load badclsid hr=0x80004005 description_after= hr=0x00000000 ""
+load truncstring hr=0x00000000 description_after= hr=0x00000000 "?????????"
+load noterminal hr=0x00000000 description_after= hr=0x00000000 "NoTerm"
+load emptyfile hr=0x00000000 description_after= hr=0x00000000 ""
+load missing hr=0x80070002
+load dir hr=0x80070005
+resolve existing hr=0x00000000
+resolve missing hr=0x00000001
+resolve missing path_after hr=0x00000000 "C:\vprobe_nowhere\missing.exe"
+resolve empty hr=0x00000000
+empty getpath flags=0 hr=0x00000001 ""
+empty   finddata attrs=0x0 sizelow=0 name= ctime_nz=0
+empty getpath flags=1 hr=0x00000001 ""
+empty   finddata attrs=0x0 sizelow=0 name= ctime_nz=0
+empty getpath flags=2 hr=0x00000001 ""
+empty   finddata attrs=0x0 sizelow=0 name= ctime_nz=0
+empty getpath flags=4 hr=0x00000001 ""
+empty   finddata attrs=0x0 sizelow=0 name= ctime_nz=0
+empty getarguments hr=0x00000000 ""
+empty getdescription hr=0x00000000 ""
+empty getworkingdirectory hr=0x00000000 ""
+empty geticonlocation index=0 hr=0x00000000 ""
+empty gethotkey hr=0x00000000 hotkey=0x0000
+empty getshowcmd hr=0x00000000 show=1
+empty getidlist hr=0x00000001 pidl=NULL
+empty ansi getpath hr=0x00000001 ""
+empty ansi getarguments hr=0x00000000 ""
+empty ansi getdescription hr=0x00000000 ""
+empty getcurfile hr=0x00000001 out=NULL
+empty isdirty hr=0x00000001
+save missing hr=0x00000000
+getcurfile_after_save hr=0x00000000 is_saved_file=1
+file bytes=469
+  header size=0x4c clsid.Data1=00021401 flags=0x00000089 attrs=0x0 ctime_nz=0 atime_nz=0 wtime_nz=0 filesize_nz=0 icon=0 show=1 hotkey=0x0000 r1=0 r2=0 r3=0
+  idlist size=283
+    item size=20 type=0x1f root clsid.Data1=20d04fe0
+    item size=25 type=0x2f volume "C:\"
+    item size=108 type=0x31 file filesize_nz=0 attrs=0x10 short="vprobe_nowhere"
+    item size=128 type=0x32 file filesize_nz=0 attrs=0x0 short="Long Missing Name.exe"
+    terminator
+  stringdata relpath count=51 "..\..\..\..\..\vprobe_nowhere\Long Missing Name.exe"
+  extradata terminal=0x0 at_end=1
+missing idlist hex=14001f50e04fd020ea3a6910a2d808002b30309d19002f433a5c000000000000000000000000000000000000006c003100000000000000000010007670726f62655f6e6f776865726500004e0009000400efbe00000000000000002e00000000000000000000000000000000000000000000000000000000007600700072006f00620065005f006e006f007700680065007200650000001e0080003200000000000000000000004c6f6e67204d697373696e67204e616d652e657865005c0009000400efbe00000000000000002e00000000000000000000000000000000000000000000000000000000004c006f006e00670020004d0069007300730069006e00670020004e0061006d0065002e00650078006500000024000000
+load missing_target hr=0x00000000
+missing_target getpath hr=0x00000000 "C:\vprobe_nowhere\Long Missing Name.exe"
+qi_ipersiststream hr=0x00000000
+stream getclassid hr=0x00000000 is_shelllink=1
+stream isdirty_fresh hr=0x00000001
+stream load hr=0x00000000 consumed=1881 of 1881
+stream isdirty_loaded hr=0x00000001
+stream getpath flags=0 hr=0x00000000 "C:\Windows\System32\notepad.exe"
+stream   finddata attrs=0x20 sizelow=307712 name=notepad.exe ctime_nz=1
+stream getpath flags=1 hr=0x00000000 "C:\Windows\System32\notepad.exe"
+stream   finddata attrs=0x20 sizelow=307712 name=notepad.exe ctime_nz=1
+stream getpath flags=2 hr=0x00000000 "C:\Windows\System32\notepad.exe"
+stream   finddata attrs=0x20 sizelow=307712 name=notepad.exe ctime_nz=1
+stream getpath flags=4 hr=0x00000000 "C:\Windows\System32\notepad.exe"
+stream   finddata attrs=0x20 sizelow=307712 name=notepad.exe ctime_nz=1
+stream getarguments hr=0x00000000 "/a "b c""
+stream getdescription hr=0x00000000 "Probe description"
+stream getworkingdirectory hr=0x00000000 "C:\Windows"
+stream geticonlocation index=3 hr=0x00000000 "C:\Windows\System32\shell32.dll"
+stream gethotkey hr=0x00000000 hotkey=0x0641
+stream getshowcmd hr=0x00000000 show=7
+stream getidlist hr=0x00000000 pidl=set path_ok=1 path hr=0x00000000 "C:\Windows\System32\notepad.exe"
+stream ansi getpath hr=0x00000000 "C:\Windows\System32\notepad.exe"
+stream ansi getarguments hr=0x00000000 "/a "b c""
+stream ansi getdescription hr=0x00000000 "Probe description"
+stream getcurfile hr=0x00000001 out=NULL
+stream isdirty hr=0x00000001
+stream getsizemax hr=0x00000000 size=16384
+stream save hr=0x00000000 bytes=1881 same_as_file=1
+stream isdirty_after_save hr=0x00000001
+stream load empty hr=0x00000000 description_after= hr=0x00000000 ""
+stream load garbage hr=0x80004005 description_after= hr=0x00000000 ""
+stream load header_only_flags_kept hr=0x80004005 description_after= hr=0x00000000 ""
+stream load header_exact hr=0x80070490 description_after= hr=0x00000000 ""
+stream load full_minus_4 hr=0x00000000 description_after= hr=0x00000000 "Probe description"
+== done

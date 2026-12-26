@@ -3,9 +3,9 @@
 /// @file d3d11_state_census.cpp
 /// @brief VITREO_D3D11_STATE_CENSUS=1 (see d3d11_state_census.hpp).
 ///
-/// DIAGNOSTIC (Track R round 3, P0). Nothing here changes what a guest call
-/// does: every hook only reads the state the call already produced and counts
-/// it. All of it runs only when the census is on.
+/// DIAGNOSTIC. Nothing here changes what a guest call does: every hook only
+/// reads the state the call already produced and counts it. All of it runs
+/// only when the census is on.
 
 #include "winapi/graphics/d3d11/d3d11_state_census.hpp"
 
@@ -13,6 +13,7 @@
 #include "winapi/graphics/d3d11/d3d11.hpp"
 #include "winapi/graphics/d3d11/d3d11_internal.hpp"
 #include "winapi/graphics/d3d11/d3d11_stdcall.hpp"
+#include "core/base/graphics_shared_switches.hpp"
 
 #include <vitreo/ab_cycle.hpp>
 #include <vitreo/common.hpp>
@@ -32,25 +33,16 @@
 
 #include <time.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 namespace d3d11_census {
 
-namespace {
-
-bool read_enabled() noexcept {
-    const char* v = std::getenv("VITREO_D3D11_STATE_CENSUS");
-    return v != nullptr && v[0] != '\0' && !(v[0] == '0' && v[1] == '\0');
-}
-
-}  // namespace
-
-const bool enabled = read_enabled();
+const bool enabled = switches::graphics_shared::d3d11_state_census.enabled();
 
 u64 now_ns() noexcept { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
 
 namespace {
 
-/// The draw-state groups of design §3.2 (R4's group generations), plus the
+/// The draw-state groups, plus the
 /// setters that are not draw state (compute, whole-state resets), which only
 /// the "called" mask counts.
 enum Group : u32 {
@@ -272,7 +264,7 @@ struct State {
     // Per context: the previous direct backend draw's pipeline key and pass.
     struct LastBackend {
         u64 pipeline_key{0};
-        graphics::BackendRenderPassDesc pass{};
+        ::vitreo::graphics::BackendRenderPassDesc pass{};
         bool valid{false};
     };
     std::unordered_map<GuestAddr, LastBackend> last_backend;
@@ -435,8 +427,8 @@ bool census_changed(T& prev, const T& cur) {
     return true;
 }
 
-bool census_same_pass(const graphics::BackendRenderPassDesc& a,
-                      const graphics::BackendRenderPassDesc& b) {
+bool census_same_pass(const ::vitreo::graphics::BackendRenderPassDesc& a,
+                      const ::vitreo::graphics::BackendRenderPassDesc& b) {
     return a.color_targets == b.color_targets &&
            a.color_formats == b.color_formats &&
            a.color_levels == b.color_levels &&
@@ -458,30 +450,11 @@ bool census_same_pass(const graphics::BackendRenderPassDesc& a,
            a.occlusion_counter == b.occlusion_counter;
 }
 
-}  // namespace
-
-std::vector<std::pair<GuestAddr, bool>>
-D3D11Manager::census_device_protection() const {
-    std::vector<std::pair<GuestAddr, bool>> out;
-    out.reserve(m_devices.size());
-    for (const auto& [owner, device] : m_devices) {
-        out.emplace_back(owner, device.multithread_protected);
-    }
-    std::sort(out.begin(), out.end());
-    return out;
-}
-
-void D3D11Manager::census_guest_draw(GuestAddr context,
-                                     const ContextState& state, bool indexed,
-                                     bool indirect) {
+/// census_guest_draw's per-draw entry counts and the crossing's "called"
+/// mask.
+[[gnu::always_inline]] inline void census_count_draw_entry(
+    d3d11_census::Window& w, bool indexed, bool indirect) {
     using namespace d3d11_census;
-    // The previous draw's bindings, per context (the census's own copy).
-    static auto* snapshots =
-        new std::unordered_map<GuestAddr, ContextBindings>();
-    State& s = d3d11_census::state();
-    std::unique_lock<std::mutex> lock(s.mu);
-    finish_pending_locked(s);
-    Window& w = s.w;
     ++w.guest_draws;
     if (indexed) ++w.indexed;
     if (indirect) ++w.indirect;
@@ -497,132 +470,110 @@ void D3D11Manager::census_guest_draw(GuestAddr context,
     } else {
         ++w.replayed_draws;
     }
+}
 
-    // What changed by value since this context's previous draw.
-    const ContextBindings& cur = state;
+/// The draw groups whose bindings changed by value since @p prev (then
+/// copied over), adding the per-slot counts to @p w. A template only because
+/// ContextBindings is private to D3D11Manager; it is always deduced as that.
+template <class Bindings>
+[[gnu::always_inline]] inline u32 census_changed_groups(
+    Bindings& prev, const Bindings& cur, d3d11_census::Window& w) {
+    using namespace d3d11_census;
     u32 changed = 0;
-    auto [it, fresh] = snapshots->try_emplace(context, cur);
-    if (fresh) {
-        changed = (1u << kDrawGroups) - 1u;  // a context's first draw
-    } else {
-        ContextBindings& prev = it->second;
-        const auto mark = [&changed](Group g, bool c) {
-            if (c) changed |= 1u << g;
-        };
-        mark(kIaLayout, census_changed(prev.input_layout, cur.input_layout));
-        const u32 vb = census_changed_slots3(
-            prev.vertex_buffers, cur.vertex_buffers, prev.vertex_buffer_strides,
-            cur.vertex_buffer_strides, prev.vertex_buffer_offsets,
-            cur.vertex_buffer_offsets);
-        w.vb_slots += vb;
-        mark(kIaVb, vb != 0);
-        bool ib = census_changed(prev.index_buffer, cur.index_buffer);
-        ib = census_changed(prev.index_buffer_format, cur.index_buffer_format) || ib;
-        ib = census_changed(prev.index_buffer_offset, cur.index_buffer_offset) || ib;
-        mark(kIaIb, ib);
-        mark(kIaTopology,
-             census_changed(prev.primitive_topology, cur.primitive_topology));
-        mark(kVsShader, census_changed(prev.vertex_shader, cur.vertex_shader));
-        const u32 vs_cb = census_changed_slots3(
-            prev.vertex_constant_buffers, cur.vertex_constant_buffers,
-            prev.vertex_constant_first, cur.vertex_constant_first,
-            prev.vertex_constant_count, cur.vertex_constant_count);
-        w.vs_cb_slots += vs_cb;
-        mark(kVsCb, vs_cb != 0);
-        const u32 vs_srv = census_changed_slots(prev.vertex_shader_resources,
-                                                cur.vertex_shader_resources);
-        w.vs_srv_slots += vs_srv;
-        mark(kVsSrv, vs_srv != 0);
-        const u32 vs_samp =
-            census_changed_slots(prev.vertex_samplers, cur.vertex_samplers);
-        w.vs_samp_slots += vs_samp;
-        mark(kVsSampler, vs_samp != 0);
-        mark(kPsShader, census_changed(prev.pixel_shader, cur.pixel_shader));
-        const u32 ps_cb = census_changed_slots3(
-            prev.pixel_constant_buffers, cur.pixel_constant_buffers,
-            prev.pixel_constant_first, cur.pixel_constant_first,
-            prev.pixel_constant_count, cur.pixel_constant_count);
-        w.ps_cb_slots += ps_cb;
-        mark(kPsCb, ps_cb != 0);
-        const u32 ps_srv = census_changed_slots(prev.pixel_shader_resources,
-                                                cur.pixel_shader_resources);
-        w.ps_srv_slots += ps_srv;
-        mark(kPsSrv, ps_srv != 0);
-        const u32 ps_samp =
-            census_changed_slots(prev.pixel_samplers, cur.pixel_samplers);
-        w.ps_samp_slots += ps_samp;
-        mark(kPsSampler, ps_samp != 0);
-        bool other = census_changed(prev.geometry_shader, cur.geometry_shader);
-        other = census_changed(prev.hull_shader, cur.hull_shader) || other;
-        other = census_changed(prev.domain_shader, cur.domain_shader) || other;
-        other = census_changed_slots(prev.geometry_constant_buffers,
-                                     cur.geometry_constant_buffers) != 0 || other;
-        other = census_changed_slots(prev.geometry_shader_resources,
-                                     cur.geometry_shader_resources) != 0 || other;
-        other = census_changed_slots(prev.geometry_samplers,
-                                     cur.geometry_samplers) != 0 || other;
-        mark(kOtherStages, other);
-        bool om = census_changed_slots(prev.render_targets,
-                                       cur.render_targets) != 0;
-        om = census_changed(prev.depth_stencil_view, cur.depth_stencil_view) || om;
-        om = census_changed_slots(prev.output_merger_unordered_access_views,
-                                  cur.output_merger_unordered_access_views) !=
-                 0 || om;
-        mark(kOmTargets, om);
-        bool blend = census_changed(prev.blend_state, cur.blend_state);
-        blend = census_changed(prev.blend_factor, cur.blend_factor) || blend;
-        blend = census_changed(prev.sample_mask, cur.sample_mask) || blend;
-        mark(kOmBlend, blend);
-        bool dss = census_changed(prev.depth_stencil_state,
-                                  cur.depth_stencil_state);
-        dss = census_changed(prev.stencil_ref, cur.stencil_ref) || dss;
-        mark(kOmDss, dss);
-        mark(kRsState,
-             census_changed(prev.rasterizer_state, cur.rasterizer_state));
-        bool vp = census_changed(prev.viewport_count, cur.viewport_count);
-        vp = census_changed_slots(prev.viewports, cur.viewports) != 0 || vp;
-        mark(kRsViewports, vp);
-        bool sc = census_changed(prev.scissor_rect_count, cur.scissor_rect_count);
-        sc = census_changed_slots(prev.scissor_rects, cur.scissor_rects) != 0 || sc;
-        mark(kRsScissors, sc);
-        bool pred = census_changed(prev.predicate, cur.predicate);
-        pred = census_changed(prev.predicate_value, cur.predicate_value) || pred;
-        mark(kPredicate, pred);
-        mark(kStreamOut, census_changed_slots(prev.stream_out_targets,
-                                              cur.stream_out_targets) != 0);
-    }
-    for (u32 g = 0; g < kDrawGroups; ++g) {
-        if ((changed >> g) & 1u) ++w.changed[g];
-    }
-    ++w.changed_hist[std::min<usize>(static_cast<usize>(std::popcount(changed)), 9)];
-
-    // The plain-draw bindings (design §3.2 item 4): no GS/HS/DS, no SO, no
-    // predicate, no PIPELINE_STATISTICS interval, an attachment, no OM UAVs.
-    // A line-quad or other emulation pass shows as an emulation backend draw
-    // and makes the draw not plain (finish_pending_locked).
-    const auto none = [](const auto& a) {
-        return std::all_of(a.begin(), a.end(),
-                           [](GuestAddr x) { return x == 0; });
+    const auto mark = [&changed](Group g, bool c) {
+        if (c) changed |= 1u << g;
     };
-    const bool has_attachment =
-        cur.depth_stencil_view != 0 || !none(cur.render_targets);
-    const bool plain_bindings =
-        cur.geometry_shader == 0 && cur.hull_shader == 0 &&
-        cur.domain_shader == 0 && none(cur.stream_out_targets) &&
-        cur.predicate == 0 && state.statistics_interval == nullptr &&
-        none(cur.output_merger_unordered_access_views) && has_attachment;
-    if (plain_bindings) ++w.plain_bindings;
-    s.pending = true;
-    s.pending_plain_bindings = plain_bindings;
-    s.pending_backend = 0;
-    s.pending_emulation = 0;
-    s.frame_layout_vs.insert(
-        (static_cast<u64>(cur.input_layout) * 0x9E3779B97F4A7C15ULL) ^
-        static_cast<u64>(cur.vertex_shader));
+    mark(kIaLayout, census_changed(prev.input_layout, cur.input_layout));
+    const u32 vb = census_changed_slots3(
+        prev.vertex_buffers, cur.vertex_buffers, prev.vertex_buffer_strides,
+        cur.vertex_buffer_strides, prev.vertex_buffer_offsets,
+        cur.vertex_buffer_offsets);
+    w.vb_slots += vb;
+    mark(kIaVb, vb != 0);
+    bool ib = census_changed(prev.index_buffer, cur.index_buffer);
+    ib = census_changed(prev.index_buffer_format, cur.index_buffer_format) || ib;
+    ib = census_changed(prev.index_buffer_offset, cur.index_buffer_offset) || ib;
+    mark(kIaIb, ib);
+    mark(kIaTopology,
+         census_changed(prev.primitive_topology, cur.primitive_topology));
+    mark(kVsShader, census_changed(prev.vertex_shader, cur.vertex_shader));
+    const u32 vs_cb = census_changed_slots3(
+        prev.vertex_constant_buffers, cur.vertex_constant_buffers,
+        prev.vertex_constant_first, cur.vertex_constant_first,
+        prev.vertex_constant_count, cur.vertex_constant_count);
+    w.vs_cb_slots += vs_cb;
+    mark(kVsCb, vs_cb != 0);
+    const u32 vs_srv = census_changed_slots(prev.vertex_shader_resources,
+                                            cur.vertex_shader_resources);
+    w.vs_srv_slots += vs_srv;
+    mark(kVsSrv, vs_srv != 0);
+    const u32 vs_samp =
+        census_changed_slots(prev.vertex_samplers, cur.vertex_samplers);
+    w.vs_samp_slots += vs_samp;
+    mark(kVsSampler, vs_samp != 0);
+    mark(kPsShader, census_changed(prev.pixel_shader, cur.pixel_shader));
+    const u32 ps_cb = census_changed_slots3(
+        prev.pixel_constant_buffers, cur.pixel_constant_buffers,
+        prev.pixel_constant_first, cur.pixel_constant_first,
+        prev.pixel_constant_count, cur.pixel_constant_count);
+    w.ps_cb_slots += ps_cb;
+    mark(kPsCb, ps_cb != 0);
+    const u32 ps_srv = census_changed_slots(prev.pixel_shader_resources,
+                                            cur.pixel_shader_resources);
+    w.ps_srv_slots += ps_srv;
+    mark(kPsSrv, ps_srv != 0);
+    const u32 ps_samp =
+        census_changed_slots(prev.pixel_samplers, cur.pixel_samplers);
+    w.ps_samp_slots += ps_samp;
+    mark(kPsSampler, ps_samp != 0);
+    bool other = census_changed(prev.geometry_shader, cur.geometry_shader);
+    other = census_changed(prev.hull_shader, cur.hull_shader) || other;
+    other = census_changed(prev.domain_shader, cur.domain_shader) || other;
+    other = census_changed_slots(prev.geometry_constant_buffers,
+                                 cur.geometry_constant_buffers) != 0 || other;
+    other = census_changed_slots(prev.geometry_shader_resources,
+                                 cur.geometry_shader_resources) != 0 || other;
+    other = census_changed_slots(prev.geometry_samplers,
+                                 cur.geometry_samplers) != 0 || other;
+    mark(kOtherStages, other);
+    bool om = census_changed_slots(prev.render_targets,
+                                   cur.render_targets) != 0;
+    om = census_changed(prev.depth_stencil_view, cur.depth_stencil_view) || om;
+    om = census_changed_slots(prev.output_merger_unordered_access_views,
+                              cur.output_merger_unordered_access_views) !=
+             0 || om;
+    mark(kOmTargets, om);
+    bool blend = census_changed(prev.blend_state, cur.blend_state);
+    blend = census_changed(prev.blend_factor, cur.blend_factor) || blend;
+    blend = census_changed(prev.sample_mask, cur.sample_mask) || blend;
+    mark(kOmBlend, blend);
+    bool dss = census_changed(prev.depth_stencil_state,
+                              cur.depth_stencil_state);
+    dss = census_changed(prev.stencil_ref, cur.stencil_ref) || dss;
+    mark(kOmDss, dss);
+    mark(kRsState,
+         census_changed(prev.rasterizer_state, cur.rasterizer_state));
+    bool vp = census_changed(prev.viewport_count, cur.viewport_count);
+    vp = census_changed_slots(prev.viewports, cur.viewports) != 0 || vp;
+    mark(kRsViewports, vp);
+    bool sc = census_changed(prev.scissor_rect_count, cur.scissor_rect_count);
+    sc = census_changed_slots(prev.scissor_rects, cur.scissor_rects) != 0 || sc;
+    mark(kRsScissors, sc);
+    bool pred = census_changed(prev.predicate, cur.predicate);
+    pred = census_changed(prev.predicate_value, cur.predicate_value) || pred;
+    mark(kPredicate, pred);
+    mark(kStreamOut, census_changed_slots(prev.stream_out_targets,
+                                          cur.stream_out_targets) != 0);
+    return changed;
+}
 
-    if ((w.guest_draws & 0xFFFFu) != 0) return;
-
-    // -- The report --------------------------------------------------------
+/// census_guest_draw's report, every 65536 guest draws. @p device_protection
+/// is D3D11Manager::census_device_protection.
+template <class DeviceProtection>
+void census_report_window_locked(d3d11_census::State& s,
+                                 const DeviceProtection& device_protection) {
+    using namespace d3d11_census;
+    Window& w = s.w;
     finish_pending_locked(s);
     const u64 g = w.guest_draws;
     const u64 f = w.frames;
@@ -775,7 +726,7 @@ void D3D11Manager::census_guest_draw(GuestAddr context,
                        per(w.mt_enter, f), per(w.mt_leave, f),
                        static_cast<unsigned long long>(w.mt_set_true),
                        static_cast<unsigned long long>(w.mt_set_false));
-    for (const auto& [owner, prot] : census_device_protection()) {
+    for (const auto& [owner, prot] : device_protection()) {
         at += std::snprintf(line + at, sizeof(line) - static_cast<usize>(at),
                             " 0x%llx=%s",
                             static_cast<unsigned long long>(owner),
@@ -787,10 +738,80 @@ void D3D11Manager::census_guest_draw(GuestAddr context,
     w = Window{};
 }
 
+}  // namespace
+
+std::vector<std::pair<GuestAddr, bool>>
+D3D11Manager::census_device_protection() const {
+    std::vector<std::pair<GuestAddr, bool>> out;
+    out.reserve(m_devices.size());
+    for (const auto& [owner, device] : m_devices.snapshot()) {
+        out.emplace_back(owner, device.multithread_protected());
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+void D3D11Manager::census_guest_draw(GuestAddr context,
+                                     const ContextState& state, bool indexed,
+                                     bool indirect) {
+    using namespace d3d11_census;
+    // The previous draw's bindings, per context (the census's own copy).
+    static auto* snapshots =
+        new std::unordered_map<GuestAddr, ContextBindings>();
+    State& s = d3d11_census::state();
+    std::unique_lock<std::mutex> lock(s.mu);
+    finish_pending_locked(s);
+    Window& w = s.w;
+    census_count_draw_entry(w, indexed, indirect);
+
+    // What changed by value since this context's previous draw.
+    const ContextBindings& cur = state;
+    u32 changed = 0;
+    auto [it, fresh] = snapshots->try_emplace(context, cur);
+    if (fresh) {
+        changed = (1u << kDrawGroups) - 1u;  // a context's first draw
+    } else {
+        changed = census_changed_groups(it->second, cur, w);
+    }
+    for (u32 g = 0; g < kDrawGroups; ++g) {
+        if ((changed >> g) & 1u) ++w.changed[g];
+    }
+    ++w.changed_hist[std::min<usize>(static_cast<usize>(std::popcount(changed)), 9)];
+
+    // The plain-draw bindings: no GS/HS/DS, no SO, no
+    // predicate, no PIPELINE_STATISTICS interval, an attachment, no OM UAVs.
+    // A line-quad or other emulation pass shows as an emulation backend draw
+    // and makes the draw not plain (finish_pending_locked).
+    const auto none = [](const auto& a) {
+        return std::all_of(a.begin(), a.end(),
+                           [](GuestAddr x) { return x == 0; });
+    };
+    const bool has_attachment =
+        cur.depth_stencil_view != 0 || !none(cur.render_targets);
+    const bool plain_bindings =
+        cur.geometry_shader == 0 && cur.hull_shader == 0 &&
+        cur.domain_shader == 0 && none(cur.stream_out_targets) &&
+        cur.predicate == 0 && state.statistics_interval == nullptr &&
+        none(cur.output_merger_unordered_access_views) && has_attachment;
+    if (plain_bindings) ++w.plain_bindings;
+    s.pending = true;
+    s.pending_plain_bindings = plain_bindings;
+    s.pending_backend = 0;
+    s.pending_emulation = 0;
+    s.frame_layout_vs.insert(
+        (static_cast<u64>(cur.input_layout) * 0x9E3779B97F4A7C15ULL) ^
+        static_cast<u64>(cur.vertex_shader));
+
+    if ((w.guest_draws & 0xFFFFu) != 0) return;
+
+    // -- The report --------------------------------------------------------
+    census_report_window_locked(s, [this] { return census_device_protection(); });
+}
+
 void D3D11Manager::census_backend_draw(
     GuestAddr context, bool emulation, u64 pipeline_key,
-    const graphics::BackendRenderPassDesc& pass,
-    const graphics::BackendDrawCall& call) {
+    const ::vitreo::graphics::BackendRenderPassDesc& pass,
+    const ::vitreo::graphics::BackendDrawCall& call) {
     using namespace d3d11_census;
     State& s = d3d11_census::state();
     std::lock_guard<std::mutex> lock(s.mu);
@@ -815,4 +836,4 @@ void D3D11Manager::census_backend_draw(
     last.pass = pass;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d11

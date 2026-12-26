@@ -10,16 +10,30 @@
 /// manager. This is the bridge: the process wires one function that sets a
 /// guest event, and the frontends ask for it to be called at the right time.
 ///
-/// Completion is observed by one background thread, started on first use,
-/// that sleeps while nothing is pending. Without a wired function the
-/// frontends must keep refusing -- an S_OK on an event that never fires hangs
-/// the guest with no diagnostic.
+/// Fence requests are observed by one background thread, started on first
+/// use, that sleeps on a wake word while nothing is ready. A fence request
+/// asks the fence to wake it (BackendFence::notify_at) when the value is
+/// reached, and its event is set at once (Learn, SetEventOnCompletion: the
+/// event is set when the fence reaches the value).
+///
+/// Submission completions (signal_after, run_after) run on a second thread,
+/// in request order, each waited for before the next: a later submission
+/// can wait on what an earlier action signals. They never hold up a fence
+/// request. On one thread, a fence event already reached waited behind the
+/// whole frame a pending Present completion stood for (in game: median
+/// 1.1 ms, p90 5.4 ms from the fence's notification to the event; Windows
+/// wakes the waiter within ~0.3 ms, oracle dxgi_latency_waitable_probe).
+/// Without a wired function the frontends must keep refusing -- an S_OK on an
+/// event that never fires hangs the guest with no diagnostic.
 
 #pragma once
 
 #include <vitreo/common.hpp>
 
+#include "winapi/graphics/common/gpu_fence_wait.hpp"
+
 #include <condition_variable>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -31,7 +45,7 @@ class BackendFence;
 class GpuCompletion;
 }  // namespace vitreo::graphics
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline graphics {
 
 class GpuEventSignaler {
 public:
@@ -47,30 +61,30 @@ public:
     void signal_now(u64 event_handle);
     /// Set @p event once @p fence's completed value reaches @p value. The
     /// fence must outlive the request or be passed to cancel() first.
-    void signal_when(const graphics::BackendFence* fence, u64 value,
+    void signal_when(const ::vitreo::graphics::BackendFence* fence, u64 value,
                      u64 event_handle);
     /// Set @p event once all (@p all) or any of @p fences reach their value
     /// (ID3D12Device1::SetEventOnMultipleFenceCompletion). One set, however
     /// many fences complete. Each fence must outlive the request or be
     /// passed to cancel() first, which drops the whole request.
     void signal_when_fences(
-        std::vector<std::pair<const graphics::BackendFence*, u64>> fences,
+        std::vector<std::pair<const ::vitreo::graphics::BackendFence*, u64>> fences,
         bool all, u64 event_handle);
     /// Set @p event once @p completion finishes (null means: already done).
-    void signal_after(std::shared_ptr<graphics::GpuCompletion> completion,
+    void signal_after(std::shared_ptr<::vitreo::graphics::GpuCompletion> completion,
                       u64 event_handle);
     /// Run @p action on the signaler thread once @p completion finishes
     /// (null means: already done, so run it now). For the kernel objects
     /// that are not events, such as DXGI's frame-latency semaphore.
-    void run_after(std::shared_ptr<graphics::GpuCompletion> completion,
+    void run_after(std::shared_ptr<::vitreo::graphics::GpuCompletion> completion,
                    std::function<void()> action);
     /// Drop every pending request on @p fence (it is being destroyed). Windows
     /// never sets those events either: the fence that would have is gone.
-    void cancel(const graphics::BackendFence* fence);
+    void cancel(const ::vitreo::graphics::BackendFence* fence);
     /// Move every pending request on @p from to @p to (a frontend replaced
     /// the fence's timeline: ID3D12Fence::Signal to a lower value).
-    void rebind(const graphics::BackendFence* from,
-                const graphics::BackendFence* to);
+    void rebind(const ::vitreo::graphics::BackendFence* from,
+                const ::vitreo::graphics::BackendFence* to);
 
     /// Requests not yet satisfied; for tests.
     [[nodiscard]] usize pending() const;
@@ -80,26 +94,39 @@ public:
 private:
     GpuEventSignaler() = default;
     void ensure_thread_locked();
+    void ensure_completion_thread_locked();
+    void run_completions();
+    /// Have @p fence wake the signaler thread once it reaches @p value.
+    /// Called without m_mutex: the fence may notify on this thread.
+    void arm(const ::vitreo::graphics::BackendFence* fence, u64 value);
     void run();
 
     struct Request {
-        const graphics::BackendFence* fence{nullptr};
+        const ::vitreo::graphics::BackendFence* fence{nullptr};
         u64 value{0};
-        std::shared_ptr<graphics::GpuCompletion> completion;
+        std::shared_ptr<::vitreo::graphics::GpuCompletion> completion;
         u64 event_handle{0};
         std::function<void()> action;
         /// signal_when_fences: the fences and whether all must complete.
-        std::vector<std::pair<const graphics::BackendFence*, u64>> fences;
+        std::vector<std::pair<const ::vitreo::graphics::BackendFence*, u64>> fences;
         bool all{false};
         [[nodiscard]] bool fences_done() const;
     };
 
     mutable std::mutex m_mutex;
-    std::condition_variable m_wake;
+    /// Bumped by every new request, rebind, stop and fence notification.
+    /// Shared with the notifications, which may fire after this is gone.
+    const std::shared_ptr<FenceWakeWord> m_word{
+        std::make_shared<FenceWakeWord>()};
     SignalFn m_signal;
     std::vector<Request> m_pending;
+    /// Submission completions, oldest first; the front stays queued (and
+    /// counted by pending()) until its action or event has run.
+    std::deque<Request> m_completions;
+    std::condition_variable m_completion_cv;
     std::thread m_thread;
+    std::thread m_completion_thread;
     bool m_stop{false};
 };
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::graphics

@@ -5,11 +5,11 @@
 ///        See thunk_fast_path.hpp.
 ///
 /// Split out of cli/commands/execution_loop.cpp. Everything here is declared
-/// in the header, so nothing may sit in an anonymous namespace — that would
+/// in the header, so nothing may sit in an anonymous namespace -- that would
 /// give it internal linkage regardless of `static`, and the dispatch loop
 /// calls all of it.
 
-#include "winapi/kernel32/synchronization/srw_word.hpp"
+#include "winapi/system/ntdll/sync/srw_word.hpp"
 #include "runtime/execution/thunk_fast_path.hpp"
 #include "runtime/diagnostics/callstream.hpp"
 #include <winapi/core/api_profile.hpp>
@@ -24,19 +24,19 @@
 #include "winapi/core/thunk_registry.hpp"
 #include "ipc/hwnd_registry.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
-#include "winapi/kernel32/thread/tls.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/thread/tls.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/system/time.hpp"
-#include "winapi/kernel32/synchronization/critical_section.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 #include "winapi/media/winmm/winmm.hpp"
 #include "winapi/common/timer_resolution.hpp"
 #include "winapi/common/host_yield.hpp"
 #include "graphics/common/perf_diag.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "core/memory/memory_region.hpp"
 #include "core/memory/mem_watch.hpp"
@@ -50,6 +50,8 @@
 #include "runtime/execution/block_decoder.hpp"
 #include "runtime/execution/exception_dispatch32.hpp"
 #include "runtime/diagnostics/fault_report.hpp"
+#include "core/base/diag_switches.hpp"
+#include "runtime/execution/runtime_execution_switches.hpp"
 #include <atomic>
 #include <array>
 #include <chrono>
@@ -110,7 +112,7 @@ winapi::SyncManager* fast_thunk_sync_manager() noexcept {
 // O(1) membership probe for the fast-thunk address set.
 //
 // maybe_fast_thunk_call_inner is a 30-way chain of `rip == f.<field>` compares
-// and is_lean_hot_thunk is a 19-way chain, and BOTH are walked on every thunk
+// and is_lean_hot_thunk is a 19-way chain, and both are walked on every thunk
 // dispatch. A dispatch that is not a fast thunk -- the common case, since the
 // registered-handler path is much larger than this set -- pays all 49 compares
 // before falling through. Measured on a live browser renderer,
@@ -178,8 +180,6 @@ void publish_thunk_probe(FastThunkAddrs& f) {
                         f.sleep, f.sleep_ex, f.tls_get_value, f.tls_set_value,
                         f.interlocked_increment, f.interlocked_decrement,
                         f.interlocked_compare_exchange, f.is_debugger_present,
-                        f.heap_alloc, f.heap_free, f.wait_for_single_object,
-                        f.release_semaphore, f.get_overlapped_result,
                         f.sleep_condition_variable_cs,
                         f.acquire_srw_exclusive, f.release_srw_exclusive,
                         f.try_acquire_srw_exclusive, f.acquire_srw_shared,
@@ -268,7 +268,7 @@ void resolve_fast_thunks(FastThunkAddrs& f,
           reg.get_thunk_address("kernel32.dll", "InterlockedCompareExchange"));
     store(f.is_debugger_present,
           reg.get_thunk_address("kernel32.dll", "IsDebuggerPresent"));
-    // ntdll!RtlGetCurrentPeb is not registered — skip silently.
+    // ntdll!RtlGetCurrentPeb is not registered -- skip silently.
     store(f.heap_alloc, reg.get_thunk_address("kernel32.dll", "HeapAlloc"));
     store(f.heap_free, reg.get_thunk_address("kernel32.dll", "HeapFree"));
     store(f.wait_for_single_object,
@@ -330,7 +330,7 @@ void resolve_fast_thunks(FastThunkAddrs& f,
     GuestAddr rip,
     const FastThunkAddrs& f) {
     // O(1) when the probe is published (always, after the first
-    // resolve_fast_thunks). 0xFF means "not built yet" — fall back to the
+    // resolve_fast_thunks). 0xFF means "not built yet" -- fall back to the
     // literal chain rather than guess, because answering `true` wrongly here
     // would skip bookkeeping the slow path depends on.
     if (const u8 flags = fast_thunk_flags(rip, f); flags != 0xFFu) {
@@ -363,10 +363,10 @@ bool fast_thunk_has_body(GuestAddr rip, const FastThunkAddrs& f) noexcept {
 
 bool hot_hostcall_diagnostics_enabled() {
     static const bool enabled =
-        std::getenv("VITREO_HOSTCALL_HOT") != nullptr ||
-        std::getenv("VITREO_HOSTCALL_DETAIL") != nullptr ||
+        switches::diag::hostcall_hot.enabled() ||
+        switches::diag::hostcall_detail.enabled() ||
         std::getenv("VITREO_TRACE_BAD_CALLER") != nullptr ||
-        std::getenv("VITREO_TRACE_MODULE") != nullptr ||
+        switches::diag::trace_module.is_set() ||
         std::getenv("VITREO_TRACE_DURING_DLLMAIN") != nullptr;
     return enabled;
 }
@@ -381,8 +381,7 @@ bool hot_hostcall_diagnostics_enabled() {
 namespace {
 
 // Match SyncManager::sleep (sync_sleep.cpp): Sleep(0) yields; otherwise sleep
-// to an absolute deadline, with a high-resolution tight close when
-// timeBeginPeriod is active.
+// to an absolute deadline (sleep_until_deadline, timer_resolution.hpp).
 // Threads currently inside a fast-path Sleep. The Intel/native32 probe in
 // sync.cpp already reports this as `concurrent`/`peak`; ARM takes the fast
 // thunk instead, so without the same counters here the two platforms cannot be
@@ -416,27 +415,22 @@ void fast_sleep_ms(u32 milliseconds) {
     } depth_guard;
     const auto deadline =
         std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
-    auto sleep_until_deadline = [&](std::chrono::steady_clock::time_point until) {
-        while (std::chrono::steady_clock::now() < until) {
-            std::this_thread::sleep_until(until);
-        }
-    };
-    if (!winapi::timer_resolution_is_high()) {
-        sleep_until_deadline(deadline);
-        return;
-    }
-    constexpr auto YIELD_MARGIN = std::chrono::microseconds(500);
-    for (;;) {
-        const auto now = std::chrono::steady_clock::now();
-        if (now >= deadline) {
-            return;
-        }
-        if (deadline - now > YIELD_MARGIN) {
-            sleep_until_deadline(deadline - YIELD_MARGIN);
-            continue;
-        }
-        winapi::host_yield_timeslice();
-    }
+    winapi::sleep_until_deadline(deadline);
+}
+
+/// VITREO_SLEEP_CALLERS / VITREO_SLEEP_STATS, or -- a launcher-started guest
+/// does not reliably inherit the environment -- the marker file
+/// /tmp/vitreo-sleep-stats-<host process name> at process start: both.
+[[nodiscard]] bool sleep_diag_on(const char* env) {
+    if (std::getenv(env) != nullptr) return true;
+    static const bool marker = [] {
+        const char* name = ::getprogname();
+        if (name == nullptr || name[0] == '\0') return false;
+        char path[256];
+        std::snprintf(path, sizeof(path), "/tmp/vitreo-sleep-stats-%s", name);
+        return ::access(path, F_OK) == 0;
+    }();
+    return marker;
 }
 
 void record_fast_sleep(u32 milliseconds, u64 actual_ns, u32 ret_addr) {
@@ -449,7 +443,7 @@ void record_fast_sleep(u32 milliseconds, u64 actual_ns, u32 ret_addr) {
     // Which guest loop is doing the sleeping. ARM's sleeps land here, not in
     // impl_Sleep, so the VITREO_SLEEP_CALLERS histogram has to be duplicated on
     // this side or it reports nothing at all on ARM.
-    static const bool sleep_callers = std::getenv("VITREO_SLEEP_CALLERS") != nullptr;
+    static const bool sleep_callers = sleep_diag_on("VITREO_SLEEP_CALLERS");
     if (sleep_callers && ret_addr != 0) {
         static std::mutex cmu;
         static std::unordered_map<u32, std::pair<u64, u64>> by_ret;
@@ -477,7 +471,7 @@ void record_fast_sleep(u32 milliseconds, u64 actual_ns, u32 ret_addr) {
             }
         }
     }
-    static const bool sleep_stats = std::getenv("VITREO_SLEEP_STATS") != nullptr;
+    static const bool sleep_stats = sleep_diag_on("VITREO_SLEEP_STATS");
     if (sleep_stats) {
         static std::mutex mu;
         static u64 n = 0, total_ns = 0;
@@ -581,7 +575,7 @@ void write_last_error_teb(cpu::CpuState& cpu, GuestMemory& memory, u32 err) {
             .value_or(0));
 }
 
-// TEB TLS layout — same offsets as tls.cpp (WIN32 TEB contract).
+// TEB TLS layout -- same offsets as tls.cpp (WIN32 TEB contract).
 constexpr u32 kTlsTebSlots = 64;
 constexpr u32 kTebTlsSlots32 = 0x0E10;
 constexpr u32 kTebTlsSlots64 = 0x1480;
@@ -604,7 +598,7 @@ void teb_ptr_write(GuestMemory& memory, GuestAddr slot, u64 value, bool is64) {
 }
 
 // The one implementation the TlsGetValue/TlsSetValue thunks also use
-// (winapi/kernel32/thread/tls.hpp); two copies of the lazy allocation raced.
+// (winapi/system/ntdll/thread/tls.hpp); two copies of the lazy allocation raced.
 [[nodiscard]] GuestAddr read_tls_expansion(GuestMemory& memory, GuestAddr teb,
                                            bool is64) {
     return winapi::tls_expansion_slots(memory, teb, is64);
@@ -702,7 +696,7 @@ void maybe_clobber_x86_thunk_callee_stack(
         return;
     }
     static const u32 clobber_bytes = []() -> u32 {
-        const char* s = std::getenv("VITREO_THUNK_STACK_CLOBBER");
+        const char* s = switches::runtime_execution::thunk_stack_clobber.c_str();
         if (s == nullptr || s[0] == '\0') {
             return 0x200;
         }
@@ -731,6 +725,248 @@ void maybe_clobber_x86_thunk_callee_stack(
         (void)memory.write_u32(base + off, 0);
     }
 }
+
+namespace {
+
+// maybe_fast_thunk_call_inner's thunk families. Each has one call site and
+// returns what the caller returns.
+
+[[gnu::always_inline]] inline bool fast_thunk_sleep(
+    cpu::CpuState& cpu, GuestMemory& memory) {
+    // Infinite sleep must park on the shutdown-aware wait path.
+    const u32 ms = arg_u32(cpu, memory, 0);
+    if (ms == UINT32_MAX) return false;
+    const auto t0 = std::chrono::steady_clock::now();
+    fast_sleep_ms(ms);
+    const u64 ns = static_cast<u64>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - t0)
+            .count());
+    record_fast_sleep(ms, ns,
+                      cpu.is_64bit()
+                          ? 0u
+                          : memory.read_u32(static_cast<GuestAddr>(
+                                cpu.gpr.rsp)).value_or(0u));
+    return true;
+}
+
+[[gnu::always_inline]] inline bool fast_thunk_sleep_ex(
+    cpu::CpuState& cpu, GuestMemory& memory) {
+    // DWORD SleepEx(DWORD dwMilliseconds, BOOL bAlertable)
+    // Alertable waits need APC drain -- leave those on the slow path.
+    const u32 ms = arg_u32(cpu, memory, 0);
+    const u32 alertable = arg_u32(cpu, memory, 1);
+    if (alertable != 0 || ms == UINT32_MAX) {
+        return false;
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    fast_sleep_ms(ms);
+    const u64 ns = static_cast<u64>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - t0)
+            .count());
+    record_fast_sleep(ms, ns,
+                      cpu.is_64bit()
+                          ? 0u
+                          : memory.read_u32(static_cast<GuestAddr>(
+                                cpu.gpr.rsp)).value_or(0u));
+    set_eax(cpu, 0);
+    return true;
+}
+
+[[gnu::always_inline]] inline bool fast_thunk_srw(
+    cpu::CpuState& cpu, GuestMemory& memory,
+    const FastThunkAddrs& f, GuestAddr rip, bool is64) {
+    auto* sync_mgr = g_fast_thunk_sync_mgr;
+    if (sync_mgr == nullptr) return false;
+    const GuestAddr lock = arg_ptr(cpu, memory, 0);
+    if (lock == 0) return false;
+    // The guest-word protocol first: every SRW entry point (registered
+    // handler, this inline path, SleepConditionVariableSRW) must agree
+    // on where the lock state lives, or a sleep sees a lock it does not
+    // own and the guest spins on ERROR_INVALID_PARAMETER.
+    if (winapi::srw_word::Word w;
+        winapi::srw_word::resolve(memory, lock, is64, w)) {
+        const u32 tid = winapi::ThreadManager::get_current_thread_id_static();
+        if (rip == f.acquire_srw_exclusive) {
+            winapi::ThreadSuspendRegistry::HostCallScope host_call_scope;
+            winapi::srw_word::acquire_exclusive(w, tid, sync_mgr->shutdown_flag());
+            return true;
+        }
+        if (rip == f.acquire_srw_shared) {
+            winapi::ThreadSuspendRegistry::HostCallScope host_call_scope;
+            winapi::srw_word::acquire_shared(w, tid, sync_mgr->shutdown_flag());
+            return true;
+        }
+        if (rip == f.release_srw_exclusive) {
+            winapi::srw_word::release_exclusive(w, tid);
+            return true;
+        }
+        if (rip == f.release_srw_shared) {
+            (void)winapi::srw_word::release_shared(w, tid);
+            return true;
+        }
+        const bool ok = (rip == f.try_acquire_srw_shared)
+                            ? winapi::srw_word::try_acquire_shared(w, tid)
+                            : winapi::srw_word::try_acquire_exclusive(w, tid);
+        set_eax(cpu, ok ? 1u : 0u);
+        return true;
+    }
+    // Shared really is shared here. Routing the shared forms to the
+    // exclusive ones is sound but serialises all readers -- see the
+    // SrwLock comment in sync.hpp for what that cost on a live UI.
+    if (rip == f.acquire_srw_exclusive) {
+        winapi::ThreadSuspendRegistry::HostCallScope host_call_scope;
+        sync_mgr->acquire_srw_lock_exclusive(lock);
+        (void)memory.write_u32(lock, 1);
+        return true;
+    }
+    if (rip == f.acquire_srw_shared) {
+        winapi::ThreadSuspendRegistry::HostCallScope host_call_scope;
+        sync_mgr->acquire_srw_lock_shared(lock);
+        (void)memory.write_u32(lock, 1);
+        return true;
+    }
+    if (rip == f.release_srw_exclusive) {
+        sync_mgr->release_srw_lock_exclusive(lock);
+        (void)memory.write_u32(lock, 0);
+        return true;
+    }
+    if (rip == f.release_srw_shared) {
+        // Clear the guest word only when the last reader leaves.
+        if (sync_mgr->release_srw_lock_shared(lock)) {
+            (void)memory.write_u32(lock, 0);
+        }
+        return true;
+    }
+    const bool ok = (rip == f.try_acquire_srw_shared)
+                        ? sync_mgr->try_acquire_srw_lock_shared(lock)
+                        : sync_mgr->try_acquire_srw_lock_exclusive(lock);
+    if (ok) (void)memory.write_u32(lock, 1);
+    set_eax(cpu, ok ? 1u : 0u);
+    return true;
+}
+
+[[gnu::always_inline]] inline bool fast_thunk_sleep_condition_variable_cs(
+    cpu::CpuState& cpu, GuestMemory& memory, bool is64) {
+    auto* cs_mgr = g_fast_thunk_cs_mgr;
+    auto* sync_mgr = g_fast_thunk_sync_mgr;
+    if (cs_mgr == nullptr || sync_mgr == nullptr) {
+        return false;
+    }
+    cs_mgr->note_bitness(is64);
+    const GuestAddr cv_addr = arg_ptr(cpu, memory, 0);
+    const GuestAddr cs_addr = arg_ptr(cpu, memory, 1);
+    const u32 milliseconds = arg_u32(cpu, memory, 2);
+    const bool ok = [&] {
+        winapi::ThreadSuspendRegistry::HostCallScope host_call_scope;
+        // Same guest-word CV as the registered handler and the wakers.
+        if (winapi::srw_word::Word cvw;
+            cs_addr != 0 &&
+            winapi::srw_word::resolve(memory, cv_addr, is64, cvw)) {
+            const u32 tid = winapi::ThreadManager::get_current_thread_id_static();
+            if (cs_mgr->owning_thread(cs_addr) != tid ||
+                cs_mgr->recursion_count(cs_addr) != 1) {
+                winapi::set_last_error(winapi::error_codes::ERROR_INVALID_PARAMETER);
+                return false;
+            }
+            const bool woken = winapi::srw_word::cv_sleep_with(
+                cvw, milliseconds, sync_mgr->shutdown_flag(),
+                [&] { cs_mgr->leave(cs_addr); }, [&] { cs_mgr->enter(cs_addr); });
+            if (!woken) winapi::set_last_error(winapi::error_codes::ERROR_TIMEOUT);
+            return woken;
+        }
+        return sync_mgr->sleep_condition_variable_cs(
+            *cs_mgr, cv_addr, cs_addr, milliseconds);
+    }();
+    if (!ok) {
+        write_last_error_teb(cpu, memory, winapi::get_last_error());
+    }
+    set_eax(cpu, ok ? 1u : 0u);
+    return true;
+}
+
+[[gnu::always_inline]] inline bool fast_thunk_tls_get_value(
+    cpu::CpuState& cpu, GuestMemory& memory, bool is64) {
+    // LPVOID TlsGetValue(DWORD dwTlsIndex) -- TEB slots (tls.cpp contract).
+    const u32 index = arg_u32(cpu, memory, 0);
+    if (index >= winapi::TLS_TOTAL_SLOTS) {
+        write_last_error_teb(cpu, memory,
+                             winapi::error_codes::ERROR_INVALID_PARAMETER);
+        set_eax(cpu, 0);
+        return true;
+    }
+    write_last_error_teb(cpu, memory, winapi::error_codes::ERROR_SUCCESS);
+    const GuestAddr teb = current_teb_base(cpu);
+    if (GuestAddr slot =
+            tls_slot_addr(memory, teb, is64, index, /*allocate=*/false)) {
+        const u64 value = teb_ptr_read(memory, slot, is64);
+        if (is64) {
+            cpu.gpr.rax = value;
+        } else {
+            set_eax(cpu, static_cast<u32>(value));
+        }
+    } else {
+        set_eax(cpu, 0);
+    }
+    return true;
+}
+
+[[gnu::always_inline]] inline bool fast_thunk_tls_set_value(
+    cpu::CpuState& cpu, GuestMemory& memory, bool is64) {
+    // BOOL TlsSetValue(DWORD dwTlsIndex, LPVOID lpTlsValue)
+    const u32 index = arg_u32(cpu, memory, 0);
+    const u64 value = arg_u64(cpu, memory, 1);
+    if (index >= winapi::TLS_TOTAL_SLOTS) {
+        write_last_error_teb(cpu, memory,
+                             winapi::error_codes::ERROR_INVALID_PARAMETER);
+        set_eax(cpu, 0);
+        return true;
+    }
+    const GuestAddr teb = current_teb_base(cpu);
+    GuestAddr slot =
+        tls_slot_addr(memory, teb, is64, index, /*allocate=*/true);
+    if (slot == 0) {
+        write_last_error_teb(cpu, memory,
+                             winapi::error_codes::ERROR_NOT_ENOUGH_MEMORY);
+        set_eax(cpu, 0);
+        return true;
+    }
+    teb_ptr_write(memory, slot, value, is64);
+    set_eax(cpu, 1u);
+    return true;
+}
+
+[[gnu::always_inline]] inline bool fast_thunk_critical_section(
+    cpu::CpuState& cpu, GuestMemory& memory,
+    const FastThunkAddrs& f, GuestAddr rip, bool is64) {
+    auto* cs_mgr = g_fast_thunk_cs_mgr;
+    if (cs_mgr == nullptr) {
+        return false;
+    }
+    cs_mgr->note_bitness(is64);
+    const GuestAddr cs_addr = arg_ptr(cpu, memory, 0);
+    if (rip == f.enter_critical_section) {
+        if (cs_addr) {
+            // Contended enter blocks; stay visible to SuspendThread.
+            winapi::ThreadSuspendRegistry::HostCallScope host_call_scope;
+            cs_mgr->enter(cs_addr);
+        }
+        return true;
+    }
+    if (rip == f.leave_critical_section) {
+        if (cs_addr) {
+            cs_mgr->leave(cs_addr);
+        }
+        return true;
+    }
+    // TryEnterCriticalSection
+    const bool ok = cs_addr ? cs_mgr->try_enter(cs_addr) : false;
+    set_eax(cpu, ok ? 1u : 0u);
+    return true;
+}
+
+}  // namespace
 
 [[nodiscard]] bool maybe_fast_thunk_call_inner(
     cpu::CpuState& cpu,
@@ -822,12 +1058,12 @@ void maybe_clobber_x86_thunk_callee_stack(
         return true;
     }
     if (rip != 0 && rip == f.get_current_process_id) {
-        // DWORD GetCurrentProcessId(void) — Windows client ID.
+        // DWORD GetCurrentProcessId(void) -- Windows client ID.
         set_eax(cpu, ipc::guest_process_id());
         return true;
     }
     if (rip != 0 && rip == f.is_debugger_present) {
-        // BOOL IsDebuggerPresent(void) — always false.
+        // BOOL IsDebuggerPresent(void) -- always false.
         set_eax(cpu, 0);
         return true;
     }
@@ -842,42 +1078,10 @@ void maybe_clobber_x86_thunk_callee_stack(
         return true;
     }
     if (rip != 0 && rip == f.sleep) {
-        // VOID Sleep(DWORD dwMilliseconds)
-        const u32 ms = arg_u32(cpu, memory, 0);
-        const auto t0 = std::chrono::steady_clock::now();
-        fast_sleep_ms(ms);
-        const u64 ns = static_cast<u64>(
-            std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now() - t0)
-                .count());
-        record_fast_sleep(ms, ns,
-                          cpu.is_64bit()
-                              ? 0u
-                              : memory.read_u32(static_cast<GuestAddr>(
-                                    cpu.gpr.rsp)).value_or(0u));
-        return true;
+        return fast_thunk_sleep(cpu, memory);
     }
     if (rip != 0 && rip == f.sleep_ex) {
-        // DWORD SleepEx(DWORD dwMilliseconds, BOOL bAlertable)
-        // Alertable waits need APC drain — leave those on the slow path.
-        const u32 ms = arg_u32(cpu, memory, 0);
-        const u32 alertable = arg_u32(cpu, memory, 1);
-        if (alertable != 0) {
-            return false;
-        }
-        const auto t0 = std::chrono::steady_clock::now();
-        fast_sleep_ms(ms);
-        const u64 ns = static_cast<u64>(
-            std::chrono::duration_cast<std::chrono::nanoseconds>(
-                std::chrono::steady_clock::now() - t0)
-                .count());
-        record_fast_sleep(ms, ns,
-                          cpu.is_64bit()
-                              ? 0u
-                              : memory.read_u32(static_cast<GuestAddr>(
-                                    cpu.gpr.rsp)).value_or(0u));
-        set_eax(cpu, 0);
-        return true;
+        return fast_thunk_sleep_ex(cpu, memory);
     }
     // SRW acquire/release/try, exclusive and shared. Mirrors the registered
     // handlers exactly, including the guest lock-word write real Windows makes
@@ -889,159 +1093,17 @@ void maybe_clobber_x86_thunk_callee_stack(
          rip == f.try_acquire_srw_exclusive ||
          rip == f.acquire_srw_shared || rip == f.release_srw_shared ||
          rip == f.try_acquire_srw_shared)) {
-        auto* sync_mgr = g_fast_thunk_sync_mgr;
-        if (sync_mgr == nullptr) return false;
-        const GuestAddr lock = arg_ptr(cpu, memory, 0);
-        if (lock == 0) return false;
-        // The guest-word protocol first: every SRW entry point (registered
-        // handler, this inline path, SleepConditionVariableSRW) must agree
-        // on where the lock state lives, or a sleep sees a lock it does not
-        // own and the guest spins on ERROR_INVALID_PARAMETER.
-        if (winapi::srw_word::Word w;
-            winapi::srw_word::resolve(memory, lock, is64, w)) {
-            const u32 tid = winapi::ThreadManager::get_current_thread_id_static();
-            if (rip == f.acquire_srw_exclusive) {
-                winapi::ThreadSuspendRegistry::HostCallScope host_call_scope;
-                winapi::srw_word::acquire_exclusive(w, tid, sync_mgr->shutdown_flag());
-                return true;
-            }
-            if (rip == f.acquire_srw_shared) {
-                winapi::ThreadSuspendRegistry::HostCallScope host_call_scope;
-                winapi::srw_word::acquire_shared(w, tid, sync_mgr->shutdown_flag());
-                return true;
-            }
-            if (rip == f.release_srw_exclusive) {
-                winapi::srw_word::release_exclusive(w, tid);
-                return true;
-            }
-            if (rip == f.release_srw_shared) {
-                (void)winapi::srw_word::release_shared(w, tid);
-                return true;
-            }
-            const bool ok = (rip == f.try_acquire_srw_shared)
-                                ? winapi::srw_word::try_acquire_shared(w, tid)
-                                : winapi::srw_word::try_acquire_exclusive(w, tid);
-            set_eax(cpu, ok ? 1u : 0u);
-            return true;
-        }
-        // Shared really is shared here. Routing the shared forms to the
-        // exclusive ones is sound but serialises all readers -- see the
-        // SrwLock comment in sync.hpp for what that cost on a live UI.
-        if (rip == f.acquire_srw_exclusive) {
-            winapi::ThreadSuspendRegistry::HostCallScope host_call_scope;
-            sync_mgr->acquire_srw_lock_exclusive(lock);
-            (void)memory.write_u32(lock, 1);
-            return true;
-        }
-        if (rip == f.acquire_srw_shared) {
-            winapi::ThreadSuspendRegistry::HostCallScope host_call_scope;
-            sync_mgr->acquire_srw_lock_shared(lock);
-            (void)memory.write_u32(lock, 1);
-            return true;
-        }
-        if (rip == f.release_srw_exclusive) {
-            sync_mgr->release_srw_lock_exclusive(lock);
-            (void)memory.write_u32(lock, 0);
-            return true;
-        }
-        if (rip == f.release_srw_shared) {
-            // Clear the guest word only when the last reader leaves.
-            if (sync_mgr->release_srw_lock_shared(lock)) {
-                (void)memory.write_u32(lock, 0);
-            }
-            return true;
-        }
-        const bool ok = (rip == f.try_acquire_srw_shared)
-                            ? sync_mgr->try_acquire_srw_lock_shared(lock)
-                            : sync_mgr->try_acquire_srw_lock_exclusive(lock);
-        if (ok) (void)memory.write_u32(lock, 1);
-        set_eax(cpu, ok ? 1u : 0u);
-        return true;
+        return fast_thunk_srw(cpu, memory, f, rip, is64);
     }
 
     if (rip != 0 && rip == f.sleep_condition_variable_cs) {
-        auto* cs_mgr = g_fast_thunk_cs_mgr;
-        auto* sync_mgr = g_fast_thunk_sync_mgr;
-        if (cs_mgr == nullptr || sync_mgr == nullptr) {
-            return false;
-        }
-        cs_mgr->note_bitness(is64);
-        const GuestAddr cv_addr = arg_ptr(cpu, memory, 0);
-        const GuestAddr cs_addr = arg_ptr(cpu, memory, 1);
-        const u32 milliseconds = arg_u32(cpu, memory, 2);
-        const bool ok = [&] {
-            winapi::ThreadSuspendRegistry::HostCallScope host_call_scope;
-            // Same guest-word CV as the registered handler and the wakers.
-            if (winapi::srw_word::Word cvw;
-                cs_addr != 0 &&
-                winapi::srw_word::resolve(memory, cv_addr, is64, cvw)) {
-                const u32 tid = winapi::ThreadManager::get_current_thread_id_static();
-                if (cs_mgr->owning_thread(cs_addr) != tid ||
-                    cs_mgr->recursion_count(cs_addr) != 1) {
-                    winapi::set_last_error(winapi::error_codes::ERROR_INVALID_PARAMETER);
-                    return false;
-                }
-                const bool woken = winapi::srw_word::cv_sleep_with(
-                    cvw, milliseconds, sync_mgr->shutdown_flag(),
-                    [&] { cs_mgr->leave(cs_addr); }, [&] { cs_mgr->enter(cs_addr); });
-                if (!woken) winapi::set_last_error(winapi::error_codes::ERROR_TIMEOUT);
-                return woken;
-            }
-            return sync_mgr->sleep_condition_variable_cs(
-                *cs_mgr, cv_addr, cs_addr, milliseconds);
-        }();
-        if (!ok) {
-            write_last_error_teb(cpu, memory, winapi::get_last_error());
-        }
-        set_eax(cpu, ok ? 1u : 0u);
-        return true;
+        return fast_thunk_sleep_condition_variable_cs(cpu, memory, is64);
     }
     if (rip != 0 && rip == f.tls_get_value) {
-        // LPVOID TlsGetValue(DWORD dwTlsIndex) — TEB slots (tls.cpp contract).
-        const u32 index = arg_u32(cpu, memory, 0);
-        if (index >= winapi::TLS_TOTAL_SLOTS) {
-            write_last_error_teb(cpu, memory,
-                                 winapi::error_codes::ERROR_INVALID_PARAMETER);
-            set_eax(cpu, 0);
-            return true;
-        }
-        write_last_error_teb(cpu, memory, winapi::error_codes::ERROR_SUCCESS);
-        const GuestAddr teb = current_teb_base(cpu);
-        if (GuestAddr slot =
-                tls_slot_addr(memory, teb, is64, index, /*allocate=*/false)) {
-            const u64 value = teb_ptr_read(memory, slot, is64);
-            if (is64) {
-                cpu.gpr.rax = value;
-            } else {
-                set_eax(cpu, static_cast<u32>(value));
-            }
-        } else {
-            set_eax(cpu, 0);
-        }
-        return true;
+        return fast_thunk_tls_get_value(cpu, memory, is64);
     }
     if (rip != 0 && rip == f.tls_set_value) {
-        // BOOL TlsSetValue(DWORD dwTlsIndex, LPVOID lpTlsValue)
-        const u32 index = arg_u32(cpu, memory, 0);
-        const u64 value = arg_u64(cpu, memory, 1);
-        if (index >= winapi::TLS_TOTAL_SLOTS) {
-            write_last_error_teb(cpu, memory,
-                                 winapi::error_codes::ERROR_INVALID_PARAMETER);
-            set_eax(cpu, 0);
-            return true;
-        }
-        const GuestAddr teb = current_teb_base(cpu);
-        GuestAddr slot =
-            tls_slot_addr(memory, teb, is64, index, /*allocate=*/true);
-        if (slot == 0) {
-            write_last_error_teb(cpu, memory,
-                                 winapi::error_codes::ERROR_NOT_ENOUGH_MEMORY);
-            set_eax(cpu, 0);
-            return true;
-        }
-        teb_ptr_write(memory, slot, value, is64);
-        set_eax(cpu, 1u);
-        return true;
+        return fast_thunk_tls_set_value(cpu, memory, is64);
     }
     if (rip != 0 && rip == f.interlocked_increment) {
         // LONG InterlockedIncrement(LONG volatile *Addend)
@@ -1064,36 +1126,13 @@ void maybe_clobber_x86_thunk_callee_stack(
         set_eax(cpu, interlocked_cmpxchg(memory, dest, exchange, comperand));
         return true;
     }
-    // CRITICAL_SECTION enter/leave/try — same CriticalSectionManager contract
+    // CRITICAL_SECTION enter/leave/try -- same CriticalSectionManager contract
     // as create_critical_section_thunks (no last-error; null CS is a no-op /
     // FALSE). Requires set_fast_thunk_cs_manager; otherwise fall through.
     if (rip != 0 &&
         (rip == f.enter_critical_section || rip == f.leave_critical_section ||
          rip == f.try_enter_critical_section)) {
-        auto* cs_mgr = g_fast_thunk_cs_mgr;
-        if (cs_mgr == nullptr) {
-            return false;
-        }
-        cs_mgr->note_bitness(is64);
-        const GuestAddr cs_addr = arg_ptr(cpu, memory, 0);
-        if (rip == f.enter_critical_section) {
-            if (cs_addr) {
-                // Contended enter blocks; stay visible to SuspendThread.
-                winapi::ThreadSuspendRegistry::HostCallScope host_call_scope;
-                cs_mgr->enter(cs_addr);
-            }
-            return true;
-        }
-        if (rip == f.leave_critical_section) {
-            if (cs_addr) {
-                cs_mgr->leave(cs_addr);
-            }
-            return true;
-        }
-        // TryEnterCriticalSection
-        const bool ok = cs_addr ? cs_mgr->try_enter(cs_addr) : false;
-        set_eax(cpu, ok ? 1u : 0u);
-        return true;
+        return fast_thunk_critical_section(cpu, memory, f, rip, is64);
     }
     return false;
 }

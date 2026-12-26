@@ -4,7 +4,7 @@
 #include "kernel32_cpuz_fixture.hpp"
 #include <atomic>
 #include <chrono>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <thread>
 
 TEST_F(Kernel32CpuzTest, InitializeConditionVariableWritesOnlyX86PointerWidth) {

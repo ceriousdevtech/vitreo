@@ -4,7 +4,7 @@
 /// plus IMediaEvent / IMediaEventEx / IMediaEventSink.
 
 #include "filter_graph_internal.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 #include "winapi/user32/messages/message_send.hpp"
 
 #include <algorithm>
@@ -12,7 +12,7 @@
 #include <mutex>
 #include <thread>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 void ComCoreManager::ensure_filter_graph_event(FilterGraphState& st) {
     if (st.event_handle != 0) return;
@@ -398,4 +398,4 @@ u32 ComCoreManager::filter_graph_media_event_wait_for_completion(Marshaler& m) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

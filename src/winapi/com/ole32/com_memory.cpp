@@ -9,7 +9,7 @@
 #include "winapi/com/ole32/task_memory.hpp"
 #include "com_core_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 GuestAddr ComCoreManager::memory_stream_hglobal(GuestAddr stream) {
     // Only CreateStreamOnHGlobal streams have an HGLOBAL; SHCreateMemStream's
@@ -164,7 +164,7 @@ void ComCoreManager::imalloc_release(Marshaler& m) {
         m.set_return(0);
         return;
     }
-    // Process task allocator is immortal — never drop the last reference.
+    // Process task allocator is immortal -- never drop the last reference.
     if (m_task_malloc_refs > 1) --m_task_malloc_refs;
     m.set_return(m_task_malloc_refs);
 }
@@ -272,4 +272,4 @@ void* ComCoreManager::co_task_mem_realloc(void* ptr, usize size) {
     return new_ptr;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

@@ -1,0 +1,2865 @@
+ptr=4 acp=1252 oemcp=437
+InitString abc L=3 M=4 B=1
+InitString null L=0 M=0 B=0
+InitString len65533 L=65533 M=65534
+InitString len65534 L=65534 M=65535
+InitString len65535 L=65534 M=65535
+InitString len70000 L=65534 M=65535
+InitAnsiString abc L=3 M=4 B=1
+InitAnsiString null L=0 M=0 B=0
+InitAnsiString len65533 L=65533 M=65534
+InitAnsiString len65534 L=65534 M=65535
+InitAnsiString len65535 L=65534 M=65535
+InitAnsiString len70000 L=65534 M=65535
+InitUTF8String abc L=3 M=4 B=1
+InitUTF8String null L=0 M=0 B=0
+InitUTF8String len65533 L=65533 M=65534
+InitUTF8String len65534 L=65534 M=65535
+InitUTF8String len65535 L=65534 M=65535
+InitUTF8String len70000 L=65534 M=65535
+InitStringEx abc st=00000000 L=3 M=4 B=1
+InitStringEx null st=00000000 L=0 M=0 B=0
+InitStringEx len65533 st=00000000 L=fffd M=fffe Bset=1
+InitStringEx len65534 st=00000000 L=fffe M=ffff Bset=1
+InitStringEx len65535 st=c0000106 L=0000 M=0000 Bset=1
+InitStringEx len70000 st=c0000106 L=0000 M=0000 Bset=1
+InitAnsiStringEx abc st=00000000 L=3 M=4 B=1
+InitAnsiStringEx null st=00000000 L=0 M=0 B=0
+InitAnsiStringEx len65533 st=00000000 L=fffd M=fffe Bset=1
+InitAnsiStringEx len65534 st=00000000 L=fffe M=ffff Bset=1
+InitAnsiStringEx len65535 st=c0000106 L=0000 M=0000 Bset=1
+InitAnsiStringEx len70000 st=c0000106 L=0000 M=0000 Bset=1
+InitUTF8StringEx abc st=00000000 L=3 M=4 B=1
+InitUTF8StringEx null st=00000000 L=0 M=0 B=0
+InitUTF8StringEx len65533 st=00000000 L=fffd M=fffe Bset=1
+InitUTF8StringEx len65534 st=00000000 L=fffe M=ffff Bset=1
+InitUTF8StringEx len65535 st=c0000106 L=0000 M=0000 Bset=1
+InitUTF8StringEx len70000 st=c0000106 L=0000 M=0000 Bset=1
+InitUTF8StringEx invalid st=00000000 L=2 M=3
+InitUnicodeStringEx abc st=00000000 L=6 M=8 B=1
+InitUnicodeStringEx null st=00000000 L=0 M=0 B=0
+InitUnicodeStringEx len32765 st=00000000 L=fffa M=fffc Bset=1
+InitUnicodeStringEx len32766 st=00000000 L=fffc M=fffe Bset=1
+InitUnicodeStringEx len32767 st=c0000106 L=0000 M=0000 Bset=1
+InitUnicodeStringEx len40000 st=c0000106 L=0000 M=0000 Bset=1
+AnsiCharToUnicodeChar 80 -> 20ac adv=1
+AnsiCharToUnicodeChar 82 -> 201a adv=1
+AnsiCharToUnicodeChar 83 -> 0192 adv=1
+AnsiCharToUnicodeChar 84 -> 201e adv=1
+AnsiCharToUnicodeChar 85 -> 2026 adv=1
+AnsiCharToUnicodeChar 86 -> 2020 adv=1
+AnsiCharToUnicodeChar 87 -> 2021 adv=1
+AnsiCharToUnicodeChar 88 -> 02c6 adv=1
+AnsiCharToUnicodeChar 89 -> 2030 adv=1
+AnsiCharToUnicodeChar 8a -> 0160 adv=1
+AnsiCharToUnicodeChar 8b -> 2039 adv=1
+AnsiCharToUnicodeChar 8c -> 0152 adv=1
+AnsiCharToUnicodeChar 8e -> 017d adv=1
+AnsiCharToUnicodeChar 91 -> 2018 adv=1
+AnsiCharToUnicodeChar 92 -> 2019 adv=1
+AnsiCharToUnicodeChar 93 -> 201c adv=1
+AnsiCharToUnicodeChar 94 -> 201d adv=1
+AnsiCharToUnicodeChar 95 -> 2022 adv=1
+AnsiCharToUnicodeChar 96 -> 2013 adv=1
+AnsiCharToUnicodeChar 97 -> 2014 adv=1
+AnsiCharToUnicodeChar 98 -> 02dc adv=1
+AnsiCharToUnicodeChar 99 -> 2122 adv=1
+AnsiCharToUnicodeChar 9a -> 0161 adv=1
+AnsiCharToUnicodeChar 9b -> 203a adv=1
+AnsiCharToUnicodeChar 9c -> 0153 adv=1
+AnsiCharToUnicodeChar 9e -> 017e adv=1
+AnsiCharToUnicodeChar 9f -> 0178 adv=1
+UpperChar 61 41
+UpperChar 62 42
+UpperChar 63 43
+UpperChar 64 44
+UpperChar 65 45
+UpperChar 66 46
+UpperChar 67 47
+UpperChar 68 48
+UpperChar 69 49
+UpperChar 6a 4a
+UpperChar 6b 4b
+UpperChar 6c 4c
+UpperChar 6d 4d
+UpperChar 6e 4e
+UpperChar 6f 4f
+UpperChar 70 50
+UpperChar 71 51
+UpperChar 72 52
+UpperChar 73 53
+UpperChar 74 54
+UpperChar 75 55
+UpperChar 76 56
+UpperChar 77 57
+UpperChar 78 58
+UpperChar 79 59
+UpperChar 7a 5a
+UpperChar changed=26
+up 0061 007a ffe0
+up 00e0 00f6 ffe0
+up 00f8 00fe ffe0
+up 00ff 00ff 0079
+up 0101 0101 ffff
+up 0103 0103 ffff
+up 0105 0105 ffff
+up 0107 0107 ffff
+up 0109 0109 ffff
+up 010b 010b ffff
+up 010d 010d ffff
+up 010f 010f ffff
+up 0111 0111 ffff
+up 0113 0113 ffff
+up 0115 0115 ffff
+up 0117 0117 ffff
+up 0119 0119 ffff
+up 011b 011b ffff
+up 011d 011d ffff
+up 011f 011f ffff
+up 0121 0121 ffff
+up 0123 0123 ffff
+up 0125 0125 ffff
+up 0127 0127 ffff
+up 0129 0129 ffff
+up 012b 012b ffff
+up 012d 012d ffff
+up 012f 012f ffff
+up 0133 0133 ffff
+up 0135 0135 ffff
+up 0137 0137 ffff
+up 013a 013a ffff
+up 013c 013c ffff
+up 013e 013e ffff
+up 0140 0140 ffff
+up 0142 0142 ffff
+up 0144 0144 ffff
+up 0146 0146 ffff
+up 0148 0148 ffff
+up 014b 014b ffff
+up 014d 014d ffff
+up 014f 014f ffff
+up 0151 0151 ffff
+up 0153 0153 ffff
+up 0155 0155 ffff
+up 0157 0157 ffff
+up 0159 0159 ffff
+up 015b 015b ffff
+up 015d 015d ffff
+up 015f 015f ffff
+up 0161 0161 ffff
+up 0163 0163 ffff
+up 0165 0165 ffff
+up 0167 0167 ffff
+up 0169 0169 ffff
+up 016b 016b ffff
+up 016d 016d ffff
+up 016f 016f ffff
+up 0171 0171 ffff
+up 0173 0173 ffff
+up 0175 0175 ffff
+up 0177 0177 ffff
+up 017a 017a ffff
+up 017c 017c ffff
+up 017e 017e ffff
+up 0180 0180 00c3
+up 0183 0183 ffff
+up 0185 0185 ffff
+up 0188 0188 ffff
+up 018c 018c ffff
+up 0192 0192 ffff
+up 0195 0195 0061
+up 0199 0199 ffff
+up 019a 019a 00a3
+up 019e 019e 0082
+up 01a1 01a1 ffff
+up 01a3 01a3 ffff
+up 01a5 01a5 ffff
+up 01a8 01a8 ffff
+up 01ad 01ad ffff
+up 01b0 01b0 ffff
+up 01b4 01b4 ffff
+up 01b6 01b6 ffff
+up 01b9 01b9 ffff
+up 01bd 01bd ffff
+up 01bf 01bf 0038
+up 01c6 01c6 fffe
+up 01c9 01c9 fffe
+up 01cc 01cc fffe
+up 01ce 01ce ffff
+up 01d0 01d0 ffff
+up 01d2 01d2 ffff
+up 01d4 01d4 ffff
+up 01d6 01d6 ffff
+up 01d8 01d8 ffff
+up 01da 01da ffff
+up 01dc 01dc ffff
+up 01dd 01dd ffb1
+up 01df 01df ffff
+up 01e1 01e1 ffff
+up 01e3 01e3 ffff
+up 01e5 01e5 ffff
+up 01e7 01e7 ffff
+up 01e9 01e9 ffff
+up 01eb 01eb ffff
+up 01ed 01ed ffff
+up 01ef 01ef ffff
+up 01f3 01f3 fffe
+up 01f5 01f5 ffff
+up 01f9 01f9 ffff
+up 01fb 01fb ffff
+up 01fd 01fd ffff
+up 01ff 01ff ffff
+up 0201 0201 ffff
+up 0203 0203 ffff
+up 0205 0205 ffff
+up 0207 0207 ffff
+up 0209 0209 ffff
+up 020b 020b ffff
+up 020d 020d ffff
+up 020f 020f ffff
+up 0211 0211 ffff
+up 0213 0213 ffff
+up 0215 0215 ffff
+up 0217 0217 ffff
+up 0219 0219 ffff
+up 021b 021b ffff
+up 021d 021d ffff
+up 021f 021f ffff
+up 0223 0223 ffff
+up 0225 0225 ffff
+up 0227 0227 ffff
+up 0229 0229 ffff
+up 022b 022b ffff
+up 022d 022d ffff
+up 022f 022f ffff
+up 0231 0231 ffff
+up 0233 0233 ffff
+up 023c 023c ffff
+up 0242 0242 ffff
+up 0247 0247 ffff
+up 0249 0249 ffff
+up 024b 024b ffff
+up 024d 024d ffff
+up 024f 024f ffff
+up 0250 0250 2a1f
+up 0251 0251 2a1c
+up 0253 0253 ff2e
+up 0254 0254 ff32
+up 0256 0257 ff33
+up 0259 0259 ff36
+up 025b 025b ff35
+up 0260 0260 ff33
+up 0263 0263 ff31
+up 0268 0268 ff2f
+up 0269 0269 ff2d
+up 026b 026b 29f7
+up 026f 026f ff2d
+up 0271 0271 29fd
+up 0272 0272 ff2b
+up 0275 0275 ff2a
+up 027d 027d 29e7
+up 0280 0280 ff26
+up 0283 0283 ff26
+up 0288 0288 ff26
+up 0289 0289 ffbb
+up 028a 028b ff27
+up 028c 028c ffb9
+up 0292 0292 ff25
+up 0371 0371 ffff
+up 0373 0373 ffff
+up 0377 0377 ffff
+up 037b 037d 0082
+up 03ac 03ac ffda
+up 03ad 03af ffdb
+up 03b1 03c1 ffe0
+up 03c3 03cb ffe0
+up 03cc 03cc ffc0
+up 03cd 03ce ffc1
+up 03d7 03d7 fff8
+up 03d9 03d9 ffff
+up 03db 03db ffff
+up 03dd 03dd ffff
+up 03df 03df ffff
+up 03e1 03e1 ffff
+up 03e3 03e3 ffff
+up 03e5 03e5 ffff
+up 03e7 03e7 ffff
+up 03e9 03e9 ffff
+up 03eb 03eb ffff
+up 03ed 03ed ffff
+up 03ef 03ef ffff
+up 03f2 03f2 0007
+up 03f8 03f8 ffff
+up 03fb 03fb ffff
+up 0430 044f ffe0
+up 0450 045f ffb0
+up 0461 0461 ffff
+up 0463 0463 ffff
+up 0465 0465 ffff
+up 0467 0467 ffff
+up 0469 0469 ffff
+up 046b 046b ffff
+up 046d 046d ffff
+up 046f 046f ffff
+up 0471 0471 ffff
+up 0473 0473 ffff
+up 0475 0475 ffff
+up 0477 0477 ffff
+up 0479 0479 ffff
+up 047b 047b ffff
+up 047d 047d ffff
+up 047f 047f ffff
+up 0481 0481 ffff
+up 048b 048b ffff
+up 048d 048d ffff
+up 048f 048f ffff
+up 0491 0491 ffff
+up 0493 0493 ffff
+up 0495 0495 ffff
+up 0497 0497 ffff
+up 0499 0499 ffff
+up 049b 049b ffff
+up 049d 049d ffff
+up 049f 049f ffff
+up 04a1 04a1 ffff
+up 04a3 04a3 ffff
+up 04a5 04a5 ffff
+up 04a7 04a7 ffff
+up 04a9 04a9 ffff
+up 04ab 04ab ffff
+up 04ad 04ad ffff
+up 04af 04af ffff
+up 04b1 04b1 ffff
+up 04b3 04b3 ffff
+up 04b5 04b5 ffff
+up 04b7 04b7 ffff
+up 04b9 04b9 ffff
+up 04bb 04bb ffff
+up 04bd 04bd ffff
+up 04bf 04bf ffff
+up 04c2 04c2 ffff
+up 04c4 04c4 ffff
+up 04c6 04c6 ffff
+up 04c8 04c8 ffff
+up 04ca 04ca ffff
+up 04cc 04cc ffff
+up 04ce 04ce ffff
+up 04cf 04cf fff1
+up 04d1 04d1 ffff
+up 04d3 04d3 ffff
+up 04d5 04d5 ffff
+up 04d7 04d7 ffff
+up 04d9 04d9 ffff
+up 04db 04db ffff
+up 04dd 04dd ffff
+up 04df 04df ffff
+up 04e1 04e1 ffff
+up 04e3 04e3 ffff
+up 04e5 04e5 ffff
+up 04e7 04e7 ffff
+up 04e9 04e9 ffff
+up 04eb 04eb ffff
+up 04ed 04ed ffff
+up 04ef 04ef ffff
+up 04f1 04f1 ffff
+up 04f3 04f3 ffff
+up 04f5 04f5 ffff
+up 04f7 04f7 ffff
+up 04f9 04f9 ffff
+up 04fb 04fb ffff
+up 04fd 04fd ffff
+up 04ff 04ff ffff
+up 0501 0501 ffff
+up 0503 0503 ffff
+up 0505 0505 ffff
+up 0507 0507 ffff
+up 0509 0509 ffff
+up 050b 050b ffff
+up 050d 050d ffff
+up 050f 050f ffff
+up 0511 0511 ffff
+up 0513 0513 ffff
+up 0515 0515 ffff
+up 0517 0517 ffff
+up 0519 0519 ffff
+up 051b 051b ffff
+up 051d 051d ffff
+up 051f 051f ffff
+up 0521 0521 ffff
+up 0523 0523 ffff
+up 0561 0586 ffd0
+up 1d79 1d79 8a04
+up 1d7d 1d7d 0ee6
+up 1e01 1e01 ffff
+up 1e03 1e03 ffff
+up 1e05 1e05 ffff
+up 1e07 1e07 ffff
+up 1e09 1e09 ffff
+up 1e0b 1e0b ffff
+up 1e0d 1e0d ffff
+up 1e0f 1e0f ffff
+up 1e11 1e11 ffff
+up 1e13 1e13 ffff
+up 1e15 1e15 ffff
+up 1e17 1e17 ffff
+up 1e19 1e19 ffff
+up 1e1b 1e1b ffff
+up 1e1d 1e1d ffff
+up 1e1f 1e1f ffff
+up 1e21 1e21 ffff
+up 1e23 1e23 ffff
+up 1e25 1e25 ffff
+up 1e27 1e27 ffff
+up 1e29 1e29 ffff
+up 1e2b 1e2b ffff
+up 1e2d 1e2d ffff
+up 1e2f 1e2f ffff
+up 1e31 1e31 ffff
+up 1e33 1e33 ffff
+up 1e35 1e35 ffff
+up 1e37 1e37 ffff
+up 1e39 1e39 ffff
+up 1e3b 1e3b ffff
+up 1e3d 1e3d ffff
+up 1e3f 1e3f ffff
+up 1e41 1e41 ffff
+up 1e43 1e43 ffff
+up 1e45 1e45 ffff
+up 1e47 1e47 ffff
+up 1e49 1e49 ffff
+up 1e4b 1e4b ffff
+up 1e4d 1e4d ffff
+up 1e4f 1e4f ffff
+up 1e51 1e51 ffff
+up 1e53 1e53 ffff
+up 1e55 1e55 ffff
+up 1e57 1e57 ffff
+up 1e59 1e59 ffff
+up 1e5b 1e5b ffff
+up 1e5d 1e5d ffff
+up 1e5f 1e5f ffff
+up 1e61 1e61 ffff
+up 1e63 1e63 ffff
+up 1e65 1e65 ffff
+up 1e67 1e67 ffff
+up 1e69 1e69 ffff
+up 1e6b 1e6b ffff
+up 1e6d 1e6d ffff
+up 1e6f 1e6f ffff
+up 1e71 1e71 ffff
+up 1e73 1e73 ffff
+up 1e75 1e75 ffff
+up 1e77 1e77 ffff
+up 1e79 1e79 ffff
+up 1e7b 1e7b ffff
+up 1e7d 1e7d ffff
+up 1e7f 1e7f ffff
+up 1e81 1e81 ffff
+up 1e83 1e83 ffff
+up 1e85 1e85 ffff
+up 1e87 1e87 ffff
+up 1e89 1e89 ffff
+up 1e8b 1e8b ffff
+up 1e8d 1e8d ffff
+up 1e8f 1e8f ffff
+up 1e91 1e91 ffff
+up 1e93 1e93 ffff
+up 1e95 1e95 ffff
+up 1ea1 1ea1 ffff
+up 1ea3 1ea3 ffff
+up 1ea5 1ea5 ffff
+up 1ea7 1ea7 ffff
+up 1ea9 1ea9 ffff
+up 1eab 1eab ffff
+up 1ead 1ead ffff
+up 1eaf 1eaf ffff
+up 1eb1 1eb1 ffff
+up 1eb3 1eb3 ffff
+up 1eb5 1eb5 ffff
+up 1eb7 1eb7 ffff
+up 1eb9 1eb9 ffff
+up 1ebb 1ebb ffff
+up 1ebd 1ebd ffff
+up 1ebf 1ebf ffff
+up 1ec1 1ec1 ffff
+up 1ec3 1ec3 ffff
+up 1ec5 1ec5 ffff
+up 1ec7 1ec7 ffff
+up 1ec9 1ec9 ffff
+up 1ecb 1ecb ffff
+up 1ecd 1ecd ffff
+up 1ecf 1ecf ffff
+up 1ed1 1ed1 ffff
+up 1ed3 1ed3 ffff
+up 1ed5 1ed5 ffff
+up 1ed7 1ed7 ffff
+up 1ed9 1ed9 ffff
+up 1edb 1edb ffff
+up 1edd 1edd ffff
+up 1edf 1edf ffff
+up 1ee1 1ee1 ffff
+up 1ee3 1ee3 ffff
+up 1ee5 1ee5 ffff
+up 1ee7 1ee7 ffff
+up 1ee9 1ee9 ffff
+up 1eeb 1eeb ffff
+up 1eed 1eed ffff
+up 1eef 1eef ffff
+up 1ef1 1ef1 ffff
+up 1ef3 1ef3 ffff
+up 1ef5 1ef5 ffff
+up 1ef7 1ef7 ffff
+up 1ef9 1ef9 ffff
+up 1efb 1efb ffff
+up 1efd 1efd ffff
+up 1eff 1eff ffff
+up 1f00 1f07 0008
+up 1f10 1f15 0008
+up 1f20 1f27 0008
+up 1f30 1f37 0008
+up 1f40 1f45 0008
+up 1f51 1f51 0008
+up 1f53 1f53 0008
+up 1f55 1f55 0008
+up 1f57 1f57 0008
+up 1f60 1f67 0008
+up 1f70 1f71 004a
+up 1f72 1f75 0056
+up 1f76 1f77 0064
+up 1f78 1f79 0080
+up 1f7a 1f7b 0070
+up 1f7c 1f7d 007e
+up 1f80 1f87 0008
+up 1f90 1f97 0008
+up 1fa0 1fa7 0008
+up 1fb0 1fb1 0008
+up 1fb3 1fb3 0009
+up 1fc3 1fc3 0009
+up 1fd0 1fd1 0008
+up 1fe0 1fe1 0008
+up 1fe5 1fe5 0007
+up 1ff3 1ff3 0009
+up 214e 214e ffe4
+up 2170 217f fff0
+up 2184 2184 ffff
+up 24d0 24e9 ffe6
+up 2c30 2c5e ffd0
+up 2c61 2c61 ffff
+up 2c65 2c65 d5d5
+up 2c66 2c66 d5d8
+up 2c68 2c68 ffff
+up 2c6a 2c6a ffff
+up 2c6c 2c6c ffff
+up 2c73 2c73 ffff
+up 2c76 2c76 ffff
+up 2c81 2c81 ffff
+up 2c83 2c83 ffff
+up 2c85 2c85 ffff
+up 2c87 2c87 ffff
+up 2c89 2c89 ffff
+up 2c8b 2c8b ffff
+up 2c8d 2c8d ffff
+up 2c8f 2c8f ffff
+up 2c91 2c91 ffff
+up 2c93 2c93 ffff
+up 2c95 2c95 ffff
+up 2c97 2c97 ffff
+up 2c99 2c99 ffff
+up 2c9b 2c9b ffff
+up 2c9d 2c9d ffff
+up 2c9f 2c9f ffff
+up 2ca1 2ca1 ffff
+up 2ca3 2ca3 ffff
+up 2ca5 2ca5 ffff
+up 2ca7 2ca7 ffff
+up 2ca9 2ca9 ffff
+up 2cab 2cab ffff
+up 2cad 2cad ffff
+up 2caf 2caf ffff
+up 2cb1 2cb1 ffff
+up 2cb3 2cb3 ffff
+up 2cb5 2cb5 ffff
+up 2cb7 2cb7 ffff
+up 2cb9 2cb9 ffff
+up 2cbb 2cbb ffff
+up 2cbd 2cbd ffff
+up 2cbf 2cbf ffff
+up 2cc1 2cc1 ffff
+up 2cc3 2cc3 ffff
+up 2cc5 2cc5 ffff
+up 2cc7 2cc7 ffff
+up 2cc9 2cc9 ffff
+up 2ccb 2ccb ffff
+up 2ccd 2ccd ffff
+up 2ccf 2ccf ffff
+up 2cd1 2cd1 ffff
+up 2cd3 2cd3 ffff
+up 2cd5 2cd5 ffff
+up 2cd7 2cd7 ffff
+up 2cd9 2cd9 ffff
+up 2cdb 2cdb ffff
+up 2cdd 2cdd ffff
+up 2cdf 2cdf ffff
+up 2ce1 2ce1 ffff
+up 2ce3 2ce3 ffff
+up 2d00 2d25 e3a0
+up a641 a641 ffff
+up a643 a643 ffff
+up a645 a645 ffff
+up a647 a647 ffff
+up a649 a649 ffff
+up a64b a64b ffff
+up a64d a64d ffff
+up a64f a64f ffff
+up a651 a651 ffff
+up a653 a653 ffff
+up a655 a655 ffff
+up a657 a657 ffff
+up a659 a659 ffff
+up a65b a65b ffff
+up a65d a65d ffff
+up a65f a65f ffff
+up a663 a663 ffff
+up a665 a665 ffff
+up a667 a667 ffff
+up a669 a669 ffff
+up a66b a66b ffff
+up a66d a66d ffff
+up a681 a681 ffff
+up a683 a683 ffff
+up a685 a685 ffff
+up a687 a687 ffff
+up a689 a689 ffff
+up a68b a68b ffff
+up a68d a68d ffff
+up a68f a68f ffff
+up a691 a691 ffff
+up a693 a693 ffff
+up a695 a695 ffff
+up a697 a697 ffff
+up a723 a723 ffff
+up a725 a725 ffff
+up a727 a727 ffff
+up a729 a729 ffff
+up a72b a72b ffff
+up a72d a72d ffff
+up a72f a72f ffff
+up a733 a733 ffff
+up a735 a735 ffff
+up a737 a737 ffff
+up a739 a739 ffff
+up a73b a73b ffff
+up a73d a73d ffff
+up a73f a73f ffff
+up a741 a741 ffff
+up a743 a743 ffff
+up a745 a745 ffff
+up a747 a747 ffff
+up a749 a749 ffff
+up a74b a74b ffff
+up a74d a74d ffff
+up a74f a74f ffff
+up a751 a751 ffff
+up a753 a753 ffff
+up a755 a755 ffff
+up a757 a757 ffff
+up a759 a759 ffff
+up a75b a75b ffff
+up a75d a75d ffff
+up a75f a75f ffff
+up a761 a761 ffff
+up a763 a763 ffff
+up a765 a765 ffff
+up a767 a767 ffff
+up a769 a769 ffff
+up a76b a76b ffff
+up a76d a76d ffff
+up a76f a76f ffff
+up a77a a77a ffff
+up a77c a77c ffff
+up a77f a77f ffff
+up a781 a781 ffff
+up a783 a783 ffff
+up a785 a785 ffff
+up a787 a787 ffff
+up a78c a78c ffff
+up ff41 ff5a ffe0
+up runs=588
+down 0041 005a 0020
+down 00c0 00d6 0020
+down 00d8 00de 0020
+down 0100 0100 0001
+down 0102 0102 0001
+down 0104 0104 0001
+down 0106 0106 0001
+down 0108 0108 0001
+down 010a 010a 0001
+down 010c 010c 0001
+down 010e 010e 0001
+down 0110 0110 0001
+down 0112 0112 0001
+down 0114 0114 0001
+down 0116 0116 0001
+down 0118 0118 0001
+down 011a 011a 0001
+down 011c 011c 0001
+down 011e 011e 0001
+down 0120 0120 0001
+down 0122 0122 0001
+down 0124 0124 0001
+down 0126 0126 0001
+down 0128 0128 0001
+down 012a 012a 0001
+down 012c 012c 0001
+down 012e 012e 0001
+down 0132 0132 0001
+down 0134 0134 0001
+down 0136 0136 0001
+down 0139 0139 0001
+down 013b 013b 0001
+down 013d 013d 0001
+down 013f 013f 0001
+down 0141 0141 0001
+down 0143 0143 0001
+down 0145 0145 0001
+down 0147 0147 0001
+down 014a 014a 0001
+down 014c 014c 0001
+down 014e 014e 0001
+down 0150 0150 0001
+down 0152 0152 0001
+down 0154 0154 0001
+down 0156 0156 0001
+down 0158 0158 0001
+down 015a 015a 0001
+down 015c 015c 0001
+down 015e 015e 0001
+down 0160 0160 0001
+down 0162 0162 0001
+down 0164 0164 0001
+down 0166 0166 0001
+down 0168 0168 0001
+down 016a 016a 0001
+down 016c 016c 0001
+down 016e 016e 0001
+down 0170 0170 0001
+down 0172 0172 0001
+down 0174 0174 0001
+down 0176 0176 0001
+down 0178 0178 ff87
+down 0179 0179 0001
+down 017b 017b 0001
+down 017d 017d 0001
+down 0181 0181 00d2
+down 0182 0182 0001
+down 0184 0184 0001
+down 0186 0186 00ce
+down 0187 0187 0001
+down 0189 018a 00cd
+down 018b 018b 0001
+down 018e 018e 004f
+down 018f 018f 00ca
+down 0190 0190 00cb
+down 0191 0191 0001
+down 0193 0193 00cd
+down 0194 0194 00cf
+down 0196 0196 00d3
+down 0197 0197 00d1
+down 0198 0198 0001
+down 019c 019c 00d3
+down 019d 019d 00d5
+down 019f 019f 00d6
+down 01a0 01a0 0001
+down 01a2 01a2 0001
+down 01a4 01a4 0001
+down 01a6 01a6 00da
+down 01a7 01a7 0001
+down 01a9 01a9 00da
+down 01ac 01ac 0001
+down 01ae 01ae 00da
+down 01af 01af 0001
+down 01b1 01b2 00d9
+down 01b3 01b3 0001
+down 01b5 01b5 0001
+down 01b7 01b7 00db
+down 01b8 01b8 0001
+down 01bc 01bc 0001
+down 01c4 01c4 0002
+down 01c7 01c7 0002
+down 01ca 01ca 0002
+down 01cd 01cd 0001
+down 01cf 01cf 0001
+down 01d1 01d1 0001
+down 01d3 01d3 0001
+down 01d5 01d5 0001
+down 01d7 01d7 0001
+down 01d9 01d9 0001
+down 01db 01db 0001
+down 01de 01de 0001
+down 01e0 01e0 0001
+down 01e2 01e2 0001
+down 01e4 01e4 0001
+down 01e6 01e6 0001
+down 01e8 01e8 0001
+down 01ea 01ea 0001
+down 01ec 01ec 0001
+down 01ee 01ee 0001
+down 01f1 01f1 0002
+down 01f4 01f4 0001
+down 01f6 01f6 ff9f
+down 01f7 01f7 ffc8
+down 01f8 01f8 0001
+down 01fa 01fa 0001
+down 01fc 01fc 0001
+down 01fe 01fe 0001
+down 0200 0200 0001
+down 0202 0202 0001
+down 0204 0204 0001
+down 0206 0206 0001
+down 0208 0208 0001
+down 020a 020a 0001
+down 020c 020c 0001
+down 020e 020e 0001
+down 0210 0210 0001
+down 0212 0212 0001
+down 0214 0214 0001
+down 0216 0216 0001
+down 0218 0218 0001
+down 021a 021a 0001
+down 021c 021c 0001
+down 021e 021e 0001
+down 0220 0220 ff7e
+down 0222 0222 0001
+down 0224 0224 0001
+down 0226 0226 0001
+down 0228 0228 0001
+down 022a 022a 0001
+down 022c 022c 0001
+down 022e 022e 0001
+down 0230 0230 0001
+down 0232 0232 0001
+down 023a 023a 2a2b
+down 023b 023b 0001
+down 023d 023d ff5d
+down 023e 023e 2a28
+down 0241 0241 0001
+down 0243 0243 ff3d
+down 0244 0244 0045
+down 0245 0245 0047
+down 0246 0246 0001
+down 0248 0248 0001
+down 024a 024a 0001
+down 024c 024c 0001
+down 024e 024e 0001
+down 0370 0370 0001
+down 0372 0372 0001
+down 0376 0376 0001
+down 0386 0386 0026
+down 0388 038a 0025
+down 038c 038c 0040
+down 038e 038f 003f
+down 0391 03a1 0020
+down 03a3 03ab 0020
+down 03cf 03cf 0008
+down 03d8 03d8 0001
+down 03da 03da 0001
+down 03dc 03dc 0001
+down 03de 03de 0001
+down 03e0 03e0 0001
+down 03e2 03e2 0001
+down 03e4 03e4 0001
+down 03e6 03e6 0001
+down 03e8 03e8 0001
+down 03ea 03ea 0001
+down 03ec 03ec 0001
+down 03ee 03ee 0001
+down 03f7 03f7 0001
+down 03f9 03f9 fff9
+down 03fa 03fa 0001
+down 03fd 03ff ff7e
+down 0400 040f 0050
+down 0410 042f 0020
+down 0460 0460 0001
+down 0462 0462 0001
+down 0464 0464 0001
+down 0466 0466 0001
+down 0468 0468 0001
+down 046a 046a 0001
+down 046c 046c 0001
+down 046e 046e 0001
+down 0470 0470 0001
+down 0472 0472 0001
+down 0474 0474 0001
+down 0476 0476 0001
+down 0478 0478 0001
+down 047a 047a 0001
+down 047c 047c 0001
+down 047e 047e 0001
+down 0480 0480 0001
+down 048a 048a 0001
+down 048c 048c 0001
+down 048e 048e 0001
+down 0490 0490 0001
+down 0492 0492 0001
+down 0494 0494 0001
+down 0496 0496 0001
+down 0498 0498 0001
+down 049a 049a 0001
+down 049c 049c 0001
+down 049e 049e 0001
+down 04a0 04a0 0001
+down 04a2 04a2 0001
+down 04a4 04a4 0001
+down 04a6 04a6 0001
+down 04a8 04a8 0001
+down 04aa 04aa 0001
+down 04ac 04ac 0001
+down 04ae 04ae 0001
+down 04b0 04b0 0001
+down 04b2 04b2 0001
+down 04b4 04b4 0001
+down 04b6 04b6 0001
+down 04b8 04b8 0001
+down 04ba 04ba 0001
+down 04bc 04bc 0001
+down 04be 04be 0001
+down 04c0 04c0 000f
+down 04c1 04c1 0001
+down 04c3 04c3 0001
+down 04c5 04c5 0001
+down 04c7 04c7 0001
+down 04c9 04c9 0001
+down 04cb 04cb 0001
+down 04cd 04cd 0001
+down 04d0 04d0 0001
+down 04d2 04d2 0001
+down 04d4 04d4 0001
+down 04d6 04d6 0001
+down 04d8 04d8 0001
+down 04da 04da 0001
+down 04dc 04dc 0001
+down 04de 04de 0001
+down 04e0 04e0 0001
+down 04e2 04e2 0001
+down 04e4 04e4 0001
+down 04e6 04e6 0001
+down 04e8 04e8 0001
+down 04ea 04ea 0001
+down 04ec 04ec 0001
+down 04ee 04ee 0001
+down 04f0 04f0 0001
+down 04f2 04f2 0001
+down 04f4 04f4 0001
+down 04f6 04f6 0001
+down 04f8 04f8 0001
+down 04fa 04fa 0001
+down 04fc 04fc 0001
+down 04fe 04fe 0001
+down 0500 0500 0001
+down 0502 0502 0001
+down 0504 0504 0001
+down 0506 0506 0001
+down 0508 0508 0001
+down 050a 050a 0001
+down 050c 050c 0001
+down 050e 050e 0001
+down 0510 0510 0001
+down 0512 0512 0001
+down 0514 0514 0001
+down 0516 0516 0001
+down 0518 0518 0001
+down 051a 051a 0001
+down 051c 051c 0001
+down 051e 051e 0001
+down 0520 0520 0001
+down 0522 0522 0001
+down 0531 0556 0030
+down 10a0 10c5 1c60
+down 1e00 1e00 0001
+down 1e02 1e02 0001
+down 1e04 1e04 0001
+down 1e06 1e06 0001
+down 1e08 1e08 0001
+down 1e0a 1e0a 0001
+down 1e0c 1e0c 0001
+down 1e0e 1e0e 0001
+down 1e10 1e10 0001
+down 1e12 1e12 0001
+down 1e14 1e14 0001
+down 1e16 1e16 0001
+down 1e18 1e18 0001
+down 1e1a 1e1a 0001
+down 1e1c 1e1c 0001
+down 1e1e 1e1e 0001
+down 1e20 1e20 0001
+down 1e22 1e22 0001
+down 1e24 1e24 0001
+down 1e26 1e26 0001
+down 1e28 1e28 0001
+down 1e2a 1e2a 0001
+down 1e2c 1e2c 0001
+down 1e2e 1e2e 0001
+down 1e30 1e30 0001
+down 1e32 1e32 0001
+down 1e34 1e34 0001
+down 1e36 1e36 0001
+down 1e38 1e38 0001
+down 1e3a 1e3a 0001
+down 1e3c 1e3c 0001
+down 1e3e 1e3e 0001
+down 1e40 1e40 0001
+down 1e42 1e42 0001
+down 1e44 1e44 0001
+down 1e46 1e46 0001
+down 1e48 1e48 0001
+down 1e4a 1e4a 0001
+down 1e4c 1e4c 0001
+down 1e4e 1e4e 0001
+down 1e50 1e50 0001
+down 1e52 1e52 0001
+down 1e54 1e54 0001
+down 1e56 1e56 0001
+down 1e58 1e58 0001
+down 1e5a 1e5a 0001
+down 1e5c 1e5c 0001
+down 1e5e 1e5e 0001
+down 1e60 1e60 0001
+down 1e62 1e62 0001
+down 1e64 1e64 0001
+down 1e66 1e66 0001
+down 1e68 1e68 0001
+down 1e6a 1e6a 0001
+down 1e6c 1e6c 0001
+down 1e6e 1e6e 0001
+down 1e70 1e70 0001
+down 1e72 1e72 0001
+down 1e74 1e74 0001
+down 1e76 1e76 0001
+down 1e78 1e78 0001
+down 1e7a 1e7a 0001
+down 1e7c 1e7c 0001
+down 1e7e 1e7e 0001
+down 1e80 1e80 0001
+down 1e82 1e82 0001
+down 1e84 1e84 0001
+down 1e86 1e86 0001
+down 1e88 1e88 0001
+down 1e8a 1e8a 0001
+down 1e8c 1e8c 0001
+down 1e8e 1e8e 0001
+down 1e90 1e90 0001
+down 1e92 1e92 0001
+down 1e94 1e94 0001
+down 1ea0 1ea0 0001
+down 1ea2 1ea2 0001
+down 1ea4 1ea4 0001
+down 1ea6 1ea6 0001
+down 1ea8 1ea8 0001
+down 1eaa 1eaa 0001
+down 1eac 1eac 0001
+down 1eae 1eae 0001
+down 1eb0 1eb0 0001
+down 1eb2 1eb2 0001
+down 1eb4 1eb4 0001
+down 1eb6 1eb6 0001
+down 1eb8 1eb8 0001
+down 1eba 1eba 0001
+down 1ebc 1ebc 0001
+down 1ebe 1ebe 0001
+down 1ec0 1ec0 0001
+down 1ec2 1ec2 0001
+down 1ec4 1ec4 0001
+down 1ec6 1ec6 0001
+down 1ec8 1ec8 0001
+down 1eca 1eca 0001
+down 1ecc 1ecc 0001
+down 1ece 1ece 0001
+down 1ed0 1ed0 0001
+down 1ed2 1ed2 0001
+down 1ed4 1ed4 0001
+down 1ed6 1ed6 0001
+down 1ed8 1ed8 0001
+down 1eda 1eda 0001
+down 1edc 1edc 0001
+down 1ede 1ede 0001
+down 1ee0 1ee0 0001
+down 1ee2 1ee2 0001
+down 1ee4 1ee4 0001
+down 1ee6 1ee6 0001
+down 1ee8 1ee8 0001
+down 1eea 1eea 0001
+down 1eec 1eec 0001
+down 1eee 1eee 0001
+down 1ef0 1ef0 0001
+down 1ef2 1ef2 0001
+down 1ef4 1ef4 0001
+down 1ef6 1ef6 0001
+down 1ef8 1ef8 0001
+down 1efa 1efa 0001
+down 1efc 1efc 0001
+down 1efe 1efe 0001
+down 1f08 1f0f fff8
+down 1f18 1f1d fff8
+down 1f28 1f2f fff8
+down 1f38 1f3f fff8
+down 1f48 1f4d fff8
+down 1f59 1f59 fff8
+down 1f5b 1f5b fff8
+down 1f5d 1f5d fff8
+down 1f5f 1f5f fff8
+down 1f68 1f6f fff8
+down 1f88 1f8f fff8
+down 1f98 1f9f fff8
+down 1fa8 1faf fff8
+down 1fb8 1fb9 fff8
+down 1fba 1fbb ffb6
+down 1fbc 1fbc fff7
+down 1fc8 1fcb ffaa
+down 1fcc 1fcc fff7
+down 1fd8 1fd9 fff8
+down 1fda 1fdb ff9c
+down 1fe8 1fe9 fff8
+down 1fea 1feb ff90
+down 1fec 1fec fff9
+down 1ff8 1ff9 ff80
+down 1ffa 1ffb ff82
+down 1ffc 1ffc fff7
+down 2132 2132 001c
+down 2160 216f 0010
+down 2183 2183 0001
+down 24b6 24cf 001a
+down 2c00 2c2e 0030
+down 2c60 2c60 0001
+down 2c62 2c62 d609
+down 2c63 2c63 f11a
+down 2c64 2c64 d619
+down 2c67 2c67 0001
+down 2c69 2c69 0001
+down 2c6b 2c6b 0001
+down 2c6d 2c6d d5e4
+down 2c6e 2c6e d603
+down 2c6f 2c6f d5e1
+down 2c72 2c72 0001
+down 2c75 2c75 0001
+down 2c80 2c80 0001
+down 2c82 2c82 0001
+down 2c84 2c84 0001
+down 2c86 2c86 0001
+down 2c88 2c88 0001
+down 2c8a 2c8a 0001
+down 2c8c 2c8c 0001
+down 2c8e 2c8e 0001
+down 2c90 2c90 0001
+down 2c92 2c92 0001
+down 2c94 2c94 0001
+down 2c96 2c96 0001
+down 2c98 2c98 0001
+down 2c9a 2c9a 0001
+down 2c9c 2c9c 0001
+down 2c9e 2c9e 0001
+down 2ca0 2ca0 0001
+down 2ca2 2ca2 0001
+down 2ca4 2ca4 0001
+down 2ca6 2ca6 0001
+down 2ca8 2ca8 0001
+down 2caa 2caa 0001
+down 2cac 2cac 0001
+down 2cae 2cae 0001
+down 2cb0 2cb0 0001
+down 2cb2 2cb2 0001
+down 2cb4 2cb4 0001
+down 2cb6 2cb6 0001
+down 2cb8 2cb8 0001
+down 2cba 2cba 0001
+down 2cbc 2cbc 0001
+down 2cbe 2cbe 0001
+down 2cc0 2cc0 0001
+down 2cc2 2cc2 0001
+down 2cc4 2cc4 0001
+down 2cc6 2cc6 0001
+down 2cc8 2cc8 0001
+down 2cca 2cca 0001
+down 2ccc 2ccc 0001
+down 2cce 2cce 0001
+down 2cd0 2cd0 0001
+down 2cd2 2cd2 0001
+down 2cd4 2cd4 0001
+down 2cd6 2cd6 0001
+down 2cd8 2cd8 0001
+down 2cda 2cda 0001
+down 2cdc 2cdc 0001
+down 2cde 2cde 0001
+down 2ce0 2ce0 0001
+down 2ce2 2ce2 0001
+down a640 a640 0001
+down a642 a642 0001
+down a644 a644 0001
+down a646 a646 0001
+down a648 a648 0001
+down a64a a64a 0001
+down a64c a64c 0001
+down a64e a64e 0001
+down a650 a650 0001
+down a652 a652 0001
+down a654 a654 0001
+down a656 a656 0001
+down a658 a658 0001
+down a65a a65a 0001
+down a65c a65c 0001
+down a65e a65e 0001
+down a662 a662 0001
+down a664 a664 0001
+down a666 a666 0001
+down a668 a668 0001
+down a66a a66a 0001
+down a66c a66c 0001
+down a680 a680 0001
+down a682 a682 0001
+down a684 a684 0001
+down a686 a686 0001
+down a688 a688 0001
+down a68a a68a 0001
+down a68c a68c 0001
+down a68e a68e 0001
+down a690 a690 0001
+down a692 a692 0001
+down a694 a694 0001
+down a696 a696 0001
+down a722 a722 0001
+down a724 a724 0001
+down a726 a726 0001
+down a728 a728 0001
+down a72a a72a 0001
+down a72c a72c 0001
+down a72e a72e 0001
+down a732 a732 0001
+down a734 a734 0001
+down a736 a736 0001
+down a738 a738 0001
+down a73a a73a 0001
+down a73c a73c 0001
+down a73e a73e 0001
+down a740 a740 0001
+down a742 a742 0001
+down a744 a744 0001
+down a746 a746 0001
+down a748 a748 0001
+down a74a a74a 0001
+down a74c a74c 0001
+down a74e a74e 0001
+down a750 a750 0001
+down a752 a752 0001
+down a754 a754 0001
+down a756 a756 0001
+down a758 a758 0001
+down a75a a75a 0001
+down a75c a75c 0001
+down a75e a75e 0001
+down a760 a760 0001
+down a762 a762 0001
+down a764 a764 0001
+down a766 a766 0001
+down a768 a768 0001
+down a76a a76a 0001
+down a76c a76c 0001
+down a76e a76e 0001
+down a779 a779 0001
+down a77b a77b 0001
+down a77d a77d 75fc
+down a77e a77e 0001
+down a780 a780 0001
+down a782 a782 0001
+down a784 a784 0001
+down a786 a786 0001
+down a78b a78b 0001
+down ff21 ff3a 0020
+down runs=588
+upcase_vs_ntdll_towupper diffs=0
+AnsiSize 0 8 8 oem 8 8
+AnsiSize 1 2 2 oem 2 2
+AnsiSize 2 8 8 oem 8 8
+AnsiSize 3 12 12 oem 12 12
+AnsiSize max 131072
+UniSize 0 4 4 oem 4 4
+UniSize 1 1 1 oem 1 1
+UniSize 2 4 4 oem 4 4
+UniSize 3 4 4 oem 4 4
+UniSize 4 3 3 oem 3 3
+MBToUSize abc st=00000000 n=6
+MBToUSize 0 st=00000000 n=0
+UToMBSize abc st=00000000 n=3
+UToMBSize odd st=00000000 n=2
+UToMBSize cjk st=00000000 n=2
+UToMBSize 0 st=00000000 n=0
+MBToUN cap=100 n?=0 st=00000000 n=dead sp=beef d=4100ac208100e90001001f007f0000005a009d00cccc
+MBToUN cap=100 n?=1 st=00000000 n=14 sp=beef d=4100ac208100e90001001f007f0000005a009d00cccc
+MBToUN cap=6 n?=0 st=00000000 n=dead sp=beef d=4100ac208100cccccccccccccccccccccccccccccccc
+MBToUN cap=6 n?=1 st=00000000 n=6 sp=beef d=4100ac208100cccccccccccccccccccccccccccccccc
+MBToUN cap=5 n?=0 st=00000000 n=dead sp=beef d=4100ac20cccccccccccccccccccccccccccccccccccc
+MBToUN cap=5 n?=1 st=00000000 n=4 sp=beef d=4100ac20cccccccccccccccccccccccccccccccccccc
+MBToUN cap=1 n?=0 st=00000000 n=dead sp=beef d=cccccccccccccccccccccccccccccccccccccccccccc
+MBToUN cap=1 n?=1 st=00000000 n=0 sp=beef d=cccccccccccccccccccccccccccccccccccccccccccc
+MBToUN cap=0 n?=0 st=00000000 n=dead sp=beef d=cccccccccccccccccccccccccccccccccccccccccccc
+MBToUN cap=0 n?=1 st=00000000 n=0 sp=beef d=cccccccccccccccccccccccccccccccccccccccccccc
+OemToUN cap=100 n?=0 st=00000000 n=dead sp=beef d=4100c700fc00980301001f007f0000005a00a500cccc
+OemToUN cap=100 n?=1 st=00000000 n=14 sp=beef d=4100c700fc00980301001f007f0000005a00a500cccc
+OemToUN cap=6 n?=0 st=80000005 n=dead sp=beef d=4100c700fc00cccccccccccccccccccccccccccccccc
+OemToUN cap=6 n?=1 st=80000005 n=6 sp=beef d=4100c700fc00cccccccccccccccccccccccccccccccc
+OemToUN cap=5 n?=0 st=80000005 n=dead sp=beef d=4100c700cccccccccccccccccccccccccccccccccccc
+OemToUN cap=5 n?=1 st=80000005 n=4 sp=beef d=4100c700cccccccccccccccccccccccccccccccccccc
+OemToUN cap=1 n?=0 st=80000005 n=dead sp=beef d=cccccccccccccccccccccccccccccccccccccccccccc
+OemToUN cap=1 n?=1 st=80000005 n=0 sp=beef d=cccccccccccccccccccccccccccccccccccccccccccc
+OemToUN cap=0 n?=0 st=80000005 n=dead sp=beef d=cccccccccccccccccccccccccccccccccccccccccccc
+OemToUN cap=0 n?=1 st=80000005 n=0 sp=beef d=cccccccccccccccccccccccccccccccccccccccccccc
+ConsoleMBToUN cap=100 n?=0 st=00000000 n=dead sp=1 d=4100ac208100e90001001f007f0000005a009d00cccc
+ConsoleMBToUN cap=100 n?=1 st=00000000 n=14 sp=1 d=4100ac208100e90001001f007f0000005a009d00cccc
+ConsoleMBToUN cap=6 n?=0 st=00000000 n=dead sp=0 d=4100ac208100cccccccccccccccccccccccccccccccc
+ConsoleMBToUN cap=6 n?=1 st=00000000 n=6 sp=0 d=4100ac208100cccccccccccccccccccccccccccccccc
+ConsoleMBToUN cap=5 n?=0 st=00000000 n=dead sp=0 d=4100ac20cccccccccccccccccccccccccccccccccccc
+ConsoleMBToUN cap=5 n?=1 st=00000000 n=4 sp=0 d=4100ac20cccccccccccccccccccccccccccccccccccc
+ConsoleMBToUN cap=1 n?=0 st=00000000 n=dead sp=0 d=cccccccccccccccccccccccccccccccccccccccccccc
+ConsoleMBToUN cap=1 n?=1 st=00000000 n=0 sp=0 d=cccccccccccccccccccccccccccccccccccccccccccc
+ConsoleMBToUN cap=0 n?=0 st=00000000 n=dead sp=0 d=cccccccccccccccccccccccccccccccccccccccccccc
+ConsoleMBToUN cap=0 n?=1 st=00000000 n=0 sp=0 d=cccccccccccccccccccccccccccccccccccccccccccc
+ConsoleMBToUN plain st=00000000 n=4 sp=0
+ConsoleMBToUN ctl st=00000000 n=64 sp=1 d=00000100020003000400050006000700080009000a000b000c000d000e000f0010001100120013001400150016001700180019001a001b001c001d001e001f00
+UToMBN len=20 cap=100 n?=0 st=00000000 n=dead d=615ae9803f413f78ffb5cccc
+UToMBN len=20 cap=100 n?=1 st=00000000 n=a d=615ae9803f413f78ffb5cccc
+UToMBN len=20 cap=3 n?=0 st=00000000 n=dead d=615ae9cccccccccccccccccc
+UToMBN len=20 cap=3 n?=1 st=00000000 n=3 d=615ae9cccccccccccccccccc
+UToMBN len=20 cap=0 n?=0 st=00000000 n=dead d=cccccccccccccccccccccccc
+UToMBN len=20 cap=0 n?=1 st=00000000 n=0 d=cccccccccccccccccccccccc
+UToMBN len=19 cap=100 n?=0 st=00000000 n=dead d=615ae9803f413f78ffcccccc
+UToMBN len=19 cap=100 n?=1 st=00000000 n=9 d=615ae9803f413f78ffcccccc
+UToMBN len=19 cap=3 n?=0 st=00000000 n=dead d=615ae9cccccccccccccccccc
+UToMBN len=19 cap=3 n?=1 st=00000000 n=3 d=615ae9cccccccccccccccccc
+UToMBN len=19 cap=0 n?=0 st=00000000 n=dead d=cccccccccccccccccccccccc
+UToMBN len=19 cap=0 n?=1 st=00000000 n=0 d=cccccccccccccccccccccccc
+UToMBN len=0 cap=100 n?=0 st=00000000 n=dead d=cccccccccccccccccccccccc
+UToMBN len=0 cap=100 n?=1 st=00000000 n=0 d=cccccccccccccccccccccccc
+UToMBN len=0 cap=3 n?=0 st=00000000 n=dead d=cccccccccccccccccccccccc
+UToMBN len=0 cap=3 n?=1 st=00000000 n=0 d=cccccccccccccccccccccccc
+UToMBN len=0 cap=0 n?=0 st=00000000 n=dead d=cccccccccccccccccccccccc
+UToMBN len=0 cap=0 n?=1 st=00000000 n=0 d=cccccccccccccccccccccccc
+UToOemN len=20 cap=100 n?=0 st=00000000 n=dead d=615ae9803f413f78ffb5cccc
+UToOemN len=20 cap=100 n?=1 st=00000000 n=a d=615ae9803f413f78ffb5cccc
+UToOemN len=20 cap=3 n?=0 st=80000005 n=dead d=615ae9cccccccccccccccccc
+UToOemN len=20 cap=3 n?=1 st=80000005 n=3 d=615ae9cccccccccccccccccc
+UToOemN len=20 cap=0 n?=0 st=80000005 n=dead d=cccccccccccccccccccccccc
+UToOemN len=20 cap=0 n?=1 st=80000005 n=0 d=cccccccccccccccccccccccc
+UToOemN len=19 cap=100 n?=0 st=00000000 n=dead d=615ae9803f413f78ffcccccc
+UToOemN len=19 cap=100 n?=1 st=00000000 n=9 d=615ae9803f413f78ffcccccc
+UToOemN len=19 cap=3 n?=0 st=80000005 n=dead d=615ae9cccccccccccccccccc
+UToOemN len=19 cap=3 n?=1 st=80000005 n=3 d=615ae9cccccccccccccccccc
+UToOemN len=19 cap=0 n?=0 st=80000005 n=dead d=cccccccccccccccccccccccc
+UToOemN len=19 cap=0 n?=1 st=80000005 n=0 d=cccccccccccccccccccccccc
+UToOemN len=0 cap=100 n?=0 st=00000000 n=dead d=cccccccccccccccccccccccc
+UToOemN len=0 cap=100 n?=1 st=00000000 n=0 d=cccccccccccccccccccccccc
+UToOemN len=0 cap=3 n?=0 st=00000000 n=dead d=cccccccccccccccccccccccc
+UToOemN len=0 cap=3 n?=1 st=00000000 n=0 d=cccccccccccccccccccccccc
+UToOemN len=0 cap=0 n?=0 st=00000000 n=dead d=cccccccccccccccccccccccc
+UToOemN len=0 cap=0 n?=1 st=00000000 n=0 d=cccccccccccccccccccccccc
+UpUToMBN len=20 cap=100 n?=0 st=00000000 n=dead d=415ac9803f413f589fb5cccc
+UpUToMBN len=20 cap=100 n?=1 st=00000000 n=a d=415ac9803f413f589fb5cccc
+UpUToMBN len=20 cap=3 n?=0 st=80000005 n=dead d=415ac9cccccccccccccccccc
+UpUToMBN len=20 cap=3 n?=1 st=80000005 n=3 d=415ac9cccccccccccccccccc
+UpUToMBN len=20 cap=0 n?=0 st=80000005 n=dead d=cccccccccccccccccccccccc
+UpUToMBN len=20 cap=0 n?=1 st=80000005 n=0 d=cccccccccccccccccccccccc
+UpUToMBN len=19 cap=100 n?=0 st=00000000 n=dead d=415ac9803f413f589fcccccc
+UpUToMBN len=19 cap=100 n?=1 st=00000000 n=9 d=415ac9803f413f589fcccccc
+UpUToMBN len=19 cap=3 n?=0 st=80000005 n=dead d=415ac9cccccccccccccccccc
+UpUToMBN len=19 cap=3 n?=1 st=80000005 n=3 d=415ac9cccccccccccccccccc
+UpUToMBN len=19 cap=0 n?=0 st=80000005 n=dead d=cccccccccccccccccccccccc
+UpUToMBN len=19 cap=0 n?=1 st=80000005 n=0 d=cccccccccccccccccccccccc
+UpUToMBN len=0 cap=100 n?=0 st=00000000 n=dead d=cccccccccccccccccccccccc
+UpUToMBN len=0 cap=100 n?=1 st=00000000 n=0 d=cccccccccccccccccccccccc
+UpUToMBN len=0 cap=3 n?=0 st=00000000 n=dead d=cccccccccccccccccccccccc
+UpUToMBN len=0 cap=3 n?=1 st=00000000 n=0 d=cccccccccccccccccccccccc
+UpUToMBN len=0 cap=0 n?=0 st=00000000 n=dead d=cccccccccccccccccccccccc
+UpUToMBN len=0 cap=0 n?=1 st=00000000 n=0 d=cccccccccccccccccccccccc
+UpUToOemN len=20 cap=100 n?=0 st=00000000 n=dead d=415a903f3f413f5859e6cccc
+UpUToOemN len=20 cap=100 n?=1 st=00000000 n=a d=415a903f3f413f5859e6cccc
+UpUToOemN len=20 cap=3 n?=0 st=80000005 n=dead d=415a90cccccccccccccccccc
+UpUToOemN len=20 cap=3 n?=1 st=80000005 n=3 d=415a90cccccccccccccccccc
+UpUToOemN len=20 cap=0 n?=0 st=80000005 n=dead d=cccccccccccccccccccccccc
+UpUToOemN len=20 cap=0 n?=1 st=80000005 n=0 d=cccccccccccccccccccccccc
+UpUToOemN len=19 cap=100 n?=0 st=00000000 n=dead d=415a903f3f413f5859cccccc
+UpUToOemN len=19 cap=100 n?=1 st=00000000 n=9 d=415a903f3f413f5859cccccc
+UpUToOemN len=19 cap=3 n?=0 st=80000005 n=dead d=415a90cccccccccccccccccc
+UpUToOemN len=19 cap=3 n?=1 st=80000005 n=3 d=415a90cccccccccccccccccc
+UpUToOemN len=19 cap=0 n?=0 st=80000005 n=dead d=cccccccccccccccccccccccc
+UpUToOemN len=19 cap=0 n?=1 st=80000005 n=0 d=cccccccccccccccccccccccc
+UpUToOemN len=0 cap=100 n?=0 st=00000000 n=dead d=cccccccccccccccccccccccc
+UpUToOemN len=0 cap=100 n?=1 st=00000000 n=0 d=cccccccccccccccccccccccc
+UpUToOemN len=0 cap=3 n?=0 st=00000000 n=dead d=cccccccccccccccccccccccc
+UpUToOemN len=0 cap=3 n?=1 st=00000000 n=0 d=cccccccccccccccccccccccc
+UpUToOemN len=0 cap=0 n?=0 st=00000000 n=dead d=cccccccccccccccccccccccc
+UpUToOemN len=0 cap=0 n?=1 st=00000000 n=0 d=cccccccccccccccccccccccc
+UToUTF8N 0 cap=100 st=00000000 n=6 d=61c3a9e282accccccccccccc
+UToUTF8N 0 nulldst cap=100 st=00000000 n=6
+UToUTF8N 0 cap=3 st=c0000023 n=3 d=61c3a9cccccccccccccccccc
+UToUTF8N 0 nulldst cap=3 st=00000000 n=6
+UToUTF8N 0 cap=1 st=c0000023 n=1 d=61cccccccccccccccccccccc
+UToUTF8N 0 nulldst cap=1 st=00000000 n=6
+UToUTF8N 0 cap=0 st=c0000023 n=0 d=cccccccccccccccccccccccc
+UToUTF8N 0 nulldst cap=0 st=00000000 n=6
+UToUTF8N 1 cap=100 st=00000000 n=5 d=f09f98807acccccccccccccc
+UToUTF8N 1 nulldst cap=100 st=00000000 n=5
+UToUTF8N 1 cap=3 st=c0000023 n=0 d=cccccccccccccccccccccccc
+UToUTF8N 1 nulldst cap=3 st=00000000 n=5
+UToUTF8N 1 cap=1 st=c0000023 n=0 d=cccccccccccccccccccccccc
+UToUTF8N 1 nulldst cap=1 st=00000000 n=5
+UToUTF8N 1 cap=0 st=c0000023 n=0 d=cccccccccccccccccccccccc
+UToUTF8N 1 nulldst cap=0 st=00000000 n=5
+UToUTF8N 2 cap=100 st=00000107 n=4 d=efbfbd7acccccccccccccccc
+UToUTF8N 2 nulldst cap=100 st=00000107 n=4
+UToUTF8N 2 cap=3 st=c0000023 n=3 d=efbfbdcccccccccccccccccc
+UToUTF8N 2 nulldst cap=3 st=00000107 n=4
+UToUTF8N 2 cap=1 st=c0000023 n=0 d=cccccccccccccccccccccccc
+UToUTF8N 2 nulldst cap=1 st=00000107 n=4
+UToUTF8N 2 cap=0 st=c0000023 n=0 d=cccccccccccccccccccccccc
+UToUTF8N 2 nulldst cap=0 st=00000107 n=4
+UToUTF8N 3 cap=100 st=00000107 n=4 d=efbfbd7acccccccccccccccc
+UToUTF8N 3 nulldst cap=100 st=00000107 n=4
+UToUTF8N 3 cap=3 st=c0000023 n=3 d=efbfbdcccccccccccccccccc
+UToUTF8N 3 nulldst cap=3 st=00000107 n=4
+UToUTF8N 3 cap=1 st=c0000023 n=0 d=cccccccccccccccccccccccc
+UToUTF8N 3 nulldst cap=1 st=00000107 n=4
+UToUTF8N 3 cap=0 st=c0000023 n=0 d=cccccccccccccccccccccccc
+UToUTF8N 3 nulldst cap=0 st=00000107 n=4
+UToUTF8N 4 cap=100 st=00000107 n=4 d=61efbfbdcccccccccccccccc
+UToUTF8N 4 nulldst cap=100 st=00000107 n=4
+UToUTF8N 4 cap=3 st=c0000023 n=1 d=61cccccccccccccccccccccc
+UToUTF8N 4 nulldst cap=3 st=00000107 n=4
+UToUTF8N 4 cap=1 st=c0000023 n=1 d=61cccccccccccccccccccccc
+UToUTF8N 4 nulldst cap=1 st=00000107 n=4
+UToUTF8N 4 cap=0 st=c0000023 n=0 d=cccccccccccccccccccccccc
+UToUTF8N 4 nulldst cap=0 st=00000107 n=4
+UToUTF8N 5 cap=100 st=c00000f3 n=dead d=cccccccccccccccccccccccc
+UToUTF8N 5 nulldst cap=100 st=00000107 n=3
+UToUTF8N 5 cap=3 st=c00000f3 n=dead d=cccccccccccccccccccccccc
+UToUTF8N 5 nulldst cap=3 st=00000107 n=3
+UToUTF8N 5 cap=1 st=c00000f3 n=dead d=cccccccccccccccccccccccc
+UToUTF8N 5 nulldst cap=1 st=00000107 n=3
+UToUTF8N 5 cap=0 st=c00000f3 n=dead d=cccccccccccccccccccccccc
+UToUTF8N 5 nulldst cap=0 st=00000107 n=3
+UToUTF8N 6 cap=100 st=c00000f3 n=dead d=cccccccccccccccccccccccc
+UToUTF8N 6 nulldst cap=100 st=00000000 n=2
+UToUTF8N 6 cap=3 st=c00000f3 n=dead d=cccccccccccccccccccccccc
+UToUTF8N 6 nulldst cap=3 st=00000000 n=2
+UToUTF8N 6 cap=1 st=c00000f3 n=dead d=cccccccccccccccccccccccc
+UToUTF8N 6 nulldst cap=1 st=00000000 n=2
+UToUTF8N 6 cap=0 st=c00000f3 n=dead d=cccccccccccccccccccccccc
+UToUTF8N 6 nulldst cap=0 st=00000000 n=2
+UToUTF8N 7 cap=100 st=00000000 n=0 d=cccccccccccccccccccccccc
+UToUTF8N 7 nulldst cap=100 st=00000000 n=0
+UToUTF8N 7 cap=3 st=00000000 n=0 d=cccccccccccccccccccccccc
+UToUTF8N 7 nulldst cap=3 st=00000000 n=0
+UToUTF8N 7 cap=1 st=00000000 n=0 d=cccccccccccccccccccccccc
+UToUTF8N 7 nulldst cap=1 st=00000000 n=0
+UToUTF8N 7 cap=0 st=00000000 n=0 d=cccccccccccccccccccccccc
+UToUTF8N 7 nulldst cap=0 st=00000000 n=0
+UToUTF8N 8 cap=100 st=00000107 n=6 d=efbfbdefbfbdcccccccccccc
+UToUTF8N 8 nulldst cap=100 st=00000107 n=6
+UToUTF8N 8 cap=3 st=c0000023 n=3 d=efbfbdcccccccccccccccccc
+UToUTF8N 8 nulldst cap=3 st=00000107 n=6
+UToUTF8N 8 cap=1 st=c0000023 n=0 d=cccccccccccccccccccccccc
+UToUTF8N 8 nulldst cap=1 st=00000107 n=6
+UToUTF8N 8 cap=0 st=c0000023 n=0 d=cccccccccccccccccccccccc
+UToUTF8N 8 nulldst cap=0 st=00000107 n=6
+UToUTF8N 9 cap=100 st=00000000 n=6 d=efbfbfefbfbecccccccccccc
+UToUTF8N 9 nulldst cap=100 st=00000000 n=6
+UToUTF8N 9 cap=3 st=c0000023 n=3 d=efbfbfcccccccccccccccccc
+UToUTF8N 9 nulldst cap=3 st=00000000 n=6
+UToUTF8N 9 cap=1 st=c0000023 n=0 d=cccccccccccccccccccccccc
+UToUTF8N 9 nulldst cap=1 st=00000000 n=6
+UToUTF8N 9 cap=0 st=c0000023 n=0 d=cccccccccccccccccccccccc
+UToUTF8N 9 nulldst cap=0 st=00000000 n=6
+UToUTF8N nullboth st=c000000d
+UToUTF8N nullsrc st=c00000f2 n=dead
+UToUTF8N nullsrc0 st=c00000f2 n=dead
+AnsiToU st=00000000 L=10 M=12 B=heap size=12 d=6800e9006c006c006f000000
+  case=0 alloc
+AnsiToU st=00000000 L=10 M=40 B=orig d=6800e9006c006c006f000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  case=0 max=40
+AnsiToU st=80000005 L=4369 M=10 B=orig d=cccccccccccccccccccccccc
+  case=0 max=10
+AnsiToU st=80000005 L=4369 M=8 B=orig d=cccccccccccccccccccc
+  case=0 max=8
+AnsiToU st=80000005 L=4369 M=4 B=orig d=cccccccccccc
+  case=0 max=4
+AnsiToU st=80000005 L=4369 M=0 B=orig d=cccc
+  case=0 max=0
+AnsiToU st=00000000 L=0 M=2 B=heap size=2 d=0000
+  case=1 alloc
+AnsiToU st=00000000 L=0 M=40 B=orig d=0000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  case=1 max=40
+AnsiToU st=00000000 L=0 M=10 B=orig d=0000cccccccccccccccccccc
+  case=1 max=10
+AnsiToU st=00000000 L=0 M=8 B=orig d=0000cccccccccccccccc
+  case=1 max=8
+AnsiToU st=00000000 L=0 M=4 B=orig d=0000cccccccc
+  case=1 max=4
+AnsiToU st=80000005 L=4369 M=0 B=orig d=cccc
+  case=1 max=0
+AnsiToU st=00000000 L=8 M=10 B=heap size=10 d=6100c300a900ff000000
+  case=2 alloc
+AnsiToU st=00000000 L=8 M=40 B=orig d=6100c300a900ff000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  case=2 max=40
+AnsiToU st=00000000 L=8 M=10 B=orig d=6100c300a900ff000000cccc
+  case=2 max=10
+AnsiToU st=80000005 L=4369 M=8 B=orig d=cccccccccccccccccccc
+  case=2 max=8
+AnsiToU st=80000005 L=4369 M=4 B=orig d=cccccccccccc
+  case=2 max=4
+AnsiToU st=80000005 L=4369 M=0 B=orig d=cccc
+  case=2 max=0
+AnsiToU st=00000000 L=6 M=8 B=heap size=8 d=6100620063000000
+  case=3 alloc
+AnsiToU st=00000000 L=6 M=40 B=orig d=6100620063000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  case=3 max=40
+AnsiToU st=00000000 L=6 M=10 B=orig d=6100620063000000cccccccc
+  case=3 max=10
+AnsiToU st=00000000 L=6 M=8 B=orig d=6100620063000000cccc
+  case=3 max=8
+AnsiToU st=80000005 L=4369 M=4 B=orig d=cccccccccccc
+  case=3 max=4
+AnsiToU st=80000005 L=4369 M=0 B=orig d=cccc
+  case=3 max=0
+AnsiToU st=00000000 L=10 M=12 B=heap size=12 d=610062000000630064000000
+  case=nul
+AnsiToU big7fff st=c00000f0 L=52428 M=52428
+AnsiToU big8000 st=c00000f0 L=52428 M=52428
+AnsiToU big7ffe st=00000000 L=65532 M=65534
+OemToU st=00000000 L=10 M=12 B=heap size=12 d=680098036c006c006f000000
+  case=0 alloc
+OemToU st=00000000 L=10 M=40 B=orig d=680098036c006c006f000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  case=0 max=40
+OemToU st=80000005 L=4369 M=10 B=orig d=cccccccccccccccccccccccc
+  case=0 max=10
+OemToU st=80000005 L=4369 M=8 B=orig d=cccccccccccccccccccc
+  case=0 max=8
+OemToU st=80000005 L=4369 M=4 B=orig d=cccccccccccc
+  case=0 max=4
+OemToU st=80000005 L=4369 M=0 B=orig d=cccc
+  case=0 max=0
+OemToU st=00000000 L=0 M=2 B=heap size=2 d=0000
+  case=1 alloc
+OemToU st=00000000 L=0 M=40 B=orig d=0000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  case=1 max=40
+OemToU st=00000000 L=0 M=10 B=orig d=0000cccccccccccccccccccc
+  case=1 max=10
+OemToU st=00000000 L=0 M=8 B=orig d=0000cccccccccccccccc
+  case=1 max=8
+OemToU st=00000000 L=0 M=4 B=orig d=0000cccccccc
+  case=1 max=4
+OemToU st=80000005 L=4369 M=0 B=orig d=cccc
+  case=1 max=0
+OemToU st=00000000 L=8 M=10 B=heap size=10 d=61001c251023a0000000
+  case=2 alloc
+OemToU st=00000000 L=8 M=40 B=orig d=61001c251023a0000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  case=2 max=40
+OemToU st=00000000 L=8 M=10 B=orig d=61001c251023a0000000cccc
+  case=2 max=10
+OemToU st=80000005 L=4369 M=8 B=orig d=cccccccccccccccccccc
+  case=2 max=8
+OemToU st=80000005 L=4369 M=4 B=orig d=cccccccccccc
+  case=2 max=4
+OemToU st=80000005 L=4369 M=0 B=orig d=cccc
+  case=2 max=0
+OemToU st=00000000 L=6 M=8 B=heap size=8 d=6100620063000000
+  case=3 alloc
+OemToU st=00000000 L=6 M=40 B=orig d=6100620063000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  case=3 max=40
+OemToU st=00000000 L=6 M=10 B=orig d=6100620063000000cccccccc
+  case=3 max=10
+OemToU st=00000000 L=6 M=8 B=orig d=6100620063000000cccc
+  case=3 max=8
+OemToU st=80000005 L=4369 M=4 B=orig d=cccccccccccc
+  case=3 max=4
+OemToU st=80000005 L=4369 M=0 B=orig d=cccc
+  case=3 max=0
+OemToU st=00000000 L=10 M=12 B=heap size=12 d=610062000000630064000000
+  case=nul
+OemToU big7fff st=c00000f0 L=52428 M=52428
+OemToU big8000 st=c00000f0 L=52428 M=52428
+OemToU big7ffe st=00000000 L=65532 M=65534
+UTF8ToU st=00000000 L=10 M=12 B=heap size=12 d=6800fdff6c006c006f000000
+  case=0 alloc
+UTF8ToU st=00000000 L=10 M=40 B=orig d=6800fdff6c006c006f000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  case=0 max=40
+UTF8ToU st=80000005 L=4369 M=10 B=orig d=cccccccccccccccccccccccc
+  case=0 max=10
+UTF8ToU st=80000005 L=4369 M=8 B=orig d=cccccccccccccccccccc
+  case=0 max=8
+UTF8ToU st=80000005 L=4369 M=4 B=orig d=cccccccccccc
+  case=0 max=4
+UTF8ToU st=80000005 L=4369 M=0 B=orig d=cccc
+  case=0 max=0
+UTF8ToU st=00000000 L=0 M=2 B=heap size=2 d=0000
+  case=1 alloc
+UTF8ToU st=00000000 L=0 M=40 B=orig d=0000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  case=1 max=40
+UTF8ToU st=00000000 L=0 M=10 B=orig d=0000cccccccccccccccccccc
+  case=1 max=10
+UTF8ToU st=00000000 L=0 M=8 B=orig d=0000cccccccccccccccc
+  case=1 max=8
+UTF8ToU st=00000000 L=0 M=4 B=orig d=0000cccccccc
+  case=1 max=4
+UTF8ToU st=80000005 L=4369 M=0 B=orig d=cccc
+  case=1 max=0
+UTF8ToU st=00000000 L=6 M=8 B=heap size=8 d=6100e900fdff0000
+  case=2 alloc
+UTF8ToU st=00000000 L=6 M=40 B=orig d=6100e900fdff0000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  case=2 max=40
+UTF8ToU st=00000000 L=6 M=10 B=orig d=6100e900fdff0000cccccccc
+  case=2 max=10
+UTF8ToU st=00000000 L=6 M=8 B=orig d=6100e900fdff0000cccc
+  case=2 max=8
+UTF8ToU st=80000005 L=4369 M=4 B=orig d=cccccccccccc
+  case=2 max=4
+UTF8ToU st=80000005 L=4369 M=0 B=orig d=cccc
+  case=2 max=0
+UTF8ToU st=00000000 L=6 M=8 B=heap size=8 d=6100620063000000
+  case=3 alloc
+UTF8ToU st=00000000 L=6 M=40 B=orig d=6100620063000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  case=3 max=40
+UTF8ToU st=00000000 L=6 M=10 B=orig d=6100620063000000cccccccc
+  case=3 max=10
+UTF8ToU st=00000000 L=6 M=8 B=orig d=6100620063000000cccc
+  case=3 max=8
+UTF8ToU st=80000005 L=4369 M=4 B=orig d=cccccccccccc
+  case=3 max=4
+UTF8ToU st=80000005 L=4369 M=0 B=orig d=cccc
+  case=3 max=0
+UTF8ToU st=00000000 L=10 M=12 B=heap size=12 d=610062000000630064000000
+  case=nul
+UTF8ToU big7fff st=c00000f0 L=52428 M=52428
+UTF8ToU big8000 st=c00000f0 L=52428 M=52428
+UTF8ToU big7ffe st=00000000 L=65532 M=65534
+UTF8ToU bad st=00000000 L=2 M=4 B=heap size=4 d=fdff0000
+UTF8ToU bad max2 st=80000005 L=0 M=2 B=orig d=cccccccc
+UTF8ToU bad st=00000000 L=4 M=6 B=heap size=6 d=6100fdff0000
+UTF8ToU bad max2 st=80000005 L=0 M=2 B=orig d=cccccccc
+UTF8ToU bad st=00000000 L=4 M=6 B=heap size=6 d=fdfffdff0000
+UTF8ToU bad max2 st=80000005 L=0 M=2 B=orig d=cccccccc
+UTF8ToU bad st=00000000 L=4 M=6 B=heap size=6 d=3dd800de0000
+UTF8ToU bad max2 st=80000005 L=0 M=2 B=orig d=cccccccc
+UToAnsi st=00000000 L=5 M=6 B=heap size=6 d=68e96c6c6f00
+  case=0 alloc
+UToAnsi st=00000000 L=5 M=20 B=orig d=68e96c6c6f00cccccccccccccccccccccccccccccccc
+  case=0 max=20
+UToAnsi st=00000000 L=5 M=6 B=orig d=68e96c6c6f00cccc
+  case=0 max=6
+UToAnsi st=80000005 L=4 M=5 B=orig d=68e96c6c00cccc
+  case=0 max=5
+UToAnsi st=80000005 L=3 M=4 B=orig d=68e96c00cccc
+  case=0 max=4
+UToAnsi st=80000005 L=4369 M=0 B=orig d=cccc
+  case=0 max=0
+UToAnsi st=00000000 L=0 M=1 B=heap size=1 d=00
+  case=1 alloc
+UToAnsi st=00000000 L=0 M=20 B=orig d=00cccccccccccccccccccccccccccccccccccccccccc
+  case=1 max=20
+UToAnsi st=00000000 L=0 M=6 B=orig d=00cccccccccccccc
+  case=1 max=6
+UToAnsi st=00000000 L=0 M=5 B=orig d=00cccccccccccc
+  case=1 max=5
+UToAnsi st=00000000 L=0 M=4 B=orig d=00cccccccccc
+  case=1 max=4
+UToAnsi st=80000005 L=4369 M=0 B=orig d=cccc
+  case=1 max=0
+UToAnsi st=00000000 L=3 M=4 B=heap size=4 d=613f6200
+  case=2 alloc
+UToAnsi st=00000000 L=3 M=20 B=orig d=613f6200cccccccccccccccccccccccccccccccccccc
+  case=2 max=20
+UToAnsi st=00000000 L=3 M=6 B=orig d=613f6200cccccccc
+  case=2 max=6
+UToAnsi st=00000000 L=3 M=5 B=orig d=613f6200cccccc
+  case=2 max=5
+UToAnsi st=00000000 L=3 M=4 B=orig d=613f6200cccc
+  case=2 max=4
+UToAnsi st=80000005 L=4369 M=0 B=orig d=cccc
+  case=2 max=0
+UToAnsi st=00000000 L=3 M=4 B=heap size=4 d=7841ff00
+  case=3 alloc
+UToAnsi st=00000000 L=3 M=20 B=orig d=7841ff00cccccccccccccccccccccccccccccccccccc
+  case=3 max=20
+UToAnsi st=00000000 L=3 M=6 B=orig d=7841ff00cccccccc
+  case=3 max=6
+UToAnsi st=00000000 L=3 M=5 B=orig d=7841ff00cccccc
+  case=3 max=5
+UToAnsi st=00000000 L=3 M=4 B=orig d=7841ff00cccc
+  case=3 max=4
+UToAnsi st=80000005 L=4369 M=0 B=orig d=cccc
+  case=3 max=0
+UToAnsi st=00000000 L=4 M=5 B=heap size=5 d=61623f6300
+  case=4 alloc
+UToAnsi st=00000000 L=4 M=20 B=orig d=61623f6300cccccccccccccccccccccccccccccccccc
+  case=4 max=20
+UToAnsi st=00000000 L=4 M=6 B=orig d=61623f6300cccccc
+  case=4 max=6
+UToAnsi st=00000000 L=4 M=5 B=orig d=61623f6300cccc
+  case=4 max=5
+UToAnsi st=80000005 L=3 M=4 B=orig d=61623f00cccc
+  case=4 max=4
+UToAnsi st=80000005 L=4369 M=0 B=orig d=cccc
+  case=4 max=0
+UToAnsi st=00000000 L=1 M=2 B=heap size=2 d=8000
+  case=5 alloc
+UToAnsi st=00000000 L=1 M=20 B=orig d=8000cccccccccccccccccccccccccccccccccccccccc
+  case=5 max=20
+UToAnsi st=00000000 L=1 M=6 B=orig d=8000cccccccccccc
+  case=5 max=6
+UToAnsi st=00000000 L=1 M=5 B=orig d=8000cccccccccc
+  case=5 max=5
+UToAnsi st=00000000 L=1 M=4 B=orig d=8000cccccccc
+  case=5 max=4
+UToAnsi st=80000005 L=4369 M=0 B=orig d=cccc
+  case=5 max=0
+UToAnsi st=00000000 L=2 M=3 B=heap size=3 d=616200
+  case=odd
+UToAnsi bigfffe st=00000000 L=32767 M=32768
+UToAnsi bigfffe_multi st=00000000 L=32767 M=32768
+UToOem st=00000000 L=5 M=6 B=heap size=6 d=68e96c6c6f00
+  case=0 alloc
+UToOem st=00000000 L=5 M=20 B=orig d=68e96c6c6f00cccccccccccccccccccccccccccccccc
+  case=0 max=20
+UToOem st=00000000 L=5 M=6 B=orig d=68e96c6c6f00cccc
+  case=0 max=6
+UToOem st=80000005 L=4369 M=5 B=orig d=cccccccccccccc
+  case=0 max=5
+UToOem st=80000005 L=4369 M=4 B=orig d=cccccccccccc
+  case=0 max=4
+UToOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=0 max=0
+UToOem st=00000000 L=0 M=1 B=heap size=1 d=00
+  case=1 alloc
+UToOem st=00000000 L=0 M=20 B=orig d=00cccccccccccccccccccccccccccccccccccccccccc
+  case=1 max=20
+UToOem st=00000000 L=0 M=6 B=orig d=00cccccccccccccc
+  case=1 max=6
+UToOem st=00000000 L=0 M=5 B=orig d=00cccccccccccc
+  case=1 max=5
+UToOem st=00000000 L=0 M=4 B=orig d=00cccccccccc
+  case=1 max=4
+UToOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=1 max=0
+UToOem st=00000000 L=3 M=4 B=heap size=4 d=613f6200
+  case=2 alloc
+UToOem st=00000000 L=3 M=20 B=orig d=613f6200cccccccccccccccccccccccccccccccccccc
+  case=2 max=20
+UToOem st=00000000 L=3 M=6 B=orig d=613f6200cccccccc
+  case=2 max=6
+UToOem st=00000000 L=3 M=5 B=orig d=613f6200cccccc
+  case=2 max=5
+UToOem st=00000000 L=3 M=4 B=orig d=613f6200cccc
+  case=2 max=4
+UToOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=2 max=0
+UToOem st=00000000 L=3 M=4 B=heap size=4 d=7841ff00
+  case=3 alloc
+UToOem st=00000000 L=3 M=20 B=orig d=7841ff00cccccccccccccccccccccccccccccccccccc
+  case=3 max=20
+UToOem st=00000000 L=3 M=6 B=orig d=7841ff00cccccccc
+  case=3 max=6
+UToOem st=00000000 L=3 M=5 B=orig d=7841ff00cccccc
+  case=3 max=5
+UToOem st=00000000 L=3 M=4 B=orig d=7841ff00cccc
+  case=3 max=4
+UToOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=3 max=0
+UToOem st=00000000 L=4 M=5 B=heap size=5 d=61623f6300
+  case=4 alloc
+UToOem st=00000000 L=4 M=20 B=orig d=61623f6300cccccccccccccccccccccccccccccccccc
+  case=4 max=20
+UToOem st=00000000 L=4 M=6 B=orig d=61623f6300cccccc
+  case=4 max=6
+UToOem st=00000000 L=4 M=5 B=orig d=61623f6300cccc
+  case=4 max=5
+UToOem st=80000005 L=4369 M=4 B=orig d=cccccccccccc
+  case=4 max=4
+UToOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=4 max=0
+UToOem st=00000000 L=1 M=2 B=heap size=2 d=8000
+  case=5 alloc
+UToOem st=00000000 L=1 M=20 B=orig d=8000cccccccccccccccccccccccccccccccccccccccc
+  case=5 max=20
+UToOem st=00000000 L=1 M=6 B=orig d=8000cccccccccccc
+  case=5 max=6
+UToOem st=00000000 L=1 M=5 B=orig d=8000cccccccccc
+  case=5 max=5
+UToOem st=00000000 L=1 M=4 B=orig d=8000cccccccc
+  case=5 max=4
+UToOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=5 max=0
+UToOem st=00000000 L=2 M=3 B=heap size=3 d=616200
+  case=odd
+UToOem bigfffe st=00000000 L=32767 M=32768
+UToOem bigfffe_multi st=00000000 L=32767 M=32768
+UToCOem st=00000000 L=5 M=5 B=heap size=5 d=68e96c6c6f
+  case=0 alloc
+UToCOem st=00000000 L=5 M=20 B=orig d=68e96c6c6fcccccccccccccccccccccccccccccccccc
+  case=0 max=20
+UToCOem st=00000000 L=5 M=6 B=orig d=68e96c6c6fcccccc
+  case=0 max=6
+UToCOem st=00000000 L=5 M=5 B=orig d=68e96c6c6fcccc
+  case=0 max=5
+UToCOem st=80000005 L=4369 M=4 B=orig d=cccccccccccc
+  case=0 max=4
+UToCOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=0 max=0
+UToCOem st=00000000 L=0 M=0 B=null
+  case=1 alloc
+UToCOem st=00000000 L=0 M=0 B=null
+  case=1 max=20
+UToCOem st=00000000 L=0 M=0 B=null
+  case=1 max=6
+UToCOem st=00000000 L=0 M=0 B=null
+  case=1 max=5
+UToCOem st=00000000 L=0 M=0 B=null
+  case=1 max=4
+UToCOem st=00000000 L=0 M=0 B=null
+  case=1 max=0
+UToCOem st=c0000162 L=3 M=0 B=null
+  case=2 alloc
+UToCOem st=c0000162 L=3 M=20 B=orig d=613f62cccccccccccccccccccccccccccccccccccccc
+  case=2 max=20
+UToCOem st=c0000162 L=3 M=6 B=orig d=613f62cccccccccc
+  case=2 max=6
+UToCOem st=c0000162 L=3 M=5 B=orig d=613f62cccccccc
+  case=2 max=5
+UToCOem st=c0000162 L=3 M=4 B=orig d=613f62cccccc
+  case=2 max=4
+UToCOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=2 max=0
+UToCOem st=00000000 L=3 M=3 B=heap size=3 d=7841ff
+  case=3 alloc
+UToCOem st=00000000 L=3 M=20 B=orig d=7841ffcccccccccccccccccccccccccccccccccccccc
+  case=3 max=20
+UToCOem st=00000000 L=3 M=6 B=orig d=7841ffcccccccccc
+  case=3 max=6
+UToCOem st=00000000 L=3 M=5 B=orig d=7841ffcccccccc
+  case=3 max=5
+UToCOem st=00000000 L=3 M=4 B=orig d=7841ffcccccc
+  case=3 max=4
+UToCOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=3 max=0
+UToCOem st=c0000162 L=4 M=0 B=null
+  case=4 alloc
+UToCOem st=c0000162 L=4 M=20 B=orig d=61623f63cccccccccccccccccccccccccccccccccccc
+  case=4 max=20
+UToCOem st=c0000162 L=4 M=6 B=orig d=61623f63cccccccc
+  case=4 max=6
+UToCOem st=c0000162 L=4 M=5 B=orig d=61623f63cccccc
+  case=4 max=5
+UToCOem st=c0000162 L=4 M=4 B=orig d=61623f63cccc
+  case=4 max=4
+UToCOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=4 max=0
+UToCOem st=00000000 L=1 M=1 B=heap size=1 d=80
+  case=5 alloc
+UToCOem st=00000000 L=1 M=20 B=orig d=80cccccccccccccccccccccccccccccccccccccccccc
+  case=5 max=20
+UToCOem st=00000000 L=1 M=6 B=orig d=80cccccccccccccc
+  case=5 max=6
+UToCOem st=00000000 L=1 M=5 B=orig d=80cccccccccccc
+  case=5 max=5
+UToCOem st=00000000 L=1 M=4 B=orig d=80cccccccccc
+  case=5 max=4
+UToCOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=5 max=0
+UToCOem st=00000000 L=2 M=2 B=heap size=2 d=6162
+  case=odd
+UToCOem bigfffe st=00000000 L=32767 M=32767
+UToCOem bigfffe_multi st=00000000 L=32767 M=32767
+UToUTF8 st=00000000 L=6 M=7 B=heap size=7 d=68c3a96c6c6f00
+  case=0 alloc
+UToUTF8 st=00000000 L=6 M=20 B=orig d=68c3a96c6c6f00cccccccccccccccccccccccccccccc
+  case=0 max=20
+UToUTF8 st=c0000023 L=4369 M=6 B=orig d=68c3a96c6ccccccc
+  case=0 max=6
+UToUTF8 st=c0000023 L=4369 M=5 B=orig d=68c3a96ccccccc
+  case=0 max=5
+UToUTF8 st=c0000023 L=4369 M=4 B=orig d=68c3a9cccccc
+  case=0 max=4
+UToUTF8 st=80000005 L=4369 M=0 B=orig d=cccc
+  case=0 max=0
+UToUTF8 st=00000000 L=0 M=1 B=heap size=1 d=00
+  case=1 alloc
+UToUTF8 st=00000000 L=0 M=20 B=orig d=00cccccccccccccccccccccccccccccccccccccccccc
+  case=1 max=20
+UToUTF8 st=00000000 L=0 M=6 B=orig d=00cccccccccccccc
+  case=1 max=6
+UToUTF8 st=00000000 L=0 M=5 B=orig d=00cccccccccccc
+  case=1 max=5
+UToUTF8 st=00000000 L=0 M=4 B=orig d=00cccccccccc
+  case=1 max=4
+UToUTF8 st=80000005 L=4369 M=0 B=orig d=cccc
+  case=1 max=0
+UToUTF8 st=00000000 L=5 M=6 B=heap size=6 d=61e4b8806200
+  case=2 alloc
+UToUTF8 st=00000000 L=5 M=20 B=orig d=61e4b8806200cccccccccccccccccccccccccccccccc
+  case=2 max=20
+UToUTF8 st=00000000 L=5 M=6 B=orig d=61e4b8806200cccc
+  case=2 max=6
+UToUTF8 st=c0000023 L=4369 M=5 B=orig d=61e4b880cccccc
+  case=2 max=5
+UToUTF8 st=c0000023 L=4369 M=4 B=orig d=61cccccccccc
+  case=2 max=4
+UToUTF8 st=80000005 L=4369 M=0 B=orig d=cccc
+  case=2 max=0
+UToUTF8 st=00000000 L=5 M=6 B=heap size=6 d=78c480c3bf00
+  case=3 alloc
+UToUTF8 st=00000000 L=5 M=20 B=orig d=78c480c3bf00cccccccccccccccccccccccccccccccc
+  case=3 max=20
+UToUTF8 st=00000000 L=5 M=6 B=orig d=78c480c3bf00cccc
+  case=3 max=6
+UToUTF8 st=c0000023 L=4369 M=5 B=orig d=78c480cccccccc
+  case=3 max=5
+UToUTF8 st=c0000023 L=4369 M=4 B=orig d=78c480cccccc
+  case=3 max=4
+UToUTF8 st=80000005 L=4369 M=0 B=orig d=cccc
+  case=3 max=0
+UToUTF8 st=00000107 L=6 M=7 B=heap size=7 d=6162efbfbd6300
+  case=4 alloc
+UToUTF8 st=00000107 L=6 M=20 B=orig d=6162efbfbd6300cccccccccccccccccccccccccccccc
+  case=4 max=20
+UToUTF8 st=c0000023 L=4369 M=6 B=orig d=6162efbfbdcccccc
+  case=4 max=6
+UToUTF8 st=c0000023 L=4369 M=5 B=orig d=6162cccccccccc
+  case=4 max=5
+UToUTF8 st=c0000023 L=4369 M=4 B=orig d=6162cccccccc
+  case=4 max=4
+UToUTF8 st=80000005 L=4369 M=0 B=orig d=cccc
+  case=4 max=0
+UToUTF8 st=00000000 L=3 M=4 B=heap size=4 d=e282ac00
+  case=5 alloc
+UToUTF8 st=00000000 L=3 M=20 B=orig d=e282ac00cccccccccccccccccccccccccccccccccccc
+  case=5 max=20
+UToUTF8 st=00000000 L=3 M=6 B=orig d=e282ac00cccccccc
+  case=5 max=6
+UToUTF8 st=00000000 L=3 M=5 B=orig d=e282ac00cccccc
+  case=5 max=5
+UToUTF8 st=00000000 L=3 M=4 B=orig d=e282ac00cccc
+  case=5 max=4
+UToUTF8 st=80000005 L=4369 M=0 B=orig d=cccc
+  case=5 max=0
+UToUTF8 st=c00000f3 L=52428 M=0 B=null
+  case=odd
+UToUTF8 bigfffe st=00000000 L=32767 M=32768
+UToUTF8 bigfffe_multi st=00000000 L=32771 M=32772
+UpUToAnsi st=00000000 L=5 M=6 B=heap size=6 d=48c94c4c4f00
+  case=0 alloc
+UpUToAnsi st=00000000 L=5 M=20 B=orig d=48c94c4c4f00cccccccccccccccccccccccccccccccc
+  case=0 max=20
+UpUToAnsi st=00000000 L=5 M=6 B=orig d=48c94c4c4f00cccc
+  case=0 max=6
+UpUToAnsi st=80000005 L=4369 M=5 B=orig d=cccccccccccccc
+  case=0 max=5
+UpUToAnsi st=80000005 L=4369 M=4 B=orig d=cccccccccccc
+  case=0 max=4
+UpUToAnsi st=80000005 L=4369 M=0 B=orig d=cccc
+  case=0 max=0
+UpUToAnsi st=00000000 L=0 M=1 B=heap size=1 d=00
+  case=1 alloc
+UpUToAnsi st=00000000 L=0 M=20 B=orig d=00cccccccccccccccccccccccccccccccccccccccccc
+  case=1 max=20
+UpUToAnsi st=00000000 L=0 M=6 B=orig d=00cccccccccccccc
+  case=1 max=6
+UpUToAnsi st=00000000 L=0 M=5 B=orig d=00cccccccccccc
+  case=1 max=5
+UpUToAnsi st=00000000 L=0 M=4 B=orig d=00cccccccccc
+  case=1 max=4
+UpUToAnsi st=80000005 L=4369 M=0 B=orig d=cccc
+  case=1 max=0
+UpUToAnsi st=00000000 L=3 M=4 B=heap size=4 d=413f4200
+  case=2 alloc
+UpUToAnsi st=00000000 L=3 M=20 B=orig d=413f4200cccccccccccccccccccccccccccccccccccc
+  case=2 max=20
+UpUToAnsi st=00000000 L=3 M=6 B=orig d=413f4200cccccccc
+  case=2 max=6
+UpUToAnsi st=00000000 L=3 M=5 B=orig d=413f4200cccccc
+  case=2 max=5
+UpUToAnsi st=00000000 L=3 M=4 B=orig d=413f4200cccc
+  case=2 max=4
+UpUToAnsi st=80000005 L=4369 M=0 B=orig d=cccc
+  case=2 max=0
+UpUToAnsi st=00000000 L=3 M=4 B=heap size=4 d=58419f00
+  case=3 alloc
+UpUToAnsi st=00000000 L=3 M=20 B=orig d=58419f00cccccccccccccccccccccccccccccccccccc
+  case=3 max=20
+UpUToAnsi st=00000000 L=3 M=6 B=orig d=58419f00cccccccc
+  case=3 max=6
+UpUToAnsi st=00000000 L=3 M=5 B=orig d=58419f00cccccc
+  case=3 max=5
+UpUToAnsi st=00000000 L=3 M=4 B=orig d=58419f00cccc
+  case=3 max=4
+UpUToAnsi st=80000005 L=4369 M=0 B=orig d=cccc
+  case=3 max=0
+UpUToAnsi st=00000000 L=4 M=5 B=heap size=5 d=41423f4300
+  case=4 alloc
+UpUToAnsi st=00000000 L=4 M=20 B=orig d=41423f4300cccccccccccccccccccccccccccccccccc
+  case=4 max=20
+UpUToAnsi st=00000000 L=4 M=6 B=orig d=41423f4300cccccc
+  case=4 max=6
+UpUToAnsi st=00000000 L=4 M=5 B=orig d=41423f4300cccc
+  case=4 max=5
+UpUToAnsi st=80000005 L=4369 M=4 B=orig d=cccccccccccc
+  case=4 max=4
+UpUToAnsi st=80000005 L=4369 M=0 B=orig d=cccc
+  case=4 max=0
+UpUToAnsi st=00000000 L=1 M=2 B=heap size=2 d=8000
+  case=5 alloc
+UpUToAnsi st=00000000 L=1 M=20 B=orig d=8000cccccccccccccccccccccccccccccccccccccccc
+  case=5 max=20
+UpUToAnsi st=00000000 L=1 M=6 B=orig d=8000cccccccccccc
+  case=5 max=6
+UpUToAnsi st=00000000 L=1 M=5 B=orig d=8000cccccccccc
+  case=5 max=5
+UpUToAnsi st=00000000 L=1 M=4 B=orig d=8000cccccccc
+  case=5 max=4
+UpUToAnsi st=80000005 L=4369 M=0 B=orig d=cccc
+  case=5 max=0
+UpUToAnsi st=00000000 L=2 M=3 B=heap size=3 d=414200
+  case=odd
+UpUToAnsi bigfffe st=00000000 L=32767 M=32768
+UpUToAnsi bigfffe_multi st=00000000 L=32767 M=32768
+UpUToOem st=00000000 L=5 M=6 B=heap size=6 d=48904c4c4f00
+  case=0 alloc
+UpUToOem st=00000000 L=5 M=20 B=orig d=48904c4c4f00cccccccccccccccccccccccccccccccc
+  case=0 max=20
+UpUToOem st=00000000 L=5 M=6 B=orig d=48904c4c4f00cccc
+  case=0 max=6
+UpUToOem st=80000005 L=4369 M=5 B=orig d=cccccccccccccc
+  case=0 max=5
+UpUToOem st=80000005 L=4369 M=4 B=orig d=cccccccccccc
+  case=0 max=4
+UpUToOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=0 max=0
+UpUToOem st=00000000 L=0 M=1 B=heap size=1 d=00
+  case=1 alloc
+UpUToOem st=00000000 L=0 M=20 B=orig d=00cccccccccccccccccccccccccccccccccccccccccc
+  case=1 max=20
+UpUToOem st=00000000 L=0 M=6 B=orig d=00cccccccccccccc
+  case=1 max=6
+UpUToOem st=00000000 L=0 M=5 B=orig d=00cccccccccccc
+  case=1 max=5
+UpUToOem st=00000000 L=0 M=4 B=orig d=00cccccccccc
+  case=1 max=4
+UpUToOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=1 max=0
+UpUToOem st=c0000162 L=3 M=0 B=null
+  case=2 alloc
+UpUToOem st=c0000162 L=3 M=20 B=orig d=413f4200cccccccccccccccccccccccccccccccccccc
+  case=2 max=20
+UpUToOem st=c0000162 L=3 M=6 B=orig d=413f4200cccccccc
+  case=2 max=6
+UpUToOem st=c0000162 L=3 M=5 B=orig d=413f4200cccccc
+  case=2 max=5
+UpUToOem st=c0000162 L=3 M=4 B=orig d=413f4200cccc
+  case=2 max=4
+UpUToOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=2 max=0
+UpUToOem st=00000000 L=3 M=4 B=heap size=4 d=58415900
+  case=3 alloc
+UpUToOem st=00000000 L=3 M=20 B=orig d=58415900cccccccccccccccccccccccccccccccccccc
+  case=3 max=20
+UpUToOem st=00000000 L=3 M=6 B=orig d=58415900cccccccc
+  case=3 max=6
+UpUToOem st=00000000 L=3 M=5 B=orig d=58415900cccccc
+  case=3 max=5
+UpUToOem st=00000000 L=3 M=4 B=orig d=58415900cccc
+  case=3 max=4
+UpUToOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=3 max=0
+UpUToOem st=c0000162 L=4 M=0 B=null
+  case=4 alloc
+UpUToOem st=c0000162 L=4 M=20 B=orig d=41423f4300cccccccccccccccccccccccccccccccccc
+  case=4 max=20
+UpUToOem st=c0000162 L=4 M=6 B=orig d=41423f4300cccccc
+  case=4 max=6
+UpUToOem st=c0000162 L=4 M=5 B=orig d=41423f4300cccc
+  case=4 max=5
+UpUToOem st=80000005 L=4369 M=4 B=orig d=cccccccccccc
+  case=4 max=4
+UpUToOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=4 max=0
+UpUToOem st=c0000162 L=1 M=0 B=null
+  case=5 alloc
+UpUToOem st=c0000162 L=1 M=20 B=orig d=3f00cccccccccccccccccccccccccccccccccccccccc
+  case=5 max=20
+UpUToOem st=c0000162 L=1 M=6 B=orig d=3f00cccccccccccc
+  case=5 max=6
+UpUToOem st=c0000162 L=1 M=5 B=orig d=3f00cccccccccc
+  case=5 max=5
+UpUToOem st=c0000162 L=1 M=4 B=orig d=3f00cccccccc
+  case=5 max=4
+UpUToOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=5 max=0
+UpUToOem st=00000000 L=2 M=3 B=heap size=3 d=414200
+  case=odd
+UpUToOem bigfffe st=00000000 L=32767 M=32768
+UpUToOem bigfffe_multi st=c0000162 L=32767 M=0
+UpUToCOem st=00000000 L=5 M=5 B=heap size=5 d=48904c4c4f
+  case=0 alloc
+UpUToCOem st=00000000 L=5 M=20 B=orig d=48904c4c4fcccccccccccccccccccccccccccccccccc
+  case=0 max=20
+UpUToCOem st=00000000 L=5 M=6 B=orig d=48904c4c4fcccccc
+  case=0 max=6
+UpUToCOem st=00000000 L=5 M=5 B=orig d=48904c4c4fcccc
+  case=0 max=5
+UpUToCOem st=80000005 L=4369 M=4 B=orig d=cccccccccccc
+  case=0 max=4
+UpUToCOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=0 max=0
+UpUToCOem st=00000000 L=0 M=0 B=null
+  case=1 alloc
+UpUToCOem st=00000000 L=0 M=0 B=null
+  case=1 max=20
+UpUToCOem st=00000000 L=0 M=0 B=null
+  case=1 max=6
+UpUToCOem st=00000000 L=0 M=0 B=null
+  case=1 max=5
+UpUToCOem st=00000000 L=0 M=0 B=null
+  case=1 max=4
+UpUToCOem st=00000000 L=0 M=0 B=null
+  case=1 max=0
+UpUToCOem st=c0000162 L=3 M=0 B=null
+  case=2 alloc
+UpUToCOem st=c0000162 L=3 M=20 B=orig d=413f42cccccccccccccccccccccccccccccccccccccc
+  case=2 max=20
+UpUToCOem st=c0000162 L=3 M=6 B=orig d=413f42cccccccccc
+  case=2 max=6
+UpUToCOem st=c0000162 L=3 M=5 B=orig d=413f42cccccccc
+  case=2 max=5
+UpUToCOem st=c0000162 L=3 M=4 B=orig d=413f42cccccc
+  case=2 max=4
+UpUToCOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=2 max=0
+UpUToCOem st=00000000 L=3 M=3 B=heap size=3 d=584159
+  case=3 alloc
+UpUToCOem st=00000000 L=3 M=20 B=orig d=584159cccccccccccccccccccccccccccccccccccccc
+  case=3 max=20
+UpUToCOem st=00000000 L=3 M=6 B=orig d=584159cccccccccc
+  case=3 max=6
+UpUToCOem st=00000000 L=3 M=5 B=orig d=584159cccccccc
+  case=3 max=5
+UpUToCOem st=00000000 L=3 M=4 B=orig d=584159cccccc
+  case=3 max=4
+UpUToCOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=3 max=0
+UpUToCOem st=c0000162 L=4 M=0 B=null
+  case=4 alloc
+UpUToCOem st=c0000162 L=4 M=20 B=orig d=41423f43cccccccccccccccccccccccccccccccccccc
+  case=4 max=20
+UpUToCOem st=c0000162 L=4 M=6 B=orig d=41423f43cccccccc
+  case=4 max=6
+UpUToCOem st=c0000162 L=4 M=5 B=orig d=41423f43cccccc
+  case=4 max=5
+UpUToCOem st=c0000162 L=4 M=4 B=orig d=41423f43cccc
+  case=4 max=4
+UpUToCOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=4 max=0
+UpUToCOem st=c0000162 L=1 M=0 B=null
+  case=5 alloc
+UpUToCOem st=c0000162 L=1 M=20 B=orig d=3fcccccccccccccccccccccccccccccccccccccccccc
+  case=5 max=20
+UpUToCOem st=c0000162 L=1 M=6 B=orig d=3fcccccccccccccc
+  case=5 max=6
+UpUToCOem st=c0000162 L=1 M=5 B=orig d=3fcccccccccccc
+  case=5 max=5
+UpUToCOem st=c0000162 L=1 M=4 B=orig d=3fcccccccccc
+  case=5 max=4
+UpUToCOem st=80000005 L=4369 M=0 B=orig d=cccc
+  case=5 max=0
+UpUToCOem st=00000000 L=2 M=2 B=heap size=2 d=4142
+  case=odd
+UpUToCOem bigfffe st=00000000 L=32767 M=32767
+UpUToCOem bigfffe_multi st=c0000162 L=32767 M=0
+UpcaseU st=00000000 L=14 M=14 B=heap size=14 d=41004200c90078013101c2035a00
+  case=0 alloc
+UpcaseU st=00000000 L=14 M=40 B=orig d=41004200c90078013101c2035a00cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  case=0 max=40
+UpcaseU st=00000000 L=14 M=14 B=orig d=41004200c90078013101c2035a00cccc
+  case=0 max=14
+UpcaseU st=80000005 L=4369 M=12 B=orig d=cccccccccccccccccccccccccccc
+  case=0 max=12
+UpcaseU st=80000005 L=4369 M=0 B=orig d=cccc
+  case=0 max=0
+UpcaseU st=00000000 L=0 M=0 B=heap size=0 d=
+  case=1 alloc
+UpcaseU st=00000000 L=0 M=40 B=orig d=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  case=1 max=40
+UpcaseU st=00000000 L=0 M=14 B=orig d=cccccccccccccccccccccccccccccccc
+  case=1 max=14
+UpcaseU st=00000000 L=0 M=12 B=orig d=cccccccccccccccccccccccccccc
+  case=1 max=12
+UpcaseU st=00000000 L=0 M=0 B=orig d=cccc
+  case=1 max=0
+UpcaseU st=00000000 L=5 M=5 B=heap size=5 d=41004200c0
+  case=odd
+UpcaseU st=00000000 L=6 M=8 B=orig d=4100420043000000cccc
+  case=inplace
+DowncaseU st=00000000 L=14 M=14 B=heap size=14 d=61006200e900ff003101c2037a00
+  case=0 alloc
+DowncaseU st=00000000 L=14 M=40 B=orig d=61006200e900ff003101c2037a00cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  case=0 max=40
+DowncaseU st=00000000 L=14 M=14 B=orig d=61006200e900ff003101c2037a00cccc
+  case=0 max=14
+DowncaseU st=80000005 L=4369 M=12 B=orig d=cccccccccccccccccccccccccccc
+  case=0 max=12
+DowncaseU st=80000005 L=4369 M=0 B=orig d=cccc
+  case=0 max=0
+DowncaseU st=00000000 L=0 M=0 B=heap size=0 d=
+  case=1 alloc
+DowncaseU st=00000000 L=0 M=40 B=orig d=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+  case=1 max=40
+DowncaseU st=00000000 L=0 M=14 B=orig d=cccccccccccccccccccccccccccccccc
+  case=1 max=14
+DowncaseU st=00000000 L=0 M=12 B=orig d=cccccccccccccccccccccccccccc
+  case=1 max=12
+DowncaseU st=00000000 L=0 M=0 B=orig d=cccc
+  case=1 max=0
+DowncaseU st=00000000 L=5 M=5 B=heap size=5 d=61006200c0
+  case=odd
+DowncaseU st=00000000 L=6 M=8 B=orig d=6100620063000000cccc
+  case=inplace
+FreeAnsi after=0000000000000000
+FreeOem after=0300040000a41c01
+FreeUTF8 after=0000000000000000
+FreeAnsi nullbuf after=cccccccc00000000
+FreeOem nullbuf after=cccccccc00000000
+FreeUTF8 nullbuf after=cccccccc00000000
+FreeAnsi heapalloc after=0000000000000000 valid=1
+CmpStr 0 ci=0 cmp=0 eq=1 pre=1
+CmpStr 0 ci=1 cmp=0 eq=1 pre=1
+CmpStr 1 ci=0 cmp=-1 eq=0 pre=0
+CmpStr 1 ci=1 cmp=-1 eq=0 pre=0
+CmpStr 2 ci=0 cmp=1 eq=0 pre=0
+CmpStr 2 ci=1 cmp=1 eq=0 pre=0
+CmpStr 3 ci=0 cmp=32 eq=0 pre=0
+CmpStr 3 ci=1 cmp=0 eq=1 pre=1
+CmpStr 4 ci=0 cmp=-1 eq=0 pre=1
+CmpStr 4 ci=1 cmp=-1 eq=0 pre=1
+CmpStr 5 ci=0 cmp=1 eq=0 pre=0
+CmpStr 5 ci=1 cmp=1 eq=0 pre=0
+CmpStr 6 ci=0 cmp=0 eq=1 pre=1
+CmpStr 6 ci=1 cmp=0 eq=1 pre=1
+CmpStr 7 ci=0 cmp=32 eq=0 pre=0
+CmpStr 7 ci=1 cmp=32 eq=0 pre=0
+CmpStr 8 ci=0 cmp=-136 eq=0 pre=0
+CmpStr 8 ci=1 cmp=-168 eq=0 pre=0
+CmpStr 9 ci=0 cmp=-3 eq=0 pre=1
+CmpStr 9 ci=1 cmp=-3 eq=0 pre=1
+CmpStr 10 ci=0 cmp=1 eq=0 pre=0
+CmpStr 10 ci=1 cmp=1 eq=0 pre=0
+CmpStr 11 ci=0 cmp=96 eq=0 pre=0
+CmpStr 11 ci=1 cmp=96 eq=0 pre=0
+CmpStr 12 ci=0 cmp=-6 eq=0 pre=0
+CmpStr 12 ci=1 cmp=26 eq=0 pre=0
+CmpStr 13 ci=0 cmp=-1 eq=0 pre=1
+CmpStr 13 ci=1 cmp=-1 eq=0 pre=1
+CmpStr 14 ci=0 cmp=-2 eq=0 pre=0
+CmpStr 14 ci=1 cmp=30 eq=0 pre=0
+CmpU 0 ci=0 cmp=0 cmps=0 eq=1 pre=1
+CmpU 0 ci=1 cmp=0 cmps=0 eq=1 pre=1
+CmpU 1 ci=0 cmp=-1 cmps=-1 eq=0 pre=0
+CmpU 1 ci=1 cmp=-1 cmps=-1 eq=0 pre=0
+CmpU 2 ci=0 cmp=1 cmps=1 eq=0 pre=0
+CmpU 2 ci=1 cmp=1 cmps=1 eq=0 pre=0
+CmpU 3 ci=0 cmp=32 cmps=32 eq=0 pre=0
+CmpU 3 ci=1 cmp=0 cmps=0 eq=1 pre=1
+CmpU 4 ci=0 cmp=-1 cmps=-1 eq=0 pre=1
+CmpU 4 ci=1 cmp=-1 cmps=-1 eq=0 pre=1
+CmpU 5 ci=0 cmp=1 cmps=1 eq=0 pre=0
+CmpU 5 ci=1 cmp=1 cmps=1 eq=0 pre=0
+CmpU 6 ci=0 cmp=0 cmps=0 eq=1 pre=1
+CmpU 6 ci=1 cmp=0 cmps=0 eq=1 pre=1
+CmpU 7 ci=0 cmp=32 cmps=32 eq=0 pre=0
+CmpU 7 ci=1 cmp=0 cmps=0 eq=1 pre=1
+CmpU 8 ci=0 cmp=-65438 cmps=-65438 eq=0 pre=0
+CmpU 8 ci=1 cmp=-65470 cmps=-65470 eq=0 pre=0
+CmpU 9 ci=0 cmp=-3 cmps=-3 eq=0 pre=1
+CmpU 9 ci=1 cmp=-3 cmps=-3 eq=0 pre=1
+CmpU 10 ci=0 cmp=1 cmps=1 eq=0 pre=0
+CmpU 10 ci=1 cmp=1 cmps=1 eq=0 pre=0
+CmpU 11 ci=0 cmp=232 cmps=232 eq=0 pre=0
+CmpU 11 ci=1 cmp=232 cmps=232 eq=0 pre=0
+CmpU 12 ci=0 cmp=-6 cmps=-6 eq=0 pre=0
+CmpU 12 ci=1 cmp=26 cmps=26 eq=0 pre=0
+CmpU 13 ci=0 cmp=-1 cmps=-1 eq=0 pre=1
+CmpU 13 ci=1 cmp=-1 cmps=-1 eq=0 pre=1
+CmpU 14 ci=0 cmp=-2 cmps=-2 eq=0 pre=0
+CmpU 14 ci=1 cmp=30 cmps=30 eq=0 pre=0
+CmpU 15 ci=0 cmp=31 cmps=31 eq=0 pre=0
+CmpU 15 ci=1 cmp=31 cmps=31 eq=0 pre=0
+CmpU 16 ci=0 cmp=-121 cmps=-121 eq=0 pre=0
+CmpU 16 ci=1 cmp=0 cmps=0 eq=1 pre=1
+CmpU odd cmp=0 eq=0 pre=0
+CmpU odd2 cmp=0 eq=0 pre=1
+CmpUs zero=0
+CopyString st=00000000 L=5 M=10 B=orig d=68656c6c6fcccccccccccccc
+CopyUString st=00000000 L=10 M=20 B=orig d=680065006c006c006f000000cccccccccccccccccccc
+CopyString st=00000000 L=5 M=6 B=orig d=68656c6c6fcccccc
+CopyUString st=00000000 L=10 M=12 B=orig d=680065006c006c006f000000cccc
+CopyString st=00000000 L=5 M=5 B=orig d=68656c6c6fcccc
+CopyUString st=00000000 L=10 M=10 B=orig d=680065006c006c006f00cccc
+CopyString st=00000000 L=3 M=3 B=orig d=68656ccccc
+CopyUString st=00000000 L=6 M=6 B=orig d=680065006c00cccc
+CopyString st=00000000 L=0 M=0 B=orig d=cccc
+CopyUString st=00000000 L=0 M=0 B=orig d=cccc
+CopyString null st=00000000 L=0 M=10 B=orig d=cccccccccccccccccccccccc
+CopyUString null st=00000000 L=0 M=10 B=orig d=cccccccccccccccccccccccc
+CopyUString oddsrc st=00000000 L=5 M=20 B=orig d=680065000000cccccccccccccccccccccccccccccccc
+CopyUString odddst st=00000000 L=7 M=7 B=orig d=680065006c006ccccc
+AppendStr st=00000000 L=5 M=10 B=orig d=6162636465cccccccccccccc
+AppendAsciiz st=00000000 L=5 M=10 B=orig d=6162636465cccccccccccccc
+AppendUStr st=00000000 L=10 M=20 B=orig d=610062006300640065000000cccccccccccccccccccc
+AppendU st=00000000 L=10 M=20 B=orig d=610062006300640065000000cccccccccccccccccccc
+AppendStr st=00000000 L=5 M=6 B=orig d=6162636465cccccc
+AppendAsciiz st=00000000 L=5 M=6 B=orig d=6162636465cccccc
+AppendUStr st=00000000 L=10 M=12 B=orig d=610062006300640065000000cccc
+AppendU st=00000000 L=10 M=12 B=orig d=610062006300640065000000cccc
+AppendStr st=00000000 L=5 M=5 B=orig d=6162636465cccc
+AppendAsciiz st=00000000 L=5 M=5 B=orig d=6162636465cccc
+AppendUStr st=00000000 L=10 M=10 B=orig d=61006200630064006500cccc
+AppendU st=00000000 L=10 M=10 B=orig d=61006200630064006500cccc
+AppendStr st=c0000023 L=2 M=4 B=orig d=6162cccccccc
+AppendAsciiz st=c0000023 L=2 M=4 B=orig d=6162cccccccc
+AppendUStr st=c0000023 L=4 M=8 B=orig d=61006200cccccccccccc
+AppendU st=c0000023 L=4 M=8 B=orig d=61006200cccccccccccc
+AppendStr st=c0000023 L=2 M=2 B=orig d=6162cccc
+AppendAsciiz st=c0000023 L=2 M=2 B=orig d=6162cccc
+AppendUStr st=c0000023 L=4 M=4 B=orig d=61006200cccc
+AppendU st=c0000023 L=4 M=4 B=orig d=61006200cccc
+AppendStr empty st=00000000 L=2 M=2 B=orig d=cccccccc
+AppendAsciiz null st=00000000 L=2 M=2 B=orig d=cccccccc
+AppendU null st=00000000 L=4 M=4 B=orig d=cccccccccccc
+AppendUStr empty st=00000000 L=4 M=4 B=orig d=cccccccccccc
+AppendUStr oddsrc st=00000000 L=9 M=20 B=orig d=61006200630064000000cccccccccccccccccccccccc
+AppendUStr odddst st=00000000 L=9 M=20 B=orig d=61006300640065000000cccccccccccccccccccccccc
+UpperString st=00000000 L=6 M=10 B=orig d=4142e9ffb55acccccccccccc
+UpperString st=00000000 L=6 M=6 B=orig d=4142e9ffb55acccc
+UpperString st=00000000 L=3 M=3 B=orig d=4142e9cccc
+UpperString st=00000000 L=0 M=0 B=orig d=cccc
+UpperString inplace st=00000000 L=3 M=4 B=orig d=41424300cccc
+CreateU st=00000001 L=10 M=12 B=heap size=12 d=680065006c006c006f000000
+CreateU empty st=00000001 L=0 M=2 B=heap size=2 d=0000
+CreateUA st=00000001 L=10 M=12 B=heap size=12 d=6800e9006c006c006f000000
+CreateUA empty st=00000001 L=0 M=2 B=heap size=2 d=0000
+CreateU big r=0 L=52428 M=52428
+CreateU 32766 r=1 L=65532 M=65534
+CreateU 32767 r=0 L=52428 M=52428
+CreateUA big r=0 L=52428 M=52428
+CreateUA 32766 r=1 L=65532 M=65534
+CreateUA 32767 r=0 L=52428 M=52428
+Dup src=0 flags=0 st=00000000 L=6 M=6 B=heap size=6 d=610062006300
+Dup src=0 flags=1 st=00000000 L=6 M=8 B=heap size=8 d=6100620063000000
+Dup src=0 flags=2 st=c000000d L=52428 M=52428 B=untouched
+Dup src=0 flags=3 st=00000000 L=6 M=8 B=heap size=8 d=6100620063000000
+Dup src=0 flags=4 st=c000000d L=52428 M=52428 B=untouched
+Dup src=0 flags=80000000 st=c000000d L=52428 M=52428 B=untouched
+Dup src=1 flags=0 st=00000000 L=0 M=0 B=null
+Dup src=1 flags=1 st=00000000 L=0 M=0 B=null
+Dup src=1 flags=2 st=c000000d L=52428 M=52428 B=untouched
+Dup src=1 flags=3 st=00000000 L=0 M=2 B=heap size=2 d=0000
+Dup src=1 flags=4 st=c000000d L=52428 M=52428 B=untouched
+Dup src=1 flags=80000000 st=c000000d L=52428 M=52428 B=untouched
+Dup src=2 flags=0 st=00000000 L=0 M=0 B=null
+Dup src=2 flags=1 st=00000000 L=0 M=0 B=null
+Dup src=2 flags=2 st=c000000d L=52428 M=52428 B=untouched
+Dup src=2 flags=3 st=00000000 L=0 M=2 B=heap size=2 d=0000
+Dup src=2 flags=4 st=c000000d L=52428 M=52428 B=untouched
+Dup src=2 flags=80000000 st=c000000d L=52428 M=52428 B=untouched
+Dup src=3 flags=0 st=c000000d L=52428 M=52428 B=untouched
+Dup src=3 flags=1 st=c000000d L=52428 M=52428 B=untouched
+Dup src=3 flags=2 st=c000000d L=52428 M=52428 B=untouched
+Dup src=3 flags=3 st=c000000d L=52428 M=52428 B=untouched
+Dup src=3 flags=4 st=c000000d L=52428 M=52428 B=untouched
+Dup src=3 flags=80000000 st=c000000d L=52428 M=52428 B=untouched
+Dup src=4 flags=0 st=c000000d L=52428 M=52428 B=untouched
+Dup src=4 flags=1 st=c000000d L=52428 M=52428 B=untouched
+Dup src=4 flags=2 st=c000000d L=52428 M=52428 B=untouched
+Dup src=4 flags=3 st=c000000d L=52428 M=52428 B=untouched
+Dup src=4 flags=4 st=c000000d L=52428 M=52428 B=untouched
+Dup src=4 flags=80000000 st=c000000d L=52428 M=52428 B=untouched
+Dup src=5 flags=0 st=00000000 L=65534 M=65534
+Dup src=5 flags=1 st=c0000106 L=52428 M=52428
+Dup src=5 flags=2 st=c000000d L=52428 M=52428
+Dup src=5 flags=3 st=c0000106 L=52428 M=52428
+Dup src=5 flags=4 st=c000000d L=52428 M=52428
+Dup src=5 flags=80000000 st=c000000d L=52428 M=52428
+Dup nullsrc f0 st=00000000 L=0 M=0 B=null
+Dup nullsrc f2 st=c000000d L=52428 M=52428 B=untouched
+Dup nullsrc f3 st=00000000 L=0 M=2 B=heap size=2 d=0000
+Dup nulldst st=c000000d
+Erase st=00000000 L=0 M=10 B=orig d=000000000000000000006600
+Erase odd st=00000000 L=0 M=7 B=orig d=000000000000000065
+Erase nullbuf L=6 M=10
+FindChar set=0 f=0 st=00000000 pos=10
+FindChar set=0 f=1 st=00000000 pos=14
+FindChar set=0 f=2 st=00000000 pos=2
+FindChar set=0 f=3 st=00000000 pos=20
+FindChar set=0 f=4 st=00000000 pos=10
+FindChar set=0 f=5 st=00000000 pos=14
+FindChar set=0 f=6 st=00000000 pos=2
+FindChar set=0 f=7 st=00000000 pos=20
+FindChar set=0 f=8 st=c000000d pos=0
+FindChar set=1 f=0 st=c0000225 pos=0
+FindChar set=1 f=1 st=c0000225 pos=0
+FindChar set=1 f=2 st=00000000 pos=2
+FindChar set=1 f=3 st=00000000 pos=20
+FindChar set=1 f=4 st=c0000225 pos=0
+FindChar set=1 f=5 st=c0000225 pos=0
+FindChar set=1 f=6 st=00000000 pos=2
+FindChar set=1 f=7 st=00000000 pos=20
+FindChar set=1 f=8 st=c000000d pos=0
+FindChar set=2 f=0 st=c0000225 pos=0
+FindChar set=2 f=1 st=c0000225 pos=0
+FindChar set=2 f=2 st=00000000 pos=2
+FindChar set=2 f=3 st=00000000 pos=20
+FindChar set=2 f=4 st=00000000 pos=10
+FindChar set=2 f=5 st=00000000 pos=14
+FindChar set=2 f=6 st=00000000 pos=2
+FindChar set=2 f=7 st=00000000 pos=20
+FindChar set=2 f=8 st=c000000d pos=0
+FindChar set=3 f=0 st=00000000 pos=2
+FindChar set=3 f=1 st=00000000 pos=18
+FindChar set=3 f=2 st=00000000 pos=10
+FindChar set=3 f=3 st=00000000 pos=20
+FindChar set=3 f=4 st=00000000 pos=2
+FindChar set=3 f=5 st=00000000 pos=18
+FindChar set=3 f=6 st=00000000 pos=10
+FindChar set=3 f=7 st=00000000 pos=20
+FindChar set=3 f=8 st=c000000d pos=0
+FindChar set=4 f=0 st=c0000225 pos=0
+FindChar set=4 f=1 st=c0000225 pos=0
+FindChar set=4 f=2 st=00000000 pos=2
+FindChar set=4 f=3 st=00000000 pos=20
+FindChar set=4 f=4 st=c0000225 pos=0
+FindChar set=4 f=5 st=c0000225 pos=0
+FindChar set=4 f=6 st=00000000 pos=2
+FindChar set=4 f=7 st=00000000 pos=20
+FindChar set=4 f=8 st=c000000d pos=0
+FindChar set=5 f=0 st=00000000 pos=22
+FindChar set=5 f=1 st=00000000 pos=20
+FindChar set=5 f=2 st=00000000 pos=2
+FindChar set=5 f=3 st=00000000 pos=18
+FindChar set=5 f=4 st=00000000 pos=22
+FindChar set=5 f=5 st=00000000 pos=20
+FindChar set=5 f=6 st=00000000 pos=2
+FindChar set=5 f=7 st=00000000 pos=18
+FindChar set=5 f=8 st=c000000d pos=0
+FindChar emptystr st=c0000225 pos=0
+FindChar emptystr end st=c0000225 pos=0
+FindChar emptystr compl st=c0000225 pos=0
+FindChar oddstr st=c000000d pos=0
+FindChar oddstr end st=c000000d pos=0
+FindChar ci_e st=00000000 pos=6
+FindChar ci_e2 st=00000000 pos=6
+FindChar ci_compl st=00000000 pos=2
+FindChar nullpos st=c000000d
+FindSub 0 ci=0 off=6
+FindSub 0 ci=1 off=6
+FindSub 1 ci=0 null
+FindSub 1 ci=1 off=6
+FindSub 2 ci=0 off=0
+FindSub 2 ci=1 off=0
+FindSub 3 ci=0 null
+FindSub 3 ci=1 null
+FindSub 4 ci=0 null
+FindSub 4 ci=1 null
+FindSub 5 ci=0 off=0
+FindSub 5 ci=1 off=0
+FindSub 6 ci=0 off=10
+FindSub 6 ci=1 off=10
+FindSub 7 ci=0 off=0
+FindSub 7 ci=1 off=0
+FindSub 8 ci=0 off=3
+FindSub 8 ci=1 off=3
+FindSub emptyempty base
+FindSub odd off=2
+FindSub oddsub off=1
+StrFromGUID st=00000000 L=76 M=78 B=heap size=78 d=7b00300031003200330034003500360037002d0038003900610062002d0063006400650066002d0030003100320033002d003400350036003700380039006100
+StrFromGUIDEx alloc st=00000000 L=76 M=78 B=heap size=78 d=7b00300031003200330034003500360037002d0038003900610062002d0063006400650066002d0030003100320033002d003400350036003700380039006100
+StrFromGUIDEx max=80 st=00000000 L=76 M=80 tail=66007d0000000000cccc head=7b0030003100
+StrFromGUIDEx max=78 st=00000000 L=76 M=78 tail=66007d000000cccccccc head=7b0030003100
+StrFromGUIDEx max=76 st=c0000023 L=4369 M=76 tail=cccccccccccccccccccc head=cccccccccccc
+StrFromGUIDEx max=10 st=c0000023 L=4369 M=10 tail=cccccccccccccccccccc head=cccccccccccc
+StrFromGUIDEx max=0 st=c0000023 L=4369 M=0 tail=cccccccccccccccccccc head=cccccccccccc
+GUIDFromStr 0 st=00000000 g=67452301ab89efcd0123456789abcdef
+GUIDFromStr 1 st=c000000d g=cccccccccccccccccccccccccccccccc
+GUIDFromStr 2 st=c000000d g=67452301ab89efcdcccccccccccccccc
+GUIDFromStr 3 st=c000000d g=67452301ab89efcdcccccccccccccccc
+GUIDFromStr 4 st=c000000d g=cccccccccccccccccccccccccccccccc
+GUIDFromStr 5 st=c000000d g=67452301ab89efcdcccccccccccccccc
+GUIDFromStr 6 st=00000000 g=67452301ab89efcd0123456789abcdef
+GUIDFromStr 7 st=00000000 g=67452301ab89efcd0123456789abcdef
+GUIDFromStr 8 st=c000000d g=cccccccccccccccccccccccccccccccc
+GUIDFromStr 9 st=c000000d g=67452301ab89efcdcccccccccccccccc
+GUIDFromStr 10 st=c000000d g=cccccccccccccccccccccccccccccccc
+GUIDFromStr 11 st=00000000 g=ffffffffffffffffffffffffffffffff
+GUIDFromStr 12 st=c000000d g=67452301ab89efcdcccccccccccccccc
+GUIDFromStr 13 st=c000000d g=cccccccccccccccccccccccccccccccc
+Hash 0 ci=0 alg=0 st=00000000 h=00000000
+Hash 0 ci=0 alg=1 st=00000000 h=00000000
+Hash 0 ci=0 alg=2 st=c000000d h=00000000
+Hash 0 ci=1 alg=0 st=00000000 h=00000000
+Hash 0 ci=1 alg=1 st=00000000 h=00000000
+Hash 0 ci=1 alg=2 st=c000000d h=00000000
+Hash 1 ci=0 alg=0 st=00000000 h=00000061
+Hash 1 ci=0 alg=1 st=00000000 h=00000061
+Hash 1 ci=0 alg=2 st=c000000d h=00000000
+Hash 1 ci=1 alg=0 st=00000000 h=00000041
+Hash 1 ci=1 alg=1 st=00000000 h=00000041
+Hash 1 ci=1 alg=2 st=c000000d h=00000000
+Hash 2 ci=0 alg=0 st=00000000 h=3025f862
+Hash 2 ci=0 alg=1 st=00000000 h=3025f862
+Hash 2 ci=0 alg=2 st=c000000d h=00000000
+Hash 2 ci=1 alg=0 st=00000000 h=20440042
+Hash 2 ci=1 alg=1 st=00000000 h=20440042
+Hash 2 ci=1 alg=2 st=c000000d h=00000000
+Hash 3 ci=0 alg=0 st=00000000 h=c908f484
+Hash 3 ci=0 alg=1 st=00000000 h=c908f484
+Hash 3 ci=0 alg=2 st=c000000d h=00000000
+Hash 3 ci=1 alg=0 st=00000000 h=32a8d484
+Hash 3 ci=1 alg=1 st=00000000 h=32a8d484
+Hash 3 ci=1 alg=2 st=c000000d h=00000000
+Hash 4 ci=0 alg=0 st=00000000 h=00e98757
+Hash 4 ci=0 alg=1 st=00000000 h=00e98757
+Hash 4 ci=0 alg=2 st=c000000d h=00000000
+Hash 4 ci=1 alg=0 st=00000000 h=00c97f77
+Hash 4 ci=1 alg=1 st=00000000 h=00c97f77
+Hash 4 ci=1 alg=2 st=c000000d h=00000000
+Hash 5 ci=0 alg=0 st=00000000 h=32a8d484
+Hash 5 ci=0 alg=1 st=00000000 h=32a8d484
+Hash 5 ci=0 alg=2 st=c000000d h=00000000
+Hash 5 ci=1 alg=0 st=00000000 h=32a8d484
+Hash 5 ci=1 alg=1 st=00000000 h=32a8d484
+Hash 5 ci=1 alg=2 st=c000000d h=00000000
+Hash 6 ci=0 alg=0 st=00000000 h=00000131
+Hash 6 ci=0 alg=1 st=00000000 h=00000131
+Hash 6 ci=0 alg=2 st=c000000d h=00000000
+Hash 6 ci=1 alg=0 st=00000000 h=00000131
+Hash 6 ci=1 alg=1 st=00000000 h=00000131
+Hash 6 ci=1 alg=2 st=c000000d h=00000000
+Hash alg=ffffffff st=c000000d h=00000000
+Hash nullstr st=c000000d
+Hash nullout st=c000000d
+Hash odd st=00000000 h=00611841
+Hash ci2 st=00000000 h=20440042
+CharToInt 0 st=00000000 v=0000007b
+UStrToInt 0 st=00000000 v=0000007b
+CharToInt 1 st=00000000 v=0000001a
+UStrToInt 1 st=00000000 v=0000001a
+CharToInt 2 st=00000000 v=00000000
+UStrToInt 2 st=00000000 v=00000000
+CharToInt 3 st=00000000 v=00000005
+UStrToInt 3 st=00000000 v=00000005
+CharToInt 4 st=00000000 v=0000000f
+UStrToInt 4 st=00000000 v=0000000f
+CharToInt 5 st=00000000 v=00000011
+UStrToInt 5 st=00000000 v=00000011
+CharToInt 6 st=00000000 v=fffffffb
+UStrToInt 6 st=00000000 v=fffffffb
+CharToInt 7 st=00000000 v=00000007
+UStrToInt 7 st=00000000 v=00000007
+CharToInt 8 st=00000000 v=0000002a
+UStrToInt 8 st=00000000 v=0000002a
+CharToInt 9 st=00000000 v=0000002a
+UStrToInt 9 st=00000000 v=0000002a
+CharToInt 10 st=00000000 v=000000ff
+UStrToInt 10 st=00000000 v=000000ff
+CharToInt 11 st=00000000 v=000000ff
+UStrToInt 11 st=00000000 v=000000ff
+CharToInt 12 st=c000000d v=deadbeef
+UStrToInt 12 st=c000000d v=00000000
+CharToInt 13 st=c000000d v=deadbeef
+UStrToInt 13 st=c000000d v=00000000
+CharToInt 14 st=00000000 v=00000005
+UStrToInt 14 st=00000000 v=00000005
+CharToInt 15 st=00000000 v=0000000f
+UStrToInt 15 st=00000000 v=0000000f
+CharToInt 16 st=00000000 v=ffffffff
+UStrToInt 16 st=00000000 v=ffffffff
+CharToInt 17 st=00000000 v=00000000
+UStrToInt 17 st=00000000 v=00000000
+CharToInt 18 st=00000000 v=4876e7ff
+UStrToInt 18 st=00000000 v=4876e7ff
+CharToInt 19 st=00000000 v=00000000
+UStrToInt 19 st=00000000 v=00000000
+CharToInt 20 st=00000000 v=00000000
+UStrToInt 20 st=c000000d v=00000000
+CharToInt 21 st=00000000 v=0000000c
+UStrToInt 21 st=00000000 v=0000000c
+CharToInt 22 st=00000000 v=00000000
+UStrToInt 22 st=00000000 v=00000000
+CharToInt 23 st=00000000 v=fffffff0
+UStrToInt 23 st=00000000 v=fffffff0
+CharToInt 24 st=00000000 v=00000000
+UStrToInt 24 st=00000000 v=00000000
+CharToInt 25 st=00000000 v=00000001
+UStrToInt 25 st=00000000 v=00000001
+CharToInt 26 st=00000000 v=00000000
+UStrToInt 26 st=00000000 v=00000000
+CharToInt 27 st=00000000 v=00000000
+UStrToInt 27 st=00000000 v=00000000
+CharToInt 28 st=c000000d v=deadbeef
+UStrToInt 28 st=c000000d v=00000000
+CharToInt 29 st=00000000 v=00000001
+UStrToInt 29 st=00000000 v=00000001
+CharToInt 30 st=00000000 v=00000000
+UStrToInt 30 st=00000000 v=00000000
+CharToInt 31 st=00000000 v=00000009
+UStrToInt 31 st=00000000 v=00000009
+CharToInt 32 st=00000000 v=00000005
+UStrToInt 32 st=00000000 v=00000005
+CharToInt 33 st=00000000 v=00000000
+UStrToInt 33 st=00000000 v=00000000
+CharToInt 34 st=00000000 v=00000000
+UStrToInt 34 st=00000000 v=00000000
+CharToInt 35 st=00000000 v=00000001
+UStrToInt 35 st=00000000 v=00000001
+CharToInt 36 st=00000000 v=00000000
+UStrToInt 36 st=00000000 v=00000000
+CharToInt 37 st=00000000 v=00000000
+UStrToInt 37 st=00000000 v=00000000
+CharToInt 38 st=00000000 v=00000001
+UStrToInt 38 st=00000000 v=00000001
+CharToInt 39 st=00000000 v=00000000
+UStrToInt 39 st=00000000 v=00000000
+CharToInt 40 st=c000000d v=deadbeef
+UStrToInt 40 st=c000000d v=00000000
+CharToInt 41 st=00000000 v=00000009
+UStrToInt 41 st=00000000 v=00000009
+UStrToInt short st=00000000 v=0000000c
+UStrToInt nul st=00000000 v=0000000c
+UStrToInt fullwidth st=00000000 v=00000001
+UStrToInt odd st=c000000d v=00000000
+UStrToInt nbsp st=00000000 v=00000000
+UStrToInt empty st=c000000d v=00000000
+IntToChar 0 st=00000000 d=31323300cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+IntToChar 1 st=00000000 d=31323300cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+IntToChar 2 st=00000000 d=4142434400cccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+IntToChar 3 st=00000000 d=31303100cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+IntToChar 4 st=00000000 d=313000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+IntToChar 5 st=00000000 d=313233cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+IntToChar 6 st=80000005 d=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+IntToChar 7 st=c000000d d=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+IntToChar 8 st=00000000 d=3000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+IntToChar 9 st=00000000 d=3432393439363732393500cccccccccccccccccccccccccccccccccccccccccccccc
+IntToChar 10 st=80000005 d=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+IntToChar 11 st=80000005 d=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+IntToChar 12 st=00000000 d=313131313131313131313131313131313131313131313131313131313131313100cc
+IntToChar 13 st=00000000 d=3131313131313131313131313131313131313131313131313131313131313131cccc
+IntToChar 14 st=00000000 d=31323300cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+IntToChar 15 st=00000000 d=3231343734383336343800cccccccccccccccccccccccccccccccccccccccccccccc
+IntToChar 16 st=c000000d d=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+IntToChar 17 st=c000000d d=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+IntToChar nullbuf st=c0000005
+LIntToChar 0 st=00000000 d=31323300cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+LIntToChar 1 st=00000000 d=31323334353637383941424344454600cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+LIntToChar 2 st=00000000 d=313834343637343430373337303935353136313500cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+LIntToChar 3 st=00000000 d=4646464646464646464646464646464600cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+LIntToChar 4 st=00000000 d=3131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313100cc
+LIntToChar 5 st=00000000 d=31313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131cccc
+LIntToChar 6 st=00000000 d=313233cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+LIntToChar 7 st=80000005 d=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+LIntToChar 8 st=c000000d d=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+LIntToChar 9 st=00000000 d=3000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+LIntToChar 10 st=00000000 d=313834343637343430373337303935353136313100cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+LIntToChar 11 st=80000005 d=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+LIntToChar 12 st=00000000 d=31373300cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+LIntToChar 13 st=00000000 d=3932323333373230333638353437373538303800cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+IntToU 0 st=00000000 L=6 M=32 d=3100320033000000cccccccccccccccccccccccccccccccc
+Int64ToU 0 st=00000000 L=6 M=32 d=3100320033000000cccccccccccccccccccccccccccccccc end=cccccccccccccccccccccccc
+IntToU 1 st=00000000 L=6 M=32 d=3100320033000000cccccccccccccccccccccccccccccccc
+Int64ToU 1 st=00000000 L=6 M=32 d=3100320033000000cccccccccccccccccccccccccccccccc end=cccccccccccccccccccccccc
+IntToU 2 st=00000000 L=6 M=8 d=3100320033000000cccccccccccccccccccccccccccccccc
+Int64ToU 2 st=00000000 L=6 M=8 d=3100320033000000cccccccccccccccccccccccccccccccc end=cccccccccccccccccccccccc
+IntToU 3 st=80000005 L=4369 M=6 d=cccccccccccccccccccccccccccccccccccccccccccccccc
+Int64ToU 3 st=80000005 L=4369 M=6 d=cccccccccccccccccccccccccccccccccccccccccccccccc end=cccccccccccccccccccccccc
+IntToU 4 st=80000005 L=4369 M=4 d=cccccccccccccccccccccccccccccccccccccccccccccccc
+Int64ToU 4 st=80000005 L=4369 M=4 d=cccccccccccccccccccccccccccccccccccccccccccccccc end=cccccccccccccccccccccccc
+IntToU 5 st=00000000 L=8 M=32 d=41004200430044000000cccccccccccccccccccccccccccc
+Int64ToU 5 st=00000000 L=8 M=32 d=41004200430044000000cccccccccccccccccccccccccccc end=cccccccccccccccccccccccc
+IntToU 6 st=00000000 L=6 M=32 d=3100300031000000cccccccccccccccccccccccccccccccc
+Int64ToU 6 st=00000000 L=6 M=32 d=3100300031000000cccccccccccccccccccccccccccccccc end=cccccccccccccccccccccccc
+IntToU 7 st=c000000d L=4369 M=32 d=cccccccccccccccccccccccccccccccccccccccccccccccc
+Int64ToU 7 st=c000000d L=4369 M=32 d=cccccccccccccccccccccccccccccccccccccccccccccccc end=cccccccccccccccccccccccc
+IntToU 8 st=00000000 L=2 M=32 d=30000000cccccccccccccccccccccccccccccccccccccccc
+Int64ToU 8 st=00000000 L=2 M=32 d=30000000cccccccccccccccccccccccccccccccccccccccc end=cccccccccccccccccccccccc
+IntToU 9 st=00000000 L=20 M=32 d=34003200390034003900360037003200390035000000cccc
+Int64ToU 9 st=00000000 L=20 M=32 d=34003200390034003900360037003200390035000000cccc end=cccccccccccccccccccccccc
+IntToU 10 st=80000005 L=4369 M=7 d=cccccccccccccccccccccccccccccccccccccccccccccccc
+Int64ToU 10 st=80000005 L=4369 M=7 d=cccccccccccccccccccccccccccccccccccccccccccccccc end=cccccccccccccccccccccccc
+IntToU 11 st=00000000 L=6 M=32 d=3100370033000000cccccccccccccccccccccccccccccccc
+Int64ToU 11 st=00000000 L=6 M=32 d=3100370033000000cccccccccccccccccccccccccccccccc end=cccccccccccccccccccccccc
+Int64ToU 12 st=00000000 L=38 M=64 d=390032003200330033003700320030003300360038003500 end=cccccccccccccccccccccccc
+Int64ToU 13 st=00000000 L=32 M=64 d=460046004600460046004600460046004600460046004600 end=cccccccccccccccccccccccc
+Int64ToU 14 st=00000000 L=128 M=140 d=310031003100310031003100310031003100310031003100 end=31003100310031000000cccc
+Validate 0 f=0 st=00000000
+Validate 0 f=1 st=c000000d
+Validate 0 f=2 st=c000000d
+Validate 1 f=0 st=c000000d
+Validate 1 f=1 st=c000000d
+Validate 1 f=2 st=c000000d
+Validate 2 f=0 st=c000000d
+Validate 2 f=1 st=c000000d
+Validate 2 f=2 st=c000000d
+Validate 3 f=0 st=00000000
+Validate 3 f=1 st=c000000d
+Validate 3 f=2 st=c000000d
+Validate 4 f=0 st=c000000d
+Validate 4 f=1 st=c000000d
+Validate 4 f=2 st=c000000d
+Validate 5 f=0 st=c000000d
+Validate 5 f=1 st=c000000d
+Validate 5 f=2 st=c000000d
+Validate 6 f=0 st=c000000d
+Validate 6 f=1 st=c000000d
+Validate 6 f=2 st=c000000d
+Validate 7 f=0 st=00000000
+Validate 7 f=1 st=c000000d
+Validate 7 f=2 st=c000000d
+Validate 8 f=0 st=00000000
+Validate 8 f=1 st=c000000d
+Validate 8 f=2 st=c000000d
+Validate 9 f=0 st=c000000d
+Validate 9 f=1 st=c000000d
+Validate 9 f=2 st=c000000d
+Validate 10 f=0 st=c000000d
+Validate 10 f=1 st=c000000d
+Validate 10 f=2 st=c000000d
+Validate null st=00000000
+Validate null f1 st=c000000d
+IsText ascii16 n=56 null=1 all=1/1006 [2:1/2] [4:1/4] [1000:1/1000] zero=0/0
+IsText rev_ascii16 n=56 null=0 all=0/1070 [10:0/10] [20:0/20] [40:0/40] [1000:1/1000] zero=0/0
+IsText bom n=58 null=1 all=1/100c [4:1/4] [8:1/8] [1000:1/1000] zero=0/0
+IsText rev_bom n=58 null=0 all=0/11c0 [40:0/40] [80:0/80] [100:0/100] [1000:1/1000] zero=0/0
+IsText bom_only n=2 null=1 all=1/0008 [8:1/8] zero=0/0
+IsText rev_bom_only n=2 null=0 all=0/0180 [80:0/80] [100:0/100] zero=0/0
+IsText ansi n=28 null=0 all=0/0000 zero=0/0
+IsText ansi_short n=2 null=0 all=0/0000 zero=0/0
+IsText ansi4 n=4 null=0 all=0/0000 zero=0/0
+IsText cjk n=20 null=1 all=1/1002 [2:1/2] [1000:1/1000] zero=0/0
+IsText crlf n=28 null=1 all=1/1006 [2:1/2] [4:1/4] [1000:1/1000] zero=0/0
+IsText rev_crlf n=28 null=0 all=0/1070 [10:0/10] [20:0/20] [40:0/40] [1000:1/1000] zero=0/0
+IsText odd n=55 null=0 all=0/1206 [2:1/2] [4:1/4] [200:0/200] [1000:1/1000] zero=0/0
+IsText one n=1 null=0 all=0/0005 [1:0/5] [2:0/5] [4:0/5] [8:0/5] [10:0/5] [20:0/5] [40:0/5] [80:0/5] [100:0/5] [200:0/5] [400:0/5] [800:0/5] [1000:0/5] [2000:0/5] [4000:0/5] [8000:0/5] zero=0/5
+IsText zero n=0 null=0 all=0/0005 [1:0/5] [2:0/5] [4:0/5] [8:0/5] [10:0/5] [20:0/5] [40:0/5] [80:0/5] [100:0/5] [200:0/5] [400:0/5] [800:0/5] [1000:0/5] [2000:0/5] [4000:0/5] [8000:0/5] zero=0/5
+IsText two n=2 null=0 all=0/0005 [1:0/5] [2:0/5] [4:0/5] [8:0/5] [10:0/5] [20:0/5] [40:0/5] [80:0/5] [100:0/5] [200:0/5] [400:0/5] [800:0/5] [1000:0/5] [2000:0/5] [4000:0/5] [8000:0/5] zero=0/5
+IsText neg n=-2 null=0 all=0/1144 [4:1/4] [40:0/40] [100:0/100] [1000:1/1000] zero=0/0
+IsText binary n=64 null=0 all=0/0000 zero=0/0
+IsText zeros n=64 null=0 all=0/1101 [1:1/1] [100:0/100] [1000:1/1000] zero=0/0
+IsText widenul n=16 null=0 all=0/1102 [2:1/2] [100:0/100] [1000:1/1000] zero=0/0
+IsText fffe n=10 null=0 all=0/1100 [100:0/100] [1000:1/1000] zero=0/0
+IsText ffff n=10 null=0 all=0/1100 [100:0/100] [1000:1/1000] zero=0/0
+IsText feff_mid n=10 null=1 all=1/1000 [1000:1/1000] zero=0/0
+IsText spaces n=20 null=1 all=1/1007 [1:1/1] [2:1/2] [4:1/4] [1000:1/1000] zero=0/0
+IsText tabs n=14 null=1 all=1/1006 [2:1/2] [4:1/4] [1000:1/1000] zero=0/0
+IsText newlines n=14 null=1 all=1/1006 [2:1/2] [4:1/4] [1000:1/1000] zero=0/0
+IsText 0a0d n=6 null=0 all=0/0100 [100:0/100] zero=0/0
+IsText ansi_crlf n=8 null=0 all=0/0100 [100:0/100] zero=0/0
+IsText ansi_nulls n=6 null=0 all=0/1100 [100:0/100] [1000:1/1000] zero=0/0
+IsText latin1 n=46 null=1 all=1/1006 [2:1/2] [4:1/4] [1000:1/1000] zero=0/0
+IsText cyrillic n=20 null=1 all=1/1006 [2:1/2] [4:1/4] [1000:1/1000] zero=0/0
+IsText sweep0 n=32 null=1 all=1/1000 [1000:1/1000] zero=0/0
+IsText sweep1 n=32 null=1 all=1/1000 [1000:1/1000] zero=0/0
+IsText sweep2 n=32 null=1 all=1/1000 [1000:1/1000] zero=0/0
+IsText sweep3 n=32 null=1 all=1/1000 [1000:1/1000] zero=0/0
+IsText sweep4 n=32 null=1 all=1/1000 [1000:1/1000] zero=0/0
+IsText sweep5 n=32 null=1 all=1/1000 [1000:1/1000] zero=0/0
+IsText sweep6 n=32 null=1 all=1/1000 [1000:1/1000] zero=0/0
+IsText sweep7 n=32 null=1 all=1/1000 [1000:1/1000] zero=0/0
+IsText sweep8 n=32 null=1 all=1/1000 [1000:1/1000] zero=0/0
+IsText sweep9 n=32 null=1 all=1/1000 [1000:1/1000] zero=0/0
+IsText sweep10 n=32 null=1 all=1/1000 [1000:1/1000] zero=0/0
+IsText sweep11 n=32 null=1 all=1/1000 [1000:1/1000] zero=0/0
+IsText sweep12 n=32 null=1 all=1/1000 [1000:1/1000] zero=0/0
+IsText sweep13 n=32 null=1 all=1/1000 [1000:1/1000] zero=0/0
+IsText sweep14 n=32 null=1 all=1/1000 [1000:1/1000] zero=0/0
+IsText sweep15 n=32 null=1 all=1/1000 [1000:1/1000] zero=0/0
+IsText sweep16 n=32 null=1 all=1/1003 [1:1/1] [2:1/2] [1000:1/1000] zero=0/0
+IsText hidiv1 n=64 null=0 all=0/0000 zero=0/0
+IsText hidiv2 n=64 null=0 all=0/0000 zero=0/0
+IsText hidiv3 n=64 null=0 all=0/0000 zero=0/0
+IsText hidiv4 n=64 null=0 all=0/0000 zero=0/0
+IsText hidiv5 n=64 null=0 all=0/0000 zero=0/0
+IsText hidiv6 n=64 null=0 all=0/0000 zero=0/0
+IsText hidiv7 n=64 null=0 all=0/0000 zero=0/0
+IsText hidiv8 n=64 null=0 all=0/0000 zero=0/0
+IsText lodiv1 n=64 null=0 all=0/0000 zero=0/0
+IsText lodiv2 n=64 null=0 all=0/0000 zero=0/0
+IsText lodiv3 n=64 null=0 all=0/0000 zero=0/0
+IsText lodiv4 n=64 null=0 all=0/0000 zero=0/0
+IsText lodiv5 n=64 null=0 all=0/0000 zero=0/0
+IsText lodiv6 n=64 null=0 all=0/0000 zero=0/0
+IsText lodiv7 n=64 null=0 all=0/0000 zero=0/0
+IsText lodiv8 n=64 null=0 all=0/0000 zero=0/0
+IsText ascii16_one_hi n=20 null=1 all=1/1002 [2:1/2] [1000:1/1000] zero=0/0
+IsText ascii16_e9 n=20 null=1 all=1/1002 [2:1/2] [1000:1/1000] zero=0/0
+IsText ascii16_rev_cr n=20 null=0 all=0/1042 [2:1/2] [40:0/40] [1000:1/1000] zero=0/0
+IsText ascii16_rev_space n=20 null=0 all=0/1042 [2:1/2] [40:0/40] [1000:1/1000] zero=0/0
+IsText ansi300 n=300 null=0 all=0/0000 zero=0/0
+IsText ascii16_300 n=300 null=1 all=1/1002 [2:1/2] [1000:1/1000] zero=0/0
+IsText prefix_then_bin n=800 null=1 all=1/1002 [2:1/2] [1000:1/1000] zero=0/0
+IsText bin_then_text n=800 null=1 all=1/1000 [1000:1/1000] zero=0/0
+IsText dbcsish n=4 null=0 all=0/0000 zero=0/0
+CustomCP 0 open failed
+CustomCP 1 open failed
+SynthToUN st=00000000 n=6 d=61008004ff04cccc
+SynthToCP st=00000000 n=5 d=6180ff6223cccccc
+SynthUpToCP st=00000000 n=5 d=4180fe4223cccccc
+fault 0 exit=c0000005
+fault 1 exit=c0000005
+fault 2 exit=c0000005
+fault 3 exit=c0000005
+fault 4 exit=c0000005
+fault 5 exit=c0000005
+fault 6 exit=c0000005
+fault 7 exit=c0000005
+fault 8 exit=c0000005
+fault 9 exit=c0000005
+fault 10 exit=c0000005
+fault 11 exit=c0000005
+fault 12 exit=c0000005
+fault 13 exit=c0000005
+fault 14 exit=c0000005
+fault 15 exit=c000000d
+fault 16 exit=00000000
+fault 17 exit=c0000005
+fault 18 exit=c0000005
+fault 19 exit=00000000
+fault 20 exit=c0000005
+fault 21 exit=00000000
+fault 22 exit=c0000005
+fault 23 exit=c000000d
+fault 24 exit=c0000005
+fault 25 exit=c0000005
+fault 26 exit=c0000005
+fault 27 exit=c0000005
+fault 28 exit=00000000
+fault 29 exit=c0000005
+fault 30 exit=c0000005
+fault 31 exit=c0000005
+fault 32 exit=c0000005
+fault 33 exit=c0000005
+fault 34 exit=c0000005
+fault 35 exit=00000001
+fault 36 exit=00000000
+fault 37 exit=c0000005
+fault 38 exit=00000000
+fault 39 exit=c0000005
+fault 40 exit=00000000
+fault 41 exit=c0000005
+fault 42 exit=c000000d
+fault 43 exit=c0000005
+fault 44 exit=80000005
+fault 45 exit=c000000d
+fault 46 exit=c0000005
+fault 47 exit=c0000005
+fault 48 exit=c0000005
+fault 49 exit=c0000005
+done

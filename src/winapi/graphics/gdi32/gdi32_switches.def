@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/winapi/graphics/gdi32. No include guard: this
+// file is included several times with different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// The flush reads the text as the dump path; BitBlt only asks whether the
+// variable is present (is_set()).
+VITREO_SWITCH(dump_window_fb, "VITREO_DUMP_WINDOW_FB", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Write each flushed window framebuffer to this path (%p pid, %h "
+              "hwnd) and report DC alpha on BitBlt")
+VITREO_SWITCH(ws7, "VITREO_WS7", Flag, Not0Exact, On, FirstUse, NoMarker,
+              User, NoEmitter,
+              "vImage kernels for GDI conversions; exactly 0 turns them off")

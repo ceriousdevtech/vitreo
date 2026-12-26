@@ -5,9 +5,12 @@
 #include "window_types.hpp"
 #include <atomic>
 #include <functional>
+#include <memory>
 #include <unordered_map>
 #include <optional>
 #include <shared_mutex>
+#include <utility>
+#include <vector>
 
 namespace vitreo::windowing {
 
@@ -24,6 +27,27 @@ public:
     /// Desktop ordering transport. Called under the model lock; must not
     /// reenter any window manager. No guest or GUI callbacks are permitted.
     void set_child_order_observer(std::function<void(const ChildOrderEvent&)> observer);
+    /// One change to the desktop's Z order of top-level windows. `moved` (top
+    /// first) now stands together at the top of its band (after == HWND_TOP),
+    /// at the very bottom (HWND_BOTTOM) or directly below `after`; `removed`
+    /// has left the order. `topmost` is the WS_EX_TOPMOST state of every
+    /// top-level window of this manager, which the change may have altered.
+    struct TopLevelOrderEvent {
+        std::vector<HWND> moved;
+        HWND after{HWND_TOP};
+        HWND removed{NULL_HWND};
+        std::vector<std::pair<HWND, bool>> topmost;
+    };
+    /// Desktop Z-order transport: the desktop is one list for every process,
+    /// so a window raised here also goes above the windows of the others.
+    /// Same contract as the child-order observer (model lock held).
+    void set_top_level_order_observer(
+        std::function<void(const TopLevelOrderEvent&)> observer);
+    /// Desktop visibility transport: called with a window's `visible` state
+    /// when it is created and whenever update_geometry changes it, so peer
+    /// processes answer IsWindowVisible for this HWND from the same state.
+    /// Same contract as the child-order observer (model lock held).
+    void set_visibility_observer(std::function<void(HWND, bool)> observer);
     void child_style_changed(HWND hwnd,u32 previous_style);
 
     /// Create a window from data. Assigns a new HWND and stores it.
@@ -51,6 +75,10 @@ public:
     /// concurrent DestroyWindow on another thread).
     std::optional<Rect> client_rect(HWND hwnd) const;
 
+    /// A borrowed identity that expires when this window is removed.
+    /// Desktop and message-only windows have no drawable window lifetime.
+    [[nodiscard]] std::weak_ptr<const void> drawable_lifetime(HWND hwnd);
+
     /// Enumerate direct children of a parent.
     std::vector<HWND> enum_children(HWND parent) const;
 
@@ -64,12 +92,26 @@ public:
     /// contains the point, return the parent; return NULL when the parent is
     /// invalid or the point lies outside its client area.
     HWND child_window_from_point(HWND parent, Point point, u32 flags) const;
+    /// RealChildWindowFromPoint: like child_window_from_point with
+    /// CWP_SKIPINVISIBLE, except that a group box is passed over when another
+    /// child lies under it at the point (Learn; measured, cbt_create_probe
+    /// realchild_*: hidden children skipped, disabled, WS_EX_TRANSPARENT and
+    /// HTTRANSPARENT children returned, a group box alone returned).
+    HWND real_child_window_from_point(HWND parent, Point point) const;
 
     /// Learn WindowFromPoint: the topmost visible, enabled window whose
     /// window rect contains the screen point. Hidden and disabled windows
     /// are skipped; a static-text control yields the window beneath it.
     /// Returns NULL when no window contains the point.
     HWND window_from_point(Point screen) const;
+
+    /// window_from_point with the windows in @p passed (those that answered
+    /// WM_NCHITTEST with HTTRANSPARENT) and every window a thread other than
+    /// @p thread_id owns seen through, as static controls are: a passed child
+    /// yields the sibling beneath it, then its parent; a passed top-level
+    /// window the top-level window beneath it.
+    HWND window_from_point_beneath(Point screen, const std::vector<HWND>& passed,
+                                   u32 thread_id) const;
 
     /// Reorder a window among its siblings in z-order.
     /// insert_after follows Win32 SetWindowPos semantics (HWND_TOP/BOTTOM or sibling HWND).
@@ -138,19 +180,29 @@ public:
 
 private:
     static constexpr u32 kWsExTopmost = 0x00000008u;
+    HWND window_from_point_through(
+        Point screen,
+        const std::function<bool(HWND, const WindowData&)>& see_through) const;
     [[nodiscard]] bool is_topmost_unlocked(HWND hwnd) const;
     [[nodiscard]] usize top_of_band_unlocked(const std::vector<HWND>& siblings,
                                              bool topmost) const;
     void set_topmost_unlocked(HWND hwnd, bool topmost);
-    void raise_owned_above_unlocked(std::vector<HWND>& siblings, HWND owner);
+    /// The owned windows it moved, top first; they stand directly above
+    /// @p owner.
+    std::vector<HWND> raise_owned_above_unlocked(std::vector<HWND>& siblings, HWND owner);
+    void publish_top_level_order_unlocked(std::vector<HWND> moved, HWND after);
+    void publish_top_level_removed_unlocked(HWND hwnd);
     HWND allocate_handle();
     void remove_from_parent_unlocked(HWND hwnd);
 
     mutable std::shared_mutex m_mutex;
     std::unordered_map<HWND, WindowData> m_windows;
+    std::unordered_map<HWND, std::shared_ptr<const void>> m_drawable_lifetimes;
     HWND m_next_handle;
     std::function<HWND()> m_handle_allocator;
     std::function<void(const ChildOrderEvent&)> m_child_order_observer;
+    std::function<void(HWND, bool)> m_visibility_observer;
+    std::function<void(const TopLevelOrderEvent&)> m_top_level_order_observer;
     std::atomic<HWND> m_capture_hwnd{NULL_HWND};  // Mouse capture window
 
     static constexpr HWND FIRST_HWND = 0x00010000;

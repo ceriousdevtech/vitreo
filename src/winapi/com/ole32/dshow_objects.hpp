@@ -8,10 +8,12 @@
 /// Internal to the ole32 dshow_*.cpp files.
 
 #include "winapi/com/ole32/dshow_host.hpp"
+#include "winapi/core/guest_text.hpp"
 
 #include <cstring>
 #include <string>
 #include <vector>
+#include <vitreo/winapi/hresult.hpp>
 
 namespace vitreo::winapi::dshow {
 
@@ -20,14 +22,14 @@ namespace sdk {
 }
 
 namespace hr {
-constexpr u32 S_OK = 0;
-constexpr u32 S_FALSE = 1;
-constexpr u32 E_POINTER = 0x80004003u;
-constexpr u32 E_NOTIMPL = 0x80004001u;
-constexpr u32 E_UNEXPECTED = 0x8000FFFFu;
-constexpr u32 E_INVALIDARG = 0x80070057u;
-constexpr u32 E_OUTOFMEMORY = 0x8007000Eu;
-constexpr u32 E_FAIL = 0x80004005u;
+using hresult::S_OK;
+using hresult::S_FALSE;
+using hresult::E_POINTER;
+using hresult::E_NOTIMPL;
+using hresult::E_UNEXPECTED;
+using hresult::E_INVALIDARG;
+using hresult::E_OUTOFMEMORY;
+using hresult::E_FAIL;
 constexpr u32 VFW_E_ALREADY_CONNECTED = 0x80040204u;
 constexpr u32 VFW_E_NO_ACCEPTABLE_TYPES = 0x80040207u;
 constexpr u32 VFW_E_NOT_CONNECTED = 0x80040209u;
@@ -63,7 +65,7 @@ bool write_media_type(DShowHost& host, Marshaler& m, GuestAddr mt, const MediaTy
 /// A new CoTaskMem AM_MEDIA_TYPE (IEnumMediaTypes::Next), or 0.
 GuestAddr alloc_media_type(DShowHost& host, Marshaler& m, const MediaType& type);
 /// The UTF-16 name at @p ptr (null-terminated, at most @p limit units).
-[[nodiscard]] std::u16string read_wide(Marshaler& m, GuestAddr ptr, usize limit = 0x8000);
+inline constexpr guest_text::U16zLimits kDshowText{0x8000, guest_text::OnFault::Truncate, guest_text::OnCap::Truncate};
 void write_wide(Marshaler& m, GuestAddr ptr, const std::u16string& text);
 
 class PinBase;

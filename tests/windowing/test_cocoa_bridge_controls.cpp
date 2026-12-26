@@ -3,7 +3,10 @@
 
 #include "cocoa_bridge_test_fixture.hpp"
 
-TEST_F(CocoaBridgeTest, TabControlStoresItemsSelectionAndItemRect) {
+TEST_F(CocoaBridgeTest, TabControlIsAnInputOwningPixelView) {
+    // SysTabControl32's class procedure paints the tabs in GDI and takes its
+    // own mouse input (control_tab.cpp): a click on the control is the tab
+    // control's WM_LBUTTONDOWN, not a native view's.
     WindowData parent;
     parent.handle = 20;
     parent.rect = {0, 0, 400, 360};
@@ -14,103 +17,23 @@ TEST_F(CocoaBridgeTest, TabControlStoresItemsSelectionAndItemRect) {
     tabs.handle = 21;
     tabs.parent = 20;
     tabs.rect = {3, 3, 397, 347};
-    tabs.client_rect = tabs.rect;
-    tabs.user_data = 77;
-    bridge.add_child_view(
-        20, 21, tabs, 0, L"SysTabControl32", L"");
+    tabs.client_rect = {0, 0, 394, 344};
+    tabs.visible = true;
+    bridge.add_child_view(20, 21, tabs, 0, L"SysTabControl32", L"");
+    EXPECT_TRUE(bridge.has_control_view(21));
+    EXPECT_EQ(bridge.resolve_client_mouse_target(20, 50, 12), 21u);
+    EXPECT_EQ(bridge.resolve_client_mouse_target(20, 200, 200), 21u);
 
-    EXPECT_EQ(bridge.tab_insert_item(21, 0, L"CPU"), 0);
-    EXPECT_EQ(bridge.tab_insert_item(21, 1, L"Mainboard"), 1);
-    EXPECT_EQ(bridge.tab_get_item_count(21), 2);
-    EXPECT_EQ(bridge.tab_get_cur_sel(21), 0);
-    EXPECT_EQ(bridge.tab_set_cur_sel(21, 1), 0);
-    EXPECT_EQ(bridge.tab_get_cur_sel(21), 1);
-
-    Rect item_rect{};
-    EXPECT_TRUE(bridge.tab_get_item_rect(21, 0, item_rect));
-    EXPECT_GT(item_rect.right, item_rect.left);
-    EXPECT_GT(item_rect.bottom, item_rect.top);
-
+    // A page parented to the tab control is an ordinary child view.
     WindowData page;
     page.handle = 22;
     page.parent = 21;
-    page.rect = {0, 0, 394, 320};
-    page.client_rect = page.rect;
+    page.rect = {4, 30, 390, 340};
+    page.client_rect = {0, 0, 386, 310};
     page.visible = true;
     bridge.add_container_view(21, 22, page);
     bridge.set_visible(22, true);
-}
-
-TEST_F(CocoaBridgeTest, TabDeletionKeepsLabelsAndDataAligned) {
-    WindowData parent;
-    parent.handle = 20;
-    parent.rect = {0, 0, 400, 360};
-    parent.client_rect = parent.rect;
-    ASSERT_TRUE(bridge.create_window(20, parent).is_ok());
-    WindowData tabs;
-    tabs.handle = 21;
-    tabs.parent = 20;
-    tabs.rect = {0, 0, 400, 300};
-    tabs.client_rect = tabs.rect;
-    bridge.add_child_view(20, 21, tabs, 0, L"SysTabControl32", L"");
-    ASSERT_EQ(bridge.tab_insert_item(21, 0, L"first", 101), 0);
-    ASSERT_EQ(bridge.tab_insert_item(21, 1, L"second", 202), 1);
-    (void)bridge.tab_set_cur_sel(21, 1);
-    EXPECT_FALSE(bridge.tab_delete_item(21, -1));
-    EXPECT_FALSE(bridge.tab_delete_item(21, 2));
-    ASSERT_TRUE(bridge.tab_delete_item(21, 0));
-    EXPECT_EQ(bridge.tab_get_item_count(21), 1);
-    EXPECT_EQ(bridge.tab_get_cur_sel(21), 0);
-    std::wstring label;
-    u64 data = 0;
-    ASSERT_TRUE(bridge.tab_get_item_text(21, 0, label));
-    ASSERT_TRUE(bridge.tab_get_item_lparam(21, 0, data));
-    EXPECT_EQ(label, L"second");
-    EXPECT_EQ(data, 202u);
-    ASSERT_TRUE(bridge.tab_delete_item(21, 0));
-    EXPECT_EQ(bridge.tab_get_item_count(21), 0);
-    EXPECT_EQ(bridge.tab_get_cur_sel(21), -1);
-}
-
-TEST_F(CocoaBridgeTest, NativeTabSelectionQueuesWindowsNotifications) {
-    MessageQueue queue;
-    bridge.set_message_queue(queue);
-
-    WindowData parent;
-    parent.handle = 23;
-    parent.rect = {0, 0, 400, 360};
-    parent.client_rect = {0, 0, 400, 360};
-    ASSERT_TRUE(bridge.create_window(23, parent).is_ok());
-
-    WindowData tabs;
-    tabs.handle = 24;
-    tabs.parent = 23;
-    tabs.rect = {3, 3, 397, 347};
-    tabs.client_rect = tabs.rect;
-    tabs.user_data = 91;
-    bridge.add_child_view(
-        23, 24, tabs, 0, L"SysTabControl32", L"");
-
-    bridge.enqueue_tab_notify(24, true);
-    bridge.enqueue_tab_notify(24, false);
-
-    MSG message{};
-    ASSERT_TRUE(queue.get(message));
-    EXPECT_EQ(message.hwnd, 23u);
-    EXPECT_EQ(message.message, WM::NOTIFY);
-    EXPECT_EQ(message.wParam, 91u);
-    HWND control = 0;
-    bool changing = false;
-    EXPECT_TRUE(CocoaBridge::decode_tab_notify_lparam(
-        message.lParam, &control, &changing));
-    EXPECT_EQ(control, 24u);
-    EXPECT_TRUE(changing);
-
-    ASSERT_TRUE(queue.get(message));
-    EXPECT_TRUE(CocoaBridge::decode_tab_notify_lparam(
-        message.lParam, &control, &changing));
-    EXPECT_EQ(control, 24u);
-    EXPECT_FALSE(changing);
+    EXPECT_EQ(bridge.resolve_client_mouse_target(20, 50, 12), 21u);
 }
 
 TEST_F(CocoaBridgeTest, TabContentAreaPassesHitsToSiblingPixelView) {
@@ -138,10 +61,11 @@ TEST_F(CocoaBridgeTest, TabContentAreaPassesHitsToSiblingPixelView) {
     tabs.client_rect = tabs.rect;
     tabs.visible = true;
     bridge.add_child_view(110, 112, tabs, 0, L"SysTabControl32", L"");
-    ASSERT_EQ(bridge.tab_insert_item(112, 0, L"new 1"), 0);
 
-    // Mid-editor (below the tab strip) → Scintilla sibling.
+    // Mid-editor (below the tab strip) → Scintilla sibling, which is above
+    // the tab control in the Win32 z-order; the tab row → the tab control.
     EXPECT_EQ(bridge.resolve_client_mouse_target(110, 200, 150), 111u);
+    EXPECT_EQ(bridge.resolve_client_mouse_target(110, 40, 10), 112u);
 }
 
 TEST_F(CocoaBridgeTest, EditableComboPreservesEditTextAndListData) {
@@ -172,57 +96,6 @@ TEST_F(CocoaBridgeTest, EditableComboPreservesEditTextAndListData) {
     EXPECT_TRUE(bridge.combo_reset_content(21));
     EXPECT_EQ(bridge.combo_get_count(21), 0);
     EXPECT_EQ(bridge.get_control_text(21), L"");
-}
-
-TEST_F(CocoaBridgeTest, StatusPartsRetainTextAcrossResizing) {
-    WindowData parent;
-    parent.handle = 20;
-    parent.rect = {0, 0, 400, 360};
-    parent.client_rect = parent.rect;
-    ASSERT_TRUE(bridge.create_window(20, parent).is_ok());
-    WindowData status;
-    status.handle = 21;
-    status.parent = 20;
-    status.style = WS::CHILD | WS::VISIBLE;
-    status.rect = {0, 338, 400, 360};
-    status.client_rect = {0, 0, 400, 22};
-    bridge.add_child_view(20, 21, status, 0, L"msctls_statusbar32", L"");
-    EXPECT_TRUE(bridge.status_set_parts(21, {200, -1}));
-    EXPECT_TRUE(bridge.status_set_text(21, 0, L"Length: 42"));
-    EXPECT_TRUE(bridge.status_set_text(21, 1, L"UTF-8"));
-    EXPECT_FALSE(bridge.status_set_text(21, 2, L"invalid"));
-    EXPECT_TRUE(bridge.status_set_parts(21, {300, -1}));
-    EXPECT_EQ(bridge.status_get_text(21, 0), L"Length: 42");
-    EXPECT_EQ(bridge.status_get_text(21, 1), L"UTF-8");
-    EXPECT_EQ(bridge.status_get_parts(21), (std::vector<i32>{300, -1}));
-}
-
-TEST_F(CocoaBridgeTest, ToolbarKeepsCommandsStateAndSeparatorWidths) {
-    WindowData parent;
-    parent.handle = 20;
-    parent.rect = {0, 0, 400, 360};
-    parent.client_rect = parent.rect;
-    ASSERT_TRUE(bridge.create_window(20, parent).is_ok());
-    WindowData toolbar;
-    toolbar.handle = 21;
-    toolbar.parent = 20;
-    toolbar.style = WS::CHILD | WS::VISIBLE;
-    toolbar.rect = {0, 0, 400, 24};
-    toolbar.client_rect = toolbar.rect;
-    bridge.add_child_view(20, 21, toolbar, 0, L"ToolbarWindow32", L"");
-    bridge.toolbar_set_size(21, 24, 20);
-    EXPECT_TRUE(bridge.toolbar_insert_buttons(21, -1,
-        {{-1, 101, 4, 0, 0x123456789ull, L"New"}, {8, 0, 4, 1, 0, L""}, {-1, 102, 4, 0, 0, L"Open"}}));
-    EXPECT_EQ(bridge.toolbar_width(21), 56);
-    ASSERT_TRUE(bridge.toolbar_set_state(21, 102, 8, true));
-    EXPECT_EQ(bridge.toolbar_width(21), 32);
-    ASSERT_TRUE(bridge.toolbar_set_state(21, 101, 4, false));
-    auto buttons = bridge.toolbar_buttons(21);
-    ASSERT_EQ(buttons.size(), 3);
-    EXPECT_EQ(buttons[0].command, 101u);
-    EXPECT_EQ(buttons[0].data, 0x123456789ull);
-    EXPECT_EQ(buttons[0].state & 4, 0);
-    EXPECT_FALSE(bridge.toolbar_set_state(21, 999, 4, true));
 }
 
 // Win32 child positions are relative to the parent's client top-left, and
@@ -307,7 +180,7 @@ TEST_F(CocoaBridgeTest, ThreeStateButtonIsCheckboxWithIndeterminate) {
 
 // An owner-draw LISTBOX is painted entirely by its owner into a guest-pixel
 // overlay above the native list view. Once USER32 claims its input
-// (set_control_owns_input), a click there is the list's own WM_LBUTTONDOWN —
+// (set_control_owns_input), a click there is the list's own WM_LBUTTONDOWN --
 // not a hit on the native view underneath, which knows nothing of its items.
 TEST_F(CocoaBridgeTest, InputOwningControlOverlayTakesMouse) {
     WindowData parent;
@@ -332,4 +205,61 @@ TEST_F(CocoaBridgeTest, InputOwningControlOverlayTakesMouse) {
     EXPECT_EQ(bridge.resolve_client_mouse_target(130, 60, 40), 131u);
     bridge.update_window_pixels(131, pixels.data(), 200, 100);  // a repaint keeps it
     EXPECT_EQ(bridge.resolve_client_mouse_target(130, 60, 40), 131u);
+}
+
+TEST_F(CocoaBridgeTest, TreeViewIsAnInputOwningPixelView) {
+    // SysTreeView32's class procedure paints the rows in GDI and takes its
+    // own mouse input (control_treeview.cpp).
+    WindowData parent;
+    parent.handle = 40;
+    parent.rect = {0, 0, 400, 360};
+    parent.client_rect = {0, 0, 400, 360};
+    ASSERT_TRUE(bridge.create_window(40, parent).is_ok());
+    WindowData tree;
+    tree.handle = 41;
+    tree.parent = 40;
+    tree.style = WS::CHILD | WS::VISIBLE | 0x7;  // TVS_HASBUTTONS | TVS_HASLINES | TVS_LINESATROOT
+    tree.rect = {10, 10, 210, 210};
+    tree.client_rect = {0, 0, 200, 200};
+    tree.visible = true;
+    bridge.add_child_view(40, 41, tree, 0, L"SysTreeView32", L"");
+    EXPECT_TRUE(bridge.has_control_view(41));
+    EXPECT_EQ(bridge.resolve_client_mouse_target(40, 50, 50), 41u);
+}
+
+TEST_F(CocoaBridgeTest, LowerStaticWithoutClipSiblingsShowsOverAnUpperOne) {
+    // treeview_probe "static paint order": overlapping statics paint top of
+    // the z-order first, so a later static without WS_CLIPSIBLINGS paints
+    // over an earlier one (an NSIS MUI header's title over its background
+    // static); with WS_CLIPSIBLINGS the upper static clips it away. A static
+    // with SS_NOTIFY takes clicks, so it keeps the z-order.
+    WindowData parent;
+    parent.handle = 50;
+    parent.rect = {0, 0, 400, 300};
+    parent.client_rect = parent.rect;
+    ASSERT_TRUE(bridge.create_window(50, parent).is_ok());
+    WindowData background;
+    background.handle = 51;
+    background.parent = 50;
+    background.style = WS::CHILD | WS::VISIBLE;
+    background.rect = {0, 0, 400, 60};
+    background.client_rect = {0, 0, 400, 60};
+    background.visible = true;
+    bridge.add_child_view(50, 51, background, 0x0082, L"", L"");
+    WindowData title = background;
+    title.handle = 52;
+    title.rect = {100, 10, 300, 30};
+    title.client_rect = {0, 0, 200, 20};
+    bridge.add_child_view(50, 52, title, 0x0082, L"", L"Title");
+    EXPECT_TRUE(bridge.control_view_is_above(52, 51));
+    WindowData clipped = title;
+    clipped.handle = 53;
+    clipped.style = WS::CHILD | WS::VISIBLE | 0x04000000;  // WS_CLIPSIBLINGS
+    bridge.add_child_view(50, 53, clipped, 0x0082, L"", L"Clipped");
+    EXPECT_FALSE(bridge.control_view_is_above(53, 51));
+    WindowData notify = title;
+    notify.handle = 54;
+    notify.style = WS::CHILD | WS::VISIBLE | 0x0100;  // SS_NOTIFY
+    bridge.add_child_view(50, 54, notify, 0x0082, L"", L"Notify");
+    EXPECT_FALSE(bridge.control_view_is_above(54, 51));
 }

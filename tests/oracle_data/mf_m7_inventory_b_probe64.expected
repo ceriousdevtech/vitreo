@@ -1,0 +1,271 @@
+== Environment
+probe: mf_m7_probe
+bits: 64
+os: 10.0.26200
+session: interactive
+com: MTA
+== M7 inventory B
+mux attributes(two) create -> 00000000
+mux attributes GetUnknown(manager key, IUnknown) -> 00000000
+mux attributes GetUnknown(manager key, IMFMuxStreamAttributesManager) -> 00000000
+mux attributes manager QI: IMFAttributes=80004002 IMFMuxStreamMediaTypeManager=80004002 IMFCollection=80004002
+mux attributes GetStreamCount -> 00000000
+mux attributes stream count=2
+mux attributes GetAttributes(0) -> 00000000 same
+mux attributes GetAttributes(0) value=1
+mux attributes GetAttributes(1) -> 00000000 same
+mux attributes GetAttributes(2) -> c00d36b3 out=null
+mux attributes GetAttributes(0, NULL) -> 80070057
+mux attributes GetStreamCount(NULL) -> 80070057
+mux attributes after the source changed: value=5
+mux attributes count after the collection was emptied=2
+mux type(two) create -> 00000000
+mux type major={6ea542b0-281f-4231-a464-fe2f5022501c} is MFMediaType_MultiplexedFrames=1
+mux type GetUnknown(manager key, IMFMuxStreamMediaTypeManager) -> 00000000
+mux type GetStreamCount -> 00000000
+mux type stream count=2
+mux type GetMediaType(0) -> 00000000 same
+mux type GetMediaType(1) -> 00000000 same
+mux type GetMediaType(2) -> c00d36b3 out=null
+mux type GetMediaType(0, NULL) -> 80070057
+mux type GetStreamConfigurationCount -> 00000000
+mux type configurations=0
+mux type AddStreamConfiguration(0x1) -> 00000000 configurations=1
+mux type AddStreamConfiguration(0x3) -> 00000000 configurations=2
+mux type AddStreamConfiguration(0x3) -> 00000001 configurations=2
+mux type AddStreamConfiguration(0x2) -> 00000000 configurations=3
+mux type AddStreamConfiguration(0x4) -> c00d36b2 configurations=3
+mux type AddStreamConfiguration(0x0) -> 00000000 configurations=4
+mux type AddStreamConfiguration(0x7) -> c00d36b2 configurations=4
+mux type AddStreamConfiguration(0xffffffffffffffff) -> c00d36b2 configurations=4
+mux type GetStreamConfiguration(0) -> 00000000 0x0
+mux type GetStreamConfiguration(1) -> 00000000 0x1
+mux type GetStreamConfiguration(2) -> 00000000 0x2
+mux type GetStreamConfiguration(3) -> 00000000 0x3
+mux type GetStreamConfiguration(4) -> c00d36bf 0x0
+mux type GetStreamConfiguration(5) -> c00d36bf 0x0
+mux type GetStreamConfiguration(0, NULL) -> 80070057
+mux type GetStreamConfigurationCount(NULL) -> 80070057
+mux type RemoveStreamConfiguration(0x3) -> 00000000 configurations=3
+mux type RemoveStreamConfiguration(0x3) -> 00000001 configurations=3
+mux type RemoveStreamConfiguration(0x8) -> 00000001 configurations=3
+mux type RemoveStreamConfiguration(0x0) -> 00000000 configurations=2
+mux type after removes GetStreamConfiguration(0) -> 00000000 0x1
+mux type after removes GetStreamConfiguration(1) -> 00000000 0x2
+mux type after removes GetStreamConfiguration(2) -> c00d36bf 0x0
+mux type after removes GetStreamConfiguration(3) -> c00d36bf 0x0
+mux sample(two) create -> 00000000
+mux sample(two): buffers=1 length=8 time=0 duration=2000
+mux sample(two) attributes count -> 00000000 1
+mux sample(two) attributes {8dcdee79-6b5a-4c45-8db9-20b395f02fcf} -> 00000000 unknown
+mux sample GetUnknown(item 0, IMFMuxStreamSampleManager) -> 00000000
+mux sample GetStreamCount -> 00000000
+mux sample stream count=2
+mux sample GetSample(0) -> 00000000 same
+mux sample GetSample(1) -> 00000000 same
+mux sample GetSample(2) -> c00d36b3 out=null
+mux sample GetSample(0, NULL) -> 80070057
+mux sample GetStreamConfiguration=0x3
+mux attributes(non-attributes element) -> 80004002
+mux type(non-type element) -> 80004002
+mux sample(non-sample element) -> 80004002
+mux attributes(NULL element) -> 8000ffff
+ext activate create -> 00000000
+ext activate QI(IPersistStream) -> 00000000
+ext activate GetClassID -> 00000000 {678da95c-1170-4dc9-a11f-35010586f2e5}
+ext activate IsDirty -> 00000001
+ext activate GetSizeMax -> 00000000 0
+ext activate Save -> 00000000
+ext activate saved bytes=172: 9c 00 00 00 41 46 4d 49 03 00 00 00 e4 86 31 54 49 46 65 4e b5 88 4a a3 52 af f3 79 13 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 3d 2c 1b 7a 11 11 22 42 83 33 44 44 55 55 66 66 13 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 30 6d 10 de fb 42 67 47 80 8d 0f cc 68 11 b0 b9 1f 00 00 00 00 00 00 00 34 00 00 00 68 00 00 00 57 00 69 00 6e 00 64 00 6f 00 77 00 73 00 2e 00 4d 00 65 00 64 00 69 00 61 00 2e 00 4e 00 6f 00 6e 00 65 00 78 00 69 00 73 00 74 00 65 00 6e 00 74 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+ext activate IsDirty after Save(TRUE) -> 00000001
+ext activate Load into another -> 00000000
+ext activate after Load: count=3 probe key -> 00000000 7
+ext activate after Load: class string -> 00000000 Windows.Media.Nonexistent
+ext activate Load from an empty stream -> 80070057
+D3D11CreateDevice(HARDWARE, VIDEO_SUPPORT|BGRA_SUPPORT) -> 00000000
+driver: hardware+video
+feature level: D3D_FEATURE_LEVEL_11_0
+cross BGRA 64x32 sub=0 bottomup=0 create -> 80004003
+cross BGRA 64x32 sub=0 bottomup=1 create -> 80004003
+cross BGRA 64x32 sub=9 -> 80070057
+cross BGRA 64x32 riid=IUnknown -> 80004003
+cross NV12 176x144 sub=0 bottomup=0 create -> 80004003
+cross NV12 176x144 sub=0 bottomup=1 create -> 80004003
+cross NV12 176x144 sub=9 -> 80070057
+cross NV12 176x144 riid=IUnknown -> 80004003
+cross BGRA 64x32 array 3 sub=1 bottomup=0 create -> 80070057
+cross BGRA 64x32 array 3 sub=1 bottomup=1 create -> 80070057
+cross BGRA 64x32 array 3 sub=9 -> 80070057
+cross BGRA 64x32 array 3 riid=IUnknown -> 80004003
+cross BGRA 64x32 SHARED sub=0 bottomup=0 create -> 80004003
+cross BGRA 64x32 SHARED sub=0 bottomup=1 create -> 80004003
+cross BGRA 64x32 SHARED sub=9 -> 80070057
+cross BGRA 64x32 SHARED riid=IUnknown -> 80004003
+cross BGRA 64x32 SHARED_NTHANDLE|SHARED sub=0 bottomup=0 create -> 80004003
+cross BGRA 64x32 SHARED_NTHANDLE|SHARED sub=0 bottomup=1 create -> 80004003
+cross BGRA 64x32 SHARED_NTHANDLE|SHARED sub=9 -> 80070057
+cross BGRA 64x32 SHARED_NTHANDLE|SHARED riid=IUnknown -> 80004003
+cross BGRA 64x32 SHARED_NTHANDLE|KEYEDMUTEX sub=0 bottomup=0 create -> 80004003
+cross BGRA 64x32 SHARED_NTHANDLE|KEYEDMUTEX sub=0 bottomup=1 create -> 80004003
+cross BGRA 64x32 SHARED_NTHANDLE|KEYEDMUTEX sub=9 -> 80070057
+cross BGRA 64x32 SHARED_NTHANDLE|KEYEDMUTEX riid=IUnknown -> 80004003
+cross NV12 176x144 SHARED_NTHANDLE|SHARED sub=0 bottomup=0 create -> 80004003
+cross NV12 176x144 SHARED_NTHANDLE|SHARED sub=0 bottomup=1 create -> 80004003
+cross NV12 176x144 SHARED_NTHANDLE|SHARED sub=9 -> 80070057
+cross NV12 176x144 SHARED_NTHANDLE|SHARED riid=IUnknown -> 80004003
+cross BGRA 64x32 STAGING sub=0 bottomup=0 create -> 80004003
+cross BGRA 64x32 STAGING sub=0 bottomup=1 create -> 80004003
+cross BGRA 64x32 STAGING sub=9 -> 80070057
+cross BGRA 64x32 STAGING riid=IUnknown -> 80004003
+d3d9 CreateDevice -> 00000000
+dxsurface X8R8G8B8 64x32 bottomup=0 create -> 00000000
+dxsurface X8R8G8B8 64x32 bottomup=0 GetMaxLength -> 00000000
+dxsurface X8R8G8B8 64x32 bottomup=0 GetCurrentLength -> 00000000
+dxsurface X8R8G8B8 64x32 bottomup=0 lengths: max=8192 current=0
+dxsurface X8R8G8B8 64x32 bottomup=0 QI: IMF2DBuffer=00000000 IMF2DBuffer2=00000000 IMFDXGIBuffer=80004002 IMFGetService=00000000
+dxsurface X8R8G8B8 64x32 bottomup=0 Lock2D -> 00000000 pitch=256
+dxsurface X8R8G8B8 64x32 bottomup=0 Unlock2D -> 00000000
+dxsurface X8R8G8B8 64x32 bottomup=0 IsContiguousFormat -> 00000000
+dxsurface X8R8G8B8 64x32 bottomup=0 contiguous=0
+dxsurface X8R8G8B8 64x32 bottomup=0 GetContiguousLength -> 00000000 8192
+dxsurface X8R8G8B8 64x32 bottomup=0 Lock -> 00000000 max=8192 current=8192 first=1122
+dxsurface X8R8G8B8 64x32 bottomup=0 Unlock -> 00000000
+dxsurface X8R8G8B8 64x32 bottomup=0 Lock2DSize(Read) -> 00000000 pitch=256 length=8192 start=scanline0
+dxsurface X8R8G8B8 64x32 bottomup=0 GetService(MR_BUFFER_SERVICE, IDirect3DSurface9) -> 00000000 same
+dxsurface X8R8G8B8 64x32 bottomup=1 create -> 00000000
+dxsurface X8R8G8B8 64x32 bottomup=1 GetMaxLength -> 00000000
+dxsurface X8R8G8B8 64x32 bottomup=1 GetCurrentLength -> 00000000
+dxsurface X8R8G8B8 64x32 bottomup=1 lengths: max=8192 current=0
+dxsurface X8R8G8B8 64x32 bottomup=1 QI: IMF2DBuffer=00000000 IMF2DBuffer2=00000000 IMFDXGIBuffer=80004002 IMFGetService=00000000
+dxsurface X8R8G8B8 64x32 bottomup=1 Lock2D -> 00000000 pitch=256
+dxsurface X8R8G8B8 64x32 bottomup=1 Unlock2D -> 00000000
+dxsurface X8R8G8B8 64x32 bottomup=1 IsContiguousFormat -> 00000000
+dxsurface X8R8G8B8 64x32 bottomup=1 contiguous=0
+dxsurface X8R8G8B8 64x32 bottomup=1 GetContiguousLength -> 00000000 8192
+dxsurface X8R8G8B8 64x32 bottomup=1 Lock -> 00000000 max=8192 current=8192 first=0000
+dxsurface X8R8G8B8 64x32 bottomup=1 Unlock -> 00000000
+dxsurface X8R8G8B8 64x32 bottomup=1 Lock2DSize(Read) -> 00000000 pitch=256 length=8192 start=scanline0
+dxsurface X8R8G8B8 64x32 bottomup=1 GetService(MR_BUFFER_SERVICE, IDirect3DSurface9) -> 00000000 same
+dxsurface X8R8G8B8 64x32 riid=IUnknown -> 80070057
+dxsurface NV12 176x144 bottomup=0 create -> 00000000
+dxsurface NV12 176x144 bottomup=0 GetMaxLength -> 00000000
+dxsurface NV12 176x144 bottomup=0 GetCurrentLength -> 00000000
+dxsurface NV12 176x144 bottomup=0 lengths: max=38016 current=0
+dxsurface NV12 176x144 bottomup=0 QI: IMF2DBuffer=00000000 IMF2DBuffer2=00000000 IMFDXGIBuffer=80004002 IMFGetService=00000000
+dxsurface NV12 176x144 bottomup=0 Lock2D -> 00000000 pitch=256
+dxsurface NV12 176x144 bottomup=0 Unlock2D -> 00000000
+dxsurface NV12 176x144 bottomup=0 IsContiguousFormat -> 00000000
+dxsurface NV12 176x144 bottomup=0 contiguous=0
+dxsurface NV12 176x144 bottomup=0 GetContiguousLength -> 00000000 38016
+dxsurface NV12 176x144 bottomup=0 Lock -> 00000000 max=38016 current=38016 first=1122
+dxsurface NV12 176x144 bottomup=0 Unlock -> 00000000
+dxsurface NV12 176x144 bottomup=0 Lock2DSize(Read) -> 00000000 pitch=256 length=55296 start=scanline0
+dxsurface NV12 176x144 bottomup=0 GetService(MR_BUFFER_SERVICE, IDirect3DSurface9) -> 00000000 same
+dxsurface NV12 176x144 bottomup=1 create -> c00d36b4
+dxsurface NV12 176x144 riid=IUnknown -> 80070057
+dxsurface YUY2 64x32 bottomup=0 create -> 00000000
+dxsurface YUY2 64x32 bottomup=0 GetMaxLength -> 00000000
+dxsurface YUY2 64x32 bottomup=0 GetCurrentLength -> 00000000
+dxsurface YUY2 64x32 bottomup=0 lengths: max=4096 current=0
+dxsurface YUY2 64x32 bottomup=0 QI: IMF2DBuffer=00000000 IMF2DBuffer2=00000000 IMFDXGIBuffer=80004002 IMFGetService=00000000
+dxsurface YUY2 64x32 bottomup=0 Lock2D -> 00000000 pitch=256
+dxsurface YUY2 64x32 bottomup=0 Unlock2D -> 00000000
+dxsurface YUY2 64x32 bottomup=0 IsContiguousFormat -> 00000000
+dxsurface YUY2 64x32 bottomup=0 contiguous=0
+dxsurface YUY2 64x32 bottomup=0 GetContiguousLength -> 00000000 4096
+dxsurface YUY2 64x32 bottomup=0 Lock -> 00000000 max=4096 current=4096 first=1122
+dxsurface YUY2 64x32 bottomup=0 Unlock -> 00000000
+dxsurface YUY2 64x32 bottomup=0 Lock2DSize(Read) -> 00000000 pitch=256 length=8192 start=scanline0
+dxsurface YUY2 64x32 bottomup=0 GetService(MR_BUFFER_SERVICE, IDirect3DSurface9) -> 00000000 same
+dxsurface YUY2 64x32 bottomup=1 create -> 00000000
+dxsurface YUY2 64x32 bottomup=1 GetMaxLength -> 00000000
+dxsurface YUY2 64x32 bottomup=1 GetCurrentLength -> 00000000
+dxsurface YUY2 64x32 bottomup=1 lengths: max=4096 current=0
+dxsurface YUY2 64x32 bottomup=1 QI: IMF2DBuffer=00000000 IMF2DBuffer2=00000000 IMFDXGIBuffer=80004002 IMFGetService=00000000
+dxsurface YUY2 64x32 bottomup=1 Lock2D -> 00000000 pitch=256
+dxsurface YUY2 64x32 bottomup=1 Unlock2D -> 00000000
+dxsurface YUY2 64x32 bottomup=1 IsContiguousFormat -> 00000000
+dxsurface YUY2 64x32 bottomup=1 contiguous=0
+dxsurface YUY2 64x32 bottomup=1 GetContiguousLength -> 00000000 4096
+dxsurface YUY2 64x32 bottomup=1 Lock -> 00000000 max=4096 current=4096 first=0000
+dxsurface YUY2 64x32 bottomup=1 Unlock -> 00000000
+dxsurface YUY2 64x32 bottomup=1 Lock2DSize(Read) -> 00000000 pitch=256 length=8192 start=scanline0
+dxsurface YUY2 64x32 bottomup=1 GetService(MR_BUFFER_SERVICE, IDirect3DSurface9) -> 00000000 same
+dxsurface YUY2 64x32 riid=IUnknown -> 80070057
+WIC factory -> 00000000
+wic 32bppBGRA 64x32 create -> 00000000
+wic 32bppBGRA 64x32 GetMaxLength -> 00000000
+wic 32bppBGRA 64x32 GetCurrentLength -> 00000000
+wic 32bppBGRA 64x32 lengths: max=8192 current=0
+wic 32bppBGRA 64x32 QI: IMF2DBuffer=00000000 IMF2DBuffer2=00000000 IMFDXGIBuffer=80004002 IMFGetService=00000000
+wic 32bppBGRA 64x32 Lock2D -> 00000000 pitch=256
+wic 32bppBGRA 64x32 Unlock2D -> 00000000
+wic 32bppBGRA 64x32 IsContiguousFormat -> 00000000
+wic 32bppBGRA 64x32 contiguous=0
+wic 32bppBGRA 64x32 GetContiguousLength -> 00000000 8192
+wic 32bppBGRA 64x32 Lock -> 00000000 max=8192 current=8192 first=1122
+wic 32bppBGRA 64x32 Unlock -> 00000000
+wic 32bppBGRA 64x32 Lock2DSize(Read) -> 00000000 pitch=256 length=8192 start=scanline0
+wic 32bppBGRA 64x32 bitmap lock: stride=256 size=8192 first=1122
+wic 32bppBGRA 64x32 GetService(MR_BUFFER_SERVICE, IWICBitmap) -> 00000000 same
+wic 32bppBGRA 64x32 riid=IUnknown -> 00000000
+wic 24bppBGR 30x10 create -> 80070057
+wic 24bppBGR 30x10 riid=IUnknown -> 80070057
+wic 8bppGray 30x10 create -> 00000000
+wic 8bppGray 30x10 GetMaxLength -> 00000000
+wic 8bppGray 30x10 GetCurrentLength -> 00000000
+wic 8bppGray 30x10 lengths: max=320 current=0
+wic 8bppGray 30x10 QI: IMF2DBuffer=00000000 IMF2DBuffer2=00000000 IMFDXGIBuffer=80004002 IMFGetService=00000000
+wic 8bppGray 30x10 Lock2D -> 00000000 pitch=32
+wic 8bppGray 30x10 Unlock2D -> 00000000
+wic 8bppGray 30x10 IsContiguousFormat -> 00000000
+wic 8bppGray 30x10 contiguous=0
+wic 8bppGray 30x10 GetContiguousLength -> 00000000 320
+wic 8bppGray 30x10 Lock -> 00000000 max=320 current=320 first=1122
+wic 8bppGray 30x10 Unlock -> 00000000
+wic 8bppGray 30x10 Lock2DSize(Read) -> 00000000 pitch=32 length=320 start=scanline0
+wic 8bppGray 30x10 bitmap lock: stride=32 size=318 first=1122
+wic 8bppGray 30x10 GetService(MR_BUFFER_SERVICE, IWICBitmap) -> 00000000 same
+wic 8bppGray 30x10 riid=IUnknown -> 00000000
+== M7 inventory B2
+mux sample empty create -> 00000000
+mux sample empty: buffers=1 length=8 time=-1 duration=0
+mux sample empty flags=0x0
+mux sample empty buffer max=8 current=8 bytes: <uninitialized memory, not recorded>
+mux sample empty buffer QI IMF2DBuffer -> 80004002
+mux sample empty manager count=0 configuration=0x0
+mux sample one(500,3000) create -> 00000000
+mux sample one(500,3000): buffers=1 length=8 time=500 duration=3000
+mux sample one(500,3000) flags=0x0
+mux sample one(500,3000) buffer max=8 current=8 bytes: <uninitialized memory, not recorded>
+mux sample one(500,3000) buffer QI IMF2DBuffer -> 80004002
+mux sample one(500,3000) manager count=1 configuration=0x1
+mux sample (500,3000)(100,1000) create -> 00000000
+mux sample (500,3000)(100,1000): buffers=1 length=8 time=100 duration=3000
+mux sample (500,3000)(100,1000) flags=0x0
+mux sample (500,3000)(100,1000) buffer max=8 current=8 bytes: <uninitialized memory, not recorded>
+mux sample (500,3000)(100,1000) buffer QI IMF2DBuffer -> 80004002
+mux sample (500,3000)(100,1000) manager count=2 configuration=0x3
+mux sample (500,3000)(100,1000)(7000,50) create -> 00000000
+mux sample (500,3000)(100,1000)(7000,50): buffers=1 length=8 time=100 duration=3000
+mux sample (500,3000)(100,1000)(7000,50) flags=0x0
+mux sample (500,3000)(100,1000)(7000,50) buffer max=8 current=8 bytes: <uninitialized memory, not recorded>
+mux sample (500,3000)(100,1000)(7000,50) buffer QI IMF2DBuffer -> 80004002
+mux sample (500,3000)(100,1000)(7000,50) manager count=3 configuration=0x7
+mux sample no time create -> 00000000
+mux sample no time: buffers=1 length=8 time=-1 duration=0
+mux sample no time flags=0x0
+mux sample no time buffer max=8 current=8 bytes: <uninitialized memory, not recorded>
+mux sample no time buffer QI IMF2DBuffer -> 80004002
+mux sample no time manager count=1 configuration=0x1
+mux sample time only 42 create -> 00000000
+mux sample time only 42: buffers=1 length=8 time=42 duration=0
+mux sample time only 42 flags=0x0
+mux sample time only 42 buffer max=8 current=8 bytes: <uninitialized memory, not recorded>
+mux sample time only 42 buffer QI IMF2DBuffer -> 80004002
+mux sample time only 42 manager count=1 configuration=0x1
+mux attributes empty -> 00000000 count=0
+mux type empty AddStreamConfiguration(0) -> 00000000 AddStreamConfiguration(1) -> c00d36b2
+mux type empty -> 00000000 count=0 configurations=0
+== End
+faults -> 00000000 0

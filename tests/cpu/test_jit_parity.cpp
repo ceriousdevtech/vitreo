@@ -2,7 +2,7 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 // JIT vs Interpreter parity tests (32-bit mode)
 //
-// Runs the SAME x86 machine code through both the interpreter and the JIT,
+// Runs the same x86 machine code through both the interpreter and the JIT,
 // then diffs ALL CPU state (GPRs, flags, XMM, memory).  Any divergence is
 // a potential source of the Steam.exe crash.
 
@@ -14,7 +14,7 @@
 // The fusion emits the compare as SUBS/ANDS and the Jcc as a native CSET off
 // NZCV instead of the cond helper. A wrong condition mapping would silently
 // take the wrong branch, so verify EVERY Jcc, after both CMP and TEST, over
-// operand pairs that exercise carry/zero/sign/overflow — the JIT's final RIP
+// operand pairs that exercise carry/zero/sign/overflow -- the JIT's final RIP
 // (branch taken vs not) must match the interpreter's.
 // ============================================================================
 
@@ -28,7 +28,7 @@ TEST_F(JitParityTest, DelegatedXlatMatchesInterpreter) {
 }
 
 // Run a {compare; Jcc +2} block through interpreter and JIT; the branch
-// decision (final RIP) must match. check_parity can't be used here — it asserts
+// decision (final RIP) must match. check_parity can't be used here -- it asserts
 // ExecResult::Continue, which a taken branch violates.
 namespace {
 void expect_branch_matches(GuestMemory& mem,
@@ -158,7 +158,7 @@ TEST_F(JitParityTest, IncDecJccFusionAllConditions) {
 // from the ADD and branched on the carry the CLC had just cleared.
 //
 // The existing coverage did not have this shape. `IncDoesNotFusePreservedCarryIntoJb`
-// is `CLC; INC; JB` — the overlay comes FIRST, so INC publishes its FlagOp
+// is `CLC; INC; JB` -- the overlay comes FIRST, so INC publishes its FlagOp
 // afterwards and the gate ordering never matters. The LAHF tests do install an
 // overlay over a live FlagOp, but they read it through AH, not through a
 // branch, and it is the branch that regressed.
@@ -171,7 +171,7 @@ TEST_F(JitParityTest, IncDecJccFusionAllConditions) {
 // Equal values would make both answers identical and prove nothing.
 
 TEST_F(JitParityTest, AddThenClcThenJbUsesTheOverlay) {
-    // 01 D8 ADD EAX,EBX (CF=1) ; F8 CLC (CF=0) ; 72 02 JB — must NOT branch.
+    // 01 D8 ADD EAX,EBX (CF=1) ; F8 CLC (CF=0) ; 72 02 JB -- must not branch.
     check_parity({0x01, 0xD8, 0xF8, 0x72, 0x02}, [](CpuState& cpu) {
         cpu.gpr.set32(EAX, 0xFFFFFFFFu);
         cpu.gpr.set32(EBX, 0x00000001u);
@@ -179,7 +179,7 @@ TEST_F(JitParityTest, AddThenClcThenJbUsesTheOverlay) {
 }
 
 TEST_F(JitParityTest, SubThenClcThenJbUsesTheOverlay) {
-    // 29 D8 SUB EAX,EBX (borrow, CF=1) ; F8 CLC ; 72 02 JB — must NOT branch.
+    // 29 D8 SUB EAX,EBX (borrow, CF=1) ; F8 CLC ; 72 02 JB -- must not branch.
     check_parity({0x29, 0xD8, 0xF8, 0x72, 0x02}, [](CpuState& cpu) {
         cpu.gpr.set32(EAX, 0x00000000u);
         cpu.gpr.set32(EBX, 0x00000001u);
@@ -207,8 +207,8 @@ TEST_F(JitParityTest, AndThenStcThenSetbUsesTheOverlay) {
 }
 
 TEST_F(JitParityTest, AddThenClcThenCmovbUsesTheOverlay) {
-    // 01 D8 ADD (CF=1) ; F8 CLC (CF=0) ; 0F 42 C1 CMOVB EAX,ECX — the third
-    // consumer of the same walk. CF is 0, so the move must NOT happen.
+    // 01 D8 ADD (CF=1) ; F8 CLC (CF=0) ; 0F 42 C1 CMOVB EAX,ECX -- the third
+    // consumer of the same walk. CF is 0, so the move must not happen.
     check_parity({0x01, 0xD8, 0xF8, 0x0F, 0x42, 0xC1}, [](CpuState& cpu) {
         cpu.gpr.set32(EAX, 0xFFFFFFFFu);
         cpu.gpr.set32(EBX, 0x00000001u);
@@ -217,7 +217,7 @@ TEST_F(JitParityTest, AddThenClcThenCmovbUsesTheOverlay) {
 }
 
 TEST_F(JitParityTest, AddThenCmcThenJbUsesTheOverlay) {
-    // 01 D8 ADD (CF=1) ; F5 CMC (CF=0) ; 72 02 JB — must NOT branch.
+    // 01 D8 ADD (CF=1) ; F5 CMC (CF=0) ; 72 02 JB -- must not branch.
     check_parity({0x01, 0xD8, 0xF5, 0x72, 0x02}, [](CpuState& cpu) {
         cpu.gpr.set32(EAX, 0xFFFFFFFFu);
         cpu.gpr.set32(EBX, 0x00000001u);
@@ -228,7 +228,7 @@ TEST_F(JitParityTest, AddThenBtThenJbUsesTheOverlay) {
     // 01 D8 ADD (CF=1) ; 0F A3 D8 BT EAX,EBX ; 72 02 JB.
     // BT is a partial-flag writer: it installs a CF overlay from the selected
     // bit while leaving the ADD's FlagOp live. Sum is 0x8000_0000 and EBX
-    // selects bit 3, which is 0 — so CF becomes 0 and JB must not branch,
+    // selects bit 3, which is 0 -- so CF becomes 0 and JB must not branch,
     // disagreeing with the ADD's carry.
     check_parity({0x01, 0xD8, 0x0F, 0xA3, 0xD8, 0x72, 0x02},
                  [](CpuState& cpu) {
@@ -238,11 +238,11 @@ TEST_F(JitParityTest, AddThenBtThenJbUsesTheOverlay) {
 }
 
 TEST_F(JitParityTest, AddThenRorThenSetoReadsOfOverlay) {
-    // 01 D8 ADD ; D1 C8 ROR EAX,1 ; 0F 90 C0 SETO AL — the OF overlay.
+    // 01 D8 ADD ; D1 C8 ROR EAX,1 ; 0F 90 C0 SETO AL -- the OF overlay.
     // ROR by 1 defines OF as the XOR of the two top result bits and leaves the
     // ADD's FlagOp live, so SETO must answer from the overlay.
     //
-    // Unlike the CF cases above, this one does NOT reach the JIT's inline
+    // Unlike the CF cases above, this one does not reach the JIT's inline
     // overlay gate: planting a defect in either gate (the generic walk in
     // emit_eval_lazy_condition and the predicted walk in
     // emit_eval_lazy_condition_predicted) leaves this test passing, so it is
@@ -261,14 +261,14 @@ TEST_F(JitParityTest, AddThenRorThenSetoReadsOfOverlay) {
 // dropped the static kind prediction, so every consumer took the generic walk
 // and planting a defect in the predicted walk's gate failed nothing.
 //
-// That conservatism was then measured and removed — CLC and STC leave the
+// That conservatism was then measured and removed -- CLC and STC leave the
 // lazy record's kind byte alone, so the prediction now survives them. The
 // consequence for this file is that five of the tests above (the CLC/STC
 // ones) now exercise the PREDICTED walk instead of the generic one, and
-// planting a defect in its gate fails them. The gate is load-bearing and
+// planting a defect in its gate fails them. The gate matters and
 // covered.
 //
-// The remaining overlay writers — CMC, BT/BTS/BTR/BTC, the rotates — still
+// The remaining overlay writers -- CMC, BT/BTS/BTR/BTC, the rotates -- still
 // drop the prediction and still route to the generic walk. If any of those is
 // later exempted the same way, check that its lowering leaves flag_op alone
 // first, and re-plant the predicted gate to confirm coverage followed.
@@ -287,7 +287,7 @@ TEST_F(JitParityTest, ClcOverlaySurvivesAFlagNeutralInstruction) {
 }
 
 TEST_F(JitParityTest, IncDoesNotFusePreservedCarryIntoJb) {
-    // CLC; INC EAX; JB +2 — INC of 0xFFFFFFFF sets ARM C, but x86 CF stays 0.
+    // CLC; INC EAX; JB +2 -- INC of 0xFFFFFFFF sets ARM C, but x86 CF stays 0.
     JitCompiler jit(*m_memory);
     const u8 code[] = {0xF8, 0x40, 0x72, 0x02};
     ASSERT_TRUE(m_memory->write_bytes(0x1000, code, sizeof(code)));
@@ -408,9 +408,9 @@ TEST_F(JitParityTest, CmpMidTraceJccFusionAllConditions) {
 }
 
 // A CMP whose flags are consumed by a LATER reader (not the immediate next
-// instruction) must still be correct — fusion must not have "eaten" the flags.
+// instruction) must still be correct -- fusion must not have "eaten" the flags.
 TEST_F(JitParityTest, CmpThenNonJccThenReadsFlags) {
-    // CMP EAX,EBX ; MOV ECX,1 ; SETB DL (0F 92 C2) — SETB reads CF from the CMP.
+    // CMP EAX,EBX ; MOV ECX,1 ; SETB DL (0F 92 C2) -- SETB reads CF from the CMP.
     check_parity({0x39, 0xD8, 0xB9, 0x01, 0x00, 0x00, 0x00, 0x0F, 0x92, 0xC2},
         [](CpuState& c) { c.gpr.set32(EAX, 3); c.gpr.set32(EBX, 5); });
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 //
-// The guest command line that is known BEFORE a run creates any state.
+// The guest command line that is known before a run creates any state.
 //
 // VITREO_SCOPED_ENV is matched against the guest command line, and it must be
 // delivered before the runtime image's static initialisers run, i.e. from

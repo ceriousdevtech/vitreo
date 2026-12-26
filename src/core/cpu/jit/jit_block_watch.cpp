@@ -8,6 +8,7 @@
 /// the JIT register convention.
 
 #include "jit_crash_breadcrumbs.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 
 #include "jit_compiler.hpp"
 #include "jit_emit_internal.hpp"
@@ -63,7 +64,7 @@ namespace {
 //
 // `block_profiles` in the run loop cannot answer this: direct-linked JIT hops
 // never re-enter the dispatcher, so its counts are both incomplete and (for
-// the hot-dump path) sampled 1:32. The increment emitted here sits AFTER
+// the hot-dump path) sampled 1:32. The increment emitted here sits after
 // m_link_entry_pos, which linked hops do execute, so the count is exact.
 //
 // Costs nothing when the variable is unset: the check happens at compile time
@@ -76,7 +77,7 @@ std::array<RipCounter, 8> g_rip_counters{};
 usize g_rip_counter_n = 0;
 
 usize rip_counter_init() {
-    const char* v = std::getenv("VITREO_COUNT_RIP");
+    const char* v = switches::core_jit::count_rip.read_now();
     if (v == nullptr) return 0;
     usize n = 0;
     const char* p = v;
@@ -111,23 +112,42 @@ u64* rip_counter_slot(GuestAddr addr) {
 // A diagnostic only: observe the same generic address set as the interpreter,
 // including linked block entries. Never bake a guest module or layout here.
 void report_watched_block(CpuState* cpu, GuestMemory* memory, u64 rip) {
+    // Filter by a guest stack interval before counting or recording hits.
+    static const auto stack_range = [] {
+        std::array<u64, 2> bounds{};
+        if (const char* value = switches::core_jit::code_watch_sp_range.c_str()) {
+            char* end = nullptr;
+            bounds[0] = std::strtoull(value, &end, 0);
+            if (end != value && *end == '-') {
+                bounds[1] = std::strtoull(end + 1, &end, 0);
+                if (*end != '\0') bounds[1] = 0;
+            }
+        }
+        return bounds;
+    }();
+    const u64 stack = cpu->gpr.get64(4);
+    if (stack_range[0] < stack_range[1] &&
+        (stack < stack_range[0] || stack >= stack_range[1])) return;
+
+    // VITREO_CODE_WATCH_RAX=<value>: verbose lines, and history dumps, only
+    // for entries whose RAX already holds that value. A hot block otherwise
+    // fills the cap before the one bad entry.
+    static const u64 rax_only = [] {
+        const char* value = std::getenv("VITREO_CODE_WATCH_RAX");
+        if (value == nullptr || value[0] == '\0') return 0ull;
+        return std::strtoull(value, nullptr, 0);
+    }();
+    const bool rax_matches = rax_only == 0 || cpu->gpr.get64(0) == rax_only;
+
     // Optional bounded history for heap-random addresses: record watched
     // entries quietly, then show records whose registers cover the trigger's
     // first pointer argument. All addresses and the match range are supplied
     // by the diagnostic caller, never by a guest identity.
     struct Record { u64 rip; u64 tid; std::array<u64, 16> registers; };
-    static const usize capacity = [] {
-        const char* value = std::getenv("VITREO_CODE_WATCH_RING");
-        return value ? std::min<usize>(std::strtoull(value, nullptr, 0), 65536) : 0;
-    }();
-    static const u64 trigger = [] {
-        const char* value = std::getenv("VITREO_CODE_WATCH_TRIGGER");
-        return value ? std::strtoull(value, nullptr, 0) : 0;
-    }();
-    static const u64 range = [] {
-        const char* value = std::getenv("VITREO_CODE_WATCH_RANGE");
-        return value ? std::strtoull(value, nullptr, 0) : 0;
-    }();
+    static const usize capacity =
+        std::min<usize>(switches::core_jit::code_watch_ring.value(), 65536);
+    static const u64 trigger = switches::core_jit::code_watch_trigger.value();
+    static const u64 range = switches::core_jit::code_watch_range.value();
     static std::mutex history_mutex;
     static std::vector<Record> history(capacity);
     static u64 cursor = 0;
@@ -137,7 +157,7 @@ void report_watched_block(CpuState* cpu, GuestMemory* memory, u64 rip) {
         Record record{rip, mem_watch_host_tid(), {}};
         for (u8 reg = 0; reg < 16; ++reg) record.registers[reg] = cpu->gpr.get64(reg);
         history[cursor++ % capacity] = record;
-        if (rip != trigger || dumps++ >= 8) return;
+        if (rip != trigger || !rax_matches || dumps++ >= 8) return;
         const u64 pointer = cpu->gpr.get64(1);
         std::fprintf(stderr, "[jit-code-watch-history pid=%d] pointer=0x%llx records=%llu\n",
                      static_cast<int>(getpid()),
@@ -158,11 +178,10 @@ void report_watched_block(CpuState* cpu, GuestMemory* memory, u64 rip) {
             std::fprintf(stderr, "\n");
         }
     }
+    if (!rax_matches) return;
+
     // VITREO_CODE_WATCH_MAX raises the report cap (default 64).
-    static const u32 max_reports = [] {
-        const char* value = std::getenv("VITREO_CODE_WATCH_MAX");
-        return value ? static_cast<u32>(std::strtoul(value, nullptr, 0)) : 64u;
-    }();
+    static const u32 max_reports = switches::core_jit::code_watch_max.value_u32();
     static std::atomic<u32> hits{0};
     if (hits.fetch_add(1, std::memory_order_relaxed) >= max_reports) return;
     std::fprintf(stderr, "[jit-code-watch pid=%d] rip=0x%llx tid=%llu", static_cast<int>(getpid()),
@@ -172,9 +191,24 @@ void report_watched_block(CpuState* cpu, GuestMemory* memory, u64 rip) {
                      (unsigned long long)cpu->gpr.get64(reg));
     }
     std::fprintf(stderr, "\n");
+    static const usize code_bytes =
+        std::min<usize>(switches::core_jit::code_watch_bytes.value(), 4096);
+    if (code_bytes && memory) {
+        std::vector<u8> bytes(code_bytes);
+        if (memory->read_bytes(rip, bytes.data(), bytes.size()).is_ok()) {
+            std::string hex;
+            constexpr char digits[] = "0123456789abcdef";
+            for (const auto byte : bytes) {
+                hex += digits[byte >> 4];
+                hex += digits[byte & 15];
+            }
+            std::fprintf(stderr, "[jit-code-watch pid=%d] entry-bytes=0x%llx:%s\n",
+                         static_cast<int>(getpid()), static_cast<unsigned long long>(rip), hex.c_str());
+        }
+    }
     // VITREO_CODE_WATCH_STRINGS: name the strings argument registers point at
     // (an API or module name passed to a resolver), ASCII or UTF-16.
-    static const bool strings = std::getenv("VITREO_CODE_WATCH_STRINGS") != nullptr;
+    static const bool strings = switches::core_jit::code_watch_strings.enabled();
     if (strings && memory != nullptr) {
         for (u8 reg = 0; reg < 16; ++reg) {
             const u64 at = cpu->gpr.get64(reg);
@@ -229,10 +263,8 @@ void report_watched_block(CpuState* cpu, GuestMemory* memory, u64 rip) {
         std::fprintf(stderr, "\n");
     }
     const auto sp = cpu->gpr.get64(4);
-    static const u64 stack_words = [] {
-        const char* value = std::getenv("VITREO_CODE_WATCH_STACK_WORDS");
-        return value ? std::min<u64>(std::strtoull(value, nullptr, 0), 64) : 8;
-    }();
+    static const u64 stack_words =
+        std::min<u64>(switches::core_jit::code_watch_stack_words.value(), 64);
     for (u64 slot = 0; slot < stack_words && sp <= std::numeric_limits<u64>::max() - slot * 8; ++slot) {
         const auto value = memory->read_u64(sp + slot * 8);
         if (value.is_ok()) std::fprintf(stderr, "[jit-code-watch pid=%d] stack[%llu]=0x%llx\n",
@@ -243,19 +275,15 @@ void report_watched_block(CpuState* cpu, GuestMemory* memory, u64 rip) {
     // Heap addresses vary between runs. Let the diagnostic caller select a
     // bounded field window relative to the first argument, without embedding
     // a guest layout or changing which stores are recorded.
-    static const u64 store_offset = [] {
-        const char* value = std::getenv("VITREO_CODE_WATCH_STORE_OFFSET");
-        return value ? std::strtoull(value, nullptr, 0) : 0;
-    }();
-    static const u64 store_bytes = [] {
-        const char* value = std::getenv("VITREO_CODE_WATCH_STORE_BYTES");
-        return value ? std::min<u64>(std::strtoull(value, nullptr, 0), 65536) : 32;
-    }();
+    static const u64 store_offset = switches::core_jit::code_watch_store_offset.value();
+    static const u64 store_bytes =
+        std::min<u64>(switches::core_jit::code_watch_store_bytes.value(), 65536);
     if (argument <= std::numeric_limits<u64>::max() - store_offset) {
         const u64 lo = argument + store_offset;
         if (lo <= std::numeric_limits<u64>::max() - store_bytes)
             store_ring_dump(lo, lo + store_bytes, 16);
     }
+    std::fflush(stderr);
 }
 
 } // namespace vitreo::cpu::jit

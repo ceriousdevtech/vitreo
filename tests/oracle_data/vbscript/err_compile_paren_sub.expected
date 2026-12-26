@@ -1,0 +1,7 @@
+#stdout 0
+
+#stderr 136
+C:\vvbsprobe\scripts\err_compile_paren_sub.vbs(3, 8) Microsoft VBScript compilation error: Cannot use parentheses when calling a Sub
+
+
+#exit 1

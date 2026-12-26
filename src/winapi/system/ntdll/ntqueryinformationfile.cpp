@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file ntdll_ext.cpp
-/// @brief ntdll.dll extended function stubs (WIN32-086)
+/// @file ntqueryinformationfile.cpp
+/// @brief NtdllExtManager::nt_query_information_file: NtQueryInformationFile
+///        for the file information classes ntdll supports.
+///
+/// Fills FILE_BASIC_INFORMATION, FILE_STANDARD_INFORMATION and the other
+/// supported classes from capsule VFS file information.
 
 #include "winapi/common/object_access.hpp"
 #include "winapi/system/ntdll/ntdll_ext.hpp"
@@ -9,12 +13,12 @@
 #include "winapi/system/ntdll/ntdll.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
-#include "winapi/kernel32/module/module.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/common/write_sha1_debug.hpp"
 #include "capsule/vfs/filesystem.hpp"
 
@@ -25,12 +29,7 @@
 #include <unistd.h>
 #include <sys/time.h>
 
-/// @file ntqueryinformationfile.cpp
-/// @brief NtQueryInformationFile
-///
-/// Closed cut from ntdll_ext.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 
 // =============================================================================
 // NtQueryInformationFile
@@ -99,7 +98,7 @@ u32 NtdllExtManager::nt_query_information_file(Handle handle, u32 info_class,
     }
 
     // FILE_ACCESS_INFORMATION is a property of the HANDLE, not of the object
-    // behind it, so it is answerable for a pipe, a console or a socket — none
+    // behind it, so it is answerable for a pipe, a console or a socket -- none
     // of which have a VFS stream. A caller opens the ConPTY pipe and queries
     // it here. STATUS_INVALID_HANDLE makes the pipe look unusable and
     // abandons the spawn, so the child never reaches CreateProcess.
@@ -245,7 +244,7 @@ u32 NtdllExtManager::nt_query_information_file(Handle handle, u32 info_class,
             // with a variable-length name, so 104 bytes is the fixed part with
             // room for nothing of the name. libuv's fs__stat_handle passes
             // exactly that and treats the resulting STATUS_BUFFER_OVERFLOW as
-            // success — which is why the fixed part must still be filled in.
+            // success -- which is why the fixed part must still be filled in.
             //   0   BasicInformation      40
             //   40  StandardInformation   24
             //   64  InternalInformation    8
@@ -299,4 +298,4 @@ u32 NtdllExtManager::nt_query_information_file(Handle handle, u32 info_class,
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ntdll

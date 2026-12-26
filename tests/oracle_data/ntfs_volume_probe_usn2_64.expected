@@ -1,0 +1,378 @@
+probe bits=64 mode=usn2
+open_volume ok=1 gle=0
+== usn2
+read v1in48_2_2 ok=1 gle=0 bytes=512 first_len=72 first_ver=2
+read v1in48_3_3 ok=1 gle=0 bytes=448 first_len=88 first_ver=3
+read v1in48_2_3 ok=1 gle=0 bytes=448 first_len=88 first_ver=3
+read v1in48_2_4 ok=1 gle=0 bytes=448 first_len=88 first_ver=3
+read v1in48_4_4 ok=0 gle=87 bytes=65535 first_len=0 first_ver=0
+read v1in48_3_2 ok=0 gle=87 bytes=65535 first_len=0 first_ver=0
+read v1in48_1_1 ok=0 gle=87 bytes=65535 first_len=0 first_ver=0
+read v1in48_0_0 ok=0 gle=87 bytes=65535 first_len=0 first_ver=0
+read v1in48_1_2 ok=1 gle=0 bytes=512 first_len=72 first_ver=2
+read v1in48_3_4 ok=1 gle=0 bytes=448 first_len=88 first_ver=3
+read v1in48_0_3 ok=1 gle=0 bytes=448 first_len=88 first_ver=3
+read_insize40 ok=1 gle=0 first_ver=2
+read_insize41 ok=1 gle=0 first_ver=2
+read_insize44 ok=1 gle=0 first_ver=2
+read_insize47 ok=1 gle=0 first_ver=2
+read_insize48 ok=1 gle=0 first_ver=3
+read_insize49 ok=1 gle=0 first_ver=3
+read_insize56 ok=1 gle=0 first_ver=3
+enum_v1in32_2_2 ok=1 gle=0 bytes=408 first_len=88 first_ver=2
+enum_v1in32_3_3 ok=1 gle=0 bytes=488 first_len=104 first_ver=3
+enum_v1in32_2_3 ok=1 gle=0 bytes=488 first_len=104 first_ver=3
+enum_v1in32_2_4 ok=1 gle=0 bytes=488 first_len=104 first_ver=3
+enum_v1in32_4_4 ok=0 gle=87 bytes=65535 first_len=0 first_ver=0
+enum_v1in32_3_2 ok=0 gle=87 bytes=65535 first_len=0 first_ver=0
+enum_v1in32_1_1 ok=0 gle=87 bytes=65535 first_len=0 first_ver=0
+enum_v1in32_0_0 ok=0 gle=87 bytes=65535 first_len=0 first_ver=0
+enum_v1in32_1_2 ok=1 gle=0 bytes=408 first_len=88 first_ver=2
+enum_v1in32_3_4 ok=1 gle=0 bytes=488 first_len=104 first_ver=3
+enum_v1in32_0_3 ok=1 gle=0 bytes=488 first_len=104 first_ver=3
+enum_insize24 ok=1 gle=0 first_ver=2
+enum_insize25 ok=1 gle=0 first_ver=2
+enum_insize28 ok=1 gle=0 first_ver=2
+enum_insize31 ok=1 gle=0 first_ver=2
+enum_insize32 ok=1 gle=0 first_ver=3
+enum_insize33 ok=1 gle=0 first_ver=3
+enum_insize40 ok=1 gle=0 first_ver=3
+  enumrec rec=27 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x16 name=$RmMetadata
+  enumrec rec=30 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x16 name=$TxfLog
+  enumrec rec=31 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x16 name=$Txf
+  enumrec rec=32 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x6 name=$Tops
+  enumrec rec=33 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=$TxfLog.blf
+  enumrec rec=34 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=$TxfLogContainer00000000000000000001
+  enumrec rec=35 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=$TxfLogContainer00000000000000000002
+  enumrec rec=36 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x16 name=System Volume Information
+  enumrec rec=37 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=WPSettings.dat
+  enumrec rec=38 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=link.txt
+  enumrec rec=39 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=medium.bin
+  enumrec rec=40 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=large.bin
+  enumrec rec=41 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=empty.txt
+  enumrec rec=42 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=LongFileName_Example.txt
+  enumrec rec=43 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x10 name=dir1
+  enumrec rec=44 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x10 name=sub
+  enumrec rec=45 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f000.txt
+  enumrec rec=46 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f001.txt
+  enumrec rec=47 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f002.txt
+  enumrec rec=48 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f003.txt
+  enumrec rec=49 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f004.txt
+  enumrec rec=50 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f005.txt
+  enumrec rec=51 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f006.txt
+  enumrec rec=52 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f007.txt
+  enumrec rec=53 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f008.txt
+  enumrec rec=54 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f009.txt
+  enumrec rec=55 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f010.txt
+  enumrec rec=56 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f011.txt
+  enumrec rec=57 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f012.txt
+  enumrec rec=58 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f013.txt
+  enumrec rec=59 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f014.txt
+  enumrec rec=60 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f015.txt
+  enumrec rec=61 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f016.txt
+  enumrec rec=62 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f017.txt
+  enumrec rec=63 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f018.txt
+  enumrec rec=64 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f019.txt
+  enumrec rec=65 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f020.txt
+  enumrec rec=66 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f021.txt
+  enumrec rec=67 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f022.txt
+  enumrec rec=68 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f023.txt
+  enumrec rec=69 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f024.txt
+  enumrec rec=70 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f025.txt
+  enumrec rec=71 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f026.txt
+  enumrec rec=72 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f027.txt
+  enumrec rec=73 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f028.txt
+  enumrec rec=74 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f029.txt
+  enumrec rec=75 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f030.txt
+  enumrec rec=76 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f031.txt
+  enumrec rec=77 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f032.txt
+  enumrec rec=78 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f033.txt
+  enumrec rec=79 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f034.txt
+  enumrec rec=80 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f035.txt
+  enumrec rec=81 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f036.txt
+  enumrec rec=82 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f037.txt
+  enumrec rec=83 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f038.txt
+  enumrec rec=84 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f039.txt
+  enumrec rec=85 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f040.txt
+  enumrec rec=86 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f041.txt
+  enumrec rec=87 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f042.txt
+  enumrec rec=88 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f043.txt
+  enumrec rec=89 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f044.txt
+  enumrec rec=90 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f045.txt
+  enumrec rec=91 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f046.txt
+  enumrec rec=92 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f047.txt
+  enumrec rec=93 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f048.txt
+  enumrec rec=94 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f049.txt
+  enumrec rec=95 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f050.txt
+  enumrec rec=96 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f051.txt
+  enumrec rec=97 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f052.txt
+  enumrec rec=98 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f053.txt
+  enumrec rec=99 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f054.txt
+  enumrec rec=100 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f055.txt
+  enumrec rec=101 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f056.txt
+  enumrec rec=102 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f057.txt
+  enumrec rec=103 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f058.txt
+  enumrec rec=104 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f059.txt
+  enumrec rec=105 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f060.txt
+  enumrec rec=106 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f061.txt
+  enumrec rec=107 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f062.txt
+  enumrec rec=108 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f063.txt
+  enumrec rec=109 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f064.txt
+  enumrec rec=110 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f065.txt
+  enumrec rec=111 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f066.txt
+  enumrec rec=112 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f067.txt
+  enumrec rec=113 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f068.txt
+  enumrec rec=114 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f069.txt
+  enumrec rec=115 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f070.txt
+  enumrec rec=116 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f071.txt
+  enumrec rec=117 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f072.txt
+  enumrec rec=118 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f073.txt
+  enumrec rec=119 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f074.txt
+  enumrec rec=120 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f075.txt
+  enumrec rec=121 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f076.txt
+  enumrec rec=122 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f077.txt
+  enumrec rec=123 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f078.txt
+  enumrec rec=124 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f079.txt
+  enumrec rec=125 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f080.txt
+  enumrec rec=126 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f081.txt
+  enumrec rec=127 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f082.txt
+  enumrec rec=128 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f083.txt
+  enumrec rec=129 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f084.txt
+  enumrec rec=130 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f085.txt
+  enumrec rec=131 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f086.txt
+  enumrec rec=132 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f087.txt
+  enumrec rec=133 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f088.txt
+  enumrec rec=134 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f089.txt
+  enumrec rec=135 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f090.txt
+  enumrec rec=136 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f091.txt
+  enumrec rec=137 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f092.txt
+  enumrec rec=138 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f093.txt
+  enumrec rec=139 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f094.txt
+  enumrec rec=140 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f095.txt
+  enumrec rec=141 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f096.txt
+  enumrec rec=142 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f097.txt
+  enumrec rec=143 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f098.txt
+  enumrec rec=144 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f099.txt
+  enumrec rec=145 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f100.txt
+  enumrec rec=146 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f101.txt
+  enumrec rec=147 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f102.txt
+  enumrec rec=148 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f103.txt
+  enumrec rec=149 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f104.txt
+  enumrec rec=150 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f105.txt
+  enumrec rec=151 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f106.txt
+  enumrec rec=152 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f107.txt
+  enumrec rec=153 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f108.txt
+  enumrec rec=154 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f109.txt
+  enumrec rec=155 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f110.txt
+  enumrec rec=156 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f111.txt
+  enumrec rec=157 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f112.txt
+  enumrec rec=158 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f113.txt
+  enumrec rec=159 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f114.txt
+  enumrec rec=160 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f115.txt
+  enumrec rec=161 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f116.txt
+  enumrec rec=162 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f117.txt
+  enumrec rec=163 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f118.txt
+  enumrec rec=164 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f119.txt
+  enumrec rec=165 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f120.txt
+  enumrec rec=166 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f121.txt
+  enumrec rec=167 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f122.txt
+  enumrec rec=168 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f123.txt
+  enumrec rec=169 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f124.txt
+  enumrec rec=170 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f125.txt
+  enumrec rec=171 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f126.txt
+  enumrec rec=172 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f127.txt
+  enumrec rec=173 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f128.txt
+  enumrec rec=174 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f129.txt
+  enumrec rec=175 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f130.txt
+  enumrec rec=176 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f131.txt
+  enumrec rec=177 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f132.txt
+  enumrec rec=178 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f133.txt
+  enumrec rec=179 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f134.txt
+  enumrec rec=180 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f135.txt
+  enumrec rec=181 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f136.txt
+  enumrec rec=182 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f137.txt
+  enumrec rec=183 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f138.txt
+  enumrec rec=184 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f139.txt
+  enumrec rec=185 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f140.txt
+  enumrec rec=186 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f141.txt
+  enumrec rec=187 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f142.txt
+  enumrec rec=188 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f143.txt
+  enumrec rec=189 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f144.txt
+  enumrec rec=190 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f145.txt
+  enumrec rec=191 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f146.txt
+  enumrec rec=192 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f147.txt
+  enumrec rec=193 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f148.txt
+  enumrec rec=194 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f149.txt
+  enumrec rec=195 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f150.txt
+  enumrec rec=196 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f151.txt
+  enumrec rec=197 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f152.txt
+  enumrec rec=198 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f153.txt
+  enumrec rec=199 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f154.txt
+  enumrec rec=200 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f155.txt
+  enumrec rec=201 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f156.txt
+  enumrec rec=202 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f157.txt
+  enumrec rec=203 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f158.txt
+  enumrec rec=204 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f159.txt
+  enumrec rec=205 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f160.txt
+  enumrec rec=206 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f161.txt
+  enumrec rec=207 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f162.txt
+  enumrec rec=208 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f163.txt
+  enumrec rec=209 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f164.txt
+  enumrec rec=210 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f165.txt
+  enumrec rec=211 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f166.txt
+  enumrec rec=212 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f167.txt
+  enumrec rec=213 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f168.txt
+  enumrec rec=214 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f169.txt
+  enumrec rec=215 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f170.txt
+  enumrec rec=216 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f171.txt
+  enumrec rec=217 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f172.txt
+  enumrec rec=218 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f173.txt
+  enumrec rec=219 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f174.txt
+  enumrec rec=220 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f175.txt
+  enumrec rec=221 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f176.txt
+  enumrec rec=222 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f177.txt
+  enumrec rec=223 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f178.txt
+  enumrec rec=224 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f179.txt
+  enumrec rec=225 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f180.txt
+  enumrec rec=226 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f181.txt
+  enumrec rec=227 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f182.txt
+  enumrec rec=228 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f183.txt
+  enumrec rec=229 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f184.txt
+  enumrec rec=230 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f185.txt
+  enumrec rec=231 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f186.txt
+  enumrec rec=232 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f187.txt
+  enumrec rec=233 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f188.txt
+  enumrec rec=234 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f189.txt
+  enumrec rec=235 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f190.txt
+  enumrec rec=236 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f191.txt
+  enumrec rec=237 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f192.txt
+  enumrec rec=238 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f193.txt
+  enumrec rec=239 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f194.txt
+  enumrec rec=240 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f195.txt
+  enumrec rec=241 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f196.txt
+  enumrec rec=242 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f197.txt
+  enumrec rec=243 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f198.txt
+  enumrec rec=244 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f199.txt
+  enumrec rec=245 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f200.txt
+  enumrec rec=246 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f201.txt
+  enumrec rec=247 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f202.txt
+  enumrec rec=248 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f203.txt
+  enumrec rec=249 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f204.txt
+  enumrec rec=250 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f205.txt
+  enumrec rec=251 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f206.txt
+  enumrec rec=252 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f207.txt
+  enumrec rec=253 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f208.txt
+  enumrec rec=254 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f209.txt
+  enumrec rec=255 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f210.txt
+  enumrec rec=256 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f211.txt
+  enumrec rec=257 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f212.txt
+  enumrec rec=258 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f213.txt
+  enumrec rec=259 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f214.txt
+  enumrec rec=260 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f215.txt
+  enumrec rec=261 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f216.txt
+  enumrec rec=262 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f217.txt
+  enumrec rec=263 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f218.txt
+  enumrec rec=264 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f219.txt
+  enumrec rec=265 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f220.txt
+  enumrec rec=266 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f221.txt
+  enumrec rec=267 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f222.txt
+  enumrec rec=268 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f223.txt
+  enumrec rec=269 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f224.txt
+  enumrec rec=270 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f225.txt
+  enumrec rec=271 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f226.txt
+  enumrec rec=272 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f227.txt
+  enumrec rec=273 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f228.txt
+  enumrec rec=274 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f229.txt
+  enumrec rec=275 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f230.txt
+  enumrec rec=276 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f231.txt
+  enumrec rec=277 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f232.txt
+  enumrec rec=278 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f233.txt
+  enumrec rec=279 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f234.txt
+  enumrec rec=280 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f235.txt
+  enumrec rec=281 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f236.txt
+  enumrec rec=282 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f237.txt
+  enumrec rec=283 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f238.txt
+  enumrec rec=284 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f239.txt
+  enumrec rec=285 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f240.txt
+  enumrec rec=286 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f241.txt
+  enumrec rec=287 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f242.txt
+  enumrec rec=288 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f243.txt
+  enumrec rec=289 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f244.txt
+  enumrec rec=290 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f245.txt
+  enumrec rec=291 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f246.txt
+  enumrec rec=292 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f247.txt
+  enumrec rec=293 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f248.txt
+  enumrec rec=294 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f249.txt
+  enumrec rec=295 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f250.txt
+  enumrec rec=296 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f251.txt
+  enumrec rec=297 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f252.txt
+  enumrec rec=298 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f253.txt
+  enumrec rec=299 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f254.txt
+  enumrec rec=300 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f255.txt
+  enumrec rec=301 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f256.txt
+  enumrec rec=302 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f257.txt
+  enumrec rec=303 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f258.txt
+  enumrec rec=304 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f259.txt
+  enumrec rec=305 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f260.txt
+  enumrec rec=306 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f261.txt
+  enumrec rec=307 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f262.txt
+  enumrec rec=308 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f263.txt
+  enumrec rec=309 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f264.txt
+  enumrec rec=310 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f265.txt
+  enumrec rec=311 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f266.txt
+  enumrec rec=312 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f267.txt
+  enumrec rec=313 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f268.txt
+  enumrec rec=314 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f269.txt
+  enumrec rec=315 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f270.txt
+  enumrec rec=316 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f271.txt
+  enumrec rec=317 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f272.txt
+  enumrec rec=318 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f273.txt
+  enumrec rec=319 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f274.txt
+  enumrec rec=320 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f275.txt
+  enumrec rec=321 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f276.txt
+  enumrec rec=322 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f277.txt
+  enumrec rec=323 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f278.txt
+  enumrec rec=324 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f279.txt
+  enumrec rec=325 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f280.txt
+  enumrec rec=326 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f281.txt
+  enumrec rec=327 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f282.txt
+  enumrec rec=328 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f283.txt
+  enumrec rec=329 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f284.txt
+  enumrec rec=330 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f285.txt
+  enumrec rec=331 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f286.txt
+  enumrec rec=332 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f287.txt
+  enumrec rec=333 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f288.txt
+  enumrec rec=334 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f289.txt
+  enumrec rec=335 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f290.txt
+  enumrec rec=336 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f291.txt
+  enumrec rec=337 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f292.txt
+  enumrec rec=338 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f293.txt
+  enumrec rec=339 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f294.txt
+  enumrec rec=340 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f295.txt
+  enumrec rec=341 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f296.txt
+  enumrec rec=342 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f297.txt
+  enumrec rec=343 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f298.txt
+  enumrec rec=344 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=f299.txt
+  enumrec rec=345 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x20 name=ads.txt
+  enumrec rec=346 usn_zero=1 ts_nonzero=0 sec=0 attrs=0x6 name=hidden.txt
+  enumrec rec=348 usn_zero=0 ts_nonzero=0 sec=0 attrs=0x10 name=usn
+  enumrec rec=349 usn_zero=0 ts_nonzero=0 sec=0 attrs=0x20 name=ro.txt
+  enumrec rec=350 usn_zero=0 ts_nonzero=0 sec=0 attrs=0x20 name=late.txt
+  enumrec rec=351 usn_zero=0 ts_nonzero=0 sec=0 attrs=0x20 name=over.txt
+  enumrec rec=352 usn_zero=0 ts_nonzero=0 sec=0 attrs=0x20 name=stream.txt
+enum_range0 low= total=323 usn_zero=318 in_range=5 out_of_range=0 end_gle=38
+enum_range1 low= total=5 usn_zero=0 in_range=5 out_of_range=0 end_gle=38
+enum_range2 low= total=318 usn_zero=318 in_range=0 out_of_range=0 end_gle=38
+enum_range3 low= total=318 usn_zero=318 in_range=0 out_of_range=0 end_gle=38
+enum_range4 low=mid total=4 usn_zero=0 in_range=4 out_of_range=0 end_gle=38
+enum_range5 low= total=0 usn_zero=0 in_range=0 out_of_range=0 end_gle=38
+wait t2_b1 ok=1 gle=0 bytes=96 next_eq_start=0 elapsed=ge3500ms_backstop
+wait t2e7_b1 ok=1 gle=0 bytes=96 next_eq_start=0 elapsed=ge3500ms_backstop
+wait tneg2e7_b1 ok=1 gle=0 bytes=96 next_eq_start=0 elapsed=ge3500ms_backstop
+wait t2_b0 ok=1 gle=0 bytes=8 next_eq_start=1 elapsed=lt300ms
+wait t0_b0 ok=1 gle=0 bytes=8 next_eq_start=1 elapsed=lt300ms
+only_close_wait_with_open_file ok=1 gle=0 bytes=96 elapsed=ge4500ms
+wait_4096_with_one_record ok=1 gle=0 bytes=168 elapsed=lt300ms
+journal first=0 lowest=0 next_aligned8=1
+delete_wrong_id ok=0 gle=87
+delete_flags0 ok=1 gle=0

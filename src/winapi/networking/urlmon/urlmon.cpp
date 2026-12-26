@@ -4,6 +4,7 @@
 #include "urlmon.hpp"
 
 #include "core/memory/guest_memory.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <atomic>
@@ -12,17 +13,20 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <vitreo/winapi/hresult.hpp>
+#include <vitreo/com_iids.hpp>
+#include <vitreo/guid.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline urlmon {
 namespace {
 
-constexpr u32 S_OK = 0x00000000u;
-constexpr u32 S_FALSE = 0x00000001u;
-constexpr u32 E_NOTIMPL = 0x80004001u;
-constexpr u32 E_NOINTERFACE = 0x80004002u;
-constexpr u32 E_POINTER = 0x80004003u;
-constexpr u32 E_OUTOFMEMORY = 0x8007000Eu;
-constexpr u32 E_INVALIDARG = 0x80070057u;
+using hresult::S_OK;
+using hresult::S_FALSE;
+using hresult::E_NOTIMPL;
+using hresult::E_NOINTERFACE;
+using hresult::E_POINTER;
+using hresult::E_OUTOFMEMORY;
+using hresult::E_INVALIDARG;
 
 constexpr u32 URLZONE_LOCAL_MACHINE = 0;
 constexpr u32 URLZONE_INTERNET = 3;
@@ -38,19 +42,12 @@ constexpr u32 URLACTION_SHELL_EXECUTE_LOWRISK = 0x1808;
 
 constexpr u32 SECURITY_MANAGER_SLOTS = 11;
 constexpr usize STORAGE_SIZE = 0x10000;
+constexpr u32 BINDING_SLOTS = 9;
 constexpr GuestAddr STORAGE_HINT = 0x64000000ull;
 
-struct Guid {
-    u32 data1;
-    u16 data2;
-    u16 data3;
-    u8 data4[8];
-};
+using Guid = vitreo::Guid;
 static_assert(sizeof(Guid) == 16);
 
-constexpr Guid IID_IUNKNOWN{
-    0x00000000u, 0x0000u, 0x0000u,
-    {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 constexpr Guid IID_IINTERNET_SECURITY_MANAGER{
     0x79EAC9EEu, 0xBAF9u, 0x11CEu,
     {0x8C, 0x82, 0x00, 0xAA, 0x00, 0x4B, 0xA9, 0x0B}};
@@ -102,13 +99,12 @@ bool iid_supported(GuestMemory& memory, GuestAddr iid_address) {
             .is_err()) {
         return false;
     }
-    return guid_equal(iid, IID_IUNKNOWN) ||
+    return guid_equal(iid, kIID_IUnknown) ||
            guid_equal(iid, IID_IINTERNET_SECURITY_MANAGER);
 }
 
 }  // namespace
 
-UrlmonManager::UrlmonManager(GuestMemory& memory) : m_memory(memory) {}
 
 void UrlmonManager::set_method_thunks(MethodThunks thunks) {
     m_method_thunks = thunks;
@@ -139,6 +135,27 @@ void UrlmonManager::write_vtables() {
         (void)write_pointer(m_vtable32 + slot * 4, slots[slot], false);
         (void)write_pointer(m_vtable64 + slot * 8, slots[slot], true);
     }
+    // IBinding: IUnknown, Abort, Suspend, Resume, SetPriority, GetPriority,
+    // GetBindResult (urlmon.idl order).
+    const GuestAddr binding_slots[BINDING_SLOTS] = {
+        m_method_thunks.binding_query_interface,
+        m_method_thunks.binding_add_ref,
+        m_method_thunks.binding_release,
+        m_method_thunks.binding_abort,
+        m_method_thunks.binding_suspend,
+        m_method_thunks.binding_resume,
+        m_method_thunks.binding_set_priority,
+        m_method_thunks.binding_get_priority,
+        m_method_thunks.binding_get_bind_result,
+    };
+    for (u32 slot = 0; slot < BINDING_SLOTS; ++slot) {
+        (void)write_pointer(m_binding_vtable32 + slot * 4, binding_slots[slot], false);
+        (void)write_pointer(m_binding_vtable64 + slot * 8, binding_slots[slot], true);
+    }
+    for (u32 slot = 0; slot < m_method_thunks.uri.size(); ++slot) {
+        (void)write_pointer(m_uri_vtable32 + slot * 4, m_method_thunks.uri[slot], false);
+        (void)write_pointer(m_uri_vtable64 + slot * 8, m_method_thunks.uri[slot], true);
+    }
 }
 
 bool UrlmonManager::ensure_storage() {
@@ -157,7 +174,11 @@ bool UrlmonManager::ensure_storage() {
     if (m_region_base == 0) return false;
     m_vtable32 = m_region_base;
     m_vtable64 = m_region_base + 0x80;
-    m_next_object = m_region_base + 0x100;
+    m_binding_vtable32 = m_region_base + 0x100;
+    m_binding_vtable64 = m_region_base + 0x140;
+    m_uri_vtable32 = m_region_base + 0x200;     // 28 slots x 4
+    m_uri_vtable64 = m_region_base + 0x280;     // 28 slots x 8
+    m_next_object = m_region_base + 0x400;
     write_vtables();
     return true;
 }
@@ -174,7 +195,7 @@ GuestAddr UrlmonManager::create_security_manager(bool is_64bit) {
 }
 
 void UrlmonManager::impl_CoInternetCreateSecurityManager(Marshaler& m) {
-    (void)m.arg(0);  // pSP: Learn — not implemented / ignored.
+    (void)m.arg(0);  // pSP: Learn -- not implemented / ignored.
     const GuestAddr manager_out = m.arg_ptr(1);
     (void)m.arg(2);  // dwReserved
     if (manager_out == 0) {
@@ -349,28 +370,20 @@ void UrlmonManager::impl_GetZoneMappings(Marshaler& m) {
     m.set_return(E_NOTIMPL);
 }
 
-DllExports create_urlmon_thunks(UrlmonManager& manager) {
-    DllExports exports;
-    exports.entries.push_back(
-        {"CoInternetCreateSecurityManager", 0,
-         [&manager](Marshaler& m) {
-             manager.impl_CoInternetCreateSecurityManager(m);
-         },
-         12});
-    // HRESULT CoInternetGetSession(DWORD dwSessionMode,
-    //     IInternetSession** ppIInternetSession, DWORD dwReserved)
-    // The session exists to register temporary asynchronous pluggable
-    // protocol handlers and MIME filters that urlmon's URL binding then
-    // consults. Vitreo's urlmon has no binding engine (no URL monikers,
-    // no IInternetProtocol dispatch), so a session would accept
-    // registrations nothing ever honours; the call is refused instead.
-    // Measured (propsheet_theme_session_probe session_*): Windows ignores
-    // dwSessionMode and dwReserved and returns one process-wide session, and
-    // a NULL ppIInternetSession faults inside urlmon. Here a NULL out pointer
-    // is E_POINTER, and otherwise *ppIInternetSession is set to NULL.
-    exports.entries.push_back(
-        {"CoInternetGetSession", 0,
-         [](Marshaler& m) {
+namespace {
+
+// HRESULT CoInternetGetSession(DWORD dwSessionMode,
+//     IInternetSession** ppIInternetSession, DWORD dwReserved)
+// The session exists to register temporary asynchronous pluggable
+// protocol handlers and MIME filters that urlmon's URL binding then
+// consults. Vitreo's urlmon has no binding engine (no URL monikers,
+// no IInternetProtocol dispatch), so a session would accept
+// registrations nothing ever honours; the call is refused instead.
+// Measured (propsheet_theme_session_probe session_*): Windows ignores
+// dwSessionMode and dwReserved and returns one process-wide session, and
+// a NULL ppIInternetSession faults inside urlmon. Here a NULL out pointer
+// is E_POINTER, and otherwise *ppIInternetSession is set to NULL.
+void urlmon_CoInternetGetSession(Marshaler& m) {
              (void)m.arg(0);
              const GuestAddr session_out = m.arg_ptr(1);
              (void)m.arg(2);
@@ -386,42 +399,48 @@ DllExports create_urlmon_thunks(UrlmonManager& manager) {
                      "URL binding engine for pluggable protocol sessions\n");
              }
              m.set_return(E_NOTIMPL);
-         },
-         12});
-    exports.entries.push_back(
-        {"_Urlmon_QueryInterface", 0,
-         [&manager](Marshaler& m) { manager.impl_QueryInterface(m); }, 12});
-    exports.entries.push_back(
-        {"_Urlmon_AddRef", 0,
-         [&manager](Marshaler& m) { manager.impl_AddRef(m); }, 4});
-    exports.entries.push_back(
-        {"_Urlmon_Release", 0,
-         [&manager](Marshaler& m) { manager.impl_Release(m); }, 4});
-    exports.entries.push_back(
-        {"_Urlmon_SetSecuritySite", 0,
-         [&manager](Marshaler& m) { manager.impl_SetSecuritySite(m); }, 8});
-    exports.entries.push_back(
-        {"_Urlmon_GetSecuritySite", 0,
-         [&manager](Marshaler& m) { manager.impl_GetSecuritySite(m); }, 8});
-    exports.entries.push_back(
-        {"_Urlmon_MapUrlToZone", 0,
-         [&manager](Marshaler& m) { manager.impl_MapUrlToZone(m); }, 16});
-    exports.entries.push_back(
-        {"_Urlmon_GetSecurityId", 0,
-         [&manager](Marshaler& m) { manager.impl_GetSecurityId(m); }, 20});
-    exports.entries.push_back(
-        {"_Urlmon_ProcessUrlAction", 0,
-         [&manager](Marshaler& m) { manager.impl_ProcessUrlAction(m); }, 36});
-    exports.entries.push_back(
-        {"_Urlmon_QueryCustomPolicy", 0,
-         [&manager](Marshaler& m) { manager.impl_QueryCustomPolicy(m); }, 32});
-    exports.entries.push_back(
-        {"_Urlmon_SetZoneMapping", 0,
-         [&manager](Marshaler& m) { manager.impl_SetZoneMapping(m); }, 16});
-    exports.entries.push_back(
-        {"_Urlmon_GetZoneMappings", 0,
-         [&manager](Marshaler& m) { manager.impl_GetZoneMappings(m); }, 16});
+}
+
+constexpr ExportRow<UrlmonManager> kUrlmonExports[] = {
+    row<UrlmonManager, &UrlmonManager::impl_CoInternetCreateSecurityManager>("CoInternetCreateSecurityManager", 0, 12),
+    row<UrlmonManager, urlmon_CoInternetGetSession>("CoInternetGetSession", 0, 12),
+    row<UrlmonManager, &UrlmonManager::impl_URLDownloadToFileW>("URLDownloadToFileW", 0, 20),
+    row<UrlmonManager, &UrlmonManager::impl_URLDownloadToFileA>("URLDownloadToFileA", 0, 20),
+    row<UrlmonManager, &UrlmonManager::impl_URLDownloadToCacheFileW>("URLDownloadToCacheFileW", 0, 24),
+    row<UrlmonManager, &UrlmonManager::impl_URLDownloadToCacheFileA>("URLDownloadToCacheFileA", 0, 24),
+    row<UrlmonManager, &UrlmonManager::impl_Binding_QueryInterface>("_UrlmonBinding_QueryInterface", 0, 12),
+    row<UrlmonManager, &UrlmonManager::impl_Binding_AddRef>("_UrlmonBinding_AddRef", 0, 4),
+    row<UrlmonManager, &UrlmonManager::impl_Binding_Release>("_UrlmonBinding_Release", 0, 4),
+    row<UrlmonManager, &UrlmonManager::impl_Binding_Abort>("_UrlmonBinding_Abort", 0, 4),
+    row<UrlmonManager, &UrlmonManager::impl_Binding_Suspend>("_UrlmonBinding_Suspend", 0, 4),
+    row<UrlmonManager, &UrlmonManager::impl_Binding_Resume>("_UrlmonBinding_Resume", 0, 4),
+    row<UrlmonManager, &UrlmonManager::impl_Binding_SetPriority>("_UrlmonBinding_SetPriority", 0, 8),
+    row<UrlmonManager, &UrlmonManager::impl_Binding_GetPriority>("_UrlmonBinding_GetPriority", 0, 8),
+    row<UrlmonManager, &UrlmonManager::impl_Binding_GetBindResult>("_UrlmonBinding_GetBindResult", 0, 20),
+    row<UrlmonManager, &UrlmonManager::impl_QueryInterface>("_Urlmon_QueryInterface", 0, 12),
+    row<UrlmonManager, &UrlmonManager::impl_AddRef>("_Urlmon_AddRef", 0, 4),
+    row<UrlmonManager, &UrlmonManager::impl_Release>("_Urlmon_Release", 0, 4),
+    row<UrlmonManager, &UrlmonManager::impl_SetSecuritySite>("_Urlmon_SetSecuritySite", 0, 8),
+    row<UrlmonManager, &UrlmonManager::impl_GetSecuritySite>("_Urlmon_GetSecuritySite", 0, 8),
+    row<UrlmonManager, &UrlmonManager::impl_MapUrlToZone>("_Urlmon_MapUrlToZone", 0, 16),
+    row<UrlmonManager, &UrlmonManager::impl_GetSecurityId>("_Urlmon_GetSecurityId", 0, 20),
+    row<UrlmonManager, &UrlmonManager::impl_ProcessUrlAction>("_Urlmon_ProcessUrlAction", 0, 36),
+    row<UrlmonManager, &UrlmonManager::impl_QueryCustomPolicy>("_Urlmon_QueryCustomPolicy", 0, 32),
+    row<UrlmonManager, &UrlmonManager::impl_SetZoneMapping>("_Urlmon_SetZoneMapping", 0, 16),
+    row<UrlmonManager, &UrlmonManager::impl_GetZoneMappings>("_Urlmon_GetZoneMappings", 0, 16),
+};
+
+}  // namespace
+
+DllExports create_urlmon_thunks(UrlmonManager& manager) {
+    DllExports exports;
+    append_rows(exports, kUrlmonExports, manager);
+    register_uri_rows(exports, manager);
+    constexpr ExportRow<UrlmonManager> mime_exports[] = {
+        row<UrlmonManager, &UrlmonManager::impl_FindMimeFromData>("FindMimeFromData", 179, 32),
+    };
+    append_rows(exports, mime_exports, manager);
     return exports;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::urlmon

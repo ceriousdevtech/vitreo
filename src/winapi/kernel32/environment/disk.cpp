@@ -1,26 +1,18 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file kernel32_environment.cpp
-/// @brief The process environment block and the path APIs that read it.
+/// @file disk.cpp
+/// @brief GetDiskFreeSpaceW.
 ///
-/// GetEnvironmentVariable / SetEnvironmentVariable and the environment strings
-/// block, ExpandEnvironmentStrings, and the path queries a guest uses to find
-/// itself: GetModuleFileName's directory, GetTempPath, GetFullPathName,
-/// GetCurrentDirectory, SearchPath, GetDiskFreeSpace.
-///
-/// Environment values are guest-visible strings in a capsule, not host ones, so
-/// %-token expansion happens here rather than through getenv.
-///
-/// Split out of kernel32_ext.cpp. Contiguous and closed: the one anonymous
-/// helper it carries, expand_environment_percent_tokens, is used nowhere else,
-/// and nothing here needed a file-local helper from outside the region.
+/// The wide form of GetDiskFreeSpace. It shares get_disk_free_space with
+/// GetDiskFreeSpaceA (filesystem/directory_disk.cpp); only the path's encoding
+/// differs.
 
 #include "winapi/kernel32/kernel32_ext.hpp"
 #include "winapi/kernel32/kernel32_ext_internal.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "capsule/vfs/win_path.hpp"
@@ -33,12 +25,7 @@
 #include <vector>
 
 
-/// @file disk.cpp
-/// @brief Disk
-///
-/// Closed cut from environment_ext.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // Disk
@@ -61,4 +48,4 @@ void Kernel32ExtManager::impl_GetDiskFreeSpaceW(Marshaler& m) {
     get_disk_free_space(m, &value.value());
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

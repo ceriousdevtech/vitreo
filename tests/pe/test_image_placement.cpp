@@ -8,13 +8,17 @@
 /// structurally unavailable -- the main thread stack at 0x800000-0x1000000 is
 /// the measured example, and no linker flag moves it. Windows already lets a
 /// relocatable image load elsewhere, so the loader rebases; an image with no
-/// .reloc table must fail honestly instead.
+/// .reloc table must fail instead.
 ///
 /// The decision is pure address arithmetic, so it runs on both backends.
 
 #include <gtest/gtest.h>
 
+#include <cstdlib>
+#include <string>
+
 #include "core/memory/guest_memory.hpp"
+#include "core/pe/loader/teb_setup.hpp"
 #include "core/pe/mapper/image_placement.hpp"
 
 using namespace vitreo;
@@ -29,7 +33,7 @@ constexpr GuestAddr kDyldHoleHi  = 0x00061000;
 
 namespace {
 
-/// Minimal ParsedPe for placement decisions — only ImageBase, SizeOfImage,
+/// Minimal ParsedPe for placement decisions -- only ImageBase, SizeOfImage,
 /// bitness and the presence of a .reloc directory are consulted.
 pe::ParsedPe make_pe(GuestAddr base, u32 size_of_image, bool relocatable,
                      bool is_64bit = false) {
@@ -91,7 +95,7 @@ TEST(ImagePlacementTest, ImageTooBigForTheGapIsRebasedAboveTheStack) {
     GuestMemory mem;
     apply_measured_intel_holes(mem);
     // 9 MiB at 0x400000 runs into the stack, so it must move above it rather
-    // than fail — Windows already allows a relocatable image to load elsewhere.
+    // than fail -- Windows already allows a relocatable image to load elsewhere.
     const auto pe = make_pe(0x400000, 0x900000, /*relocatable=*/true);
     const auto p = pe::select_image_base(mem, pe);
     ASSERT_TRUE(p.ok());
@@ -150,7 +154,7 @@ TEST(ImagePlacementTest, AlignmentPushBackIntoAHoleIsResolved) {
 
 TEST(ImagePlacementTest, NoRoomAnywhereFailsInsteadOfWrapping) {
     GuestMemory mem;
-    // The entire 32-bit user space is host-owned. There is no honest answer.
+    // The entire 32-bit user space is host-owned. There is no correct answer.
     mem.add_reserved_hole(0x1000, 0x80000000);
     const auto pe = make_pe(0x400000, 0x100000, /*relocatable=*/true);
     const auto p = pe::select_image_base(mem, pe);
@@ -188,3 +192,94 @@ TEST(ImagePlacementTest, ZeroSizeOfImageFailsRatherThanPlacingNothing) {
     EXPECT_FALSE(p.ok());
 }
 
+
+// Windows always moves a relocatable DYNAMICBASE 64-bit executable
+// (tests/oracle_data/process_startup_state_probe64.expected
+// "loaded_at_file_base=0", BitField 0x04); Vitreo uses the range mirrored
+// into its direct-access window. This one keeps the ordinary window: without
+// HIGH_ENTROPY_VA there is no JIT view (the next test has it).
+TEST(ImagePlacementTest, RelocatableDynamicBaseExecutableGetsAnAslrBase) {
+    auto pe = make_pe(0x140000000ull, 0x7397600, /*relocatable=*/true, /*is_64bit=*/true);
+    pe.dll_characteristics = 0x0140;  // DYNAMIC_BASE | NX_COMPAT
+    pe.entry_point_rva = 0x1234;
+    const GuestAddr base = pe::aslr_main_image_base(pe);
+    EXPECT_GE(base, 0x00003FF600000000ull);
+    EXPECT_LT(base + pe.size_of_image, 0x00003FF800000000ull);
+    EXPECT_EQ(base & 0xFFFFu, 0u);
+    // The same build gets the same base on every run.
+    EXPECT_EQ(pe::aslr_main_image_base(pe), base);
+    // A different build is placed independently.
+    auto other = pe;
+    other.entry_point_rva = 0x9999;
+    EXPECT_NE(pe::aslr_main_image_base(other), base);
+
+    GuestMemory mem;
+    const auto placed = pe::select_image_base(mem, pe, base);
+    ASSERT_TRUE(placed.ok());
+    EXPECT_EQ(placed.base, base);
+}
+
+TEST(ImagePlacementTest, TheJitViewMovesTheAslrRangeIntoItsWindow) {
+    auto pe = make_pe(0x140000000ull, 0x7397600, true, true);
+    pe.dll_characteristics = 0x0160;
+    const char* const before = std::getenv("VITREO_JIT_VIEW");
+    const std::string saved = before != nullptr ? before : "";
+    setenv("VITREO_JIT_VIEW", "1", 1);
+    const GuestAddr base = pe::aslr_main_image_base(pe);
+    if (before != nullptr) setenv("VITREO_JIT_VIEW", saved.c_str(), 1);
+    else unsetenv("VITREO_JIT_VIEW");
+    EXPECT_GE(base, 0x00001FF600000000ull);
+    EXPECT_LE(base + pe.size_of_image, 0x00001FF800000000ull);
+    EXPECT_EQ(base & 0xFFFFu, 0u);
+}
+
+TEST(ImagePlacementTest, OnlyHighEntropyExecutablesGetTheJitView) {
+    // Everything of a process with the view lies at 1 TiB or above, as Windows
+    // places it for exactly these executables.
+    const char* const before = std::getenv("VITREO_JIT_VIEW");
+    const std::string saved = before != nullptr ? before : "";
+    setenv("VITREO_JIT_VIEW", "1", 1);
+    auto pe = make_pe(0x140000000ull, 0x100000, true, true);
+    pe.dll_characteristics = 0x0160;
+    const bool high = pe::wants_linear_jit_view(pe);
+    const GuestAddr high_teb = pe::primary_teb_address(pe);
+    pe.dll_characteristics = 0x0140;  // may keep pointers in 32 bits
+    const bool low = pe::wants_linear_jit_view(pe);
+    const GuestAddr low_teb = pe::primary_teb_address(pe);
+    const GuestAddr low_base = pe::aslr_main_image_base(pe);
+    auto fixed = make_pe(0x140000000ull, 0x100000, false, true);
+    fixed.dll_characteristics = 0x0160;  // no relocations: stays at its base
+    const bool unmovable = pe::wants_linear_jit_view(fixed);
+    auto narrow = make_pe(0x400000, 0x100000, true, false);
+    narrow.dll_characteristics = 0x0160;
+    const bool x86 = pe::wants_linear_jit_view(narrow);
+    setenv("VITREO_JIT_VIEW", "0", 1);
+    pe.dll_characteristics = 0x0160;
+    const bool off = pe::wants_linear_jit_view(pe);
+    if (before != nullptr) setenv("VITREO_JIT_VIEW", saved.c_str(), 1);
+    else unsetenv("VITREO_JIT_VIEW");
+
+    EXPECT_TRUE(high);
+    EXPECT_EQ(high_teb, kLinearJitViewLow + pe::PRIMARY_TEB_ADDRESS);
+    EXPECT_FALSE(low);
+    EXPECT_EQ(low_teb, pe::PRIMARY_TEB_ADDRESS);
+    EXPECT_GE(low_base, 0x00003FF600000000ull) << "the ordinary window's range";
+    EXPECT_FALSE(unmovable);
+    EXPECT_FALSE(x86);
+    EXPECT_FALSE(off);
+}
+
+TEST(ImagePlacementTest, ImagesWindowsDoesNotMoveKeepTheirBase) {
+    // No DYNAMIC_BASE ("fixed" probe: loaded_at_file_base=1, BitField 0).
+    auto fixed = make_pe(0x140000000ull, 0x100000, true, true);
+    fixed.dll_characteristics = 0x0100;
+    EXPECT_EQ(pe::aslr_main_image_base(fixed), 0u);
+    // No relocation table.
+    auto stripped = make_pe(0x140000000ull, 0x100000, false, true);
+    stripped.dll_characteristics = 0x0160;
+    EXPECT_EQ(pe::aslr_main_image_base(stripped), 0u);
+    // 32-bit images are not moved here.
+    auto narrow = make_pe(0x400000, 0x100000, true, false);
+    narrow.dll_characteristics = 0x0140;
+    EXPECT_EQ(pe::aslr_main_image_base(narrow), 0u);
+}

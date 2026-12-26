@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/core/cpu/x64. No include guard: this file is
+// included several times with different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+VITREO_SWITCH(native64_translate_fs, "VITREO_NATIVE64_TRANSLATE_FS", Flag,
+              Present, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Also rewrite FS segment overrides (to DS) in native64 guest code")
+// Read on every exception the bridge dispatches, never latched.
+VITREO_SWITCH(x64_exc_debug, "VITREO_X64_EXC_DEBUG", Flag, Present, Off,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Log each step of the x64 Mach exception bridge's dispatch")

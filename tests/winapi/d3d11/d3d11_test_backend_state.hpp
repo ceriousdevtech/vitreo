@@ -10,7 +10,7 @@ namespace vitreo::winapi::d3d11_test {
 
 /// A command-stream point the test completes by hand, standing in for the
 /// GPU reaching a recorded query End.
-struct TestGpuPoint final : graphics::GpuTimestamp {
+struct TestGpuPoint final : ::vitreo::graphics::GpuTimestamp {
     bool is_ready{false};
     u64 ns{0};
     bool ready() const override { return is_ready; }
@@ -21,7 +21,7 @@ struct TestGpuPoint final : graphics::GpuTimestamp {
 /// the GPU having counted the draws of one interval. Like Metal's, it takes
 /// the generation of each pass created with it once the pass is recorded
 /// (create_render_pass_standalone).
-struct TestOcclusionCounter final : graphics::GpuOcclusionCounter {
+struct TestOcclusionCounter final : ::vitreo::graphics::GpuOcclusionCounter {
     u64 count{0};
     u64 generation{0};
     u64 samples() const override { return count; }
@@ -46,7 +46,7 @@ struct BackendState {
     /// Every occlusion counter created, in order, and the counter each render
     /// pass was created with (null when it counted nothing).
     std::vector<std::shared_ptr<TestOcclusionCounter>> occlusion_counters;
-    std::vector<const graphics::GpuOcclusionCounter*> pass_occlusion_counters;
+    std::vector<const ::vitreo::graphics::GpuOcclusionCounter*> pass_occlusion_counters;
     /// Run when a pass that counts into an occlusion counter is created,
     /// before it is recorded: a test plays another thread submitting there.
     std::function<void()> before_counted_pass;
@@ -65,41 +65,41 @@ struct BackendState {
     unsigned draws_naming_depth_stencil_state{0};
     unsigned draws_naming_sampler_state{0};
     unsigned native_state_mismatches{0};
-    const graphics::BackendDepthStencilState* last_depth_stencil_state{nullptr};
+    const ::vitreo::graphics::BackendDepthStencilState* last_depth_stencil_state{nullptr};
     u64 last_capture_offset{0};
     unsigned last_capture_vertex_count{0};
     unsigned last_capture_first_instance{0};
-    const graphics::BackendBuffer* last_capture_buffer{nullptr};
+    const ::vitreo::graphics::BackendBuffer* last_capture_buffer{nullptr};
     unsigned rasterization_disabled_pipelines{0};
     // Geometry emulation: pass C is an indirect list draw reading t0.
     unsigned indirect_draws{0};
-    graphics::BackendPrimitiveTopology last_draw_topology{};
-    const graphics::BackendBuffer* last_draw_vertex_srv0{nullptr};
+    ::vitreo::graphics::BackendPrimitiveTopology last_draw_topology{};
+    const ::vitreo::graphics::BackendBuffer* last_draw_vertex_srv0{nullptr};
     // Input-assembler streams of the last draw and pipeline, by backend
     // stream index.
-    std::array<const graphics::BackendBuffer*,
-               graphics::BACKEND_MAX_VERTEX_BUFFERS>
+    std::array<const ::vitreo::graphics::BackendBuffer*,
+               ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS>
         last_draw_vertex_buffers{};
-    std::array<u64, graphics::BACKEND_MAX_VERTEX_BUFFERS>
+    std::array<u64, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS>
         last_draw_vertex_buffer_offsets{};
-    std::vector<graphics::BackendVertexAttribute> last_pipeline_attributes;
-    std::array<unsigned, graphics::BACKEND_MAX_VERTEX_BUFFERS>
+    std::vector<::vitreo::graphics::BackendVertexAttribute> last_pipeline_attributes;
+    std::array<unsigned, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS>
         last_pipeline_strides{};
-    const graphics::BackendBuffer* last_draw_vertex_srv1{nullptr};
+    const ::vitreo::graphics::BackendBuffer* last_draw_vertex_srv1{nullptr};
     unsigned last_draw_vertex_count{0};
     unsigned last_draw_patch_count{0};
     unsigned last_draw_patch_control_points{0};
-    const graphics::BackendBuffer* last_draw_tess_factors{nullptr};
-    std::array<const graphics::BackendBuffer*,
-               graphics::BACKEND_MAX_COMPUTE_BUFFERS> last_dispatch_buffers{};
+    const ::vitreo::graphics::BackendBuffer* last_draw_tess_factors{nullptr};
+    std::array<const ::vitreo::graphics::BackendBuffer*,
+               ::vitreo::graphics::BACKEND_MAX_COMPUTE_BUFFERS> last_dispatch_buffers{};
     /// What each of those buffers held when the dispatch was recorded
     /// (transient buffers can be gone by the time a test looks).
-    std::array<std::vector<u8>, graphics::BACKEND_MAX_COMPUTE_BUFFERS>
+    std::array<std::vector<u8>, ::vitreo::graphics::BACKEND_MAX_COMPUTE_BUFFERS>
         last_dispatch_buffer_bytes{};
-    std::array<u64, graphics::BACKEND_MAX_COMPUTE_BUFFERS>
+    std::array<u64, ::vitreo::graphics::BACKEND_MAX_COMPUTE_BUFFERS>
         last_dispatch_buffer_offsets{};
-    std::array<const graphics::BackendTextureBuffer*,
-               graphics::BACKEND_MAX_COMPUTE_TEXTURES>
+    std::array<const ::vitreo::graphics::BackendTextureBuffer*,
+               ::vitreo::graphics::BACKEND_MAX_COMPUTE_TEXTURES>
         last_dispatch_texture_buffers{};
     std::vector<std::vector<u32>> repack_controls;
     /// Buffers keep real contents (update / copy_buffer_region write them,
@@ -109,13 +109,13 @@ struct BackendState {
     /// on for every count. Off: read() returns its old test pattern.
     bool live_buffers{false};
     /// Each vitreo_so_prepare: its constants and the op record it wrote.
-    std::vector<graphics::SoPrepareParams> prepare_params;
-    std::vector<std::array<u32, graphics::SO_OP_WORDS>> prepare_ops;
+    std::vector<::vitreo::graphics::SoPrepareParams> prepare_params;
+    std::vector<std::array<u32, ::vitreo::graphics::SO_OP_WORDS>> prepare_ops;
     /// Each vitreo_so_drawauto: the vertex count it wrote.
     std::vector<u32> drawauto_counts;
     /// Tessellation (patch-draw) pipelines created, and the last one's mode.
     unsigned tessellation_pipelines{0};
-    graphics::BackendTessellationPartition last_tessellation_partition{};
+    ::vitreo::graphics::BackendTessellationPartition last_tessellation_partition{};
     /// Every dispatch's entry point, in order, and whether it was indirect.
     std::vector<std::string> dispatched_entries;
     unsigned indirect_dispatches{0};
@@ -123,7 +123,7 @@ struct BackendState {
     std::vector<u32> last_dispatch_constants;
     unsigned buffer_creations{0};
     unsigned buffer_updates{0};
-    graphics::BufferWrite last_buffer_update_mode{};
+    ::vitreo::graphics::BufferWrite last_buffer_update_mode{};
     unsigned texture_creations{0};
     unsigned swap_chain_creations{0};
     /// The presentation view the newest backend chain was attached to.
@@ -142,8 +142,8 @@ struct BackendState {
     unsigned presents{0};
     unsigned last_present_sync{0};
     bool present_would_block{false};
-    graphics::BackendColorSpace last_color_space{
-        graphics::BackendColorSpace::Srgb};
+    ::vitreo::graphics::BackendColorSpace last_color_space{
+        ::vitreo::graphics::BackendColorSpace::Srgb};
     unsigned resizes{0};
     unsigned flushes{0};
     /// What wants_early_submit() answers: the GPU is running out of work.
@@ -177,19 +177,19 @@ struct BackendState {
         u64 offset{0};
         unsigned width{0};
         bool to_texture{false};
-        graphics::PixelFormat texture_format{graphics::PixelFormat::Unknown};
+        ::vitreo::graphics::PixelFormat texture_format{::vitreo::graphics::PixelFormat::Unknown};
         unsigned draws_before{0};
     };
     std::vector<BufferTextureRowCopy> buffer_texture_row_copies;
     /// Colour target 0 of the last render pass (width, height, format).
-    graphics::BackendTexture2DDesc last_pass_color0_desc{};
+    ::vitreo::graphics::BackendTexture2DDesc last_pass_color0_desc{};
     /// Bytes of vertex t1 / t2 the last draw bound (a line-quad pass C's
     /// record ids and LineQuadParams).
     std::vector<u8> last_draw_vertex_srv1_bytes;
     std::vector<u8> last_draw_vertex_srv2_bytes;
     /// The pixel format of the volume the last dispatch bound at u0.
-    graphics::PixelFormat last_dispatch_uav_3d_format{
-        graphics::PixelFormat::Unknown};
+    ::vitreo::graphics::PixelFormat last_dispatch_uav_3d_format{
+        ::vitreo::graphics::PixelFormat::Unknown};
     unsigned last_dispatch_uav_3d_mips{0};
     unsigned texture_copies{0};
     unsigned texture_3d_copies{0};
@@ -199,12 +199,22 @@ struct BackendState {
     unsigned last_copy_dst_slice{0};
     unsigned last_copy_src_mip{0};
     unsigned last_copy_src_slice{0};
-    graphics::PixelFormat last_resolve_format{graphics::PixelFormat::Unknown};
+    ::vitreo::graphics::PixelFormat last_resolve_format{::vitreo::graphics::PixelFormat::Unknown};
     unsigned last_copy_width{0};
     unsigned last_copy_height{0};
     std::vector<std::array<unsigned, 4>> copied_subresources;
     /// {dst_x, dst_y, src_x, src_y, width, height} per region copy.
     std::vector<std::array<unsigned, 6>> copy_regions;
+    /// Every whole-texture and region 2D copy in order, with the textures it
+    /// joined, so a test can replay contents ({x, y, w, h}; a whole copy has
+    /// `whole` set and no box).
+    struct TextureCopyLogEntry {
+        const void* dst{nullptr};
+        const void* src{nullptr};
+        bool whole{false};
+        std::array<unsigned, 4> box{};
+    };
+    std::vector<TextureCopyLogEntry> texture_copy_log;
     unsigned texture_updates{0};
     unsigned texture_native_readbacks{0};
     unsigned mip_generations{0};
@@ -219,7 +229,7 @@ struct BackendState {
     };
     std::vector<TexelFill> texel_fills;
     /// clear_render_target_view: the view format each clear asked for.
-    std::vector<graphics::PixelFormat> clear_view_formats;
+    std::vector<::vitreo::graphics::PixelFormat> clear_view_formats;
     /// copy_texture_elements: {dst mip, slice, x, y, z, src mip, slice, x,
     /// y, z, width, height, depth} and whether both sides are volumes.
     std::vector<std::array<unsigned, 13>> element_copies;
@@ -273,40 +283,40 @@ struct BackendState {
     bool unique_shared_handles{false};
     /// Shared storage by handle (the IOSurface model): what the creator
     /// stored, which every open_shared_texture_2d of that handle returns.
-    std::map<u64, graphics::BackendTexture2DDesc> shared_storage;
+    std::map<u64, ::vitreo::graphics::BackendTexture2DDesc> shared_storage;
     /// The Metal backend's extended sharing (every shape, buffers, shared
     /// CPU memory): off unless a test turns it on.
     bool extended_sharing{false};
-    std::map<u64, std::shared_ptr<graphics::BackendSharedMemory>>
+    std::map<u64, std::shared_ptr<::vitreo::graphics::BackendSharedMemory>>
         shared_memories;
-    std::map<u64, graphics::BackendBufferDesc> shared_buffers;
-    std::map<u64, graphics::BackendTexture3DDesc> shared_volumes;
+    std::map<u64, ::vitreo::graphics::BackendBufferDesc> shared_buffers;
+    std::map<u64, ::vitreo::graphics::BackendTexture3DDesc> shared_volumes;
     unsigned shared_publications{0};
     unsigned shared_acquires{0};
     u64 next_shared_id{0x520000u};
     std::chrono::milliseconds wait_idle_delay{0};
     bool last_draw_mipmaps_enabled{true};
     bool last_draw_comparison_enabled{false};
-    graphics::BackendCompare last_draw_sampler_comparison{
-        graphics::BackendCompare::Never};
-    graphics::BackendFilter last_draw_min_filter{
-        graphics::BackendFilter::Nearest};
-    graphics::BackendFilter last_draw_mag_filter{
-        graphics::BackendFilter::Nearest};
-    graphics::BackendFilter last_draw_mip_filter{
-        graphics::BackendFilter::Nearest};
+    ::vitreo::graphics::BackendCompare last_draw_sampler_comparison{
+        ::vitreo::graphics::BackendCompare::Never};
+    ::vitreo::graphics::BackendFilter last_draw_min_filter{
+        ::vitreo::graphics::BackendFilter::Nearest};
+    ::vitreo::graphics::BackendFilter last_draw_mag_filter{
+        ::vitreo::graphics::BackendFilter::Nearest};
+    ::vitreo::graphics::BackendFilter last_draw_mip_filter{
+        ::vitreo::graphics::BackendFilter::Nearest};
     unsigned last_draw_max_anisotropy{1};
-    graphics::BackendAddressMode last_draw_address_u{
-        graphics::BackendAddressMode::Wrap};
-    graphics::BackendAddressMode last_draw_address_v{
-        graphics::BackendAddressMode::Wrap};
-    graphics::BackendAddressMode last_draw_address_w{
-        graphics::BackendAddressMode::Wrap};
+    ::vitreo::graphics::BackendAddressMode last_draw_address_u{
+        ::vitreo::graphics::BackendAddressMode::Wrap};
+    ::vitreo::graphics::BackendAddressMode last_draw_address_v{
+        ::vitreo::graphics::BackendAddressMode::Wrap};
+    ::vitreo::graphics::BackendAddressMode last_draw_address_w{
+        ::vitreo::graphics::BackendAddressMode::Wrap};
     u32 last_draw_sampler_border_color{0};
-    graphics::BackendFillMode last_draw_fill_mode{
-        graphics::BackendFillMode::Fill};
-    graphics::BackendCullMode last_draw_cull_mode{
-        graphics::BackendCullMode::None};
+    ::vitreo::graphics::BackendFillMode last_draw_fill_mode{
+        ::vitreo::graphics::BackendFillMode::Fill};
+    ::vitreo::graphics::BackendCullMode last_draw_cull_mode{
+        ::vitreo::graphics::BackendCullMode::None};
     bool last_draw_depth_clip_enabled{true};
     float last_draw_depth_bias{0.0f};
     float last_draw_depth_bias_slope_scale{0.0f};
@@ -314,17 +324,17 @@ struct BackendState {
     bool last_draw_scissor_enabled{false};
     /// The whole last draw call. Its pointers are only valid during the
     /// draw; tests read the values, and the index bytes copied below.
-    graphics::BackendDrawCall last_draw_call{};
+    ::vitreo::graphics::BackendDrawCall last_draw_call{};
     std::vector<u8> last_draw_index_bytes;
     /// Bytes of each vertex stream the last draw bound (a zero stream shows
     /// up as all zeros).
-    std::array<std::vector<u8>, graphics::BACKEND_MAX_VERTEX_BUFFERS>
+    std::array<std::vector<u8>, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS>
         last_draw_vertex_stream_bytes{};
     /// ByteWidth of each stream the last draw bound (a transient stream is
     /// gone once the draw returns, so its pointer must not be read later).
-    std::array<usize, graphics::BACKEND_MAX_VERTEX_BUFFERS>
+    std::array<usize, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS>
         last_draw_vertex_stream_widths{};
-    graphics::BackendPipelineDesc last_draw_pipeline_desc{};
+    ::vitreo::graphics::BackendPipelineDesc last_draw_pipeline_desc{};
     /// What supports_framebuffer_fetch and
     /// supports_programmable_sample_positions answer.
     bool framebuffer_fetch{false};
@@ -333,12 +343,12 @@ struct BackendState {
     bool shader_stencil_export{false};
     bool last_pass_center_sample_positions{false};
     usize last_capture_buffer_bytes{0};
-    std::array<u64, graphics::BACKEND_MAX_VERTEX_BUFFERS>
+    std::array<u64, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS>
         last_capture_vertex_offsets{};
     /// The last capture draw itself, its pipeline, and the first 16 bytes of
     /// its capture buffer as recorded (a draw-relative capture's header).
-    graphics::BackendDrawCall last_capture_call{};
-    graphics::BackendPipelineDesc last_capture_pipeline_desc{};
+    ::vitreo::graphics::BackendDrawCall last_capture_call{};
+    ::vitreo::graphics::BackendPipelineDesc last_capture_pipeline_desc{};
     std::vector<u8> last_capture_header;
     float last_draw_lod_min_clamp{0.0f};
     float last_draw_lod_max_clamp{0.0f};
@@ -351,33 +361,33 @@ struct BackendState {
     std::vector<u8> last_draw_fragment_constants;
     bool last_draw_depth_write_enabled{false};
     bool last_draw_depth_test_enabled{false};
-    graphics::BackendCompare last_draw_depth_compare{
-        graphics::BackendCompare::Never};
+    ::vitreo::graphics::BackendCompare last_draw_depth_compare{
+        ::vitreo::graphics::BackendCompare::Never};
     bool last_draw_texture_bound{false};
     bool last_draw_vertex_texture_bound{false};
     /// Which fragment u# slots the draw arrived with, so a test can assert the
     /// binding survived the frontend rather than only that the draw happened.
-    std::array<bool, graphics::BACKEND_MAX_TEXTURE_SLOTS>
+    std::array<bool, ::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS>
         last_draw_uav_texture_bound{};
-    std::array<bool, graphics::BACKEND_MAX_TEXTURE_SLOTS>
+    std::array<bool, ::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS>
         last_draw_uav_buffer_bound{};
-    std::array<const graphics::BackendTextureBuffer*,
-               graphics::BACKEND_MAX_TEXTURE_SLOTS>
+    std::array<const ::vitreo::graphics::BackendTextureBuffer*,
+               ::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS>
         last_draw_uav_texture_buffers{};
     /// How many times a command list has been submitted, and the most recently
     /// created one, so a test can tell recording from executing.
     unsigned list_submissions{0};
-    graphics::BackendCommandList* last_command_list{nullptr};
+    ::vitreo::graphics::BackendCommandList* last_command_list{nullptr};
     bool last_draw_stencil_enabled{false};
     u8 last_draw_stencil_read_mask{0};
     u8 last_draw_stencil_write_mask{0};
     u32 last_draw_stencil_reference{0};
-    graphics::BackendStencilFaceDesc last_draw_front_stencil{};
-    graphics::BackendStencilFaceDesc last_draw_back_stencil{};
+    ::vitreo::graphics::BackendStencilFaceDesc last_draw_front_stencil{};
+    ::vitreo::graphics::BackendStencilFaceDesc last_draw_back_stencil{};
     float last_depth_clear_value{-1.0f};
     u8 last_stencil_clear_value{0};
     unsigned last_pass_color_targets{0};
-    const graphics::BackendTexture2D* last_pass_color0{nullptr};
+    const ::vitreo::graphics::BackendTexture2D* last_pass_color0{nullptr};
     bool last_pass_has_depth{false};
     unsigned last_pass_attachmentless_width{0};
     unsigned last_pass_attachmentless_height{0};
@@ -390,14 +400,14 @@ struct BackendState {
     unsigned last_pass_depth_plane0{0};
     unsigned last_pass_color_array_size0{1};
     bool last_pipeline_fragment_empty{false};
-    std::array<graphics::BackendTextureViewDesc,
-               graphics::BACKEND_MAX_TEXTURE_SLOTS> last_texture_views{};
-    std::array<graphics::BackendTextureViewDesc,
-               graphics::BACKEND_MAX_TEXTURE_SLOTS>
+    std::array<::vitreo::graphics::BackendTextureViewDesc,
+               ::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS> last_texture_views{};
+    std::array<::vitreo::graphics::BackendTextureViewDesc,
+               ::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS>
         last_vertex_texture_views{};
-    graphics::BackendSamplerDesc last_vertex_sampler{};
-    graphics::BackendBufferDesc last_buffer_desc{};
-    graphics::BackendTexture2DDesc last_texture_desc{};
+    ::vitreo::graphics::BackendSamplerDesc last_vertex_sampler{};
+    ::vitreo::graphics::BackendBufferDesc last_buffer_desc{};
+    ::vitreo::graphics::BackendTexture2DDesc last_texture_desc{};
     usize last_buffer_update_offset{0};
     std::vector<u8> last_buffer_initial_data;
     std::vector<u8> last_buffer_update;
@@ -409,16 +419,16 @@ struct BackendState {
     std::vector<u8> native_texture_readback;
     std::vector<u8> readback_rgba;
     std::array<float, 4> last_clear{};
-    std::vector<graphics::BackendCompositionLayerDesc> composition_layers;
+    std::vector<::vitreo::graphics::BackendCompositionLayerDesc> composition_layers;
     /// Typed buffer views: the format and element window each was created for.
     struct TextureBufferCreation {
-        graphics::PixelFormat pixel_format{graphics::PixelFormat::Unknown};
+        ::vitreo::graphics::PixelFormat pixel_format{::vitreo::graphics::PixelFormat::Unknown};
         u64 first_element{0};
         unsigned num_elements{0};
         bool shader_write{false};
     };
     std::vector<TextureBufferCreation> texture_buffer_creations;
-    graphics::BackendTexture3DDesc last_texture_3d_desc{};
+    ::vitreo::graphics::BackendTexture3DDesc last_texture_3d_desc{};
     u32 texture_3d_creations{0};
     // Tiled resources (d3d11_tiled.cpp). Off unless a test turns it on
     // before the device first answers a capability query.
@@ -448,7 +458,6 @@ struct BackendState {
     std::vector<TileCopy> tile_copies;
     /// The backend object of the tiled resource created last.
     const void* last_tiled_object{nullptr};
-    // ---- WS5 begin ----
     /// Mesh pipelines (GS on mesh): off unless a test turns it on, so every
     /// other test keeps the three-pass path.
     bool mesh_supported{false};
@@ -460,7 +469,6 @@ struct BackendState {
     /// The last capture draw ran in a pass whose colour target is not the
     /// 1x1 capture target.
     bool last_capture_in_pass{false};
-    // ---- WS5 end ----
 };
 
 }  // namespace vitreo::winapi::d3d11_test

@@ -14,9 +14,9 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
-namespace vitreo::winapi::gl::test {
+namespace vitreo::winapi::inline gl::test {
 
 inline constexpr u32 kStale = 0xDEAD;     // a last error a success must leave alone
 

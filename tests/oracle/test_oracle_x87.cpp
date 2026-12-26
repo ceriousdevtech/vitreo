@@ -132,10 +132,10 @@ TEST_F(OracleX87, MmxPxorThenMovq) {
     const uint8_t src[8] = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88};
     std::memcpy(in.mem.data(), src, sizeof(src));
     // MMX writes set FTW to all-valid and stamp the exponent field; Rosetta
-    // models neither. Verified against real silicon (Windows, 2026-08-30):
-    // hardware reports ftw=0xff and Vitreo matches it exactly, Rosetta says
-    // 0x00. See CompareOpts::skip_x87_tags_and_regs. The stored result is
-    // still compared through memory.
+    // models neither. Verified against real silicon (Windows): hardware
+    // reports ftw=0xff and Vitreo matches it exactly, Rosetta says 0x00. See
+    // CompareOpts::skip_x87_tags_and_regs. The stored result is still
+    // compared through memory.
     CompareOpts opts;
     opts.skip_x87_tags_and_regs = true;
     run_pair(in, {0x0F, 0x6F, 0x07, 0x0F, 0xEF, 0xC0, 0x0F, 0x7F, 0x47, 0x08},

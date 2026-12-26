@@ -3,7 +3,7 @@
 
 #include "winapi/media/dsound/dsound_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dsound {
 namespace {
 
 constexpr u16 WAVE_FORMAT_IEEE_FLOAT = 3;
@@ -79,7 +79,7 @@ u32 DirectSoundManager::capture_query_interface(GuestAddr object, GuestAddr iid,
     std::array<u8, 16> requested{};
     if (!read_guid(iid, requested)) return dsound::E_INVALIDARG;
     GuestAddr answer = 0;
-    if (guid_equal(requested, IID_IUNKNOWN)) answer = state->unknown;
+    if (guid_equal(requested, kIID_IUnknown)) answer = state->unknown;
     else if (guid_equal(requested, IID_IDIRECTSOUNDCAPTURE)) answer = primary;
     if (answer == 0) return dsound::E_NOINTERFACE;
     (void)write_ptr(output, answer);
@@ -249,7 +249,7 @@ u32 DirectSoundManager::create_capture_buffer_locked(
         // {0000000x-0000-0010-8000-00aa00389b71}.
         constexpr u8 tail[8] = {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71};
         const bool ks = subformat.data2 == 0 && subformat.data3 == 0x0010 &&
-                        std::memcmp(subformat.data4, tail, 8) == 0;
+                        std::memcmp(subformat.data4.data(), tail, 8) == 0;
         is_float = ks && subformat.data1 == WAVE_FORMAT_IEEE_FLOAT;
         // Measured: a PCM container whose valid bits are fewer than its size
         // is DSERR_BADFORMAT (24/20), the full container is accepted.
@@ -372,4 +372,4 @@ u32 DirectSoundManager::capture_create_buffer(GuestAddr object, GuestAddr descri
     return hr;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dsound

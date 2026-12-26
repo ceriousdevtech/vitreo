@@ -3,8 +3,8 @@
 
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
-#include <winapi/kernel32/synchronization/critical_section.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
+#include <winapi/system/ntdll/sync/critical_section.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
 #include <core/memory/guest_memory.hpp>
 
 #include <atomic>

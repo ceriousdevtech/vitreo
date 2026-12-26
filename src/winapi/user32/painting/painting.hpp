@@ -15,10 +15,9 @@
 #include <mutex>
 
 #include "windowing/model/hwnd_manager.hpp"
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline user32 {
 
 // =============================================================================
 // RECT structure
@@ -62,7 +61,6 @@ constexpr u32 ERROR_INVALID_WINDOW_HANDLE = 1400;
 // PaintingManager
 // =============================================================================
 
-class GdiManager; // forward declaration for DC routing
 class WindowClassManager; // forward declaration for background brush
 
 class PaintingManager {
@@ -108,6 +106,13 @@ public:
 
     /// InvalidateRect
     bool invalidate_rect(u64 hwnd, const Rect* rect, bool erase);
+    /// InvalidateRect / InvalidateRgn's child rule: a window without
+    /// WS_CLIPCHILDREN also invalidates the part of each visible child under
+    /// @p rect (client coordinates of @p hwnd; NULL: the whole client),
+    /// recursively by each child's own style.
+    void invalidate_children(u64 hwnd, const Rect* rect, bool erase);
+    /// The bounding rectangle of a region of this process (false: none).
+    bool region_bounds(u64 hrgn, Rect& out) const;
 
     /// Called with each window whose update region became non-empty, so the
     /// owning thread's message wait wakes for the WM_PAINT it now owes.
@@ -119,13 +124,13 @@ public:
     /// ValidateRect
     bool validate_rect(u64 hwnd, const Rect* rect);
 
-    /// InvalidateRgn — add a region, in client coordinates, to the window's
+    /// InvalidateRgn -- add a region, in client coordinates, to the window's
     /// update region. A NULL @p hrgn invalidates the entire client area.
     /// Vitreo tracks update regions as bounding rectangles, so the region's
     /// box is what accumulates.
     bool invalidate_rgn(u64 hwnd, u64 hrgn, bool erase);
 
-    /// ValidateRgn — remove a region, in client coordinates, from the window's
+    /// ValidateRgn -- remove a region, in client coordinates, from the window's
     /// update region. A NULL @p hrgn validates the entire client area.
     bool validate_rgn(u64 hwnd, u64 hrgn);
 
@@ -154,7 +159,7 @@ public:
     /// ShowWindow invalidates it when it appears.
     [[nodiscard]] bool paints_visible(u64 hwnd) const;
 
-    /// GetUpdateRect — write the pending update bounding rect when the window
+    /// GetUpdateRect -- write the pending update bounding rect when the window
     /// needs painting. Returns false when there is no update region.
     /// When @p erase is true and an update region exists, marks erase needed
     /// (BeginPaint performs the actual WM_ERASEBKGND-equivalent fill).
@@ -226,4 +231,4 @@ private:
 
 DllExports create_painting_thunks(PaintingManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

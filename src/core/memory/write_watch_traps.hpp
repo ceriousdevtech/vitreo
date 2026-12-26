@@ -15,6 +15,7 @@
 
 #pragma once
 
+#include "core/base/memory_watch_switches.hpp"
 #include "vitreo/types.hpp"
 
 #include <atomic>
@@ -120,7 +121,7 @@ inline void enable_hardware_traps(uintptr_t host_base) noexcept {
 /// Legacy fallback: answer GetWriteWatch with the conservative superset of
 /// committed pages because nothing tracks the stores.
 ///
-/// This is NOT a safe fallback and exists only behind
+/// This is not a safe fallback and exists only behind
 /// VITREO_WRITE_WATCH_TRAPS=0, to A/B the hardware path against the behaviour
 /// that shipped before it. With WRITE_WATCH_FLAG_RESET the answer never
 /// shrinks, so a caller that drains the buffer in a loop never terminates.
@@ -138,11 +139,8 @@ inline void set_stores_untracked(bool value) noexcept {
     // unmarked store makes a guest collector free a live object with no error
     // anywhere. Turning this on trades that silence for the drain-loop risk
     // described above, so it is a diagnostic, never a default.
-    static const bool forced = [] {
-        const char* e = std::getenv("VITREO_WRITE_WATCH_SUPERSET");
-        return e != nullptr && e[0] == '1';
-    }();
-    return forced || g_stores_untracked.load(std::memory_order_relaxed);
+    return switches::memory_watch::write_watch_superset.enabled() ||
+           g_stores_untracked.load(std::memory_order_relaxed);
 }
 
 /// Protection faults recovered as write-watch traps. The one number that
@@ -176,6 +174,12 @@ inline std::atomic<u64> g_traps_recovered{0};
     return g_active_count.load(std::memory_order_relaxed) != 0;
 }
 
+/// True when no MEM_WRITE_WATCH region, live or past, overlaps [begin, end).
+[[nodiscard]] inline bool beyond_watched_regions(u64 begin, u64 end) noexcept {
+    return end <= g_watch_lo.load(std::memory_order_relaxed) ||
+           begin >= g_watch_hi.load(std::memory_order_relaxed);
+}
+
 /// True when [begin, end) overlaps any live MEM_WRITE_WATCH region.
 ///
 /// The JIT's inline store paths write host memory with no hook of any kind, so
@@ -186,10 +190,7 @@ inline std::atomic<u64> g_traps_recovered{0};
 /// block entry), so the scan cost is amortized to nothing.
 [[nodiscard]] inline bool range_is_watched(u64 begin, u64 end) noexcept {
     if (!any_active() || end <= begin) return false;
-    if (end <= g_watch_lo.load(std::memory_order_relaxed) ||
-        begin >= g_watch_hi.load(std::memory_order_relaxed)) {
-        return false;
-    }
+    if (beyond_watched_regions(begin, end)) return false;
     for (int i = 0; i < kMaxSlots; ++i) {
         const u64 b = slot(i).base.load(std::memory_order_acquire);
         if (b == 0) continue;
@@ -381,6 +382,9 @@ inline void record_store(GuestAddr addr, usize size) noexcept {
     const u64 begin = static_cast<u64>(addr);
     const u64 end = begin + static_cast<u64>(size);
     if (end <= begin) return; // Callers validate guest-address overflow.
+    // Most host-side writes of a process that watches some memory go elsewhere;
+    // each to another page would search the whole table.
+    if (beyond_watched_regions(begin, end)) return;
 
     // Learn GetWriteWatch: report every written page, including watched
     // allocations wholly inside a bulk store with unwatched endpoints.

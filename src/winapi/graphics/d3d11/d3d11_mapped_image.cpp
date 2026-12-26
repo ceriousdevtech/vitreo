@@ -15,7 +15,7 @@
 #include "winapi/graphics/d3d11/d3d11_internal.hpp"
 #include "winapi/graphics/d3d11/d3d11_texel_encode.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/contracts/gpu_resource.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -33,7 +33,7 @@
 #include <set>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 namespace {
 
@@ -54,7 +54,7 @@ D3D11Manager::MappedImageLayout D3D11Manager::mapped_image_layout(
     const auto& storage = texture.subresources[subresource];
     const u32 format = texture.desc.format;
     const auto info =
-        graphics::format_table(d3d11::texture_storage_format(format));
+        ::vitreo::graphics::format_table(d3d11::texture_storage_format(format));
     const bool planar = dxgi_format_is_planar(format);
     const bool map_on_default = texture.desc.usage == D3D11_USAGE_DEFAULT;
     constexpr u32 ROW_MAJOR = 1;
@@ -266,7 +266,7 @@ bool D3D11Manager::read_default_subresource(Texture2D& texture,
         }
         return true;
     }
-    if (is_packed_depth_stencil(texture.desc.format)) {
+    if (dxgi_packed_depth_stencil(texture.desc.format)) {
         return read_packed_depth_stencil(texture, mip, slice, dst,
                                          storage.row_pitch);
     }
@@ -295,7 +295,7 @@ bool D3D11Manager::write_default_subresource(Texture2D& texture,
                    static_cast<u32>(storage.slice_pitch), 0, 0, 0,
                    storage.width, storage.height, storage.depth);
     }
-    if (is_packed_depth_stencil(texture.desc.format)) {
+    if (dxgi_packed_depth_stencil(texture.desc.format)) {
         return write_packed_depth_stencil(texture, mip, slice, src,
                                           storage.row_pitch);
     }
@@ -330,23 +330,23 @@ void D3D11Manager::transfer_mapped_subresource(Marshaler& m, bool write) {
     const GuestAddr data = m.arg_ptr(write ? 4 : 1);
     const u32 data_row_pitch = static_cast<u32>(m.arg(write ? 5 : 2));
     const u32 data_depth_pitch = static_cast<u32>(m.arg(write ? 6 : 3));
-    auto texture = m_textures.find(resource);
-    if (texture == m_textures.end() ||
-        texture->second.desc.usage != D3D11_USAGE_DEFAULT ||
-        texture->second.desc.cpu_access_flags == 0 ||
-        subresource >= texture->second.subresources.size() ||
-        !texture->second.subresources[subresource].mapped) {
+    auto texture = m_textures.find_live(resource);
+    if (texture == nullptr ||
+        texture->desc.usage != D3D11_USAGE_DEFAULT ||
+        texture->desc.cpu_access_flags == 0 ||
+        subresource >= texture->subresources.size() ||
+        !texture->subresources[subresource].mapped) {
         d3d11_diag("ID3D11Device3::%s ignored: resource=0x%llx sub=%u is "
                    "not a mapped DEFAULT texture",
                    method, static_cast<unsigned long long>(resource),
                    subresource);
         return;
     }
-    auto& t = texture->second;
+    auto& t = (*texture);
     auto& storage = t.subresources[subresource];
     const auto layout = mapped_image_layout(t, subresource);
     const auto info =
-        graphics::format_table(d3d11::texture_storage_format(t.desc.format));
+        ::vitreo::graphics::format_table(d3d11::texture_storage_format(t.desc.format));
     // The shadow's units: blocks for BC, else pixels of
     // staging_bytes_per_pixel (a packed 4:2:2 pixel is half a pair).
     const u32 ppt = dxgi_pixels_per_texel(t.desc.format);
@@ -463,4 +463,4 @@ void D3D11Manager::transfer_mapped_subresource(Marshaler& m, bool write) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

@@ -14,7 +14,7 @@
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/kernel32/kernel32_ext.hpp>
 
 #include <cstring>
@@ -54,7 +54,7 @@ void build_named_resource_tree(GuestMemory& mem, GuestAddr image_base,
     const GuestAddr rsrc = image_base + rsrc_rva;
 
     // String table inside .rsrc (offsets from rsrc base). Keep directories and
-    // the data entry from overlapping — a lang dir is 16+8 bytes.
+    // the data entry from overlapping -- a lang dir is 16+8 bytes.
     constexpr u32 kNameDirOff = 0x30;
     constexpr u32 kLangDirOff = 0x50;
     constexpr u32 kDataEntryOff = 0x70;
@@ -154,7 +154,7 @@ TEST_F(ResourceX64Test, FindResourceWAcceptsHighImageBaseAndStringPointers) {
     cpu_.gpr.rdx = kNameStr;
     cpu_.gpr.r8 = kTypeStr;
     mgr_.impl_FindResourceW(marshaler_);
-    const u32 hrsrc = static_cast<u32>(cpu_.gpr.rax);
+    const u64 hrsrc = cpu_.gpr.rax;
     ASSERT_NE(hrsrc, 0u);
 
     cpu_.gpr.rcx = kImageBase;
@@ -219,6 +219,136 @@ TEST_F(ResourceX64Test, TruncatedModuleBaseWouldMissWithoutFullPointers) {
     cpu_.gpr.rcx = truncated;
     cpu_.gpr.rdx = kNameStr;
     cpu_.gpr.r8 = kTypeStr;
+    mgr_.impl_FindResourceW(marshaler_);
+    EXPECT_EQ(cpu_.gpr.rax, 0u);
+    // resource_api_probe "find not-image": ERROR_RESOURCE_DATA_NOT_FOUND.
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_RESOURCE_DATA_NOT_FOUND);
+}
+
+// The expected values below are lines of
+// tests/oracle_data/resource_api_probe{,.x86}.expected.
+
+TEST_F(ResourceX64Test, HrsrcIsTheDataEntryAddress) {
+    // "find png/105 -> base+0x..100 entry.size=11 sizeof=11 load=..."
+    cpu_.gpr.rcx = kImageBase;
+    cpu_.gpr.rdx = kNameStr;
+    cpu_.gpr.r8 = kTypeStr;
+    mgr_.impl_FindResourceW(marshaler_);
+    EXPECT_EQ(cpu_.gpr.rax, kImageBase + kRsrcRva + 0x70u);
+}
+
+TEST_F(ResourceX64Test, NamesCompareUpperCasedAndHashNamesAreIds) {
+    // "find png(lower)/105", "find named(lower)": found.
+    constexpr GuestAddr kLowerType = 0x5A200100ull;
+    constexpr GuestAddr kLowerName = 0x5A200200ull;
+    write_wide(memory_, kLowerType, u"bn");
+    write_wide(memory_, kLowerName, u"chrome.7z");
+    cpu_.gpr.rcx = kImageBase;
+    cpu_.gpr.rdx = kLowerName;
+    cpu_.gpr.r8 = kLowerType;
+    mgr_.impl_FindResourceW(marshaler_);
+    EXPECT_EQ(cpu_.gpr.rax, kImageBase + kRsrcRva + 0x70u);
+
+    // "find png/#105": "#<decimal>" is an integer id, so "#12" names id 12,
+    // which this tree does not have (ERROR_RESOURCE_NAME_NOT_FOUND).
+    write_wide(memory_, kLowerName, u"#12");
+    cpu_.gpr.rcx = kImageBase;
+    cpu_.gpr.rdx = kLowerName;
+    cpu_.gpr.r8 = kLowerType;
+    mgr_.impl_FindResourceW(marshaler_);
+    EXPECT_EQ(cpu_.gpr.rax, 0u);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_RESOURCE_NAME_NOT_FOUND);
+}
+
+TEST_F(ResourceX64Test, LoadAndSizeofResourceRejectEntriesOutsideTheModule) {
+    // A data entry the caller built outside the mapping: "synthetic sizeof=0
+    // err=193", "synthetic load=NULL err=193".
+    constexpr GuestAddr kForeign = 0x5A200300ull;
+    write_u32_le(memory_, kForeign, kRsrcRva + 0xC0u);
+    write_u32_le(memory_, kForeign + 4, 1234);
+    set_last_error(0xDEAD);
+    cpu_.gpr.rcx = kImageBase;
+    cpu_.gpr.rdx = kForeign;
+    mgr_.impl_SizeofResource(marshaler_);
+    EXPECT_EQ(cpu_.gpr.rax, 0u);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_BAD_EXE_FORMAT);
+    set_last_error(0xDEAD);
+    cpu_.gpr.rcx = kImageBase;
+    cpu_.gpr.rdx = kForeign;
+    mgr_.impl_LoadResource(marshaler_);
+    EXPECT_EQ(cpu_.gpr.rax, 0u);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_BAD_EXE_FORMAT);
+
+    // "real load null-module=data": NULL is the process image.
+    cpu_.gpr.rcx = 0;
+    cpu_.gpr.rdx = kImageBase + kRsrcRva + 0x70u;
+    mgr_.impl_SizeofResource(marshaler_);
+    EXPECT_EQ(cpu_.gpr.rax, 12u);
+
+    // "sizeof null -> 0 err=87", "load null -> NULL err=87".
+    set_last_error(0xDEAD);
+    cpu_.gpr.rcx = kImageBase;
+    cpu_.gpr.rdx = 0;
+    mgr_.impl_SizeofResource(marshaler_);
+    EXPECT_EQ(cpu_.gpr.rax, 0u);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_PARAMETER);
+    set_last_error(0xDEAD);
+    cpu_.gpr.rcx = kImageBase;
+    cpu_.gpr.rdx = 0;
+    mgr_.impl_LoadResource(marshaler_);
+    EXPECT_EQ(cpu_.gpr.rax, 0u);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_PARAMETER);
+
+    // "lock null -> NULL err=57005": the last error is left alone.
+    set_last_error(0xDEAD);
+    cpu_.gpr.rcx = 0;
+    mgr_.impl_LockResource(marshaler_);
+    EXPECT_EQ(cpu_.gpr.rax, 0u);
+    EXPECT_EQ(get_last_error(), 0xDEADu);
+}
+
+TEST_F(ResourceX64Test, TheMappedHeadersNameTheDirectoryOnEveryCall) {
+    // "patched dir: PNH found in copy, PNG NULL err=1813": a module that
+    // points IMAGE_DIRECTORY_ENTRY_RESOURCE at a new directory is searched
+    // through it. PE32+ headers: e_lfanew 0x80, optional header at 0x98,
+    // SizeOfImage +0x38, NumberOfRvaAndSizes +0x6C, DataDirectory +0x70.
+    constexpr u32 kNewRsrcRva = 0x4000;
+    build_named_resource_tree(memory_, kImageBase, kNewRsrcRva, "NEWDATA", 7);
+    write_u16_le(memory_, kImageBase + kNewRsrcRva + 0x90 + 2, u'B');
+    write_u16_le(memory_, kImageBase + kNewRsrcRva + 0x90 + 4, u'X');
+    write_u16_le(memory_, kImageBase, 0x5A4D);
+    write_u32_le(memory_, kImageBase + 0x3C, 0x80);
+    write_u32_le(memory_, kImageBase + 0x80, 0x00004550);
+    write_u16_le(memory_, kImageBase + 0x98, 0x20B);
+    write_u32_le(memory_, kImageBase + 0x98 + 0x38, 0x10000);
+    write_u32_le(memory_, kImageBase + 0x98 + 0x6C, 16);
+    write_u32_le(memory_, kImageBase + 0x98 + 0x70 + 16, kNewRsrcRva);
+    write_u32_le(memory_, kImageBase + 0x98 + 0x70 + 20, 0x200);
+
+    constexpr GuestAddr kNewType = 0x5A200100ull;
+    write_wide(memory_, kNewType, u"BX");
+    cpu_.gpr.rcx = kImageBase;
+    cpu_.gpr.rdx = kNameStr;
+    cpu_.gpr.r8 = kNewType;
+    mgr_.impl_FindResourceW(marshaler_);
+    EXPECT_EQ(cpu_.gpr.rax, kImageBase + kNewRsrcRva + 0x70u);
+    cpu_.gpr.rcx = kImageBase;
+    cpu_.gpr.rdx = kImageBase + kNewRsrcRva + 0x70u;
+    mgr_.impl_SizeofResource(marshaler_);
+    EXPECT_EQ(cpu_.gpr.rax, 7u);
+
+    // "in-image entry sizeof=77": any entry inside SizeOfImage is read,
+    // whether or not it is in the resource directory.
+    write_u32_le(memory_, kImageBase + 0x8000, kRsrcRva + 0xC0u);
+    write_u32_le(memory_, kImageBase + 0x8004, 77);
+    cpu_.gpr.rcx = kImageBase;
+    cpu_.gpr.rdx = kImageBase + 0x8000;
+    mgr_.impl_SizeofResource(marshaler_);
+    EXPECT_EQ(cpu_.gpr.rax, 77u);
+
+    cpu_.gpr.rcx = kImageBase;
+    cpu_.gpr.rdx = kNameStr;
+    cpu_.gpr.r8 = kTypeStr;  // "BN", only in the old directory
     mgr_.impl_FindResourceW(marshaler_);
     EXPECT_EQ(cpu_.gpr.rax, 0u);
     EXPECT_EQ(get_last_error(), error_codes::ERROR_RESOURCE_TYPE_NOT_FOUND);

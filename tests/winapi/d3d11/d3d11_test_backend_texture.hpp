@@ -7,9 +7,9 @@
 
 namespace vitreo::winapi::d3d11_test {
 
-class TestBackendTexture final : public graphics::BackendTexture2D {
+class TestBackendTexture final : public ::vitreo::graphics::BackendTexture2D {
 public:
-    TestBackendTexture(graphics::BackendTexture2DDesc desc,
+    TestBackendTexture(::vitreo::graphics::BackendTexture2DDesc desc,
                        BackendState& state)
         : m_desc(desc), m_state(state),
           m_test_handle(0x510000u + state.texture_creations) {
@@ -28,19 +28,19 @@ public:
         }
     }
     /// An opening of shared storage @p handle.
-    TestBackendTexture(graphics::BackendTexture2DDesc desc,
+    TestBackendTexture(::vitreo::graphics::BackendTexture2DDesc desc,
                        BackendState& state, u64 handle)
         : m_desc(desc), m_state(state), m_test_handle(handle),
           m_storage(true) {}
-    static bool test_shared_storage_format(graphics::PixelFormat format) {
-        const auto info = graphics::format_table(format);
+    static bool test_shared_storage_format(::vitreo::graphics::PixelFormat format) {
+        const auto info = ::vitreo::graphics::format_table(format);
         const u32 bytes = info.bytes_per_pixel;
         return info.mtl_pixel_format != 0 && !info.is_compressed &&
-               !info.is_depth && format != graphics::PixelFormat::Stencil8 &&
-               format != graphics::PixelFormat::B5G6R5Unorm &&
-               format != graphics::PixelFormat::ABGR4Unorm &&
-               format != graphics::PixelFormat::BGR5A1Unorm &&
-               format != graphics::PixelFormat::RGB9E5Float &&
+               !info.is_depth && format != ::vitreo::graphics::PixelFormat::Stencil8 &&
+               format != ::vitreo::graphics::PixelFormat::B5G6R5Unorm &&
+               format != ::vitreo::graphics::PixelFormat::ABGR4Unorm &&
+               format != ::vitreo::graphics::PixelFormat::BGR5A1Unorm &&
+               format != ::vitreo::graphics::PixelFormat::RGB9E5Float &&
                (bytes == 1 || bytes == 2 || bytes == 4 || bytes == 8 ||
                 bytes == 16);
     }
@@ -48,7 +48,7 @@ public:
         return m_desc.shared_metadata;
     }
     bool valid() const noexcept override { return true; }
-    const graphics::BackendTexture2DDesc& desc() const noexcept override {
+    const ::vitreo::graphics::BackendTexture2DDesc& desc() const noexcept override {
         return m_desc;
     }
     u64 shared_handle() const noexcept override {
@@ -83,7 +83,7 @@ public:
         return true;
     }
     bool clear_render_target_view(const std::array<float, 4>& color,
-                                  graphics::PixelFormat view_format,
+                                  ::vitreo::graphics::PixelFormat view_format,
                                   unsigned mip_level,
                                   unsigned first_array_slice,
                                   unsigned array_size) override {
@@ -95,7 +95,7 @@ public:
                      unsigned mip_level, unsigned first_array_slice,
                      unsigned array_size, unsigned x, unsigned y,
                      unsigned width, unsigned height) override {
-        if (graphics::format_table(m_desc.pixel_format).bytes_per_pixel !=
+        if (::vitreo::graphics::format_table(m_desc.pixel_format).bytes_per_pixel !=
             texel_bytes) {
             return false;
         }
@@ -124,7 +124,7 @@ public:
     bool update_depth_stencil_plane(unsigned mip_level, unsigned,
                                     bool stencil, const void* data,
                                     unsigned row_pitch) override {
-        if (!graphics::format_table(m_desc.pixel_format).is_depth) {
+        if (!::vitreo::graphics::format_table(m_desc.pixel_format).is_depth) {
             return false;
         }
         const u32 w = std::max(1u, m_desc.width >> mip_level);
@@ -146,9 +146,9 @@ public:
         }
         return true;
     }
-    std::shared_ptr<graphics::BackendReadback> readback_slice_async(
+    std::shared_ptr<::vitreo::graphics::BackendReadback> readback_slice_async(
         unsigned mip_level, unsigned) override {
-        const auto format = graphics::format_table(m_desc.pixel_format);
+        const auto format = ::vitreo::graphics::format_table(m_desc.pixel_format);
         if (!m_state.async_readbacks || format.bytes_per_pixel == 0) {
             return nullptr;
         }
@@ -193,7 +193,7 @@ public:
     }
     bool update_slice(unsigned mip_level, unsigned slice, const void* data,
                       unsigned row_pitch) override {
-        const auto format = graphics::format_table(m_desc.pixel_format);
+        const auto format = ::vitreo::graphics::format_table(m_desc.pixel_format);
         if (mip_level >= m_desc.mip_levels ||
             slice >= m_desc.array_size || data == nullptr ||
             format.bytes_per_pixel == 0) {
@@ -213,7 +213,7 @@ public:
     bool update_region(unsigned mip_level, unsigned slice, const void* data,
                        unsigned row_pitch, unsigned x, unsigned y,
                        unsigned width, unsigned height) override {
-        const auto format = graphics::format_table(m_desc.pixel_format);
+        const auto format = ::vitreo::graphics::format_table(m_desc.pixel_format);
         if (mip_level >= m_desc.mip_levels ||
             slice >= m_desc.array_size || data == nullptr ||
             (format.bytes_per_pixel == 0 && !format.is_compressed) ||
@@ -237,7 +237,7 @@ public:
     }
     bool readback(unsigned mip_level, void* data,
                   unsigned row_pitch) override {
-        const auto format = graphics::format_table(m_desc.pixel_format);
+        const auto format = ::vitreo::graphics::format_table(m_desc.pixel_format);
         const usize row_bytes =
             static_cast<usize>(m_desc.width) * format.bytes_per_pixel;
         const usize source_size = row_bytes * m_desc.height;
@@ -260,7 +260,7 @@ public:
     bool readback_depth_stencil_plane(unsigned mip_level, unsigned slice,
                                       bool stencil, void* data,
                                       unsigned row_pitch) override {
-        if (!graphics::format_table(m_desc.pixel_format).is_depth ||
+        if (!::vitreo::graphics::format_table(m_desc.pixel_format).is_depth ||
             mip_level != 0 || slice >= m_desc.array_size || data == nullptr) {
             return false;
         }
@@ -278,7 +278,7 @@ public:
         return true;
     }
 private:
-    graphics::BackendTexture2DDesc m_desc;
+    ::vitreo::graphics::BackendTexture2DDesc m_desc;
     BackendState& m_state;
     u64 m_test_handle{0};
     bool m_storage{false};

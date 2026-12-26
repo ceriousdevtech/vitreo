@@ -86,7 +86,7 @@ protected:
     }
 };
 
-// CMPXCHG16B [RDI] — 48 0F C7 0F. RDI = kMemVa (16-byte aligned).
+// CMPXCHG16B [RDI] -- 48 0F C7 0F. RDI = kMemVa (16-byte aligned).
 TEST_F(OracleCmpxchg64, Cmpxchg16bMatch) {
     State s = seed_state();
     const uint64_t lo = 0x1111111111111111ull;
@@ -115,7 +115,7 @@ TEST_F(OracleCmpxchg64, Cmpxchg16bMismatch) {
     run_triplet(s, {0x48, 0x0F, 0xC7, 0x0F});
 }
 
-// CMPXCHG8B [RDI] — 0F C7 0F. EDX:EAX match m64 → store ECX:EBX, ZF=1.
+// CMPXCHG8B [RDI] -- 0F C7 0F. EDX:EAX match m64 → store ECX:EBX, ZF=1.
 TEST_F(OracleCmpxchg64, Cmpxchg8bMatch) {
     State s = seed_state();
     const uint32_t lo = 0xAAAAAAAAu;

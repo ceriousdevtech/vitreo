@@ -13,7 +13,7 @@
 #include <cstring>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ddraw {
 
 u32 DirectDrawManager::surface_lock(GuestAddr surface, GuestAddr rectangle,
                                      GuestAddr descriptor, u32 flags,
@@ -155,7 +155,7 @@ namespace {
 u32 DirectDrawManager::surface_blt(GuestAddr dest, GuestAddr dest_rect,
                                    GuestAddr src, GuestAddr src_rect, u32 flags,
                                    GuestAddr fx) {
-    // learn.microsoft.com: IDirectDrawSurface::Blt — software path for
+    // learn.microsoft.com: IDirectDrawSurface::Blt -- software path for
     // DDBLT_WAIT copies, DDBLT_COLORFILL, and 8-bit DDBLT_KEYSRC. Stretch,
     // alpha, z, and hardware FX remain E_NOTIMPL.
     constexpr u32 DDBLT_COLORFILL = 0x00000400;
@@ -368,7 +368,7 @@ u32 DirectDrawManager::surface_blt(GuestAddr dest, GuestAddr dest_rect,
 u32 DirectDrawManager::surface_blt_fast(GuestAddr dest, u32 dest_x, u32 dest_y,
                                         GuestAddr src, GuestAddr src_rect,
                                         u32 flags) {
-    // learn.microsoft.com: IDirectDrawSurface::BltFast — copy or keyed blit to
+    // learn.microsoft.com: IDirectDrawSurface::BltFast -- copy or keyed blit to
     // a destination (x,y). Implemented as a dest-RECT wrapper around Blt.
     constexpr u32 DDBLTFAST_SRCCOLORKEY = 0x00000001;
     constexpr u32 DDBLTFAST_DESTCOLORKEY = 0x00000002;
@@ -405,7 +405,7 @@ u32 DirectDrawManager::surface_blt_fast(GuestAddr dest, u32 dest_x, u32 dest_y,
         return ddraw::E_INVALIDARG;
     }
 
-    // Scratch RECTs in DirectDraw object storage — avoid guest stack writes.
+    // Scratch RECTs in DirectDraw object storage -- avoid guest stack writes.
     if (!ensure_storage()) return 0x8007000Eu;
     const GuestAddr dest_rect = m_region_base + 0xF00;
     const GuestAddr src_rect_copy = m_region_base + 0xF10;
@@ -429,4 +429,4 @@ u32 DirectDrawManager::surface_blt_fast(GuestAddr dest, u32 dest_x, u32 dest_y,
     return surface_blt(dest, dest_rect, src, src_rect_copy, blt_flags, 0);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ddraw

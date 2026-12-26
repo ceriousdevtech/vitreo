@@ -10,6 +10,7 @@
 /// not reproduce are listed in kEnvironment with the reason.
 
 #include "winapi/graphics/d3d12/d3d12_layout.hpp"
+#include "winapi/graphics/d3d12/d3d12_internal.hpp"
 
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -28,7 +29,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 namespace {
 
 constexpr u64 kCD64 = 0xCDCDCDCDCDCDCDCDull;
@@ -275,6 +276,14 @@ TEST_F(D3D12LayoutTest, FormatInfoPlaneCountsMatchWindows) {
         unsigned f = 0, hr = 0, planes = 0;
         if (std::sscanf(line.c_str(), "fi fmt=%u hr=0x%x planes=%u", &f, &hr, &planes) != 3) continue;
         EXPECT_EQ(format_plane_count(f), hr == 0 ? planes : 0u) << line;
+        if (hr == 0) {
+            Resource resource;
+            resource.desc.dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+            resource.desc.mip_levels = 3;
+            resource.desc.depth_or_array_size = 2;
+            resource.desc.format = f;
+            EXPECT_EQ(resource.subresource_count(), 3u * 2u * planes) << line;
+        }
         ++checked;
     }
     EXPECT_EQ(checked, 192u);

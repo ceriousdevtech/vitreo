@@ -174,7 +174,4 @@ feature level 0xb000
 done
 #
 # winoracle output of d3d11_stream_out_probe.c through d3d11_a09b_so_wrap.c: byte-identical to
-# d3d11_stream_out_probe.expected. Vitreo (x64 and x86 identical): every validation, decl-gap, multi-buffer,
-# stride, append-offset, overflow, SO_STATISTICS and DrawAuto line matches; the only differing records are the
-# vertex ids of draws with a non-zero StartVertexLocation/BaseVertexLocation (SV_VertexID defect, spec 8.16),
-# plus "x refcount after get+release" 2 vs WARP 1 (SOGetTargets reference counting, area 05).
+# d3d11_stream_out_probe.expected.

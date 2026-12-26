@@ -40,7 +40,7 @@ namespace vitreo::cpu::jit::arm64 {
 // returns the field's bits for an in-range value and stops emission for
 // anything else -- never masks. In a constant expression an out-of-range
 // value does not compile. Each takes the caller's value at full 64-bit width
-// so the check runs BEFORE any narrowing (a u32 parameter would turn a 64-bit
+// so the check runs before any narrowing (a u32 parameter would turn a 64-bit
 // 2^32 + 5 into #5 before the check ran). Ranges are the Arm ARM A64
 // encodings of the instructions named.
 
@@ -165,6 +165,30 @@ constexpr u32 logical_imm(const char* encoder, u64 value, unsigned datasize) noe
     const u32 imms = static_cast<u32>((~(esize * 2u - 1u) & 0x3Fu) | (ones - 1u));
     const u32 immr = static_cast<u32>(rot);
     return (n << 12) | (immr << 6) | (imms & 0x3Fu);
+}
+
+/// Whether logical_imm accepts @p value at @p datasize (its checks, without
+/// the abort).
+constexpr bool logical_imm_ok(u64 value, unsigned datasize) noexcept {
+    const u64 mask = datasize == 64 ? ~u64{0} : (u64{1} << datasize) - 1u;
+    if ((datasize != 32 && datasize != 64) || (value & ~mask) != 0 ||
+        value == 0 || value == mask) {
+        return false;
+    }
+    unsigned esize = datasize;
+    while (esize > 2) {
+        const unsigned half = esize / 2;
+        const u64 hmask = (u64{1} << half) - 1u;
+        if ((value & hmask) != ((value >> half) & hmask)) break;
+        esize = half;
+    }
+    const u64 emask = esize == 64 ? ~u64{0} : (u64{1} << esize) - 1u;
+    u64 e = value & emask;
+    for (unsigned rot = 0; rot < esize; ++rot) {
+        if ((e & (e + 1)) == 0) return true;
+        e = ((e << 1) | (e >> (esize - 1))) & emask;
+    }
+    return false;
 }
 
 } // namespace vitreo::cpu::jit::arm64

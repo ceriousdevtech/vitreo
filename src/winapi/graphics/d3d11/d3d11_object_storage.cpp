@@ -43,7 +43,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 namespace {
 
@@ -104,21 +104,21 @@ constexpr usize kVtableDevice = 0x0, kVtableContext = 0x300,
                 kVtableVideoContext = 0x2C00,
                 kVtableRegionEnd = 0x3000;
 constexpr std::array<VtableSpan, 48> kVtableLayout{{
-    {kVtableD3D10Device, d3d10::DEVICE_METHOD_COUNT},
-    {kVtableD3D10Buffer, d3d10::BUFFER_METHOD_COUNT},
-    {kVtableD3D10Texture, d3d10::TEXTURE_METHOD_COUNT},
+    {kVtableD3D10Device, graphics::kD3d10DeviceMethodCount},
+    {kVtableD3D10Buffer, graphics::kD3d10BufferMethodCount},
+    {kVtableD3D10Texture, graphics::kD3d10TextureMethodCount},
     {kVtableD3D10ShaderResourceView,
-     d3d10::SHADER_RESOURCE_VIEW_METHOD_COUNT},
-    {kVtableD3D10RenderTargetView, d3d10::RENDER_TARGET_VIEW_METHOD_COUNT},
-    {kVtableD3D10DepthStencilView, d3d10::DEPTH_STENCIL_VIEW_METHOD_COUNT},
-    {kVtableD3D10BlendState, d3d10::BLEND_STATE_METHOD_COUNT},
-    {kVtableD3D10DepthStencilState, d3d10::DEPTH_STENCIL_STATE_METHOD_COUNT},
-    {kVtableD3D10RasterizerState, d3d10::RASTERIZER_STATE_METHOD_COUNT},
-    {kVtableD3D10SamplerState, d3d10::SAMPLER_STATE_METHOD_COUNT},
-    {kVtableD3D10DeviceChild, d3d10::DEVICE_CHILD_METHOD_COUNT},
-    {kVtableD3D10Query, d3d10::QUERY_METHOD_COUNT},
-    {kVtableD3D10Blob, d3d10::BLOB_METHOD_COUNT},
-    {kVtableD3D10StateBlock, d3d10::STATE_BLOCK_METHOD_COUNT},
+     graphics::kD3d10ShaderResourceViewMethodCount},
+    {kVtableD3D10RenderTargetView, graphics::kD3d10RenderTargetViewMethodCount},
+    {kVtableD3D10DepthStencilView, graphics::kD3d10DepthStencilViewMethodCount},
+    {kVtableD3D10BlendState, graphics::kD3d10BlendStateMethodCount},
+    {kVtableD3D10DepthStencilState, graphics::kD3d10DepthStencilStateMethodCount},
+    {kVtableD3D10RasterizerState, graphics::kD3d10RasterizerStateMethodCount},
+    {kVtableD3D10SamplerState, graphics::kD3d10SamplerStateMethodCount},
+    {kVtableD3D10DeviceChild, graphics::kD3d10DeviceChildMethodCount},
+    {kVtableD3D10Query, graphics::kD3d10QueryMethodCount},
+    {kVtableD3D10Blob, graphics::kD3d10BlobMethodCount},
+    {kVtableD3D10StateBlock, graphics::kD3d10StateBlockMethodCount},
     {kVtableMultithread, d3d11::MULTITHREAD_METHOD_COUNT},
     {kVtableClassLinkage, d3d11::CLASS_LINKAGE_METHOD_COUNT},
     {kVtableClassInstance, d3d11::CLASS_INSTANCE_METHOD_COUNT},
@@ -175,7 +175,11 @@ static_assert(vtable_layout_is_disjoint(),
 } // namespace
 
 bool D3D11Manager::ensure_storage() {
-    if (m_storage_ready) return true;
+    // Devices and objects are created on any thread; the first creation maps
+    // the arena once (acquire-read flag, built under its own mutex).
+    if (m_storage_ready.load(std::memory_order_acquire)) return true;
+    std::lock_guard once(m_storage_mutex);
+    if (m_storage_ready.load(std::memory_order_relaxed)) return true;
     if (m_region_base != 0) return false;
 
     // Prefer the gap at 0x63000000; on x86 retry lower if needed.
@@ -400,6 +404,9 @@ bool D3D11Manager::object_slot_live(GuestAddr address) const {
 GuestAddr D3D11Manager::allocate_object(GuestAddr vtable) {
     if (!ensure_storage()) return 0;
     GuestAddr address = 0;
+    // Objects are created and freed on any thread; the arena's free list and
+    // bump pointer are one leaf section.
+    std::unique_lock arena(m_arena_lock);
     // A slot is freed by more than one path. A second free used to push the
     // same address again, so the next two creations both received it and the
     // second one's descriptor never replaced the first. Skip those duplicates,
@@ -422,6 +429,7 @@ GuestAddr D3D11Manager::allocate_object(GuestAddr vtable) {
         address = m_next_object;
         m_next_object += 0x40;
     }
+    arena.unlock();
     const std::array<u8, 0x40> cleared{};
     if (m_memory.write_bytes(address, cleared.data(), cleared.size()).is_err() ||
         !write_pointer(address, vtable)) {
@@ -439,14 +447,14 @@ void D3D11Manager::free_object(GuestAddr address) {
     // (SetPrivateDataInterface): the object releases the interface when it is
     // destroyed. One slot, one free-list entry: a second release of the same
     // address must not hand that identity to two live objects.
-    if (m_free_object_set.insert(address).second) {
-        m_free_objects.push_back(address);
+    {
+        d3d11::LeafLock::Guard arena(m_arena_lock);
+        if (m_free_object_set.insert(address).second) {
+            m_free_objects.push_back(address);
+        }
     }
-    // A recycled address may name a different object next: no memoized
-    // context lookup survives it (m_context_lookup_generation).
-    invalidate_context_lookups();
     d3d10_forget_facet(address);
     release_private_data_interfaces(address);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

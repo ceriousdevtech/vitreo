@@ -120,14 +120,14 @@ protected:
     }
 };
 
-// AESENC xmm0, xmm1 — 66 0F 38 DC C1. One AES encryption round; flags unchanged.
+// AESENC xmm0, xmm1 -- 66 0F 38 DC C1. One AES encryption round; flags unchanged.
 TEST_F(OracleCrypto64, AesencXmm0Xmm1) {
     State s = seed_state();
     s.rflags = 0x202 | vitreo::oracle::contract::kArithFlagsMask;
     run_triplet(s, {0x66, 0x0F, 0x38, 0xDC, 0xC1});
 }
 
-// MOVBE RAX, [RDI] — 48 0F 38 F0 07. Byte-swap load of a known 8-byte pattern.
+// MOVBE RAX, [RDI] -- 48 0F 38 F0 07. Byte-swap load of a known 8-byte pattern.
 TEST_F(OracleCrypto64, MovbeRaxMem) {
     State s = seed_state();
     s.rflags = 0x202 | vitreo::oracle::contract::kArithFlagsMask;

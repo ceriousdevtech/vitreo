@@ -211,7 +211,7 @@ TEST_F(CrtMathTest, Ceilf_Positive) {
 }
 
 // =============================================================================
-// Thunk marshalling — the calling convention, not the arithmetic
+// Thunk marshalling -- the calling convention, not the arithmetic
 //
 // Every test above calls a static helper directly, which is why the x64
 // argument and return path went unchecked: the thunks read their operands from

@@ -18,7 +18,7 @@
 #include "graphics/contracts/backend_device.hpp"
 #include "core/memory/guest_memory.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 std::string d3d11_dxgi_surface_method_export_name(usize slot) {
     char name[64];
@@ -54,21 +54,21 @@ GuestAddr D3D11Manager::texture_interface_for(GuestAddr address,
     const bool base = guid_equal(iid, IID_IUNKNOWN) ||
                       guid_equal(iid, IID_ID3D11DEVICECHILD) ||
                       guid_equal(iid, IID_ID3D11RESOURCE);
-    if (auto buffer = m_buffers.find(address); buffer != m_buffers.end()) {
+    if (auto buffer = m_buffers.find_live(address); buffer != nullptr) {
         if (base || guid_equal(iid, IID_ID3D11BUFFER)) return address;
-        if (dxgi_resource) return buffer->second.dxgi_resource_interface;
-        if (dxgi_surface) return buffer->second.dxgi_surface_interface;
+        if (dxgi_resource) return buffer->dxgi_resource_interface;
+        if (dxgi_surface) return buffer->dxgi_surface_interface;
         // A SHARED_KEYEDMUTEX buffer answers IDXGIKeyedMutex (measured,
         // d3d11_share_ers_probe [iid]).
         if (guid_equal(iid, IID_IDXGIKEYEDMUTEX) &&
-            buffer->second.keyed_mutex_interface != 0) {
-            return buffer->second.keyed_mutex_interface;
+            buffer->keyed_mutex_interface != 0) {
+            return buffer->keyed_mutex_interface;
         }
         return d3d10_interface_for(address, iid);
     }
-    auto texture = m_textures.find(address);
-    if (texture == m_textures.end()) return 0;
-    const auto& t = texture->second;
+    auto texture = m_textures.find_live(address);
+    if (texture == nullptr) return 0;
+    const auto& t = (*texture);
     const bool plain_2d = !t.volume && !t.linear;
     const bool single = t.desc.mip_levels == 1 && t.desc.array_size == 1;
     if (base ||
@@ -121,7 +121,7 @@ GuestAddr D3D11Manager::buffer_interface_for(GuestAddr address,
                                              const GuidBytes& iid) {
     // One graph for buffers and textures (texture_interface_for); this name
     // is what the shared-resource open path asks with.
-    if (m_buffers.find(address) == m_buffers.end()) return 0;
+    if (!m_buffers.contains(address)) return 0;
     return texture_interface_for(address, iid);
 }
 
@@ -134,25 +134,25 @@ void D3D11Manager::impl_DxgiSurfaceMethod(Marshaler& m, usize slot) {
     // The same table serves a buffer's facet (object + 0x30) and an SRV's
     // (object + 0x20).
     if (self >= 0x30) {
-        if (auto buffer = m_buffers.find(self - 0x30);
-            buffer != m_buffers.end() &&
-            buffer->second.dxgi_surface_interface == self) {
+        if (auto buffer = m_buffers.find_live(self - 0x30);
+            buffer != nullptr &&
+            buffer->dxgi_surface_interface == self) {
             buffer_surface_method(m, slot, self - 0x30);
             return;
         }
     }
     if (self >= 0x20) {
-        if (auto view = m_shader_resource_views.find(self - 0x20);
-            view != m_shader_resource_views.end() &&
-            view->second.dxgi_surface_interface == self) {
+        if (auto view = m_shader_resource_views.find_live(self - 0x20);
+            view != nullptr &&
+            view->dxgi_surface_interface == self) {
             srv_surface_method(m, slot, self - 0x20);
             return;
         }
     }
     const GuestAddr texture_address = self >= 0x30 ? self - 0x30 : 0;
-    auto texture = m_textures.find(texture_address);
-    if (texture == m_textures.end() ||
-        texture->second.dxgi_surface_interface != self) {
+    auto texture = m_textures.find_live(texture_address);
+    if (texture == nullptr ||
+        texture->dxgi_surface_interface != self) {
         m.set_return(slot == 1 || slot == 2 ? 0 : d3d11::E_INVALIDARG);
         return;
     }
@@ -168,22 +168,22 @@ void D3D11Manager::impl_DxgiSurfaceMethod(Marshaler& m, usize slot) {
         return;
     // One store per resource, shared by its facets (measured).
     case 3:  // SetPrivateData(REFGUID, UINT, const void*)
-        m.set_return(set_private_data(m, texture->second.private_data,
+        m.set_return(set_private_data(m, texture->private_data,
                                       texture_address));
         return;
     case 4:  // SetPrivateDataInterface(REFGUID, const IUnknown*)
         m.set_return(set_private_data_interface(
-            m, texture->second.private_data, texture_address));
+            m, texture->private_data, texture_address));
         return;
     case 5:  // GetPrivateData(REFGUID, UINT*, void*)
-        m.set_return(get_private_data(m, texture->second.private_data,
+        m.set_return(get_private_data(m, texture->private_data,
                                       texture_address));
         return;
     case 6: {  // GetParent(REFIID, void**)
         // A swap chain's back buffer has the chain as its parent (Learn
         // IDXGIObject::GetParent; measured: the very chain).
         GuidBytes iid{};
-        const GuestAddr chain = texture->second.swap_chain_owner;
+        const GuestAddr chain = texture->swap_chain_owner;
         if (chain != 0 && m_swap_chains.contains(chain) &&
             read_guid(m.arg_ptr(1), iid) &&
             (guid_equal(iid, IID_IDXGISWAPCHAIN) ||
@@ -196,16 +196,16 @@ void D3D11Manager::impl_DxgiSurfaceMethod(Marshaler& m, usize slot) {
                 m.set_return(d3d11::E_POINTER);
                 return;
             }
-            ++m_swap_chains.at(chain).ref_count;
+            (void)m_swap_chains.at(chain).ref_count.retain();
             (void)m.write_ptr(out, chain);
             m.set_return(d3d11::S_OK);
             return;
         }
-        m.set_return(query_interface(m, texture->second.device_owner));
+        m.set_return(query_interface(m, texture->device_owner));
         return;
     }
     case 7:  // GetDevice(REFIID, void**)
-        m.set_return(query_interface(m, texture->second.device_owner));
+        m.set_return(query_interface(m, texture->device_owner));
         return;
     case 8: {
         // GetDesc(DXGI_SURFACE_DESC*): Width, Height, Format, SampleDesc.
@@ -214,7 +214,7 @@ void D3D11Manager::impl_DxgiSurfaceMethod(Marshaler& m, usize slot) {
             m.set_return(d3d11::E_INVALIDARG);
             return;
         }
-        const auto& d = texture->second.desc;
+        const auto& d = texture->desc;
         const std::array<u32, 5> words{d.width, d.height, d.format,
                                        d.sample_count, d.sample_quality};
         (void)m_memory.write_bytes(out, reinterpret_cast<const Byte*>(words.data()),
@@ -245,7 +245,7 @@ void D3D11Manager::impl_DxgiSurfaceMethod(Marshaler& m, usize slot) {
         u32 row_pitch = 0;
         u32 depth_pitch = 0;
         const u32 hr = map_texture(texture_address, 0, map_type, 0,
-                                   texture->second.device_owner, data,
+                                   texture->device_owner, data,
                                    row_pitch, depth_pitch);
         if (hr == d3d11::S_OK) {
             (void)m_memory.write_u32(rect, row_pitch);
@@ -266,7 +266,7 @@ void D3D11Manager::impl_DxgiSurfaceMethod(Marshaler& m, usize slot) {
         // is INVALID_CALL with the HDC left untouched (measured).
         constexpr u32 MISC_GDI_COMPATIBLE = 0x200u;
         const bool gdi =
-            (texture->second.desc.misc_flags & MISC_GDI_COMPATIBLE) != 0;
+            (texture->desc.misc_flags & MISC_GDI_COMPATIBLE) != 0;
         if (gdi) {
             static bool logged = false;
             if (!logged) {
@@ -312,4 +312,4 @@ void D3D11Manager::impl_DxgiSurfaceMethod(Marshaler& m, usize slot) {
     }
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d11

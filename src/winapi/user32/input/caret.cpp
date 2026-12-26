@@ -1,21 +1,20 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file caret.cpp
-/// @brief The thread caret: CreateCaret, DestroyCaret, SetCaretPos, GetCaretPos and
-///        ShowCaret/HideCaret. Split out of the former mixed USER32 stubs file
-///        as verbatim code motion.
+/// @brief The thread caret: CreateCaret, DestroyCaret, SetCaretPos, GetCaretPos,
+///        ShowCaret/HideCaret and Get/SetCaretBlinkTime.
 
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 
 #include <atomic>
 #include <cstdio>
 #include <mutex>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 void User32ExtManager::impl_CreateCaret(Marshaler& m) {
     // BOOL CreateCaret(HWND hWnd, HBITMAP hBitmap, int nWidth, int nHeight).
@@ -144,4 +143,19 @@ void User32ExtManager::impl_ShowHideCaret(Marshaler& m, bool show) {
     m.set_return(1u);
 }
 
-} // namespace vitreo::winapi
+void User32ExtManager::impl_GetCaretBlinkTime(Marshaler& m) {
+    const u32 milliseconds =
+        m_caret_blink_time_ms.load(std::memory_order_relaxed);
+    VITREO_TRACE("[user32_ext] GetCaretBlinkTime -> %u ms\n", milliseconds);
+    m.set_return(milliseconds);
+}
+
+void User32ExtManager::impl_SetCaretBlinkTime(Marshaler& m) {
+    const u32 milliseconds = static_cast<u32>(m.arg(0));
+    m_caret_blink_time_ms.store(milliseconds, std::memory_order_relaxed);
+    VITREO_TRACE("[user32_ext] SetCaretBlinkTime(%u) -> TRUE\n",
+                 milliseconds);
+    m.set_return(1);
+}
+
+} // namespace vitreo::winapi::user32

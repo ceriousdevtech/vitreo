@@ -215,7 +215,7 @@ TEST(FinishThunkRetTest, X64PopsEightByteReturnNoArgCleanup) {
         entry.value() + vitreo::winapi::ThunkRegistry::STUB_SIZE;
 
     ASSERT_TRUE(memory.write_u64(kSp, kRet).is_ok());
-    // Decoy args above the return — must not be popped by finish_thunk_ret.
+    // Decoy args above the return -- must not be popped by finish_thunk_ret.
     ASSERT_TRUE(memory.write_u64(kSp + 8, 0xDEADBEEFCAFEBABEULL).is_ok());
 
     vitreo::cpu::CpuState cpu;
@@ -231,7 +231,7 @@ TEST(FinishThunkRetTest, X64PopsEightByteReturnNoArgCleanup) {
 TEST(FinishThunkRetTest, StackUnderflowLeavesRipAndSpUnchanged) {
     constexpr vitreo::GuestAddr thunk_base = 0x70000000;
     vitreo::GuestMemory memory;
-    // No stack mapping — read_u32/u64 fails.
+    // No stack mapping -- read_u32/u64 fails.
     vitreo::winapi::ThunkRegistry registry(thunk_base);
     vitreo::winapi::DllExports exports;
     exports.entries.push_back(vitreo::winapi::ExportEntry{

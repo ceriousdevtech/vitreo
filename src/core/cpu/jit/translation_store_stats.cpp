@@ -3,6 +3,8 @@
 
 #include "translation_store_stats.hpp"
 
+#include "core/base/runtime_shared_switches.hpp"
+
 #include <vitreo/diagnostics.hpp>
 
 #include <atomic>
@@ -15,15 +17,18 @@
 #include <mach/mach_time.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include "core/base/status_log.hpp"
 
 namespace vitreo::cpu::jit {
+
+bool memo_stats_enabled() noexcept;  // jit_compile_stats.cpp
 
 namespace {
 
 std::atomic<int> g_mode_override{-1};
 
 TranslationStoreMode parse_mode() noexcept {
-    const char* v = std::getenv("VITREO_TRANSLATION_STORE");
+    const char* v = switches::runtime_shared::translation_store.c_str();
     if (v == nullptr || v[0] == '\0') return TranslationStoreMode::Warm;
     if (std::strcmp(v, "off") == 0 || std::strcmp(v, "0") == 0) {
         return TranslationStoreMode::Off;
@@ -77,6 +82,8 @@ constexpr const char* kEventName[kEvents] = {
     "produced_bytes", "skip_not_image", "skip_seen",   "skip_delegate",
     "skip_pinless",  "skip_unreloc",  "skip_host_addr", "skip_full",
     "skip_diag",     "produced_relocs", "rej_stub",    "skip_dup",
+    "fast_adopt",    "fast_miss",     "fast_miss_ns",  "xbuild_reloc",
+    "hit_unpacked",  "produced_unpacked", "skip_rewritten", "skip_tier0",
 };
 static_assert(sizeof(kEventName) / sizeof(kEventName[0]) == kEvents);
 
@@ -140,7 +147,7 @@ struct Sampler {
             std::fputc('\n', file);
             write_line_locked("tstore_start");
         }
-        std::fprintf(stderr, "[tstore] measuring pid=%d mode=%s csv=%s\n",
+        VITREO_LOG("[tstore] measuring pid=%d mode=%s csv=%s\n",
                      static_cast<int>(::getpid()),
                      translation_store_mode() == TranslationStoreMode::Warm ? "warm"
                                                                              : "measure",
@@ -187,7 +194,7 @@ struct Sampler {
             n += std::snprintf(buf + n, sizeof buf - static_cast<usize>(n), " %s=%llu",
                                kEventName[i], static_cast<unsigned long long>(v));
         }
-        std::fprintf(stderr, "%s\n", buf);
+        VITREO_LOG("%s%s\n", buf, timing() ? "" : " (untimed)");
     }
 };
 
@@ -224,6 +231,17 @@ void ensure_started() noexcept {
 }
 
 }  // namespace
+
+bool timing() noexcept {
+    const TranslationStoreMode mode = translation_store_mode();
+    if (mode == TranslationStoreMode::Off) return false;
+    if (mode == TranslationStoreMode::Measure) return true;
+    static const bool reported = [] {
+        const char* dir = std::getenv("VITREO_LOG_DIR");
+        return (dir != nullptr && dir[0] != '\0') || memo_stats_enabled();
+    }();
+    return reported;
+}
 
 u64 now_ticks() noexcept { return mach_absolute_time(); }
 

@@ -9,7 +9,9 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdlib>
+#include <cstring>
 
 namespace vitreo::winapi::shell {
 namespace {
@@ -54,6 +56,48 @@ TEST(AppUserModelId, SchemaTypesFollowPropkey) {
     EXPECT_EQ(shell_property_type(kAppUserModelFmtid, 12), ShellPropertyType::Unconverted);
     EXPECT_EQ(shell_property_type(kAppUserModelFmtid, 26), ShellPropertyType::Unconverted);
     EXPECT_EQ(shell_property_type(kAppUserModelFmtid, 1000), ShellPropertyType::Unknown);
+}
+
+// SHAddToRecentDocs' shortcut goes through the [MS-SHLLINK] writer, so it
+// carries the LinkTargetIDList that IShellLink::GetPath reads back (Windows
+// ignores RelativePath for GetPath: shelllink_load_probe .expected).
+TEST(AppUserModelId, RecentShortcutRoundTripsThroughTheShellLinkReader) {
+    namespace sl = ole32::shell_link;
+    for (const bool directory : {false, true}) {
+        sl::TargetFacts facts;
+        facts.exists = true;
+        facts.directory = directory;
+        facts.attributes = directory ? 0x10u : 0x20u;
+        facts.write_time = 0x01D9000000000000ull;
+        facts.size = directory ? 0 : 1234;
+        const std::string target = directory ? "C:\\Users\\user\\Documents\\Reports"
+                                             : "C:\\Users\\user\\Documents\\Reports\\q3.txt";
+        const std::string working = directory ? "C:\\Users\\user\\Documents"
+                                              : "C:\\Users\\user\\Documents\\Reports";
+        const std::string link =
+            "C:\\Users\\user\\AppData\\Roaming\\Microsoft\\Windows\\Recent\\q3.txt.lnk";
+        const std::vector<u8> bytes = recent_shell_link_bytes(target, working, facts, link);
+        ASSERT_GE(bytes.size(), 0x4Cu);
+        u32 flags = 0;
+        std::memcpy(&flags, bytes.data() + 0x14, 4);
+        EXPECT_NE(flags & sl::kHasLinkTargetIDList, 0u);
+        EXPECT_NE(flags & sl::kHasWorkingDir, 0u);
+        usize at = 0;
+        const sl::Reader read = [&bytes, &at](u8* out, usize size) {
+            const usize n = std::min(size, bytes.size() - at);
+            std::memcpy(out, bytes.data() + at, n);
+            at += n;
+            return n;
+        };
+        sl::LinkData loaded;
+        std::string unresolved;
+        EXPECT_EQ(sl::read_link(read, loaded, unresolved), 0u);
+        EXPECT_EQ(loaded.target, target);
+        EXPECT_EQ(loaded.working_dir, working);
+        EXPECT_EQ(loaded.facts.attributes, facts.attributes);
+        EXPECT_EQ(loaded.facts.size, facts.size);
+        EXPECT_TRUE(unresolved.empty()) << unresolved;
+    }
 }
 
 } // namespace

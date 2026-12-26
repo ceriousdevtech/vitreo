@@ -6,10 +6,13 @@
 
 #include <vitreo/common.hpp>
 
+#include <atomic>
 #include <cstring>
 #include <vector>
 
 namespace vitreo::graphics {
+
+enum class BackendHeapStorage;
 
 /// What a shared texture's IOSurface carries besides its pixels (the
 /// IOSurface value "VitreoSharedTexture", which IOSurface keeps with the
@@ -89,8 +92,8 @@ struct TextureDesc {
     bool placement_sparse = false;
     /// Place the texture in `placement_heap` (an id<MTLHeap> of type
     /// placement) at `heap_offset` instead of allocating storage (D3D12
-    /// placed resources). The texture takes the heap's storage mode; never
-    /// shared. `heap_placed` without a heap describes such a texture for a
+    /// placed resources). The texture takes the heap's storage mode.
+    /// `heap_placed` without a heap describes such a texture for a
     /// size query only (placement_size_and_align).
     bool heap_placed = false;
     void* placement_heap = nullptr;
@@ -121,6 +124,14 @@ public:
     MetalTexture(void* device, void* buffer, usize offset, usize bytes_per_row,
                  const TextureDesc& desc);
 
+    /// A texture over plane @p plane of the IOSurface @p iosurface
+    /// (newTextureWithDescriptor:iosurface:plane:), Shared storage, at
+    /// desc.width x desc.height (the caller checked the surface's allocation
+    /// holds them: metal_surface_texture.mm). Holds a reference on the
+    /// surface; it is not a shared texture (shared_handle() stays 0).
+    /// handle() is null when Metal refuses.
+    MetalTexture(void* device, void* iosurface, u32 plane, const TextureDesc& desc);
+
     ~MetalTexture();
 
     /// Bytes and alignment the texture @p desc (with `heap_placed` set)
@@ -129,11 +140,23 @@ public:
     [[nodiscard]] static bool placement_size_and_align(void* device,
                                                        const TextureDesc& desc,
                                                        u64& size,
-                                                       u64& alignment);
+                                                       u64& alignment,
+                                                       BackendHeapStorage storage);
 
     void* handle() const { return m_texture; }  // id<MTLTexture>
     const TextureDesc& desc() const { return m_desc; }
     u32 shared_handle() const;
+
+    /// Where handle()'s bytes lie, by what Metal says of it.
+    enum class NativeStorage : u8 {
+        Unknown,
+        Own,     ///< private, in no heap
+        Placed,  ///< private, at a place of a placement heap
+        Other,   ///< sparse, linear, a surface's, shared, or in another heap
+    };
+    /// Fixed for the texture's life. A barrier asks it of every image it
+    /// names, so Metal is asked once.
+    [[nodiscard]] NativeStorage native_storage() const;
 
     void upload(const void* data, usize bytes_per_row,
                 u32 mip = 0, u32 slice = 0);
@@ -143,6 +166,12 @@ public:
                      u32 mip, u32 slice, u32 row_y, u32 row_height);
 
     /// Upload an uncompressed texel rectangle.
+    /// CPU copy of a box of one mip, array slice and W slice out of (or, with
+    /// @p write, into) Shared storage, without waiting for the GPU. False for
+    /// any other storage, a multisampled or a depth-stencil texture.
+    [[nodiscard]] bool host_copy(bool write, void* data, usize bytes_per_row, u32 mip,
+                                 u32 slice, u32 x, u32 y, u32 z, u32 width, u32 height);
+
     void upload_region(const void* data, usize bytes_per_row,
                        u32 mip, u32 slice, u32 x, u32 y,
                        u32 width, u32 height);
@@ -158,7 +187,11 @@ public:
 private:
     void* m_texture = nullptr;
     void* m_iosurface = nullptr;
+    /// The external surface a plane texture aliases (not shared by Vitreo).
+    void* m_plane_surface = nullptr;
     TextureDesc m_desc;
+    /// native_storage(), once asked. Every thread finds the same answer.
+    mutable std::atomic<NativeStorage> m_native_storage{NativeStorage::Unknown};
 };
 
 } // namespace vitreo::graphics

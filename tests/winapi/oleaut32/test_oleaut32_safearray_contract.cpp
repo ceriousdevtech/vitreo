@@ -15,9 +15,9 @@
 #include "winapi/com/ole32/task_memory.hpp"
 #include "winapi/com/oleaut32/oleaut32.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/handle.hpp"
-#include "winapi/kernel32/memory/heap.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
+#include "winapi/system/ntdll/heap/heap.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 
 #include <map>
 #include <string_view>

@@ -31,7 +31,7 @@
 #include "winapi/graphics/opengl32/gl_pixel_formats.hpp"
 #include "winapi/graphics/opengl32/gl_wgl.hpp"
 #include "winapi/graphics/opengl32/opengl32.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "gl_test_caller.hpp"
 
 using namespace vitreo;
@@ -514,7 +514,7 @@ TEST_P(GlWglTest, GetCurrentDCReturnsMakeCurrentDC) {
     EXPECT_EQ(gl().err(), kStale);
     ASSERT_EQ(gl().make(dB, cA), 1u);             // make-same-format-other-window
     EXPECT_EQ(gl().cur_dc(), dB);
-    // Task 6's route from a GL command to the drawable.
+    // The route from a GL command to the drawable.
     const WglBinding b = wgl_current_binding();
     EXPECT_EQ(b.hglrc, cA);
     EXPECT_EQ(b.hdc, dB);
@@ -558,7 +558,7 @@ TEST_P(GlWglTest, CopyContextCopiesTheMaskedGroups) {
     EXPECT_EQ(gl().call("wglCopyContext", {src, dst, GL_DEPTH_BUFFER_BIT}), 1u);
     EXPECT_EQ(d->state.depth_buffer.func, static_cast<u32>(GL_GREATER));
     EXPECT_NE(line0, 5.0f);
-    // Mask 0 copies nothing; ALL copies the viewport too.
+    // Mask 0 copies nothing; all copies the viewport too.
     s->state.line.width = 9.0f;
     EXPECT_EQ(gl().call("wglCopyContext", {src, dst, 0}), 1u);
     EXPECT_EQ(d->state.line.width, 5.0f);
@@ -640,7 +640,7 @@ TEST_P(GlWglTest, InitialViewportOfAMemoryDcIsItsBitmap) {
     EXPECT_EQ(ctx->state.scissor.height, 32);
 }
 
-// wglUseFontBitmaps/Outlines are Phase 2: they fail with FALSE.
+// wglUseFontBitmaps/Outlines are not implemented: they fail with FALSE.
 TEST_P(GlWglTest, UseFontFailsLoudly) {
     for (const char* name : {"wglUseFontBitmapsA", "wglUseFontBitmapsW"}) {
         EXPECT_EQ(gl().call(name, {dA, 32, 96, 1000}), 0u) << name;

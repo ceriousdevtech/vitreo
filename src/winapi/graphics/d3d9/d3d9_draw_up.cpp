@@ -11,7 +11,7 @@
 
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 using namespace d3d9_draw_detail;
 
@@ -25,7 +25,7 @@ u32 D3D9Manager::create_host_buffer(u32 device, bool index_buffer, u32 length,
         !m_backend->available()) {
         return 0;
     }
-    graphics::BackendBufferDesc desc{};
+    ::vitreo::graphics::BackendBufferDesc desc{};
     desc.byte_width = length;
     desc.vertex_buffer = !index_buffer;
     desc.index_buffer = index_buffer;
@@ -78,7 +78,7 @@ u32 D3D9Manager::create_up_buffer(u32 device, bool index_buffer, u32 length,
 }
 
 void D3D9Manager::draw_primitive_up(Marshaler& m, u32 self, bool indexed) {
-    // Learn: DrawPrimitiveUP / DrawIndexedPrimitiveUP — copy user memory into
+    // Learn: DrawPrimitiveUP / DrawIndexedPrimitiveUP -- copy user memory into
     // temp VB/IB, enqueue like Draw*, then reset stream 0 (and indices).
     // Snapshot `retained` keeps the temps alive until the worker finishes.
     ComObject* entry = find(self, D3D9InterfaceId::Device);
@@ -190,4 +190,4 @@ void D3D9Manager::draw_primitive_up(Marshaler& m, u32 self, bool indexed) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

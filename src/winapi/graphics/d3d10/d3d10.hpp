@@ -19,7 +19,7 @@
 
 #include <array>
 
-namespace vitreo::winapi::d3d10 {
+namespace vitreo::winapi::inline d3d10 {
 
 /// d3d10.h / d3d10_1.h: the SDK versions D3D10CreateDevice and
 /// D3D10CreateDevice1 require (measured: any other value is E_INVALIDARG).

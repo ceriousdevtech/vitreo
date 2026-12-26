@@ -5,6 +5,8 @@
 
 #include "core/math/host_fenv.hpp"
 
+#include "core/base/core_base_switches.hpp"
+
 #include <cfenv>
 #include <cstdio>
 
@@ -25,21 +27,21 @@ namespace vitreo::math {
 
 namespace {
 
-// The host has ONE rounding mode; x86 has TWO independent architectural ones
+// The host has one rounding mode; x86 has TWO independent architectural ones
 // (x87 FCW.RC and SSE MXCSR.RC). So the host FPCR is not "the guest's rounding
 // mode" -- it is whichever mode the class of the instruction being executed
 // needs, installed at the moment that class runs. `install_rc` is the single
 // choke point, and it memoises because writing FPCR serialises the FP pipeline
 // on arm64.
 //
-// FLDCW is NOT rare: MSVC's float-to-int helper brackets every conversion with
+// FLDCW is not rare: MSVC's float-to-int helper brackets every conversion with
 // a pair of them, and the restoring half usually puts back the mode it started
 // from, so the memo hit rate is high.
 
 // ---------------------------------------------------------------------------
 // Which x86 exception accumulator owns the host's flags right now.
 //
-// The host has ONE sticky accumulator; x86 has TWO (x87 FSW and MXCSR), and
+// The host has one sticky accumulator; x86 has TWO (x87 FSW and MXCSR), and
 // they are architecturally independent. Harvesting the host's flags into
 // whichever one the guest happens to read is therefore wrong in both
 // directions: an SSE-only snippet that rounds inexactly would raise PE in the
@@ -54,6 +56,7 @@ namespace {
 // last transition belongs to the class that was running, so fold it there and
 // take ownership.
 enum class FpOwner : u8 { None, X87, Sse, Host };
+}  // namespace
 // Keep the per-thread environment together: Darwin resolves a TLS base through
 // a descriptor call. Separate scalars require repeated resolutions on every
 // native-call transition. This object is constant-initialized, never moved,
@@ -67,7 +70,12 @@ struct FpEnvironmentState {
     FpOwner owner{FpOwner::None};
     u16 pending_x87{0};
     u16 pending_sse{0};
+    // The running chain's dirty word (sse_dirty_binding), or null.
+    u32* sse_dirty{nullptr};
+    // The control register holds the host's default and `owner` is Host.
+    bool host_installed{false};
 };
+namespace {
 constinit thread_local FpEnvironmentState g_environment;
 
 #if defined(__aarch64__) && defined(__APPLE__)
@@ -96,8 +104,9 @@ void clear_host_exceptions() noexcept {
 /// Read and clear the host's sticky flags, in x87 status-word layout.
 ///
 /// MXCSR uses the same bit positions for these five (IE 0, ZE 2, OE 3, UE 4,
-/// PE 5), so one conversion serves both. DE (MXCSR bit 1) has no portable host
-/// equivalent and is never reported by either.
+/// PE 5), so one conversion serves both. DE (bit 1) is FPSR.IDC, which reports
+/// a denormal operand that was not flushed only under FPCR.AH; SSE takes it
+/// there, x87 (whose operands are not the host's) never.
 u16 raw_harvest() noexcept {
 #if defined(__aarch64__) && defined(__APPLE__)
     const int raised = take_host_exceptions();
@@ -112,16 +121,19 @@ u16 raw_harvest() noexcept {
     if (raised & FE_OVERFLOW)  sw |= 0x0008u;   // OE
     if (raised & FE_UNDERFLOW) sw |= 0x0010u;   // UE
     if (raised & FE_INEXACT)   sw |= 0x0020u;   // PE
+#if defined(__aarch64__) && defined(__APPLE__)
+    if ((raised & FE_FLUSHTOZERO) != 0 && sse_alternate_nan_handling()) sw |= 0x0002u;  // DE
+#endif
     return sw;
 }
 
 /// Move whatever the host has accumulated into the owning class's pending set.
-void attribute_to_owner() noexcept {
+void attribute_to_owner(FpEnvironmentState& thread = g_environment) noexcept {
     const u16 f = raw_harvest();
     if (f == 0) return;
-    switch (g_environment.owner) {
-        case FpOwner::X87: g_environment.pending_x87 |= f; break;
-        case FpOwner::Sse: g_environment.pending_sse |= f; break;
+    switch (thread.owner) {
+        case FpOwner::X87: thread.pending_x87 |= f & ~u16{0x0002}; break;
+        case FpOwner::Sse: thread.pending_sse |= f; break;
         case FpOwner::Host: break;
         case FpOwner::None:
             // Nothing has claimed the host accumulator yet, so there is no
@@ -132,8 +144,8 @@ void attribute_to_owner() noexcept {
             // guest FP instruction, so this path is startup-only. It is also
             // why a host thread must start guest code with the host's flags
             // clear (see run.cpp): anything left there would be reported here.
-            g_environment.pending_x87 |= f;
-            g_environment.pending_sse |= f;
+            thread.pending_x87 |= f & ~u16{0x0002};
+            thread.pending_sse |= f;
             break;
     }
 }
@@ -169,7 +181,7 @@ void attribute_to_owner() noexcept {
 // negative default NaN, x86's indefinite. With AH clear ARM prefers the
 // signalling operand and returns a positive default NaN, which is the whole
 // reason the JIT checked every SSE ADD/SUB/MUL result for NaN. So the SSE
-// class installs AH in EVERY mode (FZ = flush outputs, FIZ = flush inputs:
+// class installs AH in every mode (FZ = flush outputs, FIZ = flush inputs:
 // FTZ -> FZ|AH, DAZ -> FIZ|AH, FTZ+DAZ -> FZ|FIZ|AH, neither -> AH, still
 // exact against the silicon expectations of X64MxcsrFlushModesMatchX86Silicon)
 // and the JIT drops the check when sse_alternate_nan_handling() says so. The
@@ -202,8 +214,7 @@ void report_unsupported_flush(const char* what) noexcept {
 
 bool legacy_nan_gate() noexcept {
     static const bool on = [] {
-        const char* v = std::getenv("VITREO_JIT_SSE_NAN_GATE");
-        return v != nullptr && v[0] == '1';
+        return switches::core_base::jit_sse_nan_gate.enabled();
     }();
     return on;
 }
@@ -212,9 +223,17 @@ bool legacy_nan_gate() noexcept {
 constexpr u64 kFpcrFZ = u64{1} << 24;
 constexpr u64 kFpcrFIZ = u64{1} << 0;
 constexpr u64 kFpcrAH = u64{1} << 1;
+constexpr u64 kFpcrNEP = u64{1} << 2;
 constexpr u64 kFpcrRMode = u64{3} << 22;
 
-/// The FPCR FZ/FIZ/AH bits a class needs (see the comment above).
+// FPCR.NEP (bit 2, FEAT_AFP) goes wherever AH does: a scalar operation then
+// keeps the upper elements of its first operand (of its destination, for a
+// one-operand form or a conversion) instead of zeroing them, which is x86's
+// scalar SSE rule exactly (Intel SDM Vol. 1 10.3 and 11.3). ADDSS is one FADD
+// on the guest register; without NEP it is FADD plus an INS that doubles its
+// latency. FMOV and loads still zero, and x87 values use lane 0 alone.
+
+/// The FPCR FZ/FIZ/AH/NEP bits a class needs (see the comments above).
 u64 flush_bits(bool ftz, bool daz, bool sse) noexcept {
     u64 want = 0;
     // The x87 class (ftz = daz = false) takes AH as well. With FZ and FIZ
@@ -225,7 +244,7 @@ u64 flush_bits(bool ftz, bool daz, bool sse) noexcept {
     // x87 code calling SSE routines (and back) used to serialise the FP
     // pipeline twice per transition.
     if (host_has_fiz() && !legacy_nan_gate() && (sse || (!ftz && !daz))) {
-        want = kFpcrAH | (ftz ? kFpcrFZ : 0) | (daz ? kFpcrFIZ : 0);
+        want = kFpcrAH | kFpcrNEP | (ftz ? kFpcrFZ : 0) | (daz ? kFpcrFIZ : 0);
     } else if (ftz && daz) {
         want = kFpcrFZ | (host_has_fiz() ? kFpcrFIZ : 0);
     } else if (daz) {
@@ -252,7 +271,7 @@ void install_flush(bool ftz, bool daz, bool sse) noexcept {
     g_environment.applied_flush = key;
     ++g_environment.environment_epoch;
     u64 fpcr = __builtin_arm_rsr64("fpcr");
-    fpcr = (fpcr & ~(kFpcrFZ | kFpcrFIZ | kFpcrAH)) | want;
+    fpcr = (fpcr & ~(kFpcrFZ | kFpcrFIZ | kFpcrAH | kFpcrNEP)) | want;
     __builtin_arm_wsr64("fpcr", fpcr);
 #elif defined(__x86_64__)
     const u32 key = (ftz ? 2u : 0u) | (daz ? 1u : 0u);
@@ -297,7 +316,7 @@ void install_class(int rc, bool ftz, bool daz, bool sse) noexcept {
     g_environment.applied_flush = key;
     ++g_environment.environment_epoch;
     u64 fpcr = __builtin_arm_rsr64("fpcr");
-    fpcr = (fpcr & ~(kFpcrRMode | kFpcrFZ | kFpcrFIZ | kFpcrAH)) |
+    fpcr = (fpcr & ~(kFpcrRMode | kFpcrFZ | kFpcrFIZ | kFpcrAH | kFpcrNEP)) |
            (kRMode[rc & 3] << 22) | want;
     __builtin_arm_wsr64("fpcr", fpcr);
 #else
@@ -308,8 +327,19 @@ void install_class(int rc, bool ftz, bool daz, bool sse) noexcept {
 
 }  // namespace
 
+namespace {
+/// Whether the FPCR installed under @p key serves guest @p mxcsr: DAZ (6),
+/// RC (14:13) and FTZ (15) agree. Anything else leaves FPCR as it is.
+bool environment_serves(u64 key, u32 mxcsr) noexcept {
+    return key <= 0xFFFFFFFFull &&
+           ((static_cast<u32>(key) ^ mxcsr) & 0xE040u) == 0;
+}
+}  // namespace
+
 void apply_x87_rounding(u16 control_word) noexcept {
+    g_environment.host_installed = false;
     g_environment.installed_sse_key = ~u64{0};
+    mark_sse_environment_dirty();
     if (g_environment.owner != FpOwner::X87) {
         attribute_to_owner();
         g_environment.owner = FpOwner::X87;
@@ -319,6 +349,10 @@ void apply_x87_rounding(u16 control_word) noexcept {
 }
 
 void apply_sse_rounding(u32 mxcsr) noexcept {
+    g_environment.host_installed = false;
+    if (!environment_serves(g_environment.installed_sse_key, mxcsr)) {
+        mark_sse_environment_dirty();
+    }
     if (g_environment.owner != FpOwner::Sse) {
         attribute_to_owner();
         g_environment.owner = FpOwner::Sse;
@@ -342,12 +376,32 @@ const u64* installed_sse_environment_key() noexcept {
     return &g_environment.installed_sse_key;
 }
 
-void forget_host_rounding() noexcept {
-    ++g_environment.environment_epoch;
-    g_environment.installed_sse_key = ~u64{0};
-    g_environment.applied_rc = -1;
-    g_environment.applied_flush = 0xFFFFFFFFu;
+u32** sse_dirty_binding() noexcept { return &g_environment.sse_dirty; }
+
+void mark_sse_environment_dirty() noexcept {
+    if (g_environment.sse_dirty != nullptr) *g_environment.sse_dirty = 1;
 }
+
+void clear_sse_environment_dirty() noexcept {
+    if (g_environment.sse_dirty != nullptr) *g_environment.sse_dirty = 0;
+}
+
+namespace {
+void forget_rounding(FpEnvironmentState& thread) noexcept {
+    ++thread.environment_epoch;
+    thread.installed_sse_key = ~u64{0};
+    if (thread.sse_dirty != nullptr) *thread.sse_dirty = 1;
+    thread.applied_rc = -1;
+    thread.applied_flush = 0xFFFFFFFFu;
+}
+}  // namespace
+
+void forget_host_rounding() noexcept {
+    g_environment.host_installed = false;
+    forget_rounding(g_environment);
+}
+
+FpEnvironmentState& thread_fp_environment() noexcept { return g_environment; }
 
 u16 harvest_x87_exceptions() noexcept {
     attribute_to_owner();
@@ -366,6 +420,7 @@ u16 harvest_sse_exceptions() noexcept {
 void discard_sse_exceptions() noexcept {
     attribute_to_owner();
     g_environment.pending_sse = 0;
+    mark_sse_environment_dirty();
 }
 
 void clear_host_fp_exceptions() noexcept {
@@ -382,6 +437,7 @@ namespace {
 constexpr u64 kGuestControlMask =
     (u64{3} << 22) |  // RMode
     (u64{1} << 24) |  // FZ
+    (u64{1} << 2) |   // NEP
     (u64{1} << 1) |   // AH
     (u64{1} << 0);    // FIZ
 u64 read_host_control() noexcept { return __builtin_arm_rsr64("fpcr"); }
@@ -397,17 +453,40 @@ void write_host_control(u64 v) noexcept { _mm_setcsr(static_cast<unsigned>(v)); 
 
 }  // namespace
 
-HostFpEnvironmentScope::HostFpEnvironmentScope(const u16& control_word,
+const bool& host_fp_environment_installed(const FpEnvironmentState& thread) noexcept {
+    return thread.host_installed;
+}
+
+void install_host_fp_environment(FpEnvironmentState& thread) noexcept {
+    if (thread.host_installed) return;
+    if (thread.owner != FpOwner::Host) attribute_to_owner(thread);
+#if defined(__aarch64__) || defined(__x86_64__)
+    const u64 control = read_host_control();
+    if ((control & kGuestControlMask) != 0) write_host_control(control & ~kGuestControlMask);
+#if defined(__x86_64__)
+    if (thread.applied_rc > 0) (void)std::fesetround(FE_TONEAREST);
+#endif
+#endif
+    thread.owner = FpOwner::Host;
+    forget_rounding(thread);
+    thread.host_installed = true;
+}
+
+HostFpEnvironmentScope::HostFpEnvironmentScope(FpEnvironmentState& thread,
+                                               const u16& control_word,
                                                const u32& mxcsr,
                                                Restore restore) noexcept
-    : m_control_word(control_word), m_mxcsr(mxcsr), m_restore(restore) {
-    if (restore == Restore::Immediately || g_environment.owner != FpOwner::Host) {
-        attribute_to_owner();
+    : m_thread(thread), m_control_word(control_word), m_mxcsr(mxcsr),
+      m_restore(restore) {
+    if (restore == Restore::Immediately || m_thread.owner != FpOwner::Host) {
+        attribute_to_owner(m_thread);
     }
-    m_saved_rc = g_environment.applied_rc;
-    m_saved_flush = g_environment.applied_flush;
-    m_saved_sse_key = g_environment.installed_sse_key;
-    m_saved_owner = static_cast<u8>(g_environment.owner);
+    m_saved_rc = m_thread.applied_rc;
+    m_saved_flush = m_thread.applied_flush;
+    m_saved_sse_key = m_thread.installed_sse_key;
+    m_saved_sse_dirty = m_thread.sse_dirty != nullptr ? *m_thread.sse_dirty : u32{1};
+    m_saved_owner = static_cast<u8>(m_thread.owner);
+    m_saved_host = m_thread.host_installed;
 #if defined(__aarch64__) || defined(__x86_64__)
     m_saved_control = read_host_control();
     m_wrote_control = (m_saved_control & kGuestControlMask) != 0;
@@ -419,13 +498,14 @@ HostFpEnvironmentScope::HostFpEnvironmentScope(const u16& control_word,
     if (m_saved_rc > 0) (void)std::fesetround(FE_TONEAREST);
 #endif
 #endif
-    g_environment.owner = FpOwner::Host;
-    forget_host_rounding();
-    m_epoch = g_environment.environment_epoch;
+    m_thread.owner = FpOwner::Host;
+    forget_rounding(m_thread);
+    m_thread.host_installed = true;
+    m_epoch = m_thread.environment_epoch;
 }
 
 HostFpEnvironmentScope::~HostFpEnvironmentScope() {
-    const bool untouched = g_environment.environment_epoch == m_epoch;
+    const bool untouched = m_thread.environment_epoch == m_epoch;
     const auto owner = static_cast<FpOwner>(m_saved_owner);
     if (untouched) {
 #if defined(__aarch64__) && defined(__APPLE__)
@@ -443,27 +523,35 @@ HostFpEnvironmentScope::~HostFpEnvironmentScope() {
         if (m_wrote_control) write_host_control(m_saved_control);
 #if defined(__x86_64__)
         if (m_saved_rc > 0) {
-            g_environment.applied_rc = -1;
+            m_thread.applied_rc = -1;
             install_rc(m_saved_rc);
         }
 #endif
 #endif
-        g_environment.applied_rc = m_saved_rc;
-        g_environment.applied_flush = m_saved_flush;
-        g_environment.installed_sse_key = m_saved_sse_key;
-        g_environment.owner = owner;
+        m_thread.applied_rc = m_saved_rc;
+        m_thread.applied_flush = m_saved_flush;
+        m_thread.installed_sse_key = m_saved_sse_key;
+        m_thread.owner = owner;
+        m_thread.host_installed = m_saved_host;
+        // The exact environment is back, and so is the chain's trust in it,
+        // unless the guest's MXCSR now asks for another one.
+        if (m_thread.sse_dirty != nullptr) {
+            *m_thread.sse_dirty =
+                environment_serves(m_saved_sse_key, m_mxcsr) ? m_saved_sse_dirty : u32{1};
+        }
         return;
     }
     // Something installed a guest mode during the call; the memo describes
     // it, not the caller's. Re-install the caller's class from its state.
-    attribute_to_owner();
-    forget_host_rounding();
+    attribute_to_owner(m_thread);
+    forget_rounding(m_thread);
     switch (owner) {
         case FpOwner::X87: apply_x87_rounding(m_control_word); break;
         case FpOwner::Sse: apply_sse_rounding(m_mxcsr); break;
         case FpOwner::None:
         case FpOwner::Host:
-            g_environment.owner = owner;
+            m_thread.owner = owner;
+            m_thread.host_installed = m_saved_host;
 #if defined(__aarch64__) || defined(__x86_64__)
             write_host_control(m_saved_control);
 #endif

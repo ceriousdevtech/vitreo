@@ -1,0 +1,2249 @@
+sizeof_ptr=4
+parse "C:\u005cWindows\u005cwin.ini" hr=0x00000000 eaten=18 mk=set
+  moniker sys_hr=0x00000000 kind=file name_hr=0x00000000 name="C:\u005cWindows\u005cwin.ini" class="{00000303-0000-0000-C000-000000000046}"
+parse "c:\u005cwindows\u005cWIN.INI" hr=0x00000000 eaten=18 mk=set
+  moniker sys_hr=0x00000000 kind=file name_hr=0x00000000 name="c:\u005cwindows\u005cWIN.INI" class="{00000303-0000-0000-C000-000000000046}"
+parse "C:/Windows/win.ini" hr=0x00000000 eaten=18 mk=set
+  moniker sys_hr=0x00000000 kind=file name_hr=0x00000000 name="C:\u005cWindows\u005cwin.ini" class="{00000303-0000-0000-C000-000000000046}"
+parse "C:\u005cWindows\u005cwin.ini!Item1" hr=0x800401e6 eaten=18 mk=set
+  moniker sys_hr=0x00000000 kind=file name_hr=0x00000000 name="C:\u005cWindows\u005cwin.ini" class="{00000303-0000-0000-C000-000000000046}"
+parse "C:\u005cWindows\u005cwin.ini!Item1!Item2" hr=0x800401e6 eaten=18 mk=set
+  moniker sys_hr=0x00000000 kind=file name_hr=0x00000000 name="C:\u005cWindows\u005cwin.ini" class="{00000303-0000-0000-C000-000000000046}"
+parse "C:\u005cWindows" hr=0x800401ea eaten=0 mk=null
+parse "C:\u005cWindows\u005c" hr=0x800401ea eaten=0 mk=null
+parse "C:\u005cWindows\u005cSystem32" hr=0x800401ea eaten=0 mk=null
+parse "C:\u005cnonexistent_dir_vitreo\u005cnofile.txt" hr=0x800401ea eaten=0 mk=null
+parse "C:\u005cWindows\u005cnofile_vitreo.txt" hr=0x800401ea eaten=0 mk=null
+parse "win.ini" hr=0x800401e4 eaten=0 mk=null
+parse "\u005cWindows\u005cwin.ini" hr=0x00000000 eaten=16 mk=set
+  moniker sys_hr=0x00000000 kind=file name_hr=0x00000000 name="\u005cWindows\u005cwin.ini" class="{00000303-0000-0000-C000-000000000046}"
+parse "clsid:13709620-C279-11CE-A49E-0800095B6B7F" hr=0x00000000 eaten=42 mk=set
+  moniker sys_hr=0x00000000 kind=class name_hr=0x00000000 name="clsid:13709620-C279-11CE-A49E-0800095B6B7F:" class="{0000031A-0000-0000-C000-000000000046}"
+parse "clsid:13709620-C279-11CE-A49E-0800095B6B7F:" hr=0x00000000 eaten=43 mk=set
+  moniker sys_hr=0x00000000 kind=class name_hr=0x00000000 name="clsid:13709620-C279-11CE-A49E-0800095B6B7F:" class="{0000031A-0000-0000-C000-000000000046}"
+parse "CLSID:13709620-c279-11ce-a49e-0800095b6b7f:" hr=0x00000000 eaten=43 mk=set
+  moniker sys_hr=0x00000000 kind=class name_hr=0x00000000 name="clsid:13709620-C279-11CE-A49E-0800095B6B7F:" class="{0000031A-0000-0000-C000-000000000046}"
+parse "clsid:{13709620-C279-11CE-A49E-0800095B6B7F}" hr=0x00000000 eaten=44 mk=set
+  moniker sys_hr=0x00000000 kind=class name_hr=0x00000000 name="clsid:13709620-C279-11CE-A49E-0800095B6B7F:" class="{0000031A-0000-0000-C000-000000000046}"
+parse "clsid:{13709620-C279-11CE-A49E-0800095B6B7F}:" hr=0x00000000 eaten=45 mk=set
+  moniker sys_hr=0x00000000 kind=class name_hr=0x00000000 name="clsid:13709620-C279-11CE-A49E-0800095B6B7F:" class="{0000031A-0000-0000-C000-000000000046}"
+parse "clsid:13709620-C279-11CE-A49E-0800095B6B7F:!item" hr=0x8007007e eaten=43 mk=set
+  moniker sys_hr=0x00000000 kind=class name_hr=0x00000000 name="clsid:13709620-C279-11CE-A49E-0800095B6B7F:" class="{0000031A-0000-0000-C000-000000000046}"
+parse "clsid:00000000-0000-0000-0000-0000000000AB:" hr=0x00000000 eaten=43 mk=set
+  moniker sys_hr=0x00000000 kind=class name_hr=0x00000000 name="clsid:00000000-0000-0000-0000-0000000000AB:" class="{0000031A-0000-0000-C000-000000000046}"
+parse "clsid:garbage" hr=0x800401e4 eaten=0 mk=null
+parse "clsid:" hr=0x800401e4 eaten=0 mk=null
+parse "Shell.Application" hr=0x800401e4 eaten=0 mk=null
+parse "@Shell.Application" hr=0x80004002 eaten=0 mk=null
+parse "Scripting.FileSystemObject" hr=0x800401e4 eaten=0 mk=null
+parse "Shell.Application:" hr=0x800401e4 eaten=0 mk=null
+parse "Shell.Application.1" hr=0x800401e4 eaten=0 mk=null
+parse "NoSuch.ProgId.Vitreo" hr=0x800401e4 eaten=0 mk=null
+parse "@NoSuch.ProgId.Vitreo" hr=0x800401f3 eaten=0 mk=null
+parse "new:13709620-C279-11CE-A49E-0800095B6B7F" hr=0x00000000 eaten=40 mk=set
+  moniker sys_hr=0x00000001 kind=nonsystem name_hr=0x00000000 name="new:{13709620-C279-11CE-A49E-0800095B6B7F}" class="{ECABAFC6-7F19-11D2-978E-0000F8757E2A}"
+parse "" hr=0x80070057 eaten=3735928559 mk=untouched
+parse "garbage text" hr=0x800401e4 eaten=0 mk=null
+parse "!item" hr=0x800401e4 eaten=0 mk=null
+parse "file:///C:/Windows/win.ini" hr=0x800401ea eaten=0 mk=null
+parse "file:C:\u005cWindows\u005cwin.ini" hr=0x00000000 eaten=23 mk=set
+  moniker sys_hr=0x00000000 kind=file name_hr=0x00000000 name="C:\u005cWindows\u005cwin.ini" class="{00000303-0000-0000-C000-000000000046}"
+parse "http://example.invalid/x" hr=0x800401e4 eaten=0 mk=null
+parse "C:" hr=0x800401ea eaten=0 mk=null
+parse "C:\u005c" hr=0x800401ea eaten=0 mk=null
+parse "::" hr=0x800401e4 eaten=0 mk=null
+parse "@device:sw:{083863F1-70DE-11D0-BD40-00A0C911CE86}\u005c{1B544C20-FD0B-11CE-8C63-00AA0044B51E}" hr=0x00000000 eaten=88 mk=set
+  moniker sys_hr=0x00000001 kind=nonsystem name_hr=0x00000000 name="@device:sw:{083863F1-70DE-11D0-BD40-00A0C911CE86}\u005c{1B544C20-FD0B-11CE-8C63-00AA0044B51E}" class="{4315D437-5B8C-11D0-BD3B-00A0C911CE86}"
+parse "@device:sw:{083863F1-70DE-11d0-BD40-00A0C911CE86}\u005c{1b544c20-fd0b-11ce-8c63-00aa0044b51e}" hr=0x00000000 eaten=88 mk=set
+  moniker sys_hr=0x00000001 kind=nonsystem name_hr=0x00000000 name="@device:sw:{083863F1-70DE-11d0-BD40-00A0C911CE86}\u005c{1b544c20-fd0b-11ce-8c63-00aa0044b51e}" class="{4315D437-5B8C-11D0-BD3B-00A0C911CE86}"
+parse "@device:sw:{083863F1-70DE-11D0-BD40-00A0C911CE86}\u005c{00000000-0000-0000-0000-0000000000AB}" hr=0x00000000 eaten=88 mk=set
+  moniker sys_hr=0x00000001 kind=nonsystem name_hr=0x00000000 name="@device:sw:{083863F1-70DE-11D0-BD40-00A0C911CE86}\u005c{00000000-0000-0000-0000-0000000000AB}" class="{4315D437-5B8C-11D0-BD3B-00A0C911CE86}"
+parse "@device:cm:{E0F158E1-CB04-11D0-BD4E-00A0C911CE86}\u005cDefault DirectSound Device" hr=0x00000000 eaten=76 mk=set
+  moniker sys_hr=0x00000001 kind=nonsystem name_hr=0x00000000 name="@device:cm:{E0F158E1-CB04-11D0-BD4E-00A0C911CE86}\u005cDefault DirectSound Device" class="{4315D437-5B8C-11D0-BD3B-00A0C911CE86}"
+parse "@device:nonsense" hr=0x800401e4 eaten=0 mk=null
+parse "@device" hr=0x800401e4 eaten=0 mk=null
+parse "@clsid:13709620-C279-11CE-A49E-0800095B6B7F" hr=0x00000000 eaten=43 mk=set
+  moniker sys_hr=0x00000000 kind=class name_hr=0x00000000 name="clsid:13709620-C279-11CE-A49E-0800095B6B7F:" class="{0000031A-0000-0000-C000-000000000046}"
+parse "device:sw:{083863F1-70DE-11D0-BD40-00A0C911CE86}\u005c{1B544C20-FD0B-11CE-8C63-00AA0044B51E}" hr=0x00000000 eaten=87 mk=set
+  moniker sys_hr=0x00000001 kind=nonsystem name_hr=0x00000000 name="device:sw:{083863F1-70DE-11D0-BD40-00A0C911CE86}\u005c{1B544C20-FD0B-11CE-8C63-00AA0044B51E}" class="{4315D437-5B8C-11D0-BD3B-00A0C911CE86}"
+parse "new:{13709620-C279-11CE-A49E-0800095B6B7F}" hr=0x00000000 eaten=42 mk=set
+  moniker sys_hr=0x00000001 kind=nonsystem name_hr=0x00000000 name="new:{13709620-C279-11CE-A49E-0800095B6B7F}" class="{ECABAFC6-7F19-11D2-978E-0000F8757E2A}"
+parse "new:garbage" hr=0x800401f3 eaten=0 mk=null
+parse "file:" hr=0x800401e4 eaten=0 mk=null
+parse "C:\u005cWindows\u005cwin.ini!" hr=0x800401e6 eaten=18 mk=set
+  moniker sys_hr=0x00000000 kind=file name_hr=0x00000000 name="C:\u005cWindows\u005cwin.ini" class="{00000303-0000-0000-C000-000000000046}"
+parse-nullbc hr=0x80070057 eaten=3735928559 mk=untouched
+parse-nullname hr=0x80070057 eaten=3735928559 mk=untouched
+parse-nulleaten hr=0x80070057 mk=untouched
+parse-nullout hr=0x80070057 eaten=3735928559
+mode 0x00000000 create=0x800300ff open=0x800300ff
+mode 0x00000040 create=0x800300ff open=0x800300ff
+mode 0x00000030 create=0x800300ff open=0x800300ff
+mode 0x00000020 create=0x00000000 open=0x00000000
+mode 0x00000010 create=0x00000000 open=0x00000000
+mode 0x00000001 create=0x800300ff open=0x800300ff
+mode 0x00000041 create=0x800300ff open=0x800300ff
+mode 0x00000031 create=0x800300ff open=0x800300ff
+mode 0x00000021 create=0x800300ff open=0x800300ff
+mode 0x00000011 create=0x00000000 open=0x00000000
+mode 0x00000002 create=0x800300ff open=0x800300ff
+mode 0x00000042 create=0x800300ff open=0x800300ff
+mode 0x00000032 create=0x800300ff open=0x800300ff
+mode 0x00000022 create=0x800300ff open=0x800300ff
+mode 0x00000012 create=0x00000000 open=0x00000000
+mode 0x00010000 create=0x00000000 open=0x00000000
+mode 0x00010040 create=0x00000000 open=0x00000000
+mode 0x00010030 create=0x00000000 open=0x00000000
+mode 0x00010020 create=0x00000000 open=0x00000000
+mode 0x00010010 create=0x00000000 open=0x00000000
+mode 0x00010001 create=0x00000000 open=0x00000000
+mode 0x00010041 create=0x00000000 open=0x00000000
+mode 0x00010031 create=0x00000000 open=0x00000000
+mode 0x00010021 create=0x00000000 open=0x00000000
+mode 0x00010011 create=0x00000000 open=0x00000000
+mode 0x00010002 create=0x00000000 open=0x00000000
+mode 0x00010042 create=0x00000000 open=0x00000000
+mode 0x00010032 create=0x00000000 open=0x00000000
+mode 0x00010022 create=0x00000000 open=0x00000000
+mode 0x00010012 create=0x00000000 open=0x00000000
+mode 0x00040000 create=0x00000000 open=0x00000000
+mode 0x00040040 create=0x00000000 open=0x00000000
+mode 0x00040030 create=0x00000000 open=0x00000000
+mode 0x00040020 create=0x00000000 open=0x00000000
+mode 0x00040010 create=0x00000000 open=0x00000000
+mode 0x00040001 create=0x800300ff open=0x800300ff
+mode 0x00040041 create=0x800300ff open=0x800300ff
+mode 0x00040031 create=0x800300ff open=0x800300ff
+mode 0x00040021 create=0x800300ff open=0x800300ff
+mode 0x00040011 create=0x800300ff open=0x800300ff
+mode 0x00040002 create=0x800300ff open=0x800300ff
+mode 0x00040042 create=0x800300ff open=0x800300ff
+mode 0x00040032 create=0x800300ff open=0x800300ff
+mode 0x00040022 create=0x800300ff open=0x800300ff
+mode 0x00040012 create=0x800300ff open=0x800300ff
+mode 0x08000000 create=0x800300ff open=0x800300ff
+mode 0x08000040 create=0x800300ff open=0x800300ff
+mode 0x08000030 create=0x800300ff open=0x800300ff
+mode 0x08000020 create=0x00000000 open=0x00000000
+mode 0x08000010 create=0x00000000 open=0x00000000
+mode 0x08000001 create=0x800300ff open=0x800300ff
+mode 0x08000041 create=0x800300ff open=0x800300ff
+mode 0x08000031 create=0x800300ff open=0x800300ff
+mode 0x08000021 create=0x800300ff open=0x800300ff
+mode 0x08000011 create=0x00000000 open=0x00000000
+mode 0x08000002 create=0x800300ff open=0x800300ff
+mode 0x08000042 create=0x800300ff open=0x800300ff
+mode 0x08000032 create=0x800300ff open=0x800300ff
+mode 0x08000022 create=0x800300ff open=0x800300ff
+mode 0x08000012 create=0x00000000 open=0x00000000
+mode 0x04000000 create=0x800300ff open=0x800300ff
+mode 0x04000040 create=0x800300ff open=0x800300ff
+mode 0x04000030 create=0x800300ff open=0x800300ff
+mode 0x04000020 create=0x80030001 open=0x80030001
+mode 0x04000010 create=0x80030001 open=0x80030001
+mode 0x04000001 create=0x800300ff open=0x800300ff
+mode 0x04000041 create=0x800300ff open=0x800300ff
+mode 0x04000031 create=0x800300ff open=0x800300ff
+mode 0x04000021 create=0x800300ff open=0x800300ff
+mode 0x04000011 create=0x80030001 open=0x80030001
+mode 0x04000002 create=0x800300ff open=0x800300ff
+mode 0x04000042 create=0x800300ff open=0x800300ff
+mode 0x04000032 create=0x800300ff open=0x800300ff
+mode 0x04000022 create=0x800300ff open=0x800300ff
+mode 0x04000012 create=0x80030001 open=0x80030001
+mode 0x00110000 create=0x800300ff open=0x800300ff
+mode 0x00110040 create=0x800300ff open=0x800300ff
+mode 0x00110030 create=0x800300ff open=0x800300ff
+mode 0x00110020 create=0x800300ff open=0x800300ff
+mode 0x00110010 create=0x800300ff open=0x800300ff
+mode 0x00110001 create=0x00000000 open=0x00000000
+mode 0x00110041 create=0x00000000 open=0x00000000
+mode 0x00110031 create=0x00000000 open=0x00000000
+mode 0x00110021 create=0x00000000 open=0x00000000
+mode 0x00110011 create=0x00000000 open=0x00000000
+mode 0x00110002 create=0x00000000 open=0x00000000
+mode 0x00110042 create=0x00000000 open=0x00000000
+mode 0x00110032 create=0x00000000 open=0x00000000
+mode 0x00110022 create=0x00000000 open=0x00000000
+mode 0x00110012 create=0x00000000 open=0x00000000
+mode 0x00210000 create=0x800300ff open=0x00000000
+mode 0x00210040 create=0x800300ff open=0x00000000
+mode 0x00210030 create=0x800300ff open=0x00000000
+mode 0x00210020 create=0x800300ff open=0x800300ff
+mode 0x00210010 create=0x800300ff open=0x800300ff
+mode 0x00210001 create=0x800300ff open=0x00000000
+mode 0x00210041 create=0x800300ff open=0x00000000
+mode 0x00210031 create=0x800300ff open=0x00000000
+mode 0x00210021 create=0x800300ff open=0x800300ff
+mode 0x00210011 create=0x800300ff open=0x800300ff
+mode 0x00210002 create=0x800300ff open=0x00000000
+mode 0x00210042 create=0x800300ff open=0x00000000
+mode 0x00210032 create=0x800300ff open=0x00000000
+mode 0x00210022 create=0x800300ff open=0x800300ff
+mode 0x00210012 create=0x800300ff open=0x800300ff
+mode 0x00400000 create=0x800300ff open=0x800300ff
+mode 0x00400040 create=0x00000000 open=0x00000000
+mode 0x00400030 create=0x800300ff open=0x800300ff
+mode 0x00400020 create=0x00000000 open=0x00000000
+mode 0x00400010 create=0x00000000 open=0x00000000
+mode 0x00400001 create=0x800300ff open=0x800300ff
+mode 0x00400041 create=0x800300ff open=0x800300ff
+mode 0x00400031 create=0x800300ff open=0x800300ff
+mode 0x00400021 create=0x00000000 open=0x00000000
+mode 0x00400011 create=0x00000000 open=0x00000000
+mode 0x00400002 create=0x800300ff open=0x800300ff
+mode 0x00400042 create=0x800300ff open=0x800300ff
+mode 0x00400032 create=0x800300ff open=0x800300ff
+mode 0x00400022 create=0x00000000 open=0x00000000
+mode 0x00400012 create=0x00000000 open=0x00000000
+mode 0x00020000 create=0x800300ff open=0x800300ff
+mode 0x00020040 create=0x800300ff open=0x800300ff
+mode 0x00020030 create=0x800300ff open=0x800300ff
+mode 0x00020020 create=0x800300ff open=0x800300ff
+mode 0x00020010 create=0x800300ff open=0x800300ff
+mode 0x00020001 create=0x800300ff open=0x800300ff
+mode 0x00020041 create=0x800300ff open=0x800300ff
+mode 0x00020031 create=0x800300ff open=0x800300ff
+mode 0x00020021 create=0x800300ff open=0x800300ff
+mode 0x00020011 create=0x800300ff open=0x800300ff
+mode 0x00020002 create=0x800300ff open=0x800300ff
+mode 0x00020042 create=0x800300ff open=0x800300ff
+mode 0x00020032 create=0x800300ff open=0x800300ff
+mode 0x00020022 create=0x800300ff open=0x800300ff
+mode 0x00020012 create=0x800300ff open=0x800300ff
+mode 0x00000080 create=0x800300ff open=0x800300ff
+mode 0x000000c0 create=0x800300ff open=0x800300ff
+mode 0x000000b0 create=0x800300ff open=0x800300ff
+mode 0x000000a0 create=0x800300ff open=0x800300ff
+mode 0x00000090 create=0x800300ff open=0x800300ff
+mode 0x00000081 create=0x800300ff open=0x800300ff
+mode 0x000000c1 create=0x800300ff open=0x800300ff
+mode 0x000000b1 create=0x800300ff open=0x800300ff
+mode 0x000000a1 create=0x800300ff open=0x800300ff
+mode 0x00000091 create=0x800300ff open=0x800300ff
+mode 0x00000082 create=0x800300ff open=0x800300ff
+mode 0x000000c2 create=0x800300ff open=0x800300ff
+mode 0x000000b2 create=0x800300ff open=0x800300ff
+mode 0x000000a2 create=0x800300ff open=0x800300ff
+mode 0x00000092 create=0x800300ff open=0x800300ff
+lockbytes empty size=0
+open empty mode=0x00000010 hr=0x80030050 out=null
+open empty-rw mode=0x00000012 hr=0x80030050 out=null
+create failifthere-on-empty hr=0x80030050
+create create-on-empty hr=0x00000000
+  createstream hr=0x00000000
+lockbytes after-create size=2560
+create failifthere-on-docfile hr=0x80030050 out=null
+open read mode=0x00000010 hr=0x00000000 out=set
+  element type=2 size=3 name="S1" data="abc"
+open read-denywrite mode=0x00000020 hr=0x00000000 out=set
+  element type=2 size=3 name="S1" data="abc"
+open read-noshare mode=0x00000000 hr=0x800300ff out=null
+open rw-noshare mode=0x00000002 hr=0x800300ff out=null
+open transacted-rw mode=0x00010022 hr=0x00000000 out=set
+  element type=2 size=3 name="S1" data="abc"
+open badflags mode=0xffffffff hr=0x800300ff out=null
+open create-flag mode=0x00001012 hr=0x800300ff out=null
+open reserved mode=0x00000010 hr=0x80030057 out=null
+open snb-direct mode=0x00000010 hr=0x80030005 out=null
+open snb-transacted mode=0x00010020 hr=0x80030005 out=null
+open null-lockbytes mode=0x00000010 hr=0x80030009 out=null
+open null-out hr=0x80030009
+open rw hr=0x00000000
+  createstream hr=0x00000000
+open after-rw-release mode=0x00000010 hr=0x00000000 out=set
+  element type=2 size=3 name="S1" data="abc"
+  element type=2 size=6 name="S2" data="second"
+open transacted hr=0x00000000
+  createstream hr=0x00000000
+open after-transacted-release mode=0x00000010 hr=0x00000000 out=set
+  element type=2 size=3 name="S1" data="abc"
+  element type=2 size=6 name="S2" data="second"
+open junk mode=0x00000010 hr=0x80030050 out=null
+create failifthere-on-junk hr=0x80030050
+create create-on-junk hr=0x00000000
+lockbytes after-create-on-junk size=1536
+open after-create-on-junk mode=0x00000010 hr=0x00000000 out=set
+open truncated mode=0x00000010 hr=0x80030050 out=null
+create null-lockbytes hr=0x80030009 out=null
+create null-out hr=0x80030009
+create reserved hr=0x80030057 out=null
+create badflags hr=0x800300ff out=null
+create readonly hr=0x00000000 out=set
+create rw-noshare hr=0x800300ff out=null
+create transacted hr=0x00000000 out=set
+  createstream hr=0x00000000
+open after-create-transacted-uncommitted mode=0x00000010 hr=0x00000000 out=set
+st2vt 2000-01-01 ret=1 v=36526 bits=0x40e1d5c000000000
+st2vt 1899-12-30 ret=1 v=0 bits=0x0000000000000000
+st2vt 1899-12-29-06h ret=1 v=-1.25 bits=0xbff4000000000000
+st2vt ms500 ret=1 v=36526.5 bits=0x40e1d5d000000000
+st2vt ms999 ret=1 v=36526.5 bits=0x40e1d5d000000000
+st2vt ms1000 ret=1 v=36526.5 bits=0x40e1d5d000000000
+st2vt dow9 ret=1 v=36526 bits=0x40e1d5c000000000
+st2vt y0 ret=1 v=36526 bits=0x40e1d5c000000000
+st2vt y29 ret=1 v=47119 bits=0x40e701e000000000
+st2vt y30 ret=1 v=47484 bits=0x40e72f8000000000
+st2vt y99 ret=1 v=36161 bits=0x40e1a82000000000
+st2vt y31 ret=1 v=47849 bits=0x40e75d2000000000
+st2vt y49 ret=1 v=54424 bits=0x40ea930000000000
+st2vt y50 ret=1 v=18264 bits=0x40d1d60000000000
+st2vt y51 ret=1 v=18629 bits=0x40d2314000000000
+st2vt y100 ret=1 v=-657434 bits=0xc124103400000000
+st2vt y1600 ret=1 v=-109512 bits=0xc0fabc8000000000
+st2vt y9999 ret=1 v=2958465.999988426 bits=0x41469240ffff9ee9
+st2vt y10000 ret=0 v=-12345 bits=0xc0c81c8000000000
+st2vt m0 ret=1 v=36495 bits=0x40e1d1e000000000
+st2vt m13 ret=0 v=-12345 bits=0xc0c81c8000000000
+st2vt d0 ret=1 v=36525 bits=0x40e1d5a000000000
+st2vt feb30 ret=1 v=36952 bits=0x40e20b0000000000
+st2vt feb29-leap ret=1 v=36585 bits=0x40e1dd2000000000
+st2vt feb29-nonleap ret=1 v=61 bits=0x404e800000000000
+st2vt d32 ret=0 v=-12345 bits=0xc0c81c8000000000
+st2vt h24 ret=0 v=-12345 bits=0xc0c81c8000000000
+st2vt h23 ret=1 v=36526.999988425923 bits=0x40e1d5dfffe7ba37
+st2vt mi60 ret=0 v=-12345 bits=0xc0c81c8000000000
+st2vt s60 ret=0 v=-12345 bits=0xc0c81c8000000000
+st2vt 1800-06-15-18h ret=1 v=-36357.75 bits=0xc0e1c0b800000000
+st2vt 1899-12-30-12h ret=1 v=0.5 bits=0x3fe0000000000000
+st2vt 1899-12-29-12h ret=1 v=-1.5 bits=0xbff8000000000000
+st2vt 2024-07-04-13:14:15 ret=1 v=45477.551562499997 bits=0x40e634b1a6666666
+st2vt null-st faults
+st2vt null-out faults
+bstrdate d=0 lcid=0x409 f=0x0 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x409 f=0x1 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x409 f=0x2 hr=0x00000000 out=""
+bstrdate d=0 lcid=0x409 f=0x3 hr=0x00000000 out=""
+bstrdate d=0 lcid=0x409 f=0x40 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x409 f=0x80000000 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x409 f=0x8 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x409 f=0x80 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x409 f=0x100 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x409 f=0x4 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x409 f=0x10 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x409 f=0x10000000 hr=0x00000000 out="12/30/1899 12:00:00 AM"
+bstrdate d=0 lcid=0x409 f=0x200 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x407 f=0x0 hr=0x00000000 out="00:00:00"
+bstrdate d=0 lcid=0x407 f=0x1 hr=0x00000000 out="00:00:00"
+bstrdate d=0 lcid=0x407 f=0x2 hr=0x00000000 out=""
+bstrdate d=0 lcid=0x407 f=0x3 hr=0x00000000 out=""
+bstrdate d=0 lcid=0x407 f=0x40 hr=0x00000000 out="00:00:00"
+bstrdate d=0 lcid=0x407 f=0x80000000 hr=0x00000000 out="00:00:00"
+bstrdate d=0 lcid=0x407 f=0x80 hr=0x00000000 out="00:00:00"
+bstrdate d=0 lcid=0x411 f=0x0 hr=0x00000000 out="0:00:00"
+bstrdate d=0 lcid=0x411 f=0x1 hr=0x00000000 out="0:00:00"
+bstrdate d=0 lcid=0x411 f=0x2 hr=0x00000000 out=""
+bstrdate d=0 lcid=0x411 f=0x3 hr=0x00000000 out=""
+bstrdate d=0 lcid=0x411 f=0x40 hr=0x00000000 out="0:00:00"
+bstrdate d=0 lcid=0x411 f=0x80000000 hr=0x00000000 out="0:00:00"
+bstrdate d=0 lcid=0x411 f=0x80 hr=0x00000000 out="0:00:00"
+bstrdate d=0 lcid=0x809 f=0x0 hr=0x00000000 out="00:00:00"
+bstrdate d=0 lcid=0x809 f=0x1 hr=0x00000000 out="00:00:00"
+bstrdate d=0 lcid=0x809 f=0x2 hr=0x00000000 out=""
+bstrdate d=0 lcid=0x809 f=0x3 hr=0x00000000 out=""
+bstrdate d=0 lcid=0x809 f=0x40 hr=0x00000000 out="00:00:00"
+bstrdate d=0 lcid=0x809 f=0x80000000 hr=0x00000000 out="00:00:00"
+bstrdate d=0 lcid=0x809 f=0x80 hr=0x00000000 out="00:00:00"
+bstrdate d=0 lcid=0x40c f=0x0 hr=0x00000000 out="00:00:00"
+bstrdate d=0 lcid=0x40c f=0x1 hr=0x00000000 out="00:00:00"
+bstrdate d=0 lcid=0x40c f=0x2 hr=0x00000000 out=""
+bstrdate d=0 lcid=0x40c f=0x3 hr=0x00000000 out=""
+bstrdate d=0 lcid=0x40c f=0x40 hr=0x00000000 out="00:00:00"
+bstrdate d=0 lcid=0x40c f=0x80000000 hr=0x00000000 out="00:00:00"
+bstrdate d=0 lcid=0x40c f=0x80 hr=0x00000000 out="00:00:00"
+bstrdate d=0 lcid=0x400 f=0x0 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x400 f=0x1 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x400 f=0x2 hr=0x00000000 out=""
+bstrdate d=0 lcid=0x400 f=0x3 hr=0x00000000 out=""
+bstrdate d=0 lcid=0x400 f=0x40 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x400 f=0x80000000 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x400 f=0x80 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x800 f=0x0 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x800 f=0x1 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x800 f=0x2 hr=0x00000000 out=""
+bstrdate d=0 lcid=0x800 f=0x3 hr=0x00000000 out=""
+bstrdate d=0 lcid=0x800 f=0x40 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x800 f=0x80000000 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x800 f=0x80 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x0 f=0x0 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x0 f=0x1 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x0 f=0x2 hr=0x00000000 out=""
+bstrdate d=0 lcid=0x0 f=0x3 hr=0x00000000 out=""
+bstrdate d=0 lcid=0x0 f=0x40 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x0 f=0x80000000 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x0 f=0x80 hr=0x00000000 out="12:00:00 AM"
+bstrdate d=0 lcid=0x9999 f=0x0 hr=0x80004005 out=untouched
+bstrdate d=0 lcid=0x9999 f=0x1 hr=0x80004005 out=untouched
+bstrdate d=0 lcid=0x9999 f=0x2 hr=0x80004005 out=untouched
+bstrdate d=0 lcid=0x9999 f=0x3 hr=0x80004005 out=untouched
+bstrdate d=0 lcid=0x9999 f=0x40 hr=0x80004005 out=untouched
+bstrdate d=0 lcid=0x9999 f=0x80000000 hr=0x80004005 out=untouched
+bstrdate d=0 lcid=0x9999 f=0x80 hr=0x80004005 out=untouched
+nls d=0 lcid=0x409 date="12/30/1899" time="12:00:00 AM"
+nls d=0 lcid=0x407 date="30.12.1899" time="00:00:00"
+nls d=0 lcid=0x411 date="1899/12/30" time="0:00:00"
+nls d=0 lcid=0x809 date="30/12/1899" time="00:00:00"
+nls d=0 lcid=0x40c date="30/12/1899" time="00:00:00"
+bstrdate d=1 lcid=0x409 f=0x0 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x409 f=0x1 hr=0x00000000 out=""
+bstrdate d=1 lcid=0x409 f=0x2 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x409 f=0x3 hr=0x00000000 out=""
+bstrdate d=1 lcid=0x409 f=0x40 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x409 f=0x80000000 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x409 f=0x8 hr=0x00000000 out="8/28/1317"
+bstrdate d=1 lcid=0x409 f=0x80 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x409 f=0x100 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x409 f=0x4 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x409 f=0x10 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x409 f=0x10000000 hr=0x00000000 out="12/31/1899 12:00:00 AM"
+bstrdate d=1 lcid=0x409 f=0x200 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x407 f=0x0 hr=0x00000000 out="31.12.1899"
+bstrdate d=1 lcid=0x407 f=0x1 hr=0x00000000 out=""
+bstrdate d=1 lcid=0x407 f=0x2 hr=0x00000000 out="31.12.1899"
+bstrdate d=1 lcid=0x407 f=0x3 hr=0x00000000 out=""
+bstrdate d=1 lcid=0x407 f=0x40 hr=0x00000000 out="31.12.1899"
+bstrdate d=1 lcid=0x407 f=0x80000000 hr=0x00000000 out="31.12.1899"
+bstrdate d=1 lcid=0x407 f=0x80 hr=0x00000000 out="31.12.1899"
+bstrdate d=1 lcid=0x411 f=0x0 hr=0x00000000 out="1899/12/31"
+bstrdate d=1 lcid=0x411 f=0x1 hr=0x00000000 out=""
+bstrdate d=1 lcid=0x411 f=0x2 hr=0x00000000 out="1899/12/31"
+bstrdate d=1 lcid=0x411 f=0x3 hr=0x00000000 out=""
+bstrdate d=1 lcid=0x411 f=0x40 hr=0x00000000 out="1899/12/31"
+bstrdate d=1 lcid=0x411 f=0x80000000 hr=0x00000000 out="1899/12/31"
+bstrdate d=1 lcid=0x411 f=0x80 hr=0x00000000 out="1899/12/31"
+bstrdate d=1 lcid=0x809 f=0x0 hr=0x00000000 out="31/12/1899"
+bstrdate d=1 lcid=0x809 f=0x1 hr=0x00000000 out=""
+bstrdate d=1 lcid=0x809 f=0x2 hr=0x00000000 out="31/12/1899"
+bstrdate d=1 lcid=0x809 f=0x3 hr=0x00000000 out=""
+bstrdate d=1 lcid=0x809 f=0x40 hr=0x00000000 out="31/12/1899"
+bstrdate d=1 lcid=0x809 f=0x80000000 hr=0x00000000 out="31/12/1899"
+bstrdate d=1 lcid=0x809 f=0x80 hr=0x00000000 out="31/12/1899"
+bstrdate d=1 lcid=0x40c f=0x0 hr=0x00000000 out="31/12/1899"
+bstrdate d=1 lcid=0x40c f=0x1 hr=0x00000000 out=""
+bstrdate d=1 lcid=0x40c f=0x2 hr=0x00000000 out="31/12/1899"
+bstrdate d=1 lcid=0x40c f=0x3 hr=0x00000000 out=""
+bstrdate d=1 lcid=0x40c f=0x40 hr=0x00000000 out="31/12/1899"
+bstrdate d=1 lcid=0x40c f=0x80000000 hr=0x00000000 out="31/12/1899"
+bstrdate d=1 lcid=0x40c f=0x80 hr=0x00000000 out="31/12/1899"
+bstrdate d=1 lcid=0x400 f=0x0 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x400 f=0x1 hr=0x00000000 out=""
+bstrdate d=1 lcid=0x400 f=0x2 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x400 f=0x3 hr=0x00000000 out=""
+bstrdate d=1 lcid=0x400 f=0x40 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x400 f=0x80000000 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x400 f=0x80 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x800 f=0x0 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x800 f=0x1 hr=0x00000000 out=""
+bstrdate d=1 lcid=0x800 f=0x2 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x800 f=0x3 hr=0x00000000 out=""
+bstrdate d=1 lcid=0x800 f=0x40 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x800 f=0x80000000 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x800 f=0x80 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x0 f=0x0 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x0 f=0x1 hr=0x00000000 out=""
+bstrdate d=1 lcid=0x0 f=0x2 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x0 f=0x3 hr=0x00000000 out=""
+bstrdate d=1 lcid=0x0 f=0x40 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x0 f=0x80000000 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x0 f=0x80 hr=0x00000000 out="12/31/1899"
+bstrdate d=1 lcid=0x9999 f=0x0 hr=0x80004005 out=untouched
+bstrdate d=1 lcid=0x9999 f=0x1 hr=0x80004005 out=untouched
+bstrdate d=1 lcid=0x9999 f=0x2 hr=0x80004005 out=untouched
+bstrdate d=1 lcid=0x9999 f=0x3 hr=0x80004005 out=untouched
+bstrdate d=1 lcid=0x9999 f=0x40 hr=0x80004005 out=untouched
+bstrdate d=1 lcid=0x9999 f=0x80000000 hr=0x80004005 out=untouched
+bstrdate d=1 lcid=0x9999 f=0x80 hr=0x80004005 out=untouched
+nls d=1 lcid=0x409 date="12/31/1899" time="12:00:00 AM"
+nls d=1 lcid=0x407 date="31.12.1899" time="00:00:00"
+nls d=1 lcid=0x411 date="1899/12/31" time="0:00:00"
+nls d=1 lcid=0x809 date="31/12/1899" time="00:00:00"
+nls d=1 lcid=0x40c date="31/12/1899" time="00:00:00"
+bstrdate d=2 lcid=0x409 f=0x0 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x409 f=0x1 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=2 lcid=0x409 f=0x2 hr=0x00000000 out="1/1/1900"
+bstrdate d=2 lcid=0x409 f=0x3 hr=0x00000000 out=""
+bstrdate d=2 lcid=0x409 f=0x40 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x409 f=0x80000000 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x409 f=0x8 hr=0x00000000 out="8/29/1317 12:00:00 PM"
+bstrdate d=2 lcid=0x409 f=0x80 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x409 f=0x100 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x409 f=0x4 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x409 f=0x10 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x409 f=0x10000000 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x409 f=0x200 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x407 f=0x0 hr=0x00000000 out="01.01.1900 12:00:00"
+bstrdate d=2 lcid=0x407 f=0x1 hr=0x00000000 out="12:00:00"
+bstrdate d=2 lcid=0x407 f=0x2 hr=0x00000000 out="01.01.1900"
+bstrdate d=2 lcid=0x407 f=0x3 hr=0x00000000 out=""
+bstrdate d=2 lcid=0x407 f=0x40 hr=0x00000000 out="01.01.1900 12:00:00"
+bstrdate d=2 lcid=0x407 f=0x80000000 hr=0x00000000 out="01.01.1900 12:00:00"
+bstrdate d=2 lcid=0x407 f=0x80 hr=0x00000000 out="01.01.1900 12:00:00"
+bstrdate d=2 lcid=0x411 f=0x0 hr=0x00000000 out="1900/01/01 12:00:00"
+bstrdate d=2 lcid=0x411 f=0x1 hr=0x00000000 out="12:00:00"
+bstrdate d=2 lcid=0x411 f=0x2 hr=0x00000000 out="1900/01/01"
+bstrdate d=2 lcid=0x411 f=0x3 hr=0x00000000 out=""
+bstrdate d=2 lcid=0x411 f=0x40 hr=0x00000000 out="1900/01/01 12:00:00"
+bstrdate d=2 lcid=0x411 f=0x80000000 hr=0x00000000 out="1900/01/01 12:00:00"
+bstrdate d=2 lcid=0x411 f=0x80 hr=0x00000000 out="1900/01/01 12:00:00"
+bstrdate d=2 lcid=0x809 f=0x0 hr=0x00000000 out="01/01/1900 12:00:00"
+bstrdate d=2 lcid=0x809 f=0x1 hr=0x00000000 out="12:00:00"
+bstrdate d=2 lcid=0x809 f=0x2 hr=0x00000000 out="01/01/1900"
+bstrdate d=2 lcid=0x809 f=0x3 hr=0x00000000 out=""
+bstrdate d=2 lcid=0x809 f=0x40 hr=0x00000000 out="01/01/1900 12:00:00"
+bstrdate d=2 lcid=0x809 f=0x80000000 hr=0x00000000 out="01/01/1900 12:00:00"
+bstrdate d=2 lcid=0x809 f=0x80 hr=0x00000000 out="01/01/1900 12:00:00"
+bstrdate d=2 lcid=0x40c f=0x0 hr=0x00000000 out="01/01/1900 12:00:00"
+bstrdate d=2 lcid=0x40c f=0x1 hr=0x00000000 out="12:00:00"
+bstrdate d=2 lcid=0x40c f=0x2 hr=0x00000000 out="01/01/1900"
+bstrdate d=2 lcid=0x40c f=0x3 hr=0x00000000 out=""
+bstrdate d=2 lcid=0x40c f=0x40 hr=0x00000000 out="01/01/1900 12:00:00"
+bstrdate d=2 lcid=0x40c f=0x80000000 hr=0x00000000 out="01/01/1900 12:00:00"
+bstrdate d=2 lcid=0x40c f=0x80 hr=0x00000000 out="01/01/1900 12:00:00"
+bstrdate d=2 lcid=0x400 f=0x0 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x400 f=0x1 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=2 lcid=0x400 f=0x2 hr=0x00000000 out="1/1/1900"
+bstrdate d=2 lcid=0x400 f=0x3 hr=0x00000000 out=""
+bstrdate d=2 lcid=0x400 f=0x40 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x400 f=0x80000000 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x400 f=0x80 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x800 f=0x0 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x800 f=0x1 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=2 lcid=0x800 f=0x2 hr=0x00000000 out="1/1/1900"
+bstrdate d=2 lcid=0x800 f=0x3 hr=0x00000000 out=""
+bstrdate d=2 lcid=0x800 f=0x40 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x800 f=0x80000000 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x800 f=0x80 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x0 f=0x0 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x0 f=0x1 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=2 lcid=0x0 f=0x2 hr=0x00000000 out="1/1/1900"
+bstrdate d=2 lcid=0x0 f=0x3 hr=0x00000000 out=""
+bstrdate d=2 lcid=0x0 f=0x40 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x0 f=0x80000000 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x0 f=0x80 hr=0x00000000 out="1/1/1900 12:00:00 PM"
+bstrdate d=2 lcid=0x9999 f=0x0 hr=0x80004005 out=untouched
+bstrdate d=2 lcid=0x9999 f=0x1 hr=0x80004005 out=untouched
+bstrdate d=2 lcid=0x9999 f=0x2 hr=0x80004005 out=untouched
+bstrdate d=2 lcid=0x9999 f=0x3 hr=0x80004005 out=untouched
+bstrdate d=2 lcid=0x9999 f=0x40 hr=0x80004005 out=untouched
+bstrdate d=2 lcid=0x9999 f=0x80000000 hr=0x80004005 out=untouched
+bstrdate d=2 lcid=0x9999 f=0x80 hr=0x80004005 out=untouched
+nls d=2 lcid=0x409 date="1/1/1900" time="12:00:00 PM"
+nls d=2 lcid=0x407 date="01.01.1900" time="12:00:00"
+nls d=2 lcid=0x411 date="1900/01/01" time="12:00:00"
+nls d=2 lcid=0x809 date="01/01/1900" time="12:00:00"
+nls d=2 lcid=0x40c date="01/01/1900" time="12:00:00"
+bstrdate d=3 lcid=0x409 f=0x0 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x409 f=0x1 hr=0x00000000 out="6:00:00 AM"
+bstrdate d=3 lcid=0x409 f=0x2 hr=0x00000000 out="12/29/1899"
+bstrdate d=3 lcid=0x409 f=0x3 hr=0x00000000 out=""
+bstrdate d=3 lcid=0x409 f=0x40 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x409 f=0x80000000 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x409 f=0x8 hr=0x00000000 out="8/26/1317 6:00:00 AM"
+bstrdate d=3 lcid=0x409 f=0x80 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x409 f=0x100 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x409 f=0x4 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x409 f=0x10 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x409 f=0x10000000 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x409 f=0x200 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x407 f=0x0 hr=0x00000000 out="29.12.1899 06:00:00"
+bstrdate d=3 lcid=0x407 f=0x1 hr=0x00000000 out="06:00:00"
+bstrdate d=3 lcid=0x407 f=0x2 hr=0x00000000 out="29.12.1899"
+bstrdate d=3 lcid=0x407 f=0x3 hr=0x00000000 out=""
+bstrdate d=3 lcid=0x407 f=0x40 hr=0x00000000 out="29.12.1899 06:00:00"
+bstrdate d=3 lcid=0x407 f=0x80000000 hr=0x00000000 out="29.12.1899 06:00:00"
+bstrdate d=3 lcid=0x407 f=0x80 hr=0x00000000 out="29.12.1899 06:00:00"
+bstrdate d=3 lcid=0x411 f=0x0 hr=0x00000000 out="1899/12/29 6:00:00"
+bstrdate d=3 lcid=0x411 f=0x1 hr=0x00000000 out="6:00:00"
+bstrdate d=3 lcid=0x411 f=0x2 hr=0x00000000 out="1899/12/29"
+bstrdate d=3 lcid=0x411 f=0x3 hr=0x00000000 out=""
+bstrdate d=3 lcid=0x411 f=0x40 hr=0x00000000 out="1899/12/29 6:00:00"
+bstrdate d=3 lcid=0x411 f=0x80000000 hr=0x00000000 out="1899/12/29 6:00:00"
+bstrdate d=3 lcid=0x411 f=0x80 hr=0x00000000 out="1899/12/29 6:00:00"
+bstrdate d=3 lcid=0x809 f=0x0 hr=0x00000000 out="29/12/1899 06:00:00"
+bstrdate d=3 lcid=0x809 f=0x1 hr=0x00000000 out="06:00:00"
+bstrdate d=3 lcid=0x809 f=0x2 hr=0x00000000 out="29/12/1899"
+bstrdate d=3 lcid=0x809 f=0x3 hr=0x00000000 out=""
+bstrdate d=3 lcid=0x809 f=0x40 hr=0x00000000 out="29/12/1899 06:00:00"
+bstrdate d=3 lcid=0x809 f=0x80000000 hr=0x00000000 out="29/12/1899 06:00:00"
+bstrdate d=3 lcid=0x809 f=0x80 hr=0x00000000 out="29/12/1899 06:00:00"
+bstrdate d=3 lcid=0x40c f=0x0 hr=0x00000000 out="29/12/1899 06:00:00"
+bstrdate d=3 lcid=0x40c f=0x1 hr=0x00000000 out="06:00:00"
+bstrdate d=3 lcid=0x40c f=0x2 hr=0x00000000 out="29/12/1899"
+bstrdate d=3 lcid=0x40c f=0x3 hr=0x00000000 out=""
+bstrdate d=3 lcid=0x40c f=0x40 hr=0x00000000 out="29/12/1899 06:00:00"
+bstrdate d=3 lcid=0x40c f=0x80000000 hr=0x00000000 out="29/12/1899 06:00:00"
+bstrdate d=3 lcid=0x40c f=0x80 hr=0x00000000 out="29/12/1899 06:00:00"
+bstrdate d=3 lcid=0x400 f=0x0 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x400 f=0x1 hr=0x00000000 out="6:00:00 AM"
+bstrdate d=3 lcid=0x400 f=0x2 hr=0x00000000 out="12/29/1899"
+bstrdate d=3 lcid=0x400 f=0x3 hr=0x00000000 out=""
+bstrdate d=3 lcid=0x400 f=0x40 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x400 f=0x80000000 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x400 f=0x80 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x800 f=0x0 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x800 f=0x1 hr=0x00000000 out="6:00:00 AM"
+bstrdate d=3 lcid=0x800 f=0x2 hr=0x00000000 out="12/29/1899"
+bstrdate d=3 lcid=0x800 f=0x3 hr=0x00000000 out=""
+bstrdate d=3 lcid=0x800 f=0x40 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x800 f=0x80000000 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x800 f=0x80 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x0 f=0x0 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x0 f=0x1 hr=0x00000000 out="6:00:00 AM"
+bstrdate d=3 lcid=0x0 f=0x2 hr=0x00000000 out="12/29/1899"
+bstrdate d=3 lcid=0x0 f=0x3 hr=0x00000000 out=""
+bstrdate d=3 lcid=0x0 f=0x40 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x0 f=0x80000000 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x0 f=0x80 hr=0x00000000 out="12/29/1899 6:00:00 AM"
+bstrdate d=3 lcid=0x9999 f=0x0 hr=0x80004005 out=untouched
+bstrdate d=3 lcid=0x9999 f=0x1 hr=0x80004005 out=untouched
+bstrdate d=3 lcid=0x9999 f=0x2 hr=0x80004005 out=untouched
+bstrdate d=3 lcid=0x9999 f=0x3 hr=0x80004005 out=untouched
+bstrdate d=3 lcid=0x9999 f=0x40 hr=0x80004005 out=untouched
+bstrdate d=3 lcid=0x9999 f=0x80000000 hr=0x80004005 out=untouched
+bstrdate d=3 lcid=0x9999 f=0x80 hr=0x80004005 out=untouched
+nls d=3 lcid=0x409 date="12/29/1899" time="6:00:00 AM"
+nls d=3 lcid=0x407 date="29.12.1899" time="06:00:00"
+nls d=3 lcid=0x411 date="1899/12/29" time="6:00:00"
+nls d=3 lcid=0x809 date="29/12/1899" time="06:00:00"
+nls d=3 lcid=0x40c date="29/12/1899" time="06:00:00"
+bstrdate d=4 lcid=0x409 f=0x0 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x409 f=0x1 hr=0x00000000 out=""
+bstrdate d=4 lcid=0x409 f=0x2 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x409 f=0x3 hr=0x00000000 out=""
+bstrdate d=4 lcid=0x409 f=0x40 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x409 f=0x80000000 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x409 f=0x8 hr=0x00000000 out="9/25/1420"
+bstrdate d=4 lcid=0x409 f=0x80 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x409 f=0x100 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x409 f=0x4 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x409 f=0x10 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x409 f=0x10000000 hr=0x00000000 out="1/1/2000 12:00:00 AM"
+bstrdate d=4 lcid=0x409 f=0x200 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x407 f=0x0 hr=0x00000000 out="01.01.2000"
+bstrdate d=4 lcid=0x407 f=0x1 hr=0x00000000 out=""
+bstrdate d=4 lcid=0x407 f=0x2 hr=0x00000000 out="01.01.2000"
+bstrdate d=4 lcid=0x407 f=0x3 hr=0x00000000 out=""
+bstrdate d=4 lcid=0x407 f=0x40 hr=0x00000000 out="01.01.2000"
+bstrdate d=4 lcid=0x407 f=0x80000000 hr=0x00000000 out="01.01.2000"
+bstrdate d=4 lcid=0x407 f=0x80 hr=0x00000000 out="01.01.2000"
+bstrdate d=4 lcid=0x411 f=0x0 hr=0x00000000 out="2000/01/01"
+bstrdate d=4 lcid=0x411 f=0x1 hr=0x00000000 out=""
+bstrdate d=4 lcid=0x411 f=0x2 hr=0x00000000 out="2000/01/01"
+bstrdate d=4 lcid=0x411 f=0x3 hr=0x00000000 out=""
+bstrdate d=4 lcid=0x411 f=0x40 hr=0x00000000 out="2000/01/01"
+bstrdate d=4 lcid=0x411 f=0x80000000 hr=0x00000000 out="2000/01/01"
+bstrdate d=4 lcid=0x411 f=0x80 hr=0x00000000 out="2000/01/01"
+bstrdate d=4 lcid=0x809 f=0x0 hr=0x00000000 out="01/01/2000"
+bstrdate d=4 lcid=0x809 f=0x1 hr=0x00000000 out=""
+bstrdate d=4 lcid=0x809 f=0x2 hr=0x00000000 out="01/01/2000"
+bstrdate d=4 lcid=0x809 f=0x3 hr=0x00000000 out=""
+bstrdate d=4 lcid=0x809 f=0x40 hr=0x00000000 out="01/01/2000"
+bstrdate d=4 lcid=0x809 f=0x80000000 hr=0x00000000 out="01/01/2000"
+bstrdate d=4 lcid=0x809 f=0x80 hr=0x00000000 out="01/01/2000"
+bstrdate d=4 lcid=0x40c f=0x0 hr=0x00000000 out="01/01/2000"
+bstrdate d=4 lcid=0x40c f=0x1 hr=0x00000000 out=""
+bstrdate d=4 lcid=0x40c f=0x2 hr=0x00000000 out="01/01/2000"
+bstrdate d=4 lcid=0x40c f=0x3 hr=0x00000000 out=""
+bstrdate d=4 lcid=0x40c f=0x40 hr=0x00000000 out="01/01/2000"
+bstrdate d=4 lcid=0x40c f=0x80000000 hr=0x00000000 out="01/01/2000"
+bstrdate d=4 lcid=0x40c f=0x80 hr=0x00000000 out="01/01/2000"
+bstrdate d=4 lcid=0x400 f=0x0 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x400 f=0x1 hr=0x00000000 out=""
+bstrdate d=4 lcid=0x400 f=0x2 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x400 f=0x3 hr=0x00000000 out=""
+bstrdate d=4 lcid=0x400 f=0x40 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x400 f=0x80000000 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x400 f=0x80 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x800 f=0x0 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x800 f=0x1 hr=0x00000000 out=""
+bstrdate d=4 lcid=0x800 f=0x2 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x800 f=0x3 hr=0x00000000 out=""
+bstrdate d=4 lcid=0x800 f=0x40 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x800 f=0x80000000 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x800 f=0x80 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x0 f=0x0 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x0 f=0x1 hr=0x00000000 out=""
+bstrdate d=4 lcid=0x0 f=0x2 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x0 f=0x3 hr=0x00000000 out=""
+bstrdate d=4 lcid=0x0 f=0x40 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x0 f=0x80000000 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x0 f=0x80 hr=0x00000000 out="1/1/2000"
+bstrdate d=4 lcid=0x9999 f=0x0 hr=0x80004005 out=untouched
+bstrdate d=4 lcid=0x9999 f=0x1 hr=0x80004005 out=untouched
+bstrdate d=4 lcid=0x9999 f=0x2 hr=0x80004005 out=untouched
+bstrdate d=4 lcid=0x9999 f=0x3 hr=0x80004005 out=untouched
+bstrdate d=4 lcid=0x9999 f=0x40 hr=0x80004005 out=untouched
+bstrdate d=4 lcid=0x9999 f=0x80000000 hr=0x80004005 out=untouched
+bstrdate d=4 lcid=0x9999 f=0x80 hr=0x80004005 out=untouched
+nls d=4 lcid=0x409 date="1/1/2000" time="12:00:00 AM"
+nls d=4 lcid=0x407 date="01.01.2000" time="00:00:00"
+nls d=4 lcid=0x411 date="2000/01/01" time="0:00:00"
+nls d=4 lcid=0x809 date="01/01/2000" time="00:00:00"
+nls d=4 lcid=0x40c date="01/01/2000" time="00:00:00"
+bstrdate d=5 lcid=0x409 f=0x0 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x409 f=0x1 hr=0x00000000 out="6:00:00 PM"
+bstrdate d=5 lcid=0x409 f=0x2 hr=0x00000000 out="3/15/2023"
+bstrdate d=5 lcid=0x409 f=0x3 hr=0x00000000 out=""
+bstrdate d=5 lcid=0x409 f=0x40 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x409 f=0x80000000 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x409 f=0x8 hr=0x00000000 out="8/23/1444 6:00:00 PM"
+bstrdate d=5 lcid=0x409 f=0x80 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x409 f=0x100 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x409 f=0x4 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x409 f=0x10 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x409 f=0x10000000 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x409 f=0x200 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x407 f=0x0 hr=0x00000000 out="15.03.2023 18:00:00"
+bstrdate d=5 lcid=0x407 f=0x1 hr=0x00000000 out="18:00:00"
+bstrdate d=5 lcid=0x407 f=0x2 hr=0x00000000 out="15.03.2023"
+bstrdate d=5 lcid=0x407 f=0x3 hr=0x00000000 out=""
+bstrdate d=5 lcid=0x407 f=0x40 hr=0x00000000 out="15.03.2023 18:00:00"
+bstrdate d=5 lcid=0x407 f=0x80000000 hr=0x00000000 out="15.03.2023 18:00:00"
+bstrdate d=5 lcid=0x407 f=0x80 hr=0x00000000 out="15.03.2023 18:00:00"
+bstrdate d=5 lcid=0x411 f=0x0 hr=0x00000000 out="2023/03/15 18:00:00"
+bstrdate d=5 lcid=0x411 f=0x1 hr=0x00000000 out="18:00:00"
+bstrdate d=5 lcid=0x411 f=0x2 hr=0x00000000 out="2023/03/15"
+bstrdate d=5 lcid=0x411 f=0x3 hr=0x00000000 out=""
+bstrdate d=5 lcid=0x411 f=0x40 hr=0x00000000 out="2023/03/15 18:00:00"
+bstrdate d=5 lcid=0x411 f=0x80000000 hr=0x00000000 out="2023/03/15 18:00:00"
+bstrdate d=5 lcid=0x411 f=0x80 hr=0x00000000 out="2023/03/15 18:00:00"
+bstrdate d=5 lcid=0x809 f=0x0 hr=0x00000000 out="15/03/2023 18:00:00"
+bstrdate d=5 lcid=0x809 f=0x1 hr=0x00000000 out="18:00:00"
+bstrdate d=5 lcid=0x809 f=0x2 hr=0x00000000 out="15/03/2023"
+bstrdate d=5 lcid=0x809 f=0x3 hr=0x00000000 out=""
+bstrdate d=5 lcid=0x809 f=0x40 hr=0x00000000 out="15/03/2023 18:00:00"
+bstrdate d=5 lcid=0x809 f=0x80000000 hr=0x00000000 out="15/03/2023 18:00:00"
+bstrdate d=5 lcid=0x809 f=0x80 hr=0x00000000 out="15/03/2023 18:00:00"
+bstrdate d=5 lcid=0x40c f=0x0 hr=0x00000000 out="15/03/2023 18:00:00"
+bstrdate d=5 lcid=0x40c f=0x1 hr=0x00000000 out="18:00:00"
+bstrdate d=5 lcid=0x40c f=0x2 hr=0x00000000 out="15/03/2023"
+bstrdate d=5 lcid=0x40c f=0x3 hr=0x00000000 out=""
+bstrdate d=5 lcid=0x40c f=0x40 hr=0x00000000 out="15/03/2023 18:00:00"
+bstrdate d=5 lcid=0x40c f=0x80000000 hr=0x00000000 out="15/03/2023 18:00:00"
+bstrdate d=5 lcid=0x40c f=0x80 hr=0x00000000 out="15/03/2023 18:00:00"
+bstrdate d=5 lcid=0x400 f=0x0 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x400 f=0x1 hr=0x00000000 out="6:00:00 PM"
+bstrdate d=5 lcid=0x400 f=0x2 hr=0x00000000 out="3/15/2023"
+bstrdate d=5 lcid=0x400 f=0x3 hr=0x00000000 out=""
+bstrdate d=5 lcid=0x400 f=0x40 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x400 f=0x80000000 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x400 f=0x80 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x800 f=0x0 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x800 f=0x1 hr=0x00000000 out="6:00:00 PM"
+bstrdate d=5 lcid=0x800 f=0x2 hr=0x00000000 out="3/15/2023"
+bstrdate d=5 lcid=0x800 f=0x3 hr=0x00000000 out=""
+bstrdate d=5 lcid=0x800 f=0x40 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x800 f=0x80000000 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x800 f=0x80 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x0 f=0x0 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x0 f=0x1 hr=0x00000000 out="6:00:00 PM"
+bstrdate d=5 lcid=0x0 f=0x2 hr=0x00000000 out="3/15/2023"
+bstrdate d=5 lcid=0x0 f=0x3 hr=0x00000000 out=""
+bstrdate d=5 lcid=0x0 f=0x40 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x0 f=0x80000000 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x0 f=0x80 hr=0x00000000 out="3/15/2023 6:00:00 PM"
+bstrdate d=5 lcid=0x9999 f=0x0 hr=0x80004005 out=untouched
+bstrdate d=5 lcid=0x9999 f=0x1 hr=0x80004005 out=untouched
+bstrdate d=5 lcid=0x9999 f=0x2 hr=0x80004005 out=untouched
+bstrdate d=5 lcid=0x9999 f=0x3 hr=0x80004005 out=untouched
+bstrdate d=5 lcid=0x9999 f=0x40 hr=0x80004005 out=untouched
+bstrdate d=5 lcid=0x9999 f=0x80000000 hr=0x80004005 out=untouched
+bstrdate d=5 lcid=0x9999 f=0x80 hr=0x80004005 out=untouched
+nls d=5 lcid=0x409 date="3/15/2023" time="6:00:00 PM"
+nls d=5 lcid=0x407 date="15.03.2023" time="18:00:00"
+nls d=5 lcid=0x411 date="2023/03/15" time="18:00:00"
+nls d=5 lcid=0x809 date="15/03/2023" time="18:00:00"
+nls d=5 lcid=0x40c date="15/03/2023" time="18:00:00"
+bstrdate d=6 lcid=0x409 f=0x0 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x409 f=0x1 hr=0x00000000 out="12:00:01 AM"
+bstrdate d=6 lcid=0x409 f=0x2 hr=0x00000000 out="3/15/2023"
+bstrdate d=6 lcid=0x409 f=0x3 hr=0x00000000 out=""
+bstrdate d=6 lcid=0x409 f=0x40 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x409 f=0x80000000 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x409 f=0x8 hr=0x00000000 out="8/23/1444 12:00:01 AM"
+bstrdate d=6 lcid=0x409 f=0x80 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x409 f=0x100 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x409 f=0x4 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x409 f=0x10 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x409 f=0x10000000 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x409 f=0x200 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x407 f=0x0 hr=0x00000000 out="15.03.2023 00:00:01"
+bstrdate d=6 lcid=0x407 f=0x1 hr=0x00000000 out="00:00:01"
+bstrdate d=6 lcid=0x407 f=0x2 hr=0x00000000 out="15.03.2023"
+bstrdate d=6 lcid=0x407 f=0x3 hr=0x00000000 out=""
+bstrdate d=6 lcid=0x407 f=0x40 hr=0x00000000 out="15.03.2023 00:00:01"
+bstrdate d=6 lcid=0x407 f=0x80000000 hr=0x00000000 out="15.03.2023 00:00:01"
+bstrdate d=6 lcid=0x407 f=0x80 hr=0x00000000 out="15.03.2023 00:00:01"
+bstrdate d=6 lcid=0x411 f=0x0 hr=0x00000000 out="2023/03/15 0:00:01"
+bstrdate d=6 lcid=0x411 f=0x1 hr=0x00000000 out="0:00:01"
+bstrdate d=6 lcid=0x411 f=0x2 hr=0x00000000 out="2023/03/15"
+bstrdate d=6 lcid=0x411 f=0x3 hr=0x00000000 out=""
+bstrdate d=6 lcid=0x411 f=0x40 hr=0x00000000 out="2023/03/15 0:00:01"
+bstrdate d=6 lcid=0x411 f=0x80000000 hr=0x00000000 out="2023/03/15 0:00:01"
+bstrdate d=6 lcid=0x411 f=0x80 hr=0x00000000 out="2023/03/15 0:00:01"
+bstrdate d=6 lcid=0x809 f=0x0 hr=0x00000000 out="15/03/2023 00:00:01"
+bstrdate d=6 lcid=0x809 f=0x1 hr=0x00000000 out="00:00:01"
+bstrdate d=6 lcid=0x809 f=0x2 hr=0x00000000 out="15/03/2023"
+bstrdate d=6 lcid=0x809 f=0x3 hr=0x00000000 out=""
+bstrdate d=6 lcid=0x809 f=0x40 hr=0x00000000 out="15/03/2023 00:00:01"
+bstrdate d=6 lcid=0x809 f=0x80000000 hr=0x00000000 out="15/03/2023 00:00:01"
+bstrdate d=6 lcid=0x809 f=0x80 hr=0x00000000 out="15/03/2023 00:00:01"
+bstrdate d=6 lcid=0x40c f=0x0 hr=0x00000000 out="15/03/2023 00:00:01"
+bstrdate d=6 lcid=0x40c f=0x1 hr=0x00000000 out="00:00:01"
+bstrdate d=6 lcid=0x40c f=0x2 hr=0x00000000 out="15/03/2023"
+bstrdate d=6 lcid=0x40c f=0x3 hr=0x00000000 out=""
+bstrdate d=6 lcid=0x40c f=0x40 hr=0x00000000 out="15/03/2023 00:00:01"
+bstrdate d=6 lcid=0x40c f=0x80000000 hr=0x00000000 out="15/03/2023 00:00:01"
+bstrdate d=6 lcid=0x40c f=0x80 hr=0x00000000 out="15/03/2023 00:00:01"
+bstrdate d=6 lcid=0x400 f=0x0 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x400 f=0x1 hr=0x00000000 out="12:00:01 AM"
+bstrdate d=6 lcid=0x400 f=0x2 hr=0x00000000 out="3/15/2023"
+bstrdate d=6 lcid=0x400 f=0x3 hr=0x00000000 out=""
+bstrdate d=6 lcid=0x400 f=0x40 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x400 f=0x80000000 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x400 f=0x80 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x800 f=0x0 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x800 f=0x1 hr=0x00000000 out="12:00:01 AM"
+bstrdate d=6 lcid=0x800 f=0x2 hr=0x00000000 out="3/15/2023"
+bstrdate d=6 lcid=0x800 f=0x3 hr=0x00000000 out=""
+bstrdate d=6 lcid=0x800 f=0x40 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x800 f=0x80000000 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x800 f=0x80 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x0 f=0x0 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x0 f=0x1 hr=0x00000000 out="12:00:01 AM"
+bstrdate d=6 lcid=0x0 f=0x2 hr=0x00000000 out="3/15/2023"
+bstrdate d=6 lcid=0x0 f=0x3 hr=0x00000000 out=""
+bstrdate d=6 lcid=0x0 f=0x40 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x0 f=0x80000000 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x0 f=0x80 hr=0x00000000 out="3/15/2023 12:00:01 AM"
+bstrdate d=6 lcid=0x9999 f=0x0 hr=0x80004005 out=untouched
+bstrdate d=6 lcid=0x9999 f=0x1 hr=0x80004005 out=untouched
+bstrdate d=6 lcid=0x9999 f=0x2 hr=0x80004005 out=untouched
+bstrdate d=6 lcid=0x9999 f=0x3 hr=0x80004005 out=untouched
+bstrdate d=6 lcid=0x9999 f=0x40 hr=0x80004005 out=untouched
+bstrdate d=6 lcid=0x9999 f=0x80000000 hr=0x80004005 out=untouched
+bstrdate d=6 lcid=0x9999 f=0x80 hr=0x80004005 out=untouched
+nls d=6 lcid=0x409 date="3/15/2023" time="12:00:01 AM"
+nls d=6 lcid=0x407 date="15.03.2023" time="00:00:01"
+nls d=6 lcid=0x411 date="2023/03/15" time="0:00:01"
+nls d=6 lcid=0x809 date="15/03/2023" time="00:00:01"
+nls d=6 lcid=0x40c date="15/03/2023" time="00:00:01"
+bstrdate d=7 lcid=0x409 f=0x0 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x409 f=0x1 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x409 f=0x2 hr=0x00000000 out=""
+bstrdate d=7 lcid=0x409 f=0x3 hr=0x00000000 out=""
+bstrdate d=7 lcid=0x409 f=0x40 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x409 f=0x80000000 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x409 f=0x8 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x409 f=0x80 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x409 f=0x100 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x409 f=0x4 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x409 f=0x10 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x409 f=0x10000000 hr=0x00000000 out="12/30/1899 12:00:00 PM"
+bstrdate d=7 lcid=0x409 f=0x200 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x407 f=0x0 hr=0x00000000 out="12:00:00"
+bstrdate d=7 lcid=0x407 f=0x1 hr=0x00000000 out="12:00:00"
+bstrdate d=7 lcid=0x407 f=0x2 hr=0x00000000 out=""
+bstrdate d=7 lcid=0x407 f=0x3 hr=0x00000000 out=""
+bstrdate d=7 lcid=0x407 f=0x40 hr=0x00000000 out="12:00:00"
+bstrdate d=7 lcid=0x407 f=0x80000000 hr=0x00000000 out="12:00:00"
+bstrdate d=7 lcid=0x407 f=0x80 hr=0x00000000 out="12:00:00"
+bstrdate d=7 lcid=0x411 f=0x0 hr=0x00000000 out="12:00:00"
+bstrdate d=7 lcid=0x411 f=0x1 hr=0x00000000 out="12:00:00"
+bstrdate d=7 lcid=0x411 f=0x2 hr=0x00000000 out=""
+bstrdate d=7 lcid=0x411 f=0x3 hr=0x00000000 out=""
+bstrdate d=7 lcid=0x411 f=0x40 hr=0x00000000 out="12:00:00"
+bstrdate d=7 lcid=0x411 f=0x80000000 hr=0x00000000 out="12:00:00"
+bstrdate d=7 lcid=0x411 f=0x80 hr=0x00000000 out="12:00:00"
+bstrdate d=7 lcid=0x809 f=0x0 hr=0x00000000 out="12:00:00"
+bstrdate d=7 lcid=0x809 f=0x1 hr=0x00000000 out="12:00:00"
+bstrdate d=7 lcid=0x809 f=0x2 hr=0x00000000 out=""
+bstrdate d=7 lcid=0x809 f=0x3 hr=0x00000000 out=""
+bstrdate d=7 lcid=0x809 f=0x40 hr=0x00000000 out="12:00:00"
+bstrdate d=7 lcid=0x809 f=0x80000000 hr=0x00000000 out="12:00:00"
+bstrdate d=7 lcid=0x809 f=0x80 hr=0x00000000 out="12:00:00"
+bstrdate d=7 lcid=0x40c f=0x0 hr=0x00000000 out="12:00:00"
+bstrdate d=7 lcid=0x40c f=0x1 hr=0x00000000 out="12:00:00"
+bstrdate d=7 lcid=0x40c f=0x2 hr=0x00000000 out=""
+bstrdate d=7 lcid=0x40c f=0x3 hr=0x00000000 out=""
+bstrdate d=7 lcid=0x40c f=0x40 hr=0x00000000 out="12:00:00"
+bstrdate d=7 lcid=0x40c f=0x80000000 hr=0x00000000 out="12:00:00"
+bstrdate d=7 lcid=0x40c f=0x80 hr=0x00000000 out="12:00:00"
+bstrdate d=7 lcid=0x400 f=0x0 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x400 f=0x1 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x400 f=0x2 hr=0x00000000 out=""
+bstrdate d=7 lcid=0x400 f=0x3 hr=0x00000000 out=""
+bstrdate d=7 lcid=0x400 f=0x40 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x400 f=0x80000000 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x400 f=0x80 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x800 f=0x0 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x800 f=0x1 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x800 f=0x2 hr=0x00000000 out=""
+bstrdate d=7 lcid=0x800 f=0x3 hr=0x00000000 out=""
+bstrdate d=7 lcid=0x800 f=0x40 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x800 f=0x80000000 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x800 f=0x80 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x0 f=0x0 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x0 f=0x1 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x0 f=0x2 hr=0x00000000 out=""
+bstrdate d=7 lcid=0x0 f=0x3 hr=0x00000000 out=""
+bstrdate d=7 lcid=0x0 f=0x40 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x0 f=0x80000000 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x0 f=0x80 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=7 lcid=0x9999 f=0x0 hr=0x80004005 out=untouched
+bstrdate d=7 lcid=0x9999 f=0x1 hr=0x80004005 out=untouched
+bstrdate d=7 lcid=0x9999 f=0x2 hr=0x80004005 out=untouched
+bstrdate d=7 lcid=0x9999 f=0x3 hr=0x80004005 out=untouched
+bstrdate d=7 lcid=0x9999 f=0x40 hr=0x80004005 out=untouched
+bstrdate d=7 lcid=0x9999 f=0x80000000 hr=0x80004005 out=untouched
+bstrdate d=7 lcid=0x9999 f=0x80 hr=0x80004005 out=untouched
+nls d=7 lcid=0x409 date="12/30/1899" time="12:00:00 PM"
+nls d=7 lcid=0x407 date="30.12.1899" time="12:00:00"
+nls d=7 lcid=0x411 date="1899/12/30" time="12:00:00"
+nls d=7 lcid=0x809 date="30/12/1899" time="12:00:00"
+nls d=7 lcid=0x40c date="30/12/1899" time="12:00:00"
+bstrdate d=8 lcid=0x409 f=0x0 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x409 f=0x1 hr=0x00000000 out="11:59:59 PM"
+bstrdate d=8 lcid=0x409 f=0x2 hr=0x00000000 out="12/31/9999"
+bstrdate d=8 lcid=0x409 f=0x3 hr=0x00000000 out=""
+bstrdate d=8 lcid=0x409 f=0x40 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x409 f=0x80000000 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x409 f=0x8 hr=0x00000000 out="4/3/9666 11:59:59 PM"
+bstrdate d=8 lcid=0x409 f=0x80 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x409 f=0x100 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x409 f=0x4 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x409 f=0x10 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x409 f=0x10000000 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x409 f=0x200 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x407 f=0x0 hr=0x00000000 out="31.12.9999 23:59:59"
+bstrdate d=8 lcid=0x407 f=0x1 hr=0x00000000 out="23:59:59"
+bstrdate d=8 lcid=0x407 f=0x2 hr=0x00000000 out="31.12.9999"
+bstrdate d=8 lcid=0x407 f=0x3 hr=0x00000000 out=""
+bstrdate d=8 lcid=0x407 f=0x40 hr=0x00000000 out="31.12.9999 23:59:59"
+bstrdate d=8 lcid=0x407 f=0x80000000 hr=0x00000000 out="31.12.9999 23:59:59"
+bstrdate d=8 lcid=0x407 f=0x80 hr=0x00000000 out="31.12.9999 23:59:59"
+bstrdate d=8 lcid=0x411 f=0x0 hr=0x00000000 out="9999/12/31 23:59:59"
+bstrdate d=8 lcid=0x411 f=0x1 hr=0x00000000 out="23:59:59"
+bstrdate d=8 lcid=0x411 f=0x2 hr=0x00000000 out="9999/12/31"
+bstrdate d=8 lcid=0x411 f=0x3 hr=0x00000000 out=""
+bstrdate d=8 lcid=0x411 f=0x40 hr=0x00000000 out="9999/12/31 23:59:59"
+bstrdate d=8 lcid=0x411 f=0x80000000 hr=0x00000000 out="9999/12/31 23:59:59"
+bstrdate d=8 lcid=0x411 f=0x80 hr=0x00000000 out="9999/12/31 23:59:59"
+bstrdate d=8 lcid=0x809 f=0x0 hr=0x00000000 out="31/12/9999 23:59:59"
+bstrdate d=8 lcid=0x809 f=0x1 hr=0x00000000 out="23:59:59"
+bstrdate d=8 lcid=0x809 f=0x2 hr=0x00000000 out="31/12/9999"
+bstrdate d=8 lcid=0x809 f=0x3 hr=0x00000000 out=""
+bstrdate d=8 lcid=0x809 f=0x40 hr=0x00000000 out="31/12/9999 23:59:59"
+bstrdate d=8 lcid=0x809 f=0x80000000 hr=0x00000000 out="31/12/9999 23:59:59"
+bstrdate d=8 lcid=0x809 f=0x80 hr=0x00000000 out="31/12/9999 23:59:59"
+bstrdate d=8 lcid=0x40c f=0x0 hr=0x00000000 out="31/12/9999 23:59:59"
+bstrdate d=8 lcid=0x40c f=0x1 hr=0x00000000 out="23:59:59"
+bstrdate d=8 lcid=0x40c f=0x2 hr=0x00000000 out="31/12/9999"
+bstrdate d=8 lcid=0x40c f=0x3 hr=0x00000000 out=""
+bstrdate d=8 lcid=0x40c f=0x40 hr=0x00000000 out="31/12/9999 23:59:59"
+bstrdate d=8 lcid=0x40c f=0x80000000 hr=0x00000000 out="31/12/9999 23:59:59"
+bstrdate d=8 lcid=0x40c f=0x80 hr=0x00000000 out="31/12/9999 23:59:59"
+bstrdate d=8 lcid=0x400 f=0x0 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x400 f=0x1 hr=0x00000000 out="11:59:59 PM"
+bstrdate d=8 lcid=0x400 f=0x2 hr=0x00000000 out="12/31/9999"
+bstrdate d=8 lcid=0x400 f=0x3 hr=0x00000000 out=""
+bstrdate d=8 lcid=0x400 f=0x40 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x400 f=0x80000000 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x400 f=0x80 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x800 f=0x0 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x800 f=0x1 hr=0x00000000 out="11:59:59 PM"
+bstrdate d=8 lcid=0x800 f=0x2 hr=0x00000000 out="12/31/9999"
+bstrdate d=8 lcid=0x800 f=0x3 hr=0x00000000 out=""
+bstrdate d=8 lcid=0x800 f=0x40 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x800 f=0x80000000 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x800 f=0x80 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x0 f=0x0 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x0 f=0x1 hr=0x00000000 out="11:59:59 PM"
+bstrdate d=8 lcid=0x0 f=0x2 hr=0x00000000 out="12/31/9999"
+bstrdate d=8 lcid=0x0 f=0x3 hr=0x00000000 out=""
+bstrdate d=8 lcid=0x0 f=0x40 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x0 f=0x80000000 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x0 f=0x80 hr=0x00000000 out="12/31/9999 11:59:59 PM"
+bstrdate d=8 lcid=0x9999 f=0x0 hr=0x80004005 out=untouched
+bstrdate d=8 lcid=0x9999 f=0x1 hr=0x80004005 out=untouched
+bstrdate d=8 lcid=0x9999 f=0x2 hr=0x80004005 out=untouched
+bstrdate d=8 lcid=0x9999 f=0x3 hr=0x80004005 out=untouched
+bstrdate d=8 lcid=0x9999 f=0x40 hr=0x80004005 out=untouched
+bstrdate d=8 lcid=0x9999 f=0x80000000 hr=0x80004005 out=untouched
+bstrdate d=8 lcid=0x9999 f=0x80 hr=0x80004005 out=untouched
+nls d=8 lcid=0x409 date="12/31/9999" time="11:59:59 PM"
+nls d=8 lcid=0x407 date="31.12.9999" time="23:59:59"
+nls d=8 lcid=0x411 date="9999/12/31" time="23:59:59"
+nls d=8 lcid=0x809 date="31/12/9999" time="23:59:59"
+nls d=8 lcid=0x40c date="31/12/9999" time="23:59:59"
+bstrdate d=9 lcid=0x409 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x409 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x409 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x409 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x409 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x409 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x409 f=0x8 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x409 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x409 f=0x100 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x409 f=0x4 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x409 f=0x10 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x409 f=0x10000000 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x409 f=0x200 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x407 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x407 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x407 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x407 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x407 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x407 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x407 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x411 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x411 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x411 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x411 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x411 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x411 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x411 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x809 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x809 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x809 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x809 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x809 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x809 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x809 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x40c f=0x0 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x40c f=0x1 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x40c f=0x2 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x40c f=0x3 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x40c f=0x40 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x40c f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x40c f=0x80 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x400 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x400 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x400 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x400 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x400 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x400 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x400 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x800 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x800 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x800 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x800 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x800 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x800 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x800 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x0 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x0 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x0 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x0 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x0 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x0 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x0 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=9 lcid=0x9999 f=0x0 hr=0x80004005 out=untouched
+bstrdate d=9 lcid=0x9999 f=0x1 hr=0x80004005 out=untouched
+bstrdate d=9 lcid=0x9999 f=0x2 hr=0x80004005 out=untouched
+bstrdate d=9 lcid=0x9999 f=0x3 hr=0x80004005 out=untouched
+bstrdate d=9 lcid=0x9999 f=0x40 hr=0x80004005 out=untouched
+bstrdate d=9 lcid=0x9999 f=0x80000000 hr=0x80004005 out=untouched
+bstrdate d=9 lcid=0x9999 f=0x80 hr=0x80004005 out=untouched
+bstrdate d=10 lcid=0x409 f=0x0 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x409 f=0x1 hr=0x00000000 out=""
+bstrdate d=10 lcid=0x409 f=0x2 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x409 f=0x3 hr=0x00000000 out=""
+bstrdate d=10 lcid=0x409 f=0x40 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x409 f=0x80000000 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x409 f=0x8 hr=0x00000000 out="1/1/1"
+bstrdate d=10 lcid=0x409 f=0x80 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x409 f=0x100 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x409 f=0x4 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x409 f=0x10 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x409 f=0x10000000 hr=0x80070057 out=untouched
+bstrdate d=10 lcid=0x409 f=0x200 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x407 f=0x0 hr=0x00000000 out="01.01.100"
+bstrdate d=10 lcid=0x407 f=0x1 hr=0x00000000 out=""
+bstrdate d=10 lcid=0x407 f=0x2 hr=0x00000000 out="01.01.100"
+bstrdate d=10 lcid=0x407 f=0x3 hr=0x00000000 out=""
+bstrdate d=10 lcid=0x407 f=0x40 hr=0x00000000 out="01.01.100"
+bstrdate d=10 lcid=0x407 f=0x80000000 hr=0x00000000 out="01.01.100"
+bstrdate d=10 lcid=0x407 f=0x80 hr=0x00000000 out="01.01.100"
+bstrdate d=10 lcid=0x411 f=0x0 hr=0x00000000 out="100/01/01"
+bstrdate d=10 lcid=0x411 f=0x1 hr=0x00000000 out=""
+bstrdate d=10 lcid=0x411 f=0x2 hr=0x00000000 out="100/01/01"
+bstrdate d=10 lcid=0x411 f=0x3 hr=0x00000000 out=""
+bstrdate d=10 lcid=0x411 f=0x40 hr=0x00000000 out="100/01/01"
+bstrdate d=10 lcid=0x411 f=0x80000000 hr=0x00000000 out="100/01/01"
+bstrdate d=10 lcid=0x411 f=0x80 hr=0x00000000 out="100/01/01"
+bstrdate d=10 lcid=0x809 f=0x0 hr=0x00000000 out="01/01/100"
+bstrdate d=10 lcid=0x809 f=0x1 hr=0x00000000 out=""
+bstrdate d=10 lcid=0x809 f=0x2 hr=0x00000000 out="01/01/100"
+bstrdate d=10 lcid=0x809 f=0x3 hr=0x00000000 out=""
+bstrdate d=10 lcid=0x809 f=0x40 hr=0x00000000 out="01/01/100"
+bstrdate d=10 lcid=0x809 f=0x80000000 hr=0x00000000 out="01/01/100"
+bstrdate d=10 lcid=0x809 f=0x80 hr=0x00000000 out="01/01/100"
+bstrdate d=10 lcid=0x40c f=0x0 hr=0x00000000 out="01/01/100"
+bstrdate d=10 lcid=0x40c f=0x1 hr=0x00000000 out=""
+bstrdate d=10 lcid=0x40c f=0x2 hr=0x00000000 out="01/01/100"
+bstrdate d=10 lcid=0x40c f=0x3 hr=0x00000000 out=""
+bstrdate d=10 lcid=0x40c f=0x40 hr=0x00000000 out="01/01/100"
+bstrdate d=10 lcid=0x40c f=0x80000000 hr=0x00000000 out="01/01/100"
+bstrdate d=10 lcid=0x40c f=0x80 hr=0x00000000 out="01/01/100"
+bstrdate d=10 lcid=0x400 f=0x0 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x400 f=0x1 hr=0x00000000 out=""
+bstrdate d=10 lcid=0x400 f=0x2 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x400 f=0x3 hr=0x00000000 out=""
+bstrdate d=10 lcid=0x400 f=0x40 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x400 f=0x80000000 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x400 f=0x80 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x800 f=0x0 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x800 f=0x1 hr=0x00000000 out=""
+bstrdate d=10 lcid=0x800 f=0x2 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x800 f=0x3 hr=0x00000000 out=""
+bstrdate d=10 lcid=0x800 f=0x40 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x800 f=0x80000000 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x800 f=0x80 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x0 f=0x0 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x0 f=0x1 hr=0x00000000 out=""
+bstrdate d=10 lcid=0x0 f=0x2 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x0 f=0x3 hr=0x00000000 out=""
+bstrdate d=10 lcid=0x0 f=0x40 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x0 f=0x80000000 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x0 f=0x80 hr=0x00000000 out="1/1/100"
+bstrdate d=10 lcid=0x9999 f=0x0 hr=0x80004005 out=untouched
+bstrdate d=10 lcid=0x9999 f=0x1 hr=0x80004005 out=untouched
+bstrdate d=10 lcid=0x9999 f=0x2 hr=0x80004005 out=untouched
+bstrdate d=10 lcid=0x9999 f=0x3 hr=0x80004005 out=untouched
+bstrdate d=10 lcid=0x9999 f=0x40 hr=0x80004005 out=untouched
+bstrdate d=10 lcid=0x9999 f=0x80000000 hr=0x80004005 out=untouched
+bstrdate d=10 lcid=0x9999 f=0x80 hr=0x80004005 out=untouched
+nls d=10 lcid=0x409 date="" time="12:00:00 AM"
+nls d=10 lcid=0x407 date="" time="00:00:00"
+nls d=10 lcid=0x411 date="" time="0:00:00"
+nls d=10 lcid=0x809 date="" time="00:00:00"
+nls d=10 lcid=0x40c date="" time="00:00:00"
+bstrdate d=11 lcid=0x409 f=0x0 hr=0x00000000 out="1/1/100 12:00:00 PM"
+bstrdate d=11 lcid=0x409 f=0x1 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=11 lcid=0x409 f=0x2 hr=0x00000000 out="1/1/100"
+bstrdate d=11 lcid=0x409 f=0x3 hr=0x00000000 out=""
+bstrdate d=11 lcid=0x409 f=0x40 hr=0x00000000 out="1/1/100 12:00:00 PM"
+bstrdate d=11 lcid=0x409 f=0x80000000 hr=0x00000000 out="1/1/100 12:00:00 PM"
+bstrdate d=11 lcid=0x409 f=0x8 hr=0x00000000 out="1/1/1 12:00:00 PM"
+bstrdate d=11 lcid=0x409 f=0x80 hr=0x00000000 out="1/1/100 12:00:00 PM"
+bstrdate d=11 lcid=0x409 f=0x100 hr=0x00000000 out="1/1/100 12:00:00 PM"
+bstrdate d=11 lcid=0x409 f=0x4 hr=0x00000000 out="1/1/100 12:00:00 PM"
+bstrdate d=11 lcid=0x409 f=0x10 hr=0x00000000 out="1/1/100 12:00:00 PM"
+bstrdate d=11 lcid=0x409 f=0x10000000 hr=0x80070057 out=untouched
+bstrdate d=11 lcid=0x409 f=0x200 hr=0x00000000 out="1/1/100 12:00:00 PM"
+bstrdate d=11 lcid=0x407 f=0x0 hr=0x00000000 out="01.01.100 12:00:00"
+bstrdate d=11 lcid=0x407 f=0x1 hr=0x00000000 out="12:00:00"
+bstrdate d=11 lcid=0x407 f=0x2 hr=0x00000000 out="01.01.100"
+bstrdate d=11 lcid=0x407 f=0x3 hr=0x00000000 out=""
+bstrdate d=11 lcid=0x407 f=0x40 hr=0x00000000 out="01.01.100 12:00:00"
+bstrdate d=11 lcid=0x407 f=0x80000000 hr=0x00000000 out="01.01.100 12:00:00"
+bstrdate d=11 lcid=0x407 f=0x80 hr=0x00000000 out="01.01.100 12:00:00"
+bstrdate d=11 lcid=0x411 f=0x0 hr=0x00000000 out="100/01/01 12:00:00"
+bstrdate d=11 lcid=0x411 f=0x1 hr=0x00000000 out="12:00:00"
+bstrdate d=11 lcid=0x411 f=0x2 hr=0x00000000 out="100/01/01"
+bstrdate d=11 lcid=0x411 f=0x3 hr=0x00000000 out=""
+bstrdate d=11 lcid=0x411 f=0x40 hr=0x00000000 out="100/01/01 12:00:00"
+bstrdate d=11 lcid=0x411 f=0x80000000 hr=0x00000000 out="100/01/01 12:00:00"
+bstrdate d=11 lcid=0x411 f=0x80 hr=0x00000000 out="100/01/01 12:00:00"
+bstrdate d=11 lcid=0x809 f=0x0 hr=0x00000000 out="01/01/100 12:00:00"
+bstrdate d=11 lcid=0x809 f=0x1 hr=0x00000000 out="12:00:00"
+bstrdate d=11 lcid=0x809 f=0x2 hr=0x00000000 out="01/01/100"
+bstrdate d=11 lcid=0x809 f=0x3 hr=0x00000000 out=""
+bstrdate d=11 lcid=0x809 f=0x40 hr=0x00000000 out="01/01/100 12:00:00"
+bstrdate d=11 lcid=0x809 f=0x80000000 hr=0x00000000 out="01/01/100 12:00:00"
+bstrdate d=11 lcid=0x809 f=0x80 hr=0x00000000 out="01/01/100 12:00:00"
+bstrdate d=11 lcid=0x40c f=0x0 hr=0x00000000 out="01/01/100 12:00:00"
+bstrdate d=11 lcid=0x40c f=0x1 hr=0x00000000 out="12:00:00"
+bstrdate d=11 lcid=0x40c f=0x2 hr=0x00000000 out="01/01/100"
+bstrdate d=11 lcid=0x40c f=0x3 hr=0x00000000 out=""
+bstrdate d=11 lcid=0x40c f=0x40 hr=0x00000000 out="01/01/100 12:00:00"
+bstrdate d=11 lcid=0x40c f=0x80000000 hr=0x00000000 out="01/01/100 12:00:00"
+bstrdate d=11 lcid=0x40c f=0x80 hr=0x00000000 out="01/01/100 12:00:00"
+bstrdate d=11 lcid=0x400 f=0x0 hr=0x00000000 out="1/1/100 12:00:00 PM"
+bstrdate d=11 lcid=0x400 f=0x1 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=11 lcid=0x400 f=0x2 hr=0x00000000 out="1/1/100"
+bstrdate d=11 lcid=0x400 f=0x3 hr=0x00000000 out=""
+bstrdate d=11 lcid=0x400 f=0x40 hr=0x00000000 out="1/1/100 12:00:00 PM"
+bstrdate d=11 lcid=0x400 f=0x80000000 hr=0x00000000 out="1/1/100 12:00:00 PM"
+bstrdate d=11 lcid=0x400 f=0x80 hr=0x00000000 out="1/1/100 12:00:00 PM"
+bstrdate d=11 lcid=0x800 f=0x0 hr=0x00000000 out="1/1/100 12:00:00 PM"
+bstrdate d=11 lcid=0x800 f=0x1 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=11 lcid=0x800 f=0x2 hr=0x00000000 out="1/1/100"
+bstrdate d=11 lcid=0x800 f=0x3 hr=0x00000000 out=""
+bstrdate d=11 lcid=0x800 f=0x40 hr=0x00000000 out="1/1/100 12:00:00 PM"
+bstrdate d=11 lcid=0x800 f=0x80000000 hr=0x00000000 out="1/1/100 12:00:00 PM"
+bstrdate d=11 lcid=0x800 f=0x80 hr=0x00000000 out="1/1/100 12:00:00 PM"
+bstrdate d=11 lcid=0x0 f=0x0 hr=0x00000000 out="1/1/100 12:00:00 PM"
+bstrdate d=11 lcid=0x0 f=0x1 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=11 lcid=0x0 f=0x2 hr=0x00000000 out="1/1/100"
+bstrdate d=11 lcid=0x0 f=0x3 hr=0x00000000 out=""
+bstrdate d=11 lcid=0x0 f=0x40 hr=0x00000000 out="1/1/100 12:00:00 PM"
+bstrdate d=11 lcid=0x0 f=0x80000000 hr=0x00000000 out="1/1/100 12:00:00 PM"
+bstrdate d=11 lcid=0x0 f=0x80 hr=0x00000000 out="1/1/100 12:00:00 PM"
+bstrdate d=11 lcid=0x9999 f=0x0 hr=0x80004005 out=untouched
+bstrdate d=11 lcid=0x9999 f=0x1 hr=0x80004005 out=untouched
+bstrdate d=11 lcid=0x9999 f=0x2 hr=0x80004005 out=untouched
+bstrdate d=11 lcid=0x9999 f=0x3 hr=0x80004005 out=untouched
+bstrdate d=11 lcid=0x9999 f=0x40 hr=0x80004005 out=untouched
+bstrdate d=11 lcid=0x9999 f=0x80000000 hr=0x80004005 out=untouched
+bstrdate d=11 lcid=0x9999 f=0x80 hr=0x80004005 out=untouched
+nls d=11 lcid=0x409 date="" time="12:00:00 PM"
+nls d=11 lcid=0x407 date="" time="12:00:00"
+nls d=11 lcid=0x411 date="" time="12:00:00"
+nls d=11 lcid=0x809 date="" time="12:00:00"
+nls d=11 lcid=0x40c date="" time="12:00:00"
+bstrdate d=12 lcid=0x409 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x409 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x409 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x409 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x409 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x409 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x409 f=0x8 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x409 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x409 f=0x100 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x409 f=0x4 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x409 f=0x10 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x409 f=0x10000000 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x409 f=0x200 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x407 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x407 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x407 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x407 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x407 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x407 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x407 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x411 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x411 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x411 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x411 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x411 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x411 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x411 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x809 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x809 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x809 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x809 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x809 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x809 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x809 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x40c f=0x0 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x40c f=0x1 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x40c f=0x2 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x40c f=0x3 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x40c f=0x40 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x40c f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x40c f=0x80 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x400 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x400 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x400 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x400 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x400 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x400 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x400 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x800 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x800 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x800 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x800 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x800 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x800 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x800 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x0 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x0 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x0 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x0 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x0 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x0 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x0 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=12 lcid=0x9999 f=0x0 hr=0x80004005 out=untouched
+bstrdate d=12 lcid=0x9999 f=0x1 hr=0x80004005 out=untouched
+bstrdate d=12 lcid=0x9999 f=0x2 hr=0x80004005 out=untouched
+bstrdate d=12 lcid=0x9999 f=0x3 hr=0x80004005 out=untouched
+bstrdate d=12 lcid=0x9999 f=0x40 hr=0x80004005 out=untouched
+bstrdate d=12 lcid=0x9999 f=0x80000000 hr=0x80004005 out=untouched
+bstrdate d=12 lcid=0x9999 f=0x80 hr=0x80004005 out=untouched
+bstrdate d=13 lcid=0x409 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x409 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x409 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x409 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x409 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x409 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x409 f=0x8 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x409 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x409 f=0x100 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x409 f=0x4 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x409 f=0x10 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x409 f=0x10000000 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x409 f=0x200 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x407 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x407 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x407 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x407 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x407 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x407 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x407 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x411 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x411 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x411 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x411 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x411 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x411 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x411 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x809 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x809 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x809 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x809 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x809 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x809 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x809 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x40c f=0x0 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x40c f=0x1 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x40c f=0x2 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x40c f=0x3 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x40c f=0x40 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x40c f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x40c f=0x80 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x400 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x400 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x400 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x400 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x400 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x400 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x400 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x800 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x800 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x800 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x800 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x800 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x800 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x800 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x0 f=0x0 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x0 f=0x1 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x0 f=0x2 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x0 f=0x3 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x0 f=0x40 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x0 f=0x80000000 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x0 f=0x80 hr=0x80070057 out=untouched
+bstrdate d=13 lcid=0x9999 f=0x0 hr=0x80004005 out=untouched
+bstrdate d=13 lcid=0x9999 f=0x1 hr=0x80004005 out=untouched
+bstrdate d=13 lcid=0x9999 f=0x2 hr=0x80004005 out=untouched
+bstrdate d=13 lcid=0x9999 f=0x3 hr=0x80004005 out=untouched
+bstrdate d=13 lcid=0x9999 f=0x40 hr=0x80004005 out=untouched
+bstrdate d=13 lcid=0x9999 f=0x80000000 hr=0x80004005 out=untouched
+bstrdate d=13 lcid=0x9999 f=0x80 hr=0x80004005 out=untouched
+bstrdate d=14 lcid=0x409 f=0x0 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x409 f=0x1 hr=0x00000000 out=""
+bstrdate d=14 lcid=0x409 f=0x2 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x409 f=0x3 hr=0x00000000 out=""
+bstrdate d=14 lcid=0x409 f=0x40 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x409 f=0x80000000 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x409 f=0x8 hr=0x00000000 out="7/30/1348"
+bstrdate d=14 lcid=0x409 f=0x80 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x409 f=0x100 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x409 f=0x4 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x409 f=0x10 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x409 f=0x10000000 hr=0x00000000 out="12/31/1929 12:00:00 AM"
+bstrdate d=14 lcid=0x409 f=0x200 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x407 f=0x0 hr=0x00000000 out="31.12.1929"
+bstrdate d=14 lcid=0x407 f=0x1 hr=0x00000000 out=""
+bstrdate d=14 lcid=0x407 f=0x2 hr=0x00000000 out="31.12.1929"
+bstrdate d=14 lcid=0x407 f=0x3 hr=0x00000000 out=""
+bstrdate d=14 lcid=0x407 f=0x40 hr=0x00000000 out="31.12.1929"
+bstrdate d=14 lcid=0x407 f=0x80000000 hr=0x00000000 out="31.12.1929"
+bstrdate d=14 lcid=0x407 f=0x80 hr=0x00000000 out="31.12.1929"
+bstrdate d=14 lcid=0x411 f=0x0 hr=0x00000000 out="1929/12/31"
+bstrdate d=14 lcid=0x411 f=0x1 hr=0x00000000 out=""
+bstrdate d=14 lcid=0x411 f=0x2 hr=0x00000000 out="1929/12/31"
+bstrdate d=14 lcid=0x411 f=0x3 hr=0x00000000 out=""
+bstrdate d=14 lcid=0x411 f=0x40 hr=0x00000000 out="1929/12/31"
+bstrdate d=14 lcid=0x411 f=0x80000000 hr=0x00000000 out="1929/12/31"
+bstrdate d=14 lcid=0x411 f=0x80 hr=0x00000000 out="1929/12/31"
+bstrdate d=14 lcid=0x809 f=0x0 hr=0x00000000 out="31/12/1929"
+bstrdate d=14 lcid=0x809 f=0x1 hr=0x00000000 out=""
+bstrdate d=14 lcid=0x809 f=0x2 hr=0x00000000 out="31/12/1929"
+bstrdate d=14 lcid=0x809 f=0x3 hr=0x00000000 out=""
+bstrdate d=14 lcid=0x809 f=0x40 hr=0x00000000 out="31/12/1929"
+bstrdate d=14 lcid=0x809 f=0x80000000 hr=0x00000000 out="31/12/1929"
+bstrdate d=14 lcid=0x809 f=0x80 hr=0x00000000 out="31/12/1929"
+bstrdate d=14 lcid=0x40c f=0x0 hr=0x00000000 out="31/12/1929"
+bstrdate d=14 lcid=0x40c f=0x1 hr=0x00000000 out=""
+bstrdate d=14 lcid=0x40c f=0x2 hr=0x00000000 out="31/12/1929"
+bstrdate d=14 lcid=0x40c f=0x3 hr=0x00000000 out=""
+bstrdate d=14 lcid=0x40c f=0x40 hr=0x00000000 out="31/12/1929"
+bstrdate d=14 lcid=0x40c f=0x80000000 hr=0x00000000 out="31/12/1929"
+bstrdate d=14 lcid=0x40c f=0x80 hr=0x00000000 out="31/12/1929"
+bstrdate d=14 lcid=0x400 f=0x0 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x400 f=0x1 hr=0x00000000 out=""
+bstrdate d=14 lcid=0x400 f=0x2 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x400 f=0x3 hr=0x00000000 out=""
+bstrdate d=14 lcid=0x400 f=0x40 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x400 f=0x80000000 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x400 f=0x80 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x800 f=0x0 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x800 f=0x1 hr=0x00000000 out=""
+bstrdate d=14 lcid=0x800 f=0x2 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x800 f=0x3 hr=0x00000000 out=""
+bstrdate d=14 lcid=0x800 f=0x40 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x800 f=0x80000000 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x800 f=0x80 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x0 f=0x0 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x0 f=0x1 hr=0x00000000 out=""
+bstrdate d=14 lcid=0x0 f=0x2 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x0 f=0x3 hr=0x00000000 out=""
+bstrdate d=14 lcid=0x0 f=0x40 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x0 f=0x80000000 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x0 f=0x80 hr=0x00000000 out="12/31/1929"
+bstrdate d=14 lcid=0x9999 f=0x0 hr=0x80004005 out=untouched
+bstrdate d=14 lcid=0x9999 f=0x1 hr=0x80004005 out=untouched
+bstrdate d=14 lcid=0x9999 f=0x2 hr=0x80004005 out=untouched
+bstrdate d=14 lcid=0x9999 f=0x3 hr=0x80004005 out=untouched
+bstrdate d=14 lcid=0x9999 f=0x40 hr=0x80004005 out=untouched
+bstrdate d=14 lcid=0x9999 f=0x80000000 hr=0x80004005 out=untouched
+bstrdate d=14 lcid=0x9999 f=0x80 hr=0x80004005 out=untouched
+nls d=14 lcid=0x409 date="12/31/1929" time="12:00:00 AM"
+nls d=14 lcid=0x407 date="31.12.1929" time="00:00:00"
+nls d=14 lcid=0x411 date="1929/12/31" time="0:00:00"
+nls d=14 lcid=0x809 date="31/12/1929" time="00:00:00"
+nls d=14 lcid=0x40c date="31/12/1929" time="00:00:00"
+bstrdate d=15 lcid=0x409 f=0x0 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x409 f=0x1 hr=0x00000000 out=""
+bstrdate d=15 lcid=0x409 f=0x2 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x409 f=0x3 hr=0x00000000 out=""
+bstrdate d=15 lcid=0x409 f=0x40 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x409 f=0x80000000 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x409 f=0x8 hr=0x00000000 out="9/7/1452"
+bstrdate d=15 lcid=0x409 f=0x80 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x409 f=0x100 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x409 f=0x4 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x409 f=0x10 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x409 f=0x10000000 hr=0x00000000 out="12/31/2030 12:00:00 AM"
+bstrdate d=15 lcid=0x409 f=0x200 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x407 f=0x0 hr=0x00000000 out="31.12.2030"
+bstrdate d=15 lcid=0x407 f=0x1 hr=0x00000000 out=""
+bstrdate d=15 lcid=0x407 f=0x2 hr=0x00000000 out="31.12.2030"
+bstrdate d=15 lcid=0x407 f=0x3 hr=0x00000000 out=""
+bstrdate d=15 lcid=0x407 f=0x40 hr=0x00000000 out="31.12.2030"
+bstrdate d=15 lcid=0x407 f=0x80000000 hr=0x00000000 out="31.12.2030"
+bstrdate d=15 lcid=0x407 f=0x80 hr=0x00000000 out="31.12.2030"
+bstrdate d=15 lcid=0x411 f=0x0 hr=0x00000000 out="2030/12/31"
+bstrdate d=15 lcid=0x411 f=0x1 hr=0x00000000 out=""
+bstrdate d=15 lcid=0x411 f=0x2 hr=0x00000000 out="2030/12/31"
+bstrdate d=15 lcid=0x411 f=0x3 hr=0x00000000 out=""
+bstrdate d=15 lcid=0x411 f=0x40 hr=0x00000000 out="2030/12/31"
+bstrdate d=15 lcid=0x411 f=0x80000000 hr=0x00000000 out="2030/12/31"
+bstrdate d=15 lcid=0x411 f=0x80 hr=0x00000000 out="2030/12/31"
+bstrdate d=15 lcid=0x809 f=0x0 hr=0x00000000 out="31/12/2030"
+bstrdate d=15 lcid=0x809 f=0x1 hr=0x00000000 out=""
+bstrdate d=15 lcid=0x809 f=0x2 hr=0x00000000 out="31/12/2030"
+bstrdate d=15 lcid=0x809 f=0x3 hr=0x00000000 out=""
+bstrdate d=15 lcid=0x809 f=0x40 hr=0x00000000 out="31/12/2030"
+bstrdate d=15 lcid=0x809 f=0x80000000 hr=0x00000000 out="31/12/2030"
+bstrdate d=15 lcid=0x809 f=0x80 hr=0x00000000 out="31/12/2030"
+bstrdate d=15 lcid=0x40c f=0x0 hr=0x00000000 out="31/12/2030"
+bstrdate d=15 lcid=0x40c f=0x1 hr=0x00000000 out=""
+bstrdate d=15 lcid=0x40c f=0x2 hr=0x00000000 out="31/12/2030"
+bstrdate d=15 lcid=0x40c f=0x3 hr=0x00000000 out=""
+bstrdate d=15 lcid=0x40c f=0x40 hr=0x00000000 out="31/12/2030"
+bstrdate d=15 lcid=0x40c f=0x80000000 hr=0x00000000 out="31/12/2030"
+bstrdate d=15 lcid=0x40c f=0x80 hr=0x00000000 out="31/12/2030"
+bstrdate d=15 lcid=0x400 f=0x0 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x400 f=0x1 hr=0x00000000 out=""
+bstrdate d=15 lcid=0x400 f=0x2 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x400 f=0x3 hr=0x00000000 out=""
+bstrdate d=15 lcid=0x400 f=0x40 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x400 f=0x80000000 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x400 f=0x80 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x800 f=0x0 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x800 f=0x1 hr=0x00000000 out=""
+bstrdate d=15 lcid=0x800 f=0x2 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x800 f=0x3 hr=0x00000000 out=""
+bstrdate d=15 lcid=0x800 f=0x40 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x800 f=0x80000000 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x800 f=0x80 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x0 f=0x0 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x0 f=0x1 hr=0x00000000 out=""
+bstrdate d=15 lcid=0x0 f=0x2 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x0 f=0x3 hr=0x00000000 out=""
+bstrdate d=15 lcid=0x0 f=0x40 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x0 f=0x80000000 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x0 f=0x80 hr=0x00000000 out="12/31/2030"
+bstrdate d=15 lcid=0x9999 f=0x0 hr=0x80004005 out=untouched
+bstrdate d=15 lcid=0x9999 f=0x1 hr=0x80004005 out=untouched
+bstrdate d=15 lcid=0x9999 f=0x2 hr=0x80004005 out=untouched
+bstrdate d=15 lcid=0x9999 f=0x3 hr=0x80004005 out=untouched
+bstrdate d=15 lcid=0x9999 f=0x40 hr=0x80004005 out=untouched
+bstrdate d=15 lcid=0x9999 f=0x80000000 hr=0x80004005 out=untouched
+bstrdate d=15 lcid=0x9999 f=0x80 hr=0x80004005 out=untouched
+nls d=15 lcid=0x409 date="12/31/2030" time="12:00:00 AM"
+nls d=15 lcid=0x407 date="31.12.2030" time="00:00:00"
+nls d=15 lcid=0x411 date="2030/12/31" time="0:00:00"
+nls d=15 lcid=0x809 date="31/12/2030" time="00:00:00"
+nls d=15 lcid=0x40c date="31/12/2030" time="00:00:00"
+bstrdate d=16 lcid=0x409 f=0x0 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x409 f=0x1 hr=0x00000000 out=""
+bstrdate d=16 lcid=0x409 f=0x2 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x409 f=0x3 hr=0x00000000 out=""
+bstrdate d=16 lcid=0x409 f=0x40 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x409 f=0x80000000 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x409 f=0x8 hr=0x00000000 out="8/11/1349"
+bstrdate d=16 lcid=0x409 f=0x80 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x409 f=0x100 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x409 f=0x4 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x409 f=0x10 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x409 f=0x10000000 hr=0x00000000 out="12/31/1930 12:00:00 AM"
+bstrdate d=16 lcid=0x409 f=0x200 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x407 f=0x0 hr=0x00000000 out="31.12.1930"
+bstrdate d=16 lcid=0x407 f=0x1 hr=0x00000000 out=""
+bstrdate d=16 lcid=0x407 f=0x2 hr=0x00000000 out="31.12.1930"
+bstrdate d=16 lcid=0x407 f=0x3 hr=0x00000000 out=""
+bstrdate d=16 lcid=0x407 f=0x40 hr=0x00000000 out="31.12.1930"
+bstrdate d=16 lcid=0x407 f=0x80000000 hr=0x00000000 out="31.12.1930"
+bstrdate d=16 lcid=0x407 f=0x80 hr=0x00000000 out="31.12.1930"
+bstrdate d=16 lcid=0x411 f=0x0 hr=0x00000000 out="1930/12/31"
+bstrdate d=16 lcid=0x411 f=0x1 hr=0x00000000 out=""
+bstrdate d=16 lcid=0x411 f=0x2 hr=0x00000000 out="1930/12/31"
+bstrdate d=16 lcid=0x411 f=0x3 hr=0x00000000 out=""
+bstrdate d=16 lcid=0x411 f=0x40 hr=0x00000000 out="1930/12/31"
+bstrdate d=16 lcid=0x411 f=0x80000000 hr=0x00000000 out="1930/12/31"
+bstrdate d=16 lcid=0x411 f=0x80 hr=0x00000000 out="1930/12/31"
+bstrdate d=16 lcid=0x809 f=0x0 hr=0x00000000 out="31/12/1930"
+bstrdate d=16 lcid=0x809 f=0x1 hr=0x00000000 out=""
+bstrdate d=16 lcid=0x809 f=0x2 hr=0x00000000 out="31/12/1930"
+bstrdate d=16 lcid=0x809 f=0x3 hr=0x00000000 out=""
+bstrdate d=16 lcid=0x809 f=0x40 hr=0x00000000 out="31/12/1930"
+bstrdate d=16 lcid=0x809 f=0x80000000 hr=0x00000000 out="31/12/1930"
+bstrdate d=16 lcid=0x809 f=0x80 hr=0x00000000 out="31/12/1930"
+bstrdate d=16 lcid=0x40c f=0x0 hr=0x00000000 out="31/12/1930"
+bstrdate d=16 lcid=0x40c f=0x1 hr=0x00000000 out=""
+bstrdate d=16 lcid=0x40c f=0x2 hr=0x00000000 out="31/12/1930"
+bstrdate d=16 lcid=0x40c f=0x3 hr=0x00000000 out=""
+bstrdate d=16 lcid=0x40c f=0x40 hr=0x00000000 out="31/12/1930"
+bstrdate d=16 lcid=0x40c f=0x80000000 hr=0x00000000 out="31/12/1930"
+bstrdate d=16 lcid=0x40c f=0x80 hr=0x00000000 out="31/12/1930"
+bstrdate d=16 lcid=0x400 f=0x0 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x400 f=0x1 hr=0x00000000 out=""
+bstrdate d=16 lcid=0x400 f=0x2 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x400 f=0x3 hr=0x00000000 out=""
+bstrdate d=16 lcid=0x400 f=0x40 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x400 f=0x80000000 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x400 f=0x80 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x800 f=0x0 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x800 f=0x1 hr=0x00000000 out=""
+bstrdate d=16 lcid=0x800 f=0x2 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x800 f=0x3 hr=0x00000000 out=""
+bstrdate d=16 lcid=0x800 f=0x40 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x800 f=0x80000000 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x800 f=0x80 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x0 f=0x0 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x0 f=0x1 hr=0x00000000 out=""
+bstrdate d=16 lcid=0x0 f=0x2 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x0 f=0x3 hr=0x00000000 out=""
+bstrdate d=16 lcid=0x0 f=0x40 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x0 f=0x80000000 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x0 f=0x80 hr=0x00000000 out="12/31/1930"
+bstrdate d=16 lcid=0x9999 f=0x0 hr=0x80004005 out=untouched
+bstrdate d=16 lcid=0x9999 f=0x1 hr=0x80004005 out=untouched
+bstrdate d=16 lcid=0x9999 f=0x2 hr=0x80004005 out=untouched
+bstrdate d=16 lcid=0x9999 f=0x3 hr=0x80004005 out=untouched
+bstrdate d=16 lcid=0x9999 f=0x40 hr=0x80004005 out=untouched
+bstrdate d=16 lcid=0x9999 f=0x80000000 hr=0x80004005 out=untouched
+bstrdate d=16 lcid=0x9999 f=0x80 hr=0x80004005 out=untouched
+nls d=16 lcid=0x409 date="12/31/1930" time="12:00:00 AM"
+nls d=16 lcid=0x407 date="31.12.1930" time="00:00:00"
+nls d=16 lcid=0x411 date="1930/12/31" time="0:00:00"
+nls d=16 lcid=0x809 date="31/12/1930" time="00:00:00"
+nls d=16 lcid=0x40c date="31/12/1930" time="00:00:00"
+bstrdate d=17 lcid=0x409 f=0x0 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x409 f=0x1 hr=0x00000000 out=""
+bstrdate d=17 lcid=0x409 f=0x2 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x409 f=0x3 hr=0x00000000 out=""
+bstrdate d=17 lcid=0x409 f=0x40 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x409 f=0x80000000 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x409 f=0x8 hr=0x00000000 out="8/28/1317"
+bstrdate d=17 lcid=0x409 f=0x80 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x409 f=0x100 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x409 f=0x4 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x409 f=0x10 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x409 f=0x10000000 hr=0x00000000 out="12/31/1899 12:00:00 AM"
+bstrdate d=17 lcid=0x409 f=0x200 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x407 f=0x0 hr=0x00000000 out="31.12.1899"
+bstrdate d=17 lcid=0x407 f=0x1 hr=0x00000000 out=""
+bstrdate d=17 lcid=0x407 f=0x2 hr=0x00000000 out="31.12.1899"
+bstrdate d=17 lcid=0x407 f=0x3 hr=0x00000000 out=""
+bstrdate d=17 lcid=0x407 f=0x40 hr=0x00000000 out="31.12.1899"
+bstrdate d=17 lcid=0x407 f=0x80000000 hr=0x00000000 out="31.12.1899"
+bstrdate d=17 lcid=0x407 f=0x80 hr=0x00000000 out="31.12.1899"
+bstrdate d=17 lcid=0x411 f=0x0 hr=0x00000000 out="1899/12/31"
+bstrdate d=17 lcid=0x411 f=0x1 hr=0x00000000 out=""
+bstrdate d=17 lcid=0x411 f=0x2 hr=0x00000000 out="1899/12/31"
+bstrdate d=17 lcid=0x411 f=0x3 hr=0x00000000 out=""
+bstrdate d=17 lcid=0x411 f=0x40 hr=0x00000000 out="1899/12/31"
+bstrdate d=17 lcid=0x411 f=0x80000000 hr=0x00000000 out="1899/12/31"
+bstrdate d=17 lcid=0x411 f=0x80 hr=0x00000000 out="1899/12/31"
+bstrdate d=17 lcid=0x809 f=0x0 hr=0x00000000 out="31/12/1899"
+bstrdate d=17 lcid=0x809 f=0x1 hr=0x00000000 out=""
+bstrdate d=17 lcid=0x809 f=0x2 hr=0x00000000 out="31/12/1899"
+bstrdate d=17 lcid=0x809 f=0x3 hr=0x00000000 out=""
+bstrdate d=17 lcid=0x809 f=0x40 hr=0x00000000 out="31/12/1899"
+bstrdate d=17 lcid=0x809 f=0x80000000 hr=0x00000000 out="31/12/1899"
+bstrdate d=17 lcid=0x809 f=0x80 hr=0x00000000 out="31/12/1899"
+bstrdate d=17 lcid=0x40c f=0x0 hr=0x00000000 out="31/12/1899"
+bstrdate d=17 lcid=0x40c f=0x1 hr=0x00000000 out=""
+bstrdate d=17 lcid=0x40c f=0x2 hr=0x00000000 out="31/12/1899"
+bstrdate d=17 lcid=0x40c f=0x3 hr=0x00000000 out=""
+bstrdate d=17 lcid=0x40c f=0x40 hr=0x00000000 out="31/12/1899"
+bstrdate d=17 lcid=0x40c f=0x80000000 hr=0x00000000 out="31/12/1899"
+bstrdate d=17 lcid=0x40c f=0x80 hr=0x00000000 out="31/12/1899"
+bstrdate d=17 lcid=0x400 f=0x0 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x400 f=0x1 hr=0x00000000 out=""
+bstrdate d=17 lcid=0x400 f=0x2 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x400 f=0x3 hr=0x00000000 out=""
+bstrdate d=17 lcid=0x400 f=0x40 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x400 f=0x80000000 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x400 f=0x80 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x800 f=0x0 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x800 f=0x1 hr=0x00000000 out=""
+bstrdate d=17 lcid=0x800 f=0x2 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x800 f=0x3 hr=0x00000000 out=""
+bstrdate d=17 lcid=0x800 f=0x40 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x800 f=0x80000000 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x800 f=0x80 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x0 f=0x0 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x0 f=0x1 hr=0x00000000 out=""
+bstrdate d=17 lcid=0x0 f=0x2 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x0 f=0x3 hr=0x00000000 out=""
+bstrdate d=17 lcid=0x0 f=0x40 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x0 f=0x80000000 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x0 f=0x80 hr=0x00000000 out="12/31/1899"
+bstrdate d=17 lcid=0x9999 f=0x0 hr=0x80004005 out=untouched
+bstrdate d=17 lcid=0x9999 f=0x1 hr=0x80004005 out=untouched
+bstrdate d=17 lcid=0x9999 f=0x2 hr=0x80004005 out=untouched
+bstrdate d=17 lcid=0x9999 f=0x3 hr=0x80004005 out=untouched
+bstrdate d=17 lcid=0x9999 f=0x40 hr=0x80004005 out=untouched
+bstrdate d=17 lcid=0x9999 f=0x80000000 hr=0x80004005 out=untouched
+bstrdate d=17 lcid=0x9999 f=0x80 hr=0x80004005 out=untouched
+nls d=17 lcid=0x409 date="12/31/1899" time="12:00:00 AM"
+nls d=17 lcid=0x407 date="31.12.1899" time="00:00:00"
+nls d=17 lcid=0x411 date="1899/12/31" time="0:00:00"
+nls d=17 lcid=0x809 date="31/12/1899" time="00:00:00"
+nls d=17 lcid=0x40c date="31/12/1899" time="00:00:00"
+bstrdate d=18 lcid=0x409 f=0x0 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x409 f=0x1 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x409 f=0x2 hr=0x00000000 out=""
+bstrdate d=18 lcid=0x409 f=0x3 hr=0x00000000 out=""
+bstrdate d=18 lcid=0x409 f=0x40 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x409 f=0x80000000 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x409 f=0x8 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x409 f=0x80 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x409 f=0x100 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x409 f=0x4 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x409 f=0x10 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x409 f=0x10000000 hr=0x00000000 out="12/30/1899 12:00:00 PM"
+bstrdate d=18 lcid=0x409 f=0x200 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x407 f=0x0 hr=0x00000000 out="12:00:00"
+bstrdate d=18 lcid=0x407 f=0x1 hr=0x00000000 out="12:00:00"
+bstrdate d=18 lcid=0x407 f=0x2 hr=0x00000000 out=""
+bstrdate d=18 lcid=0x407 f=0x3 hr=0x00000000 out=""
+bstrdate d=18 lcid=0x407 f=0x40 hr=0x00000000 out="12:00:00"
+bstrdate d=18 lcid=0x407 f=0x80000000 hr=0x00000000 out="12:00:00"
+bstrdate d=18 lcid=0x407 f=0x80 hr=0x00000000 out="12:00:00"
+bstrdate d=18 lcid=0x411 f=0x0 hr=0x00000000 out="12:00:00"
+bstrdate d=18 lcid=0x411 f=0x1 hr=0x00000000 out="12:00:00"
+bstrdate d=18 lcid=0x411 f=0x2 hr=0x00000000 out=""
+bstrdate d=18 lcid=0x411 f=0x3 hr=0x00000000 out=""
+bstrdate d=18 lcid=0x411 f=0x40 hr=0x00000000 out="12:00:00"
+bstrdate d=18 lcid=0x411 f=0x80000000 hr=0x00000000 out="12:00:00"
+bstrdate d=18 lcid=0x411 f=0x80 hr=0x00000000 out="12:00:00"
+bstrdate d=18 lcid=0x809 f=0x0 hr=0x00000000 out="12:00:00"
+bstrdate d=18 lcid=0x809 f=0x1 hr=0x00000000 out="12:00:00"
+bstrdate d=18 lcid=0x809 f=0x2 hr=0x00000000 out=""
+bstrdate d=18 lcid=0x809 f=0x3 hr=0x00000000 out=""
+bstrdate d=18 lcid=0x809 f=0x40 hr=0x00000000 out="12:00:00"
+bstrdate d=18 lcid=0x809 f=0x80000000 hr=0x00000000 out="12:00:00"
+bstrdate d=18 lcid=0x809 f=0x80 hr=0x00000000 out="12:00:00"
+bstrdate d=18 lcid=0x40c f=0x0 hr=0x00000000 out="12:00:00"
+bstrdate d=18 lcid=0x40c f=0x1 hr=0x00000000 out="12:00:00"
+bstrdate d=18 lcid=0x40c f=0x2 hr=0x00000000 out=""
+bstrdate d=18 lcid=0x40c f=0x3 hr=0x00000000 out=""
+bstrdate d=18 lcid=0x40c f=0x40 hr=0x00000000 out="12:00:00"
+bstrdate d=18 lcid=0x40c f=0x80000000 hr=0x00000000 out="12:00:00"
+bstrdate d=18 lcid=0x40c f=0x80 hr=0x00000000 out="12:00:00"
+bstrdate d=18 lcid=0x400 f=0x0 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x400 f=0x1 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x400 f=0x2 hr=0x00000000 out=""
+bstrdate d=18 lcid=0x400 f=0x3 hr=0x00000000 out=""
+bstrdate d=18 lcid=0x400 f=0x40 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x400 f=0x80000000 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x400 f=0x80 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x800 f=0x0 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x800 f=0x1 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x800 f=0x2 hr=0x00000000 out=""
+bstrdate d=18 lcid=0x800 f=0x3 hr=0x00000000 out=""
+bstrdate d=18 lcid=0x800 f=0x40 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x800 f=0x80000000 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x800 f=0x80 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x0 f=0x0 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x0 f=0x1 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x0 f=0x2 hr=0x00000000 out=""
+bstrdate d=18 lcid=0x0 f=0x3 hr=0x00000000 out=""
+bstrdate d=18 lcid=0x0 f=0x40 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x0 f=0x80000000 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x0 f=0x80 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=18 lcid=0x9999 f=0x0 hr=0x80004005 out=untouched
+bstrdate d=18 lcid=0x9999 f=0x1 hr=0x80004005 out=untouched
+bstrdate d=18 lcid=0x9999 f=0x2 hr=0x80004005 out=untouched
+bstrdate d=18 lcid=0x9999 f=0x3 hr=0x80004005 out=untouched
+bstrdate d=18 lcid=0x9999 f=0x40 hr=0x80004005 out=untouched
+bstrdate d=18 lcid=0x9999 f=0x80000000 hr=0x80004005 out=untouched
+bstrdate d=18 lcid=0x9999 f=0x80 hr=0x80004005 out=untouched
+nls d=18 lcid=0x409 date="12/30/1899" time="12:00:00 PM"
+nls d=18 lcid=0x407 date="30.12.1899" time="12:00:00"
+nls d=18 lcid=0x411 date="1899/12/30" time="12:00:00"
+nls d=18 lcid=0x809 date="30/12/1899" time="12:00:00"
+nls d=18 lcid=0x40c date="30/12/1899" time="12:00:00"
+bstrdate d=19 lcid=0x409 f=0x0 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x409 f=0x1 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=19 lcid=0x409 f=0x2 hr=0x00000000 out="1/1/2000"
+bstrdate d=19 lcid=0x409 f=0x3 hr=0x00000000 out=""
+bstrdate d=19 lcid=0x409 f=0x40 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x409 f=0x80000000 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x409 f=0x8 hr=0x00000000 out="9/25/1420 12:00:00 PM"
+bstrdate d=19 lcid=0x409 f=0x80 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x409 f=0x100 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x409 f=0x4 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x409 f=0x10 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x409 f=0x10000000 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x409 f=0x200 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x407 f=0x0 hr=0x00000000 out="01.01.2000 12:00:00"
+bstrdate d=19 lcid=0x407 f=0x1 hr=0x00000000 out="12:00:00"
+bstrdate d=19 lcid=0x407 f=0x2 hr=0x00000000 out="01.01.2000"
+bstrdate d=19 lcid=0x407 f=0x3 hr=0x00000000 out=""
+bstrdate d=19 lcid=0x407 f=0x40 hr=0x00000000 out="01.01.2000 12:00:00"
+bstrdate d=19 lcid=0x407 f=0x80000000 hr=0x00000000 out="01.01.2000 12:00:00"
+bstrdate d=19 lcid=0x407 f=0x80 hr=0x00000000 out="01.01.2000 12:00:00"
+bstrdate d=19 lcid=0x411 f=0x0 hr=0x00000000 out="2000/01/01 12:00:00"
+bstrdate d=19 lcid=0x411 f=0x1 hr=0x00000000 out="12:00:00"
+bstrdate d=19 lcid=0x411 f=0x2 hr=0x00000000 out="2000/01/01"
+bstrdate d=19 lcid=0x411 f=0x3 hr=0x00000000 out=""
+bstrdate d=19 lcid=0x411 f=0x40 hr=0x00000000 out="2000/01/01 12:00:00"
+bstrdate d=19 lcid=0x411 f=0x80000000 hr=0x00000000 out="2000/01/01 12:00:00"
+bstrdate d=19 lcid=0x411 f=0x80 hr=0x00000000 out="2000/01/01 12:00:00"
+bstrdate d=19 lcid=0x809 f=0x0 hr=0x00000000 out="01/01/2000 12:00:00"
+bstrdate d=19 lcid=0x809 f=0x1 hr=0x00000000 out="12:00:00"
+bstrdate d=19 lcid=0x809 f=0x2 hr=0x00000000 out="01/01/2000"
+bstrdate d=19 lcid=0x809 f=0x3 hr=0x00000000 out=""
+bstrdate d=19 lcid=0x809 f=0x40 hr=0x00000000 out="01/01/2000 12:00:00"
+bstrdate d=19 lcid=0x809 f=0x80000000 hr=0x00000000 out="01/01/2000 12:00:00"
+bstrdate d=19 lcid=0x809 f=0x80 hr=0x00000000 out="01/01/2000 12:00:00"
+bstrdate d=19 lcid=0x40c f=0x0 hr=0x00000000 out="01/01/2000 12:00:00"
+bstrdate d=19 lcid=0x40c f=0x1 hr=0x00000000 out="12:00:00"
+bstrdate d=19 lcid=0x40c f=0x2 hr=0x00000000 out="01/01/2000"
+bstrdate d=19 lcid=0x40c f=0x3 hr=0x00000000 out=""
+bstrdate d=19 lcid=0x40c f=0x40 hr=0x00000000 out="01/01/2000 12:00:00"
+bstrdate d=19 lcid=0x40c f=0x80000000 hr=0x00000000 out="01/01/2000 12:00:00"
+bstrdate d=19 lcid=0x40c f=0x80 hr=0x00000000 out="01/01/2000 12:00:00"
+bstrdate d=19 lcid=0x400 f=0x0 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x400 f=0x1 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=19 lcid=0x400 f=0x2 hr=0x00000000 out="1/1/2000"
+bstrdate d=19 lcid=0x400 f=0x3 hr=0x00000000 out=""
+bstrdate d=19 lcid=0x400 f=0x40 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x400 f=0x80000000 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x400 f=0x80 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x800 f=0x0 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x800 f=0x1 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=19 lcid=0x800 f=0x2 hr=0x00000000 out="1/1/2000"
+bstrdate d=19 lcid=0x800 f=0x3 hr=0x00000000 out=""
+bstrdate d=19 lcid=0x800 f=0x40 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x800 f=0x80000000 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x800 f=0x80 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x0 f=0x0 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x0 f=0x1 hr=0x00000000 out="12:00:00 PM"
+bstrdate d=19 lcid=0x0 f=0x2 hr=0x00000000 out="1/1/2000"
+bstrdate d=19 lcid=0x0 f=0x3 hr=0x00000000 out=""
+bstrdate d=19 lcid=0x0 f=0x40 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x0 f=0x80000000 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x0 f=0x80 hr=0x00000000 out="1/1/2000 12:00:00 PM"
+bstrdate d=19 lcid=0x9999 f=0x0 hr=0x80004005 out=untouched
+bstrdate d=19 lcid=0x9999 f=0x1 hr=0x80004005 out=untouched
+bstrdate d=19 lcid=0x9999 f=0x2 hr=0x80004005 out=untouched
+bstrdate d=19 lcid=0x9999 f=0x3 hr=0x80004005 out=untouched
+bstrdate d=19 lcid=0x9999 f=0x40 hr=0x80004005 out=untouched
+bstrdate d=19 lcid=0x9999 f=0x80000000 hr=0x80004005 out=untouched
+bstrdate d=19 lcid=0x9999 f=0x80 hr=0x80004005 out=untouched
+nls d=19 lcid=0x409 date="1/1/2000" time="12:00:00 PM"
+nls d=19 lcid=0x407 date="01.01.2000" time="12:00:00"
+nls d=19 lcid=0x411 date="2000/01/01" time="12:00:00"
+nls d=19 lcid=0x809 date="01/01/2000" time="12:00:00"
+nls d=19 lcid=0x40c date="01/01/2000" time="12:00:00"
+bstrdate null-out faults
+locale 0x409 sshortdate="M/d/yyyy"
+locale 0x409 stimeformat="h:mm:ss tt"
+locale user sshortdate="M/d/yyyy"
+user_default_lcid=0x409 system_default_lcid=0x409
+xlocale 0x46d sshortdate="dd.MM.yy" icalendartype="1" stimeformat="H:mm:ss"
+xbstrdate v=1.00 lcid=0x46d f=0x0 hr=0x00000000 out="31.12.1899"
+xbstrdate v=1.00 lcid=0x46d f=0x40 hr=0x00000000 out="31.12.1899"
+xbstrdate v=1.00 lcid=0x46d f=0x8 hr=0x00000000 out="28.08.1317"
+xbstrdate v=1.00 lcid=0x46d f=0x80 hr=0x00000000 out="31.12.1899"
+xbstrdate v=1.00 lcid=0x46d f=0x100 hr=0x00000000 out="31.12.1899"
+xbstrdate v=1.00 lcid=0x46d f=0x80000000 hr=0x00000000 out="31.12.1899"
+xbstrdate v=1.00 lcid=0x46d f=0x10000000 hr=0x00000000 out="31.12.99 0:00:00"
+xbstrdate v=1.00 lcid=0x46d f=0x88 hr=0x00000000 out="28.08.1317"
+xnls v=1.00 lcid=0x46d date="31.12.99"
+xbstrdate v=36526.25 lcid=0x46d f=0x0 hr=0x00000000 out="01.01.00 6:00:00"
+xbstrdate v=36526.25 lcid=0x46d f=0x40 hr=0x00000000 out="01.01.2000 6:00:00"
+xbstrdate v=36526.25 lcid=0x46d f=0x8 hr=0x00000000 out="25.09.1420 6:00:00"
+xbstrdate v=36526.25 lcid=0x46d f=0x80 hr=0x00000000 out="01.01.00 6:00:00"
+xbstrdate v=36526.25 lcid=0x46d f=0x100 hr=0x00000000 out="01.01.00 6:00:00"
+xbstrdate v=36526.25 lcid=0x46d f=0x80000000 hr=0x00000000 out="01.01.00 6:00:00"
+xbstrdate v=36526.25 lcid=0x46d f=0x10000000 hr=0x00000000 out="01.01.00 6:00:00"
+xbstrdate v=36526.25 lcid=0x46d f=0x88 hr=0x00000000 out="25.09.1420 6:00:00"
+xnls v=36526.25 lcid=0x46d date="01.01.00"
+xbstrdate v=10958.00 lcid=0x46d f=0x0 hr=0x00000000 out="31.12.1929"
+xbstrdate v=10958.00 lcid=0x46d f=0x40 hr=0x00000000 out="31.12.1929"
+xbstrdate v=10958.00 lcid=0x46d f=0x8 hr=0x00000000 out="30.07.1348"
+xbstrdate v=10958.00 lcid=0x46d f=0x80 hr=0x00000000 out="31.12.1929"
+xbstrdate v=10958.00 lcid=0x46d f=0x100 hr=0x00000000 out="31.12.1929"
+xbstrdate v=10958.00 lcid=0x46d f=0x80000000 hr=0x00000000 out="31.12.1929"
+xbstrdate v=10958.00 lcid=0x46d f=0x10000000 hr=0x00000000 out="31.12.29 0:00:00"
+xbstrdate v=10958.00 lcid=0x46d f=0x88 hr=0x00000000 out="30.07.1348"
+xnls v=10958.00 lcid=0x46d date="31.12.29"
+xbstrdate v=11323.00 lcid=0x46d f=0x0 hr=0x00000000 out="31.12.1930"
+xbstrdate v=11323.00 lcid=0x46d f=0x40 hr=0x00000000 out="31.12.1930"
+xbstrdate v=11323.00 lcid=0x46d f=0x8 hr=0x00000000 out="11.08.1349"
+xbstrdate v=11323.00 lcid=0x46d f=0x80 hr=0x00000000 out="31.12.1930"
+xbstrdate v=11323.00 lcid=0x46d f=0x100 hr=0x00000000 out="31.12.1930"
+xbstrdate v=11323.00 lcid=0x46d f=0x80000000 hr=0x00000000 out="31.12.1930"
+xbstrdate v=11323.00 lcid=0x46d f=0x10000000 hr=0x00000000 out="31.12.30 0:00:00"
+xbstrdate v=11323.00 lcid=0x46d f=0x88 hr=0x00000000 out="11.08.1349"
+xnls v=11323.00 lcid=0x46d date="31.12.30"
+xbstrdate v=47848.00 lcid=0x46d f=0x0 hr=0x00000000 out="31.12.30"
+xbstrdate v=47848.00 lcid=0x46d f=0x40 hr=0x00000000 out="31.12.2030"
+xbstrdate v=47848.00 lcid=0x46d f=0x8 hr=0x00000000 out="07.09.1452"
+xbstrdate v=47848.00 lcid=0x46d f=0x80 hr=0x00000000 out="31.12.30"
+xbstrdate v=47848.00 lcid=0x46d f=0x100 hr=0x00000000 out="31.12.30"
+xbstrdate v=47848.00 lcid=0x46d f=0x80000000 hr=0x00000000 out="31.12.30"
+xbstrdate v=47848.00 lcid=0x46d f=0x10000000 hr=0x00000000 out="31.12.30 0:00:00"
+xbstrdate v=47848.00 lcid=0x46d f=0x88 hr=0x00000000 out="07.09.1452"
+xnls v=47848.00 lcid=0x46d date="31.12.30"
+xbstrdate v=47483.00 lcid=0x46d f=0x0 hr=0x00000000 out="31.12.29"
+xbstrdate v=47483.00 lcid=0x46d f=0x40 hr=0x00000000 out="31.12.2029"
+xbstrdate v=47483.00 lcid=0x46d f=0x8 hr=0x00000000 out="25.08.1451"
+xbstrdate v=47483.00 lcid=0x46d f=0x80 hr=0x00000000 out="31.12.29"
+xbstrdate v=47483.00 lcid=0x46d f=0x100 hr=0x00000000 out="31.12.29"
+xbstrdate v=47483.00 lcid=0x46d f=0x80000000 hr=0x00000000 out="31.12.29"
+xbstrdate v=47483.00 lcid=0x46d f=0x10000000 hr=0x00000000 out="31.12.29 0:00:00"
+xbstrdate v=47483.00 lcid=0x46d f=0x88 hr=0x00000000 out="25.08.1451"
+xnls v=47483.00 lcid=0x46d date="31.12.29"
+xbstrdate v=2958465.00 lcid=0x46d f=0x0 hr=0x00000000 out="31.12.9999"
+xbstrdate v=2958465.00 lcid=0x46d f=0x40 hr=0x00000000 out="31.12.9999"
+xbstrdate v=2958465.00 lcid=0x46d f=0x8 hr=0x00000000 out="03.04.9666"
+xbstrdate v=2958465.00 lcid=0x46d f=0x80 hr=0x00000000 out="31.12.9999"
+xbstrdate v=2958465.00 lcid=0x46d f=0x100 hr=0x00000000 out="31.12.9999"
+xbstrdate v=2958465.00 lcid=0x46d f=0x80000000 hr=0x00000000 out="31.12.9999"
+xbstrdate v=2958465.00 lcid=0x46d f=0x10000000 hr=0x00000000 out="31.12.99 0:00:00"
+xbstrdate v=2958465.00 lcid=0x46d f=0x88 hr=0x00000000 out="03.04.9666"
+xnls v=2958465.00 lcid=0x46d date="31.12.99"
+xlocale 0x423 sshortdate="dd.MM.yy" icalendartype="1" stimeformat="HH:mm:ss"
+xbstrdate v=1.00 lcid=0x423 f=0x0 hr=0x00000000 out="31.12.1899"
+xbstrdate v=1.00 lcid=0x423 f=0x40 hr=0x00000000 out="31.12.1899"
+xbstrdate v=1.00 lcid=0x423 f=0x8 hr=0x00000000 out="28.08.1317"
+xbstrdate v=1.00 lcid=0x423 f=0x80 hr=0x00000000 out="31.12.1899"
+xbstrdate v=1.00 lcid=0x423 f=0x100 hr=0x00000000 out="31.12.1899"
+xbstrdate v=1.00 lcid=0x423 f=0x80000000 hr=0x00000000 out="31.12.1899"
+xbstrdate v=1.00 lcid=0x423 f=0x10000000 hr=0x00000000 out="31.12.99 00:00:00"
+xbstrdate v=1.00 lcid=0x423 f=0x88 hr=0x00000000 out="28.08.1317"
+xnls v=1.00 lcid=0x423 date="31.12.99"
+xbstrdate v=36526.25 lcid=0x423 f=0x0 hr=0x00000000 out="01.01.00 06:00:00"
+xbstrdate v=36526.25 lcid=0x423 f=0x40 hr=0x00000000 out="01.01.2000 06:00:00"
+xbstrdate v=36526.25 lcid=0x423 f=0x8 hr=0x00000000 out="25.09.1420 06:00:00"
+xbstrdate v=36526.25 lcid=0x423 f=0x80 hr=0x00000000 out="01.01.00 06:00:00"
+xbstrdate v=36526.25 lcid=0x423 f=0x100 hr=0x00000000 out="01.01.00 06:00:00"
+xbstrdate v=36526.25 lcid=0x423 f=0x80000000 hr=0x00000000 out="01.01.00 06:00:00"
+xbstrdate v=36526.25 lcid=0x423 f=0x10000000 hr=0x00000000 out="01.01.00 06:00:00"
+xbstrdate v=36526.25 lcid=0x423 f=0x88 hr=0x00000000 out="25.09.1420 06:00:00"
+xnls v=36526.25 lcid=0x423 date="01.01.00"
+xbstrdate v=10958.00 lcid=0x423 f=0x0 hr=0x00000000 out="31.12.1929"
+xbstrdate v=10958.00 lcid=0x423 f=0x40 hr=0x00000000 out="31.12.1929"
+xbstrdate v=10958.00 lcid=0x423 f=0x8 hr=0x00000000 out="30.07.1348"
+xbstrdate v=10958.00 lcid=0x423 f=0x80 hr=0x00000000 out="31.12.1929"
+xbstrdate v=10958.00 lcid=0x423 f=0x100 hr=0x00000000 out="31.12.1929"
+xbstrdate v=10958.00 lcid=0x423 f=0x80000000 hr=0x00000000 out="31.12.1929"
+xbstrdate v=10958.00 lcid=0x423 f=0x10000000 hr=0x00000000 out="31.12.29 00:00:00"
+xbstrdate v=10958.00 lcid=0x423 f=0x88 hr=0x00000000 out="30.07.1348"
+xnls v=10958.00 lcid=0x423 date="31.12.29"
+xbstrdate v=11323.00 lcid=0x423 f=0x0 hr=0x00000000 out="31.12.1930"
+xbstrdate v=11323.00 lcid=0x423 f=0x40 hr=0x00000000 out="31.12.1930"
+xbstrdate v=11323.00 lcid=0x423 f=0x8 hr=0x00000000 out="11.08.1349"
+xbstrdate v=11323.00 lcid=0x423 f=0x80 hr=0x00000000 out="31.12.1930"
+xbstrdate v=11323.00 lcid=0x423 f=0x100 hr=0x00000000 out="31.12.1930"
+xbstrdate v=11323.00 lcid=0x423 f=0x80000000 hr=0x00000000 out="31.12.1930"
+xbstrdate v=11323.00 lcid=0x423 f=0x10000000 hr=0x00000000 out="31.12.30 00:00:00"
+xbstrdate v=11323.00 lcid=0x423 f=0x88 hr=0x00000000 out="11.08.1349"
+xnls v=11323.00 lcid=0x423 date="31.12.30"
+xbstrdate v=47848.00 lcid=0x423 f=0x0 hr=0x00000000 out="31.12.30"
+xbstrdate v=47848.00 lcid=0x423 f=0x40 hr=0x00000000 out="31.12.2030"
+xbstrdate v=47848.00 lcid=0x423 f=0x8 hr=0x00000000 out="07.09.1452"
+xbstrdate v=47848.00 lcid=0x423 f=0x80 hr=0x00000000 out="31.12.30"
+xbstrdate v=47848.00 lcid=0x423 f=0x100 hr=0x00000000 out="31.12.30"
+xbstrdate v=47848.00 lcid=0x423 f=0x80000000 hr=0x00000000 out="31.12.30"
+xbstrdate v=47848.00 lcid=0x423 f=0x10000000 hr=0x00000000 out="31.12.30 00:00:00"
+xbstrdate v=47848.00 lcid=0x423 f=0x88 hr=0x00000000 out="07.09.1452"
+xnls v=47848.00 lcid=0x423 date="31.12.30"
+xbstrdate v=47483.00 lcid=0x423 f=0x0 hr=0x00000000 out="31.12.29"
+xbstrdate v=47483.00 lcid=0x423 f=0x40 hr=0x00000000 out="31.12.2029"
+xbstrdate v=47483.00 lcid=0x423 f=0x8 hr=0x00000000 out="25.08.1451"
+xbstrdate v=47483.00 lcid=0x423 f=0x80 hr=0x00000000 out="31.12.29"
+xbstrdate v=47483.00 lcid=0x423 f=0x100 hr=0x00000000 out="31.12.29"
+xbstrdate v=47483.00 lcid=0x423 f=0x80000000 hr=0x00000000 out="31.12.29"
+xbstrdate v=47483.00 lcid=0x423 f=0x10000000 hr=0x00000000 out="31.12.29 00:00:00"
+xbstrdate v=47483.00 lcid=0x423 f=0x88 hr=0x00000000 out="25.08.1451"
+xnls v=47483.00 lcid=0x423 date="31.12.29"
+xbstrdate v=2958465.00 lcid=0x423 f=0x0 hr=0x00000000 out="31.12.9999"
+xbstrdate v=2958465.00 lcid=0x423 f=0x40 hr=0x00000000 out="31.12.9999"
+xbstrdate v=2958465.00 lcid=0x423 f=0x8 hr=0x00000000 out="03.04.9666"
+xbstrdate v=2958465.00 lcid=0x423 f=0x80 hr=0x00000000 out="31.12.9999"
+xbstrdate v=2958465.00 lcid=0x423 f=0x100 hr=0x00000000 out="31.12.9999"
+xbstrdate v=2958465.00 lcid=0x423 f=0x80000000 hr=0x00000000 out="31.12.9999"
+xbstrdate v=2958465.00 lcid=0x423 f=0x10000000 hr=0x00000000 out="31.12.99 00:00:00"
+xbstrdate v=2958465.00 lcid=0x423 f=0x88 hr=0x00000000 out="03.04.9666"
+xnls v=2958465.00 lcid=0x423 date="31.12.99"
+xlocale 0x445 sshortdate="dd-MM-yy" icalendartype="1" stimeformat="HH.mm.ss"
+xbstrdate v=1.00 lcid=0x445 f=0x0 hr=0x00000000 out="31-12-1899"
+xbstrdate v=1.00 lcid=0x445 f=0x40 hr=0x00000000 out="31-12-1899"
+xbstrdate v=1.00 lcid=0x445 f=0x8 hr=0x00000000 out="28-08-1317"
+xbstrdate v=1.00 lcid=0x445 f=0x80 hr=0x00000000 out="31-12-1899"
+xbstrdate v=1.00 lcid=0x445 f=0x100 hr=0x00000000 out="31-12-1899"
+xbstrdate v=1.00 lcid=0x445 f=0x80000000 hr=0x00000000 out="31-12-1899"
+xbstrdate v=1.00 lcid=0x445 f=0x10000000 hr=0x00000000 out="31-12-99 00.00.00"
+xbstrdate v=1.00 lcid=0x445 f=0x88 hr=0x00000000 out="28-08-1317"
+xnls v=1.00 lcid=0x445 date="31-12-99"
+xbstrdate v=36526.25 lcid=0x445 f=0x0 hr=0x00000000 out="01-01-00 06.00.00"
+xbstrdate v=36526.25 lcid=0x445 f=0x40 hr=0x00000000 out="01-01-2000 06.00.00"
+xbstrdate v=36526.25 lcid=0x445 f=0x8 hr=0x00000000 out="25-09-1420 06.00.00"
+xbstrdate v=36526.25 lcid=0x445 f=0x80 hr=0x00000000 out="01-01-00 06.00.00"
+xbstrdate v=36526.25 lcid=0x445 f=0x100 hr=0x00000000 out="01-01-00 06.00.00"
+xbstrdate v=36526.25 lcid=0x445 f=0x80000000 hr=0x00000000 out="01-01-00 06.00.00"
+xbstrdate v=36526.25 lcid=0x445 f=0x10000000 hr=0x00000000 out="01-01-00 06.00.00"
+xbstrdate v=36526.25 lcid=0x445 f=0x88 hr=0x00000000 out="25-09-1420 06.00.00"
+xnls v=36526.25 lcid=0x445 date="01-01-00"
+xbstrdate v=10958.00 lcid=0x445 f=0x0 hr=0x00000000 out="31-12-1929"
+xbstrdate v=10958.00 lcid=0x445 f=0x40 hr=0x00000000 out="31-12-1929"
+xbstrdate v=10958.00 lcid=0x445 f=0x8 hr=0x00000000 out="30-07-1348"
+xbstrdate v=10958.00 lcid=0x445 f=0x80 hr=0x00000000 out="31-12-1929"
+xbstrdate v=10958.00 lcid=0x445 f=0x100 hr=0x00000000 out="31-12-1929"
+xbstrdate v=10958.00 lcid=0x445 f=0x80000000 hr=0x00000000 out="31-12-1929"
+xbstrdate v=10958.00 lcid=0x445 f=0x10000000 hr=0x00000000 out="31-12-29 00.00.00"
+xbstrdate v=10958.00 lcid=0x445 f=0x88 hr=0x00000000 out="30-07-1348"
+xnls v=10958.00 lcid=0x445 date="31-12-29"
+xbstrdate v=11323.00 lcid=0x445 f=0x0 hr=0x00000000 out="31-12-1930"
+xbstrdate v=11323.00 lcid=0x445 f=0x40 hr=0x00000000 out="31-12-1930"
+xbstrdate v=11323.00 lcid=0x445 f=0x8 hr=0x00000000 out="11-08-1349"
+xbstrdate v=11323.00 lcid=0x445 f=0x80 hr=0x00000000 out="31-12-1930"
+xbstrdate v=11323.00 lcid=0x445 f=0x100 hr=0x00000000 out="31-12-1930"
+xbstrdate v=11323.00 lcid=0x445 f=0x80000000 hr=0x00000000 out="31-12-1930"
+xbstrdate v=11323.00 lcid=0x445 f=0x10000000 hr=0x00000000 out="31-12-30 00.00.00"
+xbstrdate v=11323.00 lcid=0x445 f=0x88 hr=0x00000000 out="11-08-1349"
+xnls v=11323.00 lcid=0x445 date="31-12-30"
+xbstrdate v=47848.00 lcid=0x445 f=0x0 hr=0x00000000 out="31-12-30"
+xbstrdate v=47848.00 lcid=0x445 f=0x40 hr=0x00000000 out="31-12-2030"
+xbstrdate v=47848.00 lcid=0x445 f=0x8 hr=0x00000000 out="07-09-1452"
+xbstrdate v=47848.00 lcid=0x445 f=0x80 hr=0x00000000 out="31-12-30"
+xbstrdate v=47848.00 lcid=0x445 f=0x100 hr=0x00000000 out="31-12-30"
+xbstrdate v=47848.00 lcid=0x445 f=0x80000000 hr=0x00000000 out="31-12-30"
+xbstrdate v=47848.00 lcid=0x445 f=0x10000000 hr=0x00000000 out="31-12-30 00.00.00"
+xbstrdate v=47848.00 lcid=0x445 f=0x88 hr=0x00000000 out="07-09-1452"
+xnls v=47848.00 lcid=0x445 date="31-12-30"
+xbstrdate v=47483.00 lcid=0x445 f=0x0 hr=0x00000000 out="31-12-29"
+xbstrdate v=47483.00 lcid=0x445 f=0x40 hr=0x00000000 out="31-12-2029"
+xbstrdate v=47483.00 lcid=0x445 f=0x8 hr=0x00000000 out="25-08-1451"
+xbstrdate v=47483.00 lcid=0x445 f=0x80 hr=0x00000000 out="31-12-29"
+xbstrdate v=47483.00 lcid=0x445 f=0x100 hr=0x00000000 out="31-12-29"
+xbstrdate v=47483.00 lcid=0x445 f=0x80000000 hr=0x00000000 out="31-12-29"
+xbstrdate v=47483.00 lcid=0x445 f=0x10000000 hr=0x00000000 out="31-12-29 00.00.00"
+xbstrdate v=47483.00 lcid=0x445 f=0x88 hr=0x00000000 out="25-08-1451"
+xnls v=47483.00 lcid=0x445 date="31-12-29"
+xbstrdate v=2958465.00 lcid=0x445 f=0x0 hr=0x00000000 out="31-12-9999"
+xbstrdate v=2958465.00 lcid=0x445 f=0x40 hr=0x00000000 out="31-12-9999"
+xbstrdate v=2958465.00 lcid=0x445 f=0x8 hr=0x00000000 out="03-04-9666"
+xbstrdate v=2958465.00 lcid=0x445 f=0x80 hr=0x00000000 out="31-12-9999"
+xbstrdate v=2958465.00 lcid=0x445 f=0x100 hr=0x00000000 out="31-12-9999"
+xbstrdate v=2958465.00 lcid=0x445 f=0x80000000 hr=0x00000000 out="31-12-9999"
+xbstrdate v=2958465.00 lcid=0x445 f=0x10000000 hr=0x00000000 out="31-12-99 00.00.00"
+xbstrdate v=2958465.00 lcid=0x445 f=0x88 hr=0x00000000 out="03-04-9666"
+xnls v=2958465.00 lcid=0x445 date="31-12-99"
+xlocale 0x41e sshortdate="d/M/yyyy" icalendartype="7" stimeformat="H:mm:ss"
+xbstrdate v=1.00 lcid=0x41e f=0x0 hr=0x00000000 out="31/12/2442"
+xbstrdate v=1.00 lcid=0x41e f=0x40 hr=0x00000000 out="31/12/2442"
+xbstrdate v=1.00 lcid=0x41e f=0x8 hr=0x00000000 out="28/8/1860"
+xbstrdate v=1.00 lcid=0x41e f=0x80 hr=0x00000000 out="31/12/2442"
+xbstrdate v=1.00 lcid=0x41e f=0x100 hr=0x00000000 out="31/12/1899"
+xbstrdate v=1.00 lcid=0x41e f=0x80000000 hr=0x00000000 out="31/12/2442"
+xbstrdate v=1.00 lcid=0x41e f=0x10000000 hr=0x00000000 out="31/12/2442 0:00:00"
+xbstrdate v=1.00 lcid=0x41e f=0x88 hr=0x00000000 out="28/8/1860"
+xnls v=1.00 lcid=0x41e date="31/12/2442"
+xbstrdate v=36526.25 lcid=0x41e f=0x0 hr=0x00000000 out="1/1/2543 6:00:00"
+xbstrdate v=36526.25 lcid=0x41e f=0x40 hr=0x00000000 out="1/1/2543 6:00:00"
+xbstrdate v=36526.25 lcid=0x41e f=0x8 hr=0x00000000 out="25/9/1963 6:00:00"
+xbstrdate v=36526.25 lcid=0x41e f=0x80 hr=0x00000000 out="1/1/2543 6:00:00"
+xbstrdate v=36526.25 lcid=0x41e f=0x100 hr=0x00000000 out="1/1/2000 6:00:00"
+xbstrdate v=36526.25 lcid=0x41e f=0x80000000 hr=0x00000000 out="1/1/2543 6:00:00"
+xbstrdate v=36526.25 lcid=0x41e f=0x10000000 hr=0x00000000 out="1/1/2543 6:00:00"
+xbstrdate v=36526.25 lcid=0x41e f=0x88 hr=0x00000000 out="25/9/1963 6:00:00"
+xnls v=36526.25 lcid=0x41e date="1/1/2543"
+xbstrdate v=10958.00 lcid=0x41e f=0x0 hr=0x00000000 out="31/12/2472"
+xbstrdate v=10958.00 lcid=0x41e f=0x40 hr=0x00000000 out="31/12/2472"
+xbstrdate v=10958.00 lcid=0x41e f=0x8 hr=0x00000000 out="30/7/1891"
+xbstrdate v=10958.00 lcid=0x41e f=0x80 hr=0x00000000 out="31/12/2472"
+xbstrdate v=10958.00 lcid=0x41e f=0x100 hr=0x00000000 out="31/12/1929"
+xbstrdate v=10958.00 lcid=0x41e f=0x80000000 hr=0x00000000 out="31/12/2472"
+xbstrdate v=10958.00 lcid=0x41e f=0x10000000 hr=0x00000000 out="31/12/2472 0:00:00"
+xbstrdate v=10958.00 lcid=0x41e f=0x88 hr=0x00000000 out="30/7/1891"
+xnls v=10958.00 lcid=0x41e date="31/12/2472"
+xbstrdate v=11323.00 lcid=0x41e f=0x0 hr=0x00000000 out="31/12/2473"
+xbstrdate v=11323.00 lcid=0x41e f=0x40 hr=0x00000000 out="31/12/2473"
+xbstrdate v=11323.00 lcid=0x41e f=0x8 hr=0x00000000 out="11/8/1892"
+xbstrdate v=11323.00 lcid=0x41e f=0x80 hr=0x00000000 out="31/12/2473"
+xbstrdate v=11323.00 lcid=0x41e f=0x100 hr=0x00000000 out="31/12/1930"
+xbstrdate v=11323.00 lcid=0x41e f=0x80000000 hr=0x00000000 out="31/12/2473"
+xbstrdate v=11323.00 lcid=0x41e f=0x10000000 hr=0x00000000 out="31/12/2473 0:00:00"
+xbstrdate v=11323.00 lcid=0x41e f=0x88 hr=0x00000000 out="11/8/1892"
+xnls v=11323.00 lcid=0x41e date="31/12/2473"
+xbstrdate v=47848.00 lcid=0x41e f=0x0 hr=0x00000000 out="31/12/2573"
+xbstrdate v=47848.00 lcid=0x41e f=0x40 hr=0x00000000 out="31/12/2573"
+xbstrdate v=47848.00 lcid=0x41e f=0x8 hr=0x00000000 out="7/9/1995"
+xbstrdate v=47848.00 lcid=0x41e f=0x80 hr=0x00000000 out="31/12/2573"
+xbstrdate v=47848.00 lcid=0x41e f=0x100 hr=0x00000000 out="31/12/2030"
+xbstrdate v=47848.00 lcid=0x41e f=0x80000000 hr=0x00000000 out="31/12/2573"
+xbstrdate v=47848.00 lcid=0x41e f=0x10000000 hr=0x00000000 out="31/12/2573 0:00:00"
+xbstrdate v=47848.00 lcid=0x41e f=0x88 hr=0x00000000 out="7/9/1995"
+xnls v=47848.00 lcid=0x41e date="31/12/2573"
+xbstrdate v=47483.00 lcid=0x41e f=0x0 hr=0x00000000 out="31/12/2572"
+xbstrdate v=47483.00 lcid=0x41e f=0x40 hr=0x00000000 out="31/12/2572"
+xbstrdate v=47483.00 lcid=0x41e f=0x8 hr=0x00000000 out="25/8/1994"
+xbstrdate v=47483.00 lcid=0x41e f=0x80 hr=0x00000000 out="31/12/2572"
+xbstrdate v=47483.00 lcid=0x41e f=0x100 hr=0x00000000 out="31/12/2029"
+xbstrdate v=47483.00 lcid=0x41e f=0x80000000 hr=0x00000000 out="31/12/2572"
+xbstrdate v=47483.00 lcid=0x41e f=0x10000000 hr=0x00000000 out="31/12/2572 0:00:00"
+xbstrdate v=47483.00 lcid=0x41e f=0x88 hr=0x00000000 out="25/8/1994"
+xnls v=47483.00 lcid=0x41e date="31/12/2572"
+xbstrdate v=2958465.00 lcid=0x41e f=0x0 hr=0x00000000 out="31/12/10542"
+xbstrdate v=2958465.00 lcid=0x41e f=0x40 hr=0x00000000 out="31/12/10542"
+xbstrdate v=2958465.00 lcid=0x41e f=0x8 hr=0x00000000 out="3/4/10209"
+xbstrdate v=2958465.00 lcid=0x41e f=0x80 hr=0x00000000 out="31/12/10542"
+xbstrdate v=2958465.00 lcid=0x41e f=0x100 hr=0x00000000 out="31/12/9999"
+xbstrdate v=2958465.00 lcid=0x41e f=0x80000000 hr=0x00000000 out="31/12/10542"
+xbstrdate v=2958465.00 lcid=0x41e f=0x10000000 hr=0x00000000 out="31/12/10542 0:00:00"
+xbstrdate v=2958465.00 lcid=0x41e f=0x88 hr=0x00000000 out="3/4/10209"
+xnls v=2958465.00 lcid=0x41e date="31/12/10542"
+xlocale 0x401 sshortdate="dd/MM/yyyy" icalendartype="23" stimeformat="hh:mm:ss tt"
+xbstrdate v=1.00 lcid=0x401 f=0x0 hr=0x00000000 out="31/12/1899"
+xbstrdate v=1.00 lcid=0x401 f=0x40 hr=0x00000000 out="31/12/1899"
+xbstrdate v=1.00 lcid=0x401 f=0x8 hr=0x00000000 out="28/08/1317"
+xbstrdate v=1.00 lcid=0x401 f=0x80 hr=0x00000000 out="31/12/1899"
+xbstrdate v=1.00 lcid=0x401 f=0x100 hr=0x00000000 out="31/12/1899"
+xbstrdate v=1.00 lcid=0x401 f=0x80000000 hr=0x00000000 out="31/12/1899"
+xbstrdate v=1.00 lcid=0x401 f=0x10000000 hr=0x80070057 out=-
+xbstrdate v=1.00 lcid=0x401 f=0x88 hr=0x00000000 out="28/08/1317"
+xnls v=1.00 lcid=0x401 date=""
+xbstrdate v=36526.25 lcid=0x401 f=0x0 hr=0x00000000 out="01/01/2000 06:00:00 \u0635"
+xbstrdate v=36526.25 lcid=0x401 f=0x40 hr=0x00000000 out="01/01/2000 06:00:00 \u0635"
+xbstrdate v=36526.25 lcid=0x401 f=0x8 hr=0x00000000 out="25/09/1420 06:00:00 \u0635"
+xbstrdate v=36526.25 lcid=0x401 f=0x80 hr=0x00000000 out="01/01/2000 06:00:00 \u0635"
+xbstrdate v=36526.25 lcid=0x401 f=0x100 hr=0x00000000 out="01/01/2000 06:00:00 \u0635"
+xbstrdate v=36526.25 lcid=0x401 f=0x80000000 hr=0x00000000 out="01/01/2000 06:00:00 \u0635"
+xbstrdate v=36526.25 lcid=0x401 f=0x10000000 hr=0x00000000 out="24/09/20 06:00:00 \u0635"
+xbstrdate v=36526.25 lcid=0x401 f=0x88 hr=0x00000000 out="25/09/1420 06:00:00 \u0635"
+xnls v=36526.25 lcid=0x401 date="24/09/20"
+xbstrdate v=10958.00 lcid=0x401 f=0x0 hr=0x00000000 out="31/12/1929"
+xbstrdate v=10958.00 lcid=0x401 f=0x40 hr=0x00000000 out="31/12/1929"
+xbstrdate v=10958.00 lcid=0x401 f=0x8 hr=0x00000000 out="30/07/1348"
+xbstrdate v=10958.00 lcid=0x401 f=0x80 hr=0x00000000 out="31/12/1929"
+xbstrdate v=10958.00 lcid=0x401 f=0x100 hr=0x00000000 out="31/12/1929"
+xbstrdate v=10958.00 lcid=0x401 f=0x80000000 hr=0x00000000 out="31/12/1929"
+xbstrdate v=10958.00 lcid=0x401 f=0x10000000 hr=0x00000000 out="01/08/48 12:00:00 \u0635"
+xbstrdate v=10958.00 lcid=0x401 f=0x88 hr=0x00000000 out="30/07/1348"
+xnls v=10958.00 lcid=0x401 date="01/08/48"
+xbstrdate v=11323.00 lcid=0x401 f=0x0 hr=0x00000000 out="31/12/1930"
+xbstrdate v=11323.00 lcid=0x401 f=0x40 hr=0x00000000 out="31/12/1930"
+xbstrdate v=11323.00 lcid=0x401 f=0x8 hr=0x00000000 out="11/08/1349"
+xbstrdate v=11323.00 lcid=0x401 f=0x80 hr=0x00000000 out="31/12/1930"
+xbstrdate v=11323.00 lcid=0x401 f=0x100 hr=0x00000000 out="31/12/1930"
+xbstrdate v=11323.00 lcid=0x401 f=0x80000000 hr=0x00000000 out="31/12/1930"
+xbstrdate v=11323.00 lcid=0x401 f=0x10000000 hr=0x00000000 out="11/08/49 12:00:00 \u0635"
+xbstrdate v=11323.00 lcid=0x401 f=0x88 hr=0x00000000 out="11/08/1349"
+xnls v=11323.00 lcid=0x401 date="11/08/49"
+xbstrdate v=47848.00 lcid=0x401 f=0x0 hr=0x00000000 out="31/12/2030"
+xbstrdate v=47848.00 lcid=0x401 f=0x40 hr=0x00000000 out="31/12/2030"
+xbstrdate v=47848.00 lcid=0x401 f=0x8 hr=0x00000000 out="07/09/1452"
+xbstrdate v=47848.00 lcid=0x401 f=0x80 hr=0x00000000 out="31/12/2030"
+xbstrdate v=47848.00 lcid=0x401 f=0x100 hr=0x00000000 out="31/12/2030"
+xbstrdate v=47848.00 lcid=0x401 f=0x80000000 hr=0x00000000 out="31/12/2030"
+xbstrdate v=47848.00 lcid=0x401 f=0x10000000 hr=0x00000000 out="06/09/52 12:00:00 \u0635"
+xbstrdate v=47848.00 lcid=0x401 f=0x88 hr=0x00000000 out="07/09/1452"
+xnls v=47848.00 lcid=0x401 date="06/09/52"
+xbstrdate v=47483.00 lcid=0x401 f=0x0 hr=0x00000000 out="31/12/2029"
+xbstrdate v=47483.00 lcid=0x401 f=0x40 hr=0x00000000 out="31/12/2029"
+xbstrdate v=47483.00 lcid=0x401 f=0x8 hr=0x00000000 out="25/08/1451"
+xbstrdate v=47483.00 lcid=0x401 f=0x80 hr=0x00000000 out="31/12/2029"
+xbstrdate v=47483.00 lcid=0x401 f=0x100 hr=0x00000000 out="31/12/2029"
+xbstrdate v=47483.00 lcid=0x401 f=0x80000000 hr=0x00000000 out="31/12/2029"
+xbstrdate v=47483.00 lcid=0x401 f=0x10000000 hr=0x00000000 out="25/08/51 12:00:00 \u0635"
+xbstrdate v=47483.00 lcid=0x401 f=0x88 hr=0x00000000 out="25/08/1451"
+xnls v=47483.00 lcid=0x401 date="25/08/51"
+xbstrdate v=2958465.00 lcid=0x401 f=0x0 hr=0x00000000 out="31/12/9999"
+xbstrdate v=2958465.00 lcid=0x401 f=0x40 hr=0x00000000 out="31/12/9999"
+xbstrdate v=2958465.00 lcid=0x401 f=0x8 hr=0x00000000 out="03/04/9666"
+xbstrdate v=2958465.00 lcid=0x401 f=0x80 hr=0x00000000 out="31/12/9999"
+xbstrdate v=2958465.00 lcid=0x401 f=0x100 hr=0x00000000 out="31/12/9999"
+xbstrdate v=2958465.00 lcid=0x401 f=0x80000000 hr=0x00000000 out="31/12/9999"
+xbstrdate v=2958465.00 lcid=0x401 f=0x10000000 hr=0x80070057 out=-
+xbstrdate v=2958465.00 lcid=0x401 f=0x88 hr=0x00000000 out="03/04/9666"
+xnls v=2958465.00 lcid=0x401 date=""
+xlocale 0x40d sshortdate="dd/MM/yyyy" icalendartype="1" stimeformat="HH:mm:ss"
+xbstrdate v=1.00 lcid=0x40d f=0x0 hr=0x00000000 out="31/12/1899"
+xbstrdate v=1.00 lcid=0x40d f=0x40 hr=0x00000000 out="31/12/1899"
+xbstrdate v=1.00 lcid=0x40d f=0x8 hr=0x00000000 out="28/08/1317"
+xbstrdate v=1.00 lcid=0x40d f=0x80 hr=0x00000000 out="31/12/1899"
+xbstrdate v=1.00 lcid=0x40d f=0x100 hr=0x00000000 out="31/12/1899"
+xbstrdate v=1.00 lcid=0x40d f=0x80000000 hr=0x00000000 out="31/12/1899"
+xbstrdate v=1.00 lcid=0x40d f=0x10000000 hr=0x00000000 out="31/12/1899 00:00:00"
+xbstrdate v=1.00 lcid=0x40d f=0x88 hr=0x00000000 out="28/08/1317"
+xnls v=1.00 lcid=0x40d date="31/12/1899"
+xbstrdate v=36526.25 lcid=0x40d f=0x0 hr=0x00000000 out="01/01/2000 06:00:00"
+xbstrdate v=36526.25 lcid=0x40d f=0x40 hr=0x00000000 out="01/01/2000 06:00:00"
+xbstrdate v=36526.25 lcid=0x40d f=0x8 hr=0x00000000 out="25/09/1420 06:00:00"
+xbstrdate v=36526.25 lcid=0x40d f=0x80 hr=0x00000000 out="01/01/2000 06:00:00"
+xbstrdate v=36526.25 lcid=0x40d f=0x100 hr=0x00000000 out="01/01/2000 06:00:00"
+xbstrdate v=36526.25 lcid=0x40d f=0x80000000 hr=0x00000000 out="01/01/2000 06:00:00"
+xbstrdate v=36526.25 lcid=0x40d f=0x10000000 hr=0x00000000 out="01/01/2000 06:00:00"
+xbstrdate v=36526.25 lcid=0x40d f=0x88 hr=0x00000000 out="25/09/1420 06:00:00"
+xnls v=36526.25 lcid=0x40d date="01/01/2000"
+xbstrdate v=10958.00 lcid=0x40d f=0x0 hr=0x00000000 out="31/12/1929"
+xbstrdate v=10958.00 lcid=0x40d f=0x40 hr=0x00000000 out="31/12/1929"
+xbstrdate v=10958.00 lcid=0x40d f=0x8 hr=0x00000000 out="30/07/1348"
+xbstrdate v=10958.00 lcid=0x40d f=0x80 hr=0x00000000 out="31/12/1929"
+xbstrdate v=10958.00 lcid=0x40d f=0x100 hr=0x00000000 out="31/12/1929"
+xbstrdate v=10958.00 lcid=0x40d f=0x80000000 hr=0x00000000 out="31/12/1929"
+xbstrdate v=10958.00 lcid=0x40d f=0x10000000 hr=0x00000000 out="31/12/1929 00:00:00"
+xbstrdate v=10958.00 lcid=0x40d f=0x88 hr=0x00000000 out="30/07/1348"
+xnls v=10958.00 lcid=0x40d date="31/12/1929"
+xbstrdate v=11323.00 lcid=0x40d f=0x0 hr=0x00000000 out="31/12/1930"
+xbstrdate v=11323.00 lcid=0x40d f=0x40 hr=0x00000000 out="31/12/1930"
+xbstrdate v=11323.00 lcid=0x40d f=0x8 hr=0x00000000 out="11/08/1349"
+xbstrdate v=11323.00 lcid=0x40d f=0x80 hr=0x00000000 out="31/12/1930"
+xbstrdate v=11323.00 lcid=0x40d f=0x100 hr=0x00000000 out="31/12/1930"
+xbstrdate v=11323.00 lcid=0x40d f=0x80000000 hr=0x00000000 out="31/12/1930"
+xbstrdate v=11323.00 lcid=0x40d f=0x10000000 hr=0x00000000 out="31/12/1930 00:00:00"
+xbstrdate v=11323.00 lcid=0x40d f=0x88 hr=0x00000000 out="11/08/1349"
+xnls v=11323.00 lcid=0x40d date="31/12/1930"
+xbstrdate v=47848.00 lcid=0x40d f=0x0 hr=0x00000000 out="31/12/2030"
+xbstrdate v=47848.00 lcid=0x40d f=0x40 hr=0x00000000 out="31/12/2030"
+xbstrdate v=47848.00 lcid=0x40d f=0x8 hr=0x00000000 out="07/09/1452"
+xbstrdate v=47848.00 lcid=0x40d f=0x80 hr=0x00000000 out="31/12/2030"
+xbstrdate v=47848.00 lcid=0x40d f=0x100 hr=0x00000000 out="31/12/2030"
+xbstrdate v=47848.00 lcid=0x40d f=0x80000000 hr=0x00000000 out="31/12/2030"
+xbstrdate v=47848.00 lcid=0x40d f=0x10000000 hr=0x00000000 out="31/12/2030 00:00:00"
+xbstrdate v=47848.00 lcid=0x40d f=0x88 hr=0x00000000 out="07/09/1452"
+xnls v=47848.00 lcid=0x40d date="31/12/2030"
+xbstrdate v=47483.00 lcid=0x40d f=0x0 hr=0x00000000 out="31/12/2029"
+xbstrdate v=47483.00 lcid=0x40d f=0x40 hr=0x00000000 out="31/12/2029"
+xbstrdate v=47483.00 lcid=0x40d f=0x8 hr=0x00000000 out="25/08/1451"
+xbstrdate v=47483.00 lcid=0x40d f=0x80 hr=0x00000000 out="31/12/2029"
+xbstrdate v=47483.00 lcid=0x40d f=0x100 hr=0x00000000 out="31/12/2029"
+xbstrdate v=47483.00 lcid=0x40d f=0x80000000 hr=0x00000000 out="31/12/2029"
+xbstrdate v=47483.00 lcid=0x40d f=0x10000000 hr=0x00000000 out="31/12/2029 00:00:00"
+xbstrdate v=47483.00 lcid=0x40d f=0x88 hr=0x00000000 out="25/08/1451"
+xnls v=47483.00 lcid=0x40d date="31/12/2029"
+xbstrdate v=2958465.00 lcid=0x40d f=0x0 hr=0x00000000 out="31/12/9999"
+xbstrdate v=2958465.00 lcid=0x40d f=0x40 hr=0x00000000 out="31/12/9999"
+xbstrdate v=2958465.00 lcid=0x40d f=0x8 hr=0x00000000 out="03/04/9666"
+xbstrdate v=2958465.00 lcid=0x40d f=0x80 hr=0x00000000 out="31/12/9999"
+xbstrdate v=2958465.00 lcid=0x40d f=0x100 hr=0x00000000 out="31/12/9999"
+xbstrdate v=2958465.00 lcid=0x40d f=0x80000000 hr=0x00000000 out="31/12/9999"
+xbstrdate v=2958465.00 lcid=0x40d f=0x10000000 hr=0x00000000 out="31/12/9999 00:00:00"
+xbstrdate v=2958465.00 lcid=0x40d f=0x88 hr=0x00000000 out="03/04/9666"
+xnls v=2958465.00 lcid=0x40d date="31/12/9999"
+frame reserved
+  factory CreateInstance iid="{B196B28D-BAB4-101A-B69C-00AA00341D07}"
+  page SetPageSite site
+  site GetLocaleID hr=0x00000000 lcid=0x409
+  site GetPageContainer hr=0x80004001 out=untouched
+  site TranslateAccelerator hr=0x00000001
+  page GetPageInfo cb_in=28
+  page SetObjects n=1 objs=set
+  page Activate rect=(0,0,318,185) modal=1 parent_class="#32770" root_class="#32770" root_caption="Cap Properties" parent_is_root=0 root_style=0x84c820c4
+  site OnStatusChange(DIRTY) hr=0x00000000
+  page Show 5
+  page Apply
+  page Apply
+  page Deactivate
+  hr=0x00000000 refs_after=0
+frame pvreserved
+  factory CreateInstance iid="{B196B28D-BAB4-101A-B69C-00AA00341D07}"
+  page SetPageSite site
+  site GetLocaleID hr=0x00000000 lcid=0x409
+  site GetPageContainer hr=0x80004001 out=untouched
+  site TranslateAccelerator hr=0x00000001
+  page GetPageInfo cb_in=28
+  page SetObjects n=1 objs=set
+  page Activate rect=(0,0,318,185) modal=1 parent_class="#32770" root_class="#32770" root_caption="Cap Properties" parent_is_root=0 root_style=0x84c820c4
+  site OnStatusChange(DIRTY) hr=0x00000000
+  page Show 5
+  page Apply
+  page Apply
+  page Deactivate
+  hr=0x00000000 refs_after=0
+frame null-objs
+  hr=0x80070057 refs_after=0
+frame null-pages
+  hr=0x80070057 refs_after=0
+frame missing-page
+  hr=0x80004005 refs_after=0
+frame zero-pages
+  hr=0x80004005 refs_after=0
+frame zero-objects
+  factory CreateInstance iid="{B196B28D-BAB4-101A-B69C-00AA00341D07}"
+  page SetPageSite site
+  site GetLocaleID hr=0x00000000 lcid=0x409
+  site GetPageContainer hr=0x80004001 out=untouched
+  site TranslateAccelerator hr=0x00000001
+  page GetPageInfo cb_in=28
+  page SetObjects n=0 objs=set
+  page Activate rect=(0,0,318,185) modal=1 parent_class="#32770" root_class="#32770" root_caption="Cap Properties" parent_is_root=0 root_style=0x84c820c4
+  site OnStatusChange(DIRTY) hr=0x00000000
+  page Show 5
+  page Apply
+  page Apply
+  page Deactivate
+  hr=0x00000000 refs_after=0
+frame page
+  factory CreateInstance iid="{B196B28D-BAB4-101A-B69C-00AA00341D07}"
+  page SetPageSite site
+  site GetLocaleID hr=0x00000000 lcid=0x409
+  site GetPageContainer hr=0x80004001 out=untouched
+  site TranslateAccelerator hr=0x00000001
+  page GetPageInfo cb_in=28
+  page SetObjects n=1 objs=set
+  page Activate rect=(0,0,318,185) modal=1 parent_class="#32770" root_class="#32770" root_caption="Cap Properties" parent_is_root=0 root_style=0x84c820c4
+  site OnStatusChange(DIRTY) hr=0x00000000
+  page Show 5
+  page Apply
+  page Apply
+  page Deactivate
+  hr=0x00000000 refs_after=0
+frame page-null-caption
+  factory CreateInstance iid="{B196B28D-BAB4-101A-B69C-00AA00341D07}"
+  page SetPageSite site
+  site GetLocaleID hr=0x00000000 lcid=0x409
+  site GetPageContainer hr=0x80004001 out=untouched
+  site TranslateAccelerator hr=0x00000001
+  page GetPageInfo cb_in=28
+  page SetObjects n=1 objs=set
+  page Activate rect=(0,0,318,185) modal=1 parent_class="#32770" root_class="#32770" root_caption="Properties" parent_is_root=0 root_style=0x84c820c4
+  site OnStatusChange(DIRTY) hr=0x00000000
+  page Show 5
+  page Apply
+  page Apply
+  page Deactivate
+  hr=0x00000000 refs_after=0

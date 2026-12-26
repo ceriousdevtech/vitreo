@@ -1,0 +1,135 @@
+sizeof(void*)=8
+create hr=00000000
+null_out hr=80004003
+cat unknown hr=00000001 enum=NULL
+cat VideoInputDevice hr=00000001 enum=NULL
+cat AudioInputDevice hr=00000001 enum=NULL
+cat AudioRenderer hr=00000000 enum=set
+  dev 0 name="Default DirectSound Device" clsid={79376820-07D0-11CF-A24D-0020AFD79767} devicepath=0
+  dev 1 name="Default WaveOut Device" clsid={E30629D1-27E5-11CE-875D-00608CB78066} devicepath=0
+cat MidiRenderer hr=00000000 enum=set
+  dev 0 name="Default MidiOut Device" clsid={07B65360-C445-11CE-AFDE-00AA006C14F4} devicepath=0
+  dev 1 name="Microsoft GS Wavetable Synth" clsid={07B65360-C445-11CE-AFDE-00AA006C14F4} devicepath=0
+cat LegacyAmFilter hr=00000000 enum=set
+  dev 0 name="WMAudio Decoder DMO" devicepath=0
+  dev 1 name="WMAPro over S/PDIF DMO" devicepath=0
+  dev 2 name="WMSpeech Decoder DMO" devicepath=0
+  dev 3 name="MP3 Decoder DMO" devicepath=0
+  dev 4 name="Mpeg4s Decoder DMO" devicepath=0
+  dev 5 name="WMV Screen decoder DMO" devicepath=0
+  dev 6 name="WMVideo Decoder DMO" devicepath=0
+  dev 7 name="Mpeg43 Decoder DMO" devicepath=0
+  dev 8 name="Mpeg4 Decoder DMO" devicepath=0
+  dev 9 name="DV Muxer" clsid={129D7E40-C10D-11D0-AFB9-00AA00B67A42} devicepath=0
+  dev 10 name="Color Space Converter" clsid={1643E180-90F5-11CE-97D5-00AA0055595A} devicepath=0
+  dev 11 name="WM ASF Reader" clsid={187463A0-5BB7-11D3-ACBE-0080C75E246E} devicepath=0
+  dev 12 name="AVI Splitter" clsid={1B544C20-FD0B-11CE-8C63-00AA0044B51E} devicepath=0
+  dev 13 name="VGA 16 Color Ditherer" clsid={1DA08500-9EDC-11CF-BC10-00AA00AC74F6} devicepath=0
+  dev 14 name="SBE2MediaTypeProfile" clsid={1f26a602-2b5c-4b63-b8e8-9ea5c1a7dc2e} devicepath=0
+  dev 15 name="Microsoft DTV-DVD Video Decoder" clsid={212690FB-83E5-4526-8FD7-74478B7939CD} devicepath=0
+  dev 16 name="AC3 Parser Filter" clsid={280A3020-86CF-11D1-ABE6-00A0C905F375} devicepath=0
+  dev 17 name="StreamBufferSink" clsid={2DB47AE5-CF39-43C2-B4D6-0CD8D90946F4} devicepath=0
+  dev 18 name="MJPEG Decompressor" clsid={301056D0-6DFF-11D2-9EEB-006008039E37} devicepath=0
+  dev 19 name="MPEG-I Stream Splitter" clsid={336475D0-942A-11CE-A870-00AA002FEAB5} devicepath=0
+  dev 20 name="SAMI (CC) Parser" clsid={33FACFE0-A9BE-11D0-A520-00A0D10129C0} devicepath=0
+  dev 21 name="VBI Codec" clsid={370A1D5D-DDEB-418C-81CD-189E0D4FA443} devicepath=0
+  dev 22 name="MPEG-2 Splitter" clsid={3AE86B20-7BE8-11D1-ABE6-00A0C905F375} devicepath=0
+  dev 23 name="Closed Captions Analysis Filter" clsid={3D07A539-35CA-447C-9B05-8D85CE924F9E} devicepath=0
+  dev 24 name="SBE2FileScan" clsid={3E458037-0CA6-41aa-A594-2AA6C02D709B} devicepath=0
+  dev 25 name="Microsoft MPEG-2 Video Encoder" clsid={42150CD9-CA9A-4EA5-9939-30EE037F6E74} devicepath=0
+  dev 26 name="Internal Script Command Renderer" clsid={48025243-2D39-11CE-875D-00608CB78066} devicepath=0
+  dev 27 name="MPEG Audio Decoder" clsid={4A2286E0-7BEF-11CE-9BD9-0000E202599C} devicepath=0
+  dev 28 name="DV Splitter" clsid={4EB31670-9FC6-11CF-AF6E-00AA00B67A42} devicepath=0
+  dev 29 name="Video Mixing Renderer 9" clsid={51B4ABF3-748F-4E3B-A276-C828330E926A} devicepath=0
+  dev 30 name="Microsoft DSHOW AC3 Decoder" clsid={5261169D-9B6C-435F-B1D5-F79BAF700C71} devicepath=0
+  dev 31 name="Microsoft MPEG-2 Encoder" clsid={5F5AFF4A-2F7F-4279-88C2-CD88EB39D144} devicepath=0
+  dev 32 name="ACM Wrapper" clsid={6A08CF80-0E18-11CF-A24D-0020AFD79767} devicepath=0
+  dev 33 name="Video Renderer" clsid={6BC1CFFA-8FC1-4261-AC22-CFB4CC38DB50} devicepath=0
+  dev 34 name="MPEG-2 Video Stream Analyzer" clsid={6CFAD761-735D-4AA5-8AFC-AF91A7D61EBA} devicepath=0
+  dev 35 name="Line 21 Decoder" clsid={6E8D4A20-310C-11D0-B79A-00AA003767A7} devicepath=0
+  dev 36 name="Video Port Manager" clsid={6F26A6CD-967B-47FD-874A-7AED2C9D25A2} devicepath=0
+  dev 37 name="Video Renderer" clsid={70E102B0-5556-11CE-97C0-00AA0055595A} devicepath=0
+  dev 38 name="VPS Decoder" clsid={7B3BC2A0-AA50-4ae7-BD44-B03649EC87C2} devicepath=0
+  dev 39 name="WM ASF Writer" clsid={7C23220E-55BB-11D3-8B16-00C04FB6BD3D} devicepath=0
+  dev 40 name="VBI Surface Allocator" clsid={814B9800-1C88-11D1-BAD9-00609744111A} devicepath=0
+  dev 41 name="File writer" clsid={8596E5F0-0DA5-11D0-BD21-00A0C911CE86} devicepath=0
+  dev 42 name="DVD Navigator" clsid={9B8C4620-2C1A-11D0-8493-00A02438AD48} devicepath=0
+  dev 43 name="Overlay Mixer2" clsid={A0025E90-E45B-11D1-ABE9-00A0C905F375} devicepath=0
+  dev 44 name="AVI Draw" clsid={A888DF60-1E90-11CF-AC98-00AA004C0FA9} devicepath=0
+  dev 45 name="Microsoft MPEG-2 Audio Encoder" clsid={ACD453BC-C58A-44D1-BBF5-BFB325BE2D78} devicepath=0
+  dev 46 name="WST Pager" clsid={AD6C8934-F31B-4F43-B5E4-0541C1452F6F} devicepath=0
+  dev 47 name="MPEG-2 Demultiplexer" clsid={AFB6C280-2C41-11D3-8A60-0000F81E0E4A} devicepath=0
+  dev 48 name="DV Video Decoder" clsid={B1B77C00-C3E4-11CF-AF79-00AA00B67A42} devicepath=0
+  dev 49 name="SampleGrabber" clsid={C1F400A0-3F08-11D3-9F0B-006008039E37} devicepath=0
+  dev 50 name="Null Renderer" clsid={C1F400A4-3F08-11D3-9F0B-006008039E37} devicepath=0
+  dev 51 name="MPEG-2 Sections and Tables" clsid={C666E115-BB62-4027-A113-82D643FE2D99} devicepath=0
+  dev 52 name="Microsoft AC3 Encoder" clsid={C6B400E2-20A7-4E58-A2FE-24619682CE6C} devicepath=0
+  dev 53 name="StreamBufferSource" clsid={C9F5FE02-F851-4EB5-99EE-AD602AF1E619} devicepath=0
+  dev 54 name="Smart Tee" clsid={CC58E280-8AA1-11D1-B3F1-00AA003761C5} devicepath=0
+  dev 55 name="Overlay Mixer" clsid={CD8743A1-3736-11D0-9E69-00C04FD7C15B} devicepath=0
+  dev 56 name="AVI Decompressor" clsid={CF49D4E0-1115-11CE-B03A-0020AF0BA770} devicepath=0
+  dev 57 name="AVI/WAV File Source" clsid={D3588AB0-0781-11CE-B03A-0020AF0BA770} devicepath=0
+  dev 58 name="Wave Parser" clsid={D51BD5A1-7548-11CF-A520-0080C77EF58A} devicepath=0
+  dev 59 name="MIDI Parser" clsid={D51BD5A2-7548-11CF-A520-0080C77EF58A} devicepath=0
+  dev 60 name="Multi-file Parser" clsid={D51BD5A3-7548-11CF-A520-0080C77EF58A} devicepath=0
+  dev 61 name="File stream renderer" clsid={D51BD5A5-7548-11CF-A520-0080C77EF58A} devicepath=0
+  dev 62 name="Microsoft DTV-DVD Audio Decoder" clsid={E1F1A0B8-BEEE-490D-BA7C-066C40B5E2B9} devicepath=0
+  dev 63 name="StreamBufferSink2" clsid={E2448508-95DA-4205-9A27-7EC81E723B1A} devicepath=0
+  dev 64 name="AVI Mux" clsid={E2510970-F137-11CE-8B67-00AA00A3F1A6} devicepath=0
+  dev 65 name="Line 21 Decoder 2" clsid={E4206432-01A1-4BEE-B3E1-3702C8EDC574} devicepath=0
+  dev 66 name="File Source (Async.)" clsid={E436EBB5-524F-11CE-9F53-0020AF0BA770} devicepath=0
+  dev 67 name="File Source (URL)" clsid={E436EBB6-524F-11CE-9F53-0020AF0BA770} devicepath=0
+  dev 68 name="Infinite Pin Tee Filter" clsid={F8388A40-D5BB-11D0-BE5A-0080C706568E} devicepath=0
+  dev 69 name="Enhanced Video Renderer" clsid={FA10746C-9B63-4B6C-BC49-FC300EA5F256} devicepath=0
+  dev 70 name="BDA MPEG2 Transport Information Filter" clsid={FC772AB0-0C7F-11D3-8FF2-00A0C9224CF4} devicepath=0
+  dev 71 name="MPEG Video Decoder" clsid={FEB50740-7BEF-11CE-9BD9-0000E202599C} devicepath=0
+cat VideoCompressor hr=00000000 enum=set
+  dev 0 name="WMVideo8 Encoder DMO" devicepath=0
+  dev 1 name="WMVideo9 Encoder DMO" devicepath=0
+  dev 2 name="MSScreen 9 encoder DMO" devicepath=0
+  dev 3 name="DV Video Encoder" clsid={13AA3650-BB6F-11D0-AFB9-00AA00B67A42} devicepath=0
+  dev 4 name="MJPEG Compressor" clsid={B80AB0A0-7416-11D2-9EEB-006008039E37} devicepath=0
+cat AudioCompressor hr=00000000 enum=set
+  dev 0 name="WM Speech Encoder DMO" devicepath=0
+  dev 1 name="WMAudio Encoder DMO" devicepath=0
+  dev 2 name="IMA ADPCM" clsid={6A08CF80-0E18-11CF-A24D-0020AFD79767} devicepath=0
+  dev 3 name="PCM" clsid={6A08CF80-0E18-11CF-A24D-0020AFD79767} devicepath=0
+  dev 4 name="Microsoft ADPCM" clsid={6A08CF80-0E18-11CF-A24D-0020AFD79767} devicepath=0
+  dev 5 name="GSM 6.10" clsid={6A08CF80-0E18-11CF-A24D-0020AFD79767} devicepath=0
+  dev 6 name="CCITT A-Law" clsid={6A08CF80-0E18-11CF-A24D-0020AFD79767} devicepath=0
+  dev 7 name="CCITT u-Law" clsid={6A08CF80-0E18-11CF-A24D-0020AFD79767} devicepath=0
+  dev 8 name="MPEG Layer-3" clsid={6A08CF80-0E18-11CF-A24D-0020AFD79767} devicepath=0
+cat DeviceControl hr=00000001 enum=NULL
+cat TransmitCategory hr=00000001 enum=NULL
+cat ActiveMovieCategories hr=00000000 enum=set
+  dev 0 name="WDM Streaming VBI Codec" clsid={07DAD660-22F1-11d1-A9F4-00C04FBBDE8F} devicepath=0
+  dev 1 name="DirectShow Filters" clsid={083863F1-70DE-11d0-BD40-00A0C911CE86} devicepath=0
+  dev 2 name="WDM Streaming Tee/Splitter Devices" clsid={0A4252A0-7E70-11D0-A5D6-28DB04C10000} devicepath=0
+  dev 3 name="WDM Streaming Encoder Devices" clsid={19689BF6-C384-48FD-AD51-90E58C79F70B} devicepath=0
+  dev 4 name="WDM Stream Decompression Devices" clsid={2721AE20-7E70-11D0-A5D6-28DB04C10000} devicepath=0
+  dev 5 name="WDM Streaming Data Transforms" clsid={2EB07EA0-7E70-11D0-A5D6-28DB04C10000} devicepath=0
+  dev 6 name="Video Compressors" clsid={33D9A760-90C8-11d0-BD43-00A0C911CE86} devicepath=0
+  dev 7 name="Audio Compressors" clsid={33D9A761-90C8-11d0-BD43-00A0C911CE86} devicepath=0
+  dev 8 name="Audio Capture Sources" clsid={33D9A762-90C8-11d0-BD43-00A0C911CE86} devicepath=0
+  dev 9 name="PBDA CP Filters" clsid={4A56AF32-C21F-11DB-96FA-005056C00008} devicepath=0
+  dev 10 name="Midi Renderers" clsid={4EFE2452-168A-11d1-BC76-00C04FB9453B} devicepath=0
+  dev 11 name="WDM Streaming Capture Devices" clsid={65E8773D-8F56-11D0-A3B9-00A0C9223196} devicepath=0
+  dev 12 name="WDM Streaming Rendering Devices" clsid={65e8773e-8f56-11d0-a3b9-00a0c9223196} devicepath=0
+  dev 13 name="BDA Source Filters" clsid={71985F48-1CA1-11d3-9CC8-00C04F7971E0} devicepath=0
+  dev 14 name="BDA Rendering Filters" clsid={71985F4A-1CA1-11d3-9CC8-00C04F7971E0} devicepath=0
+  dev 15 name="BDA Network Providers" clsid={71985F4B-1CA1-11D3-9CC8-00C04F7971E0} devicepath=0
+  dev 16 name="WDM Streaming Multiplexer Devices" clsid={7A5DE1D3-01A1-452C-B481-4FA2B96271E8} devicepath=0
+  dev 17 name="Video Capture Sources" clsid={860BB310-5D01-11d0-BD3B-00A0C911CE86} devicepath=0
+  dev 18 name="Multi-Instance Capable VBI Codecs" clsid={9C24A977-0951-451A-8006-0E49BD28CD5F} devicepath=0
+  dev 19 name="BDA Transport Information Renderers" clsid={A2E3074F-6C3D-11D3-B653-00C04F79498E} devicepath=0
+  dev 20 name="WDM Streaming TV Tuner Devices" clsid={A799A800-A46D-11d0-A18C-00A02401DCD4} devicepath=0
+  dev 21 name="WDM Streaming Crossbar Devices" clsid={A799A801-A46D-11d0-A18C-00A02401DCD4} devicepath=0
+  dev 22 name="WDM Streaming TV Audio Devices" clsid={A799A802-A46D-11d0-A18C-00A02401DCD4} devicepath=0
+  dev 23 name="WDM Streaming Mixer Devices" clsid={AD809C00-7B88-11D0-A5D6-28DB04C10000} devicepath=0
+  dev 24 name="External Renderers" clsid={CC7BFB41-F175-11d1-A392-00E0291F3959} devicepath=0
+  dev 25 name="Device Control Filters" clsid={CC7BFB46-F175-11d1-A392-00E0291F3959} devicepath=0
+  dev 26 name="WDM Streaming Communication Transforms" clsid={CF1DDA2C-9743-11D0-A3EE-00A0C9223196} devicepath=0
+  dev 27 name="WDM Streaming Interface Transforms" clsid={CF1DDA2D-9743-11D0-A3EE-00A0C9223196} devicepath=0
+  dev 28 name="Audio Renderers" clsid={E0F158E1-CB04-11d0-BD4E-00A0C911CE86} devicepath=0
+  dev 29 name="WDM Streaming System Devices" clsid={FBF6F530-07B9-11D2-A71E-0000F8004788} devicepath=0
+  dev 30 name="BDA Receiver Components" clsid={FD0A5AF4-B41D-11d2-9C95-00C04F7971E0} devicepath=0

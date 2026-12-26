@@ -15,7 +15,7 @@
 #include <cstring>
 #include <limits>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 void GlDisplayListDeleter::operator()(GlDisplayList* list) const noexcept { delete list; }
 

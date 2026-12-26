@@ -7,7 +7,8 @@
 #include <vitreo/common.hpp>
 #include "capsule/vfs/filesystem.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
+#include "winapi/system/ntdll/nt_status.hpp"
 #include "winapi/system/ntdll/nt_timeout.hpp"
 
 #include <vector>
@@ -17,6 +18,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <span>
+#include "winapi/fwd.hpp"
 
 namespace vitreo::capsule {
 class Vfs;
@@ -26,60 +28,17 @@ enum class ShareMode : u32;
 enum class CreationDisposition;
 } // namespace vitreo::capsule
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 
-class Marshaler;
 class FileManager;
 class FileMappingManager;
+class HeapManager;
 class ModuleManager;
-class ProcessManager;
 class SyncManager;
 class ThreadManager;
 class VirtualMemoryManager;
 
 void impl_RtlCaptureStackBackTrace(Marshaler& m);
-
-// =============================================================================
-// Additional NTSTATUS Constants
-// =============================================================================
-
-namespace nt_status {
-
-constexpr u32 STATUS_INVALID_PARAMETER     = 0xC000000D;
-constexpr u32 STATUS_ACCESS_DENIED         = 0xC0000022;
-constexpr u32 STATUS_OBJECT_NAME_NOT_FOUND = 0xC0000034;
-constexpr u32 STATUS_OBJECT_NAME_INVALID   = 0xC0000033;
-constexpr u32 STATUS_OBJECT_PATH_NOT_FOUND = 0xC000003A;
-constexpr u32 STATUS_NO_MEMORY             = 0xC0000017;
-constexpr u32 STATUS_NOT_IMPLEMENTED       = 0xC0000002;
-constexpr u32 STATUS_INVALID_SYSTEM_SERVICE = 0xC000001C;
-constexpr u32 STATUS_PROCESS_IS_TERMINATING = 0xC000010A;
-constexpr u32 STATUS_SHARING_VIOLATION     = 0xC0000043;
-constexpr u32 STATUS_OBJECT_NAME_COLLISION = 0xC0000035;
-constexpr u32 STATUS_DISK_FULL             = 0xC000007F;
-constexpr u32 STATUS_INVALID_DEVICE_REQUEST = 0xC0000010;
-constexpr u32 STATUS_END_OF_FILE           = 0xC0000011;
-constexpr u32 STATUS_OBJECT_TYPE_MISMATCH  = 0xC0000024;
-constexpr u32 STATUS_ACCESS_VIOLATION      = 0xC0000005;
-constexpr u32 STATUS_NO_SUCH_FILE          = 0xC000000F;
-constexpr u32 STATUS_BUFFER_OVERFLOW       = 0x80000005;
-constexpr u32 STATUS_NO_MORE_FILES         = 0x80000006;
-constexpr u32 STATUS_INVALID_PARAMETER_1   = 0xC00000EF;
-constexpr u32 STATUS_INVALID_PARAMETER_2   = 0xC00000F0;
-constexpr u32 STATUS_INVALID_PARAMETER_3   = 0xC00000F1;
-constexpr u32 STATUS_INVALID_FILE_FOR_SECTION = 0xC0000020u;  // ntstatus.h (was typed 0xC000001E)
-constexpr u32 STATUS_INVALID_PAGE_PROTECTION  = 0xC0000045u;
-constexpr u32 STATUS_NOT_SUPPORTED            = 0xC00000BBu;
-constexpr u32 STATUS_DLL_NOT_FOUND            = 0xC0000135u;
-constexpr u32 STATUS_PROCEDURE_NOT_FOUND      = 0xC000007Au;
-constexpr u32 STATUS_ABANDONED_WAIT_0         = 0x00000080u;
-constexpr u32 STATUS_USER_APC                 = 0x000000C0u;
-constexpr u32 STATUS_ALERTED                  = 0x00000101u;
-constexpr u32 STATUS_TIMEOUT                  = 0x00000102u;
-constexpr u32 STATUS_NO_YIELD_PERFORMED       = 0x40000024u;
-constexpr u32 STATUS_INVALID_CID              = 0xC000000Bu;
-
-} // namespace nt_status
 
 // =============================================================================
 // NT File Operation Constants
@@ -145,6 +104,7 @@ public:
 
     /// Set optional VFS reference for file operations
     void set_vfs(capsule::Vfs* vfs) { m_vfs = vfs; }
+    [[nodiscard]] capsule::Vfs* vfs() const noexcept { return m_vfs; }
 
     /// Set optional HandleTable reference for handle allocation
     void set_handle_table(HandleTable* handles) { m_handles = handles; }
@@ -194,6 +154,11 @@ public:
     void set_module_manager(ModuleManager* modules) noexcept {
         m_module_manager = modules;
     }
+    /// The process heap the Rtl string routines allocate from and free into
+    /// (RtlAnsiStringToUnicodeString(..., TRUE), RtlFreeAnsiString, ...):
+    /// the HeapManager behind RtlAllocateHeap / RtlFreeHeap.
+    void set_heap_manager(HeapManager* heaps) noexcept { m_heap_manager = heaps; }
+    [[nodiscard]] HeapManager* heap_manager() const noexcept { return m_heap_manager; }
     [[nodiscard]] ModuleManager* module_manager() const noexcept {
         return m_module_manager;
     }
@@ -211,11 +176,12 @@ public:
         GuestAddr* cookie);
     [[nodiscard]] u32 unregister_dll_notification(GuestAddr cookie);
 
-    /// LdrLockLoaderLock / LdrUnlockLoaderLock — process loader critical section.
+    /// LdrLockLoaderLock / LdrUnlockLoaderLock -- ModuleManager's loader lock,
+    /// the one DllMain, LoadLibrary and thread notifications run under.
     void impl_LdrLockLoaderLock(Marshaler& m);
     void impl_LdrUnlockLoaderLock(Marshaler& m);
 
-    /// LdrLoadDll / LdrGetProcedureAddress — NT loader entry points used via
+    /// LdrLoadDll / LdrGetProcedureAddress -- NT loader entry points used via
     /// GetProcAddress("ntdll").
     void impl_LdrLoadDll(Marshaler& m);
     void impl_LdrGetProcedureAddress(Marshaler& m);
@@ -420,7 +386,7 @@ public:
     /// @return NTSTATUS code
     [[nodiscard]] u32 nt_set_end_of_file(Handle handle);
 
-    /// NtSetInformationFile — set file metadata (EndOfFileInformation, etc.)
+    /// NtSetInformationFile -- set file metadata (EndOfFileInformation, etc.)
     /// @param handle  Win32 handle
     /// @param info_class  FILE_INFORMATION_CLASS enum value
     /// @param info_buffer Pointer to the information structure
@@ -429,7 +395,7 @@ public:
     [[nodiscard]] u32 nt_set_information_file(Handle handle, u32 info_class,
                                               const u8* info_buffer, u32 info_length);
 
-    /// NtQueryInformationFile — query file metadata (StandardInformation, etc.)
+    /// NtQueryInformationFile -- query file metadata (StandardInformation, etc.)
     /// @param handle  Win32 handle
     /// @param info_class  FILE_INFORMATION_CLASS enum value
     /// @param info_buffer Output buffer
@@ -487,6 +453,7 @@ private:
     FileMappingManager* m_file_mapping_manager = nullptr;
     SyncManager* m_sync_manager = nullptr;
     ThreadManager* m_thread_manager = nullptr;
+    HeapManager* m_heap_manager = nullptr;
     VirtualMemoryManager* m_virtual_memory_manager = nullptr;
     ModuleManager* m_module_manager = nullptr;
     ProcessManager* m_process_manager = nullptr;
@@ -499,7 +466,7 @@ private:
 
     /// Guest path each NT file handle was opened on. NtCreateFile handles live
     /// in this manager rather than FileManager, so delete-on-close needs its
-    /// own name tracking — the VFS deletes by path.
+    /// own name tracking -- the VFS deletes by path.
     std::unordered_map<Handle, std::string> m_handle_paths;
 
     /// NT handles whose pending-delete disposition is armed.
@@ -523,8 +490,8 @@ private:
     mutable std::mutex m_file_state_mutex;
     std::unordered_map<Handle, DirectoryQueryState> m_directory_queries;
 
-    /// Process-wide loader lock (recursive, same contract as LdrpLoaderLock).
-    std::recursive_mutex m_loader_lock;
+    /// How many of the loader lock owner's holds came from LdrLockLoaderLock
+    /// (the rest are the loader's own). Read and written only by that owner.
     u32 m_loader_lock_depth{0};
     u32 m_loader_lock_serial{1};
 
@@ -540,9 +507,6 @@ private:
 
     /// Convert NT CreateDisposition to VFS CreationDisposition
     [[nodiscard]] static capsule::CreationDisposition to_disposition(u32 create_disposition) noexcept;
-
-    /// Convert VfsError to NTSTATUS
-    [[nodiscard]] static u32 vfs_error_to_ntstatus(capsule::VfsError err) noexcept;
 };
 
 // =============================================================================
@@ -551,7 +515,9 @@ private:
 
 /// Create ntdll extended exports
 /// @param mgr NtdllExtManager for extended ntdll functions
-[[nodiscard]] DllExports make_ntdll_ext_exports(NtdllExtManager& mgr);
+/// @param guest_is_64bit Bitness of the guest loading ntdll
+[[nodiscard]] DllExports make_ntdll_ext_exports(NtdllExtManager& mgr,
+                                                bool guest_is_64bit = true);
 
 /// VOID RtlZeroMemory(PVOID Destination, SIZE_T Length) and
 /// VOID RtlMoveMemory(PVOID Destination, const VOID* Source, SIZE_T Length):
@@ -559,4 +525,4 @@ private:
 void impl_RtlZeroMemory(Marshaler& m);
 void impl_RtlMoveMemory(Marshaler& m);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ntdll

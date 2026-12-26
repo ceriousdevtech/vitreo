@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace vitreo::winapi::avifil32 {
+namespace vitreo::winapi::inline avifil32 {
 
 namespace {
 u32 le32(const u8* p) {

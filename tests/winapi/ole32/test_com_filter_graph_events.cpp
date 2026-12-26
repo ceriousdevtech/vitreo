@@ -182,11 +182,12 @@ TEST_F(FilterGraphTest, FailedRenderDoesNotFabricateCompletion) {
     auto get_event = make_marshaler();
     EXPECT_EQ(mgr_.filter_graph_media_event_get_event(get_event), E_ABORT);
 
-    // Run without a rendered graph fails honestly.
+    // Run on a graph with no filters succeeds and the graph is running
+    // (measured, dshow_graph_ext_probe32/64.expected mf_run: S_OK, state 2).
     set_args({media_control});
     auto run_marshaler = make_marshaler();
-    EXPECT_EQ(mgr_.filter_graph_media_control_run(run_marshaler),
-              VFW_E_WRONG_STATE);
+    EXPECT_EQ(mgr_.filter_graph_media_control_run(run_marshaler), com::S_OK);
+    (void)VFW_E_WRONG_STATE;
 }
 
 TEST_F(FilterGraphTest, WaitForCompletionTimesOutWithoutRenderedMedia) {

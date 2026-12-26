@@ -5,25 +5,21 @@
 
 #include <atomic>
 
+#include <cstdlib>
 #include <cstring>
 #include <initializer_list>
+#include <signal.h>
+#include <mach/mach.h>
+#include <pthread.h>
 
 extern "C" {
-unsigned long long native64_enter(unsigned short fs_selector);
+unsigned long long native64_enter(vitreo::u64 teb, vitreo::u64 host_gs_base);
+unsigned long long native64_enter_inline(vitreo::u64 teb, vitreo::u64 host_gs_base,
+                                         vitreo::cpu::x64::Native64PhaseWord*);
 void native64_collect(void);
 void native64_sentinel(void);
 void native64_process_sentinel(void);
 void native64_fault_return(void);
-void native64_fs_repair(void);
-void native64_enter_fs_probe(void);
-void native64_enter_fs_probe_end(void);
-void native64_enter_fs_trap(void);
-void native64_collect_fs_probe(void);
-void native64_collect_fs_probe_end(void);
-void native64_collect_fs_trap(void);
-void native64_sentinel_fs_probe(void);
-void native64_sentinel_fs_probe_end(void);
-void native64_sentinel_fs_trap(void);
 }
 
 namespace vitreo::cpu::x64 {
@@ -81,25 +77,25 @@ u64 native64_service_gateway(u32 service_id) noexcept {
 }
 
 void emit_get_last_error_stub(u8* dest) noexcept {
-    // 64 8B 04 25 68 00 00 00   mov eax, fs:[0x68]
+    // 64 8B 04 25 68 00 00 00   mov eax, gs:[0x68]
     // C3                        ret
-    static const u8 kCode[] = {0x64, 0x8B, 0x04, 0x25,
+    static const u8 kCode[] = {0x65, 0x8B, 0x04, 0x25,
                                0x68, 0x00, 0x00, 0x00, 0xC3};
     std::memcpy(dest, kCode, sizeof(kCode));
 }
 
 void emit_set_last_error_stub(u8* dest) noexcept {
-    // 64 89 0C 25 68 00 00 00   mov fs:[0x68], ecx   (Win64 arg 1)
+    // 64 89 0C 25 68 00 00 00   mov gs:[0x68], ecx   (Win64 arg 1)
     // C3                        ret                  (returns void)
-    static const u8 kCode[] = {0x64, 0x89, 0x0C, 0x25,
+    static const u8 kCode[] = {0x65, 0x89, 0x0C, 0x25,
                                0x68, 0x00, 0x00, 0x00, 0xC3};
     std::memcpy(dest, kCode, sizeof(kCode));
 }
 
 void emit_get_current_thread_id_stub(u8* dest) noexcept {
-    // 64 8B 04 25 48 00 00 00   mov eax, fs:[0x48]   TEB ClientId.UniqueThread
+    // 64 8B 04 25 48 00 00 00   mov eax, gs:[0x48]   TEB ClientId.UniqueThread
     // C3                        ret
-    static const u8 kCode[] = {0x64, 0x8B, 0x04, 0x25,
+    static const u8 kCode[] = {0x65, 0x8B, 0x04, 0x25,
                                0x48, 0x00, 0x00, 0x00, 0xC3};
     std::memcpy(dest, kCode, sizeof(kCode));
 }
@@ -149,13 +145,13 @@ void srw_prologue(Asm& a, const void* recursion_threads, usize (&fb)[3]) noexcep
 }
 
 /// The hop: enter the shared collector exactly as the slot's own
-/// `call fs:[collect]` would have, with the slot's gateway as the pushed
+/// `call gs:[collect]` would have, with the slot's gateway as the pushed
 /// return address. R11 is volatile and never an argument register.
 void srw_fallback(Asm& a, u64 gateway) noexcept {
     a.b({0x49, 0xBB});                       // mov r11, gateway
     a.u64le(gateway);
     a.b({0x41, 0x53});                       // push r11
-    a.b({0x64, 0xFF, 0x24, 0x25});           // jmp qword fs:[kN64Collect]
+    a.b({0x65, 0xFF, 0x24, 0x25});           // jmp qword gs:[kN64Collect]
     a.u32le(kN64Collect);
 }
 
@@ -173,7 +169,7 @@ usize emit_srw_try_acquire_exclusive_body(u8* dest, u64 gateway,
     a.b({0x48, 0x89, 0xC2});                 // mov rdx, rax
     a.b({0x48, 0x83, 0xE2, 0xFD});           // and rdx, ~WAITERS
     const usize held = a.jcc32(kJnz);        // held (even by us): FALSE
-    a.b({0x64, 0x8B, 0x14, 0x25});           // mov edx, fs:[0x48]
+    a.b({0x65, 0x8B, 0x14, 0x25});           // mov edx, gs:[0x48]
     a.u32le(kTebClientIdThread);
     a.b({0x48, 0xC1, 0xE2, 0x02});           // shl rdx, 2
     a.b({0x48, 0x83, 0xCA, 0x01});           // or rdx, EXCL
@@ -211,7 +207,7 @@ usize emit_srw_release_exclusive_body(u8* dest, u64 gateway,
     fb[4] = a.jcc32(kJnz);                   // waiters: host wakes them
     a.b({0x48, 0x89, 0xC2});                 // mov rdx, rax
     a.b({0x48, 0xC1, 0xEA, 0x02});           // shr rdx, 2
-    a.b({0x64, 0x3B, 0x14, 0x25});           // cmp edx, fs:[0x48]
+    a.b({0x65, 0x3B, 0x14, 0x25});           // cmp edx, gs:[0x48]
     a.u32le(kTebClientIdThread);
     fb[5] = a.jcc32(kJnz);                   // foreign owner: host reports
     a.b({0x31, 0xD2});                       // xor edx, edx
@@ -227,48 +223,18 @@ u64 fault_return_address() noexcept {
     return reinterpret_cast<u64>(&native64_fault_return);
 }
 
-u64 fs_repair_address() noexcept {
-    return reinterpret_cast<u64>(&native64_fs_repair);
-}
-
-u64 fs_probe_resume_address(u64 fault_rip) noexcept {
-    struct Probe {
-        u64 begin;
-        u64 end;
-        u64 trap;
-    };
-    const Probe probes[] = {
-        {reinterpret_cast<u64>(&native64_enter_fs_probe),
-         reinterpret_cast<u64>(&native64_enter_fs_probe_end),
-         reinterpret_cast<u64>(&native64_enter_fs_trap)},
-        {reinterpret_cast<u64>(&native64_collect_fs_probe),
-         reinterpret_cast<u64>(&native64_collect_fs_probe_end),
-         reinterpret_cast<u64>(&native64_collect_fs_trap)},
-        {reinterpret_cast<u64>(&native64_sentinel_fs_probe),
-         reinterpret_cast<u64>(&native64_sentinel_fs_probe_end),
-         reinterpret_cast<u64>(&native64_sentinel_fs_trap)},
-    };
-    for (const auto& probe : probes) {
-        if ((fault_rip >= probe.begin && fault_rip < probe.end) ||
-            fault_rip == probe.trap) {
-            return probe.begin;
-        }
-    }
-    return 0;
-}
-
 u64 collect_address() noexcept {
     return reinterpret_cast<u64>(&native64_collect);
 }
 
 void emit_thunk_stub(u8* dest) noexcept {
-    // call qword ptr fs:[kN64Collect]
+    // call qword ptr gs:[kN64Collect]
     //   64          FS prefix
     //   FF /2       CALL r/m64 (64-bit operand size is the default; no REX.W)
     //   ModRM 14    mod=00 reg=010 rm=100 -> SIB follows
     //   SIB   25    scale=0 index=none base=none -> disp32 is absolute
     //   disp32      offset within the GS segment, i.e. from the TEB base
-    static constexpr u8 kPrefixAndOpcode[4] = {0x64, 0xFF, 0x14, 0x25};
+    static constexpr u8 kPrefixAndOpcode[4] = {0x65, 0xFF, 0x14, 0x25};
     std::memcpy(dest, kPrefixAndOpcode, sizeof(kPrefixAndOpcode));
     const u32 disp = static_cast<u32>(kN64Collect);
     std::memcpy(dest + 4, &disp, sizeof(disp));
@@ -285,8 +251,37 @@ void emit_guard_dispatch_stub(u8* dest) noexcept {
     std::memcpy(dest, kStub, sizeof(kStub));
 }
 
-Native64Exit enter(u16 fs_selector) noexcept {
-    return static_cast<Native64Exit>(native64_enter(fs_selector));
+u64 current_gs_base() noexcept {
+    thread_identifier_info_data_t info{};
+    mach_msg_type_number_t count = THREAD_IDENTIFIER_INFO_COUNT;
+    const auto thread = pthread_mach_thread_np(pthread_self());
+    if (thread_info(thread, THREAD_IDENTIFIER_INFO,
+                    reinterpret_cast<thread_info_t>(&info), &count) != KERN_SUCCESS) {
+        return 0;
+    }
+    return info.thread_handle;
+}
+
+Native64Exit enter(u64 teb, u64 host_gs_base) noexcept {
+    if (host_gs_base == 0) return Native64Exit::SetupFailed;
+    return static_cast<Native64Exit>(native64_enter(teb, host_gs_base));
+}
+
+Native64Exit enter_inline(u64 teb, u64 host_gs_base,
+                          Native64PhaseWord& phase) noexcept {
+    if (host_gs_base == 0) return Native64Exit::SetupFailed;
+    sigset_t all;
+    sigset_t saved;
+    if (sigfillset(&all) != 0 ||
+        pthread_sigmask(SIG_BLOCK, &all, &saved) != 0) {
+        return Native64Exit::SetupFailed;
+    }
+    const auto result = static_cast<Native64Exit>(
+        native64_enter_inline(teb, host_gs_base, &phase));
+    // The pending signal may run before this call returns. The assembly has
+    // already restored the host frame and cleared the guest phase.
+    if (pthread_sigmask(SIG_SETMASK, &saved, nullptr) != 0) std::abort();
+    return result;
 }
 
 } // namespace vitreo::cpu::x64

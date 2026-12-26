@@ -22,7 +22,7 @@
 /// The bug history is what that costs. Each of these shipped, and every one is
 /// a violated invariant of the state below:
 ///
-///   - a Jcc consulting the lazy `FlagOp` fast paths BEFORE the CF overlay,
+///   - a Jcc consulting the lazy `FlagOp` fast paths before the CF overlay,
 ///     so `ADD; CLC; JB` branched on the ADD's carry. Fixed, regressed, and
 ///     fixed again -- because "a live full-flag FlagOp implies no overlay" is
 ///     false by design: CLC/STC/CMC/BT install one over a live FlagOp.
@@ -60,20 +60,19 @@ namespace vitreo::cpu::jit {
 // next instruction's compilation (the Jcc reads it). Both reset to None for
 // any instruction that isn't a fusable compare, so a stale NZCV can never
 // be consumed. Lazy flags are ALSO set by the compare, so later flag reads
-// stay correct — fusion is a pure fast-path for the branch.
+// stay correct -- fusion is a pure fast-path for the branch.
 // NzOnly: a nonzero-count shift republished its result with TST. Only N
 // and Z are the result's SF/ZF; x86 CF (the shifted-out bit) and OF
 // (count==1 only) live solely in the lazy record, and TST cleared ARM
 // C/V. fused_arm_cond therefore accepts only Z/S conditions, and
-// nzcv_kind_byte deliberately maps it to 0 so no runtime kind byte can
-// let a cross-block carried Jcc or emit_cset_for_lazy_kind consume it.
+// nzcv_kind_byte deliberately maps it to 0 so no reader of the kind takes
+// it for a full compare.
 // FpCmp: COMISS/UCOMISS/COMISD/UCOMISD left their FCMP's NZCV live. Intel
 // SDM Vol. 2A defines their EFLAGS as ZF,PF,CF = 111 unordered, 000 greater,
 // 001 less, 100 equal, with OF/SF/AF cleared; ARM FCMP gives N,Z,C,V = 0011,
 // 0010, 1000, 0110 for the same outcomes. fused_arm_cond maps only the
 // conditions one ARM condition can express from that (B/NB/BE/A/P/NP), and
-// nzcv_kind_byte maps it to 0 like NzOnly, because no runtime kind-byte
-// consumer knows the FCMP encoding.
+// nzcv_kind_byte maps it to 0 like NzOnly.
 enum class NzcvState : u8 {
     None, Sub, And, Add, IncDec, Sub8, Carried, NzOnly, FpCmp
 };
@@ -94,7 +93,7 @@ enum class CarrySource : u8 {
     Logic32,
     // 64-bit blocks. A 64-bit block records its lazy operands X-width
     // (emit_set_lazy_flags64), so the consumer's formula must load them
-    // X-width too — hence separate values rather than a width flag.
+    // X-width too -- hence separate values rather than a width flag.
     //
     // There is deliberately no Adc64/Sbb64: CpuState::FlagOp has none
     // either, because those records pack carry-in into bits 63:32 of
@@ -131,7 +130,7 @@ struct LazyFlagState {
     /// Compile-time view of the lazy-flag record's `kind` byte
     /// (CpuState::flag_op), or kLazyKindUnknown.
     ///
-    /// Advisory only: it chooses which ONE arm of the lazy-condition walk to
+    /// Advisory only: it chooses which one arm of the lazy-condition walk to
     /// emit, and that arm stays behind the runtime `CMP kind; B.NE helper`
     /// guard, so a stale prediction costs a helper call, never a wrong
     /// result. The generic walk is the semantic reference; the prediction is
@@ -157,7 +156,7 @@ struct LazyFlagState {
     /// helper (jit_sse_op / jit_fpu_op / jit_round_op / jit_sse41_op /
     /// jit_pcmpxstrx / jit_fxsave_fxrstor) rather than by emitted ARM64.
     ///
-    /// Distinct from `helper_blr_this_insn`, which is true for EVERY helper
+    /// Distinct from `helper_blr_this_insn`, which is true for every helper
     /// call including guest-memory access thunks, fault raises and flag
     /// materialisation. Those are part of a native lowering; these are the
     /// interpreter doing the work behind a native-looking `case` arm.
@@ -174,13 +173,6 @@ struct LazyFlagState {
     /// Nested emit_nzcv_spill/fill depth so FSTP (exp-check SUBS +
     /// emit_guest_store32) does not overwrite an outer CMP spill.
     u32 nzcv_hold_depth{0};
-    /// Host NZCV from a linked predecessor may still be live. Dispatcher
-    /// entry clears nzcv_kind, so the kind-byte Jcc path helpers there.
-    /// Survives flag-neutral ops that do not clobber NZCV (reg MOV, LEA,
-    /// linear 32-bit loads). A bounds-check SUBS or helper BLR kills it.
-    bool pred_nzcv_live{false};
-    /// This instruction kept predecessor NZCV (or spilled/filled it).
-    bool preserved_pred_nzcv{false};
 
     /// The lazy-CF producer, tracked across the block. Unlike NZCV this
     /// survives flag-neutral MOV-family instructions, because the lazy
@@ -190,15 +182,13 @@ struct LazyFlagState {
 
     // No reset_for_block()/reset_at_join() here, deliberately.
     //
-    // Writing them from the field list looked obvious and was wrong twice:
-    // block entry sets `pred_nzcv_live = TRUE` (a linked predecessor may still
-    // have NZCV live, which is the whole point of the carried state), not the
-    // default false; and an in-block join DOES clear both carry sources, which
-    // a reading of "the carry source is backed by CpuState, so a join cannot
-    // invalidate it" says it should not.
+    // Writing them from the field list looked obvious and was wrong: an
+    // in-block join DOES clear both carry sources, which a reading of "the
+    // carry source is backed by CpuState, so a join cannot invalidate it"
+    // says it should not.
     //
-    // Both were caught by reading the two reset sites in jit_compiler.cpp
-    // rather than by reasoning about the fields. The resets stay exactly where
+    // That was caught by reading the reset sites in jit_compiler.cpp rather
+    // than by reasoning about the fields. The resets stay exactly where
     // they are until this type has accessors, so that this move can be proved
     // to emit identical code; folding them in is the next change, and it needs
     // its own evidence.

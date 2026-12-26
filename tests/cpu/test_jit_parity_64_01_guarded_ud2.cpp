@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): guarded-UD2
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): guarded-UD2
 // traces and forward-join state.
 
 #include "jit_parity_64_fixture.hpp"
@@ -11,10 +11,10 @@ TEST_F(JitParity64Test, GuardedUd2TraceTakenEdgeStaysInBlock) {
     ScopedEnvironmentVariable native_ud2("VITREO_JIT_NATIVE_UD2", "1");
     ScopedEnvironmentVariable no_delegate("VITREO_JIT_NO_DELEGATE", "1");
     m_jit = std::make_unique<JitCompiler>(*m_memory);
-    // cmp eax,0 ; je target ; ud2 ; mov ebx,0x12345678 ; jmp next
+    // cmp eax,0 ; je target ; ud2 ; mov ebx,0x12345678 ; jmp +0x200
     static const u8 code[] = {
         0x83, 0xF8, 0x00, 0x74, 0x02, 0x0F, 0x0B,
-        0xBB, 0x78, 0x56, 0x34, 0x12, 0xEB, 0x00,
+        0xBB, 0x78, 0x56, 0x34, 0x12, 0xE9, 0x00, 0x02, 0x00, 0x00,
     };
     ASSERT_TRUE(m_memory->write_bytes(0x1000, code, sizeof(code)));
     BasicBlock block = vitreo::cli::decode_basic_block(*m_memory, 0x1000, true);
@@ -31,7 +31,7 @@ TEST_F(JitParity64Test, GuardedUd2TraceTakenEdgeStaysInBlock) {
     EXPECT_EQ(test::execute_like_dispatcher(*m_jit, *compiled, cpu), JitExecResult::Continue);
     EXPECT_FALSE(cpu.pending_raise.active);
     EXPECT_EQ(cpu.gpr.get32(RBX), 0x12345678u);
-    EXPECT_EQ(cpu.rip, 0x1000u + sizeof(code));
+    EXPECT_EQ(cpu.rip, 0x1200u + sizeof(code));
 }
 
 TEST_F(JitParity64Test, GuardedUd2TraceUntakenEdgeRaisesAtTrap) {
@@ -42,7 +42,7 @@ TEST_F(JitParity64Test, GuardedUd2TraceUntakenEdgeRaisesAtTrap) {
     m_jit = std::make_unique<JitCompiler>(*m_memory);
     static const u8 code[] = {
         0x83, 0xF8, 0x00, 0x74, 0x02, 0x0F, 0x0B,
-        0xBB, 0x78, 0x56, 0x34, 0x12, 0xEB, 0x00,
+        0xBB, 0x78, 0x56, 0x34, 0x12, 0xE9, 0x00, 0x02, 0x00, 0x00,
     };
     ASSERT_TRUE(m_memory->write_bytes(0x1000, code, sizeof(code)));
     BasicBlock block = vitreo::cli::decode_basic_block(*m_memory, 0x1000, true);
@@ -516,7 +516,7 @@ TEST_F(JitParity64Test, CompileMemoSeparatesNativeUd2Encoding) {
 
     static const u8 code[] = {
         0x83, 0xF8, 0x00, 0x74, 0x02, 0x0F, 0x0B,
-        0xBB, 0x78, 0x56, 0x34, 0x12, 0xEB, 0x00,
+        0xBB, 0x78, 0x56, 0x34, 0x12, 0xE9, 0x00, 0x02, 0x00, 0x00,
     };
     ASSERT_TRUE(m_memory->write_bytes(0x1000, code, sizeof(code)));
     BasicBlock block = vitreo::cli::decode_basic_block(*m_memory, 0x1000, true);

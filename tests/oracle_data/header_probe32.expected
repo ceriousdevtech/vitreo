@@ -1,0 +1,591 @@
+== x86
+InitCommonControlsEx ret=1
+classinfo ret_nonzero=1 style=4008 cbClsExtra=0 cbWndExtra=4 hbrBackground=10 hCursor_nonnull=0 hIcon_nonnull=0 menu_null=1
+SPI_GETDRAGFULLWINDOWS=1
+cursor_is_arrow=0
+create header:
+  parent msg 0055 wparam_is_hdr=0 lparam=3
+  parent msg 0210 wparam=4d0001
+hdr nonnull=1 style=560000c2 ex=00000000 wndproc_nonzero=1 id=77
+WM_GETFONT initial nonnull=0
+default_gui_font tmHeight=13 tmExternalLeading=0 tmAveCharWidth=5 logpixelsy=96 cyborder=1 cxedge=2 cyedge=2
+system_font tmHeight=16
+layout before WM_SETFONT:
+layout nofont in=0,0,400,200 ret=1 wp.after_is_null=1 x=0 y=0 cx=400 cy=24 flags=14 rect=0,24,400,200
+WM_GETFONT is_gui=1
+== versions / formats
+CCM_GETVERSION=6
+CCM_SETVERSION(5) ret=6 get=6
+CCM_SETVERSION(7) ret=6 get=6
+CCM_SETVERSION(6) ret=6 get=6
+HDM_GETUNICODEFORMAT=1
+HDM_SETUNICODEFORMAT(0) ret=1 get=0
+HDM_SETUNICODEFORMAT(1) ret=0 get=1
+WM_NOTIFYFORMAT(NF_QUERY) from parent=2
+== empty
+HDM_GETITEMCOUNT empty=0
+GETITEMRECT(0) empty ret=0 rect=1,2,3,4
+ORDERTOINDEX(0) empty=0
+GETORDERARRAY(0) empty ret=1
+GETFOCUSEDITEM empty=0
+hittest 10,5 ret=-1 flags=600 item=-1
+layout empty_default_font in=0,0,400,200 ret=1 wp.after_is_null=1 x=0 y=0 cx=400 cy=24 flags=14 rect=0,24,400,200
+== insert
+ins0 HDM_INSERTITEMW idx=0 mask=f
+ins0 ret=0
+ins5 HDM_INSERTITEMW idx=5 mask=f
+ins5 ret=1
+ins-1 HDM_INSERTITEMW idx=-1 mask=f
+ins-1 ret=-1
+state after 3 inserts count=2
+  [0] text="Alpha" cxy=100 fmt=4000 lparam=11 order=0 image=0 rect_ret=1 rect=0,0,100,0
+  [1] text="Beta" cxy=80 fmt=4002 lparam=22 order=1 image=0 rect_ret=1 rect=100,0,180,0
+  orderarray ret=1 = 0 1
+ins1_order0 HDM_INSERTITEMW idx=1 mask=83
+ins1_order0 ret=1
+state after ins1 order0 count=3
+  [0] text="Alpha" cxy=100 fmt=4000 lparam=11 order=1 image=0 rect_ret=1 rect=50,0,150,0
+  [1] text="Delta" cxy=50 fmt=4000 lparam=0 order=0 image=0 rect_ret=1 rect=0,0,50,0
+  [2] text="Beta" cxy=80 fmt=4002 lparam=22 order=2 image=0 rect_ret=1 rect=150,0,230,0
+  orderarray ret=1 = 1 0 2
+ins_image HDM_INSERTITEMW idx=99 mask=27
+ins_image ret=3
+ins_order99 HDM_INSERTITEMW idx=0 mask=83
+ins_order99 ret=0
+ins_order-1 HDM_INSERTITEMW idx=0 mask=83
+ins_order-1 ret=0
+ins_mask0 HDM_INSERTITEMW idx=2 mask=0
+ins_mask0 ret=-1
+ins_width_only HDM_INSERTITEMW idx=100 mask=1
+ins_width_only ret=6
+ins_text_null HDM_INSERTITEMW idx=100 mask=3
+ins_text_null ret=7
+ins_callback HDM_INSERTITEMW idx=100 mask=3
+ins_callback ret=8
+ins_width_neg HDM_INSERTITEMW idx=100 mask=3
+ins_width_neg ret=9
+ins_null_lparam HDM_INSERTITEMW(lParam=NULL) ret=-1
+state after edge inserts count=10
+  [0] text="Eta" cxy=20 fmt=4000 lparam=0 order=-1 image=0 rect_ret=1 rect=0,0,20,0
+  [1] text="Zeta" cxy=30 fmt=4000 lparam=0 order=0 image=0 rect_ret=1 rect=20,0,50,0
+  [2] text="Alpha" cxy=100 fmt=4000 lparam=11 order=2 image=0 rect_ret=1 rect=100,0,200,0
+  [3] text="Delta" cxy=50 fmt=4000 lparam=0 order=1 image=0 rect_ret=1 rect=50,0,100,0
+  [4] text="Beta" cxy=80 fmt=4002 lparam=22 order=3 image=0 rect_ret=1 rect=200,0,280,0
+  [5] text="Eps" cxy=40 fmt=4800 lparam=0 order=4 image=2 rect_ret=1 rect=280,0,320,0
+  [6] text="" cxy=25 fmt=0 lparam=0 order=5 image=0 rect_ret=1 rect=320,0,345,0
+  [7] text="" cxy=15 fmt=0 lparam=0 order=6 image=0 rect_ret=1 rect=345,0,360,0
+  notify HDN_GETDISPINFOW(-329) id=77 item=0 mask=2 psz_nonnull=1 cch=64 image=-1 lparam=0
+  [8] text="CB" cxy=15 fmt=4000 lparam=0 order=7 image=0 rect_ret=1 rect=360,0,375,0
+  [9] text="Neg" cxy=0 fmt=4000 lparam=0 order=8 image=0 rect_ret=1 rect=375,0,375,0
+  orderarray ret=1 = 1 3 2 4 5 6 7 8 9 9
+== getitem masks (item 0 = Alpha-ish after shifts; use index of 'Alpha')
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=20
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=20
+state reset 3 count=3
+  [0] text="Name" cxy=100 fmt=4800 lparam=100 order=0 image=3 rect_ret=1 rect=0,0,100,0
+  [1] text="Size" cxy=80 fmt=4000 lparam=101 order=1 image=0 rect_ret=1 rect=100,0,180,0
+  [2] text="Type" cxy=120 fmt=4000 lparam=102 order=2 image=0 rect_ret=1 rect=180,0,300,0
+  orderarray ret=1 = 0 1 2
+getitem[0] HDI_WIDTH ret=1 mask=1 cxy=100 psz_is_buf=1 psz_null=0 buf=xxxxxxxx cch=16 fmt=cccccccc lparam=cccccccc image=-858993460 order=-858993460 hbm_is_cc=1 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[0] HDI_TEXT ret=1 mask=2 cxy=-858993460 psz_is_buf=1 psz_null=0 buf=Name0xxx cch=16 fmt=cccccccc lparam=cccccccc image=-858993460 order=-858993460 hbm_is_cc=1 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[0] HDI_FORMAT ret=1 mask=4 cxy=-858993460 psz_is_buf=1 psz_null=0 buf=xxxxxxxx cch=16 fmt=4800 lparam=cccccccc image=-858993460 order=-858993460 hbm_is_cc=1 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[0] HDI_LPARAM ret=1 mask=8 cxy=-858993460 psz_is_buf=1 psz_null=0 buf=xxxxxxxx cch=16 fmt=cccccccc lparam=100 image=-858993460 order=-858993460 hbm_is_cc=1 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[0] HDI_BITMAP ret=1 mask=10 cxy=-858993460 psz_is_buf=1 psz_null=0 buf=xxxxxxxx cch=16 fmt=cccccccc lparam=cccccccc image=-858993460 order=-858993460 hbm_is_cc=0 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[0] HDI_IMAGE ret=1 mask=20 cxy=-858993460 psz_is_buf=1 psz_null=0 buf=xxxxxxxx cch=16 fmt=cccccccc lparam=cccccccc image=3 order=-858993460 hbm_is_cc=1 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[0] HDI_DI_SETITEM ret=1 mask=40 cxy=-858993460 psz_is_buf=1 psz_null=0 buf=xxxxxxxx cch=16 fmt=cccccccc lparam=cccccccc image=-858993460 order=-858993460 hbm_is_cc=1 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[0] HDI_ORDER ret=1 mask=80 cxy=-858993460 psz_is_buf=1 psz_null=0 buf=xxxxxxxx cch=16 fmt=cccccccc lparam=cccccccc image=-858993460 order=0 hbm_is_cc=1 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[0] HDI_FILTER ret=0 mask=100 cxy=-858993460 psz_is_buf=1 psz_null=0 buf=xxxxxxxx cch=16 fmt=cccccccc lparam=cccccccc image=-858993460 order=-858993460 hbm_is_cc=1 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[0] HDI_STATE ret=1 mask=200 cxy=-858993460 psz_is_buf=1 psz_null=0 buf=xxxxxxxx cch=16 fmt=cccccccc lparam=cccccccc image=-858993460 order=-858993460 hbm_is_cc=1 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[0] mask0 ret=1 mask=0 cxy=-858993460 psz_is_buf=1 psz_null=0 buf=xxxxxxxx cch=16 fmt=cccccccc lparam=cccccccc image=-858993460 order=-858993460 hbm_is_cc=1 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[0] all ret=0 mask=3ff cxy=100 psz_is_buf=1 psz_null=0 buf=Name0xxx cch=16 fmt=4800 lparam=100 image=3 order=0 hbm_is_cc=0 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[0] 0xffffffff ret=1 mask=1f cxy=100 psz_is_buf=1 psz_null=0 buf=Name0xxx cch=16 fmt=4800 lparam=100 image=-858993460 order=-858993460 hbm_is_cc=0 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[0] TEXT cch=3 ret=1 mask=2 cxy=-858993460 psz_is_buf=1 psz_null=0 buf=Na0xxxxx cch=3 fmt=cccccccc lparam=cccccccc image=-858993460 order=-858993460 hbm_is_cc=1 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[0] TEXT cch=1 ret=1 mask=2 cxy=-858993460 psz_is_buf=1 psz_null=0 buf=0xxxxxxx cch=1 fmt=cccccccc lparam=cccccccc image=-858993460 order=-858993460 hbm_is_cc=1 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[0] TEXT cch=0 ret=1 mask=2 cxy=-858993460 psz_is_buf=1 psz_null=0 buf=xxxxxxxx cch=0 fmt=cccccccc lparam=cccccccc image=-858993460 order=-858993460 hbm_is_cc=1 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[0] TEXT cch=-1 ret=1 mask=2 cxy=-858993460 psz_is_buf=1 psz_null=0 buf=xxxxxxxx cch=-1 fmt=cccccccc lparam=cccccccc image=-858993460 order=-858993460 hbm_is_cc=1 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[0] TEXT cch=4 (exact len) ret=1 mask=2 cxy=-858993460 psz_is_buf=1 psz_null=0 buf=Nam0xxxx cch=4 fmt=cccccccc lparam=cccccccc image=-858993460 order=-858993460 hbm_is_cc=1 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[0] TEXT cch=5 ret=1 mask=2 cxy=-858993460 psz_is_buf=1 psz_null=0 buf=Name0xxx cch=5 fmt=cccccccc lparam=cccccccc image=-858993460 order=-858993460 hbm_is_cc=1 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[0] TEXT psz=NULL cch=10 ret=1 mask=2 cxy=-858993460 psz_is_buf=0 psz_null=1 cch=10 fmt=cccccccc lparam=cccccccc image=-858993460 order=-858993460 hbm_is_cc=1 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[3] out of range ret=0 mask=3 cxy=-858993460 psz_is_buf=1 psz_null=0 buf=xxxxxxxx cch=16 fmt=cccccccc lparam=cccccccc image=-858993460 order=-858993460 hbm_is_cc=1 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[99] ret=0 mask=1 cxy=-858993460 psz_is_buf=1 psz_null=0 buf=xxxxxxxx cch=16 fmt=cccccccc lparam=cccccccc image=-858993460 order=-858993460 hbm_is_cc=1 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+getitem[-1] ret=0 mask=1 cxy=-858993460 psz_is_buf=1 psz_null=0 buf=xxxxxxxx cch=16 fmt=cccccccc lparam=cccccccc image=-858993460 order=-858993460 hbm_is_cc=1 type=cccccccc pvFilter_is_cc=1 state=cccccccc
+GETITEMW lParam=NULL ret=0
+== setitem
+SETITEMW[0] width=130:
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=130
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=130
+  ret=1
+SETITEMW[0] width=50 with ITEMCHANGING veto:
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=50
+  ret=0
+state after veto count=3
+  [0] text="Name" cxy=130 fmt=4800 lparam=100 order=0 image=3 rect_ret=1 rect=0,0,130,0
+  [1] text="Size" cxy=80 fmt=4000 lparam=101 order=1 image=0 rect_ret=1 rect=130,0,210,0
+  [2] text="Type" cxy=120 fmt=4000 lparam=102 order=2 image=0 rect_ret=1 rect=210,0,330,0
+  orderarray ret=1 = 0 1 2
+SETITEMW[1] fmt=RIGHT:
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=1 button=0 pitem.mask=4 fmt=4001
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=1 button=0 pitem.mask=4 fmt=4001
+  ret=1
+SETITEMW[1] text:
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=1 button=0 pitem.mask=2 text="Renamed"
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=1 button=0 pitem.mask=2 text="Renamed"
+  ret=1
+SETITEMW[1] lparam:
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=1 button=0 pitem.mask=8 lparam=4242
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=1 button=0 pitem.mask=8 lparam=4242
+  ret=1
+SETITEMW[2] order=0:
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=2 button=0 pitem.mask=80 order=0
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=2 button=0 pitem.mask=80 order=0
+  ret=1
+state after set order count=3
+  [0] text="Name" cxy=130 fmt=4800 lparam=100 order=1 image=3 rect_ret=1 rect=120,0,250,0
+  [1] text="Renamed" cxy=80 fmt=4001 lparam=4242 order=2 image=0 rect_ret=1 rect=250,0,330,0
+  [2] text="Type" cxy=120 fmt=4000 lparam=102 order=0 image=0 rect_ret=1 rect=0,0,120,0
+  orderarray ret=1 = 2 0 1
+SETITEMW[0] order=99:
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=80 order=99
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=80 order=99
+  ret=1
+state after order 99 count=3
+  [0] text="Name" cxy=130 fmt=4800 lparam=100 order=1 image=3 rect_ret=1 rect=120,0,250,0
+  [1] text="Renamed" cxy=80 fmt=4001 lparam=4242 order=2 image=0 rect_ret=1 rect=250,0,330,0
+  [2] text="Type" cxy=120 fmt=4000 lparam=102 order=0 image=0 rect_ret=1 rect=0,0,120,0
+  orderarray ret=1 = 2 0 1
+SETITEMW[99]:
+  ret=0
+SETITEMW[-1]:
+  ret=0
+SETITEMW[3] (==count):
+  ret=0
+SETITEMW[0] mask=0:
+  ret=1
+SETITEMW[0] width=-10:
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=-10
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=-10
+  ret=1
+state after neg width count=3
+  [0] text="Name" cxy=0 fmt=4800 lparam=100 order=1 image=3 rect_ret=1 rect=120,0,120,0
+  [1] text="Renamed" cxy=80 fmt=4001 lparam=4242 order=2 image=0 rect_ret=1 rect=120,0,200,0
+  [2] text="Type" cxy=120 fmt=4000 lparam=102 order=0 image=0 rect_ret=1 rect=0,0,120,0
+  orderarray ret=1 = 2 0 1
+SETITEMW lParam=NULL ret=0
+== order arrays
+ORDERTOINDEX(-1)=-1
+ORDERTOINDEX(0)=0
+ORDERTOINDEX(1)=1
+ORDERTOINDEX(2)=2
+ORDERTOINDEX(3)=3
+ORDERTOINDEX(4)=4
+SETORDERARRAY(4,{3,1,0,2}) ret=1
+state after setorder count=4
+  [0] text="Name" cxy=100 fmt=4000 lparam=100 order=2 image=0 rect_ret=1 rect=140,0,240,0
+  [1] text="Size" cxy=80 fmt=4000 lparam=101 order=1 image=0 rect_ret=1 rect=60,0,140,0
+  [2] text="Type" cxy=120 fmt=4000 lparam=102 order=3 image=0 rect_ret=1 rect=240,0,360,0
+  [3] text="Date" cxy=60 fmt=4000 lparam=103 order=0 image=0 rect_ret=1 rect=0,0,60,0
+  orderarray ret=1 = 3 1 0 2
+ORDERTOINDEX(0)=3
+ORDERTOINDEX(1)=1
+ORDERTOINDEX(2)=0
+ORDERTOINDEX(3)=2
+GETORDERARRAY(3) ret=0 [0..4]=85,85,85,85,85
+GETORDERARRAY(5) ret=0 [0..5]=85,85,85,85,85,85
+GETORDERARRAY(0) ret=0
+SETORDERARRAY(4,{0,0,1,2}) ret=1
+state after dup setorder count=4
+  [0] text="Name" cxy=100 fmt=4000 lparam=100 order=1 image=0 rect_ret=1 rect=60,0,160,0
+  [1] text="Size" cxy=80 fmt=4000 lparam=101 order=2 image=0 rect_ret=1 rect=160,0,240,0
+  [2] text="Type" cxy=120 fmt=4000 lparam=102 order=3 image=0 rect_ret=1 rect=240,0,360,0
+  [3] text="Date" cxy=60 fmt=4000 lparam=103 order=0 image=0 rect_ret=1 rect=0,0,60,0
+  orderarray ret=1 = 3 0 1 2
+SETORDERARRAY(4,{0,1,2,9}) ret=1
+state after oob setorder count=4
+  [0] text="Name" cxy=100 fmt=4000 lparam=100 order=0 image=0 rect_ret=1 rect=0,0,100,0
+  [1] text="Size" cxy=80 fmt=4000 lparam=101 order=1 image=0 rect_ret=1 rect=100,0,180,0
+  [2] text="Type" cxy=120 fmt=4000 lparam=102 order=2 image=0 rect_ret=1 rect=180,0,300,0
+  [3] text="Date" cxy=60 fmt=4000 lparam=103 order=3 image=0 rect_ret=1 rect=300,0,360,0
+  orderarray ret=1 = 0 1 2 3
+SETORDERARRAY(3,{2,1,0}) ret=0
+SETORDERARRAY(5,{0..4}) ret=0
+state after size-mismatch setorder count=4
+  [0] text="Name" cxy=100 fmt=4000 lparam=100 order=0 image=0 rect_ret=1 rect=0,0,100,0
+  [1] text="Size" cxy=80 fmt=4000 lparam=101 order=1 image=0 rect_ret=1 rect=100,0,180,0
+  [2] text="Type" cxy=120 fmt=4000 lparam=102 order=2 image=0 rect_ret=1 rect=180,0,300,0
+  [3] text="Date" cxy=60 fmt=4000 lparam=103 order=3 image=0 rect_ret=1 rect=300,0,360,0
+  orderarray ret=1 = 0 1 2 3
+SETORDERARRAY(4,{0,1,2,3}) ret=1
+insert at index 1 with HDI_ORDER=0 into ordered 0..3:
+ins_ord HDM_INSERTITEMW idx=1 mask=83
+ins_ord ret=1
+state after ins_ord count=5
+  [0] text="Name" cxy=100 fmt=4000 lparam=100 order=1 image=0 rect_ret=1 rect=33,0,133,0
+  [1] text="New" cxy=33 fmt=4000 lparam=0 order=0 image=0 rect_ret=1 rect=0,0,33,0
+  [2] text="Size" cxy=80 fmt=4000 lparam=101 order=2 image=0 rect_ret=1 rect=133,0,213,0
+  [3] text="Type" cxy=120 fmt=4000 lparam=102 order=3 image=0 rect_ret=1 rect=213,0,333,0
+  [4] text="Date" cxy=60 fmt=4000 lparam=103 order=4 image=0 rect_ret=1 rect=333,0,393,0
+  orderarray ret=1 = 1 0 2 3 4
+delete item 0:
+  DELETEITEM(0) ret=1
+state after delete 0 count=4
+  [0] text="New" cxy=33 fmt=4000 lparam=0 order=0 image=0 rect_ret=1 rect=0,0,33,0
+  [1] text="Size" cxy=80 fmt=4000 lparam=101 order=1 image=0 rect_ret=1 rect=33,0,113,0
+  [2] text="Type" cxy=120 fmt=4000 lparam=102 order=2 image=0 rect_ret=1 rect=113,0,233,0
+  [3] text="Date" cxy=60 fmt=4000 lparam=103 order=3 image=0 rect_ret=1 rect=233,0,293,0
+  orderarray ret=1 = 0 1 2 3
+  DELETEITEM(99) ret=0
+  DELETEITEM(-1) ret=0
+== item rects / layout
+layout default_font 0,0,400,200 in=0,0,400,200 ret=1 wp.after_is_null=1 x=0 y=0 cx=400 cy=24 flags=14 rect=0,24,400,200
+layout default_font 10,20,310,220 in=10,20,310,220 ret=1 wp.after_is_null=1 x=10 y=20 cx=300 cy=24 flags=14 rect=10,44,310,220
+layout default_font 0,0,0,0 in=0,0,0,0 ret=1 wp.after_is_null=1 x=0 y=0 cx=0 cy=24 flags=14 rect=0,24,0,0
+layout default_font 0,0,400,5 in=0,0,400,5 ret=1 wp.after_is_null=1 x=0 y=0 cx=400 cy=24 flags=14 rect=0,24,400,5
+HDM_LAYOUT lParam=NULL ret=0
+HDM_LAYOUT pwpos=NULL ret=0
+HDM_LAYOUT prc=NULL ret=0
+big_font tmHeight=45
+layout big_font 0,0,400,200 in=0,0,400,200 ret=1 wp.after_is_null=1 x=0 y=0 cx=400 cy=49 flags=14 rect=0,49,400,200
+layout font NULL (system) 0,0,400,200 in=0,0,400,200 ret=1 wp.after_is_null=1 x=0 y=0 cx=400 cy=24 flags=14 rect=0,24,400,200
+layout HDS_HIDDEN 0,0,400,200 in=0,0,400,200 ret=1 wp.after_is_null=1 x=0 y=0 cx=400 cy=0 flags=14 rect=0,0,400,200
+layout HDS_HIDDEN 10,20,310,220 in=10,20,310,220 ret=1 wp.after_is_null=1 x=10 y=20 cx=300 cy=0 flags=14 rect=10,20,310,220
+layout HDS_FILTERBAR 0,0,400,200 in=0,0,400,200 ret=1 wp.after_is_null=1 x=0 y=0 cx=400 cy=42 flags=14 rect=0,42,400,200
+layout HDS_FILTERBAR big_font in=0,0,400,200 ret=1 wp.after_is_null=1 x=0 y=0 cx=400 cy=99 flags=14 rect=0,99,400,200
+layout not WS_VISIBLE 0,0,400,200 in=0,0,400,200 ret=1 wp.after_is_null=1 x=0 y=0 cx=400 cy=24 flags=14 rect=0,24,400,200
+layout no HDS_BUTTONS 0,0,400,200 in=0,0,400,200 ret=1 wp.after_is_null=1 x=0 y=0 cx=400 cy=24 flags=14 rect=0,24,400,200
+layout HDS_FLAT 0,0,400,200 in=0,0,400,200 ret=1 wp.after_is_null=1 x=0 y=0 cx=400 cy=24 flags=14 rect=0,24,400,200
+applied layout cy=24 client=0,0,500,24 window=500x24
+state rects after layout count=3
+  [0] text="Name" cxy=100 fmt=4000 lparam=100 order=0 image=0 rect_ret=1 rect=0,0,100,24
+  [1] text="Size" cxy=80 fmt=4000 lparam=101 order=1 image=0 rect_ret=1 rect=100,0,180,24
+  [2] text="Type" cxy=120 fmt=4000 lparam=102 order=2 image=0 rect_ret=1 rect=180,0,300,24
+  orderarray ret=1 = 0 1 2
+GETITEMRECT(3) ret=0 rect=1,2,3,4
+GETITEMRECT(-1) ret=0
+== hittest (items 100,80,120; header height 24)
+  scan y=12 x=-3..-1 ret=-1 flags=800 item=-1
+  scan y=12 x=0..91 ret=0 flags=2 item=0
+  scan y=12 x=92..107 ret=0 flags=4 item=0
+  scan y=12 x=108..171 ret=1 flags=2 item=1
+  scan y=12 x=172..187 ret=1 flags=4 item=1
+  scan y=12 x=188..291 ret=2 flags=2 item=2
+  scan y=12 x=292..307 ret=2 flags=4 item=2
+  scan y=12 x=308..320 ret=-1 flags=1 item=-1
+  scan y=0 x=95..105 ret=0 flags=4 item=0
+  scan y=23 x=95..105 ret=0 flags=4 item=0
+hittest 50,-1 ret=-1 flags=100 item=-1
+hittest 50,24 ret=-1 flags=200 item=-1
+hittest -1,12 ret=-1 flags=800 item=-1
+hittest 600,12 ret=-1 flags=400 item=-1
+hittest -1,-1 ret=-1 flags=900 item=-1
+hittest 600,29 ret=-1 flags=600 item=-1
+hittest 310,-3 ret=-1 flags=100 item=-1
+HITTEST lParam=NULL ret=-1
+-- with a 0-width item at index 1 (widths 100,0,80)
+  scan y=12 x=90..91 ret=0 flags=2 item=0
+  scan y=12 x=92..99 ret=0 flags=4 item=0
+  scan y=12 x=100..100 ret=1 flags=4 item=1
+  scan y=12 x=101..107 ret=1 flags=8 item=1
+  scan y=12 x=108..171 ret=2 flags=2 item=2
+  scan y=12 x=172..187 ret=2 flags=4 item=2
+  scan y=12 x=188..190 ret=-1 flags=1 item=-1
+-- reorder {2,0,1} (widths 100,80,120)
+state reordered count=3
+  [0] text="Name" cxy=100 fmt=4000 lparam=100 order=1 image=0 rect_ret=1 rect=120,0,220,24
+  [1] text="Size" cxy=80 fmt=4000 lparam=101 order=2 image=0 rect_ret=1 rect=220,0,300,24
+  [2] text="Type" cxy=120 fmt=4000 lparam=102 order=0 image=0 rect_ret=1 rect=0,0,120,24
+  orderarray ret=1 = 2 0 1
+  scan y=12 x=0..111 ret=2 flags=2 item=2
+  scan y=12 x=112..127 ret=2 flags=4 item=2
+  scan y=12 x=128..211 ret=0 flags=2 item=0
+  scan y=12 x=212..227 ret=0 flags=4 item=0
+  scan y=12 x=228..291 ret=1 flags=2 item=1
+  scan y=12 x=292..305 ret=1 flags=4 item=1
+== image lists / margins / misc
+GETIMAGELIST initial nonnull=0
+SETIMAGELIST(NORMAL) ret_nonnull=0
+SETIMAGELIST(NORMAL,il2) ret_is_il=1
+GETIMAGELIST(NORMAL) is_il2=1
+GETIMAGELIST(STATE) nonnull=0
+SETIMAGELIST(STATE,il) ret_nonnull=0
+GETIMAGELIST(STATE) is_il=1
+GETIMAGELIST(NORMAL) still il2=1
+SETIMAGELIST(2,il) ret_nonnull=1 ret_is_il=0 GETIMAGELIST(2) nonnull=1 is_il=1
+SETIMAGELIST(NORMAL,NULL) ret_is_il2=0
+GETBITMAPMARGIN default=6 cxedge=2
+SETBITMAPMARGIN(10) ret=1 get=10
+SETBITMAPMARGIN(-3) ret=1 get=-3
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=0
+SETHOTDIVIDER(TRUE, pt 101,12)=1
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,101,24 state=0000 lparam=0 ret=0
+SETHOTDIVIDER(TRUE, pt 10,12)=0
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,181,24 state=0000 lparam=0 ret=0
+SETHOTDIVIDER(TRUE, pt 170,12)=2
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=179,0,301,24 state=0000 lparam=0 ret=0
+SETHOTDIVIDER(TRUE, pt 500,12)=3
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,301,24 state=0000 lparam=0 ret=0
+SETHOTDIVIDER(TRUE, pt -5,12)=0
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,181,24 state=0000 lparam=0 ret=0
+SETHOTDIVIDER(FALSE, 2)=2
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=179,0,182,24 state=0000 lparam=0 ret=0
+SETHOTDIVIDER(FALSE, 7)=7
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=180,0,182,24 state=0000 lparam=0 ret=0
+SETHOTDIVIDER(FALSE, -1)=-1
+GETFOCUSEDITEM=0
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=2 button=0 pitem.mask=200
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=200
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=200
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=2 button=0 pitem.mask=200
+SETFOCUSEDITEM(2) ret=1 get=2
+SETFOCUSEDITEM(9) ret=0 get=2
+SETFOCUSEDITEM(-1) ret=0 get=2
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=200
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=2 button=0 pitem.mask=200
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=2 button=0 pitem.mask=200
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=200
+SETFOCUSEDITEM(0) ret=1 get=0
+GETITEMDROPDOWNRECT(0) no split ret=0 rect=0,0,0,0
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=4 fmt=1004000
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=4 fmt=1004000
+GETITEMDROPDOWNRECT(0) split ret=1 rect=83,0,98,24 cxvscroll=17
+GETITEMDROPDOWNRECT(9) ret=0
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=4 fmt=4000
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=4 fmt=4000
+GETOVERFLOWRECT no HDS_OVERFLOW ret=1 rect=490,3,498,24
+GETOVERFLOWRECT HDS_OVERFLOW (fits) ret=1 rect=490,3,498,24
+GETOVERFLOWRECT HDS_OVERFLOW (width 150) ret=1 rect=140,3,148,24
+  notify NM_SETFOCUS(-7) id=77
+  notify HDN_BEGINFILTEREDIT(-314) id=77 hwnd_is_hdr=1 item=-1 button=0 pitem=NULL
+HDM_EDITFILTER(0) ret=1
+  notify NM_SETFOCUS(-7) id=77
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=0
+  notify HDN_ENDFILTEREDIT(-315) id=77 hwnd_is_hdr=1 item=-1 button=0 pitem=NULL
+HDM_CLEARFILTER(-1) ret=1
+HDM_SETFILTERCHANGETIMEOUT(500) ret=1000
+HDM_CREATEDRAGIMAGE(0) nonnull=1
+HDM_CREATEDRAGIMAGE(9) nonnull=0
+== ANSI variants
+INSERTITEMA(3) ret=3
+GETITEMW(3) text="AnsiText"
+GETITEMA(3) ret=1 text="AnsiText"
+GETITEMA(3) cch=4 ret=1 bytes=41 6e 73 00 78
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=3 button=0 pitem.mask=2 text="W??"
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=3 button=0 pitem.mask=2 text="W??"
+GETITEMA(3) of W\xe9\x4e2d ret=1 bytes=57 e9 3f 00 78 acp=1252
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=3 button=0 pitem.mask=2 text="SetA"
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=3 button=0 pitem.mask=2 text="SetA"
+SETITEMA(3) ret=1
+GETITEMW(3) after SETITEMA text="SetA"
+SETITEMW(3) width with unicodeformat 0:
+  notify HDN_ITEMCHANGINGA(-300) id=77 hwnd_is_hdr=1 item=3 button=0 pitem.mask=1 cxy=71
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=299,0,500,24 state=0000 lparam=0 ret=0
+  notify HDN_ITEMCHANGEDA(-301) id=77 hwnd_is_hdr=1 item=3 button=0 pitem.mask=1 cxy=71
+  ret=1
+DELETEITEM(3) ret=1
+== mouse sequences (posted + pumped); items 100,80,120, HDS_BUTTONS|DRAGDROP|FULLDRAG, cxdrag=4 cydrag=4 cxdblclk=4
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=0
+-- click inside item 0 (50)
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,101,24 state=0000 lparam=0 ret=0
+  capture_is_hdr=1 after down
+  notify HDN_ITEMCLICKW(-322) id=77 hwnd_is_hdr=1 item=0 button=0 pitem=NULL
+  notify NM_RELEASEDCAPTURE(-16) id=77
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,101,24 state=0000 lparam=0 ret=0
+  capture_is_hdr=0 after up
+-- click inside item 1 (150), move 2px, up
+  notify HDN_ITEMCLICKW(-322) id=77 hwnd_is_hdr=1 item=1 button=0 pitem=NULL
+  notify NM_RELEASEDCAPTURE(-16) id=77
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=99,0,181,24 state=0000 lparam=0 ret=0
+-- divider track: down at 100, move 110,120,130, up at 130
+  notify HDN_BEGINTRACKW(-326) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=100
+  capture_is_hdr=1 after down
+  notify HDN_TRACKW(-328) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=110
+  notify HDN_TRACKW(-328) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=120
+  notify HDN_TRACKW(-328) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=130
+  notify HDN_ENDTRACKW(-327) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=130
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=130
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=100,0,130,24 state=0000 lparam=0 ret=0
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=130
+  notify NM_RELEASEDCAPTURE(-16) id=77
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=0
+state after track count=3
+  [0] text="Name" cxy=130 fmt=4000 lparam=100 order=0 image=0 rect_ret=1 rect=0,0,130,24
+  [1] text="Size" cxy=80 fmt=4000 lparam=101 order=1 image=0 rect_ret=1 rect=130,0,210,24
+  [2] text="Type" cxy=120 fmt=4000 lparam=102 order=2 image=0 rect_ret=1 rect=210,0,330,24
+  orderarray ret=1 = 0 1 2
+-- divider track with BEGINTRACK veto: down at 130, move 150, up
+  notify HDN_BEGINTRACKW(-326) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=130
+  notify NM_RELEASEDCAPTURE(-16) id=77
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=129,0,211,24 state=0000 lparam=0 ret=0
+state after vetoed track count=3
+  [0] text="Name" cxy=130 fmt=4000 lparam=100 order=0 image=0 rect_ret=1 rect=0,0,130,24
+  [1] text="Size" cxy=80 fmt=4000 lparam=101 order=1 image=0 rect_ret=1 rect=130,0,210,24
+  [2] text="Type" cxy=120 fmt=4000 lparam=102 order=2 image=0 rect_ret=1 rect=210,0,330,24
+  orderarray ret=1 = 0 1 2
+-- divider track with ITEMCHANGING veto: down at 130, move 150, up
+  notify HDN_BEGINTRACKW(-326) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=130
+  notify HDN_TRACKW(-328) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=150
+  notify HDN_ENDTRACKW(-327) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=150
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=150
+  notify NM_RELEASEDCAPTURE(-16) id=77
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=0
+state after changing-vetoed track count=3
+  [0] text="Name" cxy=130 fmt=4000 lparam=100 order=0 image=0 rect_ret=1 rect=0,0,130,24
+  [1] text="Size" cxy=80 fmt=4000 lparam=101 order=1 image=0 rect_ret=1 rect=130,0,210,24
+  [2] text="Type" cxy=120 fmt=4000 lparam=102 order=2 image=0 rect_ret=1 rect=210,0,330,24
+  orderarray ret=1 = 0 1 2
+-- divider track then WM_KEYDOWN VK_ESCAPE: down at 130, move 160, esc
+  notify HDN_BEGINTRACKW(-326) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=130
+  notify HDN_TRACKW(-328) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=160
+  notify HDN_ITEMKEYDOWN(-317) id=77 hwnd_is_hdr=1 item=0 button=27 pitem=NULL
+  capture_is_hdr=1
+  notify HDN_ENDTRACKW(-327) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=160
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=160
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=130,0,160,24 state=0000 lparam=0 ret=0
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=160
+  notify NM_RELEASEDCAPTURE(-16) id=77
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=0
+state after esc count=3
+  [0] text="Name" cxy=160 fmt=4000 lparam=100 order=0 image=0 rect_ret=1 rect=0,0,160,24
+  [1] text="Size" cxy=80 fmt=4000 lparam=101 order=1 image=0 rect_ret=1 rect=160,0,240,24
+  [2] text="Type" cxy=120 fmt=4000 lparam=102 order=2 image=0 rect_ret=1 rect=240,0,360,24
+  orderarray ret=1 = 0 1 2
+-- no HDS_FULLDRAG: divider track down at 160, move 170,180, up at 180
+  notify HDN_BEGINTRACKW(-326) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=160
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=0
+  notify HDN_TRACKW(-328) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=170
+  notify HDN_TRACKW(-328) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=180
+  notify HDN_ENDTRACKW(-327) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=180
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=180
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=160,0,180,24 state=0000 lparam=0 ret=0
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=180
+  notify NM_RELEASEDCAPTURE(-16) id=77
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=0
+state after non-fulldrag track count=3
+  [0] text="Name" cxy=180 fmt=4000 lparam=100 order=0 image=0 rect_ret=1 rect=0,0,180,24
+  [1] text="Size" cxy=80 fmt=4000 lparam=101 order=1 image=0 rect_ret=1 rect=180,0,260,24
+  [2] text="Type" cxy=120 fmt=4000 lparam=102 order=2 image=0 rect_ret=1 rect=260,0,380,24
+  orderarray ret=1 = 0 1 2
+-- WM_LBUTTONDBLCLK on divider 100 (down,up,dblclk,up)
+  notify HDN_BEGINTRACKW(-326) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=100
+  notify HDN_ENDTRACKW(-327) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=100
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=100
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=0
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=1 cxy=100
+  notify NM_RELEASEDCAPTURE(-16) id=77
+  notify HDN_DIVIDERDBLCLICKW(-325) id=77 hwnd_is_hdr=1 item=0 button=0 pitem=NULL
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=0
+state after divider dblclk count=3
+  [0] text="Name" cxy=100 fmt=4000 lparam=100 order=0 image=0 rect_ret=1 rect=0,0,100,24
+  [1] text="Size" cxy=80 fmt=4000 lparam=101 order=1 image=0 rect_ret=1 rect=100,0,180,24
+  [2] text="Type" cxy=120 fmt=4000 lparam=102 order=2 image=0 rect_ret=1 rect=180,0,300,24
+  orderarray ret=1 = 0 1 2
+-- WM_LBUTTONDBLCLK on divider 96 (left part of zone)
+  notify HDN_DIVIDERDBLCLICKW(-325) id=77 hwnd_is_hdr=1 item=0 button=0 pitem=NULL
+-- WM_LBUTTONDBLCLK inside item 0 (50)
+  notify HDN_ITEMDBLCLICKW(-323) id=77 hwnd_is_hdr=1 item=0 button=0 pitem=NULL
+-- right click inside item 1 (RBUTTONDOWN, RBUTTONUP)
+  notify NM_RCLICK(-5) id=77
+  parent msg 007b wparam_is_hdr=1 pt-hdrclient=170,12
+-- WM_RBUTTONUP alone at 170
+  notify NM_RCLICK(-5) id=77
+  parent msg 007b wparam_is_hdr=1 pt-hdrclient=170,12
+-- WM_RBUTTONDBLCLK at 170
+  notify NM_RCLICK(-5) id=77
+  parent msg 007b wparam_is_hdr=1 pt-hdrclient=170,12
+-- drag item 0: down at 20, move 25, 60, 250, up at 250
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,101,24 state=0000 lparam=0 ret=0
+  notify HDN_BEGINDRAG(-310) id=77 hwnd_is_hdr=1 item=0 button=1 pitem=NULL
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,101,24 state=0000 lparam=0 ret=0
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,1,24 state=0000 lparam=0 ret=0
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,101,24 state=0000 lparam=0 ret=0
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=99,0,301,24 state=0000 lparam=0 ret=0
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=299,0,301,24 state=0000 lparam=0 ret=0
+  notify HDN_ENDDRAG(-311) id=77 hwnd_is_hdr=1 item=0 button=0 pitem.mask=80 order=2
+  notify NM_RELEASEDCAPTURE(-16) id=77
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=0
+state after drag count=3
+  [0] text="Name" cxy=100 fmt=4000 lparam=100 order=2 image=0 rect_ret=1 rect=200,0,300,24
+  [1] text="Size" cxy=80 fmt=4000 lparam=101 order=0 image=0 rect_ret=1 rect=0,0,80,24
+  [2] text="Type" cxy=120 fmt=4000 lparam=102 order=1 image=0 rect_ret=1 rect=80,0,200,24
+  orderarray ret=1 = 1 2 0
+-- drag with BEGINDRAG veto: down at 20 in index of order0, move 60, 250, up
+  notify HDN_BEGINDRAG(-310) id=77 hwnd_is_hdr=1 item=1 button=1 pitem=NULL
+  notify HDN_BEGINDRAG(-310) id=77 hwnd_is_hdr=1 item=0 button=1 pitem=NULL
+  notify NM_RELEASEDCAPTURE(-16) id=77
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,301,24 state=0000 lparam=0 ret=0
+state after vetoed drag count=3
+  [0] text="Name" cxy=100 fmt=4000 lparam=100 order=2 image=0 rect_ret=1 rect=200,0,300,24
+  [1] text="Size" cxy=80 fmt=4000 lparam=101 order=0 image=0 rect_ret=1 rect=0,0,80,24
+  [2] text="Type" cxy=120 fmt=4000 lparam=102 order=1 image=0 rect_ret=1 rect=80,0,200,24
+  orderarray ret=1 = 1 2 0
+-- SendMessage click inside item 2 at 250 (down, up)
+  notify HDN_ITEMCLICKW(-322) id=77 hwnd_is_hdr=1 item=2 button=0 pitem=NULL
+  notify NM_RELEASEDCAPTURE(-16) id=77
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=0
+-- WM_MOUSEMOVE no buttons over item 1 then off (hot tracking)
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=99,0,181,24 state=0000 lparam=0 ret=0
+== painting (UpdateWindow) with CDRF_NOTIFYITEMDRAW
+  hdr recv 000f
+  hdr recv 0014
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=20
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=0 rc=0,0,100,24 state=0200 lparam=100 ret=0
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=1 rc=100,0,180,24 state=0200 lparam=101 ret=0
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=2 rc=180,0,300,24 state=0200 lparam=102 ret=0
+== painting with CDRF_DODEFAULT
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=0
+== painting with NOTIFYITEMDRAW|NOTIFYPOSTPAINT, items return NOTIFYPOSTPAINT
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=30
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=0 rc=0,0,100,24 state=0200 lparam=100 ret=10
+  notify NM_CUSTOMDRAW id=77 stage=00010002 item=0 rc=0,0,100,24 state=0200 lparam=100 ret=0
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=1 rc=100,0,180,24 state=0200 lparam=101 ret=10
+  notify NM_CUSTOMDRAW id=77 stage=00010002 item=1 rc=100,0,180,24 state=0200 lparam=101 ret=0
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=2 rc=180,0,300,24 state=0200 lparam=102 ret=10
+  notify NM_CUSTOMDRAW id=77 stage=00010002 item=2 rc=180,0,300,24 state=0200 lparam=102 ret=0
+  notify NM_CUSTOMDRAW id=77 stage=00000002 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=0
+== painting with items returning CDRF_SKIPDEFAULT
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=20
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=0 rc=0,0,100,24 state=0200 lparam=100 ret=4
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=1 rc=100,0,180,24 state=0200 lparam=101 ret=4
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=2 rc=180,0,300,24 state=0200 lparam=102 ret=4
+== painting with prepaint CDRF_SKIPDEFAULT
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=4
+== WM_PRINTCLIENT to memory DC with NOTIFYITEMDRAW
+  hdr recv 0318
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=20
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=0 rc=0,0,100,24 state=0200 lparam=100 ret=0
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=1 rc=100,0,180,24 state=0200 lparam=101 ret=0
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=2 rc=180,0,300,24 state=0200 lparam=102 ret=0
+  ret=0
+WM_PAINT with wParam=memdc:
+  hdr recv 000f
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=20
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=0 rc=0,0,100,24 state=0200 lparam=100 ret=0
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=1 rc=100,0,180,24 state=0200 lparam=101 ret=0
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=2 rc=180,0,300,24 state=0200 lparam=102 ret=0
+  ret=0
+== owner draw item 1 (HDF_OWNERDRAW)
+  notify HDN_ITEMCHANGINGW(-320) id=77 hwnd_is_hdr=1 item=1 button=0 pitem.mask=4 fmt=8000
+  notify HDN_ITEMCHANGEDW(-321) id=77 hwnd_is_hdr=1 item=1 button=0 pitem.mask=4 fmt=8000
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=20
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=0 rc=0,0,100,24 state=0200 lparam=100 ret=0
+  WM_DRAWITEM wparam=77 CtlType=100 CtlID=77 itemID=1 action=1 state=0 hwnd_is_hdr=1 rc=100,0,180,24 data=101
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=2 rc=180,0,300,24 state=0200 lparam=102 ret=0
+-- owner draw while item 1 pressed (LBUTTONDOWN at 150, paint, LBUTTONUP)
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=99,0,181,24 state=0000 lparam=0 ret=20
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=0 rc=0,0,100,24 state=0200 lparam=100 ret=0
+  WM_DRAWITEM wparam=77 CtlType=100 CtlID=77 itemID=1 action=1 state=1 hwnd_is_hdr=1 rc=100,0,180,24 data=101
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=2 rc=180,0,300,24 state=0200 lparam=102 ret=0
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=0,0,500,24 state=0000 lparam=0 ret=20
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=0 rc=0,0,100,24 state=0200 lparam=100 ret=0
+  WM_DRAWITEM wparam=77 CtlType=100 CtlID=77 itemID=1 action=1 state=1 hwnd_is_hdr=1 rc=100,0,180,24 data=101
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=2 rc=180,0,300,24 state=0200 lparam=102 ret=0
+  notify HDN_ITEMCLICKW(-322) id=77 hwnd_is_hdr=1 item=1 button=0 pitem=NULL
+  notify NM_RELEASEDCAPTURE(-16) id=77
+  notify NM_CUSTOMDRAW id=77 stage=00000001 item=0 rc=99,0,181,24 state=0000 lparam=0 ret=20
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=0 rc=0,0,100,24 state=0200 lparam=100 ret=0
+  WM_DRAWITEM wparam=77 CtlType=100 CtlID=77 itemID=1 action=1 state=0 hwnd_is_hdr=1 rc=100,0,180,24 data=101
+  notify NM_CUSTOMDRAW id=77 stage=00010001 item=2 rc=180,0,300,24 state=0200 lparam=102 ret=0
+== delete all
+DELETEITEM(0) ret=1
+DELETEITEM(0) ret=1
+DELETEITEM(0) ret=1
+done

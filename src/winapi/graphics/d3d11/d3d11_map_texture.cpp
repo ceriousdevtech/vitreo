@@ -13,7 +13,7 @@
 #include "winapi/graphics/d3d11/d3d11_internal.hpp"
 #include "winapi/graphics/d3d11/d3d11_texel_encode.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/contracts/gpu_resource.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -31,7 +31,7 @@
 #include <set>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 // The texture half of ID3D11DeviceContext::Map, shared with
 // IDXGISurface::Map: validate, stage the subresource in guest memory, and
@@ -41,17 +41,17 @@ u32 D3D11Manager::map_texture(GuestAddr resource, u32 subresource,
                               GuestAddr context_owner, GuestAddr& data_out,
                               u32& row_pitch_out, u32& depth_pitch_out,
                               bool want_pointer) {
-    auto texture = m_textures.find(resource);
-    if (texture == m_textures.end()) return d3d11::E_INVALIDARG;
+    auto texture = m_textures.find_live(resource);
+    if (texture == nullptr) return d3d11::E_INVALIDARG;
     const u32 subresource_count =
-        texture->second.desc.mip_levels *
-        texture->second.desc.array_size;
-    const u32 cpu = texture->second.desc.cpu_access_flags;
+        texture->desc.mip_levels *
+        texture->desc.array_size;
+    const u32 cpu = texture->desc.cpu_access_flags;
     const bool staging =
-        texture->second.desc.usage == D3D11_USAGE_STAGING;
+        texture->desc.usage == D3D11_USAGE_STAGING;
     const bool dynamic =
-        texture->second.desc.usage == D3D11_USAGE_DYNAMIC;
-    if (texture->second.desc.usage == D3D11_USAGE_DEFAULT && cpu != 0) {
+        texture->desc.usage == D3D11_USAGE_DYNAMIC;
+    if (texture->desc.usage == D3D11_USAGE_DEFAULT && cpu != 0) {
         // Map on default (D3D11_OPTIONS2.MapOnDefaultTextures), measured on
         // Windows (d3d11_texmap_probe [map]):
         //  * READ, WRITE, READ_WRITE and WRITE_NO_OVERWRITE, each within the
@@ -63,7 +63,7 @@ u32 D3D11Manager::map_texture(GuestAddr resource, u32 subresource,
         //  * mapping a mapped subresource again: NULL E_INVALIDARG, a
         //    pointer the same mapping; other subresources map independently;
         //  * deferred contexts refuse it (deferred_map: DYNAMIC only).
-        auto& t = texture->second;
+        auto& t = (*texture);
         const bool can_read = (cpu & D3D11_CPU_ACCESS_READ) != 0;
         const bool can_write = (cpu & D3D11_CPU_ACCESS_WRITE) != 0;
         const bool type_ok =
@@ -119,21 +119,21 @@ u32 D3D11Manager::map_texture(GuestAddr resource, u32 subresource,
             const usize mapped_size =
                 static_cast<usize>(round_up_host_page(layout.size));
             if (storage.mapped_address == 0) {
-                GuestAddr address = m_memory.find_free_gap(
-                    m_next_map_hint, mapped_size, kLinearHostPageSize);
+                // map_first_fit, not find_free_gap + map_region: another
+                // thread (a deferred context, a buffer Map) may map the gap
+                // in between now that contexts run concurrently.
+                GuestAddr address = m_memory.map_first_fit(
+                    m_next_map_hint.load(std::memory_order_relaxed), mapped_size,
+                    MemoryProtection::ReadWrite, true, kLinearHostPageSize);
                 if (address == 0) {
-                    address = m_memory.find_free_gap(
-                        0x10000000ull, mapped_size, kLinearHostPageSize);
+                    address = m_memory.map_first_fit(
+                        0x10000000ull, mapped_size, MemoryProtection::ReadWrite,
+                        true, kLinearHostPageSize);
                 }
-                if (address == 0 ||
-                    m_memory.map_region(address, mapped_size,
-                                        MemoryProtection::ReadWrite)
-                        .is_err()) {
-                    return 0x8007000Eu;
-                }
+                if (address == 0) return 0x8007000Eu;
                 storage.mapped_address = address;
                 storage.mapped_size = mapped_size;
-                m_next_map_hint = address + mapped_size;
+                m_next_map_hint.store(address + mapped_size, std::memory_order_relaxed);
             }
             std::vector<u8> image(layout.size);
             store_mapped_image(t, subresource, layout, image.data());
@@ -175,7 +175,7 @@ u32 D3D11Manager::map_texture(GuestAddr resource, u32 subresource,
         dynamic && subresource == 0 &&
         cpu == D3D11_CPU_ACCESS_WRITE &&
         map_type == D3D11_MAP_WRITE_DISCARD;
-    if (texture->second.device_owner != context_owner ||
+    if (texture->device_owner != context_owner ||
         subresource >= subresource_count ||
         (map_flags != 0 &&
          (map_flags != D3D11_MAP_FLAG_DO_NOT_WAIT ||
@@ -192,20 +192,20 @@ u32 D3D11Manager::map_texture(GuestAddr resource, u32 subresource,
     // resource opened from a shared handle does not Map -- E_OUTOFMEMORY --
     // on the opening device or in another process; only its creator maps
     // it. GPU copies into and out of the opening reach the shared memory.
-    if (staging && texture->second.shared_opening) {
+    if (staging && texture->shared_opening) {
         return d3d11::E_OUTOFMEMORY;
     }
     // What the CPU sees: the shadow's bytes, or for a texture created with
     // 64K_STANDARD_SWIZZLE (or any layout past it) their swizzled image.
-    const auto layout = mapped_image_layout(texture->second, subresource);
+    const auto layout = mapped_image_layout((*texture), subresource);
     if (layout.kind == MappedImageLayout::Kind::None) {
         d3d11_unimplemented_once(
-            "Map", "texture layout " + std::to_string(texture->second.layout) +
+            "Map", "texture layout " + std::to_string(texture->layout) +
                        " of DXGI format " +
-                       std::to_string(texture->second.desc.format));
+                       std::to_string(texture->desc.format));
         return d3d11::E_INVALIDARG;
     }
-    auto& storage = texture->second.subresources[subresource];
+    auto& storage = texture->subresources[subresource];
     if (storage.mapped) {
         // Measured (a06 probe M7): mapping a subresource that is already
         // mapped succeeds and hands back the same pointer; the guest's pages
@@ -226,16 +226,16 @@ u32 D3D11Manager::map_texture(GuestAddr resource, u32 subresource,
     // texture). Polling submits the work, so the loop makes progress.
     if (!storage.pending.empty()) {
         if ((map_flags & D3D11_MAP_FLAG_DO_NOT_WAIT) != 0 &&
-            !staging_readbacks_ready(texture->second, subresource)) {
+            !staging_readbacks_ready((*texture), subresource)) {
             return kDxgiErrorWasStillDrawing;
         }
-        resolve_staging_readbacks(texture->second, subresource);
+        resolve_staging_readbacks((*texture), subresource);
     }
-    if (texture->second.shared_memory) {
+    if (texture->shared_memory) {
         // Shared STAGING memory: this device's GPU copies into or out of it
         // (DO_NOT_WAIT polls them, Learn Map) and what other devices and
         // processes published are complete before the CPU touches it.
-        const u64 generation = texture->second.shared_memory_gen;
+        const u64 generation = texture->shared_memory_gen;
         if ((map_flags & D3D11_MAP_FLAG_DO_NOT_WAIT) != 0 &&
             generation != 0 && generation != ~0ull &&
             !m_backend.generation_complete(generation)) {
@@ -244,28 +244,26 @@ u32 D3D11Manager::map_texture(GuestAddr resource, u32 subresource,
             }
             return kDxgiErrorWasStillDrawing;
         }
-        acquire_shared_staging(texture->second);
+        acquire_shared_staging((*texture));
     }
 
     if (storage.mapped_address == 0) {
         // Whole host pages, host-page aligned: see the pointer path above.
         const usize mapped_size =
             static_cast<usize>(round_up_host_page(layout.size));
-        GuestAddr address = m_memory.find_free_gap(
-            m_next_map_hint, mapped_size, kLinearHostPageSize);
+        // map_first_fit retries when another thread maps the gap first.
+        GuestAddr address = m_memory.map_first_fit(
+            m_next_map_hint.load(std::memory_order_relaxed), mapped_size,
+            MemoryProtection::ReadWrite, true, kLinearHostPageSize);
         if (address == 0) {
-            address = m_memory.find_free_gap(0x10000000ull, mapped_size,
+            address = m_memory.map_first_fit(0x10000000ull, mapped_size,
+                                             MemoryProtection::ReadWrite, true,
                                              kLinearHostPageSize);
         }
-        if (address == 0 ||
-            m_memory.map_region(
-                address, mapped_size,
-                MemoryProtection::ReadWrite).is_err()) {
-            return 0x8007000Eu;
-        }
+        if (address == 0) return 0x8007000Eu;
         storage.mapped_address = address;
         storage.mapped_size = mapped_size;
-        m_next_map_hint = address + mapped_size;
+        m_next_map_hint.store(address + mapped_size, std::memory_order_relaxed);
     }
 
     const bool expose_previous_contents =
@@ -275,11 +273,11 @@ u32 D3D11Manager::map_texture(GuestAddr resource, u32 subresource,
         if (layout.kind == MappedImageLayout::Kind::Storage) {
             written = m_memory.write_bytes(
                 storage.mapped_address,
-                texture->second.shadow.data() + storage.offset,
+                texture->shadow.data() + storage.offset,
                 storage.size).is_ok();
         } else {
             std::vector<u8> image(layout.size);
-            store_mapped_image(texture->second, subresource, layout,
+            store_mapped_image((*texture), subresource, layout,
                                image.data());
             written = m_memory.write_bytes(storage.mapped_address,
                                            image.data(), image.size())
@@ -305,26 +303,26 @@ u32 D3D11Manager::map_texture(GuestAddr resource, u32 subresource,
 // The texture half of ID3D11DeviceContext::Unmap, shared with
 // IDXGISurface::Unmap.
 void D3D11Manager::unmap_texture(GuestAddr resource, u32 subresource) {
-    auto texture = m_textures.find(resource);
-    if (texture == m_textures.end()) return;
-    if (subresource >= texture->second.subresources.size() ||
-        !texture->second.subresources[subresource].mapped) {
+    auto texture = m_textures.find_live(resource);
+    if (texture == nullptr) return;
+    if (subresource >= texture->subresources.size() ||
+        !texture->subresources[subresource].mapped) {
         d3d11_diag(
             "ID3D11DeviceContext::Unmap invalid texture "
             "resource=0x%llx subresource=%u",
             static_cast<unsigned long long>(resource), subresource);
         return;
     }
-    auto& storage = texture->second.subresources[subresource];
-    if (texture->second.desc.usage == D3D11_USAGE_DEFAULT &&
-        texture->second.desc.cpu_access_flags != 0) {
+    auto& storage = texture->subresources[subresource];
+    if (texture->desc.usage == D3D11_USAGE_DEFAULT &&
+        texture->desc.cpu_access_flags != 0) {
         // Map on default: what a writable mapping wrote, through the pointer
         // or WriteToSubresource, is the texture's contents after the Unmap
         // (measured, d3d11_texmap_probe [data] "after write", "after pointer
         // write"); a READ mapping stores nothing -- a WriteToSubresource
         // into it is gone after the Unmap ("undef" 2/5/8/11). Only a changed
         // image goes back to the GPU.
-        auto& t = texture->second;
+        auto& t = (*texture);
         const auto layout = mapped_image_layout(t, subresource);
         const bool writable = storage.mapped_type != D3D11_MAP_READ;
         bool changed = writable && storage.cpu_dirty;
@@ -364,7 +362,7 @@ void D3D11Manager::unmap_texture(GuestAddr resource, u32 subresource) {
         storage.mapped_type == D3D11_MAP_WRITE_DISCARD;
     bool copied = true;
     const auto image_layout =
-        mapped_image_layout(texture->second, subresource);
+        mapped_image_layout((*texture), subresource);
     if (writable) {
         // Reuse the texture's staging buffer. Constructing a vector
         // here allocated and ZERO-FILLED storage.size bytes on every
@@ -394,14 +392,14 @@ void D3D11Manager::unmap_texture(GuestAddr resource, u32 subresource) {
         // under hardening even though the pointer is never
         // dereferenced.
         const bool in_bounds =
-            storage.offset <= texture->second.shadow.size() &&
+            storage.offset <= texture->shadow.size() &&
             storage.size <=
-                texture->second.shadow.size() - storage.offset;
+                texture->shadow.size() - storage.offset;
         if (!in_bounds) {
             copied = false;
         } else {
             u8* const shadow_dst =
-                texture->second.shadow.data() + storage.offset;
+                texture->shadow.data() + storage.offset;
             // A partial read leaves the shadow partially updated where
             // the old form left it stale. Neither is meaningful: the
             // guest has just declared these bytes to be the texture's
@@ -416,7 +414,7 @@ void D3D11Manager::unmap_texture(GuestAddr resource, u32 subresource) {
                                              image.data(), image.size())
                              .is_ok();
                 if (copied) {
-                    load_mapped_image(texture->second, subresource,
+                    load_mapped_image((*texture), subresource,
                                       image_layout, image.data());
                 }
             } else {
@@ -424,15 +422,15 @@ void D3D11Manager::unmap_texture(GuestAddr resource, u32 subresource) {
                                              shadow_dst,
                                              storage.size).is_ok();
             }
-            if (copied && texture->second.desc.usage ==
+            if (copied && texture->desc.usage ==
                     D3D11_USAGE_DYNAMIC) {
                 const u32 mip =
-                    subresource % texture->second.desc.mip_levels;
+                    subresource % texture->desc.mip_levels;
                 const u32 slice =
-                    subresource / texture->second.desc.mip_levels;
-                if (texture->second.volume) {
-                    copied = texture->second.backend_3d != nullptr &&
-                        texture->second.backend_3d->update(
+                    subresource / texture->desc.mip_levels;
+                if (texture->volume) {
+                    copied = texture->backend_3d != nullptr &&
+                        texture->backend_3d->update(
                             mip, shadow_dst, storage.row_pitch,
                             static_cast<u32>(storage.slice_pitch));
                 } else {
@@ -441,11 +439,11 @@ void D3D11Manager::unmap_texture(GuestAddr resource, u32 subresource) {
                     // read (a06 gpu probe: WDS dynamic tex), so the upload
                     // goes to renamed storage, not over texels still queued.
                     if (storage.mapped_type == D3D11_MAP_WRITE_DISCARD &&
-                        texture->second.backend != nullptr) {
-                        (void)texture->second.backend->discard_storage();
+                        texture->backend != nullptr) {
+                        (void)texture->backend->discard_storage();
                     }
-                    copied = texture->second.backend != nullptr &&
-                        texture->second.backend->update_slice(
+                    copied = texture->backend != nullptr &&
+                        texture->backend->update_slice(
                             mip, slice, shadow_dst, storage.row_pitch);
                 }
             }
@@ -453,8 +451,8 @@ void D3D11Manager::unmap_texture(GuestAddr resource, u32 subresource) {
     }
     // The guest's writes went straight into shared STAGING memory: other
     // devices see them after this device's next synchronization point.
-    if (writable && copied && texture->second.shared_memory) {
-        texture->second.shared_memory->note_written();
+    if (writable && copied && texture->shared_memory) {
+        texture->shared_memory->note_written();
     }
     storage.mapped = false;
     storage.mapped_type = 0;
@@ -466,4 +464,4 @@ void D3D11Manager::unmap_texture(GuestAddr resource, u32 subresource) {
         copied ? "ok" : "failed");
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

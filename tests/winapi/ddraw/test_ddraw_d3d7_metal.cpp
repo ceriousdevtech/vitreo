@@ -27,9 +27,9 @@ using namespace vitreo::winapi;
 
 namespace {
 
-class NullSurfacePresenter final : public graphics::ISurfacePresenter {
+class NullSurfacePresenter final : public ::vitreo::graphics::ISurfacePresenter {
 public:
-    bool present_indexed(u32, const graphics::CpuSurface&, const u8*,
+    bool present_indexed(u32, const ::vitreo::graphics::CpuSurface&, const u8*,
                          usize) override {
         return true;
     }
@@ -47,15 +47,15 @@ protected:
                                           create_ddraw_thunks(manager)).is_ok());
         // The runtime installs the backend at process start; a test process
         // has to do it explicitly.
-        graphics::set_active_backend_device(&graphics::MetalDevice::instance());
+        ::vitreo::graphics::set_active_backend_device(&::vitreo::graphics::MetalDevice::instance());
     }
     void TearDown() override {
-        graphics::set_active_backend_device(nullptr);
+        ::vitreo::graphics::set_active_backend_device(nullptr);
     }
 
     GuestMemory memory;
     ThunkRegistry registry{0x70000000};
-    graphics::PresentationState presentation;
+    ::vitreo::graphics::PresentationState presentation;
     NullSurfacePresenter presenter;
     DirectDrawManager manager{presentation};
 };
@@ -70,11 +70,11 @@ protected:
 // layout, the generated MSL, the uniform payload, and the readback bridge back
 // into guest-visible surface memory. Each is covered elsewhere; only an actual
 // draw shows whether they agree with each other. Until this passes, DDCAPS_3D
-// must stay clear — the device would be claiming to render without evidence.
+// must stay clear -- the device would be claiming to render without evidence.
 
 TEST_F(D3D7DrawTest, DrawPrimitiveReachesSurfaceMemory) {
-    if (graphics::active_backend_device() == nullptr ||
-        !graphics::active_backend_device()->available()) {
+    if (::vitreo::graphics::active_backend_device() == nullptr ||
+        !::vitreo::graphics::active_backend_device()->available()) {
         GTEST_SKIP() << "no graphics backend installed in this test process";
     }
 
@@ -276,8 +276,8 @@ D3 unit3(const D3& a) {
 } // namespace
 
 TEST_F(D3D7DrawTest, D3D7TransformedVertexLandsWherePerspectiveMathSays) {
-    if (graphics::active_backend_device() == nullptr ||
-        !graphics::active_backend_device()->available()) {
+    if (::vitreo::graphics::active_backend_device() == nullptr ||
+        !::vitreo::graphics::active_backend_device()->available()) {
         GTEST_SKIP() << "no graphics backend installed in this test process";
     }
     constexpr u32 kSize = 32;

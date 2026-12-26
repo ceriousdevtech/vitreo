@@ -4,14 +4,15 @@
 #include "test_vmem_fixture.hpp"
 #include "runtime/diagnostics/memory_brake.hpp"
 #include "core/memory/host_memory_floor.hpp"
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 
 TEST_F(VirtualMemoryTest, CommitPastTheHostMemoryFloorFailsWithCommitmentLimit) {
     // Learn (VirtualAlloc): a commit the system cannot back fails, and
     // winerror.h names the commit-limit case ERROR_COMMITMENT_LIMIT (1455).
     // Windows charges commit against RAM + pagefile; Vitreo's commit limit
-    // is reached when the kernel reports critical memory pressure. Pin that
-    // so every bulk commit is refused, and check a small one still passes.
+    // is reached when the kernel reports critical memory pressure and the
+    // commit would take obtainable memory below the floor. Pin that so every
+    // bulk commit is refused, and check a small one still passes.
     using vitreo::memory::HostMemoryPressure;
     using vitreo::memory::HostMemoryReadings;
     vitreo::memory::set_host_memory_floor_bytes(u64{1} << 30);
@@ -25,7 +26,13 @@ TEST_F(VirtualMemoryTest, CommitPastTheHostMemoryFloorFailsWithCommitmentLimit) 
     EXPECT_NE(vmm.virtual_alloc(0, 0x400000, MEM_COMMIT | MEM_RESERVE,
                                 PAGE_READWRITE), 0u)
         << "pageable commit is not held to the GPU floor";
-    const HostMemoryReadings critical{u64{64} << 30,
+    const HostMemoryReadings critical_with_room{u64{64} << 30,
+                                                HostMemoryPressure::critical};
+    vitreo::memory::set_host_memory_readings_override(&critical_with_room);
+    EXPECT_NE(vmm.virtual_alloc(0, 0x400000, MEM_COMMIT | MEM_RESERVE,
+                                PAGE_READWRITE), 0u)
+        << "critical pressure with memory still obtainable is not the limit";
+    const HostMemoryReadings critical{u64{512} << 20,
                                       HostMemoryPressure::critical};
     vitreo::memory::set_host_memory_readings_override(&critical);
     const u64 refused =
@@ -46,7 +53,7 @@ TEST_F(VirtualMemoryTest, CommitPastTheHostMemoryFloorFailsWithCommitmentLimit) 
     vitreo::memory::set_host_memory_readings_override(nullptr);
 }
 
-TEST(HostMemoryFloor, PageableCommitIsRefusedOnlyUnderCriticalPressure) {
+TEST(HostMemoryFloor, PageableCommitIsRefusedOnlyUnderCriticalPressureBelowTheFloor) {
     using namespace vitreo::memory;
     set_host_memory_floor_bytes(u64{3} << 30);
     for (const auto pressure :
@@ -56,8 +63,16 @@ TEST(HostMemoryFloor, PageableCommitIsRefusedOnlyUnderCriticalPressure) {
         EXPECT_TRUE(host_can_commit(u64{1} << 40, "test"));
         EXPECT_FALSE(take_host_memory_refusal());
     }
-    const HostMemoryReadings critical{u64{64} << 30,
-                                      HostMemoryPressure::critical};
+    // Hogwarts Legacy's fatal commit: critical, 5 GiB obtainable, 3 GiB floor.
+    const HostMemoryReadings critical_with_room{u64{5} << 30,
+                                                HostMemoryPressure::critical};
+    set_host_memory_readings_override(&critical_with_room);
+    EXPECT_TRUE(host_can_commit(u64{1} << 20, "test"));
+    EXPECT_FALSE(take_host_memory_refusal());
+    EXPECT_TRUE(host_can_commit(u64{2} << 30, "test")) << "exactly to the floor";
+    EXPECT_FALSE(host_can_commit((u64{2} << 30) + 1, "test")) << "past the floor";
+    EXPECT_TRUE(take_host_memory_refusal());
+    const HostMemoryReadings critical{u64{2} << 30, HostMemoryPressure::critical};
     set_host_memory_readings_override(&critical);
     EXPECT_FALSE(host_can_commit(u64{1} << 20, "test"));
     EXPECT_TRUE(take_host_memory_refusal());

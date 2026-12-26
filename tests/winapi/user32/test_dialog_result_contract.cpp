@@ -2,8 +2,9 @@
 #include <gtest/gtest.h>
 #include "winapi/user32/dialogs/dialog.hpp"
 #include "winapi/user32/user32_ext.hpp"
+#include "winapi/user32/user32_internal.hpp"
 #include "winapi/user32/painting/painting.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -13,7 +14,10 @@
 #include "../../oracle_data/dialog_result.generated.inc"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <thread>
 using namespace vitreo;
 using namespace vitreo::winapi;
@@ -257,6 +261,54 @@ TEST_F(DialogResultContract, ModalLoopStopsOnceTheProcessIsExiting) {
     dialogs.set_modal_exit_predicate({});
 }
 
+// DispatchMessage hands a predefined control's queued messages to its class
+// procedure, and the modal loop must too: a natively hosted Button's click
+// arrives as its own WM_LBUTTONDOWN / WM_LBUTTONUP (VtrWin32Button posts them)
+// and its class procedure sends the dialog BN_CLICKED. Dropping them left a
+// DialogBox's Yes/No buttons dead (DirectX June 2010 redist licence page).
+TEST_F(DialogResultContract, ModalLoopDispatchesAControlsMessagesToItsClassProcedure) {
+    const auto entry = std::find_if(direct.entries.begin(), direct.entries.end(),
+                     [](const auto& item) { return item.name == "DialogBoxParamW"; });
+    ASSERT_NE(entry, direct.entries.end());
+    windowing::HWND button = 0;
+    u64 button_proc = 0;
+    std::vector<std::pair<u32, u64>> to_button;
+    dialogs.set_dlgproc_callback([&](windowing::HWND hwnd, u32 message, u64, u64, u64 callback) -> u64 {
+        if (message == DialogManager::WM_INITDIALOG) {
+            windowing::WindowData d;
+            d.class_name = L"Button";
+            d.parent = hwnd;
+            d.style = 0x50010001;  // WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON
+            d.ctrl_id = 6;         // IDYES
+            d.visible = true;
+            button = windows.create(d);
+            button_proc = effective_wndproc(*windows.find(button));
+            for (u32 m : {0x0201u, 0x0202u}) {  // WM_LBUTTONDOWN, WM_LBUTTONUP
+                windowing::MSG msg{};
+                msg.hwnd = button;
+                msg.message = m;
+                msg.wParam = m == 0x0201 ? 1 : 0;
+                msg.lParam = 0x000A000A;
+                queue.post(msg);
+            }
+            return 1;
+        }
+        if (hwnd == button) {
+            to_button.emplace_back(message, callback);
+            if (message == 0x0202) dialogs.end_dialog(windows.find(hwnd)->parent, 6);
+        }
+        return 0;
+    });
+    cpu::CpuState state;
+    invoke(*entry, false, {image, facts::resource_id, 0, proc, 0}, state);
+    ASSERT_NE(button_proc, 0u);
+    ASSERT_EQ(to_button.size(), 2u);
+    EXPECT_EQ(to_button[0], std::make_pair(0x0201u, button_proc));
+    EXPECT_EQ(to_button[1], std::make_pair(0x0202u, button_proc));
+    EXPECT_EQ(state.gpr.rax & 0xFFFFFFFF, 6u);
+    dialogs.set_dlgproc_callback({});
+}
+
 // tools/oracle_probe/enddialog_nested_probe{32,64}.expected: EndDialog hides
 // the dialog and re-enables its owner at once; a DialogBox opened from the
 // same DLGPROC call runs; EndDialog on the outer dialog from inside it does
@@ -330,4 +382,117 @@ TEST_F(DialogResultContract, EndDialogHidesAndEndsOnlyItsOwnNestedLoop) {
     EXPECT_TRUE(windows.find(owner)->enabled);
     dialogs.set_dlgproc_callback({});
     windows.destroy(owner);
+}
+
+// A worker thread's DialogBox while the primary thread, here the test's main
+// thread, is parked in its native run-loop wait. The worker's window hops run
+// inside that wait, and so does its modal wait, which the host refuses there;
+// the modal loop then waits for the worker's wake itself: it parks, stays
+// open, and returns once a posted message makes the dialog procedure call
+// EndDialog.
+TEST_F(DialogResultContract, WorkerModalLoopWaitsWhileThePrimaryIsParked) {
+    using namespace std::chrono_literals;
+    constexpr u32 kWorker = 9;
+    const auto entry = std::find_if(direct.entries.begin(), direct.entries.end(),
+                     [](const auto& item) { return item.name == "DialogBoxParamW"; });
+    const auto end = std::find_if(direct.entries.begin(), direct.entries.end(),
+                     [](const auto& item) { return item.name == "EndDialog"; });
+    ASSERT_NE(entry, direct.entries.end());
+    ASSERT_NE(end, direct.entries.end());
+
+    std::atomic<windowing::HWND> dialog{windowing::NULL_HWND};
+    dialogs.set_dlgproc_callback([&](windowing::HWND hwnd, u32 message, u64, u64, u64) -> u64 {
+        if (message == DialogManager::WM_INITDIALOG) {
+            dialog = hwnd;
+            return 1;
+        }
+        if (message == 0x8001) {
+            cpu::CpuState end_state;
+            invoke(*end, false, {hwnd, 7, 0, 0, 0}, end_state);
+        }
+        return 0;
+    });
+    std::atomic<bool> abandon{false};
+    dialogs.set_modal_exit_predicate([&] { return abandon.load(); });
+    std::atomic<bool> returned{false};
+    std::chrono::steady_clock::time_point returned_at{};
+    u64 result = 0;
+    std::thread worker([&] {
+        ThreadManager::set_current_thread_id(kWorker);
+        cpu::CpuState state;
+        invoke(*entry, false, {image, facts::resource_id, 0, proc, 0}, state);
+        result = state.gpr.rax;
+        returned_at = std::chrono::steady_clock::now();
+        returned = true;
+    });
+
+    std::atomic<bool> controller_done{false};
+    bool saw_dialog = false, open_while_idle = false;
+    u64 parks = 0;
+    i64 idle_ms = 0;
+    std::chrono::steady_clock::time_point posted_at{};
+    std::thread controller([&] {
+        const auto deadline = std::chrono::steady_clock::now() + 2s;
+        while (dialog.load() == windowing::NULL_HWND &&
+               std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(1ms);
+        }
+        saw_dialog = dialog.load() != windowing::NULL_HWND;
+        if (saw_dialog) {
+            std::this_thread::sleep_for(30ms);
+            // Idle: the loop parks in 10 ms slices instead of spinning or returning.
+            const u64 parks_before = queue.thread_wait_count();
+            const auto idle_start = std::chrono::steady_clock::now();
+            const auto idle_deadline = idle_start + 2s;
+            do {
+                std::this_thread::sleep_for(10ms);
+                parks = queue.thread_wait_count() - parks_before;
+            } while (parks < 3 && std::chrono::steady_clock::now() < idle_deadline);
+            idle_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::steady_clock::now() - idle_start)
+                          .count();
+            open_while_idle = !returned.load();
+            windowing::MSG end_msg{};
+            end_msg.hwnd = dialog.load();
+            end_msg.message = 0x8001;
+            posted_at = std::chrono::steady_clock::now();
+            EXPECT_TRUE(queue.post(end_msg));
+        }
+        controller_done = true;
+    });
+
+    // The primary's park: GetMessage's run-loop wait on the main thread.
+    const auto park_until = [&](std::chrono::steady_clock::time_point deadline) {
+        while (!(returned.load() && controller_done.load()) &&
+               std::chrono::steady_clock::now() < deadline) {
+            const windowing::MessageQueue::HostParkScope park(queue, 1);
+            const u64 generation = queue.wake_generation(1);
+            if (!bridge.wait_events(queue, 100, [&] {
+                    return queue.wake_generation(1) != generation ||
+                           (returned.load() && controller_done.load());
+                })) {
+                bridge.service_main_runloop(5);
+            }
+        }
+    };
+    park_until(std::chrono::steady_clock::now() + 5s);
+    if (!returned.load()) {
+        ADD_FAILURE() << "the worker's DialogBox did not return";
+        abandon = true;
+        park_until(std::chrono::steady_clock::now() + 3s);
+        if (!returned.load()) {
+            std::fprintf(stderr, "watchdog: the worker's modal loop hangs\n");
+            std::abort();
+        }
+    }
+    worker.join();
+    controller.join();
+    EXPECT_TRUE(saw_dialog);
+    EXPECT_TRUE(open_while_idle);
+    EXPECT_GE(parks, 3u);
+    EXPECT_LE(parks, static_cast<u64>(idle_ms) / 3 + 3);
+    EXPECT_EQ(result, 7u);
+    EXPECT_LT(returned_at - posted_at, 250ms);
+    dialogs.set_modal_exit_predicate({});
+    dialogs.set_dlgproc_callback({});
 }

@@ -29,12 +29,16 @@
 #include "winapi/core/host_in_chain.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/kernel32_in_chain.hpp"
+#include "winapi/kernel32/kernel32_export_surface.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/synchronization/critical_section.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/kernel32/synchronization/sync_exports.hpp"
+#include "core/sync/ntsync.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 #include "winapi/msvcrt/guest_accel.hpp"
 #include "winapi/msvcrt/math/crt_math.hpp"
 #include "winapi/msvcrt/memory/crt_memory.hpp"
@@ -46,7 +50,9 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <iterator>
+#include <regex>
 #include <memory>
 #include <set>
 #include <string>
@@ -780,10 +786,10 @@ TEST(Kernel32InChainClassTest, EveryRuleIsAClassAExportOfWindows) {
             << "not a Windows export name";
         EXPECT_EQ(winapi::kernel32::in_chain_rule(rule.name), &rule);
     }
-    // Never in-chain by contract: APC-delivering and object waits, a heap
-    // call that may raise, the exits.
+    // Never in-chain by contract: APC-delivering waits, a heap call that may
+    // raise, the exits.
     for (const char* name :
-         {"SleepEx", "WaitForSingleObject", "WaitForSingleObjectEx",
+         {"SleepEx", "WaitForSingleObjectEx",
           "WaitForMultipleObjects", "SleepConditionVariableCS", "HeapAlloc",
           "ExitProcess", "ExitThread", "TerminateProcess"}) {
         EXPECT_EQ(winapi::kernel32::in_chain_rule(name), nullptr) << name;
@@ -1171,6 +1177,277 @@ TEST_F(InChainKernel32SuspendTest, ThreadBlockedInChainOnACriticalSectionStaysSu
     }
 }
 
+// --- WaitForSingleObject and the calls that end it ---------------------------
+
+namespace {
+
+constexpr GuestAddr kResults = kData + 0x300;  // u32 per pass, newest first
+constexpr u32 kPasses = 8;
+
+/// The real exports, over a table of their own.
+struct WaitRig : L3kRig {
+    explicit WaitRig(bool is64_bit) : L3kRig(is64_bit) {
+        winapi::DllExports k32 = winapi::kernel32::create_sync_thunks(sync);
+        // ReleaseSemaphore is registered with the other semaphore calls.
+        ext.set_sync_manager(&sync);
+        winapi::DllExports more = winapi::create_kernel32_ext_thunks(ext);
+        for (auto& entry : more.entries) {
+            if (entry.name == "ReleaseSemaphore") k32.entries.push_back(std::move(entry));
+        }
+        std::move(more.keepalive.begin(), more.keepalive.end(),
+                  std::back_inserter(k32.keepalive));
+        winapi::kernel32::apply_in_chain_classes(k32);
+        add("kernel32.dll", std::move(k32));
+        link({{"kernel32.dll", "WaitForSingleObject"},
+              {"kernel32.dll", "SetEvent"},
+              {"kernel32.dll", "ReleaseSemaphore"}});
+    }
+    /// WaitForSingleObject(h, ms)
+    void wait(Code& c, winapi::Handle h, u32 ms) const {
+        if (is64) {
+            c.raw({0xBA});  // mov edx, ms
+            c.u32le(ms);
+        } else {
+            c.raw({0x68});  // push ms
+            c.u32le(ms);
+        }
+        c.arg0(is64, h);
+        c.call_slot(is64, 0);
+    }
+    [[nodiscard]] GuestAddr last_error() const { return kTeb + (is64 ? 0x68 : 0x34); }
+
+    winapi::HandleTable handles;
+    winapi::SyncManager sync{handles};
+    capsule::Vfs vfs;
+    winapi::Kernel32ExtManager ext{memory, vfs};
+};
+
+class InChainKernel32WaitTest : public InChainKernel32Test {};
+
+}  // namespace
+
+// Learn WaitForSingleObject: WAIT_OBJECT_0 when signaled (an auto-reset event
+// is then nonsignaled, a semaphore's count one less), WAIT_TIMEOUT when the
+// interval elapses, WAIT_FAILED with the last error set for a bad handle or
+// one without SYNCHRONIZE; only a failure touches the last error.
+TEST_F(InChainKernel32WaitTest, ResultsAndLastErrorMatchTheDispatcher) {
+    constexpr u32 kSignaled = 0, kTimeout = 0x102, kFailed = 0xFFFFFFFFu;
+    struct Case {
+        const char* name;
+        std::function<winapi::Handle(winapi::SyncManager&)> make;
+        u32 ms;
+        u32 satisfied;  ///< passes that find it signaled
+        u32 after;      ///< what the others return
+        u32 error;      ///< the last error at the end (0x77 at the start)
+    };
+    const Case cases[] = {
+        {"manual-reset", [](auto& s) { return s.create_event(true, true, ""); }, 0, kPasses, 0, 0x77},
+        {"manual-reset, infinite", [](auto& s) { return s.create_event(true, true, ""); },
+         winapi::INFINITE_WAIT, kPasses, 0, 0x77},
+        {"auto-reset", [](auto& s) { return s.create_event(false, true, ""); }, 0, 1, kTimeout, 0x77},
+        {"timed", [](auto& s) { return s.create_event(false, false, ""); }, 2, 0, kTimeout, 0x77},
+        {"semaphore", [](auto& s) { return s.create_semaphore(3, 5, ""); }, 0, 3, kTimeout, 0x77},
+        {"closed", [](auto& s) {
+             const winapi::Handle h = s.create_event(true, true, "");
+             EXPECT_TRUE(s.close_handle(h));
+             return h;
+         }, 0, 0, kFailed, 6 /* ERROR_INVALID_HANDLE */},
+        {"null", [](auto&) { return winapi::NULL_HANDLE; }, 0, 0, kFailed, 6},
+        {"no SYNCHRONIZE", [](auto& s) {
+             return s.create_event(true, true, "", false, {}, u32{0x0002} /* EVENT_MODIFY_STATE */);
+         }, 0, 0, kFailed, 5 /* ERROR_ACCESS_DENIED */},
+    };
+    for (const bool is64 : {true, false}) {
+        for (const Arm arm : {Arm::InChain, Arm::Dispatcher}) {
+            for (const Case& k : cases) {
+                SCOPED_TRACE(std::string(is64 ? "x64 " : "x86 ") + k.name +
+                             (arm == Arm::InChain ? ", in chain" : ", dispatcher"));
+                winapi::ThreadManager::set_current_thread_id(kGuestTid);
+                WaitRig rig(is64);
+                const winapi::Handle h = k.make(rig.sync);
+                Code c(kCode);
+                c.prologue(is64);
+                c.mov_ebx(kPasses);
+                const GuestAddr loop = c.here();
+                rig.wait(c, h, k.ms);
+                c.raw({0x89, 0x04, 0x9D});  // mov [kResults + ebx*4], eax
+                c.u32le(static_cast<u32>(kResults));
+                c.dec_ebx(is64);
+                c.jnz_to(loop);
+                c.epilogue(is64);
+                rig.load(c);
+                ASSERT_TRUE(rig.memory.write_u32(rig.last_error(), 0x77).is_ok());
+                const Outcome o = rig.run(arm);
+                ASSERT_TRUE(o.result.success) << o.result.error_message;
+                for (u32 pass = 0; pass < kPasses; ++pass) {
+                    EXPECT_EQ(rig.read32(kResults + (kPasses - pass) * 4),
+                              pass < k.satisfied ? kSignaled : k.after)
+                        << "pass " << pass;
+                }
+                EXPECT_EQ(rig.read32(rig.last_error()), k.error);
+                EXPECT_EQ(o.cpu.sp(), is64 ? kSp64 + 8 : kSp32 + 4);
+                if (arm == Arm::InChain) EXPECT_GE(o.host_served, kPasses - 3);
+                else EXPECT_EQ(o.host_served, 0u);
+            }
+        }
+    }
+}
+
+// SuspendThread returns while its target is blocked in the wait, and the
+// target runs no more guest code before ResumeThread although the event it
+// waits on is set meanwhile; then it goes on, one pass per signal.
+TEST_F(InChainKernel32WaitTest, AThreadSuspendedInTheWaitStaysSuspended) {
+    for (const bool is64 : {true, false}) {
+        SCOPED_TRACE(is64 ? "x64" : "x86");
+        winapi::ThreadManager::set_current_thread_id(kGuestTid);
+        WaitRig rig(is64);
+        const winapi::Handle work = rig.sync.create_event(false, false, "");
+        // do { WaitForSingleObject(work, INFINITE); ++[kCounter]; } while (![kStop]);
+        Code c(kCode);
+        c.prologue(is64);
+        const GuestAddr loop = c.here();
+        rig.wait(c, work, winapi::INFINITE_WAIT);
+        c.inc_mem(is64, kCounter);
+        c.loop_while_zero(is64, kStop, loop);
+        c.epilogue(is64);
+        rig.load(c);
+        std::atomic<u32> rounds{0}, ran_suspended{0}, slow{0};
+        std::thread other([&] {
+            winapi::ThreadManager::set_current_thread_id(kGuestTid + 1);
+            auto& reg = winapi::ThreadSuspendRegistry::instance();
+            const auto pass = [&](u32 count) {
+                return wait_until([&] { return rig.read32(kCounter) == count; },
+                                  std::chrono::seconds(5));
+            };
+            u32 count = 0;
+            for (; count < 50; ++count) {  // compiled and in-chain by now
+                (void)rig.sync.set_event(work);
+                if (!pass(count + 1)) break;
+            }
+            for (; count >= 50 && count < 58; ++count) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                const auto start = std::chrono::steady_clock::now();
+                if (!reg.request_suspend(kGuestTid)) break;
+                if (std::chrono::steady_clock::now() - start > std::chrono::seconds(1)) ++slow;
+                (void)rig.sync.set_event(work);
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                if (rig.read32(kCounter) != count) ++ran_suspended;
+                reg.request_resume(kGuestTid);
+                if (!pass(count + 1)) break;
+                ++rounds;
+            }
+            (void)rig.memory.write_u32(kStop, 1);
+            (void)rig.sync.set_event(work);
+        });
+        const Outcome o = rig.run(Arm::InChain);
+        other.join();
+        ASSERT_TRUE(o.result.success) << o.result.error_message;
+        EXPECT_EQ(rounds.load(), 8u);
+        EXPECT_EQ(ran_suspended.load(), 0u) << "guest code ran while suspended";
+        EXPECT_EQ(slow.load(), 0u) << "SuspendThread waited for the wait to end";
+        EXPECT_GE(o.host_served, 50u) << "the wait was not in-chain";
+    }
+}
+
+// Learn ExitProcess and TerminateThread: a thread blocked in the wait runs no
+// more guest code.
+TEST_F(InChainKernel32WaitTest, ExitAndTerminateEndTheThreadInsideTheWait) {
+    u32 tid = kGuestTid + 0x100;  // an ended thread's id is not used again
+    for (const bool is64 : {true, false}) {
+        for (const bool terminate : {false, true}) {
+            SCOPED_TRACE(std::string(is64 ? "x64" : "x86") +
+                         (terminate ? ", TerminateThread" : ", ExitProcess"));
+            winapi::ThreadManager::set_current_thread_id(++tid);
+            WaitRig rig(is64);
+            const winapi::Handle work = rig.sync.create_event(false, false, "");
+            rig.process.set_exit_wake([&] {
+                rig.sync.begin_shutdown();
+                rig.sync.notify_waiters();
+            });
+            // for (;;) { WaitForSingleObject(work, INFINITE); ++[kCounter]; }
+            Code c(kCode);
+            c.prologue(is64);
+            const GuestAddr loop = c.here();
+            rig.wait(c, work, winapi::INFINITE_WAIT);
+            c.inc_mem(is64, kCounter);
+            c.loop_while_zero(is64, kStop, loop);
+            c.epilogue(is64);
+            rig.load(c);
+            std::atomic<u32> passes{0};
+            std::thread other([&, tid] {
+                winapi::ThreadManager::set_current_thread_id(kGuestTid + 1);
+                for (u32 n = 0; n < 50; ++n) {
+                    (void)rig.sync.set_event(work);
+                    if (!wait_until([&] { return rig.read32(kCounter) == n + 1; },
+                                    std::chrono::seconds(5))) break;
+                    ++passes;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                if (terminate) {
+                    winapi::ThreadSuspendRegistry::instance().request_terminate(tid);
+                    ntsync::global().interrupt_thread(tid);
+                } else {
+                    rig.process.exit_process(42);
+                }
+            });
+            const Outcome o = rig.run(Arm::InChain);
+            other.join();
+            EXPECT_EQ(passes.load(), 50u);
+            EXPECT_EQ(rig.read32(kCounter), 50u) << "guest code ran after its end";
+            EXPECT_GE(o.host_served, 40u) << "the wait was not in-chain";
+            if (!terminate) {
+                EXPECT_TRUE(o.result.success) << o.result.error_message;
+                EXPECT_EQ(o.result.exit_code, 42);
+            }
+        }
+    }
+    winapi::ThreadManager::set_current_thread_id(kGuestTid);
+}
+
+// Learn ReleaseSemaphore: the count goes up by lReleaseCount and the previous
+// one comes back through the pointer; past the maximum it fails with
+// ERROR_TOO_MANY_POSTS and changes nothing.
+TEST_F(InChainKernel32WaitTest, ReleaseSemaphoreCountsAndFailsPastTheMaximum) {
+    for (const bool is64 : {true, false}) {
+        for (const Arm arm : {Arm::InChain, Arm::Dispatcher}) {
+            SCOPED_TRACE(std::string(is64 ? "x64" : "x86") +
+                         (arm == Arm::InChain ? ", in chain" : ", dispatcher"));
+            WaitRig rig(is64);
+            const winapi::Handle h = rig.sync.create_semaphore(1, kPasses, "");
+            // for (ebx = kPasses; ebx; --ebx) eax = ReleaseSemaphore(h, 1, kData + 0x2F0);
+            Code c(kCode);
+            c.prologue(is64);
+            c.mov_ebx(kPasses);
+            const GuestAddr loop = c.here();
+            if (is64) {
+                c.raw({0x41, 0xB8}); c.u32le(static_cast<u32>(kData + 0x2F0));  // mov r8d, imm32
+                c.raw({0xBA}); c.u32le(1);                                      // mov edx, 1
+            } else {
+                c.raw({0x68}); c.u32le(static_cast<u32>(kData + 0x2F0));
+                c.raw({0x68}); c.u32le(1);
+            }
+            c.arg0(is64, h);
+            c.call_slot(is64, 2);
+            c.raw({0x89, 0x04, 0x9D});  // mov [kResults + ebx*4], eax
+            c.u32le(static_cast<u32>(kResults));
+            c.dec_ebx(is64);
+            c.jnz_to(loop);
+            c.epilogue(is64);
+            rig.load(c);
+            ASSERT_TRUE(rig.memory.write_u32(rig.last_error(), 0x77).is_ok());
+            const Outcome o = rig.run(arm);
+            ASSERT_TRUE(o.result.success) << o.result.error_message;
+            for (u32 pass = 0; pass < kPasses; ++pass) {
+                EXPECT_EQ(rig.read32(kResults + (kPasses - pass) * 4), pass + 1 < kPasses ? 1u : 0u);
+            }
+            EXPECT_EQ(rig.read32(kData + 0x2F0), kPasses - 1);
+            EXPECT_EQ(rig.read32(rig.last_error()), 298u /* ERROR_TOO_MANY_POSTS */);
+            if (arm == Arm::InChain) EXPECT_GE(o.host_served, kPasses - 3);
+            else EXPECT_EQ(o.host_served, 0u);
+        }
+    }
+}
+
 // --- the yields --------------------------------------------------------------
 
 class InChainKernel32YieldTest : public InChainKernel32Test {};
@@ -1455,7 +1732,7 @@ TEST_F(InChainKernel32LastErrorTest, TebLastErrorIsTheHandlersOnEveryExit) {
 
 class InChainKernel32ComDirectOffTest : public InChainKernel32Test {};
 
-// "WP-R1 off, L3 unmarked, L3-K on": with the direct crossing statically off
+// "direct crossing off, L3 unmarked, L3-K on": with the direct crossing statically off
 // a direct entry's slot is 0 and its calls never call out, while the L3-K
 // exports are still marked (2) and served in-chain.
 TEST_F(InChainKernel32ComDirectOffTest, DirectSlotsStayUnmarkedAndKernel32IsStillInChain) {
@@ -1547,7 +1824,15 @@ TEST_F(InChainKernel32TablesTest, RegisterAllDllsMarksEveryRuleAndTheCrtMath) {
             for (const char* dll : {"kernel32.dll", "kernelbase.dll"}) {
                 const auto stub = reg.get_thunk_address(dll, rule.name);
                 if (stub.is_err()) {
-                    EXPECT_STRNE(dll, "kernel32.dll") << "not registered";
+                    // kernel32 lacks a name only where Windows' kernel32 of
+                    // this bitness does (x64 Interlocked*: intrinsics).
+                    const auto names = winapi::kernel32::windows_kernel32_export_names(is64);
+                    const bool windows_has =
+                        std::find_if(names.begin(), names.end(), [&](const char* n) {
+                            return rule.name == n;
+                        }) != names.end();
+                    EXPECT_FALSE(std::string_view(dll) == "kernel32.dll" && windows_has)
+                        << "not registered";
                     continue;
                 }
                 bool is_stub = false;
@@ -1577,12 +1862,68 @@ TEST_F(InChainKernel32TablesTest, RegisterAllDllsMarksEveryRuleAndTheCrtMath) {
                           winapi::kInChainSlotHost);
             }
         }
-        // Never in-chain: the exits and the alertable or object waits.
+        // Never in-chain: the exits and the alertable waits.
         for (const char* name : {"ExitProcess", "ExitThread", "SleepEx",
-                                 "WaitForSingleObject"}) {
+                                 "WaitForSingleObjectEx"}) {
             const auto stub = reg.get_thunk_address("kernel32.dll", name);
             ASSERT_TRUE(stub.is_ok()) << name;
             EXPECT_EQ(slot_byte_in(map, stub.value(), reg.thunk_base()), 0u) << name;
+        }
+    }
+}
+
+// kernel32's guest-visible names are exactly Windows' (dumpbin /exports of
+// the real kernel32.dll, both bitnesses, committed beside the probes). A name
+// Windows publishes only in KernelBase stays reachable there: VLC 3 probes
+// kernel32 for WaitOnAddress and only sets up its condition-variable
+// fallback when the lookup fails.
+namespace {
+std::set<std::string> dumpbin_export_names(const std::string& path) {
+    std::ifstream in(path);
+    std::set<std::string> names;
+    const std::regex row(R"(^\s+(\d+)\s+[0-9A-F]+\s+(?:[0-9A-F]{8}\s+)?(\S+))");
+    std::string line;
+    std::smatch m;
+    while (std::getline(in, line)) {
+        if (std::regex_search(line, m, row) && m[2].str()[0] != '[') names.insert(m[2]);
+    }
+    return names;
+}
+}  // namespace
+
+TEST_F(InChainKernel32TablesTest, Kernel32PublishesExactlyWindowsExportNames) {
+    for (const bool is64 : {false, true}) {
+        SCOPED_TRACE(is64 ? "x64" : "x86");
+        const std::set<std::string> windows = dumpbin_export_names(
+            std::string(VITREO_ORACLE_PROBE_DIR) +
+            (is64 ? "/kernel32_dumpbin_exports_x64.txt" : "/kernel32_dumpbin_exports_x86.txt"));
+        ASSERT_GT(windows.size(), 1600u);
+        vitreo::GuestMemory memory;
+        cli::RuntimeContext ctx{memory, "k32_surface.exe", "default", is64,
+                                false, false, nullptr, false, std::string{},
+                                {}, nullptr};
+        cli::register_all_dlls(ctx, memory, is64);
+        const winapi::ThunkRegistry& reg = ctx.thunk_registry;
+        for (const auto& e : reg.enumerate_exports("kernel32.dll")) {
+            if (e.function_name.starts_with("__vitreo_")) continue;
+            EXPECT_TRUE(windows.contains(e.function_name))
+                << "kernel32!" << e.function_name << " is not a Windows kernel32 export";
+        }
+        for (const auto& f : reg.export_forwarders("kernel32.dll")) {
+            EXPECT_TRUE(windows.contains(f.name))
+                << "kernel32!" << f.name << " (forwarder) is not a Windows kernel32 export";
+        }
+        for (const char* name : {"WaitOnAddress", "WakeByAddressSingle", "WakeByAddressAll"}) {
+            SCOPED_TRACE(name);
+            EXPECT_FALSE(windows.contains(name));
+            EXPECT_TRUE(reg.get_thunk_address("kernel32.dll", name).is_err());
+            EXPECT_TRUE(reg.get_thunk_address("kernelbase.dll", name).is_ok());
+        }
+        for (const char* name : {"InitializeConditionVariable", "SleepConditionVariableCS",
+                                 "WakeAllConditionVariable", "CreateFileW"}) {
+            SCOPED_TRACE(name);
+            EXPECT_TRUE(windows.contains(name));
+            EXPECT_TRUE(reg.get_thunk_address("kernel32.dll", name).is_ok());
         }
     }
 }

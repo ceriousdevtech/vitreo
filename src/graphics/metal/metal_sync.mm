@@ -12,7 +12,7 @@
 namespace vitreo::graphics {
 
 // =============================================================================
-// SyncManager — triple-buffered frame sync
+// SyncManager -- triple-buffered frame sync
 // =============================================================================
 
 class SyncManager {

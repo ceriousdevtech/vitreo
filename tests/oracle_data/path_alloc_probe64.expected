@@ -1,0 +1,41 @@
+ptr=8
+canon simple -> 00000000 out=[C:\a\c] len=6 localsize=28
+  LocalFree -> 0000000000000000
+canon empty -> 00000000 out=[\] len=1 localsize=4
+  LocalFree -> 0000000000000000
+canon root -> 00000000 out=[C:\] len=3 localsize=8
+  LocalFree -> 0000000000000000
+canon dots -> 00000000 out=[C:\] len=3 localsize=18
+  LocalFree -> 0000000000000000
+canon badflags -> 00000000 out=[C:\a] len=4 localsize=10
+  LocalFree -> 0000000000000000
+canon 303 chars -> 800700ce out=NULL
+canon 303 chars long -> 00000000 out=[\\?\C:\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa] len=307 localsize=620
+  LocalFree -> 0000000000000000
+canon 32803 chars long -> 800700ce out=NULL
+canon trailing -> 00000000 out=[C:\a\] len=5 localsize=12
+  LocalFree -> 0000000000000000
+canon extended -> 80070057 out=NULL
+canon unc -> 00000000 out=[\\server\share\y] len=16 localsize=44
+  LocalFree -> 0000000000000000
+canon relative -> 00000000 out=[a] len=1 localsize=14
+  LocalFree -> 0000000000000000
+combine simple -> 00000000 out=[C:\a\b\c] len=8 localsize=18
+  LocalFree -> 0000000000000000
+combine abs more -> 00000000 out=[D:\x] len=4 localsize=20
+  LocalFree -> 0000000000000000
+combine rooted more -> 00000000 out=[C:\x] len=4 localsize=20
+  LocalFree -> 0000000000000000
+combine NULL first -> 00000000 out=[C:\x] len=4 localsize=10
+  LocalFree -> 0000000000000000
+combine NULL more -> 00000000 out=[C:\a] len=4 localsize=10
+  LocalFree -> 0000000000000000
+combine both NULL -> 80070057 out=NULL
+combine empty -> 00000000 out=[\] len=1 localsize=4
+  LocalFree -> 0000000000000000
+combine dots -> 00000000 out=[C:\c] len=4 localsize=36
+  LocalFree -> 0000000000000000
+combine badflags -> 00000000 out=[C:\a\b] len=6 localsize=14
+  LocalFree -> 0000000000000000
+canon NULL out -> 80070057
+combine NULL out -> 80070057

@@ -11,7 +11,7 @@
 /// - SPIR-V specification 1.6
 ///
 /// The translator refuses to emit SPIR-V for opcodes/features it cannot express
-/// correctly. Unsupported operations fail honestly with a diagnostic message
+/// correctly. Unsupported operations fail with a diagnostic message
 /// naming the missing construct.
 
 #include "shader_types.hpp"
@@ -19,10 +19,14 @@
 #include "raster_emulation_types.hpp"
 
 #include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace vitreo::graphics {
+
+/// Valid GLSL.std.450 Sin originating from the SM4/5 SINCOS instruction.
+inline constexpr char kDxbcSineMarker[] = "vitreo_dxbc_sm45_sincos_sine";
 
 // =============================================================================
 // Register remap (the D3D12 binding seam)
@@ -66,6 +70,14 @@ struct DxbcRegisterRemap {
 
 /// One declared binding as translated: where it landed and how many
 /// descriptors the SPIR-V declares from there.
+/// A register bound through a D3D12 root descriptor (root CBV, SRV or UAV;
+/// D3D12_ROOT_PARAMETER_TYPE_CBV / _SRV / _UAV).
+struct DxbcRootDescriptor {
+    DxbcRegisterClass register_class{DxbcRegisterClass::ConstantBuffer};
+    u32 space{0};
+    u32 shader_register{0};
+};
+
 struct DxbcResolvedBinding {
     DxbcBindingDeclaration declaration;
     u32 descriptor_set{0};
@@ -83,6 +95,10 @@ struct DxbcResolvedBinding {
 
 struct DxbcToSpirvResult {
     bool ok{false};
+    /// Proven when all cull values in a corner shader are instance-invariant.
+    bool vertex_cull_instance_invariant{false};
+    bool vertex_cull_peers_emitted{false};
+    bool reads_primitive_id{false};
     /// Set when ok==false: the construct that has no translation.
     std::string failure;
 
@@ -123,17 +139,13 @@ struct DxbcToSpirvResult {
     /// stage reads back as Compute, so this is the only way to tell it from a
     /// shader the guest authored as a compute shader.
     bool gs_lowered_to_compute{false};
-    // ---- WS5 begin ----
     /// True when the geometry shader was lowered for a mesh pipeline
     /// (DxbcTranslationOptions::emulate_geometry_with_mesh).
     bool gs_lowered_to_mesh{false};
-    // ---- WS5 end ----
     /// A D3D12 mesh / amplification shader (mesh_stage.hpp): its
     /// DxbcMeshState::Kind, 0 otherwise. The module is GLCompute; only
     /// spirv_to_msl with MslCompileOptions::mesh_stage compiles it.
     u32 mesh_stage{0};
-    // ---- WS5 begin ----
-    // ---- WS5 end ----
 
     /// Tessellation declarations (hull and domain shaders, 11.17), as
     /// measured with fxc: domain 1 isoline / 2 tri / 3 quad; partitioning
@@ -194,6 +206,13 @@ struct DxbcToSpirvResult {
     /// it emulates it with a side buffer the backend would have to bind, so
     /// the consumer must raise its MSL version when this is set.
     bool uses_typed_uav_atomics{false};
+    /// Every logical workgroup must be submitted as a separate ordered
+    /// backend dispatch. The shader uses a group barrier at its UAV fences.
+    bool requires_ordered_workgroups{false};
+    /// R32 typed buffer UAV registers lowered to storage buffers. The
+    /// frontend binds the original view offset and supplies NumElements.
+    u32 legacy_uint_uavs{0};
+    u32 legacy_sint_uavs{0};
     /// The u# (5.1: the UAV range ID) of each float typed UAV the shader runs
     /// an atomic on, declared as a 32-bit unsigned image
     /// (DxbcTranslationOptions::typed_uav_uint_views): the frontend binds
@@ -220,9 +239,28 @@ struct DxbcToSpirvResult {
     std::vector<u32> uav_counter_spaces;
     /// The shader reads a heap window's auxiliary region
     /// (kDescriptorHeapWindowAuxBinding): its window table must have
-    /// 2 * (limit + 1) slots, slot limit + 1 + k holding heap slot k's
+    /// at least 2 * (limit + 1) slots, slot limit + 1 + k holding heap slot k's
     /// residency companion or UAV counter.
     bool heap_window_aux{false};
+    /// The shader's float typed UAV atomics read the R32_UINT view from the
+    /// heap window's third region (kDescriptorHeapWindowUintAliasRegion).
+    bool heap_window_uint_alias{false};
+    /// Exhaustive literal ResourceDescriptorHeap indices for this shader.
+    /// Unknown for dynamic indexing or a direct declaration whose accesses
+    /// could not all be established by the heap-window lowering.
+    bool direct_heap_indices_known{false};
+    std::vector<u32> direct_heap_indices;
+    /// Exhaustive restrictions for a root-table heap-window segment.
+    struct HeapWindowOffsetProof {
+        u32 base_word;
+        std::vector<u32> offsets;
+        /// Possible logical offsets modulo four. A full mask permits every
+        /// residue. A dynamic proof has an empty exact-offset vector.
+        u8 residue_mask{0xFu};
+        std::optional<HeapWindowUpperBound> upper_bound;
+        u32 largest_literal{0};
+    };
+    std::vector<HeapWindowOffsetProof> table_heap_offset_proofs;
 
     [[nodiscard]] bool valid() const {
         return ok && !spirv.empty();
@@ -272,14 +310,35 @@ struct VertexPullElement {
 /// stride, bytes from the address}); an unbound slot is all zero.
 inline constexpr u32 VERTEX_PULL_TABLE_SLOTS = 32;
 inline constexpr u32 VERTEX_PULL_TABLE_ENTRY_WORDS = 4;
+/// Three 32-lane SIMD groups hold 30 real triangle corners each. A dummy
+/// triangle crosses each of the first two group boundaries.
+inline constexpr u32 kCullPeerRealCornersPerBlock = 90u;
+inline constexpr u32 kCullPeerPaddedCornersPerBlock = 96u;
+[[nodiscard]] inline constexpr u32 padded_cull_corner_count(u32 real_count) {
+    if (real_count < kCullPeerRealCornersPerBlock || real_count % 3u != 0) return 0;
+    const u32 remainder = real_count % kCullPeerRealCornersPerBlock;
+    const u64 padded = static_cast<u64>(real_count / kCullPeerRealCornersPerBlock) *
+                       kCullPeerPaddedCornersPerBlock + remainder +
+                       (remainder > 30u ? 3u : 0u) + (remainder > 60u ? 3u : 0u);
+    return padded <= ~0u ? static_cast<u32>(padded) : 0u;
+}
 /// The entry after the slots: {start instance is fixed (1) or the draw's
-/// base instance (0), that fixed StartInstanceLocation, instance bias, 0}.
+/// base instance (0), that fixed StartInstanceLocation, instance bias,
+/// nonzero draw identity for SIMD cull verification (otherwise 0)}.
 /// A capture that draws one instance at a time (first instance shifted, or
 /// SV_InstanceID biased) names the real StartInstanceLocation and instance
 /// number here, so per-instance elements still step as in the real draw:
 /// instance = InstanceIndex - BaseInstance + bias.
 inline constexpr u32 VERTEX_PULL_TABLE_HEADER = VERTEX_PULL_TABLE_SLOTS;
-inline constexpr u32 VERTEX_PULL_TABLE_ENTRIES = VERTEX_PULL_TABLE_SLOTS + 1;
+/// Per-corner cull draws (DxbcTranslationOptions::vertex_cull_corner_vertices)
+/// fetch the input assembler's list themselves. The index buffer:
+/// {address lo, address hi, SizeInBytes, bytes per index (2 or 4; 0 for a
+/// non-indexed draw)}.
+inline constexpr u32 VERTEX_PULL_TABLE_INDEX_BUFFER = VERTEX_PULL_TABLE_SLOTS + 1;
+/// And the draw: {StartIndexLocation (StartVertexLocation when
+/// non-indexed), BaseVertexLocation (0 when non-indexed), 0, 0}.
+inline constexpr u32 VERTEX_PULL_TABLE_DRAW = VERTEX_PULL_TABLE_SLOTS + 2;
+inline constexpr u32 VERTEX_PULL_TABLE_ENTRIES = VERTEX_PULL_TABLE_SLOTS + 3;
 /// Descriptor set 4 binding of the table in a vertex shader.
 inline constexpr u32 VERTEX_PULL_TABLE_BINDING = 1;
 
@@ -308,6 +367,52 @@ struct DxbcTranslationOptions {
     /// shader fails to translate.
     bool vertex_cull_distances_culled_by_caller{false};
 
+    /// SV_CullDistance culled in the draw itself (1, 2 or 3: the vertices
+    /// of the point, line or triangle list being drawn). The draw is issued
+    /// NON-indexed over the list's vertices; each vertex finds its primitive
+    /// (vertex id / n) and runs the translated shader for the other corners
+    /// and then its own, fetching each corner's index and inputs itself
+    /// (requires vertex_pulling; VERTEX_PULL_TABLE_INDEX_BUFFER / _DRAW).
+    /// When one cull distance is negative (or NaN) at every corner
+    /// (D3D11.3 15.4.2) the vertex moves outside the clip volume, as do its
+    /// primitive's other corners, which reach the same verdict. SV_VertexID
+    /// is the corner's index value. A shader with UAVs fails to translate:
+    /// its stores would run once per corner.
+    u32 vertex_cull_corner_vertices{0};
+    /// Report when a triangle can use its own cull values for every corner.
+    bool vertex_cull_prove_instance{false};
+    /// Apply an already-proven instance-invariant verdict in the normal VS.
+    bool vertex_cull_own_position{false};
+    /// One point per instance evaluates the proven cull expression and
+    /// writes its reject word to the vertex capture buffer (set 4 binding 0).
+    bool vertex_cull_instance_prepass{false};
+    /// A raster-off instance producer emits a native indirect argument record.
+    bool vertex_cull_instance_args{false};
+    /// The native survivor draw reads the original start instance from its pull table.
+    bool vertex_cull_original_start{false};
+    /// An unchanged corner draw reads that reject word before vertex fetch.
+    bool vertex_cull_instance_flags{false};
+    /// The linked fragment signature consumes no cull-distance varyings.
+    bool vertex_cull_private_distances{false};
+    /// With vertex_cull_corner_vertices 3: the cull INDEX pass instead
+    /// (dxbc_to_spirv_vertex_corner.cpp). One invocation per triangle of the
+    /// list runs the cull-only copy of the program for its three corners and
+    /// writes the triangle's three indexes (the fetched vertex less
+    /// BaseVertexLocation, which the indexed draw adds back) to set 4 binding 0 -- or corner 0's index
+    /// three times when one cull distance is out at every corner (D3D11.3
+    /// 15.4.2). The draw that reads them is the pipeline's ordinary indexed
+    /// draw, so its vertices are shaded once, not once per corner.
+    bool vertex_cull_index_pass{false};
+    /// With vertex_cull_corner_vertices 3: the instanced cull index pass's
+    /// DRAW (dxbc_to_spirv_vertex_corner.cpp). The index pass of an instanced
+    /// list writes instance * M + index (M: VERTEX_PULL_TABLE_DRAW word 3);
+    /// this entry decodes the instance and the index from its vertex id,
+    /// so a vertex is shaded once per instance, and runs the program for it.
+    bool vertex_cull_decode_draw{false};
+    /// Share cull results within a subgroup only for verified draw vertices.
+    bool vertex_cull_share_peers{false};
+    bool vertex_cull_pad_peers{false};
+
     /// Vertex-shader input registers (bit n = v#n) the input layout feeds from
     /// DXGI_FORMAT_R10G10B10A2_UINT. Metal fetches that packing only
     /// normalized (BackendVertexFormat::UInt1010102), so these inputs are
@@ -315,7 +420,7 @@ struct DxbcTranslationOptions {
     /// v * (1023, 1023, 1023, 3), into the register the shader reads.
     u32 vertex_input_unpack_uint1010102{0};
 
-    /// Vertex pulling: when set, the vertex shader has NO stage-in. Every
+    /// Vertex pulling: when set, the vertex shader has no stage-in. Every
     /// v#n with vertex_pull[n].kind != None is a Private register a prologue
     /// fills from the pull table (VERTEX_PULL_TABLE_*): per-vertex elements
     /// at SV_VertexID's fetch index (vertex id incl. base vertex), per-
@@ -331,47 +436,40 @@ struct DxbcTranslationOptions {
     /// Lower a geometry shader to a COMPUTE shader that expands primitives
     /// into a buffer, because Metal has no geometry stage.
     ///
-    /// See .docs/design-geometry-shader-emulation.md. Off by default: a
-    /// geometry shader still translates to a SPIR-V Geometry stage, which is
-    /// what the existing tests assert and what a backend with a real geometry
-    /// stage would want.
+    /// Off by default: a geometry shader still translates to a SPIR-V
+    /// Geometry stage, which is what the existing tests assert and what a
+    /// backend with a real geometry stage would want.
     bool emulate_geometry_with_compute{false};
-    // ---- WS5 begin ----
-    /// With emulate_geometry_with_compute: lower for a Metal mesh pipeline
-    /// (host-offload plan WS5 D2). The body
-    /// is the compute lowering unchanged except that its output records and
-    /// per-invocation counts go to Workgroup scratch of
-    /// gs_mesh_invocations_per_group invocations, and `main` runs the body,
-    /// a workgroup barrier, then the kMeshGsEpilogue marker that
-    /// spirv_to_msl expands into the metal::mesh writes. Single stream only.
+    /// With emulate_geometry_with_compute: lower for a Metal mesh pipeline.
+    /// The body is the compute lowering unchanged except that its output
+    /// records and per-invocation counts go to Workgroup scratch of
+    /// gs_mesh_invocations_per_group invocations, and `main` runs the body, a
+    /// workgroup barrier, then the kMeshGsEpilogue marker that spirv_to_msl
+    /// expands into the metal::mesh writes. Single stream only.
     bool emulate_geometry_with_mesh{false};
     u32 gs_mesh_invocations_per_group{0};
-    // ---- WS5 end ----
     /// A lowered D3D12 mesh shader (DxbcContainer::mesh): which outputs to
     /// stage and where (mesh_stage.hpp). Null: SV_Position and the system
     /// values only (no pixel-shader linkage).
     const struct MeshStageLayout* mesh_layout{nullptr};
-    // ---- WS5 begin ----
-    // ---- WS5 end ----
 
     /// Lower tessellation for a backend whose tessellator is fed by compute
-    /// (Metal; .docs/design-tessellation-emulation.md): a HULL shader becomes
-    /// a compute kernel running every phase per patch and writing control
-    /// points, patch constants and Metal-format tessellation factors to
-    /// buffers; a DOMAIN shader becomes a TessellationEvaluation module
-    /// reading those buffers. `gs_input_record_registers` is the hull
-    /// kernel's input record layout, as for a geometry shader.
+    /// (Metal): a HULL shader becomes a compute kernel running every phase
+    /// per patch and writing control points, patch constants and Metal-format
+    /// tessellation factors to buffers; a DOMAIN shader becomes a
+    /// TessellationEvaluation module reading those buffers.
+    /// `gs_input_record_registers` is the hull kernel's input record layout,
+    /// as for a geometry shader.
     bool emulate_tessellation{false};
 
-    /// With `emulate_tessellation`, the software-tessellator form
-    /// (.docs/design-tessellation-emulation.md, "exact path"): a HULL shader
-    /// writes its tessellation factors as raw float32 (kTessFactorWords per
-    /// patch, maxtessfactor-clamped, D3D11.3 10.13) for Vitreo's port of the
-    /// D3D11 reference tessellator, and a DOMAIN shader becomes a compute
-    /// kernel -- one thread per domain point the tessellator generated --
-    /// that writes every output register to a record buffer (the layout of
-    /// a vertex capture), which the rasterizer pass-through, stream output
-    /// and a geometry shader then read.
+    /// With `emulate_tessellation`, the software-tessellator form: a HULL
+    /// shader writes its tessellation factors as raw float32
+    /// (kTessFactorWords per patch, maxtessfactor-clamped, D3D11.3 10.13) for
+    /// Vitreo's port of the D3D11 reference tessellator, and a DOMAIN shader
+    /// becomes a compute kernel -- one thread per domain point the
+    /// tessellator generated -- that writes every output register to a record
+    /// buffer (the layout of a vertex capture), which the rasterizer
+    /// pass-through, stream output and a geometry shader then read.
     bool domain_to_compute{false};
 
     /// Pass A of the same emulation: translate a VERTEX shader that, in
@@ -608,6 +706,19 @@ struct DxbcTranslationOptions {
     /// W-slice window instead (kVolumeUavWindowSizeShift).
     bool guard_buffer_bounds{false};
 
+    /// Registers the root signature binds as root descriptors. DirectX-Specs
+    /// (Resource Binding, root descriptors): "there is no size parameter in
+    /// root descriptors defining where out of bounds behavior would kick
+    /// in", "for root constant buffer views, the shader cannot read past
+    /// 4096 4*32-bit elements ... otherwise behavior is undefined", and "For
+    /// SRV or UAV root descriptors, accessing out of bounds of the
+    /// underlying resource allocation produces undefined results as well".
+    /// So these take no out-of-bounds guard: a root CBV read at a literal
+    /// element below 4096, and every raw / structured load, store and
+    /// atomic of a root SRV / UAV. (A relatively indexed CBV read keeps its
+    /// guard; queries are unchanged.)
+    std::vector<DxbcRootDescriptor> root_descriptors;
+
     /// The frontend fills push block members 4-7 (kFixedFunctionOffset) for
     /// every draw and binds the block to every stage that runs: a rasterized
     /// vertex stage (VS, lowered DS) then adds the clip-space depth offset
@@ -687,6 +798,13 @@ struct DxbcTranslationOptions {
     /// (DxbcToSpirvResult::typed_uav_uint_view_registers). Off, an atomic on
     /// a float typed UAV is refused, as before.
     bool typed_uav_uint_views = false;
+
+    /// D3D11 on Metal without texture atomics: keep every access through
+    /// each R32 integer RWBuffer that takes atomics in one storage buffer.
+    bool legacy_typed_buffer_atomics = false;
+    /// Allow the proven loop-free group-barrier lowering. The caller must
+    /// record each logical workgroup as a separately ordered dispatch.
+    bool ordered_legacy_workgroups = false;
 
     /// A descriptor-table translation's sampler state that Metal samplers do
     /// not carry, which the shader applies itself as the D3D11 translation
@@ -887,6 +1005,12 @@ struct DxbcMathContract {
     bool refactoring_allowed{false};
     /// Any instruction (not a declaration) carries a precise mask.
     bool uses_precise{false};
+    /// The library must be MTLMathModeSafe; otherwise it may be Relaxed.
+    /// The translation relies on it (DxbcTranslator::source_nan_lanes), so
+    /// whoever compiles the MSL chooses the mode by this.
+    [[nodiscard]] bool requires_safe_math() const noexcept {
+        return !refactoring_allowed || uses_precise;
+    }
 };
 [[nodiscard]] DxbcMathContract dxbc_math_contract(
     const DxbcContainer& container);
@@ -946,13 +1070,15 @@ inline constexpr u32 kDescriptorHeapWindowBaseBinding = 0xFFFFu;
 /// which is also the view size, or a CBV's vector count; words 1-6 a view
 /// read as raw memory, kTypedBufferRaw), so a window element reads them as
 /// a table slot does (word 7 an SRV's Shader4ComponentMapping and the
-/// shared-exponent flag). Word 8, past the
-/// record, is the null flag. Word 9 is the slot's buffer residency record
+/// shared-exponent flag). Word 8, past the record, holds the primary and
+/// uint alias null bits. Word 9 is the slot's buffer residency record
 /// id (heap_window.residency_binding; 0 when the view's resource is not a
 /// tiled buffer).
 inline constexpr u32 kDescriptorHeapWindowSideWords = 10;
 inline constexpr u32 kDescriptorHeapWindowEntryWord = 0;
 inline constexpr u32 kDescriptorHeapWindowNullWord = 8;
+inline constexpr u32 kDescriptorHeapWindowNullBit = 1u;
+inline constexpr u32 kDescriptorHeapWindowUintAliasNullBit = 2u;
 inline constexpr u32 kDescriptorHeapWindowResidencyWord = 9;
 /// A heap window's auxiliary region: when a shader reads it
 /// (DxbcToSpirvResult::heap_window_aux) its window table has 2 * (limit +
@@ -961,10 +1087,12 @@ inline constexpr u32 kDescriptorHeapWindowResidencyWord = 9;
 /// the view's own dimension; a 1.0 texture for one that is not tiled) or a
 /// UAV's counter buffer at its CounterOffsetInBytes. The shader declares
 /// each window array's companion or counter array at this binding plus the
-/// array's own, of length 2 * kDescriptorHeapWindowLength, aliasing the
-/// same argument buffer; every window array of such a shader is declared
-/// at that length.
+/// array's own, aliasing the same argument buffer at its full length.
 inline constexpr u32 kDescriptorHeapWindowAuxBinding = 0x8000u;
+/// Region N starts at N * (limit + 1), including the null sentinel.
+inline constexpr u32 kDescriptorHeapWindowUintAliasRegion = 2u;
+/// The uint image's SPIR-V binding is this plus its primary binding.
+inline constexpr u32 kDescriptorHeapWindowUintAliasBinding = 0x10000u;
 
 /// DxbcTranslationOptions::sampler_state_buffer records, three uvec4s:
 ///   word 0  MipLODBias (f32 bits)
@@ -1073,7 +1201,8 @@ inline constexpr u32 kTypedBufferAlphaMissing = 0x80000000u;
 /// UAV). Bit 16 of word 7 marks a shared-exponent element
 /// (R9G9B9E5_SHAREDEXP): channels R, G, B are its 9-bit mantissas, Float
 /// kind, scaled by 2^(e - 24) for the exponent e in bits 27-31. The bias
-/// bits are 0 for such a view.
+/// bits are 0 for such a view. Bit 17 marks a contiguous R-through-A layout
+/// with 1–4 full-width 32-bit FLOAT, UINT or SINT channels.
 inline constexpr u32 kTypedBufferRaw = 0x40000000u;
 inline constexpr u32 kTypedBufferEntryWords = 8;
 // A heap window's side record carries the same words at the same offsets
@@ -1082,6 +1211,7 @@ static_assert(kDescriptorHeapWindowSideWords == kTypedBufferEntryWords + 2);
 static_assert(kDescriptorHeapWindowNullWord == kTypedBufferEntryWords);
 static_assert(kDescriptorHeapWindowResidencyWord == kTypedBufferEntryWords + 1);
 inline constexpr u32 kTypedRawSharedExponent = 0x10000u;
+inline constexpr u32 kTypedRawRegisterBits = 0x20000u;
 /// One channel of a raw typed view: its bit offset in the element (bits
 /// 0-6), its width (7-12; 0 when the format lacks the channel, which reads
 /// 0, or 1 for alpha), and how its bits convert (13-15).
@@ -1134,7 +1264,6 @@ inline constexpr float kPointMipTieNudge = 1.0f / 64.0f;
 ///   +12 f32  MaxDepth: an SV_Depth output is clamped to them (D3D11.3 15.6:
 ///            the viewport clamp applies wherever z came from).
 inline constexpr u32 kFixedFunctionOffset = kInstanceIdBiasOffset + 16;
-// ---- WS5 begin ----
 /// The extended-instruction import of a mesh-lowered geometry shader
 /// (DxbcTranslationOptions::emulate_geometry_with_mesh). Not NonSemantic.*:
 /// these instructions have effects, and only spirv_to_msl's mesh compiler
@@ -1146,7 +1275,6 @@ inline constexpr u32 kMeshGsInvocationIndex = 1;
 inline constexpr u32 kMeshGsEpilogue = 2;
 /// () -> uint: the thread's index in its mesh threadgroup.
 inline constexpr u32 kMeshGsLocalIndex = 3;
-// ---- WS5 end ----
 /// Member 11: the border colours of s8..s15 for the border twins
 /// (DxbcTranslationOptions::border_twin_samplers), eight float4s; member 1
 /// holds s0..s7.
@@ -1231,6 +1359,9 @@ static_assert(kFixedFunctionOffset >= kPointMipNudgeMaskOffset + 4);
 /// Stands in for Windows' Timeout Detection and Recovery: a runaway shader
 /// loop otherwise pins the GPU until the whole Mac freezes.
 [[nodiscard]] u32 shader_loop_iteration_cap();
+
+/// Whether all vertex cull-distance lanes have proven in-range literal values.
+[[nodiscard]] bool vertex_cull_distances_never_reject(const DxbcContainer& container);
 
 [[nodiscard]] DxbcToSpirvResult translate_dxbc_to_spirv(
     const DxbcContainer& container,

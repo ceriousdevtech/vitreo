@@ -13,21 +13,26 @@
 
 namespace vitreo::cli {
 
-void register_winsock_oleaut_crypto_dlls(RuntimeContext& ctx) {
+void register_winsock_oleaut_crypto_dlls(RuntimeContext& ctx, bool guest_is_64bit) {
     auto& reg = ctx.thunk_registry;
 
     // -- ws2_32.dll --
     {
         ctx.ws2_mgr.set_sync_manager(&ctx.sync_mgr);
         ctx.ws2_mgr.set_heap_manager(&ctx.heap_mgr);
+        // gethostname is the DNS host name, case kept (computer_name_probe).
         ctx.ws2_mgr.set_host_name_provider(
-            [&ctx]() { return ctx.sysinfo_mgr.get_computer_name(); });
+            [&ctx]() { return ctx.sysinfo_mgr.get_dns_host_name(); });
         ctx.ws2_mgr.set_post_message(
             [&ctx](u64 hwnd, u32 msg, u64 wparam, u64 lparam) {
                 return ctx.msgsend_mgr.post_message(
                     static_cast<windowing::HWND>(static_cast<u32>(hwnd)), msg,
                     wparam, lparam);
             });
+        ctx.ws2_mgr.set_window_exists([&ctx](u64 hwnd) {
+            return ctx.u32_ext_mgr.window_exists(
+                static_cast<windowing::HWND>(static_cast<u32>(hwnd)));
+        });
         auto ws2_exports = winapi::create_ws2_thunks(ctx.ws2_mgr);
         (void)reg.register_dll("ws2_32.dll", std::move(ws2_exports));
         // Map the scratch buffer for DNS results (getaddrinfo, gethostbyname, etc.)
@@ -105,6 +110,7 @@ void register_winsock_oleaut_crypto_dlls(RuntimeContext& ctx) {
 
     // -- authz.dll --
     {
+        ctx.authz_mgr.set_security(&ctx.sec_stubs);
         auto authz_exports = winapi::create_authz_thunks(ctx.authz_mgr);
         (void)reg.register_dll("authz.dll", std::move(authz_exports));
     }
@@ -114,13 +120,16 @@ void register_winsock_oleaut_crypto_dlls(RuntimeContext& ctx) {
         ctx.crypt32_mgr.set_vfs(&ctx.vfs);
         ctx.crypt32_mgr.set_root_auto_update(true);
         ctx.crypt32_mgr.set_local_memory(&ctx.gl_mgr);
+        ctx.crypt32_mgr.set_bcrypt(&ctx.bcrypt_mgr);
+        ctx.crypt32_mgr.set_file_manager(&ctx.file_mgr);
+        ctx.crypt32_mgr.set_registry(&ctx.registry);
         // Capsule-local DPAPI master key avoids Keychain prompts after an
         // unsigned rebuild. VITREO_DPAPI_KEY_FILE still overrides when set.
         if (!ctx.capsule_root().empty()) {
             ctx.crypt32_mgr.set_dpapi_key_file(
                 ctx.capsule_root() + "/dpapi-master.key");
         }
-        auto crypt32_exports = winapi::create_crypt32_thunks(ctx.crypt32_mgr);
+        auto crypt32_exports = winapi::create_crypt32_thunks(ctx.crypt32_mgr, guest_is_64bit);
         (void)reg.register_dll("crypt32.dll", std::move(crypt32_exports));
         // Map scratch buffer for guest-side cert structures (CERT_CONTEXT, etc.)
         ctx.vmm.virtual_alloc(winapi::CRYPT32_SCRATCH_BASE,
@@ -143,6 +152,9 @@ void register_winsock_oleaut_crypto_dlls(RuntimeContext& ctx) {
     // 0xFFFFFFFF.
     {
         ctx.wkscli_mgr.set_heap_manager(&ctx.heap_mgr);
+        ctx.wkscli_mgr.set_computer_name_provider(
+            [&sysinfo = ctx.sysinfo_mgr] { return sysinfo.get_computer_name(); });
+        ctx.wkscli_mgr.set_security(&ctx.sec_stubs);
         ctx.netutils_mgr.set_heap_manager(&ctx.heap_mgr);
         auto wkscli_exports = winapi::create_wkscli_thunks(ctx.wkscli_mgr);
         auto netutils_exports = winapi::create_netutils_thunks(ctx.netutils_mgr);
@@ -150,7 +162,7 @@ void register_winsock_oleaut_crypto_dlls(RuntimeContext& ctx) {
         winapi::DllExports netapi;
         merge_exports(netapi, winapi::create_wkscli_thunks(ctx.wkscli_mgr));
         merge_exports(netapi, winapi::create_netutils_thunks(ctx.netutils_mgr));
-        // UCHAR Netbios(PNCB) — stdcall=4. Legacy NetBIOS is unsupported;
+        // UCHAR Netbios(PNCB) -- stdcall=4. Legacy NetBIOS is unsupported;
         // return NRC_ENVNOTDEF (0x32) and stamp ncb_retcode when possible.
         netapi.entries.push_back({"Netbios", 0,
             [](winapi::Marshaler& m) {

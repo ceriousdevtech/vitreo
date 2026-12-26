@@ -10,7 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline combase {
 
 // ============================================================================
 // Windows.Data.Json.JsonValue
@@ -498,4 +498,4 @@ void CombaseManager::impl_JsonValueGetObject(Marshaler& m) {
     m.set_return(out == 0 ? E_POINTER : E_ILLEGAL_METHOD_CALL);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::combase

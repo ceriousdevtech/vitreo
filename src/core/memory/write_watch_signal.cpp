@@ -31,7 +31,7 @@ void chain_to_prev(int sig, siginfo_t* info, void* uc) {
         prev.sa_handler(sig);
         return;
     }
-    // No usable previous handler — restore default and re-raise so we crash.
+    // No usable previous handler -- restore default and re-raise so we crash.
     signal(sig, SIG_DFL);
     raise(sig);
 }

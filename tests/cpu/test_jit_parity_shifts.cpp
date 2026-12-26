@@ -26,19 +26,19 @@ TEST_F(JitParityTest, SarImm) {
 }
 
 TEST_F(JitParityTest, ShlByOne) {
-    // SHL EAX, 1 — D1 E0
+    // SHL EAX, 1 -- D1 E0
     check_parity({0xD1, 0xE0},
         [](CpuState& cpu) { cpu.gpr.set32(EAX, 0x40000000); });
 }
 
 TEST_F(JitParityTest, ShrByOne) {
-    // SHR EAX, 1 — D1 E8
+    // SHR EAX, 1 -- D1 E8
     check_parity({0xD1, 0xE8},
         [](CpuState& cpu) { cpu.gpr.set32(EAX, 1); });
 }
 
 TEST_F(JitParityTest, NativeShrByteByOneFlagsAndPartialRegister) {
-    // SHR AL,1 — D0 E8. 0x81 produces CF=1, OF=1 and result 0x40 while
+    // SHR AL,1 -- D0 E8. 0x81 produces CF=1, OF=1 and result 0x40 while
     // preserving EAX[31:8].
     check_parity({0xD0, 0xE8},
         [](CpuState& cpu) { cpu.gpr.set32(EAX, 0xA5A5A581u); });
@@ -58,7 +58,7 @@ TEST_F(JitParityTest, NativeShrByteMemory) {
 // ============================================================================
 
 TEST_F(JitParityTest, ShldImmCount0PreservesDestAndFlags) {
-    // SHLD EAX, EDX, 0 — no-op; flags and EAX unchanged.
+    // SHLD EAX, EDX, 0 -- no-op; flags and EAX unchanged.
     check_parity({0x0F, 0xA4, 0xD0, 0x00},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0x12345678u);
@@ -71,7 +71,7 @@ TEST_F(JitParityTest, ShldImmCount0PreservesDestAndFlags) {
 }
 
 TEST_F(JitParityTest, ShldImmCount1Overflow) {
-    // SHLD EAX, EDX, 1 — OF = sign change of DEST.
+    // SHLD EAX, EDX, 1 -- OF = sign change of DEST.
     check_parity({0x0F, 0xA4, 0xD0, 0x01},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0x40000000u);
@@ -102,7 +102,7 @@ TEST_F(JitParityTest, ShrdImmCount0PreservesDestAndFlags) {
 }
 
 TEST_F(JitParityTest, ShrdImmCount1Overflow) {
-    // SHRD EAX, EDX, 1 — OF from DEST sign vs result sign.
+    // SHRD EAX, EDX, 1 -- OF from DEST sign vs result sign.
     check_parity({0x0F, 0xAC, 0xD0, 0x01},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0x80000001u);
@@ -111,7 +111,7 @@ TEST_F(JitParityTest, ShrdImmCount1Overflow) {
 }
 
 TEST_F(JitParityTest, ShrdImmMultiBit) {
-    // SHRD EAX, EDX, 30 — Ed25519-style wide shift.
+    // SHRD EAX, EDX, 30 -- Ed25519-style wide shift.
     check_parity({0x0F, 0xAC, 0xD0, 0x1E},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0x12345678u);
@@ -272,7 +272,7 @@ TEST_F(JitParityTest, SarRm16Cl) {
 }
 
 TEST_F(JitParityTest, SarRm16Imm8_WideCountUsesSign) {
-    // SAR AX, 16 — CF = sign bit of original (COUNT & 1Fh, count >= width).
+    // SAR AX, 16 -- CF = sign bit of original (COUNT & 1Fh, count >= width).
     check_parity({0x66, 0xC1, 0xF8, 0x10},
         [](CpuState& c) { c.gpr.set32(EAX, 0x8001u); });
 }
@@ -291,7 +291,7 @@ TEST_F(JitParityTest, ShlRm16Cl_CountMasked) {
 // ============================================================================
 
 TEST_F(JitParityTest, Shld16ImmMultiBit) {
-    // SHLD AX, DX, 4 — 66 0F A4 D0 04
+    // SHLD AX, DX, 4 -- 66 0F A4 D0 04
     check_parity({0x66, 0x0F, 0xA4, 0xD0, 0x04},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0xAAAA1234u);
@@ -300,7 +300,7 @@ TEST_F(JitParityTest, Shld16ImmMultiBit) {
 }
 
 TEST_F(JitParityTest, Shld16ImmCount16) {
-    // SHLD AX, DX, 16 — result = DX; upper EAX preserved
+    // SHLD AX, DX, 16 -- result = DX; upper EAX preserved
     check_parity({0x66, 0x0F, 0xA4, 0xD0, 0x10},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0xAAAA1235u); // dest LSB=1 → CF

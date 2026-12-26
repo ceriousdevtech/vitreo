@@ -5,9 +5,9 @@
 ///        error and changing nothing on failure) and then its effect.
 ///
 /// The exports (gl_exports.cpp) marshal guest arguments into these; display
-/// lists (Task 12) record and replay the same calls. Scalar and vector forms
-/// of one command meet in one function: GlValues carries the values, whether
-/// they came from an integer form (spec Table 2.6 conversion for colours) and
+/// lists record and replay the same calls. Scalar and vector forms of one
+/// command meet in one function: GlValues carries the values, whether they
+/// came from an integer form (spec Table 2.6 conversion for colours) and
 /// whether a scalar form was used (a scalar form with a vector pname is
 /// GL_INVALID_ENUM).
 ///
@@ -24,7 +24,7 @@ namespace vitreo {
 class GuestMemory;
 }
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 /// Parameter values for the {f,i}{,v} command families.
 struct GlValues {
@@ -98,7 +98,7 @@ namespace cmd {
 
 // ---- Errors and strings (spec 2.5, 6.1.11) ----
 u32 GetError(GlContext& ctx);
-/// GL_VENDOR..GL_EXTENSIONS: the string (Design 10); null + GL_INVALID_ENUM otherwise.
+/// GL_VENDOR..GL_EXTENSIONS: the string; null + GL_INVALID_ENUM otherwise.
 const char* GetString(GlContext& ctx, u32 name);
 
 // ---- Enables (spec 2.10.3 ff.) ----
@@ -340,7 +340,7 @@ void PopAttrib(GlContext& ctx);
 void PushClientAttrib(GlContext& ctx, u32 mask);
 void PopClientAttrib(GlContext& ctx);
 
-// ---- Evaluators (spec 5.1; evaluation is Phase 2, Design 11) ----
+// ---- Evaluators (spec 5.1; evaluation is not implemented) ----
 /// Components per control point for a GL_MAP1_* / GL_MAP2_* target, 0 if invalid.
 [[nodiscard]] u32 gl_map_components(u32 target) noexcept;
 /// @p points: order (x vorder) control points of gl_map_components(target)
@@ -360,7 +360,7 @@ void EvalPoint2(GlContext& ctx, i32 i, i32 j);
 void EvalMesh1(GlContext& ctx, u32 mode, i32 i1, i32 i2);
 void EvalMesh2(GlContext& ctx, u32 mode, i32 i1, i32 i2, i32 j1, i32 j2);
 
-// ---- Selection and feedback (spec 5.2-5.3; SELECT/FEEDBACK are Phase 2) ----
+// ---- Selection and feedback (spec 5.2-5.3; SELECT/FEEDBACK are not implemented) ----
 i32 RenderMode(GlContext& ctx, u32 mode);
 void SelectBuffer(GlContext& ctx, i32 size, GuestAddr buffer);
 void FeedbackBuffer(GlContext& ctx, i32 size, u32 type, GuestAddr buffer);

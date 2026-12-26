@@ -17,6 +17,14 @@ static XmmReg& get_xmm(ExecContext& ctx, u8 index) noexcept {
     return ctx.cpu.sse.xmm[index & 15];
 }
 
+/// A store of @p size bytes that memory rejected: STATUS_ACCESS_VIOLATION
+/// with [0] = 1 (write) and [1] = the first inaccessible byte.
+static ExecResult store_fault(ExecContext& ctx, u64 addr, u8 size) noexcept {
+    record_write_access_violation(ctx, addr, size);
+    ctx.exception = CpuException::GeneralProtection;
+    return ExecResult::Exception;
+}
+
 /// Read packed 128-bit from operand into XmmReg.
 ///
 /// A 128-bit MEMORY operand must be 16-byte aligned, and that is a property of
@@ -31,7 +39,7 @@ static XmmReg& get_xmm(ExecContext& ctx, u8 index) noexcept {
 /// spellings -- MOVUPS, MOVUPD, MOVDQU, LDDQU -- are the copies, and none of
 /// them reads through here.
 ///
-/// The `Mem128` guard is what keeps that distinction honest: a caller passing
+/// The `Mem128` guard is what keeps that distinction: a caller passing
 /// a narrower operand would be over-reading anyway, and must not inherit a
 /// rule its width does not have.
 ///
@@ -57,19 +65,18 @@ static Result<XmmReg, Error> read_ps(ExecContext& ctx, const Operand& op,
 }
 
 // ============================================================================
-// Main SSE2 integer arithmetic dispatcher
+// ============================================================================
+// PADD/PSUB wrapping and saturating add/subtract
 // ============================================================================
 
-ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+static ExecResult exec_packed_add_sub(ExecContext& ctx, const DecodedInstruction& instr, bool aligned_form) noexcept {
     const auto& dst_op = instr.operands[0];
     const auto& src_op = instr.operands[1];
-    // VEX encodings do not carry the legacy 16-byte alignment requirement.
-    const bool aligned_form = !instr.prefixes.vex && !ctx.vex_origin;
 
     switch (instr.opcode) {
 
     // ========================================================================
-    // PADDB / PADDW / PADDD / PADDQ — wrapping add
+    // PADDB / PADDW / PADDD / PADDQ -- wrapping add
     // ========================================================================
     case Opcode::PADDB_XMM_XMMM128: {
         auto src = read_ps(ctx, src_op, aligned_form);
@@ -105,7 +112,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // PSUBB / PSUBW / PSUBD / PSUBQ — wrapping subtract
+    // PSUBB / PSUBW / PSUBD / PSUBQ -- wrapping subtract
     // ========================================================================
     case Opcode::PSUBB_XMM_XMMM128: {
         auto src = read_ps(ctx, src_op, aligned_form);
@@ -141,7 +148,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // PADDUSB / PADDUSW — unsigned add with saturation
+    // PADDUSB / PADDUSW -- unsigned add with saturation
     // ========================================================================
     case Opcode::PADDUSB_XMM_XMMM128: {
         auto src = read_ps(ctx, src_op, aligned_form);
@@ -165,7 +172,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // PSUBUSB / PSUBUSW — unsigned subtract with saturation
+    // PSUBUSB / PSUBUSW -- unsigned subtract with saturation
     // ========================================================================
     case Opcode::PSUBUSB_XMM_XMMM128: {
         auto src = read_ps(ctx, src_op, aligned_form);
@@ -189,7 +196,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // PADDSB / PADDSW — signed add with saturation
+    // PADDSB / PADDSW -- signed add with saturation
     // ========================================================================
     case Opcode::PADDSB_XMM_XMMM128: {
         auto src = read_ps(ctx, src_op, aligned_form);
@@ -215,7 +222,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // PSUBSB / PSUBSW — signed subtract with saturation
+    // PSUBSB / PSUBSW -- signed subtract with saturation
     // ========================================================================
     case Opcode::PSUBSB_XMM_XMMM128: {
         auto src = read_ps(ctx, src_op, aligned_form);
@@ -240,8 +247,24 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
         return ExecResult::Continue;
     }
 
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// ============================================================================
+// PACKSSWB/PACKSSDW/PACKUSWB saturating packs
+// ============================================================================
+
+static ExecResult exec_packed_pack(ExecContext& ctx, const DecodedInstruction& instr, bool aligned_form) noexcept {
+    const auto& dst_op = instr.operands[0];
+    const auto& src_op = instr.operands[1];
+
+    switch (instr.opcode) {
+
     // ========================================================================
-    // PACKSSWB — pack 16-bit signed -> 8-bit signed with saturation
+    // PACKSSWB -- pack 16-bit signed -> 8-bit signed with saturation
     // dst[0..7]  = sat_i8(dst.i16[0..7]); dst[8..15] = sat_i8(src.i16[0..7])
     // ========================================================================
     case Opcode::PACKSSWB_XMM_XMMM128: {
@@ -259,7 +282,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // PACKSSDW — pack 32-bit signed -> 16-bit signed with saturation
+    // PACKSSDW -- pack 32-bit signed -> 16-bit signed with saturation
     // ========================================================================
     case Opcode::PACKSSDW_XMM_XMMM128: {
         auto src = read_ps(ctx, src_op, aligned_form);
@@ -276,7 +299,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // PACKUSWB — pack 16-bit signed -> 8-bit unsigned with saturation
+    // PACKUSWB -- pack 16-bit signed -> 8-bit unsigned with saturation
     // ========================================================================
     case Opcode::PACKUSWB_XMM_XMMM128: {
         auto src = read_ps(ctx, src_op, aligned_form);
@@ -292,8 +315,24 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
         return ExecResult::Continue;
     }
 
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// ============================================================================
+// PMULLW/PMULHW/PMULHUW/PMADDWD/PMULUDQ
+// ============================================================================
+
+static ExecResult exec_packed_multiply(ExecContext& ctx, const DecodedInstruction& instr, bool aligned_form) noexcept {
+    const auto& dst_op = instr.operands[0];
+    const auto& src_op = instr.operands[1];
+
+    switch (instr.opcode) {
+
     // ========================================================================
-    // PMULLW — signed multiply, keep low 16 bits
+    // PMULLW -- signed multiply, keep low 16 bits
     // ========================================================================
     case Opcode::PMULLW_XMM_XMMM128: {
         auto src = read_ps(ctx, src_op, aligned_form);
@@ -307,7 +346,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // PMULHW — signed multiply, keep high 16 bits
+    // PMULHW -- signed multiply, keep high 16 bits
     // ========================================================================
     case Opcode::PMULHW_XMM_XMMM128: {
         auto src = read_ps(ctx, src_op, aligned_form);
@@ -321,7 +360,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // PMULHUW — unsigned multiply, keep high 16 bits
+    // PMULHUW -- unsigned multiply, keep high 16 bits
     // ========================================================================
     case Opcode::PMULHUW_XMM_XMMM128: {
         auto src = read_ps(ctx, src_op, aligned_form);
@@ -335,7 +374,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // PMADDWD — multiply-accumulate: i32[i] = i16[2i]*i16[2i] + i16[2i+1]*i16[2i+1]
+    // PMADDWD -- multiply-accumulate: i32[i] = i16[2i]*i16[2i] + i16[2i+1]*i16[2i+1]
     // ========================================================================
     case Opcode::PMADDWD_XMM_XMMM128: {
         auto src = read_ps(ctx, src_op, aligned_form);
@@ -351,7 +390,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // PMULUDQ — unsigned dword multiply → qword
+    // PMULUDQ -- unsigned dword multiply → qword
     // u64[0] = u32[0] * src.u32[0], u64[1] = u32[2] * src.u32[2]
     // ========================================================================
     case Opcode::PMULUDQ_XMM_XMMM128: {
@@ -366,8 +405,24 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
         return ExecResult::Continue;
     }
 
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// ============================================================================
+// PMINUB/PMAXUB/PMINSW/PMAXSW/PAVGB/PAVGW/PSADBW
+// ============================================================================
+
+static ExecResult exec_packed_min_max_avg_sad(ExecContext& ctx, const DecodedInstruction& instr, bool aligned_form) noexcept {
+    const auto& dst_op = instr.operands[0];
+    const auto& src_op = instr.operands[1];
+
+    switch (instr.opcode) {
+
     // ========================================================================
-    // PMINUB / PMAXUB — unsigned byte min/max
+    // PMINUB / PMAXUB -- unsigned byte min/max
     // ========================================================================
     case Opcode::PMINUB_XMM_XMMM128: {
         auto src = read_ps(ctx, src_op, aligned_form);
@@ -387,7 +442,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // PMINSW / PMAXSW — signed word min/max
+    // PMINSW / PMAXSW -- signed word min/max
     // ========================================================================
     case Opcode::PMINSW_XMM_XMMM128: {
         auto src = read_ps(ctx, src_op, aligned_form);
@@ -407,7 +462,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // PAVGB / PAVGW — average with rounding: (a + b + 1) >> 1
+    // PAVGB / PAVGW -- average with rounding: (a + b + 1) >> 1
     // ========================================================================
     case Opcode::PAVGB_XMM_XMMM128: {
         auto src = read_ps(ctx, src_op, aligned_form);
@@ -431,7 +486,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // PSADBW — sum of absolute differences
+    // PSADBW -- sum of absolute differences
     // ========================================================================
     case Opcode::PSADBW_XMM_XMMM128: {
         auto src = read_ps(ctx, src_op, aligned_form);
@@ -458,8 +513,24 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
         return ExecResult::Continue;
     }
 
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// ============================================================================
+// PAND/POR/PXOR/PANDN
+// ============================================================================
+
+static ExecResult exec_packed_bitwise(ExecContext& ctx, const DecodedInstruction& instr, bool aligned_form) noexcept {
+    const auto& dst_op = instr.operands[0];
+    const auto& src_op = instr.operands[1];
+
+    switch (instr.opcode) {
+
     // ========================================================================
-    // PAND / POR / PXOR — bitwise on 128-bit
+    // PAND / POR / PXOR -- bitwise on 128-bit
     // ========================================================================
     case Opcode::PAND_XMM_XMMM128: {
         auto src = read_ps(ctx, src_op, aligned_form);
@@ -487,7 +558,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // PANDN — ~dst & src
+    // PANDN -- ~dst & src
     // ========================================================================
     case Opcode::PANDN_XMM_XMMM128: {
         auto src = read_ps(ctx, src_op, aligned_form);
@@ -498,8 +569,24 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
         return ExecResult::Continue;
     }
 
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// ============================================================================
+// MOVD/MOVQ between XMM and GPR/memory, PMOVMSKB
+// ============================================================================
+
+static ExecResult exec_gpr_xmm_moves(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const auto& dst_op = instr.operands[0];
+    const auto& src_op = instr.operands[1];
+
+    switch (instr.opcode) {
+
     // ========================================================================
-    // MOVD xmm, r/m32 — zero-extend 32-bit into XMM
+    // MOVD xmm, r/m32 -- zero-extend 32-bit into XMM
     // ========================================================================
     case Opcode::MOVD_XMM_RM32: {
         auto& dst = get_xmm(ctx, dst_op.reg);
@@ -519,7 +606,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // MOVD r/m32, xmm — store low 32 bits of XMM
+    // MOVD r/m32, xmm -- store low 32 bits of XMM
     // ========================================================================
     case Opcode::MOVD_RM32_XMM: {
         u32 val = get_xmm(ctx, src_op.reg).u32_[0];
@@ -529,13 +616,13 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
             auto addr = calc_effective_address(ctx, dst_op.mem);
             if (!addr) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             auto r = write_memory(ctx, addr.value(), val, 4);
-            if (!r) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!r) return store_fault(ctx, addr.value(), 4);
         }
         return ExecResult::Continue;
     }
 
     // ========================================================================
-    // MOVQ xmm, r/m64 — load 64-bit GPR/mem into XMM (REX.W variant of MOVD)
+    // MOVQ xmm, r/m64 -- load 64-bit GPR/mem into XMM (REX.W variant of MOVD)
     // ========================================================================
     case Opcode::MOVQ_XMM_RM64: {
         auto& dst = get_xmm(ctx, dst_op.reg);
@@ -555,7 +642,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // MOVQ r/m64, xmm — store low 64 bits of XMM to GPR/mem (REX.W variant of MOVD)
+    // MOVQ r/m64, xmm -- store low 64 bits of XMM to GPR/mem (REX.W variant of MOVD)
     // ========================================================================
     case Opcode::MOVQ_RM64_XMM: {
         u64 val = get_xmm(ctx, src_op.reg).u64_[0];
@@ -565,13 +652,13 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
             auto addr = calc_effective_address(ctx, dst_op.mem);
             if (!addr) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             auto r = write_memory(ctx, addr.value(), val, 8);
-            if (!r) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!r) return store_fault(ctx, addr.value(), 8);
         }
         return ExecResult::Continue;
     }
 
     // ========================================================================
-    // PMOVMSKB r32, xmm — extract MSB of each byte into GPR
+    // PMOVMSKB r32, xmm -- extract MSB of each byte into GPR
     // ========================================================================
     case Opcode::PMOVMSKB_R32_XMM: {
         const auto& src = get_xmm(ctx, src_op.reg);
@@ -584,7 +671,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // MOVQ xmm, xmm/m64 — zero-extend 64-bit into XMM
+    // MOVQ xmm, xmm/m64 -- zero-extend 64-bit into XMM
     // ========================================================================
     case Opcode::MOVQ_XMM_XMMM64: {
         auto& dst = get_xmm(ctx, dst_op.reg);
@@ -604,7 +691,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // MOVQ xmm/m64, xmm — store low 64 bits of XMM
+    // MOVQ xmm/m64, xmm -- store low 64 bits of XMM
     // ========================================================================
     case Opcode::MOVQ_XMMM64_XMM: {
         u64 val = get_xmm(ctx, src_op.reg).u64_[0];
@@ -616,13 +703,29 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
             auto addr = calc_effective_address(ctx, dst_op.mem);
             if (!addr) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             auto r = write_memory(ctx, addr.value(), val, 8);
-            if (!r) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!r) return store_fault(ctx, addr.value(), 8);
         }
         return ExecResult::Continue;
     }
 
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// ============================================================================
+// packed shifts by imm8
+// ============================================================================
+
+static ExecResult exec_shift_imm(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const auto& dst_op = instr.operands[0];
+    const auto& src_op = instr.operands[1];
+
+    switch (instr.opcode) {
+
     // ========================================================================
-    // Packed shift left logical — word / dword / qword / dqword by imm8
+    // Packed shift left logical -- word / dword / qword / dqword by imm8
     // ========================================================================
     case Opcode::PSLLW_XMM_IMM8: {
         auto& xmm = get_xmm(ctx, dst_op.reg);
@@ -660,7 +763,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // Packed shift right logical — word / dword / qword / dqword by imm8
+    // Packed shift right logical -- word / dword / qword / dqword by imm8
     // ========================================================================
     case Opcode::PSRLW_XMM_IMM8: {
         auto& xmm = get_xmm(ctx, dst_op.reg);
@@ -698,7 +801,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // Packed shift right arithmetic — word / dword by imm8
+    // Packed shift right arithmetic -- word / dword by imm8
     // ========================================================================
     case Opcode::PSRAW_XMM_IMM8: {
         auto& xmm = get_xmm(ctx, dst_op.reg);
@@ -716,6 +819,22 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
             xmm.i32_[i] >>= shift;
         return ExecResult::Continue;
     }
+
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// ============================================================================
+// packed shifts by XMM/m128 count
+// ============================================================================
+
+static ExecResult exec_shift_xmm(ExecContext& ctx, const DecodedInstruction& instr, bool aligned_form) noexcept {
+    const auto& dst_op = instr.operands[0];
+    const auto& src_op = instr.operands[1];
+
+    switch (instr.opcode) {
 
     // ========================================================================
     // Packed shift by register (shift count from low 64 bits of src xmm)
@@ -793,8 +912,24 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
         return ExecResult::Continue;
     }
 
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// ============================================================================
+// PINSR*/PEXTR*/MASKMOVDQU
+// ============================================================================
+
+static ExecResult exec_insert_extract(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const auto& dst_op = instr.operands[0];
+    const auto& src_op = instr.operands[1];
+
+    switch (instr.opcode) {
+
     // ========================================================================
-    // PINSRW — Insert 16-bit word into XMM at position imm8 & 7
+    // PINSRW -- Insert 16-bit word into XMM at position imm8 & 7
     // ========================================================================
     case Opcode::PINSRW_XMM_R32M16_IMM8: {
         auto& dst = get_xmm(ctx, dst_op.reg);
@@ -814,7 +949,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // PINSRD — Insert dword from r/m32 into XMM at position imm8[1:0]
+    // PINSRD -- Insert dword from r/m32 into XMM at position imm8[1:0]
     // ========================================================================
     case Opcode::PINSRD_XMM_RM32_IMM8: {
         auto& dst = get_xmm(ctx, dst_op.reg);
@@ -834,7 +969,7 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // PEXTRW — Extract 16-bit word from XMM at position imm8 & 7.
+    // PEXTRW -- Extract 16-bit word from XMM at position imm8 & 7.
     // Register dest: zero-extend to r32. Memory dest: store 2 bytes (SSE4.1 m16).
     // ========================================================================
     case Opcode::PEXTRW_R32_XMM_IMM8: {
@@ -846,12 +981,12 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
         } else {
             auto addr = calc_effective_address(ctx, dst_op.mem);
             if (!addr) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
-            if (!write_memory(ctx, addr.value(), val, 2)) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!write_memory(ctx, addr.value(), val, 2)) return store_fault(ctx, addr.value(), 2);
         }
         return ExecResult::Continue;
     }
 
-    // MASKMOVDQU xmm1, xmm2 — store selected bytes of xmm1 to DS:EDI/RDI
+    // MASKMOVDQU xmm1, xmm2 -- store selected bytes of xmm1 to DS:EDI/RDI
     // using the MSB of each xmm2 byte. EDI is not incremented.
     case Opcode::MASKMOVDQU_XMM_XMM: {
         const auto& data = get_xmm(ctx, dst_op.reg);
@@ -864,17 +999,14 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
         for (int lane = 0; lane < 16; ++lane) {
             if ((mask.u8_[lane] & 0x80u) == 0)
                 continue;
-            if (!write_memory(ctx, addr.value() + static_cast<u64>(lane),
-                              data.u8_[lane], 1)) {
-                ctx.exception = CpuException::GeneralProtection;
-                return ExecResult::Exception;
-            }
+            const u64 byte = addr.value() + static_cast<u64>(lane);
+            if (!write_memory(ctx, byte, data.u8_[lane], 1)) return store_fault(ctx, byte, 1);
         }
         return ExecResult::Continue;
     }
 
     // ========================================================================
-    // PEXTRD — Extract dword from XMM at position imm8[1:0] → r/m32
+    // PEXTRD -- Extract dword from XMM at position imm8[1:0] → r/m32
     // ========================================================================
     case Opcode::PEXTRD_RM32_XMM_IMM8: {
         const auto& src = get_xmm(ctx, src_op.reg);
@@ -885,13 +1017,13 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
         } else {
             auto addr = calc_effective_address(ctx, dst_op.mem);
             if (!addr) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
-            if (!write_memory(ctx, addr.value(), val, 4)) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!write_memory(ctx, addr.value(), val, 4)) return store_fault(ctx, addr.value(), 4);
         }
         return ExecResult::Continue;
     }
 
     // ========================================================================
-    // PEXTRQ — Extract qword from XMM at position imm8[0] → r/m64
+    // PEXTRQ -- Extract qword from XMM at position imm8[0] → r/m64
     // ========================================================================
     case Opcode::PEXTRQ_RM64_XMM_IMM8: {
         const auto& src = get_xmm(ctx, src_op.reg);
@@ -902,13 +1034,13 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
         } else {
             auto addr = calc_effective_address(ctx, dst_op.mem);
             if (!addr) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
-            if (!write_memory(ctx, addr.value(), val, 8)) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!write_memory(ctx, addr.value(), val, 8)) return store_fault(ctx, addr.value(), 8);
         }
         return ExecResult::Continue;
     }
 
     // ========================================================================
-    // PINSRQ — Insert qword from r/m64 into XMM at position imm8[0]
+    // PINSRQ -- Insert qword from r/m64 into XMM at position imm8[0]
     // ========================================================================
     case Opcode::PINSRQ_XMM_RM64_IMM8: {
         auto& dst = get_xmm(ctx, dst_op.reg);
@@ -926,6 +1058,106 @@ ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexc
         dst.u64_[sel] = qword;
         return ExecResult::Continue;
     }
+
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// Main SSE2 integer arithmetic dispatcher
+// ============================================================================
+
+ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    // VEX encodings do not carry the legacy 16-byte alignment requirement.
+    const bool aligned_form = !instr.prefixes.vex && !ctx.vex_origin;
+
+    switch (instr.opcode) {
+
+    case Opcode::PADDB_XMM_XMMM128:
+    case Opcode::PADDW_XMM_XMMM128:
+    case Opcode::PADDD_XMM_XMMM128:
+    case Opcode::PADDQ_XMM_XMMM128:
+    case Opcode::PSUBB_XMM_XMMM128:
+    case Opcode::PSUBW_XMM_XMMM128:
+    case Opcode::PSUBD_XMM_XMMM128:
+    case Opcode::PSUBQ_XMM_XMMM128:
+    case Opcode::PADDUSB_XMM_XMMM128:
+    case Opcode::PADDUSW_XMM_XMMM128:
+    case Opcode::PSUBUSB_XMM_XMMM128:
+    case Opcode::PSUBUSW_XMM_XMMM128:
+    case Opcode::PADDSB_XMM_XMMM128:
+    case Opcode::PADDSW_XMM_XMMM128:
+    case Opcode::PSUBSB_XMM_XMMM128:
+    case Opcode::PSUBSW_XMM_XMMM128:
+        return exec_packed_add_sub(ctx, instr, aligned_form);
+
+    case Opcode::PACKSSWB_XMM_XMMM128:
+    case Opcode::PACKSSDW_XMM_XMMM128:
+    case Opcode::PACKUSWB_XMM_XMMM128:
+        return exec_packed_pack(ctx, instr, aligned_form);
+
+    case Opcode::PMULLW_XMM_XMMM128:
+    case Opcode::PMULHW_XMM_XMMM128:
+    case Opcode::PMULHUW_XMM_XMMM128:
+    case Opcode::PMADDWD_XMM_XMMM128:
+    case Opcode::PMULUDQ_XMM_XMMM128:
+        return exec_packed_multiply(ctx, instr, aligned_form);
+
+    case Opcode::PMINUB_XMM_XMMM128:
+    case Opcode::PMAXUB_XMM_XMMM128:
+    case Opcode::PMINSW_XMM_XMMM128:
+    case Opcode::PMAXSW_XMM_XMMM128:
+    case Opcode::PAVGB_XMM_XMMM128:
+    case Opcode::PAVGW_XMM_XMMM128:
+    case Opcode::PSADBW_XMM_XMMM128:
+        return exec_packed_min_max_avg_sad(ctx, instr, aligned_form);
+
+    case Opcode::PAND_XMM_XMMM128:
+    case Opcode::POR_XMM_XMMM128:
+    case Opcode::PXOR_XMM_XMMM128:
+    case Opcode::PANDN_XMM_XMMM128:
+        return exec_packed_bitwise(ctx, instr, aligned_form);
+
+    case Opcode::MOVD_XMM_RM32:
+    case Opcode::MOVD_RM32_XMM:
+    case Opcode::MOVQ_XMM_RM64:
+    case Opcode::MOVQ_RM64_XMM:
+    case Opcode::PMOVMSKB_R32_XMM:
+    case Opcode::MOVQ_XMM_XMMM64:
+    case Opcode::MOVQ_XMMM64_XMM:
+        return exec_gpr_xmm_moves(ctx, instr);
+
+    case Opcode::PSLLW_XMM_IMM8:
+    case Opcode::PSLLD_XMM_IMM8:
+    case Opcode::PSLLQ_XMM_IMM8:
+    case Opcode::PSLLDQ_XMM_IMM8:
+    case Opcode::PSRLW_XMM_IMM8:
+    case Opcode::PSRLD_XMM_IMM8:
+    case Opcode::PSRLQ_XMM_IMM8:
+    case Opcode::PSRLDQ_XMM_IMM8:
+    case Opcode::PSRAW_XMM_IMM8:
+    case Opcode::PSRAD_XMM_IMM8:
+        return exec_shift_imm(ctx, instr);
+
+    case Opcode::PSRLW_XMM_XMMM128:
+    case Opcode::PSRLD_XMM_XMMM128:
+    case Opcode::PSRLQ_XMM_XMMM128:
+    case Opcode::PSRAW_XMM_XMMM128:
+    case Opcode::PSRAD_XMM_XMMM128:
+    case Opcode::PSLLW_XMM_XMMM128:
+    case Opcode::PSLLD_XMM_XMMM128:
+    case Opcode::PSLLQ_XMM_XMMM128:
+        return exec_shift_xmm(ctx, instr, aligned_form);
+
+    case Opcode::PINSRW_XMM_R32M16_IMM8:
+    case Opcode::PINSRD_XMM_RM32_IMM8:
+    case Opcode::PEXTRW_R32_XMM_IMM8:
+    case Opcode::MASKMOVDQU_XMM_XMM:
+    case Opcode::PEXTRD_RM32_XMM_IMM8:
+    case Opcode::PEXTRQ_RM64_XMM_IMM8:
+    case Opcode::PINSRQ_XMM_RM64_IMM8:
+        return exec_insert_extract(ctx, instr);
 
     default:
         ctx.exception = CpuException::InvalidOpcode;

@@ -27,7 +27,7 @@ TEST_F(D3D11FixedFunctionTest, IntegerTargetBlendingReachesTheBackendAsIs) {
     context_call(13, {1, 0});
     ASSERT_EQ(backend.state.draws, 1u);
     EXPECT_EQ(backend.state.last_draw_pipeline_desc.color_formats[0],
-              graphics::PixelFormat::R32Uint);
+              ::vitreo::graphics::PixelFormat::R32Uint);
 }
 
 TEST_F(D3D11FixedFunctionTest, ScissorEnabledWithNoRectUsesTheEmptyDefault) {
@@ -159,20 +159,20 @@ TEST_F(D3D11FixedFunctionTest, AdjacencyWithoutAGeometryShaderDrawsThePrimitive)
     context_call(13, {12, 3});
     ASSERT_EQ(backend.state.draws, 1u);
     EXPECT_EQ(backend.state.last_draw_call.topology,
-              graphics::BackendPrimitiveTopology::TriangleList);
+              ::vitreo::graphics::BackendPrimitiveTopology::TriangleList);
     EXPECT_EQ(drawn_indices(), (std::vector<u32>{0, 2, 4, 6, 8, 10}));
     EXPECT_EQ(backend.state.last_draw_call.base_vertex, 3)
         << "StartVertexLocation is the base: fetch and SV_VertexID unchanged";
     EXPECT_EQ(backend.state.last_draw_pipeline_desc.input_primitive_class,
-              graphics::BackendPrimitiveClass::Triangle);
+              ::vitreo::graphics::BackendPrimitiveClass::Triangle);
 
     context_call(24, {10});  // LINELIST_ADJ
     context_call(13, {9, 0});
     EXPECT_EQ(backend.state.last_draw_call.topology,
-              graphics::BackendPrimitiveTopology::LineList);
+              ::vitreo::graphics::BackendPrimitiveTopology::LineList);
     EXPECT_EQ(drawn_indices(), (std::vector<u32>{1, 2, 5, 6}));
     EXPECT_EQ(backend.state.last_draw_pipeline_desc.input_primitive_class,
-              graphics::BackendPrimitiveClass::Line);
+              ::vitreo::graphics::BackendPrimitiveClass::Line);
 
     context_call(24, {11});  // LINESTRIP_ADJ n=5: lines 1-2, 2-3
     context_call(13, {5, 0});
@@ -276,7 +276,7 @@ TEST_F(D3D11FixedFunctionTest, D24DepthBiasIsConstantInUnormUnits) {
     constexpr float r = 1.0f / 16777215.0f;
     const auto offset = [&]() {
         return push_word<float>(backend.state.last_draw_vertex_constants,
-                                graphics::kFixedFunctionOffset);
+                                ::vitreo::graphics::kFixedFunctionOffset);
     };
     draw_with(100, 0.0f, 0.0f);
     EXPECT_FLOAT_EQ(offset(), 100.0f * r);
@@ -310,7 +310,7 @@ TEST_F(D3D11FixedFunctionTest, D24DepthBiasIsConstantInUnormUnits) {
     EXPECT_EQ(offset(), 0.0f);
     EXPECT_EQ(backend.state.last_draw_call.depth_bias, 100.0f);
     EXPECT_EQ(backend.state.last_draw_pipeline_desc.depth_format,
-              graphics::PixelFormat::D32Float);
+              ::vitreo::graphics::PixelFormat::D32Float);
 }
 
 TEST_F(D3D11FixedFunctionTest, SampleMaskSelectsACoverageWritingPixelShader) {
@@ -331,7 +331,7 @@ TEST_F(D3D11FixedFunctionTest, SampleMaskSelectsACoverageWritingPixelShader) {
                   "[[sample_mask]]"),
               std::string::npos);
     EXPECT_EQ(push_word<u32>(backend.state.last_draw_fragment_constants,
-                             graphics::kFixedFunctionOffset + 4),
+                             ::vitreo::graphics::kFixedFunctionOffset + 4),
               0xFFFFFFFEu);
     // With no pixel shader the mask still limits depth writes: a mask-only
     // fragment function carries it.
@@ -376,9 +376,9 @@ TEST_F(D3D11FixedFunctionTest, OutputDepthIsClampedToTheViewportRange) {
     context_call(13, {1, 0});
     ASSERT_EQ(backend.state.draws, 1u);
     const auto& push = backend.state.last_draw_fragment_constants;
-    EXPECT_FLOAT_EQ(push_word<float>(push, graphics::kFixedFunctionOffset + 8),
+    EXPECT_FLOAT_EQ(push_word<float>(push, ::vitreo::graphics::kFixedFunctionOffset + 8),
                     0.2f);
-    EXPECT_FLOAT_EQ(push_word<float>(push, graphics::kFixedFunctionOffset + 12),
+    EXPECT_FLOAT_EQ(push_word<float>(push, ::vitreo::graphics::kFixedFunctionOffset + 12),
                     0.8f);
     const auto& msl = backend.state.last_draw_pipeline_desc.fragment_shader_msl;
     EXPECT_NE(msl.find("[[depth(any)]]"), std::string::npos);
@@ -415,7 +415,7 @@ TEST_F(D3D11FixedFunctionTest, BorderColoursReachEverySlotAndOpaqueBlackTwins) {
         << "s0 binds transparent black; its twin carries the colour";
     const auto& push = backend.state.last_draw_fragment_constants;
     EXPECT_FLOAT_EQ(push_word<float>(push, 64 + 12), 1.0f) << "s0 alpha";
-    const usize s9 = graphics::kBorderHighOffset + 16;
+    const usize s9 = ::vitreo::graphics::kBorderHighOffset + 16;
     EXPECT_FLOAT_EQ(push_word<float>(push, s9 + 0), 0.25f);
     EXPECT_FLOAT_EQ(push_word<float>(push, s9 + 4), 0.5f);
     EXPECT_FLOAT_EQ(push_word<float>(push, s9 + 8), 0.75f);
@@ -492,7 +492,7 @@ TEST_F(D3D11FixedFunctionTest, R10G10B10A2UintIsAVertexFormat) {
     const auto& desc = backend.state.last_draw_pipeline_desc;
     ASSERT_EQ(desc.vertex_attributes.size(), 1u);
     EXPECT_EQ(desc.vertex_attributes[0].format,
-              graphics::BackendVertexFormat::UInt1010102);
+              ::vitreo::graphics::BackendVertexFormat::UInt1010102);
     EXPECT_NE(desc.vertex_shader_msl.find("1023.0"), std::string::npos)
         << desc.vertex_shader_msl;
 }
@@ -514,13 +514,13 @@ TEST_F(D3D11FixedFunctionTest, GeometryCaptureCoversEveryDrawnVertex) {
     EXPECT_GE(backend.state.last_capture_buffer_bytes, 9u * 32u);
 }
 
-// Track R round 3, R3c (graphics/contracts/delta_record.hpp): a draw names
+// Delta records (graphics/contracts/delta_record.hpp): a draw names
 // the sampler and depth-stencil states built from exactly the descs it
 // carries -- after read-only DSV masking and after a capture draw turns depth
 // off -- so the backend may bind them without looking the descs up.
 TEST_F(D3D11FixedFunctionTest, NativeStatesAreTheOnesBuiltFromTheDrawnFields) {
-    graphics::delta_record::force_for_test(graphics::delta_record::Part::NativeState,
-                                 graphics::delta_record::Force::On);
+    ::vitreo::graphics::delta_record::force_for_test(::vitreo::graphics::delta_record::Part::NativeState,
+                                 ::vitreo::graphics::delta_record::Force::On);
     const GuestAddr depth = [&] {
         write_words(DESC, {16, 16, 1, 1, 45, 1, 0, 0, 0x40, 0, 0});
         EXPECT_EQ(device_call(5, {DESC, 0, OUT}), d3d11::S_OK);
@@ -535,7 +535,7 @@ TEST_F(D3D11FixedFunctionTest, NativeStatesAreTheOnesBuiltFromTheDrawnFields) {
     const GuestAddr read_only = dsv(d3d11::DSV_READ_ONLY_DEPTH);
     ASSERT_NE(writable, 0u);
     ASSERT_NE(read_only, 0u);
-    // DepthEnable, ALL, LESS_EQUAL; StencilEnable, masks, KEEP/ALWAYS faces.
+    // DepthEnable, all, LESS_EQUAL; StencilEnable, masks, KEEP/ALWAYS faces.
     write_words(DESC, {1, 1, 4, 1, 0xFFFF, 1, 1, 1, 8, 1, 1, 1, 8});
     ASSERT_EQ(device_call(21, {DESC, OUT}), d3d11::S_OK);
     const GuestAddr dss = memory.read_u64(OUT).value();
@@ -572,7 +572,7 @@ TEST_F(D3D11FixedFunctionTest, NativeStatesAreTheOnesBuiltFromTheDrawnFields) {
     context_call(13, {3, 0});
     ASSERT_NE(backend.state.last_depth_stencil_state, nullptr);
     EXPECT_EQ(backend.state.last_draw_call.depth_compare,
-              graphics::BackendCompare::Less);
+              ::vitreo::graphics::BackendCompare::Less);
     // A GS draw's capture pass turns depth off after the state was
     // resolved; the state it names must follow.
     context_call(36, {dss, 0});
@@ -582,8 +582,8 @@ TEST_F(D3D11FixedFunctionTest, NativeStatesAreTheOnesBuiltFromTheDrawnFields) {
     context_call(13, {1, 0});
     EXPECT_GE(backend.state.capture_draws, 1u);
     EXPECT_EQ(backend.state.native_state_mismatches, 0u);
-    graphics::delta_record::force_for_test(graphics::delta_record::Part::NativeState,
-                                 graphics::delta_record::Force::None);
+    ::vitreo::graphics::delta_record::force_for_test(::vitreo::graphics::delta_record::Part::NativeState,
+                                 ::vitreo::graphics::delta_record::Force::None);
 }
 
 TEST_F(D3D11FixedFunctionTest, CapturedInstancesFetchByTheirStepRate) {

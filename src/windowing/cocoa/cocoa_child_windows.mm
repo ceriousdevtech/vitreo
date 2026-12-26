@@ -76,6 +76,15 @@ bool CocoaBridge::set_control_parent(HWND child_hwnd, HWND parent_hwnd) {
     return result;
 }
 
+void* CocoaBridge::control_native_view(HWND hwnd) {
+    __block void* view = nullptr;
+    vtr_run_on_main_sync(^{
+        const auto it = m_controls.find(hwnd);
+        if (it != m_controls.end()) view = it->second;
+    });
+    return view;
+}
+
 bool CocoaBridge::has_control_view(HWND hwnd) const {
     __block bool found = false;
     vtr_run_on_main_sync(^{
@@ -178,7 +187,7 @@ usize CocoaBridge::sibling_control_views(HWND hwnd) const {
 
 bool CocoaBridge::set_control_z_order(HWND hwnd, HWND insert_after) {
     // NOT cached on "already raised". A sibling raised later puts this view
-    // back under it, so a cache keyed on what THIS window last asked for would
+    // back under it, so a cache keyed on what this window last asked for would
     // skip a legitimate re-raise -- and with many hosted children each raising
     // every frame, they invalidate each other anyway, so it would buy nothing.
     // The per-frame cost is removed at the CALLER instead: the peer-present
@@ -191,14 +200,26 @@ bool CocoaBridge::set_control_z_order(HWND hwnd, HWND insert_after) {
         NSView* view = (__bridge NSView*)child->second;
         NSView* parent = [view superview];
         if (parent == nil) return;
-        if (insert_after == HWND_TOP || insert_after == HWND_TOPMOST) {
+        if (insert_after == HWND_TOPMOST || insert_after == HWND_NOTOPMOST ||
+            insert_after == hwnd) {
+            // Child HWNDs do not change topmost bands. A position relative
+            // to the child itself also leaves its order unchanged.
+            result = true;
+            return;
+        }
+        if (insert_after == HWND_TOP) {
             [parent addSubview:view positioned:NSWindowAbove relativeTo:nil];
             restack_transparent_children((__bridge void*)parent);
             result = true;
             return;
         }
-        if (insert_after == HWND_BOTTOM || insert_after == HWND_NOTOPMOST) {
-            [parent addSubview:view positioned:NSWindowBelow relativeTo:nil];
+        if (insert_after == HWND_BOTTOM) {
+            // Below every sibling child window, but above the parent's own
+            // painted surface (which is not a sibling).
+            NSView* lowest = (__bridge NSView*)lowest_child_window_view(
+                (__bridge void*)parent, (__bridge void*)view);
+            if (lowest != nil) [parent addSubview:view positioned:NSWindowBelow relativeTo:lowest];
+            else [parent addSubview:view positioned:NSWindowAbove relativeTo:nil];
             restack_transparent_children((__bridge void*)parent);
             result = true;
             return;
@@ -209,16 +230,46 @@ bool CocoaBridge::set_control_z_order(HWND hwnd, HWND insert_after) {
             after_control->second != nullptr) {
             after_view = (__bridge NSView*)after_control->second;
         }
-        if (after_view != nil && [after_view superview] == parent) {
-            [parent addSubview:view positioned:NSWindowAbove
-                    relativeTo:after_view];
-        } else {
-            [parent addSubview:view positioned:NSWindowAbove relativeTo:nil];
+        // SetWindowPos names the sibling that precedes this child in the
+        // top-to-bottom order. The Windows s1win_api probe also confirms
+        // that a valid non-sibling request leaves the child in place.
+        if (after_view == nil || [after_view superview] != parent) {
+            result = true;
+            return;
         }
+        [parent addSubview:view positioned:NSWindowBelow relativeTo:after_view];
         restack_transparent_children((__bridge void*)parent);
         result = true;
     });
     return result;
+}
+
+void* CocoaBridge::lowest_child_window_view(void* parent_ptr, void* exclude) const {
+    NSView* parent = (__bridge NSView*)parent_ptr;
+    if (parent == nil) return nullptr;
+    std::unordered_set<void*> child_views;
+    for (const auto& [hwnd, view_ptr] : m_controls) {
+        (void)hwnd;
+        if (view_ptr != nullptr && view_ptr != exclude) child_views.insert(view_ptr);
+    }
+    for (NSView* subview in [parent subviews]) {  // AppKit order: bottom first
+        if (child_views.contains((__bridge void*)subview)) return (__bridge void*)subview;
+    }
+    return nullptr;
+}
+
+void* CocoaBridge::highest_child_window_view(void* parent_ptr, void* exclude) const {
+    NSView* parent = (__bridge NSView*)parent_ptr;
+    if (parent == nil) return nullptr;
+    std::unordered_set<void*> child_views;
+    for (const auto& [hwnd, view_ptr] : m_controls) {
+        (void)hwnd;
+        if (view_ptr != nullptr && view_ptr != exclude) child_views.insert(view_ptr);
+    }
+    for (NSView* subview in [[parent subviews] reverseObjectEnumerator]) {  // top first
+        if (child_views.contains((__bridge void*)subview)) return (__bridge void*)subview;
+    }
+    return nullptr;
 }
 
 void CocoaBridge::restack_transparent_children(void* parent_ptr) {
@@ -272,6 +323,15 @@ bool CocoaBridge::set_control_frame(HWND ctrl_hwnd, const Rect& rect) {
         CGFloat x = static_cast<CGFloat>(rect.left);
         CGFloat w = static_cast<CGFloat>(rect.right - rect.left);
         CGFloat h = static_cast<CGFloat>(rect.bottom - rect.top);
+        // A COMBOBOX's rectangle spans the selection field plus its dropped
+        // list (Learn, Combo Box: MoveWindow's height includes the list);
+        // the closed control is only the top of it, as build_combobox_view
+        // presents it. Keep that height on every later move or resize, or
+        // AppKit centres the field in the whole list-tall frame.
+        if (([view isKindOfClass:[NSComboBox class]] || [view isKindOfClass:[NSPopUpButton class]]) &&
+            h > kComboBoxFieldHeight) {
+            h = kComboBoxFieldHeight;
+        }
         CGFloat y;
 
         if (!parent || [parent isFlipped]) {
@@ -286,6 +346,16 @@ bool CocoaBridge::set_control_frame(HWND ctrl_hwnd, const Rect& rect) {
         const CGFloat old_h = [view bounds].size.height;
         [view setFrame:NSMakeRect(x, y, w, h)];
         [view setNeedsDisplay:YES];
+        const auto hosted_origin = m_hosted_peer_origins.find(ctrl_hwnd);
+        if (hosted_origin != m_hosted_peer_origins.end()) {
+            // A guest geometry update supersedes the SetParent placeholder.
+            // Subsequent presents must use this position and real client size.
+            hosted_origin->second = {rect.left, rect.top};
+            if (w > 1.0 && h > 1.0) {
+                m_hosted_peer_present_sized.erase(ctrl_hwnd);
+            }
+            vtr_graft_onto_layer_hosting_parent(view);
+        }
 
         // Win32 child positions are relative to the parent's client top-left;
         // resizing a window never moves its children. An unflipped view keeps
@@ -296,12 +366,14 @@ bool CocoaBridge::set_control_frame(HWND ctrl_hwnd, const Rect& rect) {
         const CGFloat delta = [view bounds].size.height - old_h;
         if (delta != 0.0 && ![view isFlipped]) {
             for (const auto& [child_hwnd, child_ptr] : m_controls) {
-                (void)child_hwnd;
                 NSView* child = (__bridge NSView*)child_ptr;
                 if (child == view || [child superview] != view) continue;
                 NSPoint origin = [child frame].origin;
                 origin.y += delta;
                 [child setFrameOrigin:origin];
+                if (m_hosted_peer_origins.contains(child_hwnd)) {
+                    vtr_graft_onto_layer_hosting_parent(child);
+                }
             }
         }
     };

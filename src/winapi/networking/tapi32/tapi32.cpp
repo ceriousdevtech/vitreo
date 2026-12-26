@@ -1,11 +1,12 @@
 #include "tapi32.hpp"
 
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <utility>
 #include <vitreo/diagnostics.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline tapi32 {
 namespace {
 
 // [MS-TRP] LINEERR_Constants
@@ -42,31 +43,42 @@ void impl_lineInitialize(Marshaler& m) {
     return_lineerr(m, LINEERR_NODRIVER);
 }
 
+void tapi32_lineShutdown(Marshaler& m) { fail_uninitialized(m, 1); }
+void tapi32_lineNegotiateAPIVersion(Marshaler& m) { fail_uninitialized(m, 6); }
+void tapi32_lineGetDevCaps(Marshaler& m) { fail_uninitialized(m, 5); }
+void tapi32_lineOpen(Marshaler& m) { fail_uninitialized(m, 9); }
+void tapi32_lineClose(Marshaler& m) { fail_uninitialized(m, 1); }
+void tapi32_lineGetID(Marshaler& m) { fail_uninitialized(m, 6); }
+void tapi32_lineMakeCall(Marshaler& m) { fail_uninitialized(m, 5); }
+void tapi32_lineAnswer(Marshaler& m) { fail_uninitialized(m, 3); }
+void tapi32_lineDrop(Marshaler& m) { fail_uninitialized(m, 3); }
+void tapi32_lineDeallocateCall(Marshaler& m) { fail_uninitialized(m, 1); }
+void tapi32_lineGetCallStatus(Marshaler& m) { fail_uninitialized(m, 2); }
+void tapi32_lineTranslateAddress(Marshaler& m) { fail_uninitialized(m, 7); }
+
+// stdcall bytes are 4 per argument.
+constexpr ExportRow<void> kTapi32Exports[] = {
+    row<void, impl_lineInitialize>("lineInitialize", 0, 20),
+    row<void, tapi32_lineShutdown>("lineShutdown", 0, 4),
+    row<void, tapi32_lineNegotiateAPIVersion>("lineNegotiateAPIVersion", 0, 24),
+    row<void, tapi32_lineGetDevCaps>("lineGetDevCaps", 0, 20),
+    row<void, tapi32_lineOpen>("lineOpen", 0, 36),
+    row<void, tapi32_lineClose>("lineClose", 0, 4),
+    row<void, tapi32_lineGetID>("lineGetID", 0, 24),
+    row<void, tapi32_lineMakeCall>("lineMakeCall", 0, 20),
+    row<void, tapi32_lineAnswer>("lineAnswer", 0, 12),
+    row<void, tapi32_lineDrop>("lineDrop", 0, 12),
+    row<void, tapi32_lineDeallocateCall>("lineDeallocateCall", 0, 4),
+    row<void, tapi32_lineGetCallStatus>("lineGetCallStatus", 0, 8),
+    row<void, tapi32_lineTranslateAddress>("lineTranslateAddress", 0, 28),
+};
+
 } // namespace
 
 DllExports create_tapi32_thunks() {
     DllExports exports;
-    const auto add = [&](const char* name, u32 argc, auto handler) {
-        exports.entries.push_back(ExportEntry{
-            name, 0, std::move(handler), static_cast<u16>(argc * 4u)});
-    };
-
-    add("lineInitialize", 5, impl_lineInitialize);
-    add("lineShutdown", 1, [](Marshaler& m) { fail_uninitialized(m, 1); });
-    add("lineNegotiateAPIVersion", 6,
-        [](Marshaler& m) { fail_uninitialized(m, 6); });
-    add("lineGetDevCaps", 5, [](Marshaler& m) { fail_uninitialized(m, 5); });
-    add("lineOpen", 9, [](Marshaler& m) { fail_uninitialized(m, 9); });
-    add("lineClose", 1, [](Marshaler& m) { fail_uninitialized(m, 1); });
-    add("lineGetID", 6, [](Marshaler& m) { fail_uninitialized(m, 6); });
-    add("lineMakeCall", 5, [](Marshaler& m) { fail_uninitialized(m, 5); });
-    add("lineAnswer", 3, [](Marshaler& m) { fail_uninitialized(m, 3); });
-    add("lineDrop", 3, [](Marshaler& m) { fail_uninitialized(m, 3); });
-    add("lineDeallocateCall", 1, [](Marshaler& m) { fail_uninitialized(m, 1); });
-    add("lineGetCallStatus", 2, [](Marshaler& m) { fail_uninitialized(m, 2); });
-    add("lineTranslateAddress", 7,
-        [](Marshaler& m) { fail_uninitialized(m, 7); });
+    append_rows(exports, kTapi32Exports);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::tapi32

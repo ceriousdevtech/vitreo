@@ -1,11 +1,11 @@
 #pragma once
 
 /// @file com_direct.hpp
-/// @brief The WP-R1 "crossing diet" switch: the direct COM crossing
+/// @brief The switch: the direct COM crossing
 /// (ThunkRegistry::direct_thunk, cli::run_direct_thunk) and the D3D11
 /// per-call frontend cuts it pays for, behind one switch.
 ///
-/// Default ON. `VITREO_D3D11_COM_DIRECT=0` turns ALL of it off -- every
+/// Default ON. `VITREO_D3D11_COM_DIRECT=0` turns all of it off -- every
 /// D3D11/DXGI COM crossing then takes the full marshaled path, and the
 /// frontend runs its original per-call lookups -- for bisection and for the
 /// off arm of a cross-run A/B. Under `VITREO_AB_CYCLE_S` the switch also

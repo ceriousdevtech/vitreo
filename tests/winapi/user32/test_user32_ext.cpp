@@ -108,8 +108,8 @@ TEST_F(User32ExtThunkTest, GetLastInputInfoRejectsNullAndWrongSize) {
 
 // Accelerator tables are implemented (LoadAccelerators parses RT_ACCELERATOR and
 // TranslateAccelerator matches against it). With no such resource present these
-// must still fail *honestly* — reporting the resource error Windows reports,
-// not ERROR_CALL_NOT_IMPLEMENTED — and clean up their stdcall arguments.
+// must still fail -- reporting the resource error Windows reports,
+// not ERROR_CALL_NOT_IMPLEMENTED -- and clean up their stdcall arguments.
 TEST_F(User32ExtThunkTest, AcceleratorApisReportMissingResourceWithCorrectStdcallCleanup) {
     cpu_.mode = cpu::CpuMode::Long;
     Marshaler marshaler(memory_);

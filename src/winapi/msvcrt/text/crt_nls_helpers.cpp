@@ -34,15 +34,16 @@
 
 #include "winapi/msvcrt/text/crt_nls_helpers.hpp"
 
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "winapi/kernel32/locale/lcmap.hpp"
 #include "winapi/kernel32/locale/locale_string.hpp"
 
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 namespace {
 
@@ -215,15 +216,17 @@ void map_string(Marshaler& m, const LocaleStringManager& locales) {
     m.set_return(r.count);
 }
 
+constexpr ExportRow<const LocaleStringManager> kNlsHelperExports[] = {
+    row<const LocaleStringManager, compare_string>("__crtCompareStringA", 0, 0),
+    row<const LocaleStringManager, map_string>("__crtLCMapStringA", 0, 0),
+};
+
 } // namespace
 
 DllExports create_crt_nls_helper_thunks(const LocaleStringManager& locales) {
     DllExports exports;
-    exports.entries.push_back({"__crtCompareStringA", 0,
-        [&locales](Marshaler& m) { compare_string(m, locales); }});
-    exports.entries.push_back({"__crtLCMapStringA", 0,
-        [&locales](Marshaler& m) { map_string(m, locales); }});
+    append_rows(exports, kNlsHelperExports, locales);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

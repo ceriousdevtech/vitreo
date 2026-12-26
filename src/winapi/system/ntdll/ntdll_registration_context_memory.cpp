@@ -7,23 +7,22 @@
 ///
 /// A contiguous slice of the table that make_ntdll_ext_exports builds
 /// (see ntdll_registration.cpp). The slice boundaries follow the table's
-/// registration order, which is load-bearing: ordinals come from the
+/// registration order, which matters: ordinals come from the
 /// running `ordinal++` counter and ModuleManager derives the service
 /// veneers from entry order. Do not reorder entries or call the parts out
 /// of order.
 
 #include "winapi/system/ntdll/ntdll_registration_parts.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/context64.hpp"
-#include "winapi/kernel32/thread/thread_context.hpp"
+#include "winapi/core/export_table.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/context64.hpp"
+#include "winapi/system/ntdll/thread/thread_context.hpp"
 #include "core/cpu/seh/seh32.hpp"
 #include <limits>
 #include <optional>
 
-namespace vitreo::winapi {
-
-using namespace ntdll;
+namespace vitreo::winapi::inline ntdll {
 
 namespace {
 
@@ -49,17 +48,12 @@ namespace {
     return nt_status::STATUS_SUCCESS;
 }
 
-} // namespace
 
-void append_context_memory_exports(NtdllExtManager& mgr,
-                                   DllExports& exports, u16& ordinal) {
-    // NtContinue restores the supplied guest CONTEXT and does not return on
-    // success. Microsoft documents the equivalent restore semantics through
-    // RtlRestoreContext. TestAlert only has an additional effect when an APC
-    // is pending; unsupported pending delivery fails honestly below.
-    exports.entries.push_back(ExportEntry{
-        "NtContinue", ordinal++,
-        [&mgr](Marshaler& m) {
+// NtContinue restores the supplied guest CONTEXT and does not return on
+// success. Microsoft documents the equivalent restore semantics through
+// RtlRestoreContext. TestAlert only has an additional effect when an APC
+// is pending; unsupported pending delivery fails below.
+void ntdll_NtContinue(Marshaler& m, NtdllExtManager& mgr) {
             const GuestAddr context = m.arg_ptr(0);
             const bool test_alert = m.arg(1) != 0;
 
@@ -75,16 +69,12 @@ void append_context_memory_exports(NtdllExtManager& mgr,
 
             const u32 status = restore_context_and_transfer(m, context);
             if (status != nt_status::STATUS_SUCCESS) m.set_return(status);
-        },
-        8
-    });
+}
 
-    // Microsoft Learn: NtFreeVirtualMemory takes pointers to the base and
-    // region size, updates them to page-rounded values, and accepts exactly
-    // MEM_RELEASE or MEM_DECOMMIT for the current process address space.
-    exports.entries.push_back(ExportEntry{
-        "NtFreeVirtualMemory", ordinal++,
-        [&mgr](Marshaler& m) {
+// Microsoft Learn: NtFreeVirtualMemory takes pointers to the base and
+// region size, updates them to page-rounded values, and accepts exactly
+// MEM_RELEASE or MEM_DECOMMIT for the current process address space.
+void ntdll_NtFreeVirtualMemory(Marshaler& m, NtdllExtManager& mgr) {
             constexpr u64 current_process64 = ~u64{0};
             constexpr u64 current_process32 = 0xFFFFFFFFu;
             const u64 process = m.arg(0);
@@ -171,16 +161,12 @@ void append_context_memory_exports(NtdllExtManager& mgr,
                    m.write_u32(size_ptr, static_cast<u32>(size)).is_ok());
             m.set_return(wrote ? nt_status::STATUS_SUCCESS
                                : nt_status::STATUS_ACCESS_VIOLATION);
-        },
-        16
-    });
+}
 
-    // Microsoft Learn: NtAllocateVirtualMemory reserves and/or commits pages
-    // in the current process and writes the selected base plus page-rounded
-    // region size back through pointer-sized in/out parameters.
-    exports.entries.push_back(ExportEntry{
-        "NtAllocateVirtualMemory", ordinal++,
-        [&mgr](Marshaler& m) {
+// Microsoft Learn: NtAllocateVirtualMemory reserves and/or commits pages
+// in the current process and writes the selected base plus page-rounded
+// region size back through pointer-sized in/out parameters.
+void ntdll_NtAllocateVirtualMemory(Marshaler& m, NtdllExtManager& mgr) {
             constexpr u64 current_process64 = ~u64{0};
             constexpr u64 current_process32 = 0xFFFFFFFFu;
             const u64 process = m.arg(0);
@@ -258,17 +244,13 @@ void append_context_memory_exports(NtdllExtManager& mgr,
                 return;
             }
             m.set_return(nt_status::STATUS_SUCCESS);
-        },
-        24
-    });
+}
 
-    // NtProtectVirtualMemory changes protection in the current process and
-    // returns the page-aligned range actually affected through its pointer-
-    // sized in/out arguments. This is the native contract underlying
-    // VirtualProtect; unlike the Win32 wrapper it returns NTSTATUS directly.
-    exports.entries.push_back(ExportEntry{
-        "NtProtectVirtualMemory", ordinal++,
-        [&mgr](Marshaler& m) {
+// NtProtectVirtualMemory changes protection in the current process and
+// returns the page-aligned range actually affected through its pointer-
+// sized in/out arguments. This is the native contract underlying
+// VirtualProtect; unlike the Win32 wrapper it returns NTSTATUS directly.
+void ntdll_NtProtectVirtualMemory(Marshaler& m, NtdllExtManager& mgr) {
             constexpr u64 current_process64 = ~u64{0};
             constexpr u64 current_process32 = 0xFFFFFFFFu;
             constexpr u64 page_size = 0x1000;
@@ -353,46 +335,55 @@ void append_context_memory_exports(NtdllExtManager& mgr,
                 return;
             }
             m.set_return(nt_status::STATUS_SUCCESS);
-        },
-        20
-    });
-
-    // New Windows user threads enter ntdll through LdrInitializeThunk with
-    // the requested CONTEXT. Vitreo performs the loader-owned TEB, stack and
-    // TLS setup before launching each guest worker; this image entry completes
-    // the same non-returning transition to that supplied context.
-    exports.entries.push_back(ExportEntry{
-        "LdrInitializeThunk", ordinal++,
-        [](Marshaler& m) {
-            const u32 status = restore_context_and_transfer(m, m.arg_ptr(0));
-            if (status != nt_status::STATUS_SUCCESS) m.set_return(status);
-        },
-        8
-    });
-
-    // Native frontend for the same context-setting contract exposed by
-    // SetThreadContext. The target state is staged through ThreadSuspendRegistry
-    // so a suspended worker observes it atomically when resumed.
-    exports.entries.push_back(ExportEntry{
-        "NtSetContextThread", ordinal++,
-        [&mgr](Marshaler& m) {
-            m.set_return(nt_set_context_thread(m, mgr.thread_manager(), m.arg(0),
-                                               m.arg_ptr(1)));
-        },
-        8
-    });
-
-    // Native frontend for GetThreadContext. ContextFlags is an input mask:
-    // only the selected AMD64 CONTEXT groups are written, and the target is
-    // sampled from its parked snapshot (or its pre-launch seed state).
-    exports.entries.push_back(ExportEntry{
-        "NtGetContextThread", ordinal++,
-        [&mgr](Marshaler& m) {
-            m.set_return(nt_get_context_thread(m, mgr.thread_manager(), m.arg(0),
-                                               m.arg_ptr(1)));
-        },
-        8
-    });
 }
 
-} // namespace vitreo::winapi
+// New Windows user threads enter ntdll through LdrInitializeThunk with
+// the requested CONTEXT. Vitreo performs the loader-owned TEB, stack and
+// TLS setup before launching each guest worker; this image entry completes
+// the same non-returning transition to that supplied context.
+void ntdll_LdrInitializeThunk(Marshaler& m) {
+            const u32 status = restore_context_and_transfer(m, m.arg_ptr(0));
+            if (status != nt_status::STATUS_SUCCESS) m.set_return(status);
+}
+
+// Native frontend for the same context-setting contract exposed by
+// SetThreadContext. The target state is staged through ThreadSuspendRegistry
+// so a suspended worker observes it atomically when resumed.
+void ntdll_NtSetContextThread(Marshaler& m, NtdllExtManager& mgr) {
+            m.set_return(nt_set_context_thread(m, mgr.thread_manager(), m.arg(0),
+                                               m.arg_ptr(1)));
+}
+
+// Native frontend for GetThreadContext. ContextFlags is an input mask:
+// only the selected AMD64 CONTEXT groups are written, and the target is
+// sampled from its parked snapshot (or its pre-launch seed state).
+void ntdll_NtGetContextThread(Marshaler& m, NtdllExtManager& mgr) {
+            m.set_return(nt_get_context_thread(m, mgr.thread_manager(), m.arg(0),
+                                               m.arg_ptr(1)));
+}
+
+// The ordinals here are placeholders: append_context_memory_exports gives
+// each appended row the next value of the running `ordinal` counter, in
+// row order, exactly as each `ordinal++` push did.
+constexpr ExportRow<NtdllExtManager> kContextMemoryExports[] = {
+    row<NtdllExtManager, ntdll_NtContinue>("NtContinue", 0, 8),
+    row<NtdllExtManager, ntdll_NtFreeVirtualMemory>("NtFreeVirtualMemory", 0, 16),
+    row<NtdllExtManager, ntdll_NtAllocateVirtualMemory>("NtAllocateVirtualMemory", 0, 24),
+    row<NtdllExtManager, ntdll_NtProtectVirtualMemory>("NtProtectVirtualMemory", 0, 20),
+    row<NtdllExtManager, ntdll_LdrInitializeThunk>("LdrInitializeThunk", 0, 8),
+    row<NtdllExtManager, ntdll_NtSetContextThread>("NtSetContextThread", 0, 8),
+    row<NtdllExtManager, ntdll_NtGetContextThread>("NtGetContextThread", 0, 8),
+};
+
+} // namespace
+
+void append_context_memory_exports(NtdllExtManager& mgr,
+                                   DllExports& exports, u16& ordinal) {
+    const usize first = exports.entries.size();
+    append_rows(exports, kContextMemoryExports, mgr);
+    for (usize i = first; i < exports.entries.size(); ++i) {
+        exports.entries[i].ordinal = ordinal++;
+    }
+}
+
+} // namespace vitreo::winapi::ntdll

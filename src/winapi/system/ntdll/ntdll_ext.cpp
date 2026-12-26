@@ -1,6 +1,14 @@
 /// @file ntdll_ext.cpp
 /// @brief ntdll.dll extended function stubs (WIN32-086)
 
+#include "winapi/system/ntdll/nt_system_process_information.hpp"
+#include "winapi/system/ntdll/object/object_namespace.hpp"
+#include "winapi/system/ntdll/nt_event.hpp"
+#include "winapi/system/ntdll/nt_system_basic_info.hpp"
+#include <algorithm>
+#include <optional>
+#include "winapi/kernel32/system/virtual_firmware.hpp"
+#include "winapi/kernel32/system/kuser_shared_data.hpp"
 #include "winapi/system/ntdll/nt_query_virtual_memory.hpp"
 #include "core/pe/os_version.hpp"
 #include "winapi/system/ntdll/ntdll_ext.hpp"
@@ -8,14 +16,16 @@
 #include "winapi/system/ntdll/ntdll.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
-#include "winapi/kernel32/memory/section_no_change_contract.hpp"
-#include "winapi/kernel32/module/module.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/error/nt_status_to_dos.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/object/object_attributes.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
+#include "winapi/system/ntdll/vm/section_no_change_contract.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/common/host_yield.hpp"
 #include "winapi/system/ntdll/nt_timeout.hpp"
 #include "winapi/common/write_sha1_debug.hpp"
@@ -30,12 +40,13 @@
 #include <ctime>
 #include <cwctype>
 #include <cstring>
+#include <iterator>
 #include <vector>
 #include <cerrno>
 #include <unistd.h>
 #include <sys/time.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 
 void impl_RtlCaptureStackBackTrace(Marshaler& m) {
     const u32 frames_to_skip = static_cast<u32>(m.arg(0));
@@ -100,24 +111,7 @@ void impl_RtlCaptureStackBackTrace(Marshaler& m) {
 // =============================================================================
 
 u32 NtdllExtManager::nt_status_to_dos_error(u32 status) const {
-    // Facility 7 carries an existing Win32 error in the low word, in both
-    // the HRESULT warning-severity form and the NT error-severity form.
-    const u32 facility_prefix = status & 0xFFFF0000u;
-    if (facility_prefix == 0x80070000u || facility_prefix == 0xC0070000u)
-        return status & 0xFFFFu;
-    switch (status) {
-        case nt_status::STATUS_SUCCESS:              return 0;   // ERROR_SUCCESS
-        case nt_status::STATUS_INVALID_HANDLE:       return 6;   // ERROR_INVALID_HANDLE
-        case nt_status::STATUS_INVALID_PARAMETER:    return 87;  // ERROR_INVALID_PARAMETER
-        case nt_status::STATUS_ACCESS_DENIED:        return 5;   // ERROR_ACCESS_DENIED
-        case nt_status::STATUS_OBJECT_NAME_NOT_FOUND:return 2;   // ERROR_FILE_NOT_FOUND
-        case nt_status::STATUS_NO_MEMORY:            return 8;   // ERROR_NOT_ENOUGH_MEMORY
-        case nt_status::STATUS_BUFFER_TOO_SMALL:     return 122; // ERROR_INSUFFICIENT_BUFFER
-        case nt_status::STATUS_INFO_LENGTH_MISMATCH: return 24;  // ERROR_BAD_LENGTH
-        case 0xC000014Bu:                            return 109; // STATUS_PIPE_BROKEN -> ERROR_BROKEN_PIPE
-        case 0xC0000120u:                            return 995; // STATUS_CANCELLED -> ERROR_OPERATION_ABORTED
-        default:                                     return 317; // ERROR_MR_MID_NOT_FOUND
-    }
+    return rtl_nt_status_to_dos_error(status);
 }
 
 // =============================================================================
@@ -393,7 +387,7 @@ void ntdll::impl_RtlGetVersion(Marshaler& m, NtdllExtManager& mgr) {
     (void)m.write_u32(buf_addr + 12, ver.build);
     (void)m.write_u32(buf_addr + 16, ver.platform_id);
 
-    // szCSDVersion — 128 wchars (256 bytes) at offset +20.
+    // szCSDVersion -- 128 wchars (256 bytes) at offset +20.
     // Write empty service-pack string (just a null terminator).
     (void)m.write_u16(buf_addr + 20, 0);
 
@@ -423,7 +417,7 @@ void ntdll::impl_RtlQueryElevationFlags(Marshaler& m) {
     // not currently model Windows VirtualStore or heuristic installer
     // detection, so only the first capability is advertised.
     const GuestAddr flags = m.arg_ptr(0);
-    if (flags == 0 || m.write_u32(flags, 0x1u).is_err()) {
+    if (flags == 0 || m.write_u32(flags, kElevationFlagsEnabled).is_err()) {
         m.set_return(static_cast<u64>(nt_status::STATUS_INVALID_PARAMETER));
         return;
     }
@@ -436,41 +430,348 @@ void ntdll::impl_NtQueryVirtualMemory(Marshaler& m, NtdllExtManager& mgr) {
     query_virtual_memory(m, query_virtual_memory_host());
 }
 
-// Layout of SYSTEM_PROCESS_INFORMATION (32-bit, packed for guest memory).
-// Only the fields that nsProcess::_FindProcess actually reads are meaningful;
-// the rest are zeroed.
-#pragma pack(push, 1)
-struct GuestSystemProcessInfo {
-    u32 NextEntryOffset;       // 0x00  offset to next entry (0 = last)
-    u32 NumberOfThreads;       // 0x04
-    u8  Reserved1[24];         // 0x08  WorkingSetPrivateSize..Reserved
-    i64 CreateTime;            // 0x20
-    i64 UserTime;              // 0x28
-    i64 KernelTime;            // 0x30
-    // UNICODE_STRING ImageName (4+4 bytes on 32-bit)
-    u16 ImageName_Length;      // 0x38  byte length (excl NUL)
-    u16 ImageName_MaxLength;   // 0x3A  byte length (incl NUL pair)
-    u32 ImageName_Buffer;      // 0x3C  guest pointer to wide string
-    i32 BasePriority;          // 0x40
-    u32 UniqueProcessId;       // 0x44
-    u32 InheritedFromUniqueProcessId; // 0x48
-    u32 HandleCount;           // 0x4C
-    u32 SessionId;             // 0x50
-    u32 UniqueProcessKey;      // 0x54
-    u32 PeakVirtualSize;       // 0x58
-    u32 VirtualSize;           // 0x5C
-    u32 PageFaultCount;        // 0x60
-    u32 PeakWorkingSetSize;    // 0x64
-    u32 WorkingSetSize;        // 0x68
-    // ... more fields follow in real Windows, but they're not read by
-    // nsProcess.  We only need to emit enough to reach ImageName/UniqueProcessId.
-};
-#pragma pack(pop)
+namespace {
 
-static_assert(offsetof(GuestSystemProcessInfo, ImageName_Length) == 0x38,
-              "ImageName must sit at offset 0x38");
-static_assert(offsetof(GuestSystemProcessInfo, UniqueProcessId) == 0x44,
-              "UniqueProcessId must sit at offset 0x44");
+// --- SystemBasicInformation (class 0), SystemProcessorInformation (1) ---
+// Layouts: winternl.h (SYSTEM_BASIC_INFORMATION is 64 bytes on x64 and 44
+// on x86; SYSTEM_PROCESSOR_INFORMATION is 12). Measured
+// (tools/oracle_probe/nt_system_basic_info_probe, x64 and WoW64):
+//  * class 0 takes exactly its size: any other Length is
+//    STATUS_INFO_LENGTH_MISMATCH; class 1 takes its size or more;
+//  * ReturnLength is the size on success and on a length mismatch;
+//  * a NULL buffer of a valid length is STATUS_ACCESS_VIOLATION;
+//  * every field is what GetSystemInfo reports to this process;
+//    NumberOfPhysicalPages is KUSER_SHARED_DATA's; the lowest physical
+//    page is 1; TimerResolution is the 15.625 ms clock tick;
+//    MaximumProcessors is the processor count;
+//  * class 0 writes no padding: bytes 28..31 and 57..63 on x64, 41..43
+//    on x86, keep what the caller had there
+//    (system_basic_information_probe, two Windows 11 machines).
+// ProcessorFeatureBits (the kernel's KF_* mask) is not modelled and
+// stays zero.
+[[gnu::always_inline]] inline void
+query_system_basic_or_processor_information(Marshaler& m, u32 info_class, GuestAddr buf_addr,
+        u32 buf_len, GuestAddr ret_len_addr) {
+    const bool is64 = m.cpu_is_64bit();
+    const u32 size = info_class == 1 ? 12u : (is64 ? 64u : 44u);
+    const bool length_ok = info_class == 1 ? buf_len >= size : buf_len == size;
+    if (!length_ok) {
+        if (ret_len_addr != 0) (void)m.write_u32(ret_len_addr, size);
+        m.set_return(static_cast<u64>(nt_status::STATUS_INFO_LENGTH_MISMATCH));
+        return;
+    }
+    const auto& source = system_basic_facts_source();
+    if (buf_addr == 0 || !source) {
+        m.set_return(static_cast<u64>(nt_status::STATUS_ACCESS_VIOLATION));
+        return;
+    }
+    const NtSystemBasicFacts facts = source(is64);
+    bool ok = true;
+    if (info_class == 0) {
+        const u32 pages = static_cast<u32>(
+            std::min<u64>(facts.physical_pages, 0xFFFFFFFFull));
+        ok = ok && m.write_u32(buf_addr + 0, 0).is_ok();            // Reserved
+        ok = ok && m.write_u32(buf_addr + 4, 156250).is_ok();       // TimerResolution
+        ok = ok && m.write_u32(buf_addr + 8, facts.page_size).is_ok();
+        ok = ok && m.write_u32(buf_addr + 12, pages).is_ok();
+        ok = ok && m.write_u32(buf_addr + 16, 1).is_ok();           // Lowest page
+        ok = ok && m.write_u32(buf_addr + 20, pages).is_ok();       // Highest page
+        ok = ok && m.write_u32(buf_addr + 24, facts.allocation_granularity).is_ok();
+        if (is64) {
+            // 28..31 is alignment padding: Windows leaves it as it was.
+            ok = ok && m.write_u64(buf_addr + 32, facts.minimum_user_address).is_ok();
+            ok = ok && m.write_u64(buf_addr + 40, facts.maximum_user_address).is_ok();
+            ok = ok && m.write_u64(buf_addr + 48, facts.active_processor_mask).is_ok();
+            // NumberOfProcessors is a CCHAR; 57..63 (padding) stay as they were.
+            ok = ok && m.write_u8(buf_addr + 56,
+                                  static_cast<u8>(facts.number_of_processors)).is_ok();
+        } else {
+            ok = ok && m.write_u32(buf_addr + 28,
+                                   static_cast<u32>(facts.minimum_user_address)).is_ok();
+            ok = ok && m.write_u32(buf_addr + 32,
+                                   static_cast<u32>(facts.maximum_user_address)).is_ok();
+            ok = ok && m.write_u32(buf_addr + 36,
+                                   static_cast<u32>(facts.active_processor_mask)).is_ok();
+            ok = ok && m.write_u8(buf_addr + 40,
+                                  static_cast<u8>(facts.number_of_processors)).is_ok();
+        }
+    } else {
+        ok = ok && m.write_u16(buf_addr + 0, facts.processor_architecture).is_ok();
+        ok = ok && m.write_u16(buf_addr + 2, facts.processor_level).is_ok();
+        ok = ok && m.write_u16(buf_addr + 4, facts.processor_revision).is_ok();
+        ok = ok && m.write_u16(buf_addr + 6,
+                               static_cast<u16>(facts.number_of_processors)).is_ok();
+        ok = ok && m.write_u32(buf_addr + 8, 0).is_ok();
+    }
+    if (!ok) {
+        m.set_return(static_cast<u64>(nt_status::STATUS_ACCESS_VIOLATION));
+        return;
+    }
+    if (ret_len_addr != 0) (void)m.write_u32(ret_len_addr, size);
+    m.set_return(static_cast<u64>(nt_status::STATUS_SUCCESS));
+}
+
+// --- SystemKernelDebuggerInformation (class 0x23) ---
+// SYSTEM_KERNEL_DEBUGGER_INFORMATION { BOOLEAN KernelDebuggerEnabled;
+// BOOLEAN KernelDebuggerNotPresent; }. Measured (kuser_fields_probe,
+// x64 and x86): ReturnLength is 2 whenever it is given; a Length below 2
+// is STATUS_INFO_LENGTH_MISMATCH with nothing written; a NULL buffer is
+// STATUS_ACCESS_VIOLATION. No debugger: {FALSE, TRUE}, which is what
+// KUSER_SHARED_DATA.KdDebuggerEnabled == 0 says.
+[[gnu::always_inline]] inline void
+query_system_kernel_debugger_information(Marshaler& m, GuestAddr buf_addr, u32 buf_len,
+        GuestAddr ret_len_addr) {
+    constexpr u32 kSize = 2;
+    if (buf_len < kSize) {
+        if (ret_len_addr != 0) (void)m.write_u32(ret_len_addr, kSize);
+        m.set_return(static_cast<u64>(nt_status::STATUS_INFO_LENGTH_MISMATCH));
+        return;
+    }
+    if (buf_addr == 0 || m.write_u8(buf_addr, 0).is_err() ||
+        m.write_u8(buf_addr + 1, 1).is_err()) {
+        m.set_return(static_cast<u64>(nt_status::STATUS_ACCESS_VIOLATION));
+        return;
+    }
+    if (ret_len_addr != 0) (void)m.write_u32(ret_len_addr, kSize);
+    m.set_return(static_cast<u64>(nt_status::STATUS_SUCCESS));
+}
+
+// --- SystemSecureBootInformation (class 0x91) ---
+// SYSTEM_SECUREBOOT_INFORMATION { BOOLEAN SecureBootEnabled;
+// BOOLEAN SecureBootCapable; }. Measured (perflib_v2_consumer_probe
+// "NtQSI(0x91", x64 and x86, two hosts): the same buffer rules as class
+// 0x23 (ReturnLength 2 whenever given, Length below 2 is
+// STATUS_INFO_LENGTH_MISMATCH with nothing written, a NULL buffer is
+// STATUS_ACCESS_VIOLATION). The values are the host's: an Apple silicon Mac
+// always starts through its verified boot chain; an Intel Mac's firmware
+// state is not readable from user mode and is reported as not capable.
+[[gnu::always_inline]] inline void
+query_system_secure_boot_information(Marshaler& m, GuestAddr buf_addr, u32 buf_len,
+        GuestAddr ret_len_addr) {
+    constexpr u32 kSize = 2;
+#if defined(__aarch64__)
+    constexpr u8 kSecureBoot = 1;
+#else
+    constexpr u8 kSecureBoot = 0;
+#endif
+    if (buf_len < kSize) {
+        if (ret_len_addr != 0) (void)m.write_u32(ret_len_addr, kSize);
+        m.set_return(static_cast<u64>(nt_status::STATUS_INFO_LENGTH_MISMATCH));
+        return;
+    }
+    if (buf_addr == 0 || m.write_u8(buf_addr, kSecureBoot).is_err() ||
+        m.write_u8(buf_addr + 1, kSecureBoot).is_err()) {
+        m.set_return(static_cast<u64>(nt_status::STATUS_ACCESS_VIOLATION));
+        return;
+    }
+    if (ret_len_addr != 0) (void)m.write_u32(ret_len_addr, kSize);
+    m.set_return(static_cast<u64>(nt_status::STATUS_SUCCESS));
+}
+
+// --- SystemFirmwareTableInformation (class 76) ---
+// The service behind GetSystemFirmwareTable / EnumSystemFirmwareTables
+// (Learn). SYSTEM_FIRMWARE_TABLE_INFORMATION is ProviderSignature,
+// Action (0 enumerate, 1 get), TableID, TableBufferLength, TableBuffer[].
+// Measured (tools/oracle_probe/nt_firmware_table_probe, x64 = x86):
+//  * Length below the 16-byte header is STATUS_INFO_LENGTH_MISMATCH with
+//    ReturnLength 16, before the buffer is looked at; a NULL buffer past
+//    that is STATUS_ACCESS_VIOLATION;
+//  * a provider that does not exist is STATUS_NOT_IMPLEMENTED with
+//    ReturnLength 0 and the header untouched;
+//  * an Action other than 0 or 1 is STATUS_INVALID_PARAMETER_1 with
+//    ReturnLength = Length;
+//  * otherwise TableBufferLength becomes the data size and ReturnLength
+//    16 + that; a buffer too small for it is STATUS_BUFFER_TOO_SMALL;
+//  * 'RSMB' ignores TableID and returns what GetSystemFirmwareTable
+//    returns; its enumeration is one table, ID 0.
+// Vitreo has no ACPI tables yet, so 'ACPI' is a provider that does not
+// exist here, as for GetSystemFirmwareTable.
+[[gnu::always_inline]] inline void
+query_system_firmware_table_information(Marshaler& m, GuestAddr buf_addr, u32 buf_len,
+        GuestAddr ret_len_addr) {
+    constexpr u32 kHeader = 16;
+    constexpr u32 kRawSmbiosProvider = 0x52534D42;  // 'RSMB'
+    constexpr u32 kStatusBufferTooSmall = 0xC0000023;
+    constexpr u32 kStatusInvalidParameter1 = 0xC00000EF;
+    const auto finish = [&](u32 status, std::optional<u32> return_length) {
+        if (ret_len_addr != 0 && return_length) {
+            (void)m.write_u32(ret_len_addr, *return_length);
+        }
+        m.set_return(static_cast<u64>(status));
+    };
+    if (buf_len < kHeader) {
+        finish(nt_status::STATUS_INFO_LENGTH_MISMATCH, kHeader);
+        return;
+    }
+    const auto provider = m.read_u32(buf_addr);
+    const auto action = m.read_u32(buf_addr + 4);
+    if (buf_addr == 0 || provider.is_err() || action.is_err()) {
+        finish(nt_status::STATUS_ACCESS_VIOLATION, std::nullopt);
+        return;
+    }
+    if (provider.value() != kRawSmbiosProvider) {
+        finish(nt_status::STATUS_NOT_IMPLEMENTED, 0u);
+        return;
+    }
+    if (action.value() > 1) {
+        finish(kStatusInvalidParameter1, buf_len);
+        return;
+    }
+    const auto table = virtual_firmware::smbios_table();
+    const u32 data_size = action.value() == 1
+        ? static_cast<u32>(virtual_firmware::kRawSmbiosHeaderSize + table.size())
+        : 4u;  // one table ID
+    if (m.write_u32(buf_addr + 12, data_size).is_err()) {
+        finish(nt_status::STATUS_ACCESS_VIOLATION, std::nullopt);
+        return;
+    }
+    if (buf_len - kHeader < data_size) {
+        finish(kStatusBufferTooSmall, kHeader + data_size);
+        return;
+    }
+    bool written = true;
+    if (action.value() == 1) {
+        u8 header[virtual_firmware::kRawSmbiosHeaderSize];
+        virtual_firmware::write_raw_smbios_header(header, table.size());
+        written = m.memory().write_bytes(buf_addr + kHeader, header, sizeof header).is_ok() &&
+                  m.memory().write_bytes(buf_addr + kHeader + sizeof header,
+                                         table.data(), table.size()).is_ok();
+    } else {
+        written = m.write_u32(buf_addr + kHeader, 0).is_ok();
+    }
+    if (!written) {
+        finish(nt_status::STATUS_ACCESS_VIOLATION, std::nullopt);
+        return;
+    }
+    finish(nt_status::STATUS_SUCCESS, kHeader + data_size);
+}
+
+// --- SystemModuleInformation (class 11) ---
+// RTL_PROCESS_MODULES { ULONG NumberOfModules; RTL_PROCESS_MODULE_INFORMATION
+// Modules[]; }, an entry being { HANDLE Section; PVOID MappedBase, ImageBase;
+// ULONG ImageSize, Flags; USHORT LoadOrderIndex, InitOrderIndex, LoadCount,
+// OffsetToFileName; UCHAR FullPathName[256]; }: 0x128 bytes after an 8-byte
+// header on x64, 0x11C after a 4-byte header through WoW64.
+// Measured on Windows 11 (tools/oracle_probe/system_module_information_probe
+// .expected / .x86.expected):
+//  * Low integrity and below: STATUS_ACCESS_DENIED, nothing written.
+//  * a Length short of the whole list (0 included, with a NULL buffer):
+//    STATUS_INFO_LENGTH_MISMATCH, ReturnLength = the whole size, and
+//    NumberOfModules still written when the buffer holds it;
+//  * x64: a buffer that is not ULONG-aligned is
+//    STATUS_DATATYPE_MISALIGNMENT with ReturnLength untouched; WoW64
+//    copies through its own buffer and succeeds;
+//  * Medium integrity sees every ImageBase as 0 (kernel addresses are
+//    withheld); x64 leaves Section, MappedBase and the bytes after the
+//    name's NUL as the caller had them, WoW64 zeroes them.
+// Vitreo has no kernel; the list is the kernel, HAL and boot drivers as
+// Windows reports them (nt_system_module_table_generated.inc). A High
+// integrity caller on Windows would also see real kernel image bases,
+// which do not exist here.
+[[gnu::always_inline]] inline void
+query_system_module_information(Marshaler& m, GuestAddr buf_addr, u32 buf_len,
+        GuestAddr ret_len_addr) {
+    struct KernelModule {
+        u32 image_size;
+        u32 flags;
+        u16 load_order;
+        u16 init_order;
+        u16 load_count;
+        u16 file_name_offset;
+        const char* path;
+    };
+    static constexpr KernelModule kModules[] = {
+#include "nt_system_module_table_generated.inc"
+    };
+    constexpr u32 kCount = static_cast<u32>(std::size(kModules));
+    const bool is64 = m.cpu_is_64bit();
+    const u32 header = is64 ? 8u : 4u;
+    const u32 entry = is64 ? 0x128u : 0x11Cu;
+    const u32 ptr = is64 ? 8u : 4u;
+    const u32 total = header + kCount * entry;
+
+    const u32 integrity = caller_integrity_rid();
+    if (integrity < 0x2000u) {
+        m.set_return(static_cast<u64>(nt_status::STATUS_ACCESS_DENIED));
+        return;
+    }
+    if (integrity >= 0x3000u) {
+        static std::atomic<bool> once{false};
+        if (!once.exchange(true)) {
+            std::fprintf(stderr,
+                         "[vitreo] UNIMPLEMENTED ntdll!NtQuerySystemInformation: "
+                         "SystemModuleInformation kernel image bases for a "
+                         "High-integrity caller (reported as 0, the Medium view)\n");
+        }
+    }
+    if (is64 && buf_len != 0 && (buf_addr & 3u) != 0) {
+        m.set_return(static_cast<u64>(nt_status::STATUS_DATATYPE_MISALIGNMENT));
+        return;
+    }
+    if (buf_len < total) {
+        if (buf_addr != 0 && buf_len >= 4 &&
+            m.write_u32(buf_addr, kCount).is_err()) {
+            m.set_return(static_cast<u64>(nt_status::STATUS_ACCESS_VIOLATION));
+            return;
+        }
+        if (ret_len_addr != 0) (void)m.write_u32(ret_len_addr, total);
+        m.set_return(static_cast<u64>(nt_status::STATUS_INFO_LENGTH_MISMATCH));
+        return;
+    }
+    bool ok = buf_addr != 0 && m.write_u32(buf_addr, kCount).is_ok();
+    for (u32 i = 0; ok && i < kCount; ++i) {
+        const KernelModule& mod = kModules[i];
+        const GuestAddr e = buf_addr + header + i * entry;
+        if (!is64) {
+            ok = ok && m.write_u32(e + 0, 0).is_ok();  // Section
+            ok = ok && m.write_u32(e + 4, 0).is_ok();  // MappedBase
+        }
+        const GuestAddr f = e + 2 * ptr;               // ImageBase
+        ok = ok && (is64 ? m.write_u64(f, 0) : m.write_u32(f, 0)).is_ok();
+        ok = ok && m.write_u32(f + ptr, mod.image_size).is_ok();
+        ok = ok && m.write_u32(f + ptr + 4, mod.flags).is_ok();
+        ok = ok && m.write_u16(f + ptr + 8, mod.load_order).is_ok();
+        ok = ok && m.write_u16(f + ptr + 10, mod.init_order).is_ok();
+        ok = ok && m.write_u16(f + ptr + 12, mod.load_count).is_ok();
+        ok = ok && m.write_u16(f + ptr + 14, mod.file_name_offset).is_ok();
+        const GuestAddr name = f + ptr + 16;
+        const usize len = std::strlen(mod.path);
+        ok = ok && m.memory().write_bytes(
+                       name, reinterpret_cast<const u8*>(mod.path), len + 1).is_ok();
+        for (usize k = len + 1; ok && !is64 && k < 256; ++k) {
+            ok = m.write_u8(name + static_cast<GuestAddr>(k), 0).is_ok();
+        }
+    }
+    if (!ok) {
+        m.set_return(static_cast<u64>(nt_status::STATUS_ACCESS_VIOLATION));
+        return;
+    }
+    if (ret_len_addr != 0) (void)m.write_u32(ret_len_addr, total);
+    m.set_return(static_cast<u64>(nt_status::STATUS_SUCCESS));
+}
+
+// --- Other info classes: delegate to query_system_info ---
+// Classes 0 and 1 are handled; others return STATUS_INVALID_INFO_CLASS.
+[[gnu::always_inline]] inline void
+query_system_information_delegated(Marshaler& m, NtdllExtManager& mgr,
+                                   u32 info_class) {
+u32 return_len = 0;
+const u32 status = mgr.query_system_info(info_class, nullptr, 0, &return_len);
+if (status == nt_status::STATUS_INVALID_INFO_CLASS) {
+    static std::atomic<u64> reported[4];
+    const u64 bit = u64{1} << (info_class & 63u);
+    if (info_class < 256 &&
+        (reported[info_class >> 6].fetch_or(bit) & bit) == 0) {
+        std::fprintf(stderr,
+                     "[vitreo] UNIMPLEMENTED ntdll!NtQuerySystemInformation: "
+                     "SystemInformationClass %u -> STATUS_INVALID_INFO_CLASS\n",
+                     info_class);
+    }
+}
+m.set_return(static_cast<u64>(status));
+}
+
+}  // namespace
 
 void ntdll::impl_NtQuerySystemInformation(Marshaler& m, NtdllExtManager& mgr) {
     const u32 info_class = static_cast<u32>(m.arg(0));
@@ -478,185 +779,40 @@ void ntdll::impl_NtQuerySystemInformation(Marshaler& m, NtdllExtManager& mgr) {
     const u32 buf_len  = static_cast<u32>(m.arg(2));
     const GuestAddr ret_len_addr = static_cast<GuestAddr>(m.arg(3));
 
-    // --- SystemProcessInformation (class 5) ---
-    // Return a minimal but valid process list so generic enumeration code
-    // (process enumeration, anti-debug heuristics, "is X already running?"
-    // probes) can walk it correctly.
-    //
-    // We list four entries (no app-specific names):
-    //   - Idle (PID 0)
-    //   - System (PID 4)
-    //   - vitreo (PID 1000)            -- the emulator host
-    //   - <main image> (PID 1001)      -- the current guest process,
-    //                                    named after the actual loaded .exe
-    //   - explorer.exe (PID 1003)
-    //
-    // We deliberately do NOT include duplicates of the current image under
-    // a different PID; if a guest probes for "is another instance of me
-    // running?", it must find exactly one match (itself) and conclude no.
-    if (info_class == 5) {
-        // Use explicit char16_t arrays since host wchar_t is 4 bytes on macOS
-        // but the guest expects UTF-16LE (2 bytes per character).
-        static const char16_t kIdleName[]   = u"System Idle Process";
-        static const char16_t kSystemName[] = u"System";
-        static const char16_t kVitreoName[] = u"vitreo.exe";
-        static const char16_t kExplorerName[] = u"explorer.exe";
-
-        // Build a UTF-16 buffer for the current main image filename.
-        // Default to "process.exe" if not set (no app coupling).
-        std::u16string main_name_utf16;
-        {
-            const std::string& src = mgr.main_image_name().empty()
-                                        ? std::string("process.exe")
-                                        : mgr.main_image_name();
-            main_name_utf16.reserve(src.size());
-            for (char c : src) main_name_utf16.push_back(static_cast<char16_t>(static_cast<u8>(c)));
-            main_name_utf16.push_back(u'\0');
-        }
-        const char16_t* kMainName = main_name_utf16.c_str();
-        const u32 kMainChars = static_cast<u32>(main_name_utf16.size());
-
-        constexpr u32 kIdleChars   = sizeof(kIdleName) / sizeof(char16_t);
-        constexpr u32 kSystemChars = sizeof(kSystemName) / sizeof(char16_t);
-        constexpr u32 kVitreoChars = sizeof(kVitreoName) / sizeof(char16_t);
-        constexpr u32 kExplorerChars = sizeof(kExplorerName) / sizeof(char16_t);
-        constexpr u32 kIdleNameBytes   = kIdleChars * 2;
-        constexpr u32 kSystemNameBytes = kSystemChars * 2;
-        constexpr u32 kVitreoNameBytes = kVitreoChars * 2;
-        const u32 kMainNameBytes  = kMainChars * 2;
-        constexpr u32 kExplorerNameBytes = kExplorerChars * 2;
-
-        constexpr u32 kEntry0Raw = static_cast<u32>(sizeof(GuestSystemProcessInfo)) + kIdleNameBytes;
-        constexpr u32 kEntry0    = (kEntry0Raw + 7u) & ~7u;
-        constexpr u32 kEntry1Raw = static_cast<u32>(sizeof(GuestSystemProcessInfo)) + kSystemNameBytes;
-        constexpr u32 kEntry1    = (kEntry1Raw + 7u) & ~7u;
-        constexpr u32 kEntry2Raw = static_cast<u32>(sizeof(GuestSystemProcessInfo)) + kVitreoNameBytes;
-        constexpr u32 kEntry2    = (kEntry2Raw + 7u) & ~7u;
-        const u32 kEntry3Raw = static_cast<u32>(sizeof(GuestSystemProcessInfo)) + kMainNameBytes;
-        const u32 kEntry3    = (kEntry3Raw + 7u) & ~7u;
-        constexpr u32 kEntry4Raw = static_cast<u32>(sizeof(GuestSystemProcessInfo)) + kExplorerNameBytes;
-        constexpr u32 kEntry4    = (kEntry4Raw + 7u) & ~7u;
-        const u32 kTotalSize = kEntry0 + kEntry1 + kEntry2 + kEntry3 + kEntry4;
-
-        // Write return length
-        if (ret_len_addr != 0) {
-            (void)m.write_u32(static_cast<GuestAddr>(ret_len_addr), kTotalSize);
-        }
-
-        if (buf_len < kTotalSize || buf_addr == 0) {
-            m.set_return(static_cast<u64>(nt_status::STATUS_INFO_LENGTH_MISMATCH));
-            return;
-        }
-
-        // Build entry 0: System Idle Process (PID 0)
-        GuestSystemProcessInfo e0{};
-        std::memset(&e0, 0, sizeof(e0));
-        e0.NextEntryOffset = kEntry0;
-        e0.UniqueProcessId = 0;
-        e0.BasePriority    = 0;
-        e0.ImageName_Length    = static_cast<u16>(kIdleNameBytes - 2);  // excl NUL pair
-        e0.ImageName_MaxLength = static_cast<u16>(kIdleNameBytes);
-        e0.ImageName_Buffer    = static_cast<u32>(buf_addr + sizeof(GuestSystemProcessInfo));
-
-        (void)m.write_struct(buf_addr, e0);
-        // Write the UTF-16LE name right after the struct
-        GuestAddr name0_addr = buf_addr + sizeof(GuestSystemProcessInfo);
-        for (u32 i = 0; i < kIdleChars; ++i) {
-            (void)m.write_u16(name0_addr + i * 2, static_cast<u16>(kIdleName[i]));
-        }
-
-        // Build entry 1: System (PID 4)
-        GuestAddr entry1_addr = buf_addr + kEntry0;
-        GuestSystemProcessInfo e1{};
-        std::memset(&e1, 0, sizeof(e1));
-        e1.NextEntryOffset = kEntry1;
-        e1.UniqueProcessId = 4;
-        e1.BasePriority    = 8;
-        e1.ImageName_Length    = static_cast<u16>(kSystemNameBytes - 2);
-        e1.ImageName_MaxLength = static_cast<u16>(kSystemNameBytes);
-        e1.ImageName_Buffer    = static_cast<u32>(entry1_addr + sizeof(GuestSystemProcessInfo));
-
-        (void)m.write_struct(entry1_addr, e1);
-        GuestAddr name1_addr = entry1_addr + sizeof(GuestSystemProcessInfo);
-        for (u32 i = 0; i < kSystemChars; ++i) {
-            (void)m.write_u16(name1_addr + i * 2, static_cast<u16>(kSystemName[i]));
-        }
-
-        // Client IDs only. The running image uses its real client ID so a
-        // guest that compares this list with GetCurrentProcessId finds itself.
-        const u32 self_pid = ipc::guest_process_id();
-        u32 runtime_pid = 1000;
-        u32 shell_pid = 1004;
-        if (self_pid == runtime_pid) runtime_pid = 1008;
-        if (self_pid == shell_pid || runtime_pid == shell_pid) shell_pid = 1012;
-        const u32 image_pid = self_pid != 0 ? self_pid : 1016u;
-
-        // Build entry 2: vitreo.exe
-        GuestAddr entry2_addr = entry1_addr + kEntry1;
-        GuestSystemProcessInfo e2{};
-        std::memset(&e2, 0, sizeof(e2));
-        e2.NextEntryOffset = kEntry2;
-        e2.UniqueProcessId = runtime_pid;
-        e2.InheritedFromUniqueProcessId = 4;
-        e2.BasePriority = 8;
-        e2.ImageName_Length = static_cast<u16>(kVitreoNameBytes - 2);
-        e2.ImageName_MaxLength = static_cast<u16>(kVitreoNameBytes);
-        e2.ImageName_Buffer = static_cast<u32>(entry2_addr + sizeof(GuestSystemProcessInfo));
-
-        (void)m.write_struct(entry2_addr, e2);
-        GuestAddr name2_addr = entry2_addr + sizeof(GuestSystemProcessInfo);
-        for (u32 i = 0; i < kVitreoChars; ++i) {
-            (void)m.write_u16(name2_addr + i * 2, static_cast<u16>(kVitreoName[i]));
-        }
-
-        // Build entry 3: <main image> — current guest process.
-        GuestAddr entry3_addr = entry2_addr + kEntry2;
-        GuestSystemProcessInfo e3{};
-        std::memset(&e3, 0, sizeof(e3));
-        e3.NextEntryOffset = kEntry3;
-        e3.UniqueProcessId = image_pid;
-        e3.InheritedFromUniqueProcessId = runtime_pid;
-        e3.BasePriority = 8;
-        e3.ImageName_Length = static_cast<u16>(kMainNameBytes - 2);
-        e3.ImageName_MaxLength = static_cast<u16>(kMainNameBytes);
-        e3.ImageName_Buffer = static_cast<u32>(entry3_addr + sizeof(GuestSystemProcessInfo));
-
-        (void)m.write_struct(entry3_addr, e3);
-        GuestAddr name3_addr = entry3_addr + sizeof(GuestSystemProcessInfo);
-        for (u32 i = 0; i < kMainChars; ++i) {
-            (void)m.write_u16(name3_addr + i * 2, static_cast<u16>(kMainName[i]));
-        }
-
-        // Build entry 4: explorer.exe
-        GuestAddr entry4_addr = entry3_addr + kEntry3;
-        GuestSystemProcessInfo e4{};
-        std::memset(&e4, 0, sizeof(e4));
-        e4.NextEntryOffset = 0;
-        e4.UniqueProcessId = shell_pid;
-        e4.InheritedFromUniqueProcessId = 4;
-        e4.BasePriority = 8;
-        e4.ImageName_Length = static_cast<u16>(kExplorerNameBytes - 2);
-        e4.ImageName_MaxLength = static_cast<u16>(kExplorerNameBytes);
-        e4.ImageName_Buffer = static_cast<u32>(entry4_addr + sizeof(GuestSystemProcessInfo));
-
-        (void)m.write_struct(entry4_addr, e4);
-        GuestAddr name4_addr = entry4_addr + sizeof(GuestSystemProcessInfo);
-        for (u32 i = 0; i < kExplorerChars; ++i) {
-            (void)m.write_u16(name4_addr + i * 2, static_cast<u16>(kExplorerName[i]));
-        }
-
-        VITREO_TRACE( "[ntdll] NtQuerySystemInformation(SystemProcessInformation): "
-                     "wrote %u bytes (5 processes) to guest 0x%x\n",
-                     kTotalSize, static_cast<u32>(buf_addr));
-        m.set_return(static_cast<u64>(nt_status::STATUS_SUCCESS));
+    if (info_class == 5 || info_class == 57 || info_class == 148) {
+        query_system_process_list(m, info_class, buf_addr, buf_len, ret_len_addr);
         return;
     }
-
-    // --- Other info classes: delegate to query_system_info ---
-    // Classes 0 and 1 are handled; others return STATUS_INVALID_INFO_CLASS.
-    u32 return_len = 0;
-    const u32 status = mgr.query_system_info(info_class, nullptr, 0, &return_len);
-    m.set_return(static_cast<u64>(status));
+    if (info_class == 16 || info_class == 64) {
+        query_system_handle_list(m, info_class, buf_addr, buf_len, ret_len_addr);
+        return;
+    }
+    if (info_class == 8) {
+        query_system_processor_performance(m, buf_addr, buf_len, ret_len_addr);
+        return;
+    }
+    if (info_class == 0 || info_class == 1) {
+        query_system_basic_or_processor_information(m, info_class, buf_addr, buf_len,
+                                                    ret_len_addr);
+        return;
+    }
+    if (info_class == 0x23) {
+        query_system_kernel_debugger_information(m, buf_addr, buf_len, ret_len_addr);
+        return;
+    }
+    if (info_class == 0x91) {
+        query_system_secure_boot_information(m, buf_addr, buf_len, ret_len_addr);
+        return;
+    }
+    if (info_class == 76) {
+        query_system_firmware_table_information(m, buf_addr, buf_len, ret_len_addr);
+        return;
+    }
+    if (info_class == 11) {
+        query_system_module_information(m, buf_addr, buf_len, ret_len_addr);
+        return;
+    }
+    query_system_information_delegated(m, mgr, info_class);
 }
 
 void ntdll::impl_NtQuerySection(Marshaler& m, NtdllExtManager& mgr) {
@@ -710,10 +866,13 @@ void ntdll::impl_NtQuerySection(Marshaler& m, NtdllExtManager& mgr) {
         return;
     }
 
+    // An image section reports SEC_IMAGE with SEC_FILE
+    // (nt_debug_services_probe "known ... attributes=01800000").
+    constexpr u32 kSecImageAttribute = 0x01000000u;
     const u32 allocation_attributes =
-        section->file_handle == FILE_MAPPING_INVALID_FILE
-            ? SEC_COMMIT
-            : SEC_FILE;
+        (section->file_handle == FILE_MAPPING_INVALID_FILE ? SEC_COMMIT
+                                                           : SEC_FILE) |
+        (section->sec_image ? kSecImageAttribute : 0u);
 
     if (m.cpu_is_64bit()) {
         (void)m.memory().write_u64(info, 0);
@@ -783,6 +942,65 @@ static u32 map_view_failure_status() noexcept {
     }
 }
 
+namespace {
+
+struct SectionAttributes {
+    ObjectAttributes object;
+    ObjectNameHeader name;
+};
+
+// WoW64 captures OBJECT_ATTRIBUTES and the name header before the kernel
+// service runs. The name data and Attributes mask are checked by the service.
+u32 capture_section_attributes(const Marshaler& m, GuestAddr address,
+                               SectionAttributes& captured) {
+    if (address == 0) return nt_status::STATUS_SUCCESS;
+    const ObjectAttributesPolicy policy{.check_alignment = true, .read_security = true};
+    const u32 status = read_object_attributes(m, address, policy, captured.object);
+    if (status != nt_status::STATUS_SUCCESS) return status;
+    for (GuestAddr ptr : {captured.object.security_descriptor, captured.object.security_qos}) {
+        if (ptr == 0) continue;
+        if (m.cpu_is_64bit() && (ptr & 3u) != 0) {
+            return nt_status::STATUS_DATATYPE_MISALIGNMENT;
+        }
+        if (m.read_u32(ptr).is_err()) return policy.fault_status;
+    }
+    if (captured.object.object_name == 0) return nt_status::STATUS_SUCCESS;
+    return read_object_name_header(m, captured.object.object_name, policy.fault_status,
+                                   captured.name);
+}
+
+u32 validate_section_attributes(const Marshaler& m, const HandleTable* handles,
+                                const SectionAttributes& captured, std::string& key) {
+    constexpr u32 kValidAttributes = 0x00011EF2u;
+    constexpr u32 kPermanent = 0x10u;
+    constexpr u32 kPrivilegeNotHeld = 0xC0000061u;
+    constexpr u32 kObjectPathSyntaxBad = 0xC000003Bu;
+    if ((captured.object.attributes & ~kValidAttributes) != 0) {
+        return nt_status::STATUS_INVALID_PARAMETER;
+    }
+    if ((captured.object.attributes & kPermanent) != 0) return kPrivilegeNotHeld;
+    if (captured.object.root != 0 && captured.object.object_name == 0) {
+        return nt_status::STATUS_OBJECT_NAME_INVALID;
+    }
+    std::u16string name;
+    const u32 status = read_object_name(m, captured.name, nt_status::STATUS_ACCESS_VIOLATION,
+                                       /*buffer_first=*/false, name);
+    if (status != nt_status::STATUS_SUCCESS) return status;
+    if (name.empty() && captured.object.root == 0) return nt_status::STATUS_SUCCESS;
+    // The name is the section's place in the object namespace
+    // (nt_namespace_probe "section in dir"): relative to a directory handle,
+    // or absolute.
+    std::string absolute;
+    if (const u32 st = namespace_absolute_path(handles, captured.object.root, name, absolute);
+        st != nt_status::STATUS_SUCCESS) {
+        return st;
+    }
+    if (absolute.empty() || absolute.front() != '\\') return kObjectPathSyntaxBad;
+    return nt_object_path_to_win32(absolute, key);
+}
+
+}  // namespace
+
 void ntdll::impl_NtCreateSection(Marshaler& m, NtdllExtManager& mgr) {
     // NTSTATUS NtCreateSection(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES,
     //                          PLARGE_INTEGER MaximumSize, ULONG Protect,
@@ -819,6 +1037,7 @@ void ntdll::impl_NtCreateSection(Marshaler& m, NtdllExtManager& mgr) {
     constexpr u32 PAGE_EXECUTE_READWRITE = 0x40;
     constexpr u32 PAGE_EXECUTE_WRITECOPY = 0x80;
     constexpr u32 OBJ_INHERIT = 0x00000002;
+    constexpr u32 STATUS_INVALID_PARAMETER_4 = 0xC00000F2u;
     constexpr u32 STATUS_INVALID_PARAMETER_6 = 0xC00000F4u;
     constexpr u32 STATUS_MAPPED_FILE_SIZE_ZERO = 0xC000011Eu;
     constexpr u32 SECTION_ALL_ACCESS = 0x000F001Fu;
@@ -836,9 +1055,19 @@ void ntdll::impl_NtCreateSection(Marshaler& m, NtdllExtManager& mgr) {
     const u32 alloc_attributes = static_cast<u32>(m.arg(5));
     const Handle file_handle = static_cast<Handle>(m.arg(6));
 
-    if (section_handle_out == 0) {
-        m.set_return(nt_status::STATUS_INVALID_PARAMETER);
-        return;
+    const bool wow64 = !m.cpu_is_64bit();
+    SectionAttributes captured;
+    if (wow64) {
+        const u32 status = capture_section_attributes(m, object_attributes, captured);
+        if (status != nt_status::STATUS_SUCCESS) {
+            m.set_return(status);
+            return;
+        }
+        // The thunk copies its NULL result back after the native service fails.
+        if (section_handle_out == 0 || m.write_ptr(section_handle_out, 0).is_err()) {
+            m.set_return(nt_status::STATUS_ACCESS_VIOLATION);
+            return;
+        }
     }
     auto* file_mapping = mgr.file_mapping_manager();
     if (file_mapping == nullptr) {
@@ -885,6 +1114,12 @@ void ntdll::impl_NtCreateSection(Marshaler& m, NtdllExtManager& mgr) {
         return;
     }
 
+    if (!wow64 && (section_handle_out == 0 ||
+                   !m.memory().guest_can_write(section_handle_out, sizeof(u64)))) {
+        m.set_return(nt_status::STATUS_ACCESS_VIOLATION);
+        return;
+    }
+
     const bool file_backed = (file_handle != 0 && file_handle != 0xFFFFFFFFu &&
                               file_handle != static_cast<Handle>(~u64{0}));
     if (!file_backed && image) {
@@ -894,17 +1129,37 @@ void ntdll::impl_NtCreateSection(Marshaler& m, NtdllExtManager& mgr) {
 
     u64 max_size = 0;
     if (maximum_size_ptr != 0) {
-        auto lo = m.read_u32(maximum_size_ptr);
-        auto hi = m.read_u32(maximum_size_ptr + 4);
-        if (lo.is_err() || hi.is_err()) {
-            m.set_return(nt_status::STATUS_INVALID_PARAMETER);
+        if ((maximum_size_ptr & 3u) != 0) {
+            m.set_return(nt_status::STATUS_DATATYPE_MISALIGNMENT);
             return;
         }
-        max_size = static_cast<u64>(lo.value()) |
-                   (static_cast<u64>(hi.value()) << 32);
+        const auto size = m.read_u64(maximum_size_ptr);
+        if (size.is_err()) {
+            m.set_return(nt_status::STATUS_ACCESS_VIOLATION);
+            return;
+        }
+        max_size = size.value();
     }
     if (!file_backed && max_size == 0) {
-        m.set_return(nt_status::STATUS_INVALID_PARAMETER);
+        m.set_return(STATUS_INVALID_PARAMETER_4);
+        return;
+    }
+    auto* handles = mgr.handle_table();
+    if (file_backed && handles != nullptr && handles->get_type(file_handle) != HandleType::File) {
+        m.set_return(nt_status::STATUS_INVALID_HANDLE);
+        return;
+    }
+    if (!wow64) {
+        const u32 status = capture_section_attributes(m, object_attributes, captured);
+        if (status != nt_status::STATUS_SUCCESS) {
+            m.set_return(status);
+            return;
+        }
+    }
+    std::string section_key;
+    const u32 attr_status = validate_section_attributes(m, handles, captured, section_key);
+    if (attr_status != nt_status::STATUS_SUCCESS) {
+        m.set_return(attr_status);
         return;
     }
 
@@ -924,19 +1179,7 @@ void ntdll::impl_NtCreateSection(Marshaler& m, NtdllExtManager& mgr) {
         return;
     }
 
-    bool inheritable = false;
-    if (object_attributes != 0) {
-        // OBJECT_ATTRIBUTES (winternl): Length@0, RootDirectory@ptr,
-        // ObjectName@2*ptr, Attributes@3*ptr (ULONG). On x64 Attributes is
-        // at 24; on x86 at 12. Misreading this drops OBJ_INHERIT, so a
-        // section handle fails UpdateProcThreadAttribute
-        // (PROC_THREAD_ATTRIBUTE_HANDLE_LIST).
-        const u32 attrs_off = m.cpu_is_64bit() ? 24u : 12u;
-        auto attrs = m.read_u32(object_attributes + attrs_off);
-        if (attrs.is_ok() && (attrs.value() & OBJ_INHERIT) != 0) {
-            inheritable = true;
-        }
-    }
+    const bool inheritable = (captured.object.attributes & OBJ_INHERIT) != 0;
 
     FileMappingManager::SectionCreateExtras extras;
     if ((desired_access & (GENERIC_ALL | MAXIMUM_ALLOWED)) != 0) {
@@ -954,13 +1197,29 @@ void ntdll::impl_NtCreateSection(Marshaler& m, NtdllExtManager& mgr) {
     const u32 mapping_protect = protect | (alloc_attributes & ~SEC_FILE);
     const Handle mapping_file =
         file_backed ? file_handle : FILE_MAPPING_INVALID_FILE;
+    set_last_error(error_codes::ERROR_SUCCESS);
     Handle section = file_mapping->create_file_mapping(
-        mapping_file, mapping_protect, max_size, /*name=*/{}, inheritable, &extras);
+        mapping_file, mapping_protect, max_size, section_key, inheritable, &extras);
+    u32 created_status = nt_status::STATUS_SUCCESS;
+    if (section != NULL_HANDLE && !section_key.empty() &&
+        get_last_error() == error_codes::ERROR_ALREADY_EXISTS) {
+        // A name in use: OBJ_OPENIF opens it (STATUS_OBJECT_NAME_EXISTS),
+        // otherwise STATUS_OBJECT_NAME_COLLISION.
+        if ((captured.object.attributes & 0x80u /*OBJ_OPENIF*/) == 0) {
+            if (handles != nullptr) (void)handles->close(section);
+            (void)file_mapping->on_handle_close(section, HandleType::FileMapping);
+            m.set_return(0xC0000035u);
+            return;
+        }
+        created_status = 0x40000000u;
+    }
     if (section == NULL_HANDLE) {
         const u32 gle = get_last_error();
         u32 status = nt_status::STATUS_INVALID_PARAMETER;
         if (gle == error_codes::ERROR_INVALID_HANDLE) {
-            status = nt_status::STATUS_INVALID_HANDLE;
+            // The name belongs to another object type.
+            status = section_key.empty() ? nt_status::STATUS_INVALID_HANDLE
+                                         : nt_status::STATUS_OBJECT_TYPE_MISMATCH;
         } else if (gle == error_codes::ERROR_ACCESS_DENIED) {
             status = nt_status::STATUS_ACCESS_DENIED;
         } else if (gle == error_codes::ERROR_FILE_INVALID) {
@@ -974,16 +1233,17 @@ void ntdll::impl_NtCreateSection(Marshaler& m, NtdllExtManager& mgr) {
         return;
     }
 
-    if (m.cpu_is_64bit()) {
-        (void)m.write_u64(section_handle_out, section);
-    } else {
-        (void)m.write_u32(section_handle_out, static_cast<u32>(section));
+    if (m.write_ptr(section_handle_out, section).is_err()) {
+        if (handles != nullptr) (void)handles->close(section);
+        (void)file_mapping->on_handle_close(section, HandleType::FileMapping);
+        m.set_return(nt_status::STATUS_ACCESS_VIOLATION);
+        return;
     }
     ipc::ipc_log(
         "NtCreateSection file=0x%x protect=0x%x attr=0x%x -> section=0x%x",
         static_cast<unsigned>(file_handle), protect, alloc_attributes,
         static_cast<unsigned>(section));
-    m.set_return(nt_status::STATUS_SUCCESS);
+    m.set_return(created_status);
 }
 
 void ntdll::impl_NtMapViewOfSection(Marshaler& m, NtdllExtManager& mgr) {
@@ -1201,4 +1461,39 @@ void ntdll::impl_NtWaitForSingleObject(Marshaler& m, NtdllExtManager& mgr) {
 
 
 
-} // namespace vitreo::winapi
+NtdllExtManager::NtdllExtManager() = default;
+
+} // namespace vitreo::winapi::ntdll
+
+namespace vitreo::winapi::inline ntdll {
+
+namespace {
+std::function<NtSystemBasicFacts(bool)>& system_basic_facts_slot() {
+    static std::function<NtSystemBasicFacts(bool)> source;
+    return source;
+}
+}  // namespace
+
+std::function<u32()>& caller_integrity_slot() {
+    static std::function<u32()> source;
+    return source;
+}
+
+void set_caller_integrity_source(std::function<u32()> source) {
+    caller_integrity_slot() = std::move(source);
+}
+
+u32 caller_integrity_rid() {
+    const auto& source = caller_integrity_slot();
+    return source ? source() : 0x2000u;
+}
+
+void set_system_basic_facts_source(std::function<NtSystemBasicFacts(bool)> source) {
+    system_basic_facts_slot() = std::move(source);
+}
+
+const std::function<NtSystemBasicFacts(bool)>& system_basic_facts_source() {
+    return system_basic_facts_slot();
+}
+
+}  // namespace vitreo::winapi::ntdll

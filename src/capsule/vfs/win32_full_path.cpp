@@ -2,6 +2,7 @@
 /// @brief GetFullPathNameW normalization. See win32_full_path.hpp.
 
 #include "capsule/vfs/win32_full_path.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <cctype>
 #include <vector>
@@ -9,26 +10,15 @@
 namespace vitreo::capsule {
 namespace {
 
-bool ieq(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i) {
-        if (std::toupper(static_cast<unsigned char>(a[i])) !=
-            std::toupper(static_cast<unsigned char>(b[i]))) {
-            return false;
-        }
-    }
-    return true;
-}
-
 /// Legacy DOS device names. A bare device name is a device path
 /// (files_ns_probe gfp_con: "CON" -> "\\.\CON"); Windows 11 no longer treats
 /// "C:\a\nul.txt" as the device (gfp_nul_ext), so only the whole input counts.
 bool is_dos_device(std::string_view s) {
     for (const char* d : {"CON", "PRN", "AUX", "NUL"}) {
-        if (ieq(s, d)) return true;
+        if (ascii_iequals(s, d)) return true;
     }
     if (s.size() == 4 && s[3] >= '1' && s[3] <= '9' &&
-        (ieq(s.substr(0, 3), "COM") || ieq(s.substr(0, 3), "LPT"))) {
+        (ascii_iequals(s.substr(0, 3), "COM") || ascii_iequals(s.substr(0, 3), "LPT"))) {
         return true;
     }
     return false;
@@ -49,7 +39,7 @@ bool split_root(const std::string& p, std::string& root, std::string& rest) {
         return true;
     }
     if (p.size() >= 2 && p[0] == '\\' && p[1] == '\\') {
-        // UNC: "\\server\share\..." — ".." never climbs above the share
+        // UNC: "\\server\share\..." -- ".." never climbs above the share
         // (gfp_unc_dotdot).
         usize i = 2;
         while (i < p.size() && p[i] == '\\') ++i;
@@ -112,8 +102,7 @@ std::optional<Win32FullPath> win32_full_path(std::string_view in,
             // gfp_drive_only_other "U:" -> "U:\").
             const std::string tail = p.substr(2);
             const bool same = is_drive(cwd) &&
-                std::toupper(static_cast<unsigned char>(cwd[0])) ==
-                    std::toupper(static_cast<unsigned char>(p[0]));
+                ascii_upper(cwd[0]) == ascii_upper(p[0]);
             std::string base = same ? cwd : (p.substr(0, 2) + "\\");
             if (tail.empty()) {
                 combined = base;

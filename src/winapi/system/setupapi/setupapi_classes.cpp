@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 #include "winapi/system/setupapi/setupapi_internal.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <atomic>
 #include <cctype>
 #include <cstdio>
 
-namespace vitreo::winapi::setupapi_internal {
+namespace vitreo::winapi::inline setupapi::setupapi_internal {
 
 namespace {
 
@@ -15,17 +16,6 @@ constexpr SetupClass kSetupClasses[] = {
 };
 
 constexpr u32 ERROR_INVALID_MACHINENAME_SETUP = 0xE0000220u;  // SetupAPI.h
-
-[[nodiscard]] bool ascii_iequal(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i) {
-        if (std::tolower(static_cast<unsigned char>(a[i])) !=
-            std::tolower(static_cast<unsigned char>(b[i]))) {
-            return false;
-        }
-    }
-    return true;
-}
 
 /// The Ex forms' MachineName (NULL or "" is this machine) and Reserved
 /// (must be NULL: ExW Ports_reserved -> 87). False with the error set.
@@ -80,7 +70,7 @@ void class_guids_from_name(Marshaler& m, bool wide, bool ex) {
     }
     u32 found = 0;
     for (const SetupClass& c : kSetupClasses) {
-        if (name.value().empty() || !ascii_iequal(c.name, name.value())) continue;
+        if (name.value().empty() || !ascii_iequals(c.name, name.value())) continue;
         if (found < list_size &&
             m.memory().write_bytes(list + found * 16u, c.guid.data(), c.guid.size()).is_err()) {
             set_last_error(ERROR_INVALID_USER_BUFFER);
@@ -182,4 +172,4 @@ void ensure_class_key(RegistryThunks* registry, const SetupClass& setup_class) {
     (void)registry->reg_close_key(key);
 }
 
-} // namespace vitreo::winapi::setupapi_internal
+} // namespace vitreo::winapi::setupapi::setupapi_internal

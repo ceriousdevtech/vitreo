@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): ROUNDSS/ROUNDSD
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): ROUNDSS/ROUNDSD
 // and the VEX.256 lane-wise tranche.
 
 #include "jit_parity_64_fixture.hpp"
 
 // ============================================================================
 // ROUNDSS/ROUNDSD native lowering (legacy and VEX), and the VEX.256 lane-wise
-// tranche added 2026-10-01. Every case runs under VITREO_JIT_NO_DELEGATE with
+// tranche added. Every case runs under VITREO_JIT_NO_DELEGATE with
 // require_jit, so an opcode that stops being lowered natively fails loudly
 // instead of silently passing through the interpreter.
 // ============================================================================

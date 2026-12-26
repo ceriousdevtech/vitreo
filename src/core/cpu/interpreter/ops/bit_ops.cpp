@@ -82,6 +82,20 @@ bool is_btc(Opcode op) noexcept {
            op == Opcode::BTC_RM32_IMM8 || op == Opcode::BTC_RM64_IMM8;
 }
 
+/// Flags after BSF/BSR. Only ZF is defined by the SDM; Intel processors
+/// clear CF, OF, SF and AF and give PF the parity of the result (set when the
+/// source is zero), as tools/oracle_probe/scalar_insn_checksum_probe
+/// "--all-flags" records. Code that saves the flags register sees them.
+void set_bit_scan_flags(ExecContext& ctx, bool source_zero, u64 result) noexcept {
+    ctx.cpu.flags.set_zf(source_zero);
+    ctx.cpu.flags.set_cf(false);
+    ctx.cpu.flags.set_of(false);
+    ctx.cpu.flags.set_sf(false);
+    ctx.cpu.flags.set_af(false);
+    ctx.cpu.flags.set_pf(source_zero ||
+                         (__builtin_popcount(static_cast<u32>(result & 0xFF)) & 1) == 0);
+}
+
 } // anonymous namespace
 
 ExecResult exec_bsf(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
@@ -104,14 +118,10 @@ ExecResult exec_bsf(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
 
     if (value == 0) {
         // Source is zero: ZF=1, destination undefined (leave unchanged)
-        ctx.cpu.flags.set_zf(true);
-        ctx.cpu.flags.set_cf(false);
+        set_bit_scan_flags(ctx, true, 0);
         return ExecResult::Continue;
     }
 
-    ctx.cpu.flags.set_zf(false);
-    // CF is architecturally undefined.
-    ctx.cpu.flags.set_cf(true);
 
     u64 result;
     if (size == 8) {
@@ -126,16 +136,7 @@ ExecResult exec_bsf(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
         return ExecResult::Exception;
     }
 
-    // PF and SF are architecturally undefined. Compute them from the input
-    // value, as a TEST of src would.
-    {
-        u8 lo = static_cast<u8>(value);
-        ctx.cpu.flags.set_pf((__builtin_popcount(lo) & 1) == 0);
-        u8 bits = size * 8;
-        ctx.cpu.flags.set_sf(((value >> (bits - 1)) & 1) != 0);
-        ctx.cpu.flags.set_of(false);
-        ctx.cpu.flags.set_af(false);
-    }
+    set_bit_scan_flags(ctx, false, result);
 
     return ExecResult::Continue;
 }
@@ -159,14 +160,10 @@ ExecResult exec_bsr(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
     }
 
     if (value == 0) {
-        ctx.cpu.flags.set_zf(true);
-        ctx.cpu.flags.set_cf(false);
+        set_bit_scan_flags(ctx, true, 0);
         return ExecResult::Continue;
     }
 
-    ctx.cpu.flags.set_zf(false);
-    // CF is architecturally undefined.
-    ctx.cpu.flags.set_cf(true);
 
     u64 result;
     if (size == 8) {
@@ -184,16 +181,7 @@ ExecResult exec_bsr(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
         return ExecResult::Exception;
     }
 
-    // PF and SF are architecturally undefined. Compute them from the input
-    // value, as a TEST of src would.
-    {
-        u8 lo = static_cast<u8>(value);
-        ctx.cpu.flags.set_pf((__builtin_popcount(lo) & 1) == 0);
-        u8 bits = size * 8;
-        ctx.cpu.flags.set_sf(((value >> (bits - 1)) & 1) != 0);
-        ctx.cpu.flags.set_of(false);
-        ctx.cpu.flags.set_af(false);
-    }
+    set_bit_scan_flags(ctx, false, result);
 
     return ExecResult::Continue;
 }
@@ -210,12 +198,12 @@ ExecResult exec_bt(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
     u8 bits = size * 8;
 
     // Memory bit-base: the bit index addresses a bit *string*. Unlike the
-    // register form, it is NOT reduced modulo the operand size — a register
+    // register form, it is not reduced modulo the operand size -- a register
     // offset is signed and can select a bit far outside the addressed operand,
     // shifting which byte is touched (byte = addr + (index >> 3), bit =
     // index & 7). Masking it (as the register form does) makes every index
     // alias into the low chunk by index % bits, which silently corrupts any
-    // bitmap built with `bts [mem], reg` — e.g. the 256-bit character tables in
+    // bitmap built with `bts [mem], reg` -- e.g. the 256-bit character tables in
     // strcspn/strspn/strpbrk, where ':' (0x3a) and 'z' (0x7a) would collide at
     // bit 26 and truncate host names mid-string.
     if (is_memory_operand(instr.operands[0].type)) {
@@ -246,7 +234,7 @@ ExecResult exec_bt(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
             return ExecResult::Exception;
         }
         u8 bv = static_cast<u8>(byte.value());
-        ctx.cpu.write_cf_only(((bv >> bit_in_byte) & 1) != 0);
+        const bool cf = ((bv >> bit_in_byte) & 1) != 0;
 
         if (is_bts(instr.opcode)) {
             bv |= static_cast<u8>(1u << bit_in_byte);
@@ -255,13 +243,15 @@ ExecResult exec_bt(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
         } else if (is_btc(instr.opcode)) {
             bv ^= static_cast<u8>(1u << bit_in_byte);
         } else {
+            ctx.cpu.write_cf_only(cf);
             return ExecResult::Continue;  // plain BT: no write-back
         }
-        auto wr = write_memory(ctx, addr, bv, 1);
-        if (!wr) {
-            ctx.exception = CpuException::GeneralProtection;
+        if (!write_memory(ctx, addr, bv, 1)) {
+            record_write_access_violation(ctx, addr, 1);
+            ctx.exception = CpuException::PageFault;
             return ExecResult::Exception;
         }
+        ctx.cpu.write_cf_only(cf);
         return ExecResult::Continue;
     }
 

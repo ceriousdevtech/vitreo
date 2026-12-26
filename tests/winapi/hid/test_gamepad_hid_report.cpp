@@ -11,7 +11,6 @@ u16 read16(const gamepad_hid::Bytes& b, usize at) {
 }
 TEST(GamepadHidReport, NeutralAndExtremeFramesMatchPublishedDeviceProtocol) {
     hardware::GamepadState state{}; state.connected = true;
-    // Normative byte layout in .docs/contracts/virtual-gamepad-hid.md.
     const gamepad_hid::Report neutral{1, 0,128, 255,127, 0,128, 255,127, 0,128, 0,0, 8};
     EXPECT_EQ(gamepad_hid::encode(state), neutral);
     state.left_x = -32768; state.left_y = 32767;

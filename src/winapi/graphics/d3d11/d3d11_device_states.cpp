@@ -16,7 +16,7 @@
 #include "winapi/graphics/d3d11/d3d11_internal.hpp"
 #include "winapi/graphics/d3d11/d3d11_vertex_formats.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/contracts/gpu_resource.hpp"
 #include "graphics/shaders/dxbc_parser.hpp"
@@ -33,7 +33,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 void D3D11Manager::device_state_method(Marshaler& m, usize slot, GuestAddr self,
                                        Device* device) {
@@ -127,7 +127,7 @@ void D3D11Manager::device_state_method(Marshaler& m, usize slot, GuestAddr self,
         // D3D11.3 functional spec §17.9: with DepthEnable FALSE no depth
         // test runs, and Windows validates DepthFunc only when it does -- a
         // zero-filled description is a valid "depth off" state -- while
-        // DepthWriteMask must be ZERO or ALL either way (measured,
+        // DepthWriteMask must be ZERO or all either way (measured,
         // d3d11_a04_state_objects_probe "ds zero-filled", "ds depth=0
         // func=0|9", "ds depth=0 writemask=2"). The stencil fields likewise
         // only when StencilEnable is set.
@@ -320,4 +320,4 @@ void D3D11Manager::device_state_method(Marshaler& m, usize slot, GuestAddr self,
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

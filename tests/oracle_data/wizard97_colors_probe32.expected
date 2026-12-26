@@ -1,0 +1,29 @@
+== x86
+ext_watermark static brush_nonzero=1 got=12 style=0 color=ffffff stock_white=0 stock_null=0 sys_btnface=0 sys_window=1 bkmode=2 bk=ffffff text=000000
+ext_watermark dlg brush_nonzero=1 got=12 style=0 color=f0f0f0 stock_white=0 stock_null=0 sys_btnface=1 sys_window=0 bkmode=2 bk=f0f0f0 text=000000
+ext_watermark btn brush_nonzero=1 got=12 style=0 color=ffffff stock_white=0 stock_null=0 sys_btnface=0 sys_window=1 bkmode=2 bk=ffffff text=000000
+ext_watermark edit brush_nonzero=1 got=12 style=0 color=ffffff stock_white=0 stock_null=0 sys_btnface=0 sys_window=1 bkmode=2 bk=ffffff text=000000
+int_watermark static brush_nonzero=1 got=12 style=0 color=f0f0f0 stock_white=0 stock_null=0 sys_btnface=1 sys_window=0 bkmode=2 bk=f0f0f0 text=000000
+int_watermark dlg brush_nonzero=1 got=12 style=0 color=f0f0f0 stock_white=0 stock_null=0 sys_btnface=1 sys_window=0 bkmode=2 bk=f0f0f0 text=000000
+int_watermark btn brush_nonzero=1 got=12 style=0 color=f0f0f0 stock_white=0 stock_null=0 sys_btnface=1 sys_window=0 bkmode=2 bk=f0f0f0 text=000000
+int_watermark edit brush_nonzero=1 got=12 style=0 color=ffffff stock_white=0 stock_null=0 sys_btnface=0 sys_window=1 bkmode=2 bk=ffffff text=000000
+ext_watermark result=1
+ext_nowatermark static brush_nonzero=1 got=12 style=0 color=f0f0f0 stock_white=0 stock_null=0 sys_btnface=1 sys_window=0 bkmode=2 bk=f0f0f0 text=000000
+ext_nowatermark dlg brush_nonzero=1 got=12 style=0 color=f0f0f0 stock_white=0 stock_null=0 sys_btnface=1 sys_window=0 bkmode=2 bk=f0f0f0 text=000000
+ext_nowatermark btn brush_nonzero=1 got=12 style=0 color=f0f0f0 stock_white=0 stock_null=0 sys_btnface=1 sys_window=0 bkmode=2 bk=f0f0f0 text=000000
+ext_nowatermark edit brush_nonzero=1 got=12 style=0 color=ffffff stock_white=0 stock_null=0 sys_btnface=0 sys_window=1 bkmode=2 bk=ffffff text=000000
+int_nowatermark static brush_nonzero=1 got=12 style=0 color=f0f0f0 stock_white=0 stock_null=0 sys_btnface=1 sys_window=0 bkmode=2 bk=f0f0f0 text=000000
+int_nowatermark dlg brush_nonzero=1 got=12 style=0 color=f0f0f0 stock_white=0 stock_null=0 sys_btnface=1 sys_window=0 bkmode=2 bk=f0f0f0 text=000000
+int_nowatermark btn brush_nonzero=1 got=12 style=0 color=f0f0f0 stock_white=0 stock_null=0 sys_btnface=1 sys_window=0 bkmode=2 bk=f0f0f0 text=000000
+int_nowatermark edit brush_nonzero=1 got=12 style=0 color=ffffff stock_white=0 stock_null=0 sys_btnface=0 sys_window=1 bkmode=2 bk=ffffff text=000000
+ext_nowatermark result=1
+ext_custom static brush_nonzero=1 got=12 style=0 color=f0f0f0 stock_white=0 stock_null=0 sys_btnface=1 sys_window=0 bkmode=1 bk=f0f0f0 text=ff0000
+ext_custom dlg brush_nonzero=1 got=12 style=0 color=f0f0f0 stock_white=0 stock_null=0 sys_btnface=1 sys_window=0 bkmode=2 bk=f0f0f0 text=000000
+ext_custom btn brush_nonzero=1 got=12 style=0 color=ffffff stock_white=0 stock_null=0 sys_btnface=0 sys_window=1 bkmode=2 bk=ffffff text=000000
+ext_custom edit brush_nonzero=1 got=12 style=0 color=ffffff stock_white=0 stock_null=0 sys_btnface=0 sys_window=1 bkmode=2 bk=ffffff text=000000
+int_custom static brush_nonzero=1 got=12 style=0 color=0000ff stock_white=0 stock_null=0 sys_btnface=0 sys_window=0 bkmode=1 bk=030201 text=ff0000
+int_custom dlg brush_nonzero=1 got=12 style=0 color=f0f0f0 stock_white=0 stock_null=0 sys_btnface=1 sys_window=0 bkmode=2 bk=f0f0f0 text=000000
+int_custom btn brush_nonzero=1 got=12 style=0 color=f0f0f0 stock_white=0 stock_null=0 sys_btnface=1 sys_window=0 bkmode=2 bk=f0f0f0 text=000000
+int_custom edit brush_nonzero=1 got=12 style=0 color=ffffff stock_white=0 stock_null=0 sys_btnface=0 sys_window=1 bkmode=2 bk=ffffff text=000000
+ext_custom result=1
+-- end

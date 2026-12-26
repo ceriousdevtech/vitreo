@@ -136,7 +136,7 @@ TEST(TypeLibParse, MissingNameAndHelpStringAreNotErrors) {
     ASSERT_TRUE(result.ok());
     EXPECT_TRUE(result.attributes->name.empty());
     EXPECT_TRUE(result.attributes->doc.empty());
-    // The LIBID still has to come through — it is the part callers rely on.
+    // The LIBID still has to come through -- it is the part callers rely on.
     EXPECT_EQ(format_guid_braced(result.attributes->libid),
               "{94636247-BC39-4B8B-A728-2D1FBEBFA76A}");
 }
@@ -183,7 +183,7 @@ TEST(TypeLibParse, IsProBeNtResolvesKnownInterfaceGuid) {
     EXPECT_EQ(result.typeinfos[50].name, "ISetupServiceProvider");
     EXPECT_EQ(result.typeinfos[50].typekind & 0xFu, 3u); // TKIND_INTERFACE
 
-    // ISetupComponents — the GUID Setup.dll looks up after LoadRegTypeLib.
+    // ISetupComponents -- the GUID Setup.dll looks up after LoadRegTypeLib.
     const TypeLibGuid components{
         0xC5, 0x4E, 0x81, 0x91, 0xF0, 0xB5, 0xD2, 0x11,
         0x80, 0xB9, 0x00, 0x10, 0x4B, 0x1F, 0x6C, 0xEA};
@@ -207,7 +207,7 @@ TEST(TypeLibParse, IsProBeNtResolvesKnownInterfaceGuid) {
 }
 
 // =============================================================================
-// Honest failures
+// Failures
 // =============================================================================
 
 TEST(TypeLibParse, RejectsNonTypeLibrary) {

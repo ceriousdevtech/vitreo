@@ -1,8 +1,10 @@
 #import <Metal/Metal.h>
 
+#include "graphics/metal/graphics_metal_switches.hpp"
 #include "graphics/metal/metal_gpu_profile.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -10,6 +12,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -21,30 +24,52 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 enum class Kind : u8 { Render, Compute, Blit };
+enum class Sampling : u8 { Stage = 1, Draw = 2, Dispatch = 4 };
 
-/// Pipelines tracked per pass; binds past this are charged to the last slot.
+constexpr u8 sampling_bit(Sampling sampling) noexcept {
+    return static_cast<u8>(sampling);
+}
+
+/// The aggregate profiler bounds pipeline tags unless collecting a census.
 constexpr usize kMaxPipelinesPerPass = 32;
+constexpr usize kNoPipeline = ~usize{0};
+constexpr usize kNoPass = ~usize{0};
 
 struct PipelineUse {
     std::string label;
-    u32 work{0};
+    u64 work{0};
+    u64 input_elements{0};
+    u64 draws_without_element_count{0};
 };
 
 struct Pass {
     Kind kind{Kind::Render};
-    /// First sample index: render passes use 4 (vertex start/end, fragment
-    /// start/end), compute and blit encoders 2 (start/end).
+    Sampling sampling{Sampling::Stage};
+    ComputeDispatch dispatch{ComputeDispatch::Ordered};
+    /// Stage-sampled render passes use 4 (vertex and fragment start/end).
+    /// Every other span uses 2.
     u32 first_sample{0};
     std::string attachments;  // render: size, formats, load/store actions
-    u32 work{0};
+    u64 work{0};
     std::vector<PipelineUse> pipelines;
-    usize current{0};
+    usize current{kNoPipeline};
+    usize first_drawn{kNoPipeline};
+    u64 trace_id{0};
+    u64 per_corner{0};
+    u64 cull_vertices{0};
+    u64 unattributed{0};
+    bool per_corner_bound{false};
 };
 
 }  // namespace
 
 struct Recording {
-    void* samples{nullptr};  // retained id<MTLCounterSampleBuffer>
+    void* samples{nullptr};  // id<MTLCounterSampleBuffer>, held by the pool
+    u32 first{0};            // this recording's part of it starts here
+    u8 sampling_points{0};
+    bool draw_open{false};
+    bool render_open{false};
+    usize stage_work_pass{kNoPass};  // sampled open compute or blit encoder
     u32 capacity{0};
     u32 used{0};
     u32 unsampled{0};
@@ -65,16 +90,31 @@ struct Agg {
     std::unordered_map<std::string, u64> pipeline_work;
 };
 
+/// Time no sampled encoder of a command buffer ran before the next one began.
+struct GapAgg {
+    u64 count{0};
+    u64 ticks{0};
+};
+
 struct State {
     std::mutex mutex;
     bool initialized{false};
     bool usable{false};
+    u8 sampling_points{0};
     void* device{nullptr};       // id<MTLDevice>, retained
     void* counter_set{nullptr};  // id<MTLCounterSet>, retained
-    u32 samples_per_buffer{0};
-    std::vector<void*> pool;     // retained id<MTLCounterSampleBuffer>
+    u32 samples_per_buffer{0};   // of one command buffer: a part of a sample buffer
+    /// Free parts: a retained id<MTLCounterSampleBuffer> (never released) and
+    /// the part's first sample. A device gives a process a few dozen sample
+    /// buffers, fewer than the command buffers a busy GPU has waiting.
+    std::vector<std::pair<void*, u32>> pool;
+    bool refused{false};
 
     std::unordered_map<std::string, Agg> table;
+    /// By the pass that ended the gap, and by the kinds on its two sides.
+    std::unordered_map<std::string, GapAgg> gaps;
+    std::unordered_map<std::string, GapAgg> gap_kinds;
+    u64 span_ticks{0};  // first encoder start to last encoder end, summed
     double cb_gpu_seconds{0.0};
     u64 cb_count{0};
     u64 unsampled{0};
@@ -87,9 +127,19 @@ State& state() {
     return *s;
 }
 
+/// Command buffers that share one sample buffer.
+constexpr u32 kPartsPerSampleBuffer = 4;
+
+void add_parts(State& s, id<MTLCounterSampleBuffer> buffer) {
+    void* held = (__bridge_retained void*)buffer;
+    for (u32 i = kPartsPerSampleBuffer; i-- > 0;) {
+        s.pool.emplace_back(held, i * s.samples_per_buffer);
+    }
+}
+
 double report_seconds() {
     static const double seconds = [] {
-        const char* text = std::getenv("VITREO_GPU_PROFILE_SECONDS");
+        const char* text = switches::graphics_metal::gpu_profile_seconds.c_str();
         const double v = text != nullptr ? std::atof(text) : 5.0;
         return v >= 0.5 ? v : 5.0;
     }();
@@ -105,13 +155,21 @@ u64 gpu_timestamp(id<MTLDevice> device) {
 
 /// One-time setup under the state mutex: the timestamp counter set and a
 /// sample-buffer size the device accepts. Leaves `usable` false (and says
-/// why, once) when stage-boundary sampling is not available.
+/// why, once) when no supported sampling point is available.
 void initialize_locked(State& s, id<MTLDevice> device) {
     if (s.initialized) return;
     s.initialized = true;
-    if (![device supportsCounterSampling:MTLCounterSamplingPointAtStageBoundary]) {
-        std::fprintf(stderr, "[gpu-profile] %s cannot sample counters at stage "
-                             "boundaries; profiling is off\n",
+    if ([device supportsCounterSampling:MTLCounterSamplingPointAtStageBoundary]) {
+        s.sampling_points = sampling_bit(Sampling::Stage);
+    } else {
+        if ([device supportsCounterSampling:MTLCounterSamplingPointAtDrawBoundary])
+            s.sampling_points |= sampling_bit(Sampling::Draw);
+        if ([device supportsCounterSampling:MTLCounterSamplingPointAtDispatchBoundary])
+            s.sampling_points |= sampling_bit(Sampling::Dispatch);
+    }
+    if (!s.sampling_points) {
+        std::fprintf(stderr, "[gpu-profile] %s cannot sample counters at stage, "
+                             "draw or dispatch boundaries; profiling is off\n",
                      device.name.UTF8String);
         return;
     }
@@ -138,8 +196,8 @@ void initialize_locked(State& s, id<MTLDevice> device) {
         id<MTLCounterSampleBuffer> probe =
             [device newCounterSampleBufferWithDescriptor:desc error:&error];
         if (probe != nil) {
-            s.samples_per_buffer = count;
-            s.pool.push_back((__bridge_retained void*)probe);
+            s.samples_per_buffer = count / kPartsPerSampleBuffer;
+            add_parts(s, probe);
             break;
         }
         std::fprintf(stderr, "[gpu-profile] %u-sample buffer refused: %s\n",
@@ -152,52 +210,73 @@ void initialize_locked(State& s, id<MTLDevice> device) {
     s.window_start = Clock::now();
     s.window_gpu_ts = gpu_timestamp(device);
     s.usable = true;
+    const bool draw = (s.sampling_points & sampling_bit(Sampling::Draw)) != 0;
+    const bool dispatch =
+        (s.sampling_points & sampling_bit(Sampling::Dispatch)) != 0;
+    const char* sampling = draw && dispatch ? "draw/dispatch-boundary (render and ordered compute)"
+        : draw ? "draw-boundary (render only)"
+        : dispatch ? "dispatch-boundary (ordered compute only)" : "stage-boundary";
     std::fprintf(stderr,
-                 "[gpu-profile] on: %s, stage-boundary timestamps, %u samples "
+                 "[gpu-profile] on: %s, %s timestamps, %u samples "
                  "per command buffer, report every %.1f s\n",
-                 device.name.UTF8String, s.samples_per_buffer,
+                 device.name.UTF8String, sampling,
+                 s.samples_per_buffer,
                  report_seconds());
+    if (dispatch && switches::graphics_metal::gpu_profile_dispatch.enabled()) {
+        std::fprintf(stderr, "[gpu-profile] regular direct and indirect dispatch samples enabled\n");
+    }
 }
 
 /// Room for @p samples more samples in @p recording, allocating it (and its
 /// sample buffer) on first use. Returns the first index, or -1.
-long reserve(RecordingPtr& recording, void* queue, u32 samples) {
+long reserve(RecordingPtr& recording, void* queue, u32 samples,
+             Sampling sampling = Sampling::Stage) {
     State& s = state();
     if (!recording) {
         id<MTLDevice> device = ((__bridge id<MTLCommandQueue>)queue).device;
-        void* buffer = nullptr;
+        std::pair<void*, u32> part{nullptr, 0};
         u32 capacity = 0;
         {
             std::lock_guard<std::mutex> lock(s.mutex);
             initialize_locked(s, device);
-            if (!s.usable) return -1;
+            if (!s.usable || !(s.sampling_points & sampling_bit(sampling))) return -1;
             capacity = s.samples_per_buffer;
-            if (!s.pool.empty()) {
-                buffer = s.pool.back();
-                s.pool.pop_back();
+            if (s.pool.empty()) {
+                MTLCounterSampleBufferDescriptor* desc =
+                    [[MTLCounterSampleBufferDescriptor alloc] init];
+                desc.counterSet = (__bridge id<MTLCounterSet>)s.counter_set;
+                desc.storageMode = MTLStorageModeShared;
+                desc.sampleCount = capacity * kPartsPerSampleBuffer;
+                NSError* error = nil;
+                id<MTLCounterSampleBuffer> made =
+                    [device newCounterSampleBufferWithDescriptor:desc error:&error];
+                if (made == nil) {
+                    ++s.unsampled;
+                    if (!s.refused) {
+                        s.refused = true;
+                        std::fprintf(stderr, "[gpu-profile] no more sample buffers (%s): "
+                                             "some passes are not measured\n",
+                                     error != nil ? error.localizedDescription.UTF8String : "?");
+                    }
+                    return -1;
+                }
+                add_parts(s, made);
             }
-        }
-        if (buffer == nullptr) {
-            MTLCounterSampleBufferDescriptor* desc =
-                [[MTLCounterSampleBufferDescriptor alloc] init];
-            desc.counterSet = (__bridge id<MTLCounterSet>)s.counter_set;
-            desc.storageMode = MTLStorageModeShared;
-            desc.sampleCount = capacity;
-            NSError* error = nil;
-            id<MTLCounterSampleBuffer> made =
-                [device newCounterSampleBufferWithDescriptor:desc error:&error];
-            if (made == nil) return -1;
-            buffer = (__bridge_retained void*)made;
+            part = s.pool.back();
+            s.pool.pop_back();
         }
         recording.reset(new Recording());
-        recording->samples = buffer;
+        recording->samples = part.first;
+        recording->first = part.second;
+        recording->sampling_points = s.sampling_points;
         recording->capacity = capacity;
     }
+    if (!(recording->sampling_points & sampling_bit(sampling))) return -1;
     if (recording->used + samples > recording->capacity) {
         ++recording->unsampled;
         return -1;
     }
-    const u32 first = recording->used;
+    const u32 first = recording->first + recording->used;
     recording->used += samples;
     return static_cast<long>(first);
 }
@@ -293,10 +372,25 @@ const char* kind_name(Kind kind) {
 std::string key_for(const Pass& pass) {
     const char* first =
         pass.pipelines.empty() ? "(none)" : pass.pipelines.front().label.c_str();
+    if (pass.sampling == Sampling::Draw) {
+        first = pass.first_drawn < pass.pipelines.size()
+            ? pass.pipelines[pass.first_drawn].label.c_str() : "(none)";
+        return "RP draws " + pass.attachments + " | " + first;
+    }
     switch (pass.kind) {
     case Kind::Render: return "RP " + pass.attachments + " | " + first;
-    case Kind::Compute: return std::string("CS ") + first;
-    case Kind::Blit: return "BLIT";
+    case Kind::Compute:
+        if (pass.sampling == Sampling::Stage) {
+            return std::string(pass.pipelines.size() > 1 ? "CS batch | first " : "CS ") + first;
+        }
+        switch (pass.dispatch) {
+        case ComputeDispatch::Ordered: return std::string("CS ordered ") + first;
+        case ComputeDispatch::Direct: return std::string("CS direct ") + first;
+        case ComputeDispatch::Indirect: return std::string("CS indirect ") + first;
+        }
+        break;
+    case Kind::Blit:
+        return std::string(pass.pipelines.size() > 1 ? "BLIT mixed | first " : "BLIT ") + first;
     }
     return "?";
 }
@@ -330,20 +424,23 @@ void report_locked(State& s) {
         return a.second->ticks > b.second->ticks;
     });
 
+    const bool stage = (s.sampling_points & sampling_bit(Sampling::Stage)) != 0;
     std::fprintf(stderr,
-                 "[gpu-profile] ===== %.2f s: command buffers %llu, GPU busy "
+                 "[gpu-profile] ===== %.2f s: %s %llu, GPU busy "
                  "%.0f ms/s; measured passes %.0f ms/s (render %.0f, compute "
-                 "%.0f, blit %.0f); %llu encoders unmeasured; tick %.3f ns\n",
-                 window, static_cast<unsigned long long>(s.cb_count),
+                 "%.0f, blit %.0f); %llu %s unmeasured; tick %.3f ns\n",
+                 window, stage ? "command buffers" : "sampled command buffers",
+                 static_cast<unsigned long long>(s.cb_count),
                  s.cb_gpu_seconds * 1000.0 / window, ms(total) / window,
                  ms(by_kind[0]) / window, ms(by_kind[1]) / window,
                  ms(by_kind[2]) / window,
-                 static_cast<unsigned long long>(s.unsampled), ns_per_tick);
+                 static_cast<unsigned long long>(s.unsampled),
+                 stage ? "encoders" : "command spans", ns_per_tick);
     std::fprintf(stderr,
                  "[gpu-profile]   ms/s  share   n/s  avg_ms  vtx_ms  frag_ms  "
                  "work/n  pass\n");
     static const usize limit = [] {
-        const char* text = std::getenv("VITREO_GPU_PROFILE_TOP");
+        const char* text = switches::graphics_metal::gpu_profile_top.c_str();
         const long v = text != nullptr ? std::atol(text) : 40;
         return static_cast<usize>(v > 0 ? v : 40);
     }();
@@ -380,8 +477,41 @@ void report_locked(State& s) {
                          pipes.size(), line.c_str());
         }
     }
+    if (stage && !s.gaps.empty()) {
+        u64 idle = 0;
+        std::vector<std::pair<const std::string*, const GapAgg*>> by_pass, by_kinds;
+        for (const auto& [key, gap] : s.gaps) {
+            by_pass.emplace_back(&key, &gap);
+            idle += gap.ticks;
+        }
+        for (const auto& [key, gap] : s.gap_kinds) by_kinds.emplace_back(&key, &gap);
+        const auto longer = [](const auto& a, const auto& b) {
+            return a.second->ticks > b.second->ticks;
+        };
+        std::sort(by_pass.begin(), by_pass.end(), longer);
+        std::sort(by_kinds.begin(), by_kinds.end(), longer);
+        std::fprintf(stderr,
+                     "[gpu-profile] idle between encoders %.0f ms/s of a %.0f ms/s span "
+                     "(outside every span %.0f ms/s)\n",
+                     ms(idle) / window, ms(s.span_ticks) / window,
+                     s.cb_gpu_seconds * 1000.0 / window - ms(s.span_ticks) / window);
+        const auto print = [&](const auto& list, usize most) {
+            for (usize i = 0; i < list.size() && i < most; ++i) {
+                const GapAgg& gap = *list[i].second;
+                std::fprintf(stderr, "[gpu-profile] idle %6.1f ms/s %6.1f n/s %7.3f avg_ms  %s\n",
+                             ms(gap.ticks) / window, static_cast<double>(gap.count) / window,
+                             ms(gap.ticks) / static_cast<double>(gap.count),
+                             list[i].first->c_str());
+            }
+        };
+        print(by_kinds, 9);
+        print(by_pass, 20);
+    }
     std::fflush(stderr);
     s.table.clear();
+    s.gaps.clear();
+    s.gap_kinds.clear();
+    s.span_ticks = 0;
     s.cb_gpu_seconds = 0.0;
     s.cb_count = 0;
     s.unsampled = 0;
@@ -395,12 +525,20 @@ void fold(State& s, const Recording& recording,
     s.cb_gpu_seconds += cb_seconds > 0 ? cb_seconds : 0.0;
     ++s.cb_count;
     s.unsampled += recording.unsampled;
+    struct Interval {
+        u64 start;
+        u64 end;
+        const Pass* pass;
+    };
+    std::vector<Interval> intervals;
+    intervals.reserve(recording.passes.size());
     for (const Pass& pass : recording.passes) {
         Agg& agg = s.table[key_for(pass)];
         agg.kind = pass.kind;
         ++agg.count;
         agg.work += pass.work;
         for (const PipelineUse& use : pass.pipelines) {
+            if (pass.sampling == Sampling::Draw && use.work == 0) continue;
             agg.pipeline_work[use.label] += use.work;
         }
         if (ts == nullptr) {
@@ -408,7 +546,7 @@ void fold(State& s, const Recording& recording,
             continue;
         }
         const u64* t = &ts[pass.first_sample].timestamp;
-        if (pass.kind == Kind::Render) {
+        if (pass.kind == Kind::Render && pass.sampling == Sampling::Stage) {
             // Footprint: earliest stage start to latest stage end.
             u64 start = ~u64{0};
             u64 end = 0;
@@ -423,6 +561,7 @@ void fold(State& s, const Recording& recording,
                 continue;
             }
             agg.ticks += end - start;
+            intervals.push_back({start, end, &pass});
             if (valid(t[0]) && valid(t[1]) && t[1] > t[0]) {
                 agg.vertex_ticks += t[1] - t[0];
             }
@@ -435,19 +574,83 @@ void fold(State& s, const Recording& recording,
                 continue;
             }
             agg.ticks += t[1] - t[0];
+            if (pass.sampling == Sampling::Stage) intervals.push_back({t[0], t[1], &pass});
         }
     }
+    std::sort(intervals.begin(), intervals.end(),
+              [](const Interval& a, const Interval& b) { return a.start < b.start; });
+    const Interval* last = nullptr;  // the latest end so far
+    for (const Interval& next : intervals) {
+        if (last != nullptr && next.start > last->end) {
+            const u64 idle = next.start - last->end;
+            const auto add = [&](std::unordered_map<std::string, GapAgg>& map, std::string key) {
+                GapAgg& gap = map[std::move(key)];
+                ++gap.count;
+                gap.ticks += idle;
+            };
+            add(s.gaps, "before " + key_for(*next.pass));
+            add(s.gap_kinds, std::string(kind_name(last->pass->kind)) + " -> " +
+                                 kind_name(next.pass->kind));
+        }
+        if (last == nullptr || next.end > last->end) last = &next;
+    }
+    if (last != nullptr) s.span_ticks += last->end - intervals.front().start;
     const double window =
         std::chrono::duration<double>(Clock::now() - s.window_start).count();
     if (window >= report_seconds()) report_locked(s);
 }
 
-Pass& open_pass(Recording& recording, Kind kind, u32 first) {
+Pass& open_pass(Recording& recording, Kind kind, u32 first,
+                Sampling sampling = Sampling::Stage) {
     recording.passes.emplace_back();
     Pass& pass = recording.passes.back();
     pass.kind = kind;
+    pass.sampling = sampling;
     pass.first_sample = first;
     return pass;
+}
+
+void describe_render(Pass& pass, MTLRenderPassDescriptor* desc,
+                     id<MTLRenderCommandEncoder> encoder) {
+    pass.attachments = describe_attachments(desc);
+    if (!switches::graphics_metal::gpu_profile_render_ids.enabled()) return;
+    static std::atomic<u64> next_id{1};
+    pass.trace_id = next_id.fetch_add(1, std::memory_order_relaxed);
+    encoder.label = [NSString stringWithFormat:@"vitreo-rp-%llu",
+        static_cast<unsigned long long>(pass.trace_id)];
+}
+
+void count_work(Pass& pass, u32 count, u64 input_elements = 0) {
+    pass.work += count;
+    if (pass.current < pass.pipelines.size()) {
+        PipelineUse& use = pass.pipelines[pass.current];
+        use.work += count;
+        if (pass.trace_id != 0) {
+            use.input_elements += input_elements;
+            if (input_elements == 0) use.draws_without_element_count += count;
+        }
+    } else {
+        pass.unattributed += count;
+    }
+}
+
+void report_render(const Pass& pass) {
+    if (pass.trace_id == 0) return;
+    std::string pipelines;
+    for (const auto& use : pass.pipelines) {
+        if (use.work == 0) continue;
+        pipelines += " " + use.label + "=" + std::to_string(use.work) + ":" +
+                     std::to_string(use.input_elements) + ":" +
+                     std::to_string(use.draws_without_element_count);
+    }
+    std::fprintf(stderr, "[gpu-profile] vitreo-rp-%llu draws=%llu cull-corner=%llu "
+                 "cull-vertices=%llu unattributed=%llu attachments=\"%s\"%s\n",
+                 static_cast<unsigned long long>(pass.trace_id),
+                 static_cast<unsigned long long>(pass.work),
+                 static_cast<unsigned long long>(pass.per_corner),
+                 static_cast<unsigned long long>(pass.cull_vertices),
+                 static_cast<unsigned long long>(pass.unattributed),
+                 pass.attachments.c_str(), pipelines.c_str());
 }
 
 }  // namespace
@@ -456,7 +659,7 @@ Recording::~Recording() {
     if (samples == nullptr) return;
     State& s = state();
     std::lock_guard<std::mutex> lock(s.mutex);
-    s.pool.push_back(samples);
+    s.pool.emplace_back(samples, first);
 }
 
 void RecordingDeleter::operator()(Recording* recording) const noexcept {
@@ -464,19 +667,32 @@ void RecordingDeleter::operator()(Recording* recording) const noexcept {
 }
 
 bool enabled() noexcept {
-    static const bool on = [] {
-        const char* text = std::getenv("VITREO_GPU_PROFILE");
-        return text != nullptr && text[0] != '\0' && text[0] != '0';
-    }();
+    const bool on = switches::graphics_metal::gpu_profile.enabled();
     return on;
 }
 
 void* begin_render(RecordingPtr& recording, void* queue, void* command_buffer,
                    void* render_pass_descriptor) {
-    const long first = reserve(recording, queue, 4);
-    if (first < 0) return nullptr;
     MTLRenderPassDescriptor* desc =
         (__bridge MTLRenderPassDescriptor*)render_pass_descriptor;
+    const long first = reserve(recording, queue, 4);
+    if (first < 0) {
+        const long draw_first = reserve(recording, queue, 2, Sampling::Draw);
+        if (draw_first < 0) return nullptr;
+        id<MTLRenderCommandEncoder> encoder =
+            [(__bridge id<MTLCommandBuffer>)command_buffer
+                renderCommandEncoderWithDescriptor:desc];
+        if (encoder == nil) {
+            recording->used -= 2;
+            return nullptr;
+        }
+        Pass& pass = open_pass(*recording, Kind::Render,
+                               static_cast<u32>(draw_first), Sampling::Draw);
+        describe_render(pass, desc, encoder);
+        recording->draw_open = true;
+        recording->render_open = true;
+        return (__bridge_retained void*)encoder;
+    }
     MTLRenderPassSampleBufferAttachmentDescriptor* attach =
         desc.sampleBufferAttachments[0];
     attach.sampleBuffer = (__bridge id<MTLCounterSampleBuffer>)recording->samples;
@@ -498,17 +714,37 @@ void* begin_render(RecordingPtr& recording, void* queue, void* command_buffer,
         return nullptr;
     }
     Pass& pass = open_pass(*recording, Kind::Render, static_cast<u32>(first));
-    pass.attachments = describe_attachments(desc);
+    describe_render(pass, desc, enc);
+    recording->render_open = true;
     return (__bridge_retained void*)enc;
 }
 
+void end_render(Recording* recording, void* encoder) {
+    if (recording == nullptr || !recording->render_open) return;
+    recording->render_open = false;
+    const Pass& pass = recording->passes.back();
+    report_render(pass);
+    if (!recording->draw_open) return;
+    recording->draw_open = false;
+    if (pass.work == 0) {
+        recording->passes.pop_back();
+        recording->used -= 2;
+        return;
+    }
+    [(__bridge id<MTLRenderCommandEncoder>)encoder
+        sampleCountersInBuffer:(__bridge id<MTLCounterSampleBuffer>)recording->samples
+                 atSampleIndex:static_cast<NSUInteger>(pass.first_sample + 1)
+                   withBarrier:YES];
+}
+
 void* begin_compute(RecordingPtr& recording, void* queue,
-                    void* command_buffer) {
+                    void* command_buffer, bool concurrent) {
+    end_stage_work(recording.get());
     const long first = reserve(recording, queue, 2);
     if (first < 0) return nullptr;
     MTLComputePassDescriptor* desc =
         [MTLComputePassDescriptor computePassDescriptor];
-    desc.dispatchType = MTLDispatchTypeSerial;
+    desc.dispatchType = concurrent ? MTLDispatchTypeConcurrent : MTLDispatchTypeSerial;
     MTLComputePassSampleBufferAttachmentDescriptor* attach =
         desc.sampleBufferAttachments[0];
     attach.sampleBuffer = (__bridge id<MTLCounterSampleBuffer>)recording->samples;
@@ -522,10 +758,12 @@ void* begin_compute(RecordingPtr& recording, void* queue,
         return nullptr;
     }
     open_pass(*recording, Kind::Compute, static_cast<u32>(first));
+    recording->stage_work_pass = recording->passes.size() - 1;
     return (__bridge_retained void*)enc;
 }
 
 void* begin_blit(RecordingPtr& recording, void* queue, void* command_buffer) {
+    end_stage_work(recording.get());
     const long first = reserve(recording, queue, 2);
     if (first < 0) return nullptr;
     MTLBlitPassDescriptor* desc = [MTLBlitPassDescriptor blitPassDescriptor];
@@ -542,21 +780,55 @@ void* begin_blit(RecordingPtr& recording, void* queue, void* command_buffer) {
         return nullptr;
     }
     open_pass(*recording, Kind::Blit, static_cast<u32>(first));
+    recording->stage_work_pass = recording->passes.size() - 1;
     return (__bridge_retained void*)enc;
 }
 
-void note_pipeline(Recording* recording, const char* label) {
-    if (recording == nullptr || recording->passes.empty()) return;
-    Pass& pass = recording->passes.back();
+void end_stage_work(Recording* recording) noexcept {
+    if (recording) recording->stage_work_pass = kNoPass;
+}
+
+long begin_dispatch(RecordingPtr& recording, void* queue, void* encoder,
+                    const char* label, ComputeDispatch kind, u64 work) {
+    if (encoder == nullptr || work == 0) return -1;
+    const long first = reserve(recording, queue, 2, Sampling::Dispatch);
+    if (first < 0) return -1;
+    [(__bridge id<MTLComputeCommandEncoder>)encoder
+        sampleCountersInBuffer:(__bridge id<MTLCounterSampleBuffer>)recording->samples
+                 atSampleIndex:static_cast<NSUInteger>(first)
+                   withBarrier:YES];
+    Pass& pass = open_pass(*recording, Kind::Compute, static_cast<u32>(first),
+                           Sampling::Dispatch);
+    pass.dispatch = kind;
+    pass.work = work;
+    pass.pipelines.push_back(PipelineUse{label && *label ? label : "(unlabelled)", 0});
+    return first;
+}
+
+void end_dispatch(Recording* recording, void* encoder, long first) {
+    if (first < 0) return;
+    [(__bridge id<MTLComputeCommandEncoder>)encoder
+        sampleCountersInBuffer:(__bridge id<MTLCounterSampleBuffer>)recording->samples
+                 atSampleIndex:static_cast<NSUInteger>(first + 1)
+                   withBarrier:YES];
+}
+
+void note_pipeline(Recording* recording, const char* label, bool render) {
+    if (recording == nullptr ||
+        (render ? !recording->render_open : recording->stage_work_pass == kNoPass)) return;
+    Pass& pass = render ? recording->passes.back() : recording->passes[recording->stage_work_pass];
     const char* name = label != nullptr && label[0] != '\0' ? label : "(unlabelled)";
+    if (pass.trace_id != 0) {
+        pass.per_corner_bound = std::string_view(name).ends_with(kPerCornerCullSuffix);
+    }
     for (usize i = 0; i < pass.pipelines.size(); ++i) {
         if (pass.pipelines[i].label == name) {
             pass.current = i;
             return;
         }
     }
-    if (pass.pipelines.size() >= kMaxPipelinesPerPass) {
-        pass.current = pass.pipelines.size() - 1;
+    if (pass.trace_id == 0 && pass.pipelines.size() >= kMaxPipelinesPerPass) {
+        pass.current = kNoPipeline;
         return;
     }
     pass.pipelines.push_back(PipelineUse{name, 0});
@@ -564,14 +836,31 @@ void note_pipeline(Recording* recording, const char* label) {
 }
 
 void note_work(Recording* recording) noexcept {
-    if (recording == nullptr || recording->passes.empty()) return;
+    if (recording == nullptr || recording->stage_work_pass == kNoPass) return;
+    count_work(recording->passes[recording->stage_work_pass], 1);
+}
+
+void note_draw(Recording* recording, void* encoder, u32 count, u64 input_elements) {
+    if (!recording->render_open || count == 0) return;
     Pass& pass = recording->passes.back();
-    ++pass.work;
-    if (!pass.pipelines.empty()) ++pass.pipelines[pass.current].work;
+    if (pass.per_corner_bound) {
+        pass.per_corner += count;
+        pass.cull_vertices += input_elements;
+    }
+    if (recording->draw_open && pass.work == 0) {
+        pass.first_drawn = pass.current;
+        [(__bridge id<MTLRenderCommandEncoder>)encoder
+            sampleCountersInBuffer:(__bridge id<MTLCounterSampleBuffer>)recording->samples
+                     atSampleIndex:static_cast<NSUInteger>(pass.first_sample)
+                       withBarrier:YES];
+    }
+    count_work(pass, count, input_elements);
 }
 
 void attach(void* command_buffer, RecordingPtr recording) {
     if (!recording || command_buffer == nullptr) return;
+    if (!(recording->sampling_points & sampling_bit(Sampling::Stage)) &&
+        recording->used == 0 && recording->unsampled == 0) return;
     std::shared_ptr<Recording> shared(recording.release(), RecordingDeleter{});
     [(__bridge id<MTLCommandBuffer>)command_buffer
         addCompletedHandler:^(id<MTLCommandBuffer> done) {
@@ -580,10 +869,10 @@ void attach(void* command_buffer, RecordingPtr recording) {
           if (done.status == MTLCommandBufferStatusCompleted &&
               shared->used > 0) {
               data = [(__bridge id<MTLCounterSampleBuffer>)shared->samples
-                  resolveCounterRange:NSMakeRange(0, shared->used)];
+                  resolveCounterRange:NSMakeRange(0, shared->first + shared->used)];
           }
           const auto* ts =
-              data != nil && data.length >= shared->used *
+              data != nil && data.length >= (shared->first + shared->used) *
                                                 sizeof(MTLCounterResultTimestamp)
                   ? static_cast<const MTLCounterResultTimestamp*>(data.bytes)
                   : nullptr;

@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ddraw {
 
 using namespace ddraw_internal;
 
@@ -84,7 +84,7 @@ u32 DirectDrawManager::clipper_query_interface(GuestAddr clipper,
             iid, reinterpret_cast<Byte*>(&requested), sizeof(requested)).is_err()) {
         return ddraw::E_INVALIDARG;
     }
-    if (!guid_equal(requested, IID_IUNKNOWN) &&
+    if (!guid_equal(requested, kIID_IUnknown) &&
         !guid_equal(requested, IID_IDIRECTDRAWCLIPPER)) {
         return ddraw::E_NOINTERFACE;
     }
@@ -221,7 +221,7 @@ bool DirectDrawManager::clipper_region(const ClipperObject& state,
     if (state.hwnd != 0) {
         // Vitreo composites each guest top-level window into its own host
         // view, so within the guest's own coordinate space the window is not
-        // occluded by another guest window — the host compositor resolves
+        // occluded by another guest window -- the host compositor resolves
         // overlap after the blit. The client rectangle is therefore the whole
         // visible region this layer can describe.
         i32 left = 0;
@@ -356,7 +356,7 @@ u32 DirectDrawManager::surface_get_clipper(GuestAddr surface,
     SurfaceObject* state = find_surface(surface);
     if (!m_memory || !state) return ddraw::DDERR_INVALIDOBJECT;
     if (out_clipper == 0) return ddraw::E_INVALIDARG;
-    // MAKE_DDHRESULT(182) — the surface has no clipper attached.
+    // MAKE_DDHRESULT(182) -- the surface has no clipper attached.
     constexpr u32 DDERR_NOCLIPPERATTACHED = 0x887600B6u;
     if (state->clipper == 0) return DDERR_NOCLIPPERATTACHED;
     (void)m_memory->write_u32(out_clipper, static_cast<u32>(state->clipper));
@@ -364,4 +364,4 @@ u32 DirectDrawManager::surface_get_clipper(GuestAddr surface,
     return ddraw::DD_OK;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ddraw

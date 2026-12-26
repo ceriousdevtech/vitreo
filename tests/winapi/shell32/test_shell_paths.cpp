@@ -3,20 +3,24 @@
 #include "winapi/system/shell32/shell_paths.hpp"
 #include "winapi/com/ole32/com_core.hpp"
 #include "winapi/com/ole32/task_memory.hpp"
-#include "winapi/kernel32/handle.hpp"
-#include "winapi/kernel32/memory/heap.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
+#include "winapi/system/ntdll/heap/heap.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 #include "winapi/kernel32/process/process.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "capsule/vfs/host_filesystem.hpp"
 #include "windowing/cocoa/cocoa_bridge.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "core/cpu/state/cpu_state.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
+#include <string>
+#include <sstream>
+#include <string_view>
+#include <vector>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -375,7 +379,7 @@ TEST_F(ShellPathTest, ExplicitAppUserModelIdWritesPointerSizedOutputX64) {
     EXPECT_FALSE(task_memory.owns(returned));
 }
 
-// 1. GetFolderPath_AppData — returns Roaming path, S_OK
+// 1. GetFolderPath_AppData -- returns Roaming path, S_OK
 TEST_F(ShellPathTest, GetFolderPath_AppData) {
     std::wstring path;
     u32 hr = mgr.get_folder_path(csidl::CSIDL_APPDATA, path);
@@ -383,7 +387,7 @@ TEST_F(ShellPathTest, GetFolderPath_AppData) {
     EXPECT_EQ(path, L"C:\\Users\\Default\\AppData\\Roaming");
 }
 
-// 2. GetFolderPath_Windows — returns C:\Windows, S_OK
+// 2. GetFolderPath_Windows -- returns C:\Windows, S_OK
 TEST_F(ShellPathTest, GetFolderPath_Windows) {
     std::wstring path;
     u32 hr = mgr.get_folder_path(csidl::CSIDL_WINDOWS, path);
@@ -391,7 +395,7 @@ TEST_F(ShellPathTest, GetFolderPath_Windows) {
     EXPECT_EQ(path, L"C:\\Windows");
 }
 
-// 3. GetFolderPath_System — returns System32, S_OK
+// 3. GetFolderPath_System -- returns System32, S_OK
 TEST_F(ShellPathTest, GetFolderPath_System) {
     std::wstring path;
     u32 hr = mgr.get_folder_path(csidl::CSIDL_SYSTEM, path);
@@ -448,14 +452,14 @@ TEST_F(ShellPathTest, CommonDocumentsCreateMakesParentsAndRejectsFile) {
     std::filesystem::remove_all(root);
 }
 
-// 4. GetFolderPath_UnknownCSIDL — returns E_INVALIDARG
+// 4. GetFolderPath_UnknownCSIDL -- returns E_INVALIDARG
 TEST_F(ShellPathTest, GetFolderPath_UnknownCSIDL) {
     std::wstring path;
     u32 hr = mgr.get_folder_path(0x7F, path);
     EXPECT_EQ(hr, hr::E_INVALIDARG);
 }
 
-// 5. GetKnownFolderPath_Documents — returns Documents path, S_OK
+// 5. GetKnownFolderPath_Documents -- returns Documents path, S_OK
 TEST_F(ShellPathTest, GetKnownFolderPath_Documents) {
     std::wstring path;
     u32 hr = mgr.get_known_folder_path("Documents", path);
@@ -463,7 +467,7 @@ TEST_F(ShellPathTest, GetKnownFolderPath_Documents) {
     EXPECT_EQ(path, L"C:\\Users\\Default\\Documents");
 }
 
-// 6. GetKnownFolderPath_UnknownFolder — ERROR_FILE_NOT_FOUND (probe kf_bogus)
+// 6. GetKnownFolderPath_UnknownFolder -- ERROR_FILE_NOT_FOUND (probe kf_bogus)
 TEST_F(ShellPathTest, GetKnownFolderPath_UnknownFolder) {
     std::wstring path;
     u32 hr = mgr.get_known_folder_path("NoSuchFolder", path);
@@ -861,7 +865,7 @@ TEST_F(ShellPathTest, CreateDirectoryExMatchesWindowsCodes) {
     fs::remove_all(root, error);
 }
 
-// 12. GetFolderPath_ProgramFiles — returns correct path
+// 12. GetFolderPath_ProgramFiles -- returns correct path
 TEST_F(ShellPathTest, GetFolderPath_ProgramFiles) {
     std::wstring path;
     u32 hr = mgr.get_folder_path(csidl::CSIDL_PROGRAM_FILES, path);
@@ -869,7 +873,7 @@ TEST_F(ShellPathTest, GetFolderPath_ProgramFiles) {
     EXPECT_EQ(path, L"C:\\Program Files");
 }
 
-// 13. GetFolderPath_Programs — used by NSIS $SMPROGRAMS shortcuts
+// 13. GetFolderPath_Programs -- used by NSIS $SMPROGRAMS shortcuts
 TEST_F(ShellPathTest, GetFolderPath_Programs) {
     std::wstring path;
     u32 hr = mgr.get_folder_path(csidl::CSIDL_PROGRAMS, path);
@@ -878,7 +882,7 @@ TEST_F(ShellPathTest, GetFolderPath_Programs) {
     EXPECT_EQ(path, L"C:\\Users\\Default\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs");
 }
 
-// 14. GetFolderPath_StartMenu — used by installers for menu roots
+// 14. GetFolderPath_StartMenu -- used by installers for menu roots
 TEST_F(ShellPathTest, GetFolderPath_StartMenu) {
     std::wstring path;
     u32 hr = mgr.get_folder_path(csidl::CSIDL_STARTMENU, path);
@@ -937,7 +941,7 @@ TEST_F(ShellPathTest, CopyOperationIntoDirectoryKeepsSourceLeafName) {
 // wildcard source, a staged tree of files and directories, and a destination
 // directory that already exists. Vitreo used to open the literal "...\*",
 // fail, and report DE_ACCESSDENIEDSRC, which the installer answered by
-// retrying the move forever — the install "hang".
+// retrying the move forever -- the install "hang".
 TEST_F(ShellPathTest, WildcardSourceExpandsToDirectoryContents) {
     namespace fs = std::filesystem;
     const fs::path root = fs::temp_directory_path() / "vitreo-shfileop-glob";
@@ -974,7 +978,7 @@ TEST_F(ShellPathTest, WildcardSourceExpandsToDirectoryContents) {
 }
 
 // A wildcard that expands to exactly one entry still means "the destination is
-// the directory it lands in" — not "rename that entry to the destination".
+// the directory it lands in" -- not "rename that entry to the destination".
 TEST_F(ShellPathTest, SingleWildcardMatchStillCopiesIntoDestination) {
     namespace fs = std::filesystem;
     const fs::path root = fs::temp_directory_path() / "vitreo-shfileop-glob1";
@@ -1206,4 +1210,161 @@ TEST_F(ShellPathTest, DragQueryPointAndFileReadTheDropFilesBlock) {
 
     mgr.drag_finish(ansi_client);
     mgr.drag_finish(wide_nonclient);
+}
+
+namespace {
+
+const ExportEntry* find_shell_export(const DllExports& exports, std::string_view name) {
+    const auto it = std::find_if(exports.entries.begin(), exports.entries.end(),
+                                 [&](const ExportEntry& e) { return e.name == name; });
+    return it != exports.entries.end() ? &*it : nullptr;
+}
+
+}  // namespace
+
+TEST_F(ShellPathTest, ShellAboutShowsModalMessageBoxWithAppTitleAndOtherText) {
+    // Learn ShellAboutW: szApp is the title; the part after a '#' replaces
+    // the first line; szOtherStuff follows; TRUE once the box was shown.
+    struct Shown { u64 owner; std::string caption, text; u32 type; };
+    std::vector<Shown> shown;
+    mgr.set_message_box([&](u64 owner, const std::string& caption,
+                            const std::string& text, u32 type) {
+        shown.push_back({owner, caption, text, type});
+        return 1;  // IDOK
+    });
+    constexpr GuestAddr base = 0x30000;
+    ASSERT_TRUE(memory.map_region(base, 0x2000, MemoryProtection::ReadWrite).is_ok());
+    const auto exports = create_shell_path_thunks(mgr);
+    const ExportEntry* about_w = find_shell_export(exports, "ShellAboutW");
+    const ExportEntry* about_a = find_shell_export(exports, "ShellAboutA");
+    ASSERT_NE(about_w, nullptr);
+    ASSERT_NE(about_a, nullptr);
+    EXPECT_EQ(about_w->stdcall_bytes, 16u);
+    EXPECT_EQ(about_a->stdcall_bytes, 16u);
+
+    cpu::CpuState cpu;
+    cpu.init_long_mode();
+    cpu.gpr.rsp = base + 0x1800;
+    Marshaler m(memory);
+    m.attach_cpu(cpu);
+    ASSERT_TRUE(m.write_wide_string(base, "Viewer#Version 2").is_ok());
+    ASSERT_TRUE(m.write_wide_string(base + 0x100, "Line two").is_ok());
+    cpu.gpr.rcx = 0x1234;
+    cpu.gpr.rdx = base;
+    cpu.gpr.r8 = base + 0x100;
+    cpu.gpr.r9 = 0;
+    about_w->handler(m);
+    EXPECT_EQ(cpu.gpr.rax, 1u);
+    ASSERT_EQ(shown.size(), 1u);
+    EXPECT_EQ(shown[0].owner, 0x1234u);
+    EXPECT_EQ(shown[0].caption, "Viewer");
+    EXPECT_EQ(shown[0].text, "Version 2\nLine two");
+    EXPECT_EQ(shown[0].type, 0u);  // MB_OK
+
+    // Without '#', nothing of szApp reaches the body; szOtherStuff may be NULL.
+    ASSERT_TRUE(m.write_wide_string(base, "Viewer").is_ok());
+    cpu.gpr.r8 = 0;
+    about_w->handler(m);
+    EXPECT_EQ(cpu.gpr.rax, 1u);
+    ASSERT_EQ(shown.size(), 2u);
+    EXPECT_EQ(shown[1].caption, "Viewer");
+    EXPECT_EQ(shown[1].text, "");
+
+    // ShellAboutA on x86: the same box from ANSI strings on the stack.
+    cpu::CpuState cpu32;
+    cpu32.init_protected_mode();
+    cpu32.set_sp(base + 0x1800);
+    Marshaler m32(memory);
+    m32.attach_cpu(cpu32);
+    ASSERT_TRUE(m32.write_ansi_string(base + 0x200, "App#First").is_ok());
+    ASSERT_TRUE(m32.write_ansi_string(base + 0x300, "More").is_ok());
+    const GuestAddr sp = cpu32.sp();
+    ASSERT_TRUE(memory.write_u32(sp + 4, 0).is_ok());
+    ASSERT_TRUE(memory.write_u32(sp + 8, static_cast<u32>(base + 0x200)).is_ok());
+    ASSERT_TRUE(memory.write_u32(sp + 12, static_cast<u32>(base + 0x300)).is_ok());
+    ASSERT_TRUE(memory.write_u32(sp + 16, 0).is_ok());
+    about_a->handler(m32);
+    EXPECT_EQ(cpu32.gpr.rax & 0xFFFFFFFFu, 1u);
+    ASSERT_EQ(shown.size(), 3u);
+    EXPECT_EQ(shown[2].owner, 0u);
+    EXPECT_EQ(shown[2].caption, "App");
+    EXPECT_EQ(shown[2].text, "First\nMore");
+}
+
+TEST_F(ShellPathTest, ShellAboutFailsWhenTheBoxIsNotShown) {
+    constexpr GuestAddr base = 0x30000;
+    ASSERT_TRUE(memory.map_region(base, 0x2000, MemoryProtection::ReadWrite).is_ok());
+    const auto exports = create_shell_path_thunks(mgr);
+    const ExportEntry* about_w = find_shell_export(exports, "ShellAboutW");
+    ASSERT_NE(about_w, nullptr);
+    cpu::CpuState cpu;
+    cpu.init_long_mode();
+    cpu.gpr.rsp = base + 0x1800;
+    Marshaler m(memory);
+    m.attach_cpu(cpu);
+    ASSERT_TRUE(m.write_wide_string(base, "Viewer").is_ok());
+    cpu.gpr.rcx = 0;
+    cpu.gpr.rdx = base;
+    cpu.gpr.r8 = 0;
+    cpu.gpr.r9 = 0;
+
+    // No message box to show it with: failure.
+    set_last_error(0xDEAD);
+    about_w->handler(m);
+    EXPECT_EQ(cpu.gpr.rax, 0u);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_CALL_NOT_IMPLEMENTED);
+
+    // MessageBox refusing the box (e.g. an owner that is not a window) is
+    // ShellAbout's failure, with MessageBox's last error.
+    u32 calls = 0;
+    mgr.set_message_box([&](u64, const std::string&, const std::string&, u32) {
+        ++calls;
+        set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
+        return 0;
+    });
+    cpu.gpr.rcx = 0x7FFF0;
+    about_w->handler(m);
+    EXPECT_EQ(cpu.gpr.rax, 0u);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_WINDOW_HANDLE);
+    EXPECT_EQ(calls, 1u);
+
+    // szApp is required (its error needs an oracle row); nothing is shown.
+    cpu.gpr.rcx = 0;
+    cpu.gpr.rdx = 0;
+    about_w->handler(m);
+    EXPECT_EQ(cpu.gpr.rax, 0u);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_PARAMETER);
+    EXPECT_EQ(calls, 1u);
+}
+
+// Windows exports unsuffixed shell32 names (SHBrowseForFolder,
+// ShellExecuteEx, ...) at the same address as one suffixed variant; old
+// installers (Win32 Cabinet Self-Extractor) GetProcAddress the bare name.
+// Every alias, ordinal and target comes from the real DLL's export table.
+TEST_F(ShellPathTest, UnsuffixedAliasesMatchWindowsExportTable) {
+    std::ifstream in(std::string(VITREO_ORACLE_PROBE_DIR) + "/shell32_export_aliases.expected");
+    ASSERT_TRUE(in.good());
+    auto exports = create_shell_path_thunks(mgr);
+    auto find = [&](const std::string& name) {
+        return std::find_if(exports.entries.begin(), exports.entries.end(),
+                            [&](const ExportEntry& e) { return e.name == name; });
+    };
+    usize checked = 0;
+    for (std::string line; std::getline(in, line);) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream fields(line);
+        std::string alias, target;
+        unsigned alias_ord = 0, target_ord = 0;
+        ASSERT_TRUE(fields >> alias >> alias_ord >> target >> target_ord) << line;
+        const auto a = find(alias);
+        const auto t = find(target);
+        ASSERT_NE(a, exports.entries.end()) << alias;
+        ASSERT_NE(t, exports.entries.end()) << target;
+        EXPECT_EQ(a->ordinal, alias_ord) << alias;
+        EXPECT_EQ(t->ordinal, target_ord) << target;
+        EXPECT_EQ(a->stdcall_bytes, t->stdcall_bytes) << alias;
+        EXPECT_FALSE(a->internal) << alias;
+        ++checked;
+    }
+    EXPECT_EQ(checked, 9u);
 }

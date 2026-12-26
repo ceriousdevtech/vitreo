@@ -7,29 +7,33 @@
 ///
 /// A contiguous slice of the table that make_ntdll_ext_exports builds
 /// (see ntdll_registration.cpp). The slice boundaries follow the table's
-/// registration order, which is load-bearing: ordinals come from the
+/// registration order, which matters: ordinals come from the
 /// running `ordinal++` counter and ModuleManager derives the service
 /// veneers from entry order. Do not reorder entries or call the parts out
 /// of order.
 
+#include "winapi/system/ntdll/nt_thread_information.hpp"
+#include "winapi/system/ntdll/nt_debug_services.hpp"
 #include "winapi/system/ntdll/ntdll_registration_parts.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/core/export_table.hpp"
+#include "winapi/system/ntdll/nt_query_attributes_file.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/advapi32/security/security.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 #include <atomic>
 #include <cstdio>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 
-using namespace ntdll;
+namespace {
 
-void append_native_services_exports(NtdllExtManager& mgr,
-                                    DllExports& exports, u16& ordinal) {
-    // NtDuplicateObject is the native same-process primitive behind
-    // DuplicateHandle.  Native callers use HANDLE attributes (OBJ_INHERIT)
-    // instead of a BOOL, but the duplicated object must share the same owner
-    // and lifetime machinery as its Win32 counterpart.
-    auto nt_duplicate_object = [&mgr](Marshaler& m) {
+// NtDuplicateObject is the native same-process primitive behind
+// DuplicateHandle.  Native callers use HANDLE attributes (OBJ_INHERIT)
+// instead of a BOOL, but the duplicated object must share the same owner
+// and lifetime machinery as its Win32 counterpart.
+void ntdll_NtDuplicateObject(Marshaler& m, NtdllExtManager& mgr) {
             VITREO_TRACE("[ntdll] NtDuplicateObject enter\n");
             constexpr u32 kDuplicateCloseSource = 0x00000001;
             constexpr u32 kDuplicateSameAccess = 0x00000002;
@@ -100,8 +104,13 @@ void append_native_services_exports(NtdllExtManager& mgr,
                     source, flags, access);
             } else if ((type == HandleType::Thread ||
                         source == kCurrentThread) &&
-                       (options & kDuplicateSameAccess) != 0 &&
                        mgr.thread_manager() != nullptr) {
+                // With or without DUPLICATE_SAME_ACCESS: duplicating the
+                // current-thread pseudo-handle with an explicit DesiredAccess
+                // is how a thread obtains a real handle to itself (Learn,
+                // DuplicateHandle / GetCurrentThread). Thread handles carry
+                // no per-handle access mask here, so the duplicate is not
+                // narrowed to DesiredAccess.
                 duplicate = mgr.thread_manager()->duplicate_thread_handle(
                     source);
                 if (duplicate == INVALID_HANDLE) duplicate = NULL_HANDLE;
@@ -125,19 +134,76 @@ void append_native_services_exports(NtdllExtManager& mgr,
                 return;
             }
             m.set_return(nt_status::STATUS_SUCCESS);
-        };
+}
 
-    // Mandatory basic-interception native services. A sandbox resolves
-    // these before the target runs.
-    add_unsupported_service(exports, ordinal, "NtOpenThread", 16, 0);
-    add_unsupported_service(exports, ordinal, "NtOpenProcess", 16, 0);
-    add_unsupported_service(exports, ordinal, "NtOpenProcessToken", 12, 2);
-    exports.entries.push_back(ExportEntry{
-        "NtSetInformationThread", ordinal++,
-        [&mgr](Marshaler& m) {
-            if (static_cast<u32>(m.arg(1)) == kThreadHideFromDebugger) {
+void ntdll_NtSetInformationThread(Marshaler& m, NtdllExtManager& mgr) {
+            // The class check comes first; with no buffer each class has
+            // its own status (nt_debug_services_probe "setthread class=").
+            // ThreadHideFromDebugger is the class that takes none.
+            const u32 info_class = static_cast<u32>(m.arg(1));
+            if (info_class == kThreadHideFromDebugger) {
                 thread_hide_information(m, mgr, true);
                 return;
+            }
+            if (info_class == 4) {  // ThreadAffinityMask
+                ntdll::set_thread_affinity_information(m, mgr);
+                return;
+            }
+            // Every other class: Windows' class, length, buffer and handle
+            // checks (set_information_thread_probe, generated table).
+            const GuestAddr buffer = m.arg_ptr(2);
+            const u32 length = static_cast<u32>(m.arg(3));
+            bool zero_buffer = true;
+            for (u32 i = 0; buffer != 0 && i < length && i < 0x40; ++i) {
+                if (m.memory().read_u8(buffer + i).value_or(0) != 0) { zero_buffer = false; break; }
+            }
+            const Handle handle = static_cast<Handle>(m.arg(0));
+            ntdll::SetThreadHandleKind kind = ntdll::SetThreadHandleKind::Thread;
+            if (handle != ThreadManager::get_current_thread()) {
+                const auto type = mgr.handle_table() ? mgr.handle_table()->get_type(handle)
+                                                     : HandleType::Invalid;
+                if (handle == 0xFFFFFFFFu) kind = ntdll::SetThreadHandleKind::WrongType;
+                else if (type == HandleType::Invalid) kind = ntdll::SetThreadHandleKind::Invalid;
+                else if (type != HandleType::Thread) kind = ntdll::SetThreadHandleKind::WrongType;
+            }
+            if (const auto status = ntdll::set_thread_measured_status(
+                    info_class, length, buffer == 0, zero_buffer, kind, m.cpu_is_64bit())) {
+                m.set_return(*status);
+                return;
+            }
+            if (info_class == 5) {  // ThreadImpersonationToken: HANDLE
+                // SetThreadToken (Learn) is this class: a NULL token reverts
+                // the thread, otherwise the handle must be an impersonation
+                // token opened with TOKEN_IMPERSONATE.
+                SecurityStubs* stubs = mgr.file_manager() ? mgr.file_manager()->security_stubs()
+                                                          : nullptr;
+                u64 token_value = 0;
+                if (m.cpu_is_64bit()) {
+                    const auto t = m.memory().read_u64(buffer);
+                    if (t.is_err()) { m.set_return(nt_status::STATUS_ACCESS_VIOLATION); return; }
+                    token_value = t.value();
+                } else {
+                    const auto t = m.memory().read_u32(buffer);
+                    if (t.is_err()) { m.set_return(nt_status::STATUS_ACCESS_VIOLATION); return; }
+                    token_value = t.value();
+                }
+                if (stubs == nullptr) {
+                    m.set_return(nt_status::STATUS_NOT_IMPLEMENTED);
+                    return;
+                }
+                const Handle thread = handle == ThreadManager::get_current_thread()
+                                          ? static_cast<Handle>(0xFFFFFFFEu)
+                                          : handle;
+                u32 error = 0;
+                if (stubs->set_thread_token(thread, static_cast<Handle>(token_value), error)) {
+                    m.set_return(nt_status::STATUS_SUCCESS);
+                    return;
+                }
+                switch (error) {
+                case error_codes::ERROR_ACCESS_DENIED: m.set_return(0xC0000022u); return;
+                case error_codes::ERROR_BAD_TOKEN_TYPE: m.set_return(0xC00000A8u); return;
+                default: m.set_return(nt_status::STATUS_INVALID_HANDLE); return;
+                }
             }
             static std::atomic<bool> warned{false};
             if (!warned.exchange(true)) {
@@ -145,33 +211,75 @@ void append_native_services_exports(NtdllExtManager& mgr,
                     static_cast<u32>(m.arg(1)));
             }
             m.set_return(nt_status::STATUS_NOT_IMPLEMENTED);
-        }, 16
-    });
-    add_unsupported_service(exports, ordinal, "NtOpenThreadToken", 16, 3);
-    add_unsupported_service(exports, ordinal, "NtOpenProcessTokenEx", 16, 3);
-    add_unsupported_service(exports, ordinal, "NtOpenThreadTokenEx", 20, 4);
+}
+
+void ntdll_NtQueryAttributesFile(Marshaler& m) { query_attributes_file(m, query_attributes_file_host()); }
+
+void ntdll_NtQueryFullAttributesFile(Marshaler& m) {
+            query_full_attributes_file(m, query_attributes_file_host());
+}
+
+// The ordinals in these tables are placeholders: each appended row takes
+// the next value of the running `ordinal` counter, in row order, exactly as
+// each `ordinal++` push did (number_appended_rows).
+constexpr ExportRow<NtdllExtManager> kSetInformationThreadExports[] = {
+    row<NtdllExtManager, ntdll_NtSetInformationThread>("NtSetInformationThread", 0, 16),
+};
+
+// Policy-selected services used by filesystem, registry, and
+// signed-section dispatchers. NtCreateFile, NtOpenFile,
+// NtSetInformationFile, and NtCreateKey already have implementations.
+constexpr ExportRow<void> kQueryAttributesFileExports[] = {
+    row<void, ntdll_NtQueryAttributesFile>("NtQueryAttributesFile", 0, 8),
+    row<void, ntdll_NtQueryFullAttributesFile>("NtQueryFullAttributesFile", 0, 8),
+};
+
+constexpr ExportRow<NtdllExtManager> kDuplicateObjectExports[] = {
+    row<NtdllExtManager, ntdll_NtDuplicateObject>("NtDuplicateObject", 0, 28),
+};
+
+// Gives the entries appended since @p first the running ordinals, in order.
+void number_appended_rows(DllExports& exports, usize first, u16& ordinal) {
+    for (usize i = first; i < exports.entries.size(); ++i) {
+        exports.entries[i].ordinal = ordinal++;
+    }
+}
+
+}  // namespace
+
+void append_native_services_exports(NtdllExtManager& mgr,
+                                    DllExports& exports, u16& ordinal) {
+    // Mandatory basic-interception native services. A sandbox resolves
+    // these before the target runs.
+    add_unsupported_service(exports, ordinal, "NtOpenThread", 16, 0);
+    add_unsupported_service(exports, ordinal, "NtOpenProcess", 16, 0);
+    add_token_open_service(mgr, exports, ordinal, "NtOpenProcessToken", 12);
+    usize first = exports.entries.size();
+    append_rows(exports, kSetInformationThreadExports, mgr);
+    number_appended_rows(exports, first, ordinal);
+    add_token_open_service(mgr, exports, ordinal, "NtOpenThreadToken", 16);
+    add_token_open_service(mgr, exports, ordinal, "NtOpenProcessTokenEx", 16);
+    add_token_open_service(mgr, exports, ordinal, "NtOpenThreadTokenEx", 20);
     add_unsupported_service(exports, ordinal, "NtSuspendProcess", 4);
     add_unsupported_service(exports, ordinal, "NtResumeProcess", 4);
 
-    // Policy-selected services used by filesystem, registry, and
-    // signed-section dispatchers. NtCreateFile, NtOpenFile,
-    // NtSetInformationFile, and NtCreateKey already have implementations.
-    add_unsupported_service(exports, ordinal, "NtQueryAttributesFile", 8);
-    add_unsupported_service(exports, ordinal, "NtQueryFullAttributesFile", 8);
+    // NtQueryAttributesFile, NtQueryFullAttributesFile.
+    first = exports.entries.size();
+    append_rows(exports, kQueryAttributesFileExports);
+    number_appended_rows(exports, first, ordinal);
     add_unsupported_service(exports, ordinal, "NtOpenKey", 12, 0);
     add_unsupported_service(exports, ordinal, "NtOpenKeyEx", 16, 0);
 
-    // Object-manager directory lookup is a native service in every supported
-    // Windows user-mode ntdll.  Keep the export visible even while Vitreo's
-    // object namespace is incomplete; calls fail explicitly and leave the
-    // output handle null rather than masquerading as a successful open.
-    add_unsupported_service(exports, ordinal, "NtOpenDirectoryObject", 12, 0);
-    add_unsupported_service(exports, ordinal, "NtQueryDirectoryObject", 28);
-    add_unsupported_service(exports, ordinal, "NtOpenSymbolicLinkObject", 12, 0);
-    add_unsupported_service(exports, ordinal, "NtQuerySymbolicLinkObject", 12);
-    exports.entries.push_back(ExportEntry{
-        "NtDuplicateObject", ordinal++, nt_duplicate_object, 28});
+    // Object-manager directory and link services (nt_object_namespace.cpp)
+    // in the slots their stubs held.
+    add_namespace_open_service(mgr, exports, ordinal, "NtOpenDirectoryObject", 12);
+    add_namespace_open_service(mgr, exports, ordinal, "NtQueryDirectoryObject", 28);
+    add_namespace_open_service(mgr, exports, ordinal, "NtOpenSymbolicLinkObject", 12);
+    add_namespace_open_service(mgr, exports, ordinal, "NtQuerySymbolicLinkObject", 12);
+    first = exports.entries.size();
+    append_rows(exports, kDuplicateObjectExports, mgr);
+    number_appended_rows(exports, first, ordinal);
     add_unsupported_service(exports, ordinal, "NtTerminateThread", 8);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ntdll

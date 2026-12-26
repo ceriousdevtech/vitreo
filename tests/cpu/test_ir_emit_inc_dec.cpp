@@ -12,7 +12,7 @@ using namespace vitreo::cpu::jit;
 using namespace vitreo::cpu::jit::test::ir_emit;
 
 // =============================================================================
-// INC / DEC — CF preservation
+// INC / DEC -- CF preservation
 // =============================================================================
 
 // The defining property of INC/DEC is that they PRESERVE CF, so a test whose
@@ -81,7 +81,7 @@ TEST(IrEmit, IncDecPreserveTheIncomingCarry) {
 
 // INC with the carry forced by CLC/STC rather than computed. The captured CF
 // must come from the OVERLAY, which `emit_lazy_cf_to_call_tmp` consults before
-// any lazy-record fast path — `ADD; CLC; INC` must inherit the cleared carry,
+// any lazy-record fast path -- `ADD; CLC; INC` must inherit the cleared carry,
 // not the ADD's.
 TEST(IrEmit, IncInheritsAForcedCarryFromClcStc) {
     REQUIRE_IR_GATE();
@@ -117,7 +117,7 @@ TEST(IrEmit, IncInheritsAForcedCarryFromClcStc) {
         JitCompiler jit(memory);
         BasicBlock block = decode_bytes(c.second);
         // CLC/STC are not in the frontend's op set, so this block goes to
-        // Tier 0 — which is the point: the comparison still has to hold, and
+        // Tier 0 -- which is the point: the comparison still has to hold, and
         // when CLC/STC do land the same assertion covers Tier 1.
         CompiledBlock* compiled = jit.compile(block);
         ASSERT_NE(compiled, nullptr) << c.first;

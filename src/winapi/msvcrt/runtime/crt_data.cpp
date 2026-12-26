@@ -2,14 +2,15 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 
 #include "crt_data.hpp"
+#include "crt_init.hpp"
 #include "core/memory/guest_memory.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include <algorithm>
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 u16 CrtDataBlock::ctype_bits(u8 ch) noexcept {
     // The "C" locale table. Bytes >= 0x80 classify as nothing, matching the
@@ -61,7 +62,7 @@ bool CrtDataBlock::initialize(GuestMemory& memory, u64 base, std::string_view cm
         extent += cmd_len;
     }
     u64 wide_offset = WCMDLINE_STR_OFFSET;
-    if (wide_bytes > REGION_SIZE - WCMDLINE_STR_OFFSET) {
+    if (wide_bytes > WCMDLINE_STR_END - WCMDLINE_STR_OFFSET) {
         extent = (extent + sizeof(u16) - 1) & ~(sizeof(u16) - 1);
         wide_offset = extent;
         extent += wide_bytes;
@@ -81,7 +82,7 @@ bool CrtDataBlock::initialize(GuestMemory& memory, u64 base, std::string_view cm
     // Initialize _adjust_fdiv = 0 (no FDIV bug workaround)
     (void)memory.write_u32(base + ADJUST_FDIV_OFFSET, 0);
 
-    // Initialize _acmdln — write command line string at CMDLINE_STR_OFFSET,
+    // Initialize _acmdln -- write command line string at CMDLINE_STR_OFFSET,
     // then store its guest address at ACMDLN_OFFSET.
     const char* cmd_src = m_command_line.data();
     for (usize i = 0; i < cmd_len; ++i) {
@@ -133,12 +134,12 @@ bool CrtDataBlock::initialize(GuestMemory& memory, u64 base, std::string_view cm
     // Align string storage for the per-arg copies.
     string_cursor = (string_cursor + 3u) & ~usize{3};
 
-    std::vector<u32> arg_addrs;
+    std::vector<u64> arg_addrs;
     arg_addrs.reserve(args.size());
     for (const auto& arg : args) {
         const usize need = arg.size() + 1;
         if (string_cursor + need > ARGV_TABLE_OFFSET) break;
-        const u32 addr = static_cast<u32>(base + string_cursor);
+        const u64 addr = base + string_cursor;
         for (usize i = 0; i < arg.size(); ++i) {
             (void)memory.write_u8(base + string_cursor + i,
                                   static_cast<u8>(arg[i]));
@@ -149,18 +150,30 @@ bool CrtDataBlock::initialize(GuestMemory& memory, u64 base, std::string_view cm
     }
     if (arg_addrs.empty()) {
         // Fall back to pointing argv[0] at the _acmdln string.
-        arg_addrs.push_back(static_cast<u32>(base + narrow_offset));
+        arg_addrs.push_back(base + narrow_offset);
     }
 
-    for (usize i = 0; i < arg_addrs.size(); ++i) {
-        (void)memory.write_u32(base + ARGV_TABLE_OFFSET + i * 4, arg_addrs[i]);
+    // `char** __argv` holds pointer-width entries: 4-byte ones in the x86
+    // table, 8-byte ones in the x64 table (a 4-byte table read by an x64
+    // guest pairs two string pointers into one bogus address).
+    if (m_guest_64bit) {
+        for (usize i = 0; i < arg_addrs.size(); ++i) {
+            (void)memory.write_u64(base + ARGV64_TABLE_OFFSET + i * 8, arg_addrs[i]);
+        }
+        (void)memory.write_u64(base + ARGV64_TABLE_OFFSET + arg_addrs.size() * 8, 0);
+        (void)memory.write_u64(base + ARGV_VAR_OFFSET, base + ARGV64_TABLE_OFFSET);
+    } else {
+        for (usize i = 0; i < arg_addrs.size(); ++i) {
+            (void)memory.write_u32(base + ARGV_TABLE_OFFSET + i * 4,
+                                   static_cast<u32>(arg_addrs[i]));
+        }
+        (void)memory.write_u32(
+            base + ARGV_TABLE_OFFSET + arg_addrs.size() * 4, 0);
+        (void)memory.write_u32(base + ARGV_VAR_OFFSET,
+                               static_cast<u32>(base + ARGV_TABLE_OFFSET));
     }
-    (void)memory.write_u32(
-        base + ARGV_TABLE_OFFSET + arg_addrs.size() * 4, 0);
     (void)memory.write_u32(base + ARGC_OFFSET,
                            static_cast<u32>(arg_addrs.size()));
-    (void)memory.write_u32(base + ARGV_VAR_OFFSET,
-                           static_cast<u32>(base + ARGV_TABLE_OFFSET));
 
     // Modern UCRT FILE is opaque to callers. The backing cells exposed by
     // _get_stream_buffer_pointers start empty, which models unbuffered streams.
@@ -226,7 +239,7 @@ bool CrtDataBlock::initialize(GuestMemory& memory, u64 base, std::string_view cm
     (void)memory.write_u32(base + SETLC_ACTIVE_OFFSET, 0);
     (void)memory.write_u32(base + UNGUARDED_READLC_ACTIVE_OFFSET, 0);
 
-    // _HUGE / HUGE_VAL — IEEE-754 positive infinity (MSVC exports the double).
+    // _HUGE / HUGE_VAL -- IEEE-754 positive infinity (MSVC exports the double).
     constexpr u64 huge_bits = 0x7FF0000000000000ull;
     (void)memory.write_u64(base + HUGE_OFFSET, huge_bits);
 
@@ -243,10 +256,75 @@ bool CrtDataBlock::initialize(GuestMemory& memory, u64 base, std::string_view cm
                               static_cast<u32>(base + wide_offset));
     }
     (void)memory.write_u16(base + EMPTY_WSTRING_OFFSET, 0);
+    (void)memory.write_u64(base + PGMPTR_OFFSET, 0);    // NULL until argv is configured
+    (void)memory.write_u64(base + WPGMPTR_OFFSET, 0);
+
+    // `ioinfo* __pioinfo[64]`: array 0 exists from start-up, the others are
+    // NULL until a descriptor needs them; `ioinfo __badioinfo` is osfhnd -1,
+    // osfile FTEXT (0x80), pipech LF, the rest zero (msvcrt_ioinfo_probe).
+    {
+        const u64 slot = m_guest_64bit ? 8 : 4;
+        const u64 size = ioinfo_size(m_guest_64bit);
+        for (u32 i = 0; i < IOINFO_ARRAYS; ++i) {
+            const u64 value = i == 0 ? base + IOINFO0_OFFSET : 0;
+            if (m_guest_64bit) (void)memory.write_u64(base + PIOINFO_OFFSET + i * slot, value);
+            else (void)memory.write_u32(base + PIOINFO_OFFSET + i * slot, static_cast<u32>(value));
+        }
+        for (u32 i = 0; i < IOINFO_ARRAY_ELTS; ++i) {
+            write_closed_ioinfo(memory, base + IOINFO0_OFFSET + i * size, m_guest_64bit, true);
+        }
+        for (u64 k = 0; k < size; ++k) (void)memory.write_u8(base + BADIOINFO_OFFSET + k, 0);
+        for (u64 k = 0; k < slot; ++k) (void)memory.write_u8(base + BADIOINFO_OFFSET + k, 0xFF);
+        (void)memory.write_u8(base + BADIOINFO_OFFSET + slot, 0x80);
+        (void)memory.write_u8(base + BADIOINFO_OFFSET + slot + 1, 0x0A);
+    }
+
+    // `int _sys_nerr` and `char* _sys_errlist[]`: msvcrt's classic message
+    // table, indices 0.._sys_nerr where the last is "Unknown error"
+    // (msvcrt_staples_probe sys_errlist rows; same text on x86 and x64).
+    (void)memory.write_u32(base + SYS_NERR_OFFSET, static_cast<u32>(SYS_NERR_VALUE));
+    {
+        u64 cursor = SYS_ERRLIST_STR_OFFSET;
+        const u64 slot = m_guest_64bit ? 8 : 4;
+        for (i32 i = 0; i <= SYS_NERR_VALUE; ++i) {
+            const char* text = crt_errno_message(i, true);
+            const u64 at = base + cursor;
+            for (usize k = 0;; ++k) {
+                (void)memory.write_u8(at + k, static_cast<u8>(text[k]));
+                if (text[k] == '\0') { cursor += k + 1; break; }
+            }
+            if (m_guest_64bit) {
+                (void)memory.write_u64(base + SYS_ERRLIST_OFFSET + i * slot, at);
+            } else {
+                (void)memory.write_u32(base + SYS_ERRLIST_OFFSET + i * slot,
+                                       static_cast<u32>(at));
+            }
+        }
+    }
 
     m_base = base;
     m_initialized = true;
     return true;
+}
+
+void CrtDataBlock::write_closed_ioinfo(GuestMemory& memory, u64 entry, bool is_64bit,
+                                       bool first_array) {
+    const u64 ptr = is_64bit ? 8 : 4;
+    const u64 size = ioinfo_size(is_64bit);
+    for (u64 k = 0; k < size; ++k) (void)memory.write_u8(entry + k, 0);
+    for (u64 k = 0; k < ptr; ++k) (void)memory.write_u8(entry + k, 0xFF);   // osfhnd -1
+    (void)memory.write_u8(entry + ptr + 1, 0x0A);                            // pipech LF
+    (void)memory.write_u8(entry + ptr + 2, first_array ? 0x0A : 0);         // pipech2
+    (void)memory.write_u8(entry + ptr + 3, first_array ? 0x0A : 0);
+    const u64 lockinit = is_64bit ? 12 : 8;
+    (void)memory.write_u32(entry + lockinit, 4);
+    const u64 cs = lockinit + 4;
+    for (u64 k = 0; k < ptr; ++k) (void)memory.write_u8(entry + cs + k, 0xFF);  // DebugInfo
+    (void)memory.write_u32(entry + cs + ptr, 0xFFFFFFFFu);                       // LockCount
+    // RecursionCount, OwningThread, LockSemaphore 0; SpinCount 4000.
+    const u64 spin = cs + ptr + 4 + 4 + ptr + ptr;
+    if (is_64bit) (void)memory.write_u64(entry + spin, 4000);
+    else (void)memory.write_u32(entry + spin, 4000);
 }
 
 u64 CrtDataBlock::resolve_data_import(std::string_view name) const {
@@ -268,6 +346,12 @@ u64 CrtDataBlock::resolve_data_import(std::string_view name) const {
     if (name == "_wcmdln") {
         return wcmdln_addr();
     }
+    if (name == "_pgmptr") {
+        return pgmptr_addr();
+    }
+    if (name == "_wpgmptr") {
+        return wpgmptr_addr();
+    }
     if (name == "_HUGE") {
         return huge_addr();
     }
@@ -283,6 +367,14 @@ u64 CrtDataBlock::resolve_data_import(std::string_view name) const {
     if (name == "__initenv") {
         return initenv_addr();
     }
+    if (name == "__pioinfo") return pioinfo_addr();
+    if (name == "__badioinfo") return badioinfo_addr();
+    if (name == "_sys_nerr") return sys_nerr_addr();
+    if (name == "_sys_errlist") return sys_errlist_addr();
+    if (name == "_daylight") return daylight_addr();
+    if (name == "_timezone") return timezone_addr();
+    if (name == "_dstbias") return dstbias_addr();
+    if (name == "_tzname") return tzname_addr();
     if (name == "__winitenv") {
         return winitenv_addr();
     }
@@ -303,4 +395,4 @@ u64 CrtDataBlock::resolve_data_import(std::string_view name) const {
     return 0;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

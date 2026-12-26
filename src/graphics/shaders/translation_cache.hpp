@@ -24,9 +24,10 @@
 /// header, length, key or payload checksum does not match (a torn write
 /// after power loss, a foreign file) is a miss and is removed. Two
 /// processes storing one key write the same bytes. The cache is bounded:
-/// past kMaxBytes the oldest files (by modification time, every translator
-/// hash's directory together) are removed down to three quarters of it, at
-/// startup and after every kPruneEvery stores.
+/// past kMaxBytes the least recently used files (by modification time, which
+/// a hit refreshes at most every ten minutes; every translator hash's
+/// directory together) are removed down to three quarters of it, at startup
+/// and after every kPruneEvery stores.
 
 #include <vitreo/common.hpp>
 
@@ -100,7 +101,10 @@ private:
 
 class TranslationCache {
 public:
-    static constexpr u64 kMaxBytes = 1ull << 30;  // 1 GiB per capsule
+    /// 4 GiB of (LZ4-compressed) entries per capsule: a large game's
+    /// working set (tens of thousands of pipelines) fits, so a launch finds
+    /// what the last one translated instead of re-translating most of it.
+    static constexpr u64 kMaxBytes = 4ull << 30;
     static constexpr u32 kPruneEvery = 2048;
 
     static TranslationCache& instance();

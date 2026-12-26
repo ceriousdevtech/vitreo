@@ -13,12 +13,13 @@
 
 #include "winapi/msvcrt/io/crt_printf.hpp"
 
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/thunk_registry.hpp"
 #include "winapi/msvcrt/memory/crt_memory.hpp"
 
 #include <limits>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 namespace {
 
@@ -323,6 +324,178 @@ int msvcrt_vsprintf_p(Call c, GuestAddr buffer, usize count, GuestAddr format,
 
 void ret(Marshaler& m, int value) { m.set_return(static_cast<u32>(value)); }
 
+// ---- export handlers -------------------------------------------------------------
+
+// ---- UCRT __stdio_common_* (corecrt_stdio_config.h options) ----------------
+// `unsigned __int64 _Options` occupies two slots on x86.
+u64 options_of(Marshaler& m) {
+    return m.cpu_is_64bit() ? m.arg(0)
+                            : (m.arg(0) & 0xFFFFFFFFULL) | (m.arg(1) << 32);
+}
+usize base_of(Marshaler& m) { return m.cpu_is_64bit() ? 1 : 2; }
+
+// int __stdio_common_vsprintf(u64 options, char* buffer, size_t count,
+//                             const char* format, _locale_t, va_list)
+template <bool wide>
+void ucrt_common_vsprintf(Marshaler& m, CrtMemoryManager& mm) {
+    const usize b = base_of(m);
+    Call c{m, mm, Flavor::Ucrt, wide, Processor::Standard, options_of(m)};
+    ret(m, ucrt_vsprintf(c, m.arg_ptr(b), static_cast<usize>(m.arg(b + 1)),
+                         m.arg_ptr(b + 2), ArgCursor::va_list_at(m.arg_ptr(b + 4))));
+}
+
+template <bool wide>
+void ucrt_common_vsprintf_p(Marshaler& m, CrtMemoryManager& mm) {
+    const usize b = base_of(m);
+    Call c{m, mm, Flavor::Ucrt, wide, Processor::Positional, options_of(m)};
+    ret(m, ucrt_vsprintf(c, m.arg_ptr(b), static_cast<usize>(m.arg(b + 1)),
+                         m.arg_ptr(b + 2), ArgCursor::va_list_at(m.arg_ptr(b + 4))));
+}
+
+template <bool wide>
+void ucrt_common_vsprintf_s(Marshaler& m, CrtMemoryManager& mm) {
+    const usize b = base_of(m);
+    Call c{m, mm, Flavor::Ucrt, wide, Processor::Validating, options_of(m)};
+    ret(m, ucrt_vsprintf_s(c, m.arg_ptr(b), static_cast<usize>(m.arg(b + 1)),
+                           m.arg_ptr(b + 2), ArgCursor::va_list_at(m.arg_ptr(b + 4))));
+}
+
+// int __stdio_common_vsnprintf_s(u64 options, char* buffer,
+//     size_t count, size_t max_count, const char* format, _locale_t,
+//     va_list)
+template <bool wide>
+void ucrt_common_vsnprintf_s(Marshaler& m, CrtMemoryManager& mm) {
+    const usize b = base_of(m);
+    Call c{m, mm, Flavor::Ucrt, wide, Processor::Validating, options_of(m)};
+    ret(m, ucrt_vsnprintf_s(c, m.arg_ptr(b), static_cast<usize>(m.arg(b + 1)),
+                            static_cast<usize>(m.arg(b + 2)), m.arg_ptr(b + 3),
+                            ArgCursor::va_list_at(m.arg_ptr(b + 5))));
+}
+
+// int _set_printf_count_output(int enable) / _get_printf_count_output(void)
+// (UCRT only; msvcrt.dll exports neither and never allows %n.)
+void crt__set_printf_count_output(Marshaler& m) {
+    const bool previous =
+        exchange_printf_count_output(static_cast<u32>(m.arg(0)) != 0);
+    m.set_return(previous ? 1u : 0u);
+}
+void crt__get_printf_count_output(Marshaler& m) {
+    m.set_return(printf_count_output_enabled() ? 1u : 0u);
+}
+
+// unsigned _set_output_format(unsigned format) / _get_output_format(void)
+// (msvcrt.dll only; Learn _set_output_format). Only _TWO_DIGIT_EXPONENT
+// (1) is defined; any other bit is rejected with EINVAL and leaves the
+// format alone, returning it (measured: set(3) after set(1) returns 1).
+void msvcrt__set_output_format(Marshaler& m, CrtMemoryManager& mm) {
+    const u32 format = static_cast<u32>(m.arg(0));
+    if ((format & ~1u) != 0) {
+        mm.set_errno(static_cast<u32>(kEINVAL));
+        m.set_return(msvcrt_output_format());
+        return;
+    }
+    m.set_return(exchange_msvcrt_output_format(format));
+}
+void msvcrt__get_output_format(Marshaler& m) {
+    m.set_return(msvcrt_output_format());
+}
+
+// ---- msvcrt.dll -----------------------------------------------------------
+// Every signature below is the msvcrt.dll export's (Learn: sprintf,
+// _snprintf, sprintf_s, _snprintf_s, _scprintf, _vsprintf_p families);
+// `swprintf` / `vswprintf` / `_swprintf` / `_vswprintf` are msvcrt's
+// pre-ISO forms without a count (the probe calls them that way).
+template <bool wide>
+Call msvcrt_call(Marshaler& m, CrtMemoryManager& mm) {
+    return Call{m, mm, Flavor::Msvcrt, wide};
+}
+
+// Unbounded: sprintf(buffer, format, ...) / vsprintf(buffer, format, va)
+template <bool wide, bool va>
+void msvcrt_export_unbounded(Marshaler& m, CrtMemoryManager& mm) {
+    ret(m, msvcrt_snprintf(msvcrt_call<wide>(m, mm), m.arg_ptr(0), std::numeric_limits<usize>::max(),
+                           m.arg_ptr(1), va ? ArgCursor::va_list_at(m.arg_ptr(2))
+                                            : ArgCursor::call_args(2)));
+}
+
+// (buffer, count, format, ...) / (buffer, count, format, va); @p rule is
+// msvcrt_snprintf, msvcrt_snprintf_c, msvcrt_vsnprintf_c, msvcrt_sprintf_s
+// or msvcrt_vsprintf_p.
+template <bool wide, auto rule, bool va>
+void msvcrt_export_counted(Marshaler& m, CrtMemoryManager& mm) {
+    ret(m, rule(msvcrt_call<wide>(m, mm), m.arg_ptr(0), static_cast<usize>(m.arg(1)),
+                m.arg_ptr(2), va ? ArgCursor::va_list_at(m.arg_ptr(3))
+                                 : ArgCursor::call_args(3)));
+}
+
+// (buffer, count, max_count, format, ...) / (..., va)
+template <bool wide, bool va>
+void msvcrt_export_snprintf_s(Marshaler& m, CrtMemoryManager& mm) {
+    ret(m, msvcrt_snprintf_s(msvcrt_call<wide>(m, mm), m.arg_ptr(0), static_cast<usize>(m.arg(1)),
+                             static_cast<usize>(m.arg(2)), m.arg_ptr(3),
+                             va ? ArgCursor::va_list_at(m.arg_ptr(4))
+                                : ArgCursor::call_args(4)));
+}
+
+// (format, ...) / (format, va)
+template <bool wide, bool va>
+void msvcrt_export_counting(Marshaler& m, CrtMemoryManager& mm) {
+    ret(m, count_only(msvcrt_call<wide>(m, mm), m.arg_ptr(0),
+                      va ? ArgCursor::va_list_at(m.arg_ptr(1))
+                         : ArgCursor::call_args(1)));
+}
+
+using Mm = CrtMemoryManager;
+
+constexpr ExportRow<Mm> kCrtPrintfExports[] = {
+    // UCRT, narrow then wide.
+    row<Mm, ucrt_common_vsprintf<false>>("__stdio_common_vsprintf", 0, 0),
+    row<Mm, ucrt_common_vsprintf_p<false>>("__stdio_common_vsprintf_p", 0, 0),
+    row<Mm, ucrt_common_vsprintf_s<false>>("__stdio_common_vsprintf_s", 0, 0),
+    row<Mm, ucrt_common_vsnprintf_s<false>>("__stdio_common_vsnprintf_s", 0, 0),
+    row<Mm, ucrt_common_vsprintf<true>>("__stdio_common_vswprintf", 0, 0),
+    row<Mm, ucrt_common_vsprintf_p<true>>("__stdio_common_vswprintf_p", 0, 0),
+    row<Mm, ucrt_common_vsprintf_s<true>>("__stdio_common_vswprintf_s", 0, 0),
+    row<Mm, ucrt_common_vsnprintf_s<true>>("__stdio_common_vsnwprintf_s", 0, 0),
+
+    row<Mm, crt__set_printf_count_output>("_set_printf_count_output", 0, 0),
+    row<Mm, crt__get_printf_count_output>("_get_printf_count_output", 0, 0),
+    row<Mm, msvcrt__set_output_format>("_set_output_format", 0, 0),
+    row<Mm, msvcrt__get_output_format>("_get_output_format", 0, 0),
+
+    // msvcrt.dll, narrow.
+    row<Mm, msvcrt_export_unbounded<false, false>>("sprintf", 0, 0),
+    row<Mm, msvcrt_export_unbounded<false, true>>("vsprintf", 0, 0),
+    row<Mm, msvcrt_export_counted<false, &msvcrt_snprintf, false>>("_snprintf", 0, 0),
+    row<Mm, msvcrt_export_counted<false, &msvcrt_snprintf, true>>("_vsnprintf", 0, 0),
+    row<Mm, msvcrt_export_counted<false, &msvcrt_snprintf, true>>("vsnprintf", 0, 0),
+    row<Mm, msvcrt_export_counted<false, &msvcrt_snprintf_c, false>>("_snprintf_c", 0, 0),
+    row<Mm, msvcrt_export_counted<false, &msvcrt_vsnprintf_c, true>>("_vsnprintf_c", 0, 0),
+    row<Mm, msvcrt_export_counted<false, &msvcrt_sprintf_s, false>>("sprintf_s", 0, 0),
+    row<Mm, msvcrt_export_counted<false, &msvcrt_sprintf_s, true>>("vsprintf_s", 0, 0),
+    row<Mm, msvcrt_export_counted<false, &msvcrt_vsprintf_p, true>>("_vsprintf_p", 0, 0),
+    row<Mm, msvcrt_export_snprintf_s<false, false>>("_snprintf_s", 0, 0),
+    row<Mm, msvcrt_export_snprintf_s<false, true>>("_vsnprintf_s", 0, 0),
+    row<Mm, msvcrt_export_counting<false, false>>("_scprintf", 0, 0),
+    row<Mm, msvcrt_export_counting<false, true>>("_vscprintf", 0, 0),
+
+    // msvcrt.dll, wide.
+    row<Mm, msvcrt_export_unbounded<true, false>>("swprintf", 0, 0),
+    row<Mm, msvcrt_export_unbounded<true, false>>("_swprintf", 0, 0),
+    row<Mm, msvcrt_export_unbounded<true, true>>("vswprintf", 0, 0),
+    row<Mm, msvcrt_export_unbounded<true, true>>("_vswprintf", 0, 0),
+    row<Mm, msvcrt_export_counted<true, &msvcrt_snprintf, false>>("_snwprintf", 0, 0),
+    row<Mm, msvcrt_export_counted<true, &msvcrt_snprintf, true>>("_vsnwprintf", 0, 0),
+    row<Mm, msvcrt_export_counted<true, &msvcrt_snprintf_c, false>>("_swprintf_c", 0, 0),
+    row<Mm, msvcrt_export_counted<true, &msvcrt_vsnprintf_c, true>>("_vswprintf_c", 0, 0),
+    row<Mm, msvcrt_export_counted<true, &msvcrt_sprintf_s, false>>("swprintf_s", 0, 0),
+    row<Mm, msvcrt_export_counted<true, &msvcrt_sprintf_s, true>>("vswprintf_s", 0, 0),
+    row<Mm, msvcrt_export_snprintf_s<true, false>>("_snwprintf_s", 0, 0),
+    row<Mm, msvcrt_export_snprintf_s<true, true>>("_vsnwprintf_s", 0, 0),
+    row<Mm, msvcrt_export_counting<true, false>>("_scwprintf", 0, 0),
+    row<Mm, msvcrt_export_counting<true, true>>("_vscwprintf", 0, 0),
+};
+
 } // namespace
 
 namespace crt_printf {
@@ -355,169 +528,8 @@ void report_invalid(CrtMemoryManager& mm, Flavor flavor, i32 error) {
 
 DllExports create_crt_printf_thunks(CrtMemoryManager& mm) {
     DllExports exports;
-    auto add = [&exports](const char* name, std::function<void(Marshaler&)> fn) {
-        exports.entries.push_back({name, 0, std::move(fn), 0});
-    };
-
-    // ---- UCRT __stdio_common_* (corecrt_stdio_config.h options) ----------------
-    // `unsigned __int64 _Options` occupies two slots on x86.
-    auto options_of = [](Marshaler& m) -> u64 {
-        return m.cpu_is_64bit() ? m.arg(0)
-                                : (m.arg(0) & 0xFFFFFFFFULL) | (m.arg(1) << 32);
-    };
-    auto base_of = [](Marshaler& m) -> usize { return m.cpu_is_64bit() ? 1 : 2; };
-
-    for (const bool wide : {false, true}) {
-        // int __stdio_common_vsprintf(u64 options, char* buffer, size_t count,
-        //                             const char* format, _locale_t, va_list)
-        add(wide ? "__stdio_common_vswprintf" : "__stdio_common_vsprintf",
-            [&mm, wide, options_of, base_of](Marshaler& m) {
-                const usize b = base_of(m);
-                Call c{m, mm, Flavor::Ucrt, wide, Processor::Standard, options_of(m)};
-                ret(m, ucrt_vsprintf(c, m.arg_ptr(b), static_cast<usize>(m.arg(b + 1)),
-                                     m.arg_ptr(b + 2), ArgCursor::va_list_at(m.arg_ptr(b + 4))));
-            });
-        add(wide ? "__stdio_common_vswprintf_p" : "__stdio_common_vsprintf_p",
-            [&mm, wide, options_of, base_of](Marshaler& m) {
-                const usize b = base_of(m);
-                Call c{m, mm, Flavor::Ucrt, wide, Processor::Positional, options_of(m)};
-                ret(m, ucrt_vsprintf(c, m.arg_ptr(b), static_cast<usize>(m.arg(b + 1)),
-                                     m.arg_ptr(b + 2), ArgCursor::va_list_at(m.arg_ptr(b + 4))));
-            });
-        add(wide ? "__stdio_common_vswprintf_s" : "__stdio_common_vsprintf_s",
-            [&mm, wide, options_of, base_of](Marshaler& m) {
-                const usize b = base_of(m);
-                Call c{m, mm, Flavor::Ucrt, wide, Processor::Validating, options_of(m)};
-                ret(m, ucrt_vsprintf_s(c, m.arg_ptr(b), static_cast<usize>(m.arg(b + 1)),
-                                       m.arg_ptr(b + 2), ArgCursor::va_list_at(m.arg_ptr(b + 4))));
-            });
-        // int __stdio_common_vsnprintf_s(u64 options, char* buffer,
-        //     size_t count, size_t max_count, const char* format, _locale_t,
-        //     va_list)
-        add(wide ? "__stdio_common_vsnwprintf_s" : "__stdio_common_vsnprintf_s",
-            [&mm, wide, options_of, base_of](Marshaler& m) {
-                const usize b = base_of(m);
-                Call c{m, mm, Flavor::Ucrt, wide, Processor::Validating, options_of(m)};
-                ret(m, ucrt_vsnprintf_s(c, m.arg_ptr(b), static_cast<usize>(m.arg(b + 1)),
-                                        static_cast<usize>(m.arg(b + 2)), m.arg_ptr(b + 3),
-                                        ArgCursor::va_list_at(m.arg_ptr(b + 5))));
-            });
-    }
-
-    // int _set_printf_count_output(int enable) / _get_printf_count_output(void)
-    // (UCRT only; msvcrt.dll exports neither and never allows %n.)
-    add("_set_printf_count_output", [](Marshaler& m) {
-        const bool previous =
-            exchange_printf_count_output(static_cast<u32>(m.arg(0)) != 0);
-        m.set_return(previous ? 1u : 0u);
-    });
-    add("_get_printf_count_output", [](Marshaler& m) {
-        m.set_return(printf_count_output_enabled() ? 1u : 0u);
-    });
-
-    // unsigned _set_output_format(unsigned format) / _get_output_format(void)
-    // (msvcrt.dll only; Learn _set_output_format). Only _TWO_DIGIT_EXPONENT
-    // (1) is defined; any other bit is rejected with EINVAL and leaves the
-    // format alone, returning it (measured: set(3) after set(1) returns 1).
-    add("_set_output_format", [&mm](Marshaler& m) {
-        const u32 format = static_cast<u32>(m.arg(0));
-        if ((format & ~1u) != 0) {
-            mm.set_errno(static_cast<u32>(kEINVAL));
-            m.set_return(msvcrt_output_format());
-            return;
-        }
-        m.set_return(exchange_msvcrt_output_format(format));
-    });
-    add("_get_output_format", [](Marshaler& m) {
-        m.set_return(msvcrt_output_format());
-    });
-
-    // ---- msvcrt.dll -----------------------------------------------------------
-    // Every signature below is the msvcrt.dll export's (Learn: sprintf,
-    // _snprintf, sprintf_s, _snprintf_s, _scprintf, _vsprintf_p families);
-    // `swprintf` / `vswprintf` / `_swprintf` / `_vswprintf` are msvcrt's
-    // pre-ISO forms without a count (the probe calls them that way).
-    for (const bool wide : {false, true}) {
-        auto call = [&mm, wide](Marshaler& m) {
-            return Call{m, mm, Flavor::Msvcrt, wide};
-        };
-        // Unbounded: sprintf(buffer, format, ...) / vsprintf(buffer, format, va)
-        auto unbounded = [call](Marshaler& m, bool va) {
-            ret(m, msvcrt_snprintf(call(m), m.arg_ptr(0), std::numeric_limits<usize>::max(),
-                                   m.arg_ptr(1), va ? ArgCursor::va_list_at(m.arg_ptr(2))
-                                                    : ArgCursor::call_args(2)));
-        };
-        if (wide) {
-            add("swprintf", [unbounded](Marshaler& m) { unbounded(m, false); });
-            add("_swprintf", [unbounded](Marshaler& m) { unbounded(m, false); });
-            add("vswprintf", [unbounded](Marshaler& m) { unbounded(m, true); });
-            add("_vswprintf", [unbounded](Marshaler& m) { unbounded(m, true); });
-        } else {
-            add("sprintf", [unbounded](Marshaler& m) { unbounded(m, false); });
-            add("vsprintf", [unbounded](Marshaler& m) { unbounded(m, true); });
-        }
-
-        // (buffer, count, format, ...) / (buffer, count, format, va)
-        auto counted = [call](auto rule) {
-            return [call, rule](Marshaler& m, bool va) {
-                ret(m, rule(call(m), m.arg_ptr(0), static_cast<usize>(m.arg(1)),
-                            m.arg_ptr(2), va ? ArgCursor::va_list_at(m.arg_ptr(3))
-                                             : ArgCursor::call_args(3)));
-            };
-        };
-        auto legacy = counted([](const Call& c, GuestAddr b, usize n, GuestAddr f, ArgCursor a) {
-            return msvcrt_snprintf(c, b, n, f, a);
-        });
-        auto sn_c = counted([](const Call& c, GuestAddr b, usize n, GuestAddr f, ArgCursor a) {
-            return msvcrt_snprintf_c(c, b, n, f, a);
-        });
-        auto vsn_c = counted([](const Call& c, GuestAddr b, usize n, GuestAddr f, ArgCursor a) {
-            return msvcrt_vsnprintf_c(c, b, n, f, a);
-        });
-        auto secure = counted([](const Call& c, GuestAddr b, usize n, GuestAddr f, ArgCursor a) {
-            return msvcrt_sprintf_s(c, b, n, f, a);
-        });
-        auto positional = counted([](const Call& c, GuestAddr b, usize n, GuestAddr f, ArgCursor a) {
-            return msvcrt_vsprintf_p(c, b, n, f, a);
-        });
-        if (wide) {
-            add("_snwprintf", [legacy](Marshaler& m) { legacy(m, false); });
-            add("_vsnwprintf", [legacy](Marshaler& m) { legacy(m, true); });
-            add("_swprintf_c", [sn_c](Marshaler& m) { sn_c(m, false); });
-            add("_vswprintf_c", [vsn_c](Marshaler& m) { vsn_c(m, true); });
-            add("swprintf_s", [secure](Marshaler& m) { secure(m, false); });
-            add("vswprintf_s", [secure](Marshaler& m) { secure(m, true); });
-        } else {
-            add("_snprintf", [legacy](Marshaler& m) { legacy(m, false); });
-            add("_vsnprintf", [legacy](Marshaler& m) { legacy(m, true); });
-            add("vsnprintf", [legacy](Marshaler& m) { legacy(m, true); });
-            add("_snprintf_c", [sn_c](Marshaler& m) { sn_c(m, false); });
-            add("_vsnprintf_c", [vsn_c](Marshaler& m) { vsn_c(m, true); });
-            add("sprintf_s", [secure](Marshaler& m) { secure(m, false); });
-            add("vsprintf_s", [secure](Marshaler& m) { secure(m, true); });
-            add("_vsprintf_p", [positional](Marshaler& m) { positional(m, true); });
-        }
-
-        // (buffer, count, max_count, format, ...) / (..., va)
-        auto snprintf_s = [call](Marshaler& m, bool va) {
-            ret(m, msvcrt_snprintf_s(call(m), m.arg_ptr(0), static_cast<usize>(m.arg(1)),
-                                     static_cast<usize>(m.arg(2)), m.arg_ptr(3),
-                                     va ? ArgCursor::va_list_at(m.arg_ptr(4))
-                                        : ArgCursor::call_args(4)));
-        };
-        add(wide ? "_snwprintf_s" : "_snprintf_s", [snprintf_s](Marshaler& m) { snprintf_s(m, false); });
-        add(wide ? "_vsnwprintf_s" : "_vsnprintf_s", [snprintf_s](Marshaler& m) { snprintf_s(m, true); });
-
-        // (format, ...) / (format, va)
-        auto counting = [call](Marshaler& m, bool va) {
-            ret(m, count_only(call(m), m.arg_ptr(0),
-                              va ? ArgCursor::va_list_at(m.arg_ptr(1))
-                                 : ArgCursor::call_args(1)));
-        };
-        add(wide ? "_scwprintf" : "_scprintf", [counting](Marshaler& m) { counting(m, false); });
-        add(wide ? "_vscwprintf" : "_vscprintf", [counting](Marshaler& m) { counting(m, true); });
-    }
+    append_rows(exports, kCrtPrintfExports, mm);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

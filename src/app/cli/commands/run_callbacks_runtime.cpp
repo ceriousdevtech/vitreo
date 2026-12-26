@@ -2,27 +2,83 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 // CLI-002: guest-call boundaries for CRT initializers, exception filters, COM and modules
 
+#include "winapi/system/dbghelp/dbghelp.hpp"
+#include "winapi/system/dbghelp/dbghelp_internal.hpp"
+#include "winapi/system/xmllite/xmllite.hpp"
+#include "winapi/user32/user32_internal.hpp"
 #include "run_internal.hpp"
+#include "winapi/ui/comdlg32/comdlg32_guest_ui.hpp"
 #include "dll_registry_internal.hpp"
 #include "runtime/process/runtime_context.hpp"
 #include "runtime/execution/guest_run_loop.hpp"
+#include "runtime/execution/exception_dispatch32.hpp"
+#include "winapi/msvcrt/runtime/cxx_eh.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "hardware/contracts/bluetooth_host.hpp"
 #include "hardware/contracts/now_playing.hpp"
 #include "winapi/system/msi/msi_ui.hpp"
 #include "winapi/system/shlwapi/shlwapi.hpp"
+#include "winapi/system/shlwapi/shlwapi_path_extras.hpp"
+#include "winapi/system/shlwapi/shlwapi_path_staples.hpp"
 #include "winapi/common/c_specific_handler.hpp"
 #include <vitreo/diagnostics.hpp>
 
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace vitreo::cli {
+
+namespace {
+
+/// vulkan-1.dll's layer support (the Khronos loader's layer architecture):
+/// manifests from the capsule registry and file system and the process
+/// environment, layer DLLs through the module loader, layer code through
+/// guest calls.
+void install_vulkan_layer_services(cpu::CpuState& cpu, GuestMemory& memory, RuntimeContext& ctx) {
+    winapi::VulkanManager::LayerServices services;
+    winapi::vulkan_layers::use_registry(services.discovery, ctx.registry);
+    services.discovery.env = [&ctx](std::string_view name) -> std::optional<std::string> {
+        const auto value = ctx.env_mgr.get_variable(name);
+        if (value.is_err()) return std::nullopt;
+        return value.value();
+    };
+    services.discovery.read_file = [&ctx](std::string_view path) -> std::optional<std::string> {
+        const auto host = ctx.vfs.resolve_host_path(path);
+        if (host.is_err()) return std::nullopt;
+        std::ifstream file(host.value(), std::ios::binary);
+        if (!file) return std::nullopt;
+        return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    };
+    services.discovery.list_directory = [&ctx](std::string_view path) -> std::optional<std::vector<std::string>> {
+        const auto entries = ctx.vfs.list_dir(path);
+        if (entries.is_err()) return std::nullopt;
+        std::vector<std::string> names;
+        for (const auto& entry : entries.value()) names.push_back(entry.name);
+        return names;
+    };
+    services.elevated = [&ctx] { return ctx.elevation_state.is_elevated(); };
+    services.executable_path = [&ctx] { return std::string(ctx.module_mgr.main_module_path()); };
+    services.load_library = [&ctx](std::string_view path, u32 flags) { return ctx.module_mgr.load_library(path, flags); };
+    services.get_proc_address = [&ctx](GuestAddr module, std::string_view name) {
+        return ctx.module_mgr.get_proc_address(module, name);
+    };
+    services.free_library = [&ctx](GuestAddr module) { (void)ctx.module_mgr.free_library(module); };
+    services.guest_call = [&cpu, &memory, &ctx](GuestAddr function, const u64* args, usize count, bool wide) -> u64 {
+        cpu::CpuState& callback_cpu = active_guest_cpu_or(cpu);
+        return run_guest_callback(callback_cpu, memory, ctx.thunk_registry, ctx.process_mgr, function, args, count,
+                                  wide);
+    };
+    ctx.vulkan_mgr.set_layer_services(std::move(services));
+}
+
+} // namespace
 
 void install_crt_and_exception_callbacks(
     cpu::CpuState& cpu, GuestMemory& memory, RuntimeContext& ctx,
@@ -31,7 +87,7 @@ void install_crt_and_exception_callbacks(
     ctx.crt_init_mgr.set_initterm_callback(
         [&cpu, &memory, &ctx, is_64bit](GuestAddr func_addr) {
             cpu::CpuState& callback_cpu = active_guest_cpu_or(cpu);
-            // void (*init_func)(void) — no args, no return value used
+            // void (*init_func)(void) -- no args, no return value used
             u64 result = run_guest_callback(callback_cpu, memory, ctx.thunk_registry,
                                             ctx.process_mgr, func_addr, nullptr, 0, is_64bit);
             (void)result;
@@ -42,7 +98,7 @@ void install_crt_and_exception_callbacks(
     ctx.crt_init_mgr.set_initterm_e_callback(
         [&cpu, &memory, &ctx, is_64bit](GuestAddr func_addr) -> u64 {
             cpu::CpuState& callback_cpu = active_guest_cpu_or(cpu);
-            // int (*init_func)(void) — no args, return value is error code (0 = success)
+            // int (*init_func)(void) -- no args, return value is error code (0 = success)
             return run_guest_callback(callback_cpu, memory, ctx.thunk_registry,
                                       ctx.process_mgr, func_addr, nullptr, 0, is_64bit);
         }
@@ -83,6 +139,12 @@ void install_crt_and_exception_callbacks(
                                       true, completed);
         }
     );
+
+    // x86 msvcrt!__CxxFrameHandler3 runs unwind funclets during RtlUnwind.
+    winapi::set_cxx_guest_calls_provider([&cpu, &memory, &ctx]() {
+        return cxx_guest_calls_32(active_guest_cpu_or(cpu), memory,
+                                  ctx.thunk_registry, ctx.process_mgr, 0);
+    });
 
     ctx.crt_mem_mgr.set_void_callback(
         [&cpu, &memory, &ctx, is_64bit](GuestAddr func_addr) {
@@ -133,13 +195,23 @@ void install_crt_and_exception_callbacks(
 
     // Windows Installer: this process's custom-action host and its way to the
     // installer service (msi_service.hpp).
+    install_script_port(ctx, memory, is_64bit);
     install_msi_process_host(ctx, memory, is_64bit);
     // shlwapi's StrCmpN / StrCmpI family compares with this process's
     // CompareString.
     winapi::set_shlwapi_locale_strings(&ctx.locale_str_mgr);
+    // SHCreateStreamOnFileEx opens files through this process's file manager.
+    winapi::set_shlwapi_file_manager(&ctx.file_mgr);
+    // PathUnExpandEnvStrings reads this process's environment.
+    winapi::set_shlwapi_environment(&ctx.env_mgr);
+    // PathCompactPath measures text with this process's GDI.
+    winapi::set_shlwapi_gdi(&ctx.gdi_mgr);
 }
 
-void install_module_and_com_callbacks(
+namespace {
+
+/// combase (WinRT delegates, Bluetooth, Now Playing) and oleaut32 guest calls.
+void install_combase_and_oleaut32_callbacks(
     cpu::CpuState& cpu, GuestMemory& memory, RuntimeContext& ctx) {
     // Wire up dynamic module entrypoints (DllMain) for LoadLibrary/FreeLibrary.
     // This is used by ModuleManager when it maps real PE-backed DLLs from VFS.
@@ -215,7 +287,11 @@ void install_module_and_com_callbacks(
             }
             return out;
         });
+}
 
+/// IP Helper, FDI (cabinet) and SetupAPI guest calls.
+void install_network_and_setup_callbacks(
+    cpu::CpuState& cpu, GuestMemory& memory, RuntimeContext& ctx) {
     // IP Helper: NotifyIpInterfaceChange's initial notification runs the
     // guest callback on the registering thread; later changes run it on
     // guest worker threads the thread manager creates.
@@ -237,6 +313,43 @@ void install_module_and_com_callbacks(
         },
         &ctx.thread_mgr);
 
+    // GetAddrInfoExW completion routines run on a system thread, or on the
+    // thread that cancels the request.
+    ctx.ws2_mgr.set_lookup_routine_runner(
+        [&cpu, &memory, &ctx](GuestAddr routine, u32 error, GuestAddr overlapped, bool is_64bit,
+                              bool here) {
+            if (here) {
+                const u64 args[] = {error, 0, overlapped};
+                (void)run_guest_callback(active_guest_cpu_or(cpu), memory, ctx.thunk_registry,
+                                         ctx.process_mgr, routine, args, 3, is_64bit);
+                return;
+            }
+            u32 tid = 0;
+            const winapi::Handle thread = ctx.thread_mgr.create_thread(0, routine, error, 0, &tid);
+            if (thread == 0 || thread == winapi::INVALID_HANDLE) {
+                std::fprintf(stderr,
+                             "[ws2_32] no thread for a GetAddrInfoExW completion routine\n");
+                return;
+            }
+            if (auto* guest_thread = ctx.thread_mgr.get_thread(tid)) guest_thread->launched = true;
+            ctx.thread_mgr.run_async(tid, routine, error, 0, overlapped, 3);
+            ctx.thread_mgr.close_thread_handle(thread);
+        });
+
+    // Tree*NamedSecurityInfo report progress through FN_PROGRESS, which x86
+    // advapi32 calls __stdcall (file_security_tree_walk_probe);
+    // run_guest_callback restores the full CPU state either way.
+    ctx.sec_stubs.set_guest_call(
+        [&cpu, &memory, &ctx](GuestAddr func_addr, const u64* args,
+                              usize arg_count, bool is_mod_64bit) -> u64 {
+            cpu::CpuState& callback_cpu = active_guest_cpu_or(cpu);
+            bool completed_normally = false;
+            const u64 result = run_guest_callback(
+                callback_cpu, memory, ctx.thunk_registry, ctx.process_mgr,
+                func_addr, args, arg_count, is_mod_64bit, &completed_normally);
+            return completed_normally ? result : 0;
+        });
+
     // FDI drives the caller: FDICopy invokes its open/read/write/close/seek
     // and notification callbacks, all of which are DIAMONDAPI (__cdecl).
     // run_guest_callback saves and restores the full CPU state, so it is safe
@@ -257,6 +370,38 @@ void install_module_and_com_callbacks(
             }
             return result;
         });
+
+    // dbghelp's SymEnumerateModules callbacks (CALLBACK).
+    winapi::set_dbghelp_guest_call(
+        [&cpu, &memory, &ctx](u64 func_addr, const u64* args, usize arg_count, bool is_mod_64bit) -> u64 {
+            cpu::CpuState& callback_cpu = active_guest_cpu_or(cpu);
+            bool completed_normally = false;
+            const u64 result = run_guest_callback(
+                callback_cpu, memory, ctx.thunk_registry, ctx.process_mgr,
+                static_cast<GuestAddr>(func_addr), args, arg_count, is_mod_64bit, &completed_normally);
+            return completed_normally ? result : 0;
+        });
+
+    // dbghelp's file helpers (MakeSureDirectoryPathExists, SearchTreeForFile,
+    // FindExecutableImage, ...) work through the guest's kernel32 exports.
+    winapi::set_dbghelp_export_lookup([&ctx](const char* dll, const char* name) -> GuestAddr {
+        auto address = ctx.thunk_registry.get_thunk_address(dll, name);
+        return address.is_ok() ? address.value() : 0;
+    });
+
+    // XmlLite calls the caller's streams, resolver and IMalloc (COM, stdcall
+    // on x86) and keeps its objects in COM task memory.
+    winapi::xmllite::set_xmllite_runtime(winapi::xmllite::XmlLiteRuntime{
+        [&cpu, &memory, &ctx](GuestAddr func_addr, const u64* args, usize arg_count, bool is_mod_64bit) -> u64 {
+            cpu::CpuState& callback_cpu = active_guest_cpu_or(cpu);
+            bool completed_normally = false;
+            const u64 result = run_guest_callback(
+                callback_cpu, memory, ctx.thunk_registry, ctx.process_mgr,
+                func_addr, args, arg_count, is_mod_64bit, &completed_normally);
+            return completed_normally ? result : 0x80004005ull;  // E_FAIL
+        },
+        [&ctx](u64 size) { return ctx.com_task_memory_mgr.allocate(size); },
+        [&ctx](GuestAddr p) { ctx.com_task_memory_mgr.free(p); }});
 
     // SetupAPI's PSP_FILE_CALLBACKs (queue commits, SetupIterateCabinet)
     // are WINAPI; run_guest_callback serves either convention. Their
@@ -284,7 +429,11 @@ void install_module_and_com_callbacks(
         return static_cast<GuestAddr>(
             ctx.vmm.virtual_alloc(0, size, kCommitReserve, kReadWrite));
     };
+}
 
+/// DllMain / TLS-callback guest calls for the module loader.
+void install_module_loader_callback(
+    cpu::CpuState& cpu, GuestMemory& memory, RuntimeContext& ctx) {
     ctx.module_mgr.set_guest_call(
         [&cpu, &memory, &ctx](GuestAddr func_addr, const u64* args, usize arg_count, bool is_mod_64bit) -> u64 {
             cpu::CpuState& callback_cpu = active_guest_cpu_or(cpu);
@@ -330,6 +479,10 @@ void install_module_and_com_callbacks(
                 std::fprintf(stderr, "\n");
             }
             bool completed_normally = false;
+            // The loader's frame around an initializer takes what it raises
+            // (seh_callback_unhandled_probe dllmain: LoadLibrary NULL, 1114).
+            const CallbackExceptionPolicyScope loader_frame(
+                CallbackExceptionPolicy::Swallow);
             u64 result = run_guest_callback(callback_cpu, memory, ctx.thunk_registry,
                                             ctx.process_mgr, func_addr, args, arg_count,
                                             is_mod_64bit, &completed_normally);
@@ -342,7 +495,11 @@ void install_module_and_com_callbacks(
             return result;
         }
     );
+}
 
+/// DirectDraw, DirectWrite, GLU, GDI, DirectInput, DirectSound, VfW, AVIFile and oledlg guest calls.
+void install_graphics_and_media_callbacks(
+    cpu::CpuState& cpu, GuestMemory& memory, RuntimeContext& ctx) {
     // DirectDraw enumeration callbacks (EnumDisplayModes) run guest code.
     ctx.ddraw_mgr.set_guest_call(
         [&cpu, &memory, &ctx](GuestAddr func_addr, const u64* args,
@@ -390,6 +547,9 @@ void install_module_and_com_callbacks(
 
     // DirectInput EnumDevices invokes LPDIENUMDEVICESCALLBACKA/W.
     ctx.com_mgr.set_direct_input_manager(&ctx.dinput_mgr);
+    ctx.dinput_mgr.set_module_loader([&ctx](std::string_view dll) {
+        (void)ctx.module_mgr.ensure_static_import_module(dll);
+    });
     ctx.dinput_mgr.set_guest_call(
         [&cpu, &memory, &ctx](GuestAddr func_addr, const u64* args,
                               usize arg_count, bool is_mod_64bit) -> u64 {
@@ -427,6 +587,18 @@ void install_module_and_com_callbacks(
         }
     );
 
+    // comdlg32's guest-HWND dialogs (Find / Replace, the hooked Font
+    // dialog) call user32/gdi32/kernel32 exports and run the caller's hooks.
+    winapi::set_comdlg32_guest_call(
+        [&cpu, &memory, &ctx](GuestAddr func_addr, const u64* args,
+                              usize arg_count, bool is_mod_64bit) -> u64 {
+            cpu::CpuState& callback_cpu = active_guest_cpu_or(cpu);
+            return run_guest_callback(callback_cpu, memory, ctx.thunk_registry,
+                                      ctx.process_mgr, func_addr, args,
+                                      arg_count, is_mod_64bit, nullptr);
+        }
+    );
+
     // oledlg calls user32/kernel32/ole32 through their guest exports and
     // runs the caller's LPFNOLEUIHOOK.
     ctx.oledlg_mgr.set_guest_call(
@@ -438,7 +610,11 @@ void install_module_and_com_callbacks(
                                       arg_count, is_mod_64bit, nullptr);
         }
     );
+}
 
+/// dnsapi, MSI UI, kernel32 extensions, file ops, locale, oleaut32 Invoke and COM marshaling guest calls.
+void install_system_api_callbacks(
+    cpu::CpuState& cpu, GuestMemory& memory, RuntimeContext& ctx) {
     ctx.dnsapi_mgr.set_guest_call(
         [&cpu, &memory, &ctx](GuestAddr func_addr, const u64* args, usize arg_count, bool is_mod_64bit) -> u64 {
             cpu::CpuState& callback_cpu = active_guest_cpu_or(cpu);
@@ -446,6 +622,27 @@ void install_module_and_com_callbacks(
                                       ctx.process_mgr, func_addr, args, arg_count, is_mod_64bit);
         }
     );
+    // DnsQueryEx completion routines run on a guest thread; DnsQuery answers
+    // the computer's own name and reads the guest's hosts file.
+    ctx.dnsapi_mgr.set_thread_manager(&ctx.thread_mgr);
+    ctx.dnsapi_mgr.set_host_name_provider([&ctx] { return ctx.sysinfo_mgr.get_dns_host_name(); });
+    ctx.dnsapi_mgr.set_hosts_file_reader([&ctx]() -> std::optional<std::string> {
+        auto root = ctx.env_mgr.get_variable("SystemRoot");
+        const std::string path = (root.is_ok() ? root.value() : std::string("C:\\Windows")) +
+                                 "\\System32\\drivers\\etc\\hosts";
+        auto opened = ctx.vfs.open(path, capsule::AccessMode::Read, capsule::ShareMode::All,
+                                   capsule::CreationDisposition::OpenExisting);
+        if (opened.is_err()) return std::nullopt;
+        std::string text;
+        std::array<u8, 4096> chunk{};
+        for (;;) {
+            auto n = ctx.vfs.read(opened.value(), std::span<u8>(chunk.data(), chunk.size()));
+            if (n.is_err() || n.value() == 0) break;
+            text.append(reinterpret_cast<const char*>(chunk.data()), n.value());
+        }
+        (void)ctx.vfs.close(opened.value());
+        return text;
+    });
 
     // MsiSetExternalUI(Record) handlers are guest callbacks (msi_ui.hpp).
     winapi::msi::set_ui_guest(ctx.msi_mgr, winapi::msi::make_guest_call_ui(memory,
@@ -498,6 +695,19 @@ void install_module_and_com_callbacks(
         }
     );
 
+    // WinINet INTERNET_STATUS_CALLBACKs (WINAPI), raised on the calling thread.
+    ctx.wininet_mgr.set_guest_call(
+        [&cpu, &memory, &ctx](GuestAddr func_addr, const u64* args, usize arg_count, bool is_mod_64bit) -> u64 {
+            cpu::CpuState& callback_cpu = active_guest_cpu_or(cpu);
+            return run_guest_callback(callback_cpu, memory, ctx.thunk_registry,
+                                      ctx.process_mgr, func_addr, args, arg_count, is_mod_64bit);
+        }
+    );
+}
+
+/// Service control manager: dispatcher wait and ServiceMain thread start.
+void install_service_control_callbacks(
+    GuestMemory& memory, RuntimeContext& ctx) {
     // StartServiceCtrlDispatcher keeps the calling guest thread as the control
     // dispatcher. Windows creates a separate thread for ServiceMain, so use
     // the normal guest-thread boundary and wait for that thread to finish.
@@ -609,7 +819,11 @@ void install_module_and_com_callbacks(
             return wait == winapi::WAIT_OBJECT_0;
         }
     );
+}
 
+/// comctl32 subclass, dialog procedure, window procedure, user32_ext and message-send guest calls.
+void install_window_callbacks(
+    cpu::CpuState& cpu, GuestMemory& memory, RuntimeContext& ctx) {
     // comctl32 subclass callbacks use the same guest callback boundary as
     // normal window procedures, with the SUBCLASSPROC six-argument signature.
     ctx.comctl32_mgr.set_guest_call(
@@ -639,13 +853,23 @@ void install_module_and_com_callbacks(
             if (const auto* win = ctx.hwnd_mgr.find(hwnd);
                 win != nullptr && win->is_dialog && win->dlgproc != 0 && proc == win->dlgproc) {
                 ctx.dwp_mgr.set_is_64bit(is_64bit);
-                return ctx.dwp_mgr.dialog_procedure(hwnd, msg, wParam, lParam, proc);
+                return ctx.dwp_mgr.predefined_dialog_procedure(hwnd, msg, wParam, lParam, proc);
             }
             const u64 args[4] = {static_cast<u64>(hwnd), msg, wParam, lParam};
             cpu::CpuState& callback_cpu = active_guest_cpu_or(cpu);
             return run_guest_callback(callback_cpu, memory, ctx.thunk_registry, ctx.process_mgr, proc, args, 4,
                                       is_64bit);
         });
+
+    // GWLP_WNDPROC of a dialog is DefDlgProc as the guest resolves it.
+    static winapi::ModuleManager* s_dialog_modules = nullptr;
+    s_dialog_modules = &ctx.module_mgr;
+    winapi::set_predefined_dialog_wndproc_resolver([](bool ansi) -> u64 {
+        if (s_dialog_modules == nullptr) return 0;
+        const GuestAddr user32 = s_dialog_modules->get_module_handle("user32.dll");
+        if (user32 == 0) return 0;
+        return static_cast<u64>(s_dialog_modules->get_proc_address(user32, ansi ? "DefDlgProcA" : "DefDlgProcW"));
+    });
 
     ctx.u32_ext_mgr.set_dialog_procedure(
         [&ctx](windowing::HWND hwnd, u32 msg, u64 wParam, u64 lParam, GuestAddr dlgproc, bool is_64bit) -> u64 {
@@ -668,6 +892,20 @@ void install_module_and_com_callbacks(
                                       ctx.process_mgr, func_addr, args, arg_count, is_mod_64bit);
         }
     );
+}
+
+} // namespace
+
+void install_module_and_com_callbacks(
+    cpu::CpuState& cpu, GuestMemory& memory, RuntimeContext& ctx) {
+    install_combase_and_oleaut32_callbacks(cpu, memory, ctx);
+    install_network_and_setup_callbacks(cpu, memory, ctx);
+    install_vulkan_layer_services(cpu, memory, ctx);
+    install_module_loader_callback(cpu, memory, ctx);
+    install_graphics_and_media_callbacks(cpu, memory, ctx);
+    install_system_api_callbacks(cpu, memory, ctx);
+    install_service_control_callbacks(memory, ctx);
+    install_window_callbacks(cpu, memory, ctx);
 }
 
 } // namespace vitreo::cli

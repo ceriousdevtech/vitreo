@@ -11,7 +11,7 @@ namespace vitreo::pe {
 // and individual exports with explicit unsupported cases. Do not infer this
 // table from those routes. Each addition needs the complete SDK contract member
 // inventory and source/oracle validation of all its members, in both bitnesses.
-// No complete API-set contract has yet met that gate in the contract audit.
+// No complete API-set contract has yet met that gate.
 inline constexpr std::array<std::string_view, 0> certified_api_sets{};
 
 [[nodiscard]] inline bool is_api_set_implemented(std::string_view query) {

@@ -10,6 +10,7 @@
 
 #include "perf_window.hpp"
 #include "perf_window_internal.hpp"
+#include "core/base/core_base_switches.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -280,7 +281,7 @@ void parse_env_once() noexcept {
         return;
     }
     if (at == StartAt::Trigger) {
-        const char* env = std::getenv("VITREO_PERF_WINDOW_TRIGGER");
+        const char* env = switches::core_base::perf_window_trigger.read_now();
         std::string path = (env != nullptr && env[0] != '\0')
                                ? std::string(env)
                                : std::string("/tmp/vitreo-perf-window");

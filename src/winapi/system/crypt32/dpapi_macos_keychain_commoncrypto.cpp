@@ -1,20 +1,21 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-/// @file crypt32.cpp
-/// @brief CRYPT32.dll — "always-trust" certificate verification
+/// @file dpapi_macos_keychain_commoncrypto.cpp
+/// @brief CRYPT32.dll data protection (DPAPI): CryptProtectData,
+///        CryptUnprotectData and CryptProtectMemory / CryptUnprotectMemory.
 ///
-/// Implements the Crypt32 surface a statically linked OpenSSL verify
-/// callback needs.  Guest-side
-/// structures (CERT_CONTEXT, CERT_CHAIN_CONTEXT, etc.) are allocated from
-/// a dedicated scratch region at CRYPT32_SCRATCH_BASE.
+/// The capsule master key is kept in the macOS Keychain; blobs are encrypted
+/// and authenticated with CommonCrypto (AES-256-CBC and HMAC-SHA256).
 
 #include "crypt32.hpp"
+#include <vitreo/secure_memory.hpp>
 #include "winapi/system/crypt32/crypt32_internal.hpp"
 #include "x509_parse.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
 #include "ipc/ipc_gate.hpp"
+#include "winapi/system/winapi_system_switches.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -38,12 +39,7 @@
 #include <CommonCrypto/CommonRandom.h>
 #endif
 
-/// @file dpapi_macos_keychain_commoncrypto.cpp
-/// @brief DPAPI via macOS Keychain + CommonCrypto
-///
-/// Closed cut from crypt32.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline crypt32 {
 
 // =============================================================================
 // DPAPI via macOS Keychain + CommonCrypto
@@ -55,7 +51,6 @@ namespace vitreo::winapi {
 
 static constexpr const char* kDpapiKeychainService = "vitreo.dpapi.master";
 static constexpr const char* kDpapiKeychainAccount = "master-key";
-static constexpr const char* kDpapiKeyFileEnv = "VITREO_DPAPI_KEY_FILE";
 static constexpr u32 kDpapiKeySize = 32; // AES-256
 static constexpr u32 kDpapiIVSize  = 16; // AES block size
 
@@ -187,13 +182,14 @@ bool Crypt32Manager::ensure_dpapi_key() {
     // Explicit env wins. Otherwise use the capsule-scoped development file
     // when RuntimeContext configured one. Either path avoids Keychain
     // identity prompts after an unsigned rebuild.
-    const char* configured_path = std::getenv(kDpapiKeyFileEnv);
+    const char* configured_path =
+        switches::winapi_system::dpapi_key_file.read_now();
     std::string key_path;
     if (configured_path != nullptr) {
         if (!valid_dpapi_key_path(configured_path)) {
             VITREO_TRACE(
                 "[crypt32] DPAPI: %s must name an absolute file\n",
-                kDpapiKeyFileEnv);
+                switches::winapi_system::dpapi_key_file.info().name);
             return false;
         }
         key_path = configured_path;
@@ -450,6 +446,73 @@ static u32 prompt_error(Marshaler& m, GuestAddr prompt, u32 flags, u32 wanted,
     return kErrorPasswordRestriction;
 }
 
+std::optional<std::vector<u8>> Crypt32Manager::seal_ncrypt_key(
+    std::span<const u8> bytes, std::span<const u8> identity) {
+#ifdef __APPLE__
+    if (!ensure_dpapi_key()) return std::nullopt;
+    std::vector<u8> out{'V', 'N', 'K', '1'};
+    out.resize(36);
+    if (CCRandomGenerateBytes(out.data() + 4, 32) != kCCSuccess) return std::nullopt;
+    const auto salt = std::span<const u8>(out).subspan(4, 16);
+    auto enc = derive(m_dpapi_key, "vitreo.ncrypt.v1.encryption", salt, identity);
+    auto auth = derive(m_dpapi_key, "vitreo.ncrypt.v1.authentication", salt, identity);
+    std::vector<u8> ciphertext;
+    const bool encrypted = aes_cbc(kCCEncrypt, kCCOptionPKCS7Padding, enc,
+                                    out.data() + 20, bytes, ciphertext);
+    secure_erase(enc);
+    if (!encrypted) {
+        secure_erase(auth);
+        return std::nullopt;
+    }
+    out.insert(out.end(), ciphertext.begin(), ciphertext.end());
+    const std::span<const u8> parts[] = {out};
+    const auto tag = hmac_sha256(auth, parts);
+    secure_erase(auth);
+    out.insert(out.end(), tag.begin(), tag.end());
+    return out;
+#else
+    (void)bytes;
+    (void)identity;
+    return std::nullopt;
+#endif
+}
+
+std::optional<std::vector<u8>> Crypt32Manager::open_ncrypt_key(
+    std::span<const u8> bytes, std::span<const u8> identity) {
+#ifdef __APPLE__
+    constexpr usize header = 36;
+    constexpr usize tag_size = CC_SHA256_DIGEST_LENGTH;
+    if (bytes.size() < header + 16 + tag_size ||
+        (bytes.size() - header - tag_size) % 16 != 0 ||
+        std::memcmp(bytes.data(), "VNK1", 4) != 0 || !ensure_dpapi_key()) {
+        return std::nullopt;
+    }
+    const auto salt = bytes.subspan(4, 16);
+    auto auth = derive(m_dpapi_key, "vitreo.ncrypt.v1.authentication", salt, identity);
+    const std::span<const u8> parts[] = {bytes.first(bytes.size() - tag_size)};
+    const auto expected = hmac_sha256(auth, parts);
+    secure_erase(auth);
+    u8 difference = 0;
+    const auto actual = bytes.last(tag_size);
+    for (usize i = 0; i < tag_size; ++i) difference |= static_cast<u8>(expected[i] ^ actual[i]);
+    if (difference != 0) return std::nullopt;
+    auto enc = derive(m_dpapi_key, "vitreo.ncrypt.v1.encryption", salt, identity);
+    std::vector<u8> plaintext;
+    const bool decrypted = aes_cbc(kCCDecrypt, kCCOptionPKCS7Padding, enc,
+        bytes.data() + 20, bytes.subspan(header, bytes.size() - header - tag_size), plaintext);
+    secure_erase(enc);
+    if (!decrypted) {
+        secure_erase(plaintext);
+        return std::nullopt;
+    }
+    return plaintext;
+#else
+    (void)bytes;
+    (void)identity;
+    return std::nullopt;
+#endif
+}
+
 // BOOL CryptProtectData(DATA_BLOB* pDataIn, LPCWSTR szDataDescr,
 //     DATA_BLOB* pOptionalEntropy, PVOID pvReserved,
 //     CRYPTPROTECT_PROMPTSTRUCT* pPromptStruct, DWORD dwFlags, DATA_BLOB* pDataOut)
@@ -673,7 +736,9 @@ u32 Crypt32Manager::crypt_protect_memory(Marshaler& m, bool protect) {
     }
     std::vector<u8> key;
     if (flags == kSameProcess || flags == kUndocumented4) {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        // Not m_mutex: opening a certificate store holds that for tens of
+        // milliseconds, and this call shares nothing with the stores.
+        std::lock_guard<std::mutex> lock(m_process_memory_key_mutex);
         if (m_process_memory_key.empty()) {
             m_process_memory_key.resize(32);
             CCRandomGenerateBytes(m_process_memory_key.data(), m_process_memory_key.size());
@@ -710,4 +775,4 @@ u32 Crypt32Manager::crypt_protect_memory(Marshaler& m, bool protect) {
 #endif
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::crypt32

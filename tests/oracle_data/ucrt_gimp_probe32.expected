@@ -1,0 +1,107 @@
+isblank -1 -> 0 _l 0
+isblank 0 -> 0 _l 0
+isblank 9 -> 64 _l 0
+isblank 10 -> 0 _l 0
+isblank 11 -> 0 _l 0
+isblank 32 -> 64 _l 64
+isblank 65 -> 0 _l 0
+isblank 160 -> 0 _l 0
+isblank 255 -> 0 _l 0
+mbrlen a,1 -> 1 errno=0
+mbrlen empty,1 -> 0 errno=0
+mbrlen NULL,1 -> 0 errno=0
+mbrlen a,0 -> 0 errno=0
+mbrlen e9,1 -> 1 errno=0
+mbrlen a,1,NULLstate -> 1 errno=0
+wcrtomb_s a,4 -> 0 r=1 b=61 5a errno=0 iph=0
+wcrtomb_s 0,4 -> 0 r=1 b=00 5a errno=0 iph=0
+wcrtomb_s 100,4 -> 42 r=-1 b=5a errno=42 iph=0
+wcrtomb_s e9,4 -> 0 r=1 b=e9 errno=0 iph=0
+wcrtomb_s a,0 -> 0 r=1 b=61 errno=0 iph=0
+wcrtomb_s NULL,0 -> 0 r=1 errno=0 iph=0
+wcrtomb_s NULL,4 -> 22 r=99 errno=22 iph=1
+wcrtomb_s noret -> 0 b=62 errno=0 iph=0
+_mbtowc_l a -> 1 w=5a5a errno=0
+_mbtowc_l e9 -> 1 w=5a5a errno=0
+_mbtowc_l nul -> 0 w=5a5a errno=0
+_mbtowc_l n0 -> 0 w=5a5a errno=0
+_mbtowc_l NULLsrc -> 0 errno=0
+_mbtowc_l NULLdst -> 1 errno=0
+mbtowc a -> 1 w=5a5a5a5a errno=0
+mbtowc n0 -> 0 w=5a5a5a5a errno=0
+_mbtowc_l(C) a -> 1 w=5a5a5a5a errno=0
+_mbtowc_l(C) e9 -> 1 w=5a5a5a5a errno=0
+_mbtowc_l(NULL) a -> 1 w=5a5a5a5a errno=0
+isblank_l(C) 9 -> 0 32 -> 64
+_wputenv set -> 0 errno=0 iph=0
+ getenv=one two
+ win32 n=7 one two
+_wputenv eqfirst -> -1 errno=0 iph=0
+_wputenv noeq -> -1 errno=0 iph=0
+_wputenv null -> -1 errno=0 iph=0
+_wputenv twoeq -> 0 errno=0 iph=0
+ getenv=a=b
+_wputenv remove -> 0 errno=0 iph=0
+ getenv=(null)
+ win32 n=0 gle=203
+_umask 0 -> 0 errno=0 iph=0
+_umask 0x80 -> 0 errno=0 iph=0
+_umask 0x180 -> 128 errno=0 iph=0
+_umask 0x1000 -> 384 errno=0 iph=0
+_umask 0x1ff -> 0 errno=0 iph=0
+_umask 0 -> 384 errno=0 iph=0
+_wcreat rw -> fd>=3 1 errno=22
+ write=5
+ attrs=20
+_wcreat again -> fd>=3 1 errno=22
+ size=0 (truncated)
+_wcreat ro -> fd>=3 1 errno=22
+ write=1
+ attrs=21
+_wcreat over-ro -> -1 errno=13
+_wcreat empty -> -1 errno=2
+_wcreat null -> -1 errno=22 iph=1
+_wcreat mode0 -> fd>=3 1 errno=22 iph=0
+ attrs=21
+_wfreopen -> same=1 errno=0
+_fflush_nolock -> 0 errno=0
+ size after flush=6
+ f1 size=5
+_wfreopen r -> same=1 errno=0
+_getc_nolock -> s e errno=0
+_fflush_nolock(NULL) -> 0 errno=0
+_wfreopen badmode -> null=1 errno=22 iph=1
+_wfreopen missing -> null=1 errno=2 iph=0
+_wfreopen nullstream -> null=1 errno=22 iph=1
+_wfreopen nullpath -> null=1 errno=9 iph=0
+freopen_s -> 0 same=1 errno=0 iph=0
+freopen_s nullstream -> 22 out=00000000 errno=22 iph=1
+freopen_s nullout -> 22 errno=22 iph=1
+freopen_s missing -> 2 outnull=1 errno=2 iph=0
+_strftime_l -> 104 [Sat Nov 28 07:05:09 2026|11/28/26|07:05:09|Sat|Saturday|Nov|November|AM|Mountain Standard Time|332|47|28] errno=0
+_strftime_l small -> 0 b0=00 errno=34 iph=0
+_strcoll_l a,B -> 1  B,a -> -1  a,a -> 0  e9,f -> 1
+_wcscoll_l a,B -> 1  e9,f -> 1
+_strxfrm_l abc,8 -> 3 [abc]
+_strxfrm_l abc,2 -> 3 b0=5a errno=0
+_strxfrm_l NULL,0 -> 4
+_wcsxfrm_l abc,8 -> 3 [abc]
+_wcsxfrm_l abc,2 -> 3 errno=0
+_iswalpha_l 101 102 0 0 0 102 102 0 0 101 0 0 0 0 0
+_iswcntrl_l 0 0 0 0 20 0 0 20 0 0 0 0 0 0 20
+_iswdigit_l 0 0 4 0 0 0 0 0 0 0 4 0 0 0 0
+_iswlower_l 0 2 0 0 0 2 2 0 0 0 0 0 0 0 0
+_iswprint_l 101 102 4 40 0 102 102 0 0 101 4 0 10 0 0
+_iswpunct_l 0 0 0 0 0 0 0 0 0 0 0 0 10 0 0
+_iswspace_l 0 0 0 8 8 0 0 0 8 0 0 8 0 0 0
+_iswupper_l 1 0 0 0 0 0 0 0 0 1 0 0 0 0 0
+_iswxdigit_l 80 80 80 0 0 0 0 0 0 80 0 0 0 0 0
+iswalpha 101 102 0 0 0 102 102 0 0 101 0 0 0 0 0
+iswcntrl 0 0 0 0 20 0 0 20 0 0 0 0 0 0 20
+iswdigit 0 0 4 0 0 0 0 0 0 0 4 0 0 0 0
+iswlower 0 2 0 0 0 2 2 0 0 0 0 0 0 0 0
+iswprint 101 102 4 40 0 102 102 0 0 101 4 0 10 0 0
+iswpunct 0 0 0 0 0 0 0 0 0 0 0 0 10 0 0
+iswspace 0 0 0 8 8 0 0 0 8 0 0 8 0 0 0
+iswupper 1 0 0 0 0 0 0 0 0 1 0 0 0 0 0
+iswxdigit 80 80 80 0 0 0 0 0 0 80 0 0 0 0 0

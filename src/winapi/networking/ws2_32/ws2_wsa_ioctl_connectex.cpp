@@ -5,10 +5,11 @@
 ///
 /// Closed method cuts from ws2_32_overlapped.cpp.
 
+#include "winapi/networking/host_routing.hpp"
 #include "winapi/networking/ws2_32/ws2_32.hpp"
 #include "winapi/networking/ws2_32/ws2_32_internal.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -18,11 +19,8 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
-#include <ctime>
-#include <chrono>
 #include <cstdlib>
 #include <string>
-#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -31,7 +29,6 @@
 #include <sys/select.h>
 #include <sys/ioctl.h>
 #include <sys/uio.h>
-#include <poll.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -40,7 +37,7 @@
 #include <ifaddrs.h>
 #include <net/if.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ws2_32 {
 
 void ws2::impl_ConnectEx(Marshaler& m, Ws2Manager& mgr) {
     u32 guest_socket = static_cast<u32>(m.arg(0));
@@ -113,6 +110,7 @@ void ws2::impl_ConnectEx(Marshaler& m, Ws2Manager& mgr) {
     int old_flags = fcntl(native_fd, F_GETFL, 0);
     fcntl(native_fd, F_SETFL, old_flags | O_NONBLOCK);
     
+    mgr.watch_connect(guest_socket, native_fd);
     int rc = ::connect(native_fd, reinterpret_cast<struct sockaddr*>(&mapped.ss),
                        mapped.len);
     int err = errno;
@@ -122,6 +120,7 @@ void ws2::impl_ConnectEx(Marshaler& m, Ws2Manager& mgr) {
 
     auto complete_inline = [&](u32 bytes) {
         if (bytes_sent_ptr != 0) (void)memory->write_u32(bytes_sent_ptr, bytes);
+        mgr.update_socket_state(guest_socket, [](auto& state) { state.connect_context_pending = true; });
         mgr.note_stream_connected(guest_socket);
         mgr.notify_overlapped_completion(
             static_cast<Handle>(guest_socket), bytes, overlapped, is_64bit,
@@ -131,111 +130,12 @@ void ws2::impl_ConnectEx(Marshaler& m, Ws2Manager& mgr) {
     };
 
     auto begin_pending = [&](bool connection_pending) {
-        {
-            ReapedWorkers::Finished finished;
-            std::lock_guard<std::mutex> lock(mgr.m_overlapped_socket_io_mutex);
-            mgr.track_pending_socket_io(guest_socket, overlapped);
-            mgr.m_overlapped_socket_io_workers.spawn(
-                [&mgr, guest_socket, native_fd, overlapped, is_64bit,
-                 bytes_sent_ptr, memory, connection_pending,
-                 initial_data = std::move(initial_data)](
-                    std::stop_token stop_token) mutable {
-                    auto still_active = [&]() -> bool {
-                        std::lock_guard<std::mutex> lock(
-                            mgr.m_overlapped_socket_io_mutex);
-                        auto it = mgr.m_pending_socket_io.find(overlapped);
-                        return it != mgr.m_pending_socket_io.end() &&
-                               !it->second.cancel;
-                    };
-                    auto finish = [&](u32 bytes, u32 nt_status, u32 win_error) {
-                        // MS-ERREF: a refused transport connection is
-                        // STATUS_CONNECTION_REFUSED, not STATUS_UNSUCCESSFUL.
-                        // OVERLAPPED.Internal is consumed directly by callers.
-                        if (win_error == WSAECONNREFUSED) nt_status = 0xC0000236u;
-                        const auto pending =
-                            mgr.consume_pending_socket_io(overlapped);
-                        if (!pending.has_value() || *pending) return;
-                        if (bytes_sent_ptr != 0 && memory) {
-                            (void)memory->write_u32(bytes_sent_ptr, bytes);
-                        }
-                        ipc::ipc_log(
-                            "ConnectEx complete socket=0x%x ov=0x%llx bytes=%u error=%u",
-                            guest_socket,
-                            static_cast<unsigned long long>(overlapped), bytes,
-                            win_error);
-                        // Learn WSAEventSelect: FD_WRITE is recorded when a
-                        // socket is connected with ConnectEx.
-                        if (win_error == 0) mgr.note_stream_connected(guest_socket);
-                        mgr.notify_overlapped_completion(
-                            static_cast<Handle>(guest_socket), bytes, overlapped,
-                            is_64bit, nt_status, win_error,
-                            /*completed_synchronously=*/false);
-                    };
-
-                    if (connection_pending) {
-                        for (;;) {
-                            if (stop_token.stop_requested() || !still_active()) {
-                                (void)mgr.consume_pending_socket_io(overlapped);
-                                return;
-                            }
-                            struct pollfd pfd{};
-                            pfd.fd = native_fd;
-                            pfd.events = POLLOUT | POLLERR | POLLHUP;
-                            const int pr = ::poll(&pfd, 1, 50);
-                            if (pr < 0) {
-                                if (errno == EINTR) continue;
-                                const u32 wsa = Ws2Manager::errno_to_wsa(errno);
-                                finish(0, 0xC0000001u, wsa);
-                                return;
-                            }
-                            if (pr == 0) continue;
-
-                            int socket_error = 0;
-                            socklen_t error_length = sizeof(socket_error);
-                            if (::getsockopt(native_fd, SOL_SOCKET, SO_ERROR,
-                                             &socket_error, &error_length) != 0) {
-                                socket_error = errno;
-                            }
-                            if (socket_error != 0 ||
-                                (pfd.revents & (POLLERR | POLLHUP))) {
-                                if (socket_error == 0) socket_error = ECONNREFUSED;
-                                finish(0, 0xC0000001u,
-                                       Ws2Manager::errno_to_wsa(socket_error));
-                                return;
-                            }
-                            break;
-                        }
-                    }
-
-                    size_t sent = 0;
-                    while (sent < initial_data.size()) {
-                        if (stop_token.stop_requested() || !still_active()) {
-                            (void)mgr.consume_pending_socket_io(overlapped);
-                            return;
-                        }
-                        const ssize_t rc = ::send(
-                            native_fd, initial_data.data() + sent,
-                            initial_data.size() - sent, 0);
-                        if (rc > 0) {
-                            sent += static_cast<size_t>(rc);
-                            continue;
-                        }
-                        if (rc < 0 && errno == EINTR) continue;
-                        if (rc < 0 &&
-                            (errno == EAGAIN || errno == EWOULDBLOCK)) {
-                            struct pollfd pfd{};
-                            pfd.fd = native_fd;
-                            pfd.events = POLLOUT | POLLERR | POLLHUP;
-                            (void)::poll(&pfd, 1, 50);
-                            continue;
-                        }
-                        const int send_error = rc < 0 ? errno : ECONNRESET;
-                        finish(static_cast<u32>(sent), 0xC0000001u,
-                               Ws2Manager::errno_to_wsa(send_error));
-                        return;
-                    }
-                    finish(static_cast<u32>(sent), STATUS_SUCCESS, 0);
-                }, finished);
+        if (!mgr.begin_overlapped_connect(guest_socket, native_fd, overlapped,
+                                          is_64bit, memory, bytes_sent_ptr,
+                                          connection_pending,
+                                          std::move(initial_data))) {
+            m.set_return(0);
+            return;
         }
         mgr.set_last_error(WSA_IO_PENDING);
         ipc::ipc_log("ConnectEx %s:%u -> IO_PENDING ov=0x%llx",
@@ -378,7 +278,8 @@ void ws2::impl_WSAIoctl(Marshaler& m, Ws2Manager& mgr) {
     constexpr u32 kGetExtension = 0xC8000006, kKeepaliveVals = 0x98000004;
     constexpr u32 kBspHandle = 0x4800001B, kBspHandleSelect = 0x4800001C,
                   kBspHandlePoll = 0x4800001D, kBaseHandle = 0x48000022;
-    constexpr u32 kUdpConnreset = 0x9800000C, kLoopbackFastPath = 0x98000010;
+    constexpr u32 kUdpConnreset = 0x9800000C, kUdpNetreset = 0x9800000F,
+                  kLoopbackFastPath = 0x98000010;
     constexpr u32 kGetBroadcast = 0x48000005, kRoutingQuery = 0xC8000014,
                   kAddressListQuery = 0x48000016, kGetInterfaceList = 0x4004747F;
 
@@ -459,22 +360,24 @@ void ws2::impl_WSAIoctl(Marshaler& m, Ws2Manager& mgr) {
         if (!ok) return fail(WSAEFAULT);
         return succeed(ptr_size);
     }
-    case kUdpConnreset: {
+    case kUdpConnreset:
+    case kUdpNetreset: {
         // Datagram only (udp_connreset_tcp 10022); the output count is left
-        // untouched even on success (udp_connreset_udp ret=57005).
+        // untouched even on success (udp_connreset_udp ret=57005). The BOOL
+        // may be shorter than four bytes, but not absent (ws2_udp_unreach_probe
+        // reset_in*, reset_null4, net_in*).
         if (host_type != SOCK_DGRAM) return fail(WSAEINVAL);
-        u32 enable = 0;
-        if (in_buf != 0 && in_len != 0) {
-            u8 b[4] = {};
-            (void)m.memory().read_bytes(in_buf, b, std::min<u32>(in_len, 4));
-            enable = b[0] | (b[1] << 8) | (b[2] << 16) | (static_cast<u32>(b[3]) << 24);
+        if (in_buf == 0 || in_len == 0) return fail(WSAEFAULT);
+        u8 value[4] = {};
+        if (m.memory().read_bytes(in_buf, value, std::min<u32>(in_len, 4)).is_err()) {
+            return fail(WSAEFAULT);
         }
-        if (enable != 0) {
-            // Darwin never reports ICMP port-unreachable on an unconnected UDP
-            // socket, so the WSAECONNRESET reporting cannot be provided.
-            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED ws2_32!WSAIoctl: "
-                                 "SIO_UDP_CONNRESET TRUE (no host ICMP reporting)\n");
-            return fail_ret0(WSAEOPNOTSUPP);
+        const bool enable = std::ranges::any_of(value, [](u8 b) { return b != 0; });
+        // SIO_UDP_NETRESET is about an expired time to live, which Windows does
+        // not report with its firewall in the default state, whatever this
+        // says (ws2_udp_ttl_expired_probe).
+        if (code == kUdpConnreset) {
+            mgr.datagram_errors().set_reporting(guest_socket, enable);
         }
         if (overlapped != 0) {
             mgr.complete_socket_request(guest_socket, overlapped, is64, routine, 0,
@@ -501,31 +404,9 @@ void ws2::impl_WSAIoctl(Marshaler& m, Ws2Manager& mgr) {
         if (!read_win_sockaddr_mapped(m, in_buf, static_cast<int>(in_len), dst)) {
             return fail(WSAEFAULT);
         }
-        // The local address the host would route to `dst` from: connect a
-        // throwaway datagram socket and ask for its name. Routes do not
-        // depend on the port, but Darwin refuses to connect to port 0
-        // (EADDRNOTAVAIL) while Windows answers a port-0 query
-        // (ws2_opts_probe routing_iface_query: 127.0.0.1:0 -> 127.0.0.1),
-        // so the lookup uses a nonzero port.
-        if (dst.ss.ss_family == AF_INET) {
-            auto* sin = reinterpret_cast<sockaddr_in*>(&dst.ss);
-            if (sin->sin_port == 0) sin->sin_port = htons(9);
-        } else if (dst.ss.ss_family == AF_INET6) {
-            auto* sin6 = reinterpret_cast<sockaddr_in6*>(&dst.ss);
-            if (sin6->sin6_port == 0) sin6->sin6_port = htons(9);
-        }
-        const int probe = ::socket(dst.ss.ss_family, SOCK_DGRAM, 0);
-        if (probe < 0) return fail(Ws2Manager::errno_to_wsa(errno));
         sockaddr_storage local{};
-        socklen_t ll = sizeof(local);
-        const int crc = ::connect(probe, reinterpret_cast<sockaddr*>(&dst.ss), dst.len);
-        const int cerr = errno;
-        const int grc = crc == 0 ? ::getsockname(probe, reinterpret_cast<sockaddr*>(&local), &ll) : -1;
-        ::close(probe);
-        if (crc != 0) return fail(Ws2Manager::errno_to_wsa(cerr));
-        if (grc != 0) return fail(WSAENETUNREACH);
-        if (local.ss_family == AF_INET) reinterpret_cast<sockaddr_in*>(&local)->sin_port = 0;
-        else reinterpret_cast<sockaddr_in6*>(&local)->sin6_port = 0;
+        const int error = networking::select_datagram_source(dst.ss, dst.len, local);
+        if (error != 0) return fail(Ws2Manager::errno_to_wsa(error));
         const u32 need = local.ss_family == AF_INET6 ? static_cast<u32>(kWinSockaddrIn6Bytes) : 16u;
         if (out_buf == 0 || out_len < need) {
             set_ret(need);                          // routing_iface_query_short ret=16
@@ -613,4 +494,4 @@ void ws2::impl_WSAIoctl(Marshaler& m, Ws2Manager& mgr) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ws2_32

@@ -2,8 +2,8 @@
 /// @brief Unit tests for the CPU-Z driver device, host system-information and memory-status KERNEL32 contracts
 
 #include "kernel32_cpuz_fixture.hpp"
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/filesystem/file_pipe_internal.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/io/file_pipe_internal.hpp>
 #include <platform/host_hardware.hpp>
 #include <algorithm>
 #include <array>

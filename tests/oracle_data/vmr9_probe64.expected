@@ -1,0 +1,75 @@
+== VMR9 default
+create hr=0x80040273
+== VideoRenderer
+vr IAMovieSetup hr=0x00000000 id=B
+vr IBaseFilter hr=0x00000000 id=A
+vr IBasicVideo hr=0x00000000 id=C
+vr IBasicVideo2 hr=0x00000000 id=C
+vr IDrawVideoImage hr=0x00000000 id=D
+vr IKsPropertySet hr=0x00000000 id=E
+vr IMediaFilter hr=0x00000000 id=A
+vr IMediaPosition hr=0x00000000 id=F
+vr IMediaSeeking hr=0x00000000 id=G
+vr IPersist hr=0x00000000 id=A
+vr IQualityControl hr=0x00000000 id=H
+vr ISpecifyPropertyPages hr=0x00000000 id=I
+vr IVideoWindow hr=0x00000000 id=J
+vr pin 0 dir=0 name=Input id=In
+vr pin0 IMemInputPin hr=0x00000000 id=B
+vr pin0 IOverlay hr=0x00000000 id=C
+vr pin0 IPin hr=0x00000000 id=A
+vr pin0 IPinConnection hr=0x00000000 id=D
+vr pin0 IQualityControl hr=0x00000000 id=E
+vr pins=1
+accept vih YV12 hr=0x00000001
+accept vih NV12 hr=0x00000001
+accept vih I420 hr=0x00000001
+accept vih IYUV hr=0x00000001
+accept vih YUY2 hr=0x00000001
+accept vih UYVY hr=0x00000001
+accept vih P010 hr=0x00000001
+accept vih AYUV hr=0x00000001
+accept vih RGB32 hr=0x00000000
+accept vih ARGB32 hr=0x00000000
+accept vih RGB24 hr=0x00000000
+accept vih RGB565 hr=0x00000001
+accept vih RGB555 hr=0x00000000
+accept vih RGB8 hr=0x00000000
+accept vih2 YV12 hr=0x00000001
+accept vih2 NV12 hr=0x00000001
+accept vih2 I420 hr=0x00000001
+accept vih2 IYUV hr=0x00000001
+accept vih2 YUY2 hr=0x00000001
+accept vih2 UYVY hr=0x00000001
+accept vih2 P010 hr=0x00000001
+accept vih2 AYUV hr=0x00000001
+accept vih2 RGB32 hr=0x00000001
+accept vih2 ARGB32 hr=0x00000001
+accept vih2 RGB24 hr=0x00000001
+accept vih2 RGB565 hr=0x00000001
+accept vih2 RGB555 hr=0x00000001
+accept vih2 RGB8 hr=0x00000001
+enummediatypes hr=0x00000000 next=0x00000001 got=0
+== VMR7
+vmr7 IAMCertifiedOutputProtection hr=0x00000000 id=B
+vmr7 IAMFilterMiscFlags hr=0x00000000 id=C
+vmr7 IAMovieSetup hr=0x00000000 id=D
+vmr7 IBaseFilter hr=0x00000000 id=A
+vmr7 IBasicVideo hr=0x00000000 id=E
+vmr7 IBasicVideo2 hr=0x00000000 id=E
+vmr7 IKsPropertySet hr=0x00000000 id=F
+vmr7 IMediaFilter hr=0x00000000 id=A
+vmr7 IMediaPosition hr=0x00000000 id=G
+vmr7 IMediaSeeking hr=0x00000000 id=H
+vmr7 IPersist hr=0x00000000 id=A
+vmr7 IPersistStream hr=0x00000000 id=I
+vmr7 IQualityControl hr=0x00000000 id=J
+vmr7 ISpecifyPropertyPages hr=0x00000000 id=K
+vmr7 IVMRAspectRatioControl hr=0x00000000 id=L
+vmr7 IVMRDeinterlaceControl hr=0x00000000 id=M
+vmr7 IVMRFilterConfig hr=0x00000000 id=N
+vmr7 IVMRMixerBitmap hr=0x00000000 id=O
+vmr7 IVMRMonitorConfig hr=0x00000000 id=P
+vmr7 IVideoWindow hr=0x00000000 id=Q
+vmr7 pin 0 dir=0 name=VMR Input0 id=VMR Input0
+vmr7 pins=1

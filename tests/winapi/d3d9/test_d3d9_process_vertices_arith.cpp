@@ -117,7 +117,7 @@ TEST_F(D3D9ManagerTest, ProcessVerticesProgrammableSubRcpMinMax) {
 }
 
 TEST_F(D3D9ManagerTest, ProcessVerticesProgrammableSgn) {
-    // Learn: sgn - vs / sm3_to_msl sign() — per-component -1/0/+1.
+    // Learn: sgn - vs / sm3_to_msl sign() -- per-component -1/0/+1.
     // sgn(c0)=(-1,0,1,1) → oT0; clip (0,0,0,1) via mul with c1.
     const auto [factory, device] = create_device();
     constexpr u32 src_fvf = 0x002;           // XYZ

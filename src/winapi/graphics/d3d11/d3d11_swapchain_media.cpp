@@ -43,7 +43,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 void D3D11Manager::impl_SwapChainMediaMethod(Marshaler& m, usize slot) {
     // IDXGISwapChainMedia is a facet of the chain: one reference count and
@@ -51,8 +51,8 @@ void D3D11Manager::impl_SwapChainMediaMethod(Marshaler& m, usize slot) {
     const GuestAddr self = m.arg_ptr(0);
     const GuestAddr chain_address =
         self >= kSwapChainMediaFacet ? self - kSwapChainMediaFacet : 0;
-    auto chain = m_swap_chains.find(chain_address);
-    if (chain == m_swap_chains.end()) {
+    auto chain = m_swap_chains.find_live(chain_address);
+    if (chain == nullptr) {
         m.set_return(slot == 1 || slot == 2 ? 0 : d3d11::E_INVALIDARG);
         return;
     }
@@ -86,13 +86,13 @@ void D3D11Manager::impl_SwapChainMediaMethod(Marshaler& m, usize slot) {
             m.set_return(d3d11::E_NOINTERFACE);
             return;
         }
-        ++chain->second.ref_count;
+        (void)chain->ref_count.retain();
         (void)m.write_ptr(object_out, result);
         m.set_return(d3d11::S_OK);
         return;
     }
     case 1:
-        m.set_return(++chain->second.ref_count);
+        m.set_return(chain->ref_count.retain());
         return;
     case 2:
         m.set_return(release_swap_chain(chain_address));
@@ -107,7 +107,7 @@ void D3D11Manager::impl_SwapChainMediaMethod(Marshaler& m, usize slot) {
             m.set_return(DXGI_ERROR_INVALID_CALL);
             return;
         }
-        const u32 result = write_frame_statistics(chain->second, stats);
+        const u32 result = write_frame_statistics((*chain), stats);
         (void)m_memory.write_u32(stats + 32, 0);  // _COMPOSED
         (void)m_memory.write_u32(stats + 36, 0);
         m.set_return(result);
@@ -142,4 +142,4 @@ void D3D11Manager::impl_SwapChainMediaMethod(Marshaler& m, usize slot) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

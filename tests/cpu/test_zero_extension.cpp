@@ -4,7 +4,7 @@
 // x86-64 zero-extension audit: every instruction that writes a 32-bit GPR must
 // clear bits 63:32 of the full 64-bit register. A single op that fails to
 // zero-extend leaves stale high bits, and when the result feeds a pointer the
-// dereference faults with a valid-low-32 / garbage-high-32 address — the exact
+// dereference faults with a valid-low-32 / garbage-high-32 address -- the exact
 // signature seen corrupting RBX/R15 in the Steam webhelper (libcef memcpy).
 
 #include "core/cpu/decode/decoder.hpp"

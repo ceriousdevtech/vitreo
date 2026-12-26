@@ -13,7 +13,7 @@
 #include "winapi/graphics/d3d11/d3d11_internal.hpp"
 #include "winapi/graphics/d3d11/d3d11_texel_encode.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/contracts/gpu_resource.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -31,13 +31,13 @@
 #include <set>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 namespace {
 
 void note_draw(const char* api, u32 count, u32 instances, u64 index_bytes) {
     // A draw census for a [d3d11-draw] line every 5 s: seven strcmp and a
-    // clock read on every draw. With the WP-R1 cuts on (com_direct) it is a
+    // clock read on every draw. With com_direct on it is a
     // VITREO_D3D11_CENSUS diagnostic like the per-slot census.
     if (com_direct::active() && !d3d11_census_enabled()) return;
     struct Slot {
@@ -103,8 +103,8 @@ void D3D11Manager::context_draw_method(Marshaler& m, usize slot,
             if (n >= 30000 && n < 30040) {
                 const auto& st = m_context_states[self];
                 u64 ib_size = 0;
-                if (auto b = m_buffers.find(st.index_buffer); b != m_buffers.end()) {
-                    ib_size = b->second.desc.byte_width;
+                if (auto b = m_buffers.find_live(st.index_buffer); b != nullptr) {
+                    ib_size = b->desc.byte_width;
                 }
                 std::fprintf(stderr,
                              "[d3d11-zero-site] ret=0x%llx start=%u base=%d ib=0x%llx "
@@ -118,7 +118,7 @@ void D3D11Manager::context_draw_method(Marshaler& m, usize slot,
             }
         }
         note_draw("DrawIndexed", static_cast<u32>(m.arg(1)), 1, 0);
-        m_draw_may_release_lock = true;
+        t_draw_may_release_lock = true;
         execute_draw(self, true, static_cast<u32>(m.arg(1)),
                      static_cast<u32>(m.arg(2)),
                      static_cast<i32>(m.arg(3)), 1, 0);
@@ -130,7 +130,7 @@ void D3D11Manager::context_draw_method(Marshaler& m, usize slot,
         d3d11_diag("ID3D11DeviceContext::Draw vertices=%u start_vertex=%u",
                    static_cast<u32>(m.arg(1)), static_cast<u32>(m.arg(2)));
         note_draw("Draw", static_cast<u32>(m.arg(1)), 1, 0);
-        m_draw_may_release_lock = true;
+        t_draw_may_release_lock = true;
         execute_draw(self, false, static_cast<u32>(m.arg(1)),
                      static_cast<u32>(m.arg(2)), 0, 1, 0);
         m.set_return(0);
@@ -165,20 +165,20 @@ void D3D11Manager::context_draw_method(Marshaler& m, usize slot,
                         std::fclose(f);
                     }
                 };
-                if (auto v = m_vertex_shaders.find(st.vertex_shader);
-                    v != m_vertex_shaders.end()) {
-                    dump(st.vertex_shader, v->second.bytecode, "vs");
+                if (auto v = m_vertex_shaders.find_live(st.vertex_shader);
+                    v != nullptr) {
+                    dump(st.vertex_shader, v->bytecode, "vs");
                 }
-                if (auto p = m_pixel_shaders.find(st.pixel_shader);
-                    p != m_pixel_shaders.end()) {
-                    dump(st.pixel_shader, p->second.bytecode, "ps");
+                if (auto p = m_pixel_shaders.find_live(st.pixel_shader);
+                    p != nullptr) {
+                    dump(st.pixel_shader, p->bytecode, "ps");
                 }
             }
             if (n < 16) {
                 const auto& st = m_context_states[self];
                 u64 ib_size = 0;
-                if (auto b = m_buffers.find(st.index_buffer); b != m_buffers.end()) {
-                    ib_size = b->second.desc.byte_width;
+                if (auto b = m_buffers.find_live(st.index_buffer); b != nullptr) {
+                    ib_size = b->desc.byte_width;
                 }
                 u32 range[8]{};
                 u32 sub[22]{};
@@ -231,8 +231,8 @@ void D3D11Manager::context_draw_method(Marshaler& m, usize slot,
                 const u32 n = color_seen.fetch_add(1);
                 if (n < 8) {
                     u64 ib_size = 0;
-                    if (auto b = m_buffers.find(st.index_buffer); b != m_buffers.end()) {
-                        ib_size = b->second.desc.byte_width;
+                    if (auto b = m_buffers.find_live(st.index_buffer); b != nullptr) {
+                        ib_size = b->desc.byte_width;
                     }
                     std::fprintf(stderr,
                                  "[d3d11-livei] count=%u inst=%u start=%u base=%d "
@@ -256,7 +256,7 @@ void D3D11Manager::context_draw_method(Marshaler& m, usize slot,
         }
         note_draw("DrawIndexedInstanced", static_cast<u32>(m.arg(1)),
                   static_cast<u32>(m.arg(2)), 0);
-        m_draw_may_release_lock = true;
+        t_draw_may_release_lock = true;
         execute_draw(self, true, static_cast<u32>(m.arg(1)),
                      static_cast<u32>(m.arg(3)),
                      static_cast<i32>(m.arg(4)),
@@ -275,7 +275,7 @@ void D3D11Manager::context_draw_method(Marshaler& m, usize slot,
             static_cast<u32>(m.arg(3)), static_cast<u32>(m.arg(4)));
         note_draw("DrawInstanced", static_cast<u32>(m.arg(1)),
                   static_cast<u32>(m.arg(2)), 0);
-        m_draw_may_release_lock = true;
+        t_draw_may_release_lock = true;
         execute_draw(self, false, static_cast<u32>(m.arg(1)),
                      static_cast<u32>(m.arg(3)), 0,
                      static_cast<u32>(m.arg(2)),
@@ -294,7 +294,7 @@ void D3D11Manager::context_draw_method(Marshaler& m, usize slot,
         //
         // Learn: the buffer must have been created with
         // D3D11_RESOURCE_MISC_DRAWINDIRECT_ARGS and holds the same argument
-        // list as DrawIndexedInstanced — IndexCountPerInstance, InstanceCount,
+        // list as DrawIndexedInstanced -- IndexCountPerInstance, InstanceCount,
         // StartIndexLocation, BaseVertexLocation, StartInstanceLocation
         // (D3D12_DRAW_INDEXED_ARGUMENTS names that layout explicitly). The
         // counts stay on the GPU; nothing here reads them.
@@ -304,7 +304,7 @@ void D3D11Manager::context_draw_method(Marshaler& m, usize slot,
                    "args=0x%llx offset=%u",
                    static_cast<unsigned long long>(args), offset);
         note_draw("DrawIndexedInstancedIndirect", 1, 1, 0);
-        m_draw_may_release_lock = true;
+        t_draw_may_release_lock = true;
         execute_draw(self, true, 0, 0, 0, 1, 0, args, offset);
         m.set_return(0);
         return;
@@ -319,7 +319,7 @@ void D3D11Manager::context_draw_method(Marshaler& m, usize slot,
                    "args=0x%llx offset=%u",
                    static_cast<unsigned long long>(args), offset);
         note_draw("DrawInstancedIndirect", 1, 1, 0);
-        m_draw_may_release_lock = true;
+        t_draw_may_release_lock = true;
         execute_draw(self, false, 0, 0, 0, 1, 0, args, offset);
         m.set_return(0);
         return;
@@ -340,7 +340,7 @@ void D3D11Manager::context_draw_method(Marshaler& m, usize slot,
     case 42: {
         // DispatchIndirect(pBufferForArgs, AlignedByteOffsetForArgs). Learn:
         // the buffer "must be loaded with data that matches the argument list
-        // for Dispatch" — three UINT threadgroup counts — and must carry
+        // for Dispatch" -- three UINT threadgroup counts -- and must carry
         // D3D11_RESOURCE_MISC_DRAWINDIRECT_ARGS.
         const GuestAddr args = m.arg_ptr(1);
         const u32 offset = static_cast<u32>(m.arg(2));
@@ -354,4 +354,4 @@ void D3D11Manager::context_draw_method(Marshaler& m, usize slot,
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

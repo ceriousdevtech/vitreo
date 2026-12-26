@@ -14,8 +14,9 @@
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/graphics/gdi32/gdi32_internal.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/core/guest_text.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "core/memory/guest_memory.hpp"
 
 #include <algorithm>
@@ -27,7 +28,7 @@
 #include <mutex>
 #include <limits>
 
-namespace vitreo::winapi::gdi_text_exports {
+namespace vitreo::winapi::inline gdi32::gdi_text_exports {
 #include "ext_text_out_contract.inc"
 #include "text_extent_memory_contract.inc"
 
@@ -65,14 +66,7 @@ bool read_text(Marshaler& m, GuestAddr p, usize count, bool wide, std::u16string
 std::u16string read_cstring(Marshaler& m, GuestAddr p, bool wide) {
     std::u16string out;
     if (p == 0) return out;
-    if (wide) {
-        for (u32 i = 0; i < 32768; ++i) {
-            const auto u = m.read_u16(p + i * 2);
-            if (u.is_err() || u.value() == 0) break;
-            out.push_back(static_cast<char16_t>(u.value()));
-        }
-        return out;
-    }
+    if (wide) return guest_text::read_u16z(m.memory(), p, 32768, guest_text::OnFault::Truncate, guest_text::OnCap::Truncate).value_or(u"");
     std::vector<u8> bytes;
     for (u32 i = 0; i < 32768; ++i) {
         const auto b = m.read_u8(p + i);
@@ -691,4 +685,4 @@ void remove_font_resource(GdiManager& mgr, Marshaler& m, bool wide, bool ex) {
     m.set_return(ok ? 1u : 0u);
 }
 
-}  // namespace vitreo::winapi::gdi_text_exports
+}  // namespace vitreo::winapi::gdi32::gdi_text_exports

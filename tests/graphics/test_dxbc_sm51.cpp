@@ -539,7 +539,7 @@ TEST(DxbcSm51Test, DescriptorTableRawAndStructuredViewsAreBoundsChecked) {
     }
     const auto compiled = compile_spirv_to_msl(
         guarded.spirv.data(), guarded.spirv.size(), ShaderStage::Compute, msl);
-    ASSERT_TRUE(compiled.valid()) << "view-size translation did not compile";
+    ASSERT_TRUE(compiled.valid()) << "view-size translation did not compile: " << compiled.failure;
     const std::string text(compiled.msl_text());
     EXPECT_NE(text.find("vitreo_srv_view_sizes"), std::string::npos) << text;
     EXPECT_NE(text.find("vitreo_uav_view_sizes"), std::string::npos) << text;
@@ -575,9 +575,69 @@ TEST(DxbcSm51Test, DescriptorTableConstantBuffersAreBoundsChecked) {
     }
     const auto compiled = compile_spirv_to_msl(
         guarded.spirv.data(), guarded.spirv.size(), ShaderStage::Compute, msl);
-    ASSERT_TRUE(compiled.valid()) << "constant-buffer limit translation did not compile";
+    ASSERT_TRUE(compiled.valid()) << "constant-buffer limit translation did not compile: " << compiled.failure;
     const std::string text(compiled.msl_text());
     EXPECT_NE(text.find("vitreo_cbv_limits"), std::string::npos) << text;
+}
+
+// DirectX-Specs (Resource Binding, root descriptors): a root CBV has "no
+// size parameter ... defining where out of bounds behavior would kick in"
+// and root SRV / UAV accesses out of bounds are "undefined results as
+// well". A register the root signature binds as a root descriptor takes no
+// guard; a descriptor-table (or array) register keeps its guard.
+TEST(DxbcSm51Test, RootDescriptorRegistersTakeNoBoundsGuard) {
+    const auto c = parse_blob(sm51_cs_arrays, sizeof(sm51_cs_arrays));
+    const auto plain = translate_dxbc_to_spirv(c, sm51_options(c));
+    ASSERT_TRUE(plain.valid()) << plain.failure;
+    const usize unguarded = count_opcode(plain.spirv, /*OpULessThan=*/176u);
+
+    auto table = sm51_options(c);
+    table.constant_buffer_limits.enabled = true;
+    table.constant_buffer_limits.descriptor_set = 0;
+    table.constant_buffer_limits.binding = 98;
+    table.view_size_buffer.enabled = true;
+    table.view_size_buffer.srv = true;
+    table.view_size_buffer.srv_set = 0;
+    table.view_size_buffer.srv_binding = 96;
+    table.view_size_buffer.uav = true;
+    table.view_size_buffer.uav_set = 0;
+    table.view_size_buffer.uav_binding = 97;
+    const auto guarded = translate_dxbc_to_spirv(c, table);
+    ASSERT_TRUE(guarded.valid()) << guarded.failure;
+    const usize table_guards = count_opcode(guarded.spirv, /*OpULessThan=*/176u);
+    ASSERT_GT(table_guards, unguarded);
+
+    // Every single-register b# / t# / u# as a root descriptor.
+    auto rooted = table;
+    usize single = 0, arrays = 0;
+    for (const auto& d : c.binding_declarations) {
+        const bool buffer_class = d.register_class == DxbcRegisterClass::ConstantBuffer ||
+                                  d.register_class == DxbcRegisterClass::ShaderResource ||
+                                  d.register_class == DxbcRegisterClass::UnorderedAccess;
+        if (!buffer_class) continue;
+        if (d.lower == d.upper) {
+            rooted.root_descriptors.push_back({d.register_class, d.space, d.lower});
+            ++single;
+        } else {
+            ++arrays;
+        }
+    }
+    ASSERT_GT(single, 0u);
+    const auto root = translate_dxbc_to_spirv(c, rooted);
+    ASSERT_TRUE(root.valid()) << root.failure;
+    const usize root_guards = count_opcode(root.spirv, /*OpULessThan=*/176u);
+    EXPECT_LT(root_guards, table_guards) << "root descriptors drop their guards";
+    if (arrays == 0) EXPECT_EQ(root_guards, unguarded);
+
+    // A root descriptor in another space names a different register: the
+    // guards stay.
+    auto other_space = table;
+    for (const auto& r : rooted.root_descriptors) {
+        other_space.root_descriptors.push_back({r.register_class, r.space + 7u, r.shader_register});
+    }
+    const auto elsewhere = translate_dxbc_to_spirv(c, other_space);
+    ASSERT_TRUE(elsewhere.valid()) << elsewhere.failure;
+    EXPECT_EQ(count_opcode(elsewhere.spirv, /*OpULessThan=*/176u), table_guards);
 }
 
 // D3D11.3 22.4.14 / 22.4.1: GetDimensions on a null descriptor is 0 in every

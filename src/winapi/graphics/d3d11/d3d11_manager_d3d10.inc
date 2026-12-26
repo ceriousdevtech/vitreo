@@ -35,9 +35,10 @@
     /// bytes, the DXGI facets use +0x20..+0x30); the device's at + 0xE0.
     static constexpr GuestAddr kD3D10FacetOffset = 0x38;
     static constexpr GuestAddr kD3D10DeviceFacetOffset = 0xE0;
-    /// Facet -> the object it belongs to (device facets live in
-    /// m_interfaces instead).
-    std::unordered_map<GuestAddr, GuestAddr> m_d3d10_facets;
+    /// Facet -> the object it belongs to (device facets live in m_interfaces
+    /// instead). Facet -> owner; written on first use, erased by free_object
+    /// on any thread (a RegistryMap).
+    d3d11::RegistryMap<GuestAddr, GuestAddr> m_d3d10_facets;
     GuestAddr m_d3d10_device_vtable{0};
     GuestAddr m_d3d10_buffer_vtable{0};
     GuestAddr m_d3d10_texture_vtable{0};
@@ -93,9 +94,6 @@
     [[nodiscard]] GuestAddr d3d10_scratch(usize bytes);
     [[nodiscard]] usize d3d10_scratch_mark();
     void d3d10_scratch_release(usize mark);
-    /// > 0 while a D3D10 method runs the D3D11 implementation: the
-    /// ID3D11DeviceContext methods a D3D10 state disables stay reachable.
-    u32 m_d3d10_forwarding{0};
     /// Copy @p count interface pointers at @p array to scratch with each
     /// D3D10 pointer translated to its object (0 for a NULL array).
     [[nodiscard]] GuestAddr d3d10_objects_in(GuestAddr array, u32 count);
@@ -129,6 +127,33 @@
                                             Device& device);
     /// The Create* device methods.
     void d3d10_create_method(Marshaler& m, usize slot, Device& device);
+    /// One d3d10_create_method call: its marshaler, the device's D3D11
+    /// interface and the scratch mark released on return.
+    struct D3D10CreateCall {
+        Marshaler& m;
+        GuestAddr d3d11_device;
+        usize mark;
+    };
+    u32 d3d10_create_device_call(const D3D10CreateCall& call,
+                                 usize d3d11_slot,
+                                 std::initializer_list<u64> args);
+    void d3d10_create_finish(const D3D10CreateCall& call, u32 hr,
+                             GuestAddr out);
+    void d3d10_create_blend_state_out(const D3D10CreateCall& call,
+                                      GuestAddr desc);
+    void d3d10_create_refuse(const D3D10CreateCall& call, GuestAddr out,
+                             u32 hr);
+    bool d3d10_create_texture_desc(GuestAddr desc, usize bytes,
+                                   usize bind_at, usize misc_at,
+                                   GuestAddr& converted);
+    void d3d10_create_buffer(const D3D10CreateCall& call);
+    void d3d10_create_texture(const D3D10CreateCall& call, usize slot);
+    void d3d10_create_shader_resource_view(const D3D10CreateCall& call,
+                                           usize slot);
+    void d3d10_create_depth_stencil_view(const D3D10CreateCall& call);
+    void d3d10_create_gs_with_stream_output(const D3D10CreateCall& call);
+    void d3d10_create_blend_state(const D3D10CreateCall& call);
+    void d3d10_create_query(const D3D10CreateCall& call, usize slot);
     /// Common ID3D10DeviceChild slots 0-6 of a facet; @p method is the D3D11
     /// object's own dispatcher.
     void d3d10_child_method(Marshaler& m, usize slot, GuestAddr owner,
@@ -137,11 +162,10 @@
     void d3d10_map(Marshaler& m, GuestAddr owner, bool texture);
 
     /// ID3D10Blob objects (D3D10CreateBlob, the signature blobs).
-    struct D3D10Blob {
+    struct D3D10Blob : d3d11::CountedRecord {
         GuestAddr data{0};
         usize size{0};
         usize mapped{0};
-        u32 ref_count{1};
     };
     std::unordered_map<GuestAddr, D3D10Blob> m_d3d10_blobs;
     /// A new blob of @p size bytes (copied from @p bytes when non-null);
@@ -154,14 +178,13 @@
     /// state Capture read through the D3D10 getters, holding the
     /// references those getters took (measured: Capture AddRefs, Release-
     /// AllDeviceObjects releases).
-    struct D3D10StateBlock {
+    struct D3D10StateBlock : d3d11::CountedRecord {
         GuestAddr device_owner{0};
         std::array<u8, 76> mask{};
         bool captured{false};
         /// The masked bindings Capture read (everything unmasked zero), each
         /// object holding one public reference.
         std::shared_ptr<ContextBindings> state;
-        u32 ref_count{1};
     };
     std::unordered_map<GuestAddr, D3D10StateBlock> m_d3d10_state_blocks;
     /// The device that made device child @p address (0: not a child).

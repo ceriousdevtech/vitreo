@@ -122,6 +122,7 @@ bool parse_extended(TemplateReader& r, DialogTemplate& tmpl) {
     // windowClass sz_Or_Ord
     u16 class_ord = 0;
     if (!r.read_sz_or_ord(tmpl.window_class, class_ord)) return false;
+    tmpl.window_class_ordinal = class_ord;
 
     // title (null-terminated wstring)
     if (!r.read_wstring(tmpl.title)) return false;
@@ -185,10 +186,8 @@ bool parse_extended(TemplateReader& r, DialogTemplate& tmpl) {
 bool parse_classic(TemplateReader& r, DialogTemplate& tmpl) {
     tmpl.is_extended = false;
 
-    // First 4 bytes already consumed as the "dlgVer+signature" check,
-    // but for classic templates those are style(u32). We need to re-read.
-    // Actually, the caller already peeked at bytes 0-3. Let's handle this
-    // properly — the caller will reset position for classic.
+    // The reader is at the start of the template: the first 4 bytes, where an
+    // extended template has its version and signature, are the style here.
 
     if (!r.read_u32(tmpl.style)) return false;
     if (!r.read_u32(tmpl.ex_style)) return false;
@@ -205,6 +204,7 @@ bool parse_classic(TemplateReader& r, DialogTemplate& tmpl) {
     // windowClass sz_Or_Ord
     u16 class_ord = 0;
     if (!r.read_sz_or_ord(tmpl.window_class, class_ord)) return false;
+    tmpl.window_class_ordinal = class_ord;
 
     // title
     if (!r.read_wstring(tmpl.title)) return false;
@@ -282,7 +282,7 @@ VResult<DialogTemplate> parse_dialog_template(const u8* data, usize size) {
             return VResult<DialogTemplate>::err(Error::InvalidArgument);
         }
     } else {
-        // Classic dialog template — starts with style(u32), exStyle(u32) ...
+        // Classic dialog template -- starts with style(u32), exStyle(u32) ...
         TemplateReader r(data, size);
         if (!parse_classic(r, tmpl)) {
             return VResult<DialogTemplate>::err(Error::InvalidArgument);

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo x86 oracle runner — executes raw x86 instruction bytes on the real
+// Vitreo x86 oracle runner -- executes raw x86 instruction bytes on the real
 // CPU via Rosetta and dumps the resulting CPU state. Built for x86_64.
 //
 // Two modes, selected by OracleState.mode:
-//   32 — the snippet is 32-bit-encoded and only the low 32 bits of GPR0..7 and
+//   32 -- the snippet is 32-bit-encoded and only the low 32 bits of GPR0..7 and
 //        XMM0..7 are defined by the protocol. The runner zeroes the undefined
 //        parts of the returned state so a 32-bit result is always a clean
 //        zero-extension.
-//   64 — the snippet is 64-bit-encoded. All 16 GPRs (full width), XMM0..15,
+//   64 -- the snippet is 64-bit-encoded. All 16 GPRs (full width), XMM0..15,
 //        RFLAGS and RIP participate. The snippet is placed at a caller-chosen
 //        fixed VA so RIP-relative operands are reproducible on the Vitreo side.
 //
@@ -132,7 +132,7 @@ static uint64_t g_guest_rsp = 0;
 // Register load order matters:
 //   * RAX is loaded last (it is the base register while the others load).
 //   * RFLAGS is loaded via `push qword [rax+disp32]` / `popfq`, which needs no
-//     scratch GPR — important in 64-bit mode where every GPR is caller state.
+//     scratch GPR -- important in 64-bit mode where every GPR is caller state.
 // Store order matters symmetrically:
 //   * RAX is parked at an absolute address with `mov [moffs64], rax` (opcode
 //     A3), the only store that needs no other register.
@@ -320,7 +320,7 @@ static uint8_t* emit_prologue(uint8_t* p, uint64_t state, uint32_t mode,
         // Host RSP is 64-bit even for 32-bit snippets. Loading the
         // zero-extended 32-bit ESP makes [esp+disp] hit the scratch
         // page on both JIT and Rosetta (dump replay). 32-bit PUSH
-        // in long mode is an 8-byte push — dump prepare_body rejects
+        // in long mode is an 8-byte push -- dump prepare_body rejects
         // PUSH/POP so those bodies never take this path.
         p = emit_ld_gpr(p, 4, OFF_GPR(4), 1);
     }
@@ -389,7 +389,7 @@ static void on_signal(int sig) {
         memcpy(g_st_ptr->mem, (void*)(uintptr_t)g_mem_va, ORACLE_MEM_BLOB);
         // We got here because the epilogue completed, so bytes_run should be
         // the full snippet length. The main path sets this from code_len, but
-        // this handler doesn't have it in scope — leave as 0 and document
+        // this handler doesn't have it in scope -- leave as 0 and document
         // that callers treat status==0 as authoritative.
         normalize_out(g_st_ptr);
         write_full(1, g_st_ptr, sizeof(*g_st_ptr));

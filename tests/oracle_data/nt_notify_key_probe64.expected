@@ -1,0 +1,20 @@
+ptr=8
+pending iosb=00000103 info=0
+multi apc last_set: ret=00000103 apc=1 ctx_ok=1 iosb_ok=1 reserved=0 status=0000010c info=0 iosb_now=0000010c
+multi apc re-arm same handle: ret=00000103 apc=0 ctx_ok=1 iosb_ok=1 reserved=0 status=0000010c info=0 iosb_now=00000103
+single event: ret=00000103 wait=0 iosb=0000010c info=0
+name filter value change: ret=00000103 wait=258 iosb=00000103
+name filter subkey create: wait=0 iosb=0000010c
+child change no tree: wait=258 iosb=00000103
+second watch tree: ret=00000103 wait1=258 wait2=258 iosb1=00000103 iosb2=00000103
+close pending apc: ret=00000103 apc=2 ctx_ok=1 iosb_ok=1 reserved=0 status=0000010b info=0 iosb_now=0000010b
+filter 0: ret=00000103 iosb=00000103
+filter thread-agnostic: ret=c000000d
+filter 0x100: ret=c000000d
+count 2: ret=c000000d
+count 1 null objects: ret=c000000d
+buffer: ret=00000103
+bad handle: ret=c0000008
+predefined HKCU: ret=c0000008
+event handle as key: ret=c0000024
+no event no apc: ret=00000103 iosb=0000010c

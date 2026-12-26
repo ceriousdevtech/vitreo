@@ -265,7 +265,7 @@ TEST_F(D3D9ManagerTest, TextureRenderTargetUsesTheBoundDepthTexture) {
               D3D_OK);
     EXPECT_EQ(backend_.record.standalone_passes, 1u);
     EXPECT_TRUE(backend_.record.last_standalone_had_depth);
-    EXPECT_EQ(backend_.record.last_standalone_depth_format, graphics::PixelFormat::D16Unorm);
+    EXPECT_EQ(backend_.record.last_standalone_depth_format, ::vitreo::graphics::PixelFormat::D16Unorm);
     EXPECT_TRUE(backend_.record.draw_calls.front().depth_test_enabled);
     EXPECT_EQ(invoke(D3D9InterfaceId::Device, 42, {device}), D3D_OK);
 }

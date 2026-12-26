@@ -1,0 +1,339 @@
+== x86
+class style=0000400b wndextra=4 cursor_set=1 brush=16
+default font_null=0 is_default_gui=0 is_system=1
+empty getcursel ret=ffffffff err=0000dead
+empty getcurfocus ret=ffffffff err=0000dead
+empty getitemcount ret=00000000 err=0000dead
+empty getrowcount ret=00000000 err=0000dead
+empty deleteitem0 ret=00000000 err=0000dead
+empty deleteall ret=00000001 err=0000dead
+empty setcursel0 ret=ffffffff err=0000dead
+empty getitemrect0 ret=00000000 err=0000dead
+empty getitemrect0_out rect=0,0,0,19
+empty getunicode ret=00000001 err=0000dead
+empty getextstyle ret=00000000 err=0000dead
+empty setminwidth ret=0000002a err=0000dead
+empty setminwidth_again ret=00000032 err=0000dead
+empty setitemsize ret=00000060 err=0000dead
+empty setitemsize_again ret=0016003c err=0000dead
+empty gettooltips_nonnull ret=00000000 err=0000dead
+empty getdlgcode ret=00000081 err=0000dead
+empty getfont_is_set ret=00000001 err=0000dead
+empty insert_at_0 ret=00000000 err=00000000
+insert_at_5 ret=00000001 err=0000dead
+empty insert_at_neg ret=ffffffff err=0000dead
+after_insert cursel ret=00000000 err=0000dead
+setitemextra_nonempty ret=00000000 err=0000dead
+getitem0 begin
+getitem_bad_index ret=00000000 err=0000dead
+getitem_bad_index text_null=1 image=77 state=00000055
+getitem_bad_index_nontext ret=00000000 err=0000dead
+getitem_bad_index_nontext text_is_buf=1 image=0 state=00000055
+getitem0 ret=00000001 err=0000dead
+getitem0 text=z text_is_buf=1 image=-1 state=00000001
+getitem0_cch1 ret=00000001 err=0000dead
+getitem0_cch1 first=0
+setitem_bad_index ret=00000000 err=0000dead
+hilite0 ret=00000001 err=0000dead
+hilite0 state=00000003
+hilite_bad ret=00000000 err=0000dead
+setcursel_bad ret=ffffffff err=0000dead
+setcursel1 ret=00000000 err=0000dead
+setcursel1_again ret=00000001 err=0000dead
+deleteitem1 ret=00000001 err=0000dead
+after_delete_sel cursel ret=ffffffff err=0000dead
+deleteall ret=00000001 err=0000dead
+setextstyle ret=00000000 err=0000007e
+setextstyle_mask ret=00000003 err=0000007e
+getextstyle ret=00000002 err=0000dead
+extra8 setitemextra ret=00000001 err=0000dead
+extra_neg setitemextra ret=00000000 err=0000dead
+extra8 insert ret=00000000 err=0000dead
+extra8 getitem ret=00000001 err=0000dead
+extra8 getitem bytes=a0a1a2a3a4a5a6a7
+extra8 header_offset=24 tcitem_lparam_offset=24
+default item0 ok=1 left=2 top=2 w_minus_text=36 w=42 h_minus_font=5 h=19
+default item1 ok=1 left=44 top=2 w_minus_text=12 w=71 h_minus_font=5 h=19
+default item2 ok=1 left=115 top=2 w_minus_text=24 w=42 h_minus_font=5 h=19
+default rows=1 adjust_false=4,23,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+default sel_after_insert ret=00000000 err=0000dead
+default_sel1 item0 ok=1 left=2 top=2 w_minus_text=36 w=42 h_minus_font=5 h=19
+default_sel1 item1 ok=1 left=44 top=2 w_minus_text=12 w=71 h_minus_font=5 h=19
+default_sel1 item2 ok=1 left=115 top=2 w_minus_text=24 w=42 h_minus_font=5 h=19
+default_sel1 rows=1 adjust_false=4,23,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+pad20x10 item0 ok=1 left=2 top=2 w_minus_text=36 w=42 h_minus_font=5 h=19
+pad20x10 item1 ok=1 left=44 top=2 w_minus_text=12 w=71 h_minus_font=5 h=19
+pad20x10 item2 ok=1 left=115 top=2 w_minus_text=24 w=42 h_minus_font=5 h=19
+pad20x10 rows=1 adjust_false=4,23,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+pad0x0 item0 ok=1 left=2 top=2 w_minus_text=36 w=42 h_minus_font=5 h=19
+pad0x0 item1 ok=1 left=44 top=2 w_minus_text=12 w=71 h_minus_font=5 h=19
+pad0x0 item2 ok=1 left=115 top=2 w_minus_text=24 w=42 h_minus_font=5 h=19
+pad0x0 rows=1 adjust_false=4,23,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+minwidth100 ret=0000002a err=0000dead
+min100 item0 ok=1 left=2 top=2 w_minus_text=94 w=100 h_minus_font=5 h=19
+min100 item1 ok=1 left=102 top=2 w_minus_text=41 w=100 h_minus_font=5 h=19
+min100 item2 ok=1 left=202 top=2 w_minus_text=82 w=100 h_minus_font=5 h=19
+min100 rows=1 adjust_false=4,23,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+minwidth0 ret=00000064 err=0000dead
+min0 item0 ok=1 left=2 top=2 w_minus_text=12 w=18 h_minus_font=5 h=19
+min0 item1 ok=1 left=20 top=2 w_minus_text=12 w=71 h_minus_font=5 h=19
+min0 item2 ok=1 left=91 top=2 w_minus_text=12 w=30 h_minus_font=5 h=19
+min0 rows=1 adjust_false=4,23,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+minwidth_default ret=00000000 err=0000dead
+setitemsize_default ret=00000060 err=0000dead
+itemsize90x30 item0 ok=1 left=2 top=2 w_minus_text=36 w=42 h_minus_font=16 h=30
+itemsize90x30 item1 ok=1 left=44 top=2 w_minus_text=12 w=71 h_minus_font=16 h=30
+itemsize90x30 item2 ok=1 left=115 top=2 w_minus_text=24 w=42 h_minus_font=16 h=30
+itemsize90x30 rows=1 adjust_false=4,34,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+setimagelist_prev ret=00000000 err=0000dead
+image1 item0 ok=1 left=2 top=2 w_minus_text=36 w=42 h_minus_font=16 h=30
+image1 item1 ok=1 left=44 top=2 w_minus_text=34 w=93 h_minus_font=16 h=30
+image1 item2 ok=1 left=137 top=2 w_minus_text=24 w=42 h_minus_font=16 h=30
+image1 rows=1 adjust_false=4,34,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+removeimage0 item1_image=0
+removeimage0_again item1_image=-1
+hittest item0 ret=00000000 err=0000dead
+hittest item0 flags=06
+hittest item0_edge ret=00000000 err=0000dead
+hittest item0_edge flags=06
+hittest none ret=ffffffff err=0000dead
+hittest none flags=01
+hittest body ret=ffffffff err=0000dead
+hittest body flags=01
+fixed item0 ok=1 left=2 top=2 w_minus_text=90 w=96 h_minus_font=5 h=19
+fixed item1 ok=1 left=98 top=2 w_minus_text=37 w=96 h_minus_font=5 h=19
+fixed item2 ok=1 left=194 top=2 w_minus_text=78 w=96 h_minus_font=5 h=19
+fixed rows=1 adjust_false=4,23,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+fixed70x25 item0 ok=1 left=2 top=2 w_minus_text=64 w=70 h_minus_font=11 h=25
+fixed70x25 item1 ok=1 left=72 top=2 w_minus_text=11 w=70 h_minus_font=11 h=25
+fixed70x25 item2 ok=1 left=142 top=2 w_minus_text=52 w=70 h_minus_font=11 h=25
+fixed70x25 rows=1 adjust_false=4,29,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+buttons item0 ok=1 left=2 top=0 w_minus_text=36 w=42 h_minus_font=8 h=22
+buttons item1 ok=1 left=47 top=0 w_minus_text=12 w=71 h_minus_font=8 h=22
+buttons item2 ok=1 left=121 top=0 w_minus_text=24 w=42 h_minus_font=8 h=22
+buttons rows=1 adjust_false=4,26,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+multi120 item0 ok=1 left=2 top=21 w_minus_text=110 w=116 h_minus_font=5 h=19
+multi120 item1 ok=1 left=2 top=2 w_minus_text=14 w=73 h_minus_font=5 h=19
+multi120 item2 ok=1 left=75 top=2 w_minus_text=25 w=43 h_minus_font=5 h=19
+multi120 rows=2 adjust_false=4,42,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+prepad20x10 item0 ok=1 left=2 top=2 w_minus_text=40 w=46 h_minus_font=5 h=19
+prepad20x10 item1 ok=1 left=48 top=2 w_minus_text=40 w=99 h_minus_font=5 h=19
+prepad20x10 item2 ok=1 left=147 top=2 w_minus_text=40 w=58 h_minus_font=5 h=19
+prepad20x10 rows=1 adjust_false=4,23,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+prepad0x0 item0 ok=1 left=2 top=2 w_minus_text=36 w=42 h_minus_font=5 h=19
+prepad0x0 item1 ok=1 left=44 top=2 w_minus_text=12 w=71 h_minus_font=5 h=19
+prepad0x0 item2 ok=1 left=115 top=2 w_minus_text=24 w=42 h_minus_font=5 h=19
+prepad0x0 rows=1 adjust_false=4,23,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+prepad1x1 item0 ok=1 left=2 top=2 w_minus_text=36 w=42 h_minus_font=5 h=19
+prepad1x1 item1 ok=1 left=44 top=2 w_minus_text=2 w=61 h_minus_font=5 h=19
+prepad1x1 item2 ok=1 left=105 top=2 w_minus_text=24 w=42 h_minus_font=5 h=19
+prepad1x1 rows=1 adjust_false=4,23,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+presize90x30 item0 ok=1 left=2 top=2 w_minus_text=36 w=42 h_minus_font=16 h=30
+presize90x30 item1 ok=1 left=44 top=2 w_minus_text=12 w=71 h_minus_font=16 h=30
+presize90x30 item2 ok=1 left=115 top=2 w_minus_text=24 w=42 h_minus_font=16 h=30
+presize90x30 rows=1 adjust_false=4,34,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+prefixed90x30 item0 ok=1 left=2 top=2 w_minus_text=84 w=90 h_minus_font=16 h=30
+prefixed90x30 item1 ok=1 left=92 top=2 w_minus_text=31 w=90 h_minus_font=16 h=30
+prefixed90x30 item2 ok=1 left=182 top=2 w_minus_text=72 w=90 h_minus_font=16 h=30
+prefixed90x30 rows=1 adjust_false=4,34,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+preowner60x22 item0 ok=1 left=2 top=2 w_minus_text=36 w=42 h_minus_font=8 h=22
+preowner60x22 item1 ok=1 left=44 top=2 w_minus_text=12 w=71 h_minus_font=8 h=22
+preowner60x22 item2 ok=1 left=115 top=2 w_minus_text=24 w=42 h_minus_font=8 h=22
+preowner60x22 rows=1 adjust_false=4,26,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+preowner60x22pad16 item0 ok=1 left=2 top=2 w_minus_text=36 w=42 h_minus_font=8 h=22
+preowner60x22pad16 item1 ok=1 left=44 top=2 w_minus_text=32 w=91 h_minus_font=8 h=22
+preowner60x22pad16 item2 ok=1 left=135 top=2 w_minus_text=32 w=50 h_minus_font=8 h=22
+preowner60x22pad16 rows=1 adjust_false=4,26,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+preowner60x22pad16min0 item0 ok=1 left=2 top=2 w_minus_text=32 w=38 h_minus_font=8 h=22
+preowner60x22pad16min0 item1 ok=1 left=40 top=2 w_minus_text=32 w=91 h_minus_font=8 h=22
+preowner60x22pad16min0 item2 ok=1 left=131 top=2 w_minus_text=32 w=50 h_minus_font=8 h=22
+preowner60x22pad16min0 rows=1 adjust_false=4,26,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+preowner60x22pad11min0 item0 ok=1 left=2 top=2 w_minus_text=22 w=28 h_minus_font=8 h=22
+preowner60x22pad11min0 item1 ok=1 left=30 top=2 w_minus_text=22 w=81 h_minus_font=8 h=22
+preowner60x22pad11min0 item2 ok=1 left=111 top=2 w_minus_text=22 w=40 h_minus_font=8 h=22
+preowner60x22pad11min0 rows=1 adjust_false=4,26,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+preownerpad16 item0 ok=1 left=2 top=2 w_minus_text=36 w=42 h_minus_font=5 h=19
+preownerpad16 item1 ok=1 left=44 top=2 w_minus_text=32 w=91 h_minus_font=5 h=19
+preownerpad16 item2 ok=1 left=135 top=2 w_minus_text=32 w=50 h_minus_font=5 h=19
+preownerpad16 rows=1 adjust_false=4,23,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+relayout_setitem_param item0 ok=1 left=2 top=2 w_minus_text=36 w=42 h_minus_font=5 h=19
+relayout_setitem_param item1 ok=1 left=44 top=2 w_minus_text=12 w=71 h_minus_font=5 h=19
+relayout_setitem_param item2 ok=1 left=115 top=2 w_minus_text=24 w=42 h_minus_font=5 h=19
+relayout_setitem_param rows=1 adjust_false=4,23,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+relayout_setitem_text item0 ok=1 left=2 top=2 w_minus_text=64 w=70 h_minus_font=19 h=33
+relayout_setitem_text item1 ok=1 left=72 top=2 w_minus_text=40 w=99 h_minus_font=19 h=33
+relayout_setitem_text item2 ok=1 left=171 top=2 w_minus_text=52 w=70 h_minus_font=19 h=33
+relayout_setitem_text rows=1 adjust_false=4,37,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+relayout_setfont item0 ok=1 left=2 top=2 w_minus_text=36 w=42 h_minus_font=5 h=19
+relayout_setfont item1 ok=1 left=44 top=2 w_minus_text=12 w=71 h_minus_font=5 h=19
+relayout_setfont item2 ok=1 left=115 top=2 w_minus_text=24 w=42 h_minus_font=5 h=19
+relayout_setfont rows=1 adjust_false=4,23,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+relayout_size item0 ok=1 left=2 top=2 w_minus_text=40 w=46 h_minus_font=5 h=19
+relayout_size item1 ok=1 left=48 top=2 w_minus_text=40 w=99 h_minus_font=5 h=19
+relayout_size item2 ok=1 left=147 top=2 w_minus_text=40 w=58 h_minus_font=5 h=19
+relayout_size rows=1 adjust_false=4,23,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+relayout_delete item0 ok=1 left=2 top=2 w_minus_text=40 w=46 h_minus_font=5 h=19
+relayout_delete item1 ok=1 left=48 top=2 w_minus_text=40 w=99 h_minus_font=5 h=19
+relayout_delete rows=1 adjust_false=4,23,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+relayout_minwidth item0 ok=1 left=2 top=2 w_minus_text=40 w=46 h_minus_font=19 h=33
+relayout_minwidth item1 ok=1 left=48 top=2 w_minus_text=40 w=99 h_minus_font=19 h=33
+relayout_minwidth item2 ok=1 left=147 top=2 w_minus_text=40 w=58 h_minus_font=19 h=33
+relayout_minwidth rows=1 adjust_false=4,37,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+recalc font0 pad0x0
+recalc item0 ok=1 left=2 top=2 w_minus_text=24 w=30 h_minus_font=3 h=17
+recalc item1 ok=1 left=32 top=2 w_minus_text=0 w=59 h_minus_font=3 h=17
+recalc item2 ok=1 left=91 top=2 w_minus_text=12 w=30 h_minus_font=3 h=17
+recalc rows=1 adjust_false=4,21,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+recalc font0 pad6x3
+recalc item0 ok=1 left=2 top=2 w_minus_text=36 w=42 h_minus_font=5 h=19
+recalc item1 ok=1 left=44 top=2 w_minus_text=12 w=71 h_minus_font=5 h=19
+recalc item2 ok=1 left=115 top=2 w_minus_text=24 w=42 h_minus_font=5 h=19
+recalc rows=1 adjust_false=4,23,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+recalc font0 pad1x0
+recalc item0 ok=1 left=2 top=2 w_minus_text=26 w=32 h_minus_font=3 h=17
+recalc item1 ok=1 left=34 top=2 w_minus_text=2 w=61 h_minus_font=3 h=17
+recalc item2 ok=1 left=95 top=2 w_minus_text=14 w=32 h_minus_font=3 h=17
+recalc rows=1 adjust_false=4,21,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+recalc font0 pad16x0
+recalc item0 ok=1 left=2 top=2 w_minus_text=56 w=62 h_minus_font=3 h=17
+recalc item1 ok=1 left=64 top=2 w_minus_text=32 w=91 h_minus_font=3 h=17
+recalc item2 ok=1 left=155 top=2 w_minus_text=44 w=62 h_minus_font=3 h=17
+recalc rows=1 adjust_false=4,21,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+recalc font0 pad11x0
+recalc item0 ok=1 left=2 top=2 w_minus_text=46 w=52 h_minus_font=3 h=17
+recalc item1 ok=1 left=54 top=2 w_minus_text=22 w=81 h_minus_font=3 h=17
+recalc item2 ok=1 left=135 top=2 w_minus_text=34 w=52 h_minus_font=3 h=17
+recalc rows=1 adjust_false=4,21,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+recalc font0 pad30x5
+recalc item0 ok=1 left=2 top=2 w_minus_text=84 w=90 h_minus_font=9 h=23
+recalc item1 ok=1 left=92 top=2 w_minus_text=60 w=119 h_minus_font=9 h=23
+recalc item2 ok=1 left=211 top=2 w_minus_text=72 w=90 h_minus_font=9 h=23
+recalc rows=1 adjust_false=4,27,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+recalc owner60x22pad16 font0
+recalc_owner item0 ok=1 left=2 top=2 w_minus_text=56 w=62 h_minus_font=8 h=22
+recalc_owner item1 ok=1 left=64 top=2 w_minus_text=32 w=91 h_minus_font=8 h=22
+recalc_owner item2 ok=1 left=155 top=2 w_minus_text=44 w=62 h_minus_font=8 h=22
+recalc_owner rows=1 adjust_false=4,26,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+recalc font1 pad0x0
+recalc item0 ok=1 left=2 top=2 w_minus_text=53 w=66 h_minus_font=3 h=32
+recalc item1 ok=1 left=68 top=2 w_minus_text=0 w=115 h_minus_font=3 h=32
+recalc item2 ok=1 left=183 top=2 w_minus_text=32 w=66 h_minus_font=3 h=32
+recalc rows=1 adjust_false=4,36,-4,-4 adjust_true_back=0,0,0,0 font_h=29 avecw=11
+recalc font1 pad6x3
+recalc item0 ok=1 left=2 top=2 w_minus_text=65 w=78 h_minus_font=5 h=34
+recalc item1 ok=1 left=80 top=2 w_minus_text=12 w=127 h_minus_font=5 h=34
+recalc item2 ok=1 left=207 top=2 w_minus_text=44 w=78 h_minus_font=5 h=34
+recalc rows=1 adjust_false=4,38,-4,-4 adjust_true_back=0,0,0,0 font_h=29 avecw=11
+recalc font1 pad1x0
+recalc item0 ok=1 left=2 top=2 w_minus_text=55 w=68 h_minus_font=3 h=32
+recalc item1 ok=1 left=70 top=2 w_minus_text=2 w=117 h_minus_font=3 h=32
+recalc item2 ok=1 left=187 top=2 w_minus_text=34 w=68 h_minus_font=3 h=32
+recalc rows=1 adjust_false=4,36,-4,-4 adjust_true_back=0,0,0,0 font_h=29 avecw=11
+recalc font1 pad16x0
+recalc item0 ok=1 left=2 top=2 w_minus_text=85 w=98 h_minus_font=3 h=32
+recalc item1 ok=1 left=100 top=2 w_minus_text=32 w=147 h_minus_font=3 h=32
+recalc item2 ok=1 left=247 top=2 w_minus_text=64 w=98 h_minus_font=3 h=32
+recalc rows=1 adjust_false=4,36,-4,-4 adjust_true_back=0,0,0,0 font_h=29 avecw=11
+recalc font1 pad11x0
+recalc item0 ok=1 left=2 top=2 w_minus_text=75 w=88 h_minus_font=3 h=32
+recalc item1 ok=1 left=90 top=2 w_minus_text=22 w=137 h_minus_font=3 h=32
+recalc item2 ok=1 left=227 top=2 w_minus_text=54 w=88 h_minus_font=3 h=32
+recalc rows=1 adjust_false=4,36,-4,-4 adjust_true_back=0,0,0,0 font_h=29 avecw=11
+recalc font1 pad30x5
+recalc item0 ok=1 left=2 top=2 w_minus_text=113 w=126 h_minus_font=9 h=38
+recalc item1 ok=1 left=128 top=2 w_minus_text=60 w=175 h_minus_font=9 h=38
+recalc item2 ok=1 left=303 top=2 w_minus_text=92 w=126 h_minus_font=9 h=38
+recalc rows=1 adjust_false=4,42,-4,-4 adjust_true_back=0,0,0,0 font_h=29 avecw=11
+recalc owner60x22pad16 font1
+recalc_owner item0 ok=1 left=2 top=2 w_minus_text=85 w=98 h_minus_font=-7 h=22
+recalc_owner item1 ok=1 left=100 top=2 w_minus_text=32 w=147 h_minus_font=-7 h=22
+recalc_owner item2 ok=1 left=247 top=2 w_minus_text=64 w=98 h_minus_font=-7 h=22
+recalc_owner rows=1 adjust_false=4,26,-4,-4 adjust_true_back=0,0,0,0 font_h=29 avecw=11
+overflow child=msctls_updown32 style=50000040 id=1 rect=364,1,400,19 item11_left=783
+overflow sel11 item11_left=286 item0_left=-495
+create ownerdraw
+owner item0 ok=1 left=2 top=2 w_minus_text=36 w=42 h_minus_font=5 h=19
+owner item1 ok=1 left=44 top=2 w_minus_text=12 w=71 h_minus_font=5 h=19
+owner item2 ok=1 left=115 top=2 w_minus_text=24 w=42 h_minus_font=5 h=19
+owner rows=1 adjust_false=4,23,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+owner setitemsize ret=00000060 err=0000dead
+owner60x22 item0 ok=1 left=2 top=2 w_minus_text=36 w=42 h_minus_font=8 h=22
+owner60x22 item1 ok=1 left=44 top=2 w_minus_text=12 w=71 h_minus_font=8 h=22
+owner60x22 item2 ok=1 left=115 top=2 w_minus_text=24 w=42 h_minus_font=8 h=22
+owner60x22 rows=1 adjust_false=4,26,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+owner60x22pad16 item0 ok=1 left=2 top=2 w_minus_text=36 w=42 h_minus_font=8 h=22
+owner60x22pad16 item1 ok=1 left=44 top=2 w_minus_text=12 w=71 h_minus_font=8 h=22
+owner60x22pad16 item2 ok=1 left=115 top=2 w_minus_text=24 w=42 h_minus_font=8 h=22
+owner60x22pad16 rows=1 adjust_false=4,26,-4,-4 adjust_true_back=0,0,0,0 font_h=14 avecw=5
+owner_print_c_e WM_PRINT flags=0c
+  tab self msg=0317 lp=0000000c hdc_set=1
+  tab self msg=0014 lp=00000000 hdc_set=1
+  tab self msg=0318 lp=0000000c hdc_set=1
+  parent WM_DRAWITEM wparam=77 type=101 id=77 item=0 action=1 state=0000 from_tab=1 hdc_set=1 rc=4,2,42,22 data=00001000
+  parent WM_DRAWITEM wparam=77 type=101 id=77 item=2 action=1 state=0000 from_tab=1 hdc_set=1 rc=117,2,155,22 data=00001002
+  parent WM_DRAWITEM wparam=77 type=101 id=77 item=1 action=1 state=0001 from_tab=1 hdc_set=1 rc=42,0,117,26 data=00001001
+owner_print_c_e ret=1 px_center=f0f0f0 px_strip_right=f0f0f0 px_item0_mid=f0f0f0 px_border_left=ffffff px_border_bottom=696969
+owner_print_c WM_PRINT flags=04
+  tab self msg=0317 lp=00000004 hdc_set=1
+  tab self msg=0318 lp=00000004 hdc_set=1
+  parent WM_DRAWITEM wparam=77 type=101 id=77 item=0 action=1 state=0000 from_tab=1 hdc_set=1 rc=4,2,42,22 data=00001000
+  parent WM_DRAWITEM wparam=77 type=101 id=77 item=2 action=1 state=0000 from_tab=1 hdc_set=1 rc=117,2,155,22 data=00001002
+  parent WM_DRAWITEM wparam=77 type=101 id=77 item=1 action=1 state=0001 from_tab=1 hdc_set=1 rc=42,0,117,26 data=00001001
+owner_print_c ret=1 px_center=563412 px_strip_right=563412 px_item0_mid=563412 px_border_left=ffffff px_border_bottom=696969
+owner_print_e WM_PRINT flags=08
+  tab self msg=0317 lp=00000008 hdc_set=1
+owner_print_e ret=1 px_center=563412 px_strip_right=563412 px_item0_mid=563412 px_border_left=563412 px_border_bottom=563412
+owner_print_nc WM_PRINT flags=02
+  tab self msg=0317 lp=00000002 hdc_set=1
+owner_print_nc ret=1 px_center=563412 px_strip_right=563412 px_item0_mid=563412 px_border_left=563412 px_border_bottom=563412
+owner printclient direct
+  tab self msg=0318 lp=00000004 hdc_set=1
+  parent WM_DRAWITEM wparam=77 type=101 id=77 item=0 action=1 state=0000 from_tab=1 hdc_set=1 rc=4,2,42,22 data=00001000
+  parent WM_DRAWITEM wparam=77 type=101 id=77 item=2 action=1 state=0000 from_tab=1 hdc_set=1 rc=117,2,155,22 data=00001002
+  parent WM_DRAWITEM wparam=77 type=101 id=77 item=1 action=1 state=0001 from_tab=1 hdc_set=1 rc=42,0,117,26 data=00001001
+owner printclient ret ret=00000000 err=0000dead
+  tab self msg=0014 lp=00000000 hdc_set=1
+owner erasebkgnd ret ret=00000001 err=0000dead
+owner updatewindow
+lclick1 down
+  parent WM_NOTIFY code=-552 id=77 from_tab=1 wparam=77 cursel=0
+  parent WM_NOTIFY code=-551 id=77 from_tab=1 wparam=77 cursel=1
+lclick1 up
+  parent WM_NOTIFY code=-2 id=77 from_tab=1 wparam=77 cursel=1
+lclick1 cursel=1 curfocus=1 capture_is_tab=0
+lclick1_again down
+lclick1_again up
+  parent WM_NOTIFY code=-2 id=77 from_tab=1 wparam=77 cursel=1
+lclick1_again cursel=1 curfocus=1 capture_is_tab=0
+lclick2_blocked down
+  parent WM_NOTIFY code=-552 id=77 from_tab=1 wparam=77 cursel=1
+lclick2_blocked up
+  parent WM_NOTIFY code=-2 id=77 from_tab=1 wparam=77 cursel=1
+lclick2_blocked cursel=1 curfocus=1 capture_is_tab=0
+rclick2 down
+rclick2 up
+  parent WM_NOTIFY code=-5 id=77 from_tab=1 wparam=77 cursel=1
+rclick2 cursel=1 curfocus=1 capture_is_tab=0
+dblclk0
+key_right
+  parent WM_NOTIFY code=-550 id=77 from_tab=1 wparam=77 vk=39 flags=0000014d cursel=1
+  parent WM_NOTIFY code=-552 id=77 from_tab=1 wparam=77 cursel=1
+  parent WM_NOTIFY code=-551 id=77 from_tab=1 wparam=77 cursel=2
+key_right cursel ret=00000002 err=0000dead
+key_left
+  parent WM_NOTIFY code=-550 id=77 from_tab=1 wparam=77 vk=37 flags=0000014b cursel=2
+  parent WM_NOTIFY code=-552 id=77 from_tab=1 wparam=77 cursel=2
+  parent WM_NOTIFY code=-551 id=77 from_tab=1 wparam=77 cursel=1
+key_a
+  parent WM_NOTIFY code=-550 id=77 from_tab=1 wparam=77 vk=65 flags=0000001e cursel=1
+setcurfocus2
+  parent WM_NOTIFY code=-552 id=77 from_tab=1 wparam=77 cursel=1
+  parent WM_NOTIFY code=-551 id=77 from_tab=1 wparam=77 cursel=2
+setcurfocus2 cursel ret=00000002 err=0000dead
+setcursel0
+setcursel0 ret=00000002 err=0000dead
+buttons setcurfocus2
+  parent WM_NOTIFY code=-554 id=77 from_tab=1 wparam=77 cursel=0
+buttons setcurfocus2 cursel ret=00000000 err=0000dead
+buttons setcurfocus2 curfocus ret=00000002 err=0000dead
+done

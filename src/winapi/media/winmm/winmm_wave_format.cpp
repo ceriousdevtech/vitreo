@@ -10,7 +10,7 @@
 #include <cstring>
 #include <limits>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline winmm {
 
 namespace winmm_internal {
 
@@ -158,4 +158,4 @@ namespace winmm_internal {
 
 } // namespace winmm_internal
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winmm

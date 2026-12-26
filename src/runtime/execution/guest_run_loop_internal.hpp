@@ -14,19 +14,28 @@
 #include "runtime/execution/guest_run_loop.hpp"
 #include "runtime/execution/thunk_fast_path.hpp"
 #include <cstdio>
+#include <span>
+#include "winapi/fwd.hpp"
 
 namespace vitreo::cpu::jit {
 struct BasicBlock;
 class BlockCache;
 class JitCompiler;
 }  // namespace vitreo::cpu::jit
-namespace vitreo::winapi {
-class ThunkRegistry;
-class Marshaler;
-class ModuleManager;
-}  // namespace vitreo::winapi
 
 namespace vitreo {
+
+[[nodiscard]] inline bool windows_debug_service_breakpoint(
+    const cpu::ExecContext& context) noexcept {
+    return context.interrupt_num == 0x2d &&
+           context.exception == cpu::CpuException::Breakpoint;
+}
+
+[[nodiscard]] inline u64 windows_exception_parameter0(
+    const cpu::ExecContext& context) noexcept {
+    return windows_debug_service_breakpoint(context)
+        ? context.cpu.gpr.rax : context.exception_error;
+}
 
 // Translate Windows software-interrupt services at the runtime boundary.
 // Native int2c_record_probe: both record and context name the final CD byte;
@@ -45,6 +54,26 @@ inline void normalize_windows_interrupt(cpu::ExecContext& context,
         context.exception_addr = context.cpu.rip;
         context.exception_error = 0;
         context.exception_num_params = 0;
+        result = cpu::ExecResult::Exception;
+    } else if (context.interrupt_num == 0x2d) {
+        auto& cpu = context.cpu;
+        // Windows int2d_record_probe32/64: hardware return IP includes every
+        // prefix. Win64's handled debug services compare the full RAX and
+        // resume one byte beyond that return IP. WoW64 delivers all selectors.
+        const u64 service = cpu.gpr.rax;
+        cpu.advance_ip(context.instr_length);
+        if (cpu.is_64bit() &&
+            (service == 1 || service == 3 || service == 4 || service == 5)) {
+            cpu.advance_ip(1);
+            result = cpu::ExecResult::Branch;
+            return;
+        }
+        context.exception = cpu::CpuException::Breakpoint;
+        // Without a debugger, the guest CONTEXT starts at the hardware return
+        // IP. The breakpoint record independently names the next byte.
+        context.exception_addr = cpu.rip + 1;
+        context.exception_error = 0;
+        context.exception_num_params = 1;
         result = cpu::ExecResult::Exception;
     }
 }
@@ -123,7 +152,7 @@ enum class SlowThunkDispatch : u8 {
     /// Stack underflow during RET emulation.
     Fatal,
     /// Handler set thunk_control_transfer / pending_unwind; rip already final
-    /// (or still at thunk for unwind — caller must not RET).
+    /// (or still at thunk for unwind -- caller must not RET).
     ControlTransferred,
     /// resolve_handler failed.
     Unresolved,
@@ -145,11 +174,11 @@ enum class SlowThunkDispatch : u8 {
 // guest_run_loop_chain_thunk.cpp
 /// Result of attempting to handle an API thunk inside a JIT chain.
 enum class ChainThunkOutcome : u8 {
-    /// RIP is not in the thunk region — caller should lookup_fast as usual.
+    /// RIP is not in the thunk region -- caller should lookup_fast as usual.
     NotThunk,
     /// Thunk ran (fast or slow); `block` is lookup_fast(return rip) (may be null).
     Handled,
-    /// Patched stub / unresolved — break to the outer dispatcher.
+    /// Patched stub / unresolved -- break to the outer dispatcher.
     BreakOuter,
     /// Stack underflow during RET emulation (or arena lease re-acquire fail).
     Fatal,
@@ -175,6 +204,7 @@ extern constinit thread_local cpu::jit::JitCompiler* t_jit_compiler;
 extern constinit thread_local bool                   t_jit_enabled;
 
 usize per_thread_block_cache_capacity();
+void configure_jit_block_linking();
 
 bool ensure_block_decoded(GuestMemory& memory,
                           cpu::jit::BlockCache& cache,
@@ -188,9 +218,11 @@ struct DispatchCompileResult {
 };
 
 DispatchCompileResult compile_and_publish_dispatch_block(
-    cpu::jit::BasicBlock& block, cpu::jit::JitCompiler& compiler);
+    cpu::jit::BasicBlock& block, cpu::jit::JitCompiler& compiler,
+    std::span<GuestAddr> direct_targets = {});
 DispatchCompileResult compile_dispatch_block(
-    cpu::jit::BasicBlock& block, cpu::jit::JitCompiler* compiler);
+    cpu::jit::BasicBlock& block, cpu::jit::JitCompiler* compiler,
+    std::span<GuestAddr> direct_targets = {});
 cpu::jit::BasicBlock* prepare_dispatch_block(
     cpu::CpuState& cpu, GuestMemory& memory, cpu::jit::BlockCache& block_cache,
     cpu::jit::JitCompiler* jit_compiler,

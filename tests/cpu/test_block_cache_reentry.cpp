@@ -228,7 +228,7 @@ protected:
 
 // ---------------------------------------------------------------------------
 // Eviction then re-entry correctness. Every test runs both arms of
-// VITREO_JIT_REENTRY_LEGACY: the two must be observably identical.
+// set_reentry_legacy_for_test: the two must be observably identical.
 // ---------------------------------------------------------------------------
 
 struct LegacyArm {
@@ -445,8 +445,8 @@ TEST_P(BlockCacheReentryTest, ReleasedArrayIsRebuiltForTheInterpreterAfterReentr
         << "an array for different bytes was handed to the interpreter";
 }
 
-// The decode memo's expiry sweep is amortized: past 2^17 live entries a
-// sweep that frees nothing used to repeat on every insert.
+// The decode memo looks for expired entries a few buckets at a time: past 2^17
+// live entries a sweep of everything used to repeat on every insert.
 TEST(BlockDecodeMemoSweep, InsertsPastTheSweepTriggerStayLinear) {
     LegacyArm arm(0);
     reset_decode_memo();
@@ -507,7 +507,7 @@ TEST_F(BlockCacheReentryBench, DISABLED_SampleLoop) {
 
 /// The gate: interleaved A/B pairs of the over-cap loop, the loop just above
 /// the cap, and an in-cap loop. Arm A is the legacy behaviour
-/// (VITREO_JIT_LEGACY_REENTRY semantics), arm B the default.
+/// (set_reentry_legacy_for_test(1)), arm B the default.
 TEST_F(BlockCacheReentryBench, DISABLED_InterleavedPairs) {
     MemoGuard memo;
     warm_memo(m_over);

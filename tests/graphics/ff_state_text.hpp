@@ -5,8 +5,7 @@
 /// @brief A by-name text form of the Direct3D fields of `FFPipelineState`,
 ///        for the D3D golden corpus (test_ff_emulation_d3d_golden.cpp).
 ///
-/// Only the fields that existed before the GL extensions (Task 8 of the
-/// OpenGL shared-backend plan) are listed: every field added for GL defaults
+/// Only the fields that existed before the GL extensions are listed: every field added for GL defaults
 /// to the Direct3D behaviour, so a golden entry parsed into a
 /// default-constructed state is the Direct3D state it was recorded from.
 /// Floats are written as their IEEE-754 bits so a round trip is exact.

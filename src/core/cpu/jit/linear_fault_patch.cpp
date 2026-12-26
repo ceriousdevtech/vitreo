@@ -2,7 +2,7 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 //
 // Site backpatching for the recoverable-fault handler (linear_fault.cpp):
-// the lean-guard, range-variant, marker-free crossing-variant and two-word
+// the range-variant, marker-free crossing-variant and two-word
 // TSO site rewrites, and the naked preservation trampoline the handler
 // redirects a faulting thread to. All of it runs in normal context, after
 // the signal returns, never in the handler.
@@ -21,6 +21,7 @@
 #include "linear_fault_internal.hpp"
 #include "jit_compiler.hpp"
 #include "jit_helpers.hpp"
+#include "translation_image.hpp"
 #include "stencils.hpp"
 
 #include "core/cpu/state/cpu_state.hpp"
@@ -28,6 +29,8 @@
 #include "core/memory/guard_page_traps.hpp"
 
 #include <atomic>
+#include <cstdio>
+#include <cstdlib>
 #include <csignal>
 #include <cstdlib>
 #include <cstdio>
@@ -49,7 +52,7 @@ namespace {
 
 std::atomic<u64> g_tso_backpatches{0};
 std::atomic<u64> g_range_backpatches{0};
-std::atomic<u64> g_lean_backpatches{0};
+std::atomic<u64> g_field_backpatches{0};
 
 u32 plain_access(u32 ordered, bool load) noexcept {
     const u8 t = static_cast<u8>(ordered & 31u);
@@ -66,117 +69,57 @@ u32 plain_access(u32 ordered, bool load) noexcept {
     }
 }
 
-// VITREO_JIT_VIEW_PATCH_LOG=<file>: one line per rewritten lean guard,
-// naming its guest instruction and the guest address the enforcing view
-// refused (@p fault, the host address the handler saw, 0 if unknown). The
-// patched sites keep the checked path's cost, so their hot weight -- these
-// rips against the sampled block weights -- is the gate the JIT view is
-// judged by. Normal context (called from the patch trampoline).
-void log_lean_patch(const u32* guard, uintptr_t fault) noexcept {
-    const char* path = std::getenv("VITREO_JIT_VIEW_PATCH_LOG");
-    if (path == nullptr || path[0] == '\0') return;
-    JitFaultMetadata meta{};
-    const bool have = jit_fault_metadata_for_pc(
-                          reinterpret_cast<uintptr_t>(guard), meta) &&
-                      meta.has_guest_rip;
-    i64 ea = 0;
-    bool have_ea = false;
-    for (int i = 0; fault != 0 && i < kMaxWindows; ++i) {
-        u8* const b = g_views[i].base.load(std::memory_order_acquire);
-        if (b == nullptr) continue;
-        const usize size = g_views[i].size.load(std::memory_order_acquire);
-        const uintptr_t base = reinterpret_cast<uintptr_t>(b);
-        if (fault + kLinearJitViewGuardBytes >= base &&
-            fault < base + size + kLinearJitViewGuardBytes) {
-            ea = static_cast<i64>(fault - base);
-            have_ea = true;
-            break;
-        }
-    }
-    // Why the view refused: its protection of the page against the host
-    // view's (NONE/RW: a page with an uncommitted, guard or NOACCESS part;
-    // R/RW: code, a write watch or an R/RW mixed page; RW/RW: a crossing or
-    // the window edge). -1 = not known.
-    const auto prot_at = [](uintptr_t addr) -> int {
-        mach_vm_address_t a = addr;
-        mach_vm_size_t size = 0;
-        vm_region_basic_info_data_64_t info{};
-        mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
-        mach_port_t object = MACH_PORT_NULL;
-        if (mach_vm_region(mach_task_self(), &a, &size, VM_REGION_BASIC_INFO_64,
-                           reinterpret_cast<vm_region_info_t>(&info), &count,
-                           &object) != KERN_SUCCESS || a > addr) {
-            return -1;
-        }
-        return info.protection & (VM_PROT_READ | VM_PROT_WRITE);
-    };
-    int view_prot = -1;
-    int host_prot = -1;
-    if (have_ea && ea >= 0) {
-        view_prot = prot_at(fault);
-        for (int i = 0; i < kMaxWindows; ++i) {
-            u8* const b = g_windows[i].base.load(std::memory_order_acquire);
-            if (b != nullptr && static_cast<usize>(ea) <
-                                    g_windows[i].size.load(std::memory_order_acquire)) {
-                host_prot = prot_at(reinterpret_cast<uintptr_t>(b) +
-                                    static_cast<uintptr_t>(ea));
-                break;
-            }
-        }
-    }
-    static std::mutex log_mutex;
-    std::lock_guard<std::mutex> lock(log_mutex);
-    if (FILE* f = std::fopen(path, "a")) {
-        std::fprintf(f, "lean-patch guard=%p rip=0x%llx ea=0x%llx view=%d host=%d pid=%d\n",
-                     static_cast<const void*>(guard),
-                     have ? static_cast<unsigned long long>(meta.guest_rip) : 0ull,
-                     have_ea ? static_cast<unsigned long long>(ea) : 0ull,
-                     view_prot, host_prot, static_cast<int>(::getpid()));
-        std::fclose(f);
-    }
-}
-
-extern "C" void vitreo_jit_patch_tso_site(u32* site, uintptr_t fault) noexcept {
+extern "C" void vitreo_jit_patch_tso_site(u32* site, uintptr_t /*unused*/,
+                                          uintptr_t* resume) noexcept {
     constexpr u32 kDmbIsh = 0xD5033BBFu;
-    // JIT-view lean site: its guard -> B to its checked variant. One aligned
-    // word; a concurrent executor runs either the old guard (and takes this
-    // same fault at the access) or the branch. A guard already rewritten no
-    // longer matches lean_guard, so a second patcher does nothing.
+    // Code in a shared translation image is never written (a signed page
+    // cannot change): this one execution continues at the variant instead
+    // of the site being rewritten to branch there.
+    const bool image = timage::code_in_any_image(site);
     const u32 head_word =
         std::atomic_ref<u32>{site[0]}.load(std::memory_order_acquire);
-    if (uintptr_t variant = 0;
-        lean_guard(reinterpret_cast<uintptr_t>(site), variant)) {
-        std::atomic_ref<u32> word{site[0]};
-        // The word lean_guard validated: a rival patcher's B fails the CAS.
+    // The STADDL of a vector store, on memory without atomics -> DMB ISH.
+    if (head_word == arm64::staddl_zero_x(static_cast<u8>((head_word >> 5) & 31u))) {
+        if (image) {
+            __asm__ volatile("dmb ish" ::: "memory");
+            *resume = reinterpret_cast<uintptr_t>(site + 1);
+            return;
+        }
         u32 expected = head_word;
-        const i64 displacement =
-            static_cast<i64>(variant) - reinterpret_cast<i64>(site);
+        pthread_jit_write_protect_np(0);
+        std::atomic_ref<u32>{site[0]}.compare_exchange_strong(expected, kDmbIsh,
+                                                              std::memory_order_acq_rel);
+        sys_icache_invalidate(site, 4);
+        pthread_jit_write_protect_np(1);
+        return;
+    }
+    // Field site: its head -> B to its cold side, whatever stopped the access.
+    if (uintptr_t cold = 0; field_head(reinterpret_cast<uintptr_t>(site), cold)) {
+        if (image) {
+            *resume = cold;
+            return;
+        }
+        std::atomic_ref<u32> word{site[0]};
+        // (head_word: the word field_head has just accepted, or a rival's B.)
+        u32 expected = head_word;
         pthread_jit_write_protect_np(0);
         const bool completed = word.compare_exchange_strong(
-            expected, arm64::b_imm(static_cast<i32>(displacement)),
+            expected,
+            arm64::b_imm(static_cast<i32>(static_cast<i64>(cold) - reinterpret_cast<i64>(site))),
             std::memory_order_acq_rel);
         sys_icache_invalidate(site, 4);
         pthread_jit_write_protect_np(1);
-        if (completed) {
-            log_lean_patch(site, fault);
-            const u64 n =
-                g_lean_backpatches.fetch_add(1, std::memory_order_relaxed) + 1;
-            // The patched-site count is the one cost the JIT view keeps (a
-            // patched site pays the checked path); log it at powers of two.
-            // Normal context: this runs from the trampoline, not the handler.
-            if ((n & (n - 1)) == 0) {
-                std::fprintf(stderr,
-                             "[jit-view] %llu lean sites patched (latest %p)\n",
-                             static_cast<unsigned long long>(n),
-                             static_cast<void*>(site));
-            }
-        }
+        if (completed) g_field_backpatches.fetch_add(1, std::memory_order_relaxed);
         return;
     }
     // Range-by-fault site: its unmasked LSR -> B to the range variant. One
     // aligned word, as for the crossing variant below.
     if (uintptr_t variant = 0;
         range_variant_site(reinterpret_cast<uintptr_t>(site), variant)) {
+        if (image) {
+            *resume = variant;
+            return;
+        }
         std::atomic_ref<u32> word{site[0]};
         u32 expected = word.load(std::memory_order_acquire);
         const i64 displacement =
@@ -197,6 +140,10 @@ extern "C" void vitreo_jit_patch_tso_site(u32* site, uintptr_t fault) noexcept {
     // ordered access (and takes this same fault) or the branch.
     if (uintptr_t variant = 0; crossing_variant_site(
             reinterpret_cast<uintptr_t>(site), variant)) {
+        if (image) {
+            *resume = variant;
+            return;
+        }
         std::atomic_ref<u32> word{site[0]};
         u32 expected = word.load(std::memory_order_acquire);
         const i64 displacement =
@@ -227,6 +174,14 @@ extern "C" void vitreo_jit_patch_tso_site(u32* site, uintptr_t fault) noexcept {
     const bool store = (a == kTsoPatchMarker || a == kDmbIsh) &&
         family_b == 0x089FFC00u;
     if (!load && !store) return;  // another thread already completed it
+    if (image) {
+        // Image builds refuse kTsoPatchMarker words (compile_for_image), so
+        // a two-word site in image code is a builder bug: it could only
+        // re-fault here forever.
+        std::fprintf(stderr, "[timage] FATAL: two-word TSO site in image code at %p\n",
+                     static_cast<void*>(site));
+        std::abort();
+    }
 
     pthread_jit_write_protect_np(0);
     bool completed = false;
@@ -257,6 +212,7 @@ extern "C" void vitreo_jit_patch_tso_site(u32* site, uintptr_t fault) noexcept {
 
 } // namespace
 
+static_assert(JIT_CTX_OFF_WINDOW_BASE == 360);  // a literal in the trampoline
 extern "C" __attribute__((naked)) void vitreo_jit_tso_patch_trampoline() {
     __asm__ volatile(
         "sub sp, sp, #672\n"
@@ -276,7 +232,13 @@ extern "C" __attribute__((naked)) void vitreo_jit_tso_patch_trampoline() {
         "stp q28, q29, [sp, #608]\n" "stp q30, q31, [sp, #640]\n"
         "ldr x0, [sp, #672]\n"
         "ldr x1, [sp, #680]\n"
+        "add x2, sp, #672\n"
         "bl _vitreo_jit_patch_tso_site\n"
+        // A stack window revoked meanwhile (core/memory/stack_window.hpp): the
+        // base about to be restored takes the poison its owner's copy has. A
+        // revocation from this load on waits for this thread to leave.
+        "ldr x9, [x20, #360]\n" "and x9, x9, #0x4000000000000\n"
+        "ldr x10, [sp, #112]\n" "orr x10, x10, x9\n" "str x10, [sp, #112]\n"
         "ldp q0, q1, [sp, #160]\n" "ldp q2, q3, [sp, #192]\n"
         "ldp q4, q5, [sp, #224]\n" "ldp q6, q7, [sp, #256]\n"
         "ldp q8, q9, [sp, #288]\n" "ldp q10, q11, [sp, #320]\n"
@@ -293,7 +255,9 @@ extern "C" __attribute__((naked)) void vitreo_jit_tso_patch_trampoline() {
         "msr nzcv, x9\n" "ldp x8, x9, [sp, #64]\n"
         "add sp, sp, #672\n"
         "ldr x30, [sp], #16\n"
-        "ret\n");
+        "ret\n"
+        ".globl _vitreo_jit_tso_patch_trampoline_end\n"
+        "_vitreo_jit_tso_patch_trampoline_end:\n");
 }
 
 u64 tso_backpatch_count() noexcept {
@@ -304,8 +268,8 @@ u64 range_backpatch_count() noexcept {
     return g_range_backpatches.load(std::memory_order_relaxed);
 }
 
-u64 lean_site_patch_count() noexcept {
-    return g_lean_backpatches.load(std::memory_order_relaxed);
+u64 field_backpatch_count() noexcept {
+    return g_field_backpatches.load(std::memory_order_relaxed);
 }
 
 } // namespace vitreo::cpu::jit

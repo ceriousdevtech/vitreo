@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file guest_memory.cpp
-/// @brief Implementation of GuestMemory
+/// @file address_translation.cpp
+/// @brief GuestMemory: guest address to host pointer translation
+///
+/// GuestMemory::translate resolves a guest address through the region table;
+/// is_mapped and has_protection answer whether a span lies inside one region
+/// and whether every page of it carries a protection flag.
 
 #include "guest_memory.hpp"
 #include "mem_watch.hpp"
@@ -18,11 +22,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cerrno>
-
-/// @file address_translation.cpp
-/// @brief Address Translation
-///
-/// Closed cut from guest_memory.cpp — verified with plan_extraction.py.
 
 namespace vitreo {
 
@@ -52,18 +51,6 @@ VResult<const Byte*> GuestMemory::translate(GuestAddr guest_addr) const {
     return VResult<const Byte*>::ok(mapped->region.ptr_at(offset));
 }
 
-bool GuestMemory::is_mapped(GuestAddr guest_addr, usize size) const {
-    std::shared_lock lk(m_regions_mutex);
-    const MappedRegion* mapped = find_region(guest_addr);
-    if (mapped == nullptr) {
-        return false;
-    }
-    
-    const usize offset = guest_addr - mapped->base;
-    const usize accessible = mapped->requested_size;
-    return offset < accessible && size <= accessible - offset;
-}
-
 bool GuestMemory::has_protection(GuestAddr guest_addr, usize size, MemoryProtection prot) const {
     std::shared_lock lk(m_regions_mutex);
     const MappedRegion* mapped = find_region(guest_addr);
@@ -86,6 +73,25 @@ bool GuestMemory::has_protection(GuestAddr guest_addr, usize size, MemoryProtect
         }
         cursor = std::min(span.end, end);
     }
+    return true;
+}
+
+bool GuestMemory::copy_executable_bytes(GuestAddr addr, Byte* out, usize size) const {
+    if (out == nullptr || size == 0) return false;
+    std::shared_lock lock(m_regions_mutex);
+    const auto* mapped = find_region(addr);
+    if (mapped == nullptr) return false;
+    const usize offset = addr - mapped->base;
+    if (offset >= mapped->requested_size || size > mapped->requested_size - offset) {
+        return false;
+    }
+    const usize end = offset + size;
+    for (usize cursor = offset; cursor < end;) {
+        const auto span = protection_span(*mapped, cursor);
+        if (!has_flag(span.protection, MemoryProtection::Execute)) return false;
+        cursor = span.end;
+    }
+    std::memcpy(out, mapped->region.ptr_at(offset), size);
     return true;
 }
 

@@ -55,14 +55,14 @@ constexpr GuestAddr kBlob = kBase + 0x38000;
 class D3D12PsoRefusalTest : public ::testing::Test {
 public:  // the refusal cases edit the description through it
     void SetUp() override {
-        if (!graphics::MetalDevice::instance().available()) {
+        if (!::vitreo::graphics::MetalDevice::instance().available()) {
             GTEST_SKIP() << "no Metal device";
         }
         ::setenv("VITREO_D3D12", "1", 1);
         if (!d3d12_enabled()) GTEST_SKIP() << "the D3D12 gate is off";
         ASSERT_TRUE(memory.map_region(kBase, 0x40000, MemoryProtection::ReadWrite).is_ok());
         manager = std::make_unique<D3D12Manager>(memory, true,
-                                                 graphics::MetalDevice::instance());
+                                                 ::vitreo::graphics::MetalDevice::instance());
         exports = create_d3d12_thunks(*manager);
         for (const auto& entry : exports.entries) by_name[entry.name] = &entry;
         D3D12Manager::MethodThunks thunks{};
@@ -114,7 +114,7 @@ public:  // the refusal cases edit the description through it
         }
         Marshaler m(memory);
         m.attach_cpu(cpu);
-        found->second->handler(m);
+        call_export(*found->second, m);
         return cpu.gpr.rax;
     }
 
@@ -127,8 +127,8 @@ public:  // the refusal cases edit the description through it
         return call(name->second, args);
     }
 
-    GuestAddr iid(const GuidBytes& value) {
-        (void)memory.write_bytes(kIid, value.data(), value.size());
+    GuestAddr iid(const Guid& value) {
+        (void)memory.write_bytes(kIid, reinterpret_cast<const Byte*>(&value), sizeof(value));
         return kIid;
     }
 
@@ -187,7 +187,7 @@ public:  // the refusal cases edit the description through it
     }
 
     /// The depth-only pass: no pixel shader, no render target, D16 depth
-    /// written ALWAYS, FrontCounterClockwise with CullMode NONE,
+    /// written always, FrontCounterClockwise with CullMode NONE,
     /// MultisampleEnable over one sample, IndependentBlendEnable.
     void depth_only_desc() {
         color_desc();

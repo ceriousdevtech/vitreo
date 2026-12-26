@@ -494,9 +494,23 @@ DxbcContainer parse_dxbc(const u8* data, usize size) {
                                   result.output_signature);
             break;
 
+        case DxbcChunkType::OSG1:
+            parse_signature_chunk(chunk_data, chunk_size,
+                                  result.output_signature,
+                                  /*with_stream=*/true,
+                                  /*with_min_precision=*/true);
+            break;
+
         case DxbcChunkType::PCSG:
             parse_signature_chunk(chunk_data, chunk_size,
                                   result.patch_constant_signature);
+            break;
+
+        case DxbcChunkType::PSG1:
+            parse_signature_chunk(chunk_data, chunk_size,
+                                  result.patch_constant_signature,
+                                  /*with_stream=*/true,
+                                  /*with_min_precision=*/true);
             break;
 
         case DxbcChunkType::OSG5:
@@ -892,7 +906,7 @@ bool dxbc_forces_early_depth_stencil(const DxbcContainer& container) {
 
 bool dxbc_uses_class_linkage(const DxbcContainer& container) {
     // dcl_function_body 144, dcl_function_table 145, dcl_interface 146 and
-    // fcall 120, as fxc's own disassembler names them (the area-09a probe's
+    // fcall 120, as fxc's own disassembler names them (the ALU probe's
     // cs_iface, tools/oracle_probe/d3d11_a09a_alu_shaders.hlsl).
     const usize count = container.bytecode.size() / 4u;
     if (count < 2u) return false;

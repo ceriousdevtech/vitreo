@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file test_d3d11_map_zero_copy_draw.cpp
-/// @brief WS6: WRITE_DISCARD renames of DYNAMIC vertex, index and constant
-///        buffers read through the render path (draws, not dispatches), and
-///        a DISCARD past the ring's budget.
+/// @brief WRITE_DISCARD renames of DYNAMIC vertex, index and constant buffers
+///        read through the render path (draws, not dispatches), and a DISCARD
+///        past the ring's budget.
 ///
 /// Learn (D3D11_MAP_WRITE_DISCARD): the GPU keeps reading the previous
 /// contents for work already queued, so every draw of a frame must see the
@@ -40,7 +40,7 @@ protected:
 
     void TearDown() override {
         if (hold) (void)hold->signal_cpu(~0ull >> 1);
-        graphics::MetalSubmitQueue::instance().drain();
+        ::vitreo::graphics::MetalSubmitQueue::instance().drain();
         d3d11_ws6_override_for_test(std::nullopt);
         VtFeedbackTest::TearDown();
     }
@@ -54,12 +54,12 @@ protected:
                 (void)hold->signal_cpu(~0ull >> 1);
                 hold.reset();
             }
-            graphics::MetalSubmitQueue::instance().drain();
+            ::vitreo::graphics::MetalSubmitQueue::instance().drain();
         }
     }
     /// Everything recorded from here waits until the gate opens.
     void gate() {
-        auto& backend = graphics::MetalDevice::instance();
+        auto& backend = ::vitreo::graphics::MetalDevice::instance();
         ASSERT_TRUE(backend.supports_fences());
         hold = backend.create_fence(0);
         ASSERT_TRUE(hold && hold->valid());
@@ -136,7 +136,7 @@ protected:
         }
     }
 
-    std::shared_ptr<graphics::BackendFence> hold;
+    std::shared_ptr<::vitreo::graphics::BackendFence> hold;
 };
 
 // A DYNAMIC vertex buffer and constant buffer, both DISCARDed before every

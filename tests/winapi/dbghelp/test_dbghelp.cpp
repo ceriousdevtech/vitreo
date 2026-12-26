@@ -4,7 +4,7 @@
 /// A failing API that leaves GetLastError() at 0 is indistinguishable from a
 /// call that never ran. MiniDumpWriteDump is the sharp case: the caller has
 /// already created the .dmp file, so the observable outcome of the failure is
-/// a zero-byte crash dump — and with no error code the reporter cannot tell
+/// a zero-byte crash dump -- and with no error code the reporter cannot tell
 /// that the write never happened.
 
 #include <gtest/gtest.h>
@@ -14,11 +14,13 @@
 #include <core/memory/guest_memory.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/core/thunk_registry.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/system/dbghelp/dbghelp.hpp>
 
 #include <algorithm>
+#include <initializer_list>
 #include <string_view>
+#include <utility>
 
 using namespace vitreo;
 using namespace vitreo::winapi;
@@ -245,6 +247,147 @@ TEST_F(DbgHelpTest, SymOptionsStartAsUndnameAndKeepSecureSticky) {
 // The generic missing-export stub: an import Vitreo does not implement returns
 // a failure marker, and must leave a retrievable error behind it.
 // -------------------------------------------------------------------------
+// -------------------------------------------------------------------------
+// The exports the Windows SDK's DbgEng.dll imports (dbgeng_dbghelp_probe on
+// Windows 11, tests/oracle_data/dbgeng_dbghelp_probe{32,64}.expected).
+// -------------------------------------------------------------------------
+
+/// Runs @p entry on x86 with the given stack words; returns EAX.
+u32 call32_args(const ExportEntry& entry, GuestMemory& memory, std::initializer_list<u32> args) {
+    cpu::CpuState cpu;
+    cpu.init_protected_mode();
+    cpu.set_sp(kStack);
+    EXPECT_TRUE(memory.write_u32(kStack, 0xDEADBEEF).is_ok());
+    u32 i = 0;
+    for (u32 a : args) EXPECT_TRUE(memory.write_u32(kStack + 4 + 4 * i++, a).is_ok());
+    Marshaler marshaler(memory);
+    marshaler.attach_cpu(cpu);
+    entry.handler(marshaler);
+    return static_cast<u32>(cpu.gpr.rax);
+}
+
+TEST_F(DbgHelpTest, EveryDbgEngImportIsExportedWithItsStackSize) {
+    // DbgEng.dll 10.0.28000.2705's dbghelp imports Vitreo lacked, with the
+    // x86 stack bytes (DbgHelp.h prototypes; the x86 dbghelp.dll's ret for
+    // the undeclared ones).
+    const std::pair<std::string_view, u16> named[] = {
+        {"RemoveInvalidModuleList", 4}, {"ReportSymbolLoadSummary", 12},
+        {"SetCheckUserInterruptShared", 4}, {"SetSymLoadError", 4}, {"StackWalk2", 44},
+        {"SymAddrIncludeInlineTrace", 12}, {"SymAllocDiaString", 4}, {"SymCompareInlineTrace", 40},
+        {"SymDeleteSymbolW", 28}, {"SymEnumLinesW", 28}, {"SymEnumSymbolsExW", 28},
+        {"SymEnumSymbolsForAddrW", 20}, {"SymEnumTypesByNameW", 24}, {"SymFreeDiaString", 4},
+        {"SymFromAddrW", 20}, {"SymFromIndexW", 20}, {"SymFromInlineContextW", 24},
+        {"SymFromNameW", 12}, {"SymFromTokenW", 20}, {"SymGetDiaSession", 16},
+        {"SymGetExtendedOption", 4}, {"SymGetFileLineOffsets64", 20}, {"SymGetHomeDirectoryW", 12},
+        {"SymGetLineFromNameW64", 24}, {"SymGetParentWindow", 4}, {"SymGetSourceFileChecksumW", 32},
+        {"SymGetSourceFileFromTokenByTokenNameW", 24}, {"SymGetSourceFileTokenByTokenNameW", 32},
+        {"SymGetSourceVarFromTokenW", 24}, {"SymGetTypeFromNameW", 20}, {"SymGetTypeInfoEx", 16},
+        {"SymGetUnwindInfo", 20}, {"SymMatchStringA", 12}, {"SymMatchStringW", 12},
+        {"SymNextW", 8}, {"SymPrevW", 8}, {"SymQueryInlineTrace", 40},
+        {"SymRegisterGetSourcePathPartCallback", 8}, {"SymRegisterSourceFileUrlListCallback", 8},
+        {"SymSetDiaSession", 16}, {"SymSetExtendedOption", 8}, {"SymSetScopeFromIndex", 16},
+        {"SymSetScopeFromInlineContext", 16}, {"SymSetServiceManager", 8},
+        {"UnDecorateSymbolNameW", 16}, {"dbghelp", 8},
+    };
+    for (const auto& [name, bytes] : named) {
+        const auto* e = find_export(exports, name);
+        ASSERT_NE(e, nullptr) << name;
+        EXPECT_EQ(e->stdcall_bytes, bytes) << name;
+    }
+    const std::pair<u16, u16> ordinals[] = {{1102, 40}, {1103, 24}, {1116, 36}, {1119, 20}, {1120, 28}};
+    for (const auto& [ordinal, bytes] : ordinals) {
+        const auto it = std::find_if(exports.entries.begin(), exports.entries.end(),
+                                     [&](const ExportEntry& x) { return x.ordinal == ordinal; });
+        ASSERT_NE(it, exports.entries.end()) << ordinal;
+        EXPECT_TRUE(it->name.empty()) << ordinal;
+        EXPECT_EQ(it->stdcall_bytes, bytes) << ordinal;
+    }
+}
+
+TEST_F(DbgHelpTest, SymMatchStringRepeatsTheElementBeforePlusOrHash) {
+    const auto* match = find_export(exports, "SymMatchStringA");
+    ASSERT_NE(match, nullptr);
+    constexpr GuestAddr kText = kRegion + 0x100, kExpr = kRegion + 0x200;
+    const auto run = [&](std::string_view text, std::string_view expr) {
+        if (!text.empty())
+            EXPECT_TRUE(memory.write_bytes(kText, reinterpret_cast<const Byte*>(text.data()), text.size()).is_ok());
+        EXPECT_TRUE(memory.write_u8(kText + text.size(), 0).is_ok());
+        EXPECT_TRUE(memory.write_bytes(kExpr, reinterpret_cast<const Byte*>(expr.data()), expr.size()).is_ok());
+        EXPECT_TRUE(memory.write_u8(kExpr + expr.size(), 0).is_ok());
+        return call32_args(*match, memory, {static_cast<u32>(kText), static_cast<u32>(kExpr), 0});
+    };
+    // dbgeng_dbghelp_probe case 209 / 200.
+    EXPECT_EQ(run("a", "a+"), 1u);
+    EXPECT_EQ(run("aaa", "a+"), 1u);
+    EXPECT_EQ(run("ab", "a+"), 0u);
+    EXPECT_EQ(run("aac", "a+c"), 1u);
+    EXPECT_EQ(run("abc", "a+c"), 0u);
+    EXPECT_EQ(run("", "+"), 1u);
+    EXPECT_EQ(run("x", "+"), 0u);
+    EXPECT_EQ(run("aaa", "a#"), 1u);
+    EXPECT_EQ(run("a#", "a#"), 0u);
+    EXPECT_EQ(run("a.b", "a#"), 0u);
+    EXPECT_EQ(run("Hello", "h*o"), 1u);
+    EXPECT_EQ(run("abc", "[a-c]bc"), 1u);
+    set_last_error(0xDEADu);
+    EXPECT_EQ(call32_args(*match, memory, {0, static_cast<u32>(kExpr), 0}), 0u);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_HANDLE);
+}
+
+TEST_F(DbgHelpTest, UnDecorateSymbolNameWritesAtMostTwoFewerThanTheBuffer) {
+    const auto* undec = find_export(exports, "UnDecorateSymbolName");
+    ASSERT_NE(undec, nullptr);
+    constexpr GuestAddr kName = kRegion + 0x100, kOut = kRegion + 0x200;
+    const std::string_view name = "?f@@YAHH@Z";
+    ASSERT_TRUE(memory.write_bytes(kName, reinterpret_cast<const Byte*>(name.data()), name.size()).is_ok());
+    ASSERT_TRUE(memory.write_u8(kName + name.size(), 0).is_ok());
+    set_last_error(0xDEADu);
+    EXPECT_EQ(call32_args(*undec, memory, {static_cast<u32>(kName), static_cast<u32>(kOut), 2, 0}), 0u);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_PARAMETER);
+    EXPECT_EQ(call32_args(*undec, memory, {static_cast<u32>(kName), static_cast<u32>(kOut), 4, 0}), 2u);
+    EXPECT_EQ(memory.read_u8(kOut).value(), 'i');
+    EXPECT_EQ(memory.read_u8(kOut + 1).value(), 'n');
+    EXPECT_EQ(memory.read_u8(kOut + 2).value(), 0u);
+}
+
+TEST_F(DbgHelpTest, EnumerationsFailWithACallbackAndSucceedWithout) {
+    const auto* init = find_export(exports, "SymInitialize");
+    const auto* cleanup = find_export(exports, "SymCleanup");
+    const auto* symbols = find_export(exports, "SymEnumSymbolsW");
+    const auto* for_addr = find_export(exports, "SymEnumSymbolsForAddrW");
+    ASSERT_NE(symbols, nullptr);
+    ASSERT_NE(for_addr, nullptr);
+    constexpr u32 kCallback = 0x12345;
+    // SymEnumSymbolsW(h, base64, mask, cb, ctx): x86 words h, lo, hi, mask, cb, ctx.
+    set_last_error(0xDEADu);
+    EXPECT_EQ(call32_args(*symbols, memory, {0, 0, 0, 0, 0, 0}), 1u);
+    EXPECT_EQ(get_last_error(), 0xDEADu);
+    EXPECT_EQ(call32_args(*symbols, memory, {0, 0, 0, 0, kCallback, 0}), 0u);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_HANDLE);
+    // SymEnumSymbolsForAddrW(h, addr64, cb, ctx): a NULL callback is an error.
+    set_last_error(0xDEADu);
+    EXPECT_EQ(call32_args(*for_addr, memory, {0, 0, 0, 0, 0}), 0u);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_PARAMETER);
+
+    EXPECT_EQ(call32(*init, memory, 3), 1u);
+    EXPECT_EQ(call32_args(*symbols, memory, {0, 0, 0, 0, kCallback, 0}), 0u);
+    EXPECT_EQ(get_last_error(), 0x13Eu);  // ERROR_MR_MID_NOT_FOUND
+    EXPECT_EQ(call32_args(*for_addr, memory, {0, 0, 0, kCallback, 0}), 0u);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_MOD_NOT_FOUND);
+    EXPECT_EQ(call32(*cleanup, memory, 1), 1u);
+}
+
+TEST_F(DbgHelpTest, ExtendedOptionsStoreOnlyTheFourDefinedOnes) {
+    const auto* get = find_export(exports, "SymGetExtendedOption");
+    const auto* set = find_export(exports, "SymSetExtendedOption");
+    EXPECT_EQ(call32_args(*get, memory, {1}), 0u);
+    EXPECT_EQ(call32_args(*set, memory, {1, 1}), 0u);  // returns the old value
+    EXPECT_EQ(call32_args(*get, memory, {1}), 1u);
+    EXPECT_EQ(call32_args(*set, memory, {1, 0}), 1u);
+    EXPECT_EQ(call32_args(*set, memory, {4, 1}), 0u);  // SYMOPT_EX_MAX
+    EXPECT_EQ(call32_args(*get, memory, {4}), 0u);
+}
+
 TEST(MissingExportStubTest, StubSetsCallNotImplemented) {
     GuestMemory memory;
     ASSERT_TRUE(memory.map_region(kRegion, 0x2000,

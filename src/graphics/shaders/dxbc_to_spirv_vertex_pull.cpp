@@ -31,12 +31,8 @@
 
 namespace vitreo::graphics::dxbc_spirv_detail {
 
-u32 DxbcTranslator::vertex_pull_element(const VertexPullElement& element) {
+void DxbcTranslator::vertex_pull_ensure_types() {
     auto& b = m_builder;
-    const auto cu = [&](u32 v) { return b.emit_constant_int(m_type_uint, v); };
-    const auto cf = [&](float v) {
-        return b.emit_constant_float(m_type_float, v);
-    };
     if (m_type_ptr_physical_uint == 0) {
         b.use_physical_storage_buffer();
         m_type_ptr_physical_uint = b.emit_type_pointer(
@@ -47,29 +43,11 @@ u32 DxbcTranslator::vertex_pull_element(const VertexPullElement& element) {
     if (m_type_add_carry == 0) {
         m_type_add_carry = b.emit_type_struct({m_type_uint, m_type_uint});
     }
-    const auto table_word = [&](u32 word) {
-        return b.emit_load(
-            m_type_uint,
-            b.emit_access_chain(
-                m_type_ptr_storage_buffer_uint, m_vertex_pull_table,
-                {m_const_u0,
-                 cu(element.slot * VERTEX_PULL_TABLE_ENTRY_WORDS + word)}));
-    };
-    // (lo, hi) + 32-bit value.
-    struct U64 {
-        u32 lo;
-        u32 hi;
-    };
-    const auto add64 = [&](U64 a, u32 value) -> U64 {
-        const u32 sum = b.allocate_id();
-        b.set_section(SpirvBuilder::Section::Functions);
-        b.emit(SpvOp::OpIAddCarry, {m_type_add_carry, sum, a.lo, value});
-        const u32 lo = b.emit_composite_extract(m_type_uint, sum, {0});
-        const u32 carry = b.emit_composite_extract(m_type_uint, sum, {1});
-        return {lo, b.emit_iadd(m_type_uint, a.hi, carry)};
-    };
+}
 
-    // The fetch index.
+u32 DxbcTranslator::vertex_pull_fetch_index(const VertexPullElement& element) {
+    auto& b = m_builder;
+    const auto cu = [&](u32 v) { return b.emit_constant_int(m_type_uint, v); };
     u32 index = 0;
     if (!element.per_instance) {
         index = b.emit_load(m_type_uint,
@@ -114,6 +92,71 @@ u32 DxbcTranslator::vertex_pull_element(const VertexPullElement& element) {
                     : b.emit_udiv(m_type_uint, instance, cu(element.step_rate)));
         }
     }
+    return index;
+}
+
+u32 DxbcTranslator::vertex_pull_inside(const VertexPullElement& element,
+                                       u32 rel_small, u32 rel_lo, u32 size) {
+    auto& b = m_builder;
+    const auto cu = [&](u32 v) { return b.emit_constant_int(m_type_uint, v); };
+    // D3D12 (measured, d3d12_a51 slots32 on WARP and an RTX 4080): an
+    // element that does not lie wholly inside the view's SizeInBytes reads
+    // 0 in every channel it has -- one ending half-way through the view
+    // too -- and the format's defaults in the channels it lacks.
+    const u32 element_bytes =
+        (element.kind == VertexPullKind::Float || element.kind == VertexPullKind::Half ||
+         element.kind == VertexPullKind::UInt || element.kind == VertexPullKind::SInt ||
+         element.kind == VertexPullKind::UNorm || element.kind == VertexPullKind::SNorm)
+            ? element.components * (element.bits / 8u)
+        : (element.kind == VertexPullKind::UNormB5G6R5 ||
+           element.kind == VertexPullKind::UNormB5G5R5A1 ||
+           element.kind == VertexPullKind::UNormB4G4R4A4)
+            ? 2u
+            : 4u;
+    // rel_lo + element_bytes <= size, without overflow.
+    const u32 inside = b.emit_logical(
+        SpvOp::OpLogicalAnd, m_type_bool,
+        b.emit_logical(
+            SpvOp::OpLogicalAnd, m_type_bool, rel_small,
+            b.emit_integer_compare(SpvOp::OpUGreaterThanEqual, m_type_bool,
+                                   size, cu(element_bytes))),
+        b.emit_integer_compare(SpvOp::OpULessThanEqual, m_type_bool, rel_lo,
+                               b.emit_isub(m_type_uint, size,
+                                           cu(element_bytes))));
+    return inside;
+}
+
+u32 DxbcTranslator::vertex_pull_element(const VertexPullElement& element) {
+    auto& b = m_builder;
+    const auto cu = [&](u32 v) { return b.emit_constant_int(m_type_uint, v); };
+    const auto cf = [&](float v) {
+        return b.emit_constant_float(m_type_float, v);
+    };
+    vertex_pull_ensure_types();
+    const auto table_word = [&](u32 word) {
+        return b.emit_load(
+            m_type_uint,
+            b.emit_access_chain(
+                m_type_ptr_storage_buffer_uint, m_vertex_pull_table,
+                {m_const_u0,
+                 cu(element.slot * VERTEX_PULL_TABLE_ENTRY_WORDS + word)}));
+    };
+    // (lo, hi) + 32-bit value.
+    struct U64 {
+        u32 lo;
+        u32 hi;
+    };
+    const auto add64 = [&](U64 a, u32 value) -> U64 {
+        const u32 sum = b.allocate_id();
+        b.set_section(SpirvBuilder::Section::Functions);
+        b.emit(SpvOp::OpIAddCarry, {m_type_add_carry, sum, a.lo, value});
+        const u32 lo = b.emit_composite_extract(m_type_uint, sum, {0});
+        const u32 carry = b.emit_composite_extract(m_type_uint, sum, {1});
+        return {lo, b.emit_iadd(m_type_uint, a.hi, carry)};
+    };
+
+    // The fetch index.
+    const u32 index = vertex_pull_fetch_index(element);
     const u32 address_lo = table_word(0);
     const u32 address_hi = table_word(1);
     const u32 stride = table_word(2);
@@ -139,30 +182,7 @@ u32 DxbcTranslator::vertex_pull_element(const VertexPullElement& element) {
     const u32 rel_small = b.emit_integer_compare(SpvOp::OpIEqual, m_type_bool,
                                                  rel.hi, m_const_u0);
 
-    // D3D12 (measured, d3d12_a51 slots32 on WARP and an RTX 4080): an
-    // element that does not lie wholly inside the view's SizeInBytes reads
-    // 0 in every channel it has -- one ending half-way through the view
-    // too -- and the format's defaults in the channels it lacks.
-    const u32 element_bytes =
-        (element.kind == VertexPullKind::Float || element.kind == VertexPullKind::Half ||
-         element.kind == VertexPullKind::UInt || element.kind == VertexPullKind::SInt ||
-         element.kind == VertexPullKind::UNorm || element.kind == VertexPullKind::SNorm)
-            ? element.components * (element.bits / 8u)
-        : (element.kind == VertexPullKind::UNormB5G6R5 ||
-           element.kind == VertexPullKind::UNormB5G5R5A1 ||
-           element.kind == VertexPullKind::UNormB4G4R4A4)
-            ? 2u
-            : 4u;
-    // rel.lo + element_bytes <= size, without overflow.
-    const u32 inside = b.emit_logical(
-        SpvOp::OpLogicalAnd, m_type_bool,
-        b.emit_logical(
-            SpvOp::OpLogicalAnd, m_type_bool, rel_small,
-            b.emit_integer_compare(SpvOp::OpUGreaterThanEqual, m_type_bool,
-                                   size, cu(element_bytes))),
-        b.emit_integer_compare(SpvOp::OpULessThanEqual, m_type_bool, rel.lo,
-                               b.emit_isub(m_type_uint, size,
-                                           cu(element_bytes))));
+    const u32 inside = vertex_pull_inside(element, rel_small, rel.lo, size);
     // The `bytes` (1..4) little-endian bytes at element byte `delta`, or 0
     // when the element is outside the view.
     const auto load_word = [&](U64 at) {
@@ -386,7 +406,9 @@ u32 DxbcTranslator::vertex_pull_element(const VertexPullElement& element) {
 }
 
 bool DxbcTranslator::emit_vertex_pull_prologue() {
-    if (m_pulled_vertex_inputs.empty()) return true;
+    const bool start_from_header = m_options.vertex_cull_original_start &&
+                                   !m_options.vertex_cull_instance_args;
+    if (m_pulled_vertex_inputs.empty() && !start_from_header) return true;
     // Every global the prologue touches is in the entry point's interface,
     // which is written at the end of run() (m_entry_interface).
     const auto add_interface = [&](u32 var) {
@@ -401,6 +423,14 @@ bool DxbcTranslator::emit_vertex_pull_prologue() {
             /*read_only=*/true);
     }
     add_interface(m_vertex_pull_table);
+    if (start_from_header) {
+        const u32 start = builtin_input(SpvBuiltIn::BaseInstance, "vitreo_base_instance");
+        add_interface(start);
+        const u32 at = m_builder.emit_constant_int(
+            m_type_uint, VERTEX_PULL_TABLE_HEADER * VERTEX_PULL_TABLE_ENTRY_WORDS + 1u);
+        m_builder.emit_store(start, m_builder.emit_load(m_type_uint, m_builder.emit_access_chain(
+            m_type_ptr_storage_buffer_uint, m_vertex_pull_table, {m_const_u0, at})));
+    }
     bool instanced = false;
     for (const auto& pulled : m_pulled_vertex_inputs) {
         if (pulled.reg < m_options.vertex_pull.size() &&

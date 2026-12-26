@@ -20,7 +20,7 @@
 
 #include <CoreGraphics/CoreGraphics.h>
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 namespace {
 
@@ -113,8 +113,9 @@ const char* name2(const char* base, bool ints, std::string& keep) {
 
 }  // namespace
 
-void register_draw(GdiplusManager& mgr, HandlerMap& map) {
-    register_pen(mgr, map);
+namespace {
+
+void register_primitive_drawing(GdiplusManager& mgr, HandlerMap& map) {
     GdiplusManager* pm = &mgr;
     std::string n;
 
@@ -389,6 +390,10 @@ void register_draw(GdiplusManager& mgr, HandlerMap& map) {
             return fill(*pm, m, *g, path, mode == FillModeAlternate, *b);
         });
     }
+}
+
+void register_path_drawing(GdiplusManager& mgr, HandlerMap& map) {
+    GdiplusManager* pm = &mgr;
 
     // GdipDrawPath(g, pen, path)
     reg(map, "GdipDrawPath", [pm](Marshaler& m) {
@@ -431,6 +436,14 @@ void register_draw(GdiplusManager& mgr, HandlerMap& map) {
         }
         return scope.commit();
     });
+}
+
+} // namespace
+
+void register_draw(GdiplusManager& mgr, HandlerMap& map) {
+    register_pen(mgr, map);
+    register_primitive_drawing(mgr, map);
+    register_path_drawing(mgr, map);
 }
 
 }  // namespace vitreo::winapi::gdip

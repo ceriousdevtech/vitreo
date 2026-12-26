@@ -13,7 +13,7 @@ namespace {
 
 using namespace vitreo::winapi::ws2_contract_test;
 
-// ws2_core_probe connect_nb_refused_select: rc=1 w=0 x=1 — failed nonblocking
+// ws2_core_probe connect_nb_refused_select: rc=1 w=0 x=1 -- failed nonblocking
 // connect is reported in exceptfds, not writefds.
 TEST_P(Ws2ContractTest, SelectReportsFailedConnectInExceptfds) {
     startup();
@@ -202,6 +202,78 @@ TEST_P(Ws2ContractTest, WsaFdIsSetHonorsLargeFdSetCount) {
     if (is64()) (void)mem_.write_u64(set + off + 100 * stride, s);
     else (void)mem_.write_u32(set + off + 100 * stride, static_cast<u32>(s));
     EXPECT_EQ(call("__WSAFDIsSet", {s, set}), 1u);
+}
+
+// ws2_poll_probe: a socket that another thread closes ends the wait. It is
+// reported in the read set (also when only the write set named it); without a
+// read set the call fails with WSAENOTSOCK and empties the sets.
+TEST_P(Ws2ContractTest, SelectEndsWhenASocketCloses) {
+    startup();
+    const u32 off = is64() ? 8u : 4u;
+    const GuestAddr rset = kData + 0x200, wset = kData + 0x400, xset = kData + 0x600;
+    const auto put = [&](GuestAddr set, u64 s) {
+        (void)mem_.write_u32(set, 1);
+        if (is64()) (void)mem_.write_u64(set + off, s);
+        else (void)mem_.write_u32(set + off, static_cast<u32>(s));
+    };
+    const auto member = [&](GuestAddr set) {
+        return is64() ? mem_.read_u64(set + off).value()
+                      : u64{mem_.read_u32(set + off).value()};
+    };
+    (void)mem_.write_u32(kData + 0x800, 3);  // tv_sec
+    (void)mem_.write_u32(kData + 0x804, 0);  // tv_usec
+    const auto select_while_closing = [&](u64 s, GuestAddr r, GuestAddr w, GuestAddr x) {
+        std::thread closer([this, s] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            (void)mgr_.close_socket(static_cast<u32>(s));
+        });
+        const auto start = std::chrono::steady_clock::now();
+        const u32 rc = rc32(call("select", {0, r, w, x, kData + 0x800}));
+        EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
+        closer.join();
+        return rc;
+    };
+    // A stream with no send space left, so that waiting to write waits.
+    const auto blocked_writer = [&](u64* peer) {
+        u64 c = 0;
+        tcp_pair(&c, peer);
+        set_nb(c, 1);
+        pollfd room{mgr_.get_native_fd(static_cast<u32>(c)), POLLOUT, 0};
+        while (::poll(&room, 1, 200) > 0) {
+            (void)call("send", {c, kData + 0x10000, 0x8000, 0});
+        }
+        return c;
+    };
+
+    // udp_select_closed_while_waiting / tcp_select_closed_while_waiting
+    u64 peer = 0, c = 0;
+    tcp_pair(&c, &peer);
+    for (const u64 s : {bound(2, 17), c}) {
+        put(rset, s);
+        EXPECT_EQ(select_while_closing(s, rset, 0, 0), 1u);
+        EXPECT_EQ(mem_.read_u32(rset).value(), 1u);
+        EXPECT_EQ(member(rset), s);
+    }
+    // udp_select_except_closed
+    u64 s = bound(2, 17);
+    put(xset, s);
+    EXPECT_EQ(select_while_closing(s, 0, 0, xset), 0xFFFFFFFFu);
+    EXPECT_EQ(wsa_error(), 10038u);
+    EXPECT_EQ(mem_.read_u32(xset).value(), 0u);
+    // tcp_select_write_closed
+    s = blocked_writer(&peer);
+    put(wset, s);
+    EXPECT_EQ(select_while_closing(s, 0, wset, 0), 0xFFFFFFFFu);
+    EXPECT_EQ(wsa_error(), 10038u);
+    EXPECT_EQ(mem_.read_u32(wset).value(), 0u);
+    // tcp_select_write_closed_with_idle_read
+    s = blocked_writer(&peer);
+    put(wset, s);
+    put(rset, bound(2, 17));
+    EXPECT_EQ(select_while_closing(s, rset, wset, 0), 1u);
+    EXPECT_EQ(mem_.read_u32(wset).value(), 0u);
+    EXPECT_EQ(mem_.read_u32(rset).value(), 1u);
+    EXPECT_EQ(member(rset), s);
 }
 
 }  // namespace

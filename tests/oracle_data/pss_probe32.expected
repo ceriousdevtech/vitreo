@@ -1,0 +1,18 @@
+ptr=4 sizeof(PSS_PROCESS_INFORMATION)=636
+capture NONE -> 0 handle=set
+query process -> 0
+ ExitStatus=103 Peb_ok=1 BasePriority=0 ProcessId_ok=1 Parent_ok=1 Flags=2 PriorityClass=32
+ ExecuteFlags=d Image=[pss32.exe] CreateTime_nonzero=1 VirtualSize_nonzero=1 WorkingSet_nonzero=1 Affinity_nonzero=1
+ ExitTime=0:0
+query small buffer -> 24
+query va clone (not captured) -> 1168 handle=NULL
+query handle info (not captured) -> 1168
+query thread info (not captured) -> 1168
+query perf (not captured) -> 0
+query class 99 -> 87
+free -> 0
+capture THREADS -> 0
+query thread info -> 0 threads=2 contextlen=0
+capture bad handle -> 6 handle=NULL
+capture flag 0x80000000 -> 0
+capture limited access -> 0

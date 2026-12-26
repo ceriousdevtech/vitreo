@@ -59,7 +59,7 @@ TEST(WsaErrorCodesTest, StandardCodesHaveCorrectValues) {
 // export it under different ordinals for inet_addr / inet_ntoa / ioctlsocket.
 // StarCraft's battle.snp imports wsock32 purely by ordinal, so serving it the
 // ws2_32 ordinal table mis-resolves inet_addr (wsock32 #10) to ioctlsocket
-// (ws2_32 #10) — a stdcall arg-count mismatch that corrupts the guest stack.
+// (ws2_32 #10) -- a stdcall arg-count mismatch that corrupts the guest stack.
 
 TEST(Wsock32OrdinalTest, CoreOrdinalsMatchWsock32Convention) {
     Ws2Manager mgr;
@@ -109,7 +109,7 @@ TEST(Wsock32OrdinalTest, DiffersFromWs2_32Table) {
         return "<missing>";
     };
 
-    // ws2_32 puts ioctlsocket at 10 and inet_addr at 11 — the opposite of
+    // ws2_32 puts ioctlsocket at 10 and inet_addr at 11 -- the opposite of
     // wsock32. This is exactly why wsock32 needs its own table.
     EXPECT_EQ(ws2_name_at(10), "ioctlsocket");
     EXPECT_EQ(ws2_name_at(11), "inet_addr");
@@ -125,6 +125,10 @@ TEST(Wsock32OrdinalTest, DiffersFromWs2_32Table) {
 
 class Ws2ManagerTest : public ::testing::Test {
 protected:
+    // The WSA last error is the thread's Win32 last error (one TEB field);
+    // a fresh thread starts at 0, so clear what earlier tests on this
+    // thread left behind.
+    void SetUp() override { vitreo::winapi::set_last_error(0); }
     Ws2Manager mgr;
 };
 
@@ -767,7 +771,7 @@ TEST(WsaIoctlCodesTest, ExtensionFunctionGuids) {
 }
 
 // =============================================================================
-// Phase 7: Contract Conformance Tests — errno-to-WSA Completeness
+// Phase 7: Contract Conformance Tests -- errno-to-WSA Completeness
 // =============================================================================
 
 TEST(WsaErrorCodesTest, NetworkErrorCodeMapping) {

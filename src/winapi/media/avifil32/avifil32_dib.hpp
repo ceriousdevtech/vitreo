@@ -14,7 +14,7 @@
 
 #include <vector>
 
-namespace vitreo::winapi::avifil32 {
+namespace vitreo::winapi::inline avifil32 {
 
 struct BitmapInfoHeader {
     u32 size{0};

@@ -1,0 +1,251 @@
+bits: 64
+== Service GUIDs
+MF_SCRUBBING_SERVICE {dd0ac3d8-40e3-4128-ac48-c0add067b714}
+== Raw av.mp4
+pd {6c990d33-bb8e-477a-8598-0d5d96fcd88a} vt=21
+pd {6c990d34-bb8e-477a-8598-0d5d96fcd88a} vt=21
+pd {6c990d37-bb8e-477a-8598-0d5d96fcd88a} vt=31
+sd 0 type {1aab75c8-cfef-451c-ab95-ac034b8e1731} vt=19 u32=2842
+sd 0 type {20332624-fb0d-4d9e-bd0d-cbf6786c102e} vt=19 u32=22736
+sd 0 type {261e9d83-9529-4b8f-a111-8b9c950a81a9} vt=4113 blob=103
+sd 0 type {322de230-9eeb-43bd-ab7a-ff412251541d} vt=19 u32=1
+sd 0 type {37e48bf5-645e-4c5b-89de-ada9e29b696a} vt=19 u32=2
+sd 0 type {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} vt=72 {73647561-0000-0010-8000-00aa00389b71}
+sd 0 type {5faeeae7-0290-4c31-9e8a-c534f68d9dba} vt=19 u32=48000
+sd 0 type {73d1072d-1870-4174-a063-29ff4ff6c11e} vt=72 {05589f81-c356-11ce-bf01-00aa0055595a}
+sd 0 type {7632f0e6-9538-4d61-acda-ea29c8c14456} vt=19 u32=0
+sd 0 type {9aa7e155-b64a-4c1d-a500-455d600b6560} vt=19 u32=0
+sd 0 type {a901aaba-e037-458a-bdf6-545be2074042} vt=19 u32=1
+sd 0 type {b6bc765f-4c3b-40a4-bd51-2535b66fe09d} vt=4113 blob=14
+sd 0 type {b8ebefaf-b718-4e04-b0a9-116775e3321b} vt=19 u32=1
+sd 0 type {bfbabe79-7434-4d1c-94f0-72a3b9e17188} vt=19 u32=0
+sd 0 type {c9173739-5e56-461c-b713-46fb995cb95f} vt=19 u32=1
+sd 0 type {dad3ab78-1990-408b-bce2-eba673dacc10} vt=19 u32=1
+sd 0 type {f2deb57f-40fa-4764-aa33-ed4f2d1ff669} vt=19 u32=16
+sd 0 type {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} vt=72 {00001610-0000-0010-8000-00aa00389b71}
+sd 1 type {1652c33d-d6b2-4012-b834-72030849a37d} vt=21
+sd 1 type {20332624-fb0d-4d9e-bd0d-cbf6786c102e} vt=19 u32=226270
+sd 1 type {261e9d83-9529-4b8f-a111-8b9c950a81a9} vt=4113 blob=160
+sd 1 type {3c036de7-3ad0-4c9e-9216-ee6d6ac21cb3} vt=4113 blob=21
+sd 1 type {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} vt=72 {73646976-0000-0010-8000-00aa00389b71}
+sd 1 type {73d1072d-1870-4174-a063-29ff4ff6c11e} vt=72 {e06d80e3-db46-11cf-b4d1-00805f6cbbea}
+sd 1 type {8f020eea-1508-471f-9da6-507d7cfa40db} vt=19 u32=1
+sd 1 type {96f66574-11c5-4015-8666-bff516436da7} vt=19 u32=12
+sd 1 type {9aa7e155-b64a-4c1d-a500-455d600b6560} vt=19 u32=0
+sd 1 type {a7911d53-12a4-4965-ae70-6eadd6ff0551} vt=19 u32=1
+sd 1 type {ad76a80b-2d5c-4e0b-b375-64e520137036} vt=19 u32=100
+sd 1 type {c380465d-2271-428c-9b83-ecea3b4a85c1} vt=19 u32=0
+sd 1 type {c459a2e8-3d2c-4e44-b132-fee5156c7bb0} vt=21
+sd 1 type {c6376a1e-8d0a-4027-be45-6d9a0ad39bb6} vt=21
+sd 1 type {dad3ab78-1990-408b-bce2-eba673dacc10} vt=19 u32=1
+sd 1 type {e2724bb8-e676-4806-b4b2-a8d6efb44ccd} vt=19 u32=7
+sd 1 type {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} vt=72 {34363248-0000-0010-8000-00aa00389b71}
+stream 0 sample {8294da66-f328-4805-b551-00deb4c57a61} vt=13
+stream 0 sample {9cdf01d8-a0f0-43ba-b077-eaa06cbd728a} vt=19 u32=1
+stream 0 sample {9cdf01d9-a0f0-43ba-b077-eaa06cbd728a} vt=19 u32=1
+stream 1 sample {19124e7c-ad4b-465f-bb18-20186287b6af} vt=4113 blob=16
+stream 1 sample {73a954d4-09e2-4861-befc-94bd97c08e6e} vt=21
+stream 1 sample {8294da66-f328-4805-b551-00deb4c57a61} vt=13
+stream 1 sample {9cdf01d8-a0f0-43ba-b077-eaa06cbd728a} vt=19 u32=1
+stream 1 sample {9cdf01d9-a0f0-43ba-b077-eaa06cbd728a} vt=19 u32=1
+== Raw frag.mp4
+pd {6c990d33-bb8e-477a-8598-0d5d96fcd88a} vt=21
+pd {6c990d34-bb8e-477a-8598-0d5d96fcd88a} vt=21
+pd {6c990d37-bb8e-477a-8598-0d5d96fcd88a} vt=31
+pd {8910e321-4bbf-4c25-a760-6191b6f087c4} vt=72 {9ba876f1-419f-4b77-a1e0-35959d9d4004}
+sd 0 type {1aab75c8-cfef-451c-ab95-ac034b8e1731} vt=19 u32=16000
+sd 0 type {20332624-fb0d-4d9e-bd0d-cbf6786c102e} vt=19 u32=128000
+sd 0 type {261e9d83-9529-4b8f-a111-8b9c950a81a9} vt=4113 blob=91
+sd 0 type {322de230-9eeb-43bd-ab7a-ff412251541d} vt=19 u32=1
+sd 0 type {37e48bf5-645e-4c5b-89de-ada9e29b696a} vt=19 u32=2
+sd 0 type {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} vt=72 {73647561-0000-0010-8000-00aa00389b71}
+sd 0 type {5faeeae7-0290-4c31-9e8a-c534f68d9dba} vt=19 u32=48000
+sd 0 type {73d1072d-1870-4174-a063-29ff4ff6c11e} vt=72 {05589f81-c356-11ce-bf01-00aa0055595a}
+sd 0 type {7632f0e6-9538-4d61-acda-ea29c8c14456} vt=19 u32=0
+sd 0 type {9aa7e155-b64a-4c1d-a500-455d600b6560} vt=19 u32=0
+sd 0 type {a901aaba-e037-458a-bdf6-545be2074042} vt=19 u32=1
+sd 0 type {b6bc765f-4c3b-40a4-bd51-2535b66fe09d} vt=4113 blob=14
+sd 0 type {b8ebefaf-b718-4e04-b0a9-116775e3321b} vt=19 u32=1
+sd 0 type {bfbabe79-7434-4d1c-94f0-72a3b9e17188} vt=19 u32=0
+sd 0 type {c9173739-5e56-461c-b713-46fb995cb95f} vt=19 u32=1
+sd 0 type {dad3ab78-1990-408b-bce2-eba673dacc10} vt=19 u32=1
+sd 0 type {f2deb57f-40fa-4764-aa33-ed4f2d1ff669} vt=19 u32=16
+sd 0 type {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} vt=72 {00001610-0000-0010-8000-00aa00389b71}
+sd 1 type {1652c33d-d6b2-4012-b834-72030849a37d} vt=21
+sd 1 type {20332624-fb0d-4d9e-bd0d-cbf6786c102e} vt=19 u32=93528
+sd 1 type {261e9d83-9529-4b8f-a111-8b9c950a81a9} vt=4113 blob=140
+sd 1 type {3c036de7-3ad0-4c9e-9216-ee6d6ac21cb3} vt=4113 blob=21
+sd 1 type {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} vt=72 {73646976-0000-0010-8000-00aa00389b71}
+sd 1 type {73d1072d-1870-4174-a063-29ff4ff6c11e} vt=72 {e06d80e3-db46-11cf-b4d1-00805f6cbbea}
+sd 1 type {8f020eea-1508-471f-9da6-507d7cfa40db} vt=19 u32=1
+sd 1 type {96f66574-11c5-4015-8666-bff516436da7} vt=19 u32=12
+sd 1 type {9aa7e155-b64a-4c1d-a500-455d600b6560} vt=19 u32=0
+sd 1 type {a7911d53-12a4-4965-ae70-6eadd6ff0551} vt=19 u32=1
+sd 1 type {ad76a80b-2d5c-4e0b-b375-64e520137036} vt=19 u32=100
+sd 1 type {c380465d-2271-428c-9b83-ecea3b4a85c1} vt=19 u32=0
+sd 1 type {c459a2e8-3d2c-4e44-b132-fee5156c7bb0} vt=21
+sd 1 type {c6376a1e-8d0a-4027-be45-6d9a0ad39bb6} vt=21
+sd 1 type {dad3ab78-1990-408b-bce2-eba673dacc10} vt=19 u32=1
+sd 1 type {e2724bb8-e676-4806-b4b2-a8d6efb44ccd} vt=19 u32=7
+sd 1 type {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} vt=72 {34363248-0000-0010-8000-00aa00389b71}
+stream 0 sample {8294da66-f328-4805-b551-00deb4c57a61} vt=13
+stream 0 sample {9cdf01d8-a0f0-43ba-b077-eaa06cbd728a} vt=19 u32=1
+stream 0 sample {9cdf01d9-a0f0-43ba-b077-eaa06cbd728a} vt=19 u32=1
+stream 1 sample {19124e7c-ad4b-465f-bb18-20186287b6af} vt=4113 blob=16
+stream 1 sample {73a954d4-09e2-4861-befc-94bd97c08e6e} vt=21
+stream 1 sample {8294da66-f328-4805-b551-00deb4c57a61} vt=13
+stream 1 sample {9cdf01d8-a0f0-43ba-b077-eaa06cbd728a} vt=19 u32=1
+stream 1 sample {9cdf01d9-a0f0-43ba-b077-eaa06cbd728a} vt=19 u32=1
+== Raw hevc.mp4
+pd {6c990d33-bb8e-477a-8598-0d5d96fcd88a} vt=21
+pd {6c990d34-bb8e-477a-8598-0d5d96fcd88a} vt=21
+pd {6c990d37-bb8e-477a-8598-0d5d96fcd88a} vt=31
+sd 0 type {1aab75c8-cfef-451c-ab95-ac034b8e1731} vt=19 u32=16000
+sd 0 type {20332624-fb0d-4d9e-bd0d-cbf6786c102e} vt=19 u32=128000
+sd 0 type {261e9d83-9529-4b8f-a111-8b9c950a81a9} vt=4113 blob=91
+sd 0 type {322de230-9eeb-43bd-ab7a-ff412251541d} vt=19 u32=1
+sd 0 type {37e48bf5-645e-4c5b-89de-ada9e29b696a} vt=19 u32=2
+sd 0 type {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} vt=72 {73647561-0000-0010-8000-00aa00389b71}
+sd 0 type {5faeeae7-0290-4c31-9e8a-c534f68d9dba} vt=19 u32=48000
+sd 0 type {73d1072d-1870-4174-a063-29ff4ff6c11e} vt=72 {05589f81-c356-11ce-bf01-00aa0055595a}
+sd 0 type {7632f0e6-9538-4d61-acda-ea29c8c14456} vt=19 u32=0
+sd 0 type {9aa7e155-b64a-4c1d-a500-455d600b6560} vt=19 u32=0
+sd 0 type {a901aaba-e037-458a-bdf6-545be2074042} vt=19 u32=1
+sd 0 type {b6bc765f-4c3b-40a4-bd51-2535b66fe09d} vt=4113 blob=14
+sd 0 type {b8ebefaf-b718-4e04-b0a9-116775e3321b} vt=19 u32=1
+sd 0 type {bfbabe79-7434-4d1c-94f0-72a3b9e17188} vt=19 u32=0
+sd 0 type {c9173739-5e56-461c-b713-46fb995cb95f} vt=19 u32=1
+sd 0 type {dad3ab78-1990-408b-bce2-eba673dacc10} vt=19 u32=1
+sd 0 type {f2deb57f-40fa-4764-aa33-ed4f2d1ff669} vt=19 u32=16
+sd 0 type {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} vt=72 {00001610-0000-0010-8000-00aa00389b71}
+sd 1 type {1652c33d-d6b2-4012-b834-72030849a37d} vt=21
+sd 1 type {20332624-fb0d-4d9e-bd0d-cbf6786c102e} vt=19 u32=211490
+sd 1 type {261e9d83-9529-4b8f-a111-8b9c950a81a9} vt=4113 blob=192
+sd 1 type {3c036de7-3ad0-4c9e-9216-ee6d6ac21cb3} vt=4113 blob=72
+sd 1 type {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} vt=72 {73646976-0000-0010-8000-00aa00389b71}
+sd 1 type {73d1072d-1870-4174-a063-29ff4ff6c11e} vt=72 {e06d80e3-db46-11cf-b4d1-00805f6cbbea}
+sd 1 type {96f66574-11c5-4015-8666-bff516436da7} vt=19 u32=60
+sd 1 type {9aa7e155-b64a-4c1d-a500-455d600b6560} vt=19 u32=0
+sd 1 type {a7911d53-12a4-4965-ae70-6eadd6ff0551} vt=19 u32=1
+sd 1 type {ad76a80b-2d5c-4e0b-b375-64e520137036} vt=19 u32=1
+sd 1 type {c21b8ee5-b956-4071-8daf-325edf5cab11} vt=19 u32=2
+sd 1 type {c380465d-2271-428c-9b83-ecea3b4a85c1} vt=19 u32=0
+sd 1 type {c459a2e8-3d2c-4e44-b132-fee5156c7bb0} vt=21
+sd 1 type {d7388766-18fe-48c6-a177-ee894867c8c4} vt=4113 blob=16
+sd 1 type {dad3ab78-1990-408b-bce2-eba673dacc10} vt=19 u32=1
+sd 1 type {e2724bb8-e676-4806-b4b2-a8d6efb44ccd} vt=19 u32=2
+sd 1 type {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} vt=72 {43564548-0000-0010-8000-00aa00389b71}
+stream 0 sample {8294da66-f328-4805-b551-00deb4c57a61} vt=13
+stream 0 sample {9cdf01d8-a0f0-43ba-b077-eaa06cbd728a} vt=19 u32=1
+stream 0 sample {9cdf01d9-a0f0-43ba-b077-eaa06cbd728a} vt=19 u32=1
+stream 1 sample {19124e7c-ad4b-465f-bb18-20186287b6af} vt=4113 blob=20
+stream 1 sample {73a954d4-09e2-4861-befc-94bd97c08e6e} vt=21
+stream 1 sample {8294da66-f328-4805-b551-00deb4c57a61} vt=13
+stream 1 sample {9cdf01d8-a0f0-43ba-b077-eaa06cbd728a} vt=19 u32=1
+stream 1 sample {9cdf01d9-a0f0-43ba-b077-eaa06cbd728a} vt=19 u32=1
+== Raw mp3_44s.mp3
+pd {33026ee0-e387-4582-ae0a-34a2ad3baa18} vt=19 u32=0
+pd {6c990d33-bb8e-477a-8598-0d5d96fcd88a} vt=21
+pd {6c990d34-bb8e-477a-8598-0d5d96fcd88a} vt=21
+pd {6c990d35-bb8e-477a-8598-0d5d96fcd88a} vt=19 u32=128000
+pd {6c990d37-bb8e-477a-8598-0d5d96fcd88a} vt=31
+pd {6c990d38-bb8e-477a-8598-0d5d96fcd88a} vt=4113 blob=8
+sd 0 type {1aab75c8-cfef-451c-ab95-ac034b8e1731} vt=19 u32=16000
+sd 0 type {322de230-9eeb-43bd-ab7a-ff412251541d} vt=19 u32=1
+sd 0 type {37e48bf5-645e-4c5b-89de-ada9e29b696a} vt=19 u32=2
+sd 0 type {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} vt=72 {73647561-0000-0010-8000-00aa00389b71}
+sd 0 type {5faeeae7-0290-4c31-9e8a-c534f68d9dba} vt=19 u32=44100
+sd 0 type {a901aaba-e037-458a-bdf6-545be2074042} vt=19 u32=1
+sd 0 type {b6bc765f-4c3b-40a4-bd51-2535b66fe09d} vt=4113 blob=12
+sd 0 type {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} vt=72 {00000055-0000-0010-8000-00aa00389b71}
+stream 0 sample {8294da66-f328-4805-b551-00deb4c57a61} vt=13
+stream 0 sample {9cdf01d8-a0f0-43ba-b077-eaa06cbd728a} vt=19 u32=1
+== Raw aac_lc48.aac
+pd {6c990d33-bb8e-477a-8598-0d5d96fcd88a} vt=21
+pd {6c990d34-bb8e-477a-8598-0d5d96fcd88a} vt=21
+pd {6c990d35-bb8e-477a-8598-0d5d96fcd88a} vt=19 u32=28039
+pd {6c990d37-bb8e-477a-8598-0d5d96fcd88a} vt=31
+sd 0 type {1aab75c8-cfef-451c-ab95-ac034b8e1731} vt=19 u32=3504
+sd 0 type {322de230-9eeb-43bd-ab7a-ff412251541d} vt=19 u32=1
+sd 0 type {37e48bf5-645e-4c5b-89de-ada9e29b696a} vt=19 u32=2
+sd 0 type {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} vt=72 {73647561-0000-0010-8000-00aa00389b71}
+sd 0 type {5faeeae7-0290-4c31-9e8a-c534f68d9dba} vt=19 u32=48000
+sd 0 type {7632f0e6-9538-4d61-acda-ea29c8c14456} vt=19 u32=254
+sd 0 type {b6bc765f-4c3b-40a4-bd51-2535b66fe09d} vt=4113 blob=14
+sd 0 type {bfbabe79-7434-4d1c-94f0-72a3b9e17188} vt=19 u32=1
+sd 0 type {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} vt=72 {00001610-0000-0010-8000-00aa00389b71}
+stream 0 sample {8294da66-f328-4805-b551-00deb4c57a61} vt=13
+== Raw pcm16.wav
+pd {6c990d33-bb8e-477a-8598-0d5d96fcd88a} vt=21
+pd {6c990d34-bb8e-477a-8598-0d5d96fcd88a} vt=21
+pd {6c990d35-bb8e-477a-8598-0d5d96fcd88a} vt=19 u32=1411200
+pd {6c990d37-bb8e-477a-8598-0d5d96fcd88a} vt=31
+sd 0 type {1aab75c8-cfef-451c-ab95-ac034b8e1731} vt=19 u32=176400
+sd 0 type {322de230-9eeb-43bd-ab7a-ff412251541d} vt=19 u32=4
+sd 0 type {37e48bf5-645e-4c5b-89de-ada9e29b696a} vt=19 u32=2
+sd 0 type {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} vt=72 {73647561-0000-0010-8000-00aa00389b71}
+sd 0 type {5faeeae7-0290-4c31-9e8a-c534f68d9dba} vt=19 u32=44100
+sd 0 type {a901aaba-e037-458a-bdf6-545be2074042} vt=19 u32=1
+sd 0 type {c9173739-5e56-461c-b713-46fb995cb95f} vt=19 u32=1
+sd 0 type {f2deb57f-40fa-4764-aa33-ed4f2d1ff669} vt=19 u32=16
+sd 0 type {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} vt=72 {00000001-0000-0010-8000-00aa00389b71}
+stream 0 sample {8294da66-f328-4805-b551-00deb4c57a61} vt=13
+stream 0 sample {9cdf01d8-a0f0-43ba-b077-eaa06cbd728a} vt=19 u32=1
+== Raw ulaw.mov
+pd {6c990d33-bb8e-477a-8598-0d5d96fcd88a} vt=21
+pd {6c990d34-bb8e-477a-8598-0d5d96fcd88a} vt=21
+pd {6c990d37-bb8e-477a-8598-0d5d96fcd88a} vt=31
+sd 0 type {1aab75c8-cfef-451c-ab95-ac034b8e1731} vt=19 u32=8000
+sd 0 type {20332624-fb0d-4d9e-bd0d-cbf6786c102e} vt=19 u32=64000
+sd 0 type {261e9d83-9529-4b8f-a111-8b9c950a81a9} vt=4113 blob=52
+sd 0 type {322de230-9eeb-43bd-ab7a-ff412251541d} vt=19 u32=1
+sd 0 type {37e48bf5-645e-4c5b-89de-ada9e29b696a} vt=19 u32=1
+sd 0 type {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} vt=72 {73647561-0000-0010-8000-00aa00389b71}
+sd 0 type {5faeeae7-0290-4c31-9e8a-c534f68d9dba} vt=19 u32=8000
+sd 0 type {9aa7e155-b64a-4c1d-a500-455d600b6560} vt=19 u32=0
+sd 0 type {a901aaba-e037-458a-bdf6-545be2074042} vt=19 u32=1
+sd 0 type {c9173739-5e56-461c-b713-46fb995cb95f} vt=19 u32=1
+sd 0 type {f2deb57f-40fa-4764-aa33-ed4f2d1ff669} vt=19 u32=8
+sd 0 type {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} vt=72 {00000007-0000-0010-8000-00aa00389b71}
+stream 0 sample {8294da66-f328-4805-b551-00deb4c57a61} vt=13
+stream 0 sample {9cdf01d8-a0f0-43ba-b077-eaa06cbd728a} vt=19 u32=1
+stream 0 sample {9cdf01d9-a0f0-43ba-b077-eaa06cbd728a} vt=19 u32=1
+== Raw unknown_entry.mp4
+pd {6c990d33-bb8e-477a-8598-0d5d96fcd88a} vt=21
+pd {6c990d34-bb8e-477a-8598-0d5d96fcd88a} vt=21
+pd {6c990d37-bb8e-477a-8598-0d5d96fcd88a} vt=31
+sd 0 type {1652c33d-d6b2-4012-b834-72030849a37d} vt=21
+sd 0 type {20332624-fb0d-4d9e-bd0d-cbf6786c102e} vt=19 u32=226270
+sd 0 type {261e9d83-9529-4b8f-a111-8b9c950a81a9} vt=4113 blob=102
+sd 0 type {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} vt=72 {73646976-0000-0010-8000-00aa00389b71}
+sd 0 type {9aa7e155-b64a-4c1d-a500-455d600b6560} vt=19 u32=0
+sd 0 type {c380465d-2271-428c-9b83-ecea3b4a85c1} vt=19 u32=0
+sd 0 type {c459a2e8-3d2c-4e44-b132-fee5156c7bb0} vt=21
+sd 0 type {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} vt=72 {78797a31-767a-494d-b478-f29d25dc9037}
+stream 0 sample {73a954d4-09e2-4861-befc-94bd97c08e6e} vt=21
+stream 0 sample {8294da66-f328-4805-b551-00deb4c57a61} vt=13
+stream 0 sample {9cdf01d8-a0f0-43ba-b077-eaa06cbd728a} vt=19 u32=1
+stream 0 sample {9cdf01d9-a0f0-43ba-b077-eaa06cbd728a} vt=19 u32=1
+== Raw mp3_in.mp4
+pd {6c990d33-bb8e-477a-8598-0d5d96fcd88a} vt=21
+pd {6c990d34-bb8e-477a-8598-0d5d96fcd88a} vt=21
+pd {6c990d37-bb8e-477a-8598-0d5d96fcd88a} vt=31
+sd 0 type {1aab75c8-cfef-451c-ab95-ac034b8e1731} vt=19 u32=16000
+sd 0 type {20332624-fb0d-4d9e-bd0d-cbf6786c102e} vt=19 u32=128000
+sd 0 type {261e9d83-9529-4b8f-a111-8b9c950a81a9} vt=4113 blob=87
+sd 0 type {322de230-9eeb-43bd-ab7a-ff412251541d} vt=19 u32=1
+sd 0 type {37e48bf5-645e-4c5b-89de-ada9e29b696a} vt=19 u32=2
+sd 0 type {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} vt=72 {73647561-0000-0010-8000-00aa00389b71}
+sd 0 type {5faeeae7-0290-4c31-9e8a-c534f68d9dba} vt=19 u32=44100
+sd 0 type {73d1072d-1870-4174-a063-29ff4ff6c11e} vt=72 {05589f81-c356-11ce-bf01-00aa0055595a}
+sd 0 type {9aa7e155-b64a-4c1d-a500-455d600b6560} vt=19 u32=0
+sd 0 type {a901aaba-e037-458a-bdf6-545be2074042} vt=19 u32=1
+sd 0 type {b6bc765f-4c3b-40a4-bd51-2535b66fe09d} vt=4113 blob=12
+sd 0 type {b8ebefaf-b718-4e04-b0a9-116775e3321b} vt=19 u32=1
+sd 0 type {c9173739-5e56-461c-b713-46fb995cb95f} vt=19 u32=1
+sd 0 type {dad3ab78-1990-408b-bce2-eba673dacc10} vt=19 u32=1
+sd 0 type {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} vt=72 {00000055-0000-0010-8000-00aa00389b71}
+stream 0 sample {8294da66-f328-4805-b551-00deb4c57a61} vt=13
+stream 0 sample {9cdf01d8-a0f0-43ba-b077-eaa06cbd728a} vt=19 u32=1
+stream 0 sample {9cdf01d9-a0f0-43ba-b077-eaa06cbd728a} vt=19 u32=1
+== End

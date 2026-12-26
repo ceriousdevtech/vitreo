@@ -1,0 +1,10 @@
+@echo off
+assoc .vcmdprobezz
+echo el=%errorlevel%
+ftype vcmdprobezzfile
+echo el=%errorlevel%
+assoc .bat
+echo el=%errorlevel%
+assoc .cmd
+ftype batfile
+echo el=%errorlevel%

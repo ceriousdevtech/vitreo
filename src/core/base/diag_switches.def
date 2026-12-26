@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Diagnostic log switches read in more than one area: vitreo::switches::diag.
+// A row here is a name whose readers sit in several areas (or in a header
+// several areas and tests include), so no single area's table can own it. It
+// lives in vitreo_base, which every binary links. Columns and their spellings:
+// include/vitreo/switch.hpp. No include guard: this file is included several
+// times with different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+VITREO_SWITCH(apc_diag, "VITREO_APC_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log every 200th APC queued to a thread")
+VITREO_SWITCH(file_diag, "VITREO_FILE_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log file deletion: the host path and why it succeeded or failed")
+VITREO_SWITCH(focus_diag, "VITREO_FOCUS_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Trace key and active window and focus transitions")
+VITREO_SWITCH(msg_pump_diag, "VITREO_MSG_PUMP_DIAG", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Trace MsgWaitForMultipleObjectsEx waits and pump wakeups")
+VITREO_SWITCH(window_diag, "VITREO_WINDOW_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Trace SetWinEventHook registration and WinEvent delivery")
+VITREO_SWITCH(timer_diag, "VITREO_TIMER_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log USER timer diagnostics")
+VITREO_SWITCH(thread_priority_diag, "VITREO_THREAD_PRIORITY_DIAG", Flag,
+              Present, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Log thread names and priority changes")
+VITREO_SWITCH(mouse_diag, "VITREO_MOUSE_DIAG", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Path prefix of the mouse-stall probe files (<path>, "
+              "<path>.wait, <path>.show)")
+VITREO_SWITCH(pipe_diag, "VITREO_PIPE_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log pipe and process-handle closes (any value, empty included)")
+// pipe_diag_enabled(): the payload log needs a non-empty value that does
+// not start with '0'.
+VITREO_SWITCH_VIEW(pipe_diag_not_first0, "VITREO_PIPE_DIAG", Flag,
+                   NonEmptyNotFirst0, Off, FirstUse, NoMarker, User, NoEmitter,
+                   "Log pipe payloads: on unless empty or starting with 0")
+// The site compares the text with "metadata".
+VITREO_SWITCH_VIEW(pipe_diag_text, "VITREO_PIPE_DIAG", String, String, nullptr,
+                   FirstUse, NoMarker, User, NoEmitter,
+                   "The value itself: \"metadata\" keeps the payload bytes out "
+                   "of the log")
+
+// Read on every call, never latched.
+VITREO_SWITCH(dump_on_exit, "VITREO_DUMP_ON_EXIT", Flag, Present, Off,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Dump the hostcall ring when a guest or a child worker exits")
+VITREO_SWITCH(mm_timer_diag, "VITREO_MM_TIMER_DIAG", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Log multimedia timer creation, fires and callback entry")
+VITREO_SWITCH(trace_delegate_exc, "VITREO_TRACE_DELEGATE_EXC", Flag, Present,
+              Off, FirstUse, NoMarker, User, NoEmitter,
+              "Report the guest RIP and opcode of every exception a delegated "
+              "instruction raises")
+VITREO_SWITCH(hostcall_hot, "VITREO_HOSTCALL_HOT", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Record hot (fast-path) API calls in the hostcall ring")
+VITREO_SWITCH(hostcall_detail, "VITREO_HOSTCALL_DETAIL", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Record stack arguments 5-8 and argument byte previews in the "
+              "hostcall ring")
+VITREO_SWITCH(trace_module, "VITREO_TRACE_MODULE", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Module whose API calls the hostcall ring records "
+              "(case-insensitive substring)")
+VITREO_SWITCH(log_loadlib, "VITREO_LOG_LOADLIB", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log every dynamic load request, its caller and its result")
+// core/base/status_log.cpp log_enabled(): latched at that site, which
+// `vitreo run --verbose` also sets (enable_log() writes the variable so the
+// guest's child processes inherit it), so the row itself is never latched.
+VITREO_SWITCH(status_log, "VITREO_LOG", Flag, NotStr0NonEmpty, Off, EveryCall,
+              Or("/tmp/vitreo-log"), SelfSet, NoEmitter,
+              "Print Vitreo's status and statistics lines (device, memory, "
+              "JIT and translation-store banners, the guest-exit summary); "
+              "the marker file enables it for a store-launched guest")

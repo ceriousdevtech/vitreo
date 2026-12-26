@@ -14,7 +14,7 @@
 #include "winapi/graphics/d3d11/d3d11_internal.hpp"
 #include "winapi/graphics/d3d11/d3d11_texel_encode.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/contracts/gpu_resource.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -32,7 +32,7 @@
 #include <set>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 /// Release every reference a context's binding state holds and return it to its
 /// default. This is ClearState's work, shared with FinishCommandList and
@@ -217,4 +217,4 @@ void D3D11Manager::apply_initial_count(GuestAddr counts_array, u32 index,
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

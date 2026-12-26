@@ -9,6 +9,7 @@
 #include "metal_device.hpp"
 #include "graphics/common/diagnostic_path.hpp"
 #include "graphics/metal/metal_buffer.hpp"
+#include "graphics/metal/metal_backend_buffer.hpp"
 #include "graphics/metal/metal_swapchain.hpp"
 #include "graphics/metal/metal_submit_queue.hpp"
 #include "graphics/metal/metal_tiled.hpp"
@@ -143,13 +144,19 @@ void report_creation_failure(void* device, const BackendTexture2DDesc& desc,
              ? MTLTextureUsageRenderTarget
              : 0) |
         (desc.unordered_access ? MTLTextureUsageShaderWrite : 0) |
-        ((desc.shader_resource || desc.unordered_access) &&
-         (desc.mip_levels > 1 || desc.array_size > 1)
+        // No PixelFormatView for a mip or slice window: Metal makes a view
+        // of the texture's own format (any type, levels, slices, swizzle)
+        // or of its sRGB twin without it, and the flag turns lossless
+        // compression off (measured: a load/store pass ~6x the bandwidth).
+        // Only a view that reinterprets the format needs it.
+        // A UAV clear stores raw bits through an unsigned-integer view of
+        // the same texel size (fill_texels) when the texture has the flag;
+        // with VITREO_METAL_UAV_COMPRESSION (default) a UAV in a format the
+        // typed fill covers clears through a view of its own format instead
+        // and keeps lossless compression.
+        (desc.unordered_access && uav_needs_format_view(format.mtl_pixel_format)
              ? MTLTextureUsagePixelFormatView
              : 0) |
-        // A UAV clear stores raw bits through an unsigned-integer view of
-        // the same texel size (fill_texels).
-        (desc.unordered_access ? MTLTextureUsagePixelFormatView : 0) |
         (desc.pixel_format_view ? MTLTextureUsagePixelFormatView : 0) |
         // A planar plane is viewed as UNORM or UINT (Learn DXGI_FORMAT:
         // R8_UNORM / R8_UINT luma views, R8G8 chroma views; R32_UINT
@@ -237,9 +244,8 @@ void report_creation_failure(void* device, const BackendTexture2DDesc& desc,
         metal_desc.storage_mode = MTLStorageModePrivate;
     }
     if (desc.heap != nullptr) {
-        // Placed in a D3D12 heap: the heap's storage, never shared or
-        // tiled (CreatePlacedResource), and never renamed to shared
-        // storage on failure.
+        // Placement takes the heap's storage mode and owns no independent
+        // allocation or cross-process sharing record.
         metal_desc.heap_placed = true;
         metal_desc.placement_heap = metal_heap_handle(desc.heap);
         metal_desc.heap_offset = desc.heap_offset;
@@ -326,7 +332,7 @@ MetalBackendTexture2D::MetalBackendTexture2D(
         if (row_pitch == 0) {
             if (format.is_compressed) {
                 const u32 block = compressed_block_bytes(desc.pixel_format);
-                const u32 blocks_w = (desc.width + 3u) / 4u;
+                const u32 blocks_w = block_columns(desc.pixel_format, desc.width);
                 row_pitch = static_cast<usize>(blocks_w) * block;
             } else if (format.bytes_per_pixel != 0) {
                 row_pitch = static_cast<usize>(desc.width) *
@@ -362,7 +368,7 @@ MetalBackendTexture2D::MetalBackendTexture2D(
 // Everything here is committed on the Metal queue IMMEDIATELY, not
 // recorded into the submit stream: CPU uploads to private textures
 // (update_slice -> blit_cpu_to_texture) commit immediately too, and a
-// stream-recorded zero clear would land AFTER an UpdateSubresource that
+// stream-recorded zero clear would land after an UpdateSubresource that
 // followed creation, wiping the guest's data.
 void MetalBackendTexture2D::zero_initialize(const FormatInfo& format) {
     const unsigned layers = std::max(1u, m_desc.array_size);
@@ -437,9 +443,9 @@ void MetalBackendTexture2D::zero_initialize(const FormatInfo& format) {
     const u32 w0 = std::max(1u, m_desc.width);
     const u32 h0 = std::max(1u, m_desc.height);
     const usize row0 = format.is_compressed
-        ? static_cast<usize>((w0 + 3u) / 4u) * block
+        ? static_cast<usize>(block_columns(m_desc.pixel_format, w0)) * block
         : static_cast<usize>(w0) * pixel;
-    const usize rows0 = format.is_compressed ? (h0 + 3u) / 4u : h0;
+    const usize rows0 = format.is_compressed ? block_rows(m_desc.pixel_format, h0) : h0;
     void* queue_ptr = m_command_queue != nullptr
                           ? m_command_queue
                           : MetalDevice::instance().command_queue_ptr();
@@ -462,9 +468,9 @@ void MetalBackendTexture2D::zero_initialize(const FormatInfo& format) {
             const u32 w = std::max(1u, w0 >> mip);
             const u32 h = std::max(1u, h0 >> mip);
             const usize row = format.is_compressed
-                ? static_cast<usize>((w + 3u) / 4u) * block
+                ? static_cast<usize>(block_columns(m_desc.pixel_format, w)) * block
                 : static_cast<usize>(w) * pixel;
-            const usize rows = format.is_compressed ? (h + 3u) / 4u : h;
+            const usize rows = format.is_compressed ? block_rows(m_desc.pixel_format, h) : h;
             for (unsigned slice = 0; slice < slices; ++slice) {
                 [blit copyFromBuffer:zeros
                         sourceOffset:0
@@ -634,23 +640,110 @@ bool MetalBackendTexture2D::discard_storage() {
     m_discarded.emplace_back(std::move(m_texture), retire);
     if (m_discarded.size() > 3) m_discarded.erase(m_discarded.begin());
     m_texture = std::move(next);
-    for (const auto& [key, view] : m_shader_views) {
-        (void)key;
-        CFRelease(view);
-    }
-    m_shader_views.clear();
-    m_view_memo = {};
+    forget_native_views();
+    m_storage_generation.fetch_add(1, std::memory_order_acq_rel);
     m_storage_fresh = true;
     return true;
 }
 
-MetalBackendTexture2D::~MetalBackendTexture2D() {
+void MetalBackendTexture2D::forget_native_views() {
+    const ViewLock view_lock(m_view_lock);
     for (const auto& [key, view] : m_shader_views) {
         (void)key;
         CFRelease(view);
     }
     m_shader_views.clear();
     m_view_memo = {};
+}
+
+bool MetalBackendTexture2D::add_usage(bool format_views, bool shader_write) {
+    const bool want_views = format_views && !m_desc.pixel_format_view;
+    const bool want_write = shader_write && !m_desc.unordered_access;
+    if (!want_views && !want_write) return true;
+    // Storage another object, process or heap range also names stays put.
+    if (!valid() || m_texture == nullptr || m_device == nullptr ||
+        m_borrowed_handle != nullptr || m_shared || m_surface_id != 0 ||
+        m_desc.shareable || m_desc.shared_mirror || m_desc.tiled ||
+        m_desc.residency_companion || m_desc.cpu_writable ||
+        m_desc.heap != nullptr || m_metal_desc.heap_placed ||
+        m_desc.sample_count > 1 || m_plane1 != nullptr) {
+        return false;
+    }
+    TextureDesc next_desc = m_metal_desc;
+    if (want_views) next_desc.usage |= MTLTextureUsagePixelFormatView;
+    if (want_write) {
+        next_desc.usage |= MTLTextureUsageShaderWrite | MTLTextureUsagePixelFormatView;
+    }
+    auto next = std::make_shared<MetalTexture>(m_device, next_desc);
+    if (next->handle() == nullptr) return false;
+    @autoreleasepool {
+        id<MTLTexture> from = (__bridge id<MTLTexture>)m_texture->handle();
+        const NSUInteger faces =
+            from.textureType == MTLTextureTypeCube || from.textureType == MTLTextureTypeCubeArray
+                ? 6u : 1u;
+        const u32 slices = static_cast<u32>(from.arrayLength * faces);
+        auto& queue = MetalSubmitQueue::instance();
+        // Recorded ops retain both textures: work recorded before reads the
+        // old storage, work recorded after the copy the new one.
+        for (u32 slice = 0; slice < slices; ++slice) {
+            for (u32 level = 0; level < from.mipmapLevelCount; ++level) {
+                const u32 w = std::max<u32>(1u, static_cast<u32>(from.width) >> level);
+                const u32 h = std::max<u32>(1u, static_cast<u32>(from.height) >> level);
+                queue.record_blit_region(m_texture->handle(), 0, 0, next->handle(), 0, 0, w, h,
+                                         level, slice, level, slice);
+            }
+        }
+    }
+    m_texture = std::move(next);
+    m_metal_desc = next_desc;
+    if (want_views || want_write) m_desc.pixel_format_view = true;
+    if (want_write) m_desc.unordered_access = true;
+    forget_native_views();
+    m_storage_generation.fetch_add(1, std::memory_order_acq_rel);
+    return true;
+}
+
+MetalBackendTexture2D::~MetalBackendTexture2D() {
+    if (m_surface_keep_alive) retire_surface_keep_alive(std::move(m_surface_keep_alive));
+    for (const auto& [key, view] : m_shader_views) {
+        (void)key;
+        CFRelease(view);
+    }
+    m_shader_views.clear();
+    m_view_memo = {};
+}
+
+std::unique_ptr<BackendTexture2D> MetalDevice::create_linear_texture_2d(
+    const BackendTexture2DDesc& desc, BackendHeap& heap, u64 offset, u64 row_pitch) {
+    if (!heap.host_pointer() || !heap.buffer() || !desc.width || !desc.height ||
+        desc.mip_levels != 1 || desc.array_size != 1 || desc.sample_count != 1 ||
+        desc.cube || desc.depth_stencil || desc.tiled || desc.residency_companion ||
+        desc.shareable || desc.shared_mirror || desc.heap || desc.heap_offset ||
+        desc.channel_swizzle != BackendTexture2DDesc::ChannelSwizzle::Identity ||
+        desc.pixel_format_view) return nullptr;
+    const auto format = format_table(desc.pixel_format);
+    if (!format.bytes_per_pixel || format.is_depth || format.is_compressed ||
+        planar_chroma_format(desc.pixel_format) != PixelFormat::Unknown ||
+        desc.pixel_format == PixelFormat::GRGB422Unorm ||
+        desc.pixel_format == PixelFormat::RGBG422Unorm ||
+        row_pitch < u64{desc.width} * format.bytes_per_pixel || offset > heap.size() ||
+        row_pitch > (heap.size() - offset) / desc.height) return nullptr;
+    auto* buffer = static_cast<MetalBackendBuffer*>(heap.buffer());
+    if (!buffer->valid() || buffer->native_offset() != 0) return nullptr;
+    id<MTLDevice> device = (__bridge id<MTLDevice>)m_device;
+    const auto alignment = [device minimumLinearTextureAlignmentForPixelFormat:
+        static_cast<MTLPixelFormat>(format.mtl_pixel_format)];
+    if (!alignment || offset % alignment || row_pitch % alignment) return nullptr;
+
+    TextureDesc metal_desc{};
+    u32 cube_faces = 0;
+    if (MetalBackendTexture2D::describe(desc, metal_desc, cube_faces)) return nullptr;
+    metal_desc.storage_mode = MTLStorageModeShared;
+    auto texture = std::make_shared<MetalTexture>(m_device, buffer->native_handle(),
+        static_cast<usize>(offset), static_cast<usize>(row_pitch), metal_desc);
+    if (!texture->handle()) return nullptr;
+    return std::make_unique<MetalBackendTexture2D>(m_device, m_command_queue,
+                                                   std::move(texture), desc);
 }
 
 std::unique_ptr<BackendTexture2D> MetalDevice::create_texture_2d(
@@ -799,7 +892,8 @@ BackendTexture3D* MetalBackendTexture2D::residency_dummy_3d() {
 }
 
 bool MetalDevice::heap_texture_placement(const BackendTexture2DDesc& desc,
-                                         u64& size, u64& alignment) {
+                                         u64& size, u64& alignment,
+                                         BackendHeapStorage storage) {
     if (!available() || desc.tiled || desc.shareable) return false;
     TextureDesc metal_desc{};
     u32 cube_faces = desc.array_size;
@@ -810,7 +904,7 @@ bool MetalDevice::heap_texture_placement(const BackendTexture2DDesc& desc,
     metal_desc.heap_placed = true;
     metal_desc.placement_heap = nullptr;
     return MetalTexture::placement_size_and_align(m_device, metal_desc, size,
-                                                  alignment);
+                                                  alignment, storage);
 }
 
 } // namespace vitreo::graphics

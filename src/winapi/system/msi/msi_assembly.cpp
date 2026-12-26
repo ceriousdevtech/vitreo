@@ -2,9 +2,7 @@
 /// @brief Windows Installer assemblies: the MsiAssembly / MsiAssemblyName
 /// tables, the .NET global assembly cache layout, MsiPublishAssemblies /
 /// MsiUnpublishAssemblies, and the InstallFiles / RemoveFiles part for global
-/// assemblies (staged during the script, committed after it). See
-/// msi_assembly.hpp for the measured contract and
-/// .docs/contracts/msi/registration.md "Assemblies".
+/// assemblies (staged during the script, committed after it).
 
 #include "winapi/system/msi/msi_assembly.hpp"
 
@@ -14,10 +12,11 @@
 #include "winapi/system/msi/msi_product.hpp"
 #include "winapi/system/msi/msi_register.hpp"
 #include "winapi/system/msi/msi_register_internal.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "capsule/registry/registry.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "winapi/common/sxs/sxs_context.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -26,25 +25,13 @@
 #include <memory>
 #include <random>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 using namespace reg_detail;
 
 namespace {
 
 constexpr i32 kIdCancel = 2;  // winuser.h IDCANCEL: the handler cancels the install
-
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
-bool iequals(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i)
-        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
-    return true;
-}
 
 std::string_view trim(std::string_view s) {
     while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
@@ -102,19 +89,19 @@ std::optional<std::vector<u32>> version_parts(std::string_view v) {
     return parts;
 }
 
-std::string culture_key(std::string_view c) { return iequals(c, "neutral") ? std::string{} : lower(std::string(c)); }
-std::string token_key(std::string_view t) { return iequals(t, "null") ? std::string{} : lower(std::string(t)); }
+std::string culture_key(std::string_view c) { return ascii_iequals(c, "neutral") ? std::string{} : ascii_to_lower(std::string(c)); }
+std::string token_key(std::string_view t) { return ascii_iequals(t, "null") ? std::string{} : ascii_to_lower(std::string(t)); }
 
 /// The five fusion identity fields of a .NET name, normalized: a publication
 /// of the same assembly however the package spelled it.
 bool same_identity(const AssemblyName& a, const AssemblyName& b) {
-    if (!iequals(a.name, b.name)) return false;
+    if (!ascii_iequals(a.name, b.name)) return false;
     auto field = [](const AssemblyName& n, std::string_view k) -> std::string {
         const std::string* v = n.find(k);
         if (v == nullptr) return "\x01";  // absent differs from every value
         if (k == "culture") return culture_key(*v);
         if (k == "publickeytoken") return token_key(*v);
-        return lower(*v);
+        return ascii_to_lower(*v);
     };
     for (std::string_view k : {"version", "culture", "publickeytoken", "processorarchitecture"})
         if (field(a, k) != field(b, k)) return false;
@@ -175,9 +162,9 @@ bool dir_empty(capsule::Vfs& vfs, const std::string& dir) {
 
 /// The GAC_* directory of an architecture; empty for none.
 std::string gac_name(std::string_view arch) {
-    if (iequals(arch, "MSIL")) return "GAC_MSIL";
-    if (iequals(arch, "x86")) return "GAC_32";
-    if (iequals(arch, "AMD64") || iequals(arch, "IA64")) return "GAC_64";
+    if (ascii_iequals(arch, "MSIL")) return "GAC_MSIL";
+    if (ascii_iequals(arch, "x86")) return "GAC_32";
+    if (ascii_iequals(arch, "AMD64") || ascii_iequals(arch, "IA64")) return "GAC_64";
     return {};
 }
 
@@ -249,11 +236,11 @@ std::optional<sxs::Identity> win32_identity(const AssemblyName& n) {
     sxs::Identity id;
     id.name = n.name;
     for (const auto& [k, v] : n.attributes) {
-        if (iequals(k, "type")) id.type = v;
-        else if (iequals(k, "version")) id.version = sxs::Version::parse(v);
-        else if (iequals(k, "processorArchitecture")) id.architecture = v;
-        else if (iequals(k, "publicKeyToken")) id.public_key_token = lower(v);
-        else if (iequals(k, "language")) id.language = v;
+        if (ascii_iequals(k, "type")) id.type = v;
+        else if (ascii_iequals(k, "version")) id.version = sxs::Version::parse(v);
+        else if (ascii_iequals(k, "processorArchitecture")) id.architecture = v;
+        else if (ascii_iequals(k, "publicKeyToken")) id.public_key_token = ascii_to_lower(v);
+        else if (ascii_iequals(k, "language")) id.language = v;
     }
     if (id.type.empty()) id.type = "win32";
     if (!id.version || id.architecture.empty()) return std::nullopt;
@@ -266,9 +253,9 @@ std::optional<sxs::Identity> win32_identity(const PackageAssembly& a) {
 }
 
 bool same_win32_identity(const sxs::Identity& a, const sxs::Identity& b) {
-    return sxs::iequal(a.name, b.name) && sxs::iequal(a.type, b.type) && a.version == b.version &&
-           sxs::iequal(a.architecture, b.architecture) && sxs::iequal(a.public_key_token, b.public_key_token) &&
-           sxs::iequal(a.language.empty() || a.language == "*" ? "neutral" : a.language,
+    return ascii_iequals(a.name, b.name) && ascii_iequals(a.type, b.type) && a.version == b.version &&
+           ascii_iequals(a.architecture, b.architecture) && ascii_iequals(a.public_key_token, b.public_key_token) &&
+           ascii_iequals(a.language.empty() || a.language == "*" ? "neutral" : a.language,
                        b.language.empty() || b.language == "*" ? "neutral" : b.language);
 }
 
@@ -298,7 +285,7 @@ std::vector<PackageAssembly> package_assemblies(Session& session) {
         for (usize n = 0; n < names.size(); ++n) {
             if (names.get(n, "Component_") != a.component) continue;
             const std::string key = names.get(n, "Name"), value = names.get(n, "Value");
-            if (iequals(key, "name")) a.name = value;
+            if (ascii_iequals(key, "name")) a.name = value;
             else a.attributes.emplace_back(key, value);
         }
         out.push_back(std::move(a));
@@ -336,7 +323,7 @@ std::optional<AssemblyName> parse_net_assembly_name(std::string_view text) {
         const std::string_view item = trim(items[i]);
         const usize eq = item.find('=');
         if (item.empty() || eq == std::string_view::npos) return std::nullopt;
-        const std::string key = lower(std::string(trim(item.substr(0, eq))));
+        const std::string key = ascii_to_lower(std::string(trim(item.substr(0, eq))));
         const std::string value(unquote(trim(item.substr(eq + 1))));
         if (key.empty() || out.find(key) != nullptr) return std::nullopt;
         if (key == "version" && !version_parts(value)) return std::nullopt;
@@ -370,7 +357,7 @@ std::optional<AssemblyName> parse_win32_assembly_name(std::string_view text) {
 }
 
 bool net_name_matches(const AssemblyName& request, const AssemblyName& registered) {
-    if (!iequals(request.name, registered.name)) return false;
+    if (!ascii_iequals(request.name, registered.name)) return false;
     for (const auto& [key, want] : request.attributes) {
         if (key != "version" && key != "culture" && key != "publickeytoken" && key != "processorarchitecture") continue;
         const std::string* have = registered.find(key);
@@ -384,7 +371,7 @@ bool net_name_matches(const AssemblyName& request, const AssemblyName& registere
             if (culture_key(want) != culture_key(*have)) return false;
         } else if (key == "publickeytoken") {
             if (token_key(want) != token_key(*have)) return false;
-        } else if (!iequals(want, *have)) {
+        } else if (!ascii_iequals(want, *have)) {
             return false;
         }
     }
@@ -392,10 +379,10 @@ bool net_name_matches(const AssemblyName& request, const AssemblyName& registere
 }
 
 bool win32_name_matches(const AssemblyName& request, const AssemblyName& registered) {
-    if (!iequals(request.name, registered.name) || request.attributes.size() != registered.attributes.size()) return false;
+    if (!ascii_iequals(request.name, registered.name) || request.attributes.size() != registered.attributes.size()) return false;
     for (const auto& [key, want] : request.attributes) {
         const std::string* have = registered.find(key);
-        if (have == nullptr || !iequals(want, *have)) return false;
+        if (have == nullptr || !ascii_iequals(want, *have)) return false;
     }
     return true;
 }
@@ -540,7 +527,7 @@ AssemblyInstall plan_assembly_install(Session& session, capsule::Vfs* vfs, const
             // in the cache copies nothing. An in-place update by FileVersion
             // (Learn "Updating Assemblies") is not done.
             for (const auto& [k, v] : a->attributes) {
-                if (!iequals(k, "FileVersion")) continue;
+                if (!ascii_iequals(k, "FileVersion")) continue;
                 const ExistingFile have = probe_existing_file(*vfs, *cached);
                 if (have.info.version != parse_file_version(v)) {
                     log_unimplemented("InstallFiles", "in-place update of a global assembly by FileVersion");
@@ -601,7 +588,7 @@ void schedule_assembly_commit(ActionContext& ctx, const std::string& component, 
             std::string catalog;
             for (const std::string& f : files) {
                 sources[f] = staging + f;
-                if (f.size() > 4 && iequals(std::string_view(f).substr(f.size() - 4), ".cat")) catalog = staging + f;
+                if (f.size() > 4 && ascii_iequals(std::string_view(f).substr(f.size() - 4), ".cat")) catalog = staging + f;
             }
             const u32 error = sxs::store_install(*vfs, windows, *bytes, sources, catalog);
             if (error != 0) {
@@ -857,7 +844,7 @@ u32 assembly_publication(ActionContext& ctx, bool publish) {
     const ProductInstance inst = session_instance(ctx);
     const auto keys = db->keys(inst.context, inst.sid);
     capsule::Registry* registry = ctx.services().registry;
-    const std::string product = upper(s.property("ProductCode"));
+    const std::string product = ascii_to_upper(s.property("ProductCode"));
     Session* session = &s;
     Services* services = &ctx.services();
     for (const PackageAssembly& a : wanted) {
@@ -897,7 +884,7 @@ u32 assembly_publication(ActionContext& ctx, bool publish) {
                 const std::vector<u16> u = utf8_to_utf16(e8);
                 const bool ours = e == desc ||
                                   (decompose_descriptor(std::u16string(u.begin(), u.end()), d) == 0 &&
-                                   upper(d.product) == product && d.feature == feature);
+                                   ascii_to_upper(d.product) == product && d.feature == feature);
                 if (!ours) list.push_back(e);
             }
             // Measured (refcount-both): the newest product's descriptor first.

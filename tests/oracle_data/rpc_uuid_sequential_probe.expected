@@ -1,0 +1,37 @@
+ptr=8
+null_arg faulted code=c0000005
+status0=0 all_same_status=1
+version=1 variant_bits=2
+time_in_window=1 time_minus_before_ms=-1000 after_minus_time_ms=1000
+time_strictly_increasing=1 time_step_all_one=1 clock_seq_same=1 node_same=1
+raw t0-before=-10004409 after-before=6 clock_seq=02d1
+node_multicast_bit=1
+node=c12356fe1132
+late raw now-time=10510378 time-t7=1
+late clock_seq_same=1 late_time_near_now=1
+gai[0] type=6 addrlen=6 mac=5254007b2f8c is_node=0
+gai_count=1 node_gai_pos=-1
+gaa[0] iftype=6 oper=1 ifindex=9 addrlen=6 mac=5254007b2f8c is_node=0
+gaa[1] iftype=24 oper=1 ifindex=1 addrlen=0 mac= is_node=0
+gaa[2] iftype=6 oper=1 ifindex=16 addrlen=6 mac=5254007b2f8c is_node=0
+gaa[3] iftype=6 oper=1 ifindex=17 addrlen=6 mac=5254007b2f8c is_node=0
+gaa[4] iftype=6 oper=1 ifindex=18 addrlen=6 mac=5254007b2f8c is_node=0
+gaa[5] iftype=6 oper=1 ifindex=19 addrlen=0 mac= is_node=0
+gaa[6] iftype=6 oper=1 ifindex=20 addrlen=0 mac= is_node=0
+gaa[7] iftype=6 oper=1 ifindex=21 addrlen=0 mac= is_node=0
+gaa[8] iftype=6 oper=1 ifindex=22 addrlen=0 mac= is_node=0
+gaa[9] iftype=6 oper=1 ifindex=23 addrlen=0 mac= is_node=0
+gaa[10] iftype=6 oper=1 ifindex=24 addrlen=0 mac= is_node=0
+gaa[11] iftype=6 oper=6 ifindex=13 addrlen=0 mac= is_node=0
+gaa[12] iftype=6 oper=1 ifindex=7 addrlen=0 mac= is_node=0
+gaa[13] iftype=6 oper=1 ifindex=12 addrlen=0 mac= is_node=0
+gaa[14] iftype=6 oper=1 ifindex=11 addrlen=0 mac= is_node=0
+gaa[15] iftype=6 oper=6 ifindex=5 addrlen=6 mac=5254007b2f8c is_node=0
+gaa[16] iftype=23 oper=2 ifindex=4 addrlen=0 mac= is_node=0
+gaa[17] iftype=131 oper=6 ifindex=10 addrlen=0 mac= is_node=0
+gaa[18] iftype=131 oper=6 ifindex=3 addrlen=0 mac= is_node=0
+gaa[19] iftype=131 oper=6 ifindex=2 addrlen=0 mac= is_node=0
+gaa[20] iftype=131 oper=2 ifindex=15 addrlen=0 mac= is_node=0
+gaa[21] iftype=131 oper=2 ifindex=6 addrlen=0 mac= is_node=0
+gaa[22] iftype=131 oper=2 ifindex=14 addrlen=0 mac= is_node=0
+gaa[23] iftype=131 oper=2 ifindex=8 addrlen=0 mac= is_node=0

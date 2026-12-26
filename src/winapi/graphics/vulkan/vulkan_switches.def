@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/winapi/graphics/vulkan:
+// vitreo::switches::vulkan. Compiled into vitreo_winapi_graphics.
+// Columns and their spellings: include/vitreo/switch.hpp. No include guard: this file is included several times with
+// different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// --- winapi/graphics/vulkan/draws.cpp --------------------------------------
+VITREO_SWITCH(vulkan_diag, "VITREO_VULKAN_DIAG", Flag, Present, Off, FirstUse,
+              Or("/tmp/vitreo-vulkan-diag"), User, NoEmitter,
+              "Name the rule that refused a Vulkan draw, barrier, pipeline, "
+              "lookup or create call (or touch the marker: a store-launched "
+              "game does not inherit the environment)")
+VITREO_SWITCH(vulkan_dispatch_trace, "VITREO_VULKAN_DISPATCH_TRACE", Flag,
+              Present, Off, FirstUse,
+              Or("/tmp/vitreo-vulkan-dispatch-trace"), User, NoEmitter,
+              "Log the first dispatches of each compute pipeline: entry point, "
+              "group counts and the first 64 words of every uniform buffer "
+              "it reads (or touch the marker: a store-launched game does not "
+              "inherit the environment)")

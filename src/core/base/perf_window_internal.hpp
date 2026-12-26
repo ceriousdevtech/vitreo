@@ -172,7 +172,7 @@ struct State {
     // the dump could regress over it directly -- except that it stops
     // recording at kMaxCompileRecs, which silently biases a long run toward
     // whatever was compiled first. These sums are therefore accumulated for
-    // EVERY successful compile. They are written under `compile_mu`, which
+    // Every successful compile. They are written under `compile_mu`, which
     // perf_note_compile already takes on exactly this path, so they add no
     // lock and no atomic; when the perf window is off perf_note_compile
     // returns before any of it. Plain u64, not atomics, for that reason.

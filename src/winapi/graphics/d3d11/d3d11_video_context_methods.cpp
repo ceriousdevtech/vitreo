@@ -12,7 +12,7 @@
 #include "winapi/graphics/d3d11/d3d11_internal.hpp"
 #include "winapi/graphics/d3d11/d3d11_vertex_formats.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/contracts/gpu_resource.hpp"
 #include "graphics/shaders/dxbc_parser.hpp"
@@ -29,7 +29,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 void D3D11Manager::impl_VideoContextMethod(Marshaler& m, usize slot) {
     // ID3D11VideoContext (1-3), a facet of the immediate context: measured
@@ -120,4 +120,4 @@ void D3D11Manager::impl_VideoContextMethod(Marshaler& m, usize slot) {
     m.set_return(returns_hresult ? d3d11::E_INVALIDARG : 0u);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

@@ -7,20 +7,29 @@
 /// address_notification.cpp and icmp.cpp.
 
 #include "iphlpapi_internal.hpp"
+#include "winapi/system/ntdll/io/thread_io_pending.hpp"
 
 #include <condition_variable>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
 
-namespace vitreo::winapi {
+#include <fcntl.h>
+
+namespace vitreo::winapi::inline iphlpapi {
 
 // IP Helper notification ownership is process-local. The route socket observes
 // host changes; only a change in the IPv4 address/interface table completes
 // requests. All writes happen before signaling the caller's event.
 struct IphlpapiManager::NotificationState final : OverlappedNotificationFile {
-    struct Pending { GuestAddr overlapped; bool wide; bool done = false; u32 status = 0; };
+    struct Pending {
+        GuestAddr overlapped; bool wide; bool done = false; u32 status = 0;
+        bool routes = false;  ///< NotifyRouteChange: waits for the route table
+        /// GetThreadIOPendingFlag: the issuer has I/O pending until done.
+        IoPendingToken pending_mark;
+    };
     HandleTable* handles = nullptr;
     SyncManager* sync = nullptr;
     GuestMemory* memory = nullptr;
@@ -48,6 +57,25 @@ struct IphlpapiManager::NotificationState final : OverlappedNotificationFile {
         std::sort(result.begin(), result.end());
         return result;
     }
+#ifdef __APPLE__
+    /// Whether a routing-socket message adds, removes or changes a route of the
+    /// table. The host also reports the entries it makes for single neighbours.
+    static bool changes_routes(const u8* message, usize size) {
+        rt_msghdr header{};
+        if (size < sizeof(header)) return false;
+        std::memcpy(&header, message, sizeof(header));
+        return (header.rtm_type == RTM_ADD || header.rtm_type == RTM_DELETE ||
+                header.rtm_type == RTM_CHANGE) &&
+               (header.rtm_flags & (RTF_LLINFO | RTF_WASCLONED)) == 0;
+    }
+#endif
+    /// Complete the requests of one kind. Call with `mutex` held.
+    void complete(bool routes) {
+        for (auto& request : pending) {
+            if (request->routes == routes) finish(request, 0);
+        }
+        std::erase_if(pending, [](const auto& request) { return request->done; });
+    }
     void finish(const std::shared_ptr<Pending>& request, u32 status) {
         if (request->done) return;
         request->status = status;
@@ -65,6 +93,7 @@ struct IphlpapiManager::NotificationState final : OverlappedNotificationFile {
             if (event && sync) (void)sync->set_event(static_cast<Handle>(event & ~u64{1}));
         }
         request->done = true;
+        request->pending_mark.reset();
         changed.notify_all();
     }
     bool start() {
@@ -90,13 +119,14 @@ struct IphlpapiManager::NotificationState final : OverlappedNotificationFile {
                 }
                 if (ready == 0) continue;
                 std::array<u8, 8192> message;
-                if (::read(route_fd, message.data(), message.size()) <= 0) continue;
+                const ssize_t got = ::read(route_fd, message.data(), message.size());
+                if (got <= 0) continue;
                 std::lock_guard lock(mutex);
+                if (changes_routes(message.data(), static_cast<usize>(got))) complete(true);
                 const auto current = snapshot();
                 if (!current || *current == addresses) continue;
                 addresses = *current;
-                for (auto& request : pending) finish(request, 0);
-                pending.clear();
+                complete(false);
             }
         });
         return true;
@@ -129,15 +159,25 @@ struct IphlpapiManager::NotificationState final : OverlappedNotificationFile {
 
 struct IphlpapiManager::IcmpState {
     struct Open {
-        int socket = -1;
+        bool six = false;
         std::mutex mutex;
         std::condition_variable idle;
         u32 active = 0;
-        ~Open() { if (socket >= 0) ::close(socket); }
     };
     std::mutex mutex;
     u64 next = 0x40000000u;
     std::unordered_map<u64, std::shared_ptr<Open>> handles;
+    std::deque<GuestAddr> status_blocks;  // icmp_status_block
+
+    // Requests that complete on a thread of their own. The destructor ends
+    // them: they stop waiting when the read end of the pipe closes down.
+    ~IcmpState();
+    [[nodiscard]] bool begin_async();
+    void end_async();
+    std::mutex async_mutex;
+    std::condition_variable async_idle;
+    u32 async_running = 0;
+    int stop_read = -1, stop_write = -1;
 };
 
 // Capsule networking currently owns one real compartment: the default host
@@ -147,4 +187,4 @@ struct IphlpapiManager::CompartmentState {
     std::unordered_map<u32, u32> thread_ids;
 };
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::iphlpapi

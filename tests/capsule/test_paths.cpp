@@ -338,14 +338,14 @@ TEST(WinPathTest, NotEqualsDifferentDrive) {
 // =============================================================================
 
 TEST(CaseInsensitiveTest, EqualStrings) {
-    EXPECT_TRUE(case_insensitive_equals("hello", "HELLO"));
-    EXPECT_TRUE(case_insensitive_equals("Hello", "hElLo"));
-    EXPECT_TRUE(case_insensitive_equals("", ""));
+    EXPECT_TRUE(vitreo::ascii_iequals("hello", "HELLO"));
+    EXPECT_TRUE(vitreo::ascii_iequals("Hello", "hElLo"));
+    EXPECT_TRUE(vitreo::ascii_iequals("", ""));
 }
 
 TEST(CaseInsensitiveTest, NotEqualStrings) {
-    EXPECT_FALSE(case_insensitive_equals("hello", "world"));
-    EXPECT_FALSE(case_insensitive_equals("hello", "hell"));
+    EXPECT_FALSE(vitreo::ascii_iequals("hello", "world"));
+    EXPECT_FALSE(vitreo::ascii_iequals("hello", "hell"));
 }
 
 // =============================================================================

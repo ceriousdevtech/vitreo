@@ -1,0 +1,23 @@
+#stdout 154
+[2] [x]
+[1] []
+[delayed] [delayed]
+[!d!]
+[!d!]
+cd=[sldir]
+cd=[l_cmd]
+n=[]
+el=0
+el=0
+el=1
+[1]
+leak=[]
+leak2=[y]
+leak2=[]
+a=[2]
+a=[2-back]
+
+#stderr 39
+Invalid parameter to SETLOCAL command
+
+#exit 0

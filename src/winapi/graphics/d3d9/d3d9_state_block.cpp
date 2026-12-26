@@ -7,6 +7,7 @@
 /// IDirect3DStateBlock9 vtable.
 
 #include "winapi/graphics/d3d9/d3d9_state.hpp"
+#include "winapi/graphics/d3d9/d3d9_switches.hpp"
 
 #include "core/memory/guest_memory.hpp"
 #include "winapi/core/marshaler.hpp"
@@ -21,14 +22,12 @@
 #include <memory>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 namespace {
 
 [[nodiscard]] bool d3d9_state_block_diag_enabled() noexcept {
-    static const bool enabled =
-        std::getenv("VITREO_D3D9_STATEBLOCK_DIAG") != nullptr;
-    return enabled;
+    return switches::d3d9::d3d9_stateblock_diag.enabled();
 }
 
 [[nodiscard]] usize state_block_map_entry_count(
@@ -292,7 +291,7 @@ void D3D9Manager::dispatch_state_block(Marshaler& m, usize slot, u32 self) {
         m.set_return(D3D_OK);
         return;
     }
-    case 4: { // Capture — refresh from the current device state
+    case 4: { // Capture -- refresh from the current device state
         // Microsoft documents Capture as invalid while the device is between
         // BeginStateBlock and EndStateBlock.  In particular, do not partially
         // mutate the stored block before reporting the failure.
@@ -520,4 +519,4 @@ void D3D9Manager::dispatch_state_block(Marshaler& m, usize slot, u32 self) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

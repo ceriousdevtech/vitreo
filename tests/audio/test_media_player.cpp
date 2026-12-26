@@ -32,7 +32,7 @@ TEST(MediaPlayerTest, CopyVideoFrameFromDecodedColorSource) {
     ASSERT_TRUE(player->open(path.string()));
     EXPECT_TRUE(player->has_video());
     // IMediaPosition::get_Duration is available after RenderFile, from the
-    // container — not after the async PCM worker finishes.
+    // container -- not after the async PCM worker finishes.
     EXPECT_GE(player->duration_100ns(), 3'000'000);
     EXPECT_LE(player->duration_100ns(), 6'000'000);
 

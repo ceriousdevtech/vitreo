@@ -45,6 +45,7 @@ TEST_F(NtdllExtTest, NtCreateFileDecodesAmd64NativeLayouts) {
         ASSERT_TRUE(memory.write_u64(
             kRsp + 0x28 + i * 8, stack_args[i]).is_ok());
     }
+    ASSERT_TRUE(memory.write_u32(kIosb, 0xA5A5A5A5).is_ok());
     ASSERT_TRUE(memory.write_u32(kIosb + 4, 0xA5A5A5A5).is_ok());
 
     const auto exports = make_ntdll_ext_exports(mgr);
@@ -58,16 +59,16 @@ TEST_F(NtdllExtTest, NtCreateFileDecodesAmd64NativeLayouts) {
     marshaler.attach_cpu(cpu);
     create->handler(marshaler);
 
-    EXPECT_NE(static_cast<u32>(cpu.gpr.rax),
-              nt_status::STATUS_OBJECT_NAME_INVALID);
-    EXPECT_EQ(memory.read_u32(kIosb).value(),
-              static_cast<u32>(cpu.gpr.rax));
+    // No VFS is configured, so the open itself fails past the attributes;
+    // x64 then writes no IO_STATUS_BLOCK (nt_create_file_oa_probe64
+    // name_not_found).
+    EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), nt_status::STATUS_NOT_IMPLEMENTED);
+    EXPECT_EQ(memory.read_u32(kIosb).value(), 0xA5A5A5A5u);
     EXPECT_EQ(memory.read_u32(kIosb + 4).value(), 0xA5A5A5A5u);
-    EXPECT_TRUE(memory.read_u64(kIosb + 8).is_ok());
 }
 
 // =============================================================================
-// NtSetInformationFile(FileDispositionInformation) — pending-delete contract
+// NtSetInformationFile(FileDispositionInformation) -- pending-delete contract
 // =============================================================================
 //
 // NT marks an object for deletion and removes it when the last handle closes.

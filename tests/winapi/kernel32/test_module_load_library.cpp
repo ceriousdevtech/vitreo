@@ -230,7 +230,7 @@ TEST(ModuleManagerBitnessTest, LoadLibraryRejectsWrongMachineType) {
 }
 
 // Learn LoadLibraryW: loading an executable module (.exe, no IMAGE_FILE_DLL)
-// is equivalent to LoadLibraryEx(..., DONT_RESOLVE_DLL_REFERENCES) — map the
+// is equivalent to LoadLibraryEx(..., DONT_RESOLVE_DLL_REFERENCES) -- map the
 // image, leave the IAT alone, and do not call the entry point. Measured by
 // tools/oracle_probe/loader_contract_probe.expected "== exe as library".
 TEST(ModuleManagerBitnessTest, LoadLibraryOfExeSkipsImportsAndEntryPoint) {

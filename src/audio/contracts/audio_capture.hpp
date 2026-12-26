@@ -14,12 +14,13 @@
 
 #include "audio/contracts/audio_renderer.hpp"
 
+#include <vitreo/hash.hpp>
 #include <vitreo/common.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdio>
+#include <vitreo/guid_text.hpp>
 #include <cstring>
 #include <deque>
 #include <functional>
@@ -465,7 +466,7 @@ public:
 /// The permission a frontend acts on when a stream opens: asks once when the
 /// user has not decided yet. Every refusal is logged once per process
 /// ([vitreo] line), because the Windows result for a denied microphone is not
-/// measured (.docs/contracts: "denied consent").
+/// measured ("denied consent").
 [[nodiscard]] inline bool capture_permitted(IAudioCapture& capture, const char* api) {
     const CapturePermission before = capture.permission();
     CapturePermission state = before;
@@ -516,14 +517,7 @@ public:
 /// device GUID equals the endpoint id's GUID). Name-derived and deterministic,
 /// with the RFC 4122 variant and version-5 bits set.
 [[nodiscard]] inline std::array<u8, 16> capture_device_guid(std::string_view uid) {
-    auto fnv = [&](u64 seed) {
-        u64 h = seed;
-        for (const char c : uid) {
-            h ^= static_cast<u8>(c);
-            h *= 0x100000001B3ull;
-        }
-        return h;
-    };
+    auto fnv = [&](u64 seed) { return fnv1a64(uid, seed); };
     const u64 a = fnv(0xCBF29CE484222325ull ^ 0x56697472756D4361ull);  // "VitreoCa"
     const u64 b = fnv(0x84222325CBF29CE4ull ^ 0x7074757265446576ull);  // "ptureDev"
     std::array<u8, 16> g{};
@@ -539,16 +533,8 @@ public:
 /// The MMDevice endpoint id of a capture device: "{0.0.1.00000000}.{guid}",
 /// the Windows capture-endpoint form (flow 1), GUID in lower case.
 [[nodiscard]] inline std::string capture_endpoint_id(std::string_view uid) {
-    const std::array<u8, 16> g = capture_device_guid(uid);
-    const u32 d1 = static_cast<u32>(g[0]) | (static_cast<u32>(g[1]) << 8) |
-                   (static_cast<u32>(g[2]) << 16) | (static_cast<u32>(g[3]) << 24);
-    const u32 d2 = static_cast<u32>(g[4]) | (static_cast<u32>(g[5]) << 8);
-    const u32 d3 = static_cast<u32>(g[6]) | (static_cast<u32>(g[7]) << 8);
-    char text[64];
-    std::snprintf(text, sizeof(text),
-                  "{0.0.1.00000000}.{%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x}",
-                  d1, d2, d3, g[8], g[9], g[10], g[11], g[12], g[13], g[14], g[15]);
-    return text;
+    const Guid guid = guid_from_le_bytes(capture_device_guid(uid));
+    return "{0.0.1.00000000}." + format_guid_text(guid, GuidTextForm::BracedLower);
 }
 
 }  // namespace vitreo::audio

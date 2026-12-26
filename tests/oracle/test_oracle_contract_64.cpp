@@ -2,8 +2,8 @@
 // x86-64 interpreter/JIT ↔ Oracle contract smoke tests (CPU plan M1).
 //
 // Same shape as test_oracle_contract.cpp but in long mode: the snippet runs
-// three ways — on the real CPU through the host x86 runner, on the Vitreo interpreter, and
-// on the Vitreo JIT — and all three post-states must agree over 16 full-width
+// three ways -- on the real CPU through the host x86 runner, on the Vitreo interpreter, and
+// on the Vitreo JIT -- and all three post-states must agree over 16 full-width
 // GPRs, XMM0-15, RFLAGS and the shared scratch page.
 //
 // The snippet is loaded at oracle::kCodeVa64 on every side, which is what
@@ -886,7 +886,7 @@ TEST_F(OracleContract64, Pause) {
 }
 
 TEST_F(OracleContract64, JmpRipRelIatThunk) {
-    // FF 25 disp32 — the x64 IAT thunk: jmp qword ptr [rip+disp].
+    // FF 25 disp32 -- the x64 IAT thunk: jmp qword ptr [rip+disp].
     // Plant a fall-through target at kMemVa so both sides take the same edge.
     State s = seed_state();
     const uint64_t insn_len = 6;

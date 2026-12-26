@@ -8,7 +8,7 @@
 #include <winapi/kernel32/system/sysinfo.hpp>
 #include <capsule/vfs/host_filesystem.hpp>
 #include <capsule/vfs/vfs.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <core/cpu/state/cpu_state.hpp>
@@ -16,6 +16,8 @@
 #include <winapi/kernel32/system/kuser_shared_data.hpp>
 
 #include <algorithm>
+#include <cctype>
+#include <unistd.h>
 #include <array>
 #include <string>
 #include <thread>
@@ -571,116 +573,206 @@ TEST(KuserSharedDataTest, ProcessorFeaturesMatchIsProcessorFeaturePresent) {
 }
 
 // =============================================================================
-// GetComputerName Tests (WIN32-088)
+// GetComputerName / GetComputerNameEx
 // =============================================================================
+//
+// Expected names come from the host directly (gethostname(3), what macOS
+// `hostname` prints), derived here by the Microsoft Learn "Computer Names"
+// rule, not through platform/host_computer_name. Sizes, errors and buffer
+// contents are the rows of tools/oracle_probe/computer_name_probe.expected
+// (Windows 11 x64; the .x86.expected is identical).
+
+namespace {
+
+std::string host_dns_label() {
+    char buf[257] = {};
+    EXPECT_EQ(::gethostname(buf, 256), 0);
+    std::string s(buf);
+    s = s.substr(0, s.find('.'));
+    if (s.size() > 63) s.resize(63);
+    for (char& c : s) {
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-') c = '-';
+    }
+    return s.empty() ? std::string("localhost") : s;
+}
+
+std::string host_netbios() {
+    std::string s = host_dns_label().substr(0, 15);
+    for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return s;
+}
+
+}  // namespace
 
 class ComputerNameTest : public ::testing::Test {
 protected:
     static constexpr GuestAddr BUF_ADDR  = 0x1000;
     static constexpr GuestAddr SIZE_ADDR = 0x2000;
+    static constexpr GuestAddr STACK     = 0x3000;
 
     void SetUp() override {
-        auto r1 = mem.map_region(0x1000, 0x1000, MemoryProtection::ReadWrite);
-        ASSERT_TRUE(r1.is_ok());
-        auto r2 = mem.map_region(0x2000, 0x100, MemoryProtection::ReadWrite);
-        ASSERT_TRUE(r2.is_ok());
+        ASSERT_TRUE(mem.map_region(BUF_ADDR, 0x1000, MemoryProtection::ReadWrite).is_ok());
+        ASSERT_TRUE(mem.map_region(SIZE_ADDR, 0x1000, MemoryProtection::ReadWrite).is_ok());
+        ASSERT_TRUE(mem.map_region(STACK, 0x1000, MemoryProtection::ReadWrite).is_ok());
+        cpu.init_protected_mode();
+        cpu.gpr.rsp = STACK + 0x800;
+        m.attach_cpu(cpu);
+        fill();
+    }
+
+    // The probe fills buffers with '#' to see what a failed call writes.
+    void fill() {
+        for (u32 i = 0; i < 0x200; ++i) (void)mem.write_u16(BUF_ADDR + i * 2, u'#');
+    }
+    u32 size() { return m.read_u32(SIZE_ADDR).value(); }
+    u16 wide_at(u32 i) { return mem.read_u16(BUF_ADDR + i * 2).value(); }
+    u8 byte_at(u32 i) { return mem.read_u8(BUF_ADDR + i).value(); }
+
+    // Calls GetComputerNameEx(W or A) with *nSize = n; returns the BOOL.
+    u32 ex(u32 type, u32 n, bool wide, GuestAddr buf = BUF_ADDR) {
+        (void)m.write_u32(SIZE_ADDR, n);
+        set_last_error(0xDEAD);
+        get_computer_name_ex(m, type, buf, SIZE_ADDR, wide);
+        return static_cast<u32>(m.return_value());
     }
 
     SysInfoManager mgr;
     GuestMemory mem;
+    cpu::CpuState cpu;
+    Marshaler m{mem};
 };
 
-TEST_F(ComputerNameTest, GetComputerNameA_Default) {
-    Marshaler m(mem);
-    (void)m.write_u32(SIZE_ADDR, 64);
-    bool ok = mgr.get_computer_name_a(BUF_ADDR, SIZE_ADDR, m);
-    EXPECT_TRUE(ok);
-
-    auto name = m.read_ansi_string(BUF_ADDR);
-    ASSERT_TRUE(name.is_ok());
-    EXPECT_EQ(name.value(), "VITREO");
-
-    auto sz = m.read_u32(SIZE_ADDR);
-    ASSERT_TRUE(sz.is_ok());
-    EXPECT_EQ(sz.value(), 6u);  // strlen("VITREO")
+TEST_F(ComputerNameTest, NamesFollowTheHost) {
+    EXPECT_EQ(mgr.get_computer_name(), host_netbios());
+    EXPECT_EQ(mgr.get_dns_host_name(), host_dns_label());
 }
 
-TEST_F(ComputerNameTest, GetComputerNameW_Default) {
-    Marshaler m(mem);
-    (void)m.write_u32(SIZE_ADDR, 64);
-    bool ok = mgr.get_computer_name_w(BUF_ADDR, SIZE_ADDR, m);
-    EXPECT_TRUE(ok);
+// "W buf/len+1" / "A buf/len+1": NetBIOS name, size = len, last error 203.
+TEST_F(ComputerNameTest, GetComputerNameWAndA_Success) {
+    const std::string nb = host_netbios();
+    const u32 len = static_cast<u32>(nb.size());
+    (void)m.write_u32(SIZE_ADDR, len + 1);
+    set_last_error(0xDEAD);
+    ASSERT_TRUE(mgr.get_computer_name_w(BUF_ADDR, SIZE_ADDR, m));
+    EXPECT_EQ(m.read_wide_string(BUF_ADDR).value(), nb);
+    EXPECT_EQ(size(), len);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_ENVVAR_NOT_FOUND);
 
-    auto name = m.read_wide_string(BUF_ADDR);
-    ASSERT_TRUE(name.is_ok());
-    EXPECT_EQ(name.value(), "VITREO");
-
-    auto sz = m.read_u32(SIZE_ADDR);
-    ASSERT_TRUE(sz.is_ok());
-    EXPECT_EQ(sz.value(), 6u);
+    (void)m.write_u32(SIZE_ADDR, len + 1);
+    set_last_error(0xDEAD);
+    ASSERT_TRUE(mgr.get_computer_name_a(BUF_ADDR, SIZE_ADDR, m));
+    EXPECT_EQ(m.read_ansi_string(BUF_ADDR).value(), nb);
+    EXPECT_EQ(size(), len);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_ENVVAR_NOT_FOUND);
 }
 
-TEST_F(ComputerNameTest, GetComputerNameA_BufferTooSmall) {
-    Marshaler m(mem);
-    (void)m.write_u32(SIZE_ADDR, 3);  // too small for "VITREO" + null
-    bool ok = mgr.get_computer_name_a(BUF_ADDR, SIZE_ADDR, m);
-    EXPECT_FALSE(ok);
-    EXPECT_EQ(get_last_error(), error_codes::ERROR_BUFFER_OVERFLOW);
-
-    // size_ptr updated to required size
-    auto sz = m.read_u32(SIZE_ADDR);
-    ASSERT_TRUE(sz.is_ok());
-    EXPECT_EQ(sz.value(), 7u);  // strlen("VITREO") + 1
+// "W null/0", "W buf/len", "A null/0", "A buf/len": ERROR_BUFFER_OVERFLOW,
+// size = len+1, buffer untouched; a NULL buffer is the same failure.
+TEST_F(ComputerNameTest, GetComputerNameWAndA_TooSmallOrNull) {
+    const u32 len = static_cast<u32>(host_netbios().size());
+    for (const bool wide : {true, false}) {
+        for (const GuestAddr buf : {GuestAddr{0}, BUF_ADDR}) {
+            const u32 n_in = buf == 0 ? 0 : len;
+            fill();
+            (void)m.write_u32(SIZE_ADDR, n_in);
+            const bool ok = wide ? mgr.get_computer_name_w(buf, SIZE_ADDR, m)
+                                 : mgr.get_computer_name_a(buf, SIZE_ADDR, m);
+            EXPECT_FALSE(ok);
+            EXPECT_EQ(get_last_error(), error_codes::ERROR_BUFFER_OVERFLOW);
+            EXPECT_EQ(size(), len + 1);
+            EXPECT_EQ(wide_at(0), u'#');
+        }
+    }
 }
 
-TEST_F(ComputerNameTest, GetComputerNameA_ExactFit) {
-    Marshaler m(mem);
-    (void)m.write_u32(SIZE_ADDR, 7);  // exactly name_len + 1
-    bool ok = mgr.get_computer_name_a(BUF_ADDR, SIZE_ADDR, m);
-    EXPECT_TRUE(ok);
-
-    auto name = m.read_ansi_string(BUF_ADDR);
-    ASSERT_TRUE(name.is_ok());
-    EXPECT_EQ(name.value(), "VITREO");
-
-    auto sz = m.read_u32(SIZE_ADDR);
-    ASSERT_TRUE(sz.is_ok());
-    EXPECT_EQ(sz.value(), 6u);
+// "ExW/ExA t=0..7 buf/len+1": the name per type, size = len; last error 203
+// for 0..3 and untouched (0xDEAD) for the Physical types 4..7. The DNS
+// domain is empty, so DnsFullyQualified is the host name and W needs len+2.
+TEST_F(ComputerNameTest, GetComputerNameEx_EveryType) {
+    const std::string nb = host_netbios();
+    const std::string dns = host_dns_label();
+    for (u32 type = 0; type < 8; ++type) {
+        const std::string want = (type & 3) == 0 ? nb : (type & 3) == 2 ? "" : dns;
+        for (const bool wide : {true, false}) {
+            const u32 fits = static_cast<u32>(want.size()) + ((wide && (type & 3) == 3) ? 2 : 1);
+            fill();
+            ASSERT_EQ(ex(type, fits, wide), 1u) << type << wide;
+            EXPECT_EQ(wide ? m.read_wide_string(BUF_ADDR).value()
+                           : m.read_ansi_string(BUF_ADDR).value(), want) << type;
+            EXPECT_EQ(size(), want.size()) << type;
+            EXPECT_EQ(get_last_error(), type < 4 ? error_codes::ERROR_ENVVAR_NOT_FOUND : 0xDEADu)
+                << type;
+        }
+    }
 }
 
-TEST_F(ComputerNameTest, GetComputerNameA_CustomName) {
-    mgr.set_computer_name("MYPC");
-    Marshaler m(mem);
-    (void)m.write_u32(SIZE_ADDR, 64);
-    bool ok = mgr.get_computer_name_a(BUF_ADDR, SIZE_ADDR, m);
-    EXPECT_TRUE(ok);
-
-    auto name = m.read_ansi_string(BUF_ADDR);
-    ASSERT_TRUE(name.is_ok());
-    EXPECT_EQ(name.value(), "MYPC");
-
-    auto sz = m.read_u32(SIZE_ADDR);
-    ASSERT_TRUE(sz.is_ok());
-    EXPECT_EQ(sz.value(), 4u);
+// "null/0" rows: ERROR_MORE_DATA and the required size with the NUL; W
+// DnsFullyQualified asks len+2, A len+1; the empty domain asks 1.
+TEST_F(ComputerNameTest, GetComputerNameEx_SizeQuery) {
+    const u32 nb = static_cast<u32>(host_netbios().size());
+    const u32 dns = static_cast<u32>(host_dns_label().size());
+    for (u32 type = 0; type < 8; ++type) {
+        const u32 len = (type & 3) == 0 ? nb : (type & 3) == 2 ? 0 : dns;
+        for (const bool wide : {true, false}) {
+            EXPECT_EQ(ex(type, 0, wide, 0), 0u);
+            EXPECT_EQ(get_last_error(), error_codes::ERROR_MORE_DATA);
+            EXPECT_EQ(size(), len + ((wide && (type & 3) == 3) ? 2u : 1u)) << type << wide;
+        }
+    }
 }
 
-TEST_F(ComputerNameTest, GetComputerNameA_NullBuffer) {
-    Marshaler m(mem);
-    bool ok = mgr.get_computer_name_a(0, SIZE_ADDR, m);
-    EXPECT_FALSE(ok);
-    EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_PARAMETER);
+// "partial" rows: what a failed W call leaves. NetBIOS: untouched. DNS host
+// name: a NUL at [0] for 1..len units, untouched for 0. DnsFullyQualified
+// with len+1 units: the host and a '.', no NUL. A never writes on failure.
+TEST_F(ComputerNameTest, GetComputerNameEx_FailedCallBuffer) {
+    const std::string dns = host_dns_label();
+    const u32 len = static_cast<u32>(dns.size());
+    for (const u32 type : {0u, 4u}) {
+        fill();
+        EXPECT_EQ(ex(type, 1, true), 0u);
+        EXPECT_EQ(wide_at(0), u'#');
+    }
+    for (const u32 type : {1u, 3u, 5u, 7u}) {
+        fill();
+        EXPECT_EQ(ex(type, 0, true), 0u);
+        EXPECT_EQ(wide_at(0), u'#') << type;
+        for (const u32 n : {1u, len}) {
+            fill();
+            EXPECT_EQ(ex(type, n, true), 0u);
+            EXPECT_EQ(get_last_error(), error_codes::ERROR_MORE_DATA);
+            EXPECT_EQ(wide_at(0), 0u) << type << " n=" << n;
+            EXPECT_EQ(wide_at(1), u'#');
+        }
+    }
+    for (const u32 type : {3u, 7u}) {
+        fill();
+        EXPECT_EQ(ex(type, len + 1, true), 0u);
+        EXPECT_EQ(size(), len + 2);
+        for (u32 i = 0; i < len; ++i) EXPECT_EQ(wide_at(i), static_cast<u16>(dns[i]));
+        EXPECT_EQ(wide_at(len), u'.');
+        EXPECT_EQ(wide_at(len + 1), u'#');
+    }
+    // A: one unit short of the NUL for each form ("ExA t=0/1/3 buf/len").
+    const u32 nb_len = static_cast<u32>(host_netbios().size());
+    for (const u32 type : {0u, 1u, 3u}) {
+        fill();
+        EXPECT_EQ(ex(type, type == 0 ? nb_len : len, false), 0u);
+        EXPECT_EQ(byte_at(0), '#') << type;
+    }
 }
 
-TEST_F(ComputerNameTest, GetComputerNameW_BufferTooSmall) {
-    Marshaler m(mem);
-    (void)m.write_u32(SIZE_ADDR, 2);  // too small
-    bool ok = mgr.get_computer_name_w(BUF_ADDR, SIZE_ADDR, m);
-    EXPECT_FALSE(ok);
-    EXPECT_EQ(get_last_error(), error_codes::ERROR_BUFFER_OVERFLOW);
-
-    auto sz = m.read_u32(SIZE_ADDR);
-    ASSERT_TRUE(sz.is_ok());
-    EXPECT_EQ(sz.value(), 7u);
+// "t=8", "t=9", "t=2147483647": ERROR_INVALID_PARAMETER, *nSize and the
+// buffer untouched.
+TEST_F(ComputerNameTest, GetComputerNameEx_InvalidType) {
+    for (const u32 type : {8u, 9u, 0x7FFFFFFFu}) {
+        for (const bool wide : {true, false}) {
+            fill();
+            EXPECT_EQ(ex(type, 7, wide), 0u);
+            EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_PARAMETER);
+            EXPECT_EQ(size(), 7u);
+            EXPECT_EQ(wide_at(0), u'#');
+        }
+    }
 }
 
 namespace {

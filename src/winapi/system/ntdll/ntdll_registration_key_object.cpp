@@ -6,51 +6,56 @@
 ///
 /// A contiguous slice of the table that make_ntdll_ext_exports builds
 /// (see ntdll_registration.cpp). The slice boundaries follow the table's
-/// registration order, which is load-bearing: ordinals come from the
+/// registration order, which matters: ordinals come from the
 /// running `ordinal++` counter and ModuleManager derives the service
 /// veneers from entry order. Do not reorder entries or call the parts out
 /// of order.
 
+#include "winapi/system/ntdll/object/object_namespace.hpp"
+#include "winapi/system/ntdll/nt_debug_services.hpp"
 #include "winapi/common/object_access.hpp"
 #include "winapi/system/ntdll/ntdll_registration_parts.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/system/ntdll/ntdll_internal.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 #include "winapi/system/ntdll/nt_event.hpp"
+#include "winapi/system/ntdll/nt_object_types.hpp"
 #include "ipc/ipc_gate.hpp"
+#include <utility>
+#include <cstdio>
+#include <atomic>
+#include <array>
 #include <string>
 #include <string_view>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 
-using namespace ntdll;
+namespace {
 
-void append_key_object_exports(NtdllExtManager& mgr,
-                               DllExports& exports, u16& /*ordinal*/) {
-    // ------------------------------------------------------------------------
-    // Wave 7: minimal Nt*Key / RtlFormatCurrentUserKeyPath.
-    // These return failure (key-not-found) cleanly so callers fall back to
-    // public Reg*W APIs from advapi32.dll instead of crashing on -1.
-    // ------------------------------------------------------------------------
-    exports.entries.push_back(ExportEntry{ "NtCreateKey", 0,
-        [](Marshaler& m){
+// ------------------------------------------------------------------------
+// Wave 7: minimal Nt*Key / RtlFormatCurrentUserKeyPath.
+// These return failure (key-not-found) cleanly so callers fall back to
+// public Reg*W APIs from advapi32.dll instead of crashing on -1.
+// ------------------------------------------------------------------------
+void ntdll_NtCreateKey(Marshaler& m) {
             GuestAddr pkey = m.arg_ptr(0);
             for (u32 i = 1; i < 6; ++i) (void)m.arg(i);
             GuestAddr pdisp = m.arg_ptr(6);
             if (pkey) (void)m.write_u32(pkey, 0);
             if (pdisp) (void)m.write_u32(pdisp, 0);
             m.set_return(0xC0000034u); // STATUS_OBJECT_NAME_NOT_FOUND
-        }, 28 });
-    exports.entries.push_back(ExportEntry{ "NtDeleteKey", 0,
-        [](Marshaler& m){ (void)m.arg(0); m.set_return(0xC0000008u); }, 4 });
-    exports.entries.push_back(ExportEntry{ "NtSetValueKey", 0,
-        [](Marshaler& m){
+}
+
+void ntdll_NtDeleteKey(Marshaler& m) { (void)m.arg(0); m.set_return(0xC0000008u); }
+
+void ntdll_NtSetValueKey(Marshaler& m) {
             for (u32 i = 0; i < 6; ++i) (void)m.arg(i);
             m.set_return(0xC0000008u); // STATUS_INVALID_HANDLE
-        }, 24 });
-    exports.entries.push_back(ExportEntry{ "NtQueryObject", 0,
-        [&mgr](Marshaler& m){
+}
+
+void ntdll_NtQueryObject(Marshaler& m, NtdllExtManager& mgr) {
             const Handle handle = static_cast<Handle>(m.arg(0));
             const u32 info_class = static_cast<u32>(m.arg(1));
             GuestAddr info = m.arg_ptr(2);
@@ -108,12 +113,20 @@ void append_key_object_exports(NtdllExtManager& mgr,
                     }
                 }
 
+                // A directory or link reports its namespace path
+                // (nt_namespace_probe "type=Directory name=...").
+                if ((type == HandleType::Directory || type == HandleType::SymbolicLink) &&
+                    mgr.handle_table() != nullptr) {
+                    if (auto node = namespace_node_for_handle(*mgr.handle_table(), handle)) {
+                        nt_name = namespace_path(*node);
+                    }
+                }
                 const u32 us_size = m.cpu_is_64bit() ? 16u : 8u;
                 const u32 name_bytes = static_cast<u32>(nt_name.size() * 2u);
                 const u32 required = us_size + name_bytes + 2u;
                 if (ret_cb != 0) (void)m.write_u32(ret_cb, required);
                 if (nt_name.empty()) {
-                    // No associated name — Length/MaximumLength zero.
+                    // No associated name -- Length/MaximumLength zero.
                     if (ret_cb != 0) (void)m.write_u32(ret_cb, us_size);
                     if (info == 0 || cb < us_size) {
                         m.set_return(nt_status::STATUS_INFO_LENGTH_MISMATCH);
@@ -182,61 +195,71 @@ void append_key_object_exports(NtdllExtManager& mgr,
                 return;
             }
 
-            const auto type_name = [](HandleType value) -> std::u16string_view {
-                switch (value) {
-                    case HandleType::FileMapping:      return u"Section";
-                    case HandleType::File:
-                    case HandleType::Pipe:
-                    case HandleType::Mailslot:
-                    case HandleType::ConsoleInput:
-                    case HandleType::ConsoleOutput:   return u"File";
-                    case HandleType::Process:          return u"Process";
-                    case HandleType::Thread:           return u"Thread";
-                    case HandleType::Event:            return u"Event";
-                    case HandleType::Mutex:            return u"Mutant";
-                    case HandleType::Semaphore:        return u"Semaphore";
-                    case HandleType::Registry:         return u"Key";
-                    case HandleType::Timer:            return u"Timer";
-                    case HandleType::Token:            return u"Token";
-                    case HandleType::Job:              return u"Job";
-                    case HandleType::HidDevice:        return u"File";
-                    case HandleType::Device:           return u"Device";
-                    case HandleType::IoCompletionPort: return u"IoCompletion";
-                    case HandleType::Heap:             return u"Heap";
-                    case HandleType::Module:           return u"Section";
-                    case HandleType::Invalid:          return {};
-                }
-                return {};
-            }(type);
+            const std::u16string_view type_name = nt_object_type_name(type);
 
-            // PUBLIC_OBJECT_TYPE_INFORMATION is UNICODE_STRING followed by
-            // 22 reserved ULONGs. Keep the string in the caller's buffer,
-            // immediately after that fixed native-width structure.
-            const u32 fixed_size = m.cpu_is_64bit() ? 104u : 96u;
+            // OBJECT_TYPE_INFORMATION (object_type_information_probe,
+            // Windows 11): x64 0x68 bytes, x86 0x60, the type name right
+            // after it. x64 writes only the name header, the object and
+            // handle counts, their high-water marks and the per-type
+            // constants, leaving the padding and pool-usage words alone, and
+            // rounds the required size up to 8. WoW64 zero-fills its 0x60
+            // bytes and does not round.
+
+            const bool wide = m.cpu_is_64bit();
+            const u32 fixed_size = wide ? 0x68u : 0x60u;
             const u32 name_bytes = static_cast<u32>(type_name.size() * 2u);
-            const u32 required = fixed_size + name_bytes + 2u;
-            if (ret_cb != 0) (void)m.write_u32(ret_cb, required);
+            u32 required = fixed_size + name_bytes + 2u;
+            if (wide) required = (required + 7u) & ~7u;
             if (info == 0 || cb < required) {
+                if (ret_cb != 0) (void)m.write_u32(ret_cb, required);
                 m.set_return(nt_status::STATUS_INFO_LENGTH_MISMATCH);
                 return;
             }
 
-            for (u32 offset = 0; offset < fixed_size; ++offset) {
-                (void)m.write_u8(info + offset, 0);
+            if (!wide) {
+                for (u32 offset = 0; offset < fixed_size; ++offset) {
+                    (void)m.write_u8(info + offset, 0);
+                }
             }
             (void)m.write_u16(info, static_cast<u16>(name_bytes));
             (void)m.write_u16(info + 2, static_cast<u16>(name_bytes + 2u));
-            (void)m.write_ptr(info + (m.cpu_is_64bit() ? 8u : 4u),
-                              info + fixed_size);
+            (void)m.write_ptr(info + (wide ? 8u : 4u), info + fixed_size);
             for (usize index = 0; index < type_name.size(); ++index) {
                 (void)m.write_u16(info + fixed_size + index * 2u,
                                   static_cast<u16>(type_name[index]));
             }
             (void)m.write_u16(info + fixed_size + name_bytes, 0);
+            // TotalNumberOfObjects/Handles and HighWaterNumberOfObjects/
+            // Handles. Windows counts objects system-wide; Vitreo counts
+            // what this process holds, which is the part of that total it
+            // can observe and never 0 for the type of a handle the caller
+            // just named. A caller that suspects a debugger creates a debug
+            // object and expects to be the only holder of one
+            // (nt_debug_services_probe "debugobject type": 1, 1, 1, 1).
+            const u32 totals = wide ? 0x10u : 0x08u;
+            const u32 high_water = wide ? 0x28u : 0x20u;
+            u32 count = 0;
+            if (handles != nullptr) {
+                for (const Handle held : handles->snapshot_handles()) {
+                    if (handles->get_type(held) == type) ++count;
+                }
+            }
+            if (count == 0) count = 1;  // a pseudo-handle's object
+            for (const u32 at : {totals, totals + 4u, high_water, high_water + 4u}) {
+                (void)m.write_u32(info + at, count);
+            }
+            const u32 constants = wide ? 0x40u : 0x38u;
+            if (const auto* bytes = nt_object_type_constants(type_name)) {
+                for (u32 i = 0; i < bytes->size(); ++i) (void)m.write_u8(info + constants + i, (*bytes)[i]);
+            }
+            // ReturnLength is written last, so one aimed inside the buffer
+            // ends up holding it (antidebug_sequence_probe
+            // "typeinfo retlen_inside").
+            if (ret_cb != 0) (void)m.write_u32(ret_cb, required);
             m.set_return(nt_status::STATUS_SUCCESS);
-        }, 20 });
-    exports.entries.push_back(ExportEntry{ "RtlFormatCurrentUserKeyPath", 0,
-        [](Marshaler& m){
+}
+
+void ntdll_RtlFormatCurrentUserKeyPath(Marshaler& m) {
             GuestAddr out = m.arg_ptr(0);
             (void)out;
             // Cannot easily allocate guest memory here without a heap manager
@@ -247,25 +270,41 @@ void append_key_object_exports(NtdllExtManager& mgr,
                 (void)m.write_u32(out + 4, 0);
             }
             m.set_return(0xC0000017u); // STATUS_NO_MEMORY (so caller falls back)
-        }, 4 });
-    // ULONG RtlNtStatusToDosErrorNoTeb(NTSTATUS): RtlNtStatusToDosError's
-    // mapping without storing TEB.LastStatusValue (rtl_string_status_probe
-    // to_dos_noteb).
-    exports.entries.push_back(ExportEntry{ "RtlNtStatusToDosErrorNoTeb", 0,
-        [&mgr](Marshaler& m){
+}
+
+// ULONG RtlNtStatusToDosErrorNoTeb(NTSTATUS): RtlNtStatusToDosError's
+// mapping without storing TEB.LastStatusValue (rtl_string_status_probe
+// to_dos_noteb).
+void ntdll_RtlNtStatusToDosErrorNoTeb(Marshaler& m, NtdllExtManager& mgr) {
             m.set_return(mgr.nt_status_to_dos_error(static_cast<u32>(m.arg(0))));
-        }, 4 });
-    // RtlFreeUnicodeString frees into the process heap, so it lives with
-    // the Rtl heap (create_rtl_heap_thunks, heap_ext.cpp).
-    // NTSTATUS RtlGetLastNtStatus(void): the calling thread's
-    // TEB.LastStatusValue (rtl_string_status_probe: x64 +0x1250, x86
-    // +0xBF4), which RtlNtStatusToDosError stores.
-    exports.entries.push_back(ExportEntry{ "RtlGetLastNtStatus", 0,
-        [](Marshaler& m){
+}
+
+// NTSTATUS RtlGetLastNtStatus(void): the calling thread's
+// TEB.LastStatusValue (rtl_string_status_probe: x64 +0x1250, x86
+// +0xBF4), which RtlNtStatusToDosError stores.
+void ntdll_RtlGetLastNtStatus(Marshaler& m) {
             const auto teb = ntdll::current_teb(m);
             m.set_return(teb == 0 ? 0 : m.read_u32(teb + ntdll::teb_last_status_offset(m))
                                               .value_or(0));
-        }, 0 });
 }
 
-} // namespace vitreo::winapi
+constexpr ExportRow<NtdllExtManager> kKeyObjectExports[] = {
+    row<NtdllExtManager, ntdll_NtCreateKey>("NtCreateKey", 0, 28),
+    row<NtdllExtManager, ntdll_NtDeleteKey>("NtDeleteKey", 0, 4),
+    row<NtdllExtManager, ntdll_NtSetValueKey>("NtSetValueKey", 0, 24),
+    row<NtdllExtManager, ntdll_NtQueryObject>("NtQueryObject", 0, 20),
+    row<NtdllExtManager, ntdll_RtlFormatCurrentUserKeyPath>("RtlFormatCurrentUserKeyPath", 0, 4),
+    row<NtdllExtManager, ntdll_RtlNtStatusToDosErrorNoTeb>("RtlNtStatusToDosErrorNoTeb", 0, 4),
+    // RtlFreeUnicodeString frees into the process heap, so it lives with
+    // the Rtl heap (create_rtl_heap_thunks, heap_ext.cpp).
+    row<NtdllExtManager, ntdll_RtlGetLastNtStatus>("RtlGetLastNtStatus", 0, 0),
+};
+
+}  // namespace
+
+void append_key_object_exports(NtdllExtManager& mgr,
+                               DllExports& exports, u16& /*ordinal*/) {
+    append_rows(exports, kKeyObjectExports, mgr);
+}
+
+} // namespace vitreo::winapi::ntdll

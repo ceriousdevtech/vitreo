@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — native NOT/MUL/DIV/IDIV, MOFFS and byte ALU forms
+// JIT execution tests -- native NOT/MUL/DIV/IDIV, MOFFS and byte ALU forms
 
 #include "jit_exec_test_fixture.hpp"
 

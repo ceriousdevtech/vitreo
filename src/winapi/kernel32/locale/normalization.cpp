@@ -63,8 +63,10 @@
 
 #include "winapi/kernel32/locale/normalization.hpp"
 
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -431,20 +433,8 @@ constexpr u64 kMaxInt = 0xFFFFFFFFu;
     return std::any_of(s.begin(), s.end(), [](char16_t c) { return c < 0x20 || c == 0x7F; });
 }
 
-[[nodiscard]] char16_t ascii_lower(char16_t c) {
-    return (c >= u'A' && c <= u'Z') ? static_cast<char16_t>(c + 32) : c;
-}
-
 [[nodiscard]] bool starts_with_ci(std::u16string_view s, std::u16string_view prefix) {
-    if (s.size() < prefix.size()) return false;
-    for (usize i = 0; i < prefix.size(); ++i) {
-        if (ascii_lower(s[i]) != ascii_lower(prefix[i])) return false;
-    }
-    return true;
-}
-
-[[nodiscard]] bool equals_ci(std::u16string_view a, std::u16string_view b) {
-    return a.size() == b.size() && starts_with_ci(a, b);
+    return s.size() >= prefix.size() && ascii_iequals(s.substr(0, prefix.size()), prefix);
 }
 
 /// STD3 ASCII rules: letters, digits and hyphens, no hyphen at either end.
@@ -628,7 +618,7 @@ constexpr CodePointRange kIdnaV11Disallowed[] = {
         // label, compared case-insensitively.
         const auto again = convert_label(
             IdnApi::ToAscii, flags & (IDN_ALLOW_UNASSIGNED | IDN_USE_STD3_ASCII_RULES), text);
-        if (!again || !equals_ci(*again, u"xn--" + payload)) return std::nullopt;
+        if (!again || !ascii_iequals(*again, u"xn--" + payload)) return std::nullopt;
     }
     return text;
 }
@@ -882,6 +872,31 @@ ExportEntry idn_entry(const char* name, IdnApi api) {
         20};
 }
 
+void normaliz_IsNormalizedString(Marshaler& m) {
+    const i32 form = static_cast<i32>(m.arg(0));
+    const GuestAddr src = m.arg_ptr(1);
+    const i32 src_len = static_cast<i32>(m.arg(2));
+    apply(m, 0, is_normalized_string(form, read_args(m, src, src_len, 0, 0)));
+}
+
+void normaliz_NormalizeString(Marshaler& m) {
+    const i32 form = static_cast<i32>(m.arg(0));
+    const GuestAddr src = m.arg_ptr(1);
+    const i32 src_len = static_cast<i32>(m.arg(2));
+    const GuestAddr dst = m.arg_ptr(3);
+    const i32 dst_len = static_cast<i32>(m.arg(4));
+    apply(m, dst, normalize_string(form, read_args(m, src, src_len, dst, dst_len)));
+}
+
+// The exports after the three Idn* entries, in registration order (thunk
+// addresses follow it).
+constexpr ExportRow<void> kNormalizationExports[] = {
+    // BOOL IsNormalizedString(NORM_FORM, LPCWSTR, int)
+    row<void, normaliz_IsNormalizedString>("IsNormalizedString", 0, 12),
+    // int NormalizeString(NORM_FORM, LPCWSTR, int, LPWSTR, int)
+    row<void, normaliz_NormalizeString>("NormalizeString", 0, 20),
+};
+
 } // namespace
 
 DllExports create_normalization_thunks() {
@@ -890,28 +905,7 @@ DllExports create_normalization_thunks() {
     exports.entries.push_back(idn_entry("IdnToAscii", IdnApi::ToAscii));
     exports.entries.push_back(idn_entry("IdnToNameprepUnicode", IdnApi::ToNameprepUnicode));
     exports.entries.push_back(idn_entry("IdnToUnicode", IdnApi::ToUnicode));
-    // BOOL IsNormalizedString(NORM_FORM, LPCWSTR, int)
-    exports.entries.push_back(ExportEntry{
-        "IsNormalizedString", 0,
-        [](Marshaler& m) {
-            const i32 form = static_cast<i32>(m.arg(0));
-            const GuestAddr src = m.arg_ptr(1);
-            const i32 src_len = static_cast<i32>(m.arg(2));
-            apply(m, 0, is_normalized_string(form, read_args(m, src, src_len, 0, 0)));
-        },
-        12});
-    // int NormalizeString(NORM_FORM, LPCWSTR, int, LPWSTR, int)
-    exports.entries.push_back(ExportEntry{
-        "NormalizeString", 0,
-        [](Marshaler& m) {
-            const i32 form = static_cast<i32>(m.arg(0));
-            const GuestAddr src = m.arg_ptr(1);
-            const i32 src_len = static_cast<i32>(m.arg(2));
-            const GuestAddr dst = m.arg_ptr(3);
-            const i32 dst_len = static_cast<i32>(m.arg(4));
-            apply(m, dst, normalize_string(form, read_args(m, src, src_len, dst, dst_len)));
-        },
-        20});
+    append_rows(exports, kNormalizationExports);
     return exports;
 }
 

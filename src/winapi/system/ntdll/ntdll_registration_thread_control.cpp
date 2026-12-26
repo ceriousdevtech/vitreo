@@ -6,19 +6,17 @@
 ///
 /// A contiguous slice of the table that make_ntdll_ext_exports builds
 /// (see ntdll_registration.cpp). The slice boundaries follow the table's
-/// registration order, which is load-bearing: ordinals come from the
+/// registration order, which matters: ordinals come from the
 /// running `ordinal++` counter and ModuleManager derives the service
 /// veneers from entry order. Do not reorder entries or call the parts out
 /// of order.
 
 #include "winapi/system/ntdll/ntdll_registration_parts.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 #include <cstdio>
 #include <cstdlib>
 
-namespace vitreo::winapi {
-
-using namespace ntdll;
+namespace vitreo::winapi::inline ntdll {
 
 void append_thread_control_exports(NtdllExtManager& mgr,
                                    DllExports& exports, u16& ordinal) {
@@ -250,4 +248,4 @@ void append_thread_control_exports(NtdllExtManager& mgr,
         "ZwCreateThreadEx", ordinal++, nt_create_thread_ex, 44});
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ntdll

@@ -9,7 +9,7 @@
 #include <cstring>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 void ComCoreManager::present_filter_graph_video(FilterGraphState& st,
                                                Marshaler* m) {
@@ -121,7 +121,7 @@ u32 ComCoreManager::filter_graph_video_window(Marshaler& m, u32 op) {
     switch (op) {
     case 0: // put_Caption
         return com::S_OK;
-    case 1: // get_Caption(BSTR*) — NULL BSTR (the empty string)
+    case 1: // get_Caption(BSTR*) -- NULL BSTR (the empty string)
         return write_oahwnd(m.arg_ptr(1), 0);
     case 2:
         return put_i32(st->video_window_style);
@@ -443,9 +443,23 @@ u32 ComCoreManager::filter_graph_basic_video(Marshaler& m, u32 op) {
         return st->default_source ? com::S_OK : com::S_FALSE;
     case 31: // IsUsingDefaultDestination
         return st->default_dest ? com::S_OK : com::S_FALSE;
+    case 32: { // IBasicVideo2::GetPreferredAspectRatio(long* plAspectX, long* plAspectY)
+        // The host decoder reports square pixels: the picture aspect is the
+        // native frame size reduced by its greatest common divisor.
+        if (m.arg_ptr(1) == 0 || m.arg_ptr(2) == 0) return E_POINTER;
+        i32 x = st->native_video_width, y = st->native_video_height;
+        for (i32 a = x, b = y; b != 0;) {
+            const i32 r = a % b;
+            a = b;
+            b = r;
+            if (b == 0 && a > 0) { x /= a; y /= a; }
+        }
+        (void)write_i32(m.arg_ptr(1), x);
+        return write_i32(m.arg_ptr(2), y);
+    }
     default:
         return E_NOTIMPL;
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

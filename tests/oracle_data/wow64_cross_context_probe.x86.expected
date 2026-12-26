@@ -1,0 +1,10 @@
+self_wow64=1
+iswow64_child=1 value=0
+iswow64process2=1 process=0 native=8664
+suspend=1 gle=0
+resume=2
+getctx flags=10007 ret=0 gle=87 eip_nonzero=0 esp_nonzero=0 eax=abababab outflags=10007
+getctx flags=10001 ret=0 gle=87 eip_nonzero=0 esp_nonzero=0 eax=abababab outflags=10001
+getctx flags=10002 ret=0 gle=87 eip_nonzero=0 esp_nonzero=0 eax=abababab outflags=10002
+getctx flags=1003f ret=0 gle=87 eip_nonzero=0 esp_nonzero=0 eax=abababab outflags=1003f
+wow64getctx ret=0 gle=0

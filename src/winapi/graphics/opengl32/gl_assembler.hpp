@@ -5,12 +5,11 @@
 ///
 /// Every emitted primitive lists GL's provoking vertex FIRST (spec 2.13.7,
 /// Table 2.9: the last vertex of each point, segment, triangle and
-/// quadrilateral, vertex 1 of a polygon), because the vertex Metal's
-/// [[flat]] attributes take is the first. Triangles are rotations of the
-/// spec's vertex order, so their winding is unchanged. Segments are emitted
-/// (provoking, other), so a GL segment runs from indices[2k + 1] to
-/// indices[2k]; Task 9's CPU line expansion (diamond-exit rule, stipple)
-/// must read them in that order.
+/// quadrilateral, vertex 1 of a polygon), because the vertex Metal's [[flat]]
+/// attributes take is the first. Triangles are rotations of the spec's vertex
+/// order, so their winding is unchanged. Segments are emitted (provoking,
+/// other), so a GL segment runs from indices[2k + 1] to indices[2k]; the CPU
+/// line expansion (diamond-exit rule, stipple) must read them in that order.
 ///
 /// Quadrilaterals and polygons are split into triangles along diagonals
 /// through the provoking vertex. Polygon edge flags (spec 2.6.2) come out as
@@ -28,7 +27,7 @@
 #include <span>
 #include <vector>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 /// One assembled vertex: object coordinates and the current values at its
 /// glVertex (spec 2.7), plus what the CPU line and point expansion
@@ -119,8 +118,8 @@ struct GlWindowMap {
 };
 
 /// The CPU expansion of GL points and line segments into window-aligned
-/// triangles (Design 6), which the backend then rasterises exactly as the
-/// spec's aliased rules produce fragments:
+/// triangles, which the backend then rasterises exactly as the spec's aliased
+/// rules produce fragments:
 /// - Points (spec 3.3): a point outside the clip volume is discarded; the
 ///   rest become a square of the rounded size w (>= 1) around (floor(x_w) +
 ///   1/2, floor(y_w) + 1/2) for odd w and (floor(x_w + 1/2), floor(y_w +

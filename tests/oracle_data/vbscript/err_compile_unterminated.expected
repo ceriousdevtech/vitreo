@@ -1,0 +1,7 @@
+#stdout 0
+
+#stderr 126
+C:\vvbsprobe\scripts\err_compile_unterminated.vbs(1, 9) Microsoft VBScript compilation error: Unterminated string constant
+
+
+#exit 1

@@ -20,6 +20,7 @@
 #include "windowing/cocoa/objc_helpers.h"
 #include "windowing/cocoa/cocoa_control_delegates.h"
 #include "windowing/cocoa/cocoa_bridge.hpp"
+#include "windowing/messages/message_queue.hpp"
 #include "windowing/messages/input_latency.hpp"
 #include "ipc/hwnd_registry.hpp"
 #include "windowing/cocoa/window_presentation.hpp"
@@ -103,7 +104,7 @@ void CocoaBridge::on_native_move(HWND hwnd, void* ns_window) {
     if (resize_notify_suppressed() || ns_window == nullptr) return;
     auto it = m_windows.find(hwnd);
     if (it == m_windows.end() || it->second.fullscreen ||
-        it->second.borderless_fullscreen) {
+        it->second.borderless_fullscreen || in_own_space_transition(it->second)) {
         return;
     }
     NSWindow* win = (__bridge NSWindow*)ns_window;
@@ -141,7 +142,10 @@ bool CocoaBridge::on_native_resize(HWND hwnd, i32 client_w, i32 client_h) {
     auto it = m_windows.find(hwnd);
     // AppKit's Space animation must not replace the guest's requested
     // borderless size with intermediate native sizes.
-    if (it != m_windows.end() && it->second.borderless_fullscreen) return true;
+    if (it != m_windows.end() &&
+        (it->second.borderless_fullscreen || in_own_space_transition(it->second))) {
+        return true;
+    }
     if (it != m_windows.end()) {
         it->second.frame.right  = it->second.frame.left + client_w;
         it->second.frame.bottom = it->second.frame.top  + client_h;
@@ -334,6 +338,12 @@ void CocoaBridge::on_native_move_size(HWND hwnd, bool entering) {
         if (!m_active_move_sizes.insert(hwnd).second) return;
     } else if (m_active_move_sizes.erase(hwnd) == 0) return;
     if (m_move_size_callback) m_move_size_callback(hwnd, entering);
+}
+
+void CocoaBridge::set_live_resize(bool active) {
+    const bool was_active = m_in_live_resize.exchange(active, std::memory_order_relaxed);
+    // The resize flag gates the event pump for every guest queue in this process.
+    if (was_active && !active && m_queue != nullptr) m_queue->notify_all_threads();
 }
 
 void CocoaBridge::finish_native_move_size_for_window(void* ns_window) {

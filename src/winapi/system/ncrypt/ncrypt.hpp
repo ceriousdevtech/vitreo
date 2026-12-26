@@ -2,14 +2,22 @@
 #pragma once
 
 /// @file ncrypt.hpp
-/// @brief NCrypt.dll — CNG key storage stubs (default-fail).
+/// @brief NCrypt.dll software key storage provider.
 
 #include <vitreo/common.hpp>
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
+#include <string>
+
+namespace vitreo::winapi::inline ncrypt {
 
 /// Build the NCrypt.dll thunk table.
-DllExports create_ncrypt_thunks();
+struct NcryptServices {
+    std::string capsule_root;
+    Crypt32Manager* protector{nullptr};
+    SecurityStubs* security{nullptr};
+};
+DllExports create_ncrypt_thunks(NcryptServices services = {});
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ncrypt

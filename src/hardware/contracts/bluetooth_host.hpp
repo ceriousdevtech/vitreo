@@ -5,7 +5,7 @@
 /// Windows.Devices.Bluetooth reports what the machine's radio actually is:
 /// its address, whether it is powered, and which roles it supports. Vitreo
 /// answers those from the real host controller rather than inventing an
-/// adapter, so a guest that enumerates Bluetooth sees this Mac's hardware —
+/// adapter, so a guest that enumerates Bluetooth sees this Mac's hardware --
 /// including "no radio", which is a legitimate answer the guest must handle.
 ///
 /// The interface keeps the WinRT layer free of any platform header; the

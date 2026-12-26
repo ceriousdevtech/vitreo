@@ -25,6 +25,7 @@
 ///     path, no progress.
 ///   * BindImage schedules nothing (Windows 11 executes no bind op).
 
+#include "winapi/system/ntdll/io/vfs_status.hpp"
 #include "winapi/system/msi/msi_files.hpp"
 #include "winapi/system/msi/msi_assembly.hpp"
 
@@ -36,6 +37,8 @@
 #include "winapi/system/version/version.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "core/compression/cabinet.hpp"
+#include "vitreo/case_fold.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <CommonCrypto/CommonDigest.h>
 
@@ -49,7 +52,7 @@
 #include <set>
 #include <unordered_map>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 namespace {
 
@@ -97,20 +100,6 @@ i64 to_i64(const std::string& text) {
     return static_cast<i64>(to_u64(text));
 }
 
-char lower_ascii(char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; }
-
-std::string lower(std::string s) {
-    for (char& c : s) c = lower_ascii(c);
-    return s;
-}
-
-bool iequals(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i)
-        if (lower_ascii(a[i]) != lower_ascii(b[i])) return false;
-    return true;
-}
-
 std::string with_slash(std::string path) {
     if (!path.empty() && path.back() != '\\') path.push_back('\\');
     return path;
@@ -149,27 +138,7 @@ std::pair<std::string, std::string> split_file_name(const std::string& cell) {
 }
 
 std::u16string utf16(const std::string& s) {
-    std::u16string out;
-    out.reserve(s.size());
-    for (usize i = 0; i < s.size();) {
-        const u8 c = static_cast<u8>(s[i]);
-        u32 cp = c;
-        usize n = 1;
-        if (c >= 0xF0) { cp = c & 0x07; n = 4; }
-        else if (c >= 0xE0) { cp = c & 0x0F; n = 3; }
-        else if (c >= 0xC0) { cp = c & 0x1F; n = 2; }
-        if (i + n > s.size()) { cp = 0xFFFD; n = 1; }
-        else for (usize k = 1; k < n; ++k) cp = (cp << 6) | (static_cast<u8>(s[i + k]) & 0x3F);
-        i += n;
-        if (cp >= 0x10000) {
-            cp -= 0x10000;
-            out.push_back(static_cast<char16_t>(0xD800 + (cp >> 10)));
-            out.push_back(static_cast<char16_t>(0xDC00 + (cp & 0x3FF)));
-        } else {
-            out.push_back(static_cast<char16_t>(cp));
-        }
-    }
-    return out;
+    return utf8_to_utf16_lossy(s);
 }
 
 std::vector<u16> parse_languages(const std::string& text) {
@@ -288,16 +257,19 @@ Record error_record(i32 code, std::initializer_list<std::string> args) {
     return r;
 }
 
-u32 win32_error_of(capsule::VfsError e) {
-    switch (e) {
-        case capsule::VfsError::FileNotFound: return 2;
-        case capsule::VfsError::PathNotFound: return 3;
-        case capsule::VfsError::AccessDenied: return 5;
-        case capsule::VfsError::SharingViolation: return 32;
-        case capsule::VfsError::DiskFull: return 112;
-        case capsule::VfsError::PathAlreadyExists: return 183;
-        case capsule::VfsError::DirectoryNotEmpty: return 145;
-        default: return 1117;  // ERROR_IO_DEVICE
+u32 win32_error_of(capsule::VfsError error) {
+    using capsule::VfsError;
+    switch (error) {
+    case VfsError::FileNotFound:
+    case VfsError::PathNotFound:
+    case VfsError::AccessDenied:
+    case VfsError::SharingViolation:
+    case VfsError::DiskFull:
+    case VfsError::PathAlreadyExists:
+    case VfsError::DirectoryNotEmpty:
+        return vfs_error_to_win32(error, VfsNameCollision::AlreadyExists);
+    default:
+        return 1117;  // ERROR_IO_DEVICE
     }
 }
 
@@ -420,7 +392,7 @@ struct Journal {
     capsule::VfsError ensure_dir(const std::string& dir) {
         const std::string d = without_slash(dir);
         if (d.empty()) return capsule::VfsError::InvalidPath;
-        const std::string key = lower(d);
+        const std::string key = ascii_to_lower(d);
         if (known_dirs.count(key) != 0) return capsule::VfsError::None;
         if (auto st = stat_path(*vfs, d)) {
             if (!is_directory(*st)) return capsule::VfsError::NotADirectory;
@@ -475,7 +447,7 @@ struct Journal {
         auto st = stat_path(*vfs, d);
         if (!st.has_value() || !is_directory(*st) || !dir_is_empty(*vfs, d)) return false;
         if (vfs->remove(d).is_err()) return false;
-        known_dirs.erase(lower(d));
+        known_dirs.erase(ascii_to_lower(d));
         entries.push_back(Entry{Kind::RemovedDir, d, {}, 0});
         return true;
     }
@@ -812,7 +784,7 @@ ReinstallMode parse_reinstall_mode(const std::string& text) {
     ReinstallMode m;
     // Learn: REINSTALLMODE "By default ... is omus"; options are
     // case-insensitive and order-independent.
-    const std::string t = text.empty() ? std::string("omus") : lower(text);
+    const std::string t = text.empty() ? std::string("omus") : ascii_to_lower(text);
     for (char c : t) {
         switch (c) {
             case 'p': m.p = true; break;
@@ -895,7 +867,7 @@ bool should_install_file(const VersionedFile& pkg, ExistingFile& existing,
     if (pv.has_value()) return true;   // Versioned Files Win
     if (dv.has_value()) return false;  // the versioned file on disk wins
     // Neither versioned: a matching MsiFileHash means the same bytes are
-    // already there; otherwise Nonversioned Files are User Data — a file
+    // already there; otherwise Nonversioned Files are User Data -- a file
     // modified after it was created is kept (measured heq/hne/hsame,
     // umod/usame/uold).
     if (package_hash.has_value()) {
@@ -966,7 +938,7 @@ std::optional<bool> pe_checksum_valid(std::span<const u8> image) {
 bool wildcard_match(std::string_view pattern, std::string_view name) {
     usize p = 0, n = 0, star = std::string_view::npos, mark = 0;
     while (n < name.size()) {
-        if (p < pattern.size() && (pattern[p] == '?' || lower_ascii(pattern[p]) == lower_ascii(name[n]))) {
+        if (p < pattern.size() && (pattern[p] == '?' || ascii_lower(pattern[p]) == ascii_lower(name[n]))) {
             ++p; ++n;
         } else if (p < pattern.size() && pattern[p] == '*') {
             star = p++;
@@ -1202,8 +1174,11 @@ u32 run_install_plan(const OpEnv& env, Journal& journal, const InstallPlan& plan
     return kActionSuccess;
 }
 
-/// LockPermissions / MsiLockPermissionsEx rows for @p table: the capsule
-/// VFS keeps no security descriptors, so they cannot be applied.
+/// LockPermissions / MsiLockPermissionsEx rows for @p table. The capsule file
+/// system now keeps descriptors (named_sd), but how msiexec turns these rows
+/// into a descriptor (ACE order, inheritance flags, protection, the
+/// Domain/User lookup and the SDDL Condition column) is not measured yet, so
+/// they are refused.
 void note_lock_permissions(Session& session, const char* table, const char* action) {
     for (const char* t : {"LockPermissions", "MsiLockPermissionsEx"}) {
         const Table* lp = session.package() ? session.package()->table(t) : nullptr;
@@ -1211,7 +1186,7 @@ void note_lock_permissions(Session& session, const char* table, const char* acti
         const Columns c(lp, {"Table"});
         for (const auto& row : lp->rows)
             if (c.cell(row, 0) == table) {
-                log_unimplemented(action, std::string(t) + " ACLs (the capsule VFS keeps no security descriptors)");
+                log_unimplemented(action, std::string(t) + " ACLs (row -> descriptor mapping not measured)");
                 return;
             }
     }
@@ -1338,7 +1313,7 @@ std::vector<std::string> sorted_matches(capsule::Vfs& vfs, const std::string& di
         if (files_only && is_directory(e.info)) continue;
         if (wildcard_match(pattern, e.name)) out.push_back(e.name);
     }
-    std::sort(out.begin(), out.end(), [](const std::string& a, const std::string& b) { return lower(a) < lower(b); });
+    std::sort(out.begin(), out.end(), [](const std::string& a, const std::string& b) { return ascii_to_lower(a) < ascii_to_lower(b); });
     return out;
 }
 
@@ -1371,7 +1346,7 @@ u32 run_remove_plan(const OpEnv& env, Journal& journal, const RemovePlan& plan) 
     // (Learn: CreateFolder table remarks), up to the tree's root folders.
     for (const std::string& d : plan.cleanup) {
         std::string cur = with_slash(d);
-        while (!cur.empty() && plan.stop.count(lower(cur)) == 0 && journal.remove_empty_dir(cur)) cur = parent_dir(cur);
+        while (!cur.empty() && plan.stop.count(ascii_to_lower(cur)) == 0 && journal.remove_empty_dir(cur)) cur = parent_dir(cur);
     }
     return kActionSuccess;
 }
@@ -1427,7 +1402,7 @@ u32 action_remove_files(ActionContext& ctx) {
     // Cleanup never climbs into a root of the Directory tree (TARGETDIR and
     // the predefined folders it holds).
     for (const auto& [key, d] : fm.directories)
-        if (d.parent.empty() || d.parent == fm.target_root) plan->stop.insert(lower(with_slash(d.target)));
+        if (d.parent.empty() || d.parent == fm.target_root) plan->stop.insert(ascii_to_lower(with_slash(d.target)));
     if (plan->patterns.empty() && plan->files.empty() && plan->folders.empty()) return kActionSuccess;
     return schedule_with_journal(ctx, "RemoveFiles", [plan](const OpEnv& env, Journal& journal) {
         return run_remove_plan(env, journal, *plan);
@@ -1574,7 +1549,7 @@ std::vector<DuplicateEntry> duplicate_entries(Session& s, bool (*want)(const Com
         const auto [sn, ln] = split_file_name(c.cell(row, 3));
         e.dest_name = (short_names ? sn : ln);
         if (e.dest_name.empty()) e.dest_name = leaf_name(original);
-        if (iequals(with_slash(e.dest_dir) + e.dest_name, original)) continue;  // same file: no action
+        if (ascii_iequals(with_slash(e.dest_dir) + e.dest_name, original)) continue;  // same file: no action
         e.size = file->size;
         out.push_back(std::move(e));
     }

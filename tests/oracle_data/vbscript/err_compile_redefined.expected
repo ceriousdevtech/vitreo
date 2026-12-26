@@ -1,0 +1,7 @@
+#stdout 0
+
+#stderr 109
+C:\vvbsprobe\scripts\err_compile_redefined.vbs(2, 5) Microsoft VBScript compilation error: Name redefined
+
+
+#exit 1

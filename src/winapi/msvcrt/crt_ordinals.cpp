@@ -8,7 +8,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 namespace {
 
 void apply_table(
@@ -61,4 +61,4 @@ void apply_ucrtbase_windows_ordinals(DllExports& exports, bool guest_is_64bit) {
         sizeof(kUcrtbaseOrdinalEntries) / sizeof(kUcrtbaseOrdinalEntries[0]));
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::msvcrt

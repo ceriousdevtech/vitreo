@@ -1,4 +1,5 @@
 #include "winapi/user32/user32_internal.hpp"
+#include "winapi/user32/painting/painting.hpp"
 #include "windowing/resources/resource_walker.hpp"
 /// @file message_send.cpp
 /// @brief PostQuitMessage/PostMessageW/SendMessageW implementation (WIN32-055)
@@ -10,10 +11,11 @@
 
 #include "winapi/user32/messages/message_send_internal.hpp"
 #include "winapi/user32/messages/ansi_char_message.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "windowing/model/diag_flags.hpp"
 #include "ipc/ipc_gate.hpp"
@@ -31,50 +33,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace vitreo::winapi {
-
-std::wstring message_send_utf8_to_wstring(const std::string& s) {
-    std::wstring result;
-    result.reserve(s.size());
-    for (size_t i = 0; i < s.size(); ) {
-        unsigned char c = static_cast<unsigned char>(s[i]);
-        if (c < 0x80) {
-            result.push_back(static_cast<wchar_t>(c));
-            ++i;
-        } else if ((c & 0xE0) == 0xC0 && i + 1 < s.size() &&
-                   (static_cast<unsigned char>(s[i + 1]) & 0xC0) == 0x80) {
-            wchar_t wc = static_cast<wchar_t>(((c & 0x1F) << 6) |
-                         (static_cast<unsigned char>(s[i + 1]) & 0x3F));
-            result.push_back(wc);
-            i += 2;
-        } else if ((c & 0xF0) == 0xE0 && i + 2 < s.size() &&
-                   (static_cast<unsigned char>(s[i + 1]) & 0xC0) == 0x80 &&
-                   (static_cast<unsigned char>(s[i + 2]) & 0xC0) == 0x80) {
-            wchar_t wc = static_cast<wchar_t>(((c & 0x0F) << 12) |
-                         ((static_cast<unsigned char>(s[i + 1]) & 0x3F) << 6) |
-                         (static_cast<unsigned char>(s[i + 2]) & 0x3F));
-            result.push_back(wc);
-            i += 3;
-        } else {
-            // CP1252 fallback (e.g. ® = 0xAE) — not literal '?'
-            if (c >= 0xA0) {
-                result.push_back(static_cast<wchar_t>(c));
-            } else if (c >= 0x80) {
-                static constexpr wchar_t kCp1252_80_9F[32] = {
-                    0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021,
-                    0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
-                    0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
-                    0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178,
-                };
-                result.push_back(kCp1252_80_9F[c - 0x80]);
-            } else {
-                result.push_back(static_cast<wchar_t>(c));
-            }
-            ++i;
-        }
-    }
-    return result;
-}
+namespace vitreo::winapi::inline user32 {
 
 // wstring_to_utf8 now lives in user32_ext.cpp and is declared in
 // user32_internal.hpp. The copy that stood here was identical; two
@@ -108,8 +67,72 @@ u64 MessageSendManager::wndproc_for(windowing::HWND hwnd) const {
     return win->wndproc;
 }
 
+void MessageSendManager::set_common_controls_v6(bool v6) {
+    m_common_controls_v6 = v6;
+    m_bridge.set_command_links_self_drawn(v6);
+}
+
+bool MessageSendManager::command_link_extras(windowing::HWND hwnd, std::u16string& note, bool& shield) const {
+    std::lock_guard lock(m_control_state_mutex);
+    const auto it = m_button_ext_state.find(hwnd);
+    if (it == m_button_ext_state.end()) return false;
+    note = it->second.note;
+    shield = it->second.shield;
+    return true;
+}
+
 bool MessageSendManager::set_control_text(windowing::HWND hwnd, const std::wstring& text) {
+    invalidate_check_button(hwnd);
+    // The STATIC class repaints on WM_SETTEXT; an SS_OWNERDRAW one does it
+    // through WM_DRAWITEM to its parent (measured,
+    // ownerdraw_static_repaint_probe "settext: drawitem=1").
+    if (m_paint_mgr != nullptr) {
+        if (const windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
+            win != nullptr && (win->style & 0x1Fu) == 0x0Du && [&] {
+                const std::wstring_view cls = win->control_class_name();
+                if (cls.size() != 6) return false;
+                for (usize i = 0; i < 6; ++i) {
+                    wchar_t c = cls[i];
+                    if (c >= L'A' && c <= L'Z') c = static_cast<wchar_t>(c - L'A' + L'a');
+                    if (c != L"static"[i]) return false;
+                }
+                return true;
+            }()) {
+            // ... at once: right after SetWindowText the static has no
+            // update region left (trackbar_ticks_redraw_probe
+            // "static_settext pending=0"), as UpdateWindow does.
+            (void)m_paint_mgr->invalidate_rect(static_cast<u64>(hwnd), nullptr, true);
+            if (m_paint_mgr->needs_paint(static_cast<u64>(hwnd))) (void)send_message(hwnd, 0x000F, 0, 0);
+        }
+    }
     return m_bridge.set_control_text(hwnd, text);
+}
+
+bool MessageSendManager::is_self_drawn_check_button(windowing::HWND hwnd) const {
+    // BS_CHECKBOX, BS_AUTOCHECKBOX, BS_RADIOBUTTON, BS_3STATE, BS_AUTO3STATE,
+    // BS_AUTORADIOBUTTON without BS_PUSHLIKE: drawn by the Button class
+    // procedure with GDI (User32ExtManager::paint_check_button).
+    const windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
+    if (win == nullptr) return false;  // subclassed or not: the class procedure paints it
+    const std::wstring_view cls = win->control_class_name();
+    if (cls.size() != 6) return false;
+    for (usize i = 0; i < 6; ++i) {
+        wchar_t c = cls[i];
+        if (c >= L'A' && c <= L'Z') c = static_cast<wchar_t>(c - L'A' + L'a');
+        if (c != L"button"[i]) return false;
+    }
+    const u32 type = win->style & 0xF;
+    // comctl32 v6 command links (BS_COMMANDLINK / BS_DEFCOMMANDLINK) are
+    // drawn by the class procedure too (User32ExtManager::paint_command_link).
+    if (m_common_controls_v6 && (type == 0xE || type == 0xF)) return true;
+    return (type == 0x2 || type == 0x3 || type == 0x4 || type == 0x5 || type == 0x6 || type == 0x9) &&
+           (win->style & 0x1000) == 0;
+}
+
+void MessageSendManager::invalidate_check_button(windowing::HWND hwnd) {
+    if (m_paint_mgr && is_self_drawn_check_button(hwnd)) {
+        (void)m_paint_mgr->invalidate_rect(static_cast<u64>(hwnd), nullptr, true);
+    }
 }
 
 std::wstring MessageSendManager::get_control_text(windowing::HWND hwnd) const {
@@ -144,16 +167,23 @@ bool MessageSendManager::thread_accepts_messages(u32 thread_id) const {
     return !m_thread_alive || m_thread_alive(thread_id);
 }
 
+windowing::Point MessageSendManager::posted_message_cursor() const {
+    windowing::Point point;
+    m_bridge.get_native_cursor_pos(point.x, point.y);
+    return point;
+}
+
 bool MessageSendManager::post_thread_message(
     u32 thread_id, u32 msg, u64 wParam, u64 lParam
 ) {
+    const auto point = posted_message_cursor();
     // A Windows thread ID is not a host process ID. Resolve the published
     // primary identity before contacting its owning USER32 endpoint.
     const auto owner = ipc::primary_thread_owner(thread_id);
     if (owner && *owner != static_cast<u32>(::getpid()) &&
         ipc::remote_process_endpoint_available(static_cast<pid_t>(*owner))) {
         const bool posted = ipc::remote_post_thread_message(
-            static_cast<pid_t>(*owner), msg, wParam, lParam);
+            static_cast<pid_t>(*owner), msg, wParam, lParam, ipc::PostedMessagePoint{point.x, point.y});
         ipc::ipc_log(
             "PostThreadMessage remote tid=%u msg=0x%x wParam=0x%llx "
             "lParam=0x%llx result=%d",
@@ -165,7 +195,7 @@ bool MessageSendManager::post_thread_message(
         return posted;
     }
 
-    windowing::MSG m{windowing::NULL_HWND, msg, wParam, lParam, 0, {}};
+    windowing::MSG m{windowing::NULL_HWND, msg, wParam, lParam, 0, point};
     m.target_thread_id = thread_id;
     m_queue.post(m);
     VITREO_TRACE( "[send] PostThreadMessageW tid=%u msg=0x%x wParam=0x%llx lParam=0x%llx\n",
@@ -222,11 +252,13 @@ static void post_message_common(Marshaler& m, MessageSendManager& msm,
         m.set_return(0u);
         return;
     }
+    const auto cursor = msm.posted_message_cursor();
+    const ipc::PostedMessagePoint peer_cursor{cursor.x, cursor.y};
     if (peer_owner != 0) {
         // Posted values cross unmarshaled, as on Windows: every message whose
         // parameters are pointers is synchronous-only and was refused above.
         if (!ipc::remote_post_message(static_cast<pid_t>(peer_owner), hwnd, msg,
-                                      wParam, lParam)) {
+                                      wParam, lParam, peer_cursor)) {
             set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
             m.set_return(0u);
             return;
@@ -234,7 +266,7 @@ static void post_message_common(Marshaler& m, MessageSendManager& msm,
         m.set_return(1u);
         return;
     }
-    bool result = msm.post_message(hwnd, msg, wParam, lParam);
+    bool result = msm.post_message(hwnd, msg, wParam, lParam, cursor);
     if (result && hwnd == windowing::HWND_BROADCAST) {
         // Learn PostMessage: HWND_BROADCAST posts to every top-level window
         // in the system -- the peers' too.
@@ -244,7 +276,7 @@ static void post_message_common(Marshaler& m, MessageSendManager& msm,
                 continue;
             }
             (void)ipc::remote_post_message(static_cast<pid_t>(entry.owner_host_pid),
-                                           entry.hwnd, msg, wParam, lParam);
+                                           entry.hwnd, msg, wParam, lParam, peer_cursor);
         }
     }
     m.set_return(result ? 1u : 0u);
@@ -294,6 +326,35 @@ void impl_SendNotifyMessageW(Marshaler& m, MessageSendManager& msm) {
     m.set_return(msm.send_notify_message(hwnd, msg, m.arg(2), m.arg(3)) ? 1u : 0u);
 }
 
+// BOOL SendMessageCallback(HWND, UINT, WPARAM, LPARAM, SENDASYNCPROC,
+// ULONG_PTR). The messages it accepts carry no pointers; the A form sends
+// character messages in their Unicode form, as PostMessageA queues them.
+template <bool Ansi>
+void impl_SendMessageCallback(Marshaler& m, MessageSendManager& msm) {
+    const auto hwnd = static_cast<windowing::HWND>(m.arg(0));
+    const auto msg = static_cast<u32>(m.arg(1));
+    u64 wParam = m.arg(2);
+    if (Ansi && ansi_char_message::is_char_message(msg)) wParam = ansi_char_message::to_unicode(wParam);
+    m.set_return(msm.send_message_callback(hwnd, msg, wParam, m.arg(3), m.arg_ptr(4), m.arg(5),
+                                           m.cpu_is_64bit()) ? 1u : 0u);
+}
+
+// long BroadcastSystemMessage(DWORD flags, LPDWORD lpInfo, UINT Msg,
+// WPARAM, LPARAM) (post_message.cpp: broadcast_system_message).
+template <bool Ansi>
+void impl_BroadcastSystemMessage(Marshaler& m, MessageSendManager& msm) {
+    const u32 flags = m.arg32(0);
+    const GuestAddr info_ptr = m.arg_ptr(1);
+    const auto msg = static_cast<u32>(m.arg(2));
+    u64 wParam = m.arg(3);
+    if (Ansi && ansi_char_message::is_char_message(msg)) wParam = ansi_char_message::to_unicode(wParam);
+    std::optional<u32> info;
+    if (info_ptr != 0) info = m.read_u32(info_ptr).value_or(0);
+    const i32 result = msm.broadcast_system_message(flags, info, msg, wParam, m.arg(4));
+    if (info_ptr != 0 && info) (void)m.write_u32(info_ptr, *info);
+    m.set_return(static_cast<u32>(result));
+}
+
 // =============================================================================
 // ANSI (A-suffix) Wrappers
 // =============================================================================
@@ -306,107 +367,73 @@ void impl_PostMessageA(Marshaler& m, MessageSendManager& msm) {
 // Export Registration
 // =============================================================================
 
+// PostThreadMessageA queues character messages in their Unicode form,
+// like PostMessageA. The A export is 4 arguments, stdcall 16 bytes.
+// A missing-export stub returns 0xFFFFFFFF and pops no bytes, which
+// imbalances the caller.
+static void user32_PostThreadMessageA(Marshaler& m, MessageSendManager& msm) {
+    post_thread_message_common(m, msm, true);
+}
+
+// BOOL InSendMessage(void) / DWORD InSendMessageEx(LPVOID lpReserved) /
+// BOOL ReplyMessage(LRESULT) (Learn; s2msg_queue_probe same_thread,
+// cross mode=0..2: ISMEX_SEND 1, ISMEX_NOTIFY 2, | ISMEX_REPLIED 8).
+// Only a message sent by ANOTHER thread counts; the thread's own
+// SendMessage calls its window procedure directly.
+static void user32_InSendMessage(Marshaler& m) {
+    m.set_return(windowing::MessageQueue::current_send_flags() != 0 ? 1u : 0u);
+}
+
+static void user32_InSendMessageEx(Marshaler& m) {
+    (void)m.arg_ptr(0); // lpReserved: must be NULL, not examined
+    m.set_return(windowing::MessageQueue::current_send_flags());
+}
+
+static void user32_ReplyMessage(Marshaler& m) {
+    // Not processing a cross-thread send: FALSE, last error untouched
+    // (reply_not_in_send).
+    m.set_return(windowing::MessageQueue::reply_message(m.arg(0)) ? 1u : 0u);
+}
+
+// BOOL GetInputState(void): nonzero when the calling thread's queue holds
+// NEW mouse-button or keyboard input (Learn). A PostMessage(WM_KEYDOWN) is
+// posted, not input (input_state_posted_keydown = 0).
+static void user32_GetInputState(Marshaler& m, MessageSendManager& msm) {
+    m.set_return(msm.thread_has_new_input(
+        ThreadManager::get_current_thread_id_static(),
+        windowing::QS::KEY | windowing::QS::MOUSEBUTTON) ? 1u : 0u);
+}
+
+namespace {
+constexpr ExportRow<MessageSendManager> kMessageSendExports[] = {
+    row<MessageSendManager, impl_PostQuitMessage>("PostQuitMessage", 1, 4),
+    row<MessageSendManager, impl_PostMessageW>("PostMessageW", 2, 16),
+    row<MessageSendManager, impl_PostMessageA>("PostMessageA", 0, 16),
+    // impl_PostThreadMessageW is post_thread_message_common(m, msm, false).
+    row<MessageSendManager, impl_PostThreadMessageW>("PostThreadMessageW", 0, 16),
+    row<MessageSendManager, user32_PostThreadMessageA>("PostThreadMessageA", 0, 16),
+    row<MessageSendManager, impl_SendMessageW>("SendMessageW", 3, 16),
+    row<MessageSendManager, impl_SendMessageA>("SendMessageA", 0, 16),
+    row<MessageSendManager, impl_SendMessageTimeoutW>("SendMessageTimeoutW", 4, 28),
+    row<MessageSendManager, impl_SendMessageTimeoutA>("SendMessageTimeoutA", 0, 28),
+    row<MessageSendManager, impl_SendNotifyMessageW>("SendNotifyMessageW", 0, 16),
+    row<MessageSendManager, impl_SendNotifyMessageW>("SendNotifyMessageA", 0, 16),
+    row<MessageSendManager, user32_InSendMessage>("InSendMessage", 0, 0),
+    row<MessageSendManager, user32_InSendMessageEx>("InSendMessageEx", 0, 4),
+    row<MessageSendManager, user32_ReplyMessage>("ReplyMessage", 0, 4),
+    row<MessageSendManager, user32_GetInputState>("GetInputState", 0, 0),
+    row<MessageSendManager, impl_SendMessageCallback<false>>("SendMessageCallbackW", 0, 24),
+    row<MessageSendManager, impl_SendMessageCallback<true>>("SendMessageCallbackA", 0, 24),
+    row<MessageSendManager, impl_BroadcastSystemMessage<false>>("BroadcastSystemMessageW", 0, 20),
+    row<MessageSendManager, impl_BroadcastSystemMessage<true>>("BroadcastSystemMessageA", 0, 20),
+    row<MessageSendManager, impl_BroadcastSystemMessage<true>>("BroadcastSystemMessage", 0, 20),
+};
+}  // namespace
+
 DllExports make_message_send_exports(MessageSendManager& msm) {
     DllExports exports;
-    exports.entries.push_back(ExportEntry{
-        "PostQuitMessage", 1,
-        [&msm](Marshaler& m) { impl_PostQuitMessage(m, msm); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "PostMessageW", 2,
-        [&msm](Marshaler& m) { impl_PostMessageW(m, msm); },
-        16
-    });
-    exports.entries.push_back(ExportEntry{
-        "PostMessageA", 0,
-        [&msm](Marshaler& m) { impl_PostMessageA(m, msm); },
-        16
-    });
-    // PostThreadMessageA queues character messages in their Unicode form,
-    // like PostMessageA. The A export is 4 arguments, stdcall 16 bytes.
-    // A missing-export stub returns 0xFFFFFFFF and pops no bytes, which
-    // imbalances the caller.
-    exports.entries.push_back(ExportEntry{
-        "PostThreadMessageW", 0,
-        [&msm](Marshaler& m) { post_thread_message_common(m, msm, false); }, 16
-    });
-    exports.entries.push_back(ExportEntry{
-        "PostThreadMessageA", 0,
-        [&msm](Marshaler& m) { post_thread_message_common(m, msm, true); }, 16
-    });
-    exports.entries.push_back(ExportEntry{
-        "SendMessageW", 3,
-        [&msm](Marshaler& m) { impl_SendMessageW(m, msm); },
-        16
-    });
-    exports.entries.push_back(ExportEntry{
-        "SendMessageA", 0,
-        [&msm](Marshaler& m) { impl_SendMessageA(m, msm); },
-        16
-    });
-    exports.entries.push_back(ExportEntry{
-        "SendMessageTimeoutW", 4,
-        [&msm](Marshaler& m) { impl_SendMessageTimeoutW(m, msm); },
-        28
-    });
-    exports.entries.push_back(ExportEntry{
-        "SendMessageTimeoutA", 0,
-        [&msm](Marshaler& m) { impl_SendMessageTimeoutA(m, msm); },
-        28
-    });
-    exports.entries.push_back(ExportEntry{
-        "SendNotifyMessageW", 0,
-        [&msm](Marshaler& m) { impl_SendNotifyMessageW(m, msm); },
-        16
-    });
-    exports.entries.push_back(ExportEntry{
-        "SendNotifyMessageA", 0,
-        [&msm](Marshaler& m) { impl_SendNotifyMessageW(m, msm); },
-        16
-    });
-    // BOOL InSendMessage(void) / DWORD InSendMessageEx(LPVOID lpReserved) /
-    // BOOL ReplyMessage(LRESULT) (Learn; s2msg_queue_probe same_thread,
-    // cross mode=0..2: ISMEX_SEND 1, ISMEX_NOTIFY 2, | ISMEX_REPLIED 8).
-    // Only a message sent by ANOTHER thread counts; the thread's own
-    // SendMessage calls its window procedure directly.
-    exports.entries.push_back(ExportEntry{
-        "InSendMessage", 0,
-        [](Marshaler& m) {
-            m.set_return(windowing::MessageQueue::current_send_flags() != 0 ? 1u : 0u);
-        },
-        0
-    });
-    exports.entries.push_back(ExportEntry{
-        "InSendMessageEx", 0,
-        [](Marshaler& m) {
-            (void)m.arg_ptr(0); // lpReserved: must be NULL, not examined
-            m.set_return(windowing::MessageQueue::current_send_flags());
-        },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "ReplyMessage", 0,
-        [](Marshaler& m) {
-            // Not processing a cross-thread send: FALSE, last error untouched
-            // (reply_not_in_send).
-            m.set_return(windowing::MessageQueue::reply_message(m.arg(0)) ? 1u : 0u);
-        },
-        4
-    });
-    // BOOL GetInputState(void): nonzero when the calling thread's queue holds
-    // NEW mouse-button or keyboard input (Learn). A PostMessage(WM_KEYDOWN) is
-    // posted, not input (input_state_posted_keydown = 0).
-    exports.entries.push_back(ExportEntry{
-        "GetInputState", 0,
-        [&msm](Marshaler& m) {
-            m.set_return(msm.thread_has_new_input(
-                ThreadManager::get_current_thread_id_static(),
-                windowing::QS::KEY | windowing::QS::MOUSEBUTTON) ? 1u : 0u);
-        },
-        0
-    });
+    append_rows(exports, kMessageSendExports, msm);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

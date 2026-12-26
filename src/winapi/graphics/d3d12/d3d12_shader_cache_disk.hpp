@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 class ShaderCacheFile {
 public:

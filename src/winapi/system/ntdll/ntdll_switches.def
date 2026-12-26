@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/winapi/system/ntdll. No include guard: this
+// file is included several times with different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// Read into a namespace-scope constant in critical_section.cpp, before main.
+VITREO_SWITCH(critsec_diag, "VITREO_CRITSEC_DIAG", Flag, Present, Off, StaticInit,
+              NoMarker, User, NoEmitter,
+              "Log a critical-section enter that stays blocked over 2 s, with owner and recursion")
+VITREO_SWITCH(cs_contention, "VITREO_CS_CONTENTION", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Profile critical-section contention per section and dump it periodically")
+VITREO_SWITCH(handle_trace, "VITREO_HANDLE_TRACE", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log handle table operations (allocate, import, close)")
+VITREO_SWITCH(log_cs, "VITREO_LOG_CS", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Poll a contended host critical-section mutex so the holder of a section that never frees can be named")
+VITREO_SWITCH(log_wait_kinds, "VITREO_LOG_WAIT_KINDS", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log the object kind of each waited handle once, and the first waitable-timer arms")
+VITREO_SWITCH(log_waits, "VITREO_LOG_WAITS", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log the first infinite wait of each thread on each handle")
+VITREO_SWITCH(log_write_watch, "VITREO_LOG_WRITE_WATCH", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log GetWriteWatch drains: page counts, full buffers and trap totals")
+// Read once per wait into the park audit (sync/missed_wake_audit.hpp);
+// tests drop the latch with ScopedSwitchOverride.
+VITREO_SWITCH(missed_wake_audit, "VITREO_MISSED_WAKE_AUDIT", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Count and log message-wait parks that ran their whole safety cap "
+              "while a source became ready without waking them")
+// Both PROFILE_WAITS rows are read by the constructor of the global
+// g_wait_profile (sync_wait_profile.cpp), before main.
+VITREO_SWITCH(profile_waits, "VITREO_PROFILE_WAITS", Flag, NonEmptyNotFirst0, Off, StaticInit,
+              NoMarker, User, NoEmitter,
+              "Record per-handle wait counts and total wait time; dumped at process exit")
+VITREO_SWITCH(profile_waits_live, "VITREO_PROFILE_WAITS_LIVE", Flag, Present, Off, StaticInit,
+              NoMarker, User, NoEmitter,
+              "Also dump the wait profile while the process runs")
+// Read by every SyncManager constructor, never latched: a test sets it,
+// builds a manager and unsets it. The site parses the text (from_chars,
+// with an "invalid" line on stderr).
+VITREO_SWITCH(sync_causal_handle, "VITREO_SYNC_CAUSAL_HANDLE", String, String, nullptr,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Restrict the event completion trace to this handle (decimal, or hex with 0x); parsed by SyncManager")
+// Read by every SyncManager constructor, never latched (see above).
+VITREO_SWITCH(sync_causal_trace, "VITREO_SYNC_CAUSAL_TRACE", Flag, Not0Exact, Off,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Record which thread signalled each event a waiter woke on")
+// The site (ThreadManager::configured_qos_floor) maps the text to a
+// HostQosFloor behind its own static and prints the chosen floor once.
+VITREO_SWITCH(thread_qos_floor, "VITREO_THREAD_QOS_FLOOR", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Host QoS floor for guest base priority 2..7: user_initiated, default or utility; absent or empty is user_initiated")
+VITREO_SWITCH(top_down_window, "VITREO_TOP_DOWN_WINDOW", Flag, Not0Exact, On,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Search MEM_TOP_DOWN allocations inside the linear window first; exactly 0 searches the full ceiling")
+
+// Read on every call, never latched.
+VITREO_SWITCH(dllmain_diag, "VITREO_DLLMAIN_DIAG", Flag, Present, Off,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Log the begin and end of every deferred DllMain")
+VITREO_SWITCH(export_trace, "VITREO_EXPORT_TRACE", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "1 logs GetProcAddress misses, 2 also every successful lookup")
+VITREO_SWITCH(module_diag, "VITREO_MODULE_DIAG", Flag, NonEmptyNotFirst0, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Log module loading decisions")
+VITREO_SWITCH(module_template_cow, "VITREO_MODULE_TEMPLATE_COW", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "0 copies detached image templates on the heap instead of a "
+              "copy-on-write snapshot")

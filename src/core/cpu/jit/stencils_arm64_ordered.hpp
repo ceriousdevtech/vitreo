@@ -26,21 +26,21 @@ static_assert(ldar_x(3, 4) == 0xC8DFFC83u);
 //
 // x86 guarantees Total Store Order; ARM64 does not. A guest load or store
 // translated to a plain LDR/STR can be reordered in ways no x86 core would
-// permit, which silently corrupts lock-free guest code — .NET volatile
+// permit, which silently corrupts lock-free guest code -- .NET volatile
 // semantics, Boehm GC handshakes, double-checked locking.
 //
 // These encodings carry the ordering INSIDE the access instruction rather
 // than in a surrounding DMB: one instruction instead of two, and they order
 // only what TSO requires instead of draining the whole memory pipeline.
 //
-//   LDAR  — acquire load, RCsc (Armv8.0, always available).
-//   LDAPR — acquire load, RCpc (FEAT_LRCPC). Cheaper than LDAR, and RCpc is
+//   LDAR  -- acquire load, RCsc (Armv8.0, always available).
+//   LDAPR -- acquire load, RCpc (FEAT_LRCPC). Cheaper than LDAR, and RCpc is
 //           the weaker guarantee that actually matches x86, so prefer it
 //           wherever the hardware reports the feature.
-//   STLR  — release store.
+//   STLR  -- release store.
 //
 // x86-TSO permits store->load reordering (that is the store buffer), so full
-// sequential consistency is NOT required; the emit_guest_* policy decides
+// sequential consistency is not required; the emit_guest_* policy decides
 // which form each access gets.
 //
 // Every constant below was verified against the system assembler rather than
@@ -163,5 +163,25 @@ constexpr u32 ldapr_x(u8 t, u8 n) noexcept {
                        | static_cast<u32>(t);
 }
 static_assert(ldapr_x(3, 4) == 0xF8BFC083u);
+
+/// LDAPUR* / STLUR* Rt, [Xn, #disp], disp -256..255 (FEAT_LRCPC2): the RCpc
+/// load-acquire and the store-release with an unscaled immediate. A 32-bit or
+/// narrower load zero-extends into Xt.
+constexpr u32 ordered_unscaled(bool store, u8 t, u8 n, i32 disp, int width) noexcept {
+    const u32 size = width == 8 ? 3u : width == 4 ? 2u : width == 2 ? 1u : 0u;
+    return (size << 30) | (store ? 0x19000000u : 0x19400000u) |
+           ((static_cast<u32>(disp) & 0x1FFu) << 12) | (static_cast<u32>(n) << 5) | t;
+}
+static_assert(ordered_unscaled(false, 0, 17, 0, 8) == 0xD9400220u);  // LDAPUR X0,[X17]
+static_assert(ordered_unscaled(true, 1, 17, -8, 8) == 0xD91F8221u);  // STLUR X1,[X17,#-8]
+
+/// STADDL XZR, [Xn] (FEAT_LSE, the LDADDL alias): [Xn] := [Xn] + 0 as one
+/// atomic access with release semantics. It changes nothing and orders what
+/// comes after it to the same bytes behind every earlier access.
+constexpr u32 staddl_zero_x(u8 n) noexcept {
+    return 0xF87F001Fu | (static_cast<u32>(n) << 5);
+}
+static_assert(staddl_zero_x(17) == 0xF87F023Fu);
+static_assert(staddl_zero_x(3) == 0xF87F007Fu);
 
 } // namespace vitreo::cpu::jit::arm64

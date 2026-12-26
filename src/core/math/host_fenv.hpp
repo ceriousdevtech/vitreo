@@ -63,12 +63,34 @@ void apply_sse_rounding(u32 mxcsr) noexcept;
 /// with no NaN fix-up. Constant for the process.
 [[nodiscard]] bool sse_alternate_nan_handling() noexcept;
 
+/// The SSE class also installs FPCR.NEP: a scalar host FP operation keeps the
+/// upper elements the x86 one keeps. True exactly when AH is installed.
+/// A one-operand form (FSQRT, FRINT, FCVT, SCVTF) therefore READS its
+/// destination: into a scratch register it waits for whatever that held last,
+/// so copy the source there first and run it on itself.
+[[nodiscard]] inline bool sse_scalar_merges_in_place() noexcept {
+    return sse_alternate_nan_handling();
+}
+
 /// Read-only certificate for this host thread's installed SSE environment.
 /// Equals the zero-extended full MXCSR only after apply_sse_rounding completes;
 /// otherwise it is outside the u32 range. Invalidated by x87 installation and
 /// forget_host_rounding. Borrow only on the executing thread, while it lives.
 /// Equality permits skipping apply_sse_rounding, including its ownership check.
 [[nodiscard]] const u64* installed_sse_environment_key() noexcept;
+
+/// Where this thread keeps the address of its running JIT chain's dirty word,
+/// null outside a chain. The chain's owner stores the address there, and gives
+/// the outer chain's back afterwards. Any change that may leave the installed
+/// environment unfit for the guest's MXCSR (x87 install, forget, host scope, an
+/// SSE install with other control bits, a new MXCSR value) sets the word; the
+/// JIT clears it after installing the guest's MXCSR, and its blocks test it
+/// instead of comparing the certificate. Valid on this thread, for its life.
+[[nodiscard]] u32** sse_dirty_binding() noexcept;
+/// Set the bound dirty word: the guest MXCSR changed behind the JIT.
+void mark_sse_environment_dirty() noexcept;
+/// Clear the bound dirty word: the guest MXCSR was just installed.
+void clear_sse_environment_dirty() noexcept;
 
 /// Drop the memo of which mode is installed, forcing the next apply_* call to
 /// write FPCR. For anything that changes the host mode behind this file's back
@@ -82,23 +104,44 @@ void forget_host_rounding() noexcept;
 ///
 /// x86 has two independent sticky accumulators, FSW and MXCSR, and the host
 /// has one. They are kept apart by attributing the host's flags to whichever
-/// class was running at each apply_*_rounding transition — see the commentary
+/// class was running at each apply_*_rounding transition -- see the commentary
 /// in host_fenv.cpp. Taking the host's flags directly, as this function used
 /// to, gives x87 credit for SSE's rounding and vice versa.
 [[nodiscard]] u16 harvest_x87_exceptions() noexcept;
 
 /// The MXCSR counterpart. Returns the same five bits in the same positions
 /// (MXCSR: IE 0, DE 1, ZE 2, OE 3, UE 4, PE 5), ready to OR into MXCSR's low
-/// bits. Call it wherever the guest can OBSERVE MXCSR — STMXCSR, FXSAVE/XSAVE
+/// bits. Call it wherever the guest can OBSERVE MXCSR -- STMXCSR, FXSAVE/XSAVE
 /// and the CRT's _statusfp.
 [[nodiscard]] u16 harvest_sse_exceptions() noexcept;
 
 /// Drop the SSE class's pending flags without reporting them. LDMXCSR writes
 /// the sticky bits outright, so anything accumulated before it is superseded.
+/// Every writer of a whole MXCSR calls it, so it also marks the installed SSE
+/// environment dirty.
 void discard_sse_exceptions() noexcept;
 
 /// Drop the host's accumulated flags without reporting them (FNCLEX/_clearfp).
 void clear_host_fp_exceptions() noexcept;
+
+/// This thread's record of the environment host_fenv.cpp installed.
+struct FpEnvironmentState;
+
+/// The calling thread's record, for a caller that stays on the thread and
+/// opens many HostFpEnvironmentScopes (on Darwin each thread_local access is
+/// a call). Valid for the life of the thread, on that thread only.
+[[nodiscard]] FpEnvironmentState& thread_fp_environment() noexcept;
+
+/// Whether the host's own environment is installed on @p thread with nothing
+/// of the guest's pending in it: true from a HostFpEnvironmentScope's start
+/// until a guest mode is installed again. Refers into @p thread.
+[[nodiscard]] const bool& host_fp_environment_installed(const FpEnvironmentState& thread) noexcept;
+
+/// The host FP environment for a host call that runs no guest code: what a
+/// HostFpEnvironmentScope with OnGuestFpUse installs. Nothing needs to follow
+/// the call: the next guest FP use installs its own mode, and until then this
+/// does nothing.
+void install_host_fp_environment(FpEnvironmentState& thread) noexcept;
 
 /// The host FP environment for one host call (a WinAPI handler).
 ///
@@ -133,21 +176,29 @@ public:
     /// status-register round trips between consecutive native calls.
     /// Reentrant calls retain eager restoration.
     HostFpEnvironmentScope(const u16& control_word, const u32& mxcsr,
-                          Restore restore = Restore::Immediately) noexcept;
+                          Restore restore = Restore::Immediately) noexcept
+        : HostFpEnvironmentScope(thread_fp_environment(), control_word, mxcsr,
+                                 restore) {}
+    /// The same with the calling thread's record at hand.
+    HostFpEnvironmentScope(FpEnvironmentState& thread, const u16& control_word,
+                          const u32& mxcsr, Restore restore) noexcept;
     ~HostFpEnvironmentScope();
     HostFpEnvironmentScope(const HostFpEnvironmentScope&) = delete;
     HostFpEnvironmentScope& operator=(const HostFpEnvironmentScope&) = delete;
 
 private:
+    FpEnvironmentState& m_thread;
     const u16& m_control_word;
     const u32& m_mxcsr;
     u64 m_saved_control{0};   ///< FPCR (arm64) / MXCSR (x86_64)
     int m_saved_rc{-1};
     u32 m_saved_flush{0xFFFFFFFFu};
     u64 m_saved_sse_key{~u64{0}};
+    u32 m_saved_sse_dirty{1};
     u8 m_saved_owner{0};
     u32 m_epoch{0};
     bool m_wrote_control{false};
+    bool m_saved_host{false};
     Restore m_restore;
 };
 

@@ -115,7 +115,7 @@ protected:
     }
 };
 
-// ADCX RAX, RCX — 66 48 0F 38 F6 C1. CF=1 and dest+src+CF overflows 64 bits.
+// ADCX RAX, RCX -- 66 48 0F 38 F6 C1. CF=1 and dest+src+CF overflows 64 bits.
 // All other arith flags start set and must be left unchanged.
 TEST_F(OracleAdx64, AdcxRaxRcxCarryOut) {
     State s = seed_state();
@@ -125,7 +125,7 @@ TEST_F(OracleAdx64, AdcxRaxRcxCarryOut) {
     run_triplet(s, {0x66, 0x48, 0x0F, 0x38, 0xF6, 0xC1}, 1ull, kArithFlagsMask);
 }
 
-// ADOX RAX, RCX — F3 48 0F 38 F6 C1. OF=1 and dest+src+OF overflows 64 bits.
+// ADOX RAX, RCX -- F3 48 0F 38 F6 C1. OF=1 and dest+src+OF overflows 64 bits.
 TEST_F(OracleAdx64, AdoxRaxRcxOverflowCarryOut) {
     State s = seed_state();
     s.gpr[0] = 0xFFFF'FFFF'FFFF'FFFFull;
@@ -134,7 +134,7 @@ TEST_F(OracleAdx64, AdoxRaxRcxOverflowCarryOut) {
     run_triplet(s, {0xF3, 0x48, 0x0F, 0x38, 0xF6, 0xC1}, 1ull, kArithFlagsMask);
 }
 
-// ADCX EAX, ECX — 66 0F 38 F6 C1. High RAX bits start nonzero; dest must
+// ADCX EAX, ECX -- 66 0F 38 F6 C1. High RAX bits start nonzero; dest must
 // zero-extend to 64 bits (Intel SDM Vol. 2, 64-bit mode 32-bit dest write).
 TEST_F(OracleAdx64, AdcxEaxEcxZeroExtends) {
     State s = seed_state();

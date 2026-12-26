@@ -2,8 +2,9 @@
 #include "winapi/user32/painting/sys_colors.hpp"
 #include "painting.hpp"
 #include "windowing/messages/message_queue.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/user32/classes/window_class.hpp"
@@ -15,7 +16,7 @@
 #include <cstdio>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // =============================================================================
 // PaintingManager
@@ -257,6 +258,45 @@ bool PaintingManager::invalidate_rect(u64 hwnd, const Rect* rect, bool erase) {
     return true;
 }
 
+void PaintingManager::invalidate_children(u64 hwnd, const Rect* rect, bool erase) {
+    // Learn RedrawWindow: with neither RDW_ALLCHILDREN nor RDW_NOCHILDREN
+    // (InvalidateRect / InvalidateRgn), child windows are included unless the
+    // window has WS_CLIPCHILDREN. Measured (ownerdraw_static_repaint_probe):
+    // InvalidateRect(parent, NULL, TRUE) leaves an update region on its
+    // SS_OWNERDRAW static and UpdateWindow(parent) brings its WM_DRAWITEM;
+    // with WS_CLIPCHILDREN the static keeps none.
+    constexpr u32 kWsClipChildren = 0x02000000u;
+    if (hwnd == 0 || m_hwnd_mgr == nullptr) return;
+    const auto* parent = m_hwnd_mgr->find(static_cast<::vitreo::windowing::HWND>(hwnd));
+    if (parent == nullptr || (parent->style & kWsClipChildren) != 0) return;
+    const i32 pw = parent->client_rect.right - parent->client_rect.left;
+    const i32 ph = parent->client_rect.bottom - parent->client_rect.top;
+    Rect area = rect ? *rect : Rect{0, 0, pw, ph};
+    for (const auto child : m_hwnd_mgr->enum_children(static_cast<::vitreo::windowing::HWND>(hwnd))) {
+        const auto* w = m_hwnd_mgr->find(child);
+        if (w == nullptr || !w->visible) continue;
+        // The child's client rectangle in the parent's client coordinates.
+        const i32 cx = w->rect.left + w->client_offset.x;
+        const i32 cy = w->rect.top + w->client_offset.y;
+        const Rect in_parent{std::max(area.left, cx), std::max(area.top, cy),
+                             std::min(area.right, cx + (w->client_rect.right - w->client_rect.left)),
+                             std::min(area.bottom, cy + (w->client_rect.bottom - w->client_rect.top))};
+        if (in_parent.right <= in_parent.left || in_parent.bottom <= in_parent.top) continue;
+        const Rect local{in_parent.left - cx, in_parent.top - cy, in_parent.right - cx, in_parent.bottom - cy};
+        (void)invalidate_rect(static_cast<u64>(child), &local, erase);
+        invalidate_children(static_cast<u64>(child), &local, erase);
+    }
+}
+
+bool PaintingManager::region_bounds(u64 hrgn, Rect& out) const {
+    ClipRect region{};
+    if (hrgn == 0 || m_gdi_mgr == nullptr || !m_gdi_mgr->get_region_rect(static_cast<Handle>(hrgn), region)) {
+        return false;
+    }
+    out = Rect{region.left, region.top, region.right, region.bottom};
+    return true;
+}
+
 bool PaintingManager::validate_rect(u64 hwnd, const Rect* rect) {
     // Win32: ValidateRect(NULL, ...) validates all windows.
     if (hwnd == 0) {
@@ -414,7 +454,7 @@ bool PaintingManager::get_client_rect(u64 hwnd, Rect& rect) const {
     if (m_hwnd_mgr) {
         if (const ::vitreo::windowing::WindowData* win = m_hwnd_mgr->find(static_cast<::vitreo::windowing::HWND>(hwnd))) {
             // Learn: GetClientRect reports the client width/height; a window
-            // created at 0×0 stays {0,0,0,0}. Do not coerce to 1×1 — that
+            // created at 0×0 stays {0,0,0,0}. Do not coerce to 1×1 -- that
             // lied about the Win32 size while Cocoa uses a minimal native
             // backing, and layout code then MoveWindow's children with
             // nonsense extents.
@@ -436,7 +476,7 @@ bool PaintingManager::get_client_rect(u64 hwnd, Rect& rect) const {
 
     // HWNDs are desktop-global, so GetClientRect succeeds for a published
     // HWND owned by another process. A 0×0 client (CreateWindow before the
-    // first SetWindowPos) is still a valid window — Learn fails only for an
+    // first SetWindowPos) is still a valid window -- Learn fails only for an
     // invalid handle, not an empty client. FALSE here skips the caller's
     // StretchDIBits.
     if (auto remote = ipc::hwnd_registry_lookup(static_cast<u32>(hwnd))) {
@@ -495,9 +535,14 @@ bool PaintingManager::get_window_rect(u64 hwnd, Rect& rect) const {
             return true;
         }
     }
-    // Another capsule process's window: only its client size is published,
-    // so its screen position is unknown here. Report the size at the origin
-    // rather than failing a valid HWND.
+    // Another capsule process's window: the screen rectangle its owner
+    // published (cross_process_find_window_probe "GetWindowRect").
+    if (const auto attrs = ipc::hwnd_registry_attributes(static_cast<u32>(hwnd))) {
+        rect = {attrs->left, attrs->top, attrs->right, attrs->bottom};
+        return true;
+    }
+    // A peer that has published no attributes yet: only its client size is
+    // known. Report the size at the origin rather than failing a valid HWND.
     if (auto remote = ipc::hwnd_registry_lookup(static_cast<u32>(hwnd))) {
         rect = {0, 0, std::max(remote->client_w, 0), std::max(remote->client_h, 0)};
         return true;
@@ -589,7 +634,7 @@ i32 PaintingManager::fill_rect(u64 hdc, const Rect& rc, u64 hbrush) {
                    static_cast<Handle>(hbrush))) {
         return 1;
     } else {
-        // Unknown brush — default to white
+        // Unknown brush -- default to white
         color = 0xFFFFFF;
     }
 
@@ -730,368 +775,338 @@ static void write_guest_rect(Marshaler& m, GuestAddr ptr, const Rect& r) {
 // Export Registration
 // =============================================================================
 
+// BeginPaint(HWND hWnd, LPPAINTSTRUCT lpPaint) → HDC
+static void user32_BeginPaint(Marshaler& m, PaintingManager& mgr) {
+    if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE); m.set_return(0); return; }
+    auto hwnd = m.arg(0);
+    // Not a window: NULL, error untouched ("BeginPaint(bad)=NULL").
+    if (!mgr.is_window(hwnd)) { m.set_return(0u); return; }
+    GuestAddr ps_ptr = m.arg_ptr(1);
+    PaintStruct ps{};
+    u64 hdc = mgr.begin_paint(hwnd, ps);
+    if (ps_ptr != 0) {
+        // PAINTSTRUCT { HDC hdc; BOOL fErase; RECT rcPaint; BOOL
+        // fRestore; BOOL fIncUpdate; BYTE rgbReserved[32]; }: 64
+        // bytes on x86, 72 on x64 where the HDC is 8 bytes and
+        // rcPaint starts at 12.
+        const bool wide_ptr = m.cpu_is_64bit();
+        const GuestAddr at = ps_ptr + (wide_ptr ? 8u : 4u);
+        if (wide_ptr) (void)m.memory().write_u64(ps_ptr, ps.hdc);
+        else (void)m.write_u32(ps_ptr, static_cast<u32>(ps.hdc));
+        (void)m.write_u32(at + 0,  static_cast<u32>(ps.fErase));
+        (void)m.write_u32(at + 4,  static_cast<u32>(ps.rcPaint.left));
+        (void)m.write_u32(at + 8,  static_cast<u32>(ps.rcPaint.top));
+        (void)m.write_u32(at + 12, static_cast<u32>(ps.rcPaint.right));
+        (void)m.write_u32(at + 16, static_cast<u32>(ps.rcPaint.bottom));
+        (void)m.write_u32(at + 20, static_cast<u32>(ps.fRestore));
+        (void)m.write_u32(at + 24, static_cast<u32>(ps.fIncUpdate));
+    }
+    m.set_return(static_cast<u64>(hdc));
+}
+
+// EndPaint(HWND hWnd, const PAINTSTRUCT* lpPaint) → BOOL
+static void user32_EndPaint(Marshaler& m, PaintingManager& mgr) {
+    if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE); m.set_return(0); return; }
+    auto hwnd = m.arg(0);
+    GuestAddr ps_ptr = m.arg_ptr(1);
+    PaintStruct ps{};
+    if (ps_ptr != 0) {
+        if (m.cpu_is_64bit()) {
+            auto h = m.memory().read_u64(ps_ptr);
+            if (h.is_ok()) ps.hdc = h.value();
+        } else {
+            auto h = m.read_u32(ps_ptr + 0);
+            if (h.is_ok()) ps.hdc = h.value();
+        }
+    }
+    mgr.end_paint(hwnd, ps);
+    m.set_return(1); // TRUE
+}
+
+// InvalidateRect(HWND hWnd, const RECT* lpRect, BOOL bErase) → BOOL
+static void user32_InvalidateRect(Marshaler& m, PaintingManager& mgr) {
+    auto hwnd = m.arg(0);
+    GuestAddr rect_ptr = m.arg_ptr(1);
+    auto erase = static_cast<u32>(m.arg(2));
+    // A handle that is not a window still answers TRUE and records
+    // nothing ("InvalidateRect(bad hwnd)=1 err=57005").
+    if (hwnd != 0 && !mgr.is_window(hwnd)) { m.set_return(1); return; }
+    if (rect_ptr != 0) {
+        Rect r = read_guest_rect(m, rect_ptr);
+        mgr.invalidate_rect(hwnd, &r, erase != 0);
+        mgr.invalidate_children(hwnd, &r, erase != 0);
+    } else {
+        mgr.invalidate_rect(hwnd, nullptr, erase != 0);
+        mgr.invalidate_children(hwnd, nullptr, erase != 0);
+    }
+    m.set_return(1);
+}
+
+// InvalidateRgn(HWND hWnd, HRGN hRgn, BOOL bErase) → BOOL
+// The return value is always nonzero; the region stays owned by the caller.
+static void user32_InvalidateRgn(Marshaler& m, PaintingManager& mgr) {
+    auto hwnd = m.arg(0);
+    auto hrgn = m.arg(1);
+    auto erase = static_cast<u32>(m.arg(2));
+    (void)mgr.invalidate_rgn(hwnd, hrgn, erase != 0);
+    Rect bounds{};
+    if (mgr.region_bounds(hrgn, bounds)) mgr.invalidate_children(hwnd, &bounds, erase != 0);
+    else mgr.invalidate_children(hwnd, nullptr, erase != 0);
+    m.set_return(1);
+}
+
+// ValidateRgn(HWND hWnd, HRGN hRgn) → BOOL
+static void user32_ValidateRgn(Marshaler& m, PaintingManager& mgr) {
+    auto hwnd = m.arg(0);
+    auto hrgn = m.arg(1);
+    m.set_return(mgr.validate_rgn(hwnd, hrgn) ? 1 : 0);
+}
+
+// ValidateRect(HWND hWnd, const RECT* lpRect) → BOOL
+static void user32_ValidateRect(Marshaler& m, PaintingManager& mgr) {
+    auto hwnd = m.arg(0);
+    // "ValidateRect(bad hwnd)=0 err=57005".
+    if (hwnd != 0 && !mgr.is_window(hwnd)) { m.set_return(0u); return; }
+    GuestAddr rect_ptr = m.arg_ptr(1);
+    if (rect_ptr != 0) {
+        Rect r = read_guest_rect(m, rect_ptr);
+        mgr.validate_rect(hwnd, &r);
+    } else {
+        mgr.validate_rect(hwnd, nullptr);
+    }
+    m.set_return(1);
+}
+
+// GetClientRect(HWND hWnd, LPRECT lpRect) → BOOL
+static void user32_GetClientRect(Marshaler& m, PaintingManager& mgr) {
+    if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE); m.set_return(0); return; }
+    auto hwnd = m.arg(0);
+    GuestAddr rect_ptr = m.arg_ptr(1);
+    Rect r{};
+    if (!mgr.get_client_rect(hwnd, r)) {
+        set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
+        m.set_return(0);
+        return;
+    }
+    VITREO_TRACE( "[paint] GetClientRect(0x%llx) → {%d,%d,%d,%d}\n",
+                 hwnd, r.left, r.top, r.right, r.bottom);
+    {
+        // VITREO_INPUT_DIAG: what the guest is told, on each change.
+        static const bool diag = std::getenv("VITREO_INPUT_DIAG") != nullptr;
+        static thread_local Rect last{};
+        if (diag && (r.left != last.left || r.top != last.top ||
+                     r.right != last.right || r.bottom != last.bottom)) {
+            last = r;
+            std::fprintf(stderr, "[input] GetClientRect(0x%llx) -> {%d,%d,%d,%d}\n",
+                         static_cast<unsigned long long>(hwnd), r.left, r.top,
+                         r.right, r.bottom);
+        }
+    }
+    if (rect_ptr != 0) {
+        write_guest_rect(m, rect_ptr, r);
+    }
+    m.set_return(1);
+}
+
+// GetWindowRect(HWND hWnd, LPRECT lpRect) → BOOL
+static void user32_GetWindowRect(Marshaler& m, PaintingManager& mgr) {
+    if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE); m.set_return(0); return; }
+    auto hwnd = m.arg(0);
+    GuestAddr rect_ptr = m.arg_ptr(1);
+    Rect r{};
+    if (!mgr.get_window_rect(hwnd, r)) {
+        // Measured (s1win_api_probe getwindowrect_invalid): FALSE,
+        // ERROR_INVALID_WINDOW_HANDLE, output untouched.
+        set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
+        m.set_return(0);
+        return;
+    }
+    {
+        // VITREO_INPUT_DIAG: what the guest is told, on each change.
+        static const bool diag = std::getenv("VITREO_INPUT_DIAG") != nullptr;
+        static thread_local Rect last{};
+        if (diag && (r.left != last.left || r.top != last.top ||
+                     r.right != last.right || r.bottom != last.bottom)) {
+            last = r;
+            std::fprintf(stderr, "[input] GetWindowRect(0x%llx) -> {%d,%d,%d,%d}\n",
+                         static_cast<unsigned long long>(hwnd), r.left, r.top,
+                         r.right, r.bottom);
+        }
+    }
+    if (rect_ptr != 0) {
+        write_guest_rect(m, rect_ptr, r);
+    }
+    m.set_return(1);
+}
+
+// SetRect(LPRECT lprc, int left, int top, int right, int bottom) → BOOL
+static void user32_SetRect(Marshaler& m) {
+    GuestAddr rect_ptr = m.arg_ptr(0);
+    if (rect_ptr == 0) { m.set_return(0); return; }
+    auto left   = static_cast<i32>(m.arg(1));
+    auto top    = static_cast<i32>(m.arg(2));
+    auto right  = static_cast<i32>(m.arg(3));
+    auto bottom = static_cast<i32>(m.arg(4));
+    Rect r{};
+    PaintingManager::set_rect(r, left, top, right, bottom);
+    if (rect_ptr != 0) {
+        write_guest_rect(m, rect_ptr, r);
+    }
+    m.set_return(1);
+}
+
+// InflateRect(LPRECT lprc, int dx, int dy) → BOOL
+static void user32_InflateRect(Marshaler& m) {
+    if (m.arg(0) == 0) { m.set_return(0); return; }
+    GuestAddr rect_ptr = m.arg_ptr(0);
+    auto dx = static_cast<i32>(m.arg(1));
+    auto dy = static_cast<i32>(m.arg(2));
+    if (rect_ptr != 0) {
+        Rect r = read_guest_rect(m, rect_ptr);
+        PaintingManager::inflate_rect(r, dx, dy);
+        write_guest_rect(m, rect_ptr, r);
+    }
+    m.set_return(1);
+}
+
+// OffsetRect(LPRECT lprc, int dx, int dy) → BOOL
+static void user32_OffsetRect(Marshaler& m) {
+    if (m.arg(0) == 0) { m.set_return(0); return; }
+    GuestAddr rect_ptr = m.arg_ptr(0);
+    auto dx = static_cast<i32>(m.arg(1));
+    auto dy = static_cast<i32>(m.arg(2));
+    if (rect_ptr != 0) {
+        Rect r = read_guest_rect(m, rect_ptr);
+        PaintingManager::offset_rect(r, dx, dy);
+        write_guest_rect(m, rect_ptr, r);
+    }
+    m.set_return(1);
+}
+
+// PtInRect(const RECT* lprc, POINT pt) → BOOL
+// POINT is passed by value: two DWORDs on the stack for PE32 stdcall,
+// one packed register (RDX: x low dword, y high dword) on Win64.
+static void user32_PtInRect(Marshaler& m) {
+    GuestAddr rect_ptr = m.arg_ptr(0);
+    i32 px = 0;
+    i32 py = 0;
+    if (m.cpu_is_64bit()) {
+        const u64 packed = m.arg(1);
+        px = static_cast<i32>(static_cast<u32>(packed));
+        py = static_cast<i32>(static_cast<u32>(packed >> 32));
+    } else {
+        px = static_cast<i32>(static_cast<u32>(m.arg(1)));
+        py = static_cast<i32>(static_cast<u32>(m.arg(2)));
+    }
+    if (rect_ptr != 0) {
+        Rect r = read_guest_rect(m, rect_ptr);
+        Point pt{px, py};
+        m.set_return(PaintingManager::pt_in_rect(r, pt) ? 1u : 0u);
+    } else {
+        m.set_return(0);
+    }
+}
+
+// IsRectEmpty(const RECT* lprc) → BOOL
+static void user32_IsRectEmpty(Marshaler& m) {
+    GuestAddr rect_ptr = m.arg_ptr(0);
+    if (rect_ptr != 0) {
+        Rect r = read_guest_rect(m, rect_ptr);
+        m.set_return(PaintingManager::is_rect_empty(r) ? 1u : 0u);
+    } else {
+        m.set_return(1); // NULL rect is empty
+    }
+}
+
+// IntersectRect(LPRECT dst, const RECT* src1, const RECT* src2) → BOOL
+static void user32_IntersectRect(Marshaler& m) {
+    GuestAddr dst_ptr  = m.arg_ptr(0);
+    GuestAddr src1_ptr = m.arg_ptr(1);
+    GuestAddr src2_ptr = m.arg_ptr(2);
+    if (dst_ptr && src1_ptr && src2_ptr) {
+        Rect src1 = read_guest_rect(m, src1_ptr);
+        Rect src2 = read_guest_rect(m, src2_ptr);
+        Rect dst{};
+        bool ok = PaintingManager::intersect_rect(dst, src1, src2);
+        write_guest_rect(m, dst_ptr, dst);
+        m.set_return(ok ? 1u : 0u);
+    } else {
+        m.set_return(0);
+    }
+}
+
+// FillRect(HDC hDC, const RECT* lprc, HBRUSH hbr) → int
+static void user32_FillRect(Marshaler& m, PaintingManager& mgr) {
+    auto hdc = m.arg(0);
+    GuestAddr rect_ptr = m.arg_ptr(1);
+    auto hbrush = m.arg(2);
+    Rect r{};
+    if (rect_ptr != 0) r = read_guest_rect(m, rect_ptr);
+    static const bool win_diag_on = std::getenv("VITREO_WIN_DIAG") != nullptr;
+    if (win_diag_on) {
+        u32 c = 0xDEADBEEF; const bool known = mgr.gdi() && mgr.gdi()->lookup_brush_color(static_cast<Handle>(hbrush), &c);
+        fprintf(stderr, "[gdi] FillRect hdc=0x%llx rect=(%d,%d,%d,%d) brush=0x%llx known=%d color=0x%06x\n",
+                (unsigned long long)hdc, r.left, r.top, r.right, r.bottom,
+                (unsigned long long)hbrush, known ? 1 : 0, c);
+    }
+    m.set_return(static_cast<u64>(mgr.fill_rect(hdc, r, hbrush)));
+}
+
+// FrameRect(HDC hDC, const RECT* lprc, HBRUSH hbr) → int
+static void user32_FrameRect(Marshaler& m, PaintingManager& mgr) {
+    if (m.arg(0) == 0) { m.set_return(0); return; }
+    auto hdc = m.arg(0);
+    GuestAddr rect_ptr = m.arg_ptr(1);
+    auto hbrush = m.arg(2);
+    Rect r{};
+    if (rect_ptr != 0) r = read_guest_rect(m, rect_ptr);
+    m.set_return(static_cast<u64>(mgr.frame_rect(hdc, r, hbrush)));
+}
+
+// DrawTextW/A(HDC hdc, LPCTSTR text, int count, LPRECT lprc, UINT format) → int
+static void user32_DrawTextW(Marshaler& m, PaintingManager& mgr) {
+    const u32 format = static_cast<u32>(m.arg(4));
+    const GuestAddr rect_ptr = m.arg_ptr(3);
+    PaintingManager::marshal_draw_text(mgr.gdi(), m, true, false);
+    if ((format & 0x400u) != 0 && rect_ptr != 0) {  // DT_CALCRECT
+        const auto r = read_guest_rect(m, rect_ptr);
+        VITREO_TRACE("[paint] DrawTextW calc fmt=0x%x count=%d -> %llu rect=(%d,%d,%d,%d)\n", format,
+                     static_cast<i32>(m.arg(2)), static_cast<unsigned long long>(m.return_value()), r.left,
+                     r.top, r.right, r.bottom);
+    }
+}
+
+static void user32_DrawTextA(Marshaler& m, PaintingManager& mgr) {
+    PaintingManager::marshal_draw_text(mgr.gdi(), m, false, false);
+}
+
+namespace {
+constexpr ExportRow<PaintingManager> kPaintingExports[] = {
+    row<PaintingManager, user32_BeginPaint>("BeginPaint", 1, 8),
+    row<PaintingManager, user32_EndPaint>("EndPaint", 2, 8),
+    row<PaintingManager, user32_InvalidateRect>("InvalidateRect", 3, 12),
+    row<PaintingManager, user32_InvalidateRgn>("InvalidateRgn", 0, 12),
+    row<PaintingManager, user32_ValidateRgn>("ValidateRgn", 0, 8),
+    row<PaintingManager, user32_ValidateRect>("ValidateRect", 4, 8),
+    row<PaintingManager, user32_GetClientRect>("GetClientRect", 5, 8),
+    row<PaintingManager, user32_GetWindowRect>("GetWindowRect", 6, 8),
+    row<PaintingManager, user32_SetRect>("SetRect", 7, 20),
+    row<PaintingManager, user32_InflateRect>("InflateRect", 8, 12),
+    row<PaintingManager, user32_OffsetRect>("OffsetRect", 9, 12),
+    row<PaintingManager, user32_PtInRect>("PtInRect", 10, 12),
+    row<PaintingManager, user32_IsRectEmpty>("IsRectEmpty", 11, 4),
+    row<PaintingManager, user32_IntersectRect>("IntersectRect", 12, 12),
+    row<PaintingManager, user32_FillRect>("FillRect", 13, 12),
+    row<PaintingManager, user32_FrameRect>("FrameRect", 14, 12),
+    row<PaintingManager, user32_DrawTextW>("DrawTextW", 15, 20),
+    row<PaintingManager, user32_DrawTextA>("DrawTextA", 16, 20),
+};
+}  // namespace
+
 DllExports create_painting_thunks(PaintingManager& mgr) {
     DllExports exports;
-
-    // BeginPaint(HWND hWnd, LPPAINTSTRUCT lpPaint) → HDC
-    exports.entries.push_back(ExportEntry{
-        "BeginPaint", 1,
-        [&mgr](Marshaler& m) {
-            if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE); m.set_return(0); return; }
-            auto hwnd = m.arg(0);
-            // Not a window: NULL, error untouched ("BeginPaint(bad)=NULL").
-            if (!mgr.is_window(hwnd)) { m.set_return(0u); return; }
-            GuestAddr ps_ptr = m.arg_ptr(1);
-            PaintStruct ps{};
-            u64 hdc = mgr.begin_paint(hwnd, ps);
-            if (ps_ptr != 0) {
-                // PAINTSTRUCT { HDC hdc; BOOL fErase; RECT rcPaint; BOOL
-                // fRestore; BOOL fIncUpdate; BYTE rgbReserved[32]; }: 64
-                // bytes on x86, 72 on x64 where the HDC is 8 bytes and
-                // rcPaint starts at 12.
-                const bool wide_ptr = m.cpu_is_64bit();
-                const GuestAddr at = ps_ptr + (wide_ptr ? 8u : 4u);
-                if (wide_ptr) (void)m.memory().write_u64(ps_ptr, ps.hdc);
-                else (void)m.write_u32(ps_ptr, static_cast<u32>(ps.hdc));
-                (void)m.write_u32(at + 0,  static_cast<u32>(ps.fErase));
-                (void)m.write_u32(at + 4,  static_cast<u32>(ps.rcPaint.left));
-                (void)m.write_u32(at + 8,  static_cast<u32>(ps.rcPaint.top));
-                (void)m.write_u32(at + 12, static_cast<u32>(ps.rcPaint.right));
-                (void)m.write_u32(at + 16, static_cast<u32>(ps.rcPaint.bottom));
-                (void)m.write_u32(at + 20, static_cast<u32>(ps.fRestore));
-                (void)m.write_u32(at + 24, static_cast<u32>(ps.fIncUpdate));
-            }
-            m.set_return(static_cast<u64>(hdc));
-        },
-        8
-    });
-
-    // EndPaint(HWND hWnd, const PAINTSTRUCT* lpPaint) → BOOL
-    exports.entries.push_back(ExportEntry{
-        "EndPaint", 2,
-        [&mgr](Marshaler& m) {
-            if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE); m.set_return(0); return; }
-            auto hwnd = m.arg(0);
-            GuestAddr ps_ptr = m.arg_ptr(1);
-            PaintStruct ps{};
-            if (ps_ptr != 0) {
-                if (m.cpu_is_64bit()) {
-                    auto h = m.memory().read_u64(ps_ptr);
-                    if (h.is_ok()) ps.hdc = h.value();
-                } else {
-                    auto h = m.read_u32(ps_ptr + 0);
-                    if (h.is_ok()) ps.hdc = h.value();
-                }
-            }
-            mgr.end_paint(hwnd, ps);
-            m.set_return(1); // TRUE
-        },
-        8
-    });
-
-    // InvalidateRect(HWND hWnd, const RECT* lpRect, BOOL bErase) → BOOL
-    exports.entries.push_back(ExportEntry{
-        "InvalidateRect", 3,
-        [&mgr](Marshaler& m) {
-            auto hwnd = m.arg(0);
-            GuestAddr rect_ptr = m.arg_ptr(1);
-            auto erase = static_cast<u32>(m.arg(2));
-            // A handle that is not a window still answers TRUE and records
-            // nothing ("InvalidateRect(bad hwnd)=1 err=57005").
-            if (hwnd != 0 && !mgr.is_window(hwnd)) { m.set_return(1); return; }
-            if (rect_ptr != 0) {
-                Rect r = read_guest_rect(m, rect_ptr);
-                mgr.invalidate_rect(hwnd, &r, erase != 0);
-            } else {
-                mgr.invalidate_rect(hwnd, nullptr, erase != 0);
-            }
-            m.set_return(1);
-        },
-        12
-    });
-
-    // InvalidateRgn(HWND hWnd, HRGN hRgn, BOOL bErase) → BOOL
-    // The return value is always nonzero; the region stays owned by the caller.
-    exports.entries.push_back(ExportEntry{
-        "InvalidateRgn", 0,
-        [&mgr](Marshaler& m) {
-            auto hwnd = m.arg(0);
-            auto hrgn = m.arg(1);
-            auto erase = static_cast<u32>(m.arg(2));
-            (void)mgr.invalidate_rgn(hwnd, hrgn, erase != 0);
-            m.set_return(1);
-        },
-        12
-    });
-
-    // ValidateRgn(HWND hWnd, HRGN hRgn) → BOOL
-    exports.entries.push_back(ExportEntry{
-        "ValidateRgn", 0,
-        [&mgr](Marshaler& m) {
-            auto hwnd = m.arg(0);
-            auto hrgn = m.arg(1);
-            m.set_return(mgr.validate_rgn(hwnd, hrgn) ? 1 : 0);
-        },
-        8
-    });
-
-    // ValidateRect(HWND hWnd, const RECT* lpRect) → BOOL
-    exports.entries.push_back(ExportEntry{
-        "ValidateRect", 4,
-        [&mgr](Marshaler& m) {
-            auto hwnd = m.arg(0);
-            // "ValidateRect(bad hwnd)=0 err=57005".
-            if (hwnd != 0 && !mgr.is_window(hwnd)) { m.set_return(0u); return; }
-            GuestAddr rect_ptr = m.arg_ptr(1);
-            if (rect_ptr != 0) {
-                Rect r = read_guest_rect(m, rect_ptr);
-                mgr.validate_rect(hwnd, &r);
-            } else {
-                mgr.validate_rect(hwnd, nullptr);
-            }
-            m.set_return(1);
-        },
-        8
-    });
-
-    // GetClientRect(HWND hWnd, LPRECT lpRect) → BOOL
-    exports.entries.push_back(ExportEntry{
-        "GetClientRect", 5,
-        [&mgr](Marshaler& m) {
-            if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE); m.set_return(0); return; }
-            auto hwnd = m.arg(0);
-            GuestAddr rect_ptr = m.arg_ptr(1);
-            Rect r{};
-            if (!mgr.get_client_rect(hwnd, r)) {
-                set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
-                m.set_return(0);
-                return;
-            }
-            VITREO_TRACE( "[paint] GetClientRect(0x%llx) → {%d,%d,%d,%d}\n",
-                         hwnd, r.left, r.top, r.right, r.bottom);
-            {
-                // VITREO_INPUT_DIAG: what the guest is told, on each change.
-                static const bool diag = std::getenv("VITREO_INPUT_DIAG") != nullptr;
-                static thread_local Rect last{};
-                if (diag && (r.left != last.left || r.top != last.top ||
-                             r.right != last.right || r.bottom != last.bottom)) {
-                    last = r;
-                    std::fprintf(stderr, "[input] GetClientRect(0x%llx) -> {%d,%d,%d,%d}\n",
-                                 static_cast<unsigned long long>(hwnd), r.left, r.top,
-                                 r.right, r.bottom);
-                }
-            }
-            if (rect_ptr != 0) {
-                write_guest_rect(m, rect_ptr, r);
-            }
-            m.set_return(1);
-        },
-        8
-    });
-
-    // GetWindowRect(HWND hWnd, LPRECT lpRect) → BOOL
-    exports.entries.push_back(ExportEntry{
-        "GetWindowRect", 6,
-        [&mgr](Marshaler& m) {
-            if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE); m.set_return(0); return; }
-            auto hwnd = m.arg(0);
-            GuestAddr rect_ptr = m.arg_ptr(1);
-            Rect r{};
-            if (!mgr.get_window_rect(hwnd, r)) {
-                // Measured (s1win_api_probe getwindowrect_invalid): FALSE,
-                // ERROR_INVALID_WINDOW_HANDLE, output untouched.
-                set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
-                m.set_return(0);
-                return;
-            }
-            {
-                // VITREO_INPUT_DIAG: what the guest is told, on each change.
-                static const bool diag = std::getenv("VITREO_INPUT_DIAG") != nullptr;
-                static thread_local Rect last{};
-                if (diag && (r.left != last.left || r.top != last.top ||
-                             r.right != last.right || r.bottom != last.bottom)) {
-                    last = r;
-                    std::fprintf(stderr, "[input] GetWindowRect(0x%llx) -> {%d,%d,%d,%d}\n",
-                                 static_cast<unsigned long long>(hwnd), r.left, r.top,
-                                 r.right, r.bottom);
-                }
-            }
-            if (rect_ptr != 0) {
-                write_guest_rect(m, rect_ptr, r);
-            }
-            m.set_return(1);
-        },
-        8
-    });
-
-    // SetRect(LPRECT lprc, int left, int top, int right, int bottom) → BOOL
-    exports.entries.push_back(ExportEntry{
-        "SetRect", 7,
-        [](Marshaler& m) {
-            GuestAddr rect_ptr = m.arg_ptr(0);
-            if (rect_ptr == 0) { m.set_return(0); return; }
-            auto left   = static_cast<i32>(m.arg(1));
-            auto top    = static_cast<i32>(m.arg(2));
-            auto right  = static_cast<i32>(m.arg(3));
-            auto bottom = static_cast<i32>(m.arg(4));
-            Rect r{};
-            PaintingManager::set_rect(r, left, top, right, bottom);
-            if (rect_ptr != 0) {
-                write_guest_rect(m, rect_ptr, r);
-            }
-            m.set_return(1);
-        },
-        20
-    });
-
-    // InflateRect(LPRECT lprc, int dx, int dy) → BOOL
-    exports.entries.push_back(ExportEntry{
-        "InflateRect", 8,
-        [](Marshaler& m) {
-            if (m.arg(0) == 0) { m.set_return(0); return; }
-            GuestAddr rect_ptr = m.arg_ptr(0);
-            auto dx = static_cast<i32>(m.arg(1));
-            auto dy = static_cast<i32>(m.arg(2));
-            if (rect_ptr != 0) {
-                Rect r = read_guest_rect(m, rect_ptr);
-                PaintingManager::inflate_rect(r, dx, dy);
-                write_guest_rect(m, rect_ptr, r);
-            }
-            m.set_return(1);
-        },
-        12
-    });
-
-    // OffsetRect(LPRECT lprc, int dx, int dy) → BOOL
-    exports.entries.push_back(ExportEntry{
-        "OffsetRect", 9,
-        [](Marshaler& m) {
-            if (m.arg(0) == 0) { m.set_return(0); return; }
-            GuestAddr rect_ptr = m.arg_ptr(0);
-            auto dx = static_cast<i32>(m.arg(1));
-            auto dy = static_cast<i32>(m.arg(2));
-            if (rect_ptr != 0) {
-                Rect r = read_guest_rect(m, rect_ptr);
-                PaintingManager::offset_rect(r, dx, dy);
-                write_guest_rect(m, rect_ptr, r);
-            }
-            m.set_return(1);
-        },
-        12
-    });
-
-    // PtInRect(const RECT* lprc, POINT pt) → BOOL
-    // POINT is passed by value: two DWORDs on the stack for PE32 stdcall,
-    // one packed register (RDX: x low dword, y high dword) on Win64.
-    exports.entries.push_back(ExportEntry{
-        "PtInRect", 10,
-        [](Marshaler& m) {
-            GuestAddr rect_ptr = m.arg_ptr(0);
-            i32 px = 0;
-            i32 py = 0;
-            if (m.cpu_is_64bit()) {
-                const u64 packed = m.arg(1);
-                px = static_cast<i32>(static_cast<u32>(packed));
-                py = static_cast<i32>(static_cast<u32>(packed >> 32));
-            } else {
-                px = static_cast<i32>(static_cast<u32>(m.arg(1)));
-                py = static_cast<i32>(static_cast<u32>(m.arg(2)));
-            }
-            if (rect_ptr != 0) {
-                Rect r = read_guest_rect(m, rect_ptr);
-                Point pt{px, py};
-                m.set_return(PaintingManager::pt_in_rect(r, pt) ? 1u : 0u);
-            } else {
-                m.set_return(0);
-            }
-        },
-        12
-    });
-
-    // IsRectEmpty(const RECT* lprc) → BOOL
-    exports.entries.push_back(ExportEntry{
-        "IsRectEmpty", 11,
-        [](Marshaler& m) {
-            GuestAddr rect_ptr = m.arg_ptr(0);
-            if (rect_ptr != 0) {
-                Rect r = read_guest_rect(m, rect_ptr);
-                m.set_return(PaintingManager::is_rect_empty(r) ? 1u : 0u);
-            } else {
-                m.set_return(1); // NULL rect is empty
-            }
-        },
-        4
-    });
-
-    // IntersectRect(LPRECT dst, const RECT* src1, const RECT* src2) → BOOL
-    exports.entries.push_back(ExportEntry{
-        "IntersectRect", 12,
-        [](Marshaler& m) {
-            GuestAddr dst_ptr  = m.arg_ptr(0);
-            GuestAddr src1_ptr = m.arg_ptr(1);
-            GuestAddr src2_ptr = m.arg_ptr(2);
-            if (dst_ptr && src1_ptr && src2_ptr) {
-                Rect src1 = read_guest_rect(m, src1_ptr);
-                Rect src2 = read_guest_rect(m, src2_ptr);
-                Rect dst{};
-                bool ok = PaintingManager::intersect_rect(dst, src1, src2);
-                write_guest_rect(m, dst_ptr, dst);
-                m.set_return(ok ? 1u : 0u);
-            } else {
-                m.set_return(0);
-            }
-        },
-        12
-    });
-
-    // FillRect(HDC hDC, const RECT* lprc, HBRUSH hbr) → int
-    exports.entries.push_back(ExportEntry{
-        "FillRect", 13,
-        [&mgr](Marshaler& m) {
-            auto hdc = m.arg(0);
-            GuestAddr rect_ptr = m.arg_ptr(1);
-            auto hbrush = m.arg(2);
-            Rect r{};
-            if (rect_ptr != 0) r = read_guest_rect(m, rect_ptr);
-            if (std::getenv("VITREO_WIN_DIAG")) {
-                u32 c = 0xDEADBEEF; const bool known = mgr.gdi() && mgr.gdi()->lookup_brush_color(static_cast<Handle>(hbrush), &c);
-                fprintf(stderr, "[gdi] FillRect hdc=0x%llx rect=(%d,%d,%d,%d) brush=0x%llx known=%d color=0x%06x\n",
-                        (unsigned long long)hdc, r.left, r.top, r.right, r.bottom,
-                        (unsigned long long)hbrush, known ? 1 : 0, c);
-            }
-            m.set_return(static_cast<u64>(mgr.fill_rect(hdc, r, hbrush)));
-        },
-        12
-    });
-
-    // FrameRect(HDC hDC, const RECT* lprc, HBRUSH hbr) → int
-    exports.entries.push_back(ExportEntry{
-        "FrameRect", 14,
-        [&mgr](Marshaler& m) {
-            if (m.arg(0) == 0) { m.set_return(0); return; }
-            auto hdc = m.arg(0);
-            GuestAddr rect_ptr = m.arg_ptr(1);
-            auto hbrush = m.arg(2);
-            Rect r{};
-            if (rect_ptr != 0) r = read_guest_rect(m, rect_ptr);
-            m.set_return(static_cast<u64>(mgr.frame_rect(hdc, r, hbrush)));
-        },
-        12
-    });
-
-    // DrawTextW/A(HDC hdc, LPCTSTR text, int count, LPRECT lprc, UINT format) → int
-    exports.entries.push_back(ExportEntry{
-        "DrawTextW", 15,
-        [&mgr](Marshaler& m) { PaintingManager::marshal_draw_text(mgr.gdi(), m, true, false); },
-        20
-    });
-    exports.entries.push_back(ExportEntry{
-        "DrawTextA", 16,
-        [&mgr](Marshaler& m) { PaintingManager::marshal_draw_text(mgr.gdi(), m, false, false); },
-        20
-    });
-
+    append_rows(exports, kPaintingExports, mgr);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

@@ -1,0 +1,248 @@
+ARCH 4 sizeof_CONTEXT=2cc
+EXPORTS InitializeContext=1 InitializeContext2=1 GetEnabledXStateFeatures=1 GetXStateFeaturesMask=1 SetXStateFeaturesMask=1 LocateXStateFeature=1 CopyContext=1 RtlCaptureContext2=0
+EXPORTS k32_RtlCaptureContext2=0 ntdll_RtlInitializeExtendedContext=1 ntdll_RtlInitializeExtendedContext2=1 ntdll_RtlGetExtendedContextLength=1 ntdll_RtlGetExtendedContextLength2=1 ntdll_RtlLocateExtendedFeature=1 ntdll_RtlLocateExtendedFeature2=1 ntdll_RtlGetEnabledExtendedFeatures=1 ntdll_RtlCopyContext=1 ntdll_RtlCopyExtendedContext=1 ntdll_RtlSetExtendedFeaturesMask=1 ntdll_RtlGetExtendedFeaturesMask=1
+CPU GetEnabledXStateFeatures=7
+CPU RtlGetEnabledExtendedFeatures(~0)=7 (4)=4 (0)=0
+CPU cpuid1.ecx=fff83223 osxsave=1 avx=1
+CPU xcr0=7
+CPU cpuid_d_0 eax=207 ebx=340 ecx=a88 edx=0
+CPU cpuid_d_1 eax=f ebx=340 ecx=0 edx=0
+CPU cpuid_d_2 size=100 off=240 ecx=0
+CPU cpuid_d_9 size=8 off=a80 ecx=0
+CPU KUSD.XState EnabledFeatures=7 EnabledVolatile=7 Size=340 ControlFlags=3 EnabledSupervisor=0 AlignedFeatures=0 AllFeatureSize=340 EnabledUserVisibleSupervisor=0 XFD=0 AllNonLargeFeatureSize=340
+CPU KUSD.XState.Features[0] off=0 size=a0 AllFeatures=a0
+CPU KUSD.XState.Features[1] off=a0 size=100 AllFeatures=100
+CPU KUSD.XState.Features[2] off=240 size=100 AllFeatures=100
+CPU KUSD.XState.Features[9] off=a80 size=8 AllFeatures=8
+INIT ALL v1 flags=1003f cmask=0 query: 0 7a len=2ef ctxout=1111
+INIT ALL v1 flags=1003f bufadj=0 lenadj=0 buf: 1 0 len=2ef ctx=0
+  EX ctxoff=0 ContextFlags=1003f All=-2cc/2ec Legacy=-2cc/2cc XState=21/0
+INIT FULL v1 flags=10007 cmask=0 query: 0 7a len=2ef ctxout=1111
+INIT FULL v1 flags=10007 bufadj=0 lenadj=0 buf: 1 0 len=2ef ctx=0
+  EX ctxoff=0 ContextFlags=10007 All=-2cc/2ec Legacy=-2cc/cc XState=21/0
+INIT ALL|XSTATE v1 flags=1007f cmask=0 query: 0 7a len=46b ctxout=1111
+INIT ALL|XSTATE v1 flags=1007f bufadj=0 lenadj=0 buf: 1 0 len=46b ctx=0
+  EX ctxoff=0 ContextFlags=1007f All=-2cc/440 Legacy=-2cc/2cc XState=34/140 hdr.Mask=0 hdr.CompactionMask=8000000000000007 xstateoff_from_ctx=300 align64=0
+INIT CONTROL v1 flags=10001 cmask=0 query: 0 7a len=2ef ctxout=1111
+INIT CONTROL v1 flags=10001 bufadj=0 lenadj=0 buf: 1 0 len=2ef ctx=0
+  EX ctxoff=0 ContextFlags=10001 All=-2cc/2ec Legacy=-2cc/cc XState=21/0
+INIT XSTATE v1 flags=10040 cmask=0 query: 0 7a len=46b ctxout=1111
+INIT XSTATE v1 flags=10040 bufadj=0 lenadj=0 buf: 1 0 len=46b ctx=0
+  EX ctxoff=0 ContextFlags=10040 All=-2cc/440 Legacy=-2cc/cc XState=34/140 hdr.Mask=0 hdr.CompactionMask=8000000000000007 xstateoff_from_ctx=300 align64=0
+INIT FULL|XSTATE v1 flags=10047 cmask=0 query: 0 7a len=46b ctxout=1111
+INIT FULL|XSTATE v1 flags=10047 bufadj=0 lenadj=0 buf: 1 0 len=46b ctx=0
+  EX ctxoff=0 ContextFlags=10047 All=-2cc/440 Legacy=-2cc/cc XState=34/140 hdr.Mask=0 hdr.CompactionMask=8000000000000007 xstateoff_from_ctx=300 align64=0
+INIT ARCH_ONLY v1 flags=10000 cmask=0 query: 0 7a len=2ef ctxout=1111
+INIT ARCH_ONLY v1 flags=10000 bufadj=0 lenadj=0 buf: 1 0 len=2ef ctx=0
+  EX ctxoff=0 ContextFlags=10000 All=-2cc/2ec Legacy=-2cc/cc XState=21/0
+INIT ZERO v1 flags=0 cmask=0 query: 0 57 len=0 ctxout=1111
+INIT ZERO v1 flags=0 bufadj=0 lenadj=0 buf: 0 57 len=0 ctx=null
+INIT OTHERARCH|CONTROL v1 flags=100001 cmask=0 query: 0 7a len=4ff ctxout=1111
+INIT OTHERARCH|CONTROL v1 flags=100001 bufadj=0 lenadj=0 buf: 1 0 len=4ff ctx=0
+  EX ctxoff=0 OtherArchContextFlags=100001 All=-4d0/4f0 Legacy=-4d0/4d0 XState=21/0
+INIT ALL|0x80 v1 flags=100bf cmask=0 query: 0 57 len=0 ctxout=1111
+INIT ALL|0x80 v1 flags=100bf bufadj=0 lenadj=0 buf: 0 57 len=0 ctx=null
+INIT ALL|0x200 v1 flags=1023f cmask=0 query: 0 57 len=0 ctxout=1111
+INIT ALL|0x200 v1 flags=1023f bufadj=0 lenadj=0 buf: 0 57 len=0 ctx=null
+INIT ALL|EXCEPTION_REQUEST v1 flags=4001003f cmask=0 query: 0 7a len=2ef ctxout=1111
+INIT ALL|EXCEPTION_REQUEST v1 flags=4001003f bufadj=0 lenadj=0 buf: 1 0 len=2ef ctx=0
+  EX ctxoff=0 ContextFlags=4001003f All=-2cc/2ec Legacy=-2cc/2cc XState=21/0
+INIT ALL|EXCEPTION_ACTIVE v1 flags=801003f cmask=0 query: 0 7a len=2ef ctxout=1111
+INIT ALL|EXCEPTION_ACTIVE v1 flags=801003f bufadj=0 lenadj=0 buf: 1 0 len=2ef ctx=0
+  EX ctxoff=0 ContextFlags=801003f All=-2cc/2ec Legacy=-2cc/2cc XState=21/0
+INIT ALL|SERVICE_ACTIVE v1 flags=1001003f cmask=0 query: 0 7a len=2ef ctxout=1111
+INIT ALL|SERVICE_ACTIVE v1 flags=1001003f bufadj=0 lenadj=0 buf: 1 0 len=2ef ctx=0
+  EX ctxoff=0 ContextFlags=1001003f All=-2cc/2ec Legacy=-2cc/2cc XState=21/0
+INIT ALL|UNWOUND_TO_CALL v1 flags=2001003f cmask=0 query: 0 57 len=0 ctxout=1111
+INIT ALL|UNWOUND_TO_CALL v1 flags=2001003f bufadj=0 lenadj=0 buf: 0 57 len=0 ctx=null
+INIT ALL|EXCEPTION_REPORTING v1 flags=8001003f cmask=0 query: 0 7a len=2ef ctxout=1111
+INIT ALL|EXCEPTION_REPORTING v1 flags=8001003f bufadj=0 lenadj=0 buf: 1 0 len=2ef ctx=0
+  EX ctxoff=0 ContextFlags=8001003f All=-2cc/2ec Legacy=-2cc/2cc XState=21/0
+INIT XSTATE|KERNEL_CET v1 flags=100c0 cmask=0 query: 0 57 len=0 ctxout=1111
+INIT XSTATE|KERNEL_CET v1 flags=100c0 bufadj=0 lenadj=0 buf: 0 57 len=0 ctx=null
+INIT ALL|XSTATE v1 flags=1007f cmask=0 query: 0 7a len=46b ctxout=1111
+INIT ALL|XSTATE v1 flags=1007f bufadj=1 lenadj=0 buf: 1 0 len=46b ctx=3
+  EX ctxoff=3 ContextFlags=1007f All=-2cc/43c Legacy=-2cc/2cc XState=30/140 hdr.Mask=0 hdr.CompactionMask=8000000000000007 xstateoff_from_ctx=2fc align64=0
+INIT ALL|XSTATE v1 flags=1007f cmask=0 query: 0 7a len=46b ctxout=1111
+INIT ALL|XSTATE v1 flags=1007f bufadj=8 lenadj=0 buf: 1 0 len=46b ctx=0
+  EX ctxoff=0 ContextFlags=1007f All=-2cc/438 Legacy=-2cc/2cc XState=2c/140 hdr.Mask=0 hdr.CompactionMask=8000000000000007 xstateoff_from_ctx=2f8 align64=0
+INIT ALL|XSTATE v1 flags=1007f cmask=0 query: 0 7a len=46b ctxout=1111
+INIT ALL|XSTATE v1 flags=1007f bufadj=10 lenadj=0 buf: 1 0 len=46b ctx=0
+  EX ctxoff=0 ContextFlags=1007f All=-2cc/430 Legacy=-2cc/2cc XState=24/140 hdr.Mask=0 hdr.CompactionMask=8000000000000007 xstateoff_from_ctx=2f0 align64=0
+INIT ALL|XSTATE v1 flags=1007f cmask=0 query: 0 7a len=46b ctxout=1111
+INIT ALL|XSTATE v1 flags=1007f bufadj=20 lenadj=0 buf: 1 0 len=46b ctx=0
+  EX ctxoff=0 ContextFlags=1007f All=-2cc/460 Legacy=-2cc/2cc XState=54/140 hdr.Mask=0 hdr.CompactionMask=8000000000000007 xstateoff_from_ctx=320 align64=0
+INIT ALL|XSTATE v1 flags=1007f cmask=0 query: 0 7a len=46b ctxout=1111
+INIT ALL|XSTATE v1 flags=1007f bufadj=0 lenadj=-1 buf: 0 7a len=46b ctx=null
+INIT ALL|XSTATE v1 flags=1007f cmask=0 query: 0 7a len=46b ctxout=1111
+INIT ALL|XSTATE v1 flags=1007f bufadj=1 lenadj=40 buf: 1 0 len=46b ctx=3
+  EX ctxoff=3 ContextFlags=1007f All=-2cc/43c Legacy=-2cc/2cc XState=30/140 hdr.Mask=0 hdr.CompactionMask=8000000000000007 xstateoff_from_ctx=2fc align64=0
+INIT ALL|XSTATE v1 flags=1007f cmask=0 query: 0 7a len=46b ctxout=1111
+INIT ALL|XSTATE v1 flags=1007f bufadj=0 lenadj=40 buf: 1 0 len=46b ctx=0
+  EX ctxoff=0 ContextFlags=1007f All=-2cc/440 Legacy=-2cc/2cc XState=34/140 hdr.Mask=0 hdr.CompactionMask=8000000000000007 xstateoff_from_ctx=300 align64=0
+INIT ALL v1 flags=1003f cmask=0 query: 0 7a len=2ef ctxout=1111
+INIT ALL v1 flags=1003f bufadj=1 lenadj=0 buf: 1 0 len=2ef ctx=3
+  EX ctxoff=3 ContextFlags=1003f All=-2cc/2ec Legacy=-2cc/2cc XState=21/0
+INIT ALL v1 flags=1003f cmask=0 query: 0 7a len=2ef ctxout=1111
+INIT ALL v1 flags=1003f bufadj=8 lenadj=0 buf: 1 0 len=2ef ctx=0
+  EX ctxoff=0 ContextFlags=1003f All=-2cc/2ec Legacy=-2cc/2cc XState=21/0
+INIT ALL v1 flags=1003f cmask=0 query: 0 7a len=2ef ctxout=1111
+INIT ALL v1 flags=1003f bufadj=0 lenadj=-1 buf: 0 7a len=2ef ctx=null
+INIT ALL|XSTATE v2 flags=1007f cmask=0 query: 0 7a len=36b ctxout=1111
+INIT ALL|XSTATE v2 flags=1007f bufadj=0 lenadj=0 buf: 1 0 len=36b ctx=0
+  EX ctxoff=0 ContextFlags=1007f All=-2cc/340 Legacy=-2cc/2cc XState=34/40 hdr.Mask=0 hdr.CompactionMask=8000000000000000 xstateoff_from_ctx=300 align64=0
+INIT ALL|XSTATE v2 flags=1007f cmask=7 query: 0 7a len=46b ctxout=1111
+INIT ALL|XSTATE v2 flags=1007f bufadj=0 lenadj=0 buf: 1 0 len=46b ctx=0
+  EX ctxoff=0 ContextFlags=1007f All=-2cc/440 Legacy=-2cc/2cc XState=34/140 hdr.Mask=0 hdr.CompactionMask=8000000000000007 xstateoff_from_ctx=300 align64=0
+INIT ALL|XSTATE v2 flags=1007f cmask=4 query: 0 7a len=46b ctxout=1111
+INIT ALL|XSTATE v2 flags=1007f bufadj=0 lenadj=0 buf: 1 0 len=46b ctx=0
+  EX ctxoff=0 ContextFlags=1007f All=-2cc/440 Legacy=-2cc/2cc XState=34/140 hdr.Mask=0 hdr.CompactionMask=8000000000000004 xstateoff_from_ctx=300 align64=0
+INIT ALL|XSTATE v2 flags=1007f cmask=7 query: 0 7a len=46b ctxout=1111
+INIT ALL|XSTATE v2 flags=1007f bufadj=0 lenadj=0 buf: 1 0 len=46b ctx=0
+  EX ctxoff=0 ContextFlags=1007f All=-2cc/440 Legacy=-2cc/2cc XState=34/140 hdr.Mask=0 hdr.CompactionMask=8000000000000007 xstateoff_from_ctx=300 align64=0
+INIT ALL|XSTATE v2 flags=1007f cmask=3 query: 0 7a len=36b ctxout=1111
+INIT ALL|XSTATE v2 flags=1007f bufadj=0 lenadj=0 buf: 1 0 len=36b ctx=0
+  EX ctxoff=0 ContextFlags=1007f All=-2cc/340 Legacy=-2cc/2cc XState=34/40 hdr.Mask=0 hdr.CompactionMask=8000000000000003 xstateoff_from_ctx=300 align64=0
+INIT ALL|XSTATE v2 flags=1007f cmask=ffffffffffffffff query: 0 7a len=46b ctxout=1111
+INIT ALL|XSTATE v2 flags=1007f bufadj=0 lenadj=0 buf: 1 0 len=46b ctx=0
+  EX ctxoff=0 ContextFlags=1007f All=-2cc/440 Legacy=-2cc/2cc XState=34/140 hdr.Mask=0 hdr.CompactionMask=8000000000000007 xstateoff_from_ctx=300 align64=0
+INIT ALL|XSTATE v2 flags=1007f cmask=4000000000000000 query: 0 7a len=36b ctxout=1111
+INIT ALL|XSTATE v2 flags=1007f bufadj=0 lenadj=0 buf: 1 0 len=36b ctx=0
+  EX ctxoff=0 ContextFlags=1007f All=-2cc/340 Legacy=-2cc/2cc XState=34/40 hdr.Mask=0 hdr.CompactionMask=8000000000000000 xstateoff_from_ctx=300 align64=0
+INIT ALL v2 flags=1003f cmask=7 query: 0 7a len=2ef ctxout=1111
+INIT ALL v2 flags=1003f bufadj=0 lenadj=0 buf: 1 0 len=2ef ctx=0
+  EX ctxoff=0 ContextFlags=1003f All=-2cc/2ec Legacy=-2cc/2cc XState=21/0
+INIT ALL v2 flags=1003f cmask=0 query: 0 7a len=2ef ctxout=1111
+INIT ALL v2 flags=1003f bufadj=0 lenadj=0 buf: 1 0 len=2ef ctx=0
+  EX ctxoff=0 ContextFlags=1003f All=-2cc/2ec Legacy=-2cc/2cc XState=21/0
+INIT ALL|XSTATE v2 flags=1007f cmask=7 query: 0 7a len=46b ctxout=1111
+INIT ALL|XSTATE v2 flags=1007f bufadj=1 lenadj=0 buf: 1 0 len=46b ctx=3
+  EX ctxoff=3 ContextFlags=1007f All=-2cc/43c Legacy=-2cc/2cc XState=30/140 hdr.Mask=0 hdr.CompactionMask=8000000000000007 xstateoff_from_ctx=2fc align64=0
+INIT ALL|XSTATE v2 flags=1007f cmask=7 query: 0 7a len=46b ctxout=1111
+INIT ALL|XSTATE v2 flags=1007f bufadj=0 lenadj=-1 buf: 0 7a len=46b ctx=null
+INIT nulllen AV-c0000005-not-called
+INIT nullbuf_bigLen 0 7a len=46b
+SETUP ca 1 len=46b
+LOCATE initmask id=0 ptr=cc len=a0 err=0
+LOCATE initmask id=1 ptr=16c len=80 err=0
+LOCATE initmask id=2 ptr=340 len=100 err=0
+LOCATE initmask id=3 ptr=null len=cccccccc err=0
+LOCATE initmask id=4 ptr=null len=cccccccc err=0
+LOCATE initmask id=5 ptr=null len=cccccccc err=0
+LOCATE initmask id=6 ptr=null len=cccccccc err=0
+LOCATE initmask id=7 ptr=null len=cccccccc err=0
+LOCATE initmask id=8 ptr=null len=cccccccc err=0
+LOCATE initmask id=9 ptr=null len=cccccccc err=0
+LOCATE initmask id=a ptr=null len=cccccccc err=0
+LOCATE initmask id=b ptr=null len=cccccccc err=0
+LOCATE initmask id=c ptr=null len=cccccccc err=0
+LOCATE initmask id=d ptr=null len=cccccccc err=0
+LOCATE initmask id=e ptr=null len=cccccccc err=0
+LOCATE initmask id=f ptr=null len=cccccccc err=0
+LOCATE initmask id=10 ptr=null len=cccccccc err=0
+LOCATE initmask id=11 ptr=null len=cccccccc err=0
+LOCATE initmask id=12 ptr=null len=cccccccc err=0
+LOCATE initmask id=13 ptr=null len=cccccccc err=0
+LOCATE initmask id=14 ptr=null len=cccccccc err=0
+LOCATE initmask id=2 nulllen ptr=340
+GETMASK fresh_init 1 0 mask=3
+LOCATE enabledmask id=0 ptr=cc len=a0 err=0
+LOCATE enabledmask id=1 ptr=16c len=80 err=0
+LOCATE enabledmask id=2 ptr=340 len=100 err=0
+LOCATE enabledmask id=3 ptr=null len=cccccccc err=0
+LOCATE enabledmask id=4 ptr=null len=cccccccc err=0
+LOCATE enabledmask id=5 ptr=null len=cccccccc err=0
+LOCATE enabledmask id=6 ptr=null len=cccccccc err=0
+LOCATE enabledmask id=7 ptr=null len=cccccccc err=0
+LOCATE enabledmask id=8 ptr=null len=cccccccc err=0
+LOCATE enabledmask id=9 ptr=null len=cccccccc err=0
+LOCATE enabledmask id=a ptr=null len=cccccccc err=0
+LOCATE enabledmask id=b ptr=null len=cccccccc err=0
+LOCATE enabledmask id=c ptr=null len=cccccccc err=0
+LOCATE enabledmask id=d ptr=null len=cccccccc err=0
+LOCATE enabledmask id=e ptr=null len=cccccccc err=0
+LOCATE enabledmask id=f ptr=null len=cccccccc err=0
+LOCATE enabledmask id=10 ptr=null len=cccccccc err=0
+LOCATE enabledmask id=11 ptr=null len=cccccccc err=0
+LOCATE enabledmask id=12 ptr=null len=cccccccc err=0
+LOCATE enabledmask id=13 ptr=null len=cccccccc err=0
+LOCATE enabledmask id=14 ptr=null len=cccccccc err=0
+LOCATE enabledmask id=2 nulllen ptr=340
+LOCATE noxstate_ctx id=0 ptr=cc len=a0 err=0
+LOCATE noxstate_ctx id=1 ptr=16c len=80 err=0
+LOCATE noxstate_ctx id=2 ptr=null len=cccccccc err=0
+LOCATE noxstate_ctx id=3 ptr=null len=cccccccc err=0
+LOCATE noxstate_ctx id=4 ptr=null len=cccccccc err=0
+LOCATE noxstate_ctx id=5 ptr=null len=cccccccc err=0
+LOCATE noxstate_ctx id=6 ptr=null len=cccccccc err=0
+LOCATE noxstate_ctx id=7 ptr=null len=cccccccc err=0
+LOCATE noxstate_ctx id=8 ptr=null len=cccccccc err=0
+LOCATE noxstate_ctx id=9 ptr=null len=cccccccc err=0
+LOCATE noxstate_ctx id=a ptr=null len=cccccccc err=0
+LOCATE noxstate_ctx id=b ptr=null len=cccccccc err=0
+LOCATE noxstate_ctx id=c ptr=null len=cccccccc err=0
+LOCATE noxstate_ctx id=d ptr=null len=cccccccc err=0
+LOCATE noxstate_ctx id=e ptr=null len=cccccccc err=0
+LOCATE noxstate_ctx id=f ptr=null len=cccccccc err=0
+LOCATE noxstate_ctx id=10 ptr=null len=cccccccc err=0
+LOCATE noxstate_ctx id=11 ptr=null len=cccccccc err=0
+LOCATE noxstate_ctx id=12 ptr=null len=cccccccc err=0
+LOCATE noxstate_ctx id=13 ptr=null len=cccccccc err=0
+LOCATE noxstate_ctx id=14 ptr=null len=cccccccc err=0
+LOCATE noxstate_ctx id=2 nulllen ptr=null
+GETMASK noxstate_ctx 1 0 mask=3
+SETMASK noxstate_ctx 4 0 57 flags=1003f
+SETUP init2_cmask4 1 len=46b
+  EX ctxoff=0 ContextFlags=1007f All=-2cc/440 Legacy=-2cc/2cc XState=34/140 hdr.Mask=0 hdr.CompactionMask=8000000000000004 xstateoff_from_ctx=300 align64=0
+LOCATE init2_cmask4 id=0 ptr=cc len=a0 err=0
+LOCATE init2_cmask4 id=1 ptr=16c len=80 err=0
+LOCATE init2_cmask4 id=2 ptr=340 len=100 err=0
+LOCATE init2_cmask4 id=3 ptr=null len=cccccccc err=0
+LOCATE init2_cmask4 id=4 ptr=null len=cccccccc err=0
+LOCATE init2_cmask4 id=5 ptr=null len=cccccccc err=0
+LOCATE init2_cmask4 id=6 ptr=null len=cccccccc err=0
+LOCATE init2_cmask4 id=7 ptr=null len=cccccccc err=0
+LOCATE init2_cmask4 id=8 ptr=null len=cccccccc err=0
+LOCATE init2_cmask4 id=9 ptr=null len=cccccccc err=0
+LOCATE init2_cmask4 id=a ptr=null len=cccccccc err=0
+LOCATE init2_cmask4 id=b ptr=null len=cccccccc err=0
+LOCATE init2_cmask4 id=c ptr=null len=cccccccc err=0
+LOCATE init2_cmask4 id=d ptr=null len=cccccccc err=0
+LOCATE init2_cmask4 id=e ptr=null len=cccccccc err=0
+LOCATE init2_cmask4 id=f ptr=null len=cccccccc err=0
+LOCATE init2_cmask4 id=10 ptr=null len=cccccccc err=0
+LOCATE init2_cmask4 id=11 ptr=null len=cccccccc err=0
+LOCATE init2_cmask4 id=12 ptr=null len=cccccccc err=0
+LOCATE init2_cmask4 id=13 ptr=null len=cccccccc err=0
+LOCATE init2_cmask4 id=14 ptr=null len=cccccccc err=0
+LOCATE init2_cmask4 id=2 nulllen ptr=340
+CAPTURE GetThreadContext(self, ALL|XSTATE, SetMask=enabled) 1 0 flags=1007f getmask: 1 mask=3
+  EX ctxoff=0 ContextFlags=1007f All=-2cc/440 Legacy=-2cc/2cc XState=34/140 hdr.Mask=0 hdr.CompactionMask=8000000000000007 xstateoff_from_ctx=300 align64=0
+CAPTURE GetThreadContext(self, ALL|XSTATE, initmask) 1 0 flags=1007f getmask: 1 mask=3
+  EX ctxoff=0 ContextFlags=1007f All=-2cc/440 Legacy=-2cc/2cc XState=34/140 hdr.Mask=0 hdr.CompactionMask=8000000000000007 xstateoff_from_ctx=300 align64=0
+CAPTURE RtlCaptureContext flags=10007 getmask: 1 0 mask=0
+  EX ctxoff=0 ContextFlags=10007 All=-2cc/440 Legacy=-2cc/2cc XState=34/140 hdr.Mask=4 hdr.CompactionMask=8000000000000007 xstateoff_from_ctx=300 align64=0
+SETMASK in=0 1 0 flags=1007f getmask: 1 mask=3 hdr.Mask=0 hdr.Compaction=8000000000000007
+SETMASK in=4 1 0 flags=1007f getmask: 1 mask=7 hdr.Mask=4 hdr.Compaction=8000000000000007
+SETMASK in=7 1 0 flags=1007f getmask: 1 mask=7 hdr.Mask=4 hdr.Compaction=8000000000000007
+SETMASK in=8 1 0 flags=1007f getmask: 1 mask=3 hdr.Mask=0 hdr.Compaction=8000000000000007
+SETMASK in=f 1 0 flags=1007f getmask: 1 mask=7 hdr.Mask=4 hdr.Compaction=8000000000000007
+SETMASK in=1 1 0 flags=1007f getmask: 1 mask=3 hdr.Mask=0 hdr.Compaction=8000000000000007
+SETMASK in=2 1 0 flags=1007f getmask: 1 mask=3 hdr.Mask=0 hdr.Compaction=8000000000000007
+SETMASK in=3 1 0 flags=1007f getmask: 1 mask=3 hdr.Mask=0 hdr.Compaction=8000000000000007
+SETMASK in=8000000000000000 1 0 flags=1007f getmask: 1 mask=3 hdr.Mask=0 hdr.Compaction=8000000000000007
+SETMASK in=4 1 0 flags=1007f getmask: 1 mask=7 hdr.Mask=4 hdr.Compaction=8000000000000007
+COPY x->x ALL|XSTATE cflags=1007f 1 0 dflags=1007f dgetmask: 1 mask=7 eip_copied=1 eax_copied=1 d_ymmh_5a=1
+COPY x->x ALL cflags=1003f 1 0 dflags=1007f dgetmask: 1 mask=3 eip_copied=1 eax_copied=1 d_ymmh_5a=0
+COPY x->x CONTROL cflags=10001 1 0 dflags=1007f dgetmask: 1 mask=3 eip_copied=1 eax_copied=0 d_ymmh_5a=0
+COPY x->x XSTATE cflags=10040 1 0 dflags=1007f dgetmask: 1 mask=7 eip_copied=0 eax_copied=0 d_ymmh_5a=1
+COPY x->x ALL|XSTATE dmask4 cflags=1007f 1 0 dflags=1007f dgetmask: 1 mask=7 eip_copied=1 eax_copied=1 d_ymmh_5a=1
+COPY x->x ALL|XSTATE smask0 cflags=1007f 1 0 dflags=1007f dgetmask: 1 mask=3 eip_copied=1 eax_copied=1 d_ymmh_5a=0
+COPY x->noX ALL|XSTATE cflags=1007f 0 ea dflags=1003f dgetmask: 1 mask=3 eip_copied=0 eax_copied=0 d_ymmh_5a=ff
+COPY x->noX ALL cflags=1003f 1 0 dflags=1003f dgetmask: 1 mask=3 eip_copied=1 eax_copied=1 d_ymmh_5a=ff
+COPY x->noX XSTATE cflags=10040 0 ea dflags=1003f dgetmask: 1 mask=3 eip_copied=0 eax_copied=0 d_ymmh_5a=ff
+COPY x->CONTROLonly ALL cflags=1003f 1 0 dflags=1003f dgetmask: 1 mask=3 eip_copied=1 eax_copied=1 d_ymmh_5a=ff
+COPY x->x ZERO cflags=0 0 57 dflags=1007f dgetmask: 1 mask=3 eip_copied=0 eax_copied=0 d_ymmh_5a=0
+COPY x->x OTHERARCH cflags=100001 0 57 dflags=1007f dgetmask: 1 mask=3 eip_copied=0 eax_copied=0 d_ymmh_5a=0
+COPY x->x ALL|0x200 cflags=1023f 0 57 dflags=1007f dgetmask: 1 mask=3 eip_copied=0 eax_copied=0 d_ymmh_5a=0
+COPY noX->x ALL|XSTATE cflags=1007f 1 0 dflags=1007f dgetmask: 1 mask=3 eip_copied=1 eax_copied=1 d_ymmh_5a=0

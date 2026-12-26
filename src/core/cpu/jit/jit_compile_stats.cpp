@@ -8,6 +8,7 @@
 /// the JIT register convention.
 
 #include "jit_crash_breadcrumbs.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 
 #include "jit_compiler.hpp"
 #include "jit_emit_internal.hpp"
@@ -82,7 +83,7 @@ std::atomic<u64> g_cold_demoted{0};
 /// delegate-bearing blocks are a large enough share of compiles to be worth
 /// sharing at all.
 bool memo_stats_enabled() noexcept {
-    static const bool on = std::getenv("VITREO_JIT_MEMO_STATS") != nullptr;
+    static const bool on = switches::core_jit::jit_memo_stats.enabled();
     return on;
 }
 
@@ -151,7 +152,7 @@ std::atomic<bool> g_stack_proof_dumped{false};
 
 bool stack_proof_stats_enabled() noexcept {
     static const bool on =
-        std::getenv("VITREO_JIT_STACK_PROOF_STATS") != nullptr;
+        switches::core_jit::jit_stack_proof_stats.enabled();
     return on;
 }
 
@@ -256,7 +257,7 @@ void record_stack_proof_outcome(StackProofOutcome outcome,
 namespace {
 usize memo_ir_cap() noexcept {
     static const usize cap = [] () -> usize {
-        const char* e = std::getenv("VITREO_JIT_MEMO_IR_MB");
+        const char* e = switches::core_jit::jit_memo_ir_mb.c_str();
         usize mb = 192;
         if (e && *e) {
             char* end = nullptr;
@@ -349,14 +350,21 @@ void JitCompileMemo::reset_compile_memo_stats() noexcept {
 }
 
 std::atomic<bool> g_emit_attribution_on{
-    std::getenv("VITREO_JIT_EMIT_ATTRIBUTION") != nullptr};
+    switches::core_jit::jit_emit_attribution.enabled()};
 
 namespace {
 std::array<std::atomic<u64>, EmitAttribution::Count> g_attr_hot{};
 std::array<std::atomic<u64>, EmitAttribution::Count> g_attr_cold{};
 std::atomic<u64> g_attr_blocks{0};
 std::atomic<u64> g_attr_split_blocks{0};
+thread_local std::vector<u8> t_attr_last_tags;
+thread_local usize t_attr_last_hot = 0;
 }  // namespace
+
+void last_block_emit_tags(std::vector<u8>& tags, usize& hot_words) noexcept {
+    tags = t_attr_last_tags;
+    hot_words = t_attr_last_hot;
+}
 
 void set_emit_attribution(bool on) noexcept {
     g_emit_attribution_on.store(on, std::memory_order_relaxed);
@@ -383,6 +391,8 @@ void reset_emit_attribution() noexcept {
 void JitCompiler::attr_commit() noexcept {
     std::array<u64, EmitAttribution::Count> hot{}, cold{};
     const usize split = m_hot_end_pos != 0 ? m_hot_end_pos : m_attr_tags.size();
+    t_attr_last_tags = m_attr_tags;
+    t_attr_last_hot = split;
     for (usize i = 0; i < m_attr_tags.size(); ++i) {
         (i < split ? hot : cold)[m_attr_tags[i]] += 4;
     }

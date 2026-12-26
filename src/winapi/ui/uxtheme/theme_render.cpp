@@ -17,7 +17,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace vitreo::winapi::uxtheme {
+namespace vitreo::winapi::inline uxtheme {
 
 namespace {
 

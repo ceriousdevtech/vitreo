@@ -5,8 +5,8 @@
 
 #include "file_profile_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 FileProfileTable g_file_profile;
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

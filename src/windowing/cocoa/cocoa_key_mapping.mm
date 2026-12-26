@@ -58,7 +58,7 @@ namespace {
 /// IBM PC set-1 scan code for a Windows virtual key.
 ///
 /// The lParam scan-code field must carry a *PC* scan code, not the macOS key
-/// code — they are unrelated numbering schemes ('1' is macOS 18 but PC 0x02).
+/// code -- they are unrelated numbering schemes ('1' is macOS 18 but PC 0x02).
 /// Games from the DOS/early-Windows era frequently identify keys by scan code
 /// for keyboard-layout independence, so a wrong value silently misidentifies
 /// every key. Returns 0 for keys with no set-1 equivalent.
@@ -132,7 +132,7 @@ namespace {
 /// Layout: bits 0-15 repeat count, 16-23 OEM scan code, 24 extended key,
 /// 29 context code (Alt held), 30 previous key state, 31 transition state.
 /// A zero lParam claims "repeat count 0" and, on a key-up, a transition state
-/// that means the key is going *down* — so applications that inspect it see
+/// that means the key is going *down* -- so applications that inspect it see
 /// contradictory input.
 
 /// Windows reports the live Shift/Ctrl state in the wParam of every mouse
@@ -142,7 +142,7 @@ namespace {
 
 } // namespace
 
-// Declared in windowing/cocoa/objc_helpers.h — these must stay out of the
+// Declared in windowing/cocoa/objc_helpers.h -- these must stay out of the
 // anonymous namespace above, which would give them internal linkage and
 // leave the event pump's calls unresolved.
 
@@ -164,7 +164,7 @@ vitreo::u64 mouse_modifier_flags(NSEvent* event) {
 }
 
 // Shared with the cocoa_*.mm translation units through
-// windowing/cocoa/objc_helpers.h, so it must have external linkage —
+// windowing/cocoa/objc_helpers.h, so it must have external linkage --
 // it cannot live in the anonymous namespace above.
 [[nodiscard]] vitreo::u64 key_message_lparam(vitreo::u32 vk,
                                              NSEventModifierFlags flags,
@@ -176,6 +176,15 @@ vitreo::u64 mouse_modifier_flags(NSEvent* event) {
     if (was_down)  lparam |= vitreo::u64{1} << 30;
     if (!key_down) lparam |= vitreo::u64{1} << 31;
     return lparam;
+}
+
+vitreo::u32 vtr_key_message(bool key_down, vitreo::u32 vk, NSEventModifierFlags flags) {
+    constexpr vitreo::u32 kVkMenu = 0x12, kVkF10 = 0x79;
+    const bool alt = (flags & NSEventModifierFlagOption) != 0 &&
+                     (flags & NSEventModifierFlagControl) == 0 && vk != kVkMenu;
+    const bool system = alt || vk == kVkF10;
+    if (key_down) return system ? 0x0104u /* WM_SYSKEYDOWN */ : 0x0100u /* WM_KEYDOWN */;
+    return system ? 0x0105u /* WM_SYSKEYUP */ : 0x0101u /* WM_KEYUP */;
 }
 
 vitreo::u32 vitreo::windowing::CocoaBridge::map_native_keycode_to_windows_vk(

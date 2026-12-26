@@ -9,7 +9,7 @@
 #include <array>
 #include <string_view>
 
-namespace vitreo::winapi::uxtheme {
+namespace vitreo::winapi::inline uxtheme {
 
 #include "winapi/ui/uxtheme/theme_schema.inc"
 

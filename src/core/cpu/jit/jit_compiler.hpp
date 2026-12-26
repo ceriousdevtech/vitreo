@@ -16,8 +16,11 @@
 /// object layout and initialization order, is the order of those includes:
 /// never reorder them or move lines between them.
 
+#include <core/base/parted_map.hpp>
 #include <core/cpu/jit/jit_block.hpp>
 #include <core/cpu/jit/jit_context.hpp>
+#include <core/cpu/jit/stack_window_plan.hpp>
+#include <core/cpu/jit/field_access_plan.hpp>
 #include <core/cpu/jit/lazy_flag_state.hpp>
 #include <core/cpu/jit/jit_code_arena.hpp>
 #include <core/cpu/jit/jit_config.hpp>
@@ -26,13 +29,23 @@
 #include <core/cpu/jit/linear_fault.hpp>
 #include <core/cpu/jit/flag_liveness.hpp>
 #include <core/cpu/jit/translation_store.hpp>
+#include <core/cpu/jit/translation_image.hpp>
+#include <core/memory/guest_image_registry.hpp>
 
+#include <algorithm>
+#include <array>
 #include <chrono>
+#include <cstring>
 #include <cstdio>
 #include <deque>
 #include <functional>
+#include <map>
+#include <memory>
 #include <mutex>
+#include <optional>
+#include <set>
 #include <shared_mutex>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -88,6 +101,10 @@ struct EmitAttribution {
 void set_emit_attribution(bool on) noexcept;
 [[nodiscard]] EmitAttribution emit_attribution() noexcept;
 void reset_emit_attribution() noexcept;
+/// The per-word category tags of the last block this thread compiled with
+/// attribution on (logical emit order), and the word index where its cold
+/// part begins (== size when the block was not split). Diagnostic.
+void last_block_emit_tags(std::vector<u8>& tags, usize& hot_words) noexcept;
 
 class JitCompiler {
 public:
@@ -105,13 +122,31 @@ public:
     /// flag record that within-block liveness elided (see m_elided_span) is
     /// discarded before publication and the block is compiled again with no
     /// record omitted.
-    CompiledBlock* compile(const BasicBlock& block);
+    /// Snapshot callers can require that the current guest bytes still hash
+    /// to the bytes used for decoding before any memo or store publication.
+    CompiledBlock* compile(const BasicBlock& block, std::optional<u64> source_hash = {});
+
+    /// Copy pending fixed guest targets before dispatch consumes the links.
+    void copy_pending_direct_targets(GuestAddr source, std::span<GuestAddr> targets) const {
+        if (targets.empty()) return;
+        const auto links = m_direct_links.find(source);
+        if (links == m_direct_links.end()) return;
+        usize count = 0;
+        for (const auto& link : links->second) {
+            targets[count++] = link.target;
+            if (count == targets.size()) break;
+        }
+    }
 
     /// Publish a just-compiled record into its owning cache block and release
     /// transient compiler metadata when no pre-decoded delegate owns it.
     /// Generated code lives in the process arena; the cache receives every
     /// field needed for dispatch before the temporary record is removed.
     void publish_compiled_block(BasicBlock& block, CompiledBlock& compiled);
+    /// publish_compiled_block without its linking, for compile_stored(): the
+    /// dispatcher may still veto native execution of the inserted block, and
+    /// links it with link_adopted_block() once it has not.
+    void publish_adopted_block(BasicBlock& block, CompiledBlock& compiled);
 
 private:
     /// Direct-link bookkeeping shared by publish_compiled_block() and
@@ -150,7 +185,6 @@ void dump_stack_proof_stats() noexcept;
 struct ColdTailFootprint {
     enum Piece : u32 {
         MemSites,        ///< count of cold memory stubs flushed (not words)
-        MemLean,         ///< JIT-view lean variants
         MemRange,        ///< range-by-fault variants
         MemCrossing,     ///< crossing-by-fault variants
         MemSubpage,      ///< mixed-page sub-page decisions
@@ -190,6 +224,7 @@ struct ColdLazyStats {
     u64 side_exits = 0;          ///< takes that could not materialize
     u64 eager_withdrawn = 0;     ///< blocks withdrawn to recompile eagerly
     u64 mixed_eager = 0;         ///< first takes on a mixed page sent eager
+    u64 mixed_deferred = 0;      ///< of those, left to the block's tier decision
 };
 [[nodiscard]] ColdLazyStats cold_lazy_stats() noexcept;
 void reset_cold_lazy_stats() noexcept;

@@ -1,7 +1,7 @@
 # Tests quarantined from CI. One CTest name per line; '#' starts a comment.
 #
-# Failing at 7166b849 (2026-10-28) in both a clean clone and the dev tree.
-# Each one is a real defect or a stale expectation. Fix it, then delete its line.
+# Failing at 7166b849 in both a clean clone and the dev tree. Each one is a real
+# defect or a stale expectation. Fix it, then delete its line.
 RegistryTest.HkcrMergesUserAndMachineClassesWithUserPriority
 JitExecTest.BackwardJmpEdgeKeepsHopBudget
 JitExecTest.TerminalJccBudgetsOnlyTheBackwardLeg
@@ -70,10 +70,10 @@ NativeMessageWaitTest.NestedHitTestPumpsCannotReverseButtonTransitions
 NativeWindowDragTest.ClientAreaPressNeverMovesTheWindow
 CoreAudioPushVoiceTest.OnePeriodLeadPlaysGapFreeOnTheDevice
 
-# Known product gap, reproducible in the dev tree (2026-11-10): RegOpenKeyEx
-# returns ERROR_CALL_NOT_IMPLEMENTED for a key that has a custom security
-# descriptor (3f17e444e), because there is no registry DACL access check yet;
-# Windows opens it. Implement that check, then delete these.
+# Known product gap, reproducible in the dev tree: RegOpenKeyEx returns
+# ERROR_CALL_NOT_IMPLEMENTED for a key that has a custom security descriptor
+# (3f17e444e), because there is no registry DACL access check yet; Windows
+# opens it. Implement that check, then delete these.
 Bitness/RegKeySecurityTest.SetAppliesTheNamedPartsOfEitherLayout/x86  # GetParam() = false
 Bitness/RegKeySecurityTest.SetAppliesTheNamedPartsOfEitherLayout/x64  # GetParam() = true
 
@@ -87,10 +87,10 @@ CocoaBridgeTest.InputOwningControlOverlayTakesMouse
 CocoaBridgeTest.AppActivationRestoresARefusedMinimizeBeforeActivation
 CocoaBridgeTest.DockSessionNativeChildRestoreAndOwnerHandoff
 
-# Failed on the GitHub macos-26 runner at d511299c (2026-11-10) but pass on the
-# dev Mac, and the runner's output has not been read yet (virtual GPU, virtual
-# CPU FP modes, no audio device, 3 loaded cores). Diagnose from the CI log,
-# fix, then delete each line.
+# Failed on the GitHub macos-26 runner at d511299c but pass on the dev Mac, and
+# the runner's output has not been read yet (virtual GPU, virtual CPU FP modes,
+# no audio device, 3 loaded cores). Diagnose from the CI log, fix, then delete
+# each line.
 MediaStartupTest.PauseStopAndRepeatedRunPreserveTheRenderedPosition
 MediaStartupTest.CompletionIsOncePerRunningTransitionAndRearmedByPause
 MediaStartupTest.VideoOnlyHasNoAudioFailureAndSeekFlushesThePicture

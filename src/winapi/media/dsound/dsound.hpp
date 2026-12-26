@@ -22,6 +22,7 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo { class GuestMemory; }
 namespace vitreo::audio {
@@ -31,11 +32,8 @@ class IAudioCapture;
 class IAudioCaptureStream;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dsound {
 
-class Marshaler;
-
-namespace dsound {
 #include "winapi/media/dsound/dsound_capture_contract.inc"
 
 // Cooperative levels.
@@ -69,7 +67,6 @@ constexpr i32 DSBVOLUME_MIN = -10000;
 constexpr i32 DSBVOLUME_MAX = 0;
 constexpr i32 DSBPAN_LEFT = -10000;
 constexpr i32 DSBPAN_RIGHT = 10000;
-} // namespace dsound
 
 /// Owns DirectSound COM state and maps it onto the frontend-neutral audio
 /// renderer and capture contracts. Contains no platform audio types.
@@ -105,6 +102,15 @@ public:
     [[nodiscard]] u32 enumerate(GuestAddr callback, GuestAddr context, bool wide,
                                 bool capture, bool x64);
     [[nodiscard]] u32 get_device_id(GuestAddr source, GuestAddr destination);
+    /// IDirectSound(8)::Initialize on a playback object.
+    [[nodiscard]] u32 initialize(GuestAddr object, GuestAddr guid);
+    /// True when @p object is a playback object bound to a device. The
+    /// methods of one that is not return DSERR_UNINITIALIZED before looking
+    /// at their arguments (dsound_cocreate_probe).
+    [[nodiscard]] bool is_initialized(GuestAddr object) const;
+    /// DS_OK when @p guid (null for the default) names the playback device,
+    /// else the error DirectSoundCreate reports. Caller holds m_mutex.
+    [[nodiscard]] u32 playback_device_error(GuestAddr guid) const;
     [[nodiscard]] u32 direct_sound_create(GuestAddr guid, GuestAddr output,
                                           GuestAddr outer, bool version8 = false);
     [[nodiscard]] u32 query_interface(GuestAddr object, GuestAddr iid,
@@ -283,6 +289,9 @@ private:
         u64 hwnd{0};
         u32 cooperative_level{0};
         bool version8{false};
+        /// False for an object made by CoCreateInstance until
+        /// IDirectSound::Initialize binds it to a device.
+        bool initialized{true};
     };
 
     struct NotifyPosition {
@@ -292,6 +301,9 @@ private:
 
     struct BufferObject {
         u32 ref_count{1};
+        /// The IDirectSound(8) object that made it: whose cooperative level
+        /// decides what Play and the primary buffer's SetFormat may do.
+        GuestAddr device{0};
         u32 flags{0};
         u32 bytes{0};
         GuestAddr samples{0};   ///< guest-visible PCM ring
@@ -377,7 +389,7 @@ private:
         GuestAddr render{0};
     };
 
-    enum class FactoryClass : u8 { Capture, Capture8, FullDuplex };
+    enum class FactoryClass : u8 { Capture, Capture8, FullDuplex, Playback, Playback8 };
     struct FactoryObject {
         u32 refs{1};
         FactoryClass cls{FactoryClass::Capture};
@@ -469,4 +481,4 @@ private:
 
 [[nodiscard]] DllExports create_dsound_thunks(DirectSoundManager& manager);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dsound

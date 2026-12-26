@@ -18,7 +18,7 @@
 
 namespace vitreo::capsule { class Vfs; }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 class CrtMemoryManager;
 class CrtStringManager;
@@ -71,10 +71,28 @@ void add_crt_token_collate_exports(DllExports& exports, CrtMemoryManager& mem_mg
 
 /// mbstowcs / mbtowc / wctomb / wcstombs_s / btowc / _isctype / iswctype
 /// (crt_string_charset_conversion_registration.cpp).
+/// crt_wctype_ucrt.cpp: wctob, wctype, wctrans, c16rtomb, mbrtoc16, ...
+void add_crt_ucrt_wide_ctype_exports(DllExports& exports, CrtMemoryManager& mem_mgr);
 void add_crt_charset_conversion_exports(DllExports& exports,
                                         CrtMemoryManager& mem_mgr);
 
 /// _atoflt / _fcvt / _ecvt (crt_string_fcvt_registration.cpp).
 void add_crt_fcvt_exports(DllExports& exports, CrtMemoryManager& mem_mgr);
 
-} // namespace vitreo::winapi
+/// memcpy_s / memmove_s / wmemcpy_s / wmemmove_s
+/// (crt_string_memory_registration.cpp).
+void add_crt_secure_memory_exports(DllExports& exports, CrtMemoryManager& mem_mgr);
+
+/// wcstok_s (crt_string_token_registration.cpp).
+void add_crt_wcstok_s_exports(DllExports& exports, CrtMemoryManager& mem_mgr);
+
+/// _i64toa_s / _ui64toa_s / _i64tow_s / _ui64tow_s
+/// (crt_string_locale_registration.cpp).
+void add_crt_i64toa_s_exports(DllExports& exports, CrtMemoryManager& mem_mgr);
+
+/// strtoimax / strtoumax / wcstoimax / wcstoumax and the _l forms of the
+/// strtol family (crt_string_integer_registration.cpp).
+void add_crt_integer_conversion_l_exports(DllExports& exports,
+                                          CrtMemoryManager& mem_mgr);
+
+} // namespace vitreo::winapi::msvcrt

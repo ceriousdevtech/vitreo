@@ -1,0 +1,24 @@
+== x64
+cd_lr ret=00000001 err=0000dead
+hard_rel_rel ret=00000001 err=0000dead
+hard_rel_rel content=[target]
+t_after_h1 links=2
+hard_dot_rel ret=00000001 err=0000dead
+hard_dot_rel content=[target]
+hard_parent_rel ret=00000001 err=0000dead
+hard_parent_rel content=[target]
+hard_drive_rel ret=00000001 err=0000dead
+hard_drive_rel content=[target]
+hard_exists ret=00000000 err=000000b7
+hard_missing ret=00000000 err=00000002
+hard_missing_dir ret=00000000 err=00000003
+hard_dir_target ret=00000000 err=00000005
+hard_null_new ret=00000000 err=00000057
+hard_null_existing ret=00000000 err=00000057
+t_final links=5
+sym_rel_flag0 ret=00000001 err=00000000
+sym_rel_unpriv ret=00000001 err=00000000
+sym_rel_unpriv content=[target]
+sym_rel_cwd_target ret=00000001 err=00000000
+sym_rel_cwd_target content=<none>
+sym_bad_flags ret=00000001 err=00000000

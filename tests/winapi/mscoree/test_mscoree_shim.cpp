@@ -42,6 +42,60 @@ TEST(MscoreeExports, BothBitnessesHave125ExportsFrom17To142) {
     }
 }
 
+// Which runtime starts a managed EXE (mscoree_shim.hpp "Mono as the capsule's
+// .NET Framework"): Microsoft's shim whenever it can bind one, Mono only for
+// what it cannot, and Microsoft's again when there is nothing else so the
+// failure is reported the way Windows reports it.
+TEST(MscoreeExeRuntime, MicrosoftRuntimeWinsWheneverItCanRunTheImage) {
+    using winapi::mscoree::ExeRuntime;
+    using winapi::mscoree::ExeRuntimeFacts;
+    using winapi::mscoree::choose_exe_runtime;
+    ExeRuntimeFacts f;
+    f.mono_installed = true;
+
+    f.metadata_version = "v4.0.30319";
+    f.net4_installed = true;
+    EXPECT_EQ(choose_exe_runtime(f), ExeRuntime::Microsoft);
+    f.net4_installed = false;
+    EXPECT_EQ(choose_exe_runtime(f), ExeRuntime::Mono);
+
+    // Built for CLR 2.0: needs the 2.0 runtime itself (and the v4 shim).
+    f.metadata_version = "v2.0.50727";
+    f.net4_installed = true;
+    f.built_for_installed = false;
+    EXPECT_EQ(choose_exe_runtime(f), ExeRuntime::Mono);
+    f.built_for_installed = true;
+    EXPECT_EQ(choose_exe_runtime(f), ExeRuntime::Microsoft);
+    f.net4_installed = false;   // no shim implementation: nothing can bind it
+    EXPECT_EQ(choose_exe_runtime(f), ExeRuntime::Mono);
+
+    // A 2.0 image whose configuration accepts a v4 runtime runs on .NET 4.
+    f.built_for_installed = false;
+    f.net4_installed = true;
+    f.config_supports_v4 = true;
+    EXPECT_EQ(choose_exe_runtime(f), ExeRuntime::Microsoft);
+
+    // Without Mono every case is Microsoft's, to succeed or to fail.
+    f = ExeRuntimeFacts{};
+    f.metadata_version = "v2.0.50727";
+    EXPECT_EQ(choose_exe_runtime(f), ExeRuntime::Microsoft);
+    f.net4_installed = true;
+    EXPECT_EQ(choose_exe_runtime(f), ExeRuntime::Microsoft);
+}
+
+TEST(MscoreeExeRuntime, ConfigurationSupportedRuntimeVersionFour) {
+    using winapi::mscoree::config_supports_v4;
+    EXPECT_TRUE(config_supports_v4(
+        "<configuration><startup><supportedRuntime version=\"v4.0\" sku=\".NETFramework,Version=v4.0\"/></startup></configuration>"));
+    EXPECT_TRUE(config_supports_v4(
+        "<startup>\n  <supportedRuntime version=\"v2.0.50727\"/>\n  <supportedRuntime  version = 'v4.0.30319' />\n</startup>"));
+    EXPECT_FALSE(config_supports_v4("<startup><supportedRuntime version=\"v2.0.50727\"/></startup>"));
+    EXPECT_FALSE(config_supports_v4("<startup><!-- <supportedRuntime version=\"v4.0\"/> --></startup>"));
+    EXPECT_FALSE(config_supports_v4("<configuration><runtime><probing privatePath=\"bin\"/></runtime></configuration>"));
+    EXPECT_FALSE(config_supports_v4(""));
+    EXPECT_FALSE(config_supports_v4("<startup><!-- unterminated <supportedRuntime version=\"v4.0\"/>"));
+}
+
 TEST(MscoreeExports, CorExeMainOrdinalsDifferByBitness) {
     // SysWOW64: 137 _CorExeMain2, 138 _CorExeMain; System32: the reverse.
     EXPECT_EQ(find(false, "_CorExeMain")->ordinal, 138);
@@ -223,6 +277,37 @@ TEST(MscoreeShim, NoFrameworkInstalledFails) {
     EXPECT_EQ(shim2.forward_target(none, exp(false, "_CorExeMain")), 0u);
     EXPECT_TRUE(none.loads.empty());
     EXPECT_EQ(CLR_E_SHIM_RUNTIMEEXPORT, 0x80131701u);
+}
+
+// The line a supervisor reads to offer Mono (mscoree_shim.hpp): written only
+// when neither a Microsoft runtime nor Mono can run the image.
+TEST(MscoreeShim, RuntimeNeededLine) {
+    ExeRuntimeFacts f;
+    f.metadata_version = "v2.0.50727";
+    f.net4_installed = true;  // .NET 4 alone does not run a v2 image
+    EXPECT_FALSE(microsoft_can_run(f));
+    EXPECT_EQ(runtime_needed_line(f, false, "C:\\Program Files (x86)\\App\\a b.exe"),
+              "[vitreo] runtime-needed: mono arch=x86 clr=v2.0.50727 image=C:\\Program Files (x86)\\App\\a b.exe");
+    EXPECT_EQ(runtime_needed_line(f, true, "C:\\a.exe"),
+              "[vitreo] runtime-needed: mono arch=x64 clr=v2.0.50727 image=C:\\a.exe");
+
+    ExeRuntimeFacts with_mono = f;
+    with_mono.mono_installed = true;
+    EXPECT_TRUE(runtime_needed_line(with_mono, false, "C:\\a.exe").empty());
+
+    ExeRuntimeFacts v2_runtime = f;
+    v2_runtime.built_for_installed = true;
+    EXPECT_TRUE(microsoft_can_run(v2_runtime));
+    EXPECT_TRUE(runtime_needed_line(v2_runtime, false, "C:\\a.exe").empty());
+
+    ExeRuntimeFacts config_v4 = f;
+    config_v4.config_supports_v4 = true;
+    EXPECT_TRUE(runtime_needed_line(config_v4, false, "C:\\a.exe").empty());
+
+    ExeRuntimeFacts v4_image;  // a .NET 4 image in a capsule with no .NET at all
+    v4_image.metadata_version = "v4.0.30319";
+    EXPECT_EQ(runtime_needed_line(v4_image, true, "C:\\a.exe"),
+              "[vitreo] runtime-needed: mono arch=x64 clr=v4.0.30319 image=C:\\a.exe");
 }
 
 }  // namespace

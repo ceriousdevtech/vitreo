@@ -10,7 +10,7 @@ namespace vitreo::windowing {
 class HwndManager;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msctf {
 
 /// Association stored by SetInputScope / SetInputScopes / SetInputScopes2 /
 /// SetInputScopeXML (Learn: inputscope.h). Absent means the window has no
@@ -31,4 +31,4 @@ struct StoredInputScope {
 
 DllExports create_msctf_thunks(windowing::HwndManager* hwnd_mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msctf

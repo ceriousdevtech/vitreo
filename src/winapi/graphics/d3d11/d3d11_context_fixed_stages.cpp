@@ -14,7 +14,7 @@
 #include "winapi/graphics/d3d11/d3d11_internal.hpp"
 #include "winapi/graphics/d3d11/d3d11_texel_encode.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/contracts/gpu_resource.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -32,7 +32,7 @@
 #include <set>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 void D3D11Manager::context_fixed_stage_method(Marshaler& m, usize slot,
                                               GuestAddr self) {
@@ -42,9 +42,9 @@ void D3D11Manager::context_fixed_stage_method(Marshaler& m, usize slot,
         auto& state = m_context_states[self];
         GuestAddr layout = m.arg_ptr(1);
         if (layout != 0) {
-            auto next = m_input_layouts.find(layout);
-            if (next == m_input_layouts.end()) layout = 0;
-            else ++next->second.ref_count;
+            auto next = m_input_layouts.find_live(layout);
+            if (next == nullptr) layout = 0;
+            else (void)next->ref_count.retain();
         }
         const GuestAddr previous = state.input_layout;
         state.input_layout = layout;
@@ -72,12 +72,12 @@ void D3D11Manager::context_fixed_stage_method(Marshaler& m, usize slot,
             // here; the stride and offset are recorded anyway (measured:
             // "m vb set while cs uavB bound: vb1: - strides 4").
             if (buf != 0) {
-                auto next = m_buffers.find(buf);
-                if (next == m_buffers.end() ||
+                auto next = m_buffers.find_live(buf);
+                if (next == nullptr ||
                     bound_output_overlaps(state, buffer_subresources(buf))) {
                     buf = 0;
                 } else {
-                    ++next->second.ref_count;
+                    (void)next->ref_count.retain();
                 }
             }
             const GuestAddr previous = state.vertex_buffers[start + i];
@@ -101,12 +101,12 @@ void D3D11Manager::context_fixed_stage_method(Marshaler& m, usize slot,
         auto& state = m_context_states[self];
         GuestAddr buffer = m.arg_ptr(1);
         if (buffer != 0) {
-            auto next = m_buffers.find(buffer);
-            if (next == m_buffers.end() ||
+            auto next = m_buffers.find_live(buffer);
+            if (next == nullptr ||
                 bound_output_overlaps(state, buffer_subresources(buffer))) {
                 buffer = 0;
             } else {
-                ++next->second.ref_count;
+                (void)next->ref_count.retain();
             }
         }
         const GuestAddr previous = state.index_buffer;
@@ -136,7 +136,7 @@ void D3D11Manager::context_fixed_stage_method(Marshaler& m, usize slot,
     }
     case 34: {
         // OMSetRenderTargetsAndUnorderedAccessViews(NumRTVs, ppRTVs, pDSV,
-        //   UAVStartSlot, NumUAVs, ppUAVs, pUAVInitialCounts) — Learn slot 34.
+        //   UAVStartSlot, NumUAVs, ppUAVs, pUAVInitialCounts) -- Learn slot 34.
         //
         // Either half can be told to keep what is already bound:
         // D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL and
@@ -166,9 +166,9 @@ void D3D11Manager::context_fixed_stage_method(Marshaler& m, usize slot,
         const GuestAddr next_blend_state = m.arg_ptr(1);
         if (next_blend_state != state.blend_state) {
             if (next_blend_state != 0) {
-                auto next = m_blend_states.find(next_blend_state);
-                if (next != m_blend_states.end()) {
-                    ++next->second.ref_count;
+                auto next = m_blend_states.find_live(next_blend_state);
+                if (next != nullptr) {
+                    (void)next->ref_count.retain();
                 }
             }
             const GuestAddr previous = state.blend_state;
@@ -194,9 +194,9 @@ void D3D11Manager::context_fixed_stage_method(Marshaler& m, usize slot,
         auto& state = m_context_states[self];
         GuestAddr next_state = m.arg_ptr(1);
         if (next_state != 0) {
-            auto next = m_depth_stencil_states.find(next_state);
-            if (next == m_depth_stencil_states.end()) next_state = 0;
-            else ++next->second.ref_count;
+            auto next = m_depth_stencil_states.find_live(next_state);
+            if (next == nullptr) next_state = 0;
+            else (void)next->ref_count.retain();
         }
         const GuestAddr previous = state.depth_stencil_state;
         state.depth_stencil_state = next_state;
@@ -217,9 +217,9 @@ void D3D11Manager::context_fixed_stage_method(Marshaler& m, usize slot,
         auto& state = m_context_states[self];
         GuestAddr next_state = m.arg_ptr(1);
         if (next_state != 0) {
-            auto next = m_rasterizer_states.find(next_state);
-            if (next == m_rasterizer_states.end()) next_state = 0;
-            else ++next->second.ref_count;
+            auto next = m_rasterizer_states.find_live(next_state);
+            if (next == nullptr) next_state = 0;
+            else (void)next->ref_count.retain();
         }
         const GuestAddr previous = state.rasterizer_state;
         state.rasterizer_state = next_state;
@@ -301,4 +301,4 @@ void D3D11Manager::context_fixed_stage_method(Marshaler& m, usize slot,
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

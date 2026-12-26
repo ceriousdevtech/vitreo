@@ -11,22 +11,20 @@
 ///
 /// These implement the same contracts directly against CPU and guest memory,
 /// then fall through to the standard thunk RET emulation. The observable
-/// behavior must stay identical to the registered handlers — this is an
+/// behavior must stay identical to the registered handlers -- this is an
 /// optimization, and any divergence is a bug in the fast path rather than a
 /// documented difference.
 
 #include <vitreo/common.hpp>
 #include <functional>
 #include <memory>
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
 class GuestMemory;
 namespace cpu { struct CpuState; }
 namespace winapi {
-class ThunkRegistry;
-class CriticalSectionManager;
-class SyncManager;
-class Marshaler;
+struct HostCall;
 }
 } // namespace vitreo
 
@@ -71,8 +69,8 @@ struct FastThunkAddrs {
     GuestAddr try_enter_critical_section{0};
     GuestAddr fgetc{0};
     GuestAddr ungetc{0};
-    const std::function<void(winapi::Marshaler&)>* fgetc_handler{nullptr};
-    const std::function<void(winapi::Marshaler&)>* ungetc_handler{nullptr};
+    const winapi::HostCall* fgetc_handler{nullptr};
+    const winapi::HostCall* ungetc_handler{nullptr};
     std::shared_ptr<const void> membership_probe;
     bool resolved{false};
 };
@@ -95,7 +93,7 @@ void set_fast_thunk_sync_manager(winapi::SyncManager* mgr);
 void resolve_fast_thunks(FastThunkAddrs& f, const winapi::ThunkRegistry& reg);
 
 /// True for thunks worth a reduced-bookkeeping dispatch even though they are
-/// not handled inline — hot enough that full hostcall recording dominates.
+/// not handled inline -- hot enough that full hostcall recording dominates.
 [[nodiscard]] bool is_lean_hot_thunk(GuestAddr rip, const FastThunkAddrs& f);
 
 /// Whether @p rip is a thunk maybe_fast_thunk_call serves inline. It may still
@@ -120,7 +118,7 @@ void maybe_clobber_x86_thunk_callee_stack(cpu::CpuState& cpu, GuestMemory& memor
 
 /// Handle the call inline if `cpu.rip` is a fast-path thunk.
 ///
-/// @return true when handled — the caller must not also dispatch it.
+/// @return true when handled -- the caller must not also dispatch it.
 [[nodiscard]] bool maybe_fast_thunk_call(cpu::CpuState& cpu, GuestMemory& memory,
                                          const FastThunkAddrs& f);
 

@@ -13,13 +13,13 @@ enum CapsuleClassifier {
     ///
     /// Comparison is component-wise on the canonical path, so `capsules/demo`
     /// and `capsules/demo-old` are never confused, and only files under a
-    /// capsule's `drives/<letter>/` tree count — registry, logs, mount metadata
+    /// capsule's `drives/<letter>/` tree count -- registry, logs, mount metadata
     /// and runtime state are not executable roots.
     ///
     /// The caller is responsible for passing a canonical URL
     /// (`PEInspector.canonicalize`). A symlink outside a capsule that resolves
     /// into one is therefore owned by that capsule, and a symlink inside a
-    /// capsule that resolves outside it is external — which is what the
+    /// capsule that resolves outside it is external -- which is what the
     /// runtime will actually open in both cases.
     static func owningCapsule(of url: URL, capsuleRoot: URL) -> String? {
         let rootComponents = normalizedComponents(capsuleRoot)

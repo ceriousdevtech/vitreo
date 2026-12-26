@@ -4,7 +4,7 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/common/gamepad_hid_report.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/system/hid/hid.hpp"
 #include <gtest/gtest.h>
 using namespace vitreo;
@@ -298,12 +298,13 @@ TEST_F(GamepadHidParser,ReportDataX64) {verify_report_data(true);}
 TEST_F(GamepadHidParser,ValuesAndUsagesX86) {verify_values_and_usages(false);}
 TEST_F(GamepadHidParser,ValuesAndUsagesX64) {verify_values_and_usages(true);}
 
-#include "winapi/kernel32/filesystem/file.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/kernel32/filesystem/file_exports.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 #include "winapi/system/ntdll/ntdll_internal.hpp"
 #include "winapi/system/setupapi/setupapi_internal.hpp"
 #include "winapi/media/xinput/xinput.hpp"
@@ -622,7 +623,12 @@ protected:
         EXPECT_EQ(get_last_error(),error_codes::ERROR_INVALID_USER_BUFFER);
         EXPECT_EQ(memory.read_u32(0x12000).value(),l.sizeof_HIDD_ATTRIBUTES);
         set_last_error(0xdead);EXPECT_EQ(call("HidD_GetProductString",{handle,0x13000,128}),1u);EXPECT_EQ(get_last_error(),0xdeadu);
-        EXPECT_EQ(memory.read_u16(0x13000).value(),'V');
+        {
+            // The XUSB Gamepad HID collection's Windows product name, NUL-terminated UTF-16.
+            const std::string_view expected="Controller (XBOX 360 For Windows)";
+            for(usize i=0;i<=expected.size();++i)
+                EXPECT_EQ(memory.read_u16(0x13000+i*2).value(),i<expected.size() ? static_cast<u16>(expected[i]) : 0u) << i;
+        }
         EXPECT_EQ(call("HidD_GetNumInputBuffers",{handle,0x14000}),1u);EXPECT_EQ(memory.read_u32(0x14000).value(),32u);
         for(u32 size:{0u,1u,513u}) {EXPECT_EQ(call("HidD_SetNumInputBuffers",{handle,size}),0u);EXPECT_EQ(get_last_error(),87u);}
         EXPECT_EQ(call("HidD_SetNumInputBuffers",{handle,2}),1u);

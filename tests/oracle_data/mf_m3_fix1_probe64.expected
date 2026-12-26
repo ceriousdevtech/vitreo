@@ -1,0 +1,170 @@
+== Environment
+probe: mf_m3_fix1_probe
+bits: 64
+os: 10.0.26200
+session: ssh
+com: MTA
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+== Input holding
+AAC refs configure -> 00000000
+AAC refs sample before ProcessInput: 1
+AAC refs ProcessInput AU 0 -> 00000000 sample refs=2
+AAC refs ProcessOutput after AU 0 -> c00d6d72 AU 0 refs=1
+AAC refs ProcessInput AU 1 -> 00000000 AU 0 refs=1 AU 1 refs=2
+AAC refs GetOutputStatus with AU 1 held -> 00000000 flags=0x1
+AAC refs GetInputStatus with AU 1 held -> 00000000 flags=0x0
+AAC refs ProcessInput AU 2 with AU 1 held -> c00d36b5 AU 2 refs=1
+AAC refs ProcessOutput after AU 1 -> 00000000 AU 1 refs=1
+AAC refs GetOutputStatus after the pull -> 00000000 flags=0x0
+AAC refs ProcessInput AU 2 -> 00000000 AU 2 refs=2
+AAC refs COMMAND_FLUSH with AU 2 in -> 00000000 AU 2 refs=1
+AAC refs ProcessInput AU 2 after flush -> 00000000 AU 2 refs=2
+AAC refs SetInputType with AU 2 in -> 00000000 AU 2 refs=2
+AAC refs ProcessInput AU 2 after SetInputType -> c00d36b5 AU 2 refs=2
+AAC refs SetInputType(NULL) with AU 2 in -> 00000000 AU 2 refs=2
+AAC refs configure again -> 00000000
+AAC refs ProcessInput AU 2 before release -> c00d36b5 AU 2 refs=2
+AAC refs after the MFT's release: AU 2 refs=1
+AAC status walk ProcessInput AU 0 -> 00000000 GetOutputStatus -> 00000000 flags=0x1
+AAC status walk pull 0 -> c00d6d72 GetOutputStatus -> 00000000 flags=0x0
+AAC status walk ProcessInput AU 1 -> 00000000 GetOutputStatus -> 00000000 flags=0x1
+AAC status walk pull 1 -> 00000000 GetOutputStatus -> 00000000 flags=0x0
+AAC status walk ProcessInput AU 2 -> 00000000 GetOutputStatus -> 00000000 flags=0x1
+AAC status walk pull 2 -> 00000000 GetOutputStatus -> 00000000 flags=0x0
+AAC status walk COMMAND_DRAIN -> 00000000 GetOutputStatus -> 00000000 flags=0x0
+AAC status walk drain pull -> 00000000 GetOutputStatus -> 00000000 flags=0x0
+AAC more ProcessInput before any type -> c00d6d60 refs=1
+AAC more after configure: refs=1
+AAC more after flush: refs=1
+AAC more ProcessInput AU 0 -> 00000000 refs=2
+AAC more configure aac_lc44m with AU 0 in -> 00000000 refs=2
+AAC more ProcessInput aac_lc44m AU 0 -> c00d36b5
+AAC more pull 0 after the type change -> c00d6d72 AU 0 refs=1
+AAC more ProcessInput 4 AUs -> 00000000 refs=2
+AAC more 4 AUs pull 0 -> c00d6d72 refs=1
+MP3 refs configure -> 00000000
+MP3 refs sample before ProcessInput: 1
+MP3 refs ProcessInput AU 0 -> 00000000 sample refs=2
+MP3 refs ProcessOutput after AU 0 -> c00d6d72 AU 0 refs=1
+MP3 refs ProcessInput AU 1 -> 00000000 AU 0 refs=1 AU 1 refs=2
+MP3 refs GetOutputStatus with AU 1 held -> 80004001 flags=0xcc
+MP3 refs GetInputStatus with AU 1 held -> 00000000 flags=0x0
+MP3 refs ProcessInput AU 2 with AU 1 held -> c00d36b5 AU 2 refs=1
+MP3 refs ProcessOutput after AU 1 -> 00000000 AU 1 refs=1
+MP3 refs GetOutputStatus after the pull -> 80004001 flags=0xcc
+MP3 refs ProcessInput AU 2 -> 00000000 AU 2 refs=2
+MP3 refs COMMAND_FLUSH with AU 2 in -> 00000000 AU 2 refs=1
+MP3 refs ProcessInput AU 2 after flush -> 00000000 AU 2 refs=2
+MP3 refs SetInputType with AU 2 in -> 00000000 AU 2 refs=2
+MP3 refs ProcessInput AU 2 after SetInputType -> c00d36b5 AU 2 refs=2
+MP3 refs SetInputType(NULL) with AU 2 in -> 00000000 AU 2 refs=2
+MP3 refs configure again -> 00000000
+MP3 refs ProcessInput AU 2 before release -> c00d36b5 AU 2 refs=2
+MP3 refs after the MFT's release: AU 2 refs=1
+MP3 more ProcessInput before any type -> 00000000 refs=2
+MP3 more after configure: refs=2
+MP3 more after flush: refs=1
+MP3 more ProcessInput AU 0 -> 00000000 refs=2
+MP3 more configure mp3_22m with AU 0 in -> 00000000 refs=2
+MP3 more ProcessInput mp3_22m AU 0 -> c00d36b5
+MP3 more pull 0 after the type change -> c00d6d72 AU 0 refs=1
+MP3 more ProcessInput 4 AUs -> 00000000 refs=2
+MP3 more 4 AUs pull 0 -> 00000000 refs=1
+MP3 more 4 AUs pull 1 -> c00d6d72 refs=1
+== MP3 DMO holding and flags
+MP3 DMO refs buffer before ProcessInput: 1
+MP3 DMO refs ProcessInput AU 0 -> 00000000 refs=2
+MP3 DMO refs ProcessOutput AU 0 -> 00000001 flags=0x1 time=-1 len=-1 bytes=0
+MP3 DMO refs after ProcessOutput: AU 0 refs=1
+MP3 DMO refs ProcessOutput again -> 00000001 flags=0x0 time=-1 len=-1 bytes=0
+MP3 DMO refs after the second ProcessOutput: AU 0 refs=1
+MP3 DMO refs ProcessInput AU 1 -> 00000000 refs=2
+MP3 DMO refs Flush -> 00000000
+MP3 DMO refs after Flush: AU 1 refs=1
+MP3 DMO refs ProcessInput AU 1 before CLEAR -> 00000000 refs=2
+MP3 DMO refs SetInputType CLEAR with input held -> 00000000
+MP3 DMO refs after CLEAR: AU 1 refs=2
+MP3 DMO refs GetInputStatus after CLEAR -> 00000000 flags=0x0
+MP3 DMO refs SetInputType after CLEAR -> 00000000
+MP3 DMO refs GetInputStatus after the new input type -> 00000000 flags=0x0
+MP3 DMO refs ProcessOutput after the new input type -> 00000001 flags=0x1 time=-1 len=-1 bytes=0
+MP3 DMO refs after that ProcessOutput: AU 1 refs=1
+MP3 DMO refs ProcessInput AU 1 before a new type -> 00000000 refs=2
+MP3 DMO refs SetInputType with input held -> 00000000
+MP3 DMO refs after SetInputType: AU 1 refs=2
+MP3 DMO refs GetInputStatus after SetInputType -> 00000000 flags=0x0
+MP3 DMO refs ProcessOutput after SetInputType -> 00000001 flags=0x1 time=-1 len=-1 bytes=0
+MP3 DMO refs SetOutputType 1 with input held -> 00000000
+MP3 DMO refs after SetOutputType: AU 1 refs=2
+MP3 DMO refs ProcessOutput after SetOutputType -> 00000001 flags=0x1 time=-1 len=-1 bytes=0
+MP3 DMO refs ProcessInput AU 1 before release -> 00000000 refs=2
+MP3 DMO refs after the object's release: AU 1 refs=1
+MP3 DMO flags ProcessInput 0x10 time=1000000 len=555555 -> 00000000 input status=0x0
+MP3 DMO flags ProcessOutput after input 0x10 -> 00000001 flags=0x1 time=-1 len=-1 bytes=0
+MP3 DMO flags ProcessInput 0x20 time=1000000 len=555555 -> 00000000 input status=0x0
+MP3 DMO flags ProcessOutput after input 0x20 -> 00000001 flags=0x1 time=-1 len=-1 bytes=0
+MP3 DMO flags ProcessInput 0x100 time=1000000 len=555555 -> 00000000 input status=0x0
+MP3 DMO flags ProcessOutput after input 0x100 -> 00000001 flags=0x1 time=-1 len=-1 bytes=0
+MP3 DMO flags ProcessInput 0x10000 time=1000000 len=555555 -> 00000000 input status=0x0
+MP3 DMO flags ProcessOutput after input 0x10000 -> 00000001 flags=0x1 time=-1 len=-1 bytes=0
+MP3 DMO flags ProcessInput 0x80000000 time=1000000 len=555555 -> 00000000 input status=0x0
+MP3 DMO flags ProcessOutput after input 0x80000000 -> 00000001 flags=0x1 time=-1 len=-1 bytes=0
+MP3 DMO flags ProcessInput 0x6 time=1000000 len=555555 -> 00000000 input status=0x0
+MP3 DMO flags ProcessOutput after input 0x6 -> 00000001 flags=0x1 time=-1 len=-1 bytes=0
+MP3 DMO flags ProcessInput 0x4 time=1000000 len=555555 -> 00000000 input status=0x0
+MP3 DMO flags ProcessOutput after input 0x4 -> 00000001 flags=0x1 time=-1 len=-1 bytes=0
+MP3 DMO flags ProcessInput 0x8 time=1000000 len=555555 -> 00000000 input status=0x0
+MP3 DMO flags ProcessOutput after input 0x8 -> 00000001 flags=0x1 time=-1 len=-1 bytes=0
+MP3 DMO flags ProcessOutput 0x2 -> 00000001 flags=0x1 time=-1 len=-1 bytes=0
+MP3 DMO flags ProcessOutput 0 after 0x2 -> 00000001 flags=0x0 time=-1 len=-1 bytes=0
+MP3 DMO flags ProcessOutput 0x4 -> 00000001 flags=0x1 time=-1 len=-1 bytes=0
+MP3 DMO flags ProcessOutput 0 after 0x4 -> 00000001 flags=0x0 time=-1 len=-1 bytes=0
+MP3 DMO flags ProcessOutput 0x100 -> 00000001 flags=0x1 time=-1 len=-1 bytes=0
+MP3 DMO flags ProcessOutput 0 after 0x100 -> 00000001 flags=0x0 time=-1 len=-1 bytes=0
+MP3 DMO flags ProcessOutput 0x80000000 -> 00000001 flags=0x1 time=-1 len=-1 bytes=0
+MP3 DMO flags ProcessOutput 0 after 0x80000000 -> 00000001 flags=0x0 time=-1 len=-1 bytes=0
+MP3 DMO timelength 0 ProcessInput AU 2 flags=0x2 -> 00000000
+MP3 DMO timelength 0 ProcessOutput after AU 2 -> 00000001 flags=0x1 time=-1 len=-1 bytes=0
+MP3 DMO timelength 0 ProcessInput AU 3 flags=0x2 -> 00000000
+MP3 DMO timelength 0 ProcessOutput after AU 3 -> 00000000 flags=0x7 time=1261224 len=402721 bytes=14208
+MP3 DMO timelength 0 ProcessInput AU 4 flags=0x2 -> 00000000
+MP3 DMO timelength 0 ProcessOutput after AU 4 -> 00000000 flags=0x7 time=1522448 len=261224 bytes=9216
+MP3 DMO timelength 1 ProcessInput AU 2 flags=0x6 -> 00000000
+MP3 DMO timelength 1 ProcessOutput after AU 2 -> 00000001 flags=0x1 time=-1 len=-1 bytes=0
+MP3 DMO timelength 1 ProcessInput AU 3 flags=0x6 -> 00000000
+MP3 DMO timelength 1 ProcessOutput after AU 3 -> 00000000 flags=0x7 time=1261224 len=402721 bytes=14208
+MP3 DMO timelength 1 ProcessInput AU 4 flags=0x6 -> 00000000
+MP3 DMO timelength 1 ProcessOutput after AU 4 -> 00000000 flags=0x7 time=1522448 len=261224 bytes=9216
+== MPEG input holding
+MPEG refs configure -> 00000000
+MPEG refs sample before ProcessInput: 1
+MPEG refs ProcessInput AU 0 -> 00000000 sample refs=2
+MPEG refs ProcessOutput after AU 0 -> 00000000 AU 0 refs=2
+MPEG refs ProcessInput AU 1 -> 00000000 AU 0 refs=1 AU 1 refs=2
+MPEG refs GetOutputStatus with AU 1 held -> 00000000 flags=0x1
+MPEG refs GetInputStatus with AU 1 held -> 00000000 flags=0x0
+MPEG refs ProcessInput AU 2 with AU 1 held -> c00d36b5 AU 2 refs=1
+MPEG refs ProcessOutput after AU 1 -> 00000000 AU 1 refs=2
+MPEG refs GetOutputStatus after the pull -> 00000000 flags=0x0
+MPEG refs ProcessInput AU 2 -> 00000000 AU 2 refs=2
+MPEG refs COMMAND_FLUSH with AU 2 in -> 00000000 AU 2 refs=1
+MPEG refs ProcessInput AU 2 after flush -> 00000000 AU 2 refs=2
+MPEG refs SetInputType with AU 2 in -> 00000000 AU 2 refs=2
+MPEG refs ProcessInput AU 2 after SetInputType -> c00d36b5 AU 2 refs=2
+MPEG refs SetInputType(NULL) with AU 2 in -> 00000000 AU 2 refs=2
+MPEG refs configure again -> 00000000
+MPEG refs ProcessInput AU 2 before release -> c00d36b5 AU 2 refs=2
+MPEG refs after the MFT's release: AU 2 refs=1
+MPEG more ProcessInput before any type -> c00d6d60 refs=1
+MPEG more after configure: refs=1
+MPEG more after flush: refs=1
+MPEG more ProcessInput AU 0 -> 00000000 refs=2
+MPEG more configure mp2_24m with AU 0 in -> 00000000 refs=2
+MPEG more ProcessInput mp2_24m AU 0 -> c00d36b5
+MPEG more pull 0 after the type change -> c00d6d61 AU 0 refs=2
+MPEG more ProcessInput 4 AUs -> 00000000 refs=2
+MPEG more 4 AUs pull 0 -> 00000000 refs=2
+MPEG more 4 AUs pull 1 -> 00000000 refs=2
+MPEG more 4 AUs pull 2 -> 00000000 refs=2
+MPEG more 4 AUs pull 3 -> 00000000 refs=2
+MPEG more 4 AUs pull 4 -> c00d6d72 refs=1

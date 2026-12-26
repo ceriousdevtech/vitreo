@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/winapi/kernel32 (module/ excluded). No
+// include guard: this file is included several times with different
+// VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// --- process ---------------------------------------------------------------
+
+// Read on every child launch, never latched; an empty value appends nothing
+// (the site tests the first character).
+VITREO_SWITCH(child_append_cmdline, "VITREO_CHILD_APPEND_CMDLINE", String,
+              String, nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Text appended to the command line of every child process")
+// Read on every child launch, never latched.
+VITREO_SWITCH(createprocess_diag, "VITREO_CREATEPROCESS_DIAG", Flag, Present,
+              Off, EveryCall, NoMarker, User, NoEmitter,
+              "Log each process creation request: image, command line, flags, "
+              "environment")
+VITREO_SWITCH(delayload_diag, "VITREO_DELAYLOAD_DIAG", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Log the details of a raised delay-load module/procedure-not-found "
+              "exception")
+// Read on every termination request, never latched.
+VITREO_SWITCH(process_termination_trace, "VITREO_PROCESS_TERMINATION_TRACE",
+              Flag, Present, Off, EveryCall, NoMarker, User, NoEmitter,
+              "Log every process termination request with its caller and stack "
+              "words")
+
+// --- filesystem ------------------------------------------------------------
+
+VITREO_SWITCH(file_trace, "VITREO_FILE_TRACE", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Trace every WriteFile call (too many for plain VITREO_TRACE)")
+// The site also requires a non-empty value before it searches for the text.
+VITREO_SWITCH(hostcall_write_marker, "VITREO_HOSTCALL_WRITE_MARKER", String,
+              String, nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Dump the hostcall ring when a guest write contains this text")
+VITREO_SWITCH(log_fileio, "VITREO_LOG_FILEIO", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log CreateFile, ReadFile, SetFilePointer and file-mapping calls "
+              "with their return addresses in one ordered [fileio] log")
+// The site keeps its own base-0 parse, default and cap, and aborts on bad text.
+VITREO_SWITCH(pipe_diag_bytes, "VITREO_PIPE_DIAG_BYTES", String, String,
+              nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Bytes of each pipe payload to log (default 2048, capped at 65536)")
+// An empty value means stderr; a path must contain %p (the site aborts if not).
+VITREO_SWITCH(pipe_diag_file, "VITREO_PIPE_DIAG_FILE", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Per-process output file for the pipe diagnostics; %p is the pid")
+// Read by the constructor of the global profile table, before main.
+VITREO_SWITCH(profile_files, "VITREO_PROFILE_FILES", Flag, NonEmptyNotFirst0,
+              Off, StaticInit, NoMarker, User, NoEmitter,
+              "Profile FileManager create/read/write calls and print totals at "
+              "exit")
+VITREO_SWITCH(write_dump, "VITREO_WRITE_DUMP", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Print a preview of the bytes of every WriteFile call")
+
+// --- memory ----------------------------------------------------------------
+
+// The site ORs this with VITREO_ENABLE_DIAG_LOGS (a shared name, still raw)
+// behind its own static.
+VITREO_SWITCH(file_mapping_diag, "VITREO_FILE_MAPPING_DIAG", Flag, Present,
+              Off, FirstUse, NoMarker, User, NoEmitter,
+              "Log file-mapping and view operations")
+VITREO_SWITCH(log_valloc, "VITREO_LOG_VALLOC", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log VirtualAlloc(Ex), VirtualFree and VirtualProtect calls")
+VITREO_SWITCH(log_vquery, "VITREO_LOG_VQUERY", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log every VirtualQuery answer")
+VITREO_SWITCH(log_writewatch, "VITREO_LOG_WRITEWATCH", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Log the shape of every GetWriteWatch answer")
+// Declared as the user sets it; the site reads !enabled().
+VITREO_SWITCH(no_section_image_alias, "VITREO_NO_SECTION_IMAGE_ALIAS", Flag,
+              Present, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Do not let a section's other views alias its mapped image")
+
+// --- synchronization, system -----------------------------------------------
+
+VITREO_SWITCH(initonce_diag, "VITREO_INITONCE_DIAG", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Log the InitOnce state machine")
+// The site also ORs this with VITREO_TRACE (a shared name, still raw).
+VITREO_SWITCH(qpc_diag, "VITREO_QPC_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log the callers of the time-query thunks")
+
+VITREO_SWITCH(iocp_diag_posts, "VITREO_IOCP_DIAG_POSTS", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Log every completion packet queued to and taken from an I/O "
+              "completion port")
+VITREO_SWITCH(iocp_diag, "VITREO_IOCP_DIAG", Flag, NonEmptyNotFirst0, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Trace overlapped I/O stages through I/O completion ports")
+VITREO_SWITCH(iocp_diag_pid, "VITREO_IOCP_DIAG_PID", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Only trace this process id")
+VITREO_SWITCH(iocp_diag_object, "VITREO_IOCP_DIAG_OBJECT", String, String,
+              nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Only trace this kernel object id")
+VITREO_SWITCH(iocp_diag_ov, "VITREO_IOCP_DIAG_OV", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Only trace this OVERLAPPED address")
+// Read on every call, never latched.
+VITREO_SWITCH(iocp_diag_dump_ping_callback,
+              "VITREO_IOCP_DIAG_DUMP_PING_CALLBACK", Flag, Present, Off,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Dump the hostcall ring when the traced ping callback is "
+              "observed")
+
+// --- compatibility capture (winapi/system/ntdll/io/compat_capture.hpp) ------
+VITREO_SWITCH(capture_dir, "VITREO_CAPTURE_DIR", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Directory for the compatibility captures; each process writes "
+              "<name>.<pid>.opens.log / .pipe.log there. Unset: no capture")
+VITREO_SWITCH(capture_opens, "VITREO_CAPTURE_OPENS", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Capture every CreateFile/NtCreateFile/NtOpenFile path, access, "
+              "disposition, result and caller (module+rva)")
+VITREO_SWITCH(capture_pipe, "VITREO_CAPTURE_PIPE", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Capture every byte read or written on pipes whose name contains "
+              "this text (case-insensitive), e.g. Launcher_Pipe")
+VITREO_SWITCH(capture_process, "VITREO_CAPTURE_PROCESS", String, String,
+              nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Comma-separated host process names to capture in (substring, "
+              "case-insensitive); unset: every process")

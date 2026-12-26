@@ -5,18 +5,27 @@
 #include "winapi/com/combase/combase.hpp"
 #include "winapi/com/combase/combase_internal.hpp"
 #include "winapi/com/ole32/com_core.hpp"
+#include "winapi/core/export_table.hpp"
+#include "winapi/core/thunk_registry.hpp"
 
 #include <mutex>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline combase {
 
-DllExports create_combase_thunks(CombaseManager& manager, ComCoreManager& com) {
-    DllExports exports;
-    exports.entries.reserve(34);
+namespace {
 
+/// One manager lock for every guest entry (CombaseManager::api_mutex()).
+void combase_api_locked(void* wctx, HostCall inner, Marshaler& m) {
+    auto& manager = *static_cast<CombaseManager*>(wctx);
+    std::scoped_lock lock(manager.api_mutex());
+    inner(m);
+}
+
+/// Windows Runtime initialization, activation and apartment exports.
+void add_runtime_exports(DllExports& exports, CombaseManager& manager, ComCoreManager& com) {
     // HRESULT RoInitialize(RO_INIT_TYPE initType)
     // Learn: initializes the Windows Runtime *and* the calling thread's COM
-    // apartment — RO_INIT_SINGLETHREADED an STA, RO_INIT_MULTITHREADED an MTA.
+    // apartment -- RO_INIT_SINGLETHREADED an STA, RO_INIT_MULTITHREADED an MTA.
     // It shares the apartment and the initialize count with CoInitializeEx, so
     // it must go through the same per-thread state: a guest that enters its MTA
     // only through RoInitialize otherwise reads "no apartment" out of its TEB.
@@ -80,6 +89,10 @@ DllExports create_combase_thunks(CombaseManager& manager, ComCoreManager& com) {
     exports.entries.push_back({"RoUnregisterForApartmentShutdown", 0, [&com](Marshaler& m) {
         m.set_return(com.ro_unregister_for_apartment_shutdown(m, m.arg_ptr(0)));
     }, 4});
+}
+
+/// HSTRING exports.
+void add_hstring_exports(DllExports& exports, CombaseManager& manager) {
     exports.entries.push_back({"WindowsCompareStringOrdinal", 0,
         [&manager](Marshaler& m) {
             manager.impl_WindowsCompareStringOrdinal(m);
@@ -117,7 +130,10 @@ DllExports create_combase_thunks(CombaseManager& manager, ComCoreManager& com) {
         [&manager](Marshaler& m) {
             manager.impl_WindowsIsStringEmpty(m);
         }, 4});
+}
 
+/// Restricted error info and IInspectable vtable exports.
+void add_error_and_inspectable_exports(DllExports& exports, CombaseManager& manager) {
     exports.entries.push_back({"RoOriginateLanguageException", 0,
         [](Marshaler& m) {
             (void)m.arg(0);
@@ -157,6 +173,10 @@ DllExports create_combase_thunks(CombaseManager& manager, ComCoreManager& com) {
         }, 8});
     exports.entries.push_back({"_Combase_GetTrustLevel", 0,
         [&manager](Marshaler& m) { manager.impl_GetTrustLevel(m); }, 8});
+}
+
+/// Globalization, vector, activation factory and JSON vtable exports.
+void add_globalization_vector_json_exports(DllExports& exports, CombaseManager& manager) {
     exports.entries.push_back({"_Combase_GetCalendars", 0,
         [&manager](Marshaler& m) { manager.impl_GetCalendars(m); }, 8});
     exports.entries.push_back({"_Combase_GetClocks", 0,
@@ -221,6 +241,10 @@ DllExports create_combase_thunks(CombaseManager& manager, ComCoreManager& com) {
         [&manager](Marshaler& m) { manager.impl_JsonObjectGetNamedNumber(m); }, 12});
     exports.entries.push_back({"_Combase_JsonObject_GetNamedBoolean", 0,
         [&manager](Marshaler& m) { manager.impl_JsonObjectGetNamedBoolean(m); }, 12});
+}
+
+/// Bluetooth, async-operation, radio and weak-reference vtable exports.
+void add_bluetooth_async_radio_exports(DllExports& exports, CombaseManager& manager) {
     exports.entries.push_back({"_Combase_BT_GetDeviceSelector", 0,
         [&manager](Marshaler& m) { manager.impl_BluetoothStaticsGetDeviceSelector(m); }, 8});
     exports.entries.push_back({"_Combase_BT_FromIdAsync", 0,
@@ -275,6 +299,10 @@ DllExports create_combase_thunks(CombaseManager& manager, ComCoreManager& com) {
         [&manager](Marshaler& m) { manager.impl_GetWeakReference(m); }, 8});
     exports.entries.push_back({"_Combase_WeakReference_Resolve", 0,
         [&manager](Marshaler& m) { manager.impl_WeakReferenceResolve(m); }, 12});
+}
+
+/// Toast, key credential, view settings, pen and app capability exports.
+void add_toast_keycred_view_exports(DllExports& exports, CombaseManager& manager) {
     exports.entries.push_back({"_Combase_Toast_CreateToastNotifier", 0,
         [&manager](Marshaler& m) { manager.impl_ToastCreateNotifier(m); }, 8});
     exports.entries.push_back({"_Combase_Toast_CreateToastNotifierWithId", 0,
@@ -301,6 +329,10 @@ DllExports create_combase_thunks(CombaseManager& manager, ComCoreManager& com) {
         [&manager](Marshaler& m) { manager.impl_AppCapabilityCreate(m); }, 12});
     exports.entries.push_back({"_Combase_AppCapability_CreateForUser", 0,
         [&manager](Marshaler& m) { manager.impl_AppCapabilityCreateForUser(m); }, 20});
+}
+
+/// System media transport controls and display updater vtable exports.
+void add_smtc_display_updater_exports(DllExports& exports, CombaseManager& manager) {
     exports.entries.push_back({"_Combase_SMTC_GetForWindow", 0,
         [&manager](Marshaler& m) { manager.impl_SmtcGetForWindow(m); }, 16});
     exports.entries.push_back({"_Combase_SMTC_get_PlaybackStatus", 0,
@@ -387,6 +419,10 @@ DllExports create_combase_thunks(CombaseManager& manager, ComCoreManager& com) {
         [&manager](Marshaler& m) { manager.impl_DuClearAll(m); }, 4});
     exports.entries.push_back({"_Combase_DU_Update", 0,
         [&manager](Marshaler& m) { manager.impl_DuUpdate(m); }, 4});
+}
+
+/// Music properties, SMTC2, capability access, launcher and URI exports.
+void add_music_smtc2_uri_exports(DllExports& exports, CombaseManager& manager) {
     exports.entries.push_back({"_Combase_Music_get_Title", 0,
         [&manager](Marshaler& m) { m.set_return(manager.music_get_string(m, 0)); }, 8});
     exports.entries.push_back({"_Combase_Music_put_Title", 0,
@@ -423,6 +459,10 @@ DllExports create_combase_thunks(CombaseManager& manager, ComCoreManager& com) {
         [&manager](Marshaler& m) { manager.impl_UriCreate(m); }, 12});
     exports.entries.push_back({"_Combase_Uri_GetText", 0,
         [&manager](Marshaler& m) { manager.impl_UriGetText(m); }, 8});
+}
+
+/// Timeline properties and SMTC2 repeat/shuffle exports.
+void add_timeline_exports(DllExports& exports, CombaseManager& manager) {
     // 135-144: ISystemMediaTransportControlsTimelineProperties, vtable order.
     // 145-148: ISystemMediaTransportControls2 AutoRepeatMode / ShuffleEnabled.
     exports.entries.push_back({"_Combase_Timeline_get_StartTime", 0,
@@ -453,17 +493,116 @@ DllExports create_combase_thunks(CombaseManager& manager, ComCoreManager& com) {
         [&manager](Marshaler& m) { manager.impl_Smtc2GetShuffleEnabled(m); }, 8});
     exports.entries.push_back({"_Combase_SMTC2_put_ShuffleEnabled", 0,
         [&manager](Marshaler& m) { manager.impl_Smtc2PutShuffleEnabled(m); }, 8});
+}
+
+/// Windows.UI.ViewManagement.UISettings exports, 149-168 (combase.cpp has
+/// the slot map).
+void add_uisettings_exports(DllExports& exports, CombaseManager& manager) {
+    using U = CombaseManager::UiU32;
+    using S = CombaseManager::UiSize;
+    using B = CombaseManager::UiBool;
+    const auto u32_getter = [&](const char* name, U property) {
+        exports.entries.push_back({name, 0, [&manager, property](Marshaler& m) {
+            manager.impl_UISettingsGetU32(m, property);
+        }, 8});
+    };
+    const auto size_getter = [&](const char* name, S property) {
+        exports.entries.push_back({name, 0, [&manager, property](Marshaler& m) {
+            manager.impl_UISettingsGetSize(m, property);
+        }, 8});
+    };
+    const auto bool_getter = [&](const char* name, B property) {
+        exports.entries.push_back({name, 0, [&manager, property](Marshaler& m) {
+            manager.impl_UISettingsGetBool(m, property);
+        }, 8});
+    };
+    u32_getter("_Combase_UISettings_get_HandPreference", U::HandPreference);
+    size_getter("_Combase_UISettings_get_CursorSize", S::Cursor);
+    size_getter("_Combase_UISettings_get_ScrollBarSize", S::ScrollBar);
+    size_getter("_Combase_UISettings_get_ScrollBarArrowSize", S::ScrollBarArrow);
+    size_getter("_Combase_UISettings_get_ScrollBarThumbBoxSize", S::ScrollBarThumbBox);
+    u32_getter("_Combase_UISettings_get_MessageDuration", U::MessageDuration);
+    bool_getter("_Combase_UISettings_get_AnimationsEnabled", B::AnimationsEnabled);
+    bool_getter("_Combase_UISettings_get_CaretBrowsingEnabled", B::CaretBrowsingEnabled);
+    u32_getter("_Combase_UISettings_get_CaretBlinkRate", U::CaretBlinkRate);
+    u32_getter("_Combase_UISettings_get_CaretWidth", U::CaretWidth);
+    u32_getter("_Combase_UISettings_get_DoubleClickTime", U::DoubleClickTime);
+    u32_getter("_Combase_UISettings_get_MouseHoverTime", U::MouseHoverTime);
+    exports.entries.push_back({"_Combase_UISettings_UIElementColor", 0,
+        [&manager](Marshaler& m) { manager.impl_UISettingsUIElementColor(m); }, 12});
+    exports.entries.push_back({"_Combase_UISettings_get_TextScaleFactor", 0,
+        [&manager](Marshaler& m) { manager.impl_UISettingsGetTextScaleFactor(m); }, 8});
+    exports.entries.push_back({"_Combase_UISettings_AddEvent", 0,
+        [&manager](Marshaler& m) { manager.impl_UISettingsAddEvent(m, true); }, 12});
+    // EventRegistrationToken is 8 bytes on the x86 stack.
+    exports.entries.push_back({"_Combase_UISettings_RemoveEvent", 0,
+        [&manager](Marshaler& m) { manager.impl_UISettingsRemoveEvent(m); }, 12});
+    exports.entries.push_back({"_Combase_UISettings_GetColorValue", 0,
+        [&manager](Marshaler& m) { manager.impl_UISettingsGetColorValue(m); }, 12});
+    bool_getter("_Combase_UISettings_get_AdvancedEffectsEnabled", B::AdvancedEffectsEnabled);
+    exports.entries.push_back({"_Combase_UISettings4_AddEvent", 0,
+        [&manager](Marshaler& m) { manager.impl_UISettingsAddEvent(m, false); }, 12});
+    bool_getter("_Combase_UISettings_get_AutoHideScrollBars", B::AutoHideScrollBars);
+    // 169-170: Windows.Storage.ApplicationData statics.
+    exports.entries.push_back({"_Combase_ApplicationData_get_Current", 0,
+        [&manager](Marshaler& m) { manager.impl_ApplicationDataGetCurrent(m); }, 8});
+    exports.entries.push_back({"_Combase_ApplicationData_GetForUserAsync", 0,
+        [&manager](Marshaler& m) { manager.impl_ApplicationDataGetForUserAsync(m); }, 12});
+}
+
+}  // namespace
+
+DllExports create_combase_thunks(CombaseManager& manager, ComCoreManager& com) {
+    DllExports exports;
+    exports.entries.reserve(34);
+
+    add_runtime_exports(exports, manager, com);
+    add_hstring_exports(exports, manager);
+    add_error_and_inspectable_exports(exports, manager);
+    add_globalization_vector_json_exports(exports, manager);
+    add_bluetooth_async_radio_exports(exports, manager);
+    add_toast_keycred_view_exports(exports, manager);
+    add_smtc_display_updater_exports(exports, manager);
+    add_music_smtc2_uri_exports(exports, manager);
+    add_timeline_exports(exports, manager);
+    add_uisettings_exports(exports, manager);
+    manager.set_export_call([&com](Marshaler& m, const char* dll, const char* name,
+                                   std::initializer_list<u64> args) {
+        return com.call_guest_export(m, dll, name, args);
+    });
     // One manager lock for every guest entry (CombaseManager::api_mutex()):
     // WinRT activation, HSTRING and object-lifetime calls are free-threaded by
     // contract, and every object here lives in the manager's shared maps.
-    for (ExportEntry& entry : exports.entries) {
-        entry.handler = [&manager, inner = std::move(entry.handler)](
-                            Marshaler& m) {
-            std::scoped_lock lock(manager.api_mutex());
-            inner(m);
-        };
+    wrap_each(exports, &combase_api_locked, &manager, &wrap_every_entry);
+    // COM core functions combase.dll exports and ole32.dll forwards to it
+    // (ole32's export table: "ForwardedTo: combase..."). One implementation:
+    // each runs ole32's handler on the caller's own arguments, outside the
+    // combase manager lock (they never touch combase state).
+    struct Forward { const char* name; u16 stdcall_bytes; };
+    static constexpr Forward kForwards[] = {
+        {"CoCreateFreeThreadedMarshaler", 8},  // (LPUNKNOWN, LPUNKNOWN*)
+        {"CoIncrementMTAUsage", 4},            // (CO_MTA_USAGE_COOKIE*)
+        {"CoTaskMemAlloc", 4},                 // (SIZE_T)
+        {"CoTaskMemFree", 4},                  // (LPVOID)
+        {"RoGetAgileReference", 16},           // (AgileReferenceOptions, REFIID, IUnknown*, IAgileReference**)
+    };
+    for (const Forward& f : kForwards) {
+        exports.entries.push_back({f.name, 0, [&com, name = f.name](Marshaler& m) {
+            ThunkRegistry* thunks = com.thunk_registry();
+            if (thunks != nullptr) {
+                auto address = thunks->get_thunk_address("ole32.dll", name);
+                if (address.is_ok()) {
+                    auto handler = thunks->resolve_handler(address.value());
+                    if (handler.is_ok()) {
+                        (*handler.value())(m);
+                        return;
+                    }
+                }
+            }
+            m.set_return(0x8000FFFFu);  // E_UNEXPECTED: ole32 is not registered
+        }, f.stdcall_bytes});
     }
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::combase

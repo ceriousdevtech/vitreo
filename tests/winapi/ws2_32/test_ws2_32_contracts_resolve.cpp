@@ -7,6 +7,8 @@
 
 #include "ws2_32_contract_fixture.hpp"
 
+#include <cctype>
+
 using namespace vitreo;
 using namespace vitreo::winapi;
 
@@ -118,7 +120,7 @@ TEST_P(Ws2ContractTest, GetServEntriesUseGuestLayoutAndWindowsDatabase) {
 // fails WSAEFAULT unless namelen > strlen(name); the name resolves.
 TEST_P(Ws2ContractTest, GetHostNameIsMachineNameAndResolves) {
     startup();
-    const std::string host = mgr_.host_name();  // "VITREO" without a provider
+    const std::string host = mgr_.host_name();  // the Mac's DNS host name without a provider
     const u64 n = host.size();
     EXPECT_EQ(call("gethostname", {kData, n + 1}), 0u);
     EXPECT_EQ(str(kData), host);
@@ -133,7 +135,10 @@ TEST_P(Ws2ContractTest, GetHostNameIsMachineNameAndResolves) {
     EXPECT_EQ(call("GetHostNameW", {kData, 256}), 0u);
     EXPECT_EQ(mem_.read_u16(kData).value(), static_cast<u16>(host[0]));
     // gethostname_resolves / gethostbyname_own: rc=0, non-NULL, AF_INET.
-    put_str(kData + 0x100, "vitreo");
+    // Its own name in another case resolves too (the match is case-blind).
+    std::string other_case = host;
+    for (char& c : other_case) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    put_str(kData + 0x100, other_case.c_str());
     EXPECT_EQ(call("getaddrinfo", {kData + 0x100, 0, 0, kData + 0x200}), 0u);
     EXPECT_NE(ptr(kData + 0x200), 0u);
     const u64 he = call("gethostbyname", {kData + 0x100});
@@ -257,7 +262,7 @@ TEST_P(Ws2ContractTest, WsaAsyncGetHostByNamePostsHostentAndCancel) {
     EXPECT_EQ(addrtype, 2u);  // AF_INET
     EXPECT_EQ(static_cast<u32>(call("WSACancelAsyncRequest", {handle})),
               0xFFFFFFFFu);
-    EXPECT_EQ(wsa_error(), 10022u);  // WSAEINVAL — already completed
+    EXPECT_EQ(wsa_error(), 10022u);  // WSAEINVAL -- already completed
     EXPECT_EQ(static_cast<u32>(call("WSACancelAsyncRequest", {0})), 0xFFFFFFFFu);
     EXPECT_EQ(wsa_error(), 10022u);
 }
@@ -340,6 +345,107 @@ TEST_P(Ws2ContractTest, GetNameInfoWWritesWideStrings) {
     EXPECT_EQ(mem_.read_u16(serv).value(), u16{'8'});
     EXPECT_EQ(mem_.read_u16(serv + 2).value(), u16{'0'});
     EXPECT_EQ(mem_.read_u16(serv + 4).value(), 0u);
+}
+
+// gethostbyaddr, https://learn.microsoft.com/en-us/windows/win32/api/winsock/nf-winsock-gethostbyaddr
+// Error codes from winsock2.h: WSAEFAULT 10014, WSAEINVAL 10022,
+// WSAEAFNOSUPPORT 10047, WSANOTINITIALISED 10093. Families from ws2def.h:
+// AF_INET 2, AF_INET6 23. HOSTENT layout from winsock2.h: h_addrtype at
+// 2*sizeof(void*), h_length right after it, h_addr_list at 12 (x86) / 24 (x64).
+// Reverse-lookup names differ per host, so only the structure is asserted.
+TEST_P(Ws2ContractTest, GetHostByAddrReturnsIpv4AndIpv6Hostent) {
+    const u32 w = is64() ? 8 : 4;
+    const GuestAddr v4 = kData, v6 = kData + 0x40;
+    const u8 loop4_bytes[4] = {127, 0, 0, 1};
+    u8 loop6_bytes[16] = {};
+    loop6_bytes[15] = 1;  // ::1
+    (void)mem_.write_bytes(v4, loop4_bytes, 4);
+    (void)mem_.write_bytes(v6, loop6_bytes, 16);
+
+    // Learn: WSANOTINITIALISED before WSAStartup.
+    EXPECT_EQ(call("gethostbyaddr", {v4, 4, 2}), 0u);
+    EXPECT_EQ(wsa_error(), 10093u);
+    startup();
+
+    auto check = [&](u64 he, u16 family, u16 length, const u8* want) {
+        ASSERT_NE(he, 0u);
+        const GuestAddr h = static_cast<GuestAddr>(he);
+        EXPECT_FALSE(str(static_cast<GuestAddr>(ptr(h))).empty());
+        EXPECT_EQ(mem_.read_u16(h + 2 * w).value(), family);
+        EXPECT_EQ(mem_.read_u16(h + 2 * w + 2).value(), length);
+        const GuestAddr list = static_cast<GuestAddr>(ptr(h + (is64() ? 24 : 12)));
+        ASSERT_NE(list, 0u);
+        const GuestAddr a0 = static_cast<GuestAddr>(ptr(list));
+        ASSERT_NE(a0, 0u);
+        for (u32 i = 0; i < length; ++i) {
+            EXPECT_EQ(mem_.read_u8(a0 + i).value(), want[i]) << i;
+        }
+        EXPECT_EQ(ptr(list + w), 0u);
+    };
+    check(call("gethostbyaddr", {v4, 4, 2}), 2, 4, loop4_bytes);
+    check(call("gethostbyaddr", {v6, 16, 23}), 23, 16, loop6_bytes);
+
+    // Learn WSAEINVAL: AF_INET6 with len not equal to an IPv6 address size.
+    EXPECT_EQ(call("gethostbyaddr", {v6, 4, 23}), 0u);
+    EXPECT_EQ(wsa_error(), 10022u);
+    EXPECT_EQ(call("gethostbyaddr", {v6, 17, 23}), 0u);
+    EXPECT_EQ(wsa_error(), 10022u);
+    // Learn WSAEFAULT: addr not valid user address space, or len too small.
+    EXPECT_EQ(call("gethostbyaddr", {0, 16, 23}), 0u);
+    EXPECT_EQ(wsa_error(), 10014u);
+    EXPECT_EQ(call("gethostbyaddr", {v4, 3, 2}), 0u);
+    EXPECT_EQ(wsa_error(), 10014u);
+    EXPECT_EQ(call("gethostbyaddr", {0, 4, 2}), 0u);
+    EXPECT_EQ(wsa_error(), 10014u);
+    // Learn WSAEAFNOSUPPORT: the type is not supported.
+    EXPECT_EQ(call("gethostbyaddr", {v4, 4, 99}), 0u);
+    EXPECT_EQ(wsa_error(), 10047u);
+}
+
+// tools/oracle_probe/iphlp_legacy_probe pton, pton_narrow, pton_before_startup:
+// no WSAStartup needed; only InetPtonW sets an error for text it refuses.
+TEST_P(Ws2ContractTest, TextToAddress) {
+    constexpr GuestAddr kNarrow = kData + 0x100, kWide = kData + 0x200, kAddress = kData + 0x300;
+    const struct { u32 family; const char* text; int rc; u32 error; std::vector<u8> address; } kCases[] = {
+        {2, "127.0.0.1", 1, 0xDEAD, {127, 0, 0, 1}},
+        {2, "127.1", 0, 10022, {}},
+        {2, "01.2.3.4", 0, 10022, {}},
+        {2, "1.2.3.4 ", 0, 10022, {}},
+        {2, "0x7f.0.0.1", 0, 10022, {}},
+        {2, "::1", 0, 10022, {}},
+        {2, "", 0, 10022, {}},
+        {23, "::1", 1, 0xDEAD, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}},
+        {23, "::ffff:1.2.3.4", 1, 0xDEAD, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 1, 2, 3, 4}},
+        {23, "[::1]", 0, 10022, {}},
+        {23, "fe80::1%5", 0, 10022, {}},
+        {23, "127.0.0.1", 0, 10022, {}},
+        {30, "::1", -1, 10047, {}},
+        {99, "127.0.0.1", -1, 10047, {}},
+    };
+    for (const auto& c : kCases) {
+        const usize size = std::strlen(c.text) + 1;
+        for (usize i = 0; i < size; ++i) {
+            ASSERT_TRUE(mem_.write_u8(kNarrow + i, static_cast<u8>(c.text[i])).is_ok());
+            ASSERT_TRUE(mem_.write_u16(kWide + i * 2, static_cast<u8>(c.text[i])).is_ok());
+        }
+        for (const char* name : {"inet_pton", "InetPtonW"}) {
+            SCOPED_TRACE(std::string(name) + " " + c.text);
+            const std::vector<u8> before(20, 0xCC);
+            ASSERT_TRUE(mem_.write_bytes(kAddress, before.data(), before.size()).is_ok());
+            (void)call("WSASetLastError", {0xDEAD});
+            const GuestAddr text = name[0] == 'i' ? kNarrow : kWide;
+            EXPECT_EQ(static_cast<int>(call(name, {c.family, text, kAddress})), c.rc);
+            EXPECT_EQ(wsa_error(), c.rc == 0 && name[0] == 'i' ? 0xDEADu : c.error);
+            std::vector<u8> after(20), expected = before;
+            std::copy(c.address.begin(), c.address.end(), expected.begin());
+            ASSERT_TRUE(mem_.read_bytes(kAddress, after.data(), after.size()).is_ok());
+            EXPECT_EQ(after, expected);
+            for (const auto& [from, to] : {std::pair{GuestAddr{0}, kAddress}, std::pair{text, GuestAddr{0}}}) {
+                EXPECT_EQ(static_cast<int>(call(name, {2, from, to})), -1);
+                EXPECT_EQ(wsa_error(), 10014u);
+            }
+        }
+    }
 }
 
 }  // namespace

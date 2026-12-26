@@ -6,6 +6,7 @@
 ///        Metal pixel-format size helpers (compressed_block_bytes,
 ///        bytes_per_pixel).
 
+#include "graphics/contracts/format_emulated_list.hpp"
 #include <vitreo/common.hpp>
 
 namespace vitreo::graphics {
@@ -118,8 +119,7 @@ enum class PixelFormat : u32 {
 
     // Packed 16-bit and shared-exponent colour formats (MTLPixelFormat.h:
     // B5G6R5Unorm = 40, ABGR4Unorm = 42, BGR5A1Unorm = 43, RGB9E5Float = 93).
-    // Measured on an Apple GPU (2026-09-28 contract audit, area 08, with
-    // MTLTexture.replace + read): B5G6R5Unorm and BGR5A1Unorm store their
+    // Measured on an Apple GPU: B5G6R5Unorm and BGR5A1Unorm store their
     // components at exactly the bit positions of DXGI B5G6R5_UNORM and
     // B5G5R5A1_UNORM (B in bits 0-4), and RGB9E5Float decodes the D3D11.3
     // spec example 0x999320c8 to (6.25, 12.5, 3.125). ABGR4Unorm holds A in
@@ -153,6 +153,58 @@ enum class PixelFormat : u32 {
     // readback encodes (format_422.hpp).
     RGBG422Unorm,  ///< R8G8_B8G8_UNORM: block bytes R, G0, B, G1
     GRGB422Unorm,  ///< G8R8_G8B8_UNORM: block bytes G0, R, G1, B
+
+    // Native Apple-GPU formats (MTLPixelFormat.h values, macOS 11+): the
+    // single/dual-channel sRGB formats, BGR10A2 (B in bits 0-9), A1BGR5 (A in
+    // bit 0, R in 11-15: Vulkan R5G5B5A1_UNORM_PACK16), ETC2/EAC and ASTC.
+    R8Unorm_sRGB,
+    RG8Unorm_sRGB,
+    BGR10A2Unorm,
+    A1BGR5Unorm,
+    EAC_R11Unorm,
+    EAC_R11Snorm,
+    EAC_RG11Unorm,
+    EAC_RG11Snorm,
+    EAC_RGBA8,
+    EAC_RGBA8_sRGB,
+    ETC2_RGB8,
+    ETC2_RGB8_sRGB,
+    ETC2_RGB8A1,
+    ETC2_RGB8A1_sRGB,
+    ASTC_4x4_LDR,
+    ASTC_4x4_sRGB,
+    ASTC_5x4_LDR,
+    ASTC_5x4_sRGB,
+    ASTC_5x5_LDR,
+    ASTC_5x5_sRGB,
+    ASTC_6x5_LDR,
+    ASTC_6x5_sRGB,
+    ASTC_6x6_LDR,
+    ASTC_6x6_sRGB,
+    ASTC_8x5_LDR,
+    ASTC_8x5_sRGB,
+    ASTC_8x6_LDR,
+    ASTC_8x6_sRGB,
+    ASTC_8x8_LDR,
+    ASTC_8x8_sRGB,
+    ASTC_10x5_LDR,
+    ASTC_10x5_sRGB,
+    ASTC_10x6_LDR,
+    ASTC_10x6_sRGB,
+    ASTC_10x8_LDR,
+    ASTC_10x8_sRGB,
+    ASTC_10x10_LDR,
+    ASTC_10x10_sRGB,
+    ASTC_12x10_LDR,
+    ASTC_12x10_sRGB,
+    ASTC_12x12_LDR,
+    ASTC_12x12_sRGB,
+
+    // Emulated formats (format_emulated_list.hpp): wider native storage,
+    // transcoded on every copy.
+#define VITREO_EMULATED_ENUM(name, ...) name,
+    VITREO_EMULATED_FORMATS(VITREO_EMULATED_ENUM)
+#undef VITREO_EMULATED_ENUM
 
     Count,
 };
@@ -188,7 +240,7 @@ struct FormatInfo {
 //   X24_Stencil8          = 262
 //
 // Apple-family GPUs do not implement Depth24Unorm_Stencil8:
-// -[MTLDevice depth24Stencil8PixelFormatSupported] is NO on every Apple
+// -[MTLDevice depth24Stencil8PixelFormatSupported] is no on every Apple
 // Silicon device, and handing 255 to a texture descriptor is a hard Metal
 // validation abort, not a soft failure. Every 24-bit depth format from every
 // guest API therefore resolves to Depth32Float_Stencil8 (or Depth32Float when
@@ -295,6 +347,59 @@ inline constexpr FormatInfo format_table(PixelFormat fmt) {
     case PixelFormat::RGBG422Unorm:     return { 70,  4, 3, false, false, false };
     case PixelFormat::GRGB422Unorm:     return { 70,  4, 3, false, false, false };
 
+
+    // MTLPixelFormat.h: R8Unorm_sRGB = 11, RG8Unorm_sRGB = 31,
+    // A1BGR5Unorm = 41, BGR10A2Unorm = 94.
+    case PixelFormat::R8Unorm_sRGB:     return { 11,  1, 1, false, false, true  };
+    case PixelFormat::RG8Unorm_sRGB:    return { 31,  2, 2, false, false, true  };
+    case PixelFormat::A1BGR5Unorm:      return { 41,  2, 4, false, false, false };
+    case PixelFormat::BGR10A2Unorm:     return { 94,  4, 4, false, false, false };
+    // ETC2 / EAC (MTLPixelFormat.h 170-183).
+    case PixelFormat::EAC_R11Unorm:     return { 170, 0, 1, true, false, false };
+    case PixelFormat::EAC_R11Snorm:     return { 172, 0, 1, true, false, false };
+    case PixelFormat::EAC_RG11Unorm:    return { 174, 0, 2, true, false, false };
+    case PixelFormat::EAC_RG11Snorm:    return { 176, 0, 2, true, false, false };
+    case PixelFormat::EAC_RGBA8:        return { 178, 0, 4, true, false, false };
+    case PixelFormat::EAC_RGBA8_sRGB:   return { 179, 0, 4, true, false, true  };
+    case PixelFormat::ETC2_RGB8:        return { 180, 0, 3, true, false, false };
+    case PixelFormat::ETC2_RGB8_sRGB:   return { 181, 0, 3, true, false, true  };
+    case PixelFormat::ETC2_RGB8A1:      return { 182, 0, 4, true, false, false };
+    case PixelFormat::ETC2_RGB8A1_sRGB: return { 183, 0, 4, true, false, true  };
+    // ASTC LDR 204-218, sRGB 186-200 (MTLPixelFormat.h).
+    case PixelFormat::ASTC_4x4_LDR: return { 204, 0, 4, true, false, false };
+    case PixelFormat::ASTC_4x4_sRGB: return { 186, 0, 4, true, false, true };
+    case PixelFormat::ASTC_5x4_LDR: return { 205, 0, 4, true, false, false };
+    case PixelFormat::ASTC_5x4_sRGB: return { 187, 0, 4, true, false, true };
+    case PixelFormat::ASTC_5x5_LDR: return { 206, 0, 4, true, false, false };
+    case PixelFormat::ASTC_5x5_sRGB: return { 188, 0, 4, true, false, true };
+    case PixelFormat::ASTC_6x5_LDR: return { 207, 0, 4, true, false, false };
+    case PixelFormat::ASTC_6x5_sRGB: return { 189, 0, 4, true, false, true };
+    case PixelFormat::ASTC_6x6_LDR: return { 208, 0, 4, true, false, false };
+    case PixelFormat::ASTC_6x6_sRGB: return { 190, 0, 4, true, false, true };
+    case PixelFormat::ASTC_8x5_LDR: return { 210, 0, 4, true, false, false };
+    case PixelFormat::ASTC_8x5_sRGB: return { 192, 0, 4, true, false, true };
+    case PixelFormat::ASTC_8x6_LDR: return { 211, 0, 4, true, false, false };
+    case PixelFormat::ASTC_8x6_sRGB: return { 193, 0, 4, true, false, true };
+    case PixelFormat::ASTC_8x8_LDR: return { 212, 0, 4, true, false, false };
+    case PixelFormat::ASTC_8x8_sRGB: return { 194, 0, 4, true, false, true };
+    case PixelFormat::ASTC_10x5_LDR: return { 213, 0, 4, true, false, false };
+    case PixelFormat::ASTC_10x5_sRGB: return { 195, 0, 4, true, false, true };
+    case PixelFormat::ASTC_10x6_LDR: return { 214, 0, 4, true, false, false };
+    case PixelFormat::ASTC_10x6_sRGB: return { 196, 0, 4, true, false, true };
+    case PixelFormat::ASTC_10x8_LDR: return { 215, 0, 4, true, false, false };
+    case PixelFormat::ASTC_10x8_sRGB: return { 197, 0, 4, true, false, true };
+    case PixelFormat::ASTC_10x10_LDR: return { 216, 0, 4, true, false, false };
+    case PixelFormat::ASTC_10x10_sRGB: return { 198, 0, 4, true, false, true };
+    case PixelFormat::ASTC_12x10_LDR: return { 217, 0, 4, true, false, false };
+    case PixelFormat::ASTC_12x10_sRGB: return { 199, 0, 4, true, false, true };
+    case PixelFormat::ASTC_12x12_LDR: return { 218, 0, 4, true, false, false };
+    case PixelFormat::ASTC_12x12_sRGB: return { 200, 0, 4, true, false, true };
+    // Emulated formats: the storage texel (format_emulated_list.hpp).
+#define VITREO_EMULATED_ROW(name, mtl, store_bytes, store_channels, ...) \
+    case PixelFormat::name: return { mtl, store_bytes, store_channels, false, false, (mtl) == 71 };
+    VITREO_EMULATED_FORMATS(VITREO_EMULATED_ROW)
+#undef VITREO_EMULATED_ROW
+
     default:                            return { 0, 0, 0, false, false, false };
     }
 }
@@ -326,7 +431,16 @@ inline constexpr bool is_integer_format(PixelFormat fmt) {
     case PixelFormat::RGB10A2Uint:
         return true;
     default:
-        return false;
+        // An emulated format reads as its storage: integer storage formats
+        // (MTLPixelFormat.h *Uint / *Sint values) are integer textures.
+        switch (format_table(fmt).mtl_pixel_format) {
+        case 13: case 14: case 23: case 24: case 33: case 34: case 53: case 54:
+        case 63: case 64: case 73: case 74: case 91: case 103: case 104:
+        case 113: case 114: case 123: case 124:
+            return fmt >= PixelFormat::R4G4Unorm_E;
+        default:
+            return false;
+        }
     }
 }
 
@@ -358,10 +472,10 @@ inline constexpr PixelFormat pixel_format_from_dxgi(u32 dxgi) {
     // Combined depth+stencil families. These were missing, so a guest could not
     // create the standard sampleable depth buffer at all -- an R24G8_TYPELESS
     // resource with a D24_UNORM_S8_UINT DSV and an R24_UNORM_X8_TYPELESS SRV --
-    // nor a staging texture of one. Found by the Windows differential
-    // (2026-09-22), where R24G8_TYPELESS staging succeeds and Vitreo refused it.
-    // The X8/G8 members name one plane of the pair; the resource still allocates
-    // the combined format, and the view selects the plane.
+    // nor a staging texture of one. Found by the Windows differential, where
+    // R24G8_TYPELESS staging succeeds and Vitreo refused it. The X8/G8 members
+    // name one plane of the pair; the resource still allocates the combined
+    // format, and the view selects the plane.
     case 19: return PixelFormat::D32Float_S8Uint;  // R32G8X24_TYPELESS
     case 21: return PixelFormat::D32Float_S8Uint;  // R32_FLOAT_X8X24_TYPELESS
     case 22: return PixelFormat::D32Float_S8Uint;  // X32_TYPELESS_G8X24_UINT
@@ -490,8 +604,8 @@ inline constexpr bool is_planar_format(PixelFormat fmt) {
 // Compressed (BC) helpers
 // =============================================================================
 
-/// Bytes in one BC block for a Metal pixel format; 0 if not a BC format.
-/// Block footprint is always 4×4 texels for the BC family Metal exposes.
+/// Bytes in one compressed block for a Metal pixel format (BC, ETC2/EAC,
+/// ASTC); 0 if uncompressed. compressed_block_extent_mtl gives its footprint.
 inline constexpr u32 compressed_block_bytes_mtl(u32 mtl_format) noexcept {
     switch (mtl_format) {
     case 130: // BC1_RGBA
@@ -510,6 +624,14 @@ inline constexpr u32 compressed_block_bytes_mtl(u32 mtl_format) noexcept {
     case 152: // BC7_RGBAUnorm
     case 153: // BC7_RGBAUnorm_sRGB
         return 16;
+    // ETC2 RGB8 / RGB8A1 and EAC R11 are 64-bit blocks; EAC RG11 and
+    // ETC2-with-EAC-alpha (EAC_RGBA8) are 128-bit. Every ASTC block is 128-bit.
+    case 170: case 172: case 180: case 181: case 182: case 183:
+        return 8;
+    case 174: case 176: case 178: case 179:
+        return 16;
+    case 186: case 187: case 188: case 189: case 190: case 192: case 193: case 194: case 195: case 196: case 197: case 198: case 199: case 200: case 204: case 205: case 206: case 207: case 208: case 210: case 211: case 212: case 213: case 214: case 215: case 216: case 217: case 218:
+        return 16;
     default:
         return 0;
     }
@@ -519,71 +641,64 @@ inline constexpr u32 compressed_block_bytes(PixelFormat fmt) noexcept {
     return compressed_block_bytes_mtl(format_table(fmt).mtl_pixel_format);
 }
 
+struct BlockExtent {
+    u32 width{1};
+    u32 height{1};
+};
+
+/// Texel footprint of one compressed block of a Metal pixel format: 4x4 for
+/// BC and ETC2/EAC, the named size for ASTC (MTLPixelFormatASTC_WxH_*), 1x1
+/// for every uncompressed format.
+inline constexpr BlockExtent compressed_block_extent_mtl(u32 mtl_format) noexcept {
+    switch (mtl_format) {
+    case 204: case 186: return {4, 4};  // ASTC 4x4
+    case 205: case 187: return {5, 4};  // ASTC 5x4
+    case 206: case 188: return {5, 5};  // ASTC 5x5
+    case 207: case 189: return {6, 5};  // ASTC 6x5
+    case 208: case 190: return {6, 6};  // ASTC 6x6
+    case 210: case 192: return {8, 5};  // ASTC 8x5
+    case 211: case 193: return {8, 6};  // ASTC 8x6
+    case 212: case 194: return {8, 8};  // ASTC 8x8
+    case 213: case 195: return {10, 5};  // ASTC 10x5
+    case 214: case 196: return {10, 6};  // ASTC 10x6
+    case 215: case 197: return {10, 8};  // ASTC 10x8
+    case 216: case 198: return {10, 10};  // ASTC 10x10
+    case 217: case 199: return {12, 10};  // ASTC 12x10
+    case 218: case 200: return {12, 12};  // ASTC 12x12
+    default:
+        return compressed_block_bytes_mtl(mtl_format) ? BlockExtent{4, 4} : BlockExtent{1, 1};
+    }
+}
+
+inline constexpr BlockExtent compressed_block_extent(PixelFormat fmt) noexcept {
+    return compressed_block_extent_mtl(format_table(fmt).mtl_pixel_format);
+}
+
+/// Compressed blocks across `width` / down `height` texels (texels for an
+/// uncompressed format), rounding a partial block up.
+inline constexpr u32 block_columns(PixelFormat fmt, u32 width) noexcept {
+    const u32 w = compressed_block_extent(fmt).width;
+    return (width + w - 1u) / w;
+}
+inline constexpr u32 block_rows(PixelFormat fmt, u32 height) noexcept {
+    const u32 h = compressed_block_extent(fmt).height;
+    return (height + h - 1u) / h;
+}
+
 // =============================================================================
 // Bytes Per Pixel (non-compressed MTL formats)
 // =============================================================================
 
 inline constexpr u32 bytes_per_pixel(u32 mtl_format) {
-    switch (mtl_format) {
-    // 1-byte formats
-    case 10:  return 1;   // R8Unorm
-    case 12:  return 1;   // R8Snorm
-    case 13:  return 1;   // R8Uint
-    case 14:  return 1;   // R8Sint
-    case 253: return 1;   // Stencil8
-
-    // 2-byte formats
-    case 20:  return 2;   // R16Unorm
-    case 21:  return 2;   // R16Snorm
-    case 22:  return 2;   // R16Uint
-    case 23:  return 2;   // R16Sint
-    case 25:  return 2;   // R16Float
-    case 30:  return 2;   // RG8Unorm
-    case 31:  return 2;   // RG8Uint
-    case 32:  return 2;   // RG8Snorm
-    case 33:  return 2;   // RG8Sint
-    case 250: return 2;   // Depth16Unorm
-
-    // 4-byte formats
-    case 53:  return 4;   // R32Uint
-    case 54:  return 4;   // R32Sint
-    case 55:  return 4;   // R32Float
-    case 60:  return 4;   // RG16Unorm
-    case 61:  return 4;   // RG16Snorm
-    case 62:  return 4;   // RG16Uint
-    case 63:  return 4;   // RG16Sint
-    case 65:  return 4;   // RG16Float
-    case 70:  return 4;   // RGBA8Unorm
-    case 71:  return 4;   // RGBA8Unorm_sRGB
-    case 72:  return 4;   // RGBA8Uint
-    case 73:  return 4;   // RGBA8Snorm
-    case 74:  return 4;   // RGBA8Sint
-    case 80:  return 4;   // BGRA8Unorm
-    case 81:  return 4;   // BGRA8Unorm_sRGB
-    case 90:  return 4;   // RGB10A2Unorm
-    case 92:  return 4;   // RG11B10Float
-    case 252: return 4;   // Depth32Float
-
-    // 8-byte formats
-    case 105: return 8;   // RG32Float
-    case 106: return 8;   // RG32Uint
-    case 107: return 8;   // RG32Sint
-    case 110: return 8;   // RGBA16Unorm
-    case 111: return 8;   // RGBA16Snorm
-    case 112: return 8;   // RGBA16Uint
-    case 113: return 8;   // RGBA16Sint
-    case 115: return 8;   // RGBA16Float
-
-    // 16-byte formats
-    case 125: return 16;  // RGBA32Float
-    case 126: return 16;  // RGBA32Uint
-    case 127: return 16;  // RGBA32Sint
-
-    // 5-byte (depth + stencil)
-    case 260: return 5;   // Depth32Float_Stencil8
-
-    default:  return 0;   // Compressed or unknown
+    // Derived from format_table so the two cannot disagree (a separate list
+    // here once named Metal 103/113/123 by the wrong formats).
+    for (u32 i = 1; i < static_cast<u32>(PixelFormat::Count); ++i) {
+        const FormatInfo info = format_table(static_cast<PixelFormat>(i));
+        if (info.mtl_pixel_format == mtl_format && !info.is_compressed && info.bytes_per_pixel) {
+            return info.bytes_per_pixel;
+        }
     }
+    return 0;  // Compressed or unknown
 }
 
 } // namespace vitreo::graphics

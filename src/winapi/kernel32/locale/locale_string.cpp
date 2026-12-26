@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file locale_string.cpp
-/// @brief Locale, string comparison, and SRW lock stubs — implementation
+/// @brief Locale, string comparison, and SRW lock stubs -- implementation
 
 #include "winapi/kernel32/locale/locale_string.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/kernel32/locale/locale_string_internal.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/kernel32/locale/nls_api_internal.hpp"
+#include "winapi/kernel32/locale/nls_locale_db.hpp"
+#include "winapi/kernel32/locale/nls_sort.hpp"
+#include "winapi/kernel32/locale/lcmap.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "core/memory/guest_memory.hpp"
-#include <CoreFoundation/CoreFoundation.h>
+#include "vitreo/case_fold.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -24,190 +28,65 @@
 #include <unordered_map>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 namespace {
 
-void log_compare_flag_once(const char* which) {
-    static std::mutex mu;
-    static bool logged = false;
-    std::lock_guard lock(mu);
-    if (logged) return;
-    logged = true;
-    std::fprintf(stderr,
-                 "[vitreo] UNIMPLEMENTED kernel32!CompareStringW: %s\n", which);
+constexpr u32 FIND_STARTSWITH = 0x00100000;
+constexpr u32 FIND_ENDSWITH = 0x00200000;
+constexpr u32 FIND_FROMSTART = 0x00400000;
+constexpr u32 FIND_FROMEND = 0x00800000;
+constexpr u32 kFindBits = FIND_STARTSWITH | FIND_ENDSWITH | FIND_FROMSTART | FIND_FROMEND;
+constexpr u32 COMPARE_STRING = 1;
+
+/// The dwCmpFlags CompareString(Ex/W) accepts (nls_sort_probe CMPX flag,
+/// nls_sort_probe2 CMPWBIT): the documented comparison flags plus 0x10000000
+/// and LOCALE_USE_CP_ACP, which Windows accepts without effect. The A export
+/// refuses SORT_DIGITSASNUMBERS (CMPABIT 8). NORM_IGNORECASE together with
+/// LINGUISTIC_IGNORECASE is refused (CMPERR flag set 0x11).
+constexpr u32 kCompareFlags = kCompareStringValidFlags | 0x10000000u | 0x40000000u;
+constexpr u32 kKeyFlags = kCompareStringValidFlags;
+
+u32 compare_flags_error(u32 flags, bool ansi) {
+    if (flags & ~kCompareFlags) return error_codes::ERROR_INVALID_FLAGS;
+    if ((flags & (NORM_IGNORECASE | LINGUISTIC_IGNORECASE)) == (NORM_IGNORECASE | LINGUISTIC_IGNORECASE)) {
+        return error_codes::ERROR_INVALID_FLAGS;
+    }
+    if (ansi && (flags & SORT_DIGITSASNUMBERS)) return error_codes::ERROR_INVALID_FLAGS;
+    return 0;
 }
 
-[[nodiscard]] bool is_word_soft(u16 cu) noexcept {
-    // Word sort: hyphen and apostrophe are soft (Learn CompareString).
-    return cu == 0x002Du || cu == 0x0027u;
+/// FindNLSString(Ex) dwFindNLSStringFlags (nls_sort_probe2 FINDBIT/FINDBIT0,
+/// nls_sort_probe FINDERR): at most one FIND_* flag (none = FIND_FROMSTART)
+/// with the comparison flags except SORT_DIGITSASNUMBERS / SORT_STRINGSORT /
+/// 0x10000000 / LOCALE_USE_CP_ACP / LOCALE_NOUSEROVERRIDE.
+u32 find_flags_error(u32 flags) {
+    constexpr u32 allowed = NORM_IGNORECASE | NORM_IGNORENONSPACE | NORM_IGNORESYMBOLS | LINGUISTIC_IGNORECASE |
+                            LINGUISTIC_IGNOREDIACRITIC | NORM_IGNOREKANATYPE | NORM_IGNOREWIDTH |
+                            NORM_LINGUISTIC_CASING | kFindBits;
+    if (flags & ~allowed) return error_codes::ERROR_INVALID_FLAGS;
+    const u32 find = flags & kFindBits;
+    if (find & (find - 1)) return error_codes::ERROR_INVALID_FLAGS;
+    if ((flags & (NORM_IGNORECASE | LINGUISTIC_IGNORECASE)) == (NORM_IGNORECASE | LINGUISTIC_IGNORECASE)) {
+        return error_codes::ERROR_INVALID_FLAGS;
+    }
+    return 0;
 }
 
-[[nodiscard]] bool is_ignore_symbol(u16 cu) noexcept {
-    CFCharacterSetRef punct =
-        CFCharacterSetGetPredefined(kCFCharacterSetPunctuation);
-    CFCharacterSetRef symbol =
-        CFCharacterSetGetPredefined(kCFCharacterSetSymbol);
-    return CFCharacterSetIsCharacterMember(punct, cu) ||
-           CFCharacterSetIsCharacterMember(symbol, cu);
+i32 fail0(u32 error) {
+    set_last_error(error);
+    return 0;
 }
 
-[[nodiscard]] std::vector<u16> read_guest_wide(Marshaler& m, GuestAddr ptr,
-                                               i32 len) {
-    std::vector<u16> out;
-    if (ptr == 0) return out;
-    auto& mem = m.memory();
-    if (len < 0) {
-        for (i32 i = 0; i < 65536; ++i) {
-            auto r = mem.read_u16(ptr + static_cast<u64>(i) * 2);
-            if (!r) break;
-            const u16 cu = static_cast<u16>(r.value());
-            if (cu == 0) break;
-            out.push_back(cu);
-        }
-        return out;
-    }
-    out.resize(static_cast<usize>(len));
-    for (i32 i = 0; i < len; ++i) {
-        auto r = mem.read_u16(ptr + static_cast<u64>(i) * 2);
-        out[static_cast<usize>(i)] =
-            r.is_ok() ? static_cast<u16>(r.value()) : 0;
-    }
-    return out;
-}
-
-[[nodiscard]] std::vector<u16> read_guest_ansi_as_wide(Marshaler& m,
-                                                       GuestAddr ptr,
-                                                       i32 len) {
-    std::vector<u8> bytes;
-    if (ptr == 0) return {};
-    auto& mem = m.memory();
-    if (len < 0) {
-        for (i32 i = 0; i < 65536; ++i) {
-            auto r = mem.read_u8(ptr + static_cast<u64>(i));
-            if (!r) break;
-            const u8 b = static_cast<u8>(r.value());
-            if (b == 0) break;
-            bytes.push_back(b);
-        }
-    } else {
-        bytes.resize(static_cast<usize>(len));
-        for (i32 i = 0; i < len; ++i) {
-            auto r = mem.read_u8(ptr + static_cast<u64>(i));
-            bytes[static_cast<usize>(i)] =
-                r.is_ok() ? static_cast<u8>(r.value()) : 0;
-        }
-    }
-    std::vector<u16> wide(bytes.size() + 1);
-    auto conv = codepage::multi_byte_to_wide(
-        codepage::kCpAcp, 0, bytes.data(), bytes.size(), wide.data(),
-        wide.size());
-    if (!conv.ok()) return {};
-    wide.resize(conv.count);
-    return wide;
-}
-
-[[nodiscard]] std::vector<u16> filter_units(const std::vector<u16>& in,
-                                            bool drop_soft, bool drop_symbols) {
-    if (!drop_soft && !drop_symbols) return in;
-    std::vector<u16> out;
-    out.reserve(in.size());
-    for (u16 cu : in) {
-        if (drop_soft && is_word_soft(cu)) continue;
-        if (drop_symbols && is_ignore_symbol(cu)) continue;
-        out.push_back(cu);
-    }
-    return out;
-}
-
-[[nodiscard]] bool has_word_soft(const std::vector<u16>& in) noexcept {
-    for (u16 cu : in) {
-        if (is_word_soft(cu)) return true;
-    }
-    return false;
-}
-
-[[nodiscard]] i32 cstr_from_cf(CFComparisonResult r) noexcept {
-    if (r < 0) return CSTR_LESS_THAN;
-    if (r > 0) return CSTR_GREATER_THAN;
-    return CSTR_EQUAL;
-}
-
-[[nodiscard]] i32 cf_compare_units(const std::vector<u16>& a,
-                                   const std::vector<u16>& b,
-                                   CFOptionFlags opts) {
-    CFStringRef sa = CFStringCreateWithCharacters(
-        kCFAllocatorDefault,
-        reinterpret_cast<const UniChar*>(a.data()),
-        static_cast<CFIndex>(a.size()));
-    CFStringRef sb = CFStringCreateWithCharacters(
-        kCFAllocatorDefault,
-        reinterpret_cast<const UniChar*>(b.data()),
-        static_cast<CFIndex>(b.size()));
-    if (!sa || !sb) {
-        if (sa) CFRelease(sa);
-        if (sb) CFRelease(sb);
-        set_last_error(error_codes::ERROR_OUTOFMEMORY);
-        return 0;
-    }
-    const CFComparisonResult r =
-        CFStringCompare(sa, sb, opts | kCFCompareLocalized);
-    CFRelease(sa);
-    CFRelease(sb);
-    return cstr_from_cf(r);
-}
-
-[[nodiscard]] CFOptionFlags cf_options_from_flags(u32 flags) {
-    CFOptionFlags opts = 0;
-    if (flags & (NORM_IGNORECASE | LINGUISTIC_IGNORECASE)) {
-        opts |= kCFCompareCaseInsensitive;
-    }
-    if (flags & (NORM_IGNORENONSPACE | LINGUISTIC_IGNOREDIACRITIC)) {
-        opts |= kCFCompareDiacriticInsensitive;
-    }
-    if (flags & NORM_IGNOREWIDTH) {
-        opts |= kCFCompareWidthInsensitive;
-    }
-    if (flags & SORT_DIGITSASNUMBERS) {
-        opts |= kCFCompareNumerically;
-    }
-    return opts;
-}
-
-[[nodiscard]] i32 linguistic_compare_units(const std::vector<u16>& s1,
-                                           const std::vector<u16>& s2,
-                                           u32 flags) {
-    if (flags & ~kCompareStringValidFlags) {
-        set_last_error(error_codes::ERROR_INVALID_FLAGS);
-        return 0;
-    }
-    if (flags & NORM_IGNOREKANATYPE) {
-        log_compare_flag_once("NORM_IGNOREKANATYPE (no kana folding)");
-    }
-
-    const CFOptionFlags opts = cf_options_from_flags(flags);
-    const bool ignore_symbols = (flags & NORM_IGNORESYMBOLS) != 0;
-    const bool string_sort = (flags & SORT_STRINGSORT) != 0;
-
-    // Word sort (default): hyphen/apostrophe are soft — ignored for the
-    // primary key; when keys tie, the form without soft chars sorts first
-    // (Windows CompareStringW: coop < co-op, bills < bill's).
-    if (!string_sort) {
-        auto p1 = filter_units(s1, /*drop_soft=*/true, ignore_symbols);
-        auto p2 = filter_units(s2, /*drop_soft=*/true, ignore_symbols);
-        const i32 primary = cf_compare_units(p1, p2, opts);
-        if (primary == 0) return 0;
-        if (primary != CSTR_EQUAL) return primary;
-        const bool soft1 = has_word_soft(s1);
-        const bool soft2 = has_word_soft(s2);
-        if (soft1 != soft2) {
-            return soft1 ? CSTR_GREATER_THAN : CSTR_LESS_THAN;
-        }
-    }
-
-    auto a = filter_units(s1, /*drop_soft=*/false, ignore_symbols);
-    auto b = filter_units(s2, /*drop_soft=*/false, ignore_symbols);
-    return cf_compare_units(a, b, opts);
+/// CompareString core after the locale is resolved: a NULL string fails;
+/// any negative count reads to the NUL (CMPX cch-2 compares like -1).
+i32 compare_guest(Marshaler& m, const NlsSort& sort, u32 flags, GuestAddr s1, i32 c1, GuestAddr s2, i32 c2,
+                  bool ansi, u32 cp) {
+    if (s1 == 0 || s2 == 0) return fail0(error_codes::ERROR_INVALID_PARAMETER);
+    const auto a = ansi ? nls_read_a(m, s1, c1 < 0 ? -1 : c1, cp) : nls_read_w(m, s1, c1 < 0 ? -1 : c1);
+    const auto b = ansi ? nls_read_a(m, s2, c2 < 0 ? -1 : c2, cp) : nls_read_w(m, s2, c2 < 0 ? -1 : c2);
+    if (!a || !b) return fail0(error_codes::ERROR_INVALID_PARAMETER);
+    return nls_compare(sort, flags & kKeyFlags, *a, *b);
 }
 
 } // namespace
@@ -234,315 +113,128 @@ i32 LocaleStringManager::lstrlen_w(Marshaler& m, GuestAddr ptr) const {
     return len;
 }
 
-i32 LocaleStringManager::compare_string_a(Marshaler& m, u32 /*locale*/, u32 flags,
+i32 LocaleStringManager::compare_string_a(Marshaler& m, u32 locale, u32 flags,
                                            GuestAddr str1, i32 len1,
                                            GuestAddr str2, i32 len2) const {
-    if (str1 == 0 || str2 == 0) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        return 0;
-    }
-    auto s1 = read_guest_ansi_as_wide(m, str1, len1);
-    auto s2 = read_guest_ansi_as_wide(m, str2, len2);
-    return linguistic_compare_units(s1, s2, flags);
+    if (const u32 e = compare_flags_error(flags, true)) return fail0(e);
+    const auto loc = nls_resolve_lcid(locale);
+    const NlsSort* sort = nls_lcid_sort(locale);
+    if (!loc || !sort) return fail0(error_codes::ERROR_INVALID_PARAMETER);
+    return compare_guest(m, *sort, flags, str1, len1, str2, len2, true, nls_a_code_page(*loc, flags));
 }
 
 i32 LocaleStringManager::compare_units(const std::vector<u16>& s1, const std::vector<u16>& s2, u32 flags) {
-    return linguistic_compare_units(s1, s2, flags);
+    if (const u32 e = compare_flags_error(flags, false)) return fail0(e);
+    return nls_compare(nls_user_sort(), flags & kKeyFlags,
+                       std::u16string_view(reinterpret_cast<const char16_t*>(s1.data()), s1.size()),
+                       std::u16string_view(reinterpret_cast<const char16_t*>(s2.data()), s2.size()));
 }
 
-i32 LocaleStringManager::compare_string_w(Marshaler& m, u32 /*locale*/, u32 flags,
+i32 LocaleStringManager::compare_string_w(Marshaler& m, u32 locale, u32 flags,
                                            GuestAddr str1, i32 len1,
                                            GuestAddr str2, i32 len2) const {
-    if (str1 == 0 || str2 == 0) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        return 0;
-    }
-    auto s1 = read_guest_wide(m, str1, len1);
-    auto s2 = read_guest_wide(m, str2, len2);
-    return linguistic_compare_units(s1, s2, flags);
+    if (const u32 e = compare_flags_error(flags, false)) return fail0(e);
+    const NlsSort* sort = nls_lcid_sort(locale);
+    if (!sort) return fail0(error_codes::ERROR_INVALID_PARAMETER);
+    return compare_guest(m, *sort, flags, str1, len1, str2, len2, false, 0);
+}
+
+i32 nls_compare_string_ex(Marshaler& m) {
+    const u32 flags = m.arg32(1);
+    if (const u32 e = compare_flags_error(flags, false)) return fail0(e);
+    if (m.arg_ptr(2) == 0 || m.arg_ptr(4) == 0) return fail0(error_codes::ERROR_INVALID_PARAMETER);
+    u32 error = 0;
+    if (!nls_version_ok(m, m.arg_ptr(6), &error)) return fail0(error);
+    // lpReserved is not looked at (CMPX reserved_nonnull compares).
+    const NlsSort* sort = nls_ex_sort(m, m.arg_ptr(0), m.arg(8), &error);
+    if (!sort) return fail0(error);
+    return compare_guest(m, *sort, flags, m.arg_ptr(2), static_cast<i32>(m.arg32(3)), m.arg_ptr(4),
+                         static_cast<i32>(m.arg32(5)), false, 0);
 }
 
 namespace {
 
-constexpr u32 TIME_NOMINUTESORSECONDS = 0x00000001;
-constexpr u32 TIME_NOSECONDS          = 0x00000002;
-constexpr u32 TIME_NOTIMEMARKER       = 0x00000004;
-constexpr u32 TIME_FORCE24HOURFORMAT  = 0x00000008;
-
-void append_padded(std::string& out, u32 value, int min_digits) {
-    std::string digits = std::to_string(value);
-    while (static_cast<int>(digits.size()) < min_digits) digits.insert(0, "0");
-    out += digits;
+i32 find_guest(Marshaler& m, const NlsSort& sort, u32 flags, GuestAddr src, i32 cch_src, GuestAddr value,
+               i32 cch_value, GuestAddr found_ptr) {
+    if (src == 0 || value == 0 || cch_src < -1 || cch_value < -1) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        return -1;
+    }
+    const auto s = nls_read_w(m, src, cch_src);
+    const auto v = nls_read_w(m, value, cch_value);
+    if (!s || !v) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        return -1;
+    }
+    const auto r = nls_find(sort, flags & kFindBits, flags & kKeyFlags, *s, *v);
+    if (!r) return -1;   // not found: pcchFound untouched (FIND rows -7)
+    if (found_ptr) (void)m.memory().write_u32(found_ptr, static_cast<u32>(r->length));
+    return r->index;
 }
 
-/// Expand a Windows time picture string. Supports the documented h/H/m/s/t
-/// groups and single-quoted literals; anything else is copied verbatim.
-std::string format_time(const std::string& picture, u32 hour, u32 minute,
-                        u32 second) {
-    const bool is_pm = hour >= 12;
-    u32 hour12 = hour % 12;
-    if (hour12 == 0) hour12 = 12;
+}  // namespace
 
-    std::string out;
-    usize i = 0;
-    while (i < picture.size()) {
-        const char c = picture[i];
-        if (c == '\'') {
-            ++i;
-            while (i < picture.size()) {
-                if (picture[i] == '\'') {
-                    if (i + 1 < picture.size() && picture[i + 1] == '\'') {
-                        out += '\'';
-                        i += 2;
-                        continue;
-                    }
-                    ++i;
-                    break;
-                }
-                out += picture[i++];
-            }
-            continue;
-        }
-        if (c != 'h' && c != 'H' && c != 'm' && c != 's' && c != 't') {
-            out += c;
-            ++i;
-            continue;
-        }
-        usize run = 0;
-        while (i + run < picture.size() && picture[i + run] == c) ++run;
-        // Learn: picture runs longer than two default to two digits.
-        const int digits = (c == 't') ? static_cast<int>(run)
-                                      : static_cast<int>(std::min(run, usize{2}));
-        switch (c) {
-        case 'h': append_padded(out, hour12, digits); break;
-        case 'H': append_padded(out, hour, digits); break;
-        case 'm': append_padded(out, minute, digits); break;
-        case 's': append_padded(out, second, digits); break;
-        case 't':
-            // 't' is the first letter of the marker, 'tt' the whole marker.
-            out += (run == 1) ? (is_pm ? "P" : "A") : (is_pm ? "PM" : "AM");
-            break;
-        default:
-            break;
-        }
-        i += run;
+i32 nls_find_nls_string(Marshaler& m, bool ex) {
+    const u32 flags = m.arg32(1);
+    if (const u32 e = find_flags_error(flags)) {
+        set_last_error(e);
+        return -1;
     }
-    return out;
+    const NlsSort* sort = nullptr;
+    if (ex) {
+        u32 error = 0;
+        // lpReserved (arg 8) is not looked at (FINDERR reserved_nonnull).
+        if (!nls_version_ok(m, m.arg_ptr(7), &error)) {
+            set_last_error(error);
+            return -1;
+        }
+        // A sort handle Windows refuses (with a locale name, or one it never
+        // issued) fails with 0, not -1 (nls_sort_probe HFIND loc=en-US).
+        if (!(sort = nls_ex_sort(m, m.arg_ptr(0), m.arg(9), &error))) {
+            set_last_error(error);
+            return m.arg(9) != 0 ? 0 : -1;
+        }
+    } else if (!(sort = nls_lcid_sort(m.arg32(0)))) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        return -1;
+    }
+    return find_guest(m, *sort, flags, m.arg_ptr(2), static_cast<i32>(m.arg32(3)), m.arg_ptr(4),
+                      static_cast<i32>(m.arg32(5)), m.arg_ptr(6));
 }
 
-} // namespace
+i32 nls_is_nls_defined_string(Marshaler& m) {
+    // BOOL IsNLSDefinedString(NLS_FUNCTION Function, DWORD dwFlags,
+    //     LPNLSVERSIONINFO lpVersionInformation, LPCWSTR lpString, INT cchStr)
+    if (m.arg32(0) != COMPARE_STRING || m.arg32(1) != 0) return fail0(error_codes::ERROR_INVALID_FLAGS);
+    u32 error = 0;
+    if (!nls_version_ok(m, m.arg_ptr(2), &error)) return fail0(error);
+    const i32 cch = static_cast<i32>(m.arg32(4));
+    if (m.arg_ptr(3) == 0 || cch == 0) return fail0(error_codes::ERROR_INVALID_PARAMETER);
+    const auto s = nls_read_w(m, m.arg_ptr(3), cch < 0 ? -1 : cch);
+    if (!s) return fail0(error_codes::ERROR_INVALID_PARAMETER);
+    return nls_defined_string(*s) ? 1 : 0;
+}
 
-i32 LocaleStringManager::get_time_format(Marshaler& m, bool wide,
-                                          u32 /*locale*/, u32 flags,
-                                          GuestAddr time_ptr,
-                                          GuestAddr fmt_ptr,
-                                          GuestAddr buf, i32 buf_size) const {
-    if (buf_size < 0 || (buf_size > 0 && buf == 0)) {
+i32 nls_lstrcmp(Marshaler& m, bool ansi, bool ignore_case) {
+    // lstrcmp(i)(A/W): CompareString(LOCALE_USER_DEFAULT, 0 / NORM_IGNORECASE)
+    // - 2. A NULL string orders first and sets ERROR_INVALID_PARAMETER; a
+    // successful call leaves the last error alone (nls_sort_probe2 LSTR).
+    const GuestAddr a = m.arg_ptr(0), b = m.arg_ptr(1);
+    if (a == 0 || b == 0) {
         set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        return 0;
+        return a == b ? 0 : (a == 0 ? -1 : 1);
     }
-
-    // SYSTEMTIME: wHour at +8, wMinute at +10, wSecond at +12.
-    // A null lpTime means "use the current local time".
-    u32 hour = 0, minute = 0, second = 0;
-    if (time_ptr != 0) {
-        auto h  = m.memory().read_u16(time_ptr + 8);
-        auto mn = m.memory().read_u16(time_ptr + 10);
-        auto s  = m.memory().read_u16(time_ptr + 12);
-        if (h.is_err() || mn.is_err() || s.is_err()) {
-            set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-            return 0;
-        }
-        hour = h.value();
-        minute = mn.value();
-        second = s.value();
-        if (hour > 23 || minute > 59 || second > 59) {
-            set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-            return 0;
-        }
-    } else {
-        const std::time_t now = std::time(nullptr);
-        std::tm local{};
-        localtime_r(&now, &local);
-        hour = static_cast<u32>(local.tm_hour);
-        minute = static_cast<u32>(local.tm_min);
-        second = static_cast<u32>(local.tm_sec);
-    }
-
-    // An explicit picture wins; otherwise the flags trim the en-US default.
-    std::string picture;
-    if (fmt_ptr != 0) {
-        auto fmt = wide ? m.read_wide_string(fmt_ptr) : m.read_ansi_string(fmt_ptr);
-        if (fmt.is_err()) {
-            set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-            return 0;
-        }
-        picture = fmt.value();
-    } else {
-        const bool force_24 = (flags & TIME_FORCE24HOURFORMAT) != 0;
-        picture = force_24 ? "HH" : "h";
-        if ((flags & TIME_NOMINUTESORSECONDS) == 0) {
-            picture += ":mm";
-            if ((flags & TIME_NOSECONDS) == 0) picture += ":ss";
-        }
-        // Learn: TIME_FORCE24HOURFORMAT still shows the marker unless
-        // TIME_NOTIMEMARKER is also set (Windows / MSDN).
-        if ((flags & TIME_NOTIMEMARKER) == 0) picture += " tt";
-    }
-
-    const std::string formatted = format_time(picture, hour, minute, second);
-    const i32 required = wide
-        ? static_cast<i32>(utf8_to_utf16(formatted).size() + 1)
-        : static_cast<i32>(formatted.size() + 1);
-
-    if (buf_size == 0) {
-        return required; // size query
-    }
-    if (buf_size < required) {
-        set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
-        return 0;
-    }
-    const auto written = wide ? m.write_wide_string(buf, formatted)
-                              : m.write_ansi_string(buf, formatted);
-    if (written.is_err()) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        return 0;
-    }
-    return required;
+    const NlsSort& sort = nls_user_sort();
+    const u32 cp = ansi ? nls_a_code_page(nls_user_default(), 0) : 0;
+    const auto x = ansi ? nls_read_a(m, a, -1, cp) : nls_read_w(m, a, -1);
+    const auto y = ansi ? nls_read_a(m, b, -1, cp) : nls_read_w(m, b, -1);
+    if (!x || !y) return x ? 1 : (y ? -1 : 0);
+    return nls_compare(sort, ignore_case ? NORM_IGNORECASE : 0, *x, *y) - 2;
 }
 
 // ---------------------------------------------------------------------------
 // GetLocaleInfoW
 // ---------------------------------------------------------------------------
-
-namespace {
-
-struct Profile {
-    u32 lcid;
-    const char16_t* name;
-    const char16_t* lang_id;
-    const char16_t* lang_name;
-    const char16_t* native_lang;
-    const char16_t* eng_lang;
-    const char16_t* eng_country;
-    const char16_t* iso639;
-    const char16_t* iso3166;
-    const char16_t* parent;
-    const char16_t* decimal;
-    const char16_t* thousand;
-    const char16_t* currency;
-};
-
-// Profiles for every LCID EnumSystemLocales / IsValidLocale advertise.
-// LOCALE_SDECIMAL / LOCALE_STHOUSAND are Windows 11's
-// (getnumberformat_probe64.expected gnfex-lcinfo-*: fr-FR groups with
-// U+202F NARROW NO-BREAK SPACE, ru/pl/sv/uk/cs with U+00A0).
-static const Profile kProfiles[] = {
-    {0x0409, u"en-US", u"0409", u"English (United States)", u"English",
-     u"English", u"United States", u"en", u"US", u"en", u".", u",", u"$"},
-    {0x0809, u"en-GB", u"0809", u"English (United Kingdom)", u"English",
-     u"English", u"United Kingdom", u"en", u"GB", u"en", u".", u",", u"£"},
-    {0x0407, u"de-DE", u"0407", u"German (Germany)", u"Deutsch",
-     u"German", u"Germany", u"de", u"DE", u"de", u",", u".", u"€"},
-    {0x040C, u"fr-FR", u"040C", u"French (France)", u"français",
-     u"French", u"France", u"fr", u"FR", u"fr", u",", u"\u202F", u"€"},
-    {0x0C0A, u"es-ES", u"0C0A", u"Spanish (Spain)", u"español",
-     u"Spanish", u"Spain", u"es", u"ES", u"es", u",", u".", u"€"},
-    {0x0410, u"it-IT", u"0410", u"Italian (Italy)", u"italiano",
-     u"Italian", u"Italy", u"it", u"IT", u"it", u",", u".", u"€"},
-    {0x0416, u"pt-BR", u"0416", u"Portuguese (Brazil)", u"português",
-     u"Portuguese", u"Brazil", u"pt", u"BR", u"pt", u",", u".", u"R$"},
-    {0x0413, u"nl-NL", u"0413", u"Dutch (Netherlands)", u"Nederlands",
-     u"Dutch", u"Netherlands", u"nl", u"NL", u"nl", u",", u".", u"€"},
-    {0x0411, u"ja-JP", u"0411", u"Japanese (Japan)", u"日本語",
-     u"Japanese", u"Japan", u"ja", u"JP", u"ja", u".", u",", u"¥"},
-    {0x0804, u"zh-CN", u"0804", u"Chinese (Simplified, China)", u"中文",
-     u"Chinese", u"China", u"zh", u"CN", u"zh", u".", u",", u"¥"},
-    {0x0412, u"ko-KR", u"0412", u"Korean (Korea)", u"한국어",
-     u"Korean", u"Korea", u"ko", u"KR", u"ko", u".", u",", u"₩"},
-    {0x0419, u"ru-RU", u"0419", u"Russian (Russia)", u"русский",
-     u"Russian", u"Russia", u"ru", u"RU", u"ru", u",", u"\u00A0", u"₽"},
-    {0x0404, u"zh-TW", u"0404", u"Chinese (Traditional, Taiwan)", u"中文",
-     u"Chinese", u"Taiwan", u"zh", u"TW", u"zh", u".", u",", u"NT$"},
-    {0x0415, u"pl-PL", u"0415", u"Polish (Poland)", u"polski",
-     u"Polish", u"Poland", u"pl", u"PL", u"pl", u",", u"\u00A0", u"zł"},
-    {0x041D, u"sv-SE", u"041D", u"Swedish (Sweden)", u"svenska",
-     u"Swedish", u"Sweden", u"sv", u"SE", u"sv", u",", u"\u00A0", u"kr"},
-    {0x041F, u"tr-TR", u"041F", u"Turkish (Turkey)", u"Türkçe",
-     u"Turkish", u"Turkey", u"tr", u"TR", u"tr", u",", u".", u"₺"},
-    {0x0422, u"uk-UA", u"0422", u"Ukrainian (Ukraine)", u"українська",
-     u"Ukrainian", u"Ukraine", u"uk", u"UA", u"uk", u",", u"\u00A0", u"₴"},
-    {0x0405, u"cs-CZ", u"0405", u"Czech (Czechia)", u"čeština",
-     u"Czech", u"Czechia", u"cs", u"CZ", u"cs", u",", u"\u00A0", u"Kč"},
-};
-static const Profile kInvariant = {
-    0x007F, u"", u"007F", u"Invariant Language (Invariant Country)",
-    u"Invariant Language", u"Invariant Language", u"Invariant Country",
-    u"", u"", u"", u".", u",", u""};
-
-/// The profile GetLocaleInfoW answers for @p locale: LOCALE_USER_DEFAULT,
-/// LOCALE_SYSTEM_DEFAULT and LOCALE_NEUTRAL are en-US; null for an LCID no
-/// profile covers (the caller's ERROR_INVALID_PARAMETER).
-const Profile* find_locale_profile(u32 locale) {
-    if (locale == 0 || locale == 0x0400 || locale == 0x0800) return &kProfiles[0];
-    if (locale == 0x007F) return &kInvariant;
-    for (const auto& p : kProfiles) {
-        if (p.lcid == locale) return &p;
-    }
-    return nullptr;
-}
-
-constexpr char16_t ascii_lower(char16_t c) {
-    return (c >= u'A' && c <= u'Z') ? static_cast<char16_t>(c - u'A' + u'a') : c;
-}
-
-/// True when @p a and @p b are the same name, ASCII case folded and '_' read
-/// as '-' at every position: between language and region (gnfex-grammar-de_DE,
-/// -DE-de, gnfex-name-EN-us, -en_US), before a sort (gnfex-fix1-name-de-DE-phoneb,
-/// -es_ES_tradnl, -de_DE_phoneb) and inside LOCALE_NAME_SYSTEM_DEFAULT
-/// (gnfex-fix1-name-sys-underscores: SNAME en-US).
-bool locale_name_equal(std::u16string_view a, std::u16string_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i) {
-        const char16_t x = a[i] == u'_' ? u'-' : ascii_lower(a[i]);
-        const char16_t y = b[i] == u'_' ? u'-' : ascii_lower(b[i]);
-        if (x != y) return false;
-    }
-    return true;
-}
-
-}  // namespace
-
-std::optional<u32> LocaleStringManager::locale_name_profile_lcid(std::u16string_view name) const {
-    // LOCALE_NAME_INVARIANT (gnfex-name-invariant), LOCALE_NAME_SYSTEM_DEFAULT
-    // in any case (gnfex-name-system-default, -SYS-upper).
-    if (name.empty()) return 0x007Fu;
-    if (locale_name_equal(name, u"!x-sys-default-locale")) return 0x0800u;
-    // The alternate sorts measured on a profile's locale keep its number
-    // format (gnfex-grammar-de-DE_PHONEB, -es-ES_tradnl, -ja-JP_radstr); an
-    // unknown sort name is rejected (gnfex-grammar-de-DE_phonebook).
-    struct Sort { const char16_t* name; u32 lcid; };
-    static const Sort kSorts[] = {
-        {u"de-DE_phoneb", 0x0407}, {u"es-ES_tradnl", 0x0C0A}, {u"ja-JP_radstr", 0x0411},
-    };
-    for (const Sort& s : kSorts) {
-        if (locale_name_equal(name, s.name)) return s.lcid;
-    }
-    // Names whose every number field the oracle shows equal to a profile's:
-    // the neutral en / de (gnfex-lcinfo-en, -de, -EN, -De) and zh-Hans-CN,
-    // which Windows resolves to SNAME zh-CN (gnfex-lcinfo-zh-Hans-CN,
-    // -zh-hans-cn, -zh_Hans_CN). No other alias is measured.
-    static const Sort kAliases[] = {
-        {u"en", 0x0409}, {u"de", 0x0407}, {u"zh-Hans-CN", 0x0804},
-    };
-    for (const Sort& s : kAliases) {
-        if (locale_name_equal(name, s.name)) return s.lcid;
-    }
-    for (const Profile& p : kProfiles) {
-        if (locale_name_equal(name, p.name)) return p.lcid;
-    }
-    return std::nullopt;
-}
 
 namespace {
 
@@ -600,223 +292,30 @@ bool locale_name_well_formed(std::u16string_view name) {
 }
 
 
-i32 LocaleStringManager::get_locale_info_w(Marshaler& m, u32 locale, u32 lc_type,
-                                            GuestAddr buf, i32 cch_buf) const {
-    // Modifier bits may combine with any LCType (Learn GetLocaleInfoEx).
-    constexpr u32 LOCALE_RETURN_NUMBER         = 0x20000000;
-    constexpr u32 LOCALE_RETURN_GENITIVE_NAMES = 0x10000000;
-    constexpr u32 LOCALE_USE_CP_ACP            = 0x40000000;
-    constexpr u32 LOCALE_NOUSEROVERRIDE        = 0x80000000;
-    constexpr u32 kLocaleModifiers =
-        LOCALE_RETURN_NUMBER | LOCALE_RETURN_GENITIVE_NAMES |
-        LOCALE_USE_CP_ACP | LOCALE_NOUSEROVERRIDE;
-
-    bool return_number = (lc_type & LOCALE_RETURN_NUMBER) != 0;
-    u32 type = lc_type & ~kLocaleModifiers;
-
-    const Profile* prof = find_locale_profile(locale);
-    if (prof == nullptr) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        return 0;
-    }
-
-    static const char16_t kAnsiCp[]    = u"1252";
-    static const char16_t kOemCp[]     = u"437";
-    static const char16_t kMacCp[]     = u"10000";
-    static const char16_t kGrouping[]  = u"3;0";
-    static const char16_t kShortDate[] = u"M/d/yyyy";
-    static const char16_t kLongDate[]  = u"dddd, MMMM d, yyyy";
-    static const char16_t kTimeFmt[]   = u"h:mm:ss tt";
-    static const char16_t kAm[]        = u"AM";
-    static const char16_t kPm[]        = u"PM";
-    static const char16_t kNegSign[]   = u"-";
-    static const char16_t kFirstDow[]  = u"6";
-    static const char16_t kMeasure[]   = u"1"; // US customary
-    static const char16_t kDays[][16] = {
-        u"Monday", u"Tuesday", u"Wednesday", u"Thursday",
-        u"Friday", u"Saturday", u"Sunday",
-    };
-    static const char16_t kMonths[][16] = {
-        u"January", u"February", u"March", u"April", u"May", u"June",
-        u"July", u"August", u"September", u"October", u"November",
-        u"December", u"",
-    };
-
-    const char16_t* value = nullptr;
-    i32 value_len = 0;
-    auto set_lit = [&](const char16_t* s) {
-        value = s;
-        value_len = 1;
-        while (s[value_len - 1] != 0) ++value_len;
-    };
-
-    switch (type) {
-    case 0x01: set_lit(prof->lang_id); break;
-    case 0x02: set_lit(prof->lang_name); break;
-    case 0x04: set_lit(prof->native_lang); break;
-    case 0x0B: set_lit(kOemCp); break;
-    case 0x0D: set_lit(kMeasure); break;      // LOCALE_IMEASURE
-    case 0x0E: set_lit(prof->decimal); break;
-    case 0x0F: set_lit(prof->thousand); break;
-    case 0x10: set_lit(kGrouping); break;
-    case 0x14: set_lit(prof->currency); break;
-    case 0x1F: set_lit(kShortDate); break;
-    case 0x20: set_lit(kLongDate); break;
-    case 0x28: set_lit(kAm); break;
-    case 0x29: set_lit(kPm); break;
-    case 0x2A: case 0x2B: case 0x2C: case 0x2D:
-    case 0x2E: case 0x2F: case 0x30:
-        set_lit(kDays[type - 0x2A]); break;
-    case 0x38: case 0x39: case 0x3A: case 0x3B:
-    case 0x3C: case 0x3D: case 0x3E: case 0x3F:
-    case 0x40: case 0x41: case 0x42: case 0x43:
-        set_lit(kMonths[type - 0x38]); break;
-    case 0x51: set_lit(kNegSign); break;
-    case 0x59: set_lit(prof->iso639); break;
-    case 0x5A: set_lit(prof->iso3166); break;
-    case 0x5C: set_lit(prof->name); break;
-    case 0x6D: set_lit(prof->parent); break;
-    case 0x1001: set_lit(prof->eng_lang); break;
-    case 0x1002: set_lit(prof->eng_country); break;
-    case 0x1003: set_lit(kTimeFmt); break;
-    case 0x1004: set_lit(kAnsiCp); break;
-    case 0x100C: set_lit(kFirstDow); break;
-    case 0x100E: set_lit(kMonths[12]); break;
-    case 0x1011: set_lit(kMacCp); break;
-    default:
-        set_last_error(error_codes::ERROR_INVALID_FLAGS);
-        return 0;
-    }
-
-    if (return_number) {
-        // Only integer LCTypes accept LOCALE_RETURN_NUMBER (Windows:
-        // SDECIMAL/SNAME → ERROR_INVALID_FLAGS). ILANGUAGE is hex; others
-        // that store decimal digit strings parse as decimal.
-        const bool int_type =
-            type == 0x01 || type == 0x0B || type == 0x0D || type == 0x1004 ||
-            type == 0x100C || type == 0x1011;
-        if (!int_type) {
-            set_last_error(error_codes::ERROR_INVALID_FLAGS);
-            return 0;
-        }
-        if (buf == 0 || cch_buf == 0) return 2;
-        if (cch_buf < 2) {
-            set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
-            return 0;
-        }
-        u32 num_val = 0;
-        if (type == 0x01) {
-            // LOCALE_ILANGUAGE — hex string "0409" → 0x0409.
-            for (i32 i = 0; value[i] != 0; ++i) {
-                const char16_t c = value[i];
-                u32 dig = 0;
-                if (c >= u'0' && c <= u'9') dig = static_cast<u32>(c - u'0');
-                else if (c >= u'a' && c <= u'f') dig = 10 + static_cast<u32>(c - u'a');
-                else if (c >= u'A' && c <= u'F') dig = 10 + static_cast<u32>(c - u'A');
-                else break;
-                num_val = (num_val << 4) | dig;
-            }
-        } else {
-            for (i32 i = 0; value[i] != 0; ++i) {
-                if (value[i] < u'0' || value[i] > u'9') break;
-                num_val = num_val * 10 + (static_cast<u32>(value[i]) - u'0');
-            }
-        }
-        (void)m.memory().write_u32(buf, num_val);
-        return 2;
-    }
-
-    if (buf == 0 || cch_buf == 0) {
-        return value_len;
-    }
-
-    if (cch_buf < value_len) {
-        set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
-        return 0;
-    }
-    for (i32 i = 0; i < value_len; ++i) {
-        (void)m.memory().write_u16(buf + static_cast<u64>(i) * 2,
-                                   static_cast<u16>(value[i]));
-    }
-    return value_len;
-}
-
 bool LocaleStringManager::number_format_defaults(u32 locale, NumberFormatSpec& out) const {
-    const Profile* prof = find_locale_profile(locale);
-    if (prof == nullptr) return false;
-    out = NumberFormatSpec{};
-    out.decimal = prof->decimal;
-    out.thousand = prof->thousand;
+    const auto loc = nls_resolve_lcid(locale);
+    if (!loc) return false;
+    nls_number_format_defaults(*loc, nls_use_overrides(*loc, 0), out);
     return true;
 }
 
-i32 LocaleStringManager::get_locale_info_ex(Marshaler& m,
-                                            GuestAddr locale_name,
-                                            u32 lc_type,
-                                            GuestAddr buf,
-                                            i32 cch_buf) const {
-    // NULL name → user-default locale (en-US). Named locales resolve by
-    // matching LOCALE_SNAME; unknown BCP-47 tags still succeed for SNAME
-    // (Windows echoes the tag) and fall back to en-US for other types.
-    if (locale_name == 0) {
-        return get_locale_info_w(m, 0x0409, lc_type, buf, cch_buf);
-    }
-    auto name = m.read_wide_string(locale_name).value_or("");
-    // Case-insensitive match against known profiles via LCID table.
-    auto ascii_ieq = [](char a, char b) {
-        auto lo = [](char c) {
-            return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
-        };
-        return lo(a) == lo(b);
-    };
-    struct NameMap { const char* tag; u32 lcid; };
-    static const NameMap kNames[] = {
-        {"en-US", 0x0409}, {"en-GB", 0x0809}, {"de-DE", 0x0407},
-        {"fr-FR", 0x040C}, {"es-ES", 0x0C0A}, {"it-IT", 0x0410},
-        {"pt-BR", 0x0416}, {"nl-NL", 0x0413}, {"ja-JP", 0x0411},
-        {"zh-CN", 0x0804}, {"ko-KR", 0x0412}, {"ru-RU", 0x0419},
-        {"", 0x007F},
-    };
-    for (const auto& nm : kNames) {
-        const char* t = nm.tag;
-        usize i = 0;
-        bool ok = true;
-        for (; t[i] && i < name.size(); ++i) {
-            if (!ascii_ieq(t[i], name[i])) { ok = false; break; }
-        }
-        if (ok && t[i] == 0 && i == name.size()) {
-            return get_locale_info_w(m, nm.lcid, lc_type, buf, cch_buf);
-        }
-    }
+u32 LocaleStringManager::get_user_default_lcid() const {
+    return nls_locale_record(nls_user_default().name).value_or(NlsLocaleRecord{}).lcid;
+}
 
-    constexpr u32 LOCALE_SNAME = 0x5C;
-    constexpr u32 kMods = 0x80000000u | 0x40000000u | 0x20000000u | 0x10000000u;
-    if ((lc_type & ~kMods) == LOCALE_SNAME) {
-        // Echo the requested name (Windows xx-YY → "xx-YY").
-        std::u16string wide;
-        wide.reserve(name.size() + 1);
-        for (char c : name) wide.push_back(static_cast<char16_t>(static_cast<u8>(c)));
-        wide.push_back(0);
-        const i32 value_len = static_cast<i32>(wide.size());
-        if (buf == 0 || cch_buf == 0) return value_len;
-        if (cch_buf < value_len) {
-            set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
-            return 0;
-        }
-        for (i32 i = 0; i < value_len; ++i) {
-            (void)m.memory().write_u16(buf + static_cast<u64>(i) * 2,
-                                       static_cast<u16>(wide[static_cast<usize>(i)]));
-        }
-        return value_len;
-    }
-    return get_locale_info_w(m, 0x0409, lc_type, buf, cch_buf);
+u32 LocaleStringManager::get_system_default_lcid() const {
+    return nls_locale_record(nls_system_default().name).value_or(NlsLocaleRecord{}).lcid;
 }
 
 i32 LocaleStringManager::compare_string_ex(Marshaler& m,
-                                            GuestAddr /*locale_name*/, u32 flags,
+                                            GuestAddr locale_name, u32 flags,
                                             GuestAddr str1, i32 len1,
                                             GuestAddr str2, i32 len2) const {
-    return compare_string_w(m, 0x0409, flags, str1, len1, str2, len2);
+    if (const u32 e = compare_flags_error(flags, false)) return fail0(e);
+    u32 error = 0;
+    const NlsSort* sort = nls_ex_sort(m, locale_name, 0, &error);
+    if (!sort) return fail0(error);
+    return compare_guest(m, *sort, flags, str1, len1, str2, len2, false, 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -825,7 +324,7 @@ i32 LocaleStringManager::compare_string_ex(Marshaler& m,
 
 namespace {
 
-// Installed/supported LCIDs (exact match — not primary-language-only).
+// Installed/supported LCIDs (exact match -- not primary-language-only).
 // Keep in sync with EnumSystemLocales / GetLocaleInfo profiles.
 struct KnownLocale {
     u32 lcid;
@@ -883,17 +382,7 @@ struct ThreadUiKeyHash {
 std::mutex g_thread_ui_mu;
 std::unordered_map<ThreadUiKey, ThreadUiPreference, ThreadUiKeyHash> g_thread_ui;
 
-void log_ui_filter_once() {
-    static std::atomic<bool> logged{false};
-    if (logged.exchange(true)) return;
-    std::fprintf(stderr,
-                 "[vitreo] UNIMPLEMENTED kernel32!GetThreadPreferredUILanguages: "
-                 "console fallback for a language the console cannot display\n");
-}
-
-constexpr u32 LCID_INSTALLED       = 0x00000001;
 constexpr u32 LCID_SUPPORTED       = 0x00000002;
-constexpr u32 LCID_ALTERNATE_SORTS = 0x00000004;
 
 bool locale_in_table(u32 locale) {
     for (const auto& known : kLocales) {
@@ -907,18 +396,6 @@ const char* locale_tag(u32 lcid) {
         if (known.lcid == lcid && known.tag[0] != '\0') return known.tag;
     }
     return nullptr;
-}
-
-bool ascii_ieq(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i) {
-        char ca = a[i];
-        char cb = b[i];
-        if (ca >= 'A' && ca <= 'Z') ca = static_cast<char>(ca - 'A' + 'a');
-        if (cb >= 'A' && cb <= 'Z') cb = static_cast<char>(cb - 'A' + 'a');
-        if (ca != cb) return false;
-    }
-    return true;
 }
 
 bool parse_langid(std::string_view text, u32& out) {
@@ -942,16 +419,49 @@ bool forbidden_language_id(u32 id) {
            id == 0x1000u || id == 0x1400u;
 }
 
-bool needs_console_fallback(u32 lcid) {
-    // CJK and Cyrillic text does not fit the OEM console code page. Latin
-    // tags in the installed table do, so a console filter leaves them alone.
-    switch (lcid) {
-        case 0x0411: case 0x0804: case 0x0404: case 0x0412:
-        case 0x0419: case 0x0422:
-            return true;
-        default:
-            return false;
+// LOCALE_SSCRIPTS and LOCALE_SCONSOLEFALLBACKNAME (winnls.h).
+constexpr u32 kLocaleSScripts = 0x6C;
+constexpr u32 kLocaleSConsoleFallbackName = 0x6E;
+
+// The language subtag of a locale name ("sr-Latn-RS" -> "sr").
+std::u16string_view language_subtag(std::u16string_view name) {
+    return name.substr(0, std::min(name.find(u'-'), name.size()));
+}
+
+// Learn SetThreadPreferredUILanguages, MUI_CONSOLE_FILTER: languages "that
+// cannot display properly in a console window with the current operating
+// system settings" read back as their fallback. Measured on Windows 11
+// (tools/oracle_probe/thread_ui_language_probe.expected, en-US system, x86
+// and x64 alike) the console code page plays no part: a language stays when
+// its LOCALE_SCONSOLEFALLBACKNAME is the same language (vi-VN, ar-SA, he-IL,
+// th-TH and hi-IN name "en" and go) and every script it writes
+// (LOCALE_SSCRIPTS) is one the system locale writes (ru, el, ja, zh, ko, ka
+// and sr-Cyrl go; de, tr, pl, cs, az-Latn and sr-Latn stay).
+bool console_displayable(u32 langid) {
+    const auto name = nls_lcid_to_name(langid, /*allow_neutral=*/true);
+    if (!name || name->empty()) return false;
+    const auto loc = nls_resolve_name(*name);
+    if (!loc) return false;
+    const auto fallback = nls_locale_value(*loc, kLocaleSConsoleFallbackName, false, false);
+    if (!fallback || !ascii_iequals(language_subtag(*fallback), language_subtag(*name))) {
+        return false;
     }
+    const auto scripts = nls_locale_value(*loc, kLocaleSScripts, false, false);
+    const auto system_scripts =
+        nls_locale_value(nls_system_default(), kLocaleSScripts, false, false);
+    if (!scripts || !system_scripts) return false;
+    // "Latn;" / "Hani;Hira;Jpan;Kana;": each code ends with ';', so a code
+    // matches only a whole code of the system's list.
+    std::u16string_view rest = *scripts;
+    while (!rest.empty()) {
+        const usize semi = rest.find(u';');
+        const std::u16string_view code =
+            semi == std::u16string_view::npos ? rest : rest.substr(0, semi + 1);
+        if (system_scripts->find(code) == std::u16string::npos) return false;
+        if (semi == std::u16string_view::npos) break;
+        rest.remove_prefix(semi + 1);
+    }
+    return true;
 }
 
 std::string language_text(u32 lcid, bool id_format) {
@@ -965,8 +475,12 @@ std::string language_text(u32 lcid, bool id_format) {
         text[4] = '\0';
         return text;
     }
-    const char* tag = locale_tag(lcid);
-    return tag ? tag : "";
+    if (const char* tag = locale_tag(lcid)) return tag;
+    // A language SetThreadUILanguage accepted outside the short table above
+    // (en-GB, ar, de, ...): its LCIDToLocaleName name, which is ASCII.
+    const auto name = nls_lcid_to_name(lcid, /*allow_neutral=*/true);
+    if (!name) return "";
+    return std::string(name->begin(), name->end());
 }
 
 ThreadUiKey thread_ui_key(const LocaleStringManager& mgr) {
@@ -1001,7 +515,7 @@ TokenResult resolve_language_token(std::string_view token, bool id_format, u32& 
     }
     for (const auto& known : kLocales) {
         if (known.tag[0] == '\0') continue;
-        if (ascii_ieq(token, known.tag)) {
+        if (ascii_iequals(token, known.tag)) {
             lcid = known.lcid;
             return TokenResult::Ok;
         }
@@ -1038,7 +552,6 @@ bool read_language_list(Marshaler& m, GuestAddr buffer,
 
 struct UiLanguageList {
     std::vector<std::string> texts;
-    bool filter_unsupported = false;
 };
 
 UiLanguageList ui_languages_for(u32 flags, const ThreadUiPreference& pref) {
@@ -1052,6 +565,15 @@ UiLanguageList ui_languages_for(u32 flags, const ThreadUiPreference& pref) {
         }
         if (!have_user) ids.push_back(kUserUiLanguage);
     }
+    // The console filter reads a language the console cannot show as the
+    // user UI language, the fallback Windows answers with on this system
+    // (thread_ui_language_probe: ja, ru, ar after LangId 0 read 0409, the
+    // thread-only list included).
+    if (pref.filter == MUI_CONSOLE_FILTER) {
+        for (u32& id : ids) {
+            if (!console_displayable(id)) id = kUserUiLanguage;
+        }
+    }
     std::vector<u32> unique;
     for (u32 id : ids) {
         bool seen = false;
@@ -1061,11 +583,6 @@ UiLanguageList ui_languages_for(u32 flags, const ThreadUiPreference& pref) {
         if (!seen) unique.push_back(id);
     }
     const bool id_format = (flags & MUI_LANGUAGE_ID) != 0;
-    if (pref.filter == MUI_CONSOLE_FILTER) {
-        for (u32 id : unique) {
-            if (needs_console_fallback(id)) list.filter_unsupported = true;
-        }
-    }
     for (u32 id : unique) {
         const std::string text = language_text(id, id_format);
         if (!text.empty()) list.texts.push_back(text);
@@ -1101,7 +618,7 @@ u32 LocaleStringManager::get_thread_locale() const {
     std::lock_guard lock(m_thread_locale_mu);
     const auto it = m_thread_locales.find(tid);
     // A thread is born on the user default locale (GetUserDefaultLCID).
-    return it == m_thread_locales.end() ? 0x0409u : it->second;
+    return it == m_thread_locales.end() ? get_user_default_lcid() : it->second;
 }
 
 bool LocaleStringManager::set_thread_locale(u32 locale) {
@@ -1109,10 +626,12 @@ bool LocaleStringManager::set_thread_locale(u32 locale) {
     // LOCALE_CUSTOM_DEFAULT 0x0C00, LOCALE_CUSTOM_UNSPECIFIED 0x1000,
     // LOCALE_CUSTOM_UI_DEFAULT 0x1400. winnls.h declares the return as BOOL.
     u32 resolved = locale;
-    if (locale == 0x0400u || locale == 0x0800u) {
-        resolved = 0x0409u;
+    if (locale == 0x0400u) {
+        resolved = get_user_default_lcid();
+    } else if (locale == 0x0800u) {
+        resolved = get_system_default_lcid();
     } else if (locale == 0x0C00u || locale == 0x1000u || locale == 0x1400u ||
-               !locale_in_table(locale)) {
+               !nls_is_valid_locale(locale, LCID_SUPPORTED)) {
         return false;
     }
     const u32 tid = ThreadManager::get_current_thread_id_static();
@@ -1129,10 +648,49 @@ u32 thread_ui_language(const LocaleStringManager& mgr) {
         MUI_MERGE_SYSTEM_FALLBACK | MUI_MERGE_USER_FALLBACK | MUI_LANGUAGE_ID);
     const ThreadUiPreference pref = thread_ui_preference(mgr);
     const UiLanguageList list = ui_languages_for(flags, pref);
-    if (list.filter_unsupported) log_ui_filter_once();
     if (list.texts.empty()) return kUserUiLanguage;
     u32 langid = kUserUiLanguage;
     (void)parse_langid(list.texts.front(), langid);
+    return langid;
+}
+
+u32 set_thread_ui_language(const LocaleStringManager& mgr, u32 langid) {
+    // Learn SetThreadUILanguage; the rows Learn leaves open are measured on
+    // Windows 11 x86 and x64 (tools/oracle_probe/thread_ui_language_probe):
+    //  - 0 is SetThreadPreferredUILanguages(MUI_CONSOLE_FILTER, NULL, NULL):
+    //    the thread's list stays and is read through the console filter; the
+    //    result is GetThreadUILanguage afterwards;
+    //  - a known language (specific or neutral: 0409, 0809, 0009, 0001)
+    //    becomes the thread's whole list and is returned as given, even when
+    //    an earlier LangId 0 left the console filter on and the readers drop
+    //    it ("ja-after-zero": ret 0411, GetThreadUILanguage 0409);
+    //  - LOCALE_USER_DEFAULT, LOCALE_SYSTEM_DEFAULT, LOCALE_CUSTOM_DEFAULT,
+    //    LOCALE_CUSTOM_UNSPECIFIED, LOCALE_CUSTOM_UI_DEFAULT and the invariant
+    //    0x007F fail with ERROR_NOT_SUPPORTED; an identifier that names no
+    //    language (0x1234, 0xFFFF) fails with ERROR_FILE_NOT_FOUND. A failure
+    //    leaves the thread as it was and returns GetThreadUILanguage, which
+    //    differs from the input;
+    //  - success sets the last error to ERROR_SUCCESS.
+    langid &= 0xFFFFu;
+    ThreadUiPreference pref = thread_ui_preference(mgr);
+    if (langid == 0) {
+        pref.filter = MUI_CONSOLE_FILTER;
+        store_thread_ui(mgr, std::move(pref));
+        set_last_error(error_codes::ERROR_SUCCESS);
+        return thread_ui_language(mgr);
+    }
+    if (forbidden_language_id(langid) || langid == 0x007Fu) {
+        set_last_error(error_codes::ERROR_NOT_SUPPORTED);
+        return thread_ui_language(mgr);
+    }
+    const auto name = nls_lcid_to_name(langid, /*allow_neutral=*/true);
+    if (!name || name->empty()) {
+        set_last_error(error_codes::ERROR_FILE_NOT_FOUND);
+        return thread_ui_language(mgr);
+    }
+    pref.langids = {langid};
+    store_thread_ui(mgr, std::move(pref));
+    set_last_error(error_codes::ERROR_SUCCESS);
     return langid;
 }
 
@@ -1219,11 +777,6 @@ bool get_thread_preferred_ui_languages(const LocaleStringManager& mgr,
     }
     const ThreadUiPreference pref = thread_ui_preference(mgr);
     const UiLanguageList list = ui_languages_for(effective_get_flags(flags), pref);
-    if (list.filter_unsupported) {
-        log_ui_filter_once();
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        return false;
-    }
     u32 required = 1;
     for (const std::string& text : list.texts) {
         required += static_cast<u32>(text.size()) + 1;
@@ -1269,11 +822,8 @@ bool get_thread_preferred_ui_languages(const LocaleStringManager& mgr,
 u32 LocaleStringManager::is_valid_locale(u32 locale, u32 flags) const {
     // Windows: only 0, LCID_INSTALLED, or LCID_SUPPORTED alone are accepted.
     // INSTALLED|SUPPORTED, ALTERNATE_SORTS, and other bits → FALSE.
-    if (flags != 0 && flags != LCID_INSTALLED && flags != LCID_SUPPORTED) {
-        return 0;
-    }
-    // Special constants (LOCALE_USER_DEFAULT etc.) are not valid LCIDs here.
-    return locale_in_table(locale) ? 1u : 0u;
+    // The measured IsValidLocale bitmap (windows_locale_inventory VALID).
+    return nls_is_valid_locale(locale, flags) ? 1u : 0u;
 }
 
 // ---------------------------------------------------------------------------
@@ -1281,66 +831,6 @@ u32 LocaleStringManager::is_valid_locale(u32 locale, u32 flags) const {
 // ---------------------------------------------------------------------------
 
 namespace {
-
-// LOCALE_ENUMPROC receives each LCID as an 8-digit hex string ("00000409").
-constexpr u32 kEnumLcids[] = {
-    0x0409, // en-US
-    0x0809, // en-GB
-    0x0407, // de-DE
-    0x040C, // fr-FR
-    0x0C0A, // es-ES
-    0x0410, // it-IT
-    0x0416, // pt-BR
-    0x0413, // nl-NL
-    0x0411, // ja-JP
-    0x0404, // zh-TW
-    0x0804, // zh-CN
-    0x0412, // ko-KR
-    0x0419, // ru-RU
-    0x0415, // pl-PL
-    0x041D, // sv-SE
-    0x041F, // tr-TR
-    0x0422, // uk-UA
-    0x0405, // cs-CZ
-    0x007F, // LOCALE_INVARIANT
-};
-
-// Windows enum_locales_alt_probe: EnumSystemLocalesA(LCID_ALTERNATE_SORTS).
-constexpr u32 kAlternateSortLcids[] = {
-    0x00010407, 0x0001040e, 0x00040411, 0x00010437, 0x0001007f,
-    0x00050804, 0x00020804, 0x00040c04, 0x00041404, 0x00021404,
-    0x00051004, 0x00021004, 0x00030404, 0x00040404,
-};
-
-// ASCII BCP-47 / Windows locale names for EnumSystemLocalesEx.
-constexpr const char* kEnumLocaleNames[] = {
-    "en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "it-IT", "pt-BR",
-    "nl-NL", "ja-JP", "zh-TW", "zh-CN", "ko-KR", "ru-RU",
-    "pl-PL", "sv-SE", "tr-TR", "uk-UA", "cs-CZ",
-};
-
-bool emit_locale_hex(Marshaler& m, GuestAddr scratch, bool wide, u32 lcid,
-                     const LocaleStringManager::GuestCall& guest_call,
-                     GuestAddr callback, bool is_64bit) {
-    char hex[16];
-    std::snprintf(hex, sizeof(hex), "%08X", lcid);
-
-    if (wide) {
-        for (usize i = 0; i < 8; ++i) {
-            (void)m.memory().write_u16(scratch + static_cast<u64>(i) * 2,
-                                       static_cast<u16>(static_cast<u8>(hex[i])));
-        }
-        (void)m.memory().write_u16(scratch + 16, 0);
-    } else {
-        for (usize i = 0; i < 8; ++i) {
-            (void)m.memory().write_u8(scratch + i, static_cast<u8>(hex[i]));
-        }
-        (void)m.memory().write_u8(scratch + 8, 0);
-    }
-
-    u64 args[1] = {static_cast<u64>(scratch)};
-    return guest_call(callback, args, 1, is_64bit) != 0;
-}
 
 } // namespace
 
@@ -1373,95 +863,78 @@ GuestAddr LocaleStringManager::ensure_enum_scratch(Marshaler& m) {
     return base;
 }
 
-u32 LocaleStringManager::enum_system_locales(Marshaler& m, bool wide,
-                                             GuestAddr callback, u32 flags) {
-    // MSDN: NULL callback → ERROR_INVALID_PARAMETER.
+u32 LocaleStringManager::enum_system_locales(Marshaler& m, bool wide, GuestAddr callback, u32 flags) {
+    // windows_locale_inventory ENUMW: the measured list for each flag value.
     if (callback == 0) {
         set_last_error(error_codes::ERROR_INVALID_PARAMETER);
         return 0;
     }
-    // LCID_INSTALLED and LCID_SUPPORTED are mutually exclusive.
-    if ((flags & LCID_INSTALLED) && (flags & LCID_SUPPORTED)) {
+    const auto list = nls_enum_locales_w(flags);
+    if (!list) {
         set_last_error(error_codes::ERROR_INVALID_FLAGS);
         return 0;
     }
-
     if (!m_guest_call) {
         set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
         return 0;
     }
-
-    GuestAddr scratch = ensure_enum_scratch(m);
-    if (scratch == 0) {
-        set_last_error(error_codes::ERROR_NOT_ENOUGH_MEMORY);
-        return 0;
+    for (auto s : *list) {
+        if (!nls_call_enum(m, *this, callback, wide, 0, s, {})) break;
     }
-
-    const bool is_64bit = m.cpu_is_64bit();
-    // LCID_ALTERNATE_SORTS alone → only alternate-sort LCIDs (Windows).
-    // Combined with INSTALLED/SUPPORTED (or flags==0 / SUPPORTED) → primary
-    // list, then alternate when the ALTERNATE_SORTS bit is set.
-    const bool alt_only =
-        (flags & LCID_ALTERNATE_SORTS) != 0 &&
-        (flags & (LCID_INSTALLED | LCID_SUPPORTED)) == 0;
-    const bool include_alt = (flags & LCID_ALTERNATE_SORTS) != 0;
-
-    if (!alt_only) {
-        for (u32 lcid : kEnumLcids) {
-            if (!emit_locale_hex(m, scratch, wide, lcid, m_guest_call, callback,
-                                 is_64bit)) {
-                return 1;
-            }
-        }
-    }
-    if (alt_only || include_alt) {
-        for (u32 lcid : kAlternateSortLcids) {
-            if (!emit_locale_hex(m, scratch, wide, lcid, m_guest_call, callback,
-                                 is_64bit)) {
-                return 1;
-            }
-        }
-    }
-
     return 1;
 }
 
-u32 LocaleStringManager::enum_system_locales_ex(Marshaler& m, GuestAddr callback,
-                                                u32 flags, u64 lparam) {
+u32 LocaleStringManager::enum_system_language_groups(Marshaler& m, bool wide,
+                                                     GuestAddr callback, u32 flags,
+                                                     u64 lparam) {
+    // Language group identifiers and their English names, as Windows reports
+    // them (m1e_kernel32_probe lgrpw/lgrpa rows; Learn "Language Group
+    // Identifiers"). The identifier string is the lower-case hex value.
+    struct Group { u32 id; const char* name; };
+    static constexpr Group kGroups[] = {
+        {0x1, "Western Europe and United States"}, {0x2, "Central Europe"},
+        {0x3, "Baltic"}, {0x4, "Greek"}, {0x5, "Cyrillic"}, {0x6, "Turkic"},
+        {0x7, "Japanese"}, {0x8, "Korean"}, {0x9, "Traditional Chinese"},
+        {0xa, "Simplified Chinese"}, {0xb, "Thai"}, {0xc, "Hebrew"},
+        {0xd, "Arabic"}, {0xe, "Vietnamese"}, {0xf, "Indic"},
+        {0x10, "Georgian"}, {0x11, "Armenian"},
+    };
+    constexpr u32 kLgrpidInstalled = 1;
     if (callback == 0) {
         set_last_error(error_codes::ERROR_INVALID_PARAMETER);
         return 0;
     }
-    (void)flags;
-
+    if (flags > 2) {
+        set_last_error(error_codes::ERROR_INVALID_FLAGS);
+        return 0;
+    }
     if (!m_guest_call) {
         set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
         return 0;
     }
-
-    GuestAddr scratch = ensure_enum_scratch(m);
+    const GuestAddr scratch = ensure_enum_scratch(m);
     if (scratch == 0) {
         set_last_error(error_codes::ERROR_NOT_ENOUGH_MEMORY);
         return 0;
     }
-
     const bool is_64bit = m.cpu_is_64bit();
-    for (const char* name : kEnumLocaleNames) {
-        usize len = std::strlen(name);
-        for (usize i = 0; i < len; ++i) {
-            (void)m.memory().write_u16(scratch + static_cast<u64>(i) * 2,
-                                       static_cast<u16>(static_cast<u8>(name[i])));
+    const GuestAddr id_text = scratch;
+    const GuestAddr name_text = scratch + 0x40;
+    auto put = [&](GuestAddr at, std::string_view text) {
+        for (usize i = 0; i <= text.size(); ++i) {
+            const u8 c = i < text.size() ? static_cast<u8>(text[i]) : 0;
+            if (wide) (void)m.memory().write_u16(at + i * 2, c);
+            else (void)m.memory().write_u8(at + i, c);
         }
-        (void)m.memory().write_u16(scratch + static_cast<u64>(len) * 2, 0);
-
-        // BOOL CALLBACK EnumLocalesProcEx(LPWSTR, DWORD dwFlags, LPARAM);
-        u64 args[3] = {static_cast<u64>(scratch), 0, lparam};
-        u64 cb_ret = m_guest_call(callback, args, 3, is_64bit);
-        if (cb_ret == 0) {
-            return 1;
-        }
+    };
+    for (const Group& g : kGroups) {
+        char hex[8];
+        std::snprintf(hex, sizeof(hex), "%x", g.id);
+        put(id_text, hex);
+        put(name_text, g.name);
+        const u64 args[5] = {g.id, id_text, name_text, kLgrpidInstalled, lparam};
+        if (m_guest_call(callback, args, 5, is_64bit) == 0) break;
     }
-
     return 1;
 }
 
@@ -1534,154 +1007,18 @@ u32 LocaleStringManager::enum_ui_languages(Marshaler& m, bool wide,
     return 1;
 }
 
-u32 LocaleStringManager::enum_calendar_info(Marshaler& m, bool wide,
-                                            GuestAddr callback, u32 locale,
-                                            u32 calendar, u32 cal_type) {
-    // winnls.h. CAL_* below 0x40 are the mutually exclusive calendar types.
-    // The high flags match LOCALE_NOUSEROVERRIDE and its siblings.
-    constexpr u32 CAL_NOUSEROVERRIDE = 0x80000000;
-    constexpr u32 CAL_USE_CP_ACP = 0x40000000;
-    constexpr u32 CAL_RETURN_NUMBER = 0x20000000;
-    constexpr u32 CAL_RETURN_GENITIVE_NAMES = 0x10000000;
-    constexpr u32 kModifiers = CAL_NOUSEROVERRIDE | CAL_USE_CP_ACP |
-                               CAL_RETURN_NUMBER | CAL_RETURN_GENITIVE_NAMES;
-    constexpr u32 CAL_GREGORIAN = 1;
-    constexpr u32 ENUM_ALL_CALENDARS = 0xFFFFFFFF;
-    constexpr u32 CAL_SMONTHNAME13 = 0x21;
-    constexpr u32 CAL_SABBREVMONTHNAME13 = 0x2e;
-
-    if (callback == 0) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        return 0;
-    }
-    if ((cal_type & ~kModifiers) == 0 || (cal_type & CAL_RETURN_NUMBER) != 0) {
-        set_last_error(error_codes::ERROR_INVALID_FLAGS);
-        return 0;
-    }
-    if ((cal_type & ~(kModifiers | 0x3F)) != 0) {
-        set_last_error(error_codes::ERROR_INVALID_FLAGS);
-        return 0;
-    }
-
-    u32 resolved = locale;
-    if (locale == 0 || locale == 0x0400u || locale == 0x0800u) resolved = 0x0409u;
-    if (locale == 0x0C00u || locale == 0x1000u || locale == 0x1400u ||
-        !locale_in_table(resolved)) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        return 0;
-    }
-    // Calendar strings below are en-US Gregorian. Another installed locale
-    // must not receive those strings under its own LCID.
-    if (resolved != 0x0409u && resolved != 0x007Fu) {
-        static std::atomic<bool> logged{false};
-        if (!logged.exchange(true)) {
-            std::fprintf(stderr,
-                         "[vitreo] UNIMPLEMENTED kernel32!EnumCalendarInfoW: "
-                         "locale 0x%x\n",
-                         resolved);
-        }
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        return 0;
-    }
-    if (calendar != CAL_GREGORIAN && calendar != ENUM_ALL_CALENDARS) {
-        static std::atomic<bool> logged{false};
-        if (!logged.exchange(true)) {
-            std::fprintf(stderr,
-                         "[vitreo] UNIMPLEMENTED kernel32!EnumCalendarInfoW: "
-                         "calendar 0x%x\n",
-                         calendar);
-        }
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        return 0;
-    }
-    (void)CAL_RETURN_GENITIVE_NAMES;
-    (void)CAL_USE_CP_ACP;
-    (void)CAL_NOUSEROVERRIDE;
-
-    const u32 base = cal_type & ~kModifiers;
-    if (base == CAL_SMONTHNAME13 || base == CAL_SABBREVMONTHNAME13) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        return 0;
-    }
-
-    static const char* kDays[] = {
-        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
-    static const char* kAbbrevDays[] = {
-        "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
-    static const char* kShortDays[] = {
-        "Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"};
-    static const char* kMonths[] = {
-        "January", "February", "March", "April", "May", "June",
-        "July", "August", "September", "October", "November", "December"};
-    static const char* kAbbrevMonths[] = {
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-
-    const char* values[4] = {};
-    u32 count = 0;
-    auto add = [&](const char* text) {
-        if (count < 4) values[count++] = text;
-    };
-    if (base >= 0x07 && base <= 0x0d) add(kDays[base - 0x07]);
-    else if (base >= 0x0e && base <= 0x14) add(kAbbrevDays[base - 0x0e]);
-    else if (base >= 0x15 && base <= 0x20) add(kMonths[base - 0x15]);
-    else if (base >= 0x22 && base <= 0x2d) add(kAbbrevMonths[base - 0x22]);
-    else if (base >= 0x31 && base <= 0x37) add(kShortDays[base - 0x31]);
-    else switch (base) {
-        case 0x01: add("1"); break;
-        case 0x02: add("Gregorian Calendar"); break;
-        case 0x03: add("0"); break;
-        case 0x04: add("A.D."); break;
-        case 0x05: add("M/d/yyyy"); add("M/d/yy"); break;
-        case 0x06: add("dddd, MMMM d, yyyy"); break;
-        case 0x2f: add("MMMM yyyy"); break;
-        case 0x30: add("2029"); break;
-        case 0x38: add("MMMM d"); break;
-        case 0x39: add("AD"); break;
-        case 0x3b: add("A.D."); break;
-        case 0x3c: add("AD"); break;
-        default: {
-            static std::atomic<bool> logged{false};
-            if (!logged.exchange(true)) {
-                std::fprintf(stderr,
-                             "[vitreo] UNIMPLEMENTED kernel32!EnumCalendarInfoW: "
-                             "caltype 0x%x\n",
-                             base);
-            }
-            set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-            return 0;
-        }
-    }
-
-    if (!m_guest_call) {
-        set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
-        return 0;
-    }
-    GuestAddr scratch = ensure_enum_scratch(m);
-    if (scratch == 0) {
-        set_last_error(error_codes::ERROR_NOT_ENOUGH_MEMORY);
-        return 0;
-    }
-    const bool is_64bit = m.cpu_is_64bit();
-    for (u32 i = 0; i < count; ++i) {
-        const char* text = values[i];
-        const usize len = std::strlen(text);
-        if (wide) {
-            for (usize n = 0; n < len; ++n) {
-                (void)m.memory().write_u16(scratch + static_cast<u64>(n) * 2,
-                                           static_cast<u16>(static_cast<u8>(text[n])));
-            }
-            (void)m.memory().write_u16(scratch + static_cast<u64>(len) * 2, 0);
-        } else {
-            for (usize n = 0; n < len; ++n) {
-                (void)m.memory().write_u8(scratch + n, static_cast<u8>(text[n]));
-            }
-            (void)m.memory().write_u8(scratch + len, 0);
-        }
-        u64 args[1] = {static_cast<u64>(scratch)};
-        if (m_guest_call(callback, args, 1, is_64bit) == 0) return 1;
-    }
-    return 1;
+bool LocaleStringManager::is_valid_language_group(u32 group, u32 flags) noexcept {
+    // winnls.h: LGRPID_WESTERN_EUROPE (1) .. LGRPID_ARMENIAN (0x11);
+    // LGRPID_INSTALLED 1, LGRPID_SUPPORTED 2. Measured on Windows 11
+    // (wine_staples_misc_probe "-- IsValidLanguageGroup"): each of the 17
+    // groups is TRUE for dwFlags 0, LGRPID_INSTALLED and LGRPID_SUPPORTED (all
+    // are installed, as EnumSystemLanguageGroups reports here); any other
+    // dwFlags (both bits, 4, 0x80000000) or group is FALSE. The last error is
+    // never set.
+    constexpr u32 LGRPID_INSTALLED = 1;
+    constexpr u32 LGRPID_SUPPORTED = 2;
+    if (flags != 0 && flags != LGRPID_INSTALLED && flags != LGRPID_SUPPORTED) return false;
+    return group >= 0x01 && group <= 0x11;
 }
 
 // ---------------------------------------------------------------------------
@@ -1802,4 +1139,4 @@ u32 LocaleStringManager::sleep_condition_variable_srw(GuestAddr cv, GuestAddr lo
 }
 
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

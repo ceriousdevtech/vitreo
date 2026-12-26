@@ -9,6 +9,7 @@
 /// copy through guest lockable memory and upload.
 
 #include "winapi/graphics/d3d9/d3d9_state.hpp"
+#include "winapi/graphics/d3d9/d3d9_switches.hpp"
 #include "winapi/graphics/d3d9/d3d9_cs.hpp"
 
 #include "core/memory/guest_memory.hpp"
@@ -23,7 +24,7 @@
 #include <cstring>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 namespace {
 
 constexpr u32 D3DUSAGE_RENDERTARGET = 0x00000001;
@@ -178,9 +179,9 @@ struct GuestPoint {
 
 /// Upload guest surface pixels into a DEFAULT backend texture. Palettized
 /// formats expand through the device's current texture palette (Learn:
-/// Texture Palettes) before upload — same contract as Unlock/bind.
+/// Texture Palettes) before upload -- same contract as Unlock/bind.
 [[nodiscard]] bool upload_surface_level(
-    graphics::BackendTexture2D* backend, Marshaler& m,
+    ::vitreo::graphics::BackendTexture2D* backend, Marshaler& m,
     D3D9Manager::SurfaceState& surface,
     D3D9Manager::DeviceState* device_state,
     D3D9Manager::TextureState* texture) {
@@ -419,7 +420,7 @@ std::array<float, 4> d3dcolor_to_rgba(u32 color) {
 
 } // namespace
 
-graphics::BackendTexture2D*
+::vitreo::graphics::BackendTexture2D*
 D3D9Manager::resolve_surface_color_backend(SurfaceState& surface) {
     if (surface.backend && surface.backend->valid()) {
         return surface.backend.get();
@@ -474,7 +475,7 @@ D3D9Manager::texture_state_for_surface(const SurfaceState& surface) {
 }
 
 void D3D9Manager::update_surface(Marshaler& m, u32 device) {
-    // Learn: UpdateSurface — SYSTEMMEM → DEFAULT, same format, no stretch.
+    // Learn: UpdateSurface -- SYSTEMMEM → DEFAULT, same format, no stretch.
     const u32 src_obj = static_cast<u32>(m.arg(1));
     const GuestAddr src_rect_addr = m.arg_ptr(2);
     const u32 dst_obj = static_cast<u32>(m.arg(3));
@@ -533,7 +534,7 @@ void D3D9Manager::update_surface(Marshaler& m, u32 device) {
         return;
     }
 
-    if (graphics::BackendTexture2D* backend =
+    if (::vitreo::graphics::BackendTexture2D* backend =
             resolve_surface_color_backend(dst)) {
         if (!upload_surface_level(backend, m, dst, device_state_for(device),
                                   texture_state_for_surface(dst))) {
@@ -545,12 +546,19 @@ void D3D9Manager::update_surface(Marshaler& m, u32 device) {
 }
 
 void D3D9Manager::update_texture(Marshaler& m, u32 device) {
-    // Learn: UpdateTexture — SYSTEMMEM source into DEFAULT destination.
+    // Learn: UpdateTexture -- SYSTEMMEM source into DEFAULT destination.
     // Cubes use the same pool/format/size rules, then copy every face × level
     // (level_surfaces is face * levels + level). A Texture-only lookup leaves
     // DEFAULT cubes empty after a successful-looking guest call.
     const u32 src_obj = static_cast<u32>(m.arg(1));
     const u32 dst_obj = static_cast<u32>(m.arg(2));
+    // Learn: the textures are IDirect3DBaseTexture9 -- 2D, cube or volume --
+    // and must be of the same type.
+    if (find(src_obj, D3D9InterfaceId::VolumeTexture) != nullptr ||
+        find(dst_obj, D3D9InterfaceId::VolumeTexture) != nullptr) {
+        update_volume_texture(m, device, src_obj, dst_obj);
+        return;
+    }
     ComObject* src_entry = find(src_obj, D3D9InterfaceId::Texture);
     if (src_entry == nullptr) {
         src_entry = find(src_obj, D3D9InterfaceId::CubeTexture);
@@ -619,7 +627,7 @@ void D3D9Manager::update_texture(Marshaler& m, u32 device) {
                 m.set_return(D3DERR_INVALIDCALL);
                 return;
             }
-            if (graphics::BackendTexture2D* backend =
+            if (::vitreo::graphics::BackendTexture2D* backend =
                     resolve_surface_color_backend(*ds)) {
                 if (!upload_surface_level(backend, m, *ds, device_state,
                                           &dst)) {
@@ -638,7 +646,7 @@ bool D3D9Manager::read_render_target_to_guest(Marshaler& m, u32 self,
         surface.kind != SurfaceState::Kind::RenderTarget) {
         return false;
     }
-    graphics::BackendTexture2D* backend = resolve_surface_color_backend(surface);
+    ::vitreo::graphics::BackendTexture2D* backend = resolve_surface_color_backend(surface);
     if (backend == nullptr || !backend->valid() || surface.pixels == 0) return false;
     if (ComObject* entry = find_any(self); entry != nullptr) {
         if (DeviceState* state = device_state_for(entry->device)) {
@@ -657,7 +665,7 @@ bool D3D9Manager::write_render_target_from_guest(Marshaler& m, u32 self,
         surface.kind != SurfaceState::Kind::RenderTarget) {
         return false;
     }
-    graphics::BackendTexture2D* backend = resolve_surface_color_backend(surface);
+    ::vitreo::graphics::BackendTexture2D* backend = resolve_surface_color_backend(surface);
     if (backend == nullptr || !backend->valid() || surface.pixels == 0) return false;
     DeviceState* state = nullptr;
     if (ComObject* entry = find_any(self); entry != nullptr) {
@@ -669,7 +677,7 @@ bool D3D9Manager::write_render_target_from_guest(Marshaler& m, u32 self,
 }
 
 void D3D9Manager::get_render_target_data(Marshaler& m, u32 device) {
-    // Learn: GetRenderTargetData — DEFAULT RT → SYSTEMMEM, same size/format.
+    // Learn: GetRenderTargetData -- DEFAULT RT → SYSTEMMEM, same size/format.
     const u32 src_obj = static_cast<u32>(m.arg(1));
     const u32 dst_obj = static_cast<u32>(m.arg(2));
     ComObject* src_entry = find(src_obj, D3D9InterfaceId::Surface);
@@ -712,7 +720,7 @@ void D3D9Manager::get_render_target_data(Marshaler& m, u32 device) {
         dst.format == D3DFMT_A8R8G8B8 || dst.format == D3DFMT_X8R8G8B8 ||
         dst.format == D3DFMT_R5G6B5 || dst.format == D3DFMT_X1R5G5B5 ||
         dst.format == D3DFMT_A1R5G5B5;
-    graphics::BackendTexture2D* backend = resolve_surface_color_backend(src);
+    ::vitreo::graphics::BackendTexture2D* backend = resolve_surface_color_backend(src);
     if (backend != nullptr && backend->valid() && dst.pixels != 0 &&
         packable_from_bgra) {
         std::vector<u8> bgra(static_cast<usize>(src.width) * src.height * 4u);
@@ -722,7 +730,8 @@ void D3D9Manager::get_render_target_data(Marshaler& m, u32 device) {
             sliced ? backend->readback_slice(src.level, src.face, bgra.data(),
                                              src.width * 4u)
                    : backend->readback(src.level, bgra.data(), src.width * 4u);
-        if (read_ok && std::getenv("VITREO_D3D9_XFER_LOG") != nullptr &&
+        const bool xfer_log_on = switches::d3d9::d3d9_xfer_log.enabled();
+        if (read_ok && xfer_log_on &&
             src.width <= 512 && src.height <= 512) {
             // Diagnostic: the read-back pixels as PAM (RGBA), to judge what
             // the guest receives.
@@ -824,16 +833,16 @@ void D3D9Manager::get_front_buffer_data(Marshaler& m, u32 device,
 }
 
 void D3D9Manager::get_front_buffer_data(Marshaler& m, DeviceState& state,
-                                        graphics::BackendSwapChain* chain,
+                                        ::vitreo::graphics::BackendSwapChain* chain,
                                         u32 back_buffer_surface,
                                         u32 dst_obj) {
-    // Learn: GetFrontBufferData — copy the device/swapchain front buffer into
+    // Learn: GetFrontBufferData -- copy the device/swapchain front buffer into
     // a SYSTEMMEM surface as D3DFMT_A8R8G8B8. Dest size is the desktop
     // (windowed) or screen (fullscreen). This path is intentionally slow.
     //
     // Windowed approximation: Vitreo's Metal present path has no distinct
     // readable front buffer after Present. The presentable back buffer (last
-    // Clear/Draw contents that Present blits) is the honest guest-visible
+    // Clear/Draw contents that Present blits) is the right guest-visible
     // framebuffer, so readback uses that when available. Do not invent a
     // solid-black success when no pixels can be read.
     ComObject* dst_entry = find(dst_obj, D3D9InterfaceId::Surface);
@@ -921,7 +930,7 @@ void D3D9Manager::get_front_buffer_data(Marshaler& m, DeviceState& state,
         ComObject* bb = find(back_buffer_surface, D3D9InterfaceId::Surface);
         if (bb != nullptr && bb->surface) {
             SurfaceState& src = *bb->surface;
-            graphics::BackendTexture2D* backend =
+            ::vitreo::graphics::BackendTexture2D* backend =
                 resolve_surface_color_backend(src);
             if (backend != nullptr && backend->valid()) {
                 std::vector<u8> bgra(
@@ -975,7 +984,7 @@ void D3D9Manager::get_front_buffer_data(Marshaler& m, DeviceState& state,
 }
 
 void D3D9Manager::stretch_rect(Marshaler& m, u32 device) {
-    // Learn: StretchRect — DEFAULT → DEFAULT; optional stretch + filter.
+    // Learn: StretchRect -- DEFAULT → DEFAULT; optional stretch + filter.
     const u32 src_obj = static_cast<u32>(m.arg(1));
     const GuestAddr src_rect_addr = m.arg_ptr(2);
     const u32 dst_obj = static_cast<u32>(m.arg(3));
@@ -1037,9 +1046,9 @@ void D3D9Manager::stretch_rect(Marshaler& m, u32 device) {
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    graphics::BackendTexture2D* src_backend =
+    ::vitreo::graphics::BackendTexture2D* src_backend =
         resolve_surface_color_backend(src);
-    graphics::BackendTexture2D* dst_backend =
+    ::vitreo::graphics::BackendTexture2D* dst_backend =
         resolve_surface_color_backend(dst);
     unsigned src_level = src.level;
     unsigned src_face = src.face;
@@ -1050,7 +1059,7 @@ void D3D9Manager::stretch_rect(Marshaler& m, u32 device) {
     if (src_backend != nullptr && dst_backend != nullptr && m_backend != nullptr &&
         src_backend->desc().sample_count > 1 && dst_backend->desc().sample_count <= 1 &&
         device_entry != nullptr && device_entry->device_state) {
-        graphics::BackendTexture2DDesc desc = src_backend->desc();
+        ::vitreo::graphics::BackendTexture2DDesc desc = src_backend->desc();
         const u64 key = (static_cast<u64>(desc.width) << 40) ^
                         (static_cast<u64>(desc.height) << 16) ^
                         static_cast<u64>(desc.pixel_format);
@@ -1118,8 +1127,8 @@ void D3D9Manager::stretch_rect(Marshaler& m, u32 device) {
                        static_cast<unsigned>(rect_width(src_rect)),
                        static_cast<unsigned>(rect_height(src_rect)),
                        filter == D3DTEXF_LINEAR
-                           ? graphics::BackendFilter::Linear
-                           : graphics::BackendFilter::Nearest,
+                           ? ::vitreo::graphics::BackendFilter::Linear
+                           : ::vitreo::graphics::BackendFilter::Nearest,
                        dst.face, src_face)) {
             m.set_return(D3D_OK);
             return;
@@ -1162,7 +1171,7 @@ void D3D9Manager::stretch_rect(Marshaler& m, u32 device) {
 }
 
 void D3D9Manager::color_fill(Marshaler& m, u32 device) {
-    // Learn: ColorFill — fill a DEFAULT RT / offscreen / RT-texture rect.
+    // Learn: ColorFill -- fill a DEFAULT RT / offscreen / RT-texture rect.
     const u32 surface_obj = static_cast<u32>(m.arg(1));
     const GuestAddr rect_addr = m.arg_ptr(2);
     const u32 color = static_cast<u32>(m.arg(3));
@@ -1197,11 +1206,11 @@ void D3D9Manager::color_fill(Marshaler& m, u32 device) {
     const bool full = rect.left == 0 && rect.top == 0 &&
                       rect_width(rect) == surface.width &&
                       rect_height(rect) == surface.height;
-    graphics::BackendTexture2D* backend =
+    ::vitreo::graphics::BackendTexture2D* backend =
         resolve_surface_color_backend(surface);
     // Learn: ColorFill applies to DEFAULT RT / RT-texture / offscreen plain.
     // Prefer a host GPU clear when the surface has a clearable 2D backend
-    // (full rect only — clear_render_target is whole-attachment).
+    // (full rect only -- clear_render_target is whole-attachment).
     if (full && backend != nullptr && backend->valid() &&
         backend->desc().render_target) {
         D3d9ColorFillSnapshot snap{};
@@ -1283,4 +1292,4 @@ void D3D9Manager::color_fill(Marshaler& m, u32 device) {
     m.set_return(D3D_OK);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

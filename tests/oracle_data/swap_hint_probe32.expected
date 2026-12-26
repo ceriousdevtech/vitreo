@@ -1,6 +1,5 @@
 # swap_hint_probe32.expected - i686 build of swap_hint_probe.c; identical to swap_hint_probe64.expected except
 #   pointer-size (notes there).
-# Task 13 fix round 2: lines added after hint-across-makecurrent-*; identical to the x64 file except pointer-size.
 setup pixelformat=4 flags=0x00008465 swap-copy=1 swap-exchange=0 hint-proc=1 pointer-size=4
 hint-baseline-red front-gl=ff0000/ff0000 front-gdi=ff0000/ff0000 back=ff0000/ff0000 err=0x0000
 hint-one-rect-green front-gl=00ff00/ff0000 front-gdi=00ff00/ff0000 back=00ff00/00ff00 err=0x0000

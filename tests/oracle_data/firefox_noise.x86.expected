@@ -1,0 +1,44 @@
+probe=firefox_noise arch=x86
+spi.0x2022 ok=1 err=3735928559 v=0x00001388 0xdeadbeef
+spi.0x2022.null ok=0 err=998
+spi.0x2023 ok=0 err=1459 v=0xdeadbeef 0xdeadbeef
+spi.0x2023.null ok=0 err=1459
+spi.0x2024 ok=1 err=3735928559 v=0x00000000 0xdeadbeef
+spi.0x2024.null ok=0 err=998
+spi.0x2026 ok=1 err=3735928559 v=0x00000000 0xdeadbeef
+spi.0x2026.null ok=0 err=998
+spi.0x2027 ok=1 err=3735928559 v=0xdeadbeef 0xdeadbeef
+spi.0x2027.null ok=1 err=3735928559
+spi.0x2028 ok=1 err=3735928559 v=0x00000020 0xdeadbeef
+spi.0x2028.null ok=0 err=998
+spi.0x2029 ok=0 err=1459 v=0xdeadbeef 0xdeadbeef
+spi.0x2029.null ok=0 err=1459
+spi.0x202a ok=1 err=3735928559 v=0x00000000 0xdeadbeef
+spi.0x202a.null ok=0 err=998
+sti.dyncode.0 ok=1 err=0
+gti.dyncode ok=1 err=0 v=0
+sti.dyncode.1 ok=0 err=5
+gti.dyncode ok=1 err=0 v=0
+sti.dyncode.2 ok=0 err=87
+gti.dyncode ok=1 err=0 v=0
+sti.dyncode.3 ok=0 err=87
+gti.dyncode ok=1 err=0 v=0
+sti.dyncode.size8 ok=0 err=24
+sti.dyncode.size2 ok=0 err=24
+sti.dyncode.limited ok=0 err=87
+sti.dyncode.byhandle ok=0 err=87
+ntsip.25.len0 st=0xc0000004
+ntsip.25.len1 st=0x00000000
+ntsip.25.len2 st=0xc0000004
+ntsip.25.len3 st=0xc0000004
+ntsip.25.len4 st=0xc0000004
+ntsip.25.len5 st=0xc0000004
+ntsip.25.len6 st=0xc0000004
+ntsip.25.len7 st=0xc0000004
+ntsip.25.len8 st=0xc0000004
+ntsip.25.background st=0x00000000
+ntsip.25.foreground st=0x00000000
+ntqip.25 st=0xc0000003 ret=0 q=ee
+ntsip.25.limited st=0x00000000
+ntsip.25.setinfo st=0x00000000
+ntsip.25.null st=0xc0000005

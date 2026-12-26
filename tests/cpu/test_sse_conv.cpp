@@ -31,7 +31,7 @@ static DecodedInstruction decode(const std::initializer_list<u8>& bytes,
 // ============================================================================
 
 TEST(SseConvDecoder, Cvtsi2ssXmm0Ecx) {
-    // F3 0F 2A C1 — CVTSI2SS xmm0, ecx
+    // F3 0F 2A C1 -- CVTSI2SS xmm0, ecx
     auto inst = decode({0xF3, 0x0F, 0x2A, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::CVTSI2SS_XMM_RM32);
     EXPECT_EQ(inst.operand_count, 2);
@@ -42,7 +42,7 @@ TEST(SseConvDecoder, Cvtsi2ssXmm0Ecx) {
 }
 
 TEST(SseConvDecoder, Cvtsi2sdXmm0Ecx) {
-    // F2 0F 2A C1 — CVTSI2SD xmm0, ecx
+    // F2 0F 2A C1 -- CVTSI2SD xmm0, ecx
     auto inst = decode({0xF2, 0x0F, 0x2A, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::CVTSI2SD_XMM_RM32);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg128);
@@ -50,7 +50,7 @@ TEST(SseConvDecoder, Cvtsi2sdXmm0Ecx) {
 }
 
 TEST(SseConvDecoder, Cvtss2siEcxXmm0) {
-    // F3 0F 2D C8 — CVTSS2SI ecx, xmm0
+    // F3 0F 2D C8 -- CVTSS2SI ecx, xmm0
     auto inst = decode({0xF3, 0x0F, 0x2D, 0xC8});
     EXPECT_EQ(inst.opcode, Opcode::CVTSS2SI_R32_XMMM32);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg32);
@@ -60,7 +60,7 @@ TEST(SseConvDecoder, Cvtss2siEcxXmm0) {
 }
 
 TEST(SseConvDecoder, Cvttss2siEcxXmm0) {
-    // F3 0F 2C C8 — CVTTSS2SI ecx, xmm0
+    // F3 0F 2C C8 -- CVTTSS2SI ecx, xmm0
     auto inst = decode({0xF3, 0x0F, 0x2C, 0xC8});
     EXPECT_EQ(inst.opcode, Opcode::CVTTSS2SI_R32_XMMM32);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg32);
@@ -68,7 +68,7 @@ TEST(SseConvDecoder, Cvttss2siEcxXmm0) {
 }
 
 TEST(SseConvDecoder, Cvtss2sdXmm0Xmm1) {
-    // F3 0F 5A C1 — CVTSS2SD xmm0, xmm1
+    // F3 0F 5A C1 -- CVTSS2SD xmm0, xmm1
     auto inst = decode({0xF3, 0x0F, 0x5A, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::CVTSS2SD_XMM_XMMM32);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg128);
@@ -76,7 +76,7 @@ TEST(SseConvDecoder, Cvtss2sdXmm0Xmm1) {
 }
 
 TEST(SseConvDecoder, Cvtps2dqXmm0Xmm1) {
-    // 66 0F 5B C1 — CVTPS2DQ xmm0, xmm1
+    // 66 0F 5B C1 -- CVTPS2DQ xmm0, xmm1
     auto inst = decode({0x66, 0x0F, 0x5B, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::CVTPS2DQ_XMM_XMMM128);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg128);
@@ -84,25 +84,25 @@ TEST(SseConvDecoder, Cvtps2dqXmm0Xmm1) {
 }
 
 TEST(SseConvDecoder, Cvtdq2psXmm0Xmm1) {
-    // 0F 5B C1 — CVTDQ2PS xmm0, xmm1
+    // 0F 5B C1 -- CVTDQ2PS xmm0, xmm1
     auto inst = decode({0x0F, 0x5B, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::CVTDQ2PS_XMM_XMMM128);
 }
 
 TEST(SseConvDecoder, Cvtpd2dqXmm0Xmm1) {
-    // F2 0F E6 C1 — CVTPD2DQ xmm0, xmm1
+    // F2 0F E6 C1 -- CVTPD2DQ xmm0, xmm1
     auto inst = decode({0xF2, 0x0F, 0xE6, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::CVTPD2DQ_XMM_XMMM128);
 }
 
 TEST(SseConvDecoder, Cvtdq2pdXmm0Xmm1) {
-    // F3 0F E6 C1 — CVTDQ2PD xmm0, xmm1
+    // F3 0F E6 C1 -- CVTDQ2PD xmm0, xmm1
     auto inst = decode({0xF3, 0x0F, 0xE6, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::CVTDQ2PD_XMM_XMMM64);
 }
 
 TEST(SseConvDecoder, Cvttpd2dqXmm0Xmm1) {
-    // 66 0F E6 C1 — CVTTPD2DQ xmm0, xmm1
+    // 66 0F E6 C1 -- CVTTPD2DQ xmm0, xmm1
     auto inst = decode({0x66, 0x0F, 0xE6, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::CVTTPD2DQ_XMM_XMMM128);
 }
@@ -182,7 +182,7 @@ TEST_F(SseConvTest, Cvtsi2sdInt42) {
 TEST_F(SseConvTest, Cvtss2siRoundsNearest) {
     m_cpu->sse.xmm[0].f32_[0] = 3.7f;
 
-    // F3 0F 2D C8 — CVTSS2SI ecx, xmm0
+    // F3 0F 2D C8 -- CVTSS2SI ecx, xmm0
     u8 code[] = { 0xF3, 0x0F, 0x2D, 0xC8 };
     write_code(code, sizeof(code));
 
@@ -196,7 +196,7 @@ TEST_F(SseConvTest, Cvtss2siRoundsNearest) {
 TEST_F(SseConvTest, Cvttss2siTruncates) {
     m_cpu->sse.xmm[0].f32_[0] = 3.7f;
 
-    // F3 0F 2C C8 — CVTTSS2SI ecx, xmm0
+    // F3 0F 2C C8 -- CVTTSS2SI ecx, xmm0
     u8 code[] = { 0xF3, 0x0F, 0x2C, 0xC8 };
     write_code(code, sizeof(code));
 
@@ -210,7 +210,7 @@ TEST_F(SseConvTest, Cvttss2siTruncates) {
 TEST_F(SseConvTest, Cvtsd2siRoundsNearest) {
     m_cpu->sse.xmm[0].f64_[0] = 3.7;
 
-    // F2 0F 2D C8 — CVTSD2SI ecx, xmm0
+    // F2 0F 2D C8 -- CVTSD2SI ecx, xmm0
     u8 code[] = { 0xF2, 0x0F, 0x2D, 0xC8 };
     write_code(code, sizeof(code));
 
@@ -224,7 +224,7 @@ TEST_F(SseConvTest, Cvtsd2siRoundsNearest) {
 TEST_F(SseConvTest, Cvttsd2siTruncates) {
     m_cpu->sse.xmm[0].f64_[0] = 3.7;
 
-    // F2 0F 2C C8 — CVTTSD2SI ecx, xmm0
+    // F2 0F 2C C8 -- CVTTSD2SI ecx, xmm0
     u8 code[] = { 0xF2, 0x0F, 0x2C, 0xC8 };
     write_code(code, sizeof(code));
 
@@ -238,7 +238,7 @@ TEST_F(SseConvTest, Cvttsd2siTruncates) {
 TEST_F(SseConvTest, Cvtss2sdExact) {
     m_cpu->sse.xmm[1].f32_[0] = 1.5f;
 
-    // F3 0F 5A C1 — CVTSS2SD xmm0, xmm1
+    // F3 0F 5A C1 -- CVTSS2SD xmm0, xmm1
     u8 code[] = { 0xF3, 0x0F, 0x5A, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -252,7 +252,7 @@ TEST_F(SseConvTest, Cvtss2sdExact) {
 TEST_F(SseConvTest, Cvtsd2ssExact) {
     m_cpu->sse.xmm[1].f64_[0] = 1.5;
 
-    // F2 0F 5A C1 — CVTSD2SS xmm0, xmm1
+    // F2 0F 5A C1 -- CVTSD2SS xmm0, xmm1
     u8 code[] = { 0xF2, 0x0F, 0x5A, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -269,7 +269,7 @@ TEST_F(SseConvTest, Cvtps2dqPacked) {
     m_cpu->sse.xmm[1].f32_[2] = 3.5f;   // → 4 (round-to-even)
     m_cpu->sse.xmm[1].f32_[3] = 4.5f;   // → 4 (round-to-even)
 
-    // 66 0F 5B C1 — CVTPS2DQ xmm0, xmm1
+    // 66 0F 5B C1 -- CVTPS2DQ xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0x5B, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -289,7 +289,7 @@ TEST_F(SseConvTest, Cvtdq2psPacked) {
     m_cpu->sse.xmm[1].i32_[2] = 0;
     m_cpu->sse.xmm[1].i32_[3] = 12345;
 
-    // 0F 5B C1 — CVTDQ2PS xmm0, xmm1
+    // 0F 5B C1 -- CVTDQ2PS xmm0, xmm1
     u8 code[] = { 0x0F, 0x5B, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -334,7 +334,7 @@ TEST_F(SseConvTest, Cvtpd2psPacked) {
     // Pre-fill dst upper to verify it gets zeroed
     m_cpu->sse.xmm[0].u64_[1] = 0xDEADBEEFDEADBEEFull;
 
-    // 66 0F 5A C1 — CVTPD2PS xmm0, xmm1
+    // 66 0F 5A C1 -- CVTPD2PS xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0x5A, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -352,7 +352,7 @@ TEST_F(SseConvTest, Cvtps2pdPacked) {
     m_cpu->sse.xmm[1].f32_[0] = 1.5f;
     m_cpu->sse.xmm[1].f32_[1] = -2.5f;
 
-    // 0F 5A C1 — CVTPS2PD xmm0, xmm1
+    // 0F 5A C1 -- CVTPS2PD xmm0, xmm1
     u8 code[] = { 0x0F, 0x5A, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -370,7 +370,7 @@ TEST_F(SseConvTest, Cvtpd2dqPacked) {
     // Pre-fill dst upper
     m_cpu->sse.xmm[0].u64_[1] = 0xFFFFFFFFFFFFFFFFull;
 
-    // F2 0F E6 C1 — CVTPD2DQ xmm0, xmm1
+    // F2 0F E6 C1 -- CVTPD2DQ xmm0, xmm1
     u8 code[] = { 0xF2, 0x0F, 0xE6, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -387,7 +387,7 @@ TEST_F(SseConvTest, Cvtdq2pdPacked) {
     m_cpu->sse.xmm[1].i32_[0] = 100;
     m_cpu->sse.xmm[1].i32_[1] = -50;
 
-    // F3 0F E6 C1 — CVTDQ2PD xmm0, xmm1
+    // F3 0F E6 C1 -- CVTDQ2PD xmm0, xmm1
     u8 code[] = { 0xF3, 0x0F, 0xE6, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -405,7 +405,7 @@ TEST_F(SseConvTest, Cvttps2dqPacked) {
     m_cpu->sse.xmm[1].f32_[2] = 3.1f;   // → 3
     m_cpu->sse.xmm[1].f32_[3] = -0.5f;  // → 0
 
-    // F3 0F 5B C1 — CVTTPS2DQ xmm0, xmm1
+    // F3 0F 5B C1 -- CVTTPS2DQ xmm0, xmm1
     u8 code[] = { 0xF3, 0x0F, 0x5B, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -424,7 +424,7 @@ TEST_F(SseConvTest, Cvttpd2dqPacked) {
     m_cpu->sse.xmm[1].f64_[1] = -3.1;  // → -3
     m_cpu->sse.xmm[0].u64_[1] = 0xDEADDEADDEADDEADull;
 
-    // 66 0F E6 C1 — CVTTPD2DQ xmm0, xmm1
+    // 66 0F E6 C1 -- CVTTPD2DQ xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0xE6, 0xC1 };
     write_code(code, sizeof(code));
 

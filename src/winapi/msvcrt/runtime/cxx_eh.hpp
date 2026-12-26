@@ -6,11 +6,18 @@
 
 #include "vitreo/common.hpp"
 #include "core/memory/guest_memory.hpp"
+#include "winapi/fwd.hpp"
 
+#include <functional>
 #include <optional>
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
+
+class CrtMemoryManager;
+
+/// Schedules the compiler's non-returning _CxxThrowException for guest dispatch.
+void cxx_throw_exception(Marshaler& m, CrtMemoryManager& manager);
 
 /// Result of dispatching a C++ exception against one function's FuncInfo.
 /// When `match` is true the caller should install the catch parameter and
@@ -19,6 +26,9 @@ namespace vitreo::winapi {
 /// personality function).
 struct CxxDispatchResult {
     bool match{false};
+    /// A non-C++ exception taken by an asynchronous (/EHa) catch(...).
+    bool foreign{false};
+    u32  func_info_addr{0};       ///< FuncInfo of the catching function
     u32  handler_addr{0};         ///< addressOfHandler from matched HandlerType
     i32  disp_catch_obj{0};       ///< Frame offset (from EBP) to catch param slot
     u32  adjectives{0};           ///< HandlerType.adjectives (HT_IS_REFERENCE, etc.)
@@ -26,18 +36,44 @@ struct CxxDispatchResult {
     i32  try_low{0};
     u32  catchable_type_addr{0};  ///< Matched CatchableType*
     u32  throw_object_addr{0};    ///< Pointer to throw object (from exception record)
+    u32  throw_info_addr{0};      ///< ThrowInfo (from exception record)
+    u32  catchable_properties{0}; ///< CatchableType.properties
     u32  catchable_size{0};       ///< Size in bytes for catch-by-value copies
-    u32  catchable_copy_fn{0};    ///< Copy ctor (currently unused — TODO)
+    u32  catchable_copy_fn{0};    ///< Copy constructor; 0 = bitwise copy
     i32  catchable_pmd_mdisp{0};  ///< this-displacement for base-class match
+    i32  catchable_pmd_pdisp{-1}; ///< vbtable-pointer offset; < 0 = no virtual base
+    i32  catchable_pmd_vdisp{0};  ///< virtual-base offset entry in the vbtable
 };
+
+/// Guest code the personality runs. Both report false when the call did not
+/// return normally.
+struct CxxGuestCalls {
+    /// An unwind funclet: no arguments, entered with EBP = the function's
+    /// frame (establisher frame + 12).
+    std::function<bool(u32 funclet, u32 frame_ebp)> funclet;
+    /// A __thiscall member function (copy constructor, destructor): ECX =
+    /// @p this_ptr, @p args pushed right to left.
+    std::function<bool(u32 function, u32 this_ptr, const u32* args, u32 count)>
+        member;
+};
+
+/// Installed by the run loop: the guest calls the hosted personality makes
+/// from inside its own handler call (the EXCEPTION_UNWINDING pass).
+void set_cxx_guest_calls_provider(std::function<CxxGuestCalls()> provider);
+/// Empty calls when no provider is installed.
+[[nodiscard]] CxxGuestCalls cxx_guest_calls();
 
 /// Walk FuncInfo / TryBlockMap / HandlerArray to find a catch that matches
 /// the C++ exception described by `exception_record_addr`.  Returns the
 /// match details on success; `match == false` means no matching catch was
 /// found in this function (caller should return ExceptionContinueSearch).
 ///
+/// Any other exception code matches only a catch(...) whose HandlerType is
+/// not HT_IsStdDotDot, in a function whose FuncInfo is not FI_EHS (built
+/// without /EHa); the result then has `foreign` set.
+///
 /// `func_info_addr` comes from the __ehhandler thunk (it passes FuncInfo*
-/// in EAX before jumping to __CxxFrameHandler3 — read it from cpu->gpr.rax).
+/// in EAX before jumping to __CxxFrameHandler3 -- read it from cpu->gpr.rax).
 /// `establisher_frame` is the EH registration record on the guest stack.
 CxxDispatchResult dispatch_cxx_exception_32(
     GuestMemory& memory,
@@ -61,13 +97,47 @@ CxxDispatchResult dispatch_cxx_exception_32(
     u32 func_info_addr,
     u32 establisher_frame);
 
-/// Write the catch parameter (pointer or copied object) into the function's
-/// frame slot at `establisher_frame+12 + disp_catch_obj`.  Must be called
-/// before returning to the dispatcher with ExceptionContinueExecution.
+/// Write the catch parameter into the function's frame slot at
+/// `establisher_frame+12 + disp_catch_obj`: a reference binds to the
+/// exception object (PMD-adjusted), a simple type is copied and a pointer
+/// value adjusted, any other object is built with its copy constructor, or
+/// copied bitwise when it has none. Building an object with a copy
+/// constructor needs @p calls; without them it fails.
 bool install_catch_param_32(
     GuestMemory& memory,
     const CxxDispatchResult& r,
-    u32 establisher_frame);
+    u32 establisher_frame,
+    const CxxGuestCalls* calls = nullptr);
+
+/// Run the UnwindMap actions of the function at @p establisher_frame from
+/// its current state ([establisher_frame + 8]) down to @p target_state. Each
+/// step stores the entry's toState into the frame before calling its action.
+/// False when the tables are unreadable or inconsistent, or an action did
+/// not return.
+[[nodiscard]] bool unwind_cxx_frame_32(
+    GuestMemory& memory,
+    u32 func_info_addr,
+    u32 establisher_frame,
+    i32 target_state,
+    const CxxGuestCalls& calls);
+
+/// The personality's EXCEPTION_UNWINDING call: unwind the whole frame
+/// (state -1). A function built without /EHa (FI_EHS) runs nothing for a
+/// non-C++ exception.
+[[nodiscard]] bool unwind_cxx_frame_for_exception_32(
+    GuestMemory& memory,
+    u32 func_info_addr,
+    u32 establisher_frame,
+    u32 exception_record_addr,
+    const CxxGuestCalls& calls);
+
+/// Destroy the exception object with its ThrowInfo's destructor, once the
+/// catch block that handled it has finished. Nothing to do without one.
+[[nodiscard]] bool destroy_cxx_exception_object_32(
+    GuestMemory& memory,
+    u32 object_addr,
+    u32 throw_info_addr,
+    const CxxGuestCalls& calls);
 
 /// Return the stack top that Vitreo's x86 callback runner must use before
 /// invoking an MSVC catch funclet. The callback runner pushes a synthetic
@@ -88,7 +158,7 @@ std::optional<u32> catch_funclet_callback_stack_top_32(
 /// binds straight to it, and nothing may reuse that memory until the catch
 /// body finishes. Entering the funclet at the catch function's own (already
 /// unwound) stack level instead hands every function the catch body calls the
-/// object's bytes to scribble on — the catch parameter then dereferences a
+/// object's bytes to scribble on -- the catch parameter then dereferences a
 /// vftable pointer some unrelated callee overwrote.
 ///
 /// `throw_site_sp` is ESP as captured when the exception was raised, i.e. the
@@ -117,7 +187,7 @@ void patch_context_for_catch_32(
 // C++ exception whose object and ThrowInfo are both NULL, meaning "raise the
 // exception this catch block is handling again". Without the surrounding
 // bookkeeping there is no type to match, so the rethrow finds no handler and
-// terminates the process — even though an outer catch was willing to take it.
+// terminates the process -- even though an outer catch was willing to take it.
 //
 // The exception object is a temporary in the *throwing* frame, which is below
 // the catch block's frame and gets overwritten as the catch runs. So the
@@ -159,4 +229,4 @@ void note_cxx_exception_caught();
 [[nodiscard]] int cxx_uncaught_exceptions() noexcept;
 [[nodiscard]] bool cxx_uncaught_exception() noexcept;
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

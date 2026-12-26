@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// Indirect control flow instruction tests — CPU-022
+// Indirect control flow instruction tests -- CPU-022
 
 #include <gtest/gtest.h>
 #include "core/cpu/decode/decoder.hpp"
@@ -38,7 +38,7 @@ TEST(IndirectCtrlDecode, Leave) {
 // ----------------------------------------------------------------------------
 
 TEST(IndirectCtrlDecode, EnterBasic) {
-    // C8 20 00 00 — ENTER 0x0020, 0
+    // C8 20 00 00 -- ENTER 0x0020, 0
     auto inst = decode({0xC8, 0x20, 0x00, 0x00});
     EXPECT_EQ(inst.opcode, Opcode::ENTER);
     EXPECT_EQ(inst.length, 4);
@@ -50,7 +50,7 @@ TEST(IndirectCtrlDecode, EnterBasic) {
 }
 
 TEST(IndirectCtrlDecode, EnterLargeFrame) {
-    // C8 00 01 00 — ENTER 0x0100, 0
+    // C8 00 01 00 -- ENTER 0x0100, 0
     auto inst = decode({0xC8, 0x00, 0x01, 0x00});
     EXPECT_EQ(inst.opcode, Opcode::ENTER);
     EXPECT_EQ(inst.operands[0].imm, 0x100);
@@ -58,11 +58,11 @@ TEST(IndirectCtrlDecode, EnterLargeFrame) {
 }
 
 // ----------------------------------------------------------------------------
-// CALL r/m64 (FF /2) — Group 5
+// CALL r/m64 (FF /2) -- Group 5
 // ----------------------------------------------------------------------------
 
 TEST(IndirectCtrlDecode, CallRax) {
-    // FF D0 — CALL RAX (mod=11 reg=010 rm=000)
+    // FF D0 -- CALL RAX (mod=11 reg=010 rm=000)
     auto inst = decode({0xFF, 0xD0});
     EXPECT_EQ(inst.opcode, Opcode::CALL_RM64);
     EXPECT_EQ(inst.length, 2);
@@ -72,18 +72,18 @@ TEST(IndirectCtrlDecode, CallRax) {
 }
 
 TEST(IndirectCtrlDecode, CallRcx) {
-    // FF D1 — CALL RCX
+    // FF D1 -- CALL RCX
     auto inst = decode({0xFF, 0xD1});
     EXPECT_EQ(inst.opcode, Opcode::CALL_RM64);
     EXPECT_EQ(inst.operands[0].reg, 1); // RCX
 }
 
 // ----------------------------------------------------------------------------
-// JMP r/m64 (FF /4) — Group 5
+// JMP r/m64 (FF /4) -- Group 5
 // ----------------------------------------------------------------------------
 
 TEST(IndirectCtrlDecode, JmpRax) {
-    // FF E0 — JMP RAX (mod=11 reg=100 rm=000)
+    // FF E0 -- JMP RAX (mod=11 reg=100 rm=000)
     auto inst = decode({0xFF, 0xE0});
     EXPECT_EQ(inst.opcode, Opcode::JMP_RM64);
     EXPECT_EQ(inst.length, 2);
@@ -140,7 +140,7 @@ protected:
 // ============================================================================
 
 TEST_F(IndirectCtrlTest, CallRax_PushesReturnAndJumps) {
-    // FF D0 — CALL RAX
+    // FF D0 -- CALL RAX
     // RAX = 0x5000, instruction at 0x1000 length 2
     // Should push 0x1002 and jump to 0x5000
     m_cpu->gpr.rax = 0x5000;
@@ -157,7 +157,7 @@ TEST_F(IndirectCtrlTest, CallRax_PushesReturnAndJumps) {
 }
 
 TEST_F(IndirectCtrlTest, CallMemRipRelative) {
-    // FF 15 xx xx xx xx — CALL [RIP+disp32]
+    // FF 15 xx xx xx xx -- CALL [RIP+disp32]
     // RIP-relative: EA = next_rip + disp32 (next_rip = 0x1000 + 6 = 0x1006)
     // Want to read pointer from 0x2000: disp = 0x2000 - 0x1006 = 0x0FFA
     u64 target_addr = 0x7000;
@@ -180,7 +180,7 @@ TEST_F(IndirectCtrlTest, CallMemRipRelative) {
 // ============================================================================
 
 TEST_F(IndirectCtrlTest, JmpRax_NoPush) {
-    // FF E0 — JMP RAX
+    // FF E0 -- JMP RAX
     m_cpu->gpr.rax = 0x3000;
     u8 code[] = { 0xFF, 0xE0 };
     write_code(code, sizeof(code));
@@ -194,7 +194,7 @@ TEST_F(IndirectCtrlTest, JmpRax_NoPush) {
 }
 
 TEST_F(IndirectCtrlTest, JmpMemRipRelative) {
-    // FF 25 xx xx xx xx — JMP [RIP+disp32]
+    // FF 25 xx xx xx xx -- JMP [RIP+disp32]
     // RIP-relative: EA = next_rip + disp32 (next_rip = 0x1000 + 6 = 0x1006)
     // Want to read pointer from 0x2000: disp = 0x2000 - 0x1006 = 0x0FFA
     u64 target_addr = 0x9000;
@@ -225,7 +225,7 @@ TEST_F(IndirectCtrlTest, Leave_RestoresRspAndRbp) {
     m_cpu->set_sp(frame_base - 0x20); // RSP below RBP (local vars)
     m_memory->write_u64(frame_base, old_rbp); // saved RBP on stack
 
-    // C9 — LEAVE
+    // C9 -- LEAVE
     u8 code[] = { 0xC9 };
     write_code(code, sizeof(code));
 
@@ -280,7 +280,7 @@ TEST_F(IndirectCtrlTest, LeaveThenRet_Epilogue) {
 // ============================================================================
 
 TEST_F(IndirectCtrlTest, Enter_CreatesFrame) {
-    // C8 20 00 00 — ENTER 0x0020, 0
+    // C8 20 00 00 -- ENTER 0x0020, 0
     // Should: PUSH RBP, MOV RBP RSP, SUB RSP 0x20
     u64 old_rbp = 0xDEAD;
     m_cpu->gpr.rbp = old_rbp;
@@ -301,7 +301,7 @@ TEST_F(IndirectCtrlTest, Enter_CreatesFrame) {
 }
 
 TEST_F(IndirectCtrlTest, Enter_ZeroFrameSize) {
-    // C8 00 00 00 — ENTER 0, 0
+    // C8 00 00 00 -- ENTER 0, 0
     u64 old_rbp = 0xBEEF;
     m_cpu->gpr.rbp = old_rbp;
 
@@ -318,7 +318,7 @@ TEST_F(IndirectCtrlTest, Enter_ZeroFrameSize) {
 }
 
 TEST_F(IndirectCtrlTest, Enter_NestingLevel1) {
-    // C8 00 00 01 — ENTER 0, 1: Push RBP; FrameTemp=RSP; Push FrameTemp; RBP=FrameTemp
+    // C8 00 00 01 -- ENTER 0, 1: Push RBP; FrameTemp=RSP; Push FrameTemp; RBP=FrameTemp
     u64 old_rbp = 0xAAAABBBBCCCCDDDDull;
     m_cpu->gpr.rbp = old_rbp;
 
@@ -337,7 +337,7 @@ TEST_F(IndirectCtrlTest, Enter_NestingLevel1) {
 }
 
 TEST_F(IndirectCtrlTest, Enter_NestingLevel2CopiesParentDisplay) {
-    // Parent ENTER 0,1 then child ENTER 0,2 — child copies one parent display slot.
+    // Parent ENTER 0,1 then child ENTER 0,2 -- child copies one parent display slot.
     m_cpu->gpr.rbp = 0x1111111111111111ull;
     u8 parent[] = { 0xC8, 0x00, 0x00, 0x01 };
     write_code(parent, sizeof(parent));
@@ -369,11 +369,11 @@ TEST_F(IndirectCtrlTest, CallIndirect_RetRoundTrip) {
     // CALL RCX at 0x1000, target function at 0x2000 does RET
     m_cpu->gpr.rcx = 0x2000;
 
-    // FF D1 — CALL RCX
+    // FF D1 -- CALL RCX
     u8 call_code[] = { 0xFF, 0xD1 };
     write_code(call_code, sizeof(call_code));
 
-    // C3 — RET at 0x2000
+    // C3 -- RET at 0x2000
     u8 ret_code[] = { 0xC3 };
     write_code_at(0x2000, ret_code, sizeof(ret_code));
 

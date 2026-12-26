@@ -11,6 +11,7 @@
 /// crt_memcpy_overlap_probe{32,64}).
 
 #include "winapi/msvcrt/memory/vcruntime_interpose.hpp"
+#include "winapi/msvcrt/msvcrt_switches.hpp"
 
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/memory/guard_page_traps.hpp"
@@ -63,19 +64,12 @@ constexpr std::array<Names, kFnCount> kNames{{
     return ((end - 1) & (kPage - 1)) + 1;
 }
 
-[[nodiscard]] inline bool guard_armed(GuestAddr a) noexcept {
-    return guard_page::any_armed() && guard_page::is_armed(a);
-}
-
 /// Host pointer for a guest READ of [a, a+len), len within one guest page.
-/// PAGE_GUARD is tested first: an armed guard page's host mapping is
-/// PROT_NONE whatever its guest protection says.
+/// An armed PAGE_GUARD page is inaccessible here like any other denied page:
+/// the access violation it raises is turned into the guard-page behaviour by
+/// the dispatcher (runtime/execution/stack_guard_growth.hpp).
 [[nodiscard]] const Byte* read_piece(const GuestMemory& mem, GuestAddr a, u64 len,
                                      std::optional<Fault>& fault) noexcept {
-    if (guard_armed(a)) {
-        fault = Fault{false, a, kStatusGuardPageViolation};
-        return nullptr;
-    }
     const Byte* p = mem.host_ptr(a, static_cast<usize>(len));
     if (p == nullptr) fault = Fault{false, a, kStatusAccessViolation};
     return p;
@@ -85,10 +79,6 @@ constexpr std::array<Names, kFnCount> kNames{{
 /// notified through host_ptr_store), len within one guest page.
 [[nodiscard]] Byte* write_piece(GuestMemory& mem, GuestAddr a, u64 len,
                                 std::optional<Fault>& fault) noexcept {
-    if (guard_armed(a)) {
-        fault = Fault{true, a, kStatusGuardPageViolation};
-        return nullptr;
-    }
     Byte* p = mem.host_ptr_store(a, static_cast<usize>(len));
     if (p == nullptr) fault = Fault{true, a, kStatusAccessViolation};
     return p;
@@ -199,7 +189,7 @@ std::optional<Fault> move_bytes(GuestMemory& mem, GuestAddr dst, GuestAddr src,
     const GuestAddr rs = backward ? src : src + resume_done;
     const GuestAddr rd = backward ? dst : dst + resume_done;
     // Fast path: the rest is one accessible host span on both sides.
-    if (!guard_page::any_armed()) {
+    {
         if (const Byte* sp = mem.host_ptr(rs, static_cast<usize>(rest))) {
             if (Byte* dp = mem.host_ptr_store(rd, static_cast<usize>(rest))) {
                 std::memmove(dp, sp, static_cast<usize>(rest));
@@ -246,7 +236,7 @@ std::optional<Fault> fill_bytes(GuestMemory& mem, GuestAddr dst, u8 c, u64 n,
     if (resume_done > n) resume_done = 0;
     if (done_out != nullptr) *done_out = resume_done;
     if (n == resume_done) return std::nullopt;
-    if (!guard_page::any_armed()) {
+    {
         if (Byte* dp = mem.host_ptr_store(dst + resume_done,
                                           static_cast<usize>(n - resume_done))) {
             std::memset(dp, c, static_cast<usize>(n - resume_done));
@@ -271,7 +261,7 @@ std::optional<Fault> fill_bytes(GuestMemory& mem, GuestAddr dst, u8 c, u64 n,
 CmpResult compare_bytes(const GuestMemory& mem, GuestAddr a, GuestAddr b,
                         u64 n) noexcept {
     if (n == 0) return {};
-    if (!guard_page::any_armed()) {
+    {
         const Byte* pa = mem.host_ptr(a, static_cast<usize>(n));
         const Byte* pb = pa ? mem.host_ptr(b, static_cast<usize>(n)) : nullptr;
         if (pa && pb) {
@@ -457,11 +447,6 @@ void deliver(Marshaler& m, const Fault& f, std::optional<Resume> resume) noexcep
         // No record (a registry without the resume entries): RIP stays at
         // this body's entry and continuing re-runs the call.
     }
-    if (f.code == kStatusGuardPageViolation) {
-        cpu->pending_raise.code = kStatusGuardPageViolation;
-        // PAGE_GUARD is one-shot: the system clears it as it raises.
-        (void)guard_page::handle_fault(f.address);
-    }
 }
 
 const char* resume_export_name(ResumeKind kind) noexcept {
@@ -628,9 +613,8 @@ namespace {
 std::atomic<int> g_force{0};
 
 // Size crossover per function: a call with size >= the value takes the host
-// body. Measured 2026-10-29 21:28-21:37 (load average 3-5 on 14 cores: no
-// build, ctest, guest app or Steam running) by
-// tests/winapi/msvcrt/test_vcruntime_interpose_bench.cpp
+// body. Measured (load average 3-5 on 14 cores: no build, ctest, guest app or
+// Steam running) by tests/winapi/msvcrt/test_vcruntime_interpose_bench.cpp
 // (VcrtBench.SweepAndCrossover, VITREO_WS1_BENCH=1) on the JIT run loop, L3-K
 // in-chain on, at commit 003550c3f (x64 stubs beside the image): 5
 // interleaved reps, median ns per call, sizes 0..64 step 1, powers of two to
@@ -925,11 +909,7 @@ bool enabled() noexcept {
         case static_cast<int>(Force::Off): return false;
         default: break;
     }
-    static const bool env_on = [] {
-        const char* v = std::getenv("VITREO_WS1");
-        return v == nullptr || std::strcmp(v, "0") != 0;
-    }();
-    return env_on;
+    return switches::msvcrt::ws1.enabled();
 }
 
 void force_for_test(Force f) noexcept {

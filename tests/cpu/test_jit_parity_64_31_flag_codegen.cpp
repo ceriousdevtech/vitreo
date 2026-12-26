@@ -1,24 +1,25 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): flag producers,
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): flag producers,
 // consumers and constant codegen.
 
 #include "jit_parity_64_fixture.hpp"
 
-// A 32-bit write to a register held in CpuState (R8-R15) zero-extends into
+// A 32-bit write to a register held in CpuState (R15 here; R8 has a host
+// home, JitCompiler::kStdHighPins64) zero-extends into
 // the full 64-bit slot (Intel SDM Vol. 1 3.4.1.1). It is one STP of the value
 // and WZR, not a store of the value plus a separate store of zero: every
 // 32-bit write to R8-R15 pays it, and compiled x64 code writes them
 // constantly.
 TEST_F(JitParity64Test, Unpinned32BitWriteIsOneZeroExtendingPair) {
-    const std::array<u8, 3> mov_r8d_eax{0x41, 0x89, 0xC0};  // mov r8d, eax
-    BasicBlock block = build_block(mov_r8d_eax.data(), mov_r8d_eax.size());
+    const std::array<u8, 3> mov_r15d_eax{0x41, 0x89, 0xC7};  // mov r15d, eax
+    BasicBlock block = build_block(mov_r15d_eax.data(), mov_r15d_eax.size());
     ASSERT_EQ(block.instruction_count, 1u);
-    ASSERT_TRUE(m_memory->write_bytes(0x1000, mov_r8d_eax.data(),
-                                      mov_r8d_eax.size()));
+    ASSERT_TRUE(m_memory->write_bytes(0x1000, mov_r15d_eax.data(),
+                                      mov_r15d_eax.size()));
     CompiledBlock* cb = m_jit->compile(block);
     ASSERT_NE(cb, nullptr);
-    const u32 slot = static_cast<u32>(offsetof(CpuState, gpr) + 8u * R8);
+    const u32 slot = static_cast<u32>(offsetof(CpuState, gpr) + 8u * R15);
     const u32 pair = arm64::stp_w_off(0, 31, 19, 0) & ~0x003FFC1Fu;  // opcode
     usize pairs = 0;
     usize high_zero_stores = 0;
@@ -33,13 +34,13 @@ TEST_F(JitParity64Test, Unpinned32BitWriteIsOneZeroExtendingPair) {
             ++high_zero_stores;
         }
     }
-    EXPECT_EQ(pairs, 1u) << "the write is not one STP Wt, WZR into R8's slot";
-    EXPECT_EQ(high_zero_stores, 0u) << "a separate store zeroes R8's high half";
+    EXPECT_EQ(pairs, 1u) << "the write is not one STP Wt, WZR into R15's slot";
+    EXPECT_EQ(high_zero_stores, 0u) << "a separate store zeroes R15's high half";
 
-    // And it still zero-extends: R8's stale high half must not survive.
-    check_parity(mov_r8d_eax.data(), mov_r8d_eax.size(), [](CpuState& cpu) {
+    // And it still zero-extends: R15's stale high half must not survive.
+    check_parity(mov_r15d_eax.data(), mov_r15d_eax.size(), [](CpuState& cpu) {
         cpu.gpr.set64(RAX, 0x1122334455667788ull);
-        cpu.gpr.set64(R8, 0xFFFFFFFFFFFFFFFFull);
+        cpu.gpr.set64(R15, 0xFFFFFFFFFFFFFFFFull);
     });
 }
 
@@ -113,14 +114,17 @@ TEST_F(JitParity64Test, SseQwordStoresAreOneSixtyFourBitStore) {
         JitCompiler jit(*m_memory);
         CompiledBlock* cb = jit.compile(block);
         ASSERT_NE(cb, nullptr);
-        usize stlr_x = 0, stlr_w = 0;
+        // STLR, or STLUR where the access carries its displacement
+        // (jit_memory_emit_field.cpp).
+        usize stores_x = 0, stores_w = 0;
         const auto* words = static_cast<const u32*>(cb->code);
         for (u32 i = 0; i < cb->code_size / 4u; ++i) {
-            if ((words[i] & 0xFFFFFC00u) == 0xC89FFC00u) ++stlr_x;
-            if ((words[i] & 0xFFFFFC00u) == 0x889FFC00u) ++stlr_w;
+            const u32 w = words[i];
+            stores_x += (w & 0xFFFFFC00u) == 0xC89FFC00u || (w & 0xFFE00C00u) == 0xD9000000u;
+            stores_w += (w & 0xFFFFFC00u) == 0x889FFC00u || (w & 0xFFE00C00u) == 0x99000000u;
         }
-        EXPECT_EQ(stlr_x, 1u);
-        EXPECT_EQ(stlr_w, 0u);
+        EXPECT_EQ(stores_x, 1u);
+        EXPECT_EQ(stores_w, 0u);
     }
 }
 
@@ -149,7 +153,7 @@ TEST_F(JitParity64Test, SseQwordStoresMatchInterpreterIncludingPageStraddle) {
 }
 
 // A full-flag writer whose memory operand faults has not written any flag yet
-// (Intel SDM Vol. 3A 6.6: a fault reports the state BEFORE the instruction),
+// (Intel SDM Vol. 3A 6.6: a fault reports the state before the instruction),
 // so the exception context must carry the PREVIOUS writer's flags. The
 // in-block omission pass may only retire the earlier lazy record across a
 // killer that cannot fault first.
@@ -244,7 +248,7 @@ TEST_F(JitParity64Test, NarrowTestFeedsEveryJccLikeTheInterpreter) {
 // ...and so the Jcc branches on those flags directly instead of walking the
 // lazy record's kind byte. Register and memory forms both.
 TEST_F(JitParity64Test, NarrowTestThenJccBranchesOnHostFlags) {
-    constexpr GuestAddr data_address = 0x14002A000ull;
+    constexpr GuestAddr data_address = 0x1014002A000ull;
     map_tracked_region(data_address, 0x1000);
     const std::vector<std::vector<u8>> blocks = {
         {0x84, 0xC9, 0x75, 0x02},              // TEST CL, CL; JNZ
@@ -270,7 +274,7 @@ TEST_F(JitParity64Test, NarrowTestThenJccBranchesOnHostFlags) {
 // shorter encoding rewritten over a longer one at 0x1000 inside one fixture
 // does not replay cleanly.
 #define VITREO_LOCK_CMPXCHG_JCC_CASES(...)                                     \
-    constexpr GuestAddr data_address = 0x14002B000ull;                         \
+    constexpr GuestAddr data_address = 0x1014002B000ull;                         \
     map_tracked_region(data_address, 0x1000);                                  \
     const std::vector<u8> form = {__VA_ARGS__};                                \
     for (u8 cc : {u8{0x4}, u8{0x5}, u8{0x2}, u8{0x7}, u8{0xC}, u8{0x8}}) {     \

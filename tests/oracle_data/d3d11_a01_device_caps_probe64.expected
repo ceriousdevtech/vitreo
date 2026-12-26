@@ -639,36 +639,4 @@ FL9100 176: E80004005 E80004005 E80004005 E80004005 E80004005 E80004005 E8000400
 done
 # ---------------------------------------------------------------------------
 # winoracle (Windows 11, WARP "Microsoft Basic Render Driver"), x64, ssh
-# session, 2026-09-28. Main mode. Verdicts vs Vitreo build/src/vitreo of
-# 2026-09-27 23:22 (full write-up: .docs/audits/2026-09-28-d3d11-contract-audit/
-# area-01-device-caps.md):
-#  drv NULL(3)              WIN S_OK FL11_0      VIT E_INVALIDARG         WRONG
-#  drv SOFTWARE sw=NULL     WIN E_INVALIDARG     VIT DXGI_ERROR_UNSUPPORTED WRONG
-#  drv SOFTWARE sw=exe      WIN 0x8007007f       VIT DXGI_ERROR_UNSUPPORTED WRONG(low)
-#  drv WARP(5)              WIN S_OK             VIT DXGI_ERROR_UNSUPPORTED MISSING
-#  drv HARDWARE sw!=NULL    WIN E_INVALIDARG     VIT S_OK                 WRONG
-#  flags: WIN keeps {0x1,0x8,0x20,0x80,0x100,0x800}, accepts-and-drops
-#         {0x1000,0x8000000,0x40000000,0x80000000}, every other bit ->
-#         DXGI_ERROR_SDK_COMPONENT_MISSING (no SDK layers). VIT accepts every
-#         bit except 0x2 and echoes it from GetCreationFlags.   WRONG
-#  levels {11_0} count 0    WIN DXGI_ERROR_UNSUPPORTED  VIT E_INVALIDARG  WRONG
-#  levels {11_0,<invalid>}  WIN E_INVALIDARG (whole array validated) VIT S_OK WRONG
-#  levels count 33/40       WIN S_OK             VIT E_INVALIDARG         WRONG
-#  levels {11_1}/{12_x}     WIN S_OK (WARP is 12_1) VIT DXGI_ERROR_UNSUPPORTED
-#                           = correct for an 11_0-only adapter ({12_2} on WARP
-#                           answers the same code)
-#  out fl / out none        WIN S_FALSE          VIT S_OK                 WRONG
-#  refcount dev=2 (context holds a device ref) VIT dev=1   (area 12)
-#  CheckFeatureSupport: see area-01 inventory; WRONG: D3D10_X_HARDWARE_OPTIONS,
-#    D3D9_OPTIONS, D3D9_SHADOW_SUPPORT, D3D9_OPTIONS1[0,1] (runtime sets TRUE at
-#    FL>=10), GPU_VIRTUAL_ADDRESS_SUPPORT {0,0}, DISPLAYABLE (20) E_INVALIDARG,
-#    FORMAT_SUPPORT != CheckFormatSupport, FORMAT_SUPPORT(2) of an unsupported
-#    format answers S_OK instead of E_FAIL.
-#  CheckFormatSupport(UNKNOWN) WIN S_OK 0x20001  VIT E_INVALIDARG         WRONG
-#  CheckFormatSupport(unassigned 116..129) WIN E_FAIL VIT S_OK 0          WRONG
-#  CheckMultisampleQualityLevels count 0 / 33: WIN E_FAIL, *q=0
-#                           VIT E_INVALIDARG untouched / S_OK 0         WRONG
-#  CheckMultisampleQualityLevels(fmt 133) WIN E_INVALIDARG VIT S_OK 0     WRONG
-#  x8 quality levels: WIN 1, VIT 0 (Metal supportsTextureSampleCount:8 is
-#    false on the Apple GPU) -- honest, but below FL11_0's 8x requirement.
-#  Counters: all match.
+# session, 2026-09-28. Main mode.

@@ -3,7 +3,7 @@
 
 #include "winapi/media/dsound/dsound_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dsound {
 namespace {
 
 constexpr u32 DSBCAPS_BYTES = 20;
@@ -194,6 +194,13 @@ u32 DirectSoundManager::buffer_play(GuestAddr buffer, u32 reserved, u32 priority
     if (!state) return dsound::DSERR_UNINITIALIZED;
     if (reserved != 0) return dsound::E_INVALIDARG;
     (void)priority;
+    // Measured (dsound_coop_level_probe): until SetCooperativeLevel has
+    // succeeded on the device, Play is DSERR_PRIOLEVELNEEDED and nothing
+    // plays (creating the buffer was allowed).
+    if (const Object* device = find_object(state->device);
+        device != nullptr && device->cooperative_level == 0) {
+        return dsound::DSERR_PRIOLEVELNEEDED;
+    }
     // Playing the primary buffer only means "keep the mixer running", which is
     // always true here: the device stays open for the secondary voices.
     if (state->primary) return dsound::DS_OK;
@@ -253,6 +260,13 @@ u32 DirectSoundManager::buffer_set_format(GuestAddr buffer, GuestAddr format) {
     // Windows only allows SetFormat on the primary buffer, and only at
     // DSSCL_PRIORITY or higher.
     if (!state->primary) return dsound::DSERR_INVALIDCALL;
+    // Learn (DSSCL_NORMAL cannot set the primary format) and measured with
+    // no level at all (dsound_coop_level_probe): DSERR_PRIOLEVELNEEDED below
+    // DSSCL_PRIORITY.
+    if (const Object* device = find_object(state->device);
+        device != nullptr && device->cooperative_level < dsound::DSSCL_PRIORITY) {
+        return dsound::DSERR_PRIOLEVELNEEDED;
+    }
     if (format == 0) return dsound::E_INVALIDARG;
     WaveFormat requested{};
     if (!read_wave_format(format, requested)) return dsound::E_INVALIDARG;
@@ -373,4 +387,4 @@ u32 DirectSoundManager::buffer_get_object_in_path(GuestAddr buffer, GuestAddr ob
                                                         : dsound::DSERR_OBJECTNOTFOUND;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dsound

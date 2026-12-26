@@ -53,7 +53,7 @@ TEST_F(D3D9ManagerTest, VertexShaderConstantIRoundTrips) {
 }
 
 TEST_F(D3D9ManagerTest, VertexShaderConstantBRoundTrips) {
-    // Learn: Set/GetVertexShaderConstantB — BOOL is a 32-bit Windows value.
+    // Learn: Set/GetVertexShaderConstantB -- BOOL is a 32-bit Windows value.
     const auto [factory, device] = create_device();
     ASSERT_NE(device, 0u);
 
@@ -70,7 +70,7 @@ TEST_F(D3D9ManagerTest, VertexShaderConstantBRoundTrips) {
 }
 
 TEST_F(D3D9ManagerTest, UpdateSurfaceCopiesSystemMemToDefault) {
-    // Learn: UpdateSurface — SYSTEMMEM → DEFAULT, same format, no stretch.
+    // Learn: UpdateSurface -- SYSTEMMEM → DEFAULT, same format, no stretch.
     const auto [factory, device] = create_device();
     ASSERT_NE(device, 0u);
 
@@ -228,7 +228,7 @@ TEST_F(D3D9ManagerTest, ColorFillWritesR5G6B5OffscreenSurface) {
 }
 
 TEST_F(D3D9ManagerTest, GetRenderTargetDataReadsCreateRenderTarget) {
-    // Learn: GetRenderTargetData — DEFAULT RT → SYSTEMMEM, same size/format.
+    // Learn: GetRenderTargetData -- DEFAULT RT → SYSTEMMEM, same size/format.
     // CreateRenderTarget must resolve a colour backend so ColorFill +
     // readback succeed (not E_NOTIMPL / empty guest pixels).
     const auto [factory, device] = create_device();

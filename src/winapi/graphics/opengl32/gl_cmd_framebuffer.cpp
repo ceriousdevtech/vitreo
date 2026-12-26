@@ -9,7 +9,7 @@
 #include "gl_cmd_internal.hpp"
 #include "gl_drawable.hpp"
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 namespace cmd {
 
@@ -34,7 +34,7 @@ void DrawBuffer(GlContext& ctx, u32 mode) {
         // Spec 4.2.1: none of the named buffers exists -> INVALID_OPERATION.
         if (!any_buffer_exists(*set, ctx.framebuffer())) { ctx.record_error(GL_INVALID_OPERATION); return; }
     }
-    // Design 1: a draw-buffer change ends the open pass (it targets the old buffers).
+    // A draw-buffer change ends the open pass (it targets the old buffers).
     if (mode != ctx.state.color_buffer.draw_buffer && ctx.drawable) ctx.drawable->end_pass();
     ctx.state.color_buffer.draw_buffer = mode;
 }
@@ -67,8 +67,8 @@ void StencilMask(GlContext& ctx, u32 mask) {
 
 void IndexMask(GlContext& ctx, u32 mask) {
     if (ctx.reject_inside_begin_end()) return;
-    // Colour-index rendering is Phase 2 (Design 11); no format has index
-    // bitplanes, so the mask is state only.
+    // Colour-index rendering is not implemented; no format has index bitplanes, so
+    // the mask is state only.
     ctx.state.color_buffer.index_writemask = mask;
 }
 

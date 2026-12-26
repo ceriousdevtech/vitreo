@@ -63,7 +63,7 @@ class MetalBuffer {
 public:
     /// Create a buffer. device is id<MTLDevice> as void*.
     MetalBuffer(void* device, usize size, BufferUsage usage,
-                const void* initial_data = nullptr);
+                const void* initial_data = nullptr, usize discard_alignment = 1);
     /// A buffer whose storage is @p external (an id<MTLBuffer>, retained)
     /// that other processes map too -- a shared resource's store. Its
     /// storage is never renamed and every CPU update is a queued blit, so a
@@ -193,6 +193,16 @@ private:
     /// False: the submit queue shut down before the storage's work completed.
     bool wait_for_storage();
     void ordered_update(const void* data, usize offset, usize length);
+    /// A prologue copy into the published storage is still to run.
+    [[nodiscard]] bool build_pending() const;
+    /// Wait until it has run (for a thread that cannot record one).
+    void finish_build();
+    /// Write @p length bytes at @p offset of the published storage through a
+    /// staging slice and a prologue copy. False: no route (the caller waits
+    /// for the build and writes directly).
+    [[nodiscard]] bool write_via_prologue(const void* data, usize offset, usize length);
+    /// Raise the published storage's use to @p gen: a prologue copy reads it.
+    void note_storage_read_at(u64 gen) const;
 
     /// Guards which storage is published, the mirror and the CPU writes into
     /// them. Binds read the published storage without it: a frontend renames
@@ -250,6 +260,11 @@ private:
     /// completes the CPU-side bytes (storage and mirror) are stale, so neither
     /// a rename's copy of "old contents" nor an in-place write is correct.
     u64 m_gpu_write_gen{0};
+    /// Recording generation of the last prologue copy into the published
+    /// storage (MetalSubmitQueue::record_prologue_copy), 0 when none: until
+    /// it completes the GPU still writes those bytes, so the CPU neither
+    /// writes nor reads them; writes go through the prologue as well.
+    u64 m_build_gen{0};
     /// CPU mirror of the contents, kept from the first rename on: the source
     /// of a rename's "old contents" and of the restore to owned storage. It
     /// describes the buffer only until the GPU writes it (note_gpu_write
@@ -257,6 +272,7 @@ private:
     std::vector<u8> m_shadow;
     usize m_size = 0;
     BufferUsage m_usage = BufferUsage::Vertex;
+    usize m_discard_alignment = 1;
 };
 
 } // namespace vitreo::graphics

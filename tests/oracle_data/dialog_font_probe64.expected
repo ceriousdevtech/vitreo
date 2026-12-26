@@ -1,0 +1,133 @@
+== x64
+logpixelsy=96
+getdialogbaseunits=8,16
+-- dlg_nofont
+  getfont_nonzero=0 setfont_seen=0 setfont_before_init=0 setfont_is_getfont=0 static_font_is_dialog=1 button_font_is_dialog=1
+  mapdialogrect_4x8=8,16
+  static_px=200x28
+  result=1
+-- dlg_setfont_msshelldlg_8
+  getfont_nonzero=1 setfont_seen=1 setfont_before_init=1 setfont_is_getfont=1 static_font_is_dialog=1 button_font_is_dialog=1
+  logfont got=92 height=-11 width=0 weight=400 italic=0 charset=0 outprec=0 clipprec=0 quality=0 pitch=0 face="MS Shell Dlg"
+  textface="MS Shell Dlg" tmHeight=13 tmAscent=11 tmInternalLeading=2 tmAveCharWidth=5 az52_cx=323 az52_cy=13
+  mapdialogrect_4x8=6,13
+  static_px=150x23
+  result=1
+-- dlg_setfont_msshelldlg2_8
+  getfont_nonzero=1 setfont_seen=1 setfont_before_init=1 setfont_is_getfont=1 static_font_is_dialog=1 button_font_is_dialog=1
+  logfont got=92 height=-11 width=0 weight=400 italic=0 charset=0 outprec=0 clipprec=0 quality=0 pitch=0 face="MS Shell Dlg 2"
+  textface="MS Shell Dlg 2" tmHeight=13 tmAscent=11 tmInternalLeading=2 tmAveCharWidth=5 az52_cx=309 az52_cy=13
+  mapdialogrect_4x8=6,13
+  static_px=150x23
+  result=1
+-- dlg_setfont_tahoma_8
+  getfont_nonzero=1 setfont_seen=1 setfont_before_init=1 setfont_is_getfont=1 static_font_is_dialog=1 button_font_is_dialog=1
+  logfont got=92 height=-11 width=0 weight=400 italic=0 charset=0 outprec=0 clipprec=0 quality=0 pitch=0 face="Tahoma"
+  textface="Tahoma" tmHeight=13 tmAscent=11 tmInternalLeading=2 tmAveCharWidth=5 az52_cx=309 az52_cy=13
+  mapdialogrect_4x8=6,13
+  static_px=150x23
+  result=1
+-- dlg_setfont_mssansserif_8
+  getfont_nonzero=1 setfont_seen=1 setfont_before_init=1 setfont_is_getfont=1 static_font_is_dialog=1 button_font_is_dialog=1
+  logfont got=92 height=-11 width=0 weight=400 italic=0 charset=0 outprec=0 clipprec=0 quality=0 pitch=0 face="MS Sans Serif"
+  textface="MS Sans Serif" tmHeight=13 tmAscent=11 tmInternalLeading=2 tmAveCharWidth=5 az52_cx=323 az52_cy=13
+  mapdialogrect_4x8=6,13
+  static_px=150x23
+  result=1
+-- dlg_setfont_msshelldlg_10
+  getfont_nonzero=1 setfont_seen=1 setfont_before_init=1 setfont_is_getfont=1 static_font_is_dialog=1 button_font_is_dialog=1
+  logfont got=92 height=-13 width=0 weight=400 italic=0 charset=0 outprec=0 clipprec=0 quality=0 pitch=0 face="MS Shell Dlg"
+  textface="MS Shell Dlg" tmHeight=16 tmAscent=13 tmInternalLeading=3 tmAveCharWidth=6 az52_cx=405 az52_cy=16
+  mapdialogrect_4x8=8,16
+  static_px=200x28
+  result=1
+-- dlg_setfont_segoeui_9
+  getfont_nonzero=1 setfont_seen=1 setfont_before_init=1 setfont_is_getfont=1 static_font_is_dialog=1 button_font_is_dialog=1
+  logfont got=92 height=-12 width=0 weight=400 italic=0 charset=0 outprec=0 clipprec=0 quality=0 pitch=0 face="Segoe UI"
+  textface="Segoe UI" tmHeight=15 tmAscent=12 tmInternalLeading=3 tmAveCharWidth=6 az52_cx=347 az52_cy=15
+  mapdialogrect_4x8=7,15
+  static_px=175x26
+  result=1
+-- dlg_shellfont_msshelldlg_8
+  getfont_nonzero=1 setfont_seen=1 setfont_before_init=1 setfont_is_getfont=1 static_font_is_dialog=1 button_font_is_dialog=1
+  logfont got=92 height=-11 width=0 weight=400 italic=0 charset=0 outprec=0 clipprec=0 quality=0 pitch=0 face="MS Shell Dlg"
+  textface="MS Shell Dlg" tmHeight=13 tmAscent=11 tmInternalLeading=2 tmAveCharWidth=5 az52_cx=323 az52_cy=13
+  mapdialogrect_4x8=6,13
+  static_px=150x23
+  result=1
+-- ex_nofont
+  getfont_nonzero=0 setfont_seen=0 setfont_before_init=0 setfont_is_getfont=0 static_font_is_dialog=1 button_font_is_dialog=1
+  mapdialogrect_4x8=8,16
+  static_px=200x28
+  result=1
+-- ex_setfont_msshelldlg_8
+  getfont_nonzero=1 setfont_seen=1 setfont_before_init=1 setfont_is_getfont=1 static_font_is_dialog=1 button_font_is_dialog=1
+  logfont got=92 height=-11 width=0 weight=400 italic=0 charset=0 outprec=0 clipprec=0 quality=0 pitch=0 face="MS Shell Dlg"
+  textface="MS Shell Dlg" tmHeight=13 tmAscent=11 tmInternalLeading=2 tmAveCharWidth=5 az52_cx=323 az52_cy=13
+  mapdialogrect_4x8=6,13
+  static_px=150x23
+  result=1
+-- ex_shellfont_msshelldlg_8
+  getfont_nonzero=1 setfont_seen=1 setfont_before_init=1 setfont_is_getfont=1 static_font_is_dialog=1 button_font_is_dialog=1
+  logfont got=92 height=-11 width=0 weight=400 italic=0 charset=0 outprec=0 clipprec=0 quality=0 pitch=0 face="MS Shell Dlg 2"
+  textface="MS Shell Dlg 2" tmHeight=13 tmAscent=11 tmInternalLeading=2 tmAveCharWidth=5 az52_cx=309 az52_cy=13
+  mapdialogrect_4x8=6,13
+  static_px=150x23
+  result=1
+-- ex_shellfont_msshelldlg_8_bold_italic
+  getfont_nonzero=1 setfont_seen=1 setfont_before_init=1 setfont_is_getfont=1 static_font_is_dialog=1 button_font_is_dialog=1
+  logfont got=92 height=-11 width=0 weight=400 italic=1 charset=0 outprec=0 clipprec=0 quality=0 pitch=0 face="MS Shell Dlg 2"
+  textface="MS Shell Dlg 2" tmHeight=13 tmAscent=11 tmInternalLeading=2 tmAveCharWidth=5 az52_cx=309 az52_cy=13
+  mapdialogrect_4x8=6,13
+  static_px=150x23
+  result=1
+-- ex_shellfont_msshelldlg_8_charset0
+  getfont_nonzero=1 setfont_seen=1 setfont_before_init=1 setfont_is_getfont=1 static_font_is_dialog=1 button_font_is_dialog=1
+  logfont got=92 height=-11 width=0 weight=400 italic=0 charset=0 outprec=0 clipprec=0 quality=0 pitch=0 face="MS Shell Dlg 2"
+  textface="MS Shell Dlg 2" tmHeight=13 tmAscent=11 tmInternalLeading=2 tmAveCharWidth=5 az52_cx=309 az52_cy=13
+  mapdialogrect_4x8=6,13
+  static_px=150x23
+  result=1
+-- ex_shellfont_msshelldlg2_8
+  getfont_nonzero=1 setfont_seen=1 setfont_before_init=1 setfont_is_getfont=1 static_font_is_dialog=1 button_font_is_dialog=1
+  logfont got=92 height=-11 width=0 weight=400 italic=0 charset=0 outprec=0 clipprec=0 quality=0 pitch=0 face="MS Shell Dlg 2"
+  textface="MS Shell Dlg 2" tmHeight=13 tmAscent=11 tmInternalLeading=2 tmAveCharWidth=5 az52_cx=309 az52_cy=13
+  mapdialogrect_4x8=6,13
+  static_px=150x23
+  result=1
+-- ex_shellfont_arial_8
+  getfont_nonzero=1 setfont_seen=1 setfont_before_init=1 setfont_is_getfont=1 static_font_is_dialog=1 button_font_is_dialog=1
+  logfont got=92 height=-11 width=0 weight=400 italic=0 charset=0 outprec=0 clipprec=0 quality=0 pitch=0 face="Arial"
+  textface="Arial" tmHeight=14 tmAscent=11 tmInternalLeading=3 tmAveCharWidth=5 az52_cx=335 az52_cy=14
+  mapdialogrect_4x8=6,14
+  static_px=150x25
+  result=1
+-- ex_setfont_segoeui_9
+  getfont_nonzero=1 setfont_seen=1 setfont_before_init=1 setfont_is_getfont=1 static_font_is_dialog=1 button_font_is_dialog=1
+  logfont got=92 height=-12 width=0 weight=400 italic=0 charset=0 outprec=0 clipprec=0 quality=0 pitch=0 face="Segoe UI"
+  textface="Segoe UI" tmHeight=15 tmAscent=12 tmInternalLeading=3 tmAveCharWidth=6 az52_cx=347 az52_cy=15
+  mapdialogrect_4x8=7,15
+  static_px=175x26
+  result=1
+-- ex_setfont_tahoma_8_bold
+  getfont_nonzero=1 setfont_seen=1 setfont_before_init=1 setfont_is_getfont=1 static_font_is_dialog=1 button_font_is_dialog=1
+  logfont got=92 height=-11 width=0 weight=400 italic=0 charset=0 outprec=0 clipprec=0 quality=0 pitch=0 face="Tahoma"
+  textface="Tahoma" tmHeight=13 tmAscent=11 tmInternalLeading=2 tmAveCharWidth=5 az52_cx=309 az52_cy=13
+  mapdialogrect_4x8=6,13
+  static_px=150x23
+  result=1
+-- ex_setfont_msshelldlg_12
+  getfont_nonzero=1 setfont_seen=1 setfont_before_init=1 setfont_is_getfont=1 static_font_is_dialog=1 button_font_is_dialog=1
+  logfont got=92 height=-16 width=0 weight=400 italic=0 charset=0 outprec=0 clipprec=0 quality=0 pitch=0 face="MS Shell Dlg"
+  textface="MS Shell Dlg" tmHeight=20 tmAscent=16 tmInternalLeading=4 tmAveCharWidth=7 az52_cx=483 az52_cy=20
+  mapdialogrect_4x8=9,20
+  static_px=225x35
+  result=1
+-- ex_setfont_nosuchface_8
+  getfont_nonzero=1 setfont_seen=1 setfont_before_init=1 setfont_is_getfont=1 static_font_is_dialog=1 button_font_is_dialog=1
+  logfont got=92 height=16 width=7 weight=700 italic=0 charset=0 outprec=1 clipprec=2 quality=2 pitch=34 face="System"
+  textface="System" tmHeight=16 tmAscent=13 tmInternalLeading=3 tmAveCharWidth=7 az52_cx=429 az52_cy=16
+  mapdialogrect_4x8=8,16
+  static_px=200x28
+  result=1
+-- end

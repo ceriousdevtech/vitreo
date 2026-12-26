@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — Stack opcodes (PUSH, POP)
+// Vitreo JIT -- Stack opcodes (PUSH, POP)
 
 #include "../jit_helpers.hpp"
 
@@ -19,13 +19,13 @@ bool JitCompiler::compile_stack(const DecodedInstruction& instr,
     // ---- Stack-write fault atomicity ----
     //
     // Intel SDM Vol. 2, PUSH: "If a page fault or alignment check occurs, the
-    // ESP register is restored to its original value" — the instruction is
+    // ESP register is restored to its original value" -- the instruction is
     // aborted, not partially retired. So the architectural ESP commit must
-    // come AFTER the fault-capable store, never before.
+    // come after the fault-capable store, never before.
     //
     // This is not spec pedantry. A faulting stack write is NORMAL on Windows:
     // touching the guard page is how the stack grows. The handler commits a
-    // page and the instruction RETRIES — and with ESP already decremented the
+    // page and the instruction RETRIES -- and with ESP already decremented the
     // retry decrements it again, so the guest's stack pointer drifts by 4 on
     // every guard-page hit.
     //
@@ -96,7 +96,7 @@ bool JitCompiler::compile_stack(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- POP r/m32 — 8F /0 ----
+    // ---- POP r/m32 -- 8F /0 ----
     case Opcode::POP_RM32: {
         // value = [ESP]; ESP += 4; r/m32 = value.
         // X21 (callee-saved) holds the old ESP across the helper calls.
@@ -125,7 +125,7 @@ bool JitCompiler::compile_stack(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- PUSHA / PUSHAD — 60 ----
+    // ---- PUSHA / PUSHAD -- 60 ----
     // Intel SDM Vol. 2: push EAX,ECX,EDX,EBX,original-ESP,EBP,ESI,EDI.
     // Temp ESP is captured before the first push.
     case Opcode::PUSHA: {
@@ -153,7 +153,7 @@ bool JitCompiler::compile_stack(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- POPA / POPAD — 61 ----
+    // ---- POPA / POPAD -- 61 ----
     // Intel SDM Vol. 2: pop EDI,ESI,EBP,skip-ESP,EBX,EDX,ECX,EAX.
     case Opcode::POPA: {
         // Windows on Intel (tools/oracle_probe/stack_access_fault_probe
@@ -181,7 +181,7 @@ bool JitCompiler::compile_stack(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- ENTER imm16, imm8 — C8 ----
+    // ---- ENTER imm16, imm8 -- C8 ----
     //
     // Intel SDM Vol. 2 ENTER. NestingLevel is an immediate, so the
     // display-copy loop is unrolled at compile time:
@@ -196,7 +196,7 @@ bool JitCompiler::compile_stack(const DecodedInstruction& instr,
     // In long mode the operand size is forced to 64 and StackAddrSize is 64,
     // so the slot is 8 bytes and every rSP/rBP touch must be full width.
     // Matches interpreter exec_enter (interpreter/ops/indirect_ctrl.cpp),
-    // which selects `stack_size = is_64bit() ? 8 : 4` — that is the contract.
+    // which selects `stack_size = is_64bit() ? 8 : 4` -- that is the contract.
     //
     // 66H (16-bit frame) never reaches here: the operand-size gate at the top
     // of compile_stack sends it to the delegate in both modes.
@@ -224,7 +224,7 @@ bool JitCompiler::compile_stack(const DecodedInstruction& instr,
         // emit_helper_blr by the pin store/reload).
         // rSP is committed only after the store retires (interpreter
         // `push_value`: write_memory, then set_sp). The post-store re-read
-        // of the pin is not redundant — the store clobbers the scratch pool,
+        // of the pin is not redundant -- the store clobbers the scratch pool,
         // and the pin still holds the pre-push rSP precisely because nothing
         // has committed yet.
         const auto emit_push_slot = [&](u8 value_reg) {
@@ -264,7 +264,7 @@ bool JitCompiler::compile_stack(const DecodedInstruction& instr,
                 // before touching anything else).
                 emit_push_slot(REG_SCRATCH1);
             }
-            // Push(FrameTemp) — nesting level 1..31
+            // Push(FrameTemp) -- nesting level 1..31
             emit_push_slot(REG_CALL_TMP);
         }
 

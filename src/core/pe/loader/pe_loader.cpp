@@ -12,6 +12,7 @@
 #include "core/pe/imports/api_set_resolver.hpp"
 #include "core/pe/imports/iat_patcher.hpp"
 #include "winapi/core/thunk_registry.hpp"
+#include "core/pe/core_pe_switches.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -23,7 +24,7 @@ namespace vitreo::pe {
 // environment block on every call).
 static inline bool import_resolution_logging_enabled() {
     static const bool enabled =
-        std::getenv("VITREO_LOG_IMPORT_RESOLUTION") != nullptr;
+        switches::core_pe::log_import_resolution.enabled();
     return enabled;
 }
 
@@ -111,7 +112,7 @@ Result<LoadedImage, Error> PeLoader::load(
     }
     auto& mapped = map_result.value();
     const auto discard_mapped_image = [&]() {
-        // Contiguous SizeOfImage mapping — one unmap at the image base.
+        // Contiguous SizeOfImage mapping -- one unmap at the image base.
         (void)mapper.unmap(mapped);
     };
 
@@ -193,177 +194,13 @@ Result<LoadedImage, Error> PeLoader::load(
 
     // Step 5: Resolve imports via thunk registry.
     // DONT_RESOLVE_DLL_REFERENCES / LoadLibrary of a non-DLL EXE skips this
-    // (Learn: static imports are not loaded; DllMain is not called either —
+    // (Learn: static imports are not loaded; DllMain is not called either --
     // that part is owned by ModuleManager).
     if (resolve_imports && !il_only_image && pe.has_imports()) {
-        // Track imports that fall through to the synthetic missing-export
-        // path so the loader can emit a single summary diagnostic. Per-call
-        // logs are emitted by the stub itself when a missing import is
-        // actually invoked.
-        std::vector<std::string> stubbed;
-        ImportCallback callback = [this, &extra_resolver, &stubbed](
-            std::string_view dll_name,
-            std::string_view func_name,
-            u16 ordinal) -> u64
-        {
-            const auto trace_resolution = [&](u64 address,
-                                              const char* source) {
-                if (!import_resolution_logging_enabled()) {
-                    return;
-                }
-                fprintf(stderr,
-                        "[pe] import-resolution %.*s!%.*s ord=%u -> "
-                        "0x%llx source=%s\n",
-                        static_cast<int>(dll_name.size()), dll_name.data(),
-                        static_cast<int>(func_name.size()), func_name.data(),
-                        static_cast<unsigned>(ordinal),
-                        static_cast<unsigned long long>(address),
-                        source);
-            };
-
-            // Caller-supplied resolver gets first crack (e.g. companion-DLL
-            // loading from the executing module's directory). It returns 0
-            // to defer to the default thunk-registry path.
-            if (extra_resolver) {
-                u64 r = extra_resolver(dll_name, func_name, ordinal);
-                if (r != 0) {
-                    trace_resolution(r, "companion");
-                    return r;
-                }
-            }
-            const auto mapped = resolve_api_set(dll_name);
-
-            // Try by name first
-            if (!func_name.empty()) {
-                auto result = m_thunks.get_thunk_address(dll_name, func_name);
-                if (result.is_ok()) {
-                    trace_resolution(result.value(), "registry-name");
-                    return m_thunks.guest_entry(result.value());
-                }
-                if (mapped != dll_name) {
-                    result = m_thunks.get_thunk_address(mapped, func_name);
-                    if (result.is_ok()) {
-                        trace_resolution(result.value(), "registry-api-set-name");
-                        return m_thunks.guest_entry(result.value());
-                    }
-                }
-            }
-            // Try by ordinal
-            if (ordinal != 0) {
-                auto result = m_thunks.get_thunk_address(dll_name, ordinal);
-                if (result.is_ok()) {
-                    trace_resolution(result.value(), "registry-ordinal");
-                    return m_thunks.guest_entry(result.value());
-                }
-                if (mapped != dll_name) {
-                    result = m_thunks.get_thunk_address(mapped, ordinal);
-                    if (result.is_ok()) {
-                        trace_resolution(result.value(), "registry-api-set-ordinal");
-                        return m_thunks.guest_entry(result.value());
-                    }
-                }
-            }
-            // Data exports (msvcrt's _iob, _pctype, ...) patch the IAT with the
-            // address of the variable itself; the guest dereferences the slot
-            // as data, so a callable thunk would be wrong here.
-            if (!func_name.empty()) {
-                u64 data_addr = m_thunks.lookup_data_export(dll_name, func_name);
-                if (data_addr != 0) {
-                    trace_resolution(data_addr, "registry-data");
-                    return data_addr;
-                }
-                if (mapped != dll_name) {
-                    data_addr = m_thunks.lookup_data_export(mapped, func_name);
-                    if (data_addr != 0) {
-                        trace_resolution(data_addr, "registry-api-set-data");
-                        return data_addr;
-                    }
-                }
-            }
-            // Missing-export stubs are only for unimplemented functions of
-            // a host WinAPI module already in the thunk registry. Microsoft
-            // Learn ("Load-Time Dynamic Linking"): if the system cannot
-            // locate a required DLL, it terminates the process (and
-            // LoadLibrary fails). Vendor/app DLLs that are neither
-            // registered nor found on disk must not receive a synthetic
-            // IAT stub.
-            if (!m_thunks.has_dll(dll_name) && !m_thunks.has_dll(mapped)) {
-                trace_resolution(0, "dll-not-found");
-                return 0;
-            }
-
-            // Last resort: install a synthetic "missing export" stub so the
-            // IAT slot points at a logging handler instead of NULL. Without
-            // this, calls through unresolved imports crash via NULL-deref
-            // SEH. The stub logs the missing export and returns the
-            // documented failure instead of leaving a null IAT slot.
-            std::string label;
-            label.append(dll_name);
-            label.push_back('!');
-            if (!func_name.empty()) {
-                label.append(func_name);
-            } else {
-                char buf[16];
-                std::snprintf(buf, sizeof(buf), "#%u",
-                              static_cast<unsigned>(ordinal));
-                label.append(buf);
-            }
-            stubbed.push_back(std::move(label));
-            u64 address =
-                m_thunks.register_missing_export(dll_name, func_name, ordinal);
-            trace_resolution(address, "missing-export");
-            return address;
-        };
-
-        auto import_result = resolve_and_patch_imports(
-            m_memory, pe, pe_data, base_address, callback);
-        if (import_result.is_err()) {
-            fprintf(stderr,
-                    "[pe] import patching failed @0x%llx: %s\n",
-                    static_cast<unsigned long long>(base_address),
-                    import_error_message(import_result.error()));
+        if (const auto import_error = resolve_image_imports(
+                pe, pe_data, base_address, extra_resolver)) {
             discard_mapped_image();
-            return Result<LoadedImage, Error>::err(Error::InternalError);
-        }
-        const auto& patch = import_result.value();
-        if (import_resolution_logging_enabled()) {
-            const auto& stats = patch.stats;
-            fprintf(stderr,
-                    "[pe] import-patch-summary base=0x%llx modules=%u "
-                    "resolved=%u unresolved=%u\n",
-                    static_cast<unsigned long long>(base_address),
-                    stats.modules_processed,
-                    stats.imports_resolved,
-                    stats.imports_unresolved);
-        }
-        if (patch.stats.imports_unresolved != 0) {
-            fprintf(stderr,
-                    "[pe] required DLL not found @0x%llx: %u unresolved "
-                    "imports (STATUS_DLL_NOT_FOUND)\n",
-                    static_cast<unsigned long long>(base_address),
-                    patch.stats.imports_unresolved);
-            for (const auto& unresolved : patch.unresolved) {
-                fprintf(stderr, "[pe]   unresolved: %s!%s (ord %u)\n",
-                        unresolved.dll_name.c_str(),
-                        unresolved.function_name.c_str(),
-                        unresolved.ordinal);
-            }
-            discard_mapped_image();
-            return Result<LoadedImage, Error>::err(Error::NotFound);
-        }
-        // Host-DLL missing functions are stubbed above, so unresolved is 0.
-        // Surface the count of synthetic stubs so users see at load time
-        // which imports will fail-with-log if called.
-        if (!stubbed.empty()) {
-            fprintf(stderr,
-                    "[pe] WARNING: %zu unresolved imports @0x%llx "
-                    "stubbed with logging fail-thunks "
-                    "(calls will return 0xFFFFFFFF)\n",
-                    stubbed.size(),
-                    static_cast<unsigned long long>(base_address));
-            for (const auto& name : stubbed) {
-                fprintf(stderr, "[pe]   stubbed: %s\n", name.c_str());
-            }
+            return Result<LoadedImage, Error>::err(*import_error);
         }
     }
 
@@ -400,6 +237,8 @@ Result<LoadedImage, Error> PeLoader::load(
         GuestImageRegistry::identity_from_file(pe_data, pe.size_of_headers,
                                                pe.image_base),
         pe.image_base});
+    register_load_config_volatile_metadata(m_memory, pe, mapped.base_address,
+                                           static_cast<u32>(mapped.image_size));
 
     // Step 6: Build and return LoadedImage
     LoadedImage loaded{};
@@ -413,6 +252,190 @@ Result<LoadedImage, Error> PeLoader::load(
     loaded.sections = std::move(mapped.sections);
 
     return Result<LoadedImage, Error>::ok(std::move(loaded));
+}
+
+u64 PeLoader::resolve_import(const ImportCallback& extra_resolver,
+                              std::vector<std::string>& stubbed,
+                              std::string_view dll_name,
+                              std::string_view func_name,
+                              u16 ordinal)
+{
+    const auto trace_resolution = [&](u64 address,
+                                      const char* source) {
+        if (!import_resolution_logging_enabled()) {
+            return;
+        }
+        fprintf(stderr,
+                "[pe] import-resolution %.*s!%.*s ord=%u -> "
+                "0x%llx source=%s\n",
+                static_cast<int>(dll_name.size()), dll_name.data(),
+                static_cast<int>(func_name.size()), func_name.data(),
+                static_cast<unsigned>(ordinal),
+                static_cast<unsigned long long>(address),
+                source);
+    };
+
+    // Caller-supplied resolver gets first crack (e.g. companion-DLL
+    // loading from the executing module's directory). It returns 0
+    // to defer to the default thunk-registry path.
+    if (extra_resolver) {
+        u64 r = extra_resolver(dll_name, func_name, ordinal);
+        if (r != 0) {
+            trace_resolution(r, "companion");
+            return r;
+        }
+    }
+    const auto mapped = resolve_api_set(dll_name);
+
+    // Try by name first
+    if (!func_name.empty()) {
+        auto result = m_thunks.get_thunk_address(dll_name, func_name);
+        if (result.is_ok()) {
+            trace_resolution(result.value(), "registry-name");
+            return m_thunks.guest_entry(result.value());
+        }
+        if (mapped != dll_name) {
+            result = m_thunks.get_thunk_address(mapped, func_name);
+            if (result.is_ok()) {
+                trace_resolution(result.value(), "registry-api-set-name");
+                return m_thunks.guest_entry(result.value());
+            }
+        }
+    }
+    // Try by ordinal
+    if (ordinal != 0) {
+        auto result = m_thunks.get_thunk_address(dll_name, ordinal);
+        if (result.is_ok()) {
+            trace_resolution(result.value(), "registry-ordinal");
+            return m_thunks.guest_entry(result.value());
+        }
+        if (mapped != dll_name) {
+            result = m_thunks.get_thunk_address(mapped, ordinal);
+            if (result.is_ok()) {
+                trace_resolution(result.value(), "registry-api-set-ordinal");
+                return m_thunks.guest_entry(result.value());
+            }
+        }
+    }
+    // Data exports (msvcrt's _iob, _pctype, ...) patch the IAT with the
+    // address of the variable itself; the guest dereferences the slot
+    // as data, so a callable thunk would be wrong here.
+    if (!func_name.empty()) {
+        u64 data_addr = m_thunks.lookup_data_export(dll_name, func_name);
+        if (data_addr != 0) {
+            trace_resolution(data_addr, "registry-data");
+            return data_addr;
+        }
+        if (mapped != dll_name) {
+            data_addr = m_thunks.lookup_data_export(mapped, func_name);
+            if (data_addr != 0) {
+                trace_resolution(data_addr, "registry-api-set-data");
+                return data_addr;
+            }
+        }
+    }
+    // Missing-export stubs are only for unimplemented functions of
+    // a host WinAPI module already in the thunk registry. Microsoft
+    // Learn ("Load-Time Dynamic Linking"): if the system cannot
+    // locate a required DLL, it terminates the process (and
+    // LoadLibrary fails). Vendor/app DLLs that are neither
+    // registered nor found on disk must not receive a synthetic
+    // IAT stub.
+    if (!m_thunks.has_dll(dll_name) && !m_thunks.has_dll(mapped)) {
+        trace_resolution(0, "dll-not-found");
+        return 0;
+    }
+
+    // Last resort: install a synthetic "missing export" stub so the
+    // IAT slot points at a logging handler instead of NULL. Without
+    // this, calls through unresolved imports crash via NULL-deref
+    // SEH. The stub logs the missing export and returns the
+    // documented failure instead of leaving a null IAT slot.
+    std::string label;
+    label.append(dll_name);
+    label.push_back('!');
+    if (!func_name.empty()) {
+        label.append(func_name);
+    } else {
+        char buf[16];
+        std::snprintf(buf, sizeof(buf), "#%u",
+                      static_cast<unsigned>(ordinal));
+        label.append(buf);
+    }
+    stubbed.push_back(std::move(label));
+    u64 address =
+        m_thunks.register_missing_export(dll_name, func_name, ordinal);
+    trace_resolution(address, "missing-export");
+    return address;
+}
+
+std::optional<Error> PeLoader::resolve_image_imports(
+    const ParsedPe& pe, std::span<const u8> pe_data,
+    GuestAddr base_address, const ImportCallback& extra_resolver)
+{
+    // Track imports that fall through to the synthetic missing-export
+    // path so the loader can emit a single summary diagnostic. Per-call
+    // logs are emitted by the stub itself when a missing import is
+    // actually invoked.
+    std::vector<std::string> stubbed;
+    ImportCallback callback = [this, &extra_resolver, &stubbed](
+        std::string_view dll_name,
+        std::string_view func_name,
+        u16 ordinal) -> u64
+    {
+        return resolve_import(extra_resolver, stubbed, dll_name, func_name,
+                              ordinal);
+    };
+
+    auto import_result = resolve_and_patch_imports(
+        m_memory, pe, pe_data, base_address, callback);
+    if (import_result.is_err()) {
+        fprintf(stderr,
+                "[pe] import patching failed @0x%llx: %s\n",
+                static_cast<unsigned long long>(base_address),
+                import_error_message(import_result.error()));
+        return Error::InternalError;
+    }
+    const auto& patch = import_result.value();
+    if (import_resolution_logging_enabled()) {
+        const auto& stats = patch.stats;
+        fprintf(stderr,
+                "[pe] import-patch-summary base=0x%llx modules=%u "
+                "resolved=%u unresolved=%u\n",
+                static_cast<unsigned long long>(base_address),
+                stats.modules_processed,
+                stats.imports_resolved,
+                stats.imports_unresolved);
+    }
+    if (patch.stats.imports_unresolved != 0) {
+        fprintf(stderr,
+                "[pe] required DLL not found @0x%llx: %u unresolved "
+                "imports (STATUS_DLL_NOT_FOUND)\n",
+                static_cast<unsigned long long>(base_address),
+                patch.stats.imports_unresolved);
+        for (const auto& unresolved : patch.unresolved) {
+            fprintf(stderr, "[pe]   unresolved: %s!%s (ord %u)\n",
+                    unresolved.dll_name.c_str(),
+                    unresolved.function_name.c_str(),
+                    unresolved.ordinal);
+        }
+        return Error::NotFound;
+    }
+    // Host-DLL missing functions are stubbed above, so unresolved is 0.
+    // Surface the count of synthetic stubs so users see at load time
+    // which imports will fail-with-log if called.
+    if (!stubbed.empty()) {
+        fprintf(stderr,
+                "[pe] WARNING: %zu unresolved imports @0x%llx "
+                "stubbed with logging fail-thunks "
+                "(calls will return 0xFFFFFFFF)\n",
+                stubbed.size(),
+                static_cast<unsigned long long>(base_address));
+        for (const auto& name : stubbed) {
+            fprintf(stderr, "[pe]   stubbed: %s\n", name.c_str());
+        }
+    }
+    return std::nullopt;
 }
 
 void PeLoader::unload(const LoadedImage& image) {

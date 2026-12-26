@@ -5,10 +5,10 @@
 
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/memory/heap.hpp>
-#include <winapi/kernel32/memory/memory.hpp>
-#include <winapi/kernel32/module/module.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/system/ntdll/heap/heap.hpp>
+#include <winapi/system/ntdll/vm/memory.hpp>
+#include <winapi/system/ntdll/loader/module.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/networking/secur32/secur32.hpp>
 #include <winapi/core/thunk_registry.hpp>
@@ -768,7 +768,10 @@ struct TlsPeer {
     pid_t pid = -1;
     int port = 0;
     std::string dir;
-    bool start() {
+    int commands = -1;  ///< its standard input, when it is started with one
+    /// With @p interactive it sends each line of `commands` to the client, and
+    /// the line "r" makes it ask for a new handshake (openssl s_server).
+    bool start(bool interactive = false) {
         if (access("/usr/bin/openssl", X_OK) != 0) return false;
         char tmpl[] = "/tmp/vitreo_sspi_peer_XXXXXX";
         if (!mkdtemp(tmpl)) return false;
@@ -791,14 +794,24 @@ struct TlsPeer {
         close(probe);
         const std::string port_s = std::to_string(port), cert = dir + "/c.pem", key = dir + "/k.pem";
         const char* argv[] = {"/usr/bin/openssl", "s_server", "-accept", port_s.c_str(), "-cert",
-                              cert.c_str(), "-key", key.c_str(), "-www", "-tls1_2", "-quiet", nullptr};
+                              cert.c_str(), "-key", key.c_str(), "-tls1_2",
+                              interactive ? nullptr : "-www", "-quiet", nullptr};
+        int ends[2] = {-1, -1};
+        if (interactive && pipe(ends) != 0) return false;
         posix_spawn_file_actions_t fa;
         posix_spawn_file_actions_init(&fa);
-        posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
+        if (interactive) {
+            posix_spawn_file_actions_adddup2(&fa, ends[0], 0);
+            posix_spawn_file_actions_addclose(&fa, ends[1]);
+        } else {
+            posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
+        }
         posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
         posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
         const int rc = posix_spawn(&pid, argv[0], &fa, nullptr, const_cast<char* const*>(argv), environ);
         posix_spawn_file_actions_destroy(&fa);
+        if (interactive) close(ends[0]);
+        commands = ends[1];
         return rc == 0;
     }
     int connect_client() const {
@@ -819,6 +832,7 @@ struct TlsPeer {
         return -1;
     }
     ~TlsPeer() {
+        if (commands >= 0) close(commands);
         if (pid > 0) { kill(pid, SIGKILL); int st = 0; waitpid(pid, &st, 0); }
         if (!dir.empty()) {
             unlink((dir + "/k.pem").c_str());
@@ -827,6 +841,111 @@ struct TlsPeer {
         }
     }
 };
+
+// A server may ask for a new handshake on a finished connection (HelloRequest):
+// DecryptMessage reports SEC_I_RENEGOTIATE, InitializeSecurityContext without
+// input starts the handshake, and the connection goes on with the new keys
+// (tools/oracle_probe/sspi_schannel_renegotiate_probe.expected, ask_no_input).
+TEST_P(SspiContractTest, ServerAsksForANewHandshake) {
+    TlsPeer peer;
+    if (!peer.start(true)) GTEST_SKIP() << "/usr/bin/openssl s_server unavailable";
+    const int sock = peer.connect_client();
+    ASSERT_GE(sock, 0);
+    std::vector<u8> in;
+    const auto receive = [&] {
+        u8 chunk[16384];
+        const ssize_t n = recv(sock, chunk, sizeof(chunk), 0);
+        if (n > 0) in.insert(in.end(), chunk, chunk + n);
+        return n > 0;
+    };
+    const auto send_token = [&] {
+        const u32 n = buf_cb(kOutArr, 0);
+        if (n == 0) return;
+        std::vector<u8> token(n);
+        ASSERT_TRUE(memory.read_bytes(buf_pv(kOutArr, 0), reinterpret_cast<Byte*>(token.data()), n)
+                        .is_ok());
+        ASSERT_EQ(send(sock, token.data(), n, 0), static_cast<ssize_t>(n));
+        (void)call("FreeContextBuffer", {buf_pv(kOutArr, 0)});
+    };
+    const auto finish_handshake = [&](u64 st) {
+        for (int round = 0; st != SEC_E_OK_ && round < 40; ++round) {
+            if (in.empty() || st == SEC_E_INCOMPLETE_MESSAGE_) {
+                if (!receive()) return st;
+            }
+            st = isc2(kCred, kCtx, in);
+            if (st == SEC_E_INCOMPLETE_MESSAGE_) continue;
+            if (st != SEC_E_OK_ && st != SEC_I_CONTINUE_NEEDED_) return st;
+            send_token();
+            if (buf_type(kInArr, 1) == 5) in.erase(in.begin(), in.end() - buf_cb(kInArr, 1));
+            else in.clear();
+        }
+        return st;
+    };
+    const GuestAddr base = kData + 0x20000;
+    // One record from the server: the status and what it held.
+    const auto decrypt = [&](std::string& text) -> u64 {
+        for (;;) {
+            if (in.empty() && !receive()) return 0xFFFFFFFFu;
+            const u32 n = static_cast<u32>(in.size());
+            if (!memory.write_bytes(base, reinterpret_cast<const Byte*>(in.data()), n).is_ok()) return 0;
+            set_buf(kInArr, 0, n, 1, base);
+            for (u32 i = 1; i < 4; ++i) set_buf(kInArr, i, 0, 0, 0);
+            const u64 st = call("DecryptMessage", {kCtx, desc(kInDesc, kInArr, 4), 0, 0});
+            if (st == SEC_E_INCOMPLETE_MESSAGE_) {
+                if (!receive()) return st;
+                continue;
+            }
+            text.clear();
+            for (u32 i = 0; i < buf_cb(kInArr, 1); ++i)
+                text.push_back(static_cast<char>(memory.read_u8(buf_pv(kInArr, 1) + i).value_or(0)));
+            if (buf_type(kInArr, 3) == 5) in.erase(in.begin(), in.end() - buf_cb(kInArr, 3));
+            else in.clear();
+            return st;
+        }
+    };
+    constexpr u64 SEC_I_RENEGOTIATE_ = 0x00090321, SEC_E_CONTEXT_EXPIRED_ = 0x80090317;
+
+    make_cred();
+    set_buf(kOutArr, 0, 0, 2, 0);
+    ASSERT_EQ(isc(kCred, 0, kReqCurl, 0, desc(kOutDesc, kOutArr, 1)), SEC_I_CONTINUE_NEEDED_);
+    wptr(kCtx, rptr(kNewCtx));
+    wptr(kCtx + ps(), 0);
+    send_token();
+    ASSERT_EQ(finish_handshake(SEC_I_CONTINUE_NEEDED_), SEC_E_OK_);
+
+    std::string text;
+    ASSERT_EQ(write(peer.commands, "one\n", 4), 4);
+    ASSERT_EQ(decrypt(text), SEC_E_OK_);
+    EXPECT_EQ(text, "one\n");
+
+    ASSERT_EQ(write(peer.commands, "r\n", 2), 2);
+    ASSERT_EQ(decrypt(text), SEC_I_RENEGOTIATE_);
+    EXPECT_EQ(buf_type(kInArr, 0), 7u);   // b0{ type=7 cb=13 }
+    EXPECT_EQ(buf_cb(kInArr, 0), 13u);
+    EXPECT_EQ(buf_type(kInArr, 1), 1u);   // b1{ type=1 cb=0 }
+    EXPECT_EQ(buf_cb(kInArr, 1), 0u);
+    EXPECT_EQ(buf_type(kInArr, 2), 6u);   // b2{ type=6 cb=20 }
+    EXPECT_EQ(buf_cb(kInArr, 2), 20u);
+    EXPECT_EQ(buf_type(kInArr, 3), 0u);
+    // Nothing is decrypted until the new handshake is done.
+    set_buf(kInArr, 0, 33, 1, base);
+    for (u32 i = 1; i < 4; ++i) set_buf(kInArr, i, 0, 0, 0);
+    EXPECT_EQ(call("DecryptMessage", {kCtx, desc(kInDesc, kInArr, 4), 0, 0}), SEC_E_CONTEXT_EXPIRED_);
+
+    set_buf(kOutArr, 0, 0, 2, 0);
+    ASSERT_EQ(isc(kCred, kCtx, kReqCurl, 0, desc(kOutDesc, kOutArr, 1)), SEC_I_CONTINUE_NEEDED_);
+    ASSERT_NE(buf_cb(kOutArr, 0), 0u);
+    EXPECT_EQ(memory.read_u8(buf_pv(kOutArr, 0)).value_or(0), 22u);  // a handshake record
+    send_token();
+    ASSERT_EQ(finish_handshake(SEC_I_CONTINUE_NEEDED_), SEC_E_OK_);
+
+    ASSERT_EQ(write(peer.commands, "two\n", 4), 4);
+    ASSERT_EQ(decrypt(text), SEC_E_OK_);
+    EXPECT_EQ(text, "two\n");
+    close(sock);
+    EXPECT_EQ(call("DeleteSecurityContext", {kCtx}), SEC_E_OK_);
+    EXPECT_EQ(call("FreeCredentialsHandle", {kCred}), SEC_E_OK_);
+}
 
 TEST_P(SspiContractTest, StreamRecordLayerAgainstTlsPeer) {
     TlsPeer peer;

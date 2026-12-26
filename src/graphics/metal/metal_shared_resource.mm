@@ -6,12 +6,14 @@
 #import <Metal/Metal.h>
 #import <IOSurface/IOSurface.h>
 
+#include "graphics/metal/metal_internal_pipeline.hpp"
 #include "graphics/metal/metal_shared_resource.hpp"
 
 #include "graphics/contracts/format_converter.hpp"
 #include "graphics/metal/metal_submit_queue.hpp"
 #include "graphics/metal/metal_texture.hpp"
 
+#include <vitreo/common.hpp>
 #include <libproc.h>
 #include <sys/proc.h>
 #include "platform/host_address_wait.hpp"
@@ -67,10 +69,6 @@ constexpr usize kPage = 16384;
 constexpr auto kForeignWait = std::chrono::seconds(5);
 
 CFStringRef store_record_key() { return CFSTR("VitreoSharedStore"); }
-
-usize round_up(usize value, usize align) {
-    return (value + align - 1) / align * align;
-}
 
 bool process_alive(u32 pid) {
     if (pid == 0) return false;
@@ -248,13 +246,13 @@ std::vector<SharedStoreRegion> shared_store_layout(
         r.width = w;
         r.height = h;
         r.depth = d;
-        const u32 columns = blocks ? (w + 3u) / 4u : w;
-        const u32 rows = blocks ? (h + 3u) / 4u : h;
+        const u32 columns = blocks ? block_columns(format, w) : w;
+        const u32 rows = blocks ? block_rows(format, h) : h;
         r.bytes_per_row = static_cast<usize>(columns) * element;
         r.bytes_per_image = r.bytes_per_row * rows;
         r.blit_options = options;
         r.offset = at;
-        at = round_up(at + r.bytes_per_image * d, 256);
+        at = round_up_to_multiple<usize>(at + r.bytes_per_image * d, 256);
         regions.push_back(r);
     };
     // D3D subresource order: slice-major, then level; each sample and each
@@ -297,7 +295,7 @@ std::shared_ptr<MetalSharedStore> MetalSharedStore::create(
     void* device, const SharedStoreRecord& record, usize payload_bytes) {
     MetalDeviceObject mtl_device = (__bridge MetalDeviceObject)device;
     if (mtl_device == nil) return nullptr;
-    const usize payload = round_up(std::max<usize>(payload_bytes, 1), kPage);
+    const usize payload = round_up_to_multiple<usize>(std::max<usize>(payload_bytes, 1), kPage);
     const usize total = kPage + payload;
     @autoreleasepool {
         NSDictionary* properties = @{
@@ -759,8 +757,7 @@ public:
                 id<MTLDevice> dev = (__bridge id<MTLDevice>)device;
                 NSError* error = nil;
                 id<MTLComputePipelineState> pso =
-                    fn ? [dev newComputePipelineStateWithFunction:fn
-                                                            error:&error]
+                    fn ? new_internal_compute_pipeline(dev, fn, &error)
                        : nil;
                 if (pso != nil) slot = (__bridge_retained void*)pso;
             }

@@ -33,7 +33,7 @@ namespace vitreo::graphics {
 class GpuCompletion;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline graphics {
 
 class SharedKeyedMutex
     : public std::enable_shared_from_this<SharedKeyedMutex> {
@@ -66,7 +66,7 @@ public:
     /// so the releasing thread does not stall).
     [[nodiscard]] bool release(
         u32 opening, u64 key,
-        std::shared_ptr<graphics::GpuCompletion> pending = nullptr);
+        std::shared_ptr<::vitreo::graphics::GpuCompletion> pending = nullptr);
     /// The opening is being destroyed: if it owns the mutex, abandon it.
     void opening_destroyed(u32 opening);
     /// Whether another process can reach this state (it lives in shared
@@ -88,4 +88,4 @@ private:
     Block* m_block{nullptr};
 };
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::graphics

@@ -10,7 +10,7 @@
 
 #include <array>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 namespace {
 
@@ -87,7 +87,7 @@ u32 ComCoreManager::co_get_call_context(Marshaler& m) {
         VITREO_TRACE(
             "[ole32] CoGetCallContext IID={%08X-%04X-%04X-...} "
             "-> E_NOINTERFACE\n",
-            iid.value().Data1, iid.value().Data2, iid.value().Data3);
+            iid.value().data1, iid.value().data2, iid.value().data3);
         return com::E_NOINTERFACE;
     }
     const GuestAddr object = create_server_security(m);
@@ -175,4 +175,4 @@ u32 ComCoreManager::server_security_is_impersonating(Marshaler& /*m*/) {
     return s_server_call_context.impersonating ? 1u : 0u;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

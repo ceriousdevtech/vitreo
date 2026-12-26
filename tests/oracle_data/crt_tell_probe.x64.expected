@@ -1,0 +1,78 @@
+module=ucrtbase.dll handler=1
+start setup=0
+start _tell ret=0 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+start _telli64 ret=0 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+small setup=3
+small _tell ret=3 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+small _telli64 ret=3 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+long-max setup=2147483647
+long-max _tell ret=2147483647 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+long-max _telli64 ret=2147483647 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+long-max+1 setup=2147483648
+long-max+1 _tell ret=-1 errno=22 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+long-max+1 _telli64 ret=2147483648 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+uint32-max setup=4294967295
+uint32-max _tell ret=-1 errno=22 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+uint32-max _telli64 ret=4294967295 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+4gb setup=4294967296
+4gb _tell ret=-1 errno=22 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+4gb _telli64 ret=4294967296 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+4gb+3 setup=4294967299
+4gb+3 _tell ret=-1 errno=22 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+4gb+3 _telli64 ret=4294967299 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+8gb-1 setup=8589934591
+8gb-1 _tell ret=-1 errno=22 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+8gb-1 _telli64 ret=8589934591 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+closed _tell ret=-1 errno=9 doserrno=0 last=57005 calls=1 handler=4660,22136,57005,1
+closed _telli64 ret=-1 errno=9 doserrno=0 last=57005 calls=1 handler=4660,22136,57005,1
+too-large-fd _tell ret=-1 errno=9 doserrno=0 last=57005 calls=1 handler=4660,22136,57005,1
+too-large-fd _telli64 ret=-1 errno=9 doserrno=0 last=57005 calls=1 handler=4660,22136,57005,1
+minus1-fd _tell ret=-1 errno=9 doserrno=0 last=57005 calls=1 handler=4660,22136,57005,1
+minus1-fd _telli64 ret=-1 errno=9 doserrno=0 last=57005 calls=1 handler=4660,22136,57005,1
+minus2-fd _tell ret=-1 errno=9 doserrno=0 last=57005 calls=0 handler=0,0,0,0
+minus2-fd _telli64 ret=-1 errno=9 doserrno=0 last=57005 calls=0 handler=0,0,0,0
+pipe-read _tell ret=0 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+pipe-read _telli64 ret=0 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+pipe-write _tell ret=0 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+pipe-write _telli64 ret=0 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+nul-device _tell ret=0 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+nul-device _telli64 ret=0 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+module=msvcrt.dll handler=0
+start setup=0
+start _tell ret=0 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+start _telli64 ret=0 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+small setup=3
+small _tell ret=3 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+small _telli64 ret=3 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+long-max setup=2147483647
+long-max _tell ret=2147483647 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+long-max _telli64 ret=2147483647 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+long-max+1 setup=2147483648
+long-max+1 _tell ret=-2147483648 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+long-max+1 _telli64 ret=2147483648 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+uint32-max setup=4294967295
+uint32-max _tell ret=-1 errno=4660 doserrno=22136 last=0 calls=0 handler=0,0,0,0
+uint32-max _telli64 ret=4294967295 errno=4660 doserrno=22136 last=0 calls=0 handler=0,0,0,0
+4gb setup=4294967296
+4gb _tell ret=-1 errno=22 doserrno=87 last=87 calls=0 handler=0,0,0,0
+4gb _telli64 ret=4294967296 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+4gb+3 setup=4294967299
+4gb+3 _tell ret=-1 errno=22 doserrno=87 last=87 calls=0 handler=0,0,0,0
+4gb+3 _telli64 ret=4294967299 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+8gb-1 setup=8589934591
+8gb-1 _tell ret=-1 errno=22 doserrno=87 last=87 calls=0 handler=0,0,0,0
+8gb-1 _telli64 ret=8589934591 errno=4660 doserrno=22136 last=0 calls=0 handler=0,0,0,0
+closed _tell ret=-1 errno=9 doserrno=0 last=57005 calls=0 handler=0,0,0,0
+closed _telli64 ret=-1 errno=9 doserrno=0 last=57005 calls=0 handler=0,0,0,0
+too-large-fd _tell ret=-1 errno=9 doserrno=0 last=57005 calls=0 handler=0,0,0,0
+too-large-fd _telli64 ret=-1 errno=9 doserrno=0 last=57005 calls=0 handler=0,0,0,0
+minus1-fd _tell ret=-1 errno=9 doserrno=0 last=57005 calls=0 handler=0,0,0,0
+minus1-fd _telli64 ret=-1 errno=9 doserrno=0 last=57005 calls=0 handler=0,0,0,0
+minus2-fd _tell ret=-1 errno=9 doserrno=0 last=57005 calls=0 handler=0,0,0,0
+minus2-fd _telli64 ret=-1 errno=9 doserrno=0 last=57005 calls=0 handler=0,0,0,0
+pipe-read _tell ret=0 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+pipe-read _telli64 ret=0 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+pipe-write _tell ret=0 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+pipe-write _telli64 ret=0 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+nul-device _tell ret=0 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0
+nul-device _telli64 ret=0 errno=4660 doserrno=22136 last=57005 calls=0 handler=0,0,0,0

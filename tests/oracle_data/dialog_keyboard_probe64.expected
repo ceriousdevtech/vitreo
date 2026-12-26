@@ -1,0 +1,4070 @@
+== x64
+== C
+C button_push style=00000000 null=00002020 ret=00002020 tab=00002020 esc=00002020 down=00002020 left=00002020 space=00002020 char_a=00002020 char_tab=00002020 after=00000000
+C button_def style=00000001 null=00002010 ret=00002010 tab=00002010 esc=00002010 down=00002010 left=00002010 space=00002010 char_a=00002010 char_tab=00002010 after=00000001
+C button_check style=00000002 null=00002000 ret=00002000 tab=00002000 esc=00002000 down=00002000 left=00002000 space=00002000 char_a=00002000 char_tab=00002000 after=00000002
+C button_autocheck style=00000003 null=00002000 ret=00002000 tab=00002000 esc=00002000 down=00002000 left=00002000 space=00002000 char_a=00002000 char_tab=00002000 after=00000003
+C button_radio style=00000004 null=00002040 ret=00002040 tab=00002040 esc=00002040 down=00002040 left=00002040 space=00002040 char_a=00002040 char_tab=00002040 after=00000004
+C button_3state style=00000005 null=00002000 ret=00002000 tab=00002000 esc=00002000 down=00002000 left=00002000 space=00002000 char_a=00002000 char_tab=00002000 after=00000005
+C button_auto3state style=00000006 null=00002000 ret=00002000 tab=00002000 esc=00002000 down=00002000 left=00002000 space=00002000 char_a=00002000 char_tab=00002000 after=00000006
+C button_group style=00000007 null=00000100 ret=00000100 tab=00000100 esc=00000100 down=00000100 left=00000100 space=00000100 char_a=00000100 char_tab=00000100 after=00000007
+C button_user style=00000008 null=00002020 ret=00002020 tab=00002020 esc=00002020 down=00002020 left=00002020 space=00002020 char_a=00002020 char_tab=00002020 after=00000000
+C button_autoradio style=00000009 null=00002040 ret=00002040 tab=00002040 esc=00002040 down=00002040 left=00002040 space=00002040 char_a=00002040 char_tab=00002040 after=00000009
+C button_pushbox style=0000000a null=00002020 ret=00002020 tab=00002020 esc=00002020 down=00002020 left=00002020 space=00002020 char_a=00002020 char_tab=00002020 after=0000000a
+C button_owner style=0000000b null=00002000 ret=00002000 tab=00002000 esc=00002000 down=00002000 left=00002000 space=00002000 char_a=00002000 char_tab=00002000 after=0000000b
+C button_type_c style=0000000c null=00002000 ret=00002000 tab=00002000 esc=00002000 down=00002000 left=00002000 space=00002000 char_a=00002000 char_tab=00002000 after=0000000c
+C button_type_d style=0000000d null=00002000 ret=00002000 tab=00002000 esc=00002000 down=00002000 left=00002000 space=00002000 char_a=00002000 char_tab=00002000 after=0000000d
+C button_type_e style=0000000e null=00002000 ret=00002000 tab=00002000 esc=00002000 down=00002000 left=00002000 space=00002000 char_a=00002000 char_tab=00002000 after=0000000e
+C button_type_f style=0000000f null=00002000 ret=00002000 tab=00002000 esc=00002000 down=00002000 left=00002000 space=00002000 char_a=00002000 char_tab=00002000 after=0000000f
+C edit style=00000000 null=00000089 ret=00000089 tab=00000089 esc=00000089 down=00000089 left=00000089 space=00000089 char_a=00000089 char_tab=00000089 after=00000000
+C edit_multi style=00000004 null=0000008d ret=0000008d tab=0000008d esc=0000008d down=0000008d left=0000008d space=0000008d char_a=0000008d char_tab=0000008d after=00000004
+C edit_multi_wantret style=00001004 null=0000008d ret=0000008d tab=0000008d esc=0000008d down=0000008d left=0000008d space=0000008d char_a=0000008d char_tab=0000008d after=00001004
+C edit_wantret style=00001000 null=00000089 ret=00000089 tab=00000089 esc=00000089 down=00000089 left=00000089 space=00000089 char_a=00000089 char_tab=00000089 after=00001000
+C edit_readonly style=00000800 null=00000089 ret=00000089 tab=00000089 esc=00000089 down=00000089 left=00000089 space=00000089 char_a=00000089 char_tab=00000089 after=00000800
+C edit_multi_readonly style=00000804 null=0000008d ret=0000008d tab=0000008d esc=0000008d down=0000008d left=0000008d space=0000008d char_a=0000008d char_tab=0000008d after=00000804
+C static style=00000000 null=00000100 ret=00000100 tab=00000100 esc=00000100 down=00000100 left=00000100 space=00000100 char_a=00000100 char_tab=00000100 after=00000000
+C static_icon style=00000003 null=00000100 ret=00000100 tab=00000100 esc=00000100 down=00000100 left=00000100 space=00000100 char_a=00000100 char_tab=00000100 after=00000003
+C static_notify style=00000100 null=00000100 ret=00000100 tab=00000100 esc=00000100 down=00000100 left=00000100 space=00000100 char_a=00000100 char_tab=00000100 after=00000100
+C static_etched style=00000010 null=00000100 ret=00000100 tab=00000100 esc=00000100 down=00000100 left=00000100 space=00000100 char_a=00000100 char_tab=00000100 after=00000010
+C listbox style=00000000 null=00000081 ret=00000081 tab=00000081 esc=00000081 down=00000081 left=00000081 space=00000081 char_a=00000081 char_tab=00000081 after=00000000
+C listbox_wantkbd style=00000400 null=00000081 ret=00000081 tab=00000081 esc=00000081 down=00000081 left=00000081 space=00000081 char_a=00000081 char_tab=00000081 after=00000400
+C listbox_nosel style=00004000 null=00000081 ret=00000081 tab=00000081 esc=00000081 down=00000081 left=00000081 space=00000081 char_a=00000081 char_tab=00000081 after=00004000
+C combo_simple style=00000001 null=00000081 ret=00000085 tab=00000081 esc=00000085 down=00000081 left=00000081 space=00000081 char_a=00000081 char_tab=00000081 after=00000201
+C combo_dropdown style=00000002 null=00000081 ret=00000081 tab=00000081 esc=00000081 down=00000081 left=00000081 space=00000081 char_a=00000081 char_tab=00000081 after=00000202
+C combo_dropdownlist style=00000003 null=00000081 ret=00000081 tab=00000081 esc=00000081 down=00000081 left=00000081 space=00000081 char_a=00000081 char_tab=00000081 after=00000203
+C scroll_horz style=00000000 null=00000001 ret=00000001 tab=00000001 esc=00000001 down=00000001 left=00000001 space=00000001 char_a=00000001 char_tab=00000001 after=00000000
+C scroll_vert style=00000001 null=00000001 ret=00000001 tab=00000001 esc=00000001 down=00000001 left=00000001 space=00000001 char_a=00000001 char_tab=00000001 after=00000001
+C scroll_sizebox style=00000008 null=00000001 ret=00000001 tab=00000001 esc=00000001 down=00000001 left=00000001 space=00000001 char_a=00000001 char_tab=00000001 after=00000008
+C scroll_sizegrip style=00000010 null=00000001 ret=00000001 tab=00000001 esc=00000001 down=00000001 left=00000001 space=00000001 char_a=00000001 char_tab=00000001 after=00000010
+C mdiclient_none style=00000000 null=00000000 ret=00000000 tab=00000000 esc=00000000 down=00000000 left=00000000 space=00000000 char_a=00000000 char_tab=00000000 after=00000000
+C combo_dropdown_edit null=00000089
+C defwindowproc null=00000000
+== B
+B setstyle def ret=00000000 err=0000dead style=50010101
+B setstyle push ret=00000000 err=0000dead style=50010100
+B setstyle def_flat ret=00000000 err=0000dead style=50010101
+B setstyle check ret=00000000 err=0000dead style=50010102
+B setstyle hi_bits ret=00000000 err=0000dead style=50010100
+B setstyle radio_center ret=00000000 err=0000dead style=50010109
+B setstyle push_again ret=00000000 err=0000dead style=50010100
+B getstate0 st=00000000
+B setstate1 ret=00000000 st=00000004
+B setstate2 ret=00000000 st=00000004
+B setstate0 ret=00000000 st=00000000
+B focused st=00000008
+B check_setstate1 ret=00000000 st=00000005
+B check_setstyle_radio ret=00000000 style=50000004 check=00000001
+== S
+S modalframe style=84c800c4 ex=00010101
+S modalframe ctl 1 style=50010000 ex=00000004
+S modalframe ctl 2 style=50010080 ex=00000204
+S modalframe ctl 3 style=50001000 ex=00020004
+S modalframe ctl 4 style=50000010 ex=00020004
+S modalframe ctl 5 style=50000001 ex=00000204
+S modalframe ctl 6 style=50010000 ex=00000204
+S modalframe ctl 7 style=50000000 ex=00020024
+S modalframe ctl 8 style=50000203 ex=00000004
+S popup style=84000044 ex=00010000
+S popup ctl 1 style=50010000 ex=00000004
+S popup ctl 2 style=50010080 ex=00000204
+S popup ctl 3 style=50001000 ex=00020004
+S popup ctl 4 style=50000010 ex=00020004
+S popup ctl 5 style=50000001 ex=00000204
+S popup ctl 6 style=50010000 ex=00000204
+S popup ctl 7 style=50000000 ex=00020024
+S popup ctl 8 style=50000203 ex=00000004
+S caption style=84c00044 ex=00010100
+S caption ctl 1 style=50010000 ex=00000004
+S caption ctl 2 style=50010080 ex=00000204
+S caption ctl 3 style=50001000 ex=00020004
+S caption ctl 4 style=50000010 ex=00020004
+S caption ctl 5 style=50000001 ex=00000204
+S caption ctl 6 style=50010000 ex=00000204
+S caption ctl 7 style=50000000 ex=00020024
+S caption ctl 8 style=50000203 ex=00000004
+S contexthelp_caption style=84c02044 ex=00010500
+S contexthelp_caption ctl 1 style=50010000 ex=00000004
+S contexthelp_caption ctl 2 style=50010080 ex=00000204
+S contexthelp_caption ctl 3 style=50001000 ex=00020004
+S contexthelp_caption ctl 4 style=50000010 ex=00020004
+S contexthelp_caption ctl 5 style=50000001 ex=00000204
+S contexthelp_caption ctl 6 style=50010000 ex=00000204
+S contexthelp_caption ctl 7 style=50000000 ex=00020024
+S contexthelp_caption ctl 8 style=50000203 ex=00000004
+S contexthelp_nocaption style=84002044 ex=00010400
+S contexthelp_nocaption ctl 1 style=50010000 ex=00000004
+S contexthelp_nocaption ctl 2 style=50010080 ex=00000204
+S contexthelp_nocaption ctl 3 style=50001000 ex=00020004
+S contexthelp_nocaption ctl 4 style=50000010 ex=00020004
+S contexthelp_nocaption ctl 5 style=50000001 ex=00000204
+S contexthelp_nocaption ctl 6 style=50010000 ex=00000204
+S contexthelp_nocaption ctl 7 style=50000000 ex=00020024
+S contexthelp_nocaption ctl 8 style=50000203 ex=00000004
+S contexthelp_modal style=84c820c4 ex=00010501
+S contexthelp_modal ctl 1 style=50010000 ex=00000004
+S contexthelp_modal ctl 2 style=50010080 ex=00000204
+S contexthelp_modal ctl 3 style=50001000 ex=00020004
+S contexthelp_modal ctl 4 style=50000010 ex=00020004
+S contexthelp_modal ctl 5 style=50000001 ex=00000204
+S contexthelp_modal ctl 6 style=50010000 ex=00000204
+S contexthelp_modal ctl 7 style=50000000 ex=00020024
+S contexthelp_modal ctl 8 style=50000203 ex=00000004
+S overlappedwindow style=04cf0044 ex=00010100
+S overlappedwindow ctl 1 style=50010000 ex=00000004
+S overlappedwindow ctl 2 style=50010080 ex=00000204
+S overlappedwindow ctl 3 style=50001000 ex=00020004
+S overlappedwindow ctl 4 style=50000010 ex=00020004
+S overlappedwindow ctl 5 style=50000001 ex=00000204
+S overlappedwindow ctl 6 style=50010000 ex=00000204
+S overlappedwindow ctl 7 style=50000000 ex=00020024
+S overlappedwindow ctl 8 style=50000203 ex=00000004
+S overlapped0 style=04c00044 ex=00010100
+S overlapped0 ctl 1 style=50010000 ex=00000004
+S overlapped0 ctl 2 style=50010080 ex=00000204
+S overlapped0 ctl 3 style=50001000 ex=00020004
+S overlapped0 ctl 4 style=50000010 ex=00020004
+S overlapped0 ctl 5 style=50000001 ex=00000204
+S overlapped0 ctl 6 style=50010000 ex=00000204
+S overlapped0 ctl 7 style=50000000 ex=00020024
+S overlapped0 ctl 8 style=50000203 ex=00000004
+S thickframe style=84040044 ex=00010100
+S thickframe ctl 1 style=50010000 ex=00000004
+S thickframe ctl 2 style=50010080 ex=00000204
+S thickframe ctl 3 style=50001000 ex=00020004
+S thickframe ctl 4 style=50000010 ex=00020004
+S thickframe ctl 5 style=50000001 ex=00000204
+S thickframe ctl 6 style=50010000 ex=00000204
+S thickframe ctl 7 style=50000000 ex=00020024
+S thickframe ctl 8 style=50000203 ex=00000004
+S toolwindow style=84c000c4 ex=00010181
+S toolwindow ctl 1 style=50010000 ex=00000004
+S toolwindow ctl 2 style=50010080 ex=00000204
+S toolwindow ctl 3 style=50001000 ex=00020004
+S toolwindow ctl 4 style=50000010 ex=00020004
+S toolwindow ctl 5 style=50000001 ex=00000204
+S toolwindow ctl 6 style=50010000 ex=00000204
+S toolwindow ctl 7 style=50000000 ex=00020024
+S toolwindow ctl 8 style=50000203 ex=00000004
+S staticedge_frame style=84040044 ex=00030000
+S staticedge_frame ctl 1 style=50010000 ex=00000004
+S staticedge_frame ctl 2 style=50010080 ex=00000204
+S staticedge_frame ctl 3 style=50001000 ex=00020004
+S staticedge_frame ctl 4 style=50000010 ex=00020004
+S staticedge_frame ctl 5 style=50000001 ex=00000204
+S staticedge_frame ctl 6 style=50010000 ex=00000204
+S staticedge_frame ctl 7 style=50000000 ex=00020024
+S staticedge_frame ctl 8 style=50000203 ex=00000004
+S sysmodal style=84c00046 ex=00010108
+S sysmodal ctl 1 style=50010000 ex=00000004
+S sysmodal ctl 2 style=50010080 ex=00000204
+S sysmodal ctl 3 style=50001000 ex=00020004
+S sysmodal ctl 4 style=50000010 ex=00020004
+S sysmodal ctl 5 style=50000001 ex=00000204
+S sysmodal ctl 6 style=50010000 ex=00000204
+S sysmodal ctl 7 style=50000000 ex=00020024
+S sysmodal ctl 8 style=50000203 ex=00000004
+S 3dlook style=84c00044 ex=00010100
+S 3dlook ctl 1 style=50010000 ex=00000004
+S 3dlook ctl 2 style=50010080 ex=00000204
+S 3dlook ctl 3 style=50001000 ex=00020004
+S 3dlook ctl 4 style=50000010 ex=00020004
+S 3dlook ctl 5 style=50000001 ex=00000204
+S 3dlook ctl 6 style=50010000 ex=00000204
+S 3dlook ctl 7 style=50000000 ex=00020024
+S 3dlook ctl 8 style=50000203 ex=00000004
+S absalign_center style=84000845 ex=00010000
+S absalign_center ctl 1 style=50010000 ex=00000004
+S absalign_center ctl 2 style=50010080 ex=00000204
+S absalign_center ctl 3 style=50001000 ex=00020004
+S absalign_center ctl 4 style=50000010 ex=00020004
+S absalign_center ctl 5 style=50000001 ex=00000204
+S absalign_center ctl 6 style=50010000 ex=00000204
+S absalign_center ctl 7 style=50000000 ex=00020024
+S absalign_center ctl 8 style=50000203 ex=00000004
+S child_noparent_none style=40000044 ex=00000000
+S child_noparent_none ctl 1 style=50010000 ex=00000004
+S child_noparent_none ctl 2 style=50010080 ex=00000204
+S child_noparent_none ctl 3 style=50001000 ex=00020004
+S child_noparent_none ctl 4 style=50000010 ex=00020004
+S child_noparent_none ctl 5 style=50000001 ex=00000204
+S child_noparent_none ctl 6 style=50010000 ex=00000204
+S child_noparent_none ctl 7 style=50000000 ex=00020024
+S child_noparent_none ctl 8 style=50000203 ex=00000004
+S child_control style=40000444 ex=00010000
+S child_control ctl 1 style=50010000 ex=00000004
+S child_control ctl 2 style=50010080 ex=00000204
+S child_control ctl 3 style=50001000 ex=00020004
+S child_control ctl 4 style=50000010 ex=00020004
+S child_control ctl 5 style=50000001 ex=00000204
+S child_control ctl 6 style=50010000 ex=00000204
+S child_control ctl 7 style=50000000 ex=00020024
+S child_control ctl 8 style=50000203 ex=00000004
+S child_control_caption style=400004c4 ex=00010101
+S child_control_caption ctl 1 style=50010000 ex=00000004
+S child_control_caption ctl 2 style=50010080 ex=00000204
+S child_control_caption ctl 3 style=50001000 ex=00020004
+S child_control_caption ctl 4 style=50000010 ex=00020004
+S child_control_caption ctl 5 style=50000001 ex=00000204
+S child_control_caption ctl 6 style=50010000 ex=00000204
+S child_control_caption ctl 7 style=50000000 ex=00020024
+S child_control_caption ctl 8 style=50000203 ex=00000004
+S popup_control style=84000444 ex=00010000
+S popup_control ctl 1 style=50010000 ex=00000004
+S popup_control ctl 2 style=50010080 ex=00000204
+S popup_control ctl 3 style=50001000 ex=00020004
+S popup_control ctl 4 style=50000010 ex=00020004
+S popup_control ctl 5 style=50000001 ex=00000204
+S popup_control ctl 6 style=50010000 ex=00000204
+S popup_control ctl 7 style=50000000 ex=00020024
+S popup_control ctl 8 style=50000203 ex=00000004
+S child_contexthelp style=40002044 ex=00000400
+S child_contexthelp ctl 1 style=50010000 ex=00000004
+S child_contexthelp ctl 2 style=50010080 ex=00000204
+S child_contexthelp ctl 3 style=50001000 ex=00020004
+S child_contexthelp ctl 4 style=50000010 ex=00020004
+S child_contexthelp ctl 5 style=50000001 ex=00000204
+S child_contexthelp ctl 6 style=50010000 ex=00000204
+S child_contexthelp ctl 7 style=50000000 ex=00020024
+S child_contexthelp ctl 8 style=50000203 ex=00000004
+S child_modalframe style=400000c4 ex=00000101
+S child_modalframe ctl 1 style=50010000 ex=00000004
+S child_modalframe ctl 2 style=50010080 ex=00000204
+S child_modalframe ctl 3 style=50001000 ex=00020004
+S child_modalframe ctl 4 style=50000010 ex=00020004
+S child_modalframe ctl 5 style=50000001 ex=00000204
+S child_modalframe ctl 6 style=50010000 ex=00000204
+S child_modalframe ctl 7 style=50000000 ex=00020024
+S child_modalframe ctl 8 style=50000203 ex=00000004
+S cw_button style=50000000 ex=00000000
+S cw_edit_border style=50000000 ex=00000000
+S cw_static_sunken style=50001000 ex=00020000
+S cw_static_etched style=50000010 ex=00020000
+S cw_listbox_border style=50800000 ex=00000000
+S cw_static_etchedvert style=50000011 ex=00020000
+S cw_static_etchedframe style=50000012 ex=00000000
+S cw_static_sunken_frame style=50001007 ex=00020000
+== I
+I v0_true
+  INITDIALOG wparam=101 focus_in_init=0
+I v0_true focus=101 visible=00000001 sel101=0,5 defid=534b0001 ui=00000000
+I v0_false
+  INITDIALOG wparam=101 focus_in_init=O
+I v0_false focus=101 visible=00000001 sel101=0,5 defid=534b0001 ui=00000000
+I v0_true_setfocus2
+  INITDIALOG wparam=101 focus_in_init=O
+I v0_true_setfocus2 focus=101 visible=00000001 sel101=0,5 defid=534b0001 ui=00000000
+I v0_false_setfocus2
+  INITDIALOG wparam=101 focus_in_init=O
+I v0_false_setfocus2 focus=2 visible=00000001 sel101=0,0 defid=534b0001 ui=00000000
+I v0_hidden_true
+  INITDIALOG wparam=101 focus_in_init=O
+I v0_hidden_true focus=101 visible=00000000 sel101=0,5 defid=534b0001 ui=00000000
+I v0_hidden_true shown focus=101
+I v1_true
+  INITDIALOG wparam=2 focus_in_init=O
+I v1_true focus=2 visible=00000001 sel101=0,0 defid=534b0001 ui=00000000
+I v2_true
+  INITDIALOG wparam=100 focus_in_init=O
+I v2_true focus=100 visible=00000001 sel101=0,0 defid=534b0001 ui=00000000
+I v3_true
+  INITDIALOG wparam=0 focus_in_init=O
+I v3_true focus=D visible=00000001 defid=534b0001 ui=00000000
+I v4_true
+  INITDIALOG wparam=100 focus_in_init=O
+I v4_true focus=100 visible=00000001 defid=534b0001 ui=00000000
+I modal COMMAND id=00000065 code=00000400 ctl=101
+I modal COMMAND id=00000065 code=00000300 ctl=101
+I modal INITDIALOG wparam=101
+I modal COMMAND id=00000065 code=00000100 ctl=101
+I modal CHANGEUISTATE w=00000003
+I modal timer focus=101 sel101=0,5 ui=00000000
+I modal COMMAND id=00000065 code=00000200 ctl=101
+I modal timer focus=1 sel101=0,5 ui=00000000
+I modal COMMAND id=00000002 code=00000000 ctl=2
+I modal ret=55
+== N
+  INITDIALOG wparam=11 focus_in_init=O
+  INITDIALOG wparam=0 focus_in_init=11
+N child style=50000444 ex=00010000
+N null from=0 tab=11 e=0000dead tabprev=0 e=0000dead grp=10 e=0000dead grpprev=0 e=0000dead
+N id from=10 tab=11 e=0000dead tabprev=31 e=0000dead grp=11 e=0000dead grpprev=11 e=0000dead
+N id from=11 tab=12 e=0000dead tabprev=31 e=0000dead grp=10 e=0000dead grpprev=10 e=0000dead
+N id from=12 tab=17 e=0000dead tabprev=11 e=0000dead grp=13 e=0000dead grpprev=16 e=0000dead
+N id from=13 tab=17 e=0000dead tabprev=12 e=0000dead grp=16 e=0000dead grpprev=12 e=0000dead
+N id from=14 tab=17 e=0000dead tabprev=12 e=0000dead grp=16 e=0000dead grpprev=13 e=0000dead
+N id from=15 tab=17 e=0000dead tabprev=12 e=0000dead grp=16 e=0000dead grpprev=13 e=0000dead
+N id from=16 tab=17 e=0000dead tabprev=12 e=0000dead grp=12 e=0000dead grpprev=13 e=0000dead
+N id from=17 tab=19 e=0000dead tabprev=12 e=0000dead grp=17 e=0000dead grpprev=17 e=0000dead
+N id from=18 tab=19 e=0000dead tabprev=17 e=0000dead grp=17 e=0000dead grpprev=17 e=0000dead
+N id from=19 tab=20 e=0000dead tabprev=17 e=0000dead grp=20 e=0000dead grpprev=20 e=0000dead
+N id from=20 tab=30 e=0000dead tabprev=19 e=0000dead grp=19 e=0000dead grpprev=19 e=0000dead
+N c30 from=30 tab=31 e=0000dead tabprev=20 e=0000dead grp=31 e=0000dead grpprev=31 e=0000dead
+N c31 from=31 tab=11 e=0000dead tabprev=30 e=0000dead grp=30 e=0000dead grpprev=30 e=0000dead
+N child from=C tab=11 e=0000dead tabprev=31 e=0000dead grp=30 e=0000dead grpprev=31 e=0000dead
+N self from=D tab=11 e=0000dead tabprev=0 e=0000dead grp=10 e=0000dead grpprev=0 e=0000dead
+N other from=O tab=11 e=0000dead tabprev=0 e=0000dead grp=10 e=0000dead grpprev=0 e=0000dead
+N invalid_dlg tab=0 e=00000578 grp=0 e=00000578
+N null_dlg tab=0 e=00000578
+N noctlparent_i20 from=20 tab=11 e=0000dead tabprev=19 e=0000dead grp=C e=0000dead grpprev=19 e=0000dead
+N noctlparent_c30 from=30 tab=11 e=0000dead tabprev=20 e=0000dead grp=19 e=0000dead grpprev=20 e=0000dead
+N hidden_null from=0 tab=11 e=0000dead tabprev=0 e=0000dead grp=10 e=0000dead grpprev=0 e=0000dead
+N hidden_i11 from=11 tab=12 e=0000dead tabprev=31 e=0000dead grp=10 e=0000dead grpprev=10 e=0000dead
+ step nav_tab_from_20 to=20
+    queue KEYDOWN hwnd=20 w=00000009
+    child C COMMAND id=0000001e code=00000100 ctl=30
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=20 w=00000009
+    IsDialogMessage KEYUP ret=00000001
+  state nav_tab_from_20 focus=30 defid=534b0013 ui=00000000
+ step nav_tab_from_30 to=30
+    queue KEYDOWN hwnd=30 w=00000009
+    child C COMMAND id=0000001e code=00000200 ctl=30
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=30 w=00000009
+    IsDialogMessage KEYUP ret=00000001
+  state nav_tab_from_30 focus=31 defid=534b0013 ui=00000000
+ step nav_shifttab_from_31 to=31
+    queue KEYDOWN hwnd=31 w=00000009
+    child C COMMAND id=0000001e code=00000100 ctl=30
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=31 w=00000009
+    IsDialogMessage KEYUP ret=00000001
+  state nav_shifttab_from_31 focus=30 defid=534b0013 ui=00000000
+ step nav_down_from_12 to=12
+    queue KEYDOWN hwnd=12 w=00000028
+    dlg D COMMAND id=0000000d code=00000000 ctl=13
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    dlg D COMMAND id=0000000d code=00000000 ctl=13
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=12 w=00000028
+    IsDialogMessage KEYUP ret=00000001
+  state nav_down_from_12 focus=13 defid=534b0013 ui=00000000
+ step nav_down_from_13 to=13
+    queue KEYDOWN hwnd=13 w=00000028
+    dlg D COMMAND id=00000010 code=00000000 ctl=16
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    dlg D COMMAND id=00000010 code=00000000 ctl=16
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=13 w=00000028
+    IsDialogMessage KEYUP ret=00000001
+  state nav_down_from_13 focus=16 defid=534b0013 ui=00000000
+ step nav_down_from_16 to=16
+    queue KEYDOWN hwnd=16 w=00000028
+    dlg D COMMAND id=0000000c code=00000000 ctl=12
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    dlg D COMMAND id=0000000c code=00000000 ctl=12
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=16 w=00000028
+    IsDialogMessage KEYUP ret=00000001
+  state nav_down_from_16 focus=12 defid=534b0013 ui=00000000
+ step nav_up to=12
+    queue KEYDOWN hwnd=12 w=00000026
+    dlg D COMMAND id=00000010 code=00000000 ctl=16
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    dlg D COMMAND id=00000010 code=00000000 ctl=16
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=12 w=00000026
+    IsDialogMessage KEYUP ret=00000001
+  state nav_up focus=16 defid=534b0013 ui=00000000
+ step nav_right to=16
+    queue KEYDOWN hwnd=16 w=00000027
+    dlg D COMMAND id=0000000c code=00000000 ctl=12
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    dlg D COMMAND id=0000000c code=00000000 ctl=12
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=16 w=00000027
+    IsDialogMessage KEYUP ret=00000001
+  state nav_right focus=12 defid=534b0013 ui=00000000
+ step nav_mnemonic_j to=12
+    queue SYSCHAR hwnd=12 w=0000006a
+    child C COMMAND id=0000001f code=00000000 ctl=31
+    IsDialogMessage SYSCHAR ret=00000001
+  state nav_mnemonic_j focus=12 defid=534b0013 ui=00000000
+ step nav_mnemonic_label to=12
+    queue SYSCHAR hwnd=12 w=0000006c
+    dlg D COMMAND id=0000000b code=00000100 ctl=11
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    IsDialogMessage SYSCHAR ret=00000001
+  state nav_mnemonic_label focus=11 defid=534b0013 ui=00000000
+== K
+  INITDIALOG wparam=101 focus_in_init=O
+  state initial focus=101 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+ step tab1 to=101
+    queue KEYDOWN hwnd=101 w=00000009
+    ctl 101 GETDLGCODE vk=00000009 msg=KEYDOWN mw=00000009
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 101 KILLFOCUS other=102
+    dlg D COMMAND id=00000065 code=00000200 ctl=101
+    ctl 102 SETFOCUS other=101
+    dlg D COMMAND id=00000066 code=00000000 ctl=102
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=101 w=00000009
+    ctl 101 KEYUP w=00000009 l=c00f0001
+    IsDialogMessage KEYUP ret=00000001
+  state tab1 focus=102 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0008 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+ step tab2 to=102
+    queue KEYDOWN hwnd=102 w=00000009
+    ctl 102 GETDLGCODE vk=00000009 msg=KEYDOWN mw=00000009
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 102 KILLFOCUS other=104
+    ctl 104 SETFOCUS other=102
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=102 w=00000009
+    ctl 102 KEYUP w=00000009 l=c00f0001
+    IsDialogMessage KEYUP ret=00000001
+  state tab2 focus=104 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0000 104:s=0003,st=0008 sel101=0,5 ui=00000000
+ step tab3 to=104
+    queue KEYDOWN hwnd=104 w=00000009
+    ctl 104 GETDLGCODE vk=00000009 msg=KEYDOWN mw=00000009
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 105 EM_SETSEL w=00000000 l=7fffffff
+    ctl 104 KILLFOCUS other=105
+    ctl 105 SETFOCUS other=104
+    dlg D COMMAND id=00000069 code=00000100 ctl=105
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=104 w=00000009
+    ctl 104 KEYUP w=00000009 l=c00f0001
+    IsDialogMessage KEYUP ret=00000001
+  state tab3 focus=105 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+ step tab_in_multiline to=105
+    queue KEYDOWN hwnd=105 w=00000009
+    ctl 105 GETDLGCODE vk=00000009 msg=KEYDOWN mw=00000009
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 105 KEYDOWN w=00000009 l=000f0001
+    dlg D NEXTDLGCTL w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 105 KILLFOCUS other=1
+    dlg D COMMAND id=00000069 code=00000200 ctl=105
+    ctl 1 SETFOCUS other=105
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 1 BM_SETSTYLE w=00000000 l=00000001
+    ctl 2 GETDLGCODE vk=00000000 msg=null
+    ctl 2 GETDLGCODE -> r=00002020
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00002020
+    ctl 100 GETDLGCODE vk=00000000 msg=null
+    ctl 100 GETDLGCODE -> r=00000100
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=0000008d
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002020
+    ctl 1 BM_SETSTYLE w=00000001 l=00000001
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=105 w=00000009
+    ctl 105 KEYUP w=00000009 l=c00f0001
+    IsDialogMessage KEYUP ret=00000001
+    queue CHAR hwnd=105 w=00000009
+    ctl 105 GETDLGCODE vk=00000009 msg=CHAR mw=00000009
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 105 CHAR w=00000009 l=000f0001
+    IsDialogMessage CHAR ret=00000001
+  state tab_in_multiline focus=1 defid=534b0001 1:s=0001,st=0008 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+ step shifttab to=1
+    queue KEYDOWN hwnd=1 w=00000009
+    ctl 1 GETDLGCODE vk=00000009 msg=KEYDOWN mw=00000009
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 105 EM_SETSEL w=00000000 l=7fffffff
+    ctl 1 KILLFOCUS other=105
+    ctl 105 SETFOCUS other=1
+    dlg D COMMAND id=00000069 code=00000100 ctl=105
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 1 BM_SETSTYLE w=00000000 l=00000001
+    ctl 2 GETDLGCODE vk=00000000 msg=null
+    ctl 2 GETDLGCODE -> r=00002020
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00002020
+    ctl 100 GETDLGCODE vk=00000000 msg=null
+    ctl 100 GETDLGCODE -> r=00000100
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002020
+    ctl 1 BM_SETSTYLE w=00000001 l=00000001
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=1 w=00000009
+    ctl 1 KEYUP w=00000009 l=c00f0001
+    IsDialogMessage KEYUP ret=00000001
+  state shifttab focus=105 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+ step ctrltab to=105
+    queue KEYDOWN hwnd=105 w=00000009
+    ctl 105 GETDLGCODE vk=00000009 msg=KEYDOWN mw=00000009
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 105 KEYDOWN w=00000009 l=000f0001
+    dlg D COMMAND id=00000069 code=00000400 ctl=105
+    dlg D COMMAND id=00000069 code=00000300 ctl=105
+    dlg D COMMAND id=00000069 code=00000400 ctl=105
+    dlg D COMMAND id=00000069 code=00000300 ctl=105
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=105 w=00000009
+    ctl 105 KEYUP w=00000009 l=c00f0001
+    IsDialogMessage KEYUP ret=00000001
+  state ctrltab focus=105 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+ step enter_multiline_wantreturn to=105
+    queue KEYDOWN hwnd=105 w=0000000d
+    ctl 105 GETDLGCODE vk=0000000d msg=KEYDOWN mw=0000000d
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 105 KEYDOWN w=0000000d l=001c0001
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=105 w=0000000d
+    ctl 105 KEYUP w=0000000d l=c01c0001
+    IsDialogMessage KEYUP ret=00000001
+    queue CHAR hwnd=105 w=0000000d
+    ctl 105 GETDLGCODE vk=0000000d msg=CHAR mw=0000000d
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 105 CHAR w=0000000d l=001c0001
+    dlg D COMMAND id=00000069 code=00000400 ctl=105
+    dlg D COMMAND id=00000069 code=00000300 ctl=105
+    IsDialogMessage CHAR ret=00000001
+  state enter_multiline_wantreturn focus=105 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+ step esc_multiline to=105
+    queue KEYDOWN hwnd=105 w=0000001b
+    ctl 105 GETDLGCODE vk=0000001b msg=KEYDOWN mw=0000001b
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 105 KEYDOWN w=0000001b l=00010001
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=105 w=0000001b
+    ctl 105 KEYUP w=0000001b l=c0010001
+    IsDialogMessage KEYUP ret=00000001
+    queue CHAR hwnd=105 w=0000001b
+    ctl 105 GETDLGCODE vk=0000001b msg=CHAR mw=0000001b
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 105 CHAR w=0000001b l=00010001
+    IsDialogMessage CHAR ret=00000001
+    dlg D COMMAND id=00000002 code=00000000 ctl=2
+  state esc_multiline focus=105 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+  state focus102 focus=102 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0008 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+ step down_radio to=102
+    queue KEYDOWN hwnd=102 w=00000028
+    ctl 102 GETDLGCODE vk=00000028 msg=KEYDOWN mw=00000028
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 103 GETDLGCODE vk=00000028 msg=KEYDOWN mw=00000028
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 102 KILLFOCUS other=103
+    ctl 103 SETFOCUS other=102
+    dlg D COMMAND id=00000067 code=00000000 ctl=103
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 103 BM_CLICK w=00000001 l=00000000
+    ctl 103 LBUTTONDOWN w=00000000 l=00000000
+    ctl 103 BM_SETSTATE w=00000001 l=00000000
+    ctl 103 LBUTTONUP w=00000000 l=00000000
+    ctl 103 BM_SETSTATE w=00000000 l=00000000
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 103 BM_SETCHECK w=00000001 l=00000000
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 102 BM_SETCHECK w=00000000 l=00000000
+    dlg D COMMAND id=00000067 code=00000000 ctl=103
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=102 w=00000028
+    ctl 102 KEYUP w=00000028 l=c0500001
+    IsDialogMessage KEYUP ret=00000001
+  state down_radio focus=103 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0009 104:s=0003,st=0000 sel101=0,5 ui=00000000
+ step down_radio_wrap to=103
+    queue KEYDOWN hwnd=103 w=00000028
+    ctl 103 GETDLGCODE vk=00000028 msg=KEYDOWN mw=00000028
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 102 GETDLGCODE vk=00000028 msg=KEYDOWN mw=00000028
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 103 KILLFOCUS other=102
+    ctl 102 SETFOCUS other=103
+    dlg D COMMAND id=00000066 code=00000000 ctl=102
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 102 BM_CLICK w=00000001 l=00000000
+    ctl 102 LBUTTONDOWN w=00000000 l=00000000
+    ctl 102 BM_SETSTATE w=00000001 l=00000000
+    ctl 102 LBUTTONUP w=00000000 l=00000000
+    ctl 102 BM_SETSTATE w=00000000 l=00000000
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 102 BM_SETCHECK w=00000001 l=00000000
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 103 BM_SETCHECK w=00000000 l=00000000
+    dlg D COMMAND id=00000066 code=00000000 ctl=102
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=103 w=00000028
+    ctl 103 KEYUP w=00000028 l=c0500001
+    IsDialogMessage KEYUP ret=00000001
+  state down_radio_wrap focus=102 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0009 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+ step space_radio to=102
+    queue KEYDOWN hwnd=102 w=00000020
+    ctl 102 GETDLGCODE vk=00000020 msg=KEYDOWN mw=00000020
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 102 KEYDOWN w=00000020 l=00390001
+    ctl 102 BM_SETSTATE w=00000001 l=00000000
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=102 w=00000020
+    ctl 102 KEYUP w=00000020 l=c0390001
+    ctl 102 BM_SETSTATE w=00000000 l=00000000
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 102 BM_SETCHECK w=00000001 l=00000000
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 103 BM_SETCHECK w=00000000 l=00000000
+    dlg D COMMAND id=00000066 code=00000000 ctl=102
+    IsDialogMessage KEYUP ret=00000001
+    queue CHAR hwnd=102 w=00000020
+    ctl 102 GETDLGCODE vk=00000020 msg=CHAR mw=00000020
+    ctl 102 GETDLGCODE -> r=00002040
+    IsDialogMessage CHAR ret=00000001
+  state space_radio focus=102 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0009 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+  state focus106 focus=106 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0008 102:s=0009,st=0001 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+ step enter_on_pushbutton to=106
+    queue KEYDOWN hwnd=106 w=0000000d
+    ctl 106 GETDLGCODE vk=0000000d msg=KEYDOWN mw=0000000d
+    ctl 106 GETDLGCODE -> r=00002020
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00002020
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    dlg D COMMAND id=00000001 code=00000000 ctl=1
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=106 w=0000000d
+    ctl 106 KEYUP w=0000000d l=c01c0001
+    IsDialogMessage KEYUP ret=00000001
+  state enter_on_pushbutton focus=106 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0008 102:s=0009,st=0001 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+ step char_c_on_button to=106
+    queue CHAR hwnd=106 w=00000063
+    ctl 106 GETDLGCODE vk=00000063 msg=CHAR mw=00000063
+    ctl 106 GETDLGCODE -> r=00002020
+    ctl 100 GETDLGCODE vk=00000000 msg=null
+    ctl 100 GETDLGCODE -> r=00000100
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 2 GETDLGCODE vk=00000000 msg=null
+    ctl 2 GETDLGCODE -> r=00002020
+    ctl 100 GETDLGCODE vk=00000000 msg=null
+    ctl 100 GETDLGCODE -> r=00000100
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 106 KILLFOCUS other=104
+    ctl 104 SETFOCUS other=106
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 2 GETDLGCODE vk=00000000 msg=null
+    ctl 2 GETDLGCODE -> r=00002020
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00002020
+    ctl 100 GETDLGCODE vk=00000000 msg=null
+    ctl 100 GETDLGCODE -> r=00000100
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 104 BM_CLICK w=00000001 l=00000000
+    ctl 104 LBUTTONDOWN w=00000000 l=00000000
+    ctl 104 BM_SETSTATE w=00000001 l=00000000
+    ctl 104 LBUTTONUP w=00000000 l=00000000
+    ctl 104 BM_SETSTATE w=00000000 l=00000000
+    ctl 104 BM_SETCHECK w=00000001 l=00000000
+    dlg D COMMAND id=00000068 code=00000000 ctl=104
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00002020
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 1 BM_SETSTYLE w=00000000 l=00000001
+    ctl 2 GETDLGCODE vk=00000000 msg=null
+    ctl 2 GETDLGCODE -> r=00002020
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00002020
+    ctl 100 GETDLGCODE vk=00000000 msg=null
+    ctl 100 GETDLGCODE -> r=00000100
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002020
+    ctl 1 BM_SETSTYLE w=00000001 l=00000001
+    IsDialogMessage CHAR ret=00000001
+  state char_c_on_button focus=104 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0001 103:s=0009,st=0000 104:s=0003,st=0009 sel101=0,5 ui=00000000
+ step char_o_on_button to=104
+    queue CHAR hwnd=104 w=0000006f
+    ctl 104 GETDLGCODE vk=0000006f msg=CHAR mw=0000006f
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 1 BM_SETSTATE w=00000001 l=00000000
+    ctl 1 BM_SETSTATE w=00000000 l=00000000
+    dlg D COMMAND id=00000001 code=00000000 ctl=1
+    IsDialogMessage CHAR ret=00000001
+  state char_o_on_button focus=104 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0001 103:s=0009,st=0000 104:s=0003,st=0009 sel101=0,5 ui=00000000
+  state focus101 focus=101 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0001 103:s=0009,st=0000 104:s=0003,st=0001 sel101=0,5 ui=00000000
+ step enter_in_edit to=101
+    queue KEYDOWN hwnd=101 w=0000000d
+    ctl 101 GETDLGCODE vk=0000000d msg=KEYDOWN mw=0000000d
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    dlg D COMMAND id=00000001 code=00000000 ctl=1
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=101 w=0000000d
+    ctl 101 KEYUP w=0000000d l=c01c0001
+    IsDialogMessage KEYUP ret=00000001
+  state enter_in_edit focus=101 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0001 103:s=0009,st=0000 104:s=0003,st=0001 sel101=0,5 ui=00000000
+ step char_n_in_edit to=101
+    queue CHAR hwnd=101 w=0000006e
+    ctl 101 GETDLGCODE vk=0000006e msg=CHAR mw=0000006e
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 101 CHAR w=0000006e l=001e0001
+    dlg D COMMAND id=00000065 code=00000400 ctl=101
+    dlg D COMMAND id=00000065 code=00000300 ctl=101
+    IsDialogMessage CHAR ret=00000001
+  state char_n_in_edit focus=101 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0001 103:s=0009,st=0000 104:s=0003,st=0001 sel101=1,1 ui=00000000
+ step alt_b_syskeydown to=101
+    queue SYSKEYDOWN hwnd=101 w=00000042
+    ctl 101 SYSKEYDOWN w=00000042 l=20300001
+    IsDialogMessage SYSKEYDOWN ret=00000001
+    queue SYSKEYUP hwnd=101 w=00000042
+    ctl 101 SYSKEYUP w=00000042 l=e0300001
+    IsDialogMessage SYSKEYUP ret=00000001
+    queue SYSCHAR hwnd=101 w=00000062
+    ctl 101 GETDLGCODE vk=00000062 msg=SYSCHAR mw=00000062
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 101 KILLFOCUS other=103
+    dlg D COMMAND id=00000065 code=00000200 ctl=101
+    ctl 103 SETFOCUS other=101
+    dlg D COMMAND id=00000067 code=00000000 ctl=103
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 2 GETDLGCODE vk=00000000 msg=null
+    ctl 2 GETDLGCODE -> r=00002020
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00002020
+    ctl 100 GETDLGCODE vk=00000000 msg=null
+    ctl 100 GETDLGCODE -> r=00000100
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 103 BM_CLICK w=00000001 l=00000000
+    ctl 103 LBUTTONDOWN w=00000000 l=00000000
+    ctl 103 BM_SETSTATE w=00000001 l=00000000
+    ctl 103 LBUTTONUP w=00000000 l=00000000
+    ctl 103 BM_SETSTATE w=00000000 l=00000000
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 103 BM_SETCHECK w=00000001 l=00000000
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 102 BM_SETCHECK w=00000000 l=00000000
+    dlg D COMMAND id=00000067 code=00000000 ctl=103
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    IsDialogMessage SYSCHAR ret=00000001
+  state alt_b_syskeydown focus=103 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0009 104:s=0003,st=0001 sel101=1,1 ui=00000000
+ step syschar_n_static to=103
+    queue SYSCHAR hwnd=103 w=0000006e
+    ctl 103 GETDLGCODE vk=0000006e msg=SYSCHAR mw=0000006e
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 2 GETDLGCODE vk=00000000 msg=null
+    ctl 2 GETDLGCODE -> r=00002020
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00002020
+    ctl 100 GETDLGCODE vk=00000000 msg=null
+    ctl 100 GETDLGCODE -> r=00000100
+    ctl 100 GETDLGCODE vk=00000000 msg=null
+    ctl 100 GETDLGCODE -> r=00000100
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 101 EM_SETSEL w=00000000 l=7fffffff
+    ctl 103 KILLFOCUS other=101
+    ctl 101 SETFOCUS other=103
+    dlg D COMMAND id=00000065 code=00000100 ctl=101
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    IsDialogMessage SYSCHAR ret=00000001
+  state syschar_n_static focus=101 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0001 104:s=0003,st=0001 sel101=0,1 ui=00000000
+ step syschar_d_button to=101
+    queue SYSCHAR hwnd=101 w=00000064
+    ctl 101 GETDLGCODE vk=00000064 msg=SYSCHAR mw=00000064
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 2 GETDLGCODE vk=00000000 msg=null
+    ctl 2 GETDLGCODE -> r=00002020
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00002020
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00002020
+    ctl 106 BM_SETSTATE w=00000001 l=00000000
+    ctl 106 BM_SETSTATE w=00000000 l=00000000
+    dlg D COMMAND id=0000006a code=00000000 ctl=106
+    IsDialogMessage SYSCHAR ret=00000001
+  state syschar_d_button focus=101 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0001 104:s=0003,st=0001 sel101=0,1 ui=00000000
+ step syschar_z_none to=101
+    queue SYSCHAR hwnd=101 w=0000007a
+    ctl 101 GETDLGCODE vk=0000007a msg=SYSCHAR mw=0000007a
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 2 GETDLGCODE vk=00000000 msg=null
+    ctl 2 GETDLGCODE -> r=00002020
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00002020
+    ctl 100 GETDLGCODE vk=00000000 msg=null
+    ctl 100 GETDLGCODE -> r=00000100
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    IsDialogMessage SYSCHAR ret=00000001
+  state syschar_z_none focus=101 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0001 104:s=0003,st=0001 sel101=0,1 ui=00000000
+ step esc_in_edit to=101
+    queue KEYDOWN hwnd=101 w=0000001b
+    ctl 101 GETDLGCODE vk=0000001b msg=KEYDOWN mw=0000001b
+    ctl 101 GETDLGCODE -> r=00000089
+    dlg D COMMAND id=00000002 code=00000000 ctl=2
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=101 w=0000001b
+    ctl 101 KEYUP w=0000001b l=c0010001
+    IsDialogMessage KEYUP ret=00000001
+  state esc_in_edit focus=101 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0001 104:s=0003,st=0001 sel101=0,1 ui=00000000
+ step tab_to_dialog_hwnd to=D
+    queue KEYDOWN hwnd=D w=00000009
+    dlg D GETDLGCODE vk=00000009 msg=KEYDOWN mw=00000009
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 101 EM_SETSEL w=00000000 l=7fffffff
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    dlg D GETDLGCODE vk=00000000 msg=null
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=D w=00000009
+    dlg D KEYUP w=00000009 l=c00f0001
+    IsDialogMessage KEYUP ret=00000001
+  state tab_to_dialog_hwnd focus=101 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0001 104:s=0003,st=0001 sel101=0,1 ui=00000000
+  state defid2 focus=101 defid=534b0002 1:s=0000,st=0000 2:s=0001,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0001 104:s=0003,st=0001 sel101=0,1 ui=00000000
+ step enter_defid2 to=101
+    queue KEYDOWN hwnd=101 w=0000000d
+    ctl 101 GETDLGCODE vk=0000000d msg=KEYDOWN mw=0000000d
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    dlg D COMMAND id=00000002 code=00000000 ctl=2
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=101 w=0000000d
+    ctl 101 KEYUP w=0000000d l=c01c0001
+    IsDialogMessage KEYUP ret=00000001
+  state enter_defid2 focus=101 defid=534b0002 1:s=0000,st=0000 2:s=0001,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0001 104:s=0003,st=0001 sel101=0,1 ui=00000000
+ step enter_default_disabled to=101
+    queue KEYDOWN hwnd=101 w=0000000d
+    ctl 101 GETDLGCODE vk=0000000d msg=KEYDOWN mw=0000000d
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=101 w=0000000d
+    ctl 101 KEYUP w=0000000d l=c01c0001
+    IsDialogMessage KEYUP ret=00000001
+  state enter_default_disabled focus=101 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0001 104:s=0003,st=0001 sel101=0,1 ui=00000000
+ step esc_cancel_disabled to=101
+    queue KEYDOWN hwnd=101 w=0000001b
+    ctl 101 GETDLGCODE vk=0000001b msg=KEYDOWN mw=0000001b
+    ctl 101 GETDLGCODE -> r=00000089
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=101 w=0000001b
+    ctl 101 KEYUP w=0000001b l=c0010001
+    IsDialogMessage KEYUP ret=00000001
+  state esc_cancel_disabled focus=101 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0001 104:s=0003,st=0001 sel101=0,1 ui=00000000
+ step f1 to=101
+    queue KEYDOWN hwnd=101 w=00000070
+    ctl 101 GETDLGCODE vk=00000070 msg=KEYDOWN mw=00000070
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 101 KEYDOWN w=00000070 l=003b0001
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=101 w=00000070
+    ctl 101 KEYUP w=00000070 l=c03b0001
+    IsDialogMessage KEYUP ret=00000001
+  state f1 focus=101 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0001 104:s=0003,st=0001 sel101=0,1 ui=00000000
+ step execute to=101
+    queue KEYDOWN hwnd=101 w=0000002b
+    ctl 101 GETDLGCODE vk=0000002b msg=KEYDOWN mw=0000002b
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    dlg D COMMAND id=00000001 code=00000000 ctl=1
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=101 w=0000002b
+    ctl 101 KEYUP w=0000002b l=c0000001
+    IsDialogMessage KEYUP ret=00000001
+  state execute focus=101 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0001 104:s=0003,st=0001 sel101=0,1 ui=00000000
+ step user5_to_dialog to=D
+    queue USER5 hwnd=D w=00000000
+    dlg D USER5 w=00000000 l=00000001
+    IsDialogMessage USER5 ret=00000001
+  state user5_to_dialog focus=101 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0001 104:s=0003,st=0001 sel101=0,1 ui=00000000
+ step user5_to_other to=O
+    queue USER5 hwnd=O w=00000000
+    IsDialogMessage USER5 ret=00000000
+    other O USER5 w=00000000 l=00000001
+  state user5_to_other focus=101 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0001 104:s=0003,st=0001 sel101=0,1 ui=00000000
+ step tab_to_other to=O
+    queue KEYDOWN hwnd=O w=00000009
+    IsDialogMessage KEYDOWN ret=00000000
+    other O KEYDOWN w=00000009 l=000f0001
+    queue KEYUP hwnd=O w=00000009
+    IsDialogMessage KEYUP ret=00000000
+    other O KEYUP w=00000009 l=c00f0001
+    queue CHAR hwnd=O w=00000009
+    IsDialogMessage CHAR ret=00000000
+    other O CHAR w=00000009 l=000f0001
+  state tab_to_other focus=101 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0001 104:s=0003,st=0001 sel101=0,1 ui=00000000
+ step ctrltab_singleline to=101
+    queue KEYDOWN hwnd=101 w=00000009
+    ctl 101 GETDLGCODE vk=00000009 msg=KEYDOWN mw=00000009
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 101 KILLFOCUS other=103
+    dlg D COMMAND id=00000065 code=00000200 ctl=101
+    ctl 103 SETFOCUS other=101
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=101 w=00000009
+    ctl 101 KEYUP w=00000009 l=c00f0001
+    IsDialogMessage KEYUP ret=00000001
+  state ctrltab_singleline focus=103 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0009 104:s=0003,st=0001 sel101=0,1 ui=00000000
+ step ctrlshifttab_singleline to=103
+    queue KEYDOWN hwnd=103 w=00000009
+    ctl 103 GETDLGCODE vk=00000009 msg=KEYDOWN mw=00000009
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 101 EM_SETSEL w=00000000 l=7fffffff
+    ctl 103 KILLFOCUS other=101
+    ctl 101 SETFOCUS other=103
+    dlg D COMMAND id=00000065 code=00000100 ctl=101
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=103 w=00000009
+    ctl 103 KEYUP w=00000009 l=c00f0001
+    IsDialogMessage KEYUP ret=00000001
+  state ctrlshifttab_singleline focus=101 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0001 104:s=0003,st=0001 sel101=0,1 ui=00000000
+ step direct_null_dlg ret=00000000 err=0000dead
+ step direct_invalid_dlg ret=00000000 err=0000dead
+ step direct_msg_hwnd_null ret=00000000 err=0000dead
+  state direct_msg_hwnd_null focus=101 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0001 104:s=0003,st=0001 sel101=0,1 ui=00000000
+== X
+  INITDIALOG wparam=101 focus_in_init=O
+  state x_initial focus=101 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+ step next
+    dlg D NEXTDLGCTL w=00000000 l=00000000
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 101 KILLFOCUS other=102
+    dlg D COMMAND id=00000065 code=00000200 ctl=101
+    ctl 102 SETFOCUS other=101
+    dlg D COMMAND id=00000066 code=00000000 ctl=102
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+  ret r=00000001
+  state next focus=102 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0008 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+ step next2
+    dlg D NEXTDLGCTL w=00000000 l=00000000
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 102 KILLFOCUS other=104
+    ctl 104 SETFOCUS other=102
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+  ret r=00000001
+  state next2 focus=104 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0000 104:s=0003,st=0008 sel101=0,5 ui=00000000
+ step prev
+    dlg D NEXTDLGCTL w=00000001 l=00000000
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 104 KILLFOCUS other=102
+    ctl 102 SETFOCUS other=104
+    dlg D COMMAND id=00000066 code=00000000 ctl=102
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+  ret r=00000001
+  state prev focus=102 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0008 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+ step handle106
+    dlg D NEXTDLGCTL ctl=106 l=00000001
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00002020
+    ctl 102 KILLFOCUS other=106
+    ctl 106 SETFOCUS other=102
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00002020
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00002020
+    ctl 100 GETDLGCODE vk=00000000 msg=null
+    ctl 100 GETDLGCODE -> r=00000100
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 1 BM_SETSTYLE w=00000000 l=00000001
+    ctl 2 GETDLGCODE vk=00000000 msg=null
+    ctl 2 GETDLGCODE -> r=00002020
+    ctl 106 BM_SETSTYLE w=00000001 l=00000001
+  ret r=00000001
+  state handle106 focus=106 defid=534b0001 1:s=0000,st=0000 2:s=0000,st=0000 106:s=0001,st=0008 102:s=0009,st=0000 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+ step handle101
+    dlg D NEXTDLGCTL ctl=101 l=00000001
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 101 EM_SETSEL w=00000000 l=7fffffff
+    ctl 106 KILLFOCUS other=101
+    ctl 101 SETFOCUS other=106
+    dlg D COMMAND id=00000065 code=00000100 ctl=101
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00002010
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002020
+    ctl 2 GETDLGCODE vk=00000000 msg=null
+    ctl 2 GETDLGCODE -> r=00002020
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00002010
+    ctl 106 BM_SETSTYLE w=00000000 l=00000001
+    ctl 100 GETDLGCODE vk=00000000 msg=null
+    ctl 100 GETDLGCODE -> r=00000100
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002020
+    ctl 1 BM_SETSTYLE w=00000001 l=00000001
+  ret r=00000001
+  state handle101 focus=101 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+ step handle1
+    dlg D NEXTDLGCTL ctl=1 l=00000001
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 101 KILLFOCUS other=1
+    dlg D COMMAND id=00000065 code=00000200 ctl=101
+    ctl 1 SETFOCUS other=101
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 1 BM_SETSTYLE w=00000000 l=00000001
+    ctl 2 GETDLGCODE vk=00000000 msg=null
+    ctl 2 GETDLGCODE -> r=00002020
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00002020
+    ctl 100 GETDLGCODE vk=00000000 msg=null
+    ctl 100 GETDLGCODE -> r=00000100
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=0000008d
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002020
+    ctl 1 BM_SETSTYLE w=00000001 l=00000001
+  ret r=00000001
+  state handle1 focus=1 defid=534b0001 1:s=0001,st=0008 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+ step handle_disabled
+    dlg D NEXTDLGCTL ctl=2 l=00000001
+    ctl 2 GETDLGCODE vk=00000000 msg=null
+    ctl 2 GETDLGCODE -> r=00002020
+    ctl 2 GETDLGCODE vk=00000000 msg=null
+    ctl 2 GETDLGCODE -> r=00002020
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 2 GETDLGCODE vk=00000000 msg=null
+    ctl 2 GETDLGCODE -> r=00002020
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00002020
+    ctl 100 GETDLGCODE vk=00000000 msg=null
+    ctl 100 GETDLGCODE -> r=00000100
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 1 BM_SETSTYLE w=00000000 l=00000001
+    ctl 2 BM_SETSTYLE w=00000001 l=00000001
+  ret r=00000001
+  state handle_disabled focus=1 defid=534b0001 1:s=0000,st=0008 2:s=0001,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+ step handle_static
+    dlg D NEXTDLGCTL ctl=100 l=00000001
+    ctl 100 GETDLGCODE vk=00000000 msg=null
+    ctl 100 GETDLGCODE -> r=00000100
+    ctl 1 KILLFOCUS other=100
+    ctl 100 SETFOCUS other=1
+    ctl 100 GETDLGCODE vk=00000000 msg=null
+    ctl 100 GETDLGCODE -> r=00000100
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002020
+    ctl 100 GETDLGCODE vk=00000000 msg=null
+    ctl 100 GETDLGCODE -> r=00000100
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002040
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002040
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002000
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=0000008d
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002020
+    ctl 2 GETDLGCODE vk=00000000 msg=null
+    ctl 2 GETDLGCODE -> r=00002010
+    ctl 2 BM_SETSTYLE w=00000000 l=00000001
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00002020
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002020
+    ctl 1 BM_SETSTYLE w=00000001 l=00000001
+  ret r=00000001
+  state handle_static focus=100 defid=534b0001 1:s=0001,st=0000 2:s=0000,st=0000 106:s=0000,st=0000 102:s=0009,st=0000 103:s=0009,st=0000 104:s=0003,st=0000 sel101=0,5 ui=00000000
+== U
+U keyboardcues=0
+  INITDIALOG wparam=101 focus_in_init=O
+U initial dlg=00000000 ctl=00000000
+U plain_popup q=00000000
+ step ctl_clear_focus
+    ctl 101 CHANGEUISTATE w=00010002 l=00000000
+U ctl_clear_focus ret=00000000 dlg=00000000 ctl=00000000 ok=00000000
+ step ctl_clear_accel
+    ctl 101 CHANGEUISTATE w=00020002 l=00000000
+U ctl_clear_accel ret=00000000 dlg=00000000 ctl=00000000 ok=00000000
+ step ctl_set_both
+    ctl 101 CHANGEUISTATE w=00030001 l=00000000
+    dlg D CHANGEUISTATE w=00030001 l=00000000
+    dlg D UPDATEUISTATE w=00030001 l=00000000
+    ctl 100 UPDATEUISTATE w=00030001 l=00000000
+    ctl 101 UPDATEUISTATE w=00030001 l=00000000
+    ctl 102 UPDATEUISTATE w=00030001 l=00000000
+    ctl 103 UPDATEUISTATE w=00030001 l=00000000
+    ctl 104 UPDATEUISTATE w=00030001 l=00000000
+    ctl 105 UPDATEUISTATE w=00030001 l=00000000
+    ctl 1 UPDATEUISTATE w=00030001 l=00000000
+    ctl 2 UPDATEUISTATE w=00030001 l=00000000
+    ctl 106 UPDATEUISTATE w=00030001 l=00000000
+U ctl_set_both ret=00000000 dlg=00000003 ctl=00000003 ok=00000003
+ step ctl_set_again
+    ctl 101 CHANGEUISTATE w=00030001 l=00000000
+U ctl_set_again ret=00000000 dlg=00000003 ctl=00000003 ok=00000003
+ step ctl_initialize
+    ctl 101 CHANGEUISTATE w=00000003 l=00000000
+    dlg D CHANGEUISTATE w=00030002 l=00000000
+    dlg D UPDATEUISTATE w=00030002 l=00000000
+    ctl 100 UPDATEUISTATE w=00030002 l=00000000
+    ctl 101 UPDATEUISTATE w=00030002 l=00000000
+    ctl 102 UPDATEUISTATE w=00030002 l=00000000
+    ctl 103 UPDATEUISTATE w=00030002 l=00000000
+    ctl 104 UPDATEUISTATE w=00030002 l=00000000
+    ctl 105 UPDATEUISTATE w=00030002 l=00000000
+    ctl 1 UPDATEUISTATE w=00030002 l=00000000
+    ctl 2 UPDATEUISTATE w=00030002 l=00000000
+    ctl 106 UPDATEUISTATE w=00030002 l=00000000
+U ctl_initialize ret=00000000 dlg=00000000 ctl=00000000 ok=00000000
+ step ctl_set_active
+    ctl 101 CHANGEUISTATE w=00040001 l=00000000
+    dlg D CHANGEUISTATE w=00040001 l=00000000
+    dlg D UPDATEUISTATE w=00040001 l=00000000
+    ctl 100 UPDATEUISTATE w=00040001 l=00000000
+    ctl 101 UPDATEUISTATE w=00040001 l=00000000
+    ctl 102 UPDATEUISTATE w=00040001 l=00000000
+    ctl 103 UPDATEUISTATE w=00040001 l=00000000
+    ctl 104 UPDATEUISTATE w=00040001 l=00000000
+    ctl 105 UPDATEUISTATE w=00040001 l=00000000
+    ctl 1 UPDATEUISTATE w=00040001 l=00000000
+    ctl 2 UPDATEUISTATE w=00040001 l=00000000
+    ctl 106 UPDATEUISTATE w=00040001 l=00000000
+U ctl_set_active ret=00000000 dlg=00000004 ctl=00000004 ok=00000004
+ step ctl_bad_action
+    ctl 101 CHANGEUISTATE w=00010007 l=00000000
+U ctl_bad_action ret=00000000 dlg=00000004 ctl=00000004 ok=00000004
+ step ctl_bad_flags
+    ctl 101 CHANGEUISTATE w=00100002 l=00000000
+U ctl_bad_flags ret=00000000 dlg=00000004 ctl=00000004 ok=00000004
+ step update_direct
+    dlg D UPDATEUISTATE w=00030002 l=00000000
+    ctl 100 UPDATEUISTATE w=00030002 l=00000000
+    ctl 101 UPDATEUISTATE w=00030002 l=00000000
+    ctl 102 UPDATEUISTATE w=00030002 l=00000000
+    ctl 103 UPDATEUISTATE w=00030002 l=00000000
+    ctl 104 UPDATEUISTATE w=00030002 l=00000000
+    ctl 105 UPDATEUISTATE w=00030002 l=00000000
+    ctl 1 UPDATEUISTATE w=00030002 l=00000000
+    ctl 2 UPDATEUISTATE w=00030002 l=00000000
+    ctl 106 UPDATEUISTATE w=00030002 l=00000000
+U update_direct ret=00000000 dlg=00000004 ctl=00000004
+== R
+  INITDIALOG wparam=100 focus_in_init=O
+N notab_null from=0 tab=100 e=0000dead tabprev=0 e=0000dead grp=100 e=0000dead grpprev=0 e=0000dead
+N notab_100 from=100 tab=100 e=0000dead tabprev=100 e=0000dead grp=101 e=0000dead grpprev=101 e=0000dead
+N notab_101 from=101 tab=101 e=0000dead tabprev=101 e=0000dead grp=100 e=0000dead grpprev=100 e=0000dead
+R notab focus f=100
+ step notab_tab to=100
+    queue KEYDOWN hwnd=100 w=00000009
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=100 w=00000009
+    IsDialogMessage KEYUP ret=00000001
+  state notab_tab focus=100 defid=534b0001 102:s=0000,st=0000 sel101=0,0 ui=00000000
+ step nodef_enter to=100
+    queue KEYDOWN hwnd=100 w=0000000d
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    dlg D COMMAND id=00000001 code=00000000 ctl=0
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=100 w=0000000d
+    IsDialogMessage KEYUP ret=00000001
+  state nodef_enter focus=100 defid=534b0001 102:s=0000,st=0000 sel101=0,0 ui=00000000
+ step nocancel_esc to=100
+    queue KEYDOWN hwnd=100 w=0000001b
+    dlg D COMMAND id=00000002 code=00000000 ctl=0
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=100 w=0000001b
+    IsDialogMessage KEYUP ret=00000001
+  state nocancel_esc focus=100 defid=534b0001 102:s=0000,st=0000 sel101=0,0 ui=00000000
+ step missing_defid_enter to=100
+    queue KEYDOWN hwnd=100 w=0000000d
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    dlg D COMMAND id=0000022b code=00000000 ctl=0
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=100 w=0000000d
+    IsDialogMessage KEYUP ret=00000001
+  state missing_defid_enter focus=100 defid=534b022b 102:s=0000,st=0000 sel101=0,0 ui=00000000
+R notab setfocus_dlg f=100
+  INITDIALOG wparam=1 focus_in_init=O
+R border ctl 1 style=50000001 ex=00000204
+R border ctl 2 style=50000000 ex=00000204
+R border ctl 3 style=50000202 ex=00000004
+R border ctl 4 style=50000000 ex=00000204
+R border ctl 5 style=50000004 ex=00000204
+R border ctl 6 style=50000000 ex=00000204
+R border ctl 7 style=50400000 ex=00000304
+  INITDIALOG wparam=101 focus_in_init=O
+ step multiline_enter_nowantreturn to=101
+    queue KEYDOWN hwnd=101 w=0000000d
+    ctl 101 GETDLGCODE vk=0000000d msg=KEYDOWN mw=0000000d
+    ctl 101 GETDLGCODE -> r=0000008d
+    ctl 101 KEYDOWN w=0000000d l=001c0001
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    dlg D NEXTDLGCTL ctl=1 l=00000001
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 101 KILLFOCUS other=1
+    dlg D COMMAND id=00000065 code=00000200 ctl=101
+    ctl 1 SETFOCUS other=101
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=0000008d
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 1 BM_SETSTYLE w=00000000 l=00000001
+    ctl 110 GETDLGCODE vk=00000000 msg=null
+    ctl 110 GETDLGCODE -> r=00002020
+    ctl 111 GETDLGCODE vk=00000000 msg=null
+    ctl 111 GETDLGCODE -> r=00002020
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=0000008d
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 107 GETDLGCODE vk=00000000 msg=null
+    ctl 107 GETDLGCODE -> r=00000100
+    ctl 108 GETDLGCODE vk=00000000 msg=null
+    ctl 108 GETDLGCODE -> r=00002040
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002020
+    ctl 1 BM_SETSTYLE w=00000001 l=00000001
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=101 w=0000000d
+    ctl 101 KEYUP w=0000000d l=c01c0001
+    IsDialogMessage KEYUP ret=00000001
+    queue CHAR hwnd=101 w=0000000d
+    ctl 101 GETDLGCODE vk=0000000d msg=CHAR mw=0000000d
+    ctl 101 GETDLGCODE -> r=0000008d
+    ctl 101 CHAR w=0000000d l=001c0001
+    IsDialogMessage CHAR ret=00000001
+    queue KEYDOWN hwnd=1 w=0000000d
+    ctl 1 GETDLGCODE vk=0000000d msg=KEYDOWN mw=0000000d
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    dlg D COMMAND id=00000001 code=00000000 ctl=1
+    IsDialogMessage KEYDOWN ret=00000001
+  state multiline_enter_nowantreturn focus=1 defid=534b0001 1:s=0001,st=0008 106:s=0000,st=0000 102:s=0000,st=0000 103:s=0000,st=0000 104:s=0000,st=0000 sel101=0,1 ui=00000000
+ step multiline_shifttab to=1
+    queue KEYDOWN hwnd=1 w=00000009
+    ctl 1 GETDLGCODE vk=00000009 msg=KEYDOWN mw=00000009
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 108 GETDLGCODE vk=00000000 msg=null
+    ctl 108 GETDLGCODE -> r=00002040
+    ctl 1 KILLFOCUS other=108
+    ctl 108 SETFOCUS other=1
+    dlg D COMMAND id=0000006c code=00000000 ctl=108
+    ctl 108 GETDLGCODE vk=00000000 msg=null
+    ctl 108 GETDLGCODE -> r=00002040
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 108 GETDLGCODE vk=00000000 msg=null
+    ctl 108 GETDLGCODE -> r=00002040
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 1 BM_SETSTYLE w=00000000 l=00000001
+    ctl 110 GETDLGCODE vk=00000000 msg=null
+    ctl 110 GETDLGCODE -> r=00002020
+    ctl 111 GETDLGCODE vk=00000000 msg=null
+    ctl 111 GETDLGCODE -> r=00002020
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=0000008d
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 107 GETDLGCODE vk=00000000 msg=null
+    ctl 107 GETDLGCODE -> r=00000100
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002020
+    ctl 1 BM_SETSTYLE w=00000001 l=00000001
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=1 w=00000009
+    ctl 1 KEYUP w=00000009 l=c00f0001
+    IsDialogMessage KEYUP ret=00000001
+  state multiline_shifttab focus=108 defid=534b0001 1:s=0001,st=0000 106:s=0000,st=0000 102:s=0000,st=0000 103:s=0000,st=0000 104:s=0000,st=0000 sel101=0,1 ui=00000000
+ step dup_mnemonic_s to=102
+    queue SYSCHAR hwnd=102 w=00000073
+    ctl 102 GETDLGCODE vk=00000073 msg=SYSCHAR mw=00000073
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 103 BM_SETSTATE w=00000001 l=00000000
+    ctl 103 BM_SETSTATE w=00000000 l=00000000
+    dlg D COMMAND id=00000067 code=00000000 ctl=103
+    IsDialogMessage SYSCHAR ret=00000001
+  state dup_mnemonic_s focus=102 defid=534b0001 1:s=0001,st=0000 106:s=0000,st=0000 102:s=0000,st=0008 103:s=0000,st=0000 104:s=0000,st=0000 sel101=0,1 ui=00000000
+ step dup_mnemonic_s_again to=102
+    queue SYSCHAR hwnd=102 w=00000073
+    ctl 102 GETDLGCODE vk=00000073 msg=SYSCHAR mw=00000073
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 103 BM_SETSTATE w=00000001 l=00000000
+    ctl 103 BM_SETSTATE w=00000000 l=00000000
+    dlg D COMMAND id=00000067 code=00000000 ctl=103
+    IsDialogMessage SYSCHAR ret=00000001
+  state dup_mnemonic_s_again focus=102 defid=534b0001 1:s=0001,st=0000 106:s=0000,st=0000 102:s=0000,st=0008 103:s=0000,st=0000 104:s=0000,st=0000 sel101=0,1 ui=00000000
+ step disabled_mnemonic_o to=102
+    queue SYSCHAR hwnd=102 w=0000006f
+    ctl 102 GETDLGCODE vk=0000006f msg=SYSCHAR mw=0000006f
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002020
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 107 GETDLGCODE vk=00000000 msg=null
+    ctl 107 GETDLGCODE -> r=00000100
+    ctl 108 GETDLGCODE vk=00000000 msg=null
+    ctl 108 GETDLGCODE -> r=00002040
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 110 GETDLGCODE vk=00000000 msg=null
+    ctl 110 GETDLGCODE -> r=00002020
+    ctl 111 GETDLGCODE vk=00000000 msg=null
+    ctl 111 GETDLGCODE -> r=00002020
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=0000008d
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002020
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002020
+    IsDialogMessage SYSCHAR ret=00000001
+  state disabled_mnemonic_o focus=102 defid=534b0001 1:s=0001,st=0000 106:s=0000,st=0000 102:s=0000,st=0008 103:s=0000,st=0000 104:s=0000,st=0000 sel101=0,1 ui=00000000
+ step noprefix_static_n to=102
+    queue SYSCHAR hwnd=102 w=0000006e
+    ctl 102 GETDLGCODE vk=0000006e msg=SYSCHAR mw=0000006e
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 107 GETDLGCODE vk=00000000 msg=null
+    ctl 107 GETDLGCODE -> r=00000100
+    ctl 108 GETDLGCODE vk=00000000 msg=null
+    ctl 108 GETDLGCODE -> r=00002040
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 110 GETDLGCODE vk=00000000 msg=null
+    ctl 110 GETDLGCODE -> r=00002020
+    ctl 111 GETDLGCODE vk=00000000 msg=null
+    ctl 111 GETDLGCODE -> r=00002020
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=0000008d
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    IsDialogMessage SYSCHAR ret=00000001
+  state noprefix_static_n focus=102 defid=534b0001 1:s=0001,st=0000 106:s=0000,st=0000 102:s=0000,st=0008 103:s=0000,st=0000 104:s=0000,st=0000 sel101=0,1 ui=00000000
+ step groupbox_mnemonic_g to=102
+    queue SYSCHAR hwnd=102 w=00000067
+    ctl 102 GETDLGCODE vk=00000067 msg=SYSCHAR mw=00000067
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 107 GETDLGCODE vk=00000000 msg=null
+    ctl 107 GETDLGCODE -> r=00000100
+    ctl 107 GETDLGCODE vk=00000000 msg=null
+    ctl 107 GETDLGCODE -> r=00000100
+    ctl 108 GETDLGCODE vk=00000000 msg=null
+    ctl 108 GETDLGCODE -> r=00002040
+    ctl 108 GETDLGCODE vk=00000000 msg=null
+    ctl 108 GETDLGCODE -> r=00002040
+    ctl 102 KILLFOCUS other=108
+    ctl 108 SETFOCUS other=102
+    dlg D COMMAND id=0000006c code=00000000 ctl=108
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 107 GETDLGCODE vk=00000000 msg=null
+    ctl 107 GETDLGCODE -> r=00000100
+    ctl 108 GETDLGCODE vk=00000000 msg=null
+    ctl 108 GETDLGCODE -> r=00002040
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 108 GETDLGCODE vk=00000000 msg=null
+    ctl 108 GETDLGCODE -> r=00002040
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 1 BM_SETSTYLE w=00000000 l=00000001
+    ctl 110 GETDLGCODE vk=00000000 msg=null
+    ctl 110 GETDLGCODE -> r=00002020
+    ctl 111 GETDLGCODE vk=00000000 msg=null
+    ctl 111 GETDLGCODE -> r=00002020
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=0000008d
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 107 GETDLGCODE vk=00000000 msg=null
+    ctl 107 GETDLGCODE -> r=00000100
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002020
+    ctl 1 BM_SETSTYLE w=00000001 l=00000001
+    IsDialogMessage SYSCHAR ret=00000001
+  state groupbox_mnemonic_g focus=108 defid=534b0001 1:s=0001,st=0000 106:s=0000,st=0000 102:s=0000,st=0000 103:s=0000,st=0000 104:s=0000,st=0000 sel101=0,1 ui=00000000
+ step defbutton_mnemonic_y to=108
+    queue SYSCHAR hwnd=108 w=00000079
+    ctl 108 GETDLGCODE vk=00000079 msg=SYSCHAR mw=00000079
+    ctl 108 GETDLGCODE -> r=00002040
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 107 GETDLGCODE vk=00000000 msg=null
+    ctl 107 GETDLGCODE -> r=00000100
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 1 BM_SETSTATE w=00000001 l=00000000
+    ctl 1 BM_SETSTATE w=00000000 l=00000000
+    dlg D COMMAND id=00000001 code=00000000 ctl=1
+    IsDialogMessage SYSCHAR ret=00000001
+  state defbutton_mnemonic_y focus=108 defid=534b0001 1:s=0001,st=0000 106:s=0000,st=0000 102:s=0000,st=0000 103:s=0000,st=0000 104:s=0000,st=0000 sel101=0,1 ui=00000000
+ step hidden_mnemonic_h to=108
+    queue SYSCHAR hwnd=108 w=00000068
+    ctl 108 GETDLGCODE vk=00000068 msg=SYSCHAR mw=00000068
+    ctl 108 GETDLGCODE -> r=00002040
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 107 GETDLGCODE vk=00000000 msg=null
+    ctl 107 GETDLGCODE -> r=00000100
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 110 GETDLGCODE vk=00000000 msg=null
+    ctl 110 GETDLGCODE -> r=00002020
+    ctl 110 GETDLGCODE vk=00000000 msg=null
+    ctl 110 GETDLGCODE -> r=00002020
+    ctl 110 BM_SETSTATE w=00000001 l=00000000
+    ctl 110 BM_SETSTATE w=00000000 l=00000000
+    dlg D COMMAND id=0000006e code=00000000 ctl=110
+    IsDialogMessage SYSCHAR ret=00000001
+  state hidden_mnemonic_h focus=108 defid=534b0001 1:s=0001,st=0000 106:s=0000,st=0000 102:s=0000,st=0000 103:s=0000,st=0000 104:s=0000,st=0000 sel101=0,1 ui=00000000
+ step upper_mnemonic_K to=108
+    queue SYSCHAR hwnd=108 w=0000004b
+    ctl 108 GETDLGCODE vk=0000004b msg=SYSCHAR mw=0000004b
+    ctl 108 GETDLGCODE -> r=00002040
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 107 GETDLGCODE vk=00000000 msg=null
+    ctl 107 GETDLGCODE -> r=00000100
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 110 GETDLGCODE vk=00000000 msg=null
+    ctl 110 GETDLGCODE -> r=00002020
+    ctl 111 GETDLGCODE vk=00000000 msg=null
+    ctl 111 GETDLGCODE -> r=00002020
+    ctl 111 GETDLGCODE vk=00000000 msg=null
+    ctl 111 GETDLGCODE -> r=00002020
+    ctl 111 BM_SETSTATE w=00000001 l=00000000
+    ctl 111 BM_SETSTATE w=00000000 l=00000000
+    dlg D COMMAND id=0000006f code=00000000 ctl=111
+    IsDialogMessage SYSCHAR ret=00000001
+  state upper_mnemonic_K focus=108 defid=534b0001 1:s=0001,st=0000 106:s=0000,st=0000 102:s=0000,st=0000 103:s=0000,st=0000 104:s=0000,st=0000 sel101=0,1 ui=00000000
+ step digit_mnemonic_2 to=108
+    queue SYSCHAR hwnd=108 w=00000032
+    ctl 108 GETDLGCODE vk=00000032 msg=SYSCHAR mw=00000032
+    ctl 108 GETDLGCODE -> r=00002040
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 108 KILLFOCUS other=109
+    ctl 109 SETFOCUS other=108
+    dlg D COMMAND id=0000006d code=00000000 ctl=109
+    ctl 107 GETDLGCODE vk=00000000 msg=null
+    ctl 107 GETDLGCODE -> r=00000100
+    ctl 108 GETDLGCODE vk=00000000 msg=null
+    ctl 108 GETDLGCODE -> r=00002040
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 110 GETDLGCODE vk=00000000 msg=null
+    ctl 110 GETDLGCODE -> r=00002020
+    ctl 111 GETDLGCODE vk=00000000 msg=null
+    ctl 111 GETDLGCODE -> r=00002020
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=0000008d
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 107 GETDLGCODE vk=00000000 msg=null
+    ctl 107 GETDLGCODE -> r=00000100
+    ctl 108 GETDLGCODE vk=00000000 msg=null
+    ctl 108 GETDLGCODE -> r=00002040
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 109 BM_CLICK w=00000001 l=00000000
+    ctl 109 LBUTTONDOWN w=00000000 l=00000000
+    ctl 109 BM_SETSTATE w=00000001 l=00000000
+    ctl 109 LBUTTONUP w=00000000 l=00000000
+    ctl 109 BM_SETSTATE w=00000000 l=00000000
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 109 BM_SETCHECK w=00000001 l=00000000
+    ctl 107 GETDLGCODE vk=00000000 msg=null
+    ctl 107 GETDLGCODE -> r=00000100
+    ctl 108 GETDLGCODE vk=00000000 msg=null
+    ctl 108 GETDLGCODE -> r=00002040
+    ctl 108 BM_SETCHECK w=00000000 l=00000000
+    dlg D COMMAND id=0000006d code=00000000 ctl=109
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 108 GETDLGCODE vk=00000000 msg=null
+    ctl 108 GETDLGCODE -> r=00002040
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    IsDialogMessage SYSCHAR ret=00000001
+  state digit_mnemonic_2 focus=109 defid=534b0001 1:s=0001,st=0000 106:s=0000,st=0000 102:s=0000,st=0000 103:s=0000,st=0000 104:s=0000,st=0000 sel101=0,1 ui=00000000
+R before_radio 101:50030004 102:50030000 103:50010000 104:58010000 105:50000080 106:50010000 107:50020007 108:50000009 109:50010009 1:50030001 110:40010000 111:50010000
+ step radio_down to=108
+    queue KEYDOWN hwnd=108 w=00000028
+    ctl 108 GETDLGCODE vk=00000028 msg=KEYDOWN mw=00000028
+    ctl 108 GETDLGCODE -> r=00002040
+    ctl 109 GETDLGCODE vk=00000028 msg=KEYDOWN mw=00000028
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 108 KILLFOCUS other=109
+    ctl 109 SETFOCUS other=108
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 108 GETDLGCODE vk=00000000 msg=null
+    ctl 108 GETDLGCODE -> r=00002040
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=108 w=00000028
+    ctl 108 KEYUP w=00000028 l=c0500001
+    IsDialogMessage KEYUP ret=00000001
+  state radio_down focus=109 defid=534b0001 1:s=0001,st=0000 106:s=0000,st=0000 102:s=0000,st=0000 103:s=0000,st=0000 104:s=0000,st=0000 sel101=0,1 ui=00000000
+R after_radio_down 101:50030004 102:50030000 103:50010000 104:58010000 105:50000080 106:50010000 107:50020007 108:50000009 109:50010009 1:50030001 110:40010000 111:50010000
+ step radio_tab_out to=109
+    queue KEYDOWN hwnd=109 w=00000009
+    ctl 109 GETDLGCODE vk=00000009 msg=KEYDOWN mw=00000009
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 109 KILLFOCUS other=1
+    ctl 1 SETFOCUS other=109
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 1 BM_SETSTYLE w=00000000 l=00000001
+    ctl 110 GETDLGCODE vk=00000000 msg=null
+    ctl 110 GETDLGCODE -> r=00002020
+    ctl 111 GETDLGCODE vk=00000000 msg=null
+    ctl 111 GETDLGCODE -> r=00002020
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=0000008d
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 107 GETDLGCODE vk=00000000 msg=null
+    ctl 107 GETDLGCODE -> r=00000100
+    ctl 108 GETDLGCODE vk=00000000 msg=null
+    ctl 108 GETDLGCODE -> r=00002040
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002020
+    ctl 1 BM_SETSTYLE w=00000001 l=00000001
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=109 w=00000009
+    ctl 109 KEYUP w=00000009 l=c00f0001
+    IsDialogMessage KEYUP ret=00000001
+  state radio_tab_out focus=1 defid=534b0001 1:s=0001,st=0008 106:s=0000,st=0000 102:s=0000,st=0000 103:s=0000,st=0000 104:s=0000,st=0000 sel101=0,1 ui=00000000
+ step radio_shifttab_back to=1
+    queue KEYDOWN hwnd=1 w=00000009
+    ctl 1 GETDLGCODE vk=00000009 msg=KEYDOWN mw=00000009
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 1 KILLFOCUS other=109
+    ctl 109 SETFOCUS other=1
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 109 GETDLGCODE vk=00000000 msg=null
+    ctl 109 GETDLGCODE -> r=00002040
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002010
+    ctl 1 BM_SETSTYLE w=00000000 l=00000001
+    ctl 110 GETDLGCODE vk=00000000 msg=null
+    ctl 110 GETDLGCODE -> r=00002020
+    ctl 111 GETDLGCODE vk=00000000 msg=null
+    ctl 111 GETDLGCODE -> r=00002020
+    ctl 101 GETDLGCODE vk=00000000 msg=null
+    ctl 101 GETDLGCODE -> r=0000008d
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 103 GETDLGCODE vk=00000000 msg=null
+    ctl 103 GETDLGCODE -> r=00002020
+    ctl 104 GETDLGCODE vk=00000000 msg=null
+    ctl 104 GETDLGCODE -> r=00002020
+    ctl 105 GETDLGCODE vk=00000000 msg=null
+    ctl 105 GETDLGCODE -> r=00000100
+    ctl 106 GETDLGCODE vk=00000000 msg=null
+    ctl 106 GETDLGCODE -> r=00000089
+    ctl 107 GETDLGCODE vk=00000000 msg=null
+    ctl 107 GETDLGCODE -> r=00000100
+    ctl 108 GETDLGCODE vk=00000000 msg=null
+    ctl 108 GETDLGCODE -> r=00002040
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    ctl 1 GETDLGCODE vk=00000000 msg=null
+    ctl 1 GETDLGCODE -> r=00002020
+    ctl 1 BM_SETSTYLE w=00000001 l=00000001
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=1 w=00000009
+    ctl 1 KEYUP w=00000009 l=c00f0001
+    IsDialogMessage KEYUP ret=00000001
+  state radio_shifttab_back focus=109 defid=534b0001 1:s=0001,st=0000 106:s=0000,st=0000 102:s=0000,st=0000 103:s=0000,st=0000 104:s=0000,st=0000 sel101=0,1 ui=00000000
+ step space_down_pushbutton to=102
+    queue KEYDOWN hwnd=102 w=00000020
+    ctl 102 GETDLGCODE vk=00000020 msg=KEYDOWN mw=00000020
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 102 KEYDOWN w=00000020 l=00390001
+    ctl 102 BM_SETSTATE w=00000001 l=00000000
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=102 w=00000020
+    ctl 102 KEYUP w=00000020 l=c0390001
+    ctl 102 BM_SETSTATE w=00000000 l=00000000
+    dlg D COMMAND id=00000066 code=00000000 ctl=102
+    IsDialogMessage KEYUP ret=00000001
+    queue CHAR hwnd=102 w=00000020
+    ctl 102 GETDLGCODE vk=00000020 msg=CHAR mw=00000020
+    ctl 102 GETDLGCODE -> r=00002020
+    IsDialogMessage CHAR ret=00000001
+  state space_down_pushbutton focus=102 defid=534b0001 1:s=0001,st=0000 106:s=0000,st=0000 102:s=0000,st=0008 103:s=0000,st=0000 104:s=0000,st=0000 sel101=0,1 ui=00000000
+ step enter_pushbutton_102 to=102
+    queue KEYDOWN hwnd=102 w=0000000d
+    ctl 102 GETDLGCODE vk=0000000d msg=KEYDOWN mw=0000000d
+    ctl 102 GETDLGCODE -> r=00002020
+    ctl 102 GETDLGCODE vk=00000000 msg=null
+    ctl 102 GETDLGCODE -> r=00002020
+    dlg D DM_GETDEFID w=00000000 l=00000000
+    dlg D COMMAND id=00000001 code=00000000 ctl=1
+    IsDialogMessage KEYDOWN ret=00000001
+    queue KEYUP hwnd=102 w=0000000d
+    ctl 102 KEYUP w=0000000d l=c01c0001
+    IsDialogMessage KEYUP ret=00000001
+  state enter_pushbutton_102 focus=102 defid=534b0001 1:s=0001,st=0000 106:s=0000,st=0000 102:s=0000,st=0008 103:s=0000,st=0000 104:s=0000,st=0000 sel101=0,1 ui=00000000
+R setfocus_dlg_after_other f=101
+R hidden f=101
+R reshown f=101
+== end

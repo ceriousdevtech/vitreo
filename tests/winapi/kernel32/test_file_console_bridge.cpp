@@ -127,7 +127,7 @@ TEST_F(FileConsoleBridgeTest, WriteFile_ConsoleHandle_DelegatesToConsole) {
         reinterpret_cast<const Byte*>(msg), 5);
     ASSERT_TRUE(wr.is_ok());
 
-    // Call write_file — should delegate to ConsoleManager
+    // Call write_file -- should delegate to ConsoleManager
     bool ok = fm.write_file(stdout_h, kBufAddr, 5, kWrittenAddr);
     EXPECT_TRUE(ok);
     EXPECT_EQ(captured, "hello");
@@ -139,7 +139,7 @@ TEST_F(FileConsoleBridgeTest, WriteFile_FileHandle_UsesVfs) {
 
     FileManager fm(vfs, handles, guest_mem);
 
-    // Open a file through VFS — this is a File-typed handle
+    // Open a file through VFS -- this is a File-typed handle
     Handle fh = fm.create_file("C:\\test.txt", GENERIC_WRITE, 0, CREATE_ALWAYS, 0);
     ASSERT_NE(fh, INVALID_HANDLE);
     EXPECT_EQ(handles.get_type(fh), HandleType::File);
@@ -171,13 +171,13 @@ TEST_F(FileConsoleBridgeTest, WriteFile_ConsoleInput_ReturnsError) {
 }
 
 TEST_F(FileConsoleBridgeTest, WriteFile_ConsoleHandle_NoConsoleManager_ReturnsFalse) {
-    // Create a ConsoleManager just to get the handle, but do NOT call set_console_manager
+    // Create a ConsoleManager just to get the handle, but do not call set_console_manager
     ConsoleManager cm(handles);
     Handle stdout_h = cm.get_std_handle(STD_OUTPUT_HANDLE);
     ASSERT_NE(stdout_h, INVALID_HANDLE);
 
     FileManager fm(vfs, handles, guest_mem);
-    // m_console is null — should fall through to VFS path, handle not found → false
+    // m_console is null -- should fall through to VFS path, handle not found → false
     bool ok = fm.write_file(stdout_h, kBufAddr, 5, kWrittenAddr);
     EXPECT_FALSE(ok);
 }

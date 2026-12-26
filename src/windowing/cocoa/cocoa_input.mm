@@ -3,7 +3,7 @@
 /// @file cocoa_input.mm
 /// @brief Input state: keyboard, mouse, cursor position and clipping.
 ///
-/// Windows exposes input state as something a guest can *poll* — GetAsyncKeyState, GetCursorPos, ClipCursor — not only as messages it receives. macOS answers those through NSEvent and CGEvent, and reconciling the two models is what this file does.
+/// Windows exposes input state as something a guest can *poll* -- GetAsyncKeyState, GetCursorPos, ClipCursor -- not only as messages it receives. macOS answers those through NSEvent and CGEvent, and reconciling the two models is what this file does.
 ///
 /// Split out of cocoa_bridge.mm, which was 8,675 lines. These are CocoaBridge
 /// methods defined in a separate translation unit; the class is unchanged.
@@ -139,7 +139,8 @@ void CocoaBridge::post_modifier_transitions(HWND target, u64 modifier_flags,
     }
 }
 
-void CocoaBridge::note_native_key_transition(u32 vk_code, bool down) noexcept {
+void CocoaBridge::note_native_key_transition(u32 vk_code, bool down,
+                                              bool repeat) noexcept {
     if (vk_code >= 256) return;
     const usize word = vk_code >> 6u;
     const u64 mask = u64{1} << (vk_code & 63u);
@@ -154,7 +155,7 @@ void CocoaBridge::note_native_key_transition(u32 vk_code, bool down) noexcept {
                      down ? "down" : "up", vk_code);
     }
     if (m_native_key_transition_callback) {
-        m_native_key_transition_callback(vk_code, down);
+        m_native_key_transition_callback(vk_code, down, repeat);
     }
 }
 
@@ -604,7 +605,7 @@ bool CocoaBridge::refresh_cursor_clip_state() {
             }
         }
 
-        // Learn (ClipCursor): the cursor is a shared resource — a window may
+        // Learn (ClipCursor): the cursor is a shared resource -- a window may
         // confine it only while it is active, and the confinement must not
         // outlive that. Windows drops the clip when the owning application
         // stops being foreground, which is why guests re-apply ClipCursor on
@@ -783,7 +784,7 @@ bool CocoaBridge::enforce_cursor_clip() {
         }
         const auto apply_warp = [&](double x, double y) {
             const bool owned = m_cursor_clip_native.owns_point_lock();
-            // Freeze physical movement BEFORE positioning the point. Acquiring
+            // Freeze physical movement before positioning the point. Acquiring
             // after a warp leaves a move/click race between the two operations.
             if (m_cursor_clip_point_requested &&
                 !acquire_cursor_clip_point_lock())

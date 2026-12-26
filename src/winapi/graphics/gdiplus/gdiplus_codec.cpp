@@ -18,7 +18,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 /// An open multi-frame save (EncoderValueMultiFrame ... EncoderValueFlush).
 struct SaveSession {
@@ -735,7 +735,7 @@ void register_codec(GdiplusManager& mgr, HandlerMap& map) {
     map["GdipGetImageEncoders"] = [](Marshaler& m) { codec_list_handler(m, encoders()); };
 
     // ICM: GDI+ would apply an embedded ICC profile; the pixels here are not
-    // color-managed (recorded in .docs/contracts/gdiplus/codec.md).
+    // color-managed.
     map["GdipLoadImageFromFile"] = [&mgr](Marshaler& m) { from_file(mgr, m, false); };
     map["GdipLoadImageFromFileICM"] = [&mgr](Marshaler& m) { from_file(mgr, m, false); };
     map["GdipCreateBitmapFromFile"] = [&mgr](Marshaler& m) { from_file(mgr, m, true); };

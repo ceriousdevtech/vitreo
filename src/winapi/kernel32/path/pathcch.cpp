@@ -12,16 +12,18 @@
 ///  * The `PCWSTR*` out-parameters (PathCchSkipRoot, PathCchFindExtension,
 ///    PathIsUNCEx, the `*Ex` end pointers) receive a pointer *into the guest's
 ///    own buffer*, so they are computed as `guest_base + index * 2` and stored
-///    at the guest's pointer width — never as a host pointer.
+///    at the guest's pointer width -- never as a host pointer.
 
 #include "pathcch.hpp"
 
 #include "pathcch_core.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/kernel32/memory/global_local.hpp"
 
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 namespace {
 
@@ -399,93 +401,164 @@ void impl_is_unc_ex(Marshaler& m) {
     m.set_return(unc ? 1u : 0u);
 }
 
+// Export bodies, moved verbatim from make_pathcch_exports' lambdas.
+
+void pathcch_PathCchCombineEx(Marshaler& m) { impl_combine(m, /*has_flags=*/true); }
+
+void pathcch_PathCchCombine(Marshaler& m) { impl_combine(m, /*has_flags=*/false); }
+
+void pathcch_PathCchCanonicalizeEx(Marshaler& m) { impl_canonicalize(m, /*has_flags=*/true); }
+
+void pathcch_PathCchCanonicalize(Marshaler& m) { impl_canonicalize(m, /*has_flags=*/false); }
+
+void pathcch_PathCchAppendEx(Marshaler& m) { impl_append(m, /*has_flags=*/true); }
+
+void pathcch_PathCchAppend(Marshaler& m) { impl_append(m, /*has_flags=*/false); }
+
+void pathcch_PathCchAddBackslashEx(Marshaler& m) { impl_backslash(m, /*add=*/true, /*out=*/true); }
+
+void pathcch_PathCchAddBackslash(Marshaler& m) { impl_backslash(m, /*add=*/true, /*out=*/false); }
+
+void pathcch_PathCchRemoveBackslashEx(Marshaler& m) { impl_backslash(m, /*add=*/false, /*out=*/true); }
+
+void pathcch_PathCchRemoveBackslash(Marshaler& m) { impl_backslash(m, /*add=*/false, /*out=*/false); }
+
+void pathcch_PathCchAddExtension(Marshaler& m) { impl_extension(m, /*add=*/true); }
+
+void pathcch_PathCchRenameExtension(Marshaler& m) { impl_extension(m, /*add=*/false); }
+
+void pathcch_PathCchRemoveExtension(Marshaler& m) {
+    impl_in_place(m, [](PathString& p, usize cch) {
+        return pathcch::remove_extension(p, cch);
+    });
+}
+
+void pathcch_PathCchRemoveFileSpec(Marshaler& m) {
+    impl_in_place(m, [](PathString& p, usize cch) {
+        return pathcch::remove_file_spec(p, cch);
+    });
+}
+
+void pathcch_PathCchStripPrefix(Marshaler& m) {
+    impl_in_place(m, [](PathString& p, usize cch) {
+        return pathcch::strip_prefix(p, cch);
+    });
+}
+
+void pathcch_PathCchStripToRoot(Marshaler& m) {
+    impl_in_place(m, [](PathString& p, usize cch) {
+        return pathcch::strip_to_root(p, cch);
+    });
+}
+
+// stdcall_bytes are the x86 figures: every parameter here is 4 bytes wide
+// in a 32-bit guest (size_t and every pointer included).
+constexpr ExportRow<void> kPathCchExports[] = {
+    row<void, pathcch_PathCchCombineEx>("PathCchCombineEx", 0, 20),
+    row<void, pathcch_PathCchCombine>("PathCchCombine", 0, 16),
+    row<void, pathcch_PathCchCanonicalizeEx>("PathCchCanonicalizeEx", 0, 16),
+    row<void, pathcch_PathCchCanonicalize>("PathCchCanonicalize", 0, 12),
+    row<void, pathcch_PathCchAppendEx>("PathCchAppendEx", 0, 16),
+    row<void, pathcch_PathCchAppend>("PathCchAppend", 0, 12),
+    row<void, pathcch_PathCchAddBackslashEx>("PathCchAddBackslashEx", 0, 16),
+    row<void, pathcch_PathCchAddBackslash>("PathCchAddBackslash", 0, 8),
+    row<void, pathcch_PathCchRemoveBackslashEx>("PathCchRemoveBackslashEx", 0, 16),
+    row<void, pathcch_PathCchRemoveBackslash>("PathCchRemoveBackslash", 0, 8),
+    row<void, impl_skip_root>("PathCchSkipRoot", 0, 8),
+    row<void, impl_find_extension>("PathCchFindExtension", 0, 12),
+    row<void, pathcch_PathCchAddExtension>("PathCchAddExtension", 0, 12),
+    row<void, pathcch_PathCchRenameExtension>("PathCchRenameExtension", 0, 12),
+    row<void, pathcch_PathCchRemoveExtension>("PathCchRemoveExtension", 0, 8),
+    row<void, pathcch_PathCchRemoveFileSpec>("PathCchRemoveFileSpec", 0, 8),
+    row<void, pathcch_PathCchStripPrefix>("PathCchStripPrefix", 0, 8),
+    row<void, pathcch_PathCchStripToRoot>("PathCchStripToRoot", 0, 8),
+    row<void, impl_is_root>("PathCchIsRoot", 0, 4),
+    row<void, impl_is_unc_ex>("PathIsUNCEx", 0, 8),
+};
+
+/// PathAllocCanonicalize / PathAllocCombine: the result in a LocalAlloc
+/// buffer stored at *ppszPathOut, NULL there on failure; a NULL
+/// ppszPathOut is E_INVALIDARG (path_alloc_probe).
+void finish_alloc(Marshaler& m, GlobalLocalManager* local, GuestAddr out_ptr,
+                  const pathcch::AllocResult& r) {
+    if (r.hr != pathcch::kSOk) {
+        (void)m.write_ptr(out_ptr, 0);
+        m.set_return(r.hr);
+        return;
+    }
+    const u64 buffer = local != nullptr ? local->global_alloc(0x40 /*LMEM_ZEROINIT*/, r.buffer_cch * 2, true) : 0;
+    if (buffer == 0 || !write_path(m, buffer, r.text)) {
+        (void)m.write_ptr(out_ptr, 0);
+        m.set_return(0x8007000Eu);  // E_OUTOFMEMORY
+        return;
+    }
+    (void)m.write_ptr(out_ptr, buffer);
+    m.set_return(pathcch::kSOk);
+}
+
+// HRESULT PathAllocCanonicalize(PCWSTR pszPathIn, ULONG dwFlags, PWSTR* ppszPathOut)
+void impl_alloc_canonicalize(Marshaler& m, GlobalLocalManager* local) {
+    const GuestAddr in_addr = m.arg_ptr(0);
+    const u32 flags = m.arg32(1);
+    const GuestAddr out_ptr = m.arg_ptr(2);
+    if (out_ptr == 0) {
+        m.set_return(pathcch::kEInvalidArg);
+        return;
+    }
+    PathString in;
+    // A NULL pszPathIn faults on Windows (path_alloc_probe); here it is the
+    // bad argument it is.
+    if (in_addr == 0) {
+        (void)m.write_ptr(out_ptr, 0);
+        m.set_return(pathcch::kEInvalidArg);
+        return;
+    }
+    if (const auto status = read_path(m, in_addr, pathcch::kPathCchMaxCch, in); status != ReadStatus::Ok) {
+        (void)m.write_ptr(out_ptr, 0);
+        m.set_return(read_failure_hr(status));
+        return;
+    }
+    finish_alloc(m, local, out_ptr, pathcch::alloc_canonicalize(in, flags));
+}
+
+// HRESULT PathAllocCombine(PCWSTR pszPathIn, PCWSTR pszMore, ULONG dwFlags,
+//                          PWSTR* ppszPathOut)
+void impl_alloc_combine(Marshaler& m, GlobalLocalManager* local) {
+    const GuestAddr in_addr = m.arg_ptr(0);
+    const GuestAddr more_addr = m.arg_ptr(1);
+    const u32 flags = m.arg32(2);
+    const GuestAddr out_ptr = m.arg_ptr(3);
+    if (out_ptr == 0) {
+        m.set_return(pathcch::kEInvalidArg);
+        return;
+    }
+    PathString first, second;
+    for (auto [addr, text] : {std::pair{in_addr, &first}, std::pair{more_addr, &second}}) {
+        if (addr == 0) continue;
+        if (const auto status = read_path(m, addr, pathcch::kPathCchMaxCch, *text); status != ReadStatus::Ok) {
+            (void)m.write_ptr(out_ptr, 0);
+            m.set_return(read_failure_hr(status));
+            return;
+        }
+    }
+    finish_alloc(m, local, out_ptr,
+                 pathcch::alloc_combine(in_addr != 0 ? &first : nullptr, more_addr != 0 ? &second : nullptr, flags));
+}
+
 } // namespace
 
-DllExports make_pathcch_exports() {
+DllExports make_pathcch_exports(GlobalLocalManager* local) {
     DllExports exports;
-    exports.entries.reserve(20);
+    exports.entries.reserve(22);
 
-    // stdcall_bytes are the x86 figures: every parameter here is 4 bytes wide
-    // in a 32-bit guest (size_t and every pointer included).
-    exports.entries.push_back(ExportEntry{
-        "PathCchCombineEx", 0,
-        [](Marshaler& m) { impl_combine(m, /*has_flags=*/true); }, 20});
-    exports.entries.push_back(ExportEntry{
-        "PathCchCombine", 0,
-        [](Marshaler& m) { impl_combine(m, /*has_flags=*/false); }, 16});
-    exports.entries.push_back(ExportEntry{
-        "PathCchCanonicalizeEx", 0,
-        [](Marshaler& m) { impl_canonicalize(m, /*has_flags=*/true); }, 16});
-    exports.entries.push_back(ExportEntry{
-        "PathCchCanonicalize", 0,
-        [](Marshaler& m) { impl_canonicalize(m, /*has_flags=*/false); }, 12});
-    exports.entries.push_back(ExportEntry{
-        "PathCchAppendEx", 0,
-        [](Marshaler& m) { impl_append(m, /*has_flags=*/true); }, 16});
-    exports.entries.push_back(ExportEntry{
-        "PathCchAppend", 0,
-        [](Marshaler& m) { impl_append(m, /*has_flags=*/false); }, 12});
-    exports.entries.push_back(ExportEntry{
-        "PathCchAddBackslashEx", 0,
-        [](Marshaler& m) { impl_backslash(m, /*add=*/true, /*out=*/true); }, 16});
-    exports.entries.push_back(ExportEntry{
-        "PathCchAddBackslash", 0,
-        [](Marshaler& m) { impl_backslash(m, /*add=*/true, /*out=*/false); }, 8});
-    exports.entries.push_back(ExportEntry{
-        "PathCchRemoveBackslashEx", 0,
-        [](Marshaler& m) { impl_backslash(m, /*add=*/false, /*out=*/true); }, 16});
-    exports.entries.push_back(ExportEntry{
-        "PathCchRemoveBackslash", 0,
-        [](Marshaler& m) { impl_backslash(m, /*add=*/false, /*out=*/false); }, 8});
-    exports.entries.push_back(ExportEntry{
-        "PathCchSkipRoot", 0, [](Marshaler& m) { impl_skip_root(m); }, 8});
-    exports.entries.push_back(ExportEntry{
-        "PathCchFindExtension", 0,
-        [](Marshaler& m) { impl_find_extension(m); }, 12});
-    exports.entries.push_back(ExportEntry{
-        "PathCchAddExtension", 0,
-        [](Marshaler& m) { impl_extension(m, /*add=*/true); }, 12});
-    exports.entries.push_back(ExportEntry{
-        "PathCchRenameExtension", 0,
-        [](Marshaler& m) { impl_extension(m, /*add=*/false); }, 12});
-    exports.entries.push_back(ExportEntry{
-        "PathCchRemoveExtension", 0,
-        [](Marshaler& m) {
-            impl_in_place(m, [](PathString& p, usize cch) {
-                return pathcch::remove_extension(p, cch);
-            });
-        },
-        8});
-    exports.entries.push_back(ExportEntry{
-        "PathCchRemoveFileSpec", 0,
-        [](Marshaler& m) {
-            impl_in_place(m, [](PathString& p, usize cch) {
-                return pathcch::remove_file_spec(p, cch);
-            });
-        },
-        8});
-    exports.entries.push_back(ExportEntry{
-        "PathCchStripPrefix", 0,
-        [](Marshaler& m) {
-            impl_in_place(m, [](PathString& p, usize cch) {
-                return pathcch::strip_prefix(p, cch);
-            });
-        },
-        8});
-    exports.entries.push_back(ExportEntry{
-        "PathCchStripToRoot", 0,
-        [](Marshaler& m) {
-            impl_in_place(m, [](PathString& p, usize cch) {
-                return pathcch::strip_to_root(p, cch);
-            });
-        },
-        8});
-    exports.entries.push_back(ExportEntry{
-        "PathCchIsRoot", 0, [](Marshaler& m) { impl_is_root(m); }, 4});
-    exports.entries.push_back(ExportEntry{
-        "PathIsUNCEx", 0, [](Marshaler& m) { impl_is_unc_ex(m); }, 8});
+    append_rows(exports, kPathCchExports);
+    // x86 stdcall: 12 and 16 bytes (pathcch.h prototypes, 4 per argument).
+    exports.entries.push_back({"PathAllocCanonicalize", 0,
+                               [local](Marshaler& m) { impl_alloc_canonicalize(m, local); }, 12});
+    exports.entries.push_back({"PathAllocCombine", 0,
+                               [local](Marshaler& m) { impl_alloc_combine(m, local); }, 16});
 
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

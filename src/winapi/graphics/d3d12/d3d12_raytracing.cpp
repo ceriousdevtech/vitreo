@@ -13,14 +13,14 @@
 
 #include <algorithm>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 namespace {
 
 /// DXR VertexFormat (D3D12_RAYTRACING_GEOMETRY_TRIANGLES_DESC: the tier 1.0
 /// list and the tier 1.1 additions) as the backend decodes it.
-[[nodiscard]] bool rt_vertex_format(u32 format, graphics::BackendRtVertexFormat& out) {
-    using F = graphics::BackendRtVertexFormat;
+[[nodiscard]] bool rt_vertex_format(u32 format, ::vitreo::graphics::BackendRtVertexFormat& out) {
+    using F = ::vitreo::graphics::BackendRtVertexFormat;
     switch (format) {
     case DXGI_FORMAT_R32G32B32_FLOAT: out = F::Float3; return true;
     case DXGI_FORMAT_R32G32_FLOAT: out = F::Float2; return true;
@@ -154,7 +154,7 @@ bool Frontend::read_rt_inputs(GuestAddr at, RtInputs& out, const char*& why,
         geometry.index_buffer = read_u64(desc + g.Triangles_IndexBuffer);
         geometry.vertex_buffer = read_u64(desc + g.Triangles_VertexBuffer_StartAddress);
         geometry.vertex_stride = read_u64(desc + g.Triangles_VertexBuffer_StrideInBytes) & 0xFFFFFFFFull;
-        graphics::BackendRtVertexFormat format{};
+        ::vitreo::graphics::BackendRtVertexFormat format{};
         if (!rt_vertex_format(geometry.vertex_format, format)) {
             why = "VertexFormat is not a raytracing vertex format";
             return false;
@@ -189,32 +189,32 @@ bool Frontend::read_rt_inputs(GuestAddr at, RtInputs& out, const char*& why,
 }
 
 bool Frontend::rt_layout(const RtInputs& inputs, RtLayout& out) {
-    graphics::BackendRaytracing* rt = m_backend.raytracing();
+    ::vitreo::graphics::BackendRaytracing* rt = m_backend.raytracing();
     if (rt == nullptr) return false;
     out = {};
-    graphics::BackendRtBuild build;
+    ::vitreo::graphics::BackendRtBuild build;
     build.flags = inputs.flags & 0x1Fu;
     if (inputs.type == D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL) {
         build.top_level = true;
         // An empty top level is built from one inactive record.
         build.instance_count = std::max(inputs.count, 1u);
         if (!rt->sizes(build, out.backend)) return false;
-        out.blob_bytes = rt_align(kRtBlobHeaderBytes +
-                                      static_cast<u64>(inputs.count) * (8 + graphics::kRtInstanceDescBytes),
+        out.blob_bytes = round_up_to_multiple<u64>(kRtBlobHeaderBytes +
+                                      static_cast<u64>(inputs.count) * (8 + ::vitreo::graphics::kRtInstanceDescBytes),
                                   D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT);
-        const u64 records = rt_align(static_cast<u64>(build.instance_count) * rt->instance_record_bytes(),
+        const u64 records = round_up_to_multiple<u64>(static_cast<u64>(build.instance_count) * rt->instance_record_bytes(),
                                      D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT);
         out.backend_scratch_offset = records;
-        out.scratch_bytes = records + rt_align(std::max<u64>(out.backend.build_scratch, 1), 256);
+        out.scratch_bytes = records + round_up_to_multiple<u64>(std::max<u64>(out.backend.build_scratch, 1), 256);
         if ((inputs.flags & D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_UPDATE) != 0) {
-            out.update_scratch_bytes = records + rt_align(std::max<u64>(out.backend.update_scratch, 1), 256);
+            out.update_scratch_bytes = records + round_up_to_multiple<u64>(std::max<u64>(out.backend.update_scratch, 1), 256);
         }
         return true;
     }
-    u64 at = rt_align(kRtBlobHeaderBytes + kRtBlobGeometryRecordBytes * inputs.geometries.size(),
+    u64 at = round_up_to_multiple<u64>(kRtBlobHeaderBytes + kRtBlobGeometryRecordBytes * inputs.geometries.size(),
                       D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT);
     for (const RtInputs::Geometry& g : inputs.geometries) {
-        graphics::BackendRtGeometry geometry;
+        ::vitreo::graphics::BackendRtGeometry geometry;
         geometry.boxes = g.boxes();
         geometry.opaque = (g.flags & D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE) != 0;
         geometry.no_duplicate_any_hit =
@@ -222,22 +222,22 @@ bool Frontend::rt_layout(const RtInputs& inputs, RtLayout& out) {
         geometry.primitive_count = g.primitives();
         build.geometries.push_back(geometry);
         out.geometry_offsets.push_back(at);
-        at += rt_align(static_cast<u64>(geometry.primitive_count) *
-                           (geometry.boxes ? graphics::kRtBoxBytes : graphics::kRtTriangleBytes),
+        at += round_up_to_multiple<u64>(static_cast<u64>(geometry.primitive_count) *
+                           (geometry.boxes ? ::vitreo::graphics::kRtBoxBytes : ::vitreo::graphics::kRtTriangleBytes),
                        16);
     }
     if (build.geometries.empty()) {
         // An empty bottom level is one degenerate triangle (no hits).
-        graphics::BackendRtGeometry none;
+        ::vitreo::graphics::BackendRtGeometry none;
         none.primitive_count = 1;
         build.geometries.push_back(none);
     }
     if (!rt->sizes(build, out.backend)) return false;
-    out.blob_bytes = rt_align(at, D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT);
+    out.blob_bytes = round_up_to_multiple<u64>(at, D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT);
     out.backend_scratch_offset = 0;
-    out.scratch_bytes = rt_align(std::max<u64>(out.backend.build_scratch, 1), 256);
+    out.scratch_bytes = round_up_to_multiple<u64>(std::max<u64>(out.backend.build_scratch, 1), 256);
     if ((inputs.flags & D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_ALLOW_UPDATE) != 0) {
-        out.update_scratch_bytes = rt_align(std::max<u64>(out.backend.update_scratch, 1), 256);
+        out.update_scratch_bytes = round_up_to_multiple<u64>(std::max<u64>(out.backend.update_scratch, 1), 256);
     }
     return true;
 }
@@ -307,13 +307,21 @@ AccelerationStructure* Frontend::acceleration_structure_at(u64 va) {
     return found != m_acceleration_structures.end() ? &found->second : nullptr;
 }
 
-std::vector<graphics::BackendRtMemoryRange> Frontend::rt_memory_ranges() const {
-    std::vector<graphics::BackendRtMemoryRange> out;
-    for (const auto& [va, memory] : m_va_ranges) {
-        if (memory == nullptr || memory->backend == nullptr || memory->backend->buffer() == nullptr) {
-            continue;
+std::vector<::vitreo::graphics::BackendRtMemoryRange> Frontend::rt_memory_ranges() const {
+    std::vector<::vitreo::graphics::BackendRtMemoryRange> out;
+    const auto add = [&out](const std::map<u64, Memory*>& ranges) {
+        for (const auto& [va, memory] : ranges) {
+            if (memory == nullptr || memory->backend == nullptr ||
+                memory->backend->buffer() == nullptr) {
+                continue;
+            }
+            out.push_back({va, memory->size, memory->backend->buffer(), 0});
         }
-        out.push_back({va, memory->size, memory->backend->buffer(), 0});
+    };
+    add(m_va_ranges);
+    if (m_has_staged_va_ranges.load(std::memory_order_acquire)) {
+        std::lock_guard<std::mutex> hold(m_staged_object_mutex);
+        add(m_staged_va_ranges);
     }
     for (const auto& [va, span] : m_reserved_vas) {
         if (span == nullptr || span->buffer == nullptr) continue;

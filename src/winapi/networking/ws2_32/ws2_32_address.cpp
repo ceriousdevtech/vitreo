@@ -15,17 +15,18 @@
 /// which is why they are not aliases.
 ///
 /// Split out of ws2_32.cpp. Its 19 functions used nothing file-local from the
-/// rest of the file, which is what made it a cut rather than a gather — checked
+/// rest of the file, which is what made it a cut rather than a gather -- checked
 /// before moving anything.
 
 #include "winapi/networking/ws2_32/ws2_32.hpp"
 #include "winapi/networking/ws2_32/ws2_32_internal.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "core/memory/guest_memory.hpp"
 #include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
@@ -51,7 +52,7 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ws2_32 {
 
 // gethostname / GetHostNameW (Learn): the name is the one the rest of the
 // system reports (ws2_resolve_probe gethostname_eq_dns_hostname: equal to
@@ -322,92 +323,168 @@ void ws2::impl_WSAHtonl(Marshaler& m, Ws2Manager& mgr) {
 }
 
 // -----------------------------------------------------------------------------
-// WSAStringToAddressA — Convert address string to sockaddr
+// WSAStringToAddressA -- Convert address string to sockaddr
 // -----------------------------------------------------------------------------
-void ws2::impl_WSAStringToAddressA(Marshaler& m, Ws2Manager& mgr) {
-    // int WSAStringToAddressA(LPSTR AddressString, INT AddressFamily,
-    //                         LPWSAPROTOCOL_INFOA lpProtocolInfo,
-    //                         LPSOCKADDR lpAddress, LPINT lpAddressLength)
-    GuestAddr str_ptr = m.arg_ptr(0);
-    int af = static_cast<int>(m.arg(1));
-    // arg(2) is protocol info - unused
-    GuestAddr addr_ptr = m.arg_ptr(3);
-    GuestAddr len_ptr = m.arg_ptr(4);
-    
-    VITREO_TRACE("[ws2_32] WSAStringToAddressA(str=0x%llx, af=%d, addr=0x%llx)\n",
-                 str_ptr, af, addr_ptr);
-    
-    if (!str_ptr || !addr_ptr || !len_ptr) {
-        mgr.set_last_error(WSAEFAULT);
-        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-        return;
+namespace {
+
+/// The IPv4 spellings WSAStringToAddress accepts (ws2_string_to_address_probe):
+/// the classic inet_aton forms, one to four parts, each decimal, octal
+/// (leading 0) or hex (0x), the last part filling the remaining bytes; no
+/// white space, nothing after the last part.
+bool parse_classic_ipv4(const std::string& text, u32& host_order) {
+    if (text.empty()) return false;
+    std::vector<u64> parts;
+    usize i = 0;
+    while (true) {
+        if (i >= text.size() || !std::isdigit(static_cast<unsigned char>(text[i]))) return false;
+        u64 value = 0;
+        int base = 10;
+        if (text[i] == '0' && i + 1 < text.size() && (text[i + 1] == 'x' || text[i + 1] == 'X')) {
+            base = 16;
+            i += 2;
+            if (i >= text.size() || !std::isxdigit(static_cast<unsigned char>(text[i]))) return false;
+        } else if (text[i] == '0') {
+            base = 8;
+        }
+        while (i < text.size() && text[i] != '.') {
+            const char c = text[i];
+            int digit = -1;
+            if (c >= '0' && c <= '9') digit = c - '0';
+            else if (base == 16 && c >= 'a' && c <= 'f') digit = c - 'a' + 10;
+            else if (base == 16 && c >= 'A' && c <= 'F') digit = c - 'A' + 10;
+            if (digit < 0 || digit >= base) return false;
+            value = value * static_cast<u64>(base) + static_cast<u64>(digit);
+            if (value > 0xFFFFFFFFull) return false;
+            ++i;
+        }
+        parts.push_back(value);
+        if (i == text.size()) break;
+        ++i;  // '.'
+        if (parts.size() == 4) return false;
     }
-    
-    auto str_res = m.read_ansi_string(str_ptr, 64);
-    if (str_res.is_err()) {
-        mgr.set_last_error(WSAEFAULT);
-        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-        return;
+    u64 result = 0;
+    const usize n = parts.size();
+    for (usize k = 0; k + 1 < n; ++k) {
+        if (parts[k] > 0xFF) return false;
+        result |= parts[k] << (24 - 8 * k);
     }
-    std::string addr_str = str_res.value();
-    
-    auto len_res = m.read_u32(len_ptr);
-    if (len_res.is_err()) {
-        mgr.set_last_error(WSAEFAULT);
-        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-        return;
+    const u64 last_max = n == 1 ? 0xFFFFFFFFull : n == 2 ? 0xFFFFFFull : n == 3 ? 0xFFFFull : 0xFFull;
+    if (parts[n - 1] > last_max) return false;
+    host_order = static_cast<u32>(result | parts[n - 1]);
+    return true;
+}
+
+/// A decimal port: digits only, 1..65535 when @p allow_zero is false.
+bool parse_port(const std::string& text, bool allow_empty, bool allow_zero, u16& port) {
+    if (text.empty()) {
+        port = 0;
+        return allow_empty;
     }
-    u32 buf_len = len_res.value();
-    
+    u32 value = 0;
+    for (char c : text) {
+        if (c < '0' || c > '9') return false;
+        value = value * 10 + static_cast<u32>(c - '0');
+        if (value > 65535) return false;
+    }
+    if (value == 0 && !allow_zero) return false;
+    port = static_cast<u16>(value);
+    return true;
+}
+
+/// WSAStringToAddressA/W (ws2_string_to_address_probe, x86 = x64): before
+/// WSAStartup WSANOTINITIALISED; a NULL string, address or length WSAEFAULT;
+/// AF_INET "ipv4[:port]" (port 1-65535) into a 16-byte sockaddr_in, AF_INET6
+/// "ipv6[%scope]" or "[ipv6[%scope]][:[port]]" (an IPv4 tail allowed) into a
+/// 28-byte sockaddr_in6; a buffer shorter than that is WSAEFAULT with the
+/// needed length written back; any other family, or a string that does not
+/// parse, is WSAEINVAL. Nothing is written on failure.
+void string_to_address(Marshaler& m, Ws2Manager& mgr, GuestAddr str_ptr, const std::string& text,
+                       int af, GuestAddr addr_ptr, GuestAddr len_ptr) {
+    const auto fail = [&](u32 error) {
+        mgr.set_last_error(error);
+        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
+    };
+    if (!require_winsock(mgr, m, Ws2NotInitReturn::SocketError)) return;
+    if (str_ptr == 0 || addr_ptr == 0 || len_ptr == 0) return fail(WSAEFAULT);
+    const auto len_res = m.read_u32(len_ptr);
+    if (len_res.is_err()) return fail(WSAEFAULT);
+    const u32 buf_len = len_res.value();
+
+    std::vector<u8> out;
     if (af == AF_INET) {
-        if (buf_len < 16) {
-            mgr.set_last_error(WSAEFAULT);
-            m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-            return;
-        }
-        
-        // Parse "address:port" or just "address"
-        std::string ip_part = addr_str;
+        std::string ip = text;
         u16 port = 0;
-        
-        size_t colon = addr_str.rfind(':');
-        if (colon != std::string::npos) {
-            ip_part = addr_str.substr(0, colon);
-            const char* port_str = addr_str.c_str() + colon + 1;
-            char* end = nullptr;
-            long port_val = std::strtol(port_str, &end, 10);
-            if (end == port_str || port_val < 0 || port_val > 65535) {
-                mgr.set_last_error(WSAEINVAL);
-                m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-                return;
+        if (const usize colon = text.find(':'); colon != std::string::npos) {
+            ip = text.substr(0, colon);
+            if (!parse_port(text.substr(colon + 1), false, false, port)) return fail(WSAEINVAL);
+        }
+        u32 host_order = 0;
+        if (!parse_classic_ipv4(ip, host_order)) return fail(WSAEINVAL);
+        out.assign(16, 0);
+        out[0] = AF_INET;
+        out[2] = static_cast<u8>(port >> 8);
+        out[3] = static_cast<u8>(port);
+        for (int k = 0; k < 4; ++k) out[4 + k] = static_cast<u8>(host_order >> (24 - 8 * k));
+    } else if (af == static_cast<int>(kWinAfInet6)) {
+        std::string ip = text;
+        u16 port = 0;
+        if (!text.empty() && text[0] == '[') {
+            const usize close = text.find(']');
+            if (close == std::string::npos) return fail(WSAEINVAL);
+            ip = text.substr(1, close - 1);
+            const std::string rest = text.substr(close + 1);
+            if (!rest.empty()) {
+                if (rest[0] != ':' || !parse_port(rest.substr(1), true, true, port)) return fail(WSAEINVAL);
             }
-            port = static_cast<u16>(port_val);
         }
-        
-        struct in_addr in;
-        if (::inet_pton(AF_INET, ip_part.c_str(), &in) != 1) {
-            mgr.set_last_error(WSAEINVAL);
-            m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-            return;
+        u32 scope = 0;
+        if (const usize pct = ip.find('%'); pct != std::string::npos) {
+            const std::string digits = ip.substr(pct + 1);
+            if (digits.empty()) return fail(WSAEINVAL);
+            u64 value = 0;
+            for (char c : digits) {
+                if (c < '0' || c > '9') return fail(WSAEINVAL);
+                value = value * 10 + static_cast<u64>(c - '0');
+                if (value > 0xFFFFFFFFull) return fail(WSAEINVAL);
+            }
+            scope = static_cast<u32>(value);
+            ip = ip.substr(0, pct);
         }
-        
-        // Write Windows sockaddr_in (16 bytes)
-        (void)m.write_u16(addr_ptr + 0, AF_INET);
-        (void)m.write_u16(addr_ptr + 2, htons(port));
-        (void)m.write_u32(addr_ptr + 4, in.s_addr);
-        for (u32 i = 8; i < 16; ++i)
-            (void)m.write_u8(addr_ptr + i, 0);
-        
-        (void)m.write_u32(len_ptr, 16);
-        m.set_return(0);
+        in6_addr a6{};
+        if (ip.empty() || ::inet_pton(AF_INET6, ip.c_str(), &a6) != 1) return fail(WSAEINVAL);
+        out.assign(28, 0);
+        out[0] = static_cast<u8>(kWinAfInet6);
+        out[2] = static_cast<u8>(port >> 8);
+        out[3] = static_cast<u8>(port);
+        std::memcpy(out.data() + 8, &a6, 16);
+        for (int k = 0; k < 4; ++k) out[24 + k] = static_cast<u8>(scope >> (8 * k));
     } else {
-        mgr.set_last_error(WSAEAFNOSUPPORT);
-        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
+        return fail(WSAEINVAL);
     }
+    if (buf_len < out.size()) {
+        (void)m.write_u32(len_ptr, static_cast<u32>(out.size()));
+        return fail(WSAEFAULT);
+    }
+    if (m.memory().write_bytes(addr_ptr, reinterpret_cast<const Byte*>(out.data()), out.size()).is_err())
+        return fail(WSAEFAULT);
+    (void)m.write_u32(len_ptr, static_cast<u32>(out.size()));
+    m.set_return(0);
+}
+
+} // namespace
+
+void ws2::impl_WSAStringToAddressA(Marshaler& m, Ws2Manager& mgr) {
+    // int WSAStringToAddressA(LPSTR, INT AddressFamily, LPWSAPROTOCOL_INFOA,
+    //                         LPSOCKADDR, LPINT)
+    const GuestAddr str_ptr = m.arg_ptr(0);
+    const int af = static_cast<int>(m.arg32(1));
+    const std::string text = str_ptr ? m.read_ansi_string(str_ptr, 256).value_or("") : std::string();
+    VITREO_TRACE("[ws2_32] WSAStringToAddressA(\"%s\", af=%d)\n", text.c_str(), af);
+    string_to_address(m, mgr, str_ptr, text, af, m.arg_ptr(3), m.arg_ptr(4));
 }
 
 // -----------------------------------------------------------------------------
-// WSAAddressToStringA / WSAAddressToStringW — sockaddr to text
+// WSAAddressToStringA / WSAAddressToStringW -- sockaddr to text
 // -----------------------------------------------------------------------------
 //
 // int WSAAddressToStringX(LPSOCKADDR lpsaAddress, DWORD dwAddressLength,
@@ -557,92 +634,20 @@ void ws2::impl_WSAAddressToStringA(Marshaler& m, Ws2Manager& mgr) {
 }
 
 // -----------------------------------------------------------------------------
-// WSAStringToAddressW — Unicode address string to sockaddr
+// WSAStringToAddressW -- Unicode address string to sockaddr
 // -----------------------------------------------------------------------------
 void ws2::impl_WSAStringToAddressW(Marshaler& m, Ws2Manager& mgr) {
-    // int WSAStringToAddressW(LPWSTR AddressString, INT AddressFamily,
-    //                         LPWSAPROTOCOL_INFOW lpProtocolInfo,
-    //                         LPSOCKADDR lpAddress, LPINT lpAddressLength)
-    GuestAddr str_ptr = m.arg_ptr(0);
-    int af = static_cast<int>(m.arg(1));
-    GuestAddr addr_ptr = m.arg_ptr(3);
-    GuestAddr len_ptr = m.arg_ptr(4);
-
-    VITREO_TRACE("[ws2_32] WSAStringToAddressW(str=0x%llx, af=%d, addr=0x%llx)\n",
-                 str_ptr, af, addr_ptr);
-
-    if (!str_ptr || !addr_ptr || !len_ptr) {
-        mgr.set_last_error(WSAEFAULT);
-        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-        return;
-    }
-
-    auto str_res = m.read_wide_string(str_ptr, 64);
-    if (str_res.is_err()) {
-        mgr.set_last_error(WSAEFAULT);
-        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-        return;
-    }
-    // Reuse the ANSI body by writing the UTF-8 form through the same parser.
-    // Temporarily synthesize the A-path arguments on the stack is awkward;
-    // duplicate the AF_INET parse against the UTF-8 conversion of the wide
-    // string (read_wide_string already returns UTF-8).
-    std::string addr_str = str_res.value();
-
-    auto len_res = m.read_u32(len_ptr);
-    if (len_res.is_err()) {
-        mgr.set_last_error(WSAEFAULT);
-        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-        return;
-    }
-    u32 buf_len = len_res.value();
-
-    if (af == AF_INET) {
-        if (buf_len < 16) {
-            mgr.set_last_error(WSAEFAULT);
-            m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-            return;
-        }
-
-        std::string ip_part = addr_str;
-        u16 port = 0;
-        size_t colon = addr_str.rfind(':');
-        if (colon != std::string::npos) {
-            ip_part = addr_str.substr(0, colon);
-            const char* port_str = addr_str.c_str() + colon + 1;
-            char* end = nullptr;
-            long port_val = std::strtol(port_str, &end, 10);
-            if (end == port_str || port_val < 0 || port_val > 65535) {
-                mgr.set_last_error(WSAEINVAL);
-                m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-                return;
-            }
-            port = static_cast<u16>(port_val);
-        }
-
-        struct in_addr in;
-        if (::inet_pton(AF_INET, ip_part.c_str(), &in) != 1) {
-            mgr.set_last_error(WSAEINVAL);
-            m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-            return;
-        }
-
-        (void)m.write_u16(addr_ptr + 0, AF_INET);
-        (void)m.write_u16(addr_ptr + 2, htons(port));
-        (void)m.write_u32(addr_ptr + 4, in.s_addr);
-        for (u32 i = 8; i < 16; ++i)
-            (void)m.write_u8(addr_ptr + i, 0);
-
-        (void)m.write_u32(len_ptr, 16);
-        m.set_return(0);
-    } else {
-        mgr.set_last_error(WSAEAFNOSUPPORT);
-        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-    }
+    // int WSAStringToAddressW(LPWSTR, INT AddressFamily, LPWSAPROTOCOL_INFOW,
+    //                         LPSOCKADDR, LPINT); read_wide_string gives UTF-8.
+    const GuestAddr str_ptr = m.arg_ptr(0);
+    const int af = static_cast<int>(m.arg32(1));
+    const std::string text = str_ptr ? m.read_wide_string(str_ptr, 256).value_or("") : std::string();
+    VITREO_TRACE("[ws2_32] WSAStringToAddressW(\"%s\", af=%d)\n", text.c_str(), af);
+    string_to_address(m, mgr, str_ptr, text, af, m.arg_ptr(3), m.arg_ptr(4));
 }
 
 void ws2::impl_WSAAddressToStringW(Marshaler& m, Ws2Manager& mgr) {
     address_to_string(m, mgr, true);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ws2_32

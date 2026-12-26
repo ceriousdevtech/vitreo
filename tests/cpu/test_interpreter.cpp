@@ -599,7 +599,7 @@ TEST_F(InterpreterTest, Int29FastFail) {
 }
 
 TEST_F(InterpreterTest, Int29FastFailProtectedModeKeepsEcxCode) {
-    // Learn: /cpp/intrinsics/fastfail — x86 INT 0x29 takes the code in ECX
+    // Learn: /cpp/intrinsics/fastfail -- x86 INT 0x29 takes the code in ECX
     // and does not invoke exception handlers. The interpreter must surface
     // the same Interrupt 0x29 that long mode already did.
     m_cpu->init_protected_mode();

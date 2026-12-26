@@ -1,0 +1,55 @@
+probe bits=64 mode=access
+elevated zero_access ok=1 gle=0 read ok=0 gle=5 voldata ok=0 gle=1 queryusn ok=0 gle=1 enum ok=0 gle=1 filerec ok=0 gle=1 bitmap ok=0 gle=1 length ok=0 gle=5 geometry ok=1 gle=0 mounted ok=0 gle=1 partex ok=1 gle=0 part ok=0 gle=5 extents ok=1 gle=0
+elevated read_attributes ok=1 gle=0 read ok=0 gle=5 voldata ok=0 gle=1 queryusn ok=0 gle=1 enum ok=0 gle=1 filerec ok=0 gle=1 bitmap ok=0 gle=1 length ok=0 gle=5 geometry ok=1 gle=0 mounted ok=0 gle=1 partex ok=1 gle=0 part ok=0 gle=5 extents ok=1 gle=0
+elevated synchronize ok=1 gle=0 read ok=0 gle=5 voldata ok=0 gle=1 queryusn ok=0 gle=1 enum ok=0 gle=1 filerec ok=0 gle=1 bitmap ok=0 gle=1 length ok=0 gle=5 geometry ok=1 gle=0 mounted ok=0 gle=1 partex ok=1 gle=0 part ok=0 gle=5 extents ok=1 gle=0
+elevated generic_read ok=1 gle=0 read ok=1 gle=0 voldata ok=1 gle=0 queryusn ok=0 gle=1179 enum ok=1 gle=0 filerec ok=1 gle=0 bitmap ok=0 gle=234 length ok=1 gle=0 geometry ok=1 gle=0 mounted ok=1 gle=0 partex ok=1 gle=0 part ok=1 gle=0 extents ok=1 gle=0
+elevated file_read_data ok=1 gle=0 read ok=1 gle=0 voldata ok=1 gle=0 queryusn ok=0 gle=1179 enum ok=1 gle=0 filerec ok=1 gle=0 bitmap ok=0 gle=234 length ok=1 gle=0 geometry ok=1 gle=0 mounted ok=1 gle=0 partex ok=1 gle=0 part ok=1 gle=0 extents ok=1 gle=0
+elevated generic_read_share_read ok=1 gle=0 read ok=1 gle=0 voldata ok=1 gle=0 queryusn ok=0 gle=1179 enum ok=1 gle=0 filerec ok=1 gle=0 bitmap ok=0 gle=234 length ok=1 gle=0 geometry ok=1 gle=0 mounted ok=1 gle=0 partex ok=1 gle=0 part ok=1 gle=0 extents ok=1 gle=0
+elevated generic_read_share_none ok=1 gle=0 read ok=1 gle=0 voldata ok=1 gle=0 queryusn ok=0 gle=1179 enum ok=1 gle=0 filerec ok=1 gle=0 bitmap ok=0 gle=234 length ok=1 gle=0 geometry ok=1 gle=0 mounted ok=1 gle=0 partex ok=1 gle=0 part ok=1 gle=0 extents ok=1 gle=0
+elevated generic_rw ok=1 gle=0 read ok=1 gle=0 voldata ok=1 gle=0 queryusn ok=0 gle=1179 enum ok=1 gle=0 filerec ok=1 gle=0 bitmap ok=0 gle=234 length ok=1 gle=0 geometry ok=1 gle=0 mounted ok=1 gle=0 partex ok=1 gle=0 part ok=1 gle=0 extents ok=1 gle=0
+elevated generic_write ok=1 gle=0 read ok=0 gle=5 voldata ok=1 gle=0 queryusn ok=0 gle=1179 enum ok=1 gle=0 filerec ok=1 gle=0 bitmap ok=0 gle=234 length ok=0 gle=5 geometry ok=1 gle=0 mounted ok=1 gle=0 partex ok=1 gle=0 part ok=0 gle=5 extents ok=1 gle=0
+elevated read_nobuf ok=1 gle=0 read ok=1 gle=0 voldata ok=1 gle=0 queryusn ok=0 gle=1179 enum ok=1 gle=0 filerec ok=1 gle=0 bitmap ok=0 gle=234 length ok=1 gle=0 geometry ok=1 gle=0 mounted ok=1 gle=0 partex ok=1 gle=0 part ok=1 gle=0 extents ok=1 gle=0
+elevated read_overlapped ok=1 gle=0 read ok=1 gle=0 got=512
+elevated read_share_all ok=1 gle=0 read ok=1 gle=0 voldata ok=1 gle=0 queryusn ok=0 gle=1179 enum ok=1 gle=0 filerec ok=1 gle=0 bitmap ok=0 gle=234 length ok=1 gle=0 geometry ok=1 gle=0 mounted ok=1 gle=0 partex ok=1 gle=0 part ok=1 gle=0 extents ok=1 gle=0
+elevated read_control ok=1 gle=0 read ok=0 gle=5 voldata ok=0 gle=1 queryusn ok=0 gle=1 enum ok=0 gle=1 filerec ok=0 gle=1 bitmap ok=0 gle=1 length ok=0 gle=5 geometry ok=1 gle=0 mounted ok=0 gle=1 partex ok=1 gle=0 part ok=0 gle=5 extents ok=1 gle=0
+elevated read_ea ok=1 gle=0 read ok=0 gle=5 voldata ok=1 gle=0 queryusn ok=0 gle=1179 enum ok=1 gle=0 filerec ok=1 gle=0 bitmap ok=0 gle=234 length ok=0 gle=5 geometry ok=1 gle=0 mounted ok=1 gle=0 partex ok=1 gle=0 part ok=0 gle=5 extents ok=1 gle=0
+elevated second_share_none ok=0 gle=32
+elevated second_share_read ok=1 gle=0
+elevated disposition1 ok=0 gle=5
+elevated disposition2 ok=0 gle=5
+elevated disposition4 ok=1 gle=183
+elevated disposition5 ok=0 gle=87
+elevated disposition1_zero_access ok=1 gle=0
+elevated disposition2_zero_access ok=1 gle=0
+elevated disposition4_zero_access ok=1 gle=0
+elevated disposition5_zero_access ok=0 gle=87
+elevated dot_root_slash ok=0 gle=3
+elevated qmark_volume ok=1 gle=0
+elevated rootdir queryusn ok=0 gle=1179 enum ok=1 gle=0 read ok=0 gle=1179 voldata ok=1 gle=0 filerec ok=1 gle=0
+filtered zero_access ok=1 gle=0 read ok=0 gle=5 voldata ok=0 gle=1 queryusn ok=0 gle=1 enum ok=0 gle=1 filerec ok=0 gle=1 bitmap ok=0 gle=1 length ok=0 gle=5 geometry ok=1 gle=0 mounted ok=0 gle=1 partex ok=1 gle=0 part ok=0 gle=5 extents ok=1 gle=0
+filtered read_attributes ok=1 gle=0 read ok=0 gle=5 voldata ok=0 gle=1 queryusn ok=0 gle=1 enum ok=0 gle=1 filerec ok=0 gle=1 bitmap ok=0 gle=1 length ok=0 gle=5 geometry ok=1 gle=0 mounted ok=0 gle=1 partex ok=1 gle=0 part ok=0 gle=5 extents ok=1 gle=0
+filtered synchronize ok=1 gle=0 read ok=0 gle=5 voldata ok=0 gle=1 queryusn ok=0 gle=1 enum ok=0 gle=1 filerec ok=0 gle=1 bitmap ok=0 gle=1 length ok=0 gle=5 geometry ok=1 gle=0 mounted ok=0 gle=1 partex ok=1 gle=0 part ok=0 gle=5 extents ok=1 gle=0
+filtered generic_read ok=1 gle=0 read ok=1 gle=0 voldata ok=1 gle=0 queryusn ok=0 gle=1179 enum ok=1 gle=0 filerec ok=1 gle=0 bitmap ok=0 gle=234 length ok=1 gle=0 geometry ok=1 gle=0 mounted ok=1 gle=0 partex ok=1 gle=0 part ok=1 gle=0 extents ok=1 gle=0
+filtered file_read_data ok=1 gle=0 read ok=1 gle=0 voldata ok=1 gle=0 queryusn ok=0 gle=1179 enum ok=1 gle=0 filerec ok=1 gle=0 bitmap ok=0 gle=234 length ok=1 gle=0 geometry ok=1 gle=0 mounted ok=1 gle=0 partex ok=1 gle=0 part ok=1 gle=0 extents ok=1 gle=0
+filtered generic_read_share_read ok=1 gle=0 read ok=1 gle=0 voldata ok=1 gle=0 queryusn ok=0 gle=1179 enum ok=1 gle=0 filerec ok=1 gle=0 bitmap ok=0 gle=234 length ok=1 gle=0 geometry ok=1 gle=0 mounted ok=1 gle=0 partex ok=1 gle=0 part ok=1 gle=0 extents ok=1 gle=0
+filtered generic_read_share_none ok=1 gle=0 read ok=1 gle=0 voldata ok=1 gle=0 queryusn ok=0 gle=1179 enum ok=1 gle=0 filerec ok=1 gle=0 bitmap ok=0 gle=234 length ok=1 gle=0 geometry ok=1 gle=0 mounted ok=1 gle=0 partex ok=1 gle=0 part ok=1 gle=0 extents ok=1 gle=0
+filtered generic_rw ok=1 gle=0 read ok=1 gle=0 voldata ok=1 gle=0 queryusn ok=0 gle=1179 enum ok=1 gle=0 filerec ok=1 gle=0 bitmap ok=0 gle=234 length ok=1 gle=0 geometry ok=1 gle=0 mounted ok=1 gle=0 partex ok=1 gle=0 part ok=1 gle=0 extents ok=1 gle=0
+filtered generic_write ok=1 gle=0 read ok=0 gle=5 voldata ok=1 gle=0 queryusn ok=0 gle=1179 enum ok=1 gle=0 filerec ok=1 gle=0 bitmap ok=0 gle=234 length ok=0 gle=5 geometry ok=1 gle=0 mounted ok=1 gle=0 partex ok=1 gle=0 part ok=0 gle=5 extents ok=1 gle=0
+filtered read_nobuf ok=1 gle=0 read ok=1 gle=0 voldata ok=1 gle=0 queryusn ok=0 gle=1179 enum ok=1 gle=0 filerec ok=1 gle=0 bitmap ok=0 gle=234 length ok=1 gle=0 geometry ok=1 gle=0 mounted ok=1 gle=0 partex ok=1 gle=0 part ok=1 gle=0 extents ok=1 gle=0
+filtered read_overlapped ok=1 gle=0 read ok=1 gle=0 got=512
+filtered read_share_all ok=1 gle=0 read ok=1 gle=0 voldata ok=1 gle=0 queryusn ok=0 gle=1179 enum ok=1 gle=0 filerec ok=1 gle=0 bitmap ok=0 gle=234 length ok=1 gle=0 geometry ok=1 gle=0 mounted ok=1 gle=0 partex ok=1 gle=0 part ok=1 gle=0 extents ok=1 gle=0
+filtered read_control ok=1 gle=0 read ok=0 gle=5 voldata ok=0 gle=1 queryusn ok=0 gle=1 enum ok=0 gle=1 filerec ok=0 gle=1 bitmap ok=0 gle=1 length ok=0 gle=5 geometry ok=1 gle=0 mounted ok=0 gle=1 partex ok=1 gle=0 part ok=0 gle=5 extents ok=1 gle=0
+filtered read_ea ok=1 gle=0 read ok=0 gle=5 voldata ok=1 gle=0 queryusn ok=0 gle=1179 enum ok=1 gle=0 filerec ok=1 gle=0 bitmap ok=0 gle=234 length ok=0 gle=5 geometry ok=1 gle=0 mounted ok=1 gle=0 partex ok=1 gle=0 part ok=0 gle=5 extents ok=1 gle=0
+filtered second_share_none ok=0 gle=32
+filtered second_share_read ok=1 gle=0
+filtered disposition1 ok=0 gle=5
+filtered disposition2 ok=0 gle=5
+filtered disposition4 ok=1 gle=183
+filtered disposition5 ok=0 gle=87
+filtered disposition1_zero_access ok=1 gle=0
+filtered disposition2_zero_access ok=1 gle=0
+filtered disposition4_zero_access ok=1 gle=0
+filtered disposition5_zero_access ok=0 gle=87
+filtered dot_root_slash ok=0 gle=3
+filtered qmark_volume ok=1 gle=0
+filtered rootdir queryusn ok=0 gle=1179 enum ok=0 gle=5 read ok=0 gle=5 voldata ok=1 gle=0 filerec ok=0 gle=5

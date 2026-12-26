@@ -7,8 +7,9 @@
 
 #include "winapi/networking/ws2_32/ws2_32.hpp"
 #include "winapi/networking/ws2_32/ws2_32_internal.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/networking/networking_switches.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -38,14 +39,12 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ws2_32 {
 
 namespace {
 
 [[nodiscard]] bool ws2_connect_diag_enabled() {
-    static const bool enabled =
-        std::getenv("VITREO_WS2_CONNECT_DIAG") != nullptr;
-    return enabled;
+    return switches::networking::ws2_connect_diag.enabled();
 }
 
 void ws2_connect_diag(const char* address, u16 port, int native_result,
@@ -60,6 +59,322 @@ void ws2_connect_diag(const char* address, u16 port, int native_result,
                  "event_selected=%u\n",
                  address, static_cast<unsigned>(port), native_result,
                  native_error, windows_error, event_selected ? 1u : 0u);
+}
+
+// Address validation, measured (ws2_core_probe connect_short_namelen /
+// connect_bad_family / connect_on_listener / udp_connect_unspec,
+// ws2_corex_probe tcp*_connect_*): a name shorter than the socket's own
+// sockaddr is WSAEFAULT (an AF_INET6 socket given a 16-byte sockaddr_in
+// included); a family other than the socket's is WSAEAFNOSUPPORT
+// (AF_UNSPEC included -- it is not a disconnect on Windows); a listening
+// socket is WSAEINVAL. False when connect already returned.
+[[gnu::always_inline]] inline bool connect_validate_address(
+    Marshaler& m, Ws2Manager& mgr, int native_fd, u32 guest_socket,
+    GuestAddr addr_ptr, int addrlen) {
+    int sock_family = AF_INET;
+    {
+        sockaddr_storage local{};
+        socklen_t ll = sizeof(local);
+        if (::getsockname(native_fd, reinterpret_cast<sockaddr*>(&local), &ll) == 0) {
+            sock_family = local.ss_family;
+        }
+    }
+    const int need_len = sock_family == AF_INET6 ? kWinSockaddrIn6Bytes
+                         : sock_family == AF_UNIX ? 2
+                                                  : 16;
+    const u16 want_family = sock_family == AF_INET6 ? kWinAfInet6
+                            : sock_family == AF_UNIX ? kWinAfUnix
+                                                     : kWinAfInet;
+    if (addr_ptr == 0 || addrlen < need_len) {
+        mgr.set_last_error(WSAEFAULT);
+        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
+        return false;
+    }
+    {
+        const auto fam = m.read_u16(addr_ptr);
+        if (fam.is_err()) {
+            mgr.set_last_error(WSAEFAULT);
+            m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
+            return false;
+        }
+        if (fam.value() != want_family) {
+            mgr.set_last_error(WSAEAFNOSUPPORT);
+            m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
+            return false;
+        }
+    }
+    if (mgr.is_listening(guest_socket)) {
+        mgr.set_last_error(WSAEINVAL);
+        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
+        return false;
+    }
+    return true;
+}
+
+/// Datagram connect to the all-zero address; always returns from connect.
+void connect_dissolve_datagram(Marshaler& m, Ws2Manager& mgr, int native_fd,
+                               MappedSockaddr& mapped) {
+    // Learn connect: an all-zero address dissolves a datagram
+    // association (udp_connect_zero / udp_getpeername_after_zero).
+    // An unconnected socket gets WSAEADDRNOTAVAIL, after the
+    // implicit bind (ws2_corex_probe udp4_connect_zero_unconnected
+    // / udp4_getsockname_after_zero).
+    sockaddr_storage peer{};
+    socklen_t peer_len = sizeof(peer);
+    if (::getpeername(native_fd, reinterpret_cast<sockaddr*>(&peer),
+                      &peer_len) != 0) {
+        sockaddr_storage local{};
+        socklen_t ll = sizeof(local);
+        if (::getsockname(native_fd, reinterpret_cast<sockaddr*>(&local),
+                          &ll) == 0) {
+            u16 lport = 0;
+            if (local.ss_family == AF_INET) {
+                lport = reinterpret_cast<sockaddr_in*>(&local)->sin_port;
+            } else if (local.ss_family == AF_INET6) {
+                lport = reinterpret_cast<sockaddr_in6*>(&local)->sin6_port;
+            }
+            if (lport == 0) {
+                // mapped already holds the family's wildcard:0.
+                (void)::bind(native_fd,
+                             reinterpret_cast<sockaddr*>(&mapped.ss),
+                             mapped.len);
+            }
+        }
+        mgr.set_last_error(WSAEADDRNOTAVAIL);
+        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
+        return;
+    }
+    // Darwin dissolves on connect(AF_UNSPEC) with a full-length
+    // sockaddr and reports EAFNOSUPPORT while doing so.
+    sockaddr_in unspec{};
+    unspec.sin_len = static_cast<u8>(sizeof(unspec));
+    unspec.sin_family = AF_UNSPEC;
+    (void)::connect(native_fd, reinterpret_cast<sockaddr*>(&unspec),
+                    sizeof(unspec));
+    m.set_return(0);
+}
+
+// Learn / ws2_core_probe: TCP INADDR_ANY or port 0 -> WSAEADDRNOTAVAIL;
+// UDP all-zero disconnects (AF_UNSPEC); UDP INADDR_ANY+port -> ADDRNOTAVAIL.
+// False when connect already returned.
+[[gnu::always_inline]] inline bool connect_check_wildcard(
+    Marshaler& m, Ws2Manager& mgr, int native_fd, MappedSockaddr& mapped,
+    u16 port) {
+    bool addr_any = false;
+    if (mapped.ss.ss_family == AF_INET) {
+        const auto* sin = reinterpret_cast<const sockaddr_in*>(&mapped.ss);
+        addr_any = (sin->sin_addr.s_addr == 0);
+    } else if (mapped.ss.ss_family == AF_INET6) {
+        const auto* sin6 = reinterpret_cast<const sockaddr_in6*>(&mapped.ss);
+        const auto* b = reinterpret_cast<const u8*>(&sin6->sin6_addr);
+        addr_any = true;
+        for (int i = 0; i < 16; ++i) {
+            if (b[i] != 0) { addr_any = false; break; }
+        }
+    }
+    int host_type = 0;
+    socklen_t tl = sizeof(host_type);
+    (void)::getsockopt(native_fd, SOL_SOCKET, SO_TYPE, &host_type, &tl);
+    if (host_type == SOCK_STREAM) {
+        if (addr_any || port == 0) {
+            mgr.set_last_error(WSAEADDRNOTAVAIL);
+            m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
+            return false;
+        }
+    } else if (host_type == SOCK_DGRAM) {
+        if (addr_any && port == 0) {
+            connect_dissolve_datagram(m, mgr, native_fd, mapped);
+            return false;
+        }
+        if (addr_any) {
+            mgr.set_last_error(WSAEADDRNOTAVAIL);
+            m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
+            return false;
+        }
+    }
+    return true;
+}
+
+// VITREO_TLS_REDIRECT_PORT=<port>: redirect all port-443 connects to
+// 127.0.0.1:<port>.  Used by the tls_intercept_server diagnostic tool.
+[[gnu::always_inline]] inline void connect_apply_tls_redirect(
+    MappedSockaddr& mapped, u16& port, u32 guest_socket) {
+    const char* const redir =
+        switches::networking::tls_redirect_port.c_str();
+    if (redir && port == 443 && mapped.ss.ss_family == AF_INET) {
+        int redir_port = std::atoi(redir);
+        if (redir_port > 0 && redir_port <= 65535) {
+            auto* sin = reinterpret_cast<sockaddr_in*>(&mapped.ss);
+            char orig_ip[INET_ADDRSTRLEN] = {};
+            inet_ntop(AF_INET, &sin->sin_addr, orig_ip, sizeof(orig_ip));
+            std::fprintf(stderr,
+                "[ws2_32] TLS-intercept: redirecting %s:443 -> 127.0.0.1:%d "
+                "(socket 0x%x)\n",
+                orig_ip, redir_port, guest_socket);
+            sin->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            sin->sin_port        = htons(static_cast<uint16_t>(redir_port));
+            port = static_cast<u16>(redir_port);
+        }
+    }
+}
+
+/// State impl_connect's native connect and its reporting share.
+struct ConnectAttempt {
+    u32 guest_socket;
+    int native_fd;
+    const char* addr_str;
+    u16 port;
+    int host_type_for_state = 0;
+    bool was_unbound = false;
+    int rc = 0;
+    int connect_errno = 0;
+    bool event_selected_connect = false;
+};
+
+[[gnu::always_inline]] inline void connect_probe_local_state(
+    ConnectAttempt& at) {
+    socklen_t tl = sizeof(at.host_type_for_state);
+    (void)::getsockopt(at.native_fd, SOL_SOCKET, SO_TYPE, &at.host_type_for_state, &tl);
+    sockaddr_storage local{};
+    socklen_t ll = sizeof(local);
+    if (::getsockname(at.native_fd, reinterpret_cast<sockaddr*>(&local), &ll) == 0) {
+        if (local.ss_family == AF_INET) {
+            at.was_unbound = reinterpret_cast<sockaddr_in*>(&local)->sin_port == 0;
+        } else if (local.ss_family == AF_INET6) {
+            at.was_unbound = reinterpret_cast<sockaddr_in6*>(&local)->sin6_port == 0;
+        }
+    }
+}
+
+/// Diagnostic VITREO_CONNECT_WAIT_MS poll of a pending connect.
+void connect_poll_wait(ConnectAttempt& at, u64 wait_ms) {
+    struct pollfd pfd{};
+    pfd.fd = at.native_fd;
+    pfd.events = POLLOUT;
+    const IoPendingScope in_socket_request;  // GetThreadIOPendingFlag: may block
+    int pr = ::poll(&pfd, 1, static_cast<int>(wait_ms));
+    if (pr > 0 && (pfd.revents & (POLLOUT | POLLERR | POLLHUP))) {
+        int sockerr = 0;
+        socklen_t len = sizeof(sockerr);
+        if (::getsockopt(at.native_fd, SOL_SOCKET, SO_ERROR,
+                         &sockerr, &len) == 0) {
+            if (sockerr == 0 && !(pfd.revents & (POLLERR | POLLHUP))) {
+                VITREO_TRACE("[ws2_32] connect: completed via "
+                             "poll-wait (%llu ms budget)\n",
+                             (unsigned long long)wait_ms);
+                at.rc = 0;
+                at.connect_errno = 0;
+            } else {
+                if (sockerr == 0) sockerr = ECONNREFUSED;
+                VITREO_TRACE("[ws2_32] connect: poll completed with "
+                             "SO_ERROR=%d revents=0x%x\n",
+                             sockerr, pfd.revents);
+                at.connect_errno = sockerr;
+            }
+        }
+    } else if (pr == 0) {
+        VITREO_TRACE("[ws2_32] connect: poll-wait %llu ms timed out, "
+                     "returning WSAEWOULDBLOCK\n",
+                     (unsigned long long)wait_ms);
+    } else if (pr < 0) {
+        VITREO_TRACE("[ws2_32] connect: poll-wait failed errno=%d\n",
+                     errno);
+    }
+}
+
+// Nonblocking connect contract (Learn connect): return SOCKET_ERROR /
+// WSAEWOULDBLOCK immediately; completion is observed via select /
+// WSAEventSelect / getsockopt(SO_ERROR). Optional VITREO_CONNECT_WAIT_MS
+// may still poll for diagnostics (0 = Windows behaviour, the default).
+[[gnu::always_inline]] inline void connect_handle_in_progress(
+    Ws2Manager& mgr, ConnectAttempt& at) {
+    constexpr u32 kFdConnect = 0x10;
+    const auto assoc = mgr.get_event_assoc(at.guest_socket);
+    const bool awaits_fd_connect =
+        assoc.has_value() && (assoc->event_mask & kFdConnect) != 0;
+    at.event_selected_connect = awaits_fd_connect;
+
+    const u64 wait_ms =
+        switches::networking::connect_wait_ms.read_now().value;
+    // Its completion records FD_CONNECT and, on success, FD_WRITE for
+    // whatever is selected then (Learn WSAEventSelect).
+    if (at.host_type_for_state == SOCK_STREAM) {
+        mgr.mark_pending_connect(at.guest_socket);
+    }
+    if (awaits_fd_connect) {
+        ipc::ipc_log(
+            "connect %s:%u -> defer WSAEWOULDBLOCK (WSAEventSelect "
+            "FD_CONNECT event=0x%x)",
+            at.addr_str, static_cast<unsigned>(at.port),
+            assoc->event_handle);
+    }
+    if (wait_ms > 0) {
+        connect_poll_wait(at, wait_ms);
+    }
+}
+
+[[gnu::always_inline]] inline void connect_report_failure(
+    Marshaler& m, Ws2Manager& mgr, const ConnectAttempt& at) {
+    // On BSD, non-blocking connect returns EINPROGRESS.
+    // On Windows, this maps to WSAEWOULDBLOCK (10035), not WSAEINPROGRESS.
+    u32 wsa_err = (at.connect_errno == EINPROGRESS)
+                      ? WSAEWOULDBLOCK
+                      : Ws2Manager::errno_to_wsa(at.connect_errno);
+    VITREO_TRACE("[ws2_32] connect: error=%d (wsa=%u)\n",
+                 at.connect_errno, wsa_err);
+    ipc::ipc_log("connect %s:%u -> SOCKET_ERROR wsa=%u errno=%d",
+                 at.addr_str, static_cast<unsigned>(at.port), wsa_err, at.connect_errno);
+    // Learn / ws2_core_probe: a pending nonblocking connect is reported via
+    // getsockopt(SO_ERROR) as a sticky WSA code; a completed failure is
+    // latched the same way (refused_SO_ERROR / refused_SO_ERROR_again).
+    // A call rejected for the socket's state (a connect already in
+    // progress or complete, a bad argument) is not a connection failure
+    // and must not be latched: a second connect on a pending nonblocking
+    // socket used to poison SO_ERROR/select with WSAEALREADY, so the
+    // successful connect then looked failed (connect_nb_ok_select).
+    const int connect_errno = at.connect_errno;
+    const bool state_error =
+        connect_errno == EALREADY || connect_errno == EISCONN ||
+        connect_errno == EINVAL || connect_errno == EAFNOSUPPORT ||
+        connect_errno == EOPNOTSUPP || connect_errno == EFAULT ||
+        connect_errno == EBADF || connect_errno == EINTR;
+    if (!state_error) {
+        mgr.update_socket_state(at.guest_socket, [&](Ws2Manager::SocketState& s) {
+            if (wsa_err == WSAEWOULDBLOCK) {
+                s.connect_in_progress = true;
+                if (at.was_unbound) s.bound_by_connect = true;
+            } else {
+                s.connect_error = wsa_err;
+                s.connect_in_progress = false;
+            }
+        });
+    }
+    mgr.set_last_error(wsa_err);
+    m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
+    ws2_connect_diag(at.addr_str, at.port, at.rc, at.connect_errno, wsa_err,
+                     at.event_selected_connect);
+}
+
+[[gnu::always_inline]] inline void connect_report_success(
+    Marshaler& m, Ws2Manager& mgr, const ConnectAttempt& at) {
+    VITREO_TRACE("[ws2_32] connect: success\n");
+    ipc::ipc_log("connect %s:%u -> OK",
+                 at.addr_str, static_cast<unsigned>(at.port));
+    mgr.update_socket_state(at.guest_socket, [&](Ws2Manager::SocketState& s) {
+        s.connect_error = 0;
+        s.connect_in_progress = false;
+        s.peer_reset = false;
+        if (at.host_type_for_state == SOCK_STREAM) s.was_connected = true;
+        if (at.was_unbound) s.bound_by_connect = true;
+    });
+    if (at.host_type_for_state == SOCK_STREAM) {
+        mgr.note_stream_connected(at.guest_socket);
+    } else {
+        mgr.note_datagram_connected(at.guest_socket);
+    }
+    m.set_return(0);
+    ws2_connect_diag(at.addr_str, at.port, at.rc, at.connect_errno, 0,
+                     at.event_selected_connect);
 }
 
 } // namespace
@@ -86,48 +401,8 @@ void ws2::impl_connect(Marshaler& m, Ws2Manager& mgr) {
         return;
     }
     
-    // Address validation, measured (ws2_core_probe connect_short_namelen /
-    // connect_bad_family / connect_on_listener / udp_connect_unspec,
-    // ws2_corex_probe tcp*_connect_*): a name shorter than the socket's own
-    // sockaddr is WSAEFAULT (an AF_INET6 socket given a 16-byte sockaddr_in
-    // included); a family other than the socket's is WSAEAFNOSUPPORT
-    // (AF_UNSPEC included -- it is not a disconnect on Windows); a listening
-    // socket is WSAEINVAL.
-    int sock_family = AF_INET;
-    {
-        sockaddr_storage local{};
-        socklen_t ll = sizeof(local);
-        if (::getsockname(native_fd, reinterpret_cast<sockaddr*>(&local), &ll) == 0) {
-            sock_family = local.ss_family;
-        }
-    }
-    const int need_len = sock_family == AF_INET6 ? kWinSockaddrIn6Bytes
-                         : sock_family == AF_UNIX ? 2
-                                                  : 16;
-    const u16 want_family = sock_family == AF_INET6 ? kWinAfInet6
-                            : sock_family == AF_UNIX ? kWinAfUnix
-                                                     : kWinAfInet;
-    if (addr_ptr == 0 || addrlen < need_len) {
-        mgr.set_last_error(WSAEFAULT);
-        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-        return;
-    }
-    {
-        const auto fam = m.read_u16(addr_ptr);
-        if (fam.is_err()) {
-            mgr.set_last_error(WSAEFAULT);
-            m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-            return;
-        }
-        if (fam.value() != want_family) {
-            mgr.set_last_error(WSAEAFNOSUPPORT);
-            m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-            return;
-        }
-    }
-    if (mgr.is_listening(guest_socket)) {
-        mgr.set_last_error(WSAEINVAL);
-        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
+    if (!connect_validate_address(m, mgr, native_fd, guest_socket, addr_ptr,
+                                  addrlen)) {
         return;
     }
 
@@ -154,234 +429,26 @@ void ws2::impl_connect(Marshaler& m, Ws2Manager& mgr) {
     ipc::ipc_log("connect socket=0x%x -> %s:%u tid=%u",
                  guest_socket, addr_str, static_cast<unsigned>(port), guest_tid);
 
-    // Learn / ws2_core_probe: TCP INADDR_ANY or port 0 -> WSAEADDRNOTAVAIL;
-    // UDP all-zero disconnects (AF_UNSPEC); UDP INADDR_ANY+port -> ADDRNOTAVAIL.
-    {
-        bool addr_any = false;
-        if (mapped.ss.ss_family == AF_INET) {
-            const auto* sin = reinterpret_cast<const sockaddr_in*>(&mapped.ss);
-            addr_any = (sin->sin_addr.s_addr == 0);
-        } else if (mapped.ss.ss_family == AF_INET6) {
-            const auto* sin6 = reinterpret_cast<const sockaddr_in6*>(&mapped.ss);
-            const auto* b = reinterpret_cast<const u8*>(&sin6->sin6_addr);
-            addr_any = true;
-            for (int i = 0; i < 16; ++i) {
-                if (b[i] != 0) { addr_any = false; break; }
-            }
-        }
-        int host_type = 0;
-        socklen_t tl = sizeof(host_type);
-        (void)::getsockopt(native_fd, SOL_SOCKET, SO_TYPE, &host_type, &tl);
-        if (host_type == SOCK_STREAM) {
-            if (addr_any || port == 0) {
-                mgr.set_last_error(WSAEADDRNOTAVAIL);
-                m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-                return;
-            }
-        } else if (host_type == SOCK_DGRAM) {
-            if (addr_any && port == 0) {
-                // Learn connect: an all-zero address dissolves a datagram
-                // association (udp_connect_zero / udp_getpeername_after_zero).
-                // An unconnected socket gets WSAEADDRNOTAVAIL, after the
-                // implicit bind (ws2_corex_probe udp4_connect_zero_unconnected
-                // / udp4_getsockname_after_zero).
-                sockaddr_storage peer{};
-                socklen_t peer_len = sizeof(peer);
-                if (::getpeername(native_fd, reinterpret_cast<sockaddr*>(&peer),
-                                  &peer_len) != 0) {
-                    sockaddr_storage local{};
-                    socklen_t ll = sizeof(local);
-                    if (::getsockname(native_fd, reinterpret_cast<sockaddr*>(&local),
-                                      &ll) == 0) {
-                        u16 lport = 0;
-                        if (local.ss_family == AF_INET) {
-                            lport = reinterpret_cast<sockaddr_in*>(&local)->sin_port;
-                        } else if (local.ss_family == AF_INET6) {
-                            lport = reinterpret_cast<sockaddr_in6*>(&local)->sin6_port;
-                        }
-                        if (lport == 0) {
-                            // mapped already holds the family's wildcard:0.
-                            (void)::bind(native_fd,
-                                         reinterpret_cast<sockaddr*>(&mapped.ss),
-                                         mapped.len);
-                        }
-                    }
-                    mgr.set_last_error(WSAEADDRNOTAVAIL);
-                    m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-                    return;
-                }
-                // Darwin dissolves on connect(AF_UNSPEC) with a full-length
-                // sockaddr and reports EAFNOSUPPORT while doing so.
-                sockaddr_in unspec{};
-                unspec.sin_len = static_cast<u8>(sizeof(unspec));
-                unspec.sin_family = AF_UNSPEC;
-                (void)::connect(native_fd, reinterpret_cast<sockaddr*>(&unspec),
-                                sizeof(unspec));
-                m.set_return(0);
-                return;
-            }
-            if (addr_any) {
-                mgr.set_last_error(WSAEADDRNOTAVAIL);
-                m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-                return;
-            }
-        }
+    if (!connect_check_wildcard(m, mgr, native_fd, mapped, port)) return;
+
+    connect_apply_tls_redirect(mapped, port, guest_socket);
+
+    ConnectAttempt at{guest_socket, native_fd, addr_str, port};
+    connect_probe_local_state(at);
+    const IoPendingScope in_socket_request;  // GetThreadIOPendingFlag: may block
+    at.rc = ws2_host_connect(mgr, guest_socket, native_fd,
+                             reinterpret_cast<sockaddr*>(&mapped.ss), mapped.len);
+    at.connect_errno = errno;
+    at.event_selected_connect = false;
+
+    if (at.rc < 0 && at.connect_errno == EINPROGRESS) {
+        connect_handle_in_progress(mgr, at);
     }
 
-    // VITREO_TLS_REDIRECT_PORT=<port>: redirect all port-443 connects to
-    // 127.0.0.1:<port>.  Used by the tls_intercept_server diagnostic tool.
-    {
-        const char* redir = std::getenv("VITREO_TLS_REDIRECT_PORT");
-        if (redir && port == 443 && mapped.ss.ss_family == AF_INET) {
-            int redir_port = std::atoi(redir);
-            if (redir_port > 0 && redir_port <= 65535) {
-                auto* sin = reinterpret_cast<sockaddr_in*>(&mapped.ss);
-                char orig_ip[INET_ADDRSTRLEN] = {};
-                inet_ntop(AF_INET, &sin->sin_addr, orig_ip, sizeof(orig_ip));
-                std::fprintf(stderr,
-                    "[ws2_32] TLS-intercept: redirecting %s:443 -> 127.0.0.1:%d "
-                    "(socket 0x%x)\n",
-                    orig_ip, redir_port, guest_socket);
-                sin->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-                sin->sin_port        = htons(static_cast<uint16_t>(redir_port));
-                port = static_cast<u16>(redir_port);
-            }
-        }
-    }
-
-    int host_type_for_state = 0;
-    bool was_unbound = false;
-    {
-        socklen_t tl = sizeof(host_type_for_state);
-        (void)::getsockopt(native_fd, SOL_SOCKET, SO_TYPE, &host_type_for_state, &tl);
-        sockaddr_storage local{};
-        socklen_t ll = sizeof(local);
-        if (::getsockname(native_fd, reinterpret_cast<sockaddr*>(&local), &ll) == 0) {
-            if (local.ss_family == AF_INET) {
-                was_unbound = reinterpret_cast<sockaddr_in*>(&local)->sin_port == 0;
-            } else if (local.ss_family == AF_INET6) {
-                was_unbound = reinterpret_cast<sockaddr_in6*>(&local)->sin6_port == 0;
-            }
-        }
-    }
-    int rc = ::connect(native_fd, reinterpret_cast<sockaddr*>(&mapped.ss),
-                       mapped.len);
-    int connect_errno = errno;
-    bool event_selected_connect = false;
-
-    // Nonblocking connect contract (Learn connect): return SOCKET_ERROR /
-    // WSAEWOULDBLOCK immediately; completion is observed via select /
-    // WSAEventSelect / getsockopt(SO_ERROR). Optional VITREO_CONNECT_WAIT_MS
-    // may still poll for diagnostics (0 = Windows behaviour, the default).
-    if (rc < 0 && connect_errno == EINPROGRESS) {
-        constexpr u32 kFdConnect = 0x10;
-        const auto assoc = mgr.get_event_assoc(guest_socket);
-        const bool awaits_fd_connect =
-            assoc.has_value() && (assoc->event_mask & kFdConnect) != 0;
-        event_selected_connect = awaits_fd_connect;
-
-        const u64 wait_ms = env_u64_or("VITREO_CONNECT_WAIT_MS", 0);
-        // Its completion records FD_CONNECT and, on success, FD_WRITE for
-        // whatever is selected then (Learn WSAEventSelect).
-        if (host_type_for_state == SOCK_STREAM) {
-            mgr.mark_pending_connect(guest_socket);
-        }
-        if (awaits_fd_connect) {
-            ipc::ipc_log(
-                "connect %s:%u -> defer WSAEWOULDBLOCK (WSAEventSelect "
-                "FD_CONNECT event=0x%x)",
-                addr_str, static_cast<unsigned>(port),
-                assoc->event_handle);
-        }
-        if (wait_ms > 0) {
-            struct pollfd pfd{};
-            pfd.fd = native_fd;
-            pfd.events = POLLOUT;
-            int pr = ::poll(&pfd, 1, static_cast<int>(wait_ms));
-            if (pr > 0 && (pfd.revents & (POLLOUT | POLLERR | POLLHUP))) {
-                int sockerr = 0;
-                socklen_t len = sizeof(sockerr);
-                if (::getsockopt(native_fd, SOL_SOCKET, SO_ERROR,
-                                 &sockerr, &len) == 0) {
-                    if (sockerr == 0 && !(pfd.revents & (POLLERR | POLLHUP))) {
-                        VITREO_TRACE("[ws2_32] connect: completed via "
-                                     "poll-wait (%llu ms budget)\n",
-                                     (unsigned long long)wait_ms);
-                        rc = 0;
-                        connect_errno = 0;
-                    } else {
-                        if (sockerr == 0) sockerr = ECONNREFUSED;
-                        VITREO_TRACE("[ws2_32] connect: poll completed with "
-                                     "SO_ERROR=%d revents=0x%x\n",
-                                     sockerr, pfd.revents);
-                        connect_errno = sockerr;
-                    }
-                }
-            } else if (pr == 0) {
-                VITREO_TRACE("[ws2_32] connect: poll-wait %llu ms timed out, "
-                             "returning WSAEWOULDBLOCK\n",
-                             (unsigned long long)wait_ms);
-            } else if (pr < 0) {
-                VITREO_TRACE("[ws2_32] connect: poll-wait failed errno=%d\n",
-                             errno);
-            }
-        }
-    }
-
-    if (rc < 0) {
-        // On BSD, non-blocking connect returns EINPROGRESS.
-        // On Windows, this maps to WSAEWOULDBLOCK (10035), not WSAEINPROGRESS.
-        u32 wsa_err = (connect_errno == EINPROGRESS)
-                          ? WSAEWOULDBLOCK
-                          : Ws2Manager::errno_to_wsa(connect_errno);
-        VITREO_TRACE("[ws2_32] connect: error=%d (wsa=%u)\n",
-                     connect_errno, wsa_err);
-        ipc::ipc_log("connect %s:%u -> SOCKET_ERROR wsa=%u errno=%d",
-                     addr_str, static_cast<unsigned>(port), wsa_err, connect_errno);
-        // Learn / ws2_core_probe: a pending nonblocking connect is reported via
-        // getsockopt(SO_ERROR) as a sticky WSA code; a completed failure is
-        // latched the same way (refused_SO_ERROR / refused_SO_ERROR_again).
-        // A call rejected for the socket's state (a connect already in
-        // progress or complete, a bad argument) is not a connection failure
-        // and must not be latched: a second connect on a pending nonblocking
-        // socket used to poison SO_ERROR/select with WSAEALREADY, so the
-        // successful connect then looked failed (connect_nb_ok_select).
-        const bool state_error =
-            connect_errno == EALREADY || connect_errno == EISCONN ||
-            connect_errno == EINVAL || connect_errno == EAFNOSUPPORT ||
-            connect_errno == EOPNOTSUPP || connect_errno == EFAULT ||
-            connect_errno == EBADF || connect_errno == EINTR;
-        if (!state_error) {
-            mgr.update_socket_state(guest_socket, [&](Ws2Manager::SocketState& s) {
-                if (wsa_err == WSAEWOULDBLOCK) {
-                    s.connect_in_progress = true;
-                    if (was_unbound) s.bound_by_connect = true;
-                } else {
-                    s.connect_error = wsa_err;
-                    s.connect_in_progress = false;
-                }
-            });
-        }
-        mgr.set_last_error(wsa_err);
-        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-        ws2_connect_diag(addr_str, port, rc, connect_errno, wsa_err,
-                         event_selected_connect);
+    if (at.rc < 0) {
+        connect_report_failure(m, mgr, at);
     } else {
-        VITREO_TRACE("[ws2_32] connect: success\n");
-        ipc::ipc_log("connect %s:%u -> OK",
-                     addr_str, static_cast<unsigned>(port));
-        mgr.update_socket_state(guest_socket, [&](Ws2Manager::SocketState& s) {
-            s.connect_error = 0;
-            s.connect_in_progress = false;
-            if (host_type_for_state == SOCK_STREAM) s.was_connected = true;
-            if (was_unbound) s.bound_by_connect = true;
-        });
-        if (host_type_for_state == SOCK_STREAM) {
-            mgr.note_stream_connected(guest_socket);
-        }
-        m.set_return(0);
-        ws2_connect_diag(addr_str, port, rc, connect_errno, 0,
-                         event_selected_connect);
+        connect_report_success(m, mgr, at);
     }
 }
 
@@ -457,7 +524,7 @@ void ws2::impl_recv(Marshaler& m, Ws2Manager& mgr) {
             host_buf.resize(host_len);
         }
         auto dg = recv_datagram_msg(
-            native_fd, host_len > 0 ? host_buf.data() : nullptr,
+            mgr, guest_socket, native_fd, host_len > 0 ? host_buf.data() : nullptr,
             host_len, native_flags, false);
         if (dg.failed) {
             u32 wsa_err = ws2_io_error(mgr, guest_socket, native_fd, dg.sys_errno, false);
@@ -511,6 +578,7 @@ void ws2::impl_recv(Marshaler& m, Ws2Manager& mgr) {
     const bool perf = ws2_perf_enabled();
     auto recv_start = std::chrono::steady_clock::time_point{};
     if (perf) recv_start = std::chrono::steady_clock::now();
+    const IoPendingScope in_socket_request;  // GetThreadIOPendingFlag: may block
     ssize_t rc = ::recv(native_fd, host_buf.data(), host_len, native_flags);
     if (perf) {
         s_ws2_perf_stats.recv_calls.fetch_add(1, std::memory_order_relaxed);
@@ -578,9 +646,9 @@ void ws2::impl_recv(Marshaler& m, Ws2Manager& mgr) {
 
             // Verification mode: read guest memory back and byte-compare to
             // host_buf. If they ever differ, our guest-memory write path is
-            // corrupting data on the way in — the symptom of a download that
+            // corrupting data on the way in -- the symptom of a download that
             // fails its content-hash check.
-            static const bool verify_mem = (std::getenv("VITREO_RECV_VERIFY") != nullptr);
+            const bool verify_mem = switches::networking::recv_verify.enabled();
             if (verify_mem) {
                 std::vector<Byte> verify_buf(static_cast<size_t>(rc));
                 auto vr = m.memory().read_bytes(buf_ptr, verify_buf.data(),
@@ -647,4 +715,4 @@ void ws2::impl_recv(Marshaler& m, Ws2Manager& mgr) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ws2_32

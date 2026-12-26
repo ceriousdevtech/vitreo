@@ -13,12 +13,13 @@
 
 #include "winapi/msvcrt/text/crt_string.hpp"
 
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/msvcrt/memory/crt_memory.hpp"
 
 #include <limits>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 namespace {
 
@@ -309,53 +310,61 @@ u64 case_inplace(Marshaler& m, CrtMemoryManager& mm, usize width, bool lower) {
     return str.base;
 }
 
+template <u32 (*Fn)(Marshaler&, CrtMemoryManager&, usize), usize Width>
+void crt_secure_string_export(Marshaler& m, CrtMemoryManager& mm) {
+    m.set_return(Fn(m, mm, Width));
+}
+
+template <usize Width, bool Lower>
+void crt_case_inplace_export(Marshaler& m, CrtMemoryManager& mm) {
+    m.set_return(case_inplace(m, mm, Width, Lower));
+}
+
+template <usize Width, bool Lower>
+void crt_case_s_export(Marshaler& m, CrtMemoryManager& mm) {
+    m.set_return(case_s(m, mm, Width, Lower));
+}
+
+// errno_t _makepath_s(char* path, size_t count, drive, dir, fname, ext)
+// void _makepath(char* path, drive, dir, fname, ext)  (+ wide forms)
+template <usize Width>
+void crt_makepath_s_export(Marshaler& m, CrtMemoryManager& mm) {
+    m.set_return(makepath(m, mm, Width, true));
+}
+
+template <usize Width>
+void crt_makepath_export(Marshaler& m, CrtMemoryManager& mm) {
+    (void)makepath(m, mm, Width, false);
+}
+
+constexpr ExportRow<CrtMemoryManager> kSecureStringExports[] = {
+    row<CrtMemoryManager, crt_secure_string_export<tcscpy_s, 1>>("strcpy_s", 0, 0),
+    row<CrtMemoryManager, crt_secure_string_export<tcscpy_s, 2>>("wcscpy_s", 0, 0),
+    row<CrtMemoryManager, crt_secure_string_export<tcscat_s, 1>>("strcat_s", 0, 0),
+    row<CrtMemoryManager, crt_secure_string_export<tcscat_s, 2>>("wcscat_s", 0, 0),
+    row<CrtMemoryManager, crt_secure_string_export<tcsncpy_s, 1>>("strncpy_s", 0, 0),
+    row<CrtMemoryManager, crt_secure_string_export<tcsncpy_s, 2>>("wcsncpy_s", 0, 0),
+    row<CrtMemoryManager, crt_secure_string_export<tcsncat_s, 1>>("strncat_s", 0, 0),
+    row<CrtMemoryManager, crt_secure_string_export<tcsncat_s, 2>>("wcsncat_s", 0, 0),
+    row<CrtMemoryManager, crt_case_inplace_export<1, true>>("_strlwr", 0, 0),
+    row<CrtMemoryManager, crt_case_s_export<1, true>>("_strlwr_s", 0, 0),
+    row<CrtMemoryManager, crt_case_inplace_export<1, false>>("_strupr", 0, 0),
+    row<CrtMemoryManager, crt_case_s_export<1, false>>("_strupr_s", 0, 0),
+    row<CrtMemoryManager, crt_case_inplace_export<2, true>>("_wcslwr", 0, 0),
+    row<CrtMemoryManager, crt_case_s_export<2, true>>("_wcslwr_s", 0, 0),
+    row<CrtMemoryManager, crt_case_inplace_export<2, false>>("_wcsupr", 0, 0),
+    row<CrtMemoryManager, crt_case_s_export<2, false>>("_wcsupr_s", 0, 0),
+    row<CrtMemoryManager, crt_makepath_s_export<1>>("_makepath_s", 0, 0),
+    row<CrtMemoryManager, crt_makepath_export<1>>("_makepath", 0, 0),
+    row<CrtMemoryManager, crt_makepath_s_export<2>>("_wmakepath_s", 0, 0),
+    row<CrtMemoryManager, crt_makepath_export<2>>("_wmakepath", 0, 0),
+};
+
 } // namespace
 
 void add_crt_secure_string_exports(DllExports& exports, CrtMemoryManager& mm) {
-    struct Row {
-        const char* name;
-        u32 (*fn)(Marshaler&, CrtMemoryManager&, usize);
-        usize width;
-    };
-    static constexpr Row kRows[] = {
-        {"strcpy_s", tcscpy_s, 1},   {"wcscpy_s", tcscpy_s, 2},
-        {"strcat_s", tcscat_s, 1},   {"wcscat_s", tcscat_s, 2},
-        {"strncpy_s", tcsncpy_s, 1}, {"wcsncpy_s", tcsncpy_s, 2},
-        {"strncat_s", tcsncat_s, 1}, {"wcsncat_s", tcsncat_s, 2},
-    };
-    for (const Row& row : kRows) {
-        const Row r = row;
-        exports.entries.push_back({r.name, 0, [r, &mm](Marshaler& m) {
-            m.set_return(r.fn(m, mm, r.width));
-        }, 0});
-    }
-    struct CaseRow {
-        const char* inplace;
-        const char* secure;
-        usize width;
-        bool lower;
-    };
-    static constexpr CaseRow kCase[] = {
-        {"_strlwr", "_strlwr_s", 1, true},  {"_strupr", "_strupr_s", 1, false},
-        {"_wcslwr", "_wcslwr_s", 2, true},  {"_wcsupr", "_wcsupr_s", 2, false},
-    };
-    for (const CaseRow& row : kCase) {
-        const CaseRow c = row;
-        exports.entries.push_back({c.inplace, 0, [c, &mm](Marshaler& m) {
-            m.set_return(case_inplace(m, mm, c.width, c.lower));
-        }, 0});
-        exports.entries.push_back({c.secure, 0, [c, &mm](Marshaler& m) {
-            m.set_return(case_s(m, mm, c.width, c.lower));
-        }, 0});
-    }
-    // errno_t _makepath_s(char* path, size_t count, drive, dir, fname, ext)
-    // void _makepath(char* path, drive, dir, fname, ext)  (+ wide forms)
-    for (const usize width : {usize{1}, usize{2}}) {
-        exports.entries.push_back({width == 1 ? "_makepath_s" : "_wmakepath_s", 0,
-            [width, &mm](Marshaler& m) { m.set_return(makepath(m, mm, width, true)); }, 0});
-        exports.entries.push_back({width == 1 ? "_makepath" : "_wmakepath", 0,
-            [width, &mm](Marshaler& m) { (void)makepath(m, mm, width, false); }, 0});
-    }
+    append_rows(exports, kSecureStringExports, mm);
 }
 
-} // namespace vitreo::winapi
+
+} // namespace vitreo::winapi::msvcrt

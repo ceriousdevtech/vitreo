@@ -42,22 +42,22 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 GuestAddr D3D11Manager::create_shader_resource_view(
     GuestAddr device_owner, GuestAddr texture_address, u32 format,
     u32 view_dimension, u32 most_detailed_mip, u32 mip_levels,
     u32 first_array_slice, u32 array_size) {
-    auto texture = m_textures.find(texture_address);
-    if (texture == m_textures.end() ||
-        texture->second.device_owner != device_owner ||
-        (texture->second.desc.bind_flags & D3D11_BIND_SHADER_RESOURCE) == 0 ||
+    auto texture = m_textures.find_live(texture_address);
+    if (texture == nullptr ||
+        texture->device_owner != device_owner ||
+        (texture->desc.bind_flags & D3D11_BIND_SHADER_RESOURCE) == 0 ||
         mip_levels == 0 ||
-        most_detailed_mip >= texture->second.desc.mip_levels ||
-        mip_levels > texture->second.desc.mip_levels - most_detailed_mip ||
+        most_detailed_mip >= texture->desc.mip_levels ||
+        mip_levels > texture->desc.mip_levels - most_detailed_mip ||
         array_size == 0 ||
-        first_array_slice >= texture->second.desc.array_size ||
-        array_size > texture->second.desc.array_size - first_array_slice ||
+        first_array_slice >= texture->desc.array_size ||
+        array_size > texture->desc.array_size - first_array_slice ||
         !ensure_storage()) {
         return 0;
     }
@@ -80,10 +80,10 @@ GuestAddr D3D11Manager::create_shader_resource_view(
     view.first_array_slice = first_array_slice;
     view.array_size = array_size;
     m_shader_resource_views.emplace(address, std::move(view));
-    ++m_srv_set_generation;
+    m_srv_set_generation.fetch_add(1, std::memory_order_acq_rel);
     // The application's creation reference holds the device.
     acquire_parent(device_owner);
-    ++texture->second.ref_count;
+    (void)texture->ref_count.retain();
     return address;
 }
 
@@ -91,11 +91,11 @@ GuestAddr D3D11Manager::create_buffer_shader_resource_view(
     GuestAddr device_owner, GuestAddr buffer_address, u32 format,
     u32 view_dimension, u32 first_element, u32 num_elements,
     u32 element_bytes,
-    std::shared_ptr<graphics::BackendTextureBuffer> texture_buffer) {
-    auto buffer = m_buffers.find(buffer_address);
-    if (buffer == m_buffers.end() ||
-        buffer->second.device_owner != device_owner ||
-        (buffer->second.desc.bind_flags & D3D11_BIND_SHADER_RESOURCE) == 0 ||
+    std::shared_ptr<::vitreo::graphics::BackendTextureBuffer> texture_buffer) {
+    auto buffer = m_buffers.find_live(buffer_address);
+    if (buffer == nullptr ||
+        buffer->device_owner != device_owner ||
+        (buffer->desc.bind_flags & D3D11_BIND_SHADER_RESOURCE) == 0 ||
         num_elements == 0 || element_bytes == 0 ||
         !ensure_storage()) {
         return 0;
@@ -119,10 +119,10 @@ GuestAddr D3D11Manager::create_buffer_shader_resource_view(
     view.element_bytes = element_bytes;
     view.texture_buffer = std::move(texture_buffer);
     m_shader_resource_views.emplace(address, std::move(view));
-    ++m_srv_set_generation;
+    m_srv_set_generation.fetch_add(1, std::memory_order_acq_rel);
     // The application's creation reference holds the device.
     acquire_parent(device_owner);
-    ++buffer->second.ref_count;
+    (void)buffer->ref_count.retain();
     return address;
 }
 
@@ -130,11 +130,11 @@ GuestAddr D3D11Manager::create_buffer_unordered_access_view(
     GuestAddr device_owner, GuestAddr buffer_address, u32 format,
     u32 view_dimension, u32 first_element, u32 num_elements,
     u32 element_bytes, u32 buffer_flags,
-    std::shared_ptr<graphics::BackendTextureBuffer> texture_buffer) {
-    auto buffer = m_buffers.find(buffer_address);
-    if (buffer == m_buffers.end() ||
-        buffer->second.device_owner != device_owner ||
-        (buffer->second.desc.bind_flags & D3D11_BIND_UNORDERED_ACCESS) == 0 ||
+    std::shared_ptr<::vitreo::graphics::BackendTextureBuffer> texture_buffer) {
+    auto buffer = m_buffers.find_live(buffer_address);
+    if (buffer == nullptr ||
+        buffer->device_owner != device_owner ||
+        (buffer->desc.bind_flags & D3D11_BIND_UNORDERED_ACCESS) == 0 ||
         num_elements == 0 || element_bytes == 0 ||
         !ensure_storage()) {
         return 0;
@@ -157,7 +157,7 @@ GuestAddr D3D11Manager::create_buffer_unordered_access_view(
         // Four bytes of GPU storage for the hidden counter. It has to be a real
         // buffer, not a number in this record: the shader increments it and
         // CopyStructureCount reads it, and both happen on the GPU timeline.
-        graphics::BackendBufferDesc counter_desc{};
+        ::vitreo::graphics::BackendBufferDesc counter_desc{};
         counter_desc.byte_width = sizeof(u32);
         counter_desc.unordered_access = true;
         counter_desc.shader_resource = true;
@@ -174,7 +174,7 @@ GuestAddr D3D11Manager::create_buffer_unordered_access_view(
     m_unordered_access_views.emplace(address, std::move(view));
     // The application's creation reference holds the device.
     acquire_parent(device_owner);
-    ++buffer->second.ref_count;
+    (void)buffer->ref_count.retain();
     return address;
 }
 
@@ -184,26 +184,26 @@ bool D3D11Manager::apply_uav_initial_count(GuestAddr view_address,
     // APPEND or COUNTER view. Anything else is silently ignored by the runtime,
     // so a guest passing counts for plain UAVs must not fail here.
     if (initial_count == 0xFFFFFFFFu) return true;
-    auto view = m_unordered_access_views.find(view_address);
-    if (view == m_unordered_access_views.end() || !view->second.counter) {
+    auto view = m_unordered_access_views.find_live(view_address);
+    if (view == nullptr || !view->counter) {
         return true;
     }
     // On the command timeline, like every other write to the counter: a
     // CopyStructureCount recorded before this rebind must still read the
     // count the earlier dispatches left (a09b probe [append/consume]: 9, not
     // the new 7). Writing the Shared counter from the CPU here overtook it.
-    graphics::BackendBufferDesc value_desc{};
+    ::vitreo::graphics::BackendBufferDesc value_desc{};
     value_desc.byte_width = sizeof(u32);
     auto value = m_backend.create_buffer(value_desc, &initial_count);
     if (!value || !value->valid()) return false;
-    return m_backend.copy_buffer_region(view->second.counter.get(), 0,
+    return m_backend.copy_buffer_region(view->counter.get(), 0,
                                         value.get(), 0, sizeof(u32));
 }
 
 GuestAddr D3D11Manager::create_unordered_access_view(
     GuestAddr device_owner, GuestAddr texture_address, u32 format,
     u32 view_dimension, u32 mip_slice, u32 first_w_slice, u32 w_size) {
-    auto texture = m_textures.find(texture_address);
+    auto texture = m_textures.find_live(texture_address);
     // Learn D3D11_TEX3D_UAV: a volume view selects a mip and a W-slice
     // window of it, bounded by that mip's depth (WSize -1 = every remaining
     // slice). The dimension is a resource property: TEXTURE3D only over a
@@ -212,8 +212,8 @@ GuestAddr D3D11Manager::create_unordered_access_view(
     const bool linear_view =
         view_dimension == D3D11_UAV_DIMENSION_TEXTURE1D ||
         view_dimension == D3D11_UAV_DIMENSION_TEXTURE1DARRAY;
-    const u32 mip_depth = texture == m_textures.end() || !volume_view ? 1u
-        : std::max(1u, texture->second.volume_desc.depth >> mip_slice);
+    const u32 mip_depth = texture == nullptr || !volume_view ? 1u
+        : std::max(1u, texture->volume_desc.depth >> mip_slice);
     if (volume_view && w_size == 0xFFFFFFFFu) {
         w_size = first_w_slice < mip_depth ? mip_depth - first_w_slice : 0u;
     }
@@ -222,14 +222,14 @@ GuestAddr D3D11Manager::create_unordered_access_view(
     const bool array_view =
         view_dimension == D3D11_UAV_DIMENSION_TEXTURE1DARRAY ||
         view_dimension == D3D11_UAV_DIMENSION_TEXTURE2DARRAY;
-    if (texture == m_textures.end() ||
-        texture->second.device_owner != device_owner ||
-        (texture->second.desc.bind_flags & D3D11_BIND_UNORDERED_ACCESS) == 0 ||
-        volume_view != texture->second.volume ||
-        (volume_view && !texture->second.backend_3d) ||
+    if (texture == nullptr ||
+        texture->device_owner != device_owner ||
+        (texture->desc.bind_flags & D3D11_BIND_UNORDERED_ACCESS) == 0 ||
+        volume_view != texture->volume ||
+        (volume_view && !texture->backend_3d) ||
         (volume_view && (w_size == 0 || first_w_slice >= mip_depth ||
                          w_size > mip_depth - first_w_slice)) ||
-        texture->second.desc.sample_count != 1 ||
+        texture->desc.sample_count != 1 ||
         // A 1D view names a 1D resource and a 2D view a 2D one, in both
         // directions. The backing texture for a Texture1D really is a height-1
         // 2D one, so accepting a 2D view of it would work here and then bind to
@@ -237,22 +237,22 @@ GuestAddr D3D11Manager::create_unordered_access_view(
         (!linear_view && !volume_view &&
          view_dimension != D3D11_UAV_DIMENSION_TEXTURE2D &&
          view_dimension != D3D11_UAV_DIMENSION_TEXTURE2DARRAY) ||
-        (linear_view != texture->second.linear) ||
+        (linear_view != texture->linear) ||
         (array_view && !uav_array_window_valid(
-                           texture->second.desc.array_size, first_w_slice,
+                           texture->desc.array_size, first_w_slice,
                            w_size)) ||
-        mip_slice >= texture->second.desc.mip_levels ||
+        mip_slice >= texture->desc.mip_levels ||
         // Learn D3D11_UNORDERED_ACCESS_VIEW_DESC: a view of a typeless
         // resource supplies the interpretation, so the view format only has
-        // to be a typed member of the resource's DXGI family — requiring
+        // to be a typed member of the resource's DXGI family -- requiring
         // equality refused every UAV over a typeless render target, which is
         // how an engine declares one resource it both renders and computes
         // into. A 32-bit typeless texture also takes an R32 cast (spec
         // §5.3.9.5), which the backend binds as a pixel-format view.
-        (dxgi_format_has_video_views(texture->second.desc.format)
-             ? dxgi_video_view_plane(texture->second.desc.format, format,
+        (dxgi_format_has_video_views(texture->desc.format)
+             ? dxgi_video_view_plane(texture->desc.format, format,
                                      true) < 0
-             : !dxgi_uav_view_compatible(texture->second.desc.format,
+             : !dxgi_uav_view_compatible(texture->desc.format,
                                          format)) ||
         !ensure_storage()) {
         return 0;
@@ -271,28 +271,28 @@ GuestAddr D3D11Manager::create_unordered_access_view(
     if (array_view) {
         view.first_array_slice = first_w_slice;
         view.array_size = w_size == 0xFFFFFFFFu
-            ? texture->second.desc.array_size - first_w_slice
+            ? texture->desc.array_size - first_w_slice
             : w_size;
     }
     m_unordered_access_views.emplace(address, std::move(view));
     // The application's creation reference holds the device.
     acquire_parent(device_owner);
-    ++texture->second.ref_count;
+    (void)texture->ref_count.retain();
     return address;
 }
 
 GuestAddr D3D11Manager::create_buffer_render_target_view(
     GuestAddr device_owner, GuestAddr buffer_address, u32 format,
     u32 first_element, u32 num_elements, u32 element_bytes) {
-    auto buffer = m_buffers.find(buffer_address);
-    if (buffer == m_buffers.end() ||
-        buffer->second.device_owner != device_owner ||
-        (buffer->second.desc.bind_flags & D3D11_BIND_RENDER_TARGET) == 0 ||
-        !buffer->second.backend || num_elements == 0 || element_bytes == 0 ||
+    auto buffer = m_buffers.find_live(buffer_address);
+    if (buffer == nullptr ||
+        buffer->device_owner != device_owner ||
+        (buffer->desc.bind_flags & D3D11_BIND_RENDER_TARGET) == 0 ||
+        !buffer->backend || num_elements == 0 || element_bytes == 0 ||
         !ensure_storage()) {
         return 0;
     }
-    graphics::BackendTexture2DDesc proxy{};
+    ::vitreo::graphics::BackendTexture2DDesc proxy{};
     proxy.width = num_elements;
     proxy.height = 1;
     proxy.mip_levels = proxy.array_size = 1;
@@ -314,27 +314,27 @@ GuestAddr D3D11Manager::create_buffer_render_target_view(
     m_render_target_views.emplace(address, std::move(view));
     // The application's creation reference holds the device.
     acquire_parent(device_owner);
-    ++buffer->second.ref_count;
+    (void)buffer->ref_count.retain();
     return address;
 }
 
 bool D3D11Manager::sync_buffer_render_target(const RenderTargetView& view,
                                              bool into_proxy) {
-    auto buffer = m_buffers.find(view.buffer);
-    if (buffer == m_buffers.end() || !buffer->second.backend ||
+    auto buffer = m_buffers.find_live(view.buffer);
+    if (buffer == nullptr || !buffer->backend ||
         !view.buffer_proxy) {
         return false;
     }
     const u64 texel =
-        graphics::format_table(view.buffer_proxy->desc().pixel_format)
+        ::vitreo::graphics::format_table(view.buffer_proxy->desc().pixel_format)
             .bytes_per_pixel;
     if (!m_backend.copy_buffer_texture_row(
-            buffer->second.backend.get(), texel * view.first_element,
+            buffer->backend.get(), texel * view.first_element,
             view.buffer_proxy.get(), view.num_elements, into_proxy)) {
         return false;
     }
-    if (!into_proxy) buffer->second.gpu_newer = true;
-    note_gpu_use(buffer->second);
+    if (!into_proxy) buffer->gpu_newer = true;
+    note_gpu_use((*buffer));
     return true;
 }
 
@@ -342,21 +342,21 @@ GuestAddr D3D11Manager::create_render_target_view(
     GuestAddr device_owner, GuestAddr texture_address, u32 format,
     u32 view_dimension, u32 mip_slice,
     u32 first_array_slice, u32 array_size) {
-    auto texture = m_textures.find(texture_address);
+    auto texture = m_textures.find_live(texture_address);
     // A Texture3D view's window addresses W slices of the selected mip, so it
-    // is bounded by the volume's depth rather than by the array size — the one
+    // is bounded by the volume's depth rather than by the array size -- the one
     // structural difference from every 2D view shape.
     const bool volume_view = view_dimension == D3D11_RTV_DIMENSION_TEXTURE3D;
     const u32 slice_limit =
-        texture == m_textures.end() ? 0u
+        texture == nullptr ? 0u
         : volume_view
-            ? std::max(1u, texture->second.volume_desc.depth >> mip_slice)
-            : texture->second.desc.array_size;
-    if (texture == m_textures.end() ||
-        texture->second.device_owner != device_owner ||
-        (texture->second.desc.bind_flags & D3D11_BIND_RENDER_TARGET) == 0 ||
-        volume_view != texture->second.volume ||
-        (volume_view && !texture->second.backend_3d) ||
+            ? std::max(1u, texture->volume_desc.depth >> mip_slice)
+            : texture->desc.array_size;
+    if (texture == nullptr ||
+        texture->device_owner != device_owner ||
+        (texture->desc.bind_flags & D3D11_BIND_RENDER_TARGET) == 0 ||
+        volume_view != texture->volume ||
+        (volume_view && !texture->backend_3d) ||
         (view_dimension != D3D11_RTV_DIMENSION_TEXTURE2D &&
          view_dimension != D3D11_RTV_DIMENSION_TEXTURE2DARRAY &&
          view_dimension != D3D11_RTV_DIMENSION_TEXTURE2DMS &&
@@ -369,8 +369,8 @@ GuestAddr D3D11Manager::create_render_target_view(
         // a register that cannot address what the guest asked for.
         ((view_dimension == D3D11_RTV_DIMENSION_TEXTURE1D ||
           view_dimension == D3D11_RTV_DIMENSION_TEXTURE1DARRAY) !=
-         texture->second.linear) ||
-        mip_slice >= texture->second.desc.mip_levels ||
+         texture->linear) ||
+        mip_slice >= texture->desc.mip_levels ||
         array_size == 0 ||
         first_array_slice >= slice_limit ||
         array_size > slice_limit - first_array_slice ||
@@ -383,7 +383,7 @@ GuestAddr D3D11Manager::create_render_target_view(
             "found=%d dimension=%u mip=%u first=%u count=%u "
             "next_object=0x%llx chunk_end=0x%llx live_views=%zu\n",
             static_cast<unsigned long long>(texture_address),
-            texture != m_textures.end(), view_dimension, mip_slice,
+            texture != nullptr, view_dimension, mip_slice,
             first_array_slice, array_size,
             static_cast<unsigned long long>(m_next_object),
             static_cast<unsigned long long>(m_region_end),
@@ -396,7 +396,7 @@ GuestAddr D3D11Manager::create_render_target_view(
     view.interface_address = address;
     view.device_owner = device_owner;
     view.texture = texture_address;
-    view.format = format == 0 ? texture->second.desc.format : format;
+    view.format = format == 0 ? texture->desc.format : format;
     view.view_dimension = view_dimension;
     view.mip_slice = mip_slice;
     view.first_array_slice = first_array_slice;
@@ -404,7 +404,7 @@ GuestAddr D3D11Manager::create_render_target_view(
     m_render_target_views.emplace(address, std::move(view));
     // The application's creation reference holds the device.
     acquire_parent(device_owner);
-    ++texture->second.ref_count;
+    (void)texture->ref_count.retain();
     return address;
 }
 
@@ -412,10 +412,10 @@ GuestAddr D3D11Manager::create_depth_stencil_view(
     GuestAddr device_owner, GuestAddr texture_address, u32 format,
     u32 view_dimension, u32 flags, u32 mip_slice,
     u32 first_array_slice, u32 array_size) {
-    auto texture = m_textures.find(texture_address);
-    if (texture == m_textures.end() ||
-        texture->second.device_owner != device_owner ||
-        (texture->second.desc.bind_flags & D3D11_BIND_DEPTH_STENCIL) == 0 ||
+    auto texture = m_textures.find_live(texture_address);
+    if (texture == nullptr ||
+        texture->device_owner != device_owner ||
+        (texture->desc.bind_flags & D3D11_BIND_DEPTH_STENCIL) == 0 ||
         !ensure_storage()) {
         return 0;
     }
@@ -425,7 +425,7 @@ GuestAddr D3D11Manager::create_depth_stencil_view(
     view.interface_address = address;
     view.device_owner = device_owner;
     view.texture = texture_address;
-    view.format = format == 0 ? texture->second.desc.format : format;
+    view.format = format == 0 ? texture->desc.format : format;
     view.view_dimension = view_dimension;
     view.flags = flags;
     view.mip_slice = mip_slice;
@@ -434,7 +434,7 @@ GuestAddr D3D11Manager::create_depth_stencil_view(
     m_depth_stencil_views.emplace(address, std::move(view));
     // The application's creation reference holds the device.
     acquire_parent(device_owner);
-    ++texture->second.ref_count;
+    (void)texture->ref_count.retain();
     return address;
 }
 
@@ -457,4 +457,4 @@ GuestAddr D3D11Manager::create_query(
     return address;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

@@ -570,6 +570,186 @@ bool Lowerer::emit_transcendental(u32 opcode, const DxilInstruction& inst) {
     return malformed("not a transcendental");
 }
 
+bool Lowerer::emit_calculate_lod(u32 opcode, const DxilInstruction& inst, ShaderStage st) {
+    const auto arg = [&](usize k) { return inst.operands[1 + k]; };
+    if (st == ShaderStage::Compute) {
+        bool status_done = false;
+        return emit_quad_sample(opcode, inst, status_done);
+    }
+    if (st != ShaderStage::Fragment) return unimplemented("CalculateLOD outside the pixel and compute stages");
+    Handle h, smp;
+    if (!handle_of(arg(1), h) || !handle_of(arg(2), smp)) return false;
+    u32 clamped = 0;
+    if (!const_u32(arg(6), clamped)) return malformed("non-constant CalculateLOD clamp");
+    u32 coords = 0;
+    coords_vector({arg(3), arg(4), arg(5)}, coords);
+    const u32 r = fresh_vector();
+    const Operand rd = dst_temp(r, 0x3);
+    const Operand c = src_temp(coords, 0xE4);
+    const Operand res = resource_src(h);
+    const Operand s = resource_src(smp);
+    body_.inst(op(Sm4Opcode::LOD), {&rd, &c, &res, &s});
+    // (clamped, unclamped): the i1 is 0 / ~0 here.
+    slots_[inst.result] = Slot{r, clamped != 0 ? 0u : 1u};
+    return true;
+}
+
+bool Lowerer::emit_eval_attribute(u32 opcode, const DxilInstruction& inst, ShaderStage st) {
+    const auto arg = [&](usize k) { return inst.operands[1 + k]; };
+    if (st != ShaderStage::Fragment) return malformed("attribute evaluation outside the pixel stage");
+    u32 id = 0;
+    if (!const_u32(arg(1), id)) return malformed("non-constant signature element");
+    Operand extra = imm(0);
+    if (opcode == 87) {
+        u32 offset = 0;
+        coords_vector({arg(4), arg(5)}, offset);
+        extra = src_temp(offset, 0xE4);
+    } else if (opcode == 88) {
+        extra = src(arg(4));
+    }
+    const std::function<void(const Operand&, const Operand&)> emit = [&](const Operand& d, const Operand& v) {
+        if (opcode == 89) body_.inst(op(Sm4Opcode::EVAL_CENTROID), {&d, &v});
+        else body_.inst(op(opcode == 87 ? Sm4Opcode::EVAL_SNAPPED : Sm4Opcode::EVAL_SAMPLE_INDEX), {&d, &v, &extra});
+    };
+    return load_signature(sig_in_, Sm4OperandType::Input, id, arg(2), arg(3), nullptr, inst.result, &emit);
+}
+
+bool Lowerer::emit_sample_index_input(const DxilInstruction& inst, ShaderStage st) {
+    if (st != ShaderStage::Fragment) return malformed("SampleIndex outside the pixel stage");
+    SigEntry* e = nullptr;
+    for (SigEntry& s : entries_in_) {
+        if (s.system_value == kNameSampleIndex) e = &s;
+    }
+    if (e == nullptr) {
+        entries_in_.push_back(SigEntry{"SV_SampleIndex", 0, kNameSampleIndex, 1, ~0u, 0, 0, 0, 0});
+        e = &entries_in_.back();
+    }
+    if (e->reg == ~0u) {
+        u32 next = 0;
+        for (const SigEntry& s : entries_in_) {
+            if (s.reg != ~0u) next = std::max(next, s.reg + 1);
+        }
+        e->reg = next;
+        e->mask = 0x1;
+        e->rw_mask = 0x1;
+    }
+    const Operand d = dst(inst.result);
+    const Operand v = stages::reg1(Sm4OperandType::Input, Index{false, e->reg, 0, 0}, 0x00, false);
+    body_.inst(op(Sm4Opcode::MOV), {&d, &v});
+    return true;
+}
+
+bool Lowerer::emit_attribute_at_vertex(const DxilInstruction& inst, ShaderStage st) {
+    const auto arg = [&](usize k) { return inst.operands[1 + k]; };
+    // The attribute at vertex VertexID (0-2, the SV_Barycentrics order)
+    // of the pixel's triangle: VX_BARY AttributeAtVertex reads it from
+    // the per-vertex copies the pass-through before the pixel shader
+    // delivers (dxbc_to_spirv_vitreo_bary.cpp). The vertex index may be
+    // a value.
+    if (st != ShaderStage::Fragment) return malformed("AttributeAtVertex outside the pixel stage");
+    u32 id = 0;
+    if (!const_u32(arg(1), id)) return malformed("non-constant signature element");
+    const Operand vertex = src(arg(4));
+    const std::function<void(const Operand&, const Operand&)> emit = [&](const Operand& d, const Operand& v) {
+        emit_ext(body_, graphics::dxbc_vitreo_ext::kOpBary,
+                 static_cast<u32>(graphics::dxbc_vitreo_ext::BaryOp::AttributeAtVertex), {&d, &v, &vertex});
+    };
+    return load_signature(sig_in_, Sm4OperandType::Input, id, arg(2), arg(3), nullptr, inst.result, &emit);
+}
+
+bool Lowerer::emit_unpack4x8(const DxilInstruction& inst) {
+    const auto arg = [&](usize k) { return inst.operands[1 + k]; };
+    u32 mode = 0;
+    if (!const_u32(arg(1), mode) || mode > 1) return malformed("bad unpack mode");
+    const auto& result_type = type(inst.type);
+    if (result_type.kind != DxilTypeKind::Struct || result_type.members.size() != 4)
+        return malformed("bad unpack result type");
+    const bool narrow = is_int(result_type.members[0], 16);
+    for (u32 member : result_type.members) {
+        if (!is_int(member, narrow ? 16u : 32u)) return malformed("bad unpack lane type");
+    }
+    const Operand d = dst_temp(vec(inst.result), 0xFu), p = src(arg(2));
+    emit_ext(body_, graphics::dxbc_vitreo_ext::kOpUnpackBytes,
+             mode | (narrow ? 0x10u : 0u), {&d, &p});
+    return true;
+}
+
+bool Lowerer::emit_pack4x8(const DxilInstruction& inst) {
+    const auto arg = [&](usize k) { return inst.operands[1 + k]; };
+    u32 mode = 0;
+    if (!const_u32(arg(1), mode) || mode > 2) return malformed("bad pack mode");
+    const bool narrow = is_int(m_.type_of(fn_, arg(2)), 16);
+    for (u32 k = 2; k < 6; ++k) {
+        if (!is_int(m_.type_of(fn_, arg(k)), narrow ? 16u : 32u))
+            return malformed("bad pack lane type");
+    }
+    const Operand d = dst(inst.result), x = src(arg(2)), y = src(arg(3)),
+                  z = src(arg(4)), w = src(arg(5));
+    emit_ext(body_, graphics::dxbc_vitreo_ext::kOpPackBytes,
+             mode | (narrow ? 0x10u : 0u), {&d, &x, &y, &z, &w});
+    return true;
+}
+
+bool Lowerer::emit_annotate_handle(const DxilInstruction& inst) {
+    const auto arg = [&](usize k) { return inst.operands[1 + k]; };
+    if (const auto pending = heap_handles_.find(arg(1)); pending != heap_handles_.end()) {
+        // A heap handle's resource type comes only from here.
+        const DxilConstant* props = m_.constant(fn_, arg(2));
+        u64 p0 = 0, p1 = 0;
+        if (props == nullptr || props->kind != DxilConstantKind::Aggregate || props->elements.size() < 2 ||
+            !m_.constant_int(fn_, static_cast<u32>(props->elements[0]), p0) ||
+            !m_.constant_int(fn_, static_cast<u32>(props->elements[1]), p1)) {
+            return malformed("annotateHandle of a heap handle without constant resource properties");
+        }
+        Handle h;
+        if (!heap_resource(pending->second, static_cast<u32>(p0), static_cast<u32>(p1), h)) return false;
+        handles_[inst.result] = h;
+        return true;
+    }
+    Handle h;
+    if (!handle_of(arg(1), h)) return false;
+    handles_[inst.result] = h;
+    return true;
+}
+
+bool Lowerer::emit_create_handle_from_heap(const DxilInstruction& inst) {
+    const auto arg = [&](usize k) { return inst.operands[1 + k]; };
+    u64 sampler = 0, nonuniform = 0;
+    if (!m_.constant_int(fn_, arg(2), sampler) || !m_.constant_int(fn_, arg(3), nonuniform)) {
+        return malformed("createHandleFromHeap with a non-constant heap or uniformity flag");
+    }
+    heap_handles_[inst.result] = HeapHandle{arg(1), (sampler & 1u) != 0, (nonuniform & 1u) != 0};
+    return true;
+}
+
+bool Lowerer::emit_create_handle_from_binding(const DxilInstruction& inst) {
+    const auto arg = [&](usize k) { return inst.operands[1 + k]; };
+    const DxilConstant* bind = m_.constant(fn_, arg(1));
+    // dxc writes the all-zero binding (SRV t0 space0) as
+    // zeroinitializer, a null constant (LLVM LangRef 3.7).
+    const bool zero = bind != nullptr && bind->kind == DxilConstantKind::Null;
+    if (bind == nullptr || (!zero && (bind->kind != DxilConstantKind::Aggregate || bind->elements.size() < 4))) {
+        return malformed("createHandleFromBinding without a constant binding");
+    }
+    u64 lower = 0, space = 0, cls = 0;
+    if (!zero) {
+        m_.constant_int(fn_, static_cast<u32>(bind->elements[0]), lower);
+        m_.constant_int(fn_, static_cast<u32>(bind->elements[2]), space);
+        m_.constant_int(fn_, static_cast<u32>(bind->elements[3]), cls);
+    }
+    Handle h;
+    for (const Resource& r : resources_) {
+        if (static_cast<u32>(r.cls) == cls && r.space == space && r.lower == lower) h.res = &r;
+    }
+    if (h.res == nullptr) return malformed("createHandleFromBinding names no resource record");
+    h.reg = index_of(arg(2));
+    u64 nonuniform = 0;
+    m_.constant_int(fn_, arg(3), nonuniform);
+    h.nonuniform = (nonuniform & 1u) != 0;
+    handles_[inst.result] = h;
+    return true;
+}
+
 bool Lowerer::emit_op_ext(u32 opcode, const DxilInstruction& inst, bool& handled) {
     const auto arg = [&](usize k) { return inst.operands[1 + k]; };
     if (emit_stage_op(opcode, inst, handled) == false) return false;
@@ -653,72 +833,14 @@ bool Lowerer::emit_op_ext(u32 opcode, const DxilInstruction& inst, bool& handled
         body_.inst(op(Sm4Opcode::SAMPLEINFO) | ops::kSampleInfoUint, {&d, &ras});
         return true;
     }
-    case 81: {  // CalculateLOD(handle, sampler, c0, c1, c2, clamped)
-        if (st == ShaderStage::Compute) {
-            bool status_done = false;
-            return emit_quad_sample(opcode, inst, status_done);
-        }
-        if (st != ShaderStage::Fragment) return unimplemented("CalculateLOD outside the pixel and compute stages");
-        Handle h, smp;
-        if (!handle_of(arg(1), h) || !handle_of(arg(2), smp)) return false;
-        u32 clamped = 0;
-        if (!const_u32(arg(6), clamped)) return malformed("non-constant CalculateLOD clamp");
-        u32 coords = 0;
-        coords_vector({arg(3), arg(4), arg(5)}, coords);
-        const u32 r = fresh_vector();
-        const Operand rd = dst_temp(r, 0x3);
-        const Operand c = src_temp(coords, 0xE4);
-        const Operand res = resource_src(h);
-        const Operand s = resource_src(smp);
-        body_.inst(op(Sm4Opcode::LOD), {&rd, &c, &res, &s});
-        // (clamped, unclamped): the i1 is 0 / ~0 here.
-        slots_[inst.result] = Slot{r, clamped != 0 ? 0u : 1u};
-        return true;
-    }
+    case 81:  // CalculateLOD(handle, sampler, c0, c1, c2, clamped)
+        return emit_calculate_lod(opcode, inst, st);
     case 87:    // EvalSnapped(sigId, row, col, offsetX, offsetY)
     case 88:    // EvalSampleIndex(sigId, row, col, sampleIndex)
-    case 89: {  // EvalCentroid(sigId, row, col)
-        if (st != ShaderStage::Fragment) return malformed("attribute evaluation outside the pixel stage");
-        u32 id = 0;
-        if (!const_u32(arg(1), id)) return malformed("non-constant signature element");
-        Operand extra = imm(0);
-        if (opcode == 87) {
-            u32 offset = 0;
-            coords_vector({arg(4), arg(5)}, offset);
-            extra = src_temp(offset, 0xE4);
-        } else if (opcode == 88) {
-            extra = src(arg(4));
-        }
-        const std::function<void(const Operand&, const Operand&)> emit = [&](const Operand& d, const Operand& v) {
-            if (opcode == 89) body_.inst(op(Sm4Opcode::EVAL_CENTROID), {&d, &v});
-            else body_.inst(op(opcode == 87 ? Sm4Opcode::EVAL_SNAPPED : Sm4Opcode::EVAL_SAMPLE_INDEX), {&d, &v, &extra});
-        };
-        return load_signature(sig_in_, Sm4OperandType::Input, id, arg(2), arg(3), nullptr, inst.result, &emit);
-    }
-    case 90: {  // SampleIndex: an SM 5.1 register (dcl_input_ps_sgv sampleIndex)
-        if (st != ShaderStage::Fragment) return malformed("SampleIndex outside the pixel stage");
-        SigEntry* e = nullptr;
-        for (SigEntry& s : entries_in_) {
-            if (s.system_value == kNameSampleIndex) e = &s;
-        }
-        if (e == nullptr) {
-            entries_in_.push_back(SigEntry{"SV_SampleIndex", 0, kNameSampleIndex, 1, ~0u, 0, 0, 0, 0});
-            e = &entries_in_.back();
-        }
-        if (e->reg == ~0u) {
-            u32 next = 0;
-            for (const SigEntry& s : entries_in_) {
-                if (s.reg != ~0u) next = std::max(next, s.reg + 1);
-            }
-            e->reg = next;
-            e->mask = 0x1;
-            e->rw_mask = 0x1;
-        }
-        const Operand d = dst(inst.result);
-        const Operand v = stages::reg1(Sm4OperandType::Input, Index{false, e->reg, 0, 0}, 0x00, false);
-        body_.inst(op(Sm4Opcode::MOV), {&d, &v});
-        return true;
-    }
+    case 89:  // EvalCentroid(sigId, row, col)
+        return emit_eval_attribute(opcode, inst, st);
+    case 90:  // SampleIndex: an SM 5.1 register (dcl_input_ps_sgv sampleIndex)
+        return emit_sample_index_input(inst, st);
     case 91: {  // Coverage
         if (st != ShaderStage::Fragment) return malformed("Coverage outside the pixel stage");
         system_inputs_.insert(static_cast<u32>(Sm4OperandType::InputCoverageMask));
@@ -752,22 +874,8 @@ bool Lowerer::emit_op_ext(u32 opcode, const DxilInstruction& inst, bool& handled
         emit_ext(body_, graphics::dxbc_vitreo_ext::kOpDrawParam, opcode == 256 ? 0u : 1u, {&d});
         return true;
     }
-    case 137: {  // AttributeAtVertex(inputSigId, row, col, VertexID)
-        // The attribute at vertex VertexID (0-2, the SV_Barycentrics order)
-        // of the pixel's triangle: VX_BARY AttributeAtVertex reads it from
-        // the per-vertex copies the pass-through before the pixel shader
-        // delivers (dxbc_to_spirv_vitreo_bary.cpp). The vertex index may be
-        // a value.
-        if (st != ShaderStage::Fragment) return malformed("AttributeAtVertex outside the pixel stage");
-        u32 id = 0;
-        if (!const_u32(arg(1), id)) return malformed("non-constant signature element");
-        const Operand vertex = src(arg(4));
-        const std::function<void(const Operand&, const Operand&)> emit = [&](const Operand& d, const Operand& v) {
-            emit_ext(body_, graphics::dxbc_vitreo_ext::kOpBary,
-                     static_cast<u32>(graphics::dxbc_vitreo_ext::BaryOp::AttributeAtVertex), {&d, &v, &vertex});
-        };
-        return load_signature(sig_in_, Sm4OperandType::Input, id, arg(2), arg(3), nullptr, inst.result, &emit);
-    }
+    case 137:  // AttributeAtVertex(inputSigId, row, col, VertexID)
+        return emit_attribute_at_vertex(inst, st);
     case 138: {  // ViewID(): the current view instance (SM 6.1)
         if (st == ShaderStage::Compute) return malformed("ViewID in a compute shader");
         const Operand d = dst(inst.result);
@@ -795,96 +903,23 @@ bool Lowerer::emit_op_ext(u32 opcode, const DxilInstruction& inst, bool& handled
                  sgn ? 0u : 1u, {&d, &a0, &a, &b});
         return true;
     }
-    case 219: {  // Unpack4x8: unsigned or signed bytes, to i32 or native i16
-        u32 mode = 0;
-        if (!const_u32(arg(1), mode) || mode > 1) return malformed("bad unpack mode");
-        const auto& result_type = type(inst.type);
-        if (result_type.kind != DxilTypeKind::Struct || result_type.members.size() != 4)
-            return malformed("bad unpack result type");
-        const bool narrow = is_int(result_type.members[0], 16);
-        for (u32 member : result_type.members) {
-            if (!is_int(member, narrow ? 16u : 32u)) return malformed("bad unpack lane type");
-        }
-        const Operand d = dst_temp(vec(inst.result), 0xFu), p = src(arg(2));
-        emit_ext(body_, graphics::dxbc_vitreo_ext::kOpUnpackBytes,
-                 mode | (narrow ? 0x10u : 0u), {&d, &p});
-        return true;
-    }
-    case 220: {  // Pack4x8: truncate or clamp signed input, from i32 or i16
-        u32 mode = 0;
-        if (!const_u32(arg(1), mode) || mode > 2) return malformed("bad pack mode");
-        const bool narrow = is_int(m_.type_of(fn_, arg(2)), 16);
-        for (u32 k = 2; k < 6; ++k) {
-            if (!is_int(m_.type_of(fn_, arg(k)), narrow ? 16u : 32u))
-                return malformed("bad pack lane type");
-        }
-        const Operand d = dst(inst.result), x = src(arg(2)), y = src(arg(3)),
-                      z = src(arg(4)), w = src(arg(5));
-        emit_ext(body_, graphics::dxbc_vitreo_ext::kOpPackBytes,
-                 mode | (narrow ? 0x10u : 0u), {&d, &x, &y, &z, &w});
-        return true;
-    }
+    case 219:  // Unpack4x8: unsigned or signed bytes, to i32 or native i16
+        return emit_unpack4x8(inst);
+    case 220:  // Pack4x8: truncate or clamp signed input, from i32 or i16
+        return emit_pack4x8(inst);
     case 178: case 179: case 180: case 181: case 182: case 183: case 184: case 185:
     case 186: case 187: case 188: case 189: case 190: case 191: case 192: case 193:
     case 194: case 195: case 196: case 197: case 198: case 199: case 200: case 201:
     case 202: case 203: case 204: case 205: case 206: case 207: case 208: case 209:
     case 210: case 211: case 212: case 214: case 215:
         return emit_ray_query(opcode, inst);
-    case 216: {  // AnnotateHandle(handle, properties): the same binding
-        if (const auto pending = heap_handles_.find(arg(1)); pending != heap_handles_.end()) {
-            // A heap handle's resource type comes only from here.
-            const DxilConstant* props = m_.constant(fn_, arg(2));
-            u64 p0 = 0, p1 = 0;
-            if (props == nullptr || props->kind != DxilConstantKind::Aggregate || props->elements.size() < 2 ||
-                !m_.constant_int(fn_, static_cast<u32>(props->elements[0]), p0) ||
-                !m_.constant_int(fn_, static_cast<u32>(props->elements[1]), p1)) {
-                return malformed("annotateHandle of a heap handle without constant resource properties");
-            }
-            Handle h;
-            if (!heap_resource(pending->second, static_cast<u32>(p0), static_cast<u32>(p1), h)) return false;
-            handles_[inst.result] = h;
-            return true;
-        }
-        Handle h;
-        if (!handle_of(arg(1), h)) return false;
-        handles_[inst.result] = h;
-        return true;
-    }
-    case 218: {  // CreateHandleFromHeap(index, samplerHeap, nonUniformIndex)
-        u64 sampler = 0, nonuniform = 0;
-        if (!m_.constant_int(fn_, arg(2), sampler) || !m_.constant_int(fn_, arg(3), nonuniform)) {
-            return malformed("createHandleFromHeap with a non-constant heap or uniformity flag");
-        }
-        heap_handles_[inst.result] = HeapHandle{arg(1), (sampler & 1u) != 0, (nonuniform & 1u) != 0};
-        return true;
-    }
-    case 217: {  // CreateHandleFromBinding({lower, upper, space, class}, index, nonUniform)
-        const DxilConstant* bind = m_.constant(fn_, arg(1));
-        // dxc writes the all-zero binding (SRV t0 space0) as
-        // zeroinitializer, a null constant (LLVM LangRef 3.7).
-        const bool zero = bind != nullptr && bind->kind == DxilConstantKind::Null;
-        if (bind == nullptr || (!zero && (bind->kind != DxilConstantKind::Aggregate || bind->elements.size() < 4))) {
-            return malformed("createHandleFromBinding without a constant binding");
-        }
-        u64 lower = 0, space = 0, cls = 0;
-        if (!zero) {
-            m_.constant_int(fn_, static_cast<u32>(bind->elements[0]), lower);
-            m_.constant_int(fn_, static_cast<u32>(bind->elements[2]), space);
-            m_.constant_int(fn_, static_cast<u32>(bind->elements[3]), cls);
-        }
-        Handle h;
-        for (const Resource& r : resources_) {
-            if (static_cast<u32>(r.cls) == cls && r.space == space && r.lower == lower) h.res = &r;
-        }
-        if (h.res == nullptr) return malformed("createHandleFromBinding names no resource record");
-        h.reg = index_of(arg(2));
-        u64 nonuniform = 0;
-        m_.constant_int(fn_, arg(3), nonuniform);
-        h.nonuniform = (nonuniform & 1u) != 0;
-        handles_[inst.result] = h;
+    case 216:  // AnnotateHandle(handle, properties): the same binding
+        return emit_annotate_handle(inst);
+    case 218:  // CreateHandleFromHeap(index, samplerHeap, nonUniformIndex)
+        return emit_create_handle_from_heap(inst);
+    case 217:  // CreateHandleFromBinding({lower, upper, space, class}, index, nonUniform)
         (void)nul;
-        return true;
-    }
+        return emit_create_handle_from_binding(inst);
     default:
         handled = false;
         return true;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
 //
-// WS2 closed-form trip solver for a loop's induction exit.
+// Closed-form trip solver for a loop's induction exit.
 
 #pragma once
 

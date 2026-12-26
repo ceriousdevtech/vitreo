@@ -6,7 +6,14 @@
 #include <core/pe/mapper/section_mapper.hpp>
 #include <core/pe/parser/pe_parser.hpp>
 #include <core/memory/guest_memory.hpp>
+#include <core/pe/mapper/image_layout_file.hpp>
+#include <array>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <optional>
+#include <sys/stat.h>
+#include <unistd.h>
 
 using namespace vitreo;
 using namespace vitreo::pe;
@@ -218,7 +225,7 @@ TEST_F(SectionMapperTest, MapPe_SectionProtection) {
     EXPECT_TRUE((static_cast<u32>(image.sections[1].protection) & 
                  static_cast<u32>(MemoryProtection::Write)) != 0);
     
-    // .text must NOT be writable: patching code without VirtualProtect faults
+    // .text must not be writable: patching code without VirtualProtect faults
     // on Windows, and the JIT's self-modifying-code detection depends on the
     // section staying write-protected.
     EXPECT_FALSE((static_cast<u32>(image.sections[0].protection) &
@@ -259,7 +266,7 @@ TEST_F(SectionMapperTest, MapPe_HeaderPagesReadOnly) {
     EXPECT_FALSE(memory.has_protection(
         image.base_address, 1, MemoryProtection::Write));
 
-    // A store through ImageBase must fault — Petite (and similar packers)
+    // A store through ImageBase must fault -- Petite (and similar packers)
     // install SEH and use that ACCESS_VIOLATION as control flow. Leaving the
     // header writable lets the store corrupt the packed bitstream instead.
     auto wr = memory.write_u8(image.base_address, 0x00);
@@ -501,4 +508,61 @@ TEST(MapErrorTest, ErrorMessages) {
     EXPECT_STREQ(map_error_message(MapError::Success), "Success");
     EXPECT_STREQ(map_error_message(MapError::InvalidPe), "Invalid PE file");
     EXPECT_STREQ(map_error_message(MapError::MemoryMapFailed), "Failed to map memory region");
+}
+
+namespace {
+struct LayoutEnv {
+    const char* name;
+    std::optional<std::string> previous;
+    LayoutEnv(const char* key, const char* value) : name(key) {
+        if (const char* old = std::getenv(name)) previous = old;
+        EXPECT_EQ(setenv(name, value, 1), 0);
+    }
+    ~LayoutEnv() {
+        if (previous) setenv(name, previous->c_str(), 1);
+        else unsetenv(name);
+    }
+};
+}  // namespace
+
+TEST(ImageLayoutFile, ParallelKeyPreservesCopyOrderAndInvalidatesEveryChunk) {
+    char dir[] = "/tmp/vitreo-layout-XXXXXX";
+    ASSERT_NE(mkdtemp(dir), nullptr);
+    const LayoutEnv cache("VITREO_IMAGE_LAYOUT_CACHE_DIR", dir);
+    const LayoutEnv enabled("VITREO_IMAGE_FILE_BACKING", "1");
+    const LayoutEnv serial("VITREO_IMAGE_LAYOUT_SERIAL", "1");
+    constexpr usize chunk = 4 * 1024 * 1024;
+    std::vector<u8> bytes(2 * chunk + 1);
+    bytes[0] = 11;
+    bytes[chunk] = 22;
+    bytes.back() = 33;
+    ImageLayoutCopy copies[] = {{1, 0, 1}, {2, chunk, 1}, {3, 2 * chunk, 1}};
+    // SEC_IMAGE zero-fills gaps. Compare actual mapped bytes as well as
+    // inode identity, including a partial final chunk and ordered overlaps.
+    const auto check = [&](std::array<u8, 5> expected) -> ino_t {
+        const int fd = open_image_layout_file(bytes, expected.size(), copies);
+        EXPECT_GE(fd, 0);
+        if (fd < 0) return 0;
+        struct stat st{};
+        EXPECT_EQ(fstat(fd, &st), 0);
+        std::array<u8, 5> got{};
+        EXPECT_EQ(pread(fd, got.data(), got.size(), 0), static_cast<ssize_t>(got.size()));
+        EXPECT_EQ(close(fd), 0);
+        EXPECT_EQ(got, expected);
+        return st.st_ino;
+    };
+    const auto first = check({0, 11, 22, 33, 0});
+    EXPECT_EQ(setenv("VITREO_IMAGE_LAYOUT_SERIAL", "0", 1), 0);
+    EXPECT_EQ(check({0, 11, 22, 33, 0}), first);
+    bytes[0] = 12;
+    check({0, 12, 22, 33, 0});
+    bytes[chunk] = 23;
+    check({0, 12, 23, 33, 0});
+    bytes.back() = 34;
+    check({0, 12, 23, 34, 0});
+    copies[2].rva = 1;
+    check({0, 34, 23, 0, 0});
+    std::swap(copies[0], copies[2]);
+    check({0, 12, 23, 0, 0});
+    std::filesystem::remove_all(dir);
 }

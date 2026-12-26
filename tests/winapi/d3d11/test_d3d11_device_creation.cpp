@@ -15,9 +15,20 @@ namespace doubles {
 }  // namespace doubles
 
 #include "d3d11_test_fixture.hpp"
+#include "winapi/graphics/common/graphics_locks.hpp"
 
 namespace vitreo::winapi::d3d11_test {
 namespace {
+
+/// Runs a test in the global A/B arm of the device lock.
+struct GlobalLockScope {
+    graphics_locks::DeviceLockMode saved{graphics_locks::device_lock_mode()};
+    GlobalLockScope() {
+        graphics_locks::set_device_lock_mode_for_test(
+            graphics_locks::DeviceLockMode::Global);
+    }
+    ~GlobalLockScope() { graphics_locks::set_device_lock_mode_for_test(saved); }
+};
 
 TEST_F(D3D11ManagerTest, CreatesNativeWidthDeviceAndImmediateContext) {
     create_default_device();
@@ -73,7 +84,7 @@ TEST_F(D3D11ManagerTest, NullClearsUnavailableShaderStages) {
 
 // Learn ID3D11Device::CheckFormatSupport: S_OK when successful, E_INVALIDARG
 // when Format is NULL (DXGI_FORMAT_UNKNOWN), E_FAIL when the described format
-// does not exist. A real DXGI format the device cannot use is not an error —
+// does not exist. A real DXGI format the device cannot use is not an error --
 // it reports S_OK with an empty support mask. Returning E_INVALIDARG for every
 // format Vitreo does not implement made Chrome's DirectComposition probe treat
 // NV12/YUY2/P010 as a hard failure and disable the path that delivers renderer
@@ -270,7 +281,11 @@ TEST_F(D3D11ManagerTest, VideoInterfacesMatchWindowsNoVideoDeviceButAContext) {
     EXPECT_EQ(stdcall_bytes(84), 16u);
 }
 
+// The global A/B arm (VITREO_D3D11_DEVICE_LOCK=global). The split
+// topology's table is EveryGuestEntryFollowsTheLockTable
+// (test_d3d11_device_lock_topology.cpp).
 TEST_F(D3D11ManagerTest, EveryGuestEntryHoldsTheDeviceLock) {
+    const GlobalLockScope global;
     EXPECT_EQ(&d3d11.api_mutex(), &dxgi.api_mutex());
     // Learn: ID3D11Device methods are free-threaded; the runtime serializes
     // them (and the immediate context) with a device lock unless the device
@@ -311,7 +326,8 @@ TEST_F(D3D11ManagerTest, EveryGuestEntryHoldsTheDeviceLock) {
 }
 
 TEST_F(D3D11ManagerTest, EveryComMethodDirectEntryHoldsTheDeviceLock) {
-    // The direct crossing (WP-R1, cli::run_direct_thunk) calls an export's
+    const GlobalLockScope global;  // the global A/B arm
+    // The direct crossing (cli::run_direct_thunk) calls an export's
     // direct entry instead of its handler: the entry must take the same
     // device lock. Each interface table has its own entry function, so one
     // export of every table (and every DXGI one) covers them all.
@@ -393,11 +409,11 @@ TEST_F(D3D11ManagerTest, DirectTableCarriesEveryExportsStdcallBytes) {
     EXPECT_GE(checked, 650u);
 }
 
-TEST_F(D3D11ManagerTest, ContextLookupMemoFollowsEveryInvalidatingEvent) {
-    // impl_ContextMethod memoizes interface -> device, context state and
-    // deferred? across calls (WP-R1 C4). Each event that can change one of
-    // those answers, or free a record, must move the generation, and a call
-    // after it must see the new truth, not the memo.
+TEST_F(D3D11ManagerTest, ContextLookupFollowsEveryLifetimeEvent) {
+    // impl_ContextMethod resolves interface -> device, context state and
+    // deferred? on every call (there is no cross-call memo). Each
+    // event that changes one of those answers, or frees a record, must be
+    // seen by the next call.
     com_direct::force_for_test(com_direct::Force::On);
     create_default_device();
     const GuestAddr device = memory.read_u64(DEVICE_OUT).value();
@@ -422,23 +438,18 @@ TEST_F(D3D11ManagerTest, ContextLookupMemoFollowsEveryInvalidatingEvent) {
         d3d11.impl_ContextMethod(marshaler, 83);  // IAGetPrimitiveTopology
         return memory.read_u32(TOPOLOGY_OUT).value();
     };
-    const auto moved = [&](u64 before) {
-        return d3d11.context_lookup_generation() > before;
-    };
-    // The memo answers like the lookups it replaces, call after call.
+    // The lookups answer call after call.
     set_topology(immediate, 4);
     EXPECT_EQ(topology_of(immediate), 4u);
     set_topology(immediate, 5);
     EXPECT_EQ(topology_of(immediate), 5u);
 
     // (1) An insert into m_deferred_contexts: CreateDeferredContext.
-    u64 generation = d3d11.context_lookup_generation();
     set_arg(0, device);
     set_arg(1, 0);
     set_arg(2, CTX_OUT);
     d3d11.impl_DeviceMethod(marshaler, 27);
     ASSERT_EQ(cpu.gpr.rax, d3d11::S_OK);
-    EXPECT_TRUE(moved(generation));
     const GuestAddr deferred = memory.read_u64(CTX_OUT).value();
     set_topology(deferred, 1);
     EXPECT_EQ(topology_of(deferred), 1u);
@@ -452,12 +463,10 @@ TEST_F(D3D11ManagerTest, ContextLookupMemoFollowsEveryInvalidatingEvent) {
     d3d11.impl_ContextMethod(marshaler, 114);  // FinishCommandList
     ASSERT_EQ(cpu.gpr.rax, d3d11::S_OK);
     const GuestAddr list = memory.read_u64(LIST_OUT).value();
-    generation = d3d11.context_lookup_generation();
     set_arg(0, immediate);
     set_arg(1, list);
     set_arg(2, 0);
     d3d11.impl_ContextMethod(marshaler, 58);  // ExecuteCommandList
-    EXPECT_TRUE(moved(generation));
     // Learn (ExecuteCommandList): FALSE leaves the immediate context in the
     // default state afterwards.
     EXPECT_EQ(topology_of(immediate), 0u);
@@ -473,32 +482,26 @@ TEST_F(D3D11ManagerTest, ContextLookupMemoFollowsEveryInvalidatingEvent) {
     set_arg(3, BUF_OUT);
     d3d11.impl_DeviceMethod(marshaler, 3);
     ASSERT_EQ(cpu.gpr.rax, d3d11::S_OK);
-    generation = d3d11.context_lookup_generation();
     set_arg(0, memory.read_u64(BUF_OUT).value());
     d3d11.impl_BufferMethod(marshaler, 2);
-    EXPECT_TRUE(moved(generation));
 
-    // (4) The erases of a deferred context's last Release: the memo must
-    // not keep answering for the dead interface.
-    set_topology(deferred, 2);  // memoized again
+    // (4) The erases of a deferred context's last Release: nothing may
+    // keep answering for the dead interface.
+    set_topology(deferred, 2);
     set_arg(0, list);
     d3d11.impl_CommandListMethod(marshaler, 2);
-    generation = d3d11.context_lookup_generation();
     set_arg(0, deferred);
     d3d11.impl_ContextMethod(marshaler, 2);  // Release (last)
-    EXPECT_TRUE(moved(generation));
     EXPECT_EQ(set_topology(deferred, 3), d3d11::E_INVALIDARG)
         << "a released context is no context";
 
     // (5) Device teardown erases the device, its interfaces and the
     // immediate context's state.
-    EXPECT_EQ(topology_of(immediate), 0u);  // memoized again
+    EXPECT_EQ(topology_of(immediate), 0u);
     set_arg(0, immediate);
     d3d11.impl_ContextMethod(marshaler, 2);
-    generation = d3d11.context_lookup_generation();
     set_arg(0, device);
     d3d11.impl_DeviceMethod(marshaler, 2);
-    EXPECT_TRUE(moved(generation));
     EXPECT_EQ(set_topology(immediate, 4), d3d11::E_INVALIDARG)
         << "the immediate context of a destroyed device";
     com_direct::force_for_test(com_direct::Force::None);

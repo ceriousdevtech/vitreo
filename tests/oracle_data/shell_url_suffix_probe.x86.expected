@@ -1,0 +1,13 @@
+raw-space handler=[vitreourlprobe://host.invalid/path?payload=x]
+raw-tab handler=[vitreourlprobe://host.invalid/path?payload=x]
+raw-newline handler=[vitreourlprobe://host.invalid/path?payload=x]
+encoded-space handler=[vitreourlprobe://host.invalid/path?payload=x%20]
+opaque-query handler=[vitreourlprobe://host.invalid/path?x=A%2fb%26%3d%23+Z&x=%2520&y=&empty#Part%20]
+opaque-path handler=[vitreourlprobe:opaque?x=abc%20]
+https-space error=2
+https-tab error=2
+https-newline error=2
+https-encoded error=2
+https-query error=2
+http-space error=2
+mailto-space error=2

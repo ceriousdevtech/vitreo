@@ -9,7 +9,7 @@ namespace vitreo::windowing {
 class HwndManager;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline oleacc {
 
 /// Create the oleacc.dll exports currently supported by Vitreo.
 ///
@@ -18,4 +18,4 @@ namespace vitreo::winapi {
 [[nodiscard]] DllExports create_oleacc_thunks(
     windowing::HwndManager& hwnd_manager);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::oleacc

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file pc_trace.cpp
-/// @brief VITREO_PCTRACE — focused per-instruction guest tracing.
+/// @brief VITREO_PCTRACE -- focused per-instruction guest tracing.
 ///
 /// A divergence-hunting tool: when a guest function returns a different value
 /// under Vitreo than under Windows, this records every instruction inside a
@@ -21,14 +21,14 @@
 #include "core/cpu/jit/jit_block.hpp"
 #include "winapi/core/thunk_registry.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/system/time.hpp"
 #include "winapi/media/winmm/winmm.hpp"
 #include "graphics/common/perf_diag.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "core/memory/mem_watch.hpp"
 #include "core/cpu/seh/seh32.hpp"
@@ -51,14 +51,15 @@
 #include <mach/mach_time.h>
 #include <csignal>
 #include "runtime/diagnostics/pc_trace.hpp"
+#include "runtime/diagnostics/runtime_diagnostics_switches.hpp"
 
 namespace vitreo::cli {
 
 // ============================================================================
-// VITREO_PCTRACE — focused per-instruction trace within a guest RIP range.
+// VITREO_PCTRACE -- focused per-instruction trace within a guest RIP range.
 //
 // Designed for narrow divergence hunts (e.g. "function at video.dll+0x17fd8c
-// returns AL!=0 here but AL=0 on Windows — where does state first diverge?").
+// returns AL!=0 here but AL=0 on Windows -- where does state first diverge?").
 //
 // Env vars:
 //   VITREO_PCTRACE_MODULE=NAME          optional loaded-module name. When set,
@@ -70,7 +71,7 @@ namespace vitreo::cli {
 //                                       multi-process guests do not overwrite
 //                                       one another's traces.
 //   VITREO_PCTRACE_MAX=N               stop tracing after N instructions
-//                                       (default 200000) — protects against
+//                                       (default 200000) -- protects against
 //                                       loops blowing up the log.
 //   VITREO_PCTRACE_RING=N              optional ring-buffer mode: keep only
 //                                       the last N entries, flush on exit /
@@ -86,7 +87,7 @@ namespace vitreo::cli {
 //
 // When active:
 //   * JIT is forcibly skipped (we execute one instruction at a time via
-//     interp.step()) — otherwise we'd only see block-entry RIPs.
+//     interp.step()) -- otherwise we'd only see block-entry RIPs.
 //   * On each step we dump: RIP, instr bytes (up to 15), all 8 GPRs, EFLAGS,
 //     FS/GS segment bases, ESP top-of-stack (4 dwords), and any memtap reads.
 //
@@ -124,12 +125,6 @@ static std::atomic<winapi::ModuleManager*> g_pctrace_modules{nullptr};
 static std::atomic<u64> g_pctrace_module_base{0};
 static std::atomic<u64> g_pctrace_milestone_base{0};
 static std::atomic<bool> g_pctrace_resolution_logged{false};
-
-static bool pctrace_env_true(const char* name) {
-    const char* value = std::getenv(name);
-    return value && *value && std::strcmp(value, "0") != 0 &&
-           std::strcmp(value, "false") != 0 && std::strcmp(value, "no") != 0;
-}
 
 static u64 pctrace_parse_address(const char* text, char** end) {
     // PCTRACE historically documented bare hexadecimal addresses. Keep that
@@ -175,16 +170,19 @@ static std::string pctrace_expand_output_path(const char* path) {
 static PcTraceConfig& pctrace_config() {
     static PcTraceConfig cfg = []() {
         PcTraceConfig c;
-        const char* r = std::getenv("VITREO_PCTRACE_RANGE");
+        const char* r = switches::runtime_diagnostics::pctrace_range.c_str();
         if (!r || !*r) return c;
         if (!pctrace_parse_ranges(r, c.ranges)) return c;
-        if (const char* module = std::getenv("VITREO_PCTRACE_MODULE");
+        if (const char* module =
+                switches::runtime_diagnostics::pctrace_module.c_str();
             module && *module) {
             c.module_name = module;
             c.module_relative = true;
         }
-        c.after_milestone = pctrace_env_true("VITREO_TRACE_AFTER_MILESTONE");
-        if (const char* milestone = std::getenv("VITREO_TRACE_MILESTONE");
+        c.after_milestone =
+            switches::runtime_diagnostics::trace_after_milestone.enabled();
+        if (const char* milestone =
+                switches::runtime_diagnostics::trace_milestone.c_str();
             milestone && *milestone) {
             std::string spec(milestone);
             const size_t plus = spec.rfind('+');
@@ -203,15 +201,14 @@ static PcTraceConfig& pctrace_config() {
         }
         c.enabled = true;
 
-        if (const char* mx = std::getenv("VITREO_PCTRACE_MAX")) {
-            u64 v = std::strtoull(mx, nullptr, 0);
-            if (v) c.max_count = v;
+        if (const u64 v = switches::runtime_diagnostics::pctrace_max.value()) {
+            c.max_count = v;
         }
-        if (const char* rc = std::getenv("VITREO_PCTRACE_RING")) {
-            u64 v = std::strtoull(rc, nullptr, 0);
-            if (v) c.ring_cap = static_cast<size_t>(v);
+        if (const u64 v = switches::runtime_diagnostics::pctrace_ring.value()) {
+            c.ring_cap = static_cast<size_t>(v);
         }
-        if (const char* mt = std::getenv("VITREO_PCTRACE_MEMTAPS")) {
+        if (const char* mt =
+                switches::runtime_diagnostics::pctrace_memtaps.c_str()) {
             const char* p = mt;
             while (*p) {
                 char* end = nullptr;
@@ -222,7 +219,7 @@ static PcTraceConfig& pctrace_config() {
                 p = end;
             }
         }
-        const char* path = std::getenv("VITREO_PCTRACE_FILE");
+        const char* path = switches::runtime_diagnostics::pctrace_file.c_str();
         std::string expanded_path;
         if (path && *path) {
             expanded_path = pctrace_expand_output_path(path);
@@ -418,7 +415,7 @@ static void pctrace_format(std::FILE* out, u64 seq, const PcTraceEntry& e) {
 }  // namespace
 
 // ---------------------------------------------------------------------------
-// Declared in pc_trace.hpp — these must NOT sit in the anonymous namespace
+// Declared in pc_trace.hpp -- these must not sit in the anonymous namespace
 // above, which would give them internal linkage and leave the execution
 // loop's calls unresolved at link time.
 // ---------------------------------------------------------------------------
@@ -427,7 +424,8 @@ void pctrace_set_module_manager(winapi::ModuleManager* modules) noexcept {
     g_pctrace_modules.store(modules, std::memory_order_release);
     // VITREO_WATCH_DUMP_RING=1: dump the PC-trace ring at the first watched
     // write made by guest code (not a loader/host bulk copy).
-    static const bool dump_on_watch = pctrace_env_true("VITREO_WATCH_DUMP_RING");
+    const bool dump_on_watch =
+        switches::runtime_diagnostics::watch_dump_ring.enabled();
     if (dump_on_watch) {
         g_mem_watch_hit_hook.store(
             [](const char* who) {
@@ -483,7 +481,7 @@ bool pctrace_overlaps(u64 start, u64 length) {
 const std::vector<u64>& pc_watch_addrs() {
     static const std::vector<u64> addrs = [] {
         std::vector<u64> v;
-        const char* e = std::getenv("VITREO_PC_WATCH_ADDR");
+        const char* e = switches::runtime_diagnostics::pc_watch_addr.c_str();
         if (e == nullptr || e[0] == '\0') return v;
         const char* p = e;
         while (*p) {
@@ -507,7 +505,7 @@ const std::vector<u64>& pc_watch_addrs() {
 /// inside the module; until then nothing matches.
 static const std::string& pc_watch_module() {
     static const std::string name = [] {
-        const char* e = std::getenv("VITREO_PC_WATCH_MODULE");
+        const char* e = switches::runtime_diagnostics::pc_watch_module.c_str();
         std::string s = e != nullptr ? e : "";
         for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         return s;
@@ -555,10 +553,7 @@ static void pc_watch_learn_module(u64 start) {
 /// at the first PC-watch hit, so a store can be attributed from a known point
 /// on without interpreting the whole run.
 static void pc_watch_arm_on_hit() {
-    static const u64 arm = [] {
-        const char* e = std::getenv("VITREO_PC_WATCH_ARM");
-        return e != nullptr ? static_cast<u64>(std::strtoull(e, nullptr, 0)) : u64{0};
-    }();
+    const u64 arm = switches::runtime_diagnostics::pc_watch_arm.value();
     static std::atomic<bool> armed{false};
     if (arm == 0 || armed.exchange(true)) return;
     mem_watch_arm(arm);
@@ -596,7 +591,8 @@ void pctrace_capture(cpu::CpuState& cpu, GuestMemory& memory) {
     // [lo, hi) -- one thread's stack -- so other threads running the same
     // code do not flush it out of the ring.
     static const std::pair<u64, u64> sp_range = [] {
-        const char* e = std::getenv("VITREO_PCTRACE_SP_RANGE");
+        const char* e =
+            switches::runtime_diagnostics::pctrace_sp_range.c_str();
         if (e == nullptr || *e == '\0') return std::pair<u64, u64>{0, 0};
         char* end = nullptr;
         const u64 lo = std::strtoull(e, &end, 0);
@@ -656,7 +652,7 @@ void pctrace_capture(cpu::CpuState& cpu, GuestMemory& memory) {
         pctrace_format(cfg.out, seq, e);
         // Flush every entry. A traced guest usually ends via ExitProcess or a
         // fault, neither of which unwinds through stdio cleanup, so a buffered
-        // tail is silently lost — and a truncated trace is worse than no trace
+        // tail is silently lost -- and a truncated trace is worse than no trace
         // because it reads as a complete record of the range. Tracing already
         // forces the interpreter and bypasses the block cache, so the syscall
         // per entry is not what makes this path slow.

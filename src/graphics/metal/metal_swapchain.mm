@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file metal_swapchain.mm
-/// @brief CAMetalLayer swapchain — Objective-C++ implementation
+/// @brief CAMetalLayer swapchain -- Objective-C++ implementation
 
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
@@ -15,6 +15,7 @@
 #import <dispatch/dispatch.h>
 #import <pthread.h>
 #include <cstdlib>
+#include "graphics/metal/graphics_metal_switches.hpp"
 #include "metal_swapchain.hpp"
 
 #include "metal_command.hpp"
@@ -55,9 +56,9 @@ namespace {
 /// modern Windows composites even "fullscreen" D3D9 titles through DWM.
 ///
 /// VITREO_VSYNC=1 forces sync on, =0 forces it off, unset keeps the guest's
-/// request. Diagnostic knob; see .docs/graphics-intel-vs-windows-oracle.md.
+/// request.
 [[nodiscard]] bool resolve_vsync(bool requested) {
-    const char* env = std::getenv("VITREO_VSYNC");
+    const char* env = switches::graphics_metal::vsync.read_now();
     if (env == nullptr || env[0] == '\0') return requested;
     return env[0] != '0';
 }
@@ -141,7 +142,7 @@ MetalSwapchain::MetalSwapchain(const SwapchainDesc& desc)
         // Learn DXGI_ALPHA_MODE_PREMULTIPLIED: colour is scaled by alpha and
         // composited with source-over. An opaque CAMetalLayer (the default)
         // plus a black host plate turns a transparent composition surface
-        // into a solid black window — the same class of bug as creating a
+        // into a solid black window -- the same class of bug as creating a
         // WS_EX_LAYERED HWND opaque.
         layer.opaque              = desc.opaque ? YES : NO;
         // D3D9/DXGI 8-bit UNORM backbuffers are sRGB-encoded. The default
@@ -177,7 +178,7 @@ MetalSwapchain::MetalSwapchain(const SwapchainDesc& desc)
             }
         }
         // VtrMetalView is flipped (Win32 Y-down). Match the host layer so
-        // sublayer frames share that space — otherwise aspect-fit Y origins
+        // sublayer frames share that space -- otherwise aspect-fit Y origins
         // are interpreted from the bottom and mouse hit-tests skew vertically.
         host_layer.geometryFlipped = [view isFlipped];
         host_layer.opaque = desc.opaque ? YES : NO;
@@ -245,6 +246,11 @@ MetalSwapchain::MetalSwapchain(const SwapchainDesc& desc)
 }
 
 MetalSwapchain::~MetalSwapchain() {
+    // A layer refit still queued on the main queue finds no swapchain.
+    {
+        std::lock_guard<std::mutex> lock(m_refit_target->mutex);
+        m_refit_target->swapchain = nullptr;
+    }
     // No new acquire after this point (start_drawable_acquire checks it
     // under the same lock it enqueues under), so the queue drain below is
     // the last block that can reach this object.
@@ -273,6 +279,7 @@ MetalSwapchain::~MetalSwapchain() {
         }
         if (m_layer) {
             CAMetalLayer* layer = (__bridge CAMetalLayer*)m_layer;
+            direct_display_restore(m_direct_display, m_layer);
             [layer removeFromSuperlayer];
             CFRelease(m_layer);
             m_layer = nullptr;
@@ -286,6 +293,16 @@ MetalSwapchain::~MetalSwapchain() {
 }
 
 void MetalSwapchain::apply_layer_frame_on_main() {
+    apply_layer_frame_on_main_impl();
+    // After every refit: the layer now has its final frame for this window
+    // geometry (graphics/common/direct_display.hpp, VITREO_DIRECT_DISPLAY).
+    if (m_layer != nullptr) {
+        direct_display_update(m_direct_display, m_layer, m_composition_mode,
+                              placement().active);
+    }
+}
+
+void MetalSwapchain::apply_layer_frame_on_main_impl() {
     CAMetalLayer* layer = (__bridge CAMetalLayer*)m_layer;
     if (!layer || !layer.superlayer) return;
     if (m_composition_mode) return;
@@ -293,6 +310,28 @@ void MetalSwapchain::apply_layer_frame_on_main() {
     if (!view) return;
     const NSRect bounds = [view bounds];
     if (bounds.size.width < 1.0 || bounds.size.height < 1.0) return;
+    if (const Placement placed = placement(); placed.active) {
+        // A blit present into a client rectangle: the client area maps
+        // onto the view's bounds; the layer covers exactly the rectangle,
+        // stretched from the source region the drawable holds.
+        const CGFloat sx = bounds.size.width / static_cast<CGFloat>(placed.client_width);
+        const CGFloat sy = bounds.size.height / static_cast<CGFloat>(placed.client_height);
+        const CGRect frame = CGRectMake(placed.x * sx, placed.y * sy,
+                                        placed.width * sx, placed.height * sy);
+        if (!CGRectEqualToRect(layer.frame, frame) ||
+            layer.magnificationFilter != kCAFilterLinear) {
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            layer.frame = frame;
+            layer.magnificationFilter = kCAFilterLinear;
+            layer.minificationFilter = kCAFilterLinear;
+            [CATransaction commit];
+        }
+        m_fitted_guest_w.store(m_width, std::memory_order_relaxed);
+        m_fitted_guest_h.store(m_height, std::memory_order_relaxed);
+        m_layer_frame_ready.store(true, std::memory_order_release);
+        return;
+    }
     const PresentationRect fitted = aspect_fit_rect(
         m_width, m_height, bounds.size.width, bounds.size.height);
     const CGRect frame = CGRectMake(fitted.x, fitted.y,
@@ -353,10 +392,21 @@ void MetalSwapchain::queue_async_layer_refit() {
         return;
     }
     m_last_async_refit_ns.store(now_ns, std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> lock(m_refit_target->mutex);
+        m_refit_target->swapchain = this;
+    }
+    // The block holds the target, not the swapchain: a swapchain destroyed
+    // on the main thread before the block runs (its teardown does not drain
+    // the main queue there) leaves it a cleared target.
+    std::shared_ptr<RefitTarget> target = m_refit_target;
     dispatch_async(dispatch_get_main_queue(), ^{
       @autoreleasepool {
-        apply_layer_frame_on_main();
-        m_layer_refit_queued.store(false, std::memory_order_release);
+        std::lock_guard<std::mutex> lock(target->mutex);
+        if (MetalSwapchain* self = target->swapchain) {
+            self->apply_layer_frame_on_main();
+            self->m_layer_refit_queued.store(false, std::memory_order_release);
+        }
       }
     });
 }
@@ -454,20 +504,59 @@ void MetalSwapchain::abandon_blits() {
         }
         m_drawable_cv.notify_all();
     }
-    for (const LayerBlit& blit : dropped) {
+    release_blits(dropped);
+}
+
+void MetalSwapchain::release_blits(const std::vector<LayerBlit>& blits) {
+    for (const LayerBlit& blit : blits) {
         if (blit.src != nullptr) CFRelease(blit.src);
     }
 }
 
-void MetalSwapchain::wait_while_held(u8* held) {
+std::vector<MetalSwapchain::LayerBlit>
+MetalSwapchain::take_immediate_blits_locked() {
+    // An immediate frame (VK_PRESENT_MODE_IMMEDIATE_KHR, DXGI SyncInterval 0,
+    // D3DPRESENT_INTERVAL_IMMEDIATE) is shown at once or not at all: Learn
+    // IDXGISwapChain::Present, interval 0, "discard this frame if a newer
+    // frame is queued". A synchronized frame keeps its place.
+    std::vector<LayerBlit> taken;
+    for (auto it = m_blits.begin(); it != m_blits.end();) {
+        if (it->sync_interval != 0) {
+            ++it;
+            continue;
+        }
+        if (it->held != nullptr) *it->held = 0;
+        taken.push_back(*it);
+        it = m_blits.erase(it);
+    }
+    if (!taken.empty()) m_drawable_cv.notify_all();
+    return taken;
+}
+
+void MetalSwapchain::claim_staging(u8* held) {
     if (held == nullptr) return;
-    std::unique_lock<std::mutex> lock(m_drawable_mu);
-    m_drawable_cv.wait(lock, [&] { return *held == 0; });
+    std::vector<LayerBlit> replaced;
+    u64 waited_ns = 0;
+    {
+        std::unique_lock<std::mutex> lock(m_drawable_mu);
+        if (*held != 0) replaced = take_immediate_blits_locked();
+        if (*held != 0) {
+            const u64 from = present_clock_ns();
+            m_drawable_cv.wait(lock, [&] { return *held == 0; });
+            waited_ns = present_clock_ns() - from;
+        }
+    }
+    release_blits(replaced);
+    note_display_wait(replaced.size(), waited_ns);
 }
 
 void MetalSwapchain::wait_for_blit_slot() {
-    std::unique_lock<std::mutex> lock(m_drawable_mu);
-    m_drawable_cv.wait(lock, [&] { return m_blits.size() < 2; });
+    const u64 from = present_clock_ns();
+    {
+        std::unique_lock<std::mutex> lock(m_drawable_mu);
+        m_drawable_cv.wait(lock, [&] { return m_blits.size() < 2; });
+    }
+    note_display_wait(0, present_clock_ns() - from);
 }
 
 void MetalSwapchain::note_acquired_drawable(void* drawable) {
@@ -480,6 +569,13 @@ void MetalSwapchain::note_acquired_drawable(void* drawable) {
         m_pending_drawable = drawable;
         m_acquire_in_flight = false;
         m_drawable_cv.notify_all();
+    }
+    if (drawable == nullptr) {
+        // nextDrawable gave up (after a second: a hidden window, a display
+        // asleep). The frames that waited for it cannot be shown, and nothing
+        // asks again while the encode thread waits for their textures.
+        abandon_blits();
+        return;
     }
     pump_blits();
 }
@@ -541,14 +637,21 @@ void MetalSwapchain::commit_layer_blit(void* drawable, LayerBlit blit) {
 bool MetalSwapchain::enqueue_layer_blit(void* src, u32 width, u32 height,
                                         u32 sync_interval, u8* held) {
     if (src == nullptr || held == nullptr) return false;
+    std::vector<LayerBlit> replaced;
     {
         std::lock_guard<std::mutex> lock(m_drawable_mu);
-        if (m_blits.size() >= 2) return false;
+        replaced = take_immediate_blits_locked();
+        if (m_blits.size() >= 2) {
+            release_blits(replaced);
+            return false;
+        }
         *held = 1;
         CFRetain(src);
         m_blits.push_back(
             LayerBlit{src, width, height, sync_interval, held});
     }
+    release_blits(replaced);
+    note_display_wait(replaced.size(), 0);
     pump_blits();
     start_drawable_acquire();
     return true;
@@ -738,7 +841,7 @@ void MetalSwapchain::present_drawable(void* drawable_ref, void* cmd_buf,
         // inside MetalSubmitQueue::submit, leaving ~10% of its time to make
         // load progress against ~78% at 60 presents/sec.
         //
-        // afterMinimumDuration paces at the API level and still presents EVERY
+        // afterMinimumDuration paces at the API level and still presents every
         // frame. That distinction matters: skipping presents to cap the rate
         // was tried twice on this title and broke it both times (it flickered
         // once and hung the frame loop once), because the guest's loop
@@ -756,10 +859,10 @@ void MetalSwapchain::present_drawable(void* drawable_ref, void* cmd_buf,
         //
         // The cap's real job is to stop an unbounded present rate from
         // starving a guest whose main thread is also its loader; the panel's
-        // own refresh is the honest bound for that. VITREO_PRESENT_MAX_FPS
+        // own refresh is the right bound for that. VITREO_PRESENT_MAX_FPS
         // still overrides, and 0 disables the cap entirely.
         static const double min_duration = [] {
-            if (const char* env = std::getenv("VITREO_PRESENT_MAX_FPS")) {
+            if (const char* env = switches::graphics_metal::present_max_fps.c_str()) {
                 const double fps = std::atof(env);
                 return fps > 0.0 ? 1.0 / fps : 0.0;
             }
@@ -814,7 +917,7 @@ void MetalSwapchain::present_drawable(void* drawable_ref, void* cmd_buf,
         // Start recycling the NEXT drawable now, while the guest is busy
         // producing frame N+1.
         //
-        // next_drawable() is a mailbox that returns null — dropping the frame —
+        // next_drawable() is a mailbox that returns null -- dropping the frame --
         // whenever nothing is already pending, and it only *started* an
         // acquisition at that point. So the steady state was
         // present, skip, present, skip: the guest asked, found nothing, kicked
@@ -830,6 +933,73 @@ void MetalSwapchain::present_drawable(void* drawable_ref, void* cmd_buf,
         // pending plus one current still leaves the pool a spare.
         start_drawable_acquire();
     }
+}
+
+void MetalSwapchain::set_placement(u32 src_width, u32 src_height, i32 x,
+                                   i32 y, u32 width, u32 height,
+                                   u32 client_width, u32 client_height) {
+    if (m_layer == nullptr || src_width == 0 || src_height == 0 ||
+        client_width == 0 || client_height == 0) {
+        return;
+    }
+    const Placement next{true, src_width, src_height, x, y, width, height,
+                         client_width, client_height};
+    Placement previous;
+    {
+        std::lock_guard<std::mutex> lock(m_placement_mu);
+        previous = m_placement;
+        m_placement = next;
+    }
+    if (previous == next) {
+        // Unchanged: a host resize still refits asynchronously.
+        queue_async_layer_refit();
+        return;
+    }
+    run_on_main_sync(^{
+      @autoreleasepool {
+        CAMetalLayer* layer = (__bridge CAMetalLayer*)m_layer;
+        if (!layer) return;
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        if (!previous.active || previous.src_width != src_width ||
+            previous.src_height != src_height) {
+            layer.drawableSize = CGSizeMake(src_width, src_height);
+        }
+        if (!previous.active && layer.superlayer != nil) {
+            // Outside the rectangle the view shows what lies beneath.
+            layer.superlayer.backgroundColor =
+                CGColorGetConstantColor(kCGColorClear);
+            layer.superlayer.opaque = NO;
+        }
+        [CATransaction commit];
+        apply_layer_frame_on_main();
+      }
+    });
+}
+
+void MetalSwapchain::clear_placement() {
+    {
+        std::lock_guard<std::mutex> lock(m_placement_mu);
+        if (!m_placement.active) return;
+        m_placement = {};
+    }
+    m_layer_frame_ready.store(false, std::memory_order_release);
+    run_on_main_sync(^{
+      @autoreleasepool {
+        CAMetalLayer* layer = (__bridge CAMetalLayer*)m_layer;
+        if (!layer) return;
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        layer.drawableSize = CGSizeMake(m_width, m_height);
+        if (layer.superlayer != nil && layer.opaque) {
+            layer.superlayer.backgroundColor =
+                CGColorGetConstantColor(kCGColorBlack);
+            layer.superlayer.opaque = YES;
+        }
+        [CATransaction commit];
+        apply_layer_frame_on_main();
+      }
+    });
 }
 
 void MetalSwapchain::resize(u32 width, u32 height) {

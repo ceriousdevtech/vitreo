@@ -47,6 +47,7 @@
 #include "winapi/msvcrt/io/crt_stdio.hpp"
 
 #include "core/cpu/state/cpu_state.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/msvcrt/io/crt_printf.hpp"
 #include "winapi/msvcrt/memory/crt_memory.hpp"
@@ -58,9 +59,10 @@
 #include <atomic>
 #include <cstdio>
 #include <limits>
+#include <memory>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 namespace {
 
@@ -155,7 +157,7 @@ private:
 /// stream_input_adapter (narrow): the stream's own getc / ungetc.
 class StreamInput final : public Input {
 public:
-    StreamInput(CrtStdioManager& io, u32 stream) : m_io(io), m_stream(stream) {}
+    StreamInput(CrtStdioManager& io, GuestAddr stream) : m_io(io), m_stream(stream) {}
     [[nodiscard]] u64 characters_read() const override { return m_read; }
 
 protected:
@@ -173,7 +175,7 @@ protected:
 
 private:
     CrtStdioManager& m_io;
-    u32 m_stream;
+    GuestAddr m_stream;
     u64 m_read{0};
 };
 
@@ -1131,7 +1133,7 @@ int scan_stream(Marshaler& m, CrtMemoryManager& mm, CrtStdioManager& io,
         return kEof;
     }
     if (request.wide &&
-        io.guest_stream_encoding(static_cast<u32>(stream)) !=
+        io.guest_stream_encoding(stream) !=
             CrtStdioManager::WideEncoding::Ansi) {
         static std::atomic<bool> reported{false};
         if (!reported.exchange(true)) {
@@ -1142,7 +1144,7 @@ int scan_stream(Marshaler& m, CrtMemoryManager& mm, CrtStdioManager& io,
         return kEof;
     }
     // A "C"-locale text stream: StreamInput's bytes are the wide units.
-    StreamInput input(io, static_cast<u32>(stream));
+    StreamInput input(io, stream);
     InputProcessor processor(m, mm, request, read_format(m, format, request.wide),
                              input, args);
     return processor.process();
@@ -1152,129 +1154,124 @@ void set_int_return(Marshaler& m, int value) {
     m.set_return(static_cast<u64>(static_cast<u32>(value)));
 }
 
+/// What the export handlers reach: the stdio and memory managers and the CRT
+/// data block (all outlive the registry; the old lambdas held references).
+struct ScanfCtx {
+    CrtStdioManager& io;
+    CrtMemoryManager& mm;
+    CrtDataBlock& crt_data;
+};
+
+// ---- UCRT: int __stdio_common_vs[w]scanf(unsigned __int64 options,
+//      const T* buffer, size_t buffer_count, const T* format,
+//      _locale_t locale, va_list arglist) ----
+template <bool Wide>
+void ucrt_stdio_common_vsscanf(Marshaler& m, ScanfCtx& c) {
+    const bool is64 = m.cpu_is_64bit();
+    const usize base = is64 ? 1 : 2;
+    const u64 options =
+        is64 ? m.arg(0) : (m.arg(0) | (static_cast<u64>(m.arg(1)) << 32));
+    const Request request{Flavor::Ucrt, options, Wide, false};
+    const u64 count = is64 ? m.arg(base + 1) : (m.arg(base + 1) & 0xFFFFFFFFULL);
+    set_int_return(m, scan_string(m, c.mm, request, m.arg_ptr(base), count,
+                                  m.arg_ptr(base + 2),
+                                  ArgCursor::va_list_at(m.arg_ptr(base + 4))));
+}
+
+// int __stdio_common_vf[w]scanf(unsigned __int64 options, FILE* stream,
+//                               const T* format, _locale_t, va_list)
+template <bool Wide>
+void ucrt_stdio_common_vfscanf(Marshaler& m, ScanfCtx& c) {
+    const bool is64 = m.cpu_is_64bit();
+    const usize base = is64 ? 1 : 2;
+    const u64 options =
+        is64 ? m.arg(0) : (m.arg(0) | (static_cast<u64>(m.arg(1)) << 32));
+    const Request request{Flavor::Ucrt, options, Wide, false};
+    set_int_return(m, scan_stream(m, c.mm, c.io, request, m.arg_ptr(base),
+                                  m.arg_ptr(base + 1),
+                                  ArgCursor::va_list_at(m.arg_ptr(base + 3))));
+}
+
+// ---- msvcrt.dll string forms ----
+// Counted: _snscanf: (buffer, count, format, ...).
+// Locale: _l: a _locale_t before the variadic arguments.
+template <bool Wide, bool Secure, bool Counted, bool Locale>
+void msvcrt_string_scanf(Marshaler& m, ScanfCtx& c) {
+    const Request request{
+        Flavor::Msvcrt,
+        kLegacyMsvcrtCompatibility | (Secure ? kSecureCrt : 0), Wide,
+        Wide};
+    usize i = 0;
+    const GuestAddr buffer = m.arg_ptr(i++);
+    const u64 count = Counted ? (m.arg(i++) & guest_size_max(m))
+                              : guest_size_max(m);
+    const GuestAddr format = m.arg_ptr(i++);
+    if (Locale) ++i;
+    set_int_return(m, scan_string(m, c.mm, request, buffer, count, format,
+                                  ArgCursor::call_args(i)));
+}
+
+// ---- msvcrt.dll narrow stream forms ----
+// StdinStream: scanf: no FILE* argument.
+template <bool StdinStream, bool Secure, bool Locale>
+void msvcrt_stream_scanf(Marshaler& m, ScanfCtx& c) {
+    const Request request{
+        Flavor::Msvcrt,
+        kLegacyMsvcrtCompatibility | (Secure ? kSecureCrt : 0), false,
+        false};
+    usize i = 0;
+    const GuestAddr stream =
+        StdinStream
+            ? static_cast<GuestAddr>(
+                  c.crt_data.legacy_stream_addr(0, m.cpu_is_64bit()))
+            : m.arg_ptr(i++);
+    const GuestAddr format = m.arg_ptr(i++);
+    if (Locale) ++i;
+    set_int_return(m, scan_stream(m, c.mm, c.io, request, stream, format,
+                                  ArgCursor::call_args(i)));
+}
+
+// In registration order: the UCRT string and stream entry points (narrow,
+// then wide), the msvcrt.dll string forms, the msvcrt.dll stream forms.
+constexpr ExportRow<ScanfCtx> kCrtScanfExports[] = {
+    row<ScanfCtx, ucrt_stdio_common_vsscanf<false>>("__stdio_common_vsscanf", 0, 0),
+    row<ScanfCtx, ucrt_stdio_common_vsscanf<true>>("__stdio_common_vswscanf", 0, 0),
+    row<ScanfCtx, ucrt_stdio_common_vfscanf<false>>("__stdio_common_vfscanf", 0, 0),
+    row<ScanfCtx, ucrt_stdio_common_vfscanf<true>>("__stdio_common_vfwscanf", 0, 0),
+    // msvcrt.dll string forms: <Wide, Secure, Counted, Locale>.
+    row<ScanfCtx, msvcrt_string_scanf<false, false, false, false>>("sscanf", 0, 0),
+    row<ScanfCtx, msvcrt_string_scanf<false, false, false, true>>("_sscanf_l", 0, 0),
+    row<ScanfCtx, msvcrt_string_scanf<false, true, false, false>>("sscanf_s", 0, 0),
+    row<ScanfCtx, msvcrt_string_scanf<false, true, false, true>>("_sscanf_s_l", 0, 0),
+    row<ScanfCtx, msvcrt_string_scanf<false, false, true, false>>("_snscanf", 0, 0),
+    row<ScanfCtx, msvcrt_string_scanf<false, false, true, true>>("_snscanf_l", 0, 0),
+    row<ScanfCtx, msvcrt_string_scanf<false, true, true, false>>("_snscanf_s", 0, 0),
+    row<ScanfCtx, msvcrt_string_scanf<false, true, true, true>>("_snscanf_s_l", 0, 0),
+    row<ScanfCtx, msvcrt_string_scanf<true, false, false, false>>("swscanf", 0, 0),
+    row<ScanfCtx, msvcrt_string_scanf<true, false, false, true>>("_swscanf_l", 0, 0),
+    row<ScanfCtx, msvcrt_string_scanf<true, true, false, false>>("swscanf_s", 0, 0),
+    row<ScanfCtx, msvcrt_string_scanf<true, true, false, true>>("_swscanf_s_l", 0, 0),
+    row<ScanfCtx, msvcrt_string_scanf<true, false, true, false>>("_snwscanf", 0, 0),
+    row<ScanfCtx, msvcrt_string_scanf<true, false, true, true>>("_snwscanf_l", 0, 0),
+    row<ScanfCtx, msvcrt_string_scanf<true, true, true, false>>("_snwscanf_s", 0, 0),
+    row<ScanfCtx, msvcrt_string_scanf<true, true, true, true>>("_snwscanf_s_l", 0, 0),
+    // msvcrt.dll narrow stream forms: <StdinStream, Secure, Locale>.
+    row<ScanfCtx, msvcrt_stream_scanf<false, false, false>>("fscanf", 0, 0),
+    row<ScanfCtx, msvcrt_stream_scanf<false, false, true>>("_fscanf_l", 0, 0),
+    row<ScanfCtx, msvcrt_stream_scanf<false, true, false>>("fscanf_s", 0, 0),
+    row<ScanfCtx, msvcrt_stream_scanf<false, true, true>>("_fscanf_s_l", 0, 0),
+    row<ScanfCtx, msvcrt_stream_scanf<true, false, false>>("scanf", 0, 0),
+    row<ScanfCtx, msvcrt_stream_scanf<true, false, true>>("_scanf_l", 0, 0),
+    row<ScanfCtx, msvcrt_stream_scanf<true, true, false>>("scanf_s", 0, 0),
+    row<ScanfCtx, msvcrt_stream_scanf<true, true, true>>("_scanf_s_l", 0, 0),
+};
+
 } // namespace
 
 void add_crt_scanf_exports(DllExports& exports, CrtStdioManager& io,
                            CrtMemoryManager& mm, CrtDataBlock& crt_data) {
-    // ---- UCRT: int __stdio_common_vs[w]scanf(unsigned __int64 options,
-    //      const T* buffer, size_t buffer_count, const T* format,
-    //      _locale_t locale, va_list arglist) ----
-    for (const bool wide : {false, true}) {
-        exports.entries.push_back(
-            {wide ? "__stdio_common_vswscanf" : "__stdio_common_vsscanf", 0,
-             [wide, &mm](Marshaler& m) {
-                 const bool is64 = m.cpu_is_64bit();
-                 const usize base = is64 ? 1 : 2;
-                 const u64 options =
-                     is64 ? m.arg(0) : (m.arg(0) | (static_cast<u64>(m.arg(1)) << 32));
-                 const Request request{Flavor::Ucrt, options, wide, false};
-                 const u64 count = is64 ? m.arg(base + 1) : (m.arg(base + 1) & 0xFFFFFFFFULL);
-                 set_int_return(m, scan_string(m, mm, request, m.arg_ptr(base), count,
-                                               m.arg_ptr(base + 2),
-                                               ArgCursor::va_list_at(m.arg_ptr(base + 4))));
-             },
-             0});
-    }
-    // int __stdio_common_vf[w]scanf(unsigned __int64 options, FILE* stream,
-    //                               const T* format, _locale_t, va_list)
-    for (const bool wide : {false, true}) {
-        exports.entries.push_back(
-            {wide ? "__stdio_common_vfwscanf" : "__stdio_common_vfscanf", 0,
-             [wide, &mm, &io](Marshaler& m) {
-                 const bool is64 = m.cpu_is_64bit();
-                 const usize base = is64 ? 1 : 2;
-                 const u64 options =
-                     is64 ? m.arg(0) : (m.arg(0) | (static_cast<u64>(m.arg(1)) << 32));
-                 const Request request{Flavor::Ucrt, options, wide, false};
-                 set_int_return(m, scan_stream(m, mm, io, request, m.arg_ptr(base),
-                                               m.arg_ptr(base + 1),
-                                               ArgCursor::va_list_at(m.arg_ptr(base + 3))));
-             },
-             0});
-    }
-
-    // ---- msvcrt.dll string forms ----
-    struct StringRow {
-        const char* name;
-        bool wide;
-        bool secure;
-        bool counted;  // _snscanf: (buffer, count, format, ...)
-        bool locale;   // _l: a _locale_t before the variadic arguments
-    };
-    static constexpr StringRow kStringRows[] = {
-        {"sscanf", false, false, false, false},
-        {"_sscanf_l", false, false, false, true},
-        {"sscanf_s", false, true, false, false},
-        {"_sscanf_s_l", false, true, false, true},
-        {"_snscanf", false, false, true, false},
-        {"_snscanf_l", false, false, true, true},
-        {"_snscanf_s", false, true, true, false},
-        {"_snscanf_s_l", false, true, true, true},
-        {"swscanf", true, false, false, false},
-        {"_swscanf_l", true, false, false, true},
-        {"swscanf_s", true, true, false, false},
-        {"_swscanf_s_l", true, true, false, true},
-        {"_snwscanf", true, false, true, false},
-        {"_snwscanf_l", true, false, true, true},
-        {"_snwscanf_s", true, true, true, false},
-        {"_snwscanf_s_l", true, true, true, true},
-    };
-    for (const StringRow& row : kStringRows) {
-        const StringRow r = row;
-        exports.entries.push_back(
-            {r.name, 0,
-             [r, &mm](Marshaler& m) {
-                 const Request request{
-                     Flavor::Msvcrt,
-                     kLegacyMsvcrtCompatibility | (r.secure ? kSecureCrt : 0), r.wide,
-                     r.wide};
-                 usize i = 0;
-                 const GuestAddr buffer = m.arg_ptr(i++);
-                 const u64 count = r.counted ? (m.arg(i++) & guest_size_max(m))
-                                             : guest_size_max(m);
-                 const GuestAddr format = m.arg_ptr(i++);
-                 if (r.locale) ++i;
-                 set_int_return(m, scan_string(m, mm, request, buffer, count, format,
-                                               ArgCursor::call_args(i)));
-             },
-             0});
-    }
-
-    // ---- msvcrt.dll narrow stream forms ----
-    struct StreamRow {
-        const char* name;
-        bool stdin_stream;  // scanf: no FILE* argument
-        bool secure;
-        bool locale;
-    };
-    static constexpr StreamRow kStreamRows[] = {
-        {"fscanf", false, false, false},  {"_fscanf_l", false, false, true},
-        {"fscanf_s", false, true, false}, {"_fscanf_s_l", false, true, true},
-        {"scanf", true, false, false},    {"_scanf_l", true, false, true},
-        {"scanf_s", true, true, false},   {"_scanf_s_l", true, true, true},
-    };
-    for (const StreamRow& row : kStreamRows) {
-        const StreamRow r = row;
-        exports.entries.push_back(
-            {r.name, 0,
-             [r, &mm, &io, &crt_data](Marshaler& m) {
-                 const Request request{
-                     Flavor::Msvcrt,
-                     kLegacyMsvcrtCompatibility | (r.secure ? kSecureCrt : 0), false,
-                     false};
-                 usize i = 0;
-                 const GuestAddr stream =
-                     r.stdin_stream
-                         ? static_cast<GuestAddr>(
-                               crt_data.legacy_stream_addr(0, m.cpu_is_64bit()))
-                         : m.arg_ptr(i++);
-                 const GuestAddr format = m.arg_ptr(i++);
-                 if (r.locale) ++i;
-                 set_int_return(m, scan_stream(m, mm, io, request, stream, format,
-                                               ArgCursor::call_args(i)));
-             },
-             0});
-    }
+    append_rows(exports, kCrtScanfExports,
+                std::make_shared<ScanfCtx>(ScanfCtx{io, mm, crt_data}));
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

@@ -7,11 +7,12 @@
 ///
 /// This file keeps the manager core: construction state, callback wiring,
 /// output leases, teardown, multimedia timers and timeGetTime. The APIs are in
-/// winmm_waveout.cpp, winmm_wavein.cpp, winmm_playsound.cpp, winmm_mmio.cpp and
-/// winmm_midi_mixer.cpp; the notification machinery is in
+/// winmm_waveout.cpp, winmm_wavein.cpp, winmm_playsound.cpp, winmm_mmio.cpp,
+/// winmm_midi.cpp and winmm_mixer.cpp; the notification machinery is in
 /// winmm_wave_callbacks.cpp and the export table in winmm_thunks.cpp.
 
 #include "winapi/media/winmm/winmm_internal.hpp"
+#include "winapi/media/winapi_media_switches.hpp"
 #include "windowing/contracts/wave_output.hpp"
 #include <vitreo/time_diag.hpp>
 #include <chrono>
@@ -21,13 +22,12 @@
 #include <mach/mach_time.h>
 #include <mutex>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline winmm {
 
 namespace winmm_internal {
 
 bool winmm_diag_enabled() {
-    static const bool enabled = std::getenv("VITREO_WINMM_DIAG") != nullptr;
-    return enabled;
+    return switches::winapi_media::winmm_diag.enabled();
 }
 
 void winmm_diag(const char* format, ...) {
@@ -182,4 +182,4 @@ u32 time_get_time() noexcept {
     return static_cast<u32>(ms);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winmm

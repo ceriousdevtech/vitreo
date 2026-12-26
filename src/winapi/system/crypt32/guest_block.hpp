@@ -17,7 +17,7 @@
 #include <string_view>
 #include <vector>
 
-namespace vitreo::winapi::crypt32 {
+namespace vitreo::winapi::inline crypt32 {
 
 class GuestBlock {
 public:

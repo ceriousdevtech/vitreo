@@ -36,11 +36,9 @@
 #include <optional>
 #include <string_view>
 #include <unordered_map>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
-namespace gl { class GlContext; }
+namespace vitreo::winapi::inline glu32 {
 
 // Preferred base only: DLL registration reserves the region and publishes
 // where it landed through set_scratch_base (a guest can claim this fixed
@@ -141,4 +139,4 @@ void glu32_forget_unimplemented_logs_for_tests();
 /// Every glu32.dll export, from glu32_exports.inc.
 DllExports create_glu32_thunks(Glu32Manager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::glu32

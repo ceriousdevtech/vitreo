@@ -262,7 +262,7 @@ TEST_F(D3D9ManagerTest, StretchRectScaledCubeFacesUsesFaceSlices) {
     EXPECT_EQ(backend_.record.last_stretch_src_width, 32u);
     EXPECT_EQ(backend_.record.last_stretch_dst_width, 64u);
     EXPECT_EQ(backend_.record.last_stretch_filter,
-              graphics::BackendFilter::Linear);
+              ::vitreo::graphics::BackendFilter::Linear);
 }
 
 TEST_F(D3D9ManagerTest, Fp16RenderTargetClearsAndSamples) {
@@ -278,7 +278,7 @@ TEST_F(D3D9ManagerTest, Fp16RenderTargetClearsAndSamples) {
     const u32 texture = memory_.read_u32(SCRATCH_ADDR).value();
     ASSERT_NE(texture, 0u);
     EXPECT_EQ(backend_.record.last_texture_desc.pixel_format,
-              graphics::PixelFormat::RGBA16Float);
+              ::vitreo::graphics::PixelFormat::RGBA16Float);
     EXPECT_TRUE(backend_.record.last_texture_desc.render_target);
 
     ASSERT_EQ(invoke(D3D9InterfaceId::Texture, 18,
@@ -302,5 +302,63 @@ TEST_F(D3D9ManagerTest, Fp16RenderTargetClearsAndSamples) {
     EXPECT_EQ(invoke(D3D9InterfaceId::Device, 81, {device, 4, 0, 1}),
               D3D_OK);
     EXPECT_EQ(backend_.record.draws, 1u);
+    EXPECT_EQ(invoke(D3D9InterfaceId::Device, 42, {device}), D3D_OK);
+}
+
+TEST_F(D3D9ManagerTest, BackBufferDrawUsesDepthSurfaceSharedWithRenderTarget) {
+    // Learn, SetDepthStencilSurface: the depth stencil surface is used with
+    // whatever render target is set. A scene rendered into a texture against
+    // an application depth surface, followed by draws to the back buffer with
+    // that same surface bound, must be depth-tested against the scene's
+    // depth -- not against the swap chain's own, which never saw the scene.
+    const auto [factory, device] = create_device(true);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 29,
+                     {device, 640, 480, 75 /* D3DFMT_D24S8 */, 0, 0, 1,
+                      static_cast<u32>(SCRATCH_ADDR), 0}),
+              D3D_OK);
+    const u32 depth = memory_.read_u32(SCRATCH_ADDR).value();
+    ASSERT_NE(depth, 0u);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 39, {device, depth}), D3D_OK);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 57, {device, 7 /* D3DRS_ZENABLE */, 1}),
+              D3D_OK);
+    const u32 vertex_buffer = bind_triangle_stream(device);
+    ASSERT_NE(vertex_buffer, 0u);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 41, {device}), D3D_OK);
+
+    // GetRenderTarget(0): the back buffer, to come back to later.
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 38,
+                     {device, 0, static_cast<u32>(SCRATCH_ADDR + 0xC0)}),
+              D3D_OK);
+    const u32 back = memory_.read_u32(SCRATCH_ADDR + 0xC0).value();
+    ASSERT_NE(back, 0u);
+
+    // Only ever used with the back buffer: the swap chain's pass serves.
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 81, {device, 4, 0, 1}), D3D_OK);
+    EXPECT_EQ(backend_.record.standalone_passes, 0u);
+
+    // The scene: a 640x480 texture render target with the same depth surface.
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 23,
+                     {device, 640, 480, 1, 0x1 /* RENDERTARGET */, 21, 0,
+                      static_cast<u32>(SCRATCH_ADDR + 0x40), 0}),
+              D3D_OK);
+    const u32 texture = memory_.read_u32(SCRATCH_ADDR + 0x40).value();
+    ASSERT_EQ(invoke(D3D9InterfaceId::Texture, 18,
+                     {texture, 0, static_cast<u32>(SCRATCH_ADDR + 0x80)}),
+              D3D_OK);
+    const u32 target = memory_.read_u32(SCRATCH_ADDR + 0x80).value();
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 37, {device, 0, target}), D3D_OK);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 81, {device, 4, 0, 1}), D3D_OK);
+    const unsigned scene_passes = backend_.record.standalone_passes;
+    EXPECT_GE(scene_passes, 1u);
+    EXPECT_TRUE(backend_.record.last_standalone_had_depth);
+
+    // Back to the back buffer, depth surface still bound.
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 37, {device, 0, back}), D3D_OK);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 81, {device, 4, 0, 1}), D3D_OK);
+    // The test swap chain exposes no colour texture, so the draw falls back
+    // to the swap chain's pass here; with one (the Metal backend) it opens
+    // an ordinary pass on that texture with the surface's depth. What this
+    // can check is that the draw is accepted and reaches the backend.
+    EXPECT_EQ(backend_.record.draws, 3u);
     EXPECT_EQ(invoke(D3D9InterfaceId::Device, 42, {device}), D3D_OK);
 }

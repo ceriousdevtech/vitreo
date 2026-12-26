@@ -13,26 +13,25 @@
 #include "winapi/graphics/d3d11/d3d11_draw_memo.hpp"
 
 #include <array>
+#include <vitreo/winapi/hresult.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
-namespace d3d11 {
-
-constexpr u32 S_OK = 0;
-constexpr u32 E_NOTIMPL = 0x80004001u;
-constexpr u32 E_NOINTERFACE = 0x80004002u;
-constexpr u32 E_POINTER = 0x80004003u;
-constexpr u32 E_INVALIDARG = 0x80070057u;
-constexpr u32 E_FAIL = 0x80004005u;
-constexpr u32 E_OUTOFMEMORY = 0x8007000Eu;
-constexpr u32 DXGI_ERROR_UNSUPPORTED = 0x887A0004u;
-constexpr u32 DXGI_ERROR_SDK_COMPONENT_MISSING = 0x887A002Du;
+using hresult::S_OK;
+using hresult::E_NOTIMPL;
+using hresult::E_NOINTERFACE;
+using hresult::E_POINTER;
+using hresult::E_INVALIDARG;
+using hresult::E_FAIL;
+using hresult::E_OUTOFMEMORY;
+using hresult::DXGI_ERROR_UNSUPPORTED;
+using hresult::DXGI_ERROR_SDK_COMPONENT_MISSING;
 // winerror.h: the swap-chain results beyond INVALID_CALL.
-constexpr u32 DXGI_STATUS_OCCLUDED = 0x087A0001u;
-constexpr u32 DXGI_STATUS_MODE_CHANGE_IN_PROGRESS = 0x087A0008u;
-constexpr u32 DXGI_ERROR_FRAME_STATISTICS_DISJOINT = 0x887A000Bu;
-constexpr u32 DXGI_ERROR_NOT_CURRENTLY_AVAILABLE = 0x887A0022u;
-constexpr u32 E_ACCESSDENIED = 0x80070005u;
+using hresult::DXGI_STATUS_OCCLUDED;
+using hresult::DXGI_STATUS_MODE_CHANGE_IN_PROGRESS;
+using hresult::DXGI_ERROR_FRAME_STATISTICS_DISJOINT;
+using hresult::DXGI_ERROR_NOT_CURRENTLY_AVAILABLE;
+using hresult::E_ACCESSDENIED;
 constexpr u32 DSV_READ_ONLY_DEPTH = 0x1u;
 constexpr u32 DSV_READ_ONLY_STENCIL = 0x2u;
 
@@ -227,10 +226,13 @@ struct ShaderBindingLayout {
     /// reads descriptor tables. Both modes want the same Metal buffer indices,
     /// so a stage is in exactly one of them.
     bool uses_descriptor_tables{false};
+    /// The compute variant has a dispatch-base push constant and requires
+    /// one hardware dispatch per logical workgroup.
+    u32 ordered_workgroup_base_offset{0};
     /// The u# of each hidden counter the shader moves, in binding order
     /// (DxbcToSpirvResult::uav_counter_registers). Fixed-size because the
     /// layout is copied on every draw.
-    std::array<u8, graphics::BACKEND_MAX_UAV_COUNTER_BINDINGS>
+    std::array<u8, ::vitreo::graphics::BACKEND_MAX_UAV_COUNTER_BINDINGS>
         uav_counter_registers{};
     u8 uav_counter_count{0};
     /// t# / u# registers by declared shape (DxbcBindingDeclaration::
@@ -241,6 +243,13 @@ struct ShaderBindingLayout {
     std::array<u64, SHADER_RESOURCE_SLOTS / 64> srv_arrayed{};
     u64 uav_flat{0};
     u64 uav_arrayed{0};
+    u32 legacy_uint_uavs{0};
+    u32 legacy_sint_uavs{0};
+
+    [[nodiscard]] bool legacy_atomic_uav(u32 slot) const noexcept {
+        return slot < 32 && ((legacy_uint_uavs | legacy_sint_uavs) &
+                             (1u << slot)) != 0;
+    }
 };
 
 /// Fits @p view, the backend view of the texture SRV (or, @p uav, the UAV)
@@ -256,8 +265,6 @@ struct ShaderBindingLayout {
 /// declaration -- which the caller leaves unbound.
 [[nodiscard]] bool fit_view_to_declaration(
     const ShaderBindingLayout& layout, bool uav, u32 slot,
-    graphics::BackendTextureViewDesc& view);
+    ::vitreo::graphics::BackendTextureViewDesc& view);
 
-} // namespace d3d11
-
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

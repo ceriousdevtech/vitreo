@@ -1,0 +1,527 @@
+# Windows 10.0.26200, i9-12900KF; interactive session (schtasks /create /it + /run), setcursor_probe32.exe --input; dwp/parent rows match the ssh session
+ptr=32
+dwp class=IBEAM msg=0x0200 hit=-2 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0200 hit=-1 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0200 hit=0 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0200 hit=1 -> 0 cursor=IBEAM
+dwp class=IBEAM msg=0x0200 hit=2 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0200 hit=3 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0200 hit=4 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0200 hit=5 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0200 hit=6 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0200 hit=7 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0200 hit=8 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0200 hit=9 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0200 hit=10 -> 1 cursor=SIZEWE
+dwp class=IBEAM msg=0x0200 hit=11 -> 1 cursor=SIZEWE
+dwp class=IBEAM msg=0x0200 hit=12 -> 1 cursor=SIZENS
+dwp class=IBEAM msg=0x0200 hit=13 -> 1 cursor=SIZENWSE
+dwp class=IBEAM msg=0x0200 hit=14 -> 1 cursor=SIZENESW
+dwp class=IBEAM msg=0x0200 hit=15 -> 1 cursor=SIZENS
+dwp class=IBEAM msg=0x0200 hit=16 -> 1 cursor=SIZENESW
+dwp class=IBEAM msg=0x0200 hit=17 -> 1 cursor=SIZENWSE
+dwp class=IBEAM msg=0x0200 hit=18 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0200 hit=19 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0200 hit=20 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0200 hit=21 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0200 hit=22 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0200 hit=23 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0200 hit=24 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0200 hit=25 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0201 hit=-2 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0201 hit=-1 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0201 hit=0 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0201 hit=1 -> 0 cursor=IBEAM
+dwp class=IBEAM msg=0x0201 hit=2 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0201 hit=3 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0201 hit=4 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0201 hit=5 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0201 hit=6 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0201 hit=7 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0201 hit=8 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0201 hit=9 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0201 hit=10 -> 1 cursor=SIZEWE
+dwp class=IBEAM msg=0x0201 hit=11 -> 1 cursor=SIZEWE
+dwp class=IBEAM msg=0x0201 hit=12 -> 1 cursor=SIZENS
+dwp class=IBEAM msg=0x0201 hit=13 -> 1 cursor=SIZENWSE
+dwp class=IBEAM msg=0x0201 hit=14 -> 1 cursor=SIZENESW
+dwp class=IBEAM msg=0x0201 hit=15 -> 1 cursor=SIZENS
+dwp class=IBEAM msg=0x0201 hit=16 -> 1 cursor=SIZENESW
+dwp class=IBEAM msg=0x0201 hit=17 -> 1 cursor=SIZENWSE
+dwp class=IBEAM msg=0x0201 hit=18 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0201 hit=19 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0201 hit=20 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0201 hit=21 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0201 hit=22 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0201 hit=23 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0201 hit=24 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0201 hit=25 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0202 hit=-2 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0202 hit=-1 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0202 hit=0 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0202 hit=1 -> 0 cursor=IBEAM
+dwp class=IBEAM msg=0x0202 hit=2 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0202 hit=3 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0202 hit=4 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0202 hit=5 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0202 hit=6 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0202 hit=7 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0202 hit=8 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0202 hit=9 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0202 hit=10 -> 1 cursor=SIZEWE
+dwp class=IBEAM msg=0x0202 hit=11 -> 1 cursor=SIZEWE
+dwp class=IBEAM msg=0x0202 hit=12 -> 1 cursor=SIZENS
+dwp class=IBEAM msg=0x0202 hit=13 -> 1 cursor=SIZENWSE
+dwp class=IBEAM msg=0x0202 hit=14 -> 1 cursor=SIZENESW
+dwp class=IBEAM msg=0x0202 hit=15 -> 1 cursor=SIZENS
+dwp class=IBEAM msg=0x0202 hit=16 -> 1 cursor=SIZENESW
+dwp class=IBEAM msg=0x0202 hit=17 -> 1 cursor=SIZENWSE
+dwp class=IBEAM msg=0x0202 hit=18 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0202 hit=19 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0202 hit=20 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0202 hit=21 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0202 hit=22 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0202 hit=23 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0202 hit=24 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0202 hit=25 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0204 hit=-2 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0204 hit=-1 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0204 hit=0 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0204 hit=1 -> 0 cursor=IBEAM
+dwp class=IBEAM msg=0x0204 hit=2 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0204 hit=3 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0204 hit=4 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0204 hit=5 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0204 hit=6 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0204 hit=7 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0204 hit=8 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0204 hit=9 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0204 hit=10 -> 1 cursor=SIZEWE
+dwp class=IBEAM msg=0x0204 hit=11 -> 1 cursor=SIZEWE
+dwp class=IBEAM msg=0x0204 hit=12 -> 1 cursor=SIZENS
+dwp class=IBEAM msg=0x0204 hit=13 -> 1 cursor=SIZENWSE
+dwp class=IBEAM msg=0x0204 hit=14 -> 1 cursor=SIZENESW
+dwp class=IBEAM msg=0x0204 hit=15 -> 1 cursor=SIZENS
+dwp class=IBEAM msg=0x0204 hit=16 -> 1 cursor=SIZENESW
+dwp class=IBEAM msg=0x0204 hit=17 -> 1 cursor=SIZENWSE
+dwp class=IBEAM msg=0x0204 hit=18 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0204 hit=19 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0204 hit=20 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0204 hit=21 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0204 hit=22 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0204 hit=23 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0204 hit=24 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0204 hit=25 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0207 hit=-2 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0207 hit=-1 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0207 hit=0 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0207 hit=1 -> 0 cursor=IBEAM
+dwp class=IBEAM msg=0x0207 hit=2 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0207 hit=3 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0207 hit=4 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0207 hit=5 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0207 hit=6 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0207 hit=7 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0207 hit=8 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0207 hit=9 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0207 hit=10 -> 1 cursor=SIZEWE
+dwp class=IBEAM msg=0x0207 hit=11 -> 1 cursor=SIZEWE
+dwp class=IBEAM msg=0x0207 hit=12 -> 1 cursor=SIZENS
+dwp class=IBEAM msg=0x0207 hit=13 -> 1 cursor=SIZENWSE
+dwp class=IBEAM msg=0x0207 hit=14 -> 1 cursor=SIZENESW
+dwp class=IBEAM msg=0x0207 hit=15 -> 1 cursor=SIZENS
+dwp class=IBEAM msg=0x0207 hit=16 -> 1 cursor=SIZENESW
+dwp class=IBEAM msg=0x0207 hit=17 -> 1 cursor=SIZENWSE
+dwp class=IBEAM msg=0x0207 hit=18 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0207 hit=19 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0207 hit=20 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0207 hit=21 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0207 hit=22 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0207 hit=23 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0207 hit=24 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0207 hit=25 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=-2 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=-1 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=0 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=1 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=2 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=3 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=4 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=5 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=6 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=7 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=8 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=9 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=10 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=11 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=12 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=13 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=14 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=15 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=16 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=17 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=18 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=19 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=20 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=21 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=22 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=23 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=24 -> 0 cursor=ARROW
+dwp class=IBEAM msg=0x0000 hit=25 -> 0 cursor=ARROW
+dwp class=null msg=0x0200 hit=-2 -> 0 cursor=ARROW
+dwp class=null msg=0x0200 hit=-1 -> 0 cursor=ARROW
+dwp class=null msg=0x0200 hit=0 -> 0 cursor=ARROW
+dwp class=null msg=0x0200 hit=1 -> 0 cursor=sentinel
+dwp class=null msg=0x0200 hit=2 -> 0 cursor=ARROW
+dwp class=null msg=0x0200 hit=3 -> 0 cursor=ARROW
+dwp class=null msg=0x0200 hit=4 -> 0 cursor=ARROW
+dwp class=null msg=0x0200 hit=5 -> 0 cursor=ARROW
+dwp class=null msg=0x0200 hit=6 -> 0 cursor=ARROW
+dwp class=null msg=0x0200 hit=7 -> 0 cursor=ARROW
+dwp class=null msg=0x0200 hit=8 -> 0 cursor=ARROW
+dwp class=null msg=0x0200 hit=9 -> 0 cursor=ARROW
+dwp class=null msg=0x0200 hit=10 -> 1 cursor=SIZEWE
+dwp class=null msg=0x0200 hit=11 -> 1 cursor=SIZEWE
+dwp class=null msg=0x0200 hit=12 -> 1 cursor=SIZENS
+dwp class=null msg=0x0200 hit=13 -> 1 cursor=SIZENWSE
+dwp class=null msg=0x0200 hit=14 -> 1 cursor=SIZENESW
+dwp class=null msg=0x0200 hit=15 -> 1 cursor=SIZENS
+dwp class=null msg=0x0200 hit=16 -> 1 cursor=SIZENESW
+dwp class=null msg=0x0200 hit=17 -> 1 cursor=SIZENWSE
+dwp class=null msg=0x0200 hit=18 -> 0 cursor=ARROW
+dwp class=null msg=0x0200 hit=19 -> 0 cursor=ARROW
+dwp class=null msg=0x0200 hit=20 -> 0 cursor=ARROW
+dwp class=null msg=0x0200 hit=21 -> 0 cursor=ARROW
+dwp class=null msg=0x0200 hit=22 -> 0 cursor=ARROW
+dwp class=null msg=0x0200 hit=23 -> 0 cursor=ARROW
+dwp class=null msg=0x0200 hit=24 -> 0 cursor=ARROW
+dwp class=null msg=0x0200 hit=25 -> 0 cursor=ARROW
+dwp class=null msg=0x0201 hit=-2 -> 0 cursor=ARROW
+dwp class=null msg=0x0201 hit=-1 -> 0 cursor=ARROW
+dwp class=null msg=0x0201 hit=0 -> 0 cursor=ARROW
+dwp class=null msg=0x0201 hit=1 -> 0 cursor=sentinel
+dwp class=null msg=0x0201 hit=2 -> 0 cursor=ARROW
+dwp class=null msg=0x0201 hit=3 -> 0 cursor=ARROW
+dwp class=null msg=0x0201 hit=4 -> 0 cursor=ARROW
+dwp class=null msg=0x0201 hit=5 -> 0 cursor=ARROW
+dwp class=null msg=0x0201 hit=6 -> 0 cursor=ARROW
+dwp class=null msg=0x0201 hit=7 -> 0 cursor=ARROW
+dwp class=null msg=0x0201 hit=8 -> 0 cursor=ARROW
+dwp class=null msg=0x0201 hit=9 -> 0 cursor=ARROW
+dwp class=null msg=0x0201 hit=10 -> 1 cursor=SIZEWE
+dwp class=null msg=0x0201 hit=11 -> 1 cursor=SIZEWE
+dwp class=null msg=0x0201 hit=12 -> 1 cursor=SIZENS
+dwp class=null msg=0x0201 hit=13 -> 1 cursor=SIZENWSE
+dwp class=null msg=0x0201 hit=14 -> 1 cursor=SIZENESW
+dwp class=null msg=0x0201 hit=15 -> 1 cursor=SIZENS
+dwp class=null msg=0x0201 hit=16 -> 1 cursor=SIZENESW
+dwp class=null msg=0x0201 hit=17 -> 1 cursor=SIZENWSE
+dwp class=null msg=0x0201 hit=18 -> 0 cursor=ARROW
+dwp class=null msg=0x0201 hit=19 -> 0 cursor=ARROW
+dwp class=null msg=0x0201 hit=20 -> 0 cursor=ARROW
+dwp class=null msg=0x0201 hit=21 -> 0 cursor=ARROW
+dwp class=null msg=0x0201 hit=22 -> 0 cursor=ARROW
+dwp class=null msg=0x0201 hit=23 -> 0 cursor=ARROW
+dwp class=null msg=0x0201 hit=24 -> 0 cursor=ARROW
+dwp class=null msg=0x0201 hit=25 -> 0 cursor=ARROW
+dwp class=null msg=0x0202 hit=-2 -> 0 cursor=ARROW
+dwp class=null msg=0x0202 hit=-1 -> 0 cursor=ARROW
+dwp class=null msg=0x0202 hit=0 -> 0 cursor=ARROW
+dwp class=null msg=0x0202 hit=1 -> 0 cursor=sentinel
+dwp class=null msg=0x0202 hit=2 -> 0 cursor=ARROW
+dwp class=null msg=0x0202 hit=3 -> 0 cursor=ARROW
+dwp class=null msg=0x0202 hit=4 -> 0 cursor=ARROW
+dwp class=null msg=0x0202 hit=5 -> 0 cursor=ARROW
+dwp class=null msg=0x0202 hit=6 -> 0 cursor=ARROW
+dwp class=null msg=0x0202 hit=7 -> 0 cursor=ARROW
+dwp class=null msg=0x0202 hit=8 -> 0 cursor=ARROW
+dwp class=null msg=0x0202 hit=9 -> 0 cursor=ARROW
+dwp class=null msg=0x0202 hit=10 -> 1 cursor=SIZEWE
+dwp class=null msg=0x0202 hit=11 -> 1 cursor=SIZEWE
+dwp class=null msg=0x0202 hit=12 -> 1 cursor=SIZENS
+dwp class=null msg=0x0202 hit=13 -> 1 cursor=SIZENWSE
+dwp class=null msg=0x0202 hit=14 -> 1 cursor=SIZENESW
+dwp class=null msg=0x0202 hit=15 -> 1 cursor=SIZENS
+dwp class=null msg=0x0202 hit=16 -> 1 cursor=SIZENESW
+dwp class=null msg=0x0202 hit=17 -> 1 cursor=SIZENWSE
+dwp class=null msg=0x0202 hit=18 -> 0 cursor=ARROW
+dwp class=null msg=0x0202 hit=19 -> 0 cursor=ARROW
+dwp class=null msg=0x0202 hit=20 -> 0 cursor=ARROW
+dwp class=null msg=0x0202 hit=21 -> 0 cursor=ARROW
+dwp class=null msg=0x0202 hit=22 -> 0 cursor=ARROW
+dwp class=null msg=0x0202 hit=23 -> 0 cursor=ARROW
+dwp class=null msg=0x0202 hit=24 -> 0 cursor=ARROW
+dwp class=null msg=0x0202 hit=25 -> 0 cursor=ARROW
+dwp class=null msg=0x0204 hit=-2 -> 0 cursor=ARROW
+dwp class=null msg=0x0204 hit=-1 -> 0 cursor=ARROW
+dwp class=null msg=0x0204 hit=0 -> 0 cursor=ARROW
+dwp class=null msg=0x0204 hit=1 -> 0 cursor=sentinel
+dwp class=null msg=0x0204 hit=2 -> 0 cursor=ARROW
+dwp class=null msg=0x0204 hit=3 -> 0 cursor=ARROW
+dwp class=null msg=0x0204 hit=4 -> 0 cursor=ARROW
+dwp class=null msg=0x0204 hit=5 -> 0 cursor=ARROW
+dwp class=null msg=0x0204 hit=6 -> 0 cursor=ARROW
+dwp class=null msg=0x0204 hit=7 -> 0 cursor=ARROW
+dwp class=null msg=0x0204 hit=8 -> 0 cursor=ARROW
+dwp class=null msg=0x0204 hit=9 -> 0 cursor=ARROW
+dwp class=null msg=0x0204 hit=10 -> 1 cursor=SIZEWE
+dwp class=null msg=0x0204 hit=11 -> 1 cursor=SIZEWE
+dwp class=null msg=0x0204 hit=12 -> 1 cursor=SIZENS
+dwp class=null msg=0x0204 hit=13 -> 1 cursor=SIZENWSE
+dwp class=null msg=0x0204 hit=14 -> 1 cursor=SIZENESW
+dwp class=null msg=0x0204 hit=15 -> 1 cursor=SIZENS
+dwp class=null msg=0x0204 hit=16 -> 1 cursor=SIZENESW
+dwp class=null msg=0x0204 hit=17 -> 1 cursor=SIZENWSE
+dwp class=null msg=0x0204 hit=18 -> 0 cursor=ARROW
+dwp class=null msg=0x0204 hit=19 -> 0 cursor=ARROW
+dwp class=null msg=0x0204 hit=20 -> 0 cursor=ARROW
+dwp class=null msg=0x0204 hit=21 -> 0 cursor=ARROW
+dwp class=null msg=0x0204 hit=22 -> 0 cursor=ARROW
+dwp class=null msg=0x0204 hit=23 -> 0 cursor=ARROW
+dwp class=null msg=0x0204 hit=24 -> 0 cursor=ARROW
+dwp class=null msg=0x0204 hit=25 -> 0 cursor=ARROW
+dwp class=null msg=0x0207 hit=-2 -> 0 cursor=ARROW
+dwp class=null msg=0x0207 hit=-1 -> 0 cursor=ARROW
+dwp class=null msg=0x0207 hit=0 -> 0 cursor=ARROW
+dwp class=null msg=0x0207 hit=1 -> 0 cursor=sentinel
+dwp class=null msg=0x0207 hit=2 -> 0 cursor=ARROW
+dwp class=null msg=0x0207 hit=3 -> 0 cursor=ARROW
+dwp class=null msg=0x0207 hit=4 -> 0 cursor=ARROW
+dwp class=null msg=0x0207 hit=5 -> 0 cursor=ARROW
+dwp class=null msg=0x0207 hit=6 -> 0 cursor=ARROW
+dwp class=null msg=0x0207 hit=7 -> 0 cursor=ARROW
+dwp class=null msg=0x0207 hit=8 -> 0 cursor=ARROW
+dwp class=null msg=0x0207 hit=9 -> 0 cursor=ARROW
+dwp class=null msg=0x0207 hit=10 -> 1 cursor=SIZEWE
+dwp class=null msg=0x0207 hit=11 -> 1 cursor=SIZEWE
+dwp class=null msg=0x0207 hit=12 -> 1 cursor=SIZENS
+dwp class=null msg=0x0207 hit=13 -> 1 cursor=SIZENWSE
+dwp class=null msg=0x0207 hit=14 -> 1 cursor=SIZENESW
+dwp class=null msg=0x0207 hit=15 -> 1 cursor=SIZENS
+dwp class=null msg=0x0207 hit=16 -> 1 cursor=SIZENESW
+dwp class=null msg=0x0207 hit=17 -> 1 cursor=SIZENWSE
+dwp class=null msg=0x0207 hit=18 -> 0 cursor=ARROW
+dwp class=null msg=0x0207 hit=19 -> 0 cursor=ARROW
+dwp class=null msg=0x0207 hit=20 -> 0 cursor=ARROW
+dwp class=null msg=0x0207 hit=21 -> 0 cursor=ARROW
+dwp class=null msg=0x0207 hit=22 -> 0 cursor=ARROW
+dwp class=null msg=0x0207 hit=23 -> 0 cursor=ARROW
+dwp class=null msg=0x0207 hit=24 -> 0 cursor=ARROW
+dwp class=null msg=0x0207 hit=25 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=-2 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=-1 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=0 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=1 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=2 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=3 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=4 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=5 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=6 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=7 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=8 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=9 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=10 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=11 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=12 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=13 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=14 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=15 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=16 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=17 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=18 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=19 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=20 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=21 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=22 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=23 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=24 -> 0 cursor=ARROW
+dwp class=null msg=0x0000 hit=25 -> 0 cursor=ARROW
+parent answer=0 hit=1 -> 0 cursor=HAND parent_saw=[w=child hit=1 msg=0x0200]
+parent answer=0 hit=2 -> 0 cursor=ARROW parent_saw=[w=child hit=2 msg=0x0200]
+parent answer=0 hit=10 -> 1 cursor=SIZEWE parent_saw=[]
+parent answer=0 hit=13 -> 1 cursor=SIZENWSE parent_saw=[]
+parent answer=0 hit=18 -> 0 cursor=ARROW parent_saw=[w=child hit=18 msg=0x0200]
+parent answer=0 hit=-2 -> 0 cursor=ARROW parent_saw=[w=child hit=-2 msg=0x0200]
+parent answer=1 hit=1 -> 1 cursor=sentinel parent_saw=[w=child hit=1 msg=0x0200]
+parent answer=1 hit=2 -> 1 cursor=sentinel parent_saw=[w=child hit=2 msg=0x0200]
+parent answer=1 hit=10 -> 1 cursor=SIZEWE parent_saw=[]
+parent answer=1 hit=13 -> 1 cursor=SIZENWSE parent_saw=[]
+parent answer=1 hit=18 -> 1 cursor=sentinel parent_saw=[w=child hit=18 msg=0x0200]
+parent answer=1 hit=-2 -> 1 cursor=sentinel parent_saw=[w=child hit=-2 msg=0x0200]
+parent wparam=top hit=1 -> 0 cursor=IBEAM parent_saw=[w=top hit=1 msg=0x0200]
+owner dwp=top wparam=child hit=1 -> 0 cursor=HAND parent_saw=[]
+owner dwp=top wparam=null hit=1 -> 0 cursor=sentinel parent_saw=[]
+owner dwp=child wparam=null hit=1 -> 0 cursor=sentinel parent_saw=[w=null hit=1 msg=0x0200]
+parent answer=1 hit=1 msg=0 -> 1 cursor=sentinel parent_saw=[w=child hit=1 msg=0x0000]
+parent answer=0 hit=10 msg=0 -> 0 cursor=ARROW parent_saw=[w=child hit=10 msg=0x0000]
+owned-popup owner_answer=1 hit=1 -> 0 cursor=HAND owner_saw=[]
+captured hit=1 -> 0 cursor=IBEAM
+client at top-rel=(8,31) size=284x161
+input client at top-rel=(208,151)
+  recv top WM_NCHITTEST top-rel=(208,151)
+  recv top WM_SETCURSOR w=top hit=1 msg=0x0200
+  get top msg=0x0200 w=0x0 client=(200,120)
+  recv top msg=0x0200 w=0x0 client=(200,120)
+  cursor=IBEAM
+input caption at top-rel=(150,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 top-rel=(150,15)
+  recv top nc msg=0x00a0 hit=2 top-rel=(150,15)
+  cursor=ARROW
+input left-border at top-rel=(2,100)
+  recv top WM_NCHITTEST top-rel=(2,100)
+  recv top WM_SETCURSOR w=top hit=10 msg=0x0200
+  get top nc msg=0x00a0 hit=10 top-rel=(2,100)
+  recv top nc msg=0x00a0 hit=10 top-rel=(2,100)
+  cursor=SIZEWE
+input right-border at top-rel=(297,100)
+  recv top WM_NCHITTEST top-rel=(297,100)
+  recv top WM_SETCURSOR w=top hit=11 msg=0x0200
+  get top nc msg=0x00a0 hit=11 top-rel=(297,100)
+  recv top nc msg=0x00a0 hit=11 top-rel=(297,100)
+  cursor=SIZEWE
+input bottom-border at top-rel=(150,197)
+  recv top WM_NCHITTEST top-rel=(150,197)
+  recv top WM_SETCURSOR w=top hit=15 msg=0x0200
+  get top nc msg=0x00a0 hit=15 top-rel=(150,197)
+  recv top nc msg=0x00a0 hit=15 top-rel=(150,197)
+  cursor=SIZENS
+input top-border at top-rel=(150,2)
+  recv top WM_NCHITTEST top-rel=(150,2)
+  recv top WM_SETCURSOR w=top hit=12 msg=0x0200
+  get top nc msg=0x00a0 hit=12 top-rel=(150,2)
+  recv top nc msg=0x00a0 hit=12 top-rel=(150,2)
+  cursor=SIZENS
+input topleft at top-rel=(2,2)
+  recv top WM_NCHITTEST top-rel=(2,2)
+  recv top WM_SETCURSOR w=top hit=13 msg=0x0200
+  get top nc msg=0x00a0 hit=13 top-rel=(2,2)
+  recv top nc msg=0x00a0 hit=13 top-rel=(2,2)
+  cursor=SIZENWSE
+input topright at top-rel=(297,2)
+  recv top WM_NCHITTEST top-rel=(297,2)
+  recv top WM_SETCURSOR w=top hit=14 msg=0x0200
+  get top nc msg=0x00a0 hit=14 top-rel=(297,2)
+  recv top nc msg=0x00a0 hit=14 top-rel=(297,2)
+  cursor=SIZENESW
+input bottomleft at top-rel=(2,197)
+  recv top WM_NCHITTEST top-rel=(2,197)
+  recv top WM_SETCURSOR w=top hit=16 msg=0x0200
+  get top nc msg=0x00a0 hit=16 top-rel=(2,197)
+  recv top nc msg=0x00a0 hit=16 top-rel=(2,197)
+  cursor=SIZENESW
+input bottomright at top-rel=(297,197)
+  recv top WM_NCHITTEST top-rel=(297,197)
+  recv top WM_SETCURSOR w=top hit=17 msg=0x0200
+  get top nc msg=0x00a0 hit=17 top-rel=(297,197)
+  recv top nc msg=0x00a0 hit=17 top-rel=(297,197)
+  cursor=SIZENWSE
+input client-click at top-rel=(208,151)
+  recv top WM_NCHITTEST top-rel=(208,151)
+  recv top WM_SETCURSOR w=top hit=1 msg=0x0200
+  get top msg=0x0200 w=0x0 client=(200,120)
+  recv top msg=0x0200 w=0x0 client=(200,120)
+  recv top WM_NCHITTEST top-rel=(208,151)
+  recv top WM_SETCURSOR w=top hit=1 msg=0x0201
+  get top msg=0x0201 w=0x1 client=(200,120)
+  recv top msg=0x0201 w=0x1 client=(200,120)
+  recv top WM_NCHITTEST top-rel=(208,151)
+  recv top WM_SETCURSOR w=top hit=1 msg=0x0202
+  get top msg=0x0202 w=0x0 client=(200,120)
+  recv top msg=0x0202 w=0x0 client=(200,120)
+  cursor=IBEAM
+input left-border-click at top-rel=(2,100)
+  recv top WM_NCHITTEST top-rel=(2,100)
+  recv top WM_SETCURSOR w=top hit=10 msg=0x0200
+  get top nc msg=0x00a0 hit=10 top-rel=(2,100)
+  recv top nc msg=0x00a0 hit=10 top-rel=(2,100)
+  recv top WM_NCHITTEST top-rel=(2,100)
+  recv top WM_SETCURSOR w=top hit=10 msg=0x0201
+  get top nc msg=0x00a1 hit=10 top-rel=(2,100)
+  recv top nc msg=0x00a1 hit=10 top-rel=(2,100)
+  recv top WM_NCHITTEST top-rel=(2,100)
+  recv top WM_SETCURSOR w=top hit=10 msg=0x0202
+  get top nc msg=0x00a2 hit=10 top-rel=(2,100)
+  recv top nc msg=0x00a2 hit=10 top-rel=(2,100)
+  cursor=SIZEWE
+input caption-click at top-rel=(150,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 top-rel=(150,15)
+  recv top nc msg=0x00a0 hit=2 top-rel=(150,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0201
+  get top nc msg=0x00a1 hit=2 top-rel=(150,15)
+  recv top nc msg=0x00a1 hit=2 top-rel=(150,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0202
+  get top nc msg=0x00a2 hit=2 top-rel=(150,15)
+  recv top nc msg=0x00a2 hit=2 top-rel=(150,15)
+  cursor=ARROW
+input forced-left at top-rel=(208,151) forced
+  recv top WM_NCHITTEST top-rel=(208,151)
+  recv top WM_SETCURSOR w=top hit=10 msg=0x0200
+  get top nc msg=0x00a0 hit=10 top-rel=(208,151)
+  recv top nc msg=0x00a0 hit=10 top-rel=(208,151)
+  cursor=SIZEWE
+input forced-error-click at top-rel=(208,151) forced
+  recv top WM_NCHITTEST top-rel=(208,151)
+  recv top WM_SETCURSOR w=top hit=-2 msg=0x0200
+  recv top WM_NCHITTEST top-rel=(208,151)
+  recv top WM_SETCURSOR w=top hit=-2 msg=0x0201
+  recv top WM_NCHITTEST top-rel=(208,151)
+  recv top WM_SETCURSOR w=top hit=-2 msg=0x0202
+  cursor=ARROW
+input forced-nowhere at top-rel=(208,151) forced
+  recv top WM_NCHITTEST top-rel=(208,151)
+  recv top WM_SETCURSOR w=top hit=0 msg=0x0200
+  cursor=ARROW
+input forced-caption-click at top-rel=(208,151) forced
+  recv top WM_NCHITTEST top-rel=(208,151)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 top-rel=(208,151)
+  recv top nc msg=0x00a0 hit=2 top-rel=(208,151)
+  recv top WM_NCHITTEST top-rel=(208,151)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0201
+  get top nc msg=0x00a1 hit=2 top-rel=(208,151)
+  recv top nc msg=0x00a1 hit=2 top-rel=(208,151)
+  recv top WM_NCHITTEST top-rel=(208,151)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0202
+  get top nc msg=0x00a2 hit=2 top-rel=(208,151)
+  recv top nc msg=0x00a2 hit=2 top-rel=(208,151)
+  cursor=ARROW
+input child at top-rel=(38,61)
+  recv child WM_NCHITTEST top-rel=(38,61)
+  recv child WM_SETCURSOR w=child hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=child hit=1 msg=0x0200
+  get child msg=0x0200 w=0x0 client=(10,10)
+  recv child msg=0x0200 w=0x0 client=(10,10)
+  cursor=HAND
+input child-click at top-rel=(38,61)
+  recv child WM_NCHITTEST top-rel=(38,61)
+  recv child WM_SETCURSOR w=child hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=child hit=1 msg=0x0200
+  get child msg=0x0200 w=0x0 client=(10,10)
+  recv child msg=0x0200 w=0x0 client=(10,10)
+  recv child WM_NCHITTEST top-rel=(38,61)
+  recv child WM_MOUSEACTIVATE hit=1 msg=0x0201
+  recv top WM_MOUSEACTIVATE hit=1 msg=0x0201
+  recv child WM_SETCURSOR w=child hit=1 msg=0x0201
+  recv top WM_SETCURSOR w=child hit=1 msg=0x0201
+  get child msg=0x0201 w=0x1 client=(10,10)
+  recv child msg=0x0201 w=0x1 client=(10,10)
+  recv child WM_NCHITTEST top-rel=(38,61)
+  recv child WM_SETCURSOR w=child hit=1 msg=0x0202
+  recv top WM_SETCURSOR w=child hit=1 msg=0x0202
+  get child msg=0x0202 w=0x0 client=(10,10)
+  recv child msg=0x0202 w=0x0 client=(10,10)
+  cursor=HAND
+input captured-caption at top-rel=(150,15) captured
+  get top msg=0x0200 w=0x0 client=(142,-16)
+  recv top msg=0x0200 w=0x0 client=(142,-16)
+  cursor=HAND
+input captured-left-border at top-rel=(2,100) captured
+  get top msg=0x0200 w=0x0 client=(-6,69)
+  recv top msg=0x0200 w=0x0 client=(-6,69)
+  cursor=HAND
+input captured-client at top-rel=(208,151) captured
+  get top msg=0x0200 w=0x0 client=(200,120)
+  recv top msg=0x0200 w=0x0 client=(200,120)
+  cursor=HAND

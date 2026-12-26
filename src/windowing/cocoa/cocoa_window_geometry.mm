@@ -80,11 +80,63 @@ void CocoaBridge::set_window_rgn(HWND hwnd, bool has_rgn, i32 left, i32 top,
                                  const std::vector<std::array<i32, 4>>& parts) {
     const std::vector<std::array<i32, 4>> rects = parts;
     vtr_run_on_main_sync(^{
+        // The region as a layer mask for @p view. Region coordinates are
+        // Win32: relative to the window's upper-left, y down. A flipped view's
+        // layer runs the same way; an unflipped one counts from the bottom of
+        // the view as it is now.
+        const auto region_mask = [&](NSView* view) -> CAShapeLayer* {
+            const CGFloat scale = kWin32PixelScale;
+            const CGFloat view_h = view.bounds.size.height;
+            const bool top_down = [view isFlipped];
+            CGMutablePathRef path = CGPathCreateMutable();
+            const auto add = [&](i32 l, i32 t, i32 r, i32 b) {
+                CGPathAddRect(path, nullptr,
+                              CGRectMake(static_cast<CGFloat>(l) * scale,
+                                         top_down ? static_cast<CGFloat>(t) * scale
+                                                  : view_h - static_cast<CGFloat>(b) * scale,
+                                         static_cast<CGFloat>(r - l) * scale,
+                                         static_cast<CGFloat>(b - t) * scale));
+            };
+            if (rects.empty()) {
+                add(left, top, right, bottom);
+            } else {
+                for (const auto& r : rects) add(r[0], r[1], r[2], r[3]);
+            }
+            CAShapeLayer* mask = [CAShapeLayer layer];
+            mask.frame = view.bounds;
+            mask.path = path;
+            CGPathRelease(path);
+            return mask;
+        };
+
         auto it = m_windows.find(hwnd);
         if (it == m_windows.end() || !it->second.ns_window) {
+            // A child window's region clips its own view the same way (Learn
+            // SetWindowRgn applies to any window, not only top-level ones).
+            auto child = m_controls.find(hwnd);
+            if (child == m_controls.end() || child->second == nullptr) {
+                VITREO_TRACE(
+                    "[cocoa] set_window_rgn hwnd=0x%x skipped (no native window)\n",
+                    hwnd);
+                return;
+            }
+            NSView* view = (__bridge NSView*)child->second;
+            view.wantsLayer = YES;
+            const bool empty_child = has_rgn && ((right <= left) || (bottom <= top));
+            if (!has_rgn) {
+                view.layer.mask = nil;
+            } else if (empty_child) {
+                // Nothing of the window is displayed: an empty mask.
+                CAShapeLayer* none = [CAShapeLayer layer];
+                none.frame = view.bounds;
+                view.layer.mask = none;
+            } else {
+                view.layer.mask = region_mask(view);
+            }
+            if (redraw) [view setNeedsDisplay:YES];
             VITREO_TRACE(
-                "[cocoa] set_window_rgn hwnd=0x%x skipped (no native window)\n",
-                hwnd);
+                "[cocoa] set_window_rgn child hwnd=0x%x has=%d rect=(%d,%d)-(%d,%d) parts=%zu\n",
+                hwnd, has_rgn ? 1 : 0, left, top, right, bottom, rects.size());
             return;
         }
         auto* win = reinterpret_cast<NSWindow*>(it->second.ns_window);
@@ -151,25 +203,7 @@ void CocoaBridge::set_window_rgn(HWND hwnd, bool has_rgn, i32 left, i32 top,
         const CGFloat scale = kWin32PixelScale;
         if (content) {
             content.wantsLayer = YES;
-            const CGFloat view_h = content.bounds.size.height;
-            CGMutablePathRef path = CGPathCreateMutable();
-            const auto add = [&](i32 l, i32 t, i32 r, i32 b) {
-                CGPathAddRect(path, nullptr,
-                              CGRectMake(static_cast<CGFloat>(l) * scale,
-                                         view_h - static_cast<CGFloat>(b) * scale,
-                                         static_cast<CGFloat>(r - l) * scale,
-                                         static_cast<CGFloat>(b - t) * scale));
-            };
-            if (rects.empty()) {
-                add(left, top, right, bottom);
-            } else {
-                for (const auto& r : rects) add(r[0], r[1], r[2], r[3]);
-            }
-            CAShapeLayer* mask = [CAShapeLayer layer];
-            mask.frame = content.bounds;
-            mask.path = path;
-            CGPathRelease(path);
-            content.layer.mask = mask;
+            content.layer.mask = region_mask(content);
         }
         // A region that is not simply the whole window leaves parts of the
         // window unshown; only then may the window stop being opaque.

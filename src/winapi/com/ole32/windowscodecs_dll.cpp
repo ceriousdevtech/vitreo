@@ -22,6 +22,7 @@
 
 #include "wic.hpp"
 
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <cstdio>
@@ -30,7 +31,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 namespace {
 
@@ -101,6 +102,24 @@ void add_failing(DllExports& exports, const char* name, u16 bytes,
         bytes});
 }
 
+void windowscodecs_DllCanUnloadNow(Marshaler& m) { m.set_return(kSFalse); }
+
+void windowscodecs_WICCreateImagingFactory_Proxy(Marshaler& m, ComCoreManager& mgr) {
+    (void)m.arg(0);
+    const GuestAddr out = m.arg_ptr(1);
+    if (out == 0) { m.set_return(kEInvalidArg); return; }
+    m.set_return(wic_co_create_instance(mgr, m, kIidImagingFactory, 0, out));
+}
+
+constexpr ExportRow<void> kDllCanUnloadNowExports[] = {
+    row<void, windowscodecs_DllCanUnloadNow>("DllCanUnloadNow", 0, 0),
+};
+
+constexpr ExportRow<ComCoreManager> kImagingFactoryProxyExports[] = {
+    row<ComCoreManager, windowscodecs_WICCreateImagingFactory_Proxy>(
+        "WICCreateImagingFactory_Proxy", 0, 8),
+};
+
 } // namespace
 
 DllExports create_windowscodecs_thunks(ComCoreManager& mgr) {
@@ -114,22 +133,13 @@ DllExports create_windowscodecs_thunks(ComCoreManager& mgr) {
 
     add("DllGetClassObject", 12, wic_dll_get_class_object);
     // Objects handed out stay live for the process; the module never unloads.
-    exports.entries.push_back(ExportEntry{
-        "DllCanUnloadNow", 0, [](Marshaler& m) { m.set_return(kSFalse); }, 0});
+    append_rows(exports, kDllCanUnloadNowExports);
 
     add("WICConvertBitmapSource", 12, wic_convert_bitmap_source);
 
     // HRESULT WICCreateImagingFactory_Proxy(UINT SDKVersion,
     //     IWICImagingFactory** ppIImagingFactory)
-    exports.entries.push_back(ExportEntry{
-        "WICCreateImagingFactory_Proxy", 0,
-        [&mgr](Marshaler& m) {
-            (void)m.arg(0);
-            const GuestAddr out = m.arg_ptr(1);
-            if (out == 0) { m.set_return(kEInvalidArg); return; }
-            m.set_return(wic_co_create_instance(mgr, m, kIidImagingFactory, 0, out));
-        },
-        8});
+    append_rows(exports, kImagingFactoryProxyExports, mgr);
 
     add_failing(exports, "WICSetEncoderFormat_Proxy", 16,
                 "no WIC encoders are implemented");
@@ -159,4 +169,4 @@ DllExports create_windowscodecs_thunks(ComCoreManager& mgr) {
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

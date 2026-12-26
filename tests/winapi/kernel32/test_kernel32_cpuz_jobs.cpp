@@ -1,6 +1,7 @@
 /// @file test_kernel32_cpuz_jobs.cpp
 /// @brief Unit tests for KERNEL32 job-object contracts
 
+#include <ipc/hwnd_registry.hpp>
 #include "kernel32_cpuz_fixture.hpp"
 #include <chrono>
 #include <winapi/kernel32/process/process.hpp>
@@ -163,8 +164,10 @@ TEST_F(Kernel32CpuzTest,
     EXPECT_EQ(memory.read_u32(event_out).value_or(0),
               JOB_OBJECT_MSG_NEW_PROCESS);
     EXPECT_EQ(memory.read_u64(key_out).value_or(0), completion_key);
+    // lpOverlapped carries the member's Windows process ID, never the host
+    // pid (inject_sequence_probe: msg 6 and 7 equal dwProcessId).
     EXPECT_EQ(memory.read_u64(process_out).value_or(0),
-              static_cast<u64>(::getpid()));
+              static_cast<u64>(vitreo::ipc::guest_process_id()));
 }
 
 // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: when the job's LAST handle closes,

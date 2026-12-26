@@ -84,15 +84,15 @@ TEST_F(VirtualMemoryTest, GetWriteWatchReportsX64JitStoreAboveFourGiB) {
     std::memcpy(emitted.data(), compiled->code,
                 word_count * sizeof(u32));
     // The direct linear64 store is `ADD X8, linear_base, Xaddr` followed by
-    // the ordered store through X8 -- NOT the single base+index
-    // `STR Wn, [X14, W9, UXTW]` this scanned for before. Two separate changes
-    // moved it: the store now goes through a computed address so the TSO
-    // lowering can decorate it, and TSO fault patching (default since
-    // 2026-08-27) emits a patch marker plus one ordered store instead of an
-    // inline ordered/plain diamond. The old matcher therefore reported "test
-    // did not compile the direct linear64 store path" while that path was
-    // exactly what had been compiled -- a reached-ness guard that had gone
-    // blind rather than a regression it caught.
+    // the ordered store through X8 -- NOT the single base+index `STR Wn,
+    // [X14, W9, UXTW]` this scanned for before. Two separate changes moved
+    // it: the store now goes through a computed address so the TSO lowering
+    // can decorate it, and TSO fault patching (default) emits a patch marker
+    // plus one ordered store instead of an inline ordered/plain diamond. The
+    // old matcher therefore reported "test did not compile the direct
+    // linear64 store path" while that path was exactly what had been compiled
+    // -- a reached-ness guard that had gone blind rather than a regression it
+    // caught.
     bool saw_direct_store = false;
     for (usize i = 0; i + 2 < emitted.size(); ++i) {
         if (emitted[i] != cpu::jit::arm64::add_x(
@@ -126,7 +126,7 @@ TEST_F(VirtualMemoryTest, GetWriteWatchReportsX64JitStoreAboveFourGiB) {
     const u32 check_byte_load = cpu::jit::arm64::ldrb_reg(
         3, cpu::jit::REG_LINEAR64_CHECK_MAP, 4);
     // A multi-byte operand may straddle a 16 KiB host page, so the store loads
-    // BOTH endpoints' check bytes (into X8 and X3) and ORs them together
+    // Both endpoints' check bytes (into X8 and X3) and ORs them together
     // before the branch -- see emit_linear64_check_page_test. The guard word is
     // therefore at i+1 for a byte store and at i+2 for this 4-byte one. The
     // matcher previously only accepted i+1, so it went blind on exactly the
@@ -202,7 +202,7 @@ TEST_F(VirtualMemoryTest, GetWriteWatchReportsOnlyCommittedPages) {
 // through GuestMemory. Nothing else on that path marks the page, so unless the
 // atomic helpers record it themselves the page is reported clean. A managed GC
 // reading GetWriteWatch then concludes the object was untouched and can free
-// something still live — the corruption is silent and arbitrarily delayed,
+// something still live -- the corruption is silent and arbitrarily delayed,
 // which is why this is pinned by a test rather than left to inspection.
 TEST_F(VirtualMemoryTest, GetWriteWatchReportsLockedAtomicStores) {
     u64 watched = vmm.virtual_alloc(0, 0x2000,

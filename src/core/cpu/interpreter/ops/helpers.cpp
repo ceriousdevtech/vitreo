@@ -41,7 +41,7 @@ Result<u64, Error> calc_effective_address(
     addr += static_cast<u64>(static_cast<i64>(mem.disp));
 
     // Intel SDM Vol. 1 §§3.3.7/3.7.5: in long mode, truncate the
-    // effective offset to address size BEFORE adding the full FS/GS base.
+    // effective offset to address size before adding the full FS/GS base.
     // CS/DS/ES/SS bases are ignored. Preserve the existing compatibility-mode
     // segment-and-final-truncation contract independently.
     if (!is_32bit) {

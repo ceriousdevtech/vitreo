@@ -11,14 +11,14 @@
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/graphics/gdi32/gdi32_internal.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "core/memory/guest_memory.hpp"
 
 #include <array>
 #include <cstring>
 #include <vector>
 
-namespace vitreo::winapi::gdi_geometry_exports {
+namespace vitreo::winapi::inline gdi32::gdi_geometry_exports {
 
 namespace {
 
@@ -285,4 +285,4 @@ void create_polygon_rgn(GdiManager& mgr, Marshaler& m, bool poly) {
     m.set_return(static_cast<u64>(mgr.create_polygon_region(pts, counts, mode)));
 }
 
-}  // namespace vitreo::winapi::gdi_geometry_exports
+}  // namespace vitreo::winapi::gdi32::gdi_geometry_exports

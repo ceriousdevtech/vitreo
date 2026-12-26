@@ -12,16 +12,13 @@
 /// inside the DC's clip.
 
 #include "winapi/graphics/gdiplus/gdiplus_graphics.hpp"
+#include "winapi/fwd.hpp"
 
 typedef struct CGContext* CGContextRef;
 typedef struct CGPath* CGMutablePathRef;
 typedef const struct CGPath* CGPathRef;
 
-namespace vitreo::winapi {
-class GdiManager;
-}
-
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 class RenderScope {
 public:

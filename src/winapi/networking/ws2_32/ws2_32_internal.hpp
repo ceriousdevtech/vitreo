@@ -8,10 +8,12 @@
 
 #include "winapi/core/marshaler.hpp"
 #include "winapi/networking/ws2_32/ws2_32.hpp"
+#include "winapi/networking/networking_switches.hpp"
 
 #include <vitreo/common.hpp>
 
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <mutex>
@@ -24,7 +26,7 @@
 #include <sys/types.h>
 #include <netinet/in.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ws2_32 {
 
 // -----------------------------------------------------------------------------
 // Winsock error codes
@@ -90,7 +92,7 @@ inline constexpr int kWinSockaddrIn6Bytes = 28;
 inline constexpr int kWinUnixPathMax = 108;
 inline constexpr int kWinSockaddrUnBytes = 2 + kWinUnixPathMax;
 
-/// A guest sockaddr decoded into host form, with the family already mapped —
+/// A guest sockaddr decoded into host form, with the family already mapped --
 /// Windows and BSD disagree on AF_* numbering, so the raw bytes cannot be
 /// used directly.
 struct MappedSockaddr {
@@ -115,7 +117,7 @@ void format_mapped_sockaddr(const MappedSockaddr& addr, char* buf, size_t buflen
 [[nodiscard]] u64 guest_caller_ret(Marshaler& m);
 
 // -----------------------------------------------------------------------------
-// Name resolution (ws2_32_resolve.cpp)
+// Name resolution (ws2_32_resolve.cpp, ws2_addrinfoex.cpp)
 // -----------------------------------------------------------------------------
 
 void impl_freeaddrinfo(Marshaler& m, Ws2Manager& mgr);
@@ -126,8 +128,11 @@ void impl_GetAddrInfoW(Marshaler& m, Ws2Manager& mgr);
 void impl_GetAddrInfoExW(Marshaler& m, Ws2Manager& mgr);
 void impl_FreeAddrInfoExW(Marshaler& m, Ws2Manager& mgr);
 void impl_GetAddrInfoExCancel(Marshaler& m, Ws2Manager& mgr);
+void impl_GetAddrInfoExOverlappedResult(Marshaler& m, Ws2Manager& mgr);
+void impl_GetAddrInfoExA(Marshaler& m, Ws2Manager& mgr);
 void impl_inet_ntop(Marshaler& m, Ws2Manager& mgr);
 void impl_inet_pton(Marshaler& m, Ws2Manager& mgr);
+void impl_InetPtonW(Marshaler& m, Ws2Manager& mgr);
 void impl_gethostbyaddr(Marshaler& m, Ws2Manager& mgr);
 void impl_getservbyname(Marshaler& m, Ws2Manager& mgr);
 
@@ -166,9 +171,7 @@ inline constexpr u32 SOCKET_ERROR_VAL = static_cast<u32>(-1);  // 0xFFFFFFFF
 
 /// VITREO_WSA_EVENT_DIAG: trace WSAEventSelect / WSAWaitForMultipleEvents.
 [[nodiscard]] inline bool wsa_event_diag_enabled() {
-    static const bool enabled =
-        std::getenv("VITREO_WSA_EVENT_DIAG") != nullptr;
-    return enabled;
+    return switches::networking::wsa_event_diag.enabled();
 }
 
 /// Learn WSAEventSelect: recv, recvfrom, WSARecv, WSARecvEx and WSARecvFrom
@@ -225,6 +228,12 @@ void apply_windows_socket_defaults(int fd, int host_af, int host_type);
 /// WSAPROTOCOL_INFO{A,W} (628 / 372 bytes) of the MSAFD provider behind host
 /// socket `fd`, as SO_PROTOCOL_INFO{A,W} reports it (ws2_sockopt.cpp).
 bool ws2_write_socket_protocol_info(Marshaler& m, GuestAddr base, bool unicode, int fd);
+
+/// Whether the peer has closed a stream, with data still buffered or not
+/// (poll and FIONREAD cannot tell a FIN behind unread data;
+/// refresh_socket_events.cpp).
+enum class PeerClose { Open, Graceful, Reset };
+[[nodiscard]] PeerClose ws2_peer_close(int native_fd);
 
 /// closesocket without the thunk: releases the guest SOCKET, completes its
 /// pending overlapped I/O and drops the per-socket diagnostics
@@ -340,7 +349,7 @@ struct Ws2SendControl {
 
 /// Read a Windows sockaddr_in (16 bytes, AF=2) or sockaddr_in6 (28 bytes,
 /// AF=23) out of guest memory into a host sockaddr. Windows numbers AF_INET6 23
-/// and Darwin numbers it 30, so this translates rather than copies — passing an
+/// and Darwin numbers it 30, so this translates rather than copies -- passing an
 /// IPv6 address down the IPv4 path reads flowinfo bytes as the address and
 /// connects to 0.0.0.0 with a family macOS rejects.
 [[nodiscard]] bool read_win_sockaddr_mapped(Marshaler& m, GuestAddr ptr,
@@ -353,7 +362,7 @@ void track_send(u32 guest_socket, ssize_t bytes);
 void dump_socket_stats(u32 guest_socket);
 
 /// VITREO_TRACE gating for the socket calls, and a numeric environment override
-/// with a default — both already had external linkage; only the declaration was
+/// with a default -- both already had external linkage; only the declaration was
 /// missing, which is why every file that wanted them re-derived them instead.
 [[nodiscard]] bool ws2_trace_enabled();
 [[nodiscard]] u64 env_u64_or(const char* name, u64 fallback);
@@ -362,6 +371,12 @@ void dump_socket_stats(u32 guest_socket);
 inline constexpr int SD_RECEIVE = 0;
 inline constexpr int SD_SEND = 1;
 inline constexpr int SD_BOTH = 2;
+
+constexpr int kWinMsgOob = 0x1;
+constexpr int kWinMsgPeek = 0x2;
+constexpr int kWinMsgDontRoute = 0x4;
+constexpr int kWinMsgWaitAll = 0x8;
+constexpr int kWinMsgPartial = 0x8000;
 
 [[nodiscard]] int translate_recv_flags(int win_flags);
 [[nodiscard]] int translate_send_flags(int win_flags);
@@ -382,7 +397,73 @@ struct DatagramRecvResult {
     socklen_t from_len = 0;
 };
 [[nodiscard]] DatagramRecvResult recv_datagram_msg(
-    int native_fd, void* buf, size_t len, int native_flags, bool want_from);
+    Ws2Manager& mgr, u32 guest_socket, int native_fd, void* buf, size_t len,
+    int native_flags, bool want_from);
+
+/// What an overlapped receive that takes the report of an undeliverable
+/// datagram completes with; WSAECONNRESET to Winsock (ws2_udp_unreach_probe ov_result).
+constexpr u32 STATUS_PORT_UNREACHABLE = 0xC000023F;
+
+/// recvmsg for a datagram socket. Returns what Winsock delivers next: a
+/// datagram, or the report that one sent earlier found no one (errno
+/// ECONNRESET, msg_name the address it was sent to; ws2_udp_unreach_probe).
+/// Blocks and times out as the host socket does; EINTR when another thread
+/// closes the socket.
+ssize_t ws2_recv_datagram(Ws2Manager& mgr, u32 guest_socket, int native_fd,
+                          struct msghdr* msg, int native_flags);
+
+/// connect for a guest socket: the report of an earlier undeliverable datagram
+/// stays queued and does not fail it (ws2_udp_unreach_probe conn_reconnect_*).
+int ws2_host_connect(Ws2Manager& mgr, u32 guest_socket, int native_fd,
+                     const struct sockaddr* to, socklen_t to_len);
+
+/// sendmsg for a guest socket (ws2_datagram_send.cpp). On a datagram socket:
+/// no send fails because an earlier datagram was undeliverable, a datagram
+/// longer than SO_MAX_MSG_SIZE is EMSGSIZE, and an address works on a connected
+/// socket too. Returns sendmsg's result and errno.
+ssize_t ws2_host_send(Ws2Manager& mgr, u32 guest_socket, int native_fd,
+                      const struct msghdr& msg, int native_flags);
+/// One buffer, to @p to or to the connected peer.
+ssize_t ws2_host_send(Ws2Manager& mgr, u32 guest_socket, int native_fd,
+                      const void* data, size_t bytes, int native_flags,
+                      const struct sockaddr* to = nullptr, socklen_t to_len = 0);
+
+/// Copy the options that shape an outgoing datagram (TTL, TOS, DF, broadcast,
+/// multicast, interface) from one host datagram socket to another.
+void ws2_copy_datagram_options(int from, int to);
+
+// Multicast (ws2_multicast.cpp, ws2_multicast_probe).
+/// A datagram socket bound to one of the machine's addresses sends multicast by
+/// that address's interface, whatever IP_MULTICAST_IF says. Call after bind.
+void ws2_multicast_from_bound_address(int fd);
+/// IP_MULTICAST_IF / IPV6_MULTICAST_IF with the guest's value. Returns the
+/// Winsock error.
+u32 ws2_set_multicast_interface(int fd, bool six, u32 value);
+/// After the host found no route to @p to: true if that is an IPv6 group, the
+/// program chose no interface, and one is chosen now: repeat the call.
+bool ws2_find_multicast_interface(int fd, const struct sockaddr* to);
+/// Join or leave the group of an ip_mreq / ipv6_mreq. Returns the Winsock error.
+u32 ws2_change_membership(int fd, bool six, bool join, const void* request);
+
+/// The host send buffer of a datagram socket: Darwin takes it as the longest
+/// datagram it accepts, Winsock's SO_SNDBUF has no such effect
+/// (ws2_udp_size_probe sndbuf*_send_*).
+constexpr int kDatagramSendBuffer = 80 * 1024;
+
+/// What an overlapped send of a datagram that is too long completes with
+/// (ws2_udp_size_probe *_ov_70000); WSAEMSGSIZE to Winsock. The call itself
+/// reports WSA_IO_PENDING.
+constexpr u32 STATUS_DATAGRAM_TOO_LONG = 0xC0000206;
+/// If @p error says so, complete the request, set the last error and return
+/// true: the caller returns SOCKET_ERROR.
+bool ws2_complete_too_long(Ws2Manager& mgr, u32 error, u32 guest_socket,
+                           GuestAddr overlapped, bool is_64bit, GuestAddr routine,
+                           u32 issuing_tid);
+
+/// Whether a datagram socket the host calls readable is that for Winsock too.
+/// The host also says so for its own ECONNREFUSED, which a report replaces;
+/// that error is cleared here, so that a wait does not end on it again.
+[[nodiscard]] bool ws2_datagram_readable(Ws2Manager& mgr, u32 guest_socket, int native_fd);
 
 [[nodiscard]] u64 ns_between(std::chrono::steady_clock::time_point a,
                              std::chrono::steady_clock::time_point b);
@@ -417,7 +498,7 @@ void recv_sha1_finalize(u32 guest_socket);
 // The handlers ws2_32_registration.cpp names. They live in a nested namespace
 // rather than directly in vitreo::winapi because promoting them out of file
 // scope would otherwise put names like impl_socket and impl_WSAStartup into the
-// namespace every Winsock DLL shares — wsock32.cpp keeps its own static
+// namespace every Winsock DLL shares -- wsock32.cpp keeps its own static
 // impl_WSAStartup, and two of those in one namespace is a trap waiting for
 // whoever includes both headers.
 
@@ -489,4 +570,4 @@ void impl_WSAConnect(Marshaler& m, Ws2Manager& mgr);
 
 } // namespace ws2
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ws2_32

@@ -1,0 +1,10 @@
+#stdout 36
+before
+after1
+after2
+x)
+after3
+
+#stderr 0
+
+#exit 0

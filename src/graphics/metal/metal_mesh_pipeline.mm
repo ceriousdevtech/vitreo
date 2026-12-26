@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file metal_mesh_pipeline.mm
-/// @brief MetalMeshPipeline and MetalDevice::create_mesh_pipeline (WS5).
+/// @brief MetalMeshPipeline and MetalDevice::create_mesh_pipeline.
 
 #import <Metal/Metal.h>
 
@@ -199,17 +199,18 @@ MetalMeshPipeline::MetalMeshPipeline(void* device, const BackendMeshPipelineDesc
         m_state = (__bridge_retained void*)state;
         if ((source_features & ~compiled_features) != 0) {
             BackendMeshPipelineDesc kept = desc;
-            kept.render.vertex_shader_msl.clear();
-            kept.render.fragment_shader_msl.clear();
-            kept.object_shader_msl.clear();
+            // Empty strings free the buffers (clear() keeps their capacity).
+            kept.render.vertex_shader_msl = std::string();
+            kept.render.fragment_shader_msl = std::string();
+            kept.object_shader_msl = std::string();
             auto mesh = intern_msl_source(render.vertex_shader_msl);
             auto fragment = intern_msl_source(render.fragment_shader_msl);
             auto object = intern_msl_source(desc.object_shader_msl);
             m_sampler_features = std::make_unique<SamplerFeatureRebuild>(
                 source_features, compiled_features, [device, kept = std::move(kept), mesh, fragment, object]() mutable -> void* {
-                    kept.render.vertex_shader_msl = *mesh;
-                    kept.render.fragment_shader_msl = *fragment;
-                    kept.object_shader_msl = *object;
+                    kept.render.vertex_shader_msl = mesh->str();
+                    kept.render.fragment_shader_msl = fragment->str();
+                    kept.object_shader_msl = object->str();
                     MetalMeshPipeline fresh(device, kept);
                     return fresh.m_state.exchange(nullptr);
                 });

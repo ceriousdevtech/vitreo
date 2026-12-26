@@ -17,7 +17,7 @@
 /// so the fgetc/ungetc fast path costs what it did when they were file-local;
 /// the thread_locals are constinit for the same reason.
 
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 #include "winapi/msvcrt/io/crt_stdio.hpp"
 #include "winapi/msvcrt/io/crt_stdio_buffer.hpp"
 #include "capsule/vfs/vfs.hpp"
@@ -33,15 +33,14 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
 class GuestMemory;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 class CrtMemoryManager;
-class FileManager;
-class Marshaler;
 }
 
 namespace vitreo::winapi::crt_stdio_internal {
@@ -113,7 +112,7 @@ struct VfsFile {
     Encoding encoding{Encoding::None};
     /// "a"/"a+": Learn fopen -- every write happens at end-of-file; the
     /// pointer "is always moved back to the end of the file before any write
-    /// operation" (09_crt.md HIGH 13).
+    /// operation".
     bool append{false};
     bool pending_cr{false};
     std::vector<u8> read_ahead;
@@ -140,13 +139,24 @@ struct VfsFile {
     /// fopen access mode so fwrite/fgetc can refuse the wrong direction.
     capsule::AccessMode access{capsule::AccessMode::Read};
     /// Optional binary-mode buffer and synchronization sidecar inside the
-    /// synthetic 32-bit FILE.  Text streams retain the host path because a
+    /// synthetic FILE.  Text streams retain the host path because a
     /// CRLF-translated buffer needs a raw/logical offset map for exact seeks.
     /// When >= 0, this stream wraps host stdin/stdout/stderr (_fdopen of 0..2).
     i32 host_std_fd{-1};
     GuestMemory* guest_memory{nullptr};
-    u32 guest_stream{0};
-    u32 guest_buffer{0};
+    GuestAddr guest_stream{0};
+    GuestAddr guest_buffer{0};
+    /// A stream over a HANDLE descriptor (_fdopen of a pipe or device
+    /// descriptor, _popen): there is no VFS file (`raw_handle` is invalid);
+    /// its bytes move through descriptor `kernel_fd`'s ReadFile/WriteFile
+    /// and that descriptor's translation mode (batch_process_probe pipe /
+    /// fdopen rows: an "rb" stream over a text descriptor still stops at
+    /// Ctrl+Z and folds CR LF), so the stream itself is binary.
+    i32 kernel_fd{-1};
+    FileManager* kernel_files{nullptr};
+    /// Bytes the last refill of a staging buffer received. msvcrt's ftell on
+    /// a pipe is the offset into its current buffer (ftell_after2 rows).
+    usize kernel_block{0};
 };
 
 u32* guest_stream_cell(VfsFile& vf, GuestAddr offset);
@@ -189,6 +199,10 @@ private:
 
 void release_guest_stream_lock(VfsFile& vf);
 
+/// The stream's guest-visible _ptr cell, at its layout's width.
+[[nodiscard]] GuestAddr guest_buffer_ptr(VfsFile& vf);
+void set_guest_buffer_ptr(VfsFile& vf, GuestAddr ptr);
+
 usize pending_guest_buffer(VfsFile& vf);
 
 void clear_guest_buffer_cells(VfsFile& vf);
@@ -198,7 +212,7 @@ void stdio_diag_cells(Marshaler& m, const char* who, GuestAddr stream,
                       GuestAddr ptr_cell, GuestAddr count_cell,
                       GuestAddr base_cell, u64 buffer, u64 capacity);
 
-void stdio_diag_vfs(Marshaler& m, const char* who, u32 stream, VfsFile& vf);
+void stdio_diag_vfs(Marshaler& m, const char* who, GuestAddr stream, VfsFile& vf);
 
 /// Raw bytes already fetched from the VFS but not yet handed to the guest.
 usize pending_read_ahead(const VfsFile& vf);
@@ -222,6 +236,37 @@ capsule::FileHandle stream_write_handle(capsule::Vfs& vfs, VfsFile& vf);
 
 /// Block-buffered raw read for a stream.
 usize stream_raw_read(capsule::Vfs& vfs, VfsFile& vf, std::span<u8> dst);
+
+// ---- HANDLE-backed streams (crt_stdio_kernel_stream.cpp) -------------------
+
+/// True for a stream over a HANDLE descriptor (VfsFile::kernel_fd).
+[[nodiscard]] inline bool stream_is_kernel(const VfsFile& vf) { return vf.kernel_fd >= 0; }
+
+/// One raw read from the stream's file (the VFS file, or the descriptor's
+/// ReadFile with its translation); 0 is end of file (a broken pipe included).
+Result<usize, capsule::VfsError> stream_io_read(capsule::Vfs& vfs, VfsFile& vf,
+                                                std::span<u8> dst);
+
+/// stream_raw_read for a refill that must not wait for more than one read:
+/// pending read-ahead first, else one raw read.
+usize stream_raw_read_some(capsule::Vfs& vfs, VfsFile& vf, std::span<u8> dst);
+
+/// stream_handle() and one raw read of the stream's file.
+Result<usize, capsule::VfsError> stream_read(capsule::Vfs& vfs, VfsFile& vf,
+                                             std::span<u8> dst);
+
+/// stream_write_handle() and a write of @p src to the stream's file.
+Result<usize, capsule::VfsError> stream_write(capsule::Vfs& vfs, VfsFile& vf,
+                                              std::span<const u8> src);
+
+/// stream_handle() and a seek of the stream's file. A HANDLE stream has no
+/// position to move: the buffered input is dropped and 0 returned, as
+/// msvcrt's fseek on a pipe does (fseek_cur0_after2: 0, the data is gone).
+Result<u64, capsule::VfsError> stream_seek(capsule::Vfs& vfs, VfsFile& vf,
+                                           i64 offset, capsule::SeekOrigin origin);
+
+/// ftell of a HANDLE stream: the bytes consumed from its current buffer.
+i64 kernel_stream_tell(VfsFile& vf);
 
 /// Consume bytes already staged in the guest-visible FILE buffer.
 usize drain_guest_character_buffer(VfsFile& vf, std::span<u8> dst);
@@ -261,7 +306,7 @@ struct LowIoFd {
     bool text_mode{false};
     bool append{false};   ///< _O_APPEND: seek End before every write
     bool owns_handle{true};
-    u32  aliased_file{0};   ///< the FILE* this fd came from, 0 if none
+    GuestAddr aliased_file{0};   ///< the FILE* this fd came from, 0 if none
     /// Last `_setmode` / `_open` translation mode (`_O_TEXT`/`_O_BINARY`/
     /// `_O_U8TEXT`/`_O_U16TEXT`/`_O_WTEXT`).
     i32  translation_mode{0x4000};  // _O_TEXT
@@ -282,6 +327,9 @@ struct LowIoFd {
     /// A pipe or device from _open_osfhandle: no VFS file, so reads and
     /// writes go through kernel32 on `os_handle`.
     bool kernel_io{false};
+    /// FPIPE / FDEV as an inherited osfile byte gave them (the CRT keeps the
+    /// byte it adopted); 0 means ask GetFileType.
+    u8 inherited_kind{0};
     /// Guest path and access the descriptor was opened with, so the
     /// kernel32 handle it gets carries the same identity CreateFile gives.
     std::string path;
@@ -289,7 +337,7 @@ struct LowIoFd {
 };
 
 struct StdioArena {
-    std::unordered_map<u32, VfsFile> files;
+    std::unordered_map<GuestAddr, VfsFile> files;
     std::unordered_map<i32, LowIoFd> descriptors;
     CrtStdioManager::GuestFgetc get_character;
     CrtStdioManager::GuestUngetc unget_character;
@@ -297,8 +345,16 @@ struct StdioArena {
     std::array<std::recursive_mutex, 3> standard_mutexes;
     std::unordered_map<i32, std::unique_ptr<std::recursive_mutex>> lowio_mutexes;
     u64 owner{0};
+    /// _setmaxstdio / _getmaxstdio: how many FILE streams, the three
+    /// standard ones included, may be open at once (_NSTREAM_ = 512).
+    i32 max_streams{512};
+    /// The creator's inherited-descriptor block has been taken over
+    /// (stdio_adopt_inherited, crt_stdio_ioinfo.cpp).
+    bool inheritance_adopted{false};
     FileManager* file_manager{nullptr};
     CrtMemoryManager* memory_manager{nullptr};
+    /// The interpreter process behind each _popen stream, for _pclose.
+    std::unordered_map<GuestAddr, u64> popen_processes;
     ~StdioArena() {
         for (auto& descriptor : standard)
             if (descriptor.stream != nullptr)

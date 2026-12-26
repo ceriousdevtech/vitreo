@@ -1,0 +1,52 @@
+s0_new numtics=2 [0:-1/-1] [1:-1/-1] [2:-1/-1] ptics=null
+s0 settic 30=1 70=1 30again=1 0=1 100=1 101=0
+s0_settic numtics=7 [0:30/65] [1:70/134] [2:30/65] [3:0/13] [4:100/186] [5:-1/-1] [6:-1/-1] [7:-1/-1] ptics=set p0=30
+s0_freq25 numtics=2 [0:30/65] [1:70/134] [2:30/65] ptics=set
+s0_clear numtics=2 [0:-1/-1] [1:-1/-1] [2:-1/-1] ptics=null
+s0_range10 numtics=2 [0:-1/-1] [1:-1/-1] [2:-1/-1] ptics=null
+s1_new numtics=2 [0:-1/-1] [1:-1/-1] [2:-1/-1] ptics=null
+s1 settic 30=1 70=1 30again=1 0=1 100=1 101=0
+s1_settic numtics=7 [0:30/65] [1:70/134] [2:30/65] [3:0/13] [4:100/186] [5:-1/-1] [6:-1/-1] [7:-1/-1] ptics=set p0=30
+s1_freq25 numtics=5 [0:1/15] [1:2/16] [2:3/18] [3:4/20] [4:5/22] [5:6/23] ptics=set p0=1
+s1_clear numtics=2 [0:-1/-1] [1:-1/-1] [2:-1/-1] ptics=null
+s1_range10 numtics=2 [0:1/30] [1:2/48] [2:3/65] ptics=set
+s10_new numtics=0 [0:-1/-1] ptics=null
+s10 settic 30=1 70=1 30again=1 0=1 100=1 101=0
+s10_settic numtics=0 [0:30/65] ptics=set
+s10_freq25 numtics=0 [0:30/65] ptics=set
+s10_clear numtics=0 [0:-1/-1] ptics=null
+s10_range10 numtics=0 [0:-1/-1] ptics=null
+s11_new numtics=0 [0:-1/-1] ptics=null
+s11 settic 30=1 70=1 30again=1 0=1 100=1 101=0
+s11_settic numtics=0 [0:30/65] ptics=set
+s11_freq25 numtics=0 [0:1/15] ptics=set
+s11_clear numtics=0 [0:-1/-1] ptics=null
+s11_range10 numtics=0 [0:1/30] ptics=set
+sel setsel 20..70
+sel start80 80..80
+sel end150 80..100
+sel 90_10 90..90
+sel range30_60 30..60
+sel clear -1..-1
+setposnotify pos=42 log=H(8,42)
+setbuddy left prev=00000000
+setbuddy right prev=00000000
+getbuddy left=1 right=1
+buddy1 at 68,104 30x12
+buddy2 at 302,104 30x12
+trackbar at 100,100 200x30
+buddy parent1=1
+click_right0 pos=70 log=H(3,0),H(8,0),N(-16)
+click_right1 pos=70 log=H(3,0),H(8,0),N(-16)
+click_left pos=30 log=H(2,0),H(8,0),N(-16)
+reversed_right pos=51 log=H(1,0),H(8,0)
+downisleft_down pos=51 log=V(1,0),V(8,0)
+redraw_off style_visible=0 iswindowvisible=0
+redraw_off invalidate pending=0
+redraw_off paints=0
+redraw_on style_visible=1 pending=0
+redraw_on paints=0
+hidden_redraw_on style_visible=1
+off_off_on style_visible=1
+off_then_show style_visible=1
+static_settext pending=0

@@ -5,7 +5,12 @@
 
 #include "image_placement.hpp"
 
+#include "core/base/runtime_shared_switches.hpp"
+#include "core/pe/loader/teb_setup.hpp"
+
 #include <vitreo/common.hpp>
+
+#include <cstdlib>
 
 namespace vitreo::pe {
 
@@ -26,10 +31,6 @@ constexpr GuestAddr kWin32UserSpaceEnd = 0x7FFF0000;
 /// that matters for a Win64 image is arithmetic overflow.
 constexpr GuestAddr kWin64UserSpaceEnd = 0x0000'7FFF'FFFF'0000ull;
 
-constexpr GuestAddr align_up(GuestAddr v, GuestAddr a) noexcept {
-    return (v + (a - 1)) & ~(a - 1);
-}
-
 } // namespace
 
 ImagePlacement select_image_base(const GuestMemory& memory,
@@ -42,7 +43,7 @@ ImagePlacement select_image_base(const GuestMemory& memory,
         return out;
     }
     const usize size = static_cast<usize>(
-        align_up(pe.size_of_image, GuestAddr{0x1000}));
+        align_up<GuestAddr>(pe.size_of_image, GuestAddr{0x1000}));
 
     const GuestAddr requested = (preferred != 0) ? preferred : pe.image_base;
     if (!memory.overlaps_reserved_hole(requested, size)) {
@@ -67,7 +68,7 @@ ImagePlacement select_image_base(const GuestMemory& memory,
     // to the allocation granularity can push the candidate back into the next
     // hole, so iterate until the two agree. Holes are coalesced and the
     // candidate only ever moves forward, so this terminates.
-    GuestAddr candidate = align_up(requested, kAllocGranularity);
+    GuestAddr candidate = align_up<GuestAddr>(requested, kAllocGranularity);
     for (;;) {
         if (candidate > limit || size > limit - candidate) {
             out.failure =
@@ -77,7 +78,7 @@ ImagePlacement select_image_base(const GuestMemory& memory,
         const GuestAddr next =
             memory.next_address_clear_of_holes(candidate, size);
         if (next == candidate) break;
-        const GuestAddr aligned = align_up(next, kAllocGranularity);
+        const GuestAddr aligned = align_up<GuestAddr>(next, kAllocGranularity);
         if (aligned < next) {   // wrapped
             out.failure =
                 "no address clear of host-owned memory fits the image";
@@ -89,6 +90,70 @@ ImagePlacement select_image_base(const GuestMemory& memory,
     out.base = candidate;
     out.relocated = (candidate != requested);
     return out;
+}
+
+namespace {
+
+/// Windows moves a relocatable 64-bit executable that carries DYNAMIC_BASE.
+bool moved_by_aslr(const ParsedPe& pe) noexcept {
+    constexpr u16 kDynamicBase = 0x0040;
+    constexpr u16 kRelocsStripped = 0x0001;
+    return pe.is_64bit && (pe.dll_characteristics & kDynamicBase) != 0 &&
+           (pe.characteristics & kRelocsStripped) == 0 && pe.has_relocations() &&
+           pe.size_of_image != 0;
+}
+
+} // namespace
+
+bool wants_linear_jit_view(const ParsedPe& pe) noexcept {
+    constexpr u16 kHighEntropyVa = 0x0020;
+    return moved_by_aslr(pe) && (pe.dll_characteristics & kHighEntropyVa) != 0 &&
+           switches::runtime_shared::jit_view.read_now();
+}
+
+GuestAddr primary_teb_address(const ParsedPe& pe) noexcept {
+    return wants_linear_jit_view(pe) ? kLinearJitViewLow + PRIMARY_TEB_ADDRESS
+                                     : PRIMARY_TEB_ADDRESS;
+}
+
+GuestAddr aslr_main_image_base(const ParsedPe& pe) noexcept {
+    if (!moved_by_aslr(pe)) return 0;
+    // Windows uses 0x7FF6'0000'0000 .. 0x7FF8'0000'0000. Vitreo mirrors it
+    // one bit lower, the way its system DLLs sit at 0x3FFA... rather than
+    // 0x7FFA...: the guest-base reservation that gives direct memory access
+    // covers the first 2^46 bytes (a 47-bit host cannot back more), and an
+    // image above it would send every access to its own code and data
+    // through the checked path (core/memory/x64_high_arena.hpp).
+    // Diagnostic: VITREO_MAIN_IMAGE_BASE=<hex> places every relocatable
+    // 64-bit executable at that (64 KB aligned) base instead.
+    if (const char* forced = std::getenv("VITREO_MAIN_IMAGE_BASE");
+        forced != nullptr && forced[0] != '\0') {
+        const GuestAddr want = std::strtoull(forced, nullptr, 16);
+        if (want != 0 && (want & (kAllocGranularity - 1)) == 0) return want;
+    }
+    // The JIT view halves the window, and the range moves with its end.
+    const GuestAddr window = wants_linear_jit_view(pe)
+                                 ? GuestAddr{kLinearJitViewMaxWindow}
+                                 : 0x0000'4000'0000'0000ull;
+    const GuestAddr range_start = window - 0xA'0000'0000ull;
+    constexpr GuestAddr kRangeSize = 0x2'0000'0000ull;
+    const GuestAddr size = align_up<GuestAddr>(pe.size_of_image, kAllocGranularity);
+    if (size >= kRangeSize) return 0;
+    const u64 slots = (kRangeSize - size) / kAllocGranularity;
+    // FNV-1a over the header fields that identify the build.
+    u64 hash = 0xcbf29ce484222325ull;
+    for (const u64 value : {pe.image_base, static_cast<u64>(pe.entry_point_rva),
+                            static_cast<u64>(pe.size_of_image),
+                            static_cast<u64>(pe.size_of_headers),
+                            static_cast<u64>(pe.section_alignment)}) {
+        for (u32 shift = 0; shift < 64; shift += 8) {
+            hash ^= (value >> shift) & 0xFFu;
+            hash *= 0x100000001b3ull;
+        }
+    }
+    const GuestAddr base = range_start + (hash % slots) * kAllocGranularity;
+    // An image whose file already names this exact base is not "moved".
+    return base == pe.image_base ? base + kAllocGranularity : base;
 }
 
 } // namespace vitreo::pe

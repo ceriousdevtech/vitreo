@@ -11,7 +11,7 @@ TEST_F(SyncTest, CreateEventManualResetStaysSignaled) {
     Handle h = m_mgr->create_event(true, true, "manual_event");
     EXPECT_NE(h, INVALID_HANDLE);
 
-    // Already signaled — wait should succeed immediately
+    // Already signaled -- wait should succeed immediately
     u32 r1 = m_mgr->wait_for_single_object(h, 0);
     EXPECT_EQ(r1, WAIT_OBJECT_0);
 
@@ -51,7 +51,7 @@ TEST_F(SyncTest, UnnamedManualResetEventStaysSignaledAcrossRepeatedWaits) {
 TEST_F(SyncTest, ManualResetEventStaysSignaledAfterWakingAParkedWaiter) {
     // The shape Steam actually uses: a waiter is PARKED on the event when
     // another thread signals it. Waking a parked waiter must not consume a
-    // manual-reset event — every later wait still has to succeed. Steam's
+    // manual-reset event -- every later wait still has to succeed. Steam's
     // engine loop re-waits on the same event forever, so a wake that clears it
     // strands BMainLoop and SteamAPI_Init never completes.
     Handle h = m_mgr->create_event(/*manual_reset=*/true,

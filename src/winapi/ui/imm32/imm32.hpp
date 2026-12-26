@@ -10,14 +10,13 @@
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline imm32 {
 
 /// Tracks synthetic HIMC handles. Vitreo does not host an East-Asian IME, but
 /// Windows still exposes a default input context per thread that windows are
-/// associated with — ImmGetContext must return that handle, not NULL.
+/// associated with -- ImmGetContext must return that handle, not NULL.
 class Imm32Manager {
 public:
     Imm32Manager();
@@ -82,4 +81,4 @@ private:
 
 DllExports create_imm32_thunks(Imm32Manager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::imm32

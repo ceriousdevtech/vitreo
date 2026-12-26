@@ -4,10 +4,12 @@
 /// @brief 32-bit SEH and C++ exception handling. See exception_dispatch32.hpp.
 ///
 /// Split out of cli/commands/execution_loop.cpp. Everything declared in the
-/// header is defined at namespace scope — an anonymous namespace would give it
+/// header is defined at namespace scope -- an anonymous namespace would give it
 /// internal linkage regardless of any `static`, and the loop calls all five.
 
 #include "runtime/execution/exception_dispatch32.hpp"
+
+#include <string>
 
 #include "runtime/execution/guest_run_loop.hpp"
 #include "core/cpu/state/cpu_state.hpp"
@@ -17,14 +19,14 @@
 #include "core/cpu/jit/jit_block.hpp"
 #include "winapi/core/thunk_registry.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/system/time.hpp"
 #include "winapi/media/winmm/winmm.hpp"
 #include "graphics/common/perf_diag.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "core/memory/mem_watch.hpp"
 #include "core/cpu/seh/seh32.hpp"
@@ -175,7 +177,7 @@ namespace vitreo::cli {
 //     B8  FI FI FI FI    mov eax, offset FuncInfo$_F
 //     E9  rr rr rr rr    jmp __CxxFrameHandler3  (rel32)
 //
-// We don't care WHERE the jmp goes — once we see this 10-byte signature at the
+// We don't care WHERE the jmp goes -- once we see this 10-byte signature at the
 // handler address, we know the rest is the MSVC C++ EH personality routine.
 // We can then dispatch the exception via our own cxx_eh code, which works
 // regardless of whether __CxxFrameHandler3 is statically linked into the
@@ -197,7 +199,7 @@ namespace vitreo::cli {
 //     up to 32 bytes for the `B8 xx xx xx xx E9` signature, validating
 //     that the dword immediate points at a real FuncInfo (magic check).
 [[nodiscard]] u32 detect_cxx_ehhandler_funcinfo(GuestMemory& memory, u64 handler_addr) {
-    // Scan up to 64 bytes — some /GS thunks have a doubled cookie check
+    // Scan up to 64 bytes -- some /GS thunks have a doubled cookie check
     // (two `mov ecx,[edx-N]; xor ecx,eax; call __security_check_cookie`
     // sequences) that pushes the FuncInfo load to offset ~32.
     constexpr int SCAN_BYTES = 64;
@@ -276,6 +278,127 @@ bool cxx_ehhandler_uses_host_personality(GuestMemory& memory,
     return false;
 }
 
+winapi::CxxGuestCalls cxx_guest_calls_32(cpu::CpuState& cpu,
+                                         GuestMemory& memory,
+                                         winapi::ThunkRegistry& thunk_registry,
+                                         winapi::ProcessManager& process_mgr,
+                                         u32 stack_top) {
+    struct Saved {
+        u64 sp, bp, cx;
+    };
+    auto enter = [&cpu, stack_top]() {
+        const Saved saved{cpu.sp(), cpu.gpr.rbp, cpu.gpr.rcx};
+        if (stack_top != 0) cpu.set_sp(stack_top);
+        return saved;
+    };
+    auto leave = [&cpu](const Saved& saved) {
+        cpu.set_sp(saved.sp);
+        cpu.gpr.rbp = saved.bp;
+        cpu.gpr.rcx = saved.cx;
+    };
+    winapi::CxxGuestCalls calls;
+    calls.funclet = [&cpu, &memory, &thunk_registry, &process_mgr, enter,
+                     leave](u32 funclet, u32 frame_ebp) {
+        const Saved saved = enter();
+        cpu.gpr.rbp = frame_ebp;
+        bool completed = false;
+        (void)run_guest_callback(cpu, memory, thunk_registry, process_mgr,
+                                 funclet, nullptr, 0, false, &completed);
+        leave(saved);
+        return completed && !process_mgr.has_exited();
+    };
+    calls.member = [&cpu, &memory, &thunk_registry, &process_mgr, enter,
+                    leave](u32 function, u32 this_ptr, const u32* args,
+                           u32 count) {
+        u64 wide[2] = {};
+        if (count > 2) return false;
+        for (u32 i = 0; i < count; ++i) wide[i] = args[i];
+        const Saved saved = enter();
+        cpu.gpr.rcx = this_ptr;
+        bool completed = false;
+        (void)run_guest_callback(cpu, memory, thunk_registry, process_mgr,
+                                 function, wide, count, false, &completed);
+        leave(saved);
+        return completed && !process_mgr.has_exited();
+    };
+    return calls;
+}
+
+namespace {
+
+// Before entering a catch, Windows' personality unwinds every registration
+// below the catching frame with RtlUnwind, handing it the exception's own
+// record (cxx_eh32_personality_probe: a plain frame there sees the C++ code
+// with flags 03, an access violation with flags 02).
+[[nodiscard]] bool unwind_frames_below_catch_32(
+    cpu::CpuState& cpu, GuestMemory& memory,
+    winapi::ThunkRegistry& thunk_registry, winapi::ProcessManager& process_mgr,
+    u32 frame_addr, u32 exception_record_addr, u32 stack_top,
+    const char* trace_prefix) {
+    const auto head = cpu::read_seh_chain_head(memory, cpu);
+    if (head.is_ok() && head.value() == frame_addr) return true;
+    const auto rtl_unwind =
+        thunk_registry.get_thunk_address("kernel32.dll", "RtlUnwind");
+    if (rtl_unwind.is_err()) {
+        std::fprintf(stderr,
+            "[vitreo] UNIMPLEMENTED msvcrt!__CxxFrameHandler3: no "
+            "kernel32!RtlUnwind to unwind the frames below catch frame "
+            "0x%08x\n", frame_addr);
+        return false;
+    }
+    const u64 args[4] = {frame_addr, 0, exception_record_addr, 0};
+    const u64 saved_sp = cpu.sp();
+    cpu.set_sp(stack_top);
+    bool completed = false;
+    (void)run_guest_callback(cpu, memory, thunk_registry, process_mgr,
+                             rtl_unwind.value(), args, 4, false, &completed);
+    cpu.set_sp(saved_sp);
+    const auto after = cpu::read_seh_chain_head(memory, cpu);
+    if (!completed || after.is_err() || after.value() != frame_addr) {
+        VITREO_TRACE("[%s] RtlUnwind to catch frame 0x%08x failed "
+                     "(completed=%d head=0x%08x)\n",
+                     trace_prefix, frame_addr, completed,
+                     after.is_ok() ? after.value() : 0u);
+        return false;
+    }
+    return true;
+}
+
+// The steps before the catch funclet, in Windows' order
+// (cxx_eh32_personality_probe copy-ctor): the catch object, the frames
+// below, then the catching frame down to the try block's tryLow.
+[[nodiscard]] bool prepare_cxx_catch_32(
+    cpu::CpuState& cpu, GuestMemory& memory,
+    winapi::ThunkRegistry& thunk_registry, winapi::ProcessManager& process_mgr,
+    const winapi::CxxDispatchResult& result, u32 frame_addr, u32 context_addr,
+    u32 exception_record_addr, const char* trace_prefix) {
+    // The CONTEXT and record the dispatcher built sit just below the throw
+    // site, and RtlUnwind reads the record: run everything below them.
+    const u32 stack_top =
+        (std::min(context_addr, exception_record_addr) - 0x40u) & ~0xFu;
+    const winapi::CxxGuestCalls calls = cxx_guest_calls_32(
+        cpu, memory, thunk_registry, process_mgr, stack_top);
+    if (!winapi::install_catch_param_32(memory, result, frame_addr, &calls)) {
+        VITREO_TRACE("[%s] failed to install catch parameter\n", trace_prefix);
+        return false;
+    }
+    if (!unwind_frames_below_catch_32(cpu, memory, thunk_registry,
+                                      process_mgr, frame_addr,
+                                      exception_record_addr, stack_top,
+                                      trace_prefix)) {
+        return false;
+    }
+    if (!winapi::unwind_cxx_frame_32(memory, result.func_info_addr, frame_addr,
+                                     result.try_low, calls)) {
+        VITREO_TRACE("[%s] failed to unwind catch frame 0x%08x to state %d\n",
+                     trace_prefix, frame_addr, result.try_low);
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
 // Nesting depth of enter_cxx_catch_32 on this thread. A `throw;` from inside
 // a catch funclet is dispatched while depth >= 1; when an *outer* catch then
 // succeeds at depth > 1, the enclosing catch's run_guest_callback must be
@@ -305,8 +428,9 @@ thread_local bool t_cxx_catch_transfer = false;
         ~CatchDepthGuard() { --t_enter_cxx_catch_depth; }
     } catch_depth_guard;
 
-    if (!winapi::install_catch_param_32(memory, result, frame_addr)) {
-        VITREO_TRACE("[%s] failed to install catch parameter\n", trace_prefix);
+    if (!prepare_cxx_catch_32(cpu, memory, thunk_registry, process_mgr, result,
+                              frame_addr, context_addr, exception_record_addr,
+                              trace_prefix)) {
         return false;
     }
 
@@ -320,7 +444,7 @@ thread_local bool t_cxx_catch_transfer = false;
         return false;
     }
 
-    // ESP as captured when the exception was raised — the deepest live point
+    // ESP as captured when the exception was raised -- the deepest live point
     // of the guest stack, and therefore below the exception object. Read it
     // before patch_context_for_catch_32 overwrites the field with the catch
     // function's resume stack.
@@ -345,10 +469,10 @@ thread_local bool t_cxx_catch_transfer = false;
 
     // Two stack levels matter, and a catch funclet may end at either one:
     //
-    //   epilogue_sp — where MSVC's shared epilogue puts ESP via
+    //   epilogue_sp -- where MSVC's shared epilogue puts ESP via
     //                 `mov esp, [ebp-0x10]` before its RET, and the same dword
     //                 that epilogue later `pop edi`s;
-    //   entry_sp    — where the funclet actually starts, which must be BELOW
+    //   entry_sp    -- where the funclet actually starts, which must be BELOW
     //                 the exception object so the catch body's own callees
     //                 cannot reuse the object's memory (see
     //                 catch_funclet_entry_stack_32).
@@ -382,7 +506,7 @@ thread_local bool t_cxx_catch_transfer = false;
 
     // Whether the funclet actually got the deep stack is the difference
     // between a catch that works and one that eats its own exception object,
-    // and it is invisible from the outside — report it with the EH diagnostics.
+    // and it is invisible from the outside -- report it with the EH diagnostics.
     static const bool s_catch_stack_diag =
         std::getenv("VITREO_CXX_EH_DIAG") != nullptr;
     if (s_catch_stack_diag) {
@@ -400,7 +524,7 @@ thread_local bool t_cxx_catch_transfer = false;
     // The funclet body is the catch block, so a `throw;` inside it raises
     // while this is on the stack. Record the exception being handled (and
     // snapshot its object) for the duration.
-    winapi::note_cxx_exception_caught();
+    if (!result.foreign) winapi::note_cxx_exception_caught();
     winapi::push_active_cxx_exception(memory, exception_record_addr);
     bool completed = false;
     const u64 continuation = run_guest_callback(
@@ -409,7 +533,7 @@ thread_local bool t_cxx_catch_transfer = false;
     winapi::pop_active_cxx_exception();
     restore_epilogue_slot();
 
-    // A catch body may end the process rather than resume after the try — a
+    // A catch body may end the process rather than resume after the try -- a
     // top-level handler that reports an unrecoverable error and calls
     // ExitProcess is the common shape. The funclet then never returns a
     // continuation, so demanding one would misread a delivered exception as a
@@ -424,7 +548,7 @@ thread_local bool t_cxx_catch_transfer = false;
     // An outer catch was entered from inside this funclet (typically via
     // `throw;`). That nested enter_cxx_catch_32 already configured CPU for
     // its continuation and asked every enclosing catch callback to abandon.
-    // Do not re-patch *this* frame — that would clobber the outer catch.
+    // Do not re-patch *this* frame -- that would clobber the outer catch.
     if (t_cxx_catch_transfer) {
         VITREO_TRACE(
             "[%s] catch funclet 0x%08x abandoned after outer-catch transfer "
@@ -450,6 +574,17 @@ thread_local bool t_cxx_catch_transfer = false;
             trace_prefix, result.handler_addr, completed,
             static_cast<unsigned long long>(continuation));
         return false;
+    }
+
+    // The catch block is done with the exception object; it is destroyed
+    // before the continuation runs (cxx_eh32_personality_probe copy-ctor).
+    if (!result.foreign &&
+        !winapi::destroy_cxx_exception_object_32(
+            memory, result.throw_object_addr, result.throw_info_addr,
+            cxx_guest_calls_32(cpu, memory, thunk_registry, process_mgr, 0))) {
+        std::fprintf(stderr,
+            "[%s] destructor of exception object 0x%08x did not return\n",
+            trace_prefix, result.throw_object_addr);
     }
 
     winapi::patch_context_for_catch_32(
@@ -497,7 +632,7 @@ bool resume_from_context_32(
     u32 scratch_esp) {
     const auto handlers = winapi::snapshot_vectored_continue_handlers();
     if (!handlers.empty()) {
-        // EXCEPTION_POINTERS { ExceptionRecord, ContextRecord } — two dwords.
+        // EXCEPTION_POINTERS { ExceptionRecord, ContextRecord } -- two dwords.
         const u32 ep_addr = (scratch_esp - 8u) & ~0xFu;
         (void)memory.write_u32(ep_addr, erec_addr);
         (void)memory.write_u32(ep_addr + 4, ctx_addr);
@@ -507,6 +642,9 @@ bool resume_from_context_32(
             const u64 disposition = run_guest_callback(
                 cpu, memory, thunk_registry, process_mgr, handler, args, 1, false);
             if (process_mgr.has_exited()) return false;
+            // A continue handler that left non-locally (see
+            // invoke_vectored_handlers_32): the guest resumes where it went.
+            if (settle_callback_level_exit(cpu)) return true;
             if (cpu.pending_raise.active && cpu.pending_raise.from_helper) return false;
             if (static_cast<u32>(disposition) == 0xFFFFFFFFu) break;
         }
@@ -521,10 +659,10 @@ bool invoke_vectored_handlers_32(
     winapi::ThunkRegistry& thunk_registry,
     winapi::ProcessManager& process_mgr,
     u32 raise_code, u32 raise_flags, u32 raise_nargs, const u32* raise_args,
-    u32 exception_address) {
+    u32 exception_address, u32 chained_record) {
     const auto handlers = winapi::snapshot_vectored_exception_handlers();
     if (handlers.empty()) {
-        return false;   // the overwhelmingly common case — cost nothing
+        return false;   // the overwhelmingly common case -- cost nothing
     }
 
     // A fault *inside* a vectored handler must not re-enter the list, or a
@@ -545,8 +683,11 @@ bool invoke_vectored_handlers_32(
     (void)cpu::write_exception_record_32(memory, erec_addr, raise_code,
                                          raise_flags, exception_address,
                                          raise_nargs, raise_args);
+    if (chained_record != 0) {
+        (void)memory.write_u32(erec_addr + cpu::EREC32_RECORD, chained_record);
+    }
     (void)cpu::write_context_32(memory, ctx_addr, cpu);
-    // EXCEPTION_POINTERS { ExceptionRecord, ContextRecord } — two dwords.
+    // EXCEPTION_POINTERS { ExceptionRecord, ContextRecord } -- two dwords.
     (void)memory.write_u32(ep_addr, erec_addr);
     (void)memory.write_u32(ep_addr + 4, ctx_addr);
 
@@ -556,8 +697,12 @@ bool invoke_vectored_handlers_32(
             continue;
         }
         u64 args[1] = {static_cast<u64>(ep_addr)};
-        // Keep the handler's own frame clear of the records it is reading.
-        cpu.gpr.rsp = ep_addr;
+        // The handler's frames grow down from below the records it is
+        // reading (x86_exception_context_probe: a handler that calls into
+        // the CRT still sees the registers of the faulting instruction).
+        // Starting at EXCEPTION_POINTERS, above them, let its own pushes
+        // overwrite the record and the context.
+        cpu.gpr.rsp = scratch;
         const u64 disposition = run_guest_callback(
             cpu, memory, thunk_registry, process_mgr, handler, args, 1, false);
 
@@ -568,6 +713,17 @@ bool invoke_vectored_handlers_32(
         if (process_mgr.has_exited()) {
             --reentry;
             return true;   // nothing left to dispatch into
+        }
+        // The handler never returned: it left through a non-local exit
+        // (longjmp, a caller's __except) into a frame below this dispatch.
+        // On Windows KiUserExceptionDispatcher runs the handler on the guest
+        // stack, so such an exit simply abandons the dispatch; here the
+        // callback level is being left and the guest resumes at the state
+        // the exit captured. Neither the walk nor the faulting CONTEXT may
+        // be applied after it.
+        if (settle_callback_level_exit(cpu)) {
+            --reentry;
+            return true;
         }
         // A handler that itself faulted leaves a fresh raise pending; let the
         // caller dispatch that one instead of continuing this walk.
@@ -690,10 +846,72 @@ bool invoke_unhandled_exception_filter_32(
                     i * 4, v.is_ok() ? "" : "<unreadable> ",
                     v.is_ok() ? v.value() : 0u);
             }
+            // A longer window as one line: the return addresses of the
+            // callers further up, for code the image file holds encrypted.
+            std::string line = "[seh32] UNHANDLED stack:";
+            for (u32 i = 0; i < 96; ++i) {
+                auto v = memory.read_u32(esp + i * 4);
+                if (!v.is_ok()) break;
+                char word[12];
+                std::snprintf(word, sizeof(word), " %08x", v.value());
+                line += word;
+            }
+            std::fprintf(stderr, "%s\n", line.c_str());
+        }
+        // The bytes around the faulting EIP as they are in memory: a packed
+        // image decrypts its code at run time, so the file on disk cannot be
+        // disassembled. 0x180 before (the function prologue) and 0x80 after.
+        const u32 eip = reg(0xB8);   // CONTEXT.Eip
+        if (eip > 0x180u) {
+            std::string line = "[seh32] UNHANDLED code@";
+            char head[16];
+            std::snprintf(head, sizeof(head), "%08x:", eip - 0x180u);
+            line += head;
+            for (u32 a = eip - 0x180u; a < eip + 0x80u; ++a) {
+                auto v = memory.read_u8(a);
+                if (!v.is_ok()) break;
+                char byte[4];
+                std::snprintf(byte, sizeof(byte), " %02x", v.value());
+                line += byte;
+            }
+            std::fprintf(stderr, "%s\n", line.c_str());
+        }
+        // Marker /tmp/vitreo-unhandled-image-dump (as on the x64 path): write
+        // the in-memory image holding EIP, found by walking back to its PE
+        // header, so code decrypted at run time can be disassembled offline.
+        if (eip != 0 && ::access("/tmp/vitreo-unhandled-image-dump", F_OK) == 0) {
+            for (u32 base = eip & ~0xFFFFu, steps = 0; base != 0 && steps < 1024;
+                 base -= 0x10000u, ++steps) {
+                const auto mz = memory.read_u16(base);
+                if (!mz.is_ok() || mz.value() != 0x5A4Du) continue;
+                const auto lfanew = memory.read_u32(base + 0x3C);
+                if (!lfanew.is_ok() || lfanew.value() > 0x1000u) continue;
+                const auto sig = memory.read_u32(base + lfanew.value());
+                const auto size = memory.read_u32(base + lfanew.value() + 24 + 56);
+                if (!sig.is_ok() || sig.value() != 0x4550u || !size.is_ok() ||
+                    eip >= base + size.value()) {
+                    continue;
+                }
+                const std::string path = "/tmp/vitreo-unhandled-image32." +
+                                         std::to_string(::getpid()) + ".bin";
+                if (FILE* f = std::fopen(path.c_str(), "wb")) {
+                    std::vector<u8> page(0x1000);
+                    for (u32 a = base; a < base + size.value(); a += 0x1000u) {
+                        if (!memory.read_bytes(a, page.data(), page.size()).is_ok()) {
+                            std::fill(page.begin(), page.end(), u8{0});
+                        }
+                        std::fwrite(page.data(), 1, page.size(), f);
+                    }
+                    std::fclose(f);
+                    std::fprintf(stderr, "[seh32] unhandled image dump %s base=0x%08x size=0x%x\n",
+                                 path.c_str(), base, size.value());
+                }
+                break;
+            }
         }
     }
 
-    // EXCEPTION_POINTERS { ExceptionRecord, ContextRecord } — two dwords on x86.
+    // EXCEPTION_POINTERS { ExceptionRecord, ContextRecord } -- two dwords on x86.
     const u32 ep_addr = (scratch_esp - 8u) & ~3u;
     (void)memory.write_u32(ep_addr, erec_addr);
     (void)memory.write_u32(ep_addr + 4, ctx_addr);

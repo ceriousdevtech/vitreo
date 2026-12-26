@@ -107,14 +107,14 @@ protected:
         run_triplet(in, code, opts);
     }
 
-    // CMOVcc RAX, RCX — 48 0F 4x C1. Taken; RAX/RCX stay at seed values.
+    // CMOVcc RAX, RCX -- 48 0F 4x C1. Taken; RAX/RCX stay at seed values.
     static void cmov64_taken(uint8_t cc, uint64_t rflags) {
         State s = seed_state();
         s.rflags = rflags;
         run_triplet(s, {0x48, 0x0F, cc, 0xC1});
     }
 
-    // SETcc AL — 0F 9x C0. Seed RAX has bits 8..63 set; SET must preserve them.
+    // SETcc AL -- 0F 9x C0. Seed RAX has bits 8..63 set; SET must preserve them.
     static void setcc_al(uint8_t cc, uint64_t rflags) {
         State s = seed_state();
         s.rflags = rflags;
@@ -522,7 +522,7 @@ TEST_F(OracleInteger64, PushfqPopfq) {
 }
 
 // Intel SDM Vol. 2 PUSH/POP: a 66H operand-size override selects a 16-bit
-// operand in EVERY mode, 64-bit included — RSP moves by 2 and exactly two
+// operand in every mode, 64-bit included -- RSP moves by 2 and exactly two
 // bytes are transferred. Promoting these to the 8-byte default drifts RSP by
 // 6 per instruction, which is how an obfuscated Spotify.dll VM ended up
 // popping a qword straddling two stack slots.
@@ -592,21 +592,21 @@ TEST_F(OracleInteger64, AndnRaxRcxRdx) {
 }
 
 TEST_F(OracleInteger64, BlsiRaxRcx) {
-    // VEX.LZ.0F38.W1 F3 /3 — isolate lowest set bit of RCX into RAX.
+    // VEX.LZ.0F38.W1 F3 /3 -- isolate lowest set bit of RCX into RAX.
     State s = seed_state();
     s.gpr[1] = 0x00000000000000A8ull;  // lowest set bit = 8
     run_triplet(s, {0xC4, 0xE2, 0xF8, 0xF3, 0xD9}, 0x8C1u);
 }
 
 TEST_F(OracleInteger64, BlsrRaxRcx) {
-    // VEX.LZ.0F38.W1 F3 /1 — reset lowest set bit of RCX into RAX.
+    // VEX.LZ.0F38.W1 F3 /1 -- reset lowest set bit of RCX into RAX.
     State s = seed_state();
     s.gpr[1] = 0x00000000000000A8ull;  // A8 & (A8-1) = A0
     run_triplet(s, {0xC4, 0xE2, 0xF8, 0xF3, 0xC9}, 0x8C1u);
 }
 
 TEST_F(OracleInteger64, MovsqRsiRdi) {
-    // REX.W A5 — copy qword [RSI] → [RDI], RSI/RDI += 8 (DF clear).
+    // REX.W A5 -- copy qword [RSI] → [RDI], RSI/RDI += 8 (DF clear).
     State s = seed_state();
     s.gpr[6] = vitreo::oracle::kMemVa + 0x00;
     s.gpr[7] = vitreo::oracle::kMemVa + 0x10;
@@ -616,7 +616,7 @@ TEST_F(OracleInteger64, MovsqRsiRdi) {
 }
 
 TEST_F(OracleInteger64, XlatRbxAl) {
-    // D7 — AL := [RBX + AL].
+    // D7 -- AL := [RBX + AL].
     State s = seed_state();
     s.gpr[0] = (s.gpr[0] & ~0xFFull) | 0x05ull;
     s.gpr[3] = vitreo::oracle::kMemVa;

@@ -40,7 +40,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 namespace {
 

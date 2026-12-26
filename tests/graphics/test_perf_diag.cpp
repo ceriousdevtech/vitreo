@@ -61,7 +61,7 @@ TEST(PerfDiag, ConcurrentUseDoesNotCrash) {
     SUCCEED();
 }
 
-// Bucket edges are load-bearing for reading a report correctly: an off-by-one
+// Bucket edges matter for reading a report correctly: an off-by-one
 // here silently misattributes "we missed vsync" as "we made vsync".
 TEST(PerfDiag, BucketEdgesAreMonotonicAndCoverTheFrameScale) {
     for (u32 index = 1; index < perf::HIST_BUCKETS - 1; ++index) {

@@ -9,7 +9,7 @@
 
 namespace vitreo::windowing {
 
-// HWND type — opaque handle value
+// HWND type -- opaque handle value
 using HWND = u32;
 using ATOM = u16;
 
@@ -72,6 +72,7 @@ struct ScrollBarState {
     i32 minimum = 0, maximum = 100, position = 0;
     u32 page = 0;
     bool initialized = false, visible = false, enabled = true;
+    i32 track_position = 0;
 };
 
 // Window data stored per HWND
@@ -90,11 +91,25 @@ struct WindowData {
         bool measured = false, redraw = true, painting = false;
         /// The host was told this list takes its own mouse input.
         bool input_claimed = false;
+        /// LBS_MULTIPLESEL / LBS_EXTENDEDSEL: per-item selection state,
+        /// parallel to `items` (single-selection lists use `selection`).
+        std::vector<u8> selected;
+        /// The focus (caret) item and the extended-selection anchor
+        /// (LB_GETCARETINDEX / LB_GETANCHORINDEX; measured 0 and -1 at first).
+        i32 caret = 0, anchor = -1;
+        /// The font item_height was taken from (a list that draws its own
+        /// strings measures its font's tmHeight).
+        u64 metrics_font = ~0ull;
+        /// Left button held on the list: the selection follows the pointer.
+        bool tracking = false;
     } owner_draw_list;
     ScrollBarState scroll_bars[2]; // SB_HORZ / SB_VERT, lifetime belongs to HWND.
     /// HFONT from WM_SETFONT. Windows selects it into the DC before the
     /// control (or its owner, via WM_DRAWITEM) draws; WM_GETFONT returns it.
     u64 hfont = 0;
+    /// WM_SETICON icons (ICON_BIG / ICON_SMALL); 0 when none was set.
+    u64 icon_big = 0;
+    u64 icon_small = 0;
     HWND handle      = NULL_HWND;
     HWND parent      = HWND_DESKTOP;
     HWND owner       = NULL_HWND;
@@ -102,6 +117,14 @@ struct WindowData {
     /// messages, paint work, and window timers to this thread's message queue.
     u32  owner_thread_id = 1;
     ATOM class_atom   = 0;
+    /// CreateDialog* is sending the dialog window its creation messages:
+    /// DWLP_DLGPROC is not set yet, so DefDlgProc does not call the DLGPROC
+    /// (measured, dialog_create_messages_probe: the DLGPROC never sees
+    /// WM_NCCREATE / WM_CREATE / WM_SIZE / WM_MOVE).
+    bool dialog_creating = false;
+    /// SetWindowContextHelpId / GetWindowContextHelpId; 0 = none. Not
+    /// inherited by GetWindowContextHelpId (cbt_create_probe helpid_*).
+    u32  context_help_id = 0;
     /// Registration serial of the window's class (WindowClassManager). Two
     /// modules may register the same class name and so share one atom; the
     /// serial keeps GetClassLong/SetClassLong on the window's own class.
@@ -154,7 +177,7 @@ struct WindowData {
     bool client_drawn_frame = false;
     std::wstring title;
     /// EM_SETLIMITTEXT cap. Learn default is 32,767 TCHARs. Limits user
-    /// typing only — does not truncate existing text or WM_SETTEXT.
+    /// typing only -- does not truncate existing text or WM_SETTEXT.
     u32  edit_text_limit = 32767;
     u64  wndproc     = 0;   // Guest function pointer
     u64  user_data   = 0;   // GWLP_USERDATA (application-defined)
@@ -166,8 +189,16 @@ struct WindowData {
     /// DM_SETDEFID's control id (0: none set; DM_GETDEFID then reports the
     /// BS_DEFPUSHBUTTON child, measured defdlgproc_probe).
     u32  dialog_default_id = 0;
+    /// WM_QUERYUISTATE's UISF_HIDEFOCUS / UISF_HIDEACCEL / UISF_ACTIVE,
+    /// kept by WM_UPDATEUISTATE (dialog_ui_state.cpp).
+    u32  ui_state = 0;
     u32  ctrl_id     = 0;   // Control ID (hMenu for WS_CHILD, from dialog template id)
     bool visible     = false;
+    /// WS_VISIBLE changed through SetWindowLong(GWL_STYLE) and not yet on
+    /// screen: Learn (SetWindowLong) -- cached window data "will not take
+    /// effect until you call the SetWindowPos function". Applied and cleared
+    /// by the next SetWindowPos.
+    bool host_visibility_pending = false;
     bool hidden_by_owner = false; // hidden due to owner minimize/ShowOwnedPopups(FALSE)
     bool enabled     = true;
     /// Windows-visible show state. These mirror WS_MINIMIZE / WS_MAXIMIZE but
@@ -226,15 +257,15 @@ struct TaskDialogButton {
 };
 
 /// Whether a WM_NCCALCSIZE result hands the frame to the guest
-/// (.docs/windowing-native-presentation.md, GuestOwnedFrame): either the whole
-/// window is client, or the window has WS_CAPTION but no caption band is left
-/// above the client -- its top inset is at most the frame border. The second is
-/// the Windows 10+ custom title bar (Chromium/Electron frameless windows): the
-/// client takes the caption and keeps only the standard left/right/bottom
-/// resize borders, which DWM draws invisibly, and when maximized the top inset
-/// is just the off-screen border. The guest paints its own caption either way,
-/// so a native title bar on top would be double chrome. The border widths are
-/// the default frame recalculate_client_area uses (8 sizing, 4 dialog, 1).
+/// (GuestOwnedFrame): either the whole window is client, or the window has
+/// WS_CAPTION but no caption band is left above the client -- its top inset is
+/// at most the frame border. The second is the Windows 10+ custom title bar
+/// (Chromium/Electron frameless windows): the client takes the caption and
+/// keeps only the standard left/right/bottom resize borders, which DWM draws
+/// invisibly, and when maximized the top inset is just the off-screen border.
+/// The guest paints its own caption either way, so a native title bar on top
+/// would be double chrome. The border widths are the default frame
+/// recalculate_client_area uses (8 sizing, 4 dialog, 1).
 [[nodiscard]] inline bool nccalcsize_guest_owns_frame(
         const Rect& outer, const Rect& client,
         u32 style) noexcept {

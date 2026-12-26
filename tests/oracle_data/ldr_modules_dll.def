@@ -1,0 +1,6 @@
+EXPORTS
+  ProbeFunc @1
+  ProbeData @2 DATA
+  ProbeOther @3
+  ProbeFwd = kernel32.GetTickCount @4
+  ProbeNoName @5 NONAME

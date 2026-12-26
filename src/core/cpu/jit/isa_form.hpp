@@ -2,19 +2,19 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 
 /// @file isa_form.hpp
-/// @brief The FORM of a decoded instruction — the unit the ISA matrix scores.
+/// @brief The FORM of a decoded instruction -- the unit the ISA matrix scores.
 ///
 /// An opcode is not the unit of JIT
 /// coverage, because a single `case Opcode::X` arm routinely lowers some
 /// operand shapes natively and bails to the interpreter delegate on the rest.
 /// Measured on this tree, the single most common bail (88 sites) is an XMM
-/// register index whose CpuState byte offset does not fit an LDR immediate —
+/// register index whose CpuState byte offset does not fit an LDR immediate --
 /// i.e. `PADDB xmm1, xmm2` is native while `PADDB xmm9, xmm10` delegates,
 /// under one opcode and one `case` arm.
 ///
 /// So coverage is keyed by (Opcode, FormKey, bitness). FormKey is packed from
 /// the decoded instruction and captures exactly the properties that lowerings
-/// have been observed to switch on. It is deliberately NOT a hash of the
+/// have been observed to switch on. It is deliberately not a hash of the
 /// encoding: it must be small, enumerable, and readable in a report.
 
 #pragma once
@@ -41,7 +41,7 @@ struct FormKey {
         kImm        = 1u << 2,
         /// The immediate is wider than 8 bits.
         kImmWide    = 1u << 3,
-        /// REX.W — 64-bit operand size.
+        /// REX.W -- 64-bit operand size.
         kRexW       = 1u << 4,
         /// Any register operand (or the memory base/index) has index >= 8.
         /// The XMM8-15 / R8-R15 axis: the single biggest source of partial
@@ -59,7 +59,7 @@ struct FormKey {
         kVex        = 1u << 10,
         /// VEX.L = 1 (256-bit).
         kVexL       = 1u << 11,
-        /// VEX.vvvv selects a register other than the destination — the
+        /// VEX.vvvv selects a register other than the destination -- the
         /// non-destructive three-operand shape whose vvvv was ignored when
         /// VEX was lowered as legacy SSE.
         kVexNds     = 1u << 12,
@@ -136,8 +136,8 @@ struct FormKey {
 /// How the JIT actually translated one instruction.
 ///
 /// `Helper` exists because `Native` used to mean "did not take the interpreter
-/// delegate", which counted a `BLR` into `jit_sse_op` — a flat C++ switch that
-/// runs the interpreter's own semantics — as a native lowering.
+/// delegate", which counted a `BLR` into `jit_sse_op` -- a flat C++ switch that
+/// runs the interpreter's own semantics -- as a native lowering.
 enum class LowerKind : u8 {
     /// Emitted ARM64 computes the architectural result.
     Native = 0,

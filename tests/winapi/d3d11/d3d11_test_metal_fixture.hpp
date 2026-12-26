@@ -17,8 +17,8 @@
 #include "winapi/graphics/d3d11/d3d11.hpp"
 #include "winapi/graphics/d3d11/d3d11_internal.hpp"
 #include "winapi/graphics/dxgi/dxgi.hpp"
-#include "winapi/kernel32/handle.hpp"
-#include "winapi/kernel32/shared_resource_handle.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
+#include "winapi/system/ntdll/object/shared_resource_handle.hpp"
 
 #include <array>
 #include <cstring>
@@ -32,10 +32,10 @@ inline constexpr u32 kSide = 32;
 class D3D11MetalTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        if (!graphics::MetalDevice::instance().available()) {
+        if (!::vitreo::graphics::MetalDevice::instance().available()) {
             GTEST_SKIP() << "no Metal device";
         }
-        graphics::set_active_backend_device(&graphics::MetalDevice::instance());
+        ::vitreo::graphics::set_active_backend_device(&::vitreo::graphics::MetalDevice::instance());
         handles.set_close_callback([](Handle, HandleType type, void* object) {
             if (type == HandleType::SharedResource) {
                 release_shared_resource_handle_object(object);
@@ -104,11 +104,21 @@ protected:
         d3d11.impl_DeviceMethod(marshaler, slot);
         return cpu.gpr.rax;
     }
+    /// An immediate-context call through the guest entry (context_entry:
+    /// recorded for the CS worker when it may be), then drained, so the
+    /// call's effects are complete when it returns -- every test here runs
+    /// the record-and-replay path.
     u64 context_call(usize slot, std::initializer_list<u64> args) {
+        const u64 result = context_call_async(slot, args);
+        d3d11.cs_drain_for_test(context);
+        return result;
+    }
+    /// The same call without the drain: a recorded call has not run yet.
+    u64 context_call_async(usize slot, std::initializer_list<u64> args) {
         set_arg(0, context);
         usize index = 1;
         for (const u64 arg : args) set_arg(index++, arg);
-        d3d11.impl_ContextMethod(marshaler, slot);
+        d3d11.context_entry(marshaler, slot);
         return cpu.gpr.rax;
     }
 
@@ -285,7 +295,7 @@ protected:
             .dedicated_video_memory = 8ull * 1024 * 1024 * 1024,
         }};
     HandleTable handles;
-    D3D11Manager d3d11{memory, true, graphics::MetalDevice::instance(), dxgi};
+    D3D11Manager d3d11{memory, true, ::vitreo::graphics::MetalDevice::instance(), dxgi};
     Marshaler marshaler{memory};
     GuestAddr device{0};
     GuestAddr context{0};

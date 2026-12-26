@@ -5,16 +5,76 @@
 ///        SetServiceStatus.
 
 #include "winapi/advapi32/services/scm_internal.hpp"
+#include "winapi/core/export_table.hpp"
 #include <atomic>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
 
 using namespace scm_detail;
 using namespace service_constants;
 
+namespace {
+
+// ---- SERVICE_STATUS_HANDLE RegisterServiceCtrlHandler{A,W}(name, handler)
+// 2 args, stdcall_bytes=8.
+void advapi32_RegisterServiceCtrlHandler(Marshaler& m, ScmManager& scm) {
+    const GuestAddr handler = m.arg_ptr(1);
+    if (handler == 0) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0);
+        return;
+    }
+    const u32 handle = scm.register_control_handler(handler, 0, false);
+    m.set_return(handle);
+}
+
+// ---- SERVICE_STATUS_HANDLE RegisterServiceCtrlHandlerEx{A,W}(name,
+//          handler, context)
+// 3 args, stdcall_bytes=12.
+void advapi32_RegisterServiceCtrlHandlerEx(Marshaler& m, ScmManager& scm) {
+    const GuestAddr handler = m.arg_ptr(1);
+    if (handler == 0) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0);
+        return;
+    }
+    const u32 handle =
+        scm.register_control_handler(handler, m.arg_ptr(2), true);
+    m.set_return(handle);
+}
+
+// ---- BOOL SetServiceStatus(SERVICE_STATUS_HANDLE, LPSERVICE_STATUS)
+// 2 args, stdcall_bytes=8.
+void advapi32_SetServiceStatus(Marshaler& m, ScmManager& scm) {
+    const u32 handle = static_cast<u32>(m.arg(0));
+    const GuestAddr status_ptr = m.arg_ptr(1);
+    if (status_ptr == 0) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0);
+        return;
+    }
+    const ServiceStatus status = read_service_status(m, status_ptr);
+    if (!scm.set_status(handle, status)) {
+        m.set_return(0);
+        return;
+    }
+    set_last_error(error_codes::ERROR_SUCCESS);
+    m.set_return(1);
+}
+
+constexpr ExportRow<ScmManager> kScmServiceSideExports[] = {
+    row<ScmManager, advapi32_RegisterServiceCtrlHandler>("RegisterServiceCtrlHandlerA", 0, 8),
+    row<ScmManager, advapi32_RegisterServiceCtrlHandler>("RegisterServiceCtrlHandlerW", 0, 8),
+    row<ScmManager, advapi32_RegisterServiceCtrlHandlerEx>("RegisterServiceCtrlHandlerExA", 0, 12),
+    row<ScmManager, advapi32_RegisterServiceCtrlHandlerEx>("RegisterServiceCtrlHandlerExW", 0, 12),
+    row<ScmManager, advapi32_SetServiceStatus>("SetServiceStatus", 0, 8),
+};
+
+}  // namespace
+
 void register_scm_service_side_exports(ScmManager& scm, DllExports& exports) {
     // =========================================================================
-    // Service-side APIs — used by the service process itself.
+    // Service-side APIs -- used by the service process itself.
     // =========================================================================
 
     // ---- BOOL StartServiceCtrlDispatcher{A,W}(const SERVICE_TABLE_ENTRY*)
@@ -67,61 +127,10 @@ void register_scm_service_side_exports(ScmManager& scm, DllExports& exports) {
     exports.entries.push_back({"StartServiceCtrlDispatcherW", 0,
         [dispatcher](Marshaler& m) { dispatcher(m, true); }, 4});
 
-    // ---- SERVICE_STATUS_HANDLE RegisterServiceCtrlHandler{A,W}(name, handler)
-    // 2 args, stdcall_bytes=8.
-    auto register_handler = [&scm](Marshaler& m) {
-        const GuestAddr handler = m.arg_ptr(1);
-        if (handler == 0) {
-            set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-            m.set_return(0);
-            return;
-        }
-        const u32 handle = scm.register_control_handler(handler, 0, false);
-        m.set_return(handle);
-    };
-    exports.entries.push_back({"RegisterServiceCtrlHandlerA", 0,
-        register_handler, 8});
-    exports.entries.push_back({"RegisterServiceCtrlHandlerW", 0,
-        register_handler, 8});
-
-    // ---- SERVICE_STATUS_HANDLE RegisterServiceCtrlHandlerEx{A,W}(name,
-    //          handler, context)
-    // 3 args, stdcall_bytes=12.
-    auto register_handler_ex = [&scm](Marshaler& m) {
-        const GuestAddr handler = m.arg_ptr(1);
-        if (handler == 0) {
-            set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-            m.set_return(0);
-            return;
-        }
-        const u32 handle =
-            scm.register_control_handler(handler, m.arg_ptr(2), true);
-        m.set_return(handle);
-    };
-    exports.entries.push_back({"RegisterServiceCtrlHandlerExA", 0,
-        register_handler_ex, 12});
-    exports.entries.push_back({"RegisterServiceCtrlHandlerExW", 0,
-        register_handler_ex, 12});
-
-    // ---- BOOL SetServiceStatus(SERVICE_STATUS_HANDLE, LPSERVICE_STATUS)
-    // 2 args, stdcall_bytes=8.
-    exports.entries.push_back({"SetServiceStatus", 0,
-        [&scm](Marshaler& m) {
-            const u32 handle = static_cast<u32>(m.arg(0));
-            const GuestAddr status_ptr = m.arg_ptr(1);
-            if (status_ptr == 0) {
-                set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-                m.set_return(0);
-                return;
-            }
-            const ServiceStatus status = read_service_status(m, status_ptr);
-            if (!scm.set_status(handle, status)) {
-                m.set_return(0);
-                return;
-            }
-            set_last_error(error_codes::ERROR_SUCCESS);
-            m.set_return(1);
-        }, 8});
+    // StartServiceCtrlDispatcher{A,W} stay lambdas: they call ScmManager's
+    // private dispatcher members through this function's friendship. The
+    // rows that follow them keep their positions.
+    append_rows(exports, kScmServiceSideExports, scm);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::advapi32

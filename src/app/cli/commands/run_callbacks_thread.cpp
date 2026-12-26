@@ -7,8 +7,9 @@
 #include "runtime/execution/guest_run_loop.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/memory/guest_memory.hpp"
-#include "winapi/kernel32/thread/thread_context.hpp"
+#include "winapi/system/ntdll/thread/thread_context.hpp"
 #include <vitreo/diagnostics.hpp>
+#include <vitreo/wait_trace.hpp>
 
 #include <memory>
 #include <thread>
@@ -17,18 +18,15 @@ namespace vitreo::cli {
 
 void install_thread_callbacks(
     GuestMemory& memory, RuntimeContext& ctx, bool is_64bit,
-    u64 peb_address, u64 pe_tls_data_start, u32 pe_tls_data_size) {
+    u64 peb_address) {
     // CreateThread builds the new thread's stack, TEB and TLS before it
     // returns (so an allocation failure fails the call, and a CREATE_SUSPENDED
     // thread already has the start context GetThreadContext reports).
     ctx.thread_mgr.set_thread_context_callbacks(
-        [&memory, &ctx, is_64bit, peb_address, pe_tls_data_start,
-         pe_tls_data_size](winapi::GuestThread& gt) -> bool {
+        [&memory, &ctx, is_64bit, peb_address](winapi::GuestThread& gt) -> bool {
             GuestThreadContextParams params{};
             params.is_64bit = is_64bit;
             params.peb_address = peb_address;
-            params.pe_tls_data_start = pe_tls_data_start;
-            params.pe_tls_data_size = pe_tls_data_size;
             params.stack_reserve = gt.stack_size;
             auto gtc = std::make_shared<GuestThreadContext>(
                 create_guest_thread_context(memory, ctx, params, gt.thread_id));
@@ -88,12 +86,10 @@ void install_thread_callbacks(
 
     // Wire up thread execution: launch guest threads on real host threads.
     ctx.thread_mgr.set_run_callback(
-        [&memory, &ctx, is_64bit, peb_address, pe_tls_data_start, pe_tls_data_size](u32 tid, GuestAddr func_addr, GuestAddr param, u64 second_param, u64 third_param, usize arg_count) {
+        [&memory, &ctx, is_64bit, peb_address](u32 tid, GuestAddr func_addr, GuestAddr param, u64 second_param, u64 third_param, usize arg_count) {
             GuestThreadContextParams params{};
             params.is_64bit = is_64bit;
             params.peb_address = peb_address;
-            params.pe_tls_data_start = pe_tls_data_start;
-            params.pe_tls_data_size = pe_tls_data_size;
             auto* gt = ctx.thread_mgr.get_thread(tid);
             if (gt) params.stack_reserve = gt->stack_size;
 
@@ -118,6 +114,8 @@ void install_thread_callbacks(
                 at_context ? gt->cpu : cpu::CpuState{};
             // Thread-pool wait callbacks take a fourth argument (TP_WAIT_RESULT).
             const u64 fourth_param = gt != nullptr ? gt->fourth_parameter : 0;
+            // CM_Register_Notification callbacks take a fifth (EventDataSize).
+            const u64 fifth_param = gt != nullptr ? gt->fifth_parameter : 0;
 
             // Count before launch so a short-lived worker cannot decrement the
             // active count before its creator increments it.
@@ -125,10 +123,11 @@ void install_thread_callbacks(
 
             // Launch a real host thread. ThreadManager retains the joinable
             // owner so no worker can outlive RuntimeContext.
-            std::thread host_thread([&memory, &ctx, is_64bit, tid, func_addr, param, second_param, third_param, fourth_param, arg_count, gtc, at_context, set_context]() {
+            std::thread host_thread([&memory, &ctx, is_64bit, tid, func_addr, param, second_param, third_param, fourth_param, fifth_param, arg_count, gtc, at_context, set_context]() {
                 // Set per-thread guest TID
                 winapi::ThreadManager::set_current_thread_id(tid);
                 ctx.thread_mgr.bind_current_host_thread(tid);
+                diagnostics::wait_trace::guest_thread(func_addr);
                 // Windows scheduling, including a level CreateThread's caller
                 // set while the thread was still suspended.
                 ctx.thread_mgr.apply_current_thread_scheduling();
@@ -158,7 +157,7 @@ void install_thread_callbacks(
                     static_cast<unsigned long long>(param),
                     static_cast<unsigned long long>(thread_cpu.sp()));
 
-                u64 args[4] = { param, second_param, third_param, fourth_param };
+                u64 args[5] = { param, second_param, third_param, fourth_param, fifth_param };
                 u64 result = 0;
                 if (at_context) {
                     thread_cpu = set_context;

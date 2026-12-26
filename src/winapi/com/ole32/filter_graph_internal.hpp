@@ -21,8 +21,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <string_view>
+#include <vitreo/winapi/hresult.hpp>
+#include <vitreo/com_iids.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 namespace {
 
@@ -46,12 +48,12 @@ namespace {
 }
 
 // SDK winerror.h: HRESULT E_OUTOFMEMORY.
-constexpr u32 E_OUTOFMEMORY = 0x8007000E;
-constexpr u32 E_NOINTERFACE = 0x80004002;
-constexpr u32 E_NOTIMPL = 0x80004001;
-constexpr u32 E_POINTER = 0x80004003;
-constexpr u32 E_ABORT = 0x80004004;
-constexpr u32 E_FAIL = 0x80004005;
+using hresult::E_OUTOFMEMORY;
+using hresult::E_NOINTERFACE;
+using hresult::E_NOTIMPL;
+using hresult::E_POINTER;
+using hresult::E_ABORT;
+using hresult::E_FAIL;
 constexpr u32 VFW_S_STATE_INTERMEDIATE = 0x00040237u;
 constexpr u32 VFW_E_CANNOT_RENDER = 0x80040218u;
 constexpr u32 VFW_E_NOT_FOUND = 0x80040216u;
@@ -72,9 +74,7 @@ constexpr u32 EC_ERRORABORT = 0x03;
 constexpr u32 AM_MEDIAEVENT_NONOTIFY = 0x01;
 constexpr u32 kFallbackEventHandleBase = 0x00EC0000u;
 
-constexpr Guid IID_IUNKNOWN{
-    0x00000000u, 0x0000u, 0x0000u,
-    {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+constexpr Guid IID_IUNKNOWN = kIID_IUnknown;
 constexpr Guid CLSID_FILTERGRAPH{
     0xE436EBB3u, 0x524Fu, 0x11CEu,
     {0x9F, 0x53, 0x00, 0x20, 0xAF, 0x0B, 0xA7, 0x70}};
@@ -112,7 +112,7 @@ constexpr Guid IID_IBASICVIDEO{
 constexpr Guid IID_IMEDIAPOSITION{
     0x56A868B2u, 0x0AD4u, 0x11CEu,
     {0xB0, 0x3A, 0x00, 0x20, 0xAF, 0x0B, 0xA7, 0x70}};
-// strmif.h: IMediaEventSink — filters QI the graph for this during
+// strmif.h: IMediaEventSink -- filters QI the graph for this during
 // JoinFilterGraph.
 constexpr Guid IID_IMEDIAEVENTSINK{
     0x56A868A2u, 0x0AD4u, 0x11CEu,
@@ -365,8 +365,7 @@ constexpr std::array<u16, 16> kMediaSampleStdcallBytes{{
 }};
 
 [[maybe_unused]] [[nodiscard]] bool guid_equal(const Guid& a, const Guid& b) {
-    return a.Data1 == b.Data1 && a.Data2 == b.Data2 && a.Data3 == b.Data3 &&
-           std::memcmp(a.Data4, b.Data4, sizeof(a.Data4)) == 0;
+    return a == b;
 }
 
 [[maybe_unused]] [[nodiscard]] VResult<GuestAddr> get_filter_graph_thunk(
@@ -419,4 +418,4 @@ template<usize Count>
 
 } // namespace
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

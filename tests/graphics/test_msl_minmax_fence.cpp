@@ -69,13 +69,36 @@ TEST(MslMinMaxFence, TheConstantBecomesTheSwitchAndTheBranchIsFenced) {
     EXPECT_TRUE(msl_has_minmax_switch(msl));
 }
 
-TEST(MslMinMaxFence, AnotherShapeKeepsTheConstantFalseConditionAndTheHelper) {
-    // A gate SPIRV-Cross wrote as a temporary: not fenced, so the helper it
-    // may call stays; the condition is still the switch.
+TEST(MslMinMaxFence, AGateKeptAsATemporaryIsFencedToo) {
+    // A gate SPIRV-Cross wrote as a temporary, `bool g = switch && flag;`
+    // then `if (g)`, is the same gate: the branch through its `else` and
+    // the helper only it calls are fenced, and the temporary's declaration
+    // stays (constant false with the switch off).
     std::string msl = kShape;
     const std::string gate = "    if (vitreoMinMaxReduction && ((f & 8u) != 0u))\n";
     msl.replace(msl.find(gate), gate.size(),
                 "    bool g = vitreoMinMaxReduction && ((f & 8u) != 0u);\n    if (g)\n");
+    fence_minmax_reduction(msl);
+    EXPECT_NE(msl.find("#if VITREO_MINMAX_REDUCTION\n    if (g)\n"), std::string::npos) << msl;
+    EXPECT_NE(msl.find("    bool g = vitreoMinMaxReduction && ((f & 8u) != 0u);\n"),
+              std::string::npos) << msl;
+    EXPECT_NE(msl.find("#define vitreoMinMaxReduction (VITREO_MINMAX_REDUCTION != 0)"),
+              std::string::npos);
+    EXPECT_NE(msl.find("#if VITREO_MINMAX_REDUCTION\nstatic __attribute__((noinline))"),
+              std::string::npos) << msl;
+    EXPECT_NE(msl.find("    }\n    else\n#endif\n    {\n        r = t.sample"),
+              std::string::npos) << msl;
+}
+
+TEST(MslMinMaxFence, AnotherShapeKeepsTheConstantFalseConditionAndTheHelper) {
+    // A gated `if` with no `else` arm: not fenced, so the helper it may call
+    // stays; the condition is still the (constant-false) switch.
+    std::string msl = kShape;
+    const std::size_t else_at = msl.find("    else\n");
+    ASSERT_NE(else_at, std::string::npos);
+    const std::size_t else_end = msl.find("    }\n", else_at);
+    ASSERT_NE(else_end, std::string::npos);
+    msl.erase(else_at, else_end + 6 - else_at);
     fence_minmax_reduction(msl);
     EXPECT_EQ(msl.find("#if VITREO_MINMAX_REDUCTION"), std::string::npos) << msl;
     EXPECT_NE(msl.find("#define vitreoMinMaxReduction (VITREO_MINMAX_REDUCTION != 0)"),

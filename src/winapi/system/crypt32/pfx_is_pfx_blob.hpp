@@ -6,12 +6,9 @@
 #include <vitreo/common.hpp>
 
 #include <span>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-class Marshaler;
-}
-
-namespace vitreo::winapi::crypt32 {
+namespace vitreo::winapi::inline crypt32 {
 
 struct PfxBlobResult {
     enum class Kind { NotPfx, Pfx, Fault };

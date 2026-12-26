@@ -5,6 +5,7 @@
 
 #include "core/cpu/x64/x64_exception_bridge.hpp"
 
+#include "core/cpu/x64/core_cpu_x64_switches.hpp"
 #include "core/cpu/x64/native64.hpp"
 #include "core/memory/write_watch_traps.hpp"
 #include "core/cpu/x64/cpuid_intercept.hpp"
@@ -37,7 +38,7 @@ std::unordered_map<u64, Compat32Executor*>      g_exec_by_tid;
 std::atomic<u16>                                g_guest_cs{0};
 struct Native64ThreadInfo {
     u64 teb{0};
-    u16 fs{0};
+    const Native64PhaseWord* phase{nullptr};
 };
 std::mutex                                      g_native64_mutex;
 std::unordered_map<u32, Native64ThreadInfo>     g_native64_threads;
@@ -92,7 +93,7 @@ const bool s_trace_native64_faults =
     // ntdll's `int 2Eh` service entry. It is a guest fault only in the sense
     // that the host CPU had nowhere to send it: the instruction's contract is
     // to enter Vitreo's implementation of that service, not to raise an
-    // exception. Reproduce exactly what a thunk stub's `call fs:[collect]`
+    // exception. Reproduce exactly what a thunk stub's `call gs:[collect]`
     // does -- push the slot's dispatch gateway, which is the thunk's identity,
     // and continue in the shared collector -- so the service returns to the
     // veneer's caller with its NTSTATUS in RAX.
@@ -153,17 +154,15 @@ const bool s_trace_native64_faults =
         }
     }
 
-    // %di carries the GS selector: an exception can reset GS, and everything
-    // the stub touches is GS-relative.
+    // The fault return stub takes the registered guest TEB directly.
     if (s_trace_native64_faults) {
         std::fprintf(stderr,
                      "[exc] native64 fault redirect: thread=%u teb=0x%llx "
-                     "fs=0x%04x guest_rip=0x%llx status=0x%08x "
+                     "guest_rip=0x%llx status=0x%08x "
                      "fault_addr=0x%llx rax=0x%llx rcx=0x%llx "
                      "rdx=0x%llx rsp=0x%llx\n",
                      static_cast<unsigned>(thread),
                      static_cast<unsigned long long>(info.teb),
-                     static_cast<unsigned>(info.fs),
                      static_cast<unsigned long long>(st.__rip),
                      static_cast<unsigned>(x->fault_status),
                      static_cast<unsigned long long>(x->fault_address),
@@ -214,15 +213,7 @@ const bool s_trace_native64_faults =
                          static_cast<unsigned long long>(got));
         }
     }
-    if (info.fs == 0) {
-        std::fprintf(stderr,
-                     "[exc] native64 thread %u registered with a null FS "
-                     "selector; cannot redirect\n",
-                     static_cast<unsigned>(thread));
-        return false;
-    }
-
-    st.__rdi = info.fs;
+    st.__rdi = info.teb;
     st.__rip = fault_return_address();
     return thread_set_state(thread, x86_THREAD_STATE64,
                             reinterpret_cast<thread_state_t>(&st),
@@ -232,6 +223,32 @@ std::atomic<bool>              g_started{false};
 std::atomic<bool>              g_handler_ready{false};
 mach_port_t                    g_port = MACH_PORT_NULL;
 pthread_t                      g_thread{};
+constexpr exception_mask_t kBridgeMask =
+    EXC_MASK_BAD_ACCESS | EXC_MASK_BAD_INSTRUCTION |
+    EXC_MASK_ARITHMETIC | EXC_MASK_BREAKPOINT;
+
+/// Read the overlapping per-thread registrations and release the acquired send
+/// rights. Reports which bits are already owned and which still belong to us.
+[[nodiscard]] bool exception_port_masks(mach_port_t thread,
+                                        exception_mask_t& occupied,
+                                        exception_mask_t& ours) noexcept {
+    exception_mask_t masks[EXC_TYPES_COUNT]{};
+    mach_port_t ports[EXC_TYPES_COUNT]{};
+    exception_behavior_t behaviors[EXC_TYPES_COUNT]{};
+    thread_state_flavor_t flavors[EXC_TYPES_COUNT]{};
+    mach_msg_type_number_t count = EXC_TYPES_COUNT;
+    if (thread_get_exception_ports(thread, kBridgeMask, masks, &count, ports,
+                                   behaviors, flavors) != KERN_SUCCESS) {
+        return false;
+    }
+    for (mach_msg_type_number_t i = 0; i < count; ++i) {
+        if (ports[i] == MACH_PORT_NULL) continue;
+        occupied |= masks[i];
+        if (ports[i] == g_port) ours |= masks[i];
+        if (MACH_PORT_VALID(ports[i])) mach_port_deallocate(mach_task_self(), ports[i]);
+    }
+    return true;
+}
 
 // EXCEPTION_DEFAULT | MACH_EXCEPTION_CODES request. Two port descriptors
 // (thread, task) then the exception identity and 64-bit codes.
@@ -469,23 +486,25 @@ bool handle_guest_fault(mach_port_t thread, exception_type_t exception,
     }
 
     Compat32Executor* exec = executor_for_mach_thread(thread);
-    const bool dbg = std::getenv("VITREO_X64_EXC_DEBUG") != nullptr;
+    const bool dbg = switches::core_cpu_x64::x64_exc_debug.read_now();
     if (exec == nullptr || exec->trampoline_page() == nullptr) {
         // No compat32 executor. Either this is a host thread -- a genuine
-        // Vitreo bug, crash honestly -- or a native64 guest thread, which has
+        // Vitreo bug: crash -- or a native64 guest thread, which has
         // no executor by design because Win64 needs no trampoline.
         //
         // Say which, and where. A native64 guest fault currently has no
         // dispatch path, but declining it silently produced a bare SIGILL
         // with no indication of the faulting instruction, which is not an
-        // honest crash -- it is an unreadable one.
+        // crash report: it is unreadable.
         // A native64 guest thread has no compat32 executor by design. Hand
         // the fault to its servicer, which owns the SEH/VEH dispatch.
-        if (const auto info = native64_info_for(static_cast<u32>(thread));
-            info.teb != 0) {
-            // A cleared GS is a host transition artifact, not a Windows
-            // exception. Repair it and retry the interrupted instruction
-            // before classifying the fault for guest SEH.
+        const auto info = native64_info_for(static_cast<u32>(thread));
+        const Native64Phase phase = info.phase == nullptr
+            ? Native64Phase::Guest : info.phase->load(std::memory_order_acquire);
+        // For an idle inline worker a host dylib fault belongs to Darwin's
+        // normal task exception/signal path. Its TEB may hold a stale frame.
+        if (phase == Native64Phase::Host) return false;
+        if (info.teb != 0 && phase == Native64Phase::Guest) {
             if (redirect_native64_fault(thread, info, exception, code0, code1)) {
                 return true;
             }
@@ -494,7 +513,7 @@ bool handle_guest_fault(mach_port_t thread, exception_type_t exception,
         }
 
         report_unhandled_fault(thread, exception, code0, code1);
-        if (native64_teb_for(static_cast<u32>(thread)) != 0) {
+        if (info.teb != 0) {
             // This thread blocks the fault signals, so returning false does
             // not crash it -- the kernel simply retries the faulting
             // instruction forever, presenting as a thread pinned at 100% with
@@ -740,15 +759,44 @@ void X64ExceptionBridge::bind_executor(Compat32Executor* exec) noexcept {
     g_guest_cs.store(exec->code_selector(), std::memory_order_release);
 }
 
-void X64ExceptionBridge::register_native64_thread(u32 mach_port, u64 teb_base,
-                                                  u16 fs_selector) noexcept {
+void X64ExceptionBridge::register_native64_thread(u32 mach_port, u64 teb_base) noexcept {
     std::lock_guard<std::mutex> lock(g_native64_mutex);
-    g_native64_threads[mach_port] = Native64ThreadInfo{teb_base, fs_selector};
+    g_native64_threads[mach_port] = Native64ThreadInfo{teb_base};
 }
 
 void X64ExceptionBridge::unregister_native64_thread(u32 mach_port) noexcept {
     std::lock_guard<std::mutex> lock(g_native64_mutex);
     g_native64_threads.erase(mach_port);
+}
+
+u32 X64ExceptionBridge::register_inline_native64_thread(
+    u64 teb_base, const Native64PhaseWord& phase) {
+    if (start().is_err() || g_port == MACH_PORT_NULL) return 0;
+    const mach_port_t thread = mach_thread_self();
+    exception_mask_t occupied = 0;
+    exception_mask_t ours = 0;
+    if (exception_port_masks(thread, occupied, ours) && occupied == 0 &&
+        thread_set_exception_ports(thread, kBridgeMask, g_port,
+            static_cast<exception_behavior_t>(EXCEPTION_DEFAULT | MACH_EXCEPTION_CODES),
+            THREAD_STATE_NONE) == KERN_SUCCESS) {
+        std::lock_guard<std::mutex> lock(g_native64_mutex);
+        g_native64_threads[thread] = Native64ThreadInfo{teb_base, &phase};
+        return thread;
+    }
+    mach_port_deallocate(mach_task_self(), thread);
+    return 0;
+}
+
+void X64ExceptionBridge::unregister_inline_native64_thread(u32 mach_port) noexcept {
+    unregister_native64_thread(mach_port);
+    exception_mask_t occupied = 0;
+    exception_mask_t ours = 0;
+    if (exception_port_masks(mach_port, occupied, ours) && ours != 0) {
+        // Never restore over an unrelated handler installed after ours.
+        (void)thread_set_exception_ports(mach_port, ours, MACH_PORT_NULL,
+                                         EXCEPTION_DEFAULT, THREAD_STATE_NONE);
+    }
+    mach_port_deallocate(mach_task_self(), mach_port);
 }
 
 u16 X64ExceptionBridge::guest_cs() noexcept {
@@ -760,16 +808,13 @@ VoidResult X64ExceptionBridge::install_on_current_thread() {
         auto started = start();
         if (started.is_err()) return started;
     }
-    const exception_mask_t mask =
-        EXC_MASK_BAD_ACCESS | EXC_MASK_BAD_INSTRUCTION |
-        EXC_MASK_ARITHMETIC | EXC_MASK_BREAKPOINT;
     // mach_thread_self() hands back a *send right* whose user reference count
     // the caller owns; thread_set_exception_ports takes its own reference, so
     // ours has to go back or every thread that installs the bridge leaks a
     // port name for the life of the process.
     const mach_port_t self = mach_thread_self();
     const kern_return_t kr = thread_set_exception_ports(
-        self, mask, g_port,
+        self, kBridgeMask, g_port,
         static_cast<exception_behavior_t>(
             EXCEPTION_DEFAULT | MACH_EXCEPTION_CODES),
         THREAD_STATE_NONE);

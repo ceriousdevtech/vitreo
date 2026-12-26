@@ -1,29 +1,27 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file version_info.cpp
-/// @brief VerifyVersionInfo and GetLogicalProcessorInformation*.
+/// @brief VerifyVersionInfo, VerSetConditionMask and GetLogicalProcessorInformationEx.
 ///
-/// Version and processor-topology queries that CPU-Z and installers probe.
-///
-/// Closed cut from kernel32_ext.cpp — verified closed with
-/// tools/architecture/plan_extraction.py before moving.
+/// Version comparison against the reported OS version, and the extended
+/// processor-topology query.
 
 #include "winapi/kernel32/system/processor_topology.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
 #include "winapi/kernel32/kernel32_ext_internal.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
 #include "winapi/kernel32/filesystem/file_search.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/synchronization/critical_section.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include <vitreo/diagnostics.hpp>
@@ -46,7 +44,7 @@
 #include "capsule/vfs/filesystem.hpp"
 #include "capsule/vfs/win_path.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <array>
 #include <atomic>
@@ -83,7 +81,7 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // Version
@@ -240,4 +238,4 @@ void Kernel32ExtManager::impl_GetLogicalProcessorInformationEx(Marshaler& m) {
     m.set_return(1);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

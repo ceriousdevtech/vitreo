@@ -2,16 +2,19 @@
 /// @brief GetFileSize/GetFileSizeEx/SetFilePointer/SetFilePointerEx thunks (WIN32-037)
 
 #include "winapi/kernel32/filesystem/filepos.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/kernel32/kernel32_switches.hpp"
 #include "winapi/common/write_sha1_debug.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/system/ntdll/ntdll_ext.hpp"
 #include "winapi/system/ntdll/ntdll.hpp"
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <optional>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 namespace {
 
@@ -50,7 +53,16 @@ void impl_GetFileSize(Marshaler& m, FileManager& fm,
     Handle handle      = static_cast<Handle>(m.arg(0));
     GuestAddr high_ptr = m.arg_ptr(1);
 
-    const auto size = query_file_size(fm, nt_files, handle);
+    // Devices (std_handle_probe size_*): a console fails
+    // ERROR_INVALID_FUNCTION; the NUL device and a pipe are empty.
+    const auto device = fm.info_device(handle);
+    if (device == FileManager::InfoDevice::Console) {
+        set_last_error(error_codes::ERROR_INVALID_FUNCTION);
+        m.set_return(static_cast<u64>(INVALID_FILE_SIZE));
+        return;
+    }
+    const auto size = device != FileManager::InfoDevice::NotDevice
+        ? std::optional<u64>(0) : query_file_size(fm, nt_files, handle);
     if (!size.has_value()) {
         set_last_error(error_codes::ERROR_INVALID_HANDLE);
         VITREO_TRACE( "[file] GetFileSize handle=0x%llx -> INVALID\n",
@@ -88,7 +100,14 @@ void impl_GetFileSizeEx(Marshaler& m, FileManager& fm,
     Handle handle      = static_cast<Handle>(m.arg(0));
     GuestAddr size_ptr = m.arg_ptr(1);
 
-    const auto size = query_file_size(fm, nt_files, handle);
+    const auto device = fm.info_device(handle);
+    if (device == FileManager::InfoDevice::Console) {
+        set_last_error(error_codes::ERROR_INVALID_FUNCTION);
+        m.set_return(0);
+        return;
+    }
+    const auto size = device != FileManager::InfoDevice::NotDevice
+        ? std::optional<u64>(0) : query_file_size(fm, nt_files, handle);
     if (!size.has_value()) {
         set_last_error(error_codes::ERROR_INVALID_HANDLE);
         m.set_return(0);
@@ -126,7 +145,20 @@ void impl_SetFilePointer(Marshaler& m, FileManager& fm) {
     // Learn: invalid handle -> ERROR_INVALID_HANDLE; invalid dwMoveMethod
     // -> ERROR_INVALID_PARAMETER; only a true negative seek is
     // ERROR_NEGATIVE_SEEK (files_core_probe SFP_invalid_*).
-    if (fm.vfs_handle_for(handle) == capsule::INVALID_FILE_HANDLE) {
+    // A console, the NUL device and a pipe have no file pointer: any seek
+    // succeeds at position 0 (std_handle_probe seek_pos=0).
+    if (fm.info_device(handle) != FileManager::InfoDevice::NotDevice &&
+        fm.vfs_handle_for(handle) == capsule::INVALID_FILE_HANDLE) {
+        if (move_method > 2) {
+            set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+            m.set_return(static_cast<u64>(INVALID_SET_FILE_POINTER));
+            return;
+        }
+        if (high_ptr != 0) (void)m.write_u32(high_ptr, 0u);
+        m.set_return(0u);
+        return;
+    }
+    if (fm.vfs_handle_for(handle) == capsule::INVALID_FILE_HANDLE && !fm.volume_state(handle)) {
         set_last_error(error_codes::ERROR_INVALID_HANDLE);
         m.set_return(static_cast<u64>(INVALID_SET_FILE_POINTER));
         return;
@@ -191,7 +223,7 @@ void impl_SetFilePointer(Marshaler& m, FileManager& fm) {
                      path ? path : "?", low);
     }
 
-    static const bool log_io_s = std::getenv("VITREO_LOG_FILEIO") != nullptr;
+    const bool log_io_s = switches::kernel32::log_fileio.enabled();
     if (log_io_s) {
         std::fprintf(stderr,
                      "[fileio] ret=0x%llx SetFilePointer(h=0x%x dist=%d method=%u)"
@@ -248,7 +280,18 @@ void impl_SetFilePointerEx(Marshaler& m, FileManager& fm) {
 
     // The 64-bit seek keeps a position whose low half is 0xFFFFFFFF from
     // reading as failure.
-    if (fm.vfs_handle_for(handle) == capsule::INVALID_FILE_HANDLE) {
+    if (fm.info_device(handle) != FileManager::InfoDevice::NotDevice &&
+        fm.vfs_handle_for(handle) == capsule::INVALID_FILE_HANDLE) {
+        if (move_method > 2) {
+            set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+            m.set_return(0);
+            return;
+        }
+        if (new_ptr != 0) (void)m.write_u64(new_ptr, 0);
+        m.set_return(1);
+        return;
+    }
+    if (fm.vfs_handle_for(handle) == capsule::INVALID_FILE_HANDLE && !fm.volume_state(handle)) {
         set_last_error(error_codes::ERROR_INVALID_HANDLE);
         m.set_return(0);
         return;
@@ -283,39 +326,44 @@ void impl_SetFilePointerEx(Marshaler& m, FileManager& fm) {
 // Export Registration
 // =============================================================================
 
+namespace {
+
+/// What GetFileSize/GetFileSizeEx reach: the file manager and the ntdll
+/// file layer (may be null). Owned by the entries (append_rows'
+/// shared_ptr overload): the lambdas held nt_files by value.
+struct FileSizeCtx {
+    FileManager& fm;
+    NtdllExtManager* nt_files;
+};
+
+void kernel32_GetFileSize(Marshaler& m, FileSizeCtx& c) {
+    impl_GetFileSize(m, c.fm, c.nt_files);
+}
+
+void kernel32_GetFileSizeEx(Marshaler& m, FileSizeCtx& c) {
+    impl_GetFileSizeEx(m, c.fm, c.nt_files);
+}
+
+// The filepos exports, in registration order (thunk addresses follow it).
+constexpr ExportRow<FileSizeCtx> kFileSizeExports[] = {
+    row<FileSizeCtx, kernel32_GetFileSize>("GetFileSize", 1, 8),
+    row<FileSizeCtx, kernel32_GetFileSizeEx>("GetFileSizeEx", 2, 8),
+};
+
+constexpr ExportRow<FileManager> kFilePointerExports[] = {
+    row<FileManager, impl_SetFilePointer>("SetFilePointer", 3, 16),
+    row<FileManager, impl_SetFilePointerEx>("SetFilePointerEx", 4, 20),
+};
+
+}  // namespace
+
 DllExports make_filepos_exports(FileManager& fm, NtdllExtManager* nt_files) {
     DllExports exports;
     exports.entries.reserve(4);
-
-    exports.entries.push_back(ExportEntry{
-        "GetFileSize", 1,
-        [&fm, nt_files](Marshaler& m) {
-            impl_GetFileSize(m, fm, nt_files);
-        },
-        8
-    });
-
-    exports.entries.push_back(ExportEntry{
-        "GetFileSizeEx", 2,
-        [&fm, nt_files](Marshaler& m) {
-            impl_GetFileSizeEx(m, fm, nt_files);
-        },
-        8
-    });
-
-    exports.entries.push_back(ExportEntry{
-        "SetFilePointer", 3,
-        [&fm](Marshaler& m) { impl_SetFilePointer(m, fm); },
-        16
-    });
-
-    exports.entries.push_back(ExportEntry{
-        "SetFilePointerEx", 4,
-        [&fm](Marshaler& m) { impl_SetFilePointerEx(m, fm); },
-        20
-    });
-
+    append_rows(exports, kFileSizeExports,
+                std::make_shared<FileSizeCtx>(FileSizeCtx{fm, nt_files}));
+    append_rows(exports, kFilePointerExports, fm);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

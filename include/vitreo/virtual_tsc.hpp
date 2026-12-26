@@ -12,7 +12,7 @@
 /// ~40x too large. Everything here is derived from `virtual_monotonic_ns()` so
 /// that cannot happen.
 ///
-/// They must share a timebase; they must NOT share a *rate*. Real Windows
+/// They must share a timebase; they must not share a *rate*. Real Windows
 /// reports QPF = 10 MHz while the TSC ticks in the GHz range, and matching
 /// those separately is a compatibility requirement rather than cosmetics:
 ///
@@ -58,15 +58,22 @@ inline constexpr u64 kFallbackGuestTscHz = 3'000'000'000ULL;
 
 inline constexpr u64 kNsPerSecond = 1'000'000'000ULL;
 
+/// Host mach timebase (ticks -> ns is numer/denom), read once.
+[[nodiscard]] inline const mach_timebase_info_data_t& host_timebase() noexcept {
+    static const mach_timebase_info_data_t info = []() {
+        mach_timebase_info_data_t i{};
+        mach_timebase_info(&i);
+        if (i.numer == 0 || i.denom == 0) i = {1, 1};
+        return i;
+    }();
+    return info;
+}
+
 /// The single monotonic source. Every guest-visible high-resolution clock is
 /// a scaling of this, so they cannot drift apart. Use mach_continuous_time so
 /// QPC advances across host sleep the same way GetTickCount does (Learn).
 [[nodiscard]] inline u64 virtual_monotonic_ns() noexcept {
-    static mach_timebase_info_data_t info = []() {
-        mach_timebase_info_data_t i{};
-        mach_timebase_info(&i);
-        return i;
-    }();
+    const mach_timebase_info_data_t& info = host_timebase();
     const u64 ticks = mach_continuous_time();
     return ticks * static_cast<u64>(info.numer) / static_cast<u64>(info.denom);
 }
@@ -79,11 +86,57 @@ inline constexpr u64 kNsPerSecond = 1'000'000'000ULL;
 }
 
 /// RDTSC/RDTSCP, in guest_tsc_hz() units. The 128-bit intermediate keeps the
-/// scaling exact for any uptime the host can reach.
+/// scaling exact for any uptime the host can reach. This is the reference
+/// (VITREO_RDTSC_FAST=0) form; it costs a library 128-bit divide per read.
 [[nodiscard]] inline u64 virtual_tsc_ticks() noexcept {
     const auto scaled = static_cast<unsigned __int128>(virtual_monotonic_ns()) *
                         guest_tsc_hz();
     return static_cast<u64>(scaled / kNsPerSecond);
+}
+
+/// Host ticks -> guest TSC ticks as a fixed-point factor: whole + frac/2^64,
+/// the ratio tsc_hz * numer / (denom * 1e9) rounded down to 2^-64.
+struct TscScale {
+    u64 whole = 0;
+    u64 frac = 0;
+};
+
+[[nodiscard]] constexpr TscScale make_tsc_scale(u64 numer, u64 denom,
+                                                u64 tsc_hz) noexcept {
+    using u128 = unsigned __int128;
+    const u128 num = static_cast<u128>(tsc_hz) * numer;
+    const u128 den = static_cast<u128>(denom) * kNsPerSecond;
+    // rem < den, and den < 2^64 for any real timebase (denom is a small
+    // integer), so rem << 64 fits in 128 bits.
+    const u128 rem = num % den;
+    return TscScale{static_cast<u64>(num / den),
+                    static_cast<u64>((rem << 64) / den)};
+}
+
+/// floor(ticks * ratio) within one tick: whole * ticks is exact and the
+/// fraction is a single 64x64->128 multiply. Monotonic in `ticks` (both terms
+/// are non-decreasing), so per-thread RDTSC never goes backwards.
+[[nodiscard]] constexpr u64 scale_host_ticks_to_tsc(u64 ticks,
+                                                    const TscScale& s) noexcept {
+    return ticks * s.whole +
+           static_cast<u64>((static_cast<unsigned __int128>(ticks) * s.frac) >> 64);
+}
+
+[[nodiscard]] inline const TscScale& host_tsc_scale() noexcept {
+    static const TscScale scale = make_tsc_scale(
+        host_timebase().numer, host_timebase().denom, guest_tsc_hz());
+    return scale;
+}
+
+/// RDTSC/RDTSCP on the same clock as virtual_tsc_ticks (mach_continuous_time,
+/// so QPC and the TSC stay one timebase across host sleep) at the same rate,
+/// scaled straight from host ticks with no divide. Differs from
+/// virtual_tsc_ticks() by less than tsc_hz/1e9 + 1 ticks (that one floors to
+/// whole nanoseconds first). On a 24 MHz timebase with a 4512 MHz TSC the
+/// factor is exactly 188.
+[[nodiscard]] inline u64 virtual_tsc_ticks_fast() noexcept {
+    const TscScale& s = host_tsc_scale();
+    return scale_host_ticks_to_tsc(mach_continuous_time(), s);
 }
 
 }  // namespace vitreo

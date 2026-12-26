@@ -1,0 +1,91 @@
+comctl32 version=5.82
+uninit get prop=0001 ok=0 value=00000000 error=abc
+uninit get prop=0002 ok=0 value=00000000 error=abc
+uninit get prop=0004 ok=0 value=00000000 error=abc
+uninit get prop=0008 ok=0 value=00000000 error=abc
+uninit get prop=0010 ok=0 value=00000000 error=abc
+uninit get prop=0020 ok=0 value=00000000 error=abc
+uninit get prop=0040 ok=0 value=00000000 error=abc
+uninit get prop=0080 ok=0 value=00000000 error=abc
+uninit get prop=0100 ok=0 value=00000000 error=abc
+uninit get prop=0200 ok=0 value=00000000 error=abc
+uninit get prop=0400 ok=0 value=00000000 error=abc
+uninit get prop=0800 ok=0 value=00000000 error=abc
+uninit get prop=0fff ok=0 value=00000000 error=abc
+uninit get prop=0000 ok=0 value=00000000 error=abc
+uninit get prop=1000 ok=0 value=00000000 error=abc
+uninit get prop=0003 ok=0 value=00000000 error=abc
+uninit set ok=0 error=abc
+uninit get_null ok=0
+init ok=1 error=abc
+init_again ok=1
+init get prop=0001 ok=1 value=00000011 error=abc
+init get prop=0002 ok=1 value=00000011 error=abc
+init get prop=0004 ok=1 value=00000011 error=abc
+init get prop=0008 ok=1 value=00000011 error=abc
+init get prop=0010 ok=1 value=00000011 error=abc
+init get prop=0020 ok=1 value=00000011 error=abc
+init get prop=0040 ok=1 value=00ffffff error=abc
+init get prop=0080 ok=1 value=00ffffff error=abc
+init get prop=0100 ok=1 value=00000002 error=abc
+init get prop=0200 ok=1 value=00000002 error=abc
+init get prop=0400 ok=1 value=00300006 error=abc
+init get prop=0800 ok=1 value=00000000 error=abc
+init get prop=0fff ok=0 value=00000000 error=abc
+init get prop=0000 ok=0 value=00000000 error=abc
+init get prop=1000 ok=1 value=00000008 error=abc
+init get prop=0003 ok=0 value=00000000 error=abc
+init set prop=0001 ok=1 error=abc
+init set prop=0002 ok=1 error=abc
+init set prop=0004 ok=1 error=abc
+init set prop=0008 ok=1 error=abc
+init set prop=0010 ok=1 error=abc
+init set prop=0020 ok=1 error=abc
+init set prop=0040 ok=1 error=5
+init set prop=0080 ok=1 error=5
+init set prop=0100 ok=1 error=5
+init set prop=0200 ok=1 error=5
+init set prop=0400 ok=0 error=abc
+init set prop=0800 ok=1 error=5
+init set prop=0fff ok=0 error=abc
+init set prop=0000 ok=0 error=abc
+init set prop=1000 ok=1 error=5
+init set prop=0003 ok=0 error=abc
+after_set get prop=0001 ok=1 value=00000020 error=abc
+after_set get prop=0002 ok=1 value=00000021 error=abc
+after_set get prop=0004 ok=1 value=00000022 error=abc
+after_set get prop=0008 ok=1 value=00000023 error=abc
+after_set get prop=0010 ok=1 value=00000024 error=abc
+after_set get prop=0020 ok=1 value=00000025 error=abc
+after_set get prop=0040 ok=1 value=00000026 error=abc
+after_set get prop=0080 ok=1 value=00000027 error=abc
+after_set get prop=0100 ok=1 value=00000001 error=abc
+after_set get prop=0200 ok=1 value=00000001 error=abc
+after_set get prop=0400 ok=1 value=00300006 error=abc
+after_set get prop=0800 ok=1 value=0000002b error=abc
+after_set get prop=0fff ok=0 value=00000000 error=abc
+after_set get prop=0000 ok=0 value=00000000 error=abc
+after_set get prop=1000 ok=1 value=0000002e error=abc
+after_set get prop=0003 ok=0 value=00000000 error=abc
+getscrollinfo ok=1
+uninitialize hr=00000000
+uninitialize_again hr=00000001
+after_uninit get prop=0001 ok=0 value=00000000 error=abc
+after_uninit get prop=0002 ok=0 value=00000000 error=abc
+after_uninit get prop=0004 ok=0 value=00000000 error=abc
+after_uninit get prop=0008 ok=0 value=00000000 error=abc
+after_uninit get prop=0010 ok=0 value=00000000 error=abc
+after_uninit get prop=0020 ok=0 value=00000000 error=abc
+after_uninit get prop=0040 ok=0 value=00000000 error=abc
+after_uninit get prop=0080 ok=0 value=00000000 error=abc
+after_uninit get prop=0100 ok=0 value=00000000 error=abc
+after_uninit get prop=0200 ok=0 value=00000000 error=abc
+after_uninit get prop=0400 ok=0 value=00000000 error=abc
+after_uninit get prop=0800 ok=0 value=00000000 error=abc
+after_uninit get prop=0fff ok=0 value=00000000 error=abc
+after_uninit get prop=0000 ok=0 value=00000000 error=abc
+after_uninit get prop=1000 ok=0 value=00000000 error=abc
+after_uninit get prop=0003 ok=0 value=00000000 error=abc
+badhwnd init ok=0 error=abc
+badhwnd get ok=0 value=5a5a5a5a error=abc
+done

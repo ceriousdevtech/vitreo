@@ -7,8 +7,8 @@
 #include <capsule/vfs/vfs.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/filesystem/file.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/io/file.hpp>
 #include <winapi/system/imagehlp/imagehlp.hpp>
 
 #include <algorithm>

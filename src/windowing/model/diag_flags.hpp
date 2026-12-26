@@ -12,6 +12,7 @@
 #include <cstdlib>
 
 #include <unistd.h>
+#include "core/base/diag_switches.hpp"
 
 namespace vitreo::windowing::diag {
 
@@ -27,7 +28,7 @@ namespace vitreo::windowing::diag {
 
 /// VITREO_FOCUS_DIAG: trace key/active window and focus transitions.
 [[nodiscard]] inline bool focus_diag() noexcept {
-    static const bool v = (std::getenv("VITREO_FOCUS_DIAG") != nullptr);
+    static const bool v = switches::diag::focus_diag.enabled();
     return v;
 }
 
@@ -39,13 +40,13 @@ namespace vitreo::windowing::diag {
 
 /// VITREO_WINDOW_DIAG: trace SetWinEventHook registration and WinEvent delivery.
 [[nodiscard]] inline bool window_diag() noexcept {
-    static const bool v = (std::getenv("VITREO_WINDOW_DIAG") != nullptr);
+    static const bool v = switches::diag::window_diag.enabled();
     return v;
 }
 
 /// VITREO_MSG_PUMP_DIAG: trace MsgWaitForMultipleObjectsEx waits and pump wakeups.
 [[nodiscard]] inline bool msg_pump_diag() noexcept {
-    static const bool v = (std::getenv("VITREO_MSG_PUMP_DIAG") != nullptr);
+    static const bool v = switches::diag::msg_pump_diag.enabled();
     return v;
 }
 

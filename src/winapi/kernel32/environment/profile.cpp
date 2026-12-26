@@ -6,11 +6,10 @@
 ///
 /// GetPrivateProfileString/Int/Section/SectionNames/Struct,
 /// WritePrivateProfileString/Section/Struct and the win.ini forms
-/// GetProfileString/Int/Section and WriteProfileString/Section.
-/// Microsoft Learn for each function, plus the Windows 11 measurements in
+/// GetProfileString/Int/Section and WriteProfileString/Section. Microsoft
+/// Learn for each function, plus the Windows 11 measurements in
 /// tests/oracle_data/profile_api_probe.x86/x64.expected
-/// (tools/oracle_probe/profile_api_probe.cpp). The contract and its documented
-/// gaps are in .docs/contracts/kernel32.md § Profile (INI) files.
+/// (tools/oracle_probe/profile_api_probe.cpp).
 ///
 /// Every A export works in UTF-16 internally: its strings are decoded from
 /// the process ANSI code page and its results encoded back (unmappable
@@ -21,11 +20,12 @@
 
 #include "capsule/vfs/vfs.hpp"
 #include "winapi/kernel32/environment/ini_profile.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/core/guest_text.hpp"
 #include <vitreo/diagnostics.hpp>
 
 #include <mutex>
@@ -33,7 +33,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 namespace {
 
@@ -197,15 +197,7 @@ public:
 
     [[nodiscard]] std::optional<std::u16string> text(GuestAddr addr) const {
         if (addr == 0) return std::nullopt;
-        if (m_wide) {
-            std::u16string s;
-            for (usize i = 0; i < kMaxGuestString; ++i) {
-                auto r = m_memory.read_u16(addr + i * 2);
-                if (r.is_err() || r.value() == 0) break;
-                s.push_back(static_cast<char16_t>(r.value()));
-            }
-            return s;
-        }
+        if (m_wide) return guest_text::read_u16z(m_memory, addr, kMaxGuestString, guest_text::OnFault::Truncate, guest_text::OnCap::Truncate);
         return from_ansi(ansi_bytes(addr));
     }
 
@@ -767,4 +759,4 @@ void Kernel32ExtManager::impl_MulDiv(Marshaler& m) {
     m.set_return(static_cast<u64>(static_cast<u32>(static_cast<i32>(result))));
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

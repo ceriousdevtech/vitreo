@@ -3,9 +3,12 @@
 // in dxgi_test_fixture.hpp.
 
 #include "dxgi_test_fixture.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 #include "capsule/registry/registry.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "winapi/common/display_device_identity.hpp"
+#include "platform/host_hardware.hpp"
+#include "platform/host_hardware_fixtures.hpp"
 
 #include <cstdlib>
 #include <fstream>
@@ -43,15 +46,17 @@ private:
     display_device_identity::AdapterIdentity saved_;
 };
 
-// Without configuration DXGI keeps advertising the truthful Apple vendor ID
-// and no device/subsystem/revision. The description is configured here only so
-// that an adapter enumerates at all -- this host has no Metal device inside the
-// unit-test process, and an adapter with no description is reported as absent.
-// The PCI fields are the assertion: they must stay at the detected defaults.
+// Without configuration DXGI advertises the host GPU's identity: on Apple
+// silicon Apple's vendor ID and the SoC chip number the GPU node is named by
+// (platform::host_hardware().gpu), no subsystem or revision. The description
+// is configured here only so that an adapter enumerates at all -- this host
+// has no Metal device inside the unit-test process, and an adapter with no
+// description is reported as absent.
 TEST_F(DxgiManagerTest, AdapterDescDefaultIsTheDetectedAppleIdentity) {
     display_device_identity::AdapterIdentity description_only;
     description_only.description = "Test Apple GPU";
     const ScopedAdapterIdentity scoped{description_only};
+    const test::ScopedHostHardware host{test::m4_pro_profile()};
     detected_manager.refresh_adapter_info();
     const GuestAddr adapter =
         enum_adapter(detected_manager, create_factory(detected_manager));
@@ -65,7 +70,7 @@ TEST_F(DxgiManagerTest, AdapterDescDefaultIsTheDetectedAppleIdentity) {
     ASSERT_EQ(cpu.gpr.rax, dxgi::S_OK);
     EXPECT_EQ(memory.read_u32(DESC_ADDRESS + 256).value(),
               dxgi::VENDOR_ID_APPLE);
-    EXPECT_EQ(memory.read_u32(DESC_ADDRESS + 260).value(), 0u);
+    EXPECT_EQ(memory.read_u32(DESC_ADDRESS + 260).value(), 0x6040u);
     EXPECT_EQ(memory.read_u32(DESC_ADDRESS + 264).value(), 0u);
     EXPECT_EQ(memory.read_u32(DESC_ADDRESS + 268).value(), 0u);
 }
@@ -73,7 +78,7 @@ TEST_F(DxgiManagerTest, AdapterDescDefaultIsTheDetectedAppleIdentity) {
 // A backend with only what detect_adapter_info and QueryVideoMemoryInfo read:
 // a unified-memory GPU (the Apple-silicon host fact) with a working set and a
 // live budget below it.
-class WorkingSetBackend final : public graphics::GraphicsBackendDevice {
+class WorkingSetBackend final : public ::vitreo::graphics::GraphicsBackendDevice {
 public:
     static constexpr u64 kWorkingSet = 21ull * 1024 * 1024 * 1024 + 0x5550000;
     static constexpr u64 kLiveBudget = 17ull * 1024 * 1024 * 1024;
@@ -91,46 +96,47 @@ public:
         return kWorkingSet;
     }
     [[nodiscard]] bool query_video_memory(
-        graphics::BackendVideoMemoryInfo& info) const noexcept override {
-        info = {kLiveBudget, kUsage};
+        ::vitreo::graphics::BackendVideoMemoryInfo& info) const noexcept override {
+        info = {budget.load(), kUsage};
         return true;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendBuffer> create_buffer(
-        const graphics::BackendBufferDesc&, const void*) override {
+    std::atomic<u64> budget{kLiveBudget};
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendBuffer> create_buffer(
+        const ::vitreo::graphics::BackendBufferDesc&, const void*) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendTexture2D> create_texture_2d(
-        const graphics::BackendTexture2DDesc&, const void*, unsigned) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendTexture2D> create_texture_2d(
+        const ::vitreo::graphics::BackendTexture2DDesc&, const void*, unsigned) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendSwapChain> create_swap_chain(
-        const graphics::BackendSwapChainDesc&) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendSwapChain> create_swap_chain(
+        const ::vitreo::graphics::BackendSwapChainDesc&) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendPipeline> create_pipeline(
-        const graphics::BackendPipelineDesc&) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendPipeline> create_pipeline(
+        const ::vitreo::graphics::BackendPipelineDesc&) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendComputePipeline>
-    create_compute_pipeline(const graphics::BackendComputePipelineDesc&) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendComputePipeline>
+    create_compute_pipeline(const ::vitreo::graphics::BackendComputePipelineDesc&) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendRenderPass>
-    create_render_pass_standalone(const graphics::BackendRenderPassDesc&) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendRenderPass>
+    create_render_pass_standalone(const ::vitreo::graphics::BackendRenderPassDesc&) override {
         return nullptr;
     }
-    [[nodiscard]] bool dispatch(const graphics::BackendDispatchCall&) override {
+    [[nodiscard]] bool dispatch(const ::vitreo::graphics::BackendDispatchCall&) override {
         return false;
     }
-    [[nodiscard]] bool copy_buffer(graphics::BackendBuffer*,
-                                   const graphics::BackendBuffer*) override {
+    [[nodiscard]] bool copy_buffer(::vitreo::graphics::BackendBuffer*,
+                                   const ::vitreo::graphics::BackendBuffer*) override {
         return false;
     }
-    [[nodiscard]] bool copy_texture_2d(graphics::BackendTexture2D*,
-                                       const graphics::BackendTexture2D*) override {
+    [[nodiscard]] bool copy_texture_2d(::vitreo::graphics::BackendTexture2D*,
+                                       const ::vitreo::graphics::BackendTexture2D*) override {
         return false;
     }
-    [[nodiscard]] bool generate_mips(graphics::BackendTexture2D*) override {
+    [[nodiscard]] bool generate_mips(::vitreo::graphics::BackendTexture2D*) override {
         return false;
     }
     void flush() override {}
@@ -143,16 +149,28 @@ public:
 /// Installs `device` as the process's active graphics backend for one test,
 /// the way the composition root does at start-up, and clears it afterwards.
 struct ScopedActiveBackend {
-    explicit ScopedActiveBackend(graphics::GraphicsBackendDevice* device) {
-        graphics::set_active_backend_device(device);
+    explicit ScopedActiveBackend(::vitreo::graphics::GraphicsBackendDevice* device) {
+        ::vitreo::graphics::set_active_backend_device(device);
     }
     ScopedActiveBackend(const ScopedActiveBackend&) = delete;
     ScopedActiveBackend& operator=(const ScopedActiveBackend&) = delete;
-    ~ScopedActiveBackend() { graphics::set_active_backend_device(nullptr); }
+    ~ScopedActiveBackend() { ::vitreo::graphics::set_active_backend_device(nullptr); }
 };
 
-// Adapter profile policy (.docs/contracts/dxgi.md "Adapter profile policy
-// (discrete-class)"): on a unified-memory host the detected adapter still
+/// Pins the host's physical RAM for one test: DedicatedVideoMemory is capped
+/// at half of it, so the expected sizes must not depend on the test machine.
+struct ScopedHostRam {
+    explicit ScopedHostRam(u64 bytes) : profile(::vitreo::platform::host_hardware()) {
+        profile.memory.total_bytes = bytes;
+        ::vitreo::platform::set_host_hardware_for_testing(&profile);
+    }
+    ScopedHostRam(const ScopedHostRam&) = delete;
+    ScopedHostRam& operator=(const ScopedHostRam&) = delete;
+    ~ScopedHostRam() { ::vitreo::platform::set_host_hardware_for_testing(nullptr); }
+    ::vitreo::platform::HostHardwareProfile profile;
+};
+
+// Adapter profile policy: on a unified-memory host the detected adapter still
 // describes a discrete-class GPU. The working set is DedicatedVideoMemory,
 // nothing is dedicated system or shared system memory, and the budgets agree
 // with that: LOCAL is the dedicated pool (live Budget <= DedicatedVideoMemory,
@@ -161,6 +179,8 @@ struct ScopedActiveBackend {
 TEST_F(DxgiManagerTest, DetectedAdapterIsDiscreteClassOnAUnifiedMemoryHost) {
     WorkingSetBackend backend;
     const ScopedActiveBackend active{&backend};
+    // 64 GiB of RAM: half of it is above the working set, which stays.
+    const ScopedHostRam ram{64ull << 30};
     const ScopedAdapterIdentity scoped{{}};
     detected_manager.refresh_adapter_info();
     const GuestAddr adapter =
@@ -205,12 +225,116 @@ TEST_F(DxgiManagerTest, DetectedAdapterIsDiscreteClassOnAUnifiedMemoryHost) {
     }
 }
 
+// A Mac with less RAM: half of it is below the working set, so the dedicated
+// pool is half the RAM and the live budget is capped to it
+// (Budget <= DedicatedVideoMemory).
+TEST_F(DxgiManagerTest, DetectedDedicatedVideoMemoryIsCappedAtHalfTheRam) {
+    WorkingSetBackend backend;
+    const ScopedActiveBackend active{&backend};
+    const ScopedHostRam ram{24ull << 30};
+    const ScopedAdapterIdentity scoped{{}};
+    detected_manager.refresh_adapter_info();
+    const GuestAddr adapter =
+        enum_adapter(detected_manager, create_factory(detected_manager));
+    ASSERT_NE(adapter, 0u);
+
+    Marshaler m(memory);
+    m.attach_cpu(cpu);
+    cpu.gpr.rcx = adapter;
+    cpu.gpr.rdx = DESC_ADDRESS;
+    detected_manager.impl_GetDesc1(m);
+    ASSERT_EQ(cpu.gpr.rax, dxgi::S_OK);
+    EXPECT_EQ(memory.read_u64(DESC_ADDRESS + 272).value(), 12ull << 30)
+        << "DedicatedVideoMemory = half of 24 GiB";
+    EXPECT_EQ(memory.read_u64(DESC_ADDRESS + 288).value(), 0u)
+        << "SharedSystemMemory";
+
+    constexpr GuestAddr INFO = DESC_ADDRESS + 0x200;
+    cpu.gpr.rcx = adapter;
+    cpu.gpr.rdx = 0;
+    cpu.gpr.r8 = 0;  // DXGI_MEMORY_SEGMENT_GROUP_LOCAL
+    cpu.gpr.r9 = INFO;
+    detected_manager.impl_QueryVideoMemoryInfo(m);
+    ASSERT_EQ(cpu.gpr.rax, dxgi::S_OK);
+    EXPECT_EQ(memory.read_u64(INFO).value(), 12ull << 30)
+        << "Budget capped at DedicatedVideoMemory";
+    EXPECT_EQ(memory.read_u64(INFO + 8).value(), WorkingSetBackend::kUsage);
+    EXPECT_EQ(memory.read_u64(INFO + 16).value(), 6ull << 30);
+}
+
+TEST_F(DxgiManagerTest, BudgetChangeSignalsRetainedEventWithoutGuestPolling) {
+    WorkingSetBackend backend;
+    const ScopedActiveBackend active{&backend};
+    const ScopedHostRam ram{64ull << 30};
+    HandleTable handles;
+    SyncManager sync(handles);
+    DxgiManager target{memory, true};
+    target.set_sync_manager(sync);
+    target.set_method_thunks(method_thunks);
+    const GuestAddr adapter = enum_adapter(target, create_factory(target));
+    ASSERT_NE(adapter, 0u);
+    const Handle first = sync.create_event(false, false, "");
+    const Handle second = sync.create_event(false, false, "");
+    ASSERT_NE(first, 0u);
+    ASSERT_NE(second, 0u);
+    u32 error = 0;
+    auto retained = sync.reference_event_for_signal(first, error);
+    ASSERT_NE(retained, nullptr);
+
+    Marshaler m(memory);
+    m.attach_cpu(cpu);
+    const auto register_event = [&](Handle event) {
+        cpu.gpr.rcx = adapter;
+        cpu.gpr.rdx = event;
+        cpu.gpr.r8 = OUTPUT_ADDRESS;
+        DxgiManager::ApiLock lock(target);
+        target.impl_RegisterVideoMemoryBudgetChangeNotificationEvent(m);
+        EXPECT_EQ(cpu.gpr.rax, dxgi::S_OK);
+        return memory.read_u32(OUTPUT_ADDRESS).value();
+    };
+    const u32 first_cookie = register_event(first);
+    const u32 second_cookie = register_event(second);
+    EXPECT_NE(first_cookie, second_cookie);
+    EXPECT_EQ(sync.wait_for_single_object(first, 0), 0u);
+    EXPECT_EQ(sync.wait_for_single_object(second, 0), 0u);
+    EXPECT_EQ(sync.wait_for_single_object(second, 0), 258u);
+    EXPECT_TRUE(sync.close_handle(first));
+
+    backend.budget.store(WorkingSetBackend::kLiveBudget - 0x1000);
+    EXPECT_EQ(sync.wait_for_single_object(second, 2000), 0u);
+    bool manual = false;
+    bool signaled = false;
+    ASSERT_TRUE(retained->query_for_io(manual, signaled));
+    EXPECT_TRUE(signaled);
+    ASSERT_TRUE(retained->reset_for_io());
+
+    cpu.gpr.rcx = adapter;
+    cpu.gpr.rdx = first_cookie;
+    {
+        DxgiManager::ApiLock lock(target);
+        target.impl_UnregisterVideoMemoryBudgetChangeNotification(m);
+    }
+    backend.budget.store(WorkingSetBackend::kLiveBudget);
+    EXPECT_EQ(sync.wait_for_single_object(second, 2000), 0u);
+    ASSERT_TRUE(retained->query_for_io(manual, signaled));
+    EXPECT_FALSE(signaled);
+
+    cpu.gpr.rcx = adapter;
+    {
+        DxgiManager::ApiLock lock(target);
+        target.impl_Release(m);
+    }
+    backend.budget.store(WorkingSetBackend::kLiveBudget - 0x2000);
+    EXPECT_EQ(sync.wait_for_single_object(second, 300), 258u);
+}
+
 // The per-capsule configuration surface itself: an untouched capsule registry
 // must resolve to the all-empty identity, i.e. every surface keeps its own
-// truthful default. It must also publish the honest driver version so a guest
+// truthful default. It must also publish the right driver version so a guest
 // reading the registry sees what DXGI reports.
 TEST(AdapterIdentityRegistry, UnconfiguredCapsuleLeavesEveryDefaultInPlace) {
     namespace identity = display_device_identity;
+    const test::ScopedHostHardware host{test::m4_pro_profile()};
     const ScopedAdapterIdentity scoped{{}};
     capsule::Registry registry;
     identity::configure_adapter_identity_from_registry(registry);
@@ -234,7 +358,24 @@ TEST(AdapterIdentityRegistry, UnconfiguredCapsuleLeavesEveryDefaultInPlace) {
     auto matching = registry.query_value(key.value(), L"MatchingDeviceId");
     ASSERT_TRUE(matching.is_ok());
     EXPECT_EQ(std::get<std::wstring>(matching.value().data),
-              L"root\\vitreo_metal");
+              L"pci\\ven_106b&dev_6040&subsys_00000000&rev_00");
+}
+
+// The hardware ID carries DXGI's vendor and device ID; with no vendor known
+// there is no PCI identity to carry.
+TEST(AdapterIdentityRegistry, HardwareIdCarriesTheAdaptersPciIdentity) {
+    namespace identity = display_device_identity;
+    const ScopedAdapterIdentity scoped{{}};
+    {
+        const test::ScopedHostHardware host{test::m4_pro_profile()};
+        EXPECT_EQ(identity::resolved_hardware_id(),
+                  "PCI\\VEN_106B&DEV_6040&SUBSYS_00000000&REV_00");
+    }
+    platform::HostHardwareProfile unknown = test::m4_pro_profile();
+    unknown.gpu.vendor_id = 0;
+    unknown.gpu.device_id = 0;
+    const test::ScopedHostHardware host{unknown};
+    EXPECT_EQ(identity::resolved_hardware_id(), "ROOT\\VITREO_METAL");
 }
 
 // A configured capsule resolves the whole tuple and republishes it as the
@@ -348,8 +489,7 @@ void seed_stale_mirrors(capsule::Registry& registry) {
 
 // The value names and registry types are Windows' own. The oracle shows REG_SZ
 // for both on every adapter that publishes them (and REG_DWORD MemorySize /
-// REG_QWORD qwMemorySize, which Vitreo does not publish: see
-// .docs/graphics-subsystem.md).
+// REG_QWORD qwMemorySize; which Vitreo does not publish).
 TEST(AdapterIdentityRegistry, MirrorValueTypesAreTheOraclesRegistryTypes) {
     EXPECT_EQ(oracle_value_types("HardwareInformation.AdapterString"),
               std::set<std::string>{"REG_SZ"});

@@ -105,7 +105,7 @@ protected:
     /// SourceCopy compositing, as the probe's canvas() does. The probe
     /// filled @p r covering the sampled pixels; the brush colours do not
     /// depend on the shape, so (unless exact_rect) a shape well beyond the
-    /// canvas is filled and edge coverage — the draw area's contract —
+    /// canvas is filled and edge coverage -- the draw area's contract --
     /// stays out of these tests.
     bool exact_rect = false;
     u64 fill(u64 brush_h, i32 w, i32 h, RectF r, std::function<void(gdip::GraphicsState&)> state = {}) {

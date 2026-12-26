@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — x87 FPU ops: integer arithmetic. FIADD/FIMUL/FISUB/FISUBR/
+// Vitreo JIT -- x87 FPU ops: integer arithmetic. FIADD/FIMUL/FISUB/FISUBR/
 // FIDIV/FIDIVR with an m16int or m32int source (Intel SDM Vol. 1 8.3.5).
 //
 // One family of compile_fpu_native's native lowerings, split out of
@@ -17,14 +17,11 @@ namespace vitreo::cpu::jit {
 
 std::optional<bool> JitCompiler::compile_fpu_arith_int(
     const DecodedInstruction& instr, u64 next_rip, bool is_last) {
-    const bool native_fpu_arith = native_arith_allowed(instr.opcode);
-
     const auto& op0 = instr.operands[0];
 
     // Intel SDM Vol. 2 FIADD/FIMUL/FISUB/FIDIV: signed integer → double,
     // then the same ST(0) op as the m32 real forms.
-    if (native_fpu_arith &&
-        (instr.opcode == Opcode::FIADD_M16 ||
+    if ((instr.opcode == Opcode::FIADD_M16 ||
          instr.opcode == Opcode::FIADD_M32 ||
          instr.opcode == Opcode::FIMUL_M16 ||
          instr.opcode == Opcode::FIMUL_M32 ||

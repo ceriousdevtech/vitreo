@@ -36,14 +36,17 @@ inline constexpr char16_t DEVICE_KEY_W[] =
     u"\\Registry\\Machine\\System\\CurrentControlSet\\Enum\\"
     u"ROOT\\VITREO_METAL\\0000";
 
-// D3DKMT_ADAPTERADDRESS is part of the Windows adapter namespace rather than
-// host hardware discovery. Apple Silicon's integrated GPU has no PCI B/D/F,
-// so Vitreo assigns its single root-enumerated Metal adapter slot 0:0:0. This
-// tuple must never be presented as an Apple PCI address or used to derive host
-// hardware properties.
+// The virtual adapter has no PCI slot. The D3DKMT tuple uses Windows'
+// non-PCI adapter values (d3dkmt_gdi_query_probe).
 inline constexpr u32 VIRTUAL_BUS_NUMBER = 0;
-inline constexpr u32 VIRTUAL_DEVICE_NUMBER = 0;
-inline constexpr u32 VIRTUAL_FUNCTION_NUMBER = 0;
+inline constexpr u32 VIRTUAL_DEVICE_NUMBER = 0xFFFF;
+inline constexpr u32 VIRTUAL_FUNCTION_NUMBER = 0xFFFF;
+
+/// The adapter's LUID as DXGI (IDXGIAdapter::GetDesc AdapterLuid) and D3DKMT
+/// report it; Vulkan's VkPhysicalDeviceIDProperties::deviceLUID repeats it so
+/// a guest can match its Vulkan device to the DXGI adapter.
+inline constexpr u32 ADAPTER_LUID_LOW = 0x5654524Du;
+inline constexpr u32 ADAPTER_LUID_HIGH = 1u;
 
 // =============================================================================
 // Per-capsule advertised adapter identity
@@ -94,6 +97,46 @@ struct AdapterIdentity {
 /// See `dxgi_umd_driver_version()` for why this is not 1.0.0.0.
 inline constexpr u64 DEFAULT_DRIVER_VERSION =
     (32ull << 48) | (0ull << 32) | (101ull << 16) | 5972ull;
+
+/// The display driver package Vitreo installs (the class key's ProviderName,
+/// InfPath, InfSection and HardwareInformation.DacType). Win32_VideoController
+/// reports them as AdapterCompatibility, InfFilename, InfSection and
+/// AdapterDACType, and dxdiag as szManufacturer and szDACType (measured on
+/// winoracle: each surface mirrors the class key). The vendor stays Apple.
+inline constexpr char DRIVER_PROVIDER_NAME[] = "Apple";
+inline constexpr char DRIVER_INF_PATH[] = "vitreo_metal.inf";
+inline constexpr char DRIVER_INF_SECTION[] = "VitreoMetal";
+inline constexpr char DRIVER_DAC_TYPE[] = "Internal";
+
+/// The driver package's date (the class key's DriverDateData): 00:00 UTC of
+/// the day the running Vitreo binary -- the installed display driver -- was
+/// last modified, as FILETIME ticks. 0 when that cannot be read.
+[[nodiscard]] u64 driver_date_filetime() noexcept;
+
+/// The adapter's PCI-style identity as every API that reports one
+/// (D3D9 GetAdapterIdentifier, DXGI GetDesc, DirectDraw
+/// GetDeviceIdentifier, Vulkan VkPhysicalDeviceProperties) reports it: a
+/// field the capsule configures, else the host GPU's own
+/// (platform::host_hardware().gpu: Apple's vendor ID and the SoC chip
+/// number on Apple silicon, the PCI configuration identity on an Intel Mac).
+/// 0 where neither knows. The PnP instance ID stays the root-enumerated one:
+/// the host adapter has no PCI slot.
+struct PciIdentity {
+    u32 vendor_id{0};
+    u32 device_id{0};
+    u32 subsystem_id{0};
+    u32 revision{0};
+};
+[[nodiscard]] PciIdentity resolved_pci_identity();
+
+/// The adapter's PnP hardware ID: SPDRP_HARDWAREID, the DeviceID
+/// EnumDisplayDevices reports for the adapter, the class key's
+/// MatchingDeviceId and dxdiag's szKeyDeviceID. It is
+/// `PCI\VEN_v(4)&DEV_d(4)&SUBSYS_s(4)n(4)&REV_r(2)` (Learn, "Identifiers for
+/// PCI Devices") of resolved_pci_identity(), so a guest can match a GDI
+/// display to the DXGI or Vulkan adapter with the same vendor and device ID.
+/// HARDWARE_ID_A when no vendor is known.
+[[nodiscard]] std::string resolved_hardware_id();
 
 /// The identity configured for this process. Defaults to all-empty.
 [[nodiscard]] const AdapterIdentity& adapter_identity() noexcept;

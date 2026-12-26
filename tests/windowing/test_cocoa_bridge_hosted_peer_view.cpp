@@ -126,6 +126,42 @@ TEST_F(CocoaBridgeTest, HostedPeerChildRaisesAboveSiblingAfterPresent) {
     EXPECT_TRUE(bridge.control_view_is_above(102, 101));
 }
 
+TEST_F(CocoaBridgeTest, ChildPlacementFollowsWin32SiblingOrder) {
+    const Rect bounds{0, 0, 320, 240};
+    for (HWND host : {301u, 302u}) {
+        WindowData data;
+        data.handle = host;
+        data.rect = bounds;
+        data.client_rect = bounds;
+        ASSERT_TRUE(bridge.create_window(host, data).is_ok());
+    }
+    for (HWND child : {311u, 312u, 313u, 314u}) {
+        WindowData data;
+        data.handle = child;
+        data.parent = child == 314u ? 302u : 301u;
+        data.rect = bounds;
+        data.client_rect = bounds;
+        data.visible = true;
+        data.wndproc = 0x1234;
+        bridge.add_child_view(data.parent, child, data, 0, L"TestChild", L"");
+    }
+
+    // Learn SetWindowPos: the named sibling precedes the window being moved.
+    ASSERT_TRUE(bridge.set_control_z_order(313, HWND_BOTTOM));
+    ASSERT_TRUE(bridge.set_control_z_order(311, HWND_TOP));
+    ASSERT_TRUE(bridge.set_control_z_order(313, 311));
+    EXPECT_TRUE(bridge.control_view_is_above(311, 313));
+    EXPECT_TRUE(bridge.control_view_is_above(313, 312));
+
+    // Windows oracle s1win_api_probe: an unrelated window or child topmost
+    // request leaves the order unchanged. Self-insertion also changes nothing.
+    for (HWND after : {314u, HWND_TOPMOST, HWND_NOTOPMOST, 313u}) {
+        ASSERT_TRUE(bridge.set_control_z_order(313, after));
+        EXPECT_TRUE(bridge.control_view_is_above(311, 313)) << after;
+        EXPECT_TRUE(bridge.control_view_is_above(313, 312)) << after;
+    }
+}
+
 TEST_F(CocoaBridgeTest, ShowSurvivesPresentationViewRecreation) {
     // set_presentation_view_hidden caches what it last pushed, so the peer
     // present path does not take a synchronous main-thread round trip per
@@ -166,7 +202,7 @@ TEST_F(CocoaBridgeTest, ShowSurvivesPresentationViewRecreation) {
 
 TEST_F(CocoaBridgeTest, HostedPeerPresentDoesNotStealMouseTarget) {
     // Peer compositor HWNDs have no local wndproc. Retargeting clicks there
-    // makes MessageLoop drop them — Chrome UI looks painted but dead.
+    // makes MessageLoop drop them -- Chrome UI looks painted but dead.
     WindowData parent;
     parent.handle = 103;
     parent.rect = {0, 0, 800, 600};

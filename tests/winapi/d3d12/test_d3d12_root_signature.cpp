@@ -46,7 +46,7 @@ namespace {
 // =============================================================================
 
 /// The root-signature code never touches the backend; D3D12Manager needs one.
-class NullBackend final : public graphics::GraphicsBackendDevice {
+class NullBackend final : public ::vitreo::graphics::GraphicsBackendDevice {
 public:
     [[nodiscard]] bool available() const noexcept override { return true; }
     [[nodiscard]] std::string backend_device_name() const override {
@@ -58,46 +58,46 @@ public:
     [[nodiscard]] void* native_command_queue() const noexcept override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendBuffer> create_buffer(
-        const graphics::BackendBufferDesc&, const void*) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendBuffer> create_buffer(
+        const ::vitreo::graphics::BackendBufferDesc&, const void*) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendTexture2D>
-    create_texture_2d(const graphics::BackendTexture2DDesc&, const void*,
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendTexture2D>
+    create_texture_2d(const ::vitreo::graphics::BackendTexture2DDesc&, const void*,
                       unsigned) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendSwapChain> create_swap_chain(
-        const graphics::BackendSwapChainDesc&) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendSwapChain> create_swap_chain(
+        const ::vitreo::graphics::BackendSwapChainDesc&) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendPipeline> create_pipeline(
-        const graphics::BackendPipelineDesc&) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendPipeline> create_pipeline(
+        const ::vitreo::graphics::BackendPipelineDesc&) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendComputePipeline>
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendComputePipeline>
     create_compute_pipeline(
-        const graphics::BackendComputePipelineDesc&) override {
+        const ::vitreo::graphics::BackendComputePipelineDesc&) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendRenderPass>
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendRenderPass>
     create_render_pass_standalone(
-        const graphics::BackendRenderPassDesc&) override {
+        const ::vitreo::graphics::BackendRenderPassDesc&) override {
         return nullptr;
     }
-    [[nodiscard]] bool dispatch(const graphics::BackendDispatchCall&) override {
+    [[nodiscard]] bool dispatch(const ::vitreo::graphics::BackendDispatchCall&) override {
         return false;
     }
-    [[nodiscard]] bool copy_buffer(graphics::BackendBuffer*,
-                                   const graphics::BackendBuffer*) override {
+    [[nodiscard]] bool copy_buffer(::vitreo::graphics::BackendBuffer*,
+                                   const ::vitreo::graphics::BackendBuffer*) override {
         return false;
     }
     [[nodiscard]] bool copy_texture_2d(
-        graphics::BackendTexture2D*,
-        const graphics::BackendTexture2D*) override {
+        ::vitreo::graphics::BackendTexture2D*,
+        const ::vitreo::graphics::BackendTexture2D*) override {
         return false;
     }
-    [[nodiscard]] bool generate_mips(graphics::BackendTexture2D*) override {
+    [[nodiscard]] bool generate_mips(::vitreo::graphics::BackendTexture2D*) override {
         return false;
     }
     void flush() override {}
@@ -372,7 +372,7 @@ std::vector<u8> raw_blob(const d3d12::RootSignatureDesc& desc, u32 version) {
                          static_cast<u32>(part.size())};
     std::memcpy(blob.data(), words, sizeof(words));
     std::memcpy(blob.data() + 44, part.data(), part.size());
-    graphics::dxbc_container_checksum(blob.data(),
+    ::vitreo::graphics::dxbc_container_checksum(blob.data(),
                                       static_cast<u32>(blob.size()),
                                       blob.data() + 4);
     return blob;
@@ -419,7 +419,7 @@ void put32(std::vector<u8>& bytes, usize at, u32 v) {
 }
 
 void rehash(std::vector<u8>& bytes) {
-    graphics::dxbc_container_checksum(bytes.data(), get32(bytes, 24),
+    ::vitreo::graphics::dxbc_container_checksum(bytes.data(), get32(bytes, 24),
                                       bytes.data() + 4);
 }
 
@@ -510,7 +510,7 @@ public:
         cpu.gpr.rax = 0xCCCCCCCCCCCCCCCCull;
         Marshaler m(memory);
         m.attach_cpu(cpu);
-        found->second->handler(m);
+        call_export(*found->second, m);
         return m_is_64bit ? cpu.gpr.rax : (cpu.gpr.rax & 0xFFFFFFFFull);
     }
 
@@ -531,6 +531,7 @@ public:
                                        iid.size()).is_ok());
         return kIid;
     }
+    GuestAddr put_iid(const Guid& iid) { return put_iid(guid_to_le_bytes(iid)); }
 
     /// Copy @p bytes into the arena and return where.
     GuestAddr put_bytes(const std::vector<u8>& bytes) {
@@ -1009,11 +1010,11 @@ public:
         const u64 size = m_blobs[0].bytes.size();
         struct Iid { const char* name; std::array<u8, 16> bytes; };
         const Iid iids[] = {
-            {"IUnknown", d3d12::IID_IUNKNOWN},
-            {"Deserializer", d3d12::IID_ID3D12ROOTSIGNATUREDESERIALIZER},
+            {"IUnknown", guid_to_le_bytes(kIID_IUnknown)},
+            {"Deserializer", guid_to_le_bytes(d3d12::IID_ID3D12ROOTSIGNATUREDESERIALIZER)},
             {"VersionedDeserializer",
-             d3d12::IID_ID3D12VERSIONEDROOTSIGNATUREDESERIALIZER},
-            {"ID3D10Blob", d3d12::IID_ID3D10BLOB},
+             guid_to_le_bytes(d3d12::IID_ID3D12VERSIONEDROOTSIGNATUREDESERIALIZER)},
+            {"ID3D10Blob", guid_to_le_bytes(d3d12::IID_ID3D10BLOB)},
             {"Bogus", {0x78, 0x56, 0x34, 0x12, 0x34, 0x12, 0x78, 0x56, 0x9a, 0xbc,
                        0xde, 0xf0, 0x12, 0x34, 0x56, 0x78}},
         };
@@ -1224,8 +1225,8 @@ private:
         Replay& r = m_r;
         if (object == 0) return;
         const std::pair<const char*, std::array<u8, 16>> iids[] = {
-            {"IUnknown", d3d12::IID_IUNKNOWN},
-            {"ID3D10Blob", d3d12::IID_ID3D10BLOB},
+            {"IUnknown", guid_to_le_bytes(kIID_IUnknown)},
+            {"ID3D10Blob", guid_to_le_bytes(d3d12::IID_ID3D10BLOB)},
             {"Bogus", {0x78, 0x56, 0x34, 0x12, 0x34, 0x12, 0x78, 0x56, 0x9a, 0xbc,
                        0xde, 0xf0, 0x12, 0x34, 0x56, 0x78}}};
         for (const auto& [name, iid] : iids) {

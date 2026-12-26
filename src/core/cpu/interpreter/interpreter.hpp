@@ -209,6 +209,9 @@ void record_write_access_violation(
 }
 
 /// Execute a single decoded instruction
+/// Print the VITREO_COUNT_OPCODES histogram now (once per process).
+void dump_opcode_counts();
+
 [[nodiscard]] ExecResult execute_instruction(
     ExecContext& ctx,
     const DecodedInstruction& instr
@@ -271,6 +274,8 @@ public:
     [[nodiscard]] ExecContext& context() noexcept { return m_ctx; }
     
 private:
+    /// One instruction, with no single-step trap handling (see step()).
+    [[nodiscard]] ExecResult step_instruction() noexcept;
     CpuState& m_cpu;
     GuestMemory& m_memory;
     ExecContext m_ctx;

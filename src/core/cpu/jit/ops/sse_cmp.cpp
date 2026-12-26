@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — FP compares and flag-writing compares: CMPPS/CMPPD,
+// Vitreo JIT -- FP compares and flag-writing compares: CMPPS/CMPPD,
 // CMPSS/CMPSD, COMISS/UCOMISS/COMISD/UCOMISD and PTEST.
 //
 // One family of compile_sse's legacy SSE opcode space, split out of
@@ -118,6 +118,231 @@ void JitCompiler::emit_fp_cmp_predicate(u8 d, u8 pred, bool dbl, u8 a,
     }
 }
 
+// ---- CMPPS / CMPPD xmm, xmm/m128, imm8 (8 predicates) ----
+bool JitCompiler::compile_sse_cmp_packed(const DecodedInstruction& instr,
+                                         u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+    const auto& op1 = instr.operands[1];
+    // VEX.256 reaches this only via compile_vex256_lane_split, which
+    // re-emits it once per 128-bit lane with vec_off() naming the half.
+    if (instr.prefixes.vex_l) return false;
+    u8 dst_xmm = op0.reg & 15;
+    // Intel SDM Vol. 2 VCMPPS: DEST := SRC1 CMP SRC2, SRC1 = vvvv. The
+    // legacy form has SRC1 == DEST, and the 128-bit VEX bridge copies
+    // vvvv->dst in front of this, so reading vvvv is right in all three
+    // cases and is the only one that works for a suppressed bridge.
+    u8 src1_xmm = instr.prefixes.vex ? (instr.prefixes.vex_vvvv & 15)
+                                     : dst_xmm;
+    u32 off_d = vec_off(dst_xmm);
+    u32 off_1 = vec_off(src1_xmm);
+    if (!fits_ldr_q_offset(off_d) || !fits_ldr_q_offset(off_1)) return false;
+    arm64::FSize fs = (instr.opcode == Opcode::CMPPD_XMM_XMMM128_IMM8)
+                          ? arm64::FS_D : arm64::FS_S;
+    // Legacy SSE uses imm8[2:0]; VEX uses imm8[4:0] (32 predicates).
+    const u8 pred = static_cast<u8>(instr.operands[2].imm) &
+                    ((instr.prefixes.vex || m_current_original_vex) ? 0x1F : 0x07);
+    // XMM register cache: compare cache registers into the destination's.
+    if (is_register_operand(op1.type) &&
+        xmm_cache_fits(dst_xmm, src1_xmm, op1.reg & 15) &&
+        fits_ldr_q_offset(vec_off(op1.reg & 15))) {
+        const u8 va = xmm_cache_source(src1_xmm);
+        const u8 vb = xmm_cache_source(static_cast<u8>(op1.reg & 15));
+        const u8 vd = static_cast<u8>(kXmmCacheBase + dst_xmm);
+        emit_fp_cmp_predicate(vd, pred, fs == arm64::FS_D, va, vb);
+        emit_xmm_wt_store(dst_xmm);  // == STR Q vd -> off_d
+        xmm_cache_publish(dst_xmm);
+        m_xmm_cache_aware = true;
+        return true;
+    }
+    // SRC1 goes into V0 AFTER SRC2 is in V1: the memory path below reaches
+    // emit_guest_load64, which is a helper call on the non-linear region
+    // path, and v0-v7 are caller-saved. Loading SRC1 first left the
+    // comparison reading whatever the helper returned -- every lane came
+    // back "equal". Same defect as CMPSS/INSERTPS/FCOM.
+    if (is_register_operand(op1.type)) {
+        u8 src_xmm = op1.reg & 15;
+        u32 off_s = vec_off(src_xmm);
+        if (!fits_ldr_q_offset(off_s)) return false;
+        emit(arm64::ldr_q_uoff(1, REG_CPU_STATE, off_s >> 4));
+    }
+    // Memory SRC2, both bitnesses.
+    const bool hold_mem = !is_register_operand(op1.type) &&
+                          must_hold_nzcv_over_load();
+    if (hold_mem) emit_nzcv_spill();
+    if (!is_register_operand(op1.type)) {
+        emit_load_m128_operand(1, instr, op1, next_rip);
+    }
+    emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, off_1 >> 4));
+    emit_fp_cmp_predicate(0, pred, fs == arm64::FS_D);
+    emit(arm64::str_q_uoff(0, REG_CPU_STATE, off_d >> 4));
+    if (hold_mem) emit_nzcv_fill();
+    return true;
+}
+
+// ---- CMPSS / CMPSD xmm, xmm/m32|m64, imm8 -- scalar compare, lane 0 only ----
+bool JitCompiler::compile_sse_cmp_scalar(const DecodedInstruction& instr,
+                                         u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+    const auto& op1 = instr.operands[1];
+    u8 dst_xmm = op0.reg & 15;
+    u32 off_d = xmm_u64_off(dst_xmm, 0);
+    if (!fits_ldr_q_offset(off_d)) return false;
+    bool is_pd = (instr.opcode == Opcode::CMPSD_XMM_XMMM64_IMM8);
+    arm64::FSize fs = is_pd ? arm64::FS_D : arm64::FS_S;
+    arm64::VSize lane_sz = is_pd ? arm64::VS_D : arm64::VS_S;
+    const u8 pred = static_cast<u8>(instr.operands[2].imm) &
+                    ((instr.prefixes.vex || m_current_original_vex) ? 0x1F : 0x07);
+    // Load the SOURCE before the destination. emit_guest_load* may BLR on
+    // a region-cache miss, and AAPCS64 makes v0-v7 caller-saved, so a
+    // destination already staged in V0 does not survive the call -- the
+    // same hazard the COMISS arm below documents.
+    //
+    // CMPSS/CMPSD write only lane 0 and preserve DEST[127:32] (Intel SDM
+    // Vol. 2), and those preserved bits are exactly what was being lost:
+    // the JIT returned a destination whose upper 96 bits were whatever the
+    // helper left in V0. Found by the ISA matrix sweep.
+    if (is_register_operand(op1.type)) {
+        u8 src_xmm = op1.reg & 15;
+        u32 off_s = xmm_u64_off(src_xmm, 0);
+        if (!fits_ldr_q_offset(off_s)) return false;
+        emit(arm64::ldr_q_uoff(1, REG_CPU_STATE, off_s >> 4));
+        emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, off_d >> 4));
+    } else if (!is_memory_operand(op1.type)) {
+        return false;
+    } else if (is_pd) {
+        // emit_compute_ea and the guest loads are long-mode aware (full
+        // canonical EA, RIP-relative, R8-R15 bases), so x64 takes this path
+        // too; m32/m64 scalar sources have no alignment requirement.
+        emit_compute_ea(REG_SCRATCH4, op1.mem, next_rip);
+        emit_m128_align_check_if_required(REG_SCRATCH4, instr, op1);
+        emit_guest_load64(REG_SCRATCH0, REG_SCRATCH4);
+        emit(arm64::ins_v_gpr(1, 0, REG_SCRATCH0, arm64::VS_D));
+        emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, off_d >> 4));
+    } else {
+        emit_compute_ea(REG_SCRATCH4, op1.mem, next_rip);
+        emit_m128_align_check_if_required(REG_SCRATCH4, instr, op1);
+        emit_guest_load32(REG_SCRATCH0, REG_SCRATCH4);
+        emit(arm64::ins_v_gpr(1, 0, REG_SCRATCH0, arm64::VS_S));
+        emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, off_d >> 4));
+    }
+    // Element-0 compare into V4. The scalar encodings matter for
+    // MXCSR.IE: a packed compare would also signal for a NaN in the
+    // upper elements, which CMPSS/CMPSD do not compare (Intel SDM Vol. 2).
+    emit_fp_cmp_predicate(4, pred, is_pd, 0, 1, /*scalar=*/true);
+    // INS V0.<lane>[0] from V4.<lane>[0] -- preserves upper lanes of dst.
+    emit(arm64::ins_v_elem(0, 0, 4, 0, lane_sz));
+    emit(arm64::str_q_uoff(0, REG_CPU_STATE, off_d >> 4));
+    return true;
+}
+
+// ---- COMISS / UCOMISS / COMISD / UCOMISD -- native FCMP → EFLAGS. ----
+// Intel SDM Vol. 2: ZF/PF/CF encode unordered/gt/lt/eq; OF/SF/AF cleared.
+// Flag results are identical for ordered vs unordered; only #IA on QNaN
+// differs (interpreter/helper also omit MXCSR exception delivery here).
+// ARM FCMP NZCV: V=unordered, Z=equal, N=less -- same mapping as FCOMI.
+bool JitCompiler::compile_sse_comis(const DecodedInstruction& instr,
+                                    u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+    const auto& op1 = instr.operands[1];
+    const bool is_sd =
+        (instr.opcode == Opcode::COMISD_XMM_XMMM64 ||
+         instr.opcode == Opcode::UCOMISD_XMM_XMMM64);
+    const u8 dst_xmm = op0.reg & 15;
+    const u32 off_d = xmm_u64_off(dst_xmm, 0);
+    u8 va = 0;
+    u8 vb = 1;
+    // Load src first. emit_guest_load* may BLR on a region-cache miss;
+    // AAPCS64 clobbers v0–v7, which would drop a dest already in d0.
+    if (is_register_operand(op1.type)) {
+        const u32 off_s = xmm_u64_off(op1.reg & 15, 0);
+        // Load straight into the FP register file: LDR W + FMOV S puts a
+        // cross-domain transfer in the FCMP's dependency chain for no
+        // reason.
+        if (xmm_cache_fits(op1.reg & 15)) {
+            vb = xmm_cache_source(static_cast<u8>(op1.reg & 15));
+        } else if (is_sd) {
+            if (!fits_ldr_x_offset(off_s)) return false;
+            emit(arm64::ldr_d_uoff(1, REG_CPU_STATE, off_s >> 3));
+        } else {
+            if (!fits_ldr_w_offset(off_s)) return false;
+            emit(arm64::ldr_s_uoff(1, REG_CPU_STATE, off_s >> 2));
+        }
+    } else if (is_memory_operand(op1.type)) {
+        emit_compute_ea(REG_SCRATCH4, op1.mem, next_rip);
+        emit_m128_align_check_if_required(REG_SCRATCH4, instr, op1);
+        if (is_sd) {
+            emit_guest_load64(REG_SCRATCH1, REG_SCRATCH4);
+            emit(arm64::fmov_d_from_x(1, REG_SCRATCH1));
+        } else {
+            emit_guest_load32(REG_SCRATCH1, REG_SCRATCH4);
+            emit(arm64::fmov_s_from_w(1, REG_SCRATCH1));
+        }
+    } else {
+        return false;
+    }
+    if (xmm_cache_fits(dst_xmm) && !m_vregs_clobbered) {
+        va = xmm_cache_source(dst_xmm);
+    } else if (is_sd) {
+        if (!fits_ldr_x_offset(off_d)) return false;
+        emit(arm64::ldr_d_uoff(0, REG_CPU_STATE, off_d >> 3));
+    } else {
+        if (!fits_ldr_w_offset(off_d)) return false;
+        emit(arm64::ldr_s_uoff(0, REG_CPU_STATE, off_d >> 2));
+    }
+    // Intel SDM Vol. 2 COMISS: "Invalid (if SNaN or QNaN operands)";
+    // UCOMISS: "Invalid (if SNaN Operands)". ARM FCMPE (signaling) raises
+    // Invalid Operation for any NaN and FCMP (quiet) only for an SNaN
+    // (Arm ARM, FCMP and FCMPE), so the host FPSR the SSE flags are
+    // harvested from carries exactly x86's IE. FCMPE is FCMP with
+    // opc<1> (bit 4) set.
+    const bool signaling =
+        instr.opcode == Opcode::COMISS_XMM_XMMM32 ||
+        instr.opcode == Opcode::COMISD_XMM_XMMM64;
+    const u32 cmp = is_sd ? arm64::fcmp_d(va, vb) : arm64::fcmp_s(va, vb);
+    emit(signaling ? (cmp | 0x10u) : cmp);
+    // Branch-free NZCV -> EFLAGS, no materialize helper.
+    //
+    // COMISS writes all six arithmetic flags (ZF/PF/CF from the compare,
+    // OF/SF/AF cleared -- Intel SDM Vol. 2). Any pending lazy FlagOp is
+    // therefore dead: materializing it first only to overwrite every bit
+    // it produces is pure cost. Discard the lazy record instead (the
+    // CpuState::discard_lazy_flags contract) -- flag_op = None and both
+    // CF/OF overlays cleared.
+    //
+    // ARM FCMP NZCV (0=false): less N=1,Z=0,C=0,V=0; equal N=0,Z=1,C=1;
+    // greater N=0,Z=0,C=1; unordered N=0,Z=0,C=1,V=1. So
+    //   CF = less || unordered      == cond LT  (N != V)
+    //   PF = unordered              == cond VS  (V)
+    //   ZF = equal || unordered     == EQ | VS
+    // and greater leaves all three 0.
+    emit(arm64::cset_w(REG_SCRATCH0, arm64::LT));   // CF
+    emit(arm64::cset_w(REG_SCRATCH1, arm64::VS));   // PF
+    emit(arm64::cset_w(REG_SCRATCH2, arm64::EQ));   // Z
+    emit(arm64::orr_w(REG_SCRATCH2, REG_SCRATCH2, REG_SCRATCH1));  // ZF
+    const u32 rf_off = cpu_rflags_offset();
+    emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off >> 3));
+    // Clear ZF/PF/CF and OF/SF/AF before encoding the compare result.
+    static_assert((FLAG_CF | FLAG_PF | FLAG_AF | FLAG_ZF | FLAG_SF |
+                   FLAG_OF) == 0x8D5u);
+    emit(arm64::movz_w(REG_SCRATCH4, 0x8D5));
+    emit(arm64::bic_x(REG_SCRATCH3, REG_SCRATCH3, REG_SCRATCH4));
+    static_assert(FLAG_CF == 1u && FLAG_PF == (1u << 2) &&
+                  FLAG_ZF == (1u << 6));
+    emit(arm64::orr_x(REG_SCRATCH3, REG_SCRATCH3, REG_SCRATCH0));
+    emit(arm64::orr_x_lsl(REG_SCRATCH3, REG_SCRATCH3, REG_SCRATCH1, 2));
+    emit(arm64::orr_x_lsl(REG_SCRATCH3, REG_SCRATCH3, REG_SCRATCH2, 6));
+    emit(arm64::str_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off >> 3));
+    static_assert(static_cast<u8>(CpuState::FlagOp::None) == 0);
+    emit(arm64::strb_uoff(31, REG_CPU_STATE, flag_op_offset()));
+    note_lazy_kind_publish(CpuState::FlagOp::None);
+    emit_clear_cf_overlay();
+    // Nothing above writes PSTATE, so NZCV still holds the FCMP. An
+    // adjacent Jcc/SETcc/CMOVcc whose condition FCMP can express branches
+    // on it directly instead of re-reading the EFLAGS just stored.
+    m_flags.nzcv = NzcvState::FpCmp;
+    return true;
+}
+
 std::optional<bool> JitCompiler::compile_sse_cmp(
     const DecodedInstruction& instr, u64 instr_rip, u64 next_rip) {
     const auto& op0 = instr.operands[0];
@@ -126,231 +351,23 @@ std::optional<bool> JitCompiler::compile_sse_cmp(
 
     switch (instr.opcode) {
 
-    // ---- CMPPS / CMPPD xmm, xmm/m128, imm8 (8 predicates) ----
     case Opcode::CMPPS_XMM_XMMM128_IMM8:
     case Opcode::CMPPD_XMM_XMMM128_IMM8: {
-        // VEX.256 reaches this only via compile_vex256_lane_split, which
-        // re-emits it once per 128-bit lane with vec_off() naming the half.
-        if (instr.prefixes.vex_l) return false;
-        u8 dst_xmm = op0.reg & 15;
-        // Intel SDM Vol. 2 VCMPPS: DEST := SRC1 CMP SRC2, SRC1 = vvvv. The
-        // legacy form has SRC1 == DEST, and the 128-bit VEX bridge copies
-        // vvvv->dst in front of this, so reading vvvv is right in all three
-        // cases and is the only one that works for a suppressed bridge.
-        u8 src1_xmm = instr.prefixes.vex ? (instr.prefixes.vex_vvvv & 15)
-                                         : dst_xmm;
-        u32 off_d = vec_off(dst_xmm);
-        u32 off_1 = vec_off(src1_xmm);
-        if (!fits_ldr_q_offset(off_d) || !fits_ldr_q_offset(off_1)) return false;
-        arm64::FSize fs = (instr.opcode == Opcode::CMPPD_XMM_XMMM128_IMM8)
-                              ? arm64::FS_D : arm64::FS_S;
-        // Legacy SSE uses imm8[2:0]; VEX uses imm8[4:0] (32 predicates).
-        const u8 pred = static_cast<u8>(instr.operands[2].imm) &
-                        ((instr.prefixes.vex || m_current_original_vex) ? 0x1F : 0x07);
-        // XMM register cache: compare cache registers into the destination's.
-        if (is_register_operand(op1.type) &&
-            xmm_cache_fits(dst_xmm, src1_xmm, op1.reg & 15) &&
-            fits_ldr_q_offset(vec_off(op1.reg & 15))) {
-            const u8 va = xmm_cache_source(src1_xmm);
-            const u8 vb = xmm_cache_source(static_cast<u8>(op1.reg & 15));
-            const u8 vd = static_cast<u8>(kXmmCacheBase + dst_xmm);
-            emit_fp_cmp_predicate(vd, pred, fs == arm64::FS_D, va, vb);
-            emit(arm64::str_q_uoff(vd, REG_CPU_STATE, off_d >> 4));
-            xmm_cache_publish(dst_xmm);
-            m_xmm_cache_aware = true;
-            break;
-        }
-        // SRC1 goes into V0 AFTER SRC2 is in V1: the memory path below reaches
-        // emit_guest_load64, which is a helper call on the non-linear region
-        // path, and v0-v7 are caller-saved. Loading SRC1 first left the
-        // comparison reading whatever the helper returned — every lane came
-        // back "equal". Same defect as CMPSS/INSERTPS/FCOM.
-        if (is_register_operand(op1.type)) {
-            u8 src_xmm = op1.reg & 15;
-            u32 off_s = vec_off(src_xmm);
-            if (!fits_ldr_q_offset(off_s)) return false;
-            emit(arm64::ldr_q_uoff(1, REG_CPU_STATE, off_s >> 4));
-        }
-        // Memory SRC2, both bitnesses. The EA is parked in X21
-        // (callee-saved) and EA+8 is recomputed from it AFTER the first load:
-        // in long mode the region probe inside emit_guest_load64 clobbers X4,
-        // which is why this path used to hold the EA in X4 and decline every
-        // 64-bit block. Both qwords are in GPRs before V1 is formed, and the
-        // loads' SUBS/BLR clobber NZCV, so a live predecessor result is
-        // spilled around them.
-        const bool hold_mem = !is_register_operand(op1.type) &&
-                              should_hold_nzcv();
-        if (hold_mem) emit_nzcv_spill();
-        if (!is_register_operand(op1.type)) {
-            emit_compute_ea(REG_CALL_TMP, op1.mem, next_rip);
-            emit_m128_align_check_if_required(REG_CALL_TMP, instr, op1);
-            emit_guest_load64(REG_SCRATCH0, REG_CALL_TMP);
-            emit(arm64::add_x_imm(REG_SCRATCH4, REG_CALL_TMP, 8));
-            emit(arm64::mov_x(REG_CALL_TMP, REG_SCRATCH0));
-            emit_guest_load64(REG_SCRATCH0, REG_SCRATCH4);
-            emit(arm64::ins_v_gpr(1, 0, REG_CALL_TMP, arm64::VS_D));
-            emit(arm64::ins_v_gpr(1, 1, REG_SCRATCH0, arm64::VS_D));
-        }
-        emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, off_1 >> 4));
-        emit_fp_cmp_predicate(0, pred, fs == arm64::FS_D);
-        emit(arm64::str_q_uoff(0, REG_CPU_STATE, off_d >> 4));
-        if (hold_mem) emit_nzcv_fill();
+        if (!compile_sse_cmp_packed(instr, next_rip)) return false;
         break;
     }
 
-    // ---- CMPSS / CMPSD xmm, xmm/m32|m64, imm8 — scalar compare, lane 0 only ----
     case Opcode::CMPSS_XMM_XMMM32_IMM8:
     case Opcode::CMPSD_XMM_XMMM64_IMM8: {
-        u8 dst_xmm = op0.reg & 15;
-        u32 off_d = xmm_u64_off(dst_xmm, 0);
-        if (!fits_ldr_q_offset(off_d)) return false;
-        bool is_pd = (instr.opcode == Opcode::CMPSD_XMM_XMMM64_IMM8);
-        arm64::FSize fs = is_pd ? arm64::FS_D : arm64::FS_S;
-        arm64::VSize lane_sz = is_pd ? arm64::VS_D : arm64::VS_S;
-        const u8 pred = static_cast<u8>(instr.operands[2].imm) &
-                        ((instr.prefixes.vex || m_current_original_vex) ? 0x1F : 0x07);
-        // Load the SOURCE before the destination. emit_guest_load* may BLR on
-        // a region-cache miss, and AAPCS64 makes v0-v7 caller-saved, so a
-        // destination already staged in V0 does not survive the call — the
-        // same hazard the COMISS arm below documents.
-        //
-        // CMPSS/CMPSD write only lane 0 and preserve DEST[127:32] (Intel SDM
-        // Vol. 2), and those preserved bits are exactly what was being lost:
-        // the JIT returned a destination whose upper 96 bits were whatever the
-        // helper left in V0. Found by the ISA matrix sweep.
-        if (is_register_operand(op1.type)) {
-            u8 src_xmm = op1.reg & 15;
-            u32 off_s = xmm_u64_off(src_xmm, 0);
-            if (!fits_ldr_q_offset(off_s)) return false;
-            emit(arm64::ldr_q_uoff(1, REG_CPU_STATE, off_s >> 4));
-            emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, off_d >> 4));
-        } else if (m_block_is_64bit) {
-            return false;
-        } else if (is_pd) {
-            emit_compute_ea(REG_SCRATCH4, op1.mem, next_rip);
-            emit_m128_align_check_if_required(REG_SCRATCH4, instr, op1);
-            emit_guest_load64(REG_SCRATCH0, REG_SCRATCH4);
-            emit(arm64::ins_v_gpr(1, 0, REG_SCRATCH0, arm64::VS_D));
-            emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, off_d >> 4));
-        } else {
-            emit_compute_ea(REG_SCRATCH4, op1.mem, next_rip);
-            emit_m128_align_check_if_required(REG_SCRATCH4, instr, op1);
-            emit_guest_load32(REG_SCRATCH0, REG_SCRATCH4);
-            emit(arm64::ins_v_gpr(1, 0, REG_SCRATCH0, arm64::VS_S));
-            emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, off_d >> 4));
-        }
-        // Element-0 compare into V4. The scalar encodings matter for
-        // MXCSR.IE: a packed compare would also signal for a NaN in the
-        // upper elements, which CMPSS/CMPSD do not compare (Intel SDM Vol. 2).
-        emit_fp_cmp_predicate(4, pred, is_pd, 0, 1, /*scalar=*/true);
-        // INS V0.<lane>[0] from V4.<lane>[0] — preserves upper lanes of dst.
-        emit(arm64::ins_v_elem(0, 0, 4, 0, lane_sz));
-        emit(arm64::str_q_uoff(0, REG_CPU_STATE, off_d >> 4));
+        if (!compile_sse_cmp_scalar(instr, next_rip)) return false;
         break;
     }
 
-    // ---- COMISS / UCOMISS / COMISD / UCOMISD — native FCMP → EFLAGS. ----
-    // Intel SDM Vol. 2: ZF/PF/CF encode unordered/gt/lt/eq; OF/SF/AF cleared.
-    // Flag results are identical for ordered vs unordered; only #IA on QNaN
-    // differs (interpreter/helper also omit MXCSR exception delivery here).
-    // ARM FCMP NZCV: V=unordered, Z=equal, N=less — same mapping as FCOMI.
     case Opcode::COMISS_XMM_XMMM32:
     case Opcode::UCOMISS_XMM_XMMM32:
     case Opcode::COMISD_XMM_XMMM64:
     case Opcode::UCOMISD_XMM_XMMM64: {
-        const bool is_sd =
-            (instr.opcode == Opcode::COMISD_XMM_XMMM64 ||
-             instr.opcode == Opcode::UCOMISD_XMM_XMMM64);
-        const u8 dst_xmm = op0.reg & 15;
-        const u32 off_d = xmm_u64_off(dst_xmm, 0);
-        // Load src first. emit_guest_load* may BLR on a region-cache miss;
-        // AAPCS64 clobbers v0–v7, which would drop a dest already in d0.
-        if (is_register_operand(op1.type)) {
-            const u32 off_s = xmm_u64_off(op1.reg & 15, 0);
-            // Load straight into the FP register file: LDR W + FMOV S puts a
-            // cross-domain transfer in the FCMP's dependency chain for no
-            // reason.
-            if (is_sd) {
-                if (!fits_ldr_x_offset(off_s)) return false;
-                emit(arm64::ldr_d_uoff(1, REG_CPU_STATE, off_s >> 3));
-            } else {
-                if (!fits_ldr_w_offset(off_s)) return false;
-                emit(arm64::ldr_s_uoff(1, REG_CPU_STATE, off_s >> 2));
-            }
-        } else if (is_memory_operand(op1.type)) {
-            emit_compute_ea(REG_SCRATCH4, op1.mem, next_rip);
-            emit_m128_align_check_if_required(REG_SCRATCH4, instr, op1);
-            if (is_sd) {
-                emit_guest_load64(REG_SCRATCH1, REG_SCRATCH4);
-                emit(arm64::fmov_d_from_x(1, REG_SCRATCH1));
-            } else {
-                emit_guest_load32(REG_SCRATCH1, REG_SCRATCH4);
-                emit(arm64::fmov_s_from_w(1, REG_SCRATCH1));
-            }
-        } else {
-            return false;
-        }
-        if (is_sd) {
-            if (!fits_ldr_x_offset(off_d)) return false;
-            emit(arm64::ldr_d_uoff(0, REG_CPU_STATE, off_d >> 3));
-        } else {
-            if (!fits_ldr_w_offset(off_d)) return false;
-            emit(arm64::ldr_s_uoff(0, REG_CPU_STATE, off_d >> 2));
-        }
-        // Intel SDM Vol. 2 COMISS: "Invalid (if SNaN or QNaN operands)";
-        // UCOMISS: "Invalid (if SNaN Operands)". ARM FCMPE (signaling) raises
-        // Invalid Operation for any NaN and FCMP (quiet) only for an SNaN
-        // (Arm ARM, FCMP and FCMPE), so the host FPSR the SSE flags are
-        // harvested from carries exactly x86's IE. FCMPE is FCMP with
-        // opc<1> (bit 4) set.
-        const bool signaling =
-            instr.opcode == Opcode::COMISS_XMM_XMMM32 ||
-            instr.opcode == Opcode::COMISD_XMM_XMMM64;
-        const u32 cmp = is_sd ? arm64::fcmp_d(0, 1) : arm64::fcmp_s(0, 1);
-        emit(signaling ? (cmp | 0x10u) : cmp);
-        // Branch-free NZCV -> EFLAGS, no materialize helper.
-        //
-        // COMISS writes ALL six arithmetic flags (ZF/PF/CF from the compare,
-        // OF/SF/AF cleared — Intel SDM Vol. 2). Any pending lazy FlagOp is
-        // therefore dead: materializing it first only to overwrite every bit
-        // it produces is pure cost. Discard the lazy record instead (the
-        // CpuState::discard_lazy_flags contract) — flag_op = None, both
-        // CF/OF overlays cleared, nzcv_kind cleared.
-        //
-        // ARM FCMP NZCV (0=false): less N=1,Z=0,C=0,V=0; equal N=0,Z=1,C=1;
-        // greater N=0,Z=0,C=1; unordered N=0,Z=0,C=1,V=1. So
-        //   CF = less || unordered      == cond LT  (N != V)
-        //   PF = unordered              == cond VS  (V)
-        //   ZF = equal || unordered     == EQ | VS
-        // and greater leaves all three 0.
-        emit(arm64::cset_w(REG_SCRATCH0, arm64::LT));   // CF
-        emit(arm64::cset_w(REG_SCRATCH1, arm64::VS));   // PF
-        emit(arm64::cset_w(REG_SCRATCH2, arm64::EQ));   // Z
-        emit(arm64::orr_w(REG_SCRATCH2, REG_SCRATCH2, REG_SCRATCH1));  // ZF
-        const u32 rf_off = cpu_rflags_offset();
-        emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off >> 3));
-        // Clear ZF/PF/CF and OF/SF/AF before encoding the compare result.
-        static_assert((FLAG_CF | FLAG_PF | FLAG_AF | FLAG_ZF | FLAG_SF |
-                       FLAG_OF) == 0x8D5u);
-        emit(arm64::movz_w(REG_SCRATCH4, 0x8D5));
-        emit(arm64::bic_x(REG_SCRATCH3, REG_SCRATCH3, REG_SCRATCH4));
-        static_assert(FLAG_CF == 1u && FLAG_PF == (1u << 2) &&
-                      FLAG_ZF == (1u << 6));
-        emit(arm64::orr_x(REG_SCRATCH3, REG_SCRATCH3, REG_SCRATCH0));
-        emit(arm64::orr_x_lsl(REG_SCRATCH3, REG_SCRATCH3, REG_SCRATCH1, 2));
-        emit(arm64::orr_x_lsl(REG_SCRATCH3, REG_SCRATCH3, REG_SCRATCH2, 6));
-        emit(arm64::str_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off >> 3));
-        static_assert(static_cast<u8>(CpuState::FlagOp::None) == 0);
-        emit(arm64::strb_uoff(31, REG_CPU_STATE, flag_op_offset()));
-        note_lazy_kind_publish(CpuState::FlagOp::None);
-        emit_clear_cf_overlay();
-        // COMISS writes EFLAGS. A prior CMP's nzcv_kind must not survive
-        // into a Jcc-first successor (Intel SDM Vol. 2 COMISS / Jcc).
-        emit_store_nzcv_kind(NzcvState::None);
-        // Nothing above writes PSTATE, so NZCV still holds the FCMP. An
-        // adjacent Jcc/SETcc/CMOVcc whose condition FCMP can express branches
-        // on it directly instead of re-reading the EFLAGS just stored.
-        m_flags.nzcv = NzcvState::FpCmp;
+        if (!compile_sse_comis(instr, next_rip)) return false;
         break;
     }
 
@@ -398,14 +415,7 @@ std::optional<bool> JitCompiler::compile_sse_cmp(
         } else {
             // Source first: emit_guest_load64 can BLR and v0-v7 are
             // caller-saved.
-            emit_compute_ea(REG_CALL_TMP, op1.mem, next_rip);
-            emit_m128_align_check_if_required(REG_CALL_TMP, instr, op1);
-            emit_guest_load64(REG_SCRATCH0, REG_CALL_TMP);
-            emit(arm64::add_x_imm(REG_SCRATCH4, REG_CALL_TMP, 8));
-            emit(arm64::mov_x(REG_CALL_TMP, REG_SCRATCH0));
-            emit_guest_load64(REG_SCRATCH0, REG_SCRATCH4);
-            emit(arm64::ins_v_gpr(1, 0, REG_CALL_TMP, arm64::VS_D));
-            emit(arm64::ins_v_gpr(1, 1, REG_SCRATCH0, arm64::VS_D));
+            emit_load_m128_operand(1, instr, op1, next_rip);
         }
         emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, off_d >> 4));   // SRC1
         emit(arm64::and_v16b(2, 1, 0));                          // SRC2 & SRC1
@@ -431,7 +441,6 @@ std::optional<bool> JitCompiler::compile_sse_cmp(
             emit(arm64::str_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off >> 3));
             emit(arm64::strb_uoff(31, REG_CPU_STATE, flag_op_offset()));
             emit_clear_cf_overlay();
-            emit_store_nzcv_kind(NzcvState::None);
         }
         break;
     }

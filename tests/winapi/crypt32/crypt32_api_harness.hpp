@@ -11,10 +11,10 @@
 #include <vitreo/common.hpp>
 #include <winapi/system/crypt32/crypt32.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <winapi/kernel32/memory/global_local.hpp>
-#include <winapi/kernel32/memory/memory.hpp>
+#include <winapi/system/ntdll/vm/memory.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
 
@@ -40,7 +40,7 @@ public:
         m_local = std::make_unique<GlobalLocalManager>(*m_heap);
         m_local->set_guest_64bit(is64);
         m_mgr.set_local_memory(m_local.get());
-        m_exports = create_crypt32_thunks(m_mgr);
+        m_exports = create_crypt32_thunks(m_mgr, is64);
         m_next = m_base;
     }
 

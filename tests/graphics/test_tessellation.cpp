@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 //
-// Hull / domain shaders lowered for Metal (11.17,
-// .docs/design-tessellation-emulation.md), from real fxc output
+// Hull / domain shaders lowered for Metal, from real fxc output
 // (tools/oracle_probe/tessellation_shaders.hlsl): every hull shader must
 // become a compute kernel Metal accepts, every domain shader a
 // post-tessellation vertex function.

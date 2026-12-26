@@ -10,9 +10,9 @@
 #include <vitreo/common.hpp>
 #include <capsule/vfs/filesystem.hpp>
 #include <capsule/vfs/vfs.hpp>
-#include <winapi/kernel32/filesystem/file.hpp>
+#include <winapi/system/ntdll/io/file.hpp>
 #include <winapi/kernel32/filesystem/filepos.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <winapi/system/ntdll/ntdll_ext.hpp>
 #include <winapi/system/ntdll/ntdll.hpp>
 #include <core/cpu/state/cpu_state.hpp>
@@ -41,7 +41,7 @@ struct MemoryFile {
 };
 
 // =============================================================================
-// SeekableFileSystem — IFileSystem with full seek/size support
+// SeekableFileSystem -- IFileSystem with full seek/size support
 // =============================================================================
 
 /// Fully in-memory IFileSystem that stores file content in vectors.
@@ -316,7 +316,7 @@ TEST_F(FilePosTest, GetFileSizeReturnsHighPart) {
     Handle h = open_read("C:\\hpart.txt");
     ASSERT_NE(h, INVALID_HANDLE);
 
-    u32 high = 0xDEAD; // sentinel — should be overwritten with 0
+    u32 high = 0xDEAD; // sentinel -- should be overwritten with 0
     u32 low  = fm_->get_file_size(h, &high);
     EXPECT_EQ(low, 1000u);
     EXPECT_EQ(high, 0u);
@@ -392,7 +392,7 @@ TEST_F(FilePosTest, GetFileSizeExAcceptsHandleCreatedByNtCreateFile) {
 }
 
 // =============================================================================
-// SetFilePointer Tests — FILE_BEGIN
+// SetFilePointer Tests -- FILE_BEGIN
 // =============================================================================
 
 TEST_F(FilePosTest, SetFilePointerFileBeginAbsolute) {
@@ -422,7 +422,7 @@ TEST_F(FilePosTest, SetFilePointerFileBeginToStart) {
 }
 
 // =============================================================================
-// SetFilePointer Tests — FILE_CURRENT
+// SetFilePointer Tests -- FILE_CURRENT
 // =============================================================================
 
 TEST_F(FilePosTest, SetFilePointerFileCurrentForward) {
@@ -450,7 +450,7 @@ TEST_F(FilePosTest, SetFilePointerFileCurrentBackward) {
 }
 
 // =============================================================================
-// SetFilePointer Tests — FILE_END
+// SetFilePointer Tests -- FILE_END
 // =============================================================================
 
 TEST_F(FilePosTest, SetFilePointerFileEndFromEnd) {
@@ -476,7 +476,7 @@ TEST_F(FilePosTest, SetFilePointerFileEndAtEnd) {
 }
 
 // =============================================================================
-// SetFilePointer — 64-bit via distance_high
+// SetFilePointer -- 64-bit via distance_high
 // =============================================================================
 
 TEST_F(FilePosTest, SetFilePointerWithHighWord) {
@@ -486,7 +486,7 @@ TEST_F(FilePosTest, SetFilePointerWithHighWord) {
     Handle h = open_read("C:\\high.txt");
     ASSERT_NE(h, INVALID_HANDLE);
 
-    // Seek with a high word of 0 — should just use the low word
+    // Seek with a high word of 0 -- should just use the low word
     i32 high = 0;
     u32 pos = fm_->set_file_pointer(h, 100, &high, FILE_BEGIN);
     EXPECT_EQ(pos, 100u);

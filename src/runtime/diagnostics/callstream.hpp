@@ -41,7 +41,7 @@ namespace detail {
 /// Tri-state cache of the knob: -1 unknown, 0 off, 1 on. Namespace scope, not
 /// a function-local static: on Apple a function-local static costs a
 /// `_tlv_get_addr` for its guard. The gate is queried on every guest->host
-/// thunk dispatch, so the disabled path must not even be a cross-TU call —
+/// thunk dispatch, so the disabled path must not even be a cross-TU call --
 /// `stream()` (which did the check) was a top symbol in a live browser-guest
 /// profile with the knob unset.
 extern std::atomic<int> g_callstream_state;

@@ -62,7 +62,7 @@ TEST_F(JitParityTest, MovdquLoopBodySingleIterShape) {
         false, true);
 }
 
-// Minimal MOVDQU load from [ESI] — one instruction only
+// Minimal MOVDQU load from [ESI] -- one instruction only
 TEST_F(JitParityTest, MovdquSingleLoadFromEsi) {
     alignas(16) u8 src[16];
     for (u8 i = 0; i < 16; ++i) src[i] = static_cast<u8>(0xA0u + i);

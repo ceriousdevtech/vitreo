@@ -8,7 +8,7 @@
 
 #include "gl_context.hpp"
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 void gl_set_initial_state(GlState& s, const GlFramebufferConfig& fb) {
     s = GlState{};

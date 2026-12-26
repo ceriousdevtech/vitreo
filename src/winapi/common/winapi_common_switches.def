@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/winapi/common. No include guard: this file is
+// included several times with different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+VITREO_SWITCH(read_sha1, "VITREO_READ_SHA1", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Hash the bytes read through each file handle and print the SHA-1")
+VITREO_SWITCH(watch_path, "VITREO_WATCH_PATH", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Trace file handles opened on a path that contains this substring")
+VITREO_SWITCH(write_sha1, "VITREO_WRITE_SHA1", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Hash the bytes written through each file handle and print the SHA-1")

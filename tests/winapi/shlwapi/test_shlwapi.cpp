@@ -5,18 +5,20 @@
 #include <vitreo/common.hpp>
 #include <winapi/system/shlwapi/shlwapi_utils.hpp>
 #include <winapi/system/shlwapi/shlwapi.hpp>
+#include <winapi/system/shlwapi/shlwapi_path_staples.hpp>
+#include <winapi/kernel32/environment/environment.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/core/thunk_registry.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <winapi/advapi32/registry/registry.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <memory>
 #include <cstring>
 #include <string>
 #include <fstream>
 #include <filesystem>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/kernel32/locale/locale_string.hpp>
 #include <optional>
 
@@ -377,19 +379,19 @@ TEST_F(ShlwapiTest, IsRelative_DriveWithFile) {
 // =============================================================================
 
 TEST_F(ShlwapiTest, ToLowerAscii_UpperCase) {
-    EXPECT_EQ(Utils::tolower_ascii_u16(u'A'), u'a');
-    EXPECT_EQ(Utils::tolower_ascii_u16(u'Z'), u'z');
+    EXPECT_EQ(vitreo::ascii_lower(u'A'), u'a');
+    EXPECT_EQ(vitreo::ascii_lower(u'Z'), u'z');
 }
 
 TEST_F(ShlwapiTest, ToLowerAscii_LowerCase) {
-    EXPECT_EQ(Utils::tolower_ascii_u16(u'a'), u'a');
-    EXPECT_EQ(Utils::tolower_ascii_u16(u'z'), u'z');
+    EXPECT_EQ(vitreo::ascii_lower(u'a'), u'a');
+    EXPECT_EQ(vitreo::ascii_lower(u'z'), u'z');
 }
 
 TEST_F(ShlwapiTest, ToLowerAscii_NonAlpha) {
-    EXPECT_EQ(Utils::tolower_ascii_u16(u'0'), u'0');
-    EXPECT_EQ(Utils::tolower_ascii_u16(u'@'), u'@');
-    EXPECT_EQ(Utils::tolower_ascii_u16(u'\\'), u'\\');
+    EXPECT_EQ(vitreo::ascii_lower(u'0'), u'0');
+    EXPECT_EQ(vitreo::ascii_lower(u'@'), u'@');
+    EXPECT_EQ(vitreo::ascii_lower(u'\\'), u'\\');
 }
 
 TEST_F(ShlwapiTest, IsPathSep_Backslash) {
@@ -468,7 +470,7 @@ TEST_F(ShlwapiTest, EdgeCase_FindFilename_OnlySeparators) {
 // Spotify's launcher delay-loads this by ordinal. When the export was missing,
 // GetProcAddress returned NULL, the Visual C++ delay-load helper raised
 // 0xC06D007F (ERROR_PROC_NOT_FOUND), and the guest then called the address the
-// helper never filled in — landing at EIP 0.
+// helper never filled in -- landing at EIP 0.
 class ShStripMneumonicTest : public ::testing::Test {
 protected:
     void SetUp() override {
@@ -691,7 +693,7 @@ TEST_F(PathMatchSpecTest, NullPointersFailWithoutGuestMemoryAccess) {
 }
 
 // =============================================================================
-// PathFindExtensionA — ANSI twin of PathFindExtensionW
+// PathFindExtensionA -- ANSI twin of PathFindExtensionW
 // =============================================================================
 
 class PathFindExtensionATest : public ::testing::Test {
@@ -861,7 +863,7 @@ TEST_F(PathCombineATest, PublishesAnsiPathTwins) {
 }
 
 TEST_F(PathCombineATest, PathIsDirectoryWHasStdcallOneArg) {
-    // Learn: BOOL PathIsDirectoryW(LPCWSTR) — x86 stdcall pops 4 bytes.
+    // Learn: BOOL PathIsDirectoryW(LPCWSTR) -- x86 stdcall pops 4 bytes.
     // Missing-export fail-thunks use stdcall_bytes=0 and corrupt guest stacks.
     const ExportEntry* entry = find("PathIsDirectoryW");
     ASSERT_NE(entry, nullptr);
@@ -968,7 +970,7 @@ TEST_F(PathRenameExtensionATest, PublishesWideExport) {
 // SHDeleteKeyW / SHDeleteKeyA
 //
 // Learn: "Deletes a subkey and all its descendants", returning a system error
-// code. The recursion is the point — RegDeleteKey on NT refuses a key that
+// code. The recursion is the point -- RegDeleteKey on NT refuses a key that
 // still has subkeys. Unity's PlayerPrefs.DeleteAll goes through this export,
 // and before this both forms were stubs (SHDeleteKeyA fabricated
 // ERROR_FILE_NOT_FOUND; SHDeleteKeyW did not exist at all, so it reached the
@@ -1701,6 +1703,83 @@ TEST_P(ShRegValueTest, DeleteValueAndDeleteEmptyKey) {
     EXPECT_EQ(call("SHDeleteEmptyKeyW", {0x1234, wide(kBuf, L"x")}), 6u);  // delempty_badhkey
 }
 
+// SHRegGetUSValueW: tests/oracle_data/wine_staples_lib_probe{32,64}.expected
+// "-- shreggetusvaluew" (x86 = x64); each check names its line.
+TEST_P(ShRegValueTest, SHRegGetUSValueWReadsHkcuThenHklmThenTheDefault) {
+    const std::wstring sub = L"Software\\VitreoWspProbe";
+    u64 cu = 0, lm = 0;
+    ASSERT_EQ(thunks->reg_create_key_ex_w(capsule::HKEY_CURRENT_USER, sub, &cu, nullptr), 0u);
+    ASSERT_EQ(thunks->reg_create_key_ex_w(capsule::HKEY_LOCAL_MACHINE, L"SOFTWARE\\VitreoWspProbe", &lm, nullptr), 0u);
+    const auto dword = [](u32 v) { return std::vector<u8>{static_cast<u8>(v), 0, 0, 0}; };
+    const auto wstr = [](std::wstring_view t) {
+        std::vector<u8> b;
+        for (wchar_t c : t) { b.push_back(static_cast<u8>(c)); b.push_back(0); }
+        b.push_back(0); b.push_back(0);
+        return b;
+    };
+    const auto set = [&](u64 key, const wchar_t* name, u32 type, std::vector<u8> bytes) {
+        ASSERT_EQ(thunks->reg_set_value_ex_w(key, name, type, bytes.data(), static_cast<u32>(bytes.size())), 0u);
+    };
+    set(cu, L"dw", 4, dword(5));
+    set(cu, L"sz", 1, wstr(L"hello"));
+    set(cu, L"", 1, wstr(L"def"));
+    set(lm, L"dw", 4, dword(7));
+    set(lm, L"only_lm", 4, dword(9));
+    (void)thunks->reg_close_key(cu);
+    (void)thunks->reg_close_key(lm);
+    constexpr GuestAddr kDef = 0x11800;
+    wide(kKeyW, sub);
+    struct R { u32 ret, type, cb; std::vector<u8> data; };
+    const auto get = [&](const wchar_t* value, u32 type_in, bool with_data, u32 cb_in, bool ignore,
+                         GuestAddr def, u32 def_size) {
+        for (u32 j = 0; j < 64; ++j) (void)memory.write_u8(kData + j, 0xCC);
+        (void)memory.write_u32(kType, type_in);
+        (void)memory.write_u32(kSize, cb_in);
+        R r{};
+        r.ret = call("SHRegGetUSValueW", {kKeyW, value ? wide(kName, value) : 0, kType, with_data ? kData : 0,
+                                          kSize, ignore ? 1u : 0u, def, def_size});
+        r.type = memory.read_u32(kType).value_or(0);
+        r.cb = memory.read_u32(kSize).value_or(0);
+        for (u32 j = 0; j < 12; ++j) r.data.push_back(memory.read_u8(kData + j).value_or(0));
+        return r;
+    };
+    R r = get(L"dw", 0, true, 64, false, 0, 0);                  // dw_hkcu
+    EXPECT_EQ(r.ret, 0u); EXPECT_EQ(r.type, 4u); EXPECT_EQ(r.cb, 4u); EXPECT_EQ(r.data[0], 5u);
+    r = get(L"dw", 0, true, 64, true, 0, 0);                     // dw_ignore_hkcu
+    EXPECT_EQ(r.ret, 0u); EXPECT_EQ(r.data[0], 7u);
+    r = get(L"only_lm", 0, true, 64, false, 0, 0);               // only_lm
+    EXPECT_EQ(r.ret, 0u); EXPECT_EQ(r.data[0], 9u);
+    r = get(L"sz", 0, true, 64, false, 0, 0);                    // sz cb=12
+    EXPECT_EQ(r.ret, 0u); EXPECT_EQ(r.type, 1u); EXPECT_EQ(r.cb, 12u);
+    r = get(nullptr, 0, true, 64, false, 0, 0);                  // default_value
+    EXPECT_EQ(r.ret, 0u); EXPECT_EQ(r.cb, 8u);
+    r = get(L"sz", 0, true, 4, false, 0, 0);                     // sz_small: 2, cb 4, type 0
+    EXPECT_EQ(r.ret, 2u); EXPECT_EQ(r.type, 0u); EXPECT_EQ(r.cb, 4u); EXPECT_EQ(r.data[0], 0xCCu);
+    r = get(L"sz", 0, false, 0, false, 0, 0);                    // sz_size_query cb=14
+    EXPECT_EQ(r.ret, 0u); EXPECT_EQ(r.type, 1u); EXPECT_EQ(r.cb, 14u);
+    r = get(L"nope", 0x77, true, 64, false, 0, 0);               // missing
+    EXPECT_EQ(r.ret, 2u); EXPECT_EQ(r.type, 0u); EXPECT_EQ(r.cb, 64u);
+    (void)memory.write_u32(kDef, 0x42);
+    r = get(L"nope", 4, true, 64, false, kDef, 4);               // missing_default
+    EXPECT_EQ(r.ret, 0u); EXPECT_EQ(r.type, 4u); EXPECT_EQ(r.cb, 4u); EXPECT_EQ(r.data[0], 0x42u);
+    r = get(L"nope", 4, true, 2, false, kDef, 4);                // missing_default_small
+    EXPECT_EQ(r.ret, 2u); EXPECT_EQ(r.cb, 2u);
+    r = get(L"nope", 4, false, 64, false, kDef, 4);              // missing_default_nodata
+    EXPECT_EQ(r.ret, 2u); EXPECT_EQ(r.cb, 0u);
+    r = get(L"nope", 4, true, 64, false, kDef, 0);               // missing_default_size0
+    EXPECT_EQ(r.ret, 2u); EXPECT_EQ(r.cb, 64u);
+    r = get(L"nope", 4, true, 64, false, 0, 4);                  // missing_default_ptr_null
+    EXPECT_EQ(r.ret, 2u);
+    wide(kDef, L"zz");
+    r = get(L"dw", 1, true, 64, false, kDef, 6);                 // present_with_default
+    EXPECT_EQ(r.ret, 0u); EXPECT_EQ(r.type, 4u); EXPECT_EQ(r.data[0], 5u);
+    r = get(L"sz", 1, true, 4, false, kDef, 6);                  // small_with_default
+    EXPECT_EQ(r.ret, 2u); EXPECT_EQ(r.cb, 4u);
+    wide(kKeyW, L"Software\\VitreoWspNoSuchKey");
+    r = get(L"x", 1, true, 64, false, kDef, 6);                  // missing_key_default
+    EXPECT_EQ(r.ret, 0u); EXPECT_EQ(r.type, 1u); EXPECT_EQ(r.cb, 6u); EXPECT_EQ(r.data[0], 'z');
+}
+
 INSTANTIATE_TEST_SUITE_P(Bitness, ShRegValueTest, ::testing::Values(false, true),
                          [](const auto& info) { return info.param ? "x64" : "x86"; });
 
@@ -1942,7 +2021,7 @@ TEST_F(PathCombineATest, PublishesDirectoryEmptyFamily) {
 #include <capsule/vfs/host_filesystem.hpp>
 #include <capsule/vfs/vfs.hpp>
 
-#include <winapi/kernel32/locale/codepage_convert.hpp>
+#include <winapi/system/ntdll/nls/codepage_convert.hpp>
 #include "directory_empty_oracle.inc"
 TEST(DirectoryEmptyContractTest, MatchesWindowsBothEncodingsAndBitnesses) {
     char temporary[]="/tmp/vitreo-directory-empty-XXXXXX";
@@ -2106,3 +2185,91 @@ TEST(PathRootContractTest, ExhaustiveWindowsDriveCharacterClassification) {
         }
     }
 }
+
+// =============================================================================
+// PathCommonPrefix / PathIsFileSpec / PathIsUNCServerShare /
+// PathUnExpandEnvStrings: expected values are the Windows 11 results in
+// tests/oracle_data/wine_staples_batch2_probe64.expected (x86 identical).
+// =============================================================================
+
+namespace path_staples_test {
+
+std::vector<u16> units(const char* s) {
+    std::vector<u16> out;
+    for (; *s; ++s) out.push_back(static_cast<u8>(*s));
+    return out;
+}
+
+TEST(ShlwapiPathStaples, CommonPrefixMatchesWindows) {
+    struct Case { const char* a; const char* b; usize count; };
+    const Case cases[] = {
+        {"C:\\a\\b", "C:\\a\\c", 4}, {"C:\\a\\b", "C:\\a\\b", 6}, {"C:\\abc", "C:\\abd", 3},
+        {"C:\\x", "C:\\y", 3}, {"C:\\x", "D:\\x", 0}, {"c:\\WIN\\a", "C:\\win\\b", 6},
+        {"\\\\srv\\sh\\a", "\\\\srv\\sh\\b", 8}, {"\\\\srv\\a", "\\\\srv\\b", 5},
+        {"\\\\srv\\a", "C:\\a", 0}, {"a\\b\\c", "a\\b\\d", 3}, {"..\\a", "..\\b", 3},
+        {".\\a", ".\\b", 1}, {"C:\\a", "C:\\a\\b", 4}, {"C:\\a\\", "C:\\a\\b", 4},
+        {"C:", "C:\\a", 3}, {"C:/a/b", "C:/a/c", 0}, {"\\a\\b", "\\a\\c", 3}, {"", "C:\\a", 0},
+        {"C:\\a\\\\b", "C:\\a\\\\c", 5},
+    };
+    for (const auto& c : cases) {
+        EXPECT_EQ(common_prefix_count(units(c.a), units(c.b), true), c.count) << c.a << " | " << c.b;
+    }
+}
+
+TEST(ShlwapiPathStaples, IsFileSpecMatchesWindows) {
+    EXPECT_TRUE(is_file_spec(units("file.txt")));
+    EXPECT_FALSE(is_file_spec(units("a\\b")));
+    EXPECT_TRUE(is_file_spec(units("a/b")));
+    EXPECT_FALSE(is_file_spec(units("c:x")));
+    EXPECT_FALSE(is_file_spec(units("x:")));
+    EXPECT_TRUE(is_file_spec(units("")));
+    EXPECT_TRUE(is_file_spec(units(" ")));
+    EXPECT_TRUE(is_file_spec(units("*.txt")));
+}
+
+TEST(ShlwapiPathStaples, IsUNCServerShareMatchesWindows) {
+    EXPECT_TRUE(is_unc_server_share(units("\\\\s\\sh")));
+    EXPECT_FALSE(is_unc_server_share(units("\\\\s\\sh\\")));
+    EXPECT_FALSE(is_unc_server_share(units("\\\\s\\sh\\x")));
+    EXPECT_FALSE(is_unc_server_share(units("\\\\s")));
+    EXPECT_TRUE(is_unc_server_share(units("\\\\s\\")));
+    EXPECT_TRUE(is_unc_server_share(units("\\\\?\\UNC\\s\\sh")));
+    EXPECT_TRUE(is_unc_server_share(units("\\\\\\sh")));
+    EXPECT_FALSE(is_unc_server_share(units("\\\\s\\\\")));
+    EXPECT_FALSE(is_unc_server_share(units("//s/sh")));
+    EXPECT_FALSE(is_unc_server_share(units("\\\\s/sh")));
+    EXPECT_FALSE(is_unc_server_share(units("C:\\a")));
+    EXPECT_FALSE(is_unc_server_share(units("")));
+    EXPECT_TRUE(is_unc_server_share(units("\\\\\\")));
+}
+
+TEST(ShlwapiPathStaples, UnExpandEnvStringsReplacesTheLongestPrefix) {
+    GuestMemory memory;
+    EnvironmentManager env("test.exe", memory);
+    env.set_variable("APPDATA", "C:\\Users\\u\\AppData\\Roaming");
+    env.set_variable("USERPROFILE", "C:\\Users\\u");
+    env.set_variable("ALLUSERSPROFILE", "C:\\ProgramData");
+    env.set_variable("ProgramFiles", "C:\\Program Files");
+    env.set_variable("SystemRoot", "C:\\Windows");
+    env.set_variable("SystemDrive", "C:");
+    env.set_variable("COMPUTERNAME", "MAC");
+    const auto run = [&](const char* in) -> std::string {
+        auto r = unexpand(units(in), &env);
+        if (!r) return "<none>";
+        return std::string(r->begin(), r->end());
+    };
+    EXPECT_EQ(run("C:\\Users\\u\\AppData\\Roaming\\x\\y.txt"), "%APPDATA%\\x\\y.txt");
+    EXPECT_EQ(run("C:\\Users\\u\\AppData\\Local\\x"), "%USERPROFILE%\\AppData\\Local\\x");
+    EXPECT_EQ(run("C:\\ProgramData\\x"), "%ALLUSERSPROFILE%\\x");
+    EXPECT_EQ(run("C:\\Program Files (x86)\\x"), "%ProgramFiles% (x86)\\x");
+    EXPECT_EQ(run("C:\\Windowsx\\y"), "%SystemRoot%x\\y");
+    EXPECT_EQ(run("c:\\windows\\x"), "%SystemRoot%\\x");
+    EXPECT_EQ(run("C:\\other\\x"), "%SystemDrive%\\other\\x");
+    EXPECT_EQ(run("C:"), "%SystemDrive%");
+    EXPECT_EQ(run("MAC"), "<none>");       // COMPUTERNAME is never replaced
+    EXPECT_EQ(run("Q:\\x\\y"), "<none>");
+    EXPECT_EQ(run(""), "<none>");
+    EXPECT_FALSE(unexpand(units("C:\\Windows"), nullptr).has_value());
+}
+
+} // namespace path_staples_test

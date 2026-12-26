@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/app/cli (the command line front end, except commands/run*.cpp).
+// No include guard: this file is included several times with different VITREO_SWITCH
+// definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// Read once per DLL registration pass, never latched.
+VITREO_SWITCH(ws8, "VITREO_WS8", Flag, Not0Exact, On, EveryCall, NoMarker, User,
+              NoEmitter,
+              "Register every Media Foundation module; exactly \"0\" registers "
+              "the tables without Media Foundation (no mf.dll)")
+
+// Read on every call, never latched.
+VITREO_SWITCH(load_phase, "VITREO_LOAD_PHASE", Flag, Present, Off, EveryCall,
+              NoMarker, User, NoEmitter,
+              "Start the load-phase clock and its heartbeat for this process")
+// Read on every call, never latched.
+VITREO_SWITCH(keep_launch, "VITREO_KEEP_LAUNCH", Flag, Present, Off, EveryCall,
+              NoMarker, User, NoEmitter,
+              "Keep the vitreo_launch_ snapshot file instead of unlinking it")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_linear32_hwprot, "VITREO_JIT_LINEAR32_HWPROT", Flag,
+              Not0Exact, Off, EveryCall, NoMarker, User, AffectsEmitter,
+              "Enforce guest page protections in hardware inside the 32-bit "
+              "linear reservation")
+// Read on every call, never latched.
+VITREO_SWITCH(x64_high_arena_in_window, "VITREO_X64_HIGH_ARENA_IN_WINDOW", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, NoEmitter,
+              "0 restores the host-probed 0x7FFA placement of the x64 high "
+              "arena")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_linear64_hwprot, "VITREO_JIT_LINEAR64_HWPROT", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 keeps the software-only protection model inside the linear64 "
+              "reservation")
+
+// --- commands/run.cpp: guest command-line append (diagnostics) --------------
+// Read once per process at launch. Generic: any guest, any arguments. Used to
+// pass engine flags (e.g. Chromium --js-flags=--jitless) to CreateProcess
+// children whose parent builds their command line.
+VITREO_SWITCH(guest_cmdline_append, "VITREO_GUEST_CMDLINE_APPEND", String,
+              String, nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Text appended (after a space) to this process's guest command "
+              "line when VITREO_GUEST_CMDLINE_APPEND_MATCH matches")
+VITREO_SWITCH(guest_cmdline_append_match, "VITREO_GUEST_CMDLINE_APPEND_MATCH",
+              String, String, nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Substring the guest command line must contain for "
+              "VITREO_GUEST_CMDLINE_APPEND to apply (unset: never applies)")

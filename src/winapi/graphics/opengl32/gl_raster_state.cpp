@@ -12,13 +12,13 @@
 #include <algorithm>
 #include <cmath>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 namespace {
 
-using graphics::BackendBlendFactor;
-using graphics::BackendCompare;
-using graphics::BackendStencilOperation;
+using ::vitreo::graphics::BackendBlendFactor;
+using ::vitreo::graphics::BackendCompare;
+using ::vitreo::graphics::BackendStencilOperation;
 
 u64 mix(u64 h, u64 v) noexcept {
     h ^= v + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
@@ -75,17 +75,17 @@ BackendStencilOperation gl_stencil_op(u32 op) noexcept {
     }
 }
 
-graphics::FFLogicOp gl_logic_op(u32 op) noexcept {
-    if (op < GL_CLEAR || op > GL_SET) return graphics::FFLogicOp::Copy;
-    return static_cast<graphics::FFLogicOp>(op - GL_CLEAR);
+::vitreo::graphics::FFLogicOp gl_logic_op(u32 op) noexcept {
+    if (op < GL_CLEAR || op > GL_SET) return ::vitreo::graphics::FFLogicOp::Copy;
+    return static_cast<::vitreo::graphics::FFLogicOp>(op - GL_CLEAR);
 }
 
 bool gl_front_counter_clockwise(u32 front_face) noexcept { return front_face == GL_CCW; }
 
-double gl_depth_resolution(graphics::PixelFormat depth_format) noexcept {
+double gl_depth_resolution(::vitreo::graphics::PixelFormat depth_format) noexcept {
     switch (depth_format) {
-    case graphics::PixelFormat::D16Unorm: return 1.0 / 65535.0;
-    case graphics::PixelFormat::Unknown: return 0.0;
+    case ::vitreo::graphics::PixelFormat::D16Unorm: return 1.0 / 65535.0;
+    case ::vitreo::graphics::PixelFormat::Unknown: return 0.0;
     default: return std::ldexp(1.0, -24);   // D32Float(_S8Uint)
     }
 }
@@ -99,18 +99,18 @@ u64 GlRasterState::pipeline_key() const noexcept {
     return mix(h, color_write_mask);
 }
 
-void GlRasterState::apply(graphics::BackendPipelineDesc& desc, u32 color_count) const {
+void GlRasterState::apply(::vitreo::graphics::BackendPipelineDesc& desc, u32 color_count) const {
     desc.blend_enabled = blend;
     desc.source_blend = desc.source_blend_alpha = source;
     desc.destination_blend = desc.destination_blend_alpha = destination;
-    desc.blend_operation = desc.blend_operation_alpha = graphics::BackendBlendOperation::Add;
+    desc.blend_operation = desc.blend_operation_alpha = ::vitreo::graphics::BackendBlendOperation::Add;
     desc.independent_blend_enabled = false;   // one GL blend function for every buffer (4.1.6)
     desc.color_write_mask = color_write_mask;
     desc.color_write_masks.fill(color_count != 0 ? color_write_mask : 0u);
 }
 
-void GlRasterState::apply(graphics::BackendDrawCall& call) const {
-    graphics::apply_depth_stencil_desc(call, depth_stencil);
+void GlRasterState::apply(::vitreo::graphics::BackendDrawCall& call) const {
+    ::vitreo::graphics::apply_depth_stencil_desc(call, depth_stencil);
     call.stencil_reference = stencil_reference;
     call.cull_mode = cull;
     call.front_counter_clockwise = front_counter_clockwise;
@@ -120,7 +120,7 @@ void GlRasterState::apply(graphics::BackendDrawCall& call) const {
 
 bool GlRasterState::operator==(const GlRasterState& o) const noexcept {
     return blend == o.blend && source == o.source && destination == o.destination &&
-           color_write_mask == o.color_write_mask && graphics::same_depth_stencil_desc(depth_stencil, o.depth_stencil) &&
+           color_write_mask == o.color_write_mask && ::vitreo::graphics::same_depth_stencil_desc(depth_stencil, o.depth_stencil) &&
            stencil_reference == o.stencil_reference && cull == o.cull &&
            front_counter_clockwise == o.front_counter_clockwise && scissor == o.scissor &&
            scissor_rect == o.scissor_rect;
@@ -145,7 +145,7 @@ void gl_raster_state(const GlState& s, const GlPassLayout& layout, const GlDrawa
 
     // 4.1.5: without a depth buffer the test always passes; disabled, the
     // comparison and the depth update are bypassed.
-    const bool has_depth = layout.depth_format != graphics::PixelFormat::Unknown;
+    const bool has_depth = layout.depth_format != ::vitreo::graphics::PixelFormat::Unknown;
     if (has_depth && s.enabled(GlCap::DepthTest)) {
         out.depth_stencil.depth_test_enabled = true;
         out.depth_stencil.depth_compare = gl_compare(s.depth_buffer.func);
@@ -159,7 +159,7 @@ void gl_raster_state(const GlState& s, const GlPassLayout& layout, const GlDrawa
         out.depth_stencil.stencil_test_enabled = true;
         out.depth_stencil.stencil_read_mask = static_cast<u8>(st.value_mask & kStencilMax);
         out.depth_stencil.stencil_write_mask = static_cast<u8>(st.writemask & kStencilMax);
-        graphics::BackendStencilFaceDesc face{};
+        ::vitreo::graphics::BackendStencilFaceDesc face{};
         face.compare = gl_compare(st.func);
         face.stencil_fail = gl_stencil_op(st.fail);
         face.depth_fail = gl_stencil_op(st.pass_depth_fail);
@@ -172,9 +172,9 @@ void gl_raster_state(const GlState& s, const GlPassLayout& layout, const GlDrawa
     // the caller drops them, the backend cannot).
     out.front_counter_clockwise = gl_front_counter_clockwise(s.polygon.front_face);
     if (s.enabled(GlCap::CullFace)) {
-        out.cull = s.polygon.cull_face_mode == GL_FRONT  ? graphics::BackendCullMode::Front
-                   : s.polygon.cull_face_mode == GL_BACK ? graphics::BackendCullMode::Back
-                                                         : graphics::BackendCullMode::None;
+        out.cull = s.polygon.cull_face_mode == GL_FRONT  ? ::vitreo::graphics::BackendCullMode::Front
+                   : s.polygon.cull_face_mode == GL_BACK ? ::vitreo::graphics::BackendCullMode::Back
+                                                         : ::vitreo::graphics::BackendCullMode::None;
     }
 
     // 4.1.2: the scissor box, in window coordinates (y up).

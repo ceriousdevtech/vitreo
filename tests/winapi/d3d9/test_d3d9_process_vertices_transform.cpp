@@ -212,7 +212,7 @@ TEST_F(D3D9ManagerTest, ProcessVerticesProgrammableCrsAndRelativeConst) {
         0x80000000u | reg(0) | 0u | SWZ_XYZW,
         46u | (2u << 24), DST_X | reg(ADDR) | 0u, // mova a0.x, c4.x
         0x80000000u | reg(2) | 4u | SWZ_XXXX,
-        // mov oPos.w, c2[a0.x] — a0.x=1 → c3; write .w = 1
+        // mov oPos.w, c2[a0.x] -- a0.x=1 → c3; write .w = 1
         1u | (3u << 24), DST_W | reg(4) | 0u,
         0x80000000u | reg(2) | 2u | SWZ_XYZW | REL,
         0x80000000u | reg(ADDR) | 0u | SWZ_XXXX,

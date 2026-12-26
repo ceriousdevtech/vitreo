@@ -33,19 +33,19 @@ class GraphicsBackendDevice;
 struct Sm3Shader;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 /// Copied D3D9 draw inputs plus backends resolved on T1. The worker must not
 /// find() COM objects or read live DeviceState.
 struct D3d9DrawSnapshot {
     D3D9Manager* manager{nullptr};
-    graphics::GraphicsBackendDevice* backend{nullptr};
-    graphics::BackendRenderPass* render_pass{nullptr};
-    graphics::BackendTexture2D* white_texture{nullptr};
-    graphics::BackendTexture2D* rt_color{nullptr};
-    std::array<graphics::BackendTexture2D*, 4> rt_colors{};
+    ::vitreo::graphics::GraphicsBackendDevice* backend{nullptr};
+    ::vitreo::graphics::BackendRenderPass* render_pass{nullptr};
+    ::vitreo::graphics::BackendTexture2D* white_texture{nullptr};
+    ::vitreo::graphics::BackendTexture2D* rt_color{nullptr};
+    std::array<::vitreo::graphics::BackendTexture2D*, 4> rt_colors{};
     std::array<unsigned, 4> rt_color_slices{};
-    graphics::BackendTexture2D* rt_depth{nullptr};
+    ::vitreo::graphics::BackendTexture2D* rt_depth{nullptr};
 
     bool indexed{false};
     u32 primitive_type{0};
@@ -93,7 +93,7 @@ struct D3d9DrawSnapshot {
     std::array<u8, D3DMATERIAL9_SIZE> material{};
 
     /// Used programmable constants only (`float_constant_count` / int / bool).
-    /// Fixed-function packing reads transforms, material, and lights — not these.
+    /// Fixed-function packing reads transforms, material, and lights -- not these.
     std::vector<float> vs_const_f;
     std::vector<float> ps_const_f;
     std::vector<i32> vs_const_i;
@@ -102,8 +102,8 @@ struct D3d9DrawSnapshot {
     std::vector<u32> ps_const_b;
 
     /// Borrowed from retained IDirect3D*Shader9 objects. Worker reads only.
-    const graphics::Sm3Shader* vs_translated{nullptr};
-    const graphics::Sm3Shader* ps_translated{nullptr};
+    const ::vitreo::graphics::Sm3Shader* vs_translated{nullptr};
+    const ::vitreo::graphics::Sm3Shader* ps_translated{nullptr};
     const u32* ps_bytecode{nullptr};
     usize ps_bytecode_size{0};
 
@@ -116,16 +116,16 @@ struct D3d9DrawSnapshot {
         u32 offset{0};
         u32 stride{0};
         u32 frequency{1};
-        graphics::BackendBuffer* backend{nullptr};
+        ::vitreo::graphics::BackendBuffer* backend{nullptr};
     };
     std::array<StreamSnap, D3D9_MAX_STREAMS> streams{};
-    graphics::BackendBuffer* index_backend{nullptr};
+    ::vitreo::graphics::BackendBuffer* index_backend{nullptr};
     u32 index_format{0};
 
     struct TextureSnap {
         u32 com_id{0};
-        graphics::BackendTexture2D* tex2d{nullptr};
-        graphics::BackendTexture3D* tex3d{nullptr};
+        ::vitreo::graphics::BackendTexture2D* tex2d{nullptr};
+        ::vitreo::graphics::BackendTexture3D* tex3d{nullptr};
         u32 width{0};
         u32 height{0};
         bool missing_backing{false};
@@ -142,17 +142,20 @@ struct D3d9DrawSnapshot {
 /// pass (EndPass only) then records the GPU clear. No wait_encoded.
 struct D3d9ClearSnapshot {
     D3D9Manager* manager{nullptr};
-    graphics::BackendSwapChain* swap_chain{nullptr};
-    graphics::BackendTexture2D* rt_color{nullptr};
-    std::array<graphics::BackendTexture2D*, 4> rt_colors{};
+    ::vitreo::graphics::BackendSwapChain* swap_chain{nullptr};
+    ::vitreo::graphics::BackendTexture2D* rt_color{nullptr};
+    std::array<::vitreo::graphics::BackendTexture2D*, 4> rt_colors{};
     std::array<unsigned, 4> rt_color_slices{};
-    std::unique_ptr<graphics::BackendRenderPass> pass_to_end;
+    std::unique_ptr<::vitreo::graphics::BackendRenderPass> pass_to_end;
 
     u32 flags{0};
     std::array<float, 4> color{};
     float depth{1.0f};
     u32 stencil{0};
     bool to_back_buffer{false};
+    /// A depth clear goes to the swap chain's depth (the automatic depth
+    /// stencil is bound) rather than to a surface's own.
+    bool swap_chain_depth{false};
 
     /// Clear only these rectangles (x, y, width, height in render-target
     /// pixels): the viewport, clipped by pRects and the scissor rectangle.
@@ -165,7 +168,7 @@ struct D3d9ClearSnapshot {
     std::array<unsigned, 4> color_texel_bytes{};
     std::array<unsigned, 4> rt_color_levels{};
     /// Depth/stencil texture for a partial ZBUFFER/STENCIL clear.
-    graphics::BackendTexture2D* depth_target{nullptr};
+    ::vitreo::graphics::BackendTexture2D* depth_target{nullptr};
 
     std::vector<u32> retained;
 };
@@ -173,8 +176,8 @@ struct D3d9ClearSnapshot {
 /// Full-rect GPU ColorFill. CPU ColorFill stays on T1 (guest pixels).
 struct D3d9ColorFillSnapshot {
     D3D9Manager* manager{nullptr};
-    graphics::BackendTexture2D* backend{nullptr};
-    std::unique_ptr<graphics::BackendRenderPass> pass_to_end;
+    ::vitreo::graphics::BackendTexture2D* backend{nullptr};
+    std::unique_ptr<::vitreo::graphics::BackendRenderPass> pass_to_end;
     std::array<float, 4> color{};
     unsigned mip_level{0};
     unsigned slice{0};
@@ -198,7 +201,7 @@ public:
     /// If T1 is the AppKit main thread, pump the run loop before waiting.
     void flush();
 
-    /// Same wait as flush for this slice (no GPU wait — that stays on Metal).
+    /// Same wait as flush for this slice (no GPU wait -- that stays on Metal).
     void drain();
 
     void shutdown();
@@ -206,9 +209,9 @@ public:
     /// Worker-owned PSO cache. Call only after drain, from T1.
     void clear_pipeline_cache();
 
-    [[nodiscard]] graphics::BackendPipeline* cached_pipeline(u64 key);
+    [[nodiscard]] ::vitreo::graphics::BackendPipeline* cached_pipeline(u64 key);
     void store_pipeline(u64 key,
-                        std::unique_ptr<graphics::BackendPipeline> pipeline);
+                        std::unique_ptr<::vitreo::graphics::BackendPipeline> pipeline);
 
     /// COM ids the worker finished with; T1 must Release them.
     std::vector<u32> take_completed_retains();
@@ -228,7 +231,7 @@ private:
     std::condition_variable m_cv;
     std::vector<D3d9CsOp> m_queue;
     std::vector<u32> m_completed_retains;
-    std::unordered_map<u64, std::unique_ptr<graphics::BackendPipeline>>
+    std::unordered_map<u64, std::unique_ptr<::vitreo::graphics::BackendPipeline>>
         m_pipelines;
     std::thread m_thread;
     std::atomic<bool> m_running{true};
@@ -240,4 +243,4 @@ private:
     u64 m_done_gen{0};
 };
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

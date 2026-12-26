@@ -7,13 +7,14 @@
 #include "ipc/process_handle.hpp"
 #include "ipc/process_session.hpp"
 #include "platform/macos/elevation_authorization.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include <vitreo/diagnostics.hpp>
 
 #include <charconv>
 #include <optional>
 #include <string>
 #include <string_view>
+#include "core/base/status_log.hpp"
 
 namespace vitreo::cli {
 
@@ -152,6 +153,7 @@ CommandResult RunCommand::execute(const ParsedArgs& args) {
                 static_cast<int>(winapi::error_codes::ERROR_INVALID_PARAMETER));
         }
     }
+    ipc::set_worker_exit_channel(guest_exit_code_fd);
     assign_launch_identity(config, args);
     config.verbose = args.verbose || args.trace;
     auto parse_u64_option = [](const std::optional<std::string>& value,
@@ -238,6 +240,7 @@ CommandResult RunCommand::execute(const ParsedArgs& args) {
     if (args.inherited_mappings.has_value()) {
         config.inherited_mappings = args.inherited_mappings.value();
     }
+    if (args.inherited_jobs) config.inherited_jobs = *args.inherited_jobs;
     config.guest_service_arguments_utf16 =
         args.guest_service_arguments_utf16;
 
@@ -286,8 +289,7 @@ CommandResult RunCommand::execute(const ParsedArgs& args) {
     // exits. Host wait status alone truncates to 8 bits.
     const bool has_guest_parent = guest_exit_code_fd >= 0;
     if (guest_exit_code_fd >= 0) {
-        ipc::publish_windows_exit_code(
-            guest_exit_code_fd, static_cast<u32>(result.exit_code));
+        ipc::publish_worker_exit_code(static_cast<u32>(result.exit_code));
         guest_exit_code_fd = -1;
     }
 
@@ -299,11 +301,16 @@ CommandResult RunCommand::execute(const ParsedArgs& args) {
     process_session.wait_for_workers(/*grace=*/!has_guest_parent);
 
     if (result.success) {
-        std::string msg = "Execution completed exit_code=" +
-                          std::to_string(result.exit_code);
-        if (result.instructions_executed > 0) {
-            msg += " (" + std::to_string(result.instructions_executed) +
-                   " instructions)";
+        // The completion line is status (status_log.hpp): printed to stdout
+        // after the guest's own output, so without logging on it would be
+        // mixed into anything piped from the guest.
+        std::string msg;
+        if (::vitreo::diagnostics::log_enabled()) {
+            msg = "Execution completed exit_code=" + std::to_string(result.exit_code);
+            if (result.instructions_executed > 0) {
+                msg += " (" + std::to_string(result.instructions_executed) +
+                       " instructions)";
+            }
         }
         // Preserve the guest ExitProcess code as the host status (low 8 bits
         // visible to wait(2); full DWORD goes through the exit-code pipe).

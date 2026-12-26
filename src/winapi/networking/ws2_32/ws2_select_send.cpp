@@ -7,8 +7,8 @@
 
 #include "winapi/networking/ws2_32/ws2_32.hpp"
 #include "winapi/networking/ws2_32/ws2_32_internal.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -39,7 +39,87 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ws2_32 {
+
+namespace {
+
+/// Turn the host's answer about datagram sockets into Winsock's: readable for
+/// the report of an undeliverable datagram (ws2_udp_unreach_probe select), not
+/// for the host's own error on a connected socket. Returns the change to the
+/// number of sockets with an answer.
+int settle_datagrams(Ws2Manager& mgr, std::span<const u32> guests,
+                     std::vector<pollfd>& pfds) {
+    int change = 0;
+    for (usize i = 0; i < guests.size(); ++i) {
+        pollfd& p = pfds[i];
+        if ((p.events & POLLIN) == 0) continue;
+        const bool before = p.revents != 0;
+        if ((p.revents & POLLIN) == 0) {
+            if (mgr.datagram_errors().pending(guests[i]) != 0) p.revents |= POLLIN;
+        } else if (mgr.datagram_errors().tracked(guests[i]) &&
+                   !ws2_datagram_readable(mgr, guests[i], p.fd)) {
+            p.revents = static_cast<short>(p.revents & ~POLLIN);
+        }
+        change += static_cast<int>(p.revents != 0) - static_cast<int>(before);
+    }
+    return change;
+}
+
+/// poll() for select: also ends when another thread closes one of the sockets,
+/// which the host's poll() does not notice, or a datagram proves undeliverable.
+/// Returns poll()'s result; after a close the caller finds the socket's
+/// descriptor gone.
+int wait_for_select(Ws2Manager& mgr, std::span<const u32> guests,
+                    std::vector<pollfd>& pfds, int timeout_ms) {
+    if (timeout_ms == 0) {
+        const int rc = ::poll(pfds.data(), static_cast<nfds_t>(pfds.size()), 0);
+        return rc < 0 ? rc : rc + settle_datagrams(mgr, guests, pfds);
+    }
+    using Clock = std::chrono::steady_clock;
+    const bool forever = timeout_ms < 0;
+    const auto deadline =
+        Clock::now() + std::chrono::milliseconds(forever ? 0 : timeout_ms);
+    // Something to report that the host's poll() would sleep through.
+    const auto changed = [&] {
+        for (usize i = 0; i < guests.size(); ++i) {
+            if (mgr.get_native_fd(guests[i]) != pfds[i].fd) return true;
+            if ((pfds[i].events & POLLIN) != 0 &&
+                mgr.datagram_errors().pending(guests[i]) != 0) {
+                return true;
+            }
+        }
+        return false;
+    };
+    SocketWaiters::Wait wait(mgr.socket_waiters(), guests);
+    pfds.push_back(pollfd{wait.fd(), POLLIN, 0});
+    bool look_only = changed();
+    int step_ms = look_only ? 0 : timeout_ms;
+    int rc = 0;
+    for (;;) {
+        const bool stepping = wait.fd() < 0 && step_ms != 0 &&
+                              (step_ms < 0 || step_ms > SocketWaiters::kNoPipeStepMs);
+        rc = ::poll(pfds.data(), static_cast<nfds_t>(pfds.size()),
+                    stepping ? SocketWaiters::kNoPipeStepMs : step_ms);
+        if (rc < 0) break;
+        const bool timed_out = rc == 0 && !stepping && !look_only;
+        if (pfds.back().revents != 0) {
+            wait.clear();
+            --rc;
+        }
+        rc += settle_datagrams(mgr, guests, pfds);
+        if (rc > 0 || timed_out || changed()) break;
+        look_only = false;
+        step_ms = forever ? -1
+                          : static_cast<int>(std::max<i64>(
+                                0, std::chrono::ceil<std::chrono::milliseconds>(
+                                       deadline - Clock::now())
+                                       .count()));
+    }
+    pfds.pop_back();
+    return rc;
+}
+
+} // namespace
 
 void ws2::impl_select(Marshaler& m, Ws2Manager& mgr) {
     if (!require_winsock(mgr, m, Ws2NotInitReturn::SocketError)) return;
@@ -93,7 +173,7 @@ void ws2::impl_select(Marshaler& m, Ws2Manager& mgr) {
 
     // Windows fd_set layout:
     //   struct { u_int fd_count; SOCKET fd_array[FD_SETSIZE]; }
-    // SOCKET is UINT_PTR — 4 bytes on x86, 8 bytes on x64. On x64 the
+    // SOCKET is UINT_PTR -- 4 bytes on x86, 8 bytes on x64. On x64 the
     // 8-byte alignment of SOCKET inserts 4 bytes of padding after fd_count,
     // so fd_array begins at offset 8 with an 8-byte stride. Reading with the
     // x86 layout (offset 4, stride 4) on a 64-bit guest yields the padding
@@ -114,6 +194,7 @@ void ws2::impl_select(Marshaler& m, Ws2Manager& mgr) {
         bool ready_r = false;
         bool ready_w = false;
         bool ready_x = false;
+        bool closed = false;  // by another thread, while this call waits
     };
     std::vector<SelectInterest> interests;
     interests.reserve(64);
@@ -122,7 +203,7 @@ void ws2::impl_select(Marshaler& m, Ws2Manager& mgr) {
             if (it.guest == guest) return it;
         }
         interests.push_back(SelectInterest{guest, fd, false, false, false,
-                                           false, false, false});
+                                           false, false, false, false});
         return interests.back();
     };
 
@@ -172,13 +253,16 @@ void ws2::impl_select(Marshaler& m, Ws2Manager& mgr) {
     }
 
     std::vector<pollfd> pfds;
-    pfds.reserve(interests.size());
+    pfds.reserve(interests.size() + 1);
+    std::vector<u32> guests;
+    guests.reserve(interests.size());
     for (const auto& sel : interests) {
         short ev = 0;
         if (sel.want_r) ev = static_cast<short>(ev | POLLIN);
         if (sel.want_w) ev = static_cast<short>(ev | POLLOUT);
         if (sel.want_x) ev = static_cast<short>(ev | POLLPRI);
         pfds.push_back(pollfd{sel.fd, ev, 0});
+        guests.push_back(sel.guest);
     }
 
     // A nonzero timeout waits floor(timeout) + 1 ms on Windows, so every
@@ -200,7 +284,9 @@ void ws2::impl_select(Marshaler& m, Ws2Manager& mgr) {
     const bool perf = ws2_perf_enabled();
     auto select_start = std::chrono::steady_clock::time_point{};
     if (perf) select_start = std::chrono::steady_clock::now();
-    int prc = ::poll(pfds.data(), static_cast<nfds_t>(pfds.size()), timeout_ms);
+    const IoPendingScope in_socket_request;  // GetThreadIOPendingFlag: may block
+    const int prc = wait_for_select(mgr, guests, pfds, timeout_ms);
+    bool any_closed = false;
     if (perf) {
         s_ws2_perf_stats.select_calls.fetch_add(1, std::memory_order_relaxed);
         s_ws2_perf_stats.select_wait_ns.fetch_add(
@@ -217,6 +303,10 @@ void ws2::impl_select(Marshaler& m, Ws2Manager& mgr) {
     int rc = 0;
     for (usize i = 0; i < interests.size(); ++i) {
         auto& sel = interests[i];
+        if (timeout_ms != 0 && mgr.get_native_fd(sel.guest) != sel.fd) {
+            sel.closed = any_closed = true;
+            continue;
+        }
         const short re = pfds[i].revents;
         if (sel.want_r && (re & (POLLIN | POLLHUP | POLLERR))) {
             sel.ready_r = true;
@@ -268,6 +358,12 @@ void ws2::impl_select(Marshaler& m, Ws2Manager& mgr) {
         if (sel.ready_r) ++rc;
         if (sel.ready_w) ++rc;
         if (sel.ready_x) ++rc;
+        // A socket closed during the wait is reported in the read set, asked
+        // for there or not; without a read set nothing is left to report it in
+        // and the call fails with every set emptied (ws2_poll_probe
+        // *_select_closed_while_waiting, tcp_select_write_closed_with_idle_read,
+        // tcp_select_write_closed, *_select_except_closed).
+        if (sel.closed && read_ptr != 0) ++rc;
     }
 
     auto write_fd_set_back = [&](GuestAddr ptr, bool want_r, bool want_w,
@@ -293,6 +389,11 @@ void ws2::impl_select(Marshaler& m, Ws2Manager& mgr) {
                 break;
             }
         }
+        if (want_r) {
+            for (const auto& sel : interests) {
+                if (sel.closed) ready_socks.push_back(sel.guest);
+            }
+        }
         const u32 new_count = static_cast<u32>(ready_socks.size());
         (void)m.write_u32(ptr, new_count);
         for (u32 i = 0; i < new_count; ++i) {
@@ -308,6 +409,11 @@ void ws2::impl_select(Marshaler& m, Ws2Manager& mgr) {
     (void)write_fd_set_back(write_ptr, false, true, false);
     (void)write_fd_set_back(except_ptr, false, false, true);
 
+    if (rc == 0 && any_closed) {
+        mgr.set_last_error(WSAENOTSOCK);
+        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
+        return;
+    }
     m.set_return(static_cast<u64>(static_cast<u32>(rc)));
 }
 
@@ -490,7 +596,11 @@ void ws2::impl_send(Marshaler& m, Ws2Manager& mgr) {
     }
     
     int native_send_flags = 0;
-    if (const u32 ferr = check_send_flags(flags, &native_send_flags)) {
+    // A datagram socket has no out-of-band data (send_flags f=0x1).
+    const u32 ferr = (flags & kWinMsgOob) != 0 && mgr.datagram_errors().tracked(guest_socket)
+                         ? WSAEOPNOTSUPP
+                         : check_send_flags(flags, &native_send_flags);
+    if (ferr != 0) {
         mgr.set_last_error(ferr);
         m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
         return;
@@ -498,7 +608,9 @@ void ws2::impl_send(Marshaler& m, Ws2Manager& mgr) {
     const bool perf = ws2_perf_enabled();
     auto send_start = std::chrono::steady_clock::time_point{};
     if (perf) send_start = std::chrono::steady_clock::now();
-    ssize_t rc = ::send(native_fd, host_buf.data(), static_cast<size_t>(len), native_send_flags);
+    const IoPendingScope in_socket_request;  // GetThreadIOPendingFlag: may block
+    const ssize_t rc = ws2_host_send(mgr, guest_socket, native_fd, host_buf.data(),
+                                     static_cast<size_t>(len), native_send_flags);
     if (perf) {
         s_ws2_perf_stats.send_calls.fetch_add(1, std::memory_order_relaxed);
         s_ws2_perf_stats.send_wait_ns.fetch_add(
@@ -531,4 +643,4 @@ void ws2::impl_send(Marshaler& m, Ws2Manager& mgr) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ws2_32

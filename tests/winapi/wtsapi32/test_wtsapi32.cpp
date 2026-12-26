@@ -7,11 +7,11 @@
 #include <core/memory/guest_memory.hpp>
 #include <winapi/kernel32/environment/environment.hpp>
 #include <winapi/kernel32/memory/global_local.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/memory/memory.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/system/ntdll/vm/memory.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/system/wtsapi32/wtsapi32.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 
 using namespace vitreo;
 using namespace vitreo::winapi;

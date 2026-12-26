@@ -7,8 +7,9 @@
 
 #include "winapi/networking/ws2_32/ws2_32.hpp"
 #include "winapi/networking/ws2_32/ws2_32_internal.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/networking/networking_switches.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/hwnd_registry.hpp"
 #include "ipc/ipc_gate.hpp"
@@ -41,7 +42,7 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ws2_32 {
 
 void ws2::impl_WSAStartup(Marshaler& m, Ws2Manager& mgr) {
     // int WSAStartup(WORD wVersionRequested, LPWSADATA lpWSAData)
@@ -165,6 +166,18 @@ void ws2::impl_bind(Marshaler& m, Ws2Manager& mgr) {
     u16 port = 0;
     format_mapped_sockaddr(mapped, addr_str, sizeof(addr_str), &port);
 
+    // A group is not an address of this machine (ws2_multicast_probe
+    // bind_group); the host would take it.
+    if ((mapped.ss.ss_family == AF_INET &&
+         IN_MULTICAST(ntohl(reinterpret_cast<const sockaddr_in*>(&mapped.ss)->sin_addr.s_addr))) ||
+        (mapped.ss.ss_family == AF_INET6 &&
+         IN6_IS_ADDR_MULTICAST(
+             &reinterpret_cast<const sockaddr_in6*>(&mapped.ss)->sin6_addr))) {
+        mgr.set_last_error(WSAEADDRNOTAVAIL);
+        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
+        return;
+    }
+
     // Windows address-sharing rules the host does not share (ws2_opts_probe
     // rebind / rebind_any, measured for UDP and TCP alike):
     //  - a wildcard bind on a port another socket holds for a specific
@@ -256,6 +269,7 @@ void ws2::impl_bind(Marshaler& m, Ws2Manager& mgr) {
         mgr.update_socket_state(guest_socket, [](Ws2Manager::SocketState& x) {
             x.bound_by_connect = false;
         });
+        if (!wildcard) ws2_multicast_from_bound_address(native_fd);
         m.set_return(0);
     }
 }
@@ -326,6 +340,12 @@ void ws2::impl_getpeername(Marshaler& m, Ws2Manager& mgr) {
     }
     const u32 guest_namelen = nr.value();
 
+    if (mgr.socket_state(guest_socket).connect_context_pending) {
+        mgr.set_last_error(WSAENOTCONN);
+        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
+        return;
+    }
+
     struct sockaddr_storage ss{};
     socklen_t sslen = sizeof(ss);
     int rc = ::getpeername(native_fd, reinterpret_cast<struct sockaddr*>(&ss),
@@ -372,6 +392,7 @@ void ws2::impl_getpeername(Marshaler& m, Ws2Manager& mgr) {
     (void)m.write_u32(namelen_ptr, written);
 
     VITREO_TRACE("[ws2_32] getpeername(socket=0x%x) -> success\n", guest_socket);
+    mgr.set_last_error(0);
     m.set_return(0);
 }
 
@@ -464,6 +485,7 @@ void ws2::impl_getsockname(Marshaler& m, Ws2Manager& mgr) {
         VITREO_TRACE("[ws2_32] getsockname(socket=0x%x) -> family=%u\n",
                      guest_socket, static_cast<unsigned>(ss.ss_family));
     }
+    mgr.set_last_error(0);
     m.set_return(0);
 }
 
@@ -518,7 +540,7 @@ void ws2::impl_listen(Marshaler& m, Ws2Manager& mgr) {
         port = ntohs(reinterpret_cast<sockaddr_in6*>(&local)->sin6_port);
     }
     if (port == 0) {
-        // Not bound with bind() — Learn WSAEINVAL (Darwin would auto-bind).
+        // Not bound with bind() -- Learn WSAEINVAL (Darwin would auto-bind).
         mgr.set_last_error(WSAEINVAL);
         m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
         return;
@@ -608,6 +630,7 @@ void ws2::impl_accept(Marshaler& m, Ws2Manager& mgr) {
     struct sockaddr_storage ss{};
     socklen_t sslen = sizeof(ss);
 
+    const IoPendingScope in_socket_request;  // GetThreadIOPendingFlag: may block
     int new_fd = ::accept(native_fd, reinterpret_cast<struct sockaddr*>(&ss), &sslen);
     // Learn WSAEventSelect: accept and WSAAccept re-enable FD_ACCEPT, whatever
     // they return; a connection still pending is recorded again.
@@ -698,7 +721,7 @@ void ws2::impl_shutdown(Marshaler& m, Ws2Manager& mgr) {
     //    after SD_BOTH -- though Darwin refuses a repeated host shutdown;
     //  - a stream that never connected (unconnected, listening) is
     //    WSAENOTCONN.
-    // The direction is latched BEFORE the host shutdown: SHUT_RD makes the
+    // The direction is latched before the host shutdown: SHUT_RD makes the
     // host socket read as EOF at once, and a pending overlapped receive must
     // see the latch rather than that EOF (ws2_ovres_probe
     // shutdown_rd_under_recv: the receive stays pending).
@@ -732,6 +755,8 @@ void ws2::impl_shutdown(Marshaler& m, Ws2Manager& mgr) {
                 st.shut_rd = before.shut_rd;
                 st.shut_wr = before.shut_wr;
             });
+            // A receive parked on the latch is served again.
+            mgr.wake_socket_io(guest_socket);
             VITREO_TRACE("[ws2_32] shutdown -> error %u\n", wsa_err);
             mgr.set_last_error(wsa_err);
             m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
@@ -746,7 +771,7 @@ void ws2::impl_shutdown(Marshaler& m, Ws2Manager& mgr) {
 void ws2::impl_WSASendDisconnect(Marshaler& m, Ws2Manager& mgr) {
     // int WSASendDisconnect(SOCKET s, LPWSABUF lpOutboundDisconnectData)
     // Learn: equivalent to shutdown(SD_SEND); native TCP/IP does not support
-    // disconnect data (XP1_DISCONNECT_DATA) — non-empty out data -> WSAEOPNOTSUPP.
+    // disconnect data (XP1_DISCONNECT_DATA) -- non-empty out data -> WSAEOPNOTSUPP.
     const u32 guest_socket = static_cast<u32>(m.arg(0));
     const GuestAddr data_ptr = m.arg_ptr(1);
     const int native_fd = mgr.get_native_fd(guest_socket);
@@ -788,8 +813,7 @@ namespace {
 /// counters cover neither, so a failure to reach any relay had no evidence
 /// either way. touch /tmp/vitreo-net-stats to enable.
 void udp_census(const char* what, long long rc, unsigned wsa_error) {
-    static const bool enabled = ::access("/tmp/vitreo-net-stats", F_OK) == 0;
-    if (!enabled) return;
+    if (!switches::networking::net_stats_marker.present()) return;
     static std::atomic<unsigned long long> sends{0};
     static std::atomic<unsigned long long> send_errors{0};
     static std::atomic<unsigned long long> recvs{0};
@@ -803,7 +827,7 @@ void udp_census(const char* what, long long rc, unsigned wsa_error) {
     }
     const unsigned long long seen = total.fetch_add(1) + 1;
     // Also write on the first call: a relay probe may be a handful of
-    // packets, and a modulo-only trigger then produces no file at all —
+    // packets, and a modulo-only trigger then produces no file at all --
     // indistinguishable from "the entry point is never called".
     if (seen != 1ull && (seen % 200ull) != 0ull) return;
     char path[128];
@@ -920,14 +944,25 @@ void ws2::impl_recvfrom(Marshaler& m, Ws2Manager& mgr) {
     socklen_t sslen = sizeof(ss);
     ssize_t rc = 0;
     bool truncated = false;
+    // The source address, as a Windows sockaddr_in / sockaddr_in6.
+    const auto publish_from = [&](const sockaddr_storage& from) {
+        if (!from_ptr || !fromlen_ptr) return;
+        const u32 capacity = m.read_u32(fromlen_ptr).value_or(0);
+        if (capacity == 0) return;
+        const u32 written = write_win_sockaddr(m, from_ptr, capacity, from);
+        if (written != 0) (void)m.write_u32(fromlen_ptr, written);
+    };
 
     if (datagram) {
         auto dg = recv_datagram_msg(
-            native_fd, host_len > 0 ? host_buf.data() : nullptr, host_len,
+            mgr, guest_socket, native_fd, host_len > 0 ? host_buf.data() : nullptr, host_len,
             native_rf_flags, from_ptr != 0);
         if (dg.failed) {
             u32 wsa_err = ws2_io_error(mgr, guest_socket, native_fd, dg.sys_errno, false);
             udp_census("recvfrom", -1, wsa_err);
+            // The report of an undeliverable datagram names its destination
+            // (ws2_udp_unreach_probe after_peek).
+            if (dg.from_len != 0) publish_from(dg.from);
             mgr.set_last_error(wsa_err);
             mgr.reenable_fd_read(guest_socket, native_fd);
             m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
@@ -938,6 +973,7 @@ void ws2::impl_recvfrom(Marshaler& m, Ws2Manager& mgr) {
         ss = dg.from;
         sslen = dg.from_len;
     } else {
+        const IoPendingScope in_socket_request;  // GetThreadIOPendingFlag: may block
         rc = ::recvfrom(native_fd, host_buf.data(), host_len,
                         native_rf_flags,
                         from_ptr ? reinterpret_cast<struct sockaddr*>(&ss) : nullptr,
@@ -968,18 +1004,7 @@ void ws2::impl_recvfrom(Marshaler& m, Ws2Manager& mgr) {
         }
     }
 
-    // Write source address to guest (Windows sockaddr_in / sockaddr_in6)
-    if (from_ptr && fromlen_ptr) {
-        u32 guest_fromlen = 0;
-        auto nr = m.read_u32(fromlen_ptr);
-        if (nr.is_ok()) guest_fromlen = nr.value();
-        if (guest_fromlen > 0) {
-            u32 written = write_win_sockaddr(m, from_ptr, guest_fromlen, ss);
-            if (written != 0) {
-                (void)m.write_u32(fromlen_ptr, written);
-            }
-        }
-    }
+    publish_from(ss);
 
     if (truncated) {
         mgr.set_last_error(WSAEMSGSIZE);
@@ -1059,6 +1084,7 @@ void ws2::impl_sendto(Marshaler& m, Ws2Manager& mgr) {
             m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
             return;
         }
+        const IoPendingScope in_socket_request;  // GetThreadIOPendingFlag: may block
         ssize_t rc = ::send(native_fd, host_buf.data(), static_cast<size_t>(len),
                             native_st_flags);
         if (rc < 0) {
@@ -1089,7 +1115,7 @@ void ws2::impl_sendto(Marshaler& m, Ws2Manager& mgr) {
     MappedSockaddr mapped{};
     struct sockaddr* dest_addr = nullptr;
     socklen_t dest_len = 0;
-    if (!to_ptr) {
+    if (!to_ptr || tolen == 0) {  // to_null, to_other_len0
         sockaddr_storage peer{};
         socklen_t peer_len = sizeof(peer);
         if (::getpeername(native_fd, reinterpret_cast<sockaddr*>(&peer),
@@ -1192,44 +1218,24 @@ void ws2::impl_sendto(Marshaler& m, Ws2Manager& mgr) {
         dest_len = mapped.len;
     }
 
-    // Connected UDP + destination: Darwin returns EISCONN if still associated.
-    // Learn: `to` overrides for that datagram only. Dissociate, sendto, restore.
-    // On Darwin, connect(AF_UNSPEC) returns EAFNOSUPPORT/EINVAL but still clears
-    // the peer (getpeername -> ENOTCONN); ignore the connect return code.
-    sockaddr_storage saved_peer{};
-    socklen_t saved_len = 0;
-    bool restore_peer = false;
-    if (dest_addr != nullptr) {
-        sockaddr_storage peer{};
-        socklen_t peer_len = sizeof(peer);
-        if (::getpeername(native_fd, reinterpret_cast<sockaddr*>(&peer),
-                          &peer_len) == 0) {
-            saved_peer = peer;
-            saved_len = peer_len;
-            sockaddr_in unspec{};
-            unspec.sin_family = AF_UNSPEC;
-#if defined(__APPLE__)
-            unspec.sin_len = static_cast<u8>(sizeof(unspec));
-#endif
-            (void)::connect(native_fd, reinterpret_cast<sockaddr*>(&unspec),
-                            sizeof(unspec));
-            restore_peer = true;
-        }
+    // flags: MSG_DONTROUTE alone; MSG_OOB and MSG_PARTIAL are refused here, not
+    // by send (ws2_udp_connected_sendto_probe flags).
+    if ((flags & (kWinMsgOob | kWinMsgPartial)) != 0) {
+        mgr.set_last_error(WSAEOPNOTSUPP);
+        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
+        return;
     }
-
     int native_st_flags = 0;
     if (const u32 ferr = check_send_flags(flags, &native_st_flags)) {
         mgr.set_last_error(ferr);
         m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
         return;
     }
-    ssize_t rc = ::sendto(native_fd, host_buf.data(), static_cast<size_t>(len),
-                          native_st_flags, dest_addr, dest_len);
+    const IoPendingScope in_socket_request;  // GetThreadIOPendingFlag: may block
+    const ssize_t rc = ws2_host_send(mgr, guest_socket, native_fd, host_buf.data(),
+                                     static_cast<size_t>(len), native_st_flags,
+                                     dest_addr, dest_len);
     const int send_errno = errno;
-    if (restore_peer) {
-        (void)::connect(native_fd, reinterpret_cast<sockaddr*>(&saved_peer),
-                        saved_len);
-    }
     if (rc < 0) {
         u32 wsa_err = ws2_io_error(mgr, guest_socket, native_fd, send_errno, true);
         VITREO_TRACE("[ws2_32] sendto -> SOCKET_ERROR (wsa=%u)\n", wsa_err);
@@ -1301,7 +1307,7 @@ const CatalogEntry* select_provider(int af, int type, int protocol, u32* error) 
 
 void create_guest_socket(Marshaler& m, Ws2Manager& mgr, int af, int type,
                         int protocol) {
-    // Address families are NOT the same numbers on both sides: Windows
+    // Address families are not the same numbers on both sides: Windows
     // AF_INET6 is 23 while macOS uses 30 (AF_INET 2 and AF_UNSPEC 0 /
     // AF_UNIX 1 coincide). Passing an unsupported Windows family through
     // (e.g. AF_BTH=32) would hit Darwin AF_SYSTEM and succeed incorrectly.
@@ -1366,7 +1372,7 @@ void ws2::impl_WSASocketW(Marshaler& m, Ws2Manager& mgr) {
     int type = static_cast<int>(m.arg(1));
     int protocol = static_cast<int>(m.arg(2));
     const GuestAddr info = m.arg_ptr(3);
-    (void)m.arg(4);  // GROUP g — oracle WSASocketW_group1: accepted
+    (void)m.arg(4);  // GROUP g -- oracle WSASocketW_group1: accepted
     const u32 flags = m.arg32(5);
 
     constexpr u32 kWsaFlagOverlapped = 0x01;
@@ -1504,4 +1510,4 @@ void ws2::impl_WSADuplicateSocket(Marshaler& m, Ws2Manager& mgr, bool unicode) {
     m.set_return(0);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ws2_32

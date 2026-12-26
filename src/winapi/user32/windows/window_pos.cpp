@@ -2,7 +2,8 @@
 
 /// @file window_pos.cpp
 /// @brief The window-position engine behind SetWindowPos, MoveWindow,
-/// BringWindowToTop, ShowWindow, CloseWindow/OpenIcon and DeferWindowPos.
+/// BringWindowToTop, ShowWindow, ShowOwnedPopups, CloseWindow/OpenIcon and
+/// DeferWindowPos.
 ///
 /// Contract: Microsoft Learn SetWindowPos, ShowWindow, WINDOWPOS,
 /// WM_WINDOWPOSCHANGING/CHANGED, WM_SHOWWINDOW, DeferWindowPos. Learn names
@@ -22,6 +23,7 @@
 
 #include "winapi/user32/user32_ext.hpp"
 #include "windowing/model/diag_flags.hpp"
+#include "core/base/diag_switches.hpp"
 #include <cstdio>
 #include "winapi/user32/user32_internal.hpp"
 #include "winapi/user32/user32_errors.hpp"
@@ -32,10 +34,10 @@
 #include "winapi/user32/messages/message_send.hpp"
 #include "winapi/user32/painting/painting.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "windowing/model/hwnd_manager.hpp"
-#include "windowing/cocoa/cocoa_bridge.hpp"
 #include "ipc/hwnd_registry.hpp"
+#include "winapi/user32/windows/window_publication.hpp"
 #include "core/memory/guest_memory.hpp"
 
 #include <algorithm>
@@ -44,7 +46,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 namespace {
 
@@ -128,7 +130,7 @@ bool User32ExtManager::apply_set_window_pos(windowing::HWND hwnd,
     // A WndProc can synchronously move another window and then continue
     // reading its own WINDOWPOS/NCCALCSIZE_PARAMS; keep the enclosing
     // transaction's structures as nested stack frames would on Windows.
-    ScratchSave save(m_memory, send_messages ? m_windowpos_scratch : 0);
+    ScratchSave save(m_memory, send_messages ? m_windowpos_scratch.address() : 0);
     SwpTransaction txn{};
     txn.hwnd = hwnd;
     txn.after = hWndInsertAfter;
@@ -150,7 +152,7 @@ bool User32ExtManager::apply_set_window_pos(windowing::HWND hwnd,
 void User32ExtManager::reposition_after_reparent(windowing::HWND hwnd) {
     const windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
     if (!win) return;
-    ScratchSave save(m_memory, m_windowpos_scratch);
+    ScratchSave save(m_memory, m_windowpos_scratch.address());
     SwpTransaction txn{};
     txn.hwnd = hwnd;
     txn.after = windowing::HWND_TOP;
@@ -203,14 +205,14 @@ bool User32ExtManager::swp_changing(SwpTransaction& txn) {
         txn.cy = std::max(txn.cy, 0);
     }
     if ((txn.flags & SWP_NOSENDCHANGING) != 0 || txn.changing_sent || !txn.send ||
-        m_windowpos_scratch == 0) {
+        m_windowpos_scratch.address() == 0) {
         return true;
     }
     // WM_WINDOWPOSCHANGING requires lParam to point at a WINDOWPOS struct
     // (28 bytes on x86, 40 on x64) with the *proposed* values. It is an
     // in/out contract: the procedure (and DefWindowProc, which applies
     // WM_GETMINMAXINFO here) may change the operation.
-    const GuestAddr wp_addr = m_windowpos_scratch;
+    const GuestAddr wp_addr = m_windowpos_scratch.address();
     const WindowPosLayout layout{m_is_64bit};
     layout.write(m_memory, wp_addr, txn.hwnd, txn.after, txn.x, txn.y, txn.cx, txn.cy, txn.flags);
     swp_notify(txn, windowing::WM::WINDOWPOSCHANGING, 0, wp_addr);
@@ -237,12 +239,14 @@ bool User32ExtManager::swp_apply(SwpTransaction& txn) {
     if (!win) return false;
     const windowing::HWND hwnd = txn.hwnd;
     windowing::Rect new_rect = win->rect;
-    if ((txn.flags & SWP_NOMOVE) == 0) {
+    if (txn.resolved_rect) {
+        new_rect = windowing::Rect{txn.x, txn.y, txn.x + std::max(txn.cx, 0), txn.y + std::max(txn.cy, 0)};
+    } else if ((txn.flags & SWP_NOMOVE) == 0) {
         const i32 w = new_rect.width();
         const i32 h = new_rect.height();
         new_rect = windowing::Rect{txn.x, txn.y, txn.x + w, txn.y + h};
     }
-    if ((txn.flags & SWP_NOSIZE) == 0) {
+    if (!txn.resolved_rect && (txn.flags & SWP_NOSIZE) == 0) {
         new_rect.right = new_rect.left + std::max(txn.cx, 0);
         new_rect.bottom = new_rect.top + std::max(txn.cy, 0);
     }
@@ -276,11 +280,12 @@ bool User32ExtManager::swp_apply(SwpTransaction& txn) {
         win->owner_thread_id,
         wstring_to_utf8(win->class_name),
         wstring_to_utf8(win->title));
+    publish_window_attributes(m_hwnd_mgr, hwnd);
 
     // A no-op placement must not force a synchronous AppKit frame update and
     // repaint. A minimized window's parked rectangle is USER32 state only: the
-    // host shows it miniaturized in the Dock (.docs/windowing-native-
-    // presentation.md), so the frame is not pushed while minimized.
+    // host shows it miniaturized in the Dock, so the frame is not pushed while
+    // minimized.
     if ((txn.outer_moved || txn.outer_sized || (txn.flags & SWP_FRAMECHANGED)) &&
         !win->minimized && hwnd != m_applying_native_move && !txn.host_geometry_applied) {
         if (m_host.has_native_window(hwnd)) {
@@ -297,10 +302,19 @@ bool User32ExtManager::swp_apply(SwpTransaction& txn) {
             }
         } else {
             (void)m_host.set_control_frame(hwnd, new_rect);
+            // Natively presented common controls lay out their contents for
+            // the new size (rebar bands, toolbar buttons).
+            if (txn.outer_sized && m_msgsend_mgr) m_msgsend_mgr->native_control_resized(hwnd);
         }
     }
 
     if ((txn.flags & SWP_NOZORDER) == 0) {
+        // A top-level window also changes place among the windows of the
+        // other processes on the desktop.
+        const auto desktop_order = [on_desktop = top_level(*win)] {
+            return on_desktop ? ipc::hwnd_registry_top_level_order() : std::vector<u32>{};
+        };
+        const std::vector<u32> old_desktop = desktop_order();
         (void)m_hwnd_mgr.set_z_order(hwnd, txn.after);
         (void)m_host.set_control_z_order(hwnd, txn.after);
         win = m_hwnd_mgr.find(hwnd);
@@ -308,20 +322,32 @@ bool User32ExtManager::swp_apply(SwpTransaction& txn) {
         txn.z_changed = m_hwnd_mgr.enum_children(
                             win->parent == windowing::NULL_HWND ? windowing::HWND_DESKTOP
                                                                 : win->parent) != txn.old_siblings ||
+                        desktop_order() != old_desktop ||
                         ((win->ex_style ^ txn.old_ex) & 0x8u) != 0;
     }
 
+    // A WS_VISIBLE change made with SetWindowLong reaches the screen here.
+    bool pending_show=false,pending_hide=false;
     const auto visibility=m_hwnd_mgr.update_geometry(hwnd,[&](auto& data) {
+        if(data.host_visibility_pending){
+            pending_show=data.visible;pending_hide=!data.visible;
+            data.host_visibility_pending=false;
+        }
         if(txn.flags&SWP_SHOWWINDOW){data.visible=true;data.style|=windowing::WS::VISIBLE;}
         else if(txn.flags&SWP_HIDEWINDOW){data.visible=false;data.style&=~windowing::WS::VISIBLE;}
     });
     if(!visibility)return false;
-    if((txn.flags&SWP_SHOWWINDOW) && !txn.was_visible) {
+    if(((txn.flags&SWP_SHOWWINDOW) && !txn.was_visible) || (pending_show && (txn.flags&SWP_HIDEWINDOW)==0)) {
         if((txn.flags&SWP_NOACTIVATE)!=0)m_host.show_without_activation(hwnd);
         else m_host.set_visible(hwnd,true);
-    } else if((txn.flags&SWP_HIDEWINDOW) && txn.was_visible)m_host.set_visible(hwnd,false);
+    } else if(((txn.flags&SWP_HIDEWINDOW) && txn.was_visible) || (pending_hide && (txn.flags&SWP_SHOWWINDOW)==0))
+        m_host.set_visible(hwnd,false);
+    txn.applied_client = visibility->client_rect;
+    txn.applied_client_offset = visibility->client_offset;
     if(visibility->visible!=txn.was_visible)
         ipc::hwnd_registry_set_visible(static_cast<u32>(hwnd),visibility->visible);
+        publish_window_attributes(m_hwnd_mgr, hwnd);
+    present_display_mode_on(hwnd);
     return true;
 }
 
@@ -362,7 +388,8 @@ void User32ExtManager::swp_finish(SwpTransaction& txn) {
     // s1win_msgseq_probe setparent_child_to_desktop).
     if ((txn.flags & (SWP_NOACTIVATE | SWP_HIDEWINDOW)) == 0 && win->enabled) {
         if ((win->style & windowing::WS::CHILD) == 0) {
-            if (std::getenv("VITREO_FOCUS_DIAG")) {
+            static const bool focus_diag_on = switches::diag::focus_diag.enabled();
+            if (focus_diag_on) {
                 std::fprintf(stderr,
                     "[focus] window-pos activation hwnd=0x%x flags=0x%x style=0x%x ex=0x%x visible=%d rect=(%d,%d,%d,%d)\n",
                     hwnd, txn.flags, win->style, win->ex_style,
@@ -475,12 +502,20 @@ void User32ExtManager::swp_finish(SwpTransaction& txn) {
 
     // WM_WINDOWPOSCHANGED describes the FINAL state.
     const windowing::Rect& new_rect = txn.new_rect;
+    const windowing::Rect& base_rect = txn.changing_rect ? *txn.changing_rect : txn.old_rect;
+    const windowing::Rect& base_client = txn.changing_rect ? txn.changing_client : txn.old_client;
+    const windowing::Point& base_offset =
+        txn.changing_rect ? txn.changing_client_offset : txn.old_client_offset;
+    // A deferred SWP_NOMOVE | SWP_NOSIZE entry reports its own (unchanged)
+    // rectangle, whatever an earlier entry did (defer_merge_probe).
+    const bool own_geometry = !txn.reported_rect;
     const bool client_moved =
         txn.reparented ||
-        txn.old_rect.left + txn.old_client_offset.x != new_rect.left + win->client_offset.x ||
-        txn.old_rect.top + txn.old_client_offset.y != new_rect.top + win->client_offset.y;
-    const bool client_sized = txn.old_client.width() != win->client_rect.width() ||
-                              txn.old_client.height() != win->client_rect.height();
+        (own_geometry &&
+         (base_rect.left + base_offset.x != new_rect.left + txn.applied_client_offset.x ||
+          base_rect.top + base_offset.y != new_rect.top + txn.applied_client_offset.y));
+    const bool client_sized = own_geometry && (base_client.width() != txn.applied_client.width() ||
+                                               base_client.height() != txn.applied_client.height());
     u32 changed_flags = (txn.flags & ~(SWP_NOCLIENTSIZE | SWP_NOCLIENTMOVE |
                                        0u)) |
         (client_moved ? 0u : SWP_NOCLIENTMOVE) | (client_sized ? 0u : SWP_NOCLIENTSIZE);
@@ -494,10 +529,11 @@ void User32ExtManager::swp_finish(SwpTransaction& txn) {
                          txn.was_visible != win->visible ||
                          (txn.flags & SWP_FRAMECHANGED) || (txn.flags & SWP_STATECHANGED) ||
                          txn.z_changed;
-    if (changed && m_windowpos_scratch != 0) {
-        const GuestAddr wp_changed_addr = m_windowpos_scratch + 0x40;
+    if (changed && m_windowpos_scratch.address() != 0) {
+        const GuestAddr wp_changed_addr = m_windowpos_scratch.address() + 0x40;
+        const windowing::Rect& shown = txn.reported_rect ? *txn.reported_rect : new_rect;
         WindowPosLayout{m_is_64bit}.write(m_memory, wp_changed_addr, hwnd, txn.after,
-            new_rect.left, new_rect.top, new_rect.width(), new_rect.height(), changed_flags);
+            shown.left, shown.top, shown.width(), shown.height(), changed_flags);
         swp_notify(txn, windowing::WM::WINDOWPOSCHANGED, 0, wp_changed_addr);
         win = m_hwnd_mgr.find(hwnd);
         if (!win) return;
@@ -568,10 +604,9 @@ windowing::Rect User32ExtManager::maximized_rect(windowing::HWND hwnd) {
         }
         return r;
     }
-    // Top level: the work area of the monitor holding the window (Learn:
-    // maximize fills the work area; .docs/windowing-native-presentation.md
-    // "Maximize = visible work area"), with the frame hanging outside it so
-    // the client area — and a guest-drawn frame's client area — fills it.
+    // Top level: the work area of the monitor holding the window (Learn;
+    // maximize fills the work area), with the frame hanging outside it so the
+    // client area -- and a guest-drawn frame's client area -- fills it.
     const auto monitors = m_host.get_all_monitor_info();
     windowing::MonitorInfo chosen{};
     bool found = false;
@@ -662,17 +697,18 @@ u64 User32ExtManager::show_window_cmd(windowing::HWND hwnd, int cmd) {
         send(windowing::WM::MOVE, 0, static_cast<u64>((mx & 0xFFFF) | ((my & 0xFFFF) << 16)));
     };
     auto set_state = [&](bool minimized, bool maximized) {
-        // Measured (winevent_sequence_probe): EVENT_SYSTEM_MINIMIZESTART /
-        // MINIMIZEEND as a window enters / leaves the minimized state.
-        if (minimized != win->minimized) {
-            notify_win_event(minimized ? 0x0016u : 0x0017u, win->handle);
-        }
+        const bool changes = minimized != win->minimized;
         (void)m_hwnd_mgr.update_geometry(hwnd,[&](auto& data) {
             data.minimized=minimized;data.maximized=!minimized && maximized;
             data.style&=~(windowing::WS::MINIMIZE|windowing::WS::MAXIMIZE);
             if(data.minimized)data.style|=windowing::WS::MINIMIZE;
             else if(data.maximized)data.style|=windowing::WS::MAXIMIZE;
         });
+        // Measured (winevent_sequence_probe): EVENT_SYSTEM_MINIMIZESTART /
+        // MINIMIZEEND as a window enters / leaves the minimized state. The
+        // new state is there for whoever hears it, in any process.
+        publish_window_attributes(m_hwnd_mgr, hwnd);
+        if (changes) notify_win_event(minimized ? 0x0016u : 0x0017u, hwnd);
         win=m_hwnd_mgr.find(hwnd);
     };
     auto remember_normal = [&] {
@@ -932,8 +968,8 @@ void User32ExtManager::owned_windows_follow_owner(windowing::HWND owner,
     }
 }
 
-// BOOL CloseWindow(HWND hWnd) — Learn: "Minimizes (but does not destroy)
-// the specified window." BOOL OpenIcon(HWND hWnd) — restores a minimized
+// BOOL CloseWindow(HWND hWnd) -- Learn: "Minimizes (but does not destroy)
+// the specified window." BOOL OpenIcon(HWND hWnd) -- restores a minimized
 // window. Measured (s1win_msgseq2_probe closewindow / openicon): the same
 // sequences as SW_SHOWMINIMIZED / SW_SHOWNORMAL; both return TRUE, also when
 // there is nothing to do; an invalid window is ERROR_INVALID_WINDOW_HANDLE.
@@ -1011,12 +1047,11 @@ void User32ExtManager::impl_DeferWindowPos(Marshaler& m) {
         m.set_return(0u);
         return;
     }
-    // A second entry for the same window replaces the first.
-    auto& list = it->second;
-    list.erase(std::remove_if(list.begin(), list.end(),
-                              [hwnd](const DeferredPos& p) { return p.hwnd == hwnd; }),
-               list.end());
-    list.push_back(DeferredPos{hwnd, after, x, y, cx, cy, flags});
+    // Measured (defer_merge_probe): a second entry for the same window is
+    // kept, not merged and not replacing the first; both are carried out in
+    // DeferWindowPos order. MFC's RepositionBars relies on it: it defers a
+    // control bar's SWP_SHOWWINDOW and then the bar's rectangle.
+    it->second.push_back(DeferredPos{hwnd, after, x, y, cx, cy, flags});
     m.set_return(hdwp);
 }
 
@@ -1052,7 +1087,7 @@ void User32ExtManager::impl_EndDeferWindowPos(Marshaler& m) {
             parent = pp;
         }
     }
-    ScratchSave save(m_memory, m_windowpos_scratch);
+    ScratchSave save(m_memory, m_windowpos_scratch.address());
     std::vector<SwpTransaction> txns;
     txns.reserve(list.size());
     for (const auto& p : list) {
@@ -1071,8 +1106,49 @@ void User32ExtManager::impl_EndDeferWindowPos(Marshaler& m) {
         if (!m_hwnd_mgr.is_valid(txn.hwnd)) { txn.dead = true; continue; }
         if (!swp_changing(txn)) txn.dead = true;
     }
+    // Measured (defer_merge_probe): each entry's target is fixed when its
+    // WM_WINDOWPOSCHANGING is sent, against the window as it was before the
+    // batch. An entry that moves or sizes takes the part it does not change
+    // from that rectangle (move, then a NOMOVE size, ends at the original
+    // position with the new size); an entry with SWP_NOMOVE | SWP_NOSIZE
+    // leaves the geometry an earlier entry set. SWP_SHOWWINDOW on a window
+    // that was visible (SWP_HIDEWINDOW on one that was hidden) does nothing
+    // (show, then hide, leaves it shown).
     for (auto& txn : txns) {
-        if (!txn.dead && !swp_apply(txn)) txn.dead = true;
+        if (txn.dead) continue;
+        if ((txn.flags & (SWP_NOMOVE | SWP_NOSIZE)) != (SWP_NOMOVE | SWP_NOSIZE)) {
+            if ((txn.flags & SWP_NOMOVE) != 0) { txn.x = txn.old_rect.left; txn.y = txn.old_rect.top; }
+            if ((txn.flags & SWP_NOSIZE) != 0) { txn.cx = txn.old_rect.width(); txn.cy = txn.old_rect.height(); }
+            txn.resolved_rect = true;
+        } else {
+            txn.reported_rect = txn.old_rect;
+        }
+        if (txn.was_visible) txn.flags &= ~SWP_SHOWWINDOW;
+        else txn.flags &= ~SWP_HIDEWINDOW;
+    }
+    for (usize i = 0; i < txns.size(); ++i) {
+        SwpTransaction& txn = txns[i];
+        if (txn.dead) continue;
+        // A window placed by an earlier entry: this entry's change is
+        // measured from where that one left it.
+        bool repeated = false;
+        for (usize j = 0; j < i; ++j) repeated = repeated || (txns[j].hwnd == txn.hwnd && !txns[j].dead);
+        if (repeated) {
+            if (const windowing::WindowData* w = m_hwnd_mgr.find(txn.hwnd)) {
+                txn.changing_rect = txn.old_rect;
+                txn.changing_client = txn.old_client;
+                txn.changing_client_offset = txn.old_client_offset;
+                txn.old_rect = w->rect;
+                txn.old_client = w->client_rect;
+                txn.old_client_offset = w->client_offset;
+                txn.old_ex = w->ex_style;
+                txn.old_siblings = m_hwnd_mgr.enum_children(
+                    w->parent == windowing::NULL_HWND ? windowing::HWND_DESKTOP : w->parent);
+                txn.was_visible = w->visible;
+                txn.was_effectively_visible = effectively_visible(txn.hwnd);
+            }
+        }
+        if (!swp_apply(txn)) txn.dead = true;
     }
     for (auto& txn : txns) {
         if (!txn.dead) swp_finish(txn);
@@ -1080,4 +1156,47 @@ void User32ExtManager::impl_EndDeferWindowPos(Marshaler& m) {
     m.set_return(1u);
 }
 
-} // namespace vitreo::winapi
+void User32ExtManager::impl_ShowOwnedPopups(Marshaler& m) {
+    u32 hwnd = static_cast<u32>(m.arg(0));
+    u32 fShow = static_cast<u32>(m.arg(1));
+    auto top = m_hwnd_mgr.enum_children(windowing::HWND_DESKTOP);
+    for (windowing::HWND candidate : top) {
+        windowing::WindowData* wd = m_hwnd_mgr.find(candidate);
+        if (!wd || wd->owner != hwnd) {
+            continue;
+        }
+
+        if (fShow) {
+            if (wd->hidden_by_owner) {
+                (void)m_hwnd_mgr.update_geometry(candidate, [](windowing::WindowData& d) {
+                    d.hidden_by_owner = false;
+                    d.visible = true;
+                });
+                m_host.set_visible(candidate, true);
+
+                windowing::MSG msg{};
+                msg.hwnd = candidate;
+                msg.message = windowing::WM::SHOWWINDOW;
+                msg.wParam = 1;
+                m_queue.post(msg);
+            }
+        } else if (wd->visible) {
+            (void)m_hwnd_mgr.update_geometry(candidate, [](windowing::WindowData& d) {
+                d.hidden_by_owner = true;
+                d.visible = false;
+            });
+            m_host.set_visible(candidate, false);
+
+            windowing::MSG msg{};
+            msg.hwnd = candidate;
+            msg.message = windowing::WM::SHOWWINDOW;
+            msg.wParam = 0;
+            m_queue.post(msg);
+        }
+    }
+
+    VITREO_TRACE("[u32ext] ShowOwnedPopups hwnd=0x%x show=%u -> TRUE\n", hwnd, fShow);
+    m.set_return(1u);
+}
+
+} // namespace vitreo::winapi::user32

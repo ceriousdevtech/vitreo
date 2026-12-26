@@ -8,6 +8,7 @@
 
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/cpu/state/fx_image.hpp"
+#include "core/cpu/state/xstate_context.hpp"
 #include "core/math/host_fenv.hpp"
 #include "core/memory/guest_memory.hpp"
 
@@ -89,6 +90,12 @@ Context64Status store_context64(GuestMemory& memory, GuestAddr record,
             ok = memory.write_u64(record + kLastBranchToRip + i * 8, 0).is_ok();
         }
     }
+    // CONTEXT_XSTATE: the extended features the CONTEXT_EX header selects
+    // (xstate_context.hpp).
+    if (ok && selected(flags, kContext64Amd64 | kContextXState)) {
+        ok = store_xstate(memory, record, kContext64Size, cpu,
+                          guest_xstate_config(/*long_mode=*/true));
+    }
     return ok ? Context64Status::Ok : Context64Status::Fault;
 }
 
@@ -137,6 +144,11 @@ Context64Status load_context64(GuestMemory& memory, GuestAddr record,
         restored_fp = true;
     }
     // CONTEXT_SEGMENTS is not applied: x64 user-mode selectors are fixed.
+    if (selected(flags, kContext64Amd64 | kContextXState) &&
+        !load_xstate(memory, record, kContext64Size, next,
+                     guest_xstate_config(/*long_mode=*/true))) {
+        return Context64Status::Fault;
+    }
 
     if (restored_fp && restoring_current_thread) {
         math::clear_host_fp_exceptions();

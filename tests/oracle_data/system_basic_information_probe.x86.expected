@@ -1,0 +1,8 @@
+len=0x0 status=c0000004 ret=0x2c
+len=0x2c status=00000000 ret=0x2c
+000000005a620200 0010000036f85f00 01000000ffff6300 0000010000000100 fffffe7fffff0000 10aaaaaa| after=aa
+len=0x3f status=c0000004 ret=0x2c
+len=0x40 status=c0000004 ret=0x2c
+len=0x41 status=c0000004 ret=0x2c
+len=0x80 status=c0000004 ret=0x2c
+GetSystemInfo procs=16 mask=ffff min=00010000 max=7FFEFFFF gran=10000 page=1000

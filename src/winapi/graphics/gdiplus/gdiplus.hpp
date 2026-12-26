@@ -4,24 +4,20 @@
 
 #include <vitreo/common.hpp>
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/memory/heap.hpp"
+#include "winapi/system/ntdll/heap/heap.hpp"
 #include "winapi/graphics/gdiplus/gdiplus_core.hpp"
 #include <mutex>
 #include <string>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo::capsule { class Vfs; }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdip {
 
-class GdiManager;
-class ResourceManager;
-
-class Marshaler;
-
-/// gdiplus.dll: every export (gdiplus_export_table.inc) is implemented by
-/// one of the area files gdiplus_<area>.cpp, which register their handlers
-/// through gdip::register_<area>; contracts in .docs/contracts/gdiplus/.
+/// gdiplus.dll: every export (gdiplus_export_table.inc) is implemented by one
+/// of the area files gdiplus_<area>.cpp, which register their handlers
+/// through gdip::register_<area>.
 class GdiplusManager {
 public:
     explicit GdiplusManager(HeapManager& heap) : m_heap(heap) {}
@@ -60,7 +56,6 @@ private:
 
 };
 
-namespace gdip {
 // One registrar per area file; each adds the handlers of its family.
 void register_geometry(GdiplusManager& mgr, HandlerMap& map);   ///< matrix, path, path iterator
 void register_region(GdiplusManager& mgr, HandlerMap& map);     ///< region, graphics clip
@@ -70,7 +65,6 @@ void register_draw(GdiplusManager& mgr, HandlerMap& map);       ///< pens, line 
 void register_text(GdiplusManager& mgr, HandlerMap& map);       ///< fonts, string formats, text
 void register_image(GdiplusManager& mgr, HandlerMap& map);      ///< images, bitmaps, pixels, attributes, DrawImage
 void register_codec(GdiplusManager& mgr, HandlerMap& map);      ///< codecs, encode/save, properties, frames, metafiles, effects
-} // namespace gdip
 
 /// All gdiplus.dll export names (the generated table).
 [[nodiscard]] std::vector<std::string> gdiplus_export_names();
@@ -80,4 +74,4 @@ void register_codec(GdiplusManager& mgr, HandlerMap& map);      ///< codecs, enc
 /// with its ordinal for @p guest_is_64bit and its x86 cleanup bytes.
 DllExports create_gdiplus_thunks(GdiplusManager& mgr, bool guest_is_64bit);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::gdip

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — shared link probe and RSB push/RET probe
+// JIT execution tests -- shared link probe and RSB push/RET probe
 
 #include "jit_exec_test_fixture.hpp"
+#include <cstdlib>
 #include <deque>
 #include <numeric>
 #include <random>
@@ -43,7 +44,7 @@ protected:
     }
 
     void displace_to_way1(GuestAddr address) {
-        if (cache.l1_base()[BlockCache::l1_index(address) + 1].tag == address) return;
+        if (cache.l1_view(BlockCache::l1_index(address) + 1).tag == address) return;
         const GuestAddr alias = BlockCache::l1_alias_after(address, BlockCache::l1_capacity());
         ASSERT_NE(alias, address);
         // Re-inserting an already resident alias need not refill L1. Make
@@ -53,7 +54,7 @@ protected:
         block.start_addr = alias;
         block.byte_length = 1;
         ASSERT_NE(cache.insert(std::move(block)), nullptr);
-        EXPECT_EQ(cache.l1_base()[BlockCache::l1_index(address) + 1].tag, address);
+        EXPECT_EQ(cache.l1_view(BlockCache::l1_index(address) + 1).tag, address);
     }
 
     void check_probe(const CompiledBlock& block, bool shared, u32 kind) {
@@ -96,11 +97,39 @@ protected:
     std::deque<CompiledBlock> records;
 };
 
+// VITREO_JIT_PROBE_MISS_COLD for one scope (read by every compile).
+struct ProbeMissColdEnv {
+    explicit ProbeMissColdEnv(bool on) { ::setenv("VITREO_JIT_PROBE_MISS_COLD", on ? "1" : "0", 1); }
+    ~ProbeMissColdEnv() { ::unsetenv("VITREO_JIT_PROBE_MISS_COLD"); }
+};
+
+// A per-block probe's way 1 and fallback (constant-target stub, RET and
+// indirect tails) run only on a way-0 miss: by default they are a cold arm,
+// not the words after its BR.
+bool way1_follows_hit_br(const CompiledBlock& block) {
+    const u32 way1 = arm64::add_x_imm(17, 17, sizeof(BlockCache::L1Entry));
+    for (const auto& range : block_word_ranges(block)) {
+        for (const u32* w = range.begin; w != range.end; ++w) {
+            if (*w == way1 && w != range.begin && w[-1] == arm64::br(16)) return true;
+        }
+    }
+    return false;
+}
+
 TEST_F(JitL1WayTest, ConstantCallAndReturnReachWay1) {
+    for (int ic : {0, 1})
     for (bool x64 : {false, true}) for (bool shared : {false, true}) {
-        for (bool is_ret : {false, true}) {
-            SCOPED_TRACE(::testing::Message() << "x64=" << x64
-                         << " shared=" << shared << " ret=" << is_ret);
+        for (bool is_ret : {false, true}) for (bool cold : {true, false}) {
+            if (shared && !cold) continue;  // the shared probe has no per-block arm
+            ProbeMissColdEnv miss_cold(cold);
+            // VITREO_JIT_RET_IC: the x64 RET tail probes the inline cache and
+            // keeps both L1 ways inline; constant-target stubs keep way 1
+            // inline too (VITREO_JIT_CONT_WAY1_INLINE, default on).
+            JitCompiler::set_ind_ic_for_test(ic);
+            struct Restore { ~Restore() { JitCompiler::set_ind_ic_for_test(-1); } } restore;
+            SCOPED_TRACE(::testing::Message() << "ic=" << ic << " x64=" << x64
+                         << " shared=" << shared << " ret=" << is_ret
+                         << " cold=" << cold);
             ASSERT_NE(prepare(x64, shared, false), nullptr);
             m_cpu->gpr.r[EDX] = 0x5000;
             m_cpu->gpr.r[ESP] = 0x10000;
@@ -110,6 +139,12 @@ TEST_F(JitL1WayTest, ConstantCallAndReturnReachWay1) {
                 : std::vector<u8>{0xE8, 0xFB, 0x0F, 0, 0}, x64);
             ASSERT_NE(entry, nullptr);
             check_probe(*entry, shared, is_ret ? (x64 ? 1 : 2) : 0);
+            if (!shared && !(ic && is_ret && x64)) {
+                const char* cont = std::getenv("VITREO_JIT_CONT_WAY1_INLINE");
+                const bool cont_inline = ic && !is_ret &&
+                    !(cont != nullptr && cont[0] == '0' && cont[1] == '\0');
+                EXPECT_EQ(way1_follows_hit_br(*entry), !cold || cont_inline);
+            }
             displace_to_way1(0x4000);
             ASSERT_TRUE(m_memory->write_u64(0x10000, 0x4000));
             m_cpu->rip = 0x3000;
@@ -136,8 +171,8 @@ TEST_F(JitL1WayTest, DispatcherHitPromotesWholeEntry) {
             ASSERT_NE(cache.lookup(0x2000), nullptr);
         }
         const usize set = BlockCache::l1_index(0x1000);
-        const auto older = cache.l1_base()[set + 1];
-        const auto newer = cache.l1_base()[set];
+        const auto older = cache.l1_view(set + 1);
+        const auto newer = cache.l1_view(set);
         ASSERT_EQ(older.tag, 0x1000u);
         BasicBlock* block = kind != 0 ? cache.lookup_fast(0x1000) : cache.lookup(0x1000);
         ASSERT_EQ(block, older.block);
@@ -145,14 +180,14 @@ TEST_F(JitL1WayTest, DispatcherHitPromotesWholeEntry) {
                               const BlockCache::L1Entry& expected) {
             EXPECT_EQ(actual.tag, expected.tag);
             EXPECT_EQ(actual.link_code, expected.link_code);
-            EXPECT_EQ(actual.pin_layout, expected.pin_layout);
+            EXPECT_EQ(actual.shared_entry, expected.shared_entry);
             EXPECT_EQ(actual.block, expected.block);
         };
-        check(cache.l1_base()[set], older);
-        check(cache.l1_base()[set + 1], newer);
+        check(cache.l1_view(set), older);
+        check(cache.l1_view(set + 1), newer);
         cache.invalidate(0x1000);
-        EXPECT_EQ(cache.l1_base()[set].link_code, nullptr);
-        EXPECT_EQ(cache.l1_base()[set + 1].tag, newer.tag);
+        EXPECT_EQ(cache.l1_view(set).link_code, nullptr);
+        EXPECT_EQ(cache.l1_view(set + 1).tag, newer.tag);
     }
 }
 
@@ -216,10 +251,10 @@ TEST_F(JitL1WayTest, Way1ProbePreservesPayloadFlagsAndVectors) {
         SCOPED_TRACE(::testing::Message() << "x64=" << x64 << " shared=" << shared);
         auto* entry = prepare(x64, shared, true);
         ASSERT_NE(entry, nullptr);
-        const auto first = cache.l1_base()[BlockCache::l1_index(0x1000)];
-        const auto second = cache.l1_base()[BlockCache::l1_index(0x2000)];
-        const auto target1 = cache.l1_base()[BlockCache::l1_index(0x1000) + 1];
-        const auto target2 = cache.l1_base()[BlockCache::l1_index(0x2000) + 1];
+        const auto first = cache.l1_view(BlockCache::l1_index(0x1000));
+        const auto second = cache.l1_view(BlockCache::l1_index(0x2000));
+        const auto target1 = cache.l1_view(BlockCache::l1_index(0x1000) + 1);
+        const auto target2 = cache.l1_view(BlockCache::l1_index(0x2000) + 1);
         for (u32 reg = 0; reg < 16; ++reg)
             for (u32 lane = 0; lane < 4; ++lane)
                 m_cpu->sse.xmm[reg].u32_[lane] = 0x10203040u + reg * 16 + lane;
@@ -238,13 +273,13 @@ TEST_F(JitL1WayTest, Way1ProbePreservesPayloadFlagsAndVectors) {
                               const BlockCache::L1Entry& expected) {
             EXPECT_EQ(actual.tag, expected.tag);
             EXPECT_EQ(actual.link_code, expected.link_code);
-            EXPECT_EQ(actual.pin_layout, expected.pin_layout);
+            EXPECT_EQ(actual.shared_entry, expected.shared_entry);
             EXPECT_EQ(actual.block, expected.block);
         };
-        check(cache.l1_base()[BlockCache::l1_index(0x1000)], first);
-        check(cache.l1_base()[BlockCache::l1_index(0x1000) + 1], target1);
-        check(cache.l1_base()[BlockCache::l1_index(0x2000)], second);
-        check(cache.l1_base()[BlockCache::l1_index(0x2000) + 1], target2);
+        check(cache.l1_view(BlockCache::l1_index(0x1000)), first);
+        check(cache.l1_view(BlockCache::l1_index(0x1000) + 1), target1);
+        check(cache.l1_view(BlockCache::l1_index(0x2000)), second);
+        check(cache.l1_view(BlockCache::l1_index(0x2000) + 1), target2);
     }
 }
 
@@ -340,8 +375,8 @@ TEST_F(JitL1WayTest, DISABLED_Way1ProbeBenchmark) {
     EXPECT_EQ(m_cpu->gpr.r[EDX], 0x1000u);
     for (GuestAddr address : {GuestAddr{0x1000}, target_address}) {
         const usize set = BlockCache::l1_index(address);
-        EXPECT_TRUE(cache.l1_base()[set].tag == address ||
-                    cache.l1_base()[set + 1].tag == address);
+        EXPECT_TRUE(cache.l1_view(set).tag == address ||
+                    cache.l1_view(set + 1).tag == address);
     }
     const u64 probes = u64{executions} * (null_code ? 1 : 4096 - 1);
     std::printf("WAY1_BENCH seconds=%.9f probes=%llu ns_per_probe=%.3f entry_bytes=%u\n",

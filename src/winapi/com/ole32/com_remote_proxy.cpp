@@ -9,7 +9,7 @@
 #include "winapi/com/ole32/task_memory.hpp"
 #include "winapi/kernel32/memory/remote_memory.hpp"
 #include "ipc/ipc_gate.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 #include "winapi/common/elevation.hpp"
 #include "com_core_internal.hpp"
 
@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 GuestAddr ComCoreManager::create_remote_iunknown_proxy(
     Marshaler& m, const ipc::ComClassSnapshot& owner,
@@ -536,4 +536,4 @@ u32 ComCoreManager::remote_proxy_release(Marshaler& m) {
     return 0;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

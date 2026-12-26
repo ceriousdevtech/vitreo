@@ -1,0 +1,456 @@
+== Environment
+probe: mf_m7_probe
+bits: 32
+os: 10.0.26200
+session: ssh
+com: MTA
+== M7 inventory more
+ser 3 items -> 00000000
+ser 3 items pos=117
+ser 3 items bytes=117: 71 00 00 00 41 46 4d 49 03 00 00 00 03 07 1c 7a 33 33 4c 4c 9d 9d 01 02 03 04 05 06 13 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 04 07 1c 7a 33 33 4c 4c 9d 9d 01 02 03 04 05 06 1f 00 00 00 00 00 00 00 06 00 00 00 68 00 00 00 05 07 1c 7a 33 33 4c 4c 9d 9d 01 02 03 04 05 06 11 10 00 00 00 00 00 00 03 00 00 00 6e 00 00 00 61 00 62 00 00 00 01 02 03
+ser empty -> 00000000
+ser empty bytes=12: 08 00 00 00 41 46 4d 49 00 00 00 00
+ser u64 dbl guid -> 00000000
+ser u64 dbl guid bytes=124: 78 00 00 00 41 46 4d 49 03 00 00 00 06 07 1c 7a 33 33 4c 4c 9d 9d 01 02 03 04 05 06 15 00 00 00 00 00 00 00 88 77 66 55 44 33 22 11 07 07 1c 7a 33 33 4c 4c 9d 9d 01 02 03 04 05 06 05 00 00 00 00 00 00 00 00 00 00 00 00 00 f8 3f 08 07 1c 7a 33 33 4c 4c 9d 9d 01 02 03 04 05 06 48 00 00 00 00 00 00 00 10 00 00 00 68 00 00 00 03 07 1c 7a 33 33 4c 4c 9d 9d 01 02 03 04 05 06
+ser at 5 -> 00000000
+ser at 5 pos=129
+ser at 5 bytes=129: ee ee ee ee ee 78 00 00 00 41 46 4d 49 03 00 00 00 06 07 1c 7a 33 33 4c 4c 9d 9d 01 02 03 04 05 06 15 00 00 00 00 00 00 00 88 77 66 55 44 33 22 11 07 07 1c 7a 33 33 4c 4c 9d 9d 01 02 03 04 05 06 05 00 00 00 00 00 00 00 00 00 00 00 00 00 f8 3f 08 07 1c 7a 33 33 4c 4c 9d 9d 01 02 03 04 05 06 48 00 00 00 00 00 00 00 10 00 00 00 68 00 00 00 03 07 1c 7a 33 33 4c 4c 9d 9d 01 02 03 04 05 06
+des at 5 -> 00000000
+des at 5 pos=129
+des at 5 count -> 00000000 3
+des at 5 {7a1c0706-3333-4c4c-9d9d-010203040506} -> 00000000 u64=287454020,1432778632
+des at 5 {7a1c0707-3333-4c4c-9d9d-010203040506} -> 00000000 dbl=1.5
+des at 5 {7a1c0708-3333-4c4c-9d9d-010203040506} -> 00000000 guid=unnamed
+ser IUnknown 0 -> 00000000
+ser IUnknown 0 pos=117
+ser IUnknown BYREF -> 00000000
+ser IUnknown BYREF pos=213 refs=3
+ser IUnknown BYREF punk=006BCF40
+ser IUnknown BYREF bytes=213: 71 00 00 00 41 46 4d 49 03 00 00 00 03 07 1c 7a 33 33 4c 4c 9d 9d 01 02 03 04 05 06 13 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 04 07 1c 7a 33 33 4c 4c 9d 9d 01 02 03 04 05 06 1f 00 00 00 00 00 00 00 06 00 00 00 68 00 00 00 05 07 1c 7a 33 33 4c 4c 9d 9d 01 02 03 04 05 06 11 10 00 00 00 00 00 00 03 00 00 00 6e 00 00 00 61 00 62 00 00 00 01 02 03 01 00 00 00 06 07 1c 7a 33 33 4c 4c 9d 9d 01 02 03 04 05 06 44 00 00 00 00 00 00 00 4d 45 4f 57 01 00 00 00 00 00 00 00 00 00 00 00 c0 00 00 00 00 00 00 46 00 00 00 00 05 00 00 00 33 d9 8c 8a fa 3e fa 30 bb 90 64 af 5b ad 2b dc 02 ec 00 00 3c 1f 00 00 b4 f4 a7 bc 6b 02 0d 76 00 00 00 00
+des BYREF with BYREF -> 00000000
+des BYREF with BYREF count -> 00000000 4
+des BYREF with BYREF {7a1c0703-3333-4c4c-9d9d-010203040506} -> 00000000 u32=7
+des BYREF with BYREF {7a1c0704-3333-4c4c-9d9d-010203040506} -> 00000000 str len=2
+des BYREF with BYREF {7a1c0705-3333-4c4c-9d9d-010203040506} -> 00000000 blob len=3
+des BYREF with BYREF {7a1c0706-3333-4c4c-9d9d-010203040506} -> 00000000 unknown
+des BYREF identity hr=00000000 same refs=4
+des BYREF without BYREF -> 00000000
+des BYREF without BYREF pos=117
+des BYREF without BYREF count -> 00000000 3
+des BYREF without BYREF {7a1c0703-3333-4c4c-9d9d-010203040506} -> 00000000 u32=7
+des BYREF without BYREF {7a1c0704-3333-4c4c-9d9d-010203040506} -> 00000000 str len=2
+des BYREF without BYREF {7a1c0705-3333-4c4c-9d9d-010203040506} -> 00000000 blob len=3
+ser BYREF no IUnknown -> 00000000
+ser BYREF no IUnknown bytes=121: 71 00 00 00 41 46 4d 49 03 00 00 00 03 07 1c 7a 33 33 4c 4c 9d 9d 01 02 03 04 05 06 13 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 04 07 1c 7a 33 33 4c 4c 9d 9d 01 02 03 04 05 06 1f 00 00 00 00 00 00 00 06 00 00 00 68 00 00 00 05 07 1c 7a 33 33 4c 4c 9d 9d 01 02 03 04 05 06 11 10 00 00 00 00 00 00 03 00 00 00 6e 00 00 00 61 00 62 00 00 00 01 02 03 00 00 00 00
+des BYREF no IUnknown -> 00000000
+des BYREF no IUnknown pos=121
+des plain with BYREF -> 80070057
+des plain with BYREF pos=117
+des plain with BYREF count -> 00000000 3
+des plain with BYREF {7a1c0703-3333-4c4c-9d9d-010203040506} -> 00000000 u32=7
+des plain with BYREF {7a1c0704-3333-4c4c-9d9d-010203040506} -> 00000000 str len=2
+des plain with BYREF {7a1c0705-3333-4c4c-9d9d-010203040506} -> 00000000 blob len=3
+des size 8 empty blob -> 00000000
+des size 8 empty blob pos=12
+des size 8 empty blob count -> 00000000 0
+des prefix 64 of 8 -> 80070057
+des prefix 64 of 8 pos=12
+des prefix 64 of 8 count -> 00000000 1
+des prefix 64 of 8 {7a1c0703-3333-4c4c-9d9d-010203040506} -> 00000000 u32=5
+des prefix 0 -> 80070057
+des prefix 0 count -> 00000000 1
+des prefix 0 {7a1c0703-3333-4c4c-9d9d-010203040506} -> 00000000 u32=5
+des 3 bytes -> 80070057
+ser NULL attributes: exception c0000005
+validate VIH biSize 40 cb 88 -> 00000000
+validate VIH biSize 40 cb 87 -> c00d36b4
+validate VIH biSize 40 cb 200 -> 00000000
+validate VIH biSize 44 cb 88 -> c00d36b4
+validate VIH biSize 44 cb 92 -> 00000000
+validate VIH biSize 39 cb 88 -> c00d36b4
+validate VIH biSize 40 empty cb 88 -> 00000000
+validate VIH 8 bit clrUsed 0 cb 88 -> c00d36b4
+validate VIH 8 bit clrUsed 0 cb 1112 -> 00000000
+validate VIH 8 bit clrUsed 16 cb 88 -> c00d36b4
+validate VIH 8 bit clrUsed 16 cb 152 -> 00000000
+validate VIH bitfields cb 88 -> c00d36b4
+validate VIH bitfields cb 100 -> 00000000
+validate VIH2 biSize 40 cb 112 -> 00000000
+validate VIH2 biSize 40 cb 111 -> c00d36b4
+validate VIH2 biSize 44 cb 112 -> c00d36b4
+validate VIH2 biSize 44 cb 116 -> 00000000
+validate MPEG1 seq 0 cb 100 -> 00000000
+validate MPEG1 seq 0 cb 96 -> 00000000
+validate MPEG1 seq 8 cb 100 -> c00d36b4
+validate MPEG1 seq 8 cb 104 -> 00000000
+validate MPEG2 seq 0 cb 136 -> 00000000
+validate MPEG2 seq 0 cb 132 -> 00000000
+validate MPEG2 seq 8 cb 136 -> c00d36b4
+validate MPEG2 seq 8 cb 140 -> 00000000
+validate MFVF dwSize 136 cb 136 -> c00d36b4
+validate MFVF dwSize 200 cb 136 -> c00d36b4
+validate MFVF 4 palette cb 136 -> c00d36b4
+validate MFVF 4 palette cb 148 -> c00d36b4
+validate WFX cbSize 4 cb 18 -> c00d36b4
+validate WFX cbSize 4 cb 22 -> 00000000
+validate WFX PCM cb 16 -> c00d36b4
+validate WFX NULL cb 18 -> c00d36b4
+validate other GUID cb 4 -> c00d3e98
+validate other GUID NULL 0 -> c00d3e98
+validate GUID_NULL NULL 0 -> 00000000
+BmihEx max bitrate 1000000 -> 00000000 set
+BmihEx max bitrate 1000000 count -> 00000000 12
+BmihEx max bitrate 1000000 MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BmihEx max bitrate 1000000 MF_MT_AVG_BITRATE -> 00000000 u32=1000000
+BmihEx max bitrate 1000000 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BmihEx max bitrate 1000000 MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966592
+BmihEx max bitrate 1000000 MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+BmihEx max bitrate 1000000 MF_MT_FRAME_RATE -> 00000000 u64=30,1
+BmihEx max bitrate 1000000 {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=32
+BmihEx max bitrate 1000000 MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+BmihEx max bitrate 1000000 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+BmihEx max bitrate 1000000 MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+BmihEx max bitrate 1000000 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+BmihEx max bitrate 1000000 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+BmihEx fps 0/0 -> 00000000 set
+BmihEx fps 0/0 count -> 00000000 10
+BmihEx fps 0/0 MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BmihEx fps 0/0 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BmihEx fps 0/0 MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966592
+BmihEx fps 0/0 MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+BmihEx fps 0/0 {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=32
+BmihEx fps 0/0 MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+BmihEx fps 0/0 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+BmihEx fps 0/0 MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+BmihEx fps 0/0 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+BmihEx fps 0/0 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+BmihEx par 0 interlace unknown -> 80070057 null
+BmihEx par 4:3 interleaved 30000/1001 -> 00000000 set
+BmihEx par 4:3 interleaved 30000/1001 count -> 00000000 11
+BmihEx par 4:3 interleaved 30000/1001 MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BmihEx par 4:3 interleaved 30000/1001 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BmihEx par 4:3 interleaved 30000/1001 MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966592
+BmihEx par 4:3 interleaved 30000/1001 MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+BmihEx par 4:3 interleaved 30000/1001 MF_MT_FRAME_RATE -> 00000000 u64=30000,1001
+BmihEx par 4:3 interleaved 30000/1001 {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=32
+BmihEx par 4:3 interleaved 30000/1001 MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=4,3
+BmihEx par 4:3 interleaved 30000/1001 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+BmihEx par 4:3 interleaved 30000/1001 MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+BmihEx par 4:3 interleaved 30000/1001 MF_MT_INTERLACE_MODE -> 00000000 u32=3
+BmihEx par 4:3 interleaved 30000/1001 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+BmihEx flags PanScanEnabled -> 00000000 set
+BmihEx flags PanScanEnabled count -> 00000000 12
+BmihEx flags PanScanEnabled MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BmihEx flags PanScanEnabled MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BmihEx flags PanScanEnabled MF_MT_PAN_SCAN_ENABLED -> 00000000 u32=1
+BmihEx flags PanScanEnabled MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966592
+BmihEx flags PanScanEnabled MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+BmihEx flags PanScanEnabled MF_MT_FRAME_RATE -> 00000000 u64=30,1
+BmihEx flags PanScanEnabled {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=32
+BmihEx flags PanScanEnabled MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+BmihEx flags PanScanEnabled MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+BmihEx flags PanScanEnabled MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+BmihEx flags PanScanEnabled MF_MT_INTERLACE_MODE -> 00000000 u32=2
+BmihEx flags PanScanEnabled MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+BmihEx flags BottomUpLinearRep -> 00000000 set
+BmihEx flags BottomUpLinearRep count -> 00000000 11
+BmihEx flags BottomUpLinearRep MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BmihEx flags BottomUpLinearRep MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BmihEx flags BottomUpLinearRep MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966592
+BmihEx flags BottomUpLinearRep MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+BmihEx flags BottomUpLinearRep MF_MT_FRAME_RATE -> 00000000 u64=30,1
+BmihEx flags BottomUpLinearRep {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=32
+BmihEx flags BottomUpLinearRep MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+BmihEx flags BottomUpLinearRep MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+BmihEx flags BottomUpLinearRep MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+BmihEx flags BottomUpLinearRep MF_MT_INTERLACE_MODE -> 00000000 u32=2
+BmihEx flags BottomUpLinearRep MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+BmihEx RGB32 176x-144 -> 00000000 set
+BmihEx RGB32 176x-144 count -> 00000000 11
+BmihEx RGB32 176x-144 MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BmihEx RGB32 176x-144 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BmihEx RGB32 176x-144 MF_MT_DEFAULT_STRIDE -> 00000000 u32=704
+BmihEx RGB32 176x-144 MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+BmihEx RGB32 176x-144 MF_MT_FRAME_RATE -> 00000000 u64=30,1
+BmihEx RGB32 176x-144 {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=32
+BmihEx RGB32 176x-144 MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+BmihEx RGB32 176x-144 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+BmihEx RGB32 176x-144 MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+BmihEx RGB32 176x-144 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+BmihEx RGB32 176x-144 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+BmihEx cb 44 biSize 40 -> 00000000 set
+BmihEx cb 40 biSize 44 -> 80070057 null
+BmihEx RGB8 4 colours cb 40 -> c00d36b4 null
+BmihEx RGB8 4 colours cb 56 -> 00000000 set
+BmihEx RGB8 4 colours cb 56 count -> 00000000 12
+BmihEx RGB8 4 colours cb 56 MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BmihEx RGB8 4 colours cb 56 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BmihEx RGB8 4 colours cb 56 MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294967120
+BmihEx RGB8 4 colours cb 56 MF_MT_PALETTE -> 00000000 blob len=16
+BmihEx RGB8 4 colours cb 56 MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+BmihEx RGB8 4 colours cb 56 MF_MT_FRAME_RATE -> 00000000 u64=30,1
+BmihEx RGB8 4 colours cb 56 {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=8
+BmihEx RGB8 4 colours cb 56 MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+BmihEx RGB8 4 colours cb 56 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+BmihEx RGB8 4 colours cb 56 MF_MT_SAMPLE_SIZE -> 00000000 u32=25344
+BmihEx RGB8 4 colours cb 56 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+BmihEx RGB8 4 colours cb 56 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB8
+BmihEx FourCC ZZZZ -> 00000000 set
+BmihEx FourCC ZZZZ count -> 00000000 7
+BmihEx FourCC ZZZZ MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BmihEx FourCC ZZZZ MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BmihEx FourCC ZZZZ MF_MT_FRAME_RATE -> 00000000 u64=30,1
+BmihEx FourCC ZZZZ {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=32
+BmihEx FourCC ZZZZ MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+BmihEx FourCC ZZZZ MF_MT_INTERLACE_MODE -> 00000000 u32=2
+BmihEx FourCC ZZZZ MF_MT_SUBTYPE -> 00000000 guid=fourcc-ZZZZ
+BmihEx NULL header -> 80004003
+BmihEx NULL out -> 80004003
+Bmih NULL header -> 80004005
+Bmih NULL out -> 80004005
+combine gap -> 00000000 merged=1
+combine gap: buffers=2 length=120 time=0 duration=200000
+combine gap attrs count -> 00000000 0
+split gap -> 00000000 count=2
+split gap 0: buffers=1 length=100 time=0 duration=100000
+split gap 0 attrs count -> 00000000 0
+split gap 1: buffers=1 length=20 time=500000 duration=100000
+split gap 1 attrs count -> 00000000 0
+combine into empty -> 00000000 merged=0
+combine into empty: buffers=0 length=0 time=-1 duration=-1
+combine exactly 15 ms -> 00000000 merged=0
+combine NULL merged: exception c0000005
+split NULL count: exception c0000005
+MFCreateMediaTypeFromProperties(NULL) -> 80004003
+MFCreateMediaTypeFromProperties(empty store) -> 80004002 null
+MFCreateMediaTypeFromProperties(store, NULL) -> 80004003
+MFCreateMediaTypeFromProperties(IMFAttributes) -> 80004002 null
+MFCreateDXGICrossAdapterBuffer(ID3D11Texture2D, NULL) -> 80004003
+MFCreateDXGICrossAdapterBuffer(ID3D11Texture2D, a non-texture) -> 80004003 null
+MFCreateDXGICrossAdapterBuffer(IMFAttributes, a non-texture) -> 80004003 null
+validate MFVF dwSize 172 cb 172 -> 00000000
+validate MFVF dwSize 176 cb 176 -> 00000000
+validate MFVF dwSize 180 cb 180 -> 00000000
+validate MFVF dwSize 176 cb 200 -> 00000000
+validate MFVF dwSize 200 cb 176 -> c00d36b4
+validate MFVF dwSize 0 cb 176 -> c00d36b4
+validate MFVF 4 palette cb 176 -> c00d36b4
+validate MFVF 4 palette dwSize 188 cb 188 -> 00000000
+BmihEx par 0/0 -> 00000000 set
+BmihEx par 0/0 count -> 00000000 10
+BmihEx par 0/0 MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BmihEx par 0/0 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BmihEx par 0/0 MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966592
+BmihEx par 0/0 MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+BmihEx par 0/0 MF_MT_FRAME_RATE -> 00000000 u64=30,1
+BmihEx par 0/0 {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=32
+BmihEx par 0/0 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+BmihEx par 0/0 MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+BmihEx par 0/0 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+BmihEx par 0/0 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+BmihEx par 0/1 -> 00000000 set
+BmihEx interlace unknown -> 80070057 null
+BmihEx interlace mixed -> 00000000 set
+BmihEx interlace 99 -> 80070057 null
+BmihEx fps 30/0 -> 00000000 set
+BmihEx fps 0/1 -> 00000000 set
+BmihEx fps 0/1 count -> 00000000 10
+BmihEx fps 0/1 MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BmihEx fps 0/1 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BmihEx fps 0/1 MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966592
+BmihEx fps 0/1 MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+BmihEx fps 0/1 {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=32
+BmihEx fps 0/1 MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+BmihEx fps 0/1 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+BmihEx fps 0/1 MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+BmihEx fps 0/1 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+BmihEx fps 0/1 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+BmihEx flags PAD_TO_4x3 -> 00000000 set
+BmihEx flags PAD_TO_4x3 count -> 00000000 12
+BmihEx flags PAD_TO_4x3 MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BmihEx flags PAD_TO_4x3 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BmihEx flags PAD_TO_4x3 MF_MT_PAD_CONTROL_FLAGS -> 00000000 u32=1
+BmihEx flags PAD_TO_4x3 MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966592
+BmihEx flags PAD_TO_4x3 MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+BmihEx flags PAD_TO_4x3 MF_MT_FRAME_RATE -> 00000000 u64=30,1
+BmihEx flags PAD_TO_4x3 {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=32
+BmihEx flags PAD_TO_4x3 MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+BmihEx flags PAD_TO_4x3 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+BmihEx flags PAD_TO_4x3 MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+BmihEx flags PAD_TO_4x3 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+BmihEx flags PAD_TO_4x3 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+BmihEx flags PAD_TO_16x9 -> 00000000 set
+BmihEx flags PAD_TO_16x9 count -> 00000000 12
+BmihEx flags PAD_TO_16x9 MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BmihEx flags PAD_TO_16x9 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BmihEx flags PAD_TO_16x9 MF_MT_PAD_CONTROL_FLAGS -> 00000000 u32=2
+BmihEx flags PAD_TO_16x9 MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966592
+BmihEx flags PAD_TO_16x9 MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+BmihEx flags PAD_TO_16x9 MF_MT_FRAME_RATE -> 00000000 u64=30,1
+BmihEx flags PAD_TO_16x9 {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=32
+BmihEx flags PAD_TO_16x9 MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+BmihEx flags PAD_TO_16x9 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+BmihEx flags PAD_TO_16x9 MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+BmihEx flags PAD_TO_16x9 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+BmihEx flags PAD_TO_16x9 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+BmihEx flags SrcContentHint16x9 -> 00000000 set
+BmihEx flags SrcContentHint16x9 count -> 00000000 12
+BmihEx flags SrcContentHint16x9 MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BmihEx flags SrcContentHint16x9 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BmihEx flags SrcContentHint16x9 MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966592
+BmihEx flags SrcContentHint16x9 MF_MT_SOURCE_CONTENT_HINT -> 00000000 u32=1
+BmihEx flags SrcContentHint16x9 MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+BmihEx flags SrcContentHint16x9 MF_MT_FRAME_RATE -> 00000000 u64=30,1
+BmihEx flags SrcContentHint16x9 {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=32
+BmihEx flags SrcContentHint16x9 MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+BmihEx flags SrcContentHint16x9 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+BmihEx flags SrcContentHint16x9 MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+BmihEx flags SrcContentHint16x9 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+BmihEx flags SrcContentHint16x9 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+BmihEx flags DigitallyProtected -> 00000000 set
+BmihEx flags DigitallyProtected count -> 00000000 12
+BmihEx flags DigitallyProtected MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BmihEx flags DigitallyProtected MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BmihEx flags DigitallyProtected MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966592
+BmihEx flags DigitallyProtected MF_MT_DRM_FLAGS -> 00000000 u32=2
+BmihEx flags DigitallyProtected MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+BmihEx flags DigitallyProtected MF_MT_FRAME_RATE -> 00000000 u64=30,1
+BmihEx flags DigitallyProtected {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=32
+BmihEx flags DigitallyProtected MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+BmihEx flags DigitallyProtected MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+BmihEx flags DigitallyProtected MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+BmihEx flags DigitallyProtected MF_MT_INTERLACE_MODE -> 00000000 u32=2
+BmihEx flags DigitallyProtected MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+BmihEx flags AnalogProtected -> 00000000 set
+BmihEx flags AnalogProtected count -> 00000000 12
+BmihEx flags AnalogProtected MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BmihEx flags AnalogProtected MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BmihEx flags AnalogProtected MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966592
+BmihEx flags AnalogProtected MF_MT_DRM_FLAGS -> 00000000 u32=1
+BmihEx flags AnalogProtected MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+BmihEx flags AnalogProtected MF_MT_FRAME_RATE -> 00000000 u64=30,1
+BmihEx flags AnalogProtected {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=32
+BmihEx flags AnalogProtected MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+BmihEx flags AnalogProtected MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+BmihEx flags AnalogProtected MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+BmihEx flags AnalogProtected MF_MT_INTERLACE_MODE -> 00000000 u32=2
+BmihEx flags AnalogProtected MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+BmihEx flags LowerFieldFirst -> 00000000 set
+BmihEx flags LowerFieldFirst count -> 00000000 11
+BmihEx flags LowerFieldFirst MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BmihEx flags LowerFieldFirst MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BmihEx flags LowerFieldFirst MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966592
+BmihEx flags LowerFieldFirst MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+BmihEx flags LowerFieldFirst MF_MT_FRAME_RATE -> 00000000 u64=30,1
+BmihEx flags LowerFieldFirst {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=32
+BmihEx flags LowerFieldFirst MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+BmihEx flags LowerFieldFirst MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+BmihEx flags LowerFieldFirst MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+BmihEx flags LowerFieldFirst MF_MT_INTERLACE_MODE -> 00000000 u32=2
+BmihEx flags LowerFieldFirst MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+BmihEx flags FieldRepeatCountMask -> 00000000 set
+BmihEx flags FieldRepeatCountMask count -> 00000000 11
+BmihEx flags FieldRepeatCountMask MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BmihEx flags FieldRepeatCountMask MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BmihEx flags FieldRepeatCountMask MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966592
+BmihEx flags FieldRepeatCountMask MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+BmihEx flags FieldRepeatCountMask MF_MT_FRAME_RATE -> 00000000 u64=30,1
+BmihEx flags FieldRepeatCountMask {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=32
+BmihEx flags FieldRepeatCountMask MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+BmihEx flags FieldRepeatCountMask MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+BmihEx flags FieldRepeatCountMask MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+BmihEx flags FieldRepeatCountMask MF_MT_INTERLACE_MODE -> 00000000 u32=2
+BmihEx flags FieldRepeatCountMask MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+BmihEx flags ProgressiveContent -> 00000000 set
+BmihEx flags ProgressiveContent count -> 00000000 11
+BmihEx flags ProgressiveContent MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BmihEx flags ProgressiveContent MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BmihEx flags ProgressiveContent MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966592
+BmihEx flags ProgressiveContent MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+BmihEx flags ProgressiveContent MF_MT_FRAME_RATE -> 00000000 u64=30,1
+BmihEx flags ProgressiveContent {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=32
+BmihEx flags ProgressiveContent MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+BmihEx flags ProgressiveContent MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+BmihEx flags ProgressiveContent MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+BmihEx flags ProgressiveContent MF_MT_INTERLACE_MODE -> 00000000 u32=2
+BmihEx flags ProgressiveContent MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+BmihEx flags 0x8000000000000000 -> 00000000 set
+BmihEx flags 0x8000000000000000 count -> 00000000 11
+BmihEx flags 0x8000000000000000 MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+BmihEx flags 0x8000000000000000 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+BmihEx flags 0x8000000000000000 MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966592
+BmihEx flags 0x8000000000000000 MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+BmihEx flags 0x8000000000000000 MF_MT_FRAME_RATE -> 00000000 u64=30,1
+BmihEx flags 0x8000000000000000 {c496f370-2f8b-4f51-ae46-9cfc1bc82a47} -> 00000000 u32=32
+BmihEx flags 0x8000000000000000 MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+BmihEx flags 0x8000000000000000 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+BmihEx flags 0x8000000000000000 MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+BmihEx flags 0x8000000000000000 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+BmihEx flags 0x8000000000000000 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+BmihEx biSizeImage 5000 -> 00000000 set
+BmihEx biSizeImage 5000 MF_MT_SAMPLE_SIZE -> 00000000 u32=5000
+MFCreateMediaTypeFromProperties(logging IUnknown) -> 80004002 null qi={b4002af6-acd4-4e5a-a24b-5d7498a8b8c4},{5ee3189c-7dbf-5998-ad07-5414fb82567c} refs=1
+MFCreatePropertiesFromMediaType(NV12, IUnknown) -> 00000000 set
+MFCreatePropertiesFromMediaType(NV12, IMFMediaType) -> 80004002 null
+MFCreatePropertiesFromMediaType(PCM, IPropertyStore) -> 80004002 null
+MFCreatePropertiesFromMediaType(NULL) -> 80004003
+combine into untimed -> 00000000 merged=0
+combine into untimed: buffers=1 length=10 time=-1 duration=-1
+split AddBuffer pair -> 00000000 count=1
+split AddBuffer pair 0: buffers=2 length=20 time=0 duration=100000
+combine keeps y -> 00000000 merged=1
+combine keeps y: y: buffers=0 length=0 time=100000 duration=100000
+combine third -> 00000000 merged=1
+combine third: buffers=3 length=30 time=0 duration=300000
+split third -> 00000000 count=3
+split third 0: buffers=1 length=10 time=0 duration=100000
+split third 0 flags=0 identity=same
+split third 1: buffers=1 length=10 time=100000 duration=100000
+split third 1 flags=0 identity=other
+split third 2: buffers=1 length=10 time=200000 duration=100000
+split third 2 flags=0 identity=other
+after split: buffers=1 length=10 time=0 duration=100000
+ext(Windows.Media.Nonexistent, logging config) -> 00000000 set config qi={8a43ed9f-f4e6-4421-acf9-1dab2986820c} refs=1
+ext(Windows.Media.Nonexistent) attrs count -> 00000000 2
+ext(Windows.Media.Nonexistent) attrs MFT_PROCESS_LOCAL_Attribute -> 00000000 u32=1
+ext(Windows.Media.Nonexistent) attrs {de106d30-42fb-4767-808d-0fcc6811b0b9} -> 00000000 str len=25
+ext(Windows.Media.Nonexistent) QI IMFActivate -> 00000000
+ext(Windows.Media.Nonexistent) QI IMFAttributes -> 00000000
+ext(Windows.Media.Nonexistent) QI IPersistStream -> 00000000
+ext(Windows.Media.Nonexistent) QI IMarshal -> 80004002
+ext(Windows.Media.Nonexistent) QI IMFTransform -> 80004002
+ext(Windows.Media.Nonexistent) QI IInspectable -> 80004002
+ext(Windows.Media.Nonexistent) ActivateObject -> 80040154 null config qi=none refs=1
+ext(Windows.Media.Nonexistent) ShutdownObject -> 00000000
+ext(Windows.Media.Nonexistent) DetachObject -> 00000000
+ext(Windows.Media.Nonexistent) final Release -> 0 config refs=1
+ext(Windows.Media.MediaExtensionManager, logging config) -> 00000000 set config qi={8a43ed9f-f4e6-4421-acf9-1dab2986820c} refs=1
+ext(Windows.Media.MediaExtensionManager) attrs count -> 00000000 2
+ext(Windows.Media.MediaExtensionManager) attrs MFT_PROCESS_LOCAL_Attribute -> 00000000 u32=1
+ext(Windows.Media.MediaExtensionManager) attrs {de106d30-42fb-4767-808d-0fcc6811b0b9} -> 00000000 str len=35
+ext(Windows.Media.MediaExtensionManager) QI IMFActivate -> 00000000
+ext(Windows.Media.MediaExtensionManager) QI IMFAttributes -> 00000000
+ext(Windows.Media.MediaExtensionManager) QI IPersistStream -> 00000000
+ext(Windows.Media.MediaExtensionManager) QI IMarshal -> 80004002
+ext(Windows.Media.MediaExtensionManager) QI IMFTransform -> 80004002
+ext(Windows.Media.MediaExtensionManager) QI IInspectable -> 80004002
+ext(Windows.Media.MediaExtensionManager) ActivateObject -> 00000000 set config qi=none refs=1
+ext(Windows.Media.MediaExtensionManager) ShutdownObject -> 00000000
+ext(Windows.Media.MediaExtensionManager) DetachObject -> 00000000
+ext(Windows.Media.MediaExtensionManager) final Release -> 0 config refs=1
+ext(, logging config) -> 00000000 set config qi={8a43ed9f-f4e6-4421-acf9-1dab2986820c} refs=1
+ext() attrs count -> 00000000 2
+ext() attrs MFT_PROCESS_LOCAL_Attribute -> 00000000 u32=1
+ext() attrs {de106d30-42fb-4767-808d-0fcc6811b0b9} -> 00000000 str len=0
+ext() QI IMFActivate -> 00000000
+ext() QI IMFAttributes -> 00000000
+ext() QI IPersistStream -> 00000000
+ext() QI IMarshal -> 80004002
+ext() QI IMFTransform -> 80004002
+ext() QI IInspectable -> 80004002
+ext() ActivateObject -> 80070057 null config qi=none refs=1
+ext() ShutdownObject -> 00000000
+ext() DetachObject -> 00000000
+ext() final Release -> 0 config refs=1
+== End
+faults -> 00000000 3

@@ -3,7 +3,7 @@
 /// @file jit_helpers_sse_crypto.hpp
 /// @brief AES, PCLMULQDQ, SHA-256 and SHA-1 natives behind jit_sse_op.
 ///
-/// PRIVATE: included ONLY by jit_helpers_sse.cpp, outside its namespace,
+/// PRIVATE: included only by jit_helpers_sse.cpp, outside its namespace,
 /// because these are global-namespace statics exactly as they were in
 /// jit_helpers.cpp. Every non-inline static here is used by that sole
 /// includer; a second includer would get its own copies.
@@ -97,7 +97,7 @@ __attribute__((target("sha2")))
 static void sha256rnds2_native(uint32_t* dst, const uint32_t* src, const uint32_t* wk) {
     // x86 state layout: src={A,B,E,F}, dst={C,D,G,H}
     // ARM64 SHA256H expects: Qd={D,C,B,A}, Qn={H,G,F,E}, Vm={wk}
-    // We do 2 rounds using scalar — the overhead is minimal since it's
+    // We do 2 rounds using scalar -- the overhead is minimal since it's
     // just 2 iterations of the compression function.
     uint32_t a = src[3], b = src[2], e = src[1], f = src[0];
     uint32_t c = dst[3], d = dst[2], g = dst[1], h = dst[0];
@@ -149,7 +149,7 @@ static void sha1rnds4_native(uint32_t* dst, const uint32_t* src, uint8_t fn) {
     //   SRC2 = {W0E, W1, W2, W3} where W0E already includes E (from SHA1NEXTE).
     //   Round 0: A_1 = f(B,C,D) + ROL(A,5) + W0E + K
     //   Round i>=1: A_(i+1) = f + ROL(A_i,5) + W_i + E_i + K, where E_(i+1) = D_i
-    // The instruction ALWAYS adds a K constant determined by imm8[1:0].
+    // The instruction always adds a K constant determined by imm8[1:0].
     static const uint32_t K_CONST[4] = {
         0x5A827999u, 0x6ED9EBA1u, 0x8F1BBCDCu, 0xCA62C1D6u
     };

@@ -4,7 +4,9 @@
 
 #include "winapi/graphics/gdiplus/gdiplus_core.hpp"
 #include "winapi/graphics/gdiplus/gdiplus.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/core/guest_text.hpp"
 #include "core/memory/guest_memory.hpp"
 
 #include <cmath>
@@ -13,7 +15,7 @@
 #include <mutex>
 #include <set>
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 u64 handle_arg(Marshaler& m, usize index) { return m.arg(index); }
 
@@ -135,17 +137,9 @@ bool read_affine(Marshaler& m, GuestAddr at, Affine& a) {
 }
 
 std::u16string read_wstr(Marshaler& m, GuestAddr at, i32 length) {
-    std::u16string out;
-    if (at == 0) return out;
-    constexpr i32 kMax = 1 << 20;
-    const i32 limit = length < 0 ? kMax : length;
-    for (i32 i = 0; i < limit; ++i) {
-        const auto unit = m.read_u16(at + static_cast<u64>(i) * 2);
-        if (unit.is_err()) break;
-        if (length < 0 && unit.value() == 0) break;
-        out.push_back(static_cast<char16_t>(unit.value()));
-    }
-    return out;
+    const auto text = length < 0 ? guest_text::read_u16z(m.memory(), at, 1u << 20, guest_text::OnFault::Truncate, guest_text::OnCap::Truncate)
+                                 : guest_text::read_u16n(m.memory(), at, static_cast<usize>(length), guest_text::OnFault::Truncate);
+    return text.value_or(u"");
 }
 
 bool write_wstr(Marshaler& m, GuestAddr at, std::u16string_view s, bool terminate) {
@@ -168,28 +162,35 @@ void log_unimplemented(std::string_view api, std::string_view what) {
 
 } // namespace vitreo::winapi::gdip
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdip {
 
 namespace {
 
-struct ExportRow {
+struct GdiplusExportRow {
     const char* name;
     u16 ordinal_x86;
     u16 ordinal_x64;
     u16 stdcall_bytes;
 };
 
-constexpr ExportRow kExports[] = {
+constexpr GdiplusExportRow kExports[] = {
 #define GDIP_EXPORT(name, ord86, ord64, bytes) {#name, ord86, ord64, bytes},
 #include "winapi/graphics/gdiplus/gdiplus_export_table.inc"
 #undef GDIP_EXPORT
 };
 
+/// Every export runs under the manager's lock, whatever backs its handler.
+void gdiplus_locked(void* wctx, HostCall inner, Marshaler& m) {
+    auto& mgr = *static_cast<GdiplusManager*>(wctx);
+    std::lock_guard<std::recursive_mutex> lock(mgr.mutex());
+    inner(m);
+}
+
 } // namespace
 
 std::vector<std::string> gdiplus_export_names() {
     std::vector<std::string> names;
-    for (const ExportRow& row : kExports) names.emplace_back(row.name);
+    for (const GdiplusExportRow& row : kExports) names.emplace_back(row.name);
     return names;
 }
 
@@ -210,13 +211,10 @@ gdip::HandlerMap gdiplus_handlers(GdiplusManager& mgr) {
 DllExports create_gdiplus_thunks(GdiplusManager& mgr, bool guest_is_64bit) {
     DllExports exports;
     gdip::HandlerMap handlers = gdiplus_handlers(mgr);
-    for (const ExportRow& row : kExports) {
-        gdip::Handler fn;
+    for (const GdiplusExportRow& row : kExports) {
+        ExportHandler fn;
         if (auto it = handlers.find(row.name); it != handlers.end()) {
-            fn = [&mgr, inner = std::move(it->second)](Marshaler& m) {
-                std::lock_guard<std::recursive_mutex> lock(mgr.mutex());
-                inner(m);
-            };
+            fn = wrap_handler(std::move(it->second), &gdiplus_locked, &mgr);
             handlers.erase(it);
         } else {
             const std::string name = row.name;
@@ -237,14 +235,9 @@ DllExports create_gdiplus_thunks(GdiplusManager& mgr, bool guest_is_64bit) {
             continue;
         }
         exports.entries.push_back(ExportEntry{
-            name, 0,
-            [&mgr, inner = std::move(fn)](Marshaler& m) {
-                std::lock_guard<std::recursive_mutex> lock(mgr.mutex());
-                inner(m);
-            },
-            4});
+            name, 0, wrap_handler(std::move(fn), &gdiplus_locked, &mgr), 4});
     }
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::gdip

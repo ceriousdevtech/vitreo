@@ -27,7 +27,7 @@ namespace {
 ///     delivered result is greater than the exact source value, 0 otherwise.
 ///     It is cleared, not left alone, when nothing was rounded up.
 ///
-/// Measured on real silicon (the `Windows` host, 2026-08-30):
+/// Measured on real silicon (the `Windows` host):
 ///
 ///   fld 1.5;  fistp m32  ->  FSW=0x0220   (C1 set,   PE set)  2 > 1.5
 ///   fld 1.25; fistp m32  ->  FSW=0x0020   (C1 clear, PE set)  1 < 1.25
@@ -131,10 +131,10 @@ inline u8 get_sti(const DecodedInstruction& instr, usize idx) noexcept {
 /// otherwise" -- so an instruction that neither rounds up nor faults CLEARS
 /// it, rather than leaving whatever was there.
 ///
-/// Measured on the `Windows` host 2026-08-30 by seeding FSW=0x0200 and
-/// running one instruction: FLD1, FLDZ, FLD m64, FUCOMP, FCOM, FCMOVBE, FXCH,
-/// FCHS and FSTP ST(i) all come back with C1 clear. Vitreo only ever SET C1,
-/// so a stale bit survived across whole blocks.
+/// Measured on the `Windows` host by seeding FSW=0x0200 and running one
+/// instruction: FLD1, FLDZ, FLD m64, FUCOMP, FCOM, FCMOVBE, FXCH, FCHS and
+/// FSTP ST(i) all come back with C1 clear. Vitreo only ever SET C1, so a
+/// stale bit survived across whole blocks.
 ///
 /// The exceptions are the instructions that READ or LOAD the status word
 /// rather than compute: clearing C1 for those would corrupt the value they
@@ -177,8 +177,8 @@ inline u8 get_sti(const DecodedInstruction& instr, usize idx) noexcept {
             ? CpuException::FloatingPointStackCheck
             : CpuException::FloatingPointInvalidOperation;
     }
-    // Windows VEH observation (Windows, 2026-09-01): an x87 #D producer
-    // leaves FSW=0x8082, but the subsequent waiting #MF is surfaced as
+    // Windows VEH observation (Windows): an x87 #D producer leaves
+    // FSW=0x8082, but the subsequent waiting #MF is surfaced as
     // STATUS_FLOAT_INVALID_OPERATION (0xC0000090), not the otherwise-defined
     // STATUS_FLOAT_DENORMAL_OPERAND value.
     if ((pending & 0x02u) != 0) return CpuException::FloatingPointInvalidOperation;
@@ -191,32 +191,15 @@ inline u8 get_sti(const DecodedInstruction& instr, usize idx) noexcept {
     return CpuException::None;
 }
 
-ExecResult exec_fpu(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
-    // #MF is a fault on the waiting instruction: check before C1 clearing,
-    // memory access, stack mutation, or any other primary operation.
-    if (is_x87_waiting(instr.opcode)) {
-        const CpuException pending = pending_x87_exception(ctx.cpu.fpu);
-        if (pending != CpuException::None) {
-            ctx.cpu.fpu.status_word = static_cast<u16>(
-                ctx.cpu.fpu.status_word | FPU_SW_B);
-            ctx.exception = pending;
-            return ExecResult::Exception;
-        }
-    }
-    // Clear C1 up front and let the paths that own it -- rounding, stack
-    // faults -- set it back. See preserves_c1 above.
-    if (!preserves_c1(instr.opcode)) {
-        ctx.cpu.fpu.status_word =
-            static_cast<u16>(ctx.cpu.fpu.status_word & ~FPU_SW_C1);
-    }
-    // x87 arithmetic rounds on the HOST unit, and the host has one rounding
-    // mode where x86 has two. Install this class's mode here rather than only
-    // when the guest writes FCW: an intervening SSE op installs MXCSR.RC, and
-    // without this every x87 result after it would round the SSE way.
-    // Memoised (core/math/host_fenv.hpp), so the steady state is a compare.
-    math::apply_x87_rounding(ctx.cpu.fpu.control_word);
-    auto& fpu = ctx.cpu.fpu;
+namespace {
 
+// exec_fpu steps: one per instruction group. Each is entered only for the
+// opcodes the dispatcher routes to it; the trailing default repeats the
+// dispatcher's own #UD result.
+
+/// Control: FNCLEX, FNINIT, FNOP, FWAIT, FDECSTP, FINCSTP.
+ExecResult exec_fpu_control(ExecContext& ctx, const DecodedInstruction& instr,
+                            FpuState& fpu) noexcept {
     switch (instr.opcode) {
         // ====================================================================
         // Control
@@ -261,8 +244,18 @@ ExecResult exec_fpu(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             return ExecResult::Continue;
         }
 
+        default:
+            ctx.exception = CpuException::InvalidOpcode;
+            return ExecResult::Exception;
+    }
+}
+
+/// Floating-point loads and stores (m32/m64/m80 and ST(i) forms).
+ExecResult exec_fpu_float_load_store(ExecContext& ctx, const DecodedInstruction& instr,
+                                     FpuState& fpu) noexcept {
+    switch (instr.opcode) {
         // ====================================================================
-        // Load / Store — Floating Point
+        // Load / Store -- Floating Point
         // ====================================================================
         case Opcode::FLD_M32: {
             auto addr = get_mem_addr(ctx, instr, 0);
@@ -375,8 +368,18 @@ ExecResult exec_fpu(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             return ExecResult::Continue;
         }
 
+        default:
+            ctx.exception = CpuException::InvalidOpcode;
+            return ExecResult::Exception;
+    }
+}
+
+/// Integer loads and stores: FILD, FIST/FISTP, FISTTP.
+ExecResult exec_fpu_integer_load_store(ExecContext& ctx, const DecodedInstruction& instr,
+                                       FpuState& fpu) noexcept {
+    switch (instr.opcode) {
         // ====================================================================
-        // Load / Store — Integer
+        // Load / Store -- Integer
         // ====================================================================
         case Opcode::FILD_M32: {
             auto addr = get_mem_addr(ctx, instr, 0);
@@ -434,7 +437,7 @@ ExecResult exec_fpu(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             return ExecResult::Continue;
         }
 
-        // FISTTP — store integer with truncation and pop (SSE3)
+        // FISTTP -- store integer with truncation and pop (SSE3)
         // Use to_i64_truncate() to avoid the precision loss inherent in
         // converting through an IEEE 754 double (11 mantissa bits dropped).
         case Opcode::FISTTP_M16: {
@@ -474,6 +477,16 @@ ExecResult exec_fpu(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             return ExecResult::Continue;
         }
 
+        default:
+            ctx.exception = CpuException::InvalidOpcode;
+            return ExecResult::Exception;
+    }
+}
+
+/// FLD1 and FLDZ.
+ExecResult exec_fpu_load_constant(ExecContext& ctx, const DecodedInstruction& instr,
+                                  FpuState& fpu) noexcept {
+    switch (instr.opcode) {
         // ====================================================================
         // Load Constants
         // ====================================================================
@@ -487,8 +500,18 @@ ExecResult exec_fpu(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             return ExecResult::Continue;
         }
 
+        default:
+            ctx.exception = CpuException::InvalidOpcode;
+            return ExecResult::Exception;
+    }
+}
+
+/// Register-form arithmetic (D8/DC/DE ST(i) forms).
+ExecResult exec_fpu_register_arith(ExecContext& ctx, const DecodedInstruction& instr,
+                                   FpuState& fpu) noexcept {
+    switch (instr.opcode) {
         // ====================================================================
-        // Arithmetic — Register
+        // Arithmetic -- Register
         // ====================================================================
         case Opcode::FADD_STI: {
             u8 i = get_sti(instr, 0);
@@ -618,8 +641,18 @@ ExecResult exec_fpu(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             return ExecResult::Continue;
         }
 
+        default:
+            ctx.exception = CpuException::InvalidOpcode;
+            return ExecResult::Exception;
+    }
+}
+
+/// Memory-form arithmetic: m32/m64 real and m16/m32 integer operands.
+ExecResult exec_fpu_memory_arith(ExecContext& ctx, const DecodedInstruction& instr,
+                                 FpuState& fpu) noexcept {
+    switch (instr.opcode) {
         // ====================================================================
-        // Arithmetic — Memory
+        // Arithmetic -- Memory
         // ====================================================================
         case Opcode::FADD_M32: {
             auto addr = get_mem_addr(ctx, instr, 0);
@@ -827,6 +860,16 @@ ExecResult exec_fpu(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             return ExecResult::Continue;
         }
 
+        default:
+            ctx.exception = CpuException::InvalidOpcode;
+            return ExecResult::Exception;
+    }
+}
+
+/// Comparisons, FCOMI/FUCOMI(P) and FCMOVcc.
+ExecResult exec_fpu_compare(ExecContext& ctx, const DecodedInstruction& instr,
+                            FpuState& fpu) noexcept {
+    switch (instr.opcode) {
         // ====================================================================
         // Comparison
         // ====================================================================
@@ -1019,11 +1062,21 @@ ExecResult exec_fpu(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             return ExecResult::Continue;
         }
 
+        default:
+            ctx.exception = CpuException::InvalidOpcode;
+            return ExecResult::Exception;
+    }
+}
+
+/// Status word, control word, environment and full-state save/restore.
+ExecResult exec_fpu_environment(ExecContext& ctx, const DecodedInstruction& instr,
+                                FpuState& fpu) noexcept {
+    switch (instr.opcode) {
         // ====================================================================
         // Status / Control Word
         // ====================================================================
         case Opcode::FNSTSW_AX: {
-            // Deliberately does NOT fold in the host's sticky flags, for two
+            // Deliberately does not fold in the host's sticky flags, for two
             // reasons. It is the hot half of the x87 compare idiom
             // (fcom; fnstsw ax; sahf), where only C0-C3 are wanted; and the
             // host accumulates flags from work done outside this guest's
@@ -1151,7 +1204,7 @@ ExecResult exec_fpu(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
                 return ExecResult::Exception;
             }
 
-            // Per Intel SDM, FNSAVE reinitializes the FPU after saving —
+            // Per Intel SDM, FNSAVE reinitializes the FPU after saving --
             // equivalent to FINIT. Guests save the FPU, use the unit, then
             // restore, so that reinitialization is part of the instruction.
             fpu.control_word = 0x037F;
@@ -1198,6 +1251,16 @@ ExecResult exec_fpu(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             return ExecResult::Continue;
         }
 
+        default:
+            ctx.exception = CpuException::InvalidOpcode;
+            return ExecResult::Exception;
+    }
+}
+
+/// Sign, exchange, rounding and square root.
+ExecResult exec_fpu_sign_round(ExecContext& ctx, const DecodedInstruction& instr,
+                               FpuState& fpu) noexcept {
+    switch (instr.opcode) {
         // ====================================================================
         // Sign / Misc
         // ====================================================================
@@ -1238,7 +1301,7 @@ ExecResult exec_fpu(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             }
             // Intel SDM Vol. 2 FRNDINT: the inexact-result exception (PE) is
             // raised when the source is not already an integer. std::nearbyint
-            // is specified NOT to raise FE_INEXACT -- that is the whole reason
+            // is specified not to raise FE_INEXACT -- that is the whole reason
             // it exists next to std::rint -- so the host flag the harvest
             // reads has to be raised explicitly, or the JIT's native FRNDINT
             // (ARM FRINTX, which does raise it) reports PE and this path does
@@ -1267,6 +1330,16 @@ ExecResult exec_fpu(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             return ExecResult::Continue;
         }
 
+        default:
+            ctx.exception = CpuException::InvalidOpcode;
+            return ExecResult::Exception;
+    }
+}
+
+/// Transcendental operations and the rounding-aware constants.
+ExecResult exec_fpu_transcendental(ExecContext& ctx, const DecodedInstruction& instr,
+                                   FpuState& fpu) noexcept {
+    switch (instr.opcode) {
         case Opcode::F2XM1: {
             // ST(0) = 2^ST(0) - 1, defined for |ST(0)| <= 1.
             double val = fpu.read_src(0).to_double();
@@ -1278,7 +1351,7 @@ ExecResult exec_fpu(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
         }
 
         case Opcode::FYL2X: {
-            // ST(1) = ST(1) * log2(ST(0)), then pop — result lands in ST(0).
+            // ST(1) = ST(1) * log2(ST(0)), then pop -- result lands in ST(0).
             // This is how guest CRTs build log() and pow().
             double x = fpu.read_src(0).to_double();
             double y = fpu.read_src(1).to_double();
@@ -1358,10 +1431,10 @@ ExecResult exec_fpu(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             // back as -0.0 -- the rounding mode leaking into a result that is
             // exact and therefore cannot be rounded at all.
             //
-            // Measured on real silicon (the `Windows` host, 2026-08-30):
-            // `fld1; fld1; fprem1` returns +0 under RC=down, RC=nearest, and
-            // for FPREM as well as FPREM1. Latent until the host rounding mode
-            // started being installed for x87 (core/math/host_fenv.hpp).
+            // Measured on real silicon (the `Windows` host): `fld1; fld1;
+            // fprem1` returns +0 under RC=down, RC=nearest, and for FPREM as
+            // well as FPREM1. Latent until the host rounding mode started
+            // being installed for x87 (core/math/host_fenv.hpp).
             if (r == 0.0) {
                 r = std::signbit(a) ? -0.0 : 0.0;
             }
@@ -1448,6 +1521,16 @@ ExecResult exec_fpu(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             return ExecResult::Continue;
         }
 
+        default:
+            ctx.exception = CpuException::InvalidOpcode;
+            return ExecResult::Exception;
+    }
+}
+
+/// FXAM, FSUBR m32/m64, FFREE(P) and packed BCD.
+ExecResult exec_fpu_examine_free_bcd(ExecContext& ctx, const DecodedInstruction& instr,
+                                     FpuState& fpu) noexcept {
+    switch (instr.opcode) {
         case Opcode::FXAM: {
             // Examine ST(0) and set condition codes
             Float80 val = fpu.read_src(0);
@@ -1575,6 +1658,197 @@ ExecResult exec_fpu(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             fpu.pop();
             return ExecResult::Continue;
         }
+
+        default:
+            ctx.exception = CpuException::InvalidOpcode;
+            return ExecResult::Exception;
+    }
+}
+
+} // anonymous namespace
+
+ExecResult exec_fpu(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    // #MF is a fault on the waiting instruction: check before C1 clearing,
+    // memory access, stack mutation, or any other primary operation.
+    if (is_x87_waiting(instr.opcode)) {
+        const CpuException pending = pending_x87_exception(ctx.cpu.fpu);
+        if (pending != CpuException::None) {
+            ctx.cpu.fpu.status_word = static_cast<u16>(
+                ctx.cpu.fpu.status_word | FPU_SW_B);
+            ctx.exception = pending;
+            return ExecResult::Exception;
+        }
+    }
+    // Clear C1 up front and let the paths that own it -- rounding, stack
+    // faults -- set it back. See preserves_c1 above.
+    if (!preserves_c1(instr.opcode)) {
+        ctx.cpu.fpu.status_word =
+            static_cast<u16>(ctx.cpu.fpu.status_word & ~FPU_SW_C1);
+    }
+    // x87 arithmetic rounds on the HOST unit, and the host has one rounding
+    // mode where x86 has two. Install this class's mode here rather than only
+    // when the guest writes FCW: an intervening SSE op installs MXCSR.RC, and
+    // without this every x87 result after it would round the SSE way.
+    // Memoised (core/math/host_fenv.hpp), so the steady state is a compare.
+    math::apply_x87_rounding(ctx.cpu.fpu.control_word);
+    auto& fpu = ctx.cpu.fpu;
+
+    switch (instr.opcode) {
+        case Opcode::FNCLEX:
+        case Opcode::FNINIT:
+        case Opcode::FNOP:
+        case Opcode::FWAIT:
+        case Opcode::FDECSTP:
+        case Opcode::FINCSTP:
+            return exec_fpu_control(ctx, instr, fpu);
+
+        case Opcode::FLD_M32:
+        case Opcode::FLD_M64:
+        case Opcode::FLD_STI:
+        case Opcode::FSTP_M32:
+        case Opcode::FST_M32:
+        case Opcode::FSTP_M64:
+        case Opcode::FST_M64:
+        case Opcode::FLD_M80:
+        case Opcode::FSTP_M80:
+        case Opcode::FSTP_STI:
+        case Opcode::FST_STI:
+            return exec_fpu_float_load_store(ctx, instr, fpu);
+
+        case Opcode::FILD_M32:
+        case Opcode::FILD_M64:
+        case Opcode::FILD_M16:
+        case Opcode::FIST_M16:
+        case Opcode::FISTP_M16:
+        case Opcode::FIST_M32:
+        case Opcode::FISTP_M32:
+        case Opcode::FISTP_M64:
+        case Opcode::FISTTP_M16:
+        case Opcode::FISTTP_M32:
+        case Opcode::FISTTP_M64:
+            return exec_fpu_integer_load_store(ctx, instr, fpu);
+
+        case Opcode::FLD1:
+        case Opcode::FLDZ:
+            return exec_fpu_load_constant(ctx, instr, fpu);
+
+        case Opcode::FADD_STI:
+        case Opcode::FADDP_STI:
+        case Opcode::FSUB_STI:
+        case Opcode::FSUBP_STI:
+        case Opcode::FMUL_STI:
+        case Opcode::FMULP_STI:
+        case Opcode::FDIV_STI:
+        case Opcode::FDIVP_STI:
+        case Opcode::FDIVRP_STI:
+        case Opcode::FSUBRP_STI:
+        case Opcode::FSUBR_STI:
+        case Opcode::FDIVR_STI:
+        case Opcode::FADD_TO_STI:
+        case Opcode::FMUL_TO_STI:
+        case Opcode::FSUB_TO_STI:
+        case Opcode::FSUBR_TO_STI:
+        case Opcode::FDIV_TO_STI:
+        case Opcode::FDIVR_TO_STI:
+            return exec_fpu_register_arith(ctx, instr, fpu);
+
+        case Opcode::FADD_M32:
+        case Opcode::FADD_M64:
+        case Opcode::FMUL_M32:
+        case Opcode::FMUL_M64:
+        case Opcode::FSUB_M32:
+        case Opcode::FSUB_M64:
+        case Opcode::FDIV_M32:
+        case Opcode::FDIV_M64:
+        case Opcode::FIADD_M16:
+        case Opcode::FIADD_M32:
+        case Opcode::FIMUL_M16:
+        case Opcode::FIMUL_M32:
+        case Opcode::FISUB_M16:
+        case Opcode::FISUB_M32:
+        case Opcode::FISUBR_M16:
+        case Opcode::FISUBR_M32:
+        case Opcode::FIDIV_M16:
+        case Opcode::FIDIV_M32:
+        case Opcode::FIDIVR_M16:
+        case Opcode::FIDIVR_M32:
+        case Opcode::FICOM_M16:
+        case Opcode::FICOM_M32:
+        case Opcode::FICOMP_M16:
+        case Opcode::FICOMP_M32:
+        case Opcode::FDIVR_M32:
+        case Opcode::FDIVR_M64:
+            return exec_fpu_memory_arith(ctx, instr, fpu);
+
+        case Opcode::FCOM_STI:
+        case Opcode::FCOM_M32:
+        case Opcode::FCOM_M64:
+        case Opcode::FCOMP_STI:
+        case Opcode::FCOMP_M32:
+        case Opcode::FCOMP_M64:
+        case Opcode::FCOMPP:
+        case Opcode::FUCOMPP:
+        case Opcode::FUCOM_STI:
+        case Opcode::FUCOMP_STI:
+        case Opcode::FTST:
+        case Opcode::FCOMI_STI:
+        case Opcode::FUCOMI_STI:
+        case Opcode::FCMOVB_STI:
+        case Opcode::FCMOVE_STI:
+        case Opcode::FCMOVBE_STI:
+        case Opcode::FCMOVU_STI:
+        case Opcode::FCMOVNB_STI:
+        case Opcode::FCMOVNE_STI:
+        case Opcode::FCMOVNBE_STI:
+        case Opcode::FCMOVNU_STI:
+        case Opcode::FCOMIP_STI:
+        case Opcode::FUCOMIP_STI:
+            return exec_fpu_compare(ctx, instr, fpu);
+
+        case Opcode::FNSTSW_AX:
+        case Opcode::FNSTSW_M16:
+        case Opcode::FNSTCW_M16:
+        case Opcode::FLDCW_M16:
+        case Opcode::FNSTENV_M28:
+        case Opcode::FLDENV_M28:
+        case Opcode::FNSAVE_M108:
+        case Opcode::FRSTOR_M108:
+            return exec_fpu_environment(ctx, instr, fpu);
+
+        case Opcode::FCHS:
+        case Opcode::FABS:
+        case Opcode::FXCH_STI:
+        case Opcode::FRNDINT:
+        case Opcode::FSQRT:
+            return exec_fpu_sign_round(ctx, instr, fpu);
+
+        case Opcode::F2XM1:
+        case Opcode::FYL2X:
+        case Opcode::FYL2XP1:
+        case Opcode::FPTAN:
+        case Opcode::FPATAN:
+        case Opcode::FXTRACT:
+        case Opcode::FPREM:
+        case Opcode::FPREM1:
+        case Opcode::FSCALE:
+        case Opcode::FSIN:
+        case Opcode::FCOS:
+        case Opcode::FSINCOS:
+        case Opcode::FLDL2T:
+        case Opcode::FLDL2E:
+        case Opcode::FLDPI:
+        case Opcode::FLDLG2:
+        case Opcode::FLDLN2:
+            return exec_fpu_transcendental(ctx, instr, fpu);
+
+        case Opcode::FXAM:
+        case Opcode::FSUBR_M32:
+        case Opcode::FSUBR_M64:
+        case Opcode::FFREE_STI:
+        case Opcode::FFREEP_STI:
+        case Opcode::FBLD_M80:
+        case Opcode::FBSTP_M80:
+            return exec_fpu_examine_free_bcd(ctx, instr, fpu);
 
         default:
             ctx.exception = CpuException::InvalidOpcode;

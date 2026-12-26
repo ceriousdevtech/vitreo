@@ -13,6 +13,7 @@
 #include "winapi/user32/user32_internal.hpp"
 #include "winapi/user32/ansi_text.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/core/guest_text.hpp"
 #include "core/memory/guest_memory.hpp"
 
 #include <algorithm>
@@ -22,7 +23,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 namespace sl = windowing::syslink;
 
@@ -60,13 +61,8 @@ constexpr u32 kNmReturn = static_cast<u32>(-4); // NM_RETURN
 
 /// Reads at most @p max_chars UTF-16 units, stopping at NUL.
 [[nodiscard]] std::wstring read_wchars(Marshaler& m, GuestAddr at, u32 max_chars) {
-    std::wstring out;
-    for (u32 i = 0; i < max_chars; ++i) {
-        auto c = m.read_u16(at + i * 2);
-        if (!c.is_ok() || c.value() == 0) break;
-        out.push_back(static_cast<wchar_t>(c.value()));
-    }
-    return out;
+    const std::u16string units = guest_text::read_u16z(m.memory(), at, max_chars, guest_text::OnFault::Truncate, guest_text::OnCap::Truncate).value_or(u"");
+    return std::wstring(units.begin(), units.end());
 }
 
 /// Writes @p text NUL-terminated into a WCHAR[@p capacity] field.
@@ -141,12 +137,14 @@ void MessageSendManager::control_destroyed(windowing::HWND hwnd) {
     m_button_check_state.erase(hwnd);
     m_static_image_state.erase(hwnd);
     m_progress_state.erase(hwnd);
-    m_rebar_state.erase(hwnd);
+    m_rebars.erase(hwnd);
     m_tooltip_state.erase(hwnd);
-    m_tab_extra.erase(hwnd);
-    m_toolbar_state.erase(hwnd);
+    m_tabs.erase(hwnd);
+    m_statusbars.erase(hwnd);
+    m_toolbars.erase(hwnd);
     m_syslink_state.erase(hwnd);
     m_edit_state.erase(hwnd);
+    m_richedits.erase(hwnd);
 }
 
 bool MessageSendManager::dispatch_syslink_control(Marshaler& m, windowing::HWND hwnd,
@@ -444,4 +442,4 @@ bool MessageSendManager::dispatch_syslink_control(Marshaler& m, windowing::HWND 
     }
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::user32

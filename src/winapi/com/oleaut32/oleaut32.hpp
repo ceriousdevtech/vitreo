@@ -19,15 +19,12 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
-class VirtualMemoryManager;
-class ComTaskMemoryManager;
+namespace vitreo::winapi::inline oleaut32 {
 
 // Scratch region for typelib objects and other long-lived descriptors
-// (bump-only, never recycled). BSTRs and SAFEARRAYs do NOT live here: like
+// (bump-only, never recycled). BSTRs and SAFEARRAYs do not live here: like
 // Windows they come from the COM task allocator (the process heap) so
 // SysFreeString / SafeArrayDestroy really release them.
 // Hole below the d3d9 lock region (0x50000000):
@@ -41,8 +38,13 @@ static constexpr u32       OLEAUT32_SCRATCH_ALLOC_MAX = 0x01000000; // 16 MB
 // OleAut32Manager
 // =============================================================================
 
+class OlePictureManager;
+
 class OleAut32Manager {
 public:
+    /// The OLE standard picture object and the picture functions (ole_picture.hpp).
+    [[nodiscard]] OlePictureManager& pictures();
+
     OleAut32Manager() = default;
     ~OleAut32Manager() = default;
 
@@ -62,7 +64,7 @@ public:
     }
 
     /// Bump-allocate from the scratch region. Returns 0 on OOM.
-    /// Used for typelib objects and descriptors — never recycled.
+    /// Used for typelib objects and descriptors -- never recycled.
     [[nodiscard]] GuestAddr scratch_alloc(u32 size) noexcept;
 
     /// Allocate `size` zeroed bytes from the task allocator (16-byte aligned
@@ -98,14 +100,14 @@ public:
     /// SafeArrayPtrOfIndex(psa, rgIndices, ppvData).
     [[nodiscard]] u32 safe_array_ptr_of_index(Marshaler& m);
 
-    /// SysAllocString — allocate BSTR from null-terminated UTF-16 string.
+    /// SysAllocString -- allocate BSTR from null-terminated UTF-16 string.
     [[nodiscard]] GuestAddr sys_alloc_string(Marshaler& m);
     [[nodiscard]] GuestAddr sys_alloc_string_from_z(Marshaler& m, GuestAddr psz);
 
-    /// SysAllocStringLen — allocate BSTR with explicit char count.
+    /// SysAllocStringLen -- allocate BSTR with explicit char count.
     [[nodiscard]] GuestAddr sys_alloc_string_len(Marshaler& m, GuestAddr psz, u32 cch);
 
-    /// SysAllocStringByteLen — allocate BSTR with explicit byte count.
+    /// SysAllocStringByteLen -- allocate BSTR with explicit byte count.
     [[nodiscard]] GuestAddr sys_alloc_string_byte_len(Marshaler& m, GuestAddr psz, u32 len);
 
     /// Allocate a presented BSTR from an already-marshaled UTF-16 payload.
@@ -113,28 +115,28 @@ public:
     [[nodiscard]] GuestAddr allocate_bstr_bytes(
         Marshaler& m, std::span<const Byte> utf16_bytes);
 
-    /// SysFreeString — free a BSTR back to the task allocator.
+    /// SysFreeString -- free a BSTR back to the task allocator.
     void sys_free_string(Marshaler& m, GuestAddr bstr);
 
-    /// SysStringLen — return char count of BSTR.
+    /// SysStringLen -- return char count of BSTR.
     [[nodiscard]] u32 sys_string_len(Marshaler& m, GuestAddr bstr);
 
-    /// SysStringByteLen — return byte count of BSTR.
+    /// SysStringByteLen -- return byte count of BSTR.
     [[nodiscard]] u32 sys_string_byte_len(Marshaler& m, GuestAddr bstr);
 
-    /// SysReAllocStringLen — reallocate BSTR. Returns TRUE (1).
+    /// SysReAllocStringLen -- reallocate BSTR. Returns TRUE (1).
     [[nodiscard]] u32 sys_realloc_string_len(Marshaler& m);
 
-    /// VariantInit — zero VARIANT (16 bytes x86 / 24 bytes x64).
+    /// VariantInit -- zero VARIANT (16 bytes x86 / 24 bytes x64).
     void variant_init(Marshaler& m);
 
-    /// VariantClear — clear VARIANT, freeing BSTR if VT_BSTR. Returns S_OK.
+    /// VariantClear -- clear VARIANT, freeing BSTR if VT_BSTR. Returns S_OK.
     [[nodiscard]] u32 variant_clear(Marshaler& m);
 
-    /// VariantCopy — copy VARIANT from src to dst. Returns S_OK.
+    /// VariantCopy -- copy VARIANT from src to dst. Returns S_OK.
     [[nodiscard]] u32 variant_copy(Marshaler& m);
 
-    /// VariantChangeType — convert VARIANT between types.
+    /// VariantChangeType -- convert VARIANT between types.
     [[nodiscard]] u32 variant_change_type(Marshaler& m);
 
     /// Pointer-form VariantChangeType used by DispGetParam (same coerce rules).
@@ -144,49 +146,49 @@ public:
                                              u16 flags,
                                              u16 target_vt);
 
-    /// SafeArrayCreate — allocate a SAFEARRAY from the task allocator.
+    /// SafeArrayCreate -- allocate a SAFEARRAY from the task allocator.
     [[nodiscard]] GuestAddr safe_array_create(Marshaler& m);
 
-    /// SafeArrayDestroy — free array data and descriptor.
+    /// SafeArrayDestroy -- free array data and descriptor.
     [[nodiscard]] u32 safe_array_destroy(Marshaler& m);
 
-    /// SafeArrayGetDim — return number of dimensions (0 if psa is NULL).
+    /// SafeArrayGetDim -- return number of dimensions (0 if psa is NULL).
     [[nodiscard]] u32 safe_array_get_dim(Marshaler& m);
 
-    /// SafeArrayGetElemsize — return cbElements (0 if psa is NULL).
+    /// SafeArrayGetElemsize -- return cbElements (0 if psa is NULL).
     [[nodiscard]] u32 safe_array_get_elemsize(Marshaler& m);
 
     /// SafeArrayGetUBound / SafeArrayGetLBound.
     [[nodiscard]] u32 safe_array_get_ubound(Marshaler& m);
     [[nodiscard]] u32 safe_array_get_lbound(Marshaler& m);
 
-    /// SafeArrayLock / Unlock — bump the descriptor lock count.
+    /// SafeArrayLock / Unlock -- bump the descriptor lock count.
     [[nodiscard]] u32 safe_array_lock(Marshaler& m);
     [[nodiscard]] u32 safe_array_unlock(Marshaler& m);
 
-    /// SafeArrayAccessData / UnaccessData — lock and hand back pvData.
+    /// SafeArrayAccessData / UnaccessData -- lock and hand back pvData.
     [[nodiscard]] u32 safe_array_access_data(Marshaler& m);
     [[nodiscard]] u32 safe_array_unaccess_data(Marshaler& m);
 
-    /// SafeArrayGetElement / PutElement — copy one cell (deep-copies BSTRs).
+    /// SafeArrayGetElement / PutElement -- copy one cell (deep-copies BSTRs).
     [[nodiscard]] u32 safe_array_get_element(Marshaler& m);
     [[nodiscard]] u32 safe_array_put_element(Marshaler& m);
 
-    /// SafeArrayCopy — allocate a new array and deep-copy contents.
+    /// SafeArrayCopy -- allocate a new array and deep-copy contents.
     [[nodiscard]] u32 safe_array_copy(Marshaler& m);
 
-    /// SafeArrayGetVartype — best-effort VARTYPE from fFeatures.
+    /// SafeArrayGetVartype -- best-effort VARTYPE from fFeatures.
     [[nodiscard]] u32 safe_array_get_vartype(Marshaler& m);
 
-    /// DispGetParam — pull one arg out of a DISPPARAMS and coerce it.
+    /// DispGetParam -- pull one arg out of a DISPPARAMS and coerce it.
     /// oleaut32 ordinal 28. E_NOTIMPL aborts a script engine that imports
     /// this ordinal.
     [[nodiscard]] u32 disp_get_param(Marshaler& m);
 
-    /// SafeArrayRedim — resize the last dimension (ordinal 40).
+    /// SafeArrayRedim -- resize the last dimension (ordinal 40).
     [[nodiscard]] u32 safe_array_redim(Marshaler& m);
 
-    /// OleCreateFontIndirect — stub, returns E_NOTIMPL.
+    /// OleCreateFontIndirect -- stub, returns E_NOTIMPL.
     [[nodiscard]] u32 ole_create_font_indirect();
 
     // -------------------------------------------------------------------------
@@ -196,7 +198,7 @@ public:
     // RegisterTypeLib, and release it.
     // Vitreo reads the library-level attributes out of the file and hands back
     // a real ITypeLib whose supported methods answer from those attributes;
-    // methods that would need decoded type descriptions fail honestly rather
+    // methods that would need decoded type descriptions fail rather
     // than returning invented data.
     // -------------------------------------------------------------------------
 
@@ -209,6 +211,28 @@ public:
     /// vtable (same contract as Kernel32ExtManager::GuestCall).
     using GuestCall = std::function<u64(GuestAddr, const u64*, usize, bool)>;
     void set_guest_call(GuestCall call) { m_guest_call = std::move(call); }
+
+    // #184 SystemTimeToVariantTime, #114 VarBstrFromDate and #417
+    // OleCreatePropertyFrame (oleaut32_date_frame.cpp).
+    [[nodiscard]] u32 var_bstr_from_date(Marshaler& m);
+    [[nodiscard]] u32 ole_create_property_frame(Marshaler& m);
+    /// Call Vitreo's export @p dll!@p name as guest code; @p ok is false when
+    /// the export or the guest caller is missing.
+    u64 call_guest_export(Marshaler& m, const char* dll, const char* name, std::initializer_list<u64> args,
+                          bool& ok);
+    /// Call the guest function @p fn with @p args (args[0] is `this` for a
+    /// vtable method).
+    u64 call_guest_pointer(Marshaler& m, GuestAddr fn, const std::vector<u64>& args);
+    [[nodiscard]] ThunkRegistry* thunk_registry() const noexcept { return m_thunks; }
+    /// Guest task memory (CoTaskMemAlloc) for buffers handed to guest calls.
+    [[nodiscard]] GuestAddr task_alloc(u64 size);
+    void task_free(GuestAddr address);
+
+    // Active objects (active_object.cpp): RegisterActiveObject,
+    // RevokeActiveObject, GetActiveObject over ole32's running object table.
+    [[nodiscard]] u32 register_active_object(Marshaler& m);
+    [[nodiscard]] u32 revoke_active_object(Marshaler& m);
+    [[nodiscard]] u32 get_active_object(Marshaler& m);
 
     /// Return registers of a guest call for DispCallFunc: EDX:EAX / RAX,
     /// XMM0, a popped x87 ST(0), and the x86 argument bytes the callee
@@ -231,6 +255,12 @@ public:
     /// DispInvoke(_this, ptinfo, dispidMember, wFlags, pparams, pvarResult,
     /// pexcepinfo, puArgErr) -- oleaut32 ordinal 30.
     [[nodiscard]] u32 disp_invoke(Marshaler& m);
+    /// DispGetIDsOfNames(ptinfo, rgszNames, cNames, rgdispid) -- ordinal 29:
+    /// ITypeInfo::GetIDsOfNames on the caller's type information.
+    [[nodiscard]] u32 disp_get_ids_of_names(Marshaler& m);
+    /// CreateErrorInfo(ICreateErrorInfo**) -- ordinal 202: the one generic
+    /// error object ole32 implements (Windows forwards both to combase).
+    [[nodiscard]] u32 create_error_info(Marshaler& m);
     /// SetErrorInfo / GetErrorInfo: the calling thread's error object.
     [[nodiscard]] u32 set_error_info(Marshaler& m);
     [[nodiscard]] u32 get_error_info(Marshaler& m);
@@ -298,7 +328,13 @@ public:
     [[nodiscard]] u32 typeinfo_release_func_desc(Marshaler& m);
     [[nodiscard]] u32 typeinfo_release_var_desc(Marshaler& m);
 
+    /// #164 QueryPathOfRegTypeLib (oleaut32_record_exports.cpp).
+    [[nodiscard]] u32 query_path_of_reg_type_lib(Marshaler& m);
+
 private:
+    friend class OlePictureManager;
+    std::once_flag m_pictures_once;
+    std::shared_ptr<OlePictureManager> m_pictures;
     /// One loaded type library, keyed by the guest ITypeLib pointer.
     struct LoadedTypeLib {
         TypeLibAttributes            attributes;
@@ -357,6 +393,22 @@ private:
     /// variant_change_type_ex applies the ownership rules around it.
     [[nodiscard]] u32 change_type_core(Marshaler& m, GuestAddr result,
                                        GuestAddr src, u16 flags, u16 target_vt);
+    /// change_type_core's phases (oleaut32_variant_coerce.cpp) that need
+    /// private members. Each has internal linkage and one call site, so the
+    /// optimizer folds it back into change_type_core.
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    [[nodiscard]] u32 change_type_byref(Marshaler& m, GuestAddr result,
+                                        GuestAddr src, u16 src_vt, u16 flags,
+                                        u16 target_vt, u32 vsz);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    [[nodiscard]] u32 change_type_dispatch_to_unknown(Marshaler& m,
+                                                      GuestAddr result,
+                                                      const u8* src_buf);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    [[nodiscard]] bool change_type_from_interface(
+        Marshaler& m, GuestAddr result, GuestAddr src, const u8* src_buf,
+        u8* dst_buf, u16 src_vt, u16 flags, u16 target_vt, u32 vsz, bool& ok,
+        u32& ret);
 
     /// Look up the state behind a guest ITypeLib pointer, or nullptr.
     [[nodiscard]] std::shared_ptr<LoadedTypeLib> find_typelib(GuestAddr object);
@@ -396,6 +448,15 @@ private:
     GuestCall          m_guest_call;
     GuestCallEx        m_guest_call_ex;
 
+    /// A guest-visible export or function pointer called as guest code;
+    /// 0x8000FFFF (E_UNEXPECTED) when it cannot be reached.
+    u64 call_export(Marshaler& m, const char* dll, const char* name, std::initializer_list<u64> args);
+    u64 call_function(Marshaler& m, GuestAddr fn, std::initializer_list<u64> args);
+    /// Cookies of ACTIVEOBJECT_WEAK registrations (the table holds no
+    /// reference to their object).
+    std::mutex m_active_mutex;
+    std::vector<std::pair<u32, GuestAddr>> m_weak_active_cookies;
+
     std::mutex m_typelibs_mutex;
     std::unordered_map<GuestAddr, std::shared_ptr<LoadedTypeLib>> m_typelibs;
     std::unordered_map<GuestAddr, std::shared_ptr<LoadedTypeInfo>> m_typeinfos;
@@ -404,4 +465,4 @@ private:
 /// Create OLEAUT32.dll export thunks
 DllExports create_oleaut32_thunks(OleAut32Manager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::oleaut32

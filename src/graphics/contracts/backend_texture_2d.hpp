@@ -13,6 +13,19 @@
 
 namespace vitreo::graphics {
 
+struct BackendTextureViewDesc;
+
+/// A native view borrowed from its owning texture, with an optional
+/// backend-specific resource ID for descriptor-table writes.
+struct BackendPreparedTextureView {
+    const void* texture{nullptr};
+    u64 gpu_resource_id{0};
+
+    [[nodiscard]] explicit operator bool() const noexcept {
+        return texture != nullptr;
+    }
+};
+
 struct BackendTexture2DDesc {
     unsigned width{0};
     unsigned height{0};
@@ -115,6 +128,14 @@ public:
 
     [[nodiscard]] virtual bool valid() const noexcept = 0;
     [[nodiscard]] virtual const BackendTexture2DDesc& desc() const noexcept = 0;
+    /// Resolve a shader view ahead of descriptor-table binding. The view
+    /// stays valid while this texture lives. Textures with mutable backing
+    /// return an empty view. A zero resource ID requests lookup at binding.
+    [[nodiscard]] virtual BackendPreparedTextureView prepare_shader_view(
+        const BackendTextureViewDesc&, bool /*mipmaps_enabled*/,
+        bool /*capture_gpu_id*/ = false) const {
+        return {};
+    }
     /// The residency companion BackendTexture2DDesc::residency_companion
     /// asked for exists (it is created with the texture, or not at all).
     [[nodiscard]] virtual bool has_residency_companion() const noexcept {
@@ -124,6 +145,32 @@ public:
     /// zero-copy shared texture has one from creation, a mirrored one from
     /// its first export_shared()); 0 otherwise.
     [[nodiscard]] virtual u64 shared_handle() const noexcept { return 0; }
+    /// The global id of the external surface this texture's planes alias
+    /// (GraphicsBackendDevice::create_texture_2d_over_surface), 0 otherwise.
+    [[nodiscard]] virtual u64 surface_id() const noexcept { return 0; }
+    /// Hold @p owner (the owner of the external surface this texture
+    /// aliases, e.g. a decoded picture) until the GPU has executed every
+    /// operation recorded so far on the immediate stream, then drop it, so a
+    /// host decoder cannot reuse the surface under a queued read. For a
+    /// texture kept over a recycled surface (one owner per use). False when
+    /// the backend cannot tie a release to queued work: the caller then
+    /// waits for the GPU itself before dropping @p owner.
+    [[nodiscard]] virtual bool release_surface_owner_after_queued_work(
+        std::shared_ptr<const void> owner) {
+        (void)owner;
+        return false;
+    }
+    /// An over-surface texture (surface_id() != 0) kept across uses of a
+    /// recycled surface: @p owner (null: none) replaces the owner it keeps;
+    /// the previous one is released after the work recorded so far has
+    /// executed, as release_surface_owner_after_queued_work does. The
+    /// texture's own reference on the surface stays. False when the texture
+    /// is not over a surface or the backend cannot tie the release to
+    /// queued work (nothing changed then).
+    [[nodiscard]] virtual bool replace_surface_owner(std::shared_ptr<const void> owner) {
+        (void)owner;
+        return false;
+    }
     /// The plane a view of @p view_format addresses: this texture, or for a
     /// planar video format (PixelFormat::NV12 / P010) and a chroma view
     /// format (planar_chroma_format and its integer twin) the chroma plane,
@@ -187,6 +234,39 @@ public:
         return clear_depth && clear_stencil &&
                clear_depth_stencil_level(depth, stencil, mip_level,
                                          first_array_slice, array_size);
+    }
+
+    /// Incremented each time the native storage behind this texture is
+    /// replaced (discard_storage, add_usage): a native handle, a native view
+    /// or a BackendPreparedTextureView taken before belongs to the old
+    /// storage, and a binding that captured one must resolve again.
+    [[nodiscard]] virtual u64 storage_generation() const noexcept { return 0; }
+
+    /// Make the texture usable for views that reinterpret its format
+    /// (@p format_views, BackendTexture2DDesc::pixel_format_view) and/or for
+    /// shader writes (@p shader_write, unordered_access), keeping its
+    /// contents: the storage is replaced and every subresource copied in
+    /// order with the recorded work (storage_generation advances). True when
+    /// the texture already had those usages or now has them; false when this
+    /// texture's storage cannot be replaced (shared, placed, tiled, planar,
+    /// multisampled, CPU-writable or borrowed), and nothing changes.
+    [[nodiscard]] virtual bool add_usage(bool format_views, bool shader_write) {
+        return (!format_views || desc().pixel_format_view) &&
+               (!shader_write || desc().unordered_access);
+    }
+
+    /// The contents of one mip and array slice become undefined, in order
+    /// with the recorded work (D3D12 DiscardResource: "the contents become
+    /// undefined"). For a depth-stencil texture @p depth and @p stencil name
+    /// the planes; a colour texture ignores them. Keeping the contents is
+    /// one of the defined outcomes, so a backend may do nothing; a tile GPU
+    /// skips the load (and the earlier store) of that attachment.
+    virtual void discard_subresource(unsigned mip_level, unsigned array_slice,
+                                     bool depth, bool stencil) {
+        (void)mip_level;
+        (void)array_slice;
+        (void)depth;
+        (void)stencil;
     }
 
     /// Clear a render-target window through a typed view of the resource. A
@@ -330,6 +410,22 @@ public:
                update_slice(mip_level, slice, data, row_pitch);
     }
 
+    /// Copy a box of one subresource between the texture's own host-visible
+    /// memory and @p data, at once: no recorded or running GPU work is waited
+    /// for. The caller orders the GPU's accesses itself (D3D12: the CPU and
+    /// GPU share a CPU-visible heap, and the application waits on its fence).
+    /// False, with nothing copied, when the storage is not host-visible or
+    /// holds a layout only the GPU can copy (depth-stencil, planar,
+    /// multisampled); that answer never changes for one texture. A
+    /// block-compressed box is in texels, block aligned or reaching the
+    /// level's edge, and its rows are rows of blocks.
+    [[nodiscard]] virtual bool host_copy_region(
+        bool /*write*/, unsigned /*mip_level*/, unsigned /*slice*/,
+        void* /*data*/, unsigned /*row_pitch*/, unsigned /*x*/, unsigned /*y*/,
+        unsigned /*width*/, unsigned /*height*/) {
+        return false;
+    }
+
     /// Copy one mip level into caller-provided native-format CPU memory.
     ///
     /// `row_pitch` is the destination stride in bytes. Backends return false
@@ -350,6 +446,14 @@ public:
                                               unsigned row_pitch) {
         if (slice != 0) return false;
         return readback(mip_level, data, row_pitch);
+    }
+
+    /// Copy a rectangular region as tightly packed native-format texels.
+    /// Optional diagnostic readback for single-sample, uncompressed colour.
+    [[nodiscard]] virtual bool readback_region(
+        unsigned, unsigned, unsigned, unsigned, unsigned, unsigned,
+        std::vector<u8>&) {
+        return false;
     }
 
     /// Record a copy of one mip level of one array slice into host-visible

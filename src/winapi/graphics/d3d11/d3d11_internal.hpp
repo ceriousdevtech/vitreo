@@ -7,22 +7,29 @@
 /// they can still see it, not to publish it.
 ///
 /// Almost all of it is the numbers the D3D11 headers would have given a real
-/// Windows build — bind flags, usages, CPU access flags, format-support bits,
+/// Windows build -- bind flags, usages, CPU access flags, format-support bits,
 /// query types, and the interface IIDs. Vitreo has no d3d11.h, so these are
 /// transcribed, and every one of them is an ABI claim a guest can check.
 ///
 /// The whole block was promoted in one step rather than symbol by symbol. Doing
 /// it piecemeal on advapi32 cost a build round per discovery; the question worth
 /// asking first is whether the entire anonymous namespace can move, and here it
-/// could — 296 lines, no collisions, and every consumer already inside this DLL.
+/// could -- 296 lines, no collisions, and every consumer already inside this DLL.
 
+#include "winapi/common/guid_text.hpp"
 #include "winapi/graphics/d3d11/d3d11.hpp"
 #include "winapi/graphics/d3d11/d3d11_stdcall.hpp"
+#include "winapi/graphics/d3d11/d3d11_diag_format.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "winapi/graphics/dxgi/dxgi.hpp"
+#include "winapi/graphics/common/dxgi_format_traits.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "graphics/shaders/dxbc_parser.hpp"
+#include "core/base/graphics_shared_switches.hpp"
+#include <vitreo/winapi/hresult.hpp>
+#include <vitreo/com_iids.hpp>
+#include <vitreo/graphics_iids.hpp>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -45,8 +52,7 @@
 #include <cstdlib>
 #include <string>
 
-namespace vitreo::winapi {
-
+namespace vitreo::winapi::inline d3d11 {
 
 inline constexpr usize STORAGE_SIZE = 0x40000;
 
@@ -64,20 +70,17 @@ inline constexpr usize STORAGE_SIZE = 0x40000;
 /// at exit. Diagnostic only; it answers "which API surface does this title
 /// actually use", which failure-message surveys cannot.
 [[nodiscard]] inline bool d3d11_census_enabled() {
-    static const bool enabled = [] {
-        const char* value = std::getenv("VITREO_D3D11_CENSUS");
-        return value != nullptr && value[0] != '\0' &&
-               std::strcmp(value, "0") != 0;
-    }();
+    static const bool enabled =
+        switches::graphics_shared::d3d11_census.enabled();
     return enabled;
 }
 
 /// Read a 64-bit argument, and report the index of the argument after it.
 ///
-/// A UINT64 parameter occupies ONE argument slot on x64 and TWO on x86, so every
+/// A UINT64 parameter occupies one argument slot on x64 and TWO on x86, so every
 /// parameter declared after one shifts by a slot between the two bitnesses.
 /// Indexing them by hand reads a pointer out of the high half of a value on one
-/// bitness only — a defect that passes every test run on the other, which is why
+/// bitness only -- a defect that passes every test run on the other, which is why
 /// this is a helper and not an inline expression at each call site.
 ///
 /// D3D11 has three such methods: ID3D11Device5::CreateFence,
@@ -95,9 +98,7 @@ inline constexpr usize STORAGE_SIZE = 0x40000;
 
 using GuidBytes = std::array<u8, 16>;
 
-inline constexpr GuidBytes IID_IUNKNOWN{
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46};
+inline constexpr GuidBytes IID_IUNKNOWN = guid_to_le_bytes(kIID_IUnknown);
 inline constexpr GuidBytes IID_ID3D11DEVICE{
     0xDB, 0x6D, 0x6F, 0xDB, 0x77, 0xAC, 0x88, 0x4E,
     0x82, 0x53, 0x81, 0x9D, 0xF9, 0xBB, 0xF1, 0x40};
@@ -236,9 +237,7 @@ inline constexpr GuidBytes IID_ID3D11CLASSINSTANCE{
 inline constexpr GuidBytes IID_ID3DUSERDEFINEDANNOTATION{
     0x8B, 0xAD, 0xDA, 0xB2, 0xD4, 0x03, 0xBF, 0x4D,
     0x95, 0xEB, 0x32, 0xAB, 0x4B, 0x63, 0xD0, 0xAB};
-inline constexpr GuidBytes IID_IDXGIDEVICE{
-    0xFA, 0x77, 0xEC, 0x54, 0x77, 0x13, 0xE6, 0x44,
-    0x8C, 0x32, 0x88, 0xFD, 0x5F, 0x44, 0xC8, 0x4C};
+inline constexpr GuidBytes IID_IDXGIDEVICE = guid_to_le_bytes(kIID_IDXGIDevice);
 inline constexpr GuidBytes IID_IDXGIDEVICE1{
     0x0F, 0x97, 0xDB, 0x77, 0x76, 0x62, 0xBA, 0x48,
     0xBA, 0x28, 0x07, 0x01, 0x43, 0xB4, 0x39, 0x2C};
@@ -261,9 +260,7 @@ inline constexpr GuidBytes IID_IDXGIRESOURCE1{
     0x99, 0x8E, 0x54, 0xFE, 0x56, 0x7E, 0xE0, 0xC1};
 /// IDXGISurface* (a 2D texture's surface facet), ID3DDeviceContextState, and
 /// the D3D10 device IIDs CreateDeviceContextState may name.
-inline constexpr GuidBytes IID_IDXGISURFACE{
-    0x6C, 0xB5, 0xFC, 0xCA, 0xC3, 0x6A, 0x89, 0x48,
-    0xBF, 0x47, 0x9E, 0x23, 0xBB, 0xD2, 0x60, 0xEC};
+inline constexpr GuidBytes IID_IDXGISURFACE = guid_to_le_bytes(kIID_IDXGISurface);
 inline constexpr GuidBytes IID_IDXGISURFACE1{
     0x92, 0x30, 0xE6, 0x4A, 0x27, 0x63, 0x1B, 0x4C,
     0x80, 0xAE, 0xBF, 0xE1, 0x2E, 0xA3, 0x2B, 0x86};
@@ -416,7 +413,7 @@ inline constexpr GuidBytes IID_IDXGIDEVICE4{
     0x5F, 0xF9, 0xB4, 0x95, 0xDA, 0xD8, 0xA4, 0x4C,
     0x9E, 0xE6, 0x3B, 0x76, 0xD5, 0x96, 0x8A, 0x10};
 
-inline constexpr u32 DXGI_ERROR_INVALID_CALL = 0x887A0001u;
+using hresult::DXGI_ERROR_INVALID_CALL;
 inline constexpr u32 DXGI_USAGE_SHADER_INPUT = 0x10u;
 inline constexpr u32 DXGI_USAGE_RENDER_TARGET_OUTPUT = 0x20u;
 inline constexpr u32 DXGI_USAGE_BACK_BUFFER = 0x40u;
@@ -480,6 +477,11 @@ inline constexpr u32 D3D11_MAP_WRITE_NO_OVERWRITE = 5;
 inline constexpr u32 D3D11_MAP_FLAG_DO_NOT_WAIT = 0x100000;
 /// winerror.h DXGI_ERROR_WAS_STILL_DRAWING.
 inline constexpr u32 kDxgiErrorWasStillDrawing = 0x887A000Au;
+
+/// ID3D11Multithread::Enter calls this thread holds without a matching Leave
+/// (d3d11_multithread.cpp). While one is held, the device's critical section
+/// belongs to the application and no internal wait may give it up.
+int& d3d11_multithread_enter_depth();
 inline constexpr u32 D3D11_QUERY_TIMESTAMP = 2;
 inline constexpr u32 D3D11_QUERY_TIMESTAMP_DISJOINT = 3;
 // TIMESTAMP_DISJOINT Frequency: GPU timestamps are reported in nanoseconds
@@ -490,12 +492,12 @@ inline constexpr u32 D3D11_RESOURCE_DIMENSION_BUFFER = 1;
 /// Bytes per pixel of a texture's **guest-visible staging layout**.
 ///
 /// This is a D3D11 property, not a host one, and for packed depth+stencil the
-/// two disagree. Measured on Windows 2026-09-22 with a 16-wide staging
-/// surface: `D24_UNORM_S8_UINT` reports RowPitch 64 (four bytes per pixel, depth
-/// and stencil packed together) and `D32_FLOAT_S8X24_UINT` reports 128 (eight).
-/// The host maps both onto Metal's `Depth32Float_Stencil8`, whose separate
-/// planes `format_table` reports as a five-byte footprint. Using the host number
-/// for a staging row pitch would hand the guest a stride Windows never reports.
+/// two disagree. Measured on Windows with a 16-wide staging surface:
+/// `D24_UNORM_S8_UINT` reports RowPitch 64 (four bytes per pixel, depth and
+/// stencil packed together) and `D32_FLOAT_S8X24_UINT` reports 128 (eight). The
+/// host maps both onto Metal's `Depth32Float_Stencil8`, whose separate planes
+/// `format_table` reports as a five-byte footprint. Using the host number for a
+/// staging row pitch would hand the guest a stride Windows never reports.
 [[nodiscard]] inline u32 staging_bytes_per_pixel(u32 dxgi_format,
                                                 u32 host_bytes_per_pixel) {
     switch (dxgi_format) {
@@ -535,20 +537,6 @@ inline constexpr u32 D3D11_RESOURCE_DIMENSION_BUFFER = 1;
     return format == 107u || format == 108u || format == 109u ? 2u : 1u;
 }
 
-/// Whether @p dxgi_format carries depth *and* stencil in one guest-visible
-/// pixel while the host keeps the two in separate planes. Such a staging
-/// texture is creatable and mappable with the right pitch, but a GPU-to-staging
-/// copy of one needs a two-plane readback and a repack that is not built.
-[[nodiscard]] inline bool is_packed_depth_stencil(u32 dxgi_format) {
-    switch (dxgi_format) {
-    case 19: case 20: case 21: case 22:
-    case 44: case 45: case 46: case 47:
-        return true;
-    default:
-        return false;
-    }
-}
-
 inline constexpr u32 D3D11_RESOURCE_DIMENSION_TEXTURE1D = 2;
 inline constexpr u32 D3D11_RESOURCE_DIMENSION_TEXTURE2D = 3;
 inline constexpr u32 D3D11_RESOURCE_DIMENSION_TEXTURE3D = 4;
@@ -577,7 +565,7 @@ inline constexpr u32 D3D11_RTV_DIMENSION_TEXTURE2DARRAY = 5;
 inline constexpr u32 D3D11_RTV_DIMENSION_TEXTURE2DMS = 6;
 inline constexpr u32 D3D11_RTV_DIMENSION_TEXTURE2DMSARRAY = 7;
 // Learn D3D11_RTV_DIMENSION: TEXTURE3D is 8. Its D3D11_TEX3D_RTV carries
-// MipSlice, FirstWSlice and WSize — a window of W slices, not array slices.
+// MipSlice, FirstWSlice and WSize -- a window of W slices, not array slices.
 inline constexpr u32 D3D11_RTV_DIMENSION_TEXTURE3D = 8;
 // Learn D3D11_UAV_DIMENSION: BUFFER is 1, TEXTURE2D is 4. A buffer UAV
 // names an element window (FirstElement/NumElements/Flags), not a mip.
@@ -693,7 +681,7 @@ inline constexpr u32 D3D11_ASYNC_GETDATA_DONOTFLUSH = 0x1;
 /// totals of its bracket. SO_STATISTICS without a stream counts stream 0
 /// (measured, a10 [so] and d3d11_gsso_probe [streams]: a four-stream GS
 /// reports stream 0's numbers there); an overflow predicate without a
-/// stream is TRUE when ANY stream overflowed (D3D11.3 20.4.10, measured).
+/// stream is TRUE when any stream overflowed (D3D11.3 20.4.10, measured).
 struct StreamOutQueryCounts {
     u64 written{0};
     u64 needed{0};
@@ -825,13 +813,13 @@ inline constexpr std::array<const char*,
                               "CPrimitives", "PSInvocations", "HSInvocations",
                               "DSInvocations", "CSInvocations"}};
 static_assert(static_cast<u32>(PipelineStatistic::PSInvocations) ==
-                  graphics::STAT_PS_INVOCATIONS &&
+                  ::vitreo::graphics::STAT_PS_INVOCATIONS &&
               static_cast<u32>(PipelineStatistic::HSInvocations) ==
-                  graphics::STAT_HS_INVOCATIONS &&
+                  ::vitreo::graphics::STAT_HS_INVOCATIONS &&
               static_cast<u32>(PipelineStatistic::CPrimitives) ==
-                  graphics::STAT_C_PRIMITIVES &&
+                  ::vitreo::graphics::STAT_C_PRIMITIVES &&
               static_cast<u32>(PipelineStatistic::Count) ==
-                  graphics::STATS_COUNTERS,
+                  ::vitreo::graphics::STATS_COUNTERS,
               "the GPU statistics record follows the struct order");
 [[nodiscard]] inline constexpr u32 pipeline_statistic_bit(
     PipelineStatistic statistic) {
@@ -842,8 +830,8 @@ static_assert(static_cast<u32>(PipelineStatistic::PSInvocations) ==
 /// vec4 slot holds) keep a stage's SV_Position and SV_ClipDistance components
 /// -- the elements of @p outputs on @p stream -- for the PIPELINE_STATISTICS
 /// clipper (graphics::StatsClipLayout; invalid without a position).
-[[nodiscard]] graphics::StatsClipLayout stats_clip_layout(
-    const std::vector<graphics::DxbcSignatureElement>& outputs,
+[[nodiscard]] ::vitreo::graphics::StatsClipLayout stats_clip_layout(
+    const std::vector<::vitreo::graphics::DxbcSignatureElement>& outputs,
     const std::vector<u32>& record_registers, u32 stream);
 
 /// ID3D11Predicate {9eb576dd-9f77-4d86-81aa-8bab5fe490e2}. The interface adds
@@ -871,54 +859,6 @@ inline constexpr u32 D3D11_FORMAT_SUPPORT_TYPED_UNORDERED_ACCESS_VIEW =
     0x2000000u;
 inline constexpr u32 D3D11_FORMAT_SUPPORT2_UAV_TYPED_LOAD = 0x40u;
 inline constexpr u32 D3D11_FORMAT_SUPPORT2_UAV_TYPED_STORE = 0x80u;
-
-struct DxgiTypelessFamily {
-    u32 typeless;
-    std::array<u32, 6> typed;
-    u8 typed_count;
-};
-
-inline constexpr DxgiTypelessFamily DXGI_TYPELESS_FAMILIES[] = {
-    {1, {{2, 3, 4, 0, 0, 0}}, 3},
-    {5, {{6, 7, 8, 0, 0, 0}}, 3},
-    {9, {{10, 11, 12, 13, 14, 0}}, 5},
-    {15, {{16, 17, 18, 0, 0, 0}}, 3},
-    {19, {{20, 21, 22, 0, 0, 0}}, 3},
-    {23, {{24, 25, 0, 0, 0, 0}}, 2},
-    {27, {{28, 29, 30, 31, 32, 0}}, 5},
-    {33, {{34, 35, 36, 37, 38, 0}}, 5},
-    {39, {{40, 41, 42, 43, 0, 0}}, 4},
-    {44, {{45, 46, 47, 0, 0, 0}}, 3},
-    {48, {{49, 50, 51, 52, 0, 0}}, 4},
-    {53, {{54, 55, 56, 57, 58, 59}}, 6},
-    {60, {{61, 62, 63, 64, 65, 0}}, 5},
-    {70, {{71, 72, 0, 0, 0, 0}}, 2},
-    {73, {{74, 75, 0, 0, 0, 0}}, 2},
-    {76, {{77, 78, 0, 0, 0, 0}}, 2},
-    {79, {{80, 81, 0, 0, 0, 0}}, 2},
-    {82, {{83, 84, 0, 0, 0, 0}}, 2},
-    {90, {{87, 91, 0, 0, 0, 0}}, 2},
-    {92, {{88, 93, 0, 0, 0, 0}}, 2},
-    {94, {{95, 96, 0, 0, 0, 0}}, 2},
-    {97, {{98, 99, 0, 0, 0, 0}}, 2},
-};
-
-[[nodiscard]] inline constexpr const DxgiTypelessFamily* dxgi_typeless_family(
-    u32 format) noexcept {
-    for (const auto& family : DXGI_TYPELESS_FAMILIES) {
-        if (format == family.typeless) return &family;
-        for (u8 i = 0; i < family.typed_count; ++i) {
-            if (format == family.typed[i]) return &family;
-        }
-    }
-    return nullptr;
-}
-
-[[nodiscard]] inline constexpr bool dxgi_format_is_typeless(
-    u32 format) noexcept {
-    const auto* family = dxgi_typeless_family(format);
-    return family != nullptr && family->typeless == format;
-}
 
 /// DXGI_FORMAT_NV12 / P010 / P016 / 420_OPAQUE: planar 4:2:0 video formats
 /// whose one subresource holds a luma plane and, below it at the same row
@@ -1375,16 +1315,22 @@ void d3d11_skip_stat_report();
 /// Skip events counted since process start (tests, diagnostics).
 [[nodiscard]] u64 d3d11_skip_events() noexcept;
 
-inline void d3d11_diag(const char* format, ...) {
-    d3d11_skip_stat(format);
+/// Whether /tmp/vitreo-d3d11-diag exists (read once).
+[[nodiscard]] inline bool d3d11_diag_marker_present() {
+    static const bool marker_present =
+        ::access("/tmp/vitreo-d3d11-diag", F_OK) == 0;
+    return marker_present;
+}
+
+/// Whether the D3D11 diagnostic trace is on (read once).
+[[nodiscard]] inline bool d3d11_diag_enabled() {
     // A guest launched by a store client is several re-execs removed from the
     // shell and does not reliably inherit environment variables, so an
     // env-only switch silently produces nothing for exactly the processes
     // worth diagnosing. A marker file always arrives: touch
     // /tmp/vitreo-d3d11-diag to enable, and the log lands beside it.
-    static const bool marker_present =
-        ::access("/tmp/vitreo-d3d11-diag", F_OK) == 0;
     static const bool enabled = [] {
+        const bool marker_present = d3d11_diag_marker_present();
         const char* value = std::getenv("VITREO_D3D11_DIAG");
         const bool on = marker_present ||
                         (value != nullptr && value[0] != '\0' &&
@@ -1401,14 +1347,17 @@ inline void d3d11_diag(const char* format, ...) {
         }
         return on;
     }();
-    if (!enabled) return;
+    return enabled;
+}
 
+/// One trace line (the trace is on).
+inline void d3d11_diag_vwrite(const char* format, va_list args) {
     static std::FILE* const output = [] {
-        const char* path = std::getenv("VITREO_D3D11_DIAG_FILE");
+        const char* path = switches::graphics_shared::d3d11_diag_file.c_str();
         if (path != nullptr && path[0] != '\0') {
             if (std::FILE* file = std::fopen(path, "a")) return file;
         }
-        if (marker_present) {
+        if (d3d11_diag_marker_present()) {
             char path_buf[128];
             std::snprintf(path_buf, sizeof(path_buf),
                           "/tmp/vitreo-d3d11-diag-%d.log",
@@ -1419,28 +1368,52 @@ inline void d3d11_diag(const char* format, ...) {
     }();
 
     char message[2048];
-    va_list args;
-    va_start(args, format);
     (void)std::vsnprintf(message, sizeof(message), format, args);
-    va_end(args);
     if (!d3d11_diag_line_allowed(message)) return;
 
     // A multi-process guest spreads its rendering over browser, GPU, and
     // renderer processes that all log here, so the pid is what makes the log
     // readable.
-    // A plain mutex rather than flockfile: the stdio lock is a property of
-    // the FILE object, and locking one a test has already invalidated aborts
-    // the process ("mutex lock failed: Invalid argument"). A diagnostic must
-    // never be able to take the program down.
-    // No explicit lock at all: stdio calls are already thread-safe per FILE,
-    // and every extra synchronisation primitive here is one more thing a
-    // diagnostic can abort the process with. The whole line is formatted
-    // first, so a single fprintf keeps it intact.
+    // No explicit lock: stdio calls are already thread-safe per FILE, and
+    // every extra synchronisation primitive here is one more thing a
+    // diagnostic can abort the process with (locking a FILE a test has
+    // already invalidated aborts it). The whole line is formatted first, so
+    // a single fprintf keeps it intact.
     if (output == nullptr) return;
     std::fprintf(output, "[d3d11-diag pid=%d] %s\n",
                  static_cast<int>(getpid()), message);
     std::fflush(output);
 }
+
+/// The D3D11 trace line for a format known only at run time (and the
+/// function a pointer to d3d11_diag names). Call sites with a literal format
+/// go through the d3d11_diag macro below instead.
+inline void (d3d11_diag)(const char* format, ...) {
+    d3d11_skip_stat(format);
+    if (!d3d11_diag_enabled()) return;
+    va_list args;
+    va_start(args, format);
+    d3d11_diag_vwrite(format, args);
+    va_end(args);
+}
+
+/// d3d11_diag with its skip classification decided at compile time
+/// (d3d11_diag_format.hpp): only a skip format touches the tally.
+template <bool kSkip>
+inline void d3d11_diag_classified(const char* format, ...) {
+    if constexpr (kSkip) d3d11_skip_stat(format);
+    if (!d3d11_diag_enabled()) [[likely]] return;
+    va_list args;
+    va_start(args, format);
+    d3d11_diag_vwrite(format, args);
+    va_end(args);
+}
+
+/// A literal-format trace line: the classified form (see above).
+#define d3d11_diag(...)                                                     \
+    ::vitreo::winapi::d3d11::d3d11_diag_classified<                         \
+        ::vitreo::winapi::d3d11::diag_format_is_skip(                       \
+            VITREO_D3D11_DIAG_FORMAT(__VA_ARGS__, 0))>(__VA_ARGS__)
 
 /// One `[vitreo] UNIMPLEMENTED d3d11!<method>: <case>` line per distinct
 /// method and case, however often the guest hits it.
@@ -1464,11 +1437,6 @@ inline void d3d11_unimplemented_once(const char* method,
     return name;
 }
 
-[[nodiscard]] inline bool guid_equal(const GuidBytes& left,
-                              const GuidBytes& right) noexcept {
-    return left == right;
-}
-
 // DXGI_SCALING / DXGI_ALPHA_MODE (dxgi1_2.h). Shared by the swap-chain code
 // and D3D11CreateDeviceAndSwapChain, which stamps the legacy-chain defaults.
 inline constexpr u32 kDxgiScalingStretch = 0;
@@ -1477,4 +1445,4 @@ inline constexpr u32 kDxgiAlphaUnspecified = 0;
 inline constexpr u32 kDxgiAlphaPremultiplied = 1;
 inline constexpr u32 kDxgiAlphaIgnore = 3;
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

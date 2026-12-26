@@ -6,7 +6,7 @@
 /// released hook; the shipping leave() instantiates the same template without
 /// it, so the release build has no seam code on its Leave path.
 
-#include <winapi/kernel32/synchronization/critical_section_leave.hpp>
+#include <winapi/system/ntdll/sync/critical_section_leave.hpp>
 
 namespace vitreo::winapi {
 

@@ -19,18 +19,20 @@
 #include "winapi/system/shlwapi/shlwapi_url.hpp"
 
 #include "winapi/advapi32/registry/registry.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/locale/locale_string.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
 #include "winapi/system/shlwapi/shlwapi_url_core.hpp"
 
 #include <atomic>
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline shlwapi {
 namespace {
 
 using namespace shlwapi_url;
@@ -473,49 +475,107 @@ void get_accept_languages(Marshaler& m, bool wide, RegistryThunks* registry) {
     m.set_return(kHrCannotCopy);
 }
 
+/// What the URL family's handlers reach: the registry (UrlApplyScheme,
+/// GetAcceptLanguages) and the LocalAlloc heap (PathCreateFromUrlAlloc).
+struct ShlwapiUrlCtx {
+    RegistryThunks* registry;
+    GlobalLocalManager* local_heap;
+};
+
+template <bool W> void shlwapi_UrlCanonicalize(Marshaler& m) { url_canonicalize(m, W); }
+template <bool W> void shlwapi_UrlEscape(Marshaler& m) { url_escape(m, W); }
+template <bool W> void shlwapi_UrlUnescape(Marshaler& m) { url_unescape(m, W); }
+template <bool W> void shlwapi_UrlCombine(Marshaler& m) { url_combine(m, W); }
+template <bool W> void shlwapi_UrlGetPart(Marshaler& m) { url_get_part(m, W); }
+template <bool W> void shlwapi_UrlCreateFromPath(Marshaler& m) { url_create_from_path(m, W); }
+template <bool W> void shlwapi_PathCreateFromUrl(Marshaler& m) { path_create_from_url(m, W); }
+template <bool W> void shlwapi_UrlApplyScheme(Marshaler& m, ShlwapiUrlCtx& c) {
+    url_apply_scheme(m, W, c.registry);
+}
+template <bool W> void shlwapi_UrlIs(Marshaler& m) { url_is_thunk(m, W); }
+template <bool W> void shlwapi_UrlIsOpaque(Marshaler& m) {
+    constexpr bool w = W;
+    const GuestAddr in = m.arg_ptr(0);
+    m.set_return(in && is_opaque(w ? read_w(m, in) : bytes_as_units(read_a(m, in))) ? 1u : 0u);
+}
+template <bool W> void shlwapi_UrlIsNoHistory(Marshaler& m) {
+    constexpr bool w = W;
+    const GuestAddr in = m.arg_ptr(0);
+    m.set_return(in ? is_no_history(w ? read_w(m, in) : bytes_as_units(read_a(m, in))) : 0u);
+}
+template <bool W> void shlwapi_PathIsURL(Marshaler& m) {
+    constexpr bool w = W;
+    const GuestAddr in = m.arg_ptr(0);
+    m.set_return(in && path_is_url(w ? read_w(m, in) : bytes_as_units(read_a(m, in))) ? 1u : 0u);
+}
+template <bool W> void shlwapi_UrlGetLocation(Marshaler& m) {
+    constexpr bool w = W;
+    const GuestAddr in = m.arg_ptr(0);
+    if (in == 0) { m.set_return(0); return; }
+    const auto at = get_location(w ? read_w(m, in) : bytes_as_units(read_a(m, in)));
+    m.set_return(at ? static_cast<u64>(in + *at * (w ? 2 : 1)) : 0u);
+}
+template <bool W> void shlwapi_UrlCompare(Marshaler& m) { url_compare(m, W); }
+template <bool W> void shlwapi_ParseURL(Marshaler& m) { parse_url_thunk(m, W); }
+template <bool W> void shlwapi_UrlHash(Marshaler& m) { url_hash(m, W, false); }
+template <bool W> void shlwapi_GetAcceptLanguages(Marshaler& m, ShlwapiUrlCtx& c) {
+    get_accept_languages(m, W, c.registry);
+}
+void shlwapi_PathCreateFromUrlAlloc(Marshaler& m, ShlwapiUrlCtx& c) {
+    path_create_from_url_alloc(m, c.local_heap);
+}
+void shlwapi_UrlFixupW(Marshaler& m) { url_fixup(m); }
+void shlwapi_HashData(Marshaler& m) { url_hash(m, true, true); }
+
+// Every row has ordinal 0. The W forms come first, then the A forms, each in
+// the family's order, then the three single exports.
+constexpr ExportRow<ShlwapiUrlCtx> kShlwapiUrlExports[] = {
+    row<ShlwapiUrlCtx, shlwapi_UrlCanonicalize<true>>("UrlCanonicalizeW", 0, 16),
+    row<ShlwapiUrlCtx, shlwapi_UrlEscape<true>>("UrlEscapeW", 0, 16),
+    row<ShlwapiUrlCtx, shlwapi_UrlUnescape<true>>("UrlUnescapeW", 0, 16),
+    row<ShlwapiUrlCtx, shlwapi_UrlCombine<true>>("UrlCombineW", 0, 20),
+    row<ShlwapiUrlCtx, shlwapi_UrlGetPart<true>>("UrlGetPartW", 0, 20),
+    row<ShlwapiUrlCtx, shlwapi_UrlCreateFromPath<true>>("UrlCreateFromPathW", 0, 16),
+    row<ShlwapiUrlCtx, shlwapi_PathCreateFromUrl<true>>("PathCreateFromUrlW", 0, 16),
+    row<ShlwapiUrlCtx, shlwapi_UrlApplyScheme<true>>("UrlApplySchemeW", 0, 16),
+    row<ShlwapiUrlCtx, shlwapi_UrlIs<true>>("UrlIsW", 0, 8),
+    row<ShlwapiUrlCtx, shlwapi_UrlIsOpaque<true>>("UrlIsOpaqueW", 0, 4),
+    row<ShlwapiUrlCtx, shlwapi_UrlIsNoHistory<true>>("UrlIsNoHistoryW", 0, 4),
+    row<ShlwapiUrlCtx, shlwapi_PathIsURL<true>>("PathIsURLW", 0, 4),
+    row<ShlwapiUrlCtx, shlwapi_UrlGetLocation<true>>("UrlGetLocationW", 0, 4),
+    row<ShlwapiUrlCtx, shlwapi_UrlCompare<true>>("UrlCompareW", 0, 12),
+    row<ShlwapiUrlCtx, shlwapi_ParseURL<true>>("ParseURLW", 0, 8),
+    row<ShlwapiUrlCtx, shlwapi_UrlHash<true>>("UrlHashW", 0, 12),
+    row<ShlwapiUrlCtx, shlwapi_GetAcceptLanguages<true>>("GetAcceptLanguagesW", 0, 8),
+    row<ShlwapiUrlCtx, shlwapi_UrlCanonicalize<false>>("UrlCanonicalizeA", 0, 16),
+    row<ShlwapiUrlCtx, shlwapi_UrlEscape<false>>("UrlEscapeA", 0, 16),
+    row<ShlwapiUrlCtx, shlwapi_UrlUnescape<false>>("UrlUnescapeA", 0, 16),
+    row<ShlwapiUrlCtx, shlwapi_UrlCombine<false>>("UrlCombineA", 0, 20),
+    row<ShlwapiUrlCtx, shlwapi_UrlGetPart<false>>("UrlGetPartA", 0, 20),
+    row<ShlwapiUrlCtx, shlwapi_UrlCreateFromPath<false>>("UrlCreateFromPathA", 0, 16),
+    row<ShlwapiUrlCtx, shlwapi_PathCreateFromUrl<false>>("PathCreateFromUrlA", 0, 16),
+    row<ShlwapiUrlCtx, shlwapi_UrlApplyScheme<false>>("UrlApplySchemeA", 0, 16),
+    row<ShlwapiUrlCtx, shlwapi_UrlIs<false>>("UrlIsA", 0, 8),
+    row<ShlwapiUrlCtx, shlwapi_UrlIsOpaque<false>>("UrlIsOpaqueA", 0, 4),
+    row<ShlwapiUrlCtx, shlwapi_UrlIsNoHistory<false>>("UrlIsNoHistoryA", 0, 4),
+    row<ShlwapiUrlCtx, shlwapi_PathIsURL<false>>("PathIsURLA", 0, 4),
+    row<ShlwapiUrlCtx, shlwapi_UrlGetLocation<false>>("UrlGetLocationA", 0, 4),
+    row<ShlwapiUrlCtx, shlwapi_UrlCompare<false>>("UrlCompareA", 0, 12),
+    row<ShlwapiUrlCtx, shlwapi_ParseURL<false>>("ParseURLA", 0, 8),
+    row<ShlwapiUrlCtx, shlwapi_UrlHash<false>>("UrlHashA", 0, 12),
+    row<ShlwapiUrlCtx, shlwapi_GetAcceptLanguages<false>>("GetAcceptLanguagesA", 0, 8),
+    row<ShlwapiUrlCtx, shlwapi_PathCreateFromUrlAlloc>("PathCreateFromUrlAlloc", 0, 12),
+    row<ShlwapiUrlCtx, shlwapi_UrlFixupW>("UrlFixupW", 0, 12),
+    row<ShlwapiUrlCtx, shlwapi_HashData>("HashData", 0, 16),
+};
+
 } // namespace
 
 void add_shlwapi_url_exports(DllExports& exports, RegistryThunks* registry, GlobalLocalManager* local_heap) {
-    auto add = [&](const std::string& name, std::function<void(Marshaler&)> fn, u16 bytes) {
-        exports.entries.push_back(ExportEntry{name, 0, std::move(fn), bytes});
-    };
-    for (const bool w : {true, false}) {
-        const std::string s = w ? "W" : "A";
-        add("UrlCanonicalize" + s, [w](Marshaler& m) { url_canonicalize(m, w); }, 16);
-        add("UrlEscape" + s, [w](Marshaler& m) { url_escape(m, w); }, 16);
-        add("UrlUnescape" + s, [w](Marshaler& m) { url_unescape(m, w); }, 16);
-        add("UrlCombine" + s, [w](Marshaler& m) { url_combine(m, w); }, 20);
-        add("UrlGetPart" + s, [w](Marshaler& m) { url_get_part(m, w); }, 20);
-        add("UrlCreateFromPath" + s, [w](Marshaler& m) { url_create_from_path(m, w); }, 16);
-        add("PathCreateFromUrl" + s, [w](Marshaler& m) { path_create_from_url(m, w); }, 16);
-        add("UrlApplyScheme" + s, [w, registry](Marshaler& m) { url_apply_scheme(m, w, registry); }, 16);
-        add("UrlIs" + s, [w](Marshaler& m) { url_is_thunk(m, w); }, 8);
-        add("UrlIsOpaque" + s, [w](Marshaler& m) {
-            const GuestAddr in = m.arg_ptr(0);
-            m.set_return(in && is_opaque(w ? read_w(m, in) : bytes_as_units(read_a(m, in))) ? 1u : 0u);
-        }, 4);
-        add("UrlIsNoHistory" + s, [w](Marshaler& m) {
-            const GuestAddr in = m.arg_ptr(0);
-            m.set_return(in ? is_no_history(w ? read_w(m, in) : bytes_as_units(read_a(m, in))) : 0u);
-        }, 4);
-        add("PathIsURL" + s, [w](Marshaler& m) {
-            const GuestAddr in = m.arg_ptr(0);
-            m.set_return(in && path_is_url(w ? read_w(m, in) : bytes_as_units(read_a(m, in))) ? 1u : 0u);
-        }, 4);
-        add("UrlGetLocation" + s, [w](Marshaler& m) {
-            const GuestAddr in = m.arg_ptr(0);
-            if (in == 0) { m.set_return(0); return; }
-            const auto at = get_location(w ? read_w(m, in) : bytes_as_units(read_a(m, in)));
-            m.set_return(at ? static_cast<u64>(in + *at * (w ? 2 : 1)) : 0u);
-        }, 4);
-        add("UrlCompare" + s, [w](Marshaler& m) { url_compare(m, w); }, 12);
-        add("ParseURL" + s, [w](Marshaler& m) { parse_url_thunk(m, w); }, 8);
-        add("UrlHash" + s, [w](Marshaler& m) { url_hash(m, w, false); }, 12);
-        add("GetAcceptLanguages" + s, [w, registry](Marshaler& m) { get_accept_languages(m, w, registry); }, 8);
-    }
-    add("PathCreateFromUrlAlloc", [local_heap](Marshaler& m) { path_create_from_url_alloc(m, local_heap); }, 12);
-    add("UrlFixupW", [](Marshaler& m) { url_fixup(m); }, 12);
-    add("HashData", [](Marshaler& m) { url_hash(m, true, true); }, 16);
+    // The old lambdas captured both pointers by value; the context holds the
+    // copies and every entry shares ownership of it.
+    auto ctx = std::make_shared<ShlwapiUrlCtx>(ShlwapiUrlCtx{registry, local_heap});
+    append_rows(exports, kShlwapiUrlExports, ctx);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::shlwapi

@@ -1,0 +1,14 @@
+== x86
+kernel32_export=1
+kernelbase_export=1
+self_pseudo ret=00000001 err=0000dead out=00000000
+self_limited ret=00000001 err=0000dead out=00000000
+self_synchronize_only ret=00000000 err=00000005 out=cccccccc
+null_handle ret=00000000 err=00000006 out=cccccccc
+bad_handle ret=00000000 err=00000006 out=cccccccc
+thread_pseudo ret=00000000 err=00000006 out=cccccccc
+event_handle ret=00000000 err=00000006 out=cccccccc
+child_full ret=00000001 err=0000dead out=00000000
+child_limited ret=00000001 err=0000dead out=00000000
+child_synchronize_only ret=00000000 err=00000005 out=cccccccc
+-- end

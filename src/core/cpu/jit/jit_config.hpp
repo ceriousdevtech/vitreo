@@ -25,7 +25,7 @@
 ///      part of the address space -- and a number taken without knowing all of
 ///      them is a number nobody can reproduce.
 ///
-/// What is deliberately NOT here: the recompile counters and the churn
+/// What is deliberately not here: the recompile counters and the churn
 /// interpret set. Those look adjacent in the old header and are mutable
 /// runtime state, not configuration.
 
@@ -46,7 +46,7 @@ namespace vitreo::cpu::jit {
 // emit. The ordering is an ISA requirement, not a per-title workaround.
 enum class TsoMode : u8 {
     // No ordering. Fastest, and wrong for any multi-threaded guest.
-    // VITREO_JIT_NO_TSO=1 — for measuring the cost of the other two and
+    // VITREO_JIT_NO_TSO=1 -- for measuring the cost of the other two and
     // for bisecting whether a bug is memory-model related.
     Off,
     // Ordering carried in the access instruction: LDAPR/LDAR for loads,
@@ -62,7 +62,7 @@ enum class TsoMode : u8 {
     // guarded LDAPR/STLR even in this mode and reserve DMB for granule
     // crossings and helper misses. The legacy lowering vastly over-orders
     // (it also
-    // restores store->load ordering, which x86 does NOT require) and
+    // restores store->load ordering, which x86 does not require) and
     // costs roughly an order of magnitude. Opt-in via STRICT_TSO /
     // TSO_ORDERED=0 for bisection and as the reference oracle: if a bug
     // reproduces under Ordered but not under Fence, the Ordered lowering
@@ -80,8 +80,7 @@ struct JitConfig {
     // When true, emit the linear (guest-base) memory path: a 32-bit guest
     // access is a single UXTW instruction off linear_base, with bad accesses
     // recovered by the signal handler. Requires GuestMemory::is_linear() and
-    // is default-on; VITREO_JIT_LINEAR=0 opts out. See
-    // .docs/guest-base-memory-mapping.md.
+    // is default-on; VITREO_JIT_LINEAR=0 opts out.
     bool linear_jit{false};
 
     /// The 32-bit guest-base store may ask the per-host-page check byte
@@ -106,11 +105,31 @@ struct JitConfig {
 
     bool forward_join_state_enabled{false};
 
-    // Experimental native guest CALL continuation ABI. Compilation feature,
-    // not a runtime toggle: its value is captured by the compiler and is part
-    // of the process-wide memo identity. Default OFF until CALL/RET lowering
-    // can enter and leave the landing-pad frame as one complete protocol.
+    // Native guest CALL continuation ABI (VITREO_JIT_NATIVE_CALLRET).
+    // Compilation feature, not a runtime toggle: its value is captured by the
+    // compiler and is part of the process-wide memo identity. Translation
+    // images; arena code needs native_callret_arena_enabled as well.
     bool native_callret_enabled{false};
+    // VITREO_JIT_SHADOW_RET (only with native_callret_enabled): the landing
+    // pad pushes {guest return RIP, host continuation} into a per-thread
+    // ring (JitContext::shadow_ret_top) and RET compares against the ring
+    // top -- no host-stack frames, no SP discard at exits.
+    bool shadow_ret_enabled{false};
+    // VITREO_JIT_SHADOW_CALL_IND (only with shadow_ret_enabled): x64 CALL
+    // r/m inline-cache tails push a ring entry and BLR into the callee.
+    bool shadow_call_ind_enabled{false};
+    // VITREO_JIT_SHADOW_RSPIDX (only with shadow_ret_enabled): guest-RSP
+    // indexed table (JitContext::shadow_tab) instead of the ring + pads.
+    bool shadow_rspidx_enabled{false};
+    // VITREO_JIT_CALL_CONT_INLINE (only with shadow_rspidx_enabled): a
+    // native CALL's continuation is compiled right after its BL.
+    bool call_cont_inline_enabled{false};
+    // VITREO_JIT_CALL_CONT_INLINE_IND: also after CALL r/m (SHADOW_CALL_IND).
+    bool call_cont_inline_ind_enabled{false};
+    // VITREO_JIT_NATIVE_CALLRET_ARENA (only with native_callret_enabled):
+    // arena code takes the native chain too; otherwise translation images
+    // only (JitCompiler::native_callret_block).
+    bool native_callret_arena_enabled{false};
 
     // Hot/cold split placement (jit_split_layout.hpp): a block's cold region
     // (memory slow paths, align / raise / UD2 stubs) is copied out of line
@@ -122,6 +141,16 @@ struct JitConfig {
     // VITREO_JIT_SPLIT_COLD=0 (see the constructor).
     bool split_cold{false};
 
+    // Blocks that reached the promotion threshold are placed in the process's
+    // hot area (JitCodeArena::alloc_hot), whichever thread compiles them, so
+    // the code a guest actually runs stops sharing pages with its tier-0
+    // stencils, which die at promotion, and with code that ran once.
+    // Placement only: emitted words are the same. VITREO_JIT_HOT_ARENA=0
+    // places them like everything else.
+    bool hot_arena{false};
+    // Alignment of a hot-area block's linked entry (VITREO_JIT_HOT_ALIGN).
+    u32 hot_align{16};
+
     // Guest-permission re-validation on top of the linear64 reservation.
     // REQUIRED for correctness in both of its shapes; which one is emitted
     // depends on m_linear64_hw_protect (see emit_linear64_permission_guard).
@@ -132,21 +161,20 @@ struct JitConfig {
     // whose guest pages disagree still needs the software check.
     //
     // Where it does not (VITREO_JIT_LINEAR64_HWPROT=0, a non-16 KiB host page,
-    // or a failed map allocation), the reservation carries only
-    // committed->RW, so it proves an address is mapped and never that the
-    // guest may touch it, and the full eleven-instruction read/write slot
-    // probe plus the LDAR-ed protect-generation compare has to run on every
-    // access. That cost was the whole linear64 deficit: measured 2026-08-24,
-    // software guard store 0.81x / load 0.94x against the region cache;
-    // hardware enforcement 1.12x / 1.09x.
+    // or a failed map allocation), the reservation carries only committed->RW,
+    // so it proves an address is mapped and never that the guest may touch it,
+    // and the full eleven-instruction read/write slot probe plus the LDAR-ed
+    // protect-generation compare has to run on every access. That cost was the
+    // whole linear64 deficit: measured, software guard store 0.81x / load
+    // 0.94x against the region cache; hardware enforcement 1.12x / 1.09x.
     //
     // VITREO_JIT_LINEAR64_PERMGUARD=0 removes whichever shape applies, for
     // measurement ONLY -- it is never a shippable mode.
     bool linear64_perm_guard{true};
 
-    /// Bisection lever: VITREO_JIT_NO_LINEAR64_VEC128=1 keeps the 128-bit
-    /// SSE/AVX memory forms on their split-scalar/checked path instead of
-    /// emit_linear64_{load,store}128. Diagnostic only; default off.
+    /// False keeps the 128-bit SSE/AVX memory forms on their
+    /// split-scalar/checked path instead of emit_linear64_{load,store}128.
+    /// Always true in production; part of the translation-store key.
     bool linear64_vec128{true};
 
     TsoMode tso_mode{TsoMode::Fence};
@@ -177,18 +205,28 @@ struct JitConfig {
     // VITREO_JIT_RANGE_FAULT=0 keeps the inline test.
     bool linear64_range_by_fault{false};
 
-    // Dense translator Phase A ("Lever 2"): an x64 linear block keeps
-    // GuestMemory::linear_jit_view_base() in X15 instead of the check map
-    // (whose remaining probes reload it from JitContext), and reaches guest
-    // memory through that protection-ENFORCING view. Requires hardware
-    // protection, ordered crossing-by-fault and a registered view; turns
-    // linear64_range_by_fault off, since that guard indexes X15 as the map.
-    // Default off; VITREO_JIT_VIEW=1 enables it for A/B.
+    // An x64 block reaches guest memory with one instruction at the guest
+    // address itself (direct_access.hpp), through the mapping of
+    // GuestMemory::enable_linear_jit_view, whose protections enforce the
+    // guest's. X14 and X15 stay the host view and the check map, for code
+    // images and for the checked variant a refused access gets. Requires
+    // hardware protection, ordered crossing-by-fault and a registered view.
+    // Default off; VITREO_JIT_VIEW=1 enables it.
     bool linear64_jit_view{false};
 
     // Block-local write-through XMM register cache in V16-V30
     // (JitCompiler::m_xmm_cache). VITREO_JIT_XMM_CACHE=0 disables it.
     bool xmm_cache{false};
+    // Dead write-through elimination for that cache (JitCompiler::
+    // xmm_dse_resolve). VITREO_JIT_XMM_DSE=1 enables it.
+    bool xmm_dse{false};
+    // VITREO_JIT_NATIVE_CVTSI2SD: x64 CVTSI2SD as SCVTF (ops/sse64.cpp).
+    bool native_cvtsi2sd{false};
+    // VITREO_JIT_TSO_VECTOR_NT / _STACK (jit_memory_emit_vec128.cpp).
+    bool tso_vector_nt{false};
+    bool tso_vector_stack{true};
+    // VITREO_JIT_TSO_SCALAR_STACK (JitCompiler::scalar_stack_plain).
+    bool tso_scalar_stack{true};
     // VITREO_JIT_PROBE_POISON_VREGS=1: TEST PROBE, not an optimisation.
     // Overwrite V16-V30 after every C++ helper call, as an AAPCS64 callee
     // may, so a differential test sees any code that relies on them
@@ -212,7 +250,7 @@ struct JitConfig {
     // VITREO_JIT_TSO_STORE_TAIL=1 restores it for bisection.
     bool tso_store_tail_fence{false};
 
-    // Block skip list: addresses that should NOT be JIT-compiled (for debugging).
+    // Block skip list: addresses that should not be JIT-compiled (for debugging).
     // Set via VITREO_JIT_SKIP=0x00404e86,0x00404f6f,...
     std::vector<GuestAddr> jit_skip;
 
@@ -237,6 +275,9 @@ struct JitConfig {
     // reservation, which is what lets a direct access skip the permission
     // probe entirely on a uniform host page.
     bool linear64_hw_protect{false};
+
+    // Leave counted tier-0 blocks contiguous until their promotion.
+    bool defer_tier0_split{false};
 
     /// Render the whole configuration, one `key=value` per line. A measurement
     /// that does not record this is a measurement nobody can reproduce.

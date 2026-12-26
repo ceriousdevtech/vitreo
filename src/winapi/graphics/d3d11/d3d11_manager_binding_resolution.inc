@@ -21,23 +21,42 @@
     [[nodiscard]] bool sync_descriptor_tables(
         ContextState& state, d3d11::StageBindings stage,
         const d3d11::ShaderBindingLayout& layout,
-        std::array<const graphics::BackendDescriptorTable*,
-                   graphics::BACKEND_MAX_DESCRIPTOR_SETS>& out,
+        std::array<const ::vitreo::graphics::BackendDescriptorTable*,
+                   ::vitreo::graphics::BACKEND_MAX_DESCRIPTOR_SETS>& out,
         u32 border_twins = 0);
+    // sync_descriptor_tables' per-set steps (d3d11_descriptor_tables.cpp).
+    [[nodiscard]] bool sync_constant_buffer_table(
+        ::vitreo::graphics::BackendDescriptorTable* table,
+        const d3d11::ShaderBindingLayout& layout,
+        const std::array<GuestAddr, d3d11::CONSTANT_BUFFER_SLOTS>* cbuffers,
+        const std::array<u32, d3d11::CONSTANT_BUFFER_SLOTS>* constant_first);
+    [[nodiscard]] int bind_srv_descriptor(
+        ::vitreo::graphics::BackendDescriptorTable* table,
+        const d3d11::ShaderBindingLayout& layout,
+        const d3d11::SrvSlots* resources, u32 slot);
+    [[nodiscard]] bool sync_srv_table(
+        ::vitreo::graphics::BackendDescriptorTable* table,
+        const d3d11::ShaderBindingLayout& layout,
+        const d3d11::SrvSlots* resources,
+        ContextState::DescriptorTableCache& cache, bool srv_stable,
+        u64 srv_generation, u64 backend_gen);
+    [[nodiscard]] bool sync_sampler_table(
+        ::vitreo::graphics::BackendDescriptorTable* table,
+        const d3d11::ShaderBindingLayout& layout,
+        const d3d11::SamplerSlots* samplers,
+        ContextState::DescriptorTableCache& cache, u32 border_twins,
+        bool samplers_stable);
+    [[nodiscard]] bool sync_compute_uav_table(
+        ::vitreo::graphics::BackendDescriptorTable* table, ContextState& state,
+        const d3d11::ShaderBindingLayout& layout);
 
     /// Resolve a t# slot holding a texture SRV. Leaves the outputs untouched
-    /// when the slot is empty or unresolvable.
-    /// Words a raw/structured buffer view spans (num_elements *
-    /// element_bytes / 4), for the translator's out-of-bounds guard; 0 for
-    /// anything that is not such a view.
-    /// m_sampler_states / m_shader_resource_views lookups through their memos;
-    /// null for 0 or an unknown address.
+    /// when the slot is empty or unresolvable. Words a raw/structured buffer
+    /// view spans (num_elements * element_bytes / 4), for the translator's
+    /// out-of-bounds guard; 0 for anything that is not such a view.
+    /// m_sampler_states / m_shader_resource_views lookups (the lock-free
+    /// ObjectMap slot index); null for 0 or an unknown address.
     [[nodiscard]] const SamplerState* find_sampler_state(GuestAddr address) const;
-    /// Drop the lookup memo's entry for one erased object. The maps are
-    /// node-based, so erasing one element leaves every other memoized
-    /// pointer valid; only a bulk erase needs the generation bump.
-    void forget_sampler_memo(GuestAddr address) noexcept;
-    void forget_srv_memo(GuestAddr address) noexcept;
     [[nodiscard]] const ShaderResourceView* find_shader_resource_view(
         GuestAddr address) const;
     /// The t# entry of the size table: a raw/structured buffer view's words,
@@ -55,9 +74,9 @@
                                   std::span<const GuestAddr> stage_srvs) const;
     void resolve_shader_resource(
         GuestAddr srv_address,
-        const graphics::BackendTexture2D*& texture_2d,
-        graphics::BackendTextureViewDesc& backend_view,
-        const graphics::BackendTexture3D*& texture_3d);
+        const ::vitreo::graphics::BackendTexture2D*& texture_2d,
+        ::vitreo::graphics::BackendTextureViewDesc& backend_view,
+        const ::vitreo::graphics::BackendTexture3D*& texture_3d);
     /// Move a buffer render-target view's window between the buffer and its
     /// proxy texture, in command order: `into_proxy` before a draw or clear
     /// through the view (so blending and unwritten pixels see the buffer),
@@ -77,8 +96,17 @@
     /// backend view. A W-slice window is applied by the translated shader
     /// from the size table (uav_buffer_size_words): Metal views a volume
     /// whole in W. Null, reported once, when neither can express it.
-    [[nodiscard]] graphics::BackendTexture3D* volume_uav_binding(
-        const UnorderedAccessView& view, Texture2D& texture, u32 slot);
+    [[nodiscard]] ::vitreo::graphics::BackendTexture3D* volume_uav_binding(
+        const UnorderedAccessView& view, Texture2D& texture, u32 slot,
+        bool count_drops = true);
+    struct LegacyAtomicUavBinding {
+        const ::vitreo::graphics::BackendBuffer* buffer{};
+        u32 offset{};
+        u32 count{};
+    };
+    [[nodiscard]] LegacyAtomicUavBinding legacy_atomic_uav_binding(
+        GuestAddr address, const d3d11::ShaderBindingLayout& layout,
+        u32 slot) const;
     /// s0..s7 of @p samplers whose state needs the border-twin emulation
     /// (bit n = s#n): BORDER addressing with a colour Metal cannot express.
     [[nodiscard]] u32 border_twin_mask(std::span<const GuestAddr> samplers) const;
@@ -169,7 +197,8 @@
     /// 1 vertex) or rebuilt into it. Re-fetch at each use: a nested
     /// execute_draw (geometry/tessellation passes) may rebuild the entry.
     [[nodiscard]] const SamplerStageSummary& sampler_stage_summary(
-        u32 stage, std::span<const GuestAddr> bound) const;
+        ImmediateScratch& scratch, u32 stage,
+        std::span<const GuestAddr> bound) const;
     /// What execute_draw derives from one stage's bound t# slots: the
     /// R32G32B32 variant mask (rgb32_buffer_srv_mask), the one-sample MS
     /// variant mask (single_sample_ms_srv_mask), whether either met a view
@@ -198,14 +227,17 @@
     /// 1 vertex) or rebuilt into it. Re-fetch at each use, as for
     /// sampler_stage_summary.
     [[nodiscard]] const SrvStageSummary& srv_stage_summary(
-        u32 stage, std::span<const GuestAddr> bound) const;
+        ImmediateScratch& scratch, u32 stage,
+        std::span<const GuestAddr> bound) const;
     // ---- R4 (d3d11_draw_memo.hpp)
     /// stage-memo: the summaries keyed by the binding array's stamp; the
     /// content-compared memo above when the part is off.
     [[nodiscard]] const SrvStageSummary& srv_stage_summary(
-        u32 stage, const d3d11::SrvSlots& bound) const;
+        ImmediateScratch& scratch, u32 stage,
+        const d3d11::SrvSlots& bound) const;
     [[nodiscard]] const SamplerStageSummary& sampler_stage_summary(
-        u32 stage, const d3d11::SamplerSlots& bound) const;
+        ImmediateScratch& scratch, u32 stage,
+        const d3d11::SamplerSlots& bound) const;
     /// sampler-memo: a stage's flat s# slots as resolve_sampler leaves them
     /// in a fresh BackendDrawCall (and their native states), keyed by the
     /// SamplerSlots stamp.
@@ -213,20 +245,14 @@
         bool valid{false};
         bool with_native{false};
         u64 stamp{0};
-        std::array<graphics::BackendSamplerDesc,
-                   graphics::BACKEND_MAX_TEXTURE_SLOTS> descs{};
-        std::array<const graphics::BackendSamplerState*,
-                   graphics::BACKEND_MAX_TEXTURE_SLOTS> natives{};
+        std::array<::vitreo::graphics::BackendSamplerDesc,
+                   ::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS> descs{};
+        std::array<const ::vitreo::graphics::BackendSamplerState*,
+                   ::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS> natives{};
     };
     [[nodiscard]] const ResolvedSamplers& resolved_samplers(
-        u32 stage, const d3d11::SamplerSlots& bound, bool with_native);
-    mutable std::array<ResolvedSamplers, 2> m_resolved_samplers{};
-    /// draw_memo::active_mask() for the draw being executed, taken once at
-    /// the top of execute_draw.
-    u32 m_draw_memo_mask{0};
-    [[nodiscard]] bool memo_on(d3d11::draw_memo::Part part) const noexcept {
-        return ((m_draw_memo_mask >> static_cast<u32>(part)) & 1u) != 0;
-    }
+        ImmediateScratch& scratch, u32 stage, const d3d11::SamplerSlots& bound,
+        bool with_native);
     /// srv-memo: a stage's flat t# slots as the SRV resolvers leave them in
     /// a fresh BackendDrawCall, keyed by the SrvSlots stamp and
     /// m_texture_backend_gen.
@@ -234,22 +260,27 @@
         bool valid{false};
         u64 stamp{0};
         u64 backend_gen{0};
-        static constexpr usize N = graphics::BACKEND_MAX_TEXTURE_SLOTS;
-        std::array<const graphics::BackendTexture2D*, N> textures{};
-        std::array<graphics::BackendTextureViewDesc, N> views{};
-        std::array<const graphics::BackendTexture3D*, N> textures_3d{};
-        std::array<const graphics::BackendBuffer*, N> buffers{};
+        static constexpr usize N = ::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS;
+        std::array<const ::vitreo::graphics::BackendTexture2D*, N> textures{};
+        std::array<::vitreo::graphics::BackendTextureViewDesc, N> views{};
+        std::array<const ::vitreo::graphics::BackendTexture3D*, N> textures_3d{};
+        std::array<const ::vitreo::graphics::BackendBuffer*, N> buffers{};
         std::array<u64, N> offsets{};
-        std::array<const graphics::BackendTextureBuffer*, N> texture_buffers{};
+        std::array<const ::vitreo::graphics::BackendTextureBuffer*, N> texture_buffers{};
     };
-    [[nodiscard]] const ResolvedSrvs& resolved_srvs(u32 stage,
-                                                    const d3d11::SrvSlots& bound);
-    std::array<ResolvedSrvs, 2> m_resolved_srvs{};
+    [[nodiscard]] const ResolvedSrvs& resolved_srvs(
+        ImmediateScratch& scratch, u32 stage, const d3d11::SrvSlots& bound);
     /// srv-memo: bumped whenever a live texture record's backend object is
-    /// replaced (resize_swap_chain_buffers, swap_chain_index_buffer).
-    u64 m_texture_backend_gen{1};
-    u64 m_r4_srv_hits{0};
-    u64 m_r4_srv_misses{0};
+    /// replaced (resize_swap_chain_buffers, swap_chain_index_buffer). Atomic:
+    /// the writers are DXGI on the owner's thread, but view creation on any
+    /// thread and every context's memo check read it (acquire).
+    std::atomic<u64> m_texture_backend_gen{1};
+    [[nodiscard]] u64 texture_backend_gen() const noexcept {
+        return m_texture_backend_gen.load(std::memory_order_acquire);
+    }
+    void bump_texture_backend_gen() noexcept {
+        m_texture_backend_gen.fetch_add(1, std::memory_order_acq_rel);
+    }
     /// om-memo: the attachments of the last draw, keyed by the OM stamps
     /// and m_texture_backend_gen (execute_draw).
     struct OmMemo {
@@ -257,13 +288,13 @@
         u64 rt_stamp{0};
         u64 dsv_stamp{0};
         u64 backend_gen{0};
-        static constexpr usize N = graphics::BACKEND_MAX_RENDER_TARGETS;
-        std::array<graphics::BackendTexture2D*, N> color_targets{};
-        std::array<graphics::PixelFormat, N> color_formats{};
+        static constexpr usize N = ::vitreo::graphics::BACKEND_MAX_RENDER_TARGETS;
+        std::array<::vitreo::graphics::BackendTexture2D*, N> color_targets{};
+        std::array<::vitreo::graphics::PixelFormat, N> color_formats{};
         std::array<u32, N> color_mip_slices{};
         std::array<u32, N> color_array_slices{};
         std::array<u32, N> color_array_sizes{};
-        std::array<graphics::BackendTexture3D*, N> color_targets_3d{};
+        std::array<::vitreo::graphics::BackendTexture3D*, N> color_targets_3d{};
         std::array<u32, N> color_depth_planes{};
         std::array<u32, N> color_view_formats{};
         std::array<GuestAddr, N> buffer_target_views{};
@@ -271,28 +302,25 @@
         std::array<Texture2D*, N> rt_diag{};
         /// The depth-stencil target's texture, for its draw-pair diagnostic.
         Texture2D* depth_diag{nullptr};
-        graphics::BackendTexture2D* depth{nullptr};
+        ::vitreo::graphics::BackendTexture2D* depth{nullptr};
         u32 depth_mip_slice{0};
         u32 depth_array_slice{0};
         u32 depth_array_size{1};
         u32 depth_view_flags{0};
     };
-    OmMemo m_om_memo{};
     /// vb-memo: the backend buffer of each bound IA slot, keyed by the
     /// vertex-buffer array's stamp.
     struct ResolvedVbs {
         bool valid{false};
         u64 stamp{0};
         usize used{0};
-        std::array<graphics::BackendBuffer*, d3d11::VERTEX_BUFFER_SLOTS>
+        std::array<::vitreo::graphics::BackendBuffer*, d3d11::VERTEX_BUFFER_SLOTS>
             buffers{};
     };
     [[nodiscard]] const ResolvedVbs& resolved_vertex_buffers(
+        ImmediateScratch& scratch,
         const d3d11::StampedSlots<GuestAddr, d3d11::VERTEX_BUFFER_SLOTS>&
             bound);
-    ResolvedVbs m_resolved_vbs{};
-    u64 m_r4_vb_hits{0};
-    u64 m_r4_vb_misses{0};
     /// key-memo: the last draw's pipeline-key inputs and the key mixed from
     /// them (execute_draw).
     struct KeyMemo {
@@ -301,45 +329,41 @@
         std::array<u64, 512> inputs{};
         u64 key{0};
     };
-    KeyMemo m_key_memo{};
-    u64 m_r4_key_hits{0};
-    u64 m_r4_key_misses{0};
-    u64 m_r4_om_hits{0};
-    u64 m_r4_om_misses{0};
-    /// Engagement counters (draw-thread plain integers, printed by tick).
-    mutable u64 m_r4_stage_hits{0};
-    mutable u64 m_r4_stage_misses{0};
-    u64 m_r4_sampler_hits{0};
-    u64 m_r4_sampler_misses{0};
-    u64 m_r4_ia_hits{0};
-    u64 m_r4_ia_misses{0};
     // ---- end R4
     /// Resolve an s# slot. Independent of every t#. False for an empty slot.
     bool resolve_sampler(GuestAddr sampler_address,
-                         graphics::BackendSamplerDesc& backend_sampler,
+                         ::vitreo::graphics::BackendSamplerDesc& backend_sampler,
                          float* shader_lod_bias,
-                         const graphics::BackendSamplerState** native = nullptr);
+                         const ::vitreo::graphics::BackendSamplerState** native = nullptr);
     // ---- R3c native-state (graphics/contracts/delta_record.hpp)
     /// Before @p call is drawn: point it at @p states, keep each sampler
     /// state there only where it was built from exactly the slot's final
     /// desc, and name the depth-stencil state built from exactly the final
     /// depth/stencil fields (from @p dss's variants, or the device's for the
     /// NULL default state).
-    void settle_native_states(graphics::BackendDrawCall& call,
-                              graphics::BackendNativeStates& states,
+    void settle_native_states(ImmediateScratch& scratch,
+                              ::vitreo::graphics::BackendDrawCall& call,
+                              ::vitreo::graphics::BackendNativeStates& states,
                               const DepthStencilState* dss,
                               bool samplers_settled = false);
-    /// The backend sampler for an empty s# slot (the default sampler).
-    std::shared_ptr<graphics::BackendSamplerState> m_default_sampler_state;
-    bool m_default_sampler_state_tried{false};
-    /// The NULL depth-stencil state's variants (settle_native_states).
-    std::array<std::shared_ptr<graphics::BackendDepthStencilState>, 4>
-        m_default_depth_stencil_states{};
-    bool m_native_depth_stencil_unsupported{false};
+    /// The backend sampler for an empty s# slot (the default sampler):
+    /// device-independent, built once (tried once, as before) on any thread.
+    std::shared_ptr<::vitreo::graphics::BackendSamplerState> m_default_sampler_state;
+    std::once_flag m_default_sampler_state_once;
+    /// R3c native states are built lazily on a state object's first draw and
+    /// that draw can run on any thread translating a deferred context:
+    /// SamplerState::backend_state and DepthStencilState::backend_states are
+    /// created, assigned and read under this lock. Unlocked, two threads
+    /// creating one object's state both assigned it, and the first draw kept
+    /// a pointer to the state the second assignment destroyed
+    /// (VITREO_METAL_DELTA_VERIFY read freed memory in AC Syndicate).
+    std::mutex m_native_state_mutex;
+    /// (The NULL depth-stencil state's variants are per context:
+    /// ImmediateScratch::default_depth_stencil_states.)
     // ---- end R3c
     /// Resolve a t# slot holding a buffer SRV: a structured/raw buffer, or a
     /// typed buffer, which is a texture-buffer view rather than a plain buffer.
     void resolve_buffer_resource(
-        GuestAddr srv_address, const graphics::BackendBuffer*& out_buffer,
+        GuestAddr srv_address, const ::vitreo::graphics::BackendBuffer*& out_buffer,
         u64& out_offset,
-        const graphics::BackendTextureBuffer*& out_texture_buffer);
+        const ::vitreo::graphics::BackendTextureBuffer*& out_texture_buffer);

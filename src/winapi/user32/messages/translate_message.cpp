@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file message_loop.cpp
-/// @brief GetMessageW/PeekMessageW/DispatchMessageW/TranslateMessage (WIN32-053)
+/// @file translate_message.cpp
+/// @brief TranslateMessage and the per-thread state a retrieved message updates.
+///
+/// MessageLoopManager::translate_message (WM_KEYDOWN to WM_CHAR, VK_PACKET
+/// included), and finish_retrieved_message / note_retrieved_message, which
+/// record the message time, GetMessageExtraInfo value and key state when
+/// GetMessage or PeekMessage hands a message to the caller.
 
 #include "message_loop.hpp"
 #include "winapi/user32/user32_internal.hpp"
@@ -12,10 +17,11 @@
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "core/memory/guest_memory.hpp"
+#include "core/base/diag_switches.hpp"
 #include <cstdlib>
 #include <chrono>
 #include <cstdio>    // fprintf
@@ -23,12 +29,7 @@
 #include <unistd.h>
 #include <vector>
 
-/// @file translate_message.cpp
-/// @brief translate_message
-///
-/// Closed cut from message_loop.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // -----------------------------------------------------------------------------
 // translate_message
@@ -54,7 +55,10 @@ void MessageLoopManager::finish_retrieved_message(windowing::MSG& msg, bool remo
     // PM_NOREMOVE inspection still records GetMessageTime, but must not
     // release modifiers early or toggle lock keys repeatedly.
     if (removed) {
+        if (m_user32_ext_mgr != nullptr) m_user32_ext_mgr->observe_mouse_tracking_input(msg);
         note_retrieved_message(msg);
+        note_input_idle(ThreadManager::get_current_thread_id_static(),
+                        IdleEvent::MessageRemoved);
     } else if (m_user32_ext_mgr != nullptr) {
         m_user32_ext_mgr->note_retrieved_queue_message(msg, false);
     }
@@ -173,7 +177,8 @@ bool MessageLoopManager::translate_message(const windowing::MSG& msg) {
     }
     VITREO_TRACE("[msgloop] TranslateMessage: VK 0x%x -> %d unit(s) U+%04x msg=0x%x\n",
                  vk, result, units[0], char_msg);
-    if (std::getenv("VITREO_FOCUS_DIAG")) {
+    static const bool focus_diag_on = switches::diag::focus_diag.enabled();
+    if (focus_diag_on) {
         std::fprintf(stderr,
                      "[input] TranslateMessage hwnd=0x%x vk=0x%x -> 0x%x "
                      "U+%04x\n",
@@ -182,4 +187,4 @@ bool MessageLoopManager::translate_message(const windowing::MSG& msg) {
     return true;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

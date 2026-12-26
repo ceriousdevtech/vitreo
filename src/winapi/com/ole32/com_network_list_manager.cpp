@@ -8,7 +8,7 @@
 #include "winapi/core/marshaler.hpp"
 #include "com_core_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 namespace {
 
@@ -337,7 +337,7 @@ u32 ComCoreManager::network_list_manager_cp_advise(Marshaler& m) {
     if (state_it == m_nlm_states.end()) return E_NOINTERFACE;
     const u32 cookie = state_it->second.next_advise_cookie++;
     if (m.write_u32(cookie_out, cookie).is_err()) return com::E_INVALIDARG;
-    // Sink is accepted but events are not delivered yet — enough for
+    // Sink is accepted but events are not delivered yet -- enough for
     // WindowsNetworkNotifier::StartListening to succeed.
     return com::S_OK;
 }
@@ -483,6 +483,13 @@ u32 ComCoreManager::network_list_manager_enum_next(Marshaler& m) {
         ++found->second.index;
         ++produced;
     }
+    // nlm_enum_end_probe: past the end Next is S_FALSE with *pceltFetched 0
+    // and the unfilled element NULL. Qt's network-information plugin loops
+    // "while (Next(1, p.GetAddressOf(), nullptr) succeeds && p)", so an
+    // element left as it was repeats forever.
+    for (u32 i = produced; i < celt; ++i) {
+        if (m.write_ptr(rgelt + i * pointer_size, 0).is_err()) return com::E_INVALIDARG;
+    }
     if (fetched != 0 && m.write_u32(fetched, produced).is_err()) {
         return com::E_INVALIDARG;
     }
@@ -541,4 +548,4 @@ u32 ComCoreManager::network_list_manager_enum_clone(Marshaler& m) {
     return com::S_OK;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

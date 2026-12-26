@@ -1,0 +1,30 @@
+# winoracle: Windows 10.0.26200, Intel i9-12900KF; mingw -O0 -static; 2026-11-20
+# run over ssh (non-interactive session 0 desktop)
+bits=32
+00000000 ok=1 gle=0 bytes=0x00000007
+00000001 ok=1 gle=731 bytes=0x00000007
+00000102 ok=1 gle=1460 bytes=0x00000007
+00000103 ok=0 gle=996 bytes=0xaaaaaaaa
+0000010b ok=1 gle=745 bytes=0x00000007
+0000010c ok=1 gle=1022 bytes=0x00000007
+40000000 ok=1 gle=698 bytes=0x00000007
+80000005 ok=0 gle=234 bytes=0x00000007
+80000006 ok=0 gle=18 bytes=0x00000007
+8007006d ok=0 gle=109 bytes=0x00000007
+c0000001 ok=0 gle=31 bytes=0x00000007
+c0000005 ok=0 gle=998 bytes=0x00000007
+c000000d ok=0 gle=87 bytes=0x00000007
+c0000011 ok=0 gle=38 bytes=0x00000007
+c0000022 ok=0 gle=5 bytes=0x00000007
+c00000b0 ok=0 gle=233 bytes=0x00000007
+c00000b3 ok=0 gle=536 bytes=0x00000007
+c0000120 ok=0 gle=995 bytes=0x00000007
+c000014b ok=0 gle=109 bytes=0x00000007
+c000009d ok=0 gle=1167 bytes=0x00000007
+c0000184 ok=0 gle=22 bytes=0x00000007
+c00000bb ok=0 gle=50 bytes=0x00000007
+c0070005 ok=0 gle=5 bytes=0x00000007
+c0ff0001 ok=0 gle=317 bytes=0x00000007
+deadbeef ok=0 gle=317 bytes=0x00000007
+e0000022 ok=0 gle=3758096418 bytes=0x00000007
+20000001 ok=1 gle=536870913 bytes=0x00000007

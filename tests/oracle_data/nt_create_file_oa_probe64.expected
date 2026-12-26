@@ -1,0 +1,98 @@
+# winoracle: Windows 10.0.26200, Intel i9-12900KF; mingw -O0 -static; 2026-11-20
+# run over ssh (non-interactive session 0 desktop)
+bits=64 sizeof_oa=48
+valid                        NtCreateFile st=0x00000000 handle_written=1 handle_null=0 iosb_written=1 iosb_status=0x00000000 iosb_info=0x1
+valid                        NtOpenFile st=0x00000000 handle_written=1 handle_null=0 iosb_written=1 iosb_status=0x00000000 iosb_info=0x1
+null_oa                      NtCreateFile st=0xc000000d handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+null_oa                      NtOpenFile st=0xc000000d handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+oa_length_0                  NtCreateFile st=0xc000000d handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+oa_length_0                  NtOpenFile st=0xc000000d handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+oa_length_size_minus_1       NtCreateFile st=0xc000000d handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+oa_length_size_minus_1       NtOpenFile st=0xc000000d handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+oa_length_size_plus_4        NtCreateFile st=0xc000000d handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+oa_length_size_plus_4        NtOpenFile st=0xc000000d handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+oa_length_other_bitness      NtCreateFile st=0xc000000d handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+oa_length_other_bitness      NtOpenFile st=0xc000000d handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+oa_unreadable                NtCreateFile st=0xc0000005 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+oa_unreadable                NtOpenFile st=0xc0000005 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+attr_bit_0x10000             NtCreateFile st=0x00000000 handle_written=1 handle_null=0 iosb_written=1 iosb_status=0x00000000 iosb_info=0x1
+attr_bit_0x10000             NtOpenFile st=0x00000000 handle_written=1 handle_null=0 iosb_written=1 iosb_status=0x00000000 iosb_info=0x1
+attr_bit_0x1                 NtCreateFile st=0xc000000d handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+attr_bit_0x1                 NtOpenFile st=0xc000000d handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+attr_bit_0x80000000          NtCreateFile st=0xc000000d handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+attr_bit_0x80000000          NtOpenFile st=0xc000000d handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+object_name_null             NtCreateFile st=0xc000003b handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+object_name_null             NtOpenFile st=0xc000003b handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+ustr_unreadable              NtCreateFile st=0xc0000005 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+ustr_unreadable              NtOpenFile st=0xc0000005 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+name_length_0                NtCreateFile st=0xc000003b handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+name_length_0                NtOpenFile st=0xc000003b handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+name_length_odd              NtCreateFile st=0xc0000033 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+name_length_odd              NtOpenFile st=0xc0000033 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+name_buffer_null             NtCreateFile st=0xc0000005 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+name_buffer_null             NtOpenFile st=0xc0000005 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+name_buffer_unreadable       NtCreateFile st=0xc0000005 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+name_buffer_unreadable       NtOpenFile st=0xc0000005 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+name_length_gt_maximum       NtCreateFile st=0x00000000 handle_written=1 handle_null=0 iosb_written=1 iosb_status=0x00000000 iosb_info=0x1
+name_length_gt_maximum       NtOpenFile st=0x00000000 handle_written=1 handle_null=0 iosb_written=1 iosb_status=0x00000000 iosb_info=0x1
+root_dir_relative            NtCreateFile st=0x00000000 handle_written=1 handle_null=0 iosb_written=1 iosb_status=0x00000000 iosb_info=0x1
+root_dir_relative            NtOpenFile st=0x00000000 handle_written=1 handle_null=0 iosb_written=1 iosb_status=0x00000000 iosb_info=0x1
+root_invalid_handle          NtCreateFile st=0xc0000008 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+root_invalid_handle          NtOpenFile st=0xc0000008 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+root_event_handle            NtCreateFile st=0xc0000024 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+root_event_handle            NtOpenFile st=0xc0000024 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+root_with_absolute_name      NtCreateFile st=0xc000000d handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+root_with_absolute_name      NtOpenFile st=0xc000000d handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+root_with_null_name          NtCreateFile st=0xc0000033 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+root_with_null_name          NtOpenFile st=0xc0000033 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+oa_misaligned_1              NtCreateFile st=0x80000002 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+oa_misaligned_1              NtOpenFile st=0x80000002 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+oa_misaligned_4              NtCreateFile st=0x80000002 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+oa_misaligned_4              NtOpenFile st=0x80000002 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+ustr_misaligned_1            NtCreateFile st=0x00000000 handle_written=1 handle_null=0 iosb_written=1 iosb_status=0x00000000 iosb_info=0x1
+ustr_misaligned_1            NtOpenFile st=0x00000000 handle_written=1 handle_null=0 iosb_written=1 iosb_status=0x00000000 iosb_info=0x1
+root_with_empty_name         NtCreateFile st=0xc00000ba handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+root_with_empty_name         NtOpenFile st=0xc00000ba handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+root_file_handle             NtCreateFile st=0xc000003a handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+root_file_handle             NtOpenFile st=0xc000003a handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+name_not_found               NtCreateFile st=0xc0000034 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+name_not_found               NtOpenFile st=0xc0000034 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+name_odd_buffer_null         NtCreateFile st=0xc0000033 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+name_odd_buffer_null         NtOpenFile st=0xc0000033 handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+name_length_0_buffer_null    NtCreateFile st=0xc000003b handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+name_length_0_buffer_null    NtOpenFile st=0xc000003b handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+root_with_empty_name_buffer_null NtCreateFile st=0xc00000ba handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+root_with_empty_name_buffer_null NtOpenFile st=0xc00000ba handle_written=0 handle_null=0 iosb_written=0 iosb_status=0x11111111 iosb_info=0x22222222
+attr_bit_00                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_01                  NtOpenFile st=0x00000000 NtQueryAttributesFile st=0x00000000
+attr_bit_02                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_03                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_04                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_05                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_06                  NtOpenFile st=0x00000000 NtQueryAttributesFile st=0x00000000
+attr_bit_07                  NtOpenFile st=0x00000000 NtQueryAttributesFile st=0x00000000
+attr_bit_08                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_09                  NtOpenFile st=0x00000000 NtQueryAttributesFile st=0x00000000
+attr_bit_10                  NtOpenFile st=0x00000000 NtQueryAttributesFile st=0x00000000
+attr_bit_11                  NtOpenFile st=0x00000000 NtQueryAttributesFile st=0x00000000
+attr_bit_12                  NtOpenFile st=0x00000000 NtQueryAttributesFile st=0x00000000
+attr_bit_13                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_14                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_15                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_16                  NtOpenFile st=0x00000000 NtQueryAttributesFile st=0x00000000
+attr_bit_17                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_18                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_19                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_20                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_21                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_22                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_23                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_24                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_25                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_26                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_27                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_28                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_29                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_30                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+attr_bit_31                  NtOpenFile st=0xc000000d NtQueryAttributesFile st=0xc000000d
+qaf_oa_misaligned_4          NtQueryAttributesFile st=0x80000002

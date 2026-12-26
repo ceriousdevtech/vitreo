@@ -65,7 +65,7 @@ protected:
 // -----------------------------------------------------------------------------
 
 TEST_F(CrtTimeTest, GmtimeBreaksDownAKnownInstant) {
-    // 2001-09-09T01:46:40Z — the "one billion seconds" instant.
+    // 2001-09-09T01:46:40Z -- the "one billion seconds" instant.
     GuestTm out{};
     ASSERT_TRUE(CrtTimeManager::gmtime(1000000000LL, out));
     EXPECT_EQ(out.tm_year, 101);   // 2001 - 1900
@@ -266,7 +266,7 @@ TEST_F(CrtTimeTest, TzsetAppliesGuestTzEnvironment) {
     EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0u);
     EXPECT_EQ(static_cast<i32>(memory.read_u32(out_ptr).value()), -3600);
 
-    // __tzname returns char** — first entry "PST", second "PDT".
+    // __tzname returns char** -- first entry "PST", second "PDT".
     set_args({});
     call("__tzname");
     const auto table = static_cast<GuestAddr>(cpu.gpr.rax);
@@ -336,7 +336,7 @@ TEST_F(CrtTimeTest, Ftime64DstflagFollowsUsRulesWhenTzHasDst) {
     const auto dstflag =
         static_cast<i16>(memory.read_u16(out + 12).value());
     EXPECT_TRUE(dstflag == 0 || dstflag == 1);
-    // Zone observes DST, so _daylight is 1 — but dstflag is "in effect now".
+    // Zone observes DST, so _daylight is 1 -- but dstflag is "in effect now".
     constexpr GuestAddr day_out = SCRATCH + 0x1A00;
     set_args({static_cast<u32>(day_out)});
     call("_get_daylight");
@@ -454,4 +454,36 @@ TEST_F(CrtTimeTest, GettnamesExportsReturnDistinctBlocks) {
     ASSERT_NE(second, 0u);
     EXPECT_NE(first, second);  // "_W_Gettnames distinct=1"
     EXPECT_EQ(marshaler.read_ansi_string(static_cast<GuestAddr>(memory.read_u32(first).value())).value(), "Sun");
+}
+
+// _ftime32_s / _ftime64_s (tests/oracle_data/iftable2ex_ftime_s_probe
+// {32,64}.expected): 0 with errno untouched, the padding left alone; NULL is
+// EINVAL returned and set, the handler called by ucrtbase and not msvcrt.dll.
+TEST_F(CrtTimeTest, FtimeSFillsTimebAndRejectsNull) {
+    for (const char* name : {"_ftime32_s", "_ftime64_s"}) {
+        for (auto flavor : {CrtDllFlavor::Msvcrt, CrtDllFlavor::Ucrt}) {
+            SCOPED_TRACE(name);
+            CrtDllFlavorScope scope(flavor);
+            const bool wide = std::string(name) == "_ftime64_s";
+            constexpr GuestAddr out = SCRATCH + 0x2000;
+            for (u32 i = 0; i < 16; ++i) ASSERT_TRUE(memory.write_u8(out + i, 0xCC).is_ok());
+            memory_manager.set_errno(77);
+            set_args({static_cast<u32>(out)});
+            call(name);
+            EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0u);
+            EXPECT_EQ(memory_manager.get_errno(), 77u);
+            const u32 t = wide ? 8 : 4;
+            EXPECT_LT(memory.read_u16(out + t).value_or(1000), 1000u);
+            EXPECT_EQ(memory.read_u16(out + t + 6).value_or(0), 0xCCCCu) << "padding untouched";
+            unsigned handled = 0;
+            memory_manager.exchange_invalid_parameter_handler(0x12800);
+            memory_manager.set_guest_caller([&](GuestAddr, const u64*, usize) -> u64 { ++handled; return 0; });
+            set_args({0});
+            call(name);
+            EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 22u);
+            EXPECT_EQ(memory_manager.get_errno(), 22u);
+            EXPECT_EQ(handled, flavor == CrtDllFlavor::Ucrt ? 1u : 0u);
+            memory_manager.exchange_invalid_parameter_handler(0);
+        }
+    }
 }

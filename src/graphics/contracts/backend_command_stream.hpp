@@ -6,6 +6,8 @@
 
 #include <vitreo/common.hpp>
 
+#include <functional>
+
 namespace vitreo::graphics {
 
 /// Wait handle for GPU work submitted at a specific flush. Waiting must not
@@ -14,6 +16,9 @@ class GpuCompletion {
 public:
     virtual ~GpuCompletion() = default;
     [[nodiscard]] virtual bool wait() = 0;
+    /// Whether this submission has finished, without waiting or submitting.
+    /// Backends returning a pollable completion must override this.
+    [[nodiscard]] virtual bool ready() const { return false; }
 };
 
 /// Exclusive CPU encoding scope. Destruction submits its remaining work without
@@ -62,6 +67,14 @@ public:
     /// into it (none yet, or only passes captured into a command list, whose
     /// generation is not known when they are recorded).
     [[nodiscard]] virtual u64 recorded_generation() const = 0;
+    /// The owner's promise that every pass that counted into this counter,
+    /// including passes captured into a command list, has completed on the
+    /// GPU and that none will run again (a Vulkan command buffer reset or
+    /// freed out of the pending state). The backend may then reuse the
+    /// counter's storage as soon as it is destroyed; without it, storage a
+    /// captured pass counted into is never reused, since the generation the
+    /// list will run in is not known.
+    virtual void retire_completed() noexcept {}
 };
 
 /// GraphicsBackendDevice::draw_encode_counts.
@@ -76,12 +89,12 @@ struct BackendDrawEncodeCounts {
 //
 // The immediate path records operations into the backend's own stream and a
 // worker replays them. A command list is the same recording given an identity: a
-// frontend builds one, closes it, and submits it later — possibly more than once.
+// frontend builds one, closes it, and submits it later -- possibly more than once.
 //
 // Two guest contracts want exactly this: `ID3D11Device::CreateDeferredContext`
 // with `FinishCommandList`/`ExecuteCommandList`, and every D3D12
 // `ID3D12GraphicsCommandList`. Both record without executing, which is the
-// defining property — nothing may reach the GPU until the list is submitted.
+// defining property -- nothing may reach the GPU until the list is submitted.
 //
 // Capture is per thread, because that is the threading contract both APIs state:
 // a D3D11 deferred context and a D3D12 command list may each be recorded from one
@@ -109,9 +122,111 @@ public:
     /// Discard the recording and accept operations again. D3D12 `Reset`.
     [[nodiscard]] virtual bool reset() = 0;
 
-    /// Operations recorded so far. The honest way for a caller to tell an empty
+    /// Operations recorded so far. The way for a caller to tell an empty
     /// list from one that recorded nothing because recording was misdirected.
     [[nodiscard]] virtual usize operation_count() const noexcept = 0;
+
+    /// Move the operations recorded from @p tail on to before operation
+    /// @p before (positions operation_count() gave): work found necessary
+    /// after the pass it must precede began. Refused by a closed list and by
+    /// one captured relocated.
+    [[nodiscard]] virtual bool move_tail(usize tail, usize before) {
+        (void)tail;
+        (void)before;
+        return false;
+    }
+
+    // -- Relocated capture: D3D11 draws translated at record time -----------
+    //
+    // A D3D11 deferred context may translate a draw when it records it, but
+    // the draw must see resources as they are when the list EXECUTES (Learn,
+    // ExecuteCommandList / Immediate and Deferred Rendering: nothing recorded
+    // takes effect before then). D3D11 renames buffer storage -- a
+    // Map(WRITE_DISCARD) or an UpdateSubresource on either context, or an
+    // upload earlier in the same list -- so the storage a buffer has at
+    // record time is not the storage the draw must read. D3D12 and Vulkan do
+    // no renaming, which is why their lists can capture storage as is.
+    //
+    // In a relocated capture every buffer binding of a draw is recorded as
+    // a relocation: vertex, index, constant-buffer, structured-buffer,
+    // indirect-argument, pixel-shader UAV buffer and UAV counter bindings
+    // (the buffer object and the binding's offset), typed-buffer views
+    // (shader-resource and UAV: the view, whose alias texture a rename
+    // rebuilds) and descriptor tables (a snapshot of the table's words
+    // whose buffer and typed-buffer slots are relocations of their own).
+    // Nothing about the buffer is touched at capture -- no storage is
+    // resolved, no pool slice pinned, no submission generation stamped. The
+    // relocations are resolved, and the binds stamped with the generation
+    // being recorded, when the ops are spliced into the stream
+    // (GraphicsBackendDevice::splice_command_list); a table whose relocated
+    // slots resolve is published into a fresh argument buffer then, never
+    // patched in place. A UAV write is then recorded exactly as an
+    // immediate draw's: in the draw's UAV bindings and the written half of
+    // its residency, which the encoder orders later draws against. Textures
+    // and states are captured as is: their storage is not renamed (a
+    // DYNAMIC texture's is, and its frontend must not translate a draw that
+    // binds one).
+    //
+    // Only render passes and their draws can be relocated. Any other
+    // operation, and a draw binding what cannot be relocated (vertex
+    // pulling, a GPU-side capture or statistics buffer, a persistent or
+    // acceleration-structure table, tessellation or a mesh draw), fails the
+    // capture: relocated_capture_failure() names why. The frontend then
+    // discards what it captured (rollback) and replays the call at execute
+    // instead.
+
+    /// begin_capture, relocated. Refused as begin_capture is, and by a list
+    /// that cannot relocate.
+    [[nodiscard]] virtual bool begin_relocated_capture() { return false; }
+    /// Repeat the tail's canonical, successful relocated draw. The backend
+    /// may store its run length; every original GPU draw still executes.
+    /// The frontend guarantees identical arguments and uninterrupted bindings;
+    /// every buffer binding remains a relocation, never frozen native storage.
+    /// False leaves the recording unchanged and requests normal translation.
+    [[nodiscard]] virtual bool repeat_relocated_draw(usize begin, usize end) {
+        (void)begin;
+        (void)end;
+        return false;
+    }
+    /// Extend the tail's canonical relocated GPU-sourced draw (an indirect
+    /// draw) by one more draw whose argument record lies @p stride bytes
+    /// after the previous repetition's, in the same buffer. The frontend
+    /// guarantees uninterrupted bindings and the same argument buffer; every
+    /// original GPU draw still executes, in order. False leaves the
+    /// recording unchanged and requests normal translation.
+    [[nodiscard]] virtual bool extend_relocated_indirect_draw(usize begin,
+                                                              usize end,
+                                                              u32 stride) {
+        (void)begin;
+        (void)end;
+        (void)stride;
+        return false;
+    }
+
+    /// Why this thread's relocated capture failed since it began, or null.
+    [[nodiscard]] virtual const char* relocated_capture_failure()
+        const noexcept {
+        return "relocated capture is not supported";
+    }
+    /// Draws this thread's relocated capture recorded since it began.
+    [[nodiscard]] virtual usize relocated_capture_draws() const noexcept {
+        return 0;
+    }
+    /// Relocations recorded into this list.
+    [[nodiscard]] virtual usize relocation_count() const noexcept { return 0; }
+    /// Capacity hint before a relocated capture starts: room for about
+    /// @p operations operations and @p relocations relocations, so appending
+    /// does not move what was captured. Behaviour is unchanged either way.
+    virtual void reserve_relocated(usize operations, usize relocations) {
+        (void)operations;
+        (void)relocations;
+    }
+    /// Discard operations [@p operations, operation_count()) and their
+    /// relocations. False: no such point, or the list was spliced.
+    [[nodiscard]] virtual bool rollback(usize operations) {
+        (void)operations;
+        return false;
+    }
 };
 
 /// Scope guard for `begin_capture`/`end_capture`.
@@ -144,8 +259,8 @@ private:
 // =============================================================================
 //
 // `GpuCompletion` waits for one submission. A timeline is different: a monotonic
-// 64-bit counter that work signals and that other work — on the GPU, on this CPU,
-// or in another process — waits on by value.
+// 64-bit counter that work signals and that other work -- on the GPU, on this CPU,
+// or in another process -- waits on by value.
 //
 // Three guest contracts need exactly this and have none of it today:
 // `ID3D11Device5::CreateFence` with `ID3D11DeviceContext4::Signal`/`Wait`, every
@@ -183,6 +298,16 @@ public:
     /// Block the calling thread until the timeline reaches @p value, or the
     /// timeout elapses. Returns whether the value was reached.
     [[nodiscard]] virtual bool wait_cpu(u64 value, u64 timeout_ns) = 0;
+
+    /// Run @p fn once the timeline reaches @p value: possibly on the calling
+    /// thread before this returns when it already has, otherwise on a backend
+    /// thread. @p fn runs at most once, must not block, and may be dropped
+    /// unrun if the fence is destroyed first, so it must own whatever it
+    /// touches. Nothing is submitted: a waiter whose value depends on
+    /// recorded work submits it first (GraphicsBackendDevice::flush). One
+    /// registration per wait, never per command. False for an invalid fence.
+    [[nodiscard]] virtual bool notify_at(u64 value,
+                                         std::function<void()> fn) const = 0;
 };
 
 } // namespace vitreo::graphics

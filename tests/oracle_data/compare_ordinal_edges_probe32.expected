@@ -1,0 +1,20 @@
+# winoracle: Windows 10.0.26200, Intel i9-12900KF; mingw -O0 -static; 2026-11-20
+bits=32
+null1_m1               result=0 gle=87
+null1_0                result=0 gle=87
+null1_0_vs_empty       result=0 gle=87
+null2_0                result=0 gle=87
+null_both_0            result=0 gle=87
+null1_1                result=0 gle=87
+count_m2               result=0 gle=87
+count2_m2              result=0 gle=87
+count_min              result=0 gle=87
+explicit_prefix        result=2 gle=57005
+embedded_nul           result=1 gle=57005
+embedded_nul_eq        result=2 gle=57005
+empty_both             result=2 gle=57005
+prefix_less            result=1 gle=57005
+null1_ic2              result=0 gle=87
+count_m2_ic2           result=0 gle=87
+surrogate_vs_ffff      result=1 gle=57005
+upper_vs_lower_ic0     result=3 gle=57005

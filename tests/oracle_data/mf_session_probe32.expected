@@ -1,0 +1,197 @@
+== Environment
+probe: mf_session_probe
+bits: 32
+os: 10.0.26200
+session: interactive
+com: MTA
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+== Session grabber
+grabber types: video NV12, audio Float (major type and subtype only)
+GetSessionCapabilities before topology -> 00000000 0
+SetTopology(0, partial) -> 00000000
+GetSessionCapabilities after topology -> 00000000 MFSESSIONCAP_START|MFSESSIONCAP_SEEK|MFSESSIONCAP_RATE_FORWARD|MFSESSIONCAP_RATE_REVERSE|MFSESSIONCAP_DOES_NOT_USE_NETWORK
+Start(GUID_NULL, VT_EMPTY) -> 00000000
+event MESessionTopologySet -> 00000000
+event MESessionNotifyPresentationTime -> 00000000
+event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK
+event MESessionTopologyStatus -> 00000000 MF_TOPOSTATUS_READY
+event MESessionTopologyStatus -> 00000000 MF_TOPOSTATUS_STARTED_SOURCE
+event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|PAUSE|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+event MESessionStarted -> 00000000
+event MEEndOfPresentation -> 00000000
+event MESessionTopologyStatus -> 00000000 MF_TOPOSTATUS_ENDED
+event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+event MESessionEnded -> 00000000
+event MESessionStreamSinkFormatChanged (unordered) -> 00000000 count=1
+GetFullTopology(CURRENT) -> 00000000
+full topology: nodes=6
+full topology node: MF_TOPOLOGY_SOURCESTREAM_NODE
+full topology node: MF_TOPOLOGY_OUTPUT_NODE
+full topology node: MF_TOPOLOGY_TRANSFORM_NODE CLSID_MSAACDecMFT
+full topology node: MF_TOPOLOGY_SOURCESTREAM_NODE
+full topology node: MF_TOPOLOGY_OUTPUT_NODE
+full topology node: MF_TOPOLOGY_TRANSFORM_NODE CLSID_CMSH264DecoderMFT
+grabber Close -> 00000000
+event MESessionCapabilitiesChanged -> 00000000 caps=RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=START|SEEK
+event MESessionClosed -> 00000000
+grabber Shutdown -> 00000000
+grabber source GetCharacteristics after session Shutdown -> 00000000
+video grabber: samples>0=1 samples=24 starts=1 stops=1 pauses=0 restarts=0 rates=0 clocks=2 shutdowns=1
+video grabber order: OnSetPresentationClock,OnClockStart,OnProcessSample,OnClockStop,OnSetPresentationClock,OnShutdown
+video grabber sample times (hns) -> 00000000 first=666666 last=8333332 ascending=1
+audio grabber: samples>0=1 samples=63 starts=1 stops=1 pauses=0 restarts=0 rates=0 clocks=2 shutdowns=1
+audio grabber order: OnSetPresentationClock,OnClockStart,OnProcessSample,OnClockStop,OnSetPresentationClock,OnShutdown
+audio grabber sample times (hns) -> 00000000 first=0 last=13226666 ascending=1
+rgb32 run grabber types: video RGB32, audio Float (major type and subtype only)
+rgb32 run SetTopology(0, partial) -> 00000000
+rgb32 run Start(GUID_NULL, VT_EMPTY) -> 00000000
+rgb32 run MESessionEnded: not posted within 5000 ms
+event MESessionTopologySet -> 00000000
+event MESessionNotifyPresentationTime -> 00000000
+event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK
+event MESessionTopologyStatus -> 00000000 MF_TOPOSTATUS_READY
+event MESessionTopologyStatus -> 00000000 MF_TOPOSTATUS_STARTED_SOURCE
+event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|PAUSE|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+event MESessionStarted -> 00000000
+event MEError -> c00d36b4
+rgb32 run full topology: nodes=7
+rgb32 run full topology node: MF_TOPOLOGY_SOURCESTREAM_NODE
+rgb32 run full topology node: MF_TOPOLOGY_OUTPUT_NODE
+rgb32 run full topology node: MF_TOPOLOGY_TRANSFORM_NODE CLSID_MSAACDecMFT
+rgb32 run full topology node: MF_TOPOLOGY_SOURCESTREAM_NODE
+rgb32 run full topology node: MF_TOPOLOGY_OUTPUT_NODE
+rgb32 run full topology node: MF_TOPOLOGY_TRANSFORM_NODE CLSID_CMSH264DecoderMFT
+rgb32 run full topology node: MF_TOPOLOGY_TRANSFORM_NODE CLSID_CColorConvertDMO
+rgb32 run Close -> 00000000
+event MESessionClosed -> c00d36e6
+rgb32 run Shutdown -> 00000000
+rgb32 run source GetCharacteristics after session Shutdown -> 00000000
+rgb32 run video grabber: samples>0=0 samples=0 starts=1 stops=1 pauses=0 restarts=0 rates=0 clocks=2 shutdowns=1
+rgb32 run video grabber order: OnSetPresentationClock,OnClockStart,OnClockStop,OnSetPresentationClock,OnShutdown
+rgb32 run audio grabber: samples>0=1 samples=63 starts=1 stops=1 pauses=0 restarts=0 rates=0 clocks=2 shutdowns=1
+rgb32 run audio grabber order: OnSetPresentationClock,OnClockStart,OnProcessSample,OnClockStop,OnSetPresentationClock,OnShutdown
+rgb32 run audio grabber sample times (hns) -> 00000000 first=0 last=13226666 ascending=1
+MFCreateTopoLoader -> 00000000
+IMFTopoLoader::Load(fresh partial, output nodes hold IMFActivate) -> c00d521b
+activate each grabber and set stream sink 0 on its output node -> 00000000
+IMFTopoLoader::Load(fresh partial, output nodes hold IMFStreamSink) -> 00000000
+topoloader stream sinks: nodes=6
+topoloader stream sinks node: MF_TOPOLOGY_SOURCESTREAM_NODE
+topoloader stream sinks node: MF_TOPOLOGY_OUTPUT_NODE
+topoloader stream sinks node: MF_TOPOLOGY_TRANSFORM_NODE CLSID_MSAACDecMFT
+topoloader stream sinks node: MF_TOPOLOGY_SOURCESTREAM_NODE
+topoloader stream sinks node: MF_TOPOLOGY_OUTPUT_NODE
+topoloader stream sinks node: MF_TOPOLOGY_TRANSFORM_NODE CLSID_CMSH264DecoderMFT
+== Session controls
+before Start clock state -> 00000000 MFCLOCK_STATE_INVALID
+Start -> 00000000
+started clock state -> 00000000 MFCLOCK_STATE_RUNNING
+Pause -> 00000000
+paused clock state -> 00000000 MFCLOCK_STATE_PAUSED
+Start(VT_EMPTY) resume -> 00000000
+Start(VT_I8 0) seek -> 00000000
+MFGetService(MF_RATE_CONTROL_SERVICE, IMFRateSupport) -> 00000000
+rate forward thin=0: slowest -> 00000000 0.000 fastest -> 00000000 3.000
+rate forward thin=1: slowest -> 00000000 0.000 fastest -> 00000000 128.000
+rate reverse thin=0: slowest -> c00d36d2 0.000 fastest -> c00d36d2 0.000
+rate reverse thin=1: slowest -> 00000000 0.000 fastest -> 00000000 -128.000
+IsRateSupported(FALSE, 2.0) -> 00000000 nearest=0.000
+SetRate(FALSE, 2.0) -> 00000000
+Stop -> 00000000
+stopped clock state -> 00000000 MFCLOCK_STATE_STOPPED
+Pause while stopped -> 00000000
+Start after Stop -> 00000000
+teardown Stop -> 00000000
+event MESessionTopologySet -> 00000000
+event MESessionNotifyPresentationTime -> 00000000
+event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK
+event MESessionTopologyStatus -> 00000000 MF_TOPOSTATUS_READY
+event MESessionTopologyStatus -> 00000000 MF_TOPOSTATUS_STARTED_SOURCE
+event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|PAUSE|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+event MESessionStarted -> 00000000
+event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+event MESessionPaused -> 00000000
+event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|PAUSE|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+event MESessionStarted -> 00000000
+event MESessionStarted -> 00000000
+event MESessionRateChanged -> 00000000
+event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+event MESessionStopped -> 00000000
+event MESessionPaused -> c00d36fc
+event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|PAUSE|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+event MESessionStarted -> 00000000
+event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+event MESessionStopped -> 00000000
+event MESessionStreamSinkFormatChanged (unordered) -> 00000000 count=1
+controls Close -> 00000000
+event MESessionCapabilitiesChanged -> 00000000 caps=RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=START|SEEK
+event MESessionClosed -> 00000000
+controls Shutdown -> 00000000
+controls source GetCharacteristics after session Shutdown -> 00000000
+controls video grabber: samples>0=- samples=- starts=4 stops=2 pauses=1 restarts=0 rates=1 clocks=2 shutdowns=1
+controls video grabber clock order: OnSetPresentationClock,OnClockStart,OnClockPause,OnClockStart,OnClockStart,OnClockSetRate,OnClockStop,OnClockStart,OnClockStop,OnSetPresentationClock,OnShutdown
+controls audio grabber: samples>0=- samples=- starts=4 stops=2 pauses=1 restarts=0 rates=1 clocks=2 shutdowns=1
+controls audio grabber clock order: OnSetPresentationClock,OnClockStart,OnClockPause,OnClockStart,OnClockStart,OnClockSetRate,OnClockStop,OnClockStart,OnClockStop,OnSetPresentationClock,OnShutdown
+== Session shutdown
+Close -> 00000000
+event MESessionTopologySet -> 00000000
+event MESessionNotifyPresentationTime -> 00000000
+event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK
+event MESessionTopologyStatus -> 00000000 MF_TOPOSTATUS_READY
+event MESessionCapabilitiesChanged -> 00000000 caps=RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=START|SEEK
+event MESessionClosed -> 00000000
+Start after Close -> 00000000
+Shutdown -> 00000000
+after Shutdown Start -> c00d3e85
+after Shutdown Pause -> c00d3e85
+after Shutdown Stop -> c00d3e85
+after Shutdown Close -> c00d3e85
+after Shutdown SetTopology -> c00d3e85
+after Shutdown ClearTopologies -> c00d3e85
+after Shutdown GetClock -> c00d3e85
+after Shutdown GetSessionCapabilities -> c00d3e85
+after Shutdown GetFullTopology -> c00d3e85
+after Shutdown GetEvent(NO_WAIT) -> c00d3e85
+Shutdown twice -> c00d3e85
+source GetCharacteristics after session Shutdown -> 00000000
+shutdown video grabber: samples>0=0 samples=0 starts=0 stops=0 pauses=0 restarts=0 rates=0 clocks=0 shutdowns=1
+shutdown video grabber order: OnShutdown
+SetTopology(empty) -> 80070057
+SetTopology(output nodes without sinks) -> 00000000
+MESessionTopologyStatus (no sink): not posted within 5000 ms
+event MESessionTopologySet -> 80004005
+invalid topologies Close -> 00000000
+event MESessionClosed -> 00000000
+invalid topologies Shutdown -> 00000000
+CreateObjectFromURL(garbage.bin, MEDIASOURCE) -> c00d36c4
+== Session renderers
+probe window: created
+SetTopology(SAR + EVR) -> 00000000
+Start -> 00000000
+MFGetService(MR_VIDEO_RENDER_SERVICE, IMFVideoDisplayControl) -> 00000000
+GetNativeVideoSize -> 00000000 176x144 aspect 11x9
+SetVideoPosition(NULL, NULL) -> 80004003
+SetVideoPosition(NULL, 320x240) -> 00000000
+GetAspectRatioMode -> 00000000 3
+MFGetService(MR_POLICY_VOLUME_SERVICE, IMFSimpleAudioVolume) -> 00000000
+GetMasterVolume -> 00000000
+MFGetService(MR_STREAM_VOLUME_SERVICE, IMFAudioStreamVolume) -> 00000000
+GetChannelCount -> 00000000 2
+event MESessionTopologySet -> 00000000
+event MESessionNotifyPresentationTime -> 00000000
+event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK
+event MESessionTopologyStatus -> 00000000 MF_TOPOSTATUS_READY
+event MESessionTopologyStatus -> 00000000 MF_TOPOSTATUS_STARTED_SOURCE
+event MEExtendedType -> 00000000
+event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|PAUSE|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+event MESessionStarted -> 00000000
+event MEEndOfPresentation -> 00000000
+event MESessionTopologyStatus -> 00000000 MF_TOPOSTATUS_ENDED
+event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+event MESessionEnded -> 00000000
+event MESessionStreamSinkFormatChanged (unordered) -> 00000000 count=1
+renderers Close -> 00000000
+event MESessionCapabilitiesChanged -> 00000000 caps=RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=START|SEEK
+event MESessionClosed -> 00000000
+renderers Shutdown -> 00000000
+renderers source GetCharacteristics after session Shutdown -> 00000000

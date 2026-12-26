@@ -127,8 +127,7 @@ protected:
 };
 
 // ---------------------------------------------------------------------------
-// Area 07, fixed function (.docs/audits/2026-09-28-d3d11-contract-audit/
-// area-07-fixed-function.md). Expected values are Windows measurements from
+// Area 07, fixed function. Expected values are Windows measurements from
 // tools/oracle_probe/d3d11_a07_*_probe.expected or D3D11.3 functional-spec
 // rules; the shaders are that probe's fxc output.
 // ---------------------------------------------------------------------------

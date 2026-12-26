@@ -9,13 +9,11 @@
 #include <string_view>
 
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 
 class SyncManager;
-
-namespace ntdll {
 
 /// The Terminal Services session every Vitreo process runs in
 /// (ProcessIdToSessionId, WTSGetActiveConsoleSessionId report 1).
@@ -32,6 +30,4 @@ inline constexpr u32 kVitreoSessionId = 1;
 [[nodiscard]] std::string win32_object_name_to_nt(std::string_view win32_name);
 
 DllExports make_nt_event_exports(SyncManager& sync, HandleTable& handles);
-
-}  // namespace ntdll
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::ntdll

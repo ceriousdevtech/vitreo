@@ -22,7 +22,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 namespace {
 
@@ -34,16 +34,16 @@ namespace {
 }  // namespace
 
 void Replayer::dispatch_mesh_views(ReplayState& st, const cmd::DispatchMesh& d,
-                                   const graphics::BackendIndirectArgs* indirect) {
+                                   const ::vitreo::graphics::BackendIndirectArgs* indirect) {
     PipelineState* const pso = st.pso;
     if (!st.roots[0]) {
-        d3d12_diag("DispatchMesh without a graphics root signature: skipped");
+        d3d12_dropped("DispatchMesh without a graphics root signature: skipped");
         return;
     }
     // The group grid on the CPU: the records are sized by it.
     std::array<u32, 3> grid{d.x, d.y, d.z};
     if (indirect != nullptr) {
-        graphics::BackendBuffer* staging = nullptr;
+        ::vitreo::graphics::BackendBuffer* staging = nullptr;
         u64 staging_offset = 0;
         u8* host = nullptr;
         bool read = indirect->buffer != nullptr && indirect->buffer->valid() &&
@@ -54,11 +54,11 @@ void Replayer::dispatch_mesh_views(ReplayState& st, const cmd::DispatchMesh& d,
                                                    indirect->offset, 12u);
         if (read) {
             g_replay_cpu_waits.fetch_add(1, std::memory_order_relaxed);
-            graphics::frame_profile::WaitScope profile_wait("replay:view-mesh-readback");
-            if (auto completion = f.m_backend.flush_completion()) {
+            ::vitreo::graphics::frame_profile::WaitScope profile_wait("replay:view-mesh-readback");
+            if (auto completion = replay_flush_completion(f.m_backend)) {
                 read = completion->wait();
             } else {
-                read = f.m_backend.wait_idle();
+                read = replay_wait_idle(f.m_backend);
             }
         }
         if (!read || host == nullptr) {
@@ -75,20 +75,20 @@ void Replayer::dispatch_mesh_views(ReplayState& st, const cmd::DispatchMesh& d,
     const bool amplified = pso->mesh.as.present;
     const bool mesh_once = pso->vi_first == kViMeshRaster;
     const u32 payload_words = pso->mesh.payload_words;
-    std::vector<std::shared_ptr<graphics::BackendBuffer>> kept;
-    const auto make = [&](u64 bytes, const void* data) -> graphics::BackendBuffer* {
-        graphics::BackendBufferDesc desc{};
+    std::vector<std::shared_ptr<::vitreo::graphics::BackendBuffer>> kept;
+    const auto make = [&](u64 bytes, const void* data) -> ::vitreo::graphics::BackendBuffer* {
+        ::vitreo::graphics::BackendBufferDesc desc{};
         desc.byte_width = static_cast<usize>(std::max<u64>(bytes, 16u));
         desc.shader_resource = true;
         desc.unordered_access = true;
-        std::shared_ptr<graphics::BackendBuffer> created = f.m_backend.create_buffer(desc, data);
+        std::shared_ptr<::vitreo::graphics::BackendBuffer> created = f.m_backend.create_buffer(desc, data);
         if (!created || !created->valid()) return nullptr;
         kept.push_back(created);
         return created.get();
     };
     const auto keep_alive = [&]() {
         for (auto& buffer : kept) {
-            f.m_lowered_feedback.push_back({buffer, f.m_backend.recording_generation()});
+            f.m_lowered_feedback.push_back({buffer, generation()});
         }
     };
     const auto too_large = [&]() {
@@ -100,23 +100,23 @@ void Replayer::dispatch_mesh_views(ReplayState& st, const cmd::DispatchMesh& d,
     // One dispatch of @p v's @p pipeline: its bindings, @p g groups, the
     // capture records, and the statistics (a mesh record when @p mesh_counts,
     // the pixel shader's always).
-    const auto submit = [&](PipelineState* v, graphics::BackendPipeline* pipeline,
-                            const std::array<u32, 3>& g, graphics::BackendBuffer* object_records,
-                            graphics::BackendBuffer* mesh_records, bool mesh_counts) -> bool {
+    const auto submit = [&](PipelineState* v, ::vitreo::graphics::BackendPipeline* pipeline,
+                            const std::array<u32, 3>& g, ::vitreo::graphics::BackendBuffer* object_records,
+                            ::vitreo::graphics::BackendBuffer* mesh_records, bool mesh_counts) -> bool {
         if (pipeline == nullptr) return false;
-        graphics::BackendDrawCall call{};
+        ::vitreo::graphics::BackendDrawCall call{};
         // The out-of-line mesh dispatch (BackendDrawCall::mesh): this
         // submission's own, read during the draw only.
-        graphics::BackendMeshDraw mesh{};
+        ::vitreo::graphics::BackendMeshDraw mesh{};
         call.mesh = &mesh;
         call.pipeline = pipeline;
-        std::shared_ptr<graphics::BackendBuffer> record;
+        std::shared_ptr<::vitreo::graphics::BackendBuffer> record;
         if (statistics && mesh_counts) {
-            graphics::BackendBufferDesc desc{};
-            desc.byte_width = graphics::kMeshStatWords * sizeof(u32);
+            ::vitreo::graphics::BackendBufferDesc desc{};
+            desc.byte_width = ::vitreo::graphics::kMeshStatWords * sizeof(u32);
             desc.shader_resource = true;
             desc.unordered_access = true;
-            const std::array<u32, graphics::kMeshStatWords> zeros{};
+            const std::array<u32, ::vitreo::graphics::kMeshStatWords> zeros{};
             record = f.m_backend.create_buffer(desc, zeros.data());
             if (!record || !record->valid()) return false;
             for (auto& open : st.statistics) {
@@ -126,13 +126,13 @@ void Replayer::dispatch_mesh_views(ReplayState& st, const cmd::DispatchMesh& d,
             }
             mesh.statistics = record.get();
         }
-        std::shared_ptr<graphics::BackendBuffer> pixels;
+        std::shared_ptr<::vitreo::graphics::BackendBuffer> pixels;
         if (statistics && v->ps.present) {
             pixels = statistics_record(st);
             call.fragment_statistics_buffer = pixels.get();
         }
-        const graphics::DxbcMeshState& ms = v->mesh.ms_layout.state;
-        const graphics::DxbcMeshState& as = v->mesh.as_layout.state;
+        const ::vitreo::graphics::DxbcMeshState& ms = v->mesh.ms_layout.state;
+        const ::vitreo::graphics::DxbcMeshState& as = v->mesh.as_layout.state;
         for (u32 k = 0; k < 3; ++k) {
             mesh.mesh_threads[k] = ms.threads[k];
             if (v->mesh.as.present) mesh.object_threads[k] = as.threads[k];
@@ -151,7 +151,7 @@ void Replayer::dispatch_mesh_views(ReplayState& st, const cmd::DispatchMesh& d,
             (!v->ps.present ||
              bind_stage(st, STAGE_PIXEL, v->ps, call.fragment_descriptor_tables, ps_push));
         if (!bound) {
-            d3d12_diag("DispatchMesh: bindings could not be resolved: skipped");
+            d3d12_dropped("DispatchMesh: bindings could not be resolved: skipped");
             return false;
         }
         call.vertex_constants = ms_push.data();
@@ -164,16 +164,16 @@ void Replayer::dispatch_mesh_views(ReplayState& st, const cmd::DispatchMesh& d,
         return submit_draw(st, call);
     };
     if (statistics) {
-        statistics_unmeasured(st, 1u << graphics::STAT_C_PRIMITIVES,
+        statistics_unmeasured(st, 1u << ::vitreo::graphics::STAT_C_PRIMITIVES,
                               "CPrimitives of a mesh draw (the clipper's output is not "
                               "modelled for mesh primitives)");
     }
 
     // The amplification shader, once: each group's grid and payload.
-    graphics::BackendBuffer* as_records = nullptr;
+    ::vitreo::graphics::BackendBuffer* as_records = nullptr;
     u64 mesh_groups = groups;
     if (amplified) {
-        const u64 bytes = groups * graphics::mesh_vi_as_record_words(payload_words) * 4u;
+        const u64 bytes = groups * ::vitreo::graphics::mesh_vi_as_record_words(payload_words) * 4u;
         if (bytes > kMaxBytes) return too_large();
         as_records = make(bytes, nullptr);
         if (as_records == nullptr ||
@@ -189,7 +189,7 @@ void Replayer::dispatch_mesh_views(ReplayState& st, const cmd::DispatchMesh& d,
             // the mesh records of group s start at the sum before it.
             const usize words = static_cast<usize>(bytes / 4u);
             std::vector<u32> host(words);
-            graphics::BackendBuffer* staging = nullptr;
+            ::vitreo::graphics::BackendBuffer* staging = nullptr;
             u64 staging_offset = 0;
             u8* mapped = nullptr;
             bool read = reserve(static_cast<usize>(bytes), staging, staging_offset, mapped) &&
@@ -197,11 +197,11 @@ void Replayer::dispatch_mesh_views(ReplayState& st, const cmd::DispatchMesh& d,
                                                        bytes);
             if (read) {
                 g_replay_cpu_waits.fetch_add(1, std::memory_order_relaxed);
-                graphics::frame_profile::WaitScope profile_wait("replay:view-mesh-readback");
-                if (auto completion = f.m_backend.flush_completion()) {
+                ::vitreo::graphics::frame_profile::WaitScope profile_wait("replay:view-mesh-readback");
+                if (auto completion = replay_flush_completion(f.m_backend)) {
                     read = completion->wait();
                 } else {
-                    read = f.m_backend.wait_idle();
+                    read = replay_wait_idle(f.m_backend);
                 }
             }
             if (!read || mapped == nullptr) {
@@ -212,7 +212,7 @@ void Replayer::dispatch_mesh_views(ReplayState& st, const cmd::DispatchMesh& d,
                 return;
             }
             std::memcpy(host.data(), mapped, words * 4u);
-            const u32 rec = graphics::mesh_vi_as_record_words(payload_words);
+            const u32 rec = ::vitreo::graphics::mesh_vi_as_record_words(payload_words);
             u64 total = 0;
             for (u64 s = 0; s < groups; ++s) {
                 u32* r = host.data() + s * rec;
@@ -228,13 +228,13 @@ void Replayer::dispatch_mesh_views(ReplayState& st, const cmd::DispatchMesh& d,
             }
         }
     }
-    graphics::BackendBuffer* ms_records = nullptr;
+    ::vitreo::graphics::BackendBuffer* ms_records = nullptr;
     if (mesh_once) {
         if (mesh_groups == 0) {
             keep_alive();
             return;
         }
-        const u64 bytes = mesh_groups * graphics::mesh_vi_ms_record_words(pso->mesh.ms_layout) * 4u;
+        const u64 bytes = mesh_groups * ::vitreo::graphics::mesh_vi_ms_record_words(pso->mesh.ms_layout) * 4u;
         if (bytes > kMaxBytes) return too_large();
         ms_records = make(bytes, nullptr);
         if (ms_records == nullptr) {

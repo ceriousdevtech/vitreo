@@ -6,12 +6,12 @@
 
 #include <vitreo/types.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 class SyncManager;
 class CriticalSectionManager;
 class TlsManager;
 class FlsManager;
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ntdll
 
 namespace vitreo {
 

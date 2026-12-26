@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// Direct ARMv8 FEAT_SHA1 JIT contract tests (WS3)
+// Direct ARMv8 FEAT_SHA1 JIT contract tests
 //
 // SHA1RNDS4 / SHA1NEXTE / SHA1MSG1 / SHA1MSG2 in every block width and memory
 // configuration are emitted without the jit_sse_op helper. Expected values
@@ -218,7 +218,7 @@ TEST(JitSha1NativeTest, Ws3KillSwitchRestoresHelperIn32Bit) {
     CryptoRig rig;
     ASSERT_TRUE(rig.init(MemCfg::NonLinear32));
     for (const Form& f : forms()) {
-        if (f.rnds) continue;  // SHA1RNDS4 register was direct before WS3
+        if (f.rnds) continue;  // SHA1RNDS4 register was always direct
         SCOPED_TRACE(f.name);
         const JitRun r = expect_parity(rig, f.reg, rig.base());
         EXPECT_TRUE(has_sse_op_call(r.words));
@@ -309,11 +309,11 @@ TEST(JitSha1NativeTest, Fips180Sha1AbcDigestThroughJit) {
 }
 
 // ===========================================================================
-// WS3 gate: direct vs helper, per-instruction ns. Skipped unless
+// gate: direct vs helper, per-instruction ns. Skipped unless
 // VITREO_WS3_BENCH=1 so a normal ctest never times anything. Arm A is the
 // default build, arm B the same block compiled with VITREO_WS3=0 (delegation
-// allowed, so a form the pre-WS3 JIT could not lower runs as it used to).
-// Median of 5 interleaved reps of 20,000 executions of 32 copies.
+// allowed, so a form the pre-JIT could not lower runs as it used to). Median
+// of 5 interleaved reps of 20,000 executions of 32 copies.
 // ===========================================================================
 
 struct BenchForm {
@@ -350,7 +350,7 @@ double bench_ns_per_insn(CryptoRig& rig, const std::vector<u8>& code,
 TEST(JitCryptoBench, DirectVsHelperPerInstruction) {
     const char* on = std::getenv("VITREO_WS3_BENCH");
     if (on == nullptr || std::strcmp(on, "1") != 0) {
-        GTEST_SKIP() << "set VITREO_WS3_BENCH=1 to run the WS3 benchmark";
+        GTEST_SKIP() << "set VITREO_WS3_BENCH=1 to run the benchmark";
     }
     const std::vector<BenchForm> forms{
         {"F1 SHA256RNDS2 reg (64-bit)", MemCfg::Region64, {0x0F, 0x38, 0xCB, 0xCA}, true},

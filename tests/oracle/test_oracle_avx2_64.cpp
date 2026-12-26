@@ -89,21 +89,21 @@ protected:
     }
 };
 
-// VPSRLVD xmm0, xmm1, xmm1 — C4 E2 71 45 C1. Per-dword logical right shift.
+// VPSRLVD xmm0, xmm1, xmm1 -- C4 E2 71 45 C1. Per-dword logical right shift.
 TEST_F(OracleAvx2_64, VpsrlvdXmm0Xmm1Xmm1) {
     State s = seed_state();
     s.rflags = 0x202 | vitreo::oracle::contract::kArithFlagsMask;
     run_triplet(s, {0xC4, 0xE2, 0x71, 0x45, 0xC1});
 }
 
-// VPBLENDD xmm0, xmm1, xmm1, 0xAA — C4 E3 71 02 C1 AA. Dword blend; flags unchanged.
+// VPBLENDD xmm0, xmm1, xmm1, 0xAA -- C4 E3 71 02 C1 AA. Dword blend; flags unchanged.
 TEST_F(OracleAvx2_64, VpblenddXmm0Xmm1Xmm1Aa) {
     State s = seed_state();
     s.rflags = 0x202 | vitreo::oracle::contract::kArithFlagsMask;
     run_triplet(s, {0xC4, 0xE3, 0x71, 0x02, 0xC1, 0xAA});
 }
 
-// VBROADCASTSS xmm0, xmm1 — C4 E2 79 18 C1. Finite SS in xmm1[0].
+// VBROADCASTSS xmm0, xmm1 -- C4 E2 79 18 C1. Finite SS in xmm1[0].
 TEST_F(OracleAvx2_64, VbroadcastssXmm0Xmm1) {
     State s = seed_state();
     const uint32_t finite = 0x3F800001u;
@@ -137,7 +137,7 @@ TEST_F(OracleAvx2_64, VpermqYmm0Ymm1E4) {
     run_triplet(seed_state(), {0xC4, 0xE3, 0xFD, 0x00, 0xC1, 0xE4});
 }
 
-// VPMASKMOVD xmm0, xmm1, [rdi] — C4 E2 71 8C 07. Mixed dword mask.
+// VPMASKMOVD xmm0, xmm1, [rdi] -- C4 E2 71 8C 07. Mixed dword mask.
 TEST_F(OracleAvx2_64, VpmaskmovdLoadXmm0Xmm1Rdi) {
     State s = seed_state();
     for (int i = 0; i < 4; ++i) {
@@ -174,42 +174,42 @@ TEST_F(OracleAvx2_64, VpmaskmovqStoreRdiXmm1Xmm0) {
     run_triplet(s, {0xC4, 0xE2, 0xF1, 0x8E, 0x07});
 }
 
-// VEXTRACTI128 xmm0, ymm1, 0 — C4 E3 7D 39 C8 00. Low 128 of ymm1.
+// VEXTRACTI128 xmm0, ymm1, 0 -- C4 E3 7D 39 C8 00. Low 128 of ymm1.
 TEST_F(OracleAvx2_64, Vextracti128Xmm0Ymm1Imm0) {
     run_triplet(seed_state(), {0xC4, 0xE3, 0x7D, 0x39, 0xC8, 0x00});
 }
 
-// VINSERTI128 ymm0, ymm1, xmm1, 0 — C4 E3 75 38 C1 00. Dest.low := xmm1.
+// VINSERTI128 ymm0, ymm1, xmm1, 0 -- C4 E3 75 38 C1 00. Dest.low := xmm1.
 TEST_F(OracleAvx2_64, Vinserti128Ymm0Ymm1Xmm1Imm0) {
     run_triplet(seed_state(), {0xC4, 0xE3, 0x75, 0x38, 0xC1, 0x00});
 }
 
-// VPERM2I128 ymm0, ymm1, ymm1, 0x00 — dest.low from src1.low.
+// VPERM2I128 ymm0, ymm1, ymm1, 0x00 -- dest.low from src1.low.
 TEST_F(OracleAvx2_64, Vperm2i128Ymm0Ymm1Ymm1Imm00) {
     run_triplet(seed_state(), {0xC4, 0xE3, 0x75, 0x46, 0xC1, 0x00});
 }
 
-// VPERMPS ymm0, ymm1, ymm1 — C4 E2 75 16 C1. Low 128 from src[idx & 7].
+// VPERMPS ymm0, ymm1, ymm1 -- C4 E2 75 16 C1. Low 128 from src[idx & 7].
 TEST_F(OracleAvx2_64, VpermpsYmm0Ymm1Ymm1) {
     run_triplet(seed_state(), {0xC4, 0xE2, 0x75, 0x16, 0xC1});
 }
 
-// VPERMPD ymm0, ymm1, 0xE4 — C4 E3 FD 01 C1 E4. Identity on dest.low.
+// VPERMPD ymm0, ymm1, 0xE4 -- C4 E3 FD 01 C1 E4. Identity on dest.low.
 TEST_F(OracleAvx2_64, VpermpdYmm0Ymm1E4) {
     run_triplet(seed_state(), {0xC4, 0xE3, 0xFD, 0x01, 0xC1, 0xE4});
 }
 
-// VBROADCASTF128 ymm0, [rdi] — C4 E2 7D 1A 07. Low 128 copies [rdi].
+// VBROADCASTF128 ymm0, [rdi] -- C4 E2 7D 1A 07. Low 128 copies [rdi].
 TEST_F(OracleAvx2_64, Vbroadcastf128Ymm0Rdi) {
     run_triplet(seed_state(), {0xC4, 0xE2, 0x7D, 0x1A, 0x07});
 }
 
-// VBROADCASTI128 ymm0, [rdi] — C4 E2 7D 5A 07.
+// VBROADCASTI128 ymm0, [rdi] -- C4 E2 7D 5A 07.
 TEST_F(OracleAvx2_64, Vbroadcasti128Ymm0Rdi) {
     run_triplet(seed_state(), {0xC4, 0xE2, 0x7D, 0x5A, 0x07});
 }
 
-// VGATHERDPS xmm0, [rdi+xmm2*4], xmm1 — C4 E2 71 92 04 97.
+// VGATHERDPS xmm0, [rdi+xmm2*4], xmm1 -- C4 E2 71 92 04 97.
 // Intel SDM Vol. 2: dest/index/mask distinct; EA = base + sext(idx)*scale.
 TEST_F(OracleAvx2_64, VgatherdpsXmm0RdiXmm2Xmm1) {
     State s = seed_state();
@@ -222,7 +222,7 @@ TEST_F(OracleAvx2_64, VgatherdpsXmm0RdiXmm2Xmm1) {
     run_triplet(s, {0xC4, 0xE2, 0x71, 0x92, 0x04, 0x97});
 }
 
-// VPGATHERDD xmm0, [rdi+xmm2*4], xmm1 — C4 E2 71 90 04 97.
+// VPGATHERDD xmm0, [rdi+xmm2*4], xmm1 -- C4 E2 71 90 04 97.
 TEST_F(OracleAvx2_64, VpgatherddXmm0RdiXmm2Xmm1) {
     State s = seed_state();
     const uint32_t mask = 0x80000000u;
@@ -241,7 +241,7 @@ TEST_F(OracleAvx2_64, VpgatherddXmm0RdiXmm2Xmm1) {
 // These tests make it visible: a prologue fills ymm0..ymm4 from the shared
 // scratch page (so both sides start from identical 256-bit values) and an
 // epilogue lands each high lane in xmm11..xmm15 with VEXTRACTI128, which the
-// oracle does compare. Without this every 256-bit form is untested — see the
+// oracle does compare. Without this every 256-bit form is untested -- see the
 // AVX2-gated wrong result that made Spotify's protobuf reject every symbol.
 // ---------------------------------------------------------------------------
 
@@ -299,42 +299,42 @@ protected:
 // before any result below means anything.
 TEST_F(OracleAvx2Ymm64, PrologueEpilogueRoundTrip) { run_ymm({0x90}); }
 
-// VMOVDQA [rdi+0x80], ymm0 — C5 FD 7F 87 80 00 00 00. 32-byte store.
+// VMOVDQA [rdi+0x80], ymm0 -- C5 FD 7F 87 80 00 00 00. 32-byte store.
 TEST_F(OracleAvx2Ymm64, VmovdqaStoreYmm) {
     run_ymm({0xC5, 0xFD, 0x7F, 0x87, 0x80, 0x00, 0x00, 0x00});
 }
 
-// VPBROADCASTB ymm0, xmm1 — C4 E2 7D 78 C1. All 32 bytes := SRC[7:0].
+// VPBROADCASTB ymm0, xmm1 -- C4 E2 7D 78 C1. All 32 bytes := SRC[7:0].
 TEST_F(OracleAvx2Ymm64, VpbroadcastbYmm) {
     run_ymm({0xC4, 0xE2, 0x7D, 0x78, 0xC1});
 }
 
-// VPCMPEQB ymm1, ymm1, [rdi] — C5 F5 74 0F. The strlen/memchr kernel.
+// VPCMPEQB ymm1, ymm1, [rdi] -- C5 F5 74 0F. The strlen/memchr kernel.
 TEST_F(OracleAvx2Ymm64, VpcmpeqbYmmMem) { run_ymm({0xC5, 0xF5, 0x74, 0x0F}); }
 
-// VPCMPEQW ymm1, ymm1, [rdi] — C5 F5 75 0F. The wcslen kernel.
+// VPCMPEQW ymm1, ymm1, [rdi] -- C5 F5 75 0F. The wcslen kernel.
 TEST_F(OracleAvx2Ymm64, VpcmpeqwYmmMem) { run_ymm({0xC5, 0xF5, 0x75, 0x0F}); }
 
-// VPMASKMOVD ymm0, ymm2, [rdi] — C4 E2 6D 8C 07. Mask is VEX.vvvv.
+// VPMASKMOVD ymm0, ymm2, [rdi] -- C4 E2 6D 8C 07. Mask is VEX.vvvv.
 TEST_F(OracleAvx2Ymm64, VpmaskmovdYmmLoad) {
     run_ymm({0xC4, 0xE2, 0x6D, 0x8C, 0x07});
 }
 
-// VPMOVMSKB eax, ymm1 — C5 FD D7 C1. Collapses both lanes into a GPR.
+// VPMOVMSKB eax, ymm1 -- C5 FD D7 C1. Collapses both lanes into a GPR.
 TEST_F(OracleAvx2Ymm64, VpmovmskbYmm) { run_ymm({0xC5, 0xFD, 0xD7, 0xC1}); }
 
-// VPSADBW ymm0, ymm4, ymm2 — C5 DD F6 C2. Per-64-bit-block byte SAD.
+// VPSADBW ymm0, ymm4, ymm2 -- C5 DD F6 C2. Per-64-bit-block byte SAD.
 TEST_F(OracleAvx2Ymm64, VpsadbwYmm) { run_ymm({0xC5, 0xDD, 0xF6, 0xC2}); }
 
-// VPSUBB ymm2, ymm2, ymm1 — C5 ED F8 D1.
+// VPSUBB ymm2, ymm2, ymm1 -- C5 ED F8 D1.
 TEST_F(OracleAvx2Ymm64, VpsubbYmm) { run_ymm({0xC5, 0xED, 0xF8, 0xD1}); }
 
-// VINSERTF128 ymm0, ymm0, xmm3, 1 — C4 E3 7D 18 C3 01.
+// VINSERTF128 ymm0, ymm0, xmm3, 1 -- C4 E3 7D 18 C3 01.
 TEST_F(OracleAvx2Ymm64, Vinsertf128Ymm) {
     run_ymm({0xC4, 0xE3, 0x7D, 0x18, 0xC3, 0x01});
 }
 
-// VEXTRACTI128 xmm1, ymm0, 1 — C4 E3 7D 39 C1 01 (also clears ymm1's high).
+// VEXTRACTI128 xmm1, ymm0, 1 -- C4 E3 7D 39 C1 01 (also clears ymm1's high).
 TEST_F(OracleAvx2Ymm64, Vextracti128Ymm) {
     run_ymm({0xC4, 0xE3, 0x7D, 0x39, 0xC1, 0x01});
 }

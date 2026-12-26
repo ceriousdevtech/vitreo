@@ -1,0 +1,36 @@
+
+HKEY_CLASSES_ROOT\.lnk
+    (Default)    REG_SZ    lnkfile
+
+HKEY_CLASSES_ROOT\.lnk\ShellEx
+HKEY_CLASSES_ROOT\.lnk\ShellNew
+
+HKEY_CLASSES_ROOT\lnkfile
+    (Default)    REG_SZ    Shortcut
+    EditFlags    REG_DWORD    0x1
+    FriendlyTypeName    REG_SZ    @shell32.dll,-4153
+    IsShortcut    REG_SZ    
+    NeverShowExt    REG_SZ    
+
+HKEY_CLASSES_ROOT\lnkfile\CLSID
+HKEY_CLASSES_ROOT\lnkfile\shellex
+HKEY_CLASSES_ROOT\lnkfile\tabsets
+
+HKEY_CLASSES_ROOT\.url
+    (Default)    REG_SZ    InternetShortcut
+
+HKEY_CLASSES_ROOT\.url\OpenWithProgIds
+HKEY_CLASSES_ROOT\.url\PersistentHandler
+HKEY_CLASSES_ROOT\.url\ShellEx
+
+HKEY_CLASSES_ROOT\InternetShortcut
+    IsShortcut    REG_SZ    
+
+
+HKEY_CLASSES_ROOT\.pif
+    (Default)    REG_SZ    piffile
+
+
+HKEY_CLASSES_ROOT\piffile
+    IsShortcut    REG_SZ    
+

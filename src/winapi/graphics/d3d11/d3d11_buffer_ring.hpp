@@ -2,7 +2,7 @@
 #pragma once
 
 /// @file d3d11_buffer_ring.hpp
-/// @brief WS6: the zero-copy storage of mappable D3D11 buffers.
+/// @brief the zero-copy storage of mappable D3D11 buffers.
 ///
 /// Every DYNAMIC buffer, every STAGING buffer, and every DEFAULT buffer
 /// created with CPU access (Learn D3D11_FEATURE_DATA_D3D11_OPTIONS1,
@@ -54,10 +54,10 @@ namespace vitreo::graphics {
 class GraphicsBackendDevice;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
-/// The WS6 kill switch: false when VITREO_WS6 is exactly "0" (read once),
-/// or as the test override says.
+/// The kill switch: false when VITREO_WS6 is exactly "0" (read once), or as
+/// the test override says.
 [[nodiscard]] bool d3d11_ws6_enabled() noexcept;
 /// How a VITREO_WS6 value reads (null: unset).
 [[nodiscard]] bool d3d11_ws6_parse(const char* value) noexcept;
@@ -69,7 +69,7 @@ class D3D11RingLease;
 
 class D3D11BufferRing : public std::enable_shared_from_this<D3D11BufferRing> {
 public:
-    /// Constant-buffer binding offsets and linear-texture bases.
+    /// Minimum class size for constant-buffer binding offsets.
     static constexpr usize kMinSlice = 256;
     /// Larger buffers get a heap of their own.
     static constexpr usize kMaxSmallSlice = 65536;
@@ -107,7 +107,7 @@ public:
     };
 
     D3D11BufferRing(GuestMemory& memory,
-                    graphics::GraphicsBackendDevice& backend, bool is_64bit);
+                    ::vitreo::graphics::GraphicsBackendDevice& backend, bool is_64bit);
     ~D3D11BufferRing();
     D3D11BufferRing(const D3D11BufferRing&) = delete;
     D3D11BufferRing& operator=(const D3D11BufferRing&) = delete;
@@ -115,7 +115,8 @@ public:
     /// A lease of @p byte_width bytes holding a fresh slice. The ring must
     /// be owned by a shared_ptr.
     [[nodiscard]] LeaseStatus lease(usize byte_width,
-                                    std::shared_ptr<D3D11RingLease>& out);
+                                    std::shared_ptr<D3D11RingLease>& out,
+                                    usize alignment = 1);
     /// False once the backend refused a CPU-visible heap.
     [[nodiscard]] bool supported() const noexcept { return m_supported; }
     [[nodiscard]] Stats stats() const;
@@ -153,7 +154,7 @@ private:
     /// reusing the lease's own slice, or the queue shut down.
     [[nodiscard]] bool prepare_slice(D3D11RingLease& lease, Slice& out);
     /// The window @p slice lends.
-    [[nodiscard]] graphics::BackendBufferWindow window_of(
+    [[nodiscard]] ::vitreo::graphics::BackendBufferWindow window_of(
         const Slice& slice) const noexcept;
     /// Step 2: retire the lease's slice at the recording generation
     /// (+kRetireMargin) and install @p fresh.
@@ -183,7 +184,7 @@ private:
         std::vector<Free> free;
     };
     struct Mapped {
-        std::unique_ptr<graphics::BackendHeap> heap;
+        std::unique_ptr<::vitreo::graphics::BackendHeap> heap;
         GuestAddr guest{0};
         u8* host{nullptr};
         usize bytes{0};
@@ -225,7 +226,7 @@ private:
     void install(D3D11RingLease& lease, const Slice& slice);
 
     GuestMemory& m_memory;
-    graphics::GraphicsBackendDevice& m_backend;
+    ::vitreo::graphics::GraphicsBackendDevice& m_backend;
     bool m_is_64bit;
     bool m_supported{true};
     usize m_small_budget;
@@ -258,11 +259,12 @@ private:
 
 /// One buffer's hold on the ring: its current slice, and the source of the
 /// fresh slices the backend asks for before a GPU write into a busy one.
-class D3D11RingLease final : public graphics::BackendBufferWindowSource {
+class D3D11RingLease final : public ::vitreo::graphics::BackendBufferWindowSource {
 public:
     explicit D3D11RingLease(std::shared_ptr<D3D11BufferRing> ring,
-                            usize byte_width) noexcept
-        : m_ring(std::move(ring)), m_byte_width(byte_width) {}
+                            usize byte_width, usize allocation_width) noexcept
+        : m_ring(std::move(ring)), m_byte_width(byte_width),
+          m_allocation_width(allocation_width) {}
     ~D3D11RingLease() override;
     D3D11RingLease(const D3D11RingLease&) = delete;
     D3D11RingLease& operator=(const D3D11RingLease&) = delete;
@@ -272,26 +274,48 @@ public:
     /// What BufferShadow::view follows.
     [[nodiscard]] u8* const* host_slot() const noexcept { return &m_host; }
     [[nodiscard]] usize byte_width() const noexcept { return m_byte_width; }
-    [[nodiscard]] const graphics::BackendBufferWindow& window() const noexcept {
+    [[nodiscard]] const ::vitreo::graphics::BackendBufferWindow& window() const noexcept {
         return m_window;
     }
     /// set_window(window()) + set_window_source(this) on @p backend. False:
     /// the backend lends no windows. @p backend must outlive the lease (the
     /// lease detaches itself from it when destroyed).
-    [[nodiscard]] bool attach(graphics::BackendBuffer& backend) noexcept;
+    [[nodiscard]] bool attach(::vitreo::graphics::BackendBuffer& backend) noexcept;
     /// WRITE_DISCARD of a slice recorded work may use: move the buffer to a
     /// fresh one, or, with none to be had, wait for the current slice's work
     /// and keep it. False only when that wait failed (the queue shut down).
     [[nodiscard]] bool discard();
-    bool replace_window(graphics::BackendBuffer& buffer,
-                        graphics::BackendBufferWindow& out) override;
+    bool replace_window(::vitreo::graphics::BackendBuffer& buffer,
+                        ::vitreo::graphics::BackendBufferWindow& out) override;
+
+    /// A WRITE_DISCARD rename split across threads (the immediate context's
+    /// CS worker, d3d11_cs_thread.cpp): the calling thread takes a fresh
+    /// slice and hands its memory to the guest; the worker installs it when
+    /// it reaches the Map in call order, so queued work keeps the slice it
+    /// was issued against.
+    struct PreparedSlice {
+        const void* slab{nullptr};
+        const void* large{nullptr};
+        usize offset{0};
+        GuestAddr guest{0};
+    };
+    /// Step 1 (calling thread): a slice no recorded work uses. False: none
+    /// to be had without waiting for the current one (the caller drains the
+    /// worker and takes discard()).
+    [[nodiscard]] bool cs_prepare(PreparedSlice& out);
+    /// Step 2 (worker): the backend takes the window, then the current
+    /// slice retires at this recording generation and @p fresh is installed.
+    /// False (logged once): the backend refused the window; @p fresh returns
+    /// unused and the lease keeps its slice.
+    [[nodiscard]] bool cs_commit(const PreparedSlice& fresh);
 
 private:
     friend class D3D11BufferRing;
     std::shared_ptr<D3D11BufferRing> m_ring;
     usize m_byte_width{0};
-    graphics::BackendBuffer* m_backend{nullptr};
-    graphics::BackendBufferWindow m_window{};
+    usize m_allocation_width{0};
+    ::vitreo::graphics::BackendBuffer* m_backend{nullptr};
+    ::vitreo::graphics::BackendBufferWindow m_window{};
     GuestAddr m_guest{0};
     u8* m_host{nullptr};
     D3D11BufferRing::Slice m_slice{};
@@ -303,8 +327,8 @@ private:
 
 class D3D11Manager;
 
-/// Tests only (WS6): what a D3D11Manager's zero-copy buffers hold. Defined
-/// in d3d11_map_buffer.cpp; a friend of D3D11Manager.
+/// Tests only: what a D3D11Manager's zero-copy buffers hold. Defined in
+/// d3d11_map_buffer.cpp; a friend of D3D11Manager.
 struct D3D11Ws6TestPeer {
     /// The guest address of @p buffer's current slice (0: not on the ring).
     [[nodiscard]] static GuestAddr guest(const D3D11Manager& manager,
@@ -316,4 +340,4 @@ struct D3D11Ws6TestPeer {
     [[nodiscard]] static u64 waits(const D3D11Manager& manager);
 };
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

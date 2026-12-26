@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
 //
-// WS2 loop-idiom bulk helper. See loop_idiom_runtime.hpp.
+// Loop-idiom bulk helper. See loop_idiom_runtime.hpp.
 //
 // Exactness is by construction: the helper runs m whole iterations where
 // iterations 1..m+1 are all known to continue and every element they touch

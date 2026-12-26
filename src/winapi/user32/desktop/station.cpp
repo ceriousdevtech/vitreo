@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file user32_station.cpp
-/// @brief Window stations and desktops — the USER objects a process attaches to.
+/// @file station.cpp
+/// @brief Window stations and desktops -- the USER objects a process attaches to.
 ///
 /// Vitreo has no real ones. A guest process runs alone on a Mac, so these track
 /// stations and desktops in two maps and answer from there: an open by name
@@ -9,19 +9,19 @@
 /// on the station the process is attached to, and EnumDesktopWindows reports
 /// nothing rather than inventing windows for a desktop that does not exist.
 ///
-/// Split from user32_display.cpp when the two together crossed the file-size
-/// ratchet. They were adjacent in user32_ext.cpp and share nothing else: one
-/// answers "which screen", the other "which session".
+/// Monitors and display modes ("which screen") live in display.cpp; this file
+/// answers "which session".
 
 #include "winapi/user32/user32_ext.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/advapi32/security/security_internal.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "vitreo/result.hpp"
-#include "winapi/kernel32/synthetic_handle_registry.hpp"
+#include "winapi/system/ntdll/object/synthetic_handle_registry.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -31,7 +31,7 @@
 #include <string_view>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 namespace {
 // Desktop and window-station handles are USER objects this manager numbers
@@ -230,7 +230,10 @@ void User32ExtManager::impl_SwitchDesktop(Marshaler& m) {
         m.set_return(0);
         return;
     }
-    m_input_desktop = handle;
+    if (m_input_desktop != handle) {
+        m_input_desktop = handle;
+        m_display_settings_generation.fetch_add(1, std::memory_order_release);
+    }
     ipc::ipc_log("SwitchDesktop h=0x%llx -> TRUE",
                  static_cast<unsigned long long>(handle));
     set_last_error(error_codes::ERROR_SUCCESS);
@@ -329,7 +332,7 @@ void User32ExtManager::apply_startup_desktop(std::string_view spec) {
 
 void User32ExtManager::impl_GetUserObjectSecurity(Marshaler& m) {
     const u64 handle = m.arg(0);
-    (void)m.arg_ptr(1); // pSIRequested — return a full default/stored SD
+    (void)m.arg_ptr(1); // pSIRequested -- return a full default/stored SD
     const GuestAddr sd_out = m.arg_ptr(2);
     const u32 length = static_cast<u32>(m.arg(3));
     const GuestAddr needed_out = m.arg_ptr(4);
@@ -450,7 +453,14 @@ void User32ExtManager::impl_GetUserObjectInformationW(Marshaler& m) {
                    station->second == "WinSta0") {
             dw_flags = WSF_VISIBLE;
         }
-        (void)m.write_u32(info + 0, 0); // fInherit
+        // fInherit is the handle's HANDLE_FLAG_INHERIT, which
+        // SetUserObjectInformation(UOI_FLAGS) and SetHandleInformation set
+        // (user_layout_uoi_probe w_get_desk_after inherit=1).
+        u32 handle_flags = 0;
+        const bool inherits =
+            synthetic_handles::get_flags(static_cast<Handle>(handle), handle_flags) &&
+            (handle_flags & HandleFlags::Inherit) != 0;
+        (void)m.write_u32(info + 0, inherits ? 1u : 0u); // fInherit
         (void)m.write_u32(info + 4, 0); // fReserved
         (void)m.write_u32(info + 8, dw_flags);
         ipc::ipc_log(
@@ -633,7 +643,7 @@ void User32ExtManager::impl_OpenInputDesktop(Marshaler& m) {
     (void)m.arg(2); // dwDesiredAccess
 
     // MS Learn (winuser!OpenInputDesktop): opens the desktop that receives
-    // user input — not necessarily the calling thread's current desktop.
+    // user input -- not necessarily the calling thread's current desktop.
     // Prefer the name recorded by SwitchDesktop; fall back to "Default".
     // Return a distinct handle so CloseDesktop can succeed without ERROR_BUSY
     // on the thread's current-desktop association.
@@ -768,4 +778,174 @@ void User32ExtManager::impl_EnumDesktopWindows(Marshaler& m) {
     m.set_return(1u);
 }
 
-} // namespace vitreo::winapi
+
+// ---------------------------------------------------------------------------
+// SetUserObjectInformation{A,W}(HANDLE hObj, int nIndex, PVOID pvInfo,
+// DWORD nLength). Learn: UOI_FLAGS (1) takes a USEROBJECTFLAGS for a window
+// station or desktop; UOI_TIMERPROC_EXCEPTION_SUPPRESSION (7) takes a BOOL for
+// the current-process pseudo handle. The A and W forms behave identically.
+// Every failure below is measured (tools/oracle_probe/user_layout_uoi_probe.c,
+// Windows 11 x86 and x64; tests/oracle_data/user_layout_uoi_probe{32,64}.expected).
+// ---------------------------------------------------------------------------
+void User32ExtManager::set_user_object_information(Marshaler& m) {
+    constexpr u32 kUoiFlags = 1;
+    constexpr u32 kUoiTimerProcExceptionSuppression = 7;
+    constexpr u32 kDfAllowOtherAccountHook = 0x0001u;
+    // WOW64 user32 returns the raw NTSTATUS of the refused system call as the
+    // BOOL and leaves the last error alone; native x64 maps it
+    // (a_idx99_desk: x86 ret=c0000002 err=dead, x64 ret=0 err=57).
+    constexpr u32 kStatusNotImplemented = 0xC0000002u;
+    const bool wide = m.cpu_is_64bit();
+    const u64 raw_handle = m.arg(0);
+    const u64 handle = wide ? raw_handle : static_cast<u32>(raw_handle);
+    const u32 index = static_cast<u32>(m.arg(1));
+    const GuestAddr info = m.arg_ptr(2);
+    const u32 length = static_cast<u32>(m.arg(3));
+    const u64 current_process = wide ? ~0ull : 0xFFFFFFFFull;
+
+    auto fail = [&](u32 error) {
+        set_last_error(error);
+        m.set_return(0);
+    };
+
+    if (index == kUoiTimerProcExceptionSuppression) {
+        // Only GetCurrentProcess() and exactly a BOOL (tpes_desk,
+        // tpes_null_handle, tpes_proc_len0/3/8 -> 0, ERROR_INVALID_PARAMETER).
+        if (handle != current_process || length != 4) {
+            fail(error_codes::ERROR_INVALID_PARAMETER);
+            return;
+        }
+        const auto value = m.read_u32(info);
+        if (value.is_err()) {
+            // Windows faults reading a bad pvInfo; report the bad buffer.
+            fail(error_codes::ERROR_NOACCESS);
+            return;
+        }
+        // Any nonzero BOOL is TRUE (tpes_proc_two -> TRUE).
+        m_timerproc_exception_suppression.store(value.value() != 0, std::memory_order_relaxed);
+        m.set_return(1);  // success leaves the last error alone
+        return;
+    }
+
+    if (handle == current_process) {
+        // The process accepts only UOI_TIMERPROC_EXCEPTION_SUPPRESSION:
+        // UOI_FLAGS -> ERROR_INVALID_FUNCTION on both; other indices x64
+        // ERROR_INVALID_FUNCTION, x86 the raw STATUS_NOT_IMPLEMENTED.
+        if (index != kUoiFlags && !wide) {
+            m.set_return(kStatusNotImplemented);
+            return;
+        }
+        fail(error_codes::ERROR_INVALID_FUNCTION);
+        return;
+    }
+
+    std::lock_guard<std::mutex> objects(m_user_object_mutex);
+    const bool is_station = m_window_stations.contains(handle);
+    const bool is_desktop = m_desktops.contains(handle);
+    if (!is_station && !is_desktop) {
+        // A live kernel handle of another type: ERROR_INVALID_FUNCTION
+        // (flags_event_handle). No handle at all: FALSE, last error
+        // untouched (flags_null_handle, flags_bad_handle).
+        if (m_handle_table != nullptr &&
+            m_handle_table->get_type(static_cast<Handle>(handle)) != HandleType::Invalid) {
+            fail(error_codes::ERROR_INVALID_FUNCTION);
+            return;
+        }
+        m.set_return(0);
+        return;
+    }
+    if (index != kUoiFlags) {
+        // UOI_NAME/TYPE/USER_SID/HEAPSIZE/IO and unknown indices are not
+        // settable (idx0/name/type/sid/heap/io/idx8/idx99/idxneg_desk).
+        if (!wide) {
+            m.set_return(kStatusNotImplemented);
+            return;
+        }
+        fail(error_codes::ERROR_INVALID_PARAMETER);
+        return;
+    }
+    // USEROBJECTFLAGS { BOOL fInherit; BOOL fReserved; DWORD dwFlags; }:
+    // 12 bytes on both; shorter -> ERROR_INVALID_DATA (flags_desk_len11,
+    // len0); longer is accepted (flags_desk_len16).
+    if (length < 12) {
+        fail(error_codes::ERROR_INVALID_DATA);
+        return;
+    }
+    const auto inherit = m.read_u32(info + 0);
+    const auto dw_flags = m.read_u32(info + 8);
+    if (inherit.is_err() || dw_flags.is_err()) {
+        fail(error_codes::ERROR_NOACCESS);
+        return;
+    }
+    // fInherit is the handle's inherit bit (any nonzero is TRUE:
+    // flags_desk_inherit5 -> inherit=1); fReserved is ignored
+    // (flags_desk_reserved).
+    (void)synthetic_handles::set_flags(static_cast<Handle>(handle), HandleFlags::Inherit,
+                                       inherit.value() != 0 ? HandleFlags::Inherit : 0u);
+    if (is_desktop) {
+        // Only DF_ALLOWOTHERACCOUNTHOOK is kept (flags_desk_allbits -> 1).
+        m_user_object_dw_flags[handle] = dw_flags.value() & kDfAllowOtherAccountHook;
+    }
+    // A window station's dwFlags (WSF_VISIBLE) is the system's: writing it
+    // changes nothing (flags_sta_novisible -> flags still 1).
+    ipc::ipc_log("SetUserObjectInformation UOI_FLAGS h=0x%llx inherit=%u dwFlags=0x%x -> TRUE",
+                 static_cast<unsigned long long>(handle), inherit.value() != 0 ? 1u : 0u,
+                 dw_flags.value());
+    m.set_return(1);
+}
+
+void User32ExtManager::impl_SetUserObjectInformationW(Marshaler& m) {
+    set_user_object_information(m);
+}
+
+void User32ExtManager::impl_SetUserObjectInformationA(Marshaler& m) {
+    set_user_object_information(m);
+}
+
+// ---------------------------------------------------------------------------
+// SetProcessDefaultLayout(DWORD) / GetProcessDefaultLayout(DWORD*).
+// Learn: 0 or LAYOUT_RTL; nonzero on success. Measured
+// (user_layout_uoi_probe, x86 = x64): any value made only of bits 0-2 is
+// stored and returned by GetProcessDefaultLayout; any other bit fails with
+// ERROR_INVALID_PARAMETER and leaves the layout unchanged; a NULL out pointer
+// fails with ERROR_NOACCESS. LAYOUT_RTL makes new unowned top-level windows
+// WS_EX_LAYOUTRTL (and their children by inheritance); bits 1-2 change no
+// window. Vitreo has no right-to-left mirroring of window coordinates or DCs,
+// so LAYOUT_RTL is refused at the call rather than accepted and ignored.
+// ---------------------------------------------------------------------------
+void User32ExtManager::impl_SetProcessDefaultLayout(Marshaler& m) {
+    constexpr u32 kLayoutRtl = 0x00000001u;
+    constexpr u32 kAccepted = 0x00000007u;
+    const u32 layout = static_cast<u32>(m.arg(0));
+    if ((layout & ~kAccepted) != 0) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0);
+        return;
+    }
+    if ((layout & kLayoutRtl) != 0) {
+        static std::atomic_flag reported = ATOMIC_FLAG_INIT;
+        if (!reported.test_and_set()) {
+            std::fprintf(stderr,
+                         "[vitreo] UNIMPLEMENTED user32!SetProcessDefaultLayout: "
+                         "LAYOUT_RTL (no right-to-left window mirroring)\n");
+        }
+        set_last_error(error_codes::ERROR_NOT_SUPPORTED);
+        m.set_return(0);
+        return;
+    }
+    m_process_default_layout.store(layout, std::memory_order_relaxed);
+    m.set_return(1);  // success leaves the last error alone
+}
+
+void User32ExtManager::impl_GetProcessDefaultLayout(Marshaler& m) {
+    const GuestAddr out = m.arg_ptr(0);
+    if (out == 0 ||
+        m.write_u32(out, m_process_default_layout.load(std::memory_order_relaxed)).is_err()) {
+        set_last_error(error_codes::ERROR_NOACCESS);
+        m.set_return(0);
+        return;
+    }
+    m.set_return(1);
+}
+
+} // namespace vitreo::winapi::user32

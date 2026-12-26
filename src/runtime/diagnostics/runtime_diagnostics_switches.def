@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/runtime/diagnostics. No include guard: this
+// file is included several times with different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// callstream.cpp
+VITREO_SWITCH(callstream_keep_fastpath, "VITREO_CALLSTREAM_KEEP_FASTPATH", Flag, First1, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Keep the thunk fast paths while a call stream is being recorded")
+// fault_report.cpp
+VITREO_SWITCH(control_flow_fault_diag, "VITREO_CONTROL_FLOW_FAULT_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Dump the guest context of a control-flow fault")
+VITREO_SWITCH(thread_sample_every, "VITREO_THREAD_SAMPLE_EVERY", Integer, U64Strtoull(0), 0, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Sample a worker thread's PC every N blocks; zero disables it")
+VITREO_SWITCH(thread_sample_callback, "VITREO_THREAD_SAMPLE_CALLBACK", Integer, U64Strtoull(16), 0, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Hex callback entry address the worker PC samples are limited to")
+// host_resource_probe.cpp. Read at each install call, never latched.
+VITREO_SWITCH(large_alloc_probe, "VITREO_LARGE_ALLOC_PROBE", Flag, First1, Off, EveryCall,
+              NoMarker, User, NoEmitter,
+              "Hook host malloc and log large allocations with a backtrace")
+VITREO_SWITCH(large_alloc_bytes, "VITREO_LARGE_ALLOC_BYTES", String, String, nullptr, EveryCall,
+              NoMarker, User, NoEmitter,
+              "Threshold in bytes for the large-allocation probe")
+// hostcall_ring.cpp. Presence alone also turns hostcall capture on.
+VITREO_SWITCH(hostcall_after_trust_module, "VITREO_HOSTCALL_AFTER_TRUST_MODULE", String, String, nullptr, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Print the calls a caller module makes after WinVerifyTrust (module name fragment)")
+VITREO_SWITCH(hostcall_after_trigger, "VITREO_HOSTCALL_AFTER_TRIGGER", String, String, nullptr, FirstUse,
+              NoMarker, User, NoEmitter,
+              "API fragment that starts the after-trust trace instead of WinVerifyTrust; the trace then follows the triggering thread in every module")
+VITREO_SWITCH(hostcall_detail_api, "VITREO_HOSTCALL_DETAIL_API", String, String, nullptr, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Comma-separated API leaves the detailed hostcall capture is limited to")
+// Presence turns hostcall capture on; the site parses the capacity itself
+// (the marker file /tmp/vitreo-hostcall-ring stays a raw read beside it).
+VITREO_SWITCH(hostcall_ring, "VITREO_HOSTCALL_RING", String, String, nullptr, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Enable the hostcall ring; a number sets its capacity")
+VITREO_SWITCH(hostcall_dump_limit, "VITREO_HOSTCALL_DUMP_LIMIT", Integer, SilentRange(1, NoUpperBound), 80, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Length of the hostcall ring's non-teardown tail (default 80, capped at 65536)")
+VITREO_SWITCH(hostcall_out_arg, "VITREO_HOSTCALL_OUT_ARG", Integer, SilentRange(0, NoUpperBound), 0, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Zero-based argument whose buffer is snapshotted after a hostcall")
+// pc_trace.cpp: the PC trace. The rows below VITREO_PCTRACE_RANGE are read
+// only when a valid range is set.
+VITREO_SWITCH(pctrace_range, "VITREO_PCTRACE_RANGE", String, String, nullptr, FirstUse,
+              NoMarker, User, NoEmitter,
+              "LO-HI[,LO-HI] half-open guest PC ranges to trace; RVAs when VITREO_PCTRACE_MODULE is set")
+VITREO_SWITCH(pctrace_module, "VITREO_PCTRACE_MODULE", String, String, nullptr, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Loaded-module name the PC trace ranges are relative to")
+VITREO_SWITCH(trace_after_milestone, "VITREO_TRACE_AFTER_MILESTONE", Flag, PcTraceTrue, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Suppress PC trace capture until the trace milestone is reached")
+VITREO_SWITCH(trace_milestone, "VITREO_TRACE_MILESTONE", String, String, nullptr, FirstUse,
+              NoMarker, User, NoEmitter,
+              "ADDR or MODULE+RVA that arms the process-wide trace milestone")
+VITREO_SWITCH(pctrace_max, "VITREO_PCTRACE_MAX", Integer, U64Strtoull(0), 0, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Stop tracing after N instructions; zero keeps the built-in limit")
+VITREO_SWITCH(pctrace_ring, "VITREO_PCTRACE_RING", Integer, U64Strtoull(0), 0, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Ring-buffer mode: keep only the last N instructions; zero is off")
+VITREO_SWITCH(pctrace_memtaps, "VITREO_PCTRACE_MEMTAPS", String, String, nullptr, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Comma-separated hex guest addresses sampled with every traced instruction")
+VITREO_SWITCH(pctrace_file, "VITREO_PCTRACE_FILE", String, String, nullptr, FirstUse,
+              NoMarker, User, NoEmitter,
+              "PC trace output file; stderr when unset or empty")
+VITREO_SWITCH(pctrace_sp_range, "VITREO_PCTRACE_SP_RANGE", String, String, nullptr, FirstUse,
+              NoMarker, User, NoEmitter,
+              "lo-hi: record only instructions whose stack pointer is in [lo, hi)")
+VITREO_SWITCH(watch_dump_ring, "VITREO_WATCH_DUMP_RING", Flag, PcTraceTrue, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Dump the PC-trace ring at the first watched write made by guest code")
+// pc_trace.cpp: the dispatch-level PC watch.
+VITREO_SWITCH(pc_watch_addr, "VITREO_PC_WATCH_ADDR", String, String, nullptr, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Comma-separated guest PCs whose blocks run on the interpreter and are logged")
+VITREO_SWITCH(pc_watch_module, "VITREO_PC_WATCH_MODULE", String, String, nullptr, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Module name the VITREO_PC_WATCH_ADDR values are RVAs in")
+VITREO_SWITCH(pc_watch_arm, "VITREO_PC_WATCH_ARM", Integer, U64Strtoull(0), 0, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Arm the write watch on this address at the first PC-watch hit")
+
+// Read on every call, never latched.
+VITREO_SWITCH(callstream, "VITREO_CALLSTREAM", String, String, nullptr,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Path prefix of the per-process API call stream")

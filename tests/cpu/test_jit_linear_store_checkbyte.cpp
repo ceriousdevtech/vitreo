@@ -181,7 +181,29 @@ TEST_F(JitLinearStoreCheckByteTest, WriteWatchSeesDirectStore) {
     EXPECT_EQ(m_memory->read_u32(kData + 0x1000).value_or(0), 0xCAFEBABEu);
 }
 
-// A store straddling two guest pages must report BOTH dirty.
+// The check map can end at the host VA limit without a readable pad byte.
+// A four-byte store that fits in the last guest page must still succeed.
+TEST_F(JitLinearStoreCheckByteTest, StoreAtLastCheckMapEntry) {
+    constexpr GuestAddr kLastPage = kReservation - kDataSize;
+    constexpr GuestAddr kDestination = kReservation - sizeof(u32);
+    ASSERT_TRUE(m_memory->map_region(kLastPage, kDataSize,
+                                     MemoryProtection::ReadWrite));
+    const std::vector<u8> code = {0x89, 0x03};  // MOV [EBX], EAX
+    ASSERT_TRUE(m_memory->write_bytes(kCode, code.data(), code.size()));
+    BasicBlock block = build_block(code);
+    CpuState cpu;
+    init_cpu(cpu);
+    cpu.gpr.set32(EBX, static_cast<u32>(kDestination));
+    cpu.gpr.set32(EAX, 0x10203040);
+    CompiledBlock* cb = m_jit->compile(block);
+    ASSERT_NE(cb, nullptr);
+    (void)m_jit->execute(*cb, cpu);
+
+    EXPECT_FALSE(cpu.pending_raise.active);
+    EXPECT_EQ(m_memory->read_u32(kDestination).value_or(0), 0x10203040u);
+}
+
+// A store straddling two guest pages must report both dirty.
 TEST_F(JitLinearStoreCheckByteTest, WriteWatchSeesStraddlingStore) {
     WatchScope watch(kData, kDataSize);
 
@@ -248,7 +270,7 @@ TEST_F(JitLinearStoreCheckByteTest, StoreBesideWatchedNeighbourStaysInline) {
     BasicBlock block = build_block(code);
     CpuState cpu;
     init_cpu(cpu);
-    // Last 4 bytes of the lower host page — touches only that page.
+    // Last 4 bytes of the lower host page -- touches only that page.
     cpu.gpr.set32(EBX, static_cast<u32>(kBig + 0x4000 - 4));
     cpu.gpr.set32(EAX, 0xAABBCCDD);
     CompiledBlock* cb = m_jit->compile(block);
@@ -375,14 +397,14 @@ TEST_F(JitLinearStoreCheckByteTest, FlagsSurviveStoreBetweenProducerAndConsumer)
 }
 
 // The 32-bit shape of JitLinear64Test.MemoryAddImmediateAboveTheWindowSets-
-// TheResultsFlags (Spotify's renderer, 2026-10-22): a memory-destination ADD,
-// a JE after it, and a store that takes the cold stub's write helper, which
-// clobbers the caller-saved registers. 32-bit flag liveness publishes this
-// ADD's record inline today, so the skipped-record replay that failed in
-// 64-bit code does not arise here; this guards both edges if it ever does.
-// ADD sets ZF exactly when the sum is zero (Intel SDM Vol. 2A, ADD): a
-// nonzero sum falls through to the JMP, a zero sum takes JE with the ADD's
-// flags. The target shares a host page with the compiled code.
+// TheResultsFlags (Spotify's renderer): a memory-destination ADD, a JE after
+// it, and a store that takes the cold stub's write helper, which clobbers the
+// caller-saved registers. 32-bit flag liveness publishes this ADD's record
+// inline today, so the skipped-record replay that failed in 64-bit code does
+// not arise here; this guards both edges if it ever does. ADD sets ZF exactly
+// when the sum is zero (Intel SDM Vol. 2A, ADD): a nonzero sum falls through
+// to the JMP, a zero sum takes JE with the ADD's flags. The target shares a
+// host page with the compiled code.
 TEST_F(JitLinearStoreCheckByteTest, MemoryAddFlagsSurviveItsOwnHelperStore) {
     const std::vector<u8> code = {
         0x83, 0x03, 0xF8,              // add dword [ebx],-8
@@ -443,7 +465,7 @@ TEST_F(JitLinearStoreCheckByteTest, MemoryAddFlagsSurviveItsOwnHelperStore) {
 // push takes the cold stub.
 //
 // The check byte has HOST page granularity (16 KiB), so a guest stack sharing
-// a host page with a MEM_WRITE_WATCH allocation sends EVERY push through the
+// a host page with a MEM_WRITE_WATCH allocation sends every push through the
 // stub -- and the stub calls the write helper, across which every caller-saved
 // register dies (`emit_helper_blr` reloads only the pins and the linear base).
 // The stub additionally uses W0/W1 as its own flag-replay temporaries. So a

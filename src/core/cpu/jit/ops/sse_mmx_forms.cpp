@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — the SSE/SSE2 forms that name an MM register: PAND/POR/PXOR/
+// Vitreo JIT -- the SSE/SSE2 forms that name an MM register: PAND/POR/PXOR/
 // PADDQ/PUNPCKLDQ/PUNPCKHDQ mm, MOVNTQ, MOVQ2DQ, MOVDQ2Q, CVTPI2PS,
 // CVT(T)PS2PI, CVTPI2PD and CVT(T)PD2PI. compile_sse's shared tail enters
 // MMX state for them.
@@ -22,7 +22,7 @@ std::optional<bool> JitCompiler::compile_sse_mmx_forms(
 
     switch (instr.opcode) {
 
-    // ---- MMX bitwise / PADDQ / PUNPCK*DQ — helpers 510..521. ----
+    // ---- MMX bitwise / PADDQ / PUNPCK*DQ -- helpers 510..521. ----
     case Opcode::PAND_MM_MMM64:
     case Opcode::POR_MM_MMM64:
     case Opcode::PXOR_MM_MMM64:
@@ -123,7 +123,7 @@ std::optional<bool> JitCompiler::compile_sse_mmx_forms(
             return false;
         }
         emit(arm64::lsr_x_imm(REG_SCRATCH1, REG_SCRATCH0, 32));
-        // SCVTF Sd, Wn — ARM ARM C6.2.244 (single from signed 32).
+        // SCVTF Sd, Wn -- ARM ARM C6.2.244 (single from signed 32).
         emit(0x1E220000u | (static_cast<u32>(REG_SCRATCH0) << 5) | 0u);
         emit(0x1E220000u | (static_cast<u32>(REG_SCRATCH1) << 5) | 1u);
         // FMOV Wd, Sn
@@ -138,80 +138,7 @@ std::optional<bool> JitCompiler::compile_sse_mmx_forms(
     // in MM. Indefinite 0x80000000 on overflow/NaN (match interpreter).
     case Opcode::CVTPS2PI_MM_XMMM64:
     case Opcode::CVTTPS2PI_MM_XMMM64: {
-        if (op0.type != OperandType::RegMM) return false;
-        if (is_register_operand(op1.type)) {
-            const u32 src_off = xmm_u64_off(op1.reg & 15, 0);
-            if (!fits_ldr_x_offset(src_off)) return false;
-            emit(arm64::ldr_x_uoff(REG_SCRATCH0, REG_CPU_STATE, src_off >> 3));
-        } else if (is_memory_operand(op1.type)) {
-            emit_compute_ea(REG_SCRATCH4, op1.mem, next_rip);
-            emit_m128_align_check_if_required(REG_SCRATCH4, instr, op1);
-            emit_guest_load64(REG_SCRATCH0, REG_SCRATCH4);
-        } else {
-            return false;
-        }
-        emit(arm64::lsr_x_imm(REG_SCRATCH1, REG_SCRATCH0, 32));
-        const bool truncate = (instr.opcode == Opcode::CVTTPS2PI_MM_XMMM64);
-        auto emit_f32_to_i32 = [&](u8 dst_w, u8 src_w) {
-            emit(arm64::fmov_s_from_w(0, src_w));
-            // FCMP S0, S0 — unordered (NaN) sets V.
-            emit(0x1E202000u | (0u << 16) | (0u << 5));
-            const u32 b_nan = static_cast<u32>(m_code_buf.size());
-            emit(0);
-            emit_mov_imm32(REG_SCRATCH2, 0x4F000000u);  // 2^31 as f32
-            emit(arm64::fmov_s_from_w(1, REG_SCRATCH2));
-            emit(0x1E202000u | (1u << 16) | (0u << 5));
-            const u32 b_ge = static_cast<u32>(m_code_buf.size());
-            emit(0);
-            emit_mov_imm32(REG_SCRATCH2, 0xCF000000u);  // INT32_MIN as f32
-            emit(arm64::fmov_s_from_w(1, REG_SCRATCH2));
-            emit(0x1E202000u | (1u << 16) | (0u << 5));
-            const u32 b_lt = static_cast<u32>(m_code_buf.size());
-            emit(0);
-            // FCVTZS Wd, Sn (truncate) / FCVTNS Wd, Sn (nearest-even).
-            // ARM: FCVTNS=0x1E200000, FCVTMS=0x1E300000, FCVTZS=0x1E380000 (Rn=0).
-            if (truncate) {
-                     emit(0x1E380000u | static_cast<u32>(dst_w));
-                 } else {
-                     // CVTSS2SI/CVTSD2SI round per MXCSR.RC; only the
-                     // CVTT* forms truncate unconditionally.
-                     emit_fcvt_scalar_by_mxcsr(0x1E200000u | static_cast<u32>(dst_w));
-                 }
-            emit(0x1E220000u | (static_cast<u32>(dst_w) << 5) | 1u);
-            emit(0x1E202000u | (1u << 16) | (0u << 5));
-            const u32 b_exact = static_cast<u32>(m_code_buf.size());
-            emit(0);
-            {
-                const u32 mxcsr_off = static_cast<u32>(
-                    offsetof(CpuState, sse) + offsetof(SseState, mxcsr));
-                emit(arm64::ldr_w_uoff(REG_SCRATCH2, REG_CPU_STATE,
-                                       mxcsr_off >> 2));
-                emit_mov_imm32(REG_SCRATCH3, MXCSR_PE);
-                emit(arm64::orr_w(REG_SCRATCH2, REG_SCRATCH2, REG_SCRATCH3));
-                emit(arm64::str_w_uoff(REG_SCRATCH2, REG_CPU_STATE,
-                                       mxcsr_off >> 2));
-            }
-            const u32 b_done = static_cast<u32>(m_code_buf.size());
-            emit(0);
-            const u32 indef = static_cast<u32>(m_code_buf.size());
-            emit_mov_imm32(dst_w, 0x80000000u);
-            const u32 done = static_cast<u32>(m_code_buf.size());
-            m_code_buf[b_nan] = arm64::b_cond(
-                arm64::VS, static_cast<i32>(indef - b_nan) * 4);
-            m_code_buf[b_ge] = arm64::b_cond(
-                arm64::GE, static_cast<i32>(indef - b_ge) * 4);
-            m_code_buf[b_lt] = arm64::b_cond(
-                arm64::LT, static_cast<i32>(indef - b_lt) * 4);
-            m_code_buf[b_exact] = arm64::b_cond(
-                arm64::EQ, static_cast<i32>(b_done - b_exact) * 4);
-            m_code_buf[b_done] = arm64::b_imm(
-                static_cast<i32>(done - b_done) * 4);
-        };
-        emit_f32_to_i32(REG_SCRATCH0, REG_SCRATCH0);
-        emit_f32_to_i32(REG_SCRATCH1, REG_SCRATCH1);
-        emit(arm64::orr_x_lsl(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH1, 32));
-        emit_store_mm(REG_SCRATCH0, op0.reg);
-        break;
+        return compile_sse_mmx_cvtps2pi(instr, next_rip);
     }
 
     // Intel SDM Vol. 2 CVTPI2PD: two packed i32 (mm/m64) → two f64 in XMM
@@ -247,76 +174,75 @@ std::optional<bool> JitCompiler::compile_sse_mmx_forms(
     // in MM. Indefinite 0x80000000 on overflow/NaN (match interpreter).
     case Opcode::CVTPD2PI_MM_XMMM128:
     case Opcode::CVTTPD2PI_MM_XMMM128: {
-        if (op0.type != OperandType::RegMM) return false;
-        if (is_register_operand(op1.type)) {
-            const u32 src_lo = xmm_u64_off(op1.reg & 15, 0);
-            const u32 src_hi = xmm_u64_off(op1.reg & 15, 1);
-            if (!fits_ldr_x_offset(src_lo) || !fits_ldr_x_offset(src_hi)) {
-                return false;
-            }
-            emit(arm64::ldr_x_uoff(REG_SCRATCH0, REG_CPU_STATE, src_lo >> 3));
-            emit(arm64::ldr_x_uoff(REG_SCRATCH1, REG_CPU_STATE, src_hi >> 3));
-        } else if (m_block_is_64bit) {
-            return false;
-        } else if (is_memory_operand(op1.type)) {
-            emit_compute_ea(REG_SCRATCH4, op1.mem, next_rip);
-            emit_m128_align_check_if_required(REG_SCRATCH4, instr, op1);
-            emit_guest_load64(REG_SCRATCH0, REG_SCRATCH4);
-            emit(arm64::mov_x(REG_CALL_TMP, REG_SCRATCH0));
-            emit(arm64::add_x_imm(REG_SCRATCH4, REG_SCRATCH4, 8));
-            emit_guest_load64(REG_SCRATCH0, REG_SCRATCH4);
-            emit(arm64::mov_x(REG_SCRATCH1, REG_SCRATCH0));
-            emit(arm64::mov_x(REG_SCRATCH0, REG_CALL_TMP));
-        } else {
-            return false;
-        }
-        const bool truncate = (instr.opcode == Opcode::CVTTPD2PI_MM_XMMM128);
-        auto emit_f64_to_i32 = [&](u8 dst_w, u8 src_x) {
-            emit(arm64::fmov_d_from_x(0, src_x));
-            emit(arm64::fcmp_d(0, 0));
-            const u32 b_nan = static_cast<u32>(m_code_buf.size());
-            emit(0);
-            emit_mov_imm64(REG_SCRATCH2, 0x41E0000000000000LL);
-            emit(arm64::fmov_d_from_x(1, REG_SCRATCH2));
-            emit(arm64::fcmp_d(0, 1));
-            const u32 b_ge = static_cast<u32>(m_code_buf.size());
-            emit(0);
-            emit_mov_imm64(REG_SCRATCH2, static_cast<i64>(0xC1E0000000000000ULL));
-            emit(arm64::fmov_d_from_x(1, REG_SCRATCH2));
-            emit(arm64::fcmp_d(0, 1));
-            const u32 b_lt = static_cast<u32>(m_code_buf.size());
-            emit(0);
-            if (truncate) {
-                     emit(0x1E780000u | static_cast<u32>(dst_w));
-                 } else {
-                     // CVTSS2SI/CVTSD2SI round per MXCSR.RC; only the
-                     // CVTT* forms truncate unconditionally.
-                     emit_fcvt_scalar_by_mxcsr(0x1E600000u | static_cast<u32>(dst_w));
-                 }
-            const u32 b_done = static_cast<u32>(m_code_buf.size());
-            emit(0);
-            const u32 indef = static_cast<u32>(m_code_buf.size());
-            emit_mov_imm32(dst_w, 0x80000000u);
-            const u32 done = static_cast<u32>(m_code_buf.size());
-            m_code_buf[b_nan] = arm64::b_cond(
-                arm64::VS, static_cast<i32>(indef - b_nan) * 4);
-            m_code_buf[b_ge] = arm64::b_cond(
-                arm64::GE, static_cast<i32>(indef - b_ge) * 4);
-            m_code_buf[b_lt] = arm64::b_cond(
-                arm64::LT, static_cast<i32>(indef - b_lt) * 4);
-            m_code_buf[b_done] = arm64::b_imm(
-                static_cast<i32>(done - b_done) * 4);
-        };
-        emit_f64_to_i32(REG_SCRATCH0, REG_SCRATCH0);
-        emit_f64_to_i32(REG_SCRATCH1, REG_SCRATCH1);
-        emit(arm64::orr_x_lsl(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH1, 32));
-        emit_store_mm(REG_SCRATCH0, op0.reg);
-        break;
+        return compile_sse_mmx_cvtpd2pi(instr, next_rip);
     }
 
     default: return std::nullopt;
     }
 
+    return true;
+}
+
+bool JitCompiler::compile_sse_mmx_cvtps2pi(
+    const DecodedInstruction& instr, u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+    const auto& op1 = instr.operands[1];
+    if (op0.type != OperandType::RegMM) return false;
+    if (is_register_operand(op1.type)) {
+        const u32 src_off = xmm_u64_off(op1.reg & 15, 0);
+        if (!fits_ldr_x_offset(src_off)) return false;
+        emit(arm64::ldr_x_uoff(REG_SCRATCH0, REG_CPU_STATE, src_off >> 3));
+    } else if (is_memory_operand(op1.type)) {
+        emit_compute_ea(REG_SCRATCH4, op1.mem, next_rip);
+        emit_m128_align_check_if_required(REG_SCRATCH4, instr, op1);
+        emit_guest_load64(REG_SCRATCH0, REG_SCRATCH4);
+    } else {
+        return false;
+    }
+    const bool truncate = (instr.opcode == Opcode::CVTTPS2PI_MM_XMMM64);
+    emit(arm64::fmov_d_from_x(0, REG_SCRATCH0));  // lanes 2 and 3 convert +0
+    emit(arm64::frint_range_v(0, 0, arm64::FS_S, false, truncate));
+    emit(arm64::fcvtzs_v(0, 0, arm64::FS_S));
+    emit(arm64::fmov_x_from_d(REG_SCRATCH0, 0));
+    emit_store_mm(REG_SCRATCH0, op0.reg);
+    return true;
+}
+
+bool JitCompiler::compile_sse_mmx_cvtpd2pi(
+    const DecodedInstruction& instr, u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+    const auto& op1 = instr.operands[1];
+    if (op0.type != OperandType::RegMM) return false;
+    if (is_register_operand(op1.type)) {
+        const u32 src_lo = xmm_u64_off(op1.reg & 15, 0);
+        const u32 src_hi = xmm_u64_off(op1.reg & 15, 1);
+        if (!fits_ldr_x_offset(src_lo) || !fits_ldr_x_offset(src_hi)) {
+            return false;
+        }
+        emit(arm64::ldr_x_uoff(REG_SCRATCH0, REG_CPU_STATE, src_lo >> 3));
+        emit(arm64::ldr_x_uoff(REG_SCRATCH1, REG_CPU_STATE, src_hi >> 3));
+    } else if (m_block_is_64bit) {
+        return false;
+    } else if (is_memory_operand(op1.type)) {
+        emit_compute_ea(REG_SCRATCH4, op1.mem, next_rip);
+        emit_m128_align_check_if_required(REG_SCRATCH4, instr, op1);
+        emit_guest_load64(REG_SCRATCH0, REG_SCRATCH4);
+        emit(arm64::mov_x(REG_CALL_TMP, REG_SCRATCH0));
+        emit(arm64::add_x_imm(REG_SCRATCH4, REG_SCRATCH4, 8));
+        emit_guest_load64(REG_SCRATCH0, REG_SCRATCH4);
+        emit(arm64::mov_x(REG_SCRATCH1, REG_SCRATCH0));
+        emit(arm64::mov_x(REG_SCRATCH0, REG_CALL_TMP));
+    } else {
+        return false;
+    }
+    const bool truncate = (instr.opcode == Opcode::CVTTPD2PI_MM_XMMM128);
+    emit(arm64::fmov_d_from_x(0, REG_SCRATCH0));
+    emit(arm64::ins_v_gpr(0, 1, REG_SCRATCH1, arm64::VS_D));
+    emit(arm64::frint_range_v(0, 0, arm64::FS_D, false, truncate));
+    emit(arm64::fcvtzs_v(0, 0, arm64::FS_D));
+    emit(arm64::xtn_2s_2d(0, 0));
+    emit(arm64::fmov_x_from_d(REG_SCRATCH0, 0));
+    emit_store_mm(REG_SCRATCH0, op0.reg);
     return true;
 }
 

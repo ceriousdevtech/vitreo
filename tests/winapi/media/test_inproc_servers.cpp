@@ -1,5 +1,5 @@
 /// @file test_inproc_servers.cpp
-/// @brief quartz / devenum / d3dcompiler / wbemprox / mmdevapi LoadLibrary exports fail honestly.
+/// @brief quartz / devenum / wbemprox / mmdevapi LoadLibrary exports fail.
 
 #include <gtest/gtest.h>
 
@@ -28,8 +28,6 @@ protected:
         registry_ = std::make_unique<ThunkRegistry>(0x70000000);
         ASSERT_TRUE(registry_->register_dll("quartz.dll", create_quartz_thunks()).is_ok());
         ASSERT_TRUE(registry_->register_dll("devenum.dll", create_devenum_thunks()).is_ok());
-        ASSERT_TRUE(registry_->register_dll(
-            "d3dcompiler_47.dll", create_d3dcompiler_47_thunks()).is_ok());
         ASSERT_TRUE(registry_->register_dll("wbemprox.dll", create_wbemprox_thunks()).is_ok());
         ASSERT_TRUE(registry_->register_dll("wbemdisp.dll", create_wbemdisp_thunks()).is_ok());
         ASSERT_TRUE(registry_->register_dll("mmdevapi.dll", create_mmdevapi_thunks()).is_ok());
@@ -104,17 +102,6 @@ TEST_F(InprocServersTest, AmGetErrorTextAUnknownReturnsZero) {
     ASSERT_TRUE(handler.is_ok());
     (*handler.value())(m);
     EXPECT_EQ(return_value(), 0u);
-}
-
-TEST_F(InprocServersTest, D3DCompileReturnsENotImpl) {
-    set_args({0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
-    auto m = make_marshaler();
-    auto addr = registry_->get_thunk_address("d3dcompiler_47.dll", "D3DCompile");
-    ASSERT_TRUE(addr.is_ok());
-    auto handler = registry_->resolve_handler(addr.value());
-    ASSERT_TRUE(handler.is_ok());
-    (*handler.value())(m);
-    EXPECT_EQ(return_value(), 0x80004001u);
 }
 
 TEST_F(InprocServersTest, DevenumIsLoadable) {

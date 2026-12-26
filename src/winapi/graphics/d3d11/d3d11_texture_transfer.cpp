@@ -42,7 +42,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 // The host keeps a packed depth+stencil format as Metal's
 // Depth32Float_Stencil8: a float depth plane and a byte stencil plane. The
@@ -138,14 +138,14 @@ bool D3D11Manager::defer_staging_readback(
     // answer WAS_STILL_DRAWING (a06 gpu probe: DNW texture). The copy is
     // recorded now and folded into the shadow when the CPU next touches it.
     if (source.backend == nullptr || source.volume ||
-        is_packed_depth_stencil(source.desc.format) ||
+        dxgi_packed_depth_stencil(source.desc.format) ||
         dst_sub >= destination.subresources.size()) {
         return false;
     }
     auto readback = source.backend->readback_slice_async(src_mip, src_slice);
     if (readback == nullptr) return false;
     const auto format =
-        graphics::format_table(source.backend->desc().pixel_format);
+        ::vitreo::graphics::format_table(source.backend->desc().pixel_format);
     const u32 w = std::max(1u, source.desc.width >> src_mip);
     const u32 h = std::max(1u, source.desc.height >> src_mip);
     Texture2D::SubresourceStorage::PendingReadback pending{};
@@ -153,7 +153,7 @@ bool D3D11Manager::defer_staging_readback(
     // The guest layout's element: a block, or a pixel (half a host texel of
     // a packed 4:2:2 format, staging_bytes_per_pixel).
     pending.elem = format.is_compressed
-        ? graphics::compressed_block_bytes(source.backend->desc().pixel_format)
+        ? ::vitreo::graphics::compressed_block_bytes(source.backend->desc().pixel_format)
         : staging_bytes_per_pixel(source.desc.format, format.bytes_per_pixel);
     pending.level_row_bytes = static_cast<usize>(
         format.is_compressed ? (w + 3u) / 4u : w) * pending.elem;
@@ -247,9 +247,9 @@ bool D3D11Manager::update_texture_box(Texture2D& texture, u32 subresource,
     const u32 left = box[0], top = box[1], front = box[2];
     const u32 right = box[3], bottom = box[4], back = box[5];
     if (left >= right || top >= bottom || front >= back) return false;
-    const auto format = graphics::format_table(backend_format(dxgi_format));
+    const auto format = ::vitreo::graphics::format_table(backend_format(dxgi_format));
     const u32 block = format.is_compressed
-        ? graphics::compressed_block_bytes(backend_format(dxgi_format)) : 0u;
+        ? ::vitreo::graphics::compressed_block_bytes(backend_format(dxgi_format)) : 0u;
     const u32 elem = format.is_compressed ? block : format.bytes_per_pixel;
     if (elem == 0) return false;
     const auto physical = [&](u32 extent) {
@@ -308,4 +308,4 @@ bool D3D11Manager::update_texture_box(Texture2D& texture, u32 subresource,
     return ok;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

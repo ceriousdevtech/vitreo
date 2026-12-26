@@ -3,8 +3,8 @@
 ///        identically on native Windows and under Vitreo so the two can be
 ///        diffed exactly.
 ///
-/// Motivation: a game's *tuning* data — decay rates, age thresholds,
-/// interaction weights — arrives as text and becomes numbers through these
+/// Motivation: a game's *tuning* data -- decay rates, age thresholds,
+/// interaction weights -- arrives as text and becomes numbers through these
 /// functions. A parse that silently yields the wrong value produces wrong
 /// behaviour while every runtime value downstream looks perfectly well-formed,
 /// which is invisible to arithmetic and comparison testing. The Sims 3 layout
@@ -13,7 +13,7 @@
 ///
 /// Parsed doubles are printed as raw 64-bit patterns so a low-bit difference
 /// is as visible as a catastrophic one, and the item count from each *scanf is
-/// printed too — a conversion that silently matches nothing is the exact
+/// printed too -- a conversion that silently matches nothing is the exact
 /// failure mode that bug had.
 ///
 /// Build: i686-w64-mingw32-gcc -O1 -o crt_parse_runner.exe crt_parse_runner.c

@@ -11,9 +11,10 @@
 #include "winapi/kernel32/process/vectored_exception.hpp"
 #include "winapi/core/thunk_registry.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/thread/context64.hpp"
+#include "winapi/system/ntdll/thread/context64.hpp"
 #include <array>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -52,7 +53,7 @@ TEST(CallbackExceptionDispatchTest, DISABLED_CapturedVirtualUnwindReplay) {
         const auto function = std::strtoull(entry.c_str(), nullptr, 0);
         const auto pc = memory.read_u64(context + 0xf8).value();
         vitreo::GuestAddr handler = 0;
-        ASSERT_TRUE(vitreo::winapi::unwind_context64(m, base, pc, function,
+        ASSERT_TRUE(vitreo::winapi::unwind_context64(m, nullptr, base, pc, function,
             context, 0x10000, 0x10008, &handler, 0));
         char name[64]; std::snprintf(name, sizeof(name), "/native-unwind-%02u.bin", step);
         std::ifstream native(root + name, std::ios::binary);
@@ -329,8 +330,16 @@ TEST(CallbackExceptionDispatchTest, X64AssertionInterruptDispatchesAndResumes) {
 // (the CC itself, or the 03 byte of CD 03), with one parameter, 0. The
 // handler records what it saw, then resumes past the instruction.
 TEST(CallbackExceptionDispatchTest, BreakpointRecordAndContextMatchWindows) {
-    struct Case { bool is64; bool callback; bool two_byte; bool assertion = false; std::vector<vitreo::u8> prefix{}; };
-    const Case cases[] = {
+    struct Case {
+        bool is64;
+        bool callback;
+        bool two_byte;
+        bool assertion = false;
+        std::vector<vitreo::u8> prefix{};
+        std::optional<vitreo::u64> debug_service{};
+        bool skip_next = false;
+    };
+    std::vector<Case> cases = {
         {true, false, false}, {true, false, true}, {true, true, false}, {true, true, true},
         {false, false, false}, {false, false, true},
         {true, false, true, true}, {true, true, true, true},
@@ -354,25 +363,59 @@ TEST(CallbackExceptionDispatchTest, BreakpointRecordAndContextMatchWindows) {
         {true, false, true, true, {0x66, 0x67, 0x48}},
         {true, true, true, true, {0x66, 0x67, 0x48}},
     };
+    // Windows observations in tests/oracle_data/int2d_record_probe{32,64}.expected.
+    // Native x64 skips one byte for selectors 1, 3, 4, and 5. WoW64 delivers
+    // all of them. A nonzero RAX high half makes selector 3 take the VEH path.
+    for (bool is64 : {false, true}) {
+        for (bool callback : {false, true}) {
+            for (vitreo::u64 selector = 0; selector <= 6; ++selector) {
+                const bool skip = is64 && (selector == 1 || selector == 3 ||
+                                            selector == 4 || selector == 5);
+                cases.push_back({is64, callback, true, false, {}, selector, skip});
+            }
+            cases.push_back({is64, callback, true, false, {0x66, 0x67}, 0});
+            if (is64) {
+                cases.push_back({true, callback, true, false, {0x66, 0x67, 0x48},
+                                 0x1234567800000003ull});
+            }
+        }
+    }
     for (const Case& c : cases) {
         SCOPED_TRACE(std::string(c.is64 ? "x64" : "x86") + (c.callback ? " callback" : " loop") +
-                     (c.assertion ? " INT2C" : (c.two_byte ? " CD03" : " CC")));
+                     (c.debug_service ? " INT2D selector " + std::to_string(*c.debug_service)
+                                      : c.assertion ? " INT2C" : c.two_byte ? " CD03" : " CC"));
         constexpr vitreo::GuestAddr site = 0x21000;
         constexpr vitreo::GuestAddr handler_addr = 0x21100;
         constexpr vitreo::GuestAddr seen = 0x21200;  // addr, nparams, info0, ip
         const vitreo::u32 length = (c.two_byte ? 2u : 1u) + static_cast<vitreo::u32>(c.prefix.size());
         const vitreo::u32 resume = site + length;
+        vitreo::GuestAddr entry = site;
         vitreo::GuestMemory memory;
         ASSERT_TRUE(memory.map_region(0x20000, 0x10000,
             vitreo::MemoryProtection::ReadWrite).is_ok());
 
-        // int3 | int 3 ; mov eax,42 ; ret
         std::vector<vitreo::u8> code;
-        if (c.assertion) code = {0xcd, 0x2c};
-        else if (c.two_byte) code = {0xcd, 0x03}; else code = {0xcc};
-        code.insert(code.begin(), c.prefix.begin(), c.prefix.end());
-        code.insert(code.end(), {0xb8, 42, 0, 0, 0, 0xc3});
-        ASSERT_TRUE(memory.write_bytes(site, code.data(), code.size()).is_ok());
+        if (c.debug_service) {
+            // mov eax/rax,selector ; stc
+            code = c.is64 ? std::vector<vitreo::u8>{0x48, 0xb8}
+                          : std::vector<vitreo::u8>{0xb8};
+            for (unsigned byte = 0; byte < (c.is64 ? 8u : 4u); ++byte) {
+                code.push_back(static_cast<vitreo::u8>(*c.debug_service >> (8 * byte)));
+            }
+            code.push_back(0xf9);
+            entry -= code.size();
+        }
+        code.insert(code.end(), c.prefix.begin(), c.prefix.end());
+        if (c.debug_service) {
+            // int 2dh ; cmc ; mov eax,42 ; adc eax,0 ; ret
+            code.insert(code.end(), {0xcd, 0x2d, 0xf5, 0xb8, 42, 0, 0, 0, 0x83, 0xd0, 0, 0xc3});
+        } else {
+            if (c.assertion) code.insert(code.end(), {0xcd, 0x2c});
+            else if (c.two_byte) code.insert(code.end(), {0xcd, 0x03});
+            else code.push_back(0xcc);
+            code.insert(code.end(), {0xb8, 42, 0, 0, 0, 0xc3});
+        }
+        ASSERT_TRUE(memory.write_bytes(entry, code.data(), code.size()).is_ok());
         for (vitreo::u32 i = 0; i < 4; ++i) {
             ASSERT_TRUE(memory.write_u64(seen + 8 * i, 0xDEADBEEFDEADBEEFull).is_ok());
         }
@@ -393,11 +436,12 @@ TEST(CallbackExceptionDispatchTest, BreakpointRecordAndContextMatchWindows) {
                 0x48, 0x8b, 0x41, 0x08,                         // mov rax,[rcx+8] ContextRecord
                 0x48, 0x8b, 0x90, 0xf8, 0x00, 0x00, 0x00,       // mov rdx,[rax+F8h] Rip
                 0x48, 0x89, 0x14, 0x25, 0x18, 0x12, 0x02, 0x00, // mov [seen+18h],rdx
-                0x48, 0xc7, 0x80, 0xf8, 0x00, 0x00, 0x00,       // mov qword [rax+F8h],resume
-                r0, r1, r2, 0x00,
-                0xb8, 0xff, 0xff, 0xff, 0xff,                   // mov eax,-1
-                0xc3,
             };
+            if (!c.debug_service) {
+                // mov qword [rax+F8h],resume
+                handler.insert(handler.end(),
+                    {0x48, 0xc7, 0x80, 0xf8, 0x00, 0x00, 0x00, r0, r1, r2, 0x00});
+            }
         } else {
             handler = {
                 0x8b, 0x4c, 0x24, 0x04,                         // mov ecx,[esp+4]
@@ -411,12 +455,14 @@ TEST(CallbackExceptionDispatchTest, BreakpointRecordAndContextMatchWindows) {
                 0x8b, 0x41, 0x04,                               // mov eax,[ecx+4] ContextRecord
                 0x8b, 0x90, 0xb8, 0x00, 0x00, 0x00,             // mov edx,[eax+B8h] Eip
                 0x89, 0x15, 0x18, 0x12, 0x02, 0x00,             // mov [seen+18h],edx
-                0xc7, 0x80, 0xb8, 0x00, 0x00, 0x00,             // mov dword [eax+B8h],resume
-                r0, r1, r2, 0x00,
-                0xb8, 0xff, 0xff, 0xff, 0xff,                   // mov eax,-1
-                0xc3,
             };
+            if (!c.debug_service) {
+                // mov dword [eax+B8h],resume
+                handler.insert(handler.end(),
+                    {0xc7, 0x80, 0xb8, 0x00, 0x00, 0x00, r0, r1, r2, 0x00});
+            }
         }
+        handler.insert(handler.end(), {0xb8, 0xff, 0xff, 0xff, 0xff, 0xc3}); // mov eax,-1 ; ret
         ASSERT_TRUE(memory.write_bytes(handler_addr, handler.data(), handler.size()).is_ok());
 
         vitreo::winapi::clear_vectored_exception_handlers_for_test();
@@ -431,13 +477,14 @@ TEST(CallbackExceptionDispatchTest, BreakpointRecordAndContextMatchWindows) {
         }
         vitreo::winapi::ProcessManager process_mgr;
         vitreo::winapi::ThunkRegistry registry(0x70000000);
+        const int expected_exit = c.skip_next ? 43 : 42;
         if (c.callback) {
             bool completed = false;
-            EXPECT_EQ(run_guest_callback(cpu, memory, registry, process_mgr, site,
-                                         nullptr, 0, c.is64, &completed), 42u);
+            EXPECT_EQ(run_guest_callback(cpu, memory, registry, process_mgr, entry,
+                                         nullptr, 0, c.is64, &completed), expected_exit);
             EXPECT_TRUE(completed);
         } else {
-            cpu.rip = site;
+            cpu.rip = entry;
             if (c.is64) {
                 ASSERT_TRUE(memory.write_u64(cpu.sp(), PROCESS_RETURN_SENTINEL).is_ok());
             } else {
@@ -448,14 +495,24 @@ TEST(CallbackExceptionDispatchTest, BreakpointRecordAndContextMatchWindows) {
             config.max_instructions = 100;
             const auto result = run_execution_loop(cpu, memory, registry, process_mgr, config);
             EXPECT_TRUE(result.success) << result.error_message;
-            EXPECT_EQ(result.exit_code, 42);
+            EXPECT_EQ(result.exit_code, expected_exit);
         }
 
-        const vitreo::u64 mask = c.is64 ? ~0ull : 0xFFFFFFFFull;
-        EXPECT_EQ(memory.read_u64(seen).value() & mask, c.assertion ? site + c.prefix.size() : site + length - 1);       // ExceptionAddress
-        EXPECT_EQ(memory.read_u64(seen + 8).value() & 0xFFFFFFFFull, c.assertion ? 0u : 1u);         // NumberParameters
-        EXPECT_EQ(memory.read_u64(seen + 0x10).value() & mask, 0u);               // Information[0]
-        EXPECT_EQ(memory.read_u64(seen + 0x18).value() & mask, c.assertion ? site + c.prefix.size() : site + length - 1); // context IP
+        if (c.skip_next) {
+            for (unsigned i = 0; i < 4; ++i) {
+                EXPECT_EQ(memory.read_u64(seen + 8 * i).value(), 0xDEADBEEFDEADBEEFull);
+            }
+        } else {
+            const vitreo::u64 mask = c.is64 ? ~0ull : 0xFFFFFFFFull;
+            const vitreo::GuestAddr trap_ip =
+                c.assertion ? site + c.prefix.size() : resume - 1;
+            const vitreo::GuestAddr record_addr = c.debug_service ? resume + 1 : trap_ip;
+            const vitreo::GuestAddr context_ip = c.debug_service ? resume : trap_ip;
+            EXPECT_EQ(memory.read_u64(seen).value() & mask, record_addr);
+            EXPECT_EQ(memory.read_u32(seen + 8).value(), c.assertion ? 0u : 1u);
+            EXPECT_EQ(memory.read_u64(seen + 0x10).value() & mask, c.debug_service.value_or(0));
+            EXPECT_EQ(memory.read_u64(seen + 0x18).value() & mask, context_ip);
+        }
 
         EXPECT_TRUE(vitreo::winapi::remove_vectored_exception_handler(veh));
         vitreo::winapi::clear_vectored_exception_handlers_for_test();

@@ -5,12 +5,13 @@
 /// completion-handler worker. Split out of com_core.cpp.
 
 #include "com_core.hpp"
+#include "vitreo/case_fold.hpp"
 #include "com_wasapi_internal.hpp"
 #include "ole_guid_internal.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/com/ole32/task_memory.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -18,13 +19,14 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include <vitreo/winapi/hresult.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 namespace {
 
-constexpr u32 E_NOINTERFACE = 0x80004002;
-constexpr u32 E_OUTOFMEMORY = 0x8007000E;
+using hresult::E_NOINTERFACE;
+using hresult::E_OUTOFMEMORY;
 constexpr u32 E_NOTFOUND = 0x80070490u;
 #include "audio_async_contract.inc"
 
@@ -83,17 +85,24 @@ std::vector<ComCoreManager::AudioEndpointRef> ComCoreManager::audio_endpoints(
     return out;
 }
 
+bool ComCoreManager::render_endpoint_info(std::u16string& id, audio::PcmFormat& mix) const {
+    if (!m_audio_endpoint_available) return false;
+    id = AUDIO_RENDER_ENDPOINT_ID;
+    mix = {};
+    mix.sample_rate = MixWaveFormat::SAMPLES_PER_SEC;
+    mix.channels = MixWaveFormat::CHANNELS;
+    mix.bits_per_sample = MixWaveFormat::BITS_PER_SAMPLE;
+    mix.float_samples = true;
+    mix.channel_mask = MixWaveFormat::CHANNEL_MASK;
+    return true;
+}
+
 std::optional<ComCoreManager::AudioEndpointRef> ComCoreManager::capture_endpoint_by_id(
     std::string_view id) const {
     if (m_audio_capture == nullptr) return std::nullopt;
-    auto lower = [](std::string text) {
-        std::transform(text.begin(), text.end(), text.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return text;
-    };
-    const std::string wanted = lower(std::string(id));
+    const std::string wanted = ascii_to_lower(id);
     for (const auto& device : m_audio_capture->devices()) {
-        if (lower(audio::capture_endpoint_id(device.uid)) == wanted) {
+        if (ascii_to_lower(audio::capture_endpoint_id(device.uid)) == wanted) {
             return AudioEndpointRef{true, device.uid};
         }
     }
@@ -462,9 +471,7 @@ u32 ComCoreManager::activate_audio_interface_async(Marshaler& m) {
     }
     auto worker = m_thunks->get_thunk_address("ole32.dll", "Vitreo_AudioActivation_Worker");
     if (worker.is_err()) return com::E_NOTIMPL;
-    std::string device = name.value();
-    std::transform(device.begin(), device.end(), device.begin(),
-        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::string device = ascii_to_lower(name.value());
     // A capture device path: DEVINTERFACE_AUDIO_CAPTURE for the default
     // capture device, or \\?\SWD#MMDEVAPI#<endpoint id>#<capture class> for
     // one endpoint (measured: both activate; a bare endpoint id, or an endpoint
@@ -489,9 +496,8 @@ u32 ComCoreManager::activate_audio_interface_async(Marshaler& m) {
     }
     u32 result = com::S_OK;
     GuestAddr activated = 0;
-    if (!guid_equal(iid.value(), IID_IAUDIOCLIENT)) {
-        note_unimplemented_audio_client_version(iid.value(),
-                                                "mmdevapi!ActivateAudioInterfaceAsync");
+    if (!guid_equal(iid.value(), IID_IAUDIOCLIENT) && !is_audio_client2_iid(iid.value()) &&
+        !is_audio_client3_iid(iid.value())) {
         result = E_NOINTERFACE;
     } else if (params || device == kProcessAudioLoopback) {
         static std::once_flag once;
@@ -638,8 +644,10 @@ u32 ComCoreManager::mmdevice_activate(Marshaler& m) {
     }
     const auto iid = m.read_struct<Guid>(iid_ptr);
     if (iid.is_err()) return com::E_INVALIDARG;
-    if (!guid_equal(iid.value(), IID_IAUDIOCLIENT)) {
-        note_unimplemented_audio_client_version(iid.value(), "IMMDevice::Activate");
+    const u32 manager = activate_audio_session_manager(m, iid.value(), endpoint);
+    if (manager != E_NOINTERFACE) return manager;
+    if (!guid_equal(iid.value(), IID_IAUDIOCLIENT) && !is_audio_client2_iid(iid.value()) &&
+        !is_audio_client3_iid(iid.value())) {
         // IDirectSoundCapture(8) on a capture endpoint (Learn): the
         // DirectSound frontend is a separate module.
         constexpr Guid kIidDirectSoundCapture{
@@ -829,7 +837,7 @@ u32 ComCoreManager::property_store_get_value(Marshaler& m) {
         if (blob == 0) return E_OUTOFMEMORY;
         // VT_BLOB (65): BLOB{ ULONG cbSize; BYTE* pBlobData; } at the union,
         // so the size is at +8 and the pointer at the next pointer-aligned
-        // slot — +12 on x86, +16 on x64.
+        // slot -- +12 on x86, +16 on x64.
         const GuestAddr blob_ptr_field =
             value_ptr + (m.cpu_is_64bit() ? 16u : 12u);
         if (!write_endpoint_wave_format(m, blob) ||
@@ -927,4 +935,4 @@ u32 ComCoreManager::mmdevice_get_state(Marshaler& m) {
     return m.write_u32(out_ptr, state).is_ok() ? com::S_OK : com::E_INVALIDARG;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::ole32

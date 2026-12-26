@@ -7,8 +7,8 @@
 #include "core/memory/guest_memory.hpp"
 #include "core/pe/parser/pe_parser.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/module/module.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 #include "winapi/msvcrt/guest_accel.hpp"
 
 #include <algorithm>
@@ -97,14 +97,15 @@ void map_thunk_region(GuestMemory& memory, RuntimeContext& ctx,
     // host-dispatch gateway. This gives hook engines real instructions to copy
     // or patch while preserving a path from their trampoline to the original
     // host handler. Guest code that *reads* a resolved
-    // import's bytes — a browser helper does inline-hook detection
-    // (`cmp byte ptr [func], 0xEB`) on GetProcAddress'd functions — would
+    // import's bytes -- a browser helper does inline-hook detection
+    // (`cmp byte ptr [func], 0xEB`) on GetProcAddress'd functions -- would
     // fault on the unmapped region and spin in its relaunch loop. Map it
     // readable (zero-filled: 0x00 != 0xEB/0xE9, so the hook check reads "not
     // hooked"). Report it executable because these addresses are guest-visible
     // function pointers and Windows hook validators query their page protection.
     // Generous fixed size covers lazily-allocated missing-export thunks too.
-    constexpr u64 THUNK_REGION_MAP_SIZE = 0x200000;  // 2 MB (131072 thunks)
+    constexpr u64 THUNK_REGION_MAP_SIZE =
+        winapi::ThunkRegistry::kRegionReservedSize;  // 2 MB (131072 thunks)
     auto tr = memory.map_region(
         static_cast<GuestAddr>(ctx.thunk_registry.thunk_base()),
         static_cast<usize>(THUNK_REGION_MAP_SIZE),
@@ -167,7 +168,7 @@ void map_thunk_region(GuestMemory& memory, RuntimeContext& ctx,
     // interpreter for a "patched entry stub" instead of dispatching by
     // address.
     //
-    // 32-bit guests ONLY. guest_accel.cpp emits 32-bit x86 and reads the
+    // 32-bit guests only. guest_accel.cpp emits 32-bit x86 and reads the
     // TEB through fs (`mov eax, fs:[0x24]`, `mov eax, fs:[0]`), which is
     // the 32-bit TEB layout -- x64 puts the TEB at gs:[0x30] and decodes
     // those opcodes differently. Patching the `jmp rel32` sled into a

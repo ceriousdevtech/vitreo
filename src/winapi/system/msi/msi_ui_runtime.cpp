@@ -13,17 +13,18 @@
 /// window, the end dialog of INSTALLUILEVEL_ENDDIALOG) is Vitreo's own.
 
 #include "winapi/system/msi/msi_ui.hpp"
+#include "vitreo/case_fold.hpp"
 #include "winapi/system/msi/msi_engine.hpp"
 #include "winapi/system/msi/msi_features.hpp"
 #include "winapi/system/msi/msi_package.hpp"
 #include "winapi/system/msi/msi.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 namespace {
 
@@ -65,13 +66,6 @@ i64 field_int(const Record& r, u32 i) {
     return 0;
 }
 bool field_null(const Record& r, u32 i) { return i >= r.fields.size() || r.fields[i].kind == Record::Kind::Null; }
-
-bool iequals(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i)
-        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
-    return true;
-}
 
 bool is_int_text(const std::string& s) {
     if (s.empty()) return false;
@@ -204,7 +198,7 @@ struct InstallerUi::Impl {
 
     std::string control_text(Session& s, const LiveControl& c) {
         std::string text = s.format(c.text_template);
-        if (iequals(c.row.type, "Text") && (c.row.attributes & sdk::msidbControlAttributesFormatSize)) {
+        if (ascii_iequals(c.row.type, "Text") && (c.row.attributes & sdk::msidbControlAttributesFormatSize)) {
             std::string missing;
             auto sized = format_size_text(std::strtoll(text.c_str(), nullptr, 10), ui_text, &missing);
             // Windows shows its own diagnostic text here; Vitreo writes its own.
@@ -264,26 +258,40 @@ struct InstallerUi::Impl {
         c.enabled = (c.row.attributes & sdk::msidbControlAttributesEnabled) != 0;
         if (!spec) return;  // Billboard: no window of its own
         const std::string& t = c.row.type;
-        if (iequals(t, "Text") || iequals(t, "PushButton") || iequals(t, "CheckBox") || iequals(t, "GroupBox") ||
-            iequals(t, "RadioButtonGroup") || iequals(t, "Hyperlink") || iequals(t, "Bitmap") || iequals(t, "Icon") ||
-            iequals(t, "Line")) {
-            spec->text = wide(iequals(t, "Bitmap") || iequals(t, "Icon") ? s.format(c.text_template) : control_text(s, c));
+        if (ascii_iequals(t, "Text") || ascii_iequals(t, "PushButton") || ascii_iequals(t, "CheckBox") || ascii_iequals(t, "GroupBox") ||
+            ascii_iequals(t, "RadioButtonGroup") || ascii_iequals(t, "Hyperlink") || ascii_iequals(t, "Bitmap") || ascii_iequals(t, "Icon") ||
+            ascii_iequals(t, "Line")) {
+            spec->text = wide(ascii_iequals(t, "Bitmap") || ascii_iequals(t, "Icon") ? s.format(c.text_template) : control_text(s, c));
+            // A picture control (Bitmap, Icon, or a PushButton / CheckBox with
+            // the Bitmap or Icon attribute) whose Help column has a tooltip
+            // ("tooltip|help") carries the tooltip as its window text
+            // (measured, msi_spawn_modal.expected: BrowseDlg's Up button
+            // "Up one level", CancelDlg's Icon "Information icon"); without
+            // one it keeps the Binary name (BannerBitmap "WixUI_Bmp_Banner").
+            const bool picture = ascii_iequals(t, "Bitmap") || ascii_iequals(t, "Icon") ||
+                                 ((ascii_iequals(t, "PushButton") || ascii_iequals(t, "CheckBox")) &&
+                                  (c.row.attributes & (sdk::msidbControlAttributesBitmap | sdk::msidbControlAttributesIcon)));
+            if (picture) {
+                const std::string tooltip = c.row.help.substr(0, c.row.help.find('|'));
+                if (!tooltip.empty()) spec->text = wide(tooltip);
+            }
         }
         c.window = ws->create_control(d.window, *spec);
         if (c.window == 0) return;
         const u32 a = c.row.attributes;
-        if (spec->has_font) apply_font(s, c.window, c, iequals(t, "Text"));
-        if (iequals(t, "PushButton") || iequals(t, "CheckBox")) {
+        if (spec->has_font) apply_font(s, c.window, c, ascii_iequals(t, "Text"));
+        if (ascii_iequals(t, "PushButton") || ascii_iequals(t, "CheckBox")) {
             if (a & (sdk::msidbControlAttributesBitmap | sdk::msidbControlAttributesIcon)) {
                 if (const auto* b = binary(s, s.format(c.text_template)))
-                    ws->set_image(c.window, *b, (a & sdk::msidbControlAttributesIcon) != 0, icon_size(a));
+                    ws->set_image(c.window, *b, (a & sdk::msidbControlAttributesIcon) != 0, icon_size(a),
+                                  (a & sdk::msidbControlAttributesFixedSize) != 0);
             }
         }
-        if (iequals(t, "Bitmap") || iequals(t, "Icon")) {
-            if (const auto* b = binary(s, s.format(c.text_template))) ws->set_image(c.window, *b, iequals(t, "Icon"), icon_size(a));
+        if (ascii_iequals(t, "Bitmap") || ascii_iequals(t, "Icon")) {
+            if (const auto* b = binary(s, s.format(c.text_template))) ws->set_image(c.window, *b, ascii_iequals(t, "Icon"), icon_size(a), (a & sdk::msidbControlAttributesFixedSize) != 0);
         }
-        if (iequals(t, "ScrollableText")) ws->set_rich_text(c.window, c.text_template);
-        if (iequals(t, "CheckBox")) {
+        if (ascii_iequals(t, "ScrollableText")) ws->set_rich_text(c.window, c.text_template);
+        if (ascii_iequals(t, "CheckBox")) {
             const auto v = s.package() ? load_list_items(*s.package(), "CheckBox", c.property) : std::vector<ListItem>{};
             // Learn CheckBox table: the Value column (formatted at creation),
             // else the property's original value, else "1".
@@ -291,19 +299,19 @@ struct InstallerUi::Impl {
             if (c.checkbox_value.empty()) c.checkbox_value = "1";
             ws->set_checked(c.window, !s.property(c.property).empty());
         }
-        if (iequals(t, "RadioButtonGroup")) create_radio_buttons(s, d, c);
-        if (iequals(t, "ListBox") || iequals(t, "ComboBox") || iequals(t, "ListView")) {
+        if (ascii_iequals(t, "RadioButtonGroup")) create_radio_buttons(s, d, c);
+        if (ascii_iequals(t, "ListBox") || ascii_iequals(t, "ComboBox") || ascii_iequals(t, "ListView")) {
             if (s.package()) c.items = load_list_items(*s.package(), t, c.property);
             fill_items(s, c);
         }
-        if (iequals(t, "Edit") || iequals(t, "PathEdit") || iequals(t, "ComboBox")) {
-            if (!iequals(t, "ComboBox") || !(a & sdk::msidbControlAttributesComboList)) ws->set_text(c.window, wide(s.property(c.property)));
+        if (ascii_iequals(t, "Edit") || ascii_iequals(t, "PathEdit") || ascii_iequals(t, "ComboBox")) {
+            if (!ascii_iequals(t, "ComboBox") || !(a & sdk::msidbControlAttributesComboList)) ws->set_text(c.window, wide(s.property(c.property)));
         }
-        if (iequals(t, "MaskedEdit")) create_mask_segments(s, c, *spec);
-        if (iequals(t, "ProgressBar")) ws->set_progress(c.window, 0, static_cast<u32>(c.range));
-        if (iequals(t, "SelectionTree")) fill_tree(s, d, c);
-        if (iequals(t, "DirectoryList") || iequals(t, "DirectoryCombo")) fill_directory(s, c);
-        if (iequals(t, "VolumeSelectCombo") || iequals(t, "VolumeCostList")) fill_volumes(s, c);
+        if (ascii_iequals(t, "MaskedEdit")) create_mask_segments(s, c, *spec);
+        if (ascii_iequals(t, "ProgressBar")) ws->set_progress(c.window, 0, static_cast<u32>(c.range));
+        if (ascii_iequals(t, "SelectionTree")) fill_tree(s, d, c);
+        if (ascii_iequals(t, "DirectoryList") || ascii_iequals(t, "DirectoryCombo")) fill_directory(s, c);
+        if (ascii_iequals(t, "VolumeSelectCombo") || ascii_iequals(t, "VolumeCostList")) fill_volumes(s, c);
     }
 
     void create_radio_buttons(Session& s, LiveDialog& d, LiveControl& c) {
@@ -338,7 +346,8 @@ struct InstallerUi::Impl {
                 }
                 if (image)
                     if (const auto* bin = binary(s, s.format(it.text)))
-                        ws->set_image(w, *bin, (c.row.attributes & sdk::msidbControlAttributesIcon) != 0, icon_size(c.row.attributes));
+                        ws->set_image(w, *bin, (c.row.attributes & sdk::msidbControlAttributesIcon) != 0, icon_size(c.row.attributes),
+                                      (c.row.attributes & sdk::msidbControlAttributesFixedSize) != 0);
                 ws->set_checked(w, selected);
             }
             c.children.push_back(w);
@@ -565,7 +574,7 @@ struct InstallerUi::Impl {
     void fill_directory(Session& s, LiveControl& c) {
         const std::string path = with_slash(s.property(c.property));
         std::vector<std::pair<std::string, std::string>> items;
-        if (iequals(c.row.type, "DirectoryList")) {
+        if (ascii_iequals(c.row.type, "DirectoryList")) {
             if (hooks.list_folders)
                 for (const std::string& f : hooks.list_folders(s, path)) items.emplace_back(f, f);
             ws->set_items(c.window, items, c.selected);
@@ -582,7 +591,7 @@ struct InstallerUi::Impl {
             for (auto it = chain.rbegin(); it != chain.rend(); ++it) items.emplace_back(*it, *it);
             if (hooks.list_volumes)
                 for (const std::string& v : hooks.list_volumes(s))
-                    if (std::none_of(items.begin(), items.end(), [&](const auto& i) { return iequals(i.second, v); }))
+                    if (std::none_of(items.begin(), items.end(), [&](const auto& i) { return ascii_iequals(i.second, v); }))
                         items.emplace_back(v, v);
             ws->set_items(c.window, items, path);
         }
@@ -590,7 +599,7 @@ struct InstallerUi::Impl {
 
     void fill_volumes(Session& s, LiveControl& c) {
         std::vector<std::pair<std::string, std::string>> items;
-        if (iequals(c.row.type, "VolumeCostList")) {
+        if (ascii_iequals(c.row.type, "VolumeCostList")) {
             std::string missing;
             for (const VolumeCost& v : component_costs(s, "", install_state::kLocal)) {
                 const std::string req = format_size_text(v.cost / 512, ui_text, &missing).value_or(std::to_string(v.cost));
@@ -610,11 +619,11 @@ struct InstallerUi::Impl {
             if (c == nullptr) continue;
             for (const auto& [action, condition] : rows) {
                 if (!eval(s, condition).value_or(false)) continue;
-                if (iequals(action, "Hide")) c->visible = false;
-                else if (iequals(action, "Show")) c->visible = true;
-                else if (iequals(action, "Disable")) c->enabled = false;
-                else if (iequals(action, "Enable")) c->enabled = true;
-                else if (iequals(action, "Default")) set_default(d, control);
+                if (ascii_iequals(action, "Hide")) c->visible = false;
+                else if (ascii_iequals(action, "Show")) c->visible = true;
+                else if (ascii_iequals(action, "Disable")) c->enabled = false;
+                else if (ascii_iequals(action, "Enable")) c->enabled = true;
+                else if (ascii_iequals(action, "Default")) set_default(d, control);
             }
             sync_state(*c);
         }
@@ -640,14 +649,14 @@ struct InstallerUi::Impl {
         for (LiveControl& c : d.controls) {
             if (&c == changed || c.window == 0) continue;
             const std::string& t = c.row.type;
-            if (iequals(t, "Text") && !is_subscriber(d, c.row.name)) ws->set_text(c.window, wide(control_text(s, c)));
-            if (iequals(t, "CheckBox")) ws->set_checked(c.window, !s.property(c.property).empty());
-            if (iequals(t, "RadioButtonGroup"))
+            if (ascii_iequals(t, "Text") && !is_subscriber(d, c.row.name)) ws->set_text(c.window, wide(control_text(s, c)));
+            if (ascii_iequals(t, "CheckBox")) ws->set_checked(c.window, !s.property(c.property).empty());
+            if (ascii_iequals(t, "RadioButtonGroup"))
                 for (usize i = 0; i < c.children.size() && i < c.items.size(); ++i)
                     ws->set_checked(c.children[i], c.items[i].value == s.property(c.property));
-            if (iequals(t, "Edit") || iequals(t, "PathEdit")) ws->set_text(c.window, wide(s.property(c.property)));
-            if (iequals(t, "ListBox") || iequals(t, "ComboBox") || iequals(t, "ListView")) fill_items(s, c);
-            if (iequals(t, "DirectoryList") || iequals(t, "DirectoryCombo")) {
+            if (ascii_iequals(t, "Edit") || ascii_iequals(t, "PathEdit")) ws->set_text(c.window, wide(s.property(c.property)));
+            if (ascii_iequals(t, "ListBox") || ascii_iequals(t, "ComboBox") || ascii_iequals(t, "ListView")) fill_items(s, c);
+            if (ascii_iequals(t, "DirectoryList") || ascii_iequals(t, "DirectoryCombo")) {
                 c.property = resolve_property(s, c.row);
                 fill_directory(s, c);
             }
@@ -674,31 +683,31 @@ struct InstallerUi::Impl {
 
     void set_attribute(Session& s, LiveDialog& d, LiveControl& c, const std::string& attribute, const std::string& value,
                        const Record* progress) {
-        if (iequals(attribute, "Text")) {
+        if (ascii_iequals(attribute, "Text")) {
             if (c.window) ws->set_text(c.window, wide(value));
-        } else if (iequals(attribute, "Visible")) {
+        } else if (ascii_iequals(attribute, "Visible")) {
             c.visible = !value.empty() && value != "0";
             sync_state(c);
-        } else if (iequals(attribute, "Enabled") || iequals(attribute, "Enable")) {
+        } else if (ascii_iequals(attribute, "Enabled") || ascii_iequals(attribute, "Enable")) {
             c.enabled = !value.empty() && value != "0";
             sync_state(c);
-        } else if (iequals(attribute, "Progress")) {
+        } else if (ascii_iequals(attribute, "Progress")) {
             if (progress != nullptr) {
                 c.range = std::max<i64>(1, field_int(*progress, 2));
                 c.position = std::clamp<i64>(field_int(*progress, 1), 0, c.range);
             }
             if (c.window) ws->set_progress(c.window, static_cast<u32>(c.position), static_cast<u32>(c.range));
-        } else if (iequals(attribute, "TimeRemaining")) {
+        } else if (ascii_iequals(attribute, "TimeRemaining")) {
             if (c.window) ws->set_text(c.window, wide(value));
-        } else if (iequals(attribute, "BillboardName")) {
+        } else if (ascii_iequals(attribute, "BillboardName")) {
             show_billboard(s, d, c.row.name, value.empty() ? nullptr : &value);
-        } else if (iequals(attribute, "PropertyValue")) {
+        } else if (ascii_iequals(attribute, "PropertyValue")) {
             set_bound_property(s, d, c, value);
             refresh(s, d, nullptr);
-        } else if (iequals(attribute, "IndirectPropertyName") || iequals(attribute, "PropertyName")) {
+        } else if (ascii_iequals(attribute, "IndirectPropertyName") || ascii_iequals(attribute, "PropertyName")) {
             c.property = value;
             refresh(s, d, nullptr);
-        } else if (iequals(attribute, "Position")) {
+        } else if (ascii_iequals(attribute, "Position")) {
             // "x y width height" in installer units.
             i32 v[4] = {0, 0, 0, 0};
             if (std::sscanf(value.c_str(), "%d %d %d %d", &v[0], &v[1], &v[2], &v[3]) == 4 && c.window) {
@@ -714,7 +723,7 @@ struct InstallerUi::Impl {
 
     u32 show_billboard(Session& s, LiveDialog& d, const std::string& host, const std::string* billboard) {
         LiveControl* c = d.find(host);
-        if (c == nullptr || !iequals(c->row.type, "Billboard")) return 1627;
+        if (c == nullptr || !ascii_iequals(c->row.type, "Billboard")) return 1627;
         for (u64 w : d.billboard_windows) ws->destroy(w);
         d.billboard_windows.clear();
         d.billboard.clear();
@@ -755,12 +764,13 @@ struct InstallerUi::Impl {
         if (boards.empty()) return;
         std::stable_sort(boards.begin(), boards.end());
         for (LiveControl& c : d.controls)
-            if (iequals(c.row.type, "Billboard")) show_billboard(s, d, c.row.name, &boards.front().second);
+            if (ascii_iequals(c.row.type, "Billboard")) show_billboard(s, d, c.row.name, &boards.front().second);
     }
 
     // -- creating and destroying dialogs ------------------------------------------------------
 
-    std::unique_ptr<LiveDialog> create_dialog(Session& s, const std::string& name, u64 owner, bool preview) {
+    std::unique_ptr<LiveDialog> create_dialog(Session& s, const std::string& name, u64 owner, bool preview,
+                                              bool spawned = false) {
         cache(s);
         if (s.package() == nullptr) return nullptr;
         auto model = load_dialog(*s.package(), name);
@@ -769,7 +779,7 @@ struct InstallerUi::Impl {
         d->model = std::move(*model);
         d->preview = preview;
         d->default_control = d->model.is_error_dialog() ? std::string() : d->model.row.default_control;
-        DialogWindowSpec spec = dialog_window_spec(d->model.row, scale());
+        DialogWindowSpec spec = dialog_window_spec(d->model.row, scale(), spawned);
         spec.title = wide(s.format(d->model.row.title));
         if (spec.title.empty() && !caption.empty()) spec.title = wide(caption);
         d->window = ws->create_dialog(spec, owner);
@@ -827,8 +837,7 @@ struct InstallerUi::Impl {
         auto it = d.model.events.find(control);
         Outcome out;
         if (it == d.model.events.end()) return out;
-        const auto chosen = select_control_events(it->second, [&](const std::string& c) { return eval(s, c); });
-        for (const ControlEventRow& r : chosen) {
+        publish_control_events(it->second, [&](const std::string& c) { return eval(s, c); }, [&](const ControlEventRow& r) {
             const std::string raw = r.event;
             const std::string event = s.format(raw);
             // [Prop] events: the property name is the Event cell itself.
@@ -839,13 +848,14 @@ struct InstallerUi::Impl {
                     d.snapshot[prop] = s.has_property(prop) ? std::optional(s.property(prop)) : std::nullopt;
                 s.set_property(prop, arg);
                 refresh(s, d, nullptr);
-                continue;
+                return true;
             }
             const std::string arg = s.format(r.argument);
             Outcome step = run_event(s, d, event, arg, r);
-            if (step.kind == Outcome::Kind::Blocked) return out;  // "blocks further ControlEvents"
+            if (step.kind == Outcome::Kind::Blocked) return false;  // "blocks further ControlEvents"
             if (step.kind != Outcome::Kind::None) out = step;
-        }
+            return true;
+        });
         return out;
     }
 
@@ -895,9 +905,9 @@ struct InstallerUi::Impl {
             recompute_states(s);
             refresh(s, d, nullptr);
             for (LiveControl& c : d.controls)
-                if (iequals(c.row.type, "SelectionTree")) fill_tree(s, d, c);
+                if (ascii_iequals(c.row.type, "SelectionTree")) fill_tree(s, d, c);
         } else if (event == "Reinstall") {
-            // REINSTALL takes ALL or a comma-separated feature list.
+            // REINSTALL takes all or a comma-separated feature list.
             std::string v = s.property("REINSTALL");
             if (arg == "ALL" || v == "ALL") v = "ALL";
             else v = v.empty() ? arg : v + "," + arg;
@@ -961,7 +971,7 @@ struct InstallerUi::Impl {
 
     void directory_event(Session& s, LiveDialog& d, const std::string& event) {
         for (LiveControl& c : d.controls) {
-            if (!iequals(c.row.type, "DirectoryList")) continue;
+            if (!ascii_iequals(c.row.type, "DirectoryList")) continue;
             const std::string path = with_slash(s.property(c.property));
             if (event == "DirectoryListUp") {
                 s.set_property(c.property, parent_of(path));
@@ -1008,7 +1018,7 @@ struct InstallerUi::Impl {
         const std::string& t = c->row.type;
         if (in.kind == UiInput::Kind::Activated) {
             if (!c->enabled) return {};
-            if (iequals(t, "CheckBox")) {
+            if (ascii_iequals(t, "CheckBox")) {
                 const bool now = s.property(c->property).empty();
                 set_bound_property(s, d, *c, now ? c->checkbox_value : std::string());
                 ws->set_checked(c->window, now);
@@ -1017,22 +1027,22 @@ struct InstallerUi::Impl {
             return run_events(s, d, c->row.name);
         }
         if (in.kind == UiInput::Kind::Changed) {
-            if (iequals(t, "SelectionTree")) {
+            if (ascii_iequals(t, "SelectionTree")) {
                 tree_pick(s, d, *c, in.value);
                 return run_events(s, d, c->row.name);
             }
-            if (iequals(t, "RadioButtonGroup")) {
+            if (ascii_iequals(t, "RadioButtonGroup")) {
                 for (usize i = 0; i < c->children.size(); ++i)
                     if (c->children[i] == in.window && i < c->items.size()) {
                         set_bound_property(s, d, *c, c->items[i].value);
                         for (usize k = 0; k < c->children.size(); ++k) ws->set_checked(c->children[k], k == i);
                     }
-            } else if (iequals(t, "MaskedEdit")) {
+            } else if (ascii_iequals(t, "MaskedEdit")) {
                 for (usize i = 0; i < c->children.size(); ++i)
                     if (c->children[i] == in.window)
                         set_bound_property(s, d, *c, mask_value(*c, i, in.value, mask_parts[c]));
-            } else if (iequals(t, "Edit") || iequals(t, "PathEdit") || iequals(t, "ComboBox") || iequals(t, "ListBox") ||
-                       iequals(t, "ListView") || iequals(t, "DirectoryCombo") || iequals(t, "VolumeSelectCombo")) {
+            } else if (ascii_iequals(t, "Edit") || ascii_iequals(t, "PathEdit") || ascii_iequals(t, "ComboBox") || ascii_iequals(t, "ListBox") ||
+                       ascii_iequals(t, "ListView") || ascii_iequals(t, "DirectoryCombo") || ascii_iequals(t, "VolumeSelectCombo")) {
                 std::string v = in.value;
                 if (c->limit && *c->limit > 0 && static_cast<i64>(v.size()) > *c->limit) v.resize(static_cast<usize>(*c->limit));
                 set_bound_property(s, d, *c, v);
@@ -1041,12 +1051,12 @@ struct InstallerUi::Impl {
             return {};
         }
         if (in.kind == UiInput::Kind::Selected) {
-            if (iequals(t, "SelectionTree")) {
+            if (ascii_iequals(t, "SelectionTree")) {
                 c->selected = in.value;
                 publish_selection(s, d, *c);
                 return run_events(s, d, c->row.name);
             }
-            if (iequals(t, "DirectoryList")) {
+            if (ascii_iequals(t, "DirectoryList")) {
                 c->selected = in.value;
                 publish(s, d, "IgnoreChange", in.value);
             }
@@ -1067,19 +1077,28 @@ struct InstallerUi::Impl {
     }
 
     Outcome run_child(Session& s, LiveDialog& parent, const std::string& name, std::optional<std::string> wait) {
-        auto child = create_dialog(s, name, parent.window, false);
+        const u64 focus = ws->focused();  // before the child's controls take it
+        auto child = create_dialog(s, name, parent.window, false, true);
         if (!child) {
             log_unimplemented("SpawnDialog", "dialog " + name + " missing or could not be created");
             return {};
         }
         child->wait_condition = std::move(wait);
         notify_show_dialog(s, name);
+        // A spawned dialog is modal to its owner (measured,
+        // tools/oracle_probe/msi_spawn_modal.expected): the owner dialog is
+        // disabled (its controls keep their own state) while the child is
+        // the active window; on return the owner is enabled again, active,
+        // and the focus is back on the control that had it.
+        ws->set_enabled(parent.window, false);
         ws->show_dialog(child->window, child->model.row.hcenter, child->model.row.vcenter, true);
         stack.push_back(std::move(child));
         LiveDialog& ref = *stack.back();
         const Outcome o = modal_loop(s, ref);
+        ws->set_enabled(parent.window, true);
         destroy_dialog(stack.back());
         stack.pop_back();
+        if (focus != 0) ws->set_focus(focus);
         return o;
     }
 
@@ -1406,7 +1425,7 @@ struct InstallerUi::Impl {
         auto d = create_dialog(s, name, stack.empty() ? ui_process_state(mgr).owner : stack.back()->window, false);
         if (!d) return 0;
         for (LiveControl& c : d->controls) {
-            if (!iequals(c.row.type, "ListBox") || c.property != "FileInUseProcess") continue;
+            if (!ascii_iequals(c.row.type, "ListBox") || c.property != "FileInUseProcess") continue;
             std::vector<std::pair<std::string, std::string>> items;
             for (u32 i = 1; i + 1 <= r.count(); i += 2) {
                 const std::string proc = field_text(r, i), title = field_text(r, i + 1);
@@ -1435,7 +1454,7 @@ struct InstallerUi::Impl {
         const std::string text = s.format_record(r);
         if (base == sdk::INSTALLUILEVEL_FULL || base == sdk::INSTALLUILEVEL_REDUCED || base == sdk::INSTALLUILEVEL_DEFAULT)
             return error_dialog(s, type, text);
-        // Basic UI: "Displays built-in error dialog boxes" — a message box;
+        // Basic UI: "Displays built-in error dialog boxes" -- a message box;
         // PROGRESSONLY shows none.
         if (level & sdk::INSTALLUILEVEL_PROGRESSONLY) return 0;
         if (!ws) return 0;

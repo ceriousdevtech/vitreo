@@ -1,0 +1,12 @@
+create hr=00000000
+GetNetworks hr=00000000
+Next(1) hr=00000000 fetched=1 out=object
+Next(1) hr=00000000 fetched=1 out=object
+Next(1) hr=00000000 fetched=1 out=object
+Next(1) hr=00000000 fetched=1 out=object
+Next(1) hr=00000000 fetched=1 out=object
+Next(1) hr=00000000 fetched=1 out=object
+Next(1) hr=00000000 fetched=1 out=object
+Next(1) hr=00000000 fetched=1 out=object
+Conn Next(1) hr=00000000 fetched=1 out=object
+Conn Next(1) hr=00000001 fetched=0 out=NULL

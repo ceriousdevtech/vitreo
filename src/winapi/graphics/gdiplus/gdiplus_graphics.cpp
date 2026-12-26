@@ -4,11 +4,10 @@
 /// rendering state, world/page transforms, TransformPoints, Save/Restore,
 /// containers, GetDC/ReleaseDC.
 ///
-/// Contract: GdiPlusFlat.h, GdiPlusInit.h, GdiPlusEnums.h, the Learn
-/// Graphics class pages, and every value Learn leaves open measured on
-/// winoracle by tools/oracle_probe/gdiplus_graphics_probe.c (x64:
-/// .expected, x86: .x86.expected). Quoted probe lines name the case.
-/// Notes and gaps: .docs/contracts/gdiplus/graphics.md.
+/// Contract: GdiPlusFlat.h, GdiPlusInit.h, GdiPlusEnums.h, the Learn Graphics
+/// class pages, and every value Learn leaves open measured on winoracle by
+/// tools/oracle_probe/gdiplus_graphics_probe.c (x64: .expected, x86:
+/// .x86.expected). Quoted probe lines name the case.
 
 #include "winapi/graphics/gdiplus/gdiplus_graphics.hpp"
 #include "winapi/graphics/gdiplus/gdiplus.hpp"
@@ -24,7 +23,7 @@
 #include <mutex>
 #include <unordered_map>
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 // ---- Transform math --------------------------------------------------------
 
@@ -285,7 +284,7 @@ GraphicsState container_state(const GpGraphics& g, const Affine& base) {
 }
 
 /// GdipBeginContainer2: container coordinates take the enclosing world
-/// transform's (and enclosing containers') linear part but NOT the page
+/// transform's (and enclosing containers') linear part but not the page
 /// unit/scale, anchored at the enclosing world origin's device point,
 /// pixel offset included (probe "c2 outer scale2,3", "c2 outer inch",
 /// "c2 outer inch T5,6", "c2 outer pom half", "nested c2").
@@ -338,7 +337,9 @@ bool gdiplus_started(const GdiplusManager& mgr) {
     return it != startup_states().end() && !it->second.tokens.empty();
 }
 
-void register_graphics(GdiplusManager& mgr, HandlerMap& map) {
+namespace {
+
+void register_startup_and_graphics_lifetime(GdiplusManager& mgr, HandlerMap& map) {
     {
         // A fresh handler table is a fresh gdiplus.dll instance.
         std::lock_guard lock(startup_mutex());
@@ -347,7 +348,6 @@ void register_graphics(GdiplusManager& mgr, HandlerMap& map) {
     auto graphics = [&mgr](Marshaler& m, usize index) {
         return mgr.objects().get<GpGraphics>(handle_arg(m, index));
     };
-    auto arg_i32 = [](Marshaler& m, usize index) { return static_cast<i32>(m.arg(index)); };
 
     // ---- Startup / shutdown (GdiPlusInit.h) ----
 
@@ -573,6 +573,13 @@ void register_graphics(GdiplusManager& mgr, HandlerMap& map) {
         g->hdc_out = false;
         write_status(m, s);
     };
+}
+
+void register_rendering_state(GdiplusManager& mgr, HandlerMap& map) {
+    auto graphics = [&mgr](Marshaler& m, usize index) {
+        return mgr.objects().get<GpGraphics>(handle_arg(m, index));
+    };
+    auto arg_i32 = [](Marshaler& m, usize index) { return static_cast<i32>(m.arg(index)); };
 
     // ---- Rendering state ----
 
@@ -709,6 +716,13 @@ void register_graphics(GdiplusManager& mgr, HandlerMap& map) {
         g->state.page_scale = 1.0f;
         write_status(m, Status::Ok);
     };
+}
+
+void register_world_transforms(GdiplusManager& mgr, HandlerMap& map) {
+    auto graphics = [&mgr](Marshaler& m, usize index) {
+        return mgr.objects().get<GpGraphics>(handle_arg(m, index));
+    };
+    auto arg_i32 = [](Marshaler& m, usize index) { return static_cast<i32>(m.arg(index)); };
 
     // ---- World transform ----
 
@@ -830,6 +844,13 @@ void register_graphics(GdiplusManager& mgr, HandlerMap& map) {
     };
     map["GdipTransformPoints"] = transform_points(false);
     map["GdipTransformPointsI"] = transform_points(true);
+}
+
+void register_graphics_containers(GdiplusManager& mgr, HandlerMap& map) {
+    auto graphics = [&mgr](Marshaler& m, usize index) {
+        return mgr.objects().get<GpGraphics>(handle_arg(m, index));
+    };
+    auto arg_i32 = [](Marshaler& m, usize index) { return static_cast<i32>(m.arg(index)); };
 
     // ---- Save / Restore / containers ----
 
@@ -963,6 +984,15 @@ void register_graphics(GdiplusManager& mgr, HandlerMap& map) {
         log_unimplemented("GdipPlayTSClientRecord", "Terminal Services client record playback");
         write_status(m, Status::NotImplemented);
     };
+}
+
+} // namespace
+
+void register_graphics(GdiplusManager& mgr, HandlerMap& map) {
+    register_startup_and_graphics_lifetime(mgr, map);
+    register_rendering_state(mgr, map);
+    register_world_transforms(mgr, map);
+    register_graphics_containers(mgr, map);
 }
 
 }  // namespace vitreo::winapi::gdip

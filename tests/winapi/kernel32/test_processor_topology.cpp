@@ -78,13 +78,15 @@ TEST_P(ProcessorTopologyTest, LegacyRecords) {
         EXPECT_EQ(rd32(bytes, o + relation_at), 2u);
         EXPECT_EQ(bytes[o + union_at], level);
         EXPECT_EQ(bytes[o + union_at + 1], assoc);
-        EXPECT_EQ(rd16(bytes, o + union_at + 2), 128u);
+        EXPECT_EQ(rd16(bytes, o + union_at + 2), 64u);   // LineSize: kReportedCacheLineBytes
         EXPECT_EQ(rd32(bytes, o + union_at + 4), cache_bytes);
         EXPECT_EQ(rd32(bytes, o + union_at + 8), type);
     };
-    cache(1, 0x1, 1, 8, 65536, 2);
-    cache(2, 0x1, 1, 8, 131072, 1);
-    cache(3, 0xF, 2, 16, 4194304, 0);
+    // Every core reports the performance class's caches (CPUID leaf 4 is
+    // the same on every core); the E cluster still shares its own L2.
+    cache(1, 0x1, 1, 8, 131072, 2);
+    cache(2, 0x1, 1, 8, 196608, 1);
+    cache(3, 0xF, 2, 16, 16777216, 0);
     const usize last = bytes.size() - size;
     EXPECT_EQ(rd32(bytes, last - size + relation_at), 3u);  // package
     EXPECT_EQ(rdptr(bytes, last - size, wide()), 0x3FFFu);
@@ -128,7 +130,7 @@ TEST_P(ProcessorTopologyTest, ExtendedRecordsPerRelationship) {
     EXPECT_EQ(p_l2.size, cache_size());
     EXPECT_EQ(caches[p_l2.at + 8], 2u);
     EXPECT_EQ(caches[p_l2.at + 9], 16u);
-    EXPECT_EQ(rd16(caches, p_l2.at + 10), 128u);
+    EXPECT_EQ(rd16(caches, p_l2.at + 10), 64u);   // LineSize: kReportedCacheLineBytes
     EXPECT_EQ(rd32(caches, p_l2.at + 12), 16777216u);
     EXPECT_EQ(rd32(caches, p_l2.at + 16), 0u);  // CacheUnified
     EXPECT_EQ(rd16(caches, p_l2.at + 38), 1u);

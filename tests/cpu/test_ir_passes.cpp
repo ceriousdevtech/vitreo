@@ -8,6 +8,7 @@
 /// In particular, a faulting operation between a flag definition and a later
 /// overwrite must still expose the preceding instruction's architectural flags.
 
+#include "core/cpu/jit/core_jit_switches.hpp"
 #include <gtest/gtest.h>
 
 #include <string>
@@ -90,7 +91,7 @@ TEST(IrPasses, NeverKillsAcrossAFaultingOp) {
     IrBuilder b(block);
     const u32 first = emit_alu(b, kRip0, FlagState::FlagOp::Add32);
 
-    // Stand in for `MOV [mem], eax` — the exact shape `classify()` calls
+    // Stand in for `MOV [mem], eax` -- the exact shape `classify()` calls
     // Neutral and the stencil scan walks straight past.
     b.set_rip(kRip1);
     const ValueId v = b.gpr_read(kEax);
@@ -108,7 +109,7 @@ TEST(IrPasses, NeverKillsAcrossAFaultingOp) {
     EXPECT_TRUE(verify(block, &why)) << why;
 }
 
-// A faulting op AFTER the killer is irrelevant to the earlier definition.
+// A faulting op after the killer is irrelevant to the earlier definition.
 TEST(IrPasses, KillsWhenTheFaultingOpIsAfterTheKiller) {
     IrBlock block;
     block.entry_rip = kRip0;
@@ -200,8 +201,8 @@ TEST(IrPasses, HandlesBlocksWithNoFlagDefinitions) {
     EXPECT_TRUE(verify(block, &why)) << why;
 }
 
-// The pass must leave a definition alone if it is already dead — including one
-// the frontend marked dead itself — rather than double-counting it.
+// The pass must leave a definition alone if it is already dead -- including one
+// the frontend marked dead itself -- rather than double-counting it.
 TEST(IrPasses, DoesNotRecountAnAlreadyDeadDefinition) {
     IrBlock block;
     block.entry_rip = kRip0;
@@ -268,7 +269,7 @@ TEST(IrPasses, KillsAnEarlierDefinitionEvenWhenTheBlockBranches) {
 
 // THE hole the merge edge exposed. An ordinary `DefFlags` never reads the
 // definition it overwrites, so scanning strictly BETWEEN a definition and its
-// killer was correct — until CF-preserving records arrived. `INC` overwrites
+// killer was correct -- until CF-preserving records arrived. `INC` overwrites
 // the flags AND inherits their CF, so the killer is itself a use.
 //
 // With an exclusive scan, `ADD ; INC` marked the ADD's record dead and the INC
@@ -353,7 +354,7 @@ TEST(IrPasses, VerifierRejectsASecondFlagsIn) {
 
 // Killing a CF-preserving definition must drop its merge edge with the record.
 // A merge edge on a `None` record claims an inheritance that does not exist,
-// and the verifier rejects it — which is how this was found: `inc eax ;
+// and the verifier rejects it -- which is how this was found: `inc eax ;
 // add eax,ecx` declined as `verifier-rejected` on a real guest, i.e. the pass
 // bug cost coverage rather than producing a wrong carry.
 TEST(IrPasses, KillingACfPreservingDefinitionDropsItsMergeEdge) {
@@ -676,7 +677,7 @@ TEST(IrPasses, RecordsThatRetireOverlaysOwnCfAndOfInTheMaterializer) {
         }
     }
     EXPECT_GT(owned, 20u);
-    // The records the frontend pairs with an overlay must NOT be listed.
+    // The records the frontend pairs with an overlay must not be listed.
     EXPECT_FALSE(record_owns_cf_and_of(F::Shl64));
     EXPECT_FALSE(record_owns_cf_and_of(F::Shr64));
     EXPECT_FALSE(record_owns_cf_and_of(F::Sar64));
@@ -811,8 +812,9 @@ TEST(IrPasses, OverlayObservedBeforeItsKillerIsKept) {
     }
     // A later SHL's record does not own CF: its own overlay retires it, but
     // the record alone never does, so the first overlay is only dead because
-    // the second exists -- and this pass, deliberately, does not reason that
-    // far. Both stay.
+    // the second exists. VITREO_JIT_IR_OVERLAY_CHAIN reasons exactly that far
+    // (nothing reads, faults or exits between the two writes): one goes.
+    // Without it both stay.
     {
         IrBlock block;
         block.entry_rip = kRip0;
@@ -822,7 +824,27 @@ TEST(IrPasses, OverlayObservedBeforeItsKillerIsKept) {
         emit_shl5(b, kRip1);
         PassStats stats;
         eliminate_dead_flags(block, stats, false);
-        EXPECT_EQ(eliminate_dead_overlays(block, stats), 0u);
+        const bool chain =
+            vitreo::switches::core_jit::jit_ir_overlay_chain.read_now();
+        EXPECT_EQ(eliminate_dead_overlays(block, stats), chain ? 1u : 0u);
+        EXPECT_EQ(count_op(block, Op::SetCf), chain ? 1u : 2u);
+    }
+    // Chained: a fault between the two writes still observes the first.
+    {
+        const bool chain =
+            vitreo::switches::core_jit::jit_ir_overlay_chain.read_now();
+        IrBlock block;
+        block.entry_rip = kRip0;
+        block.is_64bit = true;
+        IrBuilder b(block);
+        emit_shl5(b, kRip0);
+        b.set_rip(kRip1);
+        const ValueId p = b.gpr_read(kRcx);
+        (void)b.load(Type::I64, p, FaultState::RipAndFlags);
+        emit_shl5(b, kRip2);
+        PassStats stats;
+        eliminate_dead_flags(block, stats, false);
+        EXPECT_EQ(eliminate_dead_overlays(block, stats), 0u) << "chain=" << chain;
         EXPECT_EQ(count_op(block, Op::SetCf), 2u);
     }
     // 32-bit blocks are left to their own emitters.

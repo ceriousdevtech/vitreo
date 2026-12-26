@@ -75,7 +75,7 @@ public:
     }
 
     /// NUL-terminated szName / szDisk string. Returns false if the terminator
-    /// is not inside the image — a cabinet that runs off the end mid-name is
+    /// is not inside the image -- a cabinet that runs off the end mid-name is
     /// truncated, and the partial name must not be handed back as a success.
     [[nodiscard]] bool string_(std::string& out) {
         const usize start = offset_;
@@ -331,7 +331,7 @@ Result<std::vector<u8>, Error> Cabinet::extract_folder(usize folder_index) const
             break;
         }
         case CompressionType::Quantum:
-            // Fail honestly rather than returning the compressed bytes.
+            // Fail rather than returning the compressed bytes.
             return R::err(Error::NotSupported);
     }
 
@@ -379,7 +379,7 @@ Result<std::vector<u8>, Error> Cabinet::extract_file_by_name(std::string_view na
 const FileEntry* Cabinet::find_file(std::string_view name) const {
     // Byte-exact comparison. CFFILE names are codepage bytes unless
     // _A_NAME_IS_UTF is set, so there is no case folding this layer can do
-    // correctly without knowing the codepage — that belongs to the caller.
+    // correctly without knowing the codepage -- that belongs to the caller.
     for (const FileEntry& e : files_) {
         if (e.name == name) return &e;
     }

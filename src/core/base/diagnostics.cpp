@@ -3,11 +3,16 @@
 ///        include/vitreo/diagnostics.hpp.
 
 #include <vitreo/diagnostics.hpp>
+#include <vitreo/diagnostics/hang_dump_sections.hpp>
+
+#include "core/base/core_base_switches.hpp"
 
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
+#include <vector>
 
 #if defined(__APPLE__)
 #include <pthread.h>
@@ -19,11 +24,43 @@ namespace {
 /// The hook is genuinely process-global: it is read from guest threads at
 /// arbitrary points, including from a JIT fault handler, so it is stored as an
 /// atomic rather than guarded by a lock that a fault path could not take.
-/// Relaxed ordering is sufficient — the pointer is installed once at startup,
+/// Relaxed ordering is sufficient -- the pointer is installed once at startup,
 /// and a dump that raced with installation would simply be the no-op.
 std::atomic<HostcallDumpFn> g_hostcall_dump{nullptr};
 
+using HangDumpSection = void (*)(std::FILE*);
+
+struct HangDumpRegistry {
+    std::mutex mutex;
+    std::vector<HangDumpSection> sections;
+};
+
+HangDumpRegistry& hang_dump_registry() {
+    static HangDumpRegistry registry;
+    return registry;
+}
+
 } // namespace
+
+void register_hang_dump_section(void (*section)(std::FILE*)) {
+    if (section == nullptr) return;
+    auto& registry = hang_dump_registry();
+    std::lock_guard lock(registry.mutex);
+    registry.sections.push_back(section);
+}
+
+void write_hang_dump_sections(std::FILE* additional_output) {
+    auto& registry = hang_dump_registry();
+    std::vector<HangDumpSection> sections;
+    {
+        std::lock_guard lock(registry.mutex);
+        sections = registry.sections;
+    }
+    for (auto section : sections) {
+        if (additional_output != nullptr) section(additional_output);
+        section(stderr);
+    }
+}
 
 void set_hostcall_dump(HostcallDumpFn fn) noexcept {
     g_hostcall_dump.store(fn, std::memory_order_relaxed);
@@ -63,8 +100,8 @@ bool trace_milestone_reached() noexcept {
 void enter_module_init() noexcept { ++t_module_init_depth; }
 
 void leave_module_init() noexcept {
-    // Clamped at zero so an unbalanced leave — a guest that longjmps out of
-    // DllMain, say — cannot drive the depth negative and disable the gate for
+    // Clamped at zero so an unbalanced leave -- a guest that longjmps out of
+    // DllMain, say -- cannot drive the depth negative and disable the gate for
     // the rest of the thread's life.
     if (t_module_init_depth > 0) --t_module_init_depth;
 }
@@ -284,10 +321,9 @@ void phase_maybe_heartbeat() noexcept {
     // ~33 % of a 15 s window is resolvable and every configuration looks
     // identical. VITREO_HEARTBEAT_MS tightens it for measurement runs.
     static const u64 s_period_ns = [] {
-        if (const char* e = std::getenv("VITREO_HEARTBEAT_MS")) {
-            const long v = std::strtol(e, nullptr, 10);
-            if (v > 0) return static_cast<u64>(v) * 1000000ull;
-        }
+        const long v =
+            static_cast<long>(switches::core_base::heartbeat_ms.value_i64());
+        if (v > 0) return static_cast<u64>(v) * 1000000ull;
         return 5000000000ull;
     }();
     const u64 slot = elapsed_ns / s_period_ns;

@@ -8,56 +8,22 @@
 #include "windowing/messages/message_queue.hpp"
 #include "windowing/messages/message_types.hpp"
 #include "core/memory/guest_memory.hpp"
+#include "winapi/user32/windows/nc_hit_test.hpp"
+#include "winapi/user32/windows/thread_scratch.hpp"
 
 #include <functional>
+#include <optional>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-    class GdiManager;
+namespace vitreo::winapi::inline user32 {
     class MessageSendManager;
     class WindowClassManager;
     class WindowManager;
     class PaintingManager;
+    class DialogManager;
 }
 
-namespace vitreo::winapi {
-
-class Marshaler;
-
-// Hit test results
-namespace HT {
-    constexpr u64 ERROR_VAL   = static_cast<u64>(-2); // HTERROR
-    constexpr u64 TRANSPARENT = static_cast<u64>(-1); // HTTRANSPARENT
-    constexpr u64 NOWHERE     = 0;
-    constexpr u64 CLIENT      = 1;
-    constexpr u64 CAPTION     = 2;
-    constexpr u64 SYSMENU     = 3;
-    constexpr u64 GROWBOX     = 4;   // == HTSIZE
-    constexpr u64 MENU        = 5;
-    constexpr u64 HSCROLL     = 6;
-    constexpr u64 VSCROLL     = 7;
-    constexpr u64 MINBUTTON   = 8;
-    constexpr u64 MAXBUTTON   = 9;
-    // The sizing border codes. A guest that paints its own frame reports
-    // these from its WM_NCHITTEST, and until they existed here every one of
-    // them fell through handle_nclbuttondown's HTCAPTION test and did
-    // nothing -- which is the whole of "the window cannot be resized".
-    constexpr u64 LEFT        = 10;
-    constexpr u64 RIGHT       = 11;
-    constexpr u64 TOP         = 12;
-    constexpr u64 TOPLEFT     = 13;
-    constexpr u64 TOPRIGHT    = 14;
-    constexpr u64 BOTTOM      = 15;
-    constexpr u64 BOTTOMLEFT  = 16;
-    constexpr u64 BOTTOMRIGHT = 17;
-    constexpr u64 BORDER      = 18;
-    constexpr u64 CLOSE       = 20;
-    constexpr u64 HELP        = 21;
-
-    /// True for the eight sizing borders/corners above.
-    [[nodiscard]] constexpr bool is_sizing_border(u64 ht) noexcept {
-        return ht >= LEFT && ht <= BOTTOMRIGHT;
-    }
-}
+namespace vitreo::winapi::inline user32 {
 
 // System command values
 namespace SC {
@@ -67,7 +33,39 @@ namespace SC {
     constexpr u64 MINIMIZE = 0xF020;
     constexpr u64 MAXIMIZE = 0xF030;
     constexpr u64 RESTORE  = 0xF120;
+    constexpr u64 VSCROLL  = 0xF070;
+    constexpr u64 HSCROLL  = 0xF080;
+    constexpr u64 MOUSEMENU = 0xF090;
 }
+
+/// DefWindowProc's WM_SYSCOMMAND for a left press on the non-client area
+/// (tools/oracle_probe/ncinput_probe.c "nc-" and "sb-" cases): the hit code
+/// rides in the low nibble and lParam is the point. 0 means none.
+namespace nc_command {
+/// WM_NCLBUTTONDOWN, sent at once. SC_SIZE's nibble is WMSZ_LEFT ..
+/// WMSZ_BOTTOMRIGHT, ordered as HTLEFT .. HTBOTTOMRIGHT.
+[[nodiscard]] constexpr u64 press(u64 hit) noexcept {
+    if (HT::is_sizing_border(hit)) return SC::SIZE + (hit - HT::LEFT + 1);
+    if (hit == HT::CAPTION) return SC::MOVE | HT::CAPTION;
+    if (hit == HT::SYSMENU) return SC::MOUSEMENU | HT::SYSMENU;
+    if (hit == HT::VSCROLL) return SC::VSCROLL | HT::VSCROLL;
+    if (hit == HT::HSCROLL) return SC::HSCROLL | HT::HSCROLL;
+    return 0;
+}
+/// A caption button released over itself; no hit-code nibble.
+[[nodiscard]] constexpr u64 button(u64 hit, bool maximized) noexcept {
+    if (hit == HT::CLOSE) return SC::CLOSE;
+    if (hit == HT::MINBUTTON) return SC::MINIMIZE;
+    if (hit == HT::MAXBUTTON) return maximized ? SC::RESTORE : SC::MAXIMIZE;
+    return 0;
+}
+/// WM_NCLBUTTONDBLCLK; nothing on a caption button.
+[[nodiscard]] constexpr u64 double_click(u64 hit, bool maximized) noexcept {
+    if (hit == HT::CAPTION) return (maximized ? SC::RESTORE : SC::MAXIMIZE) | HT::CAPTION;
+    if (hit == HT::SYSMENU) return SC::CLOSE | HT::SYSMENU;
+    return 0;
+}
+} // namespace nc_command
 
 class DefWindowProcManager {
 public:
@@ -85,20 +83,27 @@ public:
 
     /// Default window procedure. Returns LRESULT.
     u64 def_window_proc(windowing::HWND hwnd, u32 msg, u64 wParam, u64 lParam);
+    /// DefWindowProcA/W as a window procedure calls it: with the caller's
+    /// text encoding and bitness, without a thunk frame.
+    u64 def_window_proc_as(windowing::HWND hwnd, u32 msg, u64 wParam, u64 lParam,
+                           bool ansi, bool is_64bit);
 
 private:
     u64 handle_close(windowing::HWND hwnd);
     u64 handle_nccalcsize(windowing::HWND hwnd, u64 lParam);
     u64 handle_nchittest(windowing::HWND hwnd, u64 lParam);
-    u64 handle_nclbuttondown(windowing::HWND hwnd, u64 wParam);
+    u64 handle_nclbuttondown(windowing::HWND hwnd, u64 wParam, u64 lParam);
+    u64 handle_nclbuttondblclk(windowing::HWND hwnd, u64 wParam, u64 lParam);
+    u64 track_caption_button(windowing::HWND hwnd, u64 hit);
+    u64 send_syscommand(windowing::HWND hwnd, u64 command, u64 lParam);
     u64 handle_gettext(windowing::HWND hwnd, u64 wParam, u64 lParam);
     u64 handle_settext(windowing::HWND hwnd, u64 lParam);
     u64 handle_gettextlength(windowing::HWND hwnd);
     u64 handle_erasebkgnd(windowing::HWND hwnd);
     u64 handle_queryopen();
-    u64 handle_syscommand(windowing::HWND hwnd, u64 wParam);
+    u64 handle_syscommand(windowing::HWND hwnd, u64 wParam, u64 lParam);
     u64 handle_paint(windowing::HWND hwnd);
-    u64 handle_setcursor(windowing::HWND hwnd, u64 lParam);
+    u64 handle_setcursor(windowing::HWND hwnd, u64 wParam, u64 lParam);
     u64 handle_windowposchanging(windowing::HWND hwnd, u64 lParam);
     u64 handle_windowposchanged(windowing::HWND hwnd, u64 lParam);
 
@@ -110,19 +115,27 @@ private:
     WindowManager* m_window_mgr = nullptr;
     PaintingManager* m_paint_mgr = nullptr;
     MessageSendManager* m_msgsend_mgr = nullptr;
-    GuestAddr m_windowpos_scratch = 0;
+    ThreadBlock m_windowpos_scratch;
     bool m_is_64bit = false;
     /// Applies a guest HCURSOR (0 hides) to the host cursor.
     std::function<void(u32 hcursor)> m_apply_cursor;
+    /// LoadCursor(NULL, IDC_*): the system cursor handle for an IDC_* id.
+    std::function<u32(u32 idc)> m_system_cursor;
     std::function<void(windowing::HWND, int)> m_syscommand_show;
     std::function<bool(windowing::HWND)> m_begin_window_drag;
     std::function<bool(windowing::HWND, u32)> m_begin_window_resize;
+    std::function<std::optional<windowing::Point>(windowing::HWND)> m_track_nc_button;
+    std::function<void(windowing::HWND, bool, windowing::Point)> m_track_nc_scroll;
+    std::function<void()> m_cancel_mouse_mode;
     std::function<void(windowing::HWND)> m_focus_window;
     std::function<void(windowing::HWND, bool)> m_dialog_activate;
+    DialogManager* m_dialog_mgr = nullptr;
     GuestCall m_guest_call;
     /// DefWindowProc WM_CTLCOLOR* defaults (measured defdlgproc_probe).
     u64 default_control_color(u32 msg, u64 hdc);
     u64 dialog_erase_background(windowing::HWND hwnd, u64 hdc);
+    u64 handle_seticon(windowing::HWND hwnd, u64 wParam, u64 lParam);
+    u64 handle_geticon(windowing::HWND hwnd, u64 wParam);
     u64 dialog_close(windowing::HWND hwnd);
     u64 dialog_get_default_id(windowing::HWND hwnd);
     u64 dialog_set_default_id(windowing::HWND hwnd, u32 id);
@@ -142,11 +155,14 @@ public:
     void set_message_send_manager(MessageSendManager* mgr) {
         m_msgsend_mgr = mgr;
     }
-    void set_windowpos_scratch(GuestAddr address) {
-        m_windowpos_scratch = address;
+    void set_windowpos_scratch(GuestAddr address, u32 bytes = ThreadBlock::kBlockSize) {
+        m_windowpos_scratch.configure(address, bytes);
     }
     void set_apply_cursor(std::function<void(u32 hcursor)> fn) {
         m_apply_cursor = std::move(fn);
+    }
+    void set_system_cursor(std::function<u32(u32 idc)> fn) {
+        m_system_cursor = std::move(fn);
     }
     /// DefWindowProc WM_SYSCOMMAND SC_RESTORE/SC_MINIMIZE/SC_MAXIMIZE
     /// (Learn: DefWindowProc carries out the predefined window-menu actions).
@@ -165,11 +181,27 @@ public:
     void set_begin_window_drag(std::function<bool(windowing::HWND)> fn) {
         m_begin_window_drag = std::move(fn);
     }
+    /// The caption-button press loop: holds the mouse capture for @p hwnd
+    /// until the left button comes up and returns that screen point, or
+    /// nullopt when the capture was lost first.
+    void set_track_nc_button(
+        std::function<std::optional<windowing::Point>(windowing::HWND)> fn) {
+        m_track_nc_button = std::move(fn);
+    }
+    void set_track_nc_scroll(std::function<void(windowing::HWND, bool, windowing::Point)> fn) {
+        m_track_nc_scroll = std::move(fn);
+    }
+    void set_cancel_mouse_mode(std::function<void()> fn) {
+        m_cancel_mouse_mode = std::move(fn);
+    }
     /// SetFocus for DefWindowProc WM_ACTIVATE.
     void set_focus_window(std::function<void(windowing::HWND)> fn) {
         m_focus_window = std::move(fn);
     }
     /// DefDlgProc WM_ACTIVATE focus save/restore (hwnd, activating).
+    /// The dialog manager (WM_NEXTDLGCTL, WM_SETFOCUS, the default push
+    /// button's BM_SETSTYLE for DM_SETDEFID).
+    void set_dialog_manager(DialogManager* mgr) { m_dialog_mgr = mgr; }
     void set_dialog_activate(std::function<void(windowing::HWND, bool)> fn) {
         m_dialog_activate = std::move(fn);
     }
@@ -192,13 +224,18 @@ public:
     /// default dialog processing.
     u64 dialog_procedure(windowing::HWND hwnd, u32 msg, u64 wParam, u64 lParam,
                          GuestAddr dlgproc);
+    /// The dialog's own window procedure when that is the predefined one
+    /// (wndproc == DWLP_DLGPROC): dialog_procedure with the message in the
+    /// window's character set, ANSI for a window that is not Unicode
+    /// (IsWindowUnicode; dialog_private_class_probe unicode_*).
+    u64 predefined_dialog_procedure(windowing::HWND hwnd, u32 msg, u64 wParam, u64 lParam,
+                                    GuestAddr dlgproc);
     /// WM_CHARTOITEM, WM_COMPAREITEM, WM_CTLCOLOR*, WM_INITDIALOG,
     /// WM_QUERYDRAGICON, WM_VKEYTOITEM (Learn DLGPROC return value).
     [[nodiscard]] static bool is_direct_dialog_result(u32 msg) noexcept;
     /// The DLGPROC a guest's own DefDlgProc call runs first: DWLP_DLGPROC of
     /// a dialog whose window procedure is another one, else 0.
     [[nodiscard]] GuestAddr dialog_dlgproc_for_def_dlg_proc(windowing::HWND hwnd) const;
-
 
 };
 
@@ -208,4 +245,4 @@ void impl_DefWindowProcA(Marshaler& m, DefWindowProcManager& dwp);
 
 [[nodiscard]] DllExports make_def_window_proc_exports(DefWindowProcManager& dwp);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

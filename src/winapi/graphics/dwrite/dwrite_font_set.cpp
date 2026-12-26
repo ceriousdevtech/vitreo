@@ -5,7 +5,7 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/graphics/dwrite/font_backend.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -25,7 +25,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dwrite {
 void DWriteManager::impl_CreateFontFallbackBuilder(Marshaler& m) {
     const GuestAddr self = m.arg_ptr(0);
     const GuestAddr builder_out = m.arg_ptr(1);
@@ -487,4 +487,4 @@ void DWriteManager::impl_FallbackMapCharacters(Marshaler& m) {
     m.set_return(S_OK);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dwrite

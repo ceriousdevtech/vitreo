@@ -4,8 +4,8 @@
 /// stroker (widen_path / stroke_path). Registered from register_draw.
 ///
 /// Every default, error code and widened shape below is measured by
-/// tools/oracle_probe/gdiplus_draw_probe.c on winoracle (x86 and x64, see
-/// the .expected files); the cases are listed in .docs/contracts/gdiplus/draw.md.
+/// tools/oracle_probe/gdiplus_draw_probe.c on winoracle (x86 and x64, see the
+/// .expected files).
 
 #include "winapi/graphics/gdiplus/gdiplus_pen.hpp"
 #include "winapi/graphics/gdiplus/gdiplus.hpp"
@@ -20,7 +20,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 // ---- Shared helpers ---------------------------------------------------------
 
@@ -932,7 +932,9 @@ void arrow_update_inset(GpCustomLineCap& c) {
 
 }  // namespace
 
-void register_pen(GdiplusManager& mgr, HandlerMap& map) {
+namespace {
+
+void register_pen_lifetime_and_caps(GdiplusManager& mgr, HandlerMap& map) {
     ObjectTable& objs = mgr.objects();
     auto pen_of = [&mgr](Marshaler& m, usize i, GpPen*& out) {
         const u64 h = handle_arg(m, i);
@@ -943,13 +945,6 @@ void register_pen(GdiplusManager& mgr, HandlerMap& map) {
         const u64 h = handle_arg(m, i);
         out = mgr.objects().get<GpCustomLineCap>(h);
         return resolve_status(mgr, h, out != nullptr);
-    };
-    auto arrow_of = [cap_of](Marshaler& m, usize i, GpCustomLineCap*& out) {
-        Status s = cap_of(m, i, out);
-        if (s == Status::Ok && out->type != CustomLineCapTypeAdjustableArrow) {
-            s = Status::InvalidParameter;
-        }
-        return s;
     };
 
     // GdipCreatePen1(ARGB, REAL width, GpUnit, GpPen**)
@@ -1135,6 +1130,15 @@ void register_pen(GdiplusManager& mgr, HandlerMap& map) {
     reg(map, "GdipSetPenCustomEndCap", set_custom(false));
     reg(map, "GdipGetPenCustomStartCap", get_custom(true));
     reg(map, "GdipGetPenCustomEndCap", get_custom(false));
+}
+
+void register_pen_transform_fill_and_dashes(GdiplusManager& mgr, HandlerMap& map) {
+    ObjectTable& objs = mgr.objects();
+    auto pen_of = [&mgr](Marshaler& m, usize i, GpPen*& out) {
+        const u64 h = handle_arg(m, i);
+        out = mgr.objects().get<GpPen>(h);
+        return resolve_status(mgr, h, out != nullptr);
+    };
 
     // ---- Transform --------------------------------------------------------
     auto matrix_of = [&mgr](Marshaler& m, usize i, GpMatrix*& out) {
@@ -1344,6 +1348,22 @@ void register_pen(GdiplusManager& mgr, HandlerMap& map) {
         p->compound = std::move(v);
         return Status::Ok;
     });
+}
+
+void register_custom_and_arrow_caps(GdiplusManager& mgr, HandlerMap& map) {
+    ObjectTable& objs = mgr.objects();
+    auto cap_of = [&mgr](Marshaler& m, usize i, GpCustomLineCap*& out) {
+        const u64 h = handle_arg(m, i);
+        out = mgr.objects().get<GpCustomLineCap>(h);
+        return resolve_status(mgr, h, out != nullptr);
+    };
+    auto arrow_of = [cap_of](Marshaler& m, usize i, GpCustomLineCap*& out) {
+        Status s = cap_of(m, i, out);
+        if (s == Status::Ok && out->type != CustomLineCapTypeAdjustableArrow) {
+            s = Status::InvalidParameter;
+        }
+        return s;
+    };
 
     // ---- CustomLineCap ----------------------------------------------------
     // GdipCreateCustomLineCap(GpPath* fill, GpPath* stroke, GpLineCap base, REAL inset, GpCustomLineCap**)
@@ -1524,6 +1544,14 @@ void register_pen(GdiplusManager& mgr, HandlerMap& map) {
         return m.write_u32(out, c->arrow_filled ? 1u : 0u).is_ok() ? Status::Ok
                                                                     : Status::InvalidParameter;
     });
+}
+
+} // namespace
+
+void register_pen(GdiplusManager& mgr, HandlerMap& map) {
+    register_pen_lifetime_and_caps(mgr, map);
+    register_pen_transform_fill_and_dashes(mgr, map);
+    register_custom_and_arrow_caps(mgr, map);
 }
 
 }  // namespace vitreo::winapi::gdip

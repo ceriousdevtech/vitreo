@@ -236,21 +236,46 @@ TEST_F(DefWindowProcManagerTest, SetTextDisplaysNewTextAndNullClears) {
 // WM_NCHITTEST
 // ---------------------------------------------------------------------------
 
-TEST_F(DefWindowProcManagerTest, NcHitTestReturnsClient) {
+// The geometry is replayed against Windows in test_nc_hit_test.cpp; this
+// checks that DefWindowProc reads the window it is asked about: signed
+// screen coordinates in lParam, the window rectangle, and the client
+// rectangle WM_NCCALCSIZE left (nchittest_probe overlapped rows).
+TEST_F(DefWindowProcManagerTest, NcHitTestLocatesSignedScreenPointInWindow) {
+    WindowData* win = hwnd_mgr.find(test_hwnd);
+    ASSERT_NE(win, nullptr);
+    win->style = WS::OVERLAPPEDWINDOW;
+    win->rect = {-500, -400, -200, -200};
+    win->client_offset = {8, 38};
+    win->client_rect = {0, 0, 284, 154};
     auto dwp = make_dwp();
-    u64 result = dwp.def_window_proc(test_hwnd, WM::NCHITTEST, 0, 0);
-    EXPECT_EQ(result, HT::CLIENT);
+    const auto hit = [&](i32 x, i32 y) {
+        const u64 lp = (u64{static_cast<u16>(y)} << 16) | static_cast<u16>(x);
+        return dwp.def_window_proc(test_hwnd, WM::NCHITTEST, 0, lp);
+    };
+    EXPECT_EQ(hit(-501, -300), HT::NOWHERE);
+    EXPECT_EQ(hit(-200, -300), HT::NOWHERE);
+    EXPECT_EQ(hit(-500, -400), HT::TOPLEFT);
+    EXPECT_EQ(hit(-350, -392), HT::CAPTION);
+    EXPECT_EQ(hit(-209, -392), HT::CLOSE);
+    EXPECT_EQ(hit(-350, -300), HT::CLIENT);
+    EXPECT_EQ(hit(-201, -300), HT::RIGHT);
+    EXPECT_EQ(hit(-350, -201), HT::BOTTOM);
+    // Disabled windows answer the same (nchittest_probe overlapped_disabled).
+    win->enabled = false;
+    win->style |= 0x08000000u;  // WS_DISABLED
+    EXPECT_EQ(hit(-350, -392), HT::CAPTION);
+    EXPECT_EQ(dwp.def_window_proc(0xDEAD, WM::NCHITTEST, 0, 0), HT::NOWHERE);
 }
 
 TEST_F(DefWindowProcManagerTest, SetCursorInClientAppliesClassCursor) {
     u32 applied = 0;
     auto dwp = make_dwp();
     dwp.set_apply_cursor([&](u32 hcursor) { applied = hcursor; });
-    // LOWORD(lParam)=HTCLIENT, HIWORD=WM_MOUSEMOVE
+    // LOWORD(lParam)=HTCLIENT, HIWORD=WM_MOUSEMOVE; FALSE (setcursor_probe).
     const u64 lparam = (static_cast<u64>(0x0200) << 16) | HT::CLIENT;
     EXPECT_EQ(dwp.def_window_proc(test_hwnd, WM::SETCURSOR, test_hwnd, lparam),
-              1u);
-    // No class cursor is registered on this HWND — do not force IDC_ARROW.
+              0u);
+    // No class cursor is registered on this HWND -- do not force IDC_ARROW.
     EXPECT_EQ(applied, 0u);
 }
 
@@ -285,6 +310,27 @@ TEST_F(DefWindowProcManagerTest, NcCalcSizeReservesStandardScrollbars) {
     // tools/oracle_probe/s1win_display_probe.expected sm_2 / sm_3).
     EXPECT_EQ(memory.read_u32(0x1008).value(), 383u);
     EXPECT_EQ(memory.read_u32(0x100c).value(), 283u);
+}
+
+// The vertical scroll bar is on the left for WS_EX_LEFTSCROLLBAR xor
+// WS_EX_LAYOUTRTL (tools/oracle_probe/nchittest_probe: in a 300-wide
+// WS_OVERLAPPEDWINDOW | WS_VSCROLL the client is 267 wide and starts at 25,
+// 25 and 8).
+TEST_F(DefWindowProcManagerTest, NcCalcSizePutsVerticalScrollBarOnItsSide) {
+    ASSERT_TRUE(memory.map_region(0x1000, 0x1000, MemoryProtection::ReadWrite).is_ok());
+    WindowData* win = hwnd_mgr.find(test_hwnd);
+    win->style = WS::OVERLAPPEDWINDOW | WS::VSCROLL;
+    auto dwp = make_dwp();
+    const std::pair<u32, u32> cases[] = {{0x00004000u, 25u}, {0x00400000u, 25u},
+                                         {0x00404000u, 8u}, {0u, 8u}};
+    for (const auto& [ex, left] : cases) {
+        win->ex_style = ex;
+        (void)memory.write_u32(0x1000, 0); (void)memory.write_u32(0x1004, 0);
+        (void)memory.write_u32(0x1008, 300); (void)memory.write_u32(0x100c, 200);
+        dwp.def_window_proc(test_hwnd, WM::NCCALCSIZE, 1, 0x1000);
+        EXPECT_EQ(memory.read_u32(0x1000).value(), left) << std::hex << ex;
+        EXPECT_EQ(memory.read_u32(0x1008).value() - memory.read_u32(0x1000).value(), 267u);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -447,9 +493,9 @@ TEST_F(DefWindowProcManagerTest, ResizeRoutingIsSafeWithNoHostHookInstalled) {
     EXPECT_EQ(dwp.def_window_proc(test_hwnd, WM::SYSCOMMAND, SC::SIZE | 8, 0), 0u);
 }
 
-// GuestOwnedFrame (.docs/windowing-native-presentation.md). The Electron
-// rects are VS Code's main window under Vitreo: WS_CAPTION | WS_THICKFRAME,
-// the client takes the caption and keeps 8 px left/right/bottom borders.
+// GuestOwnedFrame. The Electron rects are VS Code's main window under Vitreo:
+// WS_CAPTION | WS_THICKFRAME, the client takes the caption and keeps 8 px
+// left/right/bottom borders.
 TEST(NcCalcSizeGuestFrameTest, CaptionConsumedByClientIsGuestOwned) {
     const u32 overlapped = WS::CAPTION | WS::THICKFRAME | WS::SYSMENU |
                            WS::MINIMIZEBOX | WS::MAXIMIZEBOX;

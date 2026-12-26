@@ -3,7 +3,7 @@
 #include "winapi/graphics/common/device_lock_profile.hpp"
 #include <limits>
 
-namespace vitreo::winapi::device_lock_profile {
+namespace vitreo::winapi::inline graphics::device_lock_profile {
 
 TEST(DeviceLockProfileTimeTest, RationalTimebaseKeepsExactReportingBoundary) {
     // Apple QA1398: elapsed nanoseconds = ticks * numer / denom.
@@ -38,4 +38,4 @@ TEST(DeviceLockProfileTimeTest, ReportingIntervalsStayInTheTickDomain) {
     EXPECT_TRUE(detail::ticks_reach_ns(second_ticks, 1000000000, 125, 3));
 }
 
-}  // namespace vitreo::winapi::device_lock_profile
+}  // namespace vitreo::winapi::graphics::device_lock_profile

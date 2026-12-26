@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/graphics/common and src/graphics/shaders. No
+// include guard: this file is included several times with different
+// VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// ---- src/graphics/common
+// Read each time a surface is fitted to its window, never latched.
+VITREO_SWITCH(integer_scale, "VITREO_INTEGER_SCALE", Flag, NotStr0NonEmpty,
+              Off, EveryCall,
+              NoMarker, User, NoEmitter,
+              "Present CPU surfaces at an integer scale with nearest "
+              "filtering")
+// The reading static in perf_diag.cpp stays: it starts the clock and
+// registers the exit report.
+VITREO_SWITCH(perf_diag, "VITREO_PERF_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Collect and report the graphics perf_diag counters")
+// frame_profile.cpp keeps its own atomic latch, which
+// set_enabled_for_testing can pin before the first read.
+VITREO_SWITCH(d3d12_profile, "VITREO_D3D12_PROFILE", Flag, NonEmptyNotFirst0,
+              Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Collect the per-frame D3D12 phase profile")
+
+// ---- src/graphics/shaders
+// Read when the TranslationCache is constructed, never latched.
+VITREO_SWITCH(shader_cache_dir, "VITREO_SHADER_CACHE_DIR", String, String,
+              nullptr, EveryCall,
+              NoMarker, User, NoEmitter,
+              "Directory of the shader translation cache; \"off\" disables it, "
+              "empty falls back to the capsule's default")
+// strtoul(text, nullptr, 10) truncated to u32: read with value_u32().
+VITREO_SWITCH(shader_loop_cap, "VITREO_SHADER_LOOP_CAP", Integer,
+              U64Strtoull(10), 16384, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Iterations one translated shader loop may run per invocation "
+              "before its guard breaks out")

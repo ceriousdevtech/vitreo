@@ -18,7 +18,7 @@ namespace vitreo::graphics {
 class BackendSwapChain;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 /// Arm the SIGUSR2 handler once, if VITREO_FRAME_DUMP names an output path.
 /// No-op otherwise, so an unconfigured run pays nothing.
@@ -30,6 +30,6 @@ void d3d9_frame_dump_init();
 
 /// Read @p chain's back buffer and write it as a BMP. Clears the pending flag
 /// whether or not it succeeds, so a failing capture cannot stall every frame.
-void d3d9_frame_dump_write(graphics::BackendSwapChain& chain);
+void d3d9_frame_dump_write(::vitreo::graphics::BackendSwapChain& chain);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

@@ -13,6 +13,8 @@
 #include <utility>
 
 #include <csignal>
+#include <libproc.h>
+#include <sys/proc_info.h>
 #include <unistd.h>
 
 namespace vitreo::ipc {
@@ -47,31 +49,31 @@ bool process_is_live(pid_t pid) {
 
 } // namespace
 
-ProcessRegistration::ProcessRegistration(const std::string& capsule_root,
-                                         const std::string& image_name,
-                                         const std::string& image_path,
-                                         u32 primary_thread_id,
-                                         u32 guest_pid,
-                                         u32 guest_parent_pid) {
-    if (capsule_root.empty() || image_name.empty()) return;
+namespace {
 
+/// Write one registry record for host pid @p pid (tmp + rename). Empty on
+/// failure; the final path otherwise. @p only_if_absent leaves an existing
+/// record alone (the process registered itself first).
+std::string write_record(const std::string& capsule_root, u32 pid, u32 parent_pid,
+                         const std::string& image_name, const std::string& image_path,
+                         u32 primary_thread_id, u32 guest_pid, u32 guest_parent_pid,
+                         bool only_if_absent) {
+    if (capsule_root.empty() || image_name.empty() || pid == 0) return {};
     const std::string directory = registry_directory(capsule_root);
     std::error_code ec;
     fs::create_directories(directory, ec);
     if (ec) {
         VITREO_TRACE("[process_registry] create failed: path=%s error=%s\n",
                      directory.c_str(), ec.message().c_str());
-        return;
+        return {};
     }
-
-    const u32 pid = static_cast<u32>(::getpid());
-    const u32 parent_pid = static_cast<u32>(::getppid());
-    if (guest_pid == 0) guest_pid = guest_process_id();
     const std::string name = image_name.substr(0, kMaxImageName - 1);
     const std::string path = (image_path.empty() ? image_name : image_path)
                                  .substr(0, kMaxImagePath - 1);
     const std::string final_path = directory + "/" + std::to_string(pid);
-    const std::string temp_path = final_path + ".tmp";
+    if (only_if_absent && fs::exists(final_path, ec)) return {};
+    const std::string temp_path =
+        final_path + ".tmp" + std::to_string(static_cast<u32>(::getpid()));
 
     RegistryRecord record{
         kRegistryMagic,
@@ -81,10 +83,9 @@ ProcessRegistration::ProcessRegistration(const std::string& capsule_root,
         static_cast<u32>(name.size()),
         static_cast<u32>(path.size()),
     };
-
     {
         std::ofstream out(temp_path, std::ios::binary | std::ios::trunc);
-        if (!out) return;
+        if (!out) return {};
         out.write(reinterpret_cast<const char*>(&record), sizeof(record));
         out.write(reinterpret_cast<const char*>(&primary_thread_id), sizeof(primary_thread_id));
         out.write(reinterpret_cast<const char*>(&guest_pid), sizeof(guest_pid));
@@ -95,19 +96,44 @@ ProcessRegistration::ProcessRegistration(const std::string& capsule_root,
         out.close();
         if (!out) {
             fs::remove(temp_path, ec);
-            return;
+            return {};
         }
     }
-
+    if (only_if_absent && fs::exists(final_path, ec)) {
+        fs::remove(temp_path, ec);
+        return {};
+    }
     fs::rename(temp_path, final_path, ec);
     if (ec) {
         fs::remove(temp_path, ec);
-        return;
+        return {};
     }
-
-    m_path = final_path;
     VITREO_TRACE("[process_registry] registered pid=%u parent=%u image='%s' path='%s'\n",
                  pid, parent_pid, name.c_str(), path.c_str());
+    return final_path;
+}
+
+} // namespace
+
+ProcessRegistration::ProcessRegistration(const std::string& capsule_root,
+                                         const std::string& image_name,
+                                         const std::string& image_path,
+                                         u32 primary_thread_id,
+                                         u32 guest_pid,
+                                         u32 guest_parent_pid) {
+    if (guest_pid == 0) guest_pid = guest_process_id();
+    m_path = write_record(capsule_root, static_cast<u32>(::getpid()),
+                          static_cast<u32>(::getppid()), image_name, image_path,
+                          primary_thread_id, guest_pid, guest_parent_pid,
+                          /*only_if_absent=*/false);
+}
+
+void publish_child_process(const std::string& capsule_root, u32 child_host_pid,
+                           const std::string& image_name, const std::string& image_path,
+                           u32 primary_thread_id, u32 guest_pid) {
+    (void)write_record(capsule_root, child_host_pid, static_cast<u32>(::getpid()),
+                       image_name, image_path, primary_thread_id, guest_pid,
+                       guest_process_id(), /*only_if_absent=*/true);
 }
 
 ProcessRegistration::~ProcessRegistration() {
@@ -229,6 +255,17 @@ u32 windows_process_id_for_host(u32 host_pid) {
         if (process.host_pid == host_pid && process.pid != 0) return process.pid;
     }
     return 0;
+}
+
+std::optional<u64> host_process_start_filetime(u32 host_pid) {
+    if (host_pid == 0) return std::nullopt;
+    proc_bsdinfo info{};
+    if (::proc_pidinfo(static_cast<int>(host_pid), PROC_PIDTBSDINFO, 0, &info, sizeof info) !=
+        static_cast<int>(sizeof info))
+        return std::nullopt;
+    constexpr u64 kUnixEpochAsFiletime = 116444736000000000ULL;
+    return kUnixEpochAsFiletime + static_cast<u64>(info.pbi_start_tvsec) * 10000000ULL +
+           static_cast<u64>(info.pbi_start_tvusec) * 10ULL;
 }
 
 } // namespace vitreo::ipc

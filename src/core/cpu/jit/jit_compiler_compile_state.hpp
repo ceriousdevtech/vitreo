@@ -19,8 +19,8 @@ private:
         return slot;
     }
     static u64 parse_jit_hot_threshold_env() noexcept {
-        const char* e = std::getenv("VITREO_JIT_HOT_THRESHOLD");
-        if (!e || !*e) e = std::getenv("VITREO_JIT_THRESHOLD");
+        const char* e = switches::runtime_shared::jit_hot_threshold.read_now();
+        if (!e || !*e) e = switches::runtime_shared::jit_threshold.read_now();
         if (!e || !*e) return kJitHotThreshold;
         char* end = nullptr;
         const unsigned long long v = std::strtoull(e, &end, 10);
@@ -28,37 +28,51 @@ private:
         return v > kJitHotThresholdMax ? kJitHotThresholdMax
                                        : static_cast<u64>(v);
     }
-    /// Drain AppKit / posted messages while compiling on the main thread.
-    /// Throttled to ~16 ms so compile throughput stays intact.
-    void maybe_pump_gui();
-
-    /// Warm JIT execution can return to the dispatcher hundreds of thousands
-    /// of times per second. Poll the clock only periodically on that path.
-    /// compile() uses the same 16 ms contract, but copies the source block
-    /// only when a pump is actually about to run (re-entrant eviction).
-    void maybe_pump_gui_after_execute();
+    // Phases of execute(), defined in jit_execute.cpp (the common-path ones
+    // are forced inline there).
+    void bind_execute_thread_state();
+    void publish_dispatch_context(CompiledBlock& block, CpuState& cpu);
+    JitCompiler* install_execute_thread_hooks();
+    void record_block_entry_telemetry(CompiledBlock& block, CpuState& cpu);
+    void clear_memory_caches_for_no_jitcache();
+    void seed_legacy_region_caches(CompiledBlock& block, CpuState& cpu);
+    bool seed_memory_caches(CompiledBlock& block, CpuState& cpu);
+    void publish_execute_crumbs_and_spans(CompiledBlock& block, CpuState& cpu,
+                                          bool executing_linear);
+    void finish_native_exit(CpuState& cpu, bool protection_lease);
+    void restore_execute_jit_and_heartbeat(CpuState& cpu,
+                                           JitCompiler* previous_execute_jit);
+    void record_perf_window_exit(CompiledBlock& block, CpuState& cpu,
+                                 u32 result_code, bool perf_exit_stats);
 
     GuestMemory& m_memory;
     BlockCache* m_block_cache{nullptr};
     std::mutex m_compile_mutex;
     u64 m_blocks_compiled{0};
     u64 m_bytes_generated{0};
-    GuiPump m_gui_pump;
-    std::chrono::steady_clock::time_point m_last_gui_pump{};
-    u32 m_execute_gui_poll_count{0};
-    u32 m_compile_gui_poll_count{0};
+    u32 m_execute_heartbeat_count{0};
 
-    // Persistent JIT context — function pointers set once in constructor;
+    // JitContext::shadow_tab. Emitted code reaches it at fixed distances below
+    // X20: it ends where m_jit_ctx starts (asserted in the constructor).
+    alignas(16) u64 m_shadow_tab[kShadowTabBytes / sizeof(u64)]{};
+    // Persistent JIT context -- function pointers set once in constructor;
     // only the region cache is refreshed per execute() call.
-    JitContext m_jit_ctx{};
+    alignas(16) JitContext m_jit_ctx{};
+    /// Native chains of this compiler on the stack: 2 in a guest callback
+    /// that a helper of an outer chain made.
+    u32 m_execute_depth{0};
+    /// This thread's math::sse_dirty_binding(), read at each execute().
+    u32** m_sse_dirty_binding{nullptr};
 
     // Backing storage for the direct-mapped long-mode translation caches the
     // context points at. Retracted together with the other region caches
     // whenever the memory or code generation changes.
     std::array<X64MemSlot, X64_SLOT_COUNT> m_x64_rslots{};
     std::array<X64MemSlot, X64_SLOT_COUNT> m_x64_wslots{};
+    X64SlotUse m_x64_rslots_used{};
+    X64SlotUse m_x64_wslots_used{};
 
-    // Tracked memory generation — when this changes (map/unmap/commit),
+    // Tracked memory generation -- when this changes (map/unmap/commit),
     // both region caches in m_jit_ctx must be invalidated. VirtualProtect
     // uses m_protect_seq ranged shootdown instead.
     u64 m_region_gen{0};
@@ -95,6 +109,9 @@ private:
     /// swap m_code_buf. Such code is published process-wide, so it has no
     /// block to decline: a branch that cannot reach is fatal there, and the
     /// in-flight block's own decline state is saved and restored around it.
+    /// Depth of SharedEmissionScope: emission of a process-wide stub, which
+    /// has no block and therefore no pin map of its own (emit_nzcv_tmp_save).
+    u32 m_shared_stub_emission{0};
     struct SharedEmissionScope {
         explicit SharedEmissionScope(JitCompiler& c) noexcept
             : jit(c), saved_fatal(c.m_branch_reach_fatal),
@@ -103,12 +120,14 @@ private:
             jit.attr_credit();
             ++jit.m_attr_suspend;
             ++jit.m_ts_foreign_emission;
+            ++jit.m_shared_stub_emission;
         }
         ~SharedEmissionScope() {
             jit.m_branch_reach_fatal = saved_fatal;
             jit.m_branch_reach_exceeded = saved_exceeded;
             --jit.m_attr_suspend;
             --jit.m_ts_foreign_emission;
+            --jit.m_shared_stub_emission;
             jit.m_attr_mark = jit.m_code_buf.size();
         }
         SharedEmissionScope(const SharedEmissionScope&) = delete;

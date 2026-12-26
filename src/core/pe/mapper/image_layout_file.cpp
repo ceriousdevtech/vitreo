@@ -3,9 +3,14 @@
 // On-disk, section-aligned image layouts that back SEC_IMAGE mappings.
 
 #include "image_layout_file.hpp"
+#include "core/pe/core_pe_switches.hpp"
 
 #include <CommonCrypto/CommonDigest.h>
 
+#include <dispatch/dispatch.h>
+
+#include <array>
+#include <vector>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -19,19 +24,59 @@ namespace vitreo::pe {
 
 namespace {
 
-/// Bump when the layout a given PE produces changes, so stale files from an
-/// older mapper are never mapped.
-constexpr char kLayoutVersion[] = "vitreo-image-layout-v1";
+// The v2 layout identity includes the ordered copy plan. Hash large files
+// in fixed chunks so the result is independent of scheduling and CPU count.
+// This is a private cache key, never used for PE signature verification.
+constexpr char kLayoutVersion[] = "vitreo-image-layout-v2";
+constexpr usize kChunk = usize{4} << 20;
+using Digest = std::array<u8, CC_SHA256_DIGEST_LENGTH>;
 
-std::string layout_key(std::span<const u8> pe_data, u32 image_size) {
+struct ChunkWork {
+    std::span<const u8> bytes;
+    Digest* hashes;
+};
+
+void hash_chunk(void* context, usize i) {
+    const auto& work = *static_cast<const ChunkWork*>(context);
+    const usize offset = i * kChunk;
+    const usize size = std::min(kChunk, work.bytes.size() - offset);
+    CC_SHA256(work.bytes.data() + offset, static_cast<CC_LONG>(size), work.hashes[i].data());
+}
+
+std::string layout_key(std::span<const u8> pe_data, u32 image_size,
+                       std::span<const ImageLayoutCopy> copies) {
     CC_SHA256_CTX ctx;
     CC_SHA256_Init(&ctx);
     CC_SHA256_Update(&ctx, kLayoutVersion, sizeof(kLayoutVersion));
-    CC_SHA256_Update(&ctx, &image_size, sizeof(image_size));
-    constexpr usize kChunk = usize{1} << 30;
-    for (usize off = 0; off < pe_data.size(); off += kChunk) {
-        const usize n = std::min(kChunk, pe_data.size() - off);
-        CC_SHA256_Update(&ctx, pe_data.data() + off, static_cast<CC_LONG>(n));
+    const auto append = [&](u64 value) {
+        CC_SHA256_Update(&ctx, &value, sizeof(value));
+    };
+    append(image_size);
+    append(copies.size());
+    for (const auto& copy : copies) {
+        append(copy.rva);
+        append(copy.file_offset);
+        append(copy.size);
+    }
+    append(pe_data.size());
+    if (pe_data.size() <= kChunk) {
+        if (!pe_data.empty()) {
+            CC_SHA256_Update(&ctx, pe_data.data(), static_cast<CC_LONG>(pe_data.size()));
+        }
+    } else {
+        std::vector<Digest> hashes(1 + (pe_data.size() - 1) / kChunk);
+        ChunkWork work{pe_data, hashes.data()};
+        // Synchronous join keeps the source span live and publishes every
+        // worker's separate output slot before the ordered reduction.
+        if (switches::core_pe::image_layout_serial.read_now()) {
+            for (usize i = 0; i < hashes.size(); ++i) hash_chunk(&work, i);
+        } else {
+            // A null queue is DISPATCH_APPLY_AUTO on macOS 10.9+.
+            dispatch_apply_f(hashes.size(), nullptr, &work, hash_chunk);
+        }
+        for (const auto& hash : hashes) {
+            CC_SHA256_Update(&ctx, hash.data(), CC_SHA256_DIGEST_LENGTH);
+        }
     }
     unsigned char digest[CC_SHA256_DIGEST_LENGTH];
     CC_SHA256_Final(digest, &ctx);
@@ -72,11 +117,10 @@ bool write_all(int fd, const u8* src, usize size, off_t at) {
 }  // namespace
 
 std::string image_layout_cache_dir() {
-    if (const char* off = std::getenv("VITREO_IMAGE_FILE_BACKING");
-        off != nullptr && off[0] == '0') {
+    if (!switches::core_pe::image_file_backing.read_now()) {
         return {};
     }
-    if (const char* dir = std::getenv("VITREO_IMAGE_LAYOUT_CACHE_DIR");
+    if (const char* dir = switches::core_pe::image_layout_cache_dir.read_now();
         dir != nullptr && dir[0] != '\0') {
         return dir;
     }
@@ -98,7 +142,7 @@ int open_image_layout_file(std::span<const u8> pe_data, u32 image_size,
     const std::string dir = image_layout_cache_dir();
     if (dir.empty()) return -1;
 
-    const std::string path = dir + "/" + layout_key(pe_data, image_size) + ".img";
+    const std::string path = dir + "/" + layout_key(pe_data, image_size, copies) + ".img";
     if (const int fd = open_existing(path, image_size); fd >= 0) return fd;
 
     std::error_code ec;

@@ -5,28 +5,31 @@
 ///
 /// A contiguous slice of the table that create_kernel32_ext_thunks builds
 /// (see kernel32_ext_registration.cpp). The slice boundaries follow the
-/// table's registration order, which is load-bearing: a name registered
+/// table's registration order, which matters: a name registered
 /// twice resolves last-wins, and thunk addresses are assigned in
 /// registration order. Do not reorder entries or call the parts out of
 /// order.
 
+#include "winapi/kernel32/system/kuser_shared_data.hpp"
 #include "winapi/kernel32/kernel32_ext_registration_parts.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
-#include "winapi/kernel32/thread/context64.hpp"
+#include "winapi/system/ntdll/thread/context64.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
 #include "winapi/kernel32/filesystem/file_search.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/synchronization/critical_section.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 #include "core/cpu/state/cpu_state.hpp"
+#include "core/cpu/state/xstate_context.hpp"
 #include <vitreo/diagnostics.hpp>
 #include "winapi/system/ntdll/ntdll_ext.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "winapi/kernel32/memory/remote_memory.hpp"
@@ -38,335 +41,235 @@
 #include "capsule/vfs/filesystem.hpp"
 #include "capsule/vfs/win_path.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/thread/restore_context64.hpp"
+#include "winapi/system/ntdll/thread/restore_context64.hpp"
 
 #include <pthread.h>
-#include "winapi/kernel32/synchronization/slist.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/sync/slist.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
-void append_crt_thread_exports(Kernel32ExtManager& mgr, DllExports& exports) {
-    // =====================================================================
-    // MSVC CRT startup stubs
-    // =====================================================================
+namespace {
 
-    // EncodePointer (1 arg)
-    exports.entries.push_back(ExportEntry{
-        "EncodePointer", 0,
-        [&mgr](Marshaler& m) { mgr.impl_EncodePointer(m); },
-        4
-    });
+using K32 = Kernel32ExtManager;
 
-    // DecodePointer (1 arg)
-    exports.entries.push_back(ExportEntry{
-        "DecodePointer", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DecodePointer(m); },
-        4
-    });
+// =====================================================================
+// MSVC CRT startup stubs
+// =====================================================================
 
-    // IsValidCodePage (1 arg)
-    exports.entries.push_back(ExportEntry{
-        "IsValidCodePage", 0,
-        [&mgr](Marshaler& m) {
+// IsValidCodePage (1 arg)
+void kernel32_IsValidCodePage(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(0) == 0) { m.set_return(0); return; }
-        mgr.impl_IsValidCodePage(m); },
-        4
-    });
+        mgr.impl_IsValidCodePage(m); }
 
-    // GetCPInfo (2 args)
-    exports.entries.push_back(ExportEntry{
-        "GetCPInfo", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetCPInfo(m); },
-        8
-    });
-
-    // GetStringTypeW (4 args)
-    exports.entries.push_back(ExportEntry{
-        "GetStringTypeW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetStringTypeW(m); },
-        16
-    });
-
-    // LCMapStringW (6 args)
-    exports.entries.push_back(ExportEntry{
-        "LCMapStringW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_LCMapStringW(m); },
-        24
-    });
-
-    // RtlUnwind (4 args)
-    exports.entries.push_back(ExportEntry{
-        "RtlUnwind", 0,
-        [&mgr](Marshaler& m) { mgr.impl_RtlUnwind(m); },
-        16
-    });
-
-    // RaiseException (4 args)
-    exports.entries.push_back(ExportEntry{
-        "RaiseException", 0,
-        [&mgr](Marshaler& m) { mgr.impl_RaiseException(m); },
-        16
-    });
-
-    // InitializeSListHead (1 arg)
-    exports.entries.push_back(ExportEntry{
-        "InitializeSListHead", 0,
-        [&mgr](Marshaler& m) { mgr.impl_InitializeSListHead(m); },
-        4
-    });
-
-    // InterlockedPushEntrySList (2 args)
-    exports.entries.push_back(ExportEntry{
-        "InterlockedPushEntrySList", 0,
-        [&mgr](Marshaler& m) { mgr.impl_InterlockedPushEntrySList(m); },
-        8
-    });
-
-    // USHORT QueryDepthSList(PSLIST_HEADER ListHead)
-    // https://learn.microsoft.com/en-us/windows/win32/api/interlockedapi/nf-interlockedapi-querydepthslist
-    // Depth is a 16-bit field in SLIST_HEADER (offset 4 on x86, low 16 bits on x64).
-    exports.entries.push_back(ExportEntry{
-        "QueryDepthSList", 0,
-        [](Marshaler& m) {
+// USHORT QueryDepthSList(PSLIST_HEADER ListHead)
+// https://learn.microsoft.com/en-us/windows/win32/api/interlockedapi/nf-interlockedapi-querydepthslist
+// Depth is a 16-bit field in SLIST_HEADER (offset 4 on x86, low 16 bits on x64).
+void kernel32_QueryDepthSList(Marshaler& m) {
             const GuestAddr head = m.arg_ptr(0);
             if (head == 0) {
                 m.set_return(0);
                 return;
             }
             m.set_return(slist::depth(m.memory(), head, m.cpu_is_64bit()));
-        },
-        4
-    });
+        }
 
-    // InitializeSRWLock (1 arg)
-    exports.entries.push_back(ExportEntry{
-        "InitializeSRWLock", 0,
-        [&mgr](Marshaler& m) { mgr.impl_InitializeSRWLock(m); },
-        4
-    });
-
-    // TryAcquireSRWLockExclusive (1 arg)
-    exports.entries.push_back(ExportEntry{
-        "TryAcquireSRWLockExclusive", 0,
-        [&mgr](Marshaler& m) { mgr.impl_TryAcquireSRWLockExclusive(m); },
-        4
-    });
-
-    // InitOnceBeginInitialize (4 args)
-    exports.entries.push_back(ExportEntry{
-        "InitOnceBeginInitialize", 0,
-        [&mgr](Marshaler& m) { mgr.impl_InitOnceBeginInitialize(m); },
-        16
-    });
-
-    // InitOnceComplete (3 args)
-    exports.entries.push_back(ExportEntry{
-        "InitOnceComplete", 0,
-        [&mgr](Marshaler& m) { mgr.impl_InitOnceComplete(m); },
-        12
-    });
-
-    // CreateEventA — now handled by SyncManager (real event creation)
-
-    // WaitForSingleObjectEx (3 args)
-    exports.entries.push_back(ExportEntry{
-        "WaitForSingleObjectEx", 0,
-        [&mgr](Marshaler& m) { mgr.impl_WaitForSingleObjectEx(m); },
-        12
-    });
-
-    // SwitchToThread (0 args)
-    exports.entries.push_back(ExportEntry{
-        "SwitchToThread", 0,
-        [&mgr](Marshaler& m) { mgr.impl_SwitchToThread(m); },
-        0
-    });
-
-    // SetThreadPriority (2 args)
-    exports.entries.push_back(ExportEntry{
-        "SetThreadPriority", 0,
-        [&mgr](Marshaler& m) {
+// SetThreadPriority (2 args)
+void kernel32_SetThreadPriority(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-        mgr.impl_SetThreadPriority(m); },
-        8
-    });
+        mgr.impl_SetThreadPriority(m); }
 
-    // SetThreadAffinityMask (2 args)
-    exports.entries.push_back(ExportEntry{
-        "SetThreadAffinityMask", 0,
-        [&mgr](Marshaler& m) {
+// SetThreadAffinityMask (2 args)
+void kernel32_SetThreadAffinityMask(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-        mgr.impl_SetThreadAffinityMask(m); },
-        8
-    });
+        mgr.impl_SetThreadAffinityMask(m); }
 
-    // SetThreadIdealProcessor (2 args) — stdcall
-    exports.entries.push_back(ExportEntry{
-        "SetThreadIdealProcessor", 0,
-        [&mgr](Marshaler& m) { mgr.impl_SetThreadIdealProcessor(m); },
-        8
-    });
-
-    // OpenThread (3 args)
-    exports.entries.push_back(ExportEntry{
-        "OpenThread", 0,
-        [&mgr](Marshaler& m) { mgr.impl_OpenThread(m); },
-        12
-    });
-
-    // GetCurrentProcessorNumber (0 args)
-    exports.entries.push_back(ExportEntry{
-        "GetCurrentProcessorNumber", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetCurrentProcessorNumber(m); },
-        0
-    });
-
-    // VOID GetCurrentThreadStackLimits(PULONG_PTR LowLimit,
-    //                                  PULONG_PTR HighLimit)  (2 args)
-    exports.entries.push_back(ExportEntry{
-        "GetCurrentThreadStackLimits", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetCurrentThreadStackLimits(m); },
-        8
-    });
-
-    // BOOL SetThreadStackGuarantee(PULONG StackSizeInBytes)  (1 arg)
-    exports.entries.push_back(ExportEntry{
-        "SetThreadStackGuarantee", 0,
-        [&mgr](Marshaler& m) { mgr.impl_SetThreadStackGuarantee(m); },
-        4
-    });
-
-    // HANDLE FindFirstFileNameW(LPCWSTR lpFileName, DWORD dwFlags,
-    //                           LPDWORD StringLength, PWSTR LinkName)
-    // BOOL   FindNextFileNameW(HANDLE hFindStream, LPDWORD StringLength,
-    //                          PWSTR LinkName)
-    //
-    // Learn: https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-findfirstfilenamew
-    // Enumerates every hard link to a file. That requires an index the volume
-    // has to maintain; on volumes without one Windows reports
-    // ERROR_INVALID_FUNCTION. Vitreo's VFS keeps no reverse link index, and
-    // reporting only the queried name would silently under-report links —
-    // the documented "this volume cannot do it" answer is the honest one.
-    constexpr u64 INVALID_HANDLE = ~0ull;
-    exports.entries.push_back(ExportEntry{
-        "FindFirstFileNameW", 0,
-        [](Marshaler& m) {
+// HANDLE FindFirstFileNameW(LPCWSTR lpFileName, DWORD dwFlags,
+//                           LPDWORD StringLength, PWSTR LinkName)
+// BOOL   FindNextFileNameW(HANDLE hFindStream, LPDWORD StringLength,
+//                          PWSTR LinkName)
+//
+// Learn: https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-findfirstfilenamew
+// Enumerates every hard link to a file. That requires an index the volume
+// has to maintain; on volumes without one Windows reports
+// ERROR_INVALID_FUNCTION. Vitreo's VFS keeps no reverse link index, and
+// reporting only the queried name would silently under-report links --
+// the documented "this volume cannot do it" answer is the right one.
+void kernel32_FindFirstFileNameW(Marshaler& m) {
+            constexpr u64 INVALID_HANDLE = ~0ull;
             (void)m.arg(0);
             set_last_error(error_codes::ERROR_INVALID_FUNCTION);
             m.set_return(INVALID_HANDLE);
-        },
-        16
-    });
-    exports.entries.push_back(ExportEntry{
-        "FindNextFileNameW", 0,
-        [](Marshaler& m) {
+        }
+
+void kernel32_FindNextFileNameW(Marshaler& m) {
             (void)m.arg(0);
             set_last_error(error_codes::ERROR_INVALID_FUNCTION);
             m.set_return(0);
-        },
-        12
-    });
+        }
 
-    // BOOL GetCurrentProcessorNumberEx(PPROCESSOR_NUMBER ProcNumber)
-    //
-    // Learn: https://learn.microsoft.com/en-us/windows/win32/api/processtopologyapi/nf-processtopologyapi-getcurrentprocessornumberex
-    // PROCESSOR_NUMBER { WORD Group; BYTE Number; BYTE Reserved; }. Vitreo
-    // presents a single processor group; Number is the host CPU the thread
-    // is currently scheduled on (same as GetCurrentProcessorNumber).
-    exports.entries.push_back(ExportEntry{
-        "GetCurrentProcessorNumberEx", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetCurrentProcessorNumberEx(m); },
-        4
-    });
-
-    // GetThreadPriority (1 arg)
-    exports.entries.push_back(ExportEntry{
-        "GetThreadPriority", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetThreadPriority(m); },
-        4
-    });
-
-    // GetProcessAffinityMask (3 args)
-    exports.entries.push_back(ExportEntry{
-        "GetProcessAffinityMask", 0,
-        [&mgr](Marshaler& m) {
+// GetProcessAffinityMask (3 args)
+void kernel32_GetProcessAffinityMask(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-        mgr.impl_GetProcessAffinityMask(m); },
-        12
-    });
+        mgr.impl_GetProcessAffinityMask(m); }
 
-    // ---- XSTATE / processor group ----
-    //
-    // coreclr probes these during startup to decide which CPU state it may
-    // save and which processor groups exist. All three were missing, so they
-    // resolved to the missing-export stub returning 0xFFFFFFFF -- and
-    // LocateXStateFeature returns a POINTER, so the caller dereferenced
-    // 0xffffffff. Measured on PowerShell 7.
+// ---- XSTATE / processor group ----
+//
+// The XState context family (Learn winbase.h: InitializeContext(2),
+// GetEnabledXStateFeatures, LocateXStateFeature, Get/SetXStateFeaturesMask,
+// CopyContext). The CONTEXT_EX layout, flag validation and masks are
+// measured (tools/oracle_probe/xstate_context_probe, _groups_probe) and live
+// in core/cpu/state/xstate_context; the processor-dependent part is Vitreo's
+// own CPUID (the XCR0 XGETBV reports), never the host's.
 
-    // DWORD64 GetEnabledXStateFeatures(void)
-    exports.entries.push_back(ExportEntry{
-        "GetEnabledXStateFeatures", 0,
-        [](Marshaler& m) {
-            // XSTATE_MASK_LEGACY_FLOATING_POINT (0x1) | XSTATE_MASK_LEGACY_SSE
-            // (0x2). AVX (0x4) is deliberately NOT advertised: the extended
-            // save area is not modelled, and a caller told AVX state exists
-            // will ask LocateXStateFeature for it and expect a real buffer.
-            m.set_return(u64{0x3});
-        },
-        0
-    });
+const cpu::XStateConfig& xstate_config(const Marshaler& m) {
+    return cpu::guest_xstate_config(m.cpu_is_64bit());
+}
 
-    // PVOID LocateXStateFeature(PCONTEXT Context, DWORD FeatureId,
-    //                           PDWORD Length)
-    exports.entries.push_back(ExportEntry{
-        "LocateXStateFeature", 0,
-        [](Marshaler& m) {
-            constexpr u32 kLegacyFloatingPoint = 0;
-            constexpr u32 kLegacySse = 1;
-            const GuestAddr context = m.arg_ptr(0);
-            const u32 feature = static_cast<u32>(m.arg(1));
-            const GuestAddr length_out = m.arg_ptr(2);
-            if (context == 0) {
-                if (length_out != 0) (void)m.write_u32(length_out, 0);
-                m.set_return(u64{0});
-                return;
-            }
-            // The legacy areas live inside CONTEXT itself. x64 CONTEXT places
-            // FltSave at +0x100: XMM registers at +0x1A0 within it, the x87
-            // area at its start. Anything beyond the legacy features has no
-            // backing here, and NULL is the documented answer for a feature
-            // that is not present -- far better than a bogus pointer.
-            constexpr u32 kFltSaveOffset = 0x100;
-            constexpr u32 kXmmOffsetInFltSave = 0xA0;
-            if (!m.cpu_is_64bit()) {
-                if (length_out != 0) (void)m.write_u32(length_out, 0);
-                m.set_return(u64{0});
-                return;
-            }
-            if (feature == kLegacyFloatingPoint) {
-                if (length_out != 0) (void)m.write_u32(length_out, 160);
-                m.set_return(static_cast<u64>(context + kFltSaveOffset));
-                return;
-            }
-            if (feature == kLegacySse) {
-                if (length_out != 0) (void)m.write_u32(length_out, 256);
-                m.set_return(static_cast<u64>(
-                    context + kFltSaveOffset + kXmmOffsetInFltSave));
-                return;
-            }
-            if (length_out != 0) (void)m.write_u32(length_out, 0);
-            m.set_return(u64{0});
-        },
-        12
-    });
+cpu::ContextArch process_arch(const Marshaler& m) {
+    return m.cpu_is_64bit() ? cpu::ContextArch::X64 : cpu::ContextArch::X86;
+}
 
-    // BOOL GetProcessGroupAffinity(HANDLE, PUSHORT GroupCount, PUSHORT Array)
-    exports.entries.push_back(ExportEntry{
-        "GetProcessGroupAffinity", 0,
-        [](Marshaler& m) {
+/// FALSE with the Win32 error for a failed XState call; a record that is not
+/// guest memory takes the access violation Windows' own code would take.
+void fail_xstate(Marshaler& m, cpu::XStateStatus status, GuestAddr address) {
+    switch (status) {
+        case cpu::XStateStatus::InvalidParameter:
+            set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+            break;
+        case cpu::XStateStatus::NotSupported:
+            set_last_error(error_codes::ERROR_NOT_SUPPORTED);
+            break;
+        case cpu::XStateStatus::InsufficientBuffer:
+            set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
+            break;
+        case cpu::XStateStatus::MoreData:
+            set_last_error(error_codes::ERROR_MORE_DATA);
+            break;
+        case cpu::XStateStatus::Fault:
+            if (!m.raise_access_violation(false, address)) {
+                set_last_error(error_codes::ERROR_NOACCESS);
+            }
+            break;
+        case cpu::XStateStatus::Ok:
+            break;
+    }
+    m.set_return(0u);
+}
+
+// DWORD64 GetEnabledXStateFeatures(void)
+void kernel32_GetEnabledXStateFeatures(Marshaler& m) {
+    m.set_return_i64(xstate_config(m).enabled);  // DWORD64: EDX:EAX on x86
+}
+
+// BOOL InitializeContext(PVOID Buffer, DWORD ContextFlags, PCONTEXT* Context,
+//                        PDWORD ContextLength)
+// BOOL InitializeContext2(..., ULONG64 XStateCompactionMask)
+void initialize_context_common(Marshaler& m, const u64* compaction_mask) {
+    const GuestAddr buffer = m.arg_ptr(0);
+    const u32 flags = static_cast<u32>(m.arg(1));
+    const GuestAddr context_out = m.arg_ptr(2);
+    const GuestAddr length_ptr = m.arg_ptr(3);
+    const auto length = m.read_u32(length_ptr);
+    if (!length.is_ok()) {
+        // Measured: a NULL ContextLength faults inside kernelbase.
+        fail_xstate(m, cpu::XStateStatus::Fault, length_ptr);
+        return;
+    }
+    const auto r = cpu::initialize_context(m.memory(), buffer, flags, length.value(),
+                                           compaction_mask, xstate_config(m));
+    if (r.status == cpu::XStateStatus::Ok ||
+        r.status == cpu::XStateStatus::InsufficientBuffer) {
+        (void)m.write_u32(length_ptr, r.required);
+    }
+    if (r.status != cpu::XStateStatus::Ok) {
+        fail_xstate(m, r.status, buffer);
+        return;
+    }
+    if (context_out != 0) {
+        const bool ok = m.cpu_is_64bit()
+                            ? m.write_u64(context_out, r.context).is_ok()
+                            : m.write_u32(context_out, static_cast<u32>(r.context)).is_ok();
+        if (!ok) {
+            fail_xstate(m, cpu::XStateStatus::Fault, context_out);
+            return;
+        }
+    }
+    m.set_return(1u);
+}
+
+void kernel32_InitializeContext(Marshaler& m) { initialize_context_common(m, nullptr); }
+
+void kernel32_InitializeContext2(Marshaler& m) {
+    // The ULONG64 is the fifth argument: a stack qword on x64, two stack
+    // dwords (low first) on x86.
+    const u64 mask = m.cpu_is_64bit() ? m.arg(4) : (m.arg(5) << 32) | (m.arg(4) & 0xFFFFFFFFu);
+    initialize_context_common(m, &mask);
+}
+
+// PVOID LocateXStateFeature(PCONTEXT Context, DWORD FeatureId, PDWORD Length)
+// Measured: NULL for a feature the record does not hold, *Length untouched
+// and no last error; the legacy areas are the CONTEXT's own FXSAVE image.
+void kernel32_LocateXStateFeature(Marshaler& m) {
+    const GuestAddr context = m.arg_ptr(0);
+    const u32 feature = static_cast<u32>(m.arg(1));
+    const GuestAddr length_out = m.arg_ptr(2);
+    u32 length = 0;
+    const GuestAddr found = cpu::locate_xstate_feature(
+        m.memory(), context, process_arch(m), feature, length, xstate_config(m));
+    if (found != 0 && length_out != 0) (void)m.write_u32(length_out, length);
+    m.set_return(static_cast<u64>(found));
+}
+
+// BOOL GetXStateFeaturesMask(PCONTEXT Context, PDWORD64 FeatureMask)
+void kernel32_GetXStateFeaturesMask(Marshaler& m) {
+    const GuestAddr context = m.arg_ptr(0);
+    const GuestAddr mask_out = m.arg_ptr(1);
+    u64 mask = 0;
+    const auto s = cpu::get_xstate_features_mask(m.memory(), context, process_arch(m),
+                                                 mask, xstate_config(m));
+    if (s != cpu::XStateStatus::Ok) {
+        fail_xstate(m, s, context);
+        return;
+    }
+    if (!m.write_u64(mask_out, mask).is_ok()) {
+        fail_xstate(m, cpu::XStateStatus::Fault, mask_out);
+        return;
+    }
+    m.set_return(1u);
+}
+
+// BOOL SetXStateFeaturesMask(PCONTEXT Context, DWORD64 FeatureMask)
+void kernel32_SetXStateFeaturesMask(Marshaler& m) {
+    const GuestAddr context = m.arg_ptr(0);
+    const u64 mask = m.cpu_is_64bit() ? m.arg(1) : (m.arg(2) << 32) | (m.arg(1) & 0xFFFFFFFFu);
+    const auto s = cpu::set_xstate_features_mask(m.memory(), context, process_arch(m),
+                                                 mask, xstate_config(m));
+    if (s != cpu::XStateStatus::Ok) {
+        fail_xstate(m, s, context);
+        return;
+    }
+    m.set_return(1u);
+}
+
+// BOOL CopyContext(PCONTEXT Destination, DWORD ContextFlags, PCONTEXT Source)
+void kernel32_CopyContext(Marshaler& m) {
+    const GuestAddr destination = m.arg_ptr(0);
+    const u32 flags = static_cast<u32>(m.arg(1));
+    const GuestAddr source = m.arg_ptr(2);
+    const auto s = cpu::copy_context(m.memory(), destination, flags, source,
+                                     process_arch(m), xstate_config(m));
+    if (s != cpu::XStateStatus::Ok) {
+        fail_xstate(m, s, destination);
+        return;
+    }
+    m.set_return(1u);
+}
+
+// BOOL GetProcessGroupAffinity(HANDLE, PUSHORT GroupCount, PUSHORT Array)
+void kernel32_GetProcessGroupAffinity(Marshaler& m) {
             const GuestAddr count_ptr = m.arg_ptr(1);
             const GuestAddr array_ptr = m.arg_ptr(2);
             if (m.arg(0) == 0 || count_ptr == 0) {
@@ -387,48 +290,80 @@ void append_crt_thread_exports(Kernel32ExtManager& mgr, DllExports& exports) {
             }
             (void)m.write_u16(array_ptr, 0);
             m.set_return(1u);
-        },
-        12
-    });
+        }
 
-    // SetProcessAffinityMask (2 args)
-    exports.entries.push_back(ExportEntry{
-        "SetProcessAffinityMask", 0,
-        [&mgr](Marshaler& m) {
+// SetProcessAffinityMask (2 args)
+void kernel32_SetProcessAffinityMask(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return; }
-        mgr.impl_SetProcessAffinityMask(m); },
-        8
-    });
+        mgr.impl_SetProcessAffinityMask(m); }
 
-    // ProcessIdToSessionId (2 args)
-    exports.entries.push_back(ExportEntry{
-        "ProcessIdToSessionId", 0,
-        [&mgr](Marshaler& m) {
+// ProcessIdToSessionId (2 args)
+void kernel32_ProcessIdToSessionId(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return; }
-        mgr.impl_ProcessIdToSessionId(m); },
-        8
-    });
+        mgr.impl_ProcessIdToSessionId(m); }
 
-    // OutputDebugStringA (1 arg)
-    exports.entries.push_back(ExportEntry{
-        "OutputDebugStringA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_OutputDebugStringA(m); },
-        4
-    });
+// Rows in registration order (it matters: see the file comment).
+constexpr ExportRow<K32> kCrtThreadExports[] = {
+    // MSVC CRT startup stubs
+    row<K32, &K32::impl_EncodePointer>("EncodePointer", 0, 4),
+    row<K32, &K32::impl_DecodePointer>("DecodePointer", 0, 4),
+    row<K32, kernel32_IsValidCodePage>("IsValidCodePage", 0, 4),
+    row<K32, &K32::impl_GetCPInfo>("GetCPInfo", 0, 8),
+    row<K32, &K32::impl_GetStringTypeW>("GetStringTypeW", 0, 16),
+    row<K32, &K32::impl_LCMapStringW>("LCMapStringW", 0, 24),
+    row<K32, &K32::impl_RtlUnwind>("RtlUnwind", 0, 16),
+    row<K32, &K32::impl_RaiseException>("RaiseException", 0, 16),
+    row<K32, &K32::impl_InitializeSListHead>("InitializeSListHead", 0, 4),
+    row<K32, &K32::impl_InterlockedPushEntrySList>("InterlockedPushEntrySList", 0, 8),
+    row<K32, kernel32_QueryDepthSList>("QueryDepthSList", 0, 4),
+    row<K32, &K32::impl_InitializeSRWLock>("InitializeSRWLock", 0, 4),
+    row<K32, &K32::impl_TryAcquireSRWLockExclusive>("TryAcquireSRWLockExclusive", 0, 4),
+    row<K32, &K32::impl_InitOnceBeginInitialize>("InitOnceBeginInitialize", 0, 16),
+    row<K32, &K32::impl_InitOnceComplete>("InitOnceComplete", 0, 12),
+    // CreateEventA -- now handled by SyncManager (real event creation)
+    row<K32, &K32::impl_WaitForSingleObjectEx>("WaitForSingleObjectEx", 0, 12),
+    row<K32, &K32::impl_SwitchToThread>("SwitchToThread", 0, 0),
+    row<K32, kernel32_SetThreadPriority>("SetThreadPriority", 0, 8),
+    row<K32, kernel32_SetThreadAffinityMask>("SetThreadAffinityMask", 0, 8),
+    row<K32, &K32::impl_SetThreadIdealProcessor>("SetThreadIdealProcessor", 0, 8),  // stdcall
+    row<K32, &K32::impl_OpenThread>("OpenThread", 0, 12),
+    row<K32, &K32::impl_GetCurrentProcessorNumber>("GetCurrentProcessorNumber", 0, 0),
+    // VOID GetCurrentThreadStackLimits(PULONG_PTR LowLimit,
+    //                                  PULONG_PTR HighLimit)  (2 args)
+    row<K32, &K32::impl_GetCurrentThreadStackLimits>("GetCurrentThreadStackLimits", 0, 8),
+    // BOOL SetThreadStackGuarantee(PULONG StackSizeInBytes)  (1 arg)
+    row<K32, &K32::impl_SetThreadStackGuarantee>("SetThreadStackGuarantee", 0, 4),
+    row<K32, kernel32_FindFirstFileNameW>("FindFirstFileNameW", 0, 16),
+    row<K32, kernel32_FindNextFileNameW>("FindNextFileNameW", 0, 12),
+    // BOOL GetCurrentProcessorNumberEx(PPROCESSOR_NUMBER ProcNumber)
+    //
+    // Learn: https://learn.microsoft.com/en-us/windows/win32/api/processtopologyapi/nf-processtopologyapi-getcurrentprocessornumberex
+    // PROCESSOR_NUMBER { WORD Group; BYTE Number; BYTE Reserved; }. Vitreo
+    // presents a single processor group; Number is the host CPU the thread
+    // is currently scheduled on (same as GetCurrentProcessorNumber).
+    row<K32, &K32::impl_GetCurrentProcessorNumberEx>("GetCurrentProcessorNumberEx", 0, 4),
+    row<K32, &K32::impl_GetThreadPriority>("GetThreadPriority", 0, 4),
+    row<K32, kernel32_GetProcessAffinityMask>("GetProcessAffinityMask", 0, 12),
+    // XSTATE / processor group
+    row<K32, kernel32_GetEnabledXStateFeatures>("GetEnabledXStateFeatures", 0, 0),
+    row<K32, kernel32_LocateXStateFeature>("LocateXStateFeature", 0, 12),
+    row<K32, kernel32_InitializeContext>("InitializeContext", 0, 16),
+    row<K32, kernel32_InitializeContext2>("InitializeContext2", 0, 24),
+    row<K32, kernel32_GetXStateFeaturesMask>("GetXStateFeaturesMask", 0, 8),
+    row<K32, kernel32_SetXStateFeaturesMask>("SetXStateFeaturesMask", 0, 12),
+    row<K32, kernel32_CopyContext>("CopyContext", 0, 12),
+    row<K32, kernel32_GetProcessGroupAffinity>("GetProcessGroupAffinity", 0, 12),
+    row<K32, kernel32_SetProcessAffinityMask>("SetProcessAffinityMask", 0, 8),
+    row<K32, kernel32_ProcessIdToSessionId>("ProcessIdToSessionId", 0, 8),
+    row<K32, &K32::impl_OutputDebugStringA>("OutputDebugStringA", 0, 4),
+    row<K32, &K32::impl_OutputDebugStringW>("OutputDebugStringW", 0, 4),
+    row<K32, &K32::impl_DebugBreak>("DebugBreak", 0, 0),
+};
 
-    // OutputDebugStringW (1 arg)
-    exports.entries.push_back(ExportEntry{
-        "OutputDebugStringW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_OutputDebugStringW(m); },
-        4
-    });
+}  // namespace
 
-    // DebugBreak (0 args)
-    exports.entries.push_back(ExportEntry{
-        "DebugBreak", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DebugBreak(m); },
-        0
-    });
+void append_crt_thread_exports(Kernel32ExtManager& mgr, DllExports& exports) {
+    append_rows(exports, kCrtThreadExports, mgr);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

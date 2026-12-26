@@ -5,12 +5,9 @@
 /// @brief user32's frame and focus drawing on any DC (frame_drawing.cpp).
 
 #include <vitreo/common.hpp>
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 #include "winapi/user32/painting/painting.hpp"
-
-namespace vitreo::winapi {
-class GdiManager;
-}
+#include "winapi/fwd.hpp"
 
 namespace vitreo::winapi::user_draw {
 

@@ -8,7 +8,7 @@
 ///
 /// The interpreter synthesises a curated processor rather than exposing the
 /// host's. Native execution runs the real `CPUID` instruction unless it is
-/// intercepted, which hands the guest the host CPU instead — so the same guest
+/// intercepted, which hands the guest the host CPU instead -- so the same guest
 /// takes different code paths on the two backends and the Intel machine stops
 /// being a controlled comparison against Apple Silicon.
 ///
@@ -36,5 +36,11 @@ void synth_cpuid(u32 leaf, u32 subleaf, bool long_mode,
 /// leaves (APIC IDs in 1/0xB/0x1F, the core's caches in 4/0x80000006) follow it.
 void synth_cpuid_on(u32 processor, u32 leaf, u32 subleaf, bool long_mode,
                     u32& eax, u32& ebx, u32& ecx, u32& edx) noexcept;
+
+/// Observer of every guest CPUID answer (compatibility captures). One
+/// pointer, installed once by the runtime; null: none.
+using CpuidObserver = void (*)(u32 processor, u32 leaf, u32 subleaf, u32 eax, u32 ebx,
+                               u32 ecx, u32 edx);
+void set_cpuid_observer(CpuidObserver observer) noexcept;
 
 } // namespace vitreo::cpu::ops

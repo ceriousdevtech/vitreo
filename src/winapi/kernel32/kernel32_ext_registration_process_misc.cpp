@@ -1,32 +1,34 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file kernel32_ext_registration_process_misc.cpp
-/// @brief Extended kernel32 export table, part 5 of 9: CPU-Z stubs: times, locks, comm, Toolhelp.
+/// @brief Extended kernel32 export table, part 5 of 9: priority, times, locks, comm, Toolhelp.
 ///
 /// A contiguous slice of the table that create_kernel32_ext_thunks builds
 /// (see kernel32_ext_registration.cpp). The slice boundaries follow the
-/// table's registration order, which is load-bearing: a name registered
+/// table's registration order, which matters: a name registered
 /// twice resolves last-wins, and thunk addresses are assigned in
 /// registration order. Do not reorder entries or call the parts out of
 /// order.
 
 #include "winapi/kernel32/kernel32_ext_registration_parts.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
-#include "winapi/kernel32/thread/context64.hpp"
+#include "winapi/system/ntdll/thread/context64.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
 #include "winapi/kernel32/filesystem/file_search.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/synchronization/critical_section.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include <vitreo/diagnostics.hpp>
+#include <vitreo/hresult.hpp>
 #include "winapi/system/ntdll/ntdll_ext.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "winapi/kernel32/memory/remote_memory.hpp"
@@ -38,25 +40,26 @@
 #include "capsule/vfs/filesystem.hpp"
 #include "capsule/vfs/win_path.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/thread/restore_context64.hpp"
+#include "winapi/system/ntdll/thread/restore_context64.hpp"
 
-#include "winapi/kernel32/synchronization/slist.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/sync/slist.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+
+#include "winapi/kernel32/system/kuser_shared_data.hpp"
 
 #include <cstdio>
+#include <mutex>
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
-void append_process_misc_exports(Kernel32ExtManager& mgr, DllExports& exports) {
-    // =========================================================================
-    // CPU-Z stubs
-    // =========================================================================
+namespace {
 
-    // SetPriorityClass (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "SetPriorityClass", 0,
-        [&mgr](Marshaler& m) {
+// =============================================================================
+// Inline handlers (bodies moved verbatim from the registration lambdas)
+// =============================================================================
+
+void kernel32_SetPriorityClass(Marshaler& m, Kernel32ExtManager& mgr) {
         // NULL → ERROR_INVALID_HANDLE (process_contract_probe.expected;
         // Learn treats an invalid hProcess as failure with that class of error).
         if (m.arg(0) == 0) {
@@ -64,301 +67,140 @@ void append_process_misc_exports(Kernel32ExtManager& mgr, DllExports& exports) {
             m.set_return(0);
             return;
         }
-        mgr.impl_SetPriorityClass(m); },
-        8
-    });
-    // GetPriorityClass (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GetPriorityClass", 0,
-        [&mgr](Marshaler& m) {
+        mgr.impl_SetPriorityClass(m);
+}
+
+void kernel32_GetPriorityClass(Marshaler& m, Kernel32ExtManager& mgr) {
             if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
             mgr.impl_GetPriorityClass(m);
-            },
-        4
-    });
+}
 
-    // GetProcessTimes (5 args, stdcall_bytes=20)
-    exports.entries.push_back(ExportEntry{
-        "GetProcessTimes", 0,
-        [&mgr](Marshaler& m) {
+void kernel32_GetProcessTimes(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-        mgr.impl_GetProcessTimes(m); },
-        20
-    });
+        mgr.impl_GetProcessTimes(m);
+}
 
-    // GetSystemTimes (3 args, stdcall_bytes=12)
-    exports.entries.push_back(ExportEntry{
-        "GetSystemTimes", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetSystemTimes(m); },
-        12
-    });
+// BOOL GetSystemTimeAdjustment(PDWORD lpTimeAdjustment,
+//                              PDWORD lpTimeIncrement,
+//                              PBOOL lpTimeAdjustmentDisabled)
+// lpTimeIncrement is the clock interrupt period (the 15.625 ms tick this
+// process's clock advances by). The guest never adjusts the clock -- the
+// host keeps it synchronized -- which is what lpTimeAdjustmentDisabled =
+// TRUE means, with the adjustment equal to the increment (~sta rows:
+// 0x2625a, 0x2625a, 1).
+void kernel32_GetSystemTimeAdjustment(Marshaler& m) {
+            const GuestAddr adjustment = m.arg_ptr(0);
+            const GuestAddr increment = m.arg_ptr(1);
+            const GuestAddr disabled = m.arg_ptr(2);
+            if (m.memory().write_u32(adjustment, kClockTickInterval100ns).is_err() ||
+                m.memory().write_u32(increment, kClockTickInterval100ns).is_err() ||
+                m.memory().write_u32(disabled, 1).is_err()) {
+                set_last_error(error_codes::ERROR_NOACCESS);
+                m.set_return(0);
+                return;
+            }
+            m.set_return(1);
+}
 
-    // GetProfileIntA/W (3 args, stdcall_bytes=12)
-    exports.entries.push_back(ExportEntry{
-        "GetProfileIntA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetProfileIntA(m); },
-        12
-    });
-    exports.entries.push_back(ExportEntry{
-        "GetProfileIntW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetProfileIntW(m); },
-        12
-    });
+// BOOL SetSystemTimeAdjustment(DWORD dwTimeAdjustment, BOOL
+//                              bTimeAdjustmentDisabled)
+// Learn: needs SE_SYSTEMTIME_NAME enabled in the caller's token, else
+// FALSE / ERROR_PRIVILEGE_NOT_HELD. A guest never steers the host clock,
+// so every call is that refusal.
+void kernel32_SetSystemTimeAdjustment(Marshaler& m) {
+            (void)m.arg(0);
+            (void)m.arg(1);
+            static std::once_flag once;
+            std::call_once(once, [] {
+                std::fprintf(stderr, "[vitreo] UNIMPLEMENTED kernel32!SetSystemTimeAdjustment: "
+                                     "the host clock is never adjusted by a guest\n");
+            });
+            set_last_error(error_codes::ERROR_PRIVILEGE_NOT_HELD);
+            m.set_return(0);
+}
 
-    // ConvertDefaultLocale (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "ConvertDefaultLocale", 0,
-        [&mgr](Marshaler& m) { mgr.impl_ConvertDefaultLocale(m); },
-        4
-    });
+// FARPROC DelayLoadFailureHook(LPCSTR pszDllName, LPCSTR pszProcName)
+// For a (DLL, procedure) pair kernelbase has no failure stub for, Windows
+// raises the noncontinuable exception ERROR_DELAY_LOAD_FAILED (0x505)
+// whose two parameters are the two argument pointers as passed
+// (dlhook_exc rows; flags 1 on x86, 0x81 on x64 as for RaiseException).
+// For pairs it does know (user32!MessageBoxW, shell32!ShellExecuteW) it
+// returns a kernelbase stub that fails the call; that per-DLL stub table
+// is not modelled, so every pair raises.
+void kernel32_DelayLoadFailureHook(Marshaler& m) {
+            const u64 dll = m.arg(0);
+            const u64 proc = m.arg(1);
+            static std::once_flag once;
+            std::call_once(once, [] {
+                std::fprintf(stderr, "[vitreo] UNIMPLEMENTED kernel32!DelayLoadFailureHook: "
+                                     "kernelbase's per-DLL failure stubs; every pair raises "
+                                     "ERROR_DELAY_LOAD_FAILED\n");
+            });
+            auto* cpu = m.cpu();
+            if (cpu == nullptr) {
+                m.set_return(0);
+                return;
+            }
+            constexpr u32 kErrorDelayLoadFailed = 1285;
+            cpu->pending_raise.active = true;
+            cpu->pending_raise.code = kErrorDelayLoadFailed;
+            cpu->pending_raise.flags = 0x1u | (cpu->is_64bit() ? 0x80u : 0u);
+            cpu->pending_raise.num_args = 2;
+            cpu->pending_raise.args[0] = dll;
+            cpu->pending_raise.args[1] = proc;
+            m.set_return(0);
+}
 
-    // FindResourceExA (4 args, stdcall_bytes=16).
-    // Previously unregistered, so it fell through to the generic
-    // missing-export stub whose stdcall_bytes=0 leaks the 4 args off the stack.
-    exports.entries.push_back(ExportEntry{
-        "FindResourceExA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_FindResourceExA(m); },
-        16
-    });
-
-    // FindResourceExW (4 args, stdcall_bytes=16)
-    exports.entries.push_back(ExportEntry{
-        "FindResourceExW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_FindResourceExW(m); },
-        16
-    });
-
-    // EnumResourceLanguagesA/W (5 args, stdcall_bytes=20)
-    exports.entries.push_back(ExportEntry{
-        "EnumResourceLanguagesA", 0,
-        [&mgr](Marshaler& m) {
+void kernel32_EnumResourceLanguagesA(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(1) == 0 && m.arg(2) == 0) { set_last_error(0x715u /*ERROR_RESOURCE_TYPE_NOT_FOUND*/); m.set_return(0); return; }
-        mgr.impl_EnumResourceLanguagesA(m); },
-        20
-    });
-    exports.entries.push_back(ExportEntry{
-        "EnumResourceLanguagesW", 0,
-        [&mgr](Marshaler& m) {
+        mgr.impl_EnumResourceLanguagesA(m);
+}
+
+void kernel32_EnumResourceLanguagesW(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(1) == 0 && m.arg(2) == 0) { set_last_error(0x715u /*ERROR_RESOURCE_TYPE_NOT_FOUND*/); m.set_return(0); return; }
-        mgr.impl_EnumResourceLanguagesW(m); },
-        20
-    });
+        mgr.impl_EnumResourceLanguagesW(m);
+}
 
-    // LockFile (5 args, stdcall_bytes=20)
-    exports.entries.push_back(ExportEntry{
-        "LockFile", 0,
-        [&mgr](Marshaler& m) {
+void kernel32_LockFile(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-        mgr.impl_LockFile(m); },
-        20
-    });
+        mgr.impl_LockFile(m);
+}
 
-    // UnlockFile (5 args, stdcall_bytes=20)
-    exports.entries.push_back(ExportEntry{
-        "UnlockFile", 0,
-        [&mgr](Marshaler& m) {
+void kernel32_UnlockFile(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-        mgr.impl_UnlockFile(m); },
-        20
-    });
+        mgr.impl_UnlockFile(m);
+}
 
-    // GlobalAddAtomW (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GlobalAddAtomW", 0,
-        [&mgr](Marshaler& m) {
+void kernel32_GlobalAddAtomW(Marshaler& m, Kernel32ExtManager& mgr) {
             if (m.arg(0) == 0) {  m.set_return(0); return; }
             mgr.impl_GlobalAddAtomW(m);
-            },
-        4
-    });
+}
 
-    // GlobalFindAtomW (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GlobalFindAtomW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GlobalFindAtomW(m); },
-        4
-    });
-
-    // GlobalDeleteAtom (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GlobalDeleteAtom", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GlobalDeleteAtom(m); },
-        4
-    });
-
-    // GlobalGetAtomNameW (3 args, stdcall_bytes=12)
-    exports.entries.push_back(ExportEntry{
-        "GlobalGetAtomNameW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GlobalGetAtomNameW(m); },
-        12
-    });
-
-    // PurgeComm (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "PurgeComm", 0,
-        [&mgr](Marshaler& m) { mgr.impl_PurgeComm(m); },
-        8
-    });
-
-    // GetCommState (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "GetCommState", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetCommState(m); },
-        8
-    });
-
-    // GetCommTimeouts (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "GetCommTimeouts", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetCommTimeouts(m); },
-        8
-    });
-
-    // GetOverlappedResult (4 args, stdcall_bytes=16)
-    exports.entries.push_back(ExportEntry{
-        "GetOverlappedResult", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetOverlappedResult(m); },
-        16
-    });
-    // BOOL GetOverlappedResultEx(HANDLE, LPOVERLAPPED, LPDWORD, DWORD, BOOL)
-    exports.entries.push_back(ExportEntry{
-        "GetOverlappedResultEx", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetOverlappedResultEx(m); },
-        20
-    });
-
-    // CancelIo (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "CancelIo", 0,
-        [&mgr](Marshaler& m) {
+void kernel32_CancelIo(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-        mgr.impl_CancelIo(m); },
-        4
-    });
+        mgr.impl_CancelIo(m);
+}
 
-    // SetDllDirectoryA (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "SetDllDirectoryA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_SetDllDirectoryA(m); },
-        4
-    });
-
-    // CreateDirectoryA (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "CreateDirectoryA", 0,
-        [&mgr](Marshaler& m) {
+void kernel32_CreateDirectoryA(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_PATH_NOT_FOUND); m.set_return(0); return; }
-        mgr.impl_CreateDirectoryA(m); },
-        8
-    });
+        mgr.impl_CreateDirectoryA(m);
+}
 
-    // GetTempPathA (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "GetTempPathA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetTempPathA(m); },
-        8
-    });
-
-    // DeleteFileA is implemented in file_ops.cpp against the VFS; the copy
-    // that used to live here returned TRUE without deleting anything.
-
-    // GetWindowsDirectoryA (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "GetWindowsDirectoryA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetWindowsDirectoryA(m); },
-        8
-    });
-
-    // GetSystemDirectoryA (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "GetSystemDirectoryA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetSystemDirectoryA(m); },
-        8
-    });
-
-    // ReleaseSemaphore (3 args, stdcall_bytes=12)
-    exports.entries.push_back(ExportEntry{
-        "ReleaseSemaphore", 0,
-        [&mgr](Marshaler& m) {
+void kernel32_ReleaseSemaphore(Marshaler& m, Kernel32ExtManager& mgr) {
         // Learn / handles_waits_probe: NULL hSemaphore → ERROR_INVALID_HANDLE.
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-        mgr.impl_ReleaseSemaphore(m); },
-        12
-    });
+        mgr.impl_ReleaseSemaphore(m);
+}
 
-    // CreateSemaphoreW (4 args, stdcall_bytes=16)
-    exports.entries.push_back(ExportEntry{
-        "CreateSemaphoreW", 0,
-        // arg0 is lpSemaphoreAttributes, which is OPTIONAL — NULL is the
-        // overwhelmingly common call. Do not reject it.
-        [&mgr](Marshaler& m) { mgr.impl_CreateSemaphoreW(m); },
-        16
-    });
-
-    // QueueUserAPC (3 args, stdcall_bytes=12)
-    exports.entries.push_back(ExportEntry{
-        "QueueUserAPC", 0,
-        [&mgr](Marshaler& m) {
-        mgr.impl_QueueUserAPC(m); },
-        12
-    });
-
-    // CreateToolhelp32Snapshot (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "CreateToolhelp32Snapshot", 0,
-        [&mgr](Marshaler& m) { mgr.impl_CreateToolhelp32Snapshot(m); },
-        8
-    });
-
-    // Process32First (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "Process32First", 0,
-        [&mgr](Marshaler& m) {
+void kernel32_Process32First(Marshaler& m, Kernel32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_BAD_LENGTH); m.set_return(0); return; }
-        mgr.impl_Process32First(m); },
-        8
-    });
+        mgr.impl_Process32First(m);
+}
 
-    // Process32Next (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "Process32Next", 0,
-        [&mgr](Marshaler& m) { mgr.impl_Process32Next(m); },
-        8
-    });
-
-    // Thread32First/Next. A fail-thunk returns 0xFFFFFFFF and breaks a
-    // Toolhelp thread walk.
-    exports.entries.push_back(ExportEntry{
-        "Thread32First", 0,
-        [&mgr](Marshaler& m) { mgr.impl_Thread32First(m); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "Thread32Next", 0,
-        [&mgr](Marshaler& m) { mgr.impl_Thread32Next(m); },
-        8
-    });
-
-    // InterlockedExchangeAdd (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "InterlockedExchangeAdd", 0,
-        [&mgr](Marshaler& m) { mgr.impl_InterlockedExchangeAdd(m); },
-        8
-    });
-
-    // GlobalMemoryStatus (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GlobalMemoryStatus", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GlobalMemoryStatus(m); },
-        4
-    });
-
-    // GetProductInfo (5 args, stdcall_bytes=20)
-    // BOOL GetProductInfo(DWORD dwOSMajorVersion, DWORD dwOSMinorVersion,
-    //   DWORD dwSpMajorVersion, DWORD dwSpMinorVersion, PDWORD pdwReturnedProductType)
-    exports.entries.push_back(ExportEntry{
-        "GetProductInfo", 0,
-        [](Marshaler& m) {
+// GetProductInfo (5 args, stdcall_bytes=20)
+// BOOL GetProductInfo(DWORD dwOSMajorVersion, DWORD dwOSMinorVersion,
+//   DWORD dwSpMajorVersion, DWORD dwSpMinorVersion, PDWORD pdwReturnedProductType)
+void kernel32_GetProductInfo(Marshaler& m) {
             u32 maj = static_cast<u32>(m.arg(0));
             u32 min = static_cast<u32>(m.arg(1));
             (void)m.arg(2); (void)m.arg(3);
@@ -374,73 +216,22 @@ void append_process_misc_exports(Kernel32ExtManager& mgr, DllExports& exports) {
             (void)m.write_u32(out_ptr, 0x30u);
             VITREO_TRACE("[kernel32_ext] GetProductInfo -> TRUE (PRODUCT_PROFESSIONAL)\n");
             m.set_return(1); // TRUE
-        },
-        20
-    });
+}
 
-    // RtlCaptureStackBackTrace (4 args, stdcall_bytes=16)
-    // USHORT RtlCaptureStackBackTrace(ULONG FramesToSkip, ULONG FramesToCapture,
-    //   PVOID* BackTrace, PULONG BackTraceHash)
-    exports.entries.push_back(ExportEntry{
-        "RtlCaptureStackBackTrace", 0,
-        [](Marshaler& m) { impl_RtlCaptureStackBackTrace(m); },
-        16
-    });
-
-    // WaitNamedPipeA / WaitNamedPipeW (2 args, stdcall_bytes=8)
-    // BOOL WaitNamedPipe*(LPCTSTR lpNamedPipeName, DWORD nTimeOut)
-    exports.entries.push_back(ExportEntry{
-        "WaitNamedPipeA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_WaitNamedPipeA(m); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "WaitNamedPipeW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_WaitNamedPipeW(m); },
-        8
-    });
-
-    // CallNamedPipeA / CallNamedPipeW (7 args, stdcall_bytes=28)
-    // BOOL CallNamedPipe*(LPCTSTR, LPVOID, DWORD, LPVOID, DWORD, LPDWORD, DWORD)
-    exports.entries.push_back(ExportEntry{
-        "CallNamedPipeA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_CallNamedPipeA(m); },
-        28
-    });
-    exports.entries.push_back(ExportEntry{
-        "CallNamedPipeW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_CallNamedPipeW(m); },
-        28
-    });
-
-    // TransactNamedPipe (7 args, stdcall_bytes=28)
-    // BOOL TransactNamedPipe(HANDLE, LPVOID lpInBuffer, DWORD nInBufferSize,
-    //   LPVOID lpOutBuffer, DWORD nOutBufferSize, LPDWORD lpBytesRead,
-    //   LPOVERLAPPED lpOverlapped)
-    exports.entries.push_back(ExportEntry{
-        "TransactNamedPipe", 0,
-        [&mgr](Marshaler& m) {
-            mgr.impl_TransactNamedPipe(m);
-        },
-        28
-    });
-
-    // RegisterApplicationRestart (2 args, stdcall_bytes=8)
-    // HRESULT RegisterApplicationRestart(PCWSTR pwzCommandline, DWORD dwFlags)
-    //
-    // Registering it matters mainly for the ABI. Falling through to the generic
-    // missing-export stub returned 0xFFFFFFFF *and* cleaned up zero bytes,
-    // because that stub cannot know a missing function's stdcall argument size.
-    // For this two-argument stdcall that leaks 8 bytes of the caller's stack on
-    // every call.
-    //
-    // Vitreo has no Windows Restart Manager, so the registration's actual
-    // side effect (relaunch this process after a crash or update) does not
-    // happen and the call must not claim success. Parameter validation still
-    // mirrors Windows so callers that probe for E_INVALIDARG see it.
-    exports.entries.push_back(ExportEntry{
-        "RegisterApplicationRestart", 0,
-        [](Marshaler& m) {
+// RegisterApplicationRestart (2 args, stdcall_bytes=8)
+// HRESULT RegisterApplicationRestart(PCWSTR pwzCommandline, DWORD dwFlags)
+//
+// Registering it matters mainly for the ABI. Falling through to the generic
+// missing-export stub returned 0xFFFFFFFF *and* cleaned up zero bytes,
+// because that stub cannot know a missing function's stdcall argument size.
+// For this two-argument stdcall that leaks 8 bytes of the caller's stack on
+// every call.
+//
+// Vitreo has no Windows Restart Manager, so the registration's actual
+// side effect (relaunch this process after a crash or update) does not
+// happen and the call must not claim success. Parameter validation still
+// mirrors Windows so callers that probe for E_INVALIDARG see it.
+void kernel32_RegisterApplicationRestart(Marshaler& m) {
             constexpr u32 RESTART_MAX_CMD_LINE = 1024;
             // RESTART_NO_CRASH | NO_HANG | NO_PATCH | NO_REBOOT
             constexpr u32 VALID_FLAGS = 0xF;
@@ -464,54 +255,51 @@ void append_process_misc_exports(Kernel32ExtManager& mgr, DllExports& exports) {
             VITREO_TRACE("[k32ext] RegisterApplicationRestart(flags=0x%x) -> "
                          "E_FAIL (no restart manager)\n", flags);
             m.set_return(E_FAIL_HR);
-        },
-        8
-    });
+}
 
-    // SetNamedPipeHandleState (4 args, stdcall_bytes=16)
-    // BOOL SetNamedPipeHandleState(HANDLE hNamedPipe, LPDWORD lpMode,
-    //   LPDWORD lpMaxCollectionCount, LPDWORD lpCollectDataTimeout)
-    // Stub: accept without doing anything.
-    exports.entries.push_back(ExportEntry{
-        "SetNamedPipeHandleState", 0,
-        [&mgr](Marshaler& m) { mgr.impl_SetNamedPipeHandleState(m); },
-        16
-    });
+// HRESULT GetApplicationRestartSettings(HANDLE hProcess, PWSTR
+//     pwzCommandline, PDWORD pcchSize, PDWORD pdwFlags)
+// Nothing is ever registered here (RegisterApplicationRestart above
+// refuses), so a valid query is Windows' unregistered answer:
+// HRESULT_FROM_WIN32(ERROR_NOT_FOUND) with *pcchSize = 0 and pdwFlags
+// untouched (and allowed NULL). A NULL process or size pointer is
+// E_INVALIDARG (getrestart rows).
+void kernel32_GetApplicationRestartSettings(Marshaler& m, Kernel32ExtManager& mgr) {
+            constexpr u32 kHrInvalidArg = 0x80070057u;
+            const u64 process = m.arg(0);
+            const GuestAddr size_ptr = m.arg_ptr(2);
+            if (process == 0 || size_ptr == 0) {
+                m.set_return(kHrInvalidArg);
+                return;
+            }
+            bool other = false;
+            if (const u32 error = mgr.query_process_access(process, false, other)) {
+                m.set_return(hresult_from_win32(error));
+                return;
+            }
+            if (m.memory().write_u32(size_ptr, 0).is_err()) {
+                m.set_return(kHrInvalidArg);
+                return;
+            }
+            m.set_return(0x80070490u);
+}
 
-    // GetNamedPipeHandleStateW (7 args, stdcall_bytes=28)
-    exports.entries.push_back(ExportEntry{
-        "GetNamedPipeHandleStateW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetNamedPipeHandleStateW(m); },
-        28
-    });
+// HRESULT UnregisterApplicationRestart(void): S_OK whether or not a
+// registration exists (unregrestart none).
+void kernel32_UnregisterApplicationRestart(Marshaler& m) { m.set_return(0); }
 
-    // GetNamedPipeInfo (5 args, stdcall_bytes=20)
-    // BOOL GetNamedPipeInfo(HANDLE hNamedPipe, LPDWORD lpFlags,
-    //   LPDWORD lpOutBufferSize, LPDWORD lpInBufferSize,
-    //   LPDWORD lpMaxInstances)
-    exports.entries.push_back(ExportEntry{
-        "GetNamedPipeInfo", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetNamedPipeInfo(m); },
-        20
-    });
-
-    // InterlockedFlushSList (1 arg, stdcall_bytes=4)
-    // PSLIST_ENTRY InterlockedFlushSList(PSLIST_HEADER ListHead)
-    // Atomically remove all entries and return the old head.
-    exports.entries.push_back(ExportEntry{
-        "InterlockedFlushSList", 0,
-        [&mgr](Marshaler& m) {
+// InterlockedFlushSList (1 arg, stdcall_bytes=4)
+// PSLIST_ENTRY InterlockedFlushSList(PSLIST_HEADER ListHead)
+// Atomically remove all entries and return the old head.
+void kernel32_InterlockedFlushSList(Marshaler& m, Kernel32ExtManager& mgr) {
             const GuestAddr head = m.arg_ptr(0);
             m.set_return(head == 0 ? 0
                                    : slist::flush(mgr.memory(), head, m.cpu_is_64bit()));
-        },
-        4
-    });
-    // PSLIST_ENTRY InterlockedPushListSListEx(PSLIST_HEADER, PSLIST_ENTRY List,
-    //                                         PSLIST_ENTRY ListEnd, ULONG Count)
-    exports.entries.push_back(ExportEntry{
-        "InterlockedPushListSListEx", 0,
-        [&mgr](Marshaler& m) {
+}
+
+// PSLIST_ENTRY InterlockedPushListSListEx(PSLIST_HEADER, PSLIST_ENTRY List,
+//                                         PSLIST_ENTRY ListEnd, ULONG Count)
+void kernel32_InterlockedPushListSListEx(Marshaler& m, Kernel32ExtManager& mgr) {
             const GuestAddr head = m.arg_ptr(0);
             const GuestAddr list = m.arg_ptr(1);
             const GuestAddr list_end = m.arg_ptr(2);
@@ -522,14 +310,11 @@ void append_process_misc_exports(Kernel32ExtManager& mgr, DllExports& exports) {
             }
             m.set_return(slist::push_list(mgr.memory(), head, list, list_end,
                                           count, m.cpu_is_64bit()));
-        },
-        16
-    });
-    // InterlockedPushListSList: same contract. On x86 it is __fastcall, which
-    // this export path does not marshal, so that bitness fails loudly.
-    exports.entries.push_back(ExportEntry{
-        "InterlockedPushListSList", 0,
-        [&mgr](Marshaler& m) {
+}
+
+// InterlockedPushListSList: same contract. On x86 it is __fastcall, which
+// this export path does not marshal, so that bitness fails loudly.
+void kernel32_InterlockedPushListSList(Marshaler& m, Kernel32ExtManager& mgr) {
             if (!m.cpu_is_64bit()) {
                 std::fprintf(stderr, "[vitreo] UNIMPLEMENTED kernel32!InterlockedPushListSList: "
                                      "x86 __fastcall entry\n");
@@ -546,18 +331,108 @@ void append_process_misc_exports(Kernel32ExtManager& mgr, DllExports& exports) {
             }
             m.set_return(slist::push_list(mgr.memory(), head, list, list_end,
                                           count, true));
-        },
-        0
-    });
-
-    // VirtualQueryEx (4 args, stdcall_bytes=16)
-    // SIZE_T VirtualQueryEx(HANDLE hProcess, LPCVOID lpAddress,
-    //   PMEMORY_BASIC_INFORMATION lpBuffer, SIZE_T dwLength)
-    exports.entries.push_back(ExportEntry{
-        "VirtualQueryEx", 0,
-        [&mgr](Marshaler& m) { mgr.impl_VirtualQueryEx(m); },
-        16
-    });
 }
 
-} // namespace vitreo::winapi
+using K32 = Kernel32ExtManager;
+
+// =============================================================================
+// Priority, times, profile, locks, atoms, comm, Toolhelp (observed with CPU-Z)
+// =============================================================================
+// Rows in registration order (it matters: see the file comment).
+constexpr ExportRow<K32> kProcessMiscExports[] = {
+    row<K32, kernel32_SetPriorityClass>("SetPriorityClass", 0, 8),
+    row<K32, kernel32_GetPriorityClass>("GetPriorityClass", 0, 4),
+    row<K32, kernel32_GetProcessTimes>("GetProcessTimes", 0, 20),
+    row<K32, &K32::impl_GetSystemTimes>("GetSystemTimes", 0, 12),
+    row<K32, kernel32_GetSystemTimeAdjustment>("GetSystemTimeAdjustment", 0, 12),
+    row<K32, kernel32_SetSystemTimeAdjustment>("SetSystemTimeAdjustment", 0, 8),
+    row<K32, kernel32_DelayLoadFailureHook>("DelayLoadFailureHook", 0, 8),
+    row<K32, &K32::impl_GetProfileIntA>("GetProfileIntA", 0, 12),
+    row<K32, &K32::impl_GetProfileIntW>("GetProfileIntW", 0, 12),
+    row<K32, &K32::impl_ConvertDefaultLocale>("ConvertDefaultLocale", 0, 4),
+    // FindResourceExA: previously unregistered, so it fell through to the
+    // generic missing-export stub whose stdcall_bytes=0 leaks the 4 args off
+    // the stack.
+    row<K32, &K32::impl_FindResourceExA>("FindResourceExA", 0, 16),
+    row<K32, &K32::impl_FindResourceExW>("FindResourceExW", 0, 16),
+    row<K32, kernel32_EnumResourceLanguagesA>("EnumResourceLanguagesA", 0, 20),
+    row<K32, kernel32_EnumResourceLanguagesW>("EnumResourceLanguagesW", 0, 20),
+    row<K32, kernel32_LockFile>("LockFile", 0, 20),
+    row<K32, kernel32_UnlockFile>("UnlockFile", 0, 20),
+    row<K32, kernel32_GlobalAddAtomW>("GlobalAddAtomW", 0, 4),
+    row<K32, &K32::impl_GlobalFindAtomW>("GlobalFindAtomW", 0, 4),
+    row<K32, &K32::impl_GlobalDeleteAtom>("GlobalDeleteAtom", 0, 4),
+    row<K32, &K32::impl_GlobalGetAtomNameW>("GlobalGetAtomNameW", 0, 12),
+    row<K32, &K32::impl_PurgeComm>("PurgeComm", 0, 8),
+    row<K32, &K32::impl_GetCommState>("GetCommState", 0, 8),
+    row<K32, &K32::impl_GetCommTimeouts>("GetCommTimeouts", 0, 8),
+    row<K32, &K32::impl_GetOverlappedResult>("GetOverlappedResult", 0, 16),
+    // BOOL GetOverlappedResultEx(HANDLE, LPOVERLAPPED, LPDWORD, DWORD, BOOL)
+    row<K32, &K32::impl_GetOverlappedResultEx>("GetOverlappedResultEx", 0, 20),
+    row<K32, kernel32_CancelIo>("CancelIo", 0, 4),
+    row<K32, &K32::impl_SetDllDirectoryA>("SetDllDirectoryA", 0, 4),
+    row<K32, kernel32_CreateDirectoryA>("CreateDirectoryA", 0, 8),
+    row<K32, &K32::impl_GetTempPathA>("GetTempPathA", 0, 8),
+    // DeleteFileA is implemented in file_ops.cpp against the VFS; the copy
+    // that used to live here returned TRUE without deleting anything.
+    row<K32, &K32::impl_GetWindowsDirectoryA>("GetWindowsDirectoryA", 0, 8),
+    row<K32, &K32::impl_GetSystemDirectoryA>("GetSystemDirectoryA", 0, 8),
+    row<K32, kernel32_ReleaseSemaphore>("ReleaseSemaphore", 0, 12),
+    // CreateSemaphoreW: arg0 is lpSemaphoreAttributes, which is OPTIONAL --
+    // NULL is the overwhelmingly common call. Do not reject it.
+    row<K32, &K32::impl_CreateSemaphoreW>("CreateSemaphoreW", 0, 16),
+    row<K32, &K32::impl_QueueUserAPC>("QueueUserAPC", 0, 12),
+    row<K32, &K32::impl_CreateToolhelp32Snapshot>("CreateToolhelp32Snapshot", 0, 8),
+    row<K32, kernel32_Process32First>("Process32First", 0, 8),
+    row<K32, &K32::impl_Process32Next>("Process32Next", 0, 8),
+    // Thread32First/Next. A fail-thunk returns 0xFFFFFFFF and breaks a
+    // Toolhelp thread walk.
+    row<K32, &K32::impl_Thread32First>("Thread32First", 0, 8),
+    row<K32, &K32::impl_Thread32Next>("Thread32Next", 0, 8),
+    row<K32, &K32::impl_InterlockedExchangeAdd>("InterlockedExchangeAdd", 0, 8),
+    row<K32, &K32::impl_GlobalMemoryStatus>("GlobalMemoryStatus", 0, 4),
+    row<K32, kernel32_GetProductInfo>("GetProductInfo", 0, 20),
+    // USHORT RtlCaptureStackBackTrace(ULONG FramesToSkip, ULONG FramesToCapture,
+    //   PVOID* BackTrace, PULONG BackTraceHash)
+    row<K32, impl_RtlCaptureStackBackTrace>("RtlCaptureStackBackTrace", 0, 16),
+    // BOOL WaitNamedPipe*(LPCTSTR lpNamedPipeName, DWORD nTimeOut)
+    row<K32, &K32::impl_WaitNamedPipeA>("WaitNamedPipeA", 0, 8),
+    row<K32, &K32::impl_WaitNamedPipeW>("WaitNamedPipeW", 0, 8),
+    // BOOL CallNamedPipe*(LPCTSTR, LPVOID, DWORD, LPVOID, DWORD, LPDWORD, DWORD)
+    row<K32, &K32::impl_CallNamedPipeA>("CallNamedPipeA", 0, 28),
+    row<K32, &K32::impl_CallNamedPipeW>("CallNamedPipeW", 0, 28),
+    // BOOL TransactNamedPipe(HANDLE, LPVOID lpInBuffer, DWORD nInBufferSize,
+    //   LPVOID lpOutBuffer, DWORD nOutBufferSize, LPDWORD lpBytesRead,
+    //   LPOVERLAPPED lpOverlapped)
+    row<K32, &K32::impl_TransactNamedPipe>("TransactNamedPipe", 0, 28),
+    row<K32, kernel32_RegisterApplicationRestart>("RegisterApplicationRestart", 0, 8),
+    row<K32, kernel32_GetApplicationRestartSettings>("GetApplicationRestartSettings", 0, 16),
+    row<K32, kernel32_UnregisterApplicationRestart>("UnregisterApplicationRestart", 0, 0),
+    // BOOL SetNamedPipeHandleState(HANDLE hNamedPipe, LPDWORD lpMode,
+    //   LPDWORD lpMaxCollectionCount, LPDWORD lpCollectDataTimeout)
+    // Stub: accept without doing anything.
+    row<K32, &K32::impl_SetNamedPipeHandleState>("SetNamedPipeHandleState", 0, 16),
+    row<K32, &K32::impl_GetNamedPipeHandleStateW>("GetNamedPipeHandleStateW", 0, 28),
+    // BOOL GetNamedPipeInfo(HANDLE hNamedPipe, LPDWORD lpFlags,
+    //   LPDWORD lpOutBufferSize, LPDWORD lpInBufferSize,
+    //   LPDWORD lpMaxInstances)
+    row<K32, &K32::impl_GetNamedPipeInfo>("GetNamedPipeInfo", 0, 20),
+    row<K32, kernel32_InterlockedFlushSList>("InterlockedFlushSList", 0, 4),
+    row<K32, kernel32_InterlockedPushListSListEx>("InterlockedPushListSListEx", 0, 16),
+    row<K32, kernel32_InterlockedPushListSList>("InterlockedPushListSList", 0, 0),
+    // SIZE_T VirtualQueryEx(HANDLE hProcess, LPCVOID lpAddress,
+    //   PMEMORY_BASIC_INFORMATION lpBuffer, SIZE_T dwLength)
+    row<K32, &K32::impl_VirtualQueryEx>("VirtualQueryEx", 0, 16),
+    // Appended so earlier entries keep their thunk addresses.
+    row<K32, &K32::impl_GetNamedPipeHandleStateA>("GetNamedPipeHandleStateA", 0, 28),
+};
+
+}  // namespace
+
+void append_process_misc_exports(Kernel32ExtManager& mgr, DllExports& exports) {
+    // mgr is bound by reference, as the lambdas captured it: it outlives the
+    // registry.
+    append_rows(exports, kProcessMiscExports, mgr);
+}
+
+} // namespace vitreo::winapi::kernel32

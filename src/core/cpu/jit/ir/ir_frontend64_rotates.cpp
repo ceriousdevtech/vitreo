@@ -9,7 +9,8 @@
 /// self-contained section of `build_long_mode_insn`, which calls them in
 /// their original order (ir_frontend64.cpp).
 
-#include "ir_frontend_internal.hpp"
+#include "core/cpu/jit/rotate_lowering_override.hpp"
+#include "ir_frontend64_rm.hpp"
 
 namespace vitreo::cpu::jit::ir {
 
@@ -105,24 +106,22 @@ FamilyVerdict try_long_mode_rcl_rcr_imm(
                 else
                     builder.gpr_write(reg, written);
                 builder.set_flag_overlay(Op::SetCf, carry_out, Type::I64);
-                if (masked == 1) {
+                {
                     // Intel SDM Vol. 2 RCL/RCR: OF is defined only for a count
-                    // of 1, and the two directions read DIFFERENT bits. RCL
-                    // computes it AFTER the rotate -- MSB of the result XOR the
-                    // carry that fell out. RCR computes it BEFORE -- MSB of the
-                    // ORIGINAL operand XOR the carry that rotated in. Using the
-                    // RCL rule for RCR is wrong whenever the operand's top bit
-                    // differs from the bit the rotate replaces it with, which
-                    // is why `exec_rcr` captures its OF before mutating.
+                    // of 1. For every other count that rotates at all Intel
+                    // processors give it the count-of-1 value for the
+                    // ORIGINAL operand and incoming carry
+                    // (scalar_insn_checksum_probe --all-flags): RCR, the
+                    // operand's MSB XOR the carry that rotates in; RCL, the
+                    // operand's top two bits differ (which at a count of 1 is
+                    // the SDM's MSB(result) XOR CF).
+                    const ValueId msb = builder.shift_imm(
+                        Op::Shr, Type::I64, orig64, static_cast<u8>(bits - 1));
                     const ValueId of = rcl.right
-                        ? builder.binary(Op::Xor, Type::I64,
+                        ? builder.binary(Op::Xor, Type::I64, msb, carry64)
+                        : builder.binary(Op::Xor, Type::I64, msb,
                               builder.shift_imm(Op::Shr, Type::I64, orig64,
-                                                static_cast<u8>(bits - 1)),
-                              carry64)
-                        : builder.binary(Op::Xor, Type::I64,
-                              builder.shift_imm(Op::Shr, Type::I64, narrow,
-                                                static_cast<u8>(bits - 1)),
-                              carry_out);
+                                                static_cast<u8>(bits - 2)));
                     builder.set_flag_overlay(Op::SetOf, of, Type::I64);
                 }
                 return {true, DeclineReason::None};
@@ -133,13 +132,64 @@ FamilyVerdict try_long_mode_rcl_rcr_imm(
     return std::nullopt;
 }
 
+/// ROL/ROR r/m32, r/m64 by CL.
+FamilyVerdict try_long_mode_rotate_cl_wide(
+    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
+    ValueId& live_flags) {
+    const auto& px = insn.prefixes;
+    bool right = false;
+    Type w = Type::Void;
+    switch (insn.opcode) {
+    case Opcode::ROL_RM32_CL: w = Type::I32; break;
+    case Opcode::ROL_RM64_CL: w = Type::I64; break;
+    case Opcode::ROR_RM32_CL: right = true; w = Type::I32; break;
+    case Opcode::ROR_RM64_CL: right = true; w = Type::I64; break;
+    default: return std::nullopt;
+    }
+    if (px.lock || px.rep || px.repne || px.vex || px.evex || insn.operand_count < 1)
+        return std::nullopt;
+    const InsnVerdict declined{false, DeclineReason::UnsupportedOperand};
+    const auto& dst = insn.operands[0];
+    const u32 bits = static_cast<u32>(type_bits(w));
+    const bool to_memory = dst.type == mem_operand_type(w);
+    if (!to_memory && !is_gpr_operand(dst, w)) return declined;
+    ValueId address = kInvalidValue;
+    if (to_memory) {
+        address = rm_address(builder, insn, dst, w, next_rip);
+        if (address == kInvalidValue) return declined;
+    }
+    (void)require_flags(builder, live_flags);
+    const ValueId original = to_memory
+        ? builder.load(w, address, kMemFaultState)
+        : builder.gpr_read(gpr_operand(insn, dst, w));
+    // The host rotates modulo the width too, so it takes CL as it is.
+    const ValueId result = builder.shift_reg(right ? Op::Ror : Op::Rol, w, original,
+                                             builder.gpr_read(GuestReg{1, Type::I32}));
+    if (to_memory) builder.store(w, address, result, kMemFaultState);
+
+    // A masked count of zero writes no flag. Any other writes CF, the bit
+    // that wrapped, and OF, which Intel processors give its count-of-1 value
+    // for the ORIGINAL operand whatever the count
+    // (scalar_insn_checksum_probe --all-flags): ROL, the top two bits differ;
+    // ROR, MSB XOR bit 0.
+    const ValueId count = builder.binary(Op::And, Type::I8,
+        builder.gpr_read(GuestReg{1, Type::I8}), builder.constant(Type::I8, bits - 1));
+    const auto down = [&](ValueId v, u32 n) { return builder.shift_imm(Op::Shr, w, v, n); };
+    builder.set_flag_overlay(Op::SetCf, right ? down(result, bits - 1) : result, w, count);
+    const ValueId of = builder.binary(Op::Xor, w, down(original, bits - 1),
+                                      right ? original : down(original, bits - 2));
+    builder.set_flag_overlay(Op::SetOf, of, w, count);
+    if (!to_memory) builder.gpr_write(gpr_operand(insn, dst, w), result);
+    return InsnVerdict{true, DeclineReason::None};
+}
+
 FamilyVerdict try_long_mode_rotate_cl(
     IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
     ValueId& live_flags) {
     InsnVerdict verdict{false, DeclineReason::UnsupportedOpcode};
     const auto& px = insn.prefixes;
-    // ROL/ROR/RCL/RCR by CL. The count is a RUNTIME value, and a masked count
-    // of zero writes NO flag at all -- which reads like control flow inside an
+    // ROL/ROR/RCL/RCR by CL that the host has no rotate for. The count is a RUNTIME value, and a masked count
+    // of zero writes no flag at all -- which reads like control flow inside an
     // instruction, and is why these declined while the by-CL shifts did not.
     // They are not control flow: a rotate's flag write is a single BIT, so
     // "skip the write" is `Select(count != 0, computed, current)`, with the
@@ -149,7 +199,7 @@ FamilyVerdict try_long_mode_rotate_cl(
     // concern.
     //
     // A rotate of a SPAN-bit field by a runtime amount is two runtime shifts
-    // ORed together and masked back to the span. Deliberately NOT the doubling
+    // ORed together and masked back to the span. Deliberately not the doubling
     // trick the constant-count lowering uses: doubling a through-carry span
     // needs 2*(W+1) bits, which is 66 for a 32-bit operand and silently drops
     // off the top of an I64. This form only ever shifts by at most the span,
@@ -159,10 +209,8 @@ FamilyVerdict try_long_mode_rotate_cl(
     switch (insn.opcode) {
     case Opcode::ROL_RM8_CL:  rot_cl = {false, false, Type::I8};  break;
     case Opcode::ROL_RM16_CL: rot_cl = {false, false, Type::I16}; break;
-    case Opcode::ROL_RM32_CL: rot_cl = {false, false, Type::I32}; break;
     case Opcode::ROR_RM8_CL:  rot_cl = {true,  false, Type::I8};  break;
     case Opcode::ROR_RM16_CL: rot_cl = {true,  false, Type::I16}; break;
-    case Opcode::ROR_RM32_CL: rot_cl = {true,  false, Type::I32}; break;
     case Opcode::RCL_RM8_CL:  rot_cl = {false, true,  Type::I8};  break;
     case Opcode::RCL_RM16_CL: rot_cl = {false, true,  Type::I16}; break;
     case Opcode::RCL_RM32_CL: rot_cl = {false, true,  Type::I32}; break;
@@ -296,23 +344,30 @@ FamilyVerdict try_long_mode_rotate_cl(
                     ? bit(rotated, static_cast<u8>(bits))
                     : (rot_cl.right ? bit(narrow, static_cast<u8>(bits - 1))
                                     : bit(narrow, 0));
-                // OF is defined only for a count of one, and each form reads
-                // different bits (SDM Vol. 2). RCR alone computes it from the
-                // state BEFORE the rotate.
+                // OF is defined only for a count of one (SDM Vol. 2). By CL,
+                // Intel processors give it the count-of-1 value for the
+                // ORIGINAL operand for every count that rotates at all
+                // (scalar_insn_checksum_probe --all-flags), so it is read from
+                // the field before the rotate: RCR, MSB XOR incoming carry;
+                // ROR, MSB XOR bit 0; ROL and RCL, the top two bits differ.
+                // A plain rotate by a multiple of the width still writes it;
+                // a through-carry rotate by a multiple of its span writes
+                // nothing.
+                const ValueId top = bit(field, static_cast<u8>(bits - 1));
                 ValueId of_out = kInvalidValue;
                 if (rot_cl.through_carry && rot_cl.right)
-                    of_out = xorv(bit(field, static_cast<u8>(bits - 1)), cf_in);
+                    of_out = xorv(top, cf_in);
                 else if (rot_cl.right)
-                    of_out = xorv(bit(narrow, static_cast<u8>(bits - 1)),
-                                  bit(narrow, static_cast<u8>(bits - 2)));
+                    of_out = xorv(top, bit(field, 0));
                 else
-                    of_out = xorv(bit(narrow, static_cast<u8>(bits - 1)), cf_out);
+                    of_out = xorv(top, bit(field, static_cast<u8>(bits - 2)));
                 // The zero-count skip, as data rather than control flow.
                 builder.set_flag_overlay(Op::SetCf,
                     builder.select(Type::I64, count, cf_out, cf_in), Type::I64);
                 builder.set_flag_overlay(Op::SetOf,
-                    builder.select(Type::I64, xorv(count, imm(1)),
-                                   of_in, of_out), Type::I64);
+                    builder.select(Type::I64,
+                                   rot_cl.through_carry ? effective : count,
+                                   of_out, of_in), Type::I64);
                 return {true, DeclineReason::None};
             }
         }
@@ -357,6 +412,13 @@ FamilyVerdict try_long_mode_rotate_imm(
     // instruction. The by-CL SHIFTS can do it because their skip is around a
     // single record publication, which the lowering owns.
     default: break;
+    }
+    // A memory operand rotated by an immediate above one writes OF by the
+    // by-CL rule (rotate_flags.hpp). Modelled below, but declined like the
+    // stencil path (instruction_compilation.cpp) until the VMProtect
+    // divergence found there is understood.
+    if (rot.width != Type::Void && rotate_memory_immediate_delegated(insn)) {
+        return {false, DeclineReason::UnsupportedOperand};
     }
     if (rot.width != Type::Void && !px.lock && !px.rep && !px.repne &&
         !px.vex && !px.evex && insn.operand_count >= 1) {
@@ -405,9 +467,12 @@ FamilyVerdict try_long_mode_rotate_imm(
                     : builder.shift_imm(Op::Shr, w, result,
                                         static_cast<u8>(bits - 1));
                 builder.set_flag_overlay(Op::SetCf, carry, w);
-                // OF is defined ONLY for a count of one -- and by the count
+                // OF is defined only for a count of one -- and by the count
                 // being one, not by the distance moved, so `rol al, 9` is not
-                // a by-1 rotate even though it rotates by one.
+                // a by-1 rotate even though it rotates by one. For any other
+                // immediate count Intel processors leave OF unchanged
+                // (scalar_insn_checksum_probe "rol64_9", "ror8_3", "rol8_8"),
+                // unlike the by-CL forms.
                 if (masked == 1) {
                     const ValueId msb = builder.shift_imm(
                         Op::Shr, w, result, static_cast<u8>(bits - 1));
@@ -415,6 +480,18 @@ FamilyVerdict try_long_mode_rotate_imm(
                         ? result
                         : builder.shift_imm(Op::Shr, w, result,
                                             static_cast<u8>(bits - 2));
+                    builder.set_flag_overlay(
+                        Op::SetOf, builder.binary(Op::Xor, w, msb, other), w);
+                } else if (rotate_memory_immediate_writes_of(insn)) {
+                    // A MEMORY destination rotated by more than one writes
+                    // OF by the by-CL rule (rotate_flags.hpp): the ORIGINAL
+                    // operand's MSB XOR its bit bits-2 (ROL) / bit 0 (ROR).
+                    const ValueId msb = builder.shift_imm(
+                        Op::Shr, w, original, static_cast<u8>(bits - 1));
+                    const ValueId other = rot.op == Op::Rol
+                        ? builder.shift_imm(Op::Shr, w, original,
+                                            static_cast<u8>(bits - 2))
+                        : original;
                     builder.set_flag_overlay(
                         Op::SetOf, builder.binary(Op::Xor, w, msb, other), w);
                 }

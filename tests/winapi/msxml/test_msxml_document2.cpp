@@ -390,7 +390,7 @@ TEST_P(MsxmlDocument2Test, NodeQueryInterfaceAnswersExactlyItsTypesInterfaces) {
             bool served = false;
             for (const Guid& g : row.served) served |= std::memcmp(&g, &iid, sizeof iid) == 0;
             EXPECT_EQ(qi(row.iface, row.self, iid), served ? S_OK_ : E_NOINTERFACE_)
-                << "iface " << static_cast<u32>(row.iface) << " iid " << std::hex << iid.Data1;
+                << "iface " << static_cast<u32>(row.iface) << " iid " << std::hex << iid.data1;
         }
     }
 }

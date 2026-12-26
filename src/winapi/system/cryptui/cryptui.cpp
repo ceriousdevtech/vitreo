@@ -1,12 +1,13 @@
 /// @file cryptui.cpp
-/// @brief CryptUIDlgViewCertificateA/W — no certificate-viewer dialog.
+/// @brief CryptUIDlgViewCertificateA/W -- no certificate-viewer dialog.
 
 #include "cryptui.hpp"
 
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline cryptui {
 namespace {
 
 // Learn: https://learn.microsoft.com/en-us/windows/win32/api/cryptuiapi/nf-cryptuiapi-cryptuidlgviewcertificatew
@@ -31,28 +32,28 @@ void cryptui_dlg_view_certificate(Marshaler& m) {
     m.set_return(0);
 }
 
+// CryptUIDlgCertMgr -- the certificate manager is a shell dialog; there is
+// no UI to show, and returning TRUE would claim the user had managed
+// certificates.
+void cryptui_CryptUIDlgCertMgr(Marshaler& m) {
+    (void)m.arg_ptr(0);
+    set_last_error(50u);  // ERROR_NOT_SUPPORTED
+    m.set_return(0u);
+}
+
+constexpr ExportRow<void> kCryptuiExports[] = {
+    row<void, cryptui_dlg_view_certificate>("CryptUIDlgViewCertificateW", 0, 8),
+    row<void, cryptui_dlg_view_certificate>("CryptUIDlgViewCertificateA", 0, 8),
+    row<void, cryptui_CryptUIDlgCertMgr>("CryptUIDlgCertMgr", 0, 4),
+};
+
 }  // namespace
 
 DllExports create_cryptui_thunks() {
     DllExports exports;
-    exports.entries.push_back(
-        {"CryptUIDlgViewCertificateW", 0,
-         [](Marshaler& m) { cryptui_dlg_view_certificate(m); }, 8});
-    exports.entries.push_back(
-        {"CryptUIDlgViewCertificateA", 0,
-         [](Marshaler& m) { cryptui_dlg_view_certificate(m); }, 8});
-    // CryptUIDlgCertMgr — the certificate manager is a shell dialog; there is
-    // no UI to show, and returning TRUE would claim the user had managed
-    // certificates.
-    exports.entries.push_back(ExportEntry{
-        "CryptUIDlgCertMgr", 0,
-        [](Marshaler& m) {
-            (void)m.arg_ptr(0);
-            set_last_error(50u);  // ERROR_NOT_SUPPORTED
-            m.set_return(0u);
-        }, 4});
+    append_rows(exports, kCryptuiExports);
 
     return exports;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::cryptui

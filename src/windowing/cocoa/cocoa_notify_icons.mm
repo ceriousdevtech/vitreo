@@ -1,7 +1,7 @@
 /// @file cocoa_notify_icons.mm
 /// @brief Notification-area icons (Shell_NotifyIcon) as menu-bar status items.
 ///
-/// .docs/windowing-native-presentation.md §4: the Windows notification area
+/// The Windows notification area
 /// is the macOS menu bar. shell32 (notify_icons.cpp) keeps the Win32
 /// contract and turns the input reported here into the callback messages a
 /// real click delivers (tools/oracle_probe/notifyicon_click_probe).

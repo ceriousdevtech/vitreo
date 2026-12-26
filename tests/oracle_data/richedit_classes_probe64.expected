@@ -1,0 +1,147 @@
+pointer_bytes=8
+before RichEdit20W found=0 error=1411
+before RichEdit20A found=0 error=1411
+before RICHEDIT found=0 error=1411
+before RichEdit found=0 error=1411
+before REListBox20W found=0 error=1411
+before REComboBox20W found=0 error=1411
+before RICHEDIT50W found=0 error=1411
+before RICHEDIT60W found=0 error=1411
+before RichEditD2D found=0 error=1411
+load riched20 ok=1 DllGetVersion=0
+riched20 RichEdit20W found=1 style=00004088 cls_extra=0 wnd_extra=8 hbr=0000000000000006 cursor_ibeam=0 cursor_null=1 icon_null=1 menu_null=1 hinst_20=0 hinst_32=0 proc_eq_ANSI=0 proc_eq_10ANSI=0 procA_eq_ANSI=0 procA_eq_10ANSI=0 procW_eq_procA=0
+riched20 RichEdit20A found=1 style=00004088 cls_extra=0 wnd_extra=8 hbr=0000000000000006 cursor_ibeam=0 cursor_null=1 icon_null=1 menu_null=1 hinst_20=0 hinst_32=0 proc_eq_ANSI=0 proc_eq_10ANSI=0 procA_eq_ANSI=1 procA_eq_10ANSI=0 procW_eq_procA=0
+riched20 RICHEDIT found=0 error=1411
+riched20 RichEdit found=0 error=1411
+riched20 REListBox20W found=0 error=1411
+riched20 REComboBox20W found=0 error=1411
+riched20 RICHEDIT50W found=0 error=1411
+riched20 RICHEDIT60W found=0 error=1411
+riched20 RichEditD2D found=0 error=1411
+load riched32 ok=1 DllGetVersion=0
+riched32 RichEdit20W found=1 style=00004088 cls_extra=0 wnd_extra=8 hbr=0000000000000006 cursor_ibeam=0 cursor_null=1 icon_null=1 menu_null=1 hinst_20=0 hinst_32=0 proc_eq_ANSI=0 proc_eq_10ANSI=0 procA_eq_ANSI=0 procA_eq_10ANSI=0 procW_eq_procA=0
+riched32 RichEdit20A found=1 style=00004088 cls_extra=0 wnd_extra=8 hbr=0000000000000006 cursor_ibeam=0 cursor_null=1 icon_null=1 menu_null=1 hinst_20=0 hinst_32=0 proc_eq_ANSI=0 proc_eq_10ANSI=0 procA_eq_ANSI=1 procA_eq_10ANSI=0 procW_eq_procA=0
+riched32 RICHEDIT found=1 style=00004088 cls_extra=0 wnd_extra=8 hbr=0000000000000006 cursor_ibeam=0 cursor_null=1 icon_null=1 menu_null=1 hinst_20=0 hinst_32=0 proc_eq_ANSI=0 proc_eq_10ANSI=0 procA_eq_ANSI=0 procA_eq_10ANSI=1 procW_eq_procA=0
+riched32 RichEdit found=1 style=00004088 cls_extra=0 wnd_extra=8 hbr=0000000000000006 cursor_ibeam=0 cursor_null=1 icon_null=1 menu_null=1 hinst_20=0 hinst_32=0 proc_eq_ANSI=0 proc_eq_10ANSI=0 procA_eq_ANSI=0 procA_eq_10ANSI=1 procW_eq_procA=0
+riched32 REListBox20W found=0 error=1411
+riched32 REComboBox20W found=0 error=1411
+riched32 RICHEDIT50W found=0 error=1411
+riched32 RICHEDIT60W found=0 error=1411
+riched32 RichEditD2D found=0 error=1411
+control RichEdit20W created=1 unicode=1 style=40000004 wndproc_eq_ANSI=0 wndproc_eq_10ANSI=0
+control RichEdit20W init_text="init" len=4
+control RichEdit20W eventmask=00000000
+control RichEdit20W options=00000040
+control RichEdit20W textmode=0000002a
+control RichEdit20W limit=00007fff
+control RichEdit20W dlgcode=0000008f
+control RichEdit20W langopt=00000082
+control RichEdit20W editstyle=00000000
+control RichEdit20W autourl=00000000
+control RichEdit20W typo=00000000
+control RichEdit20W margins=00000000
+control RichEdit20W rect=1,0,299,120
+control RichEdit20W cfA ret=feffffff effects=44000001 height=195 charset=0 pitch=22 face="System"
+control RichEdit20W cfW ret=feffffff face="System"
+control RichEdit20W pf ret=d0fffdff align=1
+control RichEdit20W gtl_default=10 gtl_crlf_chars=10 wm_len=10 lines=4 idx1=2 len0=1
+control RichEdit20W gtl_default_1200=7 gtl_numchars_acp=7 gtl_numchars_1200=7
+control RichEdit20W gettextex_raw len=7 units=0061.000d.0062.000d.0063.000d.0064.
+control RichEdit20W getline0 len=2 bytes=610d
+control RichEdit20W textrange len=4 bytes=61000d00
+control RichEdit20W replacesel len=14 bytes=61580d0a590d0a620d0a630d0a64
+control RichEdit20W streamin_rtf ret=7 error=0 gtl=7 wm_len=8 lines=2
+control RichEdit20W streamin_text ret=4 gtl=3 wm_len=4
+control RichEdit20A created=1 unicode=0 style=40000004 wndproc_eq_ANSI=1 wndproc_eq_10ANSI=0
+control RichEdit20A init_text="init" len=4
+control RichEdit20A eventmask=00000000
+control RichEdit20A options=00000040
+control RichEdit20A textmode=0000002a
+control RichEdit20A limit=00007fff
+control RichEdit20A dlgcode=0000008f
+control RichEdit20A langopt=00000082
+control RichEdit20A editstyle=00000000
+control RichEdit20A autourl=00000000
+control RichEdit20A typo=00000000
+control RichEdit20A margins=00000000
+control RichEdit20A rect=1,0,299,120
+control RichEdit20A cfA ret=feffffff effects=44000001 height=195 charset=0 pitch=22 face="System"
+control RichEdit20A cfW ret=feffffff face="System"
+control RichEdit20A pf ret=d0fffdff align=1
+control RichEdit20A gtl_default=10 gtl_crlf_chars=10 wm_len=10 lines=4 idx1=2 len0=1
+control RichEdit20A gtl_default_1200=7 gtl_numchars_acp=7 gtl_numchars_1200=7
+control RichEdit20A gettextex_raw len=7 units=0061.000d.0062.000d.0063.000d.0064.
+control RichEdit20A getline0 len=2 bytes=610d
+control RichEdit20A textrange len=4 bytes=610d620d
+control RichEdit20A replacesel len=14 bytes=61580d0a590d0a620d0a630d0a64
+control RichEdit20A streamin_rtf ret=7 error=0 gtl=7 wm_len=8 lines=2
+control RichEdit20A streamin_text ret=4 gtl=3 wm_len=4
+control RICHEDIT created=1 unicode=0 style=40000044 wndproc_eq_ANSI=0 wndproc_eq_10ANSI=1
+control RICHEDIT init_text="init" len=4
+control RICHEDIT eventmask=00000000
+control RICHEDIT options=00000040
+control RICHEDIT textmode=00000026
+control RICHEDIT limit=00007fff
+control RICHEDIT dlgcode=0000008f
+control RICHEDIT langopt=00000002
+control RICHEDIT editstyle=00000000
+control RICHEDIT autourl=00000000
+control RICHEDIT typo=00000000
+control RICHEDIT margins=00000000
+control RICHEDIT rect=1,0,299,120
+control RICHEDIT cfA ret=feffffff effects=44000001 height=195 charset=0 pitch=22 face="System"
+control RICHEDIT cfW ret=feffffff face="System"
+control RICHEDIT pf ret=d0fffdff align=1
+control RICHEDIT gtl_default=8 gtl_crlf_chars=8 wm_len=8 lines=4 idx1=3 len0=1
+control RICHEDIT gtl_default_1200=8 gtl_numchars_acp=8 gtl_numchars_1200=8
+control RICHEDIT gettextex_raw len=8 units=0061.000d.000a.0062.000a.0063.000d.0064.
+control RICHEDIT getline0 len=3 bytes=610d0a
+control RICHEDIT textrange len=4 bytes=610d0a62
+control RICHEDIT replacesel len=12 bytes=61580d0a590d0a620a630d64
+control RICHEDIT streamin_rtf ret=8 error=0 gtl=8 wm_len=8 lines=2
+control RICHEDIT streamin_text ret=4 gtl=4 wm_len=4
+control RICHEDIT50W created=1 unicode=1 style=40000004 wndproc_eq_ANSI=0 wndproc_eq_10ANSI=0
+control RICHEDIT50W init_text="init" len=4
+control RICHEDIT50W eventmask=00000000
+control RICHEDIT50W options=00000040
+control RICHEDIT50W textmode=0000002a
+control RICHEDIT50W limit=00007fff
+control RICHEDIT50W dlgcode=0000008f
+control RICHEDIT50W langopt=00000182
+control RICHEDIT50W editstyle=00000000
+control RICHEDIT50W autourl=00000000
+control RICHEDIT50W typo=00000000
+control RICHEDIT50W margins=00010001
+control RICHEDIT50W rect=1,0,299,120
+control RICHEDIT50W cfA ret=ffffffff effects=44000000 height=195 charset=0 pitch=00 face="Segoe UI"
+control RICHEDIT50W cfW ret=ffffffff face="Segoe UI"
+control RICHEDIT50W pf ret=d0fffdff align=1
+control RICHEDIT50W gtl_default=10 gtl_crlf_chars=10 wm_len=10 lines=4 idx1=2 len0=1
+control RICHEDIT50W gtl_default_1200=7 gtl_numchars_acp=7 gtl_numchars_1200=7
+control RICHEDIT50W gettextex_raw len=7 units=0061.000d.0062.000d.0063.000d.0064.
+control RICHEDIT50W getline0 len=2 bytes=610d
+control RICHEDIT50W textrange len=4 bytes=61000d00
+control RICHEDIT50W replacesel len=14 bytes=61580d0a590d0a620d0a630d0a64
+control RICHEDIT50W streamin_rtf ret=7 error=0 gtl=7 wm_len=8 lines=2
+control RICHEDIT50W streamin_text ret=4 gtl=3 wm_len=4
+free riched32 ok=1
+after_free32 RichEdit20W found=1 style=00004088 cls_extra=0 wnd_extra=8 hbr=0000000000000006 cursor_ibeam=0 cursor_null=1 icon_null=1 menu_null=1 hinst_20=0 hinst_32=0 proc_eq_ANSI=0 proc_eq_10ANSI=0 procA_eq_ANSI=0 procA_eq_10ANSI=0 procW_eq_procA=0
+after_free32 RichEdit20A found=1 style=00004088 cls_extra=0 wnd_extra=8 hbr=0000000000000006 cursor_ibeam=0 cursor_null=1 icon_null=1 menu_null=1 hinst_20=0 hinst_32=0 proc_eq_ANSI=0 proc_eq_10ANSI=0 procA_eq_ANSI=1 procA_eq_10ANSI=0 procW_eq_procA=0
+after_free32 RICHEDIT found=0 error=1411
+after_free32 RichEdit found=0 error=1411
+after_free32 REListBox20W found=0 error=1411
+after_free32 REComboBox20W found=0 error=1411
+after_free32 RICHEDIT50W found=1 style=00004088 cls_extra=0 wnd_extra=8 hbr=0000000000000006 cursor_ibeam=0 cursor_null=1 icon_null=1 menu_null=1 hinst_20=0 hinst_32=0 proc_eq_ANSI=0 proc_eq_10ANSI=0 procA_eq_ANSI=0 procA_eq_10ANSI=0 procW_eq_procA=0
+after_free32 RICHEDIT60W found=0 error=1411
+after_free32 RichEditD2D found=0 error=1411
+free riched20 ok=1 still_loaded=1
+after_free20 RichEdit20W found=0 error=1411
+after_free20 RichEdit20A found=0 error=1411
+after_free20 RICHEDIT found=0 error=1411
+after_free20 RichEdit found=0 error=1411
+after_free20 REListBox20W found=0 error=1411
+after_free20 REComboBox20W found=0 error=1411
+after_free20 RICHEDIT50W found=1 style=00004088 cls_extra=0 wnd_extra=8 hbr=0000000000000006 cursor_ibeam=0 cursor_null=1 icon_null=1 menu_null=1 hinst_20=0 hinst_32=0 proc_eq_ANSI=0 proc_eq_10ANSI=0 procA_eq_ANSI=0 procA_eq_10ANSI=0 procW_eq_procA=0
+after_free20 RICHEDIT60W found=0 error=1411
+after_free20 RichEditD2D found=0 error=1411
+done

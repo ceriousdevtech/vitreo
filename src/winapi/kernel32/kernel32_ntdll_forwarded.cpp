@@ -9,19 +9,21 @@
 #include "core/memory/guest_memory.hpp"
 #include "core/pe/loader/teb_setup.hpp"
 #include "winapi/common/c_specific_handler.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/vectored_exception.hpp"
 #include "winapi/system/ntdll/ntdll_ext.hpp"
 
 #include <atomic>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <strings.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 namespace {
 
@@ -227,30 +229,150 @@ void chkstk(Marshaler& m) {
     m.set_return(rax);
 }
 
-}  // namespace
+/// What the delay-load exports reach: the module manager and kernel32's
+/// extension manager, both of which outlive the registry. The struct is
+/// owned by the entries (append_rows' shared_ptr overload).
+struct ForwardedCtx {
+    ModuleManager& modules;
+    Kernel32ExtManager& k32;
+};
 
-DllExports make_kernel32_ntdll_forwarded_exports(bool guest_is_64bit,
-                                                  ModuleManager& modules,
-                                                  Kernel32ExtManager& k32) {
-    DllExports exports;
+void kernel32_LogUnexpectedCodepath(Marshaler& m) {
+    const GuestAddr record = m.arg_ptr(0);
+    GuestReader r{m};
+    const u32 a = r.u32_at(record);
+    const u32 b = r.u32_at(record + 4);
+    const u32 c = r.u32_at(record + 8);
+    if (r.failed) return;
+    VITREO_TRACE("[k32] LogUnexpectedCodepath(%08x %08x %08x)\n", a, b, c);
+    (void)a; (void)b; (void)c;
+    m.set_return(kStatusSuccess);
+}
 
+void kernel32_ResolveDelayLoadedAPI(Marshaler& m, ForwardedCtx& c) {
+    if (static_cast<u32>(m.arg(5)) != 0) {
+        m.set_return(0);
+        return;
+    }
+    m.set_return(resolve_delay_import(m, c.modules, c.k32, m.arg_ptr(0), m.arg_ptr(1),
+                                      m.arg_ptr(2), m.arg_ptr(3), m.arg_ptr(4)));
+}
+
+void kernel32_ResolveDelayLoadsFromDll(Marshaler& m, ForwardedCtx& c) {
+    const GuestAddr parent = m.arg_ptr(0);
+    const GuestAddr target_name = m.arg_ptr(1);
+    if (static_cast<u32>(m.arg(2)) != 0) {
+        m.set_return(kStatusInvalidParameter);
+        return;
+    }
+    const bool is64 = m.cpu_is_64bit();
+    const u32 ptr = is64 ? 8u : 4u;
+    auto target = m.read_ansi_string(target_name);
+    if (!target.is_ok()) {
+        (void)m.raise_access_violation(false, target_name);
+        return;
+    }
+    GuestReader r{m};
+    const GuestAddr nt = parent + r.u32_at(parent + 0x3C);
+    const u16 magic = static_cast<u16>(r.u32_at(nt + 0x18));
+    // OptionalHeader.NumberOfRvaAndSizes and DataDirectory: +0x6C/+0x70
+    // in PE32+, +0x5C/+0x60 in PE32; the delay-import entry is index 13.
+    const u32 dirs = magic == 0x20B ? 0x70u : 0x60u;
+    const u32 count = r.u32_at(nt + 0x18 + dirs - 4);
+    const u32 delay_rva = count > 13 ? r.u32_at(nt + 0x18 + dirs + 13 * 8) : 0;
+    if (r.failed) return;
+    GuestAddr found = 0;
+    for (u32 i = 0; delay_rva != 0 && i < 4096; ++i) {
+        const GuestAddr d = parent + delay_rva + i * 32;
+        const u32 dll_rva = r.u32_at(d + 4);
+        if (r.failed) return;
+        if (dll_rva == 0) break;
+        const auto name = m.read_ansi_string(parent + dll_rva);
+        if (name.is_ok() && ::strcasecmp(name.value().c_str(), target.value().c_str()) == 0) {
+            found = d;
+            break;
+        }
+    }
+    if (found == 0) {
+        m.set_return(kStatusDllNotFound);
+        return;
+    }
+    const u32 iat_rva = r.u32_at(found + 12);
+    const u32 int_rva = r.u32_at(found + 16);
+    if (r.failed) return;
+    bool failed = false;
+    for (u32 k = 0; k < 0x10000; ++k) {
+        if (r.ptr(parent + int_rva + k * ptr) == 0 || r.failed) break;
+        if (resolve_delay_import(m, c.modules, c.k32, parent, found, 0, 0,
+                                 parent + iat_rva + k * ptr) == 0) {
+            failed = true;
+        }
+        if (m.cpu()->pending_raise.active) return;
+    }
+    if (r.failed) return;
+    m.set_return(failed ? kStatusDelayLoadFailed : kStatusSuccess);
+}
+
+void kernel32_AddVectoredContinueHandler(Marshaler& m) {
+    m.set_return(add_vectored_continue_handler(static_cast<u32>(m.arg(0)),
+                                               m.arg_ptr(1)));
+    publish_vectored_handler_flags(m.memory(), m.cpu_is_64bit());
+}
+
+void kernel32_RemoveVectoredContinueHandler(Marshaler& m) {
+    m.set_return(remove_vectored_continue_handler(m.arg_ptr(0)) ? 1u : 0u);
+    publish_vectored_handler_flags(m.memory(), m.cpu_is_64bit());
+}
+
+void kernel32_EncodeSystemPointer(Marshaler& m) { encode_system_pointer(m, false); }
+
+void kernel32_DecodeSystemPointer(Marshaler& m) { encode_system_pointer(m, true); }
+
+void kernel32_InitOnceInitialize(Marshaler& m) {
+    const GuestAddr init_once = m.arg_ptr(0);
+    if (m.write_ptr(init_once, 0).is_err()) {
+        (void)m.raise_access_violation(true, init_once);
+    }
+}
+
+void kernel32_RtlIsEcCode(Marshaler& m) { (void)m.arg(0); m.set_return(0); }
+
+void kernel32_misaligned_access(Marshaler& m) { m.set_return(m.cpu()->gpr.rax); }
+
+void kernel32_InterlockedCompareExchange64(Marshaler& m) {
+    const GuestAddr dest = m.arg_ptr(0);
+    const u64 exchange = (m.arg(2) << 32) | (m.arg(1) & 0xFFFFFFFFu);
+    const u64 comparand = (m.arg(4) << 32) | (m.arg(3) & 0xFFFFFFFFu);
+    if (auto* hp = m.memory().host_ptr_mut(dest, 8);
+        hp != nullptr && (dest & 7) == 0) {
+        u64 expected = comparand;
+        (void)__atomic_compare_exchange_n(
+            reinterpret_cast<u64*>(hp), &expected, exchange,
+            /*weak=*/false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+        m.set_return_i64(expected);
+        return;
+    }
+    std::lock_guard<std::mutex> lock(g_icx64_mutex);
+    const auto old = m.read_u64(dest);
+    if (!old.is_ok()) {
+        (void)m.raise_access_violation(false, dest);
+        return;
+    }
+    if (old.value() == comparand && m.write_u64(dest, exchange).is_err()) {
+        (void)m.raise_access_violation(true, dest);
+        return;
+    }
+    m.set_return_i64(old.value());
+}
+
+// The forwarded exports, in registration order (thunk addresses follow it).
+constexpr ExportRow<ForwardedCtx> kForwardedExports[] = {
     // NTSTATUS LogUnexpectedCodepath(const <12-byte codepath record>*)
     // (ntdll reads three ULONGs from it). k32_ntdll_misc_forwarder_probe:
     // STATUS_SUCCESS, the record and the last error untouched. On Windows
     // the record goes to the system's telemetry, which has no counterpart
     // here; Vitreo's trace log records it instead.
-    exports.entries.push_back({"LogUnexpectedCodepath", 0, [](Marshaler& m) {
-        const GuestAddr record = m.arg_ptr(0);
-        GuestReader r{m};
-        const u32 a = r.u32_at(record);
-        const u32 b = r.u32_at(record + 4);
-        const u32 c = r.u32_at(record + 8);
-        if (r.failed) return;
-        VITREO_TRACE("[k32] LogUnexpectedCodepath(%08x %08x %08x)\n", a, b, c);
-        (void)a; (void)b; (void)c;
-        m.set_return(kStatusSuccess);
-    }, 4});
-
+    row<ForwardedCtx, kernel32_LogUnexpectedCodepath>("LogUnexpectedCodepath", 0, 4),
     // PVOID ResolveDelayLoadedAPI(PVOID ParentModuleBase,
     //     PCIMAGE_DELAYLOAD_DESCRIPTOR DelayloadDescriptor,
     //     PDELAYLOAD_FAILURE_DLL_CALLBACK FailureDllHook,
@@ -258,15 +380,7 @@ DllExports make_kernel32_ntdll_forwarded_exports(bool guest_is_64bit,
     //     PIMAGE_THUNK_DATA ThunkAddress, ULONG Flags)
     // Learn; Flags is reserved, and a nonzero one returns NULL
     // (delayload_probe flags_1). The rest is resolve_delay_import.
-    exports.entries.push_back({"ResolveDelayLoadedAPI", 0, [&modules, &k32](Marshaler& m) {
-        if (static_cast<u32>(m.arg(5)) != 0) {
-            m.set_return(0);
-            return;
-        }
-        m.set_return(resolve_delay_import(m, modules, k32, m.arg_ptr(0), m.arg_ptr(1),
-                                          m.arg_ptr(2), m.arg_ptr(3), m.arg_ptr(4)));
-    }, 24});
-
+    row<ForwardedCtx, kernel32_ResolveDelayLoadedAPI>("ResolveDelayLoadedAPI", 0, 24),
     // NTSTATUS ResolveDelayLoadsFromDll(PVOID ParentBase, LPCSTR TargetDllName,
     //                                   ULONG Flags)
     // Learn: STATUS_SUCCESS or STATUS_DLL_NOT_FOUND. delayload_probe (a
@@ -278,142 +392,93 @@ DllExports make_kernel32_ntdll_forwarded_exports(bool guest_is_64bit,
     // failures, and any failure -- a DLL that does not load, a missing
     // export, a parent that is not a loaded module -- is
     // STATUS_DELAY_LOAD_FAILED. The last error is untouched.
-    exports.entries.push_back({"ResolveDelayLoadsFromDll", 0, [&modules, &k32](Marshaler& m) {
-        const GuestAddr parent = m.arg_ptr(0);
-        const GuestAddr target_name = m.arg_ptr(1);
-        if (static_cast<u32>(m.arg(2)) != 0) {
-            m.set_return(kStatusInvalidParameter);
-            return;
-        }
-        const bool is64 = m.cpu_is_64bit();
-        const u32 ptr = is64 ? 8u : 4u;
-        auto target = m.read_ansi_string(target_name);
-        if (!target.is_ok()) {
-            (void)m.raise_access_violation(false, target_name);
-            return;
-        }
-        GuestReader r{m};
-        const GuestAddr nt = parent + r.u32_at(parent + 0x3C);
-        const u16 magic = static_cast<u16>(r.u32_at(nt + 0x18));
-        // OptionalHeader.NumberOfRvaAndSizes and DataDirectory: +0x6C/+0x70
-        // in PE32+, +0x5C/+0x60 in PE32; the delay-import entry is index 13.
-        const u32 dirs = magic == 0x20B ? 0x70u : 0x60u;
-        const u32 count = r.u32_at(nt + 0x18 + dirs - 4);
-        const u32 delay_rva = count > 13 ? r.u32_at(nt + 0x18 + dirs + 13 * 8) : 0;
-        if (r.failed) return;
-        GuestAddr found = 0;
-        for (u32 i = 0; delay_rva != 0 && i < 4096; ++i) {
-            const GuestAddr d = parent + delay_rva + i * 32;
-            const u32 dll_rva = r.u32_at(d + 4);
-            if (r.failed) return;
-            if (dll_rva == 0) break;
-            const auto name = m.read_ansi_string(parent + dll_rva);
-            if (name.is_ok() && ::strcasecmp(name.value().c_str(), target.value().c_str()) == 0) {
-                found = d;
-                break;
-            }
-        }
-        if (found == 0) {
-            m.set_return(kStatusDllNotFound);
-            return;
-        }
-        const u32 iat_rva = r.u32_at(found + 12);
-        const u32 int_rva = r.u32_at(found + 16);
-        if (r.failed) return;
-        bool failed = false;
-        for (u32 k = 0; k < 0x10000; ++k) {
-            if (r.ptr(parent + int_rva + k * ptr) == 0 || r.failed) break;
-            if (resolve_delay_import(m, modules, k32, parent, found, 0, 0,
-                                     parent + iat_rva + k * ptr) == 0) {
-                failed = true;
-            }
-            if (m.cpu()->pending_raise.active) return;
-        }
-        if (r.failed) return;
-        m.set_return(failed ? kStatusDelayLoadFailed : kStatusSuccess);
-    }, 12});
-
+    row<ForwardedCtx, kernel32_ResolveDelayLoadsFromDll>("ResolveDelayLoadsFromDll", 0, 12),
     // PVOID AddVectoredContinueHandler(ULONG First,
     //                                  PVECTORED_EXCEPTION_HANDLER Handler)
     // ULONG RemoveVectoredContinueHandler(PVOID Handle)
     // Learn; the list rules are in vectored_exception.hpp.
-    exports.entries.push_back({"AddVectoredContinueHandler", 0, [](Marshaler& m) {
-        m.set_return(add_vectored_continue_handler(static_cast<u32>(m.arg(0)),
-                                                   m.arg_ptr(1)));
-    }, 8});
-    exports.entries.push_back({"RemoveVectoredContinueHandler", 0, [](Marshaler& m) {
-        m.set_return(remove_vectored_continue_handler(m.arg_ptr(0)) ? 1u : 0u);
-    }, 4});
-
+    row<ForwardedCtx, kernel32_AddVectoredContinueHandler>("AddVectoredContinueHandler", 0, 8),
+    row<ForwardedCtx, kernel32_RemoveVectoredContinueHandler>("RemoveVectoredContinueHandler", 0, 4),
     // PVOID EncodeSystemPointer(PVOID Ptr) / PVOID DecodeSystemPointer(PVOID Ptr)
-    exports.entries.push_back({"EncodeSystemPointer", 0,
-        [](Marshaler& m) { encode_system_pointer(m, false); }, 4});
-    exports.entries.push_back({"DecodeSystemPointer", 0,
-        [](Marshaler& m) { encode_system_pointer(m, true); }, 4});
-
+    row<ForwardedCtx, kernel32_EncodeSystemPointer>("EncodeSystemPointer", 0, 4),
+    row<ForwardedCtx, kernel32_DecodeSystemPointer>("DecodeSystemPointer", 0, 4),
     // VOID InitOnceInitialize(PINIT_ONCE InitOnce): INIT_ONCE_STATIC_INIT,
     // one pointer of zero; the last error is untouched
     // (k32_ntdll_forwarder_probe init_once).
-    exports.entries.push_back({"InitOnceInitialize", 0, [](Marshaler& m) {
-        const GuestAddr init_once = m.arg_ptr(0);
-        if (m.write_ptr(init_once, 0).is_err()) {
-            (void)m.raise_access_violation(true, init_once);
-        }
-    }, 4});
-
+    row<ForwardedCtx, kernel32_InitOnceInitialize>("InitOnceInitialize", 0, 4),
     // VOID RtlZeroMemory(PVOID, SIZE_T): kernel32 exports ntdll's on both
     // bitnesses; RtlMoveMemory too (a forwarder on x86, kernel32's own
     // export on x64).
-    exports.entries.push_back({"RtlZeroMemory", 0, impl_RtlZeroMemory, 8});
-    exports.entries.push_back({"RtlMoveMemory", 0, impl_RtlMoveMemory, 12});
+    row<ForwardedCtx, impl_RtlZeroMemory>("RtlZeroMemory", 0, 8),
+    row<ForwardedCtx, impl_RtlMoveMemory>("RtlMoveMemory", 0, 12),
+};
+
+// x64 only, around make_c_specific_handler_export().
+constexpr ExportRow<void> kForwardedX64Head[] = {
+    // BOOLEAN RtlIsEcCode(ULONG64 CodePointer). Learn: TRUE for ARM64EC
+    // code. A Vitreo process is an x64 process with no ARM64EC code, as
+    // on x64 Windows (k32_ntdll_forwarder_probe is_ec_code: FALSE for
+    // image code, ntdll code, heap and NULL).
+    row<void, kernel32_RtlIsEcCode>("RtlIsEcCode", 0, 8, Bits::X64),
+};
+
+constexpr ExportRow<void> kForwardedX64Tail[] = {
+    // VOID __misaligned_access(void): returns with every register as it
+    // was (k32_ntdll_misc_forwarder_probe); RAX goes back unchanged.
+    row<void, kernel32_misaligned_access>("__misaligned_access", 0, 0, Bits::X64),
+    row<void, chkstk>("__chkstk", 0, 0, Bits::X64),
+};
+
+// x86 only.
+constexpr ExportRow<void> kForwardedX86[] = {
+    // LONGLONG InterlockedCompareExchange64(LONGLONG volatile* Destination,
+    //                                       LONGLONG Exchange,
+    //                                       LONGLONG Comparand)
+    // Learn; x86 kernel32 only (x64 has it as an intrinsic). Stdcall:
+    // the 64-bit values take two stack slots each, the result EDX:EAX.
+    row<void, kernel32_InterlockedCompareExchange64>("InterlockedCompareExchange64", 0, 20, Bits::X86),
+};
+
+}  // namespace
+
+DllExports make_kernel32_ntdll_forwarded_exports(bool guest_is_64bit,
+                                                  ModuleManager& modules,
+                                                  Kernel32ExtManager& k32) {
+    DllExports exports;
+    append_rows(exports, kForwardedExports,
+                std::make_shared<ForwardedCtx>(ForwardedCtx{modules, k32}));
 
     if (guest_is_64bit) {
-        // BOOLEAN RtlIsEcCode(ULONG64 CodePointer). Learn: TRUE for ARM64EC
-        // code. A Vitreo process is an x64 process with no ARM64EC code, as
-        // on x64 Windows (k32_ntdll_forwarder_probe is_ec_code: FALSE for
-        // image code, ntdll code, heap and NULL).
-        exports.entries.push_back({"RtlIsEcCode", 0,
-            [](Marshaler& m) { (void)m.arg(0); m.set_return(0); }, 8});
+        append_rows(exports, kForwardedX64Head, guest_is_64bit);
         // The SEH scope-table handler ntdll already exports.
         exports.entries.push_back(make_c_specific_handler_export());
-        // VOID __misaligned_access(void): returns with every register as it
-        // was (k32_ntdll_misc_forwarder_probe); RAX goes back unchanged.
-        exports.entries.push_back({"__misaligned_access", 0,
-            [](Marshaler& m) { m.set_return(m.cpu()->gpr.rax); }, 0});
-        exports.entries.push_back({"__chkstk", 0, chkstk, 0});
+        append_rows(exports, kForwardedX64Tail, guest_is_64bit);
     } else {
-        // LONGLONG InterlockedCompareExchange64(LONGLONG volatile* Destination,
-        //                                       LONGLONG Exchange,
-        //                                       LONGLONG Comparand)
-        // Learn; x86 kernel32 only (x64 has it as an intrinsic). Stdcall:
-        // the 64-bit values take two stack slots each, the result EDX:EAX.
-        exports.entries.push_back({"InterlockedCompareExchange64", 0, [](Marshaler& m) {
-            const GuestAddr dest = m.arg_ptr(0);
-            const u64 exchange = (m.arg(2) << 32) | (m.arg(1) & 0xFFFFFFFFu);
-            const u64 comparand = (m.arg(4) << 32) | (m.arg(3) & 0xFFFFFFFFu);
-            if (auto* hp = m.memory().host_ptr_mut(dest, 8);
-                hp != nullptr && (dest & 7) == 0) {
-                u64 expected = comparand;
-                (void)__atomic_compare_exchange_n(
-                    reinterpret_cast<u64*>(hp), &expected, exchange,
-                    /*weak=*/false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
-                m.set_return_i64(expected);
-                return;
-            }
-            std::lock_guard<std::mutex> lock(g_icx64_mutex);
-            const auto old = m.read_u64(dest);
-            if (!old.is_ok()) {
-                (void)m.raise_access_violation(false, dest);
-                return;
-            }
-            if (old.value() == comparand && m.write_u64(dest, exchange).is_err()) {
-                (void)m.raise_access_violation(true, dest);
-                return;
-            }
-            m.set_return_i64(old.value());
-        }, 20});
+        append_rows(exports, kForwardedX86, guest_is_64bit);
     }
     return exports;
 }
 
-}  // namespace vitreo::winapi
+void add_local_unwind_export(DllExports& k32, bool guest_is_64bit) {
+    if (!guest_is_64bit) return;
+    // x64 _local_unwind(TargetFrame, TargetIp) is
+    // RtlUnwind(TargetFrame, TargetIp, NULL, NULL)
+    // (k32_ntdll_misc_forwarder_probe local_unwind).
+    for (auto it = k32.entries.rbegin(); it != k32.entries.rend(); ++it) {
+        if (it->internal || it->name != "RtlUnwind" || !it->handler) continue;
+        ExportEntry copy = *it;
+        copy.name = "_local_unwind";
+        copy.ordinal = 0;
+        copy.direct = {};
+        copy.in_chain = InChainClass::None;
+        copy.handler = [unwind = it->handler](Marshaler& m) {
+            m.cpu()->gpr.r8 = 0;
+            m.cpu()->gpr.r9 = 0;
+            unwind(m);
+        };
+        k32.entries.push_back(std::move(copy));
+        break;
+    }
+}
+
+}  // namespace vitreo::winapi::kernel32

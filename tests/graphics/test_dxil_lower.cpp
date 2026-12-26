@@ -233,6 +233,17 @@ TEST_P(DxilLowerCompute, TranslatesToSpirvAndMsl) {
     const auto compiled = compile_spirv_to_msl(spirv.spirv.data(), spirv.spirv.size(),
                                                spirv.stage, msl);
     EXPECT_TRUE(compiled.valid()) << GetParam();
+    if (compiled.valid() && (std::string(GetParam()) == "cs_alu" ||
+                             std::string(GetParam()) == "cs_alu_65" ||
+                             std::string(GetParam()) == "cs_int64x")) {
+        // These Windows-oracle fixtures retain dynamically indexed local
+        // arrays. DXIL lowers each 32-bit cell separately, including the
+        // two adjacent cells of a wide value; the unused yzw lanes should
+        // not enlarge the generated thread-local arrays.
+        const std::string text = compiled.msl_text();
+        EXPECT_NE(text.find("float x"), std::string::npos) << GetParam();
+        EXPECT_EQ(text.find("float4 x"), std::string::npos) << GetParam();
+    }
     if (std::string(GetParam()).starts_with("ps_bary") && compiled.valid()) {
         // d3d12_bary.hlsl reads GetAttributeAtVertex(id, 0..2) and
         // GetAttributeAtVertex(attr, 2): ISG1 places ID (uint) at v1 and

@@ -14,18 +14,18 @@
 /// lack Microsoft's 2010 root, so the list's signing root is fetched over
 /// HTTPS from the "CA Issuers" address its own chain names -- accepted only
 /// on www.microsoft.com, with macOS validating that TLS connection -- and
-/// must be self-signed and sign the chain (user decision, 2026-10-27). The
-/// list must be a CTL for szOID_ROOT_LIST_SIGNER signed by a certificate
-/// whose chain carries that EKU, and a root is installed only if its
-/// thumbprint matches a list entry. No certificate or list ships with
-/// Vitreo.
+/// must be self-signed and sign the chain. The list must be a
+/// CTL for szOID_ROOT_LIST_SIGNER signed by a certificate whose chain carries
+/// that EKU, and a root is installed only if its thumbprint matches a list
+/// entry. No certificate or list ships with Vitreo.
 
 #include "winapi/system/crypt32/auth_root.hpp"
+#include "vitreo/filetime.hpp"
 
 #include "capsule/vfs/vfs.hpp"
 #include "core/compression/cabinet.hpp"
 #include "ipc/ipc_gate.hpp"
-#include "winapi/networking/winhttp/http_bridge.hpp"
+#include "platform/macos/http_client.hpp"
 #include "winapi/system/crypt32/authenticode.hpp"
 #include "winapi/system/crypt32/crypt32.hpp"
 #include "winapi/system/crypt32/crypt32_internal.hpp"
@@ -35,12 +35,9 @@
 
 #include <algorithm>
 #include <cctype>
-#include <chrono>
 #include <cstdio>
 
-namespace vitreo::winapi {
-
-namespace crypt32 {
+namespace vitreo::winapi::inline crypt32 {
 
 namespace {
 
@@ -102,12 +99,6 @@ struct Der {
     return out;
 }
 
-[[nodiscard]] u64 now_filetime() {
-    const auto unix = std::chrono::duration_cast<std::chrono::seconds>(
-                          std::chrono::system_clock::now().time_since_epoch()).count();
-    return (static_cast<u64>(unix) + 11644473600ull) * 10000000ull;
-}
-
 [[nodiscard]] std::vector<std::string> eku_of(const x509::ParsedCertificate& cert, bool& present) {
     present = false;
     std::vector<std::string> oids;
@@ -151,7 +142,7 @@ void log_once(const char* what) {
 
 /// The CTL in authroot.stl (its full DER element), verified, or nullopt.
 [[nodiscard]] std::optional<std::vector<u8>> verified_auth_root_ctl() {
-    const HttpResponse cab = http_request("GET", kAuthRootCab);
+    const auto cab = platform::macos::http_request("GET", kAuthRootCab);
     if (!cab.success || cab.status_code != 200) {
         log_once("authrootstl.cab could not be downloaded");
         return std::nullopt;
@@ -184,7 +175,7 @@ void log_once(const char* what) {
     }
     // The signer and every CA above it are time-valid and allowed to sign
     // root lists; the chain ends at a root fetched from Microsoft over HTTPS.
-    const u64 now = now_filetime();
+    const u64 now = filetime_now_system_clock();
     std::vector<x509::ParsedCertificate> chain{*signer};
     for (int depth = 0; depth < 8; ++depth) {
         const auto& current = chain.back();
@@ -219,7 +210,7 @@ void log_once(const char* what) {
         log_once("authroot.stl signing root is not published on www.microsoft.com");
         return std::nullopt;
     }
-    const HttpResponse root_response = http_request("GET", uri);
+    const auto root_response = platform::macos::http_request("GET", uri);
     auto root = root_response.success && root_response.status_code == 200
                     ? x509::parse_certificate(root_response.body) : std::nullopt;
     if (!root || root->subject_der != root->issuer_der || !certificate_signed_by(*root, *root) ||
@@ -312,8 +303,6 @@ std::optional<std::vector<AuthRootEntry>> parse_auth_root_ctl(std::span<const u8
     return std::nullopt;
 }
 
-}  // namespace crypt32
-
 const std::vector<crypt32::AuthRootEntry>* Crypt32Manager::auth_root_list_locked() {
     if (m_auth_root_state == 1) return &m_auth_roots;
     if (m_auth_root_state == 2) return nullptr;
@@ -360,7 +349,7 @@ bool Crypt32Manager::auto_update_root_locked(const std::vector<u8>& top_der, boo
         return false;
     }
     const std::string hex = crypt32::hex_upper(entry->sha1);
-    const HttpResponse response = http_request("GET", std::string(crypt32::kAuthRootCertBase) + hex + ".crt");
+    const auto response = platform::macos::http_request("GET", std::string(crypt32::kAuthRootCertBase) + hex + ".crt");
     if (!response.success || response.status_code != 200 || crypt32::sha1_of(response.body) != entry->sha1) {
         return false;
     }
@@ -413,4 +402,4 @@ std::optional<crypt32::AuthRootEntry> Crypt32Manager::root_restriction_locked(co
     return entry;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::crypt32

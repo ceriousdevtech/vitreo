@@ -3,7 +3,7 @@
 ///
 /// These cover the contracts that the fake stubs used to violate: a service
 /// database that actually remembers what was created, handles that are typed
-/// and validated, status that reflects reality, and honest failures where
+/// and validated, status that reflects reality, and failures where
 /// Vitreo cannot do the Windows thing.
 
 #include <gtest/gtest.h>
@@ -15,7 +15,7 @@
 #include "capsule/vfs/host_filesystem.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/memory/guest_memory.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <cstdlib>
@@ -358,7 +358,7 @@ TEST_F(ScmTest, ManagerAndServiceHandlesAreDistinctKinds) {
     EXPECT_TRUE(m_scm->is_manager_handle(manager));
     EXPECT_FALSE(m_scm->is_manager_handle(service));
 
-    // A manager handle must not resolve as a service handle — that confusion is
+    // A manager handle must not resolve as a service handle -- that confusion is
     // exactly what let the old stubs accept anything.
     EXPECT_FALSE(m_scm->handle_service_name(manager).has_value());
     auto name = m_scm->handle_service_name(service);
@@ -851,7 +851,7 @@ TEST_F(ScmTest, ProcessNotLaunchedAsServiceIsNotAService) {
 
 TEST_F(ScmTest, DispatcherFailsWhenNotLaunchedAsService) {
     // This is the documented Windows behaviour that lets a service binary
-    // discover it was run from a console — and the exact contract the generic
+    // discover it was run from a console -- and the exact contract the generic
     // missing-export stub broke by returning a nonzero "success".
     u32 error = 0;
     EXPECT_FALSE(m_scm->run_dispatcher(0x401000, L"Svc", false, true, error));
@@ -905,7 +905,7 @@ TEST_F(ScmServiceProcessTest, SetStatusPublishesWhatControllersRead) {
     status.check_point = 3;
     ASSERT_TRUE(m_service_scm->set_status(handle, status));
 
-    // A separate manager — standing in for the controller process — must read
+    // A separate manager -- standing in for the controller process -- must read
     // back the state the service published, including our live pid.
     const ServiceStatus seen = m_scm->query_status(L"SelfSvc");
     EXPECT_EQ(seen.current_state, SERVICE_RUNNING);

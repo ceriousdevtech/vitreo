@@ -15,7 +15,7 @@
 #include <string_view>
 #include <vector>
 
-namespace vitreo::winapi::msi::search_detail {
+namespace vitreo::winapi::inline msi::search_detail {
 
 // ---- text ----------------------------------------------------------------------
 
@@ -24,8 +24,6 @@ namespace vitreo::winapi::msi::search_detail {
 [[nodiscard]] std::wstring widen(std::string_view utf8);
 [[nodiscard]] std::string narrow(std::wstring_view wide);
 [[nodiscard]] std::u16string to_u16(std::string_view utf8);
-[[nodiscard]] bool iequals(std::string_view a, std::string_view b);
-[[nodiscard]] std::string lower(std::string_view s);
 [[nodiscard]] std::optional<i64> parse_int(std::string_view s);
 
 // ---- tables ----------------------------------------------------------------------

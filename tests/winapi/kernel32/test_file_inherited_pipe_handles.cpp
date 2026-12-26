@@ -49,7 +49,7 @@ TEST_F(FileConsoleBridgeTest, InheritableAnonymousPipeImportsAtSameHandles) {
 }
 
 // Learn CloseHandle: object destroyed only after the last handle closes.
-// DuplicateHandle shares PipeEndpoint — closing one alias must leave the other
+// DuplicateHandle shares PipeEndpoint -- closing one alias must leave the other
 // usable (Chromium Mojo often duplicates pipe ends before CloseHandle).
 TEST_F(FileConsoleBridgeTest, DuplicatePipeHandleSurvivesPartialClose) {
     FileManager fm(vfs, handles, guest_mem);

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — the native LOCK read-modify-write emitter: emit_native_lock_rmw
+// Vitreo JIT -- the native LOCK read-modify-write emitter: emit_native_lock_rmw
 // and join_native_lock, called by ops/locked_rmw{32,64}.cpp, the XCHG
 // r/m32 arm in ops/memory_ops_xchg.cpp and ops/misc64.cpp. Split out of
 // ops/memory_ops.cpp as pure code motion.
 
 #include "../jit_helpers.hpp"
 #include "core/cpu/lock_prefix.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 
 #include <atomic>
 
@@ -42,10 +43,7 @@ namespace vitreo::cpu::jit {
 // VITREO_JIT_NATIVE_LOCK=0 keeps every LOCK form on its helper (bisection).
 namespace {
 bool native_lock_knob() noexcept {
-    static const bool on = [] {
-        const char* v = std::getenv("VITREO_JIT_NATIVE_LOCK");
-        return v == nullptr || v[0] == '\0' || v[0] != '0';
-    }();
+    static const bool on = switches::core_jit::jit_native_lock.enabled();
     return on;
 }
 }  // namespace
@@ -62,7 +60,7 @@ bool JitCompiler::emit_native_lock_rmw(NativeLockSite& site,
     }
     if (width != 4 && width != 8) return false;
     // A deferred (omitted) record would be re-emitted on a later Jcc edge from
-    // THIS path's registers, which the helper path does not fill. LOCK forms
+    // This path's registers, which the helper path does not fill. LOCK forms
     // are never omitted today; decline rather than rely on it.
     if (m_omit_lazy_current) return false;
     const bool wide = width == 8;
@@ -81,22 +79,29 @@ bool JitCompiler::emit_native_lock_rmw(NativeLockSite& site,
         site.to_slow.push_back({m_code_buf.size(), reg, branch_wide});
         emit(0);
     };
-    // Natural alignment: an LSE atomic requires it, and x86's misaligned
-    // (split) LOCK is the helper's non-atomic fallback.
-    emit(arm64::ubfx_x(8, 9, 0, static_cast<u8>(wide ? 3 : 2)));
-    branch_to_slow(8, true);
-    // Inside the reservation. Aligned, so the operand cannot leave the host
-    // page or the window.
-    emit(arm64::lsr_x_imm(8, 9, m_cfg.linear64_address_bits));
-    branch_to_slow(8, true);
-    // Any reason the host page needs software handling -- mixed protection,
-    // translated code, a write watch -- is a set bit in this byte, which is
-    // exactly what a direct store asks (emit_linear64_store).
-    emit(arm64::ubfx_x(4, 9, static_cast<u8>(kLinearHostPageShift),
-                       static_cast<u8>(m_cfg.linear64_address_bits -
-                                       kLinearHostPageShift)));
-    emit(arm64::ldrb_reg(3, emit_linear64_check_map_base(3), 4));
-    branch_to_slow(3, false);
+    // Direct (direct_access.hpp): the atomic itself is refused on every page
+    // that needs software handling, and when it crosses 16 bytes; inside them
+    // it is one atomic access at any alignment (FEAT_LSE2).
+    const bool direct = direct_access_possible();
+    const u8 at = direct ? u8{9} : u8{17};
+    if (!direct) {
+        // Natural alignment: an LSE atomic requires it, and x86's misaligned
+        // (split) LOCK is the helper's non-atomic fallback.
+        emit(arm64::ubfx_x(8, 9, 0, static_cast<u8>(wide ? 3 : 2)));
+        branch_to_slow(8, true);
+        // Inside the reservation. Aligned, so the operand cannot leave the host
+        // page or the window.
+        emit(arm64::lsr_x_imm(8, 9, m_cfg.linear64_address_bits));
+        branch_to_slow(8, true);
+        // Any reason the host page needs software handling -- mixed protection,
+        // translated code, a write watch -- is a set bit in this byte, which is
+        // exactly what a direct store asks (emit_linear64_store).
+        emit(arm64::ubfx_x(4, 9, static_cast<u8>(kLinearHostPageShift),
+                           static_cast<u8>(m_cfg.linear64_address_bits -
+                                           kLinearHostPageShift)));
+        emit(arm64::ldrb_reg(3, REG_LINEAR64_CHECK_MAP, 4));
+        branch_to_slow(3, false);
+    }
 
     // Reader side of the LockPrefixGuard protocol. execute() publishes the
     // thread's slot before any block runs; a context without one (a path that
@@ -112,7 +117,7 @@ bool JitCompiler::emit_native_lock_rmw(NativeLockSite& site,
     emit(arm64::ldar_w(17, 17));
     site.to_standdown = m_code_buf.size();
     emit(0);  // CBNZ W17, standdown
-    emit(arm64::add_x(17, REG_LINEAR_BASE, 9));
+    if (!direct) emit(arm64::add_x(17, REG_LINEAR_BASE, 9));
 
     // Operands. X4 = the source as the instruction states it; X0 = the old
     // memory value the atomic returns (CMPXCHG: the expected value going in).
@@ -132,7 +137,7 @@ bool JitCompiler::emit_native_lock_rmw(NativeLockSite& site,
         }
     };
     const auto lse = [&](arm64::LseOp op, u8 rs) {
-        emit(arm64::lse_al(op, size, rs, kOld, 17));
+        emit(arm64::lse_al(op, size, rs, kOld, at));
     };
     switch (kind) {
     case NativeLockKind::Add:
@@ -176,7 +181,7 @@ bool JitCompiler::emit_native_lock_rmw(NativeLockSite& site,
         if (wide) emit_load_gpr64(kOld, static_cast<u8>(RegIndex::RAX));
         else emit_load_gpr32(kOld, static_cast<u8>(RegIndex::RAX));
         emit(wide ? arm64::mov_x(kResult, kOld) : arm64::mov_w(kResult, kOld));
-        emit(arm64::casal(size, kOld, kSrc, 17));
+        emit(arm64::casal(size, kOld, kSrc, at));
         break;
     }
     emit(arm64::stlr_w(31, 16));  // slot.active = 0 (release)

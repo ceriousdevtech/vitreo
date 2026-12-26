@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): 64-bit EAs
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): 64-bit EAs
 // through the helper marshal, CMPXCHG and x87.
 
 #include "jit_parity_64_fixture.hpp"
@@ -14,11 +14,11 @@
 // test missed them (the oracle harness runs at 0x04000000).
 // ---------------------------------------------------------------------------
 
-// CMPXCHG r/m32, r32 marshalled its address with MOV W2, W2 — a self-move.
+// CMPXCHG r/m32, r32 marshalled its address with MOV W2, W2 -- a self-move.
 // This is the instruction behind every InterlockedCompareExchange and spinlock
 // in x64 Windows code, so a truncated address is silent memory corruption.
 TEST_F(JitParity64Test, Cmpxchg32MemoryUsesFullEffectiveAddress) {
-    constexpr GuestAddr kHigh = 0x140006000ull;
+    constexpr GuestAddr kHigh = 0x10140006000ull;
     map_tracked_region(kHigh, 0x1000);
     ASSERT_TRUE(m_memory->write_u32(kHigh, 0x11223344).is_ok());
     // RAX == [mem] so the exchange takes the store path and writes ECX back.
@@ -32,7 +32,7 @@ TEST_F(JitParity64Test, Cmpxchg32MemoryUsesFullEffectiveAddress) {
 
 // The mismatching case must load [mem] into EAX rather than storing.
 TEST_F(JitParity64Test, Cmpxchg32MemoryMismatchLoadsAccumulator) {
-    constexpr GuestAddr kHigh = 0x140006000ull;
+    constexpr GuestAddr kHigh = 0x10140006000ull;
     map_tracked_region(kHigh, 0x1000);
     ASSERT_TRUE(m_memory->write_u32(kHigh, 0xAABBCCDD).is_ok());
     check_native_parity({0x0F, 0xB1, 0x0B},
@@ -44,7 +44,7 @@ TEST_F(JitParity64Test, Cmpxchg32MemoryMismatchLoadsAccumulator) {
 }
 
 TEST_F(JitParity64Test, LockCmpxchg32RetryBranchAfterClearingLowBit) {
-    constexpr GuestAddr cell = 0x140006000ull;
+    constexpr GuestAddr cell = 0x10140006000ull;
     map_tracked_region(cell, 0x1000);
     for (const u32 initial : {0u, 1u, 3u, 0x80000001u}) {
         SCOPED_TRACE(initial);
@@ -65,7 +65,7 @@ TEST_F(JitParity64Test, LockCmpxchg32RetryBranchAfterClearingLowBit) {
 TEST_F(JitParity64Test, LockCmpxchgRetryLoopPreservesAccumulatorForSuccessorTest) {
     // Intel SDM Vol. 2 CMPXCHG: success preserves EAX; failure loads DEST
     // into EAX. The subsequent TEST AL must see that accumulator, not ECX.
-    constexpr GuestAddr cell = 0x140006000ull;
+    constexpr GuestAddr cell = 0x10140006000ull;
     map_tracked_region(cell, 0x1000);
     const u8 loop[] = {0x89, 0xC1, 0x83, 0xE1, 0xFE,
                        0xF0, 0x41, 0x0F, 0xB1, 0x0E, 0x75, 0xF4};
@@ -102,8 +102,8 @@ TEST_F(JitParity64Test, LockCmpxchgRetryLoopPreservesAccumulatorForSuccessorTest
 // where the EA was moved with a 32-bit MOV. FISTP m64 does have one, so a
 // round-trip isolates the failure to the load.
 TEST_F(JitParity64Test, X87FildM64UsesFullEffectiveAddress) {
-    constexpr GuestAddr kSrc = 0x140006000ull;
-    constexpr GuestAddr kDst = 0x140007000ull;
+    constexpr GuestAddr kSrc = 0x10140006000ull;
+    constexpr GuestAddr kDst = 0x10140007000ull;
     map_tracked_region(kSrc, 0x1000);
     map_tracked_region(kDst, 0x1000);
     constexpr u64 kValue = 0xFEDCBA9876543210ull;
@@ -125,7 +125,7 @@ TEST_F(JitParity64Test, X87FldFaddFstpM64ForwardingPreservesFullState) {
     // and FSTP stores before popping.  Exercise every precision-control mode;
     // only PC=53 may take the D0 fast chain, while PC=24/64 must invalidate it
     // and retain the interpreter-backed arithmetic semantics.
-    constexpr GuestAddr kData = 0x140006000ull;
+    constexpr GuestAddr kData = 0x10140006000ull;
     const double lhs = 1.5;
     const double rhs = 2.25;
     map_tracked_region(kData, 0x1000);
@@ -193,8 +193,10 @@ TEST_F(JitParity64Test, X87FldFaddFstpM64EmitsAdjacentD0Consumers) {
     const usize count = compiled->code_size / sizeof(u32);
     const auto d0_valid_consumers = std::count_if(
         words, words + count, [](u32 word) {
-            // CBNZ W6, label: imm19 is intentionally masked out.
-            return (word & 0xFF00001Fu) == 0x35000006u;
+            // An x64 consumer reads the runtime-valid bit from JitContext into
+            // W16 for its CBNZ; that load is unique to a guarded D0 edge.
+            return word == arm64::ldr_w_uoff(16, REG_JIT_CTX,
+                                             JIT_CTX_OFF_X87_D0_VALID >> 2);
         });
     EXPECT_EQ(d0_valid_consumers, 2)
         << "FADD and FSTP must each expose a runtime-guarded D0 fast edge";
@@ -204,7 +206,7 @@ TEST_F(JitParity64Test, X87Fld1SelfFaddFstpForwardingPreservesFullState) {
     // Intel SDM Vol. 2: FLD1 pushes exact +1, D8 C0 computes
     // ST(0)+ST(0), and FSTP stores before popping. Only PC=53 may use the
     // binary64 D0 mirror; PC=24/64 must take the Float80 helper path.
-    constexpr GuestAddr kData = 0x140006000ull;
+    constexpr GuestAddr kData = 0x10140006000ull;
     map_tracked_region(kData, 0x1000);
     m_compare_memory = true;
     for (u16 cw : {u16{0x007F}, u16{0x027F}, u16{0x067F},
@@ -522,14 +524,17 @@ TEST_F(JitParity64Test, X87Fld1SelfFaddFstpEmitsTwoGuardedD0Edges) {
     const usize count = compiled->code_size / sizeof(u32);
     const auto d0_valid_consumers = std::count_if(
         words, words + count, [](u32 word) {
-            return (word & 0xFF00001Fu) == 0x35000006u;  // CBNZ W6
+            // An x64 consumer reads the runtime-valid bit from JitContext into
+            // W16 for its CBNZ; that load is unique to a guarded D0 edge.
+            return word == arm64::ldr_w_uoff(16, REG_JIT_CTX,
+                                             JIT_CTX_OFF_X87_D0_VALID >> 2);
         });
     EXPECT_EQ(d0_valid_consumers, 2)
         << "register FADD and FSTP must each guard their adjacent D0 edge";
 }
 
 TEST_F(JitParity64Test, X87Fld1SelfFaddFstpFaultDoesNotPop) {
-    constexpr GuestAddr kUnmapped = 0x14000F000ull;
+    constexpr GuestAddr kUnmapped = 0x1014000F000ull;
     check_native_parity({
             0xD9, 0xE8,  // fld1
             0xD8, 0xC0,  // fadd st(0),st(0)
@@ -558,7 +563,7 @@ TEST_F(JitParity64Test, X87FldFmulFstpM64ForwardingPreservesFullContract) {
     // back to ST(0); EFLAGS are unaffected. Only PC=53 finite binary64 work
     // may consume the D0 mirror. Other PC modes and exceptional operands must
     // invalidate it and retain the interpreter-backed x87 contract.
-    constexpr GuestAddr kData = 0x140006000ull;
+    constexpr GuestAddr kData = 0x10140006000ull;
     struct Case {
         double lhs;
         double rhs;
@@ -617,8 +622,8 @@ TEST_F(JitParity64Test, X87FldFmulFstpM64ForwardingPreservesFullContract) {
 }
 
 TEST_F(JitParity64Test, X87FldFmulFstpM64FaultInvalidatesForwarding) {
-    constexpr GuestAddr kData = 0x140006000ull;
-    constexpr GuestAddr kUnmapped = 0x14000F000ull;
+    constexpr GuestAddr kData = 0x10140006000ull;
+    constexpr GuestAddr kUnmapped = 0x1014000F000ull;
     const double lhs = 1.5;
     map_tracked_region(kData, 0x1000);
     ASSERT_TRUE(m_memory->write_bytes(
@@ -668,12 +673,15 @@ TEST_F(JitParity64Test, X87FldFmulFstpM64EmitsAdjacentD0Consumers) {
     const auto* words = static_cast<const u32*>(compiled->code);
     const usize count = compiled->code_size / sizeof(u32);
     EXPECT_EQ(std::count_if(words, words + count, [](u32 word) {
-        return (word & 0xFF00001Fu) == 0x35000006u;  // CBNZ W6,label
+        // An x64 consumer reads the runtime-valid bit from JitContext into
+        // W16 for its CBNZ; that load is unique to a guarded D0 edge.
+        return word == arm64::ldr_w_uoff(16, REG_JIT_CTX,
+                                         JIT_CTX_OFF_X87_D0_VALID >> 2);
     }), 2) << "FMUL and FSTP must each expose a guarded D0 fast edge";
 }
 
 TEST_F(JitParity64Test, X87UnmaskedNarrowingStoreSuppressesWriteAndPop) {
-    constexpr GuestAddr kDestination = 0x140008000ull;
+    constexpr GuestAddr kDestination = 0x10140008000ull;
     constexpr u64 kSentinel = 0xA5A55A5AC3C33C3Cull;
     map_tracked_region(kDestination, 0x1000);
     m_compare_memory = true;
@@ -726,7 +734,7 @@ TEST_F(JitParity64Test, X87UnmaskedNarrowingStoreSuppressesWriteAndPop) {
 }
 
 TEST_F(JitParity64Test, X87FnstcwUsesFullEffectiveAddress) {
-    constexpr GuestAddr kDst = 0x140008000ull;
+    constexpr GuestAddr kDst = 0x10140008000ull;
     map_tracked_region(kDst, 0x1000);
     ASSERT_TRUE(m_memory->write_u32(kDst, 0xA5A5A5A5u).is_ok());
 

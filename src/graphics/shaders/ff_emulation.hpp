@@ -42,7 +42,7 @@ namespace fvf {
     constexpr u32 LASTBETA_UBYTE4 = 0x1000;
 } // namespace fvf
 
-// Texture stage combiner operations (D3DTOP_*). Values MUST match MSDN —
+// Texture stage combiner operations (D3DTOP_*). Values must match MSDN --
 // an off-by-one here silently remaps Blend*/AddSmooth and drops AddSigned2x.
 enum class TexStageOp : u8 {
     Disable = 1,
@@ -135,7 +135,7 @@ enum class LightType : u8 {
 // Transform (Direct3D 9)", "Projection Transform (Direct3D 9)":
 // v' = v * World * View * Projection). pack_ff_vertex_uniforms stores
 // transpose(M) into MSL's column-major float4x4, so the MSL value equals M
-// and EVERY generated site applies it in the row-vector form `p * cb.X`:
+// and every generated site applies it in the row-vector form `p * cb.X`:
 //   - position: `p * cb.world_view_proj` (W * V * P), or, blended, the
 //     weighted sum of `p * cb.worldN` (world space) then `* cb.view *
 //     cb.projection` ("Geometry Blending (Direct3D 9)");
@@ -345,11 +345,10 @@ struct FFPipelineState {
     /// colour is lit with -n and `back_material` / `back_*_material_source`,
     /// and the fragment stage takes it for back-facing fragments
     /// ([[front_facing]], i.e. the BackendDrawCall's front_counter_clockwise
-    /// winding as Metal applies it). Requires gl_spot_model. Points and
-    /// lines always take the front colour (spec 2.13.1): a point pipeline
+    /// winding as Metal applies it). Requires gl_spot_model. Points and lines
+    /// always take the front colour (spec 2.13.1): a point pipeline
     /// (point_size_output) does so here; a line pipeline cannot be told
-    /// apart, so the caller (Task 9) must leave two_sided_lighting off for
-    /// lines.
+    /// apart, so the caller must leave two_sided_lighting off for lines.
     bool two_sided_lighting = false;
     FFMaterial back_material;
     /// D3DMCS_*-style sources for the back material (glColorMaterial face).

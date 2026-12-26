@@ -43,9 +43,7 @@ private:
 } // namespace
 
 usize intercept_cpuid_in_range(GuestMemory& memory, u32 base, u32 size) {
-    // On by default: a natively-executing guest must not see the host CPU.
-    // VITREO_NO_CPUID_PATCH=1 disables the rewrite for bisection.
-    if (std::getenv("VITREO_NO_CPUID_PATCH") != nullptr) return 0;
+    // A natively-executing guest must not see the host CPU.
     if (size < 2) return 0;
 
     u8* const host = memory.host_ptr_mut(static_cast<GuestAddr>(base), size);

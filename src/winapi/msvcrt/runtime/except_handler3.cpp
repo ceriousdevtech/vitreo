@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 /// @file except_handler3.cpp
-/// @brief MSVC `_except_handler3` — x86 `__try/__except` personality.
+/// @brief MSVC `_except_handler3` -- x86 `__try/__except` personality.
 ///
 /// Microsoft Learn (`_except_handler3`): the CRT uses the registration's
 /// scope table to find a filter/handler for the current exception. If a
@@ -25,7 +25,7 @@
 #include "core/cpu/seh/seh32.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 namespace {
 
 constexpr i32 k_trylevel_none = -1;
@@ -50,7 +50,7 @@ void install_eh3_exception_pointers(
 {
     // Microsoft Learn (try-except / GetExceptionInformation): the filter
     // loads a PEXCEPTION_POINTERS from [ebp-20]. Do not materialize that
-    // struct at [ebp-24] — that slot is the EH3 saved ESP.
+    // struct at [ebp-24] -- that slot is the EH3 saved ESP.
     if (establisher_frame < 4 || pointers_storage == 0) return;
     (void)memory.write_u32(pointers_storage + 0, exception_record_addr);
     (void)memory.write_u32(pointers_storage + 4, context_record_addr);
@@ -133,4 +133,4 @@ Eh3DispatchResult dispatch_except_handler3_32(
     return out;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

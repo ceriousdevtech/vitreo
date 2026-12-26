@@ -3,8 +3,8 @@
 #include "d2d1.hpp"
 #include "graphics/common/hardware_solid_surface.hpp"
 #include "graphics/contracts/backend_texture_2d.hpp"
-#include "winapi/kernel32/handle.hpp"
-namespace vitreo::winapi {
+#include "winapi/system/ntdll/object/handle.hpp"
+namespace vitreo::winapi::inline d2d1 {
 struct D2DManager::GeometryState {
  struct Command {usize method;u32 flags;std::vector<u8> bytes;};
  bool opened{},closed{},figure{};u32 error{d2d1_contract::S_OK},fill{d2d1_contract::D2D1_FILL_MODE_ALTERNATE},flags{},figures{},segments{};bool closed_edge{};
@@ -15,7 +15,7 @@ struct D2DManager::Bitmap {
   u32 width{}, height{}, format{}, alpha{};
   float dpi_x{96}, dpi_y{96};
   std::vector<u8> bytes;
-  std::unique_ptr<graphics::BackendTexture2D> texture;
+  std::unique_ptr<::vitreo::graphics::BackendTexture2D> texture;
 };
 struct D2DManager::Target {
   Handle dc{0};
@@ -29,7 +29,7 @@ struct D2DManager::Target {
   std::unique_ptr<float[]> pixels;
   // Destroy GPU helper/completion barrier before releasing sampled textures.
   std::vector<std::shared_ptr<Bitmap>> pending_bitmaps;
-  std::unique_ptr<graphics::HardwareSolidSurface> gpu;
+  std::unique_ptr<::vitreo::graphics::HardwareSolidSurface> gpu;
   std::vector<std::array<float, 4>> clips;
   bool drawing{false}, dirty{false};
   u32 error{d2d1_contract::S_OK};
@@ -42,4 +42,4 @@ struct D2DManager::Target {
     }
   }
 };
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d2d1

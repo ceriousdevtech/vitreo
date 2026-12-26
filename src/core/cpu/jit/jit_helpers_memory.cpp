@@ -19,6 +19,7 @@
 #include "linear_fault.hpp"
 #include "core/memory/mem_watch.hpp"
 #include "core/memory/write_watch_traps.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 
 #include <vitreo/diagnostics.hpp>
 
@@ -44,10 +45,7 @@ static inline void jit_update_region2(JitContext* ctx, GuestAddr addr) {
 // regions responsible, which is how a working set that no longer fits shows
 // itself: a healthy long-mode workload misses only once per granule touched.
 static bool xregion_diag_enabled() {
-    static const bool on = [] {
-        const char* v = std::getenv("VITREO_JIT_XREGION_DIAG");
-        return v != nullptr && *v != '\0' && *v != '0';
-    }();
+    static const bool on = switches::core_jit::jit_xregion_diag.enabled();
     return on;
 }
 
@@ -97,6 +95,7 @@ static inline void jit_refresh_region2_from(JitContext* ctx, GuestAddr addr,
     // region it resolved to: any later access anywhere in that region hits as
     // long as it maps to this entry.
     if (info.region_host_base && info.readable && ctx->x64_rslots) {
+        ctx->x64_rslots_used->mark(x64_slot_index(addr));
         X64MemSlot& slot = ctx->x64_rslots[x64_slot_index(addr)];
         slot.base = info.region_base;
         slot.end = info.region_end;
@@ -196,7 +195,7 @@ static inline void jit_record_read16_diag(
 // free of compiled code (so no notify_executable_write() is owed).
 //
 // Called only from the write helpers, i.e. only after a store already missed
-// the inline path — so the cost is paid once per region, then amortized over
+// the inline path -- so the cost is paid once per region, then amortized over
 // every subsequent store into it. This is what turns a decompression inner
 // loop's output buffer into inline stores after its first write.
 //
@@ -267,6 +266,7 @@ static inline void jit_publish_x64_wregion(
         return;
     }
     if (!ctx->x64_wslots) return;
+    ctx->x64_wslots_used->mark(x64_slot_index(addr));
     X64MemSlot& slot = ctx->x64_wslots[x64_slot_index(addr)];
     slot.base = info.region_base;
     slot.end = info.region_end;
@@ -286,6 +286,69 @@ static inline bool jit_write_requires_code_notification(
     // changes retract published store regions at block entry, so a later
     // translation cannot make an earlier code-free fast path stale.
     return ctx->memory && ctx->memory->jit_code_pages_overlap(addr, size);
+}
+
+// A store of the bytes a translated range already holds. Translations are a
+// function of the guest bytes, so such a store changes none of them: it is
+// neither self-modifying code (no notification) nor a store into running code
+// (the rest of the compiled block still runs exactly these bytes). It is also
+// not performed. Read at this instant the bytes equal the value, so the store
+// is linearized here as a no-op; a concurrent writer of different bytes is
+// ordered after it and notifies for itself. Performing the store after the
+// compare instead could put the old bytes back behind that writer's
+// notification with nothing left to invalidate a translation of its bytes.
+// Only pages holding translations pay for the compare. Write-watch and
+// mem-watch recording ran before this, as for any store.
+static inline bool jit_store_matches_code_bytes(
+    JitContext* ctx, const GuestMemory::AccessInfo& info, GuestAddr addr,
+    const void* value, usize size) {
+    if (!info.readable) return false;
+    if (!jit_write_requires_code_notification(ctx, info, addr, size)) {
+        return false;
+    }
+    return std::memcmp(info.host_ptr, value, size) == 0;
+}
+
+// A store into the code that is executing right now. Intel SDM Vol. 3A
+// "Self-Modifying Code": the processor runs the new bytes, including when the
+// write is a few instructions ahead in the same straight line or inside the
+// loop doing the writing (tools/oracle_probe/self_modifying_code_probe
+// "patch_ahead", "loop"). Retiring the cached translation is not enough for
+// that case, because the rest of this compiled block would still run. So the
+// helper writes nothing and leaves through the block's raise exit;
+// JitCompiler::execute then runs this one instruction in the interpreter,
+// whose store retires the translations, and dispatch continues on fresh
+// bytes. "Right now" is judged by distance from the storing instruction,
+// which the store's slow path publishes before calling here: one block's
+// worth of bytes either side (192 instructions of at most 15 bytes,
+// block_decoder.cpp MAX_BLOCK_INSNS).
+static inline bool jit_store_rewrites_running_code(
+    JitContext* ctx, const GuestMemory::AccessInfo& info, GuestAddr addr,
+    usize size) {
+    if (ctx == nullptr || ctx->cpu == nullptr) return false;
+    constexpr u64 kBlockSpan = 192u * 15u;
+    const u64 rip = ctx->cpu->rip;
+    const u64 low = rip > kBlockSpan ? rip - kBlockSpan : 0;
+    if (addr + size <= low || addr >= rip + kBlockSpan) return false;
+    if (!jit_write_requires_code_notification(ctx, info, addr, size)) return false;
+    // Data between the blocks of a function is not running code. The block
+    // that runs has the lines of its own bytes marked.
+    if (!ctx->memory->jit_code_lines_overlap(addr, size)) return false;
+    auto& pending = ctx->cpu->pending_raise;
+    if (pending.active) return false;
+    pending.active = true;
+    pending.from_helper = true;
+    pending.code = CpuState::kPendingReinterpretInstruction;
+    pending.flags = 0;
+    pending.num_args = 0;
+    ctx->cold_side_exit = true;
+    ctx->cold_side_exit_rip = rip;
+    // The translations of the target are retired here, by the same test the
+    // ordinary store path uses, rather than left to the interpreter's store:
+    // its notification depends on the page's protection, this one on what
+    // has been translated.
+    ctx->memory->notify_executable_write(addr, size);
+    return true;
 }
 
 // Watched writes from JIT-compiled code carry no call context on their own, and
@@ -491,6 +554,11 @@ extern "C" void jit_mem_write32(JitContext* ctx, GuestAddr addr, u32 val) {
     if (write_watch::any_active()) {
         write_watch::record_store(addr, sizeof(u32));
     }
+    if (jit_store_matches_code_bytes(ctx, info, addr, &val, sizeof(u32))) {
+        jit_refresh_region2_from(ctx, addr, info);
+        return;
+    }
+    if (jit_store_rewrites_running_code(ctx, info, addr, sizeof(u32))) return;
     std::memcpy(info.host_ptr, &val, sizeof(u32));
     if (jit_write_requires_code_notification(
             ctx, info, addr, sizeof(u32))) {
@@ -546,6 +614,11 @@ extern "C" void jit_mem_write64(JitContext* ctx, GuestAddr addr, u64 val) {
     if (write_watch::any_active()) {
         write_watch::record_store(addr, sizeof(u64));
     }
+    if (jit_store_matches_code_bytes(ctx, info, addr, &val, sizeof(u64))) {
+        jit_refresh_region2_from(ctx, addr, info);
+        return;
+    }
+    if (jit_store_rewrites_running_code(ctx, info, addr, sizeof(u64))) return;
     std::memcpy(info.host_ptr, &val, sizeof(u64));
     if (jit_write_requires_code_notification(
             ctx, info, addr, sizeof(u64))) {
@@ -568,6 +641,26 @@ extern "C" void jit_mem_write_span(JitContext* ctx, GuestAddr addr,
     std::memcpy(value, lo, 16);
     if (size > 16) std::memcpy(value + 16, hi, 16);
     jit_publish_mem_watch_cpu(ctx->cpu);
+    {
+        // Same rule as the scalar helpers: rewriting a translated range with
+        // its own bytes is a no-op store. A span within one mapping only.
+        const auto info = ctx->memory->probe_access(addr, static_cast<usize>(size));
+        if (info.host_ptr && info.writable &&
+            jit_store_matches_code_bytes(ctx, info, addr, value,
+                                         static_cast<usize>(size))) {
+            if (write_watch::any_active()) {
+                write_watch::record_store(addr, static_cast<usize>(size));
+            }
+            if (vitreo::mem_watch_enabled() || vitreo::store_ring_enabled()) {
+                vitreo::mem_watch_bytes(addr, value, static_cast<usize>(size),
+                                        "jit.span");
+            }
+            jit_note_helper_write(
+                ctx, addr, static_cast<int>(size),
+                reinterpret_cast<uintptr_t>(__builtin_return_address(0)));
+            return;
+        }
+    }
     const auto result =
         ctx->memory->write_bytes(addr, value, static_cast<usize>(size));
     jit_note_helper_write(
@@ -584,6 +677,39 @@ extern "C" void jit_mem_write_span(JitContext* ctx, GuestAddr addr,
     if (ctx->memory->jit_code_pages_overlap(addr, static_cast<usize>(size))) {
         ctx->memory->notify_executable_write(addr, static_cast<usize>(size));
     }
+}
+
+// The load side of jit_mem_write_span, for the vec128/vec256 cold stubs. One
+// validation covers the whole operand: 8-byte helper reads validated each
+// piece on its own, so a page another thread denied between two of them was
+// reported at the second piece's address, and a 32-byte load denied half way
+// had already changed its destination. x86 faults at the first inaccessible
+// byte and commits nothing (Intel SDM Vol. 3A 6.15).
+// @p lo receives bytes 0-15, @p hi bytes 16-31 (32-byte only).
+extern "C" void jit_mem_read_span(JitContext* ctx, GuestAddr addr, u8* lo,
+                                  u8* hi, u64 size) {
+    jit_revalidate_memory_caches(ctx);
+    const auto width = static_cast<usize>(size);
+    jit_note_helper_read(
+        ctx, addr, static_cast<int>(size),
+        reinterpret_cast<uintptr_t>(__builtin_return_address(0)));
+    alignas(16) u8 value[32];
+    const auto info = ctx->memory->probe_access(addr, width);
+    if (info.host_ptr && info.readable) {
+        diagnostics::perf_add_helper_mem_fast(false, false);
+        std::memcpy(value, info.host_ptr, width);
+        jit_refresh_region2_from(ctx, addr, info);
+    } else {
+        // Two mappings, or denied.
+        const auto result = ctx->memory->read_bytes(addr, value, width);
+        diagnostics::perf_add_helper_mem_fast(false, result.is_err());
+        if (result.is_err()) {
+            jit_raise_memory_av(ctx, addr, width, /*is_write=*/false);
+            return;
+        }
+    }
+    std::memcpy(lo, value, 16);
+    if (size > 16) std::memcpy(hi, value + 16, 16);
 }
 
 extern "C" u32 jit_mem_read8(JitContext* ctx, GuestAddr addr) {
@@ -625,6 +751,14 @@ extern "C" void jit_mem_write8(JitContext* ctx, GuestAddr addr, u32 val) {
     if (write_watch::any_active()) {
         write_watch::record_store(addr, 1);
     }
+    {
+        const u8 v8 = static_cast<u8>(val);
+        if (jit_store_matches_code_bytes(ctx, info, addr, &v8, 1)) {
+            jit_refresh_region2_from(ctx, addr, info);
+            return;
+        }
+    }
+    if (jit_store_rewrites_running_code(ctx, info, addr, 1)) return;
     *info.host_ptr = static_cast<u8>(val);
     if (jit_write_requires_code_notification(ctx, info, addr, 1)) {
         ctx->memory->notify_executable_write(addr, 1);
@@ -682,6 +816,11 @@ extern "C" void jit_mem_write16(JitContext* ctx, GuestAddr addr, u32 val) {
     if (write_watch::any_active()) {
         write_watch::record_store(addr, sizeof(u16));
     }
+    if (jit_store_matches_code_bytes(ctx, info, addr, &v16, sizeof(u16))) {
+        jit_refresh_region2_from(ctx, addr, info);
+        return;
+    }
+    if (jit_store_rewrites_running_code(ctx, info, addr, sizeof(u16))) return;
     std::memcpy(info.host_ptr, &v16, sizeof(u16));
     if (jit_write_requires_code_notification(
             ctx, info, addr, sizeof(u16))) {

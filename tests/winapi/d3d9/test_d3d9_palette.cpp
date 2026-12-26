@@ -12,7 +12,7 @@ using namespace vitreo::winapi;
 using vitreo::winapi::d3d9_test::D3D9ManagerTest;
 
 TEST_F(D3D9ManagerTest, PaletteEntriesDefaultAndRoundTrip) {
-    // Learn: Texture Palettes — 256 PALETTEENTRY default 0xFFFFFFFF; Set/Get
+    // Learn: Texture Palettes -- 256 PALETTEENTRY default 0xFFFFFFFF; Set/Get
     // round-trip. With ALPHAPALETTE, peFlags may be any alpha value.
     const auto [factory, device] = create_device();
     constexpr GuestAddr kEntries = SCRATCH_ADDR;
@@ -56,7 +56,7 @@ TEST_F(D3D9ManagerTest, PaletteEntriesDefaultAndRoundTrip) {
                     .is_ok());
     EXPECT_EQ(readback, written);
 
-    // Palette 0 was never set — still the documented default.
+    // Palette 0 was never set -- still the documented default.
     EXPECT_EQ(invoke(D3D9InterfaceId::Device, 72,
                      {device, 0, static_cast<u32>(kReadback)}),
               D3D_OK);
@@ -102,7 +102,7 @@ TEST_F(D3D9ManagerTest, PaletteEntriesAcceptNonOpaqueWithAlphaPalette) {
     ASSERT_TRUE(memory_.write_u8(bits, 0).is_ok()); // index 0
     ASSERT_EQ(invoke(D3D9InterfaceId::Texture, 20, {texture, 0}), D3D_OK);
     ASSERT_GE(backend_.record.last_texture_update.size(), 4u);
-    // BGRA8: B,G,R,A — alpha from peFlags.
+    // BGRA8: B,G,R,A -- alpha from peFlags.
     EXPECT_EQ(backend_.record.last_texture_update[0], 0x33);
     EXPECT_EQ(backend_.record.last_texture_update[1], 0x22);
     EXPECT_EQ(backend_.record.last_texture_update[2], 0x11);
@@ -136,7 +136,7 @@ TEST_F(D3D9ManagerTest, CurrentTexturePaletteRoundTrips) {
 }
 
 TEST_F(D3D9ManagerTest, PalettizedP8TextureExpandsThroughCurrentPalette) {
-    // Learn: Texture Palettes + D3DFMT_P8 — indices sample through the
+    // Learn: Texture Palettes + D3DFMT_P8 -- indices sample through the
     // device's current palette into A8R8G8B8 (BGRA8 backend here).
     const auto [factory, device] = create_device();
     constexpr GuestAddr kEntries = SCRATCH_ADDR;
@@ -172,7 +172,7 @@ TEST_F(D3D9ManagerTest, PalettizedP8TextureExpandsThroughCurrentPalette) {
     const u32 texture = memory_.read_u32(SCRATCH_ADDR + 0x800).value();
     ASSERT_NE(texture, 0u);
     EXPECT_EQ(backend_.record.last_texture_desc.pixel_format,
-              graphics::PixelFormat::BGRA8Unorm);
+              ::vitreo::graphics::PixelFormat::BGRA8Unorm);
 
     ASSERT_EQ(invoke(D3D9InterfaceId::Texture, 19,
                      {texture, 0, static_cast<u32>(SCRATCH_ADDR + 0x100), 0,
@@ -220,7 +220,7 @@ TEST_F(D3D9ManagerTest, PalettizedP8TextureExpandsThroughCurrentPalette) {
 }
 
 TEST_F(D3D9ManagerTest, PalettizedA8P8TextureUsesPixelAlphaAndPaletteColor) {
-    // Learn: D3DFMT_A8P8 — low byte index, high byte alpha; RGB from palette.
+    // Learn: D3DFMT_A8P8 -- low byte index, high byte alpha; RGB from palette.
     const auto [factory, device] = create_device();
     constexpr GuestAddr kEntries = SCRATCH_ADDR;
     std::array<u8, 256 * 4> palette{};
@@ -243,7 +243,7 @@ TEST_F(D3D9ManagerTest, PalettizedA8P8TextureUsesPixelAlphaAndPaletteColor) {
     const u32 texture = memory_.read_u32(SCRATCH_ADDR + 0x800).value();
     ASSERT_NE(texture, 0u);
     EXPECT_EQ(backend_.record.last_texture_desc.pixel_format,
-              graphics::PixelFormat::BGRA8Unorm);
+              ::vitreo::graphics::PixelFormat::BGRA8Unorm);
 
     ASSERT_EQ(invoke(D3D9InterfaceId::Texture, 19,
                      {texture, 0, static_cast<u32>(SCRATCH_ADDR + 0x100), 0,

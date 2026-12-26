@@ -12,14 +12,14 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
 
 using namespace scm_detail;
 using namespace service_constants;
 
 namespace {
 
-/// SERVICE_NO_CHANGE — ChangeServiceConfig's "leave this field alone" marker.
+/// SERVICE_NO_CHANGE -- ChangeServiceConfig's "leave this field alone" marker.
 constexpr u32 SERVICE_NO_CHANGE = 0xFFFFFFFFu;
 
 struct StoredFailureActions {
@@ -301,7 +301,7 @@ std::vector<ServiceConfig> ScmManager::enumerate_services() {
 
     std::sort(names.value().begin(), names.value().end(),
               [](const std::wstring& left, const std::wstring& right) {
-                  return to_lower(left) < to_lower(right);
+                  return ascii_to_lower(left) < ascii_to_lower(right);
               });
     for (const auto& name : names.value()) {
         if (auto config = query_config(name)) {
@@ -514,4 +514,4 @@ bool ScmManager::delete_service(const std::wstring& name, u32& error) {
     return true;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::advapi32

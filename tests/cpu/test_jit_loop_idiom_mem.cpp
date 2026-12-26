@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// WS2: bulk primitives, accessible-prefix rule, and the helper called directly.
+// Bulk primitives, accessible-prefix rule, and the helper called directly.
 
 #include "test_jit_loop_idiom_fixture.hpp"
 

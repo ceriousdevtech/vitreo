@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
 //
-// WS2 loop-idiom matcher. See loop_idiom_matcher.hpp / loop_idiom_desc.hpp.
+// Loop-idiom matcher. See loop_idiom_matcher.hpp / loop_idiom_desc.hpp.
 //
 // Instruction semantics relied on (Intel SDM Vol. 2 unless noted):
 //   MOV/MOVZX write no flags; a 32-bit destination zero-extends to 64 bits in
@@ -51,6 +51,16 @@ namespace {
 constexpr usize kMaxInsns = 24;
 constexpr u8 kRsp = 4;
 constexpr u8 kRcx = 1;
+
+bool valid_match_length(const BasicBlock& block) noexcept {
+    return block.instruction_count >= 2 && block.instruction_count <= kMaxInsns &&
+           block.instructions.size() == block.instruction_count;
+}
+
+u64 relative_target(u64 rip_after, u64 displacement, bool is64) noexcept {
+    const u64 target = rip_after + displacement;
+    return is64 ? target : static_cast<u32>(target);
+}
 
 // The build has no exceptions: a rejection is a sticky per-thread reason.
 // Every fallible function returns a value-initialised result after
@@ -243,9 +253,7 @@ Op classify(const DecodedInstruction& in, u64 rip_after, bool is64) {
             LI_REJECT(Opcode);
         }
         if (px.operand_size) LI_REJECT(Prefix);
-        u64 t = rip_after + static_cast<u64>(o.imm);
-        if (!is64) t &= 0xFFFFFFFFull;
-        return t;
+        return relative_target(rip_after, o.imm, is64);
     };
 
     switch (oc) {
@@ -565,10 +573,7 @@ struct Matcher {
     u8 native_w() const { return is64 ? 8 : 4; }
 
     bool decode_all() {
-        if (block.instruction_count < 2 || block.instruction_count > kMaxInsns ||
-            block.instructions.size() != block.instruction_count) {
-            LI_REJECT(Length);
-        }
+        if (!valid_match_length(block)) LI_REJECT(Length);
         n = block.instruction_count;
         u64 off = 0;
         for (usize i = 0; i < n; ++i) {
@@ -1210,6 +1215,16 @@ struct Matcher {
 };
 
 }  // namespace
+
+bool has_self_loop_tail(const BasicBlock& block) noexcept {
+    if (!valid_match_length(block)) return false;
+    const auto& tail = block.instructions[block.instruction_count - 1];
+    if (tail.operand_count != 1) return false;
+    const auto& operand = tail.operands[0];
+    if (operand.type != OperandType::Rel8 && operand.type != OperandType::Rel32) return false;
+    return relative_target(block.start_addr + block.byte_length, operand.imm,
+                           block.is_64bit) == block.start_addr;
+}
 
 MatchResult match_loop_idiom(const BasicBlock& block, const MatchConfig& cfg) noexcept {
     MatchResult r;

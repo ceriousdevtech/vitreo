@@ -6,6 +6,7 @@
 #include <execinfo.h>
 #include <vitreo/guest_sentinels.hpp>
 #include "../lock_prefix.hpp"
+#include "core/cpu/core_cpu_switches.hpp"
 #include "core/memory/mem_watch.hpp"
 
 #include <cstring>
@@ -44,14 +45,14 @@ namespace {
 
 // VITREO_TRACE_UD=1: log the PRECISE rip + bytes + decoded opcode whenever an
 // executed instruction raises InvalidOpcode. Covers both the pure-interpreter
-// step() and the JIT delegate (execute_predecoded) paths — the run loop's
+// step() and the JIT delegate (execute_predecoded) paths -- the run loop's
 // FATAL dump shows the JIT block-entry rip, which hides the true faulting
 // instruction. `src` names which path raised it. Cheap: one env check + a
 // branch only taken on an actual #UD.
 inline void trace_invalid_opcode(const CpuState& cpu, GuestMemory& mem,
                                  const DecodedInstruction& instr,
                                  const char* src) noexcept {
-    static const bool on = (std::getenv("VITREO_TRACE_UD") != nullptr);
+    static const bool on = switches::core_cpu::trace_ud.enabled();
     if (!on) return;
     u8 b[16] = {};
     for (int i = 0; i < 16; ++i)
@@ -99,16 +100,14 @@ inline void trace_invalid_opcode(const CpuState& cpu, GuestMemory& mem,
 
 namespace {
 
-/// Memory reader for instruction fetching — bulk-fetches into a local buffer
+/// Memory reader for instruction fetching -- bulk-fetches into a local buffer
 /// to avoid per-byte find_region lookups.
 class GuestMemoryReader final : public ByteReader {
 public:
     GuestMemoryReader(GuestMemory& memory, u64 address) noexcept
         : m_memory(memory), m_start(address), m_pos(0), m_len(0) {
         // Prefetch up to 15 bytes (max x86 instruction length)
-        const Byte* p = memory.fetch_ptr(static_cast<GuestAddr>(address), kMaxInstructionLength);
-        if (p) {
-            std::memcpy(m_buf, p, kMaxInstructionLength);
+        if (memory.fetch_bytes(static_cast<GuestAddr>(address), m_buf, kMaxInstructionLength)) {
             m_len = kMaxInstructionLength;
         }
     }
@@ -179,7 +178,7 @@ ExecResult Interpreter::execute_predecoded(
     // The JIT delegate has already set m_cpu.rip to this instruction's address.
     // This is exactly step()'s tail (lines after a successful decode): set the
     // context length, record the last-exec ip, run the op (LOCK-aware), advance
-    // rip on Continue, and bump the counter. No fetch/decode — that is the win.
+    // rip on Continue, and bump the counter. No fetch/decode -- that is the win.
     u64 ip = m_cpu.rip;
     m_ctx.instr_length = instr.length;
     extern thread_local u64 g_last_exec_ip;
@@ -202,7 +201,91 @@ ExecResult Interpreter::execute_predecoded(
     return result;
 }
 
+// EFLAGS.TF. Intel SDM Vol. 3B, "Single-Step Exception Condition": with TF set
+// when an instruction starts, #DB is raised as a trap once it completes, so
+// the instruction that sets TF (POPF, IRET) is not itself followed by one.
+// Windows reports it as STATUS_SINGLE_STEP with both the record address and
+// the context IP at the next instruction, and with TF already clear in the
+// context (trap_flag_probe{32,64}.expected). A repeated string instruction
+// traps after one iteration with IP still on the instruction ("rep"). A fault with TF
+// set keeps TF in the context of a 64-bit process and loses it in a 32-bit
+// one (same recordings, "ud2").
 ExecResult Interpreter::step() noexcept {
+    if (!m_cpu.flags.tf()) [[likely]] {
+        return step_instruction();
+    }
+    const u64 start_ip = m_cpu.rip;
+    constexpr u8 RCX = static_cast<u8>(RegIndex::RCX);
+    const bool wide = m_cpu.is_64bit();
+    const auto count_register = [&]() noexcept -> u64 {
+        return wide ? m_cpu.gpr.get64(RCX) : m_cpu.gpr.get32(RCX);
+    };
+    const auto set_count_register = [&](u64 value) noexcept {
+        if (wide) m_cpu.gpr.set64(RCX, value);
+        else m_cpu.gpr.set32(RCX, static_cast<u32>(value));
+    };
+
+    // A repeated string instruction is run one iteration at a time: the
+    // count is narrowed to one for this step and the rest put back.
+    bool split = false;
+    bool compare = false;
+    bool repeat_while_equal = false;
+    u64 full_count = 0;
+    {
+        GuestMemoryReader reader(m_memory, start_ip);
+        DecodedInstruction peek;
+        const DecodeMode mode = wide ? DecodeMode::Mode64 : DecodeMode::Mode32;
+        if (decode_instruction(reader, mode, peek) == DecodeError::Success &&
+            peek.opcode >= Opcode::MOVSB && peek.opcode <= Opcode::SCASQ &&
+            (peek.prefixes.rep || peek.prefixes.repne) && count_register() > 1) {
+            if (peek.prefixes.address_size) {
+                static std::atomic<bool> warned{false};
+                if (!warned.exchange(true)) {
+                    std::fprintf(stderr,
+                        "[vitreo] UNIMPLEMENTED cpu: single-step trap inside "
+                        "a repeated string instruction with an address-size "
+                        "prefix (rip=0x%llx); the trap is delivered after the "
+                        "last iteration\n",
+                        static_cast<unsigned long long>(start_ip));
+                }
+            } else {
+                split = true;
+                compare = (peek.opcode >= Opcode::CMPSB && peek.opcode <= Opcode::CMPSQ) ||
+                          (peek.opcode >= Opcode::SCASB && peek.opcode <= Opcode::SCASQ);
+                repeat_while_equal = peek.prefixes.rep;
+                full_count = count_register();
+                set_count_register(1);
+            }
+        }
+    }
+
+    const ExecResult result = step_instruction();
+    if (result == ExecResult::Exception) {
+        if (split) set_count_register(full_count);
+        if (!wide) m_cpu.flags.set_tf(false);
+        return result;
+    }
+    if (result != ExecResult::Continue && result != ExecResult::Branch) {
+        if (split) set_count_register(full_count);
+        return result;
+    }
+    if (split) {
+        const u64 remaining = full_count - 1;
+        set_count_register(remaining);
+        const bool condition_holds =
+            !compare || (m_cpu.flags.zf() == repeat_while_equal);
+        if (remaining != 0 && condition_holds) m_cpu.rip = start_ip;
+    }
+    m_cpu.flags.set_tf(false);
+    m_ctx.exception = CpuException::Debug;
+    m_ctx.interrupt_num = 1;
+    m_ctx.exception_addr = m_cpu.rip;
+    m_ctx.exception_error = 0;
+    m_ctx.exception_num_params = 0;
+    return ExecResult::Interrupt;
+}
+
+ExecResult Interpreter::step_instruction() noexcept {
     u64 ip = m_cpu.rip;
 
     // VITREO_CODE_WATCH=<addr>[,<addr>...]: log every execution of a watched
@@ -273,6 +356,72 @@ ExecResult Interpreter::step() noexcept {
             m_ctx.exception_num_params = 2;
             return ExecResult::Exception;
         }
+        // Preserve the last execution breadcrumbs before a fetch fault enters
+        // guest exception handlers. The two addresses are the last dispatched
+        // JIT block and the last interpreted instruction, respectively.
+        if (reader.fetch_failed() && reader.fault_address() == ip) {
+            // DIAGNOSTIC: a fetch at a host return sentinel means a loop
+            // asked the interpreter to run guest code where the host should
+            // have taken control back. Name the host path that did it.
+            if (ip == kCallbackReturnSentinel || ip == kProcessReturnSentinel ||
+                ip == (kCallbackReturnSentinel & 0xFFFFFFFFull)) {
+                static std::atomic<int> s_sentinel_reports{0};
+                if (s_sentinel_reports.fetch_add(1, std::memory_order_relaxed) < 4) {
+                    std::fprintf(stderr,
+                        "[cpu] FETCH AT RETURN SENTINEL 0x%llx rsp=0x%llx -- host backtrace:\n",
+                        static_cast<unsigned long long>(ip),
+                        static_cast<unsigned long long>(m_cpu.sp()));
+                    void* frames[48];
+                    const int n = ::backtrace(frames, 48);
+                    ::backtrace_symbols_fd(frames, n, 2);
+                    std::fflush(stderr);
+                }
+            }
+            static std::atomic<int> s_fetch_reports{0};
+            if (s_fetch_reports.fetch_add(1, std::memory_order_relaxed) < 8) {
+                extern thread_local u64 g_last_exec_ip;
+                const u64 sp = m_cpu.sp();
+                const u64 stack_top = m_cpu.is_64bit()
+                    ? m_memory.read_u64(sp).value_or(0)
+                    : m_memory.read_u32(sp).value_or(0);
+                const u64 jit_entry = last_jit_block_pc();
+                std::fprintf(
+                    stderr,
+                    "[cpu] instruction fetch failed at=0x%llx jit-block=0x%llx "
+                    "last-interp=0x%llx rax=0x%llx rcx=0x%llx rdx=0x%llx "
+                    "rbx=0x%llx sp=0x%llx [sp]=0x%llx\n",
+                    static_cast<unsigned long long>(ip),
+                    static_cast<unsigned long long>(jit_entry),
+                    static_cast<unsigned long long>(g_last_exec_ip),
+                    static_cast<unsigned long long>(m_cpu.gpr.rax),
+                    static_cast<unsigned long long>(m_cpu.gpr.rcx),
+                    static_cast<unsigned long long>(m_cpu.gpr.rdx),
+                    static_cast<unsigned long long>(m_cpu.gpr.rbx),
+                    static_cast<unsigned long long>(sp),
+                    static_cast<unsigned long long>(stack_top));
+                if (jit_entry != 0) {
+                    constexpr size_t kCodeBytes = 64;
+                    char hex[kCodeBytes * 2 + 1]{};
+                    constexpr char digits[] = "0123456789abcdef";
+                    size_t count = 0;
+                    for (; count < kCodeBytes; ++count) {
+                        const auto byte = m_memory.read_u8(jit_entry + count);
+                        if (byte.is_err()) break;
+                        hex[count * 2] = digits[byte.value() >> 4];
+                        hex[count * 2 + 1] = digits[byte.value() & 0xf];
+                    }
+                    if (count != 0) {
+                        std::fprintf(stderr, "[cpu] jit-entry-bytes=0x%llx:%s\n",
+                                     static_cast<unsigned long long>(jit_entry), hex);
+                    }
+                }
+                if (sp >= sizeof(u64) && sp < std::numeric_limits<u64>::max()) {
+                    store_ring_dump(sp - sizeof(u64), sp + 1, 32);
+                }
+                std::fflush(stderr);
+            }
+        }
+
         if (reader.fetch_failed()) {
             // A required instruction byte was inaccessible, not an invalid
             // encoding. Intel SDM Vol. 3A, Page-Fault Exceptions: CR2 names
@@ -292,56 +441,9 @@ ExecResult Interpreter::step() noexcept {
             auto r = m_memory.read_u8(static_cast<GuestAddr>(ip + i));
             raw[i] = r.is_ok() ? r.value() : 0xCC;
         }
-        // A branch into unmapped memory is fatal-class: the guest's SEH usually
-        // turns it into a bare ExitProcess, leaving no record of where the bad
-        // branch came from. Report it by default instead of only under
-        // VITREO_TRACE_UD, capped so a guest that faults in a loop cannot flood
-        // the log. last_jit_block_pc() is what names the culprit when the branch
-        // was executed by compiled code; g_last_exec_ip is only meaningful when
-        // the interpreter itself ran the branch.
-        if (ip < 0x10000u ||
-            !m_memory.is_mapped(static_cast<GuestAddr>(ip), 1)) {
-            // DIAGNOSTIC: a fetch at a host return sentinel means a loop
-            // asked the interpreter to run guest code where the host should
-            // have taken control back. Name the host path that did it.
-            if (ip == kCallbackReturnSentinel || ip == kProcessReturnSentinel ||
-                ip == (kCallbackReturnSentinel & 0xFFFFFFFFull)) {
-                static std::atomic<int> s_sentinel_reports{0};
-                if (s_sentinel_reports.fetch_add(1, std::memory_order_relaxed) < 4) {
-                    std::fprintf(stderr,
-                        "[cpu] FETCH AT RETURN SENTINEL 0x%llx rsp=0x%llx -- host backtrace:\n",
-                        static_cast<unsigned long long>(ip),
-                        static_cast<unsigned long long>(m_cpu.sp()));
-                    void* frames[48];
-                    const int n = ::backtrace(frames, 48);
-                    ::backtrace_symbols_fd(frames, n, 2);
-                    std::fflush(stderr);
-                }
-            }
-            static std::atomic<int> s_unmapped_reports{0};
-            if (s_unmapped_reports.fetch_add(1, std::memory_order_relaxed) < 8) {
-                extern thread_local u64 g_last_exec_ip;
-                const u32 esp = static_cast<u32>(m_cpu.sp());
-                std::fprintf(
-                    stderr,
-                    "[cpu] branch to unmapped target=0x%llx jit-block=0x%llx "
-                    "last-interp=0x%llx rax=0x%llx rcx=0x%llx rdx=0x%llx "
-                    "rbx=0x%llx rsp=0x%x [esp]=0x%x\n",
-                    static_cast<unsigned long long>(ip),
-                    static_cast<unsigned long long>(last_jit_block_pc()),
-                    static_cast<unsigned long long>(g_last_exec_ip),
-                    static_cast<unsigned long long>(m_cpu.gpr.rax),
-                    static_cast<unsigned long long>(m_cpu.gpr.rcx),
-                    static_cast<unsigned long long>(m_cpu.gpr.rdx),
-                    static_cast<unsigned long long>(m_cpu.gpr.rbx),
-                    esp,
-                    m_memory.read_u32(static_cast<GuestAddr>(esp)).value_or(0));
-                std::fflush(stderr);
-            }
-        }
 
         {
-            static const bool ud_on = (std::getenv("VITREO_TRACE_UD") != nullptr);
+            static const bool ud_on = switches::core_cpu::trace_ud.enabled();
             if (ud_on) {
                 u8 b[16] = {};
                 for (int i = 0; i < 16; ++i)

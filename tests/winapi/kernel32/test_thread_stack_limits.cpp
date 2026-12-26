@@ -3,8 +3,8 @@
 ///
 /// Both were reaching the generic missing-export stub, which returns
 /// 0xFFFFFFFF and writes no out-parameters at all. For
-/// GetCurrentThreadStackLimits — a VOID function whose entire result is two
-/// out-parameters — that means the caller compares its stack pointer against
+/// GetCurrentThreadStackLimits -- a VOID function whose entire result is two
+/// out-parameters -- that means the caller compares its stack pointer against
 /// whatever happened to be in those two words.
 
 #include <gtest/gtest.h>
@@ -206,7 +206,9 @@ TEST(SetThreadStackGuaranteeTest, RejectsAGuaranteeLargerThanTheStack) {
     EXPECT_EQ(f.memory.read_u32(kScratch).value(), 0u);
 }
 
-TEST(SetThreadStackGuaranteeTest, NullPointerFails) {
+// Measured (tools/oracle_probe/stack_guarantee_rules_probe): the pointer is
+// dereferenced, so NULL is an access violation in the caller, not a failure.
+TEST(SetThreadStackGuaranteeTest, NullPointerRaisesAccessViolation) {
     StackLimitsFixture f;
     Kernel32ExtManager mgr(f.memory, f.vfs);
     Marshaler m(f.memory);
@@ -214,5 +216,66 @@ TEST(SetThreadStackGuaranteeTest, NullPointerFails) {
 
     f.cpu.gpr.rcx = 0;
     mgr.impl_SetThreadStackGuarantee(m);
+    ASSERT_TRUE(f.cpu.pending_raise.active);
+    EXPECT_EQ(f.cpu.pending_raise.code, 0xC0000005u);
+    ASSERT_GE(f.cpu.pending_raise.num_args, 2u);
+    EXPECT_EQ(f.cpu.pending_raise.args[0], 0u);
+    EXPECT_EQ(f.cpu.pending_raise.args[1], 0u);
+}
+
+// stack_guarantee_rules_probe.expected (x64): any non-zero request is at
+// least 0x2000 ("req=1 ... now=2000"); a rounded request of the reserve
+// minus two pages or more fails with ERROR_INVALID_PARAMETER and writes back
+// the current guarantee ("req=3e000 ok=0 err=87 prev=0" on a 0x40000
+// reserve), while three pages short of it is accepted ("req=3b000 ok=1"
+// is the largest the probe can keep alive; 0x3d000 passes the check too).
+TEST(SetThreadStackGuaranteeTest, MeasuredMinimumAndRefusalThreshold) {
+    StackLimitsFixture f;
+    Kernel32ExtManager mgr(f.memory, f.vfs);
+    Marshaler m(f.memory);
+    m.attach_cpu(f.cpu);
+    f.cpu.gpr.rcx = kScratch;
+    constexpr u32 kReserve = kStackHigh - kStackLow;
+
+    (void)f.memory.write_u32(kScratch, kReserve - 0x2000);
+    mgr.impl_SetThreadStackGuarantee(m);
     EXPECT_EQ(f.cpu.gpr.rax, 0u);
+    EXPECT_EQ(f.memory.read_u32(kScratch).value(), 0u);
+
+    (void)f.memory.write_u32(kScratch, 1);
+    mgr.impl_SetThreadStackGuarantee(m);
+    EXPECT_NE(f.cpu.gpr.rax, 0u);
+    EXPECT_EQ(f.memory.read_u32(kScratch).value(), 0u);
+    EXPECT_EQ(f.cpu.stack_guarantee, 0x2000u);
+    EXPECT_EQ(f.memory.read_u32(kTeb + 0x1748).value(), 0x2000u);
+
+    (void)f.memory.write_u32(kScratch, kReserve - 0x3000);
+    mgr.impl_SetThreadStackGuarantee(m);
+    EXPECT_NE(f.cpu.gpr.rax, 0u);
+    EXPECT_EQ(f.memory.read_u32(kScratch).value(), 0x2000u);
+}
+
+// stack_guarantee_rules_probe.x86.expected: the x86 minimum is one page
+// ("req=1 ... now=1000 teb=1000"), stored in TEB32 GuaranteedStackBytes.
+TEST(SetThreadStackGuaranteeTest, X86MinimumIsOnePageAndLandsInTheTeb) {
+    GuestMemory memory;
+    capsule::Vfs vfs;
+    cpu::CpuState cpu;
+    (void)memory.map_region(kScratch, 0x1000, MemoryProtection::ReadWrite);
+    (void)memory.map_region(kTeb, 0x2000, MemoryProtection::ReadWrite);
+    cpu.init_protected_mode();
+    cpu.seg.fs_desc.base = kTeb;
+    (void)memory.write_u32(kTeb + 0x04, kStackHigh);
+    (void)memory.write_u32(kTeb + 0x08, kStackLow);
+    Kernel32ExtManager mgr(memory, vfs);
+    Marshaler m(memory);
+    m.attach_cpu(cpu);
+    cpu.set_sp(kScratch + 0x800);
+    (void)memory.write_u32(kScratch + 0x804, kScratch);  // stdcall arg 0
+    (void)memory.write_u32(kScratch, 1);
+    mgr.impl_SetThreadStackGuarantee(m);
+    EXPECT_NE(cpu.gpr.get32(0), 0u);
+    EXPECT_EQ(memory.read_u32(kScratch).value(), 0u);
+    EXPECT_EQ(cpu.stack_guarantee, 0x1000u);
+    EXPECT_EQ(memory.read_u32(kTeb + 0xF78).value(), 0x1000u);
 }

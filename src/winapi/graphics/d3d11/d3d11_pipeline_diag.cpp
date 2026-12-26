@@ -8,6 +8,7 @@
 #include "winapi/graphics/d3d11/d3d11_pipeline_internal.hpp"
 #include "winapi/graphics/d3d11/d3d11_state_census.hpp"
 #include "winapi/graphics/d3d11/d3d11_stdcall.hpp"
+#include "winapi/graphics/d3d11/d3d11_switches.hpp"
 #include "winapi/graphics/d3d11/d3d11_vertex_formats.hpp"
 #include "winapi/graphics/dxgi/dxgi.hpp"
 
@@ -21,6 +22,7 @@
 #include "graphics/shaders/spirv_to_msl.hpp"
 #include "graphics/shaders/gs_passthrough.hpp"
 #include "core/memory/guest_memory.hpp"
+#include "core/base/graphics_shared_switches.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <vitreo/diagnostics.hpp>
@@ -48,7 +50,7 @@
 #include <unistd.h>
 #include <mach/mach_time.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 /// VITREO_D3D11_SKIP_STATS: count every diagnostic format that reports a
 /// skipped draw, a REJECTed resource or a failed call, independent of the
@@ -61,7 +63,7 @@ namespace vitreo::winapi {
 /// d3d11_diag / pipeline_diag call reaches here, and an access() syscall per
 /// call was 5% of the RHI thread with the switch off.
 bool d3d11_skip_stats_enabled() noexcept {
-    static const bool env = std::getenv("VITREO_D3D11_SKIP_STATS") != nullptr;
+    static const bool env = switches::d3d11::d3d11_skip_stats.enabled();
     if (env) return true;
     static const u64 recheck_ticks = [] {
         mach_timebase_info_data_t tb{};
@@ -112,10 +114,7 @@ std::atomic<u64> g_skip_unslotted{0};
 u64 g_skip_unslotted_reported{0};
 
 [[nodiscard]] bool is_skip_format(const char* format) {
-    return std::strstr(format, "skipped") != nullptr ||
-           std::strstr(format, "REJECT") != nullptr ||
-           std::strstr(format, "failed") != nullptr ||
-           std::strstr(format, "UNIMPLEMENTED") != nullptr;
+    return diag_format_is_skip(format);
 }
 
 [[nodiscard]] SkipSite* skip_site(const char* format) {
@@ -233,7 +232,7 @@ constexpr usize kDiagOnly = 0;
 /// Whether the per-draw pipeline trace is on. Same marker-file gate as
 /// d3d11_diag: an env-only switch never reaches a store-launched guest, so
 /// this whole diagnostic was silently off in exactly the process being
-/// investigated — and "no draw lines" then reads as "the guest issues no
+/// investigated -- and "no draw lines" then reads as "the guest issues no
 /// draws", which is a badly wrong conclusion. Callers that build a trace line
 /// from extra work (counting bindings) test this first.
 [[nodiscard]] bool pipeline_trace_enabled() {
@@ -254,11 +253,9 @@ constexpr usize kDiagOnly = 0;
     return enabled;
 }
 
-void pipeline_diag(const char* format, ...) {
-    d3d11_skip_stat(format);
-    if (!pipeline_trace_enabled()) return;
+void pipeline_diag_vwrite(const char* format, va_list args) {
     static std::FILE* const output = [] {
-        const char* path = std::getenv("VITREO_D3D11_DIAG_FILE");
+        const char* path = switches::graphics_shared::d3d11_diag_file.c_str();
         if (path != nullptr && path[0] != '\0') {
             if (std::FILE* file = std::fopen(path, "a")) return file;
         }
@@ -274,24 +271,29 @@ void pipeline_diag(const char* format, ...) {
     char message[2048];
     {
         va_list probe;
-        va_start(probe, format);
+        va_copy(probe, args);
         (void)std::vsnprintf(message, sizeof(message), format, probe);
         va_end(probe);
     }
     if (!pipeline_diag_line_allowed(message)) return;
 
-    // See d3d11_diag: a mutex, not the stdio lock, so a diagnostic can never
-    // abort the process by locking an invalidated FILE.
-    // See d3d11_diag: no explicit lock; stdio is thread-safe per FILE.
+    // See d3d11_diag: no explicit lock; stdio is thread-safe per FILE, and a
+    // diagnostic must never abort the process by locking an invalidated FILE.
     if (output == nullptr) return;
     std::fprintf(output, "[d3d11-pipeline pid=%d] ",
                  static_cast<int>(::getpid()));
-    va_list args;
-    va_start(args, format);
     std::vfprintf(output, format, args);
-    va_end(args);
     std::fputc('\n', output);
     std::fflush(output);
 }
 
-} // namespace vitreo::winapi
+void (pipeline_diag)(const char* format, ...) {
+    d3d11_skip_stat(format);
+    if (!pipeline_trace_enabled()) return;
+    va_list args;
+    va_start(args, format);
+    pipeline_diag_vwrite(format, args);
+    va_end(args);
+}
+
+} // namespace vitreo::winapi::d3d11

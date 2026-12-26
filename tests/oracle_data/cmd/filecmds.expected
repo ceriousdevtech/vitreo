@@ -1,0 +1,119 @@
+#stdout 1052
+el=0
+el=1
+el=0
+el=0
+el=0
+        1 file(s) copied.
+el=0
+        1 file(s) copied.
+el=0
+        1 file(s) copied.
+The system cannot find the file specified.
+el=1
+file1.txt
+file2.txt
+        1 file(s) copied.
+data
+more
+file1.txt
+file2.txt
+        1 file(s) copied.
+data
+more
+cat.txt
+catb.txt
+copy1.txt
+file1.txt
+file2.txt
+        5 file(s) copied.
+el=0
+The file cannot be copied onto itself.
+        0 file(s) copied.
+el=1
+        1 file(s) copied.
+more
+The file cannot be copied onto itself.
+        0 file(s) copied.
+el=1
+The syntax of the command is incorrect.
+el=1
+el=0
+el=1
+el=1
+el=1
+el=0
+el=1
+        1 file(s) moved.
+el=0
+        1 file(s) moved.
+el=0
+el=1
+        1 dir(s) moved.
+el=0
+        1 file(s) moved.
+el=0
+el=0
+el=0
+el=0
+el=0
+el=0
+el=1
+el=0
+Deleted file - C:\vcmdprobe\work\filecmds\fc\a\s1.txt
+Deleted file - C:\vcmdprobe\work\filecmds\fc\a\x\s2.txt
+el=0
+el=0
+el=0
+el=0
+el=0
+el=0
+el=0
+el=0
+el=0
+data
+more
+el=0
+data
+more
+el=0
+el=1
+e2
+file1.txt
+file2.txt
+
+#stderr 717
+A subdirectory or file a already exists.
+The system cannot find the file specified.
+A duplicate file name exists, or the file
+cannot be found.
+The syntax of the command is incorrect.
+The system cannot find the file specified.
+The system cannot find the file specified.
+Could Not Find C:\vcmdprobe\work\filecmds\fc\moved.txt
+Could Not Find C:\vcmdprobe\work\filecmds\fc\nofile.txt
+The syntax of the command is incorrect.
+Could Not Find C:\vcmdprobe\work\filecmds\fc\nomatch.zz
+The system cannot find the file specified.
+The directory is not empty.
+The directory is not empty.
+The syntax of the command is incorrect.
+
+file1.txt
+
+
+
+file2.txt
+
+
+
+file1.txt
+
+
+
+file2.txt
+
+
+Access is denied.
+
+#exit 0

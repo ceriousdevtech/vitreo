@@ -722,7 +722,7 @@ TEST_F(D3D11ManagerTest, ReportsOnlyImplementedFormatCapabilities) {
 
     // RGBA8_UNORM is in the TypedUAVLoadAdditionalFormats group (Learn,
     // Typed unordered access view (UAV) loads), which this backend reports,
-    // so it carries typed load *and* store — a UAV texture binds as Metal
+    // so it carries typed load *and* store -- a UAV texture binds as Metal
     // access::read_write, which cannot offer one direction without the other.
     ASSERT_TRUE(memory.write_u32(LEVEL_OUT, 28).is_ok());
     set_arg(0, device);

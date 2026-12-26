@@ -16,6 +16,7 @@
 #include "winapi/core/marshaler.hpp"
 #include "core/memory/guest_memory.hpp"
 
+#include <vitreo/common.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
@@ -24,7 +25,7 @@
 #include <map>
 #include <mutex>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 namespace {
 
 constexpr u32 kDxbcMagic = 0x43425844u;  // "DXBC"
@@ -289,7 +290,7 @@ struct Occupant {
 /// Overlap detection, reproducing which conflicting range Windows names.
 ///
 /// A range lives in one bucket per (class, space, stage): a stage-specific
-/// range in its stage's bucket, an ALL range in all seven. A new range is
+/// range in its stage's bucket, an all range in all seven. A new range is
 /// checked bucket by bucket in stage order VERTEX..MESH, and within a bucket
 /// against the range with the lowest base register that overlaps it
 /// (overlap_stage_order_vs_register_order, overlap_mesh_then_amp,
@@ -329,8 +330,8 @@ private:
         return (static_cast<u64>(space) << 8) | (range_class << 4) | stage;
     }
 
-    /// The other range's visibility prints as ALL when either side is ALL
-    /// (overlap_names_vis{1..7}_uav: a PIXEL range hit by an ALL range reads
+    /// The other range's visibility prints as all when either side is all
+    /// (overlap_names_vis{1..7}_uav: a PIXEL range hit by an all range reads
     /// "visibility ALL").
     static std::string overlap_message(u32 range_class, const Occupant& added,
                                        const Occupant& other) {
@@ -738,7 +739,7 @@ std::vector<u8> wrap_container(const std::vector<u8>& part) {
     append_u32(blob, kRts0);
     append_u32(blob, static_cast<u32>(part.size()));
     blob.insert(blob.end(), part.begin(), part.end());
-    graphics::dxbc_container_checksum(blob.data(), total, blob.data() + 4);
+    ::vitreo::graphics::dxbc_container_checksum(blob.data(), total, blob.data() + 4);
     return blob;
 }
 
@@ -867,7 +868,7 @@ u32 find_rts0(const u8* data, usize size, u32 structural,
     if (load_u32(data) != kDxbcMagic) return structural;
     if (check_hash) {
         u8 hash[16];
-        graphics::dxbc_container_checksum(data, static_cast<u32>(size), hash);
+        ::vitreo::graphics::dxbc_container_checksum(data, static_cast<u32>(size), hash);
         if (std::memcmp(hash, data + 4, sizeof(hash)) != 0) return E_INVALIDARG;
     }
     if (load_u32(data + 20) != 1) return structural;
@@ -1077,10 +1078,6 @@ bool read_words(const GuestMemory& memory, GuestAddr address, u32* words,
         .is_ok();
 }
 
-usize align_up(usize value, usize alignment) {
-    return (value + alignment - 1) & ~(alignment - 1);
-}
-
 } // namespace
 
 bool read_guest_root_signature_desc(const GuestMemory& memory,
@@ -1212,7 +1209,7 @@ usize guest_root_signature_desc_size(const RootSignatureDesc& desc,
                                      bool versioned) {
     const Layout l{is_64bit};
     usize size = versioned ? l.versioned_size() : l.desc_size();
-    size = align_up(size, 8) + desc.parameters.size() * l.parameter_size();
+    size = align_up<usize>(size, 8) + desc.parameters.size() * l.parameter_size();
     for (const RootParameter& p : desc.parameters) {
         if (p.parameter_type == ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE) {
             size += p.ranges.size() * range_bytes(version);
@@ -1240,7 +1237,7 @@ bool write_guest_root_signature_desc(GuestMemory& memory, GuestAddr address,
     };
     const usize base = versioned ? l.versioned_desc() : 0;
     if (versioned) put32(0, version);
-    usize cursor = align_up(versioned ? l.versioned_size() : l.desc_size(), 8);
+    usize cursor = align_up<usize>(versioned ? l.versioned_size() : l.desc_size(), 8);
     const usize parameters = cursor;
     cursor += desc.parameters.size() * l.parameter_size();
     put32(base, static_cast<u32>(desc.parameters.size()));
@@ -1309,11 +1306,10 @@ bool write_guest_root_signature_desc(GuestMemory& memory, GuestAddr address,
 // d3d12.dll: exports and COM objects
 // =============================================================================
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d12 {
 namespace {
 
-using d3d12::GuidBytes;
-using d3d12::guid_equal;
+using d3d12::Guid;
 using d3d12::d3d12_diag;
 
 /// Guest memory for blob bytes and deserializer descs, page-granular like the
@@ -1540,11 +1536,11 @@ void D3D12Manager::create_root_signature_deserializer(Marshaler& m,
         return;
     }
     // Each creator hands out its own interface only; IUnknown is refused too.
-    GuidBytes iid{};
-    const GuidBytes& own =
+    Guid iid{};
+    const Guid& own =
         versioned ? d3d12::IID_ID3D12VERSIONEDROOTSIGNATUREDESERIALIZER
                   : d3d12::IID_ID3D12ROOTSIGNATUREDESERIALIZER;
-    if (!read_guid(iid_address, iid) || !guid_equal(iid, own)) {
+    if (!read_guid(iid_address, iid) || iid != own) {
         m.set_return(d3d12::E_NOINTERFACE);
         return;
     }
@@ -1598,10 +1594,10 @@ void D3D12Manager::impl_BlobMethod(Marshaler& m, usize slot) {
             m.set_return(d3d12::E_POINTER);
             return;
         }
-        GuidBytes iid{};
+        Guid iid{};
         if (!read_guid(m.arg_ptr(1), iid) ||
-            (!guid_equal(iid, d3d12::IID_IUNKNOWN) &&
-             !guid_equal(iid, d3d12::IID_ID3D10BLOB))) {
+            (iid != kIID_IUnknown &&
+             iid != d3d12::IID_ID3D10BLOB)) {
             (void)write_pointer(out, 0);
             m.set_return(d3d12::E_NOINTERFACE);
             return;
@@ -1649,9 +1645,9 @@ void D3D12Manager::impl_RootSignatureDeserializerMethod(Marshaler& m,
             m.set_return(d3d12::E_FAIL);
             return;
         }
-        GuidBytes iid{};
+        Guid iid{};
         if (!read_guid(m.arg_ptr(1), iid) ||
-            !guid_equal(iid, d3d12::IID_ID3D12ROOTSIGNATUREDESERIALIZER)) {
+            iid != d3d12::IID_ID3D12ROOTSIGNATUREDESERIALIZER) {
             (void)write_pointer(out, 0);
             m.set_return(d3d12::E_NOINTERFACE);
             return;
@@ -1693,10 +1689,9 @@ void D3D12Manager::impl_VersionedRootSignatureDeserializerMethod(Marshaler& m,
             m.set_return(d3d12::E_FAIL);  // as the 1.0 deserializer ([ident])
             return;
         }
-        GuidBytes iid{};
+        Guid iid{};
         if (!read_guid(m.arg_ptr(1), iid) ||
-            !guid_equal(iid,
-                        d3d12::IID_ID3D12VERSIONEDROOTSIGNATUREDESERIALIZER)) {
+            iid != d3d12::IID_ID3D12VERSIONEDROOTSIGNATUREDESERIALIZER) {
             (void)write_pointer(out, 0);
             m.set_return(d3d12::E_NOINTERFACE);
             return;
@@ -1772,4 +1767,4 @@ void append_d3d12_root_signature_thunks(DllExports& exports,
                &D3D12Manager::impl_VersionedRootSignatureDeserializerMethod);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d12

@@ -1,28 +1,30 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file module_loading.cpp
-/// @brief Module Loading banner APIs.
+/// @brief LoadLibraryExA/W, GetModuleHandleExA/W and FreeLibraryAndExitThread.
 ///
-/// Closed cut from kernel32_ext.cpp — verified with plan_extraction.py.
+/// The Kernel32ExtManager exports for these, and FileOpsManager's
+/// LoadLibraryExW, over ModuleManager.
 
 #include "winapi/kernel32/kernel32_ext.hpp"
 #include "winapi/kernel32/kernel32_ext_internal.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
 #include "winapi/kernel32/filesystem/file_search.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/synchronization/critical_section.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include <vitreo/diagnostics.hpp>
+#include "core/base/diag_switches.hpp"
 #include "winapi/system/ntdll/ntdll_ext.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/ipc_gate.hpp"
@@ -38,7 +40,8 @@
 #include "capsule/vfs/filesystem.hpp"
 #include "capsule/vfs/win_path.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+#include "winapi/kernel32/filesystem/file_ops.hpp"
 
 #include <algorithm>
 #include <array>
@@ -73,7 +76,7 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // Module Loading
@@ -201,4 +204,115 @@ void Kernel32ExtManager::impl_GetModuleHandleExW(Marshaler& m) {
     get_module_handle_ex_common(m, /*wide=*/true);
 }
 
-} // namespace vitreo::winapi
+void Kernel32ExtManager::impl_FreeLibraryAndExitThread(Marshaler& m) {
+    // BOOL FreeLibraryAndExitThread(HMODULE hLibModule, DWORD dwExitCode)
+    // Decrements the module refcount then ExitThread -- never returns.
+    const GuestAddr module = m.arg_ptr(0);
+    const u32 exit_code = static_cast<u32>(m.arg(1));
+    if (m_module_manager != nullptr && module != 0) {
+        (void)m_module_manager->free_library(module);
+    }
+    if (m_thread_manager != nullptr) {
+        VITREO_TRACE(
+            "[k32ext] FreeLibraryAndExitThread(module=0x%llx exit=%u)\n",
+            static_cast<unsigned long long>(module), exit_code);
+        m_thread_manager->exit_current_thread_noreturn(m, exit_code);
+        return;
+    }
+    VITREO_TRACE(
+        "[k32ext] FreeLibraryAndExitThread(module=0x%llx exit=%u) -> "
+        "no ThreadManager; cannot stop guest thread\n",
+        static_cast<unsigned long long>(module), exit_code);
+}
+
+// VITREO_LOG_LOADLIB=1: report the guest return address of a dynamic load.
+// Full-path loads arrive here rather than through LoadLibraryA/W, so the
+// caller of an explicit-path load is only visible from this entry point.
+static void log_loadlibex_caller(Marshaler& m, const std::string& what) {
+    static const bool on = switches::diag::log_loadlib.enabled();
+    if (!on || !m.has_cpu()) return;
+    const GuestAddr sp = static_cast<GuestAddr>(m.cpu()->sp());
+    u64 caller = 0;
+    if (m.cpu_is_64bit()) {
+        auto r = m.read_u64(sp);
+        if (r.is_ok()) caller = r.value();
+    } else {
+        auto r = m.read_u32(sp);
+        if (r.is_ok()) caller = r.value();
+    }
+    fprintf(stderr, "[file] LoadLibraryEx caller ret=0x%llx for \"%s\"\n",
+            static_cast<unsigned long long>(caller), what.c_str());
+}
+
+void FileOpsManager::impl_LoadLibraryExW(Marshaler& m) {
+    // HMODULE LoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags)
+    const GuestAddr name_ptr = m.arg_ptr(0);
+    const u64 h_file = m.arg(1); // reserved, must be NULL
+    u32 flags = static_cast<u32>(m.arg(2));
+
+    constexpr u32 LOAD_LIBRARY_AS_DATAFILE           = 0x00000002;
+    constexpr u32 LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE = 0x00000040;
+    constexpr u32 LOAD_LIBRARY_AS_IMAGE_RESOURCE     = 0x00000020;
+
+    if (name_ptr == 0) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0u);
+        return;
+    }
+    auto name_res = m.read_wide_string(name_ptr);
+    if (name_res.is_err() || name_res.value().empty()) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0u);
+        return;
+    }
+    // Learn: hFile is reserved and must be NULL.
+    if (h_file != 0) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0u);
+        return;
+    }
+
+    std::string name_str = name_res.value();
+    log_loadlibex_caller(m, name_str);
+
+    if (flags & (LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE |
+                 LOAD_LIBRARY_AS_IMAGE_RESOURCE)) {
+        if (m_modules == nullptr) {
+            set_last_error(error_codes::ERROR_MOD_NOT_FOUND);
+            m.set_return(0u);
+            return;
+        }
+        GuestAddr handle = m_modules->load_as_data_file(name_str, flags);
+        VITREO_TRACE("[file] LoadLibraryExW(\"%s\", flags=0x%x) → data-file 0x%llx\n",
+                     name_str.c_str(), flags,
+                     static_cast<unsigned long long>(handle));
+        m.set_return(handle);
+        return;
+    }
+
+    if (m_modules) {
+        GuestAddr base = m_modules->load_library(name_str, flags);
+        static const bool log_loadlib_on = switches::diag::log_loadlib.enabled();
+        if (log_loadlib_on) {
+            fprintf(stderr,
+                    "[file] LoadLibraryEx result base=0x%llx gle=%u for \"%s\"\n",
+                    static_cast<unsigned long long>(base),
+                    static_cast<unsigned>(get_last_error()),
+                    name_str.c_str());
+        }
+        if (base != 0) {
+            VITREO_TRACE( "[file] LoadLibraryExW(\"%s\") → 0x%llx\n",
+                         name_str.c_str(),
+                         static_cast<unsigned long long>(base));
+            m.set_return(base);
+            return;
+        }
+    }
+
+    // DLL not found -- return NULL (correct Win32 behavior)
+    VITREO_TRACE( "[file] LoadLibraryExW(\"%s\"): not found → NULL\n",
+                 name_str.c_str());
+    m.set_return(0u);
+}
+
+} // namespace vitreo::winapi::kernel32

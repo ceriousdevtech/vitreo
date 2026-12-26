@@ -21,7 +21,7 @@ namespace {
 
 class JitLinear64ExtensionTest : public ::testing::Test {
 protected:
-    static constexpr usize kCore = usize{1} << 40;  // too big for the low host VA, so placed like production
+    static constexpr usize kCore = usize{1} << 46;  // production x64 core
     static constexpr GuestAddr kCode64 = 0x0000000140000000ull;
     // Above the 2^46 core: a hinted pool in the high half (Steam renderer
     // pools land at 0x4087... to 0x7e7f...).
@@ -165,9 +165,13 @@ TEST_F(JitLinear64ExtensionTest, HighHalfAccessesStayOnTheFastPath) {
     }
 }
 
-// Above linear_size() nothing changed: the map load faults, the site is
-// redirected once, and the scattered region is served by the helper.
-TEST_F(JitLinear64ExtensionTest, AboveTheExtensionTheSiteIsRedirected) {
+// Above linear_size(), below 2^47: the check map's all-ones tail sends the
+// access to the checked helper without a fault, so the site is NOT
+// redirected -- a site in a shared translation image cannot be rewritten,
+// and used to fault on every such access. The scattered region is served by
+// the helper; an unmapped address there is a guest access violation. Only an
+// EA at or above 2^47 still faults on the map load and redirects the site.
+TEST_F(JitLinear64ExtensionTest, AboveTheExtensionTheHelperServesWithoutAFault) {
     constexpr GuestAddr kTop = 0x00007FFFFFFE0000ull;
     ASSERT_GE(kTop, m_memory->linear_size());
     ASSERT_TRUE(m_memory->map_region(kTop, 0x10000,
@@ -177,12 +181,89 @@ TEST_F(JitLinear64ExtensionTest, AboveTheExtensionTheSiteIsRedirected) {
     CompiledBlock* compiled = m_jit->compile(block);
     ASSERT_NE(compiled, nullptr);
     const u64 before = range_backpatch_count();
-    CpuState cpu = cpu64(kCode64 + 0x40, kTop + 0x80);
-    EXPECT_EQ(test::execute_like_dispatcher(*m_jit, *compiled, cpu),
-              JitExecResult::Continue);
-    ASSERT_FALSE(cpu.pending_raise.active);
-    EXPECT_EQ(cpu.gpr.rax, 0x5566778899AABBCCull);
-    EXPECT_EQ(range_backpatch_count(), before + 1);
+    for (int i = 0; i < 3; ++i) {
+        CpuState cpu = cpu64(kCode64 + 0x40, kTop + 0x80);
+        EXPECT_EQ(test::execute_like_dispatcher(*m_jit, *compiled, cpu),
+                  JitExecResult::Continue);
+        ASSERT_FALSE(cpu.pending_raise.active);
+        EXPECT_EQ(cpu.gpr.rax, 0x5566778899AABBCCull);
+    }
+    EXPECT_EQ(range_backpatch_count(), before)
+        << "an above-window EA below 2^47 must not fault on the map load";
+    // Unmapped above the window: the helper raises the guest AV.
+    {
+        constexpr GuestAddr kUnmapped = 0x00007FC402C18F48ull;
+        ASSERT_GE(kUnmapped, m_memory->linear_size());
+        CpuState cpu = cpu64(kCode64 + 0x40, kUnmapped);
+        (void)test::execute_like_dispatcher(*m_jit, *compiled, cpu);
+        EXPECT_TRUE(cpu.pending_raise.active)
+            << "a load from unmapped guest memory is an access violation";
+        EXPECT_EQ(range_backpatch_count(), before);
+    }
+    // At 2^47 (not a user address): the map load faults past the VA limit,
+    // the site is redirected once, and the access is an AV.
+    {
+        CpuState cpu = cpu64(kCode64 + 0x40, 0x0000800000000000ull);
+        (void)test::execute_like_dispatcher(*m_jit, *compiled, cpu);
+        EXPECT_TRUE(cpu.pending_raise.active);
+        EXPECT_EQ(range_backpatch_count(), before + 1);
+    }
+    ASSERT_TRUE(m_memory->unmap_region(kTop, 0x10000));
+}
+
+// A reservation that starts inside the window and runs past linear_size()
+// is backed scattered as a whole; its in-window part is a window hole whose
+// check bytes send every translated access to the helper, which resolves the
+// region table. Before, those pages were the extension's never-materialized
+// placeholder at linear_base + address: every scalar width and the 128-bit
+// form faulted on committed memory (a guest access violation).
+TEST_F(JitLinear64ExtensionTest, RegionStraddlingTheTopIsServedByTheHelper) {
+    const usize top = m_memory->linear_size();
+    const GuestAddr base = static_cast<GuestAddr>(top - (usize{8} << 30));
+    ASSERT_TRUE(m_memory->map_region(base, usize{16} << 30, MemoryProtection::ReadWrite,
+                                     /*committed=*/false));
+    ASSERT_TRUE(m_memory->commit_region(base + 0x200000, 0x10000,
+                                        MemoryProtection::ReadWrite));
+    ASSERT_TRUE(m_memory->commit_region(top, 0x10000, MemoryProtection::ReadWrite));
+    GuestAddr code_at = kCode64 + 0x2000;
+    for (const Form& f : kForms) {
+        SCOPED_TRACE(::testing::Message() << "width=" << f.width
+                                          << " store=" << f.store);
+        code_at += 0x40;
+        BasicBlock block = build64(code_at, f.code);
+        CompiledBlock* compiled = m_jit->compile(block);
+        ASSERT_NE(compiled, nullptr);
+        for (const GuestAddr at : {base + 0x200100, base + 0x20FF00,
+                                   static_cast<GuestAddr>(top + 0x80)}) {
+            SCOPED_TRACE(::testing::Message() << std::hex << at);
+            ASSERT_TRUE(m_memory->write_u64(at, 0x1122334455667788ull));
+            ASSERT_TRUE(m_memory->write_u64(at + 8, 0x99AABBCCDDEEFF00ull));
+            CpuState cpu = cpu64(code_at, at);
+            cpu.gpr.rax = 0x0123456789ABCDEFull;
+            for (int i = 0; i < 16; ++i) {
+                cpu.sse.xmm[0].u8_[i] = static_cast<u8>(0xC0u + i);
+            }
+            EXPECT_EQ(test::execute_like_dispatcher(*m_jit, *compiled, cpu),
+                      JitExecResult::Continue);
+            ASSERT_FALSE(cpu.pending_raise.active)
+                << "committed memory of the straddling region faulted";
+            if (f.store) {
+                const u64 mask = f.width >= 8 ? ~0ull
+                                              : (1ull << (8 * f.width)) - 1;
+                const u64 value = f.width == 16 ? 0xC7C6C5C4C3C2C1C0ull
+                                                : 0x0123456789ABCDEFull;
+                EXPECT_EQ(m_memory->read_u64(at).value(),
+                          (0x1122334455667788ull & ~mask) | (value & mask));
+            } else if (f.width == 16) {
+                EXPECT_EQ(cpu.sse.xmm[0].u64_[0], 0x1122334455667788ull);
+                EXPECT_EQ(cpu.sse.xmm[0].u64_[1], 0x99AABBCCDDEEFF00ull);
+            } else {
+                const u64 mask = f.width == 8 ? ~0ull
+                                              : (1ull << (8 * f.width)) - 1;
+                EXPECT_EQ(cpu.gpr.rax & mask, 0x1122334455667788ull & mask);
+            }
+        }
+    }
 }
 
 // Guest faults in the extension are the core's: an uncommitted (reserved)
@@ -206,9 +287,12 @@ TEST_F(JitLinear64ExtensionTest, HighHalfFaultsMatchTheCore) {
         bool faults;
     };
     // Never mapped: the extension's host pages there are still the
-    // max-protection-NONE placeholder (GuestMemory::m_linear_ext_materialized).
+    // max-protection-NONE placeholder (GuestMemory::m_linear_materialized).
     constexpr GuestAddr kNeverMapped = 0x0000612345678000ull;
+    constexpr GuestAddr kUntouchedCore = kCore / 2;
     const Case cases[] = {
+        {kUntouchedCore, false, true},
+        {kUntouchedCore, true, true},
         {kNeverMapped, false, true},
         {kNeverMapped, true, true},
         {kReserved + 0x40, false, true},
@@ -298,6 +382,125 @@ TEST_F(JitLinear64ExtensionTest, StoreOntoHighHalfCodeInvalidatesIt) {
     EXPECT_TRUE(m_jit->synchronize_executable_writes());
     EXPECT_EQ(m_cache->size(), 0u)
         << "a store onto high-half code did not invalidate its translation";
+}
+
+// The lowerings that bound an address with one shift (the block-entry stack
+// proof, PUSH/POP, widened vector accesses, a memory read-modify-write, LOCK)
+// used to bound it by the 2^46 core, so every one of them left for a C++
+// helper when the guest's stack or heap sat in the extension: right values,
+// at a hundred times the cost, for as long as the process lived. Each runs
+// here with its data in the core, in the extension and above the window, and
+// the helper table counts who was called.
+std::atomic<u64> g_helper_calls{0};
+
+struct GuardedForm {
+    const char* name;
+    std::vector<u8> code;  // addresses memory through RSP or RBX
+};
+
+const GuardedForm kGuardedForms[] = {
+    // mov rax,[rsp+8]; mov rcx,[rsp+16]; mov rdx,[rsp+24]; add rax,rcx
+    {"stack loads", {0x48, 0x8B, 0x44, 0x24, 0x08, 0x48, 0x8B, 0x4C, 0x24, 0x10,
+                     0x48, 0x8B, 0x54, 0x24, 0x18, 0x48, 0x01, 0xC8}},
+    // push rbx; push rax; push rcx; pop rdx; pop rcx; pop rax
+    {"push and pop", {0x53, 0x50, 0x51, 0x5A, 0x59, 0x58}},
+    // movups xmm0,[rbx]; movups xmm1,[rbx+16]; movups [rbx+32],xmm0;
+    // movups [rbx+48],xmm1
+    {"vector copy", {0x0F, 0x10, 0x03, 0x0F, 0x10, 0x4B, 0x10,
+                     0x0F, 0x11, 0x43, 0x20, 0x0F, 0x11, 0x4B, 0x30}},
+    // vmovdqu ymm0,[rbx]; vmovdqu [rbx+32],ymm0
+    {"256-bit copy", {0xC5, 0xFE, 0x6F, 0x03, 0xC5, 0xFE, 0x7F, 0x43, 0x20}},
+    // add [rbx+8],eax; mov ecx,[rbx+8]
+    {"add to memory", {0x01, 0x43, 0x08, 0x8B, 0x4B, 0x08}},
+    // lock add [rbx+8],eax; mov ecx,[rbx+8]
+    {"lock add", {0xF0, 0x01, 0x43, 0x08, 0x8B, 0x4B, 0x08}},
+};
+
+TEST_F(JitLinear64ExtensionTest, ShiftBoundedFormsStayInlineInTheHighHalf) {
+    EXPECT_EQ(m_memory->linear_check_map_span_bits(), 47);
+    JitContext& ctx = m_jit->jit_context_for_test();
+    ctx.read32 = [](JitContext* c, GuestAddr a) -> u32 {
+        ++g_helper_calls;
+        return jit_mem_read32(c, a);
+    };
+    ctx.read64 = [](JitContext* c, GuestAddr a) -> u64 {
+        ++g_helper_calls;
+        return jit_mem_read64(c, a);
+    };
+    ctx.write32 = [](JitContext* c, GuestAddr a, u32 v) {
+        ++g_helper_calls;
+        jit_mem_write32(c, a, v);
+    };
+    ctx.write64 = [](JitContext* c, GuestAddr a, u64 v) {
+        ++g_helper_calls;
+        jit_mem_write64(c, a, v);
+    };
+    ctx.write_span = [](JitContext* c, GuestAddr a, const u8* lo, const u8* hi,
+                        u64 n) {
+        ++g_helper_calls;
+        jit_mem_write_span(c, a, lo, hi, n);
+    };
+    ctx.lock_add32 = [](CpuState* cpu, GuestMemory* mem, u64 a, u32 v) {
+        ++g_helper_calls;
+        jit_lock_add32(cpu, mem, a, v);
+    };
+
+    constexpr GuestAddr kTop = 0x00007FFFFFFE0000ull;
+    ASSERT_GE(kTop, m_memory->linear_size());
+    ASSERT_TRUE(m_memory->map_region(kTop, 0x10000, MemoryProtection::ReadWrite));
+
+    const auto run = [&](const GuardedForm& f, GuestAddr code_at, GuestAddr data,
+                         CompiledBlock* compiled, u64& helpers) {
+        for (u32 i = 0; i < 16; ++i) {
+            EXPECT_TRUE(m_memory->write_u64(data - 64 + i * 8,
+                                            0x1111111111111111ull * (i & 7) + i));
+        }
+        CpuState cpu = cpu64(code_at, data);
+        cpu.gpr.set64(ESP, data);
+        cpu.gpr.rax = 0x0123456789ABCDEFull;
+        cpu.gpr.rcx = 0x1020304050607080ull;
+        const u64 before = g_helper_calls.load();
+        const JitExecResult result =
+            test::execute_like_dispatcher(*m_jit, *compiled, cpu);
+        helpers = g_helper_calls.load() - before;
+        if (data >= m_memory->linear_size() && result != JitExecResult::Continue) {
+            // A block-entry stack proof that fails hands the whole block to
+            // the interpreter before instruction zero.
+            EXPECT_EQ(cpu.rip, code_at);
+            EXPECT_EQ(cpu.gpr.rsp, data);
+            EXPECT_EQ(cpu.gpr.rax, 0x0123456789ABCDEFull);
+            EXPECT_EQ(cpu.gpr.rcx, 0x1020304050607080ull);
+            return std::vector<u64>{};
+        }
+        EXPECT_EQ(result, JitExecResult::Continue);
+        EXPECT_FALSE(cpu.pending_raise.active) << f.name;
+        // PUSH RBX stores the data address itself, which differs by design.
+        const auto neutral = [&](u64 v) { return v == data ? u64{0} : v; };
+        std::vector<u64> out = {neutral(cpu.gpr.rax), neutral(cpu.gpr.rcx),
+                                neutral(cpu.gpr.rdx), cpu.gpr.rsp - data};
+        for (u32 i = 0; i < 16; ++i) {
+            out.push_back(neutral(m_memory->read_u64(data - 64 + i * 8).value_or(~0ull)));
+        }
+        return out;
+    };
+
+    GuestAddr code_at = kCode64 + 0x4000;
+    for (const GuardedForm& f : kGuardedForms) {
+        SCOPED_TRACE(f.name);
+        code_at += 0x40;
+        BasicBlock block = build64(code_at, f.code);
+        CompiledBlock* compiled = m_jit->compile(block);
+        ASSERT_NE(compiled, nullptr);
+        u64 core_helpers = 0, high_helpers = 0, top_helpers = 0;
+        const auto core = run(f, code_at, kCode64 + 0x8100, compiled, core_helpers);
+        const auto high = run(f, code_at, kHigh + 0x8100, compiled, high_helpers);
+        const auto top = run(f, code_at, kTop + 0x8100, compiled, top_helpers);
+        EXPECT_EQ(core_helpers, 0u);
+        EXPECT_EQ(high_helpers, 0u) << "an extension address left the inline path";
+        EXPECT_EQ(high, core);
+        if (!top.empty()) EXPECT_EQ(top, core) << "a page past the window must still be served";
+    }
+    ASSERT_TRUE(m_memory->unmap_region(kTop, 0x10000));
 }
 
 }  // namespace

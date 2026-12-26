@@ -1,0 +1,329 @@
+# winoracle: Windows 10.0.26200, Intel i9-12900KF; mingw -O0 -static; 2026-11-20
+# run over ssh (non-interactive session 0 desktop)
+bits=64
+expr="(null)"
+  .
+  ..
+  .leading short=LEADIN~1
+  a.txt
+  abcde
+  abcdef
+  B.TXT
+  caf\u00e9.txt short=CAF~1.TXT
+  long_name_file.text short=LONG_N~1.TEX
+  noext
+  sub.dir
+  trail. short=TRAIL~1
+  two.dots.txt short=TWODOT~1.TXT
+  x.tx
+  \u00b5m short=M25DB~1
+  \u00c4x short=XC7FC~1
+  \u00e4y short=YFB48~1
+  \u0131i short=I63D4~1
+  \u65e5\u672c.txt short=B109~1.TXT
+  \ud83d\ude00.txt short=6A68~1.TXT
+  end=0x80000006 count=20
+expr="*"
+  .
+  ..
+  .leading short=LEADIN~1
+  a.txt
+  abcde
+  abcdef
+  B.TXT
+  caf\u00e9.txt short=CAF~1.TXT
+  long_name_file.text short=LONG_N~1.TEX
+  noext
+  sub.dir
+  trail. short=TRAIL~1
+  two.dots.txt short=TWODOT~1.TXT
+  x.tx
+  \u00b5m short=M25DB~1
+  \u00c4x short=XC7FC~1
+  \u00e4y short=YFB48~1
+  \u0131i short=I63D4~1
+  \u65e5\u672c.txt short=B109~1.TXT
+  \ud83d\ude00.txt short=6A68~1.TXT
+  end=0x80000006 count=20
+expr="*.*"
+  .
+  ..
+  .leading short=LEADIN~1
+  a.txt
+  B.TXT
+  caf\u00e9.txt short=CAF~1.TXT
+  long_name_file.text short=LONG_N~1.TEX
+  sub.dir
+  trail. short=TRAIL~1
+  two.dots.txt short=TWODOT~1.TXT
+  x.tx
+  \u65e5\u672c.txt short=B109~1.TXT
+  \ud83d\ude00.txt short=6A68~1.TXT
+  end=0x80000006 count=13
+expr="*."
+  .
+  ..
+  trail. short=TRAIL~1
+  end=0x80000006 count=3
+expr=".*"
+  .
+  ..
+  .leading short=LEADIN~1
+  end=0x80000006 count=3
+expr="<.txt"
+  a.txt
+  B.TXT
+  caf\u00e9.txt short=CAF~1.TXT
+  two.dots.txt short=TWODOT~1.TXT
+  \u65e5\u672c.txt short=B109~1.TXT
+  \ud83d\ude00.txt short=6A68~1.TXT
+  end=0x80000006 count=6
+expr="<.*"
+  .
+  ..
+  .leading short=LEADIN~1
+  a.txt
+  B.TXT
+  caf\u00e9.txt short=CAF~1.TXT
+  long_name_file.text short=LONG_N~1.TEX
+  sub.dir
+  trail. short=TRAIL~1
+  two.dots.txt short=TWODOT~1.TXT
+  x.tx
+  \u65e5\u672c.txt short=B109~1.TXT
+  \ud83d\ude00.txt short=6A68~1.TXT
+  end=0x80000006 count=13
+expr="<"
+  .
+  ..
+  abcde
+  abcdef
+  .leading short=LEADIN~1
+  noext
+  trail. short=TRAIL~1
+  \u00b5m short=M25DB~1
+  \u00c4x short=XC7FC~1
+  \u00e4y short=YFB48~1
+  \u0131i short=I63D4~1
+  end=0x80000006 count=11
+expr="a>"
+  end=0xc000000f count=0
+expr="a>>>>"
+  abcde
+  end=0x80000006 count=1
+expr=">>>>>"
+  .
+  ..
+  abcde
+  noext
+  \u00b5m short=M25DB~1
+  \u00c4x short=XC7FC~1
+  \u00e4y short=YFB48~1
+  \u0131i short=I63D4~1
+  end=0x80000006 count=8
+expr="*""
+  .
+  ..
+  .leading short=LEADIN~1
+  a.txt
+  abcde
+  abcdef
+  B.TXT
+  caf\u00e9.txt short=CAF~1.TXT
+  long_name_file.text short=LONG_N~1.TEX
+  noext
+  sub.dir
+  trail. short=TRAIL~1
+  two.dots.txt short=TWODOT~1.TXT
+  x.tx
+  \u00b5m short=M25DB~1
+  \u00c4x short=XC7FC~1
+  \u00e4y short=YFB48~1
+  \u0131i short=I63D4~1
+  \u65e5\u672c.txt short=B109~1.TXT
+  \ud83d\ude00.txt short=6A68~1.TXT
+  end=0x80000006 count=20
+expr="*"*"
+  .
+  ..
+  .leading short=LEADIN~1
+  a.txt
+  abcde
+  abcdef
+  B.TXT
+  caf\u00e9.txt short=CAF~1.TXT
+  long_name_file.text short=LONG_N~1.TEX
+  noext
+  sub.dir
+  trail. short=TRAIL~1
+  two.dots.txt short=TWODOT~1.TXT
+  x.tx
+  \u00b5m short=M25DB~1
+  \u00c4x short=XC7FC~1
+  \u00e4y short=YFB48~1
+  \u0131i short=I63D4~1
+  \u65e5\u672c.txt short=B109~1.TXT
+  \ud83d\ude00.txt short=6A68~1.TXT
+  end=0x80000006 count=20
+expr="a"txt"
+  a.txt
+  end=0x80000006 count=1
+expr="noext"*"
+  noext
+  end=0x80000006 count=1
+expr="noext.*"
+  end=0xc000000f count=0
+expr="noext""
+  noext
+  end=0x80000006 count=1
+expr="A*"
+  a.txt
+  abcde
+  abcdef
+  end=0x80000006 count=3
+expr="a*"
+  a.txt
+  abcde
+  abcdef
+  end=0x80000006 count=3
+expr="?????"
+  a.txt
+  abcde
+  B.TXT
+  noext
+  end=0x80000006 count=4
+expr="?????.*"
+  caf\u00e9.txt short=CAF~1.TXT
+  trail. short=TRAIL~1
+  end=0x80000006 count=2
+expr="*.TXT"
+  a.txt
+  B.TXT
+  caf\u00e9.txt short=CAF~1.TXT
+  two.dots.txt short=TWODOT~1.TXT
+  \u65e5\u672c.txt short=B109~1.TXT
+  \ud83d\ude00.txt short=6A68~1.TXT
+  end=0x80000006 count=6
+expr="*.txt"
+  a.txt
+  B.TXT
+  caf\u00e9.txt short=CAF~1.TXT
+  two.dots.txt short=TWODOT~1.TXT
+  \u65e5\u672c.txt short=B109~1.TXT
+  \ud83d\ude00.txt short=6A68~1.TXT
+  end=0x80000006 count=6
+expr="*.tx?"
+  a.txt
+  B.TXT
+  caf\u00e9.txt short=CAF~1.TXT
+  two.dots.txt short=TWODOT~1.TXT
+  \u65e5\u672c.txt short=B109~1.TXT
+  \ud83d\ude00.txt short=6A68~1.TXT
+  end=0x80000006 count=6
+expr="*.tx>"
+  a.txt
+  B.TXT
+  caf\u00e9.txt short=CAF~1.TXT
+  two.dots.txt short=TWODOT~1.TXT
+  x.tx
+  \u65e5\u672c.txt short=B109~1.TXT
+  \ud83d\ude00.txt short=6A68~1.TXT
+  end=0x80000006 count=7
+expr="a?.*"
+  end=0xc000000f count=0
+expr="\u00c4*"
+  \u00c4x short=XC7FC~1
+  \u00e4y short=YFB48~1
+  end=0x80000006 count=2
+expr="\u00e4*"
+  \u00c4x short=XC7FC~1
+  \u00e4y short=YFB48~1
+  end=0x80000006 count=2
+expr="\u00c4X"
+  \u00c4x short=XC7FC~1
+  end=0x80000006 count=1
+expr="\u039cM"
+  end=0xc000000f count=0
+expr="\u00b5M"
+  \u00b5m short=M25DB~1
+  end=0x80000006 count=1
+expr="IIi"
+  end=0xc000000f count=0
+expr="\u0131*"
+  \u0131i short=I63D4~1
+  end=0x80000006 count=1
+expr="trail."
+  trail. short=TRAIL~1
+  end=0x80000006 count=1
+expr="trail"
+  end=0xc000000f count=0
+expr="trail""
+  trail. short=TRAIL~1
+  end=0x80000006 count=1
+expr="*~*"
+  \ud83d\ude00.txt short=6A68~1.TXT
+  \u65e5\u672c.txt short=B109~1.TXT
+  caf\u00e9.txt short=CAF~1.TXT
+  \u0131i short=I63D4~1
+  .leading short=LEADIN~1
+  long_name_file.text short=LONG_N~1.TEX
+  \u00b5m short=M25DB~1
+  trail. short=TRAIL~1
+  two.dots.txt short=TWODOT~1.TXT
+  \u00c4x short=XC7FC~1
+  \u00e4y short=YFB48~1
+  end=0x80000006 count=11
+expr="LONG_N~1.TEX"
+  long_name_file.text short=LONG_N~1.TEX
+  end=0x80000006 count=1
+expr="sub.dir"
+  sub.dir
+  end=0x80000006 count=1
+expr="sub"
+  end=0xc000000f count=0
+expr="**"
+  .
+  ..
+  .leading short=LEADIN~1
+  a.txt
+  abcde
+  abcdef
+  B.TXT
+  caf\u00e9.txt short=CAF~1.TXT
+  long_name_file.text short=LONG_N~1.TEX
+  noext
+  sub.dir
+  trail. short=TRAIL~1
+  two.dots.txt short=TWODOT~1.TXT
+  x.tx
+  \u00b5m short=M25DB~1
+  \u00c4x short=XC7FC~1
+  \u00e4y short=YFB48~1
+  \u0131i short=I63D4~1
+  \u65e5\u672c.txt short=B109~1.TXT
+  \ud83d\ude00.txt short=6A68~1.TXT
+  end=0x80000006 count=20
+expr="*?"
+  .
+  ..
+  .leading short=LEADIN~1
+  a.txt
+  abcde
+  abcdef
+  B.TXT
+  caf\u00e9.txt short=CAF~1.TXT
+  long_name_file.text short=LONG_N~1.TEX
+  noext
+  sub.dir
+  trail. short=TRAIL~1
+  two.dots.txt short=TWODOT~1.TXT
+  x.tx
+  \u00b5m short=M25DB~1
+  \u00c4x short=XC7FC~1
+  \u00e4y short=YFB48~1
+  \u0131i short=I63D4~1
+  \u65e5\u672c.txt short=B109~1.TXT
+  \ud83d\ude00.txt short=6A68~1.TXT
+  end=0x80000006 count=20
+expr="\u005ca.txt"
+  end=0xc0000033 count=0

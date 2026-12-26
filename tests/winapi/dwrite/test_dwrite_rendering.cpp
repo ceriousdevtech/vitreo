@@ -150,7 +150,7 @@ TEST_F(DWriteManagerTest, Factory2GlyphRunAnalysisUsesVersion2ArgumentLayout) {
     manager.impl_AnalysisCreateAlphaTexture(marshaler);
     ASSERT_EQ(cpu.gpr.rax, 0u);
     // The run must produce a solidly covered stem, not a uniformly faint
-    // wash — the symptom that appears when a caller is pushed off this path.
+    // wash -- the symptom that appears when a caller is pushed off this path.
     u8 max_coverage = 0;
     for (u32 index = 0; index < texture_size; ++index) {
         max_coverage =

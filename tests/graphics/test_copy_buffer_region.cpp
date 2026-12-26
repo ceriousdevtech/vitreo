@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file test_copy_buffer_region.cpp
-/// @brief `copy_buffer_region` — the sub-range buffer copy.
+/// @brief `copy_buffer_region` -- the sub-range buffer copy.
 ///
 /// `copy_buffer` copies a whole buffer. Three contracts need a sub-range:
 /// D3D11 `CopySubresourceRegion` on a buffer, D3D11 `CopyStructureCount` (four
@@ -44,7 +44,7 @@ constexpr u32 kWords = 8;
 ///
 /// The binding indices come from the shared constants rather than from literals.
 /// A previous test in this tree hardcoded them, sampled nothing, and still
-/// reported the dispatch as successful — the constants exist so that a window
+/// reported the dispatch as successful -- the constants exist so that a window
 /// that moves cannot leave a test quietly reading the wrong slot.
 [[nodiscard]] std::unique_ptr<BackendComputePipeline> readback_pipeline(
     GraphicsBackendDevice& device) {

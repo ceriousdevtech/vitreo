@@ -167,11 +167,11 @@ TEST_F(MemoryStreamTest, IIDFromStringParsesBracedGuid) {
     Guid g{};
     ASSERT_TRUE(memory.read_bytes(iid_addr, reinterpret_cast<u8*>(&g),
                                   sizeof(g)).is_ok());
-    EXPECT_EQ(g.Data1, 0x6B29FC40u);
-    EXPECT_EQ(g.Data2, 0xCA47u);
-    EXPECT_EQ(g.Data3, 0x1067u);
-    EXPECT_EQ(g.Data4[0], 0xB3u);
-    EXPECT_EQ(g.Data4[1], 0x1Du);
+    EXPECT_EQ(g.data1, 0x6B29FC40u);
+    EXPECT_EQ(g.data2, 0xCA47u);
+    EXPECT_EQ(g.data3, 0x1067u);
+    EXPECT_EQ(g.data4[0], 0xB3u);
+    EXPECT_EQ(g.data4[1], 0x1Du);
 }
 
 TEST_F(MemoryStreamTest, OleSaveToStreamWritesClsidThenSavesAndClearsDirty) {

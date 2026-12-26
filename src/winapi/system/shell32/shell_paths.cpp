@@ -1,19 +1,21 @@
 #include "shell_paths.hpp"
 #include "winapi/system/shell32/shell_paths_internal.hpp"
 #include "winapi/common/elevation.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
 #include "winapi/kernel32/process/process.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/com/ole32/task_memory.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "capsule/vfs/host_filesystem.hpp"
 #include "winapi/ui/comctl32/comctl32.hpp"
 #include "windowing/cocoa/cocoa_bridge.hpp"
 #include "core/memory/guest_memory.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include <algorithm>
+#include <atomic>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -22,7 +24,7 @@
 #include <sstream>
 #include <cstdio>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline shell32 {
 
 ShellPathManager::ShellPathManager(capsule::Vfs& vfs,
                                    windowing::CocoaBridge& bridge,
@@ -170,6 +172,33 @@ u32 ShellPathManager::get_known_folder_path_by_guid(const u8 (&guid)[16], u32 fl
     return hr::S_OK;
 }
 
+u32 ShellPathManager::known_folder_shell_path(const u8 (&guid)[16], u32 flags, bool is64,
+                                              std::string& out) const {
+    // The file-system folders resolve as SHGetKnownFolderPath does; of the
+    // virtual folders (no path: E_FAIL there) only Computer has a namespace
+    // item here ("shell:Drives", as SHGetFolderLocation(CSIDL_DRIVES) makes).
+    constexpr u8 kComputer[16] = {0x7C, 0x83, 0xC0, 0x0A, 0xF8, 0xBB, 0x2A, 0x45,
+                                  0x85, 0x0D, 0x79, 0xD0, 0x8E, 0x66, 0x7C, 0xA7};
+    out.clear();
+    if (std::memcmp(guid, kComputer, 16) == 0) {
+        out = "shell:Drives";
+        return hr::S_OK;
+    }
+    std::wstring wide;
+    const u32 result = get_known_folder_path_by_guid(guid, flags, is64, wide);
+    if (result == 0x80004005u /* E_FAIL: a virtual folder */) {
+        static std::atomic_flag reported = ATOMIC_FLAG_INIT;
+        if (!reported.test_and_set()) {
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED shell32!SHGetKnownFolderIDList: virtual "
+                                 "folders other than FOLDERID_ComputerFolder\n");
+        }
+        return 0x80004001u;  // E_NOTIMPL
+    }
+    if (result != hr::S_OK) return result;
+    out.assign(wide.begin(), wide.end());
+    return hr::S_OK;
+}
+
 u32 ShellPathManager::get_known_folder_path(const std::string& folder_name,
                                              std::wstring& path) const {
     for (const auto& r : kKnownFolders) {
@@ -181,39 +210,6 @@ u32 ShellPathManager::get_known_folder_path(const std::string& folder_name,
     }
     return kHrFileNotFound;
 }
-
-namespace {
-
-std::u16string utf8_to_utf16(std::string_view in) {
-    std::u16string out;
-    for (usize i = 0; i < in.size();) {
-        const u8 c = static_cast<u8>(in[i]);
-        u32 cp = 0xFFFD;
-        usize len = 1;
-        if (c < 0x80) { cp = c; }
-        else if ((c & 0xE0) == 0xC0 && i + 1 < in.size()) {
-            cp = ((c & 0x1Fu) << 6) | (static_cast<u8>(in[i + 1]) & 0x3Fu); len = 2;
-        } else if ((c & 0xF0) == 0xE0 && i + 2 < in.size()) {
-            cp = ((c & 0x0Fu) << 12) | ((static_cast<u8>(in[i + 1]) & 0x3Fu) << 6) |
-                 (static_cast<u8>(in[i + 2]) & 0x3Fu); len = 3;
-        } else if ((c & 0xF8) == 0xF0 && i + 3 < in.size()) {
-            cp = ((c & 0x07u) << 18) | ((static_cast<u8>(in[i + 1]) & 0x3Fu) << 12) |
-                 ((static_cast<u8>(in[i + 2]) & 0x3Fu) << 6) |
-                 (static_cast<u8>(in[i + 3]) & 0x3Fu); len = 4;
-        }
-        i += len;
-        if (cp >= 0x10000) {
-            cp -= 0x10000;
-            out.push_back(static_cast<char16_t>(0xD800 + (cp >> 10)));
-            out.push_back(static_cast<char16_t>(0xDC00 + (cp & 0x3FF)));
-        } else {
-            out.push_back(static_cast<char16_t>(cp));
-        }
-    }
-    return out;
-}
-
-} // namespace
 
 void ShellPathManager::command_line_to_argv(const std::u16string& cmd,
                                              const std::u16string& exe_path,
@@ -312,7 +308,7 @@ GuestAddr ShellPathManager::command_line_to_argv_guest(Marshaler& m,
     std::u16string exe;
     if (cmd.empty() && m_executable_path) {
         const std::string utf8 = m_executable_path();
-        exe = utf8_to_utf16(utf8);
+        exe = utf8_to_utf16_lossy(utf8);
     }
     std::vector<std::u16string> args;
     command_line_to_argv(cmd, exe, args);
@@ -369,7 +365,7 @@ u32 ShellPathManager::create_directory_ex(std::string_view path) {
         set_last_error(last_error);
         return code;
     };
-    const std::u16string units = utf8_to_utf16(path);
+    const std::u16string units = utf8_to_utf16_lossy(path);
     const bool drive_absolute = units.size() >= 3 && units[1] == u':' &&
         (units[2] == u'\\' || units[2] == u'/') &&
         ((units[0] | 0x20) >= u'a' && (units[0] | 0x20) <= u'z');
@@ -553,34 +549,6 @@ void ShellPathManager::get_current_process_explicit_app_user_model_id(
 // Folder Browser
 // =============================================================================
 
-/// Helper to convert UTF-8 to wide string
-static std::wstring utf8_to_wstring(const std::string& s) {
-    std::wstring result;
-    result.reserve(s.size());
-    for (size_t i = 0; i < s.size(); ) {
-        unsigned char c = static_cast<unsigned char>(s[i]);
-        if (c < 0x80) {
-            result.push_back(static_cast<wchar_t>(c));
-            ++i;
-        } else if ((c & 0xE0) == 0xC0 && i + 1 < s.size()) {
-            wchar_t wc = static_cast<wchar_t>(((c & 0x1F) << 6) |
-                         (static_cast<unsigned char>(s[i+1]) & 0x3F));
-            result.push_back(wc);
-            i += 2;
-        } else if ((c & 0xF0) == 0xE0 && i + 2 < s.size()) {
-            wchar_t wc = static_cast<wchar_t>(((c & 0x0F) << 12) |
-                         ((static_cast<unsigned char>(s[i+1]) & 0x3F) << 6) |
-                         (static_cast<unsigned char>(s[i+2]) & 0x3F));
-            result.push_back(wc);
-            i += 3;
-        } else {
-            result.push_back(L'?');
-            ++i;
-        }
-    }
-    return result;
-}
-
 GuestAddr ShellPathManager::browse_for_folder(const std::wstring& title) {
     std::string title_utf8 = wstring_to_utf8(title);
 
@@ -650,10 +618,6 @@ GuestAddr ShellPathManager::browse_for_folder(const std::wstring& title) {
 
     VITREO_TRACE( "[shell32] browse_for_folder: selected='%s'\n", selected.c_str());
 
-    // Convert to wide string and store
-    std::wstring win_path = utf8_to_wstring(selected);
-
-    (void)win_path;
     // A real ITEMIDLIST in guest task memory: the caller frees it with
     // CoTaskMemFree/ILFree and may walk it (ILGetSize, SHGetPathFromIDList).
     return create_pidl(selected);
@@ -704,6 +668,8 @@ void ShellPathManager::sh_free(GuestAddr allocation) {
 // SHFileOperationW
 // =============================================================================
 
+namespace {
+
 // SHFILEOPSTRUCT operation codes
 namespace fo {
     constexpr u32 FO_MOVE   = 0x0001;
@@ -729,6 +695,8 @@ namespace de {
     constexpr int DE_FILEDESTEXISTS    = 0x80;
     constexpr int DE_INVALIDFILES      = 0x7C;
 }
+
+}  // namespace
 
 /// 32-bit SHFILEOPSTRUCTW layout:
 ///   offset 0:  HWND hwnd (4 bytes)
@@ -1236,7 +1204,7 @@ int ShellPathManager::file_operation(Marshaler& m, GuestAddr file_op_ptr) {
     return error_code;
 }
 
-u64 ShellPathManager::get_file_info(Marshaler& m) const {
+u64 ShellPathManager::get_file_info(Marshaler& m) {
     // DWORD_PTR SHGetFileInfoW(LPCWSTR pszPath, DWORD dwFileAttributes,
     //                          SHFILEINFOW* psfi, UINT cbFileInfo, UINT uFlags)
     // https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shgetfileinfow
@@ -1314,18 +1282,6 @@ u64 ShellPathManager::get_file_info(Marshaler& m) const {
         return 0x4550 | (static_cast<u64>(version) << 16);
     }
 
-    if ((flags & (SHGFI_ICON | SHGFI_SYSICONINDEX | SHGFI_ICONLOCATION)) != 0) {
-        // The shell's icon for a file type has no host counterpart Vitreo can
-        // hand out yet; failing is honest where an invented HICON is not.
-        static std::once_flag once;
-        std::call_once(once, [] {
-            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED shell32!SHGetFileInfoW: "
-                                 "SHGFI_ICON/SYSICONINDEX/ICONLOCATION\n");
-        });
-        set_last_error(error_codes::ERROR_NOT_SUPPORTED);
-        return 0;
-    }
-
     if (psfi == 0) return 0;
 
     // Resolve the item: USEFILEATTRIBUTES takes the caller's attributes and
@@ -1358,7 +1314,7 @@ u64 ShellPathManager::get_file_info(Marshaler& m) const {
     (void)iicon_at;
 
     auto write_wide = [&](GuestAddr at, std::string_view text, usize capacity) {
-        const std::u16string units = utf8_to_utf16(text);
+        const std::u16string units = utf8_to_utf16_lossy(text);
         const usize count = std::min(units.size(), capacity - 1);
         for (usize i = 0; i < count; ++i) (void)m.write_u16(at + i * 2, units[i]);
         (void)m.write_u16(at + count * 2, 0);
@@ -1391,6 +1347,13 @@ u64 ShellPathManager::get_file_info(Marshaler& m) const {
         write_wide(type_at, type_name, 80);
     }
 
+    u64 icon_result = 1;
+    if ((flags & (SHGFI_ICON | SHGFI_SYSICONINDEX | SHGFI_ICONLOCATION)) != 0) {
+        // shell_file_icons.cpp: the system image lists and icon sources.
+        icon_result = file_info_icons(m, path, directory, flags, psfi, /*ansi=*/false);
+        if (icon_result == 0) return 0;
+    }
+
     if ((flags & SHGFI_ATTRIBUTES) != 0) {
         u32 sfgao = 0;
         if (!use_attributes) {
@@ -1401,8 +1364,16 @@ u64 ShellPathManager::get_file_info(Marshaler& m) const {
         (void)m.write_u32(attributes_at, sfgao);
     }
 
+    // SHGFI_LINKOVERLAY / ADDOVERLAYS / OVERLAYINDEX modify SHGFI_ICON or
+    // SHGFI_SYSICONINDEX; alone they succeed with ERROR_INVALID_PARAMETER
+    // and leave iIcon untouched (shgfi_overlay_probe).
+    constexpr u32 kOverlayFlags = 0x8000 | 0x20 | 0x40, kIconFlags = SHGFI_ICON | SHGFI_SYSICONINDEX;
+    if ((flags & kOverlayFlags) != 0 && (flags & kIconFlags) == 0) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        return icon_result;
+    }
     set_last_error(error_codes::ERROR_SUCCESS);
-    return 1;
+    return icon_result;
 }
 
 u64 ShellPathManager::get_file_info_ansi(Marshaler& m) {
@@ -1458,16 +1429,17 @@ u64 ShellPathManager::get_file_info_ansi(Marshaler& m) {
 
     VITREO_TRACE("[shell32] SHGetFileInfoA: path='%s' flags=0x%x\n",
                  path.c_str(), flags);
-    if ((flags & shgfi_system_icon_index) != 0) {
-        if (m_comctl32_manager == nullptr) return 0;
-        if (m_system_image_list == 0) {
-            constexpr u32 ilc_mask = 0x1;
-            constexpr u32 ilc_color8 = 0x8;
-            m_system_image_list = m_comctl32_manager->create_image_list(
-                16, 16, ilc_mask | ilc_color8, 1, 1);
-        }
-        return m_system_image_list;
+    constexpr u32 shgfi_icon_flags = 0x100 | 0x1000 | shgfi_system_icon_index;
+    if ((flags & shgfi_icon_flags) != 0) {
+        const bool directory = ((flags & shgfi_use_file_attributes) != 0)
+            ? (file_attributes & file_attribute_directory) != 0
+            : m_vfs.list_dir(path).is_ok();
+        const u64 r = file_info_icons(m, path, directory, flags, output, /*ansi=*/true);
+        if (r != 0 && (flags & (0x8000 | 0x20 | 0x40)) && !(flags & (0x100 | shgfi_system_icon_index)))
+            set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        return r;
     }
+    if (flags & (0x8000 | 0x20 | 0x40)) set_last_error(error_codes::ERROR_INVALID_PARAMETER);
     return 1;
 }
 
@@ -1494,18 +1466,54 @@ u32 ShellPathManager::get_special_folder_location(i32 csidl, GuestAddr& pidl, bo
     return hr::S_OK;
 }
 
+// https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shellaboutw
+u32 ShellPathManager::shell_about(u64 owner, const std::string& app,
+                                  const std::string& other, u64 icon) const {
+    if (!m_message_box) {
+        static std::atomic_flag reported = ATOMIC_FLAG_INIT;
+        if (!reported.test_and_set()) {
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED shell32!ShellAbout: "
+                                 "no message box presenter\n");
+        }
+        set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
+        return 0;
+    }
+    if (icon != 0) {
+        // The native box has no slot for a guest HICON; the box itself is
+        // still shown.
+        static std::atomic_flag reported = ATOMIC_FLAG_INIT;
+        if (!reported.test_and_set()) {
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED shell32!ShellAbout: "
+                                 "hIcon is not drawn\n");
+        }
+    }
+    // szApp is the title; text after a '#' replaces the first line (Vista
+    // and later show nothing of szApp there without one). szOtherStuff
+    // follows. The Windows version and copyright lines are not reproduced.
+    const usize hash = app.find('#');
+    const std::string title = app.substr(0, hash);
+    std::string text;
+    if (hash != std::string::npos) text = app.substr(hash + 1);
+    if (!other.empty()) {
+        if (!text.empty()) text += '\n';
+        text += other;
+    }
+    constexpr u32 kMbOk = 0x00000000;
+    return m_message_box(owner, title, text, kMbOk) != 0 ? 1u : 0u;
+}
+
 
 // =============================================================================
 // Thunk Registration
 // =============================================================================
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::shell32
 
 // =============================================================================
 // HDROP (DragQueryPoint / DragQueryFileA / DragQueryFileW / DragFinish)
 // =============================================================================
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline shell32 {
 namespace {
 
 /// The contents of a DROPFILES block, file names as UTF-16 units.
@@ -1612,4 +1620,4 @@ void ShellPathManager::drag_finish(u64 hdrop) {
     if (m_local_memory != nullptr && hdrop != 0) (void)m_local_memory->global_free(hdrop);
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::shell32

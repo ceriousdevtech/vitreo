@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file wndproc.cpp
-/// @brief Window procedure / class long / CallWindowProc surface.
+/// @brief CallWindowProcA/W and the native control procedures.
 ///
-/// Closed cut from user32_ext.cpp — verified with plan_extraction.py.
+/// Calls a window procedure by address, including the procedures behind the
+/// system classes, with the owner-draw and control-color requests those
+/// controls make of their parent.
 
+#include "winapi/user32/painting/command_link.hpp"
+#include "windowing/cocoa/cocoa_bridge.hpp"
 #include "winapi/user32/painting/sys_colors.hpp"
 #include "winapi/user32/ansi_text.hpp"
 #include "winapi/user32/user32_ext.hpp"
@@ -16,11 +20,11 @@
 #include "winapi/user32/messages/message_loop.hpp"
 #include "winapi/user32/messages/message_send.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "windowing/model/hwnd_manager.hpp"
@@ -35,6 +39,7 @@
 #include "winapi/user32/dialogs/dialog.hpp"
 #include "winapi/user32/windows/show_window.hpp"
 #include "winapi/user32/resources/resources.hpp"
+#include "winapi/user32/painting/frame_drawing.hpp"
 #include "core/pe/parser/pe_structures.hpp"
 #include "vitreo/result.hpp"
 
@@ -51,12 +56,12 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 namespace {
 
 // Owner-draw controls (MS Learn: BS_OWNERDRAW / SS_OWNERDRAW, DRAWITEMSTRUCT).
-// The BUTTON/STATIC class proc paints nothing itself — it asks the parent to
+// The BUTTON/STATIC class proc paints nothing itself -- it asks the parent to
 // draw the control with WM_DRAWITEM. Skinned installers (EA's AutoRun menu)
 // put all their button artwork and text there, so a control whose class proc
 // ignores WM_PAINT stays blank while remaining clickable.
@@ -183,7 +188,7 @@ void User32ExtManager::call_window_proc_impl(Marshaler& m, bool ansi) {
 /// The native-control default proc, reachable as a real callable address.
 ///
 /// A guest that subclasses a Cocoa-backed control gets the previous procedure
-/// from SetWindowLongPtr(GWLP_WNDPROC) and is entitled to CALL it directly —
+/// from SetWindowLongPtr(GWLP_WNDPROC) and is entitled to CALL it directly --
 /// that is the documented Windows pattern, and Ark's server console does
 /// exactly that. The address used to be a bare sentinel constant pointing at
 /// unmapped memory, so the direct call landed on int3 padding and raised
@@ -204,11 +209,412 @@ void User32ExtManager::native_control_proc(Marshaler& m, bool ansi) {
                             static_cast<u32>(m.arg(1)), m.arg(2), m.arg(3), ansi);
 }
 
+void User32ExtManager::module_class_proc(Marshaler& m, std::wstring_view base_class, bool ansi) {
+    const auto hwnd = static_cast<windowing::HWND>(m.arg(0));
+    const u32 msg = static_cast<u32>(m.arg(1));
+    if (msg == windowing::WM::NCCREATE) {
+        const windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
+        // A window of the class itself was built as its control; a
+        // superclass's window (another class name, its own procedure) is
+        // bound now, as on Windows the class procedure initializes it here.
+        const bool own = win && ascii_iequals(win->class_name, base_class);
+        if (win && !own && win->native_control_class.empty()) {
+            const bool initialized = m_system_control_initializer &&
+                m_system_control_initializer(m, hwnd, base_class, m.arg(3), ansi);
+            m.set_return(initialized ? 1u : 0u);
+            return;
+        }
+    }
+    native_control_proc(m, ansi);
+}
+
 void User32ExtManager::impl_VitreoSystemControlProc(Marshaler& m,
                                                   std::wstring_view base_class, bool ansi) {
     call_window_proc_values(m, system_class_wndproc(base_class, ansi),
         static_cast<windowing::HWND>(m.arg(0)), static_cast<u32>(m.arg(1)),
         m.arg(2), m.arg(3), ansi);
+}
+
+void User32ExtManager::call_native_control_class_proc(
+    Marshaler& m, windowing::HWND hwnd, u32 msg, u64 wParam, u64 lParam,
+    bool ansi) {
+    if (m_msgsend_mgr &&
+        m_msgsend_mgr->dispatch_marshaled_control(
+            m, hwnd, msg, wParam, lParam, ansi, /*force_native=*/true)) {
+        VITREO_TRACE(
+            "[user32_ext] CallWindowProc: native control hwnd=0x%x msg=0x%x "
+            "wp=0x%llx lp=0x%llx ansi=%d -> handled 0x%llx\n",
+            hwnd, msg, static_cast<unsigned long long>(wParam),
+            static_cast<unsigned long long>(lParam), ansi ? 1 : 0,
+            static_cast<unsigned long long>(m.return_value()));
+        return;
+    }
+    if (m_msgsend_mgr && msg == windowing::WM::SETTEXT && lParam != 0) {
+        std::wstring ws;
+        if (ansi) {
+            auto str_res =
+                m.read_ansi_string(static_cast<GuestAddr>(lParam));
+            if (str_res.is_ok()) {
+                ws = ansi_text::text_from_acp(str_res.value());
+            }
+        } else {
+            auto str_res =
+                m.read_wide_string(static_cast<GuestAddr>(lParam));
+            if (str_res.is_ok()) {
+                ws = utf8_to_wstring(str_res.value());
+            }
+        }
+        if (auto* w = m_hwnd_mgr.find(hwnd)) {
+            w->title = ws;
+        }
+        (void)m_msgsend_mgr->set_control_text(hwnd, ws);
+        m.set_return(1u);
+        return;
+    }
+    // WM_GETTEXT / WM_GETTEXTLENGTH through the class procedure (VCL's
+    // TEdit.Text reaches the EDIT proc this way). Learn WM_GETTEXT:
+    // wParam = buffer size in characters including the NUL; copies at
+    // most wParam-1 characters, NUL-terminates, returns the count copied.
+    // WM_GETTEXTLENGTH: the length in characters (bytes for the A form).
+    if (m_msgsend_mgr &&
+        (msg == windowing::WM::GETTEXT ||
+         msg == windowing::WM::GETTEXTLENGTH)) {
+        std::wstring text;
+        if (m_msgsend_mgr->bridge().has_control_view(hwnd)) {
+            text = m_msgsend_mgr->get_control_text(hwnd);
+        } else if (const auto* w = m_hwnd_mgr.find(hwnd)) {
+            text = w->title;
+        }
+        const std::string ansi_text_bytes =
+            ansi ? ansi_text::to_ansi(text) : std::string{};
+        const u32 len = ansi ? static_cast<u32>(ansi_text_bytes.size())
+                             : static_cast<u32>(text.size());
+        if (msg == windowing::WM::GETTEXTLENGTH) {
+            m.set_return(static_cast<u64>(len));
+            return;
+        }
+        const u32 max_count = static_cast<u32>(wParam);
+        if (max_count == 0 || lParam == 0) {
+            m.set_return(0u);
+            return;
+        }
+        const GuestAddr buf = static_cast<GuestAddr>(lParam);
+        const u32 n = std::min(len, max_count - 1);
+        for (u32 i = 0; i < n; ++i) {
+            if (ansi) {
+                (void)m.write_u8(buf + i, static_cast<u8>(ansi_text_bytes[i]));
+            } else {
+                (void)m.write_u16(buf + i * 2, static_cast<u16>(text[i]));
+            }
+        }
+        if (ansi) {
+            (void)m.write_u8(buf + n, 0);
+        } else {
+            (void)m.write_u16(buf + n * 2, 0);
+        }
+        m.set_return(static_cast<u64>(n));
+        return;
+    }
+    // Check boxes and radio buttons are drawn here, with GDI, in the
+    // control's font (paint_check_button).
+    // WM_PRINT / WM_PRINTCLIENT draw the same into the DC in wParam.
+    if ((msg == windowing::WM::PAINT || msg == 0x0317 || msg == 0x0318) &&
+        paint_check_button(m, hwnd, wParam)) {  // WM_PAINT: a DC in wParam is drawn into
+        m.set_return(0);
+        return;
+    }
+    // comctl32 v6 command links (painting/command_link.hpp), the same way.
+    if ((msg == windowing::WM::PAINT || msg == 0x0317 || msg == 0x0318) && paint_command_link(hwnd, wParam)) {
+        m.set_return(0);
+        return;
+    }
+    // Each time the control draws it asks its parent for its colours.
+    if (msg == windowing::WM::PAINT) request_control_colors(hwnd);
+    // BS_OWNERDRAW / SS_OWNERDRAW: the class proc's WM_PAINT sends
+    // WM_DRAWITEM to the parent, which does all of the drawing.
+    if (msg == windowing::WM::PAINT && m_paint_mgr && m_msgsend_mgr) {
+        auto* win = m_hwnd_mgr.find(hwnd);
+        const u32 ctl_type = win ? owner_draw_type(*win) : 0;
+        if (win && ctl_type != 0 && win->parent != windowing::NULL_HWND) {
+            OwnerDrawScratch scratch(m.memory());
+            const GuestAddr dis = scratch.address;
+            if (dis == 0) {
+                m.set_return(0);
+                return;
+            }
+            PaintStruct ps{};
+            const u64 hdc =
+                m_paint_mgr->begin_paint(static_cast<u64>(hwnd), ps);
+            if (hdc != 0) {
+                const i32 cw =
+                    win->client_rect.right - win->client_rect.left;
+                const i32 ch =
+                    win->client_rect.bottom - win->client_rect.top;
+                const bool wide = m.cpu_is_64bit();
+                const auto& layout = wide ? detail::draw_item_layout64 : detail::draw_item_layout32;
+                for (u32 off = 0; off < layout.size; off += 4) {
+                    (void)m.write_u32(dis + off, 0);
+                }
+                (void)m.write_u32(dis + layout.CtlType, ctl_type);
+                (void)m.write_u32(dis + layout.CtlID, win->ctrl_id);
+                (void)m.write_u32(dis + layout.itemAction, kOdaDrawEntire);
+                (void)m.write_u32(dis + layout.itemState, win->enabled ? 0u : kOdsDisabled);
+                if (wide) {
+                    (void)m.write_u64(dis + layout.hwndItem, hwnd);
+                    (void)m.write_u64(dis + layout.hDC, hdc);
+                } else {
+                    (void)m.write_u32(dis + layout.hwndItem, static_cast<u32>(hwnd));
+                    (void)m.write_u32(dis + layout.hDC, static_cast<u32>(hdc));
+                }
+                (void)m.write_u32(dis + layout.rcItem_right, static_cast<u32>(cw));
+                (void)m.write_u32(dis + layout.rcItem_bottom, static_cast<u32>(ch));
+                VITREO_TRACE(
+                    "[ownerdraw] WM_DRAWITEM hwnd=0x%x parent=0x%x id=%u "
+                    "type=%u hdc=0x%llx rc=%dx%d\n",
+                    hwnd, win->parent, win->ctrl_id, ctl_type,
+                    static_cast<unsigned long long>(hdc), cw, ch);
+                // On Windows an owner-draw control paints into the
+                // dialog's own surface, so whatever the parent's handler
+                // leaves untouched keeps showing the dialog background --
+                // for a skinned installer, its artwork. Vitreo gives the
+                // control a private framebuffer that SoftBitmap::resize
+                // fills with opaque white, which would punch a white
+                // rectangle through that artwork wherever the handler only
+                // draws a label. Start it fully transparent instead so the
+                // untouched pixels composite away.
+                if (m_gdi_mgr) {
+                    m_gdi_mgr->clear_window_framebuffer(
+                        static_cast<u64>(hwnd));
+                }
+                m_msgsend_mgr->send_message(
+                    win->parent, kWmDrawItem,
+                    static_cast<u64>(win->ctrl_id),
+                    static_cast<u64>(dis));
+                // EndPaint flushes the control's framebuffer to its Cocoa
+                // overlay, which is what makes the parent's drawing show.
+                (void)m_paint_mgr->end_paint(static_cast<u64>(hwnd), ps);
+                m.set_return(0);
+                return;
+            }
+        }
+    }
+    // A top-level window of a system control class is still a window:
+    // what its control procedure does not handle is DefWindowProc's, as
+    // for any class procedure (frame and client rectangle, WM_CLOSE,
+    // activation; toplevel_control_probe.expected "client=284x161").
+    const windowing::WindowData* live = m_hwnd_mgr.find(hwnd);
+    // The comctl32 class procedures that paint and take input themselves
+    // (no host control behind them: control_header, control_statusbar,
+    // control_rebar, control_toolbar, control_tab, control_treeview) leave
+    // what they do not handle to DefWindowProc (WM_NCHITTEST HTCLIENT,
+    // WM_SETCURSOR, WM_NCCALCSIZE, ...), as in comctl32. Returning 0 there
+    // made WM_NCHITTEST HTNOWHERE, so a subclassed toolbar never got its
+    // button-down.
+    const bool self_drawn = live && is_self_drawn_control_class(live->control_class_name());
+    if (live && (!(live->style & windowing::WS::CHILD) || self_drawn) && m_default_window_proc &&
+        msg != windowing::WM::PAINT) {
+        m.set_return(m_default_window_proc(hwnd, msg, wParam, lParam, ansi, m.cpu_is_64bit()));
+        return;
+    }
+    VITREO_TRACE(
+        "[user32_ext] CallWindowProc: native control hwnd=0x%x msg=0x%x "
+        "unhandled -> 0\n",
+        hwnd, msg);
+    m.set_return(0);
+    return;
+}
+
+bool User32ExtManager::paint_check_button(Marshaler& m, windowing::HWND hwnd, u64 supplied_dc) {
+    // BS_CHECKBOX / BS_AUTOCHECKBOX / BS_3STATE / BS_AUTO3STATE /
+    // BS_RADIOBUTTON / BS_AUTORADIOBUTTON (not BS_PUSHLIKE): the box and the
+    // label are drawn within the window rectangle the guest gave the button,
+    // the label with GDI in the button's font (the font the guest measured
+    // the label with), as Windows does. Measured layout
+    // (checkbox_layout_probe, x86 = x64, MS Shell Dlg 8): a 13x13 box at x 0,
+    // centred vertically; the label from x 16 with comctl32 v6 (x 18 without),
+    // centred vertically, clipped at the right edge; BS_LEFTTEXT puts the
+    // label at x 0 and the box at the right edge. The parent colours it with
+    // WM_CTLCOLORSTATIC (v5 and v6).
+    constexpr u32 kBsTypeMask = 0xF, kBsCheckBox = 0x2, kBsAutoCheckBox = 0x3, kBsRadioButton = 0x4,
+                  kBs3State = 0x5, kBsAuto3State = 0x6, kBsAutoRadioButton = 0x9;
+    constexpr u32 kBsLeftText = 0x20, kBsPushLike = 0x1000, kBsMultiLine = 0x2000;
+    constexpr u32 kBsHAlignMask = 0x300, kBsLeft = 0x100, kBsRight = 0x200, kBsCenter = 0x300;
+    constexpr u32 kBsVAlignMask = 0xC00, kBsTop = 0x400, kBsBottom = 0x800;
+    constexpr u32 kBmGetState = 0xF2, kBstChecked = 1, kBstIndeterminate = 2, kBstPushed = 4;
+    constexpr u32 kWmCtlColorStatic = 0x138;
+    constexpr u32 kDfcButton = 4, kDfcsButtonCheck = 0, kDfcsButtonRadio = 4, kDfcsButton3State = 8,
+                  kDfcsInactive = 0x100, kDfcsPushed = 0x200, kDfcsChecked = 0x400;
+    constexpr u32 kDtLeft = 0, kDtCenter = 1, kDtRight = 2, kDtVCenter = 4, kDtBottom = 8, kDtWordBreak = 0x10,
+                  kDtSingleLine = 0x20;
+    constexpr i32 kBox = 13;
+    (void)m;
+    if (!m_gdi_mgr || !m_paint_mgr || !m_msgsend_mgr) return false;
+    windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
+    // A subclassed or superclassed button (VCL's TNewRadioButton, a theme
+    // engine) reaches this class procedure through CallWindowProc and is
+    // painted here as any other: the native button behind it is transparent.
+    if (win == nullptr || !(win->style & windowing::WS::CHILD)) return false;
+    {
+        const std::wstring_view cls = win->control_class_name();
+        if (cls.size() != 6) return false;
+        for (usize i = 0; i < 6; ++i) {
+            wchar_t c = cls[i];
+            if (c >= L'A' && c <= L'Z') c = static_cast<wchar_t>(c - L'A' + L'a');
+            if (c != L"button"[i]) return false;
+        }
+    }
+    const u32 type = win->style & kBsTypeMask;
+    const bool radio = type == kBsRadioButton || type == kBsAutoRadioButton;
+    const bool three = type == kBs3State || type == kBsAuto3State;
+    if (!(radio || three || type == kBsCheckBox || type == kBsAutoCheckBox) || (win->style & kBsPushLike)) {
+        return false;
+    }
+    PaintStruct ps{};
+    const u64 hdc = supplied_dc != 0 ? supplied_dc : m_paint_mgr->begin_paint(static_cast<u64>(hwnd), ps);
+    if (hdc == 0) return false;
+    const auto dc = static_cast<Handle>(hdc);
+    const i32 cw = win->client_rect.width(), ch = win->client_rect.height();
+    const u32 style = win->style;
+    const bool enabled = win->enabled;  // EnableWindow's state (WS_DISABLED is its creation form)
+    const windowing::HWND parent = win->parent;
+    const u64 font = win->hfont;
+    const std::wstring text = win->title;
+    // The button's own surface starts clear (the parent shows through, as
+    // under a Windows button), also when a subclass did BeginPaint itself and
+    // forwards WM_PAINT with that DC; a memory or print DC is drawn as is.
+    if (supplied_dc == 0 || m_gdi_mgr->window_from_dc(dc) == static_cast<Handle>(hwnd)) {
+        m_gdi_mgr->clear_window_framebuffer(static_cast<u64>(hwnd));
+    }
+    if (font != 0) (void)m_gdi_mgr->select_object(dc, static_cast<Handle>(font));
+    // The parent's background first, as the themed button does
+    // (DrawThemeParentBackground: WM_ERASEBKGND then WM_PRINTCLIENT to the
+    // parent, offset to the button). radio_repaint_probe (interactive, x86 =
+    // x64): a v6 radio on a NULL_BRUSH parent shows the parent's background
+    // and repaints idempotently. Without v6 Windows leaves the old pixels
+    // there (a hollow brush smears on repaint); here the button's surface is
+    // its own layer, so the parent's background is what a first paint shows
+    // and the host glyph (alpha-blended) needs an opaque background.
+    if (parent != windowing::NULL_HWND) {
+        i32 vx = 0, vy = 0;
+        (void)m_gdi_mgr->get_viewport_org(dc, vx, vy);
+        (void)m_gdi_mgr->set_viewport_org(dc, vx - win->rect.left, vy - win->rect.top);
+        (void)m_msgsend_mgr->send_message(parent, 0x0014, hdc, 0);  // WM_ERASEBKGND
+        if (m_hwnd_mgr.find(hwnd) != nullptr) {
+            (void)m_msgsend_mgr->send_message(parent, 0x0318, hdc, 4);  // WM_PRINTCLIENT(PRF_CLIENT)
+        }
+        if (m_hwnd_mgr.find(hwnd) == nullptr) return true;
+        (void)m_gdi_mgr->set_viewport_org(dc, vx, vy);
+    }
+    // Then the parent's WM_CTLCOLORSTATIC brush and text colour. A solid
+    // brush, a system colour brush (GetSysColorBrush, DXSETUP's COLOR_WINDOW)
+    // included, fills the button ("white": idempotent, box centre white); a
+    // hollow brush leaves the background.
+    (void)m_gdi_mgr->set_text_color(dc, sys_colors::get(8));  // COLOR_WINDOWTEXT
+    (void)m_gdi_mgr->set_bk_color(dc, sys_colors::get(15));   // COLOR_BTNFACE
+    const u64 brush = parent != windowing::NULL_HWND
+        ? m_msgsend_mgr->send_message(parent, kWmCtlColorStatic, hdc, static_cast<u64>(hwnd)) : 0;
+    if (m_hwnd_mgr.find(hwnd) == nullptr) return true;
+    if (brush != 0) {
+        u32 colour = 0;
+        if (m_gdi_mgr->brush_fill_color(dc, static_cast<Handle>(brush), colour)) {
+            (void)m_gdi_mgr->fill_rect_gdi(dc, 0, 0, cw, ch, colour);
+        } else if (const auto sys = sys_colors::from_brush(brush)) {
+            (void)m_gdi_mgr->fill_rect_gdi(dc, 0, 0, cw, ch, *sys);
+        } else {
+            (void)m_gdi_mgr->fill_rect_with_brush(dc, 0, 0, cw, ch, static_cast<Handle>(brush));
+        }
+    }
+    const u64 state = m_msgsend_mgr->send_message(hwnd, kBmGetState, 0, 0);
+    // The box.
+    const bool left_text = (style & kBsLeftText) != 0;
+    const i32 box_x = left_text ? std::max(0, cw - kBox) : 0;
+    i32 box_y = (ch - kBox) / 2;
+    if ((style & kBsVAlignMask) == kBsTop) box_y = 0;
+    else if ((style & kBsVAlignMask) == kBsBottom) box_y = std::max(0, ch - kBox);
+    Rect box{box_x, std::max(0, box_y), box_x + kBox, std::max(0, box_y) + kBox};
+    // Without comctl32 v6 the radio circle is 12x12 at (1, 0) of the box
+    // ("radio_serial" v5: box_x 1..12, box_y 0..11).
+    if (radio && !m_msgsend_mgr->common_controls_v6()) box = Rect{box.left + 1, box.top, box.right, box.bottom - 1};
+    u32 dfcs = radio ? kDfcsButtonRadio : (three ? kDfcsButton3State : kDfcsButtonCheck);
+    if ((state & (kBstChecked | kBstIndeterminate)) != 0) dfcs |= kDfcsChecked;
+    if (three && (state & kBstIndeterminate) != 0) dfcs = kDfcsButton3State | kDfcsChecked;
+    if ((state & kBstPushed) != 0) dfcs |= kDfcsPushed;
+    if (!enabled) dfcs |= kDfcsInactive;
+    (void)user_draw::draw_frame_control(*m_gdi_mgr, dc, box, kDfcButton, dfcs);
+    // The label.
+    const i32 text_offset = m_msgsend_mgr->common_controls_v6() ? 16 : 18;
+    i32 left = left_text ? 0 : text_offset;
+    i32 right = left_text ? std::max(0, cw - kBox - (text_offset - kBox)) : cw;
+    i32 top = 0, bottom = ch;
+    u32 format = (style & kBsMultiLine) ? kDtWordBreak : (kDtSingleLine | kDtVCenter);
+    switch (style & kBsHAlignMask) {
+    case kBsCenter: format |= kDtCenter; break;
+    case kBsRight: format |= kDtRight; break;
+    case kBsLeft: default: format |= kDtLeft; break;  // BS_LEFTTEXT too ("check_lefttext" text at x 0)
+    }
+    if (!(style & kBsMultiLine)) {
+        if ((style & kBsVAlignMask) == kBsTop) format &= ~kDtVCenter;
+        else if ((style & kBsVAlignMask) == kBsBottom) format = (format & ~kDtVCenter) | kDtBottom;
+    }
+    (void)m_gdi_mgr->set_bk_mode(dc, 1);  // TRANSPARENT
+    if (!enabled) (void)m_gdi_mgr->set_text_color(dc, sys_colors::get(17));  // COLOR_GRAYTEXT
+    (void)m_gdi_mgr->draw_text(dc, wstring_to_utf8(text), left, top, right, bottom, format);
+    if (supplied_dc == 0) (void)m_paint_mgr->end_paint(static_cast<u64>(hwnd), ps);
+    return true;
+}
+
+bool User32ExtManager::paint_command_link(windowing::HWND hwnd, u64 supplied_dc) {
+    // BS_COMMANDLINK / BS_DEFCOMMANDLINK with comctl32 v6 (command_link.hpp):
+    // the parent's WM_CTLCOLORBTN brush, then the state's frame, the glyph,
+    // the title and the note.
+    constexpr u32 kWmCtlColorBtn = 0x135, kWmQueryUiState = 0x0129, kUisfHideFocus = 1, kUisfHideAccel = 2;
+    constexpr u32 kBmGetState = 0xF2, kBstPushed = 4, kBstFocus = 8, kBstHot = 0x200;
+    if (!m_gdi_mgr || !m_paint_mgr || !m_msgsend_mgr || !m_msgsend_mgr->common_controls_v6()) return false;
+    windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
+    if (win == nullptr || win->wndproc != 0 || !(win->style & windowing::WS::CHILD)) return false;
+    const u32 type = win->style & 0xF;
+    if (type != 0xE && type != 0xF) return false;
+    {
+        const std::wstring_view cls = win->control_class_name();
+        if (cls.size() != 6) return false;
+        for (usize i = 0; i < 6; ++i) {
+            wchar_t c = cls[i];
+            if (c >= L'A' && c <= L'Z') c = static_cast<wchar_t>(c - L'A' + L'a');
+            if (c != L"button"[i]) return false;
+        }
+    }
+    PaintStruct ps{};
+    const u64 hdc = supplied_dc != 0 ? supplied_dc : m_paint_mgr->begin_paint(static_cast<u64>(hwnd), ps);
+    if (hdc == 0) return false;
+    const auto dc = static_cast<Handle>(hdc);
+    const i32 cw = win->client_rect.width(), ch = win->client_rect.height();
+    const bool enabled = win->enabled;
+    const windowing::HWND parent = win->parent;
+    std::u16string window_text;
+    for (wchar_t c : win->title) window_text.push_back(static_cast<char16_t>(c));
+    std::u16string note;
+    bool shield = false;
+    (void)m_msgsend_mgr->command_link_extras(hwnd, note, shield);
+    if (supplied_dc == 0) m_gdi_mgr->clear_window_framebuffer(static_cast<u64>(hwnd));
+    const u64 brush = parent != windowing::NULL_HWND
+        ? m_msgsend_mgr->send_message(parent, kWmCtlColorBtn, hdc, static_cast<u64>(hwnd)) : 0;
+    if (m_hwnd_mgr.find(hwnd) == nullptr) return true;
+    if (brush != 0) (void)m_gdi_mgr->fill_rect_with_brush(dc, 0, 0, cw, ch, static_cast<Handle>(brush));
+    const u64 state = m_msgsend_mgr->send_message(hwnd, kBmGetState, 0, 0);
+    const u64 ui = m_msgsend_mgr->send_message(hwnd, kWmQueryUiState, 0, 0);
+    command_link::PaintState paint;
+    using S = command_link::State;
+    paint.state = !enabled ? S::Disabled
+                : (state & kBstPushed) ? S::Pressed
+                : (state & kBstHot) ? S::Hot
+                : type == 0xF ? S::Defaulted : S::Normal;
+    paint.shield = shield;
+    paint.focus_rect = (state & kBstFocus) != 0 && (ui & kUisfHideFocus) == 0;
+    paint.hide_prefix = (ui & kUisfHideAccel) != 0;
+    command_link::paint(*m_gdi_mgr, m_gdi_mgr->cocoa_bridge(), dc, cw, ch,
+                        command_link::split(window_text, note), paint);
+    if (supplied_dc == 0) (void)m_paint_mgr->end_paint(static_cast<u64>(hwnd), ps);
+    return true;
 }
 
 void User32ExtManager::call_window_proc_values(
@@ -271,7 +677,7 @@ void User32ExtManager::call_window_proc_values(
                          static_cast<unsigned long long>(chain_to));
             lpPrevWndFunc = static_cast<GuestAddr>(chain_to);
         } else {
-            // No original to chain to — return 0 as DefWindowProc
+            // No original to chain to -- return 0 as DefWindowProc
             VITREO_TRACE( "[user32_ext] CallWindowProc: self-call detected "
                          "(proc=0x%llx == wndproc), no original, returning 0\n",
                          static_cast<unsigned long long>(lpPrevWndFunc));
@@ -281,6 +687,9 @@ void User32ExtManager::call_window_proc_values(
     }
 
     const auto* base_class = find_system_class_by_wndproc(lpPrevWndFunc);
+    // The dialog class has no native control to bind: its procedure is
+    // DefDlgProc, which handles WM_NCCREATE as DefWindowProc does.
+    if (base_class && base_class->name == L"#32770") base_class = nullptr;
     if (base_class && msg == windowing::WM::NCCREATE) {
         // Mixed caller/base encodings need Windows code-page conversion of
         // the CREATESTRUCT strings. Do not claim successful initialization
@@ -299,6 +708,19 @@ void User32ExtManager::call_window_proc_values(
         return;
     }
 
+    if (!base_class && msg == windowing::WM::NCCREATE && win && win->native_control_class.empty() &&
+        is_module_native_class_proc(static_cast<u64>(lpPrevWndFunc))) {
+        // CallWindowProc of a DLL-registered class's procedure (Msftedit's
+        // RichEditWndProc, from GetClassInfo of RICHEDIT50W) by a superclass:
+        // that class's procedure initializes the window.
+        const std::wstring module_class = module_native_class_name(static_cast<u64>(lpPrevWndFunc));
+        if (!ascii_iequals(win->class_name, module_class)) {
+            const bool initialized = m_system_control_initializer &&
+                m_system_control_initializer(m, hwnd, module_class, lParam, ansi);
+            m.set_return(initialized ? 1u : 0u);
+            return;
+        }
+    }
     if (!base_class && msg == windowing::WM::NCCREATE &&
         is_native_control_wndproc(static_cast<u64>(lpPrevWndFunc))) {
         // Generic hosted controls already have their real backing before
@@ -313,6 +735,16 @@ void User32ExtManager::call_window_proc_values(
         const bool initialized = native_owner && lParam != 0 &&
             m.memory().read_bytes(static_cast<GuestAddr>(lParam), create.data(), bytes).is_ok() &&
             m_host.has_control_view(hwnd);
+        if (!initialized && !native_owner) {
+            // A window of another class forwarding its creation to a native
+            // control's procedure, with no class named to bind it to.
+            static std::once_flag once;
+            std::call_once(once, [] {
+                std::fprintf(stderr, "[vitreo] UNIMPLEMENTED user32!CallWindowProc: WM_NCCREATE of a superclass "
+                                     "through a native control procedure with no base class\n");
+            });
+            set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
+        }
         m.set_return(initialized ? 1u : 0u);
         return;
     }
@@ -322,156 +754,7 @@ void User32ExtManager::call_window_proc_values(
     // guest code re-enters this function and drops the message. Run the
     // base control behavior here, including EM_STREAMIN on a subclassed edit.
     if (base_class || is_native_control_wndproc(static_cast<u64>(lpPrevWndFunc))) {
-        if (m_msgsend_mgr &&
-            m_msgsend_mgr->dispatch_marshaled_control(
-                m, hwnd, msg, wParam, lParam, ansi, /*force_native=*/true)) {
-            VITREO_TRACE(
-                "[user32_ext] CallWindowProc: native control hwnd=0x%x msg=0x%x "
-                "ansi=%d -> handled\n",
-                hwnd, msg, ansi ? 1 : 0);
-            return;
-        }
-        if (m_msgsend_mgr && msg == windowing::WM::SETTEXT && lParam != 0) {
-            std::wstring ws;
-            if (ansi) {
-                auto str_res =
-                    m.read_ansi_string(static_cast<GuestAddr>(lParam));
-                if (str_res.is_ok()) {
-                    ws = utf8_to_wstring(str_res.value());
-                }
-            } else {
-                auto str_res =
-                    m.read_wide_string(static_cast<GuestAddr>(lParam));
-                if (str_res.is_ok()) {
-                    ws = utf8_to_wstring(str_res.value());
-                }
-            }
-            if (auto* w = m_hwnd_mgr.find(hwnd)) {
-                w->title = ws;
-            }
-            (void)m_msgsend_mgr->set_control_text(hwnd, ws);
-            m.set_return(1u);
-            return;
-        }
-        // WM_GETTEXT / WM_GETTEXTLENGTH through the class procedure (VCL's
-        // TEdit.Text reaches the EDIT proc this way). Learn WM_GETTEXT:
-        // wParam = buffer size in characters including the NUL; copies at
-        // most wParam-1 characters, NUL-terminates, returns the count copied.
-        // WM_GETTEXTLENGTH: the length in characters (bytes for the A form).
-        if (m_msgsend_mgr &&
-            (msg == windowing::WM::GETTEXT ||
-             msg == windowing::WM::GETTEXTLENGTH)) {
-            std::wstring text;
-            if (m_msgsend_mgr->bridge().has_control_view(hwnd)) {
-                text = m_msgsend_mgr->get_control_text(hwnd);
-            } else if (const auto* w = m_hwnd_mgr.find(hwnd)) {
-                text = w->title;
-            }
-            const std::string ansi_text_bytes =
-                ansi ? ansi_text::to_ansi(text) : std::string{};
-            const u32 len = ansi ? static_cast<u32>(ansi_text_bytes.size())
-                                 : static_cast<u32>(text.size());
-            if (msg == windowing::WM::GETTEXTLENGTH) {
-                m.set_return(static_cast<u64>(len));
-                return;
-            }
-            const u32 max_count = static_cast<u32>(wParam);
-            if (max_count == 0 || lParam == 0) {
-                m.set_return(0u);
-                return;
-            }
-            const GuestAddr buf = static_cast<GuestAddr>(lParam);
-            const u32 n = std::min(len, max_count - 1);
-            for (u32 i = 0; i < n; ++i) {
-                if (ansi) {
-                    (void)m.write_u8(buf + i, static_cast<u8>(ansi_text_bytes[i]));
-                } else {
-                    (void)m.write_u16(buf + i * 2, static_cast<u16>(text[i]));
-                }
-            }
-            if (ansi) {
-                (void)m.write_u8(buf + n, 0);
-            } else {
-                (void)m.write_u16(buf + n * 2, 0);
-            }
-            m.set_return(static_cast<u64>(n));
-            return;
-        }
-        // Each time the control draws it asks its parent for its colours.
-        if (msg == windowing::WM::PAINT) request_control_colors(hwnd);
-        // BS_OWNERDRAW / SS_OWNERDRAW: the class proc's WM_PAINT sends
-        // WM_DRAWITEM to the parent, which does all of the drawing.
-        if (msg == windowing::WM::PAINT && m_paint_mgr && m_msgsend_mgr) {
-            auto* win = m_hwnd_mgr.find(hwnd);
-            const u32 ctl_type = win ? owner_draw_type(*win) : 0;
-            if (win && ctl_type != 0 && win->parent != windowing::NULL_HWND) {
-                OwnerDrawScratch scratch(m.memory());
-                const GuestAddr dis = scratch.address;
-                if (dis == 0) {
-                    m.set_return(0);
-                    return;
-                }
-                PaintStruct ps{};
-                const u64 hdc =
-                    m_paint_mgr->begin_paint(static_cast<u64>(hwnd), ps);
-                if (hdc != 0) {
-                    const i32 cw =
-                        win->client_rect.right - win->client_rect.left;
-                    const i32 ch =
-                        win->client_rect.bottom - win->client_rect.top;
-                    const bool wide = m.cpu_is_64bit();
-                    const auto& layout = wide ? detail::draw_item_layout64 : detail::draw_item_layout32;
-                    for (u32 off = 0; off < layout.size; off += 4) {
-                        (void)m.write_u32(dis + off, 0);
-                    }
-                    (void)m.write_u32(dis + layout.CtlType, ctl_type);
-                    (void)m.write_u32(dis + layout.CtlID, win->ctrl_id);
-                    (void)m.write_u32(dis + layout.itemAction, kOdaDrawEntire);
-                    (void)m.write_u32(dis + layout.itemState, win->enabled ? 0u : kOdsDisabled);
-                    if (wide) {
-                        (void)m.write_u64(dis + layout.hwndItem, hwnd);
-                        (void)m.write_u64(dis + layout.hDC, hdc);
-                    } else {
-                        (void)m.write_u32(dis + layout.hwndItem, static_cast<u32>(hwnd));
-                        (void)m.write_u32(dis + layout.hDC, static_cast<u32>(hdc));
-                    }
-                    (void)m.write_u32(dis + layout.rcItem_right, static_cast<u32>(cw));
-                    (void)m.write_u32(dis + layout.rcItem_bottom, static_cast<u32>(ch));
-                    VITREO_TRACE(
-                        "[ownerdraw] WM_DRAWITEM hwnd=0x%x parent=0x%x id=%u "
-                        "type=%u hdc=0x%llx rc=%dx%d\n",
-                        hwnd, win->parent, win->ctrl_id, ctl_type,
-                        static_cast<unsigned long long>(hdc), cw, ch);
-                    // On Windows an owner-draw control paints into the
-                    // dialog's own surface, so whatever the parent's handler
-                    // leaves untouched keeps showing the dialog background —
-                    // for a skinned installer, its artwork. Vitreo gives the
-                    // control a private framebuffer that SoftBitmap::resize
-                    // fills with opaque white, which would punch a white
-                    // rectangle through that artwork wherever the handler only
-                    // draws a label. Start it fully transparent instead so the
-                    // untouched pixels composite away.
-                    if (m_gdi_mgr) {
-                        m_gdi_mgr->clear_window_framebuffer(
-                            static_cast<u64>(hwnd));
-                    }
-                    m_msgsend_mgr->send_message(
-                        win->parent, kWmDrawItem,
-                        static_cast<u64>(win->ctrl_id),
-                        static_cast<u64>(dis));
-                    // EndPaint flushes the control's framebuffer to its Cocoa
-                    // overlay, which is what makes the parent's drawing show.
-                    (void)m_paint_mgr->end_paint(static_cast<u64>(hwnd), ps);
-                    m.set_return(0);
-                    return;
-                }
-            }
-        }
-        VITREO_TRACE(
-            "[user32_ext] CallWindowProc: native control hwnd=0x%x msg=0x%x "
-            "unhandled -> 0\n",
-            hwnd, msg);
-        m.set_return(0);
+        call_native_control_class_proc(m, hwnd, msg, wParam, lParam, ansi);
         return;
     }
 
@@ -522,686 +805,4 @@ void User32ExtManager::call_window_proc_values(
     m.set_return(result);
 }
 
-void User32ExtManager::impl_GetDC(Marshaler& m) {
-    auto hwnd = static_cast<u64>(m.arg(0));
-    // A handle that is not a window: NULL, error untouched ("GetDC(bad)=NULL").
-    if (hwnd != 0 && m_paint_mgr != nullptr && !m_paint_mgr->is_window(hwnd)) {
-        m.set_return(0u);
-        return;
-    }
-    if (m_gdi_mgr) {
-        auto h = m_gdi_mgr->get_dc(static_cast<Handle>(hwnd));
-        // Attribute the call to guest code. GetDC is a common-DC cache on
-        // Windows, so an unbalanced caller is a leak that must eventually fail
-        // rather than hand out unlimited DCs; the caller RVA names the loop.
-        if (::vitreo::detail::g_trace_enabled) {
-            u64 caller_ret = 0;
-            if (auto* cpu = m.cpu()) {
-                auto r = m.memory().read_u32(cpu->sp());
-                if (r.is_ok()) caller_ret = static_cast<u64>(r.value());
-            }
-            VITREO_TRACE( "[user32_ext] GetDC(0x%llx) → GdiManager hdc=0x%x caller_ret=0x%llx\n",
-                         hwnd, h, static_cast<unsigned long long>(caller_ret));
-        }
-        m.set_return(static_cast<u64>(h));
-    } else {
-        VITREO_TRACE( "[user32_ext] GetDC stub → 0xDC000001\n");
-        m.set_return(0xDC000001);
-    }
-}
-
-void User32ExtManager::impl_WindowFromDC(Marshaler& m) {
-    const Handle hdc = static_cast<Handle>(m.arg(0));
-    const Handle hwnd = m_gdi_mgr ? m_gdi_mgr->window_from_dc(hdc) : 0;
-    VITREO_TRACE("[user32_ext] WindowFromDC(0x%x) -> 0x%x\n", hdc, hwnd);
-    m.set_return(static_cast<u64>(hwnd));
-}
-
-void User32ExtManager::impl_GetDCEx(Marshaler& m) {
-    // HDC GetDCEx(HWND hWnd, HRGN hrgnClip, DWORD flags)
-    // Vitreo's GDI does not implement per-DC clip regions or the DCX_* caching
-    // flags, so this returns the same window DC as GetDC. The stdcall arity
-    // is 12 bytes: leaving the three arguments on the stack corrupts the
-    // caller.
-    auto hwnd = static_cast<u64>(m.arg(0));
-    (void)m.arg(1); // hrgnClip — clip region not modeled
-    u32 flags = static_cast<u32>(m.arg(2));
-    if (hwnd != 0 && m_paint_mgr != nullptr && !m_paint_mgr->is_window(hwnd)) {
-        m.set_return(0u);
-        return;
-    }
-    if (m_gdi_mgr) {
-        auto h = m_gdi_mgr->get_dc(static_cast<Handle>(hwnd));
-        VITREO_TRACE("[user32_ext] GetDCEx(0x%llx, flags=0x%x) → hdc=0x%x\n",
-                     hwnd, flags, h);
-        m.set_return(static_cast<u64>(h));
-    } else {
-        m.set_return(0xDC000001);
-    }
-}
-
-void User32ExtManager::impl_SetSysColors(Marshaler& m) {
-    // BOOL SetSysColors(int cElements, const INT* lpaElements,
-    //                   const COLORREF* lpaRgbValues)
-    // Record the overrides so GetSysColor reflects them. Prior to this the
-    // missing-export stub returned 0xFFFFFFFF without popping its 12 bytes of
-    // arguments, corrupting the caller's stack.
-    i32 count = static_cast<i32>(m.arg(0));
-    GuestAddr elements = m.arg_ptr(1);
-    GuestAddr rgb_values = m.arg_ptr(2);
-    if (count < 0) count = 0;
-    if (count > 64) count = 64; // sanity clamp
-    u32 applied = 0;
-    if (elements && rgb_values) {
-        for (i32 i = 0; i < count; ++i) {
-            auto idx = m.read_u32(elements + static_cast<u32>(i) * 4);
-            auto rgb = m.read_u32(rgb_values + static_cast<u32>(i) * 4);
-            if (idx.is_ok() && rgb.is_ok()) {
-                sys_colors::set(idx.value(), rgb.value());
-                ++applied;
-            }
-        }
-    }
-    VITREO_TRACE("[user32_ext] SetSysColors(count=%d) → applied %u overrides\n",
-                 count, applied);
-    m.set_return(1); // TRUE
-}
-
-windowing::Rect User32ExtManager::guest_virtual_screen_rect() const {
-    // Exclusive / virtual fullscreen collapses the guest desktop to one
-    // monitor at (0,0)-(W,H). Match GetMonitorInfo / EnumDisplaySettings
-    // CURRENT so layout code does not mix host multi-monitor bounds with
-    // the remapped SM_CX/CYSCREEN values.
-    if (m_virtual_display_width > 0 && m_virtual_display_height > 0) {
-        return windowing::Rect{0, 0, m_virtual_display_width,
-                               m_virtual_display_height};
-    }
-    const auto desk = m_host.get_virtual_desktop_info();
-    return windowing::Rect{desk.origin_x, desk.origin_y,
-                           desk.origin_x + desk.width,
-                           desk.origin_y + desk.height};
-}
-
-// GetSystemMetrics: desktop/system_metrics.cpp.
-
-void User32ExtManager::impl_IsWindow(Marshaler& m) {
-    auto hwnd = static_cast<windowing::HWND>(m.arg(0));
-    // Windows IsWindow is process-global for HWNDs. Guest processes are
-    // separate host processes, so a published HWND owned by a peer still
-    // answers TRUE. Callers gate StretchDIBits present on IsWindow.
-    bool valid = m_hwnd_mgr.is_valid(hwnd) ||
-                 ipc::hwnd_registry_is_window(static_cast<u32>(hwnd));
-    m.set_return(valid ? 1u : 0u);
-}
-
-// ---------------------------------------------------------------------------
-// Window longs: GetWindowLong(Ptr)A/W and SetWindowLong(Ptr)A/W.
-//
-// Contract: Microsoft Learn GetWindowLongPtrW / SetWindowLongPtrW and the
-// winuser.h index constants. What Learn leaves open is measured in
-// tools/oracle_probe/s1win_api_probe.c ("-- window longs") and
-// s1win_style_probe.c: invalid indices fail with ERROR_INVALID_INDEX, a
-// positive index is valid while index + size <= cbWndExtra (unaligned is
-// fine), the 32-bit functions on x64 reject GWL_WNDPROC/GWL_HINSTANCE/
-// GWL_HWNDPARENT, and success never touches the last error.
-// ---------------------------------------------------------------------------
-
-namespace {
-
-constexpr i32 kGwlWndProc    = -4;
-constexpr i32 kGwlHInstance  = -6;
-constexpr i32 kGwlHwndParent = -8;
-constexpr i32 kGwlId         = -12;
-constexpr i32 kGwlStyle      = -16;
-constexpr i32 kGwlExStyle    = -20;
-constexpr i32 kGwlUserData   = -21;
-
-constexpr u32 kWsExDlgModalFrame = 0x00000001u;
-constexpr u32 kWsExTopmost       = 0x00000008u;
-constexpr u32 kWsExWindowEdge    = 0x00000100u;
-constexpr u32 kWsExStaticEdge    = 0x00020000u;
-constexpr u32 kWsExNoRedirectionBitmap = 0x00200000u;
-/// Extended-style bits SetWindowLong(GWL_EXSTYLE) drops without an error
-/// (measured bit by bit, s1win_style_probe "-- exstyle bits": the bits
-/// CreateWindowEx rejects, plus 0x800).
-constexpr u32 kWsExDroppedOnSet  = 0xF5808000u | 0x00000800u;
-
-constexpr u32 kWmStyleChanging = 0x007C;
-constexpr u32 kWmStyleChanged  = 0x007D;
-
-bool top_level_window(const windowing::WindowData& win) {
-    return win.parent == windowing::HWND_DESKTOP ||
-           win.parent == windowing::NULL_HWND ||
-           win.parent == windowing::HWND_MESSAGE || win.is_message_only;
-}
-
-/// WS_EX_WINDOWEDGE is derived from the frame, never stored as asked
-/// (measured, s1win_style_probe "-- setwindowlong style transitions" and
-/// "-- setwindowlong exstyle").
-u32 derive_window_edge(u32 style, u32 ex_style) {
-    const bool edge = (ex_style & kWsExDlgModalFrame) != 0 ||
-        ((style & (windowing::WS::DLGFRAME | windowing::WS::THICKFRAME)) != 0 &&
-         (ex_style & kWsExStaticEdge) == 0);
-    return edge ? (ex_style | kWsExWindowEdge) : (ex_style & ~kWsExWindowEdge);
-}
-
-u64 read_extra(const windowing::WindowData& win, i32 off, u32 size) {
-    u64 v = 0;
-    for (u32 i = 0; i < size; ++i) {
-        v |= static_cast<u64>(win.extra_bytes[static_cast<usize>(off) + i]) << (8 * i);
-    }
-    return v;
-}
-
-u64 write_extra(windowing::WindowData& win, i32 off, u64 value, u32 size) {
-    u64 prev = 0;
-    for (u32 i = 0; i < size; ++i) {
-        const usize at = static_cast<usize>(off) + i;
-        prev |= static_cast<u64>(win.extra_bytes[at]) << (8 * i);
-        win.extra_bytes[at] = static_cast<u8>((value >> (8 * i)) & 0xFFu);
-    }
-    return prev;
-}
-
-bool extra_in_range(const windowing::WindowData& win, i32 index, u32 size) {
-    return index >= 0 &&
-           static_cast<u64>(index) + size <= static_cast<u64>(win.extra_bytes.size());
-}
-
-} // namespace
-
-bool User32ExtManager::window_long_index_valid(i32 index, bool ptr_api) const {
-    if (index == kGwlStyle || index == kGwlExStyle || index == kGwlUserData ||
-        index == kGwlId) {
-        return true;
-    }
-    if (index == kGwlWndProc || index == kGwlHInstance || index == kGwlHwndParent) {
-        // winuser.h defines GWL_WNDPROC/GWL_HINSTANCE/GWL_HWNDPARENT only for
-        // !_WIN64; the 32-bit functions reject them on x64 (measured,
-        // gwl_wndproc_minus4_nonzero et al.).
-        return ptr_api || !m_is_64bit;
-    }
-    return false;
-}
-
-u64 User32ExtManager::window_menu(windowing::HWND hwnd) const {
-    auto it = m_window_menus.find(hwnd);
-    return it == m_window_menus.end() ? 0 : it->second;
-}
-
-void User32ExtManager::window_long_get(Marshaler& m, bool ptr_api, bool ansi) {
-    (void)ansi;  // A/W wndproc handle translation is not modelled (see report)
-    const auto hwnd = static_cast<windowing::HWND>(m.arg(0));
-    const i32 index = static_cast<i32>(m.arg(1));
-    const u32 size = (ptr_api && m_is_64bit) ? 8u : 4u;
-    const windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
-    if (!win) {
-        set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
-        m.set_return(0u);
-        return;
-    }
-    u64 value = 0;
-    if (index >= 0) {
-        const u32 ptr = m_is_64bit ? 8u : 4u;
-        if (win->is_dialog && index == 0) {
-            value = win->msg_result;                    // DWLP_MSGRESULT
-        } else if (win->is_dialog && static_cast<u32>(index) == ptr) {
-            value = win->dlgproc;                       // DWLP_DLGPROC
-        } else if (extra_in_range(*win, index, size)) {
-            value = read_extra(*win, index, size);
-        } else {
-            set_last_error(user32_errors::ERROR_INVALID_INDEX);
-            m.set_return(0u);
-            return;
-        }
-    } else if (!window_long_index_valid(index, ptr_api)) {
-        set_last_error(user32_errors::ERROR_INVALID_INDEX);
-        m.set_return(0u);
-        return;
-    } else {
-        switch (index) {
-        case kGwlStyle:    value = win->style; break;
-        case kGwlExStyle:  value = win->ex_style; break;
-        case kGwlUserData: value = win->user_data; break;
-        case kGwlWndProc:  value = effective_wndproc(*win); break;
-        case kGwlHInstance: value = win->hinstance; break;
-        case kGwlHwndParent:
-            // A child reports its parent, a top-level window its owner
-            // (Learn: GetWindowLongPtrW, GWLP_HWNDPARENT; measured
-            // gwlp_hwndparent_is_owner / gwlp_hwndparent_child_is_parent).
-            value = (win->style & windowing::WS::CHILD) != 0 && !top_level_window(*win)
-                ? static_cast<u64>(win->parent)
-                : (win->is_message_only ? static_cast<u64>(win->parent)
-                                        : static_cast<u64>(win->owner));
-            break;
-        case kGwlId:
-            // A top-level window's GWL_ID is its menu handle (measured,
-            // gwlp_id_toplevel_with_menu).
-            value = top_level_window(*win) ? window_menu(hwnd)
-                                           : static_cast<u64>(win->ctrl_id);
-            break;
-        default: break;
-        }
-    }
-    if (size == 4) value &= 0xFFFFFFFFull;
-    VITREO_TRACE("[user32_ext] GetWindowLong%s%c(hwnd=0x%x, %d) -> 0x%llx\n",
-                 ptr_api ? "Ptr" : "", ansi ? 'A' : 'W', hwnd, index,
-                 static_cast<unsigned long long>(value));
-    m.set_return(value);
-}
-
-bool User32ExtManager::change_window_style(windowing::HWND hwnd, bool ex,
-                                           u32 requested, u32& previous) {
-    windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
-    if (!win) return false;
-    previous = ex ? win->ex_style : win->style;
-    u32 proposed = requested;
-    if (ex) {
-        // WS_EX_NOREDIRECTIONBITMAP can only be given at creation (measured:
-        // ERROR_INVALID_PARAMETER, nothing changes, return 0).
-        if ((requested & kWsExNoRedirectionBitmap) != 0 &&
-            (previous & kWsExNoRedirectionBitmap) == 0) {
-            set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-            return false;
-        }
-        proposed &= ~kWsExDroppedOnSet;
-        // WS_EX_TOPMOST follows the Z order; only SetWindowPos changes it.
-        proposed = (proposed & ~kWsExTopmost) | (previous & kWsExTopmost);
-        proposed = derive_window_edge(win->style, proposed);
-    } else if (top_level_window(*win)) {
-        // Every top-level window keeps WS_CLIPSIBLINGS (measured).
-        proposed |= windowing::WS::CLIPSIBLINGS;
-    }
-
-    // WM_STYLECHANGING / WM_STYLECHANGED carry a STYLESTRUCT the procedure
-    // may edit (Learn: WM_STYLECHANGING, "styleNew ... can be changed").
-    const u64 which = static_cast<u64>(static_cast<i64>(ex ? kGwlExStyle : kGwlStyle));
-    auto frame = m_thread_scratch.reserve(8);
-    const GuestAddr ss = frame.address();
-    const bool send = ss != 0 && m_msgsend_mgr != nullptr && win->wndproc != 0;
-    if (send) {
-        // WM_STYLECHANGING shows the caller's value as given; USER's own
-        // adjustments (WS_CLIPSIBLINGS, WS_EX_TOPMOST, WS_EX_WINDOWEDGE) are
-        // applied afterwards and appear in WM_STYLECHANGED (measured,
-        // s1win_msgseq_probe setwindowlong_style_hidden: CHANGING 80800000,
-        // CHANGED 84800000; setwindowlong_exstyle_topmost_bit: 88 then 80).
-        (void)m_memory.write_u32(ss + 0, previous);
-        (void)m_memory.write_u32(ss + 4, requested);
-        (void)m_msgsend_mgr->send_message(hwnd, kWmStyleChanging, which, ss);
-        const u32 edited = m_memory.read_u32(ss + 4).value_or(requested);
-        win = m_hwnd_mgr.find(hwnd);
-        if (!win) return true;
-        if (edited != requested) {
-            proposed = edited;
-            if (ex) proposed &= ~kWsExDroppedOnSet;
-        }
-    }
-    u32 final_value=proposed;bool visibility_changed=false;
-    const auto geometry=m_hwnd_mgr.update_geometry(hwnd,[&](auto& data) {
-        if(ex) {
-            final_value=(final_value&~kWsExTopmost)|(data.ex_style&kWsExTopmost);
-            final_value=derive_window_edge(data.style,final_value);data.ex_style=final_value;
-        } else {
-            if(top_level_window(data))final_value|=windowing::WS::CLIPSIBLINGS;
-            data.style=final_value;
-            const bool now_visible=(final_value&windowing::WS::VISIBLE)!=0;
-            visibility_changed=data.visible!=now_visible;data.visible=now_visible;
-            data.enabled=(final_value&windowing::WS::DISABLED)==0;
-            data.minimized=(final_value&windowing::WS::MINIMIZE)!=0;
-            data.maximized=(final_value&windowing::WS::MAXIMIZE)!=0;
-            data.ex_style=derive_window_edge(final_value,data.ex_style);
-        }
-    });
-    if(!geometry)return true;
-    if(visibility_changed)ipc::hwnd_registry_set_visible(static_cast<u32>(hwnd),geometry->visible);
-    if(!ex)m_hwnd_mgr.child_style_changed(hwnd,previous);
-    ipc::hwnd_registry_scene_changed();
-    // Learn (SetLayeredWindowAttributes): clearing WS_EX_LAYERED ends the
-    // window's layering; setting it again starts from nothing.
-    constexpr u32 kWsExLayered = 0x00080000u;
-    if (ex && (previous & kWsExLayered) != 0 && (final_value & kWsExLayered) == 0) {
-        layered_style_cleared(hwnd);
-    }
-    if (send) {
-        (void)m_memory.write_u32(ss + 0, previous);
-        (void)m_memory.write_u32(ss + 4, final_value);
-        (void)m_msgsend_mgr->send_message(hwnd, kWmStyleChanged, which, ss);
-    }
-    return true;
-}
-
-void User32ExtManager::window_long_set(Marshaler& m, bool ptr_api, bool ansi) {
-    const auto hwnd = static_cast<windowing::HWND>(m.arg(0));
-    const i32 index = static_cast<i32>(m.arg(1));
-    const u32 size = (ptr_api && m_is_64bit) ? 8u : 4u;
-    u64 value = m.arg(2);
-    if (size == 4) value &= 0xFFFFFFFFull;
-    windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
-    if (!win) {
-        set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
-        m.set_return(0u);
-        return;
-    }
-    u64 previous = 0;
-    if (index >= 0) {
-        const u32 ptr = m_is_64bit ? 8u : 4u;
-        if (win->is_dialog && index == 0) {
-            previous = win->msg_result;                 // DWLP_MSGRESULT
-            win->msg_result = value;
-        } else if (win->is_dialog && static_cast<u32>(index) == ptr) {
-            previous = win->dlgproc;                    // DWLP_DLGPROC
-            // A window procedure still equal to the dialog procedure stands
-            // for the predefined dialog procedure: it calls the new one.
-            if (win->wndproc == win->dlgproc) win->wndproc = value;
-            win->dlgproc = value;
-        } else if (extra_in_range(*win, index, size)) {
-            previous = write_extra(*win, index, value, size);
-        } else {
-            set_last_error(user32_errors::ERROR_INVALID_INDEX);
-            m.set_return(0u);
-            return;
-        }
-    } else if (!window_long_index_valid(index, ptr_api)) {
-        set_last_error(user32_errors::ERROR_INVALID_INDEX);
-        m.set_return(0u);
-        return;
-    } else {
-        switch (index) {
-        case kGwlStyle:
-        case kGwlExStyle: {
-            u32 prev32 = 0;
-            if (!change_window_style(hwnd, index == kGwlExStyle,
-                                     static_cast<u32>(value), prev32)) {
-                m.set_return(0u);
-                return;
-            }
-            previous = prev32;
-            break;
-        }
-        case kGwlUserData:
-            previous = win->user_data;
-            win->user_data = value;
-            break;
-        case kGwlWndProc: {
-            previous = effective_wndproc(*win);
-            const bool begins_guest_painting = win->wndproc == 0 && value != 0;
-            // Track the original (pre-subclass) wndproc so CallWindowProc can
-            // chain to the real base proc when the window is subclassed
-            // twice without a restore. Native controls start at wndproc==0;
-            // remember the sentinel so CallWindowProc(old, LB_ADDSTRING, …)
-            // still fills the Cocoa list.
-            {
-                std::lock_guard<std::mutex> procs(m_wndproc_mutex);
-                if (m_original_wndproc.find(hwnd) == m_original_wndproc.end() &&
-                    value != previous) {
-                    m_original_wndproc[hwnd] = previous;
-                }
-            }
-            win->wndproc = value;
-            // The window's charset follows the function that installed the
-            // procedure (measured: iswindowunicode_after_a_subclass = 0,
-            // iswindowunicode_after_w_subclass = 1).
-            win->unicode = !ansi;
-            if (begins_guest_painting && win->visible && m_paint_mgr) {
-                m_paint_mgr->invalidate_rect(static_cast<u64>(hwnd), nullptr, true);
-            }
-            break;
-        }
-        case kGwlHInstance:
-            previous = win->hinstance;
-            win->hinstance = value;
-            break;
-        case kGwlHwndParent: {
-            const auto target = static_cast<windowing::HWND>(value);
-            if ((win->style & windowing::WS::CHILD) != 0 && !top_level_window(*win)) {
-                // A child is re-parented and the old parent returned (measured,
-                // hwndparent_child_set_returns_parent / child_getparent_is_o2).
-                windowing::HWND old_parent = windowing::NULL_HWND;
-                previous = win->parent;
-                if (!apply_set_parent(hwnd, target == windowing::NULL_HWND
-                                                ? windowing::HWND_DESKTOP
-                                                : target,
-                                      old_parent)) {
-                    set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-                    m.set_return(0u);
-                    return;
-                }
-                break;
-            }
-            // A top-level window's owner. Measured (s1win_style_probe):
-            // itself or a non-window is ERROR_INVALID_PARAMETER; NULL clears
-            // the owner and reports ERROR_INVALID_WINDOW_HANDLE; any window
-            // (even a child) becomes the owner as given.
-            if (target == hwnd ||
-                (target != windowing::NULL_HWND && !m_hwnd_mgr.is_valid(target) &&
-                 !ipc::hwnd_registry_is_window(static_cast<u32>(target)))) {
-                set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-                m.set_return(0u);
-                return;
-            }
-            previous = win->owner;
-            win->owner = target;
-            if (target == windowing::NULL_HWND) {
-                set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
-            }
-            break;
-        }
-        case kGwlId:
-            if (top_level_window(*win)) {
-                // A top-level window's identifier is its menu: the value must
-                // be a menu or NULL (measured, swl_id_popup:
-                // ERROR_INVALID_MENU_HANDLE; id_toplevel_valid_menu attaches it).
-                if (value != 0 && !is_menu_handle(static_cast<u32>(value))) {
-                    set_last_error(error_codes::ERROR_INVALID_MENU_HANDLE);
-                    m.set_return(0u);
-                    return;
-                }
-                previous = window_menu(hwnd);
-                (void)set_window_menu(hwnd, static_cast<u32>(value));
-            } else {
-                previous = win->ctrl_id;
-                win->ctrl_id = static_cast<u32>(value);
-            }
-            break;
-        default: break;
-        }
-    }
-    if (size == 4) previous &= 0xFFFFFFFFull;
-    VITREO_TRACE("[user32_ext] SetWindowLong%s%c(hwnd=0x%x, %d, 0x%llx) -> prev 0x%llx\n",
-                 ptr_api ? "Ptr" : "", ansi ? 'A' : 'W', hwnd, index,
-                 static_cast<unsigned long long>(value),
-                 static_cast<unsigned long long>(previous));
-    m.set_return(previous);
-}
-
-void User32ExtManager::impl_GetWindowLongW(Marshaler& m) { window_long_get(m, false, false); }
-void User32ExtManager::impl_GetWindowLongPtrW(Marshaler& m) { window_long_get(m, true, false); }
-void User32ExtManager::impl_SetWindowLongW(Marshaler& m) { window_long_set(m, false, false); }
-void User32ExtManager::impl_SetWindowLongPtrW(Marshaler& m) { window_long_set(m, true, false); }
-
-// ---------------------------------------------------------------------------
-// Class longs: GetClassLong(Ptr)A/W, SetClassLong(Ptr)A/W, Get/SetClassWord.
-//
-// Contract: Learn GetClassLongPtrW / SetClassLongPtrW / GetClassWord and the
-// winuser.h GCL_* / GCLP_* / GCW_ATOM indices; measured in s1win_api_probe
-// ("-- classes") and s1win_class_probe: invalid indices and extra-memory
-// offsets past cbClsExtra fail with ERROR_INVALID_INDEX; on x64 the 32-bit
-// functions reject the pointer-valued indices; GCW_ATOM cannot be set
-// (SetClassLong: ERROR_INVALID_PARAMETER, SetClassWord: ERROR_INVALID_INDEX).
-// ---------------------------------------------------------------------------
-
-namespace {
-
-constexpr i32 kGclMenuName      = -8;
-constexpr i32 kGclHbrBackground = -10;
-constexpr i32 kGclHCursor       = -12;
-constexpr i32 kGclHIcon         = -14;
-constexpr i32 kGclHModule       = -16;
-constexpr i32 kGclCbWndExtra    = -18;
-constexpr i32 kGclCbClsExtra    = -20;
-constexpr i32 kGclWndProc       = -24;
-constexpr i32 kGclStyle         = -26;
-constexpr i32 kGcwAtom          = -32;
-constexpr i32 kGclHIconSm       = -34;
-
-bool pointer_class_index(i32 index) {
-    return index == kGclMenuName || index == kGclHbrBackground ||
-           index == kGclHCursor || index == kGclHIcon || index == kGclHModule ||
-           index == kGclWndProc || index == kGclHIconSm;
-}
-
-} // namespace
-
-WindowClassData* User32ExtManager::window_class(const windowing::WindowData& win) {
-    if (WindowClassData* cls = m_class_mgr.find_by_id_mut(win.class_id)) return cls;
-    if (win.class_atom >= 0xC000) return m_class_mgr.find_by_atom_mut(win.class_atom);
-    if (win.is_dialog) {
-        return const_cast<WindowClassData*>(m_class_mgr.find_by_name(L"#32770"));
-    }
-    if (!win.class_name.empty()) {
-        return const_cast<WindowClassData*>(m_class_mgr.find_by_name(win.class_name));
-    }
-    return nullptr;
-}
-
-void User32ExtManager::class_long_get(Marshaler& m, u32 width) {
-    const auto hwnd = static_cast<windowing::HWND>(m.arg(0));
-    const i32 index = static_cast<i32>(m.arg(1));
-    const windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
-    if (!win) {
-        set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
-        m.set_return(0u);
-        return;
-    }
-    const WindowClassData* cls = window_class(*win);
-    u64 value = 0;
-    bool valid = cls != nullptr;
-    if (valid && index >= 0) {
-        valid = static_cast<u64>(index) + width <= cls->extra.size();
-        if (valid) {
-            for (u32 i = 0; i < width; ++i) {
-                value |= static_cast<u64>(cls->extra[static_cast<usize>(index) + i]) << (8 * i);
-            }
-        }
-    } else if (valid) {
-        if (width == 2) {
-            valid = index == kGcwAtom;
-        } else if (width == 4 && m_is_64bit && pointer_class_index(index)) {
-            valid = false;
-        }
-        if (valid) {
-            switch (index) {
-            case kGclMenuName:      value = cls->menu_name_ptr; break;
-            case kGclHbrBackground: value = cls->hbr_background; break;
-            case kGclHCursor:       value = m_class_mgr.class_cursor(*cls); break;
-            case kGclHIcon:         value = cls->hicon; break;
-            case kGclHModule:
-                value = cls->system ? m_class_mgr.system_module() : cls->hinstance;
-                break;
-            case kGclCbWndExtra:    value = static_cast<u32>(cls->wnd_extra); break;
-            case kGclCbClsExtra:    value = static_cast<u32>(cls->cls_extra); break;
-            case kGclWndProc:
-                value = resolve_system_class_wndproc(cls->wndproc);
-                break;
-            case kGclStyle:         value = cls->style; break;
-            case kGcwAtom:          value = cls->atom; break;
-            case kGclHIconSm:       value = cls->hicon_sm; break;
-            default:                valid = false; break;
-            }
-        }
-    }
-    if (!valid) {
-        set_last_error(user32_errors::ERROR_INVALID_INDEX);
-        m.set_return(0u);
-        return;
-    }
-    if (width == 2) value &= 0xFFFFull;
-    if (width == 4) value &= 0xFFFFFFFFull;
-    m.set_return(value);
-}
-
-void User32ExtManager::class_long_set(Marshaler& m, u32 width) {
-    const auto hwnd = static_cast<windowing::HWND>(m.arg(0));
-    const i32 index = static_cast<i32>(m.arg(1));
-    u64 value = m.arg(2);
-    if (width == 2) value &= 0xFFFFull;
-    if (width == 4) value &= 0xFFFFFFFFull;
-    const windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
-    if (!win) {
-        set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
-        m.set_return(0u);
-        return;
-    }
-    WindowClassData* cls = window_class(*win);
-    if (!cls) {
-        set_last_error(user32_errors::ERROR_INVALID_INDEX);
-        m.set_return(0u);
-        return;
-    }
-    u64 previous = 0;
-    if (index >= 0) {
-        if (static_cast<u64>(index) + width > cls->extra.size()) {
-            set_last_error(user32_errors::ERROR_INVALID_INDEX);
-            m.set_return(0u);
-            return;
-        }
-        for (u32 i = 0; i < width; ++i) {
-            const usize at = static_cast<usize>(index) + i;
-            previous |= static_cast<u64>(cls->extra[at]) << (8 * i);
-            cls->extra[at] = static_cast<u8>((value >> (8 * i)) & 0xFFu);
-        }
-        m.set_return(previous);
-        return;
-    }
-    if (width == 2 || (width == 4 && m_is_64bit && pointer_class_index(index))) {
-        set_last_error(user32_errors::ERROR_INVALID_INDEX);
-        m.set_return(0u);
-        return;
-    }
-    switch (index) {
-    case kGclMenuName:      previous = cls->menu_name_ptr; cls->menu_name_ptr = value; break;
-    case kGclHbrBackground: previous = cls->hbr_background; cls->hbr_background = value; break;
-    case kGclHCursor:
-        previous = m_class_mgr.class_cursor(*cls);
-        cls->hcursor = value;
-        cls->arrow_cursor = false;
-        break;
-    case kGclHIcon:         previous = cls->hicon; cls->hicon = value; break;
-    case kGclHModule:
-        previous = cls->system ? m_class_mgr.system_module() : cls->hinstance;
-        cls->hinstance = value;
-        break;
-    // Learn SetClassLongPtrW: GCL_CBWNDEXTRA / GCL_CBCLSEXTRA set the size
-    // "but do not change the number of extra bytes already allocated".
-    case kGclCbWndExtra:
-        previous = static_cast<u32>(cls->wnd_extra);
-        cls->wnd_extra = static_cast<i32>(value);
-        break;
-    case kGclCbClsExtra:
-        previous = static_cast<u32>(cls->cls_extra);
-        cls->cls_extra = static_cast<i32>(value);
-        break;
-    case kGclWndProc:
-        // Existing windows keep their procedure; new ones get this one
-        // (measured, existing_window_keeps_proc / new_window_uses_new_proc).
-        previous = resolve_system_class_wndproc(cls->wndproc);
-        cls->wndproc = value;
-        break;
-    case kGclStyle:         previous = cls->style; cls->style = static_cast<u32>(value); break;
-    case kGclHIconSm:       previous = cls->hicon_sm; cls->hicon_sm = value; break;
-    case kGcwAtom:
-        // Measured (setclasslong_atom): ERROR_INVALID_PARAMETER.
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        m.set_return(0u);
-        return;
-    default:
-        set_last_error(user32_errors::ERROR_INVALID_INDEX);
-        m.set_return(0u);
-        return;
-    }
-    if (width == 4) previous &= 0xFFFFFFFFull;
-    m.set_return(previous);
-}
-
-void User32ExtManager::impl_SetClassLongW(Marshaler& m) { class_long_set(m, 4); }
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

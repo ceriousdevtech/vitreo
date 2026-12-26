@@ -1,0 +1,239 @@
+== x86
+cp	w_cmd_full	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c <D>\t.bat a "b c"]\r\nn0=[t.bat] a=[a "b c"] 1=[a]\r\n]
+  console=[]
+  inj=<none>
+cp	w_cmd_quoted	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c ""<D>\t.bat" a"]\r\nn0=[t.bat] a=[a] 1=[a]\r\n]
+  console=[]
+  inj=<none>
+cp	w_cmd_relative	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c t.bat x]\r\nn0=[t.bat] a=[x] 1=[x]\r\n]
+  console=[]
+  inj=<none>
+cp	w_cmd_noext	0	2	pi_untouched=0 pi=00000000000000000000000000000000
+cp	w_cmd_only_name	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c <D>\t.bat]\r\nn0=[t.bat] a=[] 1=[]\r\n]
+  console=[]
+  inj=<none>
+cp	w_app_nullcmd	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c "<D>\t.bat"]\r\nn0=[t.bat] a=[] 1=[]\r\n]
+  console=[]
+  inj=<none>
+cp	w_app_cmd_name	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c t.bat p q]\r\nn0=[t.bat] a=[p q] 1=[p]\r\n]
+  console=[]
+  inj=<none>
+cp	w_app_cmd_other	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=1
+  out=<none>
+  console=['whatever' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n]
+  inj=<none>
+cp	w_app_cmd_quoted_full	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c "<D>\t.bat" a]\r\nn0=[t.bat] a=[a] 1=[a]\r\n]
+  console=[]
+  inj=<none>
+cp	w_app_cmd_empty	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c "<D>\t.bat"]\r\nn0=[t.bat] a=[] 1=[]\r\n]
+  console=[]
+  inj=<none>
+cp	w_app_relative	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c "t.bat"]\r\nn0=[t.bat] a=[] 1=[]\r\n]
+  console=[]
+  inj=<none>
+cp	w_cmd_missing	0	2	pi_untouched=0 pi=00000000000000000000000000000000
+cp	w_app_missing	0	2	pi_untouched=0 pi=00000000000000000000000000000000
+cp	w_cmd_cmdext	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c <D>\t.cmd a]\r\nn0=[t.cmd] a=[a] 1=[a]\r\n]
+  console=[]
+  inj=<none>
+cp	w_cmd_space_unquoted	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c ""<D>\sp ace\t.bat" a"]\r\nn0=[t.bat] a=[a] 1=[a]\r\n]
+  console=[]
+  inj=<none>
+cp	w_cmd_space_quoted	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c ""<D>\sp ace\t.bat" a"]\r\nn0=[t.bat] a=[a] 1=[a]\r\n]
+  console=[]
+  inj=<none>
+cp	w_app_space	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=1
+  out=<none>
+  console=['x' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n]
+  inj=<none>
+cp	w_cmd_upper	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c <D>\T.BAT a]\r\nn0=[t.bat] a=[a] 1=[a]\r\n]
+  console=[]
+  inj=<none>
+cp	w_cmd_amp	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=0
+  out=[cmd=[<COMSPEC> /c <D>\t.bat a&>><D>\inj.txt echo inj]\r\nn0=[t.bat] a=[a] 1=[a]\r\n]
+  console=[]
+  inj=[inj\r\n]
+cp	w_cmd_unbalanced	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c <D>\t.bat "a b]\r\nn0=[t.bat] a=["a b] 1=[a b]\r\n]
+  console=[]
+  inj=<none>
+cp	w_cmd_txt	0	c1	pi_untouched=0 pi=00000000000000000000000000000000
+cp	w_suspended	1	0	pid_match=1 tid_match=1 image=cmd.exe suspended_wait=1 resume=1 exit=7
+  out=[cmd=[<COMSPEC> /c <D>\t.bat s]\r\nn0=[t.bat] a=[s] 1=[s]\r\n]
+  console=[]
+  inj=<none>
+cp	w_bad_comspec	0	2	pi_untouched=0 pi=00000000000000000000000000000000
+cp	w_cmd_quoted_only	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c ""<D>\t.bat""]\r\nn0=[t.bat] a=[] 1=[]\r\n]
+  console=[]
+  inj=<none>
+cp	w_cmd_quoted_quotedarg	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c ""<D>\t.bat" "x y""]\r\nn0=[t.bat] a=["x y"] 1=[x y]\r\n]
+  console=[]
+  inj=<none>
+cp	w_cmd_quotedarg	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c <D>\t.bat "x y"]\r\nn0=[t.bat] a=["x y"] 1=[x y]\r\n]
+  console=[]
+  inj=<none>
+cp	w_cmd_leading_space	0	57	pi_untouched=0 pi=00000000000000000000000000000000
+cp	w_cmd_trailing_space	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c <D>\t.bat a  ]\r\nn0=[t.bat] a=[a] 1=[a]\r\n]
+  console=[]
+  inj=<none>
+cp	w_cmd_tab	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c <D>\t.bat\ta]\r\nn0=[t.bat] a=[a] 1=[a]\r\n]
+  console=[]
+  inj=<none>
+cp	w_app_cmd_quoted_other	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=1
+  out=<none>
+  console=['x' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n]
+  inj=<none>
+cp	w_app_space_nullcmd	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c "<D>\sp ace\t.bat"]\r\nn0=[t.bat] a=[] 1=[]\r\n]
+  console=[]
+  inj=<none>
+cp	w_app_upper	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c T.BAT u]\r\nn0=[t.bat] a=[u] 1=[u]\r\n]
+  console=[]
+  inj=<none>
+cp	w_app_dot_relative	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c ".\t.bat"]\r\nn0=[t.bat] a=[] 1=[]\r\n]
+  console=[]
+  inj=<none>
+cp	w_app_noext	0	2	pi_untouched=0 pi=00000000000000000000000000000000
+cp	w_app_txt	0	c1	pi_untouched=0 pi=00000000000000000000000000000000
+cp	w_cmd_path_search	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c pathbat.bat k]\r\nn0=[pathbat.bat] a=[k] 1=[k]\r\n]
+  console=[]
+  inj=<none>
+cp	w_cmd_dir_relative	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c sub\s.bat r]\r\nn0=[s.bat] a=[r] 1=[r]\r\n]
+  console=[]
+  inj=<none>
+cp	w_no_comspec	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c <D>\t.bat a]\r\nn0=[t.bat] a=[a] 1=[a]\r\n]
+  console=[]
+  inj=<none>
+cp	w_fake_comspec_space	1	0	pid_match=1 tid_match=1 image=fake_cmd.exe exit=5
+  out=[comspec_child=["<D>\sp ace\fake_cmd.exe" /c <D>\t.bat a "b"]]
+  console=[]
+  inj=<none>
+cp	w_fake_comspec_app	1	0	pid_match=1 tid_match=1 image=fake_cmd.exe exit=5
+  out=[comspec_child=["<D>\sp ace\fake_cmd.exe" /c "<D>\t.bat"]]
+  console=[]
+  inj=<none>
+cp	w_relative_comspec	1	0	pid_match=1 tid_match=1 image=fake_cmd.exe exit=5
+  out=[comspec_child=[fake_cmd.exe /c <D>\t.bat a]]
+  console=[]
+  inj=<none>
+cp	a_cmd_full	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c <D>\t.bat a "b c"]\r\nn0=[t.bat] a=[a "b c"] 1=[a]\r\n]
+  console=[]
+  inj=<none>
+cp	a_app_nullcmd	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=7
+  out=[cmd=[<COMSPEC> /c "<D>\t.bat"]\r\nn0=[t.bat] a=[] 1=[]\r\n]
+  console=[]
+  inj=<none>
+cp	a_app_cmd_other	1	0	pid_match=1 tid_match=1 image=cmd.exe exit=1
+  out=<none>
+  console=['whatever' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n]
+  inj=<none>
+spawn	spawnv_wait	7	1234
+  out=[cmd=[<COMSPEC> /c t.bat a b c]\r\nn0=[t.bat] a=[a b c] 1=[a]\r\n]
+spawn	wspawnv_wait	7	1234
+  out=[cmd=[<COMSPEC> /c t.bat w x y]\r\nn0=[t.bat] a=[w x y] 1=[w]\r\n]
+spawn	spawnv_noext	7	1234
+  out=[cmd=[<COMSPEC> /c t.bat a b c]\r\nn0=[t.bat] a=[a b c] 1=[a]\r\n]
+spawn	spawnvp_relative	7	1234
+  out=[cmd=[<COMSPEC> /c t.bat a b c]\r\nn0=[t.bat] a=[a b c] 1=[a]\r\n]
+spawn	spawnv_missing	-1	2
+  out=<none>
+'sp' is not recognized as an internal or external command,
+operable program or batch file.
+spawn	spawnv_space	1	1234
+  out=<none>
+spawn	spawnv_nowait	1	1234
+cwait	1	7
+  out=[cmd=[<COMSPEC> /c t.bat a b c]\r\nn0=[t.bat] a=[a b c] 1=[a]\r\n]
+popen	cmdcmdline_r	1	0
+  line=[[<COMSPEC> /c echo [%cmdcmdline%]]\n]
+  pclose=0 errno=1234
+popen	quoted_cmd_r	1	0
+  line=[q\n]
+  pclose=0 errno=1234
+popen	exit5_r	1	0
+  pclose=5 errno=1234
+popen	exit300_r	1	0
+  pclose=300 errno=1234
+popen	exitneg2_r	1	0
+  pclose=-2 errno=1234
+popen	unknown_r	1	0
+'no_such_command_zz' is not recognized as an internal or external command,
+operable program or batch file.
+  pclose=1 errno=1234
+popen	multi_r	1	0
+  line=[one\n]
+  line=[two\n]
+  pclose=0 errno=1234
+popen	bat_r	1	0
+  pclose=7 errno=1234
+  out=[cmd=[<COMSPEC> /c t.bat z]\r\nn0=[t.bat] a=[z] 1=[z]\r\n]
+popen	emit_rt	1	0
+  read=610a620a63 eof=1 next=-1
+  pclose=9 errno=1234
+popen	emit_rb	1	0
+  read=610d0a620a631a640d0d0a650d eof=1 next=-1
+  pclose=9 errno=1234
+popen	emit_r	1	0
+  read=610a620a63 eof=1 next=-1
+  pclose=9 errno=1234
+popen	sink_wt	1	0
+  fputs=1
+  pclose=11 errno=1234
+  sink=780d0a790d0d0a1a7a0d0a
+popen	sink_wb	1	0
+  fputs=1
+  pclose=11 errno=1234
+  sink=780a790d0a1a7a0a
+popen	sink_w	1	0
+  fputs=1
+  pclose=11 errno=1234
+  sink=780d0a790d0a
+popen	fd_and_handle	3	3
+popen	parent_end_flags	0
+  kinds=[in_same=1 err_same=1 out_type=3 parent_end_open=0\n]
+  pclose=0
+wpopen	echo_r	1	0
+  line=[wide\n]
+  pclose=0
+wpopen	mode_x	0	22
+popen	write_on_read	-1	9	0
+  line=[hi\n]
+  pclose=0
+popen	ftell	0	1234
+popen	fseek_cur0	0	1234
+popen	fseek_set0	0	1234
+  line=[seekme\n]
+  pclose=0
+popen	ftell_after2	97	98	2	1234
+popen	fseek_cur0_after2	0	1234
+  pclose=0
+pipe	0	3	4
+fdopen	1	1
+  fputs=1 fflush=0
+  fclose_w=0
+  read=700a71
+  fclose_r=0

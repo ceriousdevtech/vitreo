@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — direct ARMv8 AES lowering for x86 AES-NI.
+// Vitreo JIT -- direct ARMv8 AES lowering for x86 AES-NI.
 
 #include "../jit_helpers.hpp"
 
@@ -14,7 +14,7 @@
 /// Motivation. An x64 SSE-helper histogram (`VITREO_JIT_SSE_HIST=1`)
 /// showed 16,777,216 `jit_sse_op` dispatches in ~90s, of which op_id 244
 /// (AESDEC, register form) was 15,481,162 and op_id 246 (AESDECLAST, register
-/// form) was 1,190,856 — 99.4% of all remaining helper traffic. Every one of
+/// form) was 1,190,856 -- 99.4% of all remaining helper traffic. Every one of
 /// those paid a BLR, the pin spill/reload around it, and a walk down
 /// `jit_sse_op`'s op_id chain, to perform work the host does in two
 /// instructions.
@@ -22,7 +22,7 @@
 namespace vitreo::cpu::jit {
 
 // ===========================================================================
-// DERIVATION — x86 AES-NI expressed in ARMv8 FEAT_AES
+// DERIVATION -- x86 AES-NI expressed in ARMv8 FEAT_AES
 // ===========================================================================
 //
 // Sources: Intel SDM Vol. 2 (AESENC / AESENCLAST / AESDEC / AESDECLAST /
@@ -43,7 +43,7 @@ namespace vitreo::cpu::jit {
 //   deleted.
 //
 //   AESIMC xmm1, xmm2/m128
-//     DEST := InvMixColumns(SRC)        — the destination is NOT an input.
+//     DEST := InvMixColumns(SRC)        -- the destination is not an input.
 //
 //   Note the shape: on x86 the round key is XORed LAST, and the destination
 //   register supplies the state.
@@ -66,7 +66,7 @@ namespace vitreo::cpu::jit {
 // Two differences must be handled, and only two:
 //
 //   (1) The XOR position. x86 XORs the key after the S-box/permute stage; ARM
-//       XORs it before. They are NOT interchangeable — SubBytes is non-linear,
+//       XORs it before. They are not interchangeable -- SubBytes is non-linear,
 //       so SubBytes(x EOR k) != SubBytes(x) EOR k. The fix is to neutralise
 //       ARM's built-in AddRoundKey by passing a ZERO key register, and then
 //       perform x86's trailing XOR explicitly with EOR Vd,Vd,Vkey.
@@ -104,7 +104,7 @@ namespace vitreo::cpu::jit {
 //
 // ---- Why this is safe ----------------------------------------------------
 //
-// * Both operands are read into V registers BEFORE the first write, so
+// * Both operands are read into V registers before the first write, so
 //   `AESENC xmm0, xmm0` (dst == src) keeps x86's read-both-then-write order.
 // * None of AESE/AESD/AESMC/AESIMC/EOR reads or writes NZCV, and AES-NI
 //   defines no EFLAGS effect, so the surrounding lazy-flag bookkeeping is
@@ -115,8 +115,8 @@ namespace vitreo::cpu::jit {
 //   slot is not written until after the load has succeeded, matching the
 //   interpreter, which returns without touching DEST when either half of the
 //   read faults. The four memory configurations are linear64, the x64 region
-//   table, 32-bit linear, and (WS3) 32-bit non-linear memory, where the two
-//   8-byte halves go through the checked READ64 path into the JIT-private
+//   table, 32-bit linear, and 32-bit non-linear memory, where the two 8-byte
+//   halves go through the checked READ64 path into the JIT-private
 //   jit_vec_scratch slot and only then into a V register: a fault on the
 //   second half leaves every architectural register untouched.
 // * VEX.128 (VAESENC/VAESENCLAST/VAESDEC/VAESDECLAST/VAESIMC, Intel SDM Vol.
@@ -160,7 +160,7 @@ constexpr u8 kVZero  = 2;
 
 } // namespace
 
-// ---- WS3 host gates (declared in stencils_arm64_crypto.hpp) ----
+// ---- host gates (declared in stencils_arm64_crypto.hpp) ----
 namespace {
 bool host_arm_feature(const char* key) noexcept {
     int value = 0;
@@ -196,13 +196,7 @@ bool JitCompiler::emit_crypto_src128(u8 vreg, const DecodedInstruction& instr,
     // runs FIRST because its cold stub may call a helper, and a helper
     // clobbers V0-V7.
     if (m_block_is_64bit) {
-        emit_compute_ea(REG_SCRATCH4, src.mem, next_rip);
-        emit_m128_align_check_if_required(REG_SCRATCH4, instr, src);
-        if (m_cfg.linear64 && m_cfg.linear64_vec128 && m_linear_base_pinned) {
-            emit_linear64_load128(vreg, REG_SCRATCH4);
-        } else {
-            emit_x64_region_load128(vreg, REG_SCRATCH4);
-        }
+        emit_load_m128_operand(vreg, instr, src, next_rip);
         return true;
     }
     if (m_cfg.linear_jit && m_memory.is_linear()) {
@@ -224,7 +218,7 @@ bool JitCompiler::emit_crypto_src128(u8 vreg, const DecodedInstruction& instr,
         return true;
     }
 
-    // WS3: 32-bit block on non-linear memory. Two checked 8-byte reads
+    // 32-bit block on non-linear memory. Two checked 8-byte reads
     // (emit_guest_load64 -> READ64 helper, which raises the access violation
     // and exits the block) staged into the JIT-private jit_vec_scratch slot,
     // the EA parked in its last qword across the helper calls. Only after
@@ -317,7 +311,7 @@ bool JitCompiler::emit_aes_direct(const DecodedInstruction& instr,
 }
 
 // ---------------------------------------------------------------------------
-// AESKEYGENASSIST xmm1, xmm2/m128, imm8 — AESE with a zero key, TBL, RCON.
+// AESKEYGENASSIST xmm1, xmm2/m128, imm8 -- AESE with a zero key, TBL, RCON.
 //
 // Intel SDM Vol. 2 AESKEYGENASSIST (X1 = SRC[63:32], X3 = SRC[127:96],
 // RCON = ZeroExtend(imm8), RotWord(x) = x ROR 8):

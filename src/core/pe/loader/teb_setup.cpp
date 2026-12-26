@@ -2,9 +2,11 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 
 #include "teb_setup.hpp"
+#include "vitreo/filetime.hpp"
 #include "core/pe/os_version.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "core/cpu/state/cpu_state.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -12,10 +14,23 @@
 #include <initializer_list>
 #include <cctype>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <unordered_set>
 
 namespace vitreo::pe {
+
+namespace {
+std::atomic<u64> g_primary_peb{PRIMARY_PEB_ADDRESS};
+}  // namespace
+
+u64 primary_peb_address() noexcept {
+    return g_primary_peb.load(std::memory_order_acquire);
+}
+
+void set_primary_peb_address(u64 address) noexcept {
+    g_primary_peb.store(address, std::memory_order_release);
+}
 
 namespace {
 
@@ -123,21 +138,13 @@ MappedImageFacts read_mapped_image_facts(GuestMemory& memory, u64 base) {
     return facts;
 }
 
-/// RtlUpcaseUnicodeChar over the code units this loader writes (paths are
-/// stored one byte per code unit, so only U+0000..U+00FF occur).
-u16 upcase_unit(u16 c) {
-    if (c >= 'a' && c <= 'z') return static_cast<u16>(c - 0x20);
-    if (c >= 0xE0 && c <= 0xFE && c != 0xF7) return static_cast<u16>(c - 0x20);
-    if (c == 0xFF) return 0x178;
-    if (c == 0xB5) return 0x39C;
-    return c;
-}
-
-/// RtlHashUnicodeString(name, CaseInSensitive=TRUE, HASH_STRING_ALGORITHM_X65599).
+/// RtlHashUnicodeString(name, CaseInSensitive=TRUE, HASH_STRING_ALGORITHM_X65599)
+/// over the code units this loader writes (paths are stored one byte per code
+/// unit, so only U+0000..U+00FF occur).
 u32 hash_base_name(std::string_view base_name) {
     u32 h = 0;
     for (const char c : base_name) {
-        h = h * 65599u + upcase_unit(static_cast<u8>(c));
+        h = h * 65599u + rtl_upcase(static_cast<char16_t>(static_cast<u8>(c)));
     }
     return h;
 }
@@ -147,19 +154,8 @@ std::string_view base_name_of(std::string_view path) {
     return separator == std::string_view::npos ? path : path.substr(separator + 1);
 }
 
-bool equals_ignore_case(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i) {
-        if (std::tolower(static_cast<unsigned char>(a[i])) !=
-            std::tolower(static_cast<unsigned char>(b[i]))) {
-            return false;
-        }
-    }
-    return true;
-}
-
 u32 ldr_entry_flags(const TebModuleInfo& module, bool is_64bit) {
-    const bool is_ntdll = equals_ignore_case(base_name_of(module.path), "ntdll.dll");
+    const bool is_ntdll = ascii_iequals(base_name_of(module.path), "ntdll.dll");
     u32 flags = kLdrImageDll | kLdrInLegacyLists | kLdrInIndexes |
                 kLdrInExceptionTable | kLdrLoadConfigProcessed;
     // ntdll is mapped by the kernel before any notification can be sent.
@@ -171,14 +167,6 @@ u32 ldr_entry_flags(const TebModuleInfo& module, bool is_64bit) {
         if (module.thread_calls_disabled) flags |= kLdrDontCallForThreads;
     }
     return flags;
-}
-
-/// Windows FILETIME (100 ns since 1601-01-01 UTC) for LoadTime.
-u64 current_filetime() {
-    constexpr u64 kUnixEpochAsFiletime = 116444736000000000ULL;
-    const auto now = std::chrono::system_clock::now().time_since_epoch();
-    return kUnixEpochAsFiletime + static_cast<u64>(
-        std::chrono::duration_cast<std::chrono::nanoseconds>(now).count() / 100);
 }
 
 u16 write_ascii_as_utf16(GuestMemory& memory, u64 buf,
@@ -207,6 +195,105 @@ void write_unicode_string32(GuestMemory& memory, u64 us, u64 buf,
 }
 
 namespace {
+
+/// The start-up state a creator's CreateProcess leaves in the PEB and in
+/// RTL_USER_PROCESS_PARAMETERS. Measured on Windows 11
+/// (process_startup_state_probe, x64 = x86) for eight ways of starting a
+/// child:
+///  * Flags is NORMALIZED | IMAGE_KEY_MISSING (0x4001), plus
+///    APP_MANIFEST_PRESENT (0x2000) for an image with a manifest;
+///  * WindowTitle is lpTitle, or the image path when lpTitle is NULL, with
+///    MaximumLength = Length + 2; DesktopInfo and ShellInfo have the same
+///    Length + 2 shape, ShellInfo empty;
+///  * CurrentDirectory.MaximumLength is 520 (MAX_PATH WCHARs);
+///  * StartingX .. ShowWindowFlags are the STARTUPINFO values;
+///  * PEB.SessionId is the session ProcessIdToSessionId reports;
+///  * PEB.BitField bit 2 is set for an image mapped away from its file base.
+/// The strings live in the parameters page after the structure.
+void write_startup_parameters(GuestMemory& memory, const TebConfig& config,
+                              u64 peb, u64 params) {
+    const bool wide = config.is_64bit;
+    const auto put_string = [&](u64 field, u64 buffer, std::string_view text,
+                                u16 maximum_length) {
+        const u16 bytes = write_ascii_as_utf16(memory, buffer, text);
+        if (wide) write_unicode_string64(memory, field, buffer, bytes);
+        else write_unicode_string32(memory, field, buffer, bytes);
+        if (maximum_length != 0) (void)memory.write_u16(field + 2, maximum_length);
+    };
+    const u64 title_buffer = params + 0x600;    // up to MAX_PATH WCHARs + NUL
+    const u64 desktop_buffer = params + 0x820;
+    const u64 shell_buffer = params + 0x8B0;
+    const u64 directory_buffer = params + 0x900;  // 520 bytes
+    const u64 image_buffer = params + 0xB10;
+    constexpr usize kMaxPathChars = 259;
+
+    std::string image = config.image_path.empty() ? std::string("C:\\vitreo.exe")
+                                                  : config.image_path;
+    if (image.size() > kMaxPathChars) image.resize(kMaxPathChars);
+    std::string directory = image;
+    if (const auto slash = directory.find_last_of("\\/"); slash != std::string::npos) {
+        directory.resize(slash + 1);
+    } else {
+        directory = "C:\\";
+    }
+    std::string title = config.window_title.empty() ? image : config.window_title;
+    if (title.size() > kMaxPathChars) title.resize(kMaxPathChars);
+    std::string desktop = config.desktop_info;
+    if (desktop.size() > 63) desktop.resize(63);
+
+    const u64 flags_at = params + 0x08;
+    const u64 current_directory = params + (wide ? 0x38u : 0x24u);
+    const u64 window_title = params + (wide ? 0xB0u : 0x70u);
+    const u64 desktop_info = params + (wide ? 0xC0u : 0x78u);
+    const u64 shell_info = params + (wide ? 0xD0u : 0x80u);
+    const u64 starting_x = params + (wide ? 0x88u : 0x4Cu);
+
+    constexpr u32 kNormalized = 0x1, kAppManifestPresent = 0x2000, kImageKeyMissing = 0x4000;
+    (void)memory.write_u32(flags_at, kNormalized | kImageKeyMissing |
+                                         (config.app_manifest_present ? kAppManifestPresent : 0u));
+    put_string(current_directory, directory_buffer, directory, 520);
+    if (!wide) {
+        // The 32-bit structure names the same image and command line the
+        // 64-bit one does.
+        put_string(params + 0x38, image_buffer, image, 0);
+        if (config.command_line_va != 0) {
+            write_unicode_string32(memory, params + 0x40, config.command_line_va,
+                                   config.command_line_bytes);
+        } else {
+            put_string(params + 0x40, params + 0xD20,
+                       config.command_line.empty() ? image
+                                                   : config.command_line.substr(0, 350), 0);
+        }
+    }
+    put_string(window_title, title_buffer, title, 0);
+    put_string(desktop_info, desktop_buffer, desktop, 0);
+    put_string(shell_info, shell_buffer, {}, 0);
+    // RuntimeData holds the creator's cbReserved2 block, Length =
+    // MaximumLength = its size (crt_inherit_probe "child ... runtimedata").
+    // Up to 65535 bytes, so it gets its own pages.
+    if (!config.runtime_data.empty() && config.runtime_data.size() <= 0xFFFF) {
+        const usize size = (config.runtime_data.size() + 0xFFF) & ~usize{0xFFF};
+        const u64 buffer = memory.map_first_fit(0x10000, size, MemoryProtection::ReadWrite);
+        if (buffer != 0) {
+            (void)memory.write_bytes(buffer, reinterpret_cast<const Byte*>(config.runtime_data.data()),
+                                     config.runtime_data.size());
+            const u64 runtime_data = params + (wide ? 0xE0u : 0x88u);
+            const auto length = static_cast<u16>(config.runtime_data.size());
+            if (wide) write_unicode_string64(memory, runtime_data, buffer, length);
+            else write_unicode_string32(memory, runtime_data, buffer, length);
+            (void)memory.write_u16(runtime_data + 2, length);
+        }
+    }
+    for (u32 i = 0; i < 9; ++i) {
+        (void)memory.write_u32(starting_x + i * 4u, config.startup_values[i]);
+    }
+    (void)memory.write_u32(peb + (wide ? 0x2C0u : 0x1D4u), config.session_id);
+    if (config.image_relocated) {
+        constexpr u8 kIsImageDynamicallyRelocated = 0x04;
+        const u8 bits = memory.read_u8(peb + 3).value_or(0);
+        (void)memory.write_u8(peb + 3, static_cast<u8>(bits | kIsImageDynamicallyRelocated));
+    }
+}
 
 /// Rewrite the InInitializationOrder list to hold exactly @p order's modules
 /// in that order. Entries are found by DllBase on the load-order list.
@@ -402,29 +489,31 @@ void write_ldr_entry_state(GuestMemory& memory, bool is_64bit, u64 entry,
     (void)memory.write_u32(entry + layout.flags, ldr_entry_flags(module, is_64bit));
     // A module of the startup set is pinned: LoadCount -1 (measured).
     (void)memory.write_u32(entry + layout.ddag_offset + layout.ddag_load_count,
-                           module.dynamic_load ? module.load_count : 0xFFFFFFFFu);
+                           module.dynamic_load && !module.pinned ? module.load_count
+                                                                 : 0xFFFFFFFFu);
+    // Pinning also retires the legacy count (ldr_modules_probe "AddRef pin").
+    if (module.pinned) (void)memory.write_u16(entry + layout.obsolete_load_count, 0xFFFF);
 }
 
 /// Every Win10+ field past the names. Fields the probe measured as zero for
 /// all modules (EntryPointActivationContext, Lock, LoadContext, ActivePatch-
-/// ImageBase, HotPatchState, SigningLevel) stay zero from the fresh page.
-/// Not modelled (recorded in .docs/contracts/ldr_data_table_entry.md):
-/// ParentDllBase, SwitchBackContext, BaseAddressIndexNode /
+/// ImageBase, HotPatchState, SigningLevel) stay zero from the fresh page. Not
+/// modelled: ParentDllBase, SwitchBackContext, BaseAddressIndexNode /
 /// MappingInfoIndexNode (ntdll's red-black indexes), ImplicitPathOptions and
 /// the DdagNode dependency graph.
 void write_ldr_entry_tail(GuestMemory& memory, bool is_64bit, u64 ldr, u64 entry,
                           const TebModuleInfo& module, std::string_view base_name) {
     const LdrEntryLayout& layout = is_64bit ? kLdrEntry64 : kLdrEntry32;
     const MappedImageFacts facts = read_mapped_image_facts(memory, module.base_address);
-    const bool is_ntdll = equals_ignore_case(base_name, "ntdll.dll");
-    const bool is_kernel32 = equals_ignore_case(base_name, "kernel32.dll");
+    const bool is_ntdll = ascii_iequals(base_name, "ntdll.dll");
+    const bool is_kernel32 = ascii_iequals(base_name, "kernel32.dll");
 
     (void)memory.write_u16(entry + layout.obsolete_load_count,
                            module.dynamic_load ? 6 : 0xFFFF);
     (void)memory.write_u16(entry + layout.tls_index, facts.has_tls ? 0xFFFF : 0);
     (void)memory.write_u32(entry + layout.time_date_stamp, facts.time_date_stamp);
     write_guest_ptr(memory, is_64bit, entry + layout.original_base, module.base_address);
-    (void)memory.write_u64(entry + layout.load_time, current_filetime());
+    (void)memory.write_u64(entry + layout.load_time, filetime_now_system_clock());
     const u32 hash = hash_base_name(base_name);
     (void)memory.write_u32(entry + layout.base_name_hash, hash);
     // The loader loads the image and kernel32 itself (DynamicLoad); every
@@ -458,6 +547,26 @@ void write_ldr_entry_tail(GuestMemory& memory, bool is_64bit, u64 ldr, u64 entry
 }
 
 }  // namespace
+
+const LdrEntryOffsets& ldr_entry_offsets(bool is_64bit) {
+    static constexpr LdrEntryOffsets k64{
+        kLdrEntry64.ptr, 0x18, 0x10, 0x30, 0x20,
+        kLdrEntry64.dll_base, kLdrEntry64.size_of_image, kLdrEntry64.full_name,
+        kLdrEntry64.base_name, kLdrEntry64.flags, kLdrEntry64.ddag_node,
+        kLdrEntry64.ddag_load_count};
+    static constexpr LdrEntryOffsets k32{
+        kLdrEntry32.ptr, 0x0C, 0x0C, 0x1C, 0x10,
+        kLdrEntry32.dll_base, kLdrEntry32.size_of_image, kLdrEntry32.full_name,
+        kLdrEntry32.base_name, kLdrEntry32.flags, kLdrEntry32.ddag_node,
+        kLdrEntry32.ddag_load_count};
+    return is_64bit ? k64 : k32;
+}
+
+u64 find_peb_loader_entry(GuestMemory& memory, u64 peb_address, bool is_64bit,
+                          u64 base) {
+    if (peb_address == 0 || base == 0) return 0;
+    return find_ldr_entry(memory, peb_address, is_64bit, base);
+}
 
 bool update_peb_loader_module(GuestMemory& memory, u64 peb_address,
                               bool is_64bit, const TebModuleInfo& module) {
@@ -664,6 +773,160 @@ bool remove_peb_loader_module(GuestMemory& memory, u64 peb_address,
 }
 
 
+namespace {
+/// ImageSubsystem / Major / Minor from the mapped image's optional header
+/// (IMAGE_OPTIONAL_HEADER{32,64}: Subsystem +0x44, MajorSubsystemVersion
+/// +0x30, MinorSubsystemVersion +0x32 -- the same offsets in both).
+struct ImageSubsystemInfo {
+    u32 subsystem{0};
+    u32 major{0};
+    u32 minor{0};
+};
+ImageSubsystemInfo read_image_subsystem(GuestMemory& memory, u64 image_base) {
+    ImageSubsystemInfo info;
+    const u32 e_lfanew = memory.read_u32(image_base + 0x3C).value_or(0);
+    if (e_lfanew == 0 || e_lfanew > 0x10000) return info;
+    const u64 opt = image_base + e_lfanew + 0x18;
+    info.major = memory.read_u16(opt + 0x30).value_or(0);
+    info.minor = memory.read_u16(opt + 0x32).value_or(0);
+    info.subsystem = memory.read_u16(opt + 0x44).value_or(0);
+    return info;
+}
+} // namespace
+
+/// PEB fields Windows initializes that no other Vitreo component owns.
+/// Values measured on Windows 11 (tools/oracle_probe/
+/// teb_peb_pointer_shape_probe .values.expected), layouts from the public
+/// symbol files (x64 PEB 0x7D0 bytes, x86 0x480):
+///  * Mutant = -1 (no image section mutant);
+///  * TlsBitmap / TlsExpansionBitmap: RTL_BITMAPs over TlsBitmapBits (64) and
+///    TlsExpansionBitmapBits (1024); TlsManager keeps the bits;
+///  * CriticalSectionTimeout = -2,592,000,000,000 (30 days in 100 ns);
+///  * HeapSegmentReserve 0x100000, HeapSegmentCommit 0x2000,
+///    HeapDeCommitTotalFreeThreshold 0x10000, HeapDeCommitFreeBlockThreshold
+///    0x1000;
+///  * ImageSubsystem and its version: the image's optional header;
+///  * ActiveProcessAffinityMask: one bit per processor;
+///  * CSDVersion = { 0, 2, L"" };
+///  * TppWorkerpList: an empty list.
+/// Not modelled (recorded gaps): ApiSetMap, ReadOnlySharedMemoryBase,
+/// ReadOnlyStaticServerData, the NLS table pointers, NumberOfHeaps /
+/// ProcessHeaps (owned by the heap manager), LeapSecondData,
+/// CsrServerReadOnlySharedMemoryBase, the activation-context data pointers.
+void write_windows_peb_fields(GuestMemory& memory, u64 peb,
+                              const TebConfig& config) {
+    // Free PEB-page space past both layouts and past the locks at
+    // +0x800/+0x840: the two RTL_BITMAPs and CSDVersion's empty buffer.
+    const u64 tls_bitmap = peb + 0x870;
+    const u64 tls_expansion_bitmap = peb + 0x880;
+    const u64 empty_string = peb + 0x890;
+    (void)memory.write_u16(empty_string, 0);
+    const ImageSubsystemInfo sub = read_image_subsystem(memory, config.image_base);
+    const u32 processors = std::min<u32>(config.number_of_processors,
+                                         config.is_64bit ? 64u : 32u);
+    const u64 affinity = processors == 0 ? 0
+        : processors >= 64 ? ~u64{0} : ((u64{1} << processors) - 1);
+    constexpr u64 kCriticalSectionTimeout = 0xFFFFE86D079B8000ull;
+    if (config.is_64bit) {
+        (void)memory.write_u64(peb + 0x08, ~u64{0});                    // Mutant
+        (void)memory.write_u32(tls_bitmap + 0, 64);                     // RTL_BITMAP
+        (void)memory.write_u64(tls_bitmap + 8, peb + 0x80);
+        (void)memory.write_u64(peb + 0x78, tls_bitmap);                 // TlsBitmap
+        (void)memory.write_u64(peb + 0xC0, kCriticalSectionTimeout);
+        (void)memory.write_u64(peb + 0xC8, 0x100000);
+        (void)memory.write_u64(peb + 0xD0, 0x2000);
+        (void)memory.write_u64(peb + 0xD8, 0x10000);
+        (void)memory.write_u64(peb + 0xE0, 0x1000);
+        (void)memory.write_u32(peb + 0x128, sub.subsystem);
+        (void)memory.write_u32(peb + 0x12C, sub.major);
+        (void)memory.write_u32(peb + 0x130, sub.minor);
+        (void)memory.write_u64(peb + 0x138, affinity);
+        (void)memory.write_u32(tls_expansion_bitmap + 0, 1024);
+        (void)memory.write_u64(tls_expansion_bitmap + 8, peb + 0x240);
+        (void)memory.write_u64(peb + 0x238, tls_expansion_bitmap);      // TlsExpansionBitmap
+        (void)memory.write_u16(peb + 0x2E8, 0);                         // CSDVersion
+        (void)memory.write_u16(peb + 0x2EA, 2);
+        (void)memory.write_u64(peb + 0x2F0, empty_string);
+        (void)memory.write_u64(peb + 0x390, peb + 0x390);               // TppWorkerpList
+        (void)memory.write_u64(peb + 0x398, peb + 0x390);
+    } else {
+        (void)memory.write_u32(peb + 0x04, 0xFFFFFFFFu);
+        (void)memory.write_u32(tls_bitmap + 0, 64);
+        (void)memory.write_u32(tls_bitmap + 4, static_cast<u32>(peb + 0x44));
+        (void)memory.write_u32(peb + 0x40, static_cast<u32>(tls_bitmap));
+        (void)memory.write_u64(peb + 0x70, kCriticalSectionTimeout);
+        (void)memory.write_u32(peb + 0x78, 0x100000);
+        (void)memory.write_u32(peb + 0x7C, 0x2000);
+        (void)memory.write_u32(peb + 0x80, 0x10000);
+        (void)memory.write_u32(peb + 0x84, 0x1000);
+        (void)memory.write_u32(peb + 0xB4, sub.subsystem);
+        (void)memory.write_u32(peb + 0xB8, sub.major);
+        (void)memory.write_u32(peb + 0xBC, sub.minor);
+        (void)memory.write_u32(peb + 0xC0, static_cast<u32>(affinity));
+        (void)memory.write_u32(tls_expansion_bitmap + 0, 1024);
+        (void)memory.write_u32(tls_expansion_bitmap + 4, static_cast<u32>(peb + 0x154));
+        (void)memory.write_u32(peb + 0x150, static_cast<u32>(tls_expansion_bitmap));
+        (void)memory.write_u16(peb + 0x1F0, 0);
+        (void)memory.write_u16(peb + 0x1F2, 2);
+        (void)memory.write_u32(peb + 0x1F4, static_cast<u32>(empty_string));
+        (void)memory.write_u32(peb + 0x254, static_cast<u32>(peb + 0x254));
+        (void)memory.write_u32(peb + 0x258, static_cast<u32>(peb + 0x254));
+    }
+}
+
+void write_windows_teb_fields(GuestMemory& memory, u64 teb, bool is_64bit,
+                              bool initial_thread) {
+    constexpr u16 kSameTebInitialThread = 0x0400;
+    constexpr u16 kSameTebRanProcessInit = 0x0020;
+    if (is_64bit) {
+        (void)memory.write_u64(teb + 0x20, 0x1E00);          // NtTib.Version
+        const u64 stack = teb + 0x290;                       // _ActivationStack
+        (void)memory.write_u64(stack + 0x00, 0);             // ActiveFrame
+        (void)memory.write_u64(stack + 0x08, stack + 0x08);  // FrameListCache.Flink
+        (void)memory.write_u64(stack + 0x10, stack + 0x08);  // FrameListCache.Blink
+        (void)memory.write_u32(stack + 0x18, 2);             // Flags
+        (void)memory.write_u32(stack + 0x1C, 1);             // NextCookieSequenceNumber
+        (void)memory.write_u64(teb + 0x2C8, stack);          // ActivationContextStackPointer
+        (void)memory.write_u32(teb + 0x2E8, 0xFFFE);         // TxFsContext
+        (void)memory.write_u32(teb + 0x108, 0x0409);         // CurrentLocale
+        (void)memory.write_u64(teb + 0x7D8,
+                               memory.read_u64(teb + 0x40).value_or(0));  // RealClientId
+        (void)memory.write_u64(teb + 0x7E0,
+                               memory.read_u64(teb + 0x48).value_or(0));
+        (void)memory.write_u16(teb + 0x1258, 0);             // StaticUnicodeString
+        (void)memory.write_u16(teb + 0x125A, 0x20A);
+        (void)memory.write_u64(teb + 0x1260, teb + 0x1268);
+        if (initial_thread) {
+            (void)memory.write_u16(teb + 0x17EE,
+                                   kSameTebInitialThread | kSameTebRanProcessInit);
+        }
+    } else {
+        (void)memory.write_u32(teb + 0x10, 0x1E00);          // NtTib.Version
+        const u64 stack = teb + 0x184;                       // _ActivationStack
+        (void)memory.write_u32(stack + 0x00, 0);
+        (void)memory.write_u32(stack + 0x04, static_cast<u32>(stack + 0x04));
+        (void)memory.write_u32(stack + 0x08, static_cast<u32>(stack + 0x04));
+        (void)memory.write_u32(stack + 0x0C, 2);
+        (void)memory.write_u32(stack + 0x10, 1);
+        (void)memory.write_u32(teb + 0x1A8, static_cast<u32>(stack));
+        (void)memory.write_u32(teb + 0x1D0, 0xFFFE);
+        (void)memory.write_u32(teb + 0xC4, 0x0409);          // CurrentLocale
+        (void)memory.write_u32(teb + 0x6B4, memory.read_u32(teb + 0x20).value_or(0));
+        (void)memory.write_u32(teb + 0x6B8, memory.read_u32(teb + 0x24).value_or(0));
+        (void)memory.write_u16(teb + 0xBF8, 0);
+        (void)memory.write_u16(teb + 0xBFA, 0x20A);
+        (void)memory.write_u32(teb + 0xBFC, static_cast<u32>(teb + 0xC00));
+        // WoW64 threads also carry RtlExceptionAttached (0x200): measured
+        // 0x0620 on the initial thread, 0x0200 on a CreateThread thread.
+        constexpr u16 kSameTebRtlExceptionAttached = 0x0200;
+        (void)memory.write_u16(
+            teb + 0xFCA,
+            initial_thread ? kSameTebInitialThread | kSameTebRanProcessInit |
+                                 kSameTebRtlExceptionAttached
+                           : kSameTebRtlExceptionAttached);
+    }
+}
+
 VResult<TebInfo> setup_teb(GuestMemory& memory, cpu::CpuState& cpu,
                             const TebConfig& config) {
     constexpr u64 TEB_SIZE = 0x2000; // 8 KiB
@@ -729,6 +992,8 @@ VResult<TebInfo> setup_teb(GuestMemory& memory, cpu::CpuState& cpu,
         (void)memory.write_u32(TEB_ADDRESS + 0x2C, 0);                                          // ThreadLocalStoragePointer
         (void)memory.write_u32(TEB_ADDRESS + 0x30, static_cast<u32>(PEB_ADDRESS));               // PEB
         (void)memory.write_u32(TEB_ADDRESS + 0x34, 0);                                          // LastErrorValue
+        (void)memory.write_u32(TEB_ADDRESS + 0xC0,
+                               static_cast<u32>(WOW64_GATE_ADDRESS));                           // WOW32Reserved
 
         cpu.seg.fs_desc.base = TEB_ADDRESS;
         // Windows x86 user-mode segment selectors. RtlCaptureContext and SEH
@@ -741,10 +1006,26 @@ VResult<TebInfo> setup_teb(GuestMemory& memory, cpu::CpuState& cpu,
         cpu.seg.gs = 0x2B;
     }
 
+    write_windows_teb_fields(memory, TEB_ADDRESS, config.is_64bit,
+                             /*initial_thread=*/true);
+
     // Allocate PEB
     auto peb_result = memory.map_region(PEB_ADDRESS, PEB_SIZE,
                                          MemoryProtection::ReadWrite);
+    // ProcessParameters gets the page after the PEB page
+    // (kProcessParametersPebOffset): placed inside the PEB page it overlapped
+    // PEB fields from +0x400 up (WaitOnAddressHashTable, LeapSecondData).
+    u64 params_page = PEB_ADDRESS + kProcessParametersPebOffset;
+    if (peb_result.is_ok() &&
+        memory.map_region(params_page, 0x1000, MemoryProtection::ReadWrite).is_err()) {
+        params_page = memory.find_free_gap(params_page, 0x1000);
+        if (params_page == 0 ||
+            memory.map_region(params_page, 0x1000, MemoryProtection::ReadWrite).is_err()) {
+            return VResult<TebInfo>::err(Error::OutOfMemory);
+        }
+    }
     if (peb_result.is_ok()) {
+        write_windows_peb_fields(memory, PEB_ADDRESS, config);
         if (!setup_peb_loader_data(memory, PEB_ADDRESS, config.is_64bit,
                                    config.image_base, config.image_path,
                                    config.loaded_modules)) {
@@ -761,6 +1042,10 @@ VResult<TebInfo> setup_teb(GuestMemory& memory, cpu::CpuState& cpu,
             (void)memory.write_u16(os + 10, 0);
             (void)memory.write_u32(os + 12, kOsPlatformId);
         }
+        if (config.number_of_processors != 0) {
+            (void)memory.write_u32(PEB_ADDRESS + (config.is_64bit ? 0xB8u : 0x64u),
+                                   config.number_of_processors);
+        }
         if (config.is_64bit) {
             (void)memory.write_u64(PEB_ADDRESS + 0x10, config.image_base); // ImageBaseAddress
 
@@ -773,9 +1058,13 @@ VResult<TebInfo> setup_teb(GuestMemory& memory, cpu::CpuState& cpu,
             (void)memory.write_u64(PEB_ADDRESS + 0x38, FAST_PEB_LOCK_ADDR);
             (void)memory.write_u32(FAST_PEB_LOCK_ADDR + 0x08, 0xFFFFFFFFu);
 
-            // Set up RTL_USER_PROCESS_PARAMETERS for 64-bit
-            const u64 PARAMS_ADDR = PEB_ADDRESS + 0x400;
-            constexpr u32 PARAMS_SIZE = 0x300;
+            // Set up RTL_USER_PROCESS_PARAMETERS for 64-bit. Length reaches
+            // past EnvironmentVersion (+0x3F8) and equals MaximumLength
+            // (process_parameters_environment_probe); kernel32's
+            // EnvironmentManager fills Environment / EnvironmentSize /
+            // EnvironmentVersion once the PEB is bound.
+            const u64 PARAMS_ADDR = params_page;
+            constexpr u32 PARAMS_SIZE = 0x400;
 
             // Point PEB->ProcessParameters to our structure
             (void)memory.write_u64(PEB_ADDRESS + 0x20, PARAMS_ADDR);
@@ -794,6 +1083,9 @@ VResult<TebInfo> setup_teb(GuestMemory& memory, cpu::CpuState& cpu,
             const u64 LOADER_LOCK_ADDR = PEB_ADDRESS + 0x800;  // free, zeroed
             (void)memory.write_u64(PEB_ADDRESS + 0x110, LOADER_LOCK_ADDR);
             (void)memory.write_u32(LOADER_LOCK_ADDR + 0x08, 0xFFFFFFFFu);
+            // SpinCount (+0x20): RTL_CRITICAL_SECTION_FLAG_STATIC_INIT, no
+            // spins (loader_lock_probe64 free SpinCount=0x4000000).
+            (void)memory.write_u64(LOADER_LOCK_ADDR + 0x20, 0x04000000u);
 
             // x64 RTL_USER_PROCESS_PARAMETERS (winternl.h / Geoff Chappell):
             // ImagePathName @ +0x60, CommandLine @ +0x70, CurrentDirectory @ +0x38.
@@ -838,10 +1130,12 @@ VResult<TebInfo> setup_teb(GuestMemory& memory, cpu::CpuState& cpu,
             (void)memory.write_u32(
                 FAST_PEB_LOCK_ADDR + 0x04, 0xFFFFFFFFu);
 
-            // Set up RTL_USER_PROCESS_PARAMETERS inside the PEB page
-            // Place at PEB + 0x400 (PEB itself is ~0x248 bytes for 32-bit)
-            const u64 PARAMS_ADDR = PEB_ADDRESS + 0x400;
-            constexpr u32 PARAMS_SIZE = 0x300;
+            // RTL_USER_PROCESS_PARAMETERS in its own page after the PEB.
+            // Length reaches past EnvironmentVersion (+0x294) and equals
+            // MaximumLength (process_parameters_environment_probe); the
+            // strings live after the structure, not inside its fields.
+            const u64 PARAMS_ADDR = params_page;
+            constexpr u32 PARAMS_SIZE = 0x298;
 
             // Point PEB->ProcessParameters to our structure
             (void)memory.write_u32(PEB_ADDRESS + 0x10, static_cast<u32>(PARAMS_ADDR));
@@ -857,9 +1151,9 @@ VResult<TebInfo> setup_teb(GuestMemory& memory, cpu::CpuState& cpu,
             (void)memory.write_u32(PARAMS_ADDR + 0x1C, 0);            // StdOutputHandle
             (void)memory.write_u32(PARAMS_ADDR + 0x20, 0);            // StdErrorHandle
 
-            // CurrentDirectory — UNICODE_STRING at offset 0x24
+            // CurrentDirectory -- UNICODE_STRING at offset 0x24
             // Use a generic default instead of app-specific paths.
-            const u64 CUR_DIR_BUF = PARAMS_ADDR + 0x200;
+            const u64 CUR_DIR_BUF = PARAMS_ADDR + 0x300;
             const char16_t cur_dir[] = u"C:\\";
             u32 cur_dir_bytes = static_cast<u32>((sizeof(cur_dir) / sizeof(char16_t) - 1) * 2);
             (void)memory.write_u16(PARAMS_ADDR + 0x24, static_cast<u16>(cur_dir_bytes));       // Length
@@ -870,9 +1164,8 @@ VResult<TebInfo> setup_teb(GuestMemory& memory, cpu::CpuState& cpu,
             }
             (void)memory.write_u16(CUR_DIR_BUF + cur_dir_bytes, 0); // null terminator
 
-            // ImagePathName — UNICODE_STRING at offset 0x38
-            // Reuse the same buffer area (PARAMS + 0x240)
-            const u64 IMG_PATH_BUF = PARAMS_ADDR + 0x240;
+            // ImagePathName -- UNICODE_STRING at offset 0x38
+            const u64 IMG_PATH_BUF = PARAMS_ADDR + 0x340;
             const char16_t img_path[] = u"C:\\vitreo.exe";
             u32 img_path_bytes = static_cast<u32>((sizeof(img_path) / sizeof(char16_t) - 1) * 2);
             (void)memory.write_u16(PARAMS_ADDR + 0x38, static_cast<u16>(img_path_bytes));
@@ -883,7 +1176,7 @@ VResult<TebInfo> setup_teb(GuestMemory& memory, cpu::CpuState& cpu,
             }
             (void)memory.write_u16(IMG_PATH_BUF + img_path_bytes, 0);
 
-            // CommandLine — UNICODE_STRING at offset 0x40 (same as image path)
+            // CommandLine -- UNICODE_STRING at offset 0x40 (same as image path)
             (void)memory.write_u16(PARAMS_ADDR + 0x40, static_cast<u16>(img_path_bytes));
             (void)memory.write_u16(PARAMS_ADDR + 0x42, static_cast<u16>(img_path_bytes + 2));
             (void)memory.write_u32(PARAMS_ADDR + 0x44, static_cast<u32>(IMG_PATH_BUF));
@@ -899,10 +1192,47 @@ VResult<TebInfo> setup_teb(GuestMemory& memory, cpu::CpuState& cpu,
                 static_cast<u32>(LOADER_LOCK_ADDR));
             (void)memory.write_u32(
                 LOADER_LOCK_ADDR + 0x04, 0xFFFFFFFFu); // LockCount = -1.
+            // SpinCount (+0x14): RTL_CRITICAL_SECTION_FLAG_STATIC_INIT, no
+            // spins (loader_lock_probe32 free SpinCount=0x4000000).
+            (void)memory.write_u32(LOADER_LOCK_ADDR + 0x14, 0x04000000u);
         }
     }
 
+    write_startup_parameters(memory, config, PEB_ADDRESS, params_page);
+
     return VResult<TebInfo>::ok(TebInfo{TEB_ADDRESS, PEB_ADDRESS});
+}
+
+bool install_wow64_gate(GuestMemory& memory) {
+    if (memory.map_region(WOW64_GATE_ADDRESS, WOW64_GATE_SIZE,
+                          MemoryProtection::ReadWrite).is_err()) {
+        return false;
+    }
+    // jmp far 0x33:service ; pad ; service: sysenter ; ret
+    // The SYSENTER is where Vitreo's native-service dispatch takes the call
+    // (dispatch_x86_native_service); the far jump is what a guest reads here.
+    const u32 service = static_cast<u32>(WOW64_GATE_SERVICE_ADDRESS);
+    const u8 code[] = {
+        0xEA,
+        static_cast<u8>(service), static_cast<u8>(service >> 8),
+        static_cast<u8>(service >> 16), static_cast<u8>(service >> 24),
+        static_cast<u8>(WOW64_CODE64_SELECTOR), 0x00,
+        0xCC,
+        0x0F, 0x34,
+        0xC3,
+    };
+    for (usize i = 0; i < sizeof(code); ++i) {
+        (void)memory.write_u8(WOW64_GATE_ADDRESS + i, code[i]);
+    }
+    return memory.protect_region(WOW64_GATE_ADDRESS, WOW64_GATE_SIZE,
+                                 MemoryProtection::ReadExecute).is_ok();
+}
+
+bool build_peb_loader_data(GuestMemory& memory, u64 peb_address, bool is_64bit,
+                           u64 image_base, std::string_view image_path,
+                           const std::vector<TebModuleInfo>& loaded_modules) {
+    return setup_peb_loader_data(memory, peb_address, is_64bit, image_base,
+                                 image_path, loaded_modules);
 }
 
 } // namespace vitreo::pe

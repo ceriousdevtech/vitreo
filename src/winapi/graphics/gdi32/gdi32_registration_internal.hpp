@@ -10,8 +10,8 @@
 /// in make_gdi32_exports must not change.
 ///
 /// Each registrar takes exactly the objects its handlers captured from
-/// make_gdi32_exports (mgr; the display-adapter-name provider for D3DKMT); the
-/// captures themselves are unchanged. The registrars that read GdiManager
+/// make_gdi32_exports (mgr; the display-adapter-name provider for D3DKMT).
+/// The registrars that read GdiManager
 /// state directly are friends of GdiManager (gdi32.hpp). The helpers shared by
 /// more than one registrar are `inline` here so each handler still inlines
 /// them. Private to gdi32 -- not part of any public surface.
@@ -25,17 +25,16 @@
 #include <functional>
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 // =============================================================================
 // Section registrars, in the order make_gdi32_exports calls them
 // =============================================================================
 
 /// D3DKMTOpenAdapterFromGdiDisplayName .. D3DKMTEnumAdapters
-/// (gdi32_d3dkmt_exports.cpp). Takes the display-adapter-name provider
-/// by value: the write_adapter_identity lambda copies it, as it always did.
+/// (gdi32_d3dkmt_exports.cpp).
 void add_gdi32_d3dkmt_exports(
-    DllExports& exports,
+    DllExports& exports, GdiManager& gdi,
     std::function<std::string()> display_adapter_name_provider);
 
 /// GetDC .. AddFontMemResourceEx (gdi32_dc_object_exports.cpp).
@@ -66,6 +65,9 @@ void add_gdi32_metafile_text_query_exports(DllExports& exports, GdiManager& mgr)
 
 /// GetCharABCWidthsW .. UnrealizeObject (gdi32_text_font_exports.cpp).
 void add_gdi32_text_font_exports(DllExports& exports, GdiManager& mgr);
+
+/// GetCharacterPlacementW/A, GetFontLanguageInfo (gdi32_char_placement.cpp).
+void add_gdi32_char_placement_exports(DllExports& exports, GdiManager& mgr);
 
 /// BeginPath .. SetAbortProc (gdi32_path_print_exports.cpp).
 /// Friend of GdiManager: reads m_region_objects.
@@ -160,4 +162,4 @@ inline int gdi_display_device(Marshaler& m, GuestAddr driver, bool wide) {
     return v == "DISPLAY" ? 1 : -1;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::gdi32

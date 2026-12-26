@@ -2,25 +2,21 @@
 #pragma once
 
 /// @file secur32.hpp
-/// @brief Secur32.dll / Security.dll — SSPI Schannel security package.
+/// @brief Secur32.dll / Security.dll -- SSPI Schannel security package.
 ///
 /// The Schannel package (AcquireCredentialsHandle / InitializeSecurityContext /
 /// EncryptMessage / DecryptMessage / …) is implemented for real against macOS
-/// Secure Transport — see schannel_tls.hpp. libcurl's schannel backend
+/// Secure Transport -- see schannel_tls.hpp. libcurl's schannel backend
 /// reaches this package by LoadLibrary-ing
 /// security.dll and calling through the table returned by InitSecurityInterface,
 /// so both DLL names share one export set. Non-Schannel packages (Kerberos,
-/// NTLM, LSA) remain honest failures.
+/// NTLM, LSA) remain failures.
 
 #include <vitreo/common.hpp>
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/fwd.hpp"
 
-namespace vitreo {
-namespace winapi {
-
-class ModuleManager;
-class HeapManager;
-class Crypt32Manager;
+namespace vitreo::winapi::inline secur32 {
 
 /// Owns the wiring Schannel SSPI needs that a plain thunk lambda cannot reach:
 /// the ModuleManager (to resolve this DLL's own export addresses when building
@@ -50,5 +46,4 @@ private:
 /// Build the export table shared by secur32.dll and security.dll.
 DllExports create_secur32_thunks(Secur32Manager& mgr);
 
-} // namespace winapi
-} // namespace vitreo
+} // namespace vitreo::winapi::secur32

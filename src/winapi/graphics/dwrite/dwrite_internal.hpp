@@ -11,6 +11,7 @@
 #include "winapi/graphics/dwrite/dwrite.hpp"
 
 #include "winapi/core/marshaler.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -19,8 +20,9 @@
 #include <vector>
 
 #include <vitreo/common.hpp>
+#include <vitreo/winapi/hresult.hpp>
 
-namespace vitreo::winapi::dwrite_internal {
+namespace vitreo::winapi::inline dwrite::dwrite_internal {
 
 // A multi-process guest spreads font work over its browser, GPU, and
 // renderer processes, which all log here, so the pid is what makes the
@@ -29,14 +31,14 @@ void dwrite_diag_printf(const char* format, ...)
     __attribute__((format(printf, 1, 2)));
 bool dwrite_diag_enabled();
 
-inline constexpr u32 S_OK = 0;
-inline constexpr u32 E_NOINTERFACE = 0x80004002u;
-inline constexpr u32 E_POINTER = 0x80004003u;
-inline constexpr u32 E_INVALIDARG = 0x80070057u;
-inline constexpr u32 E_OUTOFMEMORY = 0x8007000eu;
+using hresult::S_OK;
+using hresult::E_NOINTERFACE;
+using hresult::E_POINTER;
+using hresult::E_INVALIDARG;
+using hresult::E_OUTOFMEMORY;
 inline constexpr u32 E_NOT_SUFFICIENT_BUFFER = 0x8007007au;
-inline constexpr u32 E_NOTIMPL = 0x80004001u;
-inline constexpr u32 E_FAIL = 0x80004005u;
+using hresult::E_NOTIMPL;
+using hresult::E_FAIL;
 inline constexpr u32 DWRITE_E_FILEFORMAT = 0x88985000u;
 inline constexpr u32 DWRITE_E_NOFONT = 0x88985002u;  // winerror.h, SDK 10.0.26100.0
 inline constexpr u32 DWRITE_E_ALREADYREGISTERED = 0x88985006u;
@@ -62,17 +64,6 @@ inline float read_float_argument(Marshaler& m, usize index) {
     return float_from_bits(static_cast<u32>(m.arg(index)));
 }
 
-inline char16_t fold_ascii(char16_t ch) {
-    return ch >= u'A' && ch <= u'Z'
-        ? static_cast<char16_t>(ch + (u'a' - u'A')) : ch;
-}
-
-inline std::u16string fold_ascii(std::u16string_view text) {
-    std::u16string folded(text);
-    for (auto& ch : folded) ch = fold_ascii(ch);
-    return folded;
-}
-
 inline u32 reported_weight(const dwrite::MatchedFont& font, u32 simulations) {
     // dwrite_gdi_interop_probe: an emboldened Light, Regular, Semibold or
     // Bold face all report DWRITE_FONT_WEIGHT_BOLD.
@@ -85,8 +76,8 @@ inline u32 reported_style(const dwrite::MatchedFont& font, u32 simulations) {
         ? DWRITE_FONT_STYLE_OBLIQUE : font.style;
 }
 
-}  // namespace vitreo::winapi::dwrite_internal
+}  // namespace vitreo::winapi::dwrite::dwrite_internal
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dwrite {
 using namespace dwrite_internal;
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::dwrite

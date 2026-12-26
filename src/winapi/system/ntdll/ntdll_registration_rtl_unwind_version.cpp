@@ -6,161 +6,154 @@
 ///
 /// A contiguous slice of the table that make_ntdll_ext_exports builds
 /// (see ntdll_registration.cpp). The slice boundaries follow the table's
-/// registration order, which is load-bearing: ordinals come from the
+/// registration order, which matters: ordinals come from the
 /// running `ordinal++` counter and ModuleManager derives the service
 /// veneers from entry order. Do not reorder entries or call the parts out
 /// of order.
 
 #include "winapi/system/ntdll/ntdll_registration_parts.hpp"
-#include "winapi/kernel32/module/module.hpp"
-#include "winapi/kernel32/thread/context64.hpp"
-#include "winapi/kernel32/thread/unwind64.hpp"
+#include "winapi/core/export_table.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
+#include "winapi/system/ntdll/thread/context64.hpp"
+#include "winapi/system/ntdll/thread/unwind64.hpp"
 #include "winapi/system/ntdll/version_verify.hpp"
 #include "core/pe/os_version.hpp"
 
-namespace vitreo::winapi {
-
-using namespace ntdll;
+namespace vitreo::winapi::inline ntdll {
 
 namespace {
 constexpr u32 kStatusRevisionMismatch = 0xC0000059u;  // ntstatus.h STATUS_REVISION_MISMATCH
 }  // namespace
 
-void append_rtl_unwind_version_exports(NtdllExtManager& mgr,
-                                       DllExports& exports, u16& ordinal) {
-    // RtlCaptureContext (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "RtlCaptureContext", 0,
-        [](Marshaler& m) {
-            // This used to discard its argument entirely, leaving the guest's
-            // CONTEXT buffer holding whatever was already there. Callers do
-            // not check for that -- there is nothing to check, the API returns
-            // void and cannot fail on Windows -- so every consumer read stack
-            // garbage or zeros as the captured register state.
-            //
-            // coreclr captures a context this way to start a GC stack walk.
-            // A zeroed nonvolatile register slot makes GcInfoDecoder resolve a
-            // GC_FRAMEREG_REL live slot against a base of 0, so the collector
-            // is handed a root address that is just the frame offset (0x74,
-            // say) and faults dereferencing it.
-            //
-            // kernel32's export already did the right thing; only the ntdll
-            // one, which is the copy coreclr actually imports, was empty.
-            write_context64(m, m.arg_ptr(0));
-        },
-        4
-    });
+static void ntdll_RtlCaptureContext(Marshaler& m) {
+    // This used to discard its argument entirely, leaving the guest's
+    // CONTEXT buffer holding whatever was already there. Callers do
+    // not check for that -- there is nothing to check, the API returns
+    // void and cannot fail on Windows -- so every consumer read stack
+    // garbage or zeros as the captured register state.
+    //
+    // coreclr captures a context this way to start a GC stack walk.
+    // A zeroed nonvolatile register slot makes GcInfoDecoder resolve a
+    // GC_FRAMEREG_REL live slot against a base of 0, so the collector
+    // is handed a root address that is just the frame offset (0x74,
+    // say) and faults dereferencing it.
+    //
+    // kernel32's export already did the right thing; only the ntdll
+    // one, which is the copy coreclr actually imports, was empty.
+    write_context64(m, m.arg_ptr(0));
+}
 
-    // RtlPcToFileHeader — Microsoft Learn winnt.h; also exported from
+static void ntdll_RtlPcToFileHeader(Marshaler& m, NtdllExtManager& mgr) {
+    GuestAddr base = 0;
+    if (mgr.module_manager() != nullptr) {
+        const auto found = mgr.module_manager()->module_for_address(
+            static_cast<GuestAddr>(m.arg(0)));
+        if (found.info != nullptr) {
+            base = found.info->base_address;
+        }
+    }
+    GuestAddr base_out = m.arg_ptr(1);
+    if (base_out != 0) {
+        (void)m.memory().write_u64(base_out, base);
+    }
+    m.set_return(base);
+}
+
+static void ntdll_RtlLookupFunctionEntry(Marshaler& m, NtdllExtManager& mgr) {
+    GuestAddr control_pc = static_cast<GuestAddr>(m.arg(0));
+    GuestAddr image_base_out = m.arg_ptr(1);
+    GuestAddr image_base = 0;
+    GuestAddr runtime_function = 0;
+    if (mgr.module_manager() != nullptr) {
+        runtime_function = mgr.module_manager()->lookup_runtime_function_entry(
+            control_pc, &image_base);
+    }
+    if (image_base_out != 0) {
+        (void)m.memory().write_u64(image_base_out, image_base);
+    }
+    m.set_return(runtime_function);
+}
+
+static void ntdll_RtlVirtualUnwind(Marshaler& m, NtdllExtManager& mgr) {
+    GuestAddr handler_data = m.arg_ptr(5);
+    GuestAddr establisher_frame = m.arg_ptr(6);
+    GuestAddr exception_handler = 0;
+    const bool ok = unwind_context64(
+        m,
+        mgr.module_manager(),
+        m.arg_ptr(1),
+        m.arg_ptr(2),
+        m.arg_ptr(3),
+        m.arg_ptr(4),
+        handler_data,
+        establisher_frame,
+        &exception_handler,
+        // HandlerType: only a handler of the requested kind is
+        // returned (UNW_FLAG_NHANDLER asks for none).
+        static_cast<u32>(m.arg(0)),
+        // ContextPointers (PKNONVOLATILE_CONTEXT_POINTERS, optional).
+        m.arg_ptr(7));
+    if (!ok) {
+        if (handler_data != 0) {
+            (void)m.write_u64(handler_data, 0);
+        }
+        if (establisher_frame != 0 && m.has_cpu()) {
+            (void)m.write_u64(establisher_frame, m.cpu()->gpr.rsp);
+        }
+        exception_handler = 0;
+    }
+    m.set_return(exception_handler);
+}
+
+static void ntdll_RtlUnwind(Marshaler& m, NtdllExtManager& mgr) {
+    auto* cpu = m.cpu();
+    if (!cpu) return;
+    if (cpu->is_64bit()) {
+        rtl_unwind_export64(m, mgr.module_manager(), mgr.process_manager(),
+                            /*is_ex=*/false);
+        return;
+    }
+    // x86: the dispatcher's registration-chain unwind consumes this.
+    cpu->pending_unwind.active = true;
+    cpu->pending_unwind.target_ip = static_cast<u32>(m.arg(1));
+    cpu->pending_unwind.target_frame = static_cast<u32>(m.arg(0));
+    cpu->pending_unwind.return_value = static_cast<u32>(m.arg(3));
+    cpu->gpr.rax = static_cast<u32>(m.arg(3));
+}
+
+static void ntdll_RtlUnwindEx(Marshaler& m, NtdllExtManager& mgr) {
+    rtl_unwind_export64(m, mgr.module_manager(), mgr.process_manager(),
+                        /*is_ex=*/true);
+}
+
+namespace {
+constexpr ExportRow<NtdllExtManager> kRtlUnwindExports[] = {
+    // RtlCaptureContext (1 arg, stdcall_bytes=4)
+    row<NtdllExtManager, ntdll_RtlCaptureContext>("RtlCaptureContext", 0, 4),
+    // RtlPcToFileHeader -- Microsoft Learn winnt.h; also exported from
     // api-ms-win-core-rtlsupport-l1-1-0.dll (host ntdll). Must return the
     // image that contains PcValue, not the process EXE.
-    exports.entries.push_back(ExportEntry{
-        "RtlPcToFileHeader", 0,
-        [&mgr](Marshaler& m) {
-            GuestAddr base = 0;
-            if (mgr.module_manager() != nullptr) {
-                const auto found = mgr.module_manager()->module_for_address(
-                    static_cast<GuestAddr>(m.arg(0)));
-                if (found.info != nullptr) {
-                    base = found.info->base_address;
-                }
-            }
-            GuestAddr base_out = m.arg_ptr(1);
-            if (base_out != 0) {
-                (void)m.memory().write_u64(base_out, base);
-            }
-            m.set_return(base);
-        },
-        8
-    });
-
-    // RtlLookupFunctionEntry / RtlVirtualUnwind — Microsoft Learn winnt.h;
+    row<NtdllExtManager, ntdll_RtlPcToFileHeader>("RtlPcToFileHeader", 0, 8),
+    // RtlLookupFunctionEntry / RtlVirtualUnwind -- Microsoft Learn winnt.h;
     // also exported from api-ms-win-core-rtlsupport-l1-1-0.dll (host ntdll).
     // No-op stubs made x64 C++ personalities ContinueSearch instead of
     // locating a catch via .pdata.
-    exports.entries.push_back(ExportEntry{
-        "RtlLookupFunctionEntry", 0,
-        [&mgr](Marshaler& m) {
-            GuestAddr control_pc = static_cast<GuestAddr>(m.arg(0));
-            GuestAddr image_base_out = m.arg_ptr(1);
-            GuestAddr image_base = 0;
-            GuestAddr runtime_function = 0;
-            if (mgr.module_manager() != nullptr) {
-                runtime_function = mgr.module_manager()->lookup_runtime_function_entry(
-                    control_pc, &image_base);
-            }
-            if (image_base_out != 0) {
-                (void)m.memory().write_u64(image_base_out, image_base);
-            }
-            m.set_return(runtime_function);
-        },
-        12
-    });
-
-    exports.entries.push_back(ExportEntry{
-        "RtlVirtualUnwind", 0,
-        [](Marshaler& m) {
-            GuestAddr handler_data = m.arg_ptr(5);
-            GuestAddr establisher_frame = m.arg_ptr(6);
-            GuestAddr exception_handler = 0;
-            const bool ok = unwind_context64(
-                m,
-                m.arg_ptr(1),
-                m.arg_ptr(2),
-                m.arg_ptr(3),
-                m.arg_ptr(4),
-                handler_data,
-                establisher_frame,
-                &exception_handler,
-                // HandlerType: only a handler of the requested kind is
-                // returned (UNW_FLAG_NHANDLER asks for none).
-                static_cast<u32>(m.arg(0)));
-            if (!ok) {
-                if (handler_data != 0) {
-                    (void)m.write_u64(handler_data, 0);
-                }
-                if (establisher_frame != 0 && m.has_cpu()) {
-                    (void)m.write_u64(establisher_frame, m.cpu()->gpr.rsp);
-                }
-                exception_handler = 0;
-            }
-            m.set_return(exception_handler);
-        },
-        32
-    });
-
-    // RtlUnwind / RtlUnwindEx — Microsoft Learn winnt.h; also exported from
+    row<NtdllExtManager, ntdll_RtlLookupFunctionEntry>("RtlLookupFunctionEntry", 0, 12, Bits::X64),
+    row<NtdllExtManager, ntdll_RtlVirtualUnwind>("RtlVirtualUnwind", 0, 32, Bits::X64),
+    // RtlUnwind / RtlUnwindEx -- Microsoft Learn winnt.h; also exported from
     // api-ms-win-core-rtlsupport-l1-1-0.dll (host ntdll). On x64 both are the
     // one unwinder in kernel32/thread/unwind64.cpp (RtlUnwind is RtlUnwindEx
     // with no context buffer and no history table), shared with kernel32's
     // exports and the exception dispatcher's unwind pass.
-    exports.entries.push_back(ExportEntry{
-        "RtlUnwind", 0,
-        [&mgr](Marshaler& m) {
-            auto* cpu = m.cpu();
-            if (!cpu) return;
-            if (cpu->is_64bit()) {
-                rtl_unwind_export64(m, mgr.module_manager(), mgr.process_manager(),
-                                    /*is_ex=*/false);
-                return;
-            }
-            // x86: the dispatcher's registration-chain unwind consumes this.
-            cpu->pending_unwind.active = true;
-            cpu->pending_unwind.target_ip = static_cast<u32>(m.arg(1));
-            cpu->pending_unwind.target_frame = static_cast<u32>(m.arg(0));
-            cpu->pending_unwind.return_value = static_cast<u32>(m.arg(3));
-            cpu->gpr.rax = static_cast<u32>(m.arg(3));
-        },
-        16
-    });
-    exports.entries.push_back(ExportEntry{
-        "RtlUnwindEx", 0,
-        [&mgr](Marshaler& m) {
-            rtl_unwind_export64(m, mgr.module_manager(), mgr.process_manager(),
-                                /*is_ex=*/true);
-        },
-        0
-    });
+    row<NtdllExtManager, ntdll_RtlUnwind>("RtlUnwind", 0, 16),
+    row<NtdllExtManager, ntdll_RtlUnwindEx>("RtlUnwindEx", 0, 0),
+};
+}  // namespace
+
+void append_rtl_unwind_version_exports(NtdllExtManager& mgr,
+                                       DllExports& exports, u16& ordinal,
+                                       bool guest_is_64bit) {
+    append_rows(exports, kRtlUnwindExports, mgr, guest_is_64bit);
 
     // RtlVerifyVersionInfo: compares against the running system's real
     // version (no manifest lie; verify_version_info_probe "Rtl=" column).
@@ -237,4 +230,4 @@ void append_rtl_unwind_version_exports(NtdllExtManager& mgr,
     });
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ntdll

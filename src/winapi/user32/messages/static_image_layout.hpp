@@ -20,7 +20,7 @@
 
 #include <cstring>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 inline constexpr u32 kSsRealSizeControl = 0x0040;
 inline constexpr u32 kSsCenterImage = 0x0200;
@@ -72,4 +72,4 @@ inline constexpr u32 kSsRightJust = 0x0400;
     return true;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::user32

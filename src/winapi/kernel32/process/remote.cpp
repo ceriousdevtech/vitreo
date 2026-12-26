@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file kernel32_remote.cpp
+/// @file remote.cpp
 /// @brief The *Ex calls that operate on another process's address space.
 ///
 /// ReadProcessMemory, WriteProcessMemory, VirtualAllocEx / FreeEx / ProtectEx /
@@ -13,22 +13,26 @@
 /// rather than touching GuestMemory directly. That difference is why they are
 /// their own file.
 ///
-/// Split out of the "Group A: Process/Job" run of kernel32_ext.cpp; the job
-/// objects that shared that banner are in kernel32_job.cpp.
+/// Also defined here: GetProcessHandleCount, the working-set size,
+/// mitigation-policy, DEP-policy and Get/SetProcessInformation exports, and
+/// CheckRemoteDebuggerPresent. Job objects are in job.cpp.
 
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/handle.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/kernel32/kernel32_switches.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 #include "winapi/kernel32/process/process.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "ipc/process_handle.hpp"
 #include "winapi/kernel32/memory/remote_memory.hpp"
 
+#include <atomic>
 #include <cstdio>
 #include <memory>
 #include <mutex>
@@ -37,44 +41,207 @@
 #include <unistd.h>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
+
+// SuspendThread / ResumeThread on another process's primary thread. Learn
+// SuspendThread: the previous count, or (DWORD)-1 with GetLastError; the
+// handle needs THREAD_SUSPEND_RESUME (ERROR_ACCESS_DENIED), the count stops at
+// MAXIMUM_SUSPEND_COUNT (ERROR_SIGNAL_REFUSED). A CREATE_SUSPENDED primary
+// thread starts at 1, so suspending it again only raises the count -- which is
+// how an injector (suspend to read the count, resume, GetThreadContext,
+// SetThreadContext) works. Once the thread has run, suspending it means
+// parking a thread in the other process, which the process channel cannot do
+// yet: that case fails loudly, like Get/SetThreadContext after the resume.
+namespace {
+constexpr u32 kThreadSuspendResume = 0x0002u;  // winnt.h THREAD_SUSPEND_RESUME
+constexpr u32 kMaximumSuspendCount = 127u;     // MAXIMUM_SUSPEND_COUNT
+}  // namespace
+
+std::optional<bool> Kernel32ExtManager::process_is_wow64(u64 raw, bool caller_64bit,
+                                                         u32& error) {
+    constexpr u32 PROCESS_QUERY_INFORMATION = 0x0400u;
+    constexpr u32 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000u;
+    error = error_codes::ERROR_INVALID_HANDLE;
+    // A handle is pointer-sized; Vitreo's handle namespace is 32-bit.
+    if (raw > 0xFFFFFFFFull || m_handle_table == nullptr) return std::nullopt;
+    const Handle handle = static_cast<Handle>(raw);
+    if (m_handle_table->get_type(handle) != HandleType::Process) return std::nullopt;
+    if (!(m_handle_table->get_access(handle) &
+          (PROCESS_QUERY_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION))) {
+        error = error_codes::ERROR_ACCESS_DENIED;
+        return std::nullopt;
+    }
+    auto* process = m_handle_table->get_as<ipc::ProcessObject>(handle, HandleType::Process);
+    // A handle to this process (OpenProcess(GetCurrentProcessId())).
+    if (process == nullptr || process->pid == ::getpid()) return !caller_64bit;
+    ipc::GuestProcessMetadata metadata;
+    if (!process->guest_metadata(metadata) && m_process_snapshot_provider) {
+        for (const auto& entry : m_process_snapshot_provider()) {
+            if (static_cast<pid_t>(entry.host_pid) != process->pid) continue;
+            if (auto resolved = guest_process_metadata_for(entry.image_path)) {
+                process->publish_guest_metadata(*resolved);
+            }
+            break;
+        }
+    }
+    if (!process->guest_metadata(metadata)) {
+        static std::atomic<bool> reported{false};
+        if (!reported.exchange(true)) {
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED kernel32!IsWow64Process: "
+                                 "a process whose image bitness is unknown\n");
+        }
+        error = error_codes::ERROR_ACCESS_DENIED;
+        return std::nullopt;
+    }
+    return !metadata.is_64bit;
+}
+
+std::optional<std::pair<bool, u32>> Kernel32ExtManager::external_primary_exit_code(
+    Handle thread_handle) {
+    constexpr u32 kThreadQuery = 0x0040u | 0x0800u;  // THREAD_QUERY_(LIMITED_)INFORMATION
+    constexpr u32 kStillActive = 259u;               // STILL_ACTIVE
+    std::lock_guard lock(m_external_thread_mutex);
+    const auto handle_it = m_external_primary_handles.find(thread_handle);
+    if (handle_it == m_external_primary_handles.end() || !m_handle_table ||
+        m_handle_table->get_type(thread_handle) != HandleType::Thread) {
+        return std::nullopt;
+    }
+    if (!(m_handle_table->get_access(thread_handle) & kThreadQuery)) {
+        set_last_error(error_codes::ERROR_ACCESS_DENIED);
+        return std::make_pair(false, 0u);
+    }
+    const auto found = m_external_primary_by_tid.find(handle_it->second);
+    const ipc::ProcessObject* process =
+        found != m_external_primary_by_tid.end() ? found->second.process : nullptr;
+    if (process == nullptr) {
+        set_last_error(error_codes::ERROR_INVALID_HANDLE);
+        return std::make_pair(false, 0u);
+    }
+    // The primary thread lives as long as its process here: a process that
+    // has exited reports its exit status for the thread as well.
+    if (process->exited.load(std::memory_order_acquire)) {
+        return std::make_pair(true, process->exit_code.load(std::memory_order_acquire));
+    }
+    return std::make_pair(true, kStillActive);
+}
+
+std::optional<std::pair<u32, u32>> Kernel32ExtManager::external_primary_io_pending(
+    Handle thread_handle) {
+    constexpr u32 kThreadQueryInformation = 0x0040u;  // the LIMITED right is not enough
+    constexpr u32 kStatusAccessDenied = 0xC0000022u;
+    constexpr u32 kStatusInvalidHandle = 0xC0000008u;
+    pid_t pid = 0;
+    u32 tid = 0;
+    {
+        std::lock_guard lock(m_external_thread_mutex);
+        const auto handle_it = m_external_primary_handles.find(thread_handle);
+        if (handle_it == m_external_primary_handles.end() || !m_handle_table ||
+            m_handle_table->get_type(thread_handle) != HandleType::Thread) {
+            return std::nullopt;
+        }
+        if (!(m_handle_table->get_access(thread_handle) & kThreadQueryInformation)) {
+            return std::make_pair(kStatusAccessDenied, 0u);
+        }
+        const auto found = m_external_primary_by_tid.find(handle_it->second);
+        const ipc::ProcessObject* process =
+            found != m_external_primary_by_tid.end() ? found->second.process : nullptr;
+        if (process == nullptr) return std::make_pair(kStatusInvalidHandle, 0u);
+        // An exited thread has no I/O (thread_io_pending_probe
+        // "child-thread-exited").
+        if (process->exited.load(std::memory_order_acquire)) return std::make_pair(0u, 0u);
+        pid = process->pid;
+        tid = found->second.thread_id;
+    }
+    // The count lives in the process that owns the thread.
+    if (const auto count = ipc::remote_thread_io_pending(pid, tid)) {
+        return std::make_pair(0u, *count != 0 ? 1u : 0u);
+    }
+    // The process could not answer. Reporting "no I/O" would be a guess that
+    // lets a caller retire a thread whose requests are still outstanding.
+    static std::atomic<bool> reported{false};
+    if (!reported.exchange(true)) {
+        std::fprintf(stderr,
+                     "[vitreo] UNIMPLEMENTED kernel32!GetThreadIOPendingFlag: another "
+                     "process's thread whose process cannot be asked (pid %d); "
+                     "reporting I/O pending\n",
+                     static_cast<int>(pid));
+    }
+    return std::make_pair(0u, 1u);
+}
+
+std::optional<u32> Kernel32ExtManager::suspend_external_primary_thread(
+    Handle thread_handle) {
+    pid_t pid = 0;
+    u32 tid = 0;
+    {
+        std::lock_guard lock(m_external_thread_mutex);
+        const auto handle_it = m_external_primary_handles.find(thread_handle);
+        if (handle_it == m_external_primary_handles.end() || !m_handle_table ||
+            m_handle_table->get_type(thread_handle) != HandleType::Thread) {
+            return std::nullopt;
+        }
+        if (!(m_handle_table->get_access(thread_handle) & kThreadSuspendResume)) {
+            set_last_error(error_codes::ERROR_ACCESS_DENIED);
+            return ~0u;
+        }
+        const auto found = m_external_primary_by_tid.find(handle_it->second);
+        if (found != m_external_primary_by_tid.end() && found->second.process != nullptr) {
+            pid = found->second.process->pid;
+            tid = found->second.thread_id;
+        }
+    }
+    const auto result = ipc::remote_primary_suspend_count(pid, 1);
+    if (!result.has_value()) {  // the process has ended: its thread is gone
+        set_last_error(error_codes::ERROR_ACCESS_DENIED);
+        return ~0u;
+    }
+    if ((*result >> 32) & 1) {
+        if (((*result >> 33) & 3) == 1) {
+            set_last_error(error_codes::ERROR_SIGNAL_REFUSED);
+            return ~0u;
+        }
+        static std::atomic<bool> reported{false};
+        if (!reported.exchange(true)) {
+            std::fprintf(stderr,
+                         "[vitreo] UNIMPLEMENTED kernel32!SuspendThread: another "
+                         "process's primary thread after ResumeThread\n");
+        }
+        set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
+        return ~0u;
+    }
+    const u32 previous = static_cast<u32>(*result);
+    ipc::ipc_log("SuspendThread external h=0x%x tid=%u previous=%u",
+                 static_cast<unsigned>(thread_handle), tid, previous);
+    return previous;
+}
 
 std::optional<u32> Kernel32ExtManager::resume_external_primary_thread(
     Handle thread_handle) {
     pid_t pid = 0;
-    u32 previous = 0;
-    bool should_resume = false;
     {
         std::lock_guard lock(m_external_thread_mutex);
         const auto handle_it = m_external_primary_handles.find(thread_handle);
         if (handle_it == m_external_primary_handles.end()) return std::nullopt;
+        if (m_handle_table &&
+            !(m_handle_table->get_access(thread_handle) & kThreadSuspendResume)) {
+            set_last_error(error_codes::ERROR_ACCESS_DENIED);
+            return ~0u;
+        }
         auto found = m_external_primary_by_tid.find(handle_it->second);
         if (found == m_external_primary_by_tid.end()) return std::nullopt;
-        previous = found->second.suspend_count;
-        if (found->second.suspend_count > 0) {
-            --found->second.suspend_count;
-            should_resume = found->second.suspend_count == 0;
-        }
-        if (found->second.process != nullptr) {
-            pid = found->second.process->pid;
-        }
+        if (found->second.process != nullptr) pid = found->second.process->pid;
     }
-    if (should_resume &&
-        (pid <= 0 || !ipc::remote_resume_primary_thread(pid))) {
-        std::lock_guard lock(m_external_thread_mutex);
-        const auto handle_it = m_external_primary_handles.find(thread_handle);
-        if (handle_it != m_external_primary_handles.end()) {
-            auto found = m_external_primary_by_tid.find(handle_it->second);
-            if (found != m_external_primary_by_tid.end()) {
-                ++found->second.suspend_count;
-            }
-        }
+    // The count lives in the thread's process; a process that ended has no
+    // thread left to resume.
+    const auto result = ipc::remote_primary_suspend_count(pid, 2);
+    if (!result.has_value()) {
+        set_last_error(error_codes::ERROR_ACCESS_DENIED);
         return ~0u;
     }
-    ipc::ipc_log(
-        "ResumeThread external h=0x%x pid=%d previous=%u",
-        static_cast<unsigned>(thread_handle), static_cast<int>(pid), previous);
+    const u32 previous = static_cast<u32>(*result);
+    ipc::ipc_log("ResumeThread external h=0x%x pid=%d previous=%u",
+                 static_cast<unsigned>(thread_handle), static_cast<int>(pid), previous);
     return previous;
 }
 
@@ -204,7 +371,7 @@ void Kernel32ExtManager::impl_ReadProcessMemory(Marshaler& m) {
     // Independent workers do not share GuestMemory. The parent nevertheless
     // owns the deterministic startup facts Windows exposes for a just-created
     // process. Model only the PEB prefix initialized by setup_teb. That
-    // prefix includes ImageBaseAddress. Fail honestly for every unmodeled
+    // prefix includes ImageBaseAddress. Fail for every unmodeled
     // remote range.
     ipc::GuestProcessMetadata metadata;
     if (process == nullptr || !process->guest_metadata(metadata)) {
@@ -272,7 +439,8 @@ void Kernel32ExtManager::impl_ReadProcessMemory(Marshaler& m) {
     const u64 image_base_offset = metadata.is_64bit ? 0x10u : 0x08u;
     const u64 pointer_size = metadata.is_64bit ? 8u : 4u;
     const u64 process_parameters_offset = metadata.is_64bit ? 0x20u : 0x10u;
-    const u64 process_parameters = metadata.peb_address + 0x400u;
+    // teb_setup.hpp kProcessParametersPebOffset: the page after the PEB.
+    const u64 process_parameters = metadata.peb_address + 0x1000u;
     for (u64 i = 0; i < size; ++i) {
         const u64 offset = byte_offset + i;
         u8 value = 0;
@@ -380,7 +548,7 @@ void Kernel32ExtManager::impl_WriteProcessMemory(Marshaler& m) {
     // not writable (typical for PE .text / packer RX sections), Windows
     // temporarily elevates protection, writes, then restores (Raymond Chen /
     // NtProtectVirtualMemory). Plain write_bytes respects guest protection
-    // and would return ERROR_PARTIAL_COPY — breaking SecuROM-style self-decrypt.
+    // and would return ERROR_PARTIAL_COPY -- breaking SecuROM-style self-decrypt.
     auto write_local = [&]() -> bool {
         if (m_memory.write_bytes(base, bytes.data(), bytes.size()).is_ok()) {
             return true;
@@ -422,6 +590,14 @@ void Kernel32ExtManager::impl_WriteProcessMemory(Marshaler& m) {
                 ipc::remote_write_process_memory(
                     process->pid, base, std::span<const Byte>(bytes));
     }
+    VITREO_TRACE("[k32ext] WriteProcessMemory(process=0x%llx, base=0x%llx, "
+                 "size=%llu) first=%02x %02x %02x %02x %02x -> %d\n",
+                 static_cast<unsigned long long>(proc),
+                 static_cast<unsigned long long>(base),
+                 static_cast<unsigned long long>(size),
+                 size > 0 ? bytes[0] : 0, size > 1 ? bytes[1] : 0,
+                 size > 2 ? bytes[2] : 0, size > 3 ? bytes[3] : 0,
+                 size > 4 ? bytes[4] : 0, wrote ? 1 : 0);
     if (!wrote) {
         if (process != nullptr &&
             process->pid != static_cast<pid_t>(::getpid())) {
@@ -519,7 +695,7 @@ void Kernel32ExtManager::impl_VirtualAllocEx(Marshaler& m) {
                 process->pid, address, size, allocation_type, protect);
         }
     }
-    static const bool log_valloc = std::getenv("VITREO_LOG_VALLOC") != nullptr;
+    const bool log_valloc = switches::kernel32::log_valloc.enabled();
     if (log_valloc) {
         std::fprintf(stderr,
             "[valloc] VirtualAllocEx(process=0x%llx hint=0x%llx size=0x%llx type=0x%x prot=0x%x) -> 0x%llx\n",
@@ -1102,20 +1278,113 @@ void Kernel32ExtManager::impl_SetProcessWorkingSetSize(Marshaler& m) {
 
 void Kernel32ExtManager::impl_SetProcessWorkingSetSizeEx(Marshaler& m) {
     // BOOL SetProcessWorkingSetSizeEx(HANDLE, SIZE_T, SIZE_T, DWORD)
-    (void)m.arg(3); // flags — soft vs hard ignored; Vitreo has no hard WS.
+    (void)m.arg(3); // flags -- soft vs hard ignored; Vitreo has no hard WS.
     impl_SetProcessWorkingSetSize(m);
 }
 
+// BOOL GetProcessMitigationPolicy(HANDLE hProcess,
+//     PROCESS_MITIGATION_POLICY MitigationPolicy, PVOID lpBuffer, SIZE_T dwLength)
+//
+// Measured on Windows 11 for a process started with no mitigation options
+// (tools/oracle_probe/process_mitigation_policy_probe, x64 and x86, images
+// linked with and without DYNAMICBASE / HIGHENTROPYVA / NXCOMPAT):
+//  - a NULL process handle is ERROR_INVALID_HANDLE;
+//  - every policy has one accepted length (8 for the DEP policy, 4 for the
+//    other policy structures, 8..24 for the options mask); any other length
+//    is ERROR_INVALID_PARAMETER and writes nothing. (A NULL buffer faults.)
+//  - ProcessDEPPolicy writes Flags (DWORD) and Permanent (BOOLEAN), five
+//    bytes: a 64-bit process always has DEP on and permanent with ATL thunk
+//    emulation disabled; a 32-bit process has the same when its image is
+//    NX-compatible and all zero when it is not (the system policy is OptIn).
+//  - ProcessASLRPolicy: EnableBottomUpRandomization follows the image's
+//    DYNAMIC_BASE; EnableHighEntropy needs HIGH_ENTROPY_VA as well and a
+//    64-bit process.
+//  - UserShadowStack reports CetDynamicApisOutOfProcOnly, RedirectionTrust
+//    and SEHOP report their first bit; the other policy structures are zero.
+//  - UserPointerAuth (17) is ERROR_NOT_SUPPORTED; values from 19 up are
+//    ERROR_INVALID_PARAMETER.
 void Kernel32ExtManager::impl_GetProcessMitigationPolicy(Marshaler& m) {
+    enum : u32 {
+        ProcessDEPPolicy = 0, ProcessASLRPolicy = 1, ProcessMitigationOptionsMask = 5,
+        ProcessUserShadowStackPolicy = 15, ProcessRedirectionTrustPolicy = 16,
+        ProcessUserPointerAuthPolicy = 17, ProcessSEHOPPolicy = 18,
+        kFirstInvalidPolicy = 19,
+    };
     const u64 process = m.arg(0);
     const u32 policy = static_cast<u32>(m.arg(1));
-    GuestAddr buf = m.arg_ptr(2);
-    u32 size = static_cast<u32>(m.arg(3));
+    const GuestAddr buf = m.arg_ptr(2);
+    const u64 size = m.arg(3);
     VITREO_TRACE("[process] GetProcessMitigationPolicy(process=0x%llx, policy=%u, "
-                 "buf=0x%llx, size=%u)\n",
+                 "buf=0x%llx, size=%llu)\n",
                  static_cast<unsigned long long>(process), policy,
-                 static_cast<unsigned long long>(buf), size);
-    if (buf && size) { for (u32 i = 0; i < size; ++i) (void)m.write_u8(buf + i, 0); }
+                 static_cast<unsigned long long>(buf),
+                 static_cast<unsigned long long>(size));
+    const auto fail = [&](u32 error) {
+        set_last_error(error);
+        m.set_return(0);
+    };
+    if (process == 0) return fail(error_codes::ERROR_INVALID_HANDLE);
+    // The answers describe the calling process. A handle to another process
+    // would need that process's image and options, which are not consulted.
+    const bool is64 = m.cpu_is_64bit();
+    const u64 pseudo = is64 ? ~0ull : 0xFFFFFFFFull;
+    if ((is64 ? process : (process & 0xFFFFFFFFull)) != pseudo) {
+        static std::atomic<bool> logged{false};
+        if (!logged.exchange(true)) {
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED kernel32!GetProcessMitigationPolicy: "
+                         "a process handle other than the current-process pseudo-handle "
+                         "is answered for the calling process\n");
+        }
+    }
+    if (policy >= kFirstInvalidPolicy) return fail(error_codes::ERROR_INVALID_PARAMETER);
+
+    // The main image's IMAGE_OPTIONAL_HEADER.DllCharacteristics (offset 70
+    // in both PE32 and PE32+).
+    constexpr u16 kHighEntropyVa = 0x0020, kDynamicBase = 0x0040, kNxCompat = 0x0100;
+    u16 characteristics = 0;
+    if (m_module_manager != nullptr) {
+        const GuestAddr base = m_module_manager->main_module_base();
+        const u32 nt = base != 0 ? m.read_u32(base + 0x3C).value_or(0) : 0;
+        if (nt != 0) characteristics = m.read_u16(base + nt + 24 + 70).value_or(0);
+    }
+
+    if (policy == ProcessMitigationOptionsMask) {
+        // The option bits this Windows version accepts, three ULONG64s.
+        static constexpr u8 kMask[24] = {
+            0x03, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33,
+            0x30, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x03,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+        if (size < 8 || size > sizeof kMask) return fail(error_codes::ERROR_INVALID_PARAMETER);
+        for (u64 i = 0; i < size; ++i) (void)m.write_u8(buf + i, kMask[i]);
+        m.set_return(1);
+        return;
+    }
+    if (policy == ProcessDEPPolicy) {
+        if (size != 8) return fail(error_codes::ERROR_INVALID_PARAMETER);
+        const bool enabled = is64 || (characteristics & kNxCompat) != 0;
+        // PROCESS_DEP_ENABLE | PROCESS_DEP_DISABLE_ATL_THUNK_EMULATION.
+        (void)m.write_u32(buf, enabled ? 3u : 0u);
+        (void)m.write_u8(buf + 4, enabled ? 1 : 0);   // Permanent
+        m.set_return(1);
+        return;
+    }
+    if (size != 4) return fail(error_codes::ERROR_INVALID_PARAMETER);
+    if (policy == ProcessUserPointerAuthPolicy) return fail(error_codes::ERROR_NOT_SUPPORTED);
+    u32 flags = 0;
+    switch (policy) {
+        case ProcessASLRPolicy:
+            if ((characteristics & kDynamicBase) != 0) {
+                flags |= 0x1;   // EnableBottomUpRandomization
+                if (is64 && (characteristics & kHighEntropyVa) != 0)
+                    flags |= 0x4;   // EnableHighEntropy
+            }
+            break;
+        case ProcessUserShadowStackPolicy: flags = 0x100; break;  // CetDynamicApisOutOfProcOnly
+        case ProcessRedirectionTrustPolicy: flags = 0x1; break;
+        case ProcessSEHOPPolicy: flags = 0x1; break;
+        default: break;   // no mitigation option was requested for the process
+    }
+    (void)m.write_u32(buf, flags);
     m.set_return(1);
 }
 void Kernel32ExtManager::impl_SetProcessMitigationPolicy(Marshaler& m) {
@@ -1263,16 +1532,16 @@ void Kernel32ExtManager::impl_GetProcessInformation(Marshaler& m) {
     // served: the memory priority SetProcessInformation recorded. Windows
     // itself refuses ProcessPowerThrottling queries (power_throttling_probe:
     // size != 12 -> ERROR_BAD_LENGTH, else ERROR_INVALID_PARAMETER, before
-    // and after a SetProcessInformation). Every other class — including the
+    // and after a SetProcessInformation). Every other class -- including the
     // ones that report live runtime figures Vitreo does not track, such as
-    // ProcessAppMemoryInfo — fails honestly.
+    // ProcessAppMemoryInfo -- fails.
     enum : u32 {
         ProcessMemoryPriority = 0,
         ProcessPowerThrottling = 4,
     };
     constexpr u32 MEMORY_PRIORITY_NORMAL = 5;
 
-    (void)m.arg(0); // hProcess — only the current process is described
+    (void)m.arg(0); // hProcess -- only the current process is described
     const u32 info_class = static_cast<u32>(m.arg(1));
     const GuestAddr buffer = m.arg_ptr(2);
     const u32 size = static_cast<u32>(m.arg(3));
@@ -1320,4 +1589,4 @@ void Kernel32ExtManager::impl_CheckRemoteDebuggerPresent(Marshaler& m) {
     m.set_return(1);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

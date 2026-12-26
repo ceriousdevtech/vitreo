@@ -33,6 +33,7 @@
 #include <vitreo/types.hpp>
 
 #include <atomic>
+#include <string_view>
 
 namespace vitreo::winapi::host_in_chain {
 
@@ -65,6 +66,16 @@ enum class Force : int { None = 0, On = 1, Off = 2 };
 inline void force_for_test(Force force) noexcept {
     detail::g_force.store(static_cast<int>(force), std::memory_order_relaxed);
 }
+
+/// Whether what the export autoreleases may wait for a few more calls (an
+/// AutoreleaseBatch) instead of being released when it returns. True for the
+/// Vulkan commands that only record into a command buffer or write
+/// descriptors (Vulkan specification, "Command Buffers" and "Descriptor
+/// Sets": they neither wait nor hand out a queue's or a swapchain's object),
+/// and for setting an event or releasing a semaphore: whatever they leave is
+/// memory. Anything that acquires an image, submits, presents or waits keeps
+/// a pool of its own.
+[[nodiscard]] bool shares_autorelease_pool(std::string_view export_name) noexcept;
 
 /// Logs, once per process, that an L3-K export was served in-chain (the line
 /// a measurement checks to know the lever was live in the guest it measured).

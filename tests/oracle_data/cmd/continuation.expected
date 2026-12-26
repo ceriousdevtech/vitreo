@@ -1,0 +1,18 @@
+#stdout 103
+one two
+three 
+echo four
+[a]
+five
+six seven
+"caret in quote ^
+eight
+^nine
+tenecho eleven
+end
+
+#stderr 93
+'b"' is not recognized as an internal or external command,
+operable program or batch file.
+
+#exit 0

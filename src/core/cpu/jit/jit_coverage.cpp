@@ -5,6 +5,7 @@
 /// @brief JIT native-lowering coverage telemetry. See jit_coverage.hpp.
 
 #include "jit_coverage.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 
 #include <algorithm>
 #include <array>
@@ -151,7 +152,7 @@ void dump_bitness(usize b, u64 grand_total_exec) {
 
     if (ranked.empty()) return;
 
-    // Rank by dynamic weight — a rarely-emitted opcode inside a hot loop
+    // Rank by dynamic weight -- a rarely-emitted opcode inside a hot loop
     // matters far more than a widely-emitted one that never runs. Ties break on
     // static count so cold-but-common opcodes still surface in a run where the
     // dynamic counters saw nothing.
@@ -220,12 +221,12 @@ std::atomic<int> g_coverage_enabled{-1};
 
 // Function-local statics use a TLS guard on Apple platforms; that showed up as
 // _tlv_get_addr inside every JitCompiler::execute. Caching in a process-wide
-// atomic made the check one relaxed load, but the *call* remained — an
+// atomic made the check one relaxed load, but the *call* remained -- an
 // out-of-line cross-TU call per dispatched block. enabled() now lives in the
 // header and inlines to that one load; only this cold one-time path is left
 // here, and it must not be inlined back into it.
 [[gnu::noinline]] bool coverage_init_slow() noexcept {
-    const bool on = (std::getenv("VITREO_JIT_COVERAGE") != nullptr);
+    const bool on = switches::core_jit::jit_coverage.read_now();
     if (on) {
         static const Reporter reporter{};
         (void)reporter;
@@ -274,7 +275,7 @@ void record_compiled(Opcode op, FormKey form, bool is_64bit,
         return;
     }
     // Opcode-level aggregate, kept for the ranked stderr report. A helper
-    // lowering is NOT native here: that conflation is exactly what let
+    // lowering is not native here: that conflation is exactly what let
     // `jit_sse_op` arms read as covered.
     auto& table = (kind == LowerKind::Native) ? t.compiled_native[b]
                                               : t.compiled_delegate[b];

@@ -8,11 +8,12 @@
 #include "windowing/resources/resource_walker.hpp"
 
 #include "winapi/user32/messages/message_send_internal.hpp"
+#include "winapi/user32/ansi_text.hpp"
 #include "winapi/user32/messages/ansi_char_message.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "windowing/model/diag_flags.hpp"
 #include "ipc/ipc_gate.hpp"
@@ -30,11 +31,11 @@
 #include <unordered_map>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // ── ComboBox / ListBox messages (shared A/W handler) ────────────────────────
 // Population + selection for native combobox/listbox controls. Lives here (not
-// duplicated inline) so SendMessage{A,W} AND SendDlgItemMessage{A,W} all hit it —
+// duplicated inline) so SendMessage{A,W} AND SendDlgItemMessage{A,W} all hit it --
 // PuTTY populates via SendDlgItemMessage, which previously bypassed this and left
 // dropdowns/lists empty. `ansi` selects the string encoding (CB_ADDSTRING etc.).
 bool try_handle_combolist(Marshaler& m, MessageSendManager& msm,
@@ -54,7 +55,10 @@ bool try_handle_combolist(Marshaler& m, MessageSendManager& msm,
         if (lParam != 0) {
             auto str_res = ansi ? m.read_ansi_string(static_cast<GuestAddr>(lParam))
                                 : m.read_wide_string(static_cast<GuestAddr>(lParam));
-            if (str_res.is_ok()) ws = message_send_utf8_to_wstring(str_res.value());
+            if (str_res.is_ok()) {
+                ws = ansi ? ansi_text::text_from_acp(str_res.value())
+                          : ansi_text::text_from_utf8(str_res.value());
+            }
         }
         i32 index = (msg == CB_INSERTSTRING || msg == LB_INSERTSTRING)
                     ? static_cast<i32>(wParam) : -1;
@@ -148,7 +152,7 @@ bool try_handle_combolist(Marshaler& m, MessageSendManager& msm,
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32
 
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/user32/messages/message_send.hpp"
@@ -156,7 +160,7 @@ bool try_handle_combolist(Marshaler& m, MessageSendManager& msm,
 #include <atomic>
 #include <cwctype>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // BOOL GetComboBoxInfo(HWND hwndCombo, PCOMBOBOXINFO pcbi). Learn gives the
 // struct (winuser.h tagCOMBOBOXINFO: 52 bytes on x86, 64 on x64) and "zero
@@ -208,6 +212,10 @@ void User32ExtManager::impl_GetComboBoxInfo(Marshaler& m) {
         m.set_return(0u);
         return;
     }
+    if (combo && m_msgsend_mgr && m_msgsend_mgr->comboex_child_info(m, hwnd, pcbi)) {
+        m.set_return(1u);  // a ComboBoxEx's child combo (control_comboex.cpp)
+        return;
+    }
     if (combo) {
         static std::atomic_flag reported = ATOMIC_FLAG_INIT;
         if (!reported.test_and_set()) {
@@ -227,4 +235,4 @@ void User32ExtManager::impl_GetComboBoxInfo(Marshaler& m) {
     m.set_return(static_cast<u32>(result));
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

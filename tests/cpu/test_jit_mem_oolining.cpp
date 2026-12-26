@@ -15,14 +15,14 @@
 //              X23-X28, which AAPCS64 makes callee-saved, so the C helper is
 //              required to preserve them.
 //
-// Honest labelling of what each test can catch:
+// What each test can catch:
 //
-//   * Stage 1 is pure code motion and changes no semantics, so NO test here
+//   * Stage 1 is pure code motion and changes no semantics, so no test here
 //     can fail on it for a correctness reason. `HotPathHasNoHelperCallBefore
 //     TheInlineLoad` is a *structural* gate and is the only true negative
 //     control Stage 1 admits.
 //   * `SingleMemoryInstructionBlockCodeSize` is a true negative control for
-//     Stages 2+3 (it fails against the pre-change tree) but NOT for Stage 1,
+//     Stages 2+3 (it fails against the pre-change tree) but not for Stage 1,
 //     which leaves the total emitted word count unchanged by construction.
 //   * The fault tests are regression tests. They cannot fail before the change
 //     because the behaviour they pin already holds; they exist because Stage 3
@@ -58,7 +58,7 @@ constexpr GuestAddr kData     = 0x240006000ull;   // > 4 GB, per the EA rule
 constexpr usize     kDataSize = 0x2000;
 constexpr GuestAddr kStack    = 0x540000000ull;
 constexpr usize     kStackSize = 0x4000;
-// Deliberately unmapped, and deliberately NOT reachable by truncating
+// Deliberately unmapped, and deliberately not reachable by truncating
 // kUnmapped to 32 bits (which would land in nothing either way).
 constexpr GuestAddr kUnmapped = 0x7F0000000ull;
 
@@ -172,7 +172,7 @@ TEST_F(JitMemOoliningTest, ReportEmittedWordsForReferenceInstruction) {
 // change. Baselines before the change are 87 words (1 access) and 340 words
 // (6 accesses); the bounds below sit under both with a little headroom.
 //
-// Note honestly: on the ONE-access block Stage 2 saves nothing (14 inline
+// Note: on the ONE-access block Stage 2 saves nothing (14 inline
 // words become 2 inline + a 12-word shared stub). That block's saving is
 // entirely Stage 3's. Stage 2 only shows up in the six-access bound.
 // ---------------------------------------------------------------------------
@@ -209,7 +209,7 @@ TEST_F(JitMemOoliningTest, SixAccessSharesOneMemoryHelper) {
 }
 
 // ---------------------------------------------------------------------------
-// T2 -- structural gate. TRUE NEGATIVE CONTROL for Stage 1, and the ONLY one
+// T2 -- structural gate. TRUE NEGATIVE CONTROL for Stage 1, and the only one
 // Stage 1 admits: it is pure code motion, so no correctness test can fail on
 // it.
 //
@@ -236,7 +236,7 @@ TEST_F(JitMemOoliningTest, RegionFastPathFallsThroughToMergePoint) {
     // diamond and so failed on a legitimate codegen change -- it was reporting
     // "no guarded exact-address inline region load found" while the region
     // load was right there, in its current form.
-    // Note the marker sits AFTER the load and BEFORE the store: the handler
+    // Note the marker sits after the load and before the store: the handler
     // rewrites an ordered load to [LDR, DMB] and an ordered store to
     // [DMB, STR], so the marker always occupies the slot the barrier needs.
     usize load_at = w.size();
@@ -511,7 +511,7 @@ TEST_F(JitMemOoliningTest, NarrowedSpillPreservesModifiedRspRbp64) {
 //   which a 32-bit block never reaches. So there is nothing about Stage 3 to
 //   test in 32-bit mode.
 //
-//   Stage 2 (the shared raise-exit stub) applies to BOTH bitnesses -- the
+//   Stage 2 (the shared raise-exit stub) applies to both bitnesses -- the
 //   32-bit legacy region paths have their own emit_exit_if_pending_raise
 //   sites. That stub reaches CpuState through emit_store_pins, which carries
 //   the per-bitness width rule:

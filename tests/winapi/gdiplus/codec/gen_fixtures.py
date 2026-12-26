@@ -67,7 +67,7 @@ f1.save(f'{out}/anim.gif', save_all=True, append_images=[f2], duration=[100,250]
 rgb.save(f'{out}/two.tif', save_all=True, append_images=[rgb.transpose(Image.FLIP_LEFT_RIGHT)])
 rgba.save(f'{out}/rgba.tif')
 rgba.save(f'{out}/icon.ico', sizes=[(4,4)])
-# ---- round 2 ----
+# ---- more fixtures ----
 import zlib
 def png_chunk(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
 def png(ihdr, rows, extra=b''):

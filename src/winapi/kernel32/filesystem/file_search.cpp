@@ -1,19 +1,26 @@
 /// @file file_search.cpp
 /// @brief Implementation of directory search and file attribute APIs (WIN32-081)
+///
+/// FindFirstFile / FindNextFile / FindClose and GetFileAttributes(Ex) on
+/// FileSearchManager, and FileOpsManager's SetFileAttributesA/W.
 
 #include "file_search.hpp"
-#include "file.hpp"
+#include "vitreo/filetime.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/io/name_expression.hpp"
 #include <vitreo/diagnostics.hpp>
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/core/export_table.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "capsule/vfs/win32_full_path.hpp"
+#include "capsule/vfs/win32_namespace_path.hpp"
 #include "capsule/vfs/path_encoding.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/kernel32/filesystem/short_name_83.hpp"
-
-#include <cwctype>
-#include <xlocale.h>
+#include "winapi/kernel32/filesystem/file_ops.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <array>
@@ -24,17 +31,7 @@
 #include <string_view>
 #include <sys/stat.h>
 
-namespace vitreo::winapi {
-
-// Windows epoch offset: 1601-01-01 to 1970-01-01 in 100-ns intervals
-static constexpr u64 EPOCH_OFFSET = 116444736000000000ULL;
-
-/// Convert a POSIX timespec to Windows FILETIME (100-ns since 1601-01-01)
-static u64 timespec_to_filetime(const struct timespec& ts) {
-    u64 sec  = static_cast<u64>(ts.tv_sec) * 10000000ULL;
-    u64 nsec = static_cast<u64>(ts.tv_nsec) / 100ULL;
-    return sec + nsec + EPOCH_OFFSET;
-}
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // Pattern Matching
@@ -42,126 +39,27 @@ static u64 timespec_to_filetime(const struct timespec& ts) {
 
 namespace {
 
-/// UTF-8 -> upper-cased UTF-32. Win32 name comparison is case-insensitive
-/// over Unicode (files_meta_probe exact_unicode: "CAFÉ.TXT" finds "café.txt").
-std::u32string upcase_u32(std::string_view utf8) {
-    static locale_t loc = ::newlocale(LC_CTYPE_MASK, "en_US.UTF-8", nullptr);
-    std::u32string out;
-    out.reserve(utf8.size());
-    usize i = 0;
-    while (i < utf8.size()) {
-        const auto b = static_cast<unsigned char>(utf8[i]);
-        char32_t cp = b;
-        usize n = 1;
-        if (b >= 0xF0 && i + 3 < utf8.size() + 0) {
-            cp = ((b & 0x07u) << 18) | ((utf8[i + 1] & 0x3Fu) << 12) |
-                 ((utf8[i + 2] & 0x3Fu) << 6) | (utf8[i + 3] & 0x3Fu);
-            n = 4;
-        } else if (b >= 0xE0 && i + 2 < utf8.size()) {
-            cp = ((b & 0x0Fu) << 12) | ((utf8[i + 1] & 0x3Fu) << 6) |
-                 (utf8[i + 2] & 0x3Fu);
-            n = 3;
-        } else if (b >= 0xC0 && i + 1 < utf8.size()) {
-            cp = ((b & 0x1Fu) << 6) | (utf8[i + 1] & 0x3Fu);
-            n = 2;
-        }
-        i += n;
-        if (loc != nullptr) {
-            cp = static_cast<char32_t>(::towupper_l(static_cast<wint_t>(cp), loc));
-        } else if (cp < 0x80) {
-            cp = static_cast<char32_t>(std::toupper(static_cast<int>(cp)));
-        }
-        out.push_back(cp);
-    }
+/// UTF-8 -> UTF-16 upcased through RtlUpcaseUnicodeChar, the NLS table
+/// Win32 file-name comparison uses (files_meta_probe exact_unicode:
+/// "CAFÉ.TXT" finds "café.txt"). Invalid UTF-8 decodes as MultiByteToWideChar
+/// CP_UTF8 does; UTF-8 never needs more UTF-16 units than it has bytes.
+std::u16string upcase_name(std::string_view utf8) {
+    std::u16string out(utf8.size(), u'\0');
+    const auto r = codepage::multi_byte_to_wide(
+        codepage::kCpUtf8, 0, reinterpret_cast<const u8*>(utf8.data()), utf8.size(),
+        reinterpret_cast<u16*>(out.data()), out.size());
+    out.resize(r.ok() ? r.count : 0);
+    for (char16_t& c : out) c = rtl_upcase(c);
     return out;
-}
-
-// DOS wildcard code points that Win32 hands the file system (Learn archive,
-// J. Kuhne, "Wildcards in Windows"): DOS_STAR '<', DOS_QM '>', DOS_DOT '"'.
-constexpr char32_t kDosStar = U'<';
-constexpr char32_t kDosQm = U'>';
-constexpr char32_t kDosDot = U'"';
-
-/// FindFirstFileEx's translation of a Win32 pattern: "*.*" is "*"; a '.'
-/// right after '*' at the very end makes that '*' a DOS_STAR ("*." = names
-/// without an extension); a '.' followed by '?' or '*' is DOS_DOT; every '?'
-/// is DOS_QM. Verified against files_meta_probe (star_dot, noext_dot_star,
-/// qqqqq, star_dot_tx_q ...).
-std::u32string translate_win32_expression(const std::u32string& e) {
-    if (e == U"*" || e == U"*.*") return U"*";
-    std::u32string out;
-    for (usize i = 0; i < e.size(); ++i) {
-        const char32_t c = e[i];
-        if (c == U'.') {
-            if (i >= 1 && i + 1 == e.size() && e[i - 1] == U'*') {
-                out.back() = kDosStar;
-            } else if (i + 1 < e.size() && (e[i + 1] == U'?' || e[i + 1] == U'*')) {
-                out.push_back(kDosDot);
-            } else {
-                out.push_back(U'.');
-            }
-        } else if (c == U'?') {
-            out.push_back(kDosQm);
-        } else {
-            out.push_back(c);
-        }
-    }
-    return out;
-}
-
-/// FsRtlIsNameInExpression semantics over the translated expression.
-bool dos_match(const std::u32string& e, const std::u32string& n) {
-    const usize E = e.size(), N = n.size();
-    // Index of the last '.' in the name: DOS_STAR may not consume it.
-    usize last_dot = std::u32string::npos;
-    for (usize i = 0; i < N; ++i) if (n[i] == U'.') last_dot = i;
-    std::vector<signed char> memo((E + 1) * (N + 1), -1);
-    auto rec = [&](auto&& self, usize ei, usize ni) -> bool {
-        signed char& slot = memo[ei * (N + 1) + ni];
-        if (slot >= 0) return slot != 0;
-        bool r = false;
-        if (ei == E) {
-            r = (ni == N);
-        } else {
-            const char32_t c = e[ei];
-            if (c == U'*') {
-                r = self(self, ei + 1, ni) || (ni < N && self(self, ei, ni + 1));
-            } else if (c == kDosStar) {
-                r = self(self, ei + 1, ni) ||
-                    (ni < N && ni != last_dot && self(self, ei, ni + 1));
-            } else if (c == kDosQm) {
-                if (ni == N || n[ni] == U'.') {
-                    usize ej = ei;
-                    while (ej < E && e[ej] == kDosQm) ++ej;
-                    r = self(self, ej, ni);
-                } else {
-                    r = self(self, ei + 1, ni + 1);
-                }
-            } else if (c == kDosDot) {
-                if (ni == N) r = self(self, ei + 1, ni);
-                else if (n[ni] == U'.') r = self(self, ei + 1, ni + 1);
-            } else if (c == U'?') {
-                r = ni < N && self(self, ei + 1, ni + 1);
-            } else {
-                r = ni < N && n[ni] == c && self(self, ei + 1, ni + 1);
-            }
-        }
-        slot = r ? 1 : 0;
-        return r;
-    };
-    return rec(rec, 0, 0);
 }
 
 }  // namespace
 
 bool FileSearchManager::match_pattern(const std::string& pattern,
                                       const std::string& name) {
-    const std::u32string expr = translate_win32_expression(upcase_u32(pattern));
-    // The "." and ".." entries are matched as an empty name: they appear for
-    // "*", "*.*", "*." and "?????" but not for "a.*" or "?.txt"
-    // (files_meta_probe star_dot / qqqqq / a_dot_star).
-    if (name == "." || name == "..") return dos_match(expr, std::u32string());
-    return dos_match(expr, upcase_u32(name));
+    // "." and ".." appear for "*", "*.*", "*." and "?????" but not for "a.*"
+    // or "?.txt" (files_meta_probe star_dot / qqqqq / a_dot_star).
+    return directory_entry_in_expression(win32_to_nt_expression(upcase_name(pattern)), upcase_name(name));
 }
 
 // =============================================================================
@@ -177,7 +75,10 @@ bool FileSearchManager::stat_to_find_data(const std::string& path,
     }
 
     data.file_name = name;
-    data.file_size = static_cast<u64>(st.st_size);
+    // A directory has no size on Windows (nt_query_attributes_file_probe:
+    // "directory ... eof=0", agreeing with GetFileAttributesEx); the host's
+    // directory-entry size is a macOS fact.
+    data.file_size = S_ISDIR(st.st_mode) ? 0 : static_cast<u64>(st.st_size);
 
     if (S_ISDIR(st.st_mode)) {
         data.attributes = FILE_ATTRIBUTE_DIRECTORY;
@@ -187,12 +88,12 @@ bool FileSearchManager::stat_to_find_data(const std::string& path,
 
     // macOS uses st_mtimespec, st_atimespec, st_birthtimespec
 #if defined(__APPLE__)
-    data.last_write_time  = timespec_to_filetime(st.st_mtimespec);
-    data.last_access_time = timespec_to_filetime(st.st_atimespec);
-    data.creation_time    = timespec_to_filetime(st.st_birthtimespec);
+    data.last_write_time  = filetime_from_timespec(st.st_mtimespec);
+    data.last_access_time = filetime_from_timespec(st.st_atimespec);
+    data.creation_time    = filetime_from_timespec(st.st_birthtimespec);
 #else
-    data.last_write_time  = timespec_to_filetime(st.st_mtim);
-    data.last_access_time = timespec_to_filetime(st.st_atim);
+    data.last_write_time  = filetime_from_timespec(st.st_mtim);
+    data.last_access_time = filetime_from_timespec(st.st_atim);
     data.creation_time    = data.last_write_time; // fallback
 #endif
 
@@ -264,18 +165,30 @@ u64 FileSearchManager::find_first_file(const std::string& pattern,
     std::string file_pattern;
     bool dir_is_root = false;
     if (m_vfs != nullptr) {
-        auto full = capsule::win32_full_path(pattern, m_vfs->cwd());
-        if (!full || full->file_part == std::string::npos) {
-            set_last_error(error_codes::ERROR_FILE_NOT_FOUND);
-            return 0;
-        }
-        dir_path = full->path.substr(0, full->file_part);
-        file_pattern = full->path.substr(full->file_part);
-        // A drive root lists no "." / ".." entries (files_meta_probe
-        // root_star_dot_entries = 0); every other directory does.
-        dir_is_root = dir_path.size() == 3 && dir_path[1] == ':';
-        if (!dir_is_root && dir_path.size() > 1 && dir_path.back() == '\\') {
-            dir_path.pop_back();
+        if (const auto volume = capsule::split_volume_guid_path(pattern)) {
+            const auto separator = volume->rest.rfind('\\');
+            if (separator == std::string_view::npos) {
+                set_last_error(error_codes::ERROR_PATH_NOT_FOUND);
+                return 0;
+            }
+            const usize file_part = pattern.size() - volume->rest.size() + separator + 1;
+            dir_path = pattern.substr(0, file_part);
+            file_pattern = pattern.substr(file_part);
+            dir_is_root = separator == 0;
+        } else {
+            auto full = capsule::win32_full_path(pattern, m_vfs->cwd());
+            if (!full || full->file_part == std::string::npos) {
+                set_last_error(error_codes::ERROR_FILE_NOT_FOUND);
+                return 0;
+            }
+            dir_path = full->path.substr(0, full->file_part);
+            file_pattern = full->path.substr(full->file_part);
+            // A drive root lists no "." / ".." entries (files_meta_probe
+            // root_star_dot_entries = 0); every other directory does.
+            dir_is_root = dir_path.size() == 3 && dir_path[1] == ':';
+            if (!dir_is_root && dir_path.size() > 1 && dir_path.back() == '\\') {
+                dir_path.pop_back();
+            }
         }
     } else {
         // Host-path mode (no VFS attached; unit tests only).
@@ -326,7 +239,8 @@ u64 FileSearchManager::find_first_file(const std::string& pattern,
                 fd.creation_time = entry.info.creation_time;
                 fd.last_access_time = entry.info.last_access_time;
                 fd.last_write_time = entry.info.last_write_time;
-                fd.file_size = entry.info.size;
+                fd.file_size =
+                    (fd.attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ? 0 : entry.info.size;
                 fd.file_name = entry.name;
                 ctx.entries.push_back(fd);
             }
@@ -368,7 +282,7 @@ u64 FileSearchManager::find_first_file(const std::string& pattern,
                   if (a_dot != b_dot) return a_dot; // dots come first
                   if (a_dot && b_dot) return a.file_name.size() < b.file_name.size(); // "." before ".."
                   // NTFS returns entries in upcase-table order.
-                  return upcase_u32(a.file_name) < upcase_u32(b.file_name);
+                  return upcase_name(a.file_name) < upcase_name(b.file_name);
               });
 
     data = ctx.entries[0];
@@ -512,7 +426,8 @@ bool FileSearchManager::get_file_attributes_ex(const std::string& path,
         data.creation_time = info.creation_time;
         data.last_access_time = info.last_access_time;
         data.last_write_time = info.last_write_time;
-        data.file_size = info.size;
+        data.file_size =
+            (data.attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ? 0 : info.size;
         // Extract filename from path
         std::string norm = path;
         for (char& c : norm) { if (c == '\\') c = '/'; }
@@ -907,87 +822,40 @@ void impl_GetCompressedFileSizeA(Marshaler& m, FileSearchManager& mgr) {
 // Export Table Factory
 // =============================================================================
 
-DllExports create_file_search_thunks(FileSearchManager& mgr) {
-    DllExports exports;
-    exports.entries.reserve(12);
+namespace {
 
-    exports.entries.push_back(ExportEntry{
-        "FindFirstFileW", 1,
-        [&mgr](Marshaler& m) { impl_FindFirstFileW(m, mgr); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "FindFirstFileA", 2,
-        [&mgr](Marshaler& m) { impl_FindFirstFileA(m, mgr); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "FindNextFileW", 3,
-        [&mgr](Marshaler& m) { impl_FindNextFileW(m, mgr); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "FindNextFileA", 4,
-        [&mgr](Marshaler& m) { impl_FindNextFileA(m, mgr); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "FindClose", 5,
-        [&mgr](Marshaler& m) { impl_FindClose(m, mgr); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "GetFileAttributesW", 6,
-        [&mgr](Marshaler& m) { impl_GetFileAttributesW(m, mgr); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "GetFileAttributesA", 7,
-        [&mgr](Marshaler& m) { impl_GetFileAttributesA(m, mgr); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "GetFileAttributesExW", 8,
-        [&mgr](Marshaler& m) { impl_GetFileAttributesExW(m, mgr); },
-        12
-    });
+void kernel32_FindNextStreamW(Marshaler& m, FileSearchManager& mgr) {
+    m.set_return(mgr.find_next_stream(m.arg(0)) ? 1u : 0u);
+}
 
-    exports.entries.push_back(ExportEntry{
-        "GetFileAttributesExA", 9,
-        [&mgr](Marshaler& m) { impl_GetFileAttributesExA(m, mgr); },
-        12
-    });
-
-    exports.entries.push_back(ExportEntry{
-        "GetCompressedFileSizeW", 10,
-        [&mgr](Marshaler& m) { impl_GetCompressedFileSizeW(m, mgr); },
-        8
-    });
-
-    exports.entries.push_back(ExportEntry{
-        "GetCompressedFileSizeA", 11,
-        [&mgr](Marshaler& m) { impl_GetCompressedFileSizeA(m, mgr); },
-        8
-    });
-
-    exports.entries.push_back(ExportEntry{
-        "FindFirstStreamW", 0,
-        [&mgr](Marshaler& m) { impl_FindFirstStreamW(m, mgr); }, 16
-    });
-    exports.entries.push_back(ExportEntry{
-        "FindNextStreamW", 0,
-        [&mgr](Marshaler& m) { m.set_return(mgr.find_next_stream(m.arg(0)) ? 1u : 0u); }, 8
-    });
-
+// Every file search export, in registration order (thunk addresses follow it).
+constexpr ExportRow<FileSearchManager> kFileSearchExports[] = {
+    row<FileSearchManager, impl_FindFirstFileW>("FindFirstFileW", 1, 8),
+    row<FileSearchManager, impl_FindFirstFileA>("FindFirstFileA", 2, 8),
+    row<FileSearchManager, impl_FindNextFileW>("FindNextFileW", 3, 8),
+    row<FileSearchManager, impl_FindNextFileA>("FindNextFileA", 4, 8),
+    row<FileSearchManager, impl_FindClose>("FindClose", 5, 4),
+    row<FileSearchManager, impl_GetFileAttributesW>("GetFileAttributesW", 6, 4),
+    row<FileSearchManager, impl_GetFileAttributesA>("GetFileAttributesA", 7, 4),
+    row<FileSearchManager, impl_GetFileAttributesExW>("GetFileAttributesExW", 8, 12),
+    row<FileSearchManager, impl_GetFileAttributesExA>("GetFileAttributesExA", 9, 12),
+    row<FileSearchManager, impl_GetCompressedFileSizeW>("GetCompressedFileSizeW", 10, 8),
+    row<FileSearchManager, impl_GetCompressedFileSizeA>("GetCompressedFileSizeA", 11, 8),
+    row<FileSearchManager, impl_FindFirstStreamW>("FindFirstStreamW", 0, 16),
+    row<FileSearchManager, kernel32_FindNextStreamW>("FindNextStreamW", 0, 8),
     // GetFileAttributesTransactedW (4 args, stdcall_bytes=16)
     // BOOL GetFileAttributesTransactedW(LPCWSTR, GET_FILEEX_INFO_LEVELS,
     //   LPVOID, HANDLE hTransaction)
     // Prefix-compatible with GetFileAttributesExW; transaction ignored.
-    exports.entries.push_back(ExportEntry{
-        "GetFileAttributesTransactedW", 12,
-        [&mgr](Marshaler& m) { impl_GetFileAttributesExW(m, mgr); },
-        16
-    });
+    row<FileSearchManager, impl_GetFileAttributesExW>("GetFileAttributesTransactedW", 12, 16),
+};
+
+}  // namespace
+
+DllExports create_file_search_thunks(FileSearchManager& mgr) {
+    DllExports exports;
+    exports.entries.reserve(12);
+    append_rows(exports, kFileSearchExports, mgr);
 
     // FindFirstFileTransactedW (7 args, stdcall_bytes=28)
     // HANDLE FindFirstFileTransactedW(LPCWSTR, FINDEX_INFO_LEVELS, LPVOID,
@@ -998,4 +866,50 @@ DllExports create_file_search_thunks(FileSearchManager& mgr) {
     return exports;
 }
 
-} // namespace vitreo::winapi
+namespace {
+
+/// SetFileAttributesA/W body. Learn (SetFileAttributesW): sets the settable
+/// attribute set on a file or directory; the stored word reads back exactly
+/// as files_meta_probe.expected records (NORMAL alone, DIRECTORY and
+/// COMPRESSED ignored, READONLY makes the file refuse writers and DeleteFile).
+void set_file_attributes_common(Marshaler& m, capsule::Vfs& vfs, bool wide) {
+    auto path_res = wide ? m.read_wide_string(m.arg_ptr(0))
+                         : m.read_ansi_string(m.arg_ptr(0));
+    const u32 attrs = m.arg32(1);
+    if (path_res.is_err()) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0);
+        return;
+    }
+    const std::string path = wide ? path_res.value()
+                                  : capsule::ansi_to_utf8(path_res.value());
+    if (path.empty()) {
+        set_last_error(error_codes::ERROR_PATH_NOT_FOUND);
+        m.set_return(0);
+        return;
+    }
+    auto r = vfs.set_attributes(path, attrs);
+    if (r.is_err()) {
+        // Missing leaf -> 2, missing directory -> 3 (files_meta_probe
+        // SetFileAttributesW_missing_file / _missing_dir).
+        set_last_error(vfs_error_to_win32(r.error()));
+        VITREO_TRACE("[file_ops] SetFileAttributes%c(%s, 0x%x) -> FALSE (%s)\n",
+                     wide ? 'W' : 'A', path.c_str(), attrs,
+                     capsule::vfs_error_to_string(r.error()));
+        m.set_return(0);
+        return;
+    }
+    m.set_return(1);
+}
+
+}  // namespace
+
+void FileOpsManager::impl_SetFileAttributesW(Marshaler& m) {
+    set_file_attributes_common(m, m_vfs, /*wide=*/true);
+}
+
+void FileOpsManager::impl_SetFileAttributesA(Marshaler& m) {
+    set_file_attributes_common(m, m_vfs, /*wide=*/false);
+}
+
+} // namespace vitreo::winapi::kernel32

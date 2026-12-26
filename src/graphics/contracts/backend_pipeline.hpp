@@ -65,9 +65,9 @@ struct BackendPipelineDesc {
     /// (BackendDrawCall::vertex_buffer_strides) instead of the pipeline:
     /// Metal's MTLBufferLayoutStrideDynamic with setVertexBuffer:offset:
     /// attributeStride:atIndex: (macOS 14). vertex_buffer_strides and
-    /// vertex_buffer_constant are ignored; a draw with a stride-0 stream
-    /// needs a static pipeline. The pipeline is invalid where the OS has no
-    /// dynamic strides (BackendPipeline::dynamic_vertex_strides then false).
+    /// vertex_buffer_constant are ignored: a draw's stride of 0 makes the
+    /// stream constant. The pipeline is invalid where the OS has no dynamic
+    /// strides (BackendPipeline::dynamic_vertex_strides then false).
     /// Vary `cache_key` with it.
     bool dynamic_vertex_strides{false};
 
@@ -78,12 +78,16 @@ struct BackendPipelineDesc {
     /// unexpanded geometry over the frame. Metal wants no fragment function
     /// on such a pipeline, so the backend drops it.
     ///
-    /// A caller that varies this MUST vary `cache_key` with it.
+    /// A caller that varies this must vary `cache_key` with it.
     bool rasterization_enabled{true};
     /// Rasterizes with no colour or depth attachment (see
     /// BackendRenderPassDesc::attachmentless_width); `sample_count` must
     /// match the pass's attachmentless_samples. Vary `cache_key` with it.
     bool attachmentless{false};
+    /// This shader evaluates a primitive's cull distances per corner.
+    /// Used by the Metal pass profiler to distinguish this route from the
+    /// generated-index and native indexed pipelines.
+    bool per_corner_cull{false};
 
     PixelFormat color_format{PixelFormat::Unknown};
     /// Per-MRT attachment formats. Slot 0 falls back to `color_format` for
@@ -93,6 +97,12 @@ struct BackendPipelineDesc {
     /// The depth attachment's format. Unknown keeps the historical
     /// combined depth+stencil default. Vary `cache_key` with it.
     PixelFormat depth_format{PixelFormat::Unknown};
+    /// The frontend guarantees this pipeline's draws never read or write
+    /// depth or stencil (D3D12: DepthEnable, StencilEnable and
+    /// DepthBoundsTestEnable all FALSE). The backend may also build a twin
+    /// with no depth-stencil format, for passes that leave the attachment
+    /// off. Does not change the pipeline itself: no cache_key change.
+    bool depth_free_twin{false};
     /// D3D11_BLEND_DESC::AlphaToCoverageEnable (D3D11.3 17.18): render
     /// target 0's alpha becomes a coverage mask ANDed with the pixel's.
     bool alpha_to_coverage{false};
@@ -142,7 +152,7 @@ struct BackendPipelineDesc {
     unsigned sample_count{1};
 
     /// Class of the primitives drawn with this pipeline. A caller that sets
-    /// it MUST vary `cache_key` with it.
+    /// it must vary `cache_key` with it.
     BackendPrimitiveClass input_primitive_class{
         BackendPrimitiveClass::Unspecified};
 
@@ -162,24 +172,21 @@ class BackendPipeline {
 public:
     virtual ~BackendPipeline() = default;
     [[nodiscard]] virtual bool valid() const noexcept = 0;
-    // ---- WS5 begin ----
     /// An object+mesh pipeline (GraphicsBackendDevice::create_mesh_pipeline):
     /// drawn only by a BackendDrawCall carrying a BackendMeshDraw.
     [[nodiscard]] virtual bool is_mesh() const noexcept { return false; }
-    // ---- WS5 end ----
     /// Built with BackendPipelineDesc::dynamic_vertex_strides: its draws
     /// bind each stream with BackendDrawCall::vertex_buffer_strides.
     [[nodiscard]] virtual bool dynamic_vertex_strides() const noexcept { return false; }
 };
 
-// ---- WS5 begin ----
 /// A render pipeline whose geometry comes from an object and a mesh function
 /// instead of a vertex function (Metal 3, MTLMeshRenderPipelineDescriptor;
 /// mesh shading needs MTLGPUFamilyApple7, Metal Feature Set Tables).
 struct BackendMeshPipelineDesc {
     /// Render-target, blend, depth, sample, alpha-to-coverage, fragment and
     /// cache_key fields are used as for a vertex pipeline. vertex_shader_msl
-    /// holds the ONE library with both the object and the mesh function
+    /// holds the one library with both the object and the mesh function
     /// (compiled with vertex_math_mode); vertex_attributes must be empty,
     /// tessellation false and rasterization_enabled true.
     BackendPipelineDesc render;
@@ -195,7 +202,6 @@ struct BackendMeshPipelineDesc {
     unsigned threads_per_mesh_threadgroup{1};
     unsigned payload_bytes{16};
 };
-// ---- WS5 end ----
 
 enum class BackendTextureViewDimension : u8 {
     Automatic,

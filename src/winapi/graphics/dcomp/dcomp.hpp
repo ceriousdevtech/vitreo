@@ -7,6 +7,7 @@
 #include <vitreo/common.hpp>
 #include "graphics/contracts/backend_swap_chain.hpp"
 #include "winapi/core/thunk_registry.hpp"
+#include <vitreo/winapi/hresult.hpp>
 
 namespace vitreo::graphics {
 class GraphicsBackendDevice;
@@ -17,23 +18,19 @@ class GraphicsBackendDevice;
 #include <memory>
 #include <unordered_map>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
 class GuestMemory;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dcomp {
 
-class D3D11Manager;
-class Marshaler;
-
-namespace dcomp {
-
-constexpr u32 S_OK = 0;
-constexpr u32 E_NOTIMPL = 0x80004001u;
-constexpr u32 E_NOINTERFACE = 0x80004002u;
-constexpr u32 E_POINTER = 0x80004003u;
-constexpr u32 E_INVALIDARG = 0x80070057u;
+using hresult::S_OK;
+using hresult::E_NOTIMPL;
+using hresult::E_NOINTERFACE;
+using hresult::E_POINTER;
+using hresult::E_INVALIDARG;
 // dcomp.h facility 0x898. WINDOW_ALREADY_COMPOSED and ACCESS_DENIED are the
 // ends of the block; the two surface-draw codes sit between them
 // (DCOMPOSITION_ERROR_SURFACE_BEING_RENDERED / _NOT_BEING_RENDERED).
@@ -41,8 +38,8 @@ constexpr u32 DCOMPOSITION_ERROR_WINDOW_ALREADY_COMPOSED = 0x88980800u;
 constexpr u32 DCOMPOSITION_ERROR_SURFACE_BEING_RENDERED = 0x88980801u;
 constexpr u32 DCOMPOSITION_ERROR_SURFACE_NOT_BEING_RENDERED = 0x88980802u;
 constexpr u32 DCOMPOSITION_ERROR_ACCESS_DENIED = 0x88980803u;
-constexpr u32 E_OUTOFMEMORY = 0x8007000Eu;
-constexpr u32 DXGI_ERROR_INVALID_CALL = 0x887A0001u;
+using hresult::E_OUTOFMEMORY;
+using hresult::DXGI_ERROR_INVALID_CALL;
 
 constexpr usize DEVICE_METHOD_COUNT = 27;
 constexpr usize DEVICE2_METHOD_COUNT = 24;
@@ -65,8 +62,6 @@ constexpr usize SURFACE_METHOD_COUNT = 10;
 // IID. GetDC/ReleaseDC are present so the vtable is long enough; they fail
 // because the surface is not GDI-compatible.
 constexpr usize UPDATE_OBJECT_METHOD_COUNT = 13;
-
-} // namespace dcomp
 
 class DcompManager {
 public:
@@ -241,8 +236,8 @@ private:
         GuestAddr presenter_hwnd{0};
         void* presenter_view{nullptr};
         std::vector<u8> published;
-        std::unique_ptr<graphics::BackendTexture2D> texture;
-        std::unique_ptr<graphics::BackendSwapChain> presenter;
+        std::unique_ptr<::vitreo::graphics::BackendTexture2D> texture;
+        std::unique_ptr<::vitreo::graphics::BackendSwapChain> presenter;
         // Learn CreateVirtualSurface: width/height is the logical surface.
         // Realized pixels are only what BeginDraw allocated and Trim or
         // Resize has not discarded. One rectangle is `texture`, placed at
@@ -273,8 +268,8 @@ private:
             u32 height{0};
             GuestAddr presenter_hwnd{0};
             void* presenter_view{nullptr};
-            std::unique_ptr<graphics::BackendTexture2D> texture;
-            std::unique_ptr<graphics::BackendSwapChain> presenter;
+            std::unique_ptr<::vitreo::graphics::BackendTexture2D> texture;
+            std::unique_ptr<::vitreo::graphics::BackendSwapChain> presenter;
         };
         std::vector<PresentedPiece> pieces;
     };
@@ -335,6 +330,20 @@ private:
     [[nodiscard]] bool read_float_array(GuestAddr address, float* values,
                                         usize count) const;
     [[nodiscard]] float scalar_arg(Marshaler& m, usize index) const;
+    /// impl_VisualMethod's per-slot handlers (dcomp.cpp).
+    using VisualIter = std::unordered_map<GuestAddr, Visual>::iterator;
+    [[gnu::always_inline]] void visual_query_interface(Marshaler& m, GuestAddr self, VisualIter visual);
+    [[gnu::always_inline]] void visual_set_offset(Marshaler& m, usize slot, VisualIter visual);
+    [[gnu::always_inline]] void visual_set_transform_matrix(Marshaler& m, VisualIter visual);
+    [[gnu::always_inline]] void visual_set_transform(Marshaler& m, VisualIter visual);
+    [[gnu::always_inline]] void visual_set_transform_parent(Marshaler& m, GuestAddr self, VisualIter visual);
+    [[gnu::always_inline]] void visual_set_clip_rect(Marshaler& m, VisualIter visual);
+    [[gnu::always_inline]] void visual_set_clip(Marshaler& m, VisualIter visual);
+    [[gnu::always_inline]] void visual_set_mode(Marshaler& m, usize slot, VisualIter visual);
+    [[gnu::always_inline]] void visual_set_content(Marshaler& m, GuestAddr self, VisualIter visual);
+    [[gnu::always_inline]] void visual_add_visual(Marshaler& m, GuestAddr self, VisualIter visual);
+    [[gnu::always_inline]] void visual_remove_visual(Marshaler& m, GuestAddr self, VisualIter visual);
+    [[gnu::always_inline]] void visual_remove_all_visuals(Marshaler& m, GuestAddr self, VisualIter visual);
     void create_device_entry(Marshaler& m, DeviceInterface requested,
                              const char* api);
     /// D3D11 device / DXGI device, or a D3D12 device or command queue.
@@ -349,7 +358,7 @@ private:
     void release_visual_content(GuestAddr content);
     [[nodiscard]] bool bind_visual_content(
         GuestAddr content, GuestAddr hwnd,
-        const graphics::BackendCompositionLayerDesc& layer);
+        const ::vitreo::graphics::BackendCompositionLayerDesc& layer);
     void create_composition_surface(Marshaler& m, GuestAddr owner,
                                     bool virtual_surface);
     [[nodiscard]] bool read_surface_rect(GuestAddr address,
@@ -379,12 +388,12 @@ private:
     void trim_virtual_surface(Marshaler& m, Surface& surface);
     [[nodiscard]] bool bind_virtual_surface(
         Surface& surface, GuestAddr hwnd, void* view,
-        const graphics::BackendCompositionLayerDesc& layer);
+        const ::vitreo::graphics::BackendCompositionLayerDesc& layer);
     [[nodiscard]] u32 release_surface(GuestAddr address);
     [[nodiscard]] bool bind_composition_surface(
         GuestAddr content, GuestAddr hwnd,
-        const graphics::BackendCompositionLayerDesc& layer);
-    [[nodiscard]] graphics::GraphicsBackendDevice* graphics_backend();
+        const ::vitreo::graphics::BackendCompositionLayerDesc& layer);
+    [[nodiscard]] ::vitreo::graphics::GraphicsBackendDevice* graphics_backend();
     [[nodiscard]] void* presentation_view_for(GuestAddr hwnd);
     [[nodiscard]] bool rendering_device_answers(GuestAddr device,
                                                const GuidBytes& iid);
@@ -438,4 +447,4 @@ private:
 [[nodiscard]] std::string dcomp_surface_method_export_name(usize slot);
 [[nodiscard]] std::string dcomp_update_object_method_export_name(usize slot);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dcomp

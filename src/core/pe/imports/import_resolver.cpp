@@ -3,6 +3,7 @@
 // PE import resolver
 
 #include "import_resolver.hpp"
+#include "core/pe/core_pe_switches.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -13,7 +14,7 @@ namespace vitreo::pe {
 // environment block on every call).
 static inline bool import_resolution_logging_enabled() {
     static const bool enabled =
-        std::getenv("VITREO_LOG_IMPORT_RESOLUTION") != nullptr;
+        switches::core_pe::log_import_resolution.enabled();
     return enabled;
 }
 

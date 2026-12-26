@@ -12,7 +12,7 @@
 #include <capsule/vfs/vfs.hpp>
 #include <winapi/user32/painting/painting.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <algorithm>
@@ -76,7 +76,7 @@ TEST_F(WindowManagerTest, CreateWithValidClassReturnsValidHwnd) {
 }
 
 TEST_F(WindowManagerTest, CreateMessageOnlyWindowKeepsZeroSizeAndNoDesktopParent) {
-    // Learn: CreateWindow(..., 0,0,0,0, HWND_MESSAGE) — Chromium MessagePumpForUI.
+    // Learn: CreateWindow(..., 0,0,0,0, HWND_MESSAGE) -- Chromium MessagePumpForUI.
     auto wm = make_wm();
     HWND hwnd = wm.create_window(
         0, L"TestClass", L"", 0,
@@ -621,6 +621,36 @@ TEST_F(WindowManagerTest, DestroyInvalidHwndReturnsFalse) {
     EXPECT_FALSE(wm.destroy_window(0xDEAD));
 }
 
+TEST_F(WindowManagerTest, MenuArgumentIsAttachedBeforeWmNcCreate) {
+    // Measured on Windows (x86 and x64): GetMenu returns CreateWindowEx's
+    // hMenu during WM_NCCREATE already. A child's hMenu is its control ID.
+    WindowClassData wc;
+    wc.class_name = L"MenuArgClass";
+    wc.wndproc = 0x2000;
+    wc.menu_name = L"1500";
+    class_mgr.register_class(wc);
+    auto wm = make_wm();
+    std::vector<std::pair<HWND, u64>> attached;
+    wm.set_menu_load_callback([&](HWND, const std::wstring&) {
+        ADD_FAILURE() << "an explicit menu replaces the class menu";
+    });
+    wm.set_menu_attach_callback([&](HWND hwnd, u64 menu) { attached.emplace_back(hwnd, menu); });
+    std::size_t at_nccreate = 0;
+    wm.set_wndproc_callback([&](HWND, u32 msg, u64, u64, u64) -> u64 {
+        if (msg == static_cast<u32>(WM::NCCREATE)) at_nccreate = attached.size();
+        return 1;
+    });
+    const HWND top = wm.create_window(0, L"MenuArgClass", L"Top", WS::OVERLAPPEDWINDOW,
+                                      0, 0, 200, 100, NULL_HWND, 0x1234, 0, 0);
+    ASSERT_NE(top, NULL_HWND);
+    EXPECT_EQ(at_nccreate, 1u);
+    ASSERT_EQ(attached.size(), 1u);
+    EXPECT_EQ(attached[0], (std::pair<HWND, u64>(top, 0x1234)));
+    ASSERT_NE(wm.create_window(0, L"MenuArgClass", L"", WS::CHILD, 0, 0, 20, 20, top, 0x1234, 0, 0),
+              NULL_HWND);
+    EXPECT_EQ(attached.size(), 1u);
+}
+
 TEST_F(WindowManagerTest, ClassMenuLoadsBeforeWmCreate) {
     // Learn (CreateWindowExW): NULL hMenu uses the class menu; GetMenu must
     // already succeed by the time WM_CREATE runs.
@@ -779,6 +809,40 @@ TEST_F(WindowManagerTest, MakeWindowExportsRegistersEntries) {
     EXPECT_EQ(exports.entries[0].name, "CreateWindowExW");
     EXPECT_EQ(exports.entries[1].name, "CreateWindowExA");
     EXPECT_EQ(exports.entries[2].name, "DestroyWindow");
+}
+
+// *A window names are CP_ACP bytes (Learn: Unicode in the Windows API). C3 A9
+// is two characters in the measured 1252 DECODE row (codepage_tables.inc),
+// U+00C3 U+00A9, never the UTF-8 reading U+00E9.
+TEST_F(WindowManagerTest, CreateWindowExADecodesNamesThroughAnsiCodePage) {
+    auto wm = make_wm();
+    GuestMemory memory;
+    // A class pointer below 0x10000 is an atom (MAKEINTATOM), so the strings
+    // must live above the first 64 KB.
+    ASSERT_TRUE(memory.map_region(0x10000, 0x2000, MemoryProtection::ReadWrite).is_ok());
+    wm.set_createstruct_scratch(0x10000);
+    cpu::CpuState cpu;
+    cpu.mode = cpu::CpuMode::Protected;
+    constexpr GuestAddr esp = 0x11800, cls = 0x10800, name = 0x10900;
+    cpu.gpr.set32(static_cast<u8>(cpu::RegIndex::RSP), esp);
+    const char cls_text[] = "TestClass";
+    const char name_text[] = "\xC3\xA9";
+    ASSERT_TRUE(memory.write_bytes(cls, reinterpret_cast<const u8*>(cls_text), sizeof(cls_text)).is_ok());
+    ASSERT_TRUE(memory.write_bytes(name, reinterpret_cast<const u8*>(name_text), sizeof(name_text)).is_ok());
+    const u32 args[12] = {0, cls, name, WS::OVERLAPPEDWINDOW, 0, 0, 100, 100, 0, 0, 0, 0};
+    for (u32 i = 0; i < 12; ++i) ASSERT_TRUE(memory.write_u32(esp + 4 + i * 4, args[i]).is_ok());
+    Marshaler m(memory);
+    m.attach_cpu(cpu);
+
+    DllExports exports = make_window_exports(wm);
+    ASSERT_EQ(exports.entries[1].name, "CreateWindowExA");
+    exports.entries[1].handler(m);
+
+    const auto hwnd = static_cast<HWND>(cpu.gpr.get32(static_cast<u8>(cpu::RegIndex::RAX)));
+    ASSERT_NE(hwnd, NULL_HWND);
+    const WindowData* data = hwnd_mgr.find(hwnd);
+    ASSERT_NE(data, nullptr);
+    EXPECT_EQ(data->title, std::wstring(L"\u00C3\u00A9"));
 }
 
 TEST_F(WindowManagerTest, SuperclassEditInitializesRealNativeControlAndKeepsIdentity) {
@@ -979,7 +1043,10 @@ TEST_F(WindowManagerTest, SubclassedEditGetTextAnswersFromBaseProc) {
     EXPECT_TRUE(wm.destroy_window(parent));
 }
 
-TEST_F(WindowManagerTest, SubclassedEditStreamInLoadsWhenBaseProcRuns) {
+// A subclassed rich edit control: EM_STREAMIN reaches the rich edit class
+// procedure only through CallWindowProc of the base procedure (EDIT itself
+// does not process EM_STREAMIN, Learn "Rich Edit" / WinUser.h edit range).
+TEST_F(WindowManagerTest, SubclassedRichEditStreamInLoadsWhenBaseProcRuns) {
     auto wm = make_wm();
     const HWND parent = create_default(wm);
     ASSERT_NE(parent, NULL_HWND);
@@ -997,8 +1064,13 @@ TEST_F(WindowManagerTest, SubclassedEditStreamInLoadsWhenBaseProcRuns) {
     constexpr u32 kEsMultiline = 0x0004;
     constexpr u32 kEmStreamIn = 0x0449;
     constexpr u32 kSfRtf = 0x0002;
+    // Riched20.dll registered the class (richedit_classes_probe).
+    WindowClassData rcls{};
+    rcls.class_name = L"RichEdit20W"; rcls.wndproc = 0x7700; rcls.style = 0x4088; rcls.unicode = true;
+    ASSERT_NE(class_mgr.register_class(rcls), 0u);
+    set_module_native_class(L"RichEdit20W", 0x7700);
     const HWND edit = wm.create_window(
-        0, L"Edit", L"", WS::CHILD | kEsMultiline,
+        0, L"RichEdit20W", L"", WS::CHILD | kEsMultiline,
         0, 0, 200, 80, parent, 1, 0, 0);
     ASSERT_NE(edit, NULL_HWND);
     auto* live = hwnd_mgr.find(edit);
@@ -1034,10 +1106,13 @@ TEST_F(WindowManagerTest, SubclassedEditStreamInLoadsWhenBaseProcRuns) {
     EXPECT_EQ(calls, 0);
 
     ext.call_window_proc_values(
-        m, system_class_wndproc(L"Edit"), edit, kEmStreamIn, kSfRtf, 0x3000, false);
+        m, native_control_wndproc_address(), edit, kEmStreamIn, kSfRtf, 0x3000, false);
     EXPECT_GT(calls, 0);
-    EXPECT_NE(bridge.get_control_text(edit).find(L"License text"), std::wstring::npos);
+    EXPECT_EQ(cpu.gpr.rax, 12u);   // "License text": the characters inserted
+    ASSERT_TRUE(msm.dispatch_marshaled_control(m, edit, 0x000E /*WM_GETTEXTLENGTH*/, 0, 0, false, true));
+    EXPECT_EQ(cpu.gpr.rax, 12u);
     EXPECT_TRUE(wm.destroy_window(parent));
+    clear_module_native_class(L"RichEdit20W");
 }
 
 TEST_F(WindowManagerTest, SuperclassRejectsFailedNativeInitialization) {
@@ -1435,6 +1510,76 @@ TEST_F(WindowManagerTest, SuperclassSysLinkInitializesAndAnswersLinkMessages) {
 
         wm.set_wndproc_callback({});
         ASSERT_TRUE(wm.destroy_window(label));
+        EXPECT_TRUE(wm.destroy_window(parent));
+        ClassError error{};
+        EXPECT_TRUE(class_mgr.unregister_class(base.class_name, base.hinstance, error));
+    }
+}
+
+// A superclassed SysTabControl32 (ATL's "ATL:SysTabControl32", foobar2000)
+// is created through the class procedure: the base class initializes and
+// answers TCM_* through the procedure GetClassInfoEx returned (Learn
+// TCM_INSERTITEM: the new tab's index; TCM_GETITEMCOUNT: the count).
+TEST_F(WindowManagerTest, SuperclassTabControlInitializesAndAnswersTcm) {
+    constexpr u32 TCM_GETITEMCOUNT = 0x1304, TCM_INSERTITEMW = 0x133E, TCIF_TEXT = 1;
+    for (const auto mode : {cpu::CpuMode::Protected, cpu::CpuMode::Long}) {
+        auto wm = make_wm();
+        const HWND parent = create_default(wm);
+        ASSERT_NE(parent, NULL_HWND);
+        GuestMemory memory;
+        ASSERT_TRUE(memory.map_region(0x3000, 0x3000, MemoryProtection::ReadWrite).is_ok());
+        cpu::CpuState cpu;
+        cpu.mode = mode;
+        Marshaler m(memory);
+        m.attach_cpu(cpu);
+        capsule::Vfs vfs;
+        User32ExtManager ext(memory, vfs, hwnd_mgr, class_mgr, bridge, queue);
+        MessageSendManager msm(hwnd_mgr, queue, bridge);
+        ext.set_message_send_manager(&msm);
+        ext.set_system_control_initializer(
+            [&](Marshaler& marshaler, HWND hwnd, std::wstring_view name, u64 cs, bool is_ansi) {
+                return wm.initialize_system_control(marshaler, hwnd, name, cs, is_ansi);
+            });
+        WindowClassData base;
+        ASSERT_TRUE(fill_system_class(L"SysTabControl32", base));
+        const u64 saved_proc = system_class_wndproc(L"SysTabControl32");
+        base.system = false;
+        base.unicode = true;
+        base.class_name = L"ATL:SysTabControl32";
+        base.hinstance = 0x400000;
+        base.wndproc = 0x2000;
+        ASSERT_NE(class_mgr.register_class(base), 0u);
+        wm.set_createstruct_scratch(0x3000);
+        wm.set_wndproc_callback([&](HWND hwnd, u32 msg, u64 wp, u64 lp, u64) {
+            if (hwnd == parent) return u64{0};
+            ext.call_window_proc_values(m, saved_proc, hwnd, msg, wp, lp, false);
+            return cpu.gpr.rax;
+        });
+        const HWND tabs = wm.create_window(0, base.class_name, L"", WS::CHILD | WS::VISIBLE, 0, 0, 300, 200,
+                                           parent, 7, base.hinstance, 0, 0, 0, &m, false);
+        ASSERT_NE(tabs, NULL_HWND);
+        const auto* live = hwnd_mgr.find(tabs);
+        ASSERT_NE(live, nullptr);
+        EXPECT_EQ(live->class_name, L"ATL:SysTabControl32");
+        EXPECT_EQ(live->wndproc, 0x2000u);
+        EXPECT_EQ(live->native_control_class, L"SysTabControl32");
+        ASSERT_TRUE(bridge.has_control_view(tabs));
+
+        const bool x64 = mode == cpu::CpuMode::Long;
+        constexpr GuestAddr kItem = 0x4000, kText = 0x4100;
+        for (u32 off = 0; off < 48; off += 4) (void)memory.write_u32(kItem + off, 0);
+        (void)memory.write_u32(kItem, TCIF_TEXT);
+        if (x64) (void)memory.write_u64(kItem + 16, kText);
+        else (void)memory.write_u32(kItem + 12, kText);
+        (void)memory.write_u16(kText, u'A');
+        (void)memory.write_u16(kText + 2, 0);
+        ext.call_window_proc_values(m, saved_proc, tabs, TCM_INSERTITEMW, 0, kItem, false);
+        EXPECT_EQ(cpu.gpr.rax & 0xFFFFFFFF, 0u);
+        ext.call_window_proc_values(m, saved_proc, tabs, TCM_GETITEMCOUNT, 0, 0, false);
+        EXPECT_EQ(cpu.gpr.rax & 0xFFFFFFFF, 1u);
+
+        wm.set_wndproc_callback({});
+        ASSERT_TRUE(wm.destroy_window(tabs));
         EXPECT_TRUE(wm.destroy_window(parent));
         ClassError error{};
         EXPECT_TRUE(class_mgr.unregister_class(base.class_name, base.hinstance, error));
@@ -1898,6 +2043,11 @@ TEST_F(WindowManagerTest, GenericNativeCreationRequiresRealBackingAndReadableCre
         ASSERT_NE(parent, NULL_HWND);
         ASSERT_TRUE(m.write_wide_string(0x3400, "Terms content").is_ok());
         ASSERT_TRUE(m.write_wide_string(0x3500, "RichEdit50W").is_ok());
+        // Msftedit.dll registered the class (msftedit_lifecycle_probe).
+        WindowClassData rcls{};
+        rcls.class_name = L"RICHEDIT50W"; rcls.wndproc = 0x7700; rcls.style = 0x4088; rcls.unicode = true;
+        (void)class_mgr.register_class(rcls);
+        set_module_native_class(L"RICHEDIT50W", 0x7700);
         const HWND child = wm.create_window(0, L"RichEdit50W", L"Terms content", WS::CHILD,
             0, 0, 200, 80, parent, 7, 0, 0, 0x3500, 0x3400, &m);
         ASSERT_NE(child, NULL_HWND);
@@ -1928,5 +2078,6 @@ TEST_F(WindowManagerTest, GenericNativeCreationRequiresRealBackingAndReadableCre
         EXPECT_FALSE(is_native_host_control(*hwnd_mgr.find(placeholder)));
         EXPECT_TRUE(hwnd_mgr.find(placeholder)->native_control_class.empty());
         EXPECT_EQ(call(placeholder, 0x3000), 0u);
+        clear_module_native_class(L"RICHEDIT50W");
     }
 }

@@ -6,10 +6,10 @@
 /// `VITREO_INPUT_LATENCY=<path>` (or `=1` for stderr) turns this on. Each input
 /// message contributes two intervals:
 ///
-///   queue  — MessageQueue::post_impl → the PeekMessage/GetMessage that removed
+///   queue  -- MessageQueue::post_impl → the PeekMessage/GetMessage that removed
 ///            it. This is Vitreo's own responsiveness: how long an event sat
 ///            before the guest was willing to look at it.
-///   proc   — DispatchMessage entry → the guest wndproc returning. This is the
+///   proc   -- DispatchMessage entry → the guest wndproc returning. This is the
 ///            app's own work, charged to the guest, and it is where a slow JIT
 ///            or a blocking API call shows up.
 ///
@@ -17,7 +17,7 @@
 /// table when the process exits. The per-message log line is opt-in on top
 /// (`VITREO_INPUT_LATENCY_TRACE=1`) because a mouse-move flood writing a line
 /// each is exactly the kind of probe that slows the guest enough to hide the
-/// thing being measured — the tooltip stall was invisible under VITREO_TRACE
+/// thing being measured -- the tooltip stall was invisible under VITREO_TRACE
 /// for that reason. The summary path stores samples without per-message output.
 ///
 /// `VITREO_INPUT_LATENCY_ALL=1` also accounts for posted/system messages,
@@ -59,12 +59,12 @@ void note_action_event() noexcept;
 
 /// How long a macOS event sat between AppKit timestamping it and Vitreo
 /// dequeuing it in pump_events. This is the part of input latency that happens
-/// BEFORE MessageQueue::post_impl, so the queue/proc pair below cannot see it —
+/// BEFORE MessageQueue::post_impl, so the queue/proc pair below cannot see it --
 /// and it is exactly where a pump interval lands.
 void note_event_age(u64 age_ns) noexcept;
 
 /// True only for keyboard (WM_KEYFIRST..WM_KEYLAST) and mouse
-/// (WM_MOUSEFIRST..WM_MOUSELAST) messages, including in ALL mode.
+/// (WM_MOUSEFIRST..WM_MOUSELAST) messages, including in all mode.
 [[nodiscard]] bool is_input_message(u32 message) noexcept;
 
 /// A PeekMessage/GetMessage removed `msg` from the queue. Records the queue
@@ -85,7 +85,7 @@ void note_flush(const MSG& msg, u64 begin_ns) noexcept;
 /// The guest wndproc returned. `begin_ns` is what note_dispatch_begin gave.
 void note_dispatch_end(const MSG& msg, u64 begin_ns) noexcept;
 
-/// Write the percentile table to `out`. Safe to call repeatedly — registered
+/// Write the percentile table to `out`. Safe to call repeatedly -- registered
 /// as a hang-dump section so `kill -USR1 <pid>` prints it on demand. That is
 /// the only way to get it out of a GUI guest: such a process parks in its
 /// message loop and is killed, so std::atexit never runs.

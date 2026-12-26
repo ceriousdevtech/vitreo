@@ -1,9 +1,11 @@
 #include "winapi/core/host_in_chain.hpp"
+#include "winapi/core/winapi_core_switches.hpp"
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
+#include "core/base/status_log.hpp"
 
 namespace vitreo::winapi::host_in_chain {
 
@@ -13,8 +15,7 @@ std::atomic<int> g_enabled{-1};
 std::atomic<int> g_force{0};
 
 bool decide_enabled() noexcept {
-    const char* value = std::getenv("VITREO_L3K");
-    const bool requested = value == nullptr || std::strcmp(value, "0") != 0;
+    const bool requested = switches::winapi_core::l3k.read_now();
     const char* diagnostic = requested ? full_path_diagnostic() : nullptr;
     const bool on = requested && diagnostic == nullptr;
     int expected = -1;
@@ -51,6 +52,18 @@ const char* full_path_diagnostic() noexcept {
     return nullptr;
 }
 
+bool shares_autorelease_pool(std::string_view name) noexcept {
+    for (const std::string_view exact :
+         {"vkUpdateDescriptorSets", "vkUpdateDescriptorSetWithTemplate",
+          "vkUpdateDescriptorSetWithTemplateKHR", "vkAllocateDescriptorSets",
+          "vkFreeDescriptorSets", "vkResetDescriptorPool",
+          "vkBeginCommandBuffer", "vkResetCommandBuffer",
+          "SetEvent", "ResetEvent", "ReleaseSemaphore"}) {
+        if (name == exact) return true;
+    }
+    return name.starts_with("vkCmd");
+}
+
 void note_first_in_chain_call(u32 thread_id, const char* export_name,
                               bool is_64bit) noexcept {
     static std::atomic<bool> announced{false};
@@ -58,8 +71,7 @@ void note_first_in_chain_call(u32 thread_id, const char* export_name,
         announced.exchange(true, std::memory_order_relaxed)) {
         return;
     }
-    std::fprintf(stderr,
-                 "[l3k] in-chain kernel32 exports on: first call T%u %s x%d\n",
+    VITREO_LOG("[l3k] in-chain kernel32 exports on: first call T%u %s x%d\n",
                  thread_id, export_name != nullptr ? export_name : "?",
                  is_64bit ? 64 : 86);
 }

@@ -24,7 +24,7 @@
 #include <cstdlib>
 #include <cstring>
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 namespace {
 
@@ -669,7 +669,9 @@ Status bitmap_from_hbitmap(GdiplusManager& mgr, Marshaler& m, u64 hbm, u64 hpal,
 
 }  // namespace
 
-void register_image(GdiplusManager& mgr, HandlerMap& map) {
+namespace {
+
+void register_bitmap_pixels(GdiplusManager& mgr, HandlerMap& map) {
     // ---- Creation ------------------------------------------------------------------
     // GdipCreateBitmapFromScan0(INT w, INT h, INT stride, PixelFormat, BYTE* scan0, GpBitmap**)
     map["GdipCreateBitmapFromScan0"] = [&mgr](Marshaler& m) {
@@ -831,7 +833,9 @@ void register_image(GdiplusManager& mgr, HandlerMap& map) {
         }
         m.set_return(gdi->create_palette(lp.addr()));
     };
+}
 
+void register_image_metadata(GdiplusManager& mgr, HandlerMap& map) {
     // ---- Image objects -----------------------------------------------------------------
     map["GdipCloneImage"] = [&mgr](Marshaler& m) {
         const GpImage* img = image_of(mgr, handle_arg(m, 0));
@@ -983,6 +987,13 @@ void register_image(GdiplusManager& mgr, HandlerMap& map) {
 
     register_image_attributes(mgr, map);
     register_image_draw(mgr, map);
+}
+
+} // namespace
+
+void register_image(GdiplusManager& mgr, HandlerMap& map) {
+    register_bitmap_pixels(mgr, map);
+    register_image_metadata(mgr, map);
 }
 
 }  // namespace vitreo::winapi::gdip

@@ -11,20 +11,16 @@
 #include <vitreo/common.hpp>
 #include "capsule/vfs/vfs.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 #include "core/memory/guest_memory.hpp"
 
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
-class ModuleManager;
-class FileManager;
-class RegistryThunks;
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // FileOpsManager
@@ -77,23 +73,23 @@ public:
     // File Operations (stubs)
     // -------------------------------------------------------------------------
 
-    /// DeleteFileA/W — real VFS delete. Both forward to delete_file_common so
+    /// DeleteFileA/W -- real VFS delete. Both forward to delete_file_common so
     /// their error mapping cannot drift apart.
     void impl_DeleteFileW(Marshaler& m);
     void impl_DeleteFileA(Marshaler& m);
     void delete_file_common(Marshaler& m, bool wide);
 
-    /// CreateDirectoryW — stub, always returns TRUE
+    /// CreateDirectoryW -- stub, always returns TRUE
     void impl_CreateDirectoryW(Marshaler& m);
 
-    /// SetFileAttributesW — stub, always returns TRUE
+    /// SetFileAttributesW -- stub, always returns TRUE
     void impl_SetFileAttributesW(Marshaler& m);
     void impl_SetFileAttributesA(Marshaler& m);
 
-    /// SetFileTime — stub, always returns TRUE
+    /// SetFileTime -- stub, always returns TRUE
     void impl_SetFileTime(Marshaler& m);
 
-    /// MoveFileExW — stub, always returns TRUE
+    /// MoveFileExW -- stub, always returns TRUE
     void impl_MoveFileExW(Marshaler& m);
     void impl_MoveFileExA(Marshaler& m);
     void impl_MoveFileWithProgressW(Marshaler& m);
@@ -105,43 +101,45 @@ public:
     // System Queries
     // -------------------------------------------------------------------------
 
-    /// GetSystemDirectoryW — write "C:\Windows\System32" (UTF-16LE) to buffer
+    /// GetSystemDirectoryW -- write "C:\Windows\System32" (UTF-16LE) to buffer
     void impl_GetSystemDirectoryW(Marshaler& m);
 
-    /// GetVersion — return packed Win7-compat version number
+    /// GetVersion -- return packed Win7-compat version number
     void impl_GetVersion(Marshaler& m);
 
-    /// LoadLibraryExW — delegate to ModuleManager or return dummy handle
+    /// LoadLibraryExW -- delegate to ModuleManager or return dummy handle
     void impl_LoadLibraryExW(Marshaler& m);
 
-    /// GetStartupInfoA — zero-fill STARTUPINFOA (68 bytes), set cb=68
+    /// GetStartupInfoA -- zero-fill STARTUPINFOA (68 bytes), set cb=68
     void impl_GetStartupInfoA(Marshaler& m);
 
     // -------------------------------------------------------------------------
     // String Operations
     // -------------------------------------------------------------------------
 
-    /// lstrcpyW — copy wide string in guest memory, return dst pointer
+    /// lstrcpyW -- copy wide string in guest memory, return dst pointer
     void impl_lstrcpyW(Marshaler& m);
 
-    /// lstrcatW — concatenate wide string in guest memory, return dst pointer
+    /// lstrcatW -- concatenate wide string in guest memory, return dst pointer
     void impl_lstrcatW(Marshaler& m);
 
-    /// ReplaceFileW — stub, returns TRUE
+    /// ReplaceFileW -- stub, returns TRUE
     void impl_ReplaceFileW(Marshaler& m);
+    void impl_ReplaceFileA(Marshaler& m);
+    void replace_file(Marshaler& m, bool wide);
     /// GetFileInformationByName (Windows 11 24H2+, WinBase.h 10.0.26100)
     void impl_GetFileInformationByName(Marshaler& m);
 
-    /// CreateSymbolicLinkW — stub, returns TRUE
+    /// CreateSymbolicLinkW -- refused (ERROR_PRIVILEGE_NOT_HELD); no VFS symlinks
     void impl_CreateSymbolicLinkW(Marshaler& m);
 
-    /// MoveFileTransactedW — passthrough (ignores hTransaction & progress routine)
+    /// MoveFileTransactedW -- passthrough (ignores hTransaction & progress routine)
     void impl_MoveFileTransactedW(Marshaler& m);
 
-    /// DeleteFileTransactedW — passthrough (ignores hTransaction)
+    /// DeleteFileTransactedW -- passthrough (ignores hTransaction)
     void impl_DeleteFileTransactedW(Marshaler& m);
 
-    /// CreateDirectoryTransactedW — passthrough; uses arg(1) as new path
+    /// CreateDirectoryTransactedW -- passthrough; uses arg(1) as new path
     /// (template directory and hTransaction are ignored).
     void impl_CreateDirectoryExW(Marshaler& m);
     /// Shared core of CreateDirectoryExW / CreateDirectoryTransactedW, whose
@@ -150,11 +148,11 @@ public:
                                         const char* api);
     void impl_CreateDirectoryTransactedW(Marshaler& m);
 
-    /// GetFileInformationByHandleEx — return real file metadata and
+    /// GetFileInformationByHandleEx -- return real file metadata and
     /// resumable directory enumeration for supported information classes.
     void impl_GetFileInformationByHandleEx(Marshaler& m);
 
-    /// SetFileInformationByHandle — apply real changes for known info
+    /// SetFileInformationByHandle -- apply real changes for known info
     /// classes (FileEndOfFileInfo, FileDispositionInfo, FileBasicInfo,
     /// FileAllocationInfo, FileRenameInfo).
     void impl_SetFileInformationByHandle(Marshaler& m);
@@ -198,4 +196,4 @@ private:
 /// @return DllExports containing all file-ops entries
 [[nodiscard]] DllExports create_file_ops_thunks(FileOpsManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

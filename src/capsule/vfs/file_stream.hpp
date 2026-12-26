@@ -69,7 +69,7 @@ public:
     [[nodiscard]] Result<u64, VfsError> size();
 
     /// Truncate the file to @p new_size bytes.
-    /// Returns NotSupported — would require access to the underlying fd.
+    /// Returns NotSupported -- would require access to the underlying fd.
     [[nodiscard]] Result<void, VfsError> truncate(u64 new_size);
 
     /// Flush pending writes.  Best-effort; returns ok() unconditionally.

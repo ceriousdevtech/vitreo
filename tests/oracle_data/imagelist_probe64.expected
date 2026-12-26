@@ -1,0 +1,88 @@
+== x64
+create_cx0 ret=00000000 err=0000dead
+create_neg ret=00000000 err=0000dead
+create ret=00000001 err=0000dead
+count0 ret=00000000 err=0000dead
+bk_default ret=ffffffff err=0000dead
+addmasked_strip ret=00000000 err=00000006
+count_after_strip ret=00000003 err=0000dead
+strip_bitmap_after col0=000000 col1=0000ff
+add_narrow ret=ffffffff err=0000dead
+count_after_narrow ret=00000003 err=0000dead
+add_5wide ret=00000003 err=0000dead
+count_after_5wide ret=00000004 err=0000dead
+add_nullbmp ret=ffffffff err=0000dead
+add_nulllist ret=ffffffff err=0000dead
+addmasked_nulllist ret=ffffffff err=0000dead
+getimageinfo1 ret=00000001 err=0000dead
+getimageinfo1 rect=0,4,4,8
+getimageinfo1 hbmImage_nz=1 hbmMask_nz=1 image_w=4 image_h=48 bpp=24
+getimageinfo_oob ret=00000000 err=0000dead
+getimageinfo_neg ret=00000000 err=0000dead
+draw_normal ret=1 masked=808080 opaque=563412 outside=808080 
+draw_transparent ret=1 masked=808080 opaque=563412 outside=808080 
+draw_mask ret=1 masked=808080 opaque=000000 outside=808080 
+draw_image ret=1 masked=000000 opaque=563412 outside=808080 
+draw_blend50 ret=1 masked=808080 opaque=d77800 outside=808080 
+draw_blend25 ret=1 masked=808080 opaque=563412 outside=808080 
+setbk ret=ffffffff err=0000dead
+getbk ret=00030201 err=0000dead
+draw_normal_bk masked=030201 opaque=563412 
+draw_transparent_bk masked=808080 
+drawex_stretch ret=00000001 err=00000057
+drawex_stretch p00=808080 p55=808080 p99=808080 
+drawex_zero ret=00000001 err=0000dead
+drawex_zero p00=030201 p33=00ff00 
+drawex_bkdef ret=00000001 err=0000dead
+drawex_bkdef masked=030201 
+draw_oob ret=00000000 err=0000dead
+draw_nulllist ret=00000000 err=0000dead
+geticon nz=1 w=4 bpp=32
+geticon_oob ret=00000000 err=0000dead
+replaceicon_append ret=00000004 err=0000dead
+replaceicon_at0 ret=00000000 err=0000dead
+replaceicon_oob ret=ffffffff err=0000dead
+replaceicon_null ret=ffffffff err=0000057a
+count_after_icons ret=00000005 err=0000dead
+replace_bmp ret=00000001 err=0000dead
+replace_oob ret=00000000 err=0000dead
+setoverlay ret=00000001 err=0000dead
+setoverlay_16 ret=00000000 err=0000dead
+setoverlay_0 ret=00000000 err=0000dead
+duplicate ret=00000001 err=0000dead
+dup_count ret=00000005 err=0000dead
+dup_bk ret=00030201 err=0000dead
+copy_move ret=00000001 err=0000dead
+copy_swap ret=00000001 err=0000dead
+copy_other ret=00000000 err=0000dead
+setcount_grow ret=00000001 err=0000dead
+count_grown ret=0000000a err=0000dead
+setcount_shrink ret=00000001 err=0000dead
+count_shrunk ret=00000002 err=0000dead
+remove1 ret=00000001 err=0000dead
+count_after_remove ret=00000001 err=0000dead
+remove_oob ret=00000000 err=0000dead
+remove_all ret=00000001 err=0000dead
+count_after_removeall ret=00000000 err=0000dead
+remove_all_empty ret=00000001 err=0000dead
+seticonsize ret=00000001 err=0000dead
+count_after_seticonsize ret=00000000 err=0000dead
+seticonsize_zero ret=00000001 err=0000dead
+geticonsize ret=00000001 err=0000dead
+size=0x8
+destroy_dup ret=00000001 err=0000dead
+destroy ret=00000001 err=0000dead
+destroy_null ret=00000000 err=0000dead
+nomask_addmasked ret=00000000 err=00000006
+nomask_bits_after col0=000000
+nomask_draw_transparent p00=000000 p11=efcdab 
+alpha_add ret=00000000 err=00000006
+alpha_draw_normal p0=ffffff p1=7f7fbf p2=00ff00 
+alpha_bkblack_normal p0=000000 p1=000040 p2=00ff00 
+alpha_bkblack_transparent p0=ffffff p1=7f7fbf p2=00ff00 
+alpha_drawex_blue_normal p0=ff0000 p1=7f0040 p2=00ff00 
+alphaicon_add ret=00000000 err=0000dead
+alphaicon_bkwhite_on_black p0=ffffff p1=7f7fbf p2=00ff00 
+alphaicon_bkblack_on_white p0=000000 p1=000040 p2=00ff00 
+alphaicon_bknone_on_white p0=ffffff p1=7f7fbf p2=00ff00 
+done

@@ -1,0 +1,7 @@
+#stdout 0
+
+#stderr 115
+C:\vvbsprobe\scripts\err_compile_invalid_char.vbs(1, 7) Microsoft VBScript compilation error: Invalid character
+
+
+#exit 1

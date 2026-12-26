@@ -4,7 +4,7 @@
 
 #include "gl_cmd_internal.hpp"
 
-namespace vitreo::winapi::gl::cmd {
+namespace vitreo::winapi::inline gl::cmd {
 
 using detail::plane_to_eye;
 

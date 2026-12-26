@@ -14,9 +14,10 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi { class MsiManager; class Marshaler; }
+namespace vitreo::winapi { class Marshaler; }
+namespace vitreo::winapi::inline msi { class MsiManager; }
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 enum class ValidateMode : u8 {
     Existing,  ///< MSIMODIFY_VALIDATE: a fetched row

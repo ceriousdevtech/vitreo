@@ -17,6 +17,10 @@ private:
     using PrivateDataStore =
         std::unordered_map<GuidBytes, std::vector<u8>, GuidHash>;
 
+    /// The draw path's context-local storage
+    /// (d3d11_manager_immediate_scratch.inc).
+    struct ImmediateScratch;
+
     struct Device {
         GuestAddr device_interface{0};
         GuestAddr context_interface{0};
@@ -33,10 +37,15 @@ private:
         /// refuses both (measured E_NOINTERFACE).
         GuestAddr device_multithread_interface{0};
         GuestAddr context_multithread_interface{0};
-        /// SetMultithreadProtected's flag, one per device whichever facet
-        /// sets it (measured). FALSE until set (measured) -- TRUE on a
-        /// device of D3D10CreateDevice(1) (measured, d3d10_contract_probe).
-        bool multithread_protected{false};
+        /// The device's critical section, its immediate context's lane and
+        /// SetMultithreadProtected's flag -- one per device whichever facet
+        /// sets it (measured); FALSE until set (measured), TRUE on a device
+        /// of D3D10CreateDevice(1) (measured, d3d10_contract_probe). Never
+        /// null once the record is published; shared by its copies.
+        d3d11::DeviceLocks* locks{nullptr};
+        [[nodiscard]] bool multithread_protected() const noexcept {
+            return locks != nullptr && locks->is_protected();
+        }
         /// ID3D10Device1 facet (owner + 0xE0). QueryInterface answers it
         /// only once `d3d10_interfaces` is set.
         GuestAddr d3d10_device_interface{0};
@@ -55,9 +64,10 @@ private:
         /// The device's public count. It includes one reference for every
         /// device child the application holds -- the immediate context among
         /// them (measured: 2 after D3D11CreateDevice with ppImmediateContext,
-        /// 1 without) -- see retain_object.
-        u32 device_ref_count{0};
-        u32 context_ref_count{0};
+        /// 1 without) -- see retain_object. With it, the immediate context's
+        /// count (whose 0 -> 1 adds a device reference) and the one-shot
+        /// dying claim, in one atomic word.
+        d3d11::DeviceRefCounts ref_counts;
         u32 feature_level{d3d11::FEATURE_LEVEL_11_0};
         u32 creation_flags{0};
         u32 exception_mode{0};
@@ -67,6 +77,10 @@ private:
         /// context has its own (measured: NOT_FOUND across the two).
         PrivateDataStore private_data;
         PrivateDataStore context_private_data;
+        /// The immediate context's ImmediateScratch (scratch_for), built at
+        /// its first draw. Shared so copies of the record (the destroy
+        /// path's snapshot) name the same one.
+        std::shared_ptr<ImmediateScratch> scratch;
     };
 
 public:
@@ -82,7 +96,7 @@ public:
     /// into it holds it, so its memory outlives the pool buffer while
     /// mappings remain (measured: a released pool's tiles still read back).
     struct TilePool {
-        std::unique_ptr<graphics::BackendTilePool> backend;
+        std::unique_ptr<::vitreo::graphics::BackendTilePool> backend;
         /// ResizeTilePool's size in tiles; GetDesc's ByteWidth follows it
         /// (measured). New mappings stay below it.
         u64 tiles{0};
@@ -133,7 +147,7 @@ private:
         u32 structure_byte_stride{0};
     };
 
-    struct Buffer {
+    struct Buffer : d3d11::RecordHeader {
         GuestAddr interface_address{0};
         /// IDXGIResource facet (object + 0x20): every ID3D11Resource is also
         /// a DXGI resource, buffers included (measured).
@@ -142,22 +156,37 @@ private:
         /// buffer is a ByteWidth x 1 DXGI_FORMAT_UNKNOWN surface).
         GuestAddr dxgi_surface_interface{0};
         GuestAddr device_owner{0};
-        u32 ref_count{1};
-        /// The references the application holds (see retain_object).
-        u32 public_refs{1};
         /// DXGI_RESOURCE_PRIORITY_NORMAL until set (measured).
-        u32 eviction_priority{0x78000000u};
+        d3d11::CopyableAtomic<u32> eviction_priority{0x78000000u};
         /// IDXGIDevice2::OfferResources state.
-        bool offered{false};
+        d3d11::CopyableAtomic<bool> offered{false};
         BufferDesc desc{};
-        std::unique_ptr<graphics::BackendBuffer> backend;
-        /// WS6: the zero-copy storage of a DYNAMIC or STAGING buffer (its
+        std::unique_ptr<::vitreo::graphics::BackendBuffer> backend;
+        /// The zero-copy storage of a DYNAMIC or STAGING buffer (its
         /// `backend` is a window onto the lease's current slice and `shadow`
         /// a view of it); null on the shadow path. `mapped_address` stays 0
         /// for it (release_buffer unmaps that). Declared after `backend`, so
         /// it is destroyed first: the slice retires while the window still
         /// names it.
         std::shared_ptr<D3D11RingLease> ring;
+        /// The immediate context's CS worker (d3d11_cs_thread.cpp): the
+        /// calling thread's view of a ring buffer's mapping while the
+        /// worker may still be behind it. `mapped` / `mapped_type` and the
+        /// lease's slice are the worker's (what a replayed call sees); these
+        /// are what the next Map / Unmap is validated against and hands out.
+        /// Set by the Map fast path, and from the worker's after every
+        /// Map / Unmap that drains (cs_sync_mapping).
+        struct CsMapping {
+            /// The slice the last WRITE_DISCARD handed out (0: unknown --
+            /// a WRITE_NO_OVERWRITE then drains).
+            GuestAddr guest{0};
+            bool mapped{false};
+            u32 mapped_type{0};
+            /// A recorded call may write it on the GPU (a copy into it), so
+            /// a WRITE_NO_OVERWRITE must see that write: it drains.
+            bool gpu_write_queued{false};
+        };
+        CsMapping cs_mapping;
         BufferShadow shadow;
         /// The GPU wrote this buffer (a copy into it) after `shadow` was last
         /// true to it. A CPU read -- Map with READ access -- must first pull
@@ -188,7 +217,7 @@ private:
         /// indirect and DrawAuto draws), so it is only ever moved on the GPU
         /// timeline -- by vitreo_so_prepare, and by SOSetTargets' explicit
         /// offset as a copy recorded in command order.
-        std::shared_ptr<graphics::BackendBuffer> so_filled;
+        std::shared_ptr<::vitreo::graphics::BackendBuffer> so_filled;
         /// Bumped by every CPU write to `shadow` (UpdateSubresource, Unmap,
         /// a Map(READ) refresh). Keys `index_scans`; a GPU write instead sets
         /// gpu_newer, which makes the shadow unusable for a scan at all.
@@ -267,7 +296,7 @@ private:
         std::string bindings;
     };
 
-    struct Texture2D {
+    struct Texture2D : d3d11::RecordHeader {
         struct SubresourceStorage {
             usize offset{0};
             usize size{0};
@@ -291,7 +320,7 @@ private:
             /// timeline and not yet folded into the shadow, oldest first.
             /// Each read the whole source level; the box lands at dst.
             struct PendingReadback {
-                std::shared_ptr<graphics::BackendReadback> readback;
+                std::shared_ptr<::vitreo::graphics::BackendReadback> readback;
                 usize level_row_bytes{0};
                 u32 level_rows{0};
                 u32 elem{0};
@@ -310,13 +339,10 @@ private:
         GuestAddr keyed_mutex_interface{0};
         GuestAddr device_owner{0};
         GuestAddr swap_chain_owner{0};
-        u32 ref_count{1};
-        /// The references the application holds (see retain_object).
-        u32 public_refs{1};
         /// DXGI_RESOURCE_PRIORITY_NORMAL until set (measured).
-        u32 eviction_priority{0x78000000u};
+        d3d11::CopyableAtomic<u32> eviction_priority{0x78000000u};
         /// IDXGIDevice2::OfferResources state.
-        bool offered{false};
+        d3d11::CopyableAtomic<bool> offered{false};
         Texture2DDesc desc{};
         Texture3DDesc volume_desc{};
         /// D3D11_TEXTURE_LAYOUT as created (CreateTexture2D1 /
@@ -370,13 +396,20 @@ private:
         /// t0/t1 resource descriptions and the first cb0 words, so a dumped
         /// UAV target can be re-run with its real inputs on Windows.
         std::string diag_uav_note;
-        std::unique_ptr<graphics::BackendTexture2D> backend;
-        std::unique_ptr<graphics::BackendTexture3D> backend_3d;
+        std::unique_ptr<::vitreo::graphics::BackendTexture2D> backend;
+        std::unique_ptr<::vitreo::graphics::BackendTexture3D> backend_3d;
+        /// media_copy_surface_into's source textures over the external
+        /// surfaces copied into this texture (a host decoder recycles a small
+        /// pool), most recently used last: one internal reference each (no
+        /// public reference, so no device reference), released with this
+        /// texture. Each copy hands its surface owner to the source's
+        /// backend (release_surface_owner_after_queued_work).
+        std::vector<std::pair<void*, GuestAddr>> media_sources;
         StagingBytes shadow;
         /// A shared STAGING resource: the memory `shadow` is attached to
         /// (d3d11_sharing.cpp). GPU copies into and out of it are GPU blits
         /// against this memory, so every opening sees them.
-        std::shared_ptr<graphics::BackendSharedMemory> shared_memory;
+        std::shared_ptr<::vitreo::graphics::BackendSharedMemory> shared_memory;
         /// Last submission generation whose GPU copy reads or writes
         /// shared_memory (0: none); Map waits for it.
         u64 shared_memory_gen{0};

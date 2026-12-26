@@ -20,7 +20,7 @@ TEST_F(JitParityTest, PushPop) {
 }
 
 TEST_F(JitParityTest, PushImm32) {
-    // PUSH 0x12345678 — 68 78563412
+    // PUSH 0x12345678 -- 68 78563412
     check_parity({0x68, 0x78, 0x56, 0x34, 0x12}, {}, false);
 }
 
@@ -55,7 +55,7 @@ TEST_F(JitParityTest, PopRm32Memory) {
 }
 
 TEST_F(JitParityTest, EnterLevel0AllocatesFrame) {
-    // ENTER 0x0020, 0 — C8 20 00 00
+    // ENTER 0x0020, 0 -- C8 20 00 00
     check_parity({0xC8, 0x20, 0x00, 0x00},
         [](CpuState& cpu) {
             cpu.gpr.set32(EBP, 0xDEADBEEFu);
@@ -64,7 +64,7 @@ TEST_F(JitParityTest, EnterLevel0AllocatesFrame) {
 }
 
 TEST_F(JitParityTest, EnterLevel1PushesFrameTemp) {
-    // ENTER 0x0010, 1 — C8 10 00 01
+    // ENTER 0x0010, 1 -- C8 10 00 01
     check_parity({0xC8, 0x10, 0x00, 0x01},
         [](CpuState& cpu) {
             cpu.gpr.set32(EBP, 0xCAFEBABEu);
@@ -83,7 +83,7 @@ TEST_F(JitParityTest, EnterLevel2CopiesDisplay) {
 }
 
 TEST_F(JitParityTest, PushaPopaRoundTrip) {
-    // PUSHAD; POPAD — 60 61. ESP slot is original ESP; POPAD skips restoring ESP.
+    // PUSHAD; POPAD -- 60 61. ESP slot is original ESP; POPAD skips restoring ESP.
     check_parity({0x60, 0x61},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0x11111111u);
@@ -100,7 +100,7 @@ TEST_F(JitParityTest, PushaPopaRoundTrip) {
 TEST_F(JitParityTest, PushaStoresOriginalEsp) {
     // PUSHAD; POP EAX… then read the ESP slot (5th dword from top after push).
     // After PUSHAD, stack top is EDI; ESP slot is at [ESP+16].
-    // MOV EAX,[ESP+16] — 8B 44 24 10
+    // MOV EAX,[ESP+16] -- 8B 44 24 10
     check_parity({0x60, 0x8B, 0x44, 0x24, 0x10},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0xA1A1A1A1u);
@@ -344,7 +344,7 @@ TEST_F(JitParityTest, MsvcChkStkShortPathMatchesInterpreter) {
 
 TEST_F(JitParityTest, CmpMemThenCmovlSelectsSignedMin) {
     // Intel SDM Vol. 2 CMOVL: move iff SF != OF. MSVC qMin is
-    // `cmp ecx, [eax]; cmovl eax, edx` then `[eax]` — clamp to 0x800.
+    // `cmp ecx, [eax]; cmovl eax, edx` then `[eax]` -- clamp to 0x800.
     // A always-taken CMOVL returns the unclamped width and overflows the
     // 2048-pixel stack buffer in Qt's convert_generic.
     ASSERT_TRUE(m_memory->write_u32(0x3000, 0x1000u).is_ok());

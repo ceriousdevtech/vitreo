@@ -3,13 +3,16 @@
 
 #include "winapi/media/dsound/dsound_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dsound {
 namespace {
 
-/// Pre-DX7 DSBUFFERDESC (no guid3DAlgorithm).
-constexpr u32 DSBUFFERDESC_BYTES = 20;
-/// DX7+ / DSBUFFERDESC with trailing GUID (DirectX SDK sizeof == 36).
-constexpr u32 DSBUFFERDESC_DX7_BYTES = 36;
+/// dsound.h DSBUFFERDESC1 (no guid3DAlgorithm) and DSBUFFERDESC, as sized
+/// for each bitness: four DWORDs, the pointer-aligned lpwfxFormat and, for
+/// DSBUFFERDESC, a GUID (20 / 36 bytes for x86, 24 / 40 for x64).
+constexpr u32 DSBUFFERDESC1_BYTES_X86 = 20;
+constexpr u32 DSBUFFERDESC_BYTES_X86 = 36;
+constexpr u32 DSBUFFERDESC1_BYTES_X64 = 24;
+constexpr u32 DSBUFFERDESC_BYTES_X64 = 40;
 
 } // namespace
 
@@ -87,6 +90,11 @@ bool DirectSoundManager::create_voice(BufferObject& state) {
 u32 DirectSoundManager::create_sound_buffer(GuestAddr object, GuestAddr descriptor,
                                             GuestAddr output, GuestAddr outer) {
     std::lock_guard lock(m_mutex);
+    // An object not yet bound to a device answers before its arguments are
+    // looked at and leaves the output alone (dsound_cocreate_probe).
+    if (const Object* early = find_object(object); early && !early->initialized) {
+        return dsound::DSERR_UNINITIALIZED;
+    }
     if (!m_memory || output == 0) return dsound::E_INVALIDARG;
     (void)write_ptr(output, 0);
     Object* owner = find_object(object);
@@ -95,7 +103,10 @@ u32 DirectSoundManager::create_sound_buffer(GuestAddr object, GuestAddr descript
     if (descriptor == 0) return dsound::E_INVALIDARG;
 
     const u32 desc_size = m_memory->read_u32(descriptor).value_or(0);
-    if (desc_size != DSBUFFERDESC_BYTES && desc_size != DSBUFFERDESC_DX7_BYTES) {
+    const bool size_ok = m_x64
+        ? desc_size == DSBUFFERDESC1_BYTES_X64 || desc_size == DSBUFFERDESC_BYTES_X64
+        : desc_size == DSBUFFERDESC1_BYTES_X86 || desc_size == DSBUFFERDESC_BYTES_X86;
+    if (!size_ok) {
         VITREO_TRACE("[dsound] CreateSoundBuffer rejected dwSize=%u\n", desc_size);
         return dsound::E_INVALIDARG;
     }
@@ -109,6 +120,7 @@ u32 DirectSoundManager::create_sound_buffer(GuestAddr object, GuestAddr descript
     const bool primary = (flags & dsound::DSBCAPS_PRIMARYBUFFER) != 0;
 
     BufferObject state;
+    state.device = object;
     state.flags = flags;
     state.primary = primary;
     state.version8 = owner->version8;
@@ -175,6 +187,9 @@ u32 DirectSoundManager::create_sound_buffer(GuestAddr object, GuestAddr descript
 u32 DirectSoundManager::duplicate_sound_buffer(GuestAddr object, GuestAddr source,
                                                GuestAddr output) {
     std::lock_guard lock(m_mutex);
+    if (const Object* early = find_object(object); early && !early->initialized) {
+        return dsound::DSERR_UNINITIALIZED;
+    }
     if (!m_memory || output == 0) return dsound::E_INVALIDARG;
     (void)write_ptr(output, 0);
     if (!find_object(object)) return dsound::DSERR_UNINITIALIZED;
@@ -187,6 +202,7 @@ u32 DirectSoundManager::duplicate_sound_buffer(GuestAddr object, GuestAddr sourc
     // A duplicate shares the original's sample memory but owns its own
     // position, volume, pan and playback state.
     BufferObject state;
+    state.device = object;
     state.flags = original->flags;
     state.bytes = original->bytes;
     state.samples = original->samples;
@@ -246,7 +262,7 @@ u32 DirectSoundManager::buffer_query_interface(GuestAddr buffer, GuestAddr iid,
         return dsound::DS_OK;
     }
     const bool buffer8 = guid_equal(requested, IID_IDIRECTSOUNDBUFFER8);
-    if (!guid_equal(requested, IID_IUNKNOWN) &&
+    if (!guid_equal(requested, kIID_IUnknown) &&
         !guid_equal(requested, IID_IDIRECTSOUNDBUFFER) &&
         !(buffer8 && state->version8 && !state->primary)) {
         return dsound::E_NOINTERFACE;
@@ -307,4 +323,4 @@ u32 DirectSoundManager::buffer_release(GuestAddr buffer) {
     return buffer_release_locked(buffer, dead);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dsound

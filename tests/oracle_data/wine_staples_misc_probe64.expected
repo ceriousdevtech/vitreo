@@ -1,0 +1,769 @@
+== x64
+-- IsTextUnicode
+hello_null ret=00000001 err=0000dead out=00000000 rtl_ret=01 rtl_out=00000000
+hello_all ret=00000001 err=0000dead out=00001006 rtl_ret=01 rtl_out=00001006
+hello_stat ret=00000001 err=0000dead out=00000002 rtl_ret=01 rtl_out=00000002
+hello_zero_flags ret=00000000 err=0000dead out=00000000 rtl_ret=00 rtl_out=00000000
+ascii_null ret=00000000 err=0000dead out=00000000 rtl_ret=00 rtl_out=00000000
+ascii_all ret=00000000 err=0000dead out=00000200 rtl_ret=00 rtl_out=00000200
+bom_sig ret=00000001 err=0000dead out=00000008 rtl_ret=01 rtl_out=00000008
+rbom_rsig ret=00000000 err=0000dead out=00000080 rtl_ret=00 rtl_out=00000080
+one_byte_all ret=00000000 err=0000dead out=00000005 rtl_ret=00 rtl_out=00000005
+zero_size_all ret=00000000 err=0000dead out=00000005 rtl_ret=00 rtl_out=00000005
+negative_size_all ret=00000000 err=0000dead out=00000000 rtl_ret=00 rtl_out=00000000
+-- ImageNtHeader
+self off=00000080 lfanew=00000080 err=0000dead
+null ret=00000000 err=000000c1
+zeros ret=00000000 err=000000c1
+mz_lfanew0 ret=00000000 err=000000c1
+mz_pe off=00000080 err=0000dead
+mz_bad_sig ret=00000000 err=000000c1
+lfanew_huge ret=00000000 err=000000c1
+lfanew_256m ret=00000000 err=000000c1
+lfanew_neg ret=00000000 err=000000c1
+lfanew_page_end ret=00000000 err=000000c1
+noaccess ret=00000000 err=000000c1
+lower_mz ret=00000000 err=000000c1
+-- ImmEscape
+layout hkl=04090409
+escA_cur esc=0000 ret=00000000 err=0000dead buf0=cccccccc
+escW_cur esc=0000 ret=00000000 err=0000dead buf0=cccccccc
+escA_cur esc=0001 ret=00000000 err=0000dead buf0=cccccccc
+escW_cur esc=0001 ret=00000000 err=0000dead buf0=cccccccc
+escA_cur esc=0003 ret=00000000 err=0000dead buf0=0000100b
+escW_cur esc=0003 ret=00000000 err=0000dead buf0=0000100b
+escA_cur esc=0004 ret=00000000 err=0000dead buf0=cccccccc
+escW_cur esc=0004 ret=00000000 err=0000dead buf0=cccccccc
+escA_cur esc=07ff ret=00000000 err=0000dead buf0=cccccccc
+escW_cur esc=07ff ret=00000000 err=0000dead buf0=cccccccc
+escA_cur esc=0800 ret=00000000 err=0000dead buf0=cccccccc
+escW_cur esc=0800 ret=00000000 err=0000dead buf0=cccccccc
+escA_cur esc=0fff ret=00000000 err=0000dead buf0=cccccccc
+escW_cur esc=0fff ret=00000000 err=0000dead buf0=cccccccc
+escA_cur esc=1000 ret=00000000 err=0000dead buf0=cccccccc
+escW_cur esc=1000 ret=00000000 err=0000dead buf0=cccccccc
+escA_cur esc=1001 ret=00000000 err=0000dead buf0=cccccccc
+escW_cur esc=1001 ret=00000000 err=0000dead buf0=cccccccc
+escA_cur esc=1002 ret=00000000 err=0000dead buf0=cccccccc
+escW_cur esc=1002 ret=00000000 err=0000dead buf0=cccccccc
+escA_cur esc=1003 ret=00000000 err=0000dead buf0=cccccccc
+escW_cur esc=1003 ret=00000000 err=0000dead buf0=cccccccc
+escA_cur esc=1004 ret=00000000 err=0000dead buf0=cccccccc
+escW_cur esc=1004 ret=00000000 err=0000dead buf0=cccccccc
+escA_cur esc=1005 ret=00000000 err=0000dead buf0=cccccccc
+escW_cur esc=1005 ret=00000000 err=0000dead buf0=cccccccc
+escA_cur esc=1006 ret=00000000 err=0000dead buf0=cccccccc
+escW_cur esc=1006 ret=00000000 err=0000dead buf0=cccccccc
+escA_cur esc=1007 ret=00000000 err=0000dead buf0=cccccccc
+escW_cur esc=1007 ret=00000000 err=0000dead buf0=cccccccc
+escA_cur esc=1008 ret=00000000 err=0000dead buf0=cccccccc
+escW_cur esc=1008 ret=00000000 err=0000dead buf0=cccccccc
+escA_cur esc=1009 ret=00000000 err=0000dead buf0=cccccccc
+escW_cur esc=1009 ret=00000000 err=0000dead buf0=cccccccc
+escA_cur esc=100a ret=00000000 err=0000dead buf0=cccccccc
+escW_cur esc=100a ret=00000000 err=0000dead buf0=cccccccc
+escA_cur esc=100b ret=00000000 err=0000dead buf0=cccccccc
+escW_cur esc=100b ret=00000000 err=0000dead buf0=cccccccc
+escA_cur esc=100c ret=00000000 err=0000dead buf0=cccccccc
+escW_cur esc=100c ret=00000000 err=0000dead buf0=cccccccc
+escA_cur esc=ffff ret=00000000 err=0000dead buf0=cccccccc
+escW_cur esc=ffff ret=00000000 err=0000dead buf0=cccccccc
+escA_null esc=0000 ret=00000000 err=0000dead buf0=cccccccc
+escW_null esc=0000 ret=00000000 err=0000dead buf0=cccccccc
+escA_null esc=0001 ret=00000000 err=0000dead buf0=cccccccc
+escW_null esc=0001 ret=00000000 err=0000dead buf0=cccccccc
+escA_null esc=0003 ret=00000000 err=0000dead buf0=0000100b
+escW_null esc=0003 ret=00000000 err=0000dead buf0=0000100b
+escA_null esc=0004 ret=00000000 err=0000dead buf0=cccccccc
+escW_null esc=0004 ret=00000000 err=0000dead buf0=cccccccc
+escA_null esc=07ff ret=00000000 err=0000dead buf0=cccccccc
+escW_null esc=07ff ret=00000000 err=0000dead buf0=cccccccc
+escA_null esc=0800 ret=00000000 err=0000dead buf0=cccccccc
+escW_null esc=0800 ret=00000000 err=0000dead buf0=cccccccc
+escA_null esc=0fff ret=00000000 err=0000dead buf0=cccccccc
+escW_null esc=0fff ret=00000000 err=0000dead buf0=cccccccc
+escA_null esc=1000 ret=00000000 err=0000dead buf0=cccccccc
+escW_null esc=1000 ret=00000000 err=0000dead buf0=cccccccc
+escA_null esc=1001 ret=00000000 err=0000dead buf0=cccccccc
+escW_null esc=1001 ret=00000000 err=0000dead buf0=cccccccc
+escA_null esc=1002 ret=00000000 err=0000dead buf0=cccccccc
+escW_null esc=1002 ret=00000000 err=0000dead buf0=cccccccc
+escA_null esc=1003 ret=00000000 err=0000dead buf0=cccccccc
+escW_null esc=1003 ret=00000000 err=0000dead buf0=cccccccc
+escA_null esc=1004 ret=00000000 err=0000dead buf0=cccccccc
+escW_null esc=1004 ret=00000000 err=0000dead buf0=cccccccc
+escA_null esc=1005 ret=00000000 err=0000dead buf0=cccccccc
+escW_null esc=1005 ret=00000000 err=0000dead buf0=cccccccc
+escA_null esc=1006 ret=00000000 err=0000dead buf0=cccccccc
+escW_null esc=1006 ret=00000000 err=0000dead buf0=cccccccc
+escA_null esc=1007 ret=00000000 err=0000dead buf0=cccccccc
+escW_null esc=1007 ret=00000000 err=0000dead buf0=cccccccc
+escA_null esc=1008 ret=00000000 err=0000dead buf0=cccccccc
+escW_null esc=1008 ret=00000000 err=0000dead buf0=cccccccc
+escA_null esc=1009 ret=00000000 err=0000dead buf0=cccccccc
+escW_null esc=1009 ret=00000000 err=0000dead buf0=cccccccc
+escA_null esc=100a ret=00000000 err=0000dead buf0=cccccccc
+escW_null esc=100a ret=00000000 err=0000dead buf0=cccccccc
+escA_null esc=100b ret=00000000 err=0000dead buf0=cccccccc
+escW_null esc=100b ret=00000000 err=0000dead buf0=cccccccc
+escA_null esc=100c ret=00000000 err=0000dead buf0=cccccccc
+escW_null esc=100c ret=00000000 err=0000dead buf0=cccccccc
+escA_null esc=ffff ret=00000000 err=0000dead buf0=cccccccc
+escW_null esc=ffff ret=00000000 err=0000dead buf0=cccccccc
+escA_imehkl esc=0000 ret=00000000 err=00000078 buf0=cccccccc
+escW_imehkl esc=0000 ret=00000000 err=00000078 buf0=cccccccc
+escA_imehkl esc=0001 ret=00000000 err=00000078 buf0=cccccccc
+escW_imehkl esc=0001 ret=00000000 err=00000078 buf0=cccccccc
+escA_imehkl esc=0003 ret=00000000 err=00000078 buf0=0000100b
+escW_imehkl esc=0003 ret=00000000 err=00000078 buf0=0000100b
+escA_imehkl esc=0004 ret=00000000 err=00000078 buf0=cccccccc
+escW_imehkl esc=0004 ret=00000000 err=00000078 buf0=cccccccc
+escA_imehkl esc=07ff ret=00000000 err=00000078 buf0=cccccccc
+escW_imehkl esc=07ff ret=00000000 err=00000078 buf0=cccccccc
+escA_imehkl esc=0800 ret=00000000 err=00000078 buf0=cccccccc
+escW_imehkl esc=0800 ret=00000000 err=00000078 buf0=cccccccc
+escA_imehkl esc=0fff ret=00000000 err=00000078 buf0=cccccccc
+escW_imehkl esc=0fff ret=00000000 err=00000078 buf0=cccccccc
+escA_imehkl esc=1000 ret=00000000 err=00000078 buf0=cccccccc
+escW_imehkl esc=1000 ret=00000000 err=00000078 buf0=cccccccc
+escA_imehkl esc=1001 ret=00000000 err=00000078 buf0=cccccccc
+escW_imehkl esc=1001 ret=00000000 err=00000078 buf0=cccccccc
+escA_imehkl esc=1002 ret=00000000 err=00000078 buf0=cccccccc
+escW_imehkl esc=1002 ret=00000000 err=00000078 buf0=cccccccc
+escA_imehkl esc=1003 ret=00000000 err=00000078 buf0=cccccccc
+escW_imehkl esc=1003 ret=00000000 err=00000078 buf0=cccccccc
+escA_imehkl esc=1004 ret=00000000 err=00000078 buf0=cccccccc
+escW_imehkl esc=1004 ret=00000000 err=00000078 buf0=cccccccc
+escA_imehkl esc=1005 ret=00000000 err=00000078 buf0=cccccccc
+escW_imehkl esc=1005 ret=00000000 err=00000078 buf0=cccccccc
+escA_imehkl esc=1006 ret=00000000 err=00000078 buf0=cccccccc
+escW_imehkl esc=1006 ret=00000000 err=00000078 buf0=cccccccc
+escA_imehkl esc=1007 ret=00000000 err=00000078 buf0=cccccccc
+escW_imehkl esc=1007 ret=00000000 err=00000078 buf0=cccccccc
+escA_imehkl esc=1008 ret=00000000 err=00000078 buf0=cccccccc
+escW_imehkl esc=1008 ret=00000000 err=00000078 buf0=cccccccc
+escA_imehkl esc=1009 ret=00000000 err=00000078 buf0=cccccccc
+escW_imehkl esc=1009 ret=00000000 err=00000078 buf0=cccccccc
+escA_imehkl esc=100a ret=00000000 err=00000078 buf0=cccccccc
+escW_imehkl esc=100a ret=00000000 err=00000078 buf0=cccccccc
+escA_imehkl esc=100b ret=00000000 err=00000078 buf0=cccccccc
+escW_imehkl esc=100b ret=00000000 err=00000078 buf0=cccccccc
+escA_imehkl esc=100c ret=00000000 err=00000078 buf0=cccccccc
+escW_imehkl esc=100c ret=00000000 err=00000078 buf0=cccccccc
+escA_imehkl esc=ffff ret=00000000 err=00000078 buf0=cccccccc
+escW_imehkl esc=ffff ret=00000000 err=00000078 buf0=cccccccc
+escW_cur_null_data_query ret=00000000 err=0000dead
+escW_cur_null_data_name ret=00000000 err=0000dead
+-- IsDestinationReachable
+w_loopback_qoc ret=00000000 err=00000078 size=00000010 flags=cccccccc in=cccccccc
+w_loopback_null ret=00000000 err=00000078
+w_null_null ret=00000000 err=00000078
+w_empty_null ret=00000000 err=00000078
+w_unc_null ret=00000000 err=00000078
+w_loopback_size0 ret=00000000 err=00000078 size=00000000 flags=cccccccc
+a_loopback_null ret=00000000 err=00000078
+a_null_null ret=00000000 err=00000078
+-- mpr
+open_connected_any ret=00000000 err=00000002 h_nonzero=1 enum_ret=00000103 enum_err=00000103 enum_count=00000000 enum_size=00004000 close_ret=00000000 close_err=0000dead
+open_connected_disk ret=00000000 err=00000002 h_nonzero=1 enum_ret=00000103 enum_err=00000103 enum_count=00000000 enum_size=00004000 close_ret=00000000 close_err=0000dead
+open_remembered_any ret=00000000 err=0000dead h_nonzero=1 enum_ret=00000103 enum_err=00000103 enum_count=00000000 enum_size=00004000 close_ret=00000000 close_err=0000dead
+open_connected_null_handle ret=000001e7 err=000001e7
+open_scope0 ret=00000057 err=00000057 h_nonzero=0
+open_scope4 ret=00000000 err=0000dead h_nonzero=1 enum_ret=00000103 enum_err=00000103 enum_count=00000000 enum_size=00004000 close_ret=00000000 close_err=0000dead
+open_scope6 ret=000004c6 err=000004c6 h_nonzero=0
+open_scope_ff ret=00000057 err=00000057 h_nonzero=0
+open_connected_type3 ret=00000000 err=00000002 h_nonzero=1 enum_ret=00000103 enum_err=00000103 enum_count=00000000 enum_size=00004000 close_ret=00000000 close_err=0000dead
+open_connected_type4 ret=00000057 err=00000057 h_nonzero=0
+open_connected_type8 ret=00000057 err=00000057 h_nonzero=0
+open_connected_usage_bad ret=00000000 err=00000002 h_nonzero=1 enum_ret=00000103 enum_err=00000103 enum_count=00000000 enum_size=00004000 close_ret=00000000 close_err=0000dead
+open_connected_with_res ret=00000000 err=00000002 h_nonzero=1 enum_ret=00000103 enum_err=00000103 enum_count=00000000 enum_size=00004000 close_ret=00000000 close_err=0000dead
+open_remembered_with_res ret=00000000 err=0000dead h_nonzero=1 enum_ret=00000103 enum_err=00000103 enum_count=00000000 enum_size=00004000 close_ret=00000000 close_err=0000dead
+open_context_with_res ret=00000000 err=000004b8 h_nonzero=1 enum_ret=00000000 enum_err=0000dead close_ret=00000000 close_err=0000dead
+open_globalnet_res_not_container ret=00000000 err=0000dead h_nonzero=1 enum_ret=00000000 enum_err=0000dead close_ret=00000000 close_err=0000dead
+open_globalnet_usage_bad ret=00000057 err=00000057
+open_globalnet_type_bad ret=00000057 err=00000057
+enum_bogus ret=00000006 err=00000006
+enum_null ret=00000006 err=00000006
+close_bogus ret=00000006 err=00000006
+close_null ret=00000006 err=00000006
+close_invalid ret=00000006 err=00000006
+enum_args open=00000000
+enum_null_count ret=000001e7 err=000001e7
+enum_null_size ret=000001e7 err=000001e7
+enum_null_buf ret=000001e7 err=000001e7
+enum_size0 ret=00000103 err=00000103 count=00000000 size=00000000
+enum_count0 ret=00000103 err=00000103 count=00000000 size=00000040
+enum_close ret=00000000 err=0000dead
+enum_after_close ret=00000006 err=00000006
+close_twice ret=00000006 err=00000006
+info_null_res ret=000001e7 err=000001e7
+info_null_remote ret=00000043 err=00000043
+info_empty_remote ret=00000043 err=00000043
+info_local_path ret=00000043 err=00000043 size=00000200
+info_null_size ret=000001e7 err=000001e7
+info_null_sys ret=000001e7 err=000001e7
+parent_null_res ret=000001e7 err=000001e7
+parent_null_remote ret=00000043 err=00000043
+parent_local_path ret=000004b4 err=000004b4 size=00000200
+parent_bad_provider ret=000004b4 err=000004b4
+info_bad_provider ret=000004b4 err=000004b4
+add2w_null ret=000001e7 err=000001e7
+add2a_null ret=000001e7 err=000001e7
+-- IsValidLanguageGroup
+lgrp id=00 f00000000=0/0000dead f00000001=0/0000dead f00000002=0/0000dead f00000003=0/0000dead f00000004=0/0000dead f80000000=0/0000dead
+lgrp id=01 f00000000=1/0000dead f00000001=1/0000dead f00000002=1/0000dead f00000003=0/0000dead f00000004=0/0000dead f80000000=0/0000dead
+lgrp id=02 f00000000=1/0000dead f00000001=1/0000dead f00000002=1/0000dead f00000003=0/0000dead f00000004=0/0000dead f80000000=0/0000dead
+lgrp id=03 f00000000=1/0000dead f00000001=1/0000dead f00000002=1/0000dead f00000003=0/0000dead f00000004=0/0000dead f80000000=0/0000dead
+lgrp id=04 f00000000=1/0000dead f00000001=1/0000dead f00000002=1/0000dead f00000003=0/0000dead f00000004=0/0000dead f80000000=0/0000dead
+lgrp id=05 f00000000=1/0000dead f00000001=1/0000dead f00000002=1/0000dead f00000003=0/0000dead f00000004=0/0000dead f80000000=0/0000dead
+lgrp id=06 f00000000=1/0000dead f00000001=1/0000dead f00000002=1/0000dead f00000003=0/0000dead f00000004=0/0000dead f80000000=0/0000dead
+lgrp id=07 f00000000=1/0000dead f00000001=1/0000dead f00000002=1/0000dead f00000003=0/0000dead f00000004=0/0000dead f80000000=0/0000dead
+lgrp id=08 f00000000=1/0000dead f00000001=1/0000dead f00000002=1/0000dead f00000003=0/0000dead f00000004=0/0000dead f80000000=0/0000dead
+lgrp id=09 f00000000=1/0000dead f00000001=1/0000dead f00000002=1/0000dead f00000003=0/0000dead f00000004=0/0000dead f80000000=0/0000dead
+lgrp id=0a f00000000=1/0000dead f00000001=1/0000dead f00000002=1/0000dead f00000003=0/0000dead f00000004=0/0000dead f80000000=0/0000dead
+lgrp id=0b f00000000=1/0000dead f00000001=1/0000dead f00000002=1/0000dead f00000003=0/0000dead f00000004=0/0000dead f80000000=0/0000dead
+lgrp id=0c f00000000=1/0000dead f00000001=1/0000dead f00000002=1/0000dead f00000003=0/0000dead f00000004=0/0000dead f80000000=0/0000dead
+lgrp id=0d f00000000=1/0000dead f00000001=1/0000dead f00000002=1/0000dead f00000003=0/0000dead f00000004=0/0000dead f80000000=0/0000dead
+lgrp id=0e f00000000=1/0000dead f00000001=1/0000dead f00000002=1/0000dead f00000003=0/0000dead f00000004=0/0000dead f80000000=0/0000dead
+lgrp id=0f f00000000=1/0000dead f00000001=1/0000dead f00000002=1/0000dead f00000003=0/0000dead f00000004=0/0000dead f80000000=0/0000dead
+lgrp id=10 f00000000=1/0000dead f00000001=1/0000dead f00000002=1/0000dead f00000003=0/0000dead f00000004=0/0000dead f80000000=0/0000dead
+lgrp id=11 f00000000=1/0000dead f00000001=1/0000dead f00000002=1/0000dead f00000003=0/0000dead f00000004=0/0000dead f80000000=0/0000dead
+lgrp id=12 f00000000=0/0000dead f00000001=0/0000dead f00000002=0/0000dead f00000003=0/0000dead f00000004=0/0000dead f80000000=0/0000dead
+lgrp_ffff_supported ret=00000000 err=0000dead
+lgrp_10001_supported ret=00000000 err=0000dead
+-- GetLargestConsoleWindowSize
+null x=0000 y=0000 err=00000006
+invalid x=0000 y=0000 err=00000006
+bogus x=0000 y=0000 err=00000006
+event x=0000 y=0000 err=00000006
+file x=0000 y=0000 err=00000006
+stdout_attached console=1 nonzero=0 err=00000006
+conin x=0000 y=0000 err=00000006
+-- GetCalendarInfoW
+enus lcid=0409 cal=01 type=00000000 ret=0000 err=000003ec num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000001 ret=0002 err=0000dead s="1\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000001
+enus lcid=0409 cal=01 type=00000002 ret=0013 err=0000dead s="Gregorian Calendar\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000003 ret=0002 err=0000dead s="0\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000000
+enus lcid=0409 cal=01 type=00000004 ret=0005 err=0000dead s="A.D.\0" need=0005 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000005 ret=0009 err=0000dead s="M/d/yyyy\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000006 ret=0013 err=0000dead s="dddd, MMMM d, yyyy\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000007 ret=0007 err=0000dead s="Monday\0" need=0007 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000008 ret=0008 err=0000dead s="Tuesday\0" need=0008 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000009 ret=000a err=0000dead s="Wednesday\0" need=000a need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000000a ret=0009 err=0000dead s="Thursday\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000000b ret=0007 err=0000dead s="Friday\0" need=0007 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000000c ret=0009 err=0000dead s="Saturday\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000000d ret=0007 err=0000dead s="Sunday\0" need=0007 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000000e ret=0004 err=0000dead s="Mon\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000000f ret=0004 err=0000dead s="Tue\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000010 ret=0004 err=0000dead s="Wed\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000011 ret=0004 err=0000dead s="Thu\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000012 ret=0004 err=0000dead s="Fri\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000013 ret=0004 err=0000dead s="Sat\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000014 ret=0004 err=0000dead s="Sun\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000015 ret=0008 err=0000dead s="January\0" need=0008 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000016 ret=0009 err=0000dead s="February\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000017 ret=0006 err=0000dead s="March\0" need=0006 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000018 ret=0006 err=0000dead s="April\0" need=0006 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000019 ret=0004 err=0000dead s="May\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000001a ret=0005 err=0000dead s="June\0" need=0005 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000001b ret=0005 err=0000dead s="July\0" need=0005 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000001c ret=0007 err=0000dead s="August\0" need=0007 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000001d ret=000a err=0000dead s="September\0" need=000a need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000001e ret=0008 err=0000dead s="October\0" need=0008 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000001f ret=0009 err=0000dead s="November\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000020 ret=0009 err=0000dead s="December\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000021 ret=0001 err=0000dead s="\0" need=0001 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000022 ret=0004 err=0000dead s="Jan\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000023 ret=0004 err=0000dead s="Feb\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000024 ret=0004 err=0000dead s="Mar\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000025 ret=0004 err=0000dead s="Apr\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000026 ret=0004 err=0000dead s="May\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000027 ret=0004 err=0000dead s="Jun\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000028 ret=0004 err=0000dead s="Jul\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000029 ret=0004 err=0000dead s="Aug\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000002a ret=0004 err=0000dead s="Sep\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000002b ret=0004 err=0000dead s="Oct\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000002c ret=0004 err=0000dead s="Nov\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000002d ret=0004 err=0000dead s="Dec\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000002e ret=0001 err=0000dead s="\0" need=0001 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000002f ret=000a err=0000dead s="MMMM yyyy\0" need=000a need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000030 ret=0005 err=0000dead s="2049\0" need=0005 need_err=0000dead num_ret=0002 num_err=0000dead num=00000801
+enus lcid=0409 cal=01 type=00000031 ret=0003 err=0000dead s="Mo\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000032 ret=0003 err=0000dead s="Tu\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000033 ret=0003 err=0000dead s="We\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000034 ret=0003 err=0000dead s="Th\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000035 ret=0003 err=0000dead s="Fr\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000036 ret=0003 err=0000dead s="Sa\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000037 ret=0003 err=0000dead s="Su\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000038 ret=0007 err=0000dead s="MMMM d\0" need=0007 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=00000039 ret=0003 err=0000dead s="AD\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000003a ret=000d err=0000dead s="dddd, MMMM d\0" need=000d need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000003b ret=0000 err=000003ec num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000003c ret=0000 err=000003ec num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000003d ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+enus lcid=0409 cal=01 type=0000003e ret=0000 err=000003ec num_ret=0000 num_err=000003ec num=cccccccc
+enus lcid=0409 cal=01 type=0000003f ret=0000 err=000003ec num_ret=0000 num_err=000003ec num=cccccccc
+enus_gen lcid=0409 cal=01 type=10000015 ret=0008 err=0000dead s="January\0" need=0008 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus_gen lcid=0409 cal=01 type=10000016 ret=0009 err=0000dead s="February\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus_gen lcid=0409 cal=01 type=10000017 ret=0006 err=0000dead s="March\0" need=0006 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus_gen lcid=0409 cal=01 type=10000018 ret=0006 err=0000dead s="April\0" need=0006 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus_gen lcid=0409 cal=01 type=10000019 ret=0004 err=0000dead s="May\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus_gen lcid=0409 cal=01 type=1000001a ret=0005 err=0000dead s="June\0" need=0005 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus_gen lcid=0409 cal=01 type=1000001b ret=0005 err=0000dead s="July\0" need=0005 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus_gen lcid=0409 cal=01 type=1000001c ret=0007 err=0000dead s="August\0" need=0007 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus_gen lcid=0409 cal=01 type=1000001d ret=000a err=0000dead s="September\0" need=000a need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus_gen lcid=0409 cal=01 type=1000001e ret=0008 err=0000dead s="October\0" need=0008 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus_gen lcid=0409 cal=01 type=1000001f ret=0009 err=0000dead s="November\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus_gen lcid=0409 cal=01 type=10000020 ret=0009 err=0000dead s="December\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+enus_gen lcid=0409 cal=01 type=10000021 ret=0001 err=0000dead s="\0" need=0001 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000000 ret=0000 err=000003ec num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000001 ret=0002 err=0000dead s="1\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000001
+inv lcid=007f cal=01 type=00000002 ret=0013 err=0000dead s="Gregorian Calendar\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000003 ret=0002 err=0000dead s="0\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000000
+inv lcid=007f cal=01 type=00000004 ret=0005 err=0000dead s="A.D.\0" need=0005 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000005 ret=000b err=0000dead s="MM/dd/yyyy\0" need=000b need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000006 ret=0013 err=0000dead s="dddd, dd MMMM yyyy\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000007 ret=0007 err=0000dead s="Monday\0" need=0007 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000008 ret=0008 err=0000dead s="Tuesday\0" need=0008 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000009 ret=000a err=0000dead s="Wednesday\0" need=000a need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000000a ret=0009 err=0000dead s="Thursday\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000000b ret=0007 err=0000dead s="Friday\0" need=0007 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000000c ret=0009 err=0000dead s="Saturday\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000000d ret=0007 err=0000dead s="Sunday\0" need=0007 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000000e ret=0004 err=0000dead s="Mon\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000000f ret=0004 err=0000dead s="Tue\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000010 ret=0004 err=0000dead s="Wed\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000011 ret=0004 err=0000dead s="Thu\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000012 ret=0004 err=0000dead s="Fri\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000013 ret=0004 err=0000dead s="Sat\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000014 ret=0004 err=0000dead s="Sun\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000015 ret=0008 err=0000dead s="January\0" need=0008 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000016 ret=0009 err=0000dead s="February\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000017 ret=0006 err=0000dead s="March\0" need=0006 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000018 ret=0006 err=0000dead s="April\0" need=0006 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000019 ret=0004 err=0000dead s="May\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000001a ret=0005 err=0000dead s="June\0" need=0005 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000001b ret=0005 err=0000dead s="July\0" need=0005 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000001c ret=0007 err=0000dead s="August\0" need=0007 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000001d ret=000a err=0000dead s="September\0" need=000a need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000001e ret=0008 err=0000dead s="October\0" need=0008 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000001f ret=0009 err=0000dead s="November\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000020 ret=0009 err=0000dead s="December\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000021 ret=0001 err=0000dead s="\0" need=0001 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000022 ret=0004 err=0000dead s="Jan\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000023 ret=0004 err=0000dead s="Feb\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000024 ret=0004 err=0000dead s="Mar\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000025 ret=0004 err=0000dead s="Apr\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000026 ret=0004 err=0000dead s="May\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000027 ret=0004 err=0000dead s="Jun\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000028 ret=0004 err=0000dead s="Jul\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000029 ret=0004 err=0000dead s="Aug\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000002a ret=0004 err=0000dead s="Sep\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000002b ret=0004 err=0000dead s="Oct\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000002c ret=0004 err=0000dead s="Nov\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000002d ret=0004 err=0000dead s="Dec\0" need=0004 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000002e ret=0001 err=0000dead s="\0" need=0001 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000002f ret=000a err=0000dead s="yyyy MMMM\0" need=000a need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000030 ret=0005 err=0000dead s="2049\0" need=0005 need_err=0000dead num_ret=0002 num_err=0000dead num=00000801
+inv lcid=007f cal=01 type=00000031 ret=0003 err=0000dead s="Mo\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000032 ret=0003 err=0000dead s="Tu\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000033 ret=0003 err=0000dead s="We\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000034 ret=0003 err=0000dead s="Th\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000035 ret=0003 err=0000dead s="Fr\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000036 ret=0003 err=0000dead s="Sa\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000037 ret=0003 err=0000dead s="Su\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000038 ret=0008 err=0000dead s="MMMM dd\0" need=0008 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=00000039 ret=0003 err=0000dead s="AD\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000003a ret=000e err=0000dead s="dddd, MMMM dd\0" need=000e need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000003b ret=0000 err=000003ec num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000003c ret=0000 err=000003ec num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000003d ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+inv lcid=007f cal=01 type=0000003e ret=0000 err=000003ec num_ret=0000 num_err=000003ec num=cccccccc
+inv lcid=007f cal=01 type=0000003f ret=0000 err=000003ec num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0000 cal=01 type=00000001 ret=0002 err=0000dead s="1\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000001
+lcid lcid=0000 cal=01 type=00000002 ret=0013 err=0000dead s="Gregorian Calendar\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0000 cal=01 type=00000003 ret=0002 err=0000dead s="0\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000000
+lcid lcid=0000 cal=01 type=00000004 ret=0005 err=0000dead s="A.D.\0" need=0005 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0000 cal=01 type=00000005 ret=0009 err=0000dead s="M/d/yyyy\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0000 cal=01 type=00000006 ret=0013 err=0000dead s="dddd, MMMM d, yyyy\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0000 cal=01 type=0000002f ret=000a err=0000dead s="MMMM yyyy\0" need=000a need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0000 cal=01 type=00000030 ret=0005 err=0000dead s="2049\0" need=0005 need_err=0000dead num_ret=0002 num_err=0000dead num=00000801
+lcid lcid=0000 cal=01 type=00000038 ret=0007 err=0000dead s="MMMM d\0" need=0007 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0000 cal=01 type=00000039 ret=0003 err=0000dead s="AD\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0400 cal=01 type=00000001 ret=0002 err=0000dead s="1\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000001
+lcid lcid=0400 cal=01 type=00000002 ret=0013 err=0000dead s="Gregorian Calendar\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0400 cal=01 type=00000003 ret=0002 err=0000dead s="0\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000000
+lcid lcid=0400 cal=01 type=00000004 ret=0005 err=0000dead s="A.D.\0" need=0005 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0400 cal=01 type=00000005 ret=0009 err=0000dead s="M/d/yyyy\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0400 cal=01 type=00000006 ret=0013 err=0000dead s="dddd, MMMM d, yyyy\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0400 cal=01 type=0000002f ret=000a err=0000dead s="MMMM yyyy\0" need=000a need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0400 cal=01 type=00000030 ret=0005 err=0000dead s="2049\0" need=0005 need_err=0000dead num_ret=0002 num_err=0000dead num=00000801
+lcid lcid=0400 cal=01 type=00000038 ret=0007 err=0000dead s="MMMM d\0" need=0007 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0400 cal=01 type=00000039 ret=0003 err=0000dead s="AD\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0800 cal=01 type=00000001 ret=0002 err=0000dead s="1\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000001
+lcid lcid=0800 cal=01 type=00000002 ret=0013 err=0000dead s="Gregorian Calendar\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0800 cal=01 type=00000003 ret=0002 err=0000dead s="0\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000000
+lcid lcid=0800 cal=01 type=00000004 ret=0005 err=0000dead s="A.D.\0" need=0005 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0800 cal=01 type=00000005 ret=0009 err=0000dead s="M/d/yyyy\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0800 cal=01 type=00000006 ret=0013 err=0000dead s="dddd, MMMM d, yyyy\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0800 cal=01 type=0000002f ret=000a err=0000dead s="MMMM yyyy\0" need=000a need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0800 cal=01 type=00000030 ret=0005 err=0000dead s="2049\0" need=0005 need_err=0000dead num_ret=0002 num_err=0000dead num=00000801
+lcid lcid=0800 cal=01 type=00000038 ret=0007 err=0000dead s="MMMM d\0" need=0007 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0800 cal=01 type=00000039 ret=0003 err=0000dead s="AD\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0c00 cal=01 type=00000001 ret=0002 err=0000dead s="1\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000001
+lcid lcid=0c00 cal=01 type=00000002 ret=0013 err=0000dead s="Gregorian Calendar\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0c00 cal=01 type=00000003 ret=0002 err=0000dead s="0\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000000
+lcid lcid=0c00 cal=01 type=00000004 ret=0005 err=0000dead s="A.D.\0" need=0005 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0c00 cal=01 type=00000005 ret=0009 err=0000dead s="M/d/yyyy\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0c00 cal=01 type=00000006 ret=0013 err=0000dead s="dddd, MMMM d, yyyy\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0c00 cal=01 type=0000002f ret=000a err=0000dead s="MMMM yyyy\0" need=000a need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0c00 cal=01 type=00000030 ret=0005 err=0000dead s="2049\0" need=0005 need_err=0000dead num_ret=0002 num_err=0000dead num=00000801
+lcid lcid=0c00 cal=01 type=00000038 ret=0007 err=0000dead s="MMMM d\0" need=0007 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0c00 cal=01 type=00000039 ret=0003 err=0000dead s="AD\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=1000 cal=01 type=00000001 ret=0002 err=0000dead s="1\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000001
+lcid lcid=1000 cal=01 type=00000002 ret=0013 err=0000dead s="Gregorian Calendar\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=1000 cal=01 type=00000003 ret=0002 err=0000dead s="0\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000000
+lcid lcid=1000 cal=01 type=00000004 ret=0005 err=0000dead s="A.D.\0" need=0005 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=1000 cal=01 type=00000005 ret=0009 err=0000dead s="M/d/yyyy\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=1000 cal=01 type=00000006 ret=0013 err=0000dead s="dddd, MMMM d, yyyy\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=1000 cal=01 type=0000002f ret=000a err=0000dead s="MMMM yyyy\0" need=000a need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=1000 cal=01 type=00000030 ret=0005 err=0000dead s="2049\0" need=0005 need_err=0000dead num_ret=0002 num_err=0000dead num=00000801
+lcid lcid=1000 cal=01 type=00000038 ret=0007 err=0000dead s="MMMM d\0" need=0007 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=1000 cal=01 type=00000039 ret=0003 err=0000dead s="AD\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=1400 cal=01 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=1400 cal=01 type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=1400 cal=01 type=00000003 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=1400 cal=01 type=00000004 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=1400 cal=01 type=00000005 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=1400 cal=01 type=00000006 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=1400 cal=01 type=0000002f ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=1400 cal=01 type=00000030 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=1400 cal=01 type=00000038 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=1400 cal=01 type=00000039 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=0409 cal=01 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=0409 cal=01 type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=0409 cal=01 type=00000003 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=0409 cal=01 type=00000004 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=0409 cal=01 type=00000005 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=0409 cal=01 type=00000006 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=0409 cal=01 type=0000002f ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=0409 cal=01 type=00000030 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=0409 cal=01 type=00000038 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=0409 cal=01 type=00000039 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=0009 cal=01 type=00000001 ret=0002 err=0000dead s="1\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000001
+lcid lcid=0009 cal=01 type=00000002 ret=0013 err=0000dead s="Gregorian Calendar\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0009 cal=01 type=00000003 ret=0002 err=0000dead s="0\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000000
+lcid lcid=0009 cal=01 type=00000004 ret=0005 err=0000dead s="A.D.\0" need=0005 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0009 cal=01 type=00000005 ret=0009 err=0000dead s="M/d/yyyy\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0009 cal=01 type=00000006 ret=0013 err=0000dead s="dddd, MMMM d, yyyy\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0009 cal=01 type=0000002f ret=000a err=0000dead s="MMMM yyyy\0" need=000a need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0009 cal=01 type=00000030 ret=0005 err=0000dead s="2049\0" need=0005 need_err=0000dead num_ret=0002 num_err=0000dead num=00000801
+lcid lcid=0009 cal=01 type=00000038 ret=0007 err=0000dead s="MMMM d\0" need=0007 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0009 cal=01 type=00000039 ret=0003 err=0000dead s="AD\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0807 cal=01 type=00000001 ret=0002 err=0000dead s="1\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000001
+lcid lcid=0807 cal=01 type=00000002 ret=0019 err=0000dead s="Gregorianischer Kalender\0" need=0019 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0807 cal=01 type=00000003 ret=0002 err=0000dead s="0\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000000
+lcid lcid=0807 cal=01 type=00000004 ret=0008 err=0000dead s="n. Chr.\0" need=0008 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0807 cal=01 type=00000005 ret=000b err=0000dead s="dd.MM.yyyy\0" need=000b need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0807 cal=01 type=00000006 ret=0013 err=0000dead s="dddd, d. MMMM yyyy\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0807 cal=01 type=0000002f ret=000a err=0000dead s="MMMM yyyy\0" need=000a need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0807 cal=01 type=00000030 ret=0005 err=0000dead s="2049\0" need=0005 need_err=0000dead num_ret=0002 num_err=0000dead num=00000801
+lcid lcid=0807 cal=01 type=00000038 ret=0008 err=0000dead s="d. MMMM\0" need=0008 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=0807 cal=01 type=00000039 ret=0008 err=0000dead s="n. Chr.\0" need=0008 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+lcid lcid=2345 cal=01 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=2345 cal=01 type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=2345 cal=01 type=00000003 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=2345 cal=01 type=00000004 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=2345 cal=01 type=00000005 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=2345 cal=01 type=00000006 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=2345 cal=01 type=0000002f ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=2345 cal=01 type=00000030 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=2345 cal=01 type=00000038 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+lcid lcid=2345 cal=01 type=00000039 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=00 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=00 type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=01 type=00000001 ret=0002 err=0000dead s="1\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000001
+calid lcid=0409 cal=01 type=00000002 ret=0013 err=0000dead s="Gregorian Calendar\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+calid lcid=0409 cal=02 type=00000001 ret=0002 err=0000dead s="2\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000002
+calid lcid=0409 cal=02 type=00000002 ret=0013 err=0000dead s="Gregorian Calendar\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+calid lcid=0409 cal=03 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=03 type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=04 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=04 type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=05 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=05 type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=06 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=06 type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=07 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=07 type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=08 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=08 type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=09 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=09 type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=0a type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=0a type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=0b type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=0b type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=0c type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=0c type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=0d type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=0d type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=0e type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=0e type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=0f type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=0f type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=10 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=10 type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=11 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=11 type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=12 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=12 type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=13 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=13 type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=14 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=14 type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=15 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=15 type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=16 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=16 type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=17 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=17 type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=18 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=18 type=00000002 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=ff type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid lcid=0409 cal=ff type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=00 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=01 type=00000001 ret=0002 err=0000dead s="1\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000001
+calid_inv lcid=007f cal=02 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=03 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=04 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=05 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=06 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=07 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=08 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=09 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=0a type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=0b type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=0c type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=0d type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=0e type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=0f type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=10 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=11 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=12 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=13 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=14 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=15 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=16 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=17 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+calid_inv lcid=007f cal=18 type=00000001 ret=0000 err=00000057 num_ret=0000 num_err=00000057 num=cccccccc
+nouser lcid=0409 cal=01 type=80000001 ret=0002 err=0000dead s="1\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000001
+cpacp lcid=0409 cal=01 type=40000001 ret=0002 err=0000dead s="1\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000001
+nouser lcid=0409 cal=01 type=80000002 ret=0013 err=0000dead s="Gregorian Calendar\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+cpacp lcid=0409 cal=01 type=40000002 ret=0013 err=0000dead s="Gregorian Calendar\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+nouser lcid=0409 cal=01 type=80000003 ret=0002 err=0000dead s="0\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000000
+cpacp lcid=0409 cal=01 type=40000003 ret=0002 err=0000dead s="0\0" need=0002 need_err=0000dead num_ret=0002 num_err=0000dead num=00000000
+nouser lcid=0409 cal=01 type=80000004 ret=0005 err=0000dead s="A.D.\0" need=0005 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+cpacp lcid=0409 cal=01 type=40000004 ret=0005 err=0000dead s="A.D.\0" need=0005 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+nouser lcid=0409 cal=01 type=80000005 ret=0009 err=0000dead s="M/d/yyyy\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+cpacp lcid=0409 cal=01 type=40000005 ret=0009 err=0000dead s="M/d/yyyy\0" need=0009 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+nouser lcid=0409 cal=01 type=80000006 ret=0013 err=0000dead s="dddd, MMMM d, yyyy\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+cpacp lcid=0409 cal=01 type=40000006 ret=0013 err=0000dead s="dddd, MMMM d, yyyy\0" need=0013 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+nouser lcid=0409 cal=01 type=8000002f ret=000a err=0000dead s="MMMM yyyy\0" need=000a need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+cpacp lcid=0409 cal=01 type=4000002f ret=000a err=0000dead s="MMMM yyyy\0" need=000a need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+nouser lcid=0409 cal=01 type=80000030 ret=0005 err=0000dead s="2049\0" need=0005 need_err=0000dead num_ret=0002 num_err=0000dead num=00000801
+cpacp lcid=0409 cal=01 type=40000030 ret=0005 err=0000dead s="2049\0" need=0005 need_err=0000dead num_ret=0002 num_err=0000dead num=00000801
+nouser lcid=0409 cal=01 type=80000038 ret=0007 err=0000dead s="MMMM d\0" need=0007 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+cpacp lcid=0409 cal=01 type=40000038 ret=0007 err=0000dead s="MMMM d\0" need=0007 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+nouser lcid=0409 cal=01 type=80000039 ret=0003 err=0000dead s="AD\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+cpacp lcid=0409 cal=01 type=40000039 ret=0003 err=0000dead s="AD\0" need=0003 need_err=0000dead num_ret=0000 num_err=000003ec num=cccccccc
+flag8 lcid=0409 cal=01 type=08000001 ret=0000 err=000003ec num_ret=0000 num_err=000003ec num=cccccccc
+flag1000000 lcid=0409 cal=01 type=01000002 ret=0000 err=000003ec num_ret=0000 num_err=000003ec num=cccccccc
+flag100 lcid=0409 cal=01 type=00000102 ret=0000 err=000003ec num_ret=0000 num_err=000003ec num=cccccccc
+flag40 lcid=0409 cal=01 type=00000040 ret=0000 err=000003ec num_ret=0000 num_err=000003ec num=cccccccc
+flag41 lcid=0409 cal=01 type=00000041 ret=0000 err=000003ec num_ret=0000 num_err=000003ec num=cccccccc
+flag7f lcid=0409 cal=01 type=0000007f ret=0000 err=000003ec num_ret=0000 num_err=000003ec num=cccccccc
+only_return_number lcid=0409 cal=01 type=20000000 ret=0000 err=00000057 num_ret=0000 num_err=000003ec num=cccccccc
+only_genitive lcid=0409 cal=01 type=10000000 ret=0000 err=000003ec num_ret=0000 num_err=000003ec num=cccccccc
+sz_null_buf_cch5 ret=00000000 err=00000057
+sz_cch0_buf ret=00000013 err=0000dead
+sz_short ret=00000000 err=0000007a b0=cccc b2=cccc
+sz_negative ret=00000000 err=00000057
+sz_value_without_number ret=00000000 err=00000057
+sz_value_without_number_int ret=00000000 err=00000057
+num_with_buf ret=00000000 err=00000057
+num_with_buf_cch0 ret=00000000 err=00000057
+num_null_value ret=00000000 err=00000057
+num_cch4 ret=00000000 err=00000057
+num_string_type ret=00000000 err=000003ec
+ansi_num ret=00000004 err=0000dead v=00000801
+-- CryptSetProvParam
+acquire_full ok=1
+acquire_aes ok=1
+full data param=00 flags=00000000 ret=00000000 err=8009000a
+full data param=01 flags=00000000 ret=00000001 err=0000dead
+full data param=02 flags=00000000 ret=00000000 err=8009000a
+full data param=03 flags=00000000 ret=00000000 err=8009000a
+full data param=04 flags=00000000 ret=00000000 err=8009000a
+full data param=05 flags=00000000 ret=00000000 err=8009000a
+full data param=06 flags=00000000 ret=00000000 err=8009000a
+full data param=07 flags=00000000 ret=00000000 err=8009000a
+full data param=08 flags=00000000 ret=00000000 err=80090009
+full data param=09 flags=00000000 ret=00000000 err=8009000a
+full data param=0a flags=00000000 ret=00000001 err=0000dead
+full data param=0b flags=00000000 ret=00000001 err=0000dead
+full data param=0c flags=00000000 ret=00000000 err=8009000a
+full data param=0d flags=00000000 ret=00000000 err=8009000a
+full data param=0e flags=00000000 ret=00000000 err=8009000a
+full data param=0f flags=00000000 ret=00000000 err=8009000a
+full data param=10 flags=00000000 ret=00000000 err=8009000a
+full data param=11 flags=00000000 ret=00000000 err=8009000a
+full data param=12 flags=00000000 ret=00000000 err=8009000a
+full data param=13 flags=00000000 ret=00000000 err=8009000a
+full data param=14 flags=00000000 ret=00000000 err=8009000a
+full data param=15 flags=00000000 ret=00000001 err=0000dead
+full data param=16 flags=00000000 ret=00000000 err=8009000a
+full data param=18 flags=00000000 ret=00000000 err=80090001
+full data param=19 flags=00000000 ret=00000000 err=8009000a
+full data param=1a flags=00000000 ret=00000000 err=8009000a
+full data param=1b flags=00000000 ret=00000000 err=8009000a
+full data param=1f flags=00000000 ret=00000000 err=8009000a
+full data param=20 flags=00000000 ret=00000000 err=8009000a
+full data param=21 flags=00000000 ret=00000000 err=8009000a
+full data param=22 flags=00000000 ret=00000000 err=8009000a
+full data param=23 flags=00000000 ret=00000000 err=8009000a
+full data param=24 flags=00000000 ret=00000000 err=8009000a
+full data param=25 flags=00000000 ret=00000000 err=8009000a
+full data param=26 flags=00000000 ret=00000000 err=8009000a
+full data param=27 flags=00000000 ret=00000000 err=8009000a
+full data param=28 flags=00000000 ret=00000000 err=8009000a
+full data param=29 flags=00000000 ret=00000000 err=8009000a
+full data param=2a flags=00000000 ret=00000000 err=8009000a
+full data param=2b flags=00000000 ret=00000000 err=8009000a
+full data param=2c flags=00000000 ret=00000000 err=8009000a
+full data param=2d flags=00000000 ret=00000000 err=8009000a
+full data param=2e flags=00000000 ret=00000000 err=8009000a
+full data param=2f flags=00000000 ret=00000000 err=8009000a
+full data param=30 flags=00000000 ret=00000000 err=8009000a
+full data param=31 flags=00000000 ret=00000000 err=8009000a
+full data param=32 flags=00000000 ret=00000001 err=0000dead
+full data param=33 flags=00000000 ret=00000000 err=8009000a
+full data param=64 flags=00000000 ret=00000000 err=8009000a
+aes data param=00 flags=00000000 ret=00000000 err=8009000a
+aes data param=01 flags=00000000 ret=00000001 err=0000dead
+aes data param=02 flags=00000000 ret=00000000 err=8009000a
+aes data param=03 flags=00000000 ret=00000000 err=8009000a
+aes data param=04 flags=00000000 ret=00000000 err=8009000a
+aes data param=05 flags=00000000 ret=00000000 err=8009000a
+aes data param=06 flags=00000000 ret=00000000 err=8009000a
+aes data param=07 flags=00000000 ret=00000000 err=8009000a
+aes data param=08 flags=00000000 ret=00000000 err=80090009
+aes data param=09 flags=00000000 ret=00000000 err=8009000a
+aes data param=0a flags=00000000 ret=00000001 err=0000dead
+aes data param=0b flags=00000000 ret=00000001 err=0000dead
+aes data param=0c flags=00000000 ret=00000000 err=8009000a
+aes data param=0d flags=00000000 ret=00000000 err=8009000a
+aes data param=0e flags=00000000 ret=00000000 err=8009000a
+aes data param=0f flags=00000000 ret=00000000 err=8009000a
+aes data param=10 flags=00000000 ret=00000000 err=8009000a
+aes data param=11 flags=00000000 ret=00000000 err=8009000a
+aes data param=12 flags=00000000 ret=00000000 err=8009000a
+aes data param=13 flags=00000000 ret=00000000 err=8009000a
+aes data param=14 flags=00000000 ret=00000000 err=8009000a
+aes data param=15 flags=00000000 ret=00000001 err=0000dead
+aes data param=16 flags=00000000 ret=00000000 err=8009000a
+aes data param=18 flags=00000000 ret=00000000 err=80090001
+aes data param=19 flags=00000000 ret=00000000 err=8009000a
+aes data param=1a flags=00000000 ret=00000000 err=8009000a
+aes data param=1b flags=00000000 ret=00000000 err=8009000a
+aes data param=1f flags=00000000 ret=00000000 err=8009000a
+aes data param=20 flags=00000000 ret=00000000 err=8009000a
+aes data param=21 flags=00000000 ret=00000000 err=8009000a
+aes data param=22 flags=00000000 ret=00000000 err=8009000a
+aes data param=23 flags=00000000 ret=00000000 err=8009000a
+aes data param=24 flags=00000000 ret=00000000 err=8009000a
+aes data param=25 flags=00000000 ret=00000000 err=8009000a
+aes data param=26 flags=00000000 ret=00000000 err=8009000a
+aes data param=27 flags=00000000 ret=00000000 err=8009000a
+aes data param=28 flags=00000000 ret=00000000 err=8009000a
+aes data param=29 flags=00000000 ret=00000000 err=8009000a
+aes data param=2a flags=00000000 ret=00000000 err=8009000a
+aes data param=2b flags=00000000 ret=00000000 err=8009000a
+aes data param=2c flags=00000000 ret=00000000 err=8009000a
+aes data param=2d flags=00000000 ret=00000000 err=8009000a
+aes data param=2e flags=00000000 ret=00000000 err=8009000a
+aes data param=2f flags=00000000 ret=00000000 err=8009000a
+aes data param=30 flags=00000000 ret=00000000 err=8009000a
+aes data param=31 flags=00000000 ret=00000000 err=8009000a
+aes data param=32 flags=00000000 ret=00000001 err=0000dead
+aes data param=33 flags=00000000 ret=00000000 err=8009000a
+aes data param=64 flags=00000000 ret=00000000 err=8009000a
+hwnd_null_prov param=01 flags=00000000 ret=00000001 err=0000dead
+hwnd_null_prov_null_data param=01 flags=00000000 ret=00000000 err=00000057
+hwnd_null_prov_flags param=01 flags=00000001 ret=00000001 err=0000dead
+hwnd_null_prov_other_param param=02 flags=00000000 ret=00000000 err=00000057
+hwnd_bogus_prov param=01 flags=00000000 ret=00000001 err=0000dead
+hwnd_ctx param=01 flags=00000000 ret=00000001 err=0000dead
+hwnd_ctx_null_data param=01 flags=00000000 ret=00000000 err=00000057
+hwnd_ctx_flags param=01 flags=80000000 ret=00000001 err=0000dead
+bogus_prov_param24 param=18 flags=00000000 ret=00000000 err=00000057
+bogus_prov_param99 param=63 flags=00000000 ret=00000000 err=00000057
+rng_null param=26 flags=00000000 ret=00000000 err=8009000a
+rng_flags param=26 flags=00000001 ret=00000000 err=8009000a
+rng_data param=26 flags=00000000 ret=00000000 err=8009000a
+deletekey_flags0 param=18 flags=00000000 ret=00000000 err=80090001
+deletekey_flags1 param=18 flags=00000001 ret=00000000 err=80090009
+pin_null param=20 flags=00000000 ret=00000000 err=8009000a
+pin param=20 flags=00000000 ret=00000000 err=8009000a
+sig_pin param=21 flags=00000000 ret=00000000 err=8009000a
+ui_prompt param=15 flags=00000000 ret=00000001 err=0000dead
+ui_prompt_null param=15 flags=00000000 ret=00000001 err=0000dead
+pin_prompt param=2c flags=00000000 ret=00000000 err=8009000a
+reader param=2b flags=00000000 ret=00000000 err=8009000a
+secdesc_verify param=08 flags=00000004 ret=00000001 err=0000dead
+secdesc_verify_flags0 param=08 flags=00000000 ret=00000000 err=80090009
+acquire_named ok=1 err=00000000
+secdesc_named_dacl param=08 flags=00000004 ret=00000001 err=000003f0
+secdesc_named_flags0 param=08 flags=00000000 ret=00000000 err=80090009
+secdesc_named_null param=08 flags=00000004 ret=00000000 err=00000057
+secdesc_named_owner param=08 flags=00000001 ret=00000000 err=00000057
+secdesc_named_bad_flags param=08 flags=00000100 ret=00000000 err=80090009
+named_hwnd param=01 flags=00000000 ret=00000001 err=0000dead
+named_deletekey param=18 flags=00000000 ret=00000000 err=00000057
+named_pin param=20 flags=00000000 ret=00000000 err=8009000a
+named_rng param=26 flags=00000000 ret=00000000 err=8009000a
+released_ctx param=01 flags=00000000 ret=00000001 err=0000dead
+-- CertEnumCRLsInStore
+memory_first ret=00000000 err=80092004
+collection_empty_first ret=00000000 err=80092004
+collection_mem_first ret=00000000 err=80092004
+system_MY count=0000 end_err=80092004
+system_ROOT count=0000 end_err=80092004
+system_CA count=0001 end_err=80092004
+system_TRUST count=0000 end_err=80092004
+-- SetSystemTime
+parent_token has_systemtime_priv=00000001
+restricted_token ok=1
+child_start ok=1 err=00000000
+== x64
+-- SetSystemTime (restricted child)
+child_token has_systemtime_priv=00000000
+bad_month13 ret=00000000 err=00000057
+bad_month0 ret=00000000 err=00000057
+bad_day0 ret=00000000 err=00000057
+bad_day32 ret=00000000 err=00000057
+bad_apr31 ret=00000000 err=00000057
+bad_feb29_2023 ret=00000000 err=00000057
+ok_feb29_2024 ret=00000000 err=00000522
+bad_hour24 ret=00000000 err=00000057
+bad_min60 ret=00000000 err=00000057
+bad_sec60 ret=00000000 err=00000057
+bad_ms1000 ret=00000000 err=00000057
+year1600 ret=00000000 err=00000057
+year1601 ret=00000000 err=00000522
+year30827 ret=00000000 err=00000522
+year30828 ret=00000000 err=00000057
+year60000 ret=00000000 err=00000057
+dow_ignored_7 ret=00000000 err=00000522
+current_time ret=00000000 err=00000522

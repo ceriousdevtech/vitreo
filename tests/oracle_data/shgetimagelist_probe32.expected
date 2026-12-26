@@ -1,0 +1,13 @@
+by ordinal == by name: 1
+SHIL -1 hr=00000000 out=set size=32x32 count>0=1 same-again=0 ==small=0 ==large=0
+SHIL 0 hr=00000000 out=set size=32x32 count>0=1 same-again=1 ==small=0 ==large=1
+SHIL 1 hr=00000000 out=set size=16x16 count>0=1 same-again=1 ==small=1 ==large=0
+SHIL 2 hr=00000000 out=set size=48x48 count>0=1 same-again=1 ==small=0 ==large=0
+SHIL 3 hr=00000000 out=set size=16x16 count>0=1 same-again=1 ==small=0 ==large=0
+SHIL 4 hr=00000000 out=set size=256x256 count>0=1 same-again=1 ==small=0 ==large=0
+SHIL 5 hr=00000000 out=set size=12x12 count>0=1 same-again=1 ==small=0 ==large=0
+SHIL 6 hr=80070057 out=NULL size=-1x-1 count>0=0 same-again=0 ==small=0 ==large=0
+IImageList2 hr=00000000
+IUnknown hr=00000000
+IDispatch hr=80004002 out=untouched
+NULL out -> CRASH c0000005 (Windows does not check ppv)

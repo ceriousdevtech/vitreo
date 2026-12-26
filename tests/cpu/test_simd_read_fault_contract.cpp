@@ -69,6 +69,18 @@ const std::vector<Form>& forms() {
         {"vpaddd xmm0,xmm1,[rdx]", {0xC5, 0xF1, 0xFE, 0x02}, {}, false},
         {"vpshufb xmm0,xmm1,[rdx]", {0xC4, 0xE2, 0x71, 0x00, 0x02}, {}, false},
         {"vpunpckhbw xmm0,xmm1,[rdx]", {0xC5, 0xF1, 0x68, 0x02}, {}, false},
+        // VEX.256 VPSHUFB stages the whole m256 mask before either YMM half
+        // is written; VCVTDQ2PD and the scalar compares are VEX-direct.
+        {"vpshufb ymm0,ymm1,[rdx]", {0xC4, 0xE2, 0x75, 0x00, 0x02}, {}, false},
+        {"vcvtdq2pd ymm0,oword [rdx]", {0xC5, 0xFE, 0xE6, 0x02}, {}, false},
+        {"vcvtdq2pd xmm0,qword [rdx]", {0xC5, 0xFA, 0xE6, 0x02}, {}, false},
+        {"vcmpsd xmm0,xmm1,qword [rdx],1",
+         {0xC5, 0xF3, 0xC2, 0x02, 0x01}, {}, false},
+        {"vcmpss xmm0,xmm1,dword [rdx],1",
+         {0xC5, 0xF2, 0xC2, 0x02, 0x01}, {}, false},
+        {"vcmpps xmm0,xmm1,[rdx],1", {0xC5, 0xF0, 0xC2, 0x02, 0x01}, {}, false},
+        {"cmpsd xmm0,qword [rdx],1", {0xF2, 0x0F, 0xC2, 0x02, 0x01}, {}, false},
+        {"cmpss xmm0,dword [rdx],1", {0xF3, 0x0F, 0xC2, 0x02, 0x01}, {}, false},
         {"pmaxsd xmm0,[rdx]", {0x66, 0x0F, 0x38, 0x3D, 0x02}, {}, true},
         // SSSE3 m128 forms; PSHUFB is a jit_sse_op helper form (op 255).
         {"pshufb xmm0,[rdx]", {0x66, 0x0F, 0x38, 0x00, 0x02}, {}, true},
@@ -143,7 +155,7 @@ void expect_state_untouched(const CpuState& got, const CpuState& init) {
 }
 
 /// `mov eax, 0x12345678`: appended after the faulting instruction so the JIT
-/// block has a successor that must NOT run once the fault is raised.
+/// block has a successor that must not run once the fault is raised.
 const std::vector<u8> kTrailingMovEax{0xB8, 0x78, 0x56, 0x34, 0x12};
 
 /// Run `code` through both engines from `init` and require the read fault
@@ -242,6 +254,10 @@ TEST(SimdReadFaultContract, VexStraddleEightBytesLeavesDestinationAndUpper) {
     for_each_cfg([&](w::CryptoRig& rig) {
         for (const Form& f : forms()) {
             if (f.legacy_aligned || f.code32.empty() || (f.code32[0] != 0xC4 && f.code32[0] != 0xC5)) continue;
+            // An m64/m32 operand at kEnd - 8 fits: only wider reads straddle.
+            const std::string name(f.name);
+            if (name.find("qword") != std::string::npos ||
+                name.find("dword") != std::string::npos) continue;
             SCOPED_TRACE(f.name);
             CpuState init = rig.base();
             set_ea(init, rig.bits64(), kEnd - 8);
@@ -288,6 +304,10 @@ TEST(SimdReadFaultContract, MisalignedVexM128Executes) {
     for_each_cfg([](w::CryptoRig& rig) {
         for (const Form& f : forms()) {
             if (f.legacy_aligned || f.code32.empty() || (f.code32[0] != 0xC4 && f.code32[0] != 0xC5)) continue;
+            // An m64/m32 operand at kEnd - 8 fits: only wider reads straddle.
+            const std::string name(f.name);
+            if (name.find("qword") != std::string::npos ||
+                name.find("dword") != std::string::npos) continue;
             SCOPED_TRACE(f.name);
             CpuState init = rig.base();
             set_ea(init, rig.bits64(), w::kData + 8);

@@ -15,10 +15,9 @@
 // chosen so the two ZF values disagree -- the CMP compares equal (ZF=1) and the
 // CMPXCHG compares unequal (ZF=0).
 //
-// Honest scope: this also passed with the helper's former opt-in discard path
-// (removed 2026-10-11), so a carried ARM NZCV is evidently not reachable
-// through the current CMPXCHG lowering. It is a parity guard on the flag
-// result itself.
+// Scope: this also passed with the helper's former opt-in discard path
+// (removed), so a carried ARM NZCV is evidently not reachable through the
+// current CMPXCHG lowering. It is a parity guard on the flag result itself.
 TEST_F(JitParityTest, LockCmpxchgClearsCarriedNzcvBeforeJcc) {
     JitCompiler jit(*m_memory);
     // cmp eax, ecx ; lock cmpxchg [ebx], edx ; jz +2
@@ -92,7 +91,7 @@ TEST_F(JitParityTest, LockCmpxchgClearsCarriedNzcvBeforeJcc) {
 //
 // Two independent regressions are guarded here. (1) `compile_locked` had no
 // XCHG r/m32,r32 arm, so every execution took the per-instruction interpreter
-// delegate — whose dispatcher-level LockPrefixGuard has no operand information
+// delegate -- whose dispatcher-level LockPrefixGuard has no operand information
 // and therefore serialises the whole process. (2) The lowering reaches its
 // helper through a BLR, which destroys host NZCV, while Intel SDM Vol. 2 XCHG
 // modifies no flags: a CMP before it must still decide the Jcc after it.
@@ -122,7 +121,7 @@ TEST_F(JitParityTest, LockXchg32IsNativeAndPreservesFlags) {
         c.init_protected_mode();
         c.gpr.set32(ESP, 0x10000);
         c.rip = 0x1000;
-        c.gpr.set32(EAX, 5);   // CMP unequal -> ZF=0, so JZ must NOT be taken
+        c.gpr.set32(EAX, 5);   // CMP unequal -> ZF=0, so JZ must not be taken
         c.gpr.set32(ECX, 3);
         c.gpr.set32(EDX, kWanted);
         c.gpr.set32(EBX, kCell);
@@ -174,11 +173,11 @@ TEST_F(JitParityTest, LockXchg32IsNativeAndPreservesFlags) {
 // ---------------------------------------------------------------------------
 // LOCK r/m32 forms that had no arm in compile_locked and therefore reached the
 // per-instruction interpreter delegate. That delegate's LockPrefixGuard is
-// built with NO operand information, so it takes the PROCESS-WIDE exclusive
-// mutex and waits out every other thread's reader slot — the same defect
+// built with no operand information, so it takes the PROCESS-WIDE exclusive
+// mutex and waits out every other thread's reader slot -- the same defect
 // XCHG_RM32_R32 produced 7.48M times a minute in one renderer.
 //
-// Each test asserts BOTH halves: `native_insns == instruction_count` (nothing
+// Each test asserts both halves: `native_insns == instruction_count` (nothing
 // delegated) and interpreter parity (the lowering is right). Deleting the
 // corresponding arm from compile_locked must fail the native_insns assertion.
 // ---------------------------------------------------------------------------
@@ -210,12 +209,12 @@ BasicBlock decode32_block(GuestMemory& memory, const u8* code, usize len,
 //
 // This is the sharp edge of the change. Intel SDM Vol. 2 BTS: with a memory bit
 // base and a REGISTER offset, the offset is signed and selects a bit in a bit
-// string — byte = base + (index >> 3), bit = index & 7 — so a negative index
+// string -- byte = base + (index >> 3), bit = index & 7 -- so a negative index
 // must touch a byte BELOW the operand. `exec_bt` sign-extends at the index
 // register's own width, i32 here.
 //
 // ECX = -8 must therefore set bit 0 of the byte at kCell-1. Zero-extending
-// instead gives byte_off = 0x1FFFFFFF and writes ~512 MiB above the cell — a
+// instead gives byte_off = 0x1FFFFFFF and writes ~512 MiB above the cell -- a
 // silently corrupted bitmap, or an access violation.
 TEST_F(JitParityTest, LockBts32NegativeIndexIsNativeAndSignExtends) {
     JitCompiler jit(*m_memory);
@@ -276,7 +275,7 @@ TEST_F(JitParityTest, LockBts32NegativeIndexIsNativeAndSignExtends) {
     EXPECT_FALSE(jcpu.flags.cf()) << "the bit was clear before the BTS";
 }
 
-// `lock xor dword ptr [ebx], edx` — OR/AND/ADD/SUB r/m32 were wired and XOR was
+// `lock xor dword ptr [ebx], edx` -- OR/AND/ADD/SUB r/m32 were wired and XOR was
 // not, so this is a pure wiring gap. Intel SDM Vol. 2 XOR: ZF/SF/PF from the
 // result, CF and OF cleared.
 TEST_F(JitParityTest, LockXor32IsNativeAndMatchesInterpreter) {
@@ -333,7 +332,7 @@ TEST_F(JitParityTest, LockXor32IsNativeAndMatchesInterpreter) {
     EXPECT_FALSE(jcpu.flags.of()) << "XOR clears OF";
 }
 
-// `lock neg dword ptr [ebx]` — the width-sensitive one. update_flags_sub is a
+// `lock neg dword ptr [ebx]` -- the width-sensitive one. update_flags_sub is a
 // template, so a 32-bit NEG whose operands were widened to u64 would take SF
 // and OF from bit 63 of a zero-extended value. 0x80000000 separates them: NEG
 // of INT32_MIN sets OF at 32 bits and does not at 64.
@@ -395,7 +394,7 @@ TEST_F(JitParityTest, LockNeg32IsNativeAndUsesThirtyTwoBitFlagWidths) {
     }
 }
 
-// `lock not dword ptr [ebx]` — Intel SDM Vol. 2 NOT affects NO flags, so a
+// `lock not dword ptr [ebx]` -- Intel SDM Vol. 2 NOT affects no flags, so a
 // preceding CMP must survive the helper call intact.
 TEST_F(JitParityTest, LockNot32IsNativeAndLeavesFlagsAlone) {
     JitCompiler jit(*m_memory);

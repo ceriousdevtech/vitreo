@@ -266,7 +266,7 @@ TEST_F(PeLoaderTest, PreImportCallbackRunsBeforeIatResolution) {
 }
 
 TEST_F(PeLoaderTest, MissingVendorDllFailsLoadWithoutStub) {
-    // Learn: Load-Time Dynamic Linking — if the system cannot locate a
+    // Learn: Load-Time Dynamic Linking -- if the system cannot locate a
     // required DLL, it terminates the process. An unregistered vendor DLL
     // must not be replaced with a missing-export stub.
     auto pe_data = build_pe64_importing_testdll();

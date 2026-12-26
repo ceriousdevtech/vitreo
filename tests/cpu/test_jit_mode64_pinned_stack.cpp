@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — x64 PUSH/POP/CALL/RET through the pinned RSP
+// JIT execution tests -- x64 PUSH/POP/CALL/RET through the pinned RSP
 
 #include "jit_exec_test_fixture.hpp"
+#include "ir_tier1_first_compile.hpp"
 
 TEST_F(JitExecTest, Mode64PushUsesPinnedRspAndPinnedSource) {
     const u8 code[] = {0x53};  // push rbx
     BasicBlock block = build_block64(code, sizeof(code));
+    vitreo::cpu::jit::test::IrTier0FirstCompile stencil_push;
     CompiledBlock* compiled = m_jit->compile(block);
     ASSERT_NE(compiled, nullptr);
     if (m_jit->ir_emit_active()) {

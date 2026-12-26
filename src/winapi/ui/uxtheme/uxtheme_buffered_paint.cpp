@@ -17,14 +17,15 @@
 
 #include "winapi/ui/uxtheme/uxtheme_internal.hpp"
 
+#include "winapi/core/export_table.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 
 #include <algorithm>
 #include <cmath>
 
-namespace vitreo::winapi::uxtheme {
+namespace vitreo::winapi::inline uxtheme {
 
 namespace {
 
@@ -164,199 +165,228 @@ void for_pixels(Marshaler& m, GdiManager& gdi, const PaintBuffer& b, GuestAddr r
     });
 }
 
+// HRESULT BufferedPaintInit(void) / BufferedPaintUnInit(void): per thread,
+// balanced; an extra UnInit is E_FAIL.
+void uxtheme_BufferedPaintInit(Marshaler& m) {
+    auto& st = state();
+    std::lock_guard lock(st.mu);
+    st.inits[ThreadManager::get_current_thread_id_static()] += 1;
+    m.set_return(S_OK);
+}
+
+void uxtheme_BufferedPaintUnInit(Marshaler& m) {
+    auto& st = state();
+    std::lock_guard lock(st.mu);
+    const auto it = st.inits.find(ThreadManager::get_current_thread_id_static());
+    if (it == st.inits.end() || it->second == 0) {
+        m.set_return(E_FAIL);
+        return;
+    }
+    if (--it->second == 0) st.inits.erase(it);
+    m.set_return(S_OK);
+}
+
+// HPAINTBUFFER BeginBufferedPaint(HDC, const RECT*, BP_BUFFERFORMAT, BP_PAINTPARAMS*, HDC* phdc)
+void uxtheme_BeginBufferedPaint(Marshaler& m, UxThemeModule& mod_ref) {
+    UxThemeModule* mod = &mod_ref;
+    const GuestAddr phdc = m.arg_ptr(4);
+    if (phdc == 0) {
+        m.set_return(0);
+        return;
+    }
+    const u64 h = begin_paint(m, *mod, m.arg(0), m.arg_ptr(1), static_cast<u32>(m.arg(2)), m.arg_ptr(3));
+    const auto b = h ? find(h) : std::nullopt;
+    (void)m.write_ptr(phdc, b ? b->dc : 0);
+    set_last_error(0);
+    m.set_return(h);
+}
+
+// HRESULT EndBufferedPaint(HPAINTBUFFER, BOOL fUpdateTarget)
+void uxtheme_EndBufferedPaint(Marshaler& m, UxThemeModule& mod_ref) {
+    UxThemeModule* mod = &mod_ref;
+    const u64 h = m.arg(0);
+    PaintBuffer b;
+    {
+        auto& st = state();
+        std::lock_guard lock(st.mu);
+        const auto it = st.buffers.find(h);
+        if (it == st.buffers.end()) {
+            m.set_return(E_INVALIDARG);
+            return;
+        }
+        b = it->second;
+        st.buffers.erase(it);
+    }
+    GdiManager* gdi = mod->services().gdi;
+    if (gdi != nullptr) {
+        if (m.arg(1) != 0) update_target(*gdi, b);
+        destroy(*gdi, b);
+    }
+    m.set_return(S_OK);
+}
+
+// HRESULT GetBufferedPaintBits(HPAINTBUFFER, RGBQUAD** ppbBuffer, int* pcxRow)
+void uxtheme_GetBufferedPaintBits(Marshaler& m) {
+    const auto b = find(m.arg(0));
+    if (!b || b->format == BPBF_COMPATIBLEBITMAP) {
+        m.set_return(E_FAIL);
+        return;
+    }
+    const GuestAddr pp = m.arg_ptr(1), prow = m.arg_ptr(2);
+    if (pp == 0 || prow == 0) {
+        m.set_return(E_POINTER);
+        return;
+    }
+    (void)m.write_ptr(pp, b->bits);
+    (void)m.write_u32(prow, static_cast<u32>(b->width));
+    m.set_return(S_OK);
+}
+
+// HDC GetBufferedPaintDC(HPAINTBUFFER) / GetBufferedPaintTargetDC(HPAINTBUFFER)
+void uxtheme_GetBufferedPaintDC(Marshaler& m) {
+    const auto b = find(m.arg(0));
+    m.set_return(b ? b->dc : 0);
+}
+
+void uxtheme_GetBufferedPaintTargetDC(Marshaler& m) {
+    const auto b = find(m.arg(0));
+    m.set_return(b ? b->target : 0);
+}
+
+// HRESULT GetBufferedPaintTargetRect(HPAINTBUFFER, RECT*)
+void uxtheme_GetBufferedPaintTargetRect(Marshaler& m) {
+    const auto b = find(m.arg(0));
+    if (!b) {
+        m.set_return(E_FAIL);
+        return;
+    }
+    if (!write_rect(m, m.arg_ptr(1), b->rect)) {
+        m.set_return(E_POINTER);
+        return;
+    }
+    m.set_return(S_OK);
+}
+
+// HRESULT BufferedPaintClear(HPAINTBUFFER, const RECT*): ARGB = 0.
+void uxtheme_BufferedPaintClear(Marshaler& m, UxThemeModule& mod_ref) {
+    UxThemeModule* mod = &mod_ref;
+    const auto b = find(m.arg(0));
+    if (!b || mod->services().gdi == nullptr) {
+        m.set_return(E_FAIL);
+        return;
+    }
+    for_pixels(m, *mod->services().gdi, *b, m.arg_ptr(1), [](u8* p) { p[0] = p[1] = p[2] = p[3] = 0; });
+    m.set_return(S_OK);
+}
+
+// HRESULT BufferedPaintSetAlpha(HPAINTBUFFER, const RECT*, BYTE alpha)
+void uxtheme_BufferedPaintSetAlpha(Marshaler& m, UxThemeModule& mod_ref) {
+    UxThemeModule* mod = &mod_ref;
+    const auto b = find(m.arg(0));
+    if (!b || mod->services().gdi == nullptr || b->format == BPBF_COMPATIBLEBITMAP ||
+        b->format == BPBF_TOPDOWNMONODIB) {
+        m.set_return(E_FAIL);
+        return;
+    }
+    const u8 alpha = static_cast<u8>(m.arg(2));
+    for_pixels(m, *mod->services().gdi, *b, m.arg_ptr(1), [alpha](u8* p) { p[3] = alpha; });
+    m.set_return(S_OK);
+}
+
+// HANIMATIONBUFFER BeginBufferedAnimation(HWND, HDC hdcTarget, const RECT*,
+//     BP_BUFFERFORMAT, BP_PAINTPARAMS*, BP_ANIMATIONPARAMS*, HDC* phdcFrom, HDC* phdcTo)
+void uxtheme_BeginBufferedAnimation(Marshaler& m, UxThemeModule& mod_ref) {
+    UxThemeModule* mod = &mod_ref;
+    const GuestAddr anim = m.arg_ptr(5), pfrom = m.arg_ptr(6), pto = m.arg_ptr(7);
+    auto fail = [&] {
+        if (pfrom) (void)m.write_ptr(pfrom, 0);
+        if (pto) (void)m.write_ptr(pto, 0);
+        set_last_error(0);
+        m.set_return(0);
+    };
+    // BP_ANIMATIONPARAMS {cbSize, dwFlags, style, dwDuration}: 16 bytes.
+    if (anim == 0 || m.read_u32(anim).value_or(0) != 16u) return fail();
+    const u32 style = m.read_u32(anim + 8).value_or(0), duration = m.read_u32(anim + 12).value_or(0);
+    if (style > 3) return fail();  // BPAS_NONE / LINEAR / CUBIC / SINE
+    Animation a;
+    const bool crossfade = style != 0 && duration != 0;
+    a.to = begin_paint(m, *mod, m.arg(1), m.arg_ptr(2), static_cast<u32>(m.arg(3)), m.arg_ptr(4));
+    if (a.to == 0) return fail();
+    if (crossfade) {
+        a.from = begin_paint(m, *mod, m.arg(1), m.arg_ptr(2), static_cast<u32>(m.arg(3)), m.arg_ptr(4));
+        unimplemented_once("BeginBufferedAnimation: cross-fade frames (the final frame is painted)");
+    }
+    const auto to = find(a.to);
+    const auto from = a.from ? find(a.from) : std::nullopt;
+    if (pfrom) (void)m.write_ptr(pfrom, from ? from->dc : 0);
+    if (pto) (void)m.write_ptr(pto, to ? to->dc : 0);
+    auto& st = state();
+    u64 h;
+    {
+        std::lock_guard lock(st.mu);
+        h = st.next;
+        st.next += 4;
+        st.animations[h] = a;
+    }
+    set_last_error(0);
+    m.set_return(h);
+}
+
+// HRESULT EndBufferedAnimation(HANIMATIONBUFFER, BOOL fUpdateTarget)
+void uxtheme_EndBufferedAnimation(Marshaler& m, UxThemeModule& mod_ref) {
+    UxThemeModule* mod = &mod_ref;
+    Animation a;
+    std::optional<PaintBuffer> from, to;
+    {
+        auto& st = state();
+        std::lock_guard lock(st.mu);
+        const auto it = st.animations.find(m.arg(0));
+        if (it == st.animations.end()) {
+            m.set_return(E_INVALIDARG);
+            return;
+        }
+        a = it->second;
+        st.animations.erase(it);
+        if (auto f = st.buffers.find(a.from); f != st.buffers.end()) { from = f->second; st.buffers.erase(f); }
+        if (auto t = st.buffers.find(a.to); t != st.buffers.end()) { to = t->second; st.buffers.erase(t); }
+    }
+    GdiManager* gdi = mod->services().gdi;
+    if (gdi != nullptr) {
+        if (to && m.arg(1) != 0) update_target(*gdi, *to);
+        if (from) destroy(*gdi, *from);
+        if (to) destroy(*gdi, *to);
+    }
+    m.set_return(S_OK);
+}
+
+// BOOL BufferedPaintRenderAnimation(HWND, HDC): no animation is ever in
+// flight between frames, so there is nothing to render.
+void uxtheme_BufferedPaintRenderAnimation(Marshaler& m) { m.set_return(0); }
+
+// HRESULT BufferedPaintStopAllAnimations(HWND): S_OK for any window (measured, NULL too).
+void uxtheme_BufferedPaintStopAllAnimations(Marshaler& m) { m.set_return(S_OK); }
+
+constexpr ExportRow<UxThemeModule> kBufferedPaintExports[] = {
+    row<UxThemeModule, uxtheme_BufferedPaintInit>("BufferedPaintInit", 38, 0),
+    row<UxThemeModule, uxtheme_BufferedPaintUnInit>("BufferedPaintUnInit", 42, 0),
+    row<UxThemeModule, uxtheme_BeginBufferedPaint>("BeginBufferedPaint", 6, 20),
+    row<UxThemeModule, uxtheme_EndBufferedPaint>("EndBufferedPaint", 129, 8),
+    row<UxThemeModule, uxtheme_GetBufferedPaintBits>("GetBufferedPaintBits", 146, 12),
+    row<UxThemeModule, uxtheme_GetBufferedPaintDC>("GetBufferedPaintDC", 147, 4),
+    row<UxThemeModule, uxtheme_GetBufferedPaintTargetDC>("GetBufferedPaintTargetDC", 148, 4),
+    row<UxThemeModule, uxtheme_GetBufferedPaintTargetRect>("GetBufferedPaintTargetRect", 149, 8),
+    row<UxThemeModule, uxtheme_BufferedPaintClear>("BufferedPaintClear", 37, 8),
+    row<UxThemeModule, uxtheme_BufferedPaintSetAlpha>("BufferedPaintSetAlpha", 40, 12),
+    row<UxThemeModule, uxtheme_BeginBufferedAnimation>("BeginBufferedAnimation", 5, 32),
+    row<UxThemeModule, uxtheme_EndBufferedAnimation>("EndBufferedAnimation", 114, 8),
+    row<UxThemeModule, uxtheme_BufferedPaintRenderAnimation>("BufferedPaintRenderAnimation", 39, 8),
+    row<UxThemeModule, uxtheme_BufferedPaintStopAllAnimations>("BufferedPaintStopAllAnimations", 41, 4),
+};
+
 }  // namespace
 
 void add_buffered_paint_exports(DllExports& exports, UxThemeModule& mod_ref) {
-    UxThemeModule* mod = &mod_ref;
-    auto add = [&](const char* name, u16 ordinal, u16 stdcall, std::function<void(Marshaler&)> fn) {
-        exports.entries.push_back(ExportEntry{name, ordinal, std::move(fn), stdcall});
-    };
-
-    // HRESULT BufferedPaintInit(void) / BufferedPaintUnInit(void): per thread,
-    // balanced; an extra UnInit is E_FAIL.
-    add("BufferedPaintInit", 38, 0, [](Marshaler& m) {
-        auto& st = state();
-        std::lock_guard lock(st.mu);
-        st.inits[ThreadManager::get_current_thread_id_static()] += 1;
-        m.set_return(S_OK);
-    });
-    add("BufferedPaintUnInit", 42, 0, [](Marshaler& m) {
-        auto& st = state();
-        std::lock_guard lock(st.mu);
-        const auto it = st.inits.find(ThreadManager::get_current_thread_id_static());
-        if (it == st.inits.end() || it->second == 0) {
-            m.set_return(E_FAIL);
-            return;
-        }
-        if (--it->second == 0) st.inits.erase(it);
-        m.set_return(S_OK);
-    });
-
-    // HPAINTBUFFER BeginBufferedPaint(HDC, const RECT*, BP_BUFFERFORMAT, BP_PAINTPARAMS*, HDC* phdc)
-    add("BeginBufferedPaint", 6, 20, [mod](Marshaler& m) {
-        const GuestAddr phdc = m.arg_ptr(4);
-        if (phdc == 0) {
-            m.set_return(0);
-            return;
-        }
-        const u64 h = begin_paint(m, *mod, m.arg(0), m.arg_ptr(1), static_cast<u32>(m.arg(2)), m.arg_ptr(3));
-        const auto b = h ? find(h) : std::nullopt;
-        (void)m.write_ptr(phdc, b ? b->dc : 0);
-        set_last_error(0);
-        m.set_return(h);
-    });
-
-    // HRESULT EndBufferedPaint(HPAINTBUFFER, BOOL fUpdateTarget)
-    add("EndBufferedPaint", 129, 8, [mod](Marshaler& m) {
-        const u64 h = m.arg(0);
-        PaintBuffer b;
-        {
-            auto& st = state();
-            std::lock_guard lock(st.mu);
-            const auto it = st.buffers.find(h);
-            if (it == st.buffers.end()) {
-                m.set_return(E_INVALIDARG);
-                return;
-            }
-            b = it->second;
-            st.buffers.erase(it);
-        }
-        GdiManager* gdi = mod->services().gdi;
-        if (gdi != nullptr) {
-            if (m.arg(1) != 0) update_target(*gdi, b);
-            destroy(*gdi, b);
-        }
-        m.set_return(S_OK);
-    });
-
-    // HRESULT GetBufferedPaintBits(HPAINTBUFFER, RGBQUAD** ppbBuffer, int* pcxRow)
-    add("GetBufferedPaintBits", 146, 12, [](Marshaler& m) {
-        const auto b = find(m.arg(0));
-        if (!b || b->format == BPBF_COMPATIBLEBITMAP) {
-            m.set_return(E_FAIL);
-            return;
-        }
-        const GuestAddr pp = m.arg_ptr(1), prow = m.arg_ptr(2);
-        if (pp == 0 || prow == 0) {
-            m.set_return(E_POINTER);
-            return;
-        }
-        (void)m.write_ptr(pp, b->bits);
-        (void)m.write_u32(prow, static_cast<u32>(b->width));
-        m.set_return(S_OK);
-    });
-    // HDC GetBufferedPaintDC(HPAINTBUFFER) / GetBufferedPaintTargetDC(HPAINTBUFFER)
-    add("GetBufferedPaintDC", 147, 4, [](Marshaler& m) {
-        const auto b = find(m.arg(0));
-        m.set_return(b ? b->dc : 0);
-    });
-    add("GetBufferedPaintTargetDC", 148, 4, [](Marshaler& m) {
-        const auto b = find(m.arg(0));
-        m.set_return(b ? b->target : 0);
-    });
-    // HRESULT GetBufferedPaintTargetRect(HPAINTBUFFER, RECT*)
-    add("GetBufferedPaintTargetRect", 149, 8, [](Marshaler& m) {
-        const auto b = find(m.arg(0));
-        if (!b) {
-            m.set_return(E_FAIL);
-            return;
-        }
-        if (!write_rect(m, m.arg_ptr(1), b->rect)) {
-            m.set_return(E_POINTER);
-            return;
-        }
-        m.set_return(S_OK);
-    });
-    // HRESULT BufferedPaintClear(HPAINTBUFFER, const RECT*): ARGB = 0.
-    add("BufferedPaintClear", 37, 8, [mod](Marshaler& m) {
-        const auto b = find(m.arg(0));
-        if (!b || mod->services().gdi == nullptr) {
-            m.set_return(E_FAIL);
-            return;
-        }
-        for_pixels(m, *mod->services().gdi, *b, m.arg_ptr(1), [](u8* p) { p[0] = p[1] = p[2] = p[3] = 0; });
-        m.set_return(S_OK);
-    });
-    // HRESULT BufferedPaintSetAlpha(HPAINTBUFFER, const RECT*, BYTE alpha)
-    add("BufferedPaintSetAlpha", 40, 12, [mod](Marshaler& m) {
-        const auto b = find(m.arg(0));
-        if (!b || mod->services().gdi == nullptr || b->format == BPBF_COMPATIBLEBITMAP ||
-            b->format == BPBF_TOPDOWNMONODIB) {
-            m.set_return(E_FAIL);
-            return;
-        }
-        const u8 alpha = static_cast<u8>(m.arg(2));
-        for_pixels(m, *mod->services().gdi, *b, m.arg_ptr(1), [alpha](u8* p) { p[3] = alpha; });
-        m.set_return(S_OK);
-    });
-
-    // HANIMATIONBUFFER BeginBufferedAnimation(HWND, HDC hdcTarget, const RECT*,
-    //     BP_BUFFERFORMAT, BP_PAINTPARAMS*, BP_ANIMATIONPARAMS*, HDC* phdcFrom, HDC* phdcTo)
-    add("BeginBufferedAnimation", 5, 32, [mod](Marshaler& m) {
-        const GuestAddr anim = m.arg_ptr(5), pfrom = m.arg_ptr(6), pto = m.arg_ptr(7);
-        auto fail = [&] {
-            if (pfrom) (void)m.write_ptr(pfrom, 0);
-            if (pto) (void)m.write_ptr(pto, 0);
-            set_last_error(0);
-            m.set_return(0);
-        };
-        // BP_ANIMATIONPARAMS {cbSize, dwFlags, style, dwDuration}: 16 bytes.
-        if (anim == 0 || m.read_u32(anim).value_or(0) != 16u) return fail();
-        const u32 style = m.read_u32(anim + 8).value_or(0), duration = m.read_u32(anim + 12).value_or(0);
-        if (style > 3) return fail();  // BPAS_NONE / LINEAR / CUBIC / SINE
-        Animation a;
-        const bool crossfade = style != 0 && duration != 0;
-        a.to = begin_paint(m, *mod, m.arg(1), m.arg_ptr(2), static_cast<u32>(m.arg(3)), m.arg_ptr(4));
-        if (a.to == 0) return fail();
-        if (crossfade) {
-            a.from = begin_paint(m, *mod, m.arg(1), m.arg_ptr(2), static_cast<u32>(m.arg(3)), m.arg_ptr(4));
-            unimplemented_once("BeginBufferedAnimation: cross-fade frames (the final frame is painted)");
-        }
-        const auto to = find(a.to);
-        const auto from = a.from ? find(a.from) : std::nullopt;
-        if (pfrom) (void)m.write_ptr(pfrom, from ? from->dc : 0);
-        if (pto) (void)m.write_ptr(pto, to ? to->dc : 0);
-        auto& st = state();
-        u64 h;
-        {
-            std::lock_guard lock(st.mu);
-            h = st.next;
-            st.next += 4;
-            st.animations[h] = a;
-        }
-        set_last_error(0);
-        m.set_return(h);
-    });
-    // HRESULT EndBufferedAnimation(HANIMATIONBUFFER, BOOL fUpdateTarget)
-    add("EndBufferedAnimation", 114, 8, [mod](Marshaler& m) {
-        Animation a;
-        std::optional<PaintBuffer> from, to;
-        {
-            auto& st = state();
-            std::lock_guard lock(st.mu);
-            const auto it = st.animations.find(m.arg(0));
-            if (it == st.animations.end()) {
-                m.set_return(E_INVALIDARG);
-                return;
-            }
-            a = it->second;
-            st.animations.erase(it);
-            if (auto f = st.buffers.find(a.from); f != st.buffers.end()) { from = f->second; st.buffers.erase(f); }
-            if (auto t = st.buffers.find(a.to); t != st.buffers.end()) { to = t->second; st.buffers.erase(t); }
-        }
-        GdiManager* gdi = mod->services().gdi;
-        if (gdi != nullptr) {
-            if (to && m.arg(1) != 0) update_target(*gdi, *to);
-            if (from) destroy(*gdi, *from);
-            if (to) destroy(*gdi, *to);
-        }
-        m.set_return(S_OK);
-    });
-    // BOOL BufferedPaintRenderAnimation(HWND, HDC): no animation is ever in
-    // flight between frames, so there is nothing to render.
-    add("BufferedPaintRenderAnimation", 39, 8, [](Marshaler& m) { m.set_return(0); });
-    // HRESULT BufferedPaintStopAllAnimations(HWND): S_OK for any window (measured, NULL too).
-    add("BufferedPaintStopAllAnimations", 41, 4, [](Marshaler& m) { m.set_return(S_OK); });
+    append_rows(exports, kBufferedPaintExports, mod_ref);
 }
 
 }  // namespace vitreo::winapi::uxtheme

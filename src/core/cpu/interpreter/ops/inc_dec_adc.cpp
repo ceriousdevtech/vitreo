@@ -12,8 +12,10 @@ namespace vitreo::cpu::ops {
 // ============================================================================
 
 ExecResult exec_inc(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const SavedFlagState saved_flags(ctx.cpu);
     auto dst = read_operand(ctx, instr, 0);
     if (!dst) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -32,7 +34,7 @@ ExecResult exec_inc(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             u8 r = a + 1;
             ctx.cpu.flags.update_flags_add(a, static_cast<u8>(1), r);
             auto w = write_operand(ctx, instr, 0, r);
-            if (!w) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!w) { saved_flags.restore(ctx.cpu); ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             break;
         }
         case 2: {
@@ -40,7 +42,7 @@ ExecResult exec_inc(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             u16 r = a + 1;
             ctx.cpu.flags.update_flags_add(a, static_cast<u16>(1), r);
             auto w = write_operand(ctx, instr, 0, r);
-            if (!w) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!w) { saved_flags.restore(ctx.cpu); ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             break;
         }
         case 4: {
@@ -48,7 +50,7 @@ ExecResult exec_inc(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             u32 r = a + 1;
             ctx.cpu.flags.update_flags_add(a, static_cast<u32>(1), r);
             auto w = write_operand(ctx, instr, 0, r);
-            if (!w) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!w) { saved_flags.restore(ctx.cpu); ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             break;
         }
         default: {
@@ -56,7 +58,7 @@ ExecResult exec_inc(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             u64 r = a + 1;
             ctx.cpu.flags.update_flags_add(a, static_cast<u64>(1), r);
             auto w = write_operand(ctx, instr, 0, r);
-            if (!w) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!w) { saved_flags.restore(ctx.cpu); ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             break;
         }
     }
@@ -71,8 +73,10 @@ ExecResult exec_inc(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
 // ============================================================================
 
 ExecResult exec_dec(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const SavedFlagState saved_flags(ctx.cpu);
     auto dst = read_operand(ctx, instr, 0);
     if (!dst) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -88,7 +92,7 @@ ExecResult exec_dec(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             u8 r = a - 1;
             ctx.cpu.flags.update_flags_sub(a, static_cast<u8>(1), r);
             auto w = write_operand(ctx, instr, 0, r);
-            if (!w) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!w) { saved_flags.restore(ctx.cpu); ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             break;
         }
         case 2: {
@@ -96,7 +100,7 @@ ExecResult exec_dec(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             u16 r = a - 1;
             ctx.cpu.flags.update_flags_sub(a, static_cast<u16>(1), r);
             auto w = write_operand(ctx, instr, 0, r);
-            if (!w) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!w) { saved_flags.restore(ctx.cpu); ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             break;
         }
         case 4: {
@@ -104,7 +108,7 @@ ExecResult exec_dec(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             u32 r = a - 1;
             ctx.cpu.flags.update_flags_sub(a, static_cast<u32>(1), r);
             auto w = write_operand(ctx, instr, 0, r);
-            if (!w) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!w) { saved_flags.restore(ctx.cpu); ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             break;
         }
         default: {
@@ -112,7 +116,7 @@ ExecResult exec_dec(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             u64 r = a - 1;
             ctx.cpu.flags.update_flags_sub(a, static_cast<u64>(1), r);
             auto w = write_operand(ctx, instr, 0, r);
-            if (!w) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!w) { saved_flags.restore(ctx.cpu); ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             break;
         }
     }
@@ -127,8 +131,10 @@ ExecResult exec_dec(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
 // ============================================================================
 
 ExecResult exec_neg(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const SavedFlagState saved_flags(ctx.cpu);
     auto dst = read_operand(ctx, instr, 0);
     if (!dst) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -143,7 +149,7 @@ ExecResult exec_neg(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             ctx.cpu.flags.update_flags_sub(static_cast<u8>(0), val, result);
             ctx.cpu.flags.set_cf(val != 0);
             auto w = write_operand(ctx, instr, 0, result);
-            if (!w) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!w) { saved_flags.restore(ctx.cpu); ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             break;
         }
         case 2: {
@@ -152,7 +158,7 @@ ExecResult exec_neg(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             ctx.cpu.flags.update_flags_sub(static_cast<u16>(0), val, result);
             ctx.cpu.flags.set_cf(val != 0);
             auto w = write_operand(ctx, instr, 0, result);
-            if (!w) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!w) { saved_flags.restore(ctx.cpu); ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             break;
         }
         case 4: {
@@ -161,7 +167,7 @@ ExecResult exec_neg(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             ctx.cpu.flags.update_flags_sub(static_cast<u32>(0), val, result);
             ctx.cpu.flags.set_cf(val != 0);
             auto w = write_operand(ctx, instr, 0, result);
-            if (!w) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!w) { saved_flags.restore(ctx.cpu); ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             break;
         }
         default: {
@@ -170,7 +176,7 @@ ExecResult exec_neg(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             ctx.cpu.flags.update_flags_sub(static_cast<u64>(0), val, result);
             ctx.cpu.flags.set_cf(val != 0);
             auto w = write_operand(ctx, instr, 0, result);
-            if (!w) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!w) { saved_flags.restore(ctx.cpu); ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             break;
         }
     }
@@ -183,9 +189,11 @@ ExecResult exec_neg(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
 // ============================================================================
 
 ExecResult exec_adc(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const SavedFlagState saved_flags(ctx.cpu);
     auto dst = read_operand(ctx, instr, 0);
     auto src = read_operand(ctx, instr, 1);
     if (!dst || !src) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -209,7 +217,7 @@ ExecResult exec_adc(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             ctx.cpu.flags.set_af(((a ^ b ^ r) & 0x10) != 0);
 
             auto w = write_operand(ctx, instr, 0, r);
-            if (!w) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!w) { saved_flags.restore(ctx.cpu); ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             break;
         }
         case 2: {
@@ -225,7 +233,7 @@ ExecResult exec_adc(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             ctx.cpu.flags.set_af(((a ^ b ^ r) & 0x10) != 0);
 
             auto w = write_operand(ctx, instr, 0, r);
-            if (!w) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!w) { saved_flags.restore(ctx.cpu); ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             break;
         }
         case 4: {
@@ -241,7 +249,7 @@ ExecResult exec_adc(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             ctx.cpu.flags.set_af(((a ^ b ^ r) & 0x10) != 0);
 
             auto w = write_operand(ctx, instr, 0, r);
-            if (!w) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!w) { saved_flags.restore(ctx.cpu); ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             break;
         }
         default: {
@@ -257,7 +265,7 @@ ExecResult exec_adc(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             ctx.cpu.flags.set_af(((a ^ b ^ r) & 0x10) != 0);
 
             auto w = write_operand(ctx, instr, 0, r);
-            if (!w) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!w) { saved_flags.restore(ctx.cpu); ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             break;
         }
     }
@@ -270,9 +278,11 @@ ExecResult exec_adc(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
 // ============================================================================
 
 ExecResult exec_sbb(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const SavedFlagState saved_flags(ctx.cpu);
     auto dst = read_operand(ctx, instr, 0);
     auto src = read_operand(ctx, instr, 1);
     if (!dst || !src) {
+        saved_flags.restore(ctx.cpu);
         ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
@@ -297,7 +307,7 @@ ExecResult exec_sbb(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             ctx.cpu.flags.set_af(((a ^ b ^ r) & 0x10) != 0);
 
             auto w = write_operand(ctx, instr, 0, r);
-            if (!w) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!w) { saved_flags.restore(ctx.cpu); ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             break;
         }
         case 2: {
@@ -312,7 +322,7 @@ ExecResult exec_sbb(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             ctx.cpu.flags.set_af(((a ^ b ^ r) & 0x10) != 0);
 
             auto w = write_operand(ctx, instr, 0, r);
-            if (!w) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!w) { saved_flags.restore(ctx.cpu); ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             break;
         }
         case 4: {
@@ -327,7 +337,7 @@ ExecResult exec_sbb(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             ctx.cpu.flags.set_af(((a ^ b ^ r) & 0x10) != 0);
 
             auto w = write_operand(ctx, instr, 0, r);
-            if (!w) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!w) { saved_flags.restore(ctx.cpu); ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             break;
         }
         default: {
@@ -343,7 +353,7 @@ ExecResult exec_sbb(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             ctx.cpu.flags.set_af(((a ^ b ^ r) & 0x10) != 0);
 
             auto w = write_operand(ctx, instr, 0, r);
-            if (!w) { ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
+            if (!w) { saved_flags.restore(ctx.cpu); ctx.exception = CpuException::GeneralProtection; return ExecResult::Exception; }
             break;
         }
     }

@@ -1,0 +1,17 @@
+cpu=3 depth=1 heap=0x00000000 S_OK
+cpu=3 depth=1 placed=0x00000000 S_OK
+Map without pointer=0x00000000 S_OK
+WriteFromCPU=0x00000000 S_OK ReadToCPU=0x00000000 S_OK bytesMatch=1
+cpu=3 depth=4 heap=0x00000000 S_OK
+cpu=3 depth=4 placed=0x00000000 S_OK
+Map without pointer=0x00000000 S_OK
+WriteFromCPU=0x00000000 S_OK ReadToCPU=0x00000000 S_OK bytesMatch=1
+cpu=2 depth=1 heap=0x00000000 S_OK
+cpu=2 depth=1 placed=0x00000000 S_OK
+Map without pointer=0x00000000 S_OK
+WriteFromCPU=0x00000000 S_OK ReadToCPU=0x00000000 S_OK bytesMatch=1
+cpu=2 depth=4 heap=0x00000000 S_OK
+cpu=2 depth=4 placed=0x00000000 S_OK
+Map without pointer=0x00000000 S_OK
+WriteFromCPU=0x00000000 S_OK ReadToCPU=0x00000000 S_OK bytesMatch=1
+cpu_placed end: GetDeviceRemovedReason 0x00000000 S_OK

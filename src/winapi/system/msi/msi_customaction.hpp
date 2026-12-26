@@ -5,15 +5,15 @@
 /// custom-action server process (msiexec.exe -Embedding, of the DLL's bitness)
 /// that loads and calls its code (process architecture: msi_remote.hpp).
 ///
-/// Contract sources: MsiDefs.h `msidbCustomActionType` (SDK 10.0.26100);
-/// Learn "Custom Action Types", "Custom Action Return Processing Options",
-/// "Custom Action Execution Scheduling Options", "Custom Action In-Script
-/// Execution Options", "Custom Action Hidden Target Option", "Custom Action
-/// Patch Uninstall Option", "Custom Action Return Values", "Deferred
-/// Execution Custom Actions", "Rollback Custom Actions", "Commit Custom
-/// Actions", "Obtaining Context Information for Deferred Execution Custom
-/// Actions", "64-Bit Custom Actions", and tools/oracle_probe/msi_customaction_*
-/// for what Learn leaves open. Gaps: .docs/contracts/msi/customaction.md.
+/// Contract sources: MsiDefs.h `msidbCustomActionType` (SDK 10.0.26100); Learn
+/// "Custom Action Types", "Custom Action Return Processing Options", "Custom
+/// Action Execution Scheduling Options", "Custom Action In-Script Execution
+/// Options", "Custom Action Hidden Target Option", "Custom Action Patch
+/// Uninstall Option", "Custom Action Return Values", "Deferred Execution Custom
+/// Actions", "Rollback Custom Actions", "Commit Custom Actions", "Obtaining
+/// Context Information for Deferred Execution Custom Actions", "64-Bit Custom
+/// Actions", and tools/oracle_probe/msi_customaction_* for what Learn leaves
+/// open.
 
 #include <vitreo/common.hpp>
 #include "winapi/system/msi/msi_core.hpp"
@@ -26,8 +26,9 @@
 #include <vector>
 
 namespace vitreo { class GuestMemory; }
+namespace vitreo::winapi::vbscript { class EngineHost; }
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 /// msidbCustomActionType (MsiDefs.h). Checked against the header's values in
 /// tests/winapi/msi/test_msi_customaction.cpp.
@@ -99,6 +100,10 @@ public:
     /// Dispatch the calling thread's pending window messages (the engine
     /// thread owns the internal UI's windows while it waits).
     virtual void pump_messages() = 0;
+    /// The script engine services of this process (CreateObject through
+    /// its COM, MsgBox through its user32) for script custom actions; null
+    /// when the process cannot host scripts.
+    [[nodiscard]] virtual vbscript::EngineHost* script_host() { return nullptr; }
 };
 
 /// The custom-action host of this process (every guest process has one:

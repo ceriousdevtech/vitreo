@@ -23,17 +23,27 @@ namespace jit_detail {
 
 constexpr u8 REG_CPU_STATE = 19;   // X19 = CpuState*
 constexpr u8 REG_JIT_CTX = 20;    // X20 = JitContext*
-constexpr u8 REG_SCRATCH0 = 0;    // W0/X0 — first scratch
+constexpr u8 REG_SCRATCH0 = 0;    // W0/X0 -- first scratch
 constexpr u8 REG_SCRATCH1 = 1;    // W1/X1
 constexpr u8 REG_SCRATCH2 = 2;    // W2/X2
 constexpr u8 REG_SCRATCH3 = 3;    // W3/X3
 constexpr u8 REG_SCRATCH4 = 4;    // W4/X4
-constexpr u8 REG_EA_TMP   = 5;    // W5 — dedicated temp for emit_compute_ea
+constexpr u8 REG_EA_TMP   = 5;    // W5 -- dedicated temp for emit_compute_ea
 // X22 is callee-saved, so helper calls cannot corrupt the block iteration
 // count. Using caller-saved W6 here made profiles and instruction-count based
 // scheduling depend on arbitrary helper scratch values.
-constexpr u8 REG_LOOP_CTR = 22;   // W22/X22 — JIT loop iteration counter
-constexpr u8 REG_CALL_TMP = 21;   // W21/X21 — callee-saved temp for indirect calls
+constexpr u8 REG_LOOP_CTR = 22;   // W22/X22 -- JIT loop iteration counter
+constexpr u8 REG_CALL_TMP = 21;   // W21/X21 -- callee-saved temp for indirect calls
+// A value parked across an effective-address computation (emit_compute_ea*
+// write X4/X5 only) and moved to its argument register before the helper
+// call that follows loads X16. Not X10: that is R11's home in an x64 block
+// (JitCompiler::kStdHighPins64).
+constexpr u8 kValueStage = 16;
+// The x64 memory slow paths' store-value register: where the checked store
+// path parks a value that sits in one of its guard scratches, and where the
+// cold stubs and shared helpers expect it (the EA is in X9). X5 is written by
+// nothing in those paths. It was X10 until X10 became R11's home.
+constexpr u8 kStoreValueAbi = 5;
 // 32-bit ESP/EBP pins. X8/X9 are the dedicated guest-address scratches in
 // emit_guest_load/store, so these live in unused caller-saved X12/X13 and
 // are reloaded by emit_helper_blr().
@@ -93,13 +103,14 @@ constexpr u32 JIT_CTX_OFF_REP_MOVSW      = 264;
 constexpr u32 JIT_CTX_OFF_REPE_CMPSB     = 272;
 constexpr u32 JIT_CTX_OFF_REPNE_SCASB    = 280;
 constexpr u32 JIT_CTX_OFF_L1_BASE        = 288;  // Stage B1: BlockCache::m_l1 base
-constexpr u32 JIT_CTX_OFF_COND_FNS       = 320;  // u32(*)(CpuState*) [16] — specialized cc helpers
+constexpr u32 JIT_CTX_OFF_WINDOW_BASE    = 360;  // StackWindow::base -- the linear base of x64 code
+constexpr u32 JIT_CTX_OFF_STACK_WINDOW   = 320;  // StackWindow (128 bytes): its bounds, base, ...
 constexpr u32 JIT_CTX_OFF_ATOMIC_XCHG32  = 616;
 constexpr u32 JIT_CTX_OFF_LOCK_OR32      = 624;
 constexpr u32 JIT_CTX_OFF_LOCK_AND32     = 632;
 constexpr u32 JIT_CTX_OFF_LOCK_ADD32     = 640;
 constexpr u32 JIT_CTX_OFF_LOCK_SUB32     = 648;
-/// LOCK CMPXCHG r/m8, r8 — a UI-thread work-flag byte.
+/// LOCK CMPXCHG r/m8, r8 -- a UI-thread work-flag byte.
 constexpr u32 JIT_CTX_OFF_LOCK_CMPXCHG8  = 656;
 constexpr u32 JIT_CTX_OFF_LOCK_OR16      = 664;
 constexpr u32 JIT_CTX_OFF_LOCK_AND16     = 672;
@@ -114,9 +125,9 @@ constexpr u32 JIT_CTX_OFF_WREGION_HOST   = 456;
 constexpr u32 JIT_CTX_OFF_WREGION2_BASE  = 464;
 constexpr u32 JIT_CTX_OFF_WREGION2_END   = 468;
 constexpr u32 JIT_CTX_OFF_WREGION2_HOST  = 472;
-constexpr u32 JIT_CTX_OFF_LINEAR_BASE    = 480;  // u8* — guest-base host pointer
-constexpr u32 JIT_CTX_OFF_CODE_SPAN_LO   = 488;  // u32 — compiled-code span low
-constexpr u32 JIT_CTX_OFF_CODE_SPAN_HI   = 492;  // u32 — compiled-code span high
+constexpr u32 JIT_CTX_OFF_LINEAR_BASE    = 480;  // u8* -- guest-base host pointer
+constexpr u32 JIT_CTX_OFF_CODE_SPAN_LO   = 488;  // u32 -- compiled-code span low
+constexpr u32 JIT_CTX_OFF_CODE_SPAN_HI   = 492;  // u32 -- compiled-code span high
 constexpr u32 JIT_CTX_OFF_CAPTURE_CF     = 496;  // void (*)(CpuState*)
 constexpr u32 JIT_CTX_OFF_ZERO_FILL_LOOP = 504;  // void (*)(CpuState*, ...)
 constexpr u32 JIT_CTX_OFF_INTERP_DECODED = 512;  // void (*)(CpuState*, GuestMemory*, DecodedInstruction*, u64)
@@ -132,7 +143,7 @@ constexpr u32 JIT_CTX_OFF_X64_READ16_REGION_HOST = 584;
 constexpr u32 JIT_CTX_OFF_X64_READ16_REGION2_BASE = 592;
 constexpr u32 JIT_CTX_OFF_X64_READ16_REGION2_END  = 600;
 constexpr u32 JIT_CTX_OFF_X64_READ16_REGION2_HOST = 608;
-// Long-mode inline store region — writable and code-free by construction.
+// Long-mode inline store region -- writable and code-free by construction.
 constexpr u32 JIT_CTX_OFF_X64_WREGION_BASE = 696;
 constexpr u32 JIT_CTX_OFF_X64_WREGION_END  = 704;
 constexpr u32 JIT_CTX_OFF_X64_WREGION_HOST = 712;
@@ -155,12 +166,13 @@ constexpr u32 JIT_CTX_OFF_PEXT64          = 816;
 // MAX_IN_BLOCK_LOOP_ITERS so x87-heavy loops return to the dispatcher.
 constexpr u32 MAX_JIT_LOOP_ITERS = 4095;
 /// Native in-block `Jcc` loop-back cap. Safety valve so a tight loop still
-/// returns to the dispatcher for the 16 ms GUI pump — not a per-MCU budget.
+/// returns to the dispatcher (thread control, arena lease) -- not a per-MCU
+/// budget.
 /// `movz_w` encodes a 16-bit immediate; 65535 lets a decompress/load loop
 /// run ~2000× longer than the old JPEG-oriented cap of 32.
 constexpr u32 MAX_IN_BLOCK_LOOP_ITERS = 65535;
 
-// Offsets into CpuState — gpr is the first field: GeneralRegs64 with r[16]
+// Offsets into CpuState -- gpr is the first field: GeneralRegs64 with r[16]
 constexpr u32 OFF_GPR_BASE = 0;
 
 inline u32 gpr_off(u8 x86_idx) noexcept {
@@ -176,7 +188,7 @@ inline u32 flag_op_offset() noexcept {
 }
 
 /// Offset of the aligned word holding {pad, flag_op, cf_overlay, of_overlay}.
-/// Publishing a lazy-flag record writes all four with ONE store instead of a
+/// Publishing a lazy-flag record writes all four with one store instead of a
 /// STRB plus a STRH; see the layout note on CpuState for why the store count,
 /// not the instruction count, is what is being minimised here.
 inline u32 flag_word_offset() noexcept {
@@ -188,6 +200,36 @@ inline u32 flag_word_offset() noexcept {
 /// static_asserts at the use site pin every lane.
 inline u32 flag_word_value(CpuState::FlagOp op) noexcept {
     return static_cast<u32>(op) << 8;
+}
+
+/// AND, OR, XOR and TEST clear CF and OF and set ZF, SF and PF by the result
+/// (Intel SDM Vol. 2A AND), so every reader of such a record takes them from
+/// `flag_dst`, at the operation's width, and `flag_src` holds nothing.
+constexpr bool is_logic_flag_op(CpuState::FlagOp op) noexcept {
+    using F = CpuState::FlagOp;
+    static_assert(static_cast<u32>(F::Xor64) - static_cast<u32>(F::And8) == 11,
+                  "And8..Xor64 must stay one contiguous range");
+    return op >= F::And8 && op <= F::Xor64;
+}
+
+/// Records of up to 32 bits whose readers take `flag_src` and `flag_dst` at
+/// the operation's width and nothing else from them: a publisher may store
+/// registers with anything in the bits above. (INC, DEC, ADC and SBB keep a
+/// carry in bit 32 of `flag_src`, the shifts their count in bit 32 of
+/// `flag_dst`, and IMUL its whole product.)
+constexpr bool narrow_record_operands(CpuState::FlagOp op) noexcept {
+    using F = CpuState::FlagOp;
+    switch (op) {
+    case F::Add8: case F::Add16: case F::Add32:
+    case F::Sub8: case F::Sub16: case F::Sub32:
+    case F::And8: case F::And16: case F::And32:
+    case F::Or8:  case F::Or16:  case F::Or32:
+    case F::Xor8: case F::Xor16: case F::Xor32:
+    case F::Neg8: case F::Neg16: case F::Neg32:
+        return true;
+    default:
+        return false;
+    }
 }
 
 inline u32 cf_overlay_offset() noexcept {
@@ -217,20 +259,24 @@ inline u32 flag_dst_offset() noexcept {
 // The lazy-flag record is published in two stores, and both need a property
 // of this layout rather than merely a reachable offset. See the note on
 // CpuState: the store COUNT is what costs, priced at ~9.9% of sc_blocksize
-// bsz1 per store (jit-refactor/FLAG-PUBLICATION.md §3).
+// bsz1 per store.
+static_assert(offsetof(CpuState, flag_src) ==
+                  offsetof(CpuState, flag_dst) + sizeof(u64),
+              "flag_dst/flag_src must be adjacent so one STP publishes both");
 static_assert(offsetof(CpuState, flag_dst) ==
-                  offsetof(CpuState, flag_src) + sizeof(u64),
-              "flag_src/flag_dst must be adjacent so one STP publishes both");
-static_assert((offsetof(CpuState, flag_src) & 7) == 0,
-              "flag_src must be 8-aligned for STP");
-static_assert((offsetof(CpuState, flag_src) & 15) == 0,
-              "flag_src must be 16-aligned so a 32-bit publisher can STR Q "
-              "the {flag_src, flag_dst} pair without a second GPR scratch");
-static_assert(offsetof(CpuState, flag_src) / sizeof(u64) <= 63,
-              "flag_src must stay within STP's signed imm7 (scaled by 8) of "
+                  offsetof(CpuState, flag_word_pad) + sizeof(u64),
+              "the flag word and flag_dst must be adjacent u64s so one STP "
+              "publishes a logic record");
+static_assert((offsetof(CpuState, flag_dst) & 7) == 0,
+              "flag_dst must be 8-aligned for STP");
+static_assert((offsetof(CpuState, flag_dst) & 15) == 0,
+              "flag_dst must be 16-aligned so a 32-bit publisher can STR Q "
+              "the {flag_dst, flag_src} pair without a second GPR scratch");
+static_assert(offsetof(CpuState, flag_dst) / sizeof(u64) <= 63,
+              "flag_dst must stay within STP's signed imm7 (scaled by 8) of "
               "the CpuState base -- keep the lazy-flag block ahead of fpu/sse");
-static_assert((offsetof(CpuState, flag_src) >> 4) < 4096,
-              "flag_src must fit STR Q unsigned offset");
+static_assert((offsetof(CpuState, flag_dst) >> 4) < 4096,
+              "flag_dst must fit STR Q unsigned offset");
 static_assert((offsetof(CpuState, flag_word_pad) & 3) == 0,
               "the {pad, flag_op, cf_overlay, of_overlay} word must be "
               "4-aligned so one STR W publishes it");
@@ -289,7 +335,7 @@ inline u32 seg_selector_offset(SegReg seg) noexcept {
 /// Byte offset of MMX register MMn's 64-bit mantissa within CpuState.
 /// MMX aliases the x87 stack: MMn == the low 64 bits (mantissa) of st[n].
 /// Float80 is packed to 10 bytes, so these offsets are NOT 8-aligned for
-/// odd n — callers must form the address with ADD + an unaligned load/store
+/// odd n -- callers must form the address with ADD + an unaligned load/store
 /// rather than a scaled uoff load.
 inline u32 mm_mantissa_off(u8 mm_idx) noexcept {
     return static_cast<u32>(offsetof(CpuState, fpu)
@@ -299,8 +345,8 @@ inline u32 mm_mantissa_off(u8 mm_idx) noexcept {
 }
 
 /// Byte offset of MMX register MMn's x87 exponent/sign halfword. Writing an
-/// MM register sets this to 0xFFFF (the "MMX in use" tag) — see
-/// FpuState::set_mm; any stencil that writes MMn MUST replicate that or the
+/// MM register sets this to 0xFFFF (the "MMX in use" tag) -- see
+/// FpuState::set_mm; any stencil that writes MMn must replicate that or the
 /// x87/MMX tag state diverges from the interpreter.
 inline u32 mm_tag_off(u8 mm_idx) noexcept {
     return static_cast<u32>(offsetof(CpuState, fpu)
@@ -345,12 +391,12 @@ static_assert(sizeof(CpuState) <= 4096,
               "CpuState outgrew the ARM64 12-bit immediate: REG_CPU_STATE-"
               "relative ADD #imm12 / LDRB [X19, #imm12] sites need a split");
 
-// REG_JIT_CTX is already past 4 KiB (4360 bytes on 2026-10-11), so its sites
-// rely on the scale instead: 16380 = 4095 * 4 is the largest offset the
-// smallest-scaled form in use (LDR/STR W, imm12 * 4) can reach, and X/Q reach
-// further. Byte and halfword loads and `ADD Xd, X20, #off` reach only 4095, so
-// every such REG_JIT_CTX site must keep its explicit range guard (the RSB and
-// sticky-ring ADDs in stage_b1_inline_block_link.cpp do).
+// REG_JIT_CTX is already past 4 KiB (4360 bytes), so its sites rely on the
+// scale instead: 16380 = 4095 * 4 is the largest offset the smallest-scaled
+// form in use (LDR/STR W, imm12 * 4) can reach, and X/Q reach further. Byte
+// and halfword loads and `ADD Xd, X20, #off` reach only 4095, so every such
+// REG_JIT_CTX site must keep its explicit range guard (the RSB and sticky-ring
+// ADDs in stage_b1_inline_block_link.cpp do).
 static_assert(sizeof(JitContext) <= 16380,
               "JitContext outgrew the reach of LDR/STR W [X20, #imm12*4]");
 
@@ -394,11 +440,6 @@ inline u8 jcc_condition_code(Opcode op) noexcept {
 
 // Pull into enclosing namespace for convenient use in ops/ files.
 using namespace jit_detail;
-
-/// Install a main-thread GUI pump invoked from long-running JIT helpers
-/// (x87). `fn` may be null. Thread-local; nest-safe via the caller.
-void jit_install_gui_pump(void (*fn)()) noexcept;
-void jit_poll_gui_pump_throttled() noexcept;
 
 // ============================================================================
 // SSE helper histogram controls (VITREO_JIT_SSE_HIST)
@@ -450,12 +491,27 @@ void jit_revalidate_memory_caches(JitContext* ctx) noexcept;
 // ============================================================================
 
 extern "C" {
+// Defined beside their lowerings; declared here so jit_host_helpers.cpp can
+// list them by stable ID (jit_host_helpers.def).
+void jit_check_call_alignment(CpuState* cpu, GuestMemory* mem, u64 new_rsp,
+                              u64 target) noexcept;
+void jit_cmpxchg16b(CpuState* cpu, GuestMemory* mem, u64 addr);
+void jit_cmpxchg8(CpuState* cpu, GuestMemory* mem, u64 addr, u32 reg_val);
+void jit_fxsave_fxrstor(CpuState* cpu, GuestMemory* mem, u64 ea, u32 flags) noexcept;
+void jit_pcmpxstrx(CpuState* cpu, GuestMemory* mem, u64 src2, u32 packed) noexcept;
+void jit_require_align16(CpuState* cpu, u64 address) noexcept;
+void jit_require_align32(CpuState* cpu, u64 address) noexcept;
+void jit_round_op(CpuState* cpu, GuestMemory* mem, u64 src2, u32 packed) noexcept;
+void jit_sse41_op(CpuState* cpu, GuestMemory* mem, u64 src2, u32 packed) noexcept;
+u64 jit_virtual_tsc_ticks() noexcept;
 u32 jit_mem_read32(JitContext* ctx, GuestAddr addr);
 void jit_mem_write32(JitContext* ctx, GuestAddr addr, u32 val);
 u64 jit_mem_read64(JitContext* ctx, GuestAddr addr);
 void jit_mem_write64(JitContext* ctx, GuestAddr addr, u64 val);
 void jit_mem_write_span(JitContext* ctx, GuestAddr addr, const u8* lo,
                         const u8* hi, u64 size);
+void jit_mem_read_span(JitContext* ctx, GuestAddr addr, u8* lo, u8* hi,
+                       u64 size);
 u32 jit_mem_read8(JitContext* ctx, GuestAddr addr);
 void jit_mem_write8(JitContext* ctx, GuestAddr addr, u32 val);
 u32 jit_mem_read16(JitContext* ctx, GuestAddr addr);
@@ -463,7 +519,7 @@ void jit_mem_write16(JitContext* ctx, GuestAddr addr, u32 val);
 void jit_materialize_flags(CpuState* cpu);
 
 /// Fold the SSE class's pending sticky exception bits into CpuState::sse.mxcsr.
-/// Called by the STMXCSR and FXSAVE lowerings — the points where MXCSR becomes
+/// Called by the STMXCSR and FXSAVE lowerings -- the points where MXCSR becomes
 /// guest-visible. See core/math/host_fenv.hpp for why the flags are lazy.
 void jit_publish_mxcsr(CpuState* cpu);
 
@@ -471,26 +527,26 @@ void jit_publish_mxcsr(CpuState* cpu);
 void jit_discard_mxcsr_exceptions(CpuState* cpu);
 u64 jit_adc64(CpuState* cpu, u64 dst, u64 src);
 u64 jit_sbb64(CpuState* cpu, u64 dst, u64 src);
-/// MUL r/m64 — RDX:RAX := RAX * src; CF=OF=(high != 0). Host __int128 path;
+/// MUL r/m64 -- RDX:RAX := RAX * src; CF=OF=(high != 0). Host __int128 path;
 /// the in-block UMULH lowering miscomputed products under concurrent guest
 /// threads (RSA verify flakes).
 void jit_mul_rm64(CpuState* cpu, u64 src);
-/// DIV r/m64 — unsigned RDX:RAX / src → RAX rem RDX. Returns 0 on success;
+/// DIV r/m64 -- unsigned RDX:RAX / src → RAX rem RDX. Returns 0 on success;
 /// non-zero if #DE (zero divisor or quotient does not fit in 64 bits). Does
 /// not commit RAX/RDX on failure.
 int jit_div_rm64(CpuState* cpu, u64 src);
-/// IDIV r/m64 — signed RDX:RAX / src → RAX rem RDX. Same return contract.
+/// IDIV r/m64 -- signed RDX:RAX / src → RAX rem RDX. Same return contract.
 int jit_idiv_rm64(CpuState* cpu, u64 src);
 /// Raise pending STATUS_INTEGER_DIVIDE_BY_ZERO at instr_rip (#DE).
 void jit_raise_divide_error(CpuState* cpu, u64 instr_rip);
 /// NT_TIB.StackLimit (GS:[0x10]) probe before a CALL return-address push.
 void jit_require_stack_limit(CpuState* cpu, GuestMemory* memory,
                              u64 next_rsp) noexcept;
-/// CVTSI2SS xmm, r64 — write float32(src) into xmm lane 0; upper 96 bits kept.
+/// CVTSI2SS xmm, r64 -- write float32(src) into xmm lane 0; upper 96 bits kept.
 void jit_cvtsi2ss_r64(CpuState* cpu, u32 xmm_dst, u64 src);
-/// CVTSI2SD xmm, r32 — write float64(src) into xmm low qword; high qword kept.
+/// CVTSI2SD xmm, r32 -- write float64(src) into xmm low qword; high qword kept.
 void jit_cvtsi2sd_r32(CpuState* cpu, u32 xmm_dst, u32 src);
-/// CVTSI2SD xmm, r64 — write float64(src) into xmm low qword; high qword kept.
+/// CVTSI2SD xmm, r64 -- write float64(src) into xmm low qword; high qword kept.
 void jit_cvtsi2sd_r64(CpuState* cpu, u32 xmm_dst, u64 src);
 u32 jit_capture_cf(CpuState* cpu);
 u32 jit_zero_fill_loop(CpuState* cpu, GuestMemory* mem,
@@ -572,9 +628,11 @@ void jit_fpu_apply_rounding(CpuState* cpu);
 void jit_fpu_apply_loaded_control_word(CpuState* cpu);
 void jit_fpu_deliver_pending(CpuState* cpu);
 void jit_sse_apply_rounding(CpuState* cpu);
+// VITREO_JIT_SSE_ENV_DIRTY_VERIFY: the key compare failed after the dirty
+// check passed; aborts unless only sticky bits differ.
+void jit_sse_dirty_verify(CpuState* cpu, JitContext* ctx);
 void jit_fnsave(CpuState* cpu, GuestMemory* mem, u64 addr);
 void jit_frstor(CpuState* cpu, GuestMemory* mem, u64 addr);
-void jit_sse_cvt(CpuState* cpu, GuestMemory* mem, u32 kind, u32 dst, u64 src);
 u32 jit_shld32(CpuState* cpu, u32 dest, u32 src, u32 count);
 u32 jit_shrd32(CpuState* cpu, u32 dest, u32 src, u32 count);
 void jit_sse_op(CpuState* cpu, GuestMemory* mem,
@@ -615,7 +673,7 @@ void jit_lock_xadd16(CpuState* cpu, GuestMemory* mem, u64 addr, u32 reg_idx);
 void jit_atomic_xchg8(CpuState* cpu, GuestMemory* mem, u64 addr, u32 reg_code);
 void jit_atomic_xchg16(CpuState* cpu, GuestMemory* mem, u64 addr, u32 reg_idx);
 void jit_lock_cmpxchg16(CpuState* cpu, GuestMemory* mem, u64 addr, u32 reg_val);
-// LOCK r/m64 helpers (Intel SDM Vol. 2 LOCK) — immediate BLR addresses, no
+// LOCK r/m64 helpers (Intel SDM Vol. 2 LOCK) -- immediate BLR addresses, no
 // extra JitContext slots (same pattern as jit_lock_cmpxchg16b).
 void jit_lock_inc64(CpuState* cpu, GuestMemory* mem, u64 addr);
 void jit_lock_dec64(CpuState* cpu, GuestMemory* mem, u64 addr);

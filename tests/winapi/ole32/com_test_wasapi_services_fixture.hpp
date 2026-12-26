@@ -6,6 +6,7 @@
 /// (test_com_wasapi_services/sessions/volume.cpp and the capture fixture). Test-local.
 
 #include "com_test_wasapi_contract_fixture.hpp"
+#include "vitreo/com_iids.hpp"
 
 // ---------------------------------------------------------------------------
 // IAudioClient::GetService service objects (Learn: IAudioClient::GetService,
@@ -25,7 +26,7 @@ constexpr u32 kRpcNullRef = 0x800706F4u;  // HRESULT_FROM_WIN32(RPC_X_NULL_REF_P
 constexpr u32 kNotFound = 0x80070490u;    // HRESULT_FROM_WIN32(ERROR_NOT_FOUND)
 constexpr u32 kStreamFlagsCrossProcess = 0x00010000u;
 constexpr u32 kStreamFlagsRateAdjust = 0x00100000u;
-constexpr Guid kIidUnknown{0x00000000u, 0x0000u, 0x0000u, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+constexpr Guid kIidUnknown = kIID_IUnknown;
 constexpr Guid kIidAudioClient{0x1cb9ad4cu, 0xdbfau, 0x4c32u, {0xb1, 0x78, 0xc2, 0xf5, 0x68, 0xa7, 0x03, 0xb2}};
 constexpr Guid kIidAudioClient2{0x726778cdu, 0xf60au, 0x4edau, {0x82, 0xde, 0xe4, 0x76, 0x10, 0xcd, 0x78, 0xaa}};
 constexpr Guid kIidAudioCaptureClient{0xc8adbd64u, 0xe71eu, 0x48a0u, {0xa4, 0xde, 0x18, 0x5c, 0x39, 0x5c, 0xd3, 0x17}};

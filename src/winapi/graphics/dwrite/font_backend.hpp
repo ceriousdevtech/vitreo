@@ -6,9 +6,10 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
-namespace vitreo::winapi::dwrite {
+namespace vitreo::winapi::inline dwrite {
 
 struct FontMetrics {
     std::uint16_t design_units_per_em{0};
@@ -67,7 +68,32 @@ struct MatchedFont {
     std::shared_ptr<const std::vector<std::uint8_t>> source_data;
     std::uint32_t face_index{0};
     FontMetrics metrics{};
+    /// The variation instance: (DWRITE_FONT_AXIS_TAG, value) for the font's
+    /// fvar axes. Empty is the font's default instance.
+    std::vector<std::pair<std::uint32_t, float>> axis_values;
 };
+
+/// One fvar axis (OpenType fvar VariationAxisRecord), tag in
+/// DWRITE_MAKE_FONT_AXIS_TAG byte order.
+struct FontAxis {
+    std::uint32_t tag{0};
+    float minimum{0};
+    float default_value{0};
+    float maximum{0};
+    bool hidden{false};
+    std::uint16_t name_id{0};
+};
+
+/// The font's fvar axes, in fvar order (empty for a static font).
+[[nodiscard]] std::vector<FontAxis> font_axes(const MatchedFont& font);
+
+/// The host's own faces of @p family (enumerate_system_family_fonts adds the
+/// Windows UI family's substitute instances when the host has none).
+[[nodiscard]] std::vector<MatchedFont> enumerate_installed_family_fonts(const std::u16string& family);
+
+/// The weight of a GDI-only Segoe UI family name ("Segoe UI Light" 300,
+/// "Segoe UI Semilight" 350, "Segoe UI Semibold" 600, "Segoe UI Black" 900).
+[[nodiscard]] std::optional<std::uint32_t> windows_ui_weight_family(const std::u16string& family);
 
 struct GlyphRunRasterParams {
     MatchedFont font{};
@@ -112,7 +138,7 @@ struct OutlineFigure {
 };
 
 struct GlyphRunOutline {
-    // D2D1_FILL_MODE_WINDING — glyph contours use non-zero winding.
+    // D2D1_FILL_MODE_WINDING -- glyph contours use non-zero winding.
     std::uint32_t fill_mode{1};
     std::vector<OutlineFigure> figures;
 };
@@ -160,6 +186,14 @@ struct FallbackMatch {
     const std::vector<std::uint16_t>& glyph_indices);
 [[nodiscard]] std::optional<RasterizedGlyphRun> rasterize_glyph_run(
     const GlyphRunRasterParams& params, bool antialias);
+/// A DWRITE_TEXTURE_CLEARTYPE_3x1 texture: three bytes per pixel (R, G, B
+/// subpixels, left to right), row-major from bounds.top. Each subpixel is the
+/// run's coverage of its third of the pixel filtered by a three-subpixel box
+/// (1/3, 1/3, 1/3), so the texture extends one subpixel past the outline on
+/// each side (measured: tests/oracle_data/dwrite_alpha_texture.*.expected,
+/// Arial 'l' and 'H' at 12 DIPs).
+[[nodiscard]] std::optional<RasterizedGlyphRun> rasterize_glyph_run_cleartype(
+    const GlyphRunRasterParams& params);
 [[nodiscard]] std::optional<GlyphRunOutline> glyph_run_outline(
     const GlyphOutlineParams& params);
 

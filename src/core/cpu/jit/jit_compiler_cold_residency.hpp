@@ -18,7 +18,8 @@
 /// profile for that block identity, withdraws only this thread's cache entry
 /// and its incoming edges, and the next dispatch compiles the residency
 /// variant (CompiledKey::cold_residency) with the hot pieces before
-/// m_hot_end_pos and no counters. A profile exists at most once per
+/// m_hot_end_pos and no counters. With the counter region full a new
+/// translation counts nothing (its sites are branched over). A profile exists at most once per
 /// (start, code bytes): one recompile per block per code epoch. Nothing
 /// global is invalidated and the old translation stays valid for every
 /// thread still running it.
@@ -42,6 +43,9 @@ public:
     /// Tests: 0/1 force, -1 returns to the environment's choice.
     static void set_cold_residency_for_test(int on) noexcept;
     static void set_jcc_retarget_for_test(int on) noexcept;
+    /// VITREO_JIT_RESIDENCY_REWITHDRAW (default on): a residency request
+    /// withdraws under its own once-per-thread key, not the tier-up's.
+    [[nodiscard]] static bool residency_rewithdraw_enabled() noexcept;
     /// Tests: forget every process-wide residency profile and this
     /// compiler's per-thread withdrawal and deopt records.
     void reset_cold_residency_for_test();
@@ -58,6 +62,7 @@ public:
     /// Dispatcher entry, before the block lookup: act on a pending counter
     /// or deopt request. One load and compare when there is none.
     void service_cold_residency() {
+        if (s_tier_diag) tier_diag_add(kDiagServices);
         if (m_jit_ctx.cold_residency_request != 0 || m_jit_ctx.tier_request_count != 0 ||
             m_proof_request_rip != 0) {
             service_cold_residency_slow();
@@ -79,13 +84,26 @@ public:
         u64 retarget_undos{0};      ///< B.cond words restored
     };
     [[nodiscard]] static ColdResidencyStats cold_residency_stats() noexcept;
+    /// Go over every record of a patched link and drop those of retired code,
+    /// which otherwise leave a few at a time as new ones come. For a process
+    /// that has just retired most of its code and may not compile again; not
+    /// for a guest thread.
+    static void drop_dead_link_records();
+    /// Tests: how many records of patched links and B.cond words are kept.
+    [[nodiscard]] static usize link_records_for_test() noexcept;
     /// The first word of every bound counter site, `LDR X30, [X20, #tail]`.
     [[nodiscard]] static u32 cold_counter_site_word() noexcept;
     /// Tests: the current count of the piece a bound site's data word
     /// (the third word of the site) names; 0 for an unbound word.
     [[nodiscard]] static u32 cold_counter_value_for_test(u32 data_word) noexcept;
+    /// Tests: refuse new counter runs, as a full counter region does.
+    static void set_cold_runs_full_for_test(bool full) noexcept;
     /// Tests: what an SMC invalidation does to every direct edge.
     static void bump_link_generation_for_test() noexcept { bump_link_generation(); }
+    /// Tests: the process-wide return-predictor epoch (s_predictor_epoch).
+    [[nodiscard]] static u32 predictor_epoch_for_test() noexcept {
+        return s_predictor_epoch.load(std::memory_order_acquire);
+    }
     /// Tests: what a guest write to [addr, addr+size) does to direct edges,
     /// as the writing thread's observer runs it (before the write event is
     /// published to any other thread).
@@ -131,12 +149,29 @@ public:
     /// VITREO_JIT_IR_TIER_THRESHOLD (default kDefaultIrTierThreshold);
     /// 0 or 1 compiles the IR on first compile (no tier 0).
     [[nodiscard]] static u32 ir_tier_threshold() noexcept;
-    /// A tier-up recompile costs about what ~1000 tier-0 entries lose to
-    /// tier 1 (tools/jit_bench cold set): 64-256 slow blocks that run a few
-    /// hundred times by up to 1.5x, 4096 leaves hot code at tier 0 too long.
-    /// Independent of kColdEntryThreshold: the tier-up residency profile
+    /// Default 1: an admitted block compiles straight to the IR (tier 1),
+    /// with no tier-0 counters and no tier-up recompile. Measured
+    /// against the former default 512: tools/jit_bench sf_mix
+    /// -2.6% geomean (bigskew -14%, bigcode -12%, atomics -7%; dspfma +1.7%
+    /// worst) and a D3D12 game 36 fps / 27.8 ms vs 35 / 28.2 ms with lower
+    /// CPU (586% vs 615%) and RSS (10.4 vs 11.6 GB). Set
+    /// VITREO_JIT_IR_TIER_THRESHOLD=512 (or any N > 1) to restore tiering:
+    /// tier 0 first, the IR after N entries. Tests that assert tier-0
+    /// behaviour pin it with set_ir_tier_threshold_for_test. Independent of
+    /// kColdEntryThreshold: with tiering on, the tier-up residency profile
     /// scales its hot ratio to the entries counted.
-    static constexpr u32 kDefaultIrTierThreshold = 512;
+    static constexpr u32 kDefaultIrTierThreshold = 1;
+    /// Default threshold for code outside a clean loaded image: code the
+    /// guest generated at run time (a JavaScript engine's baseline code, a
+    /// .NET JIT, unpacked or patched code). Much of it runs a handful of
+    /// times, and the IR costs ~100x a stencil compile; measured on V8's
+    /// baseline tier in headless Chrome: threshold 64 cut its first-execution
+    /// passes by 38-45% against IR-on-first-compile. Image code keeps
+    /// kDefaultIrTierThreshold; an explicit VITREO_JIT_IR_TIER_THRESHOLD (or
+    /// a test override) applies to all code.
+    static constexpr u32 kDynamicCodeIrTierThreshold = 64;
+    /// The threshold this compile of @p block uses (see above).
+    [[nodiscard]] u32 ir_tier_threshold_for(const BasicBlock& block) const;
     static constexpr u32 kTierSiteWords = 11;
     /// Entries a site waits before asking again when its thread's request
     /// ring was full. One: a longer window re-arms every overflowing block
@@ -144,6 +179,41 @@ public:
     /// tools/jit_bench cold_blocks.S); a dispatcher entry drains the ring
     /// within kMaxLinkedHops counted hops anyway.
     static constexpr u32 kTierRetryEntries = 1;
+    /// VITREO_JIT_TIERUP_DRAIN (default on), read once: the tails are
+    /// materialized once per process. A request no longer waits for the
+    /// hop cap: the tier tail (on every call) and the cold-counter tail (on
+    /// a residency request) set W22 to one below the hop budget, so the
+    /// next counted hop returns to the dispatcher, which drains the ring.
+    /// A site that finds the ring full therefore re-arms for
+    /// kTierBackoffEntries instead of kTierRetryEntries: the drain is one
+    /// hop away, and the old window of one made every entry of an
+    /// overflowing block call the tail until the hop cap.
+    [[nodiscard]] static bool tierup_drain_enabled() noexcept;
+    static constexpr u32 kTierBackoffEntries = 64;
+    /// The re-arm window the materialized tier tail uses.
+    [[nodiscard]] static u32 tier_retry_entries() noexcept {
+        return tierup_drain_enabled() ? kTierBackoffEntries : kTierRetryEntries;
+    }
+    /// VITREO_JIT_TIER_DIAG: tails and the drain bump process-wide counters
+    /// (tier_diag_snapshot); a reporter prints per-second deltas.
+    enum TierDiag : u32 {
+        kDiagTierCalls, kDiagTierFull, kDiagColdCalls, kDiagServices,
+        kDiagDrains, kDiagDrained, kDiagDrainsFull, kDiagWithdrawDup,
+        kDiagWithdrawMissing, kDiagAgeN, kDiagAgeSum, kDiagAgeMax,
+        kDiagColdRequests,
+        // Translation-image adoptions (C++ only, adopt_from_image): an
+        // uncounted tier-0 image block (unbound counter site) adopted; any
+        // other image block adopted; adoptions refused by
+        // VITREO_JIT_IMAGE_COUNT_FIRST / VITREO_JIT_IMAGE_TIERUP.
+        kDiagImgAdoptUncounted, kDiagImgAdoptOther, kDiagImgBypassCountFirst,
+        kDiagImgBypassTierup,
+        kDiagCount
+    };
+    static const bool s_tier_diag;
+    static void tier_diag_add(u32 idx, u64 n = 1) noexcept;
+    [[nodiscard]] static u64 tier_diag_value(u32 idx) noexcept;
+    /// The word a tail bumps for `idx` (emitted address).
+    [[nodiscard]] static u64* tier_diag_word(u32 idx) noexcept;
     static constexpr u32 kMaxIrTierThreshold = (1u << 24) - 1;
     /// Bits above the packed IR policy in memo / store keys: tiering
     /// applies, and the emission is tier 0. A key with neither is a compile
@@ -178,6 +248,12 @@ public:
     [[nodiscard]] static u32* tier_counter_base() noexcept;
     /// Tests: the entry count of the slot a bound site's data word names.
     [[nodiscard]] static u32 tier_counter_value_for_test(u32 data_word) noexcept;
+    /// Tests: this compiler's JitContext (the tier request ring).
+    [[nodiscard]] JitContext& jit_context_for_test() noexcept { return m_jit_ctx; }
+    /// Tests only: withdraw_block_now (cold-residency recompile withdrawal).
+    bool withdraw_block_now_for_test(GuestAddr start) {
+        return withdraw_block_now(start);
+    }
     /// The last compile was tier 0 (stencils, counted or not).
     [[nodiscard]] bool last_compile_was_tier0() const noexcept { return m_tier_stencil; }
 
@@ -203,6 +279,18 @@ private:
     bool withdraw_block(GuestAddr start, u64 identity);
     /// withdraw_block without its once-per-identity filter.
     bool withdraw_block_now(GuestAddr start);
+    /// VITREO_JIT_TIER_RELAYOUT: promotions this thread performed, the next
+    /// count that triggers a relayout, and how many relayouts ran.
+    u32 m_relayout_promos{0};
+    u32 m_relayout_next{0};
+    u32 m_relayout_done{0};
+    bool m_relayout_pending{false};
+    static std::atomic<u32> s_relayout_epoch;
+    [[nodiscard]] static u32 relayout_epoch() noexcept {
+        return s_relayout_epoch.load(std::memory_order_relaxed);
+    }
+    void note_promotion_for_relayout();
+    void tier_relayout();
     /// Choose tier 0, tier 1 or no tiering for the block about to be
     /// emitted (compile_attempt, after the code hash, before the memo key).
     void select_ir_tier(const BasicBlock& block, u64 code_hash, bool have_hash);
@@ -221,11 +309,18 @@ private:
     /// X30 is always scratch; flags and all other registers are preserved.
     void emit_tier_entry_counter(bool scratch_x16 = false);
     void emit_tier_counter_tail_body();
+    /// W22 one below the hop budget (VITREO_JIT_TIERUP_DRAIN): the next
+    /// counted hop returns to the dispatcher. Two flag-neutral words.
+    void emit_force_hop_exit();
     /// Bind (or neutralize) every tier counter site in m_code_buf.
     void bind_tier_counter(GuestAddr start);
     /// A ring entry (tier slot index): promote and withdraw, or keep a
     /// declined identity parked. False when it names no slot.
     bool service_tier_request(u64 request);
+    /// Take the tier-0 translation that counts in @p slot out of this
+    /// thread's cache. False when the thread's translation of @p start is
+    /// another one (or none); its links to @p start then lead there again.
+    bool withdraw_counted_tier0(GuestAddr start, u64 code_hash, u32 slot);
     /// Pieces of cold-counter run `run` entered at least 1/8 as often as
     /// their block's `entries`.
     [[nodiscard]] static u64 cold_run_hot_mask(u32 run, u32 entries) noexcept;
@@ -235,12 +330,27 @@ private:
     [[nodiscard]] static bool tier_hot(GuestAddr start, u64 code_hash);
     static void mark_tier_declined(GuestAddr start, u64 code_hash);
     [[nodiscard]] static bool tier_declined(GuestAddr start, u64 code_hash);
+    /// @p block's identity is admitted to tiering and neither promoted nor
+    /// declined yet, and counters are still being handed out: its current
+    /// translation is a counted tier 0 with a compile to come if it runs hot.
+    /// False whenever that cannot be established.
+    [[nodiscard]] bool tier_decision_pending(const BasicBlock& block);
     /// Tiering applies to this compile (gate open, threshold > 1, hash).
     bool m_tier_active{false};
     /// This compile is tier 0.
     bool m_tier_stencil{false};
     /// This tier-0 compile binds a counter slot.
     bool m_tier_counted{false};
+    /// Tier 0 for good: the block got hot and tier 1 declined it.
+    bool m_tier_final{false};
+    /// The threshold this compile's counter slot is bound with.
+    u32 m_tier_threshold{1};
+    [[nodiscard]] bool split_cold_for_block(bool is_64bit) const noexcept {
+        // Counted blocks can select split emission when they tier up.
+        return m_cfg.split_cold &&
+            !(m_cfg.defer_tier0_split && !is_64bit && m_tier_counted &&
+              !m_residency_variant);
+    }
     /// compile(): the attempt was abandoned by decline_tier1_compile.
     bool m_retry_tier0{false};
     /// Run unit of the cold counters bind_cold_counters bound (0: none).
@@ -248,7 +358,8 @@ private:
     void note_stack_proof_deopt(GuestAddr rip);
     /// Choose counters or the residency variant for the block about to be
     /// emitted (compile_attempt, after the code hash).
-    void select_cold_residency(GuestAddr start, u64 code_hash, bool have_hash);
+    void select_cold_residency(GuestAddr start, u64 code_hash, bool have_hash,
+                               bool is_64bit);
     /// A counted piece's entry: three words, X30 clobbered, flags and every
     /// other register preserved. `ordinal` is the piece's index.
     void emit_cold_entry_counter(u32 ordinal);
@@ -275,19 +386,6 @@ private:
     /// one when null.
     static void undo_jcc_retargets(const void* target_code) noexcept;
     static void jcc_retarget_stats(ColdResidencyStats& out) noexcept;
-
-    /// For an emitter whose exits all leave with no live NZCV claim (the
-    /// IR tier): before the branch of a mid-block exit to `target` that
-    /// will carry a forward slot, clear CpuState::nzcv_kind once in the hot
-    /// body. The kind only enables a fast path -- the lazy record stays
-    /// authoritative -- so clearing it early never changes guest state, and
-    /// every later exit can then leave Carried: no kind store before its
-    /// slot guard, so its branch is a retarget candidate.
-    void emit_mid_exit_kind_clear(u64 target);
-    /// The carry an exit to `target` may claim instead of `carry`.
-    [[nodiscard]] NzcvState exit_carry_after_kind_clear(u64 target,
-                                                         NzcvState carry) const noexcept;
-    bool m_exit_kind_cleared{false};
 
     bool m_residency_counters{false};
     bool m_residency_variant{false};

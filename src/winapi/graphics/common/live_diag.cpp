@@ -8,7 +8,7 @@
 #include <mach/mach_time.h>
 #include <unistd.h>
 
-namespace vitreo::winapi::live_diag {
+namespace vitreo::winapi::inline graphics::live_diag {
 
 namespace {
 
@@ -292,4 +292,4 @@ void log(std::string_view text) {
 
 }  // namespace caps
 
-}  // namespace vitreo::winapi::live_diag
+}  // namespace vitreo::winapi::graphics::live_diag

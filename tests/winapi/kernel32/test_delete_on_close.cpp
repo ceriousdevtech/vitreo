@@ -9,7 +9,7 @@
 ///
 /// FileDispositionInfo previously returned TRUE while doing nothing. Callers
 /// that delete a directory and then re-check the path spin forever against an
-/// object that never disappears — Chrome's setup.exe retries the deletion of
+/// object that never disappears -- Chrome's setup.exe retries the deletion of
 /// its CR_*.tmp unpack directory in an unbounded loop, which is what this
 /// contract has to stop.
 
@@ -20,9 +20,9 @@
 #include "capsule/vfs/host_filesystem.hpp"
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/filesystem/file.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/system/ntdll/io/file.hpp>
 #include <winapi/kernel32/filesystem/file_ops.hpp>
 #include <winapi/core/marshaler.hpp>
 
@@ -123,7 +123,7 @@ TEST_F(DeleteOnCloseTest, FileDispositionRemovesFileOnClose) {
     EXPECT_EQ(set_disposition(h, true), 1u);
     EXPECT_EQ(get_last_error(), error_codes::ERROR_SUCCESS);
 
-    // Still present while the handle is open — deletion happens at last close.
+    // Still present while the handle is open -- deletion happens at last close.
     EXPECT_TRUE(std::filesystem::exists(root_ + "/sub/present.txt"));
 
     EXPECT_TRUE(files_.close_file(h));
@@ -143,7 +143,7 @@ TEST_F(DeleteOnCloseTest, FileDispositionRemovesEmptyDirectoryOnClose) {
         << "an empty directory marked for deletion must be gone after close";
 }
 
-// 3. A non-empty directory survives — Windows cannot remove it, and the guest
+// 3. A non-empty directory survives -- Windows cannot remove it, and the guest
 //    must observe that rather than a success that loses the subtree.
 TEST_F(DeleteOnCloseTest, NonEmptyDirectorySurvivesClose) {
     Handle h = files_.create_file("C:\\fulldir", DELETE_ACCESS, 0,
@@ -201,7 +201,7 @@ TEST_F(DeleteOnCloseTest, PlainCloseKeepsFile) {
 }
 
 // 8. Windows refuses to open a directory without FILE_FLAG_BACKUP_SEMANTICS,
-//    and a trailing backslash must not defeat that check — Chrome's installer
+//    and a trailing backslash must not defeat that check -- Chrome's installer
 //    opens "...\CR_XXXXX.tmp\" in exactly that form, so the delete-on-close
 //    path above is only reachable through a backup-semantics open.
 TEST_F(DeleteOnCloseTest, DirectoryOpenRequiresBackupSemantics) {
@@ -219,7 +219,7 @@ TEST_F(DeleteOnCloseTest, DirectoryOpenRequiresBackupSemantics) {
 }
 
 // FILE_RENAME_INFO on x86 is { DWORD Flags; HANDLE RootDirectory (4 bytes);
-// DWORD FileNameLength; WCHAR FileName[] } — name at offset 12 (winbase.h).
+// DWORD FileNameLength; WCHAR FileName[] } -- name at offset 12 (winbase.h).
 // The handler read the x64 layout (name at 20) for every bitness, so a 32-bit
 // SetFileInformationByHandle(FileRenameInfo) renamed to garbage or failed.
 TEST_F(DeleteOnCloseTest, FileRenameInfoUsesTheX86Layout) {

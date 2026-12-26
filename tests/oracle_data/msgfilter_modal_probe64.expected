@@ -1,0 +1,231 @@
+== x64
+foreground_is_owner=1
+== (d) CallMsgFilterW without hook
+CallMsgFilterW(code=0x1234) no hook ret=0 err=deadbeef
+CallMsgFilterW(code=MSGF_DIALOGBOX) no hook ret=0
+SetWindowsHookExW(WH_SYSMSGFILTER, hmod=NULL, tid=self) ret_nonnull=0 err=1429
+SetWindowsHookExW(WH_SYSMSGFILTER, hmod=exe, tid=self) ret_nonnull=0 err=1429
+SetWindowsHookExW(WH_SYSMSGFILTER, hmod=NULL, tid=0) ret_nonnull=0 err=1428
+SetWindowsHookExW(WH_MSGFILTER, hmod=NULL, tid=0) ret_nonnull=0 err=1428
+SetWindowsHookExW(WH_MSGFILTER, hmod=NULL, tid=bogus) ret_nonnull=0 err=87
+SetWindowsHookExW(WH_MSGFILTER, hmod=NULL, tid=self) ret_nonnull=1 err=deadbeef
+== (d) CallMsgFilterW with hook
+CallMsgFilterW(code=0x1234) hook_returns=0 ret=0 hook_calls=1 hook_code=4660
+CallMsgFilterW(code=0x1234) hook_returns=1 ret=1 hook_calls=1 hook_code=4660
+CallMsgFilterW(code=0x1234) hook_returns=7 ret=7 hook_calls=1 hook_code=4660
+CallMsgFilterW(code=0x1234) hook_returns=CallNextHookEx ret=0 hook_calls=1 hook_code=4660
+CallMsgFilterW(code=-1) hook_returns(1 for code>=0) ret=1 hook_calls=1 hook_code=65535
+CallMsgFilterW(code=-5) ret=1 hook_calls=1 hook_code=65531
+CallMsgFilterA(code=3) hook_returns=1 ret=1 hook_calls=1 hook_code=3
+plain PeekMessage/DispatchMessage loop: hook_calls=0
+== (a1) MessageBoxW, dismiss by posting IDOK to the box at 600 ms
+  fallback timer fired (first dismissal did not end the loop)
+  MessageBoxW ret=1 err=00000000
+  dismissed_by=post IDOK to box owner_timer1_ticks=>0(33) thread_timer_calls=>0 posted_owner_WM_APP+2 dispatched=1 left_in_queue=0 posted_thread_WM_APP+1 left_in_queue=0
+  owner WM_ENTERIDLE dialogbox=0 menu=0 other=0 WM_CANCELMODE=1 WM_ENTERMENULOOP=0 WM_EXITMENULOOP=0 WM_INITMENUPOPUP=0 WM_MENUSELECT=0
+  hook calls=78 distinct=9
+  hook code=0 msg=8001 WM_APP+1(thread) hwnd=NULL count=1(1)
+  hook code=0 msg=8002 WM_APP+2(owner) hwnd=owner count=1(1)
+  hook code=0 msg=031f WM_DWMNCRENDERINGCHANGED hwnd=#32770 count=1(1)
+  hook code=0 msg=0060 0x60 hwnd=SystemUserAdapterWindowClass count=>1(2)
+  hook code=0 msg=0113 WM_TIMER hwnd=owner count=>1(35)
+  hook code=0 msg=0113 WM_TIMER hwnd=NULL count=>1(35)
+  hook code=0 msg=0113 WM_TIMER hwnd=MSCTFIME UI count=1(1)
+  hook code=0 msg=0111 WM_COMMAND hwnd=#32770 count=1(1)
+  hook code=0 msg=0100 WM_KEYDOWN hwnd=#32770 count=1(1)
+== (a2) MessageBoxW, hook returns 1 for owner WM_TIMER id 1
+  fallback timer fired (first dismissal did not end the loop)
+  MessageBoxW ret=1
+  dismissed_by=post IDOK to box owner_timer1_ticks=0(0) thread_timer_calls=>0 posted_owner_WM_APP+2 dispatched=1 left_in_queue=0 posted_thread_WM_APP+1 left_in_queue=0
+  owner WM_ENTERIDLE dialogbox=0 menu=0 other=0 WM_CANCELMODE=1 WM_ENTERMENULOOP=0 WM_EXITMENULOOP=0 WM_INITMENUPOPUP=0 WM_MENUSELECT=0
+  hook calls=79 distinct=9
+  hook code=0 msg=8001 WM_APP+1(thread) hwnd=NULL count=1(1)
+  hook code=0 msg=8002 WM_APP+2(owner) hwnd=owner count=1(1)
+  hook code=0 msg=031f WM_DWMNCRENDERINGCHANGED hwnd=#32770 count=1(1)
+  hook code=0 msg=0060 0x60 hwnd=SystemUserAdapterWindowClass count=>1(2)
+  hook code=0 msg=0113 WM_TIMER hwnd=NULL count=>1(36)
+  hook code=0 msg=0113 WM_TIMER hwnd=owner count=>1(35)
+  hook code=0 msg=0113 WM_TIMER hwnd=MSCTFIME UI count=1(1)
+  hook code=0 msg=0111 WM_COMMAND hwnd=#32770 count=1(1)
+  hook code=0 msg=0100 WM_KEYDOWN hwnd=#32770 count=1(1)
+== (a3) MessageBoxW, hook returns 1 for WM_APP+2
+  MessageBoxW ret=1
+  dismissed_by=post IDOK to box owner_timer1_ticks=>0(9) thread_timer_calls=>0 posted_owner_WM_APP+2 dispatched=0 left_in_queue=0 posted_thread_WM_APP+1 left_in_queue=0
+  owner WM_ENTERIDLE dialogbox=0 menu=0 other=0 WM_CANCELMODE=1 WM_ENTERMENULOOP=0 WM_EXITMENULOOP=0 WM_INITMENUPOPUP=0 WM_MENUSELECT=0
+  hook calls=29 distinct=8
+  hook code=0 msg=8001 WM_APP+1(thread) hwnd=NULL count=1(1)
+  hook code=0 msg=8002 WM_APP+2(owner) hwnd=owner count=1(1)
+  hook code=0 msg=031f WM_DWMNCRENDERINGCHANGED hwnd=#32770 count=1(1)
+  hook code=0 msg=0060 0x60 hwnd=SystemUserAdapterWindowClass count=>1(2)
+  hook code=0 msg=0113 WM_TIMER hwnd=NULL count=>1(12)
+  hook code=0 msg=0113 WM_TIMER hwnd=owner count=>1(10)
+  hook code=0 msg=0113 WM_TIMER hwnd=MSCTFIME UI count=1(1)
+  hook code=0 msg=0111 WM_COMMAND hwnd=#32770 count=1(1)
+== (a4) MessageBoxW owner=NULL (MB_TASKMODAL)
+  fallback timer fired (first dismissal did not end the loop)
+  MessageBoxW ret=1
+  dismissed_by=post IDOK to box owner_timer1_ticks=>0(33) thread_timer_calls=>0 posted_owner_WM_APP+2 dispatched=1 left_in_queue=0 posted_thread_WM_APP+1 left_in_queue=0
+  owner WM_ENTERIDLE dialogbox=0 menu=0 other=0 WM_CANCELMODE=1 WM_ENTERMENULOOP=0 WM_EXITMENULOOP=0 WM_INITMENUPOPUP=0 WM_MENUSELECT=0
+  hook calls=80 distinct=10
+  hook code=0 msg=8001 WM_APP+1(thread) hwnd=NULL count=1(1)
+  hook code=0 msg=8002 WM_APP+2(owner) hwnd=owner count=1(1)
+  hook code=0 msg=031f WM_DWMNCRENDERINGCHANGED hwnd=#32770 count=1(1)
+  hook code=0 msg=0060 0x60 hwnd=SystemUserAdapterWindowClass count=>1(3)
+  hook code=0 msg=c0ed  hwnd=#32770 count=1(1)
+  hook code=0 msg=0113 WM_TIMER hwnd=NULL count=>1(35)
+  hook code=0 msg=0113 WM_TIMER hwnd=owner count=>1(35)
+  hook code=0 msg=0113 WM_TIMER hwnd=MSCTFIME UI count=1(1)
+  hook code=0 msg=0111 WM_COMMAND hwnd=#32770 count=1(1)
+  hook code=0 msg=0100 WM_KEYDOWN hwnd=#32770 count=1(1)
+== (b1) TrackPopupMenu, EndMenu from owner timer at 600 ms
+  TrackPopupMenu ret=1 err=00000000
+  dismissed_by=EndMenu owner_timer1_ticks=>0(9) thread_timer_calls=>0 posted_owner_WM_APP+2 dispatched=1 left_in_queue=0 posted_thread_WM_APP+1 left_in_queue=0
+  owner WM_ENTERIDLE dialogbox=0 menu=1 other=0 WM_CANCELMODE=0 WM_ENTERMENULOOP=1 WM_EXITMENULOOP=1 WM_INITMENUPOPUP=1 WM_MENUSELECT=>0
+  hook calls=30 distinct=10
+  hook code=2 msg=8001 WM_APP+1(thread) hwnd=NULL count=1(1)
+  hook code=2 msg=8002 WM_APP+2(owner) hwnd=owner count=1(1)
+  hook code=2 msg=0060 0x60 hwnd=SystemUserAdapterWindowClass count=1(1)
+  hook code=2 msg=000f WM_PAINT hwnd=#32768 count=1(1)
+  hook code=2 msg=0200 WM_MOUSEMOVE hwnd=owner count=>1(2)
+  hook code=2 msg=0113 WM_TIMER hwnd=owner count=>1(10)
+  hook code=2 msg=0113 WM_TIMER hwnd=NULL count=>1(11)
+  hook code=2 msg=0113 WM_TIMER hwnd=MSCTFIME UI count=1(1)
+  hook code=2 msg=01f3 MN_0x1F3(EndMenu) hwnd=#32768 count=1(1)
+  hook code=2 msg=011f WM_MENUSELECT hwnd=owner count=1(1)
+== (b2) TrackPopupMenu, post WM_CANCELMODE to owner at 600 ms
+  TrackPopupMenu ret=1
+  dismissed_by=post WM_CANCELMODE to owner owner_timer1_ticks=>0(9) thread_timer_calls=>0 posted_owner_WM_APP+2 dispatched=1 left_in_queue=0 posted_thread_WM_APP+1 left_in_queue=0
+  owner WM_ENTERIDLE dialogbox=0 menu=1 other=0 WM_CANCELMODE=1 WM_ENTERMENULOOP=1 WM_EXITMENULOOP=1 WM_INITMENUPOPUP=1 WM_MENUSELECT=>0
+  hook calls=27 distinct=8
+  hook code=2 msg=8001 WM_APP+1(thread) hwnd=NULL count=1(1)
+  hook code=2 msg=8002 WM_APP+2(owner) hwnd=owner count=1(1)
+  hook code=2 msg=000f WM_PAINT hwnd=#32768 count=1(1)
+  hook code=2 msg=0200 WM_MOUSEMOVE hwnd=owner count=>1(2)
+  hook code=2 msg=0113 WM_TIMER hwnd=NULL count=>1(10)
+  hook code=2 msg=0113 WM_TIMER hwnd=owner count=>1(10)
+  hook code=2 msg=001f WM_CANCELMODE hwnd=owner count=1(1)
+  hook code=2 msg=011f WM_MENUSELECT hwnd=owner count=1(1)
+== (b3) TrackPopupMenu, post WM_KEYDOWN VK_ESCAPE to #32768 at 600 ms
+  TrackPopupMenu ret=1
+  dismissed_by=post VK_ESCAPE to #32768 owner_timer1_ticks=>0(9) thread_timer_calls=>0 posted_owner_WM_APP+2 dispatched=1 left_in_queue=0 posted_thread_WM_APP+1 left_in_queue=0
+  owner WM_ENTERIDLE dialogbox=0 menu=1 other=0 WM_CANCELMODE=0 WM_ENTERMENULOOP=1 WM_EXITMENULOOP=1 WM_INITMENUPOPUP=1 WM_MENUSELECT=>0
+  hook calls=27 distinct=8
+  hook code=2 msg=8001 WM_APP+1(thread) hwnd=NULL count=1(1)
+  hook code=2 msg=8002 WM_APP+2(owner) hwnd=owner count=1(1)
+  hook code=2 msg=000f WM_PAINT hwnd=#32768 count=1(1)
+  hook code=2 msg=0200 WM_MOUSEMOVE hwnd=owner count=>1(2)
+  hook code=2 msg=0113 WM_TIMER hwnd=NULL count=>1(10)
+  hook code=2 msg=0113 WM_TIMER hwnd=owner count=>1(10)
+  hook code=2 msg=0100 WM_KEYDOWN hwnd=#32768 count=1(1)
+  hook code=2 msg=011f WM_MENUSELECT hwnd=owner count=1(1)
+== (b4) TrackPopupMenu TPM_RETURNCMD, post DOWN,DOWN,RETURN to #32768 at 600 ms
+  TrackPopupMenu(TPM_RETURNCMD) ret=102
+  dismissed_by=post DOWN,DOWN,RETURN to #32768 owner_timer1_ticks=>0(9) thread_timer_calls=>0 posted_owner_WM_APP+2 dispatched=1 left_in_queue=0 posted_thread_WM_APP+1 left_in_queue=0
+  owner WM_ENTERIDLE dialogbox=0 menu=1 other=0 WM_CANCELMODE=0 WM_ENTERMENULOOP=1 WM_EXITMENULOOP=1 WM_INITMENUPOPUP=1 WM_MENUSELECT=>0
+  hook calls=30 distinct=8
+  hook code=2 msg=8001 WM_APP+1(thread) hwnd=NULL count=1(1)
+  hook code=2 msg=8002 WM_APP+2(owner) hwnd=owner count=1(1)
+  hook code=2 msg=000f WM_PAINT hwnd=#32768 count=1(1)
+  hook code=2 msg=0200 WM_MOUSEMOVE hwnd=owner count=>1(2)
+  hook code=2 msg=0113 WM_TIMER hwnd=NULL count=>1(9)
+  hook code=2 msg=0113 WM_TIMER hwnd=owner count=>1(10)
+  hook code=2 msg=0100 WM_KEYDOWN hwnd=#32768 count=>1(3)
+  hook code=2 msg=011f WM_MENUSELECT hwnd=owner count=>1(3)
+== (b5) TrackPopupMenu, hook returns 1 for owner WM_TIMER id 1, EndMenu at 600 ms
+  TrackPopupMenu ret=1
+  dismissed_by=EndMenu owner_timer1_ticks=0(0) thread_timer_calls=>0 posted_owner_WM_APP+2 dispatched=1 left_in_queue=0 posted_thread_WM_APP+1 left_in_queue=0
+  owner WM_ENTERIDLE dialogbox=0 menu=1 other=0 WM_CANCELMODE=0 WM_ENTERMENULOOP=1 WM_EXITMENULOOP=1 WM_INITMENUPOPUP=1 WM_MENUSELECT=>0
+  hook calls=26 distinct=8
+  hook code=2 msg=8001 WM_APP+1(thread) hwnd=NULL count=1(1)
+  hook code=2 msg=8002 WM_APP+2(owner) hwnd=owner count=1(1)
+  hook code=2 msg=000f WM_PAINT hwnd=#32768 count=1(1)
+  hook code=2 msg=0200 WM_MOUSEMOVE hwnd=owner count=>1(2)
+  hook code=2 msg=0113 WM_TIMER hwnd=owner count=>1(10)
+  hook code=2 msg=0113 WM_TIMER hwnd=NULL count=>1(9)
+  hook code=2 msg=01f3 MN_0x1F3(EndMenu) hwnd=#32768 count=1(1)
+  hook code=2 msg=011f WM_MENUSELECT hwnd=owner count=1(1)
+== (b6) TrackPopupMenu, hook returns 1 for every message (code>=0), EndMenu at 600 ms
+  TrackPopupMenu ret=1
+  dismissed_by=EndMenu owner_timer1_ticks=0(0) thread_timer_calls=0 posted_owner_WM_APP+2 dispatched=0 left_in_queue=0 posted_thread_WM_APP+1 left_in_queue=0
+  owner WM_ENTERIDLE dialogbox=0 menu=1 other=0 WM_CANCELMODE=0 WM_ENTERMENULOOP=1 WM_EXITMENULOOP=1 WM_INITMENUPOPUP=1 WM_MENUSELECT=0
+  hook calls=27 distinct=8
+  hook code=2 msg=8001 WM_APP+1(thread) hwnd=NULL count=1(1)
+  hook code=2 msg=8002 WM_APP+2(owner) hwnd=owner count=1(1)
+  hook code=2 msg=000f WM_PAINT hwnd=#32768 count=1(1)
+  hook code=2 msg=0200 WM_MOUSEMOVE hwnd=owner count=>1(2)
+  hook code=2 msg=0113 WM_TIMER hwnd=NULL count=>1(10)
+  hook code=2 msg=0113 WM_TIMER hwnd=owner count=>1(10)
+  hook code=2 msg=01f3 MN_0x1F3(EndMenu) hwnd=#32768 count=1(1)
+  hook code=2 msg=011f WM_MENUSELECT hwnd=owner count=1(1)
+== (c1) DialogBoxIndirectParamW, EndDialog(42) on the dialog's 10th 60 ms timer tick
+  DialogBoxIndirectParamW ret=42 err=00000000
+  dismissed_by=EndDialog(42) from dialog timer owner_timer1_ticks=>0(9) thread_timer_calls=>0 posted_owner_WM_APP+2 dispatched=1 left_in_queue=0 posted_thread_WM_APP+1 left_in_queue=0
+  owner WM_ENTERIDLE dialogbox=1 menu=0 other=0 WM_CANCELMODE=1 WM_ENTERMENULOOP=0 WM_EXITMENULOOP=0 WM_INITMENUPOPUP=0 WM_MENUSELECT=0
+  hook calls=36 distinct=8
+  hook code=0 msg=8001 WM_APP+1(thread) hwnd=NULL count=1(1)
+  hook code=0 msg=8002 WM_APP+2(owner) hwnd=owner count=1(1)
+  hook code=0 msg=031f WM_DWMNCRENDERINGCHANGED hwnd=#32770 count=1(1)
+  hook code=0 msg=0060 0x60 hwnd=SystemUserAdapterWindowClass count=1(1)
+  hook code=0 msg=0113 WM_TIMER hwnd=NULL count=>1(12)
+  hook code=0 msg=0113 WM_TIMER hwnd=#32770 count=>1(10)
+  hook code=0 msg=0113 WM_TIMER hwnd=owner count=>1(9)
+  hook code=0 msg=0113 WM_TIMER hwnd=MSCTFIME UI count=1(1)
+== (c2) DialogBoxIndirectParamW, post IDCANCEL from owner timer at 600 ms
+  DialogBoxIndirectParamW ret=99
+  dismissed_by=post IDCANCEL to dialog owner_timer1_ticks=>0(9) thread_timer_calls=>0 posted_owner_WM_APP+2 dispatched=1 left_in_queue=0 posted_thread_WM_APP+1 left_in_queue=0
+  owner WM_ENTERIDLE dialogbox=1 menu=0 other=0 WM_CANCELMODE=1 WM_ENTERMENULOOP=0 WM_EXITMENULOOP=0 WM_INITMENUPOPUP=0 WM_MENUSELECT=0
+  hook calls=37 distinct=9
+  hook code=0 msg=8001 WM_APP+1(thread) hwnd=NULL count=1(1)
+  hook code=0 msg=8002 WM_APP+2(owner) hwnd=owner count=1(1)
+  hook code=0 msg=031f WM_DWMNCRENDERINGCHANGED hwnd=#32770 count=1(1)
+  hook code=0 msg=0060 0x60 hwnd=SystemUserAdapterWindowClass count=1(1)
+  hook code=0 msg=0113 WM_TIMER hwnd=NULL count=>1(12)
+  hook code=0 msg=0113 WM_TIMER hwnd=#32770 count=>1(9)
+  hook code=0 msg=0113 WM_TIMER hwnd=owner count=>1(10)
+  hook code=0 msg=0113 WM_TIMER hwnd=MSCTFIME UI count=1(1)
+  hook code=0 msg=0111 WM_COMMAND hwnd=#32770 count=1(1)
+== (c3) DialogBoxIndirectParamW, hook returns 1 for every message, owner timer posts IDCANCEL at 600 ms
+  DialogBoxIndirectParamW ret=99
+  dismissed_by=post IDCANCEL to dialog owner_timer1_ticks=0(0) thread_timer_calls=0 posted_owner_WM_APP+2 dispatched=0 left_in_queue=0 posted_thread_WM_APP+1 left_in_queue=0
+  owner WM_ENTERIDLE dialogbox=1 menu=0 other=0 WM_CANCELMODE=1 WM_ENTERMENULOOP=0 WM_EXITMENULOOP=0 WM_INITMENUPOPUP=0 WM_MENUSELECT=0
+  hook calls=41 distinct=9
+  hook code=0 msg=8001 WM_APP+1(thread) hwnd=NULL count=1(1)
+  hook code=0 msg=8002 WM_APP+2(owner) hwnd=owner count=1(1)
+  hook code=0 msg=031f WM_DWMNCRENDERINGCHANGED hwnd=#32770 count=1(1)
+  hook code=0 msg=0060 0x60 hwnd=SystemUserAdapterWindowClass count=1(1)
+  hook code=0 msg=0113 WM_TIMER hwnd=NULL count=>1(16)
+  hook code=0 msg=0113 WM_TIMER hwnd=#32770 count=>1(9)
+  hook code=0 msg=0113 WM_TIMER hwnd=owner count=>1(10)
+  hook code=0 msg=0113 WM_TIMER hwnd=MSCTFIME UI count=1(1)
+  hook code=0 msg=0111 WM_COMMAND hwnd=#32770 count=1(1)
+== (c4) modeless dialog: IsDialogMessageW on posted messages
+  IsDialogMessageW messages=7 handled=4
+  dismissed_by=- owner_timer1_ticks=0(0) thread_timer_calls=0 posted_owner_WM_APP+2 dispatched=1 left_in_queue=0 posted_thread_WM_APP+1 left_in_queue=0
+  owner WM_ENTERIDLE dialogbox=0 menu=0 other=0 WM_CANCELMODE=0 WM_ENTERMENULOOP=0 WM_EXITMENULOOP=0 WM_INITMENUPOPUP=0 WM_MENUSELECT=0
+  hook calls=7 distinct=7
+  hook code=0 msg=8001 WM_APP+1(thread) hwnd=NULL count=1(1)
+  hook code=0 msg=8002 WM_APP+2(owner) hwnd=owner count=1(1)
+  hook code=0 msg=031f WM_DWMNCRENDERINGCHANGED hwnd=#32770 count=1(1)
+  hook code=0 msg=8005 WM_APP+5 hwnd=child:Button@#32770 count=1(1)
+  hook code=0 msg=0100 WM_KEYDOWN hwnd=child:Button@#32770 count=1(1)
+  hook code=0 msg=8005 WM_APP+5 hwnd=#32770 count=1(1)
+  hook code=0 msg=0060 0x60 hwnd=SystemUserAdapterWindowClass count=1(1)
+== (e) SCROLLBAR arrow tracking: WM_LBUTTONDOWN on left arrow, owner timer posts WM_LBUTTONUP at 600 ms
+  WM_LBUTTONDOWN returned 0 pos=0
+  dismissed_by=post WM_LBUTTONUP to scrollbar owner_timer1_ticks=>0(9) thread_timer_calls=>0 posted_owner_WM_APP+2 dispatched=1 left_in_queue=0 posted_thread_WM_APP+1 left_in_queue=0
+  owner WM_ENTERIDLE dialogbox=0 menu=0 other=0 WM_CANCELMODE=0 WM_ENTERMENULOOP=0 WM_EXITMENULOOP=0 WM_INITMENUPOPUP=0 WM_MENUSELECT=0
+  hook calls=31 distinct=11
+  hook code=5 msg=8001 WM_APP+1(thread) hwnd=NULL count=1(1)
+  hook code=5 msg=8002 WM_APP+2(owner) hwnd=owner count=1(1)
+  hook code=5 msg=000f WM_PAINT hwnd=owner count=1(1)
+  hook code=5 msg=000f WM_PAINT hwnd=child:ScrollBar@owner count=1(1)
+  hook code=5 msg=0060 0x60 hwnd=SystemUserAdapterWindowClass count=1(1)
+  hook code=5 msg=0113 WM_TIMER hwnd=NULL count=>1(12)
+  hook code=5 msg=0200 WM_MOUSEMOVE hwnd=child:ScrollBar@owner count=1(1)
+  hook code=5 msg=0113 WM_TIMER hwnd=owner count=>1(10)
+  hook code=5 msg=0113 WM_TIMER hwnd=MSCTFIME UI count=1(1)
+  hook code=5 msg=0118 WM_SYSTIMER hwnd=child:ScrollBar@owner count=1(1)
+  hook code=5 msg=0202 WM_LBUTTONUP hwnd=child:ScrollBar@owner count=1(1)
+UnhookWindowsHookEx ret=1
+CallMsgFilterW after unhook ret=0 hook_calls=0
+done

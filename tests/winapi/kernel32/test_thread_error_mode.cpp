@@ -12,8 +12,8 @@
 ///     - SEM_NOALIGNMENTFAULTEXCEPT (0x0004) is process-wide only: passing it
 ///       fails with ERROR_INVALID_PARAMETER and leaves the mode unchanged
 ///     - lpOldMode is optional and receives the previous thread error mode
-///   DWORD GetThreadErrorMode(void) — the calling thread's mode, never fails
-///   UINT  GetErrorMode(void)       — the process mode, never fails
+///   DWORD GetThreadErrorMode(void) -- the calling thread's mode, never fails
+///   UINT  GetErrorMode(void)       -- the process mode, never fails
 ///   The thread mode defaults to the process mode set by SetErrorMode and,
 ///   once overridden, is per-thread: it does not change the process mode.
 
@@ -23,7 +23,7 @@
 #include "core/memory/guest_memory.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>

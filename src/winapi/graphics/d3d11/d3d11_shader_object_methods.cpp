@@ -48,7 +48,7 @@
 #include <unistd.h>
 #include <mach/mach_time.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 namespace {
 
@@ -69,8 +69,8 @@ constexpr GuidBytes IID_ID3D11INPUTLAYOUT{
 
 void D3D11Manager::impl_VertexShaderMethod(Marshaler& m, usize slot) {
     const GuestAddr self = m.arg_ptr(0);
-    auto it = m_vertex_shaders.find(self);
-    if (it == m_vertex_shaders.end()) {
+    auto it = m_vertex_shaders.find_live(self);
+    if (it == nullptr) {
         m.set_return(slot == 1 || slot == 2 ? 0 : d3d11::E_INVALIDARG);
         return;
     }
@@ -114,7 +114,7 @@ void D3D11Manager::impl_VertexShaderMethod(Marshaler& m, usize slot) {
         return;
     case 3: {
         const GuestAddr device_out = m.arg_ptr(1);
-        auto device = m_devices.find(it->second.device_owner);
+        auto device = m_devices.find(it->device_owner);
         if (device_out != 0 && device != m_devices.end()) {
             (void)add_ref(device->second.device_interface);
             if (m.write_ptr(device_out,
@@ -126,13 +126,13 @@ void D3D11Manager::impl_VertexShaderMethod(Marshaler& m, usize slot) {
         return;
     }
     case 4:
-        m.set_return(get_private_data(m, it->second.private_data));
+        m.set_return(get_private_data(m, it->private_data));
         return;
     case 5:
-        m.set_return(set_private_data(m, it->second.private_data));
+        m.set_return(set_private_data(m, it->private_data));
         return;
     case 6:
-        m.set_return(set_private_data_interface(m, it->second.private_data));
+        m.set_return(set_private_data_interface(m, it->private_data));
         return;
     default:
         m.set_return(d3d11::E_NOTIMPL);
@@ -142,8 +142,8 @@ void D3D11Manager::impl_VertexShaderMethod(Marshaler& m, usize slot) {
 
 void D3D11Manager::impl_PixelShaderMethod(Marshaler& m, usize slot) {
     const GuestAddr self = m.arg_ptr(0);
-    auto it = m_pixel_shaders.find(self);
-    if (it == m_pixel_shaders.end()) {
+    auto it = m_pixel_shaders.find_live(self);
+    if (it == nullptr) {
         m.set_return(slot == 1 || slot == 2 ? 0 : d3d11::E_INVALIDARG);
         return;
     }
@@ -187,7 +187,7 @@ void D3D11Manager::impl_PixelShaderMethod(Marshaler& m, usize slot) {
         return;
     case 3: {
         const GuestAddr device_out = m.arg_ptr(1);
-        auto device = m_devices.find(it->second.device_owner);
+        auto device = m_devices.find(it->device_owner);
         if (device_out != 0 && device != m_devices.end()) {
             (void)add_ref(device->second.device_interface);
             if (m.write_ptr(device_out,
@@ -199,13 +199,13 @@ void D3D11Manager::impl_PixelShaderMethod(Marshaler& m, usize slot) {
         return;
     }
     case 4:
-        m.set_return(get_private_data(m, it->second.private_data));
+        m.set_return(get_private_data(m, it->private_data));
         return;
     case 5:
-        m.set_return(set_private_data(m, it->second.private_data));
+        m.set_return(set_private_data(m, it->private_data));
         return;
     case 6:
-        m.set_return(set_private_data_interface(m, it->second.private_data));
+        m.set_return(set_private_data_interface(m, it->private_data));
         return;
     default:
         m.set_return(d3d11::E_NOTIMPL);
@@ -215,8 +215,8 @@ void D3D11Manager::impl_PixelShaderMethod(Marshaler& m, usize slot) {
 
 void D3D11Manager::impl_ComputeShaderMethod(Marshaler& m, usize slot) {
     const GuestAddr self = m.arg_ptr(0);
-    auto it = m_compute_shaders.find(self);
-    if (it == m_compute_shaders.end()) {
+    auto it = m_compute_shaders.find_live(self);
+    if (it == nullptr) {
         m.set_return(slot == 1 || slot == 2 ? 0 : d3d11::E_INVALIDARG);
         return;
     }
@@ -253,7 +253,7 @@ void D3D11Manager::impl_ComputeShaderMethod(Marshaler& m, usize slot) {
         return;
     case 3: {
         const GuestAddr device_out = m.arg_ptr(1);
-        auto device = m_devices.find(it->second.device_owner);
+        auto device = m_devices.find(it->device_owner);
         if (device_out != 0 && device != m_devices.end()) {
             (void)add_ref(device->second.device_interface);
             if (m.write_ptr(device_out, device->second.device_interface).is_err()) {
@@ -264,13 +264,13 @@ void D3D11Manager::impl_ComputeShaderMethod(Marshaler& m, usize slot) {
         return;
     }
     case 4:
-        m.set_return(get_private_data(m, it->second.private_data));
+        m.set_return(get_private_data(m, it->private_data));
         return;
     case 5:
-        m.set_return(set_private_data(m, it->second.private_data));
+        m.set_return(set_private_data(m, it->private_data));
         return;
     case 6:
-        m.set_return(set_private_data_interface(m, it->second.private_data));
+        m.set_return(set_private_data_interface(m, it->private_data));
         return;
     default:
         m.set_return(d3d11::E_NOTIMPL);
@@ -280,8 +280,8 @@ void D3D11Manager::impl_ComputeShaderMethod(Marshaler& m, usize slot) {
 
 void D3D11Manager::impl_InputLayoutMethod(Marshaler& m, usize slot) {
     const GuestAddr self = m.arg_ptr(0);
-    auto it = m_input_layouts.find(self);
-    if (it == m_input_layouts.end()) {
+    auto it = m_input_layouts.find_live(self);
+    if (it == nullptr) {
         m.set_return(slot == 1 || slot == 2 ? 0 : d3d11::E_INVALIDARG);
         return;
     }
@@ -325,7 +325,7 @@ void D3D11Manager::impl_InputLayoutMethod(Marshaler& m, usize slot) {
         return;
     case 3: {
         const GuestAddr device_out = m.arg_ptr(1);
-        auto device = m_devices.find(it->second.device_owner);
+        auto device = m_devices.find(it->device_owner);
         if (device_out != 0 && device != m_devices.end()) {
             (void)add_ref(device->second.device_interface);
             if (m.write_ptr(device_out,
@@ -337,13 +337,13 @@ void D3D11Manager::impl_InputLayoutMethod(Marshaler& m, usize slot) {
         return;
     }
     case 4:
-        m.set_return(get_private_data(m, it->second.private_data));
+        m.set_return(get_private_data(m, it->private_data));
         return;
     case 5:
-        m.set_return(set_private_data(m, it->second.private_data));
+        m.set_return(set_private_data(m, it->private_data));
         return;
     case 6:
-        m.set_return(set_private_data_interface(m, it->second.private_data));
+        m.set_return(set_private_data_interface(m, it->private_data));
         return;
     default:
         m.set_return(d3d11::E_NOTIMPL);
@@ -372,4 +372,4 @@ std::string d3d11_input_layout_method_export_name(usize slot) {
     return name;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

@@ -243,6 +243,44 @@ TEST_F(UavCounterTest, CountersBindInFirstUseOrderNotByRegister) {
     }
 }
 
+TEST_F(UavCounterTest, CompactDispatchBindsCounterSlotsAtNonzeroOffsets) {
+    constexpr unsigned kUpSlot = BACKEND_UAV_COUNTER_BUFFER_BASE;
+    constexpr unsigned kDownSlot = kUpSlot + 2;
+    static_assert(kDownSlot < BACKEND_MAX_COMPUTE_BUFFERS);
+    BackendComputePipelineDesc pd{};
+    pd.compute_entry_point = "main0";
+    pd.compute_shader_msl =
+        "#include <metal_stdlib>\nusing namespace metal;\n"
+        "kernel void main0(device atomic_uint* up [[buffer(" + std::to_string(kUpSlot) +
+        ")]], device atomic_uint* down [[buffer(" + std::to_string(kDownSlot) + ")]]) {\n"
+        "    atomic_fetch_add_explicit(up, 1u, memory_order_relaxed);\n"
+        "    atomic_fetch_sub_explicit(down, 1u, memory_order_relaxed);\n}\n";
+    pd.cache_key = 0xC0DE0005u;
+    auto pipeline = device().create_compute_pipeline(pd);
+    ASSERT_TRUE(pipeline && pipeline->valid());
+
+    // Two high flat bindings with an unbound slot between them refer to the
+    // same buffer at distinct aligned offsets.
+    constexpr u32 kUpWord = 1024;
+    constexpr u32 kDownWord = 2048;
+    std::vector<u32> expected(kDownWord + 2, kSentinel);
+    expected[kUpWord] = 2;
+    expected[kDownWord] = kThreads + 2;
+    auto counters = buffer(expected);
+    ASSERT_TRUE(counters);
+    BackendDispatchCall call{};
+    call.buffers[kUpSlot] = counters.get();
+    call.buffers[kDownSlot] = counters.get();
+    call.buffer_offsets[kUpSlot] = kUpWord * sizeof(u32);
+    call.buffer_offsets[kDownSlot] = kDownWord * sizeof(u32);
+    call.flat_uav_counter_span = kDownSlot - BACKEND_UAV_COUNTER_BUFFER_BASE + 1;
+    dispatch(pipeline.get(), call);
+
+    expected[kUpWord] = kThreads + 2;
+    expected[kDownWord] = 2;
+    EXPECT_EQ(read_words(counters.get(), static_cast<u32>(expected.size())), expected);
+}
+
 TEST_F(UavCounterTest, PixelShaderAppendsOncePerFragment) {
     const auto container =
         parse_dxbc(uav_counter_ps_main, sizeof(uav_counter_ps_main));

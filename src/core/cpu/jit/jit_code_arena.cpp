@@ -4,8 +4,11 @@
 // depends on fault-range registration, never on compiler or emitter state.
 
 #include "jit_code_arena.hpp"
+#include "platform/host_bulk_mapping.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 #include "linear_fault.hpp"
 #include "stencils.hpp"
+#include "jit_shared_body.hpp"
 #include "core/memory/jit_region_registry.hpp"
 #include "core/memory/host_memory_floor.hpp"
 
@@ -16,11 +19,13 @@
 #include <sys/mman.h>
 #include <pthread.h>
 #include <libkern/OSCacheControl.h>
+#include "core/base/status_log.hpp"
 
 namespace vitreo::cpu::jit {
 
 // Static member definitions for the shared arena.
-JitCodeArena::RetirementObserver JitCodeArena::s_retirement_observer = nullptr;
+std::atomic<JitCodeArena::RetirementObserver> JitCodeArena::s_retirement_observer{nullptr};
+std::atomic<JitCodeArena::RetirementMaintenance> JitCodeArena::s_retirement_maintenance{nullptr};
 std::once_flag    JitCodeArena::s_arena_init_flag;
 void*             JitCodeArena::s_arena_reservation = nullptr;
 usize             JitCodeArena::s_arena_total = 0;
@@ -33,7 +38,7 @@ u32               JitCodeArena::s_arena_chunk_shift = 0;
 usize             JitCodeArena::s_arena_chunk_count = 0;
 usize             JitCodeArena::s_arena_soft_budget = 0;
 std::unique_ptr<JitCodeArena::ArenaChunk[]> JitCodeArena::s_arena_chunks;
-std::mutex        JitCodeArena::s_arena_chunk_mutex;
+JitLeafLock       JitCodeArena::s_arena_chunk_mutex;
 std::atomic<usize> JitCodeArena::s_arena_available{0};
 std::atomic<usize> JitCodeArena::s_arena_pending_count{0};
 std::atomic<usize> JitCodeArena::s_arena_used_total{0};
@@ -48,6 +53,10 @@ u64                JitCodeArena::s_round_retired_bytes = 0;
 u64                JitCodeArena::s_thrash_evaluated_seq = 0;
 u32                JitCodeArena::s_thrash_streak = 0;
 std::atomic<usize> JitCodeArena::s_soft_learned{0};
+std::atomic<bool> JitCodeArena::s_in_focus{false};
+std::atomic<bool> JitCodeArena::s_behind_game{false};
+std::atomic<usize> JitCodeArena::s_behind_learned{0};
+std::atomic<u64> JitCodeArena::s_behind_generation{0};
 std::atomic<u32>   JitCodeArena::s_soft_raises{0};
 std::mutex         JitCodeArena::s_arena_reclaim_mutex;
 std::atomic<u64>   JitCodeArena::s_arena_generation{0};
@@ -62,25 +71,25 @@ std::atomic<u32>   JitCodeArena::s_arena_drain_failures{0};
 std::atomic<u64>   JitCodeArena::s_arena_gate_abandons{0};
 
 namespace {
+// Protected by the chunk mutex. A retired generation keeps its credit until
+// memo maintenance releases its indexed records, independently of the
+// native epoch that controls physical chunk reuse.
+usize g_live_arena_generations = 0;
+std::atomic<usize> g_pending_memo_retirements{0};
 // Fixed at image startup so an A/B runs both retirement policies from one
 // binary: set, a soft-budget round retires only enough for the next chunk.
 const bool g_env_arena_retire_one =
-    std::getenv("VITREO_JIT_ARENA_RETIRE_ONE") != nullptr;
+    switches::core_jit::jit_arena_retire_one.enabled();
 
 // Same initial-exec model as GuestMemory's TLB: default TLS was
 // _tlv_get_addr on every execute() / thread_holds() during a long walk.
 //
-// All per-thread fields live in ONE thread_local object on purpose.
+// All per-thread fields live in one thread_local object on purpose.
 // Darwin resolves each distinct thread_local through its own TLV descriptor
 // call, so separate variables cost one indirect call each on a path that runs
 // per dispatched block; one trivially-destructible, constant-initialised
 // struct costs a single lookup and then plain offsets.
-struct ArenaLeaseTls {
-    u32 lease_depth;      // Nested lease count (thread_holds()).
-    u32 allocator_depth;  // Nested arena-allocator count.
-    i32 slot;             // Owned occupancy shard, or a kArenaSlot* sentinel.
-    u64 epoch;            // Epoch currently published in the shard.
-};
+using ArenaLeaseTls = JitCodeArena::ArenaReadLease::ThreadState;
 constexpr i32 kArenaSlotUnassigned = -1;
 constexpr i32 kArenaSlotOverflow   = -2;
 thread_local __attribute__((tls_model("initial-exec")))
@@ -133,7 +142,7 @@ constexpr usize kArenaLeaseWords = kArenaLeaseSlots / 64;
 std::atomic<u64> g_arena_lease_claimed[kArenaLeaseWords];
 
 // Threads that could not claim a slot (more than kArenaLeaseSlots live JIT
-// threads at once) fall back to a shared counter. Correct, just contended —
+// threads at once) fall back to a shared counter. Correct, just contended --
 // and it keeps the drain exact rather than approximate. An overflow holder
 // publishes no epoch, so while it is non-zero no pending chunk is freed by
 // the epoch rule (the gate fallback still frees once it drains).
@@ -261,27 +270,16 @@ bool JitCodeArena::ArenaReadLease::thread_holds() noexcept {
     return t_arena_lease.lease_depth != 0;
 }
 
-void* JitCodeArena::ArenaReadLease::thread_state() noexcept {
+JitCodeArena::ArenaReadLease::ThreadState*
+JitCodeArena::ArenaReadLease::thread_state() noexcept {
     return &t_arena_lease;
-}
-
-bool JitCodeArena::ArenaReadLease::thread_holds_at(const void* state) noexcept {
-    return static_cast<const ArenaLeaseTls*>(state)->lease_depth != 0;
 }
 
 void JitCodeArena::ArenaReadLease::refresh_epoch() noexcept {
     refresh_epoch_at(&t_arena_lease);
 }
 
-void JitCodeArena::ArenaReadLease::refresh_epoch_at(void* state) noexcept {
-    ArenaLeaseTls& tls = *static_cast<ArenaLeaseTls*>(state);
-    if (tls.allocator_depth == 0 || tls.slot < 0) {
-        return;  // Not inside, or an overflow holder (no epoch to move).
-    }
-    const u64 epoch = s_arena_epoch.load(std::memory_order_relaxed);
-    if (epoch == tls.epoch) {
-        return;
-    }
+void JitCodeArena::ArenaReadLease::publish_epoch(ThreadState& tls, u64 epoch) noexcept {
     tls.epoch = epoch;
     g_arena_lease_slots[static_cast<usize>(tls.slot)].epoch.store(
         epoch, std::memory_order_relaxed);
@@ -291,10 +289,13 @@ void JitCodeArena::ArenaReadLease::refresh_epoch_at(void* state) noexcept {
 }
 
 bool JitCodeArena::ArenaReadLease::acquire() noexcept {
+    return m_acquired || acquire_at(t_arena_lease);
+}
+
+bool JitCodeArena::ArenaReadLease::acquire_at(ThreadState& tls) noexcept {
     if (m_acquired) {
         return true;
     }
-    ArenaLeaseTls& tls = t_arena_lease;
     if (tls.allocator_depth != 0) {
         ++tls.allocator_depth;
         ++tls.lease_depth;
@@ -311,8 +312,8 @@ bool JitCodeArena::ArenaReadLease::acquire() noexcept {
     publish_arena_occupancy(tls);
     // Dekker: the reclaimer sets the flag (or retires a chunk), fences, then
     // scans the slots. The fence here orders our publication ahead of the
-    // recheck, so a reclaim that misses our slot is one whose flag — and
-    // whose retirement — we are guaranteed to see.
+    // recheck, so a reclaim that misses our slot is one whose flag -- and
+    // whose retirement -- we are guaranteed to see.
     std::atomic_thread_fence(std::memory_order_seq_cst);
     if (s_arena_reclaim_requested.load(std::memory_order_relaxed)) {
         retract_arena_occupancy(tls);
@@ -326,11 +327,14 @@ bool JitCodeArena::ArenaReadLease::acquire() noexcept {
 }
 
 void JitCodeArena::ArenaReadLease::release() noexcept {
+    if (m_acquired) release_at(t_arena_lease);
+}
+
+void JitCodeArena::ArenaReadLease::release_at(ThreadState& tls) noexcept {
     if (!m_acquired) {
         return;
     }
     m_acquired = false;
-    ArenaLeaseTls& tls = t_arena_lease;
     if (tls.lease_depth != 0) {
         --tls.lease_depth;
     }
@@ -354,7 +358,7 @@ bool JitCodeArena::map_arena_reservation(usize budget) {
     // ONE reservation for the whole budget, mapped once and never remapped as
     // a whole. Chunks are recycled inside it.
     //
-    // Individual chunks must NOT be mapped and unmapped per retirement: the
+    // Individual chunks must not be mapped and unmapped per retirement: the
     // signal handler's JIT code-range table publishes an immutable snapshot per
     // change and never reuses a snapshot slot (a handler may still hold an old
     // pointer), so its pool is a hard, monotonic per-process budget. Churning
@@ -367,7 +371,7 @@ bool JitCodeArena::map_arena_reservation(usize budget) {
     for (usize request = budget; request >= 16ull * 1024 * 1024;
          request /= 2) {
         total_size = kGuardSize + kSharedStubPageSize + request + kGuardSize;
-        reservation = mmap(nullptr, total_size,
+        reservation = mmap(::vitreo::platform::host_bulk_mapping_hint(), total_size,
                            PROT_READ | PROT_WRITE | PROT_EXEC,
                            MAP_PRIVATE | MAP_ANONYMOUS | MAP_JIT,
                            -1, 0);
@@ -408,7 +412,7 @@ bool JitCodeArena::map_arena_reservation(usize budget) {
 
 usize JitCodeArena::arena_chunk_size_config() noexcept {
     usize size = kArenaChunkSize;
-    if (const char* env = std::getenv("VITREO_JIT_ARENA_CHUNK_MB")) {
+    if (const char* env = switches::core_jit::jit_arena_chunk_mb.read_now()) {
         char* end = nullptr;
         const unsigned long long mb = std::strtoull(env, &end, 10);
         if (end != env && mb >= 1ull && mb <= 512ull) {
@@ -427,7 +431,7 @@ void JitCodeArena::ensure_initialized() {
 
 void JitCodeArena::init_shared_arena() {
     usize budget = kArenaSize;
-    if (const char* env = std::getenv("VITREO_JIT_ARENA_MB")) {
+    if (const char* env = switches::core_jit::jit_arena_mb.read_now()) {
         char* end = nullptr;
         const unsigned long long mb = std::strtoull(env, &end, 10);
         if (end != env && mb >= 8ull && mb <= 8192ull) {
@@ -450,7 +454,7 @@ void JitCodeArena::init_shared_arena() {
     // blocks to an eager recompile, 1/8 left ~1.8k. Island pages nothing
     // writes are never resident. VITREO_JIT_ARENA_ISLAND_DIV overrides.
     usize island_div = 8;
-    if (const char* env = std::getenv("VITREO_JIT_ARENA_ISLAND_DIV")) {
+    if (const char* env = switches::core_jit::jit_arena_island_div.read_now()) {
         const unsigned long long d = std::strtoull(env, nullptr, 10);
         if (d >= 4 && d <= 1024) island_div = static_cast<usize>(d);
     }
@@ -462,7 +466,7 @@ void JitCodeArena::init_shared_arena() {
         s_arena_generation.load(std::memory_order_relaxed) + 1,
         std::memory_order_release);
     usize soft = kArenaSoftBudget;
-    if (const char* env = std::getenv("VITREO_JIT_ARENA_SOFT_MB")) {
+    if (const char* env = switches::core_jit::jit_arena_soft_mb.read_now()) {
         char* end = nullptr;
         const unsigned long long mb = std::strtoull(env, &end, 10);
         if (end != env && mb <= 8192ull) {
@@ -471,7 +475,7 @@ void JitCodeArena::init_shared_arena() {
         }
     }
     s_arena_soft_budget = std::clamp(soft, chunk_size, s_arena_budget);
-    fprintf(stderr,
+    VITREO_LOG(
             "[jit] shared arena: %zuMB MAP_JIT at %p, %zu x %zuMB chunks, "
             "soft budget %zuMB\n",
             s_arena_budget / (1024 * 1024), s_arena_region,
@@ -492,11 +496,12 @@ void JitCodeArena::note_chunk_hit(const void* code, u32 n) noexcept {
 
 void JitCodeArena::arena_recount_locked() noexcept {
     usize available = 0;
+    usize free = 0;
     for (usize i = 0; i < s_arena_chunk_count; ++i) {
         const ArenaChunk& chunk = s_arena_chunks[i];
         if (chunk.pending_free || chunk.owned) continue;
         if (chunk.generation.load(std::memory_order_relaxed) == 0) {
-            ++available;
+            ++free;
         } else if (chunk_code_capacity() -
                        std::min(chunk.used.load(std::memory_order_relaxed),
                                 chunk_code_capacity()) >=
@@ -504,7 +509,21 @@ void JitCodeArena::arena_recount_locked() noexcept {
             ++available;
         }
     }
-    s_arena_available.store(available, std::memory_order_release);
+    s_arena_available.store(available + std::min(free, arena_generation_credit_locked()),
+                            std::memory_order_release);
+}
+
+usize JitCodeArena::arena_generation_credit_locked() noexcept {
+    return s_arena_chunk_count - g_live_arena_generations -
+           g_pending_memo_retirements.load(std::memory_order_relaxed);
+}
+
+void JitCodeArena::complete_memo_retirements(usize count) noexcept {
+    if (count != 0) g_pending_memo_retirements.fetch_sub(count, std::memory_order_release);
+}
+
+usize JitCodeArena::pending_memo_retirements() noexcept {
+    return g_pending_memo_retirements.load(std::memory_order_acquire);
 }
 
 void JitCodeArena::arena_refresh_min_generation_locked() noexcept {
@@ -524,21 +543,19 @@ usize JitCodeArena::arena_live_bytes_locked() noexcept {
     // Whole chunks, not bytes used: MADV_FREE_REUSE charges a recycled
     // chunk's surviving pages back at once, so a live chunk may cost all of
     // its pages however little of it the current generation has written.
-    usize live = 0;
-    for (usize i = 0; i < s_arena_chunk_count; ++i) {
-        const ArenaChunk& chunk = s_arena_chunks[i];
-        if (chunk.pending_free ||
-            chunk.generation.load(std::memory_order_relaxed) == 0) {
-            continue;
-        }
-        live += s_arena_chunk_size;
-    }
-    return live;
+    return g_live_arena_generations * s_arena_chunk_size;
 }
 
 usize JitCodeArena::arena_effective_soft_budget() noexcept {
     usize soft = s_arena_soft_budget;
     if (soft >= s_arena_budget) return soft;  // Disabled.
+    if (s_behind_game.load(std::memory_order_relaxed)) {
+        return std::max(soft / kBehindGameShare,
+                        s_behind_learned.load(std::memory_order_relaxed));
+    }
+    if (s_in_focus.load(std::memory_order_relaxed)) {
+        return std::max(soft, s_soft_learned.load(std::memory_order_relaxed));
+    }
     switch (memory::host_memory_readings().pressure) {
         case memory::HostMemoryPressure::warn:     soft /= 2; break;
         case memory::HostMemoryPressure::critical: soft /= 4; break;
@@ -552,6 +569,78 @@ usize JitCodeArena::arena_effective_soft_budget() noexcept {
     // pressure such a process keeps its working set resident (or swapped)
     // rather than recompiling it without end.
     return std::max(soft, s_soft_learned.load(std::memory_order_relaxed));
+}
+
+void JitCodeArena::note_window_standing(bool in_focus, bool front_game) noexcept {
+    s_in_focus.store(in_focus, std::memory_order_relaxed);
+    if (!front_game) return;
+    std::lock_guard<JitLeafLock> lock(s_arena_chunk_mutex);
+    // No arena yet, or one the user sized (or freed of a budget) by hand.
+    if (s_arena_region == nullptr || s_arena_soft_budget != kArenaSoftBudget) return;
+    const usize wanted = std::min(
+        front_game_soft_budget(memory::host_physical_bytes()), s_arena_budget);
+    if (s_soft_learned.load(std::memory_order_relaxed) >= wanted) return;
+    s_soft_learned.store(wanted, std::memory_order_relaxed);
+    std::fprintf(stderr, "[jit] arena soft budget %zuMB: a game in front\n",
+                 wanted / (1024 * 1024));
+}
+
+void JitCodeArena::set_behind_game(bool behind) noexcept {
+    std::lock_guard<JitLeafLock> lock(s_arena_chunk_mutex);
+    if (s_behind_game.load(std::memory_order_relaxed) == behind) return;
+    s_behind_learned.store(0, std::memory_order_relaxed);
+    if (behind) {
+        s_behind_generation.store(s_arena_generation.load(std::memory_order_relaxed),
+                                  std::memory_order_relaxed);
+        for (usize i = 0; s_arena_region != nullptr && i < s_arena_chunk_count; ++i) {
+            s_arena_chunks[i].hits.store(0, std::memory_order_relaxed);
+        }
+    }
+    s_behind_game.store(behind, std::memory_order_relaxed);
+}
+
+bool JitCodeArena::give_back_step(usize chunks) {
+    if (s_arena_region == nullptr || !s_behind_game.load(std::memory_order_relaxed) ||
+        s_arena_soft_budget >= s_arena_budget) {
+        return false;
+    }
+    // Guest threads do this at their safe points; these may all be asleep.
+    if (const RetirementMaintenance maintain =
+            s_retirement_maintenance.load(std::memory_order_relaxed)) {
+        for (int i = 0; i < 4096 && pending_memo_retirements() != 0; ++i) maintain();
+    }
+    (void)sweep_retired_chunks();
+    // One round at a time: each has every awake thread go through its caches.
+    if (pending_memo_retirements() != 0 || arena_pending_free_count() != 0) return true;
+
+    std::vector<usize> victims;
+    {
+        std::lock_guard<JitLeafLock> lock(s_arena_chunk_mutex);
+        const u64 since = s_behind_generation.load(std::memory_order_relaxed);
+        struct Candidate { usize index; u64 hits; u64 generation; };
+        std::vector<Candidate> old;
+        usize used = 0;
+        for (usize i = 0; i < s_arena_chunk_count; ++i) {
+            const ArenaChunk& chunk = s_arena_chunks[i];
+            const u64 generation = chunk.generation.load(std::memory_order_relaxed);
+            if (generation == 0 || chunk.pending_free) continue;
+            used += chunk.used.load(std::memory_order_relaxed);
+            // A chunk that a sleeping compiler still has open too: it takes
+            // another when it finds this one retired.
+            if (generation <= since) {
+                old.push_back({i, chunk.hits.load(std::memory_order_relaxed), generation});
+            }
+        }
+        std::sort(old.begin(), old.end(), [](const Candidate& a, const Candidate& b) {
+            return a.hits != b.hits ? a.hits < b.hits : a.generation < b.generation;
+        });
+        for (const Candidate& c : old) {
+            if (used <= behind_game_keep() || victims.size() == chunks) break;
+            used -= std::min(used, s_arena_chunks[c.index].used.load(std::memory_order_relaxed));
+            victims.push_back(c.index);
+        }
+    }
+    return retire_arena_victims(std::move(victims)) != 0;
 }
 
 namespace {
@@ -608,8 +697,9 @@ void JitCodeArena::note_fresh_translation(u64 addr, u64 code_hash,
 }
 
 void JitCodeArena::reset_soft_budget_learning() noexcept {
-    std::lock_guard<std::mutex> lock(s_arena_chunk_mutex);
+    std::lock_guard<JitLeafLock> lock(s_arena_chunk_mutex);
     s_soft_learned.store(0, std::memory_order_relaxed);
+    s_behind_learned.store(0, std::memory_order_relaxed);
     s_soft_raises.store(0, std::memory_order_relaxed);
     s_retranslated_bytes.store(0, std::memory_order_relaxed);
     s_retranslated_total.store(0, std::memory_order_relaxed);
@@ -641,7 +731,8 @@ bool JitCodeArena::arena_learn_from_thrash_locked() {
     const usize current = arena_effective_soft_budget();
     if (current >= s_arena_budget) return false;
     const usize raised = std::min(s_arena_budget, current * 2);
-    s_soft_learned.store(raised, std::memory_order_relaxed);
+    (s_behind_game.load(std::memory_order_relaxed) ? s_behind_learned : s_soft_learned)
+        .store(raised, std::memory_order_relaxed);
     s_soft_raises.fetch_add(1, std::memory_order_relaxed);
     std::fprintf(stderr,
                  "[jit] arena soft budget raised %zuMB -> %zuMB: %lluKB of "
@@ -656,7 +747,7 @@ bool JitCodeArena::arena_learn_from_thrash_locked() {
 }
 
 std::vector<usize> JitCodeArena::arena_victim_order_locked(bool force) {
-    // Candidates: live, not already pending, and — unless forced — not a
+    // Candidates: live, not already pending, and -- unless forced -- not a
     // compiler's current bump chunk. Least recently hit first, oldest
     // generation as the tie-break. With `force` the oldest live chunk goes
     // first regardless (the explicit-request semantics).
@@ -693,24 +784,24 @@ std::vector<usize> JitCodeArena::arena_victim_order_locked(bool force) {
 
 void JitCodeArena::arena_free_chunk_locked(usize index) noexcept {
     ArenaChunk& chunk = s_arena_chunks[index];
-    // Recycling a chunk drops the physical pages its retired code occupied.
-    // A fresh MAP_FIXED|MAP_JIT mapping cannot do it: Darwin allows one
-    // MAP_JIT entry per process and refuses the second with EINVAL (measured
-    // 2026-10-18), and plain MADV_FREE leaves the pages charged to
-    // phys_footprint until the kernel happens to reclaim them.
-    // MADV_FREE_REUSABLE removes them from the footprint at once;
-    // MADV_FREE_REUSE when the chunk is re-armed restores
+    // Recycling a chunk drops the physical pages its retired code occupied. A
+    // fresh MAP_FIXED|MAP_JIT mapping cannot do it: Darwin allows one MAP_JIT
+    // entry per process and refuses the second with EINVAL, and plain
+    // MADV_FREE leaves the pages charged to phys_footprint until the kernel
+    // happens to reclaim them. MADV_FREE_REUSABLE removes them from the
+    // footprint at once; MADV_FREE_REUSE when the chunk is re-armed restores
     // the accounting and stops the kernel discarding what is written next.
     // The virtual range and its signal-handler registration are untouched.
     //
     // Reusing an address is only safe because retirement already stored 0
     // to the chunk generation (so no published pointer passes
     // arena_code_live()), and because the caller has established that no
-    // thread can still be executing inside it — either the epoch rule or a
+    // thread can still be executing inside it -- either the epoch rule or a
     // full drain. Without both, this would silently execute the wrong code
     // rather than fault.
     u8* const base =
         static_cast<u8*>(s_arena_region) + index * s_arena_chunk_size;
+    shared_body::reclaim(index);
     retire_jit_rip_range(reinterpret_cast<uintptr_t>(base),
                          reinterpret_cast<uintptr_t>(base) +
                              s_arena_chunk_size);
@@ -751,7 +842,7 @@ void JitCodeArena::arena_note_incoming_link(const void* target_code,
         // Same chunk: the site dies with its target; nothing to unpatch.
         return;
     }
-    std::lock_guard<std::mutex> lock(s_arena_chunk_mutex);
+    std::lock_guard<JitLeafLock> lock(s_arena_chunk_mutex);
     s_arena_chunks[target].incoming.push_back(
         ArenaIncomingLink{gen_site, source_generation, restore_word});
 }
@@ -759,17 +850,84 @@ void JitCodeArena::arena_note_incoming_link(const void* target_code,
 extern constinit thread_local __attribute__((tls_model("initial-exec")))
     bool t_jit_writable;
 
+namespace {
+// kLinkGuardLdr, published by jit_direct_link.cpp; 0 until then.
+constinit std::atomic<u32> s_link_guard_head{0};
+/// The word before a direct-link MOVZ is the guard LDR, or a B when
+/// VITREO_JIT_LINK_HEAD_PATCH patched the head.
+bool link_head_patched(const u32* gen_site) noexcept {
+    return s_link_guard_head.load(std::memory_order_relaxed) != 0 &&
+           (__atomic_load_n(gen_site - 1, __ATOMIC_ACQUIRE) & 0xFC000000u) ==
+               0x14000000u;
+}
+}  // namespace
+
+void JitCodeArena::set_link_guard_head(u32 word) noexcept {
+    s_link_guard_head.store(word, std::memory_order_relaxed);
+}
+
 bool JitCodeArena::arena_write_word_if_live(u32* site, u64 source_generation,
                                             u32 word) {
     if (s_arena_region == nullptr || site == nullptr) return false;
-    std::lock_guard<std::mutex> lock(s_arena_chunk_mutex);
+    std::lock_guard<JitLeafLock> lock(s_arena_chunk_mutex);
     if (!arena_code_live(site, source_generation)) return false;
-    if (site[0] == word) return true;
+    // Failing a direct-link guard closed (MOVZ W3,#0) also undoes a patched
+    // head (VITREO_JIT_LINK_HEAD_PATCH), which would bypass the guard.
+    const bool restore_head = word == arm64::movz_w(3, 0) && link_head_patched(site);
+    if (site[0] == word && !restore_head) return true;
     // Leave the thread's W^X state as the caller had it (jit_execute.cpp).
+    if (!t_jit_writable) pthread_jit_write_protect_np(0);
+    if (restore_head) {
+        __atomic_store_n(site - 1, s_link_guard_head.load(std::memory_order_relaxed),
+                         __ATOMIC_RELEASE);
+    }
+    __atomic_store_n(site, word, __ATOMIC_RELEASE);
+    if (!t_jit_writable) pthread_jit_write_protect_np(1);
+    if (restore_head) sys_icache_invalidate(site - 1, sizeof(u32));
+    sys_icache_invalidate(site, sizeof(u32));
+    return true;
+}
+
+bool JitCodeArena::arena_patch_word_expect(u32* site, u32 expect,
+                                           const u32* check, u32 check_word,
+                                           u32 word) {
+    if (s_arena_region == nullptr || site == nullptr || check == nullptr) {
+        return false;
+    }
+    std::lock_guard<JitLeafLock> lock(s_arena_chunk_mutex);
+    if (arena_live_generation(site) == 0 || arena_live_generation(check) == 0) {
+        return false;
+    }
+    if (__atomic_load_n(site, __ATOMIC_ACQUIRE) != expect ||
+        __atomic_load_n(check, __ATOMIC_ACQUIRE) != check_word) {
+        return false;
+    }
     if (!t_jit_writable) pthread_jit_write_protect_np(0);
     __atomic_store_n(site, word, __ATOMIC_RELEASE);
     if (!t_jit_writable) pthread_jit_write_protect_np(1);
     sys_icache_invalidate(site, sizeof(u32));
+    return true;
+}
+
+bool JitCodeArena::arena_patch_link_head(u32* head, u64 source_generation,
+                                         u32 head_word, const u32* gen_site,
+                                         u32 gen_word, const void* target_code,
+                                         u64 target_generation,
+                                         const std::atomic<u32>& link_generation,
+                                         u32 generation) {
+    if (s_arena_region == nullptr || head == nullptr) return false;
+    std::lock_guard<JitLeafLock> lock(s_arena_chunk_mutex);
+    if (!arena_code_live(head, source_generation) ||
+        !arena_code_live(target_code, target_generation) ||
+        __atomic_load_n(gen_site, __ATOMIC_ACQUIRE) != gen_word ||
+        link_generation.load(std::memory_order_acquire) != generation) {
+        return false;
+    }
+    if (head[0] == head_word) return true;
+    if (!t_jit_writable) pthread_jit_write_protect_np(0);
+    __atomic_store_n(head, head_word, __ATOMIC_RELEASE);
+    if (!t_jit_writable) pthread_jit_write_protect_np(1);
+    sys_icache_invalidate(head, sizeof(u32));
     return true;
 }
 
@@ -782,7 +940,7 @@ void* JitCodeArena::alloc_far_branch(const void* source_code,
     const usize index = arena_chunk_index(source_code);
     if (index >= s_arena_chunk_count) return nullptr;
     bytes = (bytes + 15) & ~usize{15};
-    std::lock_guard<std::mutex> lock(s_arena_chunk_mutex);
+    std::lock_guard<JitLeafLock> lock(s_arena_chunk_mutex);
     ArenaChunk& chunk = s_arena_chunks[index];
     // Checked under the mutex retirement takes, so the island cannot be
     // recycled between this check and the caller's write (the caller also
@@ -796,9 +954,49 @@ void* JitCodeArena::alloc_far_branch(const void* source_code,
            chunk.island_used;
 }
 
+void* JitCodeArena::alloc_near_island(const void* source_code,
+                                      u64 source_generation, usize bytes,
+                                      u64& target_generation) {
+    if (void* own = alloc_far_branch(source_code, source_generation, bytes)) {
+        target_generation = source_generation;
+        return own;
+    }
+    if (s_arena_region == nullptr || source_code == nullptr ||
+        s_arena_island_size == 0) {
+        return nullptr;
+    }
+    const usize home = arena_chunk_index(source_code);
+    if (home >= s_arena_chunk_count) return nullptr;
+    bytes = (bytes + 15) & ~usize{15};
+    // B reaches +-128 MiB, from any word of one chunk to any of the other.
+    const usize span = (usize{1} << 27) / s_arena_chunk_size;
+    // The rest stays for the sites of the chunk itself.
+    const usize limit = s_arena_island_size - s_arena_island_size / 4;
+    std::lock_guard<JitLeafLock> lock(s_arena_chunk_mutex);
+    if (s_arena_chunks[home].generation.load(std::memory_order_acquire) !=
+        source_generation) {
+        return nullptr;
+    }
+    for (usize distance = 1; distance < span; ++distance) {
+        for (const bool above : {true, false}) {
+            if (!above && distance > home) continue;
+            const usize index = above ? home + distance : home - distance;
+            if (index >= s_arena_chunk_count) continue;
+            ArenaChunk& chunk = s_arena_chunks[index];
+            const u64 live = chunk.generation.load(std::memory_order_acquire);
+            if (live == 0 || chunk.island_used + bytes > limit) continue;
+            chunk.island_used += bytes;
+            target_generation = live;
+            return static_cast<u8*>(s_arena_region) +
+                   (index + 1) * s_arena_chunk_size - chunk.island_used;
+        }
+    }
+    return nullptr;
+}
+
 void JitCodeArena::release_chunk(Cursor& cursor, bool seal) noexcept {
     if (cursor.chunk < 0) return;
-    std::lock_guard<std::mutex> lock(s_arena_chunk_mutex);
+    std::lock_guard<JitLeafLock> lock(s_arena_chunk_mutex);
     ArenaChunk& chunk = s_arena_chunks[static_cast<usize>(cursor.chunk)];
     if (chunk.generation.load(std::memory_order_relaxed) ==
         cursor.generation) {
@@ -816,7 +1014,7 @@ bool JitCodeArena::take_chunk(Cursor& cursor) {
         s_arena_growth_failed.load(std::memory_order_acquire)) {
         return false;
     }
-    std::lock_guard<std::mutex> lock(s_arena_chunk_mutex);
+    std::lock_guard<JitLeafLock> lock(s_arena_chunk_mutex);
     if (cursor.chunk >= 0) {
         // Whatever we held is given back (full, or retired under us).
         ArenaChunk& old = s_arena_chunks[static_cast<usize>(cursor.chunk)];
@@ -869,6 +1067,14 @@ bool JitCodeArena::take_chunk(Cursor& cursor) {
                             std::memory_order_relaxed));
         }
     }
+
+    // Memo debt cannot be relieved by retiring more chunks or by the
+    // native-entry gate. Defer fresh code until a safe point makes progress.
+    const auto exhausted_by_memo = [] {
+        return pending_memo_retirements() != 0 &&
+               arena_generation_credit_locked() == 0;
+    };
+    if (exhausted_by_memo()) return false;
 
     // 2. A free chunk (never used, or recycled). Arming one grows the live
     //    footprint by up to a chunk, so first retire the coldest live chunks
@@ -946,7 +1152,10 @@ bool JitCodeArena::take_chunk(Cursor& cursor) {
         }
         free = count_free();
     }
-    if (free != 0) {
+    // Retiring and sweeping above can unlock the chunk mutex. Recheck the
+    // credit here, with the same lock that publishes a new generation.
+    if (exhausted_by_memo()) return false;
+    if (free != 0 && arena_generation_credit_locked() != 0) {
         for (usize i = 0; i < JitCodeArena::s_arena_chunk_count; ++i) {
             JitCodeArena::ArenaChunk& chunk = JitCodeArena::s_arena_chunks[i];
             if (chunk.pending_free ||
@@ -974,6 +1183,7 @@ bool JitCodeArena::take_chunk(Cursor& cursor) {
             chunk.used.store(0, std::memory_order_relaxed);
             chunk.hits.store(0, std::memory_order_relaxed);
             chunk.island_used = 0;
+            ++g_live_arena_generations;
             chunk.generation.store(generation, std::memory_order_release);
             arena_refresh_min_generation_locked();
             return take(i, generation, 0);
@@ -1025,7 +1235,7 @@ usize JitCodeArena::retire_arena_chunks(usize count, bool force) {
     if (s_arena_region == nullptr || count == 0) return 0;
     std::vector<usize> victims;
     {
-        std::lock_guard<std::mutex> lock(s_arena_chunk_mutex);
+        std::lock_guard<JitLeafLock> lock(s_arena_chunk_mutex);
         victims = arena_victim_order_locked(force);
         if (victims.size() > count) victims.resize(count);
     }
@@ -1037,7 +1247,7 @@ bool JitCodeArena::retire_arena_chunk_containing(const void* code) {
     const usize index = arena_chunk_index(code);
     if (index >= s_arena_chunk_count) return false;
     {
-        std::lock_guard<std::mutex> lock(s_arena_chunk_mutex);
+        std::lock_guard<JitLeafLock> lock(s_arena_chunk_mutex);
         const ArenaChunk& chunk = s_arena_chunks[index];
         if (chunk.pending_free ||
             chunk.generation.load(std::memory_order_relaxed) == 0) {
@@ -1049,9 +1259,16 @@ bool JitCodeArena::retire_arena_chunk_containing(const void* code) {
 
 usize JitCodeArena::retire_arena_victims(std::vector<usize> victims) {
     if (victims.empty()) return 0;
+    RetirementObserver observer = nullptr;
+    std::vector<u64> retired_generations;
+    retired_generations.reserve(victims.size());
     usize live_after = 0;
     {
-        std::lock_guard<std::mutex> lock(s_arena_chunk_mutex);
+        std::lock_guard<JitLeafLock> lock(s_arena_chunk_mutex);
+        // A compiler installs the observer before first taking a chunk.
+        // Read it under the same mutex as that take so that a direct arena
+        // caller racing the first compiler cannot miss its memo records.
+        observer = s_retirement_observer.load(std::memory_order_acquire);
         // Re-validate under the lock: a victim chosen earlier may have been
         // retired by a racing round.
         std::erase_if(victims, [](usize index) {
@@ -1092,10 +1309,19 @@ usize JitCodeArena::retire_arena_victims(std::vector<usize> victims) {
         // the code.
         for (const usize index : victims) {
             ArenaChunk& chunk = s_arena_chunks[index];
+            if (observer != nullptr) {
+                retired_generations.push_back(
+                    chunk.generation.load(std::memory_order_relaxed));
+            }
             chunk.generation.store(0, std::memory_order_release);
             s_arena_used_total.fetch_sub(
                 chunk.used.load(std::memory_order_relaxed),
                 std::memory_order_relaxed);
+        }
+        g_live_arena_generations -= victims.size();
+        if (observer != nullptr) {
+            g_pending_memo_retirements.fetch_add(victims.size(),
+                                                 std::memory_order_release);
         }
         // Step 2: fail every direct link INTO a victim closed again. The
         // MOVZ generation immediate at the site goes back to 0, which the
@@ -1115,6 +1341,11 @@ usize JitCodeArena::retire_arena_victims(std::vector<usize> victims) {
                     if (!writable) {
                         pthread_jit_write_protect_np(0);
                         writable = true;
+                    }
+                    if (link.restore_word == 0 && link_head_patched(link.gen_site)) {
+                        link.gen_site[-1] =
+                            s_link_guard_head.load(std::memory_order_relaxed);
+                        sys_icache_invalidate(link.gen_site - 1, sizeof(u32));
                     }
                     link.gen_site[0] = link.restore_word != 0
                                            ? link.restore_word
@@ -1159,12 +1390,9 @@ usize JitCodeArena::retire_arena_victims(std::vector<usize> victims) {
         // therefore sees the generation, sequence and epoch stores above.
         std::atomic_thread_fence(std::memory_order_seq_cst);
     }
-    // Step 4: the memo must not hand a retired translation to any thread.
-    // Records are purged by chunk, not by generation, so a record inserted
-    // concurrently under the old generation (a compile that was mid-flight)
-    // is caught too; finalize_code() additionally refuses to insert once
-    // the chunk generation no longer matches.
-    if (s_retirement_observer != nullptr) s_retirement_observer(victims);
+    // Step 4: hand revoked generations to memo maintenance. Reuse of a
+    // physical chunk cannot make the cleanup touch its new translations.
+    if (observer != nullptr) observer(retired_generations);
     const u64 total = s_arena_reclaims.fetch_add(
         victims.size(), std::memory_order_relaxed) + victims.size();
     if (total <= 16 || (total % 64) == 0) {
@@ -1187,7 +1415,7 @@ usize JitCodeArena::sweep_retired_chunks(bool drained) {
         s_arena_pending_count.load(std::memory_order_acquire) == 0) {
         return 0;
     }
-    std::unique_lock<std::mutex> lock(s_arena_chunk_mutex, std::defer_lock);
+    std::unique_lock<JitLeafLock> lock(s_arena_chunk_mutex, std::defer_lock);
     if (drained) {
         // The gate round must not come back empty-handed because a chunk
         // take happened to hold the mutex; nothing under it blocks.
@@ -1272,6 +1500,11 @@ void JitCodeArena::abandon_gate_if_stalled() noexcept {
 }
 
 bool JitCodeArena::reclaim_arena_if_requested() {
+    if (pending_memo_retirements() != 0) {
+        const RetirementMaintenance maintain =
+            s_retirement_maintenance.load(std::memory_order_relaxed);
+        if (maintain != nullptr) maintain();
+    }
     if (!s_arena_reclaim_requested.load(std::memory_order_acquire)) {
         // Normal path: no gate. Recycle whatever retired chunks the epoch
         // rule now permits. Nonblocking and only when something is pending.
@@ -1351,7 +1584,19 @@ bool JitCodeArena::reclaim_arena_if_requested() {
     return true;
 }
 
-void* JitCodeArena::alloc(Cursor& cursor, usize size, u64& generation) {
+namespace {
+/// Bytes to skip at chunk offset `at` so that the entry `entry_offset` bytes
+/// into the block lands on `align` -- as nearly as a kCodeAlign-aligned block
+/// start allows. Zero at the default alignment.
+[[nodiscard]] usize entry_pad(usize at, usize entry_offset, usize align) noexcept {
+    if (align <= JitCodeArena::kCodeAlign) return 0;
+    const usize pad = (align - ((at + entry_offset) & (align - 1))) & (align - 1);
+    return pad & ~(JitCodeArena::kCodeAlign - 1);
+}
+}  // namespace
+
+void* JitCodeArena::alloc(Cursor& cursor, usize size, u64& generation,
+                          usize entry_offset) {
     const usize aligned_size = (size + JitCodeArena::kCodeAlign - 1) & ~(JitCodeArena::kCodeAlign - 1);
     if (JitCodeArena::s_arena_region == nullptr ||
         JitCodeArena::s_arena_growth_failed.load(std::memory_order_acquire) ||
@@ -1368,14 +1613,16 @@ void* JitCodeArena::alloc(Cursor& cursor, usize size, u64& generation) {
             // JitCodeArena::arena_code_live() and never be entered.
             if (chunk.generation.load(std::memory_order_acquire) ==
                 cursor.generation) {
-                if (cursor.used + aligned_size <= JitCodeArena::chunk_code_capacity()) {
+                const usize pad =
+                    entry_pad(cursor.used, entry_offset, cursor.entry_align);
+                if (cursor.used + pad + aligned_size <= JitCodeArena::chunk_code_capacity()) {
                     void* const mem =
                         static_cast<u8*>(JitCodeArena::s_arena_region) +
                         static_cast<usize>(cursor.chunk) * JitCodeArena::s_arena_chunk_size +
-                        cursor.used;
-                    cursor.used += aligned_size;
+                        cursor.used + pad;
+                    cursor.used += pad + aligned_size;
                     chunk.used.store(cursor.used, std::memory_order_relaxed);
-                    JitCodeArena::s_arena_used_total.fetch_add(aligned_size,
+                    JitCodeArena::s_arena_used_total.fetch_add(pad + aligned_size,
                                                  std::memory_order_relaxed);
                     generation = cursor.generation;
                     return mem;
@@ -1391,7 +1638,7 @@ void* JitCodeArena::alloc(Cursor& cursor, usize size, u64& generation) {
 
 bool JitCodeArena::alloc_split(Cursor& cursor, usize hot_size,
                                usize cold_size, void*& hot, void*& cold,
-                               u64& generation) {
+                               u64& generation, usize entry_offset) {
     const auto align = [](usize n) {
         return (n + JitCodeArena::kCodeAlign - 1) & ~(JitCodeArena::kCodeAlign - 1);
     };
@@ -1409,8 +1656,13 @@ bool JitCodeArena::alloc_split(Cursor& cursor, usize hot_size,
                 JitCodeArena::s_arena_chunks[static_cast<usize>(cursor.chunk)];
             if (chunk.generation.load(std::memory_order_acquire) ==
                 cursor.generation) {
-                const bool fits_open = cursor.win_cold != 0 &&
-                                       cursor.win_hot + h + c <= cursor.win_cold;
+                const bool fits_open =
+                    cursor.win_cold != 0 &&
+                    cursor.win_hot +
+                            entry_pad(cursor.win_hot, entry_offset,
+                                      cursor.entry_align) +
+                            h + c <=
+                        cursor.win_cold;
                 if (!fits_open &&
                     cursor.used + kSplitWindow <= JitCodeArena::chunk_code_capacity()) {
                     // A new window. The gap left in the old one is the
@@ -1422,10 +1674,17 @@ bool JitCodeArena::alloc_split(Cursor& cursor, usize hot_size,
                     JitCodeArena::s_arena_used_total.fetch_add(
                         kSplitWindow, std::memory_order_relaxed);
                 }
+                usize pad = cursor.win_cold != 0
+                    ? entry_pad(cursor.win_hot, entry_offset, cursor.entry_align)
+                    : 0;
+                // A pair that fills a whole fresh window goes unaligned
+                // rather than never fitting (split_fits ignores the pad).
+                if (cursor.win_hot + pad + h + c > cursor.win_cold) pad = 0;
                 if (cursor.win_cold != 0 &&
-                    cursor.win_hot + h + c <= cursor.win_cold) {
+                    cursor.win_hot + pad + h + c <= cursor.win_cold) {
                     u8* const base = static_cast<u8*>(JitCodeArena::s_arena_region) +
                         static_cast<usize>(cursor.chunk) * JitCodeArena::s_arena_chunk_size;
+                    cursor.win_hot += pad;
                     hot = base + cursor.win_hot;
                     cursor.win_hot += h;
                     cursor.win_cold -= c;
@@ -1440,6 +1699,42 @@ bool JitCodeArena::alloc_split(Cursor& cursor, usize hot_size,
         }
     }
     return false;
+}
+
+namespace {
+// Never destroyed: a thread may still compile while the process exits.
+struct HotArea {
+    std::mutex mutex;
+    JitCodeArena::Cursor cursor;
+};
+HotArea& hot_area() {
+    static HotArea& area = *new HotArea();
+    return area;
+}
+}  // namespace
+
+void* JitCodeArena::alloc_hot(usize size, u64& generation, usize entry_offset,
+                              usize entry_align) {
+    HotArea& area = hot_area();
+    std::lock_guard<std::mutex> lock(area.mutex);
+    area.cursor.entry_align = entry_align;
+    return alloc(area.cursor, size, generation, entry_offset);
+}
+
+bool JitCodeArena::alloc_hot_split(usize hot_size, usize cold_size, void*& hot,
+                                   void*& cold, u64& generation,
+                                   usize entry_offset, usize entry_align) {
+    HotArea& area = hot_area();
+    std::lock_guard<std::mutex> lock(area.mutex);
+    area.cursor.entry_align = entry_align;
+    return alloc_split(area.cursor, hot_size, cold_size, hot, cold, generation,
+                       entry_offset);
+}
+
+void JitCodeArena::release_hot_area(bool seal) noexcept {
+    HotArea& area = hot_area();
+    std::lock_guard<std::mutex> lock(area.mutex);
+    release_chunk(area.cursor, seal);
 }
 
 } // namespace vitreo::cpu::jit

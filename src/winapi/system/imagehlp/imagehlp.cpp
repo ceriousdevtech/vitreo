@@ -5,9 +5,10 @@
 
 #include "capsule/vfs/vfs.hpp"
 #include "core/memory/guest_memory.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
 #include "winapi/system/dbghelp/dbghelp.hpp"
 
 #include <algorithm>
@@ -17,7 +18,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline imagehlp {
 
 namespace {
 
@@ -403,29 +404,41 @@ bool ImageHlpManager::remove_certificate(Handle file_handle, u32 index) {
     return true;
 }
 
-DllExports create_imagehlp_thunks(ImageHlpManager& manager) {
-    DllExports exports;
-    exports.entries.push_back({"ImageAddCertificate", 0,
-        [&manager](Marshaler& marshaler) {
+namespace {
+
+void imagehlp_ImageAddCertificate(Marshaler& marshaler, ImageHlpManager& manager) {
             marshaler.set_return(manager.add_certificate(
                 marshaler, static_cast<Handle>(marshaler.arg(0)),
                 marshaler.arg_ptr(1), marshaler.arg_ptr(2)) ? 1 : 0);
-        }, 12});
-    exports.entries.push_back({"ImageRemoveCertificate", 0,
-        [&manager](Marshaler& marshaler) {
+}
+
+void imagehlp_ImageRemoveCertificate(Marshaler& marshaler, ImageHlpManager& manager) {
             marshaler.set_return(manager.remove_certificate(
                 static_cast<Handle>(marshaler.arg(0)),
                 static_cast<u32>(marshaler.arg(1))) ? 1 : 0);
-        }, 8});
-    exports.entries.push_back({"ImageEnumerateCertificates", 0,
-        [&manager](Marshaler& marshaler) {
+}
+
+void imagehlp_ImageEnumerateCertificates(Marshaler& marshaler, ImageHlpManager& manager) {
             marshaler.set_return(manager.enumerate_certificates(
                 marshaler, static_cast<Handle>(marshaler.arg(0)),
                 static_cast<u16>(marshaler.arg(1)), marshaler.arg_ptr(2),
                 marshaler.arg_ptr(3), static_cast<u32>(marshaler.arg(4)))
                                      ? 1
                                      : 0);
-        }, 20});
+}
+
+// The certificate exports, in registration order (thunk addresses follow it).
+constexpr ExportRow<ImageHlpManager> kImagehlpCertificateExports[] = {
+    row<ImageHlpManager, imagehlp_ImageAddCertificate>("ImageAddCertificate", 0, 12),
+    row<ImageHlpManager, imagehlp_ImageRemoveCertificate>("ImageRemoveCertificate", 0, 8),
+    row<ImageHlpManager, imagehlp_ImageEnumerateCertificates>("ImageEnumerateCertificates", 0, 20),
+};
+
+}  // namespace
+
+DllExports create_imagehlp_thunks(ImageHlpManager& manager) {
+    DllExports exports;
+    append_rows(exports, kImagehlpCertificateExports, manager);
     // imagehlp's Sym*/StackWalk* exports are forwarders to dbghelp on
     // Windows: publish dbghelp's own entries under every name the real
     // imagehlp.dll exports, so the two cannot drift (a private SymFromAddr
@@ -441,4 +454,4 @@ DllExports create_imagehlp_thunks(ImageHlpManager& manager) {
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::imagehlp

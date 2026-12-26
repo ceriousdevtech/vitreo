@@ -1,3 +1,4 @@
+# handles_waits_probe, re-recorded 2026-11-20 on winoracle (Windows 10.0.26200, i9-12900KF); two runs identical; earlier rows unchanged.
 == x64
 GetCurrentProcess=ffffffffffffffff
 GetCurrentThread=fffffffffffffffe
@@ -130,6 +131,15 @@ wfmoex_all_abandoned_alertable ret=00000080 err=0000dead
 wfmo_any_abandoned_index1 ret=00000081 err=0000dead
 wfso_abandoned ret=00000080 err=0000dead
 soaw_wait_abandoned ret=00000080 err=0000dead
+wfmo_all_abandoned_at0_of3 ret=00000080 err=0000dead
+wfmo_all_abandoned_at1_of3 ret=00000080 err=0000dead
+wfmo_all_abandoned_at2_of3 ret=00000080 err=0000dead
+wfmo_all_abandoned_at1_at2 ret=00000080 err=0000dead
+wfmo_all_abandoned_at0_at2 ret=00000080 err=0000dead
+wfmo_all_free_mutex_at0_abandoned_at2 ret=00000080 err=0000dead
+wfmoex_all_abandoned_at2_of3 ret=00000080 err=0000dead
+wfmo_all_abandoned_at2_of3_timeout ret=00000080 err=0000dead
+wfmo_all_abandoned_while_parked_at2 ret=00000080 err=0000dead
 wfso_pseudo_thread_0 ret=00000102 err=0000dead
 wfso_pseudo_process_30 ret=00000102 err=0000dead
 wfsoex_pseudo_thread_alertable_0 ret=00000102 err=0000dead
@@ -382,6 +392,15 @@ wfmoex_all_abandoned_alertable ret=00000080 err=0000dead
 wfmo_any_abandoned_index1 ret=00000081 err=0000dead
 wfso_abandoned ret=00000080 err=0000dead
 soaw_wait_abandoned ret=00000080 err=0000dead
+wfmo_all_abandoned_at0_of3 ret=00000080 err=0000dead
+wfmo_all_abandoned_at1_of3 ret=00000080 err=0000dead
+wfmo_all_abandoned_at2_of3 ret=00000080 err=0000dead
+wfmo_all_abandoned_at1_at2 ret=00000080 err=0000dead
+wfmo_all_abandoned_at0_at2 ret=00000080 err=0000dead
+wfmo_all_free_mutex_at0_abandoned_at2 ret=00000080 err=0000dead
+wfmoex_all_abandoned_at2_of3 ret=00000080 err=0000dead
+wfmo_all_abandoned_at2_of3_timeout ret=00000080 err=0000dead
+wfmo_all_abandoned_while_parked_at2 ret=00000080 err=0000dead
 wfso_pseudo_thread_0 ret=00000102 err=0000dead
 wfso_pseudo_process_30 ret=00000102 err=0000dead
 wfsoex_pseudo_thread_alertable_0 ret=00000102 err=0000dead

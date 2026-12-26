@@ -17,6 +17,7 @@
 #include "run.hpp"
 #include "external_app_mapping.hpp"
 #include "guest_thread_context.hpp"
+#include "winapi/fwd.hpp"
 
 #include <vitreo/common.hpp>
 
@@ -83,13 +84,14 @@ void configure_guest_memory_model(
 // run_main_tls.cpp
 // -----------------------------------------------------------------------------
 
-/// Step 8b2: publish the main image TLS directory (or an empty TLS array) in
-/// the primary TEB and report the template location and callback array.
+/// Step 8b2: give the primary TEB its TLS array, register that TEB with the
+/// loader, give the main image's TLS directory (if any) implicit-TLS index 0
+/// through ModuleManager::setup_dll_tls, and report its callback array.
 [[nodiscard]] std::optional<RunResult> setup_main_image_tls(
-    const RunConfig& config, GuestMemory& memory, const pe::ParsedPe& pe,
+    const RunConfig& config, GuestMemory& memory,
+    winapi::ModuleManager& modules, const pe::ParsedPe& pe,
     const pe::MappedImage& image, const pe::TebInfo& teb_info,
-    u64& pe_tls_data_start, u32& pe_tls_data_size,
-    u64& pe_tls_callbacks_addr);
+    const std::string& win_exe_path, u64& pe_tls_callbacks_addr);
 
 // -----------------------------------------------------------------------------
 // run_thunk_region.cpp
@@ -182,7 +184,6 @@ void register_main_module(
 void install_remote_memory_handlers(
     ipc::RemoteMemoryServer& remote_memory_server, RuntimeContext& ctx,
     GuestMemory& memory, bool is_64bit, u64 peb_address,
-    u64 pe_tls_data_start, u32 pe_tls_data_size,
     std::optional<GuestThreadContext>& com_rpc_thread_context,
     bool& com_rpc_jit_initialized);
 
@@ -194,19 +195,17 @@ void install_remote_memory_handlers(
 /// callbacks.
 void install_window_message_callbacks(
     cpu::CpuState& cpu, GuestMemory& memory, RuntimeContext& ctx,
-    bool is_64bit, u64 peb_address, u64 pe_tls_data_start,
-    u32 pe_tls_data_size);
+    bool is_64bit, u64 peb_address);
 
 /// run_callbacks_thread.cpp: guest thread creation and execution.
 void install_thread_callbacks(
     GuestMemory& memory, RuntimeContext& ctx, bool is_64bit,
-    u64 peb_address, u64 pe_tls_data_start, u32 pe_tls_data_size);
+    u64 peb_address);
 
 /// run_callbacks_media.cpp: multimedia timers, waveOut and FLS cleanup.
 void install_media_callbacks(
     cpu::CpuState& cpu, GuestMemory& memory, RuntimeContext& ctx,
-    bool is_64bit, u64 peb_address, u64 pe_tls_data_start,
-    u32 pe_tls_data_size);
+    bool is_64bit, u64 peb_address);
 
 /// run_callbacks_runtime.cpp: CRT initializers and exception filters.
 void install_crt_and_exception_callbacks(

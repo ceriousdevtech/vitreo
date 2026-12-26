@@ -51,8 +51,8 @@ struct Rgb {
 class GlExtensionsMetalTest : public ::testing::TestWithParam<bool> {
 protected:
     void SetUp() override {
-        if (!graphics::MetalDevice::instance().available()) GTEST_SKIP() << "no Metal device";
-        graphics::set_active_backend_device(&graphics::MetalDevice::instance());
+        if (!::vitreo::graphics::MetalDevice::instance().available()) GTEST_SKIP() << "no Metal device";
+        ::vitreo::graphics::set_active_backend_device(&::vitreo::graphics::MetalDevice::instance());
         ASSERT_TRUE(memory_.map_region(0x10000, 0x10000, MemoryProtection::ReadWrite).is_ok());
         ASSERT_TRUE(memory_.map_region(Caller::kStackBase, 0x10000, MemoryProtection::ReadWrite).is_ok());
         ASSERT_TRUE(memory_.map_region(OPENGL32_SCRATCH_BASE, OPENGL32_SCRATCH_SIZE,
@@ -69,7 +69,7 @@ protected:
                                        h = kH;
                                        return true;
                                    });
-        mgr_->set_swap_chain_factory([](u64, u32, u32) { return std::unique_ptr<graphics::BackendSwapChain>(); });
+        mgr_->set_swap_chain_factory([](u64, u32, u32) { return std::unique_ptr<::vitreo::graphics::BackendSwapChain>(); });
         main_ = std::make_unique<Caller>(memory_, *registry_, GetParam(), 0);
         rc_ = main_->create(kDc);
         ASSERT_NE(rc_, 0u);
@@ -88,7 +88,7 @@ protected:
         if (main_) main_->make(0, 0);
         set_current_gl_context_for_thread(nullptr);
         GlDrawable::detach_all();
-        graphics::set_active_backend_device(nullptr);
+        ::vitreo::graphics::set_active_backend_device(nullptr);
     }
 
     GlContext& ctx() { return *ctx_; }

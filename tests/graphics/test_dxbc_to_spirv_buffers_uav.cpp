@@ -67,14 +67,14 @@ TEST(DxbcToSpirvTest, TranslatesRawBufferLoadAsAStorageBuffer) {
 }
 
 // Microsoft Learn (RWStructuredBuffer): like its read-only counterpart, the
-// element type is opaque to the shader ISA — store_structured addresses the
-// buffer as elementIndex * stride + byteOffset — so a UAV declared with
+// element type is opaque to the shader ISA -- store_structured addresses the
+// buffer as elementIndex * stride + byteOffset -- so a UAV declared with
 // dcl_uav_structured is a writable storage buffer, not a storage image. UE5's
 // compute shaders use this constantly, and refusing the declaration made
 // CreateComputeShader fail, which UE treats as fatal.
 // Microsoft Learn (RWBuffer): a typed buffer UAV is dimension 1 (BUFFER). It
-// is the writable counterpart of a Buffer<T> SRV — a texture addressed by one
-// element index whose format decode lives in the view, not the shader — so it
+// is the writable counterpart of a Buffer<T> SRV -- a texture addressed by one
+// element index whose format decode lives in the view, not the shader -- so it
 // is a Dim=Buffer storage image (Metal texture_buffer), never a storage
 // buffer. Refusing it made CreateComputeShader fail, which UE treats as fatal.
 TEST(DxbcToSpirvTest, TranslatesTypedBufferUavAsAStorageTextureBuffer) {
@@ -117,7 +117,7 @@ TEST(DxbcToSpirvTest, TranslatesTypedBufferUavAsAStorageTextureBuffer) {
 }
 
 // Windows SDK D3D10_SB_RESOURCE_RETURN_TYPE: UNORM (1) and SNORM (2) views
-// are the float family — normalisation is the view format's job, done by the
+// are the float family -- normalisation is the view format's job, done by the
 // texture unit, so the shader reads and writes floats exactly as for FLOAT.
 // UE5's GPU skinning writes RWBuffer<snorm float4> tangents; refusing the
 // declaration failed CreateComputeShader, which UE treats as fatal.
@@ -169,15 +169,15 @@ TEST(DxbcToSpirvTest, TranslatesTypedVolumeUavAsAStorageTexture3D) {
 }
 
 // Microsoft Learn (RWByteAddressBuffer / dcl_uav_raw): a raw UAV has no
-// element type and no format — byte-addressed, read and written as 32-bit
-// words — so it is a writable storage buffer, the twin of dcl_resource_raw.
+// element type and no format -- byte-addressed, read and written as 32-bit
+// words -- so it is a writable storage buffer, the twin of dcl_resource_raw.
 // Microsoft Learn (InterlockedAdd / atomic_iadd, imm_atomic_iadd): the atomic_
 // forms are a read-modify-write with no result; the imm_atomic_ forms also
 // return the value held *before* the operation. Both address a UAV or
 // groupshared memory as 32-bit words. UE5 compute uses these for counters and
 // histograms, and an unimplemented opcode fails the whole shader.
 TEST(DxbcToSpirvTest, TranslatesAtomicsOnARawUavAndGroupsharedMemory) {
-    // The opcode numbers below are MEASURED, not recalled: see
+    // The opcode numbers below are measured, not recalled: see
     // tools/oracle_probe/dxbc_opcode_probe.hlsl and its .expected table,
     // produced by fxc plus a token-stream decode. An earlier revision of this
     // test hand-assembled imm_atomic_iadd as 179 -- the same off-by-one the
@@ -327,6 +327,51 @@ TEST(DxbcToSpirvTest, TranslatesAtomicsOnTypedUavs) {
     // table showed itself: OpAtomicUMax was emitting OpAtomicSMax, and the
     // MSL came out as spvTextureCast<texture2d<int>>(...).atomic_fetch_max.
     EXPECT_EQ(msl.find("spvTextureCast"), std::string::npos) << msl;
+
+    DxbcTranslationOptions legacy{};
+    legacy.typed_buffer_bias = true;
+    legacy.legacy_typed_buffer_atomics = true;
+    const auto image_not_supported = translate_dxbc_to_spirv(container, legacy);
+    EXPECT_FALSE(image_not_supported.valid());
+    EXPECT_NE(image_not_supported.failure.find("u1 requires native texture atomics"),
+              std::string::npos);
+
+    // Adapt the measured declarations to R32_SINT u0 and R32_UINT u1
+    // buffer views. The encoded iadd is sign independent.
+    const u32 sint_return_token = 0x3333u;
+    const u32 buffer_decl_token = 0x0400089Cu;
+    std::memcpy(container.bytecode.data() + 6 * sizeof(u32),
+                &sint_return_token, sizeof(u32));
+    std::memcpy(container.bytecode.data() + 7 * sizeof(u32),
+                &buffer_decl_token, sizeof(u32));
+    const auto lowered = translate_dxbc_to_spirv(container, legacy);
+    ASSERT_TRUE(lowered.valid()) << lowered.failure;
+    EXPECT_EQ(lowered.legacy_sint_uavs, 1u);
+    EXPECT_EQ(lowered.legacy_uint_uavs, 2u);
+    EXPECT_FALSE(lowered.uses_typed_uav_atomics);
+    EXPECT_FALSE(spirv_contains_opcode(lowered.spirv, 60u));
+    EXPECT_TRUE(spirv_contains_opcode(lowered.spirv, 234u));
+    EXPECT_TRUE(spirv_contains_opcode(lowered.spirv, 239u));
+
+    msl_options.msl_version = 30000;
+    for (const bool tables : {false, true}) {
+        msl_options.argument_buffers = tables;
+        if (tables) {
+            msl_options.argument_buffer_sets[3] =
+                {64u, BACKEND_DESCRIPTOR_TABLE_BUFFER_BASE + 3u,
+                 MslDescriptorClass::Texture};
+        }
+        const auto legacy_msl = compile_spirv_to_msl(
+            lowered.spirv.data(), lowered.spirv.size(), ShaderStage::Compute,
+            msl_options);
+        ASSERT_TRUE(legacy_msl.valid()) << legacy_msl.failure;
+        const std::string text(legacy_msl.msl_text());
+        EXPECT_NE(text.find("atomic_fetch_add_explicit("), std::string::npos)
+            << text;
+        EXPECT_NE(text.find("atomic_fetch_max_explicit("), std::string::npos)
+            << text;
+        EXPECT_EQ(text.find("texture_buffer"), std::string::npos) << text;
+    }
 }
 
 TEST(DxbcToSpirvTest, RefusesAHiddenCounterOnARawUav) {
@@ -460,7 +505,7 @@ TEST(DxbcToSpirvTest, TranslatesStructuredUavStoreAsAWritableStorageBuffer) {
 
 // Microsoft Learn (dcl_tgsm_structured): groupshared memory has no element
 // type either, so a structured declaration describes the same word array a
-// raw one does — only the address arithmetic at the use site differs.
+// raw one does -- only the address arithmetic at the use site differs.
 TEST(DxbcToSpirvTest, TranslatesStructuredGroupsharedMemoryAsAWordArray) {
     DxbcContainer container{};
     container.shader_model_major = 5;
@@ -685,14 +730,14 @@ DxbcContainer raw_and_structured_atomic_shader() {
     append_word(0x0011E000u);
     append_word(1u);
     append_word(16u);
-    // atomic_iadd u0, vThreadID, l(1) — nothing returned to the shader.
+    // atomic_iadd u0, vThreadID, l(1) -- nothing returned to the shader.
     append_word(173u | (6u << 24));
     append_word(0x0011E012u);
     append_word(0u);
     append_word(0x00020E46u);
     append_word(0x00004001u);
     append_word(1u);
-    // imm_atomic_iadd r0.x, u1, vThreadID, l(1) — returns the prior value.
+    // imm_atomic_iadd r0.x, u1, vThreadID, l(1) -- returns the prior value.
     append_word(180u | (8u << 24));
     append_word(0x00100012u);
     append_word(0u);

@@ -73,7 +73,7 @@ struct Sweep {
     /// catastrophically wrong in a way no assertion sees. Replacing the
     /// 256-bit lane-split allowlist with a declared property compiled, passed
     /// the coverage ratchet, RAISED native coverage and left the CPU suite
-    /// green — and took this sweep from 6 s to over ten minutes, because it
+    /// green -- and took this sweep from 6 s to over ten minutes, because it
     /// made `MASKMOVDQU` with VEX.L=1 reachable. The slowdown was the only
     /// signal, and finding its cause meant bisecting the form index by hand.
     /// Now the sweep names the form itself.
@@ -343,7 +343,7 @@ TEST(IsaMatrixExec, JitMatchesInterpreterRatchet) {
 }
 
 /// Interpreter vs real x86. Skipped when the Rosetta oracle runner is absent,
-/// which is the only honest thing to do — a green H gate with no oracle would
+/// which is the only correct thing to do -- a green H gate with no oracle would
 /// be a lie.
 TEST(IsaMatrixExec, MatchesHardwareRatchet) {
     if (std::getenv("VITREO_ISA_MATRIX_ONLY") != nullptr) {

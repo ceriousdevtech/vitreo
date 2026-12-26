@@ -5,6 +5,7 @@
 
 #import <Metal/Metal.h>
 
+#include "graphics/metal/metal_internal_pipeline.hpp"
 #include "graphics/metal/metal_tiled.hpp"
 #include "graphics/metal/metal_device.hpp"
 #include "graphics/metal/metal_submit_queue.hpp"
@@ -187,7 +188,7 @@ using namespace metal;
 struct TileArgs {
     uint width; uint height; uint samples; uint bpp;
     uint row; uint stride; uint x0; uint y0;
-    uint offset; uint depth16; uint pad0; uint pad1;
+    uint offset; uint depth16; uint rgba16; uint pad;
 };
 static void put(device uchar* p, uint4 v, uint bpp) {
     if (bpp == 1) { p[0] = uchar(v.x); return; }
@@ -210,9 +211,14 @@ kernel void tile_read_ms(texture2d_ms<uint, access::read> src [[texture(0)]],
                          device uchar* dst [[buffer(1)]],
                          uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= a.width || gid.y >= a.height) return;
-    for (uint s = 0; s < a.samples; ++s)
+    for (uint s = 0; s < a.samples; ++s) {
+        uint4 value = src.read(gid + uint2(a.x0, a.y0), s);
+        if (a.rgba16 != 0)
+            value.xy = uint2(value.x | (value.y << 16),
+                             value.z | (value.w << 16));
         put(dst + a.offset + gid.y * a.row + gid.x * a.stride + s * a.bpp,
-            src.read(gid + uint2(a.x0, a.y0), s), a.bpp);
+            value, a.bpp);
+    }
 }
 kernel void tile_read_ms_depth(depth2d_ms<float, access::read> src [[texture(0)]],
                                constant TileArgs& a [[buffer(0)]],
@@ -257,7 +263,7 @@ fragment DepthOut tile_write_ms_depth(VOut in [[stage_in]], uint s [[sample_id]]
 
 struct TileArgs {
     u32 width, height, samples, bpp, row, stride, x0, y0, offset, depth16,
-        pad0, pad1;
+        rgba16, pad;
 };
 
 /// Compiled once; pipelines by name / attachment format and sample count.
@@ -278,9 +284,7 @@ public:
                     newFunctionWithName:[NSString stringWithUTF8String:name]];
                 NSError* error = nil;
                 id<MTLComputePipelineState> pso =
-                    fn != nil ? [(__bridge id<MTLDevice>)device
-                                    newComputePipelineStateWithFunction:fn
-                                                                  error:&error]
+                    fn != nil ? new_internal_compute_pipeline((__bridge id<MTLDevice>)device, fn, &error)
                               : nil;
                 if (pso != nil) slot = (__bridge_retained void*)pso;
             }
@@ -421,6 +425,14 @@ bool MetalTiled::copy_multisampled(void* texture, unsigned slice,
             case 16: view_format = MTLPixelFormatRGBA32Uint; break;
             default: return false;
             }
+        }
+        if (!to_texture && format == MTLPixelFormatRGBA16Float &&
+            (tex.usage & MTLTextureUsagePixelFormatView) == 0) {
+            // GPU-optimized MSAA color can be read through a same-component
+            // unsigned view. Changing the component widths to RG32Uint
+            // reads corrupt data after a render on Apple GPUs.
+            view_format = MTLPixelFormatRGBA16Uint;
+            args.rgba16 = 1;
         }
         if (slice >= tex.arrayLength) return false;
         id<MTLTexture> view = tex;

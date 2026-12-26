@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <filesystem>
@@ -24,11 +25,11 @@
 #include "core/memory/guest_memory.hpp"
 #include "capsule/vfs/host_filesystem.hpp"
 #include "capsule/vfs/vfs.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
-#include "winapi/kernel32/handle.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 
 extern char** environ;
@@ -154,6 +155,25 @@ TEST(RemoteMemory, CallsGuestThroughOwningProcessEndpoint) {
     EXPECT_FALSE(ipc::remote_call_guest(::getpid(), 0, arguments).has_value());
 }
 
+TEST(RemoteMemory, WinEventReachesThePeerWithEveryField) {
+    GuestMemory memory;
+    winapi::VirtualMemoryManager virtual_memory(memory);
+    ipc::RemoteMemoryServer server(memory, virtual_memory);
+    const ipc::RemoteWinEvent sent{0x800Bu, 0x1652d, -4, -7, 4242, 0x1f7, 0xfedcba98u};
+    EXPECT_FALSE(ipc::remote_win_event(0, sent));
+    ipc::RemoteWinEvent seen;
+    server.set_win_event_handler([&](const ipc::RemoteWinEvent& event) { seen = event; });
+    ASSERT_TRUE(server.start(false));
+    ASSERT_TRUE(ipc::remote_win_event(::getpid(), sent));
+    EXPECT_EQ(seen.event, sent.event);
+    EXPECT_EQ(seen.hwnd, sent.hwnd);
+    EXPECT_EQ(seen.object_id, sent.object_id);
+    EXPECT_EQ(seen.child_id, sent.child_id);
+    EXPECT_EQ(seen.process_id, sent.process_id);
+    EXPECT_EQ(seen.thread_id, sent.thread_id);
+    EXPECT_EQ(seen.time, sent.time);
+}
+
 TEST(RemoteMemory, ShowWindowRunsOnTheOwningProcessEndpoint) {
     // ShowWindow on another process's window (Learn: any HWND of the desktop)
     // is carried out by its owner, whose ShowWindow return comes back.
@@ -175,6 +195,31 @@ TEST(RemoteMemory, ShowWindowRunsOnTheOwningProcessEndpoint) {
     EXPECT_EQ(seen_cmd, 5);
     EXPECT_EQ(result, 0x18u);
     EXPECT_FALSE(ipc::remote_show_window(::getpid(), 0x5c399, 5, result));
+}
+
+TEST(RemoteMemory, WindowSurfacePresentationCarriesAnEmptyClip) {
+    GuestMemory memory;
+    winapi::VirtualMemoryManager virtual_memory(memory);
+    ipc::RemoteMemoryServer server(memory, virtual_memory);
+    server.set_window_surface_present_handler(
+        [](u32 hwnd, u64 handle, i32 width, i32 height, u32 interval,
+           u32 src_x, u32 src_y) {
+            EXPECT_EQ(hwnd, 0x5c37du);
+            EXPECT_EQ(handle, 42u);
+            EXPECT_EQ(width, 0);
+            EXPECT_EQ(height, 0);
+            EXPECT_EQ(interval, 0u);
+            EXPECT_EQ(src_x, 0u);
+            EXPECT_EQ(src_y, 0u);
+            return true;
+        });
+    ASSERT_TRUE(server.start(false));
+    EXPECT_TRUE(ipc::remote_present_window_surface(
+        ::getpid(), 0x5c37d, 42, 0, 0, 0));
+    EXPECT_FALSE(ipc::remote_present_window_surface(
+        ::getpid(), 0x5c37d, 42, 1, 0, 0));
+    EXPECT_FALSE(ipc::remote_present_window_surface(
+        ::getpid(), 0x5c37d, 42, 0, 0, 0, 1, 0));
 }
 
 TEST(RemoteMemory, MaterializesPeerComInterfaceThroughEndpoint) {
@@ -632,7 +677,7 @@ TEST(RemoteMemory, ExportImportCloseSourceSectionWithoutViews) {
         source_mappings.create_file_mapping(
             winapi::FILE_MAPPING_INVALID_FILE, kPageReadWrite, 0x10000, "");
     ASSERT_NE(source_section, winapi::NULL_HANDLE);
-    // Intentionally no MapViewOfFile — matches GPU SharedBuffer encode.
+    // Intentionally no MapViewOfFile -- matches GPU SharedBuffer encode.
 
     auto descriptor = ipc::remote_export_handle(
         ::getpid(), static_cast<u32>(source_section), 0,
@@ -671,21 +716,28 @@ TEST(RemoteMemory, PostsThreadMessageToPeerEndpoint) {
     u32 received_message = 0;
     u64 received_wparam = 0;
     u64 received_lparam = 0;
+    std::optional<ipc::PostedMessagePoint> received_cursor;
     server.set_thread_message_handler(
-        [&](u32 message, u64 wparam, u64 lparam) {
+        [&](u32 message, u64 wparam, u64 lparam, std::optional<ipc::PostedMessagePoint> cursor) {
             received_message = message;
             received_wparam = wparam;
             received_lparam = lparam;
+            received_cursor = cursor;
             return true;
         });
     ASSERT_TRUE(server.start(false));
 
     ASSERT_TRUE(ipc::remote_post_thread_message(
         ::getpid(), 0x8123u, 0x1122334455667788ull,
-        0x8877665544332211ull));
+        0x8877665544332211ull, ipc::PostedMessagePoint{-35001, 43000}));
     EXPECT_EQ(received_message, 0x8123u);
     EXPECT_EQ(received_wparam, 0x1122334455667788ull);
     EXPECT_EQ(received_lparam, 0x8877665544332211ull);
+    ASSERT_TRUE(received_cursor);
+    EXPECT_EQ(received_cursor->x, -35001);
+    EXPECT_EQ(received_cursor->y, 43000);
+    ASSERT_TRUE(ipc::remote_post_thread_message(::getpid(), 0x8123u, 0, 0));
+    EXPECT_FALSE(received_cursor);
 }
 
 // PostMessage to a window a peer owns (Learn: an HWND is valid system-wide):
@@ -700,24 +752,33 @@ TEST(RemoteMemory, PostsWindowMessageToPeerEndpoint) {
     u32 received_message = 0;
     u64 received_wparam = 0;
     u64 received_lparam = 0;
+    std::optional<ipc::PostedMessagePoint> received_cursor;
     server.set_window_post_message_handler(
-        [&](u32 hwnd, u32 message, u64 wparam, u64 lparam) {
+        [&](u32 hwnd, u32 message, u64 wparam, u64 lparam,
+            std::optional<ipc::PostedMessagePoint> cursor) {
             if (hwnd != 0x10042u) return false;
             received_hwnd = hwnd;
             received_message = message;
             received_wparam = wparam;
             received_lparam = lparam;
+            received_cursor = cursor;
             return true;
         });
     ASSERT_TRUE(server.start(false));
 
     ASSERT_TRUE(ipc::remote_post_message(::getpid(), 0x10042u, 0xC123u,
                                          0x1122334455667788ull,
-                                         0x8877665544332211ull));
+                                         0x8877665544332211ull,
+                                         ipc::PostedMessagePoint{41000, -75000}));
     EXPECT_EQ(received_hwnd, 0x10042u);
     EXPECT_EQ(received_message, 0xC123u);
     EXPECT_EQ(received_wparam, 0x1122334455667788ull);
     EXPECT_EQ(received_lparam, 0x8877665544332211ull);
+    ASSERT_TRUE(received_cursor);
+    EXPECT_EQ(received_cursor->x, 41000);
+    EXPECT_EQ(received_cursor->y, -75000);
+    ASSERT_TRUE(ipc::remote_post_message(::getpid(), 0x10042u, 0xC123u, 0, 0));
+    EXPECT_FALSE(received_cursor);
     EXPECT_FALSE(ipc::remote_post_message(::getpid(), 0x10044u, 0xC123u, 0, 0));
     EXPECT_FALSE(ipc::remote_post_message(::getpid(), 0, 0xC123u, 0, 0));
 }
@@ -734,6 +795,32 @@ struct SnapshotWireRequest {
 struct SnapshotWireResponse {
     u32 magic, version, success, reserved;
     u64 transferred, value;
+};
+
+class SceneTestSocketDirectory {
+public:
+    SceneTestSocketDirectory() {
+        if (const char* original = std::getenv("TMPDIR")) original_ = original;
+        char path[] = "/tmp/vitreo-scene-XXXXXX";
+        if (::mkdtemp(path) == nullptr) return;
+        path_ = path;
+        active_ = ::setenv("TMPDIR", path_.c_str(), 1) == 0;
+    }
+
+    ~SceneTestSocketDirectory() {
+        if (active_) {
+            if (original_) (void)::setenv("TMPDIR", original_->c_str(), 1);
+            else (void)::unsetenv("TMPDIR");
+        }
+        if (!path_.empty()) (void)::rmdir(path_.c_str());
+    }
+
+    [[nodiscard]] bool active() const noexcept { return active_; }
+
+private:
+    std::optional<std::string> original_;
+    std::string path_;
+    bool active_ = false;
 };
 
 std::string scene_test_socket_path() {
@@ -854,6 +941,8 @@ TEST(RemoteMemory, WindowSceneSnapshotEnforcesTransferCap) {
 }
 
 TEST(RemoteMemory, WindowSceneSnapshotRejectsMalformedPeerResponses) {
+    const SceneTestSocketDirectory sockets;
+    ASSERT_TRUE(sockets.active());
     constexpr u64 limit=1024*1024;
     for(u32 mode=0;mode<8;++mode) {
         SCOPED_TRACE(mode);
@@ -877,6 +966,8 @@ TEST(RemoteMemory, WindowSceneSnapshotRejectsMalformedPeerResponses) {
 }
 
 TEST(RemoteMemory, WindowSceneSnapshotRejectsBadRequestsBeforeCallingHandler) {
+    const SceneTestSocketDirectory sockets;
+    ASSERT_TRUE(sockets.active());
     SnapshotWireRequest request{};
     {
         FakeSceneEndpoint capture;
@@ -1041,3 +1132,17 @@ TEST(RemoteMemory, KillOnCloseLinkFailsWithoutPeerEndpoint) {
 }
 
 } // namespace
+
+// A peer whose host process has exited never publishes its endpoint, so a
+// call naming it fails at once instead of waiting out the 30 s of connect
+// patience meant for a CREATE_SUSPENDED child that is still loading.
+TEST(RemoteMemory, DeadPeerFailsWithoutWaitingForItsEndpoint) {
+    const pid_t child = ::fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) ::_exit(0);
+    int status = 0;
+    ASSERT_EQ(::waitpid(child, &status, 0), child);
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_FALSE(ipc::remote_window_scene_snapshot(child).has_value());
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+}

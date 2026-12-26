@@ -1,0 +1,20 @@
+== clipchildren=0
+  created: pending=0 drawitem=1
+  settext: pending=0 drawitem=1
+  noredraw_visible=0
+  setredraw_settext: pending=0 drawitem=0
+  move_norepaint_resize: pending=0 drawitem=0
+  move_norepaint_move: pending=0 drawitem=0
+  parent_invalidate: pending=1 drawitem=1
+  parent_invalidate_update: pending=0 drawitem=1
+  mpc_sequence: pending=0 drawitem=1
+== clipchildren=1
+  created: pending=0 drawitem=1
+  settext: pending=0 drawitem=1
+  noredraw_visible=0
+  setredraw_settext: pending=0 drawitem=0
+  move_norepaint_resize: pending=0 drawitem=0
+  move_norepaint_move: pending=0 drawitem=0
+  parent_invalidate: pending=0 drawitem=0
+  parent_invalidate_update: pending=0 drawitem=0
+  mpc_sequence: pending=0 drawitem=0

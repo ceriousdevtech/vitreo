@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 #pragma once
-// Original normalized HID collection. Format: .docs/contracts/virtual-gamepad-hid.md.
-// Usage mapping: Microsoft "DirectInput and XUSB Devices". ABI: generated SDK facts.
+// Original normalized HID collection. Usage mapping: Microsoft "DirectInput and XUSB
+// Devices". ABI: generated SDK facts.
 #include "hardware/contracts/gamepad_host.hpp"
 #include "winapi/common/hid_sdk.generated.hpp"
 #include <algorithm>

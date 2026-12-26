@@ -8,13 +8,11 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
-class Marshaler;
-class ProcessManager;
 class CrtDataBlock;
-class ThreadManager;
 
 /// CRT initialization manager
 class CrtInitManager {
@@ -107,9 +105,18 @@ class CrtMemoryManager;
 DllExports create_crt_process_thunks(ProcessManager& pm, CrtDataBlock& crt_data, ThreadManager& tm,
                                     CrtMemoryManager& memory_manager);
 
+/// The CRT errno message (strerror's text) for @p code; with @p msvcrt the
+/// msvcrt.dll table, which names only 0..42.
+[[nodiscard]] const char* crt_errno_message(i32 code, bool msvcrt);
+
 /// The floating-point environment exports (crt_fpenv.cpp): _controlfp,
 /// _control87, _controlfp_s, __control87_2, _statusfp, _statusfp2, _clearfp,
 /// _fpreset and __fpe_flt_rounds, over the calling thread's FCW and MXCSR.
 void add_crt_fpenv_exports(DllExports& exports);
 
-} // namespace vitreo::winapi
+/// ucrtbase's <fenv.h> exports (crt_fpenv.cpp): fegetround, fesetround,
+/// fegetenv, fesetenv, feholdexcept, feclearexcept, fetestexcept,
+/// fegetexceptflag, fesetexceptflag. msvcrt.dll has none of them.
+void add_ucrt_fenv_exports(DllExports& exports);
+
+} // namespace vitreo::winapi::msvcrt

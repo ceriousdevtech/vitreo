@@ -1,0 +1,836 @@
+probe bits=64 mode=layout
+open_volume ok=1 gle=0
+== boot
+jump=eb5290 oem=NTFS     bytes_per_sector=512 sectors_per_cluster=8 reserved=0 fats=0 root_entries=0 sectors16=0 media=0xf8 spf=0
+spt=63 heads=255 hidden_nonzero=1 sectors32=0 bpb_0x24=00800080
+total_sectors=1046399 mft_lcn=43600 mftmirr_lcn=2 clusters_per_record=0xf6 pad=000000 clusters_per_index=0x01 pad=000000 checksum=00000000 end=aa55
+serial_low32_matches_GetVolumeInformation=1 serial_high_nonzero=1
+bootcode_nonzero=1
+length_info=535756800 total_sectors_plus1_times_bps_eq_length=1
+read_backup_boot_no_dasd ok=0 gle=0
+allow_extended_dasd ok=1 gle=0
+read_backup_boot_dasd ok=1 equals_boot=1
+== ntfs_volume_data
+full ok=1 gle=0 bytes=128
+bps=512 bpc=4096 bpfrs=1024 cpfrs=0 mft_lcn=43600 mft2_lcn=2 total_reserved=1024 mftvalid_div_record=512 zone_start_ge_mft=0 zone_len_clusters=16384
+number_sectors_eq_boot_total=see_boot total_clusters_eq_sectors_div=1
+sectors=1046399 total_clusters=130799 zone_start=43584 zone_end=59968
+ext bytecount=32 major=3 minor=1 bpps=4096 lfs=2.0 trim=4096,4294967295,62,1073741824
+free_clusters_eq_GetDiskFreeSpace=0 total_clusters_eq=1 total_bytes_eq_clusters=1 free_bytes_eq=0
+size0 ok=0 gle=122 bytes=65535 ext_bytecount=0
+size1 ok=0 gle=122 bytes=65535 ext_bytecount=0
+size95 ok=0 gle=122 bytes=65535 ext_bytecount=0
+size96 ok=1 gle=0 bytes=96 ext_bytecount=0
+size100 ok=1 gle=0 bytes=96 ext_bytecount=3435973836
+size104 ok=1 gle=0 bytes=104 ext_bytecount=8
+size112 ok=1 gle=0 bytes=112 ext_bytecount=16
+size127 ok=1 gle=0 bytes=124 ext_bytecount=28
+size128 ok=1 gle=0 bytes=128 ext_bytecount=32
+size200 ok=1 gle=0 bytes=128 ext_bytecount=32
+== records
+getrec_out0 ok=0 gle=122 bytes=65535 frn=0000000000000000 reclen=0
+getrec_out11 ok=0 gle=122 bytes=65535 frn=0000000000000000 reclen=0
+getrec_out12 ok=0 gle=122 bytes=65535 frn=0000000000000000 reclen=0
+getrec_out13 ok=0 gle=122 bytes=65535 frn=0000000000000000 reclen=0
+getrec_out100 ok=0 gle=234 bytes=100 frn=0000000000000000 reclen=0
+getrec_out1035 ok=0 gle=234 bytes=1035 frn=0000000000000000 reclen=0
+getrec_out1036 ok=1 gle=0 bytes=1036 frn=0000000000000005 reclen=1024
+getrec_out1037 ok=1 gle=0 bytes=1036 frn=0000000000000005 reclen=1024
+getrec_in7 ok=0 gle=122
+getrec_with_seq ok=1 gle=0 frn=0000000000000005
+getrec_huge ok=0 gle=87 frn=0000000000000000
+record 0 -> frn=0000000000000000 reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=0 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x1 used=416 alloc=1024 base=0000000000000000 next_attr=7 rec_no=0
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=256 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=104 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=3 value_len=74 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=16384 size=16384 flags=0x6 reparse=0 nlen=4 ns=3 name=$MFT
+  attr DATA(0x80) len=72 nonres=1 name_len=0 name_ofs=64 flags=0x0 id=6 lowvcn=0 highvcn=127 mp_ofs=64 cu=0 alloc=524288 size=524288 init=524288 runs=1 [vcn0 lcn43600 x128]
+  attr BITMAP(0xb0) len=80 nonres=1 name_len=0 name_ofs=64 flags=0x0 id=5 lowvcn=0 highvcn=1 mp_ofs=64 cu=0 alloc=8192 size=4104 init=4104 runs=2 [vcn0 lcn43599 x1] [vcn1 lcn37 x1]
+  end_marker_at=408
+record 1 -> frn=0000000000000001 reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x1 used=344 alloc=1024 base=0000000000000000 next_attr=4 rec_no=1
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=256 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=2 value_len=82 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=4096 size=4096 flags=0x6 reparse=0 nlen=8 ns=3 name=$MFTMirr
+  attr DATA(0x80) len=72 nonres=1 name_len=0 name_ofs=64 flags=0x0 id=1 lowvcn=0 highvcn=0 mp_ofs=64 cu=0 alloc=4096 size=4096 init=4096 runs=1 [vcn0 lcn2 x1]
+  end_marker_at=336
+record 2 -> frn=0000000000000002 reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=2 links=1 attr_ofs=56 flags=0x1 used=344 alloc=1024 base=0000000000000000 next_attr=4 rec_no=2
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=256 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=2 value_len=82 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=4341760 size=4341760 flags=0x6 reparse=0 nlen=8 ns=3 name=$LogFile
+  attr DATA(0x80) len=72 nonres=1 name_len=0 name_ofs=64 flags=0x0 id=1 lowvcn=0 highvcn=1059 mp_ofs=64 cu=0 alloc=4341760 size=4341760 init=4341760 runs=1 [vcn0 lcn42535 x1060]
+  end_marker_at=336
+record 3 -> frn=0000000000000003 reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=3 links=1 attr_ofs=56 flags=0x1 used=368 alloc=1024 base=0000000000000000 next_attr=6 rec_no=3
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=257 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=104 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=1 value_len=80 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x6 reparse=0 nlen=7 ns=3 name=$Volume
+  attr VOLUME_NAME(0x60) len=40 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=4 value_len=12 value_ofs=24 indexed=0
+    volname=VPROBE
+  attr VOLUME_INFORMATION(0x70) len=40 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=5 value_len=12 value_ofs=24 indexed=0
+    volinfo zero8=0 major=3 minor=1 flags=0x80
+  attr DATA(0x80) len=24 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=3 value_len=0 value_ofs=24 indexed=0
+    bytes=
+  end_marker_at=360
+record 4 -> frn=0000000000000004 reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=4 links=1 attr_ofs=56 flags=0x1 used=344 alloc=1024 base=0000000000000000 next_attr=4 rec_no=4
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=256 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=2 value_len=82 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=4096 size=2400 flags=0x6 reparse=0 nlen=8 ns=3 name=$AttrDef
+  attr DATA(0x80) len=72 nonres=1 name_len=0 name_ofs=64 flags=0x0 id=1 lowvcn=0 highvcn=0 mp_ofs=64 cu=0 alloc=4096 size=2560 init=2560 runs=1 [vcn0 lcn35 x1]
+  end_marker_at=336
+record 5 -> frn=0000000000000005 reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=5 links=1 attr_ofs=56 flags=0x3 used=800 alloc=1024 base=0000000000000000 next_attr=10 rec_no=5
+  attr STANDARD_INFORMATION(0x10) len=72 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=0 value_len=48 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=0 quota=0 usn_nonzero=0 times_eq=0,0,0
+  attr FILE_NAME(0x30) len=96 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=1 value_len=68 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x10000006 reparse=0 nlen=1 ns=3 name=.
+  attr SECURITY_DESCRIPTOR(0x50) len=256 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=2 value_len=228 value_ofs=24 indexed=0
+  attr INDEX_ROOT(0x90) len=88 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=6 name=$I30 value_len=56 value_ofs=32 indexed=0
+    index_root type=0x30 collation=1 block=4096 clusters_per_block=1
+    node entries_offset=16 index_length=40 allocated=40 flags=0x1
+    entry0 len=24 key=0 flags=0x3 subnode_vcn=0
+  attr INDEX_ALLOCATION(0xa0) len=80 nonres=1 name_len=4 name_ofs=64 flags=0x0 id=8 name=$I30 lowvcn=0 highvcn=0 mp_ofs=72 cu=0 alloc=4096 size=4096 init=4096 runs=1 [vcn0 lcn36 x1]
+  attr BITMAP(0xb0) len=40 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=7 name=$I30 value_len=8 value_ofs=32 indexed=0
+    bytes=0100000000000000
+  attr LOGGED_UTILITY_STREAM(0x100) len=104 nonres=0 name_len=9 name_ofs=24 flags=0x0 id=9 name=$TXF_DATA value_len=56 value_ofs=48 indexed=0
+  end_marker_at=792
+record 6 -> frn=0000000000000006 reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=6 links=1 attr_ofs=56 flags=0x1 used=336 alloc=1024 base=0000000000000000 next_attr=5 rec_no=6
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=256 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=104 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=2 value_len=80 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=16384 size=16352 flags=0x6 reparse=0 nlen=7 ns=3 name=$Bitmap
+  attr DATA(0x80) len=72 nonres=1 name_len=0 name_ofs=64 flags=0x0 id=4 lowvcn=0 highvcn=3 mp_ofs=64 cu=0 alloc=16384 size=16352 init=16352 runs=1 [vcn0 lcn43595 x4]
+  end_marker_at=328
+record 7 -> frn=0000000000000007 reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=0 seq=7 links=1 attr_ofs=56 flags=0x1 used=440 alloc=1024 base=0000000000000000 next_attr=4 rec_no=7
+  attr STANDARD_INFORMATION(0x10) len=72 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=0 value_len=48 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=0 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=104 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=2 value_len=76 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=8192 size=8192 flags=0x6 reparse=0 nlen=5 ns=3 name=$Boot
+  attr SECURITY_DESCRIPTOR(0x50) len=128 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=3 value_len=100 value_ofs=24 indexed=0
+  attr DATA(0x80) len=72 nonres=1 name_len=0 name_ofs=64 flags=0x0 id=1 lowvcn=0 highvcn=1 mp_ofs=64 cu=0 alloc=8192 size=8192 init=8192 runs=1 [vcn0 lcn0 x2]
+  end_marker_at=432
+record 8 -> frn=0000000000000008 reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=8 links=1 attr_ofs=56 flags=0x1 used=376 alloc=1024 base=0000000000000000 next_attr=5 rec_no=8
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=256 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=3 value_len=82 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x6 reparse=0 nlen=8 ns=3 name=$BadClus
+  attr DATA(0x80) len=24 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=2 value_len=0 value_ofs=24 indexed=0
+    bytes=
+  attr DATA(0x80) len=80 nonres=1 name_len=4 name_ofs=64 flags=0x0 id=1 name=$Bad lowvcn=0 highvcn=130798 mp_ofs=72 cu=0 alloc=535752704 size=535752704 init=0 runs=1 [vcn0 sparse x130799]
+  end_marker_at=368
+record 9 -> frn=0000000000000009 reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=9 links=1 attr_ofs=56 flags=0x9 used=760 alloc=1024 base=0000000000000000 next_attr=15 rec_no=9
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x20000006 maxver=0 ver=0 class=0 owner=0 sec=257 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=104 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=7 value_len=80 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x20000006 reparse=0 nlen=7 ns=3 name=$Secure
+  attr DATA(0x80) len=80 nonres=1 name_len=4 name_ofs=64 flags=0x0 id=8 name=$SDS lowvcn=0 highvcn=64 mp_ofs=72 cu=0 alloc=266240 size=263532 init=263532 runs=1 [vcn0 lcn54 x65]
+  attr INDEX_ROOT(0x90) len=88 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=11 name=$SDH value_len=56 value_ofs=32 indexed=0
+    index_root type=0x0 collation=18 block=4096 clusters_per_block=1
+    node entries_offset=16 index_length=40 allocated=40 flags=0x1
+    entry0 len=24 key=0 flags=0x3 subnode_vcn=0
+  attr INDEX_ROOT(0x90) len=88 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=14 name=$SII value_len=56 value_ofs=32 indexed=0
+    index_root type=0x0 collation=16 block=4096 clusters_per_block=1
+    node entries_offset=16 index_length=40 allocated=40 flags=0x1
+    entry0 len=24 key=0 flags=0x3 subnode_vcn=0
+  attr INDEX_ALLOCATION(0xa0) len=80 nonres=1 name_len=4 name_ofs=64 flags=0x0 id=9 name=$SDH lowvcn=0 highvcn=0 mp_ofs=72 cu=0 alloc=4096 size=4096 init=4096 runs=1 [vcn0 lcn1415 x1]
+  attr INDEX_ALLOCATION(0xa0) len=80 nonres=1 name_len=4 name_ofs=64 flags=0x0 id=12 name=$SII lowvcn=0 highvcn=0 mp_ofs=72 cu=0 alloc=4096 size=4096 init=4096 runs=1 [vcn0 lcn1674 x1]
+  attr BITMAP(0xb0) len=40 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=10 name=$SDH value_len=8 value_ofs=32 indexed=0
+    bytes=0100000000000000
+  attr BITMAP(0xb0) len=40 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=13 name=$SII value_len=8 value_ofs=32 indexed=0
+    bytes=0100000000000000
+  end_marker_at=752
+record 10 -> frn=000000000000000a reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=10 links=1 attr_ofs=56 flags=0x1 used=408 alloc=1024 base=0000000000000000 next_attr=5 rec_no=10
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=256 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=104 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=2 value_len=80 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=131072 size=131072 flags=0x6 reparse=0 nlen=7 ns=3 name=$UpCase
+  attr DATA(0x80) len=72 nonres=1 name_len=0 name_ofs=64 flags=0x0 id=1 lowvcn=0 highvcn=31 mp_ofs=64 cu=0 alloc=131072 size=131072 init=131072 runs=1 [vcn0 lcn3 x32]
+  attr DATA(0x80) len=72 nonres=0 name_len=5 name_ofs=24 flags=0x0 id=4 name=$Info value_len=32 value_ofs=40 indexed=0
+  end_marker_at=400
+record 11 -> frn=000000000000000b reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=0 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=11 links=1 attr_ofs=56 flags=0x3 used=848 alloc=1024 base=0000000000000000 next_attr=5 rec_no=11
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=257 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=104 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=3 value_len=80 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x10000006 reparse=0 nlen=7 ns=3 name=$Extend
+  attr INDEX_ROOT(0x90) len=584 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=4 name=$I30 value_len=552 value_ofs=32 indexed=0
+    index_root type=0x30 collation=1 block=4096 clusters_per_block=1
+    node entries_offset=16 index_length=536 allocated=536 flags=0x0
+    entry0 len=104 key=82 flags=0x0 ref=000100000000001d ns=0 name=$Deleted
+    entry1 len=96 key=78 flags=0x0 ref=0001000000000019 ns=0 name=$ObjId
+    entry2 len=96 key=78 flags=0x0 ref=0001000000000018 ns=0 name=$Quota
+    entry3 len=104 key=82 flags=0x0 ref=000100000000001a ns=0 name=$Reparse
+    entry4 len=104 key=88 flags=0x0 ref=000100000000001b ns=0 name=$RmMetadata
+    entry5 len=16 key=0 flags=0x2
+  end_marker_at=840
+record 12 -> frn=000000000000000c reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=0 seq=12 links=0 attr_ofs=56 flags=0x1 used=288 alloc=1024 base=0000000000000000 next_attr=3 rec_no=12
+  attr STANDARD_INFORMATION(0x10) len=72 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=0 value_len=48 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=0 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr SECURITY_DESCRIPTOR(0x50) len=128 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=2 value_len=100 value_ofs=24 indexed=0
+  attr DATA(0x80) len=24 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=1 value_len=0 value_ofs=24 indexed=0
+    bytes=
+  end_marker_at=280
+record 13 -> frn=000000000000000d reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=0 seq=13 links=0 attr_ofs=56 flags=0x1 used=288 alloc=1024 base=0000000000000000 next_attr=3 rec_no=13
+  attr STANDARD_INFORMATION(0x10) len=72 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=0 value_len=48 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=0 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr SECURITY_DESCRIPTOR(0x50) len=128 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=2 value_len=100 value_ofs=24 indexed=0
+  attr DATA(0x80) len=24 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=1 value_len=0 value_ofs=24 indexed=0
+    bytes=
+  end_marker_at=280
+record 14 -> frn=000000000000000e reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=0 seq=14 links=0 attr_ofs=56 flags=0x1 used=288 alloc=1024 base=0000000000000000 next_attr=3 rec_no=14
+  attr STANDARD_INFORMATION(0x10) len=72 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=0 value_len=48 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=0 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr SECURITY_DESCRIPTOR(0x50) len=128 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=2 value_len=100 value_ofs=24 indexed=0
+  attr DATA(0x80) len=24 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=1 value_len=0 value_ofs=24 indexed=0
+    bytes=
+  end_marker_at=280
+record 15 -> frn=000000000000000f reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=0 seq=15 links=0 attr_ofs=56 flags=0x1 used=288 alloc=1024 base=0000000000000000 next_attr=3 rec_no=15
+  attr STANDARD_INFORMATION(0x10) len=72 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=0 value_len=48 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=0 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr SECURITY_DESCRIPTOR(0x50) len=128 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=2 value_len=100 value_ofs=24 indexed=0
+  attr DATA(0x80) len=24 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=1 value_len=0 value_ofs=24 indexed=0
+    bytes=
+  end_marker_at=280
+record 16 -> frn=000000000000000f reclen=1024 bytes=1036
+record 17 -> frn=000000000000000f reclen=1024 bytes=1036
+record 18 -> frn=000000000000000f reclen=1024 bytes=1036
+record 19 -> frn=000000000000000f reclen=1024 bytes=1036
+record 20 -> frn=000000000000000f reclen=1024 bytes=1036
+record 21 -> frn=000000000000000f reclen=1024 bytes=1036
+record 22 -> frn=000000000000000f reclen=1024 bytes=1036
+record 23 -> frn=000000000000000f reclen=1024 bytes=1036
+record 24 -> frn=0000000000000018 reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0xd used=624 alloc=1024 base=0000000000000000 next_attr=4 rec_no=24
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x20000006 maxver=0 ver=0 class=0 owner=0 sec=257 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=104 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=1 value_len=78 value_ofs=24 indexed=1
+    fn parent=000b00000000000b alloc=0 size=0 flags=0x20000006 reparse=0 nlen=6 ns=0 name=$Quota
+  attr INDEX_ROOT(0x90) len=120 nonres=0 name_len=2 name_ofs=24 flags=0x0 id=3 name=$O value_len=88 value_ofs=32 indexed=0
+    index_root type=0x0 collation=17 block=4096 clusters_per_block=1
+    node entries_offset=16 index_length=72 allocated=72 flags=0x0
+    entry0 len=40 key=16 flags=0x0
+    entry1 len=16 key=0 flags=0x2
+  attr INDEX_ROOT(0x90) len=240 nonres=0 name_len=2 name_ofs=24 flags=0x0 id=2 name=$Q value_len=208 value_ofs=32 indexed=0
+    index_root type=0x0 collation=16 block=4096 clusters_per_block=1
+    node entries_offset=16 index_length=192 allocated=192 flags=0x0
+    entry0 len=72 key=4 flags=0x0
+    entry1 len=88 key=4 flags=0x0
+    entry2 len=16 key=0 flags=0x2
+  end_marker_at=616
+record 25 -> frn=0000000000000019 reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0xd used=344 alloc=1024 base=0000000000000000 next_attr=3 rec_no=25
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x20000006 maxver=0 ver=0 class=0 owner=0 sec=257 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=104 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=1 value_len=78 value_ofs=24 indexed=1
+    fn parent=000b00000000000b alloc=0 size=0 flags=0x20000006 reparse=0 nlen=6 ns=0 name=$ObjId
+  attr INDEX_ROOT(0x90) len=80 nonres=0 name_len=2 name_ofs=24 flags=0x0 id=2 name=$O value_len=48 value_ofs=32 indexed=0
+    index_root type=0x0 collation=19 block=4096 clusters_per_block=1
+    node entries_offset=16 index_length=32 allocated=32 flags=0x0
+    entry0 len=16 key=0 flags=0x2
+  end_marker_at=336
+record 26 -> frn=000000000000001a reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0xd used=352 alloc=1024 base=0000000000000000 next_attr=3 rec_no=26
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x20000006 maxver=0 ver=0 class=0 owner=0 sec=257 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=1 value_len=82 value_ofs=24 indexed=1
+    fn parent=000b00000000000b alloc=0 size=0 flags=0x20000006 reparse=0 nlen=8 ns=0 name=$Reparse
+  attr INDEX_ROOT(0x90) len=80 nonres=0 name_len=2 name_ofs=24 flags=0x0 id=2 name=$R value_len=48 value_ofs=32 indexed=0
+    index_root type=0x0 collation=19 block=4096 clusters_per_block=1
+    node entries_offset=16 index_length=32 allocated=32 flags=0x0
+    entry0 len=16 key=0 flags=0x2
+  end_marker_at=344
+record 27 -> frn=000000000000001b reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=0 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x3 used=640 alloc=1024 base=0000000000000000 next_attr=3 rec_no=27
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=258 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=1 value_len=88 value_ofs=24 indexed=1
+    fn parent=000b00000000000b alloc=0 size=0 flags=0x10000006 reparse=0 nlen=11 ns=0 name=$RmMetadata
+  attr INDEX_ROOT(0x90) len=368 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=2 name=$I30 value_len=336 value_ofs=32 indexed=0
+    index_root type=0x30 collation=1 block=4096 clusters_per_block=1
+    node entries_offset=16 index_length=320 allocated=320 flags=0x0
+    entry0 len=96 key=80 flags=0x0 ref=000100000000001c ns=0 name=$Repair
+    entry1 len=96 key=74 flags=0x0 ref=000100000000001f ns=0 name=$Txf
+    entry2 len=96 key=80 flags=0x0 ref=000100000000001e ns=0 name=$TxfLog
+    entry3 len=16 key=0 flags=0x2
+  end_marker_at=632
+record 28 -> frn=000000000000001c reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x5 used=384 alloc=1024 base=0000000000000000 next_attr=5 rec_no=28
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=257 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=104 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=1 value_len=80 value_ofs=24 indexed=1
+    fn parent=000100000000001b alloc=0 size=0 flags=0x6 reparse=0 nlen=7 ns=0 name=$Repair
+  attr DATA(0x80) len=72 nonres=1 name_len=0 name_ofs=0 flags=0x0 id=4 lowvcn=0 highvcn=-1 mp_ofs=64 cu=0 alloc=0 size=0 init=0 runs=0
+  attr DATA(0x80) len=48 nonres=0 name_len=7 name_ofs=24 flags=0x0 id=2 name=$Config value_len=8 value_ofs=40 indexed=0
+    bytes=0100000003000000
+  end_marker_at=376
+record 29 -> frn=000000000000001d reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x7 used=472 alloc=1024 base=0000000000000000 next_attr=5 rec_no=29
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=257 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=1 value_len=82 value_ofs=24 indexed=1
+    fn parent=000b00000000000b alloc=0 size=0 flags=0x10000006 reparse=0 nlen=8 ns=0 name=$Deleted
+  attr INDEX_ROOT(0x90) len=80 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=2 name=$I30 value_len=48 value_ofs=32 indexed=0
+    index_root type=0x30 collation=1 block=4096 clusters_per_block=1
+    node entries_offset=16 index_length=32 allocated=32 flags=0x0
+    entry0 len=16 key=0 flags=0x2
+  attr INDEX_ALLOCATION(0xa0) len=80 nonres=1 name_len=4 name_ofs=64 flags=0x0 id=3 name=$I30 lowvcn=0 highvcn=15 mp_ofs=72 cu=0 alloc=65536 size=0 init=0 runs=1 [vcn0 lcn38 x16]
+  attr BITMAP(0xb0) len=40 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=4 name=$I30 value_len=8 value_ofs=32 indexed=0
+    bytes=0000000000000000
+  end_marker_at=464
+record 30 -> frn=000000000000001e reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=0 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x3 used=864 alloc=1024 base=0000000000000000 next_attr=3 rec_no=30
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=258 quota=0 usn_nonzero=0 times_eq=0,0,0
+  attr FILE_NAME(0x30) len=104 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=1 value_len=80 value_ofs=24 indexed=1
+    fn parent=000100000000001b alloc=0 size=0 flags=0x10000006 reparse=0 nlen=7 ns=0 name=$TxfLog
+  attr INDEX_ROOT(0x90) len=600 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=2 name=$I30 value_len=568 value_ofs=32 indexed=0
+    index_root type=0x30 collation=1 block=4096 clusters_per_block=1
+    node entries_offset=16 index_length=552 allocated=552 flags=0x0
+    entry0 len=96 key=76 flags=0x0 ref=0001000000000020 ns=0 name=$Tops
+    entry1 len=104 key=88 flags=0x0 ref=0001000000000021 ns=0 name=$TxfLog.blf
+    entry2 len=160 key=138 flags=0x0 ref=0001000000000022 ns=0 name=$TxfLogContainer00000000000000000001
+    entry3 len=160 key=138 flags=0x0 ref=0001000000000023 ns=0 name=$TxfLogContainer00000000000000000002
+    entry4 len=16 key=0 flags=0x2
+  end_marker_at=856
+record 31 -> frn=000000000000001f reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x3 used=448 alloc=1024 base=0000000000000000 next_attr=4 rec_no=31
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x80000006 maxver=0 ver=0 class=0 owner=0 sec=258 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=104 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=1 value_len=74 value_ofs=24 indexed=1
+    fn parent=000100000000001b alloc=0 size=0 flags=0x10000006 reparse=0 nlen=4 ns=0 name=$Txf
+  attr INDEX_ROOT(0x90) len=80 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=2 name=$I30 value_len=48 value_ofs=32 indexed=0
+    index_root type=0x30 collation=1 block=4096 clusters_per_block=1
+    node entries_offset=16 index_length=32 allocated=32 flags=0x0
+    entry0 len=16 key=0 flags=0x2
+  attr LOGGED_UTILITY_STREAM(0x100) len=104 nonres=0 name_len=9 name_ofs=24 flags=0x0 id=3 name=$TXF_DATA value_len=56 value_ofs=48 indexed=0
+  end_marker_at=440
+record 32 -> frn=0000000000000020 reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x1 used=472 alloc=1024 base=0000000000000000 next_attr=5 rec_no=32
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=258 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=104 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=1 value_len=76 value_ofs=24 indexed=1
+    fn parent=000100000000001e alloc=0 size=0 flags=0x6 reparse=0 nlen=5 ns=0 name=$Tops
+  attr DATA(0x80) len=128 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=2 value_len=100 value_ofs=24 indexed=0
+  attr DATA(0x80) len=80 nonres=1 name_len=2 name_ofs=64 flags=0x0 id=4 name=$T lowvcn=0 highvcn=255 mp_ofs=72 cu=0 alloc=1048576 size=1048576 init=1048576 runs=1 [vcn0 lcn119 x256]
+  end_marker_at=464
+record 33 -> frn=0000000000000021 reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x1 used=344 alloc=1024 base=0000000000000000 next_attr=3 rec_no=33
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x20 maxver=0 ver=0 class=0 owner=0 sec=259 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=2 value_len=88 value_ofs=24 indexed=1
+    fn parent=000100000000001e alloc=65536 size=0 flags=0x20 reparse=0 nlen=11 ns=0 name=$TxfLog.blf
+  attr DATA(0x80) len=72 nonres=1 name_len=0 name_ofs=0 flags=0x0 id=1 lowvcn=0 highvcn=15 mp_ofs=64 cu=0 alloc=65536 size=65536 init=65536 runs=1 [vcn0 lcn375 x16]
+  end_marker_at=336
+record 34 -> frn=0000000000000022 reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x1 used=400 alloc=1024 base=0000000000000000 next_attr=3 rec_no=34
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x20 maxver=0 ver=0 class=0 owner=0 sec=260 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=168 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=2 value_len=138 value_ofs=24 indexed=1
+    fn parent=000100000000001e alloc=2097152 size=0 flags=0x20 reparse=0 nlen=36 ns=0 name=$TxfLogContainer00000000000000000001
+  attr DATA(0x80) len=72 nonres=1 name_len=0 name_ofs=0 flags=0x0 id=1 lowvcn=0 highvcn=511 mp_ofs=64 cu=0 alloc=2097152 size=2097152 init=2097152 runs=1 [vcn0 lcn391 x512]
+  end_marker_at=392
+record 35 -> frn=0000000000000023 reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x1 used=400 alloc=1024 base=0000000000000000 next_attr=3 rec_no=35
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x20 maxver=0 ver=0 class=0 owner=0 sec=260 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=168 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=2 value_len=138 value_ofs=24 indexed=1
+    fn parent=000100000000001e alloc=2097152 size=0 flags=0x20 reparse=0 nlen=36 ns=0 name=$TxfLogContainer00000000000000000002
+  attr DATA(0x80) len=72 nonres=1 name_len=0 name_ofs=0 flags=0x0 id=1 lowvcn=0 highvcn=511 mp_ofs=64 cu=0 alloc=2097152 size=2097152 init=2097152 runs=1 [vcn0 lcn903 x512]
+  end_marker_at=392
+record 36 -> frn=0000000000000024 reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x3 used=496 alloc=1024 base=0000000000000000 next_attr=3 rec_no=36
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=262 quota=0 usn_nonzero=0 times_eq=0,0,0
+  attr FILE_NAME(0x30) len=144 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=2 value_len=116 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x10000006 reparse=0 nlen=25 ns=0 name=System Volume Information
+  attr INDEX_ROOT(0x90) len=192 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=1 name=$I30 value_len=160 value_ofs=32 indexed=0
+    index_root type=0x30 collation=1 block=4096 clusters_per_block=1
+    node entries_offset=16 index_length=144 allocated=144 flags=0x0
+    entry0 len=112 key=94 flags=0x0 ref=0001000000000025 ns=0 name=WPSettings.dat
+    entry1 len=16 key=0 flags=0x2
+  end_marker_at=488
+record 37 -> frn=0000000000000025 reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x1 used=320 alloc=1024 base=0000000000000000 next_attr=3 rec_no=37
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x20 maxver=0 ver=0 class=0 owner=0 sec=263 quota=0 usn_nonzero=0 times_eq=0,0,0
+  attr FILE_NAME(0x30) len=120 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=2 value_len=94 value_ofs=24 indexed=1
+    fn parent=0001000000000024 alloc=0 size=0 flags=0x20 reparse=0 nlen=14 ns=0 name=WPSettings.dat
+  attr DATA(0x80) len=40 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=1 value_len=12 value_ofs=24 indexed=0
+    bytes=0c000000c5ea25186bc2394b
+  end_marker_at=312
+record 38 -> frn=0000000000000026 reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=0 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=2 attr_ofs=56 flags=0x1 used=512 alloc=1024 base=0000000000000000 next_attr=4 rec_no=38
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x20 maxver=0 ver=0 class=0 owner=0 sec=264 quota=0 usn_nonzero=0 times_eq=1,0,1
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=3 value_len=82 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=104 size=100 flags=0x20 reparse=0 nlen=8 ns=0 name=link.txt
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=2 value_len=84 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x20 reparse=0 nlen=9 ns=0 name=small.txt
+  attr DATA(0x80) len=128 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=1 value_len=100 value_ofs=24 indexed=0
+  end_marker_at=504
+record 39 -> frn=0000000000000027 reclen=1024 bytes=1036
+  raw_fixups_good=1 fsctl_equals_raw_fixed=1 fsctl_equals_raw_unfixed=0 usn_tail_seen=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x1 used=344 alloc=1024 base=0000000000000000 next_attr=4 rec_no=39
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x20 maxver=0 ver=0 class=0 owner=0 sec=264 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=2 value_len=86 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x20 reparse=0 nlen=10 ns=0 name=medium.bin
+  attr DATA(0x80) len=72 nonres=1 name_len=0 name_ofs=0 flags=0x0 id=3 lowvcn=0 highvcn=1 mp_ofs=64 cu=0 alloc=8192 size=5000 init=5000 runs=1 [vcn0 lcn1416 x2]
+  end_marker_at=336
+== metafiles
+upcase size=131072 identity=64563 diffs_vs_RtlUpcaseUnicodeChar=0
+upcase_info size=32 words=00000020,00000000,6b1b690c,dadc7e77,00000000,00000000,00000000,00000000
+upcase_info os=6.2.9200
+attrdef size=2560
+  attrdef name=$STANDARD_INFORMATION??????????????????????????????????????????? type=0x10 display=0 collation=0 flags=0x40 min=48 max=72
+  attrdef name=$ATTRIBUTE_LIST????????????????????????????????????????????????? type=0x20 display=0 collation=0 flags=0x80 min=0 max=-1
+  attrdef name=$FILE_NAME?????????????????????????????????????????????????????? type=0x30 display=0 collation=0 flags=0x42 min=68 max=578
+  attrdef name=$OBJECT_ID?????????????????????????????????????????????????????? type=0x40 display=0 collation=0 flags=0x40 min=0 max=256
+  attrdef name=$SECURITY_DESCRIPTOR???????????????????????????????????????????? type=0x50 display=0 collation=0 flags=0x80 min=0 max=-1
+  attrdef name=$VOLUME_NAME???????????????????????????????????????????????????? type=0x60 display=0 collation=0 flags=0x40 min=2 max=256
+  attrdef name=$VOLUME_INFORMATION????????????????????????????????????????????? type=0x70 display=0 collation=0 flags=0x40 min=12 max=12
+  attrdef name=$DATA??????????????????????????????????????????????????????????? type=0x80 display=0 collation=0 flags=0x0 min=0 max=-1
+  attrdef name=$INDEX_ROOT????????????????????????????????????????????????????? type=0x90 display=0 collation=0 flags=0x40 min=0 max=-1
+  attrdef name=$INDEX_ALLOCATION??????????????????????????????????????????????? type=0xa0 display=0 collation=0 flags=0x80 min=0 max=-1
+  attrdef name=$BITMAP????????????????????????????????????????????????????????? type=0xb0 display=0 collation=0 flags=0x80 min=0 max=-1
+  attrdef name=$REPARSE_POINT?????????????????????????????????????????????????? type=0xc0 display=0 collation=0 flags=0x80 min=0 max=16384
+  attrdef name=$EA_INFORMATION????????????????????????????????????????????????? type=0xd0 display=0 collation=0 flags=0x40 min=8 max=8
+  attrdef name=$EA????????????????????????????????????????????????????????????? type=0xe0 display=0 collation=0 flags=0x0 min=0 max=65536
+  attrdef name=$LOGGED_UTILITY_STREAM?????????????????????????????????????????? type=0x100 display=0 collation=0 flags=0x80 min=0 max=65536
+  attrdef_end_at=2400
+  attrdef_tail_zero=1
+logfile size=4341760 sig=RSTR usa_ofs=30 usa_count=9 chkdsk_lsn_nonzero=0 sys_page=4096 log_page=4096 ra_ofs=48 minor=0 major=2
+  restart current_lsn_nonzero=1 log_clients=1 client_free=65535 client_inuse=0 flags=0x0 seq_bits=44 ra_len=224 client_ofs=64 file_size=4341760 last_lsn_data_len=112 rec_hdr_len=48 data_ofs=64 log_page_data_len=2439296395
+  second_page_rstr=1 third_sig=RCRD
+sds size=263532
+  sds hash_nonzero=1 id=0x100 offset=0 len=120 sd_rev=1 control=0x8004
+  sds hash_nonzero=1 id=0x101 offset=128 len=120 sd_rev=1 control=0x8004
+  sds hash_nonzero=1 id=0x102 offset=256 len=120 sd_rev=1 control=0x8004
+  sds hash_nonzero=1 id=0x103 offset=384 len=120 sd_rev=1 control=0x8004
+  sds hash_nonzero=1 id=0x104 offset=512 len=116 sd_rev=1 control=0x8004
+  sds hash_nonzero=1 id=0x105 offset=640 len=92 sd_rev=1 control=0x9004
+  sds hash_nonzero=1 id=0x106 offset=736 len=96 sd_rev=1 control=0x9004
+  sds hash_nonzero=1 id=0x107 offset=832 len=92 sd_rev=1 control=0x8004
+  sds hash_nonzero=1 id=0x108 offset=928 len=180 sd_rev=1 control=0x8004
+  sds hash_nonzero=1 id=0x109 offset=1120 len=268 sd_rev=1 control=0x8004
+  sds_mirror_at_256k_equals=1
+== files
+file '' frn=0005000000000005 record=5 seq=5 attrs=0x16 size=4096
+  fsctl_frn_eq=0
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=5 links=1 attr_ofs=56 flags=0x3 used=800 alloc=1024 base=0000000000000000 next_attr=10 rec_no=5
+  attr STANDARD_INFORMATION(0x10) len=72 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=0 value_len=48 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=0 quota=0 usn_nonzero=0 times_eq=0,0,0
+  attr FILE_NAME(0x30) len=96 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=1 value_len=68 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x10000006 reparse=0 nlen=1 ns=3 name=.
+  attr SECURITY_DESCRIPTOR(0x50) len=256 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=2 value_len=228 value_ofs=24 indexed=0
+  attr INDEX_ROOT(0x90) len=88 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=6 name=$I30 value_len=56 value_ofs=32 indexed=0
+    index_root type=0x30 collation=1 block=4096 clusters_per_block=1
+    node entries_offset=16 index_length=40 allocated=40 flags=0x1
+    entry0 len=24 key=0 flags=0x3 subnode_vcn=0
+  attr INDEX_ALLOCATION(0xa0) len=80 nonres=1 name_len=4 name_ofs=64 flags=0x0 id=8 name=$I30 lowvcn=0 highvcn=0 mp_ofs=72 cu=0 alloc=4096 size=4096 init=4096 runs=1 [vcn0 lcn36 x1]
+  attr BITMAP(0xb0) len=40 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=7 name=$I30 value_len=8 value_ofs=32 indexed=0
+    bytes=0100000000000000
+  attr LOGGED_UTILITY_STREAM(0x100) len=104 nonres=0 name_len=9 name_ofs=24 flags=0x0 id=9 name=$TXF_DATA value_len=56 value_ofs=48 indexed=0
+  end_marker_at=792
+  FileIdInfo ok=1 id_lo_eq_frn=1 id_hi=0 serial_low_eq=1 serial_high_nonzero=1
+  retrieval ok=1 gle=0 bytes=32 extents=1 start_vcn=0 [next1 lcn36] raw_cluster_matches_data=0
+  retrieval_past_end ok=0 gle=38 bytes=65535
+  retrieval_out16 ok=0 gle=122 bytes=65535
+  retrieval_out32 ok=1 gle=0 bytes=32 extents=1
+  retrieval_in7 ok=0 gle=87
+file 'small.txt' frn=0001000000000026 record=38 seq=1 attrs=0x20 size=100
+  fsctl_frn_eq=0
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=2 attr_ofs=56 flags=0x1 used=512 alloc=1024 base=0000000000000000 next_attr=4 rec_no=38
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x20 maxver=0 ver=0 class=0 owner=0 sec=264 quota=0 usn_nonzero=0 times_eq=1,0,1
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=3 value_len=82 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=104 size=100 flags=0x20 reparse=0 nlen=8 ns=0 name=link.txt
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=2 value_len=84 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x20 reparse=0 nlen=9 ns=0 name=small.txt
+  attr DATA(0x80) len=128 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=1 value_len=100 value_ofs=24 indexed=0
+  end_marker_at=504
+  FileIdInfo ok=1 id_lo_eq_frn=1 id_hi=0 serial_low_eq=1 serial_high_nonzero=1
+  retrieval ok=0 gle=38 bytes=65535
+  retrieval_past_end ok=0 gle=38 bytes=65535
+  retrieval_out16 ok=0 gle=122 bytes=65535
+  retrieval_out32 ok=0 gle=38 bytes=65535 extents=0
+  retrieval_in7 ok=0 gle=87
+file 'medium.bin' frn=0001000000000027 record=39 seq=1 attrs=0x20 size=5000
+  fsctl_frn_eq=0
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x1 used=344 alloc=1024 base=0000000000000000 next_attr=4 rec_no=39
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x20 maxver=0 ver=0 class=0 owner=0 sec=264 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=2 value_len=86 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x20 reparse=0 nlen=10 ns=0 name=medium.bin
+  attr DATA(0x80) len=72 nonres=1 name_len=0 name_ofs=0 flags=0x0 id=3 lowvcn=0 highvcn=1 mp_ofs=64 cu=0 alloc=8192 size=5000 init=5000 runs=1 [vcn0 lcn1416 x2]
+  end_marker_at=336
+  FileIdInfo ok=1 id_lo_eq_frn=1 id_hi=0 serial_low_eq=1 serial_high_nonzero=1
+  retrieval ok=1 gle=0 bytes=32 extents=1 start_vcn=0 [next2 lcn1416] raw_cluster_matches_data=1
+  retrieval_past_end ok=0 gle=38 bytes=65535
+  retrieval_out16 ok=0 gle=122 bytes=65535
+  retrieval_out32 ok=1 gle=0 bytes=32 extents=1
+  retrieval_in7 ok=0 gle=87
+file 'large.bin' frn=0001000000000028 record=40 seq=1 attrs=0x20 size=1048576
+  fsctl_frn_eq=0
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x1 used=344 alloc=1024 base=0000000000000000 next_attr=4 rec_no=40
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x20 maxver=0 ver=0 class=0 owner=0 sec=264 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=2 value_len=84 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x20 reparse=0 nlen=9 ns=0 name=large.bin
+  attr DATA(0x80) len=72 nonres=1 name_len=0 name_ofs=0 flags=0x0 id=3 lowvcn=0 highvcn=255 mp_ofs=64 cu=0 alloc=1048576 size=1048576 init=1048576 runs=1 [vcn0 lcn1418 x256]
+  end_marker_at=336
+  FileIdInfo ok=1 id_lo_eq_frn=1 id_hi=0 serial_low_eq=1 serial_high_nonzero=1
+  retrieval ok=1 gle=0 bytes=32 extents=1 start_vcn=0 [next256 lcn1418] raw_cluster_matches_data=1
+  retrieval_past_end ok=0 gle=38 bytes=65535
+  retrieval_out16 ok=0 gle=122 bytes=65535
+  retrieval_out32 ok=1 gle=0 bytes=32 extents=1
+  retrieval_in7 ok=0 gle=87
+file 'empty.txt' frn=0001000000000029 record=41 seq=1 attrs=0x20 size=0
+  fsctl_frn_eq=0
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x1 used=296 alloc=1024 base=0000000000000000 next_attr=3 rec_no=41
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x20 maxver=0 ver=0 class=0 owner=0 sec=264 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=2 value_len=84 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x20 reparse=0 nlen=9 ns=0 name=empty.txt
+  attr DATA(0x80) len=24 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=1 value_len=0 value_ofs=24 indexed=0
+    bytes=
+  end_marker_at=288
+  FileIdInfo ok=1 id_lo_eq_frn=1 id_hi=0 serial_low_eq=1 serial_high_nonzero=1
+  retrieval ok=0 gle=38 bytes=65535
+  retrieval_past_end ok=0 gle=38 bytes=65535
+  retrieval_out16 ok=0 gle=122 bytes=65535
+  retrieval_out32 ok=0 gle=38 bytes=65535 extents=0
+  retrieval_in7 ok=0 gle=87
+file 'LongFileName_Example.txt' frn=000100000000002a record=42 seq=1 attrs=0x20 size=4
+  fsctl_frn_eq=0
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x1 used=336 alloc=1024 base=0000000000000000 next_attr=3 rec_no=42
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x20 maxver=0 ver=0 class=0 owner=0 sec=264 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=144 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=2 value_len=114 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x20 reparse=0 nlen=24 ns=0 name=LongFileName_Example.txt
+  attr DATA(0x80) len=32 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=1 value_len=4 value_ofs=24 indexed=0
+    bytes=6c6f6e67
+  end_marker_at=328
+  FileIdInfo ok=1 id_lo_eq_frn=1 id_hi=0 serial_low_eq=1 serial_high_nonzero=1
+  retrieval ok=0 gle=38 bytes=65535
+  retrieval_past_end ok=0 gle=38 bytes=65535
+  retrieval_out16 ok=0 gle=122 bytes=65535
+  retrieval_out32 ok=0 gle=38 bytes=65535 extents=0
+  retrieval_in7 ok=0 gle=87
+file 'dir1' frn=000100000000002b record=43 seq=1 attrs=0x10 size=65536
+  fsctl_frn_eq=0
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x3 used=472 alloc=1024 base=0000000000000000 next_attr=7 rec_no=43
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x0 maxver=0 ver=0 class=0 owner=0 sec=265 quota=0 usn_nonzero=0 times_eq=0,0,0
+  attr FILE_NAME(0x30) len=104 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=2 value_len=74 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x10000000 reparse=0 nlen=4 ns=0 name=dir1
+  attr INDEX_ROOT(0x90) len=88 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=6 name=$I30 value_len=56 value_ofs=32 indexed=0
+    index_root type=0x30 collation=1 block=4096 clusters_per_block=1
+    node entries_offset=16 index_length=40 allocated=40 flags=0x1
+    entry0 len=24 key=0 flags=0x3 subnode_vcn=6
+  attr INDEX_ALLOCATION(0xa0) len=80 nonres=1 name_len=4 name_ofs=64 flags=0x0 id=3 name=$I30 lowvcn=0 highvcn=15 mp_ofs=72 cu=0 alloc=65536 size=65536 init=65536 runs=1 [vcn0 lcn1675 x16]
+  attr BITMAP(0xb0) len=40 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=4 name=$I30 value_len=8 value_ofs=32 indexed=0
+    bytes=ffff000000000000
+  end_marker_at=464
+  FileIdInfo ok=1 id_lo_eq_frn=1 id_hi=0 serial_low_eq=1 serial_high_nonzero=1
+  retrieval ok=1 gle=0 bytes=32 extents=1 start_vcn=0 [next16 lcn1675] raw_cluster_matches_data=0
+  retrieval_past_end ok=0 gle=38 bytes=65535
+  retrieval_out16 ok=0 gle=122 bytes=65535
+  retrieval_out32 ok=1 gle=0 bytes=32 extents=1
+  retrieval_in7 ok=0 gle=87
+file 'dir1\f000.txt' frn=000100000000002d record=45 seq=1 attrs=0x20 size=13
+  fsctl_frn_eq=0
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x1 used=312 alloc=1024 base=0000000000000000 next_attr=3 rec_no=45
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x20 maxver=0 ver=0 class=0 owner=0 sec=264 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=2 value_len=82 value_ofs=24 indexed=1
+    fn parent=000100000000002b alloc=0 size=0 flags=0x20 reparse=0 nlen=8 ns=0 name=f000.txt
+  attr DATA(0x80) len=40 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=1 value_len=13 value_ofs=24 indexed=0
+    bytes=646972315c663030302e747874
+  end_marker_at=304
+  FileIdInfo ok=1 id_lo_eq_frn=1 id_hi=0 serial_low_eq=1 serial_high_nonzero=1
+  retrieval ok=0 gle=38 bytes=65535
+  retrieval_past_end ok=0 gle=38 bytes=65535
+  retrieval_out16 ok=0 gle=122 bytes=65535
+  retrieval_out32 ok=0 gle=38 bytes=65535 extents=0
+  retrieval_in7 ok=0 gle=87
+file 'dir1\f299.txt' frn=0001000000000158 record=344 seq=1 attrs=0x20 size=13
+  fsctl_frn_eq=0
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x1 used=312 alloc=1024 base=0000000000000000 next_attr=3 rec_no=344
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x20 maxver=0 ver=0 class=0 owner=0 sec=264 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=2 value_len=82 value_ofs=24 indexed=1
+    fn parent=000100000000002b alloc=0 size=0 flags=0x20 reparse=0 nlen=8 ns=0 name=f299.txt
+  attr DATA(0x80) len=40 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=1 value_len=13 value_ofs=24 indexed=0
+    bytes=646972315c663239392e747874
+  end_marker_at=304
+  FileIdInfo ok=1 id_lo_eq_frn=1 id_hi=0 serial_low_eq=1 serial_high_nonzero=1
+  retrieval ok=0 gle=38 bytes=65535
+  retrieval_past_end ok=0 gle=38 bytes=65535
+  retrieval_out16 ok=0 gle=122 bytes=65535
+  retrieval_out32 ok=0 gle=38 bytes=65535 extents=0
+  retrieval_in7 ok=0 gle=87
+file 'dir1\sub' frn=000100000000002c record=44 seq=1 attrs=0x10 size=0
+  fsctl_frn_eq=0
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x3 used=336 alloc=1024 base=0000000000000000 next_attr=3 rec_no=44
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x10000000 maxver=0 ver=0 class=0 owner=0 sec=265 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=2 value_len=72 value_ofs=24 indexed=1
+    fn parent=000100000000002b alloc=0 size=0 flags=0x10000000 reparse=0 nlen=3 ns=0 name=sub
+  attr INDEX_ROOT(0x90) len=80 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=1 name=$I30 value_len=48 value_ofs=32 indexed=0
+    index_root type=0x30 collation=1 block=4096 clusters_per_block=1
+    node entries_offset=16 index_length=32 allocated=32 flags=0x0
+    entry0 len=16 key=0 flags=0x2
+  end_marker_at=328
+  FileIdInfo ok=1 id_lo_eq_frn=1 id_hi=0 serial_low_eq=1 serial_high_nonzero=1
+  retrieval ok=0 gle=38 bytes=65535
+  retrieval_past_end ok=0 gle=38 bytes=65535
+  retrieval_out16 ok=0 gle=122 bytes=65535
+  retrieval_out32 ok=0 gle=38 bytes=65535 extents=0
+  retrieval_in7 ok=0 gle=87
+file 'link.txt' frn=0001000000000026 record=38 seq=1 attrs=0x20 size=100
+  fsctl_frn_eq=0
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=2 attr_ofs=56 flags=0x1 used=512 alloc=1024 base=0000000000000000 next_attr=4 rec_no=38
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x20 maxver=0 ver=0 class=0 owner=0 sec=264 quota=0 usn_nonzero=0 times_eq=1,0,1
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=3 value_len=82 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=104 size=100 flags=0x20 reparse=0 nlen=8 ns=0 name=link.txt
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=2 value_len=84 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x20 reparse=0 nlen=9 ns=0 name=small.txt
+  attr DATA(0x80) len=128 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=1 value_len=100 value_ofs=24 indexed=0
+  end_marker_at=504
+  FileIdInfo ok=1 id_lo_eq_frn=1 id_hi=0 serial_low_eq=1 serial_high_nonzero=1
+  retrieval ok=0 gle=38 bytes=65535
+  retrieval_past_end ok=0 gle=38 bytes=65535
+  retrieval_out16 ok=0 gle=122 bytes=65535
+  retrieval_out32 ok=0 gle=38 bytes=65535 extents=0
+  retrieval_in7 ok=0 gle=87
+file 'ads.txt' frn=0001000000000159 record=345 seq=1 attrs=0x20 size=4
+  fsctl_frn_eq=0
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x1 used=344 alloc=1024 base=0000000000000000 next_attr=4 rec_no=345
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x20 maxver=0 ver=0 class=0 owner=0 sec=264 quota=0 usn_nonzero=0 times_eq=1,1,1
+  attr FILE_NAME(0x30) len=104 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=2 value_len=80 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x20 reparse=0 nlen=7 ns=0 name=ads.txt
+  attr DATA(0x80) len=32 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=1 value_len=4 value_ofs=24 indexed=0
+    bytes=6d61696e
+  attr DATA(0x80) len=48 nonres=0 name_len=5 name_ofs=24 flags=0x0 id=3 name=extra value_len=6 value_ofs=40 indexed=0
+    bytes=73747265616d
+  end_marker_at=336
+  FileIdInfo ok=1 id_lo_eq_frn=1 id_hi=0 serial_low_eq=1 serial_high_nonzero=1
+  retrieval ok=0 gle=38 bytes=65535
+  retrieval_past_end ok=0 gle=38 bytes=65535
+  retrieval_out16 ok=0 gle=122 bytes=65535
+  retrieval_out32 ok=0 gle=38 bytes=65535 extents=0
+  retrieval_in7 ok=0 gle=87
+file 'hidden.txt' frn=000100000000015a record=346 seq=1 attrs=0x6 size=1
+  fsctl_frn_eq=0
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x1 used=304 alloc=1024 base=0000000000000000 next_attr=3 rec_no=346
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x6 maxver=0 ver=0 class=0 owner=0 sec=264 quota=0 usn_nonzero=0 times_eq=1,0,1
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=2 value_len=86 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x20 reparse=0 nlen=10 ns=0 name=hidden.txt
+  attr DATA(0x80) len=32 nonres=0 name_len=0 name_ofs=24 flags=0x0 id=1 value_len=1 value_ofs=24 indexed=0
+    bytes=68
+  end_marker_at=296
+  FileIdInfo ok=1 id_lo_eq_frn=1 id_hi=0 serial_low_eq=1 serial_high_nonzero=1
+  retrieval ok=0 gle=38 bytes=65535
+  retrieval_past_end ok=0 gle=38 bytes=65535
+  retrieval_out16 ok=0 gle=122 bytes=65535
+  retrieval_out32 ok=0 gle=38 bytes=65535 extents=0
+  retrieval_in7 ok=0 gle=87
+  root INDX data_size=4096 blocks=1
+  block0 sig=INDX fix=1 usa_ofs=40 usa_count=9 vcn=0 eo=64 il=2344 al=4072 flags=0x0 entries=22 subnodes=0 first=$AttrDef last=System Volume Information
+  dir1 INDX data_size=65536 blocks=16
+  block0 sig=INDX fix=1 usa_ofs=40 usa_count=9 vcn=0 eo=40 il=2032 al=4072 flags=0x0 entries=19 subnodes=0 first=f000.txt last=f018.txt
+  block1 sig=INDX fix=1 usa_ofs=40 usa_count=9 vcn=1 eo=40 il=2032 al=4072 flags=0x0 entries=19 subnodes=0 first=f020.txt last=f038.txt
+  block2 sig=INDX fix=1 usa_ofs=40 usa_count=9 vcn=2 eo=40 il=2032 al=4072 flags=0x0 entries=19 subnodes=0 first=f040.txt last=f058.txt
+  block3 sig=INDX fix=1 usa_ofs=40 usa_count=9 vcn=3 eo=40 il=2032 al=4072 flags=0x0 entries=19 subnodes=0 first=f060.txt last=f078.txt
+  block4 sig=INDX fix=1 usa_ofs=40 usa_count=9 vcn=4 eo=40 il=2032 al=4072 flags=0x0 entries=19 subnodes=0 first=f080.txt last=f098.txt
+  block5 sig=INDX fix=1 usa_ofs=40 usa_count=9 vcn=5 eo=40 il=2032 al=4072 flags=0x0 entries=19 subnodes=0 first=f100.txt last=f118.txt
+  block6 sig=INDX fix=1 usa_ofs=40 usa_count=9 vcn=6 eo=40 il=1632 al=4072 flags=0x1 entries=14 subnodes=15 first=f019.txt last=f279.txt
+  block7 sig=INDX fix=1 usa_ofs=40 usa_count=9 vcn=7 eo=40 il=2032 al=4072 flags=0x0 entries=19 subnodes=0 first=f120.txt last=f138.txt
+  block8 sig=INDX fix=1 usa_ofs=40 usa_count=9 vcn=8 eo=40 il=2032 al=4072 flags=0x0 entries=19 subnodes=0 first=f140.txt last=f158.txt
+  block9 sig=INDX fix=1 usa_ofs=40 usa_count=9 vcn=9 eo=40 il=2032 al=4072 flags=0x0 entries=19 subnodes=0 first=f160.txt last=f178.txt
+  block10 sig=INDX fix=1 usa_ofs=40 usa_count=9 vcn=10 eo=40 il=2032 al=4072 flags=0x0 entries=19 subnodes=0 first=f180.txt last=f198.txt
+  block11 sig=INDX fix=1 usa_ofs=40 usa_count=9 vcn=11 eo=40 il=2032 al=4072 flags=0x0 entries=19 subnodes=0 first=f200.txt last=f218.txt
+  block12 sig=INDX fix=1 usa_ofs=40 usa_count=9 vcn=12 eo=40 il=2032 al=4072 flags=0x0 entries=19 subnodes=0 first=f220.txt last=f238.txt
+  block13 sig=INDX fix=1 usa_ofs=40 usa_count=9 vcn=13 eo=40 il=2032 al=4072 flags=0x0 entries=19 subnodes=0 first=f240.txt last=f258.txt
+  block14 sig=INDX fix=1 usa_ofs=40 usa_count=9 vcn=14 eo=40 il=2032 al=4072 flags=0x0 entries=19 subnodes=0 first=f260.txt last=f278.txt
+  block15 sig=INDX fix=1 usa_ofs=40 usa_count=9 vcn=15 eo=40 il=2224 al=4072 flags=0x0 entries=21 subnodes=0 first=f280.txt last=sub
+root_listing: ads.txt() dir1() empty.txt() hidden.txt() large.bin() link.txt() LongFileName_Example.txt() medium.bin() small.txt() System Volume Information()
+== volume_bitmap
+full ok=1 gle=0 bytes=16366 start=0 bits=130799
+set_bits_eq_total_minus_free=1 first_free_lcn_gt_mft=1 bit0=1
+  used [0,1691)
+  used [42535,43728)
+start13 ok=1 gle=0 start=8 bits=130791 bytes=16365
+start_total ok=0 gle=87 bytes=65535
+start_total_minus3 ok=1 gle=0 bytes=17 start=130792 bits=7
+out20 ok=0 gle=122 bytes=65535 start=130792 bits=7
+out16 ok=0 gle=122 bytes=65535
+out15 ok=0 gle=122 bytes=65535
+in7 ok=0 gle=87
+start_neg ok=0 gle=87
+retrieval_on_volume ok=0 gle=38 bytes=65535 extents=0 next=0 lcn=0
+== ioctls read_handle
+is_mounted ok=1 gle=0 bytes=0
+is_mounted_bufs ok=1 gle=0 bytes=0
+geometry ok=1 gle=0 bytes=24 media=12 tracks=255 spt=63 bps=512 cyl_x_geo_le_length=n/a
+geometry23 ok=0 gle=122 bytes=65535
+geometry_ex ok=1 gle=0 bytes=112 disksize_div_cylbytes=0
+  geometry_ex partition_size_of=24 style=0
+geometry_ex32 ok=1 gle=0 bytes=32
+geometry_ex24 ok=0 gle=122 bytes=65535
+length ok=1 gle=0 bytes=8
+length7 ok=0 gle=122 bytes=65535
+partinfo ok=1 gle=0 bytes=32 start=65536 len_eq_length=1 hidden=128 number=1 type=0x7 boot=0 recognized=1 rewrite=0
+partinfo_ex ok=1 gle=0 bytes=144 style=0 start=65536 len_eq_length=1 number=1 rewrite=0 service=0 mbr_type=0x7 boot=0 recognized=1 hidden=128
+partinfo_ex143 ok=0 gle=122 bytes=65535
+disk_extents ok=1 gle=0 bytes=32 count=1 start=65536 len_eq_length=1
+disk_extents8 ok=0 gle=87 bytes=65535 count=1
+disk_extents31 ok=0 gle=87 bytes=65535
+device_number ok=1 gle=0 bytes=12 type=7 partition=1
+device_number11 ok=0 gle=122 bytes=65535
+query_device ok=1 gle=0 bytes_nonzero=1 devtype=0 removable=0 bus=15
+query_adapter ok=1 gle=0 bytes=32
+query_access_alignment ok=1 gle=0 bytes=28 bpl=0 bpp=512
+volume_data_here ok=1 gle=0
+query_usn_here ok=0 gle=1179
+== ioctls zero_access_handle
+is_mounted ok=0 gle=1 bytes=65535
+is_mounted_bufs ok=0 gle=1 bytes=65535
+geometry ok=1 gle=0 bytes=24 media=12 tracks=255 spt=63 bps=512 cyl_x_geo_le_length=n/a
+geometry23 ok=0 gle=122 bytes=65535
+geometry_ex ok=1 gle=0 bytes=112 disksize_div_cylbytes=0
+  geometry_ex partition_size_of=24 style=0
+geometry_ex32 ok=1 gle=0 bytes=32
+geometry_ex24 ok=0 gle=122 bytes=65535
+length ok=0 gle=5 bytes=65535
+length7 ok=0 gle=5 bytes=65535
+partinfo ok=0 gle=5 bytes=65535 start=0 len_eq_length=0 hidden=0 number=0 type=0x0 boot=0 recognized=0 rewrite=0
+partinfo_ex ok=1 gle=0 bytes=144 style=0 start=65536 len_eq_length=0 number=1 rewrite=0 service=0 mbr_type=0x7 boot=0 recognized=1 hidden=128
+partinfo_ex143 ok=0 gle=122 bytes=65535
+disk_extents ok=1 gle=0 bytes=32 count=1 start=65536 len_eq_length=0
+disk_extents8 ok=0 gle=87 bytes=65535 count=1
+disk_extents31 ok=0 gle=87 bytes=65535
+device_number ok=1 gle=0 bytes=12 type=7 partition=1
+device_number11 ok=0 gle=122 bytes=65535
+query_device ok=1 gle=0 bytes_nonzero=1 devtype=0 removable=0 bus=15
+query_adapter ok=1 gle=0 bytes=32
+query_access_alignment ok=1 gle=0 bytes=28 bpl=0 bpp=512
+volume_data_here ok=0 gle=1
+query_usn_here ok=0 gle=1
+== alignment
+open no_buffering=0 ok=1
+  aligned_512 setptr=1/0 read ok=1 gle=0 got=512 pos_after=512
+  aligned_4096 setptr=1/0 read ok=1 gle=0 got=4096 pos_after=4096
+  len100 setptr=1/0 read ok=0 gle=87 got=0 pos_after=0
+  len513 setptr=1/0 read ok=0 gle=87 got=0 pos_after=0
+  off100 setptr=0/87 read ok=1 gle=0 got=512 pos_after=512
+  off512 setptr=1/0 read ok=1 gle=0 got=512 pos_after=1024
+  oddbuf setptr=1/0 read ok=0 gle=87 got=0 pos_after=0
+  len0 setptr=1/0 read ok=1 gle=0 got=0 pos_after=0
+  aligned_64k setptr=1/0 read ok=1 gle=0 got=65536 pos_after=65536
+  ov_off100 ok=0 gle=87
+  ov_off1024 ok=1 gle=0 got=512
+  read_at_length ok=1 gle=0 got=0
+  read_crossing_end ok=1 gle=0 got=0
+  read_past_end setptr=1 ok=1 gle=0 got=0
+  setptr_end ok=0 gle=87
+  getfilesize ok=0 gle=87 size_eq_length=0
+  filetype=1
+  write_on_read_handle ok=0 gle=5
+  getfileinfo ok=0 gle=87 attrs=0x0 idx=0:0 links=0
+open no_buffering=1 ok=1
+  aligned_512 setptr=1/0 read ok=1 gle=0 got=512 pos_after=512
+  aligned_4096 setptr=1/0 read ok=1 gle=0 got=4096 pos_after=4096
+  len100 setptr=1/0 read ok=0 gle=87 got=0 pos_after=0
+  len513 setptr=1/0 read ok=0 gle=87 got=0 pos_after=0
+  off100 setptr=0/87 read ok=1 gle=0 got=512 pos_after=512
+  off512 setptr=1/0 read ok=1 gle=0 got=512 pos_after=1024
+  oddbuf setptr=1/0 read ok=0 gle=87 got=0 pos_after=0
+  len0 setptr=1/0 read ok=1 gle=0 got=0 pos_after=0
+  aligned_64k setptr=1/0 read ok=1 gle=0 got=65536 pos_after=65536
+  ov_off100 ok=0 gle=87
+  ov_off1024 ok=1 gle=0 got=512
+  read_at_length ok=1 gle=0 got=0
+  read_crossing_end ok=1 gle=0 got=0
+  read_past_end setptr=1 ok=1 gle=0 got=0
+  setptr_end ok=0 gle=87
+  getfilesize ok=0 gle=87 size_eq_length=0
+  filetype=1
+  write_on_read_handle ok=0 gle=5
+  getfileinfo ok=0 gle=87 attrs=0x0 idx=0:0 links=0
+open_rw ok=1 gle=0
+  write_boot_unlocked ok=1 gle=0
+== fsinfo
+GetVolumeInformation label=VPROBE fs=NTFS maxcomp=255 flags=0x03e72eff
+volume_name ok=1 form=\\?\Volume{ len=49 trailing_slash=1
+open_guid_no_slash ok=1 gle=0
+  guid_read_boot ok=1 oem=NTFS    
+open_guid_slash_nobackup ok=0 gle=3
+open_guid_slash_backup ok=1 gle=0 is_root_dir_frn5=1
+fsinfo class=1 status=0x00000000 info=30 creation_nonzero=1 serial_eq=1 label_len=12 supports_objects=1
+fsinfo class=2 status=0xc0000003 info=0
+fsinfo class=3 status=0x00000000 info=24 spu=8 bps=512
+fsinfo class=4 status=0x00000000 info=8 devtype=7 characteristics=0x220120
+fsinfo class=5 status=0x00000000 info=20 flags=0x03e72eff maxcomp=255 namelen=8
+fsinfo class=6 status=0xc0000022 info=0
+fsinfo class=7 status=0x00000000 info=32 spu=8 bps=512
+fsinfo class=8 status=0xc0000034 info=0
+fsinfo class=9 status=0xc000000d info=0
+fsinfo class=10 status=0xc000000d info=0
+fsinfo class=11 status=0x00000000 info=28 logical=512 phys_atomic=4096 phys_perf=4096 fs_eff_atomic=4096 flags=0xf align_logical=0 align_phys=0
+== lock
+lock_with_other_volume_handle ok=0 gle=5
+lock_with_open_file ok=0 gle=5
+unlock_not_locked ok=0 gle=158
+lock_zero_access_handle ok=0 gle=1

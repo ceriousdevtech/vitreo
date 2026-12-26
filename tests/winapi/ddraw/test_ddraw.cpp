@@ -15,9 +15,9 @@
 using namespace vitreo;
 using namespace vitreo::winapi;
 
-class RecordingSurfacePresenter final : public graphics::ISurfacePresenter {
+class RecordingSurfacePresenter final : public ::vitreo::graphics::ISurfacePresenter {
 public:
-    bool present_indexed(u32 target, const graphics::CpuSurface& surface,
+    bool present_indexed(u32 target, const ::vitreo::graphics::CpuSurface& surface,
                          const u8* pixels, usize pixel_bytes) override {
         calls++;
         last_target = target;
@@ -48,7 +48,7 @@ protected:
 
     GuestMemory memory;
     ThunkRegistry registry{0x70000000};
-    graphics::PresentationState presentation;
+    ::vitreo::graphics::PresentationState presentation;
     RecordingSurfacePresenter presenter;
     DirectDrawManager manager{presentation};
 };
@@ -138,7 +138,7 @@ TEST_F(DirectDrawManagerTest, CreateExRejectsNonIDirectDraw7AndAggregation) {
     EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), ddraw::CLASS_E_NOAGGREGATION);
 
     // IID_IDirectDraw7 with no aggregation is the supported form and yields a
-    // real object on the IDirectDraw7 vtable, not E_NOINTERFACE — a caller
+    // real object on the IDirectDraw7 vtable, not E_NOINTERFACE -- a caller
     // that asks for the interface by IID gets it.
     ASSERT_TRUE(memory.write_u32(cpu.gpr.rsp + 16, 0).is_ok());
     create_ex->handler(m);
@@ -309,7 +309,7 @@ TEST_F(DirectDrawManagerTest, PrimarySurfaceLockRectReturnsInteriorPointer) {
               ddraw::DD_OK);
     const GuestAddr surface = memory.read_u32(surface_output).value();
 
-    // RECT { left=0, top=400, right=640, bottom=432 } — StarCraft Loading strip.
+    // RECT { left=0, top=400, right=640, bottom=432 } -- StarCraft Loading strip.
     ASSERT_TRUE(memory.write_u32(rect_addr + 0, 0).is_ok());
     ASSERT_TRUE(memory.write_u32(rect_addr + 4, 400).is_ok());
     ASSERT_TRUE(memory.write_u32(rect_addr + 8, 640).is_ok());
@@ -675,15 +675,15 @@ TEST_F(DirectDrawManagerTest, PrimaryReleaseInvalidatesPresenterWithoutCrash) {
     constexpr GuestAddr output = 0x10000;
     constexpr GuestAddr descriptor = 0x10600;
     constexpr GuestAddr surface_output = 0x10700;
-    struct TrackingPresenter final : graphics::ISurfacePresenter {
-        const graphics::CpuSurface* last{nullptr};
+    struct TrackingPresenter final : ::vitreo::graphics::ISurfacePresenter {
+        const ::vitreo::graphics::CpuSurface* last{nullptr};
         u32 invalidations{0};
-        bool present_indexed(u32, const graphics::CpuSurface& surface,
+        bool present_indexed(u32, const ::vitreo::graphics::CpuSurface& surface,
                              const u8*, usize) override {
             last = &surface;
             return true;
         }
-        void invalidate_surface(const graphics::CpuSurface* surface) noexcept
+        void invalidate_surface(const ::vitreo::graphics::CpuSurface* surface) noexcept
             override {
             if (surface == last) {
                 last = nullptr;
@@ -743,9 +743,9 @@ TEST_F(DirectDrawManagerTest, IsLostAndRestoreSucceedWhenSurfacePresent) {
 }
 
 TEST(SurfacePresenterTest, ExpandsIndexedPixelsWithPitchToBgra) {
-    graphics::CpuSurface surface{2, 2, 8, 4};
-    auto palette = std::make_shared<graphics::IndexedColorTable>();
-    const graphics::PaletteEntry colors[] = {
+    ::vitreo::graphics::CpuSurface surface{2, 2, 8, 4};
+    auto palette = std::make_shared<::vitreo::graphics::IndexedColorTable>();
+    const ::vitreo::graphics::PaletteEntry colors[] = {
         {1, 2, 3, 0}, {10, 20, 30, 0}, {40, 50, 60, 0},
     };
     ASSERT_TRUE(palette->set_entries(0, 3, colors));
@@ -753,7 +753,7 @@ TEST(SurfacePresenterTest, ExpandsIndexedPixelsWithPitchToBgra) {
     const u8 pixels[] = {0, 1, 99, 99, 2, 0, 99, 99};
     std::vector<u8> bgra;
 
-    ASSERT_TRUE(graphics::expand_indexed_bgra(surface, pixels, sizeof(pixels), bgra));
+    ASSERT_TRUE(::vitreo::graphics::expand_indexed_bgra(surface, pixels, sizeof(pixels), bgra));
     const std::vector<u8> expected = {
         3, 2, 1, 255, 30, 20, 10, 255,
         60, 50, 40, 255, 3, 2, 1, 255,
@@ -763,31 +763,31 @@ TEST(SurfacePresenterTest, ExpandsIndexedPixelsWithPitchToBgra) {
 
 TEST(SurfacePresenterTest, AspectFitDefaultsToFractionalStretch) {
     // 640×480 into 1920×1080: default is fractional 2.25× (linear present),
-    // not 2× nearest — thin UI bitmap fonts look crushed under integer upscale.
+    // not 2× nearest -- thin UI bitmap fonts look crushed under integer upscale.
     unsetenv("VITREO_INTEGER_SCALE");
-    const auto fitted = graphics::aspect_fit_rect(640, 480, 1920, 1080);
+    const auto fitted = ::vitreo::graphics::aspect_fit_rect(640, 480, 1920, 1080);
     EXPECT_DOUBLE_EQ(fitted.x, 240);
     EXPECT_DOUBLE_EQ(fitted.y, 0);
     EXPECT_DOUBLE_EQ(fitted.width, 1440);
     EXPECT_DOUBLE_EQ(fitted.height, 1080);
-    EXPECT_FALSE(graphics::presentation_scale_is_integer(640, 480, fitted));
+    EXPECT_FALSE(::vitreo::graphics::presentation_scale_is_integer(640, 480, fitted));
 }
 
 TEST(SurfacePresenterTest, AspectFitAllowsFractionalBelowTwo) {
     // 1600×1200 into 2560×1440: max integer scale is 1; default still
     // stretches (RCT3's highest preset) rather than huge letterboxing.
     unsetenv("VITREO_INTEGER_SCALE");
-    const auto fitted = graphics::aspect_fit_rect(1600, 1200, 2560, 1440);
+    const auto fitted = ::vitreo::graphics::aspect_fit_rect(1600, 1200, 2560, 1440);
     EXPECT_DOUBLE_EQ(fitted.x, 320);
     EXPECT_DOUBLE_EQ(fitted.y, 0);
     EXPECT_DOUBLE_EQ(fitted.width, 1920);
     EXPECT_DOUBLE_EQ(fitted.height, 1440);
-    EXPECT_FALSE(graphics::presentation_scale_is_integer(1600, 1200, fitted));
+    EXPECT_FALSE(::vitreo::graphics::presentation_scale_is_integer(1600, 1200, fitted));
 }
 
 TEST(SurfacePresenterTest, AspectFitCentersWithinTallTarget) {
     unsetenv("VITREO_INTEGER_SCALE");
-    const auto fitted = graphics::aspect_fit_rect(640, 480, 1024, 1280);
+    const auto fitted = ::vitreo::graphics::aspect_fit_rect(640, 480, 1024, 1280);
     EXPECT_DOUBLE_EQ(fitted.x, 0);
     EXPECT_DOUBLE_EQ(fitted.y, 256);
     EXPECT_DOUBLE_EQ(fitted.width, 1024);
@@ -796,7 +796,7 @@ TEST(SurfacePresenterTest, AspectFitCentersWithinTallTarget) {
 
 TEST(SurfacePresenterTest, AspectFitKeepsExactSize) {
     unsetenv("VITREO_INTEGER_SCALE");
-    const auto fitted = graphics::aspect_fit_rect(640, 480, 640, 480);
+    const auto fitted = ::vitreo::graphics::aspect_fit_rect(640, 480, 640, 480);
     EXPECT_DOUBLE_EQ(fitted.x, 0);
     EXPECT_DOUBLE_EQ(fitted.y, 0);
     EXPECT_DOUBLE_EQ(fitted.width, 640);
@@ -804,34 +804,34 @@ TEST(SurfacePresenterTest, AspectFitKeepsExactSize) {
 }
 
 TEST(SurfacePresenterTest, AspectFitRejectsEmptyDimensions) {
-    const auto fitted = graphics::aspect_fit_rect(640, 480, 0, 1080);
+    const auto fitted = ::vitreo::graphics::aspect_fit_rect(640, 480, 0, 1080);
     EXPECT_DOUBLE_EQ(fitted.width, 0);
     EXPECT_DOUBLE_EQ(fitted.height, 0);
 }
 
 TEST(SurfacePresenterTest, IntegerScaleEnvForcesIntegerWhenAtLeastTwo) {
     setenv("VITREO_INTEGER_SCALE", "1", 1);
-    const auto fitted = graphics::aspect_fit_rect(640, 480, 1920, 1080);
+    const auto fitted = ::vitreo::graphics::aspect_fit_rect(640, 480, 1920, 1080);
     EXPECT_DOUBLE_EQ(fitted.x, 320);
     EXPECT_DOUBLE_EQ(fitted.y, 60);
     EXPECT_DOUBLE_EQ(fitted.width, 1280);
     EXPECT_DOUBLE_EQ(fitted.height, 960);
-    EXPECT_TRUE(graphics::presentation_scale_is_integer(640, 480, fitted));
+    EXPECT_TRUE(::vitreo::graphics::presentation_scale_is_integer(640, 480, fitted));
     unsetenv("VITREO_INTEGER_SCALE");
 }
 
 TEST(SurfacePresenterTest, IntegerScaleEnvForcesOneTimes) {
     setenv("VITREO_INTEGER_SCALE", "1", 1);
-    const auto fitted = graphics::aspect_fit_rect(1600, 1200, 2560, 1440);
+    const auto fitted = ::vitreo::graphics::aspect_fit_rect(1600, 1200, 2560, 1440);
     EXPECT_DOUBLE_EQ(fitted.width, 1600);
     EXPECT_DOUBLE_EQ(fitted.height, 1200);
-    EXPECT_TRUE(graphics::presentation_scale_is_integer(1600, 1200, fitted));
+    EXPECT_TRUE(::vitreo::graphics::presentation_scale_is_integer(1600, 1200, fitted));
     unsetenv("VITREO_INTEGER_SCALE");
 }
 
 TEST(SurfacePresenterTest, IntegerScaleEnvZeroForcesStretch) {
     setenv("VITREO_INTEGER_SCALE", "0", 1);
-    const auto fitted = graphics::aspect_fit_rect(640, 480, 1920, 1080);
+    const auto fitted = ::vitreo::graphics::aspect_fit_rect(640, 480, 1920, 1080);
     EXPECT_DOUBLE_EQ(fitted.x, 240);
     EXPECT_DOUBLE_EQ(fitted.y, 0);
     EXPECT_DOUBLE_EQ(fitted.width, 1440);
@@ -1175,7 +1175,7 @@ TEST_F(Direct3DDevice7Test, CreateDeviceRefusesAnUndocumentedDeviceGuid) {
 TEST_F(Direct3DDevice7Test, RenderStatesReadBackDocumentedD3D7Defaults) {
     constexpr GuestAddr value = 0x10900;
     // D3D7 powers up with Gouraud shading, LESSEQUAL depth compare and
-    // specular highlights on — the last of which D3D8 flipped to FALSE, so it
+    // specular highlights on -- the last of which D3D8 flipped to FALSE, so it
     // cannot be inherited from the D3D9 defaults.
     ASSERT_EQ(manager.device_get_render_state(device, 9, value), ddraw::DD_OK);
     EXPECT_EQ(memory.read_u32(value).value(), 2u);   // D3DSHADE_GOURAUD
@@ -1535,4 +1535,48 @@ TEST_F(DirectDrawManagerTest, GetPixelFormatDescribesTheSurfaceStandalone) {
     EXPECT_EQ(memory.read_u32(format + 16).value(), 0x00FF0000u);
     EXPECT_EQ(memory.read_u32(format + 20).value(), 0x0000FF00u);
     EXPECT_EQ(memory.read_u32(format + 24).value(), 0x000000FFu);
+}
+
+// DirectDrawEnumerateExA/W: tests/oracle_data/ui_staples_probe{32,64}.expected
+// ("ddraw" lines).
+TEST_F(DirectDrawManagerTest, EnumerateExReportsThePrimaryDriverOnce) {
+    struct Call { u64 guid, ctx, hmon; std::string desc, name; };
+    std::vector<Call> calls;
+    bool wide = false;
+    manager.set_guest_call([&](GuestAddr fn, const u64* args, usize count, bool) -> u64 {
+        EXPECT_EQ(fn, 0x4000u);
+        EXPECT_EQ(count, 5u);
+        const auto text = [&](GuestAddr a) {
+            std::string s;
+            for (GuestAddr p = a;; p += wide ? 2 : 1) {
+                const u16 c = wide ? memory.read_u16(p).value() : memory.read_u8(p).value();
+                if (c == 0) break;
+                s.push_back(static_cast<char>(c));
+            }
+            return s;
+        };
+        calls.push_back({args[0], args[3], args[4], text(static_cast<GuestAddr>(args[1])),
+                         text(static_cast<GuestAddr>(args[2]))});
+        return 1;  // continue
+    });
+    for (const u32 flags : {0u, 1u, 2u, 4u, 7u}) {
+        calls.clear();
+        EXPECT_EQ(manager.direct_draw_enumerate_ex(0x4000, 0x77, flags, false, false), ddraw::DD_OK);
+        ASSERT_EQ(calls.size(), 1u) << flags;                          // ddraw enum flagsN calls=1
+        EXPECT_EQ(calls[0].guid, 0u);
+        EXPECT_EQ(calls[0].ctx, 0x77u);
+        EXPECT_EQ(calls[0].hmon, 0u);
+        EXPECT_EQ(calls[0].desc, "Primary Display Driver");
+        EXPECT_EQ(calls[0].name, "display");
+    }
+    wide = true;
+    calls.clear();
+    EXPECT_EQ(manager.direct_draw_enumerate_ex(0x4000, 0x77, 0, true, false), ddraw::DD_OK);
+    ASSERT_EQ(calls.size(), 1u);
+    EXPECT_EQ(calls[0].desc, "Primary Display Driver");
+    calls.clear();
+    EXPECT_EQ(manager.direct_draw_enumerate_ex(0x4000, 0x77, 8, false, false), ddraw::DDERR_INVALIDPARAMS);
+    EXPECT_EQ(manager.direct_draw_enumerate_ex(0x4000, 0x77, 0x80000000u, false, false), ddraw::DDERR_INVALIDPARAMS);
+    EXPECT_EQ(manager.direct_draw_enumerate_ex(0, 0x77, 0, false, false), ddraw::DDERR_INVALIDPARAMS);
+    EXPECT_TRUE(calls.empty());                                         // flags8 / nullcb: no call
 }

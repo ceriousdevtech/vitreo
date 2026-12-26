@@ -2,9 +2,16 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 // Runtime context: manager construction with dependency wiring
 
+#include "winapi/core/host_code_layout.hpp"
+#include "winapi/kernel32/system/sysinfo.hpp"
+#include "runtime/execution/stack_guard_growth.hpp"
+#include "winapi/kernel32/kernel32_ext.hpp"
+#include "winapi/system/ntdll/object/object_namespace.hpp"
+#include "winapi/system/ntdll/nt_debug_services.hpp"
 #include <thread>
 #include <chrono>
 #include "runtime/process/runtime_context.hpp"
+#include "runtime/process/runtime_process_switches.hpp"
 #include "winapi/system/shell32/app_user_model_id.hpp"
 #include "capsule/vfs/image_mount_store.hpp"
 #include "capsule/vfs/iso_filesystem.hpp"
@@ -15,24 +22,40 @@
 #include "graphics/metal/metal_surface_presenter.hpp"
 #include "graphics/metal/metal_device.hpp"
 #include "ipc/hwnd_registry.hpp"
+#include "ipc/process_handle.hpp"
 #include "ipc/process_session.hpp"
 #include "winapi/kernel32/system/hardware_description.hpp"
+#include "winapi/kernel32/system/time_zone_registry.hpp"
+#include "winapi/user32/windows/kbd_layout_dll.hpp"
 #include "winapi/kernel32/system/machine_identity_registry.hpp"
 #include "winapi/advapi32/security/credentials.hpp"
 #include "winapi/system/dbghelp/dbghelp.hpp"
+#include "winapi/system/shlwapi/indirect_string.hpp"
+#include "capsule/vfs/win32_full_path.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/loader/inbox_netfx.hpp"
 #include "winapi/kernel32/memory/remote_memory.hpp"
-#include "winapi/kernel32/shared_resource_handle.hpp"
+#include "winapi/system/ntdll/object/shared_resource_handle.hpp"
 #include "platform/macos/elevation_authorization.hpp"
 #include "runtime/execution/guest_run_loop.hpp"
 #include "winapi/common/display_device_identity.hpp"
 #include "winapi/core/host_gui_pump.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/graphics/common/gpu_fence_wait.hpp"
+#include "winapi/user32/user32_internal.hpp"
+#include "winapi/user32/messages/cross_process_send.hpp"
+#include <algorithm>
+#include <cstdio>
+#include <optional>
+#include <vector>
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 #include "core/sync/ntsync.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include <cstdlib>
 #include <pthread.h>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <mutex>
 #include <set>
 #include <filesystem>
@@ -73,44 +96,6 @@ GuestAddr runtime_thunk_base(const GuestMemory& memory,
     return ((ceiling + 1) - kThunkHeadroom) & ~GuestAddr{0xFFFF};
 }
 
-std::u16string shell_utf8_to_utf16(std::string_view in) {
-    std::u16string out;
-    out.reserve(in.size());
-    for (usize i = 0; i < in.size();) {
-        const auto c = static_cast<unsigned char>(in[i]);
-        u32 cp = 0;
-        usize len = 1;
-        if (c < 0x80) {
-            cp = c;
-        } else if ((c & 0xE0) == 0xC0 && i + 1 < in.size()) {
-            cp = ((c & 0x1Fu) << 6) | (static_cast<unsigned char>(in[i + 1]) & 0x3Fu);
-            len = 2;
-        } else if ((c & 0xF0) == 0xE0 && i + 2 < in.size()) {
-            cp = ((c & 0x0Fu) << 12) |
-                 ((static_cast<unsigned char>(in[i + 1]) & 0x3Fu) << 6) |
-                 (static_cast<unsigned char>(in[i + 2]) & 0x3Fu);
-            len = 3;
-        } else if ((c & 0xF8) == 0xF0 && i + 3 < in.size()) {
-            cp = ((c & 0x07u) << 18) |
-                 ((static_cast<unsigned char>(in[i + 1]) & 0x3Fu) << 12) |
-                 ((static_cast<unsigned char>(in[i + 2]) & 0x3Fu) << 6) |
-                 (static_cast<unsigned char>(in[i + 3]) & 0x3Fu);
-            len = 4;
-        } else {
-            cp = 0xFFFD;
-        }
-        if (cp >= 0x10000) {
-            cp -= 0x10000;
-            out.push_back(static_cast<char16_t>(0xD800 + (cp >> 10)));
-            out.push_back(static_cast<char16_t>(0xDC00 + (cp & 0x3FF)));
-        } else {
-            out.push_back(static_cast<char16_t>(cp));
-        }
-        i += len;
-    }
-    return out;
-}
-
 /// ShellExecute(Ex) of a program creates the process with CreateProcessW in
 /// the calling process, so code that hooks the caller's CreateProcessW (a
 /// store overlay chaining itself into child processes) sees the child exactly
@@ -137,9 +122,9 @@ bool shell_create_process_in_guest(
 
     std::string command_line = "\"" + path + "\"";
     if (!parameters.empty()) command_line += " " + parameters;
-    const std::u16string app16 = shell_utf8_to_utf16(path);
-    const std::u16string cmd16 = shell_utf8_to_utf16(command_line);
-    const std::u16string dir16 = shell_utf8_to_utf16(directory);
+    const std::u16string app16 = winapi::utf8_to_utf16_lossy(path);
+    const std::u16string cmd16 = winapi::utf8_to_utf16_lossy(command_line);
+    const std::u16string dir16 = winapi::utf8_to_utf16_lossy(directory);
 
     // STARTUPINFOW and PROCESS_INFORMATION (WinBase.h / processthreadsapi.h).
     const u32 si_size = is64 ? 104u : 68u;
@@ -222,7 +207,8 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
                                std::string elevation_credential,
                                ipc::WorkerTokenContext token_context,
                                platform::ElevationAuthorizer* elevation_authorizer,
-                               std::span<const winapi::Handle> inherited_handles)
+                               std::span<const winapi::Handle> inherited_handles,
+                               std::string_view capsule_root)
     // ---- Core infrastructure ----
     : elevation_state{
           elevated,
@@ -299,7 +285,8 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
     , paint_mgr{&hwnd_mgr}
     , resource_mgr{memory}
     , dialog_mgr{hwnd_mgr, wclass_mgr, cocoa_bridge, msg_queue, memory}
-    , u32_ext_mgr{memory, vfs, hwnd_mgr, wclass_mgr, cocoa_bridge, msg_queue}
+    , u32_ext_mgr{memory, vfs, hwnd_mgr, wclass_mgr, cocoa_bridge, msg_queue,
+                  {}, nullptr, /*size_desktop=*/false}
     // ---- ole32 / shell32 / version / ws2_32 / mswsock ----
     , com_mgr{com_task_memory_mgr}
     , combase_mgr{memory, heap_mgr,
@@ -364,12 +351,61 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
     , ui_services{hwnd_mgr, msg_queue, cocoa_bridge, wclass_mgr, window_mgr, paint_mgr, gdi_mgr}
     , capsule_services{vfs, registry, env_mgr}
 {
+    apply_guest_user_address_ceiling(memory, is_64bit, large_address_aware);
+    wire_window_identity();
+    wire_shell_and_debug_services(memory);
+    wire_handle_close_callback();
+    wire_module_loader_and_file_managers(memory, is_64bit);
+    wire_d3d_presentation(memory, is_64bit);
+    wire_foreign_presentation_and_dxgi();
+    wire_ddraw_d3d9_and_d2d1(memory, is_64bit);
+    wire_vulkan_and_audio(memory, is_64bit);
+    wire_process_and_com_activation(process_session, capsule_name,
+                                    elevation_authorizer);
+    wire_sync_threads_and_kernel32();
+    wire_gdi_painting_and_activation(memory, is_64bit);
+    // The dialog box keyboard interface (user32 dialogs/dialog_keyboard.cpp):
+    // IsDialogMessage translates and dispatches through the message loop,
+    // DefDlgProc reaches the dialog manager, and the control procedures read
+    // WM_GETDLGCODE's guest MSG and the focus for BM_GETSTATE.
+    dialog_mgr.set_guest_64bit(is_64bit);
+    dialog_mgr.set_message_loop_manager(&msgloop_mgr);
+    dwp_mgr.set_dialog_manager(&dialog_mgr);
+    msgsend_mgr.set_focus_query([this] { return u32_ext_mgr.keyboard_focus_window(); });
+    msgsend_mgr.set_dialog_msg_reader([&memory, is_64bit](u64 p, u32& message, u64& wparam) {
+        const auto addr = static_cast<GuestAddr>(p);
+        const auto msg = memory.read_u32(addr + (is_64bit ? 8u : 4u));
+        if (!msg.is_ok()) return false;
+        message = msg.value();
+        if (is_64bit) {
+            const auto w = memory.read_u64(addr + 16);
+            if (!w.is_ok()) return false;
+            wparam = w.value();
+        } else {
+            const auto w = memory.read_u32(addr + 8);
+            if (!w.is_ok()) return false;
+            wparam = w.value();
+        }
+        return true;
+    });
+    wire_host_event_pumps();
+    wire_window_procedures_and_classes();
+    register_builtin_module_addresses(is_64bit);
+    mount_capsule_storage_and_registry(capsule_name, capsule_root);
+    register_service_groups();
+    u32_ext_mgr.size_desktop_window();
+}
+
+void RuntimeContext::apply_guest_user_address_ceiling(
+    GuestMemory& memory, bool is_64bit, bool large_address_aware) {
     // Opportunistic guest VA (CRT arenas, D3D Map scratch, …) must honor the
     // same user-mode ceiling as VirtualAlloc / MapViewOfFile.
     memory.set_maximum_user_address(
         runtime_user_ceiling(memory, is_64bit, large_address_aware));
     winapi::ThreadSuspendRegistry::instance().bind_guest_memory(&memory);
+}
 
+void RuntimeContext::wire_window_identity() {
     // USER window handles identify desktop objects across process boundaries;
     // APIs such as GetWindowThreadProcessId accept a foreign process's HWND.
     // Allocate from the capsule-scoped desktop counter so the browser, GPU,
@@ -391,6 +427,33 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
             if(!reported.test_and_set())std::fprintf(stderr,"[vitreo] child ordering publication failed\n");
         }
     });
+    // The desktop's top-level Z order is one list for every process.
+    hwnd_mgr.set_top_level_order_observer(
+        [](const windowing::HwndManager::TopLevelOrderEvent& event) {
+            if (event.removed != windowing::NULL_HWND) {
+                ipc::hwnd_registry_remove_top_level(static_cast<u32>(event.removed));
+                return;
+            }
+            std::vector<u32> moved;
+            for (const windowing::HWND hwnd : event.moved) moved.push_back(static_cast<u32>(hwnd));
+            std::vector<ipc::TopLevelBand> bands;
+            bands.reserve(event.topmost.size());
+            for (const auto& [hwnd, topmost] : event.topmost) {
+                bands.push_back({static_cast<u32>(hwnd), topmost});
+            }
+            if (!ipc::hwnd_registry_place_top_level(moved, static_cast<u32>(event.after), bands)) {
+                static std::atomic_flag reported = ATOMIC_FLAG_INIT;
+                if (!reported.test_and_set()) {
+                    std::fprintf(stderr, "[vitreo] window order publication failed\n");
+                }
+            }
+        });
+    // IsWindowVisible on another process's window reads this (a
+    // launcher polls its helper's main window and only calls
+    // ShowWindow(SW_SHOW) when it reads FALSE).
+    hwnd_mgr.set_visibility_observer([](windowing::HWND hwnd, bool visible) {
+        ipc::hwnd_registry_set_visible(static_cast<u32>(hwnd), visible);
+    });
     // IsWindowUnicode: the window's charset (RegisterClassA/W, or the latest
     // SetWindowLongPtrA/W(GWLP_WNDPROC)) decides DispatchMessageA/W character
     // translation. A window this process does not know is treated as Unicode.
@@ -398,7 +461,9 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
         const windowing::WindowData* window = hwnd_mgr.find(hwnd);
         return window == nullptr || window->unicode;
     });
+}
 
+void RuntimeContext::wire_shell_and_debug_services(GuestMemory& memory) {
     shell_mgr.set_thunk_registry(thunk_registry);
     shell_mgr.set_local_memory(&gl_mgr);
     winapi::set_dbghelp_module_lookup(winapi::DbghelpModuleLookup{
@@ -412,6 +477,35 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
         [this](u64 handle) -> bool {
             return handle <= 0xFFFFFFFFull &&
                    handle_table.is_valid(static_cast<winapi::Handle>(handle));
+        },
+        [this]() {
+            std::vector<std::pair<u64, std::string>> out;
+            for (auto& mod : module_mgr.snapshot_loaded_modules().modules)
+                out.emplace_back(mod.base, std::move(mod.path));
+            return out;
+        }});
+    // "@module,-id" strings (RegLoadMUIStringW, SHLoadIndirectString) read
+    // the module image from the capsule and expand %VARIABLES%.
+    winapi::shlwapi_indirect::set_indirect_string_host(winapi::shlwapi_indirect::IndirectStringHost{
+        [this](std::string_view name) -> std::optional<std::string> {
+            auto value = env_mgr.get_variable(name);
+            if (value.is_err()) return std::nullopt;
+            return value.value();
+        },
+        [this](std::string_view path) -> std::optional<std::vector<u8>> {
+            auto opened = vfs.open(std::string(path), capsule::AccessMode::Read, capsule::ShareMode::All,
+                                   capsule::CreationDisposition::OpenExisting);
+            if (opened.is_err()) return std::nullopt;
+            std::vector<u8> bytes;
+            std::array<u8, 65536> chunk;
+            for (;;) {
+                auto n = vfs.read(opened.value(), std::span<u8>(chunk));
+                if (n.is_err() || n.value() == 0) break;
+                bytes.insert(bytes.end(), chunk.begin(), chunk.begin() + static_cast<long>(n.value()));
+                if (bytes.size() > (256u << 20)) break;
+            }
+            (void)vfs.close(opened.value());
+            return bytes;
         }});
     winapi::set_dbghelp_environment_lookup(
         [this](std::string_view name) -> std::optional<std::string> {
@@ -419,6 +513,51 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
             if (value.is_err()) return std::nullopt;
             return value.value();
         });
+    // SymSrvGetFileIndexInfo reads image files: the name resolved against
+    // the current directory like any relative Win32 path, opened read-only.
+    winapi::set_dbghelp_file_opener([this](std::string_view path) {
+        winapi::DbghelpFile file;
+        const auto full = capsule::win32_full_path(path, k32_ext_mgr.current_directory());
+        if (!full) {
+            file.error = winapi::error_codes::ERROR_FILE_NOT_FOUND;
+            return file;
+        }
+        auto opened = vfs.open(full->path, capsule::AccessMode::Read, capsule::ShareMode::All,
+                               capsule::CreationDisposition::OpenExisting);
+        if (opened.is_err()) {
+            file.error = winapi::vfs_error_to_win32(opened.error());
+            return file;
+        }
+        struct Open {
+            capsule::Vfs* vfs;
+            capsule::FileHandle handle;
+            std::mutex mutex;
+            ~Open() { (void)vfs->close(handle); }
+        };
+        auto open = std::make_shared<Open>(&vfs, opened.value());
+        auto info = vfs.stat_handle(open->handle);
+        if (info.is_err()) {
+            file.error = winapi::vfs_error_to_win32(info.error());
+            return file;
+        }
+        file.size = info.value().size;
+        file.read = [open, size = file.size](u64 offset, std::span<u8> out) {
+            if (offset > size || out.size() > size - offset) return false;
+            std::lock_guard lock(open->mutex);
+            if (open->vfs->seek(open->handle, static_cast<i64>(offset), capsule::SeekOrigin::Begin)
+                    .is_err()) {
+                return false;
+            }
+            usize done = 0;
+            while (done < out.size()) {
+                auto n = open->vfs->read(open->handle, out.subspan(done));
+                if (n.is_err() || n.value() == 0) return false;
+                done += n.value();
+            }
+            return true;
+        };
+        return file;
+    });
     shell_mgr.set_environment_lookup(
         [this](std::string_view name) -> std::optional<std::string> {
             auto value = env_mgr.get_variable(name);
@@ -427,9 +566,12 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
         });
     shell_mgr.set_handle_closer(
         [this](u32 handle) { (void)handle_table.close(handle); });
+    shell_mgr.set_registry(&registry);
     shell_mgr.set_executable_path_provider(
         [this] { return std::string(module_mgr.main_module_path()); });
     shell_mgr.set_comctl32_manager(comctl32_mgr);
+    // ExtractIcon / ExtractIconEx map files as data and register HICONs.
+    shell_mgr.set_icon_sources(&module_mgr, &resource_mgr);
     // The notification area: Shell_NotifyIcon icons are menu-bar status
     // items, their clicks the owner window's callback messages.
     {
@@ -479,7 +621,15 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
             hwnd, shell_mgr.explicit_app_user_model_id(), module_mgr.main_module_path());
     });
     comctl32_mgr.set_resource_manager(&resource_mgr);
+    comctl32_mgr.set_gdi_manager(&gdi_mgr);
+    comctl32_mgr.set_sys_color([this](u32 index) { return u32_ext_mgr.sys_color(index); });
     u32_ext_mgr.set_resource_manager(&resource_mgr);
+    u32_ext_mgr.set_handle_table(&handle_table);
+    shell_mgr.set_message_box([this](u64 owner, const std::string& caption,
+                                     const std::string& text, u32 type) {
+        return resource_mgr.message_box(static_cast<windowing::HWND>(owner),
+                                        caption, text, type);
+    });
     comctl32_mgr.set_hwnd_manager(&hwnd_mgr);
     shell_mgr.set_executable_launcher(
         [this, &memory](const std::string& path, const std::string& parameters,
@@ -509,7 +659,41 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
             process_handle = handle;
             return launched;
         });
+}
 
+void RuntimeContext::wire_handle_close_callback() {
+    // PAGE_GUARD faults (stack_guard_growth.hpp): the first touch clears the
+    // guard; a touch inside a thread's stack commits the next guard region.
+    runtime::set_guard_page_hooks(runtime::GuardPageHooks{
+        [this](u64 address) { return vmm.trip_guard_page(address); },
+        [this](u64 address, u64 size, bool guard) {
+            constexpr u32 kMemCommit = 0x1000u, kMemReserve = 0x2000u;
+            constexpr u32 kReadWrite = 0x04u, kGuard = 0x100u;
+            for (u64 page = address; page < address + size; page += 0x1000u) {
+                winapi::VirtualAllocationQuery info{};
+                if (!vmm.virtual_query(page, info)) return false;
+                if (info.state == kMemReserve) {
+                    if (vmm.virtual_alloc(page, 0x1000u, kMemCommit,
+                                          guard ? (kReadWrite | kGuard) : kReadWrite) == 0) {
+                        return false;
+                    }
+                } else if (info.state == kMemCommit && !guard &&
+                           (info.protect & kGuard) != 0) {
+                    (void)vmm.trip_guard_page(page);
+                }
+            }
+            return true;
+        }});
+    // \GLOBAL?? links each drive letter to the device QueryDosDevice reports.
+    winapi::ntdll::set_namespace_dos_device_provider([this] {
+        std::vector<std::pair<std::string, std::string>> drives;
+        for (char letter = 'A'; letter <= 'Z'; ++letter) {
+            if (auto device = winapi::kernel32::nt_device_for_drive(vfs, letter)) {
+                drives.emplace_back(std::string(1, letter) + ":", *device);
+            }
+        }
+        return drives;
+    });
     // Ensure CloseHandle properly releases VFS-backed file handles and pipe endpoints.
     // Note: kernel32 exports CloseHandle via HandleTable, so this callback is
     // the single point of cleanup for most handle types.
@@ -553,6 +737,11 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
                 winapi::release_shared_resource_handle_object(object);
                 return true;
             }
+            if (type == winapi::HandleType::Directory ||
+                type == winapi::HandleType::SymbolicLink) {
+                winapi::ntdll::namespace_release_handle_object(object);
+                return true;
+            }
             if (type == winapi::HandleType::Thread) {
                 k32_ext_mgr.forget_external_primary_thread(h);
                 sec_stubs.on_thread_handle_close(h);
@@ -565,16 +754,19 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
             return file_mgr.on_handle_close(h, type, object);
         }
     );
+}
 
+void RuntimeContext::wire_module_loader_and_file_managers(GuestMemory& memory,
+                                                          bool is_64bit) {
     // Enable dynamic DLL loading (LoadLibraryExW) from capsule VFS.
     module_mgr.attach_dynamic_loader(memory, vfs, is_64bit);
     // A 32-bit guest sees System32 through WOW64 file-system redirection.
     vfs.set_wow64_view(!is_64bit);
     // Every built-in DLL is a file at the path GetModuleFileNameW reports
     // (System32, and SysWOW64 for x86), loaded or not, as on Windows.
-    vfs.set_generated_file_source(
-        [this](std::string_view path) {
-            return module_mgr.builtin_dll_file(path);
+    vfs.set_generated_file_lookup(
+        [this](std::string_view path, std::string& listed_leaf) {
+            return module_mgr.builtin_dll_file(path, &listed_leaf);
         },
         [this](std::string_view directory) {
             return module_mgr.builtin_dll_files_in(directory);
@@ -594,7 +786,9 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
 
     // Wire VFS into FileSearchManager for path translation
     fsearch_mgr.set_vfs(&vfs);
+}
 
+void RuntimeContext::wire_d3d_presentation(GuestMemory& memory, bool is_64bit) {
     // Wire guest memory into graphics managers for vtable/struct writes.
     ddraw_mgr.set_memory(&memory, is_64bit);
     ddraw_mgr.set_surface_presenter(graphics_surface_presenter.get());
@@ -616,145 +810,8 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
             static_cast<windowing::HWND>(hwnd));
     };
     d3d12_presentation.dxgi = &dxgi_mgr;
-    // DXGI sizes a swap chain from its window's client area, resizes the
-    // window for ResizeTarget and finds the output under it. A window of
-    // another guest process is known through the HWND registry.
-    {
-        winapi::D3D11Manager::WindowServices services;
-        services.client_size = [this](u64 hwnd)
-            -> std::optional<std::pair<u32, u32>> {
-            const auto handle = static_cast<windowing::HWND>(hwnd);
-            if (const windowing::WindowData* window = hwnd_mgr.find(handle)) {
-                return std::pair<u32, u32>{
-                    static_cast<u32>(std::max(0, window->client_rect.width())),
-                    static_cast<u32>(std::max(0, window->client_rect.height()))};
-            }
-            const auto remote = ipc::hwnd_registry_lookup(static_cast<u32>(hwnd));
-            if (!remote || remote->owner_host_pid == 0) return std::nullopt;
-            return std::pair<u32, u32>{
-                static_cast<u32>(std::max(0, remote->client_w)),
-                static_cast<u32>(std::max(0, remote->client_h))};
-        };
-        services.resize_client = [this](u64 hwnd, u32 width, u32 height) {
-            const auto handle = static_cast<windowing::HWND>(hwnd);
-            const windowing::WindowData* window = hwnd_mgr.find(handle);
-            if (window == nullptr) return false;
-            // Keep the window's own non-client insets: the new outer size is
-            // the requested client size plus what the frame takes now.
-            const i32 outer_w = static_cast<i32>(width) +
-                window->rect.width() - window->client_rect.width();
-            const i32 outer_h = static_cast<i32>(height) +
-                window->rect.height() - window->client_rect.height();
-            constexpr u32 kSwpNoMove = 0x0002;
-            constexpr u32 kSwpNoZOrder = 0x0004;
-            constexpr u32 kSwpNoActivate = 0x0010;
-            return u32_ext_mgr.apply_set_window_pos(
-                handle, 0, 0, 0, std::max(0, outer_w), std::max(0, outer_h),
-                kSwpNoMove | kSwpNoZOrder | kSwpNoActivate, true);
-        };
-        services.window_rect = [this](u64 hwnd)
-            -> std::optional<std::array<i32, 4>> {
-            const windowing::WindowData* window =
-                hwnd_mgr.find(static_cast<windowing::HWND>(hwnd));
-            if (window == nullptr) return std::nullopt;
-            return std::array<i32, 4>{window->rect.left, window->rect.top,
-                                      window->rect.right, window->rect.bottom};
-        };
-        // DXGI exclusive full-screen goes through the display-mode owner
-        // DirectDraw and D3D9 exclusive mode use (user32's virtual display
-        // mode) and, like theirs, is hosted as a macOS Space.
-        services.enter_exclusive = [this](u64 hwnd, std::array<i32, 4> output,
-                                          u32 width, u32 height,
-                                          bool change_mode) {
-            return u32_ext_mgr.enter_exclusive_display(
-                static_cast<windowing::HWND>(hwnd),
-                windowing::Rect{output[0], output[1], output[2], output[3]},
-                width, height, change_mode);
-        };
-        services.leave_exclusive =
-            [this](u64 hwnd, bool mode_changed,
-                   std::optional<std::array<i32, 4>> restore) {
-                std::optional<windowing::Rect> rect;
-                if (restore) {
-                    rect = windowing::Rect{(*restore)[0], (*restore)[1],
-                                           (*restore)[2], (*restore)[3]};
-                }
-                u32_ext_mgr.leave_exclusive_display(
-                    static_cast<windowing::HWND>(hwnd), mode_changed, rect);
-            };
-        services.host_fullscreen = [this](u64 hwnd, bool enable) {
-            cocoa_bridge.set_window_fullscreen(
-                static_cast<windowing::HWND>(hwnd), enable);
-        };
-        services.application_active = [this] {
-            return u32_ext_mgr.application_active();
-        };
-        services.window_occluded = [this](u64 hwnd) {
-            return cocoa_bridge.window_occluded(
-                static_cast<windowing::HWND>(hwnd));
-        };
-        services.has_keyboard_focus = [this](u64 hwnd) {
-            if (!u32_ext_mgr.application_active()) return false;
-            const auto target = static_cast<windowing::HWND>(hwnd);
-            windowing::HWND current = u32_ext_mgr.keyboard_focus_window();
-            for (u32 depth = 0; depth < 64 && current != windowing::NULL_HWND &&
-                                current != windowing::HWND_DESKTOP;
-                 ++depth) {
-                if (current == target) return true;
-                const windowing::WindowData* window = hwnd_mgr.find(current);
-                if (window == nullptr) return false;
-                current = window->parent;
-            }
-            return false;
-        };
-        d3d12_presentation.client_size = services.client_size;
-        d3d12_presentation.resize_client = services.resize_client;
-        d3d12_presentation.window_rect = services.window_rect;
-        // D3D12 chains share D3D11's exclusive full-screen (the display-mode
-        // owner and the host Space).
-        d3d12_presentation.exclusive.client_size = services.client_size;
-        d3d12_presentation.exclusive.window_rect = services.window_rect;
-        d3d12_presentation.exclusive.enter_exclusive = services.enter_exclusive;
-        d3d12_presentation.exclusive.leave_exclusive = services.leave_exclusive;
-        d3d12_presentation.exclusive.host_fullscreen = services.host_fullscreen;
-        d3d12_presentation.exclusive.application_active =
-            services.application_active;
-        d3d12_presentation.exclusive.window_occluded = services.window_occluded;
-        d3d12_presentation.exclusive.has_keyboard_focus =
-            services.has_keyboard_focus;
-        d3d11_mgr.set_window_services(std::move(services));
-    }
-    // The frame-latency waitable object is a guest semaphore.
-    {
-        winapi::D3D11Manager::SyncServices services;
-        services.create_semaphore = [this](i32 initial, i32 maximum) -> u64 {
-            return sync_mgr.create_semaphore(initial, maximum, "");
-        };
-        services.duplicate_handle = [this](u64 handle) -> u64 {
-            // SEMAPHORE_ALL_ACCESS, the access the chain's own handle has.
-            constexpr u32 kSemaphoreAllAccess = 0x001F0003u;
-            return sync_mgr.duplicate_handle(
-                static_cast<winapi::Handle>(handle), 0, kSemaphoreAllAccess);
-        };
-        services.release_semaphore = [this](u64 handle, i32 count, i32 cap) {
-            const auto h = static_cast<winapi::Handle>(handle);
-            i32 current = 0;
-            if (!sync_mgr.query_semaphore(h, &current, nullptr)) return;
-            const i32 room = cap - current;
-            if (room > 0) {
-                (void)sync_mgr.release_semaphore(h, std::min(count, room),
-                                                 nullptr);
-            }
-        };
-        services.close_handle = [this](u64 handle) {
-            (void)sync_mgr.close_handle(static_cast<winapi::Handle>(handle));
-        };
-        d3d12_presentation.create_semaphore = services.create_semaphore;
-        d3d12_presentation.duplicate_handle = services.duplicate_handle;
-        d3d12_presentation.release_semaphore = services.release_semaphore;
-        d3d12_presentation.close_handle = services.close_handle;
-        d3d11_mgr.set_sync_services(std::move(services));
-    }
+    wire_dxgi_window_services(d3d12_presentation);
+    wire_frame_latency_sync_services(d3d12_presentation);
     d3d12_mgr.set_presentation_services(std::move(d3d12_presentation));
     // IDXGIResource1::CreateSharedHandle makes kernel handles.
     d3d11_mgr.set_handle_table(&handle_table);
@@ -792,6 +849,169 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
         };
         d3d12_mgr.set_shader_cache_directories(std::move(dirs));
     }
+}
+
+void RuntimeContext::wire_dxgi_window_services(
+    winapi::D3D12Manager::PresentationServices& d3d12_presentation) {
+    // DXGI sizes a swap chain from its window's client area, resizes the
+    // window for ResizeTarget and finds the output under it. A window of
+    // another guest process is known through the HWND registry.
+    winapi::D3D11Manager::WindowServices services;
+    services.client_size = [this](u64 hwnd)
+        -> std::optional<std::pair<u32, u32>> {
+        const auto handle = static_cast<windowing::HWND>(hwnd);
+        if (const windowing::WindowData* window = hwnd_mgr.find(handle)) {
+            return std::pair<u32, u32>{
+                static_cast<u32>(std::max(0, window->client_rect.width())),
+                static_cast<u32>(std::max(0, window->client_rect.height()))};
+        }
+        const auto remote = ipc::hwnd_registry_lookup(static_cast<u32>(hwnd));
+        if (!remote || remote->owner_host_pid == 0) return std::nullopt;
+        return std::pair<u32, u32>{
+            static_cast<u32>(std::max(0, remote->client_w)),
+            static_cast<u32>(std::max(0, remote->client_h))};
+    };
+    services.resize_client = [this](u64 hwnd, u32 width, u32 height) {
+        const auto handle = static_cast<windowing::HWND>(hwnd);
+        const windowing::WindowData* window = hwnd_mgr.find(handle);
+        if (window == nullptr) return false;
+        // Keep the window's own non-client insets: the new outer size is
+        // the requested client size plus what the frame takes now.
+        const i32 outer_w = static_cast<i32>(width) +
+            window->rect.width() - window->client_rect.width();
+        const i32 outer_h = static_cast<i32>(height) +
+            window->rect.height() - window->client_rect.height();
+        constexpr u32 kSwpNoMove = 0x0002;
+        constexpr u32 kSwpNoZOrder = 0x0004;
+        constexpr u32 kSwpNoActivate = 0x0010;
+        return u32_ext_mgr.apply_set_window_pos(
+            handle, 0, 0, 0, std::max(0, outer_w), std::max(0, outer_h),
+            kSwpNoMove | kSwpNoZOrder | kSwpNoActivate, true);
+    };
+    services.window_rect = [this](u64 hwnd)
+        -> std::optional<std::array<i32, 4>> {
+        const windowing::WindowData* window =
+            hwnd_mgr.find(static_cast<windowing::HWND>(hwnd));
+        if (window == nullptr) return std::nullopt;
+        return std::array<i32, 4>{window->rect.left, window->rect.top,
+                                  window->rect.right, window->rect.bottom};
+    };
+    // DXGI exclusive full-screen goes through the display-mode owner
+    // DirectDraw and D3D9 exclusive mode use (user32's virtual display
+    // mode) and, like theirs, is hosted as a macOS Space.
+    services.enter_exclusive = [this](u64 hwnd, std::array<i32, 4> output,
+                                      u32 width, u32 height,
+                                      bool change_mode) {
+        return u32_ext_mgr.enter_exclusive_display(
+            static_cast<windowing::HWND>(hwnd),
+            windowing::Rect{output[0], output[1], output[2], output[3]},
+            width, height, change_mode);
+    };
+    services.leave_exclusive =
+        [this](u64 hwnd, bool mode_changed,
+               std::optional<std::array<i32, 4>> restore) {
+            std::optional<windowing::Rect> rect;
+            if (restore) {
+                rect = windowing::Rect{(*restore)[0], (*restore)[1],
+                                       (*restore)[2], (*restore)[3]};
+            }
+            u32_ext_mgr.leave_exclusive_display(
+                static_cast<windowing::HWND>(hwnd), mode_changed, rect);
+        };
+    services.host_fullscreen = [this](u64 hwnd, bool enable) {
+        cocoa_bridge.set_window_fullscreen(
+            static_cast<windowing::HWND>(hwnd), enable);
+    };
+    services.application_active = [this] {
+        return u32_ext_mgr.application_active();
+    };
+    services.window_occluded = [this](u64 hwnd) {
+        return cocoa_bridge.window_occluded(
+            static_cast<windowing::HWND>(hwnd));
+    };
+    services.has_keyboard_focus = [this](u64 hwnd) {
+        if (!u32_ext_mgr.application_active()) return false;
+        const auto target = static_cast<windowing::HWND>(hwnd);
+        // The foreground (active) window counts even with no focus
+        // window: a window procedure that handles WM_ACTIVATE without
+        // DefWindowProc never gets SetFocus, and DXGI still goes
+        // full-screen for it. The measured refusal is a window that is
+        // not foreground (a73).
+        if (u32_ext_mgr.active_window() == target) return true;
+        windowing::HWND current = u32_ext_mgr.keyboard_focus_window();
+        for (u32 depth = 0; depth < 64 && current != windowing::NULL_HWND &&
+                            current != windowing::HWND_DESKTOP;
+             ++depth) {
+            if (current == target) return true;
+            const windowing::WindowData* window = hwnd_mgr.find(current);
+            if (window == nullptr) return false;
+            current = window->parent;
+        }
+        return false;
+    };
+    d3d12_presentation.client_size = services.client_size;
+    d3d12_presentation.resize_client = services.resize_client;
+    d3d12_presentation.window_rect = services.window_rect;
+    // D3D12 chains share D3D11's exclusive full-screen (the display-mode
+    // owner and the host Space).
+    d3d12_presentation.exclusive.client_size = services.client_size;
+    d3d12_presentation.exclusive.window_rect = services.window_rect;
+    d3d12_presentation.exclusive.enter_exclusive = services.enter_exclusive;
+    d3d12_presentation.exclusive.leave_exclusive = services.leave_exclusive;
+    d3d12_presentation.exclusive.host_fullscreen = services.host_fullscreen;
+    d3d12_presentation.exclusive.application_active =
+        services.application_active;
+    d3d12_presentation.exclusive.window_occluded = services.window_occluded;
+    d3d12_presentation.exclusive.has_keyboard_focus =
+        services.has_keyboard_focus;
+    // VK_EXT_full_screen_exclusive goes through the same owner.
+    vulkan_mgr.set_exclusive_services(
+        d3d12_presentation.exclusive, dxgi_mgr.exclusive_fullscreen(),
+        [this](u64 hmonitor) -> std::optional<winapi::VulkanManager::ExclusiveDisplay> {
+            auto target = u32_ext_mgr.exclusive_target(hmonitor);
+            if (!target) return std::nullopt;
+            const windowing::Rect& output = target->output;
+            return winapi::VulkanManager::ExclusiveDisplay{
+                {output.left, output.top, output.right, output.bottom},
+                std::move(target->modes), target->set_mode};
+        });
+    d3d11_mgr.set_window_services(std::move(services));
+}
+
+void RuntimeContext::wire_frame_latency_sync_services(
+    winapi::D3D12Manager::PresentationServices& d3d12_presentation) {
+    // The frame-latency waitable object is a guest semaphore.
+    winapi::D3D11Manager::SyncServices services;
+    services.create_semaphore = [this](i32 initial, i32 maximum) -> u64 {
+        return sync_mgr.create_semaphore(initial, maximum, "");
+    };
+    services.duplicate_handle = [this](u64 handle) -> u64 {
+        // SEMAPHORE_ALL_ACCESS, the access the chain's own handle has.
+        constexpr u32 kSemaphoreAllAccess = 0x001F0003u;
+        return sync_mgr.duplicate_handle(
+            static_cast<winapi::Handle>(handle), 0, kSemaphoreAllAccess);
+    };
+    services.release_semaphore = [this](u64 handle, i32 count, i32 cap) {
+        const auto h = static_cast<winapi::Handle>(handle);
+        i32 current = 0;
+        if (!sync_mgr.query_semaphore(h, &current, nullptr)) return;
+        const i32 room = cap - current;
+        if (room > 0) {
+            (void)sync_mgr.release_semaphore(h, std::min(count, room),
+                                             nullptr);
+        }
+    };
+    services.close_handle = [this](u64 handle) {
+        (void)sync_mgr.close_handle(static_cast<winapi::Handle>(handle));
+    };
+    d3d12_presentation.create_semaphore = services.create_semaphore;
+    d3d12_presentation.duplicate_handle = services.duplicate_handle;
+    d3d12_presentation.release_semaphore = services.release_semaphore;
+    d3d12_presentation.close_handle = services.close_handle;
+    d3d11_mgr.set_sync_services(std::move(services));
+}
+
+void RuntimeContext::wire_foreign_presentation_and_dxgi() {
     const auto foreign_present_target = [](u64 hwnd)
         -> std::optional<ipc::HwndRegistryEntry> {
         const auto window = ipc::hwnd_registry_lookup(static_cast<u32>(hwnd));
@@ -887,6 +1107,7 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
             }
             return sent;
         });
+    dxgi_mgr.set_sync_manager(sync_mgr);
     dxgi_mgr.set_output_resolver([this] {
         const auto monitors = cocoa_bridge.get_all_monitor_info();
         std::vector<winapi::dxgi::OutputInfo> outputs;
@@ -971,6 +1192,9 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
                 ? winapi::DcompManager::WindowOwnership::CurrentProcess
                 : winapi::DcompManager::WindowOwnership::OtherProcess;
         });
+}
+
+void RuntimeContext::wire_ddraw_d3d9_and_d2d1(GuestMemory& memory, bool is_64bit) {
     // Let an exclusive full-screen DirectDraw cooperative level drive the
     // native window to cover the display.
     ddraw_mgr.set_fullscreen_callback(
@@ -1083,8 +1307,67 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
             height = static_cast<u32>(client_h);
             return true;
         });
+    // D3D9Ex Present / CheckDeviceState: S_PRESENT_OCCLUDED while the
+    // presentation window is minimized or hidden (Learn, "Feature Summary
+    // (Direct3D 9 for Windows Vista)").
+    d3d9_mgr.set_window_present_state_resolver(
+        [this](u32 hwnd) {
+            using State = winapi::D3D9Manager::WindowPresentState;
+            const auto* win =
+                hwnd_mgr.find(static_cast<windowing::HWND>(hwnd));
+            if (win == nullptr) return State::Invalid;
+            return win->minimized || !win->visible ? State::Occluded
+                                                   : State::Visible;
+        });
+    // A windowed D3D9 Present draws into its target window's client area.
+    // A window without a native view of its own (a plain child window) is
+    // drawn into the nearest ancestor that has one, at the child's client
+    // position in that ancestor's client area.
+    d3d9_mgr.set_presentation_host_resolver(
+        [this](u32 hwnd, winapi::D3D9Manager::PresentationHost& out) {
+            const auto self = static_cast<windowing::HWND>(hwnd);
+            const auto client = hwnd_mgr.client_rect(self);
+            if (!client) return false;
+            windowing::HWND host = self;
+            while (host != windowing::HWND_DESKTOP &&
+                   host != windowing::NULL_HWND &&
+                   !cocoa_bridge.has_native_window(host) &&
+                   !cocoa_bridge.has_control_view(host)) {
+                const auto* win = hwnd_mgr.find(host);
+                if (win == nullptr) return false;
+                host = win->parent;
+            }
+            if (host == windowing::HWND_DESKTOP || host == windowing::NULL_HWND) {
+                return false;
+            }
+            const auto host_client = hwnd_mgr.client_rect(host);
+            if (!host_client) return false;
+            const auto origin =
+                winapi::client_origin_to_desktop(hwnd_mgr, self);
+            const auto host_origin =
+                winapi::client_origin_to_desktop(hwnd_mgr, host);
+            out.host_hwnd = static_cast<u32>(host);
+            out.offset_x = origin.x - host_origin.x;
+            out.offset_y = origin.y - host_origin.y;
+            out.client_width = static_cast<u32>(std::max(0, client->width()));
+            out.client_height = static_cast<u32>(std::max(0, client->height()));
+            out.host_client_width =
+                static_cast<u32>(std::max(0, host_client->width()));
+            out.host_client_height =
+                static_cast<u32>(std::max(0, host_client->height()));
+            return out.client_width != 0 && out.client_height != 0 &&
+                   out.host_client_width != 0 && out.host_client_height != 0;
+        });
+    // WaitForVBlank and the D3D9Ex present statistics run on the primary
+    // display's refresh clock.
+    d3d9_mgr.set_refresh_rate_resolver([this] {
+        for (const auto& monitor : cocoa_bridge.get_all_monitor_info()) {
+            if (monitor.primary) return monitor.refresh_rate_hz;
+        }
+        return 0.0;
+    });
     // Exclusive CreateDevice/Reset (Windowed=0) must cover the display the
-    // same way DirectDraw DDSCL_FULLSCREEN does — otherwise RCT3 stays in a
+    // same way DirectDraw DDSCL_FULLSCREEN does -- otherwise RCT3 stays in a
     // titled macOS window with traffic lights.
     d3d9_mgr.set_fullscreen_callback(
         [this](u32 hwnd, bool enable) {
@@ -1110,7 +1393,27 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
             return cocoa_bridge.set_custom_cursor_rgba(
                 width, height, hotspot_x, hotspot_y, rgba, bytes);
         });
+}
+
+void RuntimeContext::wire_vulkan_and_audio(GuestMemory& memory, bool is_64bit) {
     vulkan_mgr.set_memory(&memory);
+    vulkan_mgr.set_backend(graphics::MetalDevice::instance());
+    vulkan_mgr.set_presentation_services(
+        [this](GuestAddr hwnd) -> std::optional<std::pair<u32, u32>> {
+            const auto rect = hwnd_mgr.client_rect(static_cast<windowing::HWND>(hwnd));
+            if (!rect) return std::nullopt;
+            return std::pair{static_cast<u32>(std::max(0, rect->width())),
+                             static_cast<u32>(std::max(0, rect->height()))};
+        },
+        [this](GuestAddr hwnd) {
+            return cocoa_bridge.retain_local_presentation_view(static_cast<windowing::HWND>(hwnd));
+        });
+    vulkan_mgr.set_drawable_lifetime_resolver([this](GuestAddr hwnd) {
+        if (hwnd > std::numeric_limits<windowing::HWND>::max()) {
+            return std::weak_ptr<const void>{};
+        }
+        return hwnd_mgr.drawable_lifetime(static_cast<windowing::HWND>(hwnd));
+    });
     dsound_mgr.set_memory(&memory);
     dsound_mgr.note_guest_bitness(is_64bit);
     com_mgr.set_audio_renderer(audio_renderer.get());
@@ -1130,7 +1433,11 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
     com_mgr.set_audio_activation_thread([this](GuestAddr entry, GuestAddr parameter) {
         return thread_mgr.start_detached_thread(entry, parameter);
     });
+}
 
+void RuntimeContext::wire_process_and_com_activation(
+    ipc::ProcessSession* process_session, std::string_view capsule_name,
+    platform::ElevationAuthorizer* elevation_authorizer) {
     // Wire module manager into kernel32 ext for LoadLibraryExA / GetModuleHandleEx
     k32_ext_mgr.set_module_manager(&module_mgr);
     // CreateProcess needs this to resolve an HPCON passed in
@@ -1163,18 +1470,27 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
     scm_mgr.set_process_session(process_session);
     com_mgr.set_local_service_activator(
         [this](const std::wstring& name, const std::wstring& parameters,
-               u32& error) {
+               u32& error, pid_t& server_pid) {
             // The new service worker must load registrations committed by the
             // installer before this activation request.
             save_registry();
             std::vector<std::wstring> args;
             if (!parameters.empty()) args.push_back(parameters);
-            if (scm_mgr.start_service(name, args, error)) return true;
-            return error == winapi::error_codes::ERROR_SERVICE_ALREADY_RUNNING;
+            if (!scm_mgr.start_service(name, args, error) &&
+                error != winapi::error_codes::ERROR_SERVICE_ALREADY_RUNNING) {
+                return false;
+            }
+            // A service the runtime hosts in this process reports this pid;
+            // that is not a server process whose exit can end activation.
+            const pid_t service_pid =
+                static_cast<pid_t>(scm_mgr.query_status(name).process_id);
+            server_pid = service_pid == ::getpid() ? 0 : service_pid;
+            return true;
         });
     com_mgr.set_local_server_activator(
         [this](const std::wstring& registered_executable,
-               const std::wstring& command_line, u32& error) {
+               const std::wstring& command_line, u32& error,
+               pid_t& server_pid) {
             auto split_command = [](const std::wstring& line,
                                     std::wstring& executable,
                                     std::wstring& parameters) {
@@ -1213,10 +1529,21 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
                 std::string(parameters.begin(), parameters.end()),
                 {}, 1 /* SW_SHOWNORMAL, as in show_window.cpp */, false,
                 process, error);
+            bool completed = false;
             if (process != winapi::NULL_HANDLE) {
+                if (const auto* launched_process =
+                        static_cast<const ipc::ProcessObject*>(handle_table.get(
+                            process, winapi::HandleType::Process))) {
+                    server_pid = launched_process->pid;
+                    // A system program the runtime implements itself has no
+                    // host process and has already exited: it cannot
+                    // register a class object.
+                    completed = launched_process->pid <= 0 &&
+                        launched_process->exited.load(std::memory_order_acquire);
+                }
                 (void)handle_table.close(process);
             }
-            return launched;
+            return launched && !completed;
         });
     scm_mgr.set_kernel_driver_callbacks(
         [this](const std::wstring& name, const std::wstring&,
@@ -1235,29 +1562,84 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
     // Per-module resources: LoadAccelerators/FindResource may name a DLL
     // HINSTANCE (localized resource DLLs) rather than the main image.
     u32_ext_mgr.set_module_manager(&module_mgr);
+}
 
+void RuntimeContext::wire_sync_threads_and_kernel32() {
     // Wire sync manager into kernel32 ext for WaitForSingleObjectEx
     k32_ext_mgr.set_sync_manager(&sync_mgr);
+    winapi::ntdll::set_hard_error_mode_hooks({
+        [this] { return k32_ext_mgr.process_error_mode(); },
+        [this](u32 mode) { k32_ext_mgr.set_process_error_mode(mode); },
+        [this] { return k32_ext_mgr.current_thread_error_mode(); },
+    });
+    winapi::ntdll::set_process_affinity_hooks({
+        [this](winapi::Marshaler& m) { return k32_ext_mgr.system_affinity_mask(m); },
+        [this](winapi::Marshaler& m, u64 mask) {
+            return k32_ext_mgr.set_process_affinity(m, mask);
+        },
+        [this](winapi::Marshaler& m) { return k32_ext_mgr.process_affinity_mask(m); },
+        [this] { return process_mgr.priority_class(); },
+    });
     console_mgr.set_sync_manager(&sync_mgr);
     iphlpapi_mgr.set_notification_managers(handle_table, sync_mgr);
     k32_ext_mgr.set_critical_section_manager(&cs_mgr);
     // Learn EnterCriticalSection: ExitProcess must not leave waiters parked in
     // enter_slow. Wake as soon as exit_process latches, not only at late
     // run.cpp teardown.
+    process_mgr.set_exit_peers([this](u32 code) {
+        thread_mgr.terminate_process_peers(code);
+    });
+    cs_mgr.set_detach_exit_policy(
+        [this] { return process_mgr.pending_detach_exit_code(); },
+        [this](u32 code) {
+            if (!process_mgr.has_exited()) process_mgr.exit_process(code);
+        });
     process_mgr.set_exit_wake([this] {
         cs_mgr.begin_shutdown();
+        // A thread waiting for the loader lock to deliver DLL_THREAD_ATTACH
+        // or DLL_THREAD_DETACH gives up once the process has exited.
+        module_mgr.loader_mutex().wake_waiters();
+        // The Media Foundation work queues' guest workers and timer end then
+        // too (their waits wake on the queues' events).
+        mfplat_mgr.queues().begin_shutdown();
+        if (process_mgr.is_process_detaching()) {
+            // Wake host waits once an irreversible process exit is published.
+            sync_mgr.begin_shutdown();
+        }
         // A process that ends still holding remote COM references releases
         // them, as DCOM rundown does for a client that is gone.
         com_mgr.release_remote_proxies_at_exit();
     });
     reg_thunks.set_sync_manager(&sync_mgr);
     reg_thunks.set_environment_manager(&env_mgr);
+    // .NET Framework 4.8 is part of Windows; a program that looks at its
+    // registry gets it installed first (inbox_netfx.hpp).
+    winapi::set_netfx48_registry(&registry);
+    reg_thunks.set_open_observer([this](std::wstring_view path) {
+        if (winapi::is_netfx_registry_path(path)) (void)winapi::ensure_netfx48(vfs, registry);
+    });
 
     // Wire thread manager into kernel32 ext for DuplicateHandle on thread handles.
     k32_ext_mgr.set_thread_manager(&thread_mgr);
     thread_mgr.set_external_resume_callback(
         [this](winapi::Handle handle) {
             return k32_ext_mgr.resume_external_primary_thread(handle);
+        });
+    winapi::set_process_wow64_resolver(
+        [this](u64 handle, bool caller_64bit, u32& error) {
+            return k32_ext_mgr.process_is_wow64(handle, caller_64bit, error);
+        });
+    thread_mgr.set_external_exit_code_callback(
+        [this](winapi::Handle handle) {
+            return k32_ext_mgr.external_primary_exit_code(handle);
+        });
+    thread_mgr.set_external_suspend_callback(
+        [this](winapi::Handle handle) {
+            return k32_ext_mgr.suspend_external_primary_thread(handle);
+        });
+    thread_mgr.set_external_io_pending_callback(
+        [this](winapi::Handle handle) {
+            return k32_ext_mgr.external_primary_io_pending(handle);
         });
     thread_mgr.set_external_context_callback(
         [this](winapi::Handle handle, bool set, bool is_64bit,
@@ -1311,6 +1693,10 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
     locale_str_mgr.set_sync_manager(&sync_mgr);
     locale_str_mgr.set_console_attached_query(
         [this] { return console_mgr.is_attached(); });
+    // WriteConsoleOutputA / ReadConsoleOutputA translate through the console
+    // output code page SetConsoleOutputCP keeps.
+    console_mgr.set_output_code_page_query(
+        [this] { return locale_str_mgr.get_console_output_cp(); });
 
     // The thread pool runs guest callbacks on guest threads, and needs to
     // know when one returns so a closed work object is freed and a waiter is
@@ -1328,10 +1714,14 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
         [this](u32 tid, u32) {
             sync_mgr.abandon_mutexes_for_thread(tid);
             threadpool_mgr.on_thread_exit(tid);
+            if (device_change_hub) device_change_hub->on_thread_exit(tid);
             u32_ext_mgr.discard_raw_input_for_thread(tid);
+            u32_ext_mgr.remove_hooks_for_thread(tid);
             // A thread terminated while parked in WaitOnAddress leaves the
             // address's queue (it must not absorb a live waiter's wake).
             (void)winapi::cancel_wait_on_address_for_thread(tid);
+            // Likewise a blocking D3D fence wait, which has no timeout.
+            winapi::cancel_fence_waits_for_thread(tid);
         });
 
     // Wire module manager into psapi for GetModuleBaseNameA/W
@@ -1360,7 +1750,9 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
     ntdll_ext_mgr.set_virtual_memory_manager(&vmm);
     ntdll_ext_mgr.set_module_manager(&module_mgr);
     ntdll_ext_mgr.set_process_manager(&process_mgr);
+}
 
+void RuntimeContext::wire_gdi_painting_and_activation(GuestMemory& memory, bool is_64bit) {
     // Wire GdiManager dependencies for software framebuffer rendering
     gdi_mgr.set_guest_memory(&memory);
     gdi_mgr.set_cocoa_bridge(&cocoa_bridge);
@@ -1415,6 +1807,7 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
 
     // Let the message loop synthesize WM_PAINT for windows with invalid regions
     msgloop_mgr.set_painting_manager(&paint_mgr);
+    msgsend_mgr.set_painting_manager(&paint_mgr);
     msgloop_mgr.set_native_control_dispatch(
         [this](winapi::Marshaler& m, const windowing::MSG& msg, bool ansi) {
             return msgsend_mgr.dispatch_syslink_control(
@@ -1436,6 +1829,12 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
                !thread_mgr.is_thread_terminated(tid);
     };
     msgsend_mgr.set_thread_alive_query(thread_alive);
+    // A clicked button takes the keyboard focus (BM_CLICK's WM_LBUTTONDOWN).
+    msgsend_mgr.set_focus_hook([this](windowing::HWND hwnd) {
+        if (u32_ext_mgr.keyboard_focus_window() == hwnd) return;
+        (void)u32_ext_mgr.set_keyboard_focus(hwnd, true);
+        winapi::set_last_error(0);
+    });
     u32_ext_mgr.set_thread_alive_query(thread_alive);
     // WH_CALLWNDPROC / WH_CALLWNDPROCRET around SendMessage deliveries.
     msgsend_mgr.set_call_wndproc_hook(
@@ -1459,6 +1858,10 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
     dialog_mgr.set_user32_ext_manager(&u32_ext_mgr);
     dialog_mgr.set_painting_manager(&paint_mgr);
     dialog_mgr.set_gdi_manager(&gdi_mgr);
+    // DS_SETFONT dialogs send WM_SETFONT to each control as they create it.
+    dialog_mgr.set_send_message([this](windowing::HWND hwnd, u32 msg, u64 wparam, u64 lparam) {
+        return msgsend_mgr.send_message(hwnd, msg, wparam, lparam);
+    });
 
     gdi_mgr.set_presentation_scheduler(windowing::CocoaBridge::defer_presentation);
 
@@ -1482,6 +1885,55 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
     k32_ext_mgr.set_foreground_grant_hooks(
         [this] { return cocoa_bridge.process_may_set_foreground(); },
         [this](int pid) { cocoa_bridge.grant_foreground_to_process_tree(pid); });
+    // Dock Quit / Cmd+Q, once the application has no window left: end this
+    // process as Windows ends an application it needs gone.
+    session_end.set_host({
+        .top_level_windows = [this] {
+            std::vector<windowing::HWND> all;
+            hwnd_mgr.for_each_hwnd([&](windowing::HWND hwnd) { all.push_back(hwnd); });
+            std::vector<u32> top_level;
+            for (const windowing::HWND hwnd : all) {
+                const windowing::WindowData* window = hwnd_mgr.find(hwnd);
+                if (window == nullptr || window->is_message_only ||
+                    (window->style & windowing::WS::CHILD) != 0) continue;
+                top_level.push_back(static_cast<u32>(hwnd));
+            }
+            std::sort(top_level.begin(), top_level.end());
+            return top_level;
+        },
+        .send = [this, &memory, is_64bit](u32 hwnd, u32 message, u64 wparam, u64 lparam,
+                       u32 timeout_ms) -> std::optional<u64> {
+            constexpr u32 SMTO_ABORTIFHUNG = 0x0002;  // winuser.h
+            u64 result = 0;
+            std::vector<Byte> out;
+            const auto status = winapi::xproc_send::deliver(
+                msgsend_mgr, memory, heap_mgr, is_64bit, hwnd, message, wparam, lparam,
+                SMTO_ABORTIFHUNG, timeout_ms, {}, 0, result, out);
+            if (status != ipc::RemoteSendStatus::Completed) return std::nullopt;
+            return result;
+        },
+        .post = [this](u32 hwnd, u32 message) {
+            const auto target = static_cast<windowing::HWND>(hwnd);
+            if (hwnd_mgr.is_valid(target))
+                (void)msgsend_mgr.post_message(target, message, 0, 0, msgsend_mgr.posted_message_cursor());
+        },
+        .has_visible_window = [this] { return cocoa_bridge.quit_window_visible(); },
+        .exiting = [this] { return process_mgr.has_exited() || msg_queue.quit_ever_posted(); },
+        .terminate = [this] {
+            // TerminateProcess(self): no DLL detach, no more guest code.
+            (void)process_mgr.begin_process_detach(1);
+            process_mgr.exit_process(1);
+            msg_queue.post_quit(1);
+            msg_queue.begin_shutdown();
+            cocoa_bridge.wake_main_runloop();
+        },
+        .kill = [this] {
+            save_registry();
+            std::fflush(nullptr);
+            ipc::terminate_worker(1);
+        },
+    });
+    cocoa_bridge.set_guest_session_end_handler([this] { session_end.start(); });
     cocoa_bridge.set_native_application_activation_callback(
         [this](windowing::HWND hwnd, bool active, u32 mouse_message) -> u32 {
             winapi::User32ExtManager::NativeDeliveryScope native;
@@ -1501,6 +1953,13 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
                                                      mouse_message != 0);
             return answer;
         });
+    // A click that makes a native control first responder gives that control
+    // the Win32 focus (a button's or edit's WM_LBUTTONDOWN), so Tab moves on
+    // from where the user clicked.
+    cocoa_bridge.set_native_control_focus_callback([this](windowing::HWND hwnd) {
+        if (u32_ext_mgr.keyboard_focus_window() == hwnd) return;
+        (void)u32_ext_mgr.set_keyboard_focus(hwnd, true);
+    });
     cocoa_bridge.set_native_keyboard_focus_callback(
         [this](windowing::HWND hwnd, bool focused) {
             winapi::User32ExtManager::NativeDeliveryScope native;
@@ -1512,7 +1971,9 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
     show_mgr.set_message_loop_manager(&msgloop_mgr);
     show_mgr.set_message_send_manager(&msgsend_mgr);
     show_mgr.set_user32_ext_manager(&u32_ext_mgr);
+}
 
+void RuntimeContext::wire_host_event_pumps() {
     // Keep AppKit responsive while Vitreo implements a blocking guest wait,
     // but do not retrieve or dispatch queued Win32 messages. Windows warns
     // that WaitForSingleObject can deadlock a window-owning thread and directs
@@ -1560,7 +2021,7 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
         if (ms > 0 && !waited) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
-        static const bool diag = std::getenv("VITREO_GUI_PARK_DIAG") != nullptr;
+        const bool diag = switches::runtime_process::gui_park_diag.enabled();
         if (diag) {
             static u64 parks = 0, cap_hits = 0, instants = 0;
             static double park_ms = 0, pump_ms = 0;
@@ -1602,7 +2063,7 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
     // retrieve and dispatch it.
     winapi::set_host_gui_pump([this]() {
         // Host pumps enqueue AppKit→Win32 input only. Mark the drain so Cocoa
-        // does not SendMessage(WM_NCHITTEST) for guest-frame caption drag —
+        // does not SendMessage(WM_NCHITTEST) for guest-frame caption drag --
         // that reenters the guest mid-Present/Wait and crashes D3D apps whose
         // WM_NCCALCSIZE makes client==outer (client_drawn_frame).
         cocoa_bridge.begin_host_input_pump();
@@ -1612,7 +2073,9 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
         } guard{cocoa_bridge};
         cocoa_bridge.pump_events(msg_queue);
     });
+}
 
+void RuntimeContext::wire_window_procedures_and_classes() {
     // Wire DefWindowProcManager for WM_ERASEBKGND background filling
     dwp_mgr.set_gdi_manager(&gdi_mgr);
     dwp_mgr.set_wclass_manager(&wclass_mgr);
@@ -1621,6 +2084,35 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
     dwp_mgr.set_message_send_manager(&msgsend_mgr);
     dwp_mgr.set_apply_cursor(
         [this](u32 hcursor) { u32_ext_mgr.apply_cursor(hcursor); });
+    dwp_mgr.set_system_cursor(
+        [this](u32 idc) { return resource_mgr.load_cursor(0, idc); });
+    // Class procedures with a tracking loop (SysHeader32) capture the mouse
+    // and set the divider cursor as comctl32 does.
+    msgsend_mgr.set_capture_hook(
+        [this](windowing::HWND hwnd) { u32_ext_mgr.set_control_capture(hwnd); });
+    msgsend_mgr.set_cursor_hook(
+        [this](u32 idc) { u32_ext_mgr.apply_cursor(resource_mgr.load_cursor(0, idc)); });
+    // The status bar positions itself (WM_SIZE) through SetWindowPos and
+    // tracks the pointer's leave for its part tooltips.
+    msgsend_mgr.set_window_pos_hook(
+        [this](windowing::HWND hwnd, i32 x, i32 y, i32 cx, i32 cy, u32 flags) {
+            (void)u32_ext_mgr.apply_set_window_pos(hwnd, windowing::HWND_TOP, x, y, cx, cy, flags, true);
+        });
+    msgsend_mgr.set_track_leave_hook(
+        [this](windowing::HWND hwnd) { u32_ext_mgr.track_mouse_leave(hwnd); });
+    // The tree view creates and destroys its label-editing Edit child.
+    msgsend_mgr.set_create_window_hook(
+        [this](winapi::Marshaler* m, u32 ex_style, std::wstring_view cls, std::wstring_view text, u32 style, i32 x,
+               i32 y, i32 cx, i32 cy, windowing::HWND parent, u64 id) {
+            return window_mgr.create_window(ex_style, cls, text, style, x, y, cx, cy, parent, id, 0, 0, 0, 0, m, false);
+        });
+    msgsend_mgr.set_destroy_window_hook(
+        [this](windowing::HWND hwnd) { return window_mgr.destroy_window(hwnd); });
+    msgsend_mgr.set_cursor_query([this]() {
+        i32 x = 0, y = 0;
+        u32_ext_mgr.cursor_host().get_native_cursor_pos(x, y);
+        return windowing::Point{x, y};
+    });
     dwp_mgr.set_syscommand_show(
         [this](windowing::HWND hwnd, int cmd_show) {
             (void)show_mgr.show_window(hwnd, cmd_show);
@@ -1653,6 +2145,13 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
         [this](windowing::HWND hwnd, u32 edge) {
             return cocoa_bridge.begin_native_window_resize(hwnd, edge);
         });
+    dwp_mgr.set_track_nc_button(
+        [this](windowing::HWND hwnd) { return u32_ext_mgr.track_nc_button(hwnd); });
+    dwp_mgr.set_track_nc_scroll(
+        [this](windowing::HWND hwnd, bool vertical, windowing::Point pressed) {
+            u32_ext_mgr.track_nc_scroll(hwnd, vertical, pressed);
+        });
+    dwp_mgr.set_cancel_mouse_mode([this]() { u32_ext_mgr.cancel_mouse_mode(); });
 
     // Window classes: NULL-hInstance registrations belong to the executable,
     // system classes report user32 as their module and the arrow as their
@@ -1676,6 +2175,9 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
             u32_ext_mgr.load_and_install_class_menu(hwnd, menu_name);
         }
     );
+    window_mgr.set_menu_attach_callback([this](windowing::HWND hwnd, u64 hmenu) {
+        (void)u32_ext_mgr.set_window_menu(hwnd, static_cast<u32>(hmenu));
+    });
     window_mgr.set_destroyed_callback(
         [this](windowing::HWND hwnd) {
             u32_ext_mgr.window_destroyed(hwnd);
@@ -1701,6 +2203,10 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
         };
         window_mgr.set_window_ops(std::move(ops));
     }
+    window_mgr.set_cbt_create_callback(
+        [this](windowing::HWND hwnd, GuestAddr cs) {
+            return u32_ext_mgr.dispatch_cbt_create_hook_cs(hwnd, cs);
+        });
     window_mgr.set_win_event_callback(
         [this](u32 event, windowing::HWND hwnd) {
             u32_ext_mgr.notify_win_event(event, hwnd);
@@ -1714,7 +2220,9 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
                 hwnd);
         }
     );
+}
 
+void RuntimeContext::register_builtin_module_addresses(bool is_64bit) {
     // Register well-known module addresses for GetModuleHandle/GetProcAddress
     const GuestAddr x64_synthetic_arena =
         module_mgr.synthetic_module_arena();
@@ -1722,8 +2230,12 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
                                is_64bit ? x64_synthetic_arena + 0x00000
                                         : winapi::KERNEL32_BASE,
                                "C:\\Windows\\System32\\kernel32.dll");
+    // x64 kernelbase sits directly below the thunk slab and its image claims
+    // the host-code block above it, so export veneers land in kernelbase as
+    // on Windows (winapi/core/host_code_layout.hpp).
     module_mgr.register_module("kernelbase.dll",
-                               is_64bit ? x64_synthetic_arena + 0x90000
+                               is_64bit ? thunk_registry.thunk_base() -
+                                              winapi::kX64KernelbaseImageSize
                                         : winapi::KERNELBASE_BASE,
                                "C:\\Windows\\System32\\kernelbase.dll");
     module_mgr.register_module("ntdll.dll",
@@ -1731,7 +2243,8 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
                                         : winapi::NTDLL_BASE,
                                "C:\\Windows\\System32\\ntdll.dll");
     module_mgr.register_module("user32.dll",
-                               is_64bit ? x64_synthetic_arena + 0x20000
+                               is_64bit ? x64_synthetic_arena +
+                                              (winapi::USER32_BASE - winapi::SYNTHETIC_MODULE_BASE_X86)
                                         : winapi::USER32_BASE,
                                "C:\\Windows\\System32\\user32.dll");
     module_mgr.register_module("ws2_32.dll",
@@ -1751,22 +2264,29 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
                                         : winapi::ADVAPI32_BASE,
                                "C:\\Windows\\System32\\advapi32.dll");
     module_mgr.register_module("ole32.dll",
-                               is_64bit ? x64_synthetic_arena + 0x70000
+                               is_64bit ? x64_synthetic_arena +
+                                              (winapi::OLE32_BASE - winapi::SYNTHETIC_MODULE_BASE_X86)
                                         : winapi::OLE32_BASE,
                                "C:\\Windows\\System32\\ole32.dll");
     module_mgr.register_module("psapi.dll",
                                is_64bit ? x64_synthetic_arena + 0x80000
                                         : winapi::PSAPI_BASE,
                                "C:\\Windows\\System32\\psapi.dll");
+}
 
-    // ---- Default VFS setup (when no capsule is specified) ----
-    // Mount C: to a default Windows-like directory structure
-    // Layout: ~/.vitreo/capsules/<name>/drives/c/
+void RuntimeContext::mount_capsule_storage_and_registry(
+    std::string_view capsule_name, std::string_view capsule_root) {
+    // Use the launcher's existing capsule root for the VFS and process
+    // registration, including when the launcher runs without HOME.
     const std::string capsule = capsule_name.empty() ? std::string("default")
                                                      : std::string(capsule_name);
-    const char* home = std::getenv("HOME");
-    m_capsule_root = home ? std::string(home) + "/.vitreo/capsules/" + capsule
-                          : "/tmp/vitreo/capsules/" + capsule;
+    if (capsule_root.empty()) {
+        const char* home = std::getenv("HOME");
+        m_capsule_root = home ? std::string(home) + "/.vitreo/capsules/" + capsule
+                              : "/tmp/vitreo/capsules/" + capsule;
+    } else {
+        m_capsule_root.assign(capsule_root);
+    }
     com_mgr.set_capsule_root(m_capsule_root);
     winapi::set_credential_store_root(m_capsule_root + "/credentials");
     std::string default_c_root = m_capsule_root + "/drives/c";
@@ -1788,12 +2308,20 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
     fs::create_directories(registry_dir, ec);
 
     // The SCM keeps per-service status files under the capsule root so that a
-    // service process and its controller — separate host processes — observe
+    // service process and its controller -- separate host processes -- observe
     // the same state.
     scm_mgr.set_capsule(m_capsule_root, capsule);
 
-    auto mount_result = vfs.mount_drive('C',
-        std::make_unique<capsule::HostFileSystem>(default_c_root));
+    auto c_drive = std::make_unique<capsule::HostFileSystem>(default_c_root);
+    // C: is presented as an NTFS volume: file IDs, the generated on-disk
+    // image and the USN journal persist under the capsule (ntfs_store.hpp).
+    if (!c_drive->enable_ntfs_view(m_capsule_root + "/ntfs/c")) {
+        VITREO_TRACE("[vitreo] Warning: NTFS view of C: unavailable\n");
+    }
+    file_mgr.set_elevation_state(&elevation_state);
+    file_mgr.set_security_stubs(&sec_stubs);
+    sec_stubs.set_file_objects(&vfs, &file_mgr);
+    auto mount_result = vfs.mount_drive('C', std::move(c_drive));
     if (mount_result.is_err()) {
         VITREO_TRACE( "[vitreo] Warning: Failed to mount default C: drive\n");
     } else {
@@ -1844,9 +2372,24 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
     // HKLM\HARDWARE\DESCRIPTION describes this machine and is volatile, as on
     // Windows: rebuild it from the host now that the hives are loaded.
     winapi::publish_hardware_description(registry);
+    // The time-zone database and this machine's zone (CLDR + IANA).
+    winapi::publish_time_zone_registry(registry);
+    // Keyboard Layouts\00000409 and HKCU\Keyboard Layout (KBDUS.DLL).
+    winapi::kbd_dll::publish_keyboard_layout_registry(registry);
+    if (auto desktop = registry.open_key(capsule::HKEY_CURRENT_USER,
+                                         L"Control Panel\\Desktop", false);
+        desktop.is_ok()) {
+        std::optional<u32> timeout;
+        if (auto value = registry.query_value(desktop.value(), L"LowLevelHooksTimeout");
+            value.is_ok()) {
+            if (const u32* dword = std::get_if<u32>(&value.value().data)) timeout = *dword;
+        }
+        u32_ext_mgr.set_low_level_hooks_timeout(timeout);
+        registry.close_key(desktop.value());
+    }
     // The machine name and system environment as the registry shows them
     // must match GetComputerName and the process environment.
-    winapi::publish_machine_identity(registry, sysinfo_mgr.get_computer_name(), env_mgr);
+    winapi::publish_machine_identity(registry, sysinfo_mgr.get_dns_host_name(), env_mgr);
     // The advertised display-adapter identity is per-capsule configuration and
     // lives in the capsule's own display-class key, so it can only be resolved
     // once the persisted hives are in place. Every graphics frontend reads the
@@ -1855,7 +2398,9 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
         registry);
     dxgi_mgr.refresh_adapter_info();
     scm_mgr.install_builtin_services();
+}
 
+void RuntimeContext::register_service_groups() {
     // ---- Register service groups in the service registry ----
     registry_svc.register_service<ProcessServices>(&process_services);
     registry_svc.register_service<MemoryServices>(&memory_services);
@@ -1867,6 +2412,10 @@ RuntimeContext::RuntimeContext(GuestMemory& memory, std::string_view pe_path,
 }
 
 RuntimeContext::~RuntimeContext() {
+    // No device notification may start once teardown begins.
+    if (gamepad_host) gamepad_host->set_connection_listener({});
+    if (device_change_hub) device_change_hub->stop();
+    u32_ext_mgr.set_device_change_hub({});
     u32_ext_mgr.set_gamepad_catalog({});
     file_mgr.shutdown_hid_io();
     // Drain typed HID holders while close/completion/wait managers are alive.
@@ -1877,6 +2426,9 @@ RuntimeContext::~RuntimeContext() {
     // Stop the HTTP Server API listeners while the managers their
     // completions reach are still alive.
     httpapi_mgr.shutdown_all();
+    // Stop the Media Foundation work queues (timer thread, guest workers)
+    // while the sync and thread managers their waits use are alive.
+    mfplat_mgr.queues().begin_shutdown();
     gdi_mgr.stop_presentation();
     winapi::clear_host_gui_pump();
     // Detach the close callback so HandleTable's destructor doesn't call

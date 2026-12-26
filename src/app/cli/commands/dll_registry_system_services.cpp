@@ -2,11 +2,13 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 // DLL registry part: bcrypt, winmm, winhttp, wininet, msi, opengl32 and the printing / network / power DLLs
 
+#include "winapi/com/oleaut32/ole_picture.hpp"
 #include "dll_registry_internal.hpp"
 #include "winapi/system/activeds/activeds.hpp"
 #include "winapi/system/mscms/mscms.hpp"
+#include "winapi/system/win32u/win32u.hpp"
 
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/graphics/gdi32/pixel_format_api.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/contracts/backend_swap_chain.hpp"
@@ -20,14 +22,22 @@
 #include "winapi/system/msi/msi_search.hpp"
 #include "winapi/system/msi/msi_product.hpp"
 #include "winapi/media/inproc_servers/inproc_servers.hpp"
+#include "winapi/com/ole32/wmi_utilities.hpp"
 #include "winapi/system/winspool/winspool.hpp"
 #include "winapi/system/wtsapi32/wtsapi32.hpp"
+#include "winapi/system/winsta/winsta.hpp"
+#include "winapi/advapi32/security/security.hpp"
+#include "ipc/process_registry.hpp"
+#include "winapi/system/rstrtmgr/rstrtmgr.hpp"
+#include "winapi/user32/user32_switches.hpp"
+#include "windowing/model/message_box_layout.hpp"
 #include "winapi/ui/imm32/imm32.hpp"
 #include "winapi/networking/iphlpapi/iphlpapi.hpp"
 #include "winapi/networking/tapi32/tapi32.hpp"
 #include "winapi/networking/dnsapi/dnsapi.hpp"
 #include "winapi/networking/wldap32/wldap32.hpp"
 #include "winapi/system/powrprof/powrprof.hpp"
+#include "winapi/networking/sensapi/sensapi.hpp"
 #include "winapi/networking/secur32/secur32.hpp"
 
 #include <cstdio>
@@ -38,8 +48,16 @@
 
 namespace vitreo::cli {
 
-void register_system_services_dlls(RuntimeContext& ctx) {
+void register_win32u_dll(RuntimeContext& ctx, bool guest_is_64bit) {
+    (void)ctx.thunk_registry.register_dll(
+        "win32u.dll", winapi::create_win32u_thunks(guest_is_64bit));
+}
+
+namespace {
+
+void register_system_and_installer_dlls(RuntimeContext& ctx) {
     auto& reg = ctx.thunk_registry;
+
     (void)reg.register_dll("activeds.dll", winapi::create_activeds_thunks());
 
     // Process-owned ICC profiles and transforms; file access remains in capsule.
@@ -220,6 +238,10 @@ void register_system_services_dlls(RuntimeContext& ctx) {
         auto cabinet_exports = winapi::create_cabinet_thunks(ctx.cabinet_mgr);
         (void)reg.register_dll("cabinet.dll", std::move(cabinet_exports));
     }
+}
+
+void register_xml_and_graphics_services(RuntimeContext& ctx) {
+    auto& reg = ctx.thunk_registry;
 
     // -- msxml3.dll / msxml6.dll --
     // MSXML ships with Windows, so the DOM component is part of the platform
@@ -252,7 +274,7 @@ void register_system_services_dlls(RuntimeContext& ctx) {
         winapi::DllExports msxml;
         winapi::register_msxml_thunks(msxml, ctx.msxml_mgr);
         const auto server_exports = [&ctx](winapi::DllExports& exports,
-                                               vitreo::msxml::MsxmlVersion version) {
+                                               vitreo::winapi::msxml::MsxmlVersion version) {
             exports.entries.push_back(winapi::ExportEntry{
                 "DllCanUnloadNow", 0, [&ctx, version](winapi::Marshaler& m) {
                     m.set_return(ctx.msxml_mgr.can_unload_now(version));
@@ -268,8 +290,8 @@ void register_system_services_dlls(RuntimeContext& ctx) {
                 }, 12});
         };
         auto msxml6 = msxml;
-        server_exports(msxml, vitreo::msxml::MsxmlVersion::V3);
-        server_exports(msxml6, vitreo::msxml::MsxmlVersion::V6);
+        server_exports(msxml, vitreo::winapi::msxml::MsxmlVersion::V3);
+        server_exports(msxml6, vitreo::winapi::msxml::MsxmlVersion::V6);
         (void)reg.register_dll("msxml3.dll", std::move(msxml));
         (void)reg.register_dll("msxml6.dll", std::move(msxml6));
         ctx.com_mgr.set_external_class_object_provider(
@@ -278,6 +300,10 @@ void register_system_services_dlls(RuntimeContext& ctx) {
                 if (winapi::MsxmlManager::is_dom_document_clsid(clsid) ||
                     winapi::MsxmlManager::is_unimplemented_msxml_clsid(clsid))
                     return ctx.msxml_mgr.get_class_object(m, clsid, iid, out);
+                // oleaut32's in-process classes (CLSID_StdPicture; StdFont refused).
+                if (winapi::OlePictureManager::is_std_picture_clsid(clsid) ||
+                    winapi::OlePictureManager::is_std_font_clsid(clsid))
+                    return ctx.oleaut32_mgr.pictures().get_class_object(m, clsid, iid, out);
                 return std::nullopt;
             });
 
@@ -287,6 +313,17 @@ void register_system_services_dlls(RuntimeContext& ctx) {
                    GuestAddr ppv) -> std::optional<vitreo::u32> {
                 if (winapi::MsxmlManager::is_dom_document_clsid(clsid)) {
                     return ctx.msxml_mgr.create_document(m, clsid, iid, ppv);
+                }
+                if (winapi::OlePictureManager::is_std_picture_clsid(clsid)) {
+                    // CoCreateInstance has no aggregating outer here: the
+                    // hook does not carry one (CLASS_E_NOAGGREGATION is the
+                    // class factory's answer when it does).
+                    return ctx.oleaut32_mgr.pictures().create_instance(m, m.arg_ptr(1), iid, ppv);
+                }
+                if (winapi::OlePictureManager::is_std_font_clsid(clsid)) {
+                    if (ppv != 0) (void)m.write_ptr(ppv, 0);
+                    std::fprintf(stderr, "[vitreo] UNIMPLEMENTED oleaut32!CoCreateInstance: CLSID_StdFont\n");
+                    return vitreo::u32{0x80040111u};   // CLASS_E_CLASSNOTAVAILABLE
                 }
                 if (winapi::MsxmlManager::is_unimplemented_msxml_clsid(clsid)) {
                     // XSLT and schema caching are real MSXML coclasses Vitreo
@@ -451,18 +488,33 @@ void register_system_services_dlls(RuntimeContext& ctx) {
         (void)reg.register_dll("devenum.dll", winapi::create_devenum_thunks());
         (void)reg.register_dll("dxdiagn.dll", winapi::create_dxdiagn_thunks());
         (void)reg.register_dll("d3dxof.dll", winapi::create_d3dxof_thunks());
-        (void)reg.register_dll("d3dcompiler_47.dll",
-                               winapi::create_d3dcompiler_47_thunks());
+        // d3dcompiler_47.dll is not built in: Vitreo has no HLSL compiler,
+        // and the loader installs Microsoft's file on first use
+        // (winapi/system/ntdll/loader/inbox_components.hpp).
         (void)reg.register_dll("msacm32.dll", winapi::create_msacm32_thunks());
         (void)reg.register_dll("avicap32.dll", winapi::create_avicap32_thunks());
         (void)reg.register_dll("msdmo.dll", winapi::create_msdmo_thunks({
             [&ctx](u64 size) { return ctx.com_task_memory_mgr.allocate(size); },
             [&ctx](GuestAddr p) { ctx.com_task_memory_mgr.free(p); }}));
-        (void)reg.register_dll("wbemprox.dll", winapi::create_wbemprox_thunks());
+        // The WMI client DLLs serve their classes through DllGetClassObject
+        // (winapi/com/ole32/wmi_utilities.hpp).
+        (void)reg.register_dll("wbemprox.dll", winapi::create_wmi_server_thunks(
+            ctx.com_mgr, winapi::WmiServerDll::Wbemprox));
+        (void)reg.register_dll("wmiutils.dll", winapi::create_wmi_server_thunks(
+            ctx.com_mgr, winapi::WmiServerDll::Wmiutils));
+        (void)reg.register_dll("fastprox.dll", winapi::create_wmi_server_thunks(
+            ctx.com_mgr, winapi::WmiServerDll::Fastprox));
         (void)reg.register_dll("wbemdisp.dll", winapi::create_wbemdisp_thunks());
         (void)reg.register_dll("mmdevapi.dll", winapi::create_mmdevapi_thunks(
             [&ctx](winapi::Marshaler& m) { return ctx.com_mgr.activate_audio_interface_async(m); }));
     }
+}
+
+} // namespace
+
+void register_system_services_dlls(RuntimeContext& ctx) {
+    register_system_and_installer_dlls(ctx);
+    register_xml_and_graphics_services(ctx);
 }
 
 void register_printing_network_power_dlls(RuntimeContext& ctx) {
@@ -480,7 +532,25 @@ void register_printing_network_power_dlls(RuntimeContext& ctx) {
 
     // -- wtsapi32.dll --
     {
-        auto wts = winapi::create_wtsapi32_thunks(ctx.gl_mgr, ctx.env_mgr);
+        // WTSSendMessage shows its box through the same native alert as
+        // MessageBox: the style is validated as MessageBox validates it
+        // (ERROR_INVALID_MSGBOX_STYLE past MB_CANCELTRYCONTINUE), and the
+        // headless switch answers with the default button.
+        auto wts = winapi::create_wtsapi32_thunks(ctx.gl_mgr, ctx.env_mgr,
+            [&bridge = ctx.cocoa_bridge](const std::string& title, const std::string& text,
+                                         u32 style, u32 timeout_seconds) -> i32 {
+                if ((style & 0xFu) > 6u) {
+                    winapi::set_last_error(winapi::error_codes::ERROR_INVALID_MSGBOX_STYLE);
+                    return 0;
+                }
+                winapi::set_last_error(0);
+                if (vitreo::switches::user32::messagebox_auto.read_now()) {
+                    return windowing::message_box::default_result(style);
+                }
+                const u32 timeout_ms = timeout_seconds > 0xFFFFFFFFu / 1000u
+                                           ? 0xFFFFFFFFu : timeout_seconds * 1000u;
+                return bridge.show_message_box(title, text, style, timeout_ms);
+            });
         // BOOL WTSRegisterSessionNotification(HWND, DWORD)
         wts.entries.push_back({"WTSRegisterSessionNotification", 0,
             [](winapi::Marshaler& m){
@@ -496,6 +566,47 @@ void register_printing_network_power_dlls(RuntimeContext& ctx) {
         (void)reg.register_dll("wtsapi32.dll", std::move(wts));
     }
 
+    // -- winsta.dll --
+    {
+        // WinStation* over the same console session wtsapi32 reports. The
+        // process list and SIDs are the capsule's live guests and the
+        // capsule user every one of them runs as (TokenUser).
+        winapi::WinstaHost host;
+        host.processes = [&ctx] {
+            std::vector<winapi::WinstaProcess> out;
+            for (const auto& p : ipc::list_processes(ctx.capsule_root())) {
+                out.push_back({p.pid, ipc::host_process_start_filetime(p.host_pid)});
+            }
+            return out;
+        };
+        host.user_sid = [] { return winapi::SecurityStubs::synthetic_sid(); };
+        (void)reg.register_dll("winsta.dll",
+                               winapi::create_winsta_thunks(ctx.gl_mgr, ctx.env_mgr, std::move(host)));
+    }
+
+    // -- rstrtmgr.dll --
+    {
+        // Restart Manager sessions are capsule-wide (a secondary installer in
+        // another guest process joins by key); the session records live in
+        // the capsule's runtime directory.
+        struct RestartManagerHolder {
+            std::unique_ptr<winapi::RmSystem> system;
+            std::unique_ptr<winapi::RestartManager> manager;
+        };
+        auto holder = std::make_shared<RestartManagerHolder>();
+        holder->system = winapi::make_host_rm_system(winapi::RmHostServices{
+            &ctx.vfs, &ctx.scm_mgr, &ctx.module_mgr, ctx.capsule_root()});
+        holder->manager = std::make_unique<winapi::RestartManager>(
+            *holder->system, ctx.capsule_root() + "/runtime/rstrtmgr");
+        holder->manager->set_guest_call(
+            [&ctx](GuestAddr function, const u64* args, usize count, bool is64) -> u64 {
+                return ctx.system_program_call ? ctx.system_program_call(function, args, count, is64) : 0;
+            });
+        auto rm = winapi::create_rstrtmgr_thunks(*holder->manager);
+        rm.keepalive.push_back(holder);
+        (void)reg.register_dll("rstrtmgr.dll", std::move(rm));
+    }
+
     // -- imm32.dll --
     {
         auto imm32_exports = winapi::create_imm32_thunks(ctx.imm32_mgr);
@@ -507,8 +618,9 @@ void register_printing_network_power_dlls(RuntimeContext& ctx) {
         // GetIfTable2 allocates on the process heap (FreeMibTable releases it);
         // FIXED_INFO.HostName is the name GetComputerNameEx reports.
         ctx.iphlpapi_mgr.set_heap_manager(&ctx.heap_mgr);
+        ctx.iphlpapi_mgr.initialize_capsule_route_state();
         ctx.iphlpapi_mgr.set_host_name_provider(
-            [&ctx]() { return ctx.sysinfo_mgr.get_computer_name(); });
+            [&ctx]() { return ctx.sysinfo_mgr.get_dns_host_name(); });
         auto iphlpapi_exports = winapi::create_iphlpapi_thunks(ctx.iphlpapi_mgr);
         (void)reg.register_dll("iphlpapi.dll", std::move(iphlpapi_exports));
     }
@@ -534,18 +646,9 @@ void register_printing_network_power_dlls(RuntimeContext& ctx) {
         (void)reg.register_dll("wldap32.dll", winapi::create_wldap32_thunks(ctx.wldap32_mgr));
     }
 
-    // -- sensapi.dll (IsNetworkAlive) --
+    // -- sensapi.dll (IsNetworkAlive, IsDestinationReachableA/W) --
     {
-        winapi::DllExports sens;
-        // BOOL IsNetworkAlive(LPDWORD lpdwFlags); NETWORK_ALIVE_LAN = 1
-        sens.entries.push_back({"IsNetworkAlive", 0,
-            [](winapi::Marshaler& m) {
-                GuestAddr flags = m.arg_ptr(0);
-                if (flags) (void)m.write_u32(flags, 1u);
-                m.set_return(1);
-            },
-            4});
-        (void)reg.register_dll("sensapi.dll", std::move(sens));
+        (void)reg.register_dll("sensapi.dll", winapi::create_sensapi_thunks());
     }
 
     // -- powrprof.dll --

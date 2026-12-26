@@ -1,0 +1,106 @@
+hook installed=1
+overlapped_default hook: iswindow=1 parent_is_cs_parent=0 getparent_null=1 wndproc_is_class=1 style=0xcf0000 exstyle=0x100 visible=0
+overlapped_default hook: rect=0,0,0,0 client=0,0
+overlapped_default cs: x=-2147483648 y=-2147483648 cx=-2147483648 cy=-2147483648 style=0xcf0000 exstyle=0x100 menu=0000000000000000 inst_is_exe=1 param=0000000000000077 parent_null=1 name_same_ptr=1 class_same_ptr=0 insert_after=0000000000000000
+overlapped_default result: null=0 same_as_hook=1 err=4660 iswindow_hook_hwnd=1
+overlapped_default order: HOOK,c:GETMINMAXINFO,c:NCCREATE,c:NCCALCSIZE,c:CREATE
+overlapped_default final: rect=156,156,924,711 style=0x4cf0000 exstyle=0x100 wndproc_is_sub=0
+overlapped_visible hook: iswindow=1 parent_is_cs_parent=0 getparent_null=1 wndproc_is_class=1 style=0xcf0000 exstyle=0x100 visible=0
+overlapped_visible hook: rect=0,0,0,0 client=0,0
+overlapped_visible cs: x=10 y=20 cx=300 cy=200 style=0x10cf0000 exstyle=0x100 menu=0000000000000000 inst_is_exe=1 param=0000000000000000 parent_null=1 name_same_ptr=1 class_same_ptr=0 insert_after=0000000000000000
+overlapped_visible result: null=0 same_as_hook=1 err=4660 iswindow_hook_hwnd=1
+overlapped_visible order: HOOK,c:GETMINMAXINFO,c:NCCREATE,c:NCCALCSIZE,c:CREATE,c:SHOWWINDOW,c:WPCHANGING,c:WPCHANGING,c:WPCHANGED,c:SIZE,c:MOVE
+overlapped_visible final: rect=10,20,310,220 style=0x14cf0000 exstyle=0x100 wndproc_is_sub=0
+popup hook: iswindow=1 parent_is_cs_parent=0 getparent_null=1 wndproc_is_class=1 style=0x80c00000 exstyle=0x180 visible=0
+popup hook: rect=0,0,0,0 client=0,0
+popup cs: x=10 y=20 cx=300 cy=200 style=0x80c00000 exstyle=0x180 menu=0000000000000000 inst_is_exe=1 param=0000000000000000 parent_null=1 name_same_ptr=1 class_same_ptr=0 insert_after=0000000000000000
+popup result: null=0 same_as_hook=1 err=4660 iswindow_hook_hwnd=1
+popup order: HOOK,c:NCCREATE,c:NCCALCSIZE,c:CREATE,c:SIZE,c:MOVE
+popup final: rect=10,20,310,220 style=0x84c00000 exstyle=0x180 wndproc_is_sub=0
+child hook: iswindow=1 parent_is_cs_parent=0 getparent_null=0 wndproc_is_class=1 style=0x40000000 exstyle=0x0 visible=0
+child hook: rect=0,0,0,0 client=0,0
+child cs: x=5 y=6 cx=70 cy=80 style=0x50000000 exstyle=0x0 menu=000000000000002A inst_is_exe=1 param=0000000000000000 parent_null=0 name_same_ptr=1 class_same_ptr=0 insert_after=0000000000000000
+child result: null=0 same_as_hook=1 err=4660 iswindow_hook_hwnd=1
+child order: HOOK,c:NCCREATE,c:NCCALCSIZE,c:CREATE,c:SIZE,c:MOVE,c:SHOWWINDOW,c:WPCHANGING,c:WPCHANGED
+child final: rect=5,6,75,86 style=0x50000000 exstyle=0x0 wndproc_is_sub=0
+message_only hook: iswindow=1 parent_is_cs_parent=1 getparent_null=1 wndproc_is_class=1 style=0x0 exstyle=0x0 visible=0
+message_only hook: rect=0,0,0,0 client=0,0
+message_only cs: x=0 y=0 cx=0 cy=0 style=0x0 exstyle=0x0 menu=0000000000000000 inst_is_exe=1 param=0000000000000000 parent_null=0 name_same_ptr=1 class_same_ptr=0 insert_after=0000000000000000
+message_only result: null=0 same_as_hook=1 err=4660 iswindow_hook_hwnd=1
+message_only order: HOOK,c:GETMINMAXINFO,c:NCCREATE,c:NCCALCSIZE,c:CREATE
+message_only final: rect=0,0,136,39 style=0x4c00000 exstyle=0x100 wndproc_is_sub=0
+popup_owned hook: iswindow=1 parent_is_cs_parent=0 getparent_null=1 wndproc_is_class=1 style=0x80000000 exstyle=0x0 visible=0
+popup_owned hook: rect=0,0,0,0 client=0,0
+popup_owned cs: x=5 y=6 cx=70 cy=80 style=0x80000000 exstyle=0x0 menu=0000000000000000 inst_is_exe=1 param=0000000000000000 parent_null=0 name_same_ptr=1 class_same_ptr=0 insert_after=0000000000000000
+popup_owned result: null=0 same_as_hook=1 err=4660 iswindow_hook_hwnd=1
+popup_owned order: HOOK,c:NCCREATE,c:NCCALCSIZE,c:CREATE,c:SIZE,c:MOVE
+popup_owned final: rect=-45,-54,25,26 style=0x84000000 exstyle=0x0 wndproc_is_sub=0
+subclass_overlapped hook: iswindow=1 parent_is_cs_parent=0 getparent_null=1 wndproc_is_class=1 style=0xcf0000 exstyle=0x100 visible=0
+subclass_overlapped hook: rect=0,0,0,0 client=0,0
+subclass_overlapped cs: x=10 y=20 cx=300 cy=200 style=0xcf0000 exstyle=0x100 menu=0000000000000000 inst_is_exe=1 param=0000000000000000 parent_null=1 name_same_ptr=1 class_same_ptr=0 insert_after=0000000000000000
+subclass_overlapped result: null=0 same_as_hook=1 err=4660 iswindow_hook_hwnd=1
+subclass_overlapped order: HOOK,s:GETMINMAXINFO,c:GETMINMAXINFO,s:NCCREATE,c:NCCREATE,s:NCCALCSIZE,c:NCCALCSIZE,s:CREATE,c:CREATE
+subclass_overlapped final: rect=10,20,310,220 style=0x4cf0000 exstyle=0x100 wndproc_is_sub=1
+subclass_child hook: iswindow=1 parent_is_cs_parent=0 getparent_null=0 wndproc_is_class=1 style=0x40000000 exstyle=0x0 visible=0
+subclass_child hook: rect=0,0,0,0 client=0,0
+subclass_child cs: x=5 y=6 cx=70 cy=80 style=0x50000000 exstyle=0x0 menu=000000000000002B inst_is_exe=1 param=0000000000000000 parent_null=0 name_same_ptr=1 class_same_ptr=0 insert_after=0000000000000000
+subclass_child result: null=0 same_as_hook=1 err=4660 iswindow_hook_hwnd=1
+subclass_child order: HOOK,s:NCCREATE,c:NCCREATE,s:NCCALCSIZE,c:NCCALCSIZE,s:CREATE,c:CREATE,s:SIZE,c:SIZE,s:MOVE,c:MOVE,s:SHOWWINDOW,c:SHOWWINDOW,s:WPCHANGING,c:WPCHANGING,s:WPCHANGED,c:WPCHANGED
+subclass_child final: rect=5,6,75,86 style=0x50000000 exstyle=0x0 wndproc_is_sub=1
+modify_popup hook: iswindow=1 parent_is_cs_parent=0 getparent_null=1 wndproc_is_class=1 style=0x80000000 exstyle=0x0 visible=0
+modify_popup hook: rect=0,0,0,0 client=0,0
+modify_popup cs: x=10 y=20 cx=300 cy=200 style=0x80000000 exstyle=0x0 menu=0000000000000000 inst_is_exe=1 param=0000000000000000 parent_null=1 name_same_ptr=1 class_same_ptr=0 insert_after=0000000000000000
+modify_popup result: null=0 same_as_hook=1 err=4660 iswindow_hook_hwnd=1
+modify_popup order: HOOK,c:NCCREATE,c:NCCALCSIZE,c:CREATE,c:SIZE,c:MOVE
+modify_popup final: rect=33,44,243,164 style=0x84000000 exstyle=0x0 wndproc_is_sub=0
+modify_child hook: iswindow=1 parent_is_cs_parent=0 getparent_null=0 wndproc_is_class=1 style=0x40000000 exstyle=0x0 visible=0
+modify_child hook: rect=0,0,0,0 client=0,0
+modify_child cs: x=5 y=6 cx=70 cy=80 style=0x40000000 exstyle=0x0 menu=000000000000002C inst_is_exe=1 param=0000000000000000 parent_null=0 name_same_ptr=1 class_same_ptr=0 insert_after=0000000000000000
+modify_child result: null=0 same_as_hook=1 err=4660 iswindow_hook_hwnd=1
+modify_child order: HOOK,c:NCCREATE,c:NCCALCSIZE,c:CREATE,c:SIZE,c:MOVE
+modify_child final: rect=33,44,243,164 style=0x40000000 exstyle=0x0 wndproc_is_sub=0
+veto_popup hook: iswindow=1 parent_is_cs_parent=0 getparent_null=1 wndproc_is_class=1 style=0x80000000 exstyle=0x0 visible=0
+veto_popup hook: rect=0,0,0,0 client=0,0
+veto_popup cs: x=10 y=20 cx=300 cy=200 style=0x80000000 exstyle=0x0 menu=0000000000000000 inst_is_exe=1 param=0000000000000000 parent_null=1 name_same_ptr=1 class_same_ptr=0 insert_after=0000000000000000
+veto_popup result: null=1 same_as_hook=0 err=4660 iswindow_hook_hwnd=0
+veto_popup order: HOOK,c:NCDESTROY
+veto_child hook: iswindow=1 parent_is_cs_parent=0 getparent_null=0 wndproc_is_class=1 style=0x40000000 exstyle=0x0 visible=0
+veto_child hook: rect=0,0,0,0 client=0,0
+veto_child cs: x=5 y=6 cx=70 cy=80 style=0x50000000 exstyle=0x0 menu=000000000000002D inst_is_exe=1 param=0000000000000000 parent_null=0 name_same_ptr=1 class_same_ptr=0 insert_after=0000000000000000
+veto_child result: null=1 same_as_hook=0 err=4660 iswindow_hook_hwnd=0
+veto_child order: HOOK,c:NCDESTROY
+veto7_popup hook: iswindow=1 parent_is_cs_parent=0 getparent_null=1 wndproc_is_class=1 style=0x80000000 exstyle=0x0 visible=0
+veto7_popup hook: rect=0,0,0,0 client=0,0
+veto7_popup cs: x=10 y=20 cx=300 cy=200 style=0x90000000 exstyle=0x0 menu=0000000000000000 inst_is_exe=1 param=0000000000000000 parent_null=1 name_same_ptr=1 class_same_ptr=0 insert_after=0000000000000000
+veto7_popup result: null=1 same_as_hook=0 err=4660 iswindow_hook_hwnd=0
+veto7_popup order: HOOK,c:NCDESTROY
+ansi result: null=0 same_as_hook=1
+ansi order: HOOK,c:NCCREATE,c:NCCALCSIZE,c:CREATE,c:SIZE,c:MOVE
+hookA A_create: name_same_ptr=1 class_same_ptr=0 name='ansi name'
+hookA W_create: name_same_ptr=0 class_same_ptr=0 name='wide name'
+realchild grp_over_btn: real=btn plain=grp
+realchild grp_only: real=grp plain=grp
+realchild grp2_only: real=grp2 plain=grp2
+realchild grp_border: real=grp plain=grp
+realchild static: real=static plain=static
+realchild hidden: real=parent plain=hidden
+realchild disabled: real=disabled plain=disabled
+realchild httransparent: real=httransparent plain=httransparent
+realchild exTransparent: real=exTransparent plain=exTransparent
+realchild empty: real=parent plain=parent
+realchild outside: real=NULL plain=NULL
+realchild negative: real=NULL plain=NULL
+realchild grandchild_pt: real=btn plain=grp
+realchild invalid: null=1 err=1400
+realchild nullparent: null=1 err=1400
+helpid get_unset parent=0 child=0 err=4660
+helpid set parent ok=1 err=4660
+helpid after parent set: parent=20816 child=0 grandchild=0
+helpid set child ok=1 child=77 parent=20816 grandchild=0
+helpid clear child ok=1 child=0
+helpid set invalid ok=0 err=1400
+helpid get invalid id=0 err=1400
+helpid set null ok=0 err=1400
+helpid owned=0
+helpid prop_count_parent=0
+helpid set desktop ok=1 err=4660 get=9

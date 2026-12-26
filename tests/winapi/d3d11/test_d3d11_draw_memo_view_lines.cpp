@@ -11,7 +11,7 @@
 namespace vitreo::winapi::d3d11_test {
 namespace {
 
-// Track R round 4 (winapi/graphics/d3d11/d3d11_draw_memo.hpp). A binding
+// Draw memos (winapi/graphics/d3d11/d3d11_draw_memo.hpp). A binding
 // array re-stamps on every change and only on a change, and a copy carries
 // its stamp: equal stamps, equal contents.
 TEST(D3D11DrawMemo, StampedSlotsStampEveryChangeAndOnlyAChange) {
@@ -47,12 +47,12 @@ TEST(D3D11DrawMemo, StampedSlotsStampEveryChangeAndOnlyAChange) {
 class D3D11DrawMemoTest : public D3D11FixedFunctionTest {
 protected:
     struct Seen {
-        std::vector<graphics::BackendFilter> filters;
-        std::vector<graphics::BackendVertexComponentType> components;
-        std::vector<const graphics::BackendTexture2D*> textures;
-        std::vector<const graphics::BackendTexture2D*> targets;
+        std::vector<::vitreo::graphics::BackendFilter> filters;
+        std::vector<::vitreo::graphics::BackendVertexComponentType> components;
+        std::vector<const ::vitreo::graphics::BackendTexture2D*> textures;
+        std::vector<const ::vitreo::graphics::BackendTexture2D*> targets;
         std::vector<float> shader_lod_bias;
-        std::vector<const graphics::BackendBuffer*> vertex_buffers;
+        std::vector<const ::vitreo::graphics::BackendBuffer*> vertex_buffers;
     };
     Seen run_sequence() {
         bind_target();
@@ -115,7 +115,7 @@ protected:
             const auto& attrs =
                 backend.state.last_draw_pipeline_desc.vertex_attributes;
             seen.components.push_back(
-                attrs.empty() ? graphics::BackendVertexComponentType::Float
+                attrs.empty() ? ::vitreo::graphics::BackendVertexComponentType::Float
                               : attrs[0].shader_component_type);
         };
         draw(point, vs_u);
@@ -150,11 +150,11 @@ TEST_F(D3D11DrawMemoTest, MemoisedDrawsMatchTheColdPathAndHit) {
         EXPECT_NE(cold.textures[i], nullptr);
     }
     EXPECT_NE(cold.textures[2], cold.textures[0]);
-    EXPECT_EQ(cold.filters[0], graphics::BackendFilter::Nearest);
-    EXPECT_EQ(cold.filters[2], graphics::BackendFilter::Linear);
-    EXPECT_EQ(cold.components[0], graphics::BackendVertexComponentType::UInt);
-    EXPECT_EQ(cold.components[2], graphics::BackendVertexComponentType::SInt);
-    EXPECT_EQ(cold.components[3], graphics::BackendVertexComponentType::Float);
+    EXPECT_EQ(cold.filters[0], ::vitreo::graphics::BackendFilter::Nearest);
+    EXPECT_EQ(cold.filters[2], ::vitreo::graphics::BackendFilter::Linear);
+    EXPECT_EQ(cold.components[0], ::vitreo::graphics::BackendVertexComponentType::UInt);
+    EXPECT_EQ(cold.components[2], ::vitreo::graphics::BackendVertexComponentType::SInt);
+    EXPECT_EQ(cold.components[3], ::vitreo::graphics::BackendVertexComponentType::Float);
     if (!d3d11::draw_memo::verify()) {  // verify mode recomputes the IA
         EXPECT_GT(after.sampler_hits, before.sampler_hits) << "the repeat hit";
         EXPECT_GT(after.stage_hits, before.stage_hits);
@@ -241,7 +241,7 @@ TEST_F(D3D11DrawMemoTest, DeferredInitialStateHoldsItsSamplers) {
         context_call(58, {second, 0});  // ExecuteCommandList(FALSE)
         ASSERT_EQ(backend.state.draws, draws + 1);
         EXPECT_EQ(backend.state.last_draw_min_filter,
-                  graphics::BackendFilter::Nearest);
+                  ::vitreo::graphics::BackendFilter::Nearest);
         (void)first;
     }
 }
@@ -338,7 +338,7 @@ TEST_F(D3D11DrawMemoTest, IgnoringEachMemosKeysIsCaught) {
         SCOPED_TRACE(d3d11::draw_memo::name(part));
         d3d11::draw_memo::force_all_for_test(d3d11::draw_memo::Force::Off);
         d3d11::draw_memo::force_for_test(part, d3d11::draw_memo::Force::On);
-        // Honest first: the part alone changes nothing.
+        // Unmodified first: the part alone changes nothing.
         const Seen honest = run_sequence();
         EXPECT_EQ(honest.filters, cold.filters);
         EXPECT_EQ(honest.components, cold.components);
@@ -462,8 +462,8 @@ protected:
     void rs(std::initializer_list<u32> words) {
         context_call(43, {rasterizer(words)});
     }
-    graphics::LineQuadParams line_params() const {
-        graphics::LineQuadParams params{};
+    ::vitreo::graphics::LineQuadParams line_params() const {
+        ::vitreo::graphics::LineQuadParams params{};
         const auto& bytes = backend.state.last_draw_vertex_srv2_bytes;
         EXPECT_EQ(bytes.size(), sizeof(params));
         if (bytes.size() == sizeof(params)) {
@@ -552,7 +552,7 @@ TEST_F(D3D11ViewLineTest, BufferRenderTargetViewDrawsIntoItsWindow) {
     EXPECT_EQ(backend.state.last_pass_color0_desc.width, 4u);
     EXPECT_EQ(backend.state.last_pass_color0_desc.height, 1u);
     EXPECT_EQ(backend.state.last_pass_color0_desc.pixel_format,
-              graphics::PixelFormat::R32Float);
+              ::vitreo::graphics::PixelFormat::R32Float);
     const auto& copies = backend.state.buffer_texture_row_copies;
     ASSERT_EQ(copies.size(), 2u);
     EXPECT_TRUE(copies[0].to_texture) << "the window, before the pass";
@@ -583,13 +583,13 @@ TEST_F(D3D11ViewLineTest, QuadrilateralLinesDrawAsRectangles) {
                  2);  // LINELIST, two lines
     ASSERT_EQ(backend.state.capture_draws, 1u);
     EXPECT_EQ(backend.state.last_draw_topology,
-              graphics::BackendPrimitiveTopology::TriangleList);
+              ::vitreo::graphics::BackendPrimitiveTopology::TriangleList);
     EXPECT_EQ(backend.state.last_draw_vertex_count, 12u);
     EXPECT_NE(backend.state.last_pipeline_vertex_msl.find(
                   "vitreo_line_quad_params"),
               std::string::npos);
     EXPECT_EQ(backend.state.last_draw_cull_mode,
-              graphics::BackendCullMode::None);
+              ::vitreo::graphics::BackendCullMode::None);
     EXPECT_EQ(backend.state.last_draw_depth_bias, 0.0f);
     const auto params = line_params();
     EXPECT_EQ(params.half_width, 0.7f);
@@ -640,7 +640,7 @@ TEST_F(D3D11ViewLineTest, AlphaAntialiasedLinesScaleAlphaByCoverage) {
     rs({3, 1, 0, 0, 0, 0, 1, 0, 0, 0});
     draw_pos_col({{-0.5f, 0, 0.5f, 1, 1}, {0.5f, 0.25f, 0.5f, 1, 1}}, 2);
     EXPECT_EQ(backend.state.last_draw_topology,
-              graphics::BackendPrimitiveTopology::LineList);
+              ::vitreo::graphics::BackendPrimitiveTopology::LineList);
     EXPECT_TRUE(backend.state.last_pass_center_sample_positions);
 }
 
@@ -658,9 +658,9 @@ TEST_F(D3D11ViewLineTest, WireframeTrianglesDrawTheirEdgesAsRectangles) {
     ASSERT_EQ(backend.state.capture_draws, 1u);
     EXPECT_EQ(backend.state.last_draw_vertex_count, 18u);
     EXPECT_EQ(backend.state.last_draw_fill_mode,
-              graphics::BackendFillMode::Fill);
+              ::vitreo::graphics::BackendFillMode::Fill);
     EXPECT_EQ(backend.state.last_draw_cull_mode,
-              graphics::BackendCullMode::None);
+              ::vitreo::graphics::BackendCullMode::None);
     EXPECT_EQ(line_params().cull, 2u);
     EXPECT_NE(backend.state.last_pipeline_vertex_msl.find("determinant"),
               std::string::npos);

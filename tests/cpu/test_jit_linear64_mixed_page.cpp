@@ -14,12 +14,58 @@ using namespace vitreo::cpu::jit::test;
 
 namespace {
 
+// AMD APM vol. 1, p. 86. LEA computes an address in the first block.
+// The second block is entered independently with RBX supplied by the caller.
+// Assembled with NASM -f bin, BITS 64.
+TEST_F(JitLinear64Test, ConstantAddressProofStopsAtBlockBoundary) {
+    const std::vector<u8> lea = {0x48, 0x8D, 0x1C, 0x25, 0x00, 0x00, 0x01, 0x00};  // lea rbx,[abs 0x10000]
+    ASSERT_TRUE(m_memory->map_region(0x10000, 0x4000, MemoryProtection::ReadWrite));
+    ASSERT_TRUE(m_memory->write_u32(kData64, 42));
+    ASSERT_TRUE(m_memory->protect_region(kData64, 0x1000, MemoryProtection::Read));
+    const GuestAddr unreadable = kData64 + 0x1000;
+    ASSERT_TRUE(m_memory->protect_region(unreadable, 0x1000, MemoryProtection::None));
+    // Sweep the code offsets around the LEA materialization. Even if a
+    // later access lands at the same offset it must check its own page.
+    for (bool load : {false, true}) {
+        SCOPED_TRACE(load ? "load" : "store");
+        for (unsigned count = 0; count < 5; ++count) {
+            SCOPED_TRACE(count);
+            const GuestAddr before = kCode64 + (load ? 0x800 : 0) + count * 0x100;
+            const GuestAddr after = before + 0x40;
+            std::vector<u8> code;
+            for (unsigned i = 0; i < count; ++i) {
+                code.insert(code.end(), {0x89, 0xD1});  // mov ecx,edx
+            }
+            if (load) code.insert(code.end(), {0x8B, 0x03});  // mov eax,[rbx]
+            else code.insert(code.end(), {0x89, 0x03});       // mov [rbx],eax
+            ASSERT_TRUE(m_memory->write_bytes(before, lea.data(), lea.size()));
+            ASSERT_TRUE(m_memory->write_bytes(after, code.data(), code.size()));
+            BasicBlock first = build64(lea);
+            first.start_addr = before;
+            BasicBlock second = build64(code);
+            second.start_addr = after;
+            ASSERT_NE(m_jit->compile(first), nullptr);
+            CompiledBlock* compiled = m_jit->compile(second);
+            ASSERT_NE(compiled, nullptr);
+            const GuestAddr target = load ? unreadable : kData64;
+            CpuState cpu = cpu64(target);
+            cpu.rip = after;
+            cpu.gpr.set64(EAX, 123);
+            EXPECT_EQ(test::execute_like_dispatcher(*m_jit, *compiled, cpu), JitExecResult::Continue);
+            ASSERT_TRUE(cpu.pending_raise.active);
+            EXPECT_EQ(cpu.pending_raise.args[1], target);
+            EXPECT_EQ(cpu.gpr.get64(EAX), 123u);
+            EXPECT_EQ(m_memory->read_u32(kData64).value(), 42u);
+        }
+    }
+}
+
 // Two 4 KiB guest pages inside ONE 16 KiB host page, protected differently.
 //
 // This is the case that decides the whole hardware-enforcement design, and
 // both obvious answers are wrong. Protecting the host page most-restrictively
 // (PROT_READ, because one guest page is read-only) would deny the store to the
-// read-write neighbour that the guest explicitly permits — and PE images make
+// read-write neighbour that the guest explicitly permits -- and PE images make
 // that the common case, since sections carry different protections at 4 KiB
 // SectionAlignment, so a hot store into the first page of .data would fault on
 // every iteration. Protecting it most-permissively alone would let the store
@@ -63,7 +109,7 @@ TEST_F(JitLinear64Test, SubHostPageProtectionsAreBothEnforced) {
     EXPECT_EQ(m_memory->read_u64(kData64 + 0x100).value_or(0),
               0x1111111111111111ull);
 
-    // (b) The read-write 4 KiB page of the SAME host page still takes the
+    // (b) The read-write 4 KiB page of the same host page still takes the
     //     store. This is what most-restrictive rounding would have broken.
     CpuState rw = cpu64(kData64 + 0x2000);
     rw.gpr.set64(EAX, 0xFEEDFACEFEEDFACEull);
@@ -95,7 +141,7 @@ TEST_F(JitLinear64Test, SubHostPageProtectionsAreBothEnforced) {
         << "a host page that became uniform again is still marked mixed";
 }
 
-// Intel SDM Vol. 3A, "Interrupt 14—Page-Fault Exception (#PF)": every page
+// Intel SDM Vol. 3A, "Interrupt 14--Page-Fault Exception (#PF)": every page
 // translation needed by a memory operand must permit the access.  An 8-byte
 // operand can touch two 16 KiB host pages even though it is much smaller than
 // either page.  If the first host page is mixed and the second is uniform,

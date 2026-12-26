@@ -349,7 +349,7 @@ State scratch_state() {
     in.mem.fill(0x5A);
     const uint32_t scratch = kMemVa + 64u;
     for (int i = 0; i < 8; ++i) {
-        if (i == 4) continue;  // ESP stays 0 — runner keeps its host stack
+        if (i == 4) continue;  // ESP stays 0 -- runner keeps its host stack
         in.gpr[static_cast<size_t>(i)] = scratch;
     }
     in.gpr[1] = 16;  // ECX: short REP / loop counts
@@ -366,7 +366,7 @@ State scratch_state() {
 State dump_scratch_state() {
     State in = scratch_state();
     // Catalog scratch leaves ECX=16 for short REP. Captured SSE does
-    // `movaps [ecx+0x30]` — EA 0x46 is not 16-aligned and the JIT
+    // `movaps [ecx+0x30]` -- EA 0x46 is not 16-aligned and the JIT
     // SIGBUS handler never returns. Every GPR, including ECX, has to
     // be a 16-aligned pointer inside the scratch page. +0x200 leaves
     // room for `sub ebx, 0x80` twice without walking off the page.

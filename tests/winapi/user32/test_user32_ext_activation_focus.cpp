@@ -210,7 +210,8 @@ TEST_F(User32ExtThunkTest,
     EXPECT_TRUE(mgr_->set_application_active(first, false));
     EXPECT_FALSE(mgr_->set_application_active(first, false));
     EXPECT_FALSE(mgr_->application_active());
-    // WM_ACTIVATEAPP reaches top-levels in Z-order (newest on top).
+    // WM_ACTIVATEAPP reaches top-levels in Z-order: the newest is on top until
+    // the activated window is brought there (winevent_sequence_probe).
     EXPECT_EQ(recipients,
               (std::vector<std::tuple<HWND, u32, u64>>{
                   {second, WM::ACTIVATEAPP, 1},
@@ -219,8 +220,8 @@ TEST_F(User32ExtThunkTest,
                   {first, WM::ACTIVATE, WA::ACTIVE},
                   {first, WM::NCACTIVATE, 0},
                   {first, WM::ACTIVATE, WA::INACTIVE},
-                  {second, WM::ACTIVATEAPP, 0},
-                  {first, WM::ACTIVATEAPP, 0}}));
+                  {first, WM::ACTIVATEAPP, 0},
+                  {second, WM::ACTIVATEAPP, 0}}));
     EXPECT_TRUE(queue_.empty());
     EXPECT_FALSE(bridge_.exchange_app_active(false));
 }
@@ -371,7 +372,7 @@ TEST_F(User32ExtThunkTest,
 TEST_F(User32ExtThunkTest,
        NativeKeyboardFocusDoesNotStealExistingChildFocus) {
     // Re-entrant become-key (pending activation / restack) must not force
-    // SetFocus(top) when a child already owns keyboard focus — that would
+    // SetFocus(top) when a child already owns keyboard focus -- that would
     // send WM_KILLFOCUS and drop edit/omnibox caret focus on keypress.
     WindowData top_data{};
     top_data.parent = HWND_DESKTOP;

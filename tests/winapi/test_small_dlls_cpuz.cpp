@@ -2,6 +2,9 @@
 /// @brief Unit tests for small DLL stubs (IMM32, MSIMG32, WINSPOOL, IPHLPAPI,
 ///        COMCTL32, SHLWAPI) exercised by CPU-Z (32-bit stdcall)
 
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <vitreo/common.hpp>
@@ -16,6 +19,7 @@
 #include <net/if.h>
 
 #include <winapi/ui/imm32/imm32.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/graphics/dwmapi/dwmapi.hpp>
 #include <winapi/graphics/msimg32/msimg32.hpp>
 #include <winapi/system/winspool/winspool.hpp>
@@ -23,9 +27,9 @@
 #include <winapi/networking/tapi32/tapi32.hpp>
 #include <winapi/ui/comctl32/comctl32.hpp>
 #include <winapi/system/shlwapi/shlwapi.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
-#include <winapi/kernel32/synchronization/sync.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
+#include <winapi/system/ntdll/sync/sync.hpp>
 #include <winapi/kernel32/kernel32_ext.hpp>
 #include <capsule/vfs/vfs.hpp>
 
@@ -47,7 +51,7 @@ static ExportEntry* find_export(DllExports& exports, const char* name) {
 }
 
 // =============================================================================
-// Test Fixture — 32-bit stdcall calling convention
+// Test Fixture -- 32-bit stdcall calling convention
 // =============================================================================
 
 class SmallDllsCpuzTest : public ::testing::Test {
@@ -76,7 +80,7 @@ protected:
 };
 
 // =============================================================================
-// IMM32 — ImmGetOpenStatus (1 arg, returns 0)
+// IMM32 -- ImmGetOpenStatus (1 arg, returns 0)
 // =============================================================================
 
 TEST_F(SmallDllsCpuzTest, Imm32_ImmGetOpenStatus) {
@@ -87,7 +91,7 @@ TEST_F(SmallDllsCpuzTest, Imm32_ImmGetOpenStatus) {
 }
 
 // =============================================================================
-// IMM32 — ImmGetContext returns the thread default HIMC (not NULL)
+// IMM32 -- ImmGetContext returns the thread default HIMC (not NULL)
 // =============================================================================
 
 TEST_F(SmallDllsCpuzTest, Imm32_ImmGetContext) {
@@ -140,7 +144,7 @@ TEST_F(SmallDllsCpuzTest, Imm32_ImmCreateAssociateAndDestroyContext) {
 }
 
 // =============================================================================
-// IMM32 — ImmReleaseContext rejects unknown HIMC
+// IMM32 -- ImmReleaseContext rejects unknown HIMC
 // =============================================================================
 
 TEST_F(SmallDllsCpuzTest, Imm32_ImmReleaseContext) {
@@ -166,6 +170,33 @@ TEST_F(SmallDllsCpuzTest, Imm32_ImmGetIMEFileNameWReportsNoIme) {
 
     EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0u);
     EXPECT_EQ(memory.read_u16(buffer).value(), 0u);
+}
+
+// tests/oracle_data/imm_is_ime_probe.expected: Windows' ImmIsIME, last error
+// seeded to 0xDEAD before each call. The missing-export stub used to answer -1.
+TEST_F(SmallDllsCpuzTest, Imm32_ImmIsIMEMatchesWindows) {
+    Imm32Manager imm_mgr;
+    auto exports = create_imm32_thunks(imm_mgr);
+    auto* is_ime = find_export(exports, "ImmIsIME");
+    ASSERT_NE(is_ime, nullptr);
+    EXPECT_EQ(is_ime->stdcall_bytes, 4u);
+    std::ifstream in(std::filesystem::path(VITREO_ORACLE_PROBE_DIR) / "imm_is_ime_probe.expected");
+    ASSERT_TRUE(in.good());
+    std::string line;
+    int checked = 0;
+    while (std::getline(in, line)) {
+        unsigned hkl = 0, ret = 0, error = 0;
+        if (std::sscanf(line.c_str(), "ImmIsIME(0x%x) = %u lasterror=%u", &hkl, &ret, &error) != 3) continue;
+        SCOPED_TRACE(line);
+        set_last_error(0xDEAD);
+        cpu.gpr.rax = 0xFFFFFFFFu;
+        push_arg(0, hkl);
+        is_ime->handler(marshaler);
+        EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), ret);
+        EXPECT_EQ(get_last_error(), error);
+        ++checked;
+    }
+    EXPECT_EQ(checked, 16);
 }
 
 TEST_F(SmallDllsCpuzTest, Imm32_ImmAssociateContextExIsStdcall12AndSucceeds) {
@@ -264,7 +295,7 @@ TEST_F(SmallDllsCpuzTest, Dwmapi_GetCompositionTimingInfoRejectsWrongCbSize) {
 }
 
 // =============================================================================
-// MSIMG32 — TransparentBlt (11 args, returns 1)
+// MSIMG32 -- TransparentBlt (11 args, returns 1)
 // =============================================================================
 
 TEST_F(SmallDllsCpuzTest, Msimg32_TransparentBlt) {
@@ -287,7 +318,7 @@ TEST_F(SmallDllsCpuzTest, Msimg32_TransparentBlt) {
 }
 
 // =============================================================================
-// MSIMG32 — AlphaBlend (11 args, returns 1)
+// MSIMG32 -- AlphaBlend (11 args, returns 1)
 // =============================================================================
 
 TEST_F(SmallDllsCpuzTest, Msimg32_AlphaBlend) {
@@ -306,14 +337,14 @@ TEST_F(SmallDllsCpuzTest, Msimg32_AlphaBlend) {
     msimg_mgr.impl_AlphaBlend(marshaler);
     // No GdiManager is wired here and the DC handles are fabricated, so there
     // is nothing to blend. AlphaBlend must say so rather than report a blend
-    // that never happened — the old stub returned TRUE unconditionally, which
+    // that never happened -- the old stub returned TRUE unconditionally, which
     // left Battle.net-Setup.exe's layered window blank while every call
     // claimed success. Real blending is covered by GdiAlphaBlendTest.
     EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0u);
 }
 
 // =============================================================================
-// WINSPOOL — ClosePrinter (1 arg). OpenPrinterW never succeeds (no printers
+// WINSPOOL -- ClosePrinter (1 arg). OpenPrinterW never succeeds (no printers
 // in the capsule), so no printer handle exists and closing one is FALSE with
 // ERROR_INVALID_HANDLE (Learn ClosePrinter), not the old unconditional TRUE.
 // =============================================================================
@@ -327,7 +358,7 @@ TEST_F(SmallDllsCpuzTest, Winspool_ClosePrinter) {
 }
 
 // =============================================================================
-// WINSPOOL — OpenPrinterW (3 args, returns 0 — no printers)
+// WINSPOOL -- OpenPrinterW (3 args, returns 0 -- no printers)
 // =============================================================================
 
 TEST_F(SmallDllsCpuzTest, Winspool_OpenPrinterW) {
@@ -403,7 +434,7 @@ TEST_F(SmallDllsCpuzTest, Winspool_EnumPortsAEmptySuccess) {
 }
 
 // =============================================================================
-// IPHLPAPI — GetIfEntry (1 arg, returns 0 = NO_ERROR)
+// IPHLPAPI -- GetIfEntry (1 arg, returns 0 = NO_ERROR)
 // =============================================================================
 
 TEST_F(SmallDllsCpuzTest, Iphlpapi_IcmpOwnedHandleRejectsInvalidOperations) {
@@ -570,7 +601,7 @@ TEST_F(SmallDllsCpuzTest, Iphlpapi_GetIfTableReportsSizeAndSortedRealInterfaces)
 }
 
 // =============================================================================
-// IPHLPAPI — GetAdaptersInfo
+// IPHLPAPI -- GetAdaptersInfo
 // =============================================================================
 
 TEST_F(SmallDllsCpuzTest, Iphlpapi_GetAdaptersInfo) {
@@ -636,7 +667,7 @@ TEST_F(SmallDllsCpuzTest, Iphlpapi_GetAdaptersInfoUsesX64LayoutFor64BitGuests) {
     const std::string mask = read_string(buf_addr + 440 + 24);
     EXPECT_FALSE(ip.empty());
     EXPECT_FALSE(mask.empty());
-    // A dotted quad, not a truncated one — this is what inet_addr must parse.
+    // A dotted quad, not a truncated one -- this is what inet_addr must parse.
     EXPECT_EQ(std::count(mask.begin(), mask.end(), '.'), 3)
         << "mask read back as \"" << mask << "\"";
     EXPECT_EQ(std::count(ip.begin(), ip.end(), '.'), 3)
@@ -945,7 +976,7 @@ TEST_F(SmallDllsCpuzTest, Iphlpapi_ConvertInterfaceLuidRoundTrip) {
 }
 
 // =============================================================================
-// IPHLPAPI — GetExtendedTcpTable (OWNER_PID size-query + fill)
+// IPHLPAPI -- GetExtendedTcpTable (OWNER_PID size-query + fill)
 // =============================================================================
 
 TEST_F(SmallDllsCpuzTest, Iphlpapi_GetExtendedTcpTableOwnerPid) {
@@ -986,7 +1017,7 @@ TEST_F(SmallDllsCpuzTest, Iphlpapi_GetExtendedTcpTableOwnerPid) {
 }
 
 // =============================================================================
-// COMCTL32 — ImageList_GetIconSize (3 args, returns TRUE for valid list)
+// COMCTL32 -- ImageList_GetIconSize (3 args, returns TRUE for valid list)
 // =============================================================================
 
 TEST_F(SmallDllsCpuzTest, Comctl32_ImageListGetIconSize) {
@@ -1016,7 +1047,7 @@ TEST_F(SmallDllsCpuzTest, Comctl32_ImageListGetIconSize) {
 }
 
 // =============================================================================
-// SHLWAPI — PathFindExtensionW (finds extension in path)
+// SHLWAPI -- PathFindExtensionW (finds extension in path)
 // =============================================================================
 
 TEST_F(SmallDllsCpuzTest, Shlwapi_IsOSOrdinal437MatchesWorkstationModel) {
@@ -1067,7 +1098,7 @@ TEST_F(SmallDllsCpuzTest, Shlwapi_PathFindExtensionW) {
 }
 
 // =============================================================================
-// SHLWAPI — PathIsUNCW (FALSE for normal path)
+// SHLWAPI -- PathIsUNCW (FALSE for normal path)
 // =============================================================================
 
 TEST_F(SmallDllsCpuzTest, Shlwapi_PathIsUNCW_NormalPath) {
@@ -1088,7 +1119,7 @@ TEST_F(SmallDllsCpuzTest, Shlwapi_PathIsUNCW_NormalPath) {
 }
 
 // =============================================================================
-// SHLWAPI — PathIsUNCW (TRUE for \\server\share)
+// SHLWAPI -- PathIsUNCW (TRUE for \\server\share)
 // =============================================================================
 
 TEST_F(SmallDllsCpuzTest, Shlwapi_PathIsUNCW_UNCPath) {
@@ -1109,7 +1140,7 @@ TEST_F(SmallDllsCpuzTest, Shlwapi_PathIsUNCW_UNCPath) {
 }
 
 // =============================================================================
-// TAPI32 — no telephony hardware; lineInitialize fails honestly
+// TAPI32 -- no telephony hardware; lineInitialize fails
 // =============================================================================
 
 TEST_F(SmallDllsCpuzTest, Tapi32_LineInitializeNullPointers) {

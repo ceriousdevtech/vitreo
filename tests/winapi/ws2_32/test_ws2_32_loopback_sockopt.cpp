@@ -85,7 +85,9 @@ TEST_F(Ws2LoopbackTest, ReceiveBufferOptionRoundTripsWithWinsockNumber) {
     ASSERT_EQ(::getsockopt(mgr_.get_native_fd(sock), SOL_SOCKET, SO_RCVBUF,
                            &native_size, &native_length),
               0);
-    EXPECT_GT(native_size, 0);
+    // The host's buffer is at least as large; the guest reads its own value
+    // (ws2_udp_size_probe values).
+    EXPECT_GE(native_size, 256 * 1024);
 
     ASSERT_TRUE(mem_.write_u32(result_value, 0u).is_ok());
     ASSERT_TRUE(mem_.write_u32(result_length, 4u).is_ok());
@@ -93,8 +95,7 @@ TEST_F(Ws2LoopbackTest, ReceiveBufferOptionRoundTripsWithWinsockNumber) {
                          {sock, 0xFFFFu, 0x1002u,
                           result_value, result_length}),
               0u);
-    EXPECT_EQ(mem_.read_u32(result_value).value_or(0),
-              static_cast<uint32_t>(native_size));
+    EXPECT_EQ(mem_.read_u32(result_value).value_or(0), 256u * 1024u);
     EXPECT_EQ(mem_.read_u32(result_length).value_or(0), 4u);
 
     EXPECT_EQ(inv_->call("closesocket", {sock}), 0u);
@@ -168,7 +169,7 @@ TEST_F(Ws2LoopbackTest, RecvTosOptionMapsToHostRecvTos) {
     constexpr GuestAddr result_length = OUT_ADDR + 0x34;
     ASSERT_TRUE(mem_.write_u32(option_value, 1u).is_ok());
 
-    // ws2ipdef.h gives IP_RECVTOS and IP_RECVTCLASS the same number, 40 —
+    // ws2ipdef.h gives IP_RECVTOS and IP_RECVTCLASS the same number, 40 --
     // both request the received TOS byte as control data. Darwin spells it
     // IP_RECVTOS, so the option number must be translated; passing 40 through
     // reaches the host as a foreign option and fails with EINVAL.

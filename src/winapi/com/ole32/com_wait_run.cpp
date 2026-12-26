@@ -41,7 +41,8 @@
 #include "com_core_internal.hpp"
 
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "vitreo/hresult.hpp"
 
 #include <chrono>
 #include <initializer_list>
@@ -50,7 +51,7 @@
 #include <mutex>
 #include <unordered_map>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 namespace {
 
@@ -81,11 +82,6 @@ constexpr u32 WAIT_ABANDONED_0 = 0x80;
 constexpr u32 WAIT_IO_COMPLETION = 0xC0;
 constexpr u32 WAIT_TIMEOUT = 0x102;
 constexpr u32 INFINITE = 0xFFFFFFFFu;
-
-/// HRESULT_FROM_WIN32 (winerror.h).
-[[nodiscard]] u32 hresult_from_win32(u32 error) {
-    return static_cast<i32>(error) <= 0 ? error : ((error & 0xFFFFu) | 0x80070000u);
-}
 
 /// IRunnableObject, {00000126-0000-0000-C000-000000000046} (objidl.h).
 constexpr Guid IID_IRUNNABLEOBJECT{
@@ -287,4 +283,4 @@ void ComCoreManager::impl_OleRun(Marshaler& m) {
     m.set_return(hr);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

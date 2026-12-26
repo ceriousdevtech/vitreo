@@ -79,14 +79,15 @@ static XmmReg select_128_lane(ExecContext& ctx, u8 src1_idx, const XmmReg& src2_
     return XmmReg{};
 }
 
-ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+// VBROADCASTSS/SD/F128/I128 and VPBROADCASTB/W/D/Q.
+static ExecResult exec_avx_broadcast(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
     const auto& dst_op = instr.operands[0];
     const auto& src_op = instr.operands[1];
 
     switch (instr.opcode) {
 
     // ========================================================================
-    // VBROADCASTSS — memory source (AVX)
+    // VBROADCASTSS -- memory source (AVX)
     // ========================================================================
     case Opcode::VBROADCASTSS_XMM_M32: {
         auto val = read_m32(ctx, src_op);
@@ -107,7 +108,7 @@ ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // VBROADCASTSS — register source (AVX2)
+    // VBROADCASTSS -- register source (AVX2)
     // ========================================================================
     case Opcode::VBROADCASTSS_XMM_XMM: {
         u32 v = ctx.cpu.sse.xmm[src_op.reg & 15].u32_[0];
@@ -126,7 +127,7 @@ ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // VBROADCASTSD — memory source (AVX) and register source (AVX2)
+    // VBROADCASTSD -- memory source (AVX) and register source (AVX2)
     // ========================================================================
     case Opcode::VBROADCASTSD_YMM_M64: {
         auto val = read_qword_src(ctx, src_op);
@@ -264,8 +265,21 @@ ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexc
         return ExecResult::Continue;
     }
 
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// VEXTRACT*128, VINSERT*128 and VPERM2*128 (whole 128-bit lanes).
+static ExecResult exec_avx_lane_move(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const auto& dst_op = instr.operands[0];
+    const auto& src_op = instr.operands[1];
+
+    switch (instr.opcode) {
+
     // ========================================================================
-    // VEXTRACTF128 / VEXTRACTI128 — extract 128-bit lane from YMM
+    // VEXTRACTF128 / VEXTRACTI128 -- extract 128-bit lane from YMM
     // ========================================================================
     case Opcode::VEXTRACTF128_XMMM128_YMM_IMM8:
     case Opcode::VEXTRACTI128_XMMM128_YMM_IMM8: {
@@ -291,7 +305,7 @@ ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // VINSERTF128 / VINSERTI128 — insert 128-bit into YMM
+    // VINSERTF128 / VINSERTI128 -- insert 128-bit into YMM
     // ========================================================================
     case Opcode::VINSERTF128_YMM_YMM_XMMM128_IMM8:
     case Opcode::VINSERTI128_YMM_YMM_XMMM128_IMM8: {
@@ -323,7 +337,7 @@ ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // VPERM2F128 / VPERM2I128 — permute 128-bit lanes across two YMMs
+    // VPERM2F128 / VPERM2I128 -- permute 128-bit lanes across two YMMs
     // ========================================================================
     case Opcode::VPERM2F128_YMM_YMM_YMMM256_IMM8:
     case Opcode::VPERM2I128_YMM_YMM_YMMM256_IMM8: {
@@ -350,8 +364,21 @@ ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexc
         return ExecResult::Continue;
     }
 
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// VPERMD, VPERMPS, VPERMQ and VPERMPD.
+static ExecResult exec_avx_cross_lane_permute(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const auto& dst_op = instr.operands[0];
+    const auto& src_op = instr.operands[1];
+
+    switch (instr.opcode) {
+
     // ========================================================================
-    // VPERMD ymm, ymm, ymm/m256 — permute dwords using indices (AVX2)
+    // VPERMD ymm, ymm, ymm/m256 -- permute dwords using indices (AVX2)
     // ========================================================================
     case Opcode::VPERMD_YMM_YMM_YMMM256: {
         u8 dst_idx = dst_op.reg & 15;
@@ -383,7 +410,7 @@ ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // VPERMPS ymm, ymm, ymm/m256 — permute f32s using indices (AVX2)
+    // VPERMPS ymm, ymm, ymm/m256 -- permute f32s using indices (AVX2)
     // ========================================================================
     case Opcode::VPERMPS_YMM_YMM_YMMM256: {
         u8 dst_idx = dst_op.reg & 15;
@@ -412,7 +439,7 @@ ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // VPERMQ ymm, ymm/m256, imm8 — permute qwords (AVX2)
+    // VPERMQ ymm, ymm/m256, imm8 -- permute qwords (AVX2)
     // ========================================================================
     case Opcode::VPERMQ_YMM_YMMM256_IMM8: {
         u8 imm = static_cast<u8>(instr.operands[2].imm);
@@ -442,7 +469,7 @@ ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // VPERMPD ymm, ymm/m256, imm8 — permute f64s (AVX2)
+    // VPERMPD ymm, ymm/m256, imm8 -- permute f64s (AVX2)
     // ========================================================================
     case Opcode::VPERMPD_YMM_YMMM256_IMM8: {
         // Same logic as VPERMQ (bit patterns identical for f64/u64)
@@ -472,8 +499,21 @@ ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexc
         return ExecResult::Continue;
     }
 
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// VPBLENDD, VPBLENDVB, VBLENDVPS and VBLENDVPD.
+static ExecResult exec_avx_blend(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const auto& dst_op = instr.operands[0];
+    const auto& src_op = instr.operands[1];
+
+    switch (instr.opcode) {
+
     // ========================================================================
-    // VPBLENDD — 128/256-bit dword blend by imm8 mask (AVX2)
+    // VPBLENDD -- 128/256-bit dword blend by imm8 mask (AVX2)
     // ========================================================================
     case Opcode::VPBLENDD_XMM_XMM_XMMM128_IMM8: {
         auto src2 = read_xmm_or_m128(ctx, src_op);
@@ -517,7 +557,7 @@ ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // VPBLENDVB — byte blend by MSB of each mask byte (is4 mask register)
+    // VPBLENDVB -- byte blend by MSB of each mask byte (is4 mask register)
     // ========================================================================
     case Opcode::VPBLENDVB_XMM_XMM_XMMM128_XMM: {
         auto src2 = read_xmm_or_m128(ctx, src_op);
@@ -567,7 +607,7 @@ ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
 
     // ========================================================================
-    // VBLENDVPS / VBLENDVPD — element blend by the MSB of the corresponding
+    // VBLENDVPS / VBLENDVPD -- element blend by the MSB of the corresponding
     // mask element (mask register named in imm8[7:4]). Intel SDM Vol. 2:
     // VBLENDVPS selects per 32-bit element, VBLENDVPD per 64-bit element; the
     // remaining mask bits are ignored.
@@ -637,8 +677,21 @@ ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexc
         return ExecResult::Continue;
     }
 
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// VPSLLV*, VPSRLV* and VPSRAVD.
+static ExecResult exec_avx_variable_shift(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const auto& dst_op = instr.operands[0];
+    const auto& src_op = instr.operands[1];
+
+    switch (instr.opcode) {
+
     // ========================================================================
-    // Variable shifts (AVX2) — each element shifted by its corresponding count
+    // Variable shifts (AVX2) -- each element shifted by its corresponding count
     // ========================================================================
     case Opcode::VPSLLVD_XMM_XMM_XMMM128: {
         auto counts = read_xmm_or_m128(ctx, src_op);
@@ -849,6 +902,16 @@ ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexc
         return ExecResult::Continue;
     }
 
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// VZEROUPPER and VZEROALL.
+static ExecResult exec_avx_zeroing(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    switch (instr.opcode) {
+
     case Opcode::VZEROUPPER:
         ctx.cpu.avx.clear();
         return ExecResult::Continue;
@@ -856,6 +919,19 @@ ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexc
         for (auto& xmm : ctx.cpu.sse.xmm) xmm.clear();
         ctx.cpu.avx.clear();
         return ExecResult::Continue;
+
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// VGATHER* and VPGATHER*.
+static ExecResult exec_avx_gather(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const auto& dst_op = instr.operands[0];
+    const auto& src_op = instr.operands[1];
+
+    switch (instr.opcode) {
 
     case Opcode::VGATHERDPS_XMM_VM32X_XMM:
     case Opcode::VGATHERDPS_YMM_VM32Y_YMM:
@@ -1037,14 +1113,27 @@ ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexc
             ctx.cpu.avx.ymm_high[dst].clear();
         }
         // The whole mask register is zeroed, not just the consulted elements
-        // — see the note on the dword-index arm above.
+        // -- see the note on the dword-index arm above.
         ctx.cpu.sse.xmm[mask_reg].clear();
         ctx.cpu.avx.ymm_high[mask_reg].clear();
         return ExecResult::Continue;
     }
 
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// VPERMILPS and VPERMILPD.
+static ExecResult exec_avx_in_lane_permute(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const auto& dst_op = instr.operands[0];
+    const auto& src_op = instr.operands[1];
+
+    switch (instr.opcode) {
+
     // ========================================================================
-    // VPERMILPS / VPERMILPD — permute floats *within* each 128-bit lane.
+    // VPERMILPS / VPERMILPD -- permute floats *within* each 128-bit lane.
     // Intel SDM Vol. 2 VPERMILPS: the control never crosses the lane boundary,
     // which is what separates these from VPERMPS/VPERMPD.
     // ========================================================================
@@ -1138,12 +1227,25 @@ ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexc
         return ExecResult::Continue;
     }
 
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// VTESTPS and VTESTPD.
+static ExecResult exec_avx_test(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const auto& dst_op = instr.operands[0];
+    const auto& src_op = instr.operands[1];
+
+    switch (instr.opcode) {
+
     // ========================================================================
-    // VTESTPS / VTESTPD — like PTEST, but only the element sign bits
+    // VTESTPS / VTESTPD -- like PTEST, but only the element sign bits
     // participate. Intel SDM Vol. 2 VTESTPS.
     //
     // This is a *full* flag write (ZF and CF computed, the rest cleared), so
-    // it clears the lazy FlagOp rather than leaving one pending — a partial
+    // it clears the lazy FlagOp rather than leaving one pending -- a partial
     // flag writer that leaves a lazy op live diverges in mixed blocks.
     // ========================================================================
     case Opcode::VTESTPS:
@@ -1195,12 +1297,25 @@ ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexc
         return ExecResult::Continue;
     }
 
-    // VPMASKMOVD/Q — Intel SDM Vol. 2. Mask is VEX.vvvv MSB of each
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+// VPMASKMOVD/Q and VMASKMOVPS/PD.
+static ExecResult exec_avx_mask_move(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    const auto& dst_op = instr.operands[0];
+    const auto& src_op = instr.operands[1];
+
+    switch (instr.opcode) {
+
+    // VPMASKMOVD/Q -- Intel SDM Vol. 2. Mask is VEX.vvvv MSB of each
     // dword/qword. Load zeros unmasked dest lanes; store leaves unmasked
     // memory unchanged. Faults only on masked element accesses.
-    // VMASKMOVPS/PD move exactly the same bits as VPMASKMOVD/Q — the float
+    // VMASKMOVPS/PD move exactly the same bits as VPMASKMOVD/Q -- the float
     // and integer forms differ only in which execution unit a real CPU uses,
-    // not in the result — so they share this arm (Intel SDM Vol. 2
+    // not in the result -- so they share this arm (Intel SDM Vol. 2
     // VMASKMOV / VPMASKMOV).
     case Opcode::VPMASKMOVD_LOAD:
     case Opcode::VPMASKMOVD_STORE:
@@ -1282,6 +1397,105 @@ ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexc
         }
         return ExecResult::Continue;
     }
+
+    default:
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+}
+
+ExecResult exec_avx_ops(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    switch (instr.opcode) {
+
+    case Opcode::VBROADCASTSS_XMM_M32:
+    case Opcode::VBROADCASTSS_YMM_M32:
+    case Opcode::VBROADCASTSS_XMM_XMM:
+    case Opcode::VBROADCASTSS_YMM_XMM:
+    case Opcode::VBROADCASTSD_YMM_M64:
+    case Opcode::VBROADCASTSD_YMM_XMM:
+    case Opcode::VPBROADCASTB_XMM_XMMM8:
+    case Opcode::VPBROADCASTB_YMM_XMMM8:
+    case Opcode::VPBROADCASTW_XMM_XMMM16:
+    case Opcode::VPBROADCASTW_YMM_XMMM16:
+    case Opcode::VPBROADCASTD_XMM_XMMM32:
+    case Opcode::VPBROADCASTD_YMM_XMMM32:
+    case Opcode::VPBROADCASTQ_XMM_XMMM64:
+    case Opcode::VPBROADCASTQ_YMM_XMMM64:
+    case Opcode::VBROADCASTF128_YMM_M128:
+    case Opcode::VBROADCASTI128_YMM_M128:
+        return exec_avx_broadcast(ctx, instr);
+
+    case Opcode::VEXTRACTF128_XMMM128_YMM_IMM8:
+    case Opcode::VEXTRACTI128_XMMM128_YMM_IMM8:
+    case Opcode::VINSERTF128_YMM_YMM_XMMM128_IMM8:
+    case Opcode::VINSERTI128_YMM_YMM_XMMM128_IMM8:
+    case Opcode::VPERM2F128_YMM_YMM_YMMM256_IMM8:
+    case Opcode::VPERM2I128_YMM_YMM_YMMM256_IMM8:
+        return exec_avx_lane_move(ctx, instr);
+
+    case Opcode::VPERMD_YMM_YMM_YMMM256:
+    case Opcode::VPERMPS_YMM_YMM_YMMM256:
+    case Opcode::VPERMQ_YMM_YMMM256_IMM8:
+    case Opcode::VPERMPD_YMM_YMMM256_IMM8:
+        return exec_avx_cross_lane_permute(ctx, instr);
+
+    case Opcode::VPBLENDD_XMM_XMM_XMMM128_IMM8:
+    case Opcode::VPBLENDD_YMM_YMM_YMMM256_IMM8:
+    case Opcode::VPBLENDVB_XMM_XMM_XMMM128_XMM:
+    case Opcode::VPBLENDVB_YMM_YMM_YMMM256_YMM:
+    case Opcode::VBLENDVPS_XMM_XMM_XMMM128_XMM:
+    case Opcode::VBLENDVPD_XMM_XMM_XMMM128_XMM:
+    case Opcode::VBLENDVPS_YMM_YMM_YMMM256_YMM:
+    case Opcode::VBLENDVPD_YMM_YMM_YMMM256_YMM:
+        return exec_avx_blend(ctx, instr);
+
+    case Opcode::VPSLLVD_XMM_XMM_XMMM128:
+    case Opcode::VPSLLVD_YMM_YMM_YMMM256:
+    case Opcode::VPSLLVQ_XMM_XMM_XMMM128:
+    case Opcode::VPSLLVQ_YMM_YMM_YMMM256:
+    case Opcode::VPSRLVD_XMM_XMM_XMMM128:
+    case Opcode::VPSRLVD_YMM_YMM_YMMM256:
+    case Opcode::VPSRLVQ_XMM_XMM_XMMM128:
+    case Opcode::VPSRLVQ_YMM_YMM_YMMM256:
+    case Opcode::VPSRAVD_XMM_XMM_XMMM128:
+    case Opcode::VPSRAVD_YMM_YMM_YMMM256:
+        return exec_avx_variable_shift(ctx, instr);
+
+    case Opcode::VZEROUPPER:
+    case Opcode::VZEROALL:
+        return exec_avx_zeroing(ctx, instr);
+
+    case Opcode::VGATHERDPS_XMM_VM32X_XMM:
+    case Opcode::VGATHERDPS_YMM_VM32Y_YMM:
+    case Opcode::VPGATHERDD_XMM_VM32X_XMM:
+    case Opcode::VPGATHERDD_YMM_VM32Y_YMM:
+    case Opcode::VGATHERQPS:
+    case Opcode::VPGATHERQD:
+    case Opcode::VGATHERDPD:
+    case Opcode::VPGATHERDQ:
+    case Opcode::VGATHERQPD:
+    case Opcode::VPGATHERQQ:
+        return exec_avx_gather(ctx, instr);
+
+    case Opcode::VPERMILPS_VAR:
+    case Opcode::VPERMILPS_IMM:
+    case Opcode::VPERMILPD_VAR:
+    case Opcode::VPERMILPD_IMM:
+        return exec_avx_in_lane_permute(ctx, instr);
+
+    case Opcode::VTESTPS:
+    case Opcode::VTESTPD:
+        return exec_avx_test(ctx, instr);
+
+    case Opcode::VPMASKMOVD_LOAD:
+    case Opcode::VPMASKMOVD_STORE:
+    case Opcode::VPMASKMOVQ_LOAD:
+    case Opcode::VPMASKMOVQ_STORE:
+    case Opcode::VMASKMOVPS_LOAD:
+    case Opcode::VMASKMOVPS_STORE:
+    case Opcode::VMASKMOVPD_LOAD:
+    case Opcode::VMASKMOVPD_STORE:
+        return exec_avx_mask_move(ctx, instr);
 
     default:
         ctx.exception = CpuException::InvalidOpcode;

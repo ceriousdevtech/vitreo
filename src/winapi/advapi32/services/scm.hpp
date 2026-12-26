@@ -2,7 +2,7 @@
 #pragma once
 
 /// @file scm.hpp
-/// @brief advapi32 Service Control Manager — real services, not fake handles.
+/// @brief advapi32 Service Control Manager -- real services, not fake handles.
 ///
 /// Vitreo runs Windows services as what they are: separate guest processes.
 /// A controller process (an installer, an updater) creates a service, which
@@ -11,7 +11,7 @@
 /// launches a child Vitreo worker for the service's ImagePath. That child
 /// discovers it is a service through the VITREO_SERVICE_NAME environment
 /// variable, so `StartServiceCtrlDispatcher` can call the guest's ServiceMain
-/// — and can honestly fail with ERROR_FAILED_SERVICE_CONTROLLER_CONNECT when
+/// -- and can fail with ERROR_FAILED_SERVICE_CONTROLLER_CONNECT when
 /// the binary was run directly, exactly as Windows does.
 ///
 /// Status flows the other way through a capsule-local status file per service
@@ -28,7 +28,7 @@
 ///     SERVICE_STOPPED, which is the controller-visible outcome of a
 ///     completed stop. A service relying on graceful-shutdown work will
 ///     not run it.
-///   * Access masks are recorded but not enforced — a capsule has one
+///   * Access masks are recorded but not enforced -- a capsule has one
 ///     principal. Handles are still typed and validated.
 ///   * Start types are recorded; nothing auto-starts services at boot, since a
 ///     capsule has no boot.
@@ -42,6 +42,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo::capsule {
 class Registry;
@@ -52,9 +53,7 @@ namespace vitreo::ipc {
 class ProcessSession;
 }
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline advapi32 {
 
 /// Windows service constants (winsvc.h).
 namespace service_constants {
@@ -291,8 +290,28 @@ public:
 
     // ---- Handle table -------------------------------------------------------
 
-    /// Allocate an SCM-database handle.
-    [[nodiscard]] u32 open_manager_handle();
+    /// Allocate an SCM-database handle with the SC_MANAGER_* rights
+    /// @p access maps to (generic rights mapped as winsvc.h documents).
+    [[nodiscard]] u32 open_manager_handle(u32 access = 0x000F003Fu);
+    /// The SC_MANAGER_* rights an SCM-database handle was opened with.
+    [[nodiscard]] u32 manager_access(u32 handle);
+
+    // ---- Database lock (LockServiceDatabase) -------------------------------
+    /// Learn: as of Vista the lock no longer guards the database, but it is
+    /// still acquired, held, reported and refused while held, capsule-wide
+    /// (m1e_advapi32_probe scmlock/qlsw rows). Held through an advisory lock
+    /// on <capsule>/runtime/services/.dblock, released by unlock or when the
+    /// holding process ends.
+    struct LockStatus {
+        bool locked{false};
+        std::wstring owner;   ///< ".\<user>" while locked, empty otherwise
+        u32 duration{0};      ///< seconds held
+    };
+    /// 0 and the SC_LOCK on success, else the Win32 error.
+    [[nodiscard]] u32 lock_database(u32& lock_out);
+    /// False when @p lock is not this process's held lock.
+    [[nodiscard]] bool unlock_database(u32 lock);
+    [[nodiscard]] LockStatus database_lock_status();
     /// Allocate a handle bound to @p name.
     [[nodiscard]] u32 open_service_handle(const std::wstring& name);
     /// Resolve a service handle to its name, or nullopt when @p handle is not a
@@ -378,6 +397,11 @@ private:
     u32 m_next_handle{0x5C000001};
     /// Handle -> service name; an empty name marks an SCM-database handle.
     std::unordered_map<u32, std::wstring> m_handles;
+    std::unordered_map<u32, u32> m_manager_access;
+    int m_db_lock_fd{-1};
+    u32 m_db_lock{0};
+    u64 m_db_lock_time{0};
+    [[nodiscard]] std::string db_lock_path() const;
 
     // Service-process state.
     std::wstring m_own_service_name;   ///< From VITREO_SERVICE_NAME.
@@ -392,4 +416,4 @@ private:
 /// Create the advapi32 Service Control Manager thunks.
 DllExports create_advapi32_scm_thunks(ScmManager& scm);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::advapi32

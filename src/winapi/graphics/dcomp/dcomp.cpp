@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 #include "dcomp.hpp"
+#include "vitreo/com_iids.hpp"
+#include "winapi/graphics/dcomp/dcomp_switches.hpp"
 
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/contracts/format_converter.hpp"
@@ -8,7 +10,9 @@
 #include "winapi/graphics/d3d12/d3d12.hpp"
 #include "winapi/graphics/d3d12/d3d12_constants.hpp"
 #include "winapi/graphics/d3d12/d3d12_internal.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "vitreo/graphics_iids.hpp"
 
 #include <algorithm>
 #include <array>
@@ -22,15 +26,13 @@
 #include <string>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dcomp {
 namespace {
 
 constexpr usize STORAGE_SIZE = 0x40000;
 constexpr usize NO_OUTPUT = static_cast<usize>(-1);
 
-constexpr std::array<u8, 16> IID_IUNKNOWN{
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46};
+constexpr std::array<u8, 16> IID_IUNKNOWN = guid_to_le_bytes(kIID_IUnknown);
 constexpr std::array<u8, 16> IID_IDCOMPOSITIONDEVICE{
     0x3A, 0xA9, 0x7E, 0xC3, 0xAA, 0xE7, 0x0D, 0x45,
     0xB1, 0x6F, 0x97, 0x46, 0xCB, 0x04, 0x07, 0xF3};
@@ -91,9 +93,7 @@ constexpr std::array<u8, 16> IID_IDCOMPOSITIONVIRTUALSURFACE{
     0x51, 0x1C, 0x47, 0xAE, 0x53, 0x5F, 0x24, 0x4A,
     0x8D, 0x3E, 0xD0, 0xC3, 0x9C, 0x30, 0xB3, 0xF0};
 // dxgi.h IDXGISurface {cafcb56c-6ac3-4889-bf47-9e23bbd260ec}
-constexpr std::array<u8, 16> IID_IDXGISURFACE{
-    0x6C, 0xB5, 0xFC, 0xCA, 0xC3, 0x6A, 0x89, 0x48,
-    0xBF, 0x47, 0x9E, 0x23, 0xBB, 0xD2, 0x60, 0xEC};
+constexpr std::array<u8, 16> IID_IDXGISURFACE = guid_to_le_bytes(kIID_IDXGISurface);
 // dxgi.h IDXGISurface1 {4ae63092-6327-4c1b-80ae-bfe12ea32b86}
 constexpr std::array<u8, 16> IID_IDXGISURFACE1{
     0x92, 0x30, 0xE6, 0x4A, 0x27, 0x63, 0x1B, 0x4C,
@@ -192,12 +192,7 @@ bool invert_affine(const std::array<float, 6>& matrix,
 }
 
 void dcomp_diag(const char* format, ...) {
-    static const bool enabled = [] {
-        const char* value = std::getenv("VITREO_DCOMP_DIAG");
-        return value != nullptr && value[0] != '\0' &&
-               std::strcmp(value, "0") != 0;
-    }();
-    if (!enabled) return;
+    if (!switches::dcomp::dcomp_diag.enabled()) return;
     std::fprintf(stderr, "[dcomp-diag] ");
     va_list args;
     va_start(args, format);
@@ -961,7 +956,7 @@ void DcompManager::release_visual_content(GuestAddr content) {
 
 bool DcompManager::bind_visual_content(
     GuestAddr content, GuestAddr hwnd,
-    const graphics::BackendCompositionLayerDesc& layer) {
+    const ::vitreo::graphics::BackendCompositionLayerDesc& layer) {
     if (m_surfaces.contains(content)) {
         return bind_composition_surface(content, hwnd, layer);
     }
@@ -1033,13 +1028,13 @@ bool DcompManager::bind_visual_tree(GuestAddr address, GuestAddr hwnd,
         }
         local = multiply(local, transform);
         const auto world = multiply(local, parent_matrix);
-        graphics::BackendCompositionLayerDesc layer{};
+        ::vitreo::graphics::BackendCompositionLayerDesc layer{};
         layer.transform = world;
         layer.above_window_children = above_window_children;
         layer.z_order = z_order++;
         layer.interpolation = visual->second.bitmap_interpolation_mode == 0
-            ? graphics::BackendFilter::Nearest
-            : graphics::BackendFilter::Linear;
+            ? ::vitreo::graphics::BackendFilter::Nearest
+            : ::vitreo::graphics::BackendFilter::Linear;
         WorldClip world_clip = ancestor_clip;
         std::array<float, 4> local_clip{};
         bool has_local_clip = false;
@@ -1113,7 +1108,7 @@ bool DcompManager::bind_visual_tree(GuestAddr address, GuestAddr hwnd,
     return bind(address, {1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f}, std::nullopt);
 }
 
-graphics::GraphicsBackendDevice* DcompManager::graphics_backend() {
+::vitreo::graphics::GraphicsBackendDevice* DcompManager::graphics_backend() {
     if (D3D12Manager* d3d12 = D3D12Manager::for_guest_memory(m_memory)) {
         return &d3d12->frontend().m_backend;
     }
@@ -1137,11 +1132,11 @@ bool DcompManager::rendering_device_answers(GuestAddr device,
     D3D12Manager* d3d12 = D3D12Manager::for_guest_memory(m_memory);
     if (d3d12 == nullptr) return false;
     if (d3d12->is_device(device) &&
-        guid_equal(iid, d3d12::IID_ID3D12DEVICE)) {
+        guid_equal(iid, guid_to_le_bytes(d3d12::IID_ID3D12DEVICE))) {
         return true;
     }
     return d3d12->is_command_queue(device) &&
-           guid_equal(iid, d3d12::IID_ID3D12COMMANDQUEUE);
+           guid_equal(iid, guid_to_le_bytes(d3d12::IID_ID3D12COMMANDQUEUE));
 }
 
 u32 DcompManager::release_surface(GuestAddr address) {
@@ -1204,10 +1199,10 @@ void DcompManager::create_composition_surface(Marshaler& m, GuestAddr owner,
         m.set_return(dcomp::E_INVALIDARG);
         return;
     }
-    const graphics::PixelFormat pixel_format =
-        graphics::pixel_format_from_dxgi(format);
-    const graphics::FormatInfo info = graphics::format_table(pixel_format);
-    if (pixel_format == graphics::PixelFormat::Unknown ||
+    const ::vitreo::graphics::PixelFormat pixel_format =
+        ::vitreo::graphics::pixel_format_from_dxgi(format);
+    const ::vitreo::graphics::FormatInfo info = ::vitreo::graphics::format_table(pixel_format);
+    if (pixel_format == ::vitreo::graphics::PixelFormat::Unknown ||
         info.bytes_per_pixel == 0) {
         m.set_return(dcomp::E_INVALIDARG);
         return;
@@ -1217,7 +1212,7 @@ void DcompManager::create_composition_surface(Marshaler& m, GuestAddr owner,
     // size is not a texture.
     u32 row_pitch = 0;
     u32 byte_count = 0;
-    std::unique_ptr<graphics::BackendTexture2D> texture;
+    std::unique_ptr<::vitreo::graphics::BackendTexture2D> texture;
     GuestAddr pixels = 0;
     usize mapped = 0;
     if (!virtual_surface) {
@@ -1231,7 +1226,7 @@ void DcompManager::create_composition_surface(Marshaler& m, GuestAddr owner,
             return;
         }
         byte_count = height * row_pitch;
-        graphics::GraphicsBackendDevice* backend = graphics_backend();
+        ::vitreo::graphics::GraphicsBackendDevice* backend = graphics_backend();
         if (backend == nullptr) {
             static bool logged = false;
             unimplemented_once(logged, "IDCompositionDevice::CreateSurface",
@@ -1239,7 +1234,7 @@ void DcompManager::create_composition_surface(Marshaler& m, GuestAddr owner,
             m.set_return(dcomp::E_NOTIMPL);
             return;
         }
-        graphics::BackendTexture2DDesc desc{};
+        ::vitreo::graphics::BackendTexture2DDesc desc{};
         desc.width = width;
         desc.height = height;
         desc.pixel_format = pixel_format;
@@ -1320,7 +1315,7 @@ void DcompManager::create_composition_surface(Marshaler& m, GuestAddr owner,
 
 bool DcompManager::bind_composition_surface(
     GuestAddr content, GuestAddr hwnd,
-    const graphics::BackendCompositionLayerDesc& layer) {
+    const ::vitreo::graphics::BackendCompositionLayerDesc& layer) {
     auto found = m_surfaces.find(content);
     if (found == m_surfaces.end() || hwnd == 0) return false;
     Surface& surface = found->second;
@@ -1333,11 +1328,11 @@ bool DcompManager::bind_composition_surface(
         return bind_virtual_surface(surface, hwnd, view, layer);
     }
     if (!surface.initialized || !surface.texture) return true;
-    graphics::GraphicsBackendDevice* backend = graphics_backend();
+    ::vitreo::graphics::GraphicsBackendDevice* backend = graphics_backend();
     if (backend == nullptr) return false;
     if (!surface.presenter || surface.presenter_hwnd != hwnd ||
         surface.presenter_view != view) {
-        graphics::BackendSwapChainDesc desc{};
+        ::vitreo::graphics::BackendSwapChainDesc desc{};
         desc.native_view = view;
         desc.width = surface.width;
         desc.height = surface.height;
@@ -1346,7 +1341,7 @@ bool DcompManager::bind_composition_surface(
         desc.vsync = true;
         desc.premultiplied_alpha =
             surface.alpha == DXGI_ALPHA_MODE_PREMULTIPLIED;
-        std::unique_ptr<graphics::BackendSwapChain> created =
+        std::unique_ptr<::vitreo::graphics::BackendSwapChain> created =
             backend->create_swap_chain(desc);
         if (!created || !created->valid()) return false;
         surface.presenter = std::move(created);
@@ -1784,7 +1779,7 @@ u32 DcompManager::publish_virtual_surface(Surface& surface) {
     }
     if (!rectangular) {
         if (surface.bpp == 0) return dcomp::E_OUTOFMEMORY;
-        graphics::GraphicsBackendDevice* backend = graphics_backend();
+        ::vitreo::graphics::GraphicsBackendDevice* backend = graphics_backend();
         if (backend == nullptr) {
             static bool logged = false;
             unimplemented_once(logged, "IDCompositionVirtualSurface",
@@ -1805,12 +1800,12 @@ u32 DcompManager::publish_virtual_surface(Surface& surface) {
                                static_cast<usize>(span_h) * surface.bpp;
             if (span.pixels.size() < need) return dcomp::E_OUTOFMEMORY;
             const u32 pitch = span.width * surface.bpp;
-            graphics::BackendTexture2DDesc desc{};
+            ::vitreo::graphics::BackendTexture2DDesc desc{};
             desc.width = span.width;
             desc.height = span.height;
-            desc.pixel_format = graphics::pixel_format_from_dxgi(surface.format);
+            desc.pixel_format = ::vitreo::graphics::pixel_format_from_dxgi(surface.format);
             desc.shader_resource = true;
-            std::unique_ptr<graphics::BackendTexture2D> created =
+            std::unique_ptr<::vitreo::graphics::BackendTexture2D> created =
                 backend->create_texture_2d(desc, nullptr, 0);
             if (!created || !created->valid() ||
                 !created->update(0, span.pixels.data(), pitch)) {
@@ -1856,7 +1851,7 @@ u32 DcompManager::publish_virtual_surface(Surface& surface) {
                         static_cast<usize>(span.width) * bpp);
         }
     }
-    graphics::GraphicsBackendDevice* backend = graphics_backend();
+    ::vitreo::graphics::GraphicsBackendDevice* backend = graphics_backend();
     if (backend == nullptr) {
         static bool logged = false;
         unimplemented_once(logged, "IDCompositionVirtualSurface",
@@ -1875,12 +1870,12 @@ u32 DcompManager::publish_virtual_surface(Surface& surface) {
             return dcomp::E_NOTIMPL;
         }
     } else {
-        graphics::BackendTexture2DDesc desc{};
+        ::vitreo::graphics::BackendTexture2DDesc desc{};
         desc.width = bw;
         desc.height = bh;
-        desc.pixel_format = graphics::pixel_format_from_dxgi(surface.format);
+        desc.pixel_format = ::vitreo::graphics::pixel_format_from_dxgi(surface.format);
         desc.shader_resource = true;
-        std::unique_ptr<graphics::BackendTexture2D> created =
+        std::unique_ptr<::vitreo::graphics::BackendTexture2D> created =
             backend->create_texture_2d(desc, nullptr, 0);
         if (!created || !created->valid() ||
             !created->update(0, image.data(), pitch)) {
@@ -2063,7 +2058,7 @@ void DcompManager::trim_virtual_surface(Marshaler& m, Surface& surface) {
 
 bool DcompManager::bind_virtual_surface(
     Surface& surface, GuestAddr hwnd, void* view,
-    const graphics::BackendCompositionLayerDesc& layer) {
+    const ::vitreo::graphics::BackendCompositionLayerDesc& layer) {
     if (!surface.initialized || surface.realized.empty()) return true;
     if (surface.present_blocked ||
         (surface.pieces.empty() && !surface.texture)) {
@@ -2076,14 +2071,14 @@ bool DcompManager::bind_virtual_surface(
     // A clip is in surface space. One texture keeps the clip the layer
     // already carries. Each piece's layer is only that rectangle, so the
     // clip is translated into the piece.
-    const auto present_at = [&](graphics::BackendTexture2D* texture,
-                                std::unique_ptr<graphics::BackendSwapChain>&
+    const auto present_at = [&](::vitreo::graphics::BackendTexture2D* texture,
+                                std::unique_ptr<::vitreo::graphics::BackendSwapChain>&
                                     presenter,
                                 GuestAddr& bound_hwnd, void*& bound_view,
                                 u32 width, u32 height, float origin_x,
                                 float origin_y, bool translate_clip) -> bool {
         if (texture == nullptr || width == 0 || height == 0) return false;
-        graphics::BackendCompositionLayerDesc placed = layer;
+        ::vitreo::graphics::BackendCompositionLayerDesc placed = layer;
         placed.transform[4] = origin_x * layer.transform[0] +
                               origin_y * layer.transform[2] +
                               layer.transform[4];
@@ -2099,9 +2094,9 @@ bool DcompManager::bind_virtual_surface(
         if (!presenter || bound_hwnd != hwnd || bound_view != view ||
             presenter->desc().width != width ||
             presenter->desc().height != height) {
-            graphics::GraphicsBackendDevice* backend = graphics_backend();
+            ::vitreo::graphics::GraphicsBackendDevice* backend = graphics_backend();
             if (backend == nullptr) return false;
-            graphics::BackendSwapChainDesc desc{};
+            ::vitreo::graphics::BackendSwapChainDesc desc{};
             desc.native_view = view;
             desc.width = width;
             desc.height = height;
@@ -2113,7 +2108,7 @@ bool DcompManager::bind_virtual_surface(
             // One realized rectangle of a virtual surface. Other rectangles
             // on this HWND own their own layers and must stay visible.
             desc.preserve_sibling_metal_layers = true;
-            std::unique_ptr<graphics::BackendSwapChain> created =
+            std::unique_ptr<::vitreo::graphics::BackendSwapChain> created =
                 backend->create_swap_chain(desc);
             if (!created || !created->valid()) return false;
             presenter = std::move(created);
@@ -2909,299 +2904,347 @@ void DcompManager::impl_VisualMethod(Marshaler& m, usize slot) {
         return;
     }
     switch (slot) {
-    case 0: {
-        const GuestAddr output = m.arg_ptr(2);
-        if (output == 0) { m.set_return(dcomp::E_POINTER); return; }
-        (void)m.write_ptr(output, 0);
-        GuidBytes iid{};
-        if (!read_guid(m.arg_ptr(1), iid) ||
-            (!guid_equal(iid, IID_IUNKNOWN) &&
-             !guid_equal(iid, IID_IDCOMPOSITIONVISUAL) &&
-             !guid_equal(iid, IID_IDCOMPOSITIONVISUAL2))) {
-            m.set_return(dcomp::E_NOINTERFACE);
-            return;
-        }
-        ++visual->second.ref_count;
-        if (m.write_ptr(output, self).is_err()) {
-            --visual->second.ref_count;
-            m.set_return(dcomp::E_POINTER);
-            return;
-        }
-        m.set_return(dcomp::S_OK);
+    case 0:
+        visual_query_interface(m, self, visual);
         return;
-    }
     case 1: m.set_return(++visual->second.ref_count); return;
     case 2: m.set_return(release_visual(self)); return;
     // dcomp.h declares the animation overload before the static scalar
     // overload for both offsets.
     case 4:
-    case 6: {
-        const float value = scalar_arg(m, 1);
-        if (!std::isfinite(value)) {
-            m.set_return(dcomp::E_INVALIDARG);
-            return;
-        }
-        if (slot == 4) visual->second.offset_x = value;
-        else visual->second.offset_y = value;
-        m.set_return(dcomp::S_OK);
+    case 6:
+        visual_set_offset(m, slot, visual);
         return;
-    }
     case 3:
     case 5:
         m.set_return(m.arg_ptr(1) == 0 ? dcomp::E_INVALIDARG
                                       : dcomp::E_NOTIMPL);
         return;
     // The object overload precedes the static D2D_MATRIX_3X2_F overload.
-    case 8: {
-        std::array<float, 6> matrix{};
-        if (!read_float_array(m.arg_ptr(1), matrix.data(), matrix.size()) ||
-            !std::all_of(matrix.begin(), matrix.end(),
-                         [](float value) { return std::isfinite(value); })) {
-            m.set_return(dcomp::E_INVALIDARG);
-            return;
-        }
-        const GuestAddr old = visual->second.transform;
-        visual->second.transform = 0;
-        visual->second.matrix = matrix;
-        visual->second.has_matrix = true;
-        if (old != 0) (void)release_transform(old);
-        m.set_return(dcomp::S_OK);
+    case 8:
+        visual_set_transform_matrix(m, visual);
         return;
-    }
-    case 7: {
-        const GuestAddr transform_address = m.arg_ptr(1);
-        if (transform_address == visual->second.transform &&
-            !visual->second.has_matrix) {
-            m.set_return(dcomp::S_OK);
-            return;
-        }
-        if (transform_address != 0) {
-            auto transform = m_transforms.find(transform_address);
-            if (transform == m_transforms.end() ||
-                transform->second.device_owner != visual->second.device_owner) {
-                m.set_return(dcomp::E_INVALIDARG);
-                return;
-            }
-            ++transform->second.ref_count;
-        }
-        const GuestAddr old = visual->second.transform;
-        visual->second.transform = transform_address;
-        visual->second.has_matrix = false;
-        if (old != 0) (void)release_transform(old);
-        m.set_return(dcomp::S_OK);
+    case 7:
+        visual_set_transform(m, visual);
         return;
-    }
-    case 9: {
-        const GuestAddr parent_address = m.arg_ptr(1);
-        if (parent_address == visual->second.transform_parent) {
-            m.set_return(dcomp::S_OK);
-            return;
-        }
-        if (parent_address != 0) {
-            auto parent = m_visuals.find(parent_address);
-            if (parent == m_visuals.end() || parent_address == self ||
-                parent->second.device_owner != visual->second.device_owner) {
-                m.set_return(dcomp::E_INVALIDARG);
-                return;
-            }
-            for (GuestAddr current = parent_address; current != 0;) {
-                if (current == self) {
-                    m.set_return(dcomp::E_INVALIDARG);
-                    return;
-                }
-                const auto item = m_visuals.find(current);
-                current = item == m_visuals.end()
-                    ? 0 : item->second.transform_parent;
-            }
-            ++parent->second.ref_count;
-        }
-        const GuestAddr old = visual->second.transform_parent;
-        visual->second.transform_parent = parent_address;
-        if (old != 0) (void)release_visual(old);
-        m.set_return(dcomp::S_OK);
+    case 9:
+        visual_set_transform_parent(m, self, visual);
         return;
-    }
     case 10:
         // No effect objects are published yet; NULL correctly clears Effect.
         m.set_return(m.arg_ptr(1) == 0 ? dcomp::S_OK : dcomp::E_INVALIDARG);
         return;
     // The IDCompositionClip overload precedes the static D2D_RECT_F overload.
-    case 14: {
-        std::array<float, 4> rect{};
-        if (!read_float_array(m.arg_ptr(1), rect.data(), rect.size()) ||
-            !std::all_of(rect.begin(), rect.end(),
-                         [](float value) { return std::isfinite(value); })) {
-            m.set_return(dcomp::E_INVALIDARG);
-            return;
-        }
-        for (float& value : rect)
-            value = std::clamp(value, -2097152.0f, 2097152.0f);
-        const GuestAddr old = visual->second.clip;
-        visual->second.clip = 0;
-        visual->second.clip_rect = rect;
-        visual->second.has_clip_rect = true;
-        if (old != 0) (void)release_rectangle_clip(old);
-        m.set_return(dcomp::S_OK);
+    case 14:
+        visual_set_clip_rect(m, visual);
         return;
-    }
-    case 13: {
-        const GuestAddr clip_address = m.arg_ptr(1);
-        if (clip_address == visual->second.clip &&
-            !visual->second.has_clip_rect) {
-            m.set_return(dcomp::S_OK);
-            return;
-        }
-        if (clip_address != 0) {
-            auto clip = m_rectangle_clips.find(clip_address);
-            if (clip == m_rectangle_clips.end() ||
-                clip->second.device_owner != visual->second.device_owner) {
-                m.set_return(dcomp::E_INVALIDARG);
-                return;
-            }
-            ++clip->second.ref_count;
-        }
-        const GuestAddr old = visual->second.clip;
-        visual->second.clip = clip_address;
-        visual->second.has_clip_rect = false;
-        if (old != 0) (void)release_rectangle_clip(old);
-        m.set_return(dcomp::S_OK);
+    case 13:
+        visual_set_clip(m, visual);
         return;
-    }
     case 11:
     case 12:
     case 19:
     case 20:
-    case 21: {
-        const u32 value = static_cast<u32>(m.arg(1));
-        const u32 maximum = slot == 19 ? 2u : 1u;
-        if (value != 0xFFFFFFFFu && value > maximum) {
-            m.set_return(dcomp::E_INVALIDARG);
-            return;
-        }
-        if (slot == 11) visual->second.bitmap_interpolation_mode = value;
-        else if (slot == 12) visual->second.border_mode = value;
-        else if (slot == 19) visual->second.composite_mode = value;
-        else if (slot == 20) visual->second.opacity_mode = value;
-        else visual->second.back_face_visibility = value;
+    case 21:
+        visual_set_mode(m, slot, visual);
+        return;
+    case 15:
+        visual_set_content(m, self, visual);
+        return;
+    case 16:
+        visual_add_visual(m, self, visual);
+        return;
+    case 17:
+        visual_remove_visual(m, self, visual);
+        return;
+    case 18:
+        visual_remove_all_visuals(m, self, visual);
+        return;
+    default: m.set_return(dcomp::E_NOTIMPL); return;
+    }
+}
+
+void DcompManager::visual_query_interface(Marshaler& m, GuestAddr self, VisualIter visual) {
+    const GuestAddr output = m.arg_ptr(2);
+    if (output == 0) { m.set_return(dcomp::E_POINTER); return; }
+    (void)m.write_ptr(output, 0);
+    GuidBytes iid{};
+    if (!read_guid(m.arg_ptr(1), iid) ||
+        (!guid_equal(iid, IID_IUNKNOWN) &&
+         !guid_equal(iid, IID_IDCOMPOSITIONVISUAL) &&
+         !guid_equal(iid, IID_IDCOMPOSITIONVISUAL2))) {
+        m.set_return(dcomp::E_NOINTERFACE);
+        return;
+    }
+    ++visual->second.ref_count;
+    if (m.write_ptr(output, self).is_err()) {
+        --visual->second.ref_count;
+        m.set_return(dcomp::E_POINTER);
+        return;
+    }
+    m.set_return(dcomp::S_OK);
+    return;
+}
+
+void DcompManager::visual_set_offset(Marshaler& m, usize slot, VisualIter visual) {
+    const float value = scalar_arg(m, 1);
+    if (!std::isfinite(value)) {
+        m.set_return(dcomp::E_INVALIDARG);
+        return;
+    }
+    if (slot == 4) visual->second.offset_x = value;
+    else visual->second.offset_y = value;
+    m.set_return(dcomp::S_OK);
+    return;
+}
+
+void DcompManager::visual_set_transform_matrix(Marshaler& m, VisualIter visual) {
+    std::array<float, 6> matrix{};
+    if (!read_float_array(m.arg_ptr(1), matrix.data(), matrix.size()) ||
+        !std::all_of(matrix.begin(), matrix.end(),
+                     [](float value) { return std::isfinite(value); })) {
+        m.set_return(dcomp::E_INVALIDARG);
+        return;
+    }
+    const GuestAddr old = visual->second.transform;
+    visual->second.transform = 0;
+    visual->second.matrix = matrix;
+    visual->second.has_matrix = true;
+    if (old != 0) (void)release_transform(old);
+    m.set_return(dcomp::S_OK);
+    return;
+}
+
+void DcompManager::visual_set_transform(Marshaler& m, VisualIter visual) {
+    const GuestAddr transform_address = m.arg_ptr(1);
+    if (transform_address == visual->second.transform &&
+        !visual->second.has_matrix) {
         m.set_return(dcomp::S_OK);
         return;
     }
-    case 15: {
-        const GuestAddr content = m.arg_ptr(1);
-        const auto surface = m_surfaces.find(content);
-        const bool is_surface = content != 0 && surface != m_surfaces.end();
-        if (content != 0 && !is_surface && !content_is_swap_chain(content)) {
-            dcomp_diag("SetContent visual=0x%llx content=0x%llx -> E_INVALIDARG",
-                       static_cast<unsigned long long>(self),
-                       static_cast<unsigned long long>(content));
+    if (transform_address != 0) {
+        auto transform = m_transforms.find(transform_address);
+        if (transform == m_transforms.end() ||
+            transform->second.device_owner != visual->second.device_owner) {
             m.set_return(dcomp::E_INVALIDARG);
             return;
         }
-        if (is_surface &&
-            surface->second.device_owner != visual->second.device_owner) {
-            m.set_return(dcomp::E_INVALIDARG);
-            return;
-        }
-        if (content == visual->second.content) {
-            m.set_return(dcomp::S_OK);
-            return;
-        }
-        if (content != 0 && !retain_visual_content(content)) {
-            m.set_return(dcomp::E_INVALIDARG);
-            return;
-        }
-        const GuestAddr old = visual->second.content;
-        visual->second.content = content;
-        if (old != 0) release_visual_content(old);
-        dcomp_diag("SetContent visual=0x%llx content=0x%llx -> S_OK",
-                   static_cast<unsigned long long>(self),
-                   static_cast<unsigned long long>(content));
+        ++transform->second.ref_count;
+    }
+    const GuestAddr old = visual->second.transform;
+    visual->second.transform = transform_address;
+    visual->second.has_matrix = false;
+    if (old != 0) (void)release_transform(old);
+    m.set_return(dcomp::S_OK);
+    return;
+}
+
+void DcompManager::visual_set_transform_parent(Marshaler& m, GuestAddr self, VisualIter visual) {
+    const GuestAddr parent_address = m.arg_ptr(1);
+    if (parent_address == visual->second.transform_parent) {
         m.set_return(dcomp::S_OK);
         return;
     }
-    case 16: {
-        const GuestAddr child_address = m.arg_ptr(1);
-        const bool insert_above = m.arg(2) != 0;
-        const GuestAddr reference = m.arg_ptr(3);
-        auto child = m_visuals.find(child_address);
-        if (child == m_visuals.end() || child_address == self ||
-            child->second.device_owner != visual->second.device_owner ||
-            child->second.root_target != 0 ||
-            (child->second.parent != 0 && child->second.parent != self)) {
+    if (parent_address != 0) {
+        auto parent = m_visuals.find(parent_address);
+        if (parent == m_visuals.end() || parent_address == self ||
+            parent->second.device_owner != visual->second.device_owner) {
             m.set_return(dcomp::E_INVALIDARG);
             return;
         }
-        if (reference != 0 &&
-            std::find(visual->second.children.begin(),
-                      visual->second.children.end(), reference) ==
-                visual->second.children.end()) {
-            m.set_return(dcomp::E_INVALIDARG);
-            return;
-        }
-        for (GuestAddr ancestor = self; ancestor != 0;) {
-            if (ancestor == child_address) {
+        for (GuestAddr current = parent_address; current != 0;) {
+            if (current == self) {
                 m.set_return(dcomp::E_INVALIDARG);
                 return;
             }
-            const auto current = m_visuals.find(ancestor);
-            ancestor = current == m_visuals.end() ? 0 : current->second.parent;
+            const auto item = m_visuals.find(current);
+            current = item == m_visuals.end()
+                ? 0 : item->second.transform_parent;
         }
-        auto& children = visual->second.children;
-        const auto existing = std::find(children.begin(), children.end(),
-                                        child_address);
-        const bool newly_attached = existing == children.end();
-        if (!newly_attached) children.erase(existing);
-        auto position = reference == 0
-            ? (insert_above ? children.end() : children.begin())
-            : std::find(children.begin(), children.end(), reference);
-        if (reference != 0 && insert_above && position != children.end())
-            ++position;
-        children.insert(position, child_address);
-        child->second.parent = self;
-        if (newly_attached) ++child->second.ref_count;
-        dcomp_diag(
-            "AddVisual parent=0x%llx child=0x%llx above=%u reference=0x%llx "
-            "children=%zu -> S_OK",
-            static_cast<unsigned long long>(self),
-            static_cast<unsigned long long>(child_address),
-            insert_above ? 1u : 0u,
-            static_cast<unsigned long long>(reference), children.size());
+        ++parent->second.ref_count;
+    }
+    const GuestAddr old = visual->second.transform_parent;
+    visual->second.transform_parent = parent_address;
+    if (old != 0) (void)release_visual(old);
+    m.set_return(dcomp::S_OK);
+    return;
+}
+
+void DcompManager::visual_set_clip_rect(Marshaler& m, VisualIter visual) {
+    std::array<float, 4> rect{};
+    if (!read_float_array(m.arg_ptr(1), rect.data(), rect.size()) ||
+        !std::all_of(rect.begin(), rect.end(),
+                     [](float value) { return std::isfinite(value); })) {
+        m.set_return(dcomp::E_INVALIDARG);
+        return;
+    }
+    for (float& value : rect)
+        value = std::clamp(value, -2097152.0f, 2097152.0f);
+    const GuestAddr old = visual->second.clip;
+    visual->second.clip = 0;
+    visual->second.clip_rect = rect;
+    visual->second.has_clip_rect = true;
+    if (old != 0) (void)release_rectangle_clip(old);
+    m.set_return(dcomp::S_OK);
+    return;
+}
+
+void DcompManager::visual_set_clip(Marshaler& m, VisualIter visual) {
+    const GuestAddr clip_address = m.arg_ptr(1);
+    if (clip_address == visual->second.clip &&
+        !visual->second.has_clip_rect) {
         m.set_return(dcomp::S_OK);
         return;
     }
-    case 17: {
-        const GuestAddr child_address = m.arg_ptr(1);
-        auto position = std::find(visual->second.children.begin(),
-                                  visual->second.children.end(), child_address);
-        if (position == visual->second.children.end()) {
+    if (clip_address != 0) {
+        auto clip = m_rectangle_clips.find(clip_address);
+        if (clip == m_rectangle_clips.end() ||
+            clip->second.device_owner != visual->second.device_owner) {
             m.set_return(dcomp::E_INVALIDARG);
             return;
         }
-        visual->second.children.erase(position);
+        ++clip->second.ref_count;
+    }
+    const GuestAddr old = visual->second.clip;
+    visual->second.clip = clip_address;
+    visual->second.has_clip_rect = false;
+    if (old != 0) (void)release_rectangle_clip(old);
+    m.set_return(dcomp::S_OK);
+    return;
+}
+
+void DcompManager::visual_set_mode(Marshaler& m, usize slot, VisualIter visual) {
+    const u32 value = static_cast<u32>(m.arg(1));
+    const u32 maximum = slot == 19 ? 2u : 1u;
+    if (value != 0xFFFFFFFFu && value > maximum) {
+        m.set_return(dcomp::E_INVALIDARG);
+        return;
+    }
+    if (slot == 11) visual->second.bitmap_interpolation_mode = value;
+    else if (slot == 12) visual->second.border_mode = value;
+    else if (slot == 19) visual->second.composite_mode = value;
+    else if (slot == 20) visual->second.opacity_mode = value;
+    else visual->second.back_face_visibility = value;
+    m.set_return(dcomp::S_OK);
+    return;
+}
+
+void DcompManager::visual_set_content(Marshaler& m, GuestAddr self, VisualIter visual) {
+    const GuestAddr content = m.arg_ptr(1);
+    const auto surface = m_surfaces.find(content);
+    const bool is_surface = content != 0 && surface != m_surfaces.end();
+    if (content != 0 && !is_surface && !content_is_swap_chain(content)) {
+        dcomp_diag("SetContent visual=0x%llx content=0x%llx -> E_INVALIDARG",
+                   static_cast<unsigned long long>(self),
+                   static_cast<unsigned long long>(content));
+        m.set_return(dcomp::E_INVALIDARG);
+        return;
+    }
+    if (is_surface &&
+        surface->second.device_owner != visual->second.device_owner) {
+        m.set_return(dcomp::E_INVALIDARG);
+        return;
+    }
+    if (content == visual->second.content) {
+        m.set_return(dcomp::S_OK);
+        return;
+    }
+    if (content != 0 && !retain_visual_content(content)) {
+        m.set_return(dcomp::E_INVALIDARG);
+        return;
+    }
+    const GuestAddr old = visual->second.content;
+    visual->second.content = content;
+    if (old != 0) release_visual_content(old);
+    dcomp_diag("SetContent visual=0x%llx content=0x%llx -> S_OK",
+               static_cast<unsigned long long>(self),
+               static_cast<unsigned long long>(content));
+    m.set_return(dcomp::S_OK);
+    return;
+}
+
+void DcompManager::visual_add_visual(Marshaler& m, GuestAddr self, VisualIter visual) {
+    const GuestAddr child_address = m.arg_ptr(1);
+    const bool insert_above = m.arg(2) != 0;
+    const GuestAddr reference = m.arg_ptr(3);
+    auto child = m_visuals.find(child_address);
+    if (child == m_visuals.end() || child_address == self ||
+        child->second.device_owner != visual->second.device_owner ||
+        child->second.root_target != 0 ||
+        (child->second.parent != 0 && child->second.parent != self)) {
+        m.set_return(dcomp::E_INVALIDARG);
+        return;
+    }
+    if (reference != 0 &&
+        std::find(visual->second.children.begin(),
+                  visual->second.children.end(), reference) ==
+            visual->second.children.end()) {
+        m.set_return(dcomp::E_INVALIDARG);
+        return;
+    }
+    for (GuestAddr ancestor = self; ancestor != 0;) {
+        if (ancestor == child_address) {
+            m.set_return(dcomp::E_INVALIDARG);
+            return;
+        }
+        const auto current = m_visuals.find(ancestor);
+        ancestor = current == m_visuals.end() ? 0 : current->second.parent;
+    }
+    auto& children = visual->second.children;
+    const auto existing = std::find(children.begin(), children.end(),
+                                    child_address);
+    const bool newly_attached = existing == children.end();
+    if (!newly_attached) children.erase(existing);
+    auto position = reference == 0
+        ? (insert_above ? children.end() : children.begin())
+        : std::find(children.begin(), children.end(), reference);
+    if (reference != 0 && insert_above && position != children.end())
+        ++position;
+    children.insert(position, child_address);
+    child->second.parent = self;
+    if (newly_attached) ++child->second.ref_count;
+    dcomp_diag(
+        "AddVisual parent=0x%llx child=0x%llx above=%u reference=0x%llx "
+        "children=%zu -> S_OK",
+        static_cast<unsigned long long>(self),
+        static_cast<unsigned long long>(child_address),
+        insert_above ? 1u : 0u,
+        static_cast<unsigned long long>(reference), children.size());
+    m.set_return(dcomp::S_OK);
+    return;
+}
+
+void DcompManager::visual_remove_visual(Marshaler& m, GuestAddr self, VisualIter visual) {
+    const GuestAddr child_address = m.arg_ptr(1);
+    auto position = std::find(visual->second.children.begin(),
+                              visual->second.children.end(), child_address);
+    if (position == visual->second.children.end()) {
+        m.set_return(dcomp::E_INVALIDARG);
+        return;
+    }
+    visual->second.children.erase(position);
+    auto child = m_visuals.find(child_address);
+    if (child != m_visuals.end()) child->second.parent = 0;
+    (void)release_visual(child_address);
+    dcomp_diag("RemoveVisual parent=0x%llx child=0x%llx -> S_OK",
+             static_cast<unsigned long long>(self),
+             static_cast<unsigned long long>(child_address));
+    m.set_return(dcomp::S_OK);
+    return;
+}
+
+void DcompManager::visual_remove_all_visuals(Marshaler& m, GuestAddr self, VisualIter visual) {
+    auto children = std::move(visual->second.children);
+    visual->second.children.clear();
+    for (const GuestAddr child_address : children) {
         auto child = m_visuals.find(child_address);
         if (child != m_visuals.end()) child->second.parent = 0;
         (void)release_visual(child_address);
-        dcomp_diag("RemoveVisual parent=0x%llx child=0x%llx -> S_OK",
-                 static_cast<unsigned long long>(self),
-                 static_cast<unsigned long long>(child_address));
-        m.set_return(dcomp::S_OK);
-        return;
     }
-    case 18: {
-        auto children = std::move(visual->second.children);
-        visual->second.children.clear();
-        for (const GuestAddr child_address : children) {
-            auto child = m_visuals.find(child_address);
-            if (child != m_visuals.end()) child->second.parent = 0;
-            (void)release_visual(child_address);
-        }
-        dcomp_diag("RemoveAllVisuals parent=0x%llx count=%zu -> S_OK",
-                   static_cast<unsigned long long>(self), children.size());
-        m.set_return(dcomp::S_OK);
-        return;
-    }
-    default: m.set_return(dcomp::E_NOTIMPL); return;
-    }
+    dcomp_diag("RemoveAllVisuals parent=0x%llx count=%zu -> S_OK",
+               static_cast<unsigned long long>(self), children.size());
+    m.set_return(dcomp::S_OK);
+    return;
 }
 
 void DcompManager::impl_TransformMethod(Marshaler& m, usize slot) {
@@ -3378,6 +3421,77 @@ void DcompManager::impl_RectangleClipMethod(Marshaler& m, usize slot) {
     m.set_return(dcomp::S_OK);
 }
 
+namespace {
+
+void dcomp_DCompositionAttachMouseDragToHwnd(Marshaler& m,
+                                             DcompManager& manager) {
+    manager.impl_PublicUnsupported(
+        m, "DCompositionAttachMouseDragToHwnd");
+}
+
+void dcomp_DCompositionAttachMouseWheelToHwnd(Marshaler& m,
+                                              DcompManager& manager) {
+    manager.impl_PublicUnsupported(
+        m, "DCompositionAttachMouseWheelToHwnd");
+}
+
+void dcomp_DCompositionBoostCompositorClock(Marshaler& m,
+                                            DcompManager& manager) {
+    manager.impl_PublicUnsupported(
+        m, "DCompositionBoostCompositorClock");
+}
+
+void dcomp_DCompositionGetFrameId(Marshaler& m, DcompManager& manager) {
+    manager.impl_PublicUnsupported(m, "DCompositionGetFrameId", 1);
+}
+
+void dcomp_DCompositionGetStatistics(Marshaler& m, DcompManager& manager) {
+    manager.impl_PublicUnsupported(
+        m, "DCompositionGetStatistics");
+}
+
+void dcomp_DCompositionGetTargetStatistics(Marshaler& m,
+                                           DcompManager& manager) {
+    manager.impl_PublicUnsupported(
+        m, "DCompositionGetTargetStatistics");
+}
+
+void dcomp_DCompositionWaitForCompositorClock(Marshaler& m,
+                                              DcompManager& manager) {
+    manager.impl_PublicUnsupported(
+        m, "DCompositionWaitForCompositorClock");
+}
+
+constexpr ExportRow<DcompManager> kDcompCreateExports[] = {
+    row<DcompManager, &DcompManager::impl_DCompositionCreateDevice>(
+        "DCompositionCreateDevice", 0, 12),
+    row<DcompManager, &DcompManager::impl_DCompositionCreateDevice2>(
+        "DCompositionCreateDevice2", 0, 12),
+    row<DcompManager, &DcompManager::impl_DCompositionCreateDevice3>(
+        "DCompositionCreateDevice3", 0, 12),
+    row<DcompManager, &DcompManager::impl_DCompositionCreateSurfaceHandle>(
+        "DCompositionCreateSurfaceHandle", 0, 12),
+};
+
+constexpr ExportRow<DcompManager> kDcompUnsupportedExports[] = {
+    row<DcompManager, dcomp_DCompositionAttachMouseDragToHwnd>(
+        "DCompositionAttachMouseDragToHwnd", 0, 12),
+    row<DcompManager, dcomp_DCompositionAttachMouseWheelToHwnd>(
+        "DCompositionAttachMouseWheelToHwnd", 0, 12),
+    row<DcompManager, dcomp_DCompositionBoostCompositorClock>(
+        "DCompositionBoostCompositorClock", 0, 4),
+    row<DcompManager, dcomp_DCompositionGetFrameId>(
+        "DCompositionGetFrameId", 0, 8),
+    row<DcompManager, dcomp_DCompositionGetStatistics>(
+        "DCompositionGetStatistics", 0, 28),
+    row<DcompManager, dcomp_DCompositionGetTargetStatistics>(
+        "DCompositionGetTargetStatistics", 0, 16),
+    row<DcompManager, dcomp_DCompositionWaitForCompositorClock>(
+        "DCompositionWaitForCompositorClock", 0, 12),
+};
+
+}  // namespace
+
 DllExports create_dcomp_thunks(DcompManager& manager) {
     DllExports exports;
     exports.entries.reserve(3 + dcomp::DEVICE_METHOD_COUNT +
@@ -3394,19 +3508,7 @@ DllExports create_dcomp_thunks(DcompManager& manager) {
                             dcomp::RECTANGLE_CLIP_METHOD_COUNT +
                             dcomp::SURFACE_METHOD_COUNT +
                             dcomp::UPDATE_OBJECT_METHOD_COUNT + 8);
-    exports.entries.push_back({"DCompositionCreateDevice", 0,
-        [&manager](Marshaler& m) { manager.impl_DCompositionCreateDevice(m); },
-        12});
-    exports.entries.push_back({"DCompositionCreateDevice2", 0,
-        [&manager](Marshaler& m) { manager.impl_DCompositionCreateDevice2(m); },
-        12});
-    exports.entries.push_back({"DCompositionCreateDevice3", 0,
-        [&manager](Marshaler& m) { manager.impl_DCompositionCreateDevice3(m); },
-        12});
-    exports.entries.push_back({"DCompositionCreateSurfaceHandle", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_DCompositionCreateSurfaceHandle(m);
-        }, 12});
+    append_rows(exports, kDcompCreateExports, manager);
 
     const auto add_device_methods = [&](const char* family, usize count,
                                         DcompManager::DeviceInterface interface) {
@@ -3493,41 +3595,8 @@ DllExports create_dcomp_thunks(DcompManager& manager) {
     // Publish the remaining documented dcomp.dll surface with exact x86
     // footprints. They fail explicitly until compositor-clock/mouse-routing
     // state exists; callers never fall into a generic zero-cleanup thunk.
-    exports.entries.push_back({"DCompositionAttachMouseDragToHwnd", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_PublicUnsupported(
-                m, "DCompositionAttachMouseDragToHwnd");
-        }, 12});
-    exports.entries.push_back({"DCompositionAttachMouseWheelToHwnd", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_PublicUnsupported(
-                m, "DCompositionAttachMouseWheelToHwnd");
-        }, 12});
-    exports.entries.push_back({"DCompositionBoostCompositorClock", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_PublicUnsupported(
-                m, "DCompositionBoostCompositorClock");
-        }, 4});
-    exports.entries.push_back({"DCompositionGetFrameId", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_PublicUnsupported(m, "DCompositionGetFrameId", 1);
-        }, 8});
-    exports.entries.push_back({"DCompositionGetStatistics", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_PublicUnsupported(
-                m, "DCompositionGetStatistics");
-        }, 28});
-    exports.entries.push_back({"DCompositionGetTargetStatistics", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_PublicUnsupported(
-                m, "DCompositionGetTargetStatistics");
-        }, 16});
-    exports.entries.push_back({"DCompositionWaitForCompositorClock", 0,
-        [&manager](Marshaler& m) {
-            manager.impl_PublicUnsupported(
-                m, "DCompositionWaitForCompositorClock");
-        }, 12});
+    append_rows(exports, kDcompUnsupportedExports, manager);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dcomp

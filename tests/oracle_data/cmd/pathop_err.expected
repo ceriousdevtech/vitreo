@@ -1,0 +1,12 @@
+#stdout 8
+before
+
+#stderr 179
+The following usage of the path operator in batch-parameter
+substitution is invalid: %~q1
+
+
+For valid formats type CALL /? or FOR /?
+The syntax of the command is incorrect.
+
+#exit 255

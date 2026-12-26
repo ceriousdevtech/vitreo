@@ -22,11 +22,11 @@
     [[nodiscard]] GuestAddr create_buffer(
         GuestAddr device_owner, const BufferDesc& desc,
         const void* initial_data,
-        std::unique_ptr<graphics::BackendBuffer> opened_backend = nullptr,
+        std::unique_ptr<::vitreo::graphics::BackendBuffer> opened_backend = nullptr,
         u64 opened_nonce = 0);
     /// The backend description of @p desc's storage, without the sharing and
     /// tiling fields create_buffer adds for those buffers.
-    [[nodiscard]] static graphics::BackendBufferDesc backend_buffer_desc(
+    [[nodiscard]] static ::vitreo::graphics::BackendBufferDesc backend_buffer_desc(
         const BufferDesc& desc);
     /// @p dimension is the D3D11_RESOURCE_DIMENSION the resource reports
     /// (TEXTURE1D resources are height-1 2D textures here): shared storage
@@ -36,9 +36,9 @@
         GuestAddr device_owner, const Texture2DDesc& desc,
         const void* initial_data, u32 initial_row_pitch,
         GuestAddr swap_chain_owner = 0,
-        std::unique_ptr<graphics::BackendTexture2D> opened_backend = nullptr,
+        std::unique_ptr<::vitreo::graphics::BackendTexture2D> opened_backend = nullptr,
         u32 dimension = 3,
-        std::shared_ptr<graphics::BackendSharedMemory> opened_memory =
+        std::shared_ptr<::vitreo::graphics::BackendSharedMemory> opened_memory =
             nullptr,
         u64 opened_nonce = 0);
     [[nodiscard]] GuestAddr create_render_target_view(
@@ -61,7 +61,7 @@
         GuestAddr device_owner, GuestAddr buffer_address, u32 format,
         u32 view_dimension, u32 first_element, u32 num_elements,
         u32 element_bytes,
-        std::shared_ptr<graphics::BackendTextureBuffer> texture_buffer = {});
+        std::shared_ptr<::vitreo::graphics::BackendTextureBuffer> texture_buffer = {});
 
     [[nodiscard]] GuestAddr create_unordered_access_view(
         GuestAddr device_owner, GuestAddr texture, u32 format,
@@ -74,7 +74,7 @@
         GuestAddr device_owner, GuestAddr buffer_address, u32 format,
         u32 view_dimension, u32 first_element, u32 num_elements,
         u32 element_bytes, u32 buffer_flags,
-        std::shared_ptr<graphics::BackendTextureBuffer> texture_buffer = {});
+        std::shared_ptr<::vitreo::graphics::BackendTextureBuffer> texture_buffer = {});
     /// Apply one `pUAVInitialCounts` entry to a bound view.
     ///
     /// Learn (CSSetUnorderedAccessViews): the value is "only relevant for UAVs
@@ -104,16 +104,9 @@
     // (W slices are not subresources), the whole buffer for a buffer, and per
     // plane for a depth-stencil texture.
 
-    /// The subresources one binding covers. `resource` 0 overlaps nothing.
-    struct BoundSubresources {
-        GuestAddr resource{0};
-        u32 first_mip{0};
-        u32 mip_count{0};
-        u32 first_slice{0};
-        u32 slice_count{0};
-        /// kPlaneDepthOrColour and/or kPlaneStencil.
-        u32 planes{0};
-    };
+    // BoundSubresources (the subresources one binding covers) is declared
+    // with the context records (d3d11_manager_state_records.inc), whose
+    // bind-hazard memo holds them.
     static constexpr u32 kPlaneDepthOrColour = 1u;
     static constexpr u32 kPlaneStencil = 2u;
     /// Output bind points, for unbind_outputs_overlapping.

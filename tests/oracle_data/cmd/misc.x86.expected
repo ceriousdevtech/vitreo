@@ -1,0 +1,50 @@
+#stdout 486
+
+Microsoft Windows [Version 10.0.26200.9974]
+el=0
+VERIFY is off.
+VERIFY is on.
+el=1
+VERIFY is off.
+el=0
+el=0
+clssize=1
+PATH=C:\one;C:\two
+PATH=C:\three
+[C:\three]
+PATH=(null)
+el=0
+[$P$G]
+[x$Gy]
+[]
+after comments
+Press any key to continue . . . 
+
+el=0
+Press any key to continue . . . 
+el=0
+el=1
+el=1
+el=1
+el=0
+el=0
+[] []
+random ok
+[]
+[2]
+[0]
+[SysWOW64\]
+[]
+[000000FF] []
+[00000041] [A]
+[C:\vcmdprobe\work\misc]
+el=0
+emptysize=0
+nul2size=0
+el=0
+
+#stderr 54
+An incorrect parameter was
+entered for the command.
+
+#exit 0

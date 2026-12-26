@@ -4,17 +4,16 @@
 ///
 /// ProfileApiReplay runs tools/oracle_probe/profile_api_probe.cpp's exact call
 /// sequence through the Vitreo exports (x86 stdcall and x64 fastcall argument
-/// layouts), prints every line the probe prints in the probe's format, and
-/// compares the whole output with tests/oracle_data/profile_api_probe.<arch>.expected
-/// (Windows 11). Three probe rows are access violations on Windows; Vitreo
-/// fails them with 0 / ERROR_INVALID_PARAMETER instead (documented in
-/// .docs/contracts/kernel32.md § Profile (INI) files), and the replay checks
-/// that answer before printing the native row.
+/// layouts), prints every line the probe prints in the probe's format, and compares
+/// the whole output with tests/oracle_data/profile_api_probe.<arch>.expected (Windows
+/// 11). Three probe rows are access violations on Windows; Vitreo fails them with 0 /
+/// ERROR_INVALID_PARAMETER instead, and the replay checks that answer before printing
+/// the native row.
 
 #include "kernel32_cpuz_fixture.hpp"
 
 #include <capsule/vfs/host_filesystem.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 
 #include <chrono>
 #include <cstdarg>

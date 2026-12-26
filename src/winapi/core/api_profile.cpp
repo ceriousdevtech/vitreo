@@ -3,6 +3,7 @@
 
 #include <winapi/core/api_profile.hpp>
 #include <winapi/core/thunk_registry.hpp>
+#include <winapi/core/winapi_core_switches.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -44,7 +45,7 @@ std::atomic<u64> g_next_secs{0};
 
 double secs_interval() {
     static const double v = [] {
-        const char* e = std::getenv("VITREO_API_PROFILE_SECS");
+        const char* e = switches::winapi_core::api_profile_secs.c_str();
         const double d = e != nullptr ? std::atof(e) : 0.0;
         return d > 0.0 ? d : 5.0;
     }();
@@ -52,18 +53,14 @@ double secs_interval() {
 }
 
 u64 dump_every() {
-    static const u64 v = [] {
-        const char* e = std::getenv("VITREO_API_PROFILE_EVERY");
-        const u64 n = e != nullptr ? std::strtoull(e, nullptr, 10) : 0;
-        return n != 0 ? n : 2000000ull;
-    }();
-    return v;
+    const u64 n = switches::winapi_core::api_profile_every.value();
+    return n != 0 ? n : 2000000ull;
 }
 
 } // namespace
 
 bool enabled() noexcept {
-    static const bool on = std::getenv("VITREO_API_PROFILE") != nullptr;
+    static const bool on = switches::winapi_core::api_profile.enabled();
     return on;
 }
 

@@ -12,7 +12,7 @@
 
 #include <vitreo/common.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline winmm {
 
 namespace mmio_sdk {
 constexpr u32 MMIOERR_BASE = 256;
@@ -135,4 +135,4 @@ constexpr AuxCapsLayout auxcaps_layout{48, 80};
     return is_64bit ? mmioinfo_layout_64 : mmioinfo_layout_32;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winmm

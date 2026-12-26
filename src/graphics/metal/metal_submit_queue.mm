@@ -11,7 +11,10 @@
 #include <cstdlib>
 #include <pthread.h>
 #include <cmath>
+#include "graphics/metal/graphics_metal_switches.hpp"
+#include "core/base/profile_switches.hpp"
 #include "graphics/metal/metal_submit_queue.hpp"
+#include "graphics/contracts/present_pacing.hpp"
 #include "graphics/metal/metal_submit_queue_internal.hpp"
 #include "graphics/metal/metal_tiled.hpp"
 #include "graphics/metal/metal_shared_resource.hpp"
@@ -33,8 +36,11 @@
 #include <cstring>
 #include <iterator>
 #include <utility>
+#include "core/base/status_log.hpp"
 
 namespace vitreo::graphics {
+
+namespace trace = ::vitreo::diagnostics::wait_trace;
 
 namespace {
 // VITREO_LONG_WAITS (see winapi log_long_wait): host-side blocks over the
@@ -42,9 +48,8 @@ namespace {
 inline void log_long_host_wait(const char* what,
                                std::chrono::steady_clock::time_point t0) {
     static const long long threshold_ns = [] {
-        const char* e = std::getenv("VITREO_LONG_WAITS");
-        if (e == nullptr) return -1LL;
-        const long ms = std::strtol(e, nullptr, 10);
+        if (!switches::profile::long_waits.is_present()) return -1LL;
+        const long ms = static_cast<long>(switches::profile::long_waits.value_i64());
         return static_cast<long long>(ms > 1 ? ms : 20) * 1000000LL;
     }();
     if (threshold_ns < 0) return;
@@ -61,6 +66,14 @@ inline void log_long_host_wait(const char* what,
 thread_local std::vector<MetalSubmitQueue::Op>* MetalSubmitQueue::t_capture =
     nullptr;
 thread_local MetalSubmitQueue::CommandListId MetalSubmitQueue::t_capture_id = 0;
+thread_local std::vector<MetalSubmitQueue::CaptureReloc>*
+    MetalSubmitQueue::t_capture_relocs = nullptr;
+thread_local std::vector<MetalSubmitQueue::CaptureReloc>
+    MetalSubmitQueue::t_pending_relocs;
+thread_local MetalSubmitQueue::CaptureArena* MetalSubmitQueue::t_capture_arena =
+    nullptr;
+thread_local const char* MetalSubmitQueue::t_relocate_failure = nullptr;
+thread_local u32 MetalSubmitQueue::t_relocated_draws = 0;
 thread_local u64 MetalSubmitQueue::t_recorded_generation = 0;
 thread_local MetalSubmitQueue* MetalSubmitQueue::t_immediate = nullptr;
 
@@ -70,20 +83,49 @@ std::atomic<MetalSubmitQueue::AppendHook> g_append_hook{nullptr};
 std::atomic<void*> g_append_hook_context{nullptr};
 }  // namespace
 
-void MetalSubmitQueue::append(Op&& op) {
+void MetalSubmitQueue::append(Op&& op, bool pool_shared_access) {
     // Capture is per thread and needs no lock: begin_capture handed this thread a
     // stable vector address, and no other thread appends to it.
     if (t_capture != nullptr) {
+        if (t_capture_relocs != nullptr) {
+            // Relocated capture: a Draw takes the relocations its resolution
+            // noted; only a render pass and its draws can be relocated.
+            if (op.kind == OpKind::Draw) {
+                const u32 index = static_cast<u32>(t_capture->size());
+                for (CaptureReloc& reloc : t_pending_relocs) {
+                    reloc.op = index;
+                    t_capture_relocs->push_back(std::move(reloc));
+                }
+                ++t_relocated_draws;
+            } else if (op.kind != OpKind::BeginPass &&
+                       op.kind != OpKind::EndPass) {
+                fail_relocated_capture(
+                    "an operation other than a render pass and its draws");
+            }
+            t_pending_relocs.clear();
+        }
         t_capture->push_back(std::move(op));
         t_recorded_generation = 0;  // runs when the list is executed
         return;
     }
+    // Ordinary recording needs no Objective-C temporaries for a counter-only
+    // dispatch. Shared-resource pulls can touch Metal state, so keep their
+    // pool even when assembly skipped its own.
+    const auto sync_shared = [&] {
+        if (!pool_shared_access) {
+            note_shared_access(op);
+        } else if (!MetalSharedRegistry::instance().empty()) {
+            @autoreleasepool {
+                note_shared_access(op);
+            }
+        }
+    };
     if (immediate_on_this_thread()) {
-        note_shared_access(op);
+        sync_shared();
         encode_immediate(std::move(op));
         return;
     }
-    note_shared_access(op);
+    sync_shared();
     const OpKind kind = op.kind;
     {
         std::lock_guard<std::mutex> lock(m_mu);
@@ -99,10 +141,17 @@ void MetalSubmitQueue::append(Op&& op) {
     }
     if (const auto hook = g_append_hook.load(std::memory_order_acquire))
         [[unlikely]] {
-        hook(kind == OpKind::DownloadTexture ? TestAppendKind::DownloadTexture
-             : kind == OpKind::CopyBuffer    ? TestAppendKind::CopyBuffer
-                                             : TestAppendKind::Other,
-             g_append_hook_context.load(std::memory_order_acquire));
+        const auto invoke_hook = [&] {
+            hook(kind == OpKind::DownloadTexture ? TestAppendKind::DownloadTexture
+                 : kind == OpKind::CopyBuffer    ? TestAppendKind::CopyBuffer
+                                                 : TestAppendKind::Other,
+                 g_append_hook_context.load(std::memory_order_acquire));
+        };
+        if (pool_shared_access) {
+            @autoreleasepool { invoke_hook(); }
+        } else {
+            invoke_hook();
+        }
     }
 }
 
@@ -152,7 +201,7 @@ void MetalSubmitQueue::note_shared_access(const Op& op) {
                 shared.note_written_buffer(op.draw->vertex_buffers[i]);
             }
         }
-        for (void* resource : op.draw->resident) {
+        for (void* resource : op.draw->residency()) {
             shared.note_written_resource(resource);
         }
         break;
@@ -192,11 +241,12 @@ void MetalSubmitQueue::note_shared_access(const Op& op) {
 
 MetalSubmitQueue::MetalSubmitQueue() {
     m_thread = std::thread([this] { thread_main(); });
-    std::fprintf(stderr, "[metal] command stream started\n");
+    VITREO_LOG("[metal] command stream started\n");
 }
 
 MetalSubmitQueue::~MetalSubmitQueue() {
     shutdown();
+    clamp_arena_clear();
     // The process-wide queue is leaked (instance()), so this runs only for
     // a queue that is really destroyed; its push chunks go with it.
     std::lock_guard<std::mutex> lock(m_mu);
@@ -207,11 +257,31 @@ MetalSubmitQueue::~MetalSubmitQueue() {
 
 void MetalSubmitQueue::signal_gpu_gen(u64 gen) {
     std::lock_guard<std::mutex> lock(m_mu);
+    while (!m_host_only_ranges.empty() && m_host_only_ranges.front().first - 1 <= gen) {
+        gen = std::max(gen, m_host_only_ranges.front().last);
+        m_host_only_ranges.pop_front();
+    }
     if (gen > m_gpu_gen) {
         m_gpu_gen = gen;
         m_gpu_gen_published.store(gen, std::memory_order_release);
     }
+    if (trace::on()) [[unlikely]] trace::signalled(&m_gpu_gen);
     m_cv.notify_all();
+}
+
+void MetalSubmitQueue::retire_host_only_list(u64 gen) {
+    std::lock_guard<std::mutex> lock(m_mu);
+    if (m_gpu_gen >= gen - 1) {
+        if (m_gpu_gen < gen) {
+            m_gpu_gen = gen;
+            m_gpu_gen_published.store(gen, std::memory_order_release);
+            m_cv.notify_all();
+        }
+    } else if (!m_host_only_ranges.empty() && m_host_only_ranges.back().last == gen - 1) {
+        m_host_only_ranges.back().last = gen;
+    } else {
+        m_host_only_ranges.push_back({gen, gen});
+    }
 }
 
 u64 MetalSubmitQueue::recording_generation() {
@@ -266,7 +336,12 @@ void MetalSubmitQueue::wait_encoded() {
 bool MetalSubmitQueue::submit_blocked_locked(bool present) const noexcept {
     if (m_pending.size() >= kMaxPendingLists) return true;
     if (m_submit_gen - m_gpu_gen >= kMaxListsInFlight) return true;
-    return present && m_present_gens[m_present_slot] > m_gpu_gen;
+    if (!present) return false;
+    const u64 latency =
+        graphics::g_present_frame_latency.load(std::memory_order_relaxed);
+    if (m_present_count < latency) return false;
+    return m_present_gens[(m_present_count - latency) % kMaxPresentLatency] >
+           m_gpu_gen;
 }
 
 bool MetalSubmitQueue::submit_would_block() {
@@ -281,11 +356,9 @@ u64 MetalSubmitQueue::submit() {
         return m_submit_gen_published.load(std::memory_order_acquire);
     }
     std::unique_lock<std::mutex> lock(m_mu);
-    if (m_running.load(std::memory_order_acquire) && m_recording.empty()) {
-        static const bool empty_submit_fast = [] {
-            const char* value = std::getenv("VITREO_METAL_EMPTY_SUBMIT");
-            return value == nullptr || value[0] != '0';
-        }();
+    if (m_running.load(std::memory_order_acquire) && m_recording.empty() &&
+        m_prologue.empty()) {
+        const bool empty_submit_fast = switches::graphics_metal::metal_empty_submit.enabled();
         if (empty_submit_fast && !diagnostics::ab_cycle_off("metal-empty-submit")) {
             // Folding can owe an EndPass even when no operation is apparent.
             // Settle it before deciding there is nothing to submit. No new
@@ -300,15 +373,28 @@ u64 MetalSubmitQueue::submit() {
     // with a GPU that was idle ~60% of the time. The DISCARD and constant pools recycle
     // on GPU completion (completed_generation()), not on list counts, so
     // only the Present list needs to throttle -- by frames.
-    const bool present = m_recording_has_present;
+    bool present = m_recording_has_present;
     const auto throttle_t0 = std::chrono::steady_clock::now();
     const bool throttled = submit_blocked_locked(present);
     // Diagnostics distinguish encoder backlog, GPU-list capacity and frame
     // latency. These are backpressure waits, not submission acknowledgments.
     const unsigned initial_reason = m_pending.size() >= kMaxPendingLists ? 0u
         : m_submit_gen - m_gpu_gen >= kMaxListsInFlight ? 1u : 2u;
+    // A frame-throttled Present gives up the frontend's API locks while it
+    // waits (present_pacing.hpp). Taken back without m_mu held: the lock
+    // order is API locks, then m_mu.
+    const graphics::PresentWaitUnlock* unlocker =
+        present ? graphics::t_present_wait_unlock : nullptr;
+    bool released = false;
     while (m_running.load(std::memory_order_acquire) &&
            submit_blocked_locked(present)) {
+        if (unlocker != nullptr && !released) {
+            lock.unlock();
+            unlocker->release(unlocker->context);
+            released = true;
+            lock.lock();
+            continue;
+        }
         if (pthread_main_np() != 0) {
             lock.unlock();
             CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.0, true);
@@ -319,14 +405,23 @@ u64 MetalSubmitQueue::submit() {
             m_cv.wait_for(lock, std::chrono::milliseconds(1));
         }
     }
+    if (released) {
+        lock.unlock();
+        unlocker->reacquire(unlocker->context);
+        lock.lock();
+        // Another thread may have submitted the Present meanwhile (a flush
+        // takes the whole recording); what is recorded now is judged anew.
+        present = m_recording_has_present;
+        while (m_running.load(std::memory_order_acquire) &&
+               submit_blocked_locked(present)) {
+            m_cv.wait_for(lock, std::chrono::milliseconds(1));
+        }
+    }
     if (throttled) {
         log_long_host_wait(present ? "metal-present-throttle" : "metal-submit-throttle",
                            throttle_t0);
     }
-    static const bool profile_submits = [] {
-        const char* value = std::getenv("VITREO_METAL_SUBMIT_PROFILE");
-        return value != nullptr && value[0] != '\0' && value[0] != '0';
-    }();
+    const bool profile_submits = switches::graphics_metal::metal_submit_profile.enabled();
     if (throttled && profile_submits) {
         struct Stats {
             std::chrono::steady_clock::time_point since{};
@@ -353,6 +448,10 @@ u64 MetalSubmitQueue::submit() {
     // it is a reopened pass still open, as the unfolded list would end).
     fold_settle_locked();
     if (!m_running.load(std::memory_order_acquire)) {
+        for (Op& op : m_prologue) {
+            release_op(op);
+        }
+        m_prologue.clear();
         for (Op& op : m_recording) {
             release_op(op);
         }
@@ -360,6 +459,14 @@ u64 MetalSubmitQueue::submit() {
         recycle_push_arena_locked(m_recording_arena);
         m_recording_has_present = false;
         return m_submit_gen;
+    }
+    if (!m_prologue.empty()) {
+        // An insertion at the front of a deque leaves references to its
+        // elements valid (the pass-fold state keeps one).
+        m_recording.insert(m_recording.begin(),
+                           std::make_move_iterator(m_prologue.begin()),
+                           std::make_move_iterator(m_prologue.end()));
+        m_prologue.clear();
     }
     if (m_recording.empty()) {
         return m_submit_gen;
@@ -373,13 +480,14 @@ u64 MetalSubmitQueue::submit() {
         break_delta_chain_locked();
     }
     // The push blocks go with the ops that point into them.
+    if (trace::on()) [[unlikely]] trace::signalled(&m_pending);
     m_pending.push_back(PendingList{std::move(m_recording), m_submit_gen,
                                     std::move(m_recording_arena)});
     m_recording.clear();  // moved from: valid, now explicitly empty
     m_recording_arena = PushArena{};
     if (present) {
-        m_present_gens[m_present_slot] = m_submit_gen;
-        m_present_slot = (m_present_slot + 1) % kPresentLatency;
+        m_present_gens[m_present_count % kMaxPresentLatency] = m_submit_gen;
+        ++m_present_count;
         m_recording_has_present = false;
     }
     m_cv.notify_all();
@@ -391,6 +499,7 @@ bool MetalSubmitQueue::wait_for_generation(u64 generation) {
         if (completed_generation() >= generation) return true;
         return wait_immediate(generation);
     }
+    const trace::Reason why(trace::Kind::GpuDone, generation, reinterpret_cast<u64>(&m_gpu_gen));
     std::unique_lock<std::mutex> lock(m_mu);
     const auto done = [this, generation] {
         return m_gpu_gen >= generation ||
@@ -448,9 +557,16 @@ void MetalSubmitQueue::shutdown() {
 }
 
 void MetalSubmitQueue::thread_main() {
-    // Not Present-skip; scheduling only so guest CPU can compete during
-    // vsync-off load storms.
-    pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
+    // Scheduling only. The thread runs no guest code and idles more than
+    // half of a frame, but the GPU and every fence a guest waits on sit
+    // behind it, so it runs at USER_INTERACTIVE (P-cores first, ahead of
+    // guest threads at USER_INITIATED). VITREO_METAL_ENCODE_QOS=0 restores
+    // USER_INITIATED.
+    pthread_set_qos_class_self_np(
+        switches::graphics_metal::metal_encode_thread_qos.enabled()
+            ? QOS_CLASS_USER_INTERACTIVE
+            : QOS_CLASS_USER_INITIATED,
+        0);
     for (;;) {
         std::unique_lock<std::mutex> native(m_native_mutex, std::defer_lock);
         OpList ops;
@@ -458,6 +574,7 @@ void MetalSubmitQueue::thread_main() {
         // push-intern: the list's push blocks, given back once it is encoded.
         PushArena arena;
         {
+            const trace::Reason why(trace::Kind::MetalQueue, 1, reinterpret_cast<u64>(&m_pending));
             std::unique_lock<std::mutex> lock(m_mu);
             m_cv.wait(lock, [&] {
                 return !m_pending.empty() ||
@@ -480,16 +597,29 @@ void MetalSubmitQueue::thread_main() {
                 fold_reset_locked();
                 return;
             }
+            if (m_pending.front().is_block) {
+                // A spliced command list goes to an encode lane: reserve its
+                // place on the Metal queue here, in stream order, and go on
+                // to the next list (metal_submit_queue_lanes.mm).
+                std::vector<Op> block = std::move(m_pending.front().block);
+                const u64 block_gen = m_pending.front().gen;
+                std::shared_ptr<void> keep = std::move(m_pending.front().keep);
+                std::shared_ptr<SpliceWork> work =
+                    std::move(m_pending.front().work);
+                m_pending.pop_front();
+                m_cv.notify_all();  // a submit() waiting for queue room
+                lock.unlock();
+                dispatch_block(std::move(block), block_gen, std::move(keep),
+                               std::move(work));
+                continue;
+            }
             ops = std::move(m_pending.front().ops);
             gpu_gen = m_pending.front().gen;
             arena = std::move(m_pending.front().arena);
             m_pending.pop_front();
             // Optional queue-depth evidence uses the lock already held for
             // this pop; unset adds no counters, atomics or extra locking.
-            static const bool depth_diag = [] {
-                const char* value = std::getenv("VITREO_COMPUTE_BATCH_DIAG");
-                return value != nullptr && value[0] == '1';
-            }();
+            const bool depth_diag = switches::graphics_metal::compute_batch_diag.enabled();
             if (depth_diag) {
                 struct Counts { u64 lists{0}, with_pending{0}; usize max_pending{0}; };
                 static thread_local Counts counts;
@@ -512,6 +642,10 @@ void MetalSubmitQueue::thread_main() {
         // with the ops below, outside the lock.
         std::vector<void*> releases = std::move(arena.releases);
         arena.releases.clear();
+        // The same for the arenas of the command lists in it: the last one to
+        // let go of an arena releases every handle the list's draws used.
+        std::vector<std::shared_ptr<void>> kept = std::move(arena.keep);
+        arena.keep.clear();
 
         {
             std::lock_guard<std::mutex> lock(m_mu);
@@ -529,10 +663,16 @@ void MetalSubmitQueue::thread_main() {
             m_cv.notify_all();
         }
 
-        for (Op& op : ops) {
-            release_op(op);
+        {
+            // The list's own blocks too go back to the threads that record.
+            const BlockRecycler::GiveBatch batch;
+            OpList encoded = std::move(ops);
+            for (Op& op : encoded) {
+                release_op(op);
+            }
+            encoded.clear();
+            kept.clear();
         }
-        ops.clear();
         for (void* handle : releases) release_draw_handle(handle);
     }
 }

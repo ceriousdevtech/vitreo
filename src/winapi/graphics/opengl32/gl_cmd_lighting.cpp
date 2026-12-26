@@ -5,7 +5,7 @@
 
 #include "gl_cmd_internal.hpp"
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 namespace detail {
 

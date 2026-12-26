@@ -1,0 +1,8 @@
+#stdout 8
+before
+
+#stderr 102
+C:\vvbsprobe\scripts\err_uncaught_div.vbs(2, 1) Microsoft VBScript runtime error: Division by zero
+
+
+#exit 0

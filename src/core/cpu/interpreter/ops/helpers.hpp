@@ -83,6 +83,40 @@ void write_register(
            type == OperandType::Reg128 || type == OperandType::RegSeg;
 }
 
+/// The flag state a flag writer can change: RFLAGS, the lazy record and its
+/// overlays, and the carried NZCV. An x86 fault commits nothing, so a
+/// read-modify-write whose operand access faults after it has already
+/// updated flags restores this before raising.
+class SavedFlagState {
+public:
+    explicit SavedFlagState(const CpuState& cpu) noexcept
+        : m_rflags(cpu.flags.rflags), m_flag_src(cpu.flag_src),
+          m_flag_dst(cpu.flag_dst), m_nzcv_bits(cpu.nzcv_bits),
+          m_flag_op(cpu.flag_op), m_cf_overlay(cpu.cf_overlay),
+          m_of_overlay(cpu.of_overlay), m_nzcv_kind(cpu.nzcv_kind) {}
+
+    void restore(CpuState& cpu) const noexcept {
+        cpu.flags.rflags = m_rflags;
+        cpu.flag_src = m_flag_src;
+        cpu.flag_dst = m_flag_dst;
+        cpu.nzcv_bits = m_nzcv_bits;
+        cpu.flag_op = m_flag_op;
+        cpu.cf_overlay = m_cf_overlay;
+        cpu.of_overlay = m_of_overlay;
+        cpu.nzcv_kind = m_nzcv_kind;
+    }
+
+private:
+    u64 m_rflags;
+    u64 m_flag_src;
+    u64 m_flag_dst;
+    u32 m_nzcv_bits;
+    CpuState::FlagOp m_flag_op;
+    u8 m_cf_overlay;
+    u8 m_of_overlay;
+    u8 m_nzcv_kind;
+};
+
 /// Check if operand type is memory
 [[nodiscard]] constexpr bool is_mem_type(OperandType type) noexcept {
     return type == OperandType::Mem8 || type == OperandType::Mem16 ||

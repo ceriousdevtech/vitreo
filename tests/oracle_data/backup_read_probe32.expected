@@ -1,0 +1,162 @@
+== x86
+-- walk
+plain_nosec call=01 ret=00000001 err=0000dead got=00000017 ctx_nonzero=1
+plain_nosec call=02 ret=00000001 err=00000005 got=00000000 ctx_nonzero=1
+plain_nosec stream off=0000 id=00000001 attr=00000000 size=00000003 namesize=00000000 hex=616263
+plain_nosec next end=0017
+plain_nosec total=00000017
+plain_nosec file_pointer=00000003
+plain_nosec abort ret=00000001 err=00000005 got=cccccccc ctx_after=1
+plain_sec call=01 ret=00000001 err=0000dead got=000000c3 ctx_nonzero=1
+plain_sec call=02 ret=00000001 err=00000005 got=00000000 ctx_nonzero=1
+plain_sec stream off=0000 id=00000003 attr=00000002 size=00000098 namesize=00000000 sd_rev=01 sd_ctrl=8004
+plain_sec next end=00ac
+plain_sec stream off=00ac id=00000001 attr=00000000 size=00000003 namesize=00000000 hex=616263
+plain_sec next end=00c3
+plain_sec total=000000c3
+plain_sec file_pointer=00000003
+plain_sec abort ret=00000001 err=00000005 got=cccccccc ctx_after=1
+plain_sec_readcontrol call=01 ret=00000001 err=0000dead got=000000c3 ctx_nonzero=1
+plain_sec_readcontrol call=02 ret=00000001 err=00000005 got=00000000 ctx_nonzero=1
+plain_sec_readcontrol stream off=0000 id=00000003 attr=00000002 size=00000098 namesize=00000000 sd_rev=01 sd_ctrl=8004
+plain_sec_readcontrol next end=00ac
+plain_sec_readcontrol stream off=00ac id=00000001 attr=00000000 size=00000003 namesize=00000000 hex=616263
+plain_sec_readcontrol next end=00c3
+plain_sec_readcontrol total=000000c3
+plain_sec_readcontrol file_pointer=00000003
+plain_sec_readcontrol abort ret=00000001 err=00000005 got=cccccccc ctx_after=1
+ads_nosec call=01 ret=00000001 err=0000dead got=00000049 ctx_nonzero=1
+ads_nosec call=02 ret=00000001 err=00000005 got=00000000 ctx_nonzero=1
+ads_nosec stream off=0000 id=00000001 attr=00000000 size=0000000a namesize=00000000 hex=30313233343536373839
+ads_nosec next end=001e
+ads_nosec stream off=001e id=00000004 attr=00000000 size=00000003 namesize=00000014 name=:alt:$DATA?????? hex=414c54
+ads_nosec next end=0049
+ads_nosec total=00000049
+ads_nosec file_pointer=0000000a
+ads_nosec abort ret=00000001 err=00000005 got=cccccccc ctx_after=1
+empty_nosec call=01 ret=00000001 err=00000005 got=00000000 ctx_nonzero=1
+empty_nosec total=00000000
+empty_nosec file_pointer=00000000
+empty_nosec abort ret=00000001 err=00000005 got=cccccccc ctx_after=1
+empty_sec call=01 ret=00000001 err=0000dead got=000000ac ctx_nonzero=1
+empty_sec call=02 ret=00000001 err=00000005 got=00000000 ctx_nonzero=1
+empty_sec stream off=0000 id=00000003 attr=00000002 size=00000098 namesize=00000000 sd_rev=01 sd_ctrl=8004
+empty_sec next end=00ac
+empty_sec total=000000ac
+empty_sec file_pointer=00000000
+empty_sec abort ret=00000001 err=00000005 got=cccccccc ctx_after=1
+dir_nosec call=01 ret=00000001 err=00000005 got=00000000 ctx_nonzero=1
+dir_nosec total=00000000
+dir_nosec file_pointer=00000000
+dir_nosec abort ret=00000001 err=00000005 got=cccccccc ctx_after=1
+dir_sec call=01 ret=00000001 err=0000dead got=000000ac ctx_nonzero=1
+dir_sec call=02 ret=00000001 err=00000005 got=00000000 ctx_nonzero=1
+dir_sec stream off=0000 id=00000003 attr=00000002 size=00000098 namesize=00000000 sd_rev=01 sd_ctrl=8004
+dir_sec next end=00ac
+dir_sec total=000000ac
+dir_sec file_pointer=00000000
+dir_sec abort ret=00000001 err=00000005 got=cccccccc ctx_after=1
+big_nosec call=01 ret=00000001 err=0000dead got=0000139c ctx_nonzero=1
+big_nosec call=02 ret=00000001 err=00000005 got=00000000 ctx_nonzero=1
+big_nosec stream off=0000 id=00000001 attr=00000000 size=00001388 namesize=00000000 hex=6162636465666768696a6b6c6d6e6f707172737475767778797a616263646566
+big_nosec next end=139c
+big_nosec total=0000139c
+big_nosec file_pointer=00001388
+big_nosec abort ret=00000001 err=00000005 got=cccccccc ctx_after=1
+plain_pointer2 call=01 ret=00000001 err=0000dead got=00000017 ctx_nonzero=1
+plain_pointer2 call=02 ret=00000001 err=00000005 got=00000000 ctx_nonzero=1
+plain_pointer2 stream off=0000 id=00000001 attr=00000000 size=00000003 namesize=00000000 hex=616263
+plain_pointer2 next end=0017
+plain_pointer2 total=00000017
+plain_pointer2 file_pointer=00000003
+plain_pointer2 abort ret=00000001 err=00000005 got=cccccccc ctx_after=1
+-- chunked
+plain chunk=0001 call=01 ret=00000001 err=0000dead got=00000001 hex=01
+plain chunk=0001 call=02 ret=00000001 err=0000dead got=00000001 hex=00
+plain chunk=0001 call=03 ret=00000001 err=0000dead got=00000001 hex=00
+plain chunk=0001 call=04 ret=00000001 err=0000dead got=00000001 hex=00
+plain chunk=0001 call=05 ret=00000001 err=0000dead got=00000001 hex=00
+plain chunk=0001 call=06 ret=00000001 err=0000dead got=00000001 hex=00
+plain chunk=0001 call=07 ret=00000001 err=0000dead got=00000001 hex=00
+plain chunk=0001 call=08 ret=00000001 err=0000dead got=00000001 hex=00
+plain chunk=0001 call=09 ret=00000001 err=0000dead got=00000001 hex=03
+plain chunk=0001 call=0a ret=00000001 err=0000dead got=00000001 hex=00
+plain chunk=0001 call=0b ret=00000001 err=0000dead got=00000001 hex=00
+plain chunk=0001 call=0c ret=00000001 err=0000dead got=00000001 hex=00
+plain chunk=0001 call=0d ret=00000001 err=0000dead got=00000001 hex=00
+plain chunk=0001 call=0e ret=00000001 err=0000dead got=00000001 hex=00
+plain chunk=0001 call=0f ret=00000001 err=0000dead got=00000001 hex=00
+plain chunk=0001 call=10 ret=00000001 err=0000dead got=00000001 hex=00
+plain chunk=0001 call=11 ret=00000001 err=0000dead got=00000001 hex=00
+plain chunk=0001 call=12 ret=00000001 err=0000dead got=00000001 hex=00
+plain chunk=0001 call=13 ret=00000001 err=0000dead got=00000001 hex=00
+plain chunk=0001 call=14 ret=00000001 err=0000dead got=00000001 hex=00
+plain chunk=0001 call=15 ret=00000001 err=0000dead got=00000001 hex=61
+plain chunk=0001 call=16 ret=00000001 err=0000dead got=00000001 hex=62
+plain chunk=0001 call=17 ret=00000001 err=0000dead got=00000001 hex=63
+plain chunk=0001 call=18 ret=00000001 err=00000005 got=00000000 hex=
+plain chunk=0007 call=01 ret=00000001 err=0000dead got=00000007 hex=01000000000000
+plain chunk=0007 call=02 ret=00000001 err=0000dead got=00000007 hex=00030000000000
+plain chunk=0007 call=03 ret=00000001 err=0000dead got=00000007 hex=00000000000061
+plain chunk=0007 call=04 ret=00000001 err=0000dead got=00000002 hex=6263
+plain chunk=0007 call=05 ret=00000001 err=00000005 got=00000000 hex=
+plain chunk=0013 call=01 ret=00000001 err=0000dead got=00000013 hex=01000000000000000300000000000000000000
+plain chunk=0013 call=02 ret=00000001 err=0000dead got=00000004 hex=00616263
+plain chunk=0013 call=03 ret=00000001 err=00000005 got=00000000 hex=
+plain chunk=0014 call=01 ret=00000001 err=0000dead got=00000014 hex=0100000000000000030000000000000000000000
+plain chunk=0014 call=02 ret=00000001 err=0000dead got=00000003 hex=616263
+plain chunk=0014 call=03 ret=00000001 err=00000005 got=00000000 hex=
+plain chunk=0015 call=01 ret=00000001 err=0000dead got=00000015 hex=010000000000000003000000000000000000000061
+plain chunk=0015 call=02 ret=00000001 err=0000dead got=00000002 hex=6263
+plain chunk=0015 call=03 ret=00000001 err=00000005 got=00000000 hex=
+plain chunk=0018 call=01 ret=00000001 err=0000dead got=00000017 hex=0100000000000000030000000000000000000000616263
+plain chunk=0018 call=02 ret=00000001 err=00000005 got=00000000 hex=
+plain chunk=0019 call=01 ret=00000001 err=0000dead got=00000017 hex=0100000000000000030000000000000000000000616263
+plain chunk=0019 call=02 ret=00000001 err=00000005 got=00000000 hex=
+plain chunk=1000 call=01 ret=00000001 err=0000dead got=00000017 hex=0100000000000000030000000000000000000000616263
+plain chunk=1000 call=02 ret=00000001 err=00000005 got=00000000 hex=
+ads chunk=000d call=01 ret=00000001 err=0000dead got=0000000d hex=01000000000000000a00000000
+ads chunk=000d call=02 ret=00000001 err=0000dead got=0000000d hex=00000000000000303132333435
+ads chunk=000d call=03 ret=00000001 err=0000dead got=0000000d hex=36373839040000000000000003
+ads chunk=000d call=04 ret=00000001 err=0000dead got=0000000d hex=00000000000000140000003a00
+ads chunk=000d call=05 ret=00000001 err=0000dead got=0000000d hex=61006c0074003a002400440041
+ads chunk=000d call=06 ret=00000001 err=0000dead got=00000008 hex=0054004100414c54
+ads chunk=000d call=07 ret=00000001 err=00000005 got=00000000 hex=
+empty chunk=0007 call=01 ret=00000001 err=00000005 got=00000000 hex=
+big chunk=03e8 call=01 ret=00000001 err=0000dead got=000003e8 hex=01000000000000008813000000000000000000006162636465666768696a6b6c6d6e6f707172737475767778797a6162636465666768696a6b6c6d6e6f707172
+big chunk=03e8 call=02 ret=00000001 err=0000dead got=000003e8 hex=737475767778797a6162636465666768696a6b6c6d6e6f707172737475767778797a6162636465666768696a6b6c6d6e6f707172737475767778797a61626364
+big chunk=03e8 call=03 ret=00000001 err=0000dead got=000003e8 hex=65666768696a6b6c6d6e6f707172737475767778797a6162636465666768696a6b6c6d6e6f707172737475767778797a6162636465666768696a6b6c6d6e6f70
+big chunk=03e8 call=04 ret=00000001 err=0000dead got=000003e8 hex=7172737475767778797a6162636465666768696a6b6c6d6e6f707172737475767778797a6162636465666768696a6b6c6d6e6f707172737475767778797a6162
+big chunk=03e8 call=05 ret=00000001 err=0000dead got=000003e8 hex=636465666768696a6b6c6d6e6f707172737475767778797a6162636465666768696a6b6c6d6e6f707172737475767778797a6162636465666768696a6b6c6d6e
+big chunk=03e8 call=06 ret=00000001 err=0000dead got=00000014 hex=6f707172737475767778797a6162636465666768
+big chunk=03e8 call=07 ret=00000001 err=00000005 got=00000000 hex=
+-- seek
+seek_before_any_read ret=00000000 err=0000dead lo=00000000 hi=00000000
+ctx_after_seek nonzero=0
+read_hdr20 ret=00000001 err=0000dead got=00000014 hex=01000000000000000a0000000000000000000000
+seek_in_data_3 ret=00000001 err=0000dead lo=00000003 hi=00000000
+read_after_seek_2 ret=00000001 err=0000dead got=00000002 hex=3334
+seek_past_end_100 ret=00000000 err=00000019 lo=00000005 hi=00000000
+read_after_overseek ret=00000001 err=0000dead got=0000002b hex=04000000000000000300000000000000140000003a0061006c0074003a0024004400410054004100414c54
+seek_after_ads_header ret=00000000 err=0000dead lo=00000000 hi=00000000
+read_rest ret=00000001 err=00000005 got=00000000 hex=
+seek_at_end ret=00000000 err=0000dead lo=00000000 hi=00000000
+read_end ret=00000001 err=0000dead got=00000000 hex=
+seek_hi ret=00000000 err=0000dead lo=00000000 hi=00000000
+read_hdr10 ret=00000001 err=0000dead got=0000000a hex=01000000000000000a00
+seek_mid_header ret=00000000 err=0000dead lo=00000000 hi=00000000
+read_after_mid_header_seek ret=00000001 err=0000dead got=0000003f hex=000000000000000000003031323334353637383904000000000000000300000000000000140000003a0061006c0074003a0024004400410054004100414c54
+read_hdr20b ret=00000001 err=0000dead got=00000014 hex=01000000000000000a0000000000000000000000
+seek_exact_rest_10 ret=00000001 err=0000dead lo=0000000a hi=00000000
+read_after_exact ret=00000001 err=0000dead got=0000002b hex=04000000000000000300000000000000140000003a0061006c0074003a0024004400410054004100414c54
+seek_zero ret=00000000 err=0000dead lo=00000000 hi=00000000
+seek_null_ctx_value ret=00000000 err=0000dead lo=00000000 hi=00000000
+-- errors
+null_handle ret=00000000 err=00000006 got=00000000 ctx=0
+invalid_handle ret=00000000 err=00000006 got=00000000 ctx=0
+event_handle ret=00000000 err=00000006 got=00000000 ctx=0
+attr_only_handle ret=00000000 err=00000005 got=00000014 ctx=1
+write_only_handle ret=00000000 err=00000005 got=00000014 ctx=1
+size0 ret=00000001 err=0000dead got=00000000 ctx=0
+after_size0 ret=00000001 err=0000dead got=00000017
+abort_null_ctx ret=00000001 err=0000dead got=cccccccc

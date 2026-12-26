@@ -6,11 +6,10 @@
 ///        COLOR_xxx + 1 class-brush convention all read this one table.
 ///
 /// Defaults are a default Windows 11 install, measured on Windows
-/// (tools/oracle_probe/sys_color_probe.expected), in the interactive session:
-/// a service session without visual styles answers D77800 for
-/// COLOR_MENUHILIGHT, a desktop session FF9933 (re-measured 2026-09-30). There used to be four
-/// hand-typed copies, mostly Windows 2000 "classic" values (BTNFACE C0C0C0,
-/// 3DSHADOW 808080) and one app-specific green APPWORKSPACE.
+/// (tools/oracle_probe/sys_color_probe.expected), in the interactive session: a service
+/// session without visual styles answers D77800 for COLOR_MENUHILIGHT, a desktop session
+/// FF9933 (re-measured). There used to be four hand-typed copies, mostly Windows 2000
+/// "classic" values (BTNFACE C0C0C0, 3DSHADOW 808080) and one app-specific green APPWORKSPACE.
 
 #include <vitreo/common.hpp>
 

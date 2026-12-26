@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — compile_locked's LOCK 8- and 16-bit forms: the r/m8 and
+// Vitreo JIT -- compile_locked's LOCK 8- and 16-bit forms: the r/m8 and
 // r/m16 ALU and unary ops, XADD/XCHG r/m8 and r/m16, and CMPXCHG r/m16.
 //
 // One family of compile_locked's opcode space, split out of
@@ -24,6 +24,9 @@ std::optional<bool> JitCompiler::compile_locked_narrow(
     const auto& op0 = instr.operands[0];
     const auto& op1 = instr.operands[1];
     const auto emit_locked_ea = [&](u8 dst_arm_reg, const MemoryOperand& mem) {
+        // The helper may raise, or hand the instruction to the interpreter:
+        // either names it by the RIP published here.
+        emit_publish_rip_for_raising_helper(dst_arm_reg);
         if (m_block_is_64bit) {
             emit_compute_ea64(dst_arm_reg, mem, next_rip);
         } else {
@@ -46,15 +49,15 @@ std::optional<bool> JitCompiler::compile_locked_narrow(
             instr.opcode == Opcode::AND_RM16_R16;
         if (is_reg_src) {
             emit_load_gpr16(REG_SCRATCH1, op1.reg);
-            emit(arm64::mov_w(10, REG_SCRATCH1));
+            emit(arm64::mov_w(kValueStage, REG_SCRATCH1));
         } else {
-            emit_mov_imm32(10, static_cast<u32>(op1.imm) & 0xffffu);
+            emit_mov_imm32(kValueStage, static_cast<u32>(op1.imm) & 0xffffu);
         }
         emit_locked_ea(REG_SCRATCH2, op0.mem);
         emit(arm64::mov_x(0, REG_CPU_STATE));
         emit(arm64::ldr_x_uoff(1, REG_JIT_CTX, JIT_CTX_OFF_MEMORY >> 3));
         emit(arm64::mov_x(2, REG_SCRATCH2));
-        emit(arm64::mov_w(3, 10));
+        emit(arm64::mov_w(3, kValueStage));
         u32 helper_off = JIT_CTX_OFF_LOCK_OR16;
         switch (instr.opcode) {
         case Opcode::AND_RM16_R16:
@@ -67,6 +70,7 @@ std::optional<bool> JitCompiler::compile_locked_narrow(
         }
         emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, helper_off >> 3));
         emit_helper_blr();
+        emit_exit_if_pending_raise();
         break;
     }
 
@@ -143,11 +147,11 @@ std::optional<bool> JitCompiler::compile_locked_narrow(
                 } else {
                     emit_load_gpr16(REG_SCRATCH1, op1.reg);
                 }
-                emit(arm64::mov_w(10, REG_SCRATCH1));
+                emit(arm64::mov_w(kValueStage, REG_SCRATCH1));
             } else if (is_immediate_operand(op1.type)) {
                 // The decoder sign-extends imm8 into op1.imm; truncate to the
                 // operand width (the helper truncates again).
-                emit_mov_imm32(10, static_cast<u32>(op1.imm) &
+                emit_mov_imm32(kValueStage, static_cast<u32>(op1.imm) &
                                        (byte ? 0xFFu : 0xFFFFu));
             } else {
                 return false;
@@ -158,12 +162,13 @@ std::optional<bool> JitCompiler::compile_locked_narrow(
         emit(arm64::ldr_x_uoff(1, REG_JIT_CTX, JIT_CTX_OFF_MEMORY >> 3));
         emit(arm64::mov_x(2, REG_SCRATCH2));
         if (unary) emit(arm64::movz_w(3, 0));
-        else emit(arm64::mov_w(3, 10));
+        else emit(arm64::mov_w(3, kValueStage));
         emit(arm64::movz_w(4, static_cast<u16>(sel)));
         emit_host_addr_imm64(16, static_cast<i64>(reinterpret_cast<uintptr_t>(
             byte ? reinterpret_cast<void*>(&jit_lock_alu8)
                  : reinterpret_cast<void*>(&jit_lock_alu16))));
         emit_helper_blr();
+        emit_exit_if_pending_raise();
         break;
     }
 
@@ -184,6 +189,7 @@ std::optional<bool> JitCompiler::compile_locked_narrow(
                 ? reinterpret_cast<void*>(&jit_lock_xadd8)
                 : reinterpret_cast<void*>(&jit_atomic_xchg8))));
         emit_helper_blr();
+        emit_exit_if_pending_raise();
         break;
     }
 
@@ -200,18 +206,19 @@ std::optional<bool> JitCompiler::compile_locked_narrow(
                 ? reinterpret_cast<void*>(&jit_lock_xadd16)
                 : reinterpret_cast<void*>(&jit_atomic_xchg16))));
         emit_helper_blr();
+        emit_exit_if_pending_raise();
         break;
     }
 
     case Opcode::CMPXCHG_RM16_R16: {
         if (is_register_operand(op0.type)) return false;
         emit_load_gpr16(REG_SCRATCH1, op1.reg);
-        emit(arm64::mov_w(10, REG_SCRATCH1));
+        emit(arm64::mov_w(kValueStage, REG_SCRATCH1));
         emit_locked_ea(REG_SCRATCH2, op0.mem);
         emit(arm64::mov_x(0, REG_CPU_STATE));
         emit(arm64::ldr_x_uoff(1, REG_JIT_CTX, JIT_CTX_OFF_MEMORY >> 3));
         emit(arm64::mov_x(2, REG_SCRATCH2));
-        emit(arm64::mov_w(3, 10));
+        emit(arm64::mov_w(3, kValueStage));
         emit_host_addr_imm64(16, static_cast<i64>(reinterpret_cast<uintptr_t>(
                               &jit_lock_cmpxchg16)));
         emit_helper_blr();

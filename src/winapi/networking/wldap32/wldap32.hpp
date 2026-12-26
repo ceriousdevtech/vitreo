@@ -19,11 +19,9 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
-class HeapManager;
+namespace vitreo::winapi::inline wldap32 {
 
 class Wldap32Manager {
 public:
@@ -46,6 +44,7 @@ public:
     void set_option(Marshaler& m, bool wide);
     void get_option(Marshaler& m, bool wide);
     void simple_bind_s(Marshaler& m, bool wide);
+    void bind_s(Marshaler& m, bool wide);
     void search_s(Marshaler& m, bool wide);
     void msgfree(Marshaler& m);
     void first_entry(Marshaler& m);
@@ -87,4 +86,4 @@ private:
 /// Wldap32.dll exports at their Windows ordinals.
 DllExports create_wldap32_thunks(Wldap32Manager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::wldap32

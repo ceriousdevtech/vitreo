@@ -1,0 +1,953 @@
+== Environment
+probe: mf_platform_probe
+bits: 32
+os: 10.0.26200
+session: ssh
+com: MTA
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+== Work queue ids
+MFPutWorkItem(0 UNDEFINED) -> 00000000 fired=1
+MFPutWorkItem(6) -> 00000000 fired=1
+MFPutWorkItem(8) -> 00000000 fired=1
+MFPutWorkItem(0x100) -> 00000000 fired=1
+MFPutWorkItem(0xFFFF) -> 00000000 fired=1
+MFPutWorkItem(0x10000) -> c00d36ff fired=0
+MFPutWorkItem(INT32_MAX) -> c00d36ff fired=0
+MFPutWorkItem(high bit only) -> c00d36ff fired=0
+MFPutWorkItem(0xFFFF high word + 1) -> c00d36ff fired=0
+MFAllocateWorkQueue 1 -> 00000000
+MFAllocateWorkQueue 2 -> 00000000
+allocated ids: distinct=1 low16_zero=0 high_bit=0 private_mask_bits=1
+MFPutWorkItem(allocated | 1) -> 00000000 fired=1
+MFPutWorkItem(allocated ^ 0x10000) -> c00d36ff fired=0
+MFPutWorkItem(allocated) -> 00000000 fired=1
+MFScheduleWorkItem(+300 ms) -> 00000000 fired_by_150ms=1 fired_by_600ms=1 key=nonzero
+MFLockWorkQueue(0xDEAD) -> 00000000
+MFUnlockWorkQueue(0xDEAD) -> 00000000
+MFUnlockWorkQueue(q2) -> 00000000
+MFLockWorkQueue(freed) -> c00d36ff
+MFAllocateSerialWorkQueue(freed) -> c00d36ff
+MFAllocateSerialWorkQueue(0xDEAD) -> 00000000
+MFPutWorkItem(serial over 0xDEAD) -> 00000000 fired=1
+MFAllocateSerialWorkQueue(allocated) -> 00000000
+MFAllocateSerialWorkQueue(serial) -> 00000000
+MFPutWorkItem(serial over serial) -> 00000000 fired=1
+MFAllocateSerialWorkQueue(STANDARD, NULL) -> 80004003
+MFAllocateWorkQueue(NULL) -> 80004003
+MFGetWorkQueueMMCSSTaskId(STANDARD, NULL) -> 80004003
+MFGetWorkQueueMMCSSPriority(STANDARD, NULL) -> 80004003
+MFGetWorkQueueMMCSSTaskId(STANDARD) -> 80004005 unchanged
+MFGetWorkQueueMMCSSPriority(STANDARD) -> 00000000 0
+MFGetWorkQueueMMCSSTaskId(0xDEAD) -> 80004005 unchanged
+== MFHeapAlloc
+bits: MFHeapAlloc(0, 0, eAllocationTypeDynamic) -> nonnull aligned_8=1
+bits: MFHeapAlloc(0, 0, eAllocationTypeRT) -> nonnull aligned_8=1
+bits: MFHeapAlloc(0, 0, eAllocationTypePageable) -> nonnull aligned_8=1
+bits: MFHeapAlloc(0, 0, eAllocationTypeIgnore) -> nonnull aligned_8=1
+bits: MFHeapAlloc(0, 0, 7) -> nonnull aligned_8=1
+bits: MFHeapAlloc(1, 0, eAllocationTypeDynamic) -> nonnull aligned_8=1
+bits: MFHeapAlloc(1, 0, eAllocationTypeRT) -> nonnull aligned_8=1
+bits: MFHeapAlloc(1, 0, eAllocationTypePageable) -> nonnull aligned_8=1
+bits: MFHeapAlloc(1, 0, eAllocationTypeIgnore) -> nonnull aligned_8=1
+bits: MFHeapAlloc(1, 0, 7) -> nonnull aligned_8=1
+bits: MFHeapAlloc(4096, 0, eAllocationTypeDynamic) -> nonnull aligned_8=1
+bits: MFHeapAlloc(4096, 0, eAllocationTypeRT) -> nonnull aligned_8=1
+bits: MFHeapAlloc(4096, 0, eAllocationTypePageable) -> nonnull aligned_8=1
+bits: MFHeapAlloc(4096, 0, eAllocationTypeIgnore) -> nonnull aligned_8=1
+bits: MFHeapAlloc(4096, 0, 7) -> nonnull aligned_8=1
+MFHeapAlloc(4096, HEAP_ZERO_MEMORY): nonnull zeroed=1
+MFHeapAlloc(SIZE_MAX): null
+MFHeapFree(NULL): returns
+== Attribute blobs
+MFGetAttributesAsBlobSize empty -> 00000000 8
+MFGetAttributesAsBlob empty -> 00000000
+blob empty[0]: 41 46 4d 49 00 00 00 00
+MFGetAttributesAsBlobSize UINT32 -> 00000000 40
+MFGetAttributesAsBlob UINT32 -> 00000000
+blob UINT32[0]: 41 46 4d 49 01 00 00 00 01 00 1d 7a 11 11 4a 4a 9b 9b 01 02 03 04 05 01 13 00 00 00 00 00 00 00
+blob UINT32[1]: 44 33 22 11 00 00 00 00
+MFInitAttributesFromBlob UINT32 -> 00000000 count=1
+MFGetAttributesAsBlob UINT32 short by 1 -> c00d36b1
+MFGetAttributesAsBlobSize UINT64 -> 00000000 40
+MFGetAttributesAsBlob UINT64 -> 00000000
+blob UINT64[0]: 41 46 4d 49 01 00 00 00 02 00 1d 7a 11 11 4a 4a 9b 9b 01 02 03 04 05 02 15 00 00 00 00 00 00 00
+blob UINT64[1]: 88 77 66 55 44 33 22 11
+MFInitAttributesFromBlob UINT64 -> 00000000 count=1
+MFGetAttributesAsBlob UINT64 short by 1 -> c00d36b1
+MFGetAttributesAsBlobSize DOUBLE -> 00000000 40
+MFGetAttributesAsBlob DOUBLE -> 00000000
+blob DOUBLE[0]: 41 46 4d 49 01 00 00 00 03 00 1d 7a 11 11 4a 4a 9b 9b 01 02 03 04 05 03 05 00 00 00 00 00 00 00
+blob DOUBLE[1]: 00 00 00 00 00 00 f8 3f
+MFInitAttributesFromBlob DOUBLE -> 00000000 count=1
+MFGetAttributesAsBlob DOUBLE short by 1 -> c00d36b1
+MFGetAttributesAsBlobSize GUID -> 00000000 56
+MFGetAttributesAsBlob GUID -> 00000000
+blob GUID[0]: 41 46 4d 49 01 00 00 00 04 00 1d 7a 11 11 4a 4a 9b 9b 01 02 03 04 05 04 48 00 00 00 00 00 00 00
+blob GUID[1]: 10 00 00 00 28 00 00 00 5e 5e 5e 5e 22 22 4b 4b 8c 8c aa bb cc dd ee ff
+MFInitAttributesFromBlob GUID -> 00000000 count=1
+MFGetAttributesAsBlob GUID short by 1 -> c00d36b1
+MFGetAttributesAsBlobSize STRING -> 00000000 48
+MFGetAttributesAsBlob STRING -> 00000000
+blob STRING[0]: 41 46 4d 49 01 00 00 00 05 00 1d 7a 11 11 4a 4a 9b 9b 01 02 03 04 05 05 1f 00 00 00 00 00 00 00
+blob STRING[1]: 08 00 00 00 28 00 00 00 61 00 62 00 63 00 00 00
+MFInitAttributesFromBlob STRING -> 00000000 count=1
+MFGetAttributesAsBlob STRING short by 1 -> c00d36b1
+MFGetAttributesAsBlobSize BLOB -> 00000000 45
+MFGetAttributesAsBlob BLOB -> 00000000
+blob BLOB[0]: 41 46 4d 49 01 00 00 00 06 00 1d 7a 11 11 4a 4a 9b 9b 01 02 03 04 05 06 11 10 00 00 00 00 00 00
+blob BLOB[1]: 05 00 00 00 28 00 00 00 01 02 03 04 05
+MFInitAttributesFromBlob BLOB -> 00000000 count=1
+MFGetAttributesAsBlob BLOB short by 1 -> c00d36b1
+MFGetAttributesAsBlobSize IUNKNOWN -> 00000000 8
+MFGetAttributesAsBlob IUNKNOWN -> 00000000
+blob IUNKNOWN[0]: 41 46 4d 49 00 00 00 00
+MFInitAttributesFromBlob IUNKNOWN -> 00000000 count=0
+MFGetAttributesAsBlob IUNKNOWN short by 1 -> c00d36b1
+MFGetAttributesAsBlobSize six types -> 00000000 229
+MFGetAttributesAsBlob six types -> 00000000
+MFInitAttributesFromBlob six types -> 00000000 equal=1 count=6
+MFInitAttributesFromBlob truncated by 1 -> 80070057
+MFInitAttributesFromBlob size 0 -> 80070057
+MFInitAttributesFromBlob larger by 8 -> 00000000
+MFInitAttributesFromBlob UINT32 dword 4 = 0x7777 -> 80070057
+MFInitAttributesFromBlob UINT32 dword 8 = 0x7777 -> 00000000
+MFInitAttributesFromBlob UINT32 dword 12 = 0x7777 -> 00000000
+MFInitAttributesFromBlob UINT32 dword 16 = 0x7777 -> 00000000
+MFInitAttributesFromBlob UINT32 dword 20 = 0x7777 -> 00000000
+MFInitAttributesFromBlob UINT32 dword 24 = 0x7777 -> 80070057
+MFInitAttributesFromBlob UINT32 dword 28 = 0x7777 -> 00000000
+MFInitAttributesFromBlob UINT32 dword 32 = 0x7777 -> 00000000
+MFInitAttributesFromBlob UINT32 dword 36 = 0x7777 -> 00000000
+MFGetAttributesAsBlobSize(NULL out): exception c0000005
+MFGetAttributesAsBlob(NULL buf): exception c0000005
+attribute order inserted FADBEC: BACDEF
+attribute order after replace A: BACDEF
+attribute order after delete D: BACEF
+== Buffer addenda
+audio PCM 48k/2/16 b4 dur=0 -> 00000000 max=20 cur=0 2d=0 align16=1
+audio PCM 48k/2/16 b4 dur=1 -> 00000000 max=20 cur=0 2d=0 align16=1
+audio PCM 48k/2/16 b4 dur=10000 -> 00000000 max=212 cur=0 2d=0 align16=1
+audio PCM 48k/2/16 b4 dur=100000 -> 00000000 max=1940 cur=0 2d=0 align16=1
+audio PCM 48k/2/16 b4 dur=10000000 -> 00000000 max=192020 cur=0 2d=0 align16=1
+audio PCM 48k/2/16 b4 dur=100000 min=1000 -> 00000000 max=1940 cur=0 2d=0 align16=1
+audio PCM 48k/2/16 b4 dur=100000 min=3000 -> 00000000 max=3000 cur=0 2d=0 align16=1
+audio PCM 48k/2/16 b4 dur=100000 align=63 -> 00000000 max=1956 cur=0 2d=0 align16=1
+audio PCM 44.1k/1/8 b1 dur=0 -> 00000000 max=17 cur=0 2d=0 align16=1
+audio PCM 44.1k/1/8 b1 dur=1 -> 00000000 max=17 cur=0 2d=0 align16=1
+audio PCM 44.1k/1/8 b1 dur=10000 -> 00000000 max=49 cur=0 2d=0 align16=1
+audio PCM 44.1k/1/8 b1 dur=100000 -> 00000000 max=449 cur=0 2d=0 align16=1
+audio PCM 44.1k/1/8 b1 dur=10000000 -> 00000000 max=44113 cur=0 2d=0 align16=1
+audio Float 44.1k/6/32 b24 dur=0 -> 00000000 max=24 cur=0 2d=0 align16=1
+audio Float 44.1k/6/32 b24 dur=1 -> 00000000 max=24 cur=0 2d=0 align16=1
+audio Float 44.1k/6/32 b24 dur=10000 -> 00000000 max=1080 cur=0 2d=0 align16=1
+audio Float 44.1k/6/32 b24 dur=100000 -> 00000000 max=10608 cur=0 2d=0 align16=1
+audio Float 44.1k/6/32 b24 dur=10000000 -> 00000000 max=1058424 cur=0 2d=0 align16=1
+audio PCM no block align dur=100000 -> 00000000 max=0 cur=0 2d=0 align16=1
+audio AAC b1 avg16000 dur=100000 -> 00000000 max=177 cur=0 2d=0 align16=1
+audio PCM no fields dur=100000 -> 00000000 max=0 cur=0 2d=0 align16=1
+video NV12 176x144 min 100 -> 00000000 max=41472 cur=0 2d=1 pitch=192
+video NV12 176x144 min 38016 -> 00000000 max=41472 cur=0 2d=1 pitch=192
+video NV12 176x144 min 38017 -> 00000000 max=41472 cur=0 2d=1 pitch=192
+video NV12 176x144 align 255 -> 00000000 max=41472 cur=0 2d=1 pitch=192
+video NV12 176x144 dur 333667 -> 00000000 max=41472 cur=0 2d=1 pitch=192
+video NV12 176x144 stride 176 -> 00000000 max=41472 cur=0 2d=1 pitch=192
+video NV12 176x144 stride -192 -> 00000000 max=41472 cur=0 2d=0 align16=1
+video RGB32 64x48 no stride -> 00000000 max=12288 cur=0 2d=1 pitch=256
+video RGB32 64x48 stride -256 -> 00000000 max=12288 cur=0 2d=1 pitch=-256
+video RGB32 64x48 stride 256 -> 00000000 max=12288 cur=0 2d=1 pitch=256
+video H264 176x144 -> 80070057
+video H264 176x144 min 5000 -> 00000000 max=5000 cur=0 2d=0 align16=1
+video no subtype 176x144 -> c00d36e6
+type with no major -> c00d36e6
+type Binary min 1000 -> 00000000 max=1000 cur=0 2d=0
+MFCreate2DMediaBuffer RGB32 65536x65536 -> 00000000
+MFCreate2DMediaBuffer RGB32 0x0 -> c00d36b4
+MFCreate2DMediaBuffer NV12 32768x32768 -> 00000000
+MFCalculateImageSize RGB32 65536x65536 -> 80070216 4294967295
+MFGetPlaneSize RGB32 65536x65536 -> 00000000 0
+MFGetStrideForBitmapInfoHeader RGB32 width 2^30 -> c00d36b4 0
+MFCalculateImageSize AYUV 64x64 -> 00000000 16384
+MFCalculateImageSize RGB8 64x64 -> 00000000 4096
+MFCalculateImageSize NV11 64x64 -> 00000000 6144
+MFCalculateImageSize Y210 64x64 -> 00000000 16384
+MFCalculateImageSize A2R10G10B10 64x64 -> 00000000 16384
+MFCalculateImageSize H264 64x64 -> 80070057 0
+2D NV12 176x144 Lock outputs: max=38016 cur=38016
+2D SetCurrentLength(max) -> 00000000
+2D SetCurrentLength(max+1) -> 80070057
+== Media type helpers audio
+MFInitMediaTypeFromWaveFormatEx PCM 48k/2/16 -> 00000000
+  PCM 48k/2/16 count -> 00000000 9
+  PCM 48k/2/16 MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=192000
+  PCM 48k/2/16 MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=4
+  PCM 48k/2/16 MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=2
+  PCM 48k/2/16 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+  PCM 48k/2/16 MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+  PCM 48k/2/16 MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+  PCM 48k/2/16 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  PCM 48k/2/16 MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=16
+  PCM 48k/2/16 MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_PCM
+  PCM 48k/2/16 back flags=0 -> 00000000 cb=18 tag=0x1 ch=2 rate=48000 avg=192000 block=4 bits=16 cbSize=0
+  PCM 48k/2/16 back flags=1 -> 00000000 cb=40 tag=0xfffe ch=2 rate=48000 avg=192000 block=4 bits=16 cbSize=22 valid=16 mask=0x3 sub=KSDATAFORMAT_SUBTYPE_PCM
+MFInitMediaTypeFromWaveFormatEx PCM cb 16 -> 80070057
+MFInitMediaTypeFromWaveFormatEx PCM cb 17 -> 80070057
+MFInitMediaTypeFromWaveFormatEx PCM cbSize 4 cb 18 -> 80070057
+MFInitMediaTypeFromWaveFormatEx EXTENSIBLE float 44.1k/6/32 mask 0x3F -> 00000000
+  EXTENSIBLE float 44.1k/6/32 mask 0x3F count -> 00000000 9
+  EXTENSIBLE float 44.1k/6/32 mask 0x3F MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=1058400
+  EXTENSIBLE float 44.1k/6/32 mask 0x3F MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=24
+  EXTENSIBLE float 44.1k/6/32 mask 0x3F MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=6
+  EXTENSIBLE float 44.1k/6/32 mask 0x3F MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+  EXTENSIBLE float 44.1k/6/32 mask 0x3F MF_MT_AUDIO_CHANNEL_MASK -> 00000000 u32=63
+  EXTENSIBLE float 44.1k/6/32 mask 0x3F MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=44100
+  EXTENSIBLE float 44.1k/6/32 mask 0x3F MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  EXTENSIBLE float 44.1k/6/32 mask 0x3F MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=32
+  EXTENSIBLE float 44.1k/6/32 mask 0x3F MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_Float
+  EXTENSIBLE float 44.1k/6/32 mask 0x3F back flags=0 -> 00000000 cb=40 tag=0xfffe ch=6 rate=44100 avg=1058400 block=24 bits=32 cbSize=22 valid=32 mask=0x3f sub=KSDATAFORMAT_SUBTYPE_IEEE_FLOAT
+  EXTENSIBLE float 44.1k/6/32 mask 0x3F back flags=1 -> 00000000 cb=40 tag=0xfffe ch=6 rate=44100 avg=1058400 block=24 bits=32 cbSize=22 valid=32 mask=0x3f sub=KSDATAFORMAT_SUBTYPE_IEEE_FLOAT
+MFInitMediaTypeFromWaveFormatEx EXTENSIBLE PCM 24 valid 20 -> 00000000
+  EXTENSIBLE PCM 24 valid 20 count -> 00000000 10
+  EXTENSIBLE PCM 24 valid 20 MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=793800
+  EXTENSIBLE PCM 24 valid 20 MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=18
+  EXTENSIBLE PCM 24 valid 20 MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=6
+  EXTENSIBLE PCM 24 valid 20 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+  EXTENSIBLE PCM 24 valid 20 MF_MT_AUDIO_CHANNEL_MASK -> 00000000 u32=63
+  EXTENSIBLE PCM 24 valid 20 MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=44100
+  EXTENSIBLE PCM 24 valid 20 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  EXTENSIBLE PCM 24 valid 20 MF_MT_AUDIO_VALID_BITS_PER_SAMPLE -> 00000000 u32=20
+  EXTENSIBLE PCM 24 valid 20 MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=24
+  EXTENSIBLE PCM 24 valid 20 MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_PCM
+  EXTENSIBLE PCM 24 valid 20 back flags=0 -> 00000000 cb=40 tag=0xfffe ch=6 rate=44100 avg=793800 block=18 bits=24 cbSize=22 valid=20 mask=0x3f sub=KSDATAFORMAT_SUBTYPE_PCM
+  EXTENSIBLE PCM 24 valid 20 back flags=1 -> 00000000 cb=40 tag=0xfffe ch=6 rate=44100 avg=793800 block=18 bits=24 cbSize=22 valid=20 mask=0x3f sub=KSDATAFORMAT_SUBTYPE_PCM
+MFInitMediaTypeFromWaveFormatEx EXTENSIBLE cbSize 10 -> 80070057
+MFInitMediaTypeFromWaveFormatEx EXTENSIBLE cb 30 -> 80070057
+MFInitMediaTypeFromWaveFormatEx IEEE_FLOAT 48k/2/32 -> 00000000
+  IEEE_FLOAT 48k/2/32 count -> 00000000 9
+  IEEE_FLOAT 48k/2/32 MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=384000
+  IEEE_FLOAT 48k/2/32 MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=8
+  IEEE_FLOAT 48k/2/32 MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=2
+  IEEE_FLOAT 48k/2/32 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+  IEEE_FLOAT 48k/2/32 MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+  IEEE_FLOAT 48k/2/32 MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+  IEEE_FLOAT 48k/2/32 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  IEEE_FLOAT 48k/2/32 MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=32
+  IEEE_FLOAT 48k/2/32 MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_Float
+  IEEE_FLOAT 48k/2/32 back flags=0 -> 00000000 cb=18 tag=0x3 ch=2 rate=48000 avg=384000 block=8 bits=32 cbSize=0
+  IEEE_FLOAT 48k/2/32 back flags=1 -> 00000000 cb=40 tag=0xfffe ch=2 rate=48000 avg=384000 block=8 bits=32 cbSize=22 valid=32 mask=0x3 sub=KSDATAFORMAT_SUBTYPE_IEEE_FLOAT
+MFInitMediaTypeFromWaveFormatEx MPEGLAYER3 44.1k/2 -> 00000000
+  MPEGLAYER3 44.1k/2 count -> 00000000 8
+  MPEGLAYER3 44.1k/2 MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=16000
+  MPEGLAYER3 44.1k/2 MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=1
+  MPEGLAYER3 44.1k/2 MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=2
+  MPEGLAYER3 44.1k/2 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+  MPEGLAYER3 44.1k/2 MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=44100
+  MPEGLAYER3 44.1k/2 MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+  MPEGLAYER3 44.1k/2 MF_MT_USER_DATA -> 00000000 blob len=12
+  MPEGLAYER3 44.1k/2 MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_MP3
+  MPEGLAYER3 44.1k/2 back flags=0 -> 00000000 cb=30 tag=0x55 ch=2 rate=44100 avg=16000 block=1 bits=0 cbSize=12[0]: 01 00 02 00 00 00 a1 01 01 00 00 00
+  MPEGLAYER3 44.1k/2 back flags=1 -> 00000000 cb=52 tag=0xfffe ch=2 rate=44100 avg=16000 block=1 bits=0 cbSize=34 valid=0 mask=0x3 sub=MFAudioFormat_MP3
+MFInitMediaTypeFromWaveFormatEx HEAAC 48k/2 ASC 2 bytes -> 00000000
+  HEAAC 48k/2 ASC 2 bytes count -> 00000000 10
+  HEAAC 48k/2 ASC 2 bytes MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=16000
+  HEAAC 48k/2 ASC 2 bytes MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=1
+  HEAAC 48k/2 ASC 2 bytes MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=2
+  HEAAC 48k/2 ASC 2 bytes MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+  HEAAC 48k/2 ASC 2 bytes MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+  HEAAC 48k/2 ASC 2 bytes MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION -> 00000000 u32=254
+  HEAAC 48k/2 ASC 2 bytes MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+  HEAAC 48k/2 ASC 2 bytes MF_MT_USER_DATA -> 00000000 blob len=14
+  HEAAC 48k/2 ASC 2 bytes MF_MT_AAC_PAYLOAD_TYPE -> 00000000 u32=0
+  HEAAC 48k/2 ASC 2 bytes MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_AAC
+  HEAAC 48k/2 ASC 2 bytes back flags=0 -> 00000000 cb=32 tag=0x1610 ch=2 rate=48000 avg=16000 block=1 bits=0 cbSize=14[0]: 00 00 fe 00 00 00 00 00 00 00 00 00 11 90
+  HEAAC 48k/2 ASC 2 bytes back flags=1 -> 00000000 cb=54 tag=0xfffe ch=2 rate=48000 avg=16000 block=1 bits=0 cbSize=36 valid=0 mask=0x3 sub=MFAudioFormat_AAC
+MFInitMediaTypeFromWaveFormatEx unknown tag 0x5a5a -> 00000000
+  unknown tag 0x5a5a count -> 00000000 8
+  unknown tag 0x5a5a MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=192000
+  unknown tag 0x5a5a MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=4
+  unknown tag 0x5a5a MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=2
+  unknown tag 0x5a5a MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+  unknown tag 0x5a5a MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+  unknown tag 0x5a5a MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+  unknown tag 0x5a5a MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=16
+  unknown tag 0x5a5a MF_MT_SUBTYPE -> 00000000 guid=base-tag-23130
+  unknown tag 0x5a5a back flags=0 -> 00000000 cb=18 tag=0x5a5a ch=2 rate=48000 avg=192000 block=4 bits=16 cbSize=0
+  unknown tag 0x5a5a back flags=1 -> 00000000 cb=40 tag=0xfffe ch=2 rate=48000 avg=192000 block=4 bits=16 cbSize=22 valid=16 mask=0x3 sub=base-tag-23130
+MFInitMediaTypeFromWaveFormatEx(NULL wfx) -> 80004003
+MFCreateWaveFormatExFromMFMediaType PCM missing channels -> 00000000 cb=18 tag=0x1 ch=0 rate=48000 avg=192000 block=4 bits=16 cbSize=0
+MFCreateWaveFormatExFromMFMediaType PCM 8 channels no mask -> 00000000 cb=40 tag=0xfffe ch=8 rate=48000 avg=768000 block=16 bits=16 cbSize=22 valid=16 mask=0x63f sub=KSDATAFORMAT_SUBTYPE_PCM
+MFCreateWaveFormatExFromMFMediaType PCM 8 channels mask 0x63F -> 00000000 cb=40 tag=0xfffe ch=8 rate=48000 avg=768000 block=16 bits=16 cbSize=22 valid=16 mask=0x63f sub=KSDATAFORMAT_SUBTYPE_PCM
+MFCreateWaveFormatExFromMFMediaType PCM 24 valid 20 -> 00000000 cb=40 tag=0xfffe ch=2 rate=48000 avg=288000 block=6 bits=24 cbSize=22 valid=20 mask=0x3 sub=KSDATAFORMAT_SUBTYPE_PCM
+MFCreateWaveFormatExFromMFMediaType video type -> 80070057
+MFCreateAudioMediaType PCM -> 00000000
+IMFAudioMediaType GetAudioFormat: equal-content
+  MFCreateAudioMediaType PCM count -> 00000000 9
+  MFCreateAudioMediaType PCM MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=192000
+  MFCreateAudioMediaType PCM MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=4
+  MFCreateAudioMediaType PCM MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=2
+  MFCreateAudioMediaType PCM MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+  MFCreateAudioMediaType PCM MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+  MFCreateAudioMediaType PCM MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+  MFCreateAudioMediaType PCM MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  MFCreateAudioMediaType PCM MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=16
+  MFCreateAudioMediaType PCM MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_PCM
+audio media type QI IID_IMFMediaType -> 00000000
+audio media type QI {26a0adc3-ce26-4672-9304-69552edd3faf} -> 00000000
+audio media type QI {b99f381f-a8f9-47a2-a5af-ca3a225a3890} -> 80004002
+plain media type QI {26a0adc3-ce26-4672-9304-69552edd3faf} -> 80004002
+plain media type QI {b99f381f-a8f9-47a2-a5af-ca3a225a3890} -> 80004002
+== Media type helpers video
+MFCreateVideoMediaTypeFromSubtype MFVideoFormat_NV12 -> 00000000
+  MFCreateVideoMediaTypeFromSubtype MFVideoFormat_NV12 count -> 00000000 2
+  MFCreateVideoMediaTypeFromSubtype MFVideoFormat_NV12 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+  MFCreateVideoMediaTypeFromSubtype MFVideoFormat_NV12 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+MFCreateVideoMediaTypeFromSubtype MFVideoFormat_RGB32 -> 00000000
+  MFCreateVideoMediaTypeFromSubtype MFVideoFormat_RGB32 count -> 00000000 2
+  MFCreateVideoMediaTypeFromSubtype MFVideoFormat_RGB32 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+  MFCreateVideoMediaTypeFromSubtype MFVideoFormat_RGB32 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+MFCreateVideoMediaTypeFromSubtype MFVideoFormat_H264 -> 00000000
+  MFCreateVideoMediaTypeFromSubtype MFVideoFormat_H264 count -> 00000000 2
+  MFCreateVideoMediaTypeFromSubtype MFVideoFormat_H264 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+  MFCreateVideoMediaTypeFromSubtype MFVideoFormat_H264 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_H264
+MFCreateVideoMediaTypeFromSubtype MFVideoFormat_YUY2 -> 00000000
+  MFCreateVideoMediaTypeFromSubtype MFVideoFormat_YUY2 count -> 00000000 2
+  MFCreateVideoMediaTypeFromSubtype MFVideoFormat_YUY2 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+  MFCreateVideoMediaTypeFromSubtype MFVideoFormat_YUY2 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_YUY2
+MFInitMediaTypeFromVideoInfoHeader RGB32 320x240 bottom-up subtype NULL -> 00000000
+  MFInitMediaTypeFromVideoInfoHeader RGB32 320x240 bottom-up subtype NULL count -> 00000000 11
+  MFInitMediaTypeFromVideoInfoHeader RGB32 320x240 bottom-up subtype NULL MF_MT_FRAME_SIZE -> 00000000 u64=320,240
+  MFInitMediaTypeFromVideoInfoHeader RGB32 320x240 bottom-up subtype NULL MF_MT_AVG_BITRATE -> 00000000 u32=1000000
+  MFInitMediaTypeFromVideoInfoHeader RGB32 320x240 bottom-up subtype NULL MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+  MFInitMediaTypeFromVideoInfoHeader RGB32 320x240 bottom-up subtype NULL MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966016
+  MFInitMediaTypeFromVideoInfoHeader RGB32 320x240 bottom-up subtype NULL MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+  MFInitMediaTypeFromVideoInfoHeader RGB32 320x240 bottom-up subtype NULL MF_MT_FRAME_RATE -> 00000000 u64=30000,1001
+  MFInitMediaTypeFromVideoInfoHeader RGB32 320x240 bottom-up subtype NULL MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+  MFInitMediaTypeFromVideoInfoHeader RGB32 320x240 bottom-up subtype NULL MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  MFInitMediaTypeFromVideoInfoHeader RGB32 320x240 bottom-up subtype NULL MF_MT_SAMPLE_SIZE -> 00000000 u32=307200
+  MFInitMediaTypeFromVideoInfoHeader RGB32 320x240 bottom-up subtype NULL MF_MT_INTERLACE_MODE -> 00000000 u32=2
+  MFInitMediaTypeFromVideoInfoHeader RGB32 320x240 bottom-up subtype NULL MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+MFInitMediaTypeFromVideoInfoHeader RGB32 explicit subtype -> 00000000
+  MFInitMediaTypeFromVideoInfoHeader RGB32 explicit subtype count -> 00000000 11
+  MFInitMediaTypeFromVideoInfoHeader RGB32 explicit subtype MF_MT_FRAME_SIZE -> 00000000 u64=320,240
+  MFInitMediaTypeFromVideoInfoHeader RGB32 explicit subtype MF_MT_AVG_BITRATE -> 00000000 u32=1000000
+  MFInitMediaTypeFromVideoInfoHeader RGB32 explicit subtype MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+  MFInitMediaTypeFromVideoInfoHeader RGB32 explicit subtype MF_MT_DEFAULT_STRIDE -> 00000000 u32=4294966016
+  MFInitMediaTypeFromVideoInfoHeader RGB32 explicit subtype MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+  MFInitMediaTypeFromVideoInfoHeader RGB32 explicit subtype MF_MT_FRAME_RATE -> 00000000 u64=30000,1001
+  MFInitMediaTypeFromVideoInfoHeader RGB32 explicit subtype MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+  MFInitMediaTypeFromVideoInfoHeader RGB32 explicit subtype MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  MFInitMediaTypeFromVideoInfoHeader RGB32 explicit subtype MF_MT_SAMPLE_SIZE -> 00000000 u32=307200
+  MFInitMediaTypeFromVideoInfoHeader RGB32 explicit subtype MF_MT_INTERLACE_MODE -> 00000000 u32=2
+  MFInitMediaTypeFromVideoInfoHeader RGB32 explicit subtype MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+MFInitMediaTypeFromVideoInfoHeader RGB32 top-down -> 00000000
+  MFInitMediaTypeFromVideoInfoHeader RGB32 top-down count -> 00000000 14
+  MFInitMediaTypeFromVideoInfoHeader RGB32 top-down MF_MT_FRAME_SIZE -> 00000000 u64=320,240
+  MFInitMediaTypeFromVideoInfoHeader RGB32 top-down MF_MT_AVG_BITRATE -> 00000000 u32=1000000
+  MFInitMediaTypeFromVideoInfoHeader RGB32 top-down MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+  MFInitMediaTypeFromVideoInfoHeader RGB32 top-down MF_MT_PAN_SCAN_ENABLED -> 00000000 u32=1
+  MFInitMediaTypeFromVideoInfoHeader RGB32 top-down MF_MT_DEFAULT_STRIDE -> 00000000 u32=1280
+  MFInitMediaTypeFromVideoInfoHeader RGB32 top-down MF_MT_PAN_SCAN_APERTURE -> 00000000 blob len=16
+  MFInitMediaTypeFromVideoInfoHeader RGB32 top-down MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+  MFInitMediaTypeFromVideoInfoHeader RGB32 top-down MF_MT_FRAME_RATE -> 00000000 u64=30000,1001
+  MFInitMediaTypeFromVideoInfoHeader RGB32 top-down MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+  MFInitMediaTypeFromVideoInfoHeader RGB32 top-down MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  MFInitMediaTypeFromVideoInfoHeader RGB32 top-down MF_MT_MINIMUM_DISPLAY_APERTURE -> 00000000 blob len=16
+  MFInitMediaTypeFromVideoInfoHeader RGB32 top-down MF_MT_SAMPLE_SIZE -> 00000000 u32=307200
+  MFInitMediaTypeFromVideoInfoHeader RGB32 top-down MF_MT_INTERLACE_MODE -> 00000000 u32=2
+  MFInitMediaTypeFromVideoInfoHeader RGB32 top-down MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+MFInitMediaTypeFromVideoInfoHeader NV12 320x240 -> 00000000
+  MFInitMediaTypeFromVideoInfoHeader NV12 320x240 count -> 00000000 11
+  MFInitMediaTypeFromVideoInfoHeader NV12 320x240 MF_MT_FRAME_SIZE -> 00000000 u64=320,240
+  MFInitMediaTypeFromVideoInfoHeader NV12 320x240 MF_MT_AVG_BITRATE -> 00000000 u32=1000000
+  MFInitMediaTypeFromVideoInfoHeader NV12 320x240 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+  MFInitMediaTypeFromVideoInfoHeader NV12 320x240 MF_MT_DEFAULT_STRIDE -> 00000000 u32=320
+  MFInitMediaTypeFromVideoInfoHeader NV12 320x240 MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+  MFInitMediaTypeFromVideoInfoHeader NV12 320x240 MF_MT_FRAME_RATE -> 00000000 u64=30000,1001
+  MFInitMediaTypeFromVideoInfoHeader NV12 320x240 MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+  MFInitMediaTypeFromVideoInfoHeader NV12 320x240 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  MFInitMediaTypeFromVideoInfoHeader NV12 320x240 MF_MT_SAMPLE_SIZE -> 00000000 u32=115200
+  MFInitMediaTypeFromVideoInfoHeader NV12 320x240 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+  MFInitMediaTypeFromVideoInfoHeader NV12 320x240 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+MFInitMediaTypeFromVideoInfoHeader cb short -> 80070057
+MFInitMediaTypeFromVideoInfoHeader2 YUY2 720x480 4:3 interlaced -> 00000000
+  MFInitMediaTypeFromVideoInfoHeader2 YUY2 720x480 4:3 interlaced count -> 00000000 10
+  MFInitMediaTypeFromVideoInfoHeader2 YUY2 720x480 4:3 interlaced MF_MT_FRAME_SIZE -> 00000000 u64=720,480
+  MFInitMediaTypeFromVideoInfoHeader2 YUY2 720x480 4:3 interlaced MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+  MFInitMediaTypeFromVideoInfoHeader2 YUY2 720x480 4:3 interlaced MF_MT_DEFAULT_STRIDE -> 00000000 u32=1440
+  MFInitMediaTypeFromVideoInfoHeader2 YUY2 720x480 4:3 interlaced MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+  MFInitMediaTypeFromVideoInfoHeader2 YUY2 720x480 4:3 interlaced MF_MT_FRAME_RATE -> 00000000 u64=30000,1001
+  MFInitMediaTypeFromVideoInfoHeader2 YUY2 720x480 4:3 interlaced MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=8,9
+  MFInitMediaTypeFromVideoInfoHeader2 YUY2 720x480 4:3 interlaced MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  MFInitMediaTypeFromVideoInfoHeader2 YUY2 720x480 4:3 interlaced MF_MT_SAMPLE_SIZE -> 00000000 u32=691200
+  MFInitMediaTypeFromVideoInfoHeader2 YUY2 720x480 4:3 interlaced MF_MT_INTERLACE_MODE -> 00000000 u32=3
+  MFInitMediaTypeFromVideoInfoHeader2 YUY2 720x480 4:3 interlaced MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_YUY2
+MFInitMediaTypeFromMPEG1VideoInfo 352x240 seq 12 -> 00000000
+  MFInitMediaTypeFromMPEG1VideoInfo 352x240 seq 12 count -> 00000000 7
+  MFInitMediaTypeFromMPEG1VideoInfo 352x240 seq 12 MF_MT_FRAME_SIZE -> 00000000 u64=352,240
+  MFInitMediaTypeFromMPEG1VideoInfo 352x240 seq 12 MF_MT_MPEG_SEQUENCE_HEADER -> 00000000 blob len=12
+  MFInitMediaTypeFromMPEG1VideoInfo 352x240 seq 12 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+  MFInitMediaTypeFromMPEG1VideoInfo 352x240 seq 12 MF_MT_FRAME_RATE -> 00000000 u64=30000,1001
+  MFInitMediaTypeFromMPEG1VideoInfo 352x240 seq 12 MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+  MFInitMediaTypeFromMPEG1VideoInfo 352x240 seq 12 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+  MFInitMediaTypeFromMPEG1VideoInfo 352x240 seq 12 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_MPG1
+MFInitMediaTypeFromMPEG2VideoInfo 720x480 16:9 seq 12 -> 00000000
+  MFInitMediaTypeFromMPEG2VideoInfo 720x480 16:9 seq 12 count -> 00000000 9
+  MFInitMediaTypeFromMPEG2VideoInfo 720x480 16:9 seq 12 MF_MT_FRAME_SIZE -> 00000000 u64=720,480
+  MFInitMediaTypeFromMPEG2VideoInfo 720x480 16:9 seq 12 MF_MT_MPEG_SEQUENCE_HEADER -> 00000000 blob len=12
+  MFInitMediaTypeFromMPEG2VideoInfo 720x480 16:9 seq 12 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+  MFInitMediaTypeFromMPEG2VideoInfo 720x480 16:9 seq 12 MF_MT_MPEG2_LEVEL -> 00000000 u32=8
+  MFInitMediaTypeFromMPEG2VideoInfo 720x480 16:9 seq 12 MF_MT_MPEG2_PROFILE -> 00000000 u32=4
+  MFInitMediaTypeFromMPEG2VideoInfo 720x480 16:9 seq 12 MF_MT_FRAME_RATE -> 00000000 u64=30000,1001
+  MFInitMediaTypeFromMPEG2VideoInfo 720x480 16:9 seq 12 MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=32,27
+  MFInitMediaTypeFromMPEG2VideoInfo 720x480 16:9 seq 12 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+  MFInitMediaTypeFromMPEG2VideoInfo 720x480 16:9 seq 12 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_MPEG2
+MFInitVideoFormat(0) -> 80070057
+MFInitVideoFormat(1) -> 00000000 cb=176 dwSize=176 w=720 h=480 par=10/11 chroma=5 interlace=4 transfer=5 primaries=5 matrix=2 lighting=3 fps=30000/1001 range=2
+MFInitVideoFormat(1) rest: geo=8,0,704,480 disp=704,480 pan=0,0 flags=0 fmt=MFVideoFormat_NV12 avgbitrate=0 surface=842094158 palette=0
+MFInitVideoFormat(2) -> 00000000 cb=176 dwSize=176 w=720 h=576 par=12/11 chroma=5 interlace=3 transfer=5 primaries=7 matrix=2 lighting=3 fps=25/1 range=2
+MFInitVideoFormat(2) rest: geo=8,0,704,576 disp=720,576 pan=0,0 flags=0 fmt=MFVideoFormat_NV12 avgbitrate=0 surface=842094158 palette=0
+MFInitVideoFormat(3) -> 00000000 cb=176 dwSize=176 w=720 h=480 par=10/11 chroma=5 interlace=4 transfer=5 primaries=5 matrix=2 lighting=3 fps=30000/1001 range=2
+MFInitVideoFormat(3) rest: geo=8,0,704,480 disp=704,480 pan=0,0 flags=0 fmt=MFVideoFormat_NV12 avgbitrate=0 surface=842094158 palette=0
+MFInitVideoFormat(4) -> 00000000 cb=176 dwSize=176 w=720 h=576 par=12/11 chroma=5 interlace=3 transfer=5 primaries=7 matrix=2 lighting=3 fps=25/1 range=2
+MFInitVideoFormat(4) rest: geo=8,0,704,576 disp=720,576 pan=0,0 flags=0 fmt=MFVideoFormat_NV12 avgbitrate=0 surface=842094158 palette=0
+MFInitVideoFormat(5) -> 00000000 cb=176 dwSize=176 w=720 h=576 par=12/11 chroma=6 interlace=3 transfer=5 primaries=7 matrix=2 lighting=3 fps=25/1 range=2
+MFInitVideoFormat(5) rest: geo=8,0,704,576 disp=720,576 pan=0,0 flags=0 fmt=MFVideoFormat_NV12 avgbitrate=0 surface=842094158 palette=0
+MFInitVideoFormat(6) -> 00000000 cb=176 dwSize=176 w=720 h=480 par=10/11 chroma=7 interlace=4 transfer=5 primaries=5 matrix=2 lighting=3 fps=30000/1001 range=2
+MFInitVideoFormat(6) rest: geo=8,0,704,480 disp=704,480 pan=0,0 flags=0 fmt=fourcc-Y411 avgbitrate=0 surface=825308249 palette=0
+MFInitVideoFormat(7) -> 00000000 cb=176 dwSize=176 w=720 h=480 par=10/11 chroma=5 interlace=4 transfer=5 primaries=5 matrix=2 lighting=3 fps=30000/1001 range=2
+MFInitVideoFormat(7) rest: geo=8,0,704,480 disp=704,480 pan=0,0 flags=0 fmt=MFVideoFormat_NV12 avgbitrate=0 surface=842094158 palette=0
+MFInitVideoFormat(8) -> 00000000 cb=176 dwSize=176 w=1920 h=1080 par=1/1 chroma=5 interlace=4 transfer=5 primaries=2 matrix=1 lighting=3 fps=30000/1001 range=2
+MFInitVideoFormat(8) rest: geo=16,9,1888,1062 disp=1920,1080 pan=0,0 flags=0 fmt=MFVideoFormat_NV12 avgbitrate=0 surface=842094158 palette=0
+MFInitVideoFormat(9) -> 00000000 cb=176 dwSize=176 w=1280 h=720 par=1/1 chroma=5 interlace=2 transfer=5 primaries=2 matrix=1 lighting=3 fps=60000/1001 range=2
+MFInitVideoFormat(9) rest: geo=16,9,1248,702 disp=1280,720 pan=0,0 flags=0 fmt=MFVideoFormat_NV12 avgbitrate=0 surface=842094158 palette=0
+MFInitVideoFormat(99) -> 80070057
+MFInitVideoFormat_RGB(640, 480, 22) -> 00000000 cb=176 dwSize=176 w=640 h=480 par=1/1 chroma=0 interlace=2 transfer=7 primaries=2 matrix=0 lighting=2 fps=60/1 range=1
+MFInitVideoFormat_RGB(640, 480, 22) rest: geo=0,0,640,480 disp=640,480 pan=0,0 flags=0 fmt=MFVideoFormat_RGB32 avgbitrate=0 surface=22 palette=0
+MFInitVideoFormat_RGB(640, 480, 21) -> 00000000 cb=176 dwSize=176 w=640 h=480 par=1/1 chroma=0 interlace=2 transfer=7 primaries=2 matrix=0 lighting=2 fps=60/1 range=1
+MFInitVideoFormat_RGB(640, 480, 21) rest: geo=0,0,640,480 disp=640,480 pan=0,0 flags=0 fmt=MFVideoFormat_ARGB32 avgbitrate=0 surface=21 palette=0
+MFInitVideoFormat_RGB(640, 480, 20) -> 00000000 cb=176 dwSize=176 w=640 h=480 par=1/1 chroma=0 interlace=2 transfer=7 primaries=2 matrix=0 lighting=2 fps=60/1 range=1
+MFInitVideoFormat_RGB(640, 480, 20) rest: geo=0,0,640,480 disp=640,480 pan=0,0 flags=0 fmt=MFVideoFormat_RGB24 avgbitrate=0 surface=20 palette=0
+MFInitVideoFormat_RGB(640, 480, 23) -> 00000000 cb=176 dwSize=176 w=640 h=480 par=1/1 chroma=0 interlace=2 transfer=7 primaries=2 matrix=0 lighting=2 fps=60/1 range=1
+MFInitVideoFormat_RGB(640, 480, 23) rest: geo=0,0,640,480 disp=640,480 pan=0,0 flags=0 fmt=MFVideoFormat_RGB565 avgbitrate=0 surface=23 palette=0
+MFInitVideoFormat_RGB(640, 480, 24) -> 00000000 cb=176 dwSize=176 w=640 h=480 par=1/1 chroma=0 interlace=2 transfer=7 primaries=2 matrix=0 lighting=2 fps=60/1 range=1
+MFInitVideoFormat_RGB(640, 480, 24) rest: geo=0,0,640,480 disp=640,480 pan=0,0 flags=0 fmt=MFVideoFormat_RGB555 avgbitrate=0 surface=24 palette=0
+MFInitVideoFormat_RGB(640, 480, 23130) -> 00000000 cb=176 dwSize=176 w=640 h=480 par=1/1 chroma=0 interlace=2 transfer=1 primaries=2 matrix=0 lighting=2 fps=60/1 range=1
+MFInitVideoFormat_RGB(640, 480, 23130) rest: geo=0,0,640,480 disp=640,480 pan=0,0 flags=0 fmt=base-tag-23130 avgbitrate=0 surface=23130 palette=0
+MFInitMediaTypeFromMFVideoFormat RGB 640x480 -> 00000000
+  MFInitMediaTypeFromMFVideoFormat RGB 640x480 count -> 00000000 16
+  MFInitMediaTypeFromMFVideoFormat RGB 640x480 MF_MT_FRAME_SIZE -> 00000000 u64=640,480
+  MFInitMediaTypeFromMFVideoFormat RGB 640x480 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+  MFInitMediaTypeFromMFVideoFormat RGB 640x480 MF_MT_VIDEO_LIGHTING -> 00000000 u32=2
+  MFInitMediaTypeFromMFVideoFormat RGB 640x480 MF_MT_TRANSFER_FUNCTION -> 00000000 u32=7
+  MFInitMediaTypeFromMFVideoFormat RGB 640x480 MF_MT_DEFAULT_STRIDE -> 00000000 u32=2560
+  MFInitMediaTypeFromMFVideoFormat RGB 640x480 MF_MT_GEOMETRIC_APERTURE -> 00000000 blob len=16
+  MFInitMediaTypeFromMFVideoFormat RGB 640x480 MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+  MFInitMediaTypeFromMFVideoFormat RGB 640x480 MF_MT_VIDEO_NOMINAL_RANGE -> 00000000 u32=1
+  MFInitMediaTypeFromMFVideoFormat RGB 640x480 MF_MT_FRAME_RATE -> 00000000 u64=60,1
+  MFInitMediaTypeFromMFVideoFormat RGB 640x480 MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+  MFInitMediaTypeFromMFVideoFormat RGB 640x480 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  MFInitMediaTypeFromMFVideoFormat RGB 640x480 MF_MT_MINIMUM_DISPLAY_APERTURE -> 00000000 blob len=16
+  MFInitMediaTypeFromMFVideoFormat RGB 640x480 MF_MT_SAMPLE_SIZE -> 00000000 u32=1228800
+  MFInitMediaTypeFromMFVideoFormat RGB 640x480 MF_MT_VIDEO_PRIMARIES -> 00000000 u32=2
+  MFInitMediaTypeFromMFVideoFormat RGB 640x480 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+  MFInitMediaTypeFromMFVideoFormat RGB 640x480 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+MFInitMediaTypeFromMFVideoFormat NTSC -> 00000000
+  MFInitMediaTypeFromMFVideoFormat NTSC count -> 00000000 18
+  MFInitMediaTypeFromMFVideoFormat NTSC MF_MT_FRAME_SIZE -> 00000000 u64=720,480
+  MFInitMediaTypeFromMFVideoFormat NTSC MF_MT_YUV_MATRIX -> 00000000 u32=2
+  MFInitMediaTypeFromMFVideoFormat NTSC MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+  MFInitMediaTypeFromMFVideoFormat NTSC MF_MT_VIDEO_LIGHTING -> 00000000 u32=3
+  MFInitMediaTypeFromMFVideoFormat NTSC MF_MT_TRANSFER_FUNCTION -> 00000000 u32=5
+  MFInitMediaTypeFromMFVideoFormat NTSC MF_MT_DEFAULT_STRIDE -> 00000000 u32=720
+  MFInitMediaTypeFromMFVideoFormat NTSC MF_MT_VIDEO_CHROMA_SITING -> 00000000 u32=5
+  MFInitMediaTypeFromMFVideoFormat NTSC MF_MT_GEOMETRIC_APERTURE -> 00000000 blob len=16
+  MFInitMediaTypeFromMFVideoFormat NTSC MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+  MFInitMediaTypeFromMFVideoFormat NTSC MF_MT_VIDEO_NOMINAL_RANGE -> 00000000 u32=2
+  MFInitMediaTypeFromMFVideoFormat NTSC MF_MT_FRAME_RATE -> 00000000 u64=30000,1001
+  MFInitMediaTypeFromMFVideoFormat NTSC MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=10,11
+  MFInitMediaTypeFromMFVideoFormat NTSC MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  MFInitMediaTypeFromMFVideoFormat NTSC MF_MT_MINIMUM_DISPLAY_APERTURE -> 00000000 blob len=16
+  MFInitMediaTypeFromMFVideoFormat NTSC MF_MT_SAMPLE_SIZE -> 00000000 u32=518400
+  MFInitMediaTypeFromMFVideoFormat NTSC MF_MT_VIDEO_PRIMARIES -> 00000000 u32=5
+  MFInitMediaTypeFromMFVideoFormat NTSC MF_MT_INTERLACE_MODE -> 00000000 u32=4
+  MFInitMediaTypeFromMFVideoFormat NTSC MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+MFInitMediaTypeFromMFVideoFormat cb short -> 80070057
+MFCreateMFVideoFormatFromMFMediaType NV12 176x144 30000/1001 par 12/11 -> 00000000 cb=176 dwSize=176 w=176 h=144 par=12/11 chroma=0 interlace=2 transfer=0 primaries=0 matrix=0 lighting=0 fps=30000/1001 range=0
+MFCreateMFVideoFormatFromMFMediaType NV12 176x144 30000/1001 par 12/11 rest: geo=0,0,0,0 disp=0,0 pan=0,0 flags=0 fmt=MFVideoFormat_NV12 avgbitrate=0 surface=842094158 palette=0
+MFCreateMFVideoFormatFromMFMediaType RGB32 no frame size -> 00000000 cb=176 dwSize=176 w=0 h=0 par=1/1 chroma=0 interlace=0 transfer=0 primaries=0 matrix=0 lighting=0 fps=0/0 range=0
+MFCreateMFVideoFormatFromMFMediaType RGB32 no frame size rest: geo=0,0,0,0 disp=0,0 pan=0,0 flags=0 fmt=MFVideoFormat_RGB32 avgbitrate=0 surface=22 palette=0
+MFCreateVideoMediaType RGB 64x48 -> 00000000
+  MFCreateVideoMediaType RGB 64x48 count -> 00000000 16
+  MFCreateVideoMediaType RGB 64x48 MF_MT_FRAME_SIZE -> 00000000 u64=64,48
+  MFCreateVideoMediaType RGB 64x48 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+  MFCreateVideoMediaType RGB 64x48 MF_MT_VIDEO_LIGHTING -> 00000000 u32=2
+  MFCreateVideoMediaType RGB 64x48 MF_MT_TRANSFER_FUNCTION -> 00000000 u32=7
+  MFCreateVideoMediaType RGB 64x48 MF_MT_DEFAULT_STRIDE -> 00000000 u32=256
+  MFCreateVideoMediaType RGB 64x48 MF_MT_GEOMETRIC_APERTURE -> 00000000 blob len=16
+  MFCreateVideoMediaType RGB 64x48 MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+  MFCreateVideoMediaType RGB 64x48 MF_MT_VIDEO_NOMINAL_RANGE -> 00000000 u32=1
+  MFCreateVideoMediaType RGB 64x48 MF_MT_FRAME_RATE -> 00000000 u64=60,1
+  MFCreateVideoMediaType RGB 64x48 MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+  MFCreateVideoMediaType RGB 64x48 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  MFCreateVideoMediaType RGB 64x48 MF_MT_MINIMUM_DISPLAY_APERTURE -> 00000000 blob len=16
+  MFCreateVideoMediaType RGB 64x48 MF_MT_SAMPLE_SIZE -> 00000000 u32=12288
+  MFCreateVideoMediaType RGB 64x48 MF_MT_VIDEO_PRIMARIES -> 00000000 u32=2
+  MFCreateVideoMediaType RGB 64x48 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+  MFCreateVideoMediaType RGB 64x48 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+IMFVideoMediaType GetVideoFormat: equal-content
+GetVideoRepresentation(AM, -256) -> 00000000 formattype=FORMAT_VideoInfo2 cbFormat=112
+video media type QI {b99f381f-a8f9-47a2-a5af-ca3a225a3890} -> 00000000
+video media type QI {26a0adc3-ce26-4672-9304-69552edd3faf} -> 80004002
+MFGetUncompressedVideoFormat RGB32 -> 00000000 22
+MFGetUncompressedVideoFormat NTSC -> 00000000 842094158
+MFGetUncompressedVideoFormat NV12 guid -> 00000000 0
+MFGetUncompressedVideoFormat zero -> 00000000 0
+== AM media types
+bits: sizeof(AM_MEDIA_TYPE)=72 sizeof(MFVIDEOFORMAT)=176 sizeof(VIDEOINFOHEADER)=88 sizeof(VIDEOINFOHEADER2)=112
+MFCreateAMMediaTypeFromMFMediaType audio PCM GUID_NULL -> 00000000 major=MFMediaType_Audio sub=MFAudioFormat_PCM fixed=0 temporal=0 sample=0 format=FORMAT_WaveFormatEx cbFormat=18 punk=null
+  MFInitMediaTypeFromAMMediaType back -> 00000000 isequal=0xf
+  back audio PCM GUID_NULL count -> 00000000 10
+  back audio PCM GUID_NULL MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=192000
+  back audio PCM GUID_NULL MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=4
+  back audio PCM GUID_NULL MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=2
+  back audio PCM GUID_NULL MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+  back audio PCM GUID_NULL MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+  back audio PCM GUID_NULL MF_MT_AM_FORMAT_TYPE -> 00000000 guid=unnamed
+  back audio PCM GUID_NULL MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+  back audio PCM GUID_NULL MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  back audio PCM GUID_NULL MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=16
+  back audio PCM GUID_NULL MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_PCM
+MFInitAMMediaTypeFromMFMediaType audio PCM GUID_NULL -> 00000000 major=MFMediaType_Audio sub=MFAudioFormat_PCM fixed=0 temporal=0 sample=0 format=FORMAT_WaveFormatEx cbFormat=18 punk=null
+MFCreateAMMediaTypeFromMFMediaType audio PCM FORMAT_WaveFormatEx -> 00000000 major=MFMediaType_Audio sub=MFAudioFormat_PCM fixed=0 temporal=0 sample=0 format=FORMAT_WaveFormatEx cbFormat=18 punk=null
+  MFInitMediaTypeFromAMMediaType back -> 00000000 isequal=0xf
+  back audio PCM FORMAT_WaveFormatEx count -> 00000000 10
+  back audio PCM FORMAT_WaveFormatEx MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=192000
+  back audio PCM FORMAT_WaveFormatEx MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=4
+  back audio PCM FORMAT_WaveFormatEx MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=2
+  back audio PCM FORMAT_WaveFormatEx MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+  back audio PCM FORMAT_WaveFormatEx MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+  back audio PCM FORMAT_WaveFormatEx MF_MT_AM_FORMAT_TYPE -> 00000000 guid=unnamed
+  back audio PCM FORMAT_WaveFormatEx MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+  back audio PCM FORMAT_WaveFormatEx MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  back audio PCM FORMAT_WaveFormatEx MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=16
+  back audio PCM FORMAT_WaveFormatEx MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_PCM
+MFInitAMMediaTypeFromMFMediaType audio PCM FORMAT_WaveFormatEx -> 00000000 major=MFMediaType_Audio sub=MFAudioFormat_PCM fixed=0 temporal=0 sample=0 format=FORMAT_WaveFormatEx cbFormat=18 punk=null
+MFCreateAMMediaTypeFromMFMediaType audio PCM FORMAT_VideoInfo -> 80070057
+MFInitAMMediaTypeFromMFMediaType audio PCM FORMAT_VideoInfo -> 80070057
+MFCreateAMMediaTypeFromMFMediaType audio PCM FORMAT_VideoInfo2 -> 80070057
+MFInitAMMediaTypeFromMFMediaType audio PCM FORMAT_VideoInfo2 -> 80070057
+MFCreateAMMediaTypeFromMFMediaType audio PCM FORMAT_MFVideoFormat -> 00000000 major=MFMediaType_Video sub=MFAudioFormat_PCM fixed=0 temporal=0 sample=0 format=FORMAT_MFVideoFormat cbFormat=176 punk=null
+  MFInitMediaTypeFromAMMediaType back -> 00000000 isequal=0xa
+  back audio PCM FORMAT_MFVideoFormat count -> 00000000 5
+  back audio PCM FORMAT_MFVideoFormat MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+  back audio PCM FORMAT_MFVideoFormat MF_MT_AM_FORMAT_TYPE -> 00000000 guid=unnamed
+  back audio PCM FORMAT_MFVideoFormat MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+  back audio PCM FORMAT_MFVideoFormat MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  back audio PCM FORMAT_MFVideoFormat MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_PCM
+MFInitAMMediaTypeFromMFMediaType audio PCM FORMAT_MFVideoFormat -> 00000000 major=MFMediaType_Video sub=MFAudioFormat_PCM fixed=0 temporal=0 sample=0 format=FORMAT_MFVideoFormat cbFormat=176 punk=null
+MFCreateAMMediaTypeFromMFMediaType audio PCM FORMAT_MPEG2Video -> 80070057
+MFInitAMMediaTypeFromMFMediaType audio PCM FORMAT_MPEG2Video -> 80070057
+MFCreateAMMediaTypeFromMFMediaType video NV12 176x144 GUID_NULL -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_NV12 fixed=1 temporal=0 sample=38016 format=FORMAT_VideoInfo cbFormat=88 punk=null
+  MFInitMediaTypeFromAMMediaType back -> 00000000 isequal=0xf
+  back video NV12 176x144 GUID_NULL count -> 00000000 11
+  back video NV12 176x144 GUID_NULL MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+  back video NV12 176x144 GUID_NULL MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+  back video NV12 176x144 GUID_NULL MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+  back video NV12 176x144 GUID_NULL MF_MT_AM_FORMAT_TYPE -> 00000000 guid=unnamed
+  back video NV12 176x144 GUID_NULL MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+  back video NV12 176x144 GUID_NULL MF_MT_FRAME_RATE -> 00000000 u64=30,1
+  back video NV12 176x144 GUID_NULL MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+  back video NV12 176x144 GUID_NULL MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  back video NV12 176x144 GUID_NULL MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+  back video NV12 176x144 GUID_NULL MF_MT_INTERLACE_MODE -> 00000000 u32=2
+  back video NV12 176x144 GUID_NULL MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+MFInitAMMediaTypeFromMFMediaType video NV12 176x144 GUID_NULL -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_NV12 fixed=1 temporal=0 sample=38016 format=FORMAT_VideoInfo cbFormat=88 punk=null
+MFCreateAMMediaTypeFromMFMediaType video NV12 176x144 FORMAT_WaveFormatEx -> 80070057
+MFInitAMMediaTypeFromMFMediaType video NV12 176x144 FORMAT_WaveFormatEx -> 80070057
+MFCreateAMMediaTypeFromMFMediaType video NV12 176x144 FORMAT_VideoInfo -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_NV12 fixed=1 temporal=0 sample=38016 format=FORMAT_VideoInfo cbFormat=88 punk=null
+  MFInitMediaTypeFromAMMediaType back -> 00000000 isequal=0xf
+  back video NV12 176x144 FORMAT_VideoInfo count -> 00000000 11
+  back video NV12 176x144 FORMAT_VideoInfo MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+  back video NV12 176x144 FORMAT_VideoInfo MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+  back video NV12 176x144 FORMAT_VideoInfo MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+  back video NV12 176x144 FORMAT_VideoInfo MF_MT_AM_FORMAT_TYPE -> 00000000 guid=unnamed
+  back video NV12 176x144 FORMAT_VideoInfo MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+  back video NV12 176x144 FORMAT_VideoInfo MF_MT_FRAME_RATE -> 00000000 u64=30,1
+  back video NV12 176x144 FORMAT_VideoInfo MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+  back video NV12 176x144 FORMAT_VideoInfo MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  back video NV12 176x144 FORMAT_VideoInfo MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+  back video NV12 176x144 FORMAT_VideoInfo MF_MT_INTERLACE_MODE -> 00000000 u32=2
+  back video NV12 176x144 FORMAT_VideoInfo MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+MFInitAMMediaTypeFromMFMediaType video NV12 176x144 FORMAT_VideoInfo -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_NV12 fixed=1 temporal=0 sample=38016 format=FORMAT_VideoInfo cbFormat=88 punk=null
+MFCreateAMMediaTypeFromMFMediaType video NV12 176x144 FORMAT_VideoInfo2 -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_NV12 fixed=1 temporal=0 sample=38016 format=FORMAT_VideoInfo2 cbFormat=112 punk=null
+  MFInitMediaTypeFromAMMediaType back -> 00000000 isequal=0xf
+  back video NV12 176x144 FORMAT_VideoInfo2 count -> 00000000 10
+  back video NV12 176x144 FORMAT_VideoInfo2 MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+  back video NV12 176x144 FORMAT_VideoInfo2 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+  back video NV12 176x144 FORMAT_VideoInfo2 MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+  back video NV12 176x144 FORMAT_VideoInfo2 MF_MT_AM_FORMAT_TYPE -> 00000000 guid=unnamed
+  back video NV12 176x144 FORMAT_VideoInfo2 MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+  back video NV12 176x144 FORMAT_VideoInfo2 MF_MT_FRAME_RATE -> 00000000 u64=30,1
+  back video NV12 176x144 FORMAT_VideoInfo2 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  back video NV12 176x144 FORMAT_VideoInfo2 MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+  back video NV12 176x144 FORMAT_VideoInfo2 MF_MT_INTERLACE_MODE -> 00000000 u32=2
+  back video NV12 176x144 FORMAT_VideoInfo2 MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+MFInitAMMediaTypeFromMFMediaType video NV12 176x144 FORMAT_VideoInfo2 -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_NV12 fixed=1 temporal=0 sample=38016 format=FORMAT_VideoInfo2 cbFormat=112 punk=null
+MFCreateAMMediaTypeFromMFMediaType video NV12 176x144 FORMAT_MFVideoFormat -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_NV12 fixed=0 temporal=1 sample=0 format=FORMAT_MFVideoFormat cbFormat=176 punk=null
+  MFInitMediaTypeFromAMMediaType back -> 00000000 isequal=0xf
+  back video NV12 176x144 FORMAT_MFVideoFormat count -> 00000000 10
+  back video NV12 176x144 FORMAT_MFVideoFormat MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+  back video NV12 176x144 FORMAT_MFVideoFormat MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+  back video NV12 176x144 FORMAT_MFVideoFormat MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+  back video NV12 176x144 FORMAT_MFVideoFormat MF_MT_AM_FORMAT_TYPE -> 00000000 guid=unnamed
+  back video NV12 176x144 FORMAT_MFVideoFormat MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+  back video NV12 176x144 FORMAT_MFVideoFormat MF_MT_FRAME_RATE -> 00000000 u64=30,1
+  back video NV12 176x144 FORMAT_MFVideoFormat MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+  back video NV12 176x144 FORMAT_MFVideoFormat MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  back video NV12 176x144 FORMAT_MFVideoFormat MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+  back video NV12 176x144 FORMAT_MFVideoFormat MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+MFInitAMMediaTypeFromMFMediaType video NV12 176x144 FORMAT_MFVideoFormat -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_NV12 fixed=0 temporal=1 sample=0 format=FORMAT_MFVideoFormat cbFormat=176 punk=null
+MFCreateAMMediaTypeFromMFMediaType video NV12 176x144 FORMAT_MPEG2Video -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_NV12 fixed=1 temporal=0 sample=38016 format=FORMAT_MPEG2Video cbFormat=136 punk=null
+  MFInitMediaTypeFromAMMediaType back -> 00000000 isequal=0xf
+  back video NV12 176x144 FORMAT_MPEG2Video count -> 00000000 10
+  back video NV12 176x144 FORMAT_MPEG2Video MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+  back video NV12 176x144 FORMAT_MPEG2Video MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+  back video NV12 176x144 FORMAT_MPEG2Video MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+  back video NV12 176x144 FORMAT_MPEG2Video MF_MT_AM_FORMAT_TYPE -> 00000000 guid=unnamed
+  back video NV12 176x144 FORMAT_MPEG2Video MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+  back video NV12 176x144 FORMAT_MPEG2Video MF_MT_FRAME_RATE -> 00000000 u64=30,1
+  back video NV12 176x144 FORMAT_MPEG2Video MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+  back video NV12 176x144 FORMAT_MPEG2Video MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+  back video NV12 176x144 FORMAT_MPEG2Video MF_MT_INTERLACE_MODE -> 00000000 u32=2
+  back video NV12 176x144 FORMAT_MPEG2Video MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+MFInitAMMediaTypeFromMFMediaType video NV12 176x144 FORMAT_MPEG2Video -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_NV12 fixed=1 temporal=0 sample=38016 format=FORMAT_MPEG2Video cbFormat=136 punk=null
+IMFMediaType GetRepresentation(AM_MEDIA_TYPE_REPRESENTATION) video -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_NV12 fixed=1 temporal=0 sample=38016 format=FORMAT_VideoInfo cbFormat=88 punk=null
+IMFMediaType GetRepresentation(FORMAT_WaveFormatEx) audio -> c00d36b7
+IMFMediaType GetRepresentation(FORMAT_MFVideoFormat) video -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_NV12 fixed=0 temporal=1 sample=0 format=FORMAT_MFVideoFormat cbFormat=176 punk=null
+IMFMediaType GetRepresentation(FORMAT_VideoInfo) audio -> 80070057
+IMFMediaType GetRepresentation(probe GUID) video -> c00d36b7
+== Compare and frame rate
+MFCompareFullToPartialMediaType subset -> 00000000 1
+MFCompareFullToPartialMediaType mismatched subtype -> 00000000 0
+MFCompareFullToPartialMediaType partial has extra key -> 00000000 0
+MFCompareFullToPartialMediaType partial missing major -> 00000000 0
+MFCompareFullToPartialMediaType mismatched major -> 00000000 0
+MFCompareFullToPartialMediaType major only -> 00000000 1
+MFCompareFullToPartialMediaType major + equal frame size -> 00000000 1
+MFCompareFullToPartialMediaType major + other frame size -> 00000000 0
+MFAverageTimePerFrameToFrameRate(333667) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333666) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(400000) -> 00000000 25/1
+MFAverageTimePerFrameToFrameRate(166833) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(417083) -> 00000000 10000000/417083
+MFAverageTimePerFrameToFrameRate(0) -> 00000000 0/0
+MFAverageTimePerFrameToFrameRate(1) -> 00000000 10000000/1
+MFAverageTimePerFrameToFrameRate(10000000) -> 00000000 1/1
+MFAverageTimePerFrameToFrameRate(20000000) -> 00000000 1/2
+== IMFStreamDescriptor
+MFCreateStreamDescriptor(7, 0, NULL) -> 80070057 untouched
+MFCreateStreamDescriptor(NULL out): exception c0000005
+MFCreateStreamDescriptor(NULL array, count 2) -> 80070057
+type refcount before -> 00000000 2
+MFCreateStreamDescriptor(0xFFFFFFFF, 2, types) -> 00000000
+type refcount after -> 00000000 3
+GetStreamIdentifier -> 00000000 4294967295
+stream descriptor QI IID_IMFAttributes -> 00000000
+stream descriptor QI IID_IMFMediaTypeHandler -> 00000000
+stream descriptor QI IID_IMFStreamDescriptor -> 00000000
+GetMediaTypeHandler(NULL) -> 80070057
+GetMediaTypeHandler twice: same
+media type handler QI IID_IMFStreamDescriptor -> 00000000
+media type handler QI IID_IMFAttributes -> 00000000
+== IMFMediaTypeHandler
+GetMajorType no current type -> 00000000 MFMediaType_Video
+GetMediaTypeCount -> 00000000 2
+GetMediaTypeByIndex(0) -> 00000000 same
+GetMediaTypeByIndex(2) out of range -> c00d36b9 untouched
+GetCurrentMediaType unset -> c00d36b6 untouched
+SetCurrentMediaType(NULL) -> 80004003
+SetCurrentMediaType(foreign type) -> 00000000
+GetCurrentMediaType after foreign -> 00000000 same
+GetMajorType with current type -> 00000000 MFMediaType_Video
+SetCurrentMediaType(types[1]) -> 00000000
+IsMediaTypeSupported(exact types[0]) -> 00000000 null
+IsMediaTypeSupported(partial NV12) -> 00000000 null
+IsMediaTypeSupported(mismatched subtype) -> c00d36b4 null
+IsMediaTypeSupported(exact, NULL out) -> 00000000
+IsMediaTypeSupported(mismatched, NULL out) -> c00d36b4
+IsMediaTypeSupported(NULL type) -> 80004003
+other type refcount (held as current?) -> 00000000 1
+== IMFPresentationDescriptor
+MFCreatePresentationDescriptor(0, NULL) -> 00000000 set
+  GetStreamDescriptorCount -> 00000000 0
+MFCreatePresentationDescriptor(2, NULL): exception c0000005
+stream descriptor refcount before -> 00000000 1
+MFCreatePresentationDescriptor(2, sds) -> 00000000
+stream descriptor refcount after -> 00000000 2
+GetStreamDescriptorCount -> 00000000 2
+GetStreamDescriptorByIndex(0) -> 00000000 selected=0 identity=same
+GetStreamDescriptorByIndex(1) -> 00000000 selected=0 identity=same
+GetStreamDescriptorByIndex(2) -> 80070057 selected=7 out=untouched
+SelectStream(1) -> 00000000
+DeselectStream(0) -> 00000000
+SelectStream(2) out of range -> 80070057
+DeselectStream(2) out of range -> 80070057
+Clone -> 00000000
+Clone attributes: count=2 equal=1
+Clone stream 0: selected=0 identity=same
+Clone stream 1: selected=1 identity=same
+original stream 0 after selecting it in the clone: selected=0
+presentation descriptor QI IID_IMFAttributes -> 00000000
+MFSerializePresentationDescriptor -> 00000000 size>0=1 deterministic=1
+MFDeserializePresentationDescriptor -> 00000000
+round trip: streams=2 attrs=2 attrs_equal=1
+round trip stream 0: id=4294967295 selected=0 types=2 type0_isequal=0xf current=00000000 identity=other
+round trip stream 1: id=2 selected=1 types=1 type0_isequal=0xf current=c00d36b6 identity=other
+MFDeserializePresentationDescriptor truncated by 1 -> 80070057
+MFDeserializePresentationDescriptor size 4 -> 80070057
+pd final Release -> 00000000 0
+stream descriptor refcount after pd release -> 00000000 1
+sd final Release -> 00000000 0
+type refcount after sd release -> 00000000 2
+== IMFByteStream file
+MFCreateFile(READ, FAIL_IF_NOT_EXIST, NONE, existing) -> 00000000 caps=IS_READABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=1000 pos=0
+MFCreateFile(READ, FAIL_IF_NOT_EXIST, ALLOW_WRITE_SHARING, existing) -> 00000000 caps=IS_READABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=1000 pos=0
+MFCreateFile(READ, FAIL_IF_EXIST, NONE, existing) -> 80070050
+MFCreateFile(READ, FAIL_IF_EXIST, ALLOW_WRITE_SHARING, existing) -> 80070050
+MFCreateFile(READ, RESET_IF_EXIST, NONE, existing) -> 80070057
+MFCreateFile(READ, RESET_IF_EXIST, ALLOW_WRITE_SHARING, existing) -> 80070057
+MFCreateFile(READ, APPEND_IF_EXIST, NONE, existing) -> 00000000 caps=IS_READABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=1000 pos=0
+MFCreateFile(READ, APPEND_IF_EXIST, ALLOW_WRITE_SHARING, existing) -> 00000000 caps=IS_READABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=1000 pos=0
+MFCreateFile(READ, DELETE_IF_EXIST, NONE, existing) -> 00000000 caps=IS_READABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+MFCreateFile(READ, DELETE_IF_EXIST, ALLOW_WRITE_SHARING, existing) -> 00000000 caps=IS_READABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+MFCreateFile(WRITE, FAIL_IF_NOT_EXIST, NONE, existing) -> 00000000 caps=IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=1000 pos=0
+MFCreateFile(WRITE, FAIL_IF_NOT_EXIST, ALLOW_WRITE_SHARING, existing) -> 00000000 caps=IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=1000 pos=0
+MFCreateFile(WRITE, FAIL_IF_EXIST, NONE, existing) -> 80070050
+MFCreateFile(WRITE, FAIL_IF_EXIST, ALLOW_WRITE_SHARING, existing) -> 80070050
+MFCreateFile(WRITE, RESET_IF_EXIST, NONE, existing) -> 00000000 caps=IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+MFCreateFile(WRITE, RESET_IF_EXIST, ALLOW_WRITE_SHARING, existing) -> 00000000 caps=IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+MFCreateFile(WRITE, APPEND_IF_EXIST, NONE, existing) -> 00000000 caps=IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=1000 pos=0
+MFCreateFile(WRITE, APPEND_IF_EXIST, ALLOW_WRITE_SHARING, existing) -> 00000000 caps=IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=1000 pos=0
+MFCreateFile(WRITE, DELETE_IF_EXIST, NONE, existing) -> 00000000 caps=IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+MFCreateFile(WRITE, DELETE_IF_EXIST, ALLOW_WRITE_SHARING, existing) -> 00000000 caps=IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+MFCreateFile(READWRITE, FAIL_IF_NOT_EXIST, NONE, existing) -> 00000000 caps=IS_READABLE|IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=1000 pos=0
+MFCreateFile(READWRITE, FAIL_IF_NOT_EXIST, ALLOW_WRITE_SHARING, existing) -> 00000000 caps=IS_READABLE|IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=1000 pos=0
+MFCreateFile(READWRITE, FAIL_IF_EXIST, NONE, existing) -> 80070050
+MFCreateFile(READWRITE, FAIL_IF_EXIST, ALLOW_WRITE_SHARING, existing) -> 80070050
+MFCreateFile(READWRITE, RESET_IF_EXIST, NONE, existing) -> 00000000 caps=IS_READABLE|IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+MFCreateFile(READWRITE, RESET_IF_EXIST, ALLOW_WRITE_SHARING, existing) -> 00000000 caps=IS_READABLE|IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+MFCreateFile(READWRITE, APPEND_IF_EXIST, NONE, existing) -> 00000000 caps=IS_READABLE|IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=1000 pos=0
+MFCreateFile(READWRITE, APPEND_IF_EXIST, ALLOW_WRITE_SHARING, existing) -> 00000000 caps=IS_READABLE|IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=1000 pos=0
+MFCreateFile(READWRITE, DELETE_IF_EXIST, NONE, existing) -> 00000000 caps=IS_READABLE|IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+MFCreateFile(READWRITE, DELETE_IF_EXIST, ALLOW_WRITE_SHARING, existing) -> 00000000 caps=IS_READABLE|IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+MFCreateFile(READ, FAIL_IF_NOT_EXIST, NONE, missing) -> 80070002
+missing file exists after: 0
+MFCreateFile(READ, FAIL_IF_NOT_EXIST, ALLOW_WRITE_SHARING, missing) -> 80070002
+missing file exists after: 0
+MFCreateFile(READ, FAIL_IF_EXIST, NONE, missing) -> 00000000 caps=IS_READABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+missing file exists after: 1
+MFCreateFile(READ, FAIL_IF_EXIST, ALLOW_WRITE_SHARING, missing) -> 00000000 caps=IS_READABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+missing file exists after: 1
+MFCreateFile(READ, RESET_IF_EXIST, NONE, missing) -> 80070057
+missing file exists after: 0
+MFCreateFile(READ, RESET_IF_EXIST, ALLOW_WRITE_SHARING, missing) -> 80070057
+missing file exists after: 0
+MFCreateFile(READ, APPEND_IF_EXIST, NONE, missing) -> 00000000 caps=IS_READABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+missing file exists after: 1
+MFCreateFile(READ, APPEND_IF_EXIST, ALLOW_WRITE_SHARING, missing) -> 00000000 caps=IS_READABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+missing file exists after: 1
+MFCreateFile(READ, DELETE_IF_EXIST, NONE, missing) -> 00000000 caps=IS_READABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+missing file exists after: 1
+MFCreateFile(READ, DELETE_IF_EXIST, ALLOW_WRITE_SHARING, missing) -> 00000000 caps=IS_READABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+missing file exists after: 1
+MFCreateFile(WRITE, FAIL_IF_NOT_EXIST, NONE, missing) -> 80070002
+missing file exists after: 0
+MFCreateFile(WRITE, FAIL_IF_NOT_EXIST, ALLOW_WRITE_SHARING, missing) -> 80070002
+missing file exists after: 0
+MFCreateFile(WRITE, FAIL_IF_EXIST, NONE, missing) -> 00000000 caps=IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+missing file exists after: 1
+MFCreateFile(WRITE, FAIL_IF_EXIST, ALLOW_WRITE_SHARING, missing) -> 00000000 caps=IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+missing file exists after: 1
+MFCreateFile(WRITE, RESET_IF_EXIST, NONE, missing) -> 80070002
+missing file exists after: 0
+MFCreateFile(WRITE, RESET_IF_EXIST, ALLOW_WRITE_SHARING, missing) -> 80070002
+missing file exists after: 0
+MFCreateFile(WRITE, APPEND_IF_EXIST, NONE, missing) -> 00000000 caps=IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+missing file exists after: 1
+MFCreateFile(WRITE, APPEND_IF_EXIST, ALLOW_WRITE_SHARING, missing) -> 00000000 caps=IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+missing file exists after: 1
+MFCreateFile(WRITE, DELETE_IF_EXIST, NONE, missing) -> 00000000 caps=IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+missing file exists after: 1
+MFCreateFile(WRITE, DELETE_IF_EXIST, ALLOW_WRITE_SHARING, missing) -> 00000000 caps=IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+missing file exists after: 1
+MFCreateFile(READWRITE, FAIL_IF_NOT_EXIST, NONE, missing) -> 80070002
+missing file exists after: 0
+MFCreateFile(READWRITE, FAIL_IF_NOT_EXIST, ALLOW_WRITE_SHARING, missing) -> 80070002
+missing file exists after: 0
+MFCreateFile(READWRITE, FAIL_IF_EXIST, NONE, missing) -> 00000000 caps=IS_READABLE|IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+missing file exists after: 1
+MFCreateFile(READWRITE, FAIL_IF_EXIST, ALLOW_WRITE_SHARING, missing) -> 00000000 caps=IS_READABLE|IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+missing file exists after: 1
+MFCreateFile(READWRITE, RESET_IF_EXIST, NONE, missing) -> 80070002
+missing file exists after: 0
+MFCreateFile(READWRITE, RESET_IF_EXIST, ALLOW_WRITE_SHARING, missing) -> 80070002
+missing file exists after: 0
+MFCreateFile(READWRITE, APPEND_IF_EXIST, NONE, missing) -> 00000000 caps=IS_READABLE|IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+missing file exists after: 1
+MFCreateFile(READWRITE, APPEND_IF_EXIST, ALLOW_WRITE_SHARING, missing) -> 00000000 caps=IS_READABLE|IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+missing file exists after: 1
+MFCreateFile(READWRITE, DELETE_IF_EXIST, NONE, missing) -> 00000000 caps=IS_READABLE|IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+missing file exists after: 1
+MFCreateFile(READWRITE, DELETE_IF_EXIST, ALLOW_WRITE_SHARING, missing) -> 00000000 caps=IS_READABLE|IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+missing file exists after: 1
+MFCreateFile(NULL url) -> 80004003
+MFCreateFile(NULL out) -> 80004003
+MFCreateFile(file:/// url) -> 8007007b
+Read 0 -> 00000000 0
+Read 500 -> 00000000 got=500 first=3 last=168
+GetCurrentPosition after 500 -> 00000000 500
+IsEndOfStream at 500 -> 00000000 0
+SetCurrentPosition(900) -> 00000000
+Read 500 at 900 (past end) -> 00000000 100
+IsEndOfStream at 1000 -> 00000000 1
+Read at end -> 00000000 0
+SetCurrentPosition(2000) past end -> 00000000
+GetCurrentPosition after 2000 -> 00000000 2000
+IsEndOfStream at 2000 -> 00000000 1
+Read at 2000 -> 80070026 0
+Seek(msoBegin, 10) -> 00000000 10
+Seek(msoCurrent, -5) -> 00000000 5
+Seek(msoCurrent, -100) before start -> 80070057 7
+GetCurrentPosition after negative seek -> 00000000 5
+Seek(msoBegin, 20, CANCEL_PENDING_IO) -> 00000000 20
+Seek(msoBegin, 30, NULL out) -> 80070057
+Seek((MFBYTESTREAM_SEEK_ORIGIN)2, 0) -> 80070057 0
+Seek(msoBegin, 5000) past end -> 00000000 5000
+Write on read stream -> 80070005 unchanged
+SetLength on read stream -> 80004005
+Flush on read stream -> 80070005
+Read(NULL count) -> 80070057
+QI IMFAttributes -> 00000000
+  attributes count -> 00000000 2
+file stream attribute MF_BYTESTREAM_ORIGIN_NAME: type=31
+file stream attribute MF_BYTESTREAM_LAST_MODIFIED_TIME: type=4113
+file stream QI IID_IMFGetService -> 00000000
+file stream QI {0000000c-0000-0000-c000-000000000046} -> 80004002
+file stream QI {6d66d782-1d4f-4db7-8c63-cb8c77f1ef5e} -> 80004002
+file stream QI {f5042ea4-7a96-4a75-aa7b-2be1ef7f88d5} -> 80004002
+file stream QI {64976bfa-fb61-4041-9069-8c9a5f659beb} -> 80004002
+file stream QI IID_IPropertyStore -> 80004002
+second MFCreateFile(READ) while read-open -> 00000000
+second MFCreateFile(WRITE) while read-open -> 80070020
+second MFCreateFile(WRITE, ALLOW_WRITE_SHARING) while read-open -> 80070020
+Close -> 00000000
+Close twice -> 80070057
+after Close GetCapabilities -> 00000000 0
+after Close GetLength -> c00d36b2 7
+after Close GetCurrentPosition -> 00000000 5000
+after Close SetCurrentPosition -> 00000000
+after Close IsEndOfStream -> c00d36b2 7
+after Close Read -> c00d36b2 unchanged
+after Close Write -> c00d36b2 unchanged
+after Close Seek -> c00d36b2 5000
+after Close SetLength -> 8000ffff
+after Close Flush -> 80070057
+after Close BeginRead -> c00d36b2
+MFCreateFile(WRITE) after Close of the reader -> 00000000
+Write 64 at 990 -> 00000000 64
+after write: length=1054 pos=1054
+SetLength(4000) grow -> 00000000
+after grow: length=1054 pos=1054
+SetLength(100) shrink -> 00000000
+after shrink: length=1054 pos=100
+SetLength(4 GiB) -> 00000000
+after 4 GiB SetLength: length=1054
+Flush -> 00000000
+read back at 50 on readwrite: got=8 first=97
+file exists after close: 1
+== IMFByteStream temp
+MFCreateTempFile(MF_ACCESSMODE_READ, MF_OPENMODE_FAIL_IF_NOT_EXIST) -> 80070002
+MFCreateTempFile(MF_ACCESSMODE_READ, MF_OPENMODE_FAIL_IF_EXIST) -> 00000000 caps=IS_READABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+temp file: origin_name=1 exists_while_open=1 exists_after_release=0
+MFCreateTempFile(MF_ACCESSMODE_READ, MF_OPENMODE_RESET_IF_EXIST) -> 80070057
+MFCreateTempFile(MF_ACCESSMODE_READ, MF_OPENMODE_APPEND_IF_EXIST) -> 00000000 caps=IS_READABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+temp file: origin_name=1 exists_while_open=1 exists_after_release=0
+MFCreateTempFile(MF_ACCESSMODE_READ, MF_OPENMODE_DELETE_IF_EXIST) -> 00000000 caps=IS_READABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+temp file: origin_name=1 exists_while_open=1 exists_after_release=0
+MFCreateTempFile(MF_ACCESSMODE_WRITE, MF_OPENMODE_FAIL_IF_NOT_EXIST) -> 80070002
+MFCreateTempFile(MF_ACCESSMODE_WRITE, MF_OPENMODE_FAIL_IF_EXIST) -> 00000000 caps=IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+temp file: origin_name=1 exists_while_open=1 exists_after_release=0
+MFCreateTempFile(MF_ACCESSMODE_WRITE, MF_OPENMODE_RESET_IF_EXIST) -> 80070002
+MFCreateTempFile(MF_ACCESSMODE_WRITE, MF_OPENMODE_APPEND_IF_EXIST) -> 00000000 caps=IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+temp file: origin_name=1 exists_while_open=1 exists_after_release=0
+MFCreateTempFile(MF_ACCESSMODE_WRITE, MF_OPENMODE_DELETE_IF_EXIST) -> 00000000 caps=IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+temp file: origin_name=1 exists_while_open=1 exists_after_release=0
+MFCreateTempFile(MF_ACCESSMODE_READWRITE, MF_OPENMODE_FAIL_IF_NOT_EXIST) -> 80070002
+MFCreateTempFile(MF_ACCESSMODE_READWRITE, MF_OPENMODE_FAIL_IF_EXIST) -> 00000000 caps=IS_READABLE|IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+temp file: origin_name=1 exists_while_open=1 exists_after_release=0
+MFCreateTempFile(MF_ACCESSMODE_READWRITE, MF_OPENMODE_RESET_IF_EXIST) -> 80070002
+MFCreateTempFile(MF_ACCESSMODE_READWRITE, MF_OPENMODE_APPEND_IF_EXIST) -> 00000000 caps=IS_READABLE|IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+temp file: origin_name=1 exists_while_open=1 exists_after_release=0
+MFCreateTempFile(MF_ACCESSMODE_READWRITE, MF_OPENMODE_DELETE_IF_EXIST) -> 00000000 caps=IS_READABLE|IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=0 pos=0
+temp file: origin_name=1 exists_while_open=1 exists_after_release=0
+== IMFByteStream on IStream
+MFCreateMFByteStreamOnStream calls: QI(IID_IMFGetService),Seek,Stat(0)
+MFCreateMFByteStreamOnStream -> 00000000 caps=IS_READABLE|IS_SEEKABLE length=100 pos=0
+on-stream GetCapabilities/GetLength/GetCurrentPosition calls: Stat(1),Stat(1)
+Read 10 -> 00000000 got=10 first=1
+on-stream Read calls: Seek,Read
+Seek(msoBegin, 50) -> 00000000 pos=50
+on-stream Seek calls: none
+Write 5 -> 00000000 put=5
+on-stream Write calls: Seek,Write
+SetLength(200) -> 00000000
+on-stream SetLength calls: SetSize
+Flush -> 00000000
+on-stream Flush calls: Commit
+bytestream on stream QI IID_IMFAttributes -> 00000000
+bytestream on stream QI {0000000c-0000-0000-c000-000000000046} -> 80004002
+on-stream QI calls: none
+Close -> 00000000
+on-stream Close calls: none
+on-stream Release calls: none
+logged stream refcount after release -> 00000000 1
+MFCreateMFByteStreamOnStream(NULL): exception c0000005
+MFCreateMFByteStreamOnStreamEx(IStream) calls: QI(IID_IMFGetService),QI({a65c9109-42ab-4b94-a7b1-dd2e4e68515e}),QI({905a0fe1-bc53-11df-8c49-001e4fc686da}),QI(IID_IMFGetService),Seek
+MFCreateMFByteStreamOnStreamEx(IStream) -> 00000000 caps=IS_READABLE|IS_SEEKABLE length=200 pos=0
+MFCreateMFByteStreamOnStreamEx(plain IUnknown) -> 80070057
+MFCreateStreamOnMFByteStream -> 00000000
+Stat(NONAME) -> 00000000 type=2 size=1000 mode=0x2 name=null clsid=GUID_NULL statebits=0
+Stat(DEFAULT) -> 8007007a name=null
+IStream Seek(10, SET) -> 00000000 pos=10
+IStream Seek(-5, END) -> 00000000 pos=995
+IStream Seek(origin 7) -> 80070057
+IStream Read 20 -> 00000000 got=20 first=3
+IStream Write 4 -> 00000000 put=4
+IStream SetSize(500) -> 00000000
+IStream Commit -> 00000000
+IStream Revert -> 80030001
+IStream LockRegion -> 80030001
+IStream Clone -> 00000000 set
+stream on bytestream QI IID_IMFByteStream -> 80004002
+stream on bytestream QI IID_IMFAttributes -> 80004002
+bytestream refcount held by stream -> 00000000 2
+MFCreateStreamOnMFByteStreamEx(IID_IStream) -> 00000000
+MFCreateStreamOnMFByteStreamEx(IID_IMFAttributes) -> 80070057
+MFCreateMFByteStreamWrapper(file) -> 00000000 caps=IS_READABLE|IS_WRITABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=500 pos=24
+wrapper QI IID_IMFAttributes -> 00000000
+wrapper identity: other
+inner refcount held by wrapper -> 00000000 3
+== IMFByteStream async
+BeginRead 100 -> 00000000
+BeginRead invoke: invoked=1 thread=different apartment=APTTYPE_MTA end=00000000 count=100 first=3
+position after BeginRead 100 -> 00000000 100
+EndRead(foreign result) -> 00000000
+two BeginRead -> 00000000 00000000 invoked=2 first_count=100 second_count=100 first_buf=3 second_buf=191
+BeginWrite 50 -> 00000000 invoked=0 end=00000000 count=0
+Close with a read pending -> 00000000 begin=00000000 invoked=1 end=00000000
+MFBeginCreateFile -> 00000000
+MFBeginCreateFile invoke: invoked=1 thread=different end=00000000 stream=set cookie=set
+  created -> 00000000 caps=IS_READABLE|IS_SEEKABLE|DOES_NOT_USE_NETWORK length=1000 pos=0
+MFCancelCreateFile after completion -> 00000000
+MFCancelCreateFile immediately -> 00000000 begin=00000000 invoked=1 end=80004004 stream=null
+MFBeginCreateFile(missing) -> 00000000 invoked=1 end=80070002
+MFBeginCreateFile(NULL cookie) -> 00000000

@@ -28,6 +28,7 @@
 #include "../../memory/mem_watch.hpp"
 #include "core/memory/write_watch_traps.hpp"
 #include "core/math/host_fenv.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 #include "core/base/perf_window.hpp"
 #include "core/cpu/decode/opcodes.hpp"  // inlinable perf_window_active_fast()
 #include <vitreo/diagnostics.hpp>
@@ -60,10 +61,7 @@ using namespace jit_detail;
 // full pin spill around the cond helper. Same binary, so an A/B isolates the
 // codegen change from everything else.
 static bool density_baseline_enabled() noexcept {
-    static const bool on = [] {
-        const char* v = std::getenv("VITREO_JIT_DENSITY_BASELINE");
-        return v != nullptr && *v != '\0' && *v != '0';
-    }();
+    static const bool on = switches::core_jit::jit_density_baseline.enabled();
     return on;
 }
 
@@ -388,12 +386,268 @@ bool JitCompiler::emit_eval_lazy_condition_predicted(u8 cc) {
     return true;
 }
 
+static void patch_lazy_bne(std::vector<u32>& code_buf, usize pos,
+                           usize dest) {
+    code_buf[pos] = arm64::b_cond(
+        arm64::NE, static_cast<i32>(dest - pos) * 4);
+}
+
+static void patch_lazy_beq(std::vector<u32>& code_buf, usize pos,
+                           usize dest) {
+    code_buf[pos] = arm64::b_cond(
+        arm64::EQ, static_cast<i32>(dest - pos) * 4);
+}
+
+void JitCompiler::emit_lazy_walk_sub(u8 cc, std::vector<usize>& to_done) {
+    usize not_sub32 = 0;
+    usize not_sub64 = 0;
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Sub32)));
+    not_sub32 = m_code_buf.size();
+    emit(0);
+    emit(arm64::ldr_w_uoff(2, REG_CPU_STATE, flag_src_offset() >> 2));
+    emit(arm64::ldr_w_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 2));
+    emit(arm64::add_w(4, 3, 2));
+    emit(arm64::subs_w(31, 4, 2));
+    emit_cset_for_lazy_kind(NzcvState::Sub, cc);
+    to_done.push_back(m_code_buf.size());
+    emit(0);
+    patch_lazy_bne(m_code_buf, not_sub32, m_code_buf.size());
+
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Sub64)));
+    not_sub64 = m_code_buf.size();
+    emit(0);
+    emit(arm64::ldr_x_uoff(2, REG_CPU_STATE, flag_src_offset() >> 3));
+    emit(arm64::ldr_x_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 3));
+    emit(arm64::add_x(4, 3, 2));
+    emit(arm64::subs_x(31, 4, 2));
+    emit_cset_for_lazy_kind(NzcvState::Sub, cc);
+    to_done.push_back(m_code_buf.size());
+    emit(0);
+    patch_lazy_bne(m_code_buf, not_sub64, m_code_buf.size());
+}
+
+void JitCompiler::emit_lazy_walk_logic(u8 cc, std::vector<usize>& to_done) {
+    usize and32_eq = 0;
+    usize or32_eq = 0;
+    usize xor32_ne = 0;
+    usize and64_eq = 0;
+    usize or64_eq = 0;
+    usize xor64_ne = 0;
+    // 32-bit TEST/AND first: the load walk is Jcc-first from And32/Sub32.
+    // 8/16-bit were ahead of that and cost eight failed CMPs per Jcc.
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::And32)));
+    and32_eq = m_code_buf.size();
+    emit(0);
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Or32)));
+    or32_eq = m_code_buf.size();
+    emit(0);
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Xor32)));
+    xor32_ne = m_code_buf.size();
+    emit(0);
+    const usize do_and32 = m_code_buf.size();
+    patch_lazy_beq(m_code_buf, and32_eq, do_and32);
+    patch_lazy_beq(m_code_buf, or32_eq, do_and32);
+    emit(arm64::ldr_w_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 2));
+    emit(arm64::ands_w(31, 3, 3));
+    emit_cset_for_lazy_kind(NzcvState::And, cc);
+    to_done.push_back(m_code_buf.size());
+    emit(0);
+    patch_lazy_bne(m_code_buf, xor32_ne, m_code_buf.size());
+
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::And64)));
+    and64_eq = m_code_buf.size();
+    emit(0);
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Or64)));
+    or64_eq = m_code_buf.size();
+    emit(0);
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Xor64)));
+    xor64_ne = m_code_buf.size();
+    emit(0);
+    const usize do_and64 = m_code_buf.size();
+    patch_lazy_beq(m_code_buf, and64_eq, do_and64);
+    patch_lazy_beq(m_code_buf, or64_eq, do_and64);
+    emit(arm64::ldr_x_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 3));
+    emit(arm64::ands_x(31, 3, 3));
+    emit_cset_for_lazy_kind(NzcvState::And, cc);
+    to_done.push_back(m_code_buf.size());
+    emit(0);
+    patch_lazy_bne(m_code_buf, xor64_ne, m_code_buf.size());
+
+    // 8/16-bit TEST/AND/OR/XOR. SXTB/SXTH so ANDS N is x86 SF.
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::And8)));
+    const usize and8_eq = m_code_buf.size();
+    emit(0);
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Or8)));
+    const usize or8_eq = m_code_buf.size();
+    emit(0);
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Xor8)));
+    const usize xor8_ne = m_code_buf.size();
+    emit(0);
+    const usize do_and8 = m_code_buf.size();
+    patch_lazy_beq(m_code_buf, and8_eq, do_and8);
+    patch_lazy_beq(m_code_buf, or8_eq, do_and8);
+    emit(arm64::ldr_w_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 2));
+    emit(arm64::sxtb_w(3, 3));
+    emit(arm64::ands_w(31, 3, 3));
+    emit_cset_for_lazy_kind(NzcvState::And, cc);
+    to_done.push_back(m_code_buf.size());
+    emit(0);
+    patch_lazy_bne(m_code_buf, xor8_ne, m_code_buf.size());
+
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::And16)));
+    const usize and16_eq = m_code_buf.size();
+    emit(0);
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Or16)));
+    const usize or16_eq = m_code_buf.size();
+    emit(0);
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Xor16)));
+    const usize xor16_ne = m_code_buf.size();
+    emit(0);
+    const usize do_and16 = m_code_buf.size();
+    patch_lazy_beq(m_code_buf, and16_eq, do_and16);
+    patch_lazy_beq(m_code_buf, or16_eq, do_and16);
+    emit(arm64::ldr_w_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 2));
+    emit(arm64::sxth_w(3, 3));
+    emit(arm64::ands_w(31, 3, 3));
+    emit_cset_for_lazy_kind(NzcvState::And, cc);
+    to_done.push_back(m_code_buf.size());
+    emit(0);
+    patch_lazy_bne(m_code_buf, xor16_ne, m_code_buf.size());
+}
+
+void JitCompiler::emit_lazy_walk_add(u8 cc, std::vector<usize>& to_done) {
+    usize not_add32 = 0;
+    usize not_add64 = 0;
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Add32)));
+    not_add32 = m_code_buf.size();
+    emit(0);
+    emit(arm64::ldr_w_uoff(2, REG_CPU_STATE, flag_src_offset() >> 2));
+    emit(arm64::ldr_w_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 2));
+    emit(arm64::sub_w(4, 3, 2));
+    emit(arm64::adds_w(31, 4, 2));
+    emit_cset_for_lazy_kind(NzcvState::Add, cc);
+    to_done.push_back(m_code_buf.size());
+    emit(0);
+    patch_lazy_bne(m_code_buf, not_add32, m_code_buf.size());
+
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Add64)));
+    not_add64 = m_code_buf.size();
+    emit(0);
+    emit(arm64::ldr_x_uoff(2, REG_CPU_STATE, flag_src_offset() >> 3));
+    emit(arm64::ldr_x_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 3));
+    emit(arm64::sub_x(4, 3, 2));
+    emit(arm64::adds_x(31, 4, 2));
+    emit_cset_for_lazy_kind(NzcvState::Add, cc);
+    to_done.push_back(m_code_buf.size());
+    emit(0);
+    patch_lazy_bne(m_code_buf, not_add64, m_code_buf.size());
+}
+
+void JitCompiler::emit_lazy_walk_incdec(u8 cc, std::vector<usize>& to_done) {
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Inc32)));
+    const usize not_inc32 = m_code_buf.size();
+    emit(0);
+    emit(arm64::ldr_w_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 2));
+    emit(arm64::sub_w_imm(4, 3, 1));
+    emit(arm64::adds_w_imm(31, 4, 1));
+    emit_cset_for_lazy_kind(NzcvState::IncDec, cc);
+    to_done.push_back(m_code_buf.size());
+    emit(0);
+    patch_lazy_bne(m_code_buf, not_inc32, m_code_buf.size());
+
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Dec32)));
+    const usize not_dec32 = m_code_buf.size();
+    emit(0);
+    emit(arm64::ldr_w_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 2));
+    emit(arm64::add_w_imm(4, 3, 1));
+    emit(arm64::subs_w_imm(31, 4, 1));
+    emit_cset_for_lazy_kind(NzcvState::IncDec, cc);
+    to_done.push_back(m_code_buf.size());
+    emit(0);
+    patch_lazy_bne(m_code_buf, not_dec32, m_code_buf.size());
+
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Inc64)));
+    const usize not_inc64 = m_code_buf.size();
+    emit(0);
+    emit(arm64::ldr_x_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 3));
+    emit(arm64::sub_x_imm(4, 3, 1));
+    emit(arm64::adds_x_imm(31, 4, 1));
+    emit_cset_for_lazy_kind(NzcvState::IncDec, cc);
+    to_done.push_back(m_code_buf.size());
+    emit(0);
+    patch_lazy_bne(m_code_buf, not_inc64, m_code_buf.size());
+
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Dec64)));
+    const usize not_dec64 = m_code_buf.size();
+    emit(0);
+    emit(arm64::ldr_x_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 3));
+    emit(arm64::add_x_imm(4, 3, 1));
+    emit(arm64::subs_x_imm(31, 4, 1));
+    emit_cset_for_lazy_kind(NzcvState::IncDec, cc);
+    to_done.push_back(m_code_buf.size());
+    emit(0);
+    patch_lazy_bne(m_code_buf, not_dec64, m_code_buf.size());
+}
+
+void JitCompiler::emit_lazy_walk_neg(u8 cc, std::vector<usize>& to_done) {
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Neg32)));
+    const usize not_neg32 = m_code_buf.size();
+    emit(0);
+    emit(arm64::ldr_w_uoff(2, REG_CPU_STATE, flag_src_offset() >> 2));
+    emit(arm64::subs_w(31, 31, 2));
+    emit_cset_for_lazy_kind(NzcvState::Sub, cc);
+    to_done.push_back(m_code_buf.size());
+    emit(0);
+    patch_lazy_bne(m_code_buf, not_neg32, m_code_buf.size());
+
+    emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Neg64)));
+    const usize not_neg64 = m_code_buf.size();
+    emit(0);
+    emit(arm64::ldr_x_uoff(2, REG_CPU_STATE, flag_src_offset() >> 3));
+    emit(arm64::subs_x(31, 31, 2));
+    emit_cset_for_lazy_kind(NzcvState::Sub, cc);
+    to_done.push_back(m_code_buf.size());
+    emit(0);
+    patch_lazy_bne(m_code_buf, not_neg64, m_code_buf.size());
+}
+
 void JitCompiler::emit_eval_lazy_condition(u8 cond) {
     AttrScope attr_scope(*this, EmitAttribution::Flags);
     note_lazy_record_read();
     if (emit_eval_lazy_condition_predicted(static_cast<u8>(cond & 0xF))) {
         return;
     }
+    // The generic walk tests the record's kind against every kind that has
+    // an arm (up to ~120 words), and one evaluation runs a handful of them.
+    // In the hot lines it is one B to a cold arm that rejoins here with the
+    // result in W0, as the inline walk leaves it; the arm may call the
+    // condition helper, so it reloads the XMM cache like any helper arm.
+    if (switches::core_jit::jit_lazy_walk_cold.read_now() && cold_arm_deferrable()) {
+        const usize site = m_code_buf.size();
+        emit(0);  // B .walk
+        std::vector<ColdArmEntry> entries;
+        entries.push_back({site, [this, site](i32 disp) {
+            const usize to = site + static_cast<usize>(disp / 4);
+            return arm64::b_imm(cold_branch_disp(site, to, 26, "lazy condition walk"));
+        }});
+        defer_cold_arm(std::move(entries),
+                       [this, cond]() {
+                           // The read was noted above, at its instruction;
+                           // the flush runs after the last one.
+                           const bool live = m_elided_live_current;
+                           m_elided_live_current = false;
+                           emit_eval_lazy_walk(cond);
+                           m_elided_live_current = live;
+                       },
+                       /*semantic_helper=*/false, /*calls_helper=*/true,
+                       /*resumes=*/true);
+        return;
+    }
+    emit_eval_lazy_walk(cond);
+}
+
+void JitCompiler::emit_eval_lazy_walk(u8 cond) {
+    AttrScope attr_scope(*this, EmitAttribution::Flags);
     static_assert(static_cast<u8>(CpuState::FlagOp::None) == 0);
     static_assert(static_cast<u8>(CpuState::FlagOp::Add32) == 3);
     static_assert(static_cast<u8>(CpuState::FlagOp::Add64) == 4);
@@ -433,14 +687,6 @@ void JitCompiler::emit_eval_lazy_condition(u8 cond) {
         m_code_buf[pos] = arm64::b_imm(
             static_cast<i32>(dest - pos) * 4);
     };
-    auto patch_bne = [&](usize pos, usize dest) {
-        m_code_buf[pos] = arm64::b_cond(
-            arm64::NE, static_cast<i32>(dest - pos) * 4);
-    };
-    auto patch_beq = [&](usize pos, usize dest) {
-        m_code_buf[pos] = arm64::b_cond(
-            arm64::EQ, static_cast<i32>(dest - pos) * 4);
-    };
     auto patch_cbnz = [&](usize pos, u8 reg, usize dest) {
         m_code_buf[pos] = arm64::cbnz_w(
             reg, static_cast<i32>(dest - pos) * 4);
@@ -448,27 +694,17 @@ void JitCompiler::emit_eval_lazy_condition(u8 cond) {
 
     std::vector<usize> to_done;
     usize overlay_cbnz = 0;
-    usize not_sub32 = 0;
-    usize not_sub64 = 0;
-    usize and32_eq = 0;
-    usize or32_eq = 0;
-    usize xor32_ne = 0;
-    usize and64_eq = 0;
-    usize or64_eq = 0;
-    usize xor64_ne = 0;
-    usize not_add32 = 0;
-    usize not_add64 = 0;
     usize none_cbnz = 0;
 
     emit(arm64::ldrb_uoff(1, REG_CPU_STATE, flag_op_offset()));
 
-    // The CF/OF overlay gate must come BEFORE every lazy fast path.
+    // The CF/OF overlay gate must come before every lazy fast path.
     //
     // It used to sit after the Sub32/And32/Add32 arms, on the reasoning that
     // "CMP/TEST clear the overlay, so a live full-flag FlagOp implies no
     // overlay". That invariant does not hold: CLC/STC/CMC and the BT/ROR
     // family deliberately install an overlay while LEAVING the pending ALU
-    // FlagOp live, which is the whole point of the overlay — it lets those
+    // FlagOp live, which is the whole point of the overlay -- it lets those
     // partial writers answer CF without forcing a full materialize.
     //
     // With the gate placed late, `ADD; CLC; JB` reached the Add32 arm and
@@ -487,206 +723,23 @@ void JitCompiler::emit_eval_lazy_condition(u8 cond) {
     emit(0);  // CBNZ W2, .helper
 
     if (sub_ac >= 0) {
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Sub32)));
-        not_sub32 = m_code_buf.size();
-        emit(0);
-        emit(arm64::ldr_w_uoff(2, REG_CPU_STATE, flag_src_offset() >> 2));
-        emit(arm64::ldr_w_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 2));
-        emit(arm64::add_w(4, 3, 2));
-        emit(arm64::subs_w(31, 4, 2));
-        emit_cset_for_lazy_kind(NzcvState::Sub, cc);
-        to_done.push_back(m_code_buf.size());
-        emit(0);
-        patch_bne(not_sub32, m_code_buf.size());
-
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Sub64)));
-        not_sub64 = m_code_buf.size();
-        emit(0);
-        emit(arm64::ldr_x_uoff(2, REG_CPU_STATE, flag_src_offset() >> 3));
-        emit(arm64::ldr_x_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 3));
-        emit(arm64::add_x(4, 3, 2));
-        emit(arm64::subs_x(31, 4, 2));
-        emit_cset_for_lazy_kind(NzcvState::Sub, cc);
-        to_done.push_back(m_code_buf.size());
-        emit(0);
-        patch_bne(not_sub64, m_code_buf.size());
+        emit_lazy_walk_sub(cc, to_done);
     }
 
     if (and_ok) {
-        // 32-bit TEST/AND first: the load walk is Jcc-first from And32/Sub32.
-        // 8/16-bit were ahead of that and cost eight failed CMPs per Jcc.
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::And32)));
-        and32_eq = m_code_buf.size();
-        emit(0);
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Or32)));
-        or32_eq = m_code_buf.size();
-        emit(0);
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Xor32)));
-        xor32_ne = m_code_buf.size();
-        emit(0);
-        const usize do_and32 = m_code_buf.size();
-        patch_beq(and32_eq, do_and32);
-        patch_beq(or32_eq, do_and32);
-        emit(arm64::ldr_w_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 2));
-        emit(arm64::ands_w(31, 3, 3));
-        emit_cset_for_lazy_kind(NzcvState::And, cc);
-        to_done.push_back(m_code_buf.size());
-        emit(0);
-        patch_bne(xor32_ne, m_code_buf.size());
-
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::And64)));
-        and64_eq = m_code_buf.size();
-        emit(0);
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Or64)));
-        or64_eq = m_code_buf.size();
-        emit(0);
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Xor64)));
-        xor64_ne = m_code_buf.size();
-        emit(0);
-        const usize do_and64 = m_code_buf.size();
-        patch_beq(and64_eq, do_and64);
-        patch_beq(or64_eq, do_and64);
-        emit(arm64::ldr_x_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 3));
-        emit(arm64::ands_x(31, 3, 3));
-        emit_cset_for_lazy_kind(NzcvState::And, cc);
-        to_done.push_back(m_code_buf.size());
-        emit(0);
-        patch_bne(xor64_ne, m_code_buf.size());
-
-        // 8/16-bit TEST/AND/OR/XOR. SXTB/SXTH so ANDS N is x86 SF.
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::And8)));
-        const usize and8_eq = m_code_buf.size();
-        emit(0);
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Or8)));
-        const usize or8_eq = m_code_buf.size();
-        emit(0);
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Xor8)));
-        const usize xor8_ne = m_code_buf.size();
-        emit(0);
-        const usize do_and8 = m_code_buf.size();
-        patch_beq(and8_eq, do_and8);
-        patch_beq(or8_eq, do_and8);
-        emit(arm64::ldr_w_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 2));
-        emit(arm64::sxtb_w(3, 3));
-        emit(arm64::ands_w(31, 3, 3));
-        emit_cset_for_lazy_kind(NzcvState::And, cc);
-        to_done.push_back(m_code_buf.size());
-        emit(0);
-        patch_bne(xor8_ne, m_code_buf.size());
-
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::And16)));
-        const usize and16_eq = m_code_buf.size();
-        emit(0);
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Or16)));
-        const usize or16_eq = m_code_buf.size();
-        emit(0);
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Xor16)));
-        const usize xor16_ne = m_code_buf.size();
-        emit(0);
-        const usize do_and16 = m_code_buf.size();
-        patch_beq(and16_eq, do_and16);
-        patch_beq(or16_eq, do_and16);
-        emit(arm64::ldr_w_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 2));
-        emit(arm64::sxth_w(3, 3));
-        emit(arm64::ands_w(31, 3, 3));
-        emit_cset_for_lazy_kind(NzcvState::And, cc);
-        to_done.push_back(m_code_buf.size());
-        emit(0);
-        patch_bne(xor16_ne, m_code_buf.size());
+        emit_lazy_walk_logic(cc, to_done);
     }
 
     if (add_ok) {
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Add32)));
-        not_add32 = m_code_buf.size();
-        emit(0);
-        emit(arm64::ldr_w_uoff(2, REG_CPU_STATE, flag_src_offset() >> 2));
-        emit(arm64::ldr_w_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 2));
-        emit(arm64::sub_w(4, 3, 2));
-        emit(arm64::adds_w(31, 4, 2));
-        emit_cset_for_lazy_kind(NzcvState::Add, cc);
-        to_done.push_back(m_code_buf.size());
-        emit(0);
-        patch_bne(not_add32, m_code_buf.size());
-
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Add64)));
-        not_add64 = m_code_buf.size();
-        emit(0);
-        emit(arm64::ldr_x_uoff(2, REG_CPU_STATE, flag_src_offset() >> 3));
-        emit(arm64::ldr_x_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 3));
-        emit(arm64::sub_x(4, 3, 2));
-        emit(arm64::adds_x(31, 4, 2));
-        emit_cset_for_lazy_kind(NzcvState::Add, cc);
-        to_done.push_back(m_code_buf.size());
-        emit(0);
-        patch_bne(not_add64, m_code_buf.size());
+        emit_lazy_walk_add(cc, to_done);
     }
 
     if (inc_ok) {
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Inc32)));
-        const usize not_inc32 = m_code_buf.size();
-        emit(0);
-        emit(arm64::ldr_w_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 2));
-        emit(arm64::sub_w_imm(4, 3, 1));
-        emit(arm64::adds_w_imm(31, 4, 1));
-        emit_cset_for_lazy_kind(NzcvState::IncDec, cc);
-        to_done.push_back(m_code_buf.size());
-        emit(0);
-        patch_bne(not_inc32, m_code_buf.size());
-
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Dec32)));
-        const usize not_dec32 = m_code_buf.size();
-        emit(0);
-        emit(arm64::ldr_w_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 2));
-        emit(arm64::add_w_imm(4, 3, 1));
-        emit(arm64::subs_w_imm(31, 4, 1));
-        emit_cset_for_lazy_kind(NzcvState::IncDec, cc);
-        to_done.push_back(m_code_buf.size());
-        emit(0);
-        patch_bne(not_dec32, m_code_buf.size());
-
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Inc64)));
-        const usize not_inc64 = m_code_buf.size();
-        emit(0);
-        emit(arm64::ldr_x_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 3));
-        emit(arm64::sub_x_imm(4, 3, 1));
-        emit(arm64::adds_x_imm(31, 4, 1));
-        emit_cset_for_lazy_kind(NzcvState::IncDec, cc);
-        to_done.push_back(m_code_buf.size());
-        emit(0);
-        patch_bne(not_inc64, m_code_buf.size());
-
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Dec64)));
-        const usize not_dec64 = m_code_buf.size();
-        emit(0);
-        emit(arm64::ldr_x_uoff(3, REG_CPU_STATE, flag_dst_offset() >> 3));
-        emit(arm64::add_x_imm(4, 3, 1));
-        emit(arm64::subs_x_imm(31, 4, 1));
-        emit_cset_for_lazy_kind(NzcvState::IncDec, cc);
-        to_done.push_back(m_code_buf.size());
-        emit(0);
-        patch_bne(not_dec64, m_code_buf.size());
+        emit_lazy_walk_incdec(cc, to_done);
     }
 
     if (sub_ac >= 0) {
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Neg32)));
-        const usize not_neg32 = m_code_buf.size();
-        emit(0);
-        emit(arm64::ldr_w_uoff(2, REG_CPU_STATE, flag_src_offset() >> 2));
-        emit(arm64::subs_w(31, 31, 2));
-        emit_cset_for_lazy_kind(NzcvState::Sub, cc);
-        to_done.push_back(m_code_buf.size());
-        emit(0);
-        patch_bne(not_neg32, m_code_buf.size());
-
-        emit(arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Neg64)));
-        const usize not_neg64 = m_code_buf.size();
-        emit(0);
-        emit(arm64::ldr_x_uoff(2, REG_CPU_STATE, flag_src_offset() >> 3));
-        emit(arm64::subs_x(31, 31, 2));
-        emit_cset_for_lazy_kind(NzcvState::Sub, cc);
-        to_done.push_back(m_code_buf.size());
-        emit(0);
-        patch_bne(not_neg64, m_code_buf.size());
+        emit_lazy_walk_neg(cc, to_done);
     }
 
     none_cbnz = m_code_buf.size();
@@ -706,34 +759,14 @@ void JitCompiler::emit_eval_lazy_condition(u8 cond) {
     }
 }
 
-NzcvState JitCompiler::emit_eval_jcc(u8 cond, int fused_arm) {
+void JitCompiler::emit_eval_jcc(u8 cond, int fused_arm) {
     AttrScope attr_scope(*this, EmitAttribution::Flags);
     if (fused_arm >= 0) {
         emit(arm64::cset_w(0, static_cast<u8>(fused_arm)));
         m_flags.nzcv = m_flags.incoming_nzcv;
-        return m_flags.incoming_nzcv;
-    }
-    if (can_try_carried_jcc(cond)) {
-        const int ac = fused_arm_cond(NzcvState::Sub, cond, KindGuarded{});
-        emit(arm64::ldrb_uoff(1, REG_CPU_STATE, nzcv_kind_offset()));
-        const usize cbz = m_code_buf.size();
-        emit(0);  // CBZ W1, .lazy
-        emit(arm64::cset_w(0, static_cast<u8>(ac)));
-        const usize skip = m_code_buf.size();
-        emit(0);  // B .have
-        const usize lazy = m_code_buf.size();
-        m_code_buf[cbz] = arm64::cbz_w(
-            1, static_cast<i32>(lazy - cbz) * 4);
-        emit_eval_lazy_condition(cond);
-        emit_store_nzcv_kind(NzcvState::None);
-        const usize have = m_code_buf.size();
-        m_code_buf[skip] = arm64::b_imm(
-            static_cast<i32>(have - skip) * 4);
-        m_flags.nzcv = NzcvState::Carried;
-        return NzcvState::Carried;
+        return;
     }
     emit_eval_lazy_condition(cond);
-    return NzcvState::None;
 }
 
 } // namespace vitreo::cpu::jit

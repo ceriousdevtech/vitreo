@@ -1,4 +1,5 @@
 #include "com_test_common.hpp"
+#include "vitreo/com_iids.hpp"
 #include <algorithm>
 #include <thread>
 #include <vector>
@@ -304,8 +305,8 @@ TEST_F(ComApartmentTest, LastUninitializeClearsApartmentBitsButKeepsBlock) {
 
 TEST_F(ComApartmentTest, RoInitializeEntersTheSameApartmentAsCoInitializeEx) {
     // Measured on real Windows: RoInitialize(RO_INIT_MULTITHREADED) publishes
-    // 0x00200141 and RoInitialize(RO_INIT_SINGLETHREADED) 0x002000C1 — the
-    // CoInitializeEx flags plus a WinRT marker — and the two share one count.
+    // 0x00200141 and RoInitialize(RO_INIT_SINGLETHREADED) 0x002000C1 -- the
+    // CoInitializeEx flags plus a WinRT marker -- and the two share one count.
     auto mta = thread_at(kTebA);
     ASSERT_EQ(mgr.ro_initialize(*mta->m, /*RO_INIT_MULTITHREADED=*/1),
               com::S_OK);
@@ -347,7 +348,7 @@ TEST_F(ComCoreTest, CoTaskMemFree_DoesNotCrash) {
     void* p = mgr.co_task_mem_alloc(64);
     ASSERT_NE(p, nullptr);
     mgr.co_task_mem_free(p);
-    // Also free nullptr — should be safe
+    // Also free nullptr -- should be safe
     mgr.co_task_mem_free(nullptr);
 }
 
@@ -370,7 +371,7 @@ TEST_F(ComCoreTest, CoTaskMemAlloc_ZeroSize_ReturnsValid) {
 // ---------------------------------------------------------------------------
 // CoCreateFreeThreadedMarshaler: the FTM answers IID_IMarshal (Learn: the
 // outer object delegates QueryInterface(IID_IMarshal) to it) and marshals
-// an in-process interface pointer through the stream (PEAK audit 08ab).
+// an in-process interface pointer through the stream.
 // ---------------------------------------------------------------------------
 class FreeThreadedMarshalerTest : public ::testing::Test {
 protected:
@@ -417,9 +418,8 @@ TEST_F(FreeThreadedMarshalerTest, AnswersIMarshalAndMarshalsInProcess) {
     ASSERT_EQ(call("CoCreateFreeThreadedMarshaler", {0, out}), com::S_OK);
     const u32 ftm = memory.read_u32(out).value();
     ASSERT_NE(ftm, 0u);
-    // IID_IMarshal {00000003-0000-0000-C000-000000000046}
-    const u8 imarshal[16] = {3, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46};
-    (void)memory.write_bytes(iid, imarshal, 16);
+    const auto imarshal = guid_to_le_bytes(kIID_IMarshal);
+    (void)memory.write_bytes(iid, imarshal.data(), 16);
     ASSERT_EQ(call("Vitreo_FreeThreadedMarshaler_QueryInterface", {ftm, iid, marshal_out}),
               com::S_OK);
     const u32 marshal = memory.read_u32(marshal_out).value();

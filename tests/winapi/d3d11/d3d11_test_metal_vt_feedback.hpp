@@ -23,16 +23,15 @@
 namespace vitreo::winapi::d3d11_test {
 
 // ---------------------------------------------------------------------------
-// The virtual-texture feedback loop (.docs/rv-there-yet-bringup.md,
-// 2026-10-20). A pixel shader reports the pages it needs through UAV atomics
-// into a RWStructuredBuffer; the application copies the report to STAGING
-// and maps it for READ, then renders the requested pages into an R16_UINT
-// page table with mips and into a large B8G8R8A8 pool. Each link is a
-// Windows contract tested on its own here. Expected values come from the
-// D3D11.3 functional spec -- 5.2.3.1 (integer clears), 5.3.9 (UAVs), 16.13
-// (discarded and helper pixels: "atomic memory updates etc. are valid but
-// ignored"), 22.17 (atomics), 3.2.2 / 3.2.3 (conversions) -- and Learn
-// (ID3D11DeviceContext::Map, D3D11_MAP_FLAG_DO_NOT_WAIT, CopyResource,
+// The virtual-texture feedback loop. A pixel shader reports the pages it
+// needs through UAV atomics into a RWStructuredBuffer; the application copies
+// the report to STAGING and maps it for READ, then renders the requested
+// pages into an R16_UINT page table with mips and into a large B8G8R8A8 pool.
+// Each link is a Windows contract tested on its own here. Expected values
+// come from the D3D11.3 functional spec -- 5.2.3.1 (integer clears), 5.3.9
+// (UAVs), 16.13 (discarded and helper pixels: "atomic memory updates etc. are
+// valid but ignored"), 22.17 (atomics), 3.2.2 / 3.2.3 (conversions) -- and
+// Learn (ID3D11DeviceContext::Map, D3D11_MAP_FLAG_DO_NOT_WAIT, CopyResource,
 // CopySubresourceRegion, UpdateSubresource), not from a run. Shaders:
 // vt_feedback_shaders.h (fxc, tools/oracle_probe/vt_feedback_shaders.hlsl).
 
@@ -52,7 +51,7 @@ protected:
     static constexpr u32 kFeedbackWords = 4096;
 
     void TearDown() override {
-        graphics::MetalSubmitQueue::set_append_hook_for_test(nullptr, nullptr);
+        ::vitreo::graphics::MetalSubmitQueue::set_append_hook_for_test(nullptr, nullptr);
     }
 
     /// ID3D11Device::CreateBuffer (D3D11_BUFFER_DESC, optional pSysMem).

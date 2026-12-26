@@ -1,22 +1,13 @@
 /// @file env_store.cpp
 /// @brief Capsule-level environment variable store implementation (ENV-001)
 
+#include "platform/host_computer_name.hpp"
+#include "platform/host_user_name.hpp"
 #include "capsule/env/env_store.hpp"
 
-#include <cwctype>
+#include <vitreo/case_fold.hpp>
 
 namespace vitreo::capsule {
-
-// =============================================================================
-// Helper: wide string to uppercase
-// =============================================================================
-
-static std::wstring to_upper(std::wstring_view s) {
-    std::wstring result(s);
-    std::transform(result.begin(), result.end(), result.begin(),
-                   [](wchar_t c) { return static_cast<wchar_t>(std::towupper(static_cast<std::wint_t>(c))); });
-    return result;
-}
 
 // =============================================================================
 // WideStringCaseInsensitive
@@ -24,7 +15,7 @@ static std::wstring to_upper(std::wstring_view s) {
 
 bool WideStringCaseInsensitive::operator()(const std::wstring& a,
                                            const std::wstring& b) const {
-    return to_upper(a) < to_upper(b);
+    return ordinal_icompare(a, b) < 0;
 }
 
 // =============================================================================
@@ -100,8 +91,16 @@ void EnvStore::init_defaults() {
     set(L"ProgramW6432",  L"C:\\Program Files");
     set(L"WINDIR",        L"C:\\Windows");
     set(L"PATH",          L"C:\\Windows\\System32;C:\\Windows");
-    set(L"COMPUTERNAME",  L"VITREO");
-    set(L"USERNAME",      L"Default");
+    {
+        // The host's NetBIOS name (ASCII), as kernel32's environment has it.
+        const std::string computer = platform::host_computer_name().netbios;
+        set(L"COMPUTERNAME", std::wstring(computer.begin(), computer.end()));
+    }
+    {
+        // The Mac user's account name (ASCII), GetUserName's own source.
+        const std::string& user = platform::host_user_name();
+        set(L"USERNAME", std::wstring(user.begin(), user.end()));
+    }
 }
 
 } // namespace vitreo::capsule

@@ -4,8 +4,8 @@
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
 #include <winapi/graphics/gdi32/gdi32.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/core/thunk_registry.hpp>
 #include <core/cpu/state/cpu_state.hpp>
@@ -69,7 +69,7 @@ TEST_F(Gdi32CpuzTest, D3DKMTOpenAdapterReturnsMetalBackedIdentity) {
     call_export("D3DKMTOpenAdapterFromGdiDisplayName");
 
     EXPECT_EQ(cpu.gpr.rax, 0u);
-    EXPECT_EQ(memory.read_u32(open + 64).value(), 0x4D544C01u);
+    EXPECT_NE(memory.read_u32(open + 64).value(), 0u);
     EXPECT_EQ(memory.read_u32(open + 68).value(), 0x5654524Du);
     EXPECT_EQ(memory.read_u32(open + 72).value(), 1u);
     EXPECT_EQ(memory.read_u32(open + 76).value(), 0u);
@@ -103,10 +103,15 @@ TEST_F(Gdi32CpuzTest, GetNearestColorPreservesRgbOnTrueColorDevice) {
     EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_HANDLE);
 }
 
-TEST_F(Gdi32CpuzTest, D3DKMTQueryAdapterInfoReportsVirtualRootAddress) {
+TEST_F(Gdi32CpuzTest, D3DKMTQueryAdapterInfoReportsNonPciAddress) {
     constexpr GuestAddr query = DATA_BASE + 0x500;
     constexpr GuestAddr address = DATA_BASE + 0x600;
-    ASSERT_TRUE(memory.write_u32(query, 0x4D544C01u).is_ok());
+    constexpr GuestAddr open = DATA_BASE + 0x700;
+    ASSERT_TRUE(memory.write_u32(open, hdc).is_ok());
+    ASSERT_TRUE(memory.write_u32(cpu.sp() + 4, open).is_ok());
+    call_export("D3DKMTOpenAdapterFromHdc");
+    ASSERT_EQ(cpu.gpr.rax, 0u);
+    ASSERT_TRUE(memory.write_u32(query, memory.read_u32(open + 4).value()).is_ok());
     ASSERT_TRUE(memory.write_u32(query + 4, 6u).is_ok());
     ASSERT_TRUE(memory.write_u32(query + 8, address).is_ok());
     ASSERT_TRUE(memory.write_u32(query + 12, 12u).is_ok());
@@ -116,8 +121,8 @@ TEST_F(Gdi32CpuzTest, D3DKMTQueryAdapterInfoReportsVirtualRootAddress) {
 
     EXPECT_EQ(cpu.gpr.rax, 0u);
     EXPECT_EQ(memory.read_u32(address).value(), 0u);
-    EXPECT_EQ(memory.read_u32(address + 4).value(), 0u);
-    EXPECT_EQ(memory.read_u32(address + 8).value(), 0u);
+    EXPECT_EQ(memory.read_u32(address + 4).value(), 0xFFFFu);
+    EXPECT_EQ(memory.read_u32(address + 8).value(), 0xFFFFu);
 }
 
 TEST_F(Gdi32CpuzTest, MemoryMetaFileLifecycleOwnsBytesAndInvalidatesHandle) {
@@ -159,6 +164,38 @@ TEST_F(Gdi32CpuzTest, MemoryMetaFileLifecycleOwnsBytesAndInvalidatesHandle) {
 
     call_export("DeleteMetaFile");
     EXPECT_EQ(cpu.gpr.rax, 0u);
+}
+
+// GetMetaFileBitsEx (Learn): a NULL buffer returns the size; a large enough
+// buffer receives the bytes the metafile was made from and returns the count;
+// a short buffer or an unknown handle returns zero.
+TEST_F(Gdi32CpuzTest, GetMetaFileBitsExReturnsTheMetafileBytes) {
+    constexpr GuestAddr metafile_data = DATA_BASE + 0x800;
+    constexpr GuestAddr out = DATA_BASE + 0x900;
+    constexpr std::array<u8, 8> bytes{0x01, 0x00, 0x09, 0x00, 0x00, 0x03, 0x10, 0x00};
+    ASSERT_TRUE(memory.write_bytes(metafile_data, reinterpret_cast<const Byte*>(bytes.data()), bytes.size()).is_ok());
+    (void)memory.write_u32(static_cast<u32>(cpu.gpr.rsp + 4), static_cast<u32>(bytes.size()));
+    (void)memory.write_u32(static_cast<u32>(cpu.gpr.rsp + 8), static_cast<u32>(metafile_data));
+    call_export("SetMetaFileBitsEx");
+    const Handle hmf = static_cast<Handle>(cpu.gpr.rax);
+    ASSERT_NE(hmf, Handle{0});
+
+    auto get = [&](Handle h, u32 size, GuestAddr buffer) {
+        (void)memory.write_u32(static_cast<u32>(cpu.gpr.rsp + 4), h);
+        (void)memory.write_u32(static_cast<u32>(cpu.gpr.rsp + 8), size);
+        (void)memory.write_u32(static_cast<u32>(cpu.gpr.rsp + 12), static_cast<u32>(buffer));
+        call_export("GetMetaFileBitsEx");
+        return static_cast<u32>(cpu.gpr.rax);
+    };
+    EXPECT_EQ(get(hmf, 0, 0), bytes.size());
+    EXPECT_EQ(get(hmf, 4, out), 0u);
+    EXPECT_EQ(get(hmf, 64, out), bytes.size());
+    std::array<u8, 8> back{};
+    ASSERT_TRUE(memory.read_bytes(out, reinterpret_cast<Byte*>(back.data()), back.size()).is_ok());
+    EXPECT_EQ(back, bytes);
+    EXPECT_EQ(get(Handle{0x1234}, 64, out), 0u);
+    (void)memory.write_u32(static_cast<u32>(cpu.gpr.rsp + 4), hmf);
+    call_export("DeleteMetaFile");
 }
 
 // =============================================================================
@@ -213,7 +250,7 @@ TEST_F(Gdi32CpuzTest, SetMapMode_ReturnsPreviousMode) {
 // =============================================================================
 
 TEST_F(Gdi32CpuzTest, SetGraphicsMode_IsStdcall8AndTracksMode) {
-    // Real export must be stdcall 8 — missing stub with 0 cleanup corrupts ANGLE.
+    // Real export must be stdcall 8 -- missing stub with 0 cleanup corrupts ANGLE.
     bool found = false;
     for (const auto& e : exports.entries) {
         if (e.name == "SetGraphicsMode") {

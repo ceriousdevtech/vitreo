@@ -12,7 +12,7 @@
 #include <core/memory/guest_memory.hpp>
 
 #include <winapi/kernel32/filesystem/file_ops.hpp>
-#include <winapi/kernel32/module/module.hpp>
+#include <winapi/system/ntdll/loader/module.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/core/thunk_registry.hpp>
 #include <filesystem>

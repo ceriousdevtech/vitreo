@@ -5,7 +5,7 @@
 
 #include "winapi/media/dsound/dsound_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dsound {
 namespace {
 
 /// Guest region for every DirectSound vtable and object block.
@@ -250,4 +250,4 @@ GuestAddr DirectSoundManager::new_object(Vtable vtable, u32 interfaces) {
     return object;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dsound

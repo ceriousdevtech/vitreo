@@ -12,8 +12,8 @@
 #include <winapi/system/userenv/profile_environment.hpp>
 #include <winapi/kernel32/environment/environment.hpp>
 #include <winapi/advapi32/security/security.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>

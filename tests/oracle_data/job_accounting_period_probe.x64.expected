@@ -1,0 +1,19 @@
+before-assignment proc=1/1 total=0/0 period=0/0 totals=proc:0/0 periods=total:1/1
+immediate-assignment proc=1/1 total=1/1 period=1/1 totals=proc:1/1 periods=total:1/1
+after-running-no-limit proc=1/1 total=1/1 period=1/1 totals=proc:1/1 periods=total:1/1
+set-job-time ok=1
+after-setting-job-time proc=1/1 total=1/1 period=1/1 totals=proc:1/1 periods=total:1/1
+after-running-with-limit proc=1/1 total=1/1 period=1/1 totals=proc:1/1 periods=total:1/1
+set-with-preserve ok=1
+after-preserve proc=1/1 total=1/1 period=1/1 totals=proc:1/1 periods=total:1/1
+set-without-preserve ok=1
+after-clearing-limit proc=1/1 total=1/1 period=1/1 totals=proc:1/1 periods=total:1/1
+set-job-time-again ok=1
+after-resetting-job-time proc=1/1 total=1/1 period=1/1 totals=proc:1/1 periods=total:1/1
+after-exit proc=1/1 total=1/1 period=1/1 totals=proc:1/1 periods=total:1/1
+set-after-exit-preserve ok=1
+after-exit-preserved proc=1/1 total=1/1 period=1/1 totals=proc:1/1 periods=total:1/1
+set-after-exit-no-preserve ok=1
+after-exit-cleared-limit proc=1/1 total=1/1 period=1/1 totals=proc:1/1 periods=total:1/1
+set-after-exit-job-time ok=1
+after-exit-reset-job-time proc=1/1 total=1/1 period=0/0 totals=proc:1/1 periods=total:0/0

@@ -2,7 +2,8 @@
 
 #include "winapi/system/setupapi/setupapi_internal.hpp"
 
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/common/guid_text.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <cctype>
 #include <cstdio>
@@ -10,7 +11,7 @@
 #include <mutex>
 #include <unordered_set>
 
-namespace vitreo::winapi::setupapi_internal {
+namespace vitreo::winapi::inline setupapi::setupapi_internal {
 
 void log_unimplemented_once(const char* api, const char* what) {
     static std::mutex mutex;
@@ -23,67 +24,13 @@ void log_unimplemented_once(const char* api, const char* what) {
 
 // ---- strings ----------------------------------------------------------------
 
-[[nodiscard]] char ascii_upper_char(char c) {
-    return static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-}
-
-[[nodiscard]] std::string ascii_upper(std::string_view text) {
-    std::string out(text);
-    for (char& c : out) c = ascii_upper_char(c);
-    return out;
-}
-
-[[nodiscard]] std::string ascii_lower(std::string_view text) {
-    std::string out(text);
-    for (char& c : out) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    return out;
-}
-
-[[nodiscard]] bool iequal(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i) {
-        if (ascii_upper_char(a[i]) != ascii_upper_char(b[i])) return false;
-    }
-    return true;
-}
-
 /// "{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}" from a GUID in memory order.
 [[nodiscard]] std::string guid_string(const Guid& g, bool upper) {
-    char text[40];
-    const u32 d1 = static_cast<u32>(g[0]) | (static_cast<u32>(g[1]) << 8) |
-                   (static_cast<u32>(g[2]) << 16) | (static_cast<u32>(g[3]) << 24);
-    const u32 d2 = static_cast<u32>(g[4]) | (static_cast<u32>(g[5]) << 8);
-    const u32 d3 = static_cast<u32>(g[6]) | (static_cast<u32>(g[7]) << 8);
-    std::snprintf(text, sizeof(text),
-                  upper ? "{%08X-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}"
-                        : "{%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x}",
-                  d1, d2, d3, g[8], g[9], g[10], g[11], g[12], g[13], g[14], g[15]);
-    return text;
+    return format_guid_text(g, upper ? GuidTextForm::BracedUpper : GuidTextForm::BracedLower);
 }
 
 [[nodiscard]] std::optional<Guid> parse_guid_string(std::string_view text) {
-    if (text.size() != 38 || text.front() != '{' || text.back() != '}') return std::nullopt;
-    std::string hex;
-    for (usize i = 1; i < 37; ++i) {
-        if (i == 9 || i == 14 || i == 19 || i == 24) {
-            if (text[i] != '-') return std::nullopt;
-            continue;
-        }
-        if (!std::isxdigit(static_cast<unsigned char>(text[i]))) return std::nullopt;
-        hex.push_back(text[i]);
-    }
-    auto byte_at = [&hex](usize i) {
-        return static_cast<u8>(std::stoul(hex.substr(i * 2, 2), nullptr, 16));
-    };
-    Guid g{};
-    // Data1..Data3 are little-endian in memory; Data4 is a byte array.
-    for (usize i = 0; i < 4; ++i) g[i] = byte_at(3 - i);
-    g[4] = byte_at(5); g[5] = byte_at(4);
-    g[6] = byte_at(7); g[7] = byte_at(6);
-    for (usize i = 8; i < 16; ++i) g[i] = byte_at(i);
-    return g;
+    return parse_guid_braced(text);
 }
 
 /// A device instance ID is <enumerator>\<device-id>\<instance>: exactly three
@@ -146,4 +93,4 @@ void log_unimplemented_once(const char* api, const char* what) {
     return g;
 }
 
-} // namespace vitreo::winapi::setupapi_internal
+} // namespace vitreo::winapi::setupapi::setupapi_internal

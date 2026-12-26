@@ -249,7 +249,7 @@ std::string WinPath::to_windows_string() const {
 
 std::string WinPath::to_unix_string() const {
     std::string result;
-    result += to_lower(m_drive);
+    result += ascii_lower(m_drive);
     
     for (const auto& component : m_components) {
         result += '/';
@@ -266,7 +266,7 @@ bool WinPath::equals(const WinPath& other) const noexcept {
     }
     
     // Compare drive letters (case-insensitive, both should be uppercase)
-    if (to_upper(m_drive) != to_upper(other.m_drive)) {
+    if (ascii_upper(m_drive) != ascii_upper(other.m_drive)) {
         return false;
     }
     
@@ -277,7 +277,7 @@ bool WinPath::equals(const WinPath& other) const noexcept {
     
     // Compare each component case-insensitively
     for (std::size_t i = 0; i < m_components.size(); ++i) {
-        if (!case_insensitive_equals(m_components[i], other.m_components[i])) {
+        if (!ascii_iequals(m_components[i], other.m_components[i])) {
             return false;
         }
     }
@@ -295,20 +295,6 @@ bool WinPath::is_unc_path(std::string_view path) noexcept {
 // =============================================================================
 // Utility Functions
 // =============================================================================
-
-bool case_insensitive_equals(std::string_view a, std::string_view b) noexcept {
-    if (a.size() != b.size()) {
-        return false;
-    }
-    
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        if (to_lower(a[i]) != to_lower(b[i])) {
-            return false;
-        }
-    }
-    
-    return true;
-}
 
 std::string make_absolute_win_path(std::string_view path,
                                    std::string_view current_directory) {

@@ -1,0 +1,28 @@
+#stdout 493
+init
+7 14 ctr public by default
+10
+Counter 9 -1
+terminate renamed
+after nothing
+init
+inner
+default! default!
+default!
+terminate inner
+two
+1 2 3
+5 9
+init
+missing member: 438 Object doesn't support this property or method
+private member: 438 Object doesn't support this property or method
+no default: 438 Object doesn't support this property or method
+nothing call: 424 Object required
+not object: 424 Object required
+set non-object: 424 Object required
+terminate ctr
+end
+
+#stderr 0
+
+#exit 0

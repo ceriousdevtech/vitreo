@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 //
-// The direct API-thunk crossing (runtime/execution/thunk_direct.hpp, WP-R1):
+// The direct API-thunk crossing (runtime/execution/thunk_direct.hpp):
 // an export with a direct entry is served as one plain call that must keep
 // every guest-visible contract of the full dispatch path.
 //
@@ -24,9 +24,9 @@
 #include "winapi/core/com_direct.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 
 #include <array>
 #include <cfenv>
@@ -296,11 +296,8 @@ TEST_F(DirectThunkTest, NativeFpResidencyPreservesGuestModesBothBitnesses) {
                       DirectThunkResult::Returned);
             EXPECT_EQ(current.sse.mxcsr, 0x1F80u | (rc << 13));
 #if defined(__aarch64__) && defined(__APPLE__)
-            const char* eager = std::getenv("VITREO_NATIVE_FP_EAGER");
-            if (eager == nullptr || eager[0] != '1') {
-                EXPECT_EQ(std::fegetround(), FE_TONEAREST);
-                EXPECT_GT(*math::installed_sse_environment_key(), u64{0xFFFFFFFFu});
-            }
+            EXPECT_EQ(std::fegetround(), FE_TONEAREST);
+            EXPECT_GT(*math::installed_sse_environment_key(), u64{0xFFFFFFFFu});
 #endif
             cpu::Interpreter interpreter(current, memory);
             EXPECT_NE(interpreter.run(1), cpu::ExecResult::Exception);

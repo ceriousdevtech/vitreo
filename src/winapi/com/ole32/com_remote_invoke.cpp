@@ -8,7 +8,7 @@
 #include "winapi/core/marshaler.hpp"
 #include "winapi/kernel32/memory/remote_memory.hpp"
 #include "ipc/ipc_gate.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 #include "com_core_internal.hpp"
 
 #include <array>
@@ -17,7 +17,7 @@
 
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 namespace {
 
@@ -161,6 +161,54 @@ constexpr u32 MAX_AUTOMATION_BSTR_BYTES = 16u * 1024u * 1024u;
     }
 }
 
+[[gnu::always_inline]] bool validate_remote_method_parameters(
+    const ComCoreManager::AutomationMethodLayout& layout,
+    bool has_bstr_allocator) {
+    const Guid null_iid{};
+    for (u16 index = 0; index < layout.parameter_count; ++index) {
+        const u16 vt = layout.parameter_vts[index];
+        const u16 flags = layout.parameter_flags[index];
+        const bool is_input = (flags & 0x0001u) != 0;
+        const bool is_output = (flags & 0x000Au) != 0;
+        if ((flags & 0x0004u) != 0 || (is_input && is_output)) {
+            VITREO_TRACE(
+                "[ole32] remote Automation method '%s' parameter=%u "
+                "vt=%u flags=0x%x unsupported direction\n",
+                layout.name.c_str(), index, vt, flags);
+            return false;
+        }
+        if (is_output) {
+            if (is_scalar_automation_vt(vt) ||
+                (vt == 8 /*VT_BSTR*/ && has_bstr_allocator)) {
+                continue;
+            }
+            VITREO_TRACE(
+                "[ole32] remote Automation method '%s' output parameter=%u "
+                "vt=%u flags=0x%x unsupported\n",
+                layout.name.c_str(), index, vt, flags);
+            return false;
+        }
+        if (is_scalar_automation_vt(vt) || vt == 8 /*VT_BSTR*/ ||
+            vt == 30 /*VT_LPSTR*/ || vt == 31 /*VT_LPWSTR*/) continue;
+        if ((vt != 13 /*VT_UNKNOWN*/ && vt != 9 /*VT_DISPATCH*/) ||
+            (flags & 0x0001u) == 0 ||
+            layout.parameter_iids.size() != layout.parameter_count ||
+            guid_equal(layout.parameter_iids[index], null_iid)) {
+            const bool has_iid =
+                layout.parameter_iids.size() == layout.parameter_count &&
+                !guid_equal(layout.parameter_iids[index], null_iid);
+            VITREO_TRACE(
+                "[ole32] remote Automation method '%s' input parameter=%u "
+                "vt=%u flags=0x%x interface_iid=%s unsupported\n",
+                layout.name.c_str(), index, vt, flags,
+                has_iid ? format_guid(
+                    layout.parameter_iids[index]).c_str() : "<unresolved>");
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 u32 ComCoreManager::remote_dispatch_invoke(Marshaler& m) {
@@ -300,6 +348,250 @@ u32 ComCoreManager::remote_dispatch_invoke(Marshaler& m) {
     return *call_result;
 }
 
+struct ComCoreManager::RemoteInvokeState {
+    struct OutputParameter {
+        u16 vt;
+        GuestAddr client_pointer;
+        GuestAddr remote_pointer;
+    };
+    const RemoteInterfaceProxy& proxy;
+    std::vector<u64> arguments;
+    std::vector<GuestAddr> marshaled_interfaces;
+    std::vector<GuestAddr> remote_allocations;
+    std::vector<OutputParameter> output_parameters;
+};
+
+void ComCoreManager::release_remote_invoke_resources(
+    RemoteInvokeState& state) const {
+    const RemoteInterfaceProxy& proxy = state.proxy;
+    for (GuestAddr target_interface : state.marshaled_interfaces) {
+        RemoteInterfaceProxy target_proxy{
+            proxy.owner_pid, proxy.pointer_size, target_interface,
+            IID_IUNKNOWN, 1, 0};
+        const std::array<u64, 1> release_args{target_interface};
+        (void)call_remote_iunknown(target_proxy, 2, release_args);
+    }
+    state.marshaled_interfaces.clear();
+    for (GuestAddr allocation : state.remote_allocations) {
+        (void)ipc::remote_virtual_free(
+            static_cast<pid_t>(proxy.owner_pid), allocation, 0,
+            MEM_RELEASE);
+    }
+    state.remote_allocations.clear();
+}
+
+[[gnu::always_inline]] u32 ComCoreManager::marshal_remote_parameter(
+    Marshaler& m, const AutomationMethodLayout& layout, u16 index,
+    usize& client_abi_index, RemoteInvokeState& state) {
+    const RemoteInterfaceProxy& proxy = state.proxy;
+    const u16 vt = layout.parameter_vts[index];
+    const u16 flags = layout.parameter_flags[index];
+    const bool is_output = (flags & 0x000Au) != 0;
+    if (is_output) {
+        const GuestAddr client_pointer = m.arg_ptr(client_abi_index++);
+        if (client_pointer == 0) {
+            state.arguments.push_back(0);
+            return 0;
+        }
+        const u32 value_size = vt == 8 /*VT_BSTR*/
+            ? proxy.pointer_size : automation_value_size(vt);
+        const GuestAddr remote_pointer = ipc::remote_virtual_alloc(
+            static_cast<pid_t>(proxy.owner_pid), 0, value_size,
+            MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (remote_pointer == 0) {
+            release_remote_invoke_resources(state);
+            return E_OUTOFMEMORY;
+        }
+        state.remote_allocations.push_back(remote_pointer);
+        const std::array<Byte, 8> zero{};
+        if (!ipc::remote_write_process_memory(
+                static_cast<pid_t>(proxy.owner_pid), remote_pointer,
+                std::span<const Byte>(zero.data(), value_size))) {
+            release_remote_invoke_resources(state);
+            return RPC_E_SERVERFAULT;
+        }
+        state.output_parameters.push_back(RemoteInvokeState::OutputParameter{
+            vt, client_pointer, remote_pointer});
+        state.arguments.push_back(remote_pointer);
+        return 0;
+    }
+    if ((vt == 13 /*VT_UNKNOWN*/ || vt == 9 /*VT_DISPATCH*/) &&
+        (flags & 0x0001u) != 0) {
+        const Guid& parameter_iid = layout.parameter_iids[index];
+        const GuestAddr local_interface = m.arg_ptr(client_abi_index++);
+        if (local_interface == 0) {
+            state.arguments.push_back(0);
+            return 0;
+        }
+        if (guest_iunknown_addref(m, local_interface) == 0) {
+            release_remote_invoke_resources(state);
+            return RPC_E_SERVERFAULT;
+        }
+        const auto iid_bytes = std::span<const Byte>(
+            reinterpret_cast<const Byte*>(&parameter_iid),
+            sizeof(parameter_iid));
+        const GuestAddr target_interface =
+            ipc::remote_marshal_com_interface(
+                static_cast<pid_t>(proxy.owner_pid),
+                static_cast<u32>(::getpid()), local_interface,
+                m.cpu_is_64bit() ? 8u : 4u, iid_bytes);
+        if (target_interface == 0) {
+            guest_iunknown_release(m, local_interface);
+            release_remote_invoke_resources(state);
+            return RPC_E_SERVERFAULT;
+        }
+        state.marshaled_interfaces.push_back(target_interface);
+        state.arguments.push_back(target_interface);
+        return 0;
+    }
+    if (vt == 8 /*VT_BSTR*/) {
+        const GuestAddr local_bstr = m.arg_ptr(client_abi_index++);
+        if (local_bstr == 0) {
+            state.arguments.push_back(0);
+            return 0;
+        }
+        std::vector<Byte> block;
+        if (!read_presented_bstr(m, local_bstr, block)) {
+            release_remote_invoke_resources(state);
+            return RPC_E_SERVERFAULT;
+        }
+        const GuestAddr remote_block = ipc::remote_virtual_alloc(
+            static_cast<pid_t>(proxy.owner_pid), 0, block.size(),
+            MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (remote_block == 0) {
+            release_remote_invoke_resources(state);
+            return E_OUTOFMEMORY;
+        }
+        state.remote_allocations.push_back(remote_block);
+        if (!ipc::remote_write_process_memory(
+                static_cast<pid_t>(proxy.owner_pid), remote_block,
+                std::span<const Byte>(block.data(), block.size()))) {
+            release_remote_invoke_resources(state);
+            return RPC_E_SERVERFAULT;
+        }
+        state.arguments.push_back(remote_block + sizeof(u32));
+        return 0;
+    }
+    if (vt == 30 /*VT_LPSTR*/ || vt == 31 /*VT_LPWSTR*/) {
+        const GuestAddr local_string = m.arg_ptr(client_abi_index++);
+        if (local_string == 0) {
+            state.arguments.push_back(0);
+            return 0;
+        }
+        std::vector<Byte> bytes;
+        if (!read_null_terminated_string_bytes(
+                m, local_string, vt == 30 ? 1u : 2u, bytes)) {
+            release_remote_invoke_resources(state);
+            return RPC_E_SERVERFAULT;
+        }
+        const GuestAddr remote_string = ipc::remote_virtual_alloc(
+            static_cast<pid_t>(proxy.owner_pid), 0, bytes.size(),
+            MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (remote_string == 0) {
+            release_remote_invoke_resources(state);
+            return E_OUTOFMEMORY;
+        }
+        state.remote_allocations.push_back(remote_string);
+        if (!ipc::remote_write_process_memory(
+                static_cast<pid_t>(proxy.owner_pid), remote_string,
+                std::span<const Byte>(bytes.data(), bytes.size()))) {
+            release_remote_invoke_resources(state);
+            return RPC_E_SERVERFAULT;
+        }
+        state.arguments.push_back(remote_string);
+        return 0;
+    }
+    if (!is_scalar_automation_vt(vt)) {
+        VITREO_TRACE(
+            "[ole32] remote Automation method '%s' parameter=%u "
+            "vt=%u flags=0x%x unsupported\n",
+            layout.name.c_str(), index, vt, flags);
+        release_remote_invoke_resources(state);
+        return com::E_NOTIMPL;
+    }
+    const u32 client_slots = automation_value_slots(
+        vt, m.cpu_is_64bit());
+    u64 value = m.arg(client_abi_index);
+    if (client_slots == 2) {
+        value = static_cast<u32>(value) |
+            (static_cast<u64>(static_cast<u32>(
+                m.arg(client_abi_index + 1))) << 32);
+    }
+    client_abi_index += client_slots;
+
+    const u32 server_slots = automation_value_slots(
+        vt, proxy.pointer_size == 8);
+    if (server_slots == 2) {
+        state.arguments.push_back(static_cast<u32>(value));
+        state.arguments.push_back(static_cast<u32>(value >> 32));
+    } else {
+        state.arguments.push_back(value);
+    }
+    return 0;
+}
+
+[[gnu::always_inline]] u32
+ComCoreManager::copy_remote_output_parameters(
+    Marshaler& m, RemoteInvokeState& state) {
+    const RemoteInterfaceProxy& proxy = state.proxy;
+    const pid_t owner_pid = static_cast<pid_t>(proxy.owner_pid);
+    for (const auto& output : state.output_parameters) {
+        if (output.vt == 8 /*VT_BSTR*/) {
+            GuestAddr remote_bstr = 0;
+            if (!ipc::remote_read_process_memory(
+                    owner_pid, output.remote_pointer,
+                    std::span<Byte>(
+                        reinterpret_cast<Byte*>(&remote_bstr),
+                        proxy.pointer_size))) {
+                release_remote_invoke_resources(state);
+                return RPC_E_SERVERFAULT;
+            }
+            if (proxy.pointer_size == 4) remote_bstr &= 0xFFFFFFFFu;
+            GuestAddr client_bstr = 0;
+            if (remote_bstr != 0) {
+                std::vector<Byte> utf16_bytes;
+                if (!read_remote_presented_bstr(
+                        owner_pid, remote_bstr, utf16_bytes)) {
+                    release_remote_invoke_resources(state);
+                    return RPC_E_SERVERFAULT;
+                }
+                client_bstr = m_automation_bstr_allocator(
+                    m, std::span<const Byte>(
+                        utf16_bytes.data(), utf16_bytes.size()));
+                if (client_bstr == 0) {
+                    release_remote_invoke_resources(state);
+                    return E_OUTOFMEMORY;
+                }
+                // Same process-local thunk rule as IDispatch::Invoke:
+                // never execute the caller's SysFreeString in the owner.
+            }
+            if (m.write_ptr(
+                    output.client_pointer, client_bstr).is_err()) {
+                release_remote_invoke_resources(state);
+                return RPC_E_SERVERFAULT;
+            }
+            continue;
+        }
+
+        std::array<Byte, 8> raw{};
+        const u32 value_size = automation_value_size(output.vt);
+        if (!ipc::remote_read_process_memory(
+                owner_pid, output.remote_pointer,
+                std::span<Byte>(raw.data(), value_size))) {
+            release_remote_invoke_resources(state);
+            return RPC_E_SERVERFAULT;
+        }
+        u64 value = 0;
+        std::memcpy(&value, raw.data(), value_size);
+        if (!write_automation_scalar(
+                m, output.client_pointer, output.vt, value)) {
+            release_remote_invoke_resources(state);
+            return RPC_E_SERVERFAULT;
+        }
+    }
+    return 0;
+}
+
 u32 ComCoreManager::remote_proxy_invoke(Marshaler& m) {
     if (!m.has_cpu()) return com::E_NOTIMPL;
     const GuestAddr alias = m.cpu()->rip;
@@ -332,288 +624,27 @@ u32 ComCoreManager::remote_proxy_invoke(Marshaler& m) {
         layout.parameter_flags.size() != layout.parameter_count) {
         return com::E_NOTIMPL;
     }
-    const Guid null_iid{};
-    for (u16 index = 0; index < layout.parameter_count; ++index) {
-        const u16 vt = layout.parameter_vts[index];
-        const u16 flags = layout.parameter_flags[index];
-        const bool is_input = (flags & 0x0001u) != 0;
-        const bool is_output = (flags & 0x000Au) != 0;
-        if ((flags & 0x0004u) != 0 || (is_input && is_output)) {
-            VITREO_TRACE(
-                "[ole32] remote Automation method '%s' parameter=%u "
-                "vt=%u flags=0x%x unsupported direction\n",
-                layout.name.c_str(), index, vt, flags);
-            return com::E_NOTIMPL;
-        }
-        if (is_output) {
-            if (is_scalar_automation_vt(vt) ||
-                (vt == 8 /*VT_BSTR*/ && m_automation_bstr_allocator)) {
-                continue;
-            }
-            VITREO_TRACE(
-                "[ole32] remote Automation method '%s' output parameter=%u "
-                "vt=%u flags=0x%x unsupported\n",
-                layout.name.c_str(), index, vt, flags);
-            return com::E_NOTIMPL;
-        }
-        if (is_scalar_automation_vt(vt) || vt == 8 /*VT_BSTR*/ ||
-            vt == 30 /*VT_LPSTR*/ || vt == 31 /*VT_LPWSTR*/) continue;
-        if ((vt != 13 /*VT_UNKNOWN*/ && vt != 9 /*VT_DISPATCH*/) ||
-            (flags & 0x0001u) == 0 ||
-            layout.parameter_iids.size() != layout.parameter_count ||
-            guid_equal(layout.parameter_iids[index], null_iid)) {
-            const bool has_iid =
-                layout.parameter_iids.size() == layout.parameter_count &&
-                !guid_equal(layout.parameter_iids[index], null_iid);
-            VITREO_TRACE(
-                "[ole32] remote Automation method '%s' input parameter=%u "
-                "vt=%u flags=0x%x interface_iid=%s unsupported\n",
-                layout.name.c_str(), index, vt, flags,
-                has_iid ? format_guid(
-                    layout.parameter_iids[index]).c_str() : "<unresolved>");
-            return com::E_NOTIMPL;
-        }
+    if (!validate_remote_method_parameters(
+            layout, static_cast<bool>(m_automation_bstr_allocator))) {
+        return com::E_NOTIMPL;
     }
-    std::vector<u64> arguments;
-    arguments.reserve(1u + layout.parameter_count * 2u);
-    arguments.push_back(proxy.remote_object);
-    std::vector<GuestAddr> marshaled_interfaces;
-    std::vector<GuestAddr> remote_allocations;
-    struct OutputParameter {
-        u16 vt;
-        GuestAddr client_pointer;
-        GuestAddr remote_pointer;
-    };
-    std::vector<OutputParameter> output_parameters;
-    const auto release_marshaled_interfaces = [&] {
-        for (GuestAddr target_interface : marshaled_interfaces) {
-            RemoteInterfaceProxy target_proxy{
-                proxy.owner_pid, proxy.pointer_size, target_interface,
-                IID_IUNKNOWN, 1, 0};
-            const std::array<u64, 1> release_args{target_interface};
-            (void)call_remote_iunknown(target_proxy, 2, release_args);
-        }
-        marshaled_interfaces.clear();
-    };
-    const auto release_remote_allocations = [&] {
-        for (GuestAddr allocation : remote_allocations) {
-            (void)ipc::remote_virtual_free(
-                static_cast<pid_t>(proxy.owner_pid), allocation, 0,
-                MEM_RELEASE);
-        }
-        remote_allocations.clear();
-    };
-    const auto release_remote_resources = [&] {
-        release_marshaled_interfaces();
-        release_remote_allocations();
-    };
+    RemoteInvokeState state{proxy, {}, {}, {}, {}};
+    state.arguments.reserve(1u + layout.parameter_count * 2u);
+    state.arguments.push_back(proxy.remote_object);
     usize client_abi_index = 1;
     for (u16 index = 0; index < layout.parameter_count; ++index) {
-        const u16 vt = layout.parameter_vts[index];
-        const u16 flags = layout.parameter_flags[index];
-        const bool is_output = (flags & 0x000Au) != 0;
-        if (is_output) {
-            const GuestAddr client_pointer = m.arg_ptr(client_abi_index++);
-            if (client_pointer == 0) {
-                arguments.push_back(0);
-                continue;
-            }
-            const u32 value_size = vt == 8 /*VT_BSTR*/
-                ? proxy.pointer_size : automation_value_size(vt);
-            const GuestAddr remote_pointer = ipc::remote_virtual_alloc(
-                static_cast<pid_t>(proxy.owner_pid), 0, value_size,
-                MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-            if (remote_pointer == 0) {
-                release_remote_resources();
-                return E_OUTOFMEMORY;
-            }
-            remote_allocations.push_back(remote_pointer);
-            const std::array<Byte, 8> zero{};
-            if (!ipc::remote_write_process_memory(
-                    static_cast<pid_t>(proxy.owner_pid), remote_pointer,
-                    std::span<const Byte>(zero.data(), value_size))) {
-                release_remote_resources();
-                return RPC_E_SERVERFAULT;
-            }
-            output_parameters.push_back(
-                OutputParameter{vt, client_pointer, remote_pointer});
-            arguments.push_back(remote_pointer);
-            continue;
-        }
-        if ((vt == 13 /*VT_UNKNOWN*/ || vt == 9 /*VT_DISPATCH*/) &&
-            (flags & 0x0001u) != 0) {
-            const Guid& parameter_iid = layout.parameter_iids[index];
-            const GuestAddr local_interface = m.arg_ptr(client_abi_index++);
-            if (local_interface == 0) {
-                arguments.push_back(0);
-                continue;
-            }
-            if (guest_iunknown_addref(m, local_interface) == 0) {
-                release_remote_resources();
-                return RPC_E_SERVERFAULT;
-            }
-            const auto iid_bytes = std::span<const Byte>(
-                reinterpret_cast<const Byte*>(&parameter_iid),
-                sizeof(parameter_iid));
-            const GuestAddr target_interface =
-                ipc::remote_marshal_com_interface(
-                    static_cast<pid_t>(proxy.owner_pid),
-                    static_cast<u32>(::getpid()), local_interface,
-                    m.cpu_is_64bit() ? 8u : 4u, iid_bytes);
-            if (target_interface == 0) {
-                guest_iunknown_release(m, local_interface);
-                release_remote_resources();
-                return RPC_E_SERVERFAULT;
-            }
-            marshaled_interfaces.push_back(target_interface);
-            arguments.push_back(target_interface);
-            continue;
-        }
-        if (vt == 8 /*VT_BSTR*/) {
-            const GuestAddr local_bstr = m.arg_ptr(client_abi_index++);
-            if (local_bstr == 0) {
-                arguments.push_back(0);
-                continue;
-            }
-            std::vector<Byte> block;
-            if (!read_presented_bstr(m, local_bstr, block)) {
-                release_remote_resources();
-                return RPC_E_SERVERFAULT;
-            }
-            const GuestAddr remote_block = ipc::remote_virtual_alloc(
-                static_cast<pid_t>(proxy.owner_pid), 0, block.size(),
-                MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-            if (remote_block == 0) {
-                release_remote_resources();
-                return E_OUTOFMEMORY;
-            }
-            remote_allocations.push_back(remote_block);
-            if (!ipc::remote_write_process_memory(
-                    static_cast<pid_t>(proxy.owner_pid), remote_block,
-                    std::span<const Byte>(block.data(), block.size()))) {
-                release_remote_resources();
-                return RPC_E_SERVERFAULT;
-            }
-            arguments.push_back(remote_block + sizeof(u32));
-            continue;
-        }
-        if (vt == 30 /*VT_LPSTR*/ || vt == 31 /*VT_LPWSTR*/) {
-            const GuestAddr local_string = m.arg_ptr(client_abi_index++);
-            if (local_string == 0) {
-                arguments.push_back(0);
-                continue;
-            }
-            std::vector<Byte> bytes;
-            if (!read_null_terminated_string_bytes(
-                    m, local_string, vt == 30 ? 1u : 2u, bytes)) {
-                release_remote_resources();
-                return RPC_E_SERVERFAULT;
-            }
-            const GuestAddr remote_string = ipc::remote_virtual_alloc(
-                static_cast<pid_t>(proxy.owner_pid), 0, bytes.size(),
-                MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-            if (remote_string == 0) {
-                release_remote_resources();
-                return E_OUTOFMEMORY;
-            }
-            remote_allocations.push_back(remote_string);
-            if (!ipc::remote_write_process_memory(
-                    static_cast<pid_t>(proxy.owner_pid), remote_string,
-                    std::span<const Byte>(bytes.data(), bytes.size()))) {
-                release_remote_resources();
-                return RPC_E_SERVERFAULT;
-            }
-            arguments.push_back(remote_string);
-            continue;
-        }
-        if (!is_scalar_automation_vt(vt)) {
-            VITREO_TRACE(
-                "[ole32] remote Automation method '%s' parameter=%u "
-                "vt=%u flags=0x%x unsupported\n",
-                layout.name.c_str(), index, vt, flags);
-            release_remote_resources();
-            return com::E_NOTIMPL;
-        }
-        const u32 client_slots = automation_value_slots(
-            vt, m.cpu_is_64bit());
-        u64 value = m.arg(client_abi_index);
-        if (client_slots == 2) {
-            value = static_cast<u32>(value) |
-                (static_cast<u64>(static_cast<u32>(
-                    m.arg(client_abi_index + 1))) << 32);
-        }
-        client_abi_index += client_slots;
-
-        const u32 server_slots = automation_value_slots(
-            vt, proxy.pointer_size == 8);
-        if (server_slots == 2) {
-            arguments.push_back(static_cast<u32>(value));
-            arguments.push_back(static_cast<u32>(value >> 32));
-        } else {
-            arguments.push_back(value);
-        }
+        const u32 status = marshal_remote_parameter(
+            m, layout, index, client_abi_index, state);
+        if (status != 0) return status;
     }
     const auto result = call_remote_iunknown(
-        proxy, binding.vtable_slot, arguments);
+        proxy, binding.vtable_slot, state.arguments);
     if (result) {
-        const pid_t owner_pid = static_cast<pid_t>(proxy.owner_pid);
-        for (const auto& output : output_parameters) {
-            if (output.vt == 8 /*VT_BSTR*/) {
-                GuestAddr remote_bstr = 0;
-                if (!ipc::remote_read_process_memory(
-                        owner_pid, output.remote_pointer,
-                        std::span<Byte>(
-                            reinterpret_cast<Byte*>(&remote_bstr),
-                            proxy.pointer_size))) {
-                    release_remote_resources();
-                    return RPC_E_SERVERFAULT;
-                }
-                if (proxy.pointer_size == 4) remote_bstr &= 0xFFFFFFFFu;
-                GuestAddr client_bstr = 0;
-                if (remote_bstr != 0) {
-                    std::vector<Byte> utf16_bytes;
-                    if (!read_remote_presented_bstr(
-                            owner_pid, remote_bstr, utf16_bytes)) {
-                        release_remote_resources();
-                        return RPC_E_SERVERFAULT;
-                    }
-                    client_bstr = m_automation_bstr_allocator(
-                        m, std::span<const Byte>(
-                            utf16_bytes.data(), utf16_bytes.size()));
-                    if (client_bstr == 0) {
-                        release_remote_resources();
-                        return E_OUTOFMEMORY;
-                    }
-                    // Same process-local thunk rule as IDispatch::Invoke:
-                    // never execute the caller's SysFreeString in the owner.
-                }
-                if (m.write_ptr(
-                        output.client_pointer, client_bstr).is_err()) {
-                    release_remote_resources();
-                    return RPC_E_SERVERFAULT;
-                }
-                continue;
-            }
-
-            std::array<Byte, 8> raw{};
-            const u32 value_size = automation_value_size(output.vt);
-            if (!ipc::remote_read_process_memory(
-                    owner_pid, output.remote_pointer,
-                    std::span<Byte>(raw.data(), value_size))) {
-                release_remote_resources();
-                return RPC_E_SERVERFAULT;
-            }
-            u64 value = 0;
-            std::memcpy(&value, raw.data(), value_size);
-            if (!write_automation_scalar(
-                    m, output.client_pointer, output.vt, value)) {
-                release_remote_resources();
-                return RPC_E_SERVERFAULT;
-            }
-        }
+        const u32 status = copy_remote_output_parameters(m, state);
+        if (status != 0) return status;
     }
-    release_remote_resources();
+    release_remote_invoke_resources(state);
     return result.value_or(RPC_E_SERVERFAULT);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

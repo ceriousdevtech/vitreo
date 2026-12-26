@@ -167,15 +167,15 @@ TEST_F(D3D11InputLayoutRulesTest, DxbcContainerHashAndIsg1SignatureParse) {
                              std::span<const u8>(kPsPosition),
                              std::span<const u8>(kIsgnOnlyPositionTexcoord),
                              std::span<const u8>(kIsg1OnlyPositionVertexId)}) {
-        EXPECT_TRUE(graphics::dxbc_container_verified(blob.data(), blob.size()));
+        EXPECT_TRUE(::vitreo::graphics::dxbc_container_verified(blob.data(), blob.size()));
         std::vector<u8> copy(blob.begin(), blob.end());
         copy[copy.size() - 1] ^= 1;
-        EXPECT_FALSE(graphics::dxbc_container_verified(copy.data(), copy.size()));
-        EXPECT_FALSE(graphics::dxbc_container_verified(blob.data(),
+        EXPECT_FALSE(::vitreo::graphics::dxbc_container_verified(copy.data(), copy.size()));
+        EXPECT_FALSE(::vitreo::graphics::dxbc_container_verified(blob.data(),
                                                        blob.size() - 1));
     }
     // ISG1 elements are 32 bytes: stream, the ISGN fields, min precision.
-    const auto container = graphics::parse_dxbc(kIsg1OnlyPositionVertexId,
+    const auto container = ::vitreo::graphics::parse_dxbc(kIsg1OnlyPositionVertexId,
                                                 sizeof(kIsg1OnlyPositionVertexId));
     EXPECT_TRUE(container.has_input_signature);
     ASSERT_EQ(container.input_signature.size(), 2u);
@@ -245,7 +245,7 @@ TEST_F(D3D11InputLayoutRulesTest, DrawMapsHighInputSlotsOntoFreeBackendStreams) 
 
 
 // ---------------------------------------------------------------------------
-// 2026-09-28 contract audit, areas 01/02/08: the per-format capability table,
+// The per-format capability table,
 // device creation, and the resource-creation rules. Expected values are the
 // Windows (WARP) answers in tools/oracle_probe/d3d11_a01_*.expected /
 // d3d11_a02_*.expected, generated into d3d11_format_oracle.inc.
@@ -584,7 +584,7 @@ TEST_F(D3D11CreationRulesTest, Texture2DDescriptorRules) {
     }
     EXPECT_EQ(t2d(4, 4, 1, 1, 88, 1, 0, 0, 0x28, 0, 0), d3d11::S_OK);
     EXPECT_EQ(backend.state.last_texture_desc.pixel_format,
-              graphics::PixelFormat::BGRA8Unorm);
+              ::vitreo::graphics::PixelFormat::BGRA8Unorm);
     EXPECT_TRUE(backend.state.last_texture_desc.pixel_format_view)
         << "the alpha = 1 read is a texture view";
     EXPECT_EQ(t2d(4, 4, 1, 1, 67, 1, 0, 0, 0x28, 0, 0), d3d11::E_INVALIDARG)
@@ -705,7 +705,7 @@ TEST_F(D3D11CreationRulesTest, BufferDescriptorRules) {
     EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0x78000000u);
 }
 
-// d3d11_a01_device_caps_probe64.expected "feature N" lines, and the honest
+// d3d11_a01_device_caps_probe64.expected "feature N" lines, and the right
 // answers where this device differs from WARP by capability.
 TEST_F(D3D11CreationRulesTest, CheckFeatureSupportMeasuredAnswers) {
     constexpr GuestAddr DATA = BIG;

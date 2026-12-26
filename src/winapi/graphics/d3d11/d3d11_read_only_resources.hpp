@@ -3,23 +3,23 @@
 
 #include "graphics/shaders/dxbc_to_spirv.hpp"
 
-namespace vitreo::winapi::d3d11 {
+namespace vitreo::winapi::inline d3d11 {
 
 /// A positive proof for the original successfully translated DXBC only.
 /// Never use reflection, flat binding masks, or optimizer-pruned declarations:
 /// raw/structured UAVs, arrays and every register space are writable resources.
 [[nodiscard]] inline bool original_dxbc_resources_read_only(
-    const graphics::DxbcToSpirvResult& translated) {
+    const ::vitreo::graphics::DxbcToSpirvResult& translated) {
     if (!translated.valid() ||
-        (translated.stage != graphics::ShaderStage::Vertex &&
-         translated.stage != graphics::ShaderStage::Fragment) ||
+        (translated.stage != ::vitreo::graphics::ShaderStage::Vertex &&
+         translated.stage != ::vitreo::graphics::ShaderStage::Fragment) ||
         !translated.uav_counter_registers.empty() ||
         !translated.uav_counter_spaces.empty() ||
         !translated.capture_registers.empty() ||
         translated.capture_record_vec4s != 0) return false;
     for (const auto& binding : translated.bindings) {
         if (binding.declaration.register_class ==
-            graphics::DxbcRegisterClass::UnorderedAccess) return false;
+            ::vitreo::graphics::DxbcRegisterClass::UnorderedAccess) return false;
     }
     return true;
 }

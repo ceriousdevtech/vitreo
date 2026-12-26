@@ -328,7 +328,7 @@ TEST_F(D3D11ResourceOpsTest, RenderTargetClearsConvertIntoTheViewsFormat) {
     context_call(50, {rtv, A6_ARG});
     ASSERT_EQ(backend.state.clear_view_formats.size(), 1u);
     EXPECT_EQ(backend.state.clear_view_formats[0],
-              graphics::pixel_format_from_dxgi(29));
+              ::vitreo::graphics::pixel_format_from_dxgi(29));
     // a06: RTV typeless RGBA8_TYPELESS as SRGB -> bc00ff55.
     EXPECT_EQ(winapi::d3d11_texel::float_to_srgb(backend.state.last_clear[0], 8),
               0xBCu);
@@ -541,7 +541,7 @@ TEST_F(D3D11ResourceOpsTest, UpdateSubresourceWritesOnlyTheBox) {
 // application's promise (Learn D3D11_MAP), not a hazard. Every other buffer
 // write is ordered after the work already recorded.
 TEST_F(D3D11ResourceOpsTest, BufferWritesNameTheirOrderingContract) {
-    using graphics::BufferWrite;
+    using ::vitreo::graphics::BufferWrite;
     const auto map_write = [&](GuestAddr resource, u32 map_type, u32 at,
                                const std::vector<u8>& bytes) {
         context_call(14, {resource, 0, map_type, 0, A6_OUT});
@@ -586,7 +586,7 @@ TEST_F(D3D11ResourceOpsTest, BufferWritesNameTheirOrderingContract) {
 // discarded". A 16-byte partial update of an in-flight constant-buffer ring
 // is legal only with one of them, and must not rename the whole buffer.
 TEST_F(D3D11ResourceOpsTest, UpdateSubresource1CopyFlagsNameTheirOrdering) {
-    using graphics::BufferWrite;
+    using ::vitreo::graphics::BufferWrite;
     const GuestAddr ring = buffer({256, 0, 0x4 /* CONSTANT_BUFFER */, 0, 0, 0},
                                   init_data(std::vector<u8>(256), 0));
     const std::vector<u8> src(16, 0x6E);

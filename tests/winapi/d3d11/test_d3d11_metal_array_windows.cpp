@@ -10,10 +10,10 @@
 ///
 /// The sequence is tools/oracle_probe/d3d11_array_window_probe.c's, with its
 /// fxc shaders (d3d11_array_window_shaders.h); every expected value is a line
-/// of its d3d11_array_window_probe.expected (Windows, WARP; x86 == x64).
-/// Not compared: the compute SampleLevel records (cs_ld2d [3], cs_ld2da [6]
-/// and [7]), which read through an unbound sampler -- the default-sampler
-/// contract, a separate gap (.docs/contracts/d3d11.md).
+/// of its d3d11_array_window_probe.expected (Windows, WARP; x86 == x64). Not
+/// compared: the compute SampleLevel records (cs_ld2d [3], cs_ld2da [6] and
+/// [7]), which read through an unbound sampler -- the default-sampler
+/// contract, a separate gap.
 
 #include <gtest/gtest.h>
 
@@ -163,6 +163,14 @@ protected:
     /// texels (0,0) and (3,3) against "<label>".
     void expect_ps(GuestAddr ps, u32 slot, GuestAddr view,
                    const std::string& label) {
+        const std::array<u64, 1> srvs{view};
+        context_call(8, {slot, 1, put(srvs)});  // PSSetShaderResources
+        expect_ps_with_bound_views(ps, label);
+        const std::array<u64, 1> none{0};
+        context_call(8, {slot, 1, put(none)});
+    }
+
+    void expect_ps_with_bound_views(GuestAddr ps, const std::string& label) {
         const GuestAddr target =
             texture(kSide, kSide, 1, 1, kRgba8Unorm, D3D11_USAGE_DEFAULT,
                     D3D11_BIND_RENDER_TARGET, 0);
@@ -174,11 +182,7 @@ protected:
         context_call(33, {1, put(list), 0});  // OMSetRenderTargets
         const std::array<float, 4> zero{0, 0, 0, 0};
         context_call(50, {rtv, put(zero)});
-        const std::array<u64, 1> srvs{view};
-        context_call(8, {slot, 1, put(srvs)});  // PSSetShaderResources
         draw();
-        const std::array<u64, 1> none{0};
-        context_call(8, {slot, 1, put(none)});
         context_call(33, {0, 0, 0});
         const auto texels =
             read_uint_level(target, kRgba8Unorm, kSide, kSide, 1, 0);
@@ -189,6 +193,27 @@ protected:
 
     GuestAddr m_params{0};
 };
+
+TEST_F(ArrayWindowTest, ShaderChangesWithUnchangedViewBindingsMatchWarp) {
+    const GuestAddr source =
+        texture(kSide, kSide, 2, 3, kBgra8Unorm, D3D11_USAGE_DEFAULT,
+                D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, 0);
+    ASSERT_NE(source, 0u);
+    // Match the [srv] probe after its [rtv] phase has drawn over slice 1.
+    clear(rtv_array(source, 0, 1, 1), 0xC0, 0x30, 0x90);
+
+    const GuestAddr view = srv(source, D3D11_SRV_DIMENSION_TEXTURE2DARRAY,
+                               0, 2, 1, 2);
+    const GuestAddr ps_flat = shader(15, g_ps_ld2d, sizeof(g_ps_ld2d));
+    const GuestAddr ps_array = shader(15, g_ps_ld2da, sizeof(g_ps_ld2da));
+    ASSERT_TRUE(view && ps_flat && ps_array);
+    bind_params({});
+    const std::array<u64, 2> views{view, view};
+    context_call(8, {0, views.size(), put(views)});
+    expect_ps_with_bound_views(ps_array, "srv b ps Texture2DArray [0]");
+    expect_ps_with_bound_views(ps_flat, "srv b ps Texture2D Load");
+    expect_ps_with_bound_views(ps_array, "srv b ps Texture2DArray [0]");
+}
 
 TEST_F(ArrayWindowTest, ViewWindowsAndDeclaredDimensionsMatchWarp) {
     // [rtv]: (slice s, mip m) clears to (0x10 + 0x30 s, 0x80 + 0x40 m, 0x40).

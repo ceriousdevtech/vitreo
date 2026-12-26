@@ -11,12 +11,13 @@
 
 #include "winapi/graphics/d3d12/d3d12_internal.hpp"
 #include "winapi/graphics/common/gpu_event_signaler.hpp"
+#include "winapi/graphics/common/gpu_fence_wait.hpp"
 #include "winapi/graphics/dxgi/dxgi.hpp"
 #include "core/memory/guest_memory.hpp"
 
 #include <algorithm>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 namespace {
 
 /// The device slots that create or open an object and return an HRESULT,
@@ -76,6 +77,10 @@ void Frontend::remove_device(u32 reason, const char* why, Device* which) {
         }
         auto& fence = static_cast<Fence&>(*object);
         if (fence.timeline->backend) (void)fence.timeline->backend->signal_cpu(~0ull);
+        // A blocking SetEventOnCompletion(value, NULL) returns S_OK once
+        // the fence reads UINT64_MAX: wake it whatever the backend did.
+        fence.timeline->removed = true;
+        for (FenceWakeWord* waiter : fence.timeline->waiters) waiter->wake();
     }
 }
 
@@ -172,40 +177,9 @@ void Frontend::device_method(Marshaler& m, Device& device, usize slot) {
         marshal_get_resource_allocation_info(m, m_memory, layout(), m_is_64bit,
                                              3);
         return;
-    case DeviceSlot::GetCustomHeapProperties: {
-        // Hidden return pointer: This, RetVal, nodeMask, heapType.
-        const GuestAddr out = m.arg_ptr(1);
-        const u32 heap_type = m.arg32(3);
-        HeapProperties props{};
-        // Learn (GetCustomHeapProperties), UMA + CacheCoherentUMA -- what
-        // this Apple GPU is, and what the caps pass reports through
-        // D3D12_FEATURE_ARCHITECTURE: UPLOAD and READBACK are WRITE_BACK
-        // in L0, DEFAULT is NOT_AVAILABLE in L0; GPU_UPLOAD is
-        // WRITE_COMBINE in L0 (resolve_custom). Node masks read back as 1
-        // (measured, d12core_facts_probe custom_heap).
-        switch (heap_type) {
-        case D3D12_HEAP_TYPE_DEFAULT:
-        case D3D12_HEAP_TYPE_UPLOAD:
-        case D3D12_HEAP_TYPE_READBACK:
-        case D3D12_HEAP_TYPE_GPU_UPLOAD: {
-            HeapProperties in{};
-            in.type = heap_type;
-            props = resolve_custom(in);
-            props.type = D3D12_HEAP_TYPE_CUSTOM;
-            break;
-        }
-        default:
-            // Learn: "D3D12_HEAP_TYPE_CUSTOM is not supported as a parameter
-            // value." Measured (a02 desc "GetCustomHeapProperties(CUSTOM)"):
-            // an all-zero struct but for the node masks.
-            break;
-        }
-        props.creation_node_mask = 1;
-        props.visible_node_mask = 1;
-        if (out != 0) write_heap_properties(out, props);
-        m.set_return(out);
+    case DeviceSlot::GetCustomHeapProperties:
+        device_get_custom_heap_properties(m);
         return;
-    }
     case DeviceSlot::CreateCommittedResource:
         create_committed_resource(m, device, 0);
         return;
@@ -228,28 +202,9 @@ void Frontend::device_method(Marshaler& m, Device& device, usize slot) {
         open_shared_handle_by_name(m);
         return;
     case DeviceSlot::MakeResident:
-    case DeviceSlot::Evict: {
-        // MakeResident / Evict(UINT NumObjects, ID3D12Pageable *const *).
-        // Metal keeps every allocation resident; eviction is the OS's, so
-        // both are complete once the objects are known to be pageables.
-        const u32 count = m.arg32(1);
-        const GuestAddr array = m.arg_ptr(2);
-        if (count != 0 && array == 0) {
-            m.set_return(E_INVALIDARG);
-            return;
-        }
-        const usize pointer_size = m_is_64bit ? 8u : 4u;
-        for (u32 index = 0; index < count; ++index) {
-            GuestAddr pageable = 0;
-            if (!read_pointer(array + index * pointer_size, pageable) ||
-                m_objects.find(pageable) == m_objects.end()) {
-                m.set_return(E_INVALIDARG);
-                return;
-            }
-        }
-        m.set_return(S_OK);
+    case DeviceSlot::Evict:
+        device_make_resident_or_evict(m);
         return;
-    }
     case DeviceSlot::CreateFence:
         create_fence(m, device);
         return;
@@ -279,65 +234,12 @@ void Frontend::device_method(Marshaler& m, Device& device, usize slot) {
     case DeviceSlot::CreateCommandSignature:
         create_command_signature(m, device);
         return;
-    case DeviceSlot::GetResourceTiling: {
-        // GetResourceTiling(pTiledResource, pNumTilesForEntireResource,
-        //     pPackedMipDesc, pStandardTileShapeForNonPackedMips,
-        //     pNumSubresourceTilings, FirstSubresourceTilingToGet,
-        //     pSubresourceTilingsForNonPackedMips): void. Learn: how a
-        // reserved resource is divided into tiles. Measured on the reserved
-        // buffers and Texture2Ds this device creates (a02) and on WARP's
-        // tiling answers: the standard tile shape, every mip its own
-        // whole-tile subresource, NumPackedMips 0. A committed or placed
-        // resource answers all zero. A volume (tier 3) or a format with no
-        // standard shape is not given a tiling: the non-tiled answer, and
-        // one UNIMPLEMENTED line. Tier stays 0.
-        Resource* resource = find<Resource>(m.arg_ptr(1), Kind::Resource);
-        ResourceDesc desc{};
-        if (resource != nullptr) {
-            const ResourceDescription& d = resource->desc;
-            desc.dimension = d.dimension;
-            desc.alignment = d.alignment;
-            desc.width = d.width;
-            desc.height = d.height;
-            desc.depth_or_array_size = static_cast<u16>(d.depth_or_array_size);
-            desc.mip_levels = static_cast<u16>(d.mip_levels);
-            desc.format = d.format;
-            desc.sample_count = d.sample_count;
-            desc.sample_quality = d.sample_quality;
-            desc.layout = d.layout;
-            desc.flags = d.flags;
-        }
-        TiledLayout layout{};
-        bool reserved = false;
-        if (resource != nullptr && resource->reserved) {
-            // The standard shape and this device's own packed tail (D3D11.3
-            // 5.9.2.8.5: packing is the implementation's; WARP packs none,
-            // the Metal sparse texture packs the mips under one tile). Only
-            // resources CreateReservedResource made exist, so a layout is
-            // always found; an empty one must not be paired with reserved
-            // (the tile count divides by the shape).
-            if (reserved_tiled_layout(*resource, layout)) {
-                reserved = true;
-            } else {
-                unimplemented("ID3D12Device::GetResourceTiling",
-                              "reserved resource without a tiled layout");
-            }
-        }
-        marshal_get_resource_tiling(m, m_memory, desc, reserved, layout);
+    case DeviceSlot::GetResourceTiling:
+        device_get_resource_tiling(m);
         return;
-    }
-    case DeviceSlot::GetAdapterLuid: {
-        // Hidden return pointer. The LUID of the DXGI adapter the device is
-        // on (measured: GetAdapterLuid equals EnumAdapters1(0)'s
-        // DXGI_ADAPTER_DESC1::AdapterLuid, d3d12_a01_device_probe [create]).
-        const GuestAddr out = m.arg_ptr(1);
-        if (out != 0) {
-            (void)m_memory.write_u32(out, dxgi::ADAPTER_LUID_LOW);
-            (void)m_memory.write_u32(out + 4, dxgi::ADAPTER_LUID_HIGH);
-        }
-        m.set_return(out);
+    case DeviceSlot::GetAdapterLuid:
+        device_get_adapter_luid(m);
         return;
-    }
     // ---- ID3D12Device1 ---------------------------------------------------
     case DeviceSlot::CreatePipelineLibrary: {
         // CreatePipelineLibrary(const void *pLibraryBlob, SIZE_T BlobLength,
@@ -350,42 +252,9 @@ void Frontend::device_method(Marshaler& m, Device& device, usize slot) {
     case DeviceSlot::SetEventOnMultipleFenceCompletion:
         set_event_on_multiple_fences(m);
         return;
-    case DeviceSlot::SetResidencyPriority: {
-        // SetResidencyPriority(UINT NumObjects, ID3D12Pageable *const *,
-        //     const D3D12_RESIDENCY_PRIORITY *). Every allocation stays
-        //     resident on this unified-memory device, so a priority orders
-        //     nothing; the objects must still be pageables.
-        const u32 count = m.arg32(1);
-        const GuestAddr array = m.arg_ptr(2);
-        const GuestAddr priorities = m.arg_ptr(3);
-        if (count != 0 && (array == 0 || priorities == 0)) {
-            m.set_return(E_INVALIDARG);
-            return;
-        }
-        const usize pointer_size = m_is_64bit ? 8u : 4u;
-        for (u32 index = 0; index < count; ++index) {
-            GuestAddr pageable = 0;
-            if (!read_pointer(array + index * pointer_size, pageable) ||
-                m_objects.find(pageable) == m_objects.end()) {
-                m.set_return(E_INVALIDARG);
-                return;
-            }
-            // Measured (d3d12_a20_tiled_probe [residency], WARP and an
-            // RTX 4080): a reserved resource has no residency of its own
-            // (its heaps do), so its priority is E_INVALIDARG and the device
-            // is removed with DXGI_ERROR_INVALID_CALL. MakeResident / Evict
-            // of one are S_OK.
-            if (const Resource* r = find<Resource>(pageable, Kind::Resource);
-                r != nullptr && r->reserved) {
-                remove_device(DXGI_ERROR_INVALID_CALL,
-                              "SetResidencyPriority of a reserved resource");
-                m.set_return(E_INVALIDARG);
-                return;
-            }
-        }
-        m.set_return(S_OK);
+    case DeviceSlot::SetResidencyPriority:
+        device_set_residency_priority(m);
         return;
-    }
     // ---- ID3D12Device2 ---------------------------------------------------
     case DeviceSlot::CreatePipelineState:
         create_pipeline_state(m, device);
@@ -400,55 +269,17 @@ void Frontend::device_method(Marshaler& m, Device& device, usize slot) {
     case DeviceSlot::OpenExistingHeapFromFileMapping:
         open_existing_heap_from_mapping(m, device);
         return;
-    case DeviceSlot::EnqueueMakeResident: {
-        // EnqueueMakeResident(D3D12_RESIDENCY_FLAGS Flags, UINT NumObjects,
-        //     ID3D12Pageable *const *, ID3D12Fence *pFenceToSignal,
-        //     UINT64 FenceValueToSignal). Everything is resident, so the
-        //     fence is signalled at once (measured, a01 misc: signalled=1
-        //     value=7); a flag other than DENY_OVERBUDGET is E_INVALIDARG.
-        const u32 flags = m.arg32(1);
-        const u32 count = m.arg32(2);
-        const GuestAddr array = m.arg_ptr(3);
-        Fence* fence = find<Fence>(m.arg_ptr(4), Kind::Fence);
-        usize next = 0;
-        const u64 value = read_arg_u64(m, m_is_64bit, 5, next);
-        if ((flags & ~D3D12_RESIDENCY_FLAG_DENY_OVERBUDGET) != 0 ||
-            fence == nullptr || (count != 0 && array == 0)) {
-            m.set_return(E_INVALIDARG);
-            return;
-        }
-        const usize pointer_size = m_is_64bit ? 8u : 4u;
-        for (u32 index = 0; index < count; ++index) {
-            GuestAddr pageable = 0;
-            if (!read_pointer(array + index * pointer_size, pageable) ||
-                m_objects.find(pageable) == m_objects.end()) {
-                m.set_return(E_INVALIDARG);
-                return;
-            }
-        }
-        if (!cpu_signal(*fence, value)) {
-            m.set_return(E_OUTOFMEMORY);
-            return;
-        }
-        pump_all_queues();
-        m.set_return(S_OK);
+    case DeviceSlot::EnqueueMakeResident:
+        device_enqueue_make_resident(m);
         return;
-    }
     // ---- ID3D12Device4 ---------------------------------------------------
     case DeviceSlot::CreateCommandList1:
         create_command_list(m, device, true);
         return;
     case DeviceSlot::CreateProtectedResourceSession:
-    case DeviceSlot::CreateProtectedResourceSession1: {
-        // (desc, riid, ppSession). D3D12_FEATURE_PROTECTED_RESOURCE_SESSION_
-        // SUPPORT reports NONE and no session type: there is no protected
-        // content path. Windows' answer on such an adapter (WARP, a12
-        // protected), for every node and flag: E_INVALIDARG, *ppv NULL.
-        const GuestAddr out = m.arg_ptr(3);
-        if (out != 0) (void)write_pointer(out, 0);
-        m.set_return(E_INVALIDARG);
+    case DeviceSlot::CreateProtectedResourceSession1:
+        device_create_protected_resource_session(m);
         return;
-    }
     case DeviceSlot::CreateCommittedResource1:
         create_committed_resource(m, device, 1);
         return;
@@ -471,32 +302,13 @@ void Frontend::device_method(Marshaler& m, Device& device, usize slot) {
                       &device);
         m.set_return(0);
         return;
-    case DeviceSlot::EnumerateMetaCommands: {
-        // (UINT *pNumMetaCommands, D3D12_META_COMMAND_DESC *pDescs). The
-        // driver exposes no meta commands.
-        const GuestAddr count = m.arg_ptr(1);
-        if (count == 0) {
-            m.set_return(E_INVALIDARG);
-            return;
-        }
-        (void)m_memory.write_u32(count, 0);
-        m.set_return(S_OK);
+    case DeviceSlot::EnumerateMetaCommands:
+        device_enumerate_meta_commands(m);
         return;
-    }
     case DeviceSlot::EnumerateMetaCommandParameters:
-    case DeviceSlot::CreateMetaCommand: {
-        // No meta command exists, so every CommandId is unknown.
-        if (slot == DeviceSlot::CreateMetaCommand) {
-            const GuestAddr out = m.arg_ptr(6);
-            if (out != 0) (void)write_pointer(out, 0);
-        }
-        d3d12_diag("%s: unknown meta command",
-                   slot == DeviceSlot::CreateMetaCommand
-                       ? "ID3D12Device5::CreateMetaCommand"
-                       : "ID3D12Device5::EnumerateMetaCommandParameters");
-        m.set_return(E_INVALIDARG);
+    case DeviceSlot::CreateMetaCommand:
+        device_unknown_meta_command(m, slot);
         return;
-    }
     case DeviceSlot::CreateStateObject:
     case DeviceSlot::AddToStateObject:
         create_state_object(m, device, slot == DeviceSlot::AddToStateObject);
@@ -557,16 +369,9 @@ void Frontend::device_method(Marshaler& m, Device& device, usize slot) {
         create_sampler(m, true);
         return;
     // ---- ID3D12Device14 --------------------------------------------------
-    case DeviceSlot::CreateRootSignatureFromSubobjectInLibrary: {
-        // (nodeMask, pLibraryBlob, blobLength, subobjectName, riid, ppv): a
-        // DXIL library (PLAN decision 1: no DXIL here).
-        const GuestAddr out = m.arg_ptr(6);
-        if (out != 0) (void)write_pointer(out, 0);
-        unimplemented("ID3D12Device14::CreateRootSignatureFromSubobjectInLibrary",
-                      "DXIL libraries");
-        m.set_return(E_INVALIDARG);
+    case DeviceSlot::CreateRootSignatureFromSubobjectInLibrary:
+        device_root_signature_from_subobject_in_library(m);
         return;
-    }
     default:
         break;
     }
@@ -579,12 +384,242 @@ void Frontend::device_method(Marshaler& m, Device& device, usize slot) {
     m.set_return(E_NOTIMPL);
 }
 
+void Frontend::device_get_custom_heap_properties(Marshaler& m) {
+    // Hidden return pointer: This, RetVal, nodeMask, heapType.
+    const GuestAddr out = m.arg_ptr(1);
+    const u32 heap_type = m.arg32(3);
+    HeapProperties props{};
+    // Learn (GetCustomHeapProperties), UMA + CacheCoherentUMA -- what
+    // this Apple GPU is, and what the caps pass reports through
+    // D3D12_FEATURE_ARCHITECTURE: UPLOAD, READBACK, and GPU_UPLOAD are
+    // WRITE_BACK in L0, DEFAULT is NOT_AVAILABLE in L0. Node masks read back as 1
+    // (measured, d12core_facts_probe custom_heap).
+    switch (heap_type) {
+    case D3D12_HEAP_TYPE_DEFAULT:
+    case D3D12_HEAP_TYPE_UPLOAD:
+    case D3D12_HEAP_TYPE_READBACK:
+    case D3D12_HEAP_TYPE_GPU_UPLOAD: {
+        HeapProperties in{};
+        in.type = heap_type;
+        props = resolve_custom(in);
+        props.type = D3D12_HEAP_TYPE_CUSTOM;
+        break;
+    }
+    default:
+        // Learn: "D3D12_HEAP_TYPE_CUSTOM is not supported as a parameter
+        // value." Measured (a02 desc "GetCustomHeapProperties(CUSTOM)"):
+        // an all-zero struct but for the node masks.
+        break;
+    }
+    props.creation_node_mask = 1;
+    props.visible_node_mask = 1;
+    if (out != 0) write_heap_properties(out, props);
+    m.set_return(out);
+}
+
+[[gnu::always_inline]] void Frontend::device_make_resident_or_evict(Marshaler& m) {
+    // MakeResident / Evict(UINT NumObjects, ID3D12Pageable *const *).
+    // Metal keeps every allocation resident; eviction is the OS's, so
+    // both are complete once the objects are known to be pageables.
+    const u32 count = m.arg32(1);
+    const GuestAddr array = m.arg_ptr(2);
+    if (count != 0 && array == 0) {
+        m.set_return(E_INVALIDARG);
+        return;
+    }
+    const usize pointer_size = m_is_64bit ? 8u : 4u;
+    for (u32 index = 0; index < count; ++index) {
+        GuestAddr pageable = 0;
+        if (!read_pointer(array + index * pointer_size, pageable) ||
+            find_object(pageable) == nullptr) {
+            m.set_return(E_INVALIDARG);
+            return;
+        }
+    }
+    m.set_return(S_OK);
+}
+
+void Frontend::device_get_resource_tiling(Marshaler& m) {
+    // GetResourceTiling(pTiledResource, pNumTilesForEntireResource,
+    //     pPackedMipDesc, pStandardTileShapeForNonPackedMips,
+    //     pNumSubresourceTilings, FirstSubresourceTilingToGet,
+    //     pSubresourceTilingsForNonPackedMips): void. Learn: how a
+    // reserved resource is divided into tiles. Measured on the reserved
+    // buffers and Texture2Ds this device creates (a02) and on WARP's
+    // tiling answers: the standard tile shape, every mip its own
+    // whole-tile subresource, NumPackedMips 0. A committed or placed
+    // resource answers all zero. A volume (tier 3) or a format with no
+    // standard shape is not given a tiling: the non-tiled answer, and
+    // one UNIMPLEMENTED line. Tier stays 0.
+    Resource* resource = find<Resource>(m.arg_ptr(1), Kind::Resource);
+    ResourceDesc desc{};
+    if (resource != nullptr) {
+        const ResourceDescription& d = resource->desc;
+        desc.dimension = d.dimension;
+        desc.alignment = d.alignment;
+        desc.width = d.width;
+        desc.height = d.height;
+        desc.depth_or_array_size = static_cast<u16>(d.depth_or_array_size);
+        desc.mip_levels = static_cast<u16>(d.mip_levels);
+        desc.format = d.format;
+        desc.sample_count = d.sample_count;
+        desc.sample_quality = d.sample_quality;
+        desc.layout = d.layout;
+        desc.flags = d.flags;
+    }
+    TiledLayout layout{};
+    bool reserved = false;
+    if (resource != nullptr && resource->reserved) {
+        // The standard shape and this device's own packed tail (D3D11.3
+        // 5.9.2.8.5: packing is the implementation's; WARP packs none,
+        // the Metal sparse texture packs the mips under one tile). Only
+        // resources CreateReservedResource made exist, so a layout is
+        // always found; an empty one must not be paired with reserved
+        // (the tile count divides by the shape).
+        if (reserved_tiled_layout(*resource, layout)) {
+            reserved = true;
+        } else {
+            unimplemented("ID3D12Device::GetResourceTiling",
+                          "reserved resource without a tiled layout");
+        }
+    }
+    marshal_get_resource_tiling(m, m_memory, desc, reserved, layout);
+}
+
+void Frontend::device_get_adapter_luid(Marshaler& m) {
+    // Hidden return pointer. The LUID of the DXGI adapter the device is
+    // on (measured: GetAdapterLuid equals EnumAdapters1(0)'s
+    // DXGI_ADAPTER_DESC1::AdapterLuid, d3d12_a01_device_probe [create]).
+    const GuestAddr out = m.arg_ptr(1);
+    if (out != 0) {
+        (void)m_memory.write_u32(out, dxgi::ADAPTER_LUID_LOW);
+        (void)m_memory.write_u32(out + 4, dxgi::ADAPTER_LUID_HIGH);
+    }
+    m.set_return(out);
+}
+
+[[gnu::always_inline]] void Frontend::device_set_residency_priority(Marshaler& m) {
+    // SetResidencyPriority(UINT NumObjects, ID3D12Pageable *const *,
+    //     const D3D12_RESIDENCY_PRIORITY *). Every allocation stays
+    //     resident on this unified-memory device, so a priority orders
+    //     nothing; the objects must still be pageables.
+    const u32 count = m.arg32(1);
+    const GuestAddr array = m.arg_ptr(2);
+    const GuestAddr priorities = m.arg_ptr(3);
+    if (count != 0 && (array == 0 || priorities == 0)) {
+        m.set_return(E_INVALIDARG);
+        return;
+    }
+    const usize pointer_size = m_is_64bit ? 8u : 4u;
+    for (u32 index = 0; index < count; ++index) {
+        GuestAddr pageable = 0;
+        if (!read_pointer(array + index * pointer_size, pageable) ||
+            find_object(pageable) == nullptr) {
+            m.set_return(E_INVALIDARG);
+            return;
+        }
+        // Measured (d3d12_a20_tiled_probe [residency], WARP and an
+        // RTX 4080): a reserved resource has no residency of its own
+        // (its heaps do), so its priority is E_INVALIDARG and the device
+        // is removed with DXGI_ERROR_INVALID_CALL. MakeResident / Evict
+        // of one are S_OK.
+        if (const Resource* r = find<Resource>(pageable, Kind::Resource);
+            r != nullptr && r->reserved) {
+            remove_device(DXGI_ERROR_INVALID_CALL,
+                          "SetResidencyPriority of a reserved resource");
+            m.set_return(E_INVALIDARG);
+            return;
+        }
+    }
+    m.set_return(S_OK);
+}
+
+[[gnu::always_inline]] void Frontend::device_enqueue_make_resident(Marshaler& m) {
+    // EnqueueMakeResident(D3D12_RESIDENCY_FLAGS Flags, UINT NumObjects,
+    //     ID3D12Pageable *const *, ID3D12Fence *pFenceToSignal,
+    //     UINT64 FenceValueToSignal). Everything is resident, so the
+    //     fence is signalled at once (measured, a01 misc: signalled=1
+    //     value=7); a flag other than DENY_OVERBUDGET is E_INVALIDARG.
+    const u32 flags = m.arg32(1);
+    const u32 count = m.arg32(2);
+    const GuestAddr array = m.arg_ptr(3);
+    Fence* fence = find<Fence>(m.arg_ptr(4), Kind::Fence);
+    usize next = 0;
+    const u64 value = read_arg_u64(m, m_is_64bit, 5, next);
+    if ((flags & ~D3D12_RESIDENCY_FLAG_DENY_OVERBUDGET) != 0 ||
+        fence == nullptr || (count != 0 && array == 0)) {
+        m.set_return(E_INVALIDARG);
+        return;
+    }
+    const usize pointer_size = m_is_64bit ? 8u : 4u;
+    for (u32 index = 0; index < count; ++index) {
+        GuestAddr pageable = 0;
+        if (!read_pointer(array + index * pointer_size, pageable) ||
+            find_object(pageable) == nullptr) {
+            m.set_return(E_INVALIDARG);
+            return;
+        }
+    }
+    if (!cpu_signal(*fence, value)) {
+        m.set_return(E_OUTOFMEMORY);
+        return;
+    }
+    pump_all_queues();
+    m.set_return(S_OK);
+}
+
+void Frontend::device_create_protected_resource_session(Marshaler& m) {
+    // (desc, riid, ppSession). D3D12_FEATURE_PROTECTED_RESOURCE_SESSION_
+    // SUPPORT reports NONE and no session type: there is no protected
+    // content path. Windows' answer on such an adapter (WARP, a12
+    // protected), for every node and flag: E_INVALIDARG, *ppv NULL.
+    const GuestAddr out = m.arg_ptr(3);
+    if (out != 0) (void)write_pointer(out, 0);
+    m.set_return(E_INVALIDARG);
+}
+
+void Frontend::device_enumerate_meta_commands(Marshaler& m) {
+    // (UINT *pNumMetaCommands, D3D12_META_COMMAND_DESC *pDescs). The
+    // driver exposes no meta commands.
+    const GuestAddr count = m.arg_ptr(1);
+    if (count == 0) {
+        m.set_return(E_INVALIDARG);
+        return;
+    }
+    (void)m_memory.write_u32(count, 0);
+    m.set_return(S_OK);
+}
+
+void Frontend::device_unknown_meta_command(Marshaler& m, usize slot) {
+    // No meta command exists, so every CommandId is unknown.
+    if (slot == DeviceSlot::CreateMetaCommand) {
+        const GuestAddr out = m.arg_ptr(6);
+        if (out != 0) (void)write_pointer(out, 0);
+    }
+    d3d12_diag("%s: unknown meta command",
+               slot == DeviceSlot::CreateMetaCommand
+                   ? "ID3D12Device5::CreateMetaCommand"
+                   : "ID3D12Device5::EnumerateMetaCommandParameters");
+    m.set_return(E_INVALIDARG);
+}
+
+void Frontend::device_root_signature_from_subobject_in_library(Marshaler& m) {
+    // (nodeMask, pLibraryBlob, blobLength, subobjectName, riid, ppv): a
+    // DXIL library (PLAN decision 1: no DXIL here).
+    const GuestAddr out = m.arg_ptr(6);
+    if (out != 0) (void)write_pointer(out, 0);
+    unimplemented("ID3D12Device14::CreateRootSignatureFromSubobjectInLibrary",
+                  "DXIL libraries");
+    m.set_return(E_INVALIDARG);
+}
+
 // =============================================================================
 // Capabilities
 // =============================================================================
 
 const CapsContext& Frontend::caps() {
-    if (!m_caps) {
+    std::call_once(m_caps_once, [this] {
+        if (m_caps) return;  // already given (tests inject one)
         auto context = std::make_unique<CapsContext>(
             backend_caps_context(m_backend, m_is_64bit));
         // Only what this frontend serves. One ID3D12Heap holds buffers and
@@ -653,18 +688,19 @@ const CapsContext& Frontend::caps() {
             context->resource_binding_tier = 3u;
         }
         m_caps = std::move(context);
-    }
+    });
     return *m_caps;
 }
 
 bool Frontend::texture_placement(const ResourceDescription& desc, u64& size,
-                                 u64& alignment) {
-    const graphics::PixelFormat format =
+                                 u64& alignment,
+                                 ::vitreo::graphics::BackendHeapStorage storage) {
+    const ::vitreo::graphics::PixelFormat format =
         texture_format_for(desc.format, desc.flags);
     const bool shader_resource =
         (desc.flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE) == 0;
     if (desc.dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D) {
-        graphics::BackendTexture3DDesc query{};
+        ::vitreo::graphics::BackendTexture3DDesc query{};
         query.width = static_cast<unsigned>(desc.width);
         query.height = desc.height;
         query.depth = desc.depth_or_array_size;
@@ -675,10 +711,10 @@ bool Frontend::texture_placement(const ResourceDescription& desc, u64& size,
             (desc.flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) != 0;
         query.unordered_access =
             (desc.flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) != 0;
-        query.pixel_format_view = texture_is_typeless(desc.format);
-        return m_backend.heap_texture_placement(query, size, alignment);
+        query.pixel_format_view = texture_needs_format_views(desc);
+        return m_backend.heap_texture_placement(query, size, alignment, storage);
     }
-    graphics::BackendTexture2DDesc query{};
+    ::vitreo::graphics::BackendTexture2DDesc query{};
     query.width = static_cast<unsigned>(desc.width);
     query.height = desc.dimension == D3D12_RESOURCE_DIMENSION_TEXTURE1D
                        ? 1u
@@ -686,7 +722,7 @@ bool Frontend::texture_placement(const ResourceDescription& desc, u64& size,
     query.mip_levels = desc.mip_levels;
     query.array_size = desc.depth_or_array_size;
     query.pixel_format = format;
-    query.pixel_format_view = texture_is_typeless(desc.format);
+    query.pixel_format_view = texture_needs_format_views(desc);
     query.shader_resource = shader_resource;
     query.render_target =
         (desc.flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) != 0;
@@ -695,11 +731,12 @@ bool Frontend::texture_placement(const ResourceDescription& desc, u64& size,
     query.unordered_access =
         (desc.flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) != 0;
     query.sample_count = std::max(1u, desc.sample_count);
-    return m_backend.heap_texture_placement(query, size, alignment);
+    return m_backend.heap_texture_placement(query, size, alignment, storage);
 }
 
 const LayoutCaps& Frontend::layout() {
-    if (!m_layout) {
+    std::call_once(m_layout_once, [this] {
+        if (m_layout) return;
         auto rules = std::make_unique<LayoutCaps>(layout_caps(caps()));
         // A texture's allocation covers what the backend needs to place it
         // (heapTextureSizeAndAlignWithDescriptor on Metal), so an offset
@@ -716,14 +753,24 @@ const LayoutCaps& Frontend::layout() {
             desc.format = d.format;
             desc.sample_count = d.sample_count;
             desc.flags = d.flags;
+            // GetResourceAllocationInfo has no heap parameter. Its range
+            // must cover the requirements of every supported heap mode.
+            using ::vitreo::graphics::BackendHeapStorage;
             TextureHeapRequirement requirement{};
-            requirement.supported =
-                texture_placement(desc, requirement.size,
-                                  requirement.alignment);
+            for (const auto storage : {BackendHeapStorage::Private,
+                                       BackendHeapStorage::Shared,
+                                       BackendHeapStorage::SharedWriteCombined}) {
+                u64 size = 0, alignment = 0;
+                if (texture_placement(desc, size, alignment, storage)) {
+                    requirement.supported = true;
+                    requirement.size = std::max(requirement.size, size);
+                    requirement.alignment = std::max(requirement.alignment, alignment);
+                }
+            }
             return requirement;
         };
         m_layout = std::move(rules);
-    }
+    });
     return *m_layout;
 }
 
@@ -813,7 +860,7 @@ void Frontend::create_command_signature(Marshaler& m, Device& device) {
     // last; a signature that changes root arguments needs the root signature
     // they index, one that does not must not name one; ByteStride covers
     // the arguments and is 4-byte aligned. Measured (a06 indirect_sig).
-    u32 total = 0;
+    u64 total = 0;
     bool changes_root = false;
     for (u32 index = 0; index < count; ++index) {
         const GuestAddr at = arguments + index * arg_layout.size;
@@ -916,6 +963,7 @@ void Frontend::create_command_signature(Marshaler& m, Device& device) {
         m.set_return(E_INVALIDARG);
         return;
     }
+    signature->command_bytes = static_cast<u32>(total);
     signature->root_signature = root_address;
     signature->root = root != nullptr ? root->layout : nullptr;
     if (out == 0) {

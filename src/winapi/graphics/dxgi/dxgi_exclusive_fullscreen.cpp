@@ -11,11 +11,12 @@
 #include "winapi/graphics/common/live_diag.hpp"
 #include "winapi/graphics/dxgi/dxgi.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <mutex>
 #include <string>
 
-namespace vitreo::winapi::dxgi {
+namespace vitreo::winapi::inline dxgi {
 namespace {
 
 // winerror.h.
@@ -35,12 +36,27 @@ constexpr u32 kFlagAllowModeSwitch = 0x2u;
         });                                                                  \
     } while (0)
 
+// Final Release can leave the chain while an earlier transition is unlocked.
+class ExclusiveTransition {
+public:
+    explicit ExclusiveTransition(ExclusiveRegistry& registry) : m_registry(registry) {
+        ++m_registry.transition;
+    }
+    ~ExclusiveTransition() { --m_registry.transition; }
+    ExclusiveTransition(const ExclusiveTransition&) = delete;
+    ExclusiveTransition& operator=(const ExclusiveTransition&) = delete;
+
+private:
+    ExclusiveRegistry& m_registry;
+};
+
 }  // namespace
 
 u32 enter_exclusive(DxgiManager& dxgi, const ExclusiveWindowServices& window,
                     GuestAddr self, const ExclusiveRequest& request,
                     GuestAddr target, const StateLookup& lookup,
-                    const UnlockedScope& unlocked, DiagFn diag) {
+                    const UnlockedScope& unlocked,
+                    const ReleaseObject& release_output, DiagFn diag) {
     ExclusiveRegistry& registry = dxgi.exclusive_fullscreen();
     if (registry.transition) return kModeChangeInProgress;
     if (!window.enter_exclusive || !window.leave_exclusive ||
@@ -84,31 +100,34 @@ u32 enter_exclusive(DxgiManager& dxgi, const ExclusiveWindowServices& window,
 
     // The output: pTarget, else (Learn, "Choosing the DXGI Output and Size")
     // the one containing most of the window.
+    const ExclusiveTransition transition(registry);
+    const GuestAddr previous = state->output;
+    const auto rect = target == 0 ? window.window_rect(hwnd) : std::nullopt;
     std::optional<OutputInfo> info;
-    if (target != 0) {
-        info = dxgi.output_info_of(target);
-    } else if (state->fullscreen && state->output != 0) {
-        info = dxgi.output_info_of(state->output);
-    } else if (const auto rect = window.window_rect(hwnd)) {
-        const GuestAddr containing = dxgi.create_containing_output(
-            request.adapter, (*rect)[0], (*rect)[1], (*rect)[2], (*rect)[3]);
-        if (containing != 0) {
-            info = dxgi.output_info_of(containing);
-            dxgi.release_dxgi_object(containing);
+    std::optional<OutputInfo> current;
+    unlocked([&] {
+        if (target != 0) {
+            info = dxgi.output_info_of(target);
+        } else if (rect) {
+            const GuestAddr containing = dxgi.create_containing_output(
+                request.adapter, (*rect)[0], (*rect)[1], (*rect)[2], (*rect)[3]);
+            if (containing != 0) {
+                info = dxgi.output_info_of(containing);
+                dxgi.release_dxgi_object(containing);
+            }
         }
-    }
+        if (previous != 0) current = dxgi.output_info_of(previous);
+    });
+    state = lookup();
+    if (state == nullptr) return kInvalidCall;
     // Measured (a73 WARP, an adapter without outputs): NOT_CURRENTLY_AVAILABLE.
     if (!info) return kNotCurrentlyAvailable;
-    if (state->fullscreen && state->output != 0) {
-        const auto current = dxgi.output_info_of(state->output);
-        if (current && current->device_name == info->device_name) {
-            if (target != 0 && target != state->output &&
-                dxgi.retain_object(target)) {
-                dxgi.release_dxgi_object(state->output);
-                state->output = target;
-            }
-            return kSOk;
+    if (current && current->device_name == info->device_name) {
+        if (dxgi.retain_object(target)) {
+            state->output = target;
+            release_output(previous);
         }
+        return kSOk;
     }
 
     // The mode. Learn "Switching Modes": DXGI changes the display mode only
@@ -142,7 +161,9 @@ u32 enter_exclusive(DxgiManager& dxgi, const ExclusiveWindowServices& window,
                                    ? client->second
                                    : request.buffer_height;
             mode = closest_virtual_display_mode(native_width, native_height,
-                                                want_w, want_h);
+                                                want_w, want_h,
+                                                static_cast<u32>(std::max(0, info->right - info->left)),
+                                                static_cast<u32>(std::max(0, info->bottom - info->top)));
         }
     }
     const bool change_mode =
@@ -165,38 +186,35 @@ u32 enter_exclusive(DxgiManager& dxgi, const ExclusiveWindowServices& window,
     const std::string device_name = info->device_name;
 
     bool entered = false;
+    GuestAddr output = 0;
     {
         const auto enter = window.enter_exclusive;
         const auto host = window.host_fullscreen;
-        registry.transition = true;
         unlocked([&] {
-            // The host Space first: a window that already holds a borderless
-            // full-screen Space (desktop-sized popup) is taken over by
-            // exclusive mode before the mode change resizes it off the
-            // monitor rectangle.
+            // A borderless full-screen Space is taken over by exclusive
+            // mode before resizing the window off the monitor rectangle.
             host(hwnd, true);
             entered = enter(hwnd, output_rect, mode.width, mode.height,
                             change_mode);
-            if (!entered) host(hwnd, false);
+            if (!entered) {
+                host(hwnd, false);
+                return;
+            }
+            // GetFullscreenState returns pTarget itself when supplied.
+            output = target != 0 && dxgi.retain_object(target)
+                         ? target
+                         : dxgi.create_output_named(request.adapter, device_name);
         });
-        registry.transition = false;
     }
     state = lookup();
-    if (state == nullptr) return kInvalidCall;
+    if (state == nullptr) {
+        if (output != 0) release_output(output);
+        return kInvalidCall;
+    }
     if (!entered) {
         state->windowed_rect.reset();
         return kNotCurrentlyAvailable;
     }
-    // GetFullscreenState returns pTarget itself when one was given (measured
-    // a73, D3D11 and D3D12: "passed=1"); without one "DXGI creates a new
-    // output object" (Best Practices, Gamma and DXGI).
-    GuestAddr output = 0;
-    if (target != 0 && dxgi.retain_object(target)) {
-        output = target;
-    } else {
-        output = dxgi.create_output_named(request.adapter, device_name);
-    }
-    if (state->output != 0) dxgi.release_dxgi_object(state->output);
     state->output = output;
     state->fullscreen = true;
     state->mode_width = mode.width;
@@ -208,6 +226,7 @@ u32 enter_exclusive(DxgiManager& dxgi, const ExclusiveWindowServices& window,
         state->needs_resize_buffers = !state->needs_resize_buffers;
     }
     registry.owner = self;
+    if (previous != 0) release_output(previous);
     if (diag != nullptr) {
         diag("IDXGISwapChain::SetFullscreenState(TRUE) chain=0x%llx "
              "hwnd=0x%llx mode=%ux%u%s",
@@ -221,7 +240,8 @@ u32 enter_exclusive(DxgiManager& dxgi, const ExclusiveWindowServices& window,
 void leave_exclusive(DxgiManager& dxgi, const ExclusiveWindowServices& window,
                      GuestAddr self, u64 hwnd, bool flip_model,
                      const StateLookup& lookup, bool leave_host_space,
-                     const UnlockedScope& unlocked, DiagFn diag) {
+                     const UnlockedScope& unlocked,
+                     const ReleaseObject& release_output, DiagFn diag) {
     ExclusiveState* state = lookup();
     if (state == nullptr) return;
     ExclusiveRegistry& registry = dxgi.exclusive_fullscreen();
@@ -242,16 +262,15 @@ void leave_exclusive(DxgiManager& dxgi, const ExclusiveWindowServices& window,
     if (leave_space) state->host_space = false;
     GuestAddr expected = self;
     (void)registry.owner.compare_exchange_strong(expected, 0);
-    if (output != 0) dxgi.release_dxgi_object(output);
+    if (output != 0) release_output(output);
     if (!was_fullscreen && !leave_space) return;
     const auto host = window.host_fullscreen;
     const auto leave = window.leave_exclusive;
-    registry.transition = true;
+    const ExclusiveTransition transition(registry);
     unlocked([&] {
         if (leave_space && host) host(hwnd, false);
         if (was_fullscreen && leave) leave(hwnd, mode_changed, restore);
     });
-    registry.transition = false;
     if (diag != nullptr) {
         diag("IDXGISwapChain left full-screen chain=0x%llx hwnd=0x%llx "
              "space=%d",
@@ -278,7 +297,12 @@ u32 resize_exclusive_target(DxgiManager& dxgi,
         }
         return kSOk;
     }
-    const auto info = dxgi.output_info_of(state->output);
+    const ExclusiveTransition transition(dxgi.exclusive_fullscreen());
+    const GuestAddr output = state->output;
+    std::optional<OutputInfo> info;
+    unlocked([&] { info = dxgi.output_info_of(output); });
+    state = lookup();
+    if (state == nullptr) return kInvalidCall;
     if (!info) return kNotCurrentlyAvailable;
     const auto [native_width, native_height] = output_native_size(*info);
     // "Changes the display mode on the target output when the swap chain is
@@ -288,7 +312,9 @@ u32 resize_exclusive_target(DxgiManager& dxgi,
         width == 0 && height == 0
             ? VirtualDisplayMode{state->mode_width, state->mode_height}
             : closest_virtual_display_mode(native_width, native_height, width,
-                                           height);
+                                           height,
+                                           static_cast<u32>(std::max(0, info->right - info->left)),
+                                           static_cast<u32>(std::max(0, info->bottom - info->top)));
     if (live_diag::caps_log_enabled()) {
         live_diag::emit("dxgi-mode", live_diag::strprintf(
             "ResizeTarget exclusive chain=0x%llx request=%ux%u native=%ux%u selected=%ux%u previous=%ux%u",
@@ -305,13 +331,10 @@ u32 resize_exclusive_target(DxgiManager& dxgi,
         0, 0, static_cast<i32>(native_width), static_cast<i32>(native_height)};
     const auto enter = window.enter_exclusive;
     if (!enter) return kNotCurrentlyAvailable;
-    ExclusiveRegistry& registry = dxgi.exclusive_fullscreen();
     bool entered = false;
-    registry.transition = true;
     unlocked([&] {
         entered = enter(hwnd, output_rect, mode.width, mode.height, change_mode);
     });
-    registry.transition = false;
     state = lookup();
     if (state == nullptr) return kInvalidCall;
     if (!entered) return kNotCurrentlyAvailable;
@@ -328,13 +351,14 @@ u32 resize_exclusive_target(DxgiManager& dxgi,
 
 void report_fullscreen_state(DxgiManager& dxgi, const ExclusiveState& state,
                              const std::function<void(u32)>& write_bool,
-                             const std::function<bool(GuestAddr)>& write_pointer) {
+                             const std::function<bool(GuestAddr)>& write_pointer,
+                             const ReleaseObject& release_output) {
     if (write_bool) write_bool(state.fullscreen ? 1u : 0u);
     if (write_pointer) {
         const bool hand_out = state.fullscreen && state.output != 0 &&
                               dxgi.retain_object(state.output);
         if (!write_pointer(hand_out ? state.output : 0) && hand_out) {
-            dxgi.release_dxgi_object(state.output);
+            release_output(state.output);
         }
     }
 }

@@ -60,7 +60,7 @@ std::string Translator::build_msl() const {
     ss << "};\n\n";
 
     if (m_relative_const_used) {
-        // Learn: Address Register — reads outside the legal constant range
+        // Learn: Address Register -- reads outside the legal constant range
         // return (0,0,0,0). Clamping the *result* to the last slot would
         // sample a bone matrix / light the shader never addressed. The
         // subscript itself is still clamped: Metal may evaluate both sides

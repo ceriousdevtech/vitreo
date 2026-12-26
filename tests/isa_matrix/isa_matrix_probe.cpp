@@ -22,10 +22,10 @@ using vitreo::cpu::jit::BasicBlock;
 using vitreo::cpu::jit::CompiledBlock;
 using vitreo::cpu::jit::JitCompiler;
 
-// Each probe compiles at its own guest address. Compiling repeatedly at ONE
+// Each probe compiles at its own guest address. Compiling repeatedly at one
 // address trips the self-modifying-code demotion path, which makes later
 // probes report "declined" for reasons that have nothing to do with the
-// instruction under test — the same trap that made an early draft of the
+// instruction under test -- the same trap that made an early draft of the
 // emission-golden test mis-report 29 of 44 snippets.
 constexpr vitreo::GuestAddr kCodeBase32 = 0x00100000;
 constexpr vitreo::GuestAddr kCodeBase64 = 0x05000000;

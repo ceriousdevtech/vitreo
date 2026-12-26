@@ -507,7 +507,7 @@ TEST_P(FilterGraphBitnessTest, GuestRendererConnectionUsesSdkLayouts) {
               com::S_OK);
 
     // MEDIATYPE_Video {73646976-0000-0010-8000-00AA00389B71}.
-    EXPECT_EQ(got_major.Data1, 0x73646976u);
+    EXPECT_EQ(got_major.data1, 0x73646976u);
     EXPECT_EQ(got_punk, 0u);
     EXPECT_EQ(got_cb, 88u);  // sizeof(VIDEOINFOHEADER)
     ASSERT_NE(offered_format, 0u);
@@ -689,7 +689,7 @@ protected:
         case kFilter:
             if (slot == 0) {  // QI: IAMFilterMiscFlags
                 const Guid iid = read_guid(static_cast<GuestAddr>(args[1]));
-                if (iid.Data1 == 0x2DD74950u) {
+                if (iid.data1 == 0x2DD74950u) {
                     wptr(static_cast<GuestAddr>(args[2]), filter_obj(kMisc));
                     return 0;
                 }

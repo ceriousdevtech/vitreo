@@ -21,7 +21,7 @@
 #include <thread>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d10 {
 namespace {
 
 /// D3DERR_INVALIDCALL: D3D10CreateBlob's answer to a NULL ppBuffer
@@ -29,6 +29,10 @@ namespace {
 constexpr u32 kD3DErrInvalidCall = 0x8876086Cu;
 
 } // namespace
+
+} // namespace vitreo::winapi::d3d10
+
+namespace vitreo::winapi {
 
 // -----------------------------------------------------------------------------
 // ID3D10Blob
@@ -54,7 +58,7 @@ GuestAddr D3D11Manager::d3d10_create_blob(const u8* bytes, usize size) {
         (void)m_memory.unmap_region(data, mapped);
         return 0;
     }
-    m_d3d10_blobs.emplace(address, D3D10Blob{data, size, mapped, 1});
+    m_d3d10_blobs.emplace(address, D3D10Blob{{}, data, size, mapped});
     return address;
 }
 
@@ -99,20 +103,22 @@ void D3D11Manager::impl_D3D10BlobMethod(Marshaler& m, usize slot) {
             m.set_return(kENoInterface);
             return;
         }
-        ++blob->second.ref_count;
+        (void)blob->second.ref_count.retain();
         (void)m.write_ptr(out, self);
         m.set_return(kSOk);
         return;
     }
     case 1:
-        m.set_return(++blob->second.ref_count);
+        m.set_return(blob->second.ref_count.retain());
         return;
     case 2: {
-        if (blob->second.ref_count == 0) {
+        const std::optional<u32> released =
+            blob->second.ref_count.release_if_held();
+        if (!released) {
             m.set_return(0);
             return;
         }
-        const u32 count = --blob->second.ref_count;
+        const u32 count = *released;
         if (count == 0) {
             const D3D10Blob dead = blob->second;
             m_d3d10_blobs.erase(blob);
@@ -230,7 +236,7 @@ void D3D11Manager::impl_D3D10GetSignatureBlob(Marshaler& m, bool input,
                     8u + parts[i].size);
         at += 8u + parts[i].size;
     }
-    graphics::dxbc_container_checksum(blob.data(), static_cast<u32>(size),
+    ::vitreo::graphics::dxbc_container_checksum(blob.data(), static_cast<u32>(size),
                                       blob.data() + 4);
     const GuestAddr created = d3d10_create_blob(blob.data(), blob.size());
     if (created == 0) {

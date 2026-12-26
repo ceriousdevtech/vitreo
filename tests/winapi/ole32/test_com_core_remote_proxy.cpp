@@ -4,6 +4,7 @@
 /// @brief CoCreateInstance remote proxy tests: IUnknown, typed and automation proxies.
 
 #include "com_test_common.hpp"
+#include "vitreo/com_iids.hpp"
 #include "com_test_memory_stream_fixture.hpp"
 
 TEST_F(MemoryStreamTest, CoCreateInstanceBuildsIUnknownProxyForRemoteFactory) {
@@ -18,8 +19,7 @@ TEST_F(MemoryStreamTest, CoCreateInstanceBuildsIUnknownProxyForRemoteFactory) {
     constexpr GuestAddr release_method = 0x00452000;
     constexpr Guid clsid{0x12345678u, 0xABCDu, 0x4321u,
         {0x80,0x00,0x11,0x22,0x33,0x44,0x55,0x66}};
-    constexpr Guid iid{0x00000000u, 0x0000u, 0x0000u,
-        {0xC0,0x00,0x00,0x00,0x00,0x00,0x00,0x46}};
+    constexpr Guid iid = kIID_IUnknown;
     ASSERT_TRUE(marshaler.write_struct<Guid>(clsid_ptr, clsid).is_ok());
     ASSERT_TRUE(marshaler.write_struct<Guid>(iid_ptr, iid).is_ok());
     ASSERT_TRUE(memory.write_u32(factory, factory_vtable).is_ok());
@@ -106,8 +106,7 @@ TEST_F(MemoryStreamTest, ProcessExitReleasesTheReferencesRemoteProxiesStillHold)
     constexpr GuestAddr release_method = 0x00452000;
     constexpr Guid clsid{0x12345678u, 0xABCDu, 0x4321u,
         {0x80,0x00,0x11,0x22,0x33,0x44,0x55,0x66}};
-    constexpr Guid iid{0x00000000u, 0x0000u, 0x0000u,
-        {0xC0,0x00,0x00,0x00,0x00,0x00,0x00,0x46}};
+    constexpr Guid iid = kIID_IUnknown;
     ASSERT_TRUE(marshaler.write_struct<Guid>(clsid_ptr, clsid).is_ok());
     ASSERT_TRUE(marshaler.write_struct<Guid>(iid_ptr, iid).is_ok());
     ASSERT_TRUE(memory.write_u32(factory, factory_vtable).is_ok());
@@ -202,8 +201,7 @@ TEST_F(MemoryStreamTest, RemoteProxyQueryInterfaceBuildsTypedProxyAndKeepsIdenti
     constexpr GuestAddr release_method = 0x00453000;
     constexpr Guid clsid{0x12345678u, 0xABCDu, 0x4321u,
         {0x80,0x00,0x11,0x22,0x33,0x44,0x55,0x66}};
-    constexpr Guid iid_unknown{0x00000000u, 0x0000u, 0x0000u,
-        {0xC0,0x00,0x00,0x00,0x00,0x00,0x00,0x46}};
+    constexpr Guid iid_unknown = kIID_IUnknown;
     constexpr Guid iid_typed{0x87654321u, 0xDCBAu, 0x1234u,
         {0x90,0x10,0x21,0x32,0x43,0x54,0x65,0x76}};
     ASSERT_TRUE(marshaler.write_struct<Guid>(clsid_ptr, clsid).is_ok());

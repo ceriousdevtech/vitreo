@@ -11,12 +11,11 @@
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo::capsule { class Vfs; }
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // File Attribute Constants
@@ -53,7 +52,7 @@ public:
     /// Set VFS for path translation (must be called before use)
     void set_vfs(capsule::Vfs* vfs) { m_vfs = vfs; }
 
-    /// FindFirstFile — returns search handle (0 = invalid)
+    /// FindFirstFile -- returns search handle (0 = invalid)
     [[nodiscard]] u64 find_first_file(const std::string& pattern, FindData& data);
 
     /// FindNextFile
@@ -109,4 +108,4 @@ void write_find_data_a(Marshaler& m, GuestAddr ptr, const FindData& data);
 /// Register file-search thunks
 DllExports create_file_search_thunks(FileSearchManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

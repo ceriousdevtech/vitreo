@@ -1,10 +1,10 @@
 /// @file test_jit_code_page_scan.cpp
-/// @brief GuestMemory::jit_code_pages_overlap() — the SMC bookkeeping probe the
+/// @brief GuestMemory::jit_code_pages_overlap() -- the SMC bookkeeping probe the
 ///        JIT store helpers run before publishing a region into the inline
 ///        store fast path.
 ///
 /// Measured on a Chrome browser-process startup profile this single function
-/// was 8.02% of CPU-bound time — on its own more than half of what all emitted
+/// was 8.02% of CPU-bound time -- on its own more than half of what all emitted
 /// guest code cost. It was a page-by-page walk of the *whole* published region
 /// on *every* store that missed the inline path, with no coarse reject and no
 /// memo, so a region that can never be published (it holds compiled code) paid
@@ -168,6 +168,25 @@ TEST_F(JitCodePageScanTest, ConcurrentRetainReleaseKeepsCountsExact) {
         }
         EXPECT_FALSE(m_mem->jit_code_pages_overlap(base, kPages * 0x1000));
     }
+}
+
+TEST_F(JitCodePageScanTest, CodeAliasStaysMarkedUntilBothSidesAreReleased) {
+    constexpr GuestAddr image = 0x0000'0003'0000'4000ull;
+    m_mem->add_code_alias(kBase, image, 0x4000);
+
+    const GuestAddr low_page = kBase + 0x1000;
+    const GuestAddr high_page = image + 0x1000;
+    m_mem->retain_jit_code_page(high_page);
+    m_mem->retain_jit_code_page(low_page);
+    m_mem->release_jit_code_page(high_page);
+    EXPECT_TRUE(m_mem->jit_code_pages_overlap(low_page, 1));
+    EXPECT_TRUE(m_mem->jit_code_pages_overlap(high_page, 1));
+    EXPECT_FALSE(m_mem->jit_code_pages_overlap(kBase, 1));
+    EXPECT_FALSE(m_mem->jit_code_pages_overlap(image, 1));
+
+    m_mem->release_jit_code_page(low_page);
+    EXPECT_FALSE(m_mem->jit_code_pages_overlap(low_page, 1));
+    EXPECT_FALSE(m_mem->jit_code_pages_overlap(high_page, 1));
 }
 
 // ---------------------------------------------------------------------------

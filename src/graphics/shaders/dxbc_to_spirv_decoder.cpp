@@ -125,14 +125,14 @@ bool DxbcDecoder::decode_operand_tokens(Sm4Operand& op) {
         return true;
     }
     if (op.type == Sm4OperandType::Immediate64) {
-        // A double immediate, d(x, y) in fxc's listing. MEASURED: the
-        // four-component form carries two doubles in four DWORDs (fxc's
-        // `dmax r4.xy, r4.xyxy, d(0.0, 0.0)` is 10 DWORDs long), i.e. the
-        // .xyzw register-pair layout of 3.1.4, low word first. fxc never
-        // emits the one-component form; patched in (d3d11_doubles_probe
-        // p_dimm1), two DWORDs follow the token (fxc /dumpbin decodes on)
-        // and WARP reads the FIRST DWORD into every component
-        // (`dmov r1.xy, <0x3fb999999999999a>` gave 0x9999999a in .x and .y).
+        // A double immediate, d(x, y) in fxc's listing. Measured: the
+        // four-component form carries two doubles in four DWORDs (fxc's `dmax
+        // r4.xy, r4.xyxy, d(0.0, 0.0)` is 10 DWORDs long), i.e. the .xyzw
+        // register-pair layout of 3.1.4, low word first. fxc never emits the
+        // one-component form; patched in (d3d11_doubles_probe p_dimm1), two
+        // DWORDs follow the token (fxc /dumpbin decodes on) and WARP reads
+        // the FIRST DWORD into every component (`dmov r1.xy,
+        // <0x3fb999999999999a>` gave 0x9999999a in .x and .y).
         op.is_immediate = true;
         if (op.num_components == 0) return false;
         const u32 count = op.num_components == 1 ? 2u : 4u;

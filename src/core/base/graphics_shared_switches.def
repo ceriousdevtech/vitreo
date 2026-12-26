@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Graphics switches read on both sides of the graphics stack: vitreo::switches::graphics_shared.
+// Names read by src/graphics and src/winapi/graphics (or by a header both sides and tests
+// include), so neither side's table can own them. It lives in vitreo_base, which every binary
+// links. Columns and their spellings: include/vitreo/switch.hpp. No include guard: this file is
+// included several times with different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+VITREO_SWITCH(d3d11_census, "VITREO_D3D11_CENSUS", Flag, NotStr0NonEmpty, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Count every D3D11 entry point a title calls and print the "
+              "census at exit")
+VITREO_SWITCH(d3d12_diag, "VITREO_D3D12_DIAG", Flag, NotStr0NonEmpty, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Log D3D12 device creation, capability queries and failure paths")
+VITREO_SWITCH(d3d11_diag_file, "VITREO_D3D11_DIAG_FILE", String, String,
+              nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Append the D3D11 diagnostic trace to this file")
+VITREO_SWITCH(d3d11_draw_memo, "VITREO_D3D11_DRAW_MEMO", Flag, NotFirst0, On,
+              FirstUse, NoMarker, User, NoEmitter,
+              "The D3D11 draw memo; a value starting with 0 turns it off")
+VITREO_SWITCH(d3d11_draw_memo_verify, "VITREO_D3D11_DRAW_MEMO_VERIFY", Flag,
+              NonEmptyNotFirst0, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Recompute every draw-memo hit and compare (diagnostic)")
+VITREO_SWITCH(d3d11_lock_families, "VITREO_D3D11_LOCK_FAMILIES", Flag, Exactly1,
+              Off, FirstUse, NoMarker, User, NoEmitter,
+              "Count device-lock holds by entry family (exactly 1)")
+VITREO_SWITCH(d3d11_state_census, "VITREO_D3D11_STATE_CENSUS", Flag,
+              NotStr0NonEmpty, Off, StaticInit, NoMarker, User, NoEmitter,
+              "Count D3D11 state changes per draw in the front end and the "
+              "Metal backend")
+VITREO_SWITCH(dxgi_driver_version, "VITREO_DXGI_DRIVER_VERSION", String, String,
+              nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Per-run override of the reported display driver version, "
+              "a.b.c.d")
+VITREO_SWITCH(metal_delta_record, "VITREO_METAL_DELTA_RECORD", Flag, NotFirst0,
+              On, FirstUse, NoMarker, User, NoEmitter,
+              "The delta draw record; a value starting with 0 turns it off")
+VITREO_SWITCH(metal_slim_record, "VITREO_METAL_SLIM_RECORD", Flag, NotFirst0,
+              On, FirstUse, NoMarker, User, NoEmitter,
+              "The slim draw record; a value starting with 0 turns it off")
+VITREO_SWITCH(metal_delta_verify, "VITREO_METAL_DELTA_VERIFY", Flag,
+              NonEmptyNotFirst0, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Check every delta draw against its full state (diagnostic)")
+VITREO_SWITCH(gpu_dump, "VITREO_GPU_DUMP", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Dump vertex and constant data at the GPU boundary (any value, "
+              "empty included)")
+// delta_record.hpp turns the delta record off only for a non-empty value.
+VITREO_SWITCH_VIEW(gpu_dump_non_empty, "VITREO_GPU_DUMP", Flag, NonEmpty, Off,
+                   FirstUse, NoMarker, User, NoEmitter,
+                   "Turns the delta draw record off: only a non-empty value "
+                   "does")
+VITREO_SWITCH(metal_pass_break_diag, "VITREO_METAL_PASS_BREAK_DIAG", Flag,
+              Present, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Count and print why render passes break (any value, empty "
+              "included)")
+// delta_record.hpp turns the delta record off only for a non-empty value.
+VITREO_SWITCH_VIEW(metal_pass_break_diag_non_empty,
+                   "VITREO_METAL_PASS_BREAK_DIAG", Flag, NonEmpty, Off,
+                   FirstUse, NoMarker, User, NoEmitter,
+                   "Turns the delta draw record off: only a non-empty value "
+                   "does")

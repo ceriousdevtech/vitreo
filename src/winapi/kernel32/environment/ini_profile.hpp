@@ -10,8 +10,7 @@
 /// and serialization writes every untouched line back byte for byte.
 ///
 /// Every rule here is measured on Windows 11 (tools/oracle_probe/
-/// profile_api_probe.cpp, tests/oracle_data/profile_api_probe.x86/x64.expected)
-/// and is documented in .docs/contracts/kernel32.md § Profile (INI) files.
+/// profile_api_probe.cpp.
 
 #include <vitreo/common.hpp>
 

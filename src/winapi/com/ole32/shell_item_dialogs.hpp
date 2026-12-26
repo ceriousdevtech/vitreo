@@ -9,8 +9,14 @@
 /// order, IIDs and FOS_/SIGDN_/SFGAO_ values from the SDK header; defaults,
 /// ordering errors and display names measured by
 /// tools/oracle_probe/file_dialog_probe{32,64}.expected (x86 = x64).
+/// IFileDialogCustomize (a tear-off of the dialog sharing its reference
+/// count): every method's HRESULT for valid, duplicate, unknown and
+/// wrong-kind IDs measured by file_dialog_customize_probe{32,64}.expected;
+/// the controls are presented in the panel's accessory view and read back
+/// after Show.
 
 #include <vitreo/common.hpp>
+#include <vitreo/guid.hpp>
 
 #include <map>
 #include <memory>
@@ -18,17 +24,20 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 class ComCoreManager;
-class Marshaler;
-struct DllExports;
-struct Guid;
+using Guid = vitreo::Guid;
 
 class ShellItemDialogs {
 public:
     explicit ShellItemDialogs(ComCoreManager& com) noexcept : m_com(com) {}
+
+    /// One IFileDialogCustomize control's kind (the Add* method that made it).
+    enum class ControlKind { Menu, PushButton, ComboBox, RadioList, CheckButton, EditBox, Separator, Text,
+                             VisualGroup, OpenDropDown };
 
     [[nodiscard]] static bool is_dialog_class(const Guid& clsid, bool& save);
 
@@ -37,6 +46,24 @@ public:
                                     GuestAddr ppv);
     /// HRESULT SHCreateItemFromParsingName(PCWSTR, IBindCtx*, REFIID, void**).
     [[nodiscard]] u32 create_item_from_parsing_name(Marshaler& m);
+    /// A shell item for a namespace location shell32 resolved (a file-system
+    /// path, or "shell:Drives" for This PC), as SHCreateItemFromIDList and
+    /// SHGetKnownFolderItem hand out: *@p out is NULL on failure; IShellItem
+    /// and IUnknown are supported. HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)
+    /// when the path does not exist.
+    [[nodiscard]] u32 create_item_for_location(Marshaler& m, const std::string& location,
+                                               GuestAddr iid_ptr, GuestAddr out);
+    /// The same item as an IShellItem* (SHCreateShellItem).
+    [[nodiscard]] u32 create_shell_item_for_location(Marshaler& m, const std::string& location,
+                                                     GuestAddr out);
+    /// An IShellItemArray over shell32-resolved locations
+    /// (SHCreateShellItemArrayFromIDLists): *@p out is NULL on failure;
+    /// HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) when a path does not exist.
+    [[nodiscard]] u32 create_item_array_for_locations(Marshaler& m, const std::vector<std::string>& locations,
+                                                      GuestAddr out);
+    /// HRESULT SHGetPropertyStoreFromParsingName(PCWSTR, IBindCtx*,
+    /// GETPROPERTYSTOREFLAGS, REFIID, void**) (parsing_name_property_store.cpp).
+    [[nodiscard]] u32 create_property_store_from_parsing_name(Marshaler& m);
 
     /// The Vitreo_FileDialog_* / Vitreo_ShellItem_* / Vitreo_ShellItemArray_*
     /// method thunks (ole32.dll).
@@ -46,6 +73,22 @@ private:
     struct Sink {
         GuestAddr events = 0;
         u32 cookie = 0;
+    };
+    struct ControlItem {
+        u32 id = 0;
+        std::string label;
+        u32 state = 3;   ///< CDCS_ENABLEDVISIBLE
+    };
+    struct Control {
+        ControlKind kind = ControlKind::Text;
+        u32 id = 0;
+        std::string label;              ///< label / edit text
+        u32 state = 3;                  ///< CDCS_*
+        u32 checked = 0;                ///< BOOL as stored (SetCheckButtonState keeps the value)
+        std::vector<ControlItem> items;
+        std::optional<u32> selected;    ///< selected item ID
+        bool prominent = false;
+        u32 group = 0;                  ///< enclosing visual group ID + 1, 0 = none
     };
     struct Dialog {
         bool save = false;
@@ -62,6 +105,9 @@ private:
         bool have_result = false;
         std::vector<std::string> results;     ///< guest paths
         bool showing = false;
+        std::vector<Control> controls;        ///< IFileDialogCustomize, in Add order
+        u32 open_group = 0;                   ///< StartVisualGroup without EndVisualGroup: ID + 1
+        GuestAddr customize = 0;              ///< the IFileDialogCustomize tear-off, once asked for
     };
     struct Item {
         std::string path;   ///< canonical guest path; kThisPc for the virtual folder
@@ -100,6 +146,28 @@ private:
     u32 dialog_get_selected_items(Marshaler& m);
     u32 dialog_set_save_as_item(Marshaler& m);
     u32 dialog_property_store(Marshaler& m, const char* method);
+
+    // IFileDialogCustomize methods (self = the tear-off).
+    std::shared_ptr<Dialog> customize_dialog(GuestAddr self, GuestAddr* dialog_object = nullptr);
+    u32 customize_query_interface(Marshaler& m);
+    u32 customize_add_ref(Marshaler& m);
+    u32 customize_release(Marshaler& m);
+    u32 customize_add(Marshaler& m, ControlKind kind, bool has_label, bool has_bool);
+    u32 customize_set_control_label(Marshaler& m);
+    u32 customize_get_control_state(Marshaler& m);
+    u32 customize_set_control_state(Marshaler& m);
+    u32 customize_get_edit_box_text(Marshaler& m);
+    u32 customize_set_edit_box_text(Marshaler& m);
+    u32 customize_get_check_button_state(Marshaler& m);
+    u32 customize_set_check_button_state(Marshaler& m);
+    u32 customize_add_control_item(Marshaler& m);
+    u32 customize_remove_control_item(Marshaler& m);
+    u32 customize_get_control_item_state(Marshaler& m);
+    u32 customize_set_control_item_state(Marshaler& m);
+    u32 customize_get_selected_control_item(Marshaler& m);
+    u32 customize_set_selected_control_item(Marshaler& m);
+    u32 customize_end_visual_group(Marshaler& m);
+    u32 customize_make_prominent(Marshaler& m);
 
     // IShellItem methods.
     u32 item_query_interface(Marshaler& m);
@@ -140,9 +208,10 @@ private:
     std::map<GuestAddr, std::shared_ptr<Dialog>> m_dialogs;
     std::map<GuestAddr, Item> m_items;
     std::map<GuestAddr, ItemArray> m_arrays;
+    std::map<GuestAddr, GuestAddr> m_customizers;   ///< tear-off -> its dialog object
     /// Released objects, reused so the fixed COM arena is not exhausted.
     std::vector<GuestAddr> m_free_open_dialogs, m_free_save_dialogs,
-        m_free_items, m_free_arrays;
+        m_free_items, m_free_arrays, m_free_customizers;
 };
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

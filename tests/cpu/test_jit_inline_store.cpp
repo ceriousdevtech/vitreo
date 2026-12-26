@@ -9,7 +9,7 @@
 // violation raise. Those are safe to skip only because a region is published
 // into a wregion slot solely when it is writable and holds no compiled code.
 //
-// These tests exercise the cases where that invariant is load-bearing:
+// These tests exercise the cases where that invariant matters:
 // stores that must miss the fast path (read-only regions, code-bearing
 // regions, region edges) and stores that must hit it while still producing
 // exactly what the interpreter produces. A regression here is silent memory
@@ -179,19 +179,19 @@ protected:
         restore_data(initial);
     }
 
-    // MOV [imm32], EAX  (opcode A3) — 32-bit store to an absolute address.
+    // MOV [imm32], EAX  (opcode A3) -- 32-bit store to an absolute address.
     static std::vector<u8> store32_abs(u32 addr) {
         return {0xA3, static_cast<u8>(addr), static_cast<u8>(addr >> 8),
                 static_cast<u8>(addr >> 16), static_cast<u8>(addr >> 24)};
     }
 
-    // MOV [imm32], AL  (opcode A2) — 8-bit store to an absolute address.
+    // MOV [imm32], AL  (opcode A2) -- 8-bit store to an absolute address.
     static std::vector<u8> store8_abs(u32 addr) {
         return {0xA2, static_cast<u8>(addr), static_cast<u8>(addr >> 8),
                 static_cast<u8>(addr >> 16), static_cast<u8>(addr >> 24)};
     }
 
-    // MOV [imm32], AX  (66 A3) — 16-bit store to an absolute address.
+    // MOV [imm32], AX  (66 A3) -- 16-bit store to an absolute address.
     static std::vector<u8> store16_abs(u32 addr) {
         return {0x66, 0xA3, static_cast<u8>(addr), static_cast<u8>(addr >> 8),
                 static_cast<u8>(addr >> 16), static_cast<u8>(addr >> 24)};

@@ -58,7 +58,7 @@ bool Translator::handle_declaration(u32 control) {
     }
 
     if (dst.type == REG_INPUT) {
-        // Learn: dcl - ps. ps_2_0 declares colour with `dcl v#` — v0 is
+        // Learn: dcl - ps. ps_2_0 declares colour with `dcl v#` -- v0 is
         // COLOR0 and v1 is COLOR1. The leading token in the stream is not a
         // D3DDECLUSAGE (that form is ps_3_0); using it as usage_index collapses
         // every v# onto color0 and bleaches UI that adds v1.a into RGB.
@@ -73,7 +73,7 @@ bool Translator::handle_declaration(u32 control) {
         return true;
     }
     if (dst.type == REG_ADDR) {
-        // SM2 `dcl t#` — texture-coordinate inputs use the texture register
+        // SM2 `dcl t#` -- texture-coordinate inputs use the texture register
         // file (Learn: dcl - ps). Reading t# already maps to in.texcoordN.
         m_texcoords_written.insert(dst.index);
         return true;

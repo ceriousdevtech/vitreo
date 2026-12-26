@@ -1,0 +1,46 @@
+ptr=4
+== msvcrt.dll
+ exports flushall=1 heapmin=1 mbsinc=1 i64toa=1 ui64toa=1 lldiv=0
+ _flushall base=3 with3more=6 (delta 3) a_size_after=1
+ _flushall after close=3
+ _heapmin=0 errno=77
+ _mbsinc +1 +1 end+1 null=00000000 iph=0 errno=22
+ _i64toa(0,10) -> buf [0] iph=0 errno=77
+ _ui64toa(0,10) -> buf [0] iph=0 errno=77
+ _i64toa(-1,10) -> buf [-1] iph=0 errno=77
+ _ui64toa(18446744073709551615,10) -> buf [18446744073709551615] iph=0 errno=77
+ _i64toa(-1,16) -> buf [ffffffffffffffff] iph=0 errno=77
+ _ui64toa(18446744073709551615,16) -> buf [ffffffffffffffff] iph=0 errno=77
+ _i64toa(-1,2) -> buf [1111111111111111111111111111111111111111111111111111111111111111] iph=0 errno=77
+ _ui64toa(18446744073709551615,2) -> buf [1111111111111111111111111111111111111111111111111111111111111111] iph=0 errno=77
+ _i64toa(123456789012,36) -> buf [1kpqzg2c] iph=0 errno=77
+ _ui64toa(123456789012,36) -> buf [1kpqzg2c] iph=0 errno=77
+ _i64toa(-9223372036854775808,10) -> buf [-9223372036854775808] iph=0 errno=77
+ _ui64toa(9223372036854775808,10) -> buf [9223372036854775808] iph=0 errno=77
+ _i64toa(255,16) -> buf [ff] iph=0 errno=77
+ _ui64toa(255,16) -> buf [ff] iph=0 errno=77
+== ucrtbase.dll
+ exports flushall=1 heapmin=1 mbsinc=1 i64toa=1 ui64toa=1 lldiv=1
+ _flushall base=3 with3more=6 (delta 3) a_size_after=1
+ _flushall after close=3
+ _heapmin=0 errno=77
+ _mbsinc +1 +1 end+1 null=00000000 iph=1 errno=22
+ _i64toa(0,10) -> buf [0] iph=0 errno=77
+ _ui64toa(0,10) -> buf [0] iph=0 errno=77
+ _i64toa(-1,10) -> buf [-1] iph=0 errno=77
+ _ui64toa(18446744073709551615,10) -> buf [18446744073709551615] iph=0 errno=77
+ _i64toa(-1,16) -> buf [ffffffffffffffff] iph=0 errno=77
+ _ui64toa(18446744073709551615,16) -> buf [ffffffffffffffff] iph=0 errno=77
+ _i64toa(-1,2) -> buf [1111111111111111111111111111111111111111111111111111111111111111] iph=0 errno=77
+ _ui64toa(18446744073709551615,2) -> buf [1111111111111111111111111111111111111111111111111111111111111111] iph=0 errno=77
+ _i64toa(123456789012,36) -> buf [1kpqzg2c] iph=0 errno=77
+ _ui64toa(123456789012,36) -> buf [1kpqzg2c] iph=0 errno=77
+ _i64toa(-9223372036854775808,10) -> buf [-9223372036854775808] iph=0 errno=77
+ _ui64toa(9223372036854775808,10) -> buf [9223372036854775808] iph=0 errno=77
+ _i64toa(255,16) -> buf [ff] iph=0 errno=77
+ _ui64toa(255,16) -> buf [ff] iph=0 errno=77
+ lldiv(7,2) = 3 r 1
+ lldiv(-7,2) = -3 r -1
+ lldiv(7,-2) = -3 r 1
+ lldiv(-7,-2) = 3 r -1
+ lldiv(-9223372036854775808,3) = -3074457345618258602 r -2

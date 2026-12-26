@@ -5,10 +5,12 @@
 /// Windows IPC names (GUIDs, "Global\\...") routinely exceed POSIX limits
 /// (shm_open/sem_open names are ~31 chars incl. leading '/'; AF_UNIX sun_path
 /// is 104). We therefore HASH the (namespace-stripped) name into a short,
-/// deterministic host name so that two Vitreo host processes derive the SAME
+/// deterministic host name so that two Vitreo host processes derive the same
 /// host name from the SAME Windows name. Header-only (no link deps).
 
 #pragma once
+
+#include <vitreo/hash.hpp>
 
 #include <cctype>
 #include <cstdlib>
@@ -19,14 +21,10 @@
 
 namespace vitreo::ipc {
 
-/// FNV-1a 64-bit hash.
+/// FNV-1a 64-bit hash from the historical truncated basis: these values name
+/// host resources shared across processes, so the basis must not change.
 [[nodiscard]] inline std::uint64_t fnv1a64(const std::string& s) noexcept {
-    std::uint64_t h = 1469598103934665603ull;
-    for (unsigned char c : s) {
-        h ^= c;
-        h *= 1099511628211ull;
-    }
-    return h;
+    return vitreo::fnv1a64(s, kFnv1a64TruncatedBasis);
 }
 
 /// Scope all host IPC resources to one capsule. `execute_pe` sets this to the

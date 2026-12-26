@@ -6,7 +6,7 @@
 
 TEST_F(User32ExtThunkTest, StartupDesktopAttachesProcessToNamedStationAndDesktop) {
     // CreateProcess STARTUPINFO.lpDesktop ("winsta\\desk") must attach the
-    // new process — Chromium sandbox launches children on alternate desktops.
+    // new process -- Chromium sandbox launches children on alternate desktops.
     mgr_->apply_startup_desktop("VitreoSandboxSta\\sbox_alternate_desktop_test");
 
     auto get_station = find_export("GetProcessWindowStation");
@@ -507,4 +507,131 @@ TEST_F(User32ExtThunkTest, DesktopLifecycleTracksThreadAssociation) {
     cpu_.gpr.rcx = created;
     close_entry.handler(m);
     EXPECT_EQ(cpu_.gpr.rax, 1u);
+}
+
+// SetUserObjectInformation{A,W} and Set/GetProcessDefaultLayout. Every
+// expected value is a line of tests/oracle_data/user_layout_uoi_probe{32,64}
+// .expected (tools/oracle_probe/user_layout_uoi_probe.c, Windows 11); the
+// last error is primed with 0xDEAD as in the probe.
+TEST_F(User32ExtThunkTest, SetUserObjectInformationAndProcessLayoutMatchWindows) {
+    constexpr u32 kDead = 0xDEAD;
+    for (const bool wide : {false, true}) {
+        SCOPED_TRACE(wide ? "x64" : "x86");
+        mgr_->set_is_64bit(wide);
+        cpu_.mode = wide ? cpu::CpuMode::Long : cpu::CpuMode::Protected;
+        const u64 self = wide ? ~0ull : 0xFFFFFFFFull;
+        auto call = [&](const char* name, std::initializer_list<u64> args) {
+            const std::vector<u64> v(args);
+            if (wide) {
+                const u64 regs[4] = {v.size() > 0 ? v[0] : 0, v.size() > 1 ? v[1] : 0,
+                                     v.size() > 2 ? v[2] : 0, v.size() > 3 ? v[3] : 0};
+                cpu_.gpr.rcx = regs[0]; cpu_.gpr.rdx = regs[1];
+                cpu_.gpr.r8 = regs[2]; cpu_.gpr.r9 = regs[3];
+            } else {
+                for (usize i = 0; i < v.size(); ++i)
+                    (void)memory_.write_u32(cpu_.gpr.rsp + 4 * (i + 1), static_cast<u32>(v[i]));
+            }
+            Marshaler m(memory_);
+            m.attach_cpu(cpu_);
+            set_last_error(kDead);
+            find_export(name).handler(m);
+            return std::pair<u64, u32>{wide ? cpu_.gpr.rax : static_cast<u32>(cpu_.gpr.rax),
+                                       get_last_error()};
+        };
+        const GuestAddr out = BUF_ADDR;
+        auto layout = [&] {
+            (void)memory_.write_u32(out, 0xCCCCCCCCu);
+            EXPECT_EQ(call("GetProcessDefaultLayout", {out}), (std::pair<u64, u32>{1, kDead}));
+            return memory_.read_u32(out).value();
+        };
+        // -- layout
+        EXPECT_EQ(layout(), 0u);                                                       // get_initial
+        EXPECT_EQ(call("GetProcessDefaultLayout", {0}), (std::pair<u64, u32>{0, 0x3E6}));  // get_null
+        EXPECT_EQ(call("SetProcessDefaultLayout", {2}), (std::pair<u64, u32>{1, kDead}));  // set_two
+        EXPECT_EQ(layout(), 2u);
+        EXPECT_EQ(call("SetProcessDefaultLayout", {8}), (std::pair<u64, u32>{0, 0x57}));   // set_bitmap_bits
+        EXPECT_EQ(layout(), 2u);
+        EXPECT_EQ(call("SetProcessDefaultLayout", {0xFFFFFFFF}), (std::pair<u64, u32>{0, 0x57}));
+        EXPECT_EQ(layout(), 2u);
+        for (u32 bit = 3; bit < 32; ++bit)                                              // bitN
+            EXPECT_EQ(call("SetProcessDefaultLayout", {1ull << bit}), (std::pair<u64, u32>{0, 0x57}));
+        EXPECT_EQ(call("SetProcessDefaultLayout", {4}), (std::pair<u64, u32>{1, kDead}));  // bit2
+        EXPECT_EQ(layout(), 4u);
+        EXPECT_EQ(call("SetProcessDefaultLayout", {0}), (std::pair<u64, u32>{1, kDead}));
+        EXPECT_EQ(layout(), 0u);
+        // LAYOUT_RTL succeeds on Windows; Vitreo has no mirroring and refuses it.
+        EXPECT_EQ(call("SetProcessDefaultLayout", {1}).first, 0u);
+        EXPECT_EQ(layout(), 0u);
+
+        for (const char* api : {"SetUserObjectInformationW", "SetUserObjectInformationA"}) {
+            SCOPED_TRACE(api);
+            const GuestAddr info = BUF_ADDR + 0x100;
+            const u64 desk = call("GetThreadDesktop", {0}).first;
+            const u64 sta = call("GetProcessWindowStation", {}).first;
+            auto set = [&](u64 h, u64 index, GuestAddr p, u64 len) {
+                return call(api, {h, index, p, len});
+            };
+            auto flags = [&](u32 inherit, u32 dw) {
+                (void)memory_.write_u32(info + 0, inherit);
+                (void)memory_.write_u32(info + 4, 0);
+                (void)memory_.write_u32(info + 8, dw);
+            };
+            auto get_flags = [&](u64 h) {
+                const GuestAddr got = BUF_ADDR + 0x200;
+                if (wide) (void)memory_.write_u64(cpu_.gpr.rsp + 0x28, 0);
+                else (void)memory_.write_u32(cpu_.gpr.rsp + 20, 0);
+                EXPECT_EQ(call("GetUserObjectInformationW", {h, 1, got, 12}).first, 1u);
+                return std::pair<u32, u32>{memory_.read_u32(got).value(),
+                                           memory_.read_u32(got + 8).value()};
+            };
+            using R = std::pair<u64, u32>;
+            // UOI_TIMERPROC_EXCEPTION_SUPPRESSION
+            (void)memory_.write_u32(info, 0);
+            EXPECT_EQ(set(self, 7, info, 4), (R{1, kDead}));     // tpes_proc_false
+            (void)memory_.write_u32(info, 2);
+            EXPECT_EQ(set(self, 7, info, 4), (R{1, kDead}));     // tpes_proc_two
+            EXPECT_EQ(set(self, 7, info, 0), (R{0, 0x57}));      // tpes_proc_len0
+            EXPECT_EQ(set(self, 7, info, 3), (R{0, 0x57}));      // tpes_proc_len3
+            EXPECT_EQ(set(self, 7, info, 8), (R{0, 0x57}));      // tpes_proc_len8
+            EXPECT_EQ(set(desk, 7, info, 4), (R{0, 0x57}));      // tpes_desk
+            EXPECT_EQ(set(0, 7, info, 4), (R{0, 0x57}));         // tpes_null_handle
+            EXPECT_EQ(set(0x1234, 7, info, 4), (R{0, 0x57}));    // tpes_other_handle
+            // The process handle takes nothing else.
+            EXPECT_EQ(set(self, 1, info, 12), (R{0, 1}));        // flags_proc
+            EXPECT_EQ(set(self, 2, info, 32),                    // name_proc
+                      (wide ? R{0, 1} : R{0xC0000002u, kDead}));
+            // UOI_FLAGS on the desktop
+            EXPECT_EQ(get_flags(desk), (std::pair<u32, u32>{0, 0}));        // get_desk_before
+            flags(1, 1);
+            EXPECT_EQ(set(desk, 1, info, 12), (R{1, kDead}));               // flags_desk_inherit_hook
+            EXPECT_EQ(get_flags(desk), (std::pair<u32, u32>{1, 1}));        // get_desk_after
+            flags(0, 0xFFFFFFFF);
+            EXPECT_EQ(set(desk, 1, info, 12), (R{1, kDead}));               // flags_desk_allbits
+            EXPECT_EQ(get_flags(desk), (std::pair<u32, u32>{0, 1}));        // get_desk_allbits
+            flags(5, 0);
+            EXPECT_EQ(set(desk, 1, info, 12), (R{1, kDead}));               // flags_desk_inherit5
+            EXPECT_EQ(get_flags(desk), (std::pair<u32, u32>{1, 0}));        // get_desk_inherit5
+            flags(0, 0);
+            EXPECT_EQ(set(desk, 1, info, 11), (R{0, 0x0D}));                // flags_desk_len11
+            EXPECT_EQ(set(desk, 1, info, 0), (R{0, 0x0D}));                 // flags_desk_len0
+            EXPECT_EQ(set(desk, 1, info, 16), (R{1, kDead}));               // flags_desk_len16
+            EXPECT_EQ(get_flags(desk), (std::pair<u32, u32>{0, 0}));        // get_desk_end
+            // UOI_FLAGS on the window station: WSF_VISIBLE stays.
+            EXPECT_EQ(get_flags(sta), (std::pair<u32, u32>{0, 1}));         // get_sta_before
+            flags(1, 1);
+            EXPECT_EQ(set(sta, 1, info, 12), (R{1, kDead}));                // flags_sta_inherit
+            EXPECT_EQ(get_flags(sta), (std::pair<u32, u32>{1, 1}));         // get_sta_after
+            flags(0, 0);
+            EXPECT_EQ(set(sta, 1, info, 12), (R{1, kDead}));                // flags_sta_novisible
+            EXPECT_EQ(get_flags(sta), (std::pair<u32, u32>{0, 1}));         // get_sta_novisible
+            // Other indices on a desktop.
+            for (const u64 index : {0ull, 2ull, 3ull, 4ull, 5ull, 6ull, 8ull, 99ull, 0xFFFFFFFFull})
+                EXPECT_EQ(set(desk, index, info, 4),                        // idx*_desk
+                          (wide ? R{0, 0x57} : R{0xC0000002u, kDead}));
+            // Bad handles.
+            EXPECT_EQ(set(0, 1, info, 12), (R{0, kDead}));                  // flags_null_handle
+            EXPECT_EQ(set(0x1234, 1, info, 12), (R{0, kDead}));             // flags_bad_handle
+        }
+    }
+    mgr_->set_is_64bit(true);
 }

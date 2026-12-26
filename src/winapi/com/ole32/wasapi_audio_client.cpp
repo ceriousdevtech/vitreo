@@ -8,8 +8,9 @@
 #include "com_wasapi_internal.hpp"
 #include "ole_guid_internal.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/com/com_switches.hpp"
 #include "winapi/com/ole32/task_memory.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 
 #include <vitreo/present_cpu.hpp>
 
@@ -23,13 +24,23 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include <vitreo/winapi/hresult.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 namespace {
 
-constexpr u32 E_NOINTERFACE = 0x80004002;
-constexpr u32 E_OUTOFMEMORY = 0x8007000E;
+#include "wasapi_client2_contract.inc"
+
+using hresult::E_NOINTERFACE;
+using hresult::E_OUTOFMEMORY;
+namespace sdk {
+#include "wasapi_services_contract.inc"
+}
+
+u32 shared_engine_period_frames(u32 rate) {
+    return static_cast<u32>((rate * kEngineDefaultPeriodHns + 5000000u) / 10000000u);
+}
 
 /// Frames written to VITREO_WASAPI_DUMP so far (all streams), so a
 /// `[wasapi-client]` line anchors a dump frame index to host time.
@@ -113,7 +124,11 @@ GuestAddr ComCoreManager::create_audio_client(Marshaler& m,
         "Vitreo_AudioClient_GetMixFormat", "Vitreo_AudioClient_GetDevicePeriod",
         "Vitreo_AudioClient_Start", "Vitreo_AudioClient_Stop",
         "Vitreo_AudioClient_Reset", "Vitreo_AudioClient_SetEventHandle",
-        "Vitreo_AudioClient_GetService"};
+        "Vitreo_AudioClient_GetService", "Vitreo_AudioClient2_IsOffloadCapable",
+        "Vitreo_AudioClient2_SetClientProperties", "Vitreo_AudioClient2_GetBufferSizeLimits",
+        "Vitreo_AudioClient3_GetSharedModeEnginePeriod",
+        "Vitreo_AudioClient3_GetCurrentSharedModeEnginePeriod",
+        "Vitreo_AudioClient3_InitializeSharedAudioStream"};
     const GuestAddr object = allocate_builtin_object(m, names);
     if (!object) return 0;
     std::lock_guard lock(m_com_mutex);
@@ -130,12 +145,13 @@ u32 ComCoreManager::audio_client_query_interface(Marshaler& m) {
     (void)m.write_ptr(out_ptr, 0);
     const auto iid = m.read_struct<Guid>(iid_ptr);
     if (iid.is_err()) return com::E_INVALIDARG;
-    note_unimplemented_audio_client_version(iid.value(), "IAudioClient::QueryInterface");
     std::lock_guard lock(m_com_mutex);
     auto found = m_audio_clients.find(object);
     if (found == m_audio_clients.end() ||
         (!guid_equal(iid.value(), IID_IUNKNOWN) &&
-         !guid_equal(iid.value(), IID_IAUDIOCLIENT))) return E_NOINTERFACE;
+         !guid_equal(iid.value(), IID_IAUDIOCLIENT) &&
+         !is_audio_client2_iid(iid.value()) &&
+         !is_audio_client3_iid(iid.value()))) return E_NOINTERFACE;
     ++found->second.refs;
     return m.write_ptr(out_ptr, object).is_ok() ? com::S_OK : com::E_INVALIDARG;
 }
@@ -313,20 +329,100 @@ u32 ComCoreManager::initialize_capture_locked(GuestAddr object, AudioClientState
     return com::S_OK;
 }
 
+u32 ComCoreManager::audio_client_is_offload_capable(Marshaler& m) {
+    const auto category = m.arg32(1);
+    const GuestAddr out = m.arg_ptr(2);
+    if (!out) return com::E_POINTER;
+    if (category > AudioCategory_VoiceTyping) return com::E_INVALIDARG;
+    std::lock_guard lock(m_com_mutex);
+    if (!m_audio_clients.contains(m.arg_ptr(0))) return E_NOINTERFACE;
+    // The endpoint is a software stream serviced by the host's shared mixer.
+    return m.write_u32(out, 0).is_ok() ? com::S_OK : com::E_POINTER;
+}
+
+u32 ComCoreManager::audio_client_set_properties(Marshaler& m) {
+    const GuestAddr properties = m.arg_ptr(1);
+    if (!properties) return com::E_POINTER;
+    // Win8 AudioClientProperties ended at eCategory. Options was added in 8.1.
+    struct PropertiesV1 { u32 size, offload, category; };
+    const auto read = m.read_struct<PropertiesV1>(properties);
+    if (read.is_err()) return com::E_POINTER;
+    const auto [size, offload, category] = read.value();
+    constexpr auto size_v1 = sizeof(PropertiesV1);
+    constexpr auto size_v2 = size_v1 + sizeof(u32);
+    if ((size != size_v1 && size != size_v2) || category > AudioCategory_VoiceTyping)
+        return com::E_INVALIDARG;
+    u32 options = 0;
+    if (size == size_v2) {
+        const auto read_options = m.read_u32(properties + size_v1);
+        if (read_options.is_err()) return com::E_POINTER;
+        options = read_options.value();
+    }
+    constexpr u32 known = AUDCLNT_STREAMOPTIONS_RAW | AUDCLNT_STREAMOPTIONS_MATCH_FORMAT |
+                          AUDCLNT_STREAMOPTIONS_AMBISONICS | AUDCLNT_STREAMOPTIONS_POST_VOLUME_LOOPBACK;
+    if ((options & ~known) != 0) return com::E_INVALIDARG;
+
+    std::lock_guard lock(m_com_mutex);
+    const auto found = m_audio_clients.find(m.arg_ptr(0));
+    if (found == m_audio_clients.end()) return E_NOINTERFACE;
+    auto& state = found->second;
+    if (state.initialized) return AUDCLNT_E_ALREADY_INITIALIZED;
+    if (offload) return AUDCLNT_E_ENDPOINT_OFFLOAD_NOT_CAPABLE;
+    if (options & AUDCLNT_STREAMOPTIONS_RAW) return AUDCLNT_E_RAW_MODE_UNSUPPORTED;
+    if (options & (AUDCLNT_STREAMOPTIONS_AMBISONICS | AUDCLNT_STREAMOPTIONS_POST_VOLUME_LOOPBACK)) {
+        static std::once_flag once;
+        std::call_once(once, [] {
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED IAudioClient2::SetClientProperties: "
+                                 "ambisonics or post-volume loopback\n");
+        });
+        return AUDCLNT_E_INVALID_STREAM_FLAG;
+    }
+    state.category = category;
+    state.options = options;
+    return com::S_OK;
+}
+
+u32 ComCoreManager::audio_client_get_buffer_size_limits(Marshaler& m) {
+    const GuestAddr format = m.arg_ptr(1);
+    const GuestAddr minimum = m.arg_ptr(3);
+    const GuestAddr maximum = m.arg_ptr(4);
+    if (!format || !minimum || !maximum) return com::E_POINTER;
+    std::lock_guard lock(m_com_mutex);
+    if (!m_audio_clients.contains(m.arg_ptr(0))) return E_NOINTERFACE;
+    // This method queries hardware offload buffers. Software clients have
+    // no such buffers. Leave the caller's limit outputs untouched.
+    return AUDCLNT_E_OFFLOAD_MODE_ONLY;
+}
+
 u32 ComCoreManager::audio_client_initialize(Marshaler& m) {
     // HRESULT Initialize(AUDCLNT_SHAREMODE ShareMode, DWORD StreamFlags,
     //     REFERENCE_TIME hnsBufferDuration, REFERENCE_TIME hnsPeriodicity,
     //     const WAVEFORMATEX* pFormat, LPCGUID AudioSessionGuid)
     // On x86 each REFERENCE_TIME occupies two stack slots.
     const bool x64 = m.cpu_is_64bit();
-    const GuestAddr object = m.arg_ptr(0);
     const u32 share_mode = static_cast<u32>(m.arg(1));
     const u32 flags = static_cast<u32>(m.arg(2));
     const u64 duration = x64 ? m.arg(3) : ((m.arg(3) & 0xFFFFFFFFull) | (m.arg(4) << 32u));
     const u64 periodicity = x64 ? m.arg(4) : ((m.arg(5) & 0xFFFFFFFFull) | (m.arg(6) << 32u));
     const GuestAddr format_ptr = m.arg_ptr(x64 ? 5u : 7u);
     const GuestAddr session_ptr = m.arg_ptr(x64 ? 6u : 8u);
+    return initialize_audio_client(m, share_mode, flags, duration, periodicity,
+                                   format_ptr, session_ptr, std::nullopt);
+}
 
+u32 ComCoreManager::audio_client_initialize_shared(Marshaler& m) {
+    const u32 flags = static_cast<u32>(m.arg(1));
+    const u32 period = static_cast<u32>(m.arg(2));
+    return initialize_audio_client(m, AUDCLNT_SHAREMODE_SHARED, flags,
+                                   kEngineDefaultPeriodHns, kEngineDefaultPeriodHns,
+                                   m.arg_ptr(3), m.arg_ptr(4), period);
+}
+
+u32 ComCoreManager::initialize_audio_client(Marshaler& m, u32 share_mode, u32 flags,
+                                            u64 duration, u64 periodicity,
+                                            GuestAddr format_ptr, GuestAddr session_ptr,
+                                            std::optional<u32> shared_period) {
+    const GuestAddr object = m.arg_ptr(0);
     StreamWaveFormat raw{};
     u32 buffer_frames = 0;
     const u32 hr = [&]() -> u32 {
@@ -343,6 +439,23 @@ u32 ComCoreManager::audio_client_initialize(Marshaler& m) {
         if (found == m_audio_clients.end()) return E_NOINTERFACE;
         auto& state = found->second;
         if (state.initialized) return AUDCLNT_E_ALREADY_INITIALIZED;
+        if (shared_period && (flags & ~AUDCLNT_STREAMFLAGS_EVENTCALLBACK) != 0) {
+            constexpr u32 session_flags = AUDCLNT_SESSIONFLAGS_EXPIREWHENUNOWNED |
+                AUDCLNT_SESSIONFLAGS_DISPLAY_HIDE | AUDCLNT_SESSIONFLAGS_DISPLAY_HIDEWHENEXPIRED;
+            if ((flags & session_flags) != 0) {
+                static std::once_flag once;
+                std::call_once(once, [] {
+                    std::fprintf(stderr, "[vitreo] UNIMPLEMENTED IAudioClient3::"
+                                         "InitializeSharedAudioStream: session flags\n");
+                });
+            }
+            return AUDCLNT_E_INVALID_STREAM_FLAG;
+        }
+        if (state.capture && state.category != AudioCategory_Other &&
+            state.category != AudioCategory_Communications && state.category != AudioCategory_Speech)
+            return com::E_INVALIDARG;
+        if ((flags & AUDCLNT_STREAMFLAGS_LOOPBACK) != 0 && state.category != AudioCategory_Other)
+            return com::E_INVALIDARG;
         if (share_mode != AUDCLNT_SHAREMODE_SHARED &&
             share_mode != AUDCLNT_SHAREMODE_EXCLUSIVE) return com::E_INVALIDARG;
         if ((flags & ~AUDCLNT_KNOWN_INITIALIZE_FLAGS) != 0) return com::E_INVALIDARG;
@@ -383,6 +496,16 @@ u32 ComCoreManager::audio_client_initialize(Marshaler& m) {
         case StreamFormatVerdict::Unsupported: return AUDCLNT_E_UNSUPPORTED_FORMAT;
         case StreamFormatVerdict::Supported: break;
         }
+        if (shared_period && *shared_period != shared_engine_period_frames(format.sample_rate)) {
+            return sdk::AUDCLNT_E_INVALID_DEVICE_PERIOD;
+        }
+        if (state.options & AUDCLNT_STREAMOPTIONS_MATCH_FORMAT) {
+            // The host engine cannot switch its mix format for a guest.
+            // Only an exact match can be honored on the fixed render mix.
+            if (state.capture || !matches_mix_rate_and_channels(format) || !format.float_samples ||
+                format.bits_per_sample != MixWaveFormat::BITS_PER_SAMPLE)
+                return AUDCLNT_E_ENGINE_FORMAT_LOCKED;
+        }
         if (state.capture) {
             return initialize_capture_locked(object, state, flags, duration, format,
                                              session_guid, buffer_frames);
@@ -395,12 +518,25 @@ u32 ComCoreManager::audio_client_initialize(Marshaler& m) {
             return AUDCLNT_E_ENDPOINT_CREATE_FAILED;
         }
         // Shared mode: the buffer is at least the requested duration, rounded
-        // up to whole frames, and never below the engine's minimum.
+        // up to whole frames, and never below the shared engine's minimum:
+        // 1056 frames (22 ms) at 48 kHz, more than two periods. A client may
+        // write only when a fixed chunk fits; with a one-period buffer a
+        // 256-frame writer fits one chunk per period and starves the device.
+        // The minimum is measured on capture streams of the same engine
+        // (audio_capture_contract_probe "buffer=1056" and "autoconvert rate="
+        // rows); wasapi_shared_buffer_probe.c is the render probe, not yet
+        // run on a Windows host with a render endpoint. A zero duration asks
+        // for that minimum on Windows; 100 ms is kept here until measured.
+        // InitializeSharedAudioStream names its own period, which none of those
+        // probes measured: its buffer stays one period.
         const u32 rate = format.sample_rate;
-        const u64 requested_frames = duration == 0 ? rate / 10u
-            : (duration * rate + 9999999u) / 10000000u;
+        const u64 requested_frames = shared_period ? *shared_period
+            : duration == 0 ? rate / 10u : (duration * rate + 9999999u) / 10000000u;
         state.buffer_frames = static_cast<u32>(std::clamp<u64>(
-            requested_frames, std::max<u64>(rate / 100u, 1u), rate * 2ull));
+            requested_frames,
+            shared_period ? std::max<u64>(rate / 100u, 1u)
+                          : capture_minimum_buffer_frames(rate),
+            rate * 2ull));
         const u32 bytes = state.buffer_frames * format.block_align();
         state.staging = m_guest_task_memory->allocate(bytes);
         if (state.staging == 0) return E_OUTOFMEMORY;
@@ -437,7 +573,7 @@ u32 ComCoreManager::audio_client_initialize(Marshaler& m) {
             share_mode, flags, static_cast<long long>(duration),
             static_cast<long long>(periodicity), raw.tag, raw.channels, raw.rate,
             raw.bits, raw.valid_bits, raw.block_align, raw.channel_mask,
-            raw.subformat.Data1, raw.subformat.Data2, hr, buffer_frames);
+            raw.subformat.data1, raw.subformat.data2, hr, buffer_frames);
     }
     return hr;
 }
@@ -594,6 +730,61 @@ u32 ComCoreManager::audio_client_get_mix_format(Marshaler& m) {
     if (!written || m.write_ptr(out_ptr, mix).is_err()) {
         m_guest_task_memory->free(mix);
         (void)m.write_ptr(out_ptr, 0);
+        return com::E_POINTER;
+    }
+    return com::S_OK;
+}
+
+u32 ComCoreManager::audio_client_shared_period(Marshaler& m) {
+    const GuestAddr format = m.arg_ptr(1);
+    if (format == 0) return com::E_POINTER;
+    for (u32 slot = 2; slot <= 5; ++slot) {
+        if (m.arg_ptr(slot) == 0) return com::E_POINTER;
+    }
+    bool capture;
+    {
+        std::lock_guard lock(m_com_mutex);
+        const auto client = m_audio_clients.find(m.arg_ptr(0));
+        if (client == m_audio_clients.end()) return E_NOINTERFACE;
+        capture = client->second.capture;
+    }
+    StreamWaveFormat raw{};
+    audio::PcmFormat parsed{};
+    const auto verdict = capture
+        ? read_stream_format(m, format, raw, parsed, audio::kCaptureMaxChannels)
+        : read_stream_format(m, format, raw, parsed);
+    if (verdict == StreamFormatVerdict::Invalid) return com::E_INVALIDARG;
+    if (verdict == StreamFormatVerdict::Unsupported) return AUDCLNT_E_UNSUPPORTED_FORMAT;
+
+    if (capture) {
+        const auto device = capture_device_of(m.arg_ptr(0));
+        if (!device) return AUDCLNT_E_DEVICE_INVALIDATED;
+        const auto mix = capture_mix_format(*device);
+        if (parsed.sample_rate != mix.rate || parsed.channels != mix.channels)
+            return AUDCLNT_E_UNSUPPORTED_FORMAT;
+    } else if (!matches_mix_rate_and_channels(parsed)) {
+        return AUDCLNT_E_UNSUPPORTED_FORMAT;
+    }
+
+    // The software mixer and its event clock have one fixed 10 ms cadence.
+    const u32 frames = shared_engine_period_frames(parsed.sample_rate);
+    for (u32 slot = 2; slot <= 5; ++slot) {
+        if (m.write_u32(m.arg_ptr(slot), frames).is_err()) return com::E_POINTER;
+    }
+    return com::S_OK;
+}
+
+u32 ComCoreManager::audio_client_current_shared_period(Marshaler& m) {
+    const GuestAddr period = m.arg_ptr(2);
+    if (period == 0 || m.write_u32(period, 0).is_err()) return com::E_POINTER;
+    const GuestAddr format_out = m.arg_ptr(1);
+    const u32 hr = audio_client_get_mix_format(m);
+    if (hr != com::S_OK) return hr;
+    const GuestAddr format = m.read_ptr(format_out).value_or(0);
+    const auto rate = m.memory().read_u32(format + 4);
+    if (rate.is_err() || m.write_u32(period, shared_engine_period_frames(rate.value())).is_err()) {
+        m_guest_task_memory->free(format);
+        (void)m.write_ptr(format_out, 0);
         return com::E_POINTER;
     }
     return com::S_OK;
@@ -1057,7 +1248,7 @@ u32 ComCoreManager::audio_render_client_release_buffer(Marshaler& m) {
                         (locked_at - wait_start) * 1000.0, frames,
                         (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0);
     if ((flags & ~AUDCLNT_BUFFERFLAGS_SILENT) != 0) return com::E_INVALIDARG;
-    // Learn: releasing 0 frames is always permitted — it hands back an
+    // Learn: releasing 0 frames is always permitted -- it hands back an
     // unused packet (or is a no-op with none outstanding).
     if (frames == 0) {
         state.buffer_pending = false;
@@ -1073,17 +1264,12 @@ u32 ComCoreManager::audio_render_client_release_buffer(Marshaler& m) {
     if (!silent && source == nullptr) return com::E_POINTER;
     // Diagnostic capture of the exact committed guest stream, before the
     // host backend can alter timing or representation.
-    static const std::optional<std::string> dump_path =
-        []() -> std::optional<std::string> {
-        const char* path = std::getenv("VITREO_WASAPI_DUMP");
-        if (path == nullptr) return std::nullopt;
-        return std::string(path);
-    }();
-    if (dump_path.has_value()) {
+    const char* const dump_path = switches::com::wasapi_dump.c_str();
+    if (dump_path != nullptr) {
         static std::mutex dump_mutex;
         static FILE* dump = nullptr;
         std::lock_guard dump_lock(dump_mutex);
-        if (dump == nullptr) dump = std::fopen(dump_path->c_str(), "ab");
+        if (dump == nullptr) dump = std::fopen(dump_path, "ab");
         if (dump != nullptr) {
             // A SILENT packet is written as zeros so the dump's frame index
             // stays the committed stream's timeline.
@@ -1106,7 +1292,7 @@ u32 ComCoreManager::audio_render_client_release_buffer(Marshaler& m) {
                     static_cast<unsigned long long>(client->first),
                     state.format.sample_rate, state.format.channels,
                     state.format.bits_per_sample, state.format.float_samples ? 1 : 0,
-                    dump_path->c_str());
+                    dump_path);
             }
         }
     }
@@ -1120,4 +1306,4 @@ u32 ComCoreManager::audio_render_client_release_buffer(Marshaler& m) {
     return com::S_OK;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::ole32

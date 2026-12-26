@@ -8,18 +8,16 @@
 ///
 /// The guest and the host are the same architecture here, so unlike the 32-bit
 /// path (compat32.hpp) there is no mode switch, no LDT code segment and no far
-/// jump. Win64 reads its TEB through GS, while macOS keeps pthread TLS there.
-/// Native64 therefore translates guest GS memory operands to an LDT-derived
-/// FS carrier on dedicated `GuestTebThread`s.
-///
-/// Everything in this file therefore runs on such a thread and must stay
-/// libc-free. The stubs are hand-written assembly (native64_stubs.S) and the
-/// C++ here does nothing but read and write plain memory.
+/// jump. The assembly boundary sets GS to the Windows TEB and clears FS
+/// while executing guest code, then restores the host's thread-local state
+/// before C++ runs again.
 
 #include "core/cpu/x64/native64_layout.hpp"
 
 #include <vitreo/result.hpp>
 #include <vitreo/types.hpp>
+
+#include <atomic>
 
 namespace vitreo::cpu::x64 {
 
@@ -41,8 +39,6 @@ struct Native64Transfer {
     u64 fault_status;   ///< NTSTATUS, written by the Mach bridge
     u64 fault_address;
     u64 fault_write;
-    u64 repair_rdi;     ///< private scratch for native64_fs_repair
-    u64 repair_rip;
 
     /// The live transfer block inside @p teb_base.
     [[nodiscard]] static Native64Transfer* at(void* teb_base) noexcept {
@@ -64,13 +60,11 @@ static_assert(offsetof(Native64Transfer, fault_status) ==
               kN64FaultStatus - kN64BlockBegin);
 static_assert(offsetof(Native64Transfer, fault_write) ==
               kN64FaultWrite - kN64BlockBegin);
-static_assert(offsetof(Native64Transfer, repair_rip) ==
-              kN64RepairRip - kN64BlockBegin);
 
 /// Write the shared stub addresses into @p teb_base's transfer block.
 ///
 /// Must be called before the first enter() on a thread. The guest-side thunk
-/// stub reads kN64Collect through the FS carrier, so an unpublished TEB sends the first
+/// stub reads kN64Collect through GS, so an unpublished TEB sends the first
 /// import call to address zero.
 ///
 /// @param teb_base Host-writable pointer to the TEB. Under identity mapping
@@ -91,7 +85,7 @@ void publish_gs_hooks(void* teb_base) noexcept;
 
 /// Emit the native stub belonging at a thunk slot.
 ///
-/// `call qword ptr fs:[kN64Collect]` -- 8 bytes, exactly ThunkRegistry's
+/// `call qword ptr gs:[kN64Collect]` -- 8 bytes, exactly ThunkRegistry's
 /// STUB_SIZE, and thread-independent because FS selects the calling thread's
 /// own TEB. The return address the call pushes is the slot's dispatch gateway
 /// and therefore the thunk's identity, which is how the collector knows what
@@ -105,7 +99,7 @@ void emit_thunk_stub(u8* dest) noexcept;
 /// without crossing the generic host-thunk collector for every indirect call.
 void emit_guard_dispatch_stub(u8* dest) noexcept;
 
-/// Emit `mov eax, fs:[0x68]; ret` -- GetLastError, served entirely inside the
+/// Emit `mov eax, gs:[0x68]; ret` -- GetLastError, served entirely inside the
 /// guest thread.
 ///
 /// Win64 keeps the thread's last error in TEB.LastErrorValue at offset 0x68,
@@ -117,7 +111,7 @@ void emit_guard_dispatch_stub(u8* dest) noexcept;
 /// 16-byte thunk slot.
 void emit_get_last_error_stub(u8* dest) noexcept;
 
-/// Emit `mov fs:[0x68], ecx; ret` -- SetLastError, the write half of the pair.
+/// Emit `mov gs:[0x68], ecx; ret` -- SetLastError, the write half of the pair.
 void emit_set_last_error_stub(u8* dest) noexcept;
 
 /// Offset of TEB.LastErrorValue, the field both stubs touch.
@@ -128,7 +122,7 @@ inline constexpr u32 kTebLastErrorValue = 0x68;
 /// GetCurrentThreadId reports.
 inline constexpr u32 kTebClientIdThread = 0x48;
 
-/// Emit `mov eax, fs:[0x48]; ret` -- GetCurrentThreadId served in the guest
+/// Emit `mov eax, gs:[0x48]; ret` -- GetCurrentThreadId served in the guest
 /// thread. 9 bytes, inside the 16-byte thunk slot.
 void emit_get_current_thread_id_stub(u8* dest) noexcept;
 
@@ -156,12 +150,8 @@ usize emit_srw_release_exclusive_body(u8* dest, u64 gateway,
 /// The Mach bridge captures the faulting register file itself -- the faulting
 /// instruction never gets to run a stub -- writes it to the transfer block,
 /// and then points RIP here so the thread walks back out to its servicer.
-/// The bridge passes the thread's FS carrier selector in RDI.
+/// The bridge passes the guest TEB in RDI.
 [[nodiscard]] u64 fault_return_address() noexcept;
-
-/// Address of the libc-free trampoline used by the Mach exception bridge to
-/// reload a cleared FS carrier selector and retry the interrupted instruction.
-[[nodiscard]] u64 fs_repair_address() noexcept;
 
 /// Resolve a guest instruction address that must enter a Vitreo thunk when it
 /// executes -- ntdll's `int 2Eh` service entry -- to the in-region dispatch
@@ -179,25 +169,26 @@ using NativeServiceResolver = u64 (*)(u32 service_id) noexcept;
 void native64_set_service_resolver(NativeServiceResolver fn) noexcept;
 [[nodiscard]] u64 native64_service_gateway(u32 service_id) noexcept;
 
-/// If @p fault_rip is one of the FS/TEB validation sequences in an assembly
-/// boundary, return the instruction where that validation must be retried
-/// after FS repair. Otherwise return zero.
-[[nodiscard]] u64 fs_probe_resume_address(u64 fault_rip) noexcept;
-
 /// Size of the stub emit_thunk_stub() writes. Must fit ThunkRegistry::STUB_SIZE.
 [[nodiscard]] constexpr usize thunk_stub_size() noexcept { return 8; }
 
-/// Run guest code until it calls a thunk, returns to the sentinel, or faults.
-///
-/// Reads the guest register file from the calling thread's own TEB (through
-/// FS) and writes it back there, so there is no argument to pass and nothing
-/// thread-specific to look up.
-///
-/// @param fs_selector The thread's FS TEB carrier selector, reloaded on entry.
-///        It must be passed every time rather than set once per thread: an
-///        Reloading also makes the transfer boundary self-contained.
-///
-/// **Precondition: the calling thread must be a dedicated guest thread.**
-[[nodiscard]] Native64Exit enter(u16 fs_selector) noexcept;
+/// The current Darwin thread's kernel-managed TLS base, or zero on failure.
+[[nodiscard]] u64 current_gs_base() noexcept;
+
+/// Run a slice on a dedicated carrier and restore its host GS before return.
+[[nodiscard]] Native64Exit enter(u64 teb, u64 host_gs_base) noexcept;
+
+/// The host-owned word shared by the inline assembly and Mach receiver.
+/// Keep the values in sync with native64_stubs.S.
+enum class Native64Phase : u32 { Host = 0, Boundary = 1, Guest = 2 };
+using Native64PhaseWord = std::atomic<Native64Phase>;
+static_assert(Native64PhaseWord::is_always_lock_free &&
+              sizeof(Native64PhaseWord) == sizeof(u32));
+
+/// Enter a guest slice on the caller's host thread. Its Mach bridge must
+/// already be registered with @p phase. The original signal mask and host
+/// FS, GS and legacy FP state are restored before returning.
+[[nodiscard]] Native64Exit enter_inline(u64 teb, u64 host_gs_base,
+                                       Native64PhaseWord& phase) noexcept;
 
 } // namespace vitreo::cpu::x64

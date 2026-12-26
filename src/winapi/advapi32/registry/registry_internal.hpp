@@ -22,7 +22,7 @@ namespace vitreo {
 class GuestMemory;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
 
 /// VITREO_REGISTRY_LOG tracing, split by what the call shape is worth showing:
 /// an open reports the subkey it was given, a query also reports the value's
@@ -75,4 +75,4 @@ private:
     std::chrono::steady_clock::time_point t0_;
 };
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::advapi32

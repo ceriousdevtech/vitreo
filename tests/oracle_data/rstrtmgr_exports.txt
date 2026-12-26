@@ -1,0 +1,37 @@
+# RstrtMgr.dll export tables, llvm-objdump -p of winoracle C:\Windows\System32 and SysWOW64 (Windows 11 26100)
+## x64
+Export Table:
+ DLL name: RstrtMgr.DLL
+ Ordinal base: 1
+ Ordinal      RVA  Name
+       1   0xee40  RmAddFilter
+       2  0x1b350  RmCancelCurrentTask
+       3   0xf6e0  RmEndSession
+       4  0x1b3c0  RmGetFilterList
+       5  0x10bb0  RmGetList
+       6  0x1b450  RmJoinSession
+       7  0x10b00  RmRegisterResources
+       8  0x1b5a0  RmRemoveFilter
+       9  0x18930  RmReserveHeap
+      10   0xeee0  RmRestart
+      11   0xdb10  RmShutdown
+      12   0xffb0  RmStartSession
+## x86
+Export Table:
+ DLL name: RstrtMgr.DLL
+ Ordinal base: 1
+ Ordinal      RVA  Name
+       1   0xb890  RmAddFilter
+       2   0xb900  RmCancelCurrentTask
+       3   0xb960  RmEndSession
+       4   0xb9d0  RmGetFilterList
+       5   0xba40  RmGetList
+       6   0xbab0  RmJoinSession
+       7   0xbbc0  RmRegisterResources
+       8   0xbc30  RmRemoveFilter
+       9   0xbca0  RmReserveHeap
+      10   0xbdd0  RmRestart
+      11   0xbe30  RmShutdown
+      12   0xbe90  RmStartSession
+## x86 stack bytes of the undocumented RmReserveHeap (llvm-objdump -d of SysWOW64 RstrtMgr.dll, RVA 0xbca0..0xbdd0)
+RmReserveHeap x86 retl $0x4

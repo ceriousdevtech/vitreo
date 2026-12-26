@@ -15,6 +15,3 @@ exit=0xc0000005
 # never reaches RtlUserThreadStart's handler. Vitreo treats the unwindable
 # prefix as unhandled and calls the filter again (ret=1), then exits with the
 # same code. Do not "fix" that without a probe whose resume target unwinds.
-#
-# Vitreo before 2026-09-22: no filter call at all on x64 (only the 32-bit
-# dispatcher invoked it), so the first fault terminated the process silently.

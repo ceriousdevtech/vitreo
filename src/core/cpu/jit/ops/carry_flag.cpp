@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — CF lowering shared by the 32-bit and 64-bit paths:
+// Vitreo JIT -- CF lowering shared by the 32-bit and 64-bit paths:
 //              emit_lazy_cf_to_call_tmp (leave x86 CF in REG_CALL_TMP)
 //              and emit_carry_flag_control (CLC/STC/CMC).
 //
@@ -8,6 +8,7 @@
 // already out-of-line members called from other translation units.
 
 #include "../jit_helpers.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 
 #include <vitreo/diagnostics.hpp>
 
@@ -31,7 +32,7 @@ void JitCompiler::emit_lazy_cf_to_call_tmp() {
     // in the same order as the walk below, instead of ~90 words inline.
     // VITREO_JIT_INLINE_CF_DISPATCH=1 restores the inline walk.
     static const bool inline_dispatch =
-        std::getenv("VITREO_JIT_INLINE_CF_DISPATCH") != nullptr;
+        switches::core_jit::jit_inline_cf_dispatch.enabled();
     if (!inline_dispatch &&
         m_flags.incoming_nzcv != NzcvState::Sub &&
         m_flags.incoming_nzcv != NzcvState::Sub8 &&
@@ -46,7 +47,7 @@ void JitCompiler::emit_lazy_cf_to_call_tmp() {
         return;
     }
     // CLC/STC/CMC force CF without retiring a pending FlagOp. Honor that
-    // overlay before NZCV or the FlagOp fast paths — otherwise ADD;CLC;ADC
+    // overlay before NZCV or the FlagOp fast paths -- otherwise ADD;CLC;ADC
     // would recompute ADD's carry.
     emit(arm64::ldrb_uoff(REG_SCRATCH3, REG_CPU_STATE,
                           cf_overlay_offset()));
@@ -176,7 +177,7 @@ void JitCompiler::emit_lazy_cf_to_call_tmp() {
         //
         // Intel SDM Vol. 1 3.4.3.1 (CF): unsigned overflow. For ADD the
         // record is flag_src = b, flag_dst = r = a + b, and unsigned
-        // overflow is exactly r < b, so the whole formula is CMP + CSET —
+        // overflow is exactly r < b, so the whole formula is CMP + CSET --
         // the 32-bit arm reconstructs `a` first only because it predates
         // this identity being written down.
         case CarrySource::Add64:
@@ -326,7 +327,7 @@ void JitCompiler::emit_carry_flag_control(Opcode opcode) {
         emit(arm64::mov_x(0, REG_CPU_STATE));
         emit(arm64::ldr_x_uoff(
             16, REG_JIT_CTX, JIT_CTX_OFF_CAPTURE_CF >> 3));
-        emit_helper_blr();  // BLR X16 — W0 = current CF
+        emit_helper_blr();  // BLR X16 -- W0 = current CF
         emit(arm64::movz_w(REG_SCRATCH4, 1));
         emit(arm64::eor_w(0, 0, REG_SCRATCH4));
         emit(arm64::add_w_imm(REG_SCRATCH3, 0, 1));

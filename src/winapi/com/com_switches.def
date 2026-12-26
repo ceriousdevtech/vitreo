@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/winapi/com (ole32, oleaut32, combase, ...).
+// No include guard: this file is included several times with different
+// VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+VITREO_SWITCH(com_diag, "VITREO_COM_DIAG", Flag, Present, Off, FirstUse,
+              Or("/tmp/vitreo-com-diag"), User, NoEmitter,
+              "Log COM apartment and activation calls; the marker file enables "
+              "it for a store-launched guest that does not inherit the environment")
+// CoIncrementMTAUsage's line is gated on the variable alone: the marker file
+// has never enabled it.
+VITREO_SWITCH_VIEW(com_diag_env_only, "VITREO_COM_DIAG", Flag, Present, Off,
+                   FirstUse, NoMarker, User, NoEmitter,
+                   "Log CoIncrementMTAUsage (variable only, not the marker file)")
+VITREO_SWITCH(dshow_diag, "VITREO_DSHOW_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log every AddRef/Release on a DirectShow host object")
+// Read once per thunk-table registration, never latched.
+VITREO_SWITCH(wasapi_diag, "VITREO_WASAPI_DIAG", Flag, Present, Off, EveryCall,
+              NoMarker, User, NoEmitter,
+              "Wrap the WASAPI and MMDevice thunks to log their first calls")
+VITREO_SWITCH(wasapi_dump, "VITREO_WASAPI_DUMP", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Append every committed render packet to this file")

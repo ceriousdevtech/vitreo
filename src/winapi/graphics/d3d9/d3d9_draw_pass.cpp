@@ -11,9 +11,9 @@
 #include <algorithm>
 #include <array>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
-graphics::BackendTexture2D*
+::vitreo::graphics::BackendTexture2D*
 D3D9Manager::resolve_render_target_color(u32 surface_id,
                                          u32 back_buffer_surface) {
     if (surface_id == 0 || surface_id == back_buffer_surface) {
@@ -53,7 +53,13 @@ D3D9Manager::resolve_render_target_color(u32 surface_id,
     return texture_entry->texture->backend.get();
 }
 
-graphics::BackendTexture2D*
+bool D3D9Manager::back_buffer_depth_is_foreign(const DeviceState& state) {
+    if (!state.back_buffer_has_foreign_depth()) return false;
+    ComObject* ds = find(state.depth_stencil_surface, D3D9InterfaceId::Surface);
+    return ds != nullptr && ds->surface && ds->surface->depth_used_off_back_buffer;
+}
+
+::vitreo::graphics::BackendTexture2D*
 D3D9Manager::resolve_depth_attachment(DeviceState& state, u32 color_width,
                                       u32 color_height) {
     if (state.depth_stencil_surface == 0 || color_width == 0 ||
@@ -96,12 +102,12 @@ D3D9Manager::resolve_depth_attachment(DeviceState& state, u32 color_width,
         found->second->valid()) {
         return found->second.get();
     }
-    graphics::BackendTexture2DDesc desc{};
+    ::vitreo::graphics::BackendTexture2DDesc desc{};
     desc.width = color_width;
     desc.height = color_height;
     desc.mip_levels = 1;
     desc.array_size = 1;
-    desc.pixel_format = graphics::PixelFormat::D32Float_S8Uint;
+    desc.pixel_format = ::vitreo::graphics::PixelFormat::D32Float_S8Uint;
     desc.depth_stencil = true;
     auto scratch = m_backend->create_texture_2d(desc, nullptr, 0);
     if (!scratch || !scratch->valid()) {
@@ -109,7 +115,7 @@ D3D9Manager::resolve_depth_attachment(DeviceState& state, u32 color_width,
                      color_width, color_height);
         return nullptr;
     }
-    graphics::BackendTexture2D* raw = scratch.get();
+    ::vitreo::graphics::BackendTexture2D* raw = scratch.get();
     state.rt_depth_scratch[key] = std::move(scratch);
     return raw;
 }
@@ -140,7 +146,7 @@ bool D3D9Manager::ensure_draw_render_pass(DeviceState& state,
         return true;
     }
     // Clear/ColorFill transfer the open pass to the worker. begin_render_pass
-    // / create_render_pass_standalone wait_encoded — that wait stays on T1,
+    // / create_render_pass_standalone wait_encoded -- that wait stays on T1,
     // after the worker has recorded EndPass and the GPU clear.
     d3d9_cs_flush();
     if (snap.to_back_buffer) {
@@ -149,8 +155,8 @@ bool D3D9Manager::ensure_draw_render_pass(DeviceState& state,
         }
         const bool clear_depth = state.depth_pending_clear &&
                                  state.depth_pending_clear_back_buffer;
-        std::array<graphics::BackendTexture2D*,
-                   graphics::BACKEND_MAX_RENDER_TARGETS>
+        std::array<::vitreo::graphics::BackendTexture2D*,
+                   ::vitreo::graphics::BACKEND_MAX_RENDER_TARGETS>
             color_targets{};
         std::copy(snap.rt_colors.begin(), snap.rt_colors.end(),
                   color_targets.begin());
@@ -163,7 +169,7 @@ bool D3D9Manager::ensure_draw_render_pass(DeviceState& state,
             state.depth_pending_clear_back_buffer = false;
         }
     } else {
-        graphics::BackendRenderPassDesc pass_desc{};
+        ::vitreo::graphics::BackendRenderPassDesc pass_desc{};
         for (u32 slot = 0; slot < snap.rt_colors.size(); ++slot) {
             pass_desc.color_targets[slot] = snap.rt_colors[slot];
             pass_desc.color_slices[slot] = snap.rt_color_slices[slot];
@@ -198,4 +204,4 @@ void D3D9Manager::flush_render_pass(DeviceState& state) {
     state.render_pass_color = nullptr;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

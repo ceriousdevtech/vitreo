@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 /// @file dxil_bitcode.cpp
-/// @brief LLVM bitstream reader (LLVM docs/BitCodeFormat.rst, release 3.7).
+/// @brief LLVM bitstream reader (release 3.7).
 
 #include "dxil_bitcode.hpp"
 

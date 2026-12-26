@@ -7,10 +7,11 @@
 
 #include "crypt32.hpp"
 #include "winapi/system/crypt32/crypt32_internal.hpp"
+#include "winapi/system/winapi_system_switches.hpp"
 #include "x509_parse.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
 #include "ipc/ipc_gate.hpp"
 
@@ -33,14 +34,12 @@
 #include <CommonCrypto/CommonDigest.h>
 #endif
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline crypt32 {
 
 namespace {
 
 bool crypt32_diag_enabled() {
-    static const bool enabled =
-        std::getenv("VITREO_CRYPT32_DIAG") != nullptr;
-    return enabled;
+    return switches::winapi_system::crypt32_diag.enabled();
 }
 
 template <typename... Args>
@@ -171,7 +170,7 @@ u32 Crypt32Manager::crypt_install_oid_function_address(Marshaler& m) {
     // BOOL CryptInstallOIDFunctionAddress(
     //   HMODULE, DWORD dwEncodingType, LPCSTR pszFuncName,
     //   DWORD cFuncEntry, CRYPT_OID_FUNC_ENTRY *rgFuncEntry, DWORD dwFlags);
-    // Correct x86 stdcall cleanup is 24 bytes — the missing-export stub used
+    // Correct x86 stdcall cleanup is 24 bytes -- the missing-export stub used
     // 0 and left the caller with a corrupted stack (AV near 0x2a).
     const u32 encoding = static_cast<u32>(m.arg(1));
     const GuestAddr name_ptr = m.arg_ptr(2);
@@ -252,7 +251,7 @@ u32 Crypt32Manager::crypt_get_oid_function_address(Marshaler& m) {
     //   DWORD dwEncodingType, LPCSTR pszOID, DWORD dwFlags,
     //   void** ppvFuncAddr, HCRYPTOIDFUNCADDR* phFuncAddr)
     // Learn: fails with ERROR_FILE_NOT_FOUND when no function is installed for
-    // that OID — the outcome for every OID nothing registered here.
+    // that OID -- the outcome for every OID nothing registered here.
     const u32 func_set = static_cast<u32>(m.arg(0));
     const u32 encoding = static_cast<u32>(m.arg(1));
     const std::string oid = decode_oid_argument(m, m.arg_ptr(2));
@@ -383,6 +382,10 @@ void crypt32::impl_CryptBinaryToStringA(Marshaler& m, Crypt32Manager& mgr) {
     m.set_return(mgr.crypt_binary_to_string_a(m));
 }
 
+void crypt32::impl_CryptBinaryToStringW(Marshaler& m, Crypt32Manager& mgr) {
+    m.set_return(mgr.crypt_binary_to_string_w(m));
+}
+
 void crypt32::impl_CryptDecodeObjectEx(Marshaler& m, Crypt32Manager& mgr) {
     m.set_return(mgr.crypt_decode_object_ex(m));
 }
@@ -392,7 +395,7 @@ void crypt32::impl_CertFindExtension(Marshaler& m, Crypt32Manager& mgr) {
 }
 
 void crypt32::impl_CryptEncodeObjectEx(Marshaler& m, Crypt32Manager& mgr) {
-    m.set_return(mgr.crypt_encode_object_ex());
+    m.set_return(mgr.crypt_encode_object_ex(m));
 }
 
 void crypt32::impl_PFXImportCertStore(Marshaler& m, Crypt32Manager& mgr) {
@@ -415,4 +418,4 @@ void crypt32::impl_CertCreateCertificateContext(Marshaler& m, Crypt32Manager& mg
 }
 
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::crypt32

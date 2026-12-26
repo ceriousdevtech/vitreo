@@ -1,0 +1,7 @@
+WriteFile(write end, 0) -> 1 cnt=0 gle=0
+PeekNamedPipe(read end, 0) -> 1 cnt=0 avail=0 gle=0
+PeekNamedPipe(write end, 0) -> 0 gle=5
+WriteFile(read end, 0) -> 0 cnt=0 gle=5
+spawn -> 204
+parent read -> 16 [hello from child]
+child write fd 4 -> 16 gle=183

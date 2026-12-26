@@ -1,6 +1,6 @@
 #pragma once
 
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 
 #include <array>
 #include <charconv>
@@ -17,11 +17,12 @@ namespace vitreo::runtime {
 // This does not import an object: its owning manager still validates/imports
 // the complete record and publishes the handle only after successful import.
 inline std::optional<std::vector<winapi::Handle>> inherited_handle_values(
-    std::string_view pipes, std::string_view sync, std::string_view mappings) {
+    std::string_view pipes, std::string_view sync, std::string_view mappings,
+    std::string_view jobs = {}) {
     std::vector<winapi::Handle> values;
     std::unordered_set<winapi::Handle> seen;
-    const std::array streams{pipes, sync, mappings};
-    const std::array<std::string_view, 3> kinds{"FNA", "IEP", "M"};
+    const std::array streams{pipes, sync, mappings, jobs};
+    const std::array<std::string_view, 4> kinds{"FNA", "IEP", "M", "J"};
     for (usize family = 0; family < streams.size(); ++family) {
         auto records = streams[family];
         while (!records.empty()) {

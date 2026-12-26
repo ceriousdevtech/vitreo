@@ -60,7 +60,7 @@ inline DD dd_div(DD a, DD b) noexcept {
 inline double dd_to_double(DD a) noexcept { return a.hi + a.lo; }
 
 // pi/2 split across three doubles: ~159 bits. The third limb is what keeps
-// the reduction honest once n gets into the hundreds.
+// the reduction accurate once n gets into the hundreds.
 constexpr double kPio2Hi  = 1.5707963267948966e+00;
 constexpr double kPio2Mid = 6.123233995736766e-17;
 constexpr double kPio2Lo  = -1.4973849048591698e-33;

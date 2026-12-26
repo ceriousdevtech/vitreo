@@ -10,7 +10,7 @@
 /// hand-built fixture would keep passing after the decoder changed which
 /// operand shape it emits for a form.
 ///
-/// Every accepted block is asserted to pass `verify()` — `jit_ir.cpp`'s
+/// Every accepted block is asserted to pass `verify()` -- `jit_ir.cpp`'s
 /// verifier is the correctness boundary, so "the frontend produced something"
 /// is not a result until the verifier agrees. Semantics that the verifier
 /// cannot see (which lazy flag record a node names, whether a compare wrote
@@ -21,11 +21,13 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
 #include "core/cpu/decode/decoder.hpp"
 #include "core/cpu/jit/ir/ir_frontend.hpp"
+#include "core/cpu/jit/ir/ir_frontend_internal.hpp"
 #include "core/cpu/jit/ir/ir_passes.hpp"
 #include "core/cpu/jit/ir/jit_ir.hpp"
 
@@ -93,6 +95,142 @@ void expect_declined(const std::vector<u8>& bytes, DeclineReason reason,
 // =============================================================================
 // Accepted forms
 // =============================================================================
+
+// NASM bits 64: mov eax,[rbx+8] / add eax,777 / jnz near $+512 /
+// mov r8,rdx / mov r9,rax / mov r10,rdx / ret.
+// tools/oracle_probe/noncanonical_branch_probe.expected: a taken Jcc to
+// a noncanonical target faults at the branch. Keep the frontend decline.
+TEST(IrFrontend, DecodedPlanRechecksTargetAndPrefixAfterWarmup) {
+    auto trace = decode_all(
+        {0x8b, 0x43, 0x08, 0x05, 0x09, 0x03, 0x00, 0x00,
+         0x0f, 0x85, 0xfa, 0x01, 0x00, 0x00, 0x49, 0x89,
+         0xd0, 0x49, 0x89, 0xc1, 0x49, 0x89, 0xd2, 0xc3},
+        DecodeMode::Mode64);
+    ASSERT_EQ(trace.insns.size(), 7u);
+    const auto compile_at = [&](u64 pc) {
+        auto rips = trace.rips;
+        for (auto& rip : rips) rip += pc - kEntry;
+        IrBlock block;
+        return build_block(trace.insns.data(), rips.data(), static_cast<u32>(rips.size()),
+                           pc, true, true, block, nullptr, 0xffff, nullptr,
+                           /*reuse_decoded=*/true);
+    };
+    for (unsigned i = 0; i < 3; ++i)
+        ASSERT_TRUE(compile_at(kEntry + 64 * i).ok);
+    // Same bytes, but only the taken destination crosses the canonical limit.
+    EXPECT_FALSE(compile_at((u64{1} << 47) - 128).ok);
+    trace.insns[0].prefixes.lock = true;
+    EXPECT_FALSE(compile_at(kEntry).ok);
+    trace.insns[0].prefixes.lock = false;
+    ASSERT_TRUE(compile_at(kEntry).ok);
+    // The same bytes but for the displacement, which now skips one MOV: the
+    // plan has no join to replay.
+    trace.insns[2].operands[0].imm = trace.insns[3].length;
+    IrBlock joined;
+    ASSERT_TRUE(build_block(trace.insns.data(), trace.rips.data(),
+                            static_cast<u32>(trace.rips.size()), kEntry, true, true,
+                            joined, nullptr, 0xffff, nullptr, /*reuse_decoded=*/true).ok);
+    EXPECT_EQ(std::count_if(joined.insts.begin(), joined.insts.end(),
+                            [](const Inst& in) { return in.op == Op::Join; }), 1);
+}
+
+// cmp ecx,edx ; jl +2 ; mov eax,ecx ; <after>
+IrBlock block_with_join(std::initializer_list<u8> after) {
+    std::vector<u8> code{0x39, 0xD1, 0x7C, 0x02, 0x89, 0xC8};
+    code.insert(code.end(), after);
+    const auto trace = decode_all(code, DecodeMode::Mode64);
+    IrBlock block;
+    EXPECT_TRUE(build_block(trace.insns.data(), trace.rips.data(),
+                            static_cast<u32>(trace.rips.size()), kEntry, true, true,
+                            block, nullptr).ok);
+    return block;
+}
+
+// A branch to a later instruction of the trace stays in the block.
+TEST(IrFrontend, ForwardBranchInsideTheTraceEndsAtAJoin) {
+    const IrBlock block = block_with_join({0x0F, 0x9C, 0xC1, 0xC3});   // setl cl ; ret
+    const auto branch = std::find_if(block.insts.begin(), block.insts.end(),
+        [](const Inst& in) { return in.op == Op::CondExit; });
+    const auto join = std::find_if(block.insts.begin(), block.insts.end(),
+        [](const Inst& in) { return in.op == Op::Join; });
+    ASSERT_NE(branch, block.insts.end());
+    ASSERT_NE(join, block.insts.end());
+    EXPECT_TRUE(branch->branch.internal);
+    EXPECT_EQ(branch->branch.target, kEntry + 6);
+    EXPECT_EQ(join->guest_rip, kEntry + 6);
+    EXPECT_EQ(join->operand_count, 1);
+}
+
+// Flags the code after a join redefines are published on neither edge; flags
+// it reads are.
+TEST(IrFrontend, JoinKeepsOnlyLiveFlags) {
+    struct Case { const char* name; std::initializer_list<u8> after; bool live; };
+    for (const Case& c : {
+             Case{"setl cl ; ret", {0x0F, 0x9C, 0xC1, 0xC3}, true},
+             Case{"add eax,ecx ; ret", {0x01, 0xC8, 0xC3}, false},
+             Case{"inc eax ; ret", {0xFF, 0xC0, 0xC3}, true},
+             Case{"mov eax,[rcx] ; add eax,ecx ; ret", {0x8B, 0x01, 0x01, 0xC8, 0xC3}, true},
+             Case{"ret", {0xC3}, true}}) {
+        SCOPED_TRACE(c.name);
+        IrBlock block = block_with_join(c.after);
+        run_passes(block, true);
+        std::string why;
+        ASSERT_TRUE(verify(block, &why)) << why;
+        for (const Inst& in : block.insts) {
+            if (in.op == Op::Join) EXPECT_EQ(in.operand_count, c.live ? 1 : 0);
+            if (in.op == Op::CondExit) EXPECT_EQ(in.branch.flags_dead, !c.live);
+        }
+    }
+}
+
+// A value from before a join exists on one edge only.
+TEST(IrFrontend, VerifierRefusesAValueCarriedOverAJoin) {
+    IrBlock block = block_with_join({0x01, 0xC8, 0xC3});   // add eax,ecx ; ret
+    ValueId early = kInvalidValue;
+    bool past_join = false;
+    for (Inst& in : block.insts) {
+        if (in.op == Op::GprRead && !past_join && early == kInvalidValue) early = in.result;
+        past_join |= in.op == Op::Join;
+        if (!past_join || in.op != Op::Add) continue;
+        in.operands[0] = vitreo::cpu::jit::ir::Operand::value(early, in.operands[0].type);
+        break;
+    }
+    ASSERT_NE(early, kInvalidValue);
+    std::string why;
+    EXPECT_FALSE(verify(block, &why));
+    EXPECT_NE(why.find("only one edge"), std::string::npos) << why;
+}
+
+// NASM bits 64, same guarded call as SharedBodyGuardedCallResumesAtArgumentSetup.
+// Changing just the displacement keeps the plan key. The skipped MOV and CALL
+// must not replay as empty instructions when the guard no longer skips them.
+TEST(IrFrontend, DecodedPlanRechecksSkippedCallBoundaries) {
+    auto trace = decode_all(
+        {0x55, 0x48, 0x89, 0xe5, 0x48, 0x39, 0xd9, 0x75, 0x0a, 0xb8, 0x2f, 0x00,
+         0x00, 0x00, 0xe8, 0xfb, 0x01, 0x00, 0x00, 0x48, 0xba, 0x20, 0x00, 0x00,
+         0x80, 0x01, 0x00, 0x00, 0x00, 0x8b, 0x02, 0x05, 0x09, 0x03, 0x00, 0x00,
+         0x85, 0xc0, 0x5d, 0xc3}, DecodeMode::Mode64);
+    ASSERT_EQ(trace.insns.size(), 12u);
+    const auto compile = [&](bool reuse, IrBlock& out) {
+        return build_block(trace.insns.data(), trace.rips.data(),
+                           static_cast<u32>(trace.insns.size()), kEntry,
+                           true, true, out, nullptr, 0xffff, nullptr, reuse);
+    };
+    IrBlock cached, ordinary;
+    for (int i = 0; i < 4; ++i) ASSERT_TRUE(compile(true, cached).ok);
+    ASSERT_TRUE(compile(false, ordinary).ok);
+    EXPECT_EQ(cached.insts, ordinary.insts);
+    trace.insns[3].operands[0].imm = 0;
+    EXPECT_FALSE(compile(true, cached).ok);
+    EXPECT_FALSE(compile(false, ordinary).ok);
+    // Outside the trace the branch cannot hide a missing CALL.
+    trace.insns[3].operands[0].imm = 64;
+    const auto expected = compile(false, ordinary);
+    const auto actual = compile(true, cached);
+    EXPECT_EQ(actual.ok, expected.ok);
+    EXPECT_EQ(actual.reason, expected.reason);
+    EXPECT_EQ(cached.insts, ordinary.insts);
+}
 
 // 01 c8  add eax, ecx
 TEST(IrFrontend, AddRegRegBuildsAndVerifies) {
@@ -222,7 +360,7 @@ TEST(IrFrontend, MultiInstructionBlockVerifies) {
 }
 
 // =============================================================================
-// Declines — the reason is part of the contract
+// Declines -- the reason is part of the contract
 // =============================================================================
 
 TEST(IrFrontend, EmptyBlockDeclines) {
@@ -317,10 +455,24 @@ TEST(IrFrontend, SixtyFourBitNarrowMemoryAluStoresBeforePublishingFlags) {
     EXPECT_EQ(text.find("gpr.write"), std::string::npos) << text;
 }
 
-// f0 48 01 08  lock add [rax], rcx -- LOCK still declines on the prefix in
-// long mode: the atomic ordering is not modelled here either.
-TEST(IrFrontend, SixtyFourBitLockedReadModifyWriteDeclines) {
-    expect_declined({0xF0, 0x48, 0x01, 0x08}, DeclineReason::UnsupportedPrefix,
+// f0 48 01 08  lock add [rax], rcx -- one indivisible access, and the flags of
+// the addition after it: a fault has committed nothing.
+TEST(IrFrontend, SixtyFourBitLockedAddIsOneAtomicAccess) {
+    const Built built = build({0xF0, 0x48, 0x01, 0x08}, DecodeMode::Mode64);
+    ASSERT_TRUE(built.result.ok) << decline_reason_name(built.result.reason);
+    const std::string text = print(built.block);
+    const usize atomic_at = text.find("atomic");
+    const usize flags_at = text.find("defflags");
+    ASSERT_NE(atomic_at, std::string::npos) << text;
+    ASSERT_NE(flags_at, std::string::npos) << text;
+    EXPECT_LT(atomic_at, flags_at) << text;
+    EXPECT_EQ(text.find("store "), std::string::npos) << text;
+    EXPECT_EQ(text.find("load "), std::string::npos) << text;
+}
+
+// f0 48 11 08  lock adc [rax], rcx -- it consumes CF: no single host atomic.
+TEST(IrFrontend, SixtyFourBitLockedAdcDeclines) {
+    expect_declined({0xF0, 0x48, 0x11, 0x08}, DeclineReason::UnsupportedPrefix,
                     DecodeMode::Mode64);
 }
 
@@ -417,7 +569,7 @@ TEST(IrFrontend, IncBuildsACfMergeFromBlockInputFlags) {
 }
 
 // With a flag definition earlier in the block, the merge names THAT value
-// rather than the block input — no `flags.in` is emitted at all.
+// rather than the block input -- no `flags.in` is emitted at all.
 TEST(IrFrontend, IncMergesFromAnEarlierDefinitionWhenThereIsOne) {
     const Built built = build({0x01, 0xC8, 0x40});  // add eax,ecx ; inc eax
     ASSERT_TRUE(built.result.ok) << decline_reason_name(built.result.reason);
@@ -442,7 +594,7 @@ TEST(IrFrontend, ImmediateShiftIsAccepted) {
 }
 
 // A CL-count shift still declines: the count is a runtime value that may be
-// ZERO, and a zero-count shift modifies no flags at all — so it cannot be
+// ZERO, and a zero-count shift modifies no flags at all -- so it cannot be
 // lowered as a full-flag writer without a branch this frontend does not build.
 TEST(IrFrontend, ClCountShiftStillDeclines) {
     expect_declined({0xD3, 0xE0}, DeclineReason::UnsupportedOpcode);
@@ -488,7 +640,7 @@ TEST(IrFrontend, ReturnBuildsAnIndirectTerminator) {
     ASSERT_TRUE(built.result.ok) << decline_reason_name(built.result.reason);
     const std::string text = print(built.block);
     EXPECT_NE(text.find("jmp.indirect"), std::string::npos) << text;
-    // ESP must be committed BEFORE the branch: the pop retires whether or not
+    // ESP must be committed before the branch: the pop retires whether or not
     // the target is reachable.
     EXPECT_NE(text.find("gpr.write esp"), std::string::npos) << text;
 }
@@ -498,7 +650,7 @@ TEST(IrFrontend, CallPushesTheReturnAddressThenBranches) {
     const Built built = build({0xE8, 0x10, 0x00, 0x00, 0x00});
     ASSERT_TRUE(built.result.ok) << decline_reason_name(built.result.reason);
     const std::string text = print(built.block);
-    // Return address is the instruction AFTER the call.
+    // Return address is the instruction after the call.
     EXPECT_NE(text.find("const 0x401005"), std::string::npos) << text;
     EXPECT_NE(text.find("target=0x401015"), std::string::npos) << text;
 
@@ -575,7 +727,7 @@ TEST(IrFrontend, DeclineNamesTheOffendingInstructionIndex) {
     const Built built = build({
         0x01, 0xC8,        // 0: add eax, ecx     (accepted)
         0x31, 0xD2,        // 1: xor edx, edx     (accepted)
-        0xD3, 0xE0,        // 2: shl eax, cl     (declined — runtime count)
+        0xD3, 0xE0,        // 2: shl eax, cl     (declined -- runtime count)
     });
     EXPECT_FALSE(built.result.ok);
     EXPECT_EQ(built.result.reason, DeclineReason::UnsupportedOpcode);
@@ -607,7 +759,7 @@ TEST(IrFrontend, DeclineReasonNamesAreAllDistinct) {
 // that a flag record may still need to read. NEG is the case that bites: its
 // `Neg32` record reconstructs flags from the ORIGINAL destination, which is
 // exactly the register being written. The flag definition must therefore be
-// emitted BEFORE the register write.
+// emitted before the register write.
 //
 // This was a real wrong-flags bug, found by comparing materialized RFLAGS on
 // asymmetric operands; an ADD-shaped corpus cannot see it, because ADD's flag
@@ -655,7 +807,7 @@ TEST(IrFrontend, LongModeIndexedMemoryAcceptedPartialWidthsDecline) {
     // Both are narrow register-to-register MOVs, and both are PARTIAL writes:
     // the IR must carry a narrow gpr.write, not a full-width one that would
     // zero the bits x86 preserves. `mov al, spl` is only expressible at all
-    // because the high bytes have their own index space — under the old
+    // because the high bytes have their own index space -- under the old
     // encoding its REX source would have read as AH.
     for (const std::vector<u8>& bytes : {std::vector<u8>{0x40, 0x88, 0xE0},
                                          std::vector<u8>{0x66, 0x89, 0xC8}}) {
@@ -671,7 +823,7 @@ TEST(IrFrontend, LongModeIndexedMemoryAcceptedPartialWidthsDecline) {
 }
 
 // C0 /0 ib: rol r/m8, imm8 -- a PARTIAL flag writer. It must move CF and OF
-// through the overlay and publish NO record, because a record replaces the
+// through the overlay and publish no record, because a record replaces the
 // whole flag state and ZF/SF/PF/AF have to survive from the previous
 // instruction.
 TEST(IrFrontend, RotateForcesCarryWithoutPublishingARecord) {
@@ -694,24 +846,11 @@ TEST(IrFrontend, LongModeRemainingPartialWidthFormsStillDecline) {
     // 8E /r: mov ss, ax -- segment-register MOVs need descriptor semantics.
     expect_declined({0x8E, 0xD0}, DeclineReason::UnsupportedOpcode,
                     DecodeMode::Mode64);
-    // 48 D3 /4: shl r/m64, cl. The by-CL shifts publish a record whose count
-    // is a runtime value, and the record packs it as `(count << 32) | result`
-    // -- which a 64-bit result fills. The immediate and by-1 64-bit shifts are
-    // implemented; they carry the count in the opcode instead.
-    expect_declined({0x48, 0xD3, 0xE1}, DeclineReason::UnsupportedOpcode,
-                    DecodeMode::Mode64);
     // 48 11 /r: adc r/m64, r64. A 64-bit source fills the record's payload
     // word, leaving nowhere for the carry-in that `flag_src` has to pack
     // alongside it -- which is why `Adc64`/`Sbb64` do not exist. The 8-, 16-
     // and 32-bit forms are implemented.
     expect_declined({0x48, 0x11, 0xC8}, DeclineReason::UnsupportedOpcode,
-                    DecodeMode::Mode64);
-    // 0F B0 /r with a MEMORY operand: cmpxchg [rcx], al. Intel SDM Vol. 2
-    // CMPXCHG writes DEST on BOTH paths, so the not-equal path stores too, and
-    // the reference probes write permission before doing anything. That is a
-    // memory contract rather than an arithmetic one; the register forms are
-    // implemented.
-    expect_declined({0x0F, 0xB0, 0x01}, DeclineReason::UnsupportedOperand,
                     DecodeMode::Mode64);
     // 66 0F A5 /r: shld r/m16, r16, cl. The count is a runtime value, and a
     // 16-bit double shift by 16 or more is architecturally UNDEFINED -- the
@@ -720,18 +859,9 @@ TEST(IrFrontend, LongModeRemainingPartialWidthFormsStillDecline) {
     // CL forms stay open while every immediate form is implemented.
     expect_declined({0x66, 0x0F, 0xA5, 0xC1}, DeclineReason::UnsupportedOpcode,
                     DecodeMode::Mode64);
-    // 86 /r with a MEMORY operand: xchg [rcx], al. Intel SDM Vol. 2 XCHG --
-    // a memory operand is locked "regardless of the presence or absence of the
-    // LOCK prefix", so the tier that owns the lock protocol keeps it. The
-    // register forms are implemented.
-    expect_declined({0x86, 0x01}, DeclineReason::UnsupportedOperand,
-                    DecodeMode::Mode64);
-    // 0F C0 /r with a memory operand: xadd [rcx], al. Not locked without the
-    // prefix, but the reference publishes its flags and writes its register
-    // operand BEFORE the store, so a faulting store leaves both behind --
-    // which contradicts the fault invariant every other memory form here is
-    // built on. The register forms are implemented.
-    expect_declined({0x0F, 0xC0, 0x01}, DeclineReason::UnsupportedOperand,
+    // 0F BA /4 with a memory operand and a bit offset past it: the manual
+    // leaves such an immediate to the assembler (Intel SDM Vol. 2A BT).
+    expect_declined({0x0F, 0xBA, 0x21, 0x20}, DeclineReason::UnsupportedOperand,
                     DecodeMode::Mode64);
 }
 
@@ -748,8 +878,65 @@ TEST(IrFrontend, LongModeRemainingStackFormsStillDecline) {
     expect_declined({0xC8, 0x10, 0x00, 0x02}, DeclineReason::UnsupportedOperand,
                     DecodeMode::Mode64);
     // 8F /0 with a memory operand: `pop qword [rax]`. The effective address is
-    // computed AFTER the stack increment has been committed, so `pop [rsp+8]`
+    // computed after the stack increment has been committed, so `pop [rsp+8]`
     // does not address what it appears to. The register forms are implemented.
     expect_declined({0x8F, 0x00}, DeclineReason::UnsupportedOperand,
                     DecodeMode::Mode64);
+}
+
+// NASM bits 64. An untaken skip resumes at MOV EAX,47. The faulting
+// load after ADD must recover the current literal at the relocated PC.
+TEST(IrFrontend, RelocatedReturnTraceMatchesFreshFlagsAndColdTargets) {
+    auto trace = decode_all({0x55, 0x48, 0x89, 0xe5, 0x48, 0x39, 0xd9, 0x75, 0xa,  0xb8, 0x2f,
+                             0x0,  0x0,  0x0,  0xe8, 0xfb, 0x1,  0x0,  0x0,  0x48, 0xba, 0x20,
+                             0x0,  0x0,  0x80, 0x1,  0x0,  0x0,  0x0,  0x8b, 0x2,  0x5,  0x9,
+                             0x3,  0x0,  0x0,  0x8b, 0xb,  0x85, 0xc9, 0x5d, 0xc3},
+                            DecodeMode::Mode64);
+    ASSERT_EQ(trace.insns.size(), 13u);
+    const auto build_at = [&](u64 pc, bool reuse, bool recovery, IrBlock& out) {
+        auto rips = trace.rips;
+        for (auto& rip : rips)
+            rip += pc - kEntry;
+        return build_block(trace.insns.data(), rips.data(), static_cast<u32>(rips.size()), pc, true,
+                           recovery, out, nullptr, 0xffff, nullptr, reuse);
+    };
+    IrBlock cached, ordinary;
+    ASSERT_TRUE(build_at(kEntry, true, true, cached).ok);
+    const auto compare = [&](u64 pc, bool recovery) {
+        const auto expected = build_at(pc, false, recovery, ordinary);
+        const auto actual = build_at(pc, true, recovery, cached);
+        ASSERT_EQ(actual.ok, expected.ok);
+        ASSERT_EQ(actual.reason, expected.reason);
+        ASSERT_EQ(actual.insn_index, expected.insn_index);
+        if (!actual.ok) return;
+        ASSERT_EQ(cached.insts, ordinary.insts);
+        ASSERT_EQ(cached.next_value, ordinary.next_value);
+        ASSERT_EQ(cached.flag_recovery.size(), ordinary.flag_recovery.size());
+        for (usize i = 0; i < ordinary.flag_recovery.size(); ++i) {
+            const auto& a = cached.flag_recovery[i];
+            const auto& b = ordinary.flag_recovery[i];
+            EXPECT_EQ(a.def_rip, b.def_rip);
+            EXPECT_EQ(a.first_rip, b.first_rip);
+            EXPECT_EQ(a.last_rip, b.last_rip);
+            EXPECT_EQ(a.src_imm, b.src_imm);
+            EXPECT_EQ(a.dst_imm, b.dst_imm);
+            EXPECT_EQ(a.flag_op, b.flag_op);
+        }
+    };
+    const auto hits = verified_return_replays();
+    for (u32 imm : {0u, 1u, 0x7fffffffu, 0xffffffffu}) {
+        auto& literal = trace.insns[8];
+        literal.operands[literal.operand_count - 1].imm = imm;
+        trace.insns[6].operands[1].imm = 0x170000000ULL + imm;
+        trace.insns[5].operands[0].imm = imm;
+        compare(kEntry + 256 + imm, true);
+    }
+    if (!stats::enabled()) EXPECT_GT(verified_return_replays(), hits);
+    compare(kEntry + 64, false);
+    compare(kEntry + 128, true);
+    trace.insns[3].operands[0].imm = 0;
+    EXPECT_FALSE(build_at(kEntry, true, true, cached).ok);
+    trace.insns[3].operands[0].imm = 10;
+    trace.insns[0].prefixes.lock = true;
+    compare(kEntry, true);
 }

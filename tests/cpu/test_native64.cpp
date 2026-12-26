@@ -17,10 +17,15 @@
 
 #include "core/cpu/x64/native64.hpp"
 #include "core/cpu/x64/segment_override_rewrite.hpp"
+#include "core/cpu/x64/x64_exception_bridge.hpp"
 #include "core/cpu/x64/x64_guest_thread.hpp"
 
+#include <signal.h>
 #include <sys/mman.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
+#include <cstdio>
 #include <cstring>
 #include <vector>
 
@@ -184,16 +189,11 @@ void* map_fixed(u64 addr, u64 size, int prot) {
 ///
 /// The `ret` returns to whatever the host pushed as the guest's return
 /// address, which is the sentinel stub.
-void assemble_guest(u8* code, bool clear_fs_mid_guest = false) {
+void assemble_guest(u8* code) {
     usize n = 0;
     auto emit = [&](std::initializer_list<u8> bytes) {
         for (const u8 b : bytes) code[n++] = b;
     };
-    if (clear_fs_mid_guest) {
-        // xor eax,eax / mov fs,ax. The next carrier access is
-        // the import thunk below, so only the Mach bridge can recover it.
-        emit({0x31, 0xC0, 0x8E, 0xE0});
-    }
     emit({0x48, 0xC7, 0xC0, 0x11, 0x11, 0x00, 0x00});  // mov rax, 0x1111
     emit({0x48, 0xC7, 0xC1, 0x22, 0x22, 0x00, 0x00});  // mov rcx, 0x2222
 
@@ -212,15 +212,6 @@ void assemble_guest(u8* code, bool clear_fs_mid_guest = false) {
     emit_thunk_stub(code + 0x100);
 }
 
-/// Guest driver that deliberately nulls GS before every entry.
-///
-/// This is not a contrived state: an LDT-derived GS base does not survive a
-/// kernel transition, and the kernel restores the null selector silently. The
-/// entry stub must therefore reload GS itself. Nulling it on purpose is the
-/// only way to prove it does -- with the reload removed, the stub reads its
-/// register file out of low memory, loads all zeros and jumps to address 0.
-void guest_body_null_gs(GuestHostHop& hop, void* user);
-
 /// Shared between the guest thread and the test.
 struct Ctl {
     volatile u64 entries{0};
@@ -232,28 +223,12 @@ struct Ctl {
 /// Guest-side driver. LIBC-FREE.
 void guest_body(GuestHostHop& hop, void* user) {
     auto* ctl = static_cast<Ctl*>(user);
-    u16 fs = 0;
-    __asm__ volatile("movw %%fs, %0" : "=r"(fs));
+    const u64 host_gs = current_gs_base();
     for (u64 i = 0; i < ctl->max_iters && !ctl->stop; ++i) {
-        const Native64Exit why = enter(fs);
+        const Native64Exit why = enter(kTebAddr, host_gs);
         ctl->entries = i + 1;
         ctl->last_reason = static_cast<u64>(why);
         hop.guest_request();   // host inspects and edits the transfer block
-    }
-}
-
-void guest_body_null_gs(GuestHostHop& hop, void* user) {
-    auto* ctl = static_cast<Ctl*>(user);
-    u16 fs = 0;
-    __asm__ volatile("movw %%fs, %0" : "=r"(fs));
-    for (u64 i = 0; i < ctl->max_iters && !ctl->stop; ++i) {
-        // Exactly what a kernel transition leaves behind.
-        __asm__ volatile("xorl %%eax, %%eax\n\tmovw %%ax, %%fs"
-                         ::: "eax", "memory");
-        const Native64Exit why = enter(fs);
-        ctl->entries = i + 1;
-        ctl->last_reason = static_cast<u64>(why);
-        hop.guest_request();
     }
 }
 
@@ -265,7 +240,7 @@ protected:
         teb_ = static_cast<u8*>(
             map_fixed(kTebAddr, kN64RequiredTebSize, PROT_READ | PROT_WRITE));
         ASSERT_NE(teb_, nullptr) << "no TEB mapping below 4GB";
-        // NT_TIB.Self -- the stubs and enter() both recover the TEB from it.
+        // NT_TIB.Self, which the guest probes through GS.
         std::memcpy(teb_ + 0x30, &kTebAddr, sizeof(kTebAddr));
 
         code_ = static_cast<u8*>(map_fixed(kCodeAddr, 0x1000,
@@ -302,6 +277,120 @@ protected:
     u8* stack_{nullptr};
     Native64Transfer* xfer_{nullptr};
 };
+
+TEST_F(Native64Test, InlineBoundaryPreservesHostAndRoutesOnlyGuestFaults) {
+    ASSERT_EQ(mprotect(code_, 0x1000, PROT_READ | PROT_WRITE), 0);
+    const u8 dirty_return[] = {
+        0xD9, 0x39,                    // fnstcw [rcx]
+        0x0F, 0xAE, 0x59, 0x04,        // stmxcsr [rcx+4]
+        0xD9, 0x69, 0x08,              // fldcw [rcx+8]
+        0x0F, 0xAE, 0x51, 0x0C,        // ldmxcsr [rcx+12]
+        0xFD,                          // std
+        0xC3,                          // ret
+    };
+    const u8 fault[] = {0xFD, 0x0F, 0x0B};  // std; ud2
+    constexpr u64 kFaultOffset = 0x80;
+    std::memcpy(code_, dirty_return, sizeof(dirty_return));
+    std::memcpy(code_ + kFaultOffset, fault, sizeof(fault));
+    ASSERT_EQ(mprotect(code_, 0x1000, PROT_READ | PROT_EXEC), 0);
+
+    // A child contains both the guest fault and a genuine idle host fault.
+    const pid_t child = fork();
+    ASSERT_NE(child, -1);
+    if (child == 0) {
+        alarm(5);
+        const u64 host_gs = current_gs_base();
+        if (host_gs == 0 || host_gs == kTebAddr) _exit(20);
+        Native64PhaseWord phase{Native64Phase::Host};
+        const u32 port =
+            X64ExceptionBridge::register_inline_native64_thread(kTebAddr, phase);
+        if (port == 0) _exit(21);
+
+        u16 host_cw = 0;
+        u32 host_mxcsr = 0;
+        u16 host_fs = 0;
+        __asm__ volatile("fnstcw %0; stmxcsr %1; movw %%fs, %2"
+                         : "=m"(host_cw), "=m"(host_mxcsr), "=r"(host_fs));
+        constexpr u16 kDirtyCw = 0x0B7F;
+        constexpr u32 kDirtyMxcsr = 0x3F80;
+        std::memcpy(stack_ + 8, &kDirtyCw, sizeof(kDirtyCw));
+        std::memcpy(stack_ + 12, &kDirtyMxcsr, sizeof(kDirtyMxcsr));
+        // This nondefault host mask must survive both inline returns.
+        sigset_t blocked;
+        sigemptyset(&blocked);
+        sigaddset(&blocked, SIGUSR2);
+        if (pthread_sigmask(SIG_SETMASK, &blocked, nullptr) != 0) _exit(22);
+        const auto check_return = [&](const char* name, Native64Exit actual,
+                                      Native64Exit expected) {
+            u16 cw;
+            u32 mxcsr;
+            u16 selector;
+            u64 flags;
+            // PUSHFQ must write below the compiler's 128-byte SysV red zone.
+            // LEA adjusts the stack without changing the flags under test.
+            __asm__ volatile("leaq -128(%%rsp), %%rsp; pushfq; popq %0; "
+                             "leaq 128(%%rsp), %%rsp; cld"
+                             : "=r"(flags) : : "cc", "memory");
+            __asm__ volatile("fnstcw %0; stmxcsr %1; movw %%fs, %2"
+                             : "=m"(cw), "=m"(mxcsr), "=r"(selector));
+            const u64 gs = current_gs_base();
+            if (gs != host_gs) return false;
+            sigset_t current{};
+            const int mask_error = pthread_sigmask(SIG_SETMASK, nullptr, &current);
+            const auto current_phase = phase.load(std::memory_order_acquire);
+            constexpr u64 kDirectionFlag = 1u << 10;
+            const auto df = static_cast<unsigned>((flags & kDirectionFlag) != 0);
+            std::fprintf(stderr,
+                         "[inline-test] %s reason=%u/%u fs=%04x/%04x "
+                         "cw=%04x/%04x mxcsr=%08x/%08x df=%u phase=%u "
+                         "mask=%08x/%08x mask_error=%d guest_flags=%llx "
+                         "guest_rip=%llx guest_status=%08x\n",
+                         name, static_cast<unsigned>(actual), static_cast<unsigned>(expected),
+                         selector, host_fs, cw, host_cw, mxcsr, host_mxcsr, df,
+                         static_cast<unsigned>(current_phase), current, blocked, mask_error,
+                         static_cast<unsigned long long>(xfer_->flags),
+                         static_cast<unsigned long long>(xfer_->rip),
+                         static_cast<unsigned>(xfer_->fault_status));
+            return actual == expected && selector == host_fs && cw == host_cw &&
+                   mxcsr == host_mxcsr && df == 0 &&
+                   current_phase == Native64Phase::Host && mask_error == 0 &&
+                   current == blocked && (xfer_->flags & kDirectionFlag) != 0;
+        };
+
+        xfer_->rip = kCodeAddr;
+        xfer_->rsp = prime_stack();
+        xfer_->rcx = kStackAddr;
+        xfer_->flags = 0x202;
+        if (!check_return("sentinel", enter_inline(kTebAddr, host_gs, phase),
+                          Native64Exit::ReturnedToSentinel)) _exit(23);
+        u16 guest_cw;
+        u32 guest_mxcsr;
+        std::memcpy(&guest_cw, stack_, sizeof(guest_cw));
+        std::memcpy(&guest_mxcsr, stack_ + 4, sizeof(guest_mxcsr));
+        if (guest_cw != 0x027F || guest_mxcsr != 0x1F80) _exit(24);
+
+        xfer_->rip = kCodeAddr + kFaultOffset;
+        xfer_->rsp = prime_stack();
+        xfer_->flags = 0x202;
+        if (!check_return("guest-fault", enter_inline(kTebAddr, host_gs, phase),
+                          Native64Exit::Fault) ||
+            xfer_->rip != kCodeAddr + kFaultOffset + 1 ||
+            xfer_->fault_status != 0xC000001Du) _exit(25);
+
+        struct sigaction action{};
+        action.sa_handler = [](int sig) { _exit(sig == SIGILL ? 0 : 26); };
+        sigemptyset(&action.sa_mask);
+        if (sigaction(SIGILL, &action, nullptr) != 0) _exit(27);
+        // Use an anonymous executable mapping outside Vitreo's Mach-O text.
+        // Phase, rather than the main image's text range, must reject it.
+        reinterpret_cast<void (*)()>(code_ + kFaultOffset + 1)();
+        _exit(28);
+    }
+    int status = 0;
+    ASSERT_EQ(waitpid(child, &status, 0), child);
+    ASSERT_TRUE(WIFEXITED(status)) << "wait status " << status;
+    EXPECT_EQ(WEXITSTATUS(status), 0);
+}
 
 /// The full round trip: guest executes, calls an import, the host services it
 /// and injects a return value, the guest resumes and exits through the
@@ -376,44 +465,38 @@ TEST_F(Native64Test, GuestRunsNativelyThroughThunkAndSentinel) {
     EXPECT_TRUE(thread.wait_until_exited());
 }
 
-/// The entry stub reloads GS itself, so a guest thread whose selector was
-/// reset -- which any kernel transition does -- still executes correctly.
-TEST_F(Native64Test, EntryReloadsGsThatAKernelTransitionWouldHaveReset) {
-    const u64 initial_sp = prime_stack();
+TEST_F(Native64Test, GuestUsesGsForTebAndZeroBasedFs) {
+    // Use GS with a register offset. A displacement-only TEB read would
+    // also work on a backend that rewrote only the common access pattern.
+    const u8 segment_reads[] = {
+        0x65, 0x48, 0x8B, 0x01,  // mov rax, gs:[rcx]
+        0x64, 0x48, 0x8B, 0x1A,  // mov rbx, fs:[rdx]
+        0xC3,                    // ret
+    };
+    ASSERT_EQ(mprotect(code_, 0x1000, PROT_READ | PROT_WRITE), 0);
+    std::memcpy(code_, segment_reads, sizeof(segment_reads));
+    ASSERT_EQ(mprotect(code_, 0x1000, PROT_READ | PROT_EXEC), 0);
+
+    constexpr u64 kStackMarker = 0x123456789abcdef0;
+    std::memcpy(stack_, &kStackMarker, sizeof(kStackMarker));
 
     std::memset(xfer_, 0, sizeof(*xfer_));
     publish_gs_hooks(teb_);
     xfer_->rip = kCodeAddr;
-    xfer_->rsp = initial_sp;
+    xfer_->rsp = prime_stack();
+    xfer_->rcx = 0x30;  // NT_TIB.Self
+    xfer_->rdx = kStackAddr;
     xfer_->flags = 0x202;
 
     Ctl ctl{};
     GuestTebThread thread;
-    ASSERT_TRUE(thread.start(kTebAddr, &guest_body_null_gs, &ctl).is_ok());
+    ASSERT_TRUE(thread.start(kTebAddr, &guest_body, &ctl).is_ok());
 
-    std::vector<u64> reasons;
-    u64 guest_return_addr = 0;
-    const bool clean = thread.serve([&] {
-        reasons.push_back(xfer_->reason);
-        if (static_cast<Native64Exit>(xfer_->reason) ==
-            Native64Exit::ThunkCall) {
-            std::memcpy(&guest_return_addr,
-                        stack_ + (xfer_->rsp - kStackAddr),
-                        sizeof(guest_return_addr));
-            xfer_->rip = guest_return_addr;
-            xfer_->rsp += 8;
-            xfer_->rax = kInjectedRax;
-        } else {
-            ctl.stop = true;
-        }
-    }, 5'000'000'000ULL);
-
-    ASSERT_TRUE(clean) << "guest wedged with a reset GS selector";
-    ASSERT_EQ(reasons.size(), 2u);
-    EXPECT_EQ(reasons[0], static_cast<u64>(Native64Exit::ThunkCall));
-    EXPECT_EQ(reasons[1], static_cast<u64>(Native64Exit::ReturnedToSentinel));
-    EXPECT_EQ(xfer_->rax, kInjectedRax + 1);
-    EXPECT_TRUE(thread.wait_until_exited());
+    ASSERT_TRUE(thread.serve([&] { ctl.stop = true; }, 5'000'000'000ULL));
+    ASSERT_TRUE(thread.wait_until_exited());
+    EXPECT_EQ(xfer_->reason, static_cast<u64>(Native64Exit::ReturnedToSentinel));
+    EXPECT_EQ(xfer_->rax, kTebAddr);
+    EXPECT_EQ(xfer_->rbx, kStackMarker);
 }
 
 /// The stub is exactly ThunkRegistry::STUB_SIZE and encodes the offset the
@@ -424,7 +507,7 @@ TEST_F(Native64Test, ThunkStubEncodingMatchesTheLayout) {
     emit_thunk_stub(stub);
 
     EXPECT_EQ(thunk_stub_size(), 8u);
-    EXPECT_EQ(stub[0], 0x64);  // FS carrier prefix
+    EXPECT_EQ(stub[0], 0x65);  // GS segment prefix
     EXPECT_EQ(stub[1], 0xFF);  // CALL r/m64
     EXPECT_EQ(stub[2], 0x14);  // mod=00 reg=/2 rm=SIB
     EXPECT_EQ(stub[3], 0x25);  // SIB: disp32, no base, no index

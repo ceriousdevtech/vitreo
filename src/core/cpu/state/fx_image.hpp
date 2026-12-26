@@ -7,13 +7,13 @@
 /// @brief Marshals CpuState's x87/MMX/SSE file to and from the 512-byte legacy
 ///        extended-state image (Intel SDM Vol. 2, FXSAVE / FXRSTOR).
 ///
-/// Two callers need this layout and they must agree exactly:
+/// The interpreter and both Intel backends must agree on this layout:
 ///
 ///   1. The FXSAVE_M512 / FXRSTOR_M512 interpreter ops, where the image lives
 ///      in *guest* memory because the guest asked for it.
-///   2. The native32 compatibility-mode hand-off, where the image lives in the
-///      trampoline page and is written by the *hardware* `fxsave64` on the way
-///      out of guest mode and consumed by `fxrstor64` on the way back in.
+///   2. The Intel native hand-offs, where the image lives in the native32
+///      trampoline page or the native64 TEB and is written by `fxsave64` on
+///      the way out of guest mode and consumed by `fxrstor64` on re-entry.
 ///
 /// A second, separately-written copy of this layout is the failure mode to
 /// avoid: the two sides would drift and the guest's FP register file would be
@@ -32,7 +32,7 @@ inline constexpr usize kFxImageBytes = 512;
 /// @param cpu   Source register file
 /// @param image Destination, exactly kFxImageBytes
 /// @param wide  true for the FXSAVE64 layout (64-bit FIP/FDP), as produced by a
-///              REX.W-prefixed FXSAVE and by the native32 trampoline
+///              REX.W-prefixed FXSAVE and by the native trampolines
 /// @param xmm_count Number of XMM registers to transfer (8 outside long mode)
 void fx_image_save(const CpuState& cpu, u8* image, bool wide,
                    u8 xmm_count) noexcept;
@@ -44,7 +44,7 @@ void fx_image_restore(CpuState& cpu, const u8* image, bool wide,
 
 /// fx_image_restore without its host side effect: loads the register file
 /// only, leaving the calling host thread's accumulated FP exceptions alone.
-/// For restoring an image into a CpuState that is NOT the calling thread's
+/// For restoring an image into a CpuState that is not the calling thread's
 /// running state (e.g. SetThreadContext on a suspended thread); the caller
 /// restoring its own state uses fx_image_restore.
 void fx_image_restore_registers(CpuState& cpu, const u8* image, bool wide,

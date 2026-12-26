@@ -88,7 +88,7 @@ TEST_F(DxgiSwapChainContractTest, SwapChain2Through4Methods) {
     }
     EXPECT_EQ(call(flip, 38, {12}), d3d11::S_OK);
     EXPECT_EQ(backend.state.last_color_space,
-              graphics::BackendColorSpace::Bt2100Pq);
+              ::vitreo::graphics::BackendColorSpace::Bt2100Pq);
     // GetCurrentBackBufferIndex advances with each flip present.
     EXPECT_EQ(call(flip, 36, {}), 0u);
     ASSERT_EQ(call(flip, 8, {0, 0}), d3d11::S_OK);
@@ -303,12 +303,12 @@ TEST_F(DxgiSwapChainContractTest, DxgiDeviceServicesAsMeasured) {
               d3d11::S_OK);
     EXPECT_NE(memory.read_u64(SCRATCH + 0x80).value(), 0u);
     EXPECT_NE(memory.read_u64(SCRATCH + 0x88).value(), 0u);
-    // QueryResourceResidency under the discrete-class adapter profile
-    // (.docs/contracts/dxgi.md): Learn DXGI_RESIDENCY FULLY_RESIDENT (1),
-    // "located in video memory", for a resource with GPU storage; a STAGING
-    // texture is CPU memory, RESIDENT_IN_SHARED_MEMORY (2). Any interface of
-    // the resource names it. (Windows, a UMA adapter, answers 2 for the
-    // DEFAULT texture, dxgi_a11_contracts_probe.)
+    // QueryResourceResidency under the discrete-class adapter profile: Learn
+    // DXGI_RESIDENCY FULLY_RESIDENT (1), "located in video memory", for a
+    // resource with GPU storage; a STAGING texture is CPU memory,
+    // RESIDENT_IN_SHARED_MEMORY (2). Any interface of the resource names it.
+    // (Windows, a UMA adapter, answers 2 for the DEFAULT texture,
+    // dxgi_a11_contracts_probe.)
     const std::array<u32, 11> staging_desc{32, 32, 1, 1, 87, 1, 0,
                                            3, 0, 0x20000, 0};
     ASSERT_TRUE(memory.write_bytes(

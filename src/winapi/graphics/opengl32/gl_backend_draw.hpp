@@ -1,12 +1,12 @@
 #pragma once
 /// @file gl_backend_draw.hpp
-/// @brief GL primitives to the shared backend (Design 1): the GL state as an
+/// @brief GL primitives to the shared backend: the GL state as an
 ///        FFPipelineState + uniform payload + GlRasterState, the per-context
 ///        streaming vertex and index buffers, the pipeline cache and the
 ///        batching of consecutive primitives into one draw inside the
 ///        drawable's open render pass.
 ///
-/// Batching. A context appends assembled primitives to ONE pending draw. A
+/// Batching. A context appends assembled primitives to one pending draw. A
 /// primitive whose GlBatchKey draws the same way (same pipeline, viewport,
 /// draw buffer, raster state and uniform bytes: GlBatchKey::same_draw)
 /// merges into it; any other key records the pending draw into the open pass
@@ -20,21 +20,20 @@
 /// Discard), uploaded once per recorded draw. Pipelines are cached per
 /// context by state_hash combined with the raster key and the pass layout.
 ///
-/// Rasterization (Task 9, Design 6). Filled polygons go to the backend as
-/// triangles: it culls them (glCullFace / glFrontFace), and GL's per-fragment
-/// state maps onto the pipeline and draw (gl_raster_state.hpp). Points and
-/// line segments are expanded on the CPU into window-aligned triangles
-/// (GlPrimitiveExpander) that cover exactly the fragments of the spec's
-/// aliased rules, whatever their size. When glPolygonMode draws a face as
-/// GL_LINE or GL_POINT, the facing of each polygon is decided on the CPU
-/// (eq. 2.6 on its clip coordinates), culled polygons are dropped there, and
-/// the boundary edges / vertices are expanded the same way. Expanded
-/// primitives are lit per vertex on the CPU (spec 2.13; the polygon's face
-/// colour under two-sided lighting) and draw with a whole-target viewport,
-/// so their fragments outside the GL viewport survive (3.3, 3.4.2).
-/// Antialiased points, lines and
-/// polygons (GL_*_SMOOTH) are drawn aliased after a one-time UNIMPLEMENTED.
-/// Texturing (spec 3.8, gl_texture.hpp): the bound texture of the enabled
+/// Rasterization. Filled polygons go to the backend as triangles: it culls
+/// them (glCullFace / glFrontFace), and GL's per-fragment state maps onto the
+/// pipeline and draw (gl_raster_state.hpp). Points and line segments are
+/// expanded on the CPU into window-aligned triangles (GlPrimitiveExpander)
+/// that cover exactly the fragments of the spec's aliased rules, whatever
+/// their size. When glPolygonMode draws a face as GL_LINE or GL_POINT, the
+/// facing of each polygon is decided on the CPU (eq. 2.6 on its clip
+/// coordinates), culled polygons are dropped there, and the boundary edges /
+/// vertices are expanded the same way. Expanded primitives are lit per vertex
+/// on the CPU (spec 2.13; the polygon's face colour under two-sided lighting)
+/// and draw with a whole-target viewport, so their fragments outside the GL
+/// viewport survive (3.3, 3.4.2). Antialiased points, lines and polygons
+/// (GL_*_SMOOTH) are drawn aliased after a one-time UNIMPLEMENTED. Texturing
+/// (spec 3.8, gl_texture.hpp): the bound texture of the enabled
 /// dimensionality is stage 0, sampled by the generator's GL sampler
 /// (gl_texture_sampling) with the texture environment as its operations;
 /// texture coordinates are the vertices' (s, t, r, q), replaced by glTexGen
@@ -56,7 +55,7 @@ namespace vitreo::graphics {
 class BackendTexture2D;
 }
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 class GlContext;
 struct GlDrawTexture;
@@ -68,11 +67,11 @@ struct GlTextureStorage;
 enum class GlRasterClass : u8 { Fill, Point, Line, PolygonPoint, PolygonLine, Pixel };
 
 /// Pixel rectangles (glBitmap, glDrawPixels, glCopyPixels; spec 3.6.5, 3.7,
-/// 4.3.1, Design 7): fragments at window positions the caller computed on the
-/// CPU, drawn as window-aligned quads whose corners lie on pixel edges, so the
-/// backend produces exactly the covered fragment centres. Every vertex has
-/// object position (0, 0, 0, 1) and its window coordinates in window_offset;
-/// the key's transform puts that point at window (0, 0) with window depth
+/// 4.3.1): fragments at window positions the caller computed on the CPU, drawn
+/// as window-aligned quads whose corners lie on pixel edges, so the backend
+/// produces exactly the covered fragment centres. Every vertex has object
+/// position (0, 0, 0, 1) and its window coordinates in window_offset; the
+/// key's transform puts that point at window (0, 0) with window depth
 /// `window_z` and eye coordinates (0, 0, -|eye_z|, 1), so fog (3.9) sees the
 /// raster position's eye distance. The viewport is the whole target (pixel
 /// fragments are not clipped to the GL viewport), no lighting, texgen, user
@@ -106,14 +105,14 @@ struct GlPixelParams {
     std::array<float, 4> raster_tex{0.0f, 0.0f, 0.0f, 1.0f};
     float eye_z{0.0f};           ///< the raster distance (fog)
     std::shared_ptr<GlTextureStorage> image;   ///< Kind::Image
-    graphics::FFUniformInputs::GlTextureUnit image_unit{};
+    ::vitreo::graphics::FFUniformInputs::GlTextureUnit image_unit{};
     u32 stencil_value{0};        ///< Kind::Stencil, already masked to the stencil bits
 };
 
 /// Everything that decides how a batch of primitives is drawn. Built from the
 /// context state by gl_batch_key.
 struct GlBatchKey {
-    graphics::FFPipelineState ff;
+    ::vitreo::graphics::FFPipelineState ff;
     u64 ff_hash{0};                       ///< ff.hash(): what changes the generated MSL
     u64 raster_key{0};                    ///< raster.pipeline_key(): pipeline state outside the generator
     GlRasterClass raster_class{GlRasterClass::Fill};
@@ -171,7 +170,7 @@ void gl_draw_primitives(GlContext& ctx, u32 mode, std::span<const GlBatchVertex>
 /// Records the context's pending draw into its drawable's pass now.
 void gl_flush_batch(GlContext& ctx);
 
-/// Diagnostics (and Review Focus 1's test).
+/// Diagnostics (and the batching test).
 struct GlBatchStats {
     u64 pipelines_created{0};   ///< create_pipeline calls (cache misses)
     u64 draws_recorded{0};      ///< BackendDrawCalls recorded into a pass
@@ -192,6 +191,6 @@ struct GlTargetInfo {
 /// @p texture: what gl_texture_for_draw resolved, null for untextured) and
 /// the expansion inputs.
 void gl_ff_state(const GlContext& ctx, GlRasterClass raster_class, const GlTargetInfo& target,
-                 graphics::FFPipelineState& ff, const GlDrawTexture* texture = nullptr);
+                 ::vitreo::graphics::FFPipelineState& ff, const GlDrawTexture* texture = nullptr);
 
 }  // namespace vitreo::winapi::gl

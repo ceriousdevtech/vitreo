@@ -3,27 +3,21 @@
 /// @brief userenv profile environment blocks and %VAR% expansion against them.
 
 #include "winapi/system/userenv/profile_environment.hpp"
+#include "capsule/env/env_store.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/handle.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <cctype>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline userenv {
 
 namespace {
-
-bool equals_ignore_case(std::string_view a, std::string_view b) {
-    return a.size() == b.size() &&
-           std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
-               return std::tolower(static_cast<unsigned char>(x)) ==
-                      std::tolower(static_cast<unsigned char>(y));
-           });
-}
 
 // The variables a logon block carries (machine environment plus the user's
 // profile variables). Anything else in the capsule environment is a
@@ -51,7 +45,7 @@ template <usize N>
 bool in_list(const std::string_view (&list)[N], std::string_view name) {
     return std::any_of(std::begin(list), std::end(list),
                        [&](std::string_view entry) {
-                           return equals_ignore_case(entry, name);
+                           return ascii_iequals(entry, name);
                        });
 }
 
@@ -60,7 +54,7 @@ bool in_list(const std::string_view (&list)[N], std::string_view name) {
 std::optional<std::string> find_environment_variable(
     const EnvironmentVariables& block, std::string_view name) {
     for (const auto& [key, value] : block) {
-        if (equals_ignore_case(key, name)) return value;
+        if (ascii_iequals(key, name)) return value;
     }
     return std::nullopt;
 }
@@ -84,41 +78,12 @@ EnvironmentVariables profile_environment_block(const EnvironmentManager& env,
     const std::string root =
         find_environment_variable(block, "SystemRoot").value_or(drive + "\\Windows");
     for (auto& [key, value] : block) {
-        if (equals_ignore_case(key, "USERNAME")) value = "SYSTEM";
-        else if (equals_ignore_case(key, "USERPROFILE")) value = drive + "\\Users\\Default";
-        else if (equals_ignore_case(key, "TEMP") || equals_ignore_case(key, "TMP"))
+        if (ascii_iequals(key, "USERNAME")) value = "SYSTEM";
+        else if (ascii_iequals(key, "USERPROFILE")) value = drive + "\\Users\\Default";
+        else if (ascii_iequals(key, "TEMP") || ascii_iequals(key, "TMP"))
             value = root + "\\TEMP";
     }
     return block;
-}
-
-std::string expand_environment_percent_tokens(
-    std::string_view input,
-    const std::function<std::optional<std::string>(std::string_view)>& lookup) {
-    std::string expanded;
-    expanded.reserve(input.size());
-    usize i = 0;
-    while (i < input.size()) {
-        if (input[i] != '%') {
-            expanded += input[i++];
-            continue;
-        }
-        const usize end = input.find('%', i + 1);
-        if (end == std::string_view::npos || end == i + 1) {
-            expanded += '%';
-            ++i;
-            continue;
-        }
-        const auto value = lookup(input.substr(i + 1, end - i - 1));
-        if (value && !value->empty()) {
-            expanded += *value;
-        } else {
-            // Variable not found -- keep the original %VAR% text.
-            expanded.append(input.substr(i, end - i + 1));
-        }
-        i = end + 1;
-    }
-    return expanded;
 }
 
 void impl_ExpandEnvironmentStringsForUser(Marshaler& m,
@@ -183,4 +148,47 @@ void impl_ExpandEnvironmentStringsForUser(Marshaler& m,
                                 : error_codes::ERROR_ACCESS_DENIED);
 }
 
-} // namespace vitreo::winapi
+// Windows x86 and x64 agree on the required count, the NUL-terminated
+// truncated prefix, and ERROR_INVALID_HANDLE for a token lacking TOKEN_QUERY.
+void impl_GetUserProfileDirectoryW(Marshaler& m, const SecurityStubs& security) {
+    constexpr u32 TOKEN_QUERY = 0x0008;
+    const auto token = static_cast<Handle>(m.arg(0));
+    const auto buffer = m.arg_ptr(1);
+    const auto size = m.arg_ptr(2);
+    const auto fail = [&](u32 error) {
+        set_last_error(error);
+        m.set_return(0);
+    };
+    if (!security.is_token_handle(token) ||
+        (security.is_real_token_handle(token) && !security.token_has_access(token, TOKEN_QUERY))) {
+        return fail(error_codes::ERROR_INVALID_HANDLE);
+    }
+    const auto capacity = m.read_u32(size);
+    if (capacity.is_err()) return fail(error_codes::ERROR_NOACCESS);
+
+    // A process can change its own environment independently of its profile.
+    static const auto profile = [] {
+        capsule::EnvStore defaults;
+        defaults.init_defaults();
+        return defaults.get(L"USERPROFILE");
+    }();
+    if (!profile) return fail(error_codes::ERROR_FILE_NOT_FOUND);
+    const auto needed = static_cast<u32>(profile->size() + 1);
+    if (buffer && capacity.value() != 0) {
+        const u32 count = std::min(capacity.value(), needed) - 1;
+        for (u32 i = 0; i < count; ++i) {
+            if (m.write_u16(buffer + 2 * i, static_cast<u16>((*profile)[i])).is_err()) {
+                return fail(error_codes::ERROR_NOACCESS);
+            }
+        }
+        if (m.write_u16(buffer + 2 * count, 0).is_err()) {
+            return fail(error_codes::ERROR_NOACCESS);
+        }
+    }
+    if (m.write_u32(size, needed).is_err()) return fail(error_codes::ERROR_NOACCESS);
+    if (!buffer || capacity.value() < needed) return fail(error_codes::ERROR_INSUFFICIENT_BUFFER);
+    set_last_error(error_codes::ERROR_SUCCESS);
+    m.set_return(1);
+}
+
+} // namespace vitreo::winapi::userenv

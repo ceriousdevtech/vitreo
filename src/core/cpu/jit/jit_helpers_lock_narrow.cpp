@@ -30,7 +30,7 @@ extern "C" void jit_lock_or16(CpuState* cpu, GuestMemory* mem, u64 addr,
     // can free an object that is still live, whereas an extra dirty
     // page only costs it a rescan. Over-report, never under-report.
     write_watch::record_store(static_cast<GuestAddr>(addr), 2);
-    // Intel SDM Vol. 2: LOCK OR r/m16 — atomic RMW; flags from 16-bit result.
+    // Intel SDM Vol. 2: LOCK OR r/m16 -- atomic RMW; flags from 16-bit result.
     const u16 m = static_cast<u16>(mask);
     Byte* host = mem->host_ptr_store(addr, sizeof(u16));
     LockPrefixGuard guard(host, sizeof(u16));
@@ -70,7 +70,7 @@ extern "C" void jit_lock_and16(CpuState* cpu, GuestMemory* mem, u64 addr,
     // can free an object that is still live, whereas an extra dirty
     // page only costs it a rescan. Over-report, never under-report.
     write_watch::record_store(static_cast<GuestAddr>(addr), 2);
-    // Intel SDM Vol. 2: LOCK AND r/m16 — atomic RMW; flags from 16-bit result.
+    // Intel SDM Vol. 2: LOCK AND r/m16 -- atomic RMW; flags from 16-bit result.
     const u16 m = static_cast<u16>(mask);
     Byte* host = mem->host_ptr_store(addr, sizeof(u16));
     LockPrefixGuard guard(host, sizeof(u16));
@@ -110,7 +110,7 @@ extern "C" void jit_lock_cmpxchg8(CpuState* cpu, GuestMemory* mem,
     // can free an object that is still live, whereas an extra dirty
     // page only costs it a rescan. Over-report, never under-report.
     write_watch::record_store(static_cast<GuestAddr>(addr), 1);
-    // Intel SDM Vol. 2: CMPXCHG r/m8, r8 — compare AL with r/m8; on equal
+    // Intel SDM Vol. 2: CMPXCHG r/m8, r8 -- compare AL with r/m8; on equal
     // store r8, else load r/m8 into AL. LOCK makes the RMW atomic.
     const u8 desired = static_cast<u8>(reg_val);
     Byte* host = mem->host_ptr_store(addr, sizeof(u8));
@@ -126,8 +126,6 @@ extern "C" void jit_lock_cmpxchg8(CpuState* cpu, GuestMemory* mem,
         }
         const u8 rm_val = result.value();
         const u8 al = cpu->gpr.get8l(static_cast<u8>(RegIndex::RAX));
-        cpu->materialize_lazy_flags();
-        cpu->flags.update_flags_sub(al, rm_val, static_cast<u8>(al - rm_val));
         if (al == rm_val) {
             if (mem->write_u8(addr, desired).is_err()) {
                 jit_lock_raise_av(cpu, addr, true);
@@ -136,6 +134,8 @@ extern "C" void jit_lock_cmpxchg8(CpuState* cpu, GuestMemory* mem,
         } else {
             cpu->gpr.set8l(static_cast<u8>(RegIndex::RAX), rm_val);
         }
+        cpu->materialize_lazy_flags();
+        cpu->flags.update_flags_sub(al, rm_val, static_cast<u8>(al - rm_val));
         cpu->set_flag_op(CpuState::FlagOp::None);
         return;
     }
@@ -376,6 +376,8 @@ extern "C" void jit_lock_xadd16(CpuState* cpu, GuestMemory* mem, u64 addr,
 // unaffected. The 16-bit register write preserves bits 63:16.
 extern "C" void jit_atomic_xchg8(CpuState* cpu, GuestMemory* mem, u64 addr,
                                  u32 reg_code) {
+    if (jit_exchange_rewrites_code(cpu, mem, addr, 1)) return;
+    const ExchangeBesideCode report(mem, addr, 1);
     const u8 src = lock_read_r8(cpu, reg_code);
     const auto previous =
         lock_narrow_rmw<u8>(cpu, mem, addr, [&](u8) { return src; });
@@ -385,6 +387,8 @@ extern "C" void jit_atomic_xchg8(CpuState* cpu, GuestMemory* mem, u64 addr,
 
 extern "C" void jit_atomic_xchg16(CpuState* cpu, GuestMemory* mem, u64 addr,
                                   u32 reg_idx) {
+    if (jit_exchange_rewrites_code(cpu, mem, addr, 2)) return;
+    const ExchangeBesideCode report(mem, addr, 2);
     const u8 r = static_cast<u8>(reg_idx & 15);
     const u16 src = cpu->gpr.get16(r);
     const auto previous =

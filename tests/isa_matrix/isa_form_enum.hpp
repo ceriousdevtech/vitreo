@@ -15,7 +15,7 @@
 /// each candidate, and keeps whatever the decoder accepts. The result is the
 /// required set: every (Opcode, FormKey, bitness) a guest can actually reach.
 ///
-/// Deliberately NOT a table: a hand-written list is exactly the artefact that
+/// Deliberately not a table: a hand-written list is exactly the artefact that
 /// drifts from the decoder and produces a scoreboard nobody can trust.
 
 #pragma once

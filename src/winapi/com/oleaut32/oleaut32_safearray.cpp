@@ -10,7 +10,7 @@
 #include "winapi/com/oleaut32/oleaut32_internal.hpp"
 #include "winapi/com/oleaut32/oleaut32_shared_internal.hpp"
 #include "winapi/com/oleaut32/oleaut32_safearray_internal.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -26,7 +26,7 @@
 #include <variant>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline oleaut32 {
 
 // =============================================================================
 // SAFEARRAY
@@ -136,7 +136,7 @@ GuestAddr OleAut32Manager::sa_create(Marshaler& m, u16 vt, u32 c_dims,
 
 GuestAddr OleAut32Manager::sa_create_vector(Marshaler& m, u16 vt, i32 lbound,
                                             u32 count) {
-    // SafeArrayCreateVector allocates descriptor and data as ONE block, the
+    // SafeArrayCreateVector allocates descriptor and data as one block, the
     // data directly after the single bound (probe vector: pvData - psa ==
     // 0x20 on x64, 0x18 on x86) and adds FADF_CREATEVECTOR. Interface and
     // record vectors are left to SafeArrayCreateVectorEx.
@@ -177,8 +177,9 @@ GuestAddr OleAut32Manager::sa_create_vector(Marshaler& m, u16 vt, i32 lbound,
 namespace {
 
 /// Release what `count` cells starting at `cells` own, per fFeatures.
+/// @p psa is the array (an FADF_RECORD array's IRecordInfo sits before it).
 void sa_clear_cells(OleAut32Manager& mgr, Marshaler& m, u16 features,
-                    u32 cb, GuestAddr cells, u64 count) {
+                    u32 cb, GuestAddr cells, u64 count, GuestAddr psa) {
     if (cells == 0) return;
     if ((features & FADF_BSTR) != 0) {
         for (u64 i = 0; i < count; ++i) {
@@ -197,9 +198,15 @@ void sa_clear_cells(OleAut32Manager& mgr, Marshaler& m, u16 features,
             (void)mgr.variant_clear_at(m, cells + i * cb);
         }
     } else if ((features & FADF_RECORD) != 0 && count != 0) {
-        std::fprintf(stderr,
-            "[vitreo] UNIMPLEMENTED oleaut32!SafeArrayDestroy: FADF_RECORD "
-            "elements not cleared\n");
+        // Each record is cleared by the array's IRecordInfo::RecordClear
+        // (IUnknown's three slots, RecordInit, then RecordClear).
+        const u32 ps = oleaut_ptr_size(m.cpu_is_64bit());
+        const GuestAddr info = static_cast<GuestAddr>(m.read_ptr(psa - ps).value_or(0));
+        const GuestAddr vtbl = info == 0 ? 0 : static_cast<GuestAddr>(m.read_ptr(info).value_or(0));
+        const GuestAddr clear = vtbl == 0 ? 0 : static_cast<GuestAddr>(m.read_ptr(vtbl + 4 * ps).value_or(0));
+        for (u64 i = 0; i < count && clear != 0; ++i) {
+            (void)mgr.call_guest_pointer(m, clear, {info, cells + i * cb});
+        }
     }
 }
 
@@ -212,13 +219,18 @@ u32 OleAut32Manager::sa_destroy(Marshaler& m, GuestAddr psa) {
     // Learn: DISP_E_ARRAYISLOCKED, and nothing is touched (probe destroy_locked).
     if (hdr.cLocks != 0) return DISP_E_ARRAYISLOCKED;
     const u64 cells = sa_total_cells(m, psa, hdr);
-    sa_clear_cells(*this, m, hdr.fFeatures, hdr.cbElements, hdr.pvData, cells);
+    sa_clear_cells(*this, m, hdr.fFeatures, hdr.cbElements, hdr.pvData, cells, psa);
     const bool owned_data = (hdr.fFeatures & (FADF_STATIC | FADF_EMBEDDED)) == 0 &&
                             (hdr.fFeatures & FADF_CREATEVECTOR) == 0;
     if (owned_data && hdr.pvData != 0) {
         oa_free(hdr.pvData);
     }
     (void)m.write_ptr(psa + oleaut_sa_pvdata_off(m.cpu_is_64bit()), 0);
+    if ((hdr.fFeatures & FADF_RECORD) != 0) {
+        const GuestAddr slot = psa - oleaut_ptr_size(m.cpu_is_64bit());
+        com_release(m, static_cast<GuestAddr>(m.read_ptr(slot).value_or(0)));
+        (void)m.write_ptr(slot, 0);
+    }
     if ((hdr.fFeatures & (FADF_AUTO | FADF_STATIC | FADF_EMBEDDED)) == 0) {
         oa_free(psa - kSaHiddenSize);
     }
@@ -255,6 +267,18 @@ u32 OleAut32Manager::sa_copy(Marshaler& m, GuestAddr src, GuestAddr& out) {
     std::array<u8, kSaHiddenSize> hidden{};
     (void)m.memory().read_bytes(src - kSaHiddenSize, hidden.data(), hidden.size());
     (void)m.memory().write_bytes(block, hidden.data(), hidden.size());
+    // An FADF_RECORD copy holds its own reference to the IRecordInfo, and
+    // each record is copied by IRecordInfo::RecordCopy (slot 5).
+    GuestAddr record_info = 0;
+    GuestAddr record_copy = 0;
+    if ((hdr.fFeatures & FADF_RECORD) != 0) {
+        const u32 ps = oleaut_ptr_size(is64);
+        record_info = static_cast<GuestAddr>(m.read_ptr(src - ps).value_or(0));
+        com_add_ref(m, record_info);
+        const GuestAddr vtbl = record_info == 0 ? 0
+            : static_cast<GuestAddr>(m.read_ptr(record_info).value_or(0));
+        record_copy = vtbl == 0 ? 0 : static_cast<GuestAddr>(m.read_ptr(vtbl + 5 * ps).value_or(0));
+    }
     // The copy owns its storage: drop the ownership / placement flags.
     const u16 features = static_cast<u16>(
         hdr.fFeatures & ~(FADF_AUTO | FADF_STATIC | FADF_EMBEDDED |
@@ -285,6 +309,10 @@ u32 OleAut32Manager::sa_copy(Marshaler& m, GuestAddr src, GuestAddr& out) {
             (void)m.write_ptr(dc, o);
         } else if ((hdr.fFeatures & FADF_VARIANT) != 0) {
             const u32 hr = variant_copy_at(m, dc, sc);
+            if (hr != S_OK) { (void)sa_destroy(m, dst); return hr; }
+        } else if (record_copy != 0) {
+            const u32 hr = static_cast<u32>(
+                call_guest_pointer(m, record_copy, {record_info, sc, dc}));
             if (hr != S_OK) { (void)sa_destroy(m, dst); return hr; }
         } else if (hdr.cbElements != 0) {
             std::vector<u8> buf(hdr.cbElements);
@@ -338,7 +366,7 @@ u32 OleAut32Manager::safe_array_redim(Marshaler& m) {
         if (new_cells < old_cells) {
             sa_clear_cells(*this, m, hdr.fFeatures, hdr.cbElements,
                            hdr.pvData + new_cells * hdr.cbElements,
-                           old_cells - new_cells);
+                           old_cells - new_cells, psa);
         }
         const GuestAddr neu = oa_alloc(m, new_cells * hdr.cbElements);
         if (neu == 0) return OA_E_OUTOFMEMORY;
@@ -383,4 +411,4 @@ void oleaut32::impl_SafeArrayCreateVector(Marshaler& m, OleAut32Manager& mgr) {
                                       static_cast<u32>(m.arg(2))));
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::oleaut32

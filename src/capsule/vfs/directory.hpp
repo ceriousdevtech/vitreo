@@ -16,13 +16,13 @@
 namespace vitreo::capsule {
 
 // =============================================================================
-// DirHandle — iterate over a directory listing
+// DirHandle -- iterate over a directory listing
 // =============================================================================
 
 /// Handle returned by open_directory() that owns a snapshot of directory
 /// entries and supports forward iteration with rewind.
 ///
-/// Move-only — copying would duplicate the entire entry vector.
+/// Move-only -- copying would duplicate the entire entry vector.
 class DirHandle {
 public:
     /// Construct from a pre-fetched listing.
@@ -91,7 +91,7 @@ private:
 };
 
 // =============================================================================
-// DirectoryOps — higher-level helpers that operate on an IFileSystem
+// DirectoryOps -- higher-level helpers that operate on an IFileSystem
 // =============================================================================
 
 /// Utility class providing recursive create/remove, existence checks,

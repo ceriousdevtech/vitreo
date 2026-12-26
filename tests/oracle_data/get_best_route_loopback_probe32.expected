@@ -1,0 +1,14 @@
+row=56 destination=0 interface=16 age=28 metric=36
+loopback status=0 last=0 dst=7f000001 mask=ffffffff policy=0 hop=00000000 if=1 type=3 proto=2 age=<elapsed> as=0 metric=331 alt=4294967295,4294967295,4294967295,4294967295
+loopback-source status=0 last=0 dst=7f000001 mask=ffffffff policy=0 hop=00000000 if=1 type=3 proto=2 age=<elapsed> as=0 metric=331 alt=4294967295,4294967295,4294967295,4294967295
+loopback-other-interface-source status=87 last=0 untouched=1 zero=0
+loopback-subnet status=0 last=0 dst=7f000000 mask=ff000000 policy=0 hop=00000000 if=1 type=3 proto=2 age=<elapsed> as=0 metric=331 alt=4294967295,4294967295,4294967295,4294967295
+loopback-subnet-source status=0 last=0 dst=7f000000 mask=ff000000 policy=0 hop=00000000 if=1 type=3 proto=2 age=<elapsed> as=0 metric=331 alt=4294967295,4294967295,4294967295,4294967295
+loopback-broadcast status=0 last=0 dst=7fffffff mask=ffffffff policy=0 hop=00000000 if=1 type=3 proto=2 age=<elapsed> as=0 metric=331 alt=4294967295,4294967295,4294967295,4294967295
+loopback-prefix status=0 last=0 dst=7f000000 mask=ff000000 policy=0 hop=00000000 if=1 type=3 proto=2 age=<elapsed> as=0 metric=331 alt=4294967295,4294967295,4294967295,4294967295
+loopback-later status=0 last=0 dst=7f000001 mask=ffffffff policy=0 hop=00000000 if=1 type=3 proto=2 age=<elapsed> as=0 metric=331 alt=4294967295,4294967295,4294967295,4294967295
+absent-source status=1168 last=0 untouched=1 zero=0
+multicast-link status=2 last=0 untouched=0 zero=1
+multicast-ssdp status=2 last=0 untouched=0 zero=1
+multicast-absent-source status=1168 last=0 untouched=1 zero=0
+null-row status=87 last=4660 untouched=1 zero=0

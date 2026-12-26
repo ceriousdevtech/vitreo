@@ -28,7 +28,7 @@ namespace vitreo::winapi {
 namespace {
 
 /// The module surface touches nothing but `available()` and the device name.
-class FakeBackend final : public graphics::GraphicsBackendDevice {
+class FakeBackend final : public ::vitreo::graphics::GraphicsBackendDevice {
 public:
     [[nodiscard]] bool available() const noexcept override { return true; }
     [[nodiscard]] std::string backend_device_name() const override {
@@ -40,46 +40,46 @@ public:
     [[nodiscard]] void* native_command_queue() const noexcept override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendBuffer> create_buffer(
-        const graphics::BackendBufferDesc&, const void*) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendBuffer> create_buffer(
+        const ::vitreo::graphics::BackendBufferDesc&, const void*) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendTexture2D>
-    create_texture_2d(const graphics::BackendTexture2DDesc&, const void*,
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendTexture2D>
+    create_texture_2d(const ::vitreo::graphics::BackendTexture2DDesc&, const void*,
                       unsigned) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendSwapChain> create_swap_chain(
-        const graphics::BackendSwapChainDesc&) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendSwapChain> create_swap_chain(
+        const ::vitreo::graphics::BackendSwapChainDesc&) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendPipeline> create_pipeline(
-        const graphics::BackendPipelineDesc&) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendPipeline> create_pipeline(
+        const ::vitreo::graphics::BackendPipelineDesc&) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendComputePipeline>
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendComputePipeline>
     create_compute_pipeline(
-        const graphics::BackendComputePipelineDesc&) override {
+        const ::vitreo::graphics::BackendComputePipelineDesc&) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendRenderPass>
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendRenderPass>
     create_render_pass_standalone(
-        const graphics::BackendRenderPassDesc&) override {
+        const ::vitreo::graphics::BackendRenderPassDesc&) override {
         return nullptr;
     }
-    [[nodiscard]] bool dispatch(const graphics::BackendDispatchCall&) override {
+    [[nodiscard]] bool dispatch(const ::vitreo::graphics::BackendDispatchCall&) override {
         return false;
     }
-    [[nodiscard]] bool copy_buffer(graphics::BackendBuffer*,
-                                   const graphics::BackendBuffer*) override {
+    [[nodiscard]] bool copy_buffer(::vitreo::graphics::BackendBuffer*,
+                                   const ::vitreo::graphics::BackendBuffer*) override {
         return false;
     }
     [[nodiscard]] bool copy_texture_2d(
-        graphics::BackendTexture2D*,
-        const graphics::BackendTexture2D*) override {
+        ::vitreo::graphics::BackendTexture2D*,
+        const ::vitreo::graphics::BackendTexture2D*) override {
         return false;
     }
-    [[nodiscard]] bool generate_mips(graphics::BackendTexture2D*) override {
+    [[nodiscard]] bool generate_mips(::vitreo::graphics::BackendTexture2D*) override {
         return false;
     }
     void flush() override {}

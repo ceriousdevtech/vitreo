@@ -6,7 +6,7 @@
 /// Expected values are Microsoft's measured behaviour (wgl_contract_probe64.expected;
 /// the 32-bit build is identical) translated to Vitreo's own format list: the
 /// oracle's 36 generic formats are not Vitreo's formats, so each `choose-*`
-/// request class is asserted as "the rule's answer on THIS table", with the
+/// request class is asserted as "the rule's answer on this table", with the
 /// probe tag it comes from.
 
 #include <gtest/gtest.h>
@@ -22,7 +22,7 @@
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/graphics/opengl32/gl_enums.hpp"
 #include "winapi/graphics/opengl32/gl_pixel_formats.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 using namespace vitreo;
 using namespace vitreo::winapi;
@@ -172,7 +172,7 @@ TEST(GlPixelFormats, FormatsAreIcdWindowFormatsOnly) {
     for (usize i = 0; i < fs.size(); ++i) {
         const auto& f = fs[i];
         SCOPED_TRACE(i + 1);
-        // Design 8: no generic, draw-to-bitmap or colour-index formats.
+        // No generic, draw-to-bitmap or colour-index formats.
         EXPECT_EQ(f.flags & PFD_GENERIC_FORMAT, 0u);
         EXPECT_EQ(f.flags & PFD_DRAW_TO_BITMAP, 0u);
         EXPECT_EQ(f.flags & PFD_NEED_PALETTE, 0u);
@@ -180,7 +180,7 @@ TEST(GlPixelFormats, FormatsAreIcdWindowFormatsOnly) {
         EXPECT_EQ(f.flags & (PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_SUPPORT_COMPOSITION),
                   PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_SUPPORT_COMPOSITION);
         EXPECT_EQ(f.double_buffer, (f.flags & PFD_DOUBLEBUFFER) != 0);
-        // Design 3: SwapBuffers exchanges back and front, and a double-buffered
+        // SwapBuffers exchanges back and front, and a double-buffered
         // format says so (PFD_SWAP_EXCHANGE); a single-buffered one has no swap.
         EXPECT_EQ((f.flags & PFD_SWAP_EXCHANGE) != 0, f.double_buffer);
         EXPECT_EQ(f.flags & PFD_SWAP_COPY, 0u);

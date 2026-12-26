@@ -1,0 +1,101 @@
+bits=32
+create_write_wow32_new_open ret=0 disp=1 sam=0x20206 granted=0x20006
+create_write_wow32_new_get ret=0 gle=43981 aces=6
+create_write_wow32_new_set ret=0 gle=1008 seia=0
+create_write_wow32_new_after ret=0 aces=8
+create_write_wow32_new_wow32_get ret=87 gle=43981 aces=-1
+create_write_wow32_new_wow32_set ret=87 gle=43981 seia=0
+create_write_wow32_new_kobj_get ret=0 gle=122 aces=8
+create_write_wow32_new_kobj_set ret=5 gle=5 seia=0
+create_write_wow32_new_reg_get ret=0
+create_write_wow32_new_reg_set ret=5
+create_write_wow32_new_set_owner ret=0 gle=43981
+create_write_wow32_existing_open ret=0 disp=2 sam=0x20206 granted=0x20006
+create_write_wow32_existing_get ret=0 gle=43981 aces=8
+create_write_wow32_existing_set ret=0 gle=1008 seia=0
+create_write_wow32_existing_after ret=0 aces=8
+create_write_wow32_existing_wow32_get ret=87 gle=43981 aces=-1
+create_write_wow32_existing_wow32_set ret=87 gle=43981 seia=0
+create_write_wow32_existing_kobj_get ret=0 gle=122 aces=8
+create_write_wow32_existing_kobj_set ret=5 gle=5 seia=0
+create_write_wow32_existing_reg_get ret=0
+create_write_wow32_existing_reg_set ret=5
+create_write_wow32_existing_set_owner ret=0 gle=43981
+open_write_wow32_open ret=0 disp=0 sam=0x20206 granted=0x20006
+open_write_wow32_get ret=0 gle=43981 aces=8
+open_write_wow32_set ret=0 gle=1008 seia=0
+open_write_wow32_after ret=0 aces=8
+open_write_wow32_wow32_get ret=87 gle=43981 aces=-1
+open_write_wow32_wow32_set ret=87 gle=43981 seia=0
+open_write_wow32_kobj_get ret=0 gle=122 aces=8
+open_write_wow32_kobj_set ret=5 gle=5 seia=0
+open_write_wow32_reg_get ret=0
+open_write_wow32_reg_set ret=5
+open_write_wow32_set_owner ret=0 gle=43981
+open_write_open ret=0 disp=0 sam=0x20006 granted=0x20006
+open_write_get ret=0 gle=43981 aces=8
+open_write_set ret=0 gle=1008 seia=0
+open_write_after ret=0 aces=8
+open_write_wow32_get ret=87 gle=43981 aces=-1
+open_write_wow32_set ret=87 gle=43981 seia=0
+open_write_kobj_get ret=0 gle=122 aces=8
+open_write_kobj_set ret=5 gle=5 seia=0
+open_write_reg_get ret=0
+open_write_reg_set ret=5
+open_write_set_owner ret=0 gle=43981
+open_setvalue_open ret=0 disp=0 sam=0x202 granted=0x2
+open_setvalue_get ret=0 gle=43981 aces=8
+open_setvalue_set ret=0 gle=1008 seia=0
+open_setvalue_after ret=0 aces=8
+open_setvalue_wow32_get ret=87 gle=43981 aces=-1
+open_setvalue_wow32_set ret=87 gle=43981 seia=0
+open_setvalue_kobj_get ret=5 gle=5 aces=-1
+open_setvalue_kobj_set ret=5 gle=5 seia=0
+open_setvalue_reg_get ret=5
+open_setvalue_set_owner ret=0 gle=43981
+open_read_open ret=0 disp=0 sam=0x20219 granted=0x20019
+open_read_get ret=0 gle=43981 aces=8
+open_read_set ret=0 gle=1008 seia=0
+open_read_after ret=0 aces=8
+open_read_wow32_get ret=87 gle=43981 aces=-1
+open_read_wow32_set ret=87 gle=43981 seia=0
+open_read_kobj_get ret=0 gle=122 aces=8
+open_read_kobj_set ret=5 gle=5 seia=0
+open_read_reg_get ret=0
+open_read_reg_set ret=5
+open_read_set_owner ret=0 gle=43981
+open_readcontrol_open ret=0 disp=0 sam=0x20200 granted=0x20000
+open_readcontrol_get ret=0 gle=43981 aces=8
+open_readcontrol_set ret=0 gle=1008 seia=0
+open_readcontrol_after ret=0 aces=8
+open_readcontrol_wow32_get ret=87 gle=43981 aces=-1
+open_readcontrol_wow32_set ret=87 gle=43981 seia=0
+open_readcontrol_kobj_get ret=0 gle=122 aces=8
+open_readcontrol_kobj_set ret=5 gle=5 seia=0
+open_readcontrol_reg_get ret=0
+open_readcontrol_reg_set ret=5
+open_readcontrol_set_owner ret=0 gle=43981
+open_writedac_open ret=0 disp=0 sam=0x60200 granted=0x60000
+open_writedac_get ret=0 gle=43981 aces=8
+open_writedac_set ret=0 gle=1008 seia=0
+open_writedac_after ret=0 aces=8
+open_writedac_wow32_get ret=87 gle=43981 aces=-1
+open_writedac_wow32_set ret=87 gle=43981 seia=0
+open_writedac_kobj_get ret=0 gle=122 aces=8
+open_writedac_kobj_set ret=0 gle=43981 seia=0
+open_writedac_kobj_after ret=0 aces=8
+open_writedac_reg_get ret=0
+open_writedac_reg_set ret=0
+open_writedac_set_owner ret=0 gle=43981
+open_all_open ret=0 disp=0 sam=0xf023f granted=0xf003f
+open_all_get ret=0 gle=43981 aces=8
+open_all_set ret=0 gle=1008 seia=0
+open_all_after ret=0 aces=8
+open_all_wow32_get ret=87 gle=43981 aces=-1
+open_all_wow32_set ret=87 gle=43981 seia=0
+open_all_kobj_get ret=0 gle=122 aces=8
+open_all_kobj_set ret=0 gle=43981 seia=0
+open_all_kobj_after ret=0 aces=8
+open_all_reg_get ret=0
+open_all_reg_set ret=0
+open_all_set_owner ret=0 gle=43981

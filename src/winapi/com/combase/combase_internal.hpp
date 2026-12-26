@@ -11,7 +11,7 @@
 #include "winapi/com/combase/combase.hpp"
 
 #include "core/memory/guest_memory.hpp"
-#include "winapi/kernel32/memory/heap.hpp"
+#include "winapi/system/ntdll/heap/heap.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <array>
@@ -21,17 +21,20 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <vitreo/winapi/hresult.hpp>
+#include <vitreo/com_iids.hpp>
+#include <vitreo/guid.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline combase {
 namespace {
 
-constexpr u32 S_OK = 0x00000000u;
-constexpr u32 S_FALSE = 0x00000001u;
-constexpr u32 E_NOTIMPL = 0x80004001u;
-constexpr u32 E_NOINTERFACE = 0x80004002u;
-constexpr u32 E_POINTER = 0x80004003u;
-constexpr u32 E_OUTOFMEMORY = 0x8007000Eu;
-constexpr u32 E_INVALIDARG = 0x80070057u;
+using hresult::S_OK;
+using hresult::S_FALSE;
+using hresult::E_NOTIMPL;
+using hresult::E_NOINTERFACE;
+using hresult::E_POINTER;
+using hresult::E_OUTOFMEMORY;
+using hresult::E_INVALIDARG;
 constexpr u32 E_BOUNDS = 0x8000000Bu;
 constexpr u32 REGDB_E_CLASSNOTREG = 0x80040154u;
 constexpr u32 E_ILLEGAL_METHOD_CALL = 0x8000000Eu;
@@ -52,6 +55,10 @@ constexpr std::u16string_view SMTC_TIMELINE_CLASS =
     u"Windows.Media.SystemMediaTransportControlsTimelineProperties";
 constexpr std::u16string_view KEY_CREDENTIAL_MANAGER_CLASS =
     u"Windows.Security.Credentials.KeyCredentialManager";
+constexpr std::u16string_view APPLICATION_DATA_CLASS =
+    u"Windows.Storage.ApplicationData";
+constexpr std::u16string_view UI_SETTINGS_CLASS =
+    u"Windows.UI.ViewManagement.UISettings";
 constexpr std::u16string_view UI_VIEW_SETTINGS_CLASS =
     u"Windows.UI.ViewManagement.UIViewSettings";
 constexpr std::u16string_view PEN_DEVICE_CLASS =
@@ -63,17 +70,9 @@ constexpr std::u16string_view URI_CLASS = u"Windows.Foundation.Uri";
 constexpr std::u16string_view STRING_VECTOR_RUNTIME_CLASS =
     u"Windows.Foundation.Collections.IVectorView`1<String>";
 
-struct CombaseGuid {
-    u32 data1;
-    u16 data2;
-    u16 data3;
-    u8 data4[8];
-};
+using CombaseGuid = vitreo::Guid;
 static_assert(sizeof(CombaseGuid) == 16);
 
-constexpr CombaseGuid IID_IUNKNOWN{
-    0x00000000u, 0x0000u, 0x0000u,
-    {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 constexpr CombaseGuid IID_IINSPECTABLE{
     0xAF86E2E0u, 0xB12Du, 0x4C6Au,
     {0x9C, 0x5A, 0xD7, 0xAA, 0x65, 0x10, 0x1E, 0x90}};
@@ -107,6 +106,27 @@ constexpr CombaseGuid IID_IUI_VIEW_SETTINGS_INTEROP{
 constexpr CombaseGuid IID_IUI_VIEW_SETTINGS{
     0xC63657F6u, 0x8850u, 0x470Du,
     {0x88, 0xF8, 0x45, 0x5E, 0x16, 0xEA, 0x2C, 0x26}};
+// windows.ui.viewmanagement.idl (SDK 10.0.26100): UISettings and its six
+// interfaces.
+// windows.storage.idl (SDK 10.0.26100).
+constexpr CombaseGuid IID_IAPPLICATION_DATA_STATICS{
+    0x5612147Bu, 0xE843u, 0x45E3u, {0x94, 0xD8, 0x06, 0x16, 0x9E, 0x3C, 0x8E, 0x17}};
+constexpr CombaseGuid IID_IAPPLICATION_DATA_STATICS2{
+    0xCD606211u, 0xCF49u, 0x40A4u, {0xA4, 0x7C, 0xC7, 0xF0, 0xDB, 0xBA, 0x81, 0x07}};
+/// APPMODEL_ERROR_NO_PACKAGE: the process has no package identity.
+constexpr u32 APPMODEL_ERROR_NO_PACKAGE = 0x80073D54u;
+constexpr CombaseGuid IID_IUI_SETTINGS{
+    0x85361600u, 0x1C63u, 0x4627u, {0xBC, 0xB1, 0x3A, 0x89, 0xE0, 0xBC, 0x9C, 0x55}};
+constexpr CombaseGuid IID_IUI_SETTINGS2{
+    0xBAD82401u, 0x2721u, 0x44F9u, {0xBB, 0x91, 0x2B, 0xB2, 0x28, 0xBE, 0x44, 0x2F}};
+constexpr CombaseGuid IID_IUI_SETTINGS3{
+    0x03021BE4u, 0x5254u, 0x4781u, {0x81, 0x94, 0x51, 0x68, 0xF7, 0xD0, 0x6D, 0x7B}};
+constexpr CombaseGuid IID_IUI_SETTINGS4{
+    0x52BB3002u, 0x919Bu, 0x4D6Bu, {0x9B, 0x78, 0x8D, 0xD6, 0x6F, 0xF4, 0xB9, 0x3B}};
+constexpr CombaseGuid IID_IUI_SETTINGS5{
+    0x5349D588u, 0x0CB5u, 0x5F05u, {0xBD, 0x34, 0x70, 0x6B, 0x32, 0x31, 0xF0, 0xBD}};
+constexpr CombaseGuid IID_IUI_SETTINGS6{
+    0xAEF19BD7u, 0xFE31u, 0x5A04u, {0xAD, 0xA4, 0x46, 0x9A, 0xAE, 0xC6, 0xDF, 0xA9}};
 constexpr CombaseGuid IID_IPEN_DEVICE_STATICS{
     0x9DFBBE01u, 0x0966u, 0x5180u,
     {0xBC, 0xB4, 0xB8, 0x50, 0x60, 0xE3, 0x94, 0x79}};
@@ -172,4 +192,4 @@ inline bool guid_equal(const CombaseGuid& left, const CombaseGuid& right) {
 }
 
 } // namespace
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::combase

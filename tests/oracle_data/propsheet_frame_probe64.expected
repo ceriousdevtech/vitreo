@@ -1,0 +1,1453 @@
+comctl32 major=6
+A p0 PSPCB_ADDREF hwnd=null same=0 size=104
+A p1 PSPCB_ADDREF hwnd=null same=0 size=104
+A PSCB_PRECREATE hwnd=null
+A tmpl ex=0 style=90c820c4 exstyle=00000000 items=5 rect=20,20,220,140 menu='' class='' title=''
+A tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+A tmpl item id=1 class='#128' style=50030001 ex=00000000 rect=4,122,50,14 text='OK'
+A tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=58,122,50,14 text='Cancel'
+A tmpl item id=12321 class='#128' style=58010000 ex=00000000 rect=112,122,50,14 text='&Apply'
+A tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=166,122,50,14 text='Help'
+A tmpl item id=12320 class='SysTabControl32' style=50030200 ex=00000000 rect=4,4,212,114 text=''
+A PSCB_INITIALIZED lp=0 cur=null
+A p0 PSPCB_CREATE hwnd=null same=0 size=104
+A p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+A p0 PSN_SETACTIVE from=frame id=0
+A p0 PSN_QUERYINITIALFOCUS from=frame id=0
+A p2 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+A dump now frame style=84c820c4 ex=00010501 text='Probe Properties' client=233,193
+A info now base=6,13 client_px=350,313
+A dump now icons small=null big=null owner=null owner_enabled=-1
+A dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='Alpha' rect=7,18,227,168
+A dump now child ctl1 cls=Button id=1 style=40030001 ex=00000004 vis=1 en=1 text='OK' rect=17,174,67,188
+A dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=71,174,121,188
+A dump now child ctl12321 cls=Button id=12321 style=40010000 ex=00000004 vis=1 en=0 text='&Apply' rect=125,174,175,188
+A dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=1 en=1 text='Help' rect=179,174,229,188
+A dump now child tab cls=SysTabControl32 id=12320 style=44030240 ex=00000004 vis=1 en=1 text='' rect=4,4,229,170
+A dump now child p2 cls=#32770 id=0 style=40010444 ex=00010000 vis=0 en=1 text='Gamma' rect=0,0,220,120
+A dump now tabs n=3 sel=0 'Alpha' 'Beta' 'Gamma'
+A info now tab_px=338,270 adjust_px=4,22,-4,-4
+A dump now tab_display=7,18,227,168
+A dump now cur=p0
+A GETTABCONTROL=tab
+A INDEXTOHWND(0)=p0
+A INDEXTOHWND(1)=null
+A INDEXTOHWND(2)=p2
+A INDEXTOHWND(3)=null
+A HWNDTOINDEX(p0)=0
+A HWNDTOINDEX(p2)=2
+A HWNDTOINDEX(frame)=-1
+A INDEXTOPAGE(0)=set PAGETOINDEX=0
+A INDEXTOPAGE(1)=set PAGETOINDEX=1
+A INDEXTOPAGE(2)=set PAGETOINDEX=2
+A INDEXTOPAGE(3)=null PAGETOINDEX=-99
+A IDTOINDEX(t1)=1
+A IDTOINDEX(other)=-1
+A INDEXTOID(0)=v0
+A INDEXTOID(1)=v0
+A INDEXTOID(2)=v0
+A INDEXTOID(3)=v0
+A GETRESULT=-1
+A CHANGED(p0)=0
+A changed ctl12321 exists=1 vis=1 en=1 text='&Apply'
+A UNCHANGED(p0)=0
+A unchanged ctl12321 exists=1 vis=1 en=0 text='&Apply'
+A CHANGED(p0)=0
+A changed ctl12321 exists=1 vis=1 en=1 text='&Apply'
+A help ctl9 exists=1 vis=1 en=1 text='Help'
+A p0 PSN_KILLACTIVE from=frame id=0
+A p1 PSPCB_CREATE hwnd=null same=0 size=104
+A p1 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=010 parent=frame style=40010444 ex=00010000
+A p1 PSN_SETACTIVE from=frame id=0
+A p1 PSN_QUERYINITIALFOCUS from=frame id=0
+A SETCURSEL(1)=1 cur=p1
+A help ctl9 exists=1 vis=1 en=0 text='Help'
+A apply ctl12321 exists=1 vis=1 en=1 text='&Apply'
+A dump sel1 frame style=84c820c4 ex=00010501 text='Probe Properties' client=233,193
+A info sel1 base=6,13 client_px=350,313
+A dump sel1 icons small=null big=null owner=null owner_enabled=-1
+A dump sel1 child p1 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='ignored' rect=7,18,227,168
+A dump sel1 child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=0 en=1 text='Alpha' rect=7,18,227,168
+A dump sel1 child ctl1 cls=Button id=1 style=40030001 ex=00000004 vis=1 en=1 text='OK' rect=17,174,67,188
+A dump sel1 child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=71,174,121,188
+A dump sel1 child ctl12321 cls=Button id=12321 style=40010000 ex=00000004 vis=1 en=1 text='&Apply' rect=125,174,175,188
+A dump sel1 child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=1 en=0 text='Help' rect=179,174,229,188
+A dump sel1 child tab cls=SysTabControl32 id=12320 style=44030240 ex=00000004 vis=1 en=1 text='' rect=4,4,229,170
+A dump sel1 child p2 cls=#32770 id=0 style=40010444 ex=00010000 vis=0 en=1 text='Gamma' rect=0,0,220,120
+A dump sel1 tabs n=3 sel=1 'Alpha' 'Beta' 'Gamma'
+A info sel1 tab_px=338,270 adjust_px=4,22,-4,-4
+A dump sel1 tab_display=7,18,227,168
+A dump sel1 cur=p1
+A p1 PSN_KILLACTIVE from=frame id=0
+A p2 PSN_SETACTIVE from=frame id=0
+A p2 PSN_QUERYINITIALFOCUS from=frame id=0
+A SETCURSELID(t2)=1 cur=p2
+A p2 PSN_KILLACTIVE from=frame id=0
+A p0 PSN_SETACTIVE from=frame id=0
+A p0 PSN_QUERYINITIALFOCUS from=frame id=0
+A SETCURSEL(hp0)=1 cur=p0
+A p0 PSN_KILLACTIVE from=frame id=0
+A p0 PSN_SETACTIVE from=frame id=0
+A p0 PSN_QUERYINITIALFOCUS from=frame id=0
+A SETCURSEL(9)=0 cur=p0
+A p0 PSM_QUERYSIBLINGS w=11 l=22
+A p1 PSM_QUERYSIBLINGS w=11 l=22
+A p2 PSM_QUERYSIBLINGS w=11 l=22
+A QUERYSIBLINGS=7
+A p0 PSN_KILLACTIVE from=frame id=0
+A SETCURSEL(1) refused=0 cur=p0
+A click apply
+A p0 PSN_KILLACTIVE from=frame id=0
+A PSCB_BUTTONPRESSED lp=4
+A p0 PSN_APPLY from=frame id=0 lp=0
+A p1 PSN_APPLY from=frame id=0 lp=0
+A p2 PSN_APPLY from=frame id=0 lp=0
+A p0 PSN_SETACTIVE from=frame id=0
+A p0 PSN_QUERYINITIALFOCUS from=frame id=0
+A clicked ctl12321 exists=1 vis=1 en=0 text='&Apply'
+A CHANGED(p0)=0
+A p0 PSN_KILLACTIVE from=frame id=0
+A PSCB_BUTTONPRESSED lp=4
+A p0 PSN_APPLY from=frame id=0 lp=0
+A p1 PSN_APPLY from=frame id=0 lp=0
+A p2 PSN_APPLY from=frame id=0 lp=0
+A p0 PSN_SETACTIVE from=frame id=0
+A p0 PSN_QUERYINITIALFOCUS from=frame id=0
+A APPLY=1
+A apply ctl12321 exists=1 vis=1 en=0 text='&Apply'
+A CHANGED(p0)=0
+A p0 PSN_KILLACTIVE from=frame id=0
+A PSCB_BUTTONPRESSED lp=4
+A p0 PSN_APPLY from=frame id=0 lp=0
+A p1 PSN_APPLY from=frame id=0 lp=0
+A p2 PSN_APPLY from=frame id=0 lp=0
+A APPLY invalid=0 cur=p0
+A apply ctl12321 exists=1 vis=1 en=1 text='&Apply'
+A p0 PSN_KILLACTIVE from=frame id=0
+A PSCB_BUTTONPRESSED lp=4
+A p0 PSN_APPLY from=frame id=0 lp=0
+A p1 PSN_APPLY from=frame id=0 lp=0
+A p2 PSN_APPLY from=frame id=0 lp=0
+A p2 PSN_SETACTIVE from=frame id=0
+A p2 PSN_QUERYINITIALFOCUS from=frame id=0
+A APPLY invalid=0 cur=p2
+A SETTITLE(0)=0
+A title='Plain'
+A SETTITLE(PROPTITLE)=0
+A title='Thing Properties'
+A SETTITLEA(0)=0
+A title='Ansi'
+A p3 PSPCB_ADDREF hwnd=null same=0 size=104
+A p4 PSPCB_ADDREF hwnd=null same=0 size=104
+A ADDPAGE=1
+A INSERTPAGE(1)=1
+A dump added frame style=84c820c4 ex=00010501 text='Ansi' client=233,193
+A info added base=6,13 client_px=350,313
+A dump added icons small=null big=null owner=null owner_enabled=-1
+A dump added child p2 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='Gamma' rect=7,18,227,168
+A dump added child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=0 en=1 text='Alpha' rect=7,18,227,168
+A dump added child p1 cls=#32770 id=0 style=40010444 ex=00010000 vis=0 en=1 text='ignored' rect=7,18,227,168
+A dump added child ctl1 cls=Button id=1 style=40030001 ex=00000004 vis=1 en=1 text='OK' rect=17,174,67,188
+A dump added child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=71,174,121,188
+A dump added child ctl12321 cls=Button id=12321 style=40010000 ex=00000004 vis=1 en=1 text='&Apply' rect=125,174,175,188
+A dump added child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=1 en=0 text='Help' rect=179,174,229,188
+A dump added child tab cls=SysTabControl32 id=12320 style=44030240 ex=00000004 vis=1 en=1 text='' rect=4,4,229,170
+A dump added tabs n=5 sel=3 'Alpha' 'Epsilon' 'Beta' 'Gamma' 'Delta'
+A info added tab_px=338,270 adjust_px=4,22,-4,-4
+A dump added tab_display=7,18,227,168
+A dump added cur=p2
+A PAGETOINDEX(hp3)=4
+A p2 PSN_KILLACTIVE from=frame id=0
+A p4 PSPCB_CREATE hwnd=null same=0 size=104
+A p4 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+A p4 PSN_SETACTIVE from=frame id=0
+A p4 PSN_QUERYINITIALFOCUS from=frame id=0
+A SETCURSEL(1)=1 cur=p4
+A dump big frame style=84c820c4 ex=00010501 text='Ansi' client=233,193
+A info big base=6,13 client_px=350,313
+A dump big icons small=null big=null owner=null owner_enabled=-1
+A dump big child p4 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='Epsilon' rect=7,18,227,168
+A dump big child p2 cls=#32770 id=0 style=40010444 ex=00010000 vis=0 en=1 text='Gamma' rect=7,18,227,168
+A dump big child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=0 en=1 text='Alpha' rect=7,18,227,168
+A dump big child p1 cls=#32770 id=0 style=40010444 ex=00010000 vis=0 en=1 text='ignored' rect=7,18,227,168
+A dump big child ctl1 cls=Button id=1 style=40030001 ex=00000004 vis=1 en=1 text='OK' rect=17,174,67,188
+A dump big child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=71,174,121,188
+A dump big child ctl12321 cls=Button id=12321 style=40010000 ex=00000004 vis=1 en=1 text='&Apply' rect=125,174,175,188
+A dump big child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=1 en=0 text='Help' rect=179,174,229,188
+A dump big child tab cls=SysTabControl32 id=12320 style=44030240 ex=00000004 vis=1 en=1 text='' rect=4,4,229,170
+A dump big tabs n=5 sel=1 'Alpha' 'Epsilon' 'Beta' 'Gamma' 'Delta'
+A info big tab_px=338,270 adjust_px=4,22,-4,-4
+A dump big tab_display=7,18,227,168
+A dump big cur=p4
+A p4 PSN_KILLACTIVE from=frame id=0
+A p0 PSN_SETACTIVE from=frame id=0
+A p0 PSN_QUERYINITIALFOCUS from=frame id=0
+A p4 WM_DESTROY
+A p4 PSPCB_RELEASE hwnd=null same=0 size=104
+A REMOVEPAGE(1)=0 cur=p0
+A p3 PSPCB_RELEASE hwnd=null same=0 size=104
+A REMOVEPAGE(hp3)=0 cur=p0
+A REMOVEPAGE(9)=0
+A dump removed frame style=84c820c4 ex=00010501 text='Ansi' client=233,193
+A info removed base=6,13 client_px=350,313
+A dump removed icons small=null big=null owner=null owner_enabled=-1
+A dump removed child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='Alpha' rect=7,18,227,168
+A dump removed child p2 cls=#32770 id=0 style=40010444 ex=00010000 vis=0 en=1 text='Gamma' rect=7,18,227,168
+A dump removed child p1 cls=#32770 id=0 style=40010444 ex=00010000 vis=0 en=1 text='ignored' rect=7,18,227,168
+A dump removed child ctl1 cls=Button id=1 style=40030001 ex=00000004 vis=1 en=1 text='OK' rect=17,174,67,188
+A dump removed child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=71,174,121,188
+A dump removed child ctl12321 cls=Button id=12321 style=40010000 ex=00000004 vis=1 en=1 text='&Apply' rect=125,174,175,188
+A dump removed child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=1 en=1 text='Help' rect=179,174,229,188
+A dump removed child tab cls=SysTabControl32 id=12320 style=44030240 ex=00000004 vis=1 en=1 text='' rect=4,4,229,170
+A dump removed tabs n=3 sel=0 'Alpha' 'Beta' 'Gamma'
+A info removed tab_px=338,270 adjust_px=4,22,-4,-4
+A dump removed tab_display=7,18,227,168
+A dump removed cur=p0
+A RESTARTWINDOWS=0
+A REBOOTSYSTEM=0
+A GETRESULT=-1
+A c2c ctl1 exists=1 vis=1 en=1 text='Close'
+A c2c ctl2 exists=1 vis=1 en=0 text='Cancel'
+A c2c ctl12321 exists=1 vis=1 en=1 text='&Apply'
+A RECALCPAGESIZES=0
+A p0 PSN_TRANSLATEACCELERATOR from=frame id=0
+A ISDIALOGMESSAGE(F24)=1
+A p0 PSN_TRANSLATEACCELERATOR from=frame id=0
+A ISDIALOGMESSAGE(desktop)=0
+A press 3
+A p0 PSN_KILLACTIVE from=frame id=0
+A PSCB_BUTTONPRESSED lp=3
+A p0 PSN_APPLY from=frame id=0 lp=1
+A p1 PSN_APPLY from=frame id=0 lp=1
+A p2 PSN_APPLY from=frame id=0 lp=1
+A p0 WM_DESTROY
+A p2 WM_DESTROY
+A p1 WM_DESTROY
+A p1 PSPCB_RELEASE hwnd=null same=0 size=104
+A p0 PSPCB_RELEASE hwnd=null same=0 size=104
+A ret=3
+B refs=0
+B p0 PSPCB_ADDREF hwnd=null same=0 size=80
+B p1 PSPCB_ADDREF hwnd=null same=0 size=80
+B created set set refs=2
+B PSCB_PRECREATE hwnd=null
+B tmpl ex=0 style=90c820c4 exstyle=00000000 items=5 rect=20,20,220,140 menu='' class='' title=''
+B tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+B tmpl item id=1 class='#128' style=50030001 ex=00000000 rect=4,122,50,14 text='OK'
+B tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=58,122,50,14 text='Cancel'
+B tmpl item id=12321 class='#128' style=58010000 ex=00000000 rect=112,122,50,14 text='&Apply'
+B tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=166,122,50,14 text='Help'
+B tmpl item id=12320 class='SysTabControl32' style=50030200 ex=00000000 rect=4,4,212,114 text=''
+B PSCB_INITIALIZED lp=0 cur=null
+B p1 PSPCB_CREATE hwnd=null same=0 size=80
+B p1 WM_INITDIALOG focus=null copy=1 size=80 trailer=00000000,00000000 diff=010 parent=frame style=40010444 ex=00010000
+B p1 PSN_SETACTIVE from=frame id=0
+B p1 PSN_QUERYINITIALFOCUS from=frame id=0
+B dump now frame style=84c820c4 ex=00010501 text='Bee' client=225,162
+B info now base=6,13 client_px=338,264
+B dump now icons small=null big=null owner=null owner_enabled=-1
+B dump now child p1 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='ignored' rect=7,18,219,138
+B dump now child ctl1 cls=Button id=1 style=40030001 ex=00000004 vis=1 en=1 text='OK' rect=117,144,167,158
+B dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=171,144,221,158
+B dump now child ctl12321 cls=Button id=12321 style=40010000 ex=00000004 vis=0 en=0 text='&Apply' rect=225,144,275,158
+B dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=225,144,275,158
+B dump now child tab cls=SysTabControl32 id=12320 style=44030240 ex=00000004 vis=1 en=1 text='' rect=4,4,221,140
+B dump now tabs n=2 sel=1 'First' 'Second'
+B info now tab_px=326,221 adjust_px=4,22,-4,-4
+B dump now tab_display=7,18,219,138
+B dump now cur=p1
+B CHANGED(cur)=0
+B noapply ctl12321 exists=1 vis=0 en=1 text='&Apply'
+B refs=2
+B press 5
+B p1 PSN_QUERYCANCEL from=frame id=0
+B alive cur=p1
+B press 4
+B p1 PSN_KILLACTIVE from=frame id=0
+B PSCB_BUTTONPRESSED lp=4
+B p1 PSN_APPLY from=frame id=0 lp=0
+B p1 PSN_SETACTIVE from=frame id=0
+B p1 PSN_QUERYINITIALFOCUS from=frame id=0
+B press 6
+B p1 PSN_HELP from=frame id=0
+B press 5
+B p1 PSN_QUERYCANCEL from=frame id=0
+B PSCB_BUTTONPRESSED lp=5
+B p1 PSN_RESET from=frame id=0
+B p1 WM_DESTROY
+B p1 PSPCB_RELEASE hwnd=null same=0 size=80
+B p0 PSPCB_RELEASE hwnd=null same=0 size=80
+B ret=1 refs=0
+B p0 PSPCB_ADDREF hwnd=null same=0 size=80
+B lone set refs=1
+B p0 PSPCB_RELEASE hwnd=null same=0 size=80
+B destroy lone=1 refs=0
+C p0 PSPCB_ADDREF hwnd=null same=0 size=104
+C p1 PSPCB_ADDREF hwnd=null same=0 size=104
+C p2 PSPCB_ADDREF hwnd=null same=0 size=104
+C PSCB_PRECREATE hwnd=null
+C tmpl ex=0 style=90c800c4 exstyle=00000000 items=8 rect=20,20,290,46 menu='' class='' title=''
+C tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+C tmpl item id=12320 class='SysTabControl32' style=58020000 ex=00000000 rect=7,7,276,3 text=''
+C tmpl item id=12326 class='#130' style=50001000 ex=00000000 rect=7,17,276,1 text=''
+C tmpl item id=12323 class='#128' style=50010000 ex=00000000 rect=12,26,50,14 text='< &Back'
+C tmpl item id=12324 class='#128' style=50010001 ex=00000000 rect=62,26,50,14 text='&Next >'
+C tmpl item id=12325 class='#128' style=50010000 ex=00000000 rect=119,26,50,14 text='Finish'
+C tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=176,26,50,14 text='Cancel'
+C tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=233,26,50,14 text='Help'
+C tmpl item id=12327 class='#130' style=50001000 ex=00000000 rect=0,35,290,1 text=''
+C PSCB_INITIALIZED lp=0 cur=null
+C p0 PSPCB_CREATE hwnd=null same=0 size=104
+C p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+C p0 PSN_SETACTIVE from=frame id=0
+C p0 PSN_QUERYINITIALFOCUS from=frame id=0
+C dump now frame style=84c800c4 ex=00010101 text='Start' client=290,183
+C info now base=6,13 client_px=435,298
+C dump now icons small=null big=null owner=null owner_enabled=-1
+C dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='Start' rect=7,7,283,147
+C dump now child tab cls=SysTabControl32 id=12320 style=44020040 ex=00000004 vis=1 en=0 text='' rect=7,7,283,10
+C dump now child ctl12326 cls=Static id=12326 style=40001000 ex=00020004 vis=1 en=1 text='' rect=7,154,283,156
+C dump now child ctl12323 cls=Button id=12323 style=40010000 ex=00000004 vis=1 en=0 text='< &Back' rect=127,163,177,177
+C dump now child ctl12324 cls=Button id=12324 style=40010001 ex=00000004 vis=1 en=1 text='&Next >' rect=177,163,227,177
+C dump now child ctl12325 cls=Button id=12325 style=40010000 ex=00000004 vis=0 en=1 text='Finish' rect=177,163,227,177
+C dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=233,163,283,177
+C dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=291,163,341,177
+C dump now child ctl12327 cls=Static id=12327 style=40001000 ex=00020004 vis=0 en=1 text='' rect=0,35,290,36
+C dump now tabs n=3 sel=0 'Start' 'Middle' 'End'
+C info now tab_px=414,5 adjust_px=4,22,-4,-4
+C dump now tab_display=10,20,281,7
+C dump now cur=p0
+C press 1
+C p0 PSN_WIZNEXT from=frame id=0
+C p0 PSN_KILLACTIVE from=frame id=0
+C p1 PSPCB_CREATE hwnd=null same=0 size=104
+C p1 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=010 parent=frame style=40010444 ex=00010000
+C p1 PSN_SETACTIVE from=frame id=0
+C p1 PSN_QUERYINITIALFOCUS from=frame id=0
+C cur=p1
+C wiz ctl12323 exists=1 vis=1 en=1 text='< &Back'
+C wiz ctl12324 exists=1 vis=1 en=1 text='&Next >'
+C wiz ctl12325 exists=1 vis=0 en=1 text='Finish'
+C wiz ctl2 exists=1 vis=1 en=1 text='Cancel'
+C wiz ctl9 exists=1 vis=0 en=1 text='Help'
+C press 1
+C p1 PSN_WIZNEXT from=frame id=0
+C cur=p1
+C wiz ctl12323 exists=1 vis=1 en=1 text='< &Back'
+C wiz ctl12324 exists=1 vis=1 en=1 text='&Next >'
+C wiz ctl12325 exists=1 vis=0 en=1 text='Finish'
+C wiz ctl2 exists=1 vis=1 en=1 text='Cancel'
+C wiz ctl9 exists=1 vis=0 en=1 text='Help'
+C press 1
+C p1 PSN_WIZNEXT from=frame id=0
+C p1 PSN_KILLACTIVE from=frame id=0
+C p0 PSN_SETACTIVE from=frame id=0
+C p0 PSN_QUERYINITIALFOCUS from=frame id=0
+C cur=p0
+C wiz ctl12323 exists=1 vis=1 en=0 text='< &Back'
+C wiz ctl12324 exists=1 vis=1 en=1 text='&Next >'
+C wiz ctl12325 exists=1 vis=0 en=1 text='Finish'
+C wiz ctl2 exists=1 vis=1 en=1 text='Cancel'
+C wiz ctl9 exists=1 vis=0 en=1 text='Help'
+C press 1
+C p0 PSN_WIZNEXT from=frame id=0
+C p0 PSN_KILLACTIVE from=frame id=0
+C p1 PSN_SETACTIVE from=frame id=0
+C p1 PSN_QUERYINITIALFOCUS from=frame id=0
+C press 1
+C p1 PSN_WIZNEXT from=frame id=0
+C p1 PSN_KILLACTIVE from=frame id=0
+C p2 PSPCB_CREATE hwnd=null same=0 size=104
+C p2 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+C p2 PSN_SETACTIVE from=frame id=0
+C p2 PSN_QUERYINITIALFOCUS from=frame id=0
+C press 1
+C p2 PSN_WIZNEXT from=frame id=0
+C p2 PSN_KILLACTIVE from=frame id=0
+C p2 PSN_SETACTIVE from=frame id=0
+C p2 PSN_QUERYINITIALFOCUS from=frame id=0
+C dump now frame style=84c800c4 ex=00010101 text='End' client=290,183
+C info now base=6,13 client_px=435,298
+C dump now icons small=null big=null owner=null owner_enabled=-1
+C dump now child p2 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='End' rect=7,7,283,147
+C dump now child p1 cls=#32770 id=0 style=40010444 ex=00010000 vis=0 en=1 text='ignored' rect=7,7,283,147
+C dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=0 en=1 text='Start' rect=7,7,283,147
+C dump now child tab cls=SysTabControl32 id=12320 style=44020040 ex=00000004 vis=1 en=0 text='' rect=7,7,283,10
+C dump now child ctl12326 cls=Static id=12326 style=40001000 ex=00020004 vis=1 en=1 text='' rect=7,154,283,156
+C dump now child ctl12323 cls=Button id=12323 style=40010000 ex=00000004 vis=1 en=1 text='< &Back' rect=127,163,177,177
+C dump now child ctl12324 cls=Button id=12324 style=40010000 ex=00000004 vis=0 en=0 text='&Next >' rect=177,163,227,177
+C dump now child ctl12325 cls=Button id=12325 style=40010001 ex=00000004 vis=1 en=1 text='Finish' rect=177,163,227,177
+C dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=233,163,283,177
+C dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=291,163,341,177
+C dump now child ctl12327 cls=Static id=12327 style=40001000 ex=00020004 vis=0 en=1 text='' rect=0,35,290,36
+C dump now tabs n=3 sel=2 'Start' 'Middle' 'End'
+C info now tab_px=414,5 adjust_px=4,22,-4,-4
+C dump now tab_display=10,20,281,7
+C dump now cur=p2
+C press 0
+C p2 PSN_WIZBACK from=frame id=0
+C p2 PSN_KILLACTIVE from=frame id=0
+C p1 PSN_SETACTIVE from=frame id=0
+C p1 PSN_QUERYINITIALFOCUS from=frame id=0
+C press 1
+C p1 PSN_WIZNEXT from=frame id=0
+C p1 PSN_KILLACTIVE from=frame id=0
+C p2 PSN_SETACTIVE from=frame id=0
+C p2 PSN_QUERYINITIALFOCUS from=frame id=0
+C cur=p2
+C wiz ctl12323 exists=1 vis=1 en=1 text='< &Back'
+C wiz ctl12324 exists=1 vis=0 en=0 text='&Next >'
+C wiz ctl12325 exists=1 vis=1 en=1 text='Finish'
+C wiz ctl2 exists=1 vis=1 en=1 text='Cancel'
+C wiz ctl9 exists=1 vis=0 en=1 text='Help'
+C SETFINISHTEXT=0
+C cur=p2
+C wiz ctl12323 exists=1 vis=0 en=1 text='< &Back'
+C wiz ctl12324 exists=1 vis=0 en=0 text='&Next >'
+C wiz ctl12325 exists=1 vis=1 en=1 text='Done'
+C wiz ctl2 exists=1 vis=1 en=1 text='Cancel'
+C wiz ctl9 exists=1 vis=0 en=1 text='Help'
+C cur=p2
+C wiz ctl12323 exists=1 vis=0 en=1 text='< &Back'
+C wiz ctl12324 exists=1 vis=0 en=0 text='&Next >'
+C wiz ctl12325 exists=1 vis=1 en=0 text='Done'
+C wiz ctl2 exists=1 vis=1 en=1 text='Cancel'
+C wiz ctl9 exists=1 vis=0 en=1 text='Help'
+C press 2
+C p2 PSN_WIZFINISH from=frame id=0
+C cur=p2
+C wiz ctl12323 exists=1 vis=0 en=1 text='< &Back'
+C wiz ctl12324 exists=1 vis=0 en=0 text='&Next >'
+C wiz ctl12325 exists=1 vis=1 en=1 text='Done'
+C wiz ctl2 exists=1 vis=1 en=1 text='Cancel'
+C wiz ctl9 exists=1 vis=0 en=1 text='Help'
+C p2 PSN_KILLACTIVE from=frame id=0
+C p0 PSN_SETACTIVE from=frame id=0
+C p0 PSN_QUERYINITIALFOCUS from=frame id=0
+C SETCURSEL(0)=1 cur=p0
+C p0 PSN_KILLACTIVE from=frame id=0
+C p2 PSN_SETACTIVE from=frame id=0
+C p2 PSN_QUERYINITIALFOCUS from=frame id=0
+C SETCURSEL(2)=1 cur=p2
+C press 2
+C p2 PSN_WIZFINISH from=frame id=0
+C p2 WM_DESTROY
+C p0 WM_DESTROY
+C p1 WM_DESTROY
+C p2 PSPCB_RELEASE hwnd=null same=0 size=104
+C p1 PSPCB_RELEASE hwnd=null same=0 size=104
+C p0 PSPCB_RELEASE hwnd=null same=0 size=104
+C ret=1
+D p0 PSPCB_ADDREF hwnd=null same=0 size=104
+D p1 PSPCB_ADDREF hwnd=null same=0 size=104
+D p2 PSPCB_ADDREF hwnd=null same=0 size=104
+D PSCB_PRECREATE hwnd=null
+D tmpl ex=0 style=90c800c4 exstyle=00000000 items=8 rect=20,20,290,46 menu='' class='' title=''
+D tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+D tmpl item id=12320 class='SysTabControl32' style=58020000 ex=00000000 rect=7,7,276,3 text=''
+D tmpl item id=12326 class='#130' style=50001000 ex=00000000 rect=7,17,276,1 text=''
+D tmpl item id=12323 class='#128' style=50010000 ex=00000000 rect=12,26,50,14 text='< &Back'
+D tmpl item id=12324 class='#128' style=50010001 ex=00000000 rect=62,26,50,14 text='&Next >'
+D tmpl item id=12325 class='#128' style=50010000 ex=00000000 rect=119,26,50,14 text='Finish'
+D tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=176,26,50,14 text='Cancel'
+D tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=233,26,50,14 text='Help'
+D tmpl item id=12327 class='#130' style=50001000 ex=00000000 rect=0,35,290,1 text=''
+D PSCB_INITIALIZED lp=0 cur=null
+D p0 PSPCB_CREATE hwnd=null same=0 size=104
+D p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+D p0 PSN_SETACTIVE from=frame id=0
+D p0 PSN_QUERYINITIALFOCUS from=frame id=0
+D dump now frame style=84c800c4 ex=00010101 text='Welcome' client=331,222
+D info now base=6,13 client_px=497,361
+D dump now icons small=null big=null owner=null owner_enabled=-1
+D dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='Welcome' rect=0,0,331,193
+D dump now child tab cls=SysTabControl32 id=12320 style=44020040 ex=00000004 vis=0 en=0 text='' rect=7,43,283,46
+D dump now child ctl12326 cls=Static id=12326 style=40001000 ex=00020004 vis=1 en=1 text='' rect=0,193,331,194
+D dump now child ctl12323 cls=Button id=12323 style=40010000 ex=00000004 vis=1 en=0 text='< &Back' rect=168,202,218,216
+D dump now child ctl12324 cls=Button id=12324 style=40010001 ex=00000004 vis=1 en=1 text='&Next >' rect=218,202,268,216
+D dump now child ctl12325 cls=Button id=12325 style=40010000 ex=00000004 vis=0 en=1 text='Finish' rect=218,202,268,216
+D dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=275,202,325,216
+D dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=332,202,382,216
+D dump now child ctl12327 cls=Static id=12327 style=40001000 ex=00020004 vis=0 en=1 text='' rect=0,36,331,38
+D dump now tabs n=3 sel=0 'Welcome' 'Inner' 'Plain'
+D info now tab_px=414,5 adjust_px=4,22,-4,-4
+D dump now tab_display=10,57,281,44
+D dump now cur=p0
+D cur=p0
+D wiz ctl12323 exists=1 vis=1 en=0 text='< &Back'
+D wiz ctl12324 exists=1 vis=1 en=1 text='&Next >'
+D wiz ctl12325 exists=1 vis=0 en=1 text='Finish'
+D wiz ctl2 exists=1 vis=1 en=1 text='Cancel'
+D wiz ctl9 exists=1 vis=0 en=1 text='Help'
+D press 1
+D p0 PSN_WIZNEXT from=frame id=0
+D p0 PSN_KILLACTIVE from=frame id=0
+D p1 PSPCB_CREATE hwnd=null same=0 size=104
+D p1 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+D p1 PSN_SETACTIVE from=frame id=0
+D p1 PSN_QUERYINITIALFOCUS from=frame id=0
+D cur=p1
+D wiz ctl12323 exists=1 vis=1 en=1 text='< &Back'
+D wiz ctl12324 exists=1 vis=1 en=1 text='&Next >'
+D wiz ctl12325 exists=1 vis=0 en=1 text='Finish'
+D wiz ctl2 exists=1 vis=1 en=1 text='Cancel'
+D wiz ctl9 exists=1 vis=0 en=1 text='Help'
+D SETHEADERTITLE(1)=0
+D SETHEADERSUBTITLE(1)=0
+D dump interior frame style=84c800c4 ex=00010101 text='Inner' client=331,222
+D info interior base=6,13 client_px=497,361
+D dump interior icons small=null big=null owner=null owner_enabled=-1
+D dump interior child p1 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='Inner' rect=7,43,325,186
+D dump interior child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=0 en=1 text='Welcome' rect=0,0,331,193
+D dump interior child tab cls=SysTabControl32 id=12320 style=44020040 ex=00000004 vis=1 en=0 text='' rect=7,43,283,46
+D dump interior child ctl12326 cls=Static id=12326 style=40001000 ex=00020004 vis=1 en=1 text='' rect=0,193,331,194
+D dump interior child ctl12323 cls=Button id=12323 style=40010000 ex=00000004 vis=1 en=1 text='< &Back' rect=168,202,218,216
+D dump interior child ctl12324 cls=Button id=12324 style=40010001 ex=00000004 vis=1 en=1 text='&Next >' rect=218,202,268,216
+D dump interior child ctl12325 cls=Button id=12325 style=40010000 ex=00000004 vis=0 en=1 text='Finish' rect=218,202,268,216
+D dump interior child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=275,202,325,216
+D dump interior child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=332,202,382,216
+D dump interior child ctl12327 cls=Static id=12327 style=40001000 ex=00020004 vis=1 en=1 text='' rect=0,36,331,38
+D dump interior tabs n=3 sel=1 'Welcome' 'Inner' 'Plain'
+D info interior tab_px=414,5 adjust_px=4,22,-4,-4
+D dump interior tab_display=10,57,281,44
+D dump interior cur=p1
+D SHOWWIZBUTTONS=0
+D ENABLEWIZBUTTONS=0
+D SETBUTTONTEXT=0
+D SETNEXTTEXT=0
+D cur=p1
+D wiz ctl12323 exists=1 vis=1 en=1 text='< &Back'
+D wiz ctl12324 exists=1 vis=1 en=1 text='&Next >'
+D wiz ctl12325 exists=1 vis=0 en=1 text='Finish'
+D wiz ctl2 exists=1 vis=1 en=1 text='Cancel'
+D wiz ctl9 exists=1 vis=0 en=1 text='Help'
+D SHOWWIZBUTTONS=0
+D ENABLEWIZBUTTONS=0
+D cur=p1
+D wiz ctl12323 exists=1 vis=1 en=1 text='< &Back'
+D wiz ctl12324 exists=1 vis=1 en=1 text='&Next >'
+D wiz ctl12325 exists=1 vis=0 en=1 text='Finish'
+D wiz ctl2 exists=1 vis=1 en=1 text='Cancel'
+D wiz ctl9 exists=1 vis=0 en=1 text='Help'
+D press 1
+D p1 PSN_WIZNEXT from=frame id=0
+D p1 PSN_KILLACTIVE from=frame id=0
+D p2 PSPCB_CREATE hwnd=null same=0 size=104
+D p2 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+D p2 PSN_SETACTIVE from=frame id=0
+D p2 PSN_QUERYINITIALFOCUS from=frame id=0
+D dump now frame style=84c800c4 ex=00010101 text='Plain' client=331,222
+D info now base=6,13 client_px=497,361
+D dump now icons small=null big=null owner=null owner_enabled=-1
+D dump now child p2 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='Plain' rect=7,43,325,186
+D dump now child p1 cls=#32770 id=0 style=40010444 ex=00010000 vis=0 en=1 text='Inner' rect=7,43,325,186
+D dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=0 en=1 text='Welcome' rect=0,0,331,193
+D dump now child tab cls=SysTabControl32 id=12320 style=44020040 ex=00000004 vis=1 en=0 text='' rect=7,43,283,46
+D dump now child ctl12326 cls=Static id=12326 style=40001000 ex=00020004 vis=1 en=1 text='' rect=0,193,331,194
+D dump now child ctl12323 cls=Button id=12323 style=40010000 ex=00000004 vis=1 en=1 text='< &Back' rect=168,202,218,216
+D dump now child ctl12324 cls=Button id=12324 style=40010000 ex=00000004 vis=0 en=0 text='&Next >' rect=218,202,268,216
+D dump now child ctl12325 cls=Button id=12325 style=40010001 ex=00000004 vis=1 en=1 text='Finish' rect=218,202,268,216
+D dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=275,202,325,216
+D dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=332,202,382,216
+D dump now child ctl12327 cls=Static id=12327 style=40001000 ex=00020004 vis=1 en=1 text='' rect=0,36,331,38
+D dump now tabs n=3 sel=2 'Welcome' 'Inner' 'Plain'
+D info now tab_px=414,5 adjust_px=4,22,-4,-4
+D dump now tab_display=10,57,281,44
+D dump now cur=p2
+D press 5
+D p2 PSN_QUERYCANCEL from=frame id=0
+D PSCB_BUTTONPRESSED lp=5
+D p0 PSN_RESET from=frame id=0
+D p1 PSN_RESET from=frame id=0
+D p2 PSN_RESET from=frame id=0
+D p2 WM_DESTROY
+D p1 WM_DESTROY
+D p0 WM_DESTROY
+D p2 PSPCB_RELEASE hwnd=null same=0 size=104
+D p1 PSPCB_RELEASE hwnd=null same=0 size=104
+D p0 PSPCB_RELEASE hwnd=null same=0 size=104
+D ret=0
+E p0 PSPCB_ADDREF hwnd=null same=0 size=104
+E p1 PSPCB_ADDREF hwnd=null same=0 size=104
+E PSCB_PRECREATE hwnd=null
+E tmpl ex=0 style=90c800c4 exstyle=00000000 items=8 rect=20,20,290,46 menu='' class='' title=''
+E tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+E tmpl item id=12320 class='SysTabControl32' style=58020000 ex=00000000 rect=7,7,276,3 text=''
+E tmpl item id=12326 class='#130' style=50001000 ex=00000000 rect=7,17,276,1 text=''
+E tmpl item id=12323 class='#128' style=50010000 ex=00000000 rect=12,26,50,14 text='< &Back'
+E tmpl item id=12324 class='#128' style=50010001 ex=00000000 rect=62,26,50,14 text='&Next >'
+E tmpl item id=12325 class='#128' style=50010000 ex=00000000 rect=119,26,50,14 text='Finish'
+E tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=176,26,50,14 text='Cancel'
+E tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=233,26,50,14 text='Help'
+E tmpl item id=12327 class='#130' style=50001000 ex=00000000 rect=0,35,290,1 text=''
+E PSCB_INITIALIZED lp=0 cur=null
+E p0 PSPCB_CREATE hwnd=null same=0 size=104
+E p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+E p0 PSN_SETACTIVE from=frame id=0
+E p0 PSN_QUERYINITIALFOCUS from=frame id=0
+E dump now frame style=84c800c4 ex=00010101 text='One' client=317,172
+E info now base=6,13 client_px=476,279
+E dump now icons small=null big=null owner=null owner_enabled=-1
+E dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='One' rect=0,0,317,143
+E dump now child tab cls=SysTabControl32 id=12320 style=44020040 ex=00000004 vis=1 en=0 text='' rect=0,0,290,17
+E dump now child ctl12326 cls=Static id=12326 style=40001000 ex=00020004 vis=1 en=1 text='' rect=0,143,321,144
+E dump now child ctl12323 cls=Button id=12323 style=40010000 ex=00000004 vis=1 en=0 text='< &Back' rect=154,151,204,166
+E dump now child ctl12324 cls=Button id=12324 style=40010001 ex=00000004 vis=1 en=1 text='&Next >' rect=204,151,254,166
+E dump now child ctl12325 cls=Button id=12325 style=40010000 ex=00000004 vis=0 en=1 text='Finish' rect=204,151,254,166
+E dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=261,151,311,166
+E dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=318,151,368,166
+E dump now child ctl12327 cls=Static id=12327 style=40001000 ex=00020004 vis=0 en=1 text='' rect=0,35,290,36
+E dump now tabs n=2 sel=0 'One' 'Two'
+E info now tab_px=435,28 adjust_px=4,22,-4,-4
+E dump now tab_display=3,14,287,15
+E dump now cur=p0
+E cur=p0
+E wiz ctl12323 exists=1 vis=1 en=0 text='< &Back'
+E wiz ctl12324 exists=1 vis=1 en=1 text='&Next >'
+E wiz ctl12325 exists=1 vis=0 en=1 text='Finish'
+E wiz ctl2 exists=1 vis=1 en=1 text='Cancel'
+E wiz ctl9 exists=1 vis=0 en=1 text='Help'
+E press 5
+E p0 PSN_QUERYCANCEL from=frame id=0
+E PSCB_BUTTONPRESSED lp=5
+E p0 PSN_RESET from=frame id=0
+E p0 WM_DESTROY
+E p1 PSPCB_RELEASE hwnd=null same=0 size=104
+E p0 PSPCB_RELEASE hwnd=null same=0 size=104
+E ret=0
+F p0 PSPCB_ADDREF hwnd=null same=0 size=104
+F p1 PSPCB_ADDREF hwnd=null same=0 size=104
+F PSCB_INITIALIZED lp=0 cur=null
+F p0 PSPCB_CREATE hwnd=null same=0 size=104
+F p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=other style=40010444 ex=00010000
+F p0 PSN_SETACTIVE from=p0 id=0
+F p0 PSN_QUERYINITIALFOCUS from=p0 id=0
+F dump now frame style=86c80080 ex=00040100 text='Flags' client=533,386
+F info now base=4,8 client_px=533,386
+F dump now icons small=null big=null owner=null owner_enabled=-1
+F dump now child ctl0 cls=DirectUIHWND id=0 style=46000000 ex=00000000 vis=1 en=1 text='' rect=0,0,533,386
+F dump now cur=p0
+F cur=p0
+F wiz ctl12323 exists=0 vis=0 en=0 text=''
+F wiz ctl12324 exists=0 vis=0 en=0 text=''
+F wiz ctl12325 exists=0 vis=0 en=0 text=''
+F wiz ctl2 exists=0 vis=0 en=0 text=''
+F wiz ctl9 exists=0 vis=0 en=0 text=''
+F press 5
+F p0 PSN_QUERYCANCEL from=p0 id=0
+F PSCB_BUTTONPRESSED lp=5
+F p0 PSN_RESET from=p0 id=0
+F p0 WM_DESTROY
+F p1 PSPCB_RELEASE hwnd=null same=0 size=104
+F p0 PSPCB_RELEASE hwnd=null same=0 size=104
+F ret=0
+W97 p0 PSPCB_ADDREF hwnd=null same=0 size=104
+W97 p1 PSPCB_ADDREF hwnd=null same=0 size=104
+W97 PSCB_PRECREATE hwnd=null
+W97 tmpl ex=0 style=90c800c4 exstyle=00000000 items=8 rect=20,20,290,46 menu='' class='' title=''
+W97 tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+W97 tmpl item id=12320 class='SysTabControl32' style=58020000 ex=00000000 rect=7,7,276,3 text=''
+W97 tmpl item id=12326 class='#130' style=50001000 ex=00000000 rect=7,17,276,1 text=''
+W97 tmpl item id=12323 class='#128' style=50010000 ex=00000000 rect=12,26,50,14 text='< &Back'
+W97 tmpl item id=12324 class='#128' style=50010001 ex=00000000 rect=62,26,50,14 text='&Next >'
+W97 tmpl item id=12325 class='#128' style=50010000 ex=00000000 rect=119,26,50,14 text='Finish'
+W97 tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=176,26,50,14 text='Cancel'
+W97 tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=233,26,50,14 text='Help'
+W97 tmpl item id=12327 class='#130' style=50001000 ex=00000000 rect=0,35,290,1 text=''
+W97 PSCB_INITIALIZED lp=0 cur=null
+W97 p0 PSPCB_CREATE hwnd=null same=0 size=104
+W97 p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+W97 p0 PSN_SETACTIVE from=frame id=0
+W97 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+W97 dump now frame style=84c800c4 ex=00010101 text='One' client=331,222
+W97 info now base=6,13 client_px=497,360
+W97 dump now icons small=null big=null owner=null owner_enabled=-1
+W97 dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='One' rect=7,42,325,185
+W97 dump now child tab cls=SysTabControl32 id=12320 style=44020040 ex=00000004 vis=1 en=0 text='' rect=7,42,283,46
+W97 dump now child ctl12326 cls=Static id=12326 style=40001000 ex=00020004 vis=1 en=1 text='' rect=0,193,331,194
+W97 dump now child ctl12323 cls=Button id=12323 style=40010000 ex=00000004 vis=1 en=0 text='< &Back' rect=168,201,218,215
+W97 dump now child ctl12324 cls=Button id=12324 style=40010001 ex=00000004 vis=1 en=1 text='&Next >' rect=218,201,268,215
+W97 dump now child ctl12325 cls=Button id=12325 style=40010000 ex=00000004 vis=0 en=1 text='Finish' rect=218,201,268,215
+W97 dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=275,201,325,215
+W97 dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=332,201,382,215
+W97 dump now child ctl12327 cls=Static id=12327 style=40001000 ex=00020004 vis=1 en=1 text='' rect=0,36,331,37
+W97 dump now tabs n=2 sel=0 'One' 'Two'
+W97 info now tab_px=414,5 adjust_px=4,22,-4,-4
+W97 dump now tab_display=10,56,281,43
+W97 dump now cur=p0
+W97 cur=p0
+W97 wiz ctl12323 exists=1 vis=1 en=0 text='< &Back'
+W97 wiz ctl12324 exists=1 vis=1 en=1 text='&Next >'
+W97 wiz ctl12325 exists=1 vis=0 en=1 text='Finish'
+W97 wiz ctl2 exists=1 vis=1 en=1 text='Cancel'
+W97 wiz ctl9 exists=1 vis=0 en=1 text='Help'
+W97 press 5
+W97 p0 PSN_QUERYCANCEL from=frame id=0
+W97 PSCB_BUTTONPRESSED lp=5
+W97 p0 PSN_RESET from=frame id=0
+W97 p0 WM_DESTROY
+W97 p1 PSPCB_RELEASE hwnd=null same=0 size=104
+W97 p0 PSPCB_RELEASE hwnd=null same=0 size=104
+W97 ret=0
+G1 p0 PSPCB_ADDREF hwnd=null same=0 size=104
+G1 p1 PSPCB_ADDREF hwnd=null same=0 size=104
+G1 PSCB_PRECREATE hwnd=null
+G1 tmpl ex=0 style=90c820c4 exstyle=00000000 items=5 rect=20,20,220,140 menu='' class='' title=''
+G1 tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+G1 tmpl item id=1 class='#128' style=50030001 ex=00000000 rect=4,122,50,14 text='OK'
+G1 tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=58,122,50,14 text='Cancel'
+G1 tmpl item id=12321 class='#128' style=58010000 ex=00000000 rect=112,122,50,14 text='&Apply'
+G1 tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=166,122,50,14 text='Help'
+G1 tmpl item id=12320 class='SysTabControl32' style=50030200 ex=00000000 rect=4,4,212,114 text=''
+G1 PSCB_INITIALIZED lp=0 cur=null
+G1 p0 PSPCB_CREATE hwnd=null same=0 size=104
+G1 p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+G1 p0 PSN_SETACTIVE from=frame id=0
+G1 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+G1 ret=frame visible=1
+G1 dump now frame style=84c820c4 ex=00010501 text='Free' client=225,156
+G1 info now base=6,13 client_px=338,254
+G1 dump now icons small=null big=null owner=null owner_enabled=-1
+G1 dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='Solo' rect=7,18,219,132
+G1 dump now child ctl1 cls=Button id=1 style=40030001 ex=00000004 vis=1 en=1 text='OK' rect=63,138,113,152
+G1 dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=117,138,167,152
+G1 dump now child ctl12321 cls=Button id=12321 style=40010000 ex=00000004 vis=1 en=0 text='&Apply' rect=171,138,221,152
+G1 dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=225,138,275,152
+G1 dump now child tab cls=SysTabControl32 id=12320 style=44030240 ex=00000004 vis=1 en=1 text='' rect=4,4,221,134
+G1 dump now tabs n=2 sel=0 'Solo' 'Duo'
+G1 info now tab_px=326,211 adjust_px=4,22,-4,-4
+G1 dump now tab_display=7,18,219,132
+G1 dump now cur=p0
+G1 p0 PSN_TRANSLATEACCELERATOR from=frame id=0
+G1 ISDIALOGMESSAGE(char)=1
+G1 p0 PSN_TRANSLATEACCELERATOR from=frame id=0
+G1 ISDIALOGMESSAGE(char,handled)=1
+G1 ISDIALOGMESSAGE(mouse)=1
+G1 RESTARTWINDOWS=0
+G1 p0 PSN_KILLACTIVE from=frame id=0
+G1 p1 PSPCB_CREATE hwnd=null same=0 size=104
+G1 p1 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+G1 p1 PSN_SETACTIVE from=frame id=0
+G1 p1 PSN_QUERYINITIALFOCUS from=frame id=0
+G1 key vk=09 shift=0 r=1 cur=p1
+G1 p1 PSN_KILLACTIVE from=frame id=0
+G1 p0 PSN_SETACTIVE from=frame id=0
+G1 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+G1 key vk=09 shift=0 r=1 cur=p0
+G1 p0 PSN_KILLACTIVE from=frame id=0
+G1 p1 PSN_SETACTIVE from=frame id=0
+G1 p1 PSN_QUERYINITIALFOCUS from=frame id=0
+G1 key vk=09 shift=1 r=1 cur=p1
+G1 p1 PSN_KILLACTIVE from=frame id=0
+G1 p0 PSN_SETACTIVE from=frame id=0
+G1 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+G1 key vk=22 shift=0 r=1 cur=p0
+G1 p0 PSN_KILLACTIVE from=frame id=0
+G1 p1 PSN_SETACTIVE from=frame id=0
+G1 p1 PSN_QUERYINITIALFOCUS from=frame id=0
+G1 key vk=21 shift=0 r=1 cur=p1
+G1 press 3
+G1 p1 PSN_KILLACTIVE from=frame id=0
+G1 PSCB_BUTTONPRESSED lp=3
+G1 p0 PSN_APPLY from=frame id=0 lp=1
+G1 p1 PSN_APPLY from=frame id=0 lp=1
+G1 ended GETRESULT=2 alive=1 visible=1
+G1 p1 WM_DESTROY
+G1 p0 WM_DESTROY
+G1 p1 PSPCB_RELEASE hwnd=null same=0 size=104
+G1 p0 PSPCB_RELEASE hwnd=null same=0 size=104
+G1 destroyed
+G2 p0 PSPCB_ADDREF hwnd=null same=0 size=104
+G2 p1 PSPCB_ADDREF hwnd=null same=0 size=104
+G2 PSCB_PRECREATE hwnd=null
+G2 tmpl ex=0 style=90c820c4 exstyle=00000000 items=5 rect=20,20,220,140 menu='' class='' title=''
+G2 tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+G2 tmpl item id=1 class='#128' style=50030001 ex=00000000 rect=4,122,50,14 text='OK'
+G2 tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=58,122,50,14 text='Cancel'
+G2 tmpl item id=12321 class='#128' style=58010000 ex=00000000 rect=112,122,50,14 text='&Apply'
+G2 tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=166,122,50,14 text='Help'
+G2 tmpl item id=12320 class='SysTabControl32' style=50030200 ex=00000000 rect=4,4,212,114 text=''
+G2 PSCB_INITIALIZED lp=0 cur=null
+G2 p0 PSPCB_CREATE hwnd=null same=0 size=104
+G2 p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+G2 p0 PSN_SETACTIVE from=frame id=0
+G2 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+G2 ret=frame visible=1
+G2 press 5
+G2 p0 PSN_QUERYCANCEL from=frame id=0
+G2 PSCB_BUTTONPRESSED lp=5
+G2 p0 PSN_RESET from=frame id=0
+G2 ended GETRESULT=0 alive=1 visible=1
+G2 p0 WM_DESTROY
+G2 p1 PSPCB_RELEASE hwnd=null same=0 size=104
+G2 p0 PSPCB_RELEASE hwnd=null same=0 size=104
+G2 destroyed
+C2 p0 PSPCB_ADDREF hwnd=null same=0 size=104
+C2 p1 PSPCB_ADDREF hwnd=null same=0 size=104
+C2 p2 PSPCB_ADDREF hwnd=null same=0 size=104
+C2 PSCB_PRECREATE hwnd=null
+C2 tmpl ex=0 style=90c800c4 exstyle=00000000 items=8 rect=20,20,290,46 menu='' class='' title=''
+C2 tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+C2 tmpl item id=12320 class='SysTabControl32' style=58020000 ex=00000000 rect=7,7,276,3 text=''
+C2 tmpl item id=12326 class='#130' style=50001000 ex=00000000 rect=7,17,276,1 text=''
+C2 tmpl item id=12323 class='#128' style=50010000 ex=00000000 rect=12,26,50,14 text='< &Back'
+C2 tmpl item id=12324 class='#128' style=50010001 ex=00000000 rect=62,26,50,14 text='&Next >'
+C2 tmpl item id=12325 class='#128' style=50010000 ex=00000000 rect=119,26,50,14 text='Finish'
+C2 tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=176,26,50,14 text='Cancel'
+C2 tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=233,26,50,14 text='Help'
+C2 tmpl item id=12327 class='#130' style=50001000 ex=00000000 rect=0,35,290,1 text=''
+C2 PSCB_INITIALIZED lp=0 cur=null
+C2 p0 PSPCB_CREATE hwnd=null same=0 size=104
+C2 p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+C2 p0 PSN_SETACTIVE from=frame id=0
+C2 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+C2 dump now frame style=84c800c4 ex=00010101 text='Start' client=290,183
+C2 info now base=6,13 client_px=435,298
+C2 dump now icons small=null big=null owner=null owner_enabled=-1
+C2 dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='Start' rect=7,7,283,147
+C2 dump now child tab cls=SysTabControl32 id=12320 style=44020040 ex=00000004 vis=1 en=0 text='' rect=7,7,283,10
+C2 dump now child ctl12326 cls=Static id=12326 style=40001000 ex=00020004 vis=1 en=1 text='' rect=7,154,283,156
+C2 dump now child ctl12323 cls=Button id=12323 style=40010000 ex=00000004 vis=1 en=1 text='< &Back' rect=12,163,62,177
+C2 dump now child ctl12324 cls=Button id=12324 style=40010001 ex=00000004 vis=1 en=1 text='&Next >' rect=62,163,112,177
+C2 dump now child ctl12325 cls=Button id=12325 style=40010000 ex=00000004 vis=1 en=1 text='Finish' rect=119,163,169,177
+C2 dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=176,163,226,177
+C2 dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=1 en=1 text='Help' rect=233,163,283,177
+C2 dump now child ctl12327 cls=Static id=12327 style=40001000 ex=00020004 vis=0 en=1 text='' rect=0,35,290,36
+C2 dump now tabs n=3 sel=0 'Start' 'Middle' 'End'
+C2 info now tab_px=414,5 adjust_px=4,22,-4,-4
+C2 dump now tab_display=10,20,281,7
+C2 dump now cur=p0
+C2 cur=p0
+C2 wiz ctl12323 exists=1 vis=1 en=1 text='< &Back'
+C2 wiz ctl12324 exists=1 vis=1 en=1 text='&Next >'
+C2 wiz ctl12325 exists=1 vis=1 en=1 text='Finish'
+C2 wiz ctl2 exists=1 vis=1 en=1 text='Cancel'
+C2 wiz ctl9 exists=1 vis=1 en=1 text='Help'
+C2 press 5
+C2 p0 PSN_QUERYCANCEL from=frame id=0
+C2 PSCB_BUTTONPRESSED lp=5
+C2 p0 PSN_RESET from=frame id=0
+C2 p0 WM_DESTROY
+C2 p2 PSPCB_RELEASE hwnd=null same=0 size=104
+C2 p1 PSPCB_RELEASE hwnd=null same=0 size=104
+C2 p0 PSPCB_RELEASE hwnd=null same=0 size=104
+C2 ret=0
+C3 p0 PSPCB_ADDREF hwnd=null same=0 size=104
+C3 p1 PSPCB_ADDREF hwnd=null same=0 size=104
+C3 p2 PSPCB_ADDREF hwnd=null same=0 size=104
+C3 PSCB_PRECREATE hwnd=null
+C3 tmpl ex=0 style=90c800c4 exstyle=00000000 items=8 rect=20,20,290,46 menu='' class='' title=''
+C3 tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+C3 tmpl item id=12320 class='SysTabControl32' style=58020000 ex=00000000 rect=7,7,276,3 text=''
+C3 tmpl item id=12326 class='#130' style=50001000 ex=00000000 rect=7,17,276,1 text=''
+C3 tmpl item id=12323 class='#128' style=50010000 ex=00000000 rect=12,26,50,14 text='< &Back'
+C3 tmpl item id=12324 class='#128' style=50010001 ex=00000000 rect=62,26,50,14 text='&Next >'
+C3 tmpl item id=12325 class='#128' style=50010000 ex=00000000 rect=119,26,50,14 text='Finish'
+C3 tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=176,26,50,14 text='Cancel'
+C3 tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=233,26,50,14 text='Help'
+C3 tmpl item id=12327 class='#130' style=50001000 ex=00000000 rect=0,35,290,1 text=''
+C3 PSCB_INITIALIZED lp=0 cur=null
+C3 p0 PSPCB_CREATE hwnd=null same=0 size=104
+C3 p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+C3 p0 PSN_SETACTIVE from=frame id=0
+C3 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+C3 press 1
+C3 p0 PSN_WIZNEXT from=frame id=0
+C3 p0 PSN_KILLACTIVE from=frame id=0
+C3 p1 PSPCB_CREATE hwnd=null same=0 size=104
+C3 p1 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+C3 p1 PSN_SETACTIVE from=frame id=0
+C3 p2 PSPCB_CREATE hwnd=null same=0 size=104
+C3 p2 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+C3 p2 PSN_SETACTIVE from=frame id=0
+C3 p2 PSN_QUERYINITIALFOCUS from=frame id=0
+C3 cur=p2
+C3 wiz ctl12323 exists=1 vis=1 en=1 text='< &Back'
+C3 wiz ctl12324 exists=1 vis=1 en=1 text='&Next >'
+C3 wiz ctl12325 exists=1 vis=0 en=1 text='Finish'
+C3 wiz ctl2 exists=1 vis=1 en=1 text='Cancel'
+C3 wiz ctl9 exists=1 vis=0 en=1 text='Help'
+C3 press 0
+C3 p2 PSN_WIZBACK from=frame id=0
+C3 p2 PSN_KILLACTIVE from=frame id=0
+C3 p1 PSN_SETACTIVE from=frame id=0
+C3 p0 PSN_SETACTIVE from=frame id=0
+C3 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+C3 cur=p0
+C3 wiz ctl12323 exists=1 vis=1 en=1 text='< &Back'
+C3 wiz ctl12324 exists=1 vis=1 en=1 text='&Next >'
+C3 wiz ctl12325 exists=1 vis=0 en=1 text='Finish'
+C3 wiz ctl2 exists=1 vis=1 en=1 text='Cancel'
+C3 wiz ctl9 exists=1 vis=0 en=1 text='Help'
+C3 press 0
+C3 p0 PSN_WIZBACK from=frame id=0
+C3 cur=p0
+C3 wiz ctl12323 exists=1 vis=1 en=1 text='< &Back'
+C3 wiz ctl12324 exists=1 vis=1 en=1 text='&Next >'
+C3 wiz ctl12325 exists=1 vis=0 en=1 text='Finish'
+C3 wiz ctl2 exists=1 vis=1 en=1 text='Cancel'
+C3 wiz ctl9 exists=1 vis=0 en=1 text='Help'
+C3 press 5
+C3 p0 PSN_QUERYCANCEL from=frame id=0
+C3 PSCB_BUTTONPRESSED lp=5
+C3 p0 PSN_RESET from=frame id=0
+C3 p1 PSN_RESET from=frame id=0
+C3 p2 PSN_RESET from=frame id=0
+C3 p0 WM_DESTROY
+C3 p1 WM_DESTROY
+C3 p2 WM_DESTROY
+C3 p2 PSPCB_RELEASE hwnd=null same=0 size=104
+C3 p1 PSPCB_RELEASE hwnd=null same=0 size=104
+C3 p0 PSPCB_RELEASE hwnd=null same=0 size=104
+C3 ret=0
+C4 p0 PSPCB_ADDREF hwnd=null same=0 size=104
+C4 p1 PSPCB_ADDREF hwnd=null same=0 size=104
+C4 p2 PSPCB_ADDREF hwnd=null same=0 size=104
+C4 PSCB_PRECREATE hwnd=null
+C4 tmpl ex=0 style=90c800c4 exstyle=00000000 items=8 rect=20,20,290,46 menu='' class='' title=''
+C4 tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+C4 tmpl item id=12320 class='SysTabControl32' style=58020000 ex=00000000 rect=7,7,276,3 text=''
+C4 tmpl item id=12326 class='#130' style=50001000 ex=00000000 rect=7,17,276,1 text=''
+C4 tmpl item id=12323 class='#128' style=50010000 ex=00000000 rect=12,26,50,14 text='< &Back'
+C4 tmpl item id=12324 class='#128' style=50010001 ex=00000000 rect=62,26,50,14 text='&Next >'
+C4 tmpl item id=12325 class='#128' style=50010000 ex=00000000 rect=119,26,50,14 text='Finish'
+C4 tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=176,26,50,14 text='Cancel'
+C4 tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=233,26,50,14 text='Help'
+C4 tmpl item id=12327 class='#130' style=50001000 ex=00000000 rect=0,35,290,1 text=''
+C4 PSCB_INITIALIZED lp=0 cur=null
+C4 p0 PSPCB_CREATE hwnd=null same=0 size=104
+C4 p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+C4 p0 PSN_SETACTIVE from=frame id=0
+C4 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+C4 dump now frame style=84c800c4 ex=00010101 text='Start' client=290,219
+C4 info now base=6,13 client_px=435,356
+C4 dump now icons small=null big=null owner=null owner_enabled=-1
+C4 dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='Start' rect=7,42,283,183
+C4 dump now child tab cls=SysTabControl32 id=12320 style=44020040 ex=00000004 vis=1 en=0 text='' rect=7,42,283,46
+C4 dump now child ctl12326 cls=Static id=12326 style=40001000 ex=00020004 vis=1 en=1 text='' rect=0,190,290,191
+C4 dump now child ctl12323 cls=Button id=12323 style=40010000 ex=00000004 vis=1 en=1 text='< &Back' rect=69,199,119,213
+C4 dump now child ctl12324 cls=Button id=12324 style=40010001 ex=00000004 vis=1 en=1 text='&Next >' rect=119,199,169,213
+C4 dump now child ctl12325 cls=Button id=12325 style=40010000 ex=00000004 vis=0 en=1 text='Finish' rect=119,199,169,213
+C4 dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=176,199,226,213
+C4 dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=1 en=1 text='Help' rect=233,199,283,213
+C4 dump now child ctl12327 cls=Static id=12327 style=40001000 ex=00020004 vis=1 en=1 text='' rect=0,36,290,37
+C4 dump now tabs n=3 sel=0 'Start' 'Middle' 'End'
+C4 info now tab_px=414,5 adjust_px=4,22,-4,-4
+C4 dump now tab_display=10,56,281,43
+C4 dump now cur=p0
+C4 cur=p0
+C4 wiz ctl12323 exists=1 vis=1 en=1 text='< &Back'
+C4 wiz ctl12324 exists=1 vis=1 en=1 text='&Next >'
+C4 wiz ctl12325 exists=1 vis=0 en=1 text='Finish'
+C4 wiz ctl2 exists=1 vis=1 en=1 text='Cancel'
+C4 wiz ctl9 exists=1 vis=1 en=1 text='Help'
+C4 press 5
+C4 p0 PSN_QUERYCANCEL from=frame id=0
+C4 PSCB_BUTTONPRESSED lp=5
+C4 p0 PSN_RESET from=frame id=0
+C4 p0 WM_DESTROY
+C4 p2 PSPCB_RELEASE hwnd=null same=0 size=104
+C4 p1 PSPCB_RELEASE hwnd=null same=0 size=104
+C4 p0 PSPCB_RELEASE hwnd=null same=0 size=104
+C4 ret=0
+D2 p0 PSPCB_ADDREF hwnd=null same=0 size=104
+D2 p1 PSPCB_ADDREF hwnd=null same=0 size=104
+D2 PSCB_PRECREATE hwnd=null
+D2 tmpl ex=0 style=90c800c4 exstyle=00000000 items=8 rect=20,20,290,46 menu='' class='' title=''
+D2 tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+D2 tmpl item id=12320 class='SysTabControl32' style=58020000 ex=00000000 rect=7,7,276,3 text=''
+D2 tmpl item id=12326 class='#130' style=50001000 ex=00000000 rect=7,17,276,1 text=''
+D2 tmpl item id=12323 class='#128' style=50010000 ex=00000000 rect=12,26,50,14 text='< &Back'
+D2 tmpl item id=12324 class='#128' style=50010001 ex=00000000 rect=62,26,50,14 text='&Next >'
+D2 tmpl item id=12325 class='#128' style=50010000 ex=00000000 rect=119,26,50,14 text='Finish'
+D2 tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=176,26,50,14 text='Cancel'
+D2 tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=233,26,50,14 text='Help'
+D2 tmpl item id=12327 class='#130' style=50001000 ex=00000000 rect=0,35,290,1 text=''
+D2 PSCB_INITIALIZED lp=0 cur=null
+D2 p0 PSPCB_CREATE hwnd=null same=0 size=104
+D2 p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+D2 p0 PSN_SETACTIVE from=frame id=0
+D2 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+D2 dump now frame style=84c800c4 ex=00010101 text='Ext' client=331,222
+D2 info now base=6,13 client_px=497,360
+D2 dump now icons small=null big=null owner=null owner_enabled=-1
+D2 dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='Ext' rect=0,0,331,193
+D2 dump now child tab cls=SysTabControl32 id=12320 style=44020040 ex=00000004 vis=0 en=0 text='' rect=7,42,283,46
+D2 dump now child ctl12326 cls=Static id=12326 style=40001000 ex=00020004 vis=1 en=1 text='' rect=0,193,331,194
+D2 dump now child ctl12323 cls=Button id=12323 style=40010000 ex=00000004 vis=1 en=0 text='< &Back' rect=168,201,218,215
+D2 dump now child ctl12324 cls=Button id=12324 style=40010001 ex=00000004 vis=1 en=1 text='&Next >' rect=218,201,268,215
+D2 dump now child ctl12325 cls=Button id=12325 style=40010000 ex=00000004 vis=0 en=1 text='Finish' rect=218,201,268,215
+D2 dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=275,201,325,215
+D2 dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=332,201,382,215
+D2 dump now child ctl12327 cls=Static id=12327 style=40001000 ex=00020004 vis=0 en=1 text='' rect=0,36,331,37
+D2 dump now tabs n=2 sel=0 'Ext' 'Int'
+D2 info now tab_px=414,5 adjust_px=4,22,-4,-4
+D2 dump now tab_display=10,56,281,43
+D2 dump now cur=p0
+D2 press 1
+D2 p0 PSN_WIZNEXT from=frame id=0
+D2 p0 PSN_KILLACTIVE from=frame id=0
+D2 p1 PSPCB_CREATE hwnd=null same=0 size=104
+D2 p1 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+D2 p1 PSN_SETACTIVE from=frame id=0
+D2 p1 PSN_QUERYINITIALFOCUS from=frame id=0
+D2 dump now frame style=84c800c4 ex=00010101 text='Int' client=331,222
+D2 info now base=6,13 client_px=497,360
+D2 dump now icons small=null big=null owner=null owner_enabled=-1
+D2 dump now child p1 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='Int' rect=7,42,325,185
+D2 dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=0 en=1 text='Ext' rect=0,0,331,193
+D2 dump now child tab cls=SysTabControl32 id=12320 style=44020040 ex=00000004 vis=1 en=0 text='' rect=7,42,283,46
+D2 dump now child ctl12326 cls=Static id=12326 style=40001000 ex=00020004 vis=1 en=1 text='' rect=0,193,331,194
+D2 dump now child ctl12323 cls=Button id=12323 style=40010000 ex=00000004 vis=1 en=1 text='< &Back' rect=168,201,218,215
+D2 dump now child ctl12324 cls=Button id=12324 style=40010000 ex=00000004 vis=0 en=0 text='&Next >' rect=218,201,268,215
+D2 dump now child ctl12325 cls=Button id=12325 style=40010001 ex=00000004 vis=1 en=1 text='Finish' rect=218,201,268,215
+D2 dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=275,201,325,215
+D2 dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=332,201,382,215
+D2 dump now child ctl12327 cls=Static id=12327 style=40001000 ex=00020004 vis=1 en=1 text='' rect=0,36,331,37
+D2 dump now tabs n=2 sel=1 'Ext' 'Int'
+D2 info now tab_px=414,5 adjust_px=4,22,-4,-4
+D2 dump now tab_display=10,56,281,43
+D2 dump now cur=p1
+D2 press 5
+D2 p1 PSN_QUERYCANCEL from=frame id=0
+D2 PSCB_BUTTONPRESSED lp=5
+D2 p0 PSN_RESET from=frame id=0
+D2 p1 PSN_RESET from=frame id=0
+D2 p1 WM_DESTROY
+D2 p0 WM_DESTROY
+D2 p1 PSPCB_RELEASE hwnd=null same=0 size=104
+D2 p0 PSPCB_RELEASE hwnd=null same=0 size=104
+D2 ret=0
+D3 p0 PSPCB_ADDREF hwnd=null same=0 size=104
+D3 p1 PSPCB_ADDREF hwnd=null same=0 size=104
+D3 PSCB_PRECREATE hwnd=null
+D3 tmpl ex=0 style=90c800c4 exstyle=00000000 items=8 rect=20,20,290,46 menu='' class='' title=''
+D3 tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+D3 tmpl item id=12320 class='SysTabControl32' style=58020000 ex=00000000 rect=7,7,276,3 text=''
+D3 tmpl item id=12326 class='#130' style=50001000 ex=00000000 rect=7,17,276,1 text=''
+D3 tmpl item id=12323 class='#128' style=50010000 ex=00000000 rect=12,26,50,14 text='< &Back'
+D3 tmpl item id=12324 class='#128' style=50010001 ex=00000000 rect=62,26,50,14 text='&Next >'
+D3 tmpl item id=12325 class='#128' style=50010000 ex=00000000 rect=119,26,50,14 text='Finish'
+D3 tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=176,26,50,14 text='Cancel'
+D3 tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=233,26,50,14 text='Help'
+D3 tmpl item id=12327 class='#130' style=50001000 ex=00000000 rect=0,35,290,1 text=''
+D3 PSCB_INITIALIZED lp=0 cur=null
+D3 p0 PSPCB_CREATE hwnd=null same=0 size=104
+D3 p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+D3 p0 PSN_SETACTIVE from=frame id=0
+D3 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+D3 dump now frame style=84c800c4 ex=00010101 text='Ext' client=331,279
+D3 info now base=6,13 client_px=497,453
+D3 dump now icons small=null big=null owner=null owner_enabled=-1
+D3 dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='Ext' rect=0,0,331,250
+D3 dump now child tab cls=SysTabControl32 id=12320 style=44020040 ex=00000004 vis=0 en=0 text='' rect=7,100,283,103
+D3 dump now child ctl12326 cls=Static id=12326 style=40001000 ex=00020004 vis=1 en=1 text='' rect=0,250,331,251
+D3 dump now child ctl12323 cls=Button id=12323 style=40010000 ex=00000004 vis=1 en=0 text='< &Back' rect=168,258,218,273
+D3 dump now child ctl12324 cls=Button id=12324 style=40010001 ex=00000004 vis=1 en=1 text='&Next >' rect=218,258,268,273
+D3 dump now child ctl12325 cls=Button id=12325 style=40010000 ex=00000004 vis=0 en=1 text='Finish' rect=218,258,268,273
+D3 dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=275,258,325,273
+D3 dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=332,258,382,273
+D3 dump now child ctl12327 cls=Static id=12327 style=40001000 ex=00020004 vis=0 en=1 text='' rect=0,93,331,94
+D3 dump now tabs n=2 sel=0 'Ext' 'Int'
+D3 info now tab_px=414,5 adjust_px=4,22,-4,-4
+D3 dump now tab_display=10,113,281,100
+D3 dump now cur=p0
+D3 press 1
+D3 p0 PSN_WIZNEXT from=frame id=0
+D3 p0 PSN_KILLACTIVE from=frame id=0
+D3 p1 PSPCB_CREATE hwnd=null same=0 size=104
+D3 p1 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+D3 p1 PSN_SETACTIVE from=frame id=0
+D3 p1 PSN_QUERYINITIALFOCUS from=frame id=0
+D3 dump now frame style=84c800c4 ex=00010101 text='Int' client=331,279
+D3 info now base=6,13 client_px=497,453
+D3 dump now icons small=null big=null owner=null owner_enabled=-1
+D3 dump now child p1 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='Int' rect=7,100,325,242
+D3 dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=0 en=1 text='Ext' rect=0,0,331,250
+D3 dump now child tab cls=SysTabControl32 id=12320 style=44020040 ex=00000004 vis=1 en=0 text='' rect=7,100,283,103
+D3 dump now child ctl12326 cls=Static id=12326 style=40001000 ex=00020004 vis=1 en=1 text='' rect=0,250,331,251
+D3 dump now child ctl12323 cls=Button id=12323 style=40010000 ex=00000004 vis=1 en=1 text='< &Back' rect=168,258,218,273
+D3 dump now child ctl12324 cls=Button id=12324 style=40010000 ex=00000004 vis=0 en=0 text='&Next >' rect=218,258,268,273
+D3 dump now child ctl12325 cls=Button id=12325 style=40010001 ex=00000004 vis=1 en=1 text='Finish' rect=218,258,268,273
+D3 dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=275,258,325,273
+D3 dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=332,258,382,273
+D3 dump now child ctl12327 cls=Static id=12327 style=40001000 ex=00020004 vis=1 en=1 text='' rect=0,93,331,94
+D3 dump now tabs n=2 sel=1 'Ext' 'Int'
+D3 info now tab_px=414,5 adjust_px=4,22,-4,-4
+D3 dump now tab_display=10,113,281,100
+D3 dump now cur=p1
+D3 press 5
+D3 p1 PSN_QUERYCANCEL from=frame id=0
+D3 PSCB_BUTTONPRESSED lp=5
+D3 p0 PSN_RESET from=frame id=0
+D3 p1 PSN_RESET from=frame id=0
+D3 p1 WM_DESTROY
+D3 p0 WM_DESTROY
+D3 p1 PSPCB_RELEASE hwnd=null same=0 size=104
+D3 p0 PSPCB_RELEASE hwnd=null same=0 size=104
+D3 ret=0
+H10 p0 PSPCB_ADDREF hwnd=null same=0 size=112
+H10 PSCB_PRECREATE hwnd=null
+H10 tmpl ex=0 style=90c820c4 exstyle=00000000 items=5 rect=20,20,220,140 menu='' class='' title=''
+H10 tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+H10 tmpl item id=1 class='#128' style=50030001 ex=00000000 rect=4,122,50,14 text='OK'
+H10 tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=58,122,50,14 text='Cancel'
+H10 tmpl item id=12321 class='#128' style=58010000 ex=00000000 rect=112,122,50,14 text='&Apply'
+H10 tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=166,122,50,14 text='Help'
+H10 tmpl item id=12320 class='SysTabControl32' style=50030200 ex=00000000 rect=4,4,212,114 text=''
+H10 PSCB_INITIALIZED lp=0 cur=null
+H10 p0 PSPCB_CREATE hwnd=null same=0 size=112
+H10 p0 WM_INITDIALOG focus=null copy=1 size=112 trailer=55550001,66660002 diff=000 parent=frame style=40010444 ex=00010000
+H10 p0 PSN_SETACTIVE from=frame id=0
+H10 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+H10 press 5
+H10 p0 PSN_QUERYCANCEL from=frame id=0
+H10 PSCB_BUTTONPRESSED lp=5
+H10 p0 PSN_RESET from=frame id=0
+H10 p0 WM_DESTROY
+H10 p0 PSPCB_RELEASE hwnd=null same=0 size=112
+H10 ret=0
+I1 PSCB_PRECREATE hwnd=null
+I1 tmpl ex=0 style=90c820c4 exstyle=00000000 items=5 rect=20,20,220,140 menu='' class='' title=''
+I1 tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+I1 tmpl item id=1 class='#128' style=50030001 ex=00000000 rect=4,122,50,14 text='OK'
+I1 tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=58,122,50,14 text='Cancel'
+I1 tmpl item id=12321 class='#128' style=58010000 ex=00000000 rect=112,122,50,14 text='&Apply'
+I1 tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=166,122,50,14 text='Help'
+I1 tmpl item id=12320 class='SysTabControl32' style=50030200 ex=00000000 rect=4,4,212,114 text=''
+I1 PSCB_INITIALIZED lp=0 cur=null
+I1 p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+I1 p0 PSN_SETACTIVE from=frame id=0
+I1 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+I1 dump now frame style=84c820c4 ex=00010501 text='Style' client=225,156
+I1 info now base=6,13 client_px=338,254
+I1 dump now icons small=set big=null owner=owner owner_enabled=0
+I1 dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='A' rect=7,18,219,132
+I1 dump now child ctl1 cls=Button id=1 style=40030001 ex=00000004 vis=1 en=1 text='OK' rect=63,138,113,152
+I1 dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=117,138,167,152
+I1 dump now child ctl12321 cls=Button id=12321 style=40010000 ex=00000004 vis=1 en=0 text='&Apply' rect=171,138,221,152
+I1 dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=225,138,275,152
+I1 dump now child tab cls=SysTabControl32 id=12320 style=44030240 ex=00000004 vis=1 en=1 text='' rect=4,4,221,134
+I1 dump now tabs n=1 sel=0 'A'
+I1 info now tab_px=326,211 adjust_px=4,22,-4,-4
+I1 dump now tab_display=7,18,219,132
+I1 dump now cur=p0
+I1 post WM_CLOSE
+I1 p0 PSN_QUERYCANCEL from=frame id=0
+I1 PSCB_BUTTONPRESSED lp=5
+I1 p0 PSN_RESET from=frame id=0
+I1 p0 WM_DESTROY
+I1 ret=0
+I1 after owner_enabled=1
+I2 PSCB_PRECREATE hwnd=null
+I2 tmpl ex=0 style=90c820c4 exstyle=00000000 items=5 rect=20,20,220,140 menu='' class='' title=''
+I2 tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+I2 tmpl item id=1 class='#128' style=50030001 ex=00000000 rect=4,122,50,14 text='OK'
+I2 tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=58,122,50,14 text='Cancel'
+I2 tmpl item id=12321 class='#128' style=58010000 ex=00000000 rect=112,122,50,14 text='&Apply'
+I2 tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=166,122,50,14 text='Help'
+I2 tmpl item id=12320 class='SysTabControl32' style=50030200 ex=00000000 rect=4,4,212,114 text=''
+I2 PSCB_INITIALIZED lp=0 cur=null
+I2 p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+I2 p0 PSN_SETACTIVE from=frame id=0
+I2 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+I2 dump now frame style=84c820c4 ex=00012501 text='Style' client=225,156
+I2 info now base=6,13 client_px=338,254
+I2 dump now icons small=null big=null owner=null owner_enabled=-1
+I2 dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='A' rect=7,18,219,132
+I2 dump now child ctl1 cls=Button id=1 style=40030001 ex=00000004 vis=1 en=1 text='OK' rect=63,138,113,152
+I2 dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=117,138,167,152
+I2 dump now child ctl12321 cls=Button id=12321 style=40010000 ex=00000004 vis=1 en=0 text='&Apply' rect=171,138,221,152
+I2 dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=225,138,275,152
+I2 dump now child tab cls=SysTabControl32 id=12320 style=44030240 ex=00000004 vis=1 en=1 text='' rect=4,4,221,134
+I2 dump now tabs n=1 sel=0 'A'
+I2 info now tab_px=326,211 adjust_px=4,22,-4,-4
+I2 dump now tab_display=7,18,219,132
+I2 dump now cur=p0
+I2 post WM_CLOSE
+I2 p0 PSN_QUERYCANCEL from=frame id=0
+I2 PSCB_BUTTONPRESSED lp=5
+I2 p0 PSN_RESET from=frame id=0
+I2 p0 WM_DESTROY
+I2 ret=0
+I3 PSCB_PRECREATE hwnd=null
+I3 tmpl ex=0 style=90c820c4 exstyle=00000000 items=8 rect=20,20,290,46 menu='' class='' title=''
+I3 tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+I3 tmpl item id=12320 class='SysTabControl32' style=58020000 ex=00000000 rect=7,7,276,3 text=''
+I3 tmpl item id=12326 class='#130' style=50001000 ex=00000000 rect=7,17,276,1 text=''
+I3 tmpl item id=12323 class='#128' style=50010000 ex=00000000 rect=12,26,50,14 text='< &Back'
+I3 tmpl item id=12324 class='#128' style=50010001 ex=00000000 rect=62,26,50,14 text='&Next >'
+I3 tmpl item id=12325 class='#128' style=50010000 ex=00000000 rect=119,26,50,14 text='Finish'
+I3 tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=176,26,50,14 text='Cancel'
+I3 tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=233,26,50,14 text='Help'
+I3 tmpl item id=12327 class='#130' style=50001000 ex=00000000 rect=0,35,290,1 text=''
+I3 PSCB_INITIALIZED lp=0 cur=null
+I3 p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+I3 p0 PSN_SETACTIVE from=frame id=0
+I3 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+I3 dump now frame style=84c820c4 ex=00010501 text='A' client=290,103
+I3 info now base=6,13 client_px=435,168
+I3 dump now icons small=set big=null owner=owner owner_enabled=0
+I3 dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='A' rect=7,7,283,67
+I3 dump now child tab cls=SysTabControl32 id=12320 style=44020040 ex=00000004 vis=1 en=0 text='' rect=7,7,283,10
+I3 dump now child ctl12326 cls=Static id=12326 style=40001000 ex=00020004 vis=1 en=1 text='' rect=7,74,283,76
+I3 dump now child ctl12323 cls=Button id=12323 style=40010000 ex=00000004 vis=1 en=1 text='< &Back' rect=127,83,177,97
+I3 dump now child ctl12324 cls=Button id=12324 style=40010001 ex=00000004 vis=1 en=1 text='&Next >' rect=177,83,227,97
+I3 dump now child ctl12325 cls=Button id=12325 style=40010000 ex=00000004 vis=0 en=1 text='Finish' rect=177,83,227,97
+I3 dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=233,83,283,97
+I3 dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=291,83,341,97
+I3 dump now child ctl12327 cls=Static id=12327 style=40001000 ex=00020004 vis=0 en=1 text='' rect=0,35,290,36
+I3 dump now tabs n=1 sel=0 'A'
+I3 info now tab_px=414,5 adjust_px=4,22,-4,-4
+I3 dump now tab_display=10,20,281,7
+I3 dump now cur=p0
+I3 post WM_CLOSE
+I3 p0 PSN_QUERYCANCEL from=frame id=0
+I3 PSCB_BUTTONPRESSED lp=5
+I3 p0 PSN_RESET from=frame id=0
+I3 p0 WM_DESTROY
+I3 ret=0
+I3 after owner_enabled=1
+H0 ret=-1
+H1 PSCB_PRECREATE hwnd=null
+H1 tmpl ex=0 style=90c820c4 exstyle=00000000 items=5 rect=20,20,220,140 menu='' class='' title=''
+H1 tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+H1 tmpl item id=1 class='#128' style=50030001 ex=00000000 rect=4,122,50,14 text='OK'
+H1 tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=58,122,50,14 text='Cancel'
+H1 tmpl item id=12321 class='#128' style=58010000 ex=00000000 rect=112,122,50,14 text='&Apply'
+H1 tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=166,122,50,14 text='Help'
+H1 tmpl item id=12320 class='SysTabControl32' style=50030200 ex=00000000 rect=4,4,212,114 text=''
+H1 PSCB_INITIALIZED lp=0 cur=null
+H1 p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+H1 p0 PSN_SETACTIVE from=frame id=0
+H1 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+H1 dump now frame style=84c820c4 ex=00010501 text='Err' client=225,156
+H1 info now base=6,13 client_px=338,254
+H1 dump now icons small=null big=null owner=null owner_enabled=-1
+H1 dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='A' rect=7,18,219,132
+H1 dump now child ctl1 cls=Button id=1 style=40030001 ex=00000004 vis=1 en=1 text='OK' rect=63,138,113,152
+H1 dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=117,138,167,152
+H1 dump now child ctl12321 cls=Button id=12321 style=40010000 ex=00000004 vis=1 en=0 text='&Apply' rect=171,138,221,152
+H1 dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=225,138,275,152
+H1 dump now child tab cls=SysTabControl32 id=12320 style=44030240 ex=00000004 vis=1 en=1 text='' rect=4,4,221,134
+H1 dump now tabs n=2 sel=0 'A' 'B'
+H1 info now tab_px=326,211 adjust_px=4,22,-4,-4
+H1 dump now tab_display=7,18,219,132
+H1 dump now cur=p0
+H1 press 5
+H1 p0 PSN_QUERYCANCEL from=frame id=0
+H1 PSCB_BUTTONPRESSED lp=5
+H1 p0 PSN_RESET from=frame id=0
+H1 p0 WM_DESTROY
+H1 ret=0
+H2 PSCB_PRECREATE hwnd=null
+H2 tmpl ex=0 style=90c820c4 exstyle=00000000 items=5 rect=20,20,220,140 menu='' class='' title=''
+H2 tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+H2 tmpl item id=1 class='#128' style=50030001 ex=00000000 rect=4,122,50,14 text='OK'
+H2 tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=58,122,50,14 text='Cancel'
+H2 tmpl item id=12321 class='#128' style=58010000 ex=00000000 rect=112,122,50,14 text='&Apply'
+H2 tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=166,122,50,14 text='Help'
+H2 tmpl item id=12320 class='SysTabControl32' style=50030200 ex=00000000 rect=4,4,212,114 text=''
+H2 PSCB_INITIALIZED lp=0 cur=null
+H2 p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+H2 p0 PSN_SETACTIVE from=frame id=0
+H2 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+H2 dump now frame style=84c820c4 ex=00010501 text='Err' client=225,156
+H2 info now base=6,13 client_px=338,254
+H2 dump now icons small=null big=null owner=null owner_enabled=-1
+H2 dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='A' rect=7,18,219,132
+H2 dump now child ctl1 cls=Button id=1 style=40030001 ex=00000004 vis=1 en=1 text='OK' rect=63,138,113,152
+H2 dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=117,138,167,152
+H2 dump now child ctl12321 cls=Button id=12321 style=40010000 ex=00000004 vis=1 en=0 text='&Apply' rect=171,138,221,152
+H2 dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=225,138,275,152
+H2 dump now child tab cls=SysTabControl32 id=12320 style=44030240 ex=00000004 vis=1 en=1 text='' rect=4,4,221,134
+H2 dump now tabs n=1 sel=0 'A'
+H2 info now tab_px=326,211 adjust_px=4,22,-4,-4
+H2 dump now tab_display=7,18,219,132
+H2 dump now cur=p0
+H2 press 5
+H2 p0 PSN_QUERYCANCEL from=frame id=0
+H2 PSCB_BUTTONPRESSED lp=5
+H2 p0 PSN_RESET from=frame id=0
+H2 p0 WM_DESTROY
+H2 ret=0
+H3 PSCB_PRECREATE hwnd=null
+H3 tmpl ex=0 style=90c820c4 exstyle=00000000 items=5 rect=20,20,220,140 menu='' class='' title=''
+H3 tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+H3 tmpl item id=1 class='#128' style=50030001 ex=00000000 rect=4,122,50,14 text='OK'
+H3 tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=58,122,50,14 text='Cancel'
+H3 tmpl item id=12321 class='#128' style=58010000 ex=00000000 rect=112,122,50,14 text='&Apply'
+H3 tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=166,122,50,14 text='Help'
+H3 tmpl item id=12320 class='SysTabControl32' style=50030200 ex=00000000 rect=4,4,212,114 text=''
+H3 PSCB_INITIALIZED lp=0 cur=null
+H3 ret=0
+H4 PSCB_PRECREATE hwnd=null
+H4 tmpl ex=0 style=90c820c4 exstyle=00000000 items=5 rect=20,20,220,140 menu='' class='' title=''
+H4 tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+H4 tmpl item id=1 class='#128' style=50030001 ex=00000000 rect=4,122,50,14 text='OK'
+H4 tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=58,122,50,14 text='Cancel'
+H4 tmpl item id=12321 class='#128' style=58010000 ex=00000000 rect=112,122,50,14 text='&Apply'
+H4 tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=166,122,50,14 text='Help'
+H4 tmpl item id=12320 class='SysTabControl32' style=50030200 ex=00000000 rect=4,4,212,114 text=''
+H4 PSCB_INITIALIZED lp=0 cur=null
+H4 p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+H4 p0 PSN_SETACTIVE from=frame id=0
+H4 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+H4 dump now frame style=84c820c4 ex=00010501 text='Err' client=225,156
+H4 info now base=6,13 client_px=338,254
+H4 dump now icons small=null big=null owner=null owner_enabled=-1
+H4 dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='A' rect=7,18,219,132
+H4 dump now child ctl1 cls=Button id=1 style=40030001 ex=00000004 vis=1 en=1 text='OK' rect=63,138,113,152
+H4 dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=117,138,167,152
+H4 dump now child ctl12321 cls=Button id=12321 style=40010000 ex=00000004 vis=1 en=0 text='&Apply' rect=171,138,221,152
+H4 dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=225,138,275,152
+H4 dump now child tab cls=SysTabControl32 id=12320 style=44030240 ex=00000004 vis=1 en=1 text='' rect=4,4,221,134
+H4 dump now tabs n=1 sel=0 'A'
+H4 info now tab_px=326,211 adjust_px=4,22,-4,-4
+H4 dump now tab_display=7,18,219,132
+H4 dump now cur=p0
+H4 p0 PSN_KILLACTIVE from=frame id=0
+H4 p0 PSN_SETACTIVE from=frame id=0
+H4 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+H4 SETCURSEL(1)=0 cur=p0
+H4 dump now frame style=84c820c4 ex=00010501 text='Err' client=225,156
+H4 info now base=6,13 client_px=338,254
+H4 dump now icons small=null big=null owner=null owner_enabled=-1
+H4 dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='A' rect=7,18,219,132
+H4 dump now child ctl1 cls=Button id=1 style=40030001 ex=00000004 vis=1 en=1 text='OK' rect=63,138,113,152
+H4 dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=117,138,167,152
+H4 dump now child ctl12321 cls=Button id=12321 style=40010000 ex=00000004 vis=1 en=0 text='&Apply' rect=171,138,221,152
+H4 dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=225,138,275,152
+H4 dump now child tab cls=SysTabControl32 id=12320 style=44030240 ex=00000004 vis=1 en=1 text='' rect=4,4,221,134
+H4 dump now tabs n=1 sel=0 'A'
+H4 info now tab_px=326,211 adjust_px=4,22,-4,-4
+H4 dump now tab_display=7,18,219,132
+H4 dump now cur=p0
+H4 press 5
+H4 p0 PSN_QUERYCANCEL from=frame id=0
+H4 PSCB_BUTTONPRESSED lp=5
+H4 p0 PSN_RESET from=frame id=0
+H4 p0 WM_DESTROY
+H4 ret=0
+H5 p0 PSPCB_ADDREF hwnd=null same=0 size=104
+H5 p1 PSPCB_ADDREF hwnd=null same=0 size=104
+H5 PSCB_PRECREATE hwnd=null
+H5 tmpl ex=0 style=90c820c4 exstyle=00000000 items=5 rect=20,20,220,140 menu='' class='' title=''
+H5 tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+H5 tmpl item id=1 class='#128' style=50030001 ex=00000000 rect=4,122,50,14 text='OK'
+H5 tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=58,122,50,14 text='Cancel'
+H5 tmpl item id=12321 class='#128' style=58010000 ex=00000000 rect=112,122,50,14 text='&Apply'
+H5 tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=166,122,50,14 text='Help'
+H5 tmpl item id=12320 class='SysTabControl32' style=50030200 ex=00000000 rect=4,4,212,114 text=''
+H5 PSCB_INITIALIZED lp=0 cur=null
+H5 p0 PSPCB_CREATE hwnd=null same=0 size=104
+H5 p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+H5 p0 PSN_SETACTIVE from=frame id=0
+H5 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+H5 dump now frame style=84c820c4 ex=00010501 text='Err' client=225,156
+H5 info now base=6,13 client_px=338,254
+H5 dump now icons small=null big=null owner=null owner_enabled=-1
+H5 dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='A' rect=7,18,219,132
+H5 dump now child ctl1 cls=Button id=1 style=40030001 ex=00000004 vis=1 en=1 text='OK' rect=63,138,113,152
+H5 dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=117,138,167,152
+H5 dump now child ctl12321 cls=Button id=12321 style=40010000 ex=00000004 vis=1 en=0 text='&Apply' rect=171,138,221,152
+H5 dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=225,138,275,152
+H5 dump now child tab cls=SysTabControl32 id=12320 style=44030240 ex=00000004 vis=1 en=1 text='' rect=4,4,221,134
+H5 dump now tabs n=2 sel=0 'A' 'B'
+H5 info now tab_px=326,211 adjust_px=4,22,-4,-4
+H5 dump now tab_display=7,18,219,132
+H5 dump now cur=p0
+H5 p0 PSN_KILLACTIVE from=frame id=0
+H5 p1 PSPCB_CREATE hwnd=null same=0 size=104
+H5 p1 PSPCB_RELEASE hwnd=null same=0 size=104
+H5 SETCURSEL(1)=1 cur=p0
+H5 dump now frame style=84c820c4 ex=00010501 text='Err' client=225,156
+H5 info now base=6,13 client_px=338,254
+H5 dump now icons small=null big=null owner=null owner_enabled=-1
+H5 dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='A' rect=7,18,219,132
+H5 dump now child ctl1 cls=Button id=1 style=40030001 ex=00000004 vis=1 en=1 text='OK' rect=63,138,113,152
+H5 dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=117,138,167,152
+H5 dump now child ctl12321 cls=Button id=12321 style=40010000 ex=00000004 vis=1 en=0 text='&Apply' rect=171,138,221,152
+H5 dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=225,138,275,152
+H5 dump now child tab cls=SysTabControl32 id=12320 style=44030240 ex=00000004 vis=1 en=1 text='' rect=4,4,221,134
+H5 dump now tabs n=1 sel=0 'A'
+H5 info now tab_px=326,211 adjust_px=4,22,-4,-4
+H5 dump now tab_display=7,18,219,132
+H5 dump now cur=p0
+H5 press 5
+H5 p0 PSN_QUERYCANCEL from=frame id=0
+H5 PSCB_BUTTONPRESSED lp=5
+H5 p0 PSN_RESET from=frame id=0
+H5 p0 WM_DESTROY
+H5 p0 PSPCB_RELEASE hwnd=null same=0 size=104
+H5 ret=0
+H6 PSCB_PRECREATE hwnd=null
+H6 tmpl ex=0 style=90c820c4 exstyle=00000000 items=5 rect=20,20,220,140 menu='' class='' title=''
+H6 tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+H6 tmpl item id=1 class='#128' style=50030001 ex=00000000 rect=4,122,50,14 text='OK'
+H6 tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=58,122,50,14 text='Cancel'
+H6 tmpl item id=12321 class='#128' style=58010000 ex=00000000 rect=112,122,50,14 text='&Apply'
+H6 tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=166,122,50,14 text='Help'
+H6 tmpl item id=12320 class='SysTabControl32' style=50030200 ex=00000000 rect=4,4,212,114 text=''
+H6 PSCB_INITIALIZED lp=0 cur=null
+H6 p0 WM_INITDIALOG focus=null copy=1 size=104 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+H6 p0 PSN_SETACTIVE from=frame id=0
+H6 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+H6 dump now frame style=84c820c4 ex=00010501 text='Err' client=225,156
+H6 info now base=6,13 client_px=338,254
+H6 dump now icons small=null big=null owner=null owner_enabled=-1
+H6 dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='A' rect=7,18,219,132
+H6 dump now child ctl1 cls=Button id=1 style=40030001 ex=00000004 vis=1 en=1 text='OK' rect=63,138,113,152
+H6 dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=117,138,167,152
+H6 dump now child ctl12321 cls=Button id=12321 style=40010000 ex=00000004 vis=1 en=0 text='&Apply' rect=171,138,221,152
+H6 dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=225,138,275,152
+H6 dump now child tab cls=SysTabControl32 id=12320 style=44030240 ex=00000004 vis=1 en=1 text='' rect=4,4,221,134
+H6 dump now tabs n=1 sel=0 'A'
+H6 info now tab_px=326,211 adjust_px=4,22,-4,-4
+H6 dump now tab_display=7,18,219,132
+H6 dump now cur=p0
+H6 press 5
+H6 p0 PSN_QUERYCANCEL from=frame id=0
+H6 PSCB_BUTTONPRESSED lp=5
+H6 p0 PSN_RESET from=frame id=0
+H6 p0 WM_DESTROY
+H6 ret=0
+H7 ret=-1 err=dead
+H8 p0 PSPCB_ADDREF hwnd=null same=0 size=104
+H8 create null-resource set err=dead
+H8 p0 PSPCB_RELEASE hwnd=null same=0 size=104
+H8 destroy=1
+H9 PSCB_PRECREATE hwnd=null
+H9 tmpl ex=0 style=90c800c4 exstyle=00000000 items=5 rect=20,20,220,140 menu='' class='' title=''
+H9 tmpl font pt=8 weight=0 italic=0000 face='MS Shell Dlg'
+H9 tmpl item id=1 class='#128' style=50030001 ex=00000000 rect=4,122,50,14 text='OK'
+H9 tmpl item id=2 class='#128' style=50010000 ex=00000000 rect=58,122,50,14 text='Cancel'
+H9 tmpl item id=12321 class='#128' style=58010000 ex=00000000 rect=112,122,50,14 text='&Apply'
+H9 tmpl item id=9 class='#128' style=50030000 ex=00000000 rect=166,122,50,14 text='Help'
+H9 tmpl item id=12320 class='SysTabControl32' style=50030200 ex=00000000 rect=4,4,212,114 text=''
+H9 PSCB_INITIALIZED lp=0 cur=null
+H9 p0 PSPCB_CREATE hwnd=null same=0 size=72
+H9 p0 WM_INITDIALOG focus=null copy=1 size=72 trailer=00000000,00000000 diff=000 parent=frame style=40010444 ex=00010000
+H9 p0 PSN_SETACTIVE from=frame id=0
+H9 p0 PSN_QUERYINITIALFOCUS from=frame id=0
+H9 dump now frame style=84c800c4 ex=00010101 text='Err' client=225,156
+H9 info now base=6,13 client_px=338,254
+H9 dump now icons small=null big=null owner=null owner_enabled=-1
+H9 dump now child p0 cls=#32770 id=0 style=40010444 ex=00010000 vis=1 en=1 text='A' rect=7,18,219,132
+H9 dump now child ctl1 cls=Button id=1 style=40030001 ex=00000004 vis=1 en=1 text='OK' rect=63,138,113,152
+H9 dump now child ctl2 cls=Button id=2 style=40010000 ex=00000004 vis=1 en=1 text='Cancel' rect=117,138,167,152
+H9 dump now child ctl12321 cls=Button id=12321 style=40010000 ex=00000004 vis=1 en=0 text='&Apply' rect=171,138,221,152
+H9 dump now child ctl9 cls=Button id=9 style=40030000 ex=00000004 vis=0 en=1 text='Help' rect=225,138,275,152
+H9 dump now child tab cls=SysTabControl32 id=12320 style=44030240 ex=00000004 vis=1 en=1 text='' rect=4,4,221,134
+H9 dump now tabs n=1 sel=0 'A'
+H9 info now tab_px=326,211 adjust_px=4,22,-4,-4
+H9 dump now tab_display=7,18,219,132
+H9 dump now cur=p0
+H9 press 5
+H9 p0 PSN_QUERYCANCEL from=frame id=0
+H9 PSCB_BUTTONPRESSED lp=5
+H9 p0 PSN_RESET from=frame id=0
+H9 p0 WM_DESTROY
+H9 p0 PSPCB_RELEASE hwnd=null same=0 size=72
+H9 ret=0
+done

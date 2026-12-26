@@ -30,7 +30,7 @@
 /// `Table::rows`, a vector of string cells: an integer as decimal text, a
 /// string as UTF-8, null as "" (MSI makes the empty string and null the same
 /// value), and a binary stream cell as the name of its stream in this
-/// package (`Table.Key1.Key2`) — pass it to stream(). The mutation API
+/// package (`Table.Key1.Key2`) -- pass it to stream(). The mutation API
 /// below edits those same rows in place, so a custom action's INSERT
 /// TEMPORARY or UPDATE is visible to the next `table()` reader. `Table*`
 /// pointers stay valid for the Package's lifetime; a dropped table is
@@ -48,10 +48,9 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi { struct StorageNode; }
-
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 /// Column type word bits (see the file comment for the measurement).
 namespace coltype {

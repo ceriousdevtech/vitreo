@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): VEX.256 lane
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): VEX.256 lane
 // split, classes A and B.
 
 #include "jit_parity_64_fixture.hpp"
@@ -34,9 +34,9 @@ void poison_high(CpuState& cpu, int reg) {
 }
 } // namespace
 
-// (a) VEX.256 register form must write BOTH lanes.
+// (a) VEX.256 register form must write both lanes.
 TEST_F(JitParity64Test, Vpaddd256RegWritesBothLanes) {
-    // vpaddd ymm0, ymm1, ymm2 — C5 F5 FE C2
+    // vpaddd ymm0, ymm1, ymm2 -- C5 F5 FE C2
     check_native_parity({0xC5, 0xF5, 0xFE, 0xC2},
         [](CpuState& cpu) {
             seed_ymm(cpu, 1, 0x11111111u, 0x22222222u);
@@ -50,7 +50,7 @@ TEST_F(JitParity64Test, Vpaddd256RegWritesBothLanes) {
 // This is the regression guard for `vex_lowered_as_legacy_sse`: the lane-split
 // driver must not steal the 128-bit path's high-lane zero store.
 TEST_F(JitParity64Test, Vpaddd128StillZeroesHighLane) {
-    // vpaddd xmm0, xmm1, xmm2 — C5 F1 FE C2
+    // vpaddd xmm0, xmm1, xmm2 -- C5 F1 FE C2
     check_native_parity({0xC5, 0xF1, 0xFE, 0xC2},
         [](CpuState& cpu) {
             seed_ymm(cpu, 1, 0x11111111u, 0x22222222u);
@@ -61,7 +61,7 @@ TEST_F(JitParity64Test, Vpaddd128StillZeroesHighLane) {
 }
 
 TEST_F(JitParity64Test, Vandps128StillZeroesHighLane) {
-    // vandps xmm0, xmm1, xmm2 — C5 F0 54 C2
+    // vandps xmm0, xmm1, xmm2 -- C5 F0 54 C2
     check_native_parity({0xC5, 0xF0, 0x54, 0xC2},
         [](CpuState& cpu) {
             seed_ymm(cpu, 1, 0xF0F0F0F0u, 0xFF00FF00u);
@@ -72,7 +72,7 @@ TEST_F(JitParity64Test, Vandps128StillZeroesHighLane) {
 }
 
 TEST_F(JitParity64Test, Vmaxps128StillZeroesHighLane) {
-    // vmaxps xmm0, xmm1, xmm2 — C5 F0 5F C2
+    // vmaxps xmm0, xmm1, xmm2 -- C5 F0 5F C2
     check_native_parity({0xC5, 0xF0, 0x5F, 0xC2},
         [](CpuState& cpu) {
             for (int i = 0; i < 4; ++i) {
@@ -86,14 +86,14 @@ TEST_F(JitParity64Test, Vmaxps128StillZeroesHighLane) {
         /*check_flags=*/false, /*check_xmm=*/true);
 }
 
-// (c) dst aliases the r/m source — the recorded `vex_merge_clobbers_rm_source`
+// (c) dst aliases the r/m source -- the recorded `vex_merge_clobbers_rm_source`
 // landmine (`SRC1 op SRC1`). Class A never emits a merge copy: SRC1 comes from
 // vvvv and the r/m source is loaded into V1 before the destination is stored,
 // so this form IS lowered natively and must still be correct. (Note the
 // 128-bit path *declines* this shape, because its merge copy would destroy the
 // r/m source; the 256-bit path has no merge copy to be destroyed by.)
 TEST_F(JitParity64Test, Vpsubd256DstAliasesRmSource) {
-    // vpsubd ymm2, ymm1, ymm2 — C5 F5 FA D2
+    // vpsubd ymm2, ymm1, ymm2 -- C5 F5 FA D2
     check_native_parity({0xC5, 0xF5, 0xFA, 0xD2},
         [](CpuState& cpu) {
             seed_ymm(cpu, 1, 0xAAAAAAAAu, 0xBBBBBBBBu);
@@ -103,7 +103,7 @@ TEST_F(JitParity64Test, Vpsubd256DstAliasesRmSource) {
 }
 
 TEST_F(JitParity64Test, Vpaddd256DstAliasesRmSource) {
-    // vpaddd ymm2, ymm1, ymm2 — C5 F5 FE D2
+    // vpaddd ymm2, ymm1, ymm2 -- C5 F5 FE D2
     check_native_parity({0xC5, 0xF5, 0xFE, 0xD2},
         [](CpuState& cpu) {
             seed_ymm(cpu, 1, 0xAAAAAAAAu, 0xBBBBBBBBu);
@@ -115,7 +115,7 @@ TEST_F(JitParity64Test, Vpaddd256DstAliasesRmSource) {
 // (d) dst aliases vvvv (SRC1). Must compile natively and write both lanes; a
 // lane-0 high-lane zero store would destroy the high SRC1 before lane 1 runs.
 TEST_F(JitParity64Test, Vpaddd256DstAliasesVvvv) {
-    // vpaddd ymm0, ymm0, ymm1 — C5 FD FE C1
+    // vpaddd ymm0, ymm0, ymm1 -- C5 FD FE C1
     check_native_parity({0xC5, 0xFD, 0xFE, 0xC1},
         [](CpuState& cpu) {
             seed_ymm(cpu, 0, 0x01020304u, 0x05060708u);
@@ -157,14 +157,14 @@ TEST_F(JitParity64Test, Vex256ClassAOpcodesRegForm) {
 }
 
 // (e) Memory operand ABOVE 4 GiB. The high lane reads EA+16, and the +16 must
-// go through the full 64-bit EA path — this is the `jit64_ea_truncation`
+// go through the full 64-bit EA path -- this is the `jit64_ea_truncation`
 // family guard.
 TEST_F(JitParity64Test, Vpaddd256MemAbove4GiB) {
-    constexpr u64 kHigh = 0x1'0000'2000ull;
+    constexpr u64 kHigh = 0x101'0000'2000ull;
     map_tracked_region(kHigh, 0x1000);
     for (u32 i = 0; i < 32; ++i)
         ASSERT_TRUE(m_memory->write_u8(kHigh + i, static_cast<u8>(0xA0 + i)));
-    // vpaddd ymm0, ymm1, [rbx] — C5 F5 FE 03
+    // vpaddd ymm0, ymm1, [rbx] -- C5 F5 FE 03
     check_native_parity({0xC5, 0xF5, 0xFE, 0x03},
         [](CpuState& cpu) {
             cpu.gpr.set64(RBX, kHigh);
@@ -175,10 +175,10 @@ TEST_F(JitParity64Test, Vpaddd256MemAbove4GiB) {
 }
 
 // …and with the region placed so that lane 1's +16 crosses a 32-bit boundary.
-// A 32-bit ADD for the displacement would wrap to 0x1'0000'0000 here.
+// A 32-bit ADD for the displacement would wrap to 0x101'0000'0000 here.
 TEST_F(JitParity64Test, Vminps256MemHighLaneCrosses32BitBoundary) {
-    constexpr u64 kRegion = 0x1'FFFF'F000ull;
-    constexpr u64 kAddr = 0x1'FFFF'FFF0ull;   // +16 == 0x2'0000'0000
+    constexpr u64 kRegion = 0x101'FFFF'F000ull;
+    constexpr u64 kAddr = 0x101'FFFF'FFF0ull;   // +16 == 0x102'0000'0000
     map_tracked_region(kRegion, 0x2000);
     for (u32 i = 0; i < 32; ++i) {
         const float v = 0.5f * static_cast<float>(i) - 3.0f;
@@ -186,7 +186,7 @@ TEST_F(JitParity64Test, Vminps256MemHighLaneCrosses32BitBoundary) {
         std::memcpy(&bits, &v, 4);
         if ((i & 3) == 0) ASSERT_TRUE(m_memory->write_u32(kAddr + i, bits));
     }
-    // vminps ymm0, ymm1, [rbx] — C5 F4 5D 03
+    // vminps ymm0, ymm1, [rbx] -- C5 F4 5D 03
     check_native_parity({0xC5, 0xF4, 0x5D, 0x03},
         [](CpuState& cpu) {
             cpu.gpr.set64(RBX, kAddr);
@@ -199,13 +199,13 @@ TEST_F(JitParity64Test, Vminps256MemHighLaneCrosses32BitBoundary) {
         /*check_flags=*/false, /*check_xmm=*/true);
 }
 
-// (h) Negative controls: these VEX.256 forms are NOT element-wise and must
+// (h) Negative controls: these VEX.256 forms are not element-wise and must
 // stay delegated to the interpreter bridge. plain check_parity (not
 // check_native_parity) because declining is the correct contract. If a future
 // patch allowlists VPSLLD, its 128-bit count operand would be read from the
 // high lane on pass 2 and this test fails on the result, loudly.
 TEST_F(JitParity64Test, Vpslld256StaysDelegatedAndCorrect) {
-    // vpslld ymm0, ymm1, xmm2 — C5 F5 F2 C2
+    // vpslld ymm0, ymm1, xmm2 -- C5 F5 F2 C2
     check_parity({0xC5, 0xF5, 0xF2, 0xC2},
         [](CpuState& cpu) {
             seed_ymm(cpu, 1, 0x00000001u, 0x80000001u);
@@ -221,7 +221,7 @@ TEST_F(JitParity64Test, Vpslld256StaysDelegatedAndCorrect) {
 
 
 // ============================================================================
-// VEX.256 lane split — CLASS B (ADDPS/SUBPS/MULPS/DIVPS via
+// VEX.256 lane split -- CLASS B (ADDPS/SUBPS/MULPS/DIVPS via
 // EMIT_SSE_NEON_RR_FINITE_FP, and CMPPS)
 //
 // Class B is the FP half of the lane split, and its whole difficulty is the
@@ -232,7 +232,7 @@ TEST_F(JitParity64Test, Vpslld256StaysDelegatedAndCorrect) {
 // emitter swaps xmm[]<->ymm_high[] around that call.
 //
 // The tests below deliberately drive the low and high lanes down DIFFERENT
-// arms — finite low / non-finite high and vice versa — because that is the
+// arms -- finite low / non-finite high and vice versa -- because that is the
 // only shape a naive lane split gets wrong, and because a test that puts the
 // same class of value in both lanes passes with the swap code deleted.
 // ============================================================================
@@ -303,9 +303,9 @@ TEST_F(JitParity64Test, Vex256ClassBFpNonFiniteLowLaneOnly) {
     }
 }
 
-// HIGH lane non-finite, LOW lane finite. THIS is the case the physical lane
-// swap exists for: the helper would otherwise compute on xmm[] — i.e. on the
-// low lane's operands — and store the answer into the low half, destroying
+// HIGH lane non-finite, LOW lane finite. This is the case the physical lane
+// swap exists for: the helper would otherwise compute on xmm[] -- i.e. on the
+// low lane's operands -- and store the answer into the low half, destroying
 // lane 0's already-committed result and leaving YMM[255:128] stale.
 TEST_F(JitParity64Test, Vex256ClassBFpNonFiniteHighLaneOnly) {
     for (const auto& c : kClassBFpOps) {
@@ -410,7 +410,7 @@ TEST_F(JitParity64Test, Vdivps256ZeroDivisorHighLaneOnly) {
     static const u32 kNum[4] = {0x3F800000u /* 1 */, 0xBF800000u /* -1 */,
                                 kPosZero, kNegZero};
     static const u32 kDenZero[4] = {kPosZero, kNegZero, kPosZero, kNegZero};
-    // vdivps ymm0, ymm1, ymm2 — C5 F4 5E C2
+    // vdivps ymm0, ymm1, ymm2 -- C5 F4 5E C2
     check_native_parity({0xC5, 0xF4, 0x5E, 0xC2},
         [](CpuState& cpu) {
             seed_ps_bits(cpu, 1, kFinA, kNum);
@@ -448,7 +448,7 @@ TEST_F(JitParity64Test, Vdivps256InfinityMixedLanes) {
 // to a plain swap of xmm[dst] and ymm_high[dst]; the parked lane-0 result must
 // still come back to the low half.
 TEST_F(JitParity64Test, Vaddps256DstAliasesVvvvNonFiniteHighLane) {
-    // vaddps ymm0, ymm0, ymm1 — C5 FC 58 C1
+    // vaddps ymm0, ymm0, ymm1 -- C5 FC 58 C1
     check_native_parity({0xC5, 0xFC, 0x58, 0xC1},
         [](CpuState& cpu) {
             seed_ps_bits(cpu, 0, kFinA, kSpecial);
@@ -469,7 +469,7 @@ TEST_F(JitParity64Test, Vaddps256DstAliasesVvvvAllFinite) {
 // r/m source == vvvv: both helper operands come from the same register, so the
 // high-lane swap must not double-swap it.
 TEST_F(JitParity64Test, Vaddps256RmAliasesVvvvNonFiniteHighLane) {
-    // vaddps ymm0, ymm1, ymm1 — C5 F4 58 C1
+    // vaddps ymm0, ymm1, ymm1 -- C5 F4 58 C1
     check_native_parity({0xC5, 0xF4, 0x58, 0xC1},
         [](CpuState& cpu) {
             seed_ps_bits(cpu, 1, kFinA, kSpecial);
@@ -491,7 +491,7 @@ TEST_F(JitParity64Test, Vaddps256RmAliasesVvvvNonFiniteHighLane) {
 // SRC1 is therefore kept finite and the special values put in the r/m
 // operand, which is the one the clobber would destroy.
 TEST_F(JitParity64Test, Vaddps256DstAliasesRmSourceStaysDelegated) {
-    // vaddps ymm2, ymm1, ymm2 — C5 F4 58 D2. High lane goes down the cold arm.
+    // vaddps ymm2, ymm1, ymm2 -- C5 F4 58 D2. High lane goes down the cold arm.
     check_parity({0xC5, 0xF4, 0x58, 0xD2},
         [](CpuState& cpu) {
             seed_ps_bits(cpu, 1, kFinA, kFinA);
@@ -509,7 +509,7 @@ TEST_F(JitParity64Test, Vaddps256DstAliasesRmSourceStaysDelegated) {
 
 TEST_F(JitParity64Test, Vdivps256DstAliasesRmSourceStaysDelegated) {
     static const u32 kDenZero[4] = {kPosZero, kNegZero, kPosZero, kNegZero};
-    // vdivps ymm2, ymm1, ymm2 — C5 F4 5E D2. A zero divisor in the r/m
+    // vdivps ymm2, ymm1, ymm2 -- C5 F4 5E D2. A zero divisor in the r/m
     // operand's high lane forces the cold arm on finite data.
     check_parity({0xC5, 0xF4, 0x5E, 0xD2},
         [](CpuState& cpu) {
@@ -529,14 +529,14 @@ TEST_F(JitParity64Test, Vdivps256DstAliasesRmSourceStaysDelegated) {
 // The cold arm RECOMPUTES the EA, so it must see the driver's +16 on the
 // displacement; a lane-blind recompute would re-read the LOW 16 bytes.
 TEST_F(JitParity64Test, Vaddps256MemAbove4GiBNonFiniteHighLaneOnly) {
-    constexpr u64 kHigh = 0x1'0000'4000ull;
+    constexpr u64 kHigh = 0x101'0000'4000ull;
     map_tracked_region(kHigh, 0x1000);
     // Low 16 bytes finite, high 16 bytes Inf/NaN.
     for (int i = 0; i < 4; ++i) {
         ASSERT_TRUE(m_memory->write_u32(kHigh + 4 * i, kFinB[i]));
         ASSERT_TRUE(m_memory->write_u32(kHigh + 16 + 4 * i, kSpecial[i]));
     }
-    // vaddps ymm0, ymm1, [rbx] — C5 F4 58 03
+    // vaddps ymm0, ymm1, [rbx] -- C5 F4 58 03
     check_native_parity({0xC5, 0xF4, 0x58, 0x03},
         [](CpuState& cpu) {
             cpu.gpr.set64(RBX, kHigh);
@@ -547,7 +547,7 @@ TEST_F(JitParity64Test, Vaddps256MemAbove4GiBNonFiniteHighLaneOnly) {
 }
 
 TEST_F(JitParity64Test, Vaddps256MemAbove4GiBNonFiniteLowLaneOnly) {
-    constexpr u64 kHigh = 0x1'0000'5000ull;
+    constexpr u64 kHigh = 0x101'0000'5000ull;
     map_tracked_region(kHigh, 0x1000);
     for (int i = 0; i < 4; ++i) {
         ASSERT_TRUE(m_memory->write_u32(kHigh + 4 * i, kSpecial[i]));
@@ -564,15 +564,15 @@ TEST_F(JitParity64Test, Vaddps256MemAbove4GiBNonFiniteLowLaneOnly) {
 
 // …and with the +16 crossing a 32-bit boundary, on the cold arm.
 TEST_F(JitParity64Test, Vdivps256MemHighLaneCrosses32BitBoundaryZeroDivisor) {
-    constexpr u64 kRegion = 0x1'FFFF'F000ull;
-    constexpr u64 kAddr   = 0x1'FFFF'FFF0ull;   // +16 == 0x2'0000'0000
+    constexpr u64 kRegion = 0x101'FFFF'F000ull;
+    constexpr u64 kAddr   = 0x101'FFFF'FFF0ull;   // +16 == 0x102'0000'0000
     map_tracked_region(kRegion, 0x2000);
     static const u32 kDenZero[4] = {kPosZero, kNegZero, kPosZero, kNegZero};
     for (int i = 0; i < 4; ++i) {
         ASSERT_TRUE(m_memory->write_u32(kAddr + 4 * i, kFinB[i]));
         ASSERT_TRUE(m_memory->write_u32(kAddr + 16 + 4 * i, kDenZero[i]));
     }
-    // vdivps ymm0, ymm1, [rbx] — C5 F4 5E 03
+    // vdivps ymm0, ymm1, [rbx] -- C5 F4 5E 03
     check_native_parity({0xC5, 0xF4, 0x5E, 0x03},
         [](CpuState& cpu) {
             cpu.gpr.set64(RBX, kAddr);
@@ -590,7 +590,7 @@ TEST_F(JitParity64Test, Vdivps256MemHighLaneCrosses32BitBoundaryZeroDivisor) {
 // (jit_compiler.cpp:2891), and every check_parity call in this fixture
 // compiles at 0x1000. A TEST_F that drives MORE than 8 compiles therefore
 // starts returning a null CompiledBlock, which check_native_parity reports as
-// "Expected a fully native 64-bit JIT block" — a harness artifact that looks
+// "Expected a fully native 64-bit JIT block" -- a harness artifact that looks
 // exactly like a declined lowering. Keep each test at 8 compiles or fewer.
 TEST_F(JitParity64Test, Vex128ClassBArithStillZeroesHighLane) {
     struct Case { const char* name; std::initializer_list<u8> code; };
@@ -624,7 +624,7 @@ TEST_F(JitParity64Test, Vex128ClassBArithStillZeroesHighLane) {
 }
 
 TEST_F(JitParity64Test, Vcmpps128StillZeroesHighLane) {
-    // vcmpltps xmm0, xmm1, xmm2 — C5 F0 C2 C2 01
+    // vcmpltps xmm0, xmm1, xmm2 -- C5 F0 C2 C2 01
     check_native_parity({0xC5, 0xF0, 0xC2, 0xC2, 0x01},
         [](CpuState& cpu) {
             seed_ps_bits(cpu, 1, kFinA, kSpecial);
@@ -632,7 +632,7 @@ TEST_F(JitParity64Test, Vcmpps128StillZeroesHighLane) {
             poison_high(cpu, 0);
         },
         /*check_flags=*/false, /*check_xmm=*/true);
-    // vcmpunordps xmm0, xmm1, xmm2 — C5 F0 C2 C2 03
+    // vcmpunordps xmm0, xmm1, xmm2 -- C5 F0 C2 C2 03
     check_native_parity({0xC5, 0xF0, 0xC2, 0xC2, 0x03},
         [](CpuState& cpu) {
             seed_ps_bits(cpu, 1, kSpecial, kFinA);
@@ -642,7 +642,7 @@ TEST_F(JitParity64Test, Vcmpps128StillZeroesHighLane) {
         /*check_flags=*/false, /*check_xmm=*/true);
 }
 
-// ---- CMPPS. Unlike the arithmetic forms it has NO helper arm at all, so the
+// ---- CMPPS. Unlike the arithmetic forms it has no helper arm at all, so the
 // lane split is a pure re-emission; the only change it needed was reading SRC1
 // from vvvv instead of the destination. All 8 legacy predicates, with NaN in
 // exactly one lane so the ordered/unordered halves of each predicate are
@@ -699,7 +699,7 @@ TEST_F(JitParity64Test, Vcmpps256PredicatesFourToSevenNanInOneLane) {
 // destination, so dst == r/m source IS lowered natively here (unlike the
 // arithmetic forms, which decline it).
 TEST_F(JitParity64Test, Vcmpps256DstAliasesRmSource) {
-    // vcmpeqps ymm2, ymm1, ymm2 — C5 F4 C2 D2 00. SRC1 and the r/m operand
+    // vcmpeqps ymm2, ymm1, ymm2 -- C5 F4 C2 D2 00. SRC1 and the r/m operand
     // must DIFFER, or `SRC1 CMP SRC1` (all-ones for EQ) is indistinguishable
     // from the right answer.
     check_native_parity({0xC5, 0xF4, 0xC2, 0xD2, 0x00},
@@ -708,7 +708,7 @@ TEST_F(JitParity64Test, Vcmpps256DstAliasesRmSource) {
             seed_ps_bits(cpu, 2, kFinB, kSpecial);
         },
         /*check_flags=*/false, /*check_xmm=*/true);
-    // vcmpneqps ymm2, ymm1, ymm2 — C5 F4 C2 D2 04
+    // vcmpneqps ymm2, ymm1, ymm2 -- C5 F4 C2 D2 04
     check_native_parity({0xC5, 0xF4, 0xC2, 0xD2, 0x04},
         [](CpuState& cpu) {
             seed_ps_bits(cpu, 1, kFinA, kSpecial);
@@ -718,7 +718,7 @@ TEST_F(JitParity64Test, Vcmpps256DstAliasesRmSource) {
 }
 
 TEST_F(JitParity64Test, Vcmpps256DstAliasesVvvv) {
-    // vcmpltps ymm0, ymm0, ymm1 — C5 FC C2 C1 01
+    // vcmpltps ymm0, ymm0, ymm1 -- C5 FC C2 C1 01
     check_native_parity({0xC5, 0xFC, 0xC2, 0xC1, 0x01},
         [](CpuState& cpu) {
             seed_ps_bits(cpu, 0, kFinA, kSpecial);

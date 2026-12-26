@@ -17,12 +17,11 @@
 ///    WS_EX_CLIENTEDGE adds 2, WS_EX_STATICEDGE 1;
 ///  * the menu bar is 20 (SM_CYMENU).
 ///
-/// The caption heights are Vitreo's native-chrome policy
-/// (.docs/windowing-native-presentation.md): a stock caption is drawn by the
-/// macOS title bar (28 points), so SM_CYCAPTION is 30 rather than Windows'
-/// 23 and SM_CYSMCAPTION 22 rather than 23. The maximized-window geometry
-/// relies on the caption covering the title bar; this is the one documented
-/// deviation (area-S1-windowing.md, "Caption metric").
+/// The caption heights are Vitreo's native-chrome policy: a stock caption is
+/// drawn by the macOS title bar (28 points), so SM_CYCAPTION is 30 rather
+/// than Windows' 23 and SM_CYSMCAPTION 22 rather than 23. The
+/// maximized-window geometry relies on the caption covering the title bar;
+/// this is the one documented deviation.
 
 #include <vitreo/common.hpp>
 
@@ -38,6 +37,9 @@ constexpr i32 kPaddedBorder = 4;   ///< SM_CXPADDEDBORDER for a Vista+ image
 constexpr i32 kMenu = 20;          ///< SM_CYMENU
 constexpr i32 kEdge = 2;           ///< SM_CXEDGE
 constexpr i32 kScrollBar = 17;     ///< SM_CXVSCROLL / SM_CYHSCROLL
+constexpr i32 kCaptionButtonWidth = 36;   ///< SM_CXSIZE
+constexpr i32 kCaptionButtonHeight = 22;  ///< SM_CYSIZE
+constexpr i32 kSmallCaptionButton = 22;   ///< SM_CXSMSIZE / SM_CYSMSIZE
 
 constexpr u32 kWsBorder = 0x00800000u;
 constexpr u32 kWsDlgFrame = 0x00400000u;
@@ -49,6 +51,15 @@ constexpr u32 kWsExDlgModalFrame = 0x00000001u;
 constexpr u32 kWsExToolWindow = 0x00000080u;
 constexpr u32 kWsExClientEdge = 0x00000200u;
 constexpr u32 kWsExStaticEdge = 0x00020000u;
+constexpr u32 kWsExLeftScrollBar = 0x00004000u;  ///< Learn, Extended Window Styles
+constexpr u32 kWsExLayoutRtl = 0x00400000u;      ///< Learn, Extended Window Styles
+
+/// Whether the vertical scroll bar is on the client's left (measured,
+/// nchittest_probe: WS_EX_LEFTSCROLLBAR xor WS_EX_LAYOUTRTL, also for a
+/// left-to-right shell language).
+inline bool vscroll_on_left(u32 ex_style) noexcept {
+    return ((ex_style & kWsExLeftScrollBar) != 0) != ((ex_style & kWsExLayoutRtl) != 0);
+}
 
 /// MulDiv(value, dpi, 96), rounding half away from zero as MulDiv does.
 inline i32 scale(i32 value, u32 dpi) noexcept {
@@ -120,7 +131,7 @@ inline Insets insets(u32 style, u32 ex_style, bool has_menu, bool scroll_bars) n
     in.left = in.right = in.bottom = f;
     in.top = f + caption_height(style, ex_style) + (has_menu ? kMenu : 0);
     if (scroll_bars) {
-        if (style & kWsVScroll) in.right += kScrollBar;
+        if (style & kWsVScroll) (vscroll_on_left(ex_style) ? in.left : in.right) += kScrollBar;
         if (style & kWsHScroll) in.bottom += kScrollBar;
     }
     return in;

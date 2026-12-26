@@ -1,0 +1,7 @@
+#stdout 0
+
+#stderr 129
+C:\vvbsprobe\scripts\err_uncaught_subscript.vbs(2, 1) Microsoft VBScript runtime error: Subscript out of range: '[number: 5]'
+
+
+#exit 0

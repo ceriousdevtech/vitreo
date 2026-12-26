@@ -30,4 +30,12 @@ struct Transcode422Region {
                                         usize src_offset, void* dst, usize dst_offset,
                                         const Transcode422Region& region);
 
+/// Records a kernel converting guest texels of an emulated format
+/// (format_emulated.hpp) at @p src into its storage texels at @p dst
+/// (@p decode), or storage texels back into guest texels. Region rows and
+/// slices are byte pitches of each side; texels are tightly placed in a row.
+[[nodiscard]] bool record_transcode_emulated(PixelFormat format, bool decode, void* src,
+                                             usize src_offset, void* dst, usize dst_offset,
+                                             const Transcode422Region& region);
+
 }  // namespace vitreo::graphics

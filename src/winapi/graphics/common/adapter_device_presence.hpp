@@ -12,7 +12,7 @@
 
 #include <atomic>
 
-namespace vitreo::winapi::graphics_common {
+namespace vitreo::winapi::inline graphics::graphics_common {
 
 inline std::atomic<bool> g_adapter_has_had_device{false};
 
@@ -30,4 +30,4 @@ inline bool adapter_has_had_device() {
     return g_adapter_has_had_device.load(std::memory_order_acquire);
 }
 
-}  // namespace vitreo::winapi::graphics_common
+}  // namespace vitreo::winapi::graphics::graphics_common

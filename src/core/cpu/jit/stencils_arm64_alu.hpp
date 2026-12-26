@@ -170,6 +170,20 @@ constexpr u32 eor_x_lsr(u8 d, u8 n, u8 m, u64 shift) noexcept {
 static_assert(eor_x_lsr(3, 1, 1, 16) == 0xCA414023u);
 static_assert(eor_x_lsr(3, 3, 3, 16) == 0xCA434063u);
 
+/// Encode EOR Xd, Xn, Xm, ASR #shift.
+constexpr u32 eor_x_asr(u8 d, u8 n, u8 m, u64 shift) noexcept {
+    return eor_x(d, n, m) | 0x00800000u |
+           (uimm_field("eor_x_asr", shift, 63) << 10);
+}
+static_assert(eor_x_asr(0, 3, 2, 63) == 0xCA82FC60u);
+
+/// Encode EOR Xd, Xn, #bitmask.
+constexpr u32 eor_x_imm(u8 d, u8 n, u64 bitmask) noexcept {
+    return 0xD2000000u | (logical_imm("eor_x_imm", bitmask, 64) << 10) |
+           (static_cast<u32>(n) << 5) | d;
+}
+static_assert(eor_x_imm(0, 2, 0x8000000000000000ull) == 0xD2410040u);
+
 /// Encode ARM64 ORR Xd, Xn, Xm (64-bit)
 constexpr u32 orr_x(u8 d, u8 n, u8 m) noexcept {
     return 0xAA000000u | (static_cast<u32>(m) << 16)
@@ -177,14 +191,20 @@ constexpr u32 orr_x(u8 d, u8 n, u8 m) noexcept {
                        | static_cast<u32>(d);
 }
 
-/// Encode ARM64 BIC Wd, Wn, Wm (32-bit) — Wd = Wn AND ~Wm, zero-extended.
+/// Encode ORN Xd, Xn, Xm.
+constexpr u32 orn_x(u8 d, u8 n, u8 m) noexcept {
+    return orr_x(d, n, m) | 0x00200000u;
+}
+static_assert(orn_x(0, 0, 1) == 0xAA210000u);
+
+/// Encode ARM64 BIC Wd, Wn, Wm (32-bit) -- Wd = Wn AND ~Wm, zero-extended.
 constexpr u32 bic_w(u8 d, u8 n, u8 m) noexcept {
     return 0x0A200000u | (static_cast<u32>(m) << 16)
                        | (static_cast<u32>(n) << 5)
                        | static_cast<u32>(d);
 }
 
-/// Encode ARM64 BIC Xd, Xn, Xm (64-bit) — Xd = Xn AND ~Xm.
+/// Encode ARM64 BIC Xd, Xn, Xm (64-bit) -- Xd = Xn AND ~Xm.
 constexpr u32 bic_x(u8 d, u8 n, u8 m) noexcept {
     return 0x8A200000u | (static_cast<u32>(m) << 16)
                        | (static_cast<u32>(n) << 5)
@@ -201,7 +221,7 @@ constexpr u32 adds_x(u8 d, u8 n, u8 m) noexcept {
 /// Encode ARM64 ADCS Xd, Xn, Xm (64-bit add with carry-in, sets flags).
 /// ARM C-in == x86 CF for addition (no inversion), and the resulting
 /// N/Z/C/V are exactly x86 SF/ZF/CF/OF for `ADC r64` -- the same
-/// relationship ADDS already has for ADD. AF is NOT in NZCV; the caller
+/// relationship ADDS already has for ADD. AF is not in NZCV; the caller
 /// must still publish a lazy op for it. Verified: adcs x4,x0,x1 = 0xBA010004.
 constexpr u32 adcs_x(u8 d, u8 n, u8 m) noexcept {
     return 0xBA000000u | (static_cast<u32>(m) << 16)
@@ -227,7 +247,7 @@ constexpr u32 ands_x(u8 d, u8 n, u8 m) noexcept {
                        | static_cast<u32>(d);
 }
 
-/// ADD Xd, Xn, Wm, UXTW — host = base + zext(guest_addr32).
+/// ADD Xd, Xn, Wm, UXTW -- host = base + zext(guest_addr32).
 constexpr u32 add_x_uxtw(u8 d, u8 n, u8 m) noexcept {
     return 0x8B204000u | (static_cast<u32>(m) << 16) | (static_cast<u32>(n) << 5)
                        | static_cast<u32>(d);
@@ -360,12 +380,21 @@ constexpr u32 add_x_lsl(u8 d, u8 n, u8 m, u64 shift) noexcept {
 static_assert(add_x_lsl(17, 17, 3, 5) == 0x8B031631u);
 static_assert(add_x_lsl(0, 1, 2, 0) == add_x(0, 1, 2));
 
+/// Encode ARM64 SUB Xd, Xn, Xm, LSL #shift (64-bit, shift in [0..63]).
+constexpr u32 sub_x_lsl(u8 d, u8 n, u8 m, u64 shift) noexcept {
+    return 0xCB000000u | (uimm_field("sub_x_lsl", shift, 63) << 10)
+                       | (static_cast<u32>(m) << 16)
+                       | (static_cast<u32>(n) << 5)
+                       | static_cast<u32>(d);
+}
+static_assert(sub_x_lsl(3, 20, 4, 1) == 0xCB040683u);  // sub x3, x20, x4, lsl #1
+
 /// Encode ARM64 NEG Wd, Wm (alias of SUB Wd, WZR, Wm).
 constexpr u32 neg_w(u8 d, u8 m) noexcept {
     return sub_w(d, 31, m);
 }
 
-/// Encode ARM64 NEGS Xd, Xm (alias of SUBS Xd, XZR, Xm — sets flags).
+/// Encode ARM64 NEGS Xd, Xm (alias of SUBS Xd, XZR, Xm -- sets flags).
 constexpr u32 negs_x(u8 d, u8 m) noexcept {
     return 0xEB0003E0u | (static_cast<u32>(m) << 16) | static_cast<u32>(d);
 }
@@ -375,12 +404,12 @@ constexpr u32 mvn_x(u8 d, u8 m) noexcept {
     return 0xAA2003E0u | (static_cast<u32>(m) << 16) | static_cast<u32>(d);
 }
 
-/// Encode ARM64 MVN Wd, Wm  (alias of ORN Wd, WZR, Wm) — 32-bit bitwise NOT.
+/// Encode ARM64 MVN Wd, Wm  (alias of ORN Wd, WZR, Wm) -- 32-bit bitwise NOT.
 constexpr u32 mvn_w(u8 d, u8 m) noexcept {
     return 0x2A2003E0u | (static_cast<u32>(m) << 16) | static_cast<u32>(d);
 }
 
-/// Encode ARM64 CSET Wd, cond — Wd = (cond ? 1 : 0). Alias of CSINC Wd, WZR, WZR, !cond.
+/// Encode ARM64 CSET Wd, cond -- Wd = (cond ? 1 : 0). Alias of CSINC Wd, WZR, WZR, !cond.
 constexpr u32 cset_w(u8 d, u64 cond) noexcept {
     // CSET is CSINC Wd, WZR, WZR, invert(cond), and is defined only for
     // cond < AL: inverting AL gives NV, which CSINC treats as always TRUE,
@@ -428,12 +457,12 @@ enum Cond : u8 {
     GT = 0xC, LE = 0xD, AL = 0xE,
 };
 
-/// Encode REV Wd, Wn — byte reverse (32-bit). Matches x86 BSWAP r32.
+/// Encode REV Wd, Wn -- byte reverse (32-bit). Matches x86 BSWAP r32.
 constexpr u32 rev_w(u8 d, u8 n) noexcept {
     return 0x5AC00800u | (static_cast<u32>(n) << 5) | static_cast<u32>(d);
 }
 
-/// Encode REV Xd, Xn — byte reverse (64-bit). Matches x86 BSWAP r64.
+/// Encode REV Xd, Xn -- byte reverse (64-bit). Matches x86 BSWAP r64.
 constexpr u32 rev_x(u8 d, u8 n) noexcept {
     return 0xDAC00C00u | (static_cast<u32>(n) << 5) | static_cast<u32>(d);
 }

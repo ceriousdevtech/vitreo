@@ -15,6 +15,7 @@
 /// - Microsoft D3D11 Shader Bytecode Reference (public docs)
 /// - SPIR-V 1.6 specification
 
+#include "graphics/common/graphics_core_switches.hpp"
 #include "graphics/shaders/dxbc_to_spirv_internal.hpp"
 #include "graphics/shaders/compile_profile.hpp"
 
@@ -22,13 +23,7 @@ namespace vitreo::graphics {
 
 /// Iterations one loop may run per invocation before its guard breaks out.
 u32 shader_loop_iteration_cap() {
-    static const u32 cap = [] {
-        if (const char* text = std::getenv("VITREO_SHADER_LOOP_CAP")) {
-            return static_cast<u32>(std::strtoul(text, nullptr, 10));
-        }
-        return u32{1} << 14;
-    }();
-    return cap;
+    return switches::graphics_core::shader_loop_cap.value_u32();
 }
 
 namespace dxbc_spirv_detail {
@@ -49,8 +44,7 @@ DxbcToSpirvResult DxbcTranslator::run() {
     if (!scan_class_linkage()) return m_result;
     if (hs_as_compute()) {
         // From here the module is a compute kernel: one thread per patch,
-        // every phase a function it calls. See
-        // .docs/design-tessellation-emulation.md.
+        // every phase a function it calls.
         m_result.hs_lowered_to_compute = true;
         m_result.stage = ShaderStage::Compute;
         m_compute_group_size_x = 1u;
@@ -60,7 +54,7 @@ DxbcToSpirvResult DxbcTranslator::run() {
     m_result.ds_lowered = ds_lowered();
     if (ds_as_compute()) {
         // One thread per domain point the software tessellator generated
-        // (.docs/design-tessellation-emulation.md, exact path).
+        // (exact path).
         m_result.ds_lowered_to_compute = true;
         m_result.stage = ShaderStage::Compute;
         m_compute_group_size_x = kDomainComputeThreads;
@@ -104,7 +98,6 @@ DxbcToSpirvResult DxbcTranslator::run() {
         m_compute_group_size_x = 1u;  // one primitive per thread
         m_compute_group_size_y = 1u;
         m_compute_group_size_z = 1u;
-        // ---- WS5 begin ----
         if (gs_as_mesh()) {
             // One mesh threadgroup holds K invocations, one thread each; the
             // mesh holds one stream's primitives, so only a single-stream
@@ -121,7 +114,6 @@ DxbcToSpirvResult DxbcTranslator::run() {
             m_compute_group_size_x = m_gs_mesh_threads;
             m_result.gs_lowered_to_mesh = true;
         }
-        // ---- WS5 end ----
     }
     m_result.workgroup_size_x = m_compute_group_size_x;
     m_result.workgroup_size_y = m_compute_group_size_y;
@@ -144,6 +136,8 @@ DxbcToSpirvResult DxbcTranslator::run() {
     m_builder.emit_entry_point(m_entry_model, m_main_func, "main",
                                m_entry_interface);
 
+    finalize_direct_heap_indices();
+    finalize_table_heap_offsets();
     m_result.spirv = m_builder.finalize(m_builder.allocate_id());
     m_result.ok = true;
     return m_result;
@@ -161,12 +155,10 @@ bool DxbcTranslator::emit_header() {
     m_builder.emit_capability(SpvCapability::ImageMSArray);
     m_builder.emit_capability(SpvCapability::ImageQuery);
     m_glsl_std450 = m_builder.emit_ext_inst_import("GLSL.std.450");
-    // ---- WS5 begin ----
     if (gs_as_mesh()) {
         m_gs_mesh_set = m_builder.emit_ext_inst_import(kMeshGsExtInstSet);
     }
     if (mesh_stage()) m_mesh_set = m_builder.emit_ext_inst_import(kMeshStageExtInstSet);
-    // ---- WS5 end ----
 
     // Memory model
     m_builder.emit_memory_model();

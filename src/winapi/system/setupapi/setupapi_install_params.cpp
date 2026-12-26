@@ -4,7 +4,7 @@
 
 #include <cstring>
 
-namespace vitreo::winapi::setupapi_internal {
+namespace vitreo::winapi::inline setupapi::setupapi_internal {
 
 // ---- install parameters and driver lists -----------------------------------------
 
@@ -256,4 +256,4 @@ void get_class_install_params(Marshaler& m, const StatePtr& state) {
     succeed(m);
 }
 
-} // namespace vitreo::winapi::setupapi_internal
+} // namespace vitreo::winapi::setupapi::setupapi_internal

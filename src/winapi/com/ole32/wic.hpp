@@ -9,7 +9,7 @@
 #include "winapi/com/ole32/com_core.hpp"
 #include "winapi/core/thunk_registry.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 /// True for CLSID_WICImagingFactory (v1) and CLSID_WICImagingFactory2.
 [[nodiscard]] bool wic_is_imaging_factory_clsid(const Guid& clsid);
@@ -34,6 +34,7 @@ namespace vitreo::winapi {
 [[nodiscard]] u32 wic_palette_method(ComCoreManager&,Marshaler&,usize slot);
 [[nodiscard]] u32 wic_factory_create_format_converter(
     ComCoreManager& mgr, Marshaler& m);
+void wic_bind_file_manager(ComCoreManager& mgr, FileManager& files);
 
 [[nodiscard]] u32 wic_decoder_get_container_format(
     ComCoreManager& mgr, Marshaler& m);
@@ -68,4 +69,4 @@ void append_wic_thunks(DllExports& exports, ComCoreManager& mgr);
 /// *_Proxy vtable forwarder.
 [[nodiscard]] DllExports create_windowscodecs_thunks(ComCoreManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

@@ -4,6 +4,7 @@
 
 #include "d3d9_test_fixture.hpp"
 #include <winapi/common/display_device_identity.hpp>
+#include "platform/host_hardware_fixtures.hpp"
 
 #include <array>
 #include <cstdlib>
@@ -107,7 +108,6 @@ TEST_F(D3D9ManagerTest, GetAdapterIdentifierFillsCompleteStructure) {
     ASSERT_TRUE(memory_.read_bytes(
         IDENT_ADDR + 1024, reinterpret_cast<Byte*>(device_name), 12).is_ok());
     EXPECT_STREQ(device_name, "\\\\.\\DISPLAY1");
-    EXPECT_EQ(memory_.read_u32(IDENT_ADDR + 1064).value(), 0u);
 }
 
 // -----------------------------------------------------------------------------
@@ -148,11 +148,13 @@ private:
 
 } // namespace
 
-// An unconfigured capsule must report exactly what it reported before the
-// identity knob existed: no PCI identity, no driver version, and the fixed
-// description that is deliberately not the host GPU name.
-TEST_F(D3D9ManagerTest, AdapterIdentityDefaultIsUnchanged) {
+// An unconfigured capsule reports the host GPU's identity (Apple's vendor
+// ID and the SoC chip number on Apple silicon), the driver version DXGI
+// reports, and the fixed description that is deliberately not the host GPU
+// name.
+TEST_F(D3D9ManagerTest, AdapterIdentityDefaultIsTheHostGpu) {
     const ScopedAdapterIdentity scoped{{}};
+    const test::ScopedHostHardware host{test::m4_pro_profile()};
     const u32 object = mgr_.direct3d_create9(D3D_SDK_VERSION);
     ASSERT_NE(object, 0u);
     ASSERT_EQ(invoke_method(5, {object, 0, 0, static_cast<u32>(IDENT_ADDR)}),
@@ -160,10 +162,13 @@ TEST_F(D3D9ManagerTest, AdapterIdentityDefaultIsUnchanged) {
 
     EXPECT_EQ(read_c_string(memory_, IDENT_ADDR + 512, 512),
               "Vitreo Display Adapter");
-    EXPECT_EQ(memory_.read_u32(IDENT_ADDR + 1056).value(), 0u); // liDriverVersion
-    EXPECT_EQ(memory_.read_u32(IDENT_ADDR + 1060).value(), 0u);
-    EXPECT_EQ(memory_.read_u32(IDENT_ADDR + 1064).value(), 0u); // VendorId
-    EXPECT_EQ(memory_.read_u32(IDENT_ADDR + 1068).value(), 0u); // DeviceId
+    constexpr u64 kVersion = display_device_identity::DEFAULT_DRIVER_VERSION;
+    EXPECT_EQ(memory_.read_u32(IDENT_ADDR + 1056).value(),
+              static_cast<u32>(kVersion)); // liDriverVersion
+    EXPECT_EQ(memory_.read_u32(IDENT_ADDR + 1060).value(),
+              static_cast<u32>(kVersion >> 32));
+    EXPECT_EQ(memory_.read_u32(IDENT_ADDR + 1064).value(), 0x106Bu); // VendorId
+    EXPECT_EQ(memory_.read_u32(IDENT_ADDR + 1068).value(), 0x6040u); // DeviceId
     EXPECT_EQ(memory_.read_u32(IDENT_ADDR + 1072).value(), 0u); // SubSysId
     EXPECT_EQ(memory_.read_u32(IDENT_ADDR + 1076).value(), 0u); // Revision
 }

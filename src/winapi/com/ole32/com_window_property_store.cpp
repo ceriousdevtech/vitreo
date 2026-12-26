@@ -27,8 +27,10 @@
 #include "com_core_internal.hpp"
 #include "com_wasapi_internal.hpp"
 #include "ipc/hwnd_registry.hpp"
+#include "winapi/common/guid_text.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/core/guest_text.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "winapi/system/shell32/app_user_model_id.hpp"
 
 #include <algorithm>
@@ -39,7 +41,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 namespace {
 
@@ -78,16 +80,7 @@ constexpr std::string_view kStoreMethods[] = {
     return true;
 }
 
-[[nodiscard]] std::u16string read_utf16(Marshaler& m, GuestAddr at) {
-    std::u16string text;
-    if (at == 0) return text;
-    for (usize i = 0; i < 32767; ++i) {
-        auto unit = m.read_u16(at + i * 2);
-        if (unit.is_err() || unit.value() == 0) break;
-        text.push_back(static_cast<char16_t>(unit.value()));
-    }
-    return text;
-}
+constexpr guest_text::U16zLimits kPropertyText{32767, guest_text::OnFault::Truncate, guest_text::OnCap::Truncate};
 
 [[nodiscard]] std::u16string ascii_text(const std::string& text) {
     return std::u16string(text.begin(), text.end());
@@ -95,12 +88,7 @@ constexpr std::string_view kStoreMethods[] = {
 
 /// The registry form of a GUID, upper case: {XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}.
 [[nodiscard]] std::u16string guid_text(const Guid& g) {
-    char buffer[40];
-    std::snprintf(buffer, sizeof(buffer),
-                  "{%08X-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}", g.Data1,
-                  g.Data2, g.Data3, g.Data4[0], g.Data4[1], g.Data4[2], g.Data4[3],
-                  g.Data4[4], g.Data4[5], g.Data4[6], g.Data4[7]);
-    return ascii_text(buffer);
+    return ascii_text(format_guid_text(g, GuidTextForm::BracedUpper));
 }
 
 /// The text a window keeps for a PROPVARIANT; nullopt for a type Vitreo does
@@ -116,7 +104,7 @@ constexpr std::string_view kStoreMethods[] = {
     switch (vt) {
     case VT_LPWSTR:
     case VT_BSTR:
-        return read_utf16(m, pointer_at());
+        return guest_text::read_u16z(m.memory(), pointer_at(), kPropertyText).value_or(u"");
     case VT_LPSTR: {
         const GuestAddr at = pointer_at();
         std::vector<u8> bytes;
@@ -418,4 +406,4 @@ u32 ComCoreManager::window_propstore_commit(Marshaler& m) {
     return window_propstore_hwnd(m, hwnd);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

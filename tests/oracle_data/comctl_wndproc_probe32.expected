@@ -1,0 +1,9 @@
+ToolbarWindow32 created=1 hook_nonzero=1 hook_eq_after=1 after_eq_class=1
+toolbar callwndproc_count=1
+msctls_statusbar32 created=1 hook_nonzero=1 hook_eq_after=1 after_eq_class=1
+ReBarWindow32 created=1 hook_nonzero=1 hook_eq_after=1 after_eq_class=1
+SysHeader32 created=1 hook_nonzero=1 hook_eq_after=1 after_eq_class=1
+SysTabControl32 created=1 hook_nonzero=1 hook_eq_after=1 after_eq_class=1
+SysTreeView32 created=1 hook_nonzero=1 hook_eq_after=1 after_eq_class=1
+msctls_trackbar32 created=1 hook_nonzero=1 hook_eq_after=1 after_eq_class=1
+Button created=1 hook_nonzero=1 hook_eq_after=1 after_eq_class=1

@@ -2,14 +2,13 @@
 
 /// @file input_queue_state.cpp
 /// @brief Per-thread input-queue state: AttachThreadInput and the attachment
-///        graph, Get/SetMessageExtraInfo, GetQueueStatus and GetLastInputInfo.
-///        Split out of the former mixed USER32 stubs file
-///        as verbatim code motion.
+///        graph, Get/SetMessageExtraInfo, GetQueueStatus, GetLastInputInfo,
+///        GetMessageTime, GetMessagePos and WaitForInputIdle.
 
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 #include "winapi/user32/messages/message_loop.hpp"
 #include "winapi/user32/painting/painting.hpp"
@@ -19,7 +18,7 @@
 #include <mutex>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 bool User32ExtManager::shares_input_queue(u32 a, u32 b) const {
     if (a == b) return true;
@@ -108,7 +107,7 @@ void User32ExtManager::impl_SetMessageExtraInfo(Marshaler& m) {
 }
 
 void User32ExtManager::impl_GetQueueStatus(Marshaler& m) {
-    // DWORD GetQueueStatus(UINT flags) — Learn: high word = types currently in
+    // DWORD GetQueueStatus(UINT flags) -- Learn: high word = types currently in
     // the calling thread's queue; low word = types added since last
     // GetQueueStatus/GetMessage/PeekMessage that are still present. Posted
     // thread messages count in that occupancy. Returning 0 hides work that
@@ -122,6 +121,9 @@ void User32ExtManager::impl_GetQueueStatus(Marshaler& m) {
         return;
     }
     const u32 tid = ThreadManager::get_current_thread_id_static();
+    if ((flags & (windowing::QS::POSTMESSAGE | windowing::QS::ALLPOSTMESSAGE)) != 0) {
+        (void)poll_mouse_tracking(tid);
+    }
     // WM_PAINT and WM_TIMER are synthesized, not queued: report them from
     // their sources (status_paint 0x00200020, status_timer 0x00100010,
     // status_after_killtimer 0). Invalidation raises QS_PAINT's change bit
@@ -168,7 +170,7 @@ void User32ExtManager::impl_GetLastInputInfo(Marshaler& m) {
         return;
     }
 
-    const u32 last_input_tick = m_host.last_input_tick_count();
+    const u32 last_input_tick = cursor_host().last_input_tick_count();
     if (m.write_u32(info + 4, last_input_tick).is_err()) {
         VITREO_TRACE(
             "[user32_ext] GetLastInputInfo(0x%llx) write failed -> FALSE\n",
@@ -183,4 +185,28 @@ void User32ExtManager::impl_GetLastInputInfo(Marshaler& m) {
     m.set_return(1);
 }
 
-} // namespace vitreo::winapi
+void User32ExtManager::impl_GetMessageTime(Marshaler& m) {
+    // Learn GetMessageTime: time of the last message this thread retrieved,
+    // not "now" from an unrelated host clock.
+    const u32 tick = last_message_time();
+    VITREO_TRACE("[u32ext] GetMessageTime -> %u\n", tick);
+    m.set_return(tick);
+}
+
+void User32ExtManager::impl_GetMessagePos(Marshaler& m) {
+    // The retrieved message's screen point is stable even if the cursor
+    // has since moved. Both packed coordinates are signed 16-bit values.
+    m.set_return(last_message_pos());
+}
+
+void User32ExtManager::impl_WaitForInputIdle(Marshaler& m) {
+    if (m_msgloop_mgr == nullptr) {
+        set_last_error(error_codes::ERROR_INVALID_HANDLE);
+        m.set_return(0xFFFFFFFFu);  // WAIT_FAILED
+        return;
+    }
+    // HANDLE is pointer-sized; DWORD timeout is the stack low dword on x64.
+    m.set_return(m_msgloop_mgr->wait_for_input_idle(m.arg(0), m.arg32(1)));
+}
+
+} // namespace vitreo::winapi::user32

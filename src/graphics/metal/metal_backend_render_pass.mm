@@ -81,34 +81,74 @@ public:
             MetalSubmitQueue::instance().completed_generation();
         for (auto it = m_retiring.begin(); it != m_retiring.end();) {
             if (it->second <= completed) {
-                m_free.push_back(it->first);
+                free_locked(it->first);
                 it = m_retiring.erase(it);
             } else {
                 ++it;
             }
         }
-        if (m_free.empty() && !grow()) return false;
-        const u32 index = m_free.back();
-        m_free.pop_back();
+        // Consecutive queries take slots of one buffer while it has any: a
+        // pass's visibility buffer is part of its descriptor, so two passes
+        // counting into different chunks cannot continue one encoder, and
+        // a free list mixing chunks broke the encoder at every query (UE's
+        // occlusion queries: 100+ breaks a frame, each a GBuffer store and
+        // reload). The offset is encoder state and may differ freely.
+        if (m_current >= m_free.size() || m_free[m_current].empty()) {
+            usize best = m_free.size();
+            for (usize c = 0; c < m_free.size(); ++c) {
+                if (!m_free[c].empty() &&
+                    (best == m_free.size() || m_free[c].size() > m_free[best].size())) {
+                    best = c;
+                }
+            }
+            if (best == m_free.size()) {
+                if (!grow()) return false;
+                best = m_free.size() - 1;
+            }
+            m_current = best;
+        }
+        auto& list = m_free[m_current];
+        const u32 index = list.back();
+        list.pop_back();
         out = slot(index);
         std::memset(out.contents, 0, kSlotBytes);
         return true;
     }
 
     /// @p last_generation: the newest submission generation a pass counting
-    /// into the slot was recorded in (0: never used by a pass).
+    /// into the slot was recorded in (0: never used by a pass; kNever: a pass
+    /// captured into a command list that may still run, so the slot is not
+    /// reused at all).
     void release(u32 index, u64 last_generation) {
         std::lock_guard<std::mutex> lock(m_mutex);
         if (last_generation == 0) {
-            m_free.push_back(index);
+            free_locked(index);
+        } else if (last_generation == kNever) {
+            // Not queued for retirement: every acquire scans that queue, and
+            // these entries would never leave it.
+            ++m_abandoned;
         } else {
             m_retiring.emplace_back(index, last_generation);
         }
     }
 
+    static constexpr u64 kNever = std::numeric_limits<u64>::max();
+
+    MetalDevice::VisibilitySlotsForTest counts_for_test() {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        MetalDevice::VisibilitySlotsForTest counts{};
+        counts.total = m_chunks.size() * kSlotsPerChunk;
+        for (const auto& list : m_free) counts.free += list.size();
+        counts.retiring = m_retiring.size();
+        counts.abandoned = m_abandoned;
+        return counts;
+    }
+
 private:
     static constexpr usize kSlotBytes = 8;  // one UINT64 per slot
-    static constexpr u32 kSlotsPerChunk = 4096;
+    static constexpr u32 kSlotsPerChunk = 16384;
+
+    void free_locked(u32 index) { m_free[index / kSlotsPerChunk].push_back(index); }
 
     [[nodiscard]] Slot slot(u32 index) const {
         Slot s{};
@@ -132,14 +172,21 @@ private:
         buffer.label = @"vitreo.visibility";
         const u32 base = static_cast<u32>(m_chunks.size()) * kSlotsPerChunk;
         m_chunks.push_back((__bridge_retained void*)buffer);
-        for (u32 i = kSlotsPerChunk; i > 0; --i) m_free.push_back(base + i - 1);
+        auto& list = m_free.emplace_back();
+        list.reserve(kSlotsPerChunk);
+        for (u32 i = kSlotsPerChunk; i > 0; --i) list.push_back(base + i - 1);
         return true;
     }
 
     std::mutex m_mutex;
     std::vector<void*> m_chunks;
-    std::vector<u32> m_free;
+    /// Free slots, one list per chunk (m_chunks).
+    std::vector<std::vector<u32>> m_free;
+    /// The chunk slots are handed out from while it has free ones.
+    usize m_current{0};
     std::vector<std::pair<u32, u64>> m_retiring;
+    /// Slots released by captured passes that may still run (kNever).
+    u64 m_abandoned{0};
 };
 
 /// MetalDevice::set_occlusion_reset_visibility_for_test.
@@ -153,9 +200,11 @@ class MetalOcclusionCounter final : public GpuOcclusionCounter {
 public:
     ~MetalOcclusionCounter() override {
         // A pass captured into a command list runs at a generation not known
-        // yet; its slots are never recycled rather than recycled too early.
-        const u64 retire = m_captured
-                               ? std::numeric_limits<u64>::max()
+        // yet; unless the owner has retired the counter (every such pass has
+        // completed), its slots are never recycled rather than recycled too
+        // early.
+        const u64 retire = m_captured && !m_retired.load(std::memory_order_relaxed)
+                               ? MetalVisibilityPool::kNever
                                : m_generation.load(std::memory_order_relaxed);
         auto& pool = MetalVisibilityPool::instance();
         for (const auto& slot : m_slots) {
@@ -175,6 +224,10 @@ public:
 
     u64 recorded_generation() const override {
         return m_generation.load(std::memory_order_relaxed);
+    }
+
+    void retire_completed() noexcept override {
+        m_retired.store(true, std::memory_order_relaxed);
     }
 
     /// Point @p begin's draws at this counter, before its BeginPass is
@@ -230,6 +283,8 @@ private:
     std::atomic<u64> m_generation{0};
     /// A pass counting here was captured into a command list.
     bool m_captured{false};
+    /// retire_completed: every captured pass has completed.
+    std::atomic<bool> m_retired{false};
 };
 
 /// MetalDevice::set_occlusion_pass_hook_for_test.
@@ -298,6 +353,9 @@ public:
         }
         begin.color_count = rt_count;
         begin.preserve = desc.preserve_color_contents;
+        begin.color_undefined = desc.color_contents_undefined;
+        begin.depth_undefined = desc.depth_contents_undefined;
+        begin.stencil_undefined = desc.stencil_contents_undefined;
         begin.clear_depth = desc.clear_depth;
         begin.depth_clear = desc.depth_clear_value;
         begin.center_samples = desc.center_sample_positions;
@@ -343,7 +401,9 @@ public:
             return;
         }
 
-        // Record-only: same as MetalBackendRenderPass — no GPU wait.
+        // Record-only: same as MetalBackendRenderPass -- no GPU wait.
+        m_continues = counter == nullptr && begin.preserve && !begin.clear_depth && !begin.clear_stencil &&
+                      MetalSubmitQueue::passes_may_join();
         if (counter != nullptr) occlusion_pass_hook(false);
         m_pass_id = MetalSubmitQueue::instance().record_begin_pass(begin);
         if (counter != nullptr) {
@@ -355,7 +415,7 @@ public:
     }
 
     ~MetalBackendRenderPassStandalone() override {
-        if (m_open) {
+        if (m_open && !m_resumed) {
             MetalSubmitQueue::instance().record_end_pass(m_pass_id);
             m_open = false;
         }
@@ -365,7 +425,7 @@ public:
 
     bool draw(const BackendDrawCall& call) override {
         if (!m_open) return false;
-        if (!record_backend_draw(call, m_has_depth, m_cache, m_pass_id)) {
+        if (!record_backend_draw(call, m_has_depth, m_cache, m_pass_id, m_resumed)) {
             return false;
         }
         // The draw's generation, which a submit since the BeginPass makes
@@ -376,8 +436,15 @@ public:
 
     bool end() override {
         if (!m_open) return false;
-        MetalSubmitQueue::instance().record_end_pass(m_pass_id);
-        m_open = false;
+        // A resumed pass's draws were recorded before its EndPass.
+        if (!m_resumed) MetalSubmitQueue::instance().record_end_pass(m_pass_id);
+        m_open = m_resumed = false;
+        return true;
+    }
+
+    bool resume() override {
+        if (m_open || !m_continues || !MetalSubmitQueue::capture_can_resume(m_pass_id)) return false;
+        m_open = m_resumed = true;
         return true;
     }
 
@@ -425,6 +492,10 @@ private:
     /// while the pass records), or null.
     MetalOcclusionCounter* m_counter{nullptr};
     bool m_open{false};
+    /// Open again through resume(): its EndPass is recorded.
+    bool m_resumed{false};
+    /// An equal pass would load what this one stored and count nothing.
+    bool m_continues{false};
     bool m_has_depth{false};
 };
 
@@ -470,3 +541,11 @@ void MetalDevice::set_occlusion_reset_visibility_for_test(bool reset) noexcept {
 }
 
 } // namespace vitreo::graphics
+
+namespace vitreo::graphics {
+
+MetalDevice::VisibilitySlotsForTest MetalDevice::visibility_slots_for_test() {
+    return MetalVisibilityPool::instance().counts_for_test();
+}
+
+}  // namespace vitreo::graphics

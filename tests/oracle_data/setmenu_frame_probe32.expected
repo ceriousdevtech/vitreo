@@ -1,0 +1,42 @@
+== x86
+== hidden
+before window=(100,100,500,400) client=(0,0,384,261) origin=(108,131) offset=(8,31)
+  msg WM_WINDOWPOSCHANGING flags=0037
+  msg WM_NCCALCSIZE wp=1
+  msg WM_WINDOWPOSCHANGED flags=003f
+  msg WM_MOVE 108,151
+  msg WM_SIZE 384x241
+setmenu ret=1
+with_menu window=(100,100,500,400) client=(0,0,384,241) origin=(108,151) offset=(8,51)
+  msg WM_WINDOWPOSCHANGING flags=0037
+  msg WM_NCCALCSIZE wp=1
+  msg WM_WINDOWPOSCHANGED flags=183f
+setmenu_same ret=1
+  msg WM_WINDOWPOSCHANGING flags=0037
+  msg WM_NCCALCSIZE wp=1
+  msg WM_WINDOWPOSCHANGED flags=003f
+  msg WM_MOVE 108,131
+  msg WM_SIZE 384x261
+setmenu_null ret=1
+no_menu window=(100,100,500,400) client=(0,0,384,261) origin=(108,131) offset=(8,31)
+== visible
+before window=(100,100,500,400) client=(0,0,384,261) origin=(108,131) offset=(8,31)
+  msg WM_WINDOWPOSCHANGING flags=0037
+  msg WM_NCCALCSIZE wp=1
+  msg WM_WINDOWPOSCHANGED flags=0037
+  msg WM_MOVE 108,151
+  msg WM_SIZE 384x241
+setmenu ret=1
+with_menu window=(100,100,500,400) client=(0,0,384,241) origin=(108,151) offset=(8,51)
+  msg WM_WINDOWPOSCHANGING flags=0037
+  msg WM_NCCALCSIZE wp=1
+  msg WM_WINDOWPOSCHANGED flags=1837
+setmenu_same ret=1
+  msg WM_WINDOWPOSCHANGING flags=0037
+  msg WM_NCCALCSIZE wp=1
+  msg WM_WINDOWPOSCHANGED flags=0037
+  msg WM_MOVE 108,131
+  msg WM_SIZE 384x261
+setmenu_null ret=1
+no_menu window=(100,100,500,400) client=(0,0,384,261) origin=(108,131) offset=(8,31)
+done

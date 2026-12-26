@@ -8,7 +8,7 @@
 /// Contract sources:
 ///  - Learn: WinHttpCrackUrl, URL_COMPONENTS (winhttp), InternetCrackUrlW.
 ///  - Layout: _WINHTTP_URL_COMPONENTS (winhttp.h) and URL_COMPONENTSA/W
-///    (wininet.h), SDK 10.0.26100.0 — the same field sequence in both headers.
+///    (wininet.h), SDK 10.0.26100.0 -- the same field sequence in both headers.
 ///  - Everything Learn leaves open (in-place vs copy per component, required
 ///    sizes on ERROR_INSUFFICIENT_BUFFER, ICU_DECODE/ICU_ESCAPE, scheme/port
 ///    edge cases, dwStructSize, last error on success) is measured by
@@ -19,10 +19,9 @@
 
 #include <functional>
 #include <string>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline winhttp {
 
 namespace urlcrack {
 
@@ -59,4 +58,4 @@ using ScratchAlloc = std::function<GuestAddr(u64 size)>;
                                          std::string& host);
 
 } // namespace urlcrack
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winhttp

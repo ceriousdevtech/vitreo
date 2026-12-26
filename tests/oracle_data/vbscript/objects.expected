@@ -1,0 +1,49 @@
+#stdout 788
+Dictionary 0 0
+4 1 two -1 0 4
+ 5 -1
+Variant() 4 a,b,c,d,missing
+key a
+key b
+key c
+key d
+key missing
+4
+-1 two
+int str 6
+0
+-1
+Dictionary
+dup: 457 This key is already associated with an element of this collection Microsoft VBScript runtime error
+remove missing: 32811 Element not found
+comparemode nonempty: 5 Invalid procedure call or argument
+bad progid: 429 ActiveX component can't create object Microsoft VBScript runtime error
+getobject: 429
+FileSystemObject
+txt b b.txt C:\a
+C:\a\b C:\a\b C: \\srv\share
+-1 -1 0 -1
+x.txt
+vbs_tmp.txt 21 File 0 Date
+1
+0
+1 [line1]
+2 [part]
+3 []
+4 [last]
+[lin] 4
+18
+29
+-1
+0
+-1 0 0
+file a.txt
+0
+getfile missing: 53 File not found
+open missing: 76 Path not found
+create existing: 58 File already exists
+-1 Folder
+
+#stderr 0
+
+#exit 0

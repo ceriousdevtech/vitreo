@@ -35,7 +35,8 @@
 ///     into a command list, recording_generation() == 0) cannot be waited
 ///     on: such a buffer is created exactly as before and freed when the
 ///     draw's locals die.
-/// Single-threaded: the D3D11 device lock covers every draw.
+/// Single-threaded: one ring per context (D3D11Manager::ImmediateScratch),
+/// driven only by the thread on that context (D3D11.3 spec 6.3.1).
 ///
 /// Scope: the buffers above (geometry_expand's expansion and counter, the
 /// direct capture's records, ids and capture indices, and line_quad_params).
@@ -56,13 +57,13 @@
 #include <memory>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 class TransientBufferRing {
 public:
     struct Return {
         TransientBufferRing* ring{nullptr};
-        void operator()(graphics::BackendBuffer* buffer) const noexcept {
+        void operator()(::vitreo::graphics::BackendBuffer* buffer) const noexcept {
             if (buffer == nullptr) return;
             if (ring == nullptr) {
                 delete buffer;
@@ -73,7 +74,7 @@ public:
     };
     /// A transient buffer: back to its ring (or freed) when it goes out of
     /// scope. Every GPU use must be recorded before then.
-    using Buffer = std::unique_ptr<graphics::BackendBuffer, Return>;
+    using Buffer = std::unique_ptr<::vitreo::graphics::BackendBuffer, Return>;
 
     struct Stats {
         u64 created{0};    ///< buffers the ring created (to be returned to it)
@@ -94,7 +95,7 @@ public:
     /// An idle buffer not reused within this many submissions is freed.
     static constexpr u64 kStaleGenerations = 4096;
 
-    explicit TransientBufferRing(graphics::GraphicsBackendDevice& backend)
+    explicit TransientBufferRing(::vitreo::graphics::GraphicsBackendDevice& backend)
         : m_backend(backend) {}
     TransientBufferRing(const TransientBufferRing&) = delete;
     TransientBufferRing& operator=(const TransientBufferRing&) = delete;
@@ -114,13 +115,13 @@ public:
     /// A buffer shaped as @p desc, at least desc.byte_width long, whose
     /// first @p initial_bytes are @p initial (null: no contents promised; see
     /// above). Null when the backend cannot make one.
-    [[nodiscard]] Buffer acquire(const graphics::BackendBufferDesc& desc,
+    [[nodiscard]] Buffer acquire(const ::vitreo::graphics::BackendBufferDesc& desc,
                                  const void* initial, usize initial_bytes) {
         const bool ringable =
             !desc.shareable && !desc.tiled && !desc.constant_buffer &&
             desc.byte_width != 0 && desc.byte_width <= kMaxBufferBytes &&
             initial_bytes <= desc.byte_width &&
-            graphics::slim_record::active(graphics::slim_record::Part::GsRing);
+            ::vitreo::graphics::slim_record::active(::vitreo::graphics::slim_record::Part::GsRing);
         const u64 now = ringable ? m_backend.recording_generation() : 0;
         if (now == 0) {
             ++m_stats.bypassed;
@@ -139,7 +140,7 @@ public:
         Bucket& bucket = bucket_for(flags_of(desc), bytes);
         if (!bucket.idle.empty() &&
             m_backend.generation_complete(bucket.idle.front().generation)) {
-            graphics::BackendBuffer* buffer =
+            ::vitreo::graphics::BackendBuffer* buffer =
                 bucket.idle.front().buffer.release();
             bucket.idle.pop_front();
             --m_stats.idle;
@@ -150,7 +151,7 @@ public:
                 return {};
             }
             ++m_stats.reused;
-            if (graphics::slim_record::count_tick(m_stats.reused)) {
+            if (::vitreo::graphics::slim_record::count_tick(m_stats.reused)) {
                 std::fprintf(stderr,
                              "[wpr2] gs-ring reused=%llu created=%llu "
                              "idle=%zu idle_mb=%zu\n",
@@ -160,7 +161,7 @@ public:
             }
             return Buffer(buffer, Return{this});
         }
-        graphics::BackendBufferDesc sized = desc;
+        ::vitreo::graphics::BackendBufferDesc sized = desc;
         sized.byte_width = bytes;
         auto fresh = m_backend.create_buffer(sized, nullptr);
         if (!fresh) return {};
@@ -176,7 +177,7 @@ public:
 
 private:
     struct Idle {
-        std::unique_ptr<graphics::BackendBuffer> buffer;
+        std::unique_ptr<::vitreo::graphics::BackendBuffer> buffer;
         u64 generation{0};  ///< recording generation when it was returned
     };
     struct Bucket {
@@ -186,7 +187,7 @@ private:
     };
 
     [[nodiscard]] static u32 flags_of(
-        const graphics::BackendBufferDesc& desc) noexcept {
+        const ::vitreo::graphics::BackendBufferDesc& desc) noexcept {
         return (desc.vertex_buffer ? 1u : 0u) | (desc.index_buffer ? 2u : 0u) |
                (desc.shader_resource ? 4u : 0u) |
                (desc.cpu_writable ? 8u : 0u) |
@@ -205,7 +206,7 @@ private:
     /// Not noexcept: keeping the buffer may allocate (a bucket, a deque
     /// block). Called from the deleter, so an allocation failure terminates,
     /// as a failed operator new does everywhere else on this path.
-    void give(graphics::BackendBuffer* buffer) {
+    void give(::vitreo::graphics::BackendBuffer* buffer) {
         // Work recorded from now on is a later generation than everything
         // this draw recorded with the buffer.
         const u64 generation = m_backend.recording_generation();
@@ -216,7 +217,7 @@ private:
         }
         Bucket& bucket = bucket_for(flags_of(desc), desc.byte_width);
         bucket.idle.push_back(Idle{
-            std::unique_ptr<graphics::BackendBuffer>(buffer), generation});
+            std::unique_ptr<::vitreo::graphics::BackendBuffer>(buffer), generation});
         ++m_stats.idle;
         m_stats.idle_bytes += desc.byte_width;
         while (m_stats.idle_bytes > kMaxIdleBytes) {
@@ -257,10 +258,10 @@ private:
         }
     }
 
-    graphics::GraphicsBackendDevice& m_backend;
+    ::vitreo::graphics::GraphicsBackendDevice& m_backend;
     std::vector<Bucket> m_buckets;
     u64 m_next_trim{0};  ///< trim_stale's next walk, in generations
     Stats m_stats{};
 };
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d11

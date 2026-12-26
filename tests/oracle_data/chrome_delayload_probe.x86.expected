@@ -1,0 +1,51 @@
+ipvsv=found
+ipvsv3=0x00000000 vt=0x101f n=3 e0=alpha e1=[] e2=gamma
+ipvsv0=0x00000000 vt=0x101f n=0 elems=set
+ipvsv_null0=0x00000000 vt=0x101f n=0 elems=set
+mf=found
+mf_uninit crash
+mf_uninit=0x00000000 prev=untouched refs=0
+mf_mta=0x80004021 prev=untouched refs=0
+mf_sta1=0x00000000 prev=null refs=1
+mf_sta2=0x00000000 prev=first refs=2
+mf_sta_revoke_nullout=0x00000000 refs=1
+mf_sta_none=0x00000000 prev=null refs=1
+unm_nullstream=0x80070057 out=untouched
+unm_nullout=0x80070057
+unm_empty=0x8003001e out=null pos=0
+unm_junk=0x8001011d out=null pos=24
+unm_meow_badflags=0x8001011d out=null pos=24
+mits=0x00000000 pos=0
+unm_roundtrip=0x00000000 same=1
+unm_again=0x800401fd got=null
+cgo_empty=0x80070057 out=null
+cgo_foo=0x800401e4 out=null
+cgo_bang=0x800401e4 out=null
+cgo_new_unreg=0x80040154 out=null
+cgo_clsid_unreg=0x8007007e out=null
+cgo_nullname=0x80070057 out=null
+cgo_nullout=0x80070057
+owd_null crash
+owd_null=0x00000000
+ssi_w=found ssi=found
+ssi_missing=0 err=3
+ssi_small=0 err=87
+ssi_big=0 err=87
+ssi_self=0 err=193 stripped=0 ts=0x6afd1896 size=0x2a000 sig=0x0 age=0 guid=00000000
+ssi_self_names file=[dl32.exe] dbg=[] pdb=[]
+ssi_k32=1 err=0 stripped=0 size_nonzero=1 age_nonzero=1 pdb=[wkernel32.pdb] file=[kernel32.dll] dbg=[]
+ssi_txt=0 err=193 stripped=0 ts=0x0 size=0x0 sig=0x0 age=0 guid=00000000
+ssi_txt_names file=[win.ini] dbg=[] pdb=[]
+ssi_tiny=1 err=0 stripped=0 ts=0x6afd1883 size=0x3000 sig=0x0 age=1 guid=a6e3970f
+ssi_tiny_names file=[tiny32.dll] dbg=[] pdb=[C:\build\out\tiny_symbols.pdb]
+ssi_tiny_guid=a6e3970f-16bf08a9-20444c4c-2e424450
+ssi_tinystrip=0 err=193 stripped=1 ts=0x6afd1883 size=0x3000 sig=0x0 age=1 guid=a6e3970f
+ssi_tinystrip_names file=[tinystrip32.dll] dbg=[] pdb=[C:\build\out\tiny_symbols.pdb]
+ssi_a=1 err=0 stripped=0 ts=0x6afd1883 size=0x3000 sig=0x0 age=1 file=[tiny32.dll] pdb=[C:\build\out\tiny_symbols.pdb]
+ssi_a_widesize=0 err=87
+ssi_rel=0 err=2
+claim_sw_authonly=0x80090029 res=0x0
+claim_sw_subject=0x80090029 res=0x0
+claim_nullkey=0x80090026 res=0xcccc
+claim_badtype=0x80090029 res=0x0
+claim_nullres=0x800706f4

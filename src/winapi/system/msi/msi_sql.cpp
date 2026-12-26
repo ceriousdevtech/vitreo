@@ -4,6 +4,7 @@
 
 #include "winapi/system/msi/msi_sql.hpp"
 #include "winapi/system/msi/msi_core.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <climits>
@@ -14,7 +15,7 @@
 #include <set>
 #include <unordered_map>
 
-namespace vitreo::winapi::msi::sql {
+namespace vitreo::winapi::inline msi::sql {
 
 namespace {
 
@@ -103,13 +104,6 @@ std::vector<Tok> lex(std::string_view s) {
     }
     out.push_back(Tok{});
     return out;
-}
-
-bool ieq(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i)
-        if (std::toupper(static_cast<unsigned char>(a[i])) != std::toupper(static_cast<unsigned char>(b[i]))) return false;
-    return true;
 }
 
 // ---- AST --------------------------------------------------------------------------
@@ -788,7 +782,7 @@ public:
 
 private:
     const Tok& peek(usize k = 0) const { return m_toks[std::min(m_pos + k, m_toks.size() - 1)]; }
-    bool is_kw(const Tok& t, const char* k) const { return t.t == T::Name && ieq(t.text, k); }
+    bool is_kw(const Tok& t, const char* k) const { return t.t == T::Name && ascii_iequals(t.text, k); }
     bool kw(const char* k) { if (is_kw(peek(), k)) { ++m_pos; return true; } return false; }
     bool sym(const char* s) { if (peek().t == T::Sym && peek().text == s) { ++m_pos; return true; } return false; }
     bool at_end() const { return peek().t == T::End; }
@@ -801,7 +795,7 @@ private:
                                     "CREATE", "TABLE", "CHAR", "CHARACTER", "LONGCHAR", "SHORT", "INT", "INTEGER",
                                     "LONG", "OBJECT", "LOCALIZABLE", "PRIMARY", "KEY", "HOLD", "FREE", "DROP",
                                     "ALTER", "ADD"};
-        for (const char* k : kws) if (ieq(s, k)) return true;
+        for (const char* k : kws) if (ascii_iequals(s, k)) return true;
         return false;
     }
 

@@ -5,14 +5,14 @@
 
 #include "capsule/vfs/path_encoding.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <algorithm>
 #include <cstring>
 #include <memory>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline shell32 {
 
 namespace {
 
@@ -481,4 +481,4 @@ u32 NotifyIconManager::get_rect(Marshaler& m, GuestAddr identifier, GuestAddr re
     return 0;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::shell32

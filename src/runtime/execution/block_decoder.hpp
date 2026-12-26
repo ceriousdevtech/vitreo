@@ -3,7 +3,7 @@
 /// @brief Decode a guest basic block for the JIT.
 ///
 /// Reads instruction bytes straight out of guest memory and decodes forward
-/// until the block ends — at a branch, a call, a return, or an instruction the
+/// until the block ends -- at a branch, a call, a return, or an instruction the
 /// decoder does not handle. The JIT compiles what comes back; the interpreter
 /// runs anything the decode stopped short of.
 ///
@@ -12,6 +12,7 @@
 /// cleanly rather than fault.
 
 #include <vitreo/common.hpp>
+#include <span>
 
 #include "core/cpu/jit/block_cache.hpp"
 
@@ -33,6 +34,11 @@ namespace vitreo::cli {
                                                       GuestAddr addr,
                                                       bool is_64bit);
 
+/// Decode a private byte snapshot with the clean-image trace policy.
+/// Does not publish to the decoded-block memo.
+[[nodiscard]] cpu::jit::BasicBlock decode_basic_block_snapshot(std::span<const u8> bytes,
+                                                               GuestAddr addr, bool is_64bit);
+
 /// Re-decode a cached block whose decoded array was released by the retention
 /// policy (`cpu::jit::release_block_decoded`).
 ///
@@ -42,11 +48,11 @@ namespace vitreo::cli {
 /// again calls this first.
 ///
 /// Rebuilding is legitimate because `decode_basic_block` is a pure function of
-/// (address, mode, guest bytes) — the same property the decode memo already
-/// relies on. What is NOT guaranteed is that the guest bytes are unchanged, so
+/// (address, mode, guest bytes, image cleanliness) -- the same property the decode memo already
+/// relies on. What is not guaranteed is that the guest bytes are unchanged, so
 /// the rebuilt block is adopted only when it reproduces the cached block's
 /// shape exactly. A mismatch means the cache entry is stale (self-modified
-/// code, a remapped page) and the caller must NOT execute it.
+/// code, a remapped page) and the caller must not execute it.
 ///
 /// Does nothing and returns true when @p block already holds its array.
 ///
@@ -83,6 +89,11 @@ struct DecodeMemoStats {
     usize retained_bytes{0}; ///< Bytes charged to the retained-IR budget.
 };
 [[nodiscard]] DecodeMemoStats decode_memo_stats() noexcept;
+
+/// Nobody is looking at this process and the machine is short of memory: keep
+/// 8 MB of decoded blocks for its threads to share instead of 64, and give the
+/// rest back now. Undone by false; the memo fills again as threads decode.
+void set_decode_memo_out_of_sight(bool out_of_sight) noexcept;
 
 /// Drop every memoized decode and return its retained-IR budget. Tests only.
 void reset_decode_memo() noexcept;

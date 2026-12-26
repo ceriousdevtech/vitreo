@@ -1,0 +1,651 @@
+probe bits=64 mode=usn
+open_volume ok=1 gle=0
+== usn
+query_before ok=0 gle=1179 bytes=65535
+query_inactive ok=0 gle=1179 bytes=65535
+read_inactive ok=0 gle=1179
+enum_inactive ok=1 gle=0 bytes=8
+create_zero ok=1 gle=0 bytes=0
+query_after_create_zero ok=1 bytes=80 id_nonzero=1 first=0 next=0 lowest=0 max=fffffff0000 maxsize=1048576 delta=262144 minv=2 maxv=4 flags=0x0 chunk=0 thresh=0
+create_explicit ok=1 gle=0
+query_after_recreate id_same=1 maxsize=1048576 delta=262144
+create_in8 ok=0 gle=87
+query_out0 ok=0 gle=1784 bytes=65535 minv_field=0000
+query_out55 ok=0 gle=1784 bytes=65535 minv_field=0000
+query_out56 ok=1 gle=0 bytes=56 minv_field=0000
+query_out60 ok=1 gle=0 bytes=60 minv_field=0002
+query_out63 ok=1 gle=0 bytes=60 minv_field=0002
+query_out64 ok=1 gle=0 bytes=64 minv_field=0002
+query_out80 ok=1 gle=0 bytes=80 minv_field=0002
+query_out81 ok=1 gle=0 bytes=80 minv_field=0002
+read v0_all ok=1 gle=0
+  next_usn_rel=2728 bytes=2736
+  v2.0 len=72 file=usn parent=<root> usn_rel=0 incr=1 ts_nonzero=1 reason=0x00000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=usn pad_ok=1
+  v2.0 len=72 file=usn parent=<root> usn_rel=72 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=usn pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=144 incr=1 ts_nonzero=1 reason=0x00000100 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=216 incr=1 ts_nonzero=1 reason=0x00000102 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=288 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=360 incr=1 ts_nonzero=1 reason=0x00000001 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=432 incr=1 ts_nonzero=1 reason=0x80000001 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=504 incr=1 ts_nonzero=1 reason=0x00000002 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=576 incr=1 ts_nonzero=1 reason=0x80000002 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=648 incr=1 ts_nonzero=1 reason=0x00000004 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=720 incr=1 ts_nonzero=1 reason=0x80000004 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=792 incr=1 ts_nonzero=1 reason=0x00008000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=864 incr=1 ts_nonzero=1 reason=0x80008000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=936 incr=1 ts_nonzero=1 reason=0x00008000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1008 incr=1 ts_nonzero=1 reason=0x80008000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1080 incr=1 ts_nonzero=1 reason=0x00001000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1152 incr=1 ts_nonzero=1 reason=0x00002000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=b.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1224 incr=1 ts_nonzero=1 reason=0x80002000 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=b.txt pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=1296 incr=1 ts_nonzero=1 reason=0x00000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=1368 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1440 incr=1 ts_nonzero=1 reason=0x00001000 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=b.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn\sub usn_rel=1512 incr=1 ts_nonzero=1 reason=0x00002000 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=c.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn\sub usn_rel=1584 incr=1 ts_nonzero=1 reason=0x80002000 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=c.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1656 incr=1 ts_nonzero=1 reason=0x80010000 src=0 sec=0 attrs=0x22 name_len=12 name_ofs=60 name=hl.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1728 incr=1 ts_nonzero=1 reason=0x80010000 src=0 sec=0 attrs=0x22 name_len=12 name_ofs=60 name=hl.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=1800 incr=1 ts_nonzero=1 reason=0x00000100 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=1880 incr=1 ts_nonzero=1 reason=0x00000102 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=1960 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=2040 incr=1 ts_nonzero=1 reason=0x00000004 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=2120 incr=1 ts_nonzero=1 reason=0x80000004 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\stream.txt parent=usn usn_rel=2200 incr=1 ts_nonzero=1 reason=0x00200100 src=0 sec=0 attrs=0x20 name_len=20 name_ofs=60 name=stream.txt pad_ok=1
+  v2.0 len=80 file=usn\stream.txt parent=usn usn_rel=2280 incr=1 ts_nonzero=1 reason=0x00200120 src=0 sec=0 attrs=0x20 name_len=20 name_ofs=60 name=stream.txt pad_ok=1
+  v2.0 len=80 file=usn\stream.txt parent=usn usn_rel=2360 incr=1 ts_nonzero=1 reason=0x80200120 src=0 sec=0 attrs=0x20 name_len=20 name_ofs=60 name=stream.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn\sub usn_rel=2440 incr=1 ts_nonzero=1 reason=0x80000200 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=c.txt pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=2512 incr=1 ts_nonzero=1 reason=0x80000200 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=72 file=usn\ro.txt parent=usn usn_rel=2584 incr=1 ts_nonzero=1 reason=0x00000100 src=0 sec=0 attrs=0x20 name_len=12 name_ofs=60 name=ro.txt pad_ok=1
+  v2.0 len=72 file=usn\ro.txt parent=usn usn_rel=2656 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x20 name_len=12 name_ofs=60 name=ro.txt pad_ok=1
+read v0_only_close ok=1 gle=0
+  next_usn_rel=2728 bytes=1328
+  v2.0 len=72 file=usn parent=<root> usn_rel=72 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=usn pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=288 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=432 incr=1 ts_nonzero=1 reason=0x80000001 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=576 incr=1 ts_nonzero=1 reason=0x80000002 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=720 incr=1 ts_nonzero=1 reason=0x80000004 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=864 incr=1 ts_nonzero=1 reason=0x80008000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1008 incr=1 ts_nonzero=1 reason=0x80008000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1224 incr=1 ts_nonzero=1 reason=0x80002000 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=b.txt pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=1368 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn\sub usn_rel=1584 incr=1 ts_nonzero=1 reason=0x80002000 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=c.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1656 incr=1 ts_nonzero=1 reason=0x80010000 src=0 sec=0 attrs=0x22 name_len=12 name_ofs=60 name=hl.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1728 incr=1 ts_nonzero=1 reason=0x80010000 src=0 sec=0 attrs=0x22 name_len=12 name_ofs=60 name=hl.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=1960 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=2120 incr=1 ts_nonzero=1 reason=0x80000004 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\stream.txt parent=usn usn_rel=2360 incr=1 ts_nonzero=1 reason=0x80200120 src=0 sec=0 attrs=0x20 name_len=20 name_ofs=60 name=stream.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn\sub usn_rel=2440 incr=1 ts_nonzero=1 reason=0x80000200 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=c.txt pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=2512 incr=1 ts_nonzero=1 reason=0x80000200 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=72 file=usn\ro.txt parent=usn usn_rel=2656 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x20 name_len=12 name_ofs=60 name=ro.txt pad_ok=1
+read v0_mask_create ok=1 gle=0
+  next_usn_rel=2728 bytes=1136
+  v2.0 len=72 file=usn parent=<root> usn_rel=0 incr=1 ts_nonzero=1 reason=0x00000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=usn pad_ok=1
+  v2.0 len=72 file=usn parent=<root> usn_rel=72 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=usn pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=144 incr=1 ts_nonzero=1 reason=0x00000100 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=216 incr=1 ts_nonzero=1 reason=0x00000102 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=288 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=1296 incr=1 ts_nonzero=1 reason=0x00000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=1368 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=1800 incr=1 ts_nonzero=1 reason=0x00000100 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=1880 incr=1 ts_nonzero=1 reason=0x00000102 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=1960 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\stream.txt parent=usn usn_rel=2200 incr=1 ts_nonzero=1 reason=0x00200100 src=0 sec=0 attrs=0x20 name_len=20 name_ofs=60 name=stream.txt pad_ok=1
+  v2.0 len=80 file=usn\stream.txt parent=usn usn_rel=2280 incr=1 ts_nonzero=1 reason=0x00200120 src=0 sec=0 attrs=0x20 name_len=20 name_ofs=60 name=stream.txt pad_ok=1
+  v2.0 len=80 file=usn\stream.txt parent=usn usn_rel=2360 incr=1 ts_nonzero=1 reason=0x80200120 src=0 sec=0 attrs=0x20 name_len=20 name_ofs=60 name=stream.txt pad_ok=1
+  v2.0 len=72 file=usn\ro.txt parent=usn usn_rel=2584 incr=1 ts_nonzero=1 reason=0x00000100 src=0 sec=0 attrs=0x20 name_len=12 name_ofs=60 name=ro.txt pad_ok=1
+  v2.0 len=72 file=usn\ro.txt parent=usn usn_rel=2656 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x20 name_len=12 name_ofs=60 name=ro.txt pad_ok=1
+read v0_mask_create_only_close ok=1 gle=0
+  next_usn_rel=2728 bytes=456
+  v2.0 len=72 file=usn parent=<root> usn_rel=72 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=usn pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=288 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=1368 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=1960 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\stream.txt parent=usn usn_rel=2360 incr=1 ts_nonzero=1 reason=0x80200120 src=0 sec=0 attrs=0x20 name_len=20 name_ofs=60 name=stream.txt pad_ok=1
+  v2.0 len=72 file=usn\ro.txt parent=usn usn_rel=2656 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x20 name_len=12 name_ofs=60 name=ro.txt pad_ok=1
+read v1_2_3 ok=1 gle=0
+  next_usn_rel=2728 bytes=1328
+  v2.0 len=72 file=usn parent=<root> usn_rel=72 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=usn pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=288 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=432 incr=1 ts_nonzero=1 reason=0x80000001 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=576 incr=1 ts_nonzero=1 reason=0x80000002 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=720 incr=1 ts_nonzero=1 reason=0x80000004 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=864 incr=1 ts_nonzero=1 reason=0x80008000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1008 incr=1 ts_nonzero=1 reason=0x80008000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1224 incr=1 ts_nonzero=1 reason=0x80002000 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=b.txt pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=1368 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn\sub usn_rel=1584 incr=1 ts_nonzero=1 reason=0x80002000 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=c.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1656 incr=1 ts_nonzero=1 reason=0x80010000 src=0 sec=0 attrs=0x22 name_len=12 name_ofs=60 name=hl.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1728 incr=1 ts_nonzero=1 reason=0x80010000 src=0 sec=0 attrs=0x22 name_len=12 name_ofs=60 name=hl.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=1960 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=2120 incr=1 ts_nonzero=1 reason=0x80000004 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\stream.txt parent=usn usn_rel=2360 incr=1 ts_nonzero=1 reason=0x80200120 src=0 sec=0 attrs=0x20 name_len=20 name_ofs=60 name=stream.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn\sub usn_rel=2440 incr=1 ts_nonzero=1 reason=0x80000200 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=c.txt pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=2512 incr=1 ts_nonzero=1 reason=0x80000200 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=72 file=usn\ro.txt parent=usn usn_rel=2656 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x20 name_len=12 name_ofs=60 name=ro.txt pad_ok=1
+read v1_3_3 ok=1 gle=0
+  next_usn_rel=2728 bytes=1328
+  v2.0 len=72 file=usn parent=<root> usn_rel=72 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=usn pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=288 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=432 incr=1 ts_nonzero=1 reason=0x80000001 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=576 incr=1 ts_nonzero=1 reason=0x80000002 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=720 incr=1 ts_nonzero=1 reason=0x80000004 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=864 incr=1 ts_nonzero=1 reason=0x80008000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1008 incr=1 ts_nonzero=1 reason=0x80008000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1224 incr=1 ts_nonzero=1 reason=0x80002000 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=b.txt pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=1368 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn\sub usn_rel=1584 incr=1 ts_nonzero=1 reason=0x80002000 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=c.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1656 incr=1 ts_nonzero=1 reason=0x80010000 src=0 sec=0 attrs=0x22 name_len=12 name_ofs=60 name=hl.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1728 incr=1 ts_nonzero=1 reason=0x80010000 src=0 sec=0 attrs=0x22 name_len=12 name_ofs=60 name=hl.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=1960 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=2120 incr=1 ts_nonzero=1 reason=0x80000004 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\stream.txt parent=usn usn_rel=2360 incr=1 ts_nonzero=1 reason=0x80200120 src=0 sec=0 attrs=0x20 name_len=20 name_ofs=60 name=stream.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn\sub usn_rel=2440 incr=1 ts_nonzero=1 reason=0x80000200 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=c.txt pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=2512 incr=1 ts_nonzero=1 reason=0x80000200 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=72 file=usn\ro.txt parent=usn usn_rel=2656 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x20 name_len=12 name_ofs=60 name=ro.txt pad_ok=1
+read v1_2_2 ok=1 gle=0
+  next_usn_rel=2728 bytes=1328
+  v2.0 len=72 file=usn parent=<root> usn_rel=72 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=usn pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=288 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=432 incr=1 ts_nonzero=1 reason=0x80000001 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=576 incr=1 ts_nonzero=1 reason=0x80000002 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=720 incr=1 ts_nonzero=1 reason=0x80000004 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=864 incr=1 ts_nonzero=1 reason=0x80008000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1008 incr=1 ts_nonzero=1 reason=0x80008000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1224 incr=1 ts_nonzero=1 reason=0x80002000 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=b.txt pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=1368 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn\sub usn_rel=1584 incr=1 ts_nonzero=1 reason=0x80002000 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=c.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1656 incr=1 ts_nonzero=1 reason=0x80010000 src=0 sec=0 attrs=0x22 name_len=12 name_ofs=60 name=hl.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1728 incr=1 ts_nonzero=1 reason=0x80010000 src=0 sec=0 attrs=0x22 name_len=12 name_ofs=60 name=hl.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=1960 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=2120 incr=1 ts_nonzero=1 reason=0x80000004 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\stream.txt parent=usn usn_rel=2360 incr=1 ts_nonzero=1 reason=0x80200120 src=0 sec=0 attrs=0x20 name_len=20 name_ofs=60 name=stream.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn\sub usn_rel=2440 incr=1 ts_nonzero=1 reason=0x80000200 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=c.txt pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=2512 incr=1 ts_nonzero=1 reason=0x80000200 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=72 file=usn\ro.txt parent=usn usn_rel=2656 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x20 name_len=12 name_ofs=60 name=ro.txt pad_ok=1
+read v1_4_4 ok=1 gle=0
+  next_usn_rel=2728 bytes=1328
+  v2.0 len=72 file=usn parent=<root> usn_rel=72 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=usn pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=288 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=432 incr=1 ts_nonzero=1 reason=0x80000001 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=576 incr=1 ts_nonzero=1 reason=0x80000002 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=720 incr=1 ts_nonzero=1 reason=0x80000004 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=864 incr=1 ts_nonzero=1 reason=0x80008000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1008 incr=1 ts_nonzero=1 reason=0x80008000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1224 incr=1 ts_nonzero=1 reason=0x80002000 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=b.txt pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=1368 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn\sub usn_rel=1584 incr=1 ts_nonzero=1 reason=0x80002000 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=c.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1656 incr=1 ts_nonzero=1 reason=0x80010000 src=0 sec=0 attrs=0x22 name_len=12 name_ofs=60 name=hl.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1728 incr=1 ts_nonzero=1 reason=0x80010000 src=0 sec=0 attrs=0x22 name_len=12 name_ofs=60 name=hl.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=1960 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=2120 incr=1 ts_nonzero=1 reason=0x80000004 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\stream.txt parent=usn usn_rel=2360 incr=1 ts_nonzero=1 reason=0x80200120 src=0 sec=0 attrs=0x20 name_len=20 name_ofs=60 name=stream.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn\sub usn_rel=2440 incr=1 ts_nonzero=1 reason=0x80000200 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=c.txt pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=2512 incr=1 ts_nonzero=1 reason=0x80000200 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=72 file=usn\ro.txt parent=usn usn_rel=2656 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x20 name_len=12 name_ofs=60 name=ro.txt pad_ok=1
+read v1_3_2 ok=1 gle=0
+  next_usn_rel=2728 bytes=1328
+  v2.0 len=72 file=usn parent=<root> usn_rel=72 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=usn pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=288 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=432 incr=1 ts_nonzero=1 reason=0x80000001 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=576 incr=1 ts_nonzero=1 reason=0x80000002 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=720 incr=1 ts_nonzero=1 reason=0x80000004 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=864 incr=1 ts_nonzero=1 reason=0x80008000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1008 incr=1 ts_nonzero=1 reason=0x80008000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1224 incr=1 ts_nonzero=1 reason=0x80002000 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=b.txt pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=1368 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn\sub usn_rel=1584 incr=1 ts_nonzero=1 reason=0x80002000 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=c.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1656 incr=1 ts_nonzero=1 reason=0x80010000 src=0 sec=0 attrs=0x22 name_len=12 name_ofs=60 name=hl.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1728 incr=1 ts_nonzero=1 reason=0x80010000 src=0 sec=0 attrs=0x22 name_len=12 name_ofs=60 name=hl.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=1960 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=2120 incr=1 ts_nonzero=1 reason=0x80000004 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\stream.txt parent=usn usn_rel=2360 incr=1 ts_nonzero=1 reason=0x80200120 src=0 sec=0 attrs=0x20 name_len=20 name_ofs=60 name=stream.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn\sub usn_rel=2440 incr=1 ts_nonzero=1 reason=0x80000200 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=c.txt pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=2512 incr=1 ts_nonzero=1 reason=0x80000200 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=72 file=usn\ro.txt parent=usn usn_rel=2656 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x20 name_len=12 name_ofs=60 name=ro.txt pad_ok=1
+read v1_1_1 ok=1 gle=0
+  next_usn_rel=2728 bytes=1328
+  v2.0 len=72 file=usn parent=<root> usn_rel=72 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=usn pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=288 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=432 incr=1 ts_nonzero=1 reason=0x80000001 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=576 incr=1 ts_nonzero=1 reason=0x80000002 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=720 incr=1 ts_nonzero=1 reason=0x80000004 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=864 incr=1 ts_nonzero=1 reason=0x80008000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1008 incr=1 ts_nonzero=1 reason=0x80008000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1224 incr=1 ts_nonzero=1 reason=0x80002000 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=b.txt pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=1368 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn\sub usn_rel=1584 incr=1 ts_nonzero=1 reason=0x80002000 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=c.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1656 incr=1 ts_nonzero=1 reason=0x80010000 src=0 sec=0 attrs=0x22 name_len=12 name_ofs=60 name=hl.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1728 incr=1 ts_nonzero=1 reason=0x80010000 src=0 sec=0 attrs=0x22 name_len=12 name_ofs=60 name=hl.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=1960 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=2120 incr=1 ts_nonzero=1 reason=0x80000004 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\stream.txt parent=usn usn_rel=2360 incr=1 ts_nonzero=1 reason=0x80200120 src=0 sec=0 attrs=0x20 name_len=20 name_ofs=60 name=stream.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn\sub usn_rel=2440 incr=1 ts_nonzero=1 reason=0x80000200 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=c.txt pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=2512 incr=1 ts_nonzero=1 reason=0x80000200 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=72 file=usn\ro.txt parent=usn usn_rel=2656 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x20 name_len=12 name_ofs=60 name=ro.txt pad_ok=1
+read v1_0_0 ok=1 gle=0
+  next_usn_rel=2728 bytes=1328
+  v2.0 len=72 file=usn parent=<root> usn_rel=72 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=usn pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=288 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=432 incr=1 ts_nonzero=1 reason=0x80000001 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=576 incr=1 ts_nonzero=1 reason=0x80000002 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=720 incr=1 ts_nonzero=1 reason=0x80000004 src=0 sec=0 attrs=0x20 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=864 incr=1 ts_nonzero=1 reason=0x80008000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1008 incr=1 ts_nonzero=1 reason=0x80008000 src=0 sec=0 attrs=0x2 name_len=10 name_ofs=60 name=a.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1224 incr=1 ts_nonzero=1 reason=0x80002000 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=b.txt pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=1368 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn\sub usn_rel=1584 incr=1 ts_nonzero=1 reason=0x80002000 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=c.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1656 incr=1 ts_nonzero=1 reason=0x80010000 src=0 sec=0 attrs=0x22 name_len=12 name_ofs=60 name=hl.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn usn_rel=1728 incr=1 ts_nonzero=1 reason=0x80010000 src=0 sec=0 attrs=0x22 name_len=12 name_ofs=60 name=hl.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=1960 incr=1 ts_nonzero=1 reason=0x80000102 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\over.txt parent=usn usn_rel=2120 incr=1 ts_nonzero=1 reason=0x80000004 src=0 sec=0 attrs=0x20 name_len=16 name_ofs=60 name=over.txt pad_ok=1
+  v2.0 len=80 file=usn\stream.txt parent=usn usn_rel=2360 incr=1 ts_nonzero=1 reason=0x80200120 src=0 sec=0 attrs=0x20 name_len=20 name_ofs=60 name=stream.txt pad_ok=1
+  v2.0 len=72 file=usn\a.txt parent=usn\sub usn_rel=2440 incr=1 ts_nonzero=1 reason=0x80000200 src=0 sec=0 attrs=0x22 name_len=10 name_ofs=60 name=c.txt pad_ok=1
+  v2.0 len=72 file=usn\sub parent=usn usn_rel=2512 incr=1 ts_nonzero=1 reason=0x80000200 src=0 sec=0 attrs=0x10 name_len=6 name_ofs=60 name=sub pad_ok=1
+  v2.0 len=72 file=usn\ro.txt parent=usn usn_rel=2656 incr=1 ts_nonzero=1 reason=0x80000100 src=0 sec=0 attrs=0x20 name_len=12 name_ofs=60 name=ro.txt pad_ok=1
+read in39 ok=0 gle=1784
+read in48 ok=1 gle=0
+  next_usn_rel=2728 bytes=1616
+  v3.0 len=88 file=usn file_hi=0 parent=<root> usn_rel=72 reason=0x80000100 attrs=0x10 name_len=6 name_ofs=76 name=usn
+  v3.0 len=88 file=usn\a.txt file_hi=0 parent=usn usn_rel=288 reason=0x80000102 attrs=0x20 name_len=10 name_ofs=76 name=a.txt
+  v3.0 len=88 file=usn\a.txt file_hi=0 parent=usn usn_rel=432 reason=0x80000001 attrs=0x20 name_len=10 name_ofs=76 name=a.txt
+  v3.0 len=88 file=usn\a.txt file_hi=0 parent=usn usn_rel=576 reason=0x80000002 attrs=0x20 name_len=10 name_ofs=76 name=a.txt
+  v3.0 len=88 file=usn\a.txt file_hi=0 parent=usn usn_rel=720 reason=0x80000004 attrs=0x20 name_len=10 name_ofs=76 name=a.txt
+  v3.0 len=88 file=usn\a.txt file_hi=0 parent=usn usn_rel=864 reason=0x80008000 attrs=0x2 name_len=10 name_ofs=76 name=a.txt
+  v3.0 len=88 file=usn\a.txt file_hi=0 parent=usn usn_rel=1008 reason=0x80008000 attrs=0x2 name_len=10 name_ofs=76 name=a.txt
+  v3.0 len=88 file=usn\a.txt file_hi=0 parent=usn usn_rel=1224 reason=0x80002000 attrs=0x22 name_len=10 name_ofs=76 name=b.txt
+  v3.0 len=88 file=usn\sub file_hi=0 parent=usn usn_rel=1368 reason=0x80000100 attrs=0x10 name_len=6 name_ofs=76 name=sub
+  v3.0 len=88 file=usn\a.txt file_hi=0 parent=usn\sub usn_rel=1584 reason=0x80002000 attrs=0x22 name_len=10 name_ofs=76 name=c.txt
+  v3.0 len=88 file=usn\a.txt file_hi=0 parent=usn usn_rel=1656 reason=0x80010000 attrs=0x22 name_len=12 name_ofs=76 name=hl.txt
+  v3.0 len=88 file=usn\a.txt file_hi=0 parent=usn usn_rel=1728 reason=0x80010000 attrs=0x22 name_len=12 name_ofs=76 name=hl.txt
+  v3.0 len=96 file=usn\over.txt file_hi=0 parent=usn usn_rel=1960 reason=0x80000102 attrs=0x20 name_len=16 name_ofs=76 name=over.txt
+  v3.0 len=96 file=usn\over.txt file_hi=0 parent=usn usn_rel=2120 reason=0x80000004 attrs=0x20 name_len=16 name_ofs=76 name=over.txt
+  v3.0 len=96 file=usn\stream.txt file_hi=0 parent=usn usn_rel=2360 reason=0x80200120 attrs=0x20 name_len=20 name_ofs=76 name=stream.txt
+  v3.0 len=88 file=usn\a.txt file_hi=0 parent=usn\sub usn_rel=2440 reason=0x80000200 attrs=0x22 name_len=10 name_ofs=76 name=c.txt
+  v3.0 len=88 file=usn\sub file_hi=0 parent=usn usn_rel=2512 reason=0x80000200 attrs=0x10 name_len=6 name_ofs=76 name=sub
+  v3.0 len=88 file=usn\ro.txt file_hi=0 parent=usn usn_rel=2656 reason=0x80000100 attrs=0x20 name_len=12 name_ofs=76 name=ro.txt
+read wrong_id ok=0 gle=87
+read start_unaligned ok=0 gle=87
+read start_past_next ok=1 gle=0
+  next_usn_rel=1048576 bytes=8
+read start_neg ok=0 gle=87
+read mask0 ok=1 gle=0
+  next_usn_rel=2728 bytes=8
+read at_next ok=1 gle=0
+  next_usn_rel=2728 bytes=8
+read_out0 ok=0 gle=122 bytes=65535 next_rel=-1
+read_out7 ok=0 gle=122 bytes=65535 next_rel=-1
+read_out8 ok=1 gle=0 bytes=8 next_rel=0
+read_out9 ok=1 gle=0 bytes=8 next_rel=0
+read_out80 ok=1 gle=0 bytes=80 next_rel=72
+read_out95 ok=1 gle=0 bytes=80 next_rel=72
+read_out200 ok=1 gle=0 bytes=152 next_rel=144
+blocking_read ok=1 gle=0 waited_ge_500ms=1 bytes_gt8=1
+nowait_read ok=1 bytes=168 fast=1
+  enum rec=27 seq=1 v2 name=$RmMetadata parent_rec=11 reason=0x0 usn_le_high=1 attrs=0x16 src=0 ts_nonzero=0
+  enum rec=30 seq=1 v2 name=$TxfLog parent_rec=27 reason=0x0 usn_le_high=1 attrs=0x16 src=0 ts_nonzero=0
+  enum rec=31 seq=1 v2 name=$Txf parent_rec=27 reason=0x0 usn_le_high=1 attrs=0x16 src=0 ts_nonzero=0
+  enum rec=32 seq=1 v2 name=$Tops parent_rec=30 reason=0x0 usn_le_high=1 attrs=0x6 src=0 ts_nonzero=0
+  enum rec=33 seq=1 v2 name=$TxfLog.blf parent_rec=30 reason=0x0 usn_le_high=1 attrs=0x20 src=0 ts_nonzero=0
+  enum rec=34 seq=1 v2 name=$TxfLogContainer00000000000000000001 parent_rec=30 reason=0x0 usn_le_high=1 attrs=0x20 src=0 ts_nonzero=0
+  enum rec=35 seq=1 v2 name=$TxfLogContainer00000000000000000002 parent_rec=30 reason=0x0 usn_le_high=1 attrs=0x20 src=0 ts_nonzero=0
+  enum rec=36 seq=1 v2 name=System Volume Information parent_rec=5 reason=0x0 usn_le_high=1 attrs=0x16 src=0 ts_nonzero=0
+  enum rec=37 seq=1 v2 name=WPSettings.dat parent_rec=36 reason=0x0 usn_le_high=1 attrs=0x20 src=0 ts_nonzero=0
+  enum rec=38 seq=1 v2 name=link.txt parent_rec=5 reason=0x0 usn_le_high=1 attrs=0x20 src=0 ts_nonzero=0
+  enum rec=39 seq=1 v2 name=medium.bin parent_rec=5 reason=0x0 usn_le_high=1 attrs=0x20 src=0 ts_nonzero=0
+  enum rec=348 seq=1 v2 name=usn parent_rec=5 reason=0x0 usn_le_high=1 attrs=0x10 src=0 ts_nonzero=0
+  enum rec=349 seq=2 v2 name=ro.txt parent_rec=348 reason=0x0 usn_le_high=1 attrs=0x20 src=0 ts_nonzero=0
+  enum rec=351 seq=1 v2 name=over.txt parent_rec=348 reason=0x0 usn_le_high=1 attrs=0x20 src=0 ts_nonzero=0
+  enum rec=352 seq=1 v2 name=stream.txt parent_rec=348 reason=0x0 usn_le_high=1 attrs=0x20 src=0 ts_nonzero=0
+  enum_call bytes=26000 next_start_gt_last=0
+enum_v0 end gle=38 bytes=65535 calls=2
+enum_v0 total=323 ordered=0 sysfiles=0
+enum_v1_3_3 ok=1 gle=0 first_ver=2 first_len=88
+enum_v1_2_3 ok=1 gle=0 first_ver=2
+enum_v1_4_4 ok=1 gle=0
+enum_v1_0_0 ok=1 gle=0 first_ver=2
+enum_v1_3_2 ok=1 gle=0
+enum_in23 ok=0 gle=87
+enum_in32 ok=0 gle=87
+enum_out0 ok=0 gle=122 bytes=65535
+enum_out7 ok=0 gle=122 bytes=65535
+enum_out8 ok=1 gle=0 bytes=8
+enum_out9 ok=1 gle=0 bytes=8
+enum_out80 ok=1 gle=0 bytes=8
+enum_out200 ok=1 gle=0 bytes=176
+  enum_range name=$RmMetadata
+  enum_range name=$TxfLog
+  enum_range name=$Txf
+  enum_range name=$Tops
+  enum_range name=$TxfLog.blf
+  enum_range name=$TxfLogContainer00000000000000000001
+  enum_range name=$TxfLogContainer00000000000000000002
+  enum_range name=System Volume Information
+  enum_range name=WPSettings.dat
+  enum_range name=link.txt
+  enum_range name=medium.bin
+  enum_range name=large.bin
+  enum_range name=empty.txt
+  enum_range name=LongFileName_Example.txt
+  enum_range name=dir1
+  enum_range name=sub
+  enum_range name=f000.txt
+  enum_range name=f001.txt
+  enum_range name=f002.txt
+  enum_range name=f003.txt
+  enum_range name=f004.txt
+  enum_range name=f005.txt
+  enum_range name=f006.txt
+  enum_range name=f007.txt
+  enum_range name=f008.txt
+  enum_range name=f009.txt
+  enum_range name=f010.txt
+  enum_range name=f011.txt
+  enum_range name=f012.txt
+  enum_range name=f013.txt
+  enum_range name=f014.txt
+  enum_range name=f015.txt
+  enum_range name=f016.txt
+  enum_range name=f017.txt
+  enum_range name=f018.txt
+  enum_range name=f019.txt
+  enum_range name=f020.txt
+  enum_range name=f021.txt
+  enum_range name=f022.txt
+  enum_range name=f023.txt
+  enum_range name=f024.txt
+  enum_range name=f025.txt
+  enum_range name=f026.txt
+  enum_range name=f027.txt
+  enum_range name=f028.txt
+  enum_range name=f029.txt
+  enum_range name=f030.txt
+  enum_range name=f031.txt
+  enum_range name=f032.txt
+  enum_range name=f033.txt
+  enum_range name=f034.txt
+  enum_range name=f035.txt
+  enum_range name=f036.txt
+  enum_range name=f037.txt
+  enum_range name=f038.txt
+  enum_range name=f039.txt
+  enum_range name=f040.txt
+  enum_range name=f041.txt
+  enum_range name=f042.txt
+  enum_range name=f043.txt
+  enum_range name=f044.txt
+  enum_range name=f045.txt
+  enum_range name=f046.txt
+  enum_range name=f047.txt
+  enum_range name=f048.txt
+  enum_range name=f049.txt
+  enum_range name=f050.txt
+  enum_range name=f051.txt
+  enum_range name=f052.txt
+  enum_range name=f053.txt
+  enum_range name=f054.txt
+  enum_range name=f055.txt
+  enum_range name=f056.txt
+  enum_range name=f057.txt
+  enum_range name=f058.txt
+  enum_range name=f059.txt
+  enum_range name=f060.txt
+  enum_range name=f061.txt
+  enum_range name=f062.txt
+  enum_range name=f063.txt
+  enum_range name=f064.txt
+  enum_range name=f065.txt
+  enum_range name=f066.txt
+  enum_range name=f067.txt
+  enum_range name=f068.txt
+  enum_range name=f069.txt
+  enum_range name=f070.txt
+  enum_range name=f071.txt
+  enum_range name=f072.txt
+  enum_range name=f073.txt
+  enum_range name=f074.txt
+  enum_range name=f075.txt
+  enum_range name=f076.txt
+  enum_range name=f077.txt
+  enum_range name=f078.txt
+  enum_range name=f079.txt
+  enum_range name=f080.txt
+  enum_range name=f081.txt
+  enum_range name=f082.txt
+  enum_range name=f083.txt
+  enum_range name=f084.txt
+  enum_range name=f085.txt
+  enum_range name=f086.txt
+  enum_range name=f087.txt
+  enum_range name=f088.txt
+  enum_range name=f089.txt
+  enum_range name=f090.txt
+  enum_range name=f091.txt
+  enum_range name=f092.txt
+  enum_range name=f093.txt
+  enum_range name=f094.txt
+  enum_range name=f095.txt
+  enum_range name=f096.txt
+  enum_range name=f097.txt
+  enum_range name=f098.txt
+  enum_range name=f099.txt
+  enum_range name=f100.txt
+  enum_range name=f101.txt
+  enum_range name=f102.txt
+  enum_range name=f103.txt
+  enum_range name=f104.txt
+  enum_range name=f105.txt
+  enum_range name=f106.txt
+  enum_range name=f107.txt
+  enum_range name=f108.txt
+  enum_range name=f109.txt
+  enum_range name=f110.txt
+  enum_range name=f111.txt
+  enum_range name=f112.txt
+  enum_range name=f113.txt
+  enum_range name=f114.txt
+  enum_range name=f115.txt
+  enum_range name=f116.txt
+  enum_range name=f117.txt
+  enum_range name=f118.txt
+  enum_range name=f119.txt
+  enum_range name=f120.txt
+  enum_range name=f121.txt
+  enum_range name=f122.txt
+  enum_range name=f123.txt
+  enum_range name=f124.txt
+  enum_range name=f125.txt
+  enum_range name=f126.txt
+  enum_range name=f127.txt
+  enum_range name=f128.txt
+  enum_range name=f129.txt
+  enum_range name=f130.txt
+  enum_range name=f131.txt
+  enum_range name=f132.txt
+  enum_range name=f133.txt
+  enum_range name=f134.txt
+  enum_range name=f135.txt
+  enum_range name=f136.txt
+  enum_range name=f137.txt
+  enum_range name=f138.txt
+  enum_range name=f139.txt
+  enum_range name=f140.txt
+  enum_range name=f141.txt
+  enum_range name=f142.txt
+  enum_range name=f143.txt
+  enum_range name=f144.txt
+  enum_range name=f145.txt
+  enum_range name=f146.txt
+  enum_range name=f147.txt
+  enum_range name=f148.txt
+  enum_range name=f149.txt
+  enum_range name=f150.txt
+  enum_range name=f151.txt
+  enum_range name=f152.txt
+  enum_range name=f153.txt
+  enum_range name=f154.txt
+  enum_range name=f155.txt
+  enum_range name=f156.txt
+  enum_range name=f157.txt
+  enum_range name=f158.txt
+  enum_range name=f159.txt
+  enum_range name=f160.txt
+  enum_range name=f161.txt
+  enum_range name=f162.txt
+  enum_range name=f163.txt
+  enum_range name=f164.txt
+  enum_range name=f165.txt
+  enum_range name=f166.txt
+  enum_range name=f167.txt
+  enum_range name=f168.txt
+  enum_range name=f169.txt
+  enum_range name=f170.txt
+  enum_range name=f171.txt
+  enum_range name=f172.txt
+  enum_range name=f173.txt
+  enum_range name=f174.txt
+  enum_range name=f175.txt
+  enum_range name=f176.txt
+  enum_range name=f177.txt
+  enum_range name=f178.txt
+  enum_range name=f179.txt
+  enum_range name=f180.txt
+  enum_range name=f181.txt
+  enum_range name=f182.txt
+  enum_range name=f183.txt
+  enum_range name=f184.txt
+  enum_range name=f185.txt
+  enum_range name=f186.txt
+  enum_range name=f187.txt
+  enum_range name=f188.txt
+  enum_range name=f189.txt
+  enum_range name=f190.txt
+  enum_range name=f191.txt
+  enum_range name=f192.txt
+  enum_range name=f193.txt
+  enum_range name=f194.txt
+  enum_range name=f195.txt
+  enum_range name=f196.txt
+  enum_range name=f197.txt
+  enum_range name=f198.txt
+  enum_range name=f199.txt
+  enum_range name=f200.txt
+  enum_range name=f201.txt
+  enum_range name=f202.txt
+  enum_range name=f203.txt
+  enum_range name=f204.txt
+  enum_range name=f205.txt
+  enum_range name=f206.txt
+  enum_range name=f207.txt
+  enum_range name=f208.txt
+  enum_range name=f209.txt
+  enum_range name=f210.txt
+  enum_range name=f211.txt
+  enum_range name=f212.txt
+  enum_range name=f213.txt
+  enum_range name=f214.txt
+  enum_range name=f215.txt
+  enum_range name=f216.txt
+  enum_range name=f217.txt
+  enum_range name=f218.txt
+  enum_range name=f219.txt
+  enum_range name=f220.txt
+  enum_range name=f221.txt
+  enum_range name=f222.txt
+  enum_range name=f223.txt
+  enum_range name=f224.txt
+  enum_range name=f225.txt
+  enum_range name=f226.txt
+  enum_range name=f227.txt
+  enum_range name=f228.txt
+  enum_range name=f229.txt
+  enum_range name=f230.txt
+  enum_range name=f231.txt
+  enum_range name=f232.txt
+  enum_range name=f233.txt
+  enum_range name=f234.txt
+  enum_range name=f235.txt
+  enum_range name=f236.txt
+  enum_range name=f237.txt
+  enum_range name=f238.txt
+  enum_range name=f239.txt
+  enum_range name=f240.txt
+  enum_range name=f241.txt
+  enum_range name=f242.txt
+  enum_range name=f243.txt
+  enum_range name=f244.txt
+  enum_range name=f245.txt
+  enum_range name=f246.txt
+  enum_range name=f247.txt
+  enum_range name=f248.txt
+  enum_range name=f249.txt
+  enum_range name=f250.txt
+  enum_range name=f251.txt
+  enum_range name=f252.txt
+  enum_range name=f253.txt
+  enum_range name=f254.txt
+  enum_range name=f255.txt
+  enum_range name=f256.txt
+  enum_range name=f257.txt
+  enum_range name=f258.txt
+  enum_range name=f259.txt
+  enum_range name=f260.txt
+  enum_range name=f261.txt
+  enum_range name=f262.txt
+  enum_range name=f263.txt
+  enum_range name=f264.txt
+  enum_range name=f265.txt
+  enum_range name=f266.txt
+  enum_range name=f267.txt
+  enum_range name=f268.txt
+  enum_range name=f269.txt
+  enum_range name=f270.txt
+  enum_range name=f271.txt
+  enum_range name=f272.txt
+  enum_range name=f273.txt
+  enum_range name=f274.txt
+  enum_range name=f275.txt
+  enum_range name=f276.txt
+  enum_range name=f277.txt
+  enum_range name=f278.txt
+  enum_range name=f279.txt
+  enum_range name=f280.txt
+  enum_range name=f281.txt
+  enum_range name=f282.txt
+  enum_range name=f283.txt
+  enum_range name=f284.txt
+  enum_range name=f285.txt
+  enum_range name=f286.txt
+  enum_range name=f287.txt
+  enum_range name=f288.txt
+  enum_range name=f289.txt
+  enum_range name=f290.txt
+  enum_range name=f291.txt
+  enum_range name=f292.txt
+  enum_range name=f293.txt
+  enum_range name=f294.txt
+  enum_range name=f295.txt
+  enum_range name=f296.txt
+  enum_range name=f297.txt
+  enum_range name=f298.txt
+  enum_range name=f299.txt
+  enum_range name=ads.txt
+  enum_range name=hidden.txt
+  enum_range name=usn
+  enum_range name=ro.txt
+  enum_range name=late.txt
+  enum_range name=over.txt
+  enum_range name=stream.txt
+enum_range count=323 end_gle=38
+enum_low_gt_high ok=0 gle=38 bytes=65535
+enum_start_huge ok=0 gle=38 bytes=65535
+file_usn_noin ok=1 gle=0 bytes=72 ver=2 reason=0x0 usn_nonzero=1 name=ro.txt
+file_usn_2_3 ok=1 gle=0 bytes=88 ver=3
+file_usn_3_3 ok=1 gle=0 bytes=88 ver=3
+file_usn_out60 ok=0 gle=122 bytes=65535
+file_usn_out8 ok=0 gle=122 bytes=65535
+file_usn_in2 ok=1 gle=0
+file_usn_on_volume ok=0 gle=87
+file_usn_root ok=1 gle=0 name_len=2
+query_on_root_dir ok=1 gle=0
+read_on_root_dir ok=1 gle=0
+enum_on_root_dir ok=1 gle=0

@@ -1,7 +1,8 @@
 /// @file shlwapi_path_extras.cpp
 /// @brief SHLWAPI string/path helpers whose observable behaviour Learn leaves
 ///        open: StrPBrk, PathFindFileName, PathStripPath, PathGetDriveNumber,
-///        PathCompactPathEx and PathRelativePathTo (A and W).
+///        PathCompactPathEx, PathRelativePathTo and PathRemoveArgs, PathCompactPath,
+///        PathIsPrefix, PathMakePretty and PathAddExtension (A and W).
 ///
 /// Contract sources:
 ///   https://learn.microsoft.com/en-us/windows/win32/api/shlwapi/nf-shlwapi-strpbrkw
@@ -20,21 +21,24 @@
 /// string has a lead byte and an ASCII separator byte is always a character.
 
 #include "winapi/system/shlwapi/shlwapi_path_extras.hpp"
+#include "vitreo/case_fold.hpp"
 
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/graphics/gdi32/gdi32.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "winapi/user32/messages/user32_case.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include <functional>
 #include <optional>
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline shlwapi {
 namespace {
 
 using Units = std::vector<u16>;
@@ -218,7 +222,6 @@ bool root_grammar(std::basic_string_view<u16> path, bool wide) {
         const auto first = tail.find('\\');
         return first == tail.npos || (first + 1 < tail.size() && tail.find('\\', first + 1) == tail.npos);
     };
-    const auto ascii_lower = [](u16 value) { return value >= 'A' && value <= 'Z' ? static_cast<u16>(value + ('a' - 'A')) : value; };
     if (path.empty()) return false;
     if (path.size() >= 4 && path[0] == '\\' && path[1] == '\\' && path[2] == '?' && path[3] == '\\') {
         if (!wide) return false;
@@ -410,6 +413,211 @@ void path_relative_path_to(Marshaler& m, bool wide) {
         return;
     }
     m.set_return(write_str(m, out, r, wide) ? 1u : 0u);
+}
+
+// ---------------------------------------------------------------------------
+// PathCompactPath, PathIsPrefix, PathMakePretty, PathAddExtension (A and W).
+// Learn:
+//   https://learn.microsoft.com/en-us/windows/win32/api/shlwapi/nf-shlwapi-pathcompactpathw
+//   https://learn.microsoft.com/en-us/windows/win32/api/shlwapi/nf-shlwapi-pathisprefixw
+//   https://learn.microsoft.com/en-us/windows/win32/api/shlwapi/nf-shlwapi-pathmakeprettyw
+//   https://learn.microsoft.com/en-us/windows/win32/api/shlwapi/nf-shlwapi-pathaddextensionw
+// Every rule Learn leaves open was measured on Windows 11 by
+// tools/oracle_probe/shlwapi_format_path_probe.c (PCP / PIP / PMP / PAE
+// lines of tests/oracle_data/shlwapi_format_path_probe{32,64}.expected; x86
+// and x64 agree) and, for which strings PathCompactPath measures, by
+// tools/oracle_probe/shlwapi_compact_trace_probe.c.
+
+std::atomic<GdiManager*> g_gdi{nullptr};
+
+Units ascii_units(const char* text) {
+    Units s;
+    append(s, text);
+    return s;
+}
+
+/// Writes @p s and a terminator into @p buffer at @p at (growing it).
+usize put_units(Units& buffer, usize at, const Units& s) {
+    if (buffer.size() < at + s.size() + 1) buffer.resize(at + s.size() + 1, 0);
+    std::copy(s.begin(), s.end(), buffer.begin() + static_cast<std::ptrdiff_t>(at));
+    buffer[at + s.size()] = 0;
+    return at + s.size() + 1;
+}
+
+} // namespace
+
+/// PathCompactPath's algorithm (shlwapi_compact_trace_probe: it measures the
+/// path, "...", the file name and "...\\" with GetTextExtentPoint, and fits
+/// runs with GetTextExtentExPointI):
+///  * a path whose extent is at most dx is left alone;
+///  * with no directory part (PathFindFileName is the whole path) the first
+///    fit(path, dx - ext("...")) units stay and "..." + NUL follow them;
+///  * when "...\\" + name is wider than dx, "...\\" + name + NUL is written
+///    at the start, then "..." + NUL after the first
+///    fit(name, dx - ext("...\\") - ext("...")) units of the name;
+///  * otherwise the first fit(directory part, dx - ext("...\\") - ext(name))
+///    units stay and "...\\" + name + NUL follow them.
+/// The separator written is always '\\' (also for "C:/a/b"). A negative
+/// budget fits every unit ("...\\mpc-hc64.exe..." at dx 0). Units past the
+/// last write keep what the caller's buffer held (PCP out= residue).
+usize compact_path_in_place(Units& buffer, usize length, i32 dx, const CompactPathMeasure& measure) {
+    const Units path(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(length));
+    if (measure.extent(path) <= dx) return 0;
+    const Units dots = ascii_units("...");
+    const Units dots_sep = ascii_units("...\\");
+    const i32 dots_width = measure.extent(dots);
+    const usize base = find_file_name(path);
+    const Units name(path.begin() + static_cast<std::ptrdiff_t>(base), path.end());
+    if (base == 0) {
+        const usize keep = std::min(measure.fit(name, dx - dots_width), name.size());
+        return put_units(buffer, keep, dots);
+    }
+    const i32 name_width = measure.extent(name);
+    const i32 dots_sep_width = measure.extent(dots_sep);
+    if (dots_sep_width + name_width > dx) {
+        const usize keep = std::min(measure.fit(name, dx - dots_sep_width - dots_width), name.size());
+        Units lead = dots_sep;
+        lead.insert(lead.end(), name.begin(), name.end());
+        const usize first = put_units(buffer, 0, lead);
+        return std::max(first, put_units(buffer, dots_sep.size() + keep, dots));
+    }
+    const Units dir(path.begin(), path.begin() + static_cast<std::ptrdiff_t>(base));
+    const usize keep = std::min(measure.fit(dir, dx - dots_sep_width - name_width), dir.size());
+    Units tail = dots_sep;
+    tail.insert(tail.end(), name.begin(), name.end());
+    return put_units(buffer, keep, tail);
+}
+
+namespace {
+
+/// BOOL PathCompactPath{W,A}(HDC hDC, LPTSTR pszPath, UINT dx). TRUE in every
+/// measured case (a NULL path included, which is left alone). A non-empty
+/// path leaves the last error 0 (the measuring sets it); an empty one
+/// leaves it untouched. A NULL hDC measures with the screen DC's font
+/// (PCPNULL lines: the same results as a new memory DC). The ANSI form
+/// measures the path's characters in the process ANSI code page.
+void path_compact_path(Marshaler& m, bool wide) {
+    const Handle hdc_arg = static_cast<Handle>(m.arg32(0));
+    const GuestAddr path_ptr = m.arg_ptr(1);
+    const i32 dx = static_cast<i32>(m.arg32(2));
+    if (path_ptr == 0) { m.set_return(1); return; }
+    GdiManager* gdi = g_gdi.load();
+    if (gdi == nullptr) {
+        static std::atomic_flag reported = ATOMIC_FLAG_INIT;
+        if (!reported.test_and_set())
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED shlwapi.dll!PathCompactPath%c: no GDI in this process\n",
+                         wide ? 'W' : 'A');
+        m.set_return(0);
+        return;
+    }
+    // The caller's buffer is MAX_PATH units (Learn); the residue past the
+    // path's terminator is part of what Windows leaves there.
+    Units buffer = read_str(m, path_ptr, wide);
+    const usize length = buffer.size();
+    if (length == 0) { m.set_return(1); return; }
+    buffer.push_back(0);
+    for (usize i = buffer.size(); i < kMaxPath; ++i) {
+        const u16 c = wide ? m.read_u16(path_ptr + i * 2).value_or(0)
+                           : static_cast<u16>(m.read_u8(path_ptr + i).value_or(0));
+        buffer.push_back(c);
+    }
+    const Handle hdc = hdc_arg != 0 ? hdc_arg : gdi->get_dc(0);
+    auto to_text = [wide](const Units& s) {
+        if (wide) return std::u16string(s.begin(), s.end());
+        std::vector<u8> bytes(s.begin(), s.end());
+        std::vector<u16> out(bytes.size() * 2 + 1);
+        const auto r = codepage::multi_byte_to_wide(codepage::kCpAcp, 0, bytes.data(), bytes.size(), out.data(), out.size());
+        return std::u16string(out.begin(), out.begin() + (r.ok() ? r.count : 0));
+    };
+    CompactPathMeasure measure;
+    measure.extent = [&](const Units& s) {
+        i32 w = 0, h = 0;
+        return gdi->text_extent(hdc, to_text(s), w, h) ? w : 0;
+    };
+    measure.fit = [&](const Units& s, i32 max) -> usize {
+        if (max < 0) return s.size();
+        const std::u16string text = to_text(s);
+        std::vector<i32> running;
+        i32 w = 0, h = 0;
+        if (text.size() == s.size() && gdi->text_extent(hdc, text, w, h, &running) && running.size() == s.size()) {
+            usize n = 0;
+            while (n < running.size() && running[n] <= max) ++n;
+            return n;
+        }
+        // A multi-byte ANSI string: measure each leading run of bytes.
+        usize n = 0;
+        while (n < s.size() && measure.extent(Units(s.begin(), s.begin() + static_cast<std::ptrdiff_t>(n + 1))) <= max) ++n;
+        return n;
+    };
+    const usize written = compact_path_in_place(buffer, length, dx, measure);
+    if (hdc_arg == 0) (void)gdi->release_dc(0, hdc);
+    for (usize i = 0; i < written; ++i)
+        if (!write_unit(m, path_ptr, i, buffer[i], wide)) break;
+    set_last_error(0);
+    m.set_return(1);
+}
+
+/// BOOL PathIsPrefix{W,A}(pszPrefix, pszPath): PathCommonPrefix(prefix,
+/// path) equals the prefix's length (PIP lines: "C:\\" of "C:\\dir" is a
+/// prefix, "C:" and "C:\\dir\\" of "C:\\dir\\file" are not, "\\x" of
+/// "\\x\\y" is not because a two-unit common prefix counts as 3). FALSE for
+/// a NULL argument; the last error is untouched.
+void path_is_prefix(Marshaler& m, bool wide) {
+    const GuestAddr prefix_ptr = m.arg_ptr(0), path_ptr = m.arg_ptr(1);
+    if (prefix_ptr == 0 || path_ptr == 0) { m.set_return(0); return; }
+    const Units prefix = read_str(m, prefix_ptr, wide);
+    const Units path = read_str(m, path_ptr, wide);
+    m.set_return(common_prefix(prefix, path, wide) == prefix.size() ? 1u : 0u);
+}
+
+/// BOOL PathMakePretty{W,A}(LPTSTR): a path with no 'a'..'z' unit has every
+/// unit after the first lowered (CharLower: "ABC.TXT" -> "Abc.txt",
+/// "\u00c4\u00d6" -> "\u00c4\u00f6") and returns TRUE; a non-ASCII lower
+/// case letter does not count as lower case ("ABC\u00e4" -> TRUE). Any
+/// 'a'..'z' leaves the path alone with FALSE. "" is TRUE with the last error
+/// ERROR_INVALID_PARAMETER; NULL is FALSE.
+void path_make_pretty(Marshaler& m, bool wide) {
+    const GuestAddr p = m.arg_ptr(0);
+    if (p == 0) { m.set_return(0); return; }
+    const Units s = read_str(m, p, wide);
+    for (u16 c : s)
+        if (c >= 'a' && c <= 'z') { m.set_return(0); return; }
+    if (s.empty()) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(1);
+        return;
+    }
+    for (usize i = 1; i < s.size(); ++i) {
+        u16 c = s[i];
+        if (wide) c = user32_case::lower(c);
+        else if (codepage::ansi_code_page() == 1252) c = user32_case::lower_ansi(static_cast<u8>(c));
+        else if (c >= 'A' && c <= 'Z') c = static_cast<u16>(c + 32);
+        if (c != s[i]) (void)write_unit(m, p, i, c, wide);
+    }
+    m.set_return(1);
+}
+
+/// BOOL PathAddExtension{W,A}(LPTSTR pszPath, LPCTSTR pszExt): FALSE and no
+/// change when the path already has an extension (PathFindExtension's: the
+/// last '.' with no '\\' or ' ' after it -- "file." has one, "a.b c" has
+/// none) or when path + extension would exceed MAX_PATH - 1 units;
+/// otherwise the extension (".exe" for NULL, appended as given: "txt" ->
+/// "filetxt", "" -> unchanged) is appended and TRUE returned. NULL path:
+/// FALSE. The last error is untouched.
+void path_add_extension(Marshaler& m, bool wide) {
+    const GuestAddr p = m.arg_ptr(0), ext_ptr = m.arg_ptr(1);
+    if (p == 0) { m.set_return(0); return; }
+    Units s = read_str(m, p, wide);
+    for (usize i = s.size(); i-- > 0;) {
+        if (s[i] == '\\' || s[i] == ' ') break;
+        if (s[i] == '.') { m.set_return(0); return; }
+    }
+    const Units ext = ext_ptr != 0 ? read_str(m, ext_ptr, wide) : ascii_units(".exe");
+    if (s.size() + ext.size() > kMaxPath - 1) { m.set_return(0); return; }
+    const usize at = s.size();
+    for (usize i = 0; i < ext.size(); ++i)
+        if (!write_unit(m, p, at + i, ext[i], wide)) { m.set_return(0); return; }
+    m.set_return(write_unit(m, p, at + ext.size(), 0, wide) ? 1u : 0u);
 }
 
 // ---------------------------------------------------------------------------
@@ -607,45 +815,118 @@ void path_skip_root(Marshaler& m, bool wide) {
     m.set_return(skip ? static_cast<u64>(p + *skip * (wide ? 2 : 1)) : 0u);
 }
 
-} // namespace
-
-void add_shlwapi_path_extras(DllExports& exports) {
-    auto add = [&](const char* name, void (*fn)(Marshaler&, bool), bool wide, u16 bytes) {
-        exports.entries.push_back(ExportEntry{name, 0, [fn, wide](Marshaler& m) { fn(m, wide); }, bytes});
-    };
-    add("StrPBrkW", str_pbrk, true, 8);
-    add("StrPBrkA", str_pbrk, false, 8);
-    add("PathFindFileNameW", path_find_file_name, true, 4);
-    add("PathFindFileNameA", path_find_file_name, false, 4);
-    add("PathStripPathW", path_strip_path, true, 4);
-    add("PathStripPathA", path_strip_path, false, 4);
-    add(root_contract::name_A, path_is_root, false, root_contract::argument_bytes);
-    add(root_contract::name_W, path_is_root, true, root_contract::argument_bytes);
-    add("PathGetDriveNumberW", path_get_drive_number, true, 4);
-    add("PathGetDriveNumberA", path_get_drive_number, false, 4);
-    add("PathCompactPathExW", path_compact_path_ex, true, 16);
-    add("PathCompactPathExA", path_compact_path_ex, false, 16);
-    add("PathRelativePathToW", path_relative_path_to, true, 20);
-    add("PathRelativePathToA", path_relative_path_to, false, 20);
-    auto add_fn = [&](const char* name, std::function<void(Marshaler&)> fn, u16 bytes) {
-        exports.entries.push_back(ExportEntry{name, 0, std::move(fn), bytes});
-    };
-    for (const bool w : {true, false}) {
-        const char* sfx = w ? "W" : "A";
-        auto name = [sfx](const char* base) { return std::string(base) + sfx; };
-        add_fn(name("StrToInt").c_str(), [w](Marshaler& m) { str_to_int(m, w); }, 4);
-        add_fn(name("StrToIntEx").c_str(), [w](Marshaler& m) { str_to_int_ex(m, w, false); }, 12);
-        add_fn(name("StrToInt64Ex").c_str(), [w](Marshaler& m) { str_to_int_ex(m, w, true); }, 12);
-        add_fn(name("StrRChr").c_str(), [w](Marshaler& m) { str_rchr(m, w, false); }, 12);
-        add_fn(name("StrRChrI").c_str(), [w](Marshaler& m) { str_rchr(m, w, true); }, 12);
-        add_fn(name("StrStr").c_str(), [w](Marshaler& m) { str_str(m, w, false, false); }, 8);
-        add_fn(name("StrStrI").c_str(), [w](Marshaler& m) { str_str(m, w, true, false); }, 8);
-        add_fn(name("PathRemoveBackslash").c_str(), [w](Marshaler& m) { path_remove_backslash(m, w); }, 4);
-        add_fn(name("PathRemoveExtension").c_str(), [w](Marshaler& m) { path_remove_extension(m, w); }, 4);
-        add_fn(name("PathSkipRoot").c_str(), [w](Marshaler& m) { path_skip_root(m, w); }, 4);
+/// void PathRemoveArgs{A,W}(LPTSTR) (measured by
+/// tools/oracle_probe/comdlg_dialogs_probe.c "-- PathRemoveArgs"; A and W
+/// alike, both bitnesses, last error untouched, NULL ignored). The arguments
+/// start after the first ' ' outside double quotes (a '"' toggles quoting;
+/// tabs do not separate) and the run of spaces that follows it. When there
+/// are arguments, the unit before them becomes the terminator; then the
+/// trailing spaces of what is left are cut by one terminator at the start
+/// of their run ("a   b" -> "a\0 \0b", "c:\\x.exe " -> "c:\\x.exe\0\0",
+/// " lead" -> "\0lead").
+void path_remove_args(Marshaler& m, bool wide) {
+    const GuestAddr p = m.arg_ptr(0);
+    if (p == 0) return;
+    const Units s = read_str(m, p, wide);
+    usize len = s.size();
+    bool quoted = false;
+    for (usize i = 0; i < s.size(); ++i) {
+        if (s[i] == '"') {
+            quoted = !quoted;
+        } else if (s[i] == ' ' && !quoted) {
+            usize args = i + 1;
+            while (args < s.size() && s[args] == ' ') ++args;
+            if (args < s.size()) {
+                (void)write_unit(m, p, args - 1, 0, wide);
+                len = args - 1;
+            }
+            break;
+        }
     }
-    add_fn("StrStrNW", [](Marshaler& m) { str_str(m, true, false, true); }, 12);
-    add_fn("StrStrNIW", [](Marshaler& m) { str_str(m, true, true, true); }, 12);
+    usize end = len;
+    while (end > 0 && s[end - 1] == ' ') --end;
+    if (end < len) (void)write_unit(m, p, end, 0, wide);
 }
 
-} // namespace vitreo::winapi
+/// The export of a (Marshaler&, bool wide) helper for one width.
+template <void (*F)(Marshaler&, bool), bool Wide>
+void shlwapi_by_width(Marshaler& m) { F(m, Wide); }
+
+template <bool W> void shlwapi_StrToInt(Marshaler& m) { str_to_int(m, W); }
+template <bool W> void shlwapi_PathCompactPath(Marshaler& m) { path_compact_path(m, W); }
+template <bool W> void shlwapi_PathIsPrefix(Marshaler& m) { path_is_prefix(m, W); }
+template <bool W> void shlwapi_PathMakePretty(Marshaler& m) { path_make_pretty(m, W); }
+template <bool W> void shlwapi_PathAddExtension(Marshaler& m) { path_add_extension(m, W); }
+template <bool W> void shlwapi_StrToIntEx(Marshaler& m) { str_to_int_ex(m, W, false); }
+template <bool W> void shlwapi_StrToInt64Ex(Marshaler& m) { str_to_int_ex(m, W, true); }
+template <bool W> void shlwapi_StrRChr(Marshaler& m) { str_rchr(m, W, false); }
+template <bool W> void shlwapi_StrRChrI(Marshaler& m) { str_rchr(m, W, true); }
+template <bool W> void shlwapi_StrStr(Marshaler& m) { str_str(m, W, false, false); }
+template <bool W> void shlwapi_StrStrI(Marshaler& m) { str_str(m, W, true, false); }
+template <bool W> void shlwapi_PathRemoveBackslash(Marshaler& m) { path_remove_backslash(m, W); }
+template <bool W> void shlwapi_PathRemoveExtension(Marshaler& m) { path_remove_extension(m, W); }
+template <bool W> void shlwapi_PathSkipRoot(Marshaler& m) { path_skip_root(m, W); }
+template <bool W> void shlwapi_PathRemoveArgs(Marshaler& m) { path_remove_args(m, W); }
+void shlwapi_StrStrNW(Marshaler& m) { str_str(m, true, false, true); }
+void shlwapi_StrStrNIW(Marshaler& m) { str_str(m, true, true, true); }
+
+constexpr ExportRow<void> kShlwapiPathExtrasExports[] = {
+    row<void, shlwapi_by_width<str_pbrk, true>>("StrPBrkW", 0, 8),
+    row<void, shlwapi_by_width<str_pbrk, false>>("StrPBrkA", 0, 8),
+    row<void, shlwapi_by_width<path_find_file_name, true>>("PathFindFileNameW", 0, 4),
+    row<void, shlwapi_by_width<path_find_file_name, false>>("PathFindFileNameA", 0, 4),
+    row<void, shlwapi_by_width<path_strip_path, true>>("PathStripPathW", 0, 4),
+    row<void, shlwapi_by_width<path_strip_path, false>>("PathStripPathA", 0, 4),
+    row<void, shlwapi_by_width<path_is_root, false>>(root_contract::name_A, 0, root_contract::argument_bytes),
+    row<void, shlwapi_by_width<path_is_root, true>>(root_contract::name_W, 0, root_contract::argument_bytes),
+    row<void, shlwapi_by_width<path_get_drive_number, true>>("PathGetDriveNumberW", 0, 4),
+    row<void, shlwapi_by_width<path_get_drive_number, false>>("PathGetDriveNumberA", 0, 4),
+    row<void, shlwapi_by_width<path_compact_path_ex, true>>("PathCompactPathExW", 0, 16),
+    row<void, shlwapi_by_width<path_compact_path_ex, false>>("PathCompactPathExA", 0, 16),
+    row<void, shlwapi_by_width<path_relative_path_to, true>>("PathRelativePathToW", 0, 20),
+    row<void, shlwapi_by_width<path_relative_path_to, false>>("PathRelativePathToA", 0, 20),
+    // Was a loop over {true, false}: the W names, then the A names.
+    row<void, shlwapi_StrToInt<true>>("StrToIntW", 0, 4),
+    row<void, shlwapi_StrToIntEx<true>>("StrToIntExW", 0, 12),
+    row<void, shlwapi_StrToInt64Ex<true>>("StrToInt64ExW", 0, 12),
+    row<void, shlwapi_StrRChr<true>>("StrRChrW", 0, 12),
+    row<void, shlwapi_StrRChrI<true>>("StrRChrIW", 0, 12),
+    row<void, shlwapi_StrStr<true>>("StrStrW", 0, 8),
+    row<void, shlwapi_StrStrI<true>>("StrStrIW", 0, 8),
+    row<void, shlwapi_PathRemoveBackslash<true>>("PathRemoveBackslashW", 0, 4),
+    row<void, shlwapi_PathRemoveExtension<true>>("PathRemoveExtensionW", 0, 4),
+    row<void, shlwapi_PathSkipRoot<true>>("PathSkipRootW", 0, 4),
+    row<void, shlwapi_PathRemoveArgs<true>>("PathRemoveArgsW", 0, 4),
+    row<void, shlwapi_StrToInt<false>>("StrToIntA", 0, 4),
+    row<void, shlwapi_StrToIntEx<false>>("StrToIntExA", 0, 12),
+    row<void, shlwapi_StrToInt64Ex<false>>("StrToInt64ExA", 0, 12),
+    row<void, shlwapi_StrRChr<false>>("StrRChrA", 0, 12),
+    row<void, shlwapi_StrRChrI<false>>("StrRChrIA", 0, 12),
+    row<void, shlwapi_StrStr<false>>("StrStrA", 0, 8),
+    row<void, shlwapi_StrStrI<false>>("StrStrIA", 0, 8),
+    row<void, shlwapi_PathRemoveBackslash<false>>("PathRemoveBackslashA", 0, 4),
+    row<void, shlwapi_PathRemoveExtension<false>>("PathRemoveExtensionA", 0, 4),
+    row<void, shlwapi_PathSkipRoot<false>>("PathSkipRootA", 0, 4),
+    row<void, shlwapi_PathRemoveArgs<false>>("PathRemoveArgsA", 0, 4),
+    row<void, shlwapi_StrStrNW>("StrStrNW", 0, 12),
+    row<void, shlwapi_StrStrNIW>("StrStrNIW", 0, 12),
+    // Decorations from the SDK's x86 shlwapi.lib (_PathCompactPathW@12 ...).
+    row<void, shlwapi_PathCompactPath<true>>("PathCompactPathW", 0, 12),
+    row<void, shlwapi_PathCompactPath<false>>("PathCompactPathA", 0, 12),
+    row<void, shlwapi_PathIsPrefix<true>>("PathIsPrefixW", 0, 8),
+    row<void, shlwapi_PathIsPrefix<false>>("PathIsPrefixA", 0, 8),
+    row<void, shlwapi_PathMakePretty<true>>("PathMakePrettyW", 0, 4),
+    row<void, shlwapi_PathMakePretty<false>>("PathMakePrettyA", 0, 4),
+    row<void, shlwapi_PathAddExtension<true>>("PathAddExtensionW", 0, 8),
+    row<void, shlwapi_PathAddExtension<false>>("PathAddExtensionA", 0, 8),
+};
+
+} // namespace
+
+void set_shlwapi_gdi(GdiManager* gdi) { g_gdi.store(gdi); }
+
+void add_shlwapi_path_extras(DllExports& exports) {
+    append_rows(exports, kShlwapiPathExtrasExports);
+}
+
+} // namespace vitreo::winapi::shlwapi

@@ -79,19 +79,6 @@
 }
 @end
 
-@interface VtrToolbarAction : NSObject
-@property(nonatomic, assign) vitreo::windowing::CocoaBridge* bridge;
-@property(nonatomic, assign) vitreo::windowing::HWND parent;
-@property(nonatomic, assign) vitreo::windowing::HWND toolbar;
-- (void)clicked:(NSButton*)sender;
-@end
-@implementation VtrToolbarAction
-- (void)clicked:(NSButton*)sender {
-    if (_bridge) _bridge->post_window_message(_parent, vitreo::windowing::WM::COMMAND,
-                                              sender.tag, _toolbar);
-}
-@end
-
 namespace vitreo::windowing {
 
 bool CocoaBridge::update_window_scrollbar(HWND hwnd, u32 bar, const ScrollBarState& state, bool redraw) {
@@ -162,11 +149,16 @@ void CocoaBridge::forget_common_control(HWND hwnd) {
             m_window_scrollers.erase(it);
         }
     }
-    if (auto it = m_toolbars.find(hwnd); it != m_toolbars.end()) {
-        for (void* image : it->second.images) if (image) CFRelease((CFTypeRef)image);
-        m_toolbars.erase(it);
+    if (auto it = m_listviews.find(hwnd); it != m_listviews.end()) {
+        if (it->second) CFRelease((CFTypeRef)it->second);
+        m_listviews.erase(it);
     }
-    m_status_parts.erase(hwnd);
+    {
+        std::lock_guard lock(m_listview_event_mutex);
+        m_listview_events.erase(hwnd);
+        m_comboex_events.erase(hwnd);
+    }
+    m_comboex_views.erase(hwnd);
     m_combo_item_data.erase(hwnd);
 }
 
@@ -178,191 +170,14 @@ bool CocoaBridge::rebar_attach_child(HWND rebar, HWND child) {
         if (parent == m_controls.end() || item == m_controls.end()) return;
         NSView* container = (__bridge NSView*)parent->second;
         NSView* view = (__bridge NSView*)item->second;
+        // RB_INSERTBAND reparents the band's child; user32's rebar layout
+        // places it (set_control_frame) in the band's child rectangle.
         [view removeFromSuperview];
         [container addSubview:view];
-        view.frame = container.bounds;
-        view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        view.autoresizingMask = NSViewNotSizable;
         result = true;
     });
     return result;
-}
-
-i32 CocoaBridge::toolbar_add_bitmap(HWND hwnd, u32 bitmap, u32 count) {
-    __block i32 result = -1;
-    vtr_run_on_main_sync(^{
-        auto bit = m_bitmaps.find(bitmap);
-        auto it = m_toolbars.find(hwnd);
-        if (bit == m_bitmaps.end() || it == m_toolbars.end() || !count || count > 4096) return;
-        NSImage* strip = (__bridge NSImage*)bit->second;
-        CGImageRef source = [strip CGImageForProposedRect:nullptr context:nil hints:nil];
-        if (!source || CGImageGetWidth(source) < count) return;
-        const usize width = CGImageGetWidth(source) / count;
-        const usize height = CGImageGetHeight(source);
-        if (!width || !height) return;
-        result = static_cast<i32>(it->second.images.size());
-        for (u32 i = 0; i < count; ++i) {
-            NSBitmapImageRep* pixels = [[NSBitmapImageRep alloc]
-                initWithBitmapDataPlanes:nil pixelsWide:width pixelsHigh:height bitsPerSample:8
-                samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
-                bitmapFormat:0 bytesPerRow:width * 4 bitsPerPixel:32];
-            CGColorSpaceRef colors = CGColorSpaceCreateDeviceRGB();
-            CGContextRef context = CGBitmapContextCreate(pixels.bitmapData, width, height, 8,
-                pixels.bytesPerRow, colors, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
-            CGColorSpaceRelease(colors);
-            if (!context) { [pixels release]; result = -1; return; }
-            CGContextSetBlendMode(context, kCGBlendModeCopy);
-            CGContextDrawImage(context, CGRectMake(-static_cast<double>(i * width), 0,
-                CGImageGetWidth(source), height), source);
-            CGContextRelease(context);
-            for (usize y = 0; y < height; ++y) for (usize x = 0; x < width; ++x) {
-                unsigned char* rgba = pixels.bitmapData + y * pixels.bytesPerRow + x * 4;
-                // Mapped COLOR_BTNFACE is transparent. Preserve genuine alpha
-                // and every other image color rather than guessing from a corner.
-                if (rgba[3] == 255 && rgba[0] == 240 && rgba[1] == 240 && rgba[2] == 240)
-                    rgba[0] = rgba[1] = rgba[2] = rgba[3] = 0;
-            }
-            NSImage* image = [[NSImage alloc] initWithSize:NSMakeSize(width, height)];
-            [image addRepresentation:pixels]; [pixels release];
-            // This translation unit uses manual reference counting. Transfer
-            // the alloc reference to the toolbar; forget_common_control releases it.
-            it->second.images.push_back((__bridge void*)image);
-        }
-    });
-    return result;
-}
-
-void CocoaBridge::render_toolbar(HWND hwnd) {
-    vtr_run_on_main_sync(^{
-        auto view_it = m_controls.find(hwnd);
-        auto it = m_toolbars.find(hwnd);
-        auto control = m_control_state.find(hwnd);
-        if (view_it == m_controls.end() || it == m_toolbars.end() || control == m_control_state.end()) return;
-        NSView* view = (__bridge NSView*)view_it->second;
-        for (NSView* child in [view.subviews copy]) [child removeFromSuperview];
-        CGFloat x = 0;
-        for (const auto& item : it->second.buttons) {
-            if (item.state & 8) continue; // TBSTATE_HIDDEN
-            if (item.style & 1) {
-                const CGFloat width = item.image > 0 ? item.image : 8;
-                NSBox* divider = [[NSBox alloc] initWithFrame:NSMakeRect(x + width / 2, 3, 1, std::max(1, it->second.height - 2))];
-                divider.boxType = NSBoxSeparator;
-                [view addSubview:divider];
-                x += width;
-                continue;
-            }
-            NSButton* button = [[NSButton alloc] initWithFrame:NSMakeRect(x, 2, it->second.width, it->second.height)];
-            button.bordered = NO;
-            button.title = to_nsstring(item.text);
-            button.enabled = (item.state & 4) != 0;
-            button.state = (item.state & 1) ? NSControlStateValueOn : NSControlStateValueOff;
-            button.tag = item.command;
-            if (item.image >= 0 && static_cast<usize>(item.image) < it->second.images.size()) {
-                button.image = (__bridge NSImage*)it->second.images[item.image];
-                button.imagePosition = NSImageOnly;
-            }
-            VtrToolbarAction* action = [[VtrToolbarAction alloc] init];
-            action.bridge = this;
-            action.parent = control->second.parent;
-            action.toolbar = hwnd;
-            button.target = action;
-            button.action = @selector(clicked:);
-            static char actionKey;
-            objc_setAssociatedObject(button, &actionKey, action, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            [view addSubview:button];
-            x += it->second.width;
-        }
-    });
-}
-
-bool CocoaBridge::toolbar_insert_buttons(HWND hwnd, i32 index, const std::vector<ToolbarButton>& buttons) {
-    auto it = m_toolbars.find(hwnd);
-    if (it == m_toolbars.end()) return false;
-    if (index < 0 || static_cast<usize>(index) > it->second.buttons.size()) index = it->second.buttons.size();
-    it->second.buttons.insert(it->second.buttons.begin() + index, buttons.begin(), buttons.end());
-    render_toolbar(hwnd);
-    return true;
-}
-
-bool CocoaBridge::toolbar_set_state(HWND hwnd, u32 command, u8 mask, bool on) {
-    auto it = m_toolbars.find(hwnd);
-    if (it == m_toolbars.end()) return false;
-    for (auto& button : it->second.buttons) if (button.command == command) {
-        const u8 next = on ? button.state | mask : button.state & ~mask;
-        if (next == button.state) return true;
-        button.state = next;
-        render_toolbar(hwnd);
-        return true;
-    }
-    return false;
-}
-
-void CocoaBridge::toolbar_set_size(HWND hwnd, i32 width, i32 height) {
-    auto it = m_toolbars.find(hwnd);
-    if (it == m_toolbars.end()) return;
-    it->second.width = width; it->second.height = height;
-    render_toolbar(hwnd);
-}
-
-i32 CocoaBridge::toolbar_width(HWND hwnd) const {
-    auto it = m_toolbars.find(hwnd);
-    if (it == m_toolbars.end()) return 0;
-    i32 width = 0;
-    for (const auto& button : it->second.buttons) if (!(button.state & 8))
-        width += (button.style & 1) ? (button.image > 0 ? button.image : 8) : it->second.width;
-    return width;
-}
-
-std::vector<CocoaBridge::ToolbarButton> CocoaBridge::toolbar_buttons(HWND hwnd) const {
-    auto it = m_toolbars.find(hwnd);
-    return it == m_toolbars.end() ? std::vector<ToolbarButton>{} : it->second.buttons;
-}
-
-void CocoaBridge::render_status_parts(HWND hwnd) {
-    vtr_run_on_main_sync(^{
-        auto it = m_controls.find(hwnd);
-        auto state = m_status_parts.find(hwnd);
-        if (it == m_controls.end() || state == m_status_parts.end()) return;
-        NSView* view = (__bridge NSView*)it->second;
-        for (NSView* child in [view.subviews copy]) [child removeFromSuperview];
-        CGFloat left = 0;
-        for (usize i = 0; i < state->second.edges.size(); ++i) {
-            CGFloat right = state->second.edges[i] < 0 ? view.bounds.size.width : state->second.edges[i];
-            NSTextField* label = [NSTextField labelWithString:to_nsstring(state->second.text[i])];
-            label.font = [NSFont systemFontOfSize:11];
-            label.frame = NSMakeRect(left + 4, 2, std::max<CGFloat>(0, right - left - 8), 18);
-            label.lineBreakMode = NSLineBreakByTruncatingTail;
-            [view addSubview:label];
-            left = right;
-        }
-    });
-}
-
-bool CocoaBridge::status_set_parts(HWND hwnd, const std::vector<i32>& edges) {
-    if (edges.empty() || edges.size() > 256 || !m_controls.contains(hwnd)) return false;
-    auto& state = m_status_parts[hwnd];
-    state.edges = edges;
-    state.text.resize(edges.size());
-    render_status_parts(hwnd);
-    return true;
-}
-
-bool CocoaBridge::status_set_text(HWND hwnd, u32 part, const std::wstring& text) {
-    auto it = m_status_parts.find(hwnd);
-    if (it == m_status_parts.end() || part >= it->second.text.size()) return false;
-    if (it->second.text[part] == text) return true;
-    it->second.text[part] = text;
-    render_status_parts(hwnd);
-    return true;
-}
-
-std::wstring CocoaBridge::status_get_text(HWND hwnd, u32 part) const {
-    auto it = m_status_parts.find(hwnd);
-    return it != m_status_parts.end() && part < it->second.text.size() ? it->second.text[part] : L"";
-}
-
-std::vector<i32> CocoaBridge::status_get_parts(HWND hwnd) const {
-    auto it = m_status_parts.find(hwnd);
-    return it != m_status_parts.end() ? it->second.edges : std::vector<i32>{};
 }
 
 // =============================================================================
@@ -632,7 +447,7 @@ bool CocoaBridge::combo_set_item_data(HWND ctrl_hwnd, i32 index, u64 data) {
             ok = false;
             return;
         }
-        // NSMenuItem.tag is NSInteger — wide enough for 32-bit guest LPARAMs.
+        // NSMenuItem.tag is NSInteger -- wide enough for 32-bit guest LPARAMs.
         [[popup itemAtIndex:index] setTag:static_cast<NSInteger>(data)];
         ok = true;
     };
@@ -687,258 +502,6 @@ u64 CocoaBridge::combo_get_item_data(HWND ctrl_hwnd, i32 index, bool* ok) const 
 
     if (ok) *ok = found;
     return out;
-}
-
-// =============================================================================
-// Tab control (VtrTabStripView) support
-// =============================================================================
-
-i32 CocoaBridge::tab_insert_item(
-    HWND ctrl_hwnd, i32 index, const std::wstring& text, u64 lparam) {
-    auto it = m_tab_controls.find(ctrl_hwnd);
-    if (it == m_tab_controls.end() || it->second.tab_view == nullptr) {
-        return -1;
-    }
-
-    auto& labels = it->second.labels;
-    auto& lparams = it->second.lparams;
-    i32 target = index;
-    if (target < 0 || target > static_cast<i32>(labels.size())) {
-        target = static_cast<i32>(labels.size());
-    }
-    labels.insert(labels.begin() + static_cast<std::ptrdiff_t>(target), text);
-    lparams.insert(lparams.begin() + static_cast<std::ptrdiff_t>(target),
-                   lparam);
-    if (it->second.selected < 0 && !labels.empty()) {
-        it->second.selected = 0;
-    }
-
-    VtrTabStripView* strip = (__bridge VtrTabStripView*)it->second.tab_view;
-    void (^reload)(void) = ^{ [strip reloadTabs]; };
-    if ([NSThread isMainThread]) reload();
-    else dispatch_sync(dispatch_get_main_queue(), reload);
-    return target;
-}
-
-bool CocoaBridge::tab_delete_item(HWND ctrl_hwnd, i32 index) {
-    auto it = m_tab_controls.find(ctrl_hwnd);
-    if (it == m_tab_controls.end() || !it->second.tab_view || index < 0 ||
-        index >= static_cast<i32>(it->second.labels.size())) return false;
-    auto& tab = it->second;
-    tab.labels.erase(tab.labels.begin() + index);
-    tab.lparams.erase(tab.lparams.begin() + index);
-    if (tab.selected == index) tab.selected = -1;
-    else if (tab.selected > index) --tab.selected;
-    VtrTabStripView* strip = (__bridge VtrTabStripView*)tab.tab_view;
-    vtr_run_on_main_sync(^{ [strip reloadTabs]; });
-    return true;
-}
-
-i32 CocoaBridge::tab_get_item_count(HWND ctrl_hwnd) const {
-    auto it = m_tab_controls.find(ctrl_hwnd);
-    if (it == m_tab_controls.end() || it->second.tab_view == nullptr) return -1;
-    return static_cast<i32>(it->second.labels.size());
-}
-
-i32 CocoaBridge::tab_get_cur_sel(HWND ctrl_hwnd) const {
-    auto it = m_tab_controls.find(ctrl_hwnd);
-    if (it == m_tab_controls.end() || it->second.tab_view == nullptr) return -1;
-    if (it->second.labels.empty()) return -1;
-    return it->second.selected;
-}
-
-i32 CocoaBridge::tab_set_cur_sel(HWND ctrl_hwnd, i32 index) {
-    auto it = m_tab_controls.find(ctrl_hwnd);
-    if (it == m_tab_controls.end() || it->second.tab_view == nullptr) return -1;
-    const i32 previous = it->second.selected;
-    if (index >= 0 && index < static_cast<i32>(it->second.labels.size())) {
-        it->second.selected = index;
-        for (usize p = 0; p < it->second.page_views.size(); ++p) {
-            NSView* page = (__bridge NSView*)it->second.page_views[p];
-            if (page) {
-                [page setHidden:(static_cast<i32>(p) != index)];
-            }
-        }
-        VtrTabStripView* strip = (__bridge VtrTabStripView*)it->second.tab_view;
-        void (^reload)(void) = ^{ [strip reloadTabs]; };
-        if ([NSThread isMainThread]) reload();
-        else dispatch_sync(dispatch_get_main_queue(), reload);
-    }
-    return previous;
-}
-
-void CocoaBridge::draw_tab_strip(HWND ctrl_hwnd) {
-    auto it = m_tab_controls.find(ctrl_hwnd);
-    if (it == m_tab_controls.end() || it->second.tab_view == nullptr) return;
-    VtrTabStripView* strip = (__bridge VtrTabStripView*)it->second.tab_view;
-    const CGFloat strip_h = 26.0;
-    [[NSColor windowBackgroundColor] setFill];
-    NSRectFill(NSMakeRect(0, 0, strip.bounds.size.width, strip_h));
-    [[NSColor separatorColor] setStroke];
-    NSBezierPath* baseline = [NSBezierPath bezierPath];
-    [baseline moveToPoint:NSMakePoint(0, strip_h - 0.5)];
-    [baseline lineToPoint:NSMakePoint(strip.bounds.size.width, strip_h - 0.5)];
-    [baseline stroke];
-
-    NSFont* font = [NSFont systemFontOfSize:11.0];
-    for (usize i = 0; i < it->second.labels.size(); ++i) {
-        Rect item{};
-        if (!tab_get_item_rect(ctrl_hwnd, static_cast<i32>(i), item)) continue;
-        const NSRect r = NSMakeRect(item.left, item.top,
-                                    item.right - item.left,
-                                    item.bottom - item.top);
-        const bool on = static_cast<i32>(i) == it->second.selected;
-        [(on ? [NSColor controlBackgroundColor]
-             : [NSColor windowBackgroundColor]) setFill];
-        NSBezierPath* path =
-            [NSBezierPath bezierPathWithRoundedRect:r xRadius:3 yRadius:3];
-        [path fill];
-        [[NSColor separatorColor] setStroke];
-        [path stroke];
-        NSString* title = to_nsstring(it->second.labels[i]);
-        NSDictionary* attrs = @{
-            NSFontAttributeName : font,
-            NSForegroundColorAttributeName : [NSColor labelColor],
-        };
-        const NSSize textSize = [title sizeWithAttributes:attrs];
-        const NSPoint origin = NSMakePoint(
-            r.origin.x + (r.size.width - textSize.width) * 0.5,
-            r.origin.y + (r.size.height - textSize.height) * 0.5);
-        [title drawAtPoint:origin withAttributes:attrs];
-    }
-}
-
-void CocoaBridge::tab_strip_clicked(HWND ctrl_hwnd, i32 index, bool notify) {
-    auto it = m_tab_controls.find(ctrl_hwnd);
-    if (it == m_tab_controls.end()) return;
-    if (index < 0 || index >= static_cast<i32>(it->second.labels.size())) {
-        return;
-    }
-    if (it->second.selected == index) return;
-    if (notify) {
-        enqueue_tab_notify(ctrl_hwnd, true);
-    }
-    (void)tab_set_cur_sel(ctrl_hwnd, index);
-    if (notify) {
-        enqueue_tab_notify(ctrl_hwnd, false);
-    }
-}
-
-namespace {
-constexpr u64 kTabNotifyMarkerBase = 0x5654525400000000ULL;
-constexpr u64 kTabNotifyMarkerMask = 0xFFFFFFFE00000000ULL;
-constexpr u64 kTabNotifyChangingBit = 0x0000000100000000ULL;
-}
-
-void CocoaBridge::enqueue_tab_notify(
-    HWND ctrl_hwnd, bool selection_changing) {
-    auto it = m_tab_controls.find(ctrl_hwnd);
-    if (it == m_tab_controls.end() || !m_queue ||
-        it->second.parent == NULL_HWND ||
-        it->second.parent == HWND_DESKTOP) {
-        return;
-    }
-
-    MSG msg{};
-    msg.hwnd = it->second.parent;
-    msg.message = WM::NOTIFY;
-    msg.wParam = it->second.ctrl_id;
-    msg.lParam = kTabNotifyMarkerBase |
-        (selection_changing ? kTabNotifyChangingBit : 0) |
-        static_cast<u64>(ctrl_hwnd);
-    msg.time = static_cast<u32>(continuous_tick_count_ms());
-    m_queue->post(msg);
-
-    VITREO_TRACE(
-        "[cocoa] tab notify parent=0x%x ctrl=0x%x id=%u code=%s\n",
-        msg.hwnd, ctrl_hwnd, it->second.ctrl_id,
-        selection_changing ? "TCN_SELCHANGING" : "TCN_SELCHANGE");
-}
-
-bool CocoaBridge::decode_tab_notify_lparam(
-    u64 lparam, HWND* ctrl_out, bool* selection_changing_out) noexcept {
-    if ((lparam & kTabNotifyMarkerMask) != kTabNotifyMarkerBase) {
-        return false;
-    }
-    if (ctrl_out) {
-        *ctrl_out = static_cast<HWND>(lparam & 0xFFFFFFFFULL);
-    }
-    if (selection_changing_out) {
-        *selection_changing_out =
-            (lparam & kTabNotifyChangingBit) != 0;
-    }
-    return true;
-}
-
-bool CocoaBridge::tab_get_item_rect(
-    HWND ctrl_hwnd, i32 index, Rect& rect) const {
-    auto it = m_tab_controls.find(ctrl_hwnd);
-    if (it == m_tab_controls.end() || index < 0 ||
-        static_cast<usize>(index) >= it->second.labels.size()) {
-        return false;
-    }
-
-    i32 left = 4;
-    for (i32 current = 0; current < index; ++current) {
-        const auto length =
-            it->second.labels[static_cast<usize>(current)].size();
-        left += std::max<i32>(48, 18 + static_cast<i32>(length) * 7);
-    }
-    const auto length = it->second.labels[static_cast<usize>(index)].size();
-    const i32 width = std::max<i32>(48, 18 + static_cast<i32>(length) * 7);
-    rect = Rect{left, 2, left + width, 24};
-    return true;
-}
-
-bool CocoaBridge::tab_get_item_text(
-    HWND ctrl_hwnd, i32 index, std::wstring& text_out) const {
-    auto it = m_tab_controls.find(ctrl_hwnd);
-    if (it == m_tab_controls.end() || index < 0 ||
-        static_cast<usize>(index) >= it->second.labels.size()) {
-        return false;
-    }
-    text_out = it->second.labels[static_cast<usize>(index)];
-    return true;
-}
-
-bool CocoaBridge::tab_get_item_lparam(
-    HWND ctrl_hwnd, i32 index, u64& lparam_out) const {
-    auto it = m_tab_controls.find(ctrl_hwnd);
-    if (it == m_tab_controls.end() || index < 0 ||
-        static_cast<usize>(index) >= it->second.lparams.size()) {
-        return false;
-    }
-    lparam_out = it->second.lparams[static_cast<usize>(index)];
-    return true;
-}
-
-bool CocoaBridge::tab_set_item(
-    HWND ctrl_hwnd, i32 index,
-    const std::optional<std::wstring>& text,
-    const std::optional<u64>& lparam) {
-    auto it = m_tab_controls.find(ctrl_hwnd);
-    if (it == m_tab_controls.end() || it->second.tab_view == nullptr ||
-        index < 0) {
-        return false;
-    }
-    const usize idx = static_cast<usize>(index);
-    if (text.has_value() && idx >= it->second.labels.size()) {
-        return false;
-    }
-    if (lparam.has_value() && idx >= it->second.lparams.size()) {
-        return false;
-    }
-    if (text.has_value()) {
-        it->second.labels[idx] = *text;
-        VtrTabStripView* strip = (__bridge VtrTabStripView*)it->second.tab_view;
-        void (^reload)(void) = ^{ [strip reloadTabs]; };
-        if ([NSThread isMainThread]) reload();
-        else dispatch_sync(dispatch_get_main_queue(), reload);
-    }
-    if (lparam.has_value()) {
-        it->second.lparams[idx] = *lparam;
-    }
-    return true;
 }
 
 // =============================================================================
@@ -1072,136 +635,6 @@ std::wstring CocoaBridge::listbox_get_item_text(HWND ctrl_hwnd, i32 index) const
     const auto& items = it->second;
     if (index < 0 || index >= static_cast<i32>(items.size())) return {};
     return items[index];
-}
-
-// =============================================================================
-// ListView (SysListView32) support
-// =============================================================================
-
-/// Helper: get the NSTextView inside the NSScrollView for a listview hwnd
-static NSTextView* get_listview_textview(NSView* view) {
-    return vtr_document_text_view(view);
-}
-
-i32 CocoaBridge::listview_insert_item(HWND ctrl_hwnd, const std::wstring& text) {
-    auto it = m_controls.find(ctrl_hwnd);
-    if (it == m_controls.end()) return -1;
-
-    auto& items = m_listview_items[ctrl_hwnd];
-    i32 index = static_cast<i32>(items.size());
-    items.push_back(text);
-
-    NSView* view = (__bridge NSView*)it->second;
-    NSTextView* tv = get_listview_textview(view);
-    if (!tv) return index;
-
-    // Convert wstring to NSString
-    NSString* line = [[NSString alloc]
-        initWithBytes:text.data()
-               length:text.size() * sizeof(wchar_t)
-             encoding:NSUTF32LittleEndianStringEncoding];
-    if (!line) line = @"";
-
-    NSString* appendStr = (index == 0) ? line : [@"\n" stringByAppendingString:line];
-
-    void (^updateBlock)(void) = ^{
-        NSTextStorage* storage = [tv textStorage];
-        [storage beginEditing];
-        NSAttributedString* attrStr = [[NSAttributedString alloc]
-            initWithString:appendStr
-                attributes:@{
-                    NSFontAttributeName: [NSFont monospacedSystemFontOfSize:11.0 weight:NSFontWeightRegular],
-                    NSForegroundColorAttributeName: [NSColor textColor]
-                }];
-        [storage appendAttributedString:attrStr];
-        [storage endEditing];
-    };
-
-    if ([NSThread isMainThread]) {
-        updateBlock();
-    } else {
-        dispatch_async(dispatch_get_main_queue(), updateBlock);
-    }
-
-    VITREO_TRACE( "[cocoa] listview_insert_item: hwnd=0x%x item=%d \"%s\"\n",
-                 ctrl_hwnd, index, [line UTF8String]);
-    return index;
-}
-
-bool CocoaBridge::listview_set_item_text(HWND ctrl_hwnd, i32 item_index, const std::wstring& text) {
-    auto items_it = m_listview_items.find(ctrl_hwnd);
-    if (items_it == m_listview_items.end()) return false;
-    auto& items = items_it->second;
-    if (item_index < 0 || item_index >= static_cast<i32>(items.size())) return false;
-
-    items[item_index] = text;
-
-    auto it = m_controls.find(ctrl_hwnd);
-    if (it == m_controls.end()) return false;
-
-    NSView* view = (__bridge NSView*)it->second;
-    NSTextView* tv = get_listview_textview(view);
-    if (!tv) return false;
-
-    // Rebuild the entire text content (simple approach for correctness)
-    NSMutableString* full = [NSMutableString string];
-    for (size_t i = 0; i < items.size(); ++i) {
-        if (i > 0) [full appendString:@"\n"];
-        NSString* line = [[NSString alloc]
-            initWithBytes:items[i].data()
-                   length:items[i].size() * sizeof(wchar_t)
-                 encoding:NSUTF32LittleEndianStringEncoding];
-        if (line) [full appendString:line];
-    }
-
-    void (^updateBlock)(void) = ^{
-        NSTextStorage* storage = [tv textStorage];
-        [storage beginEditing];
-        NSAttributedString* attrStr = [[NSAttributedString alloc]
-            initWithString:full
-                attributes:@{
-                    NSFontAttributeName: [NSFont monospacedSystemFontOfSize:11.0 weight:NSFontWeightRegular],
-                    NSForegroundColorAttributeName: [NSColor textColor]
-                }];
-        [storage setAttributedString:attrStr];
-        [storage endEditing];
-    };
-
-    if ([NSThread isMainThread]) {
-        updateBlock();
-    } else {
-        dispatch_async(dispatch_get_main_queue(), updateBlock);
-    }
-
-    return true;
-}
-
-i32 CocoaBridge::listview_get_item_count(HWND ctrl_hwnd) const {
-    auto it = m_listview_items.find(ctrl_hwnd);
-    if (it == m_listview_items.end()) return 0;
-    return static_cast<i32>(it->second.size());
-}
-
-void CocoaBridge::listview_ensure_visible(HWND ctrl_hwnd, i32 item_index) {
-    auto it = m_controls.find(ctrl_hwnd);
-    if (it == m_controls.end()) return;
-
-    NSView* view = (__bridge NSView*)it->second;
-    NSTextView* tv = get_listview_textview(view);
-    if (!tv) return;
-
-    void (^scrollBlock)(void) = ^{
-        NSUInteger len = [[tv string] length];
-        if (len > 0) {
-            [tv scrollRangeToVisible:NSMakeRange(len - 1, 1)];
-        }
-    };
-
-    if ([NSThread isMainThread]) {
-        scrollBlock();
-    } else {
-        dispatch_async(dispatch_get_main_queue(), scrollBlock);
-    }
 }
 
 // =============================================================================
@@ -1376,7 +809,7 @@ bool CocoaBridge::treeview_notify_target(HWND ctrl_hwnd, HWND* parent_out, u32* 
 
 bool CocoaBridge::pop_tree_notify(TreeNotify& out) {
     // Cheap fast path: this is called from the guest GetMessage loop on every
-    // iteration, so it must NOT do a main-thread roundtrip. The atomic gate
+    // iteration, so it must not do a main-thread roundtrip. The atomic gate
     // makes the common (no pending click) case a single relaxed load.
     if (!m_has_tree_notify.load(std::memory_order_acquire)) return false;
     std::lock_guard<std::mutex> lk(m_tree_notify_mutex);

@@ -6,11 +6,17 @@
 
 #include <vitreo/types.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 class ModuleManager;
-class Kernel32ExtManager;
+} // namespace vitreo::winapi::ntdll
+
+namespace vitreo::winapi::inline msvcrt {
 class CrtDataBlock;
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt
+
+namespace vitreo::winapi::inline kernel32 {
+class Kernel32ExtManager;
+} // namespace vitreo::winapi::kernel32
 
 namespace vitreo {
 

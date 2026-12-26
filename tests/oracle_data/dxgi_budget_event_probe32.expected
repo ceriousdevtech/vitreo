@@ -1,0 +1,14 @@
+info_size=32
+query_node hr=80070057 untouched=1 last=beef
+query_segment hr=80070057 untouched=1 last=beef
+null_event hr=887a0001 cookie=0000dead last=beef
+invalid_event hr=887a0001 cookie=0000dead last=6
+mutex hr=887a0001 cookie=0000dead last=6
+semaphore hr=887a0001 cookie=0000dead last=6
+null_cookie hr=887a0001 cookie=0000dead last=beef
+closed_event hr=887a0001 cookie=0000dead last=6
+first hr=00000000 nonzero=1 immediate=0
+duplicate hr=887a0001 distinct=1 immediate=0
+other_adapter hr=00000000 equals_first=1 immediate=0
+unregister_unknown_cross_repeat returned
+close_after_register hr=00000000 unregister_returned=1

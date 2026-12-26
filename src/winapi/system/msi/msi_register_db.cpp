@@ -11,15 +11,16 @@
 #include "winapi/system/msi/msi_register.hpp"
 #include "winapi/system/msi/msi.hpp"
 #include "winapi/system/msi/msi_product.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "capsule/registry/registry.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <ctime>
 #include <set>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 namespace {
 
@@ -39,12 +40,6 @@ std::string narrow(std::wstring_view w) {
     u.reserve(w.size());
     for (const wchar_t c : w) u.push_back(static_cast<u16>(c));
     return utf16_to_utf8(u.data(), static_cast<int>(u.size()));
-}
-
-std::string upper(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return out;
 }
 
 /// A value as text: strings verbatim (REG_EXPAND_SZ unexpanded), REG_DWORD /
@@ -155,9 +150,9 @@ struct Reg {
 std::vector<std::string> known_user_sids(Reg reg) {
     std::set<std::string> sids;
     for (const auto& s : reg.keys(capsule::HKEY_LOCAL_MACHINE, kInstallerKey + L"\\UserData"))
-        if (upper(narrow(s)) != kMachineSid) sids.insert(upper(narrow(s)));
+        if (ascii_to_upper(narrow(s)) != kMachineSid) sids.insert(ascii_to_upper(narrow(s)));
     for (const auto& s : reg.keys(capsule::HKEY_LOCAL_MACHINE, kInstallerKey + L"\\Managed"))
-        sids.insert(upper(narrow(s)));
+        sids.insert(ascii_to_upper(narrow(s)));
     return {sids.begin(), sids.end()};
 }
 
@@ -200,11 +195,11 @@ std::string unpack_guid(std::string_view packed) {
 // ---- ProductDatabase -------------------------------------------------------------------
 
 ProductDatabase::ProductDatabase(capsule::Registry& registry, std::string user_sid)
-    : m_registry(registry), m_user_sid(upper(user_sid)) {}
+    : m_registry(registry), m_user_sid(ascii_to_upper(user_sid)) {}
 
 ProductDatabase::Keys ProductDatabase::keys(u32 context, std::string_view sid_in) const {
     Keys k;
-    const std::string sid = sid_in.empty() ? m_user_sid : upper(sid_in);
+    const std::string sid = sid_in.empty() ? m_user_sid : ascii_to_upper(sid_in);
     switch (context) {
         case kContextMachine:
             k.advertised_hive = capsule::HKEY_LOCAL_MACHINE;
@@ -248,7 +243,7 @@ std::vector<ProductInstance> ProductDatabase::instances(u32 contexts, std::strin
                                                         std::string_view product) const {
     Reg reg{m_registry};
     std::vector<std::string> sids;
-    const std::string sid = upper(sid_in);
+    const std::string sid = ascii_to_upper(sid_in);
     if (sid.empty()) sids = {m_user_sid};
     else if (sid == kEveryoneSid) {
         sids = known_user_sids(reg);
@@ -259,7 +254,7 @@ std::vector<ProductInstance> ProductDatabase::instances(u32 contexts, std::strin
     auto scan = [&](u32 context, const std::string& s) {
         const auto k = keys(context, s);
         for (const auto& name : reg.keys(k.advertised_hive, k.advertised_root + L"\\Products")) {
-            const std::string packed = upper(narrow(name));
+            const std::string packed = ascii_to_upper(narrow(name));
             if (!want.empty() && packed != want) continue;
             const std::string code = unpack_guid(packed);
             if (code.empty()) continue;
@@ -277,7 +272,7 @@ std::vector<ProductInstance> ProductDatabase::instances(u32 contexts, std::strin
 bool ProductDatabase::malformed_products(u32 contexts, std::string_view sid) const {
     Reg reg{m_registry};
     std::vector<std::pair<u32, std::string>> scans;
-    const std::string s = sid.empty() ? m_user_sid : upper(sid);
+    const std::string s = sid.empty() ? m_user_sid : ascii_to_upper(sid);
     if (contexts & kContextUserManaged) scans.emplace_back(kContextUserManaged, s);
     if (contexts & kContextUserUnmanaged) scans.emplace_back(kContextUserUnmanaged, s);
     if (contexts & kContextMachine) scans.emplace_back(kContextMachine, std::string{});
@@ -293,7 +288,7 @@ bool ProductDatabase::malformed_products(u32 contexts, std::string_view sid) con
 std::optional<ProductInstance> ProductDatabase::visible(std::string_view product) const {
     if (!is_guid(product)) return std::nullopt;
     for (const u32 c : {kContextUserManaged, kContextUserUnmanaged, kContextMachine}) {
-        ProductInstance inst{upper(product), c, c == kContextMachine ? std::string{} : m_user_sid};
+        ProductInstance inst{ascii_to_upper(product), c, c == kContextMachine ? std::string{} : m_user_sid};
         const i32 s = instance_state(inst);
         if (s == kStateDefault || s == kStateAdvertised) return inst;
     }
@@ -304,7 +299,7 @@ std::optional<ProductInstance> ProductDatabase::installed(std::string_view produ
     if (auto v = visible(product)) return v;
     if (!is_guid(product)) return std::nullopt;
     for (const u32 c : {kContextUserUnmanaged, kContextMachine}) {
-        ProductInstance inst{upper(product), c, c == kContextMachine ? std::string{} : m_user_sid};
+        ProductInstance inst{ascii_to_upper(product), c, c == kContextMachine ? std::string{} : m_user_sid};
         if (instance_state(inst) == kStateAbsent) return inst;
     }
     return std::nullopt;
@@ -477,7 +472,7 @@ std::vector<std::string> ProductDatabase::feature_component_codes(const ProductI
     const std::string list = installed->substr(0, installed->find('\x02'));
     for (usize i = 0; i + 20 <= list.size(); i += 20) {
         const std::vector<u16> u = utf8_to_utf16(list.substr(i, 20));
-        if (auto code = decompress_guid(std::u16string(u.begin(), u.end()))) out.push_back(upper(*code));
+        if (auto code = decompress_guid(std::u16string(u.begin(), u.end()))) out.push_back(ascii_to_upper(*code));
     }
     return out;
 }
@@ -536,7 +531,7 @@ std::vector<std::pair<ProductInstance, std::string>> ProductDatabase::component_
         }
     };
     std::vector<std::string> sids;
-    const std::string want = upper(sid);
+    const std::string want = ascii_to_upper(sid);
     if (want.empty()) sids = {m_user_sid};
     else if (want == kEveryoneSid) sids = known_user_sids(reg);
     else sids = {want};
@@ -552,7 +547,7 @@ std::vector<ProductDatabase::RegisteredComponent> ProductDatabase::components(u3
     Reg reg{m_registry};
     std::vector<RegisteredComponent> out;
     std::vector<std::string> sids;
-    const std::string want = upper(sid);
+    const std::string want = ascii_to_upper(sid);
     if (want.empty()) sids = {m_user_sid};
     else if (want == kEveryoneSid) sids = known_user_sids(reg);
     else sids = {want};
@@ -602,7 +597,7 @@ std::string ProductDatabase::product_from_package_code(std::string_view package_
     const std::string packed = pack_guid(package_code);
     if (packed.empty()) return {};
     for (const auto& inst : instances(kContextAll, kEveryoneSid))
-        if (upper(product_key_value(inst, "PackageCode").value_or("")) == packed) return inst.product_code;
+        if (ascii_to_upper(product_key_value(inst, "PackageCode").value_or("")) == packed) return inst.product_code;
     return {};
 }
 
@@ -671,7 +666,12 @@ void ProductDatabase::publish_product(const ProductInstance& inst, const Publica
     dword(L"AuthorizedLUAApp", 0);
     dword(L"DeploymentFlags", 3);
     reg.set(h, key, L"Clients", capsule::RegValue{capsule::RegType::MultiSz, std::vector<std::wstring>{L":"}});
-    if (!pub.product_icon.empty()) reg.set_sz(h, key, L"ProductIcon", pub.product_icon);
+    if (!pub.product_icon.empty()) {
+        if (pub.product_icon_expand)
+            reg.set(h, key, L"ProductIcon", capsule::RegValue{capsule::RegType::ExpandSz, widen(pub.product_icon)});
+        else
+            reg.set_sz(h, key, L"ProductIcon", pub.product_icon);
+    }
     // SourceListPublish / SourceListRegisterLastUsed.
     const std::wstring sl = key + L"\\SourceList";
     reg.set_sz(h, sl, L"PackageName", pub.package_name);

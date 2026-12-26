@@ -105,13 +105,13 @@ TEST(IrEmit, PopEspDeclines) {
     EXPECT_FALSE(jit.ir_build_block(block).ok);
 }
 
-// Runs on BOTH tiers. It was Tier 1-only while the stencil compiler committed
+// Runs on both tiers. It was Tier 1-only while the stencil compiler committed
 // ESP before its fault-capable store; that is fixed (ops/stack.cpp), so the
 // assertion now guards both lowerings against regressing.
 //
 // Intel SDM Vol. 2, PUSH: if the stack write faults the instruction is aborted
-// and ESP is restored. A faulting stack write is NORMAL on Windows — touching
-// the guard page is how the stack grows — and with ESP already decremented the
+// and ESP is restored. A faulting stack write is NORMAL on Windows -- touching
+// the guard page is how the stack grows -- and with ESP already decremented the
 // retry after the handler commits a page decrements it again, drifting the
 // guest's stack pointer by 4 per hit.
 TEST(IrEmit, FaultingPushMatchesTheInterpreterOnEsp) {
@@ -226,7 +226,7 @@ TEST(IrEmit, FaultingPushaMatchesTheInterpreterOnEsp) {
 }
 
 TEST(IrEmit, FaultingEnterMatchesTheInterpreterOnEsp) {
-    // enter 0x10, 0 — the Push(EBP) faults before the frame is allocated.
+    // enter 0x10, 0 -- the Push(EBP) faults before the frame is allocated.
     expect_faulting_stack_write_matches_interpreter(
         {0xC8, 0x10, 0x00, 0x00}, kStackRegion, "ENTER");
 }
@@ -237,7 +237,7 @@ TEST(IrEmit, FaultingCallRel32MatchesTheInterpreterOnEsp) {
 }
 
 TEST(IrEmit, FaultingCallIndirectMatchesTheInterpreterOnEsp) {
-    // call [ecx] — the target load succeeds, the return-address push faults.
+    // call [ecx] -- the target load succeeds, the return-address push faults.
     expect_faulting_stack_write_matches_interpreter(
         {0xFF, 0x11}, kStackRegion, "CALL r/m32");
 }

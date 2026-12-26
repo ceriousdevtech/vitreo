@@ -7,11 +7,18 @@
 
 #include "capsule/registry/registry.hpp"
 #include "graphics/contracts/backend_device.hpp"
+#include "platform/host_hardware.hpp"
 
 #include <array>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
+#include <vector>
+
+#include <mach-o/dyld.h>
+#include <sys/stat.h>
 
 namespace vitreo::winapi::display_device_identity {
 
@@ -33,7 +40,7 @@ AdapterIdentity& mutable_identity() noexcept {
 
 /// Registry strings are stored wide. The identity values are ASCII by
 /// contract (PCI identifiers, dotted version numbers, adapter names), so a
-/// narrowing copy that drops non-ASCII is the honest translation rather than
+/// narrowing copy that drops non-ASCII is the right translation rather than
 /// a silent mojibake.
 [[nodiscard]] std::string narrow(std::wstring_view text) {
     std::string narrow_text;
@@ -85,6 +92,24 @@ void write_string(capsule::Registry& registry, capsule::RegHandle key,
 
 } // namespace
 
+u64 driver_date_filetime() noexcept {
+    static const u64 date = [] {
+        char path[PATH_MAX];
+        u32 size = sizeof(path);
+        struct stat st {};
+        if (_NSGetExecutablePath(path, &size) != 0 || ::stat(path, &st) != 0 ||
+            st.st_mtimespec.tv_sec <= 0) {
+            return u64{0};
+        }
+        constexpr u64 kSecondsPerDay = 86400;
+        constexpr u64 kFiletimeUnixEpochSeconds = 11644473600ull;
+        const u64 midnight =
+            static_cast<u64>(st.st_mtimespec.tv_sec) / kSecondsPerDay * kSecondsPerDay;
+        return (midnight + kFiletimeUnixEpochSeconds) * 10'000'000ull;
+    }();
+    return date;
+}
+
 const AdapterIdentity& adapter_identity() noexcept {
     return mutable_identity();
 }
@@ -94,7 +119,7 @@ void set_adapter_identity(AdapterIdentity identity) noexcept {
 }
 
 std::string detected_adapter_name() {
-    const auto* device = graphics::active_backend_device();
+    const auto* device = ::vitreo::graphics::active_backend_device();
     return (device != nullptr && device->available())
         ? device->backend_device_name()
         : std::string{};
@@ -180,6 +205,30 @@ void configure_adapter_identity_from_registry(capsule::Registry& registry) {
         identity.driver_version.value_or(DEFAULT_DRIVER_VERSION);
     write_string(registry, handle, L"DriverVersion",
                  format_driver_version(version));
+    // The driver package (winoracle class key: ProviderName, InfPath,
+    // InfSection, HardwareInformation.DacType REG_SZ; DriverDate REG_SZ
+    // "M-D-YYYY" with DriverDateData the same day's FILETIME, REG_BINARY).
+    write_string(registry, handle, L"ProviderName", DRIVER_PROVIDER_NAME);
+    write_string(registry, handle, L"InfPath", DRIVER_INF_PATH);
+    write_string(registry, handle, L"InfSection", DRIVER_INF_SECTION);
+    write_string(registry, handle, L"HardwareInformation.DacType", DRIVER_DAC_TYPE);
+    if (const u64 date = driver_date_filetime(); date != 0) {
+        const time_t unix_seconds =
+            static_cast<time_t>(date / 10'000'000ull - 11644473600ull);
+        struct tm utc {};
+        gmtime_r(&unix_seconds, &utc);
+        char text[16];
+        std::snprintf(text, sizeof(text), "%d-%d-%d", utc.tm_mon + 1,
+                      utc.tm_mday, utc.tm_year + 1900);
+        write_string(registry, handle, L"DriverDate", text);
+        std::vector<u8> bytes(8);
+        for (usize i = 0; i < bytes.size(); ++i) {
+            bytes[i] = static_cast<u8>(date >> (8 * i));
+        }
+        (void)registry.set_value(
+            handle, L"DriverDateData",
+            capsule::RegValue{capsule::RegType::Binary, std::move(bytes)});
+    }
     // The adapter-name mirrors describe the RESOLVED description on every
     // start. Publishing them only when the capsule configured a DriverDesc
     // left a value written by an earlier identity (an old experiment, another
@@ -198,21 +247,33 @@ void configure_adapter_identity_from_registry(capsule::Registry& registry) {
             (void)registry.delete_value(handle, mirror);
         }
     }
-    if (identity.has_pci_identity()) {
-        char matching[96];
-        std::snprintf(matching, sizeof(matching),
-                      "pci\\ven_%04x&dev_%04x&subsys_%08x&rev_%02x",
-                      identity.vendor_id.value_or(0),
-                      identity.device_id.value_or(0),
-                      identity.subsystem_id.value_or(0),
-                      identity.revision.value_or(0));
-        write_string(registry, handle, L"MatchingDeviceId", matching);
-    } else {
-        // Root-enumerated, not PCI. Say so rather than inventing a PCI path.
-        write_string(registry, handle, L"MatchingDeviceId",
-                     "root\\vitreo_metal");
+    // The ID the driver's INF matched: the hardware ID, which Windows' own
+    // class keys carry in lower case.
+    std::string matching = resolved_hardware_id();
+    for (char& c : matching) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     }
+    write_string(registry, handle, L"MatchingDeviceId", matching);
     registry.close_key(handle);
+}
+
+PciIdentity resolved_pci_identity() {
+    const auto& configured = adapter_identity();
+    const auto& gpu = ::vitreo::platform::host_hardware().gpu;
+    return {configured.vendor_id.value_or(gpu.vendor_id),
+            configured.device_id.value_or(gpu.device_id),
+            configured.subsystem_id.value_or(gpu.subsystem_id),
+            configured.revision.value_or(gpu.revision)};
+}
+
+std::string resolved_hardware_id() {
+    const PciIdentity pci = resolved_pci_identity();
+    if (pci.vendor_id == 0) return HARDWARE_ID_A;
+    char id[64];
+    std::snprintf(id, sizeof(id), "PCI\\VEN_%04X&DEV_%04X&SUBSYS_%08X&REV_%02X",
+                  pci.vendor_id & 0xFFFFu, pci.device_id & 0xFFFFu,
+                  pci.subsystem_id, pci.revision & 0xFFu);
+    return id;
 }
 
 } // namespace vitreo::winapi::display_device_identity

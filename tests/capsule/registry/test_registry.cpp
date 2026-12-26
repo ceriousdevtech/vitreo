@@ -2,9 +2,11 @@
 /// @brief Tests for REG-001 capsule registry core
 
 #include <gtest/gtest.h>
+#include <cwchar>
 #include <vitreo/common.hpp>
 #include <capsule/registry/registry.hpp>
 #include <capsule/registry/hive.hpp>
+#include <vitreo/case_fold.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -13,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <unistd.h>
 #include <vector>
@@ -20,11 +23,10 @@
 using namespace vitreo;
 using namespace vitreo::capsule;
 
+// Key and value names compare through RtlUpcaseUnicodeChar
+// (case_domains_probe reg_key / reg_value rows; tests/base/test_case_domains.cpp).
 TEST(RegistryOrderingTest, MatchesUppercaseLexicalOrdering) {
-    const auto upper = [](std::wstring text) {
-        for (auto& c : text) c = static_cast<wchar_t>(std::towupper(static_cast<std::wint_t>(c)));
-        return text;
-    };
+    const auto upper = [](const std::wstring& text) { return rtl_upcase(std::wstring_view(text)); };
     const std::vector<std::wstring> names = {
         L"", L"a", L"A", L"aB", L"Ab", L"abc", L"ABCD", L"b", L"[", L"_",
         L"Software", L"software", L"SOFTWAREX", L"\u00e9", L"\u00c9", L"\u03a9",
@@ -43,6 +45,24 @@ class RegistryTest : public ::testing::Test {
 protected:
     Registry reg;
 };
+
+// case_domains_probe{32,64}.expected: "u00e4_u00c4 a->b ... reg_key=1
+// reg_value=1" and "u00b5_u039c a->b ... reg_key=0 reg_value=0"; u0131_I and
+// i_u0130 likewise do not match.
+TEST_F(RegistryTest, NamesMatchThroughTheNlsUpcaseTable) {
+    auto created = reg.open_key(HKEY_CURRENT_USER, L"Software\\VitreoCase\\\u00e4x", true);
+    ASSERT_TRUE(created.is_ok());
+    ASSERT_TRUE(reg.set_value(created.value(), L"\u00e4x", RegValue{RegType::Dword, {u32{1}}}).is_ok());
+    ASSERT_TRUE(reg.set_value(created.value(), L"\u00b5x", RegValue{RegType::Dword, {u32{2}}}).is_ok());
+    EXPECT_TRUE(reg.query_value(created.value(), L"\u00c4X").is_ok());
+    EXPECT_TRUE(reg.query_value(created.value(), L"\u039cX").is_err());
+    auto reopened = reg.open_key(HKEY_CURRENT_USER, L"Software\\VitreoCase\\\u00c4X", false);
+    ASSERT_TRUE(reopened.is_ok());
+    EXPECT_EQ(reg.canonical_key_path(reopened.value()), reg.canonical_key_path(created.value()));
+    ASSERT_TRUE(reg.open_key(HKEY_CURRENT_USER, L"Software\\VitreoCase\\ix", true).is_ok());
+    EXPECT_TRUE(reg.open_key(HKEY_CURRENT_USER, L"Software\\VitreoCase\\\u0131x", false).is_err());
+    EXPECT_TRUE(reg.open_key(HKEY_CURRENT_USER, L"Software\\VitreoCase\\\u0130X", false).is_err());
+}
 
 // ---------------------------------------------------------------------------
 // 1. Open root key returns valid handle
@@ -336,6 +356,35 @@ TEST_F(RegistryTest, HklmCurrentVersionPrePopulated) {
     EXPECT_EQ(std::get<u32>(maj.value().data), u32{10});
 
     reg.close_key(h.value());
+}
+
+// HKCR .bat / .cmd and their ProgIDs, as ASSOC and FTYPE read them on
+// Windows 11 (tests/oracle_data/cmd/assoc_cmd.expected: ".bat=batfile",
+// ".cmd=cmdfile", "batfile="%1" %*"), and the runas verb that names
+// %SystemRoot%\System32\cmd.exe (HKCR read on winoracle).
+TEST_F(RegistryTest, HkcrCommandScriptAssociationsPrePopulated) {
+    const auto default_of = [&](const wchar_t* path) -> std::optional<RegValue> {
+        auto h = reg.open_key(HKEY_CLASSES_ROOT, path, false);
+        if (h.is_err()) return std::nullopt;
+        auto v = reg.query_value(h.value(), L"");
+        reg.close_key(h.value());
+        if (v.is_err()) return std::nullopt;
+        return v.value();
+    };
+    const auto expect_sz = [&](const wchar_t* path, RegType type, const wchar_t* text) {
+        const auto v = default_of(path);
+        ASSERT_TRUE(v.has_value()) << std::filesystem::path(path).string();
+        EXPECT_EQ(v->type, type);
+        EXPECT_EQ(std::get<std::wstring>(v->data), text);
+    };
+    expect_sz(L".bat", RegType::Sz, L"batfile");
+    expect_sz(L".cmd", RegType::Sz, L"cmdfile");
+    for (const wchar_t* progid : {L"batfile", L"cmdfile"}) {
+        const std::wstring base = progid;
+        expect_sz((base + L"\\shell\\open\\command").c_str(), RegType::Sz, L"\"%1\" %*");
+        expect_sz((base + L"\\shell\\runas\\command").c_str(), RegType::ExpandSz,
+                  L"%SystemRoot%\\System32\\cmd.exe /C \"%1\" %*");
+    }
 }
 
 TEST_F(RegistryTest, HklmTcpipParametersPrePopulated) {
@@ -718,6 +767,161 @@ TEST(RegistryLiveJournalTest, ReopeningExistingKeyDoesNotAppendMutation) {
     std::filesystem::remove_all(directory, error);
 }
 
+TEST(RegistryLiveJournalTest, StoringTheSameValueAgainAppendsNothing) {
+    const auto directory = std::filesystem::temp_directory_path() /
+        ("vitreo-registry-live-same-" + std::to_string(::getpid()));
+    std::error_code error;
+    std::filesystem::remove_all(directory, error);
+    Registry registry;
+    registry.load(directory);
+    auto key = registry.open_key(HKEY_LOCAL_MACHINE, L"Software\\JournalSame", true);
+    auto merged = registry.open_key(HKEY_CLASSES_ROOT, L"JournalSame.Class", true);
+    ASSERT_TRUE(key.is_ok());
+    ASSERT_TRUE(merged.is_ok());
+    RegValue raw{RegType::Raw, std::vector<u8>{1, 2}};
+    raw.raw_type = 8;
+    const std::vector<std::pair<std::wstring, RegValue>> values = {
+        {L"Number", RegValue{RegType::Dword, u32{7}}},
+        {L"Text", RegValue{RegType::Sz, std::wstring(L"text")}},
+        {L"Raw", raw},
+    };
+    for (const auto& [name, value] : values) {
+        ASSERT_TRUE(registry.set_value(key.value(), name, value).is_ok());
+        ASSERT_TRUE(registry.set_value(merged.value(), name, value).is_ok());
+    }
+    const auto journal = directory / "live.reglog";
+    const auto size = std::filesystem::file_size(journal);
+    for (const auto& [name, value] : values) {
+        ASSERT_TRUE(registry.set_value(key.value(), name, value).is_ok());
+        ASSERT_TRUE(registry.set_value(merged.value(), name, value).is_ok());
+    }
+    EXPECT_EQ(std::filesystem::file_size(journal), size);
+
+    // Another type, another REG_* code and another payload are changes.
+    raw.raw_type = 9;
+    ASSERT_TRUE(registry.set_value(key.value(), L"Raw", raw).is_ok());
+    ASSERT_TRUE(registry.set_value(key.value(), L"Text",
+        RegValue{RegType::ExpandSz, std::wstring(L"text")}).is_ok());
+    ASSERT_TRUE(registry.set_value(key.value(), L"Number",
+        RegValue{RegType::Dword, u32{8}}).is_ok());
+    Registry peer;
+    peer.load(directory);
+    auto peer_key = peer.open_key(HKEY_LOCAL_MACHINE, L"Software\\JournalSame", false);
+    ASSERT_TRUE(peer_key.is_ok());
+    EXPECT_EQ(peer.query_value(peer_key.value(), L"Raw").value().raw_type, 9u);
+    EXPECT_EQ(peer.query_value(peer_key.value(), L"Text").value().type, RegType::ExpandSz);
+    EXPECT_EQ(std::get<u32>(peer.query_value(peer_key.value(), L"Number").value().data), 8u);
+
+    // What a peer changed since is not "the same value" any more.
+    ASSERT_TRUE(peer.set_value(peer_key.value(), L"Number", RegValue{RegType::Dword, u32{1}}).is_ok());
+    ASSERT_TRUE(registry.set_value(key.value(), L"Number", RegValue{RegType::Dword, u32{8}}).is_ok());
+    EXPECT_EQ(std::get<u32>(peer.query_value(peer_key.value(), L"Number").value().data), 8u);
+    std::filesystem::remove_all(directory, error);
+}
+
+TEST(RegistryLiveJournalTest, ALongJournalStartsAgainWhenNobodyElseUsesTheCapsule) {
+    const auto directory = std::filesystem::temp_directory_path() /
+        ("vitreo-registry-live-restart-" + std::to_string(::getpid()));
+    std::error_code error;
+    std::filesystem::remove_all(directory, error);
+    const auto journal = directory / "live.reglog";
+    const auto read = [](Registry& registry, const wchar_t* name) {
+        auto key = registry.open_key(HKEY_LOCAL_MACHINE, L"Software\\JournalRestart", false);
+        if (key.is_err()) return std::wstring(L"no key");
+        auto value = registry.query_value(key.value(), name);
+        registry.close_key(key.value());
+        return value.is_ok() ? std::get<std::wstring>(value.value().data) : std::wstring(L"no value");
+    };
+    {
+        Registry first;
+        first.load(directory);
+        auto key = first.open_key(HKEY_LOCAL_MACHINE, L"Software\\JournalRestart", true);
+        ASSERT_TRUE(key.is_ok());
+        ASSERT_TRUE(first.set_value(key.value(), L"Gone",
+            RegValue{RegType::Sz, std::wstring(L"x")}).is_ok());
+        for (wchar_t round = L'a'; round <= L'h'; ++round) {
+            ASSERT_TRUE(first.set_value(key.value(), L"Long",
+                RegValue{RegType::Sz, std::wstring(100'000, round)}).is_ok());
+        }
+        ASSERT_TRUE(first.delete_value(key.value(), L"Gone").is_ok());
+        ASSERT_GT(std::filesystem::file_size(journal), 1024u * 1024u);
+
+        // `first` still runs: the journal is how the two tell each other.
+        const auto size = std::filesystem::file_size(journal);
+        Registry second;
+        second.load(directory);
+        EXPECT_EQ(std::filesystem::file_size(journal), size);
+        EXPECT_EQ(read(second, L"Long"), std::wstring(100'000, L'h'));
+    }
+    std::ofstream(directory / "HKLM.reg.tmp.999999999.0x1") << "left behind";
+    std::ofstream(directory / ("HKLM.reg.tmp." + std::to_string(::getpid()) + ".0x1")) << "in use";
+    Registry third;
+    third.load(directory);
+    EXPECT_EQ(std::filesystem::file_size(journal), 0u);
+    EXPECT_FALSE(std::filesystem::exists(directory / "HKLM.reg.tmp.999999999.0x1"));
+    EXPECT_TRUE(std::filesystem::exists(directory / ("HKLM.reg.tmp." + std::to_string(::getpid()) + ".0x1")));
+    EXPECT_EQ(read(third, L"Long"), std::wstring(100'000, L'h'));
+    EXPECT_EQ(read(third, L"Gone"), L"no value");
+
+    // The next process reads the same from the hives, and the two still see
+    // each other's changes through the new journal.
+    Registry fourth;
+    fourth.load(directory);
+    EXPECT_EQ(read(fourth, L"Long"), std::wstring(100'000, L'h'));
+    EXPECT_EQ(read(fourth, L"Gone"), L"no value");
+    auto key = third.open_key(HKEY_LOCAL_MACHINE, L"Software\\JournalRestart", false);
+    ASSERT_TRUE(key.is_ok());
+    ASSERT_TRUE(third.set_value(key.value(), L"Later",
+        RegValue{RegType::Sz, std::wstring(L"seen")}).is_ok());
+    EXPECT_EQ(read(fourth, L"Later"), L"seen");
+    fourth.save(directory);
+    std::filesystem::remove_all(directory, error);
+}
+
+TEST(RegistryLiveJournalTest, AStopWhileTheJournalRestartsLosesNothing) {
+    for (const bool emptied : {false, true}) {
+        SCOPED_TRACE(emptied);
+        const auto directory = std::filesystem::temp_directory_path() /
+            ("vitreo-registry-live-stop-" + std::to_string(::getpid()));
+        std::error_code error;
+        std::filesystem::remove_all(directory, error);
+        const auto journal = directory / "live.reglog";
+        {
+            Registry writer;
+            writer.load(directory);
+            auto key = writer.open_key(HKEY_CURRENT_USER, L"Software\\JournalStop\\Old", true);
+            ASSERT_TRUE(key.is_ok());
+            ASSERT_TRUE(writer.set_value(key.value(), L"Value",
+                RegValue{RegType::Sz, std::wstring(600'000, L'v')}).is_ok());
+            ASSERT_TRUE(writer.rename_key(key.value(), L"", L"New").is_ok());
+            ASSERT_GT(std::filesystem::file_size(journal), 1024u * 1024u);
+            // The process ends with the hives saved, before or after the
+            // journal was emptied.
+            writer.save(directory);
+            if (emptied) std::filesystem::resize_file(journal, 0);
+        }
+        {
+            Registry next;
+            next.load(directory);
+            auto key = next.open_key(HKEY_CURRENT_USER, L"Software\\JournalStop\\Later", true);
+            ASSERT_TRUE(key.is_ok());
+            ASSERT_TRUE(next.set_value(key.value(), L"Value", RegValue{RegType::Dword, u32{7}}).is_ok());
+            EXPECT_LT(std::filesystem::file_size(journal), 1024u);
+        }
+        Registry registry;
+        registry.load(directory);
+        EXPECT_TRUE(registry.open_key(HKEY_CURRENT_USER, L"Software\\JournalStop\\Old", false).is_err());
+        auto key = registry.open_key(HKEY_CURRENT_USER, L"Software\\JournalStop\\New", false);
+        ASSERT_TRUE(key.is_ok());
+        EXPECT_EQ(std::get<std::wstring>(registry.query_value(key.value(), L"Value").value().data),
+                  std::wstring(600'000, L'v'));
+        key = registry.open_key(HKEY_CURRENT_USER, L"Software\\JournalStop\\Later", false);
+        ASSERT_TRUE(key.is_ok());
+        EXPECT_EQ(std::get<u32>(registry.query_value(key.value(), L"Value").value().data), 7u);
+        std::filesystem::remove_all(directory, error);
+    }
+}
+
 TEST(RegistryLiveJournalTest, SnapshotPrefixPreservesMixedAndMissingHives) {
     for (const int scenario : {0, 1, 2, 3}) {
         SCOPED_TRACE(scenario);
@@ -1044,6 +1248,30 @@ TEST(RegistryWow64RedirectTest, MatchesOracleWalk) {
     EXPECT_GT(checked, 80);
 }
 
+// UAC is on with Learn's documented policy defaults ("User Account Control
+// settings and configuration"); Policies is shared, so both views see them.
+TEST(RegistryUacPolicyDefaultsTest, EnableLuaAndPromptBehaviors) {
+    Registry reg;
+    const wchar_t* path = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System";
+    const std::pair<const wchar_t*, u32> expected[] = {
+        {L"EnableLUA", 1u}, {L"ConsentPromptBehaviorAdmin", 5u}, {L"ConsentPromptBehaviorUser", 3u},
+        {L"PromptOnSecureDesktop", 1u}, {L"EnableVirtualization", 1u}, {L"FilterAdministratorToken", 0u},
+        {L"EnableUIADesktopToggle", 0u}, {L"ValidateAdminCodeSignatures", 0u},
+        {L"EnableSecureUIAPaths", 1u}, {L"EnableInstallerDetection", 1u},
+    };
+    for (RegView view : {RegView::Native64, RegView::Wow32}) {
+        auto key = reg.open_key(HKEY_LOCAL_MACHINE, path, false, view);
+        ASSERT_TRUE(key.is_ok());
+        for (const auto& [name, value] : expected) {
+            auto v = reg.query_value(key.value(), name);
+            ASSERT_TRUE(v.is_ok()) << std::string(name, name + std::wcslen(name));
+            EXPECT_EQ(v.value().type, RegType::Dword);
+            EXPECT_EQ(std::get<u32>(v.value().data), value);
+        }
+        reg.close_key(key.value());
+    }
+}
+
 // The OS keys Vitreo seeds exist in the view Windows has them in
 // (wow64_registry_seeds.x86.expected).
 TEST(RegistryWow64DefaultsTest, SeedsBothViewsAsWindows) {
@@ -1236,4 +1464,50 @@ TEST(RegistryRenameTest, ClassesBackingRenameIsUnsupportedRegardlessOfLocalAlias
         EXPECT_TRUE(registry.open_key(HKEY_CURRENT_USER,
             L"Software\\Classes\\Moved",false).is_err());
     }
+}
+
+// A key's stored security descriptor reaches peers through the live journal,
+// survives save/load, and a hive written before key security marks the
+// capsule legacy (registry_key_security.hpp).
+TEST(RegistryKeySecurityStorageTest, DescriptorIsSharedPersistedAndLegacyIsDetected) {
+    const auto directory = std::filesystem::temp_directory_path() /
+        ("vitreo-registry-keysec-" + std::to_string(::getpid()));
+    std::error_code error;
+    std::filesystem::remove_all(directory, error);
+
+    Registry writer;
+    Registry reader;
+    writer.load(directory);
+    reader.load(directory);
+    EXPECT_FALSE(writer.key_security_legacy());   // a fresh capsule enforces
+
+    ASSERT_TRUE(writer.open_key(HKEY_LOCAL_MACHINE, L"Software\\VitreoSec\\Child", true).is_ok());
+    const Registry::KeyPath path{L"HKEY_LOCAL_MACHINE", L"Software", L"VitreoSec"};
+    const std::vector<u8> sd{1, 0, 4, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    ASSERT_TRUE(writer.set_security_at(path, sd).is_ok());
+    EXPECT_FALSE(writer.set_security_at({L"HKEY_LOCAL_MACHINE", L"Software", L"Absent"}, sd).is_ok());
+
+    // The peer sees it on its next lookup; the chain has one entry per key.
+    const auto chain = reader.security_chain({L"HKEY_LOCAL_MACHINE", L"SOFTWARE", L"vitreosec", L"child"});
+    ASSERT_TRUE(chain.has_value());
+    ASSERT_EQ(chain->size(), 4u);
+    EXPECT_EQ((*chain)[2], sd);
+    EXPECT_TRUE((*chain)[3].empty());
+    EXPECT_FALSE(reader.security_chain({L"HKEY_LOCAL_MACHINE", L"Software", L"Absent"}).has_value());
+
+    writer.save(directory);
+    Registry reloaded;
+    reloaded.load(directory);
+    EXPECT_EQ(reloaded.security_at(path), std::optional<std::vector<u8>>(sd));
+    EXPECT_FALSE(reloaded.key_security_legacy());
+
+    // A hive without the key-security header (written by an older Vitreo).
+    {
+        std::ofstream out(directory / "HKCU.reg", std::ios::trunc);
+        out << "# Vitreo Registry Hive: HKCU.reg\n# Vitreo Journal Offset: 0\n\n[]\n\n";
+    }
+    Registry legacy;
+    legacy.load(directory);
+    EXPECT_TRUE(legacy.key_security_legacy());
+    std::filesystem::remove_all(directory, error);
 }

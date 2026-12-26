@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file gdi32.cpp
-/// @brief GDI32 device context stubs (WIN32-063)
+/// @file object_creation.cpp
+/// @brief Creation of brushes, extended pens, fonts and information contexts.
+///
+/// CreateSolidBrush, CreateHatchBrush, CreatePatternBrush,
+/// CreateBrushIndirect, ExtCreatePen, CreateFont / CreateFontIndirect and
+/// CreateIC, with the lookups the drawing code uses to read an object back.
+/// Also the DC attributes SetDCBrushColor, SetDCPenColor and
+/// SetStretchBltMode / GetStretchBltMode.
 
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/graphics/gdi32/gdi32_internal.hpp"
 #include "winapi/common/display_device_identity.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -26,12 +32,7 @@
 #include <vector>
 #include <unistd.h>
 
-/// @file object_creation.cpp
-/// @brief Object Creation
-///
-/// Closed cut from gdi32.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 // =============================================================================
 // Object Creation
@@ -248,7 +249,7 @@ Handle GdiManager::create_ic_w() {
     Handle h = allocate_gdi_handle(kHandleTypeDC);
     auto& dc = m_dc_states[h];
     dc = DcState{};
-    dc.associated_hwnd = 0; // information context — no window
+    dc.associated_hwnd = 0; // information context -- no window
     dc.screen_dc = true;    // the display's DC (GetObjectType OBJ_DC)
     dc.reference_device_dc = true;
     dc.selected_brush = m_stock_objects[WHITE_BRUSH_ID];
@@ -258,4 +259,4 @@ Handle GdiManager::create_ic_w() {
     return h;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::gdi32

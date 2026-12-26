@@ -5,11 +5,11 @@
 /// feature-family exports), both bitnesses through msi_fixture.hpp.
 ///
 /// Expected values are Windows 11's:
-///  * tools/oracle_probe/msi_features_probe{32,64}.expected — the probe's
+///  * tools/oracle_probe/msi_features_probe{32,64}.expected -- the probe's
 ///    MsiOpenPackage sessions over tests/winapi/msi/fixtures/feat*.msi. The
 ///    scenario test replays every scenario of that file (its `set` / `op`
 ///    lines) through Vitreo's exports and compares the probe's own lines.
-///  * tools/oracle_probe/msi_features_msiexec.expected — msiexec /l*v
+///  * tools/oracle_probe/msi_features_msiexec.expected -- msiexec /l*v
 ///    Feature:/Component: lines for command-line requests.
 /// Package and probe: tools/oracle_probe/msi_features_build_packages.ps1,
 /// msi_features_probe.c, msi_features_run.sh.
@@ -301,8 +301,7 @@ std::string line_key(const std::string& l) {
     return l.substr(0, b);
 }
 
-/// The lines of @p expected this area reproduces exactly (see the file
-/// comment and .docs/contracts/msi/features.md for the exclusions).
+/// The lines of @p expected this area reproduces exactly.
 void compare_dump(const Scenario& sc, usize index, const std::vector<std::string>& expected,
                   const std::vector<std::string>& actual, const std::map<std::string, std::string>& props) {
     std::map<std::string, std::string> act;
@@ -415,7 +414,7 @@ TEST_P(MsiFeatures, ErrorContractPerCostingPhase) {
     };
     // probe "== phase open/costinitialize/filecost/costfinalize". After
     // CostFinalize Windows still answers MsiEnumComponentCosts 1626 until its
-    // background costing ends; Vitreo costs synchronously (features.md).
+    // background costing ends; Vitreo costs synchronously.
     check({1606, 1607, 1609, 1609, 1609, 1626, 267, 267, 0, 1627, 1627, 1627, 1627, 267}, "open");
     ASSERT_EQ(action("CostInitialize"), 0u);
     check({0, 0, 0, 0, 1626, 1626, 267, 0, 0, 0, 1627, 1627, 1627, 267}, "costinitialize");
@@ -837,6 +836,69 @@ TEST_P(MsiFeatures, MsiexecCommandLineSelectionsMatchWindows) {
                 EXPECT_EQ(s.property(name), l.substr(q + 1, l.rfind('\'') - q - 1)) << name;
             }
         }
+    }
+}
+
+// REMOVE=ALL removes an installed top-level UIDisallowAbsent feature and its
+// components: the bit only keeps the user interface from removing it.
+// Windows: the uninstall /l*v of a package whose only feature has
+// Attributes 16 (tools/oracle_probe/msi_uninstall_disallow_absent.expected):
+// "Feature: ...; Installed: Local; Request: Absent; Action: Absent" and each
+// component "Installed: Local; Request: Absent; Action: Absent".
+TEST_P(MsiFeatures, RemoveAllRemovesAnInstalledUiDisallowAbsentFeature) {
+    std::ifstream in(root / "Users" / "Owner" / "msifeat" / "feat32.msi", std::ios::binary);
+    const std::vector<u8> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    auto pkg = msi::Package::open(bytes);
+    ASSERT_TRUE(pkg.has_value());
+    // feat32's Root (a top-level feature) gets msidbFeatureAttributesUIDisallowAbsent.
+    msi::Table* features = pkg->find_table("Feature");
+    ASSERT_NE(features, nullptr);
+    const std::string key[] = {"Root"};
+    const auto row = pkg->find_row(*features, key);
+    ASSERT_TRUE(row.has_value());
+    const auto attr_col = features->column_index("Attributes");
+    ASSERT_TRUE(attr_col.has_value());
+    ASSERT_EQ(pkg->update_cell(*features, *row, *attr_col, "16"), 0u);
+
+    // Installed: every feature and every registered component local.
+    msi::InstalledStateProvider provider;
+    provider.feature = [](msi::Session&, const std::string&, const std::string&) { return 3; };
+    provider.component = [](msi::Session&, const std::string&, const std::string&) { return 3; };
+    msi::set_installed_state_provider(provider);
+
+    msi::Engine::Options opt;
+    opt.package_path = "C:\\Users\\Owner\\msifeat\\feat32.msi";
+    opt.ui_level = 2;  // /qn
+    opt.server = true;
+    opt.command_line = {{"REMOVE", "ALL"}};
+    msi::Services services;
+    services.vfs = &vfs;
+    services.manager = &mgr;
+    u32 err = 0;
+    auto engine = msi::Engine::open(mgr, std::make_shared<msi::Package>(std::move(*pkg)), opt, services, err);
+    ASSERT_TRUE(engine) << err;
+    msi::Session& s = engine->session();
+    s.set_property("ProgramFilesFolder", "C:\\Program Files (x86)\\");
+    msi::ActionContext ctx(s, engine->services());
+    ASSERT_EQ(msi::action_cost_initialize(ctx), 0u);
+    ASSERT_EQ(msi::action_file_cost(ctx), 0u);
+    ASSERT_EQ(msi::action_cost_finalize(ctx), 0u);
+    msi::FeatureModel& fm = msi::feature_model(s);
+    msi::set_installed_state_provider(msi::InstalledStateProvider{});
+    const auto& r = fm.features.at("Root");
+    EXPECT_EQ(r.installed, 3);
+    EXPECT_EQ(r.request, 2);  // Absent
+    EXPECT_EQ(r.action, 2);
+    for (const std::string& c : r.components) {
+        SCOPED_TRACE(c);
+        const auto& comp = fm.components.at(c);
+        if (comp.installed != 3) continue;  // no ComponentId: never installed
+        EXPECT_EQ(comp.action, 2);
+    }
+    // Every other installed feature goes too.
+    for (const auto& [name, f] : fm.features) {
+        SCOPED_TRACE(name);
+        if (f.level > 0) EXPECT_EQ(f.request, 2);
     }
 }
 

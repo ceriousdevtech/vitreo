@@ -1,11 +1,11 @@
 /// @file test_gdi_vimage_bench.cpp
-/// @brief WS7 gate microbenchmark: every eligible combination at the API
-/// level, software (ScopedForce(false)) against vImage (ScopedForce(true)),
-/// median of 5 interleaved reps at 1920x1080, plus the 1x1..1024x1024
-/// crossover sweep. Whole-surface conversion rows are timed with the 1.2x
-/// gate lifted (ScopedIgnoreGate), so rows that ship as software are
-/// re-measured too; only shipped rows must clear 1.2x. Skipped unless
-/// VITREO_WS7_BENCH is set; run it on an otherwise idle machine:
+/// @brief gate microbenchmark: every eligible combination at the API level,
+/// software (ScopedForce(false)) against vImage (ScopedForce(true)), median
+/// of 5 interleaved reps at 1920x1080, plus the 1x1..1024x1024 crossover
+/// sweep. Whole-surface conversion rows are timed with the 1.2x gate lifted
+/// (ScopedIgnoreGate), so rows that ship as software are re-measured too;
+/// only shipped rows must clear 1.2x. Skipped unless VITREO_WS7_BENCH is set;
+/// run it on an otherwise idle machine:
 ///
 ///   VITREO_WS7_BENCH=1 build/tests/vitreo_winapi_tests --gtest_filter='GdiVimageBench.*'
 
@@ -420,7 +420,7 @@ bool bench_enabled() { return environment_flag_enabled("VITREO_WS7_BENCH"); }
 
 TEST(GdiVimageBench, Gate1080p) {
     if (!bench_enabled()) GTEST_SKIP() << "set VITREO_WS7_BENCH=1";
-    std::printf("WS7 1920x1080, median of 5 interleaved reps (gate lifted; ship = classify)\n");
+    std::printf("1920x1080, median of 5 interleaved reps (gate lifted; ship = classify)\n");
     std::printf("%-26s | %12s | %12s | %7s | %s\n", "name", "sw ns/op", "vimage ns/op", "ratio",
                 "ship");
     for (const auto& b : benches()) {
@@ -434,7 +434,7 @@ TEST(GdiVimageBench, Gate1080p) {
                     ships ? "vimage" : "software");
         std::fflush(stdout);
         EXPECT_TRUE(r.kernels_ran) << b.name << ": vImage arm did not run its kernel";
-        if (ships) EXPECT_GE(r.sw / r.vi, 1.2) << b.name << ": ships but is below the WS7 1.2x gate";
+        if (ships) EXPECT_GE(r.sw / r.vi, 1.2) << b.name << ": ships but is below the 1.2x gate";
     }
 }
 
@@ -445,7 +445,7 @@ TEST(GdiVimageBench, Crossover) {
     // the thresholds in force.
     accel::ScopedIgnoreCrossover ignore;
     accel::ScopedIgnoreGate all;
-    std::printf("WS7 crossover sweep (n x n), median of 5 interleaved reps\n");
+    std::printf("crossover sweep (n x n), median of 5 interleaved reps\n");
     std::printf("%-26s | %5s | %10s | %10s | %6s\n", "name", "n", "sw ns", "vimage ns", "ratio");
     for (const auto& b : benches()) {
         for (i32 n = 1; n <= kSweepMax; n *= 2) {
@@ -459,7 +459,7 @@ TEST(GdiVimageBench, Crossover) {
 
 TEST(GdiVimageBench, CrossoverBaked) {
     if (!bench_enabled()) GTEST_SKIP() << "set VITREO_WS7_BENCH=1";
-    std::printf("WS7 sweep with the baked thresholds (below them both arms are software)\n");
+    std::printf("sweep with the baked thresholds (below them both arms are software)\n");
     std::printf("%-26s | %5s | %10s | %10s | %6s\n", "name", "n", "sw ns", "vimage ns", "ratio");
     for (const auto& b : benches()) {
         for (i32 n = 1; n <= kSweepMax; n *= 2) {

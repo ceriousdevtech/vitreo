@@ -1,0 +1,1624 @@
+# Windows 10.0.26200, i9-12900KF; interactive session (schtasks /create /it + /run), ncinput_probe64.exe; classic frames (DWM non-client rendering and visual styles off); t= fields are elapsed millisecond samples
+ptr=64
+top client at (8,31)
+case pt-client-click
+  recv B WM_NCHITTEST at=(150,100)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0200
+  get B msg=0x0200 w=0x0 client=(82,29) pt=(150,100)
+  recv B msg=0x0200 w=0x0 client=(82,29) pos=(150,100)
+  recv B WM_NCHITTEST at=(150,100)
+  recv B WM_MOUSEACTIVATE hit=1 msg=0x0201
+  recv top WM_MOUSEACTIVATE hit=1 msg=0x0201
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0201
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0201
+  get B msg=0x0201 w=0x1 client=(82,29) pt=(150,100)
+  recv B msg=0x0201 w=0x1 client=(82,29) pos=(150,100)
+  recv B WM_NCHITTEST at=(150,100)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0202
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0202
+  get B msg=0x0202 w=0x0 client=(82,29) pt=(150,100)
+  recv B msg=0x0202 w=0x0 client=(82,29) pos=(150,100)
+case pt-child-click
+  recv A WM_NCHITTEST at=(38,61)
+  recv A WM_SETCURSOR w=A hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=A hit=1 msg=0x0200
+  get A msg=0x0200 w=0x0 client=(10,10) pt=(38,61)
+  recv A msg=0x0200 w=0x0 client=(10,10) pos=(38,61)
+  recv A WM_NCHITTEST at=(38,61)
+  recv A WM_MOUSEACTIVATE hit=1 msg=0x0201
+  recv top WM_MOUSEACTIVATE hit=1 msg=0x0201
+  recv A WM_SETCURSOR w=A hit=1 msg=0x0201
+  recv top WM_SETCURSOR w=A hit=1 msg=0x0201
+  get A msg=0x0201 w=0x1 client=(10,10) pt=(38,61)
+  recv A msg=0x0201 w=0x1 client=(10,10) pos=(38,61)
+  recv A WM_NCHITTEST at=(38,61)
+  recv A WM_SETCURSOR w=A hit=1 msg=0x0202
+  recv top WM_SETCURSOR w=A hit=1 msg=0x0202
+  get A msg=0x0202 w=0x0 client=(10,10) pt=(38,61)
+  recv A msg=0x0202 w=0x0 client=(10,10) pos=(38,61)
+case pt-caption-move
+  recv top WM_NCHITTEST at=(150,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 at=(150,15) pt=(150,15)
+  recv top nc msg=0x00a0 hit=2 at=(150,15) pos=(150,15)
+case pt-client-drag-outside
+  recv B WM_NCHITTEST at=(150,100)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0200
+  get B msg=0x0200 w=0x0 client=(82,29) pt=(150,100)
+  recv B msg=0x0200 w=0x0 client=(82,29) pos=(150,100)
+  recv B WM_NCHITTEST at=(150,100)
+  recv B WM_MOUSEACTIVATE hit=1 msg=0x0201
+  recv top WM_MOUSEACTIVATE hit=1 msg=0x0201
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0201
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0201
+  get B msg=0x0201 w=0x1 client=(82,29) pt=(150,100)
+  recv B msg=0x0201 w=0x1 client=(82,29) pos=(150,100)
+case pt-wheel
+  recv B WM_NCHITTEST at=(150,100)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0200
+  get B msg=0x0200 w=0x0 client=(82,29) pt=(150,100)
+  recv B msg=0x0200 w=0x0 client=(82,29) pos=(150,100)
+  recv B WM_NCHITTEST at=(150,100)
+  get B msg=0x020a w=0x00780000 at=(150,100) pt=(150,100)
+  recv B msg=0x020a w=0x00780000 at=(150,100) pos=(150,100)
+  recv top msg=0x020a w=0x00780000 at=(150,100) pos=(150,100)
+case pt-posted
+  get top msg=0x0200 w=0x0 client=(7,9) pt=(-193,-191)
+  recv top msg=0x0200 w=0x0 client=(7,9) pos=(-193,-191)
+  get top WM_USER+1 pt=(-50,50)
+  recv top WM_USER+1
+  get top nc msg=0x00a0 hit=2 at=(3,4) pt=(-50,50)
+  recv top nc msg=0x00a0 hit=2 at=(3,4) pos=(-50,50)
+  get top msg=0x0201 w=0x1 client=(11,13) pt=(-189,-187)
+  recv top msg=0x0201 w=0x1 client=(11,13) pos=(-189,-187)
+  get top msg=0x020a w=0x00780000 at=(-179,-177) pt=(-179,-177)
+  recv top msg=0x020a w=0x00780000 at=(-179,-177) pos=(-179,-177)
+  get top WM_MOUSEHOVER client=(25,27) pt=(-50,50)
+  recv top WM_MOUSEHOVER client=(25,27)
+  get top nc msg=0x00a2 hit=2 at=(-169,-167) pt=(-50,50)
+  recv top nc msg=0x00a2 hit=2 at=(-169,-167) pos=(-50,50)
+  get A msg=0x0200 w=0x0 client=(35,37) pt=(-165,-163)
+  recv A msg=0x0200 w=0x0 client=(35,37) pos=(-165,-163)
+  get top msg=0x020c w=0x0 client=(41,43) pt=(-159,-157)
+  recv top msg=0x020c w=0x0 client=(41,43) pos=(-159,-157)
+case tr-baseline-overlap
+  recv A WM_NCHITTEST at=(88,91)
+  recv A WM_SETCURSOR w=A hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=A hit=1 msg=0x0200
+  get A msg=0x0200 w=0x0 client=(60,40) pt=(88,91)
+  recv A msg=0x0200 w=0x0 client=(60,40) pos=(88,91)
+  recv A WM_NCHITTEST at=(88,91)
+  recv A WM_MOUSEACTIVATE hit=1 msg=0x0201
+  recv top WM_MOUSEACTIVATE hit=1 msg=0x0201
+  recv A WM_SETCURSOR w=A hit=1 msg=0x0201
+  recv top WM_SETCURSOR w=A hit=1 msg=0x0201
+  get A msg=0x0201 w=0x1 client=(60,40) pt=(88,91)
+  recv A msg=0x0201 w=0x1 client=(60,40) pos=(88,91)
+  recv A WM_NCHITTEST at=(88,91)
+  recv A WM_SETCURSOR w=A hit=1 msg=0x0202
+  recv top WM_SETCURSOR w=A hit=1 msg=0x0202
+  get A msg=0x0202 w=0x0 client=(60,40) pt=(88,91)
+  recv A msg=0x0202 w=0x0 client=(60,40) pos=(88,91)
+case tr-A-over-B
+  recv A WM_NCHITTEST at=(88,91)
+  recv B WM_NCHITTEST at=(88,91)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0200
+  get B msg=0x0200 w=0x0 client=(20,20) pt=(88,91)
+  recv B msg=0x0200 w=0x0 client=(20,20) pos=(88,91)
+  recv A WM_NCHITTEST at=(88,91)
+  recv B WM_NCHITTEST at=(88,91)
+  recv B WM_MOUSEACTIVATE hit=1 msg=0x0201
+  recv top WM_MOUSEACTIVATE hit=1 msg=0x0201
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0201
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0201
+  get B msg=0x0201 w=0x1 client=(20,20) pt=(88,91)
+  recv B msg=0x0201 w=0x1 client=(20,20) pos=(88,91)
+  recv A WM_NCHITTEST at=(88,91)
+  recv B WM_NCHITTEST at=(88,91)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0202
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0202
+  get B msg=0x0202 w=0x0 client=(20,20) pt=(88,91)
+  recv B msg=0x0202 w=0x0 client=(20,20) pos=(88,91)
+case tr-A-only
+  recv A WM_NCHITTEST at=(38,61)
+  recv top WM_NCHITTEST at=(38,61)
+  recv top WM_SETCURSOR w=top hit=1 msg=0x0200
+  get top msg=0x0200 w=0x0 client=(30,30) pt=(38,61)
+  recv top msg=0x0200 w=0x0 client=(30,30) pos=(38,61)
+  recv A WM_NCHITTEST at=(38,61)
+  recv top WM_NCHITTEST at=(38,61)
+  recv top WM_SETCURSOR w=top hit=1 msg=0x0201
+  get top msg=0x0201 w=0x1 client=(30,30) pt=(38,61)
+  recv top msg=0x0201 w=0x1 client=(30,30) pos=(38,61)
+  recv A WM_NCHITTEST at=(38,61)
+  recv top WM_NCHITTEST at=(38,61)
+  recv top WM_SETCURSOR w=top hit=1 msg=0x0202
+  get top msg=0x0202 w=0x0 client=(30,30) pt=(38,61)
+  recv top msg=0x0202 w=0x0 client=(30,30) pos=(38,61)
+case tr-A-and-B
+  recv A WM_NCHITTEST at=(88,91)
+  recv B WM_NCHITTEST at=(88,91)
+  recv top WM_NCHITTEST at=(88,91)
+  recv top WM_SETCURSOR w=top hit=1 msg=0x0200
+  get top msg=0x0200 w=0x0 client=(80,60) pt=(88,91)
+  recv top msg=0x0200 w=0x0 client=(80,60) pos=(88,91)
+  recv A WM_NCHITTEST at=(88,91)
+  recv B WM_NCHITTEST at=(88,91)
+  recv top WM_NCHITTEST at=(88,91)
+  recv top WM_SETCURSOR w=top hit=1 msg=0x0201
+  get top msg=0x0201 w=0x1 client=(80,60) pt=(88,91)
+  recv top msg=0x0201 w=0x1 client=(80,60) pos=(88,91)
+  recv A WM_NCHITTEST at=(88,91)
+  recv B WM_NCHITTEST at=(88,91)
+  recv top WM_NCHITTEST at=(88,91)
+  recv top WM_SETCURSOR w=top hit=1 msg=0x0202
+  get top msg=0x0202 w=0x0 client=(80,60) pt=(88,91)
+  recv top msg=0x0202 w=0x0 client=(80,60) pos=(88,91)
+case tr-A-B-top
+  recv A WM_NCHITTEST at=(88,91)
+  recv B WM_NCHITTEST at=(88,91)
+  recv top WM_NCHITTEST at=(88,91)
+  recv A WM_NCHITTEST at=(88,91)
+  recv B WM_NCHITTEST at=(88,91)
+  recv top WM_NCHITTEST at=(88,91)
+  recv A WM_NCHITTEST at=(88,91)
+  recv B WM_NCHITTEST at=(88,91)
+  recv top WM_NCHITTEST at=(88,91)
+case tr-top-over-under
+  recv top WM_NCHITTEST at=(250,130)
+  recv under WM_NCHITTEST at=(250,130)
+  recv under WM_SETCURSOR w=under hit=1 msg=0x0200
+  get under msg=0x0200 w=0x0 client=(49,79) pt=(250,130)
+  recv under msg=0x0200 w=0x0 client=(49,79) pos=(250,130)
+  recv top WM_NCHITTEST at=(250,130)
+  recv under WM_NCHITTEST at=(250,130)
+  recv under WM_MOUSEACTIVATE hit=1 msg=0x0201
+  recv under WM_SETCURSOR w=under hit=1 msg=0x0201
+  get under msg=0x0201 w=0x1 client=(49,79) pt=(250,130)
+  recv under msg=0x0201 w=0x1 client=(49,79) pos=(250,130)
+  recv under WM_NCHITTEST at=(250,130)
+  recv under WM_SETCURSOR w=under hit=1 msg=0x0200
+  get under msg=0x0200 w=0x1 client=(49,79) pt=(250,130)
+  recv under msg=0x0200 w=0x1 client=(49,79) pos=(250,130)
+  recv under WM_NCHITTEST at=(250,130)
+  recv under WM_SETCURSOR w=under hit=1 msg=0x0202
+  get under msg=0x0202 w=0x0 client=(49,79) pt=(250,130)
+  recv under msg=0x0202 w=0x0 client=(49,79) pos=(250,130)
+case tr-top-over-other-thread
+  recv top WM_NCHITTEST at=(50,180)
+  recv top WM_NCHITTEST at=(50,180)
+  recv top WM_NCHITTEST at=(50,180)
+case tr-top-over-desktop
+  recv B WM_NCHITTEST at=(150,100)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0200
+  get B msg=0x0200 w=0x0 client=(82,29) pt=(150,100)
+  recv B msg=0x0200 w=0x0 client=(82,29) pos=(150,100)
+  recv B WM_NCHITTEST at=(150,100)
+  recv B WM_MOUSEACTIVATE hit=1 msg=0x0201
+  recv top WM_MOUSEACTIVATE hit=1 msg=0x0201
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0201
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0201
+  get B msg=0x0201 w=0x1 client=(82,29) pt=(150,100)
+  recv B msg=0x0201 w=0x1 client=(82,29) pos=(150,100)
+  recv B WM_NCHITTEST at=(150,100)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0200
+  get B msg=0x0200 w=0x1 client=(82,29) pt=(150,100)
+  recv B msg=0x0200 w=0x1 client=(82,29) pos=(150,100)
+  recv B WM_NCHITTEST at=(150,100)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0202
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0202
+  get B msg=0x0202 w=0x0 client=(82,29) pt=(150,100)
+  recv B msg=0x0202 w=0x0 client=(82,29) pos=(150,100)
+case tr-top-and-under
+  recv top WM_NCHITTEST at=(250,130)
+  recv under WM_NCHITTEST at=(250,130)
+  recv top WM_NCHITTEST at=(250,130)
+  recv under WM_NCHITTEST at=(250,130)
+  recv top WM_NCHITTEST at=(250,130)
+  recv under WM_NCHITTEST at=(250,130)
+case tr-top-caption
+  recv top WM_NCHITTEST at=(150,15)
+top client at (8,31)
+case nc-close-click
+  recv top WM_NCHITTEST at=(280,19)
+  recv top WM_SETCURSOR w=top hit=20 msg=0x0200
+  get top nc msg=0x00a0 hit=20 at=(280,19) pt=(280,19)
+  recv top nc msg=0x00a0 hit=20 at=(280,19) pos=(280,19)
+  recv top WM_NCHITTEST at=(280,19)
+  recv top WM_SETCURSOR w=top hit=20 msg=0x0201
+  get top nc msg=0x00a1 hit=20 at=(280,19) pt=(280,19)
+  recv top nc msg=0x00a1 hit=20 at=(280,19) pos=(280,19)
+  recv top WM_CAPTURECHANGED new=null
+  recv top WM_SYSCOMMAND w=0xf060 at=(280,19)
+  recv top WM_NCHITTEST at=(280,19)
+  recv top WM_SETCURSOR w=top hit=20 msg=0x0200
+  get top nc msg=0x00a0 hit=20 at=(280,19) pt=(280,19)
+  recv top nc msg=0x00a0 hit=20 at=(280,19) pos=(280,19)
+case nc-close-away
+  recv top WM_NCHITTEST at=(280,19)
+  recv top WM_SETCURSOR w=top hit=20 msg=0x0200
+  get top nc msg=0x00a0 hit=20 at=(280,19) pt=(280,19)
+  recv top nc msg=0x00a0 hit=20 at=(280,19) pos=(280,19)
+  recv top WM_NCHITTEST at=(280,19)
+  recv top WM_SETCURSOR w=top hit=20 msg=0x0201
+  get top nc msg=0x00a1 hit=20 at=(280,19) pt=(280,19)
+  recv top nc msg=0x00a1 hit=20 at=(280,19) pos=(280,19)
+  recv top WM_CAPTURECHANGED new=null
+  recv B WM_NCHITTEST at=(150,100)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0200
+  get B msg=0x0200 w=0x0 client=(82,29) pt=(150,100)
+  recv B msg=0x0200 w=0x0 client=(82,29) pos=(150,100)
+case nc-close-away-back
+  recv top WM_NCHITTEST at=(280,19)
+  recv top WM_SETCURSOR w=top hit=20 msg=0x0200
+  get top nc msg=0x00a0 hit=20 at=(280,19) pt=(280,19)
+  recv top nc msg=0x00a0 hit=20 at=(280,19) pos=(280,19)
+  recv top WM_NCHITTEST at=(280,19)
+  recv top WM_SETCURSOR w=top hit=20 msg=0x0201
+  get top nc msg=0x00a1 hit=20 at=(280,19) pt=(280,19)
+  recv top nc msg=0x00a1 hit=20 at=(280,19) pos=(280,19)
+  recv top WM_CAPTURECHANGED new=null
+  recv top WM_SYSCOMMAND w=0xf060 at=(280,19)
+  recv top WM_NCHITTEST at=(280,19)
+  recv top WM_SETCURSOR w=top hit=20 msg=0x0200
+  get top nc msg=0x00a0 hit=20 at=(280,19) pt=(280,19)
+  recv top nc msg=0x00a0 hit=20 at=(280,19) pos=(280,19)
+case nc-min-click
+  recv top WM_NCHITTEST at=(236,19)
+  recv top WM_SETCURSOR w=top hit=8 msg=0x0200
+  get top nc msg=0x00a0 hit=8 at=(236,19) pt=(236,19)
+  recv top nc msg=0x00a0 hit=8 at=(236,19) pos=(236,19)
+  recv top WM_NCHITTEST at=(236,19)
+  recv top WM_SETCURSOR w=top hit=8 msg=0x0201
+  get top nc msg=0x00a1 hit=8 at=(236,19) pt=(236,19)
+  recv top nc msg=0x00a1 hit=8 at=(236,19) pos=(236,19)
+  recv top WM_CAPTURECHANGED new=null
+  recv top WM_SYSCOMMAND w=0xf020 at=(236,19)
+  recv top WM_NCHITTEST at=(236,19)
+  recv top WM_SETCURSOR w=top hit=8 msg=0x0200
+  get top nc msg=0x00a0 hit=8 at=(236,19) pt=(236,19)
+  recv top nc msg=0x00a0 hit=8 at=(236,19) pos=(236,19)
+case nc-max-click
+  recv top WM_NCHITTEST at=(258,19)
+  recv top WM_SETCURSOR w=top hit=9 msg=0x0200
+  get top nc msg=0x00a0 hit=9 at=(258,19) pt=(258,19)
+  recv top nc msg=0x00a0 hit=9 at=(258,19) pos=(258,19)
+  recv top WM_NCHITTEST at=(258,19)
+  recv top WM_SETCURSOR w=top hit=9 msg=0x0201
+  get top nc msg=0x00a1 hit=9 at=(258,19) pt=(258,19)
+  recv top nc msg=0x00a1 hit=9 at=(258,19) pos=(258,19)
+  recv top WM_CAPTURECHANGED new=null
+  recv top WM_SYSCOMMAND w=0xf030 at=(258,19)
+  recv top WM_NCHITTEST at=(258,19)
+  recv top WM_SETCURSOR w=top hit=9 msg=0x0200
+  get top nc msg=0x00a0 hit=9 at=(258,19) pt=(258,19)
+  recv top nc msg=0x00a0 hit=9 at=(258,19) pos=(258,19)
+case nc-max-away
+  recv top WM_NCHITTEST at=(258,19)
+  recv top WM_SETCURSOR w=top hit=9 msg=0x0200
+  get top nc msg=0x00a0 hit=9 at=(258,19) pt=(258,19)
+  recv top nc msg=0x00a0 hit=9 at=(258,19) pos=(258,19)
+  recv top WM_NCHITTEST at=(258,19)
+  recv top WM_SETCURSOR w=top hit=9 msg=0x0201
+  get top nc msg=0x00a1 hit=9 at=(258,19) pt=(258,19)
+  recv top nc msg=0x00a1 hit=9 at=(258,19) pos=(258,19)
+  recv top WM_CAPTURECHANGED new=null
+  recv B WM_NCHITTEST at=(150,100)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0200
+  get B msg=0x0200 w=0x0 client=(82,29) pt=(150,100)
+  recv B msg=0x0200 w=0x0 client=(82,29) pos=(150,100)
+case nc-caption-click
+  recv top WM_NCHITTEST at=(127,19)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 at=(127,19) pt=(127,19)
+  recv top nc msg=0x00a0 hit=2 at=(127,19) pos=(127,19)
+  recv top WM_NCHITTEST at=(127,19)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0201
+  get top nc msg=0x00a1 hit=2 at=(127,19) pt=(127,19)
+  recv top nc msg=0x00a1 hit=2 at=(127,19) pos=(127,19)
+  recv top WM_SYSCOMMAND w=0xf012 at=(127,19)
+  recv top WM_NCHITTEST at=(127,19)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0202
+  get top nc msg=0x00a2 hit=2 at=(127,19) pt=(127,19)
+  recv top nc msg=0x00a2 hit=2 at=(127,19) pos=(127,19)
+case nc-caption-dblclk
+  recv top WM_NCHITTEST at=(127,19)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 at=(127,19) pt=(127,19)
+  recv top nc msg=0x00a0 hit=2 at=(127,19) pos=(127,19)
+  recv top WM_NCHITTEST at=(127,19)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0201
+  get top nc msg=0x00a1 hit=2 at=(127,19) pt=(127,19)
+  recv top nc msg=0x00a1 hit=2 at=(127,19) pos=(127,19)
+  recv top WM_SYSCOMMAND w=0xf012 at=(127,19)
+  recv top WM_NCHITTEST at=(127,19)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0202
+  get top nc msg=0x00a2 hit=2 at=(127,19) pt=(127,19)
+  recv top nc msg=0x00a2 hit=2 at=(127,19) pos=(127,19)
+  recv top WM_NCHITTEST at=(127,19)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0201
+  get top nc msg=0x00a3 hit=2 at=(127,19) pt=(127,19)
+  recv top nc msg=0x00a3 hit=2 at=(127,19) pos=(127,19)
+  recv top WM_SYSCOMMAND w=0xf032 at=(127,19)
+  recv top WM_NCHITTEST at=(127,19)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0202
+  get top nc msg=0x00a2 hit=2 at=(127,19) pt=(127,19)
+  recv top nc msg=0x00a2 hit=2 at=(127,19) pos=(127,19)
+case nc-sysmenu-click
+  recv top WM_NCHITTEST at=(18,19)
+  recv top WM_SETCURSOR w=top hit=3 msg=0x0200
+  get top nc msg=0x00a0 hit=3 at=(18,19) pt=(18,19)
+  recv top nc msg=0x00a0 hit=3 at=(18,19) pos=(18,19)
+  recv top WM_NCHITTEST at=(18,19)
+  recv top WM_SETCURSOR w=top hit=3 msg=0x0201
+  get top nc msg=0x00a1 hit=3 at=(18,19) pt=(18,19)
+  recv top nc msg=0x00a1 hit=3 at=(18,19) pos=(18,19)
+  recv top WM_SYSCOMMAND w=0xf093 at=(18,19)
+  recv top WM_NCHITTEST at=(18,19)
+  recv top WM_SETCURSOR w=top hit=3 msg=0x0202
+  get top nc msg=0x00a2 hit=3 at=(18,19) pt=(18,19)
+  recv top nc msg=0x00a2 hit=3 at=(18,19) pos=(18,19)
+case nc-sysmenu-dblclk
+  recv top WM_NCHITTEST at=(18,19)
+  recv top WM_SETCURSOR w=top hit=3 msg=0x0200
+  get top nc msg=0x00a0 hit=3 at=(18,19) pt=(18,19)
+  recv top nc msg=0x00a0 hit=3 at=(18,19) pos=(18,19)
+  recv top WM_NCHITTEST at=(18,19)
+  recv top WM_SETCURSOR w=top hit=3 msg=0x0201
+  get top nc msg=0x00a1 hit=3 at=(18,19) pt=(18,19)
+  recv top nc msg=0x00a1 hit=3 at=(18,19) pos=(18,19)
+  recv top WM_SYSCOMMAND w=0xf093 at=(18,19)
+  recv top WM_NCHITTEST at=(18,19)
+  recv top WM_SETCURSOR w=top hit=3 msg=0x0202
+  get top nc msg=0x00a2 hit=3 at=(18,19) pt=(18,19)
+  recv top nc msg=0x00a2 hit=3 at=(18,19) pos=(18,19)
+  recv top WM_NCHITTEST at=(18,19)
+  recv top WM_SETCURSOR w=top hit=3 msg=0x0201
+  get top nc msg=0x00a3 hit=3 at=(18,19) pt=(18,19)
+  recv top nc msg=0x00a3 hit=3 at=(18,19) pos=(18,19)
+  recv top WM_SYSCOMMAND w=0xf063 at=(18,19)
+  recv top WM_NCHITTEST at=(18,19)
+  recv top WM_SETCURSOR w=top hit=3 msg=0x0202
+  get top nc msg=0x00a2 hit=3 at=(18,19) pt=(18,19)
+  recv top nc msg=0x00a2 hit=3 at=(18,19) pos=(18,19)
+case nc-close-dblclk
+  recv top WM_NCHITTEST at=(280,19)
+  recv top WM_SETCURSOR w=top hit=20 msg=0x0200
+  get top nc msg=0x00a0 hit=20 at=(280,19) pt=(280,19)
+  recv top nc msg=0x00a0 hit=20 at=(280,19) pos=(280,19)
+  recv top WM_NCHITTEST at=(280,19)
+  recv top WM_SETCURSOR w=top hit=20 msg=0x0201
+  get top nc msg=0x00a1 hit=20 at=(280,19) pt=(280,19)
+  recv top nc msg=0x00a1 hit=20 at=(280,19) pos=(280,19)
+  recv top WM_CAPTURECHANGED new=null
+  recv top WM_SYSCOMMAND w=0xf060 at=(280,19)
+  recv top WM_NCHITTEST at=(280,19)
+  recv top WM_SETCURSOR w=top hit=20 msg=0x0200
+  get top nc msg=0x00a0 hit=20 at=(280,19) pt=(280,19)
+  recv top nc msg=0x00a0 hit=20 at=(280,19) pos=(280,19)
+  recv top WM_NCHITTEST at=(280,19)
+  recv top WM_SETCURSOR w=top hit=20 msg=0x0201
+  get top nc msg=0x00a3 hit=20 at=(280,19) pt=(280,19)
+  recv top nc msg=0x00a3 hit=20 at=(280,19) pos=(280,19)
+  recv top WM_NCHITTEST at=(280,19)
+  recv top WM_SETCURSOR w=top hit=20 msg=0x0202
+  get top nc msg=0x00a2 hit=20 at=(280,19) pt=(280,19)
+  recv top nc msg=0x00a2 hit=20 at=(280,19) pos=(280,19)
+case nc-left-border
+  recv top WM_NCHITTEST at=(1,100)
+  recv top WM_SETCURSOR w=top hit=10 msg=0x0200
+  get top nc msg=0x00a0 hit=10 at=(1,100) pt=(1,100)
+  recv top nc msg=0x00a0 hit=10 at=(1,100) pos=(1,100)
+  recv top WM_NCHITTEST at=(1,100)
+  recv top WM_SETCURSOR w=top hit=10 msg=0x0201
+  get top nc msg=0x00a1 hit=10 at=(1,100) pt=(1,100)
+  recv top nc msg=0x00a1 hit=10 at=(1,100) pos=(1,100)
+  recv top WM_SYSCOMMAND w=0xf001 at=(1,100)
+  recv top WM_NCHITTEST at=(1,100)
+  recv top WM_SETCURSOR w=top hit=10 msg=0x0202
+  get top nc msg=0x00a2 hit=10 at=(1,100) pt=(1,100)
+  recv top nc msg=0x00a2 hit=10 at=(1,100) pos=(1,100)
+case nc-bottomright
+  recv top WM_NCHITTEST at=(298,198)
+  recv top WM_SETCURSOR w=top hit=17 msg=0x0200
+  get top nc msg=0x00a0 hit=17 at=(298,198) pt=(298,198)
+  recv top nc msg=0x00a0 hit=17 at=(298,198) pos=(298,198)
+  recv top WM_NCHITTEST at=(298,198)
+  recv top WM_SETCURSOR w=top hit=17 msg=0x0201
+  get top nc msg=0x00a1 hit=17 at=(298,198) pt=(298,198)
+  recv top nc msg=0x00a1 hit=17 at=(298,198) pos=(298,198)
+  recv top WM_SYSCOMMAND w=0xf008 at=(298,198)
+  recv top WM_NCHITTEST at=(298,198)
+  recv top WM_SETCURSOR w=top hit=17 msg=0x0202
+  get top nc msg=0x00a2 hit=17 at=(298,198) pt=(298,198)
+  recv top nc msg=0x00a2 hit=17 at=(298,198) pos=(298,198)
+case nc-caption-rclick
+  recv top WM_NCHITTEST at=(150,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 at=(150,15) pt=(150,15)
+  recv top nc msg=0x00a0 hit=2 at=(150,15) pos=(150,15)
+  recv top WM_NCHITTEST at=(150,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0204
+  get top nc msg=0x00a4 hit=2 at=(150,15) pt=(150,15)
+  recv top nc msg=0x00a4 hit=2 at=(150,15) pos=(150,15)
+  recv top WM_CAPTURECHANGED new=null
+  recv top WM_CONTEXTMENU
+  recv top WM_NCHITTEST at=(150,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 at=(150,15) pt=(150,15)
+  recv top nc msg=0x00a0 hit=2 at=(150,15) pos=(150,15)
+case nc-forced-close-click
+  recv top WM_NCHITTEST at=(228,150)
+  recv top WM_SETCURSOR w=top hit=20 msg=0x0200
+  get top nc msg=0x00a0 hit=20 at=(228,150) pt=(228,150)
+  recv top nc msg=0x00a0 hit=20 at=(228,150) pos=(228,150)
+  recv top WM_NCHITTEST at=(228,150)
+  recv top WM_SETCURSOR w=top hit=20 msg=0x0201
+  get top nc msg=0x00a1 hit=20 at=(228,150) pt=(228,150)
+  recv top nc msg=0x00a1 hit=20 at=(228,150) pos=(228,150)
+  recv top WM_CAPTURECHANGED new=null
+  recv top WM_NCHITTEST at=(228,150)
+  recv top WM_SETCURSOR w=top hit=20 msg=0x0200
+  get top nc msg=0x00a0 hit=20 at=(228,150) pt=(228,150)
+  recv top nc msg=0x00a0 hit=20 at=(228,150) pos=(228,150)
+case nc-forced-max-click
+  recv top WM_NCHITTEST at=(228,150)
+  recv top WM_SETCURSOR w=top hit=9 msg=0x0200
+  get top nc msg=0x00a0 hit=9 at=(228,150) pt=(228,150)
+  recv top nc msg=0x00a0 hit=9 at=(228,150) pos=(228,150)
+  recv top WM_NCHITTEST at=(228,150)
+  recv top WM_SETCURSOR w=top hit=9 msg=0x0201
+  get top nc msg=0x00a3 hit=9 at=(228,150) pt=(228,150)
+  recv top nc msg=0x00a3 hit=9 at=(228,150) pos=(228,150)
+  recv top WM_NCHITTEST at=(228,150)
+  recv top WM_SETCURSOR w=top hit=9 msg=0x0202
+  get top nc msg=0x00a2 hit=9 at=(228,150) pt=(228,150)
+  recv top nc msg=0x00a2 hit=9 at=(228,150) pos=(228,150)
+case nc-maximized-max-click
+  recv top WM_NCHITTEST at=(1686,-189)
+  recv top WM_SETCURSOR w=top hit=9 msg=0x0200
+  get top nc msg=0x00a0 hit=9 at=(1686,-189) pt=(1686,-189)
+  recv top nc msg=0x00a0 hit=9 at=(1686,-189) pos=(1686,-189)
+  recv top WM_NCHITTEST at=(1686,-189)
+  recv top WM_SETCURSOR w=top hit=9 msg=0x0201
+  get top nc msg=0x00a1 hit=9 at=(1686,-189) pt=(1686,-189)
+  recv top nc msg=0x00a1 hit=9 at=(1686,-189) pos=(1686,-189)
+  recv top WM_CAPTURECHANGED new=null
+  recv top WM_SYSCOMMAND w=0xf120 at=(1686,-189)
+  recv top WM_NCHITTEST at=(1686,-189)
+  recv top WM_SETCURSOR w=top hit=9 msg=0x0200
+  get top nc msg=0x00a0 hit=9 at=(1686,-189) pt=(1686,-189)
+  recv top nc msg=0x00a0 hit=9 at=(1686,-189) pos=(1686,-189)
+case nc-maximized-caption-dblclk
+  recv top WM_NCHITTEST at=(737,-189)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 at=(737,-189) pt=(737,-189)
+  recv top nc msg=0x00a0 hit=2 at=(737,-189) pos=(737,-189)
+  recv top WM_NCHITTEST at=(737,-189)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0201
+  get top nc msg=0x00a1 hit=2 at=(737,-189) pt=(737,-189)
+  recv top nc msg=0x00a1 hit=2 at=(737,-189) pos=(737,-189)
+  recv top WM_SYSCOMMAND w=0xf012 at=(737,-189)
+  recv top WM_NCHITTEST at=(737,-189)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0202
+  get top nc msg=0x00a2 hit=2 at=(737,-189) pt=(737,-189)
+  recv top nc msg=0x00a2 hit=2 at=(737,-189) pos=(737,-189)
+  recv top WM_NCHITTEST at=(737,-189)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0201
+  get top nc msg=0x00a3 hit=2 at=(737,-189) pt=(737,-189)
+  recv top nc msg=0x00a3 hit=2 at=(737,-189) pos=(737,-189)
+  recv top WM_SYSCOMMAND w=0xf122 at=(737,-189)
+  recv top WM_NCHITTEST at=(737,-189)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0202
+  get top nc msg=0x00a2 hit=2 at=(737,-189) pt=(737,-189)
+  recv top nc msg=0x00a2 hit=2 at=(737,-189) pos=(737,-189)
+vscroll x=833 top=31 bottom=225 line=17 thumb=95..111
+case sb-v-up-arrow
+  recv scroll WM_NCHITTEST at=(833,39)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,39) pt=(833,39)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,39) pos=(833,39)
+  recv scroll WM_NCHITTEST at=(833,39)
+  recv scroll WM_MOUSEACTIVATE hit=7 msg=0x0201
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,39) pt=(833,39)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,39) pos=(833,39)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,39)
+  recv scroll WM_NCHITTEST at=(833,39)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,39) pt=(833,39)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,39) pos=(833,39)
+  recv scroll WM_NCHITTEST at=(833,39)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0202
+  get scroll nc msg=0x00a2 hit=7 at=(833,39) pt=(833,39)
+  recv scroll nc msg=0x00a2 hit=7 at=(833,39) pos=(833,39)
+case sb-v-down-arrow
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,217) pos=(833,217)
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,217) pos=(833,217)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,217)
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0202
+  get scroll nc msg=0x00a2 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a2 hit=7 at=(833,217) pos=(833,217)
+case sb-v-page-down
+  recv scroll WM_NCHITTEST at=(833,159)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,159) pt=(833,159)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,159) pos=(833,159)
+  recv scroll WM_NCHITTEST at=(833,159)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,159) pt=(833,159)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,159) pos=(833,159)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,159)
+  recv scroll WM_NCHITTEST at=(833,159)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0202
+  get scroll nc msg=0x00a2 hit=7 at=(833,159) pt=(833,159)
+  recv scroll nc msg=0x00a2 hit=7 at=(833,159) pos=(833,159)
+case sb-v-down-arrow-hold
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,217) pos=(833,217)
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,217) pos=(833,217)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,217)
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0202
+  get scroll nc msg=0x00a2 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a2 hit=7 at=(833,217) pos=(833,217)
+case sb-v-thumb-drag
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,103)
+  recv scroll WM_NCHITTEST at=(833,123)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,123) pt=(833,123)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,123) pos=(833,123)
+  recv scroll WM_NCHITTEST at=(833,143)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,143) pt=(833,143)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,143) pos=(833,143)
+  recv scroll WM_NCHITTEST at=(833,143)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0202
+  get scroll nc msg=0x00a2 hit=7 at=(833,143) pt=(833,143)
+  recv scroll nc msg=0x00a2 hit=7 at=(833,143) pos=(833,143)
+case sb-v-down-arrow-away
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,217) pos=(833,217)
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,217) pos=(833,217)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,217)
+  recv scroll WM_NCHITTEST at=(683,217)
+  recv scroll WM_SETCURSOR w=scroll hit=1 msg=0x0200
+  get scroll msg=0x0200 w=0x1 client=(125,186) pt=(683,217)
+  recv scroll msg=0x0200 w=0x1 client=(125,186) pos=(683,217)
+  recv scroll WM_NCHITTEST at=(683,217)
+  recv scroll WM_SETCURSOR w=scroll hit=1 msg=0x0202
+  get scroll msg=0x0202 w=0x0 client=(125,186) pt=(683,217)
+  recv scroll msg=0x0202 w=0x0 client=(125,186) pos=(683,217)
+hscroll y=233 left=558 right=825 line=17 thumb=644..667
+case sb-h-left-arrow
+  recv scroll WM_NCHITTEST at=(566,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0200
+  get scroll nc msg=0x00a0 hit=6 at=(566,233) pt=(566,233)
+  recv scroll nc msg=0x00a0 hit=6 at=(566,233) pos=(566,233)
+  recv scroll WM_NCHITTEST at=(566,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0201
+  get scroll nc msg=0x00a1 hit=6 at=(566,233) pt=(566,233)
+  recv scroll nc msg=0x00a1 hit=6 at=(566,233) pos=(566,233)
+  recv scroll WM_SYSCOMMAND w=0xf086 at=(566,233)
+  recv scroll WM_NCHITTEST at=(566,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0202
+  get scroll nc msg=0x00a2 hit=6 at=(566,233) pt=(566,233)
+  recv scroll nc msg=0x00a2 hit=6 at=(566,233) pos=(566,233)
+case sb-h-right-arrow
+  recv scroll WM_NCHITTEST at=(817,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0200
+  get scroll nc msg=0x00a0 hit=6 at=(817,233) pt=(817,233)
+  recv scroll nc msg=0x00a0 hit=6 at=(817,233) pos=(817,233)
+  recv scroll WM_NCHITTEST at=(817,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0201
+  get scroll nc msg=0x00a1 hit=6 at=(817,233) pt=(817,233)
+  recv scroll nc msg=0x00a1 hit=6 at=(817,233) pos=(817,233)
+  recv scroll WM_SYSCOMMAND w=0xf086 at=(817,233)
+  recv scroll WM_NCHITTEST at=(817,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0202
+  get scroll nc msg=0x00a2 hit=6 at=(817,233) pt=(817,233)
+  recv scroll nc msg=0x00a2 hit=6 at=(817,233) pos=(817,233)
+case sb-h-page-right
+  recv scroll WM_NCHITTEST at=(737,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0200
+  get scroll nc msg=0x00a0 hit=6 at=(737,233) pt=(737,233)
+  recv scroll nc msg=0x00a0 hit=6 at=(737,233) pos=(737,233)
+  recv scroll WM_NCHITTEST at=(737,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0201
+  get scroll nc msg=0x00a1 hit=6 at=(737,233) pt=(737,233)
+  recv scroll nc msg=0x00a1 hit=6 at=(737,233) pos=(737,233)
+  recv scroll WM_SYSCOMMAND w=0xf086 at=(737,233)
+  recv scroll WM_NCHITTEST at=(737,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0202
+  get scroll nc msg=0x00a2 hit=6 at=(737,233) pt=(737,233)
+  recv scroll nc msg=0x00a2 hit=6 at=(737,233) pos=(737,233)
+scroll tracking: SC_VSCROLL / SC_HSCROLL go to DefWindowProc
+vscroll x=833 top=31 bottom=225 line=17 thumb=95..111
+case sb-v-up-arrow
+  recv scroll WM_NCHITTEST at=(833,39)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,39) pt=(833,39)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,39) pos=(833,39)
+  recv scroll WM_NCHITTEST at=(833,39)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,39) pt=(833,39)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,39) pos=(833,39)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,39)
+  recv scroll WM_VSCROLL code=0 pos=0 l=0 nPos=30 nTrackPos=0
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=0
+  recv scroll WM_NCHITTEST at=(833,39)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,39) pt=(833,39)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,39) pos=(833,39)
+case sb-v-down-arrow
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,217) pos=(833,217)
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,217) pos=(833,217)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,217)
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=0
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,217) pos=(833,217)
+case sb-v-page-down
+  recv scroll WM_NCHITTEST at=(833,159)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,159) pt=(833,159)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,159) pos=(833,159)
+  recv scroll WM_NCHITTEST at=(833,159)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,159) pt=(833,159)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,159) pos=(833,159)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,159)
+  recv scroll WM_VSCROLL code=3 pos=0 l=0 nPos=30 nTrackPos=0
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=0
+  recv scroll WM_NCHITTEST at=(833,159)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,159) pt=(833,159)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,159) pos=(833,159)
+case sb-v-down-arrow-hold
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,217) pos=(833,217)
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,217) pos=(833,217)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,217)
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=0
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,217) pos=(833,217)
+case sb-v-thumb-drag
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,103)
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30
+  recv scroll WM_CAPTURECHANGED new=scroll
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=42 l=0 nPos=30 nTrackPos=42
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=55 l=0 nPos=30 nTrackPos=55
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=4 pos=55 l=0 nPos=30 nTrackPos=55
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=55
+  recv scroll WM_NCHITTEST at=(833,143)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,143) pt=(833,143)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,143) pos=(833,143)
+case sb-v-down-arrow-away
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,217) pos=(833,217)
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,217) pos=(833,217)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,217)
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=0
+  recv scroll WM_NCHITTEST at=(683,217)
+  recv scroll WM_SETCURSOR w=scroll hit=1 msg=0x0200
+  get scroll msg=0x0200 w=0x0 client=(125,186) pt=(683,217)
+  recv scroll msg=0x0200 w=0x0 client=(125,186) pos=(683,217)
+hscroll y=233 left=558 right=825 line=17 thumb=644..667
+case sb-h-left-arrow
+  recv scroll WM_NCHITTEST at=(566,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0200
+  get scroll nc msg=0x00a0 hit=6 at=(566,233) pt=(566,233)
+  recv scroll nc msg=0x00a0 hit=6 at=(566,233) pos=(566,233)
+  recv scroll WM_NCHITTEST at=(566,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0201
+  get scroll nc msg=0x00a1 hit=6 at=(566,233) pt=(566,233)
+  recv scroll nc msg=0x00a1 hit=6 at=(566,233) pos=(566,233)
+  recv scroll WM_SYSCOMMAND w=0xf086 at=(566,233)
+  recv scroll WM_HSCROLL code=0 pos=0 l=0 nPos=30 nTrackPos=0
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_HSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=0
+  recv scroll WM_NCHITTEST at=(566,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0200
+  get scroll nc msg=0x00a0 hit=6 at=(566,233) pt=(566,233)
+  recv scroll nc msg=0x00a0 hit=6 at=(566,233) pos=(566,233)
+case sb-h-right-arrow
+  recv scroll WM_NCHITTEST at=(817,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0200
+  get scroll nc msg=0x00a0 hit=6 at=(817,233) pt=(817,233)
+  recv scroll nc msg=0x00a0 hit=6 at=(817,233) pos=(817,233)
+  recv scroll WM_NCHITTEST at=(817,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0201
+  get scroll nc msg=0x00a1 hit=6 at=(817,233) pt=(817,233)
+  recv scroll nc msg=0x00a1 hit=6 at=(817,233) pos=(817,233)
+  recv scroll WM_SYSCOMMAND w=0xf086 at=(817,233)
+  recv scroll WM_HSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_HSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=0
+  recv scroll WM_NCHITTEST at=(817,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0200
+  get scroll nc msg=0x00a0 hit=6 at=(817,233) pt=(817,233)
+  recv scroll nc msg=0x00a0 hit=6 at=(817,233) pos=(817,233)
+case sb-h-page-right
+  recv scroll WM_NCHITTEST at=(737,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0200
+  get scroll nc msg=0x00a0 hit=6 at=(737,233) pt=(737,233)
+  recv scroll nc msg=0x00a0 hit=6 at=(737,233) pos=(737,233)
+  recv scroll WM_NCHITTEST at=(737,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0201
+  get scroll nc msg=0x00a1 hit=6 at=(737,233) pt=(737,233)
+  recv scroll nc msg=0x00a1 hit=6 at=(737,233) pos=(737,233)
+  recv scroll WM_SYSCOMMAND w=0xf086 at=(737,233)
+  recv scroll WM_HSCROLL code=3 pos=0 l=0 nPos=30 nTrackPos=0
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_HSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=0
+  recv scroll WM_NCHITTEST at=(737,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0200
+  get scroll nc msg=0x00a0 hit=6 at=(737,233) pt=(737,233)
+  recv scroll nc msg=0x00a0 hit=6 at=(737,233) pos=(737,233)
+case leave-nc-caption-to-client
+  recv top WM_NCHITTEST at=(150,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 at=(150,15) pt=(150,15)
+  recv top nc msg=0x00a0 hit=2 at=(150,15) pos=(150,15)
+  track flags=0x12 -> 1
+  recv B WM_NCHITTEST at=(150,100)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0200
+  get B msg=0x0200 w=0x0 client=(82,29) pt=(150,100)
+  recv B msg=0x0200 w=0x0 client=(82,29) pos=(150,100)
+  get top msg=0x02a2 pt=(150,100)
+  recv top msg=0x02a2
+case leave-nc-caption-to-desktop
+  recv top WM_NCHITTEST at=(150,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 at=(150,15) pt=(150,15)
+  recv top nc msg=0x00a0 hit=2 at=(150,15) pos=(150,15)
+  track flags=0x12 -> 1
+  get top msg=0x02a2 pt=(-100,50)
+  recv top msg=0x02a2
+case leave-nc-armed-in-client
+  recv B WM_NCHITTEST at=(150,100)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0200
+  get B msg=0x0200 w=0x0 client=(82,29) pt=(150,100)
+  recv B msg=0x0200 w=0x0 client=(82,29) pos=(150,100)
+  track flags=0x12 -> 1
+  get B msg=0x02a2 pt=(150,100)
+  recv B msg=0x02a2
+  recv B WM_NCHITTEST at=(160,110)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0200
+  get B msg=0x0200 w=0x0 client=(92,39) pt=(160,110)
+  recv B msg=0x0200 w=0x0 client=(92,39) pos=(160,110)
+case leave-client-to-caption
+  recv B WM_NCHITTEST at=(150,100)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0200
+  get B msg=0x0200 w=0x0 client=(82,29) pt=(150,100)
+  recv B msg=0x0200 w=0x0 client=(82,29) pos=(150,100)
+  track flags=0x2 -> 1
+  recv top WM_NCHITTEST at=(150,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 at=(150,15) pt=(150,15)
+  recv top nc msg=0x00a0 hit=2 at=(150,15) pos=(150,15)
+  get B msg=0x02a3 pt=(150,15)
+  recv B msg=0x02a3
+case leave-nc-caption-to-border
+  recv top WM_NCHITTEST at=(150,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 at=(150,15) pt=(150,15)
+  recv top nc msg=0x00a0 hit=2 at=(150,15) pos=(150,15)
+  track flags=0x12 -> 1
+  recv top WM_NCHITTEST at=(1,100)
+  recv top WM_SETCURSOR w=top hit=10 msg=0x0200
+  get top nc msg=0x00a0 hit=10 at=(1,100) pt=(1,100)
+  recv top nc msg=0x00a0 hit=10 at=(1,100) pos=(1,100)
+  get top msg=0x02a2 pt=(-100,50)
+  recv top msg=0x02a2
+case leave-nc-caption-to-child
+  recv top WM_NCHITTEST at=(150,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 at=(150,15) pt=(150,15)
+  recv top nc msg=0x00a0 hit=2 at=(150,15) pos=(150,15)
+  track flags=0x12 -> 1
+  recv A WM_NCHITTEST at=(38,61)
+  recv A WM_SETCURSOR w=A hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=A hit=1 msg=0x0200
+  get A msg=0x0200 w=0x0 client=(10,10) pt=(38,61)
+  recv A msg=0x0200 w=0x0 client=(10,10) pos=(38,61)
+  get top msg=0x02a2 pt=(38,61)
+  recv top msg=0x02a2
+case hover-nc-caption
+  recv top WM_NCHITTEST at=(150,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 at=(150,15) pt=(150,15)
+  recv top nc msg=0x00a0 hit=2 at=(150,15) pos=(150,15)
+  track flags=0x11 -> 1
+  get top WM_NCMOUSEHOVER hit=2 at=(150,15)
+  recv top WM_NCMOUSEHOVER hit=2 at=(150,15)
+case query-nc
+  recv top WM_NCHITTEST at=(150,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 at=(150,15) pt=(150,15)
+  recv top nc msg=0x00a0 hit=2 at=(150,15) pos=(150,15)
+  track flags=0x12 -> 1
+  query -> 1 flags=0x40000000 hwnd=null
+case filter-caption-client-range
+  recv top WM_NCHITTEST at=(150,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 at=(150,15) pt=(150,15)
+  recv top nc msg=0x00a0 hit=2 at=(150,15) pos=(150,15)
+  recv top WM_NCHITTEST at=(153,15)
+  peek 0x0200..0x0200 -> 0
+  recv top WM_NCHITTEST at=(153,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  peek all -> 1 top msg=0x00a0 w=0x2
+case filter-caption-nc-range
+  recv top WM_NCHITTEST at=(150,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 at=(150,15) pt=(150,15)
+  recv top nc msg=0x00a0 hit=2 at=(150,15) pos=(150,15)
+  recv top WM_NCHITTEST at=(153,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  peek 0x00a0..0x00a0 -> 1 top msg=0x00a0 w=0x2
+  peek all -> 0
+case filter-client-nc-range
+  recv B WM_NCHITTEST at=(150,100)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0200
+  get B msg=0x0200 w=0x0 client=(82,29) pt=(150,100)
+  recv B msg=0x0200 w=0x0 client=(82,29) pos=(150,100)
+  recv B WM_NCHITTEST at=(153,100)
+  peek 0x00a0..0x00a0 -> 0
+  recv B WM_NCHITTEST at=(153,100)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0200
+  peek all -> 1 B msg=0x0200 w=0x0
+case filter-client-client-range
+  recv B WM_NCHITTEST at=(150,100)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0200
+  get B msg=0x0200 w=0x0 client=(82,29) pt=(150,100)
+  recv B msg=0x0200 w=0x0 client=(82,29) pos=(150,100)
+  recv B WM_NCHITTEST at=(153,100)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0200
+  peek 0x0200..0x0200 -> 1 B msg=0x0200 w=0x0
+  peek all -> 0
+case filter-caption-mousefirst-last
+  recv top WM_NCHITTEST at=(150,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 at=(150,15) pt=(150,15)
+  recv top nc msg=0x00a0 hit=2 at=(150,15) pos=(150,15)
+  recv top WM_NCHITTEST at=(153,15)
+  peek 0x0200..0x020e -> 0
+  recv top WM_NCHITTEST at=(153,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  peek all -> 1 top msg=0x00a0 w=0x2
+scroll geometry
+  thumb max=100 page=10 pos=0 -> 17..33 line=17 bar=194
+  thumb max=100 page=10 pos=30 -> 64..80 line=17 bar=194
+  thumb max=100 page=10 pos=91 -> 161..177 line=17 bar=194
+  thumb max=100 page=0 pos=0 -> 17..34 line=17 bar=194
+  thumb max=100 page=0 pos=50 -> 89..106 line=17 bar=194
+  thumb max=100 page=0 pos=100 -> 160..177 line=17 bar=194
+  thumb max=100 page=50 pos=25 -> 57..136 line=17 bar=194
+  thumb max=1000 page=1 pos=0 -> 17..25 line=17 bar=194
+  thumb max=1000 page=1 pos=500 -> 93..101 line=17 bar=194
+  thumb max=1000 page=1 pos=1000 -> 169..177 line=17 bar=194
+  thumb max=10 page=2 pos=5 -> 90..119 line=17 bar=194
+  thumb max=-5 page=0 pos=0 -> 16..33 line=17 bar=194
+scroll timing: vscroll x=833 top=31 bottom=225 line=17 thumb=95..111
+case sbt-v-down-arrow-hold
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,217) pos=(833,217)
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,217) pos=(833,217)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,217)
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=0
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=398
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=457
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=522
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=584
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=648
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=710
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=770
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=836
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=895
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=959
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=1023
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=1083
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=1147
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=0 t=1201
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,217) pos=(833,217)
+case sbt-v-page-down-hold
+  recv scroll WM_NCHITTEST at=(833,159)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,159) pt=(833,159)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,159) pos=(833,159)
+  recv scroll WM_NCHITTEST at=(833,159)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,159) pt=(833,159)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,159) pos=(833,159)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,159)
+  recv scroll WM_VSCROLL code=3 pos=0 l=0 nPos=30 nTrackPos=0 t=0
+  recv scroll WM_VSCROLL code=3 pos=0 l=0 nPos=30 nTrackPos=0 t=408
+  recv scroll WM_VSCROLL code=3 pos=0 l=0 nPos=30 nTrackPos=0 t=467
+  recv scroll WM_VSCROLL code=3 pos=0 l=0 nPos=30 nTrackPos=0 t=528
+  recv scroll WM_VSCROLL code=3 pos=0 l=0 nPos=30 nTrackPos=0 t=593
+  recv scroll WM_VSCROLL code=3 pos=0 l=0 nPos=30 nTrackPos=0 t=651
+  recv scroll WM_VSCROLL code=3 pos=0 l=0 nPos=30 nTrackPos=0 t=716
+  recv scroll WM_VSCROLL code=3 pos=0 l=0 nPos=30 nTrackPos=0 t=778
+  recv scroll WM_VSCROLL code=3 pos=0 l=0 nPos=30 nTrackPos=0 t=839
+  recv scroll WM_VSCROLL code=3 pos=0 l=0 nPos=30 nTrackPos=0 t=902
+  recv scroll WM_VSCROLL code=3 pos=0 l=0 nPos=30 nTrackPos=0 t=964
+  recv scroll WM_VSCROLL code=3 pos=0 l=0 nPos=30 nTrackPos=0 t=1026
+  recv scroll WM_VSCROLL code=3 pos=0 l=0 nPos=30 nTrackPos=0 t=1090
+  recv scroll WM_VSCROLL code=3 pos=0 l=0 nPos=30 nTrackPos=0 t=1153
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=0 t=1201
+  recv scroll WM_NCHITTEST at=(833,159)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,159) pt=(833,159)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,159) pos=(833,159)
+case sbt-v-down-arrow-away-back
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,217) pos=(833,217)
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,217) pos=(833,217)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,217)
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=0
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=412
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=469
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=1010
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=1066
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=1126
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=1190
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=1250
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=1315
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=1378
+  recv scroll WM_VSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0 t=1441
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=0 t=1503
+  recv scroll WM_NCHITTEST at=(833,217)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,217) pt=(833,217)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,217) pos=(833,217)
+case sbt-v-thumb-drag-away
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,103)
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30 t=0
+  recv scroll WM_CAPTURECHANGED new=scroll
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=42 l=0 nPos=30 nTrackPos=42 t=120
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30 t=213
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=42 l=0 nPos=30 nTrackPos=42 t=307
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30 t=432
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=4 pos=30 l=0 nPos=30 nTrackPos=30 t=503
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=30 t=503
+case sbt-v-thumb-sweep-left
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,103)
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30 t=0
+  recv scroll WM_CAPTURECHANGED new=scroll
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=42 l=0 nPos=30 nTrackPos=42 t=68
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30 t=943
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=4 pos=30 l=0 nPos=30 nTrackPos=30 t=1160
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=30 t=1160
+  recv scroll WM_NCHITTEST at=(633,123)
+  recv scroll WM_SETCURSOR w=scroll hit=1 msg=0x0200
+  get scroll msg=0x0200 w=0x0 client=(75,92) pt=(633,123)
+  recv scroll msg=0x0200 w=0x0 client=(75,92) pos=(633,123)
+case sbt-v-thumb-sweep-right
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,103)
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30 t=0
+  recv scroll WM_CAPTURECHANGED new=scroll
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=42 l=0 nPos=30 nTrackPos=42 t=84
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30 t=927
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=4 pos=30 l=0 nPos=30 nTrackPos=30 t=1159
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=30 t=1159
+case sbt-v-thumb-sweep-up
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,103)
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30 t=0
+  recv scroll WM_CAPTURECHANGED new=scroll
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=0 l=0 nPos=30 nTrackPos=0 t=68
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30 t=256
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=4 pos=30 l=0 nPos=30 nTrackPos=30 t=1158
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=30 t=1158
+case sbt-v-thumb-sweep-down
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,103)
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30 t=0
+  recv scroll WM_CAPTURECHANGED new=scroll
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=91 l=0 nPos=30 nTrackPos=91 t=83
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30 t=271
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=4 pos=30 l=0 nPos=30 nTrackPos=30 t=1159
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=30 t=1160
+case sbt-v-page-down-hold-apply
+  recv scroll WM_NCHITTEST at=(833,140)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,140) pt=(833,140)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,140) pos=(833,140)
+  recv scroll WM_NCHITTEST at=(833,140)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,140) pt=(833,140)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,140) pos=(833,140)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,140)
+  recv scroll WM_VSCROLL code=3 pos=0 l=0 nPos=0 nTrackPos=0 t=0
+  recv scroll WM_VSCROLL code=3 pos=0 l=0 nPos=10 nTrackPos=0 t=409
+  recv scroll WM_VSCROLL code=3 pos=0 l=0 nPos=20 nTrackPos=0 t=466
+  recv scroll WM_VSCROLL code=3 pos=0 l=0 nPos=30 nTrackPos=0 t=529
+  recv scroll WM_VSCROLL code=3 pos=0 l=0 nPos=40 nTrackPos=0 t=594
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=50 nTrackPos=0 t=1500
+  recv scroll WM_NCHITTEST at=(833,140)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,140) pt=(833,140)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,140) pos=(833,140)
+case track-state
+  recv top WM_NCHITTEST at=(150,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 at=(150,15) pt=(150,15)
+  recv top nc msg=0x00a0 hit=2 at=(150,15) pos=(150,15)
+  track-state query-empty -> 1 err=dead flags=0x0 hwnd=null dwell=0
+  track-state outside-client -> 1 err=dead flags=0x1 hwnd=top dwell=777
+  track-state query-after-client -> 1 err=dead flags=0x0 hwnd=null dwell=0
+  track-state arm-nc -> 1 err=dead flags=0x13 hwnd=top dwell=888
+  track-state query-nc -> 1 err=dead flags=0x13 hwnd=top dwell=888
+  track-state query-unknown-hwnd -> 1 err=dead flags=0x13 hwnd=top dwell=888
+  track-state cancel-nc-as-client -> 1 err=dead flags=0x80000001 hwnd=top dwell=777
+  track-state query-after-client-cancel -> 1 err=dead flags=0x13 hwnd=top dwell=888
+  track-state cancel-nc-hover -> 1 err=dead flags=0x80000011 hwnd=top dwell=777
+  track-state query-after-hover-cancel -> 1 err=dead flags=0x12 hwnd=top dwell=0
+  track-state cancel-nc-leave -> 1 err=dead flags=0x80000012 hwnd=top dwell=777
+  track-state query-after-leave-cancel -> 1 err=dead flags=0x0 hwnd=null dwell=0
+  track-state zero-flags -> 1 err=dead flags=0x0 hwnd=top dwell=777
+  track-state unknown-flag -> 0 err=3ec flags=0x20 hwnd=top dwell=777
+  track-state query-ignores-flags -> 1 err=dead flags=0x0 hwnd=null dwell=0
+  track-state nonclient-without-request -> 1 err=dead flags=0x10 hwnd=top dwell=777
+  track-state cancel-without-request -> 1 err=dead flags=0x80000000 hwnd=top dwell=777
+  track-state arm-default-hover -> 1 err=dead flags=0x11 hwnd=top dwell=4294967295
+  track-state query-default-hover -> 1 err=dead flags=0x11 hwnd=top dwell=400
+  track-state arm-zero-hover -> 1 err=dead flags=0x11 hwnd=top dwell=0
+  track-state query-zero-hover -> 1 err=dead flags=0x11 hwnd=top dwell=400
+  track-state cancel-hover-again -> 1 err=dead flags=0x80000011 hwnd=top dwell=0
+  track-state arm-other-thread-window -> 1 err=dead flags=0x2 hwnd=other dwell=0
+  track-state query-other-thread-window -> 1 err=dead flags=0x0 hwnd=null dwell=0
+scroll edge: x=833 top=31 bottom=225 thick=17
+case edge-left
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,103)
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30 t=0
+  recv scroll WM_CAPTURECHANGED new=scroll
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=42 l=0 nPos=30 nTrackPos=42 t=61
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30 t=498
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=4 pos=30 l=0 nPos=30 nTrackPos=30 t=854
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=30 t=855
+  recv scroll WM_NCHITTEST at=(683,123)
+  recv scroll WM_SETCURSOR w=scroll hit=1 msg=0x0200
+  get scroll msg=0x0200 w=0x0 client=(125,92) pt=(683,123)
+  recv scroll msg=0x0200 w=0x0 client=(125,92) pos=(683,123)
+case edge-right
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,103)
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30 t=0
+  recv scroll WM_CAPTURECHANGED new=scroll
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=42 l=0 nPos=30 nTrackPos=42 t=72
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30 t=509
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=4 pos=30 l=0 nPos=30 nTrackPos=30 t=854
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=30 t=854
+case edge-up
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,103)
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30 t=0
+  recv scroll WM_CAPTURECHANGED new=scroll
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=0 l=0 nPos=30 nTrackPos=0 t=70
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30 t=508
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=4 pos=30 l=0 nPos=30 nTrackPos=30 t=853
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=30 t=853
+case edge-down
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,103)
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30 t=0
+  recv scroll WM_CAPTURECHANGED new=scroll
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=91 l=0 nPos=30 nTrackPos=91 t=71
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30 t=446
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0200
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=4 pos=30 l=0 nPos=30 nTrackPos=30 t=855
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=30 t=855
+scroll edge RTL: left=575 right=842 y=233 line=0 thumb=69..92
+case edge-rtl-left-arrow
+  recv scroll WM_NCHITTEST at=(575,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0200
+  get scroll nc msg=0x00a0 hit=6 at=(575,233) pt=(575,233)
+  recv scroll nc msg=0x00a0 hit=6 at=(575,233) pos=(575,233)
+  recv scroll WM_NCHITTEST at=(575,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0201
+  get scroll nc msg=0x00a1 hit=6 at=(575,233) pt=(575,233)
+  recv scroll nc msg=0x00a1 hit=6 at=(575,233) pos=(575,233)
+  recv scroll WM_SYSCOMMAND w=0xf086 at=(575,233)
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_HSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=0
+  recv scroll WM_NCHITTEST at=(575,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0200
+  get scroll nc msg=0x00a0 hit=6 at=(575,233) pt=(575,233)
+  recv scroll nc msg=0x00a0 hit=6 at=(575,233) pos=(575,233)
+case edge-rtl-right-arrow
+  recv scroll WM_NCHITTEST at=(842,233)
+  recv scroll WM_SETCURSOR w=scroll hit=17 msg=0x0200
+  get scroll nc msg=0x00a0 hit=17 at=(842,233) pt=(842,233)
+  recv scroll nc msg=0x00a0 hit=17 at=(842,233) pos=(842,233)
+  recv scroll WM_NCHITTEST at=(842,233)
+  recv scroll WM_SETCURSOR w=scroll hit=17 msg=0x0201
+  get scroll nc msg=0x00a1 hit=17 at=(842,233) pt=(842,233)
+  recv scroll nc msg=0x00a1 hit=17 at=(842,233) pos=(842,233)
+  recv scroll WM_SYSCOMMAND w=0xf008 at=(842,233)
+  recv scroll WM_NCHITTEST at=(842,233)
+  recv scroll WM_SETCURSOR w=scroll hit=17 msg=0x0202
+  get scroll nc msg=0x00a2 hit=17 at=(842,233) pt=(842,233)
+  recv scroll nc msg=0x00a2 hit=17 at=(842,233) pos=(842,233)
+case cancel-arrow
+  recv scroll WM_NCHITTEST at=(833,39)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,39) pt=(833,39)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,39) pos=(833,39)
+  recv scroll WM_NCHITTEST at=(833,39)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,39) pt=(833,39)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,39) pos=(833,39)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,39)
+  recv scroll WM_VSCROLL code=0 pos=0 l=0 nPos=30 nTrackPos=0 t=0
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=0 t=150
+  recv scroll WM_NCHITTEST at=(833,39)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  msgfilter code=5 scroll msg=0x00a0
+  recv scroll nc msg=0x00a0 hit=7 at=(833,39) pos=(833,39)
+  recv scroll WM_NCHITTEST at=(833,39)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0202
+  get scroll nc msg=0x00a2 hit=7 at=(833,39) pt=(833,39)
+  recv scroll nc msg=0x00a2 hit=7 at=(833,39) pos=(833,39)
+case cancel-thumb
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  get scroll nc msg=0x00a0 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a0 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_NCHITTEST at=(833,103)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0201
+  get scroll nc msg=0x00a1 hit=7 at=(833,103) pt=(833,103)
+  recv scroll nc msg=0x00a1 hit=7 at=(833,103) pos=(833,103)
+  recv scroll WM_SYSCOMMAND w=0xf077 at=(833,103)
+  recv scroll WM_VSCROLL code=5 pos=30 l=0 nPos=30 nTrackPos=30 t=0
+  recv scroll WM_CAPTURECHANGED new=scroll
+  msgfilter code=5 scroll msg=0x0200
+  recv scroll WM_VSCROLL code=5 pos=42 l=0 nPos=30 nTrackPos=42 t=89
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_VSCROLL code=4 pos=30 l=0 nPos=30 nTrackPos=42 t=211
+  recv scroll WM_VSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=42 t=212
+  recv scroll WM_NCHITTEST at=(833,123)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0200
+  msgfilter code=5 scroll msg=0x00a0
+  recv scroll nc msg=0x00a0 hit=7 at=(833,123) pos=(833,123)
+  recv scroll WM_NCHITTEST at=(833,123)
+  recv scroll WM_SETCURSOR w=scroll hit=7 msg=0x0202
+  get scroll nc msg=0x00a2 hit=7 at=(833,123) pt=(833,123)
+  recv scroll nc msg=0x00a2 hit=7 at=(833,123) pos=(833,123)
+rtl left=575 right=842 y=233 line=0 thumb=69..92
+case fresh-rtl-h-left
+  recv scroll WM_NCHITTEST at=(583,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0200
+  get scroll nc msg=0x00a0 hit=6 at=(583,233) pt=(583,233)
+  recv scroll nc msg=0x00a0 hit=6 at=(583,233) pos=(583,233)
+  recv scroll WM_NCHITTEST at=(583,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0201
+  get scroll nc msg=0x00a1 hit=6 at=(583,233) pt=(583,233)
+  recv scroll nc msg=0x00a1 hit=6 at=(583,233) pos=(583,233)
+  recv scroll WM_SYSCOMMAND w=0xf086 at=(583,233)
+  recv scroll WM_HSCROLL code=1 pos=0 l=0 nPos=30 nTrackPos=0
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_HSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=0
+  recv scroll WM_NCHITTEST at=(583,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0200
+  get scroll nc msg=0x00a0 hit=6 at=(583,233) pt=(583,233)
+  recv scroll nc msg=0x00a0 hit=6 at=(583,233) pos=(583,233)
+  get foreign WM_TIMER id=0x1
+case fresh-rtl-h-right
+  recv scroll WM_NCHITTEST at=(834,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0200
+  get scroll nc msg=0x00a0 hit=6 at=(834,233) pt=(834,233)
+  recv scroll nc msg=0x00a0 hit=6 at=(834,233) pos=(834,233)
+  recv scroll WM_NCHITTEST at=(834,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0201
+  get scroll nc msg=0x00a1 hit=6 at=(834,233) pt=(834,233)
+  recv scroll nc msg=0x00a1 hit=6 at=(834,233) pos=(834,233)
+  recv scroll WM_SYSCOMMAND w=0xf086 at=(834,233)
+  recv scroll WM_HSCROLL code=0 pos=0 l=0 nPos=30 nTrackPos=0
+  msgfilter code=5 scroll msg=0x0202
+  recv scroll WM_CAPTURECHANGED new=null
+  recv scroll WM_HSCROLL code=8 pos=0 l=0 nPos=30 nTrackPos=0
+  recv scroll WM_NCHITTEST at=(834,233)
+  recv scroll WM_SETCURSOR w=scroll hit=6 msg=0x0200
+  get scroll nc msg=0x00a0 hit=6 at=(834,233) pt=(834,233)
+  recv scroll nc msg=0x00a0 hit=6 at=(834,233) pos=(834,233)
+capture refresh: low-level hook=1
+case cap-refresh-client
+  capture before=top at=(150,35)
+  recv top WM_CAPTURECHANGED new=null
+  capture after=null
+  recv top WM_NCHITTEST at=(150,35)
+  recv top WM_SETCURSOR w=top hit=1 msg=0x0200
+  get top msg=0x0200 w=0x0 client=(142,4) pt=(150,35)
+  recv top msg=0x0200 w=0x0 client=(142,4) pos=(150,35)
+case cap-refresh-caption
+  capture before=top at=(150,15)
+  recv top WM_CAPTURECHANGED new=null
+  capture after=null
+  recv top WM_NCHITTEST at=(150,15)
+  recv top WM_SETCURSOR w=top hit=2 msg=0x0200
+  get top nc msg=0x00a0 hit=2 at=(150,15) pt=(150,15)
+  recv top nc msg=0x00a0 hit=2 at=(150,15) pos=(150,15)
+case cap-refresh-child
+  capture before=top at=(150,100)
+  recv top WM_CAPTURECHANGED new=null
+  capture after=null
+  recv B WM_NCHITTEST at=(150,100)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0200
+  get B msg=0x0200 w=0x0 client=(82,29) pt=(150,100)
+  recv B msg=0x0200 w=0x0 client=(82,29) pos=(150,100)
+case cap-refresh-under
+  capture before=top at=(400,100)
+  recv top WM_CAPTURECHANGED new=null
+  capture after=null
+  recv under WM_NCHITTEST at=(400,100)
+  recv under WM_SETCURSOR w=under hit=1 msg=0x0200
+  get under msg=0x0200 w=0x0 client=(199,49) pt=(400,100)
+  recv under msg=0x0200 w=0x0 client=(199,49) pos=(400,100)
+case cap-refresh-other-thread
+  capture before=top at=(-50,150)
+  recv top WM_CAPTURECHANGED new=null
+  capture after=null
+  recv2 other WM_NCHITTEST at=(-50,150)
+  recv2 other WM_SETCURSOR w=other hit=1 msg=0x0200
+  get2 other msg=0x0200 w=0x0 client=(49,19) pt=(-50,150)
+  recv2 other msg=0x0200 w=0x0 client=(49,19) pos=(-50,150)
+case cap-refresh-desktop
+  capture before=top at=(-120,50)
+  recv top WM_CAPTURECHANGED new=null
+  capture after=null
+case cap-refresh-set-null
+  capture before=top at=(150,100)
+  recv top WM_CAPTURECHANGED new=null
+  capture after=null
+  recv B WM_NCHITTEST at=(150,100)
+  recv B WM_SETCURSOR w=B hit=1 msg=0x0200
+  recv top WM_SETCURSOR w=B hit=1 msg=0x0200
+  get B msg=0x0200 w=0x0 client=(82,29) pt=(150,100)
+  recv B msg=0x0200 w=0x0 client=(82,29) pos=(150,100)
+case cap-refresh-change
+  capture before=top at=(150,100)
+  recv top WM_CAPTURECHANGED new=A
+  capture after=A
+case cap-refresh-no-capture
+  capture before=null at=(150,35)
+  capture after=null
+case cap-refresh-acquire
+  capture before=null at=(150,35)
+  capture after=top
+done

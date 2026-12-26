@@ -53,6 +53,11 @@ targets:
             -o "${RESOURCES}/VitreoLauncher" \
             "${SRCROOT}/LauncherHelper/main.swift"
           chmod 755 "${RESOURCES}/VitreoLauncher"
+          # Compiled in a capsule when Mono is installed there
+          # (Services/MonoInstaller.swift).
+          rm -rf "${RESOURCES}/mono-webkit"
+          mkdir -p "${RESOURCES}/mono-webkit"
+          cp "${SRCROOT}"/../src/dotnet/mono-webkit/*.cs "${RESOURCES}/mono-webkit/"
     settings:
       base:
         INFOPLIST_GENERATION_MODE: GeneratedFile
@@ -80,7 +85,7 @@ targets:
         NSMicrophoneUsageDescription: "Windows applications run by Vitreo record from the microphone when they ask for audio input."
         # File association metadata. XcodeGen regenerates Info.plist from this
         # block, so it must stay equivalent to the fallback bundle produced by
-        # build.sh — both build paths register the same Finder behavior.
+        # build.sh -- both build paths register the same Finder behavior.
         # macOS invents a dyn.* identifier for .exe when no installed app
         # declares one, hence the imported declaration.
         UTImportedTypeDeclarations:

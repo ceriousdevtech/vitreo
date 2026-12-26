@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — compile_memory_ops' condition-code consumers: SETcc r/m8
+// Vitreo JIT -- compile_memory_ops' condition-code consumers: SETcc r/m8
 // for all 16 conditions, CMOVcc r32, r/m32 and CMOVcc r16, r/m16.
 //
 // One family of compile_memory_ops's opcode space, split out of
@@ -24,7 +24,7 @@ std::optional<bool> JitCompiler::compile_memory_ops_cond(
 
     switch (instr.opcode) {
 
-    // ---- SETcc — all 16 condition codes ----
+    // ---- SETcc -- all 16 condition codes ----
     case Opcode::SETO_RM8:   case Opcode::SETNO_RM8:
     case Opcode::SETB_RM8:   case Opcode::SETNB_RM8:
     case Opcode::SETZ_RM8:   case Opcode::SETNZ_RM8:
@@ -104,7 +104,7 @@ std::optional<bool> JitCompiler::compile_memory_ops_cond(
         }
         // Intel SDM Vol. 2 CMOVcc: dest := src if cc, else dest. EFLAGS
         // unchanged. ARM CSEL does not write NZCV, so a fused CMP's host
-        // flags stay live — do not SUBS/ANDS after that CMP.
+        // flags stay live -- do not SUBS/ANDS after that CMP.
         const int fac32 = fused_arm_cond(m_flags.incoming_nzcv, cond);
         const bool src_is_reg = is_register_operand(op1.type);
         if (fac32 >= 0 && src_is_reg) {
@@ -131,16 +131,16 @@ std::optional<bool> JitCompiler::compile_memory_ops_cond(
             emit(arm64::cset_w(REG_CALL_TMP, static_cast<u8>(fac32)));
         }
         if (src_is_reg) {
-            emit_load_gpr32(10, op1.reg);
+            emit_load_gpr32(kValueStage, op1.reg);
         } else {
             emit_compute_ea(REG_SCRATCH2, op1.mem, next_rip);
             emit_guest_load32(REG_SCRATCH0, REG_SCRATCH2);
-            emit(arm64::mov_w(10, REG_SCRATCH0));
+            emit(arm64::mov_w(kValueStage, REG_SCRATCH0));
         }
         if (fac32 >= 0) {
             emit_load_gpr32(REG_SCRATCH0, op0.reg);
             emit(arm64::cmp_w_imm(REG_CALL_TMP, 0));
-            emit(arm64::csel_w(REG_SCRATCH0, 10, REG_SCRATCH0, arm64::NE));
+            emit(arm64::csel_w(REG_SCRATCH0, kValueStage, REG_SCRATCH0, arm64::NE));
             emit_store_gpr32(REG_SCRATCH0, op0.reg);
             break;
         }
@@ -152,7 +152,7 @@ std::optional<bool> JitCompiler::compile_memory_ops_cond(
         // of branching -- one word more than the CBZ form, branchless, and
         // correct in both bitnesses (a 32-bit block re-storing the unchanged
         // value is a no-op).
-        emit(arm64::mov_w(REG_CALL_TMP, 10));
+        emit(arm64::mov_w(REG_CALL_TMP, kValueStage));
         emit_eval_lazy_condition(cond);
         emit_load_gpr32(REG_SCRATCH1, op0.reg);
         emit(arm64::cmp_w_imm(REG_SCRATCH0, 0));
@@ -221,20 +221,20 @@ std::optional<bool> JitCompiler::compile_memory_ops_cond(
             emit(arm64::cset_w(REG_CALL_TMP, static_cast<u8>(fac16)));
         }
         if (src16_is_reg) {
-            emit_load_gpr16(10, op1.reg);
+            emit_load_gpr16(kValueStage, op1.reg);
         } else {
             emit_compute_ea(REG_SCRATCH2, op1.mem, next_rip);
             emit_guest_load16(REG_SCRATCH0, REG_SCRATCH2);
-            emit(arm64::mov_w(10, REG_SCRATCH0));
+            emit(arm64::mov_w(kValueStage, REG_SCRATCH0));
         }
         if (fac16 >= 0) {
             emit_load_gpr16(REG_SCRATCH0, op0.reg);
             emit(arm64::cmp_w_imm(REG_CALL_TMP, 0));
-            emit(arm64::csel_w(REG_SCRATCH0, 10, REG_SCRATCH0, arm64::NE));
+            emit(arm64::csel_w(REG_SCRATCH0, kValueStage, REG_SCRATCH0, arm64::NE));
             emit_store_gpr16(REG_SCRATCH0, op0.reg);
             break;
         }
-        emit(arm64::mov_w(REG_CALL_TMP, 10));
+        emit(arm64::mov_w(REG_CALL_TMP, kValueStage));
         emit_eval_lazy_condition(cond);
         usize cbz_pos = m_code_buf.size();
         emit(0);

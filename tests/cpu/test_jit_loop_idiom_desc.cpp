@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// WS2: descriptor packing and the kill switch.
+// Descriptor packing and the kill switch.
 
 #include <gtest/gtest.h>
 

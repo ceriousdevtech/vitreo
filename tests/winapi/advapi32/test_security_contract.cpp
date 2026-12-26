@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 /// @file test_security_contract.cpp
 /// @brief advapi32 SID / token / ACL / named-security / credential contract
-///        tests (PEAK audit 08ab and missing exports, 2026-09-23).
+///        tests and the exports they use.
 ///
 /// Expected values are Windows 10 measurements from tools/oracle_probe/
 /// (advapi_token_probe, advapi_acl_probe, cred_privilege_probe .expected),
@@ -17,11 +17,11 @@
 #include "winapi/advapi32/security/credentials.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/heap.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/heap/heap.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 
 #include <cstdlib>
 #include <cstring>
@@ -225,9 +225,10 @@ TEST_F(SecurityContractTest, GetTokenInformationClassesMatchWindows) {
     EXPECT_EQ(get_last_error(), 24u);
     EXPECT_EQ(memory.read_u32(len).value(), 4u);
     EXPECT_EQ(gti(20, 4), 1u);
-    // An unsplit token has no linked token (linked_exact: 0x520).
-    EXPECT_EQ(gti(19, 8), 0u);
-    EXPECT_EQ(get_last_error(), 1312u);
+    // The capsule user's token is the limited half of a UAC split token, so
+    // TokenLinkedToken returns the full half (Learn TOKEN_LINKED_TOKEN). The
+    // probe's linked_exact (0x520) ran in an unsplit ssh token.
+    EXPECT_EQ(gti(19, 8), 1u);
     // TokenIntegrityLevel attributes 0x60 (integrity_attrs).
     ASSERT_EQ(gti(25, 256), 1u);
     EXPECT_EQ(memory.read_u32(buf + 8).value(), 0x60u);
@@ -324,6 +325,66 @@ TEST_F(SecurityContractTest, EtwStdcallByteCountsFollowEvntprov) {
     (void)memory.write_u64(kData, 0x1122334455667788ull);
     EXPECT_EQ(call("EventRegister", {0, 0, 0, kData}), error_codes::ERROR_INVALID_PARAMETER);
     EXPECT_EQ(memory.read_u64(kData).value(), 0x1122334455667788ull);
+}
+
+// PerfLib V2 consumer API with no registered counter set
+// (tests/oracle_data/perflib_v2_consumer_probe64.expected).
+TEST_F(SecurityContractTest, PerfQueryOverUnregisteredCounterSetsMatchesWindows) {
+    EXPECT_EQ(stdcall_bytes("PerfOpenQueryHandle"), 8u);
+    EXPECT_EQ(stdcall_bytes("PerfAddCounters"), 12u);
+    EXPECT_EQ(stdcall_bytes("PerfQueryCounterData"), 16u);
+    EXPECT_EQ(stdcall_bytes("PerfCloseQueryHandle"), 4u);
+    const GuestAddr out = kData, need = kData + 0x10, ids = kData + 0x100, buf = kData + 0x400;
+    EXPECT_EQ(call("PerfOpenQueryHandle", {0, 0}), 87u);
+    ASSERT_EQ(call("PerfOpenQueryHandle", {0, out}), 0u);
+    const u64 query = memory.read_u64(out).value();
+    ASSERT_NE(query, 0u);
+
+    // "empty": no identifier block applied yet.
+    (void)memory.write_u32(need, 0xdeadbeef);
+    (void)memory.write_u32(buf, 0xCCCCCCCC);
+    EXPECT_EQ(call("PerfQueryCounterData", {query, buf, 4096, need}), 14u);
+    EXPECT_EQ(memory.read_u32(need).value(), 0u);
+    EXPECT_EQ(memory.read_u32(buf).value(), 0xCCCCCC00u);
+    EXPECT_EQ(call("PerfQueryCounterData", {query, buf, 4096, 0}), 87u);
+
+    // Two 40-byte identifiers naming a counter set nobody registered.
+    for (u32 i = 0; i < 80; i += 4) (void)memory.write_u32(ids + i, 0);
+    for (u32 at : {0u, 40u}) {
+        (void)memory.write_u32(ids + at + 16, 0x7777);  // Status
+        (void)memory.write_u32(ids + at + 20, 40);      // Size
+        (void)memory.write_u32(ids + at + 24, 1);       // CounterId
+    }
+    (void)memory.write_u32(ids + 40 + 20, 8);  // "Add(valid, size 8)"
+    EXPECT_EQ(call("PerfAddCounters", {query, ids, 80}), 87u);
+    EXPECT_EQ(memory.read_u32(ids + 16).value(), 0x7777u);
+    (void)memory.write_u32(ids + 40 + 20, 40);
+    EXPECT_EQ(call("PerfAddCounters", {query, ids, 48}), 87u);  // truncated
+    EXPECT_EQ(call("PerfAddCounters", {query, 0, 0}), 87u);
+    EXPECT_EQ(call("PerfAddCounters", {0, ids, 80}), 87u);
+    ASSERT_EQ(call("PerfAddCounters", {query, ids, 80}), 0u);
+    EXPECT_EQ(memory.read_u32(ids + 16).value(), 4200u);  // ERROR_WMI_GUID_NOT_FOUND
+    EXPECT_EQ(memory.read_u32(ids + 56).value(), 4200u);
+    EXPECT_EQ(call("PerfDeleteCounters", {query, ids, 40}), 0u);
+    EXPECT_EQ(memory.read_u32(ids + 16).value(), 4200u);
+    EXPECT_EQ(call("PerfQueryCounterInfo", {query, 0, 0, need}), 0u);
+    EXPECT_EQ(memory.read_u32(need).value(), 0u);
+
+    // "after-unknown": a bare 48-byte PERF_DATA_HEADER.
+    EXPECT_EQ(call("PerfQueryCounterData", {query, 0, 0, need}), 8u);
+    EXPECT_EQ(memory.read_u32(need).value(), 48u);
+    EXPECT_EQ(call("PerfQueryCounterData", {query, buf, 8, need}), 8u);
+    (void)memory.write_u8(buf + 48, 0xCC);
+    ASSERT_EQ(call("PerfQueryCounterData", {query, buf, 4096, need}), 0u);
+    EXPECT_EQ(memory.read_u32(buf).value(), 48u);
+    EXPECT_EQ(memory.read_u32(buf + 4).value(), 0u);
+    EXPECT_NE(memory.read_u64(buf + 16).value(), 0u);  // PerfTime100NSec
+    EXPECT_EQ(memory.read_u64(buf + 24).value(), 10'000'000u);
+    EXPECT_GE(memory.read_u16(buf + 32).value(), 2024u);
+    EXPECT_EQ(memory.read_u8(buf + 48).value(), 0xCCu);
+
+    EXPECT_EQ(call("PerfCloseQueryHandle", {query}), 0u);
+    EXPECT_EQ(call("PerfCloseQueryHandle", {0}), 87u);
 }
 
 // ---------------------------------------------------------------------------
@@ -450,9 +511,13 @@ TEST_F(SecurityContractTest, GetEffectiveRightsFromAclRules) {
 // ---------------------------------------------------------------------------
 
 TEST_F(SecurityContractTest, NamedSecurityInfoSetsOnlyTheNamedParts) {
-    std::filesystem::create_directories(root / "dir");
-    std::ofstream(root / "dir" / "f.txt") << "x";
-    const GuestAddr path = wstr(kData + 0x100, u"C:\\dir\\f.txt");
+    // advapi_acl_probe ran in %TEMP%, under the profile root (named_sd
+    // default tree: SYSTEM, Administrators, user, OI|CI).
+    const auto temp = root / "Users" / "Default" / "AppData" / "Local" / "Temp" / "dir";
+    std::filesystem::create_directories(temp);
+    std::ofstream(temp / "f.txt") << "x";
+    const GuestAddr path = wstr(kData + 0x100,
+                                u"C:\\Users\\Default\\AppData\\Local\\Temp\\dir\\f.txt");
     const GuestAddr dacl_out = kData + 0x600, sd_out = kData + 0x608;
     const GuestAddr owner_out = kData + 0x610;
     auto get_dacl = [&](u32 info) -> std::pair<u32, u16> {
@@ -640,6 +705,7 @@ TEST_F(SecurityContractTest, EtwControlAndConsumerFailuresMatchWindows) {
 
 #include "capsule/registry/registry.hpp"
 #include "winapi/advapi32/registry/registry.hpp"
+#include "winapi/advapi32/security/security_internal.hpp"
 
 class RegKeySecurityTest : public ::testing::TestWithParam<bool> {
 protected:
@@ -686,7 +752,9 @@ protected:
         cpu.gpr.rsp = kStack + 0x800;
         usize i = 0;
         for (u64 a : args) {
-            if (x64()) {
+            if (x64() && i >= 4) {
+                (void)memory.write_u64(cpu.gpr.rsp + 0x28 + (i - 4) * 8, a);
+            } else if (x64()) {
                 (i == 0 ? cpu.gpr.rcx : i == 1 ? cpu.gpr.rdx : i == 2 ? cpu.gpr.r8 : cpu.gpr.r9) = a;
             } else {
                 (void)memory.write_u32(cpu.gpr.rsp + 4 + i * 4, static_cast<u32>(a));
@@ -782,6 +850,87 @@ TEST_P(RegKeySecurityTest, SetAppliesTheNamedPartsOfEitherLayout) {
     ASSERT_EQ(get(4, 4096), 0u);
     EXPECT_NE(memory.read_u16(kBuf + 2).value_or(0) & 0x0004, 0);
     EXPECT_EQ(memory.read_u32(kBuf + 16).value_or(1), 0u);
+}
+
+// Get/SetSecurityInfo through registry key handles, and the handle checks of
+// RegGet/SetKeySecurity: tools/oracle_probe/reg_handle_security_probe
+// {,.x86}.expected (elevated Windows 11, identical for x86 and x64).
+TEST_P(RegKeySecurityTest, SecurityInfoOnKeyHandlesReachesTheKey) {
+    add_object_security_exports(exports, stubs);
+    constexpr u32 kSeKernelObject = 6, kSeRegistryKey = 4, kSeRegistryWow6432Key = 12;
+    constexpr GuestAddr kDaclOut = kData + 0x3800, kSdOut = kData + 0x3810;
+    // A key of its own: descriptors live in a process-wide store, and
+    // RegOpenKeyEx refuses keys that carry one (open_unsupported).
+    const std::wstring path = x64() ? L"Software\\VitreoProbe\\handles64"
+                                    : L"Software\\VitreoProbe\\handles32";
+    ASSERT_EQ(reg.reg_create_key_ex_w(capsule::HKEY_CURRENT_USER, path, &key, nullptr), 0u);
+    auto open = [&](u32 sam) {
+        u64 h = 0;
+        EXPECT_EQ(reg.reg_open_key_ex_w(capsule::HKEY_CURRENT_USER, path, 0, sam, &h), 0u);
+        return h;
+    };
+    auto gsi = [&](u64 h, u32 type) {
+        set_last_error(0xABCD);
+        return call("GetSecurityInfo", {h, type, 4, 0, 0, kDaclOut, 0, kSdOut});
+    };
+    auto ssi = [&](u64 h, u32 type, u32 info, GuestAddr owner, GuestAddr dacl) {
+        set_last_error(0xABCD);
+        return call("SetSecurityInfo", {h, type, info, owner, 0, dacl, 0});
+    };
+    auto aces_via_key = [&]() -> int {
+        if (get(4, 4096) != 0u) return -1;
+        const u32 off = memory.read_u32(kBuf + 16).value_or(0);
+        return off == 0 ? -2 : memory.read_u16(kBuf + off + 4).value_or(0);
+    };
+    const u64 write = open(0x20006u);        // KEY_WRITE: no WRITE_DAC
+    const u64 setvalue = open(0x2u);         // KEY_SET_VALUE: no READ_CONTROL
+    const u64 readonly = open(0x20019u);     // KEY_READ
+    const u64 writedac = open(0x60000u);     // READ_CONTROL | WRITE_DAC
+
+    // SE_REGISTRY_KEY ignores the handle's access; the DACL set is the key's.
+    EXPECT_EQ(gsi(write, kSeRegistryKey), 0u);                 // create_write_wow32_new_get
+    EXPECT_EQ(get_last_error(), 0xABCDu);
+    EXPECT_NE(memory.read_u32(kSdOut).value_or(0), 0u);
+    EXPECT_EQ(ssi(write, kSeRegistryKey, 4, 0, kAcl), 0u);     // create_write_wow32_new_set
+    EXPECT_EQ(get_last_error(), 1008u);
+    // RegGetKeySecurity sees it: the explicit ACE first, then the four
+    // HKCU\\Software passes down, marked inherited (after_aclapi_b shape).
+    EXPECT_EQ(aces_via_key(), 5);
+    {
+        const GuestAddr dacl = kBuf + memory.read_u32(kBuf + 16).value_or(0);
+        EXPECT_EQ(memory.read_u8(dacl + 8 + 1).value_or(0xFF), 0u);          // explicit
+        EXPECT_EQ(memory.read_u8(dacl + 8 + 20 + 1).value_or(0) & 0x10, 0x10);  // INHERITED_ACE
+    }
+    EXPECT_EQ(gsi(setvalue, kSeRegistryKey), 0u);              // open_setvalue_get
+    EXPECT_EQ(ssi(setvalue, kSeRegistryKey, 4, 0, kAcl), 0u);  // open_setvalue_set
+    const std::vector<u8> me = stubs.principal().user;
+    (void)memory.write_bytes(kOwner + 0x40, me.data(), me.size());
+    EXPECT_EQ(ssi(readonly, kSeRegistryKey, 1, kOwner + 0x40, 0), 0u);  // open_read_set_owner
+
+    // WOW64 view types name keys by path only.
+    EXPECT_EQ(gsi(write, kSeRegistryWow6432Key), 87u);         // *_wow32_get
+    EXPECT_EQ(get_last_error(), 0xABCDu);
+    EXPECT_EQ(ssi(write, kSeRegistryWow6432Key, 4, 0, kAcl), 87u);  // *_wow32_set
+    EXPECT_EQ(get_last_error(), 0xABCDu);
+
+    // SE_KERNEL_OBJECT reaches the same descriptor but checks the handle.
+    EXPECT_EQ(gsi(write, kSeKernelObject), 0u);                // open_write_kobj_get
+    EXPECT_EQ(get_last_error(), 122u);
+    EXPECT_EQ(gsi(setvalue, kSeKernelObject), 5u);             // open_setvalue_kobj_get
+    EXPECT_EQ(get_last_error(), 5u);
+    EXPECT_EQ(ssi(write, kSeKernelObject, 4, 0, kAcl), 5u);    // open_write_kobj_set
+    EXPECT_EQ(get_last_error(), 5u);
+    EXPECT_EQ(ssi(writedac, kSeKernelObject, 4, 0, kAcl), 0u); // open_writedac_kobj_set
+    EXPECT_EQ(get_last_error(), 0xABCDu);
+
+    // RegGet/SetKeySecurity check the handle too.
+    (void)memory.write_u32(kSize, 4096);
+    EXPECT_EQ(call("RegGetKeySecurity", {setvalue, 4, kBuf, kSize}), 5u);  // open_setvalue_reg_get
+    (void)memory.write_u32(kSize, 4096);
+    EXPECT_EQ(call("RegGetKeySecurity", {write, 4, kBuf, kSize}), 0u);     // open_write_reg_get
+    EXPECT_EQ(call("RegSetKeySecurity", {write, 4, kBuf}), 5u);            // open_write_reg_set
+    EXPECT_EQ(call("RegSetKeySecurity", {readonly, 4, kBuf}), 5u);         // open_read_reg_set
+    EXPECT_EQ(call("RegSetKeySecurity", {writedac, 4, kBuf}), 0u);         // open_writedac_reg_set
 }
 
 INSTANTIATE_TEST_SUITE_P(Bitness, RegKeySecurityTest, ::testing::Values(false, true),

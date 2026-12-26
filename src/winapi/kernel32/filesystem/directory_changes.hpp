@@ -1,7 +1,7 @@
 #pragma once
 /// @file directory_changes.hpp
-/// @brief ReadDirectoryChangesW: per-directory-handle change tracking over
-///        macOS FSEvents (file-level events).
+/// @brief ReadDirectoryChangesW and FindFirstChangeNotification: directory
+///        change tracking over macOS FSEvents (file-level events).
 ///
 /// Contract: Microsoft Learn (ReadDirectoryChangesW, FILE_NOTIFY_INFORMATION)
 /// plus tools/oracle_probe/read_dir_changes_probe{32,64}.expected (x86 = x64):
@@ -19,6 +19,7 @@
 ///     closing the handle completes it with STATUS_NOTIFY_CLEANUP (0x10B), 0
 ///     bytes.
 
+#include "winapi/system/ntdll/io/thread_io_pending.hpp"
 #include <vitreo/common.hpp>
 
 #include <condition_variable>
@@ -34,7 +35,7 @@ namespace vitreo {
 class GuestMemory;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 namespace dirchange {
 
@@ -104,6 +105,9 @@ public:
         GuestAddr routine = 0;
         u32 thread_id = 0;
         bool is_64bit = true;
+        /// GetThreadIOPendingFlag: thread_id has I/O pending while the
+        /// request (or a copy of it) is outstanding.
+        ntdll::IoPendingToken pending_mark;
     };
 
     DirectoryChangeService(GuestMemory& memory, Completion completion);
@@ -126,8 +130,27 @@ public:
     /// Feed host events as the FSEvents stream would (tests).
     void deliver(u32 handle, const std::vector<dirchange::HostEvent>& events);
 
+    /// FindFirstChangeNotification: a waitable handle @p key that is signalled
+    /// by the first change matching @p filter / @p subtree (the same
+    /// translation as ReadDirectoryChangesW). @p set(true) signals the handle,
+    /// @p set(false) resets it; it runs under the subscription's lock and
+    /// never after unsubscribe returns. False when host tracking could not
+    /// start.
+    [[nodiscard]] bool subscribe(u32 key, const std::string& host_directory, bool subtree,
+                                 u32 filter, std::function<void(bool)> set);
+    /// FindNextChangeNotification: a change since the last signal signals the
+    /// handle at once; otherwise it is reset until the next change. False for
+    /// an unknown @p key.
+    [[nodiscard]] bool rearm(u32 key);
+    /// FindCloseChangeNotification: stop tracking @p key.
+    void unsubscribe(u32 key);
+    /// Feed host events to subscription @p key as its FSEvents stream would
+    /// (tests).
+    void deliver_notification(u32 key, const std::vector<dirchange::HostEvent>& events);
+
 private:
     struct Watch;
+    struct Subscription;
     std::shared_ptr<Watch> watch_for(const Request& request, bool& created);
     bool ensure_stream(const std::shared_ptr<Watch>& watch);
     void pump(const std::shared_ptr<Watch>& watch);
@@ -136,6 +159,7 @@ private:
     Completion m_completion;
     std::mutex m_mutex;
     std::map<u32, std::shared_ptr<Watch>> m_watches;
+    std::map<u32, std::shared_ptr<Subscription>> m_subscriptions;
 };
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::kernel32

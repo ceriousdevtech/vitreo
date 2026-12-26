@@ -25,6 +25,8 @@ namespace vitreo::cpu::jit {
 
 extern "C" void jit_atomic_xchg64(CpuState* cpu, GuestMemory* mem,
                                     u64 addr, u32 reg_idx) {
+    if (jit_exchange_rewrites_code(cpu, mem, addr, 8)) return;
+    const ExchangeBesideCode report(mem, addr, 8);
     // A locked RMW is a store. The host-pointer fast path below writes
     // straight through the mapping and never reaches GuestMemory, so
     // nothing else marks the page. Record it up front and
@@ -265,14 +267,14 @@ extern "C" void jit_lock_inc64(CpuState* cpu, GuestMemory* mem, u64 addr) {
         }
         const u64 val = result.value();
         const u64 incremented = val + 1ull;
-        cpu->materialize_lazy_flags();
-        const bool saved_cf = cpu->flags.cf();
-        cpu->flags.update_flags_add(val, 1ull, incremented);
-        cpu->flags.set_cf(saved_cf);
         if (mem->write_u64(addr, incremented).is_err()) {
             jit_lock_raise_av(cpu, addr, true);
             return;
         }
+        cpu->materialize_lazy_flags();
+        const bool saved_cf = cpu->flags.cf();
+        cpu->flags.update_flags_add(val, 1ull, incremented);
+        cpu->flags.set_cf(saved_cf);
         cpu->set_flag_op(CpuState::FlagOp::None);
         return;
     }
@@ -306,14 +308,14 @@ extern "C" void jit_lock_dec64(CpuState* cpu, GuestMemory* mem, u64 addr) {
         }
         const u64 val = result.value();
         const u64 decremented = val - 1ull;
-        cpu->materialize_lazy_flags();
-        const bool saved_cf = cpu->flags.cf();
-        cpu->flags.update_flags_sub(val, 1ull, decremented);
-        cpu->flags.set_cf(saved_cf);
         if (mem->write_u64(addr, decremented).is_err()) {
             jit_lock_raise_av(cpu, addr, true);
             return;
         }
+        cpu->materialize_lazy_flags();
+        const bool saved_cf = cpu->flags.cf();
+        cpu->flags.update_flags_sub(val, 1ull, decremented);
+        cpu->flags.set_cf(saved_cf);
         cpu->set_flag_op(CpuState::FlagOp::None);
         return;
     }

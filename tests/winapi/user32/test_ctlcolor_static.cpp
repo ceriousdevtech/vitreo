@@ -14,7 +14,7 @@
 #include <winapi/user32/messages/message_send.hpp>
 #include <winapi/user32/classes/window_class.hpp>
 #include <winapi/graphics/gdi32/gdi32.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <windowing/model/hwnd_manager.hpp>
 #include <windowing/messages/message_queue.hpp>
 #include <windowing/cocoa/cocoa_bridge.hpp>
@@ -52,6 +52,10 @@ protected:
         mgr_->set_message_send_manager(msgsend_.get());
         mgr_->set_painting_manager(&paint_);
         mgr_->set_gdi_manager(&gdi_);
+        // As in the runtime, the class procedures draw with GDI through the
+        // same painting and GDI managers.
+        msgsend_->set_painting_manager(&paint_);
+        msgsend_->set_gdi_manager(&gdi_);
         msgsend_->set_wndproc_callback([this](HWND hwnd, u32 msg, u64 wParam, u64 lParam, u64) -> u64 {
             if (msg < 0x0132 || msg > 0x0138) return 0;  // WM_CTLCOLOR*
             seen_msg_ = msg;
@@ -243,6 +247,13 @@ TEST_P(CtlColorStaticTest, EditAndListBoxAskWithTheirOwnMessages) {
         ASSERT_EQ(calls_, 1) << std::hex << row.message;
         EXPECT_EQ(seen_msg_, row.message);
         EXPECT_EQ(seen_control_, static_cast<u64>(control));
+        // The LISTBOX class procedure paints its rows with GDI
+        // (control_owner_draw_list.cpp): it asks with WM_CTLCOLORLISTBOX on
+        // the paint DC and fills with the brush; no native view takes colours.
+        if (row.atom == kAtomListBox) {
+            EXPECT_NE(seen_dc_, 0u);
+            continue;
+        }
         u32 text = 0;
         std::optional<u32> fill;
         ASSERT_TRUE(bridge_.native_label_colors(control, &text, &fill)) << std::hex << row.message;

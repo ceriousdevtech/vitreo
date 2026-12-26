@@ -26,11 +26,9 @@ class Vfs;
 }
 
 #include "winapi/graphics/dwrite/dwrite_text_contract.inc"
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
-class GdiManager;
+namespace vitreo::winapi::inline dwrite {
 
 // Unsupported HRESULT-returning COM methods still require their exact x86
 // stdcall footprint. Keep export creation and DLL-registry wiring driven by
@@ -120,6 +118,26 @@ public:
         GuestAddr face_get_glyph_count{0};
         GuestAddr face_get_design_glyph_metrics{0};
         GuestAddr face_get_gdi_compatible_glyph_metrics{0};
+        GuestAddr face_get_gdi_compatible_glyph_advances{0};
+        GuestAddr face_get_gdi_compatible_metrics{0};
+        GuestAddr face_get_gdi_compatible_metrics1{0};
+        GuestAddr font_get_informational_strings{0};
+        GuestAddr create_font_face{0};
+        GuestAddr face_get_font_axis_value_count{0};
+        GuestAddr face_get_font_axis_values{0};
+        GuestAddr face_has_variations{0};
+        GuestAddr face_get_font_resource{0};
+        GuestAddr resource_get_font_file{0};
+        GuestAddr resource_get_font_face_index{0};
+        GuestAddr resource_get_font_axis_count{0};
+        GuestAddr resource_get_default_font_axis_values{0};
+        GuestAddr resource_get_font_axis_ranges{0};
+        GuestAddr resource_get_font_axis_attributes{0};
+        GuestAddr resource_get_axis_names{0};
+        GuestAddr resource_get_axis_value_name_count{0};
+        GuestAddr resource_get_axis_value_names{0};
+        GuestAddr resource_create_font_face{0};
+
         GuestAddr face_get_glyph_indices{0};
         GuestAddr face_try_get_font_table{0};
         GuestAddr face_release_font_table{0};
@@ -199,7 +217,7 @@ public:
     // DirectWrite shared-factory objects are callable from multiple guest
     // threads. Keep the manager's shared COM object/cache state coherent while
     // still permitting same-thread re-entry through guest callbacks.
-    void invoke_serialized(const ApiHandler& handler, Marshaler& m);
+    void invoke_serialized(HostCall handler, Marshaler& m);
 
     void impl_DWriteCreateFactory(Marshaler& m);
     void impl_QueryInterface(Marshaler& m);
@@ -226,7 +244,7 @@ public:
     void impl_GdiConvertFontFaceToLogfont(Marshaler& m);
     void impl_GdiCreateFontFaceFromHdc(Marshaler& m);
     void impl_CreateGlyphRunAnalysis(Marshaler& m);
-    /// IDWriteFactory2::CreateGlyphRunAnalysis (dwrite_2.h) — same object,
+    /// IDWriteFactory2::CreateGlyphRunAnalysis (dwrite_2.h) -- same object,
     /// no pixelsPerDip, plus gridFitMode / antialiasMode.
     void impl_CreateGlyphRunAnalysis2(Marshaler& m);
     void impl_AnalysisGetAlphaTextureBounds(Marshaler& m);
@@ -291,6 +309,26 @@ public:
     void impl_FaceGetGlyphCount(Marshaler& m);
     void impl_FaceGetDesignGlyphMetrics(Marshaler& m);
     void impl_FaceGetGdiCompatibleGlyphMetrics(Marshaler& m);
+    void impl_FaceGetGdiCompatibleGlyphAdvances(Marshaler& m);
+    void impl_FaceGetGdiCompatibleMetrics(Marshaler& m);
+    void impl_FaceGetGdiCompatibleMetrics1(Marshaler& m);
+    void impl_FontGetInformationalStrings(Marshaler& m);
+    void impl_CreateFontFace(Marshaler& m);
+    void impl_FaceGetFontAxisValueCount(Marshaler& m);
+    void impl_FaceGetFontAxisValues(Marshaler& m);
+    void impl_FaceHasVariations(Marshaler& m);
+    void impl_FaceGetFontResource(Marshaler& m);
+    void impl_ResourceGetFontFile(Marshaler& m);
+    void impl_ResourceGetFontFaceIndex(Marshaler& m);
+    void impl_ResourceGetFontAxisCount(Marshaler& m);
+    void impl_ResourceGetDefaultFontAxisValues(Marshaler& m);
+    void impl_ResourceGetFontAxisRanges(Marshaler& m);
+    void impl_ResourceGetFontAxisAttributes(Marshaler& m);
+    void impl_ResourceGetAxisNames(Marshaler& m);
+    void impl_ResourceGetAxisValueNameCount(Marshaler& m);
+    void impl_ResourceGetAxisValueNames(Marshaler& m);
+    void impl_ResourceCreateFontFace(Marshaler& m);
+
     void impl_FaceGetGlyphIndices(Marshaler& m);
     void impl_FaceTryGetFontTable(Marshaler& m);
     void impl_FaceReleaseFontTable(Marshaler& m);
@@ -388,7 +426,6 @@ private:
     /// CreateGlyphRunAnalysis; @p factory2_form selects the argument layout.
     void create_glyph_run_analysis(Marshaler& m, bool factory2_form);
 
-
     enum class ObjectType {
         Factory,
         FontCollection,
@@ -412,7 +449,16 @@ private:
         TextFormat,
         TextLayout,
         TrimmingSign,
+        FontResource,
     };
+
+    /// GetGdiCompatibleMetrics: DWRITE_FONT_METRICS, or DWRITE_FONT_METRICS1
+    /// when @p metrics1 (dwrite_gdi_metrics.cpp).
+    void gdi_compatible_metrics(Marshaler& m, bool metrics1);
+    /// GetInformationalStrings on an object of type @p owner.
+    void informational_strings(Marshaler& m, ObjectType owner);
+    /// The name-table strings of @p name_id, one (locale, value) per language.
+    std::vector<std::pair<std::u16string, std::u16string>> name_entries(const dwrite::MatchedFont& font, u16 name_id);
 
     using ParsedFonts = std::shared_ptr<const std::vector<dwrite::MatchedFont>>;
     using CollectionFamilies =
@@ -430,6 +476,9 @@ private:
         bool ignore_user_override{false};
         std::u16string locale;
         std::u16string localized_value;
+        /// LocalizedStrings with more than the single en-us entry
+        /// (informational strings): (locale, value) in index order.
+        std::vector<std::pair<std::u16string, std::u16string>> localized_entries;
         std::u16string local_font_path;
         GuestAddr key_address{0};
         u32 key_size{0};
@@ -496,6 +545,16 @@ private:
     [[nodiscard]] GuestAddr create_text_object(ObjectType type, std::shared_ptr<TextState> state);
 
     [[nodiscard]] bool ensure_storage();
+    // ensure_storage phases: map the guest region, then fill each vtable.
+    [[nodiscard]] bool map_storage_region();
+    [[nodiscard]] bool install_storage_method(
+        const char* interface_name, GuestAddr vtable, u32 slot,
+        GuestAddr thunk, usize pointer_size);
+    [[nodiscard]] bool install_factory_storage_methods(usize pointer_size);
+    [[nodiscard]] bool install_font_model_storage_methods(usize pointer_size);
+    [[nodiscard]] bool install_font_face_storage_methods(usize pointer_size);
+    [[nodiscard]] bool install_auxiliary_storage_methods(usize pointer_size);
+    [[nodiscard]] bool install_text_storage_methods(usize pointer_size);
     [[nodiscard]] GuestAddr create_factory();
     [[nodiscard]] GuestAddr create_object(
         ObjectType type, usize family_index = 0,
@@ -541,6 +600,13 @@ private:
         const Object& file, GuestAddr scratch_address);
     void remember_font_file(std::string key, std::shared_ptr<const std::vector<u8>> bytes,
                             ParsedFonts fonts, u64 file_size, u64 last_write_time);
+    /// impl_CreateCustomFontCollection's enumeration of @p enumerator's
+    /// files into @p fonts, counting them in @p file_count; returns the
+    /// HRESULT that ended it (dwrite_collection.cpp).
+    [[nodiscard]] u32 load_custom_collection_files(
+        GuestAddr self, GuestAddr enumerator, GuestAddr scratch_address,
+        GuestAddr has_current_out, GuestAddr file_out,
+        std::vector<dwrite::MatchedFont>& fonts, u32& file_count);
     /// Shared read-only guest mapping of a local font file's bytes for
     /// IDWriteLocalFontFileLoader streams; 0 on failure.
     [[nodiscard]] GuestAddr acquire_stream_mapping(
@@ -643,6 +709,7 @@ private:
     GuestAddr m_text_analyzer_vtable{0};
     GuestAddr m_gdi_interop_vtable{0};
     GuestAddr m_glyph_run_analysis_vtable{0};
+    GuestAddr m_font_resource_vtable{0};
     GuestAddr m_text_format_vtable{0};
     GuestAddr m_text_layout_vtable{0};
     GuestAddr m_trimming_sign_vtable{0};
@@ -663,4 +730,4 @@ private:
 
 [[nodiscard]] DllExports create_dwrite_thunks(DWriteManager& manager);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dwrite

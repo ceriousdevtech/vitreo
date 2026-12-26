@@ -1,0 +1,28 @@
+# winoracle, Windows 10.0.26200, i9-12900KF, 2026-11-20.
+# tools/oracle_probe/volume_guid_probe.c, MinGW -O0 -static.
+# PE32 and PE32+ emitted identical rows.
+mount_empty W ok=0 err=123 first=0000 A ok=0 err=123 first=23
+mount_drive_no_slash W ok=0 err=123 first=0000 A ok=0 err=123 first=23
+mount_subdir W ok=0 err=123 first=0000 A ok=0 err=123 first=23
+mount_subdir_slash W ok=0 err=4390 first=0000 A ok=0 err=4390 first=23
+mount_unmounted_drive W ok=0 err=2 first=0000 A ok=0 err=2 first=23
+mount_bad_drive W ok=0 err=2 first=0000 A ok=0 err=2 first=23
+mount_unknown_guid W ok=0 err=3 first=0000 A ok=0 err=3 first=23
+mount_short W ok=0 err=206 first=0000 A ok=0 err=206 first=23
+mount_zero W ok=0 err=87 first=2323 A ok=0 err=87 first=23
+paths_0 W ok=0 err=234 need=5 out=2323,2323,2323,2323,2323 A ok=0 err=234 need=10 out=23,23,23,23,23
+paths_1 W ok=0 err=234 need=5 out=0043,2323,2323,2323,2323 A ok=0 err=234 need=10 out=00,23,23,23,23
+paths_2 W ok=0 err=234 need=5 out=0043,003a,2323,2323,2323 A ok=0 err=234 need=10 out=43,00,23,23,23
+paths_3 W ok=0 err=234 need=6 out=0043,003a,005c,2323,2323 A ok=0 err=234 need=12 out=43,3a,00,23,23
+paths_4 W ok=0 err=234 need=5 out=0043,003a,005c,0000,2323 A ok=0 err=234 need=10 out=43,3a,5c,00,23
+paths_5 W ok=1 err=234 need=5 out=0043,003a,005c,0000,0000 A ok=1 err=234 need=4 out=43,3a,5c,00,00
+paths_6 W ok=1 err=234 need=5 out=0043,003a,005c,0000,0000 A ok=1 err=234 need=5 out=43,3a,5c,00,00
+paths_64 W ok=1 err=234 need=5 out=0043,003a,005c,0000,0000 A ok=1 err=234 need=5 out=43,3a,5c,00,00
+next_short W ok=0 err=206 first=2323 retry=1 same_second=1 A ok=0 err=206 first=23 retry=1 same_second=1
+open_unknown_root W ok=0 err=3 A ok=0 err=3
+open_unknown_child W ok=0 err=3 A ok=0 err=3
+open_unknown_device W ok=0 err=2 A ok=0 err=2
+type_guid_root W type=3 err=324478056 A type=3 err=324478056
+type_guid_subdir W type=3 err=4390 A type=3 err=4390
+type_guid_no_slash W type=1 err=324478056 A type=1 err=324478056
+type_unknown_guid W type=1 err=324478056 A type=1 err=324478056

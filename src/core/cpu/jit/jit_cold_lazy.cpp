@@ -5,16 +5,15 @@
 /// @brief Lazy cold memory slow paths (JitCompiler::cold_lazy_enabled).
 ///
 /// Most linear64 memory sites never take their slow path, yet the eager
-/// stub (entry, helper call, raise check, the range / crossing / lean
+/// stub (entry, helper call, raise check, the range / crossing
 /// variants) was ~60% of an x64 block's bytes. A lazy site instead carries a
 /// one-word slot and a four-word record (linear_fault.hpp, ColdLazyRecord).
 /// Its first take enters vitreo_jit_cold_lazy_trampoline, which saves the
 /// whole register file and calls JitCompiler::cold_lazy_take:
 ///
 ///   1. cold_lazy_emit runs the ordinary cold-stub flush for that one site,
-///      as if the stub were placed at its final address, so the words are
-///      the eager stub's, variants included;
-///   2. the words go to the far-branch island of the slot's own chunk, so
+///      including the eager range and crossing variants;
+///   2. external branches are relocated for the slot's own chunk island, so
 ///      the stub is reachable by B and dies with the block;
 ///   3. the stub is published as an interval of the owning instruction (its
 ///      RIP, pins and flag-recovery descriptor), which is what attributes a
@@ -25,10 +24,13 @@
 /// A take that cannot materialize (island full, chunk retired) leaves the
 /// block through its raise exit at the instruction with pending_raise
 /// inactive, and execute() interprets that instruction: the state a raise
-/// there leaves is exactly the state before the instruction.
+/// there leaves is exactly the state before the instruction, once the XMM
+/// registers held only in V registers are stored (the stub's own first act).
 
 #include <set>
+#include "core/sync/striped_rwlock.hpp"
 #include "jit_compiler.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 #include "jit_code_arena.hpp"
 #include "jit_emit_internal.hpp"
 #include "jit_helpers.hpp"
@@ -42,6 +44,7 @@
 #include <cstring>
 #include <mutex>
 #include <shared_mutex>
+#include <utility>
 #include <libkern/OSCacheControl.h>
 #include <pthread.h>
 
@@ -73,6 +76,7 @@ std::mutex& cold_lazy_mutex() {
 
 // Register save area of vitreo_jit_cold_lazy_trampoline, in u64 words.
 constexpr u32 kFrameNzcv = 31;
+constexpr u32 kFrameQ16 = 528 / sizeof(u64);
 constexpr u32 kFrameBytes = 784;
 static_assert(kFrameBytes % 16 == 0, "AArch64 SP alignment");
 
@@ -89,16 +93,36 @@ static_assert(kFrameBytes % 16 == 0, "AArch64 SP alignment");
                       : JIT_CTX_OFF_READ64;
 }
 
-[[nodiscard]] bool b_target(const u32* at, u32 w, uintptr_t& to) noexcept {
+[[nodiscard]] bool b_target(uintptr_t at, u32 w, uintptr_t& to) noexcept {
     if ((w & 0xFC000000u) != 0x14000000u) return false;
     const i64 words = static_cast<i32>(w << 6) >> 6;
-    to = reinterpret_cast<uintptr_t>(at) + static_cast<uintptr_t>(words * 4);
+    to = at + static_cast<uintptr_t>(words * 4);
     return true;
 }
 
 [[nodiscard]] bool b_reaches(uintptr_t from, uintptr_t to) noexcept {
     const i64 bytes = static_cast<i64>(to - from);
     return bytes >= -(i64{1} << 27) && bytes < (i64{1} << 27);
+}
+
+// Lazy scalar stubs leave through B to the hot return, the mixed guard
+// or the raise entry (via a local veneer). Conditional branches stay
+// inside the stub, and helper calls are indirect. Keep local displacements
+// unchanged. Failure discards the unpublished buffer and takes the same
+// side exit as a reach failure during emission.
+[[nodiscard]] bool place_lazy_stub(std::vector<u32>& words, uintptr_t origin,
+                                   uintptr_t base) noexcept {
+    const usize bytes = words.size() * sizeof(u32);
+    for (usize i = 0; i < words.size(); ++i) {
+        const usize offset = i * sizeof(u32);
+        uintptr_t target = 0;
+        if (!b_target(origin + offset, words[i], target) ||
+            target - origin < bytes) continue;
+        const uintptr_t pc = base + offset;
+        if (!b_reaches(pc, target)) return false;
+        words[i] = arm64::b_imm(static_cast<i32>(static_cast<i64>(target - pc)));
+    }
+    return true;
 }
 
 // CAS @p word from `B slot` to `B to`, if it still is the former. Caller
@@ -125,14 +149,57 @@ namespace {
 // of a CEF guest (the top JIT mutex wait in a Spotify cold-start sample).
 // Leaked on purpose: guest threads still compile while static destructors
 // run at process exit, and a destroyed lock throws from under them.
-std::shared_mutex& g_cold_eager_mu = *new std::shared_mutex();
+// libc++'s std::shared_mutex takes a plain mutex for each shared hold too, and
+// every block a thread adopts asks here: with twenty threads entering new code
+// at once they slept in line for it.
+StripedRwLock& g_cold_eager_mu = *new StripedRwLock();
 std::set<GuestAddr>& g_cold_eager_rips = *new std::set<GuestAddr>();
 std::atomic<bool> g_cold_eager_any{false};
 std::atomic<u64> g_cold_eager_withdrawn{0};
+// Instruction RIPs whose lazy site took an ordinary access to a mixed host
+// page while their block was still counting entries towards its tier
+// decision. Such a block is not recompiled for the take: its next compile
+// that is not a counted tier 0 (the tier-up, or the uncounted retry of an
+// IR-declined identity) lays the slow paths out eagerly. Same shape and
+// locking as the set above.
+StripedRwLock& g_cold_mixed_mu = *new StripedRwLock();
+std::set<GuestAddr>& g_cold_mixed_rips = *new std::set<GuestAddr>();
+std::atomic<bool> g_cold_mixed_any{false};
+std::atomic<u64> g_lazy_mixed_deferred{0};
 }  // namespace
 
+void JitCompiler::note_cold_mixed_rip(GuestAddr rip) {
+    std::lock_guard<StripedRwLock> lock(g_cold_mixed_mu);
+    g_cold_mixed_rips.insert(rip);
+    g_cold_mixed_any.store(true, std::memory_order_release);
+}
+
+bool JitCompiler::cold_mixed_requested(GuestAddr start, u32 length) {
+    if (!g_cold_mixed_any.load(std::memory_order_acquire) || length == 0) {
+        return false;
+    }
+    std::shared_lock<StripedRwLock> lock(g_cold_mixed_mu);
+    const auto it = g_cold_mixed_rips.lower_bound(start);
+    return it != g_cold_mixed_rips.end() &&
+           *it < start + static_cast<GuestAddr>(length);
+}
+
+bool JitCompiler::cold_mixed_take_defers(GuestAddr rip) {
+    if (m_block_cache == nullptr) return false;
+    std::vector<GuestAddr> starts;
+    m_block_cache->collect_containing(rip, starts);
+    bool any = false;
+    for (const GuestAddr start : starts) {
+        const BasicBlock* block = m_block_cache->lookup(start);
+        if (block == nullptr || block->compiled_code == nullptr) continue;
+        if (!tier_decision_pending(*block)) return false;
+        any = true;
+    }
+    return any;
+}
+
 void JitCompiler::note_cold_eager_rip(GuestAddr rip) {
-    std::lock_guard<std::shared_mutex> lock(g_cold_eager_mu);
+    std::lock_guard<StripedRwLock> lock(g_cold_eager_mu);
     g_cold_eager_rips.insert(rip);
     g_cold_eager_any.store(true, std::memory_order_release);
 }
@@ -145,7 +212,7 @@ bool cold_eager_requested_for(GuestAddr start, u32 length) noexcept {
     if (!g_cold_eager_any.load(std::memory_order_acquire) || length == 0) {
         return false;
     }
-    std::shared_lock<std::shared_mutex> lock(g_cold_eager_mu);
+    std::shared_lock<StripedRwLock> lock(g_cold_eager_mu);
     const auto it = g_cold_eager_rips.lower_bound(start);
     return it != g_cold_eager_rips.end() &&
            *it < start + static_cast<GuestAddr>(length);
@@ -167,20 +234,26 @@ void JitCompiler::service_cold_eager_pending() {
     }
 }
 
+namespace {
+thread_local bool t_image_emit = false;
+}  // namespace
+
+void JitCompiler::set_image_emit_thread(bool on) noexcept { t_image_emit = on; }
+bool JitCompiler::image_emit_thread() noexcept { return t_image_emit; }
+
 bool JitCompiler::cold_lazy_enabled() noexcept {
+    // An image is shared read-only code: no slot in it may be patched.
+    if (t_image_emit) return false;
     const int forced = g_cold_lazy_test_override.load(std::memory_order_relaxed);
     if (forced >= 0) return forced != 0;
     // Default on; VITREO_JIT_COLD_LAZY=0 restores eager slow paths. It was
     // opt-in while an exhausted island side-exited every later take to the
-    // interpreter (a launcher: hundreds of millions of times). 2026-10-26,
-    // Steam: ~12% of x64 sites take their slow path (heap reservations above
+    // interpreter (a launcher: hundreds of millions of times).
+    // In a store client ~12% of x64 sites take their slow path (heap reservations above
     // the linear window), so the island is sized for that (chunk/8,
     // jit_code_arena.cpp) and a site that still cannot materialize recompiles
     // its block eagerly once (cold_eager_requested_for) instead.
-    static const bool lazy = [] {
-        const char* v = std::getenv("VITREO_JIT_COLD_LAZY");
-        return v == nullptr || (v[0] != '\0' && v[0] != '0');
-    }();
+    static const bool lazy = switches::core_jit::jit_cold_lazy.enabled();
     return lazy;
 }
 
@@ -198,6 +271,7 @@ ColdLazyStats cold_lazy_stats() noexcept {
     s.side_exits = g_lazy_side_exits.load(std::memory_order_relaxed);
     s.eager_withdrawn = g_cold_eager_withdrawn.load(std::memory_order_relaxed);
     s.mixed_eager = g_lazy_mixed_eager.load(std::memory_order_relaxed);
+    s.mixed_deferred = g_lazy_mixed_deferred.load(std::memory_order_relaxed);
     return s;
 }
 
@@ -222,9 +296,12 @@ void set_cold_lazy_mixed_eager_for_test(bool on) noexcept {
 }
 
 void reset_cold_eager_for_test() noexcept {
-    std::lock_guard<std::shared_mutex> lock(g_cold_eager_mu);
+    std::lock_guard<StripedRwLock> lock(g_cold_eager_mu);
     g_cold_eager_rips.clear();
     g_cold_eager_any.store(false, std::memory_order_release);
+    std::lock_guard<StripedRwLock> mixed(g_cold_mixed_mu);
+    g_cold_mixed_rips.clear();
+    g_cold_mixed_any.store(false, std::memory_order_release);
 }
 
 void JitCompiler::cold_lazy_write_records(u8* base, u32 split_bytes,
@@ -309,10 +386,8 @@ bool JitCompiler::cold_lazy_emit(const u32* record, uintptr_t at, GuestAddr rip,
     s.nzcv_kind_on_raise = static_cast<u8>((w2 >> R::kKindShift) & 7u);
     s.range_variant = (w2 & R::kRangeVariant) != 0;
     s.tso_crossing_variant = (w2 & R::kCrossingVariant) != 0;
-    s.lean_variant = (w2 & R::kLeanVariant) != 0;
-    s.lean_window_is_locator = (w2 & R::kLeanLocator) != 0;
-    s.lean_window_pos = npos;
     s.xmm_cache_live = static_cast<u16>(w3);
+    s.xmm_flush = (w3 & (1u << 24)) != 0 ? s.xmm_cache_live : u16{0};
 
     // Everything the flush reads or writes, saved: this compiler may be
     // anywhere between two compiles of its own.
@@ -351,9 +426,17 @@ bool JitCompiler::cold_lazy_emit(const u32* record, uintptr_t at, GuestAddr rip,
     m_cfg.no_jitcache = false;
     m_cfg.tso_mode = static_cast<TsoMode>((w3 >> 16) & 3u);
     m_cfg.linear64_address_bits = static_cast<u8>((w3 >> 18) & 63u);
-    m_cfg.linear64_jit_view = (w2 & R::kJitView) != 0;
     m_pins_live = (w2 & R::kPinsLive) != 0;
     m_block_is_64bit = true;
+    // A lazy site lives in an x64 block, whose pin map is the standard one;
+    // m_pin_arm may still be a 32-bit block's, which has no R8..R15 homes
+    // for the helper call and the NZCV transfer to preserve.
+    u8 saved_pin_arm[16];
+    std::memcpy(saved_pin_arm, m_pin_arm, sizeof saved_pin_arm);
+    for (u8 g = 0; g < 8; ++g) {
+        m_pin_arm[g] = kStdPins64[g];
+        m_pin_arm[8 + g] = kStdHighPins64[g];
+    }
     m_linear_base_pinned = (w2 & R::kLinearBasePinned) != 0;
     m_flags.nzcv_hold_depth = 0;
     m_insn_rips[0] = rip;
@@ -388,10 +471,8 @@ bool JitCompiler::cold_lazy_emit(const u32* record, uintptr_t at, GuestAddr rip,
                 static_cast<i32>((veneer - p) * sizeof(u32)));
         }
     }
-    entry = s.lean_variant
-                ? 0
-                : (s.range_variant ? kRangeVariantWords : 0u) +
-                      (s.tso_crossing_variant ? tso_crossing_variant_words() : 0u);
+    entry = (s.range_variant ? kRangeVariantWords : 0u) +
+            (s.tso_crossing_variant ? tso_crossing_variant_words() : 0u);
     if (entry >= m_code_buf.size()) ok = false;
     // A zero word is a placeholder the flush left for a patch it skipped in
     // late mode; running it would be UDF.
@@ -420,6 +501,7 @@ bool JitCompiler::cold_lazy_emit(const u32* record, uintptr_t at, GuestAddr rip,
     m_cold_lazy_sites = std::move(saved_lazy);
     m_cfg = saved_cfg;
     m_pins_live = saved_pins;
+    std::memcpy(m_pin_arm, saved_pin_arm, sizeof saved_pin_arm);
     m_block_is_64bit = saved_64;
     m_linear_base_pinned = saved_linear_base;
     m_esp_frame_live = saved_esp;
@@ -442,7 +524,7 @@ uintptr_t JitCompiler::cold_lazy_take(const u32* record, u64* frame) {
     std::atomic_ref<u32> slot_word{*slot};
     uintptr_t to = 0;
     // A thread that fetched the BL before another thread's patch landed.
-    if (b_target(slot, slot_word.load(std::memory_order_acquire), to)) return to;
+    if (b_target(sl, slot_word.load(std::memory_order_acquire), to)) return to;
 
     const u32 w0 = record[0];
     const u32 w1 = record[1];
@@ -462,7 +544,7 @@ uintptr_t JitCompiler::cold_lazy_take(const u32* record, u64* frame) {
     }
 
     std::lock_guard<std::mutex> lock(cold_lazy_mutex());
-    if (b_target(slot, slot_word.load(std::memory_order_acquire), to)) {
+    if (b_target(sl, slot_word.load(std::memory_order_acquire), to)) {
         g_lazy_races.fetch_add(1, std::memory_order_relaxed);
         return to;
     }
@@ -470,17 +552,14 @@ uintptr_t JitCompiler::cold_lazy_take(const u32* record, u64* frame) {
     usize entry = 0;
     std::vector<u32> words;
     void* stub = nullptr;
-    // A take whose access is an ordinary in-window access to a MIXED host
-    // page (a 16 KiB page whose 4 KiB guest pages differ in protection) is
-    // served by the stub's inline variant, without the helper -- and the
-    // same data page keeps sending that site there. Materialized in the
-    // chunk's far island it costs two far branches per access (a sort
-    // kernel whose array shares a host page with a PE section: +20-30% per
-    // iteration), so such a block is also recompiled with its slow paths
-    // eager and adjacent: this take is served by the materialized stub, and
-    // the block is swapped at this thread's next dispatch. Takes bound for
-    // the helper (outside the window, a denied page, code or watched pages)
-    // only materialize: the helper dwarfs the branch.
+    const u64 generation = JitCodeArena::arena_live_generation(slot);
+    u64 stub_generation = 0;
+    // An ordinary mixed-page access can use the inline variant in the
+    // island. Generated code with a hot data loop can benefit from moving
+    // that variant adjacent to the block. A clean image already has a
+    // reusable translation, and the first access alone does not establish
+    // that the site is hot. Keep its patched slot and memo identity intact.
+    // Failure to install a stub still takes the mandatory eager path below.
     const bool mixed_access = g_lazy_mixed_eager_on.load(std::memory_order_relaxed) && [&] {
         const u8 addr_reg = static_cast<u8>((w2 >> R::kAddrShift) & 0x1Fu);
         if (addr_reg >= 31) return false;
@@ -496,36 +575,46 @@ uintptr_t JitCompiler::cold_lazy_take(const u32* record, u64* frame) {
         return (bits & (kLinearCheckMixedProt | kLinearCheckMixedRead)) != 0 &&
                (!store || (bits & needs_helper) == 0);
     }();
-    if (mixed_access && !g_lazy_force_side_exit.load(std::memory_order_relaxed) &&
+    GuestImageIdentity image{};
+    if (mixed_access && !m_memory.images().lookup_clean(md.guest_rip, 1, image) &&
+        !g_lazy_force_side_exit.load(std::memory_order_relaxed) &&
         JitCodeArena::arena_live_generation(slot) != 0) {
         g_lazy_mixed_eager.fetch_add(1, std::memory_order_relaxed);
-        note_cold_eager_rip(md.guest_rip);
-        m_cold_eager_pending.push_back(md.guest_rip);
+        // The far-island cost is per access, so it is worth a recompile only
+        // for a block that runs hot. One still counting towards its tier
+        // decision has a compile coming if it is (cold_mixed_requested), and
+        // none if it is not: a CEF renderer takes ~150k such sites, nearly
+        // all in blocks that run a handful of times (allocator metadata next
+        // to guard pages), and recompiling each of their blocks was half of
+        // its fresh compiles. A block past its decision is recompiled now.
+        note_cold_mixed_rip(md.guest_rip);
+        if (cold_mixed_take_defers(md.guest_rip)) {
+            g_lazy_mixed_deferred.fetch_add(1, std::memory_order_relaxed);
+        } else {
+            note_cold_eager_rip(md.guest_rip);
+            m_cold_eager_pending.push_back(md.guest_rip);
+        }
     }
+    // Model the stub beyond every possible hot target so a nearby raise
+    // label cannot look like a local branch. ColdLazyRecord encodes at
+    // most two successive signed 16-bit word deltas from the slot. This
+    // address is only used for displacement arithmetic.
+    constexpr uintptr_t bias = (uintptr_t{1} << 16) * sizeof(u32);
+    const uintptr_t origin = sl + bias;
     if (!g_lazy_force_side_exit.load(std::memory_order_relaxed) &&
-        cold_lazy_emit(record, sl, md.guest_rip, words, entry)) {
+        cold_lazy_emit(record, origin, md.guest_rip, words, entry)) {
         const usize bytes = words.size() * sizeof(u32);
-        const u64 generation = JitCodeArena::arena_live_generation(slot);
         if (generation != 0) {
             stub = g_lazy_force_island_full.load(std::memory_order_relaxed)
                        ? nullptr
-                       : JitCodeArena::alloc_far_branch(slot, generation, bytes);
+                       : JitCodeArena::alloc_near_island(slot, generation, bytes,
+                                                         stub_generation);
             if (stub == nullptr) g_lazy_fail_island.fetch_add(1, std::memory_order_relaxed);
         } else {
             g_lazy_fail_retired.fetch_add(1, std::memory_order_relaxed);
         }
-        if (stub != nullptr) {
-            // Every branch out of the stub is PC-relative: emit again for
-            // the address it got. The length cannot change.
-            std::vector<u32> placed;
-            usize placed_entry = 0;
-            if (cold_lazy_emit(record, reinterpret_cast<uintptr_t>(stub),
-                               md.guest_rip, placed, placed_entry) &&
-                placed.size() == words.size() && placed_entry == entry) {
-                words.swap(placed);
-            } else {
-                stub = nullptr;  // its island bytes stay unused
-            }
+        if (stub && !place_lazy_stub(words, origin, reinterpret_cast<uintptr_t>(stub))) {
+            stub = nullptr;  // its island bytes stay unused
         }
     }
     if (stub != nullptr) {
@@ -561,6 +650,14 @@ uintptr_t JitCompiler::cold_lazy_take(const u32* record, u64* frame) {
         m_jit_ctx.cold_side_exit_rip = md.guest_rip;
         auto* cpu = reinterpret_cast<CpuState*>(frame[19]);
         cpu->rip = md.guest_rip;
+        // The stub would have stored the XMM registers that are current only
+        // in V16..V30 at its entry (xmm_flush); nothing else on the way out
+        // does. The fault handler reads the same map.
+        for (u32 n = 0; n < 15; ++n) {
+            if ((md.flags.xmm_in_v & (1u << n)) == 0) continue;
+            std::memcpy(&cpu->sse.xmm[n], frame + kFrameQ16 + 2 * n,
+                        sizeof(cpu->sse.xmm[n]));
+        }
         if ((w2 & R::kSpillNzcv) != 0) {
             // The restore entry reads the guest NZCV the stub would have
             // spilled at its entry.
@@ -584,15 +681,29 @@ uintptr_t JitCompiler::cold_lazy_take(const u32* record, u64* frame) {
 
     const uintptr_t base = reinterpret_cast<uintptr_t>(stub);
     const uintptr_t target = base + entry * sizeof(u32);
+    const u32 pending = slot_word.load(std::memory_order_acquire);
+    const u32 patched = arm64::b_imm(static_cast<i32>(static_cast<i64>(target - sl)));
+    // A stub in another chunk dies with that chunk, whose retirement puts the
+    // pending BL back: the next take builds a new one. Filed before the patch,
+    // so a retirement from here on restores it; one that already ran is
+    // caught by the check behind the patch.
+    const bool elsewhere = !JitCodeArena::same_chunk(stub, slot);
+    if (elsewhere) {
+        JitCodeArena::arena_note_incoming_link(stub, slot, generation, slot, pending);
+    }
     pthread_jit_write_protect_np(0);
-    u32 expected = slot_word.load(std::memory_order_acquire);
-    slot_word.compare_exchange_strong(
-        expected, arm64::b_imm(static_cast<i32>(static_cast<i64>(target - sl))),
-        std::memory_order_acq_rel);
+    u32 expected = pending;
+    slot_word.compare_exchange_strong(expected, patched, std::memory_order_acq_rel);
+    if (elsewhere && !JitCodeArena::arena_code_live(stub, stub_generation)) {
+        // This take still runs the stub: its lease keeps the bytes.
+        expected = patched;
+        slot_word.compare_exchange_strong(expected, pending, std::memory_order_acq_rel);
+    }
     sys_icache_invalidate(slot, 4);
     // A site the fault handler already sent to the slot (its variant was not
-    // laid out yet) now goes straight to the variant.
-    if ((w2 & R::kLeanVariant) == 0 && R::has_mixed(w1)) {
+    // laid out yet) now goes straight to the variant. One whose stub is in
+    // another chunk keeps going through the slot, the one word to restore.
+    if (!elsewhere && R::has_mixed(w1)) {
         const uintptr_t mixed = ret + static_cast<uintptr_t>(R::lo(w1) * 4);
         if ((w2 & R::kRangeVariant) != 0) {
             retarget(reinterpret_cast<u32*>(mixed - 8), sl, base);
@@ -615,14 +726,25 @@ void JitCompiler::finish_cold_side_exit(CpuState& cpu) {
     const GuestAddr rip = m_jit_ctx.cold_side_exit_rip;
     m_jit_ctx.cold_side_exit = false;
     m_jit_ctx.cold_side_exit_rip = 0;
+    if (const GuestAddr block = std::exchange(m_jit_ctx.window_refused_block, 0); block != 0) {
+        note_stack_proof_deopt(block);
+    }
     if (cpu.pending_raise.active) return;
     jit_interpret_step(&cpu, &m_memory, rip);
+    // No block is running here, so a request to leave one after a code write
+    // has nothing to act on: the next dispatch decodes the fresh bytes.
+    if (cpu.pending_raise.active && cpu.pending_raise.from_helper &&
+        cpu.pending_raise.code == CpuState::kPendingResumeAfterCodeWrite) {
+        cpu.pending_raise.clear();
+    }
 }
 
 extern "C" __attribute__((used)) uintptr_t vitreo_jit_cold_lazy_take(
         const u32* record, u64* frame, JitContext* ctx) {
     return ctx->inchain_owner->cold_lazy_take(record, frame);
 }
+
+static_assert(JIT_CTX_OFF_WINDOW_BASE == 360);  // a literal in the trampoline
 
 // Entered by BR from a block's lazy entry with X30 = the record (the slot's
 // BL), X16 dead and every other register live guest or block state. Saves
@@ -655,6 +777,11 @@ extern "C" __attribute__((naked)) void vitreo_jit_cold_lazy_trampoline() {
         "mov x2, x20\n"
         "bl _vitreo_jit_cold_lazy_take\n"
         "str x0, [sp, #128]\n"
+        // A stack window revoked meanwhile (core/memory/stack_window.hpp): the
+        // base about to be restored takes the poison its owner's copy has. A
+        // revocation from this load on waits for this thread to leave.
+        "ldr x9, [x20, #360]\n" "and x9, x9, #0x4000000000000\n"
+        "ldr x10, [sp, #112]\n" "orr x10, x10, x9\n" "str x10, [sp, #112]\n"
         "ldp q0, q1, [sp, #272]\n"   "ldp q2, q3, [sp, #304]\n"
         "ldp q4, q5, [sp, #336]\n"   "ldp q6, q7, [sp, #368]\n"
         "ldp q8, q9, [sp, #400]\n"   "ldp q10, q11, [sp, #432]\n"
@@ -675,7 +802,9 @@ extern "C" __attribute__((naked)) void vitreo_jit_cold_lazy_trampoline() {
         "ldp x24, x25, [sp, #192]\n" "ldp x26, x27, [sp, #208]\n"
         "ldp x28, x29, [sp, #224]\n" "ldr x30, [sp, #240]\n"
         "add sp, sp, #784\n"
-        "br x16\n");
+        "br x16\n"
+        ".globl _vitreo_jit_cold_lazy_trampoline_end\n"
+        "_vitreo_jit_cold_lazy_trampoline_end:\n");
 }
 
 void* cold_lazy_trampoline_address() noexcept {

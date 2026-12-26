@@ -30,13 +30,13 @@
 #include "core/math/host_fenv.hpp"
 #include "core/base/perf_window.hpp"
 #include "core/cpu/decode/opcodes.hpp"  // inlinable perf_window_active_fast()
+#include "core/cpu/jit/core_jit_switches.hpp"
 #include <vitreo/diagnostics.hpp>
 
 #include <array>
 #include <atomic>
 #include <cassert>
 #include <cerrno>
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -45,12 +45,14 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <sys/mman.h>
 #include <pthread.h>
 #include <unistd.h>
 #include <libkern/OSCacheControl.h>
 #include <malloc/malloc.h>
 #include "jit_compile_internal.hpp"
+#include "translation_image.hpp"
 
 namespace vitreo::cpu::jit {
 
@@ -86,10 +88,7 @@ u64 current_native_sp_floor() noexcept {
 }
 
 thread_local __attribute__((tls_model("initial-exec")))
-    JitCompiler* t_gui_jit = nullptr;
-void trampoline_gui_pump() {
-    if (t_gui_jit != nullptr) t_gui_jit->poll_gui_pump();
-}
+    JitCompiler* t_execute_jit = nullptr;
 }  // namespace
 
 namespace {
@@ -141,44 +140,6 @@ void rebuild_flags_after_software_raise(uintptr_t block_pc, CpuState& cpu) {
 }
 }  // namespace
 
-void JitCompiler::maybe_pump_gui() {
-    if (!m_gui_pump) {
-        return;
-    }
-    // Only the main guest UI thread owns AppKit / the Win32 message pump.
-    // Worker-thread JIT must not call into Cocoa.
-    if (pthread_main_np() == 0) {
-        return;
-    }
-    const auto now = std::chrono::steady_clock::now();
-    if (m_last_gui_pump.time_since_epoch().count() != 0 &&
-        now - m_last_gui_pump < std::chrono::milliseconds(16)) {
-        return;
-    }
-    m_last_gui_pump = now;
-    m_gui_pump();
-}
-
-void JitCompiler::maybe_pump_gui_after_execute() {
-    // execute() is a dispatcher hot path. Calling steady_clock::now() before
-    // and after every native block used a material fraction of one core in
-    // workloads with short linked chains. A small counter preserves the
-    // time-based 16 ms contract while amortizing the host clock query.
-    constexpr u32 POLL_INTERVAL = 16;
-    if (++m_execute_gui_poll_count < POLL_INTERVAL) {
-        return;
-    }
-    m_execute_gui_poll_count = 0;
-    if (CpuState* cpu = m_jit_ctx.cpu; cpu && pthread_main_np() != 0) {
-        diagnostics::phase_note_guest_exec(
-            cpu->rip,
-            cpu->gpr.get32(static_cast<u8>(RegIndex::RAX)),
-            cpu->gpr.get32(static_cast<u8>(RegIndex::RCX)));
-    }
-    diagnostics::phase_maybe_heartbeat();
-    maybe_pump_gui();
-}
-
 // Called at entry to the scalar memory helpers, before they resolve the
 // access. Emitted code trusts a slot only while protect_sequence_seen equals
 // the live sequence, and only execute() used to advance it: after any
@@ -189,8 +150,8 @@ void JitCompiler::maybe_pump_gui_after_execute() {
 // seen sequence at or behind what the published slots reflect.
 void jit_revalidate_memory_caches(JitContext* ctx) noexcept {
     // The running block belongs to this thread's compiler, which execute()
-    // publishes in t_gui_jit for exactly as long as it runs.
-    JitCompiler* const jit = t_gui_jit;
+    // publishes in t_execute_jit for exactly as long as it runs.
+    JitCompiler* const jit = t_execute_jit;
     if (jit == nullptr || ctx == nullptr || &jit->m_jit_ctx != ctx) return;
     if (jit->m_cfg.no_jitcache || ctx->cpu == nullptr) return;
     // 32-bit guest-base execution uses no slots and never drains (execute()).
@@ -205,66 +166,28 @@ void jit_revalidate_memory_caches(JitContext* ctx) noexcept {
 // Execution
 // ============================================================================
 
-JitExecResult JitCompiler::execute(CompiledBlock& block, CpuState& cpu) {
-    // A dispatch chain owns one epoch for all of its blocks. Standalone users
-    // (including tests and nested entry paths) acquire one here so reclamation
-    // can never unmap the native pointer between validation and entry.
-    JitCodeArena::ArenaReadLease execute_lease{JitCodeArena::ArenaReadLease::DeferAcquire{}};
-    // JitCompiler is thread-local, so the first execute() is on the thread
-    // that owns it (the LOCK reader slot below rests on the same fact).
-    // Resolving the lease state once removes two thread_local lookups --
-    // two `_tlv_get_addr` calls on Darwin -- from every dispatched block.
-    if (m_arena_tls == nullptr) [[unlikely]] {
-        m_arena_tls = JitCodeArena::ArenaReadLease::thread_state();
-        m_tls_gui_jit = &t_gui_jit;
-        m_tls_last_block_pc = &last_jit_block_pc();
-        m_tls_jit_writable = &t_jit_writable;
-        m_tls_crash = &jit_crash_breadcrumbs;
-    }
-    void* const arena_tls = m_arena_tls;
-    if (!JitCodeArena::ArenaReadLease::thread_holds_at(arena_tls) &&
-        !execute_lease.acquire()) {
-        cpu.jit_iters = 0;
-        return JitExecResult::StaleCode;
-    }
-    // A chain lease can live for a long time; move its published epoch
-    // forward here, where every pointer this thread will enter through is
-    // re-validated below, so a retirement that happened during the chain
-    // stops waiting on this thread. Not nested under an outer entry's chain
-    // (native_sp_base is that entry's while it is suspended in a helper): its
-    // native CALL frames hold return addresses into arena code this entry
-    // never sees.
-    if (!m_cfg.native_callret_enabled || m_jit_ctx.native_sp_base == 0) {
-        JitCodeArena::ArenaReadLease::refresh_epoch_at(arena_tls);
-    }
-    // The retirement sequence and the pointer's chunk generation are read
-    // here, under the lease (and after the epoch publication above), because
-    // only that makes them decisive: a retirement can otherwise land between
-    // a dispatcher's synchronize_arena_generation() and its entry into native
-    // code, leaving this thread's L1 holding pointers into a retired chunk.
-    // The JIT-emitted link tail tests only compiled_link_code for null, never
-    // a generation, so it would branch straight into that chunk — and once
-    // recycled the address holds other code, which makes it a wrong-execution
-    // bug rather than a fault. Purging before the first entry closes that
-    // window for every dispatch site at the cost of two loads and compares.
-    const u64 retire_seq = JitCodeArena::s_arena_retire_seq.load(std::memory_order_acquire);
-    if (retire_seq != m_arena_retire_seq) {
-        (void)synchronize_arena_generation();
-        cpu.jit_iters = 0;
-        return JitExecResult::StaleCode;
-    }
-    if (!JitCodeArena::arena_code_live(block.code, block.arena_generation)) {
-        cpu.jit_iters = 0;
-        return JitExecResult::StaleCode;
-    }
+// Phases of execute(). It runs once per dispatcher entry, so every phase on
+// the common path is forced inline; the rare ones (one-time thread binding,
+// the no_jitcache debug mode, the perf-window accounting) stay out of line.
+
+/// One-time capture of this thread's TLS slots on the compiler's first entry.
+void JitCompiler::bind_execute_thread_state() {
+    m_arena_tls = JitCodeArena::ArenaReadLease::thread_state();
+    m_tls_execute_jit = &t_execute_jit;
+    m_tls_last_block_pc = &last_jit_block_pc();
+    m_tls_jit_writable = &t_jit_writable;
+    m_tls_crash = &jit_crash_breadcrumbs;
+}
+
+/// Publish the chain-stable JitContext fields this entry runs under: CPU,
+/// SSE environment key, L1, pin layout, link generation, predictor epoch.
+[[gnu::always_inline]] void JitCompiler::publish_dispatch_context(
+    CompiledBlock& block, CpuState& cpu) {
     // Recent-hit sample for chunk victim selection: one shared RMW per 64
     // dispatcher entries, never per hop.
     if ((++m_exec_sample & 63u) == 0) {
         JitCodeArena::note_chunk_hit(block.code, 64);
     }
-    // Warm codecs (ijl15) can run for a long time with no compile() and no
-    // PeekMessage. The linked-hop cap returns here regularly; the post-execute
-    // poll below drains AppKit without querying the host clock for every block.
 
     // Wire current CpuState into JitContext so slow-path helpers can
     // raise pending exceptions (e.g. STATUS_ACCESS_VIOLATION) on the
@@ -278,13 +201,20 @@ JitExecResult JitCompiler::execute(CompiledBlock& block, CpuState& cpu) {
     }
     // The compiler may be executed on a different host thread from the one
     // that constructed it. Never bake a TLS address into shared native code.
-    static const bool sse_environment_guard = environment_flag_enabled(
-        "VITREO_JIT_SSE_ENV_GUARD", true);
+    static const bool sse_environment_guard =
+        switches::core_jit::jit_sse_env_guard.enabled();
     m_jit_ctx.installed_sse_environment = sse_environment_guard
-        ? math::installed_sse_environment_key() : nullptr;
-    void** const l1 = m_block_cache
-        ? reinterpret_cast<void**>(m_block_cache->l1_base())
-        : nullptr;
+        ? math::installed_sse_environment_key() : &kNoInstalledSseKey;
+    m_sse_dirty_binding = math::sse_dirty_binding();
+    static const bool sse_at_dispatch =
+        switches::core_jit::jit_sse_key_no_entry.enabled();
+    if (sse_at_dispatch &&
+        *math::installed_sse_environment_key() != u64{cpu.sse.mxcsr}) {
+        math::apply_sse_rounding(cpu.sse.mxcsr);
+    }
+    // Never null: with no cache the probes read the always-empty table.
+    void** const l1 = reinterpret_cast<void**>(
+        m_block_cache ? m_block_cache->l1_base() : BlockCache::empty_l1());
     if (m_jit_ctx.block_cache_l1 != l1) {
         m_jit_ctx.block_cache_l1 = l1;
     }
@@ -295,6 +225,17 @@ JitExecResult JitCompiler::execute(CompiledBlock& block, CpuState& cpu) {
         invalidate_return_predictors();
         m_jit_ctx.active_pin_layout = block.pin_layout;
     }
+    // A block left this thread's cache (eviction, invalidation, withdrawal):
+    // L1 forgot it, so the predictors that hold host links outside L1 (the
+    // indirect-target inline cache above all, which x64 RET and CALL/JMP r/m
+    // tails read before L1) forget it too, before any native code runs.
+    if (m_block_cache != nullptr) {
+        const u64 drops = m_block_cache->predictor_drop_count();
+        if (drops != m_seen_predictor_drops) {
+            m_seen_predictor_drops = drops;
+            invalidate_return_predictors();
+        }
+    }
     // Publish link generation and drop stale RSB host pointers after SMC /
     // arena reclaim (bump_link_generation). Prefer C++ clear over emitted
     // per-RET generation checks.
@@ -304,20 +245,28 @@ JitExecResult JitCompiler::execute(CompiledBlock& block, CpuState& cpu) {
     {
         const u32 gen = s_link_generation.load(std::memory_order_relaxed);
         m_jit_ctx.link_generation = gen;
+        m_jit_ctx.image_link_token = timage::current_link_token();
+        // This thread's span-proof lease shard (the compiler may run on
+        // another thread than last time): emitted code adds to it directly.
+        m_jit_ctx.linear_proof_shard = m_memory.linear_proof_lease_counter();
+        m_jit_ctx.linear_proof_writer = m_memory.linear_proof_writer_word();
         const u32 epoch = s_predictor_epoch.load(std::memory_order_relaxed);
         if (m_jit_ctx.rsb_link_generation != epoch) {
             invalidate_return_predictors();
             m_jit_ctx.rsb_link_generation = epoch;
         }
     }
+}
 
-    // Leave the pump installed across sequential execute() calls on this
+/// Publish this compiler as the thread's executing compiler and install its
+/// LOCK reader slot; returns the compiler published before this entry.
+[[gnu::always_inline]] JitCompiler* JitCompiler::install_execute_thread_hooks() {
+    // Leave the compiler published across sequential execute() calls on this
     // thread. Re-writing the thread_local on every block was _tlv_get_addr
     // in the sample. Only swap when a nested compiler takes over.
-    JitCompiler* const previous_gui_jit = *m_tls_gui_jit;
-    if (previous_gui_jit != this) {
-        *m_tls_gui_jit = this;
-        jit_install_gui_pump(&trampoline_gui_pump);
+    JitCompiler* const previous_execute_jit = *m_tls_execute_jit;
+    if (previous_execute_jit != this) {
+        *m_tls_execute_jit = this;
     }
     // The native LOCK fast path's reader slot is this thread's. JitCompiler is
     // thread-local, so the first execute() is on the thread that owns it.
@@ -326,11 +275,16 @@ JitExecResult JitCompiler::execute(CompiledBlock& block, CpuState& cpu) {
             &lock_prefix_slot(g_lock_prefix_tls).active;
         m_jit_ctx.lock_prefix_writers = &lock_prefix_writers();
     }
+    return previous_execute_jit;
+}
 
+/// Per-entry telemetry and fault/write attribution for `block`.
+[[gnu::always_inline]] void JitCompiler::record_block_entry_telemetry(
+    CompiledBlock& block, CpuState& cpu) {
     // Denominator for the delegate telemetry: instructions this block runs
     // natively. Counted per block entry, not per instruction, so the cost is
     // one relaxed atomic add per dispatch and only when telemetry is enabled.
-    // Natively-linked hops to other blocks are not counted here — see
+    // Natively-linked hops to other blocks are not counted here -- see
     // jit_coverage.hpp for what the resulting figure does and does not cover.
     if (coverage::enabled()) {
         coverage::record_block_exec(block.native_insns, cpu.is_64bit());
@@ -346,7 +300,7 @@ JitExecResult JitCompiler::execute(CompiledBlock& block, CpuState& cpu) {
     // Attribute watched writes to the block that performed them. Only the
     // interpreter publishes a per-instruction RIP, so without this a write
     // done by JIT code is reported against whatever RIP was interpreted last
-    // — usually a thunk, thousands of instructions away. Block granularity is
+    // -- usually a thunk, thousands of instructions away. Block granularity is
     // enough to name the guest function.
     if (mem_watch_enabled()) mem_watch_cur_rip() = block.guest_addr;
 
@@ -355,51 +309,40 @@ JitExecResult JitCompiler::execute(CompiledBlock& block, CpuState& cpu) {
     // it needs to name the block that branched. Unconditional because a fault can
     // happen on any dispatch and one store per block is noise next to the call.
     *m_tls_last_block_pc = block.guest_addr;
+}
 
-    // 32-bit linear accesses never use region slots. Long mode also uses
-    // validated slots for scattered/mixed-page accesses outside its direct
-    // fast path, so it must drain the same invalidations as the region JIT.
-    const bool executing_linear =
-        m_memory.is_linear() &&
-        !cpu.is_64bit() && m_cfg.linear_jit;
-    if (executing_linear) {
-        // nothing to seed; linear_base + code_span are published below.
-    } else
-    // Debug: force all memory accesses through slow path
-    if (m_cfg.no_jitcache) {
-        m_jit_ctx.region_base = 0;
-        m_jit_ctx.region_end = 0;
-        m_jit_ctx.region_host_base = nullptr;
-        m_jit_ctx.region2_base = 0;
-        m_jit_ctx.region2_end = 0;
-        m_jit_ctx.region2_host_base = nullptr;
-        m_jit_ctx.wregion_base = 0;
-        m_jit_ctx.wregion_end = 0;
-        m_jit_ctx.wregion_host_base = nullptr;
-        m_jit_ctx.wregion2_base = 0;
-        m_jit_ctx.wregion2_end = 0;
-        m_jit_ctx.wregion2_host_base = nullptr;
-        m_jit_ctx.x64_read16_region_base = 0;
-        m_jit_ctx.x64_read16_region_end = 0;
-        m_jit_ctx.x64_read16_region_host_base = nullptr;
-        m_jit_ctx.x64_read16_region2_base = 0;
-        m_jit_ctx.x64_read16_region2_end = 0;
-        m_jit_ctx.x64_read16_region2_host_base = nullptr;
-        m_x64_rslots.fill(X64MemSlot{});
-        m_x64_wslots.fill(X64MemSlot{});
-    } else {
-    revalidate_memory_caches();
+/// Debug mode (no_jitcache): force every memory access through the slow path.
+void JitCompiler::clear_memory_caches_for_no_jitcache() {
+    m_jit_ctx.region_base = 0;
+    m_jit_ctx.region_end = 0;
+    m_jit_ctx.region_host_base = nullptr;
+    m_jit_ctx.region2_base = 0;
+    m_jit_ctx.region2_end = 0;
+    m_jit_ctx.region2_host_base = nullptr;
+    m_jit_ctx.wregion_base = 0;
+    m_jit_ctx.wregion_end = 0;
+    m_jit_ctx.wregion_host_base = nullptr;
+    m_jit_ctx.wregion2_base = 0;
+    m_jit_ctx.wregion2_end = 0;
+    m_jit_ctx.wregion2_host_base = nullptr;
+    m_jit_ctx.x64_read16_region_base = 0;
+    m_jit_ctx.x64_read16_region_end = 0;
+    m_jit_ctx.x64_read16_region_host_base = nullptr;
+    m_jit_ctx.x64_read16_region2_base = 0;
+    m_jit_ctx.x64_read16_region2_end = 0;
+    m_jit_ctx.x64_read16_region2_host_base = nullptr;
+    m_x64_rslots_used.clear(m_x64_rslots.data());
+    m_x64_wslots_used.clear(m_x64_wslots.data());
+}
 
-    // Long-mode blocks use the full-width x64 read/write slot tables. The
-    // legacy region1/region2/wregion caches have 32-bit bounds and cannot
-    // represent normal PE32+ code, data, or stack addresses. Seeding them on
-    // every x64 dispatcher entry therefore misses repeatedly and convoys on
-    // GuestMemory's region-map lock without serving any emitted x64 access.
-    if (!cpu.is_64bit()) {
+/// 32-bit region JIT: seed region1 from the block and region2 / wregion1
+/// from the stack pointer.
+[[gnu::always_inline]] void JitCompiler::seed_legacy_region_caches(
+    CompiledBlock& block, CpuState& cpu) {
     // Update region1 to track the region containing the current block (code/data).
     auto block_addr = static_cast<GuestAddr>(block.guest_addr);
     if (block_addr < m_jit_ctx.region_base || block_addr >= m_jit_ctx.region_end) {
-        // Use the cached (TLB-backed) lookup — under multi-threaded
+        // Use the cached (TLB-backed) lookup -- under multi-threaded
         // workloads, the uncached path's shared_mutex becomes the dominant
         // bottleneck (4+ JIT threads each ping-pong on lock_shared).
         auto code_region = m_memory.get_region_info_cached(block_addr);
@@ -423,7 +366,7 @@ JitExecResult JitCompiler::execute(CompiledBlock& block, CpuState& cpu) {
         if (m_jit_ctx.stack_region_host_base &&
             sp >= m_jit_ctx.stack_region_base &&
             sp < m_jit_ctx.stack_region_end) {
-            // Cache hit — promote the cached stack region into region2
+            // Cache hit -- promote the cached stack region into region2
             // without paying for another TLB / region lookup.
             m_jit_ctx.region2_base = m_jit_ctx.stack_region_base;
             m_jit_ctx.region2_end = m_jit_ctx.stack_region_end;
@@ -443,7 +386,7 @@ JitExecResult JitCompiler::execute(CompiledBlock& block, CpuState& cpu) {
 
     // Seed the first inline-store region from the stack. The stack is the one
     // region a block can be sure it will store into, and it is writable and
-    // code-free in every normal case — so this makes the very first push /
+    // code-free in every normal case -- so this makes the very first push /
     // spill in a block hit the inline path instead of paying a helper call to
     // discover the same thing. Anything that fails the checks (a stack the
     // guest made read-only, a stack page holding compiled code) is left
@@ -459,23 +402,42 @@ JitExecResult JitCompiler::execute(CompiledBlock& block, CpuState& cpu) {
             m_jit_ctx.wregion_host_base = info.region_host_base;
         }
     }
+}
+
+/// Seed or drain the memory-access caches this entry will use; returns
+/// whether the block runs on the 32-bit linear (guest-base) path.
+[[gnu::always_inline]] bool JitCompiler::seed_memory_caches(
+    CompiledBlock& block, CpuState& cpu) {
+    // 32-bit linear accesses never use region slots. Long mode also uses
+    // validated slots for scattered/mixed-page accesses outside its direct
+    // fast path, so it must drain the same invalidations as the region JIT.
+    const bool executing_linear =
+        m_memory.is_linear() &&
+        !cpu.is_64bit() && m_cfg.linear_jit;
+    if (executing_linear) {
+        // nothing to seed; linear_base + code_span are published below.
+    } else
+    // Debug: force all memory accesses through slow path
+    if (m_cfg.no_jitcache) {
+        clear_memory_caches_for_no_jitcache();
+    } else {
+    revalidate_memory_caches();
+
+    // Long-mode blocks use the full-width x64 read/write slot tables. The
+    // legacy region1/region2/wregion caches have 32-bit bounds and cannot
+    // represent normal PE32+ code, data, or stack addresses. Seeding them on
+    // every x64 dispatcher entry therefore misses repeatedly and convoys on
+    // GuestMemory's region-map lock without serving any emitted x64 access.
+    if (!cpu.is_64bit()) {
+    seed_legacy_region_caches(block, cpu);
     }
     } // !m_cfg.no_jitcache
+    return executing_linear;
+}
 
-    sync_process_wide_stubs();
-
-    // Every native chain gets independent temporary spill backing. A helper
-    // can enter execute() recursively; the outer pointer and contents survive
-    // that invocation. Guest faults return through the existing native frame
-    // ABI and then destroy this scope normally.
-    ir::SpillFrameScope spill_frame(m_jit_ctx.ir_spill_frame);
-
-    using JitFunc = u32(*)();
-    auto func = reinterpret_cast<JitFunc>(block.code);
-
-    // Ensure JIT pages are in execute mode (no-op if already executable)
-    jit_set_writable_at(m_tls_jit_writable, false);
-
+/// Crash breadcrumbs and the linear base / compiled-code span publishes.
+[[gnu::always_inline]] void JitCompiler::publish_execute_crumbs_and_spans(
+    CompiledBlock& block, CpuState& cpu, bool executing_linear) {
     // Diagnostics belong to the executing thread. Shared volatile stores here
     // raced across workers and bounced one cache line on every block entry.
     auto& crash = *m_tls_crash;
@@ -496,13 +458,28 @@ JitExecResult JitCompiler::execute(CompiledBlock& block, CpuState& cpu) {
     // calls. write_watch_pages is the process-wide slot address (not the
     // map); the constructor publishes it once and the 32-bit
     // emit_mark_write_watch double-loads it. The x64 guest-base path no longer
-    // reads it at all — a watched host page states itself through
+    // reads it at all -- a watched host page states itself through
     // kLinearCheckWatched in the check byte. code_page_map / chunk tables are
-    // GuestMemory-owned and never relocate. The compiled-code span can grow —
+    // GuestMemory-owned and never relocate. The compiled-code span can grow --
     // republish only when the acquire-load differs so SMC coverage stays
     // current.
     if (u8* linear = m_memory.linear_base(); m_jit_ctx.linear_base != linear) {
         m_jit_ctx.linear_base = linear;
+    }
+    // x64 code runs on the stack window's copy of the base. The window belongs
+    // to the thread that proved it. 32-bit code reads neither.
+    if (cpu.is_64bit()) {
+        StackWindow& window = m_jit_ctx.stack_window;
+        // (A new thread may get a finished one's pthread_t, but not its port.)
+        const pthread_t self = pthread_self();
+        if (window.owner != self ||
+            window.port != static_cast<u32>(pthread_mach_thread_np(self))) {
+            stack_window::adopt(window);
+        }
+        const u64 base = reinterpret_cast<u64>(m_jit_ctx.linear_base);
+        if ((__atomic_load_n(&window.base, __ATOMIC_RELAXED) & ~StackWindow::kPoison) != base) {
+            __atomic_store_n(&window.base, base, __ATOMIC_RELAXED);
+        }
     }
     const u32 span_lo = m_memory.jit_code_span_low();
     const u32 span_hi = m_memory.jit_code_span_high();
@@ -524,6 +501,249 @@ JitExecResult JitCompiler::execute(CompiledBlock& block, CpuState& cpu) {
         m_jit_ctx.code_page_map = m_memory.jit_code_page_map();
         m_jit_ctx.code_chunk_pages = m_memory.jit_code_chunk_pages();
     }
+}
+
+/// Leave the proof leases and settle the raise / cold-side-exit requests the
+/// native chain left behind.
+[[gnu::always_inline]] void JitCompiler::finish_native_exit(
+    CpuState& cpu, bool protection_lease) {
+    if (protection_lease) {
+        m_memory.exit_linear_proof_lease();
+    }
+    if (m_jit_ctx.linear_proof_lease_held != 0) {
+        m_memory.exit_linear_proof_lease();
+        m_jit_ctx.linear_proof_lease_held = 0;
+    }
+
+    // A delegated instruction completed and its store rewrote translated code
+    // (jit_helpers_delegate.cpp, Intel SDM Vol. 3A 11.6): the block left
+    // through its raise exit only so the stale rest of it would not run. RIP
+    // is already the next instruction and the delegate left RFLAGS
+    // architectural, so there is no faulting instruction whose flag record or
+    // RSP the rebuild below should restore; consume the request before it.
+    if (cpu.pending_raise.active && cpu.pending_raise.from_helper &&
+        cpu.pending_raise.code == CpuState::kPendingResumeAfterCodeWrite)
+        [[unlikely]] {
+        cpu.pending_raise.clear();
+        m_jit_ctx.raise_block_pc = 0;
+    }
+
+    // A software raise out of a block that elided flag records: rebuild the
+    // record the faulting instruction's state must carry (Intel SDM Vol. 3A
+    // 6.6) from that block's descriptor, now that store_pins has made the
+    // guest registers authoritative.
+    if (const u64 raise_pc = m_jit_ctx.raise_block_pc; raise_pc != 0) [[unlikely]] {
+        m_jit_ctx.raise_block_pc = 0;
+        if (cpu.pending_raise.active || m_jit_ctx.cold_side_exit) {
+            rebuild_flags_after_software_raise(
+                static_cast<uintptr_t>(raise_pc), cpu);
+        }
+    }
+    // A lazy slow path that could not be materialized left the block at its
+    // instruction, in the state a raise there would leave: run it here.
+    // A store helper that found its target inside the running code left the
+    // same way, with nothing written (jit_store_rewrites_running_code) and
+    // has named the instruction in cold_side_exit_rip.
+    if (cpu.pending_raise.active && cpu.pending_raise.from_helper &&
+        cpu.pending_raise.code == CpuState::kPendingReinterpretInstruction)
+        [[unlikely]] {
+        cpu.pending_raise.clear();
+        // An exchange helper has no JitContext: the instruction is the one
+        // its lowering published, which the raise exit leaves in RIP.
+        if (!m_jit_ctx.cold_side_exit) {
+            m_jit_ctx.cold_side_exit = true;
+            m_jit_ctx.cold_side_exit_rip = cpu.rip;
+        }
+    }
+    if (m_jit_ctx.cold_side_exit) [[unlikely]] finish_cold_side_exit(cpu);
+
+    // The [jit-av] register dump is deferred to here on purpose: a memory
+    // helper runs with RAX/RCX/RDX/RBX/RSI/RDI still in their callee-saved
+    // ARM pins (emit_memory_helper_blr spills only RSP/RBP), so CpuState is
+    // authoritative for all sixteen GPRs only after the raise-exit stub's
+    // store_pins has run -- which is now. Printing from inside the helper
+    // would silently report six stale registers.
+    if (cpu.pending_raise.active) jit_flush_pending_av_dump();
+}
+
+/// Give a nested entry's executing compiler back and run the amortized
+/// heartbeat.
+[[gnu::always_inline]] void JitCompiler::restore_execute_jit_and_heartbeat(
+    CpuState& cpu, JitCompiler* previous_execute_jit) {
+    if (previous_execute_jit != nullptr && previous_execute_jit != this) {
+        *m_tls_execute_jit = previous_execute_jit;
+    }
+    // Heartbeats must fire during long linked walks too, or the thread looks
+    // hung in the log; one in 16 entries keeps the cost off the dispatcher.
+    if (++m_execute_heartbeat_count >= 16) {
+        m_execute_heartbeat_count = 0;
+        if (pthread_main_np() != 0) {
+            diagnostics::phase_note_guest_exec(
+                cpu.rip,
+                cpu.gpr.get32(static_cast<u8>(RegIndex::RAX)),
+                cpu.gpr.get32(static_cast<u8>(RegIndex::RCX)));
+        }
+        diagnostics::phase_maybe_heartbeat();
+    }
+}
+
+/// DIAGNOSTIC (perf window only): dispatcher-entry, exit-reason and linked
+/// predictor accounting for this entry.
+void JitCompiler::record_perf_window_exit(
+    CompiledBlock& block, CpuState& cpu, u32 result_code, bool perf_exit_stats) {
+    // jit_iters is W22 as the chain left it: its counted hops and its
+    // in-block loop iterations together. A hop-cap exit leaves bit 12 of
+    // it set (kHopCapTestWord); other exits may too, so this is approximate.
+    const u32 chain = cpu.jit_iters;
+    diagnostics::perf_add_dispatcher_entry(chain);
+    if ((chain & kMaxLinkedHops) != 0) {
+        diagnostics::perf_note_hop_limit_fallback();
+    }
+    const u32 iters = cpu.jit_iters != 0 ? cpu.jit_iters : 1u;
+    diagnostics::perf_add_jit_insns(
+        static_cast<u64>(block.native_insns) * iters);
+
+    // DIAGNOSTIC: attribute this dispatcher entry. Exactly one bucket is
+    // bumped per perf_add_dispatcher_entry() above, so the histogram
+    // always sums to the dispatcher-entry total. When the window opened
+    // *during* this block's execution the slot was never cleared, so the
+    // entry is charged to Unattributed rather than to a stale label.
+    if (perf_exit_stats && m_jit_ctx.thunk_region_hi > m_jit_ctx.thunk_region_lo &&
+        cpu.rip >= m_jit_ctx.thunk_region_lo &&
+        cpu.rip < m_jit_ctx.thunk_region_hi) {
+        // The probe cannot find a thunk in the L1 (thunks are not
+        // blocks); say so instead of reporting a cache miss.
+        if (m_jit_ctx.exit_reason ==
+            static_cast<u32>(JitExitReason::IndTailL1AddrMismatch) ||
+            m_jit_ctx.exit_reason ==
+            static_cast<u32>(JitExitReason::IndTailL1Empty)) {
+            m_jit_ctx.exit_reason =
+                static_cast<u32>(JitExitReason::IndTailThunkTarget);
+        } else if (m_jit_ctx.exit_reason ==
+                       static_cast<u32>(JitExitReason::ConstTailL1AddrMismatch) ||
+                   m_jit_ctx.exit_reason ==
+                       static_cast<u32>(JitExitReason::ConstTailL1Empty)) {
+            m_jit_ctx.exit_reason =
+                static_cast<u32>(JitExitReason::ConstTailThunkTargetRuntime);
+        }
+    }
+    diagnostics::perf_add_jit_exit(
+        perf_exit_stats ? m_jit_ctx.exit_reason
+                        : static_cast<u32>(JitExitReason::Unattributed),
+        result_code, cpu.pending_raise.active);
+    if (perf_exit_stats &&
+        m_jit_ctx.exit_reason == static_cast<u32>(JitExitReason::Unattributed)) {
+        static const bool s_namer_set = [] {
+            diagnostics::perf_set_opcode_namer([](u32 op) {
+                return cpu::opcode_name(static_cast<cpu::Opcode>(op));
+            });
+            return true;
+        }();
+        (void)s_namer_set;
+        diagnostics::perf_add_jit_exit_unattributed_terminal(
+            block.terminal_opcode);
+    }
+
+    // Drain the per-thread linked-tail predictor counters. JitContext is
+    // owned by this JitCompiler (one per guest thread), so these are
+    // plain non-atomic u32s bumped by generated code and folded into the
+    // process-wide relaxed atomics here, off the linked-hop fast path.
+    // (Cleared before the BLR above, so no reset is needed here.)
+    if (perf_exit_stats &&
+        (m_jit_ctx.ret_sticky0_hits | m_jit_ctx.ret_sticky1_hits |
+         m_jit_ctx.ret_rsb_hits | m_jit_ctx.ret_l1_hits |
+         m_jit_ctx.ind_l1_hits) != 0) {
+        diagnostics::perf_add_link_predictor(
+            m_jit_ctx.ret_sticky0_hits, m_jit_ctx.ret_sticky1_hits,
+            m_jit_ctx.ret_rsb_hits, m_jit_ctx.ret_l1_hits,
+            m_jit_ctx.ind_l1_hits);
+    }
+}
+
+JitExecResult JitCompiler::execute(CompiledBlock& block, CpuState& cpu) {
+    // A dispatch chain owns one epoch for all of its blocks. Standalone users
+    // (including tests and nested entry paths) acquire one here so reclamation
+    // can never unmap the native pointer between validation and entry.
+    JitCodeArena::ArenaReadLease execute_lease{JitCodeArena::ArenaReadLease::DeferAcquire{}};
+    // JitCompiler is thread-local, so the first execute() is on the thread
+    // that owns it (the LOCK reader slot below rests on the same fact).
+    // Resolving the lease state once removes two thread_local lookups --
+    // two `_tlv_get_addr` calls on Darwin -- from every dispatched block.
+    if (m_arena_tls == nullptr) [[unlikely]] {
+        bind_execute_thread_state();
+    }
+    const auto arena_tls = m_arena_tls;
+    if (!JitCodeArena::ArenaReadLease::thread_holds_at(arena_tls) &&
+        !execute_lease.acquire()) {
+        cpu.jit_iters = 0;
+        return JitExecResult::StaleCode;
+    }
+    // A chain lease can live for a long time; move its published epoch
+    // forward here, where every pointer this thread will enter through is
+    // re-validated below, so a retirement that happened during the chain
+    // stops waiting on this thread. Not nested under an outer entry's chain
+    // (native_sp_base is that entry's while it is suspended in a helper): its
+    // native CALL frames hold return addresses into arena code this entry
+    // never sees.
+    if (!m_cfg.native_callret_enabled || m_jit_ctx.native_sp_base == 0) {
+        JitCodeArena::ArenaReadLease::refresh_epoch_at(arena_tls);
+    }
+    // The retirement sequence and the pointer's chunk generation are read
+    // here, under the lease (and after the epoch publication above), because
+    // only that makes them decisive: a retirement can otherwise land between
+    // a dispatcher's synchronize_arena_generation() and its entry into native
+    // code, leaving this thread's L1 holding pointers into a retired chunk.
+    // The JIT-emitted link tail tests only compiled_link_code for null, never
+    // a generation, so it would branch straight into that chunk -- and once
+    // recycled the address holds other code, which makes it a wrong-execution
+    // bug rather than a fault. Purging before the first entry closes that
+    // window for every dispatch site at the cost of two loads and compares.
+    const u64 retire_seq = JitCodeArena::s_arena_retire_seq.load(std::memory_order_acquire);
+    if (retire_seq != m_arena_retire_seq) {
+        (void)synchronize_arena_generation();
+        cpu.jit_iters = 0;
+        return JitExecResult::StaleCode;
+    }
+    if (!JitCodeArena::arena_code_live(block.code, block.arena_generation)) {
+        cpu.jit_iters = 0;
+        return JitExecResult::StaleCode;
+    }
+    publish_dispatch_context(block, cpu);
+
+    JitCompiler* const previous_execute_jit = install_execute_thread_hooks();
+
+    record_block_entry_telemetry(block, cpu);
+
+    const bool executing_linear = seed_memory_caches(block, cpu);
+
+    sync_process_wide_stubs();
+
+    // Every native chain gets independent temporary spill backing. A helper
+    // can enter execute() recursively; the outer pointer and contents survive
+    // that invocation. Guest faults return through the existing native frame
+    // ABI and then destroy this scope normally.
+    ir::SpillFrameScope spill_frame(m_jit_ctx.ir_spill_frame);
+
+    using JitFunc = u32(*)();
+    auto func = reinterpret_cast<JitFunc>(block.code);
+    // A block that starts at its linked entry (link_code_offset 0,
+    // emit_block_entry_prologue) leaves its dispatcher entry to this call:
+    // the LR frame its STR X30 would have pushed, then the process-wide pin
+    // load it would have BLR'd. Null: the block frames itself.
+    void* entry_tail = nullptr;
+    if (block.link_code_offset == 0) {
+        entry_tail = m_jit_ctx.dispatch_tail[kEntryCheckMap];
+        if (entry_tail == nullptr) entry_tail = materialize_dispatch_tail(kEntryCheckMap);
+        if (entry_tail == nullptr) {
+            cpu.jit_iters = 0;
+            return JitExecResult::Unsupported;
+        }
+    }
+
+    // Ensure JIT pages are in execute mode (no-op if already executable)
+    jit_set_writable_at(m_tls_jit_writable, false);
+
+    publish_execute_crumbs_and_spans(block, cpu, executing_linear);
 
     u32 result_code;
 
@@ -562,7 +782,7 @@ JitExecResult JitCompiler::execute(CompiledBlock& block, CpuState& cpu) {
     }
 
     // Set pinned registers: X19 = CpuState*, X20 = JitContext*
-    // NOTE: The ldp must come BEFORE the mov to the output operand,
+    // NOTE: The ldp must come before the mov to the output operand,
     // because the compiler may assign the output to w19/w20.  If the
     // mov came first, the ldp would clobber the result.
     // Restore NZCV saved on a linked-tail miss. Must happen after X19 is
@@ -572,6 +792,25 @@ JitExecResult JitCompiler::execute(CompiledBlock& block, CpuState& cpu) {
     // frame and discarded by restoring SP to native_sp_base, so each entry
     // publishes its own base and floor and a nested entry (a guest callback
     // under a helper of the outer chain) gives the outer ones back.
+    // Bind this chain's dirty word for exactly the chain's lifetime, so
+    // core/math can mark every change of the environment inside it.
+    u32** const sse_dirty_binding = m_sse_dirty_binding;
+    u32* const outer_sse_dirty = *sse_dirty_binding;
+    *sse_dirty_binding = &m_jit_ctx.sse_env_dirty;
+    m_jit_ctx.sse_env_dirty =
+        sse_key_serves(*m_jit_ctx.installed_sse_environment, cpu.sse.mxcsr) ? 0 : 1;
+    // This chain starts at a block entry, so a revocation that came before it
+    // is over for it. It is not over for a chain suspended under this one (a
+    // guest callback inside a helper): that one is given the poison back below,
+    // for its own revocations and for any that happen from here on.
+    StackWindow& window = m_jit_ctx.stack_window;
+    const u64 window_revocations = __atomic_load_n(&window.revocations, __ATOMIC_SEQ_CST);
+    const bool window_was_revoked =
+        (__atomic_load_n(&window.base, __ATOMIC_SEQ_CST) & StackWindow::kPoison) != 0;
+    if (window_was_revoked) {
+        (void)__atomic_fetch_and(&window.base, ~StackWindow::kPoison, __ATOMIC_SEQ_CST);
+    }
+    ++m_execute_depth;
     const u64 outer_native_sp_base = m_jit_ctx.native_sp_base;
     const u64 outer_native_sp_floor = m_jit_ctx.native_sp_floor;
     m_jit_ctx.native_sp_floor = m_cfg.native_callret_enabled
@@ -586,19 +825,27 @@ JitExecResult JitCompiler::execute(CompiledBlock& block, CpuState& cpu) {
         "stp x25, x26, [sp, #-16]!\n\t"
         "stp x27, x28, [sp, #-16]!\n\t"
         "stp xzr, xzr, [sp, #-16]!\n\t"
+        // The block and the entry tail first: an input may sit in X19/X20.
+        "mov x17, %3\n\t"
+        "mov x16, %[tail]\n\t"
         "mov x19, %1\n\t"
         "mov x20, %2\n\t"
         "sub x3, sp, #16\n\t"
         "str x3, [x20, %[sboff]]\n\t"
-        "ldrb w3, [x19, %[koff]]\n\t"
-        "cbz w3, 1f\n\t"
-        "ldr w3, [x19, %[boff]]\n\t"
-        "msr nzcv, x3\n\t"
-        "1:\n\t"
         // W22 = 1: the chain's loop-iteration and counted-hop count starts
         // here for every dispatcher entry (kMaxLinkedHops).
         "mov w22, #1\n\t"
-        "blr %3\n\t"
+        "cbz x16, 3f\n\t"
+        // The block's own prologue, done here: the LR frame (returning to
+        // 2:), the pin-load tail, then the block at its linked entry. None of
+        // these words touches NZCV.
+        "adr x30, 2f\n\t"
+        "str x30, [sp, #-16]!\n\t"
+        "blr x16\n\t"
+        "br x17\n\t"
+        "3:\n\t"
+        "blr x17\n\t"
+        "2:\n\t"
         "add sp, sp, #16\n\t"
         "ldp x27, x28, [sp], #16\n\t"
         "ldp x25, x26, [sp], #16\n\t"
@@ -606,17 +853,17 @@ JitExecResult JitCompiler::execute(CompiledBlock& block, CpuState& cpu) {
         "ldp x19, x20, [sp], #16\n\t"
         "mov %w0, w0\n\t"
         : "=r"(result_code)
-        : "r"(&cpu), "r"(&m_jit_ctx), "r"(func),
-          [koff] "i"(static_cast<u32>(offsetof(CpuState, nzcv_kind))),
-          [boff] "i"(static_cast<u32>(offsetof(CpuState, nzcv_bits))),
+        : "r"(&cpu), "r"(&m_jit_ctx), "r"(func), [tail] "r"(entry_tail),
           [sboff] "i"(JIT_CTX_OFF_NATIVE_SP_BASE)
         : "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7",
           "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15",
           "x16", "x17", "x21", "x22", "x30", "memory", "cc",
           // Translated code uses the vector file freely -- V0-V9 as lowering
-          // scratch, V31 for lazy-flag publication, V16-V30 for the XMM
-          // register cache -- and saves none of it, including the AAPCS64
-          // callee-saved low halves of V8-V15. Without these the compiler
+          // scratch, V31 for lazy-flag publication, D13-D15 to carry a
+          // memory-destination flag writer's operands across its store,
+          // V16-V30 for the XMM register cache -- and saves none of it,
+          // including the AAPCS64 callee-saved low halves of V8-V15 (which
+          // is what lets D13-D15 survive a helper). Without these the compiler
           // may keep a value in a V register across this call.
           "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7",
           "v8", "v9", "v10", "v11", "v12", "v13", "v14", "v15",
@@ -625,140 +872,35 @@ JitExecResult JitCompiler::execute(CompiledBlock& block, CpuState& cpu) {
     );
 
     m_jit_ctx.native_sp_base = outer_native_sp_base;
+    if (--m_execute_depth != 0 &&
+        (window_was_revoked ||
+         __atomic_load_n(&window.revocations, __ATOMIC_SEQ_CST) != window_revocations)) {
+        (void)__atomic_fetch_or(&window.base, StackWindow::kPoison, __ATOMIC_SEQ_CST);
+    }
+    *sse_dirty_binding = outer_sse_dirty;
+    // A nested chain (callback) may have changed FPCR: the outer re-checks.
+    if (outer_sse_dirty != nullptr) *outer_sse_dirty = 1;
     m_jit_ctx.native_sp_floor = outer_native_sp_floor;
 
-    if (protection_lease) {
-        m_memory.exit_linear_proof_lease();
-    }
-    if (m_jit_ctx.linear_proof_lease_held != 0) {
-        m_memory.exit_linear_proof_lease();
-        m_jit_ctx.linear_proof_lease_held = 0;
-    }
+    finish_native_exit(cpu, protection_lease);
+    if (m_jit_ctx.ic_demote_head != 0) [[unlikely]] service_ic_demote();
 
-    // A software raise out of a block that elided flag records: rebuild the
-    // record the faulting instruction's state must carry (Intel SDM Vol. 3A
-    // 6.6) from that block's descriptor, now that store_pins has made the
-    // guest registers authoritative.
-    if (const u64 raise_pc = m_jit_ctx.raise_block_pc; raise_pc != 0) [[unlikely]] {
-        m_jit_ctx.raise_block_pc = 0;
-        if (cpu.pending_raise.active || m_jit_ctx.cold_side_exit) {
-            rebuild_flags_after_software_raise(
-                static_cast<uintptr_t>(raise_pc), cpu);
-        }
-    }
-    // A lazy slow path that could not be materialized left the block at its
-    // instruction, in the state a raise there would leave: run it here.
-    if (m_jit_ctx.cold_side_exit) [[unlikely]] finish_cold_side_exit(cpu);
-
-    // The [jit-av] register dump is deferred to here on purpose: a memory
-    // helper runs with RAX/RCX/RDX/RBX/RSI/RDI still in their callee-saved
-    // ARM pins (emit_memory_helper_blr spills only RSP/RBP), so CpuState is
-    // authoritative for all sixteen GPRs only after the raise-exit stub's
-    // store_pins has run -- which is now. Printing from inside the helper
-    // would silently report six stale registers.
-    if (cpu.pending_raise.active) jit_flush_pending_av_dump();
-
-    // AppKit pumping may re-enter guest callbacks. Release this frame's lease
-    // first. An outer dispatch-chain lease must also be dropped by its owner
-    // before any re-entrant pump; skip the pump while that outer epoch is live.
-    if (previous_gui_jit != nullptr && previous_gui_jit != this) {
-        *m_tls_gui_jit = previous_gui_jit;
-        jit_install_gui_pump(&trampoline_gui_pump);
-    }
-    if (!JitCodeArena::ArenaReadLease::thread_holds_at(arena_tls)) {
-        maybe_pump_gui_after_execute();
-    } else if (++m_execute_gui_poll_count >= 16) {
-        // The dispatch chain holds the arena lease, so the GUI pump is
-        // deferred. Heartbeats must still fire or a long linked walk looks
-        // hung in the log (presents freeze while T1 is in native JIT).
-        m_execute_gui_poll_count = 0;
-        if (pthread_main_np() != 0) {
-            diagnostics::phase_note_guest_exec(
-                cpu.rip,
-                cpu.gpr.get32(static_cast<u8>(RegIndex::RAX)),
-                cpu.gpr.get32(static_cast<u8>(RegIndex::RCX)));
-        }
-        diagnostics::phase_maybe_heartbeat();
-    }
+    restore_execute_jit_and_heartbeat(cpu, previous_execute_jit);
     if (diagnostics::perf_window_active()) {
-        // jit_iters is W22 as the chain left it: its counted hops and its
-        // in-block loop iterations together. A hop-cap exit leaves bit 12 of
-        // it set (kHopCapTestWord); other exits may too, so this is approximate.
-        const u32 chain = cpu.jit_iters;
-        diagnostics::perf_add_dispatcher_entry(chain);
-        if ((chain & kMaxLinkedHops) != 0) {
-            diagnostics::perf_note_hop_limit_fallback();
-        }
-        const u32 iters = cpu.jit_iters != 0 ? cpu.jit_iters : 1u;
-        diagnostics::perf_add_jit_insns(
-            static_cast<u64>(block.native_insns) * iters);
-
-        // DIAGNOSTIC: attribute this dispatcher entry. Exactly one bucket is
-        // bumped per perf_add_dispatcher_entry() above, so the histogram
-        // always sums to the dispatcher-entry total. When the window opened
-        // *during* this block's execution the slot was never cleared, so the
-        // entry is charged to Unattributed rather than to a stale label.
-        if (perf_exit_stats && m_jit_ctx.thunk_region_hi > m_jit_ctx.thunk_region_lo &&
-            cpu.rip >= m_jit_ctx.thunk_region_lo &&
-            cpu.rip < m_jit_ctx.thunk_region_hi) {
-            // The probe cannot find a thunk in the L1 (thunks are not
-            // blocks); say so instead of reporting a cache miss.
-            if (m_jit_ctx.exit_reason ==
-                static_cast<u32>(JitExitReason::IndTailL1AddrMismatch) ||
-                m_jit_ctx.exit_reason ==
-                static_cast<u32>(JitExitReason::IndTailL1Empty)) {
-                m_jit_ctx.exit_reason =
-                    static_cast<u32>(JitExitReason::IndTailThunkTarget);
-            } else if (m_jit_ctx.exit_reason ==
-                           static_cast<u32>(JitExitReason::ConstTailL1AddrMismatch) ||
-                       m_jit_ctx.exit_reason ==
-                           static_cast<u32>(JitExitReason::ConstTailL1Empty)) {
-                m_jit_ctx.exit_reason =
-                    static_cast<u32>(JitExitReason::ConstTailThunkTargetRuntime);
-            }
-        }
-        diagnostics::perf_add_jit_exit(
-            perf_exit_stats ? m_jit_ctx.exit_reason
-                            : static_cast<u32>(JitExitReason::Unattributed),
-            result_code, cpu.pending_raise.active);
-        if (perf_exit_stats &&
-            m_jit_ctx.exit_reason == static_cast<u32>(JitExitReason::Unattributed)) {
-            static const bool s_namer_set = [] {
-                diagnostics::perf_set_opcode_namer([](u32 op) {
-                    return cpu::opcode_name(static_cast<cpu::Opcode>(op));
-                });
-                return true;
-            }();
-            (void)s_namer_set;
-            diagnostics::perf_add_jit_exit_unattributed_terminal(
-                block.terminal_opcode);
-        }
-
-        // Drain the per-thread linked-tail predictor counters. JitContext is
-        // owned by this JitCompiler (one per guest thread), so these are
-        // plain non-atomic u32s bumped by generated code and folded into the
-        // process-wide relaxed atomics here, off the linked-hop fast path.
-        // (Cleared before the BLR above, so no reset is needed here.)
-        if (perf_exit_stats &&
-            (m_jit_ctx.ret_sticky0_hits | m_jit_ctx.ret_sticky1_hits |
-             m_jit_ctx.ret_rsb_hits | m_jit_ctx.ret_l1_hits |
-             m_jit_ctx.ind_l1_hits) != 0) {
-            diagnostics::perf_add_link_predictor(
-                m_jit_ctx.ret_sticky0_hits, m_jit_ctx.ret_sticky1_hits,
-                m_jit_ctx.ret_rsb_hits, m_jit_ctx.ret_l1_hits,
-                m_jit_ctx.ind_l1_hits);
-        }
+        record_perf_window_exit(block, cpu, result_code, perf_exit_stats);
     }
     // A stack-entry proof rejected the block at cpu.rip (possibly a linked
-    // successor of `block`) before it ran an instruction.
+    // successor of `block`) before it ran an instruction, or a later part of
+    // the trace it names.
     if (result_code == static_cast<u32>(JitExecResult::Unsupported)) {
-        note_stack_proof_deopt(cpu.rip);
+        const GuestAddr trace = std::exchange(m_jit_ctx.window_refused_block, 0);
+        note_stack_proof_deopt(trace != 0 ? trace : cpu.rip);
     }
     return static_cast<JitExecResult>(result_code);
 }
 
 void JitCompiler::free_block(CompiledBlock& block) {
-    // Arena-allocated — individual blocks are not freed.
+    // Arena-allocated -- individual blocks are not freed.
     // Memory is reclaimed when the slab allocator is destroyed.
     block.code = nullptr;
     block.code_size = 0;

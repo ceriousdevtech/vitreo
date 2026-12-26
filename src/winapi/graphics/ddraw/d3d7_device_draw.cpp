@@ -15,7 +15,7 @@
 
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ddraw {
 
 u32 DirectDrawManager::device_draw_primitive(GuestAddr device,
                                              u32 primitive_type, u32 fvf,
@@ -39,16 +39,16 @@ u32 DirectDrawManager::device_draw_primitive(GuestAddr device,
     // The vertex layout, the generated shader and the uniform payload are all
     // keyed off the same FVF and device state, so they are built together and
     // any one of them failing means the draw cannot be described at all.
-    std::vector<graphics::BackendVertexAttribute> attributes;
+    std::vector<::vitreo::graphics::BackendVertexAttribute> attributes;
     u32 stride = 0;
     const char* rejection = nullptr;
-    if (!graphics::ff_build_vertex_layout(fvf, attributes, stride, rejection)) {
+    if (!::vitreo::graphics::ff_build_vertex_layout(fvf, attributes, stride, rejection)) {
         VITREO_TRACE("[d3d7] DrawPrimitive fvf=0x%x unsupported: %s\n", fvf,
                      rejection != nullptr ? rejection : "unknown");
         return ddraw::E_INVALIDARG;
     }
 
-    graphics::GraphicsBackendDevice* backend = graphics::active_backend_device();
+    ::vitreo::graphics::GraphicsBackendDevice* backend = ::vitreo::graphics::active_backend_device();
     if (backend == nullptr || !backend->available()) {
         VITREO_TRACE("[d3d7] draw: no backend device\n");
         // Without a backend there is nothing that can rasterize; reporting a
@@ -56,10 +56,10 @@ u32 DirectDrawManager::device_draw_primitive(GuestAddr device,
         return ddraw::E_NOTIMPL;
     }
 
-    const graphics::FFPipelineState ff = d3d7::state_to_ff(state->state, fvf);
-    const graphics::FFUniformInputs uniform_inputs =
+    const ::vitreo::graphics::FFPipelineState ff = d3d7::state_to_ff(state->state, fvf);
+    const ::vitreo::graphics::FFUniformInputs uniform_inputs =
         d3d7::state_to_ff_uniform_inputs(state->state);
-    const graphics::FFGeneratedShaders shaders = graphics::generate_ff_shaders(ff);
+    const ::vitreo::graphics::FFGeneratedShaders shaders = ::vitreo::graphics::generate_ff_shaders(ff);
     if (!shaders.valid()) {
         VITREO_TRACE("[d3d7] draw: shader generation failed\n");
         return ddraw::E_NOTIMPL;
@@ -75,7 +75,7 @@ u32 DirectDrawManager::device_draw_primitive(GuestAddr device,
     const Byte* guest_vertices = m_memory->host_ptr(vertices, vertex_bytes);
     if (guest_vertices == nullptr) return ddraw::E_INVALIDARG;
 
-    graphics::BackendBufferDesc vertex_desc{};
+    ::vitreo::graphics::BackendBufferDesc vertex_desc{};
     vertex_desc.byte_width = vertex_bytes;
     vertex_desc.vertex_buffer = true;
     auto vertex_buffer = backend->create_buffer(vertex_desc, guest_vertices);
@@ -85,12 +85,12 @@ u32 DirectDrawManager::device_draw_primitive(GuestAddr device,
         return ddraw::E_NOTIMPL;
     }
 
-    graphics::BackendTexture2DDesc target_desc{};
+    ::vitreo::graphics::BackendTexture2DDesc target_desc{};
     target_desc.width = width;
     target_desc.height = height;
     target_desc.mip_levels = 1;
     target_desc.array_size = 1;
-    target_desc.pixel_format = graphics::PixelFormat::BGRA8Unorm;
+    target_desc.pixel_format = ::vitreo::graphics::PixelFormat::BGRA8Unorm;
     target_desc.render_target = true;
     target_desc.shader_resource = true;
     auto color = backend->create_texture_2d(target_desc, nullptr, 0);
@@ -100,7 +100,7 @@ u32 DirectDrawManager::device_draw_primitive(GuestAddr device,
         return ddraw::E_NOTIMPL;
     }
 
-    graphics::BackendPipelineDesc pipeline_desc{};
+    ::vitreo::graphics::BackendPipelineDesc pipeline_desc{};
     pipeline_desc.vertex_shader_msl = shaders.vertex_msl;
     pipeline_desc.fragment_shader_msl = shaders.fragment_msl;
     // generate_ff_shaders() names its entry points ff_vertex / ff_fragment;
@@ -111,7 +111,7 @@ u32 DirectDrawManager::device_draw_primitive(GuestAddr device,
     pipeline_desc.vertex_attributes = attributes;
     pipeline_desc.vertex_buffer_strides[0] = stride;
     pipeline_desc.vertex_stride = stride;
-    pipeline_desc.color_format = graphics::PixelFormat::BGRA8Unorm;
+    pipeline_desc.color_format = ::vitreo::graphics::PixelFormat::BGRA8Unorm;
     // A zero write mask discards every channel; the fixed-function default is
     // to write all four.
     pipeline_desc.color_write_mask = 0xF;
@@ -125,10 +125,10 @@ u32 DirectDrawManager::device_draw_primitive(GuestAddr device,
 
     std::vector<u8> vertex_uniforms;
     std::vector<u8> fragment_uniforms;
-    graphics::pack_ff_vertex_uniforms(ff, uniform_inputs, vertex_uniforms);
-    graphics::pack_ff_fragment_uniforms(ff, uniform_inputs, fragment_uniforms);
+    ::vitreo::graphics::pack_ff_vertex_uniforms(ff, uniform_inputs, vertex_uniforms);
+    ::vitreo::graphics::pack_ff_fragment_uniforms(ff, uniform_inputs, fragment_uniforms);
 
-    graphics::BackendRenderPassDesc pass_desc{};
+    ::vitreo::graphics::BackendRenderPassDesc pass_desc{};
     pass_desc.color_targets[0] = color.get();
     // The surface already holds whatever Clear or a previous draw left there,
     // and Direct3D does not clear on BeginScene.
@@ -139,21 +139,21 @@ u32 DirectDrawManager::device_draw_primitive(GuestAddr device,
         return ddraw::E_NOTIMPL;
     }
 
-    graphics::BackendDrawCall call{};
+    ::vitreo::graphics::BackendDrawCall call{};
     call.pipeline = pipeline.get();
     switch (primitive_type) {
         case d3d7::prim::POINTLIST:
-            call.topology = graphics::BackendPrimitiveTopology::PointList; break;
+            call.topology = ::vitreo::graphics::BackendPrimitiveTopology::PointList; break;
         case d3d7::prim::LINELIST:
-            call.topology = graphics::BackendPrimitiveTopology::LineList; break;
+            call.topology = ::vitreo::graphics::BackendPrimitiveTopology::LineList; break;
         case d3d7::prim::LINESTRIP:
-            call.topology = graphics::BackendPrimitiveTopology::LineStrip; break;
+            call.topology = ::vitreo::graphics::BackendPrimitiveTopology::LineStrip; break;
         case d3d7::prim::TRIANGLESTRIP:
-            call.topology = graphics::BackendPrimitiveTopology::TriangleStrip; break;
+            call.topology = ::vitreo::graphics::BackendPrimitiveTopology::TriangleStrip; break;
         default:
             // A triangle fan has no Metal equivalent; it is converted by the
             // caller-facing path rather than silently drawn as a list.
-            call.topology = graphics::BackendPrimitiveTopology::TriangleList; break;
+            call.topology = ::vitreo::graphics::BackendPrimitiveTopology::TriangleList; break;
     }
     call.vertex_buffer = vertex_buffer.get();
     call.vertex_buffers[0] = vertex_buffer.get();
@@ -222,7 +222,7 @@ u32 DirectDrawManager::device_draw_indexed_primitive(
     }
     if (!state->state.in_scene) return ddraw::D3DERR_SCENE_NOT_IN_SCENE;
 
-    const graphics::FFPipelineState ff = d3d7::state_to_ff(state->state, fvf);
+    const ::vitreo::graphics::FFPipelineState ff = d3d7::state_to_ff(state->state, fvf);
     VITREO_TRACE("[d3d7] DrawIndexedPrimitive type=%u fvf=0x%x vertices=%u "
                  "indices=%u (lights=%u stages=%u) -> unimplemented\n",
                  primitive_type, fvf, vertex_count, index_count,
@@ -230,4 +230,4 @@ u32 DirectDrawManager::device_draw_indexed_primitive(
     return ddraw::E_NOTIMPL;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ddraw

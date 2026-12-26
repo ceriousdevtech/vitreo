@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/winapi/advapi32. No include guard: this file
+// is included several times with different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+VITREO_SWITCH(log_registry, "VITREO_LOG_REGISTRY", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log registry opens and value queries with their results, without the global trace")

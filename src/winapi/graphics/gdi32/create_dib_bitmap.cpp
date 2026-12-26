@@ -11,7 +11,7 @@
 #include <limits>
 #include <mutex>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 #include "create_dib_bitmap_contract.inc"
 
 Handle GdiManager::create_dib_bitmap(Handle hdc, GuestAddr header, u32 flags,
@@ -145,7 +145,7 @@ Handle GdiManager::create_dib_bitmap(Handle hdc, GuestAddr header, u32 flags,
             return unavailable(warning,"source scan line exceeds codec resource bounds");
         }
         // The codec documents that its 8bpp inverse quantization does not
-        // reproduce all Windows colours. Refuse that conversion honestly.
+        // reproduce all Windows colours. Refuse that conversion.
         if(depth==facts::indexed_destination_bpp) {
             static std::once_flag warning;
             return unavailable(warning,"8bpp destination colour quantization");
@@ -168,4 +168,4 @@ Handle GdiManager::create_dib_bitmap(Handle hdc, GuestAddr header, u32 flags,
     }
     return result;
 }
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::gdi32

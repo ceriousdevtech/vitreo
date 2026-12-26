@@ -1,0 +1,446 @@
+# winoracle (Windows 10.0.26200, i9-12900KF), 2026-11-20. i686-w64-mingw32-gcc -O0 -static build of
+# tools/oracle_probe/cxx_eh32_personality_probe.c against msvcrt.dll; three runs identical, and ucrtbase.dll's
+# exports (argument ucrtbase.dll) give the same output. Each [scenario] runs in a child process; exit= is its
+# GetExitCodeProcess (77: the outermost plain frame saw the exception unhandled). state= is [EBP-4] of the frame
+# named by ebp= when the funclet runs; obj/eobj name the thrown object and the exception object (a thrown
+# pointer's own slot); f1ebp-N a slot in the catching frame; head= the fs:[0] registration.
+[int-value]
+  R code=e06d7363 flags=01
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other slot=42
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[int-ref]
+  R code=e06d7363 flags=01
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other slot=obj
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[int-ellipsis]
+  R code=e06d7363 flags=01
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[second-handler]
+  R code=e06d7363 flags=01
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch B ebp=f1 state=3 head=other slot=42
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[no-raw-frame]
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other slot=42
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[state-minus1]
+  R code=e06d7363 flags=01
+  R code=e06d7363 flags=03
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other slot=42
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[catch-high]
+  R code=e06d7363 flags=01
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other slot=42
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[copy-ctor]
+  R code=e06d7363 flags=01
+  copy this=f1ebp-0x30 src=obj
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other slot=107,11,22
+  dtor this=obj
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[copy-memcpy]
+  R code=e06d7363 flags=01
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other slot=7,11,22
+  dtor this=obj
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[copy-vbase]
+  R code=e06d7363 flags=01
+  copy this=f1ebp-0x30 src=obj extra=1
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other slot=107,11,22
+  dtor this=obj
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[copy-ref]
+  R code=e06d7363 flags=01
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other slot=obj
+  dtor this=obj
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[copy-ellipsis]
+  R code=e06d7363 flags=01
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other
+  dtor this=obj
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[copy-no-dtor]
+  R code=e06d7363 flags=01
+  copy this=f1ebp-0x30 src=obj
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other slot=107,11,22
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[copy-byref-only-value]
+  R code=e06d7363 flags=01
+  G code=e06d7363
+  exit=00000077
+[copy-byref-only-ref]
+  R code=e06d7363 flags=01
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other slot=obj
+  dtor this=obj
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[base-ref]
+  R code=e06d7363 flags=01
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other slot=obj+8
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[base-value-copy]
+  R code=e06d7363 flags=01
+  copy this=f1ebp-0x30 src=obj+8
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other slot=1b0,b1
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[base-value-memcpy]
+  R code=e06d7363 flags=01
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other slot=b0,b1
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[vbase-ref]
+  R code=e06d7363 flags=01
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other slot=obj+12
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[ptr-base]
+  R code=e06d7363 flags=01
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other slot=obj+8
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[ptr-null]
+  R code=e06d7363 flags=01
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other slot=0
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[ptr-ref]
+  R code=e06d7363 flags=01
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other slot=eobj+8
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[seh-unwind]
+  R code=e06d7363 flags=01
+  G code=e06d7363
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  unwind E1 ebp=f1 state=-1
+  G RtlUnwind returned
+  resumed after RtlUnwind
+  done
+  exit=00000000
+[seh-unwind-ehs]
+  R code=e06d7363 flags=01
+  G code=e06d7363
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  unwind E1 ebp=f1 state=-1
+  G RtlUnwind returned
+  resumed after RtlUnwind
+  done
+  exit=00000000
+[seh-unwind-null]
+  R code=e06d7363 flags=01
+  G code=e06d7363
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=c0000027 flags=02
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  unwind E1 ebp=f1 state=-1
+  G RtlUnwind returned
+  resumed after RtlUnwind
+  done
+  exit=00000000
+[seh-unwind-null-ehs]
+  R code=e06d7363 flags=01
+  G code=e06d7363
+  R code=c0000027 flags=02
+  G RtlUnwind returned
+  resumed after RtlUnwind
+  done
+  exit=00000000
+[uncaught]
+  R code=e06d7363 flags=01
+  G code=e06d7363
+  exit=00000077
+[av-520-f0-adj0-ellipsis]
+  R code=c0000005 flags=00
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=c0000005 flags=02
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[av-520-f1-adj0-ellipsis]
+  R code=c0000005 flags=00
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=c0000005 flags=02
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[av-520-f0-adj40-ellipsis]
+  R code=c0000005 flags=00
+  G code=c0000005
+  exit=00000077
+[av-521-f0-adj0-ellipsis]
+  R code=c0000005 flags=00
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=c0000005 flags=02
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[av-521-f1-adj0-ellipsis]
+  R code=c0000005 flags=00
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=c0000005 flags=02
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[av-522-f0-adj0-ellipsis]
+  R code=c0000005 flags=00
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=c0000005 flags=02
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[av-522-f1-adj0-ellipsis]
+  R code=c0000005 flags=00
+  G code=c0000005
+  exit=00000077
+[av-522-f2-adj0-ellipsis]
+  R code=c0000005 flags=00
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=c0000005 flags=02
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[av-522-f4-adj0-ellipsis]
+  R code=c0000005 flags=00
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=c0000005 flags=02
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[av-522-f0-adj40-ellipsis]
+  R code=c0000005 flags=00
+  G code=c0000005
+  exit=00000077
+[av-522-f1-adj40-ellipsis]
+  R code=c0000005 flags=00
+  G code=c0000005
+  exit=00000077
+[av-522-f0-adj8-ellipsis]
+  R code=c0000005 flags=00
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=c0000005 flags=02
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[av-522-f0-adj1-ellipsis]
+  R code=c0000005 flags=00
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=c0000005 flags=02
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[av-522-f0-adj0-int]
+  R code=c0000005 flags=00
+  G code=c0000005
+  exit=00000077
+[av-522-f0-adj0-inner-ehs]
+  R code=c0000005 flags=00
+  R code=c0000005 flags=02
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[cxx-522-f1-adj0-ellipsis]
+  R code=e06d7363 flags=01
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000
+[cxx-522-f1-adj40-ellipsis]
+  R code=e06d7363 flags=01
+  unwind C3 ebp=f3 state=0
+  unwind B3 ebp=f3 state=-1
+  R code=e06d7363 flags=03
+  unwind A2 ebp=f2 state=-1
+  unwind D1 ebp=f1 state=1
+  catch A ebp=f1 state=3 head=other
+  cont ebp=f1 state=3 esp=saved head=f1
+  done
+  exit=00000000

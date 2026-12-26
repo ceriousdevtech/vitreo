@@ -50,7 +50,7 @@
 #include "windowing/cocoa/cocoa_bridge_internal.h"
 
 // =============================================================================
-// VtrPixelView — layer-backed view for fast framebuffer blitting via CGImage
+// VtrPixelView -- layer-backed view for fast framebuffer blitting via CGImage
 // =============================================================================
 
 
@@ -81,7 +81,7 @@
         hostingLayer.backgroundColor = NSColor.clearColor.CGColor;
         // Disable implicit animations for instant content updates
         hostingLayer.actions = @{@"contents": [NSNull null]};
-        self.layer = hostingLayer;   // must set layer BEFORE wantsLayer
+        self.layer = hostingLayer;   // must set layer before wantsLayer
         self.wantsLayer = YES;
         self.scalesFramebuffer = NO;
         self.passesThroughEvents = NO;
@@ -170,7 +170,7 @@
 @end
 
 // =============================================================================
-// VtrContentView — flipped NSView used as the permanent contentView so that
+// VtrContentView -- flipped NSView used as the permanent contentView so that
 // child controls (buttons, text fields) are in Win32 Y-down coordinates and
 // are never destroyed when VtrPixelView is added later.
 // =============================================================================
@@ -370,17 +370,8 @@
     const NSEventType type = [event type];
     if (type == NSEventTypeKeyDown) {
         NSEventModifierFlags modifiers = [event modifierFlags] & NSEventModifierFlagDeviceIndependentFlagsMask;
-        // Win32 dialog mnemonics are Alt-based. Treating Ctrl as a mnemonic
-        // modifier swallows Ctrl-based application hotkeys (control groups,
-        // for example) before the guest ever sees the key.
-        if (modifiers & NSEventModifierFlagOption) {
-            NSString* characters = [[event charactersIgnoringModifiers] lowercaseString];
-            if ([characters length] > 0 &&
-                _bridge && _bridge->activate_native_mnemonic((__bridge void*)self,
-                                                              [characters characterAtIndex:0])) {
-                return;
-            }
-        }
+        // Dialog mnemonics (Alt = Option) are the guest's: IsDialogMessage
+        // handles the WM_SYSKEYDOWN / WM_SYSCHAR the event pump posts.
 
         // Cmd/Ctrl+C/X/V/A → native text actions. Windows users paste with
         // Ctrl+V; macOS defaults to Cmd+V. VtrContentView also forwards these
@@ -406,7 +397,7 @@
                     [NSApp sendAction:action to:target from:self];
                     return;
                 }
-                // Field may not be first responder yet — let content view find it.
+                // Field may not be first responder yet -- let content view find it.
                 NSView* content = [self contentView];
                 if ([content isKindOfClass:[VtrContentView class]] &&
                     [content respondsToSelector:action]) {
@@ -439,10 +430,19 @@
             (modifiers & NSEventModifierFlagCommand) == 0) {
             return;
         }
+        // In a native text editor, Tab / Enter / Esc / Option+mnemonic are
+        // the Win32 dialog manager's (posted to the guest by the event pump),
+        // never the field editor's or AppKit's key-view loop.
+        if (native_text_editor && _bridge &&
+            _bridge->native_editor_key_to_guest((__bridge void*)self, (__bridge void*)event)) {
+            return;
+        }
     }
     [super sendEvent:event];
-    if (type == NSEventTypeLeftMouseDown && _bridge)
+    if (type == NSEventTypeLeftMouseDown && _bridge) {
         _bridge->finish_native_move_size_for_window((__bridge void*)self);
+        _bridge->note_native_first_responder((__bridge void*)self);
+    }
 }
 @end
 
@@ -468,9 +468,19 @@
     return [super constrainFrameRect:frameRect toScreen:screen];
 }
 - (void)sendEvent:(NSEvent*)event {
+    // As VtrWindow: in a native text editor the dialog manager's keys go to
+    // the guest, not to the field editor or AppKit's key-view loop.
+    const NSEventType type = [event type];
+    if ((type == NSEventTypeKeyDown || type == NSEventTypeKeyUp) && _bridge &&
+        vtr_native_text_editor_focused(self) &&
+        _bridge->native_editor_key_to_guest((__bridge void*)self, (__bridge void*)event)) {
+        return;
+    }
     [super sendEvent:event];
-    if ([event type] == NSEventTypeLeftMouseDown && _bridge)
+    if (type == NSEventTypeLeftMouseDown && _bridge) {
         _bridge->finish_native_move_size_for_window((__bridge void*)self);
+        _bridge->note_native_first_responder((__bridge void*)self);
+    }
 }
 @end
 

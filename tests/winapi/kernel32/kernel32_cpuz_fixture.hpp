@@ -9,9 +9,9 @@
 #include <core/memory/guest_memory.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <capsule/vfs/vfs.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/synchronization/sync.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/system/ntdll/sync/sync.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
 #include <winapi/kernel32/system/processor_topology.hpp>
 #include "platform/host_hardware_fixtures.hpp"
 #include <cstring>

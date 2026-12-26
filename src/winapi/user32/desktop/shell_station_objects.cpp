@@ -6,6 +6,7 @@
 ///        as verbatim code motion.
 
 #include "winapi/user32/user32_ext.hpp"
+#include "vitreo/case_fold.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 
@@ -14,24 +15,14 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // Caller holds m_user_object_mutex.
 u64 User32ExtManager::open_desktop_by_name(const std::string& name) {
-    auto ascii_iequal = [](const std::string& a, const std::string& b) {
-        if (a.size() != b.size()) return false;
-        for (size_t i = 0; i < a.size(); ++i) {
-            const unsigned char ca = static_cast<unsigned char>(a[i]);
-            const unsigned char cb = static_cast<unsigned char>(b[i]);
-            if (std::tolower(ca) != std::tolower(cb)) return false;
-        }
-        return true;
-    };
-
     std::string canonical;
     for (const auto& [existing_handle, existing_name] : m_desktops) {
         (void)existing_handle;
-        if (ascii_iequal(existing_name, name)) {
+        if (ascii_iequals(existing_name, name)) {
             canonical = existing_name;
             break;
         }
@@ -57,20 +48,10 @@ u64 User32ExtManager::open_desktop_by_name(const std::string& name) {
 
 // Caller holds m_user_object_mutex.
 u64 User32ExtManager::open_window_station_by_name(const std::string& name) {
-    auto ascii_iequal = [](const std::string& a, const std::string& b) {
-        if (a.size() != b.size()) return false;
-        for (size_t i = 0; i < a.size(); ++i) {
-            const unsigned char ca = static_cast<unsigned char>(a[i]);
-            const unsigned char cb = static_cast<unsigned char>(b[i]);
-            if (std::tolower(ca) != std::tolower(cb)) return false;
-        }
-        return true;
-    };
-
     std::string canonical;
     u32 dw_flags = 0;
     for (const auto& [existing_handle, existing_name] : m_window_stations) {
-        if (ascii_iequal(existing_name, name)) {
+        if (ascii_iequals(existing_name, name)) {
             canonical = existing_name;
             auto flags_it = m_user_object_dw_flags.find(existing_handle);
             if (flags_it != m_user_object_dw_flags.end()) {
@@ -135,4 +116,4 @@ void User32ExtManager::notify_shell_event(
         event, subject, recipients.size(), shell_message);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

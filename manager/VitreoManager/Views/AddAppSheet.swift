@@ -7,6 +7,7 @@ struct AddAppSheet: View {
     enum Mode: String, CaseIterable, Identifiable {
         case installer = "Run Installer"
         case portable = "Portable App"
+        case existing = "Existing Program"
         var id: String { rawValue }
     }
 
@@ -21,6 +22,8 @@ struct AddAppSheet: View {
     @State private var executableFiles: [String] = []
     @State private var selectedExecutable = ""
     @State private var appName = ""
+    @State private var existingURL: URL?
+    @State private var existingName = ""
     @State private var errorMessage: String?
     @State private var showReplaceConfirmation = false
 
@@ -43,10 +46,10 @@ struct AddAppSheet: View {
             .padding(24)
             Divider()
 
-            if mode == .installer {
-                installerContent
-            } else {
-                portableContent
+            switch mode {
+            case .installer: installerContent
+            case .portable: portableContent
+            case .existing: existingContent
             }
 
             if let errorMessage {
@@ -62,6 +65,12 @@ struct AddAppSheet: View {
                 .padding(.vertical, 16)
         }
         .frame(width: 620)
+        .onValueChange(of: selectedCapsule) {
+            // The chosen program belongs to the capsule it was picked from.
+            existingURL = nil
+            existingName = ""
+        }
+        .onValueChange(of: mode) { errorMessage = nil }
         .onAppear {
             if selectedCapsule.isEmpty {
                 selectedCapsule = service.defaultCapsuleName
@@ -164,6 +173,33 @@ struct AddAppSheet: View {
         .padding(24)
     }
 
+    private var existingContent: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            capsulePicker
+            formRow("Program") {
+                HStack {
+                    Text(existingURL?.lastPathComponent ?? "No program selected")
+                        .foregroundStyle(existingURL == nil ? .tertiary : .primary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    Button("Choose…", action: chooseExisting)
+                        .disabled(selectedCapsule.isEmpty)
+                }
+            }
+            if existingURL != nil {
+                formRow("App Name") {
+                    TextField("Application name", text: $existingName)
+                        .textFieldStyle(.roundedBorder)
+                }
+            }
+            Text("Lists a program that is already installed in the capsule, for example a game's own executable when its shortcut starts a separate launcher. Nothing is copied or changed; a shortcut is added to the capsule's desktop.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+        .padding(24)
+    }
+
     private var capsulePicker: some View {
         formRow("Capsule") {
             if service.capsules.isEmpty {
@@ -200,6 +236,11 @@ struct AddAppSheet: View {
                         .disabled(installerURL == nil || selectedCapsule.isEmpty ||
                                   activeOperation?.state == .running)
                 }
+            } else if mode == .existing {
+                Button("Add App", action: addExisting)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(existingURL == nil || selectedCapsule.isEmpty ||
+                              existingName.trimmingCharacters(in: .whitespaces).isEmpty)
             } else {
                 Button("Import App") { importPortable(replaceExisting: false) }
                     .buttonStyle(.borderedProminent)
@@ -230,6 +271,33 @@ struct AddAppSheet: View {
         panel.allowedContentTypes = [UTType(filenameExtension: "exe") ?? .data]
         panel.canChooseDirectories = false
         if panel.runModal() == .OK { installerURL = panel.url }
+    }
+
+    private func chooseExisting() {
+        let panel = NSOpenPanel()
+        panel.title = "Select a Program in This Capsule"
+        panel.allowedContentTypes = [UTType(filenameExtension: "exe") ?? .data]
+        panel.canChooseDirectories = false
+        panel.directoryURL = service.capsuleRoot
+            .appendingPathComponent(selectedCapsule)
+            .appendingPathComponent("drives/c")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        existingURL = url
+        existingName = url.deletingPathExtension().lastPathComponent
+        errorMessage = nil
+    }
+
+    private func addExisting() {
+        guard let existingURL else { return }
+        do {
+            try service.addExistingApp(
+                executableURL: existingURL,
+                appName: existingName.trimmingCharacters(in: .whitespacesAndNewlines),
+                capsuleName: selectedCapsule)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     private func chooseFolder() {

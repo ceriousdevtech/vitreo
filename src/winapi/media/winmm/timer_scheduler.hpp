@@ -13,6 +13,7 @@
 /// (CpuState, stack, TEB) that only the run loop knows how to build. The
 /// scheduler owns *when* a timer fires; the host owns *how* guest code runs.
 
+#include "core/sync/timed_condition.hpp"
 #include <vitreo/common.hpp>
 
 #include <chrono>
@@ -22,7 +23,7 @@
 #include <mutex>
 #include <thread>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline winmm {
 
 /// fuEvent bits accepted by timeSetEvent.
 enum : u32 {
@@ -64,7 +65,7 @@ public:
     /// Cancels a timer. False when the ID was never issued or already killed.
     /// On return no further callback for this ID will be dispatched. When
     /// called from another thread, any callback already running for it has
-    /// finished ONLY for a TIME_KILL_SYNCHRONOUS timer (Learn timeSetEvent);
+    /// finished only for a TIME_KILL_SYNCHRONOUS timer (Learn timeSetEvent);
     /// other timers return without waiting. Learn TimeProc may call timeKillEvent
     /// from the callback itself; that path must not wait for the current
     /// invocation.
@@ -96,7 +97,7 @@ private:
     void dispatch(const Timer& timer);
 
     mutable std::mutex m_mutex;
-    std::condition_variable m_wake;
+    TimedCondition m_wake;
     /// Signalled when a callback finishes, so destroy() can wait it out.
     std::condition_variable m_callback_done;
 
@@ -112,4 +113,4 @@ private:
     EventSignaler m_event_signaler;
 };
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winmm

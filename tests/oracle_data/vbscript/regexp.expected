@@ -1,0 +1,38 @@
+#stdout 497
+IRegExp2 -1 0 0 0
+-1 0
+IMatchCollection2 1
+IMatch2 a@b.com 0 7 2 a b ISubMatches
+2 c@d.com b c@d.com
+b at a d at c
+[$0] [a@b.com] [$] [$3] [] []
+x Z c@d.com
+3
+0
+-1
+[] -1 Empty
+1 # # #4
+abab
+aaab
+abc-abc
+-1 0
+y
+Qb ac
+ab Qc
+a_b_c
+20-10
+4 -a-b-c-
+4 -a-b-c-
+-1
+1.2.3
+j|a
+<a><b>cd
+2
+bad pattern: 5020 Expected ')' in regular expression Microsoft VBScript runtime error
+bad quant: 5017 Syntax error in regular expression
+5017
+index: 5 Invalid procedure call or argument
+
+#stderr 0
+
+#exit 0

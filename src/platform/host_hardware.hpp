@@ -25,7 +25,9 @@
 /// - pmgr voltage-states tables: the DVFS frequencies of each CPU class and
 ///   of the GPU.
 /// - IOPlatformExpertDevice: IOPlatformSerialNumber, IOPlatformUUID.
-/// - AGXAccelerator: model, gpu-core-count.
+/// - AGXAccelerator: model, gpu-core-count, vendor-id, IONameMatched
+///   ("gpu,t<chip>"); on an Intel Mac the display-class IOPCIDevice's
+///   vendor-id, device-id, subsystem-vendor-id, subsystem-id, revision-id.
 
 #include <vitreo/types.hpp>
 
@@ -80,6 +82,16 @@ struct HostMemory {
 
 struct HostGpu {
     std::string name;              ///< e.g. "Apple M4 Pro"
+    /// The GPU's hardware identity in PCI terms (0 = unknown). A PCI GPU
+    /// (an Intel Mac's) reports its configuration-space vendor-id,
+    /// device-id, subsystem (subsystem-id << 16 | subsystem-vendor-id) and
+    /// revision-id. An Apple-silicon GPU is not on PCI: its accelerator
+    /// publishes Apple's vendor-id (0x106B) and the device is the SoC chip
+    /// number the GPU node is named by ("gpu,t6040" -> 0x6040).
+    u32 vendor_id = 0;
+    u32 device_id = 0;
+    u32 subsystem_id = 0;
+    u32 revision = 0;
     u32 core_count = 0;
     u32 min_mhz = 0;               ///< lowest active DVFS state; 0 = unknown
     u32 max_mhz = 0;               ///< 0 = unknown
@@ -141,6 +153,22 @@ void set_host_hardware_for_testing(const HostHardwareProfile* profile);
 /// is fixed for the life of the process, so a test profile cannot change it.
 [[nodiscard]] u64 host_max_core_hz() noexcept;
 
+/// The core class whose caches every logical processor reports: the fastest
+/// (non-efficiency) class. Vitreo's CPUID is a non-hybrid Intel part (no
+/// CPUID.7:EDX[15] hybrid flag, no leaf 0x1A core types), and on such a part
+/// every core reports the same cache descriptors. Windows builds its own cache
+/// records (GetLogicalProcessorInformation(Ex)) from CPUID leaf 4 on each
+/// processor, so they carry the same values. The P/E split stays visible
+/// through EfficiencyClass and CPU sets. Caches that differed per core under a
+/// non-hybrid CPUID were the configuration Denuvo-protected titles failed on
+/// (Intel's 2021 Alder Lake DRM list). Null when the host reports no classes.
+[[nodiscard]] inline const HostCoreClass* reported_core_class(const HostHardwareProfile& host) noexcept {
+    for (const HostCoreClass& c : host.cpu.core_classes) {
+        if (!c.efficiency) return &c;
+    }
+    return host.cpu.core_classes.empty() ? nullptr : &host.cpu.core_classes.front();
+}
+
 /// The associativity Vitreo reports for a host cache of @p level (CPUID leaf 4
 /// and 0x80000006, Windows CACHE_DESCRIPTOR). macOS exposes each cache's size,
 /// line size and sharing but not its associativity, and Apple does not publish
@@ -149,6 +177,15 @@ void set_host_hardware_for_testing(const HostHardwareProfile* profile);
 /// line count is not a multiple of that, the next larger divisor is used, so
 /// ways x sets x line is always the exact size. 0 for an invalid cache.
 [[nodiscard]] u32 reported_cache_ways(u32 level, u64 size_bytes, u32 line_bytes) noexcept;
+
+/// The cache line size Vitreo reports to x86 guests (CPUID leaf 1 EBX[15:8],
+/// leaf 4 EBX[11:0], Windows CACHE_DESCRIPTOR::LineSize). Every x86 processor
+/// Windows runs on, including the Haswell-class part Vitreo presents (Intel
+/// SDM Vol. 2 CPUID; Optimization Reference Manual), has 64-byte lines, and
+/// guests rely on it: HotSpot refuses to start unless CLFLUSH size is 8. Apple
+/// silicon's 128-byte line (hw.cachelinesize) is deliberately not passed
+/// through. Cache sizes stay the host's.
+inline constexpr u32 kReportedCacheLineBytes = 64;
 
 /// The logical processor the calling thread is running on, in the numbering
 /// of HostCpu::processors (pthread_cpu_number_np). 0 when the host cannot say.

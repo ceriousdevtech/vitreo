@@ -1,0 +1,884 @@
+== M7 winrt more
+bits: 64
+iid IMapView {e4d2c732-bbc1-5ef4-869f-5007ceb55f6e}
+iid IIterable {f3b20528-e3b3-5331-b2d0-0c2623aee785}
+iid IIterator {4f25059a-0b9a-5f25-9b9e-4b9f1d22ff65}
+iid IKeyValuePair {3bda1540-d089-5a1a-8f0d-94eba8068e58}
+iid IPropertyValue {4bd682dd-7554-40e9-9a9b-82654ede7e62}
+iid IReference<UInt32> {513ef3af-e784-5325-a91e-97c2b8111cf3}
+iid IReference<UInt64> {6755e376-53bb-568b-a11d-17239868309e}
+iid IReference<Double> {2f2d6c29-5473-5f3e-92e7-96572bb990e2}
+iid IReference<Guid> {7d50f649-632c-51f9-849a-ee49428933ea}
+iid IMediaRatio {d2d0fee5-8929-401d-ac78-7d357e378163}
+subtype 1.6 "Aac": video 80070057 - "" audio 00000000 {00001610-0000-0010-8000-00aa00389b71} "AAC" image 80070057 - "" container 80070057 - ""
+subtype 1.7 "AacAdts": video 80070057 - "" audio 00000000 {00001600-0000-0010-8000-00aa00389b71} "AACADTS" image 80070057 - "" container 00000000 - "AACADTS"
+subtype 1.8 "Ac3": video 80070057 - "" audio 00000000 {e06d802c-db46-11cf-b4d1-00805f6cbbea} "AC3" image 80070057 - "" container 80070057 - ""
+subtype 1.9 "AmrNb": video 80070057 - "" audio 00000000 {00007361-0000-0010-8000-00aa00389b71} "AMRNB" image 80070057 - "" container 80070057 - ""
+subtype 1.10 "AmrWb": video 80070057 - "" audio 00000000 {00007362-0000-0010-8000-00aa00389b71} "AMRWB" image 80070057 - "" container 80070057 - ""
+subtype 1.11 "Argb32": video 00000000 {00000015-0000-0010-8000-00aa00389b71} "ARGB32" audio 80070057 - "" image 00000000 {00000015-0000-0010-8000-00aa00389b71} "ARGB32" container 80070057 - ""
+subtype 1.12 "Asf": video 80070057 - "" audio 80070057 - "" image 80070057 - "" container 00000000 - "ASF"
+subtype 1.13 "Avi": video 80070057 - "" audio 80070057 - "" image 80070057 - "" container 00000000 - "AVI"
+subtype 1.14 "Bgra8": video 00000000 {00000015-0000-0010-8000-00aa00389b71} "ARGB32" audio 80070057 - "" image 00000000 {00000015-0000-0010-8000-00aa00389b71} "ARGB32" container 80070057 - ""
+subtype 1.15 "Bmp": video 80070057 - "" audio 80070057 - "" image 00000000 {0af1d87e-fcfe-4188-bdeb-a7906471cbe3} "BMP" container 80070057 - ""
+subtype 1.16 "Eac3": video 80070057 - "" audio 00000000 {a7fb87af-2d02-42fb-a4d4-05cd93843bdd} "EAC3" image 80070057 - "" container 80070057 - ""
+subtype 1.17 "Float": video 80070057 - "" audio 00000000 {00000003-0000-0010-8000-00aa00389b71} "Float" image 80070057 - "" container 80070057 - ""
+subtype 1.18 "Gif": video 80070057 - "" audio 80070057 - "" image 00000000 {1f8a5601-7d4d-4cbd-9c82-1bc8d4eeb9a5} "GIF" container 80070057 - ""
+subtype 1.19 "H263": video 00000000 {33363248-0000-0010-8000-00aa00389b71} "H263" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 1.20 "H264": video 00000000 {34363248-0000-0010-8000-00aa00389b71} "H264" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 1.21 "H264Es": video 00000000 {3f40f4f0-5622-4ff8-b6d8-a17a584bee5e} "H264ES" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 1.22 "Hevc": video 00000000 {43564548-0000-0010-8000-00aa00389b71} "HEVC" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 1.23 "HevcEs": video 00000000 {53564548-0000-0010-8000-00aa00389b71} "HEVCES" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 1.24 "Iyuv": video 00000000 {56555949-0000-0010-8000-00aa00389b71} "IYUV" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 1.25 "Jpeg": video 80070057 - "" audio 80070057 - "" image 00000000 {19e4a5aa-5662-4fc5-a0c0-1758028e1057} "JPEG" container 80070057 - ""
+subtype 1.26 "JpegXr": video 80070057 - "" audio 80070057 - "" image 00000000 {57a37caa-367a-4540-916b-f183c5093a4b} "JPEGXR" container 80070057 - ""
+subtype 1.27 "Mjpg": video 00000000 {47504a4d-0000-0010-8000-00aa00389b71} "MJPG" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 1.28 "Mpeg": video 80070057 - "" audio 00000000 {00000050-0000-0010-8000-00aa00389b71} "MPEG" image 80070057 - "" container 80070057 - ""
+subtype 1.29 "Mpeg1": video 00000000 {3147504d-0000-0010-8000-00aa00389b71} "MPEG1" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 1.30 "Mpeg2": video 00000000 {e06d8026-db46-11cf-b4d1-00805f6cbbea} "MPEG2" audio 80070057 - "" image 80070057 - "" container 00000000 - "MPEG2"
+subtype 1.31 "Mp3": video 80070057 - "" audio 00000000 {00000055-0000-0010-8000-00aa00389b71} "MP3" image 80070057 - "" container 00000000 - "MP3"
+subtype 1.32 "Mpeg4": video 80070057 - "" audio 80070057 - "" image 80070057 - "" container 00000000 - "MPEG4"
+subtype 1.33 "Nv12": video 00000000 {3231564e-0000-0010-8000-00aa00389b71} "NV12" audio 80070057 - "" image 00000000 {3231564e-0000-0010-8000-00aa00389b71} "NV12" container 80070057 - ""
+subtype 1.34 "Pcm": video 80070057 - "" audio 00000000 {00000001-0000-0010-8000-00aa00389b71} "PCM" image 80070057 - "" container 80070057 - ""
+subtype 1.35 "Png": video 80070057 - "" audio 80070057 - "" image 00000000 {1b7cfaf4-713f-473c-bbcd-6137425faeaf} "PNG" container 80070057 - ""
+subtype 1.36 "Rgb24": video 00000000 {00000014-0000-0010-8000-00aa00389b71} "RGB24" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 1.37 "Rgb32": video 00000000 {00000016-0000-0010-8000-00aa00389b71} "RGB32" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 1.38 "Tiff": video 80070057 - "" audio 80070057 - "" image 00000000 {163bcc30-e2e9-4f0b-961d-a3e9fdb788a3} "TIFF" container 80070057 - ""
+subtype 1.39 "Wave": video 80070057 - "" audio 80070057 - "" image 80070057 - "" container 00000000 - "WAVE"
+subtype 1.40 "Wma8": video 80070057 - "" audio 00000000 {00000161-0000-0010-8000-00aa00389b71} "WMA8" image 80070057 - "" container 80070057 - ""
+subtype 1.41 "Wma9": video 80070057 - "" audio 00000000 {00000162-0000-0010-8000-00aa00389b71} "WMA9" image 80070057 - "" container 80070057 - ""
+subtype 1.42 "Wmv3": video 00000000 {33564d57-0000-0010-8000-00aa00389b71} "WMV3" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 1.43 "Wvc1": video 00000000 {31435657-0000-0010-8000-00aa00389b71} "WVC1" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 1.44 "Yuy2": video 00000000 {32595559-0000-0010-8000-00aa00389b71} "YUY2" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 1.45 "Yv12": video 00000000 {32315659-0000-0010-8000-00aa00389b71} "YV12" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 2.6 "Vp9": video 00000000 {30395056-0000-0010-8000-00aa00389b71} "VP9" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 2.7 "L8": video 00000000 {00000032-0000-0010-8000-00aa00389b71} "L8" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 2.8 "L16": video 00000000 {00000051-0000-0010-8000-00aa00389b71} "L16" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 2.9 "D16": video 00000000 {00000050-0000-0010-8000-00aa00389b71} "D16" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 3.6 "Alac": video 80070057 - "" audio 00000000 {00006c61-0000-0010-8000-00aa00389b71} "ALAC" image 80070057 - "" container 80070057 - ""
+subtype 3.7 "Flac": video 80070057 - "" audio 00000000 {0000f1ac-0000-0010-8000-00aa00389b71} "FLAC" image 80070057 - "" container 00000000 - "FLAC"
+subtype 4.6 "P010": video 00000000 {30313050-0000-0010-8000-00aa00389b71} "P010" audio 80070057 - "" image 00000000 {30313050-0000-0010-8000-00aa00389b71} "P010" container 80070057 - ""
+subtype 5.6 "Heif": video 80070057 - "" audio 80070057 - "" image 00000000 {e1e62521-6787-405b-a339-500715b5763f} "HEIF" container 80070057 - ""
+subtype 6.6 "Pgs": video 80070057 - "" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 6.7 "Srt": video 80070057 - "" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 6.8 "Ssa": video 80070057 - "" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 6.9 "VobSub": video 80070057 - "" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+subtype 7.6 "Av1": video 00000000 {31305641-0000-0010-8000-00aa00389b71} "AV1" audio 80070057 - "" image 80070057 - "" container 80070057 - ""
+spelling "nv12" -> 00000000 get "NV12" map {3231564e-0000-0010-8000-00aa00389b71} size 3
+spelling "nv12" then map YUY2 -> get "YUY2"
+spelling "NV12" -> 00000000 get "NV12" map {3231564e-0000-0010-8000-00aa00389b71} size 3
+spelling "NV12" then map YUY2 -> get "YUY2"
+spelling "Nv12" -> 00000000 get "NV12" map {3231564e-0000-0010-8000-00aa00389b71} size 3
+spelling "Nv12" then map YUY2 -> get "YUY2"
+spelling "h264" -> 00000000 get "H264" map {34363248-0000-0010-8000-00aa00389b71} size 3
+spelling "h264" then map YUY2 -> get "YUY2"
+spelling "" -> 00000000 get "" map - size 2
+spelling "" then map YUY2 -> get "YUY2"
+spelling "{3231564e-0000-0010-8000-00aa00389b71}" -> 00000000 get "{3231564E-0000-0010-8000-00AA00389B71}" map {3231564e-0000-0010-8000-00aa00389b71} size 3
+spelling "{3231564e-0000-0010-8000-00aa00389b71}" then map YUY2 -> get "{32595559-0000-0010-8000-00AA00389B71}"
+spelling "3231564E-0000-0010-8000-00AA00389B71" -> 00000000 get "{3231564E-0000-0010-8000-00AA00389B71}" map {3231564e-0000-0010-8000-00aa00389b71} size 3
+spelling "3231564E-0000-0010-8000-00AA00389B71" then map YUY2 -> get "{32595559-0000-0010-8000-00AA00389B71}"
+spelling "{3231564E-0000-0010-8000-00AA00389B71}" -> 00000000 get "{3231564E-0000-0010-8000-00AA00389B71}" map {3231564e-0000-0010-8000-00aa00389b71} size 3
+spelling "{3231564E-0000-0010-8000-00AA00389B71}" then map YUY2 -> get "{32595559-0000-0010-8000-00AA00389B71}"
+spelling "{12345678-1234-1234-1234-123456789abc}" -> 00000000 get "{12345678-1234-1234-1234-123456789ABC}" map {12345678-1234-1234-1234-123456789abc} size 3
+spelling "{12345678-1234-1234-1234-123456789abc}" then map YUY2 -> get "{32595559-0000-0010-8000-00AA00389B71}"
+spelling " NV12" -> 80070057 get "" map - size 2
+spelling " NV12" then map YUY2 -> get "YUY2"
+spelling "NV12 " -> 80070057 get "" map - size 2
+spelling "NV12 " then map YUY2 -> get "YUY2"
+spelling "AAC" -> 80070057 get "" map - size 2
+spelling "AAC" then map YUY2 -> get "YUY2"
+spelling "MPEG4" -> 80070057 get "" map - size 2
+spelling "MPEG4" then map YUY2 -> get "YUY2"
+spelling "PCM" -> 80070057 get "" map - size 2
+spelling "PCM" then map YUY2 -> get "YUY2"
+spelling "JPEG" -> 80070057 get "" map - size 2
+spelling "JPEG" then map YUY2 -> get "YUY2"
+major video ABCD -> 00000000 set class Windows.Media.MediaProperties.VideoEncodingProperties type "Video" subtype "{44434241-0000-0010-8000-00AA00389B71}" size 3
+major video custom -> 00000000 set class Windows.Media.MediaProperties.VideoEncodingProperties type "Video" subtype "{7A1C0701-4444-4D4D-0102-030405060708}" size 3
+major audio ABCD -> 00000000 set class Windows.Media.MediaProperties.AudioEncodingProperties type "Audio" subtype "{44434241-0000-0010-8000-00AA00389B71}" size 2
+major audio custom -> 00000000 set class Windows.Media.MediaProperties.AudioEncodingProperties type "Audio" subtype "{7A1C0701-4444-4D4D-0102-030405060708}" size 2
+major image PNG -> 00000000 set class Windows.Media.MediaProperties.ImageEncodingProperties type "Image" subtype "Unknown" size 2
+major image custom -> 00000000 set class Windows.Media.MediaProperties.ImageEncodingProperties type "Image" subtype "Unknown" size 2
+major stream ASF -> c00d36b4 null
+major stream custom -> c00d36b4 null
+major metadata custom -> c00d36b4 null
+major binary custom -> 00000000 set class Windows.Media.MediaProperties.TimedMetadataEncodingProperties type "Binary" subtype "{7A1C0701-4444-4D4D-0102-030405060708}" size 2
+major sami custom -> c00d36b4 null
+major script custom -> c00d36b4 null
+major html custom -> c00d36b4 null
+major protected custom -> c00d36b4 null
+major subtitle custom -> c00d36b4 null
+major filetransfer custom -> c00d36b4 null
+major default custom -> c00d36b4 null
+major custom major -> c00d36b4 null
+major no major NV12 -> c00d36e6 null
+major container key major -> c00d36b4 null
+rev custom Empty: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev custom UInt8: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev custom Int16: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev custom UInt16: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev custom Int32: insert 00000000 rep 0 -> 00000000 item 00000000 vt 19 4294967293 count 4
+rev custom UInt32: insert 00000000 rep 0 -> 00000000 item 00000000 vt 19 4000000000 count 4
+rev custom Int64: insert 00000000 rep 0 -> 00000000 item 00000000 vt 21 0xfffffffffffffffb count 4
+rev custom UInt64: insert 00000000 rep 0 -> 00000000 item 00000000 vt 21 0x1122334455667788 count 4
+rev custom Single: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev custom Double: insert 00000000 rep 0 -> 00000000 item 00000000 vt 5 -1.5 count 4
+rev custom Double big: insert 00000000 rep 0 -> 00000000 item 00000000 vt 5 1e+30 count 4
+rev custom Char16: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev custom Boolean: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev custom String: insert 00000000 rep 0 -> 00000000 item 00000000 vt 31 "bc" count 4
+rev custom Guid: insert 00000000 rep 0 -> 00000000 item 00000000 vt 72 {32595559-0000-0010-8000-00aa00389b71} count 4
+rev custom DateTime: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev custom TimeSpan: insert 00000000 rep 0 -> 00000000 item 00000000 vt 21 0x3ade68b1 count 4
+rev custom Point: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev custom Size: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev custom Rect: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev custom UInt8Array: insert 00000000 rep 0 -> 00000000 item 00000000 vt 4113 [3] 01 02 03 count 4
+rev custom UInt8Array empty: insert 00000000 rep 0 -> 00000000 item 00000000 vt 4113 [0] count 4
+rev custom Int32Array: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev custom StringArray: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev custom Inspectable (audio properties): insert 00000000 rep 0 -> 00000000 item 00000000 vt 13 unk set count 4
+rev custom String one char: insert 00000000 rep 0 -> 00000000 item 00000000 vt 31 "a" count 4
+rev custom String empty: insert 00000000 rep 0 -> 00000000 item 00000000 vt 31 "" count 4
+rev FRAME_SIZE(u64) Empty: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev FRAME_SIZE(u64) UInt8: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev FRAME_SIZE(u64) Int16: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev FRAME_SIZE(u64) UInt16: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev FRAME_SIZE(u64) Int32: insert 00000000 rep 0 -> 00000000 item 00000000 vt 19 4294967293 count 4
+rev FRAME_SIZE(u64) UInt32: insert 00000000 rep 0 -> 00000000 item 00000000 vt 19 4000000000 count 4
+rev FRAME_SIZE(u64) Int64: insert 00000000 rep 0 -> 00000000 item 00000000 vt 21 0xfffffffffffffffb count 4
+rev FRAME_SIZE(u64) UInt64: insert 00000000 rep 0 -> 00000000 item 00000000 vt 21 0x1122334455667788 count 4
+rev FRAME_SIZE(u64) Single: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev FRAME_SIZE(u64) Double: insert 00000000 rep 0 -> 00000000 item 00000000 vt 21 0xffffffffffffffff count 4
+rev FRAME_SIZE(u64) Double big: insert 00000000 rep 0 -> 00000000 item 00000000 vt 21 0x8000000000000000 count 4
+rev FRAME_SIZE(u64) Char16: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev FRAME_SIZE(u64) Boolean: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev FRAME_SIZE(u64) String: insert 00000000 rep 0 -> 00000000 item 00000000 vt 31 "bc" count 4
+rev FRAME_SIZE(u64) Guid: insert 00000000 rep 0 -> 00000000 item 00000000 vt 72 {32595559-0000-0010-8000-00aa00389b71} count 4
+rev FRAME_SIZE(u64) DateTime: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev FRAME_SIZE(u64) TimeSpan: insert 00000000 rep 0 -> 00000000 item 00000000 vt 21 0x3ade68b1 count 4
+rev FRAME_SIZE(u64) Point: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev FRAME_SIZE(u64) Size: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev FRAME_SIZE(u64) Rect: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev FRAME_SIZE(u64) UInt8Array: insert 00000000 rep 0 -> 00000000 item 00000000 vt 4113 [3] 01 02 03 count 4
+rev FRAME_SIZE(u64) UInt8Array empty: insert 00000000 rep 0 -> 00000000 item 00000000 vt 4113 [0] count 4
+rev FRAME_SIZE(u64) Int32Array: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev FRAME_SIZE(u64) StringArray: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev FRAME_SIZE(u64) Inspectable (audio properties): insert 00000000 rep 0 -> 00000000 item 00000000 vt 13 unk set count 4
+rev FRAME_SIZE(u64) String one char: insert 00000000 rep 0 -> 00000000 item 00000000 vt 31 "a" count 4
+rev FRAME_SIZE(u64) String empty: insert 00000000 rep 0 -> 00000000 item 00000000 vt 31 "" count 4
+rev INTERLACE(u32) Empty: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev INTERLACE(u32) UInt8: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev INTERLACE(u32) Int16: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev INTERLACE(u32) UInt16: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev INTERLACE(u32) Int32: insert 00000000 rep 1 -> 00000000 item 00000000 vt 19 4294967293 count 3
+rev INTERLACE(u32) UInt32: insert 00000000 rep 1 -> 00000000 item 00000000 vt 19 4000000000 count 3
+rev INTERLACE(u32) Int64: insert 00000000 rep 1 -> 00000000 item 00000000 vt 21 0xfffffffffffffffb count 3
+rev INTERLACE(u32) UInt64: insert 00000000 rep 1 -> 00000000 item 00000000 vt 21 0x1122334455667788 count 3
+rev INTERLACE(u32) Single: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev INTERLACE(u32) Double: insert 00000000 rep 1 -> 00000000 item 00000000 vt 19 4294967295 count 3
+rev INTERLACE(u32) Double big: insert 00000000 rep 1 -> 00000000 item 00000000 vt 19 0 count 3
+rev INTERLACE(u32) Char16: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev INTERLACE(u32) Boolean: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev INTERLACE(u32) String: insert 00000000 rep 1 -> 00000000 item 00000000 vt 31 "bc" count 3
+rev INTERLACE(u32) Guid: insert 00000000 rep 1 -> 00000000 item 00000000 vt 72 {32595559-0000-0010-8000-00aa00389b71} count 3
+rev INTERLACE(u32) DateTime: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev INTERLACE(u32) TimeSpan: insert 00000000 rep 1 -> 00000000 item 00000000 vt 21 0x3ade68b1 count 3
+rev INTERLACE(u32) Point: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev INTERLACE(u32) Size: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev INTERLACE(u32) Rect: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev INTERLACE(u32) UInt8Array: insert 00000000 rep 1 -> 00000000 item 00000000 vt 4113 [3] 01 02 03 count 3
+rev INTERLACE(u32) UInt8Array empty: insert 00000000 rep 1 -> 00000000 item 00000000 vt 4113 [0] count 3
+rev INTERLACE(u32) Int32Array: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev INTERLACE(u32) StringArray: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev INTERLACE(u32) Inspectable (audio properties): insert 00000000 rep 1 -> 00000000 item 00000000 vt 13 unk set count 3
+rev INTERLACE(u32) String one char: insert 00000000 rep 1 -> 00000000 item 00000000 vt 31 "a" count 3
+rev INTERLACE(u32) String empty: insert 00000000 rep 1 -> 00000000 item 00000000 vt 31 "" count 3
+rev SUBTYPE(guid) Empty: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev SUBTYPE(guid) UInt8: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev SUBTYPE(guid) Int16: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev SUBTYPE(guid) UInt16: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev SUBTYPE(guid) Int32: insert 00000000 rep 1 -> 00000000 item 00000000 vt 19 4294967293 count 3
+rev SUBTYPE(guid) UInt32: insert 00000000 rep 1 -> 00000000 item 00000000 vt 19 4000000000 count 3
+rev SUBTYPE(guid) Int64: insert 00000000 rep 1 -> 00000000 item 00000000 vt 21 0xfffffffffffffffb count 3
+rev SUBTYPE(guid) UInt64: insert 00000000 rep 1 -> 00000000 item 00000000 vt 21 0x1122334455667788 count 3
+rev SUBTYPE(guid) Single: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev SUBTYPE(guid) Double: insert 00000000 rep 1 -> 00000000 item 00000000 vt 5 -1.5 count 3
+rev SUBTYPE(guid) Double big: insert 00000000 rep 1 -> 00000000 item 00000000 vt 5 1e+30 count 3
+rev SUBTYPE(guid) Char16: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev SUBTYPE(guid) Boolean: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev SUBTYPE(guid) String: insert 00000000 rep 1 -> 80070057
+rev SUBTYPE(guid) Guid: insert 00000000 rep 1 -> 00000000 item 00000000 vt 72 {32595559-0000-0010-8000-00aa00389b71} count 3
+rev SUBTYPE(guid) DateTime: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev SUBTYPE(guid) TimeSpan: insert 00000000 rep 1 -> 00000000 item 00000000 vt 21 0x3ade68b1 count 3
+rev SUBTYPE(guid) Point: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev SUBTYPE(guid) Size: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev SUBTYPE(guid) Rect: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev SUBTYPE(guid) UInt8Array: insert 00000000 rep 1 -> 00000000 item 00000000 vt 4113 [3] 01 02 03 count 3
+rev SUBTYPE(guid) UInt8Array empty: insert 00000000 rep 1 -> 00000000 item 00000000 vt 4113 [0] count 3
+rev SUBTYPE(guid) Int32Array: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev SUBTYPE(guid) StringArray: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev SUBTYPE(guid) Inspectable (audio properties): insert 00000000 rep 1 -> 00000000 item 00000000 vt 13 unk set count 3
+rev SUBTYPE(guid) String one char: insert 00000000 rep 1 -> 80070057
+rev SUBTYPE(guid) String empty: insert 00000000 rep 1 -> 80070057
+rev USER_DATA(blob) Empty: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev USER_DATA(blob) UInt8: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev USER_DATA(blob) Int16: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev USER_DATA(blob) UInt16: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev USER_DATA(blob) Int32: insert 00000000 rep 0 -> 00000000 item 00000000 vt 19 4294967293 count 4
+rev USER_DATA(blob) UInt32: insert 00000000 rep 0 -> 00000000 item 00000000 vt 19 4000000000 count 4
+rev USER_DATA(blob) Int64: insert 00000000 rep 0 -> 00000000 item 00000000 vt 21 0xfffffffffffffffb count 4
+rev USER_DATA(blob) UInt64: insert 00000000 rep 0 -> 00000000 item 00000000 vt 21 0x1122334455667788 count 4
+rev USER_DATA(blob) Single: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev USER_DATA(blob) Double: insert 00000000 rep 0 -> 00000000 item 00000000 vt 5 -1.5 count 4
+rev USER_DATA(blob) Double big: insert 00000000 rep 0 -> 00000000 item 00000000 vt 5 1e+30 count 4
+rev USER_DATA(blob) Char16: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev USER_DATA(blob) Boolean: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev USER_DATA(blob) String: insert 00000000 rep 0 -> 00000000 item 00000000 vt 31 "bc" count 4
+rev USER_DATA(blob) Guid: insert 00000000 rep 0 -> 00000000 item 00000000 vt 72 {32595559-0000-0010-8000-00aa00389b71} count 4
+rev USER_DATA(blob) DateTime: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev USER_DATA(blob) TimeSpan: insert 00000000 rep 0 -> 00000000 item 00000000 vt 21 0x3ade68b1 count 4
+rev USER_DATA(blob) Point: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev USER_DATA(blob) Size: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev USER_DATA(blob) Rect: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev USER_DATA(blob) UInt8Array: insert 00000000 rep 0 -> 00000000 item 00000000 vt 4113 [3] 01 02 03 count 4
+rev USER_DATA(blob) UInt8Array empty: insert 00000000 rep 0 -> 00000000 item 00000000 vt 4113 [0] count 4
+rev USER_DATA(blob) Int32Array: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev USER_DATA(blob) StringArray: insert 00000000 rep 0 -> 00000000 item c00d36e6 vt 0 count 3
+rev USER_DATA(blob) Inspectable (audio properties): insert 00000000 rep 0 -> 00000000 item 00000000 vt 13 unk set count 4
+rev USER_DATA(blob) String one char: insert 00000000 rep 0 -> 00000000 item 00000000 vt 31 "a" count 4
+rev USER_DATA(blob) String empty: insert 00000000 rep 0 -> 00000000 item 00000000 vt 31 "" count 4
+rev MAJOR(guid) Empty: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev MAJOR(guid) UInt8: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev MAJOR(guid) Int16: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev MAJOR(guid) UInt16: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev MAJOR(guid) Int32: insert 00000000 rep 1 -> 00000000 item 00000000 vt 19 4294967293 count 3
+rev MAJOR(guid) UInt32: insert 00000000 rep 1 -> 00000000 item 00000000 vt 19 4000000000 count 3
+rev MAJOR(guid) Int64: insert 00000000 rep 1 -> 00000000 item 00000000 vt 21 0xfffffffffffffffb count 3
+rev MAJOR(guid) UInt64: insert 00000000 rep 1 -> 00000000 item 00000000 vt 21 0x1122334455667788 count 3
+rev MAJOR(guid) Single: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev MAJOR(guid) Double: insert 00000000 rep 1 -> 00000000 item 00000000 vt 5 -1.5 count 3
+rev MAJOR(guid) Double big: insert 00000000 rep 1 -> 00000000 item 00000000 vt 5 1e+30 count 3
+rev MAJOR(guid) Char16: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev MAJOR(guid) Boolean: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev MAJOR(guid) String: insert 00000000 rep 1 -> 80070057
+rev MAJOR(guid) Guid: insert 00000000 rep 1 -> 00000000 item 00000000 vt 72 {32595559-0000-0010-8000-00aa00389b71} count 3
+rev MAJOR(guid) DateTime: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev MAJOR(guid) TimeSpan: insert 00000000 rep 1 -> 00000000 item 00000000 vt 21 0x3ade68b1 count 3
+rev MAJOR(guid) Point: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev MAJOR(guid) Size: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev MAJOR(guid) Rect: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev MAJOR(guid) UInt8Array: insert 00000000 rep 1 -> 00000000 item 00000000 vt 4113 [3] 01 02 03 count 3
+rev MAJOR(guid) UInt8Array empty: insert 00000000 rep 1 -> 00000000 item 00000000 vt 4113 [0] count 3
+rev MAJOR(guid) Int32Array: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev MAJOR(guid) StringArray: insert 00000000 rep 1 -> 00000000 item c00d36e6 vt 0 count 2
+rev MAJOR(guid) Inspectable (audio properties): insert 00000000 rep 1 -> 00000000 item 00000000 vt 13 unk set count 3
+rev MAJOR(guid) String one char: insert 00000000 rep 1 -> 80070057
+rev MAJOR(guid) String empty: insert 00000000 rep 1 -> 80070057
+rev empty map Windows.Media.MediaProperties.VideoEncodingProperties -> 00000000 count 0
+rev the map itself Windows.Media.MediaProperties.VideoEncodingProperties -> 00000000 set
+rev empty map Windows.Media.MediaProperties.AudioEncodingProperties -> 00000000 count 0
+rev the map itself Windows.Media.MediaProperties.AudioEncodingProperties -> 00000000 set
+rev empty map Windows.Media.MediaProperties.ImageEncodingProperties -> 00000000 count 0
+rev the map itself Windows.Media.MediaProperties.ImageEncodingProperties -> 00000000 set
+rev empty map Windows.Media.MediaProperties.ContainerEncodingProperties -> 00000000 count 0
+rev the map itself Windows.Media.MediaProperties.ContainerEncodingProperties -> 00000000 set
+audio put_Bitrate 128001 -> 00000000
+audio put_ChannelCount 6 -> 00000000
+audio put_SampleRate 44100 -> 00000000
+audio put_BitsPerSample 24 -> 00000000
+audio SetFormatUserData 3 -> 00000000
+audio SetFormatUserData NULL 0 -> 00000000
+audio SetFormatUserData 3 again -> 00000000
+audio GetFormatUserData -> 00000000 3
+audio GetFormatUserData(NULL, NULL) -> 80004003
+[facets audio] class 00000000 Windows.Media.MediaProperties.AudioEncodingProperties
+[facets audio] trust 00000000 0
+[facets audio] iids 00000000 6 {b4002af6-acd4-4e5a-a24b-5d7498a8b8c4} {00000038-0000-0000-c000-000000000046} {62bc7a16-005c-4b3b-8a0b-0a090e9687f3} {c45d54da-80bd-4c23-80d5-72d4a181e894} {98f10d79-13ea-49ff-be70-2673db69702c} {87600341-748c-4f8d-b0fd-10caf08ff087}
+[facets audio] QI IUnknown -> 00000000
+[facets audio] QI IInspectable -> 00000000
+[facets audio] QI IAgileObject -> 00000000
+[facets audio] QI IMarshal -> 00000000
+[facets audio] QI IWeakReferenceSource -> 00000000
+[facets audio] QI IMFAttributes -> 80004002
+[facets audio] QI IMFMediaType -> 80004002
+[facets audio] QI IPropertyStore -> 80004002
+[facets audio] QI IMediaEncodingProperties -> 00000000
+[facets audio] QI IVideoEncodingProperties -> 80004002
+[facets audio] QI IVideoEncodingProperties2 -> 80004002
+[facets audio] QI IVideoEncodingProperties3 -> 80004002
+[facets audio] QI IVideoEncodingProperties4 -> 80004002
+[facets audio] QI IVideoEncodingProperties5 -> 80004002
+[facets audio] QI IAudioEncodingProperties -> 00000000
+[facets audio] QI IAudioEncodingProperties2 -> 00000000
+[facets audio] QI IAudioEncodingProperties3 -> 00000000
+[facets audio] QI IAudioEncodingPropertiesWithFormatUserData -> 00000000
+[facets audio] QI IContainerEncodingProperties -> 80004002
+[facets audio] QI IContainerEncodingProperties2 -> 80004002
+[facets audio] QI IImageEncodingProperties -> 80004002
+[facets audio] QI IImageEncodingProperties2 -> 80004002
+[facets audio] QI ITimedMetadataEncodingProperties -> 80004002
+[facets audio] QI IMediaPropertySet(IMap) -> 80004002
+[facets audio] QI IStringable -> 80004002
+[facets audio] Type 00000000 "Audio"
+[facets audio] Subtype 00000000 "PCM"
+[facets audio] Properties 00000000 set
+[facets audio] Properties class Windows.Media.MediaProperties.MediaPropertySet
+[facets audio] Properties size 9
+[facets audio]  [0] {322de230-9eeb-43bd-ab7a-ff412251541d} = class Windows.Foundation.IReference`1<UInt32> type 5 u32 18 | GetUInt32 00000000 18 GetUInt64 00000000 18
+[facets audio]  [1] {37e48bf5-645e-4c5b-89de-ada9e29b696a} = class Windows.Foundation.IReference`1<UInt32> type 5 u32 6 | GetUInt32 00000000 6 GetUInt64 00000000 6
+[facets audio]  [2] {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} = class Windows.Foundation.IReference`1<Guid> type 16 guid {73647561-0000-0010-8000-00aa00389b71} | GetUInt32 80028ca0 0 GetUInt64 80028ca0 0
+[facets audio]  [3] {5faeeae7-0290-4c31-9e8a-c534f68d9dba} = class Windows.Foundation.IReference`1<UInt32> type 5 u32 44100 | GetUInt32 00000000 44100 GetUInt64 00000000 44100
+[facets audio]  [4] {b6bc765f-4c3b-40a4-bd51-2535b66fe09d} = class Windows.Foundation.IReferenceArray`1<UInt8> type 1025 u8[3] 09 08 07 | GetUInt32 80028ca0 0 GetUInt64 80028ca0 0
+[facets audio]  [5] {f2deb57f-40fa-4764-aa33-ed4f2d1ff669} = class Windows.Foundation.IReference`1<UInt32> type 5 u32 24 | GetUInt32 00000000 24 GetUInt64 00000000 24
+[facets audio]  [6] {55fb5765-644a-4caf-8479-938983bb1588} = class Windows.Foundation.IReference`1<UInt32> type 5 u32 63 | GetUInt32 00000000 63 GetUInt64 00000000 63
+[facets audio]  [7] {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} = class Windows.Foundation.IReference`1<Guid> type 16 guid {00000001-0000-0010-8000-00aa00389b71} | GetUInt32 80028ca0 0 GetUInt64 80028ca0 0
+[facets audio]  [8] {1aab75c8-cfef-451c-ab95-ac034b8e1731} = class Windows.Foundation.IReference`1<UInt32> type 5 u32 16000 | GetUInt32 00000000 16000 GetUInt64 00000000 16000
+[facets audio] audio Bitrate 00000000 128000 ChannelCount 00000000 6 SampleRate 00000000 44100 BitsPerSample 00000000 24
+[facets audio] audio IsSpatial 00000000 0
+[facets audio] audio GetFormatUserData 00000000 3 set
+[facets audio] MFCreateMediaTypeFromProperties -> 00000000 set
+[facets audio] back attrs 9
+[facets audio] back  {1aab75c8-cfef-451c-ab95-ac034b8e1731} vt 19 16000
+[facets audio] back  {322de230-9eeb-43bd-ab7a-ff412251541d} vt 19 18
+[facets audio] back  {37e48bf5-645e-4c5b-89de-ada9e29b696a} vt 19 6
+[facets audio] back  {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} vt 72 {73647561-0000-0010-8000-00aa00389b71}
+[facets audio] back  {55fb5765-644a-4caf-8479-938983bb1588} vt 19 63
+[facets audio] back  {5faeeae7-0290-4c31-9e8a-c534f68d9dba} vt 19 44100
+[facets audio] back  {b6bc765f-4c3b-40a4-bd51-2535b66fe09d} vt 4113 [3] 09 08 07
+[facets audio] back  {f2deb57f-40fa-4764-aa33-ed4f2d1ff669} vt 19 24
+[facets audio] back  {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} vt 72 {00000001-0000-0010-8000-00aa00389b71}
+audio Copy -> 00000000 new
+[audio copy] class 00000000 Windows.Media.MediaProperties.AudioEncodingProperties
+[audio copy] trust 00000000 0
+[audio copy] iids 00000000 6 {b4002af6-acd4-4e5a-a24b-5d7498a8b8c4} {00000038-0000-0000-c000-000000000046} {62bc7a16-005c-4b3b-8a0b-0a090e9687f3} {c45d54da-80bd-4c23-80d5-72d4a181e894} {98f10d79-13ea-49ff-be70-2673db69702c} {87600341-748c-4f8d-b0fd-10caf08ff087}
+[audio copy] QI IUnknown -> 00000000
+[audio copy] QI IInspectable -> 00000000
+[audio copy] QI IAgileObject -> 00000000
+[audio copy] QI IMarshal -> 00000000
+[audio copy] QI IWeakReferenceSource -> 00000000
+[audio copy] QI IMFAttributes -> 80004002
+[audio copy] QI IMFMediaType -> 80004002
+[audio copy] QI IPropertyStore -> 80004002
+[audio copy] QI IMediaEncodingProperties -> 00000000
+[audio copy] QI IVideoEncodingProperties -> 80004002
+[audio copy] QI IVideoEncodingProperties2 -> 80004002
+[audio copy] QI IVideoEncodingProperties3 -> 80004002
+[audio copy] QI IVideoEncodingProperties4 -> 80004002
+[audio copy] QI IVideoEncodingProperties5 -> 80004002
+[audio copy] QI IAudioEncodingProperties -> 00000000
+[audio copy] QI IAudioEncodingProperties2 -> 00000000
+[audio copy] QI IAudioEncodingProperties3 -> 00000000
+[audio copy] QI IAudioEncodingPropertiesWithFormatUserData -> 00000000
+[audio copy] QI IContainerEncodingProperties -> 80004002
+[audio copy] QI IContainerEncodingProperties2 -> 80004002
+[audio copy] QI IImageEncodingProperties -> 80004002
+[audio copy] QI IImageEncodingProperties2 -> 80004002
+[audio copy] QI ITimedMetadataEncodingProperties -> 80004002
+[audio copy] QI IMediaPropertySet(IMap) -> 80004002
+[audio copy] QI IStringable -> 80004002
+[audio copy] Type 00000000 "Audio"
+[audio copy] Subtype 00000000 "PCM"
+[audio copy] Properties 00000000 set
+[audio copy] Properties class Windows.Media.MediaProperties.MediaPropertySet
+[audio copy] Properties size 9
+[audio copy]  [0] {322de230-9eeb-43bd-ab7a-ff412251541d} = class Windows.Foundation.IReference`1<UInt32> type 5 u32 18 | GetUInt32 00000000 18 GetUInt64 00000000 18
+[audio copy]  [1] {37e48bf5-645e-4c5b-89de-ada9e29b696a} = class Windows.Foundation.IReference`1<UInt32> type 5 u32 6 | GetUInt32 00000000 6 GetUInt64 00000000 6
+[audio copy]  [2] {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} = class Windows.Foundation.IReference`1<Guid> type 16 guid {73647561-0000-0010-8000-00aa00389b71} | GetUInt32 80028ca0 0 GetUInt64 80028ca0 0
+[audio copy]  [3] {5faeeae7-0290-4c31-9e8a-c534f68d9dba} = class Windows.Foundation.IReference`1<UInt32> type 5 u32 44100 | GetUInt32 00000000 44100 GetUInt64 00000000 44100
+[audio copy]  [4] {b6bc765f-4c3b-40a4-bd51-2535b66fe09d} = class Windows.Foundation.IReferenceArray`1<UInt8> type 1025 u8[3] 09 08 07 | GetUInt32 80028ca0 0 GetUInt64 80028ca0 0
+[audio copy]  [5] {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} = class Windows.Foundation.IReference`1<Guid> type 16 guid {00000001-0000-0010-8000-00aa00389b71} | GetUInt32 80028ca0 0 GetUInt64 80028ca0 0
+[audio copy]  [6] {55fb5765-644a-4caf-8479-938983bb1588} = class Windows.Foundation.IReference`1<UInt32> type 5 u32 63 | GetUInt32 00000000 63 GetUInt64 00000000 63
+[audio copy]  [7] {f2deb57f-40fa-4764-aa33-ed4f2d1ff669} = class Windows.Foundation.IReference`1<UInt32> type 5 u32 24 | GetUInt32 00000000 24 GetUInt64 00000000 24
+[audio copy]  [8] {1aab75c8-cfef-451c-ab95-ac034b8e1731} = class Windows.Foundation.IReference`1<UInt32> type 5 u32 16000 | GetUInt32 00000000 16000 GetUInt64 00000000 16000
+[audio copy] audio Bitrate 00000000 128000 ChannelCount 00000000 6 SampleRate 00000000 44100 BitsPerSample 00000000 24
+[audio copy] audio IsSpatial 00000000 0
+[audio copy] audio GetFormatUserData 00000000 3 set
+[audio copy] MFCreateMediaTypeFromProperties -> 00000000 set
+[audio copy] back attrs 9
+[audio copy] back  {1aab75c8-cfef-451c-ab95-ac034b8e1731} vt 19 16000
+[audio copy] back  {322de230-9eeb-43bd-ab7a-ff412251541d} vt 19 18
+[audio copy] back  {37e48bf5-645e-4c5b-89de-ada9e29b696a} vt 19 6
+[audio copy] back  {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} vt 72 {73647561-0000-0010-8000-00aa00389b71}
+[audio copy] back  {55fb5765-644a-4caf-8479-938983bb1588} vt 19 63
+[audio copy] back  {5faeeae7-0290-4c31-9e8a-c534f68d9dba} vt 19 44100
+[audio copy] back  {b6bc765f-4c3b-40a4-bd51-2535b66fe09d} vt 4113 [3] 09 08 07
+[audio copy] back  {f2deb57f-40fa-4764-aa33-ed4f2d1ff669} vt 19 24
+[audio copy] back  {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} vt 72 {00000001-0000-0010-8000-00aa00389b71}
+audio Copy(NULL) -> 80004003
+audio put_Bitrate 7 -> 00000000
+audio get_Bitrate after 7 = 0
+audio get_Bitrate without avg bytes -> 00000000 0
+audio get_Bitrate with AVG_BITRATE only -> 00000000 0
+audio get_ChannelCount as UInt64 -> 00000000 5
+audio get_ChannelCount as Double -> 8002000a 0
+audio get_ChannelCount as String -> 80028ca0 0
+audio get_ChannelCount(NULL) -> 80004003
+audio IsSpatial with SPATIAL_AUDIO_MAX_DYNAMIC_OBJECTS 0 -> 00000000 0
+audio IsSpatial with SPATIAL_AUDIO_MAX_DYNAMIC_OBJECTS 1 -> 00000000 0
+audio IsSpatial with SPATIAL_AUDIO_DATA_PRESENT 0 -> 00000000 0
+audio IsSpatial with SPATIAL_AUDIO_DATA_PRESENT 1 -> 00000000 1
+audio IsSpatial with SPATIAL_AUDIO_IS_PREVIRTUALIZED 0 -> 00000000 0
+audio IsSpatial with SPATIAL_AUDIO_IS_PREVIRTUALIZED 1 -> 00000000 0
+audio IsSpatial with SPATIAL_AUDIO_MAX_METADATA_ITEMS 0 -> 00000000 0
+audio IsSpatial with SPATIAL_AUDIO_MAX_METADATA_ITEMS 1 -> 00000000 0
+audio IsSpatial subtype AC3 -> 00000000 0 name "AC3"
+audio IsSpatial subtype DDPlus -> 00000000 0 name "EAC3"
+audio IsSpatial subtype AC4 -> 00000000 0 name "{0000AC40-0000-0010-8000-00AA00389B71}"
+audio IsSpatial subtype Float_SpatialObjects -> 00000000 0 name "{FA39CD94-BC64-4AB1-9B71-DCD09D5A7E7A}"
+video put_ProfileId 77 -> 00000000
+video put_ProfileId -1 -> 00000000
+video SetFormatUserData 5 -> 00000000
+video GetFormatUserData -> 00000000 5
+video FrameRate twice different
+[ratio] class Windows.Media.MediaProperties.MediaRatio iids 2 {d2d0fee5-8929-401d-ac78-7d357e378163} {00000038-0000-0000-c000-000000000046}
+[ratio] QI IAgileObject -> 00000000
+[ratio] QI IMarshal -> 00000000
+[ratio] QI IWeakReferenceSource -> 00000000
+[ratio] QI IMap -> 80004002
+[ratio] QI IMapView -> 80004002
+[ratio] QI IIterable -> 80004002
+[ratio] QI IIterator -> 80004002
+[ratio] QI IKeyValuePair -> 80004002
+[ratio] QI IPropertyValue -> 80004002
+[ratio] QI IReference<UInt32> -> 80004002
+[ratio] QI IReference<UInt64> -> 80004002
+[ratio] QI IReference<Double> -> 80004002
+[ratio] QI IReference<Guid> -> 80004002
+[ratio] QI IMediaRatio -> 00000000
+[ratio] QI IStringable -> 80004002
+ratio put_Numerator 24 (no key) -> 00000000
+other ratio reads 24/0
+par put_Denominator 3 (no key) -> 00000000
+ratio get_Numerator(NULL) -> 80004003
+video get_FrameRate(NULL) -> 80004003
+video get_Width(NULL) -> 80004003
+video put_Width 7 (no height) -> 00000000
+[facets video] class 00000000 Windows.Media.MediaProperties.VideoEncodingProperties
+[facets video] trust 00000000 0
+[facets video] iids 00000000 8 {b4002af6-acd4-4e5a-a24b-5d7498a8b8c4} {00000038-0000-0000-c000-000000000046} {76ee6c9a-37c2-4f2a-880a-1282bbb4373d} {f743a1ef-d465-4290-a94b-ef0f1528f8e3} {386bcdc4-873a-479f-b3eb-56c1fcbec6d7} {724ef014-c10c-40f2-9d72-3ee13b45fa8e} {4959080f-272f-4ece-a4df-c0ccdb33d840} {d3fe4147-978a-4943-a6c0-80021842eacd}
+[facets video] QI IUnknown -> 00000000
+[facets video] QI IInspectable -> 00000000
+[facets video] QI IAgileObject -> 00000000
+[facets video] QI IMarshal -> 00000000
+[facets video] QI IWeakReferenceSource -> 00000000
+[facets video] QI IMFAttributes -> 80004002
+[facets video] QI IMFMediaType -> 80004002
+[facets video] QI IPropertyStore -> 80004002
+[facets video] QI IMediaEncodingProperties -> 00000000
+[facets video] QI IVideoEncodingProperties -> 00000000
+[facets video] QI IVideoEncodingProperties2 -> 00000000
+[facets video] QI IVideoEncodingProperties3 -> 00000000
+[facets video] QI IVideoEncodingProperties4 -> 00000000
+[facets video] QI IVideoEncodingProperties5 -> 00000000
+[facets video] QI IAudioEncodingProperties -> 80004002
+[facets video] QI IAudioEncodingProperties2 -> 80004002
+[facets video] QI IAudioEncodingProperties3 -> 80004002
+[facets video] QI IAudioEncodingPropertiesWithFormatUserData -> 80004002
+[facets video] QI IContainerEncodingProperties -> 80004002
+[facets video] QI IContainerEncodingProperties2 -> 80004002
+[facets video] QI IImageEncodingProperties -> 80004002
+[facets video] QI IImageEncodingProperties2 -> 80004002
+[facets video] QI ITimedMetadataEncodingProperties -> 80004002
+[facets video] QI IMediaPropertySet(IMap) -> 80004002
+[facets video] QI IStringable -> 80004002
+[facets video] Type 00000000 "Video"
+[facets video] Subtype 00000000 "H264"
+[facets video] Properties 00000000 set
+[facets video] Properties class Windows.Media.MediaProperties.MediaPropertySet
+[facets video] Properties size 8
+[facets video]  [0] {c6376a1e-8d0a-4027-be45-6d9a0ad39bb6} = class Windows.Foundation.IReference`1<UInt64> type 7 u64 3 (0x3) | GetUInt32 00000000 3 GetUInt64 00000000 3
+[facets video]  [1] {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} = class Windows.Foundation.IReference`1<Guid> type 16 guid {73646976-0000-0010-8000-00aa00389b71} | GetUInt32 80028ca0 0 GetUInt64 80028ca0 0
+[facets video]  [2] {b6bc765f-4c3b-40a4-bd51-2535b66fe09d} = class Windows.Foundation.IReferenceArray`1<UInt8> type 1025 u8[5] 00 00 00 01 67 | GetUInt32 80028ca0 0 GetUInt64 80028ca0 0
+[facets video]  [3] {c459a2e8-3d2c-4e44-b132-fee5156c7bb0} = class Windows.Foundation.IReference`1<UInt64> type 7 u64 103079215104 (0x1800000000) | GetUInt32 8002000a 0 GetUInt64 00000000 103079215104
+[facets video]  [4] {e2724bb8-e676-4806-b4b2-a8d6efb44ccd} = class Windows.Foundation.IReference`1<UInt32> type 5 u32 2 | GetUInt32 00000000 2 GetUInt64 00000000 2
+[facets video]  [5] {1652c33d-d6b2-4012-b834-72030849a37d} = class Windows.Foundation.IReference`1<UInt64> type 7 u64 30064771072 (0x700000000) | GetUInt32 8002000a 0 GetUInt64 00000000 30064771072
+[facets video]  [6] {ad76a80b-2d5c-4e0b-b375-64e520137036} = class Windows.Foundation.IReference`1<UInt32> type 5 u32 4294967295 | GetUInt32 00000000 4294967295 GetUInt64 00000000 4294967295
+[facets video]  [7] {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} = class Windows.Foundation.IReference`1<Guid> type 16 guid {34363248-0000-0010-8000-00aa00389b71} | GetUInt32 80028ca0 0 GetUInt64 80028ca0 0
+[facets video] video Bitrate 00000000 0 Width 00000000 7 Height 00000000 0
+[facets video] video FrameRate 00000000 24/0
+[facets video] video PixelAspectRatio 00000000 0/3
+[facets video] video ProfileId 8002000a 0
+[facets video] video GetFormatUserData 00000000 5 set
+[facets video] video StereoscopicVideoPackingMode 00000000 0
+[facets video] video SphericalVideoFrameFormat 00000000 0
+[facets video] MFCreateMediaTypeFromProperties -> 00000000 set
+[facets video] back attrs 8
+[facets video] back  {1652c33d-d6b2-4012-b834-72030849a37d} vt 21 0x700000000
+[facets video] back  {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} vt 72 {73646976-0000-0010-8000-00aa00389b71}
+[facets video] back  {ad76a80b-2d5c-4e0b-b375-64e520137036} vt 19 4294967295
+[facets video] back  {b6bc765f-4c3b-40a4-bd51-2535b66fe09d} vt 4113 [5] 00 00 00 01 67
+[facets video] back  {c459a2e8-3d2c-4e44-b132-fee5156c7bb0} vt 21 0x1800000000
+[facets video] back  {c6376a1e-8d0a-4027-be45-6d9a0ad39bb6} vt 21 0x3
+[facets video] back  {e2724bb8-e676-4806-b4b2-a8d6efb44ccd} vt 19 2
+[facets video] back  {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} vt 72 {34363248-0000-0010-8000-00aa00389b71}
+video Copy -> 00000000 new
+[video copy] class 00000000 Windows.Media.MediaProperties.VideoEncodingProperties
+[video copy] trust 00000000 0
+[video copy] iids 00000000 8 {b4002af6-acd4-4e5a-a24b-5d7498a8b8c4} {00000038-0000-0000-c000-000000000046} {76ee6c9a-37c2-4f2a-880a-1282bbb4373d} {f743a1ef-d465-4290-a94b-ef0f1528f8e3} {386bcdc4-873a-479f-b3eb-56c1fcbec6d7} {724ef014-c10c-40f2-9d72-3ee13b45fa8e} {4959080f-272f-4ece-a4df-c0ccdb33d840} {d3fe4147-978a-4943-a6c0-80021842eacd}
+[video copy] QI IUnknown -> 00000000
+[video copy] QI IInspectable -> 00000000
+[video copy] QI IAgileObject -> 00000000
+[video copy] QI IMarshal -> 00000000
+[video copy] QI IWeakReferenceSource -> 00000000
+[video copy] QI IMFAttributes -> 80004002
+[video copy] QI IMFMediaType -> 80004002
+[video copy] QI IPropertyStore -> 80004002
+[video copy] QI IMediaEncodingProperties -> 00000000
+[video copy] QI IVideoEncodingProperties -> 00000000
+[video copy] QI IVideoEncodingProperties2 -> 00000000
+[video copy] QI IVideoEncodingProperties3 -> 00000000
+[video copy] QI IVideoEncodingProperties4 -> 00000000
+[video copy] QI IVideoEncodingProperties5 -> 00000000
+[video copy] QI IAudioEncodingProperties -> 80004002
+[video copy] QI IAudioEncodingProperties2 -> 80004002
+[video copy] QI IAudioEncodingProperties3 -> 80004002
+[video copy] QI IAudioEncodingPropertiesWithFormatUserData -> 80004002
+[video copy] QI IContainerEncodingProperties -> 80004002
+[video copy] QI IContainerEncodingProperties2 -> 80004002
+[video copy] QI IImageEncodingProperties -> 80004002
+[video copy] QI IImageEncodingProperties2 -> 80004002
+[video copy] QI ITimedMetadataEncodingProperties -> 80004002
+[video copy] QI IMediaPropertySet(IMap) -> 80004002
+[video copy] QI IStringable -> 80004002
+[video copy] Type 00000000 "Video"
+[video copy] Subtype 00000000 "H264"
+[video copy] Properties 00000000 set
+[video copy] Properties class Windows.Media.MediaProperties.MediaPropertySet
+[video copy] Properties size 8
+[video copy]  [0] {c6376a1e-8d0a-4027-be45-6d9a0ad39bb6} = class Windows.Foundation.IReference`1<UInt64> type 7 u64 3 (0x3) | GetUInt32 00000000 3 GetUInt64 00000000 3
+[video copy]  [1] {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} = class Windows.Foundation.IReference`1<Guid> type 16 guid {73646976-0000-0010-8000-00aa00389b71} | GetUInt32 80028ca0 0 GetUInt64 80028ca0 0
+[video copy]  [2] {b6bc765f-4c3b-40a4-bd51-2535b66fe09d} = class Windows.Foundation.IReferenceArray`1<UInt8> type 1025 u8[5] 00 00 00 01 67 | GetUInt32 80028ca0 0 GetUInt64 80028ca0 0
+[video copy]  [3] {c459a2e8-3d2c-4e44-b132-fee5156c7bb0} = class Windows.Foundation.IReference`1<UInt64> type 7 u64 103079215104 (0x1800000000) | GetUInt32 8002000a 0 GetUInt64 00000000 103079215104
+[video copy]  [4] {e2724bb8-e676-4806-b4b2-a8d6efb44ccd} = class Windows.Foundation.IReference`1<UInt32> type 5 u32 2 | GetUInt32 00000000 2 GetUInt64 00000000 2
+[video copy]  [5] {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} = class Windows.Foundation.IReference`1<Guid> type 16 guid {34363248-0000-0010-8000-00aa00389b71} | GetUInt32 80028ca0 0 GetUInt64 80028ca0 0
+[video copy]  [6] {ad76a80b-2d5c-4e0b-b375-64e520137036} = class Windows.Foundation.IReference`1<UInt32> type 5 u32 4294967295 | GetUInt32 00000000 4294967295 GetUInt64 00000000 4294967295
+[video copy]  [7] {1652c33d-d6b2-4012-b834-72030849a37d} = class Windows.Foundation.IReference`1<UInt64> type 7 u64 30064771072 (0x700000000) | GetUInt32 8002000a 0 GetUInt64 00000000 30064771072
+[video copy] video Bitrate 00000000 0 Width 00000000 7 Height 00000000 0
+[video copy] video FrameRate 00000000 24/0
+[video copy] video PixelAspectRatio 00000000 0/3
+[video copy] video ProfileId 8002000a 0
+[video copy] video GetFormatUserData 00000000 5 set
+[video copy] video StereoscopicVideoPackingMode 00000000 0
+[video copy] video SphericalVideoFrameFormat 00000000 0
+[video copy] MFCreateMediaTypeFromProperties -> 00000000 set
+[video copy] back attrs 8
+[video copy] back  {1652c33d-d6b2-4012-b834-72030849a37d} vt 21 0x700000000
+[video copy] back  {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} vt 72 {73646976-0000-0010-8000-00aa00389b71}
+[video copy] back  {ad76a80b-2d5c-4e0b-b375-64e520137036} vt 19 4294967295
+[video copy] back  {b6bc765f-4c3b-40a4-bd51-2535b66fe09d} vt 4113 [5] 00 00 00 01 67
+[video copy] back  {c459a2e8-3d2c-4e44-b132-fee5156c7bb0} vt 21 0x1800000000
+[video copy] back  {c6376a1e-8d0a-4027-be45-6d9a0ad39bb6} vt 21 0x3
+[video copy] back  {e2724bb8-e676-4806-b4b2-a8d6efb44ccd} vt 19 2
+[video copy] back  {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} vt 72 {34363248-0000-0010-8000-00aa00389b71}
+copy shares values same, maps different
+3D_FORMAT 1 -> stereo 00000000 0
+3D_FORMAT 2 -> stereo 00000000 1
+3D_FORMAT 3 -> stereo 00000000 2
+3D_FORMAT 7 -> stereo 00000000 0
+VIDEO_3D 1 -> stereo 00000000 0
+VIDEO_3D 2 -> stereo 00000000 0
+SPHERICAL_FORMAT 0 (SPHERICAL 1) -> 00000000 1
+SPHERICAL_FORMAT 1 (SPHERICAL 1) -> 00000000 2
+SPHERICAL_FORMAT 2 (SPHERICAL 1) -> 00000000 1
+SPHERICAL_FORMAT 3 (SPHERICAL 1) -> 00000000 1
+SPHERICAL_FORMAT 3 without SPHERICAL -> 00000000 1
+image put_Width 640 -> 00000000
+image put_Height 480 -> 00000000
+[facets image] class 00000000 Windows.Media.MediaProperties.ImageEncodingProperties
+[facets image] trust 00000000 0
+[facets image] iids 00000000 4 {b4002af6-acd4-4e5a-a24b-5d7498a8b8c4} {00000038-0000-0000-c000-000000000046} {78625635-f331-4189-b1c3-b48d5ae034f1} {c854a2df-c923-469b-ac8e-6a9f3c1cd9e3}
+[facets image] QI IUnknown -> 00000000
+[facets image] QI IInspectable -> 00000000
+[facets image] QI IAgileObject -> 00000000
+[facets image] QI IMarshal -> 00000000
+[facets image] QI IWeakReferenceSource -> 00000000
+[facets image] QI IMFAttributes -> 80004002
+[facets image] QI IMFMediaType -> 80004002
+[facets image] QI IPropertyStore -> 80004002
+[facets image] QI IMediaEncodingProperties -> 00000000
+[facets image] QI IVideoEncodingProperties -> 80004002
+[facets image] QI IVideoEncodingProperties2 -> 80004002
+[facets image] QI IVideoEncodingProperties3 -> 80004002
+[facets image] QI IVideoEncodingProperties4 -> 80004002
+[facets image] QI IVideoEncodingProperties5 -> 80004002
+[facets image] QI IAudioEncodingProperties -> 80004002
+[facets image] QI IAudioEncodingProperties2 -> 80004002
+[facets image] QI IAudioEncodingProperties3 -> 80004002
+[facets image] QI IAudioEncodingPropertiesWithFormatUserData -> 80004002
+[facets image] QI IContainerEncodingProperties -> 80004002
+[facets image] QI IContainerEncodingProperties2 -> 80004002
+[facets image] QI IImageEncodingProperties -> 00000000
+[facets image] QI IImageEncodingProperties2 -> 00000000
+[facets image] QI ITimedMetadataEncodingProperties -> 80004002
+[facets image] QI IMediaPropertySet(IMap) -> 80004002
+[facets image] QI IStringable -> 80004002
+[facets image] Type 00000000 "Image"
+[facets image] Subtype 00000000 "JPEG"
+[facets image] Properties 00000000 set
+[facets image] Properties class Windows.Media.MediaProperties.MediaPropertySet
+[facets image] Properties size 3
+[facets image]  [0] {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} = class Windows.Foundation.IReference`1<Guid> type 16 guid {72178c23-e45b-11d5-bc2a-00b0d0f3f4ab} | GetUInt32 80028ca0 0 GetUInt64 80028ca0 0
+[facets image]  [1] {1652c33d-d6b2-4012-b834-72030849a37d} = class Windows.Foundation.IReference`1<UInt64> type 7 u64 2748779069920 (0x280000001e0) | GetUInt32 8002000a 0 GetUInt64 00000000 2748779069920
+[facets image]  [2] {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} = class Windows.Foundation.IReference`1<Guid> type 16 guid {19e4a5aa-5662-4fc5-a0c0-1758028e1057} | GetUInt32 80028ca0 0 GetUInt64 80028ca0 0
+[facets image] MFCreateMediaTypeFromProperties -> 00000000 set
+[facets image] back attrs 3
+[facets image] back  {1652c33d-d6b2-4012-b834-72030849a37d} vt 21 0x280000001e0
+[facets image] back  {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} vt 72 {72178c23-e45b-11d5-bc2a-00b0d0f3f4ab}
+[facets image] back  {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} vt 72 {19e4a5aa-5662-4fc5-a0c0-1758028e1057}
+image Copy -> 00000000
+[image copy] class 00000000 Windows.Media.MediaProperties.ImageEncodingProperties
+[image copy] trust 00000000 0
+[image copy] iids 00000000 4 {b4002af6-acd4-4e5a-a24b-5d7498a8b8c4} {00000038-0000-0000-c000-000000000046} {78625635-f331-4189-b1c3-b48d5ae034f1} {c854a2df-c923-469b-ac8e-6a9f3c1cd9e3}
+[image copy] QI IUnknown -> 00000000
+[image copy] QI IInspectable -> 00000000
+[image copy] QI IAgileObject -> 00000000
+[image copy] QI IMarshal -> 00000000
+[image copy] QI IWeakReferenceSource -> 00000000
+[image copy] QI IMFAttributes -> 80004002
+[image copy] QI IMFMediaType -> 80004002
+[image copy] QI IPropertyStore -> 80004002
+[image copy] QI IMediaEncodingProperties -> 00000000
+[image copy] QI IVideoEncodingProperties -> 80004002
+[image copy] QI IVideoEncodingProperties2 -> 80004002
+[image copy] QI IVideoEncodingProperties3 -> 80004002
+[image copy] QI IVideoEncodingProperties4 -> 80004002
+[image copy] QI IVideoEncodingProperties5 -> 80004002
+[image copy] QI IAudioEncodingProperties -> 80004002
+[image copy] QI IAudioEncodingProperties2 -> 80004002
+[image copy] QI IAudioEncodingProperties3 -> 80004002
+[image copy] QI IAudioEncodingPropertiesWithFormatUserData -> 80004002
+[image copy] QI IContainerEncodingProperties -> 80004002
+[image copy] QI IContainerEncodingProperties2 -> 80004002
+[image copy] QI IImageEncodingProperties -> 00000000
+[image copy] QI IImageEncodingProperties2 -> 00000000
+[image copy] QI ITimedMetadataEncodingProperties -> 80004002
+[image copy] QI IMediaPropertySet(IMap) -> 80004002
+[image copy] QI IStringable -> 80004002
+[image copy] Type 00000000 "Image"
+[image copy] Subtype 00000000 "JPEG"
+[image copy] Properties 00000000 set
+[image copy] Properties class Windows.Media.MediaProperties.MediaPropertySet
+[image copy] Properties size 3
+[image copy]  [0] {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} = class Windows.Foundation.IReference`1<Guid> type 16 guid {72178c23-e45b-11d5-bc2a-00b0d0f3f4ab} | GetUInt32 80028ca0 0 GetUInt64 80028ca0 0
+[image copy]  [1] {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} = class Windows.Foundation.IReference`1<Guid> type 16 guid {19e4a5aa-5662-4fc5-a0c0-1758028e1057} | GetUInt32 80028ca0 0 GetUInt64 80028ca0 0
+[image copy]  [2] {1652c33d-d6b2-4012-b834-72030849a37d} = class Windows.Foundation.IReference`1<UInt64> type 7 u64 2748779069920 (0x280000001e0) | GetUInt32 8002000a 0 GetUInt64 00000000 2748779069920
+[image copy] MFCreateMediaTypeFromProperties -> 00000000 set
+[image copy] back attrs 3
+[image copy] back  {1652c33d-d6b2-4012-b834-72030849a37d} vt 21 0x280000001e0
+[image copy] back  {48eba18e-f8c9-4687-bf11-0a74c9f96a8f} vt 72 {72178c23-e45b-11d5-bc2a-00b0d0f3f4ab}
+[image copy] back  {f7e34c9a-42e8-4714-b74b-cb29d72c35e5} vt 72 {19e4a5aa-5662-4fc5-a0c0-1758028e1057}
+container Copy -> 00000000
+[container copy] class 00000000 Windows.Media.MediaProperties.ContainerEncodingProperties
+[container copy] trust 00000000 0
+[container copy] iids 00000000 4 {b4002af6-acd4-4e5a-a24b-5d7498a8b8c4} {00000038-0000-0000-c000-000000000046} {59ac2a57-b32a-479e-8a61-4b7f2e9e7ea0} {b272c029-ae26-4819-baad-ad7a49b0a876}
+[container copy] QI IUnknown -> 00000000
+[container copy] QI IInspectable -> 00000000
+[container copy] QI IAgileObject -> 00000000
+[container copy] QI IMarshal -> 00000000
+[container copy] QI IWeakReferenceSource -> 00000000
+[container copy] QI IMFAttributes -> 80004002
+[container copy] QI IMFMediaType -> 80004002
+[container copy] QI IPropertyStore -> 80004002
+[container copy] QI IMediaEncodingProperties -> 00000000
+[container copy] QI IVideoEncodingProperties -> 80004002
+[container copy] QI IVideoEncodingProperties2 -> 80004002
+[container copy] QI IVideoEncodingProperties3 -> 80004002
+[container copy] QI IVideoEncodingProperties4 -> 80004002
+[container copy] QI IVideoEncodingProperties5 -> 80004002
+[container copy] QI IAudioEncodingProperties -> 80004002
+[container copy] QI IAudioEncodingProperties2 -> 80004002
+[container copy] QI IAudioEncodingProperties3 -> 80004002
+[container copy] QI IAudioEncodingPropertiesWithFormatUserData -> 80004002
+[container copy] QI IContainerEncodingProperties -> 00000000
+[container copy] QI IContainerEncodingProperties2 -> 00000000
+[container copy] QI IImageEncodingProperties -> 80004002
+[container copy] QI IImageEncodingProperties2 -> 80004002
+[container copy] QI ITimedMetadataEncodingProperties -> 80004002
+[container copy] QI IMediaPropertySet(IMap) -> 80004002
+[container copy] QI IStringable -> 80004002
+[container copy] Type 00000000 "Container"
+[container copy] Subtype 00000000 ""
+[container copy] Properties 00000000 set
+[container copy] Properties class Windows.Media.MediaProperties.MediaPropertySet
+[container copy] Properties size 1
+[container copy]  [0] {3e3df610-394a-40b2-9dea-3bab650bebf2} = class Windows.Foundation.IReference`1<UInt32> type 5 u32 1 | GetUInt32 00000000 1 GetUInt64 00000000 1
+[container copy] MFCreateMediaTypeFromProperties -> 00000000 set
+[container copy] back attrs 1
+[container copy] back  {3e3df610-394a-40b2-9dea-3bab650bebf2} vt 19 1
+Properties twice same
+[map] class Windows.Media.MediaProperties.MediaPropertySet iids 3 {5ee3189c-7dbf-5998-ad07-5414fb82567c} {00000038-0000-0000-c000-000000000046} {f3b20528-e3b3-5331-b2d0-0c2623aee785}
+[map] QI IAgileObject -> 00000000
+[map] QI IMarshal -> 00000000
+[map] QI IWeakReferenceSource -> 00000000
+[map] QI IMap -> 00000000
+[map] QI IMapView -> 80004002
+[map] QI IIterable -> 00000000
+[map] QI IIterator -> 80004002
+[map] QI IKeyValuePair -> 80004002
+[map] QI IPropertyValue -> 80004002
+[map] QI IReference<UInt32> -> 80004002
+[map] QI IReference<UInt64> -> 80004002
+[map] QI IReference<Double> -> 80004002
+[map] QI IReference<Guid> -> 80004002
+[map] QI IMediaRatio -> 80004002
+[map] QI IStringable -> 80004002
+Lookup twice same
+[value guid] class Windows.Foundation.IReference`1<Guid> iids 3 {4bd682dd-7554-40e9-9a9b-82654ede7e62} {00000038-0000-0000-c000-000000000046} {7d50f649-632c-51f9-849a-ee49428933ea}
+[value guid] QI IAgileObject -> 00000000
+[value guid] QI IMarshal -> 00000000
+[value guid] QI IWeakReferenceSource -> 00000000
+[value guid] QI IMap -> 80004002
+[value guid] QI IMapView -> 80004002
+[value guid] QI IIterable -> 80004002
+[value guid] QI IIterator -> 80004002
+[value guid] QI IKeyValuePair -> 80004002
+[value guid] QI IPropertyValue -> 00000000
+[value guid] QI IReference<UInt32> -> 80004002
+[value guid] QI IReference<UInt64> -> 80004002
+[value guid] QI IReference<Double> -> 80004002
+[value guid] QI IReference<Guid> -> 00000000
+[value guid] QI IMediaRatio -> 80004002
+[value guid] QI IStringable -> 80004002
+[value u64] class Windows.Foundation.IReference`1<UInt64> iids 3 {4bd682dd-7554-40e9-9a9b-82654ede7e62} {00000038-0000-0000-c000-000000000046} {6755e376-53bb-568b-a11d-17239868309e}
+[value u64] QI IAgileObject -> 00000000
+[value u64] QI IMarshal -> 00000000
+[value u64] QI IWeakReferenceSource -> 00000000
+[value u64] QI IMap -> 80004002
+[value u64] QI IMapView -> 80004002
+[value u64] QI IIterable -> 80004002
+[value u64] QI IIterator -> 80004002
+[value u64] QI IKeyValuePair -> 80004002
+[value u64] QI IPropertyValue -> 00000000
+[value u64] QI IReference<UInt32> -> 80004002
+[value u64] QI IReference<UInt64> -> 00000000
+[value u64] QI IReference<Double> -> 80004002
+[value u64] QI IReference<Guid> -> 80004002
+[value u64] QI IMediaRatio -> 80004002
+[value u64] QI IStringable -> 80004002
+u64 IsNumericScalar 0
+u64 GetUInt8 8002000a 0
+u64 GetUInt8 value 0
+u64 GetInt16 8002000a 0
+u64 GetUInt16 8002000a 0
+u64 GetInt32 8002000a 0
+u64 GetInt64 00000000 755914244240
+u64 GetSingle 8002000a 0
+u64 GetDouble 00000000 755914244240
+u64 GetChar16 80028ca0 0
+u64 GetBoolean 80028ca0 0
+u64 GetString 80028ca0
+u64 GetGuid 80028ca0
+u64 GetDateTime 80028ca0 0
+u64 GetTimeSpan 80028ca0 0
+u64 GetUInt8Array 80028ca0 0
+IReference<UInt64> get_Value 00000000 755914244240
+guid IsNumericScalar 0
+guid GetString 00000000 "3231564e-0000-0010-8000-00aa00389b71"
+[value u32] class Windows.Foundation.IReference`1<UInt32> iids 3 {4bd682dd-7554-40e9-9a9b-82654ede7e62} {00000038-0000-0000-c000-000000000046} {513ef3af-e784-5325-a91e-97c2b8111cf3}
+[value u32] QI IAgileObject -> 00000000
+[value u32] QI IMarshal -> 00000000
+[value u32] QI IWeakReferenceSource -> 00000000
+[value u32] QI IMap -> 80004002
+[value u32] QI IMapView -> 80004002
+[value u32] QI IIterable -> 80004002
+[value u32] QI IIterator -> 80004002
+[value u32] QI IKeyValuePair -> 80004002
+[value u32] QI IPropertyValue -> 00000000
+[value u32] QI IReference<UInt32> -> 00000000
+[value u32] QI IReference<UInt64> -> 80004002
+[value u32] QI IReference<Double> -> 80004002
+[value u32] QI IReference<Guid> -> 80004002
+[value u32] QI IMediaRatio -> 80004002
+[value u32] QI IStringable -> 80004002
+u32 GetUInt8 00000000 2
+u32 GetInt16 00000000 2
+u32 GetInt32 00000000 2
+u32 GetInt64 00000000 2
+u32 GetSingle 00000000 2
+u32 GetDouble 00000000 2
+u32 GetBoolean 80028ca0 0
+Insert existing -> 00000000 rep 1
+Lookup absent -> 8000000b null
+HasKey absent -> 00000000 0
+[view] class Windows.Foundation.Collections.IMapView`2<Guid, Object> iids 3 {e4d2c732-bbc1-5ef4-869f-5007ceb55f6e} {00000038-0000-0000-c000-000000000046} {f3b20528-e3b3-5331-b2d0-0c2623aee785}
+[view] QI IAgileObject -> 00000000
+[view] QI IMarshal -> 00000000
+[view] QI IWeakReferenceSource -> 00000000
+[view] QI IMap -> 80004002
+[view] QI IMapView -> 00000000
+[view] QI IIterable -> 00000000
+[view] QI IIterator -> 80004002
+[view] QI IKeyValuePair -> 80004002
+[view] QI IPropertyValue -> 80004002
+[view] QI IReference<UInt32> -> 80004002
+[view] QI IReference<UInt64> -> 80004002
+[view] QI IReference<Double> -> 80004002
+[view] QI IReference<Guid> -> 80004002
+[view] QI IMediaRatio -> 80004002
+[view] QI IStringable -> 80004002
+view size 4 then after insert 0
+view Lookup new key -> 8000000c
+view HasKey -> 8000000c 9
+view Split -> 8000000c null null
+view IIterable -> 00000000
+[iterator] class Windows.Foundation.Collections.IIterator`1<Windows.Foundation.Collections.IKeyValuePair`2<Guid, Object>> iids 2 {4f25059a-0b9a-5f25-9b9e-4b9f1d22ff65} {00000038-0000-0000-c000-000000000046}
+[iterator] QI IAgileObject -> 00000000
+[iterator] QI IMarshal -> 00000000
+[iterator] QI IWeakReferenceSource -> 00000000
+[iterator] QI IMap -> 80004002
+[iterator] QI IMapView -> 80004002
+[iterator] QI IIterable -> 80004002
+[iterator] QI IIterator -> 00000000
+[iterator] QI IKeyValuePair -> 80004002
+[iterator] QI IPropertyValue -> 80004002
+[iterator] QI IReference<UInt32> -> 80004002
+[iterator] QI IReference<UInt64> -> 80004002
+[iterator] QI IReference<Double> -> 80004002
+[iterator] QI IReference<Guid> -> 80004002
+[iterator] QI IMediaRatio -> 80004002
+[iterator] QI IStringable -> 80004002
+[pair] class Windows.Foundation.Collections.IKeyValuePair`2<Guid, Object> iids 2 {3bda1540-d089-5a1a-8f0d-94eba8068e58} {00000038-0000-0000-c000-000000000046}
+[pair] QI IAgileObject -> 00000000
+[pair] QI IMarshal -> 00000000
+[pair] QI IWeakReferenceSource -> 00000000
+[pair] QI IMap -> 80004002
+[pair] QI IMapView -> 80004002
+[pair] QI IIterable -> 80004002
+[pair] QI IIterator -> 80004002
+[pair] QI IKeyValuePair -> 00000000
+[pair] QI IPropertyValue -> 80004002
+[pair] QI IReference<UInt32> -> 80004002
+[pair] QI IReference<UInt64> -> 80004002
+[pair] QI IReference<Double> -> 80004002
+[pair] QI IReference<Guid> -> 80004002
+[pair] QI IMediaRatio -> 80004002
+[pair] QI IStringable -> 80004002
+Current twice different
+pair value is the map's same
+GetMany 4 -> 00000000 4
+after GetMany HasCurrent 1
+GetMany 0 -> 00000000 0
+after insert HasCurrent 00000000 1
+after insert Current 8000000c null
+after insert MoveNext 8000000c 0
+steps to end 6
+Current at end 8000000b null
+MoveNext at end 8000000b 0
+GetMany at end 00000000 0
+empty HasCurrent 0
+empty Current 8000000b null
+order 8 keys: {61070707-0031-005b-0701-0203040506f8} {5a000000-0000-0000-0001-0203040506ff} {5d030303-0015-0027-0301-0203040506fc} {5c020202-000e-001a-0201-0203040506fd} {5b010101-0007-000d-0101-0203040506fe} {60060606-002a-004e-0601-0203040506f9} {5f050505-0023-0041-0501-0203040506fa} {5e040404-001c-0034-0401-0203040506fb}
+order 17 keys: {6a101010-0070-00d0-1001-0203040506ef} {660c0c0c-0054-009c-0c01-0203040506f3} {61070707-0031-005b-0701-0203040506f8} {5a000000-0000-0000-0001-0203040506ff} {5d030303-0015-0027-0301-0203040506fc} {5c020202-000e-001a-0201-0203040506fd} {680e0e0e-0062-00b6-0e01-0203040506f1} {63090909-003f-0075-0901-0203040506f6} {5b010101-0007-000d-0101-0203040506fe} {670d0d0d-005b-00a9-0d01-0203040506f2} {640a0a0a-0046-0082-0a01-0203040506f5} {60060606-002a-004e-0601-0203040506f9} {690f0f0f-0069-00c3-0f01-0203040506f0} {5f050505-0023-0041-0501-0203040506fa} {62080808-0038-0068-0801-0203040506f7} {5e040404-001c-0034-0401-0203040506fb} {650b0b0b-004d-008f-0b01-0203040506f4}
+order 18 keys: {6a101010-0070-00d0-1001-0203040506ef} {660c0c0c-0054-009c-0c01-0203040506f3} {61070707-0031-005b-0701-0203040506f8} {5a000000-0000-0000-0001-0203040506ff} {5d030303-0015-0027-0301-0203040506fc} {5c020202-000e-001a-0201-0203040506fd} {6b111111-0077-00dd-1101-0203040506ee} {680e0e0e-0062-00b6-0e01-0203040506f1} {63090909-003f-0075-0901-0203040506f6} {5b010101-0007-000d-0101-0203040506fe} {670d0d0d-005b-00a9-0d01-0203040506f2} {640a0a0a-0046-0082-0a01-0203040506f5} {60060606-002a-004e-0601-0203040506f9} {690f0f0f-0069-00c3-0f01-0203040506f0} {5f050505-0023-0041-0501-0203040506fa} {62080808-0038-0068-0801-0203040506f7} {5e040404-001c-0034-0401-0203040506fb} {650b0b0b-004d-008f-0b01-0203040506f4}
+order 31 keys: {6a101010-0070-00d0-1001-0203040506ef} {660c0c0c-0054-009c-0c01-0203040506f3} {61070707-0031-005b-0701-0203040506f8} {5a000000-0000-0000-0001-0203040506ff} {5d030303-0015-0027-0301-0203040506fc} {5c020202-000e-001a-0201-0203040506fd} {6b111111-0077-00dd-1101-0203040506ee} {680e0e0e-0062-00b6-0e01-0203040506f1} {63090909-003f-0075-0901-0203040506f6} {6f151515-0093-0111-1501-0203040506ea} {5b010101-0007-000d-0101-0203040506fe} {781e1e1e-00d2-0186-1e01-0203040506e1} {6d131313-0085-00f7-1301-0203040506ec} {761c1c1c-00c4-016c-1c01-0203040506e3} {73191919-00af-0145-1901-0203040506e6} {670d0d0d-005b-00a9-0d01-0203040506f2} {640a0a0a-0046-0082-0a01-0203040506f5} {60060606-002a-004e-0601-0203040506f9} {771d1d1d-00cb-0179-1d01-0203040506e2} {72181818-00a8-0138-1801-0203040506e7} {690f0f0f-0069-00c3-0f01-0203040506f0} {71171717-00a1-012b-1701-0203040506e8} {6e141414-008c-0104-1401-0203040506eb} {5f050505-0023-0041-0501-0203040506fa} {751b1b1b-00bd-015f-1b01-0203040506e4} {62080808-0038-0068-0801-0203040506f7} {70161616-009a-011e-1601-0203040506e9} {5e040404-001c-0034-0401-0203040506fb} {741a1a1a-00b6-0152-1a01-0203040506e5} {6c121212-007e-00ea-1201-0203040506ed} {650b0b0b-004d-008f-0b01-0203040506f4}
+order 39 keys: {771d1d1d-00cb-0179-1d01-0203040506e2} {791f1f1f-00d9-0193-1f01-0203040506e0} {761c1c1c-00c4-016c-1c01-0203040506e3} {680e0e0e-0062-00b6-0e01-0203040506f1} {7b212121-00e7-01ad-2101-0203040506de} {660c0c0c-0054-009c-0c01-0203040506f3} {6a101010-0070-00d0-1001-0203040506ef} {61070707-0031-005b-0701-0203040506f8} {7e242424-00fc-01d4-2401-0203040506db} {7f252525-0103-01e1-2501-0203040506da} {5e040404-001c-0034-0401-0203040506fb} {60060606-002a-004e-0601-0203040506f9} {70161616-009a-011e-1601-0203040506e9} {741a1a1a-00b6-0152-1a01-0203040506e5} {62080808-0038-0068-0801-0203040506f7} {7a202020-00e0-01a0-2001-0203040506df} {670d0d0d-005b-00a9-0d01-0203040506f2} {80262626-010a-01ee-2601-0203040506d9} {781e1e1e-00d2-0186-1e01-0203040506e1} {690f0f0f-0069-00c3-0f01-0203040506f0} {6d131313-0085-00f7-1301-0203040506ec} {6f151515-0093-0111-1501-0203040506ea} {5b010101-0007-000d-0101-0203040506fe} {5d030303-0015-0027-0301-0203040506fc} {7d232323-00f5-01c7-2301-0203040506dc} {5f050505-0023-0041-0501-0203040506fa} {72181818-00a8-0138-1801-0203040506e7} {5c020202-000e-001a-0201-0203040506fd} {640a0a0a-0046-0082-0a01-0203040506f5} {73191919-00af-0145-1901-0203040506e6} {63090909-003f-0075-0901-0203040506f6} {650b0b0b-004d-008f-0b01-0203040506f4} {6e141414-008c-0104-1401-0203040506eb} {71171717-00a1-012b-1701-0203040506e8} {5a000000-0000-0000-0001-0203040506ff} {7c222222-00ee-01ba-2201-0203040506dd} {6b111111-0077-00dd-1101-0203040506ee} {751b1b1b-00bd-015f-1b01-0203040506e4} {6c121212-007e-00ea-1201-0203040506ed}
+order 40 keys: {771d1d1d-00cb-0179-1d01-0203040506e2} {791f1f1f-00d9-0193-1f01-0203040506e0} {761c1c1c-00c4-016c-1c01-0203040506e3} {680e0e0e-0062-00b6-0e01-0203040506f1} {7b212121-00e7-01ad-2101-0203040506de} {660c0c0c-0054-009c-0c01-0203040506f3} {6a101010-0070-00d0-1001-0203040506ef} {61070707-0031-005b-0701-0203040506f8} {7e242424-00fc-01d4-2401-0203040506db} {7f252525-0103-01e1-2501-0203040506da} {5e040404-001c-0034-0401-0203040506fb} {60060606-002a-004e-0601-0203040506f9} {70161616-009a-011e-1601-0203040506e9} {741a1a1a-00b6-0152-1a01-0203040506e5} {62080808-0038-0068-0801-0203040506f7} {7a202020-00e0-01a0-2001-0203040506df} {670d0d0d-005b-00a9-0d01-0203040506f2} {80262626-010a-01ee-2601-0203040506d9} {781e1e1e-00d2-0186-1e01-0203040506e1} {690f0f0f-0069-00c3-0f01-0203040506f0} {6d131313-0085-00f7-1301-0203040506ec} {6f151515-0093-0111-1501-0203040506ea} {5b010101-0007-000d-0101-0203040506fe} {5d030303-0015-0027-0301-0203040506fc} {7d232323-00f5-01c7-2301-0203040506dc} {5f050505-0023-0041-0501-0203040506fa} {72181818-00a8-0138-1801-0203040506e7} {5c020202-000e-001a-0201-0203040506fd} {640a0a0a-0046-0082-0a01-0203040506f5} {73191919-00af-0145-1901-0203040506e6} {63090909-003f-0075-0901-0203040506f6} {650b0b0b-004d-008f-0b01-0203040506f4} {6e141414-008c-0104-1401-0203040506eb} {71171717-00a1-012b-1701-0203040506e8} {81272727-0111-01fb-2701-0203040506d8} {5a000000-0000-0000-0001-0203040506ff} {7c222222-00ee-01ba-2201-0203040506dd} {6b111111-0077-00dd-1101-0203040506ee} {751b1b1b-00bd-015f-1b01-0203040506e4} {6c121212-007e-00ea-1201-0203040506ed}
+order 61 keys: {771d1d1d-00cb-0179-1d01-0203040506e2} {8d333333-0165-0297-3301-0203040506cc} {8a303030-0150-0270-3001-0203040506cf} {872d2d2d-013b-0249-2d01-0203040506d2} {791f1f1f-00d9-0193-1f01-0203040506e0} {761c1c1c-00c4-016c-1c01-0203040506e3} {680e0e0e-0062-00b6-0e01-0203040506f1} {8f353535-0173-02b1-3501-0203040506ca} {7b212121-00e7-01ad-2101-0203040506de} {963c3c3c-01a4-030c-3c01-0203040506c3} {660c0c0c-0054-009c-0c01-0203040506f3} {6a101010-0070-00d0-1001-0203040506ef} {93393939-018f-02e5-3901-0203040506c6} {92383838-0188-02d8-3801-0203040506c7} {61070707-0031-005b-0701-0203040506f8} {842a2a2a-0126-0222-2a01-0203040506d5} {7e242424-00fc-01d4-2401-0203040506db} {8e343434-016c-02a4-3401-0203040506cb} {892f2f2f-0149-0263-2f01-0203040506d0} {7f252525-0103-01e1-2501-0203040506da} {5e040404-001c-0034-0401-0203040506fb} {60060606-002a-004e-0601-0203040506f9} {70161616-009a-011e-1601-0203040506e9} {741a1a1a-00b6-0152-1a01-0203040506e5} {62080808-0038-0068-0801-0203040506f7} {7a202020-00e0-01a0-2001-0203040506df} {670d0d0d-005b-00a9-0d01-0203040506f2} {80262626-010a-01ee-2601-0203040506d9} {781e1e1e-00d2-0186-1e01-0203040506e1} {943a3a3a-0196-02f2-3a01-0203040506c5} {690f0f0f-0069-00c3-0f01-0203040506f0} {6d131313-0085-00f7-1301-0203040506ec} {6f151515-0093-0111-1501-0203040506ea} {8c323232-015e-028a-3201-0203040506cd} {5b010101-0007-000d-0101-0203040506fe} {5d030303-0015-0027-0301-0203040506fc} {7d232323-00f5-01c7-2301-0203040506dc} {8b313131-0157-027d-3101-0203040506ce} {5f050505-0023-0041-0501-0203040506fa} {72181818-00a8-0138-1801-0203040506e7} {5c020202-000e-001a-0201-0203040506fd} {862c2c2c-0134-023c-2c01-0203040506d3} {82282828-0118-0208-2801-0203040506d7} {91373737-0181-02cb-3701-0203040506c8} {640a0a0a-0046-0082-0a01-0203040506f5} {73191919-00af-0145-1901-0203040506e6} {63090909-003f-0075-0901-0203040506f6} {650b0b0b-004d-008f-0b01-0203040506f4} {6e141414-008c-0104-1401-0203040506eb} {71171717-00a1-012b-1701-0203040506e8} {882e2e2e-0142-0256-2e01-0203040506d1} {852b2b2b-012d-022f-2b01-0203040506d4} {81272727-0111-01fb-2701-0203040506d8} {90363636-017a-02be-3601-0203040506c9} {83292929-011f-0215-2901-0203040506d6} {5a000000-0000-0000-0001-0203040506ff} {7c222222-00ee-01ba-2201-0203040506dd} {6b111111-0077-00dd-1101-0203040506ee} {751b1b1b-00bd-015f-1b01-0203040506e4} {953b3b3b-019d-02ff-3b01-0203040506c4} {6c121212-007e-00ea-1201-0203040506ed}
+order 120 keys: {c3696969-02df-0555-6901-020304050696} {80262626-010a-01ee-2601-0203040506d9} {7f252525-0103-01e1-2501-0203040506da} {660c0c0c-0054-009c-0c01-0203040506f3} {761c1c1c-00c4-016c-1c01-0203040506e3} {8f353535-0173-02b1-3501-0203040506ca} {a2484848-01f8-03a8-4801-0203040506b7} {62080808-0038-0068-0801-0203040506f7} {670d0d0d-005b-00a9-0d01-0203040506f2} {be646464-02bc-0514-6401-02030405069b} {bc626262-02ae-04fa-6201-02030405069d} {cf757575-0333-05f1-7501-02030405068a} {892f2f2f-0149-0263-2f01-0203040506d0} {8b313131-0157-027d-3101-0203040506ce} {5d030303-0015-0027-0301-0203040506fc} {71171717-00a1-012b-1701-0203040506e8} {5b010101-0007-000d-0101-0203040506fe} {b85e5e5e-0292-04c6-5e01-0203040506a1} {b2585858-0268-0478-5801-0203040506a7} {872d2d2d-013b-0249-2d01-0203040506d2} {b65c5c5c-0284-04ac-5c01-0203040506a3} {6c121212-007e-00ea-1201-0203040506ed} {92383838-0188-02d8-3801-0203040506c7} {ae545454-024c-0444-5401-0203040506ab} {b3595959-026f-0485-5901-0203040506a6} {852b2b2b-012d-022f-2b01-0203040506d4} {6b111111-0077-00dd-1101-0203040506ee} {c2686868-02d8-0548-6801-020304050697} {cb717171-0317-05bd-7101-02030405068e} {c56b6b6b-02ed-056f-6b01-020304050694} {8a303030-0150-0270-3001-0203040506cf} {8c323232-015e-028a-3201-0203040506cd} {a1474747-01f1-039b-4701-0203040506b8} {d0767676-033a-05fe-7601-020304050689} {640a0a0a-0046-0082-0a01-0203040506f5} {9f454545-01e3-0381-4501-0203040506ba} {b45a5a5a-0276-0492-5a01-0203040506a5} {9c424242-01ce-035a-4201-0203040506bd} {8d333333-0165-0297-3301-0203040506cc} {b1575757-0261-046b-5701-0203040506a8} {70161616-009a-011e-1601-0203040506e9} {741a1a1a-00b6-0152-1a01-0203040506e5} {5e040404-001c-0034-0401-0203040506fb} {9d434343-01d5-0367-4301-0203040506bc} {60060606-002a-004e-0601-0203040506f9} {993f3f3f-01b9-0333-3f01-0203040506c0} {771d1d1d-00cb-0179-1d01-0203040506e2} {a74d4d4d-021b-03e9-4d01-0203040506b2} {81272727-0111-01fb-2701-0203040506d8} {93393939-018f-02e5-3901-0203040506c6} {d1777777-0341-060b-7701-020304050688} {a64c4c4c-0214-03dc-4c01-0203040506b3} {a94f4f4f-0229-0403-4f01-0203040506b0} {791f1f1f-00d9-0193-1f01-0203040506e0} {5c020202-000e-001a-0201-0203040506fd} {a44a4a4a-0206-03c2-4a01-0203040506b5} {842a2a2a-0126-0222-2a01-0203040506d5} {680e0e0e-0062-00b6-0e01-0203040506f1} {72181818-00a8-0138-1801-0203040506e7} {b55b5b5b-027d-049f-5b01-0203040506a4} {973d3d3d-01ab-0319-3d01-0203040506c2} {9b414141-01c7-034d-4101-0203040506be} {6f151515-0093-0111-1501-0203040506ea} {ca707070-0310-05b0-7001-02030405068f} {9a404040-01c0-0340-4001-0203040506bf} {a3494949-01ff-03b5-4901-0203040506b6} {7c222222-00ee-01ba-2201-0203040506dd} {63090909-003f-0075-0901-0203040506f6} {ba606060-02a0-04e0-6001-02030405069f} {b75d5d5d-028b-04b9-5d01-0203040506a2} {781e1e1e-00d2-0186-1e01-0203040506e1} {a84e4e4e-0222-03f6-4e01-0203040506b1} {6d131313-0085-00f7-1301-0203040506ec} {8e343434-016c-02a4-3401-0203040506cb} {5a000000-0000-0000-0001-0203040506ff} {bb616161-02a7-04ed-6101-02030405069e} {943a3a3a-0196-02f2-3a01-0203040506c5} {c1676767-02d1-053b-6701-020304050698} {a54b4b4b-020d-03cf-4b01-0203040506b4} {90363636-017a-02be-3601-0203040506c9} {91373737-0181-02cb-3701-0203040506c8} {751b1b1b-00bd-015f-1b01-0203040506e4} {7a202020-00e0-01a0-2001-0203040506df} {6e141414-008c-0104-1401-0203040506eb} {cd737373-0325-05d7-7301-02030405068c} {953b3b3b-019d-02ff-3b01-0203040506c4} {c96f6f6f-0309-05a3-6f01-020304050690} {862c2c2c-0134-023c-2c01-0203040506d3} {82282828-0118-0208-2801-0203040506d7} {983e3e3e-01b2-0326-3e01-0203040506c1} {af555555-0253-0451-5501-0203040506aa} {882e2e2e-0142-0256-2e01-0203040506d1} {bd636363-02b5-0507-6301-02030405069c} {cc727272-031e-05ca-7201-02030405068d} {690f0f0f-0069-00c3-0f01-0203040506f0} {b95f5f5f-0299-04d3-5f01-0203040506a0} {c0666666-02ca-052e-6601-020304050699} {9e444444-01dc-0374-4401-0203040506bb} {ce747474-032c-05e4-7401-02030405068b} {7e242424-00fc-01d4-2401-0203040506db} {c46a6a6a-02e6-0562-6a01-020304050695} {bf656565-02c3-0521-6501-02030405069a} {83292929-011f-0215-2901-0203040506d6} {ad535353-0245-0437-5301-0203040506ac} {5f050505-0023-0041-0501-0203040506fa} {6a101010-0070-00d0-1001-0203040506ef} {7b212121-00e7-01ad-2101-0203040506de} {963c3c3c-01a4-030c-3c01-0203040506c3} {c66c6c6c-02f4-057c-6c01-020304050693} {aa505050-0230-0410-5001-0203040506af} {c76d6d6d-02fb-0589-6d01-020304050692} {61070707-0031-005b-0701-0203040506f8} {ab515151-0237-041d-5101-0203040506ae} {b0565656-025a-045e-5601-0203040506a9} {650b0b0b-004d-008f-0b01-0203040506f4} {73191919-00af-0145-1901-0203040506e6} {a0464646-01ea-038e-4601-0203040506b9} {7d232323-00f5-01c7-2301-0203040506dc} {c86e6e6e-0302-0596-6e01-020304050691} {ac525252-023e-042a-5201-0203040506ad}
+order after removing 110 keys: {c96f6f6f-0309-05a3-6f01-020304050690} {d0767676-033a-05fe-7601-020304050689} {cc727272-031e-05ca-7201-02030405068d} {d1777777-0341-060b-7701-020304050688} {ce747474-032c-05e4-7401-02030405068b} {cd737373-0325-05d7-7301-02030405068c} {cb717171-0317-05bd-7101-02030405068e} {c86e6e6e-0302-0596-6e01-020304050691} {cf757575-0333-05f1-7501-02030405068a} {ca707070-0310-05b0-7001-02030405068f}
+same bin? 6 keys: {7a1c0844-4444-4d4d-0102-030405060708} {7a1c0822-4444-4d4d-0102-030405060708} {7a1c0833-4444-4d4d-0102-030405060708} {7a1c0800-4444-4d4d-0102-030405060708} {7a1c0811-4444-4d4d-0102-030405060708} {7a1c0855-4444-4d4d-0102-030405060708}
+GetWeakReference -> 00000000
+Resolve alive -> 00000000 set
+Resolve dead -> 00000000 null
+== end more

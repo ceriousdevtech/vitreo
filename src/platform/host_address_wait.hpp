@@ -19,6 +19,8 @@
 /// forms since macOS 11), the primitive os_sync is a thin layer over and the
 /// one libc++ std::atomic::wait uses on Apple platforms.
 
+#include <vitreo/wait_trace.hpp>
+
 #include <os/clock.h>
 #include <os/os_sync_wait_on_address.h>
 
@@ -90,16 +92,22 @@ inline int ulock_wake(void* addr, std::size_t size,
     return __ulock_wake(op | (all ? kUlfWakeAll : 0u), addr, 0);
 }
 
+inline uint64_t trace_key(const void* addr) noexcept {
+    return reinterpret_cast<uintptr_t>(addr);
+}
+
 } // namespace address_wait_detail
 
 /// os_sync_wait_on_address: block while *addr == value, with no timeout.
 inline int address_wait(void* addr, uint64_t value, std::size_t size,
                         os_sync_wait_on_address_flags_t flags) noexcept {
+    diagnostics::wait_trace::Span span(
+        diagnostics::wait_trace::Kind::Address, address_wait_detail::trace_key(addr));
     if (__builtin_available(macOS 14.4, *)) {
-        return os_sync_wait_on_address(addr, value, size, flags);
+        return span.waited_with(os_sync_wait_on_address(addr, value, size, flags));
     }
     // __ulock_wait2 treats a zero timeout as "forever".
-    return address_wait_detail::ulock_wait(addr, value, size, flags, 0);
+    return span.waited_with(address_wait_detail::ulock_wait(addr, value, size, flags, 0));
 }
 
 /// os_sync_wait_on_address_with_timeout: as address_wait, for at most
@@ -108,21 +116,24 @@ inline int address_wait_with_timeout(void* addr, uint64_t value, std::size_t siz
                                      os_sync_wait_on_address_flags_t flags,
                                      os_clockid_t clockid,
                                      uint64_t timeout_ns) noexcept {
+    diagnostics::wait_trace::Span span(
+        diagnostics::wait_trace::Kind::Address, address_wait_detail::trace_key(addr));
     if (__builtin_available(macOS 14.4, *)) {
-        return os_sync_wait_on_address_with_timeout(addr, value, size, flags,
-                                                    clockid, timeout_ns);
+        return span.waited_with(os_sync_wait_on_address_with_timeout(
+            addr, value, size, flags, clockid, timeout_ns));
     }
     // The only clock os_sync defines is mach absolute time, whose relative
     // nanoseconds are what __ulock_wait2 takes.
     if (clockid != OS_CLOCK_MACH_ABSOLUTE_TIME || timeout_ns == 0) {
         return address_wait_detail::fail(EINVAL);
     }
-    return address_wait_detail::ulock_wait(addr, value, size, flags, timeout_ns);
+    return span.waited_with(address_wait_detail::ulock_wait(addr, value, size, flags, timeout_ns));
 }
 
 /// os_sync_wake_by_address_any: wake at most one waiter on @p addr.
 inline int address_wake_any(void* addr, std::size_t size,
                             os_sync_wake_by_address_flags_t flags) noexcept {
+    if (diagnostics::wait_trace::on()) [[unlikely]] diagnostics::wait_trace::signalled(addr);
     if (__builtin_available(macOS 14.4, *)) {
         return os_sync_wake_by_address_any(addr, size, flags);
     }
@@ -132,6 +143,7 @@ inline int address_wake_any(void* addr, std::size_t size,
 /// os_sync_wake_by_address_all: wake every waiter on @p addr.
 inline int address_wake_all(void* addr, std::size_t size,
                             os_sync_wake_by_address_flags_t flags) noexcept {
+    if (diagnostics::wait_trace::on()) [[unlikely]] diagnostics::wait_trace::signalled(addr);
     if (__builtin_available(macOS 14.4, *)) {
         return os_sync_wake_by_address_all(addr, size, flags);
     }

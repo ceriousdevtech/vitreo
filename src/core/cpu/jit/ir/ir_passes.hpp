@@ -5,14 +5,13 @@
 /// @brief Optimization passes over the canonical IR, and the switches that
 ///        turn each of them off.
 ///
-/// Every pass in this file obeys four rules the milestone plan makes
-/// non-negotiable (`03_MILESTONES.md` M8): it has a pure IR unit suite, an
+/// Every pass in this file obeys four rules: it has a pure IR unit suite, an
 /// individual kill switch, a stats counter, and it must not change observable
-/// semantics when disabled. The kill switch is not a debugging nicety — it is
+/// semantics when disabled. The kill switch is not a debugging nicety -- it is
 /// how a correctness regression gets bisected to one pass in an afternoon
 /// instead of a week.
 ///
-/// ## Passes run BEFORE the verifier, deliberately
+/// ## Passes run before the verifier, deliberately
 ///
 /// `build_block` verifies structural and encoded fault-state obligations
 /// after the pass pipeline. Rejection safely declines the block to Tier 0.
@@ -46,7 +45,7 @@ enum class Pass : u32 {
     /// a may-fault op stands between it and its killer, by publishing a
     /// recipe the fault handler uses to rebuild the record from the
     /// interrupted register file. Clearing this bit restores the conservative
-    /// behaviour exactly — the definition is published as before.
+    /// behaviour exactly -- the definition is published as before.
     FlagRecovery = 1u << 2,
     /// Reuse unchanged width-matched guest register reads. PE32 values use
     /// architectural pins; pure long-mode blocks use allocated snapshots.
@@ -63,21 +62,25 @@ enum class Pass : u32 {
     /// disturb host NZCV, lives in PSTATE alone instead of publishing its
     /// lazy record (ADD ; ADC ; SBB keeps CF in ARM C).
     PstateCarry = 1u << 6,
-    /// Long mode: a flag definition whose one reader is the mid-block
-    /// conditional exit right after it, and which is otherwise dead on the
+    /// Long mode: a flag definition whose only readers are the mid-block
+    /// conditional exits after it, and which is otherwise dead on the
     /// fall-through (killed by a later definition, every fault before that
-    /// covered by a recovery plan), publishes its record on that exit's
-    /// taken edge instead of inline (`FlagDef::exit_deferred`).
+    /// covered by a recovery plan), publishes its record on those exits'
+    /// taken edges instead of inline (`FlagDef::exit_deferred`).
     ExitRecord = 1u << 7,
 };
 
 /// True when `pass` is enabled. Reads `VITREO_JIT_IR_PASSES` once into a
 /// process-wide cache; an unrecognised value leaves every pass ON, because
-/// failing open here loses optimization, never correctness — the opposite of
+/// failing open here loses optimization, never correctness -- the opposite of
 /// the Tier 1 gate itself, which fails closed.
 [[nodiscard]] bool pass_enabled(Pass pass) noexcept;
 
 struct PassStats;
+/// Long mode: mark the aligned 16-byte accesses whose address is a constant
+/// multiple of 16 or one an earlier access has already shown to be aligned.
+/// Returns how many.
+u32 prove_alignment(IrBlock& block);
 u32 reuse_register_reads(IrBlock& block, PassStats& stats);
 u32 defer_records_to_exits(IrBlock& block, PassStats& stats,
                            bool recovery_available);
@@ -87,12 +90,16 @@ bool scalar_block_allocatable(const IrBlock& block) noexcept;
 bool snapshot_block_allocatable(const IrBlock& block) noexcept;
 bool requires_snapshot_backing(const IrBlock& block) noexcept;
 /// Shared bounded spill-slot plan. False means pressure exceeds backing capacity.
-bool plan_spill_slots(const IrBlock& block, std::vector<u8>* assignment);
+/// last_use is indexed by ValueId, with zero for unused definitions.
+/// A null assignment checks capacity without recording slot numbers.
+bool plan_spill_slots(const IrBlock& block, const std::vector<u32>& last_use,
+                      std::vector<u8>* assignment);
 u32 common_scalar_constants(IrBlock& block, PassStats& stats);
 
 
 /// Statistics from one pipeline run over one block.
 struct PassStats {
+    u32 alignment_checks_dropped{0};
     u32 register_reads_reused{0};
     /// `SetCf`/`SetOf` overlays removed by `eliminate_dead_overlays`, and the
     /// pure value ops that became unused with them.
@@ -104,7 +111,7 @@ struct PassStats {
     /// Flag definitions that were dead but had to keep publishing anyway
     /// because something other than the record depends on the store.
     u32 flags_kept{0};
-    /// Of those, the ones kept ONLY because a may-fault op sits between the
+    /// Of those, the ones kept only because a may-fault op sits between the
     /// definition and its killer. This is the population that M5's recovery
     /// metadata would unlock, so it is counted before any of that is built:
     /// if it is small on real guests, the recovery work is not worth its
@@ -113,7 +120,7 @@ struct PassStats {
     /// Kept because something genuinely reads the value. No recovery metadata
     /// can help these.
     u32 flags_kept_by_use{0};
-    /// Kept because no later definition overwrites them — live out of the
+    /// Kept because no later definition overwrites them -- live out of the
     /// block. Cross-block flag liveness, not recovery, is what reaches these.
     u32 flags_live_out{0};
     /// Flag definitions additionally marked as resident in host PSTATE.
@@ -134,7 +141,7 @@ struct PassStats {
     /// Integer values used under a DIFFERENT guest instruction than the one
     /// that defined them. The emitter's scratch pool resets at every guest
     /// instruction, so this is the population cross-instruction residency
-    /// (M6) would serve — and if it is zero, residency has nothing to hold.
+    /// (M6) would serve -- and if it is zero, residency has nothing to hold.
     u32 cross_instruction_values{0};
     /// `Lea` nodes structurally identical to an earlier `Lea` in the same
     /// block. These are what an EA-commoning pass would fold, and folding them
@@ -142,7 +149,7 @@ struct PassStats {
     u32 total_leas{0};
     u32 redundant_leas{0};
     /// Of those, the ones whose duplicate is under a different guest
-    /// instruction — the subset that needs residency rather than just CSE.
+    /// instruction -- the subset that needs residency rather than just CSE.
     u32 redundant_leas_cross_insn{0};
 };
 
@@ -164,6 +171,11 @@ void measure_cross_instruction_opportunity(const IrBlock& block,
 /// sake. Further passes, when they exist, run in this order: canonicalize,
 /// copy-prop, fold, DCE, flag demand.
 PassStats run_passes(IrBlock& block, bool recovery_available);
+
+/// Marks the joins at which every flag is dead, and the edges into them, so
+/// that neither the fall-through nor an edge owes a record there. Runs before
+/// `eliminate_dead_flags`. Returns the number of joins marked.
+u32 drop_dead_join_flags(IrBlock& block) noexcept;
 
 /// Flag-demand elimination, exposed for its unit tests.
 ///
@@ -201,7 +213,7 @@ u32 eliminate_dead_overlays(IrBlock& block, PassStats& stats);
 ///
 /// The representation lattice already allows two homes at once: the record is
 /// the architectural home, and an `NzcvKind` alongside it is an additional
-/// fast-path fact. This pass is what establishes that fact — it does not
+/// fast-path fact. This pass is what establishes that fact -- it does not
 /// remove the record, because a fault, a successor block or a later reader
 /// still needs it.
 ///
@@ -230,27 +242,27 @@ u32 keep_carry_in_pstate(IrBlock& block, PassStats& stats);
 /// merges, and only a census says which is worth doing.
 enum class RecoveryDecline : u8 {
     None = 0,
-    /// The record is CF-preserving (INC/DEC) — it needs the OLD carry, which
+    /// The record is CF-preserving (INC/DEC) -- it needs the OLD carry, which
     /// no register holds by fault time.
     CarryMerge,
     /// A CF/OF overlay is live over the definition; the handler's
     /// reconstruction clears overlays, which is only right for a full writer.
     OverlayLive,
-    /// The record is not one of the five the handler can rebuild — most often
+    /// The record is not one of the five the handler can rebuild -- most often
     /// an 8- or 16-bit width.
     UnsupportedRecord,
     /// A may-fault op sits inside the definition's or the killer's OWN guest
     /// instruction, where the record's publication point relative to the
     /// access is a property of that lowering, not of this analysis.
     FaultInsideEndpoint,
-    /// An operand is neither a guest register nor an immediate — a load
+    /// An operand is neither a guest register nor an immediate -- a load
     /// result, a scratch temporary, an extension.
     OperandNotRecoverable,
     /// A named guest register is overwritten before the last covered
     /// instruction, so its pin no longer holds the value.
     OperandClobbered,
     /// A covered may-fault op is a STORE, which can raise in software from
-    /// its cold-stub helper instead of as a hardware fault — and only the
+    /// its cold-stub helper instead of as a hardware fault -- and only the
     /// hardware fault handler rebuilds an elided record.
     StoreRaisesInHelper,
     /// Structural: not a 32-bit block, no covered instruction, etc.
@@ -265,7 +277,7 @@ enum class RecoveryDecline : u8 {
 /// killer is at `killer_index`, so it can be killed despite may-fault ops
 /// standing between them. Exposed for its unit tests.
 ///
-/// Returns false — and leaves `plan` untouched — whenever anything about the
+/// Returns false -- and leaves `plan` untouched -- whenever anything about the
 /// shape is not provable. Every early return is a case where the definition
 /// stays published, which is always semantically safe.
 [[nodiscard]] bool try_plan_flag_recovery(const IrBlock& block, u32 def_index,

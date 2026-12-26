@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file security.cpp
-/// @brief advapi32 security stubs implementation (WIN32-062)
+/// @file adjusttokenprivileges.cpp
+/// @brief AdjustTokenPrivileges and the token handle close hooks.
+///
+/// Privilege adjustment on an access token, the default process token
+/// privilege set, and the hooks that keep token and thread-token state in step
+/// when a token or thread handle closes or a thread handle is duplicated.
 
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/advapi32/security/security_internal.hpp"
 #include "winapi/common/elevation.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "ipc/ipc_gate.hpp"
 
@@ -40,12 +44,7 @@
 #include <sys/xattr.h>
 #endif
 
-/// @file adjusttokenprivileges.cpp
-/// @brief AdjustTokenPrivileges
-///
-/// Closed cut from security.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
 
 // =============================================================================
 // AdjustTokenPrivileges
@@ -91,20 +90,21 @@ bool SecurityStubs::adjust_token_privileges(
 }
 
 std::vector<SecurityStubs::TokenPrivilege>
-SecurityStubs::default_process_token_privileges() {
+SecurityStubs::default_process_token_privileges(bool elevated) {
+    // tools/oracle_probe/nt_token_probe class 3 (Windows 11, x86 = x64): a
+    // limited token holds five privileges, an elevated one 24; only
+    // SeChangeNotify (and, elevated, SeImpersonate and SeCreateGlobal) start
+    // enabled.
     constexpr u32 kEnabled = 0x3u; // ENABLED | ENABLED_BY_DEFAULT
+    if (!elevated) {
+        return {{19u, 0u}, {23u, kEnabled}, {25u, 0u}, {33u, 0u}, {34u, 0u}};
+    }
     return {
-        {5u, 0u},       // SeIncreaseQuotaPrivilege
-        {8u, 0u},       // SeSecurityPrivilege
-        {9u, 0u},       // SeTakeOwnershipPrivilege
-        {17u, 0u},      // SeBackupPrivilege
-        {18u, 0u},      // SeRestorePrivilege
-        {19u, 0u},      // SeShutdownPrivilege
-        {20u, 0u},      // SeDebugPrivilege
-        {23u, kEnabled}, // SeChangeNotifyPrivilege
-        {25u, 0u},      // SeUndockPrivilege
-        {29u, kEnabled}, // SeImpersonatePrivilege
-        {30u, kEnabled}, // SeCreateGlobalPrivilege
+        {5u, 0u},  {8u, 0u},  {9u, 0u},  {10u, 0u}, {11u, 0u}, {12u, 0u},
+        {13u, 0u}, {14u, 0u}, {15u, 0u}, {17u, 0u}, {18u, 0u}, {19u, 0u},
+        {20u, 0u}, {22u, 0u}, {23u, kEnabled}, {24u, 0u}, {25u, 0u},
+        {28u, 0u}, {29u, kEnabled}, {30u, kEnabled}, {33u, 0u}, {34u, 0u},
+        {35u, 0u}, {36u, 0u},
     };
 }
 
@@ -171,4 +171,4 @@ void SecurityStubs::duplicate_thread_token_association(
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::advapi32

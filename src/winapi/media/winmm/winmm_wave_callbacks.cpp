@@ -10,7 +10,7 @@
 #include <mutex>
 #include <thread>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline winmm {
 
 // ---------------------------------------------------------------------------
 // waveOut notifications
@@ -221,4 +221,4 @@ void WinmmManager::complete_wave_block(u64 stream_handle, u64 token) {
     stream.pending.erase(stream.pending.begin(), last);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winmm

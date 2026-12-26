@@ -1,0 +1,25 @@
+#stdout 109
+el=5
+el=5
+or ran
+el=1
+el=5
+el=5 [in]
+el=1 [in]
+prompt text: 
+el=1 []
+no newline.
+el=5
+el=5
+el=5
+
+#stderr 308
+The system cannot find the path specified.
+The system cannot find the file specified.
+The system cannot find the path specified.
+The system cannot find the path specified.
+The system cannot find the path specified.
+The system cannot find the path specified.
+The system cannot find the path specified.
+
+#exit 0

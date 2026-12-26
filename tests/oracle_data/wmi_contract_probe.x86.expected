@@ -1,0 +1,2336 @@
+sizeof(void*)=4
+init-security hr=00000000
+locator hr=00000000
+locator-aggregate hr=80040110
+connect "ROOT\CIMV2" hr=00000000
+connect "root\cimv2" hr=00000000
+connect "\\.\root\cimv2" hr=00000000
+connect "//./root/cimv2" hr=00000000
+connect "ROOT\CIMV2\" hr=8004100e
+connect "ROOT\NOPE" hr=8004100e
+connect "" hr=8004100e
+connect "ROOT" hr=00000000
+connect "ROOT\SecurityCenter2" hr=00000000
+connect "CIMV2" hr=8004100e
+connect "\\localhost\root\cimv2" hr=00000000
+connect "(null)" hr=80041008
+connect-null-out hr=80041008
+connect-bad-flags hr=80041008
+services-qi-clientsecurity hr=00000000
+services-blanket hr=00000000
+Q lang-null flags=0 exec=80041008 enum=null
+Q lang-lower flags=0 exec=00000000 enum=set
+Q lang-lower next-end hr=00000001 got=0 obj=null
+Q lang-lower rows=1
+Q lang-sql flags=0 exec=80041018 enum=null
+Q query-null flags=0 exec=80041008 enum=null
+Q query-empty flags=0 exec=80041008 enum=null
+Q syntax flags=0 exec=80041017 enum=null
+Q syntax-ri flags=10 exec=00000000 enum=set
+Q syntax-ri next-end hr=80041017 got=0 obj=null
+Q syntax-ri rows=0
+Q bad-class flags=0 exec=80041010 enum=null
+Q bad-class-ri flags=30 exec=00000000 enum=set
+Q bad-class-ri next-end hr=80041010 got=0 obj=null
+Q bad-class-ri rows=0
+Q bad-prop flags=0 exec=80041017 enum=null
+Q bad-where-prop flags=0 exec=80041017 enum=null
+Q lower-keywords flags=0 exec=00000000 enum=set
+Q lower-keywords obj0 count=11
+Q lower-keywords obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q lower-keywords obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_ComputerSystem"
+Q lower-keywords obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=1
+Q lower-keywords obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=1
+Q lower-keywords obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q lower-keywords obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 1
+Q lower-keywords obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 []
+Q lower-keywords obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=1
+Q lower-keywords obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=1
+Q lower-keywords obj0  __PATH cim=8 flavor=40 hr=00000000 vt=1
+Q lower-keywords obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q lower-keywords next-end hr=00000001 got=0 obj=null
+Q lower-keywords rows=1
+Q where-false flags=0 exec=00000000 enum=set
+Q where-false next-end hr=00000001 got=0 obj=null
+Q where-false rows=0
+Q where-like flags=0 exec=00000000 enum=set
+Q where-like next-end hr=00000001 got=0 obj=null
+Q where-like rows=1
+Q where-dq flags=0 exec=00000000 enum=set
+Q where-dq next-end hr=00000001 got=0 obj=null
+Q where-dq rows=1
+Q where-null flags=0 exec=00000000 enum=set
+Q where-null next-end hr=00000001 got=0 obj=null
+Q where-null rows=1
+Q where-and-or flags=0 exec=00000000 enum=set
+Q where-and-or next-end hr=00000001 got=0 obj=null
+Q where-and-or rows=1
+Q where-num flags=0 exec=00000000 enum=set
+Q where-num next-end hr=00000001 got=0 obj=null
+Q where-num rows=1
+Q where-num-str flags=0 exec=00000000 enum=set
+Q where-num-str next-end hr=00000001 got=0 obj=null
+Q where-num-str rows=1
+Q trailing flags=0 exec=80041017 enum=null
+Q superclass flags=0 exec=00000000 enum=set
+Q superclass obj0 count=11
+Q superclass obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q superclass obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_PnPEntity"
+Q superclass obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=1
+Q superclass obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=1
+Q superclass obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q superclass obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 1
+Q superclass obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 []
+Q superclass obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=1
+Q superclass obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=1
+Q superclass obj0  __PATH cim=8 flavor=40 hr=00000000 vt=1
+Q superclass obj0  DeviceID cim=8 flavor=0 hr=00000000 vt=8
+Q superclass next-end hr=00000001 got=0 obj=null
+Q superclass rows=2
+Q meta-class flags=0 exec=00000000 enum=set
+Q meta-class next-end hr=00000001 got=0 obj=null
+Q meta-class rows=1
+Q proj-star flags=0 exec=00000000 enum=set
+Q proj-star obj0 count=74
+Q proj-star obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q proj-star obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_ComputerSystem"
+Q proj-star obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_UnitaryComputerSystem"
+Q proj-star obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+Q proj-star obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q proj-star obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 64
+Q proj-star obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_UnitaryComputerSystem","CIM_ComputerSystem","CIM_System","CIM_LogicalElement","CIM_ManagedSystemElement"]
+Q proj-star obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q proj-star obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q proj-star obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q proj-star obj0  AdminPasswordStatus cim=18 flavor=0 hr=00000000 vt=3
+Q proj-star obj0  AutomaticManagedPagefile cim=11 flavor=0 hr=00000000 vt=11
+Q proj-star obj0  AutomaticResetBootOption cim=11 flavor=0 hr=00000000 vt=11
+Q proj-star obj0  AutomaticResetCapability cim=11 flavor=0 hr=00000000 vt=11
+Q proj-star obj0  BootOptionOnLimit cim=18 flavor=20 hr=00000000 vt=1
+Q proj-star obj0  BootOptionOnWatchDog cim=18 flavor=20 hr=00000000 vt=1
+Q proj-star obj0  BootROMSupported cim=11 flavor=0 hr=00000000 vt=11
+Q proj-star obj0  BootStatus cim=8210 flavor=0 hr=00000000 vt=8195
+Q proj-star obj0  BootupState cim=8 flavor=0 hr=00000000 vt=8
+Q proj-star obj0  Caption cim=8 flavor=0 hr=00000000 vt=8
+Q proj-star obj0  ChassisBootupState cim=18 flavor=0 hr=00000000 vt=3
+Q proj-star obj0  ChassisSKUNumber cim=8 flavor=20 hr=00000000 vt=1
+Q proj-star obj0  CreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q proj-star obj0  CurrentTimeZone cim=2 flavor=0 hr=00000000 vt=2
+Q proj-star obj0  DaylightInEffect cim=11 flavor=0 hr=00000000 vt=11
+Q proj-star obj0  Description cim=8 flavor=0 hr=00000000 vt=8
+Q proj-star obj0  DNSHostName cim=8 flavor=0 hr=00000000 vt=8
+Q proj-star obj0  Domain cim=8 flavor=0 hr=00000000 vt=8
+Q proj-star obj0  DomainRole cim=18 flavor=0 hr=00000000 vt=3
+Q proj-star obj0  EnableDaylightSavingsTime cim=11 flavor=0 hr=00000000 vt=11
+Q proj-star obj0  FrontPanelResetStatus cim=18 flavor=0 hr=00000000 vt=3
+Q proj-star obj0  HypervisorPresent cim=11 flavor=0 hr=00000000 vt=11
+Q proj-star obj0  InfraredSupported cim=11 flavor=0 hr=00000000 vt=11
+Q proj-star obj0  InitialLoadInfo cim=8200 flavor=20 hr=00000000 vt=1
+Q proj-star obj0  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+Q proj-star obj0  KeyboardPasswordStatus cim=18 flavor=0 hr=00000000 vt=3
+Q proj-star obj0  LastLoadInfo cim=8 flavor=20 hr=00000000 vt=1
+Q proj-star obj0  Manufacturer cim=8 flavor=0 hr=00000000 vt=8
+Q proj-star obj0  Model cim=8 flavor=0 hr=00000000 vt=8
+Q proj-star obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q proj-star obj0  NameFormat cim=8 flavor=20 hr=00000000 vt=1
+Q proj-star obj0  NetworkServerModeEnabled cim=11 flavor=0 hr=00000000 vt=11
+Q proj-star obj0  NumberOfLogicalProcessors cim=19 flavor=0 hr=00000000 vt=3
+Q proj-star obj0  NumberOfProcessors cim=19 flavor=0 hr=00000000 vt=3
+Q proj-star obj0  OEMLogoBitmap cim=8209 flavor=20 hr=00000000 vt=1
+Q proj-star obj0  OEMStringArray cim=8200 flavor=20 hr=00000000 vt=1
+Q proj-star obj0  PartOfDomain cim=11 flavor=0 hr=00000000 vt=11
+Q proj-star obj0  PauseAfterReset cim=20 flavor=0 hr=00000000 vt=8
+Q proj-star obj0  PCSystemType cim=18 flavor=0 hr=00000000 vt=3
+Q proj-star obj0  PCSystemTypeEx cim=18 flavor=0 hr=00000000 vt=3
+Q proj-star obj0  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+Q proj-star obj0  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+Q proj-star obj0  PowerOnPasswordStatus cim=18 flavor=0 hr=00000000 vt=3
+Q proj-star obj0  PowerState cim=18 flavor=0 hr=00000000 vt=3
+Q proj-star obj0  PowerSupplyState cim=18 flavor=0 hr=00000000 vt=3
+Q proj-star obj0  PrimaryOwnerContact cim=8 flavor=20 hr=00000000 vt=1
+Q proj-star obj0  PrimaryOwnerName cim=8 flavor=0 hr=00000000 vt=8
+Q proj-star obj0  ResetCapability cim=18 flavor=0 hr=00000000 vt=3
+Q proj-star obj0  ResetCount cim=2 flavor=0 hr=00000000 vt=2
+Q proj-star obj0  ResetLimit cim=2 flavor=0 hr=00000000 vt=2
+Q proj-star obj0  Roles cim=8200 flavor=0 hr=00000000 vt=8200
+Q proj-star obj0  Status cim=8 flavor=0 hr=00000000 vt=8
+Q proj-star obj0  SupportContactDescription cim=8200 flavor=20 hr=00000000 vt=1
+Q proj-star obj0  SystemFamily cim=8 flavor=20 hr=00000000 vt=1
+Q proj-star obj0  SystemSKUNumber cim=8 flavor=20 hr=00000000 vt=1
+Q proj-star obj0  SystemStartupDelay cim=18 flavor=20 hr=00000000 vt=1
+Q proj-star obj0  SystemStartupOptions cim=8200 flavor=20 hr=00000000 vt=1
+Q proj-star obj0  SystemStartupSetting cim=17 flavor=20 hr=00000000 vt=1
+Q proj-star obj0  SystemType cim=8 flavor=0 hr=00000000 vt=8
+Q proj-star obj0  ThermalState cim=18 flavor=0 hr=00000000 vt=3
+Q proj-star obj0  TotalPhysicalMemory cim=21 flavor=0 hr=00000000 vt=8
+Q proj-star obj0  UserName cim=8 flavor=20 hr=00000000 vt=1
+Q proj-star obj0  WakeUpType cim=18 flavor=0 hr=00000000 vt=3
+Q proj-star obj0  Workgroup cim=8 flavor=0 hr=00000000 vt=8
+Q proj-star next-end hr=00000001 got=0 obj=null
+Q proj-star rows=1
+Q proj-two flags=0 exec=00000000 enum=set
+Q proj-two obj0 count=12
+Q proj-two obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q proj-two obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_ComputerSystem"
+Q proj-two obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=1
+Q proj-two obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=1
+Q proj-two obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q proj-two obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 2
+Q proj-two obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 []
+Q proj-two obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=1
+Q proj-two obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=1
+Q proj-two obj0  __PATH cim=8 flavor=40 hr=00000000 vt=1
+Q proj-two obj0  Manufacturer cim=8 flavor=0 hr=00000000 vt=8
+Q proj-two obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q proj-two next-end hr=00000001 got=0 obj=null
+Q proj-two rows=1
+Q proj-nonkey flags=0 exec=00000000 enum=set
+Q proj-nonkey obj0 count=11
+Q proj-nonkey obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q proj-nonkey obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_ComputerSystem"
+Q proj-nonkey obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=1
+Q proj-nonkey obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=1
+Q proj-nonkey obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=1
+Q proj-nonkey obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 1
+Q proj-nonkey obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 []
+Q proj-nonkey obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=1
+Q proj-nonkey obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=1
+Q proj-nonkey obj0  __PATH cim=8 flavor=40 hr=00000000 vt=1
+Q proj-nonkey obj0  TotalPhysicalMemory cim=21 flavor=0 hr=00000000 vt=8
+Q proj-nonkey next-end hr=00000001 got=0 obj=null
+Q proj-nonkey rows=1
+Q proj-dup flags=0 exec=00000000 enum=set
+Q proj-dup obj0 count=11
+Q proj-dup obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q proj-dup obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_ComputerSystem"
+Q proj-dup obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=1
+Q proj-dup obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=1
+Q proj-dup obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q proj-dup obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 1
+Q proj-dup obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 []
+Q proj-dup obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=1
+Q proj-dup obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=1
+Q proj-dup obj0  __PATH cim=8 flavor=40 hr=00000000 vt=1
+Q proj-dup obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q proj-dup next-end hr=00000001 got=0 obj=null
+Q proj-dup rows=1
+Q proj-system flags=0 exec=00000000 enum=set
+Q proj-system obj0 count=11
+Q proj-system obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q proj-system obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_ComputerSystem"
+Q proj-system obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=1
+Q proj-system obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=1
+Q proj-system obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q proj-system obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 1
+Q proj-system obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 []
+Q proj-system obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q proj-system obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q proj-system obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q proj-system obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q proj-system next-end hr=00000001 got=0 obj=null
+Q proj-system rows=1
+E flags=0 exec=00000000
+E next4 hr=00000001 got=1 slot1=null
+E next-after-end hr=00000001 got=0 obj=untouched
+E reset hr=00000000
+E next-after-reset hr=00000000 got=1
+E clone hr=00000000 clone=set
+E skip5 hr=00000001
+E next0 hr=00000000 got=0
+E next-null-array hr=80041008
+E next-null-returned hr=80041008 obj=null
+E next-timeout5 hr=00000000 got=1
+E flags=30 exec=00000000
+E next4 hr=00000001 got=1 slot1=null
+E next-after-end hr=00000001 got=0 obj=untouched
+E reset hr=80041016
+E next-after-reset hr=00000001 got=0
+E clone hr=80041016 clone=null
+E skip5 hr=00000001
+E next0 hr=00000000 got=0
+E next-null-array hr=80041008
+E next-null-returned hr=80041008 obj=null
+E next-timeout5 hr=00000001 got=0
+O get-missing hr=80041002 vt=0 cim=-1 flavor=-1
+O get-lowercase hr=00000000 vt=8 cim=8
+O get-null-variant hr=00000000 cim=8
+O get-null-name hr=80041008
+O get-flags1 hr=80041008
+O enum flags=0 #0 __PATH
+O enum flags=0 #1 __NAMESPACE
+O enum flags=0 #2 __SERVER
+O enum flags=0 #3 __DERIVATION
+O enum flags=0 #4 __PROPERTY_COUNT
+O enum flags=0 #5 __RELPATH
+O enum flags=0 #6 __DYNASTY
+O enum flags=0 #7 __SUPERCLASS
+O enum flags=0 #8 __CLASS
+O enum flags=0 #9 __GENUS
+O enum flags=0 #10 AdminPasswordStatus
+O enum flags=0 #11 AutomaticManagedPagefile
+O enum flags=0 #12 AutomaticResetBootOption
+O enum flags=0 #13 AutomaticResetCapability
+O enum flags=0 #14 BootOptionOnLimit
+O enum flags=0 #15 BootOptionOnWatchDog
+O enum flags=0 #16 BootROMSupported
+O enum flags=0 #17 BootStatus
+O enum flags=0 #18 BootupState
+O enum flags=0 #19 Caption
+O enum flags=0 #20 ChassisBootupState
+O enum flags=0 #21 ChassisSKUNumber
+O enum flags=0 #22 CreationClassName
+O enum flags=0 #23 CurrentTimeZone
+O enum flags=0 #24 DaylightInEffect
+O enum flags=0 #25 Description
+O enum flags=0 #26 DNSHostName
+O enum flags=0 #27 Domain
+O enum flags=0 #28 DomainRole
+O enum flags=0 #29 EnableDaylightSavingsTime
+O enum flags=0 #30 FrontPanelResetStatus
+O enum flags=0 #31 HypervisorPresent
+O enum flags=0 #32 InfraredSupported
+O enum flags=0 #33 InitialLoadInfo
+O enum flags=0 #34 InstallDate
+O enum flags=0 #35 KeyboardPasswordStatus
+O enum flags=0 #36 LastLoadInfo
+O enum flags=0 #37 Manufacturer
+O enum flags=0 #38 Model
+O enum flags=0 #39 Name
+O enum flags=0 #40 NameFormat
+O enum flags=0 #41 NetworkServerModeEnabled
+O enum flags=0 #42 NumberOfLogicalProcessors
+O enum flags=0 #43 NumberOfProcessors
+O enum flags=0 #44 OEMLogoBitmap
+O enum flags=0 #45 OEMStringArray
+O enum flags=0 #46 PartOfDomain
+O enum flags=0 #47 PauseAfterReset
+O enum flags=0 #48 PCSystemType
+O enum flags=0 #49 PCSystemTypeEx
+O enum flags=0 #50 PowerManagementCapabilities
+O enum flags=0 #51 PowerManagementSupported
+O enum flags=0 #52 PowerOnPasswordStatus
+O enum flags=0 #53 PowerState
+O enum flags=0 #54 PowerSupplyState
+O enum flags=0 #55 PrimaryOwnerContact
+O enum flags=0 #56 PrimaryOwnerName
+O enum flags=0 #57 ResetCapability
+O enum flags=0 #58 ResetCount
+O enum flags=0 #59 ResetLimit
+O enum flags=0 #60 Roles
+O enum flags=0 #61 Status
+O enum flags=0 #62 SupportContactDescription
+O enum flags=0 #63 SystemFamily
+O enum flags=0 #64 SystemSKUNumber
+O enum flags=0 #65 SystemStartupDelay
+O enum flags=0 #66 SystemStartupOptions
+O enum flags=0 #67 SystemStartupSetting
+O enum flags=0 #68 SystemType
+O enum flags=0 #69 ThermalState
+O enum flags=0 #70 TotalPhysicalMemory
+O enum flags=0 #71 UserName
+O enum flags=0 #72 WakeUpType
+O enum flags=0 #73 Workgroup
+O enum flags=0 begin=00000000 n=74 after-end=00040005
+O enum flags=40 #0 AdminPasswordStatus
+O enum flags=40 #1 AutomaticManagedPagefile
+O enum flags=40 #2 AutomaticResetBootOption
+O enum flags=40 #3 AutomaticResetCapability
+O enum flags=40 #4 BootOptionOnLimit
+O enum flags=40 #5 BootOptionOnWatchDog
+O enum flags=40 #6 BootROMSupported
+O enum flags=40 #7 BootStatus
+O enum flags=40 #8 BootupState
+O enum flags=40 #9 Caption
+O enum flags=40 #10 ChassisBootupState
+O enum flags=40 #11 ChassisSKUNumber
+O enum flags=40 #12 CreationClassName
+O enum flags=40 #13 CurrentTimeZone
+O enum flags=40 #14 DaylightInEffect
+O enum flags=40 #15 Description
+O enum flags=40 #16 DNSHostName
+O enum flags=40 #17 Domain
+O enum flags=40 #18 DomainRole
+O enum flags=40 #19 EnableDaylightSavingsTime
+O enum flags=40 #20 FrontPanelResetStatus
+O enum flags=40 #21 HypervisorPresent
+O enum flags=40 #22 InfraredSupported
+O enum flags=40 #23 InitialLoadInfo
+O enum flags=40 #24 InstallDate
+O enum flags=40 #25 KeyboardPasswordStatus
+O enum flags=40 #26 LastLoadInfo
+O enum flags=40 #27 Manufacturer
+O enum flags=40 #28 Model
+O enum flags=40 #29 Name
+O enum flags=40 #30 NameFormat
+O enum flags=40 #31 NetworkServerModeEnabled
+O enum flags=40 #32 NumberOfLogicalProcessors
+O enum flags=40 #33 NumberOfProcessors
+O enum flags=40 #34 OEMLogoBitmap
+O enum flags=40 #35 OEMStringArray
+O enum flags=40 #36 PartOfDomain
+O enum flags=40 #37 PauseAfterReset
+O enum flags=40 #38 PCSystemType
+O enum flags=40 #39 PCSystemTypeEx
+O enum flags=40 #40 PowerManagementCapabilities
+O enum flags=40 #41 PowerManagementSupported
+O enum flags=40 #42 PowerOnPasswordStatus
+O enum flags=40 #43 PowerState
+O enum flags=40 #44 PowerSupplyState
+O enum flags=40 #45 PrimaryOwnerContact
+O enum flags=40 #46 PrimaryOwnerName
+O enum flags=40 #47 ResetCapability
+O enum flags=40 #48 ResetCount
+O enum flags=40 #49 ResetLimit
+O enum flags=40 #50 Roles
+O enum flags=40 #51 Status
+O enum flags=40 #52 SupportContactDescription
+O enum flags=40 #53 SystemFamily
+O enum flags=40 #54 SystemSKUNumber
+O enum flags=40 #55 SystemStartupDelay
+O enum flags=40 #56 SystemStartupOptions
+O enum flags=40 #57 SystemStartupSetting
+O enum flags=40 #58 SystemType
+O enum flags=40 #59 ThermalState
+O enum flags=40 #60 TotalPhysicalMemory
+O enum flags=40 #61 UserName
+O enum flags=40 #62 WakeUpType
+O enum flags=40 #63 Workgroup
+O enum flags=40 begin=00000000 n=64 after-end=00040005
+O enum flags=30 #0 __PATH
+O enum flags=30 #1 __NAMESPACE
+O enum flags=30 #2 __SERVER
+O enum flags=30 #3 __DERIVATION
+O enum flags=30 #4 __PROPERTY_COUNT
+O enum flags=30 #5 __RELPATH
+O enum flags=30 #6 __DYNASTY
+O enum flags=30 #7 __SUPERCLASS
+O enum flags=30 #8 __CLASS
+O enum flags=30 #9 __GENUS
+O enum flags=30 begin=00000000 n=10 after-end=00040005
+O enum flags=4 #0 Name
+O enum flags=4 begin=00000000 n=1 after-end=00040005
+O enum flags=8 begin=00000000 n=0 after-end=00040005
+O enum flags=7fff begin=80041008
+O next-without-begin hr=8004101d
+O getnames-nonsystem hr=00000000 count=64
+O getnames-null-out hr=80041008
+O put-null hr=00000000
+O clone hr=00000000
+O getobjecttext hr=00000000 len=1273
+O qi-unknown hr=00000000 same=1
+getobject-badclass hr=80041002 obj=null
+getobject-null hr=00000000 obj=set
+getobject-null obj count=10
+getobject-null obj  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+getobject-null obj  __CLASS cim=8 flavor=40 hr=00000000 vt=1
+getobject-null obj  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=1
+getobject-null obj  __DYNASTY cim=8 flavor=40 hr=00000000 vt=1
+getobject-null obj  __RELPATH cim=8 flavor=40 hr=00000000 vt=1
+getobject-null obj  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 0
+getobject-null obj  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 []
+getobject-null obj  __SERVER cim=8 flavor=40 hr=00000000 vt=1
+getobject-null obj  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=1
+getobject-null obj  __PATH cim=8 flavor=40 hr=00000000 vt=1
+instenum-badclass hr=80041010
+instenum hr=00000000
+S Win32_Processor getobject hr=00000000
+S Win32_Processor count=67
+S Win32_Processor  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S Win32_Processor  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_Processor"
+S Win32_Processor  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_Processor"
+S Win32_Processor  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+S Win32_Processor  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_Processor  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 57
+S Win32_Processor  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_Processor","CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+S Win32_Processor  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S Win32_Processor  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+S Win32_Processor  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_Processor  AddressWidth cim=18 flavor=20 hr=00000000 vt=1
+S Win32_Processor  Architecture cim=18 flavor=0 hr=00000000 vt=1
+S Win32_Processor  AssetTag cim=8 flavor=0 hr=00000000 vt=1
+S Win32_Processor  Availability cim=18 flavor=20 hr=00000000 vt=1
+S Win32_Processor  Caption cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Processor  Characteristics cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Processor  ConfigManagerErrorCode cim=19 flavor=20 hr=00000000 vt=1
+S Win32_Processor  ConfigManagerUserConfig cim=11 flavor=20 hr=00000000 vt=1
+S Win32_Processor  CpuStatus cim=18 flavor=0 hr=00000000 vt=1
+S Win32_Processor  CreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Processor  CurrentClockSpeed cim=19 flavor=20 hr=00000000 vt=1
+S Win32_Processor  CurrentVoltage cim=18 flavor=0 hr=00000000 vt=1
+S Win32_Processor  DataWidth cim=18 flavor=20 hr=00000000 vt=1
+S Win32_Processor  Description cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Processor  DeviceID cim=8 flavor=20 hr=00000000 vt=1 key
+S Win32_Processor  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+S Win32_Processor  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Processor  ExtClock cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Processor  Family cim=18 flavor=20 hr=00000000 vt=1
+S Win32_Processor  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+S Win32_Processor  L2CacheSize cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Processor  L2CacheSpeed cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Processor  L3CacheSize cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Processor  L3CacheSpeed cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Processor  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+S Win32_Processor  Level cim=18 flavor=0 hr=00000000 vt=1
+S Win32_Processor  LoadPercentage cim=18 flavor=20 hr=00000000 vt=1
+S Win32_Processor  Manufacturer cim=8 flavor=0 hr=00000000 vt=1
+S Win32_Processor  MaxClockSpeed cim=19 flavor=20 hr=00000000 vt=1
+S Win32_Processor  Name cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Processor  NumberOfCores cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Processor  NumberOfEnabledCore cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Processor  NumberOfLogicalProcessors cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Processor  OtherFamilyDescription cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Processor  PartNumber cim=8 flavor=0 hr=00000000 vt=1
+S Win32_Processor  PNPDeviceID cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Processor  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+S Win32_Processor  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+S Win32_Processor  ProcessorId cim=8 flavor=0 hr=00000000 vt=1
+S Win32_Processor  ProcessorType cim=18 flavor=0 hr=00000000 vt=1
+S Win32_Processor  Revision cim=18 flavor=0 hr=00000000 vt=1
+S Win32_Processor  Role cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Processor  SecondLevelAddressTranslationExtensions cim=11 flavor=0 hr=00000000 vt=1
+S Win32_Processor  SerialNumber cim=8 flavor=0 hr=00000000 vt=1
+S Win32_Processor  SocketDesignation cim=8 flavor=0 hr=00000000 vt=1
+S Win32_Processor  Status cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Processor  StatusInfo cim=18 flavor=20 hr=00000000 vt=1
+S Win32_Processor  Stepping cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Processor  SystemCreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Processor  SystemName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Processor  ThreadCount cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Processor  UniqueId cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Processor  UpgradeMethod cim=18 flavor=20 hr=00000000 vt=1
+S Win32_Processor  Version cim=8 flavor=0 hr=00000000 vt=1
+S Win32_Processor  VirtualizationFirmwareEnabled cim=11 flavor=0 hr=00000000 vt=1
+S Win32_Processor  VMMonitorModeExtensions cim=11 flavor=0 hr=00000000 vt=1
+S Win32_Processor  VoltageCaps cim=19 flavor=0 hr=00000000 vt=1
+Q I Win32_Processor flags=30 exec=00000000 enum=set
+Q I Win32_Processor obj0 count=67
+Q I Win32_Processor obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_Processor obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_Processor"
+Q I Win32_Processor obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_Processor"
+Q I Win32_Processor obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+Q I Win32_Processor obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_Processor obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 57
+Q I Win32_Processor obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_Processor","CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+Q I Win32_Processor obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_Processor obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_Processor obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_Processor obj0  AddressWidth cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  Architecture cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  AssetTag cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Processor obj0  Availability cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  Caption cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Processor obj0  Characteristics cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  ConfigManagerErrorCode cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  ConfigManagerUserConfig cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  CpuStatus cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  CreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Processor obj0  CurrentClockSpeed cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  CurrentVoltage cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  DataWidth cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  Description cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Processor obj0  DeviceID cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Processor obj0  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  ExtClock cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  Family cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  L2CacheSize cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  L2CacheSpeed cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  L3CacheSize cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  L3CacheSpeed cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  Level cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  LoadPercentage cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  Manufacturer cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Processor obj0  MaxClockSpeed cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Processor obj0  NumberOfCores cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  NumberOfEnabledCore cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  NumberOfLogicalProcessors cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  OtherFamilyDescription cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  PartNumber cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Processor obj0  PNPDeviceID cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  PowerManagementSupported cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_Processor obj0  ProcessorId cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Processor obj0  ProcessorType cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  Revision cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  Role cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Processor obj0  SecondLevelAddressTranslationExtensions cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_Processor obj0  SerialNumber cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Processor obj0  SocketDesignation cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Processor obj0  Status cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Processor obj0  StatusInfo cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  Stepping cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  SystemCreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Processor obj0  SystemName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Processor obj0  ThreadCount cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  UniqueId cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_Processor obj0  UpgradeMethod cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor obj0  Version cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Processor obj0  VirtualizationFirmwareEnabled cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_Processor obj0  VMMonitorModeExtensions cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_Processor obj0  VoltageCaps cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_Processor next-end hr=00000001 got=0 obj=null
+Q I Win32_Processor rows=1
+S Win32_VideoController getobject hr=00000000
+S Win32_VideoController count=69
+S Win32_VideoController  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S Win32_VideoController  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_VideoController"
+S Win32_VideoController  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_PCVideoController"
+S Win32_VideoController  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+S Win32_VideoController  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_VideoController  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 59
+S Win32_VideoController  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_PCVideoController","CIM_VideoController","CIM_Controller","CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+S Win32_VideoController  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S Win32_VideoController  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+S Win32_VideoController  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_VideoController  AcceleratorCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  AdapterCompatibility cim=8 flavor=0 hr=00000000 vt=1
+S Win32_VideoController  AdapterDACType cim=8 flavor=0 hr=00000000 vt=1
+S Win32_VideoController  AdapterRAM cim=19 flavor=0 hr=00000000 vt=1
+S Win32_VideoController  Availability cim=18 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  CapabilityDescriptions cim=8200 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  Caption cim=8 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  ColorTableEntries cim=19 flavor=0 hr=00000000 vt=1
+S Win32_VideoController  ConfigManagerErrorCode cim=19 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  ConfigManagerUserConfig cim=11 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  CreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  CurrentBitsPerPixel cim=19 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  CurrentHorizontalResolution cim=19 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  CurrentNumberOfColors cim=21 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  CurrentNumberOfColumns cim=19 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  CurrentNumberOfRows cim=19 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  CurrentRefreshRate cim=19 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  CurrentScanMode cim=18 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  CurrentVerticalResolution cim=19 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  Description cim=8 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  DeviceID cim=8 flavor=20 hr=00000000 vt=1 key
+S Win32_VideoController  DeviceSpecificPens cim=19 flavor=0 hr=00000000 vt=1
+S Win32_VideoController  DitherType cim=19 flavor=0 hr=00000000 vt=1
+S Win32_VideoController  DriverDate cim=101 flavor=0 hr=00000000 vt=1
+S Win32_VideoController  DriverVersion cim=8 flavor=0 hr=00000000 vt=1
+S Win32_VideoController  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  ICMIntent cim=19 flavor=0 hr=00000000 vt=1
+S Win32_VideoController  ICMMethod cim=19 flavor=0 hr=00000000 vt=1
+S Win32_VideoController  InfFilename cim=8 flavor=0 hr=00000000 vt=1
+S Win32_VideoController  InfSection cim=8 flavor=0 hr=00000000 vt=1
+S Win32_VideoController  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  InstalledDisplayDrivers cim=8 flavor=0 hr=00000000 vt=1
+S Win32_VideoController  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  MaxMemorySupported cim=19 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  MaxNumberControlled cim=19 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  MaxRefreshRate cim=19 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  MinRefreshRate cim=19 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  Monochrome cim=11 flavor=0 hr=00000000 vt=1
+S Win32_VideoController  Name cim=8 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  NumberOfColorPlanes cim=18 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  NumberOfVideoPages cim=19 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  PNPDeviceID cim=8 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  ProtocolSupported cim=18 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  ReservedSystemPaletteEntries cim=19 flavor=0 hr=00000000 vt=1
+S Win32_VideoController  SpecificationVersion cim=19 flavor=0 hr=00000000 vt=1
+S Win32_VideoController  Status cim=8 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  StatusInfo cim=18 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  SystemCreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  SystemName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  SystemPaletteEntries cim=19 flavor=0 hr=00000000 vt=1
+S Win32_VideoController  TimeOfLastReset cim=101 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  VideoArchitecture cim=18 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  VideoMemoryType cim=18 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  VideoMode cim=18 flavor=20 hr=00000000 vt=1
+S Win32_VideoController  VideoModeDescription cim=8 flavor=0 hr=00000000 vt=1
+S Win32_VideoController  VideoProcessor cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController flags=30 exec=00000000 enum=set
+Q I Win32_VideoController obj0 count=69
+Q I Win32_VideoController obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_VideoController obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_VideoController"
+Q I Win32_VideoController obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_PCVideoController"
+Q I Win32_VideoController obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+Q I Win32_VideoController obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_VideoController obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 59
+Q I Win32_VideoController obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_PCVideoController","CIM_VideoController","CIM_Controller","CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+Q I Win32_VideoController obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_VideoController obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_VideoController obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_VideoController obj0  AcceleratorCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  AdapterCompatibility cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_VideoController obj0  AdapterDACType cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_VideoController obj0  AdapterRAM cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_VideoController obj0  Availability cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_VideoController obj0  CapabilityDescriptions cim=8200 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  Caption cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_VideoController obj0  ColorTableEntries cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  ConfigManagerErrorCode cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_VideoController obj0  ConfigManagerUserConfig cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_VideoController obj0  CreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_VideoController obj0  CurrentBitsPerPixel cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_VideoController obj0  CurrentHorizontalResolution cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_VideoController obj0  CurrentNumberOfColors cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_VideoController obj0  CurrentNumberOfColumns cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_VideoController obj0  CurrentNumberOfRows cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_VideoController obj0  CurrentRefreshRate cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_VideoController obj0  CurrentScanMode cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_VideoController obj0  CurrentVerticalResolution cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_VideoController obj0  Description cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_VideoController obj0  DeviceID cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_VideoController obj0  DeviceSpecificPens cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  DitherType cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_VideoController obj0  DriverDate cim=101 flavor=0 hr=00000000 vt=8
+Q I Win32_VideoController obj0  DriverVersion cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_VideoController obj0  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  ICMIntent cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  ICMMethod cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  InfFilename cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_VideoController obj0  InfSection cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_VideoController obj0  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  InstalledDisplayDrivers cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  MaxMemorySupported cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  MaxNumberControlled cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  MaxRefreshRate cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_VideoController obj0  MinRefreshRate cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_VideoController obj0  Monochrome cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_VideoController obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_VideoController obj0  NumberOfColorPlanes cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  NumberOfVideoPages cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  PNPDeviceID cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_VideoController obj0  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  ProtocolSupported cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  ReservedSystemPaletteEntries cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  SpecificationVersion cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  Status cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_VideoController obj0  StatusInfo cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  SystemCreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_VideoController obj0  SystemName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_VideoController obj0  SystemPaletteEntries cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  TimeOfLastReset cim=101 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  VideoArchitecture cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_VideoController obj0  VideoMemoryType cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_VideoController obj0  VideoMode cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_VideoController obj0  VideoModeDescription cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_VideoController obj0  VideoProcessor cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_VideoController next-end hr=00000001 got=0 obj=null
+Q I Win32_VideoController rows=1
+S Win32_ComputerSystem getobject hr=00000000
+S Win32_ComputerSystem count=74
+S Win32_ComputerSystem  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S Win32_ComputerSystem  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_ComputerSystem"
+S Win32_ComputerSystem  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_UnitaryComputerSystem"
+S Win32_ComputerSystem  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+S Win32_ComputerSystem  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_ComputerSystem  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 64
+S Win32_ComputerSystem  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_UnitaryComputerSystem","CIM_ComputerSystem","CIM_System","CIM_LogicalElement","CIM_ManagedSystemElement"]
+S Win32_ComputerSystem  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S Win32_ComputerSystem  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+S Win32_ComputerSystem  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_ComputerSystem  AdminPasswordStatus cim=18 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  AutomaticManagedPagefile cim=11 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  AutomaticResetBootOption cim=11 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  AutomaticResetCapability cim=11 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  BootOptionOnLimit cim=18 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  BootOptionOnWatchDog cim=18 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  BootROMSupported cim=11 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  BootStatus cim=8210 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  BootupState cim=8 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  Caption cim=8 flavor=20 hr=00000000 vt=1
+S Win32_ComputerSystem  ChassisBootupState cim=18 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  ChassisSKUNumber cim=8 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  CreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_ComputerSystem  CurrentTimeZone cim=2 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  DaylightInEffect cim=11 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  Description cim=8 flavor=20 hr=00000000 vt=1
+S Win32_ComputerSystem  DNSHostName cim=8 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  Domain cim=8 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  DomainRole cim=18 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  EnableDaylightSavingsTime cim=11 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  FrontPanelResetStatus cim=18 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  HypervisorPresent cim=11 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  InfraredSupported cim=11 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  InitialLoadInfo cim=8200 flavor=20 hr=00000000 vt=1
+S Win32_ComputerSystem  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+S Win32_ComputerSystem  KeyboardPasswordStatus cim=18 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  LastLoadInfo cim=8 flavor=20 hr=00000000 vt=1
+S Win32_ComputerSystem  Manufacturer cim=8 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  Model cim=8 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  Name cim=8 flavor=20 hr=00000000 vt=1 key
+S Win32_ComputerSystem  NameFormat cim=8 flavor=20 hr=00000000 vt=1
+S Win32_ComputerSystem  NetworkServerModeEnabled cim=11 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  NumberOfLogicalProcessors cim=19 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  NumberOfProcessors cim=19 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  OEMLogoBitmap cim=8209 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  OEMStringArray cim=8200 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  PartOfDomain cim=11 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  PauseAfterReset cim=20 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  PCSystemType cim=18 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  PCSystemTypeEx cim=18 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+S Win32_ComputerSystem  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+S Win32_ComputerSystem  PowerOnPasswordStatus cim=18 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  PowerState cim=18 flavor=20 hr=00000000 vt=1
+S Win32_ComputerSystem  PowerSupplyState cim=18 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  PrimaryOwnerContact cim=8 flavor=20 hr=00000000 vt=1
+S Win32_ComputerSystem  PrimaryOwnerName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_ComputerSystem  ResetCapability cim=18 flavor=20 hr=00000000 vt=1
+S Win32_ComputerSystem  ResetCount cim=2 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  ResetLimit cim=2 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  Roles cim=8200 flavor=20 hr=00000000 vt=1
+S Win32_ComputerSystem  Status cim=8 flavor=20 hr=00000000 vt=1
+S Win32_ComputerSystem  SupportContactDescription cim=8200 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  SystemFamily cim=8 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  SystemSKUNumber cim=8 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  SystemStartupDelay cim=18 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  SystemStartupOptions cim=8200 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  SystemStartupSetting cim=17 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  SystemType cim=8 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  ThermalState cim=18 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  TotalPhysicalMemory cim=21 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  UserName cim=8 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  WakeUpType cim=18 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystem  Workgroup cim=8 flavor=0 hr=00000000 vt=1
+Q I Win32_ComputerSystem flags=30 exec=00000000 enum=set
+Q I Win32_ComputerSystem obj0 count=74
+Q I Win32_ComputerSystem obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_ComputerSystem obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_ComputerSystem"
+Q I Win32_ComputerSystem obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_UnitaryComputerSystem"
+Q I Win32_ComputerSystem obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+Q I Win32_ComputerSystem obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_ComputerSystem obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 64
+Q I Win32_ComputerSystem obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_UnitaryComputerSystem","CIM_ComputerSystem","CIM_System","CIM_LogicalElement","CIM_ManagedSystemElement"]
+Q I Win32_ComputerSystem obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_ComputerSystem obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_ComputerSystem obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_ComputerSystem obj0  AdminPasswordStatus cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_ComputerSystem obj0  AutomaticManagedPagefile cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_ComputerSystem obj0  AutomaticResetBootOption cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_ComputerSystem obj0  AutomaticResetCapability cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_ComputerSystem obj0  BootOptionOnLimit cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  BootOptionOnWatchDog cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  BootROMSupported cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_ComputerSystem obj0  BootStatus cim=8210 flavor=0 hr=00000000 vt=8195
+Q I Win32_ComputerSystem obj0  BootupState cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystem obj0  Caption cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystem obj0  ChassisBootupState cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_ComputerSystem obj0  ChassisSKUNumber cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  CreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystem obj0  CurrentTimeZone cim=2 flavor=0 hr=00000000 vt=2
+Q I Win32_ComputerSystem obj0  DaylightInEffect cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_ComputerSystem obj0  Description cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystem obj0  DNSHostName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystem obj0  Domain cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystem obj0  DomainRole cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_ComputerSystem obj0  EnableDaylightSavingsTime cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_ComputerSystem obj0  FrontPanelResetStatus cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_ComputerSystem obj0  HypervisorPresent cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_ComputerSystem obj0  InfraredSupported cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_ComputerSystem obj0  InitialLoadInfo cim=8200 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  KeyboardPasswordStatus cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_ComputerSystem obj0  LastLoadInfo cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  Manufacturer cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystem obj0  Model cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystem obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystem obj0  NameFormat cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  NetworkServerModeEnabled cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_ComputerSystem obj0  NumberOfLogicalProcessors cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_ComputerSystem obj0  NumberOfProcessors cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_ComputerSystem obj0  OEMLogoBitmap cim=8209 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  OEMStringArray cim=8200 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  PartOfDomain cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_ComputerSystem obj0  PauseAfterReset cim=20 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystem obj0  PCSystemType cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_ComputerSystem obj0  PCSystemTypeEx cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_ComputerSystem obj0  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  PowerOnPasswordStatus cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_ComputerSystem obj0  PowerState cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_ComputerSystem obj0  PowerSupplyState cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_ComputerSystem obj0  PrimaryOwnerContact cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  PrimaryOwnerName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystem obj0  ResetCapability cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_ComputerSystem obj0  ResetCount cim=2 flavor=0 hr=00000000 vt=2
+Q I Win32_ComputerSystem obj0  ResetLimit cim=2 flavor=0 hr=00000000 vt=2
+Q I Win32_ComputerSystem obj0  Roles cim=8200 flavor=0 hr=00000000 vt=8200
+Q I Win32_ComputerSystem obj0  Status cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystem obj0  SupportContactDescription cim=8200 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  SystemFamily cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  SystemSKUNumber cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  SystemStartupDelay cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  SystemStartupOptions cim=8200 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  SystemStartupSetting cim=17 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  SystemType cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystem obj0  ThermalState cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_ComputerSystem obj0  TotalPhysicalMemory cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystem obj0  UserName cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystem obj0  WakeUpType cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_ComputerSystem obj0  Workgroup cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystem next-end hr=00000001 got=0 obj=null
+Q I Win32_ComputerSystem rows=1
+S Win32_ComputerSystemProduct getobject hr=00000000
+S Win32_ComputerSystemProduct count=18
+S Win32_ComputerSystemProduct  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S Win32_ComputerSystemProduct  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_ComputerSystemProduct"
+S Win32_ComputerSystemProduct  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_Product"
+S Win32_ComputerSystemProduct  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_Product"
+S Win32_ComputerSystemProduct  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_ComputerSystemProduct  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 8
+S Win32_ComputerSystemProduct  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_Product"]
+S Win32_ComputerSystemProduct  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S Win32_ComputerSystemProduct  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+S Win32_ComputerSystemProduct  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_ComputerSystemProduct  Caption cim=8 flavor=20 hr=00000000 vt=1
+S Win32_ComputerSystemProduct  Description cim=8 flavor=20 hr=00000000 vt=1
+S Win32_ComputerSystemProduct  IdentifyingNumber cim=8 flavor=20 hr=00000000 vt=1 key
+S Win32_ComputerSystemProduct  Name cim=8 flavor=20 hr=00000000 vt=1 key
+S Win32_ComputerSystemProduct  SKUNumber cim=8 flavor=20 hr=00000000 vt=1
+S Win32_ComputerSystemProduct  UUID cim=8 flavor=0 hr=00000000 vt=1
+S Win32_ComputerSystemProduct  Vendor cim=8 flavor=20 hr=00000000 vt=1
+S Win32_ComputerSystemProduct  Version cim=8 flavor=20 hr=00000000 vt=1 key
+Q I Win32_ComputerSystemProduct flags=30 exec=00000000 enum=set
+Q I Win32_ComputerSystemProduct obj0 count=18
+Q I Win32_ComputerSystemProduct obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_ComputerSystemProduct obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_ComputerSystemProduct"
+Q I Win32_ComputerSystemProduct obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_Product"
+Q I Win32_ComputerSystemProduct obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_Product"
+Q I Win32_ComputerSystemProduct obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_ComputerSystemProduct obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 8
+Q I Win32_ComputerSystemProduct obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_Product"]
+Q I Win32_ComputerSystemProduct obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_ComputerSystemProduct obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_ComputerSystemProduct obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_ComputerSystemProduct obj0  Caption cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystemProduct obj0  Description cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystemProduct obj0  IdentifyingNumber cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystemProduct obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystemProduct obj0  SKUNumber cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_ComputerSystemProduct obj0  UUID cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystemProduct obj0  Vendor cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystemProduct obj0  Version cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_ComputerSystemProduct next-end hr=00000001 got=0 obj=null
+Q I Win32_ComputerSystemProduct rows=1
+S Win32_OperatingSystem getobject hr=00000000
+S Win32_OperatingSystem count=74
+S Win32_OperatingSystem  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S Win32_OperatingSystem  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_OperatingSystem"
+S Win32_OperatingSystem  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_OperatingSystem"
+S Win32_OperatingSystem  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+S Win32_OperatingSystem  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_OperatingSystem  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 64
+S Win32_OperatingSystem  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_OperatingSystem","CIM_LogicalElement","CIM_ManagedSystemElement"]
+S Win32_OperatingSystem  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S Win32_OperatingSystem  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+S Win32_OperatingSystem  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_OperatingSystem  BootDevice cim=8 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  BuildNumber cim=8 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  BuildType cim=8 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  Caption cim=8 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  CodeSet cim=8 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  CountryCode cim=8 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  CreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  CSCreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  CSDVersion cim=8 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  CSName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  CurrentTimeZone cim=2 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  DataExecutionPrevention_32BitApplications cim=11 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  DataExecutionPrevention_Available cim=11 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  DataExecutionPrevention_Drivers cim=11 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  DataExecutionPrevention_SupportPolicy cim=17 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  Debug cim=11 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  Description cim=8 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  Distributed cim=11 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  EncryptionLevel cim=19 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  ForegroundApplicationBoost cim=17 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  FreePhysicalMemory cim=21 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  FreeSpaceInPagingFiles cim=21 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  FreeVirtualMemory cim=21 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  LargeSystemCache cim=19 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  LastBootUpTime cim=101 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  LocalDateTime cim=101 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  Locale cim=8 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  Manufacturer cim=8 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  MaxNumberOfProcesses cim=19 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  MaxProcessMemorySize cim=21 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  MUILanguages cim=8200 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  Name cim=8 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  NumberOfLicensedUsers cim=19 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  NumberOfProcesses cim=19 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  NumberOfUsers cim=19 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  OperatingSystemSKU cim=19 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  Organization cim=8 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  OSArchitecture cim=8 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  OSLanguage cim=19 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  OSProductSuite cim=19 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  OSType cim=18 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  OtherTypeDescription cim=8 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  PAEEnabled cim=11 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  PlusProductID cim=8 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  PlusVersionNumber cim=8 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  PortableOperatingSystem cim=11 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  Primary cim=11 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  ProductType cim=19 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  RegisteredUser cim=8 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  SerialNumber cim=8 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  ServicePackMajorVersion cim=18 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  ServicePackMinorVersion cim=18 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  SizeStoredInPagingFiles cim=21 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  Status cim=8 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  SuiteMask cim=19 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  SystemDevice cim=8 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  SystemDirectory cim=8 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  SystemDrive cim=8 flavor=0 hr=00000000 vt=1
+S Win32_OperatingSystem  TotalSwapSpaceSize cim=21 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  TotalVirtualMemorySize cim=21 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  TotalVisibleMemorySize cim=21 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  Version cim=8 flavor=20 hr=00000000 vt=1
+S Win32_OperatingSystem  WindowsDirectory cim=8 flavor=0 hr=00000000 vt=1
+Q I Win32_OperatingSystem flags=30 exec=00000000 enum=set
+Q I Win32_OperatingSystem obj0 count=74
+Q I Win32_OperatingSystem obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_OperatingSystem obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_OperatingSystem"
+Q I Win32_OperatingSystem obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_OperatingSystem"
+Q I Win32_OperatingSystem obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+Q I Win32_OperatingSystem obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 64
+Q I Win32_OperatingSystem obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_OperatingSystem","CIM_LogicalElement","CIM_ManagedSystemElement"]
+Q I Win32_OperatingSystem obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_OperatingSystem obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  BootDevice cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  BuildNumber cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  BuildType cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  Caption cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  CodeSet cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  CountryCode cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  CreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  CSCreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  CSDVersion cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_OperatingSystem obj0  CSName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  CurrentTimeZone cim=2 flavor=0 hr=00000000 vt=2
+Q I Win32_OperatingSystem obj0  DataExecutionPrevention_32BitApplications cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_OperatingSystem obj0  DataExecutionPrevention_Available cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_OperatingSystem obj0  DataExecutionPrevention_Drivers cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_OperatingSystem obj0  DataExecutionPrevention_SupportPolicy cim=17 flavor=0 hr=00000000 vt=17
+Q I Win32_OperatingSystem obj0  Debug cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_OperatingSystem obj0  Description cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  Distributed cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_OperatingSystem obj0  EncryptionLevel cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_OperatingSystem obj0  ForegroundApplicationBoost cim=17 flavor=0 hr=00000000 vt=17
+Q I Win32_OperatingSystem obj0  FreePhysicalMemory cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  FreeSpaceInPagingFiles cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  FreeVirtualMemory cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  InstallDate cim=101 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  LargeSystemCache cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_OperatingSystem obj0  LastBootUpTime cim=101 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  LocalDateTime cim=101 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  Locale cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  Manufacturer cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  MaxNumberOfProcesses cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_OperatingSystem obj0  MaxProcessMemorySize cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  MUILanguages cim=8200 flavor=0 hr=00000000 vt=8200
+Q I Win32_OperatingSystem obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  NumberOfLicensedUsers cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_OperatingSystem obj0  NumberOfProcesses cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_OperatingSystem obj0  NumberOfUsers cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_OperatingSystem obj0  OperatingSystemSKU cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_OperatingSystem obj0  Organization cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  OSArchitecture cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  OSLanguage cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_OperatingSystem obj0  OSProductSuite cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_OperatingSystem obj0  OSType cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_OperatingSystem obj0  OtherTypeDescription cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_OperatingSystem obj0  PAEEnabled cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_OperatingSystem obj0  PlusProductID cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_OperatingSystem obj0  PlusVersionNumber cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_OperatingSystem obj0  PortableOperatingSystem cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_OperatingSystem obj0  Primary cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_OperatingSystem obj0  ProductType cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_OperatingSystem obj0  RegisteredUser cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  SerialNumber cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  ServicePackMajorVersion cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_OperatingSystem obj0  ServicePackMinorVersion cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_OperatingSystem obj0  SizeStoredInPagingFiles cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  Status cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  SuiteMask cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_OperatingSystem obj0  SystemDevice cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  SystemDirectory cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  SystemDrive cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  TotalSwapSpaceSize cim=21 flavor=20 hr=00000000 vt=1
+Q I Win32_OperatingSystem obj0  TotalVirtualMemorySize cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  TotalVisibleMemorySize cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  Version cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem obj0  WindowsDirectory cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_OperatingSystem next-end hr=00000001 got=0 obj=null
+Q I Win32_OperatingSystem rows=1
+S Win32_BIOS getobject hr=00000000
+S Win32_BIOS count=41
+S Win32_BIOS  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S Win32_BIOS  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_BIOS"
+S Win32_BIOS  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_BIOSElement"
+S Win32_BIOS  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+S Win32_BIOS  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_BIOS  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 31
+S Win32_BIOS  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_BIOSElement","CIM_SoftwareElement","CIM_LogicalElement","CIM_ManagedSystemElement"]
+S Win32_BIOS  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S Win32_BIOS  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+S Win32_BIOS  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_BIOS  BiosCharacteristics cim=8210 flavor=0 hr=00000000 vt=1
+S Win32_BIOS  BIOSVersion cim=8200 flavor=0 hr=00000000 vt=1
+S Win32_BIOS  BuildNumber cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BIOS  Caption cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BIOS  CodeSet cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BIOS  CurrentLanguage cim=8 flavor=0 hr=00000000 vt=1
+S Win32_BIOS  Description cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BIOS  EmbeddedControllerMajorVersion cim=17 flavor=0 hr=00000000 vt=1
+S Win32_BIOS  EmbeddedControllerMinorVersion cim=17 flavor=0 hr=00000000 vt=1
+S Win32_BIOS  IdentificationCode cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BIOS  InstallableLanguages cim=18 flavor=0 hr=00000000 vt=1
+S Win32_BIOS  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+S Win32_BIOS  LanguageEdition cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BIOS  ListOfLanguages cim=8200 flavor=0 hr=00000000 vt=1
+S Win32_BIOS  Manufacturer cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BIOS  Name cim=8 flavor=20 hr=00000000 vt=1 key
+S Win32_BIOS  OtherTargetOS cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BIOS  PrimaryBIOS cim=11 flavor=20 hr=00000000 vt=1
+S Win32_BIOS  ReleaseDate cim=101 flavor=0 hr=00000000 vt=1
+S Win32_BIOS  SerialNumber cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BIOS  SMBIOSBIOSVersion cim=8 flavor=0 hr=00000000 vt=1
+S Win32_BIOS  SMBIOSMajorVersion cim=18 flavor=0 hr=00000000 vt=1
+S Win32_BIOS  SMBIOSMinorVersion cim=18 flavor=0 hr=00000000 vt=1
+S Win32_BIOS  SMBIOSPresent cim=11 flavor=0 hr=00000000 vt=1
+S Win32_BIOS  SoftwareElementID cim=8 flavor=20 hr=00000000 vt=1 key
+S Win32_BIOS  SoftwareElementState cim=18 flavor=20 hr=00000000 vt=1 key
+S Win32_BIOS  Status cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BIOS  SystemBiosMajorVersion cim=17 flavor=0 hr=00000000 vt=1
+S Win32_BIOS  SystemBiosMinorVersion cim=17 flavor=0 hr=00000000 vt=1
+S Win32_BIOS  TargetOperatingSystem cim=18 flavor=20 hr=00000000 vt=1 key
+S Win32_BIOS  Version cim=8 flavor=20 hr=00000000 vt=1 key
+Q I Win32_BIOS flags=30 exec=00000000 enum=set
+Q I Win32_BIOS obj0 count=41
+Q I Win32_BIOS obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_BIOS obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_BIOS"
+Q I Win32_BIOS obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_BIOSElement"
+Q I Win32_BIOS obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+Q I Win32_BIOS obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_BIOS obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 31
+Q I Win32_BIOS obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_BIOSElement","CIM_SoftwareElement","CIM_LogicalElement","CIM_ManagedSystemElement"]
+Q I Win32_BIOS obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_BIOS obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_BIOS obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_BIOS obj0  BiosCharacteristics cim=8210 flavor=0 hr=00000000 vt=8195
+Q I Win32_BIOS obj0  BIOSVersion cim=8200 flavor=0 hr=00000000 vt=8200
+Q I Win32_BIOS obj0  BuildNumber cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_BIOS obj0  Caption cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_BIOS obj0  CodeSet cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_BIOS obj0  CurrentLanguage cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_BIOS obj0  Description cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_BIOS obj0  EmbeddedControllerMajorVersion cim=17 flavor=0 hr=00000000 vt=17
+Q I Win32_BIOS obj0  EmbeddedControllerMinorVersion cim=17 flavor=0 hr=00000000 vt=17
+Q I Win32_BIOS obj0  IdentificationCode cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_BIOS obj0  InstallableLanguages cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_BIOS obj0  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+Q I Win32_BIOS obj0  LanguageEdition cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_BIOS obj0  ListOfLanguages cim=8200 flavor=20 hr=00000000 vt=1
+Q I Win32_BIOS obj0  Manufacturer cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_BIOS obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_BIOS obj0  OtherTargetOS cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_BIOS obj0  PrimaryBIOS cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_BIOS obj0  ReleaseDate cim=101 flavor=0 hr=00000000 vt=8
+Q I Win32_BIOS obj0  SerialNumber cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_BIOS obj0  SMBIOSBIOSVersion cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_BIOS obj0  SMBIOSMajorVersion cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_BIOS obj0  SMBIOSMinorVersion cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_BIOS obj0  SMBIOSPresent cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_BIOS obj0  SoftwareElementID cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_BIOS obj0  SoftwareElementState cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_BIOS obj0  Status cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_BIOS obj0  SystemBiosMajorVersion cim=17 flavor=0 hr=00000000 vt=17
+Q I Win32_BIOS obj0  SystemBiosMinorVersion cim=17 flavor=0 hr=00000000 vt=17
+Q I Win32_BIOS obj0  TargetOperatingSystem cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_BIOS obj0  Version cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_BIOS next-end hr=00000001 got=0 obj=null
+Q I Win32_BIOS rows=1
+S Win32_BaseBoard getobject hr=00000000
+S Win32_BaseBoard count=39
+S Win32_BaseBoard  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S Win32_BaseBoard  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_BaseBoard"
+S Win32_BaseBoard  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_Card"
+S Win32_BaseBoard  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+S Win32_BaseBoard  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_BaseBoard  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 29
+S Win32_BaseBoard  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_Card","CIM_PhysicalPackage","CIM_PhysicalElement","CIM_ManagedSystemElement"]
+S Win32_BaseBoard  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S Win32_BaseBoard  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+S Win32_BaseBoard  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_BaseBoard  Caption cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  ConfigOptions cim=8200 flavor=0 hr=00000000 vt=1
+S Win32_BaseBoard  CreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  Depth cim=4 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  Description cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  Height cim=4 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  HostingBoard cim=11 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  HotSwappable cim=11 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  Manufacturer cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  Model cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  Name cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  OtherIdentifyingInfo cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  PartNumber cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  PoweredOn cim=11 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  Product cim=8 flavor=0 hr=00000000 vt=1
+S Win32_BaseBoard  Removable cim=11 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  Replaceable cim=11 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  RequirementsDescription cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  RequiresDaughterBoard cim=11 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  SerialNumber cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  SKU cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  SlotLayout cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  SpecialRequirements cim=11 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  Status cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  Tag cim=8 flavor=20 hr=00000000 vt=1 key
+S Win32_BaseBoard  Version cim=8 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  Weight cim=4 flavor=20 hr=00000000 vt=1
+S Win32_BaseBoard  Width cim=4 flavor=20 hr=00000000 vt=1
+Q I Win32_BaseBoard flags=30 exec=00000000 enum=set
+Q I Win32_BaseBoard next-end hr=00000001 got=0 obj=null
+Q I Win32_BaseBoard rows=0
+S Win32_PhysicalMemory getobject hr=00000000
+S Win32_PhysicalMemory count=46
+S Win32_PhysicalMemory  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S Win32_PhysicalMemory  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_PhysicalMemory"
+S Win32_PhysicalMemory  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_PhysicalMemory"
+S Win32_PhysicalMemory  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+S Win32_PhysicalMemory  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_PhysicalMemory  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 36
+S Win32_PhysicalMemory  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_PhysicalMemory","CIM_Chip","CIM_PhysicalComponent","CIM_PhysicalElement","CIM_ManagedSystemElement"]
+S Win32_PhysicalMemory  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S Win32_PhysicalMemory  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+S Win32_PhysicalMemory  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_PhysicalMemory  Attributes cim=19 flavor=0 hr=00000000 vt=1
+S Win32_PhysicalMemory  BankLabel cim=8 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  Capacity cim=21 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  Caption cim=8 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  ConfiguredClockSpeed cim=19 flavor=0 hr=00000000 vt=1
+S Win32_PhysicalMemory  ConfiguredVoltage cim=19 flavor=0 hr=00000000 vt=1
+S Win32_PhysicalMemory  CreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  DataWidth cim=18 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  Description cim=8 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  DeviceLocator cim=8 flavor=0 hr=00000000 vt=1
+S Win32_PhysicalMemory  FormFactor cim=18 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  HotSwappable cim=11 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  InterleaveDataDepth cim=18 flavor=0 hr=00000000 vt=1
+S Win32_PhysicalMemory  InterleavePosition cim=19 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  Manufacturer cim=8 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  MaxVoltage cim=19 flavor=0 hr=00000000 vt=1
+S Win32_PhysicalMemory  MemoryType cim=18 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  MinVoltage cim=19 flavor=0 hr=00000000 vt=1
+S Win32_PhysicalMemory  Model cim=8 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  Name cim=8 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  OtherIdentifyingInfo cim=8 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  PartNumber cim=8 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  PositionInRow cim=19 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  PoweredOn cim=11 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  Removable cim=11 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  Replaceable cim=11 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  SerialNumber cim=8 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  SKU cim=8 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  SMBIOSMemoryType cim=19 flavor=0 hr=00000000 vt=1
+S Win32_PhysicalMemory  Speed cim=19 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  Status cim=8 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  Tag cim=8 flavor=20 hr=00000000 vt=1 key
+S Win32_PhysicalMemory  TotalWidth cim=18 flavor=20 hr=00000000 vt=1
+S Win32_PhysicalMemory  TypeDetail cim=18 flavor=0 hr=00000000 vt=1
+S Win32_PhysicalMemory  Version cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory flags=30 exec=00000000 enum=set
+Q I Win32_PhysicalMemory obj0 count=46
+Q I Win32_PhysicalMemory obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_PhysicalMemory obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_PhysicalMemory"
+Q I Win32_PhysicalMemory obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_PhysicalMemory"
+Q I Win32_PhysicalMemory obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+Q I Win32_PhysicalMemory obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_PhysicalMemory obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 36
+Q I Win32_PhysicalMemory obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_PhysicalMemory","CIM_Chip","CIM_PhysicalComponent","CIM_PhysicalElement","CIM_ManagedSystemElement"]
+Q I Win32_PhysicalMemory obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_PhysicalMemory obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_PhysicalMemory obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_PhysicalMemory obj0  Attributes cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_PhysicalMemory obj0  BankLabel cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PhysicalMemory obj0  Capacity cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_PhysicalMemory obj0  Caption cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PhysicalMemory obj0  ConfiguredClockSpeed cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_PhysicalMemory obj0  ConfiguredVoltage cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_PhysicalMemory obj0  CreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PhysicalMemory obj0  DataWidth cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  Description cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PhysicalMemory obj0  DeviceLocator cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PhysicalMemory obj0  FormFactor cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_PhysicalMemory obj0  HotSwappable cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  InterleaveDataDepth cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  InterleavePosition cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  Manufacturer cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PhysicalMemory obj0  MaxVoltage cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_PhysicalMemory obj0  MemoryType cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_PhysicalMemory obj0  MinVoltage cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_PhysicalMemory obj0  Model cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PhysicalMemory obj0  OtherIdentifyingInfo cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  PartNumber cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  PositionInRow cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  PoweredOn cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  Removable cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  Replaceable cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  SerialNumber cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  SKU cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  SMBIOSMemoryType cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_PhysicalMemory obj0  Speed cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  Status cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  Tag cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PhysicalMemory obj0  TotalWidth cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory obj0  TypeDetail cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_PhysicalMemory obj0  Version cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_PhysicalMemory next-end hr=00000001 got=0 obj=null
+Q I Win32_PhysicalMemory rows=2
+S Win32_DiskDrive getobject hr=00000000
+S Win32_DiskDrive count=61
+S Win32_DiskDrive  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S Win32_DiskDrive  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_DiskDrive"
+S Win32_DiskDrive  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_DiskDrive"
+S Win32_DiskDrive  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+S Win32_DiskDrive  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_DiskDrive  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 51
+S Win32_DiskDrive  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_DiskDrive","CIM_MediaAccessDevice","CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+S Win32_DiskDrive  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S Win32_DiskDrive  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+S Win32_DiskDrive  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_DiskDrive  Availability cim=18 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  BytesPerSector cim=19 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  Capabilities cim=8210 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  CapabilityDescriptions cim=8200 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  Caption cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  CompressionMethod cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  ConfigManagerErrorCode cim=19 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  ConfigManagerUserConfig cim=11 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  CreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  DefaultBlockSize cim=21 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  Description cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  DeviceID cim=8 flavor=20 hr=00000000 vt=1 key
+S Win32_DiskDrive  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  ErrorMethodology cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  FirmwareRevision cim=8 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  Index cim=19 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  InterfaceType cim=8 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  Manufacturer cim=8 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  MaxBlockSize cim=21 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  MaxMediaSize cim=21 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  MediaLoaded cim=11 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  MediaType cim=8 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  MinBlockSize cim=21 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  Model cim=8 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  Name cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  NeedsCleaning cim=11 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  NumberOfMediaSupported cim=19 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  Partitions cim=19 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  PNPDeviceID cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  SCSIBus cim=19 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  SCSILogicalUnit cim=18 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  SCSIPort cim=18 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  SCSITargetId cim=18 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  SectorsPerTrack cim=19 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  SerialNumber cim=8 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  Signature cim=19 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  Size cim=21 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  Status cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  StatusInfo cim=18 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  SystemCreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  SystemName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskDrive  TotalCylinders cim=21 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  TotalHeads cim=19 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  TotalSectors cim=21 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  TotalTracks cim=21 flavor=0 hr=00000000 vt=1
+S Win32_DiskDrive  TracksPerCylinder cim=19 flavor=0 hr=00000000 vt=1
+Q I Win32_DiskDrive flags=30 exec=00000000 enum=set
+Q I Win32_DiskDrive obj0 count=61
+Q I Win32_DiskDrive obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_DiskDrive obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_DiskDrive"
+Q I Win32_DiskDrive obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_DiskDrive"
+Q I Win32_DiskDrive obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+Q I Win32_DiskDrive obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 51
+Q I Win32_DiskDrive obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_DiskDrive","CIM_MediaAccessDevice","CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+Q I Win32_DiskDrive obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_DiskDrive obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  Availability cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskDrive obj0  BytesPerSector cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_DiskDrive obj0  Capabilities cim=8210 flavor=0 hr=00000000 vt=8195
+Q I Win32_DiskDrive obj0  CapabilityDescriptions cim=8200 flavor=0 hr=00000000 vt=8200
+Q I Win32_DiskDrive obj0  Caption cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  CompressionMethod cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskDrive obj0  ConfigManagerErrorCode cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_DiskDrive obj0  ConfigManagerUserConfig cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_DiskDrive obj0  CreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  DefaultBlockSize cim=21 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskDrive obj0  Description cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  DeviceID cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskDrive obj0  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskDrive obj0  ErrorMethodology cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskDrive obj0  FirmwareRevision cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  Index cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_DiskDrive obj0  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskDrive obj0  InterfaceType cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskDrive obj0  Manufacturer cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  MaxBlockSize cim=21 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskDrive obj0  MaxMediaSize cim=21 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskDrive obj0  MediaLoaded cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_DiskDrive obj0  MediaType cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  MinBlockSize cim=21 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskDrive obj0  Model cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  NeedsCleaning cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskDrive obj0  NumberOfMediaSupported cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskDrive obj0  Partitions cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_DiskDrive obj0  PNPDeviceID cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskDrive obj0  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskDrive obj0  SCSIBus cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_DiskDrive obj0  SCSILogicalUnit cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_DiskDrive obj0  SCSIPort cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_DiskDrive obj0  SCSITargetId cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_DiskDrive obj0  SectorsPerTrack cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_DiskDrive obj0  SerialNumber cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskDrive obj0  Signature cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskDrive obj0  Size cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  Status cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  StatusInfo cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskDrive obj0  SystemCreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  SystemName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  TotalCylinders cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  TotalHeads cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_DiskDrive obj0  TotalSectors cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  TotalTracks cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskDrive obj0  TracksPerCylinder cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_DiskDrive next-end hr=00000001 got=0 obj=null
+Q I Win32_DiskDrive rows=1
+S Win32_DiskPartition getobject hr=00000000
+S Win32_DiskPartition count=44
+S Win32_DiskPartition  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S Win32_DiskPartition  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_DiskPartition"
+S Win32_DiskPartition  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_DiskPartition"
+S Win32_DiskPartition  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+S Win32_DiskPartition  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_DiskPartition  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 34
+S Win32_DiskPartition  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_DiskPartition","CIM_StorageExtent","CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+S Win32_DiskPartition  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S Win32_DiskPartition  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+S Win32_DiskPartition  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_DiskPartition  Access cim=18 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  Availability cim=18 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  BlockSize cim=21 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  Bootable cim=11 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  BootPartition cim=11 flavor=0 hr=00000000 vt=1
+S Win32_DiskPartition  Caption cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  ConfigManagerErrorCode cim=19 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  ConfigManagerUserConfig cim=11 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  CreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  Description cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  DeviceID cim=8 flavor=20 hr=00000000 vt=1 key
+S Win32_DiskPartition  DiskIndex cim=19 flavor=0 hr=00000000 vt=1
+S Win32_DiskPartition  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  ErrorMethodology cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  HiddenSectors cim=19 flavor=0 hr=00000000 vt=1
+S Win32_DiskPartition  Index cim=19 flavor=0 hr=00000000 vt=1
+S Win32_DiskPartition  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  Name cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  NumberOfBlocks cim=21 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  PNPDeviceID cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  PrimaryPartition cim=11 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  Purpose cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  RewritePartition cim=11 flavor=0 hr=00000000 vt=1
+S Win32_DiskPartition  Size cim=21 flavor=0 hr=00000000 vt=1
+S Win32_DiskPartition  StartingOffset cim=21 flavor=0 hr=00000000 vt=1
+S Win32_DiskPartition  Status cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  StatusInfo cim=18 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  SystemCreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  SystemName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DiskPartition  Type cim=8 flavor=0 hr=00000000 vt=1
+Q I Win32_DiskPartition flags=30 exec=00000000 enum=set
+Q I Win32_DiskPartition obj0 count=44
+Q I Win32_DiskPartition obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_DiskPartition obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_DiskPartition"
+Q I Win32_DiskPartition obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_DiskPartition"
+Q I Win32_DiskPartition obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+Q I Win32_DiskPartition obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_DiskPartition obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 34
+Q I Win32_DiskPartition obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_DiskPartition","CIM_StorageExtent","CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+Q I Win32_DiskPartition obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_DiskPartition obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_DiskPartition obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_DiskPartition obj0  Access cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskPartition obj0  Availability cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskPartition obj0  BlockSize cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskPartition obj0  Bootable cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_DiskPartition obj0  BootPartition cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_DiskPartition obj0  Caption cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskPartition obj0  ConfigManagerErrorCode cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskPartition obj0  ConfigManagerUserConfig cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskPartition obj0  CreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskPartition obj0  Description cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskPartition obj0  DeviceID cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskPartition obj0  DiskIndex cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_DiskPartition obj0  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskPartition obj0  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskPartition obj0  ErrorMethodology cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskPartition obj0  HiddenSectors cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskPartition obj0  Index cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_DiskPartition obj0  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskPartition obj0  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskPartition obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskPartition obj0  NumberOfBlocks cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskPartition obj0  PNPDeviceID cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskPartition obj0  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskPartition obj0  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskPartition obj0  PrimaryPartition cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_DiskPartition obj0  Purpose cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskPartition obj0  RewritePartition cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskPartition obj0  Size cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskPartition obj0  StartingOffset cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskPartition obj0  Status cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskPartition obj0  StatusInfo cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_DiskPartition obj0  SystemCreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskPartition obj0  SystemName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskPartition obj0  Type cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskPartition next-end hr=00000001 got=0 obj=null
+Q I Win32_DiskPartition rows=3
+S Win32_LogicalDisk getobject hr=00000000
+S Win32_LogicalDisk count=50
+S Win32_LogicalDisk  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S Win32_LogicalDisk  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_LogicalDisk"
+S Win32_LogicalDisk  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_LogicalDisk"
+S Win32_LogicalDisk  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+S Win32_LogicalDisk  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_LogicalDisk  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 40
+S Win32_LogicalDisk  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_LogicalDisk","CIM_StorageExtent","CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+S Win32_LogicalDisk  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S Win32_LogicalDisk  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+S Win32_LogicalDisk  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_LogicalDisk  Access cim=18 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  Availability cim=18 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  BlockSize cim=21 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  Caption cim=8 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  Compressed cim=11 flavor=0 hr=00000000 vt=1
+S Win32_LogicalDisk  ConfigManagerErrorCode cim=19 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  ConfigManagerUserConfig cim=11 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  CreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  Description cim=8 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  DeviceID cim=8 flavor=20 hr=00000000 vt=1 key
+S Win32_LogicalDisk  DriveType cim=19 flavor=0 hr=00000000 vt=1
+S Win32_LogicalDisk  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  ErrorMethodology cim=8 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  FileSystem cim=8 flavor=0 hr=00000000 vt=1
+S Win32_LogicalDisk  FreeSpace cim=21 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  MaximumComponentLength cim=19 flavor=0 hr=00000000 vt=1
+S Win32_LogicalDisk  MediaType cim=19 flavor=0 hr=00000000 vt=1
+S Win32_LogicalDisk  Name cim=8 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  NumberOfBlocks cim=21 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  PNPDeviceID cim=8 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  ProviderName cim=8 flavor=0 hr=00000000 vt=1
+S Win32_LogicalDisk  Purpose cim=8 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  QuotasDisabled cim=11 flavor=0 hr=00000000 vt=1
+S Win32_LogicalDisk  QuotasIncomplete cim=11 flavor=0 hr=00000000 vt=1
+S Win32_LogicalDisk  QuotasRebuilding cim=11 flavor=0 hr=00000000 vt=1
+S Win32_LogicalDisk  Size cim=21 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  Status cim=8 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  StatusInfo cim=18 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  SupportsDiskQuotas cim=11 flavor=0 hr=00000000 vt=1
+S Win32_LogicalDisk  SupportsFileBasedCompression cim=11 flavor=0 hr=00000000 vt=1
+S Win32_LogicalDisk  SystemCreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  SystemName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDisk  VolumeDirty cim=11 flavor=0 hr=00000000 vt=1
+S Win32_LogicalDisk  VolumeName cim=8 flavor=0 hr=00000000 vt=1
+S Win32_LogicalDisk  VolumeSerialNumber cim=8 flavor=0 hr=00000000 vt=1
+Q I Win32_LogicalDisk flags=30 exec=00000000 enum=set
+Q I Win32_LogicalDisk obj0 count=50
+Q I Win32_LogicalDisk obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_LogicalDisk obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_LogicalDisk"
+Q I Win32_LogicalDisk obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_LogicalDisk"
+Q I Win32_LogicalDisk obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+Q I Win32_LogicalDisk obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_LogicalDisk obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 40
+Q I Win32_LogicalDisk obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_LogicalDisk","CIM_StorageExtent","CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+Q I Win32_LogicalDisk obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_LogicalDisk obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_LogicalDisk obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_LogicalDisk obj0  Access cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_LogicalDisk obj0  Availability cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_LogicalDisk obj0  BlockSize cim=21 flavor=20 hr=00000000 vt=1
+Q I Win32_LogicalDisk obj0  Caption cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_LogicalDisk obj0  Compressed cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_LogicalDisk obj0  ConfigManagerErrorCode cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_LogicalDisk obj0  ConfigManagerUserConfig cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_LogicalDisk obj0  CreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_LogicalDisk obj0  Description cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_LogicalDisk obj0  DeviceID cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_LogicalDisk obj0  DriveType cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_LogicalDisk obj0  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_LogicalDisk obj0  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_LogicalDisk obj0  ErrorMethodology cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_LogicalDisk obj0  FileSystem cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_LogicalDisk obj0  FreeSpace cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_LogicalDisk obj0  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+Q I Win32_LogicalDisk obj0  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_LogicalDisk obj0  MaximumComponentLength cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_LogicalDisk obj0  MediaType cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_LogicalDisk obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_LogicalDisk obj0  NumberOfBlocks cim=21 flavor=20 hr=00000000 vt=1
+Q I Win32_LogicalDisk obj0  PNPDeviceID cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_LogicalDisk obj0  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+Q I Win32_LogicalDisk obj0  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_LogicalDisk obj0  ProviderName cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_LogicalDisk obj0  Purpose cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_LogicalDisk obj0  QuotasDisabled cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_LogicalDisk obj0  QuotasIncomplete cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_LogicalDisk obj0  QuotasRebuilding cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_LogicalDisk obj0  Size cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_LogicalDisk obj0  Status cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_LogicalDisk obj0  StatusInfo cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_LogicalDisk obj0  SupportsDiskQuotas cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_LogicalDisk obj0  SupportsFileBasedCompression cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_LogicalDisk obj0  SystemCreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_LogicalDisk obj0  SystemName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_LogicalDisk obj0  VolumeDirty cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_LogicalDisk obj0  VolumeName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_LogicalDisk obj0  VolumeSerialNumber cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_LogicalDisk next-end hr=00000001 got=0 obj=null
+Q I Win32_LogicalDisk rows=3
+S Win32_Volume getobject hr=00000000
+S Win32_Volume count=54
+S Win32_Volume  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S Win32_Volume  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_Volume"
+S Win32_Volume  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_StorageVolume"
+S Win32_Volume  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+S Win32_Volume  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_Volume  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 44
+S Win32_Volume  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_StorageVolume","CIM_StorageExtent","CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+S Win32_Volume  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S Win32_Volume  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+S Win32_Volume  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_Volume  Access cim=18 flavor=20 hr=00000000 vt=1
+S Win32_Volume  Automount cim=11 flavor=0 hr=00000000 vt=1
+S Win32_Volume  Availability cim=18 flavor=20 hr=00000000 vt=1
+S Win32_Volume  BlockSize cim=21 flavor=20 hr=00000000 vt=1
+S Win32_Volume  BootVolume cim=11 flavor=0 hr=00000000 vt=1
+S Win32_Volume  Capacity cim=21 flavor=0 hr=00000000 vt=1
+S Win32_Volume  Caption cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Volume  Compressed cim=11 flavor=0 hr=00000000 vt=1
+S Win32_Volume  ConfigManagerErrorCode cim=19 flavor=20 hr=00000000 vt=1
+S Win32_Volume  ConfigManagerUserConfig cim=11 flavor=20 hr=00000000 vt=1
+S Win32_Volume  CreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Volume  Description cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Volume  DeviceID cim=8 flavor=20 hr=00000000 vt=1 key
+S Win32_Volume  DirtyBitSet cim=11 flavor=0 hr=00000000 vt=1
+S Win32_Volume  DriveLetter cim=8 flavor=0 hr=00000000 vt=1
+S Win32_Volume  DriveType cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Volume  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+S Win32_Volume  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Volume  ErrorMethodology cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Volume  FileSystem cim=8 flavor=0 hr=00000000 vt=1
+S Win32_Volume  FreeSpace cim=21 flavor=0 hr=00000000 vt=1
+S Win32_Volume  IndexingEnabled cim=11 flavor=0 hr=00000000 vt=1
+S Win32_Volume  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+S Win32_Volume  Label cim=8 flavor=0 hr=00000000 vt=1
+S Win32_Volume  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+S Win32_Volume  MaximumFileNameLength cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Volume  Name cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Volume  NumberOfBlocks cim=21 flavor=20 hr=00000000 vt=1
+S Win32_Volume  PageFilePresent cim=11 flavor=0 hr=00000000 vt=1
+S Win32_Volume  PNPDeviceID cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Volume  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+S Win32_Volume  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+S Win32_Volume  Purpose cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Volume  QuotasEnabled cim=11 flavor=0 hr=00000000 vt=1
+S Win32_Volume  QuotasIncomplete cim=11 flavor=0 hr=00000000 vt=1
+S Win32_Volume  QuotasRebuilding cim=11 flavor=0 hr=00000000 vt=1
+S Win32_Volume  SerialNumber cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Volume  Status cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Volume  StatusInfo cim=18 flavor=20 hr=00000000 vt=1
+S Win32_Volume  SupportsDiskQuotas cim=11 flavor=0 hr=00000000 vt=1
+S Win32_Volume  SupportsFileBasedCompression cim=11 flavor=0 hr=00000000 vt=1
+S Win32_Volume  SystemCreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Volume  SystemName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Volume  SystemVolume cim=11 flavor=0 hr=00000000 vt=1
+Q I Win32_Volume flags=30 exec=00000000 enum=set
+Q I Win32_Volume obj0 count=54
+Q I Win32_Volume obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_Volume obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_Volume"
+Q I Win32_Volume obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_StorageVolume"
+Q I Win32_Volume obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+Q I Win32_Volume obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_Volume obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 44
+Q I Win32_Volume obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_StorageVolume","CIM_StorageExtent","CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+Q I Win32_Volume obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_Volume obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_Volume obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_Volume obj0  Access cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_Volume obj0  Automount cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_Volume obj0  Availability cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_Volume obj0  BlockSize cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_Volume obj0  BootVolume cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_Volume obj0  Capacity cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_Volume obj0  Caption cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Volume obj0  Compressed cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_Volume obj0  ConfigManagerErrorCode cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_Volume obj0  ConfigManagerUserConfig cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_Volume obj0  CreationClassName cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_Volume obj0  Description cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_Volume obj0  DeviceID cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Volume obj0  DirtyBitSet cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_Volume obj0  DriveLetter cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Volume obj0  DriveType cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_Volume obj0  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_Volume obj0  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_Volume obj0  ErrorMethodology cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_Volume obj0  FileSystem cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Volume obj0  FreeSpace cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_Volume obj0  IndexingEnabled cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_Volume obj0  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+Q I Win32_Volume obj0  Label cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_Volume obj0  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_Volume obj0  MaximumFileNameLength cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_Volume obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Volume obj0  NumberOfBlocks cim=21 flavor=20 hr=00000000 vt=1
+Q I Win32_Volume obj0  PageFilePresent cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_Volume obj0  PNPDeviceID cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_Volume obj0  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+Q I Win32_Volume obj0  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_Volume obj0  Purpose cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_Volume obj0  QuotasEnabled cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_Volume obj0  QuotasIncomplete cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_Volume obj0  QuotasRebuilding cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_Volume obj0  SerialNumber cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_Volume obj0  Status cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_Volume obj0  StatusInfo cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_Volume obj0  SupportsDiskQuotas cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_Volume obj0  SupportsFileBasedCompression cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_Volume obj0  SystemCreationClassName cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_Volume obj0  SystemName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_Volume obj0  SystemVolume cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_Volume next-end hr=00000001 got=0 obj=null
+Q I Win32_Volume rows=5
+S Win32_MountPoint getobject hr=00000000
+S Win32_MountPoint count=12
+S Win32_MountPoint  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S Win32_MountPoint  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_MountPoint"
+S Win32_MountPoint  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=1
+S Win32_MountPoint  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "Win32_MountPoint"
+S Win32_MountPoint  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_MountPoint  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 2
+S Win32_MountPoint  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 []
+S Win32_MountPoint  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S Win32_MountPoint  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+S Win32_MountPoint  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_MountPoint  Directory cim=102 flavor=0 hr=00000000 vt=1 key
+S Win32_MountPoint  Volume cim=102 flavor=0 hr=00000000 vt=1 key
+Q I Win32_MountPoint flags=30 exec=00000000 enum=set
+Q I Win32_MountPoint obj0 count=12
+Q I Win32_MountPoint obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_MountPoint obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_MountPoint"
+Q I Win32_MountPoint obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=1
+Q I Win32_MountPoint obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "Win32_MountPoint"
+Q I Win32_MountPoint obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_MountPoint obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_MountPoint obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 []
+Q I Win32_MountPoint obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_MountPoint obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_MountPoint obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_MountPoint obj0  Directory cim=102 flavor=0 hr=00000000 vt=8
+Q I Win32_MountPoint obj0  Volume cim=102 flavor=0 hr=00000000 vt=8
+Q I Win32_MountPoint next-end hr=00000001 got=0 obj=null
+Q I Win32_MountPoint rows=3
+S Win32_NetworkAdapter getobject hr=00000000
+S Win32_NetworkAdapter count=50
+S Win32_NetworkAdapter  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S Win32_NetworkAdapter  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_NetworkAdapter"
+S Win32_NetworkAdapter  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_NetworkAdapter"
+S Win32_NetworkAdapter  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+S Win32_NetworkAdapter  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_NetworkAdapter  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 40
+S Win32_NetworkAdapter  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_NetworkAdapter","CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+S Win32_NetworkAdapter  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S Win32_NetworkAdapter  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+S Win32_NetworkAdapter  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_NetworkAdapter  AdapterType cim=8 flavor=0 hr=00000000 vt=1
+S Win32_NetworkAdapter  AdapterTypeId cim=18 flavor=0 hr=00000000 vt=1
+S Win32_NetworkAdapter  AutoSense cim=11 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  Availability cim=18 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  Caption cim=8 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  ConfigManagerErrorCode cim=19 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  ConfigManagerUserConfig cim=11 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  CreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  Description cim=8 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  DeviceID cim=8 flavor=20 hr=00000000 vt=1 key
+S Win32_NetworkAdapter  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  GUID cim=8 flavor=0 hr=00000000 vt=1
+S Win32_NetworkAdapter  Index cim=19 flavor=0 hr=00000000 vt=1
+S Win32_NetworkAdapter  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  Installed cim=11 flavor=0 hr=00000000 vt=1
+S Win32_NetworkAdapter  InterfaceIndex cim=19 flavor=0 hr=00000000 vt=1
+S Win32_NetworkAdapter  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  MACAddress cim=8 flavor=0 hr=00000000 vt=1
+S Win32_NetworkAdapter  Manufacturer cim=8 flavor=0 hr=00000000 vt=1
+S Win32_NetworkAdapter  MaxNumberControlled cim=19 flavor=0 hr=00000000 vt=1
+S Win32_NetworkAdapter  MaxSpeed cim=21 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  Name cim=8 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  NetConnectionID cim=8 flavor=0 hr=00000000 vt=1
+S Win32_NetworkAdapter  NetConnectionStatus cim=18 flavor=0 hr=00000000 vt=1
+S Win32_NetworkAdapter  NetEnabled cim=11 flavor=0 hr=00000000 vt=1
+S Win32_NetworkAdapter  NetworkAddresses cim=8200 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  PermanentAddress cim=8 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  PhysicalAdapter cim=11 flavor=0 hr=00000000 vt=1
+S Win32_NetworkAdapter  PNPDeviceID cim=8 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  ProductName cim=8 flavor=0 hr=00000000 vt=1
+S Win32_NetworkAdapter  ServiceName cim=8 flavor=0 hr=00000000 vt=1
+S Win32_NetworkAdapter  Speed cim=21 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  Status cim=8 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  StatusInfo cim=18 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  SystemCreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  SystemName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_NetworkAdapter  TimeOfLastReset cim=101 flavor=0 hr=00000000 vt=1
+Q I Win32_NetworkAdapter flags=30 exec=00000000 enum=set
+Q I Win32_NetworkAdapter obj0 count=50
+Q I Win32_NetworkAdapter obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_NetworkAdapter obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_NetworkAdapter"
+Q I Win32_NetworkAdapter obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_NetworkAdapter"
+Q I Win32_NetworkAdapter obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+Q I Win32_NetworkAdapter obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_NetworkAdapter obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 40
+Q I Win32_NetworkAdapter obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_NetworkAdapter","CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+Q I Win32_NetworkAdapter obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_NetworkAdapter obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_NetworkAdapter obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_NetworkAdapter obj0  AdapterType cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  AdapterTypeId cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  AutoSense cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  Availability cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_NetworkAdapter obj0  Caption cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_NetworkAdapter obj0  ConfigManagerErrorCode cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  ConfigManagerUserConfig cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  CreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_NetworkAdapter obj0  Description cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_NetworkAdapter obj0  DeviceID cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_NetworkAdapter obj0  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  GUID cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  Index cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_NetworkAdapter obj0  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  Installed cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_NetworkAdapter obj0  InterfaceIndex cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_NetworkAdapter obj0  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  MACAddress cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  Manufacturer cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  MaxNumberControlled cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_NetworkAdapter obj0  MaxSpeed cim=21 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_NetworkAdapter obj0  NetConnectionID cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  NetConnectionStatus cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  NetEnabled cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  NetworkAddresses cim=8200 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  PermanentAddress cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  PhysicalAdapter cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_NetworkAdapter obj0  PNPDeviceID cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  PowerManagementSupported cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_NetworkAdapter obj0  ProductName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_NetworkAdapter obj0  ServiceName cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  Speed cim=21 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  Status cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  StatusInfo cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_NetworkAdapter obj0  SystemCreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_NetworkAdapter obj0  SystemName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_NetworkAdapter obj0  TimeOfLastReset cim=101 flavor=0 hr=00000000 vt=8
+Q I Win32_NetworkAdapter next-end hr=00000001 got=0 obj=null
+Q I Win32_NetworkAdapter rows=11
+S Win32_SoundDevice getobject hr=00000000
+S Win32_SoundDevice count=33
+S Win32_SoundDevice  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S Win32_SoundDevice  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_SoundDevice"
+S Win32_SoundDevice  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_LogicalDevice"
+S Win32_SoundDevice  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+S Win32_SoundDevice  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_SoundDevice  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 23
+S Win32_SoundDevice  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+S Win32_SoundDevice  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S Win32_SoundDevice  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+S Win32_SoundDevice  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_SoundDevice  Availability cim=18 flavor=20 hr=00000000 vt=1
+S Win32_SoundDevice  Caption cim=8 flavor=20 hr=00000000 vt=1
+S Win32_SoundDevice  ConfigManagerErrorCode cim=19 flavor=20 hr=00000000 vt=1
+S Win32_SoundDevice  ConfigManagerUserConfig cim=11 flavor=20 hr=00000000 vt=1
+S Win32_SoundDevice  CreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_SoundDevice  Description cim=8 flavor=20 hr=00000000 vt=1
+S Win32_SoundDevice  DeviceID cim=8 flavor=20 hr=00000000 vt=1 key
+S Win32_SoundDevice  DMABufferSize cim=18 flavor=0 hr=00000000 vt=1
+S Win32_SoundDevice  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+S Win32_SoundDevice  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+S Win32_SoundDevice  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+S Win32_SoundDevice  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+S Win32_SoundDevice  Manufacturer cim=8 flavor=0 hr=00000000 vt=1
+S Win32_SoundDevice  MPU401Address cim=19 flavor=0 hr=00000000 vt=1
+S Win32_SoundDevice  Name cim=8 flavor=20 hr=00000000 vt=1
+S Win32_SoundDevice  PNPDeviceID cim=8 flavor=20 hr=00000000 vt=1
+S Win32_SoundDevice  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+S Win32_SoundDevice  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+S Win32_SoundDevice  ProductName cim=8 flavor=0 hr=00000000 vt=1
+S Win32_SoundDevice  Status cim=8 flavor=20 hr=00000000 vt=1
+S Win32_SoundDevice  StatusInfo cim=18 flavor=20 hr=00000000 vt=1
+S Win32_SoundDevice  SystemCreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_SoundDevice  SystemName cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_SoundDevice flags=30 exec=00000000 enum=set
+Q I Win32_SoundDevice next-end hr=00000001 got=0 obj=null
+Q I Win32_SoundDevice rows=0
+S Win32_PnPEntity getobject hr=00000000
+S Win32_PnPEntity count=36
+S Win32_PnPEntity  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S Win32_PnPEntity  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_PnPEntity"
+S Win32_PnPEntity  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_LogicalDevice"
+S Win32_PnPEntity  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+S Win32_PnPEntity  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_PnPEntity  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 26
+S Win32_PnPEntity  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+S Win32_PnPEntity  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S Win32_PnPEntity  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+S Win32_PnPEntity  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_PnPEntity  Availability cim=18 flavor=20 hr=00000000 vt=1
+S Win32_PnPEntity  Caption cim=8 flavor=20 hr=00000000 vt=1
+S Win32_PnPEntity  ClassGuid cim=8 flavor=0 hr=00000000 vt=1
+S Win32_PnPEntity  CompatibleID cim=8200 flavor=0 hr=00000000 vt=1
+S Win32_PnPEntity  ConfigManagerErrorCode cim=19 flavor=20 hr=00000000 vt=1
+S Win32_PnPEntity  ConfigManagerUserConfig cim=11 flavor=20 hr=00000000 vt=1
+S Win32_PnPEntity  CreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_PnPEntity  Description cim=8 flavor=20 hr=00000000 vt=1
+S Win32_PnPEntity  DeviceID cim=8 flavor=20 hr=00000000 vt=1 key
+S Win32_PnPEntity  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+S Win32_PnPEntity  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+S Win32_PnPEntity  HardwareID cim=8200 flavor=0 hr=00000000 vt=1
+S Win32_PnPEntity  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+S Win32_PnPEntity  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+S Win32_PnPEntity  Manufacturer cim=8 flavor=0 hr=00000000 vt=1
+S Win32_PnPEntity  Name cim=8 flavor=20 hr=00000000 vt=1
+S Win32_PnPEntity  PNPClass cim=8 flavor=0 hr=00000000 vt=1
+S Win32_PnPEntity  PNPDeviceID cim=8 flavor=20 hr=00000000 vt=1
+S Win32_PnPEntity  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+S Win32_PnPEntity  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+S Win32_PnPEntity  Present cim=11 flavor=0 hr=00000000 vt=1
+S Win32_PnPEntity  Service cim=8 flavor=0 hr=00000000 vt=1
+S Win32_PnPEntity  Status cim=8 flavor=20 hr=00000000 vt=1
+S Win32_PnPEntity  StatusInfo cim=18 flavor=20 hr=00000000 vt=1
+S Win32_PnPEntity  SystemCreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_PnPEntity  SystemName cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_PnPEntity flags=30 exec=00000000 enum=set
+Q I Win32_PnPEntity obj0 count=36
+Q I Win32_PnPEntity obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_PnPEntity obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_PnPEntity"
+Q I Win32_PnPEntity obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_LogicalDevice"
+Q I Win32_PnPEntity obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+Q I Win32_PnPEntity obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_PnPEntity obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 26
+Q I Win32_PnPEntity obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+Q I Win32_PnPEntity obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_PnPEntity obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_PnPEntity obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_PnPEntity obj0  Availability cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_PnPEntity obj0  Caption cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PnPEntity obj0  ClassGuid cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PnPEntity obj0  CompatibleID cim=8200 flavor=20 hr=00000000 vt=1
+Q I Win32_PnPEntity obj0  ConfigManagerErrorCode cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_PnPEntity obj0  ConfigManagerUserConfig cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_PnPEntity obj0  CreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PnPEntity obj0  Description cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PnPEntity obj0  DeviceID cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PnPEntity obj0  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_PnPEntity obj0  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_PnPEntity obj0  HardwareID cim=8200 flavor=0 hr=00000000 vt=8200
+Q I Win32_PnPEntity obj0  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+Q I Win32_PnPEntity obj0  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_PnPEntity obj0  Manufacturer cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PnPEntity obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PnPEntity obj0  PNPClass cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PnPEntity obj0  PNPDeviceID cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PnPEntity obj0  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+Q I Win32_PnPEntity obj0  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_PnPEntity obj0  Present cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_PnPEntity obj0  Service cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PnPEntity obj0  Status cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PnPEntity obj0  StatusInfo cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_PnPEntity obj0  SystemCreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PnPEntity obj0  SystemName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_PnPEntity next-end hr=00000001 got=0 obj=null
+Q I Win32_PnPEntity rows=112
+S CIM_LogicalDevice getobject hr=00000000
+S CIM_LogicalDevice count=29
+S CIM_LogicalDevice  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S CIM_LogicalDevice  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_LogicalDevice"
+S CIM_LogicalDevice  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_LogicalElement"
+S CIM_LogicalDevice  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+S CIM_LogicalDevice  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S CIM_LogicalDevice  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 19
+S CIM_LogicalDevice  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_LogicalElement","CIM_ManagedSystemElement"]
+S CIM_LogicalDevice  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S CIM_LogicalDevice  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+S CIM_LogicalDevice  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S CIM_LogicalDevice  Availability cim=18 flavor=0 hr=00000000 vt=1
+S CIM_LogicalDevice  Caption cim=8 flavor=20 hr=00000000 vt=1
+S CIM_LogicalDevice  ConfigManagerErrorCode cim=19 flavor=0 hr=00000000 vt=1
+S CIM_LogicalDevice  ConfigManagerUserConfig cim=11 flavor=0 hr=00000000 vt=1
+S CIM_LogicalDevice  CreationClassName cim=8 flavor=0 hr=00000000 vt=1
+S CIM_LogicalDevice  Description cim=8 flavor=20 hr=00000000 vt=1
+S CIM_LogicalDevice  DeviceID cim=8 flavor=0 hr=00000000 vt=1
+S CIM_LogicalDevice  ErrorCleared cim=11 flavor=0 hr=00000000 vt=1
+S CIM_LogicalDevice  ErrorDescription cim=8 flavor=0 hr=00000000 vt=1
+S CIM_LogicalDevice  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+S CIM_LogicalDevice  LastErrorCode cim=19 flavor=0 hr=00000000 vt=1
+S CIM_LogicalDevice  Name cim=8 flavor=20 hr=00000000 vt=1
+S CIM_LogicalDevice  PNPDeviceID cim=8 flavor=0 hr=00000000 vt=1
+S CIM_LogicalDevice  PowerManagementCapabilities cim=8210 flavor=0 hr=00000000 vt=1
+S CIM_LogicalDevice  PowerManagementSupported cim=11 flavor=0 hr=00000000 vt=1
+S CIM_LogicalDevice  Status cim=8 flavor=20 hr=00000000 vt=1
+S CIM_LogicalDevice  StatusInfo cim=18 flavor=0 hr=00000000 vt=1
+S CIM_LogicalDevice  SystemCreationClassName cim=8 flavor=0 hr=00000000 vt=1
+S CIM_LogicalDevice  SystemName cim=8 flavor=0 hr=00000000 vt=1
+Q I CIM_LogicalDevice flags=30 exec=00000000 enum=set
+Q I CIM_LogicalDevice obj0 count=32
+Q I CIM_LogicalDevice obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I CIM_LogicalDevice obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_MotherboardDevice"
+Q I CIM_LogicalDevice obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_LogicalDevice"
+Q I CIM_LogicalDevice obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+Q I CIM_LogicalDevice obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q I CIM_LogicalDevice obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 22
+Q I CIM_LogicalDevice obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+Q I CIM_LogicalDevice obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q I CIM_LogicalDevice obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I CIM_LogicalDevice obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q I CIM_LogicalDevice obj0  Availability cim=18 flavor=0 hr=00000000 vt=3
+Q I CIM_LogicalDevice obj0  Caption cim=8 flavor=0 hr=00000000 vt=8
+Q I CIM_LogicalDevice obj0  ConfigManagerErrorCode cim=19 flavor=20 hr=00000000 vt=1
+Q I CIM_LogicalDevice obj0  ConfigManagerUserConfig cim=11 flavor=20 hr=00000000 vt=1
+Q I CIM_LogicalDevice obj0  CreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I CIM_LogicalDevice obj0  Description cim=8 flavor=0 hr=00000000 vt=8
+Q I CIM_LogicalDevice obj0  DeviceID cim=8 flavor=0 hr=00000000 vt=8
+Q I CIM_LogicalDevice obj0  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+Q I CIM_LogicalDevice obj0  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+Q I CIM_LogicalDevice obj0  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+Q I CIM_LogicalDevice obj0  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+Q I CIM_LogicalDevice obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q I CIM_LogicalDevice obj0  PNPDeviceID cim=8 flavor=20 hr=00000000 vt=1
+Q I CIM_LogicalDevice obj0  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+Q I CIM_LogicalDevice obj0  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+Q I CIM_LogicalDevice obj0  PrimaryBusType cim=8 flavor=0 hr=00000000 vt=8
+Q I CIM_LogicalDevice obj0  RevisionNumber cim=8 flavor=20 hr=00000000 vt=1
+Q I CIM_LogicalDevice obj0  SecondaryBusType cim=8 flavor=0 hr=00000000 vt=8
+Q I CIM_LogicalDevice obj0  Status cim=8 flavor=0 hr=00000000 vt=8
+Q I CIM_LogicalDevice obj0  StatusInfo cim=18 flavor=20 hr=00000000 vt=1
+Q I CIM_LogicalDevice obj0  SystemCreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I CIM_LogicalDevice obj0  SystemName cim=8 flavor=0 hr=00000000 vt=8
+Q I CIM_LogicalDevice next-end hr=00000001 got=0 obj=null
+Q I CIM_LogicalDevice rows=165
+S Win32_DesktopMonitor getobject hr=00000000
+S Win32_DesktopMonitor count=38
+S Win32_DesktopMonitor  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S Win32_DesktopMonitor  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_DesktopMonitor"
+S Win32_DesktopMonitor  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_DesktopMonitor"
+S Win32_DesktopMonitor  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+S Win32_DesktopMonitor  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_DesktopMonitor  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 28
+S Win32_DesktopMonitor  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_DesktopMonitor","CIM_Display","CIM_UserDevice","CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+S Win32_DesktopMonitor  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S Win32_DesktopMonitor  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+S Win32_DesktopMonitor  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_DesktopMonitor  Availability cim=18 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  Bandwidth cim=19 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  Caption cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  ConfigManagerErrorCode cim=19 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  ConfigManagerUserConfig cim=11 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  CreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  Description cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  DeviceID cim=8 flavor=20 hr=00000000 vt=1 key
+S Win32_DesktopMonitor  DisplayType cim=18 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  IsLocked cim=11 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  MonitorManufacturer cim=8 flavor=0 hr=00000000 vt=1
+S Win32_DesktopMonitor  MonitorType cim=8 flavor=0 hr=00000000 vt=1
+S Win32_DesktopMonitor  Name cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  PixelsPerXLogicalInch cim=19 flavor=0 hr=00000000 vt=1
+S Win32_DesktopMonitor  PixelsPerYLogicalInch cim=19 flavor=0 hr=00000000 vt=1
+S Win32_DesktopMonitor  PNPDeviceID cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  ScreenHeight cim=19 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  ScreenWidth cim=19 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  Status cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  StatusInfo cim=18 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  SystemCreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_DesktopMonitor  SystemName cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_DesktopMonitor flags=30 exec=00000000 enum=set
+Q I Win32_DesktopMonitor obj0 count=38
+Q I Win32_DesktopMonitor obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_DesktopMonitor obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_DesktopMonitor"
+Q I Win32_DesktopMonitor obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_DesktopMonitor"
+Q I Win32_DesktopMonitor obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+Q I Win32_DesktopMonitor obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_DesktopMonitor obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 28
+Q I Win32_DesktopMonitor obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_DesktopMonitor","CIM_Display","CIM_UserDevice","CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+Q I Win32_DesktopMonitor obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_DesktopMonitor obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_DesktopMonitor obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_DesktopMonitor obj0  Availability cim=18 flavor=0 hr=00000000 vt=3
+Q I Win32_DesktopMonitor obj0  Bandwidth cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_DesktopMonitor obj0  Caption cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DesktopMonitor obj0  ConfigManagerErrorCode cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_DesktopMonitor obj0  ConfigManagerUserConfig cim=11 flavor=0 hr=00000000 vt=11
+Q I Win32_DesktopMonitor obj0  CreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DesktopMonitor obj0  Description cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DesktopMonitor obj0  DeviceID cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DesktopMonitor obj0  DisplayType cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_DesktopMonitor obj0  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_DesktopMonitor obj0  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+Q I Win32_DesktopMonitor obj0  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+Q I Win32_DesktopMonitor obj0  IsLocked cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_DesktopMonitor obj0  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_DesktopMonitor obj0  MonitorManufacturer cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DesktopMonitor obj0  MonitorType cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DesktopMonitor obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DesktopMonitor obj0  PixelsPerXLogicalInch cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_DesktopMonitor obj0  PixelsPerYLogicalInch cim=19 flavor=0 hr=00000000 vt=3
+Q I Win32_DesktopMonitor obj0  PNPDeviceID cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DesktopMonitor obj0  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+Q I Win32_DesktopMonitor obj0  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+Q I Win32_DesktopMonitor obj0  ScreenHeight cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_DesktopMonitor obj0  ScreenWidth cim=19 flavor=20 hr=00000000 vt=1
+Q I Win32_DesktopMonitor obj0  Status cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DesktopMonitor obj0  StatusInfo cim=18 flavor=20 hr=00000000 vt=1
+Q I Win32_DesktopMonitor obj0  SystemCreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DesktopMonitor obj0  SystemName cim=8 flavor=0 hr=00000000 vt=8
+Q I Win32_DesktopMonitor next-end hr=00000001 got=0 obj=null
+Q I Win32_DesktopMonitor rows=1
+S Win32_DiskDriveToDiskPartition getobject hr=00000000
+S Win32_DiskDriveToDiskPartition count=12
+S Win32_DiskDriveToDiskPartition  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S Win32_DiskDriveToDiskPartition  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_DiskDriveToDiskPartition"
+S Win32_DiskDriveToDiskPartition  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_MediaPresent"
+S Win32_DiskDriveToDiskPartition  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_Dependency"
+S Win32_DiskDriveToDiskPartition  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_DiskDriveToDiskPartition  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 2
+S Win32_DiskDriveToDiskPartition  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_MediaPresent","CIM_Dependency"]
+S Win32_DiskDriveToDiskPartition  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S Win32_DiskDriveToDiskPartition  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+S Win32_DiskDriveToDiskPartition  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_DiskDriveToDiskPartition  Antecedent cim=102 flavor=20 hr=00000000 vt=1 key
+S Win32_DiskDriveToDiskPartition  Dependent cim=102 flavor=20 hr=00000000 vt=1 key
+Q I Win32_DiskDriveToDiskPartition flags=30 exec=00000000 enum=set
+Q I Win32_DiskDriveToDiskPartition obj0 count=12
+Q I Win32_DiskDriveToDiskPartition obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_DiskDriveToDiskPartition obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_DiskDriveToDiskPartition"
+Q I Win32_DiskDriveToDiskPartition obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_MediaPresent"
+Q I Win32_DiskDriveToDiskPartition obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_Dependency"
+Q I Win32_DiskDriveToDiskPartition obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_DiskDriveToDiskPartition obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_DiskDriveToDiskPartition obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_MediaPresent","CIM_Dependency"]
+Q I Win32_DiskDriveToDiskPartition obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_DiskDriveToDiskPartition obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_DiskDriveToDiskPartition obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_DiskDriveToDiskPartition obj0  Antecedent cim=102 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskDriveToDiskPartition obj0  Dependent cim=102 flavor=0 hr=00000000 vt=8
+Q I Win32_DiskDriveToDiskPartition next-end hr=00000001 got=0 obj=null
+Q I Win32_DiskDriveToDiskPartition rows=3
+S Win32_LogicalDiskToPartition getobject hr=00000000
+S Win32_LogicalDiskToPartition count=14
+S Win32_LogicalDiskToPartition  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S Win32_LogicalDiskToPartition  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_LogicalDiskToPartition"
+S Win32_LogicalDiskToPartition  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_LogicalDiskBasedOnPartition"
+S Win32_LogicalDiskToPartition  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_Dependency"
+S Win32_LogicalDiskToPartition  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_LogicalDiskToPartition  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 4
+S Win32_LogicalDiskToPartition  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_LogicalDiskBasedOnPartition","CIM_BasedOn","CIM_Dependency"]
+S Win32_LogicalDiskToPartition  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S Win32_LogicalDiskToPartition  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+S Win32_LogicalDiskToPartition  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_LogicalDiskToPartition  Antecedent cim=102 flavor=20 hr=00000000 vt=1 key
+S Win32_LogicalDiskToPartition  Dependent cim=102 flavor=20 hr=00000000 vt=1 key
+S Win32_LogicalDiskToPartition  EndingAddress cim=21 flavor=20 hr=00000000 vt=1
+S Win32_LogicalDiskToPartition  StartingAddress cim=21 flavor=20 hr=00000000 vt=1
+Q I Win32_LogicalDiskToPartition flags=30 exec=00000000 enum=set
+Q I Win32_LogicalDiskToPartition obj0 count=14
+Q I Win32_LogicalDiskToPartition obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I Win32_LogicalDiskToPartition obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_LogicalDiskToPartition"
+Q I Win32_LogicalDiskToPartition obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_LogicalDiskBasedOnPartition"
+Q I Win32_LogicalDiskToPartition obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_Dependency"
+Q I Win32_LogicalDiskToPartition obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_LogicalDiskToPartition obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 4
+Q I Win32_LogicalDiskToPartition obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_LogicalDiskBasedOnPartition","CIM_BasedOn","CIM_Dependency"]
+Q I Win32_LogicalDiskToPartition obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_LogicalDiskToPartition obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q I Win32_LogicalDiskToPartition obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q I Win32_LogicalDiskToPartition obj0  Antecedent cim=102 flavor=0 hr=00000000 vt=8
+Q I Win32_LogicalDiskToPartition obj0  Dependent cim=102 flavor=0 hr=00000000 vt=8
+Q I Win32_LogicalDiskToPartition obj0  EndingAddress cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_LogicalDiskToPartition obj0  StartingAddress cim=21 flavor=0 hr=00000000 vt=8
+Q I Win32_LogicalDiskToPartition next-end hr=00000001 got=0 obj=null
+Q I Win32_LogicalDiskToPartition rows=1
+Q assoc-partition flags=0 exec=00000000 enum=set
+Q assoc-partition obj0 count=44
+Q assoc-partition obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q assoc-partition obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_DiskPartition"
+Q assoc-partition obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_DiskPartition"
+Q assoc-partition obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+Q assoc-partition obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q assoc-partition obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 34
+Q assoc-partition obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_DiskPartition","CIM_StorageExtent","CIM_LogicalDevice","CIM_LogicalElement","CIM_ManagedSystemElement"]
+Q assoc-partition obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q assoc-partition obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\CIMV2"
+Q assoc-partition obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q assoc-partition obj0  Access cim=18 flavor=20 hr=00000000 vt=1
+Q assoc-partition obj0  Availability cim=18 flavor=20 hr=00000000 vt=1
+Q assoc-partition obj0  BlockSize cim=21 flavor=0 hr=00000000 vt=8
+Q assoc-partition obj0  Bootable cim=11 flavor=0 hr=00000000 vt=11
+Q assoc-partition obj0  BootPartition cim=11 flavor=0 hr=00000000 vt=11
+Q assoc-partition obj0  Caption cim=8 flavor=0 hr=00000000 vt=8
+Q assoc-partition obj0  ConfigManagerErrorCode cim=19 flavor=20 hr=00000000 vt=1
+Q assoc-partition obj0  ConfigManagerUserConfig cim=11 flavor=20 hr=00000000 vt=1
+Q assoc-partition obj0  CreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q assoc-partition obj0  Description cim=8 flavor=0 hr=00000000 vt=8
+Q assoc-partition obj0  DeviceID cim=8 flavor=0 hr=00000000 vt=8
+Q assoc-partition obj0  DiskIndex cim=19 flavor=0 hr=00000000 vt=3
+Q assoc-partition obj0  ErrorCleared cim=11 flavor=20 hr=00000000 vt=1
+Q assoc-partition obj0  ErrorDescription cim=8 flavor=20 hr=00000000 vt=1
+Q assoc-partition obj0  ErrorMethodology cim=8 flavor=20 hr=00000000 vt=1
+Q assoc-partition obj0  HiddenSectors cim=19 flavor=20 hr=00000000 vt=1
+Q assoc-partition obj0  Index cim=19 flavor=0 hr=00000000 vt=3
+Q assoc-partition obj0  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+Q assoc-partition obj0  LastErrorCode cim=19 flavor=20 hr=00000000 vt=1
+Q assoc-partition obj0  Name cim=8 flavor=0 hr=00000000 vt=8
+Q assoc-partition obj0  NumberOfBlocks cim=21 flavor=0 hr=00000000 vt=8
+Q assoc-partition obj0  PNPDeviceID cim=8 flavor=20 hr=00000000 vt=1
+Q assoc-partition obj0  PowerManagementCapabilities cim=8210 flavor=20 hr=00000000 vt=1
+Q assoc-partition obj0  PowerManagementSupported cim=11 flavor=20 hr=00000000 vt=1
+Q assoc-partition obj0  PrimaryPartition cim=11 flavor=0 hr=00000000 vt=11
+Q assoc-partition obj0  Purpose cim=8 flavor=20 hr=00000000 vt=1
+Q assoc-partition obj0  RewritePartition cim=11 flavor=20 hr=00000000 vt=1
+Q assoc-partition obj0  Size cim=21 flavor=0 hr=00000000 vt=8
+Q assoc-partition obj0  StartingOffset cim=21 flavor=0 hr=00000000 vt=8
+Q assoc-partition obj0  Status cim=8 flavor=20 hr=00000000 vt=1
+Q assoc-partition obj0  StatusInfo cim=18 flavor=20 hr=00000000 vt=1
+Q assoc-partition obj0  SystemCreationClassName cim=8 flavor=0 hr=00000000 vt=8
+Q assoc-partition obj0  SystemName cim=8 flavor=0 hr=00000000 vt=8
+Q assoc-partition obj0  Type cim=8 flavor=0 hr=00000000 vt=8
+Q assoc-partition next-end hr=00000001 got=0 obj=null
+Q assoc-partition rows=1
+Q assoc-bad-key flags=0 exec=80041002 enum=null
+S SC2.AntiVirusProduct getobject hr=00000000
+S SC2.AntiVirusProduct count=16
+S SC2.AntiVirusProduct  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S SC2.AntiVirusProduct  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "AntiVirusProduct"
+S SC2.AntiVirusProduct  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=1
+S SC2.AntiVirusProduct  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "AntiVirusProduct"
+S SC2.AntiVirusProduct  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S SC2.AntiVirusProduct  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 6
+S SC2.AntiVirusProduct  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 []
+S SC2.AntiVirusProduct  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S SC2.AntiVirusProduct  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\SecurityCenter2"
+S SC2.AntiVirusProduct  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S SC2.AntiVirusProduct  displayName cim=8 flavor=0 hr=00000000 vt=1
+S SC2.AntiVirusProduct  instanceGuid cim=8 flavor=0 hr=00000000 vt=1 key
+S SC2.AntiVirusProduct  pathToSignedProductExe cim=8 flavor=0 hr=00000000 vt=1
+S SC2.AntiVirusProduct  pathToSignedReportingExe cim=8 flavor=0 hr=00000000 vt=1
+S SC2.AntiVirusProduct  productState cim=19 flavor=0 hr=00000000 vt=1
+S SC2.AntiVirusProduct  timestamp cim=8 flavor=0 hr=00000000 vt=1
+Q I SC2.AntiVirusProduct flags=0 exec=00000000 enum=set
+Q I SC2.AntiVirusProduct obj0 count=16
+Q I SC2.AntiVirusProduct obj0  __GENUS cim=3 flavor=40 hr=00000000 vt=3 2
+Q I SC2.AntiVirusProduct obj0  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "AntiVirusProduct"
+Q I SC2.AntiVirusProduct obj0  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=1
+Q I SC2.AntiVirusProduct obj0  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "AntiVirusProduct"
+Q I SC2.AntiVirusProduct obj0  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+Q I SC2.AntiVirusProduct obj0  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 6
+Q I SC2.AntiVirusProduct obj0  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 []
+Q I SC2.AntiVirusProduct obj0  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+Q I SC2.AntiVirusProduct obj0  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\SecurityCenter2"
+Q I SC2.AntiVirusProduct obj0  __PATH cim=8 flavor=40 hr=00000000 vt=8
+Q I SC2.AntiVirusProduct obj0  displayName cim=8 flavor=0 hr=00000000 vt=8
+Q I SC2.AntiVirusProduct obj0  instanceGuid cim=8 flavor=0 hr=00000000 vt=8
+Q I SC2.AntiVirusProduct obj0  pathToSignedProductExe cim=8 flavor=0 hr=00000000 vt=8
+Q I SC2.AntiVirusProduct obj0  pathToSignedReportingExe cim=8 flavor=0 hr=00000000 vt=8
+Q I SC2.AntiVirusProduct obj0  productState cim=19 flavor=0 hr=00000000 vt=3
+Q I SC2.AntiVirusProduct obj0  timestamp cim=8 flavor=0 hr=00000000 vt=8
+Q I SC2.AntiVirusProduct next-end hr=00000001 got=0 obj=null
+Q I SC2.AntiVirusProduct rows=1
+S SC2.AntiSpywareProduct getobject hr=00000000
+S SC2.AntiSpywareProduct count=16
+S SC2.AntiSpywareProduct  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S SC2.AntiSpywareProduct  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "AntiSpywareProduct"
+S SC2.AntiSpywareProduct  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=1
+S SC2.AntiSpywareProduct  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "AntiSpywareProduct"
+S SC2.AntiSpywareProduct  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S SC2.AntiSpywareProduct  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 6
+S SC2.AntiSpywareProduct  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 []
+S SC2.AntiSpywareProduct  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S SC2.AntiSpywareProduct  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\SecurityCenter2"
+S SC2.AntiSpywareProduct  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S SC2.AntiSpywareProduct  displayName cim=8 flavor=0 hr=00000000 vt=1
+S SC2.AntiSpywareProduct  instanceGuid cim=8 flavor=0 hr=00000000 vt=1 key
+S SC2.AntiSpywareProduct  pathToSignedProductExe cim=8 flavor=0 hr=00000000 vt=1
+S SC2.AntiSpywareProduct  pathToSignedReportingExe cim=8 flavor=0 hr=00000000 vt=1
+S SC2.AntiSpywareProduct  productState cim=19 flavor=0 hr=00000000 vt=1
+S SC2.AntiSpywareProduct  timestamp cim=8 flavor=0 hr=00000000 vt=1
+Q I SC2.AntiSpywareProduct flags=0 exec=00000000 enum=set
+Q I SC2.AntiSpywareProduct next-end hr=00000001 got=0 obj=null
+Q I SC2.AntiSpywareProduct rows=0
+S SC2.FirewallProduct getobject hr=00000000
+S SC2.FirewallProduct count=16
+S SC2.FirewallProduct  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S SC2.FirewallProduct  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "FirewallProduct"
+S SC2.FirewallProduct  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=1
+S SC2.FirewallProduct  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "FirewallProduct"
+S SC2.FirewallProduct  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S SC2.FirewallProduct  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 6
+S SC2.FirewallProduct  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 []
+S SC2.FirewallProduct  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S SC2.FirewallProduct  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\SecurityCenter2"
+S SC2.FirewallProduct  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S SC2.FirewallProduct  displayName cim=8 flavor=0 hr=00000000 vt=1
+S SC2.FirewallProduct  instanceGuid cim=8 flavor=0 hr=00000000 vt=1 key
+S SC2.FirewallProduct  pathToSignedProductExe cim=8 flavor=0 hr=00000000 vt=1
+S SC2.FirewallProduct  pathToSignedReportingExe cim=8 flavor=0 hr=00000000 vt=1
+S SC2.FirewallProduct  productState cim=19 flavor=0 hr=00000000 vt=1
+S SC2.FirewallProduct  timestamp cim=8 flavor=0 hr=00000000 vt=1
+Q I SC2.FirewallProduct flags=0 exec=00000000 enum=set
+Q I SC2.FirewallProduct next-end hr=00000001 got=0 obj=null
+Q I SC2.FirewallProduct rows=0
+done

@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 #include "winapi/kernel32/kernel32_ext.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include "capsule/vfs/host_filesystem.hpp"
 #include "capsule/vfs/vfs.hpp"

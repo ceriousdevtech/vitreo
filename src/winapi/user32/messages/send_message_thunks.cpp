@@ -7,11 +7,12 @@
 #include "windowing/resources/resource_walker.hpp"
 
 #include "winapi/user32/messages/message_send_internal.hpp"
+#include "winapi/user32/ansi_text.hpp"
 #include "winapi/user32/messages/ansi_char_message.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "windowing/model/diag_flags.hpp"
 #include "ipc/ipc_gate.hpp"
@@ -29,7 +30,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // EN_CHANGE notification code for edit controls
 constexpr u32 EN_CHANGE = 0x0300;
@@ -56,37 +57,6 @@ static void send_en_change_if_edit_control(MessageSendManager& msm,
                      cmd_wp, static_cast<u64>(hwnd));
 }
 
-// ListView messages (LVM_FIRST = 0x1000)
-constexpr u32 LVM_GETITEMCOUNT          = 0x1004;
-constexpr u32 LVM_ENSUREVISIBLE         = 0x1013;
-constexpr u32 LVM_SETCOLUMNWIDTH        = 0x101E;
-constexpr u32 LVM_SETEXTENDEDLISTVIEWSTYLE = 0x1036;
-constexpr u32 LVM_SETITEMW              = 0x104C;
-constexpr u32 LVM_INSERTITEMW           = 0x104D;
-constexpr u32 LVM_SETITEMTEXTW          = 0x1074;
-constexpr u32 LVM_FIRST                 = 0x1000;
-constexpr u32 LVM_LAST                  = 0x1FFF;
-
-// LVITEMW struct offsets (32-bit)
-constexpr u32 LVITEM_OFF_ITEM       = 4;
-// constexpr u32 LVITEM_OFF_SUBITEM    = 8;
-constexpr u32 LVITEM_OFF_PSZTEXT    = 20;
-
-/// The window's control class is SysListView32 (case-insensitive).
-static bool is_listview_window(MessageSendManager& msm, windowing::HWND hwnd) {
-    const windowing::WindowData* win = msm.window_data(hwnd);
-    if (win == nullptr) return false;
-    const std::wstring& c = win->control_class_name();
-    static constexpr std::wstring_view kListView = L"syslistview32";
-    if (c.size() != kListView.size()) return false;
-    for (usize i = 0; i < c.size(); ++i) {
-        wchar_t ch = c[i];
-        if (ch >= L'A' && ch <= L'Z') ch = static_cast<wchar_t>(ch - L'A' + L'a');
-        if (ch != kListView[i]) return false;
-    }
-    return true;
-}
-
 void impl_SendMessageW(Marshaler& m, MessageSendManager& msm) {
     if (send_message_to_peer_window(m, msm, /*ansi=*/false)) return;
     auto hwnd   = static_cast<windowing::HWND>(m.arg(0));
@@ -95,6 +65,9 @@ void impl_SendMessageW(Marshaler& m, MessageSendManager& msm) {
     auto lParam = m.arg(3);
 
     // Class procedures that own their control's state come first.
+    if (msm.wndproc_for(hwnd) == 0 && msm.dispatch_richedit_control(m, hwnd, msg, wParam, lParam, /*ansi=*/false)) {
+        return;
+    }
     if (msm.dispatch_button_control(m, hwnd, msg, wParam, lParam, /*force_native=*/false)) {
         return;
     }
@@ -106,21 +79,18 @@ void impl_SendMessageW(Marshaler& m, MessageSendManager& msm) {
                                   /*ansi=*/false, /*force_native=*/false)) {
         return;
     }
-    if (msm.dispatch_rebar_control(m, hwnd, msg, wParam, lParam)) return;
-    if (try_handle_toolbar(m, msm, hwnd, msg, wParam, lParam)) return;
-    if (try_handle_statusbar(m, msm, hwnd, msg, wParam, lParam)) return;
+    if (msm.wndproc_for(hwnd) == 0 && msm.dispatch_rebar_control(m, hwnd, msg, wParam, lParam)) return;
+    if (msm.wndproc_for(hwnd) == 0 && try_handle_toolbar(m, msm, hwnd, msg, wParam, lParam)) return;
+    if (msm.wndproc_for(hwnd) == 0 && msm.dispatch_trackbar_control(m, hwnd, msg, wParam, lParam)) return;
+    if (msm.wndproc_for(hwnd) == 0 && try_handle_statusbar(m, msm, hwnd, msg, wParam, lParam, false)) return;
+    // SysListView32 (+ its header) and ComboBoxEx32 class procedures when no
+    // window procedure is installed; a subclassed control reaches them
+    // through CallWindowProc (dispatch_marshaled_control).
+    if (msm.wndproc_for(hwnd) == 0 && msm.dispatch_listview_control(m, hwnd, msg, wParam, lParam)) return;
+    if (msm.wndproc_for(hwnd) == 0 && msm.dispatch_comboex_control(m, hwnd, msg, wParam, lParam, false)) return;
     if (msm.dispatch_tooltip_control(m, hwnd, msg, wParam, lParam)) return;
 
-    if (try_handle_richedit_settextex(m, msm, hwnd, msg, wParam, lParam)) {
-        return;
-    }
-    if (try_handle_richedit_streamin(m, msm, hwnd, msg, wParam, lParam)) {
-        return;
-    }
     if (try_handle_edit_setsel(m, msm, hwnd, msg, wParam, lParam)) {
-        return;
-    }
-    if (try_handle_richedit_scrollpos(m, msm, hwnd, msg, wParam, lParam)) {
         return;
     }
 
@@ -128,8 +98,22 @@ void impl_SendMessageW(Marshaler& m, MessageSendManager& msm) {
                                     /*force_native=*/false)) {
         return;
     }
-    if (msm.dispatch_tab_control(
+    if (msm.wndproc_for(hwnd) == 0 && msm.dispatch_tab_control(
             m, hwnd, msg, wParam, lParam, /*ansi=*/false)) {
+        return;
+    }
+    if (msm.wndproc_for(hwnd) == 0 && msm.dispatch_header_control(
+            m, hwnd, msg, wParam, lParam, /*ansi=*/false)) {
+        return;
+    }
+    // SysTreeView32's class procedure (A and W messages; PuTTY is ANSI).
+    if (msm.wndproc_for(hwnd) == 0 && msm.dispatch_treeview_control(
+            m, hwnd, msg, wParam, lParam, /*ansi=*/false)) {
+        return;
+    }
+    // The LISTBOX class procedure (control_owner_draw_list.cpp).
+    if (msm.wndproc_for(hwnd) == 0 && msm.dispatch_owner_draw_list(
+            m, hwnd, msg, wParam, lParam, /*force_native=*/false, /*ansi=*/false)) {
         return;
     }
 
@@ -166,7 +150,7 @@ void impl_SendMessageW(Marshaler& m, MessageSendManager& msm) {
     if (msg == windowing::WM::SETTEXT && msm.wndproc_for(hwnd) == 0 && lParam != 0) {
         auto str_res = m.read_wide_string(static_cast<GuestAddr>(lParam));
         if (str_res.is_ok()) {
-            std::wstring ws = message_send_utf8_to_wstring(str_res.value());
+            std::wstring ws = ansi_text::text_from_utf8(str_res.value());
             if (auto* win = msm.window_data(hwnd)) {
                 win->title = ws;
             }
@@ -182,83 +166,6 @@ void impl_SendMessageW(Marshaler& m, MessageSendManager& msm) {
         return;
     }
 
-    // ── ListView (SysListView32) messages ───────────────────────────────
-    // These need guest memory access to read LVITEMW structs, so they're
-    // handled here at the thunk level where we have the Marshaler.
-    if (msg == LVM_GETITEMCOUNT && msm.wndproc_for(hwnd) == 0) {
-        i32 count = msm.bridge().listview_get_item_count(hwnd);
-        VITREO_TRACE( "[send] LVM_GETITEMCOUNT hwnd=0x%x -> %d\n", hwnd, count);
-        m.set_return(static_cast<u64>(count));
-        return;
-    }
-
-    if (msg == LVM_INSERTITEMW && msm.wndproc_for(hwnd) == 0 && lParam != 0) {
-        // Read LVITEMW.pszText pointer from guest memory
-        auto psz_res = m.read_u32(static_cast<GuestAddr>(lParam + LVITEM_OFF_PSZTEXT));
-        if (psz_res.is_ok() && psz_res.value() != 0) {
-            auto str_res = m.read_wide_string(static_cast<GuestAddr>(psz_res.value()));
-            if (str_res.is_ok()) {
-                std::wstring ws = message_send_utf8_to_wstring(str_res.value());
-                i32 idx = msm.bridge().listview_insert_item(hwnd, ws);
-                m.set_return(static_cast<u64>(idx >= 0 ? idx : -1));
-                return;
-            }
-        }
-        // Fallback: insert empty line
-        i32 idx = msm.bridge().listview_insert_item(hwnd, L"");
-        m.set_return(static_cast<u64>(idx >= 0 ? idx : -1));
-        return;
-    }
-
-    if ((msg == LVM_SETITEMTEXTW || msg == LVM_SETITEMW) && msm.wndproc_for(hwnd) == 0 && lParam != 0) {
-        // For SETITEMTEXTW: wParam = item index
-        // For SETITEMW: item index is in LVITEMW.iItem
-        i32 item_index;
-        if (msg == LVM_SETITEMTEXTW) {
-            item_index = static_cast<i32>(wParam);
-        } else {
-            auto idx_res = m.read_u32(static_cast<GuestAddr>(lParam + LVITEM_OFF_ITEM));
-            item_index = idx_res.is_ok() ? static_cast<i32>(idx_res.value()) : 0;
-        }
-        auto psz_res = m.read_u32(static_cast<GuestAddr>(lParam + LVITEM_OFF_PSZTEXT));
-        if (psz_res.is_ok() && psz_res.value() != 0) {
-            auto str_res = m.read_wide_string(static_cast<GuestAddr>(psz_res.value()));
-            if (str_res.is_ok()) {
-                std::wstring ws = message_send_utf8_to_wstring(str_res.value());
-                msm.bridge().listview_set_item_text(hwnd, item_index, ws);
-            }
-        }
-        m.set_return(1u); // TRUE
-        return;
-    }
-
-    if (msg == LVM_ENSUREVISIBLE && msm.wndproc_for(hwnd) == 0) {
-        i32 item_index = static_cast<i32>(wParam);
-        msm.bridge().listview_ensure_visible(hwnd, item_index);
-        m.set_return(1u); // TRUE
-        return;
-    }
-
-    if ((msg == LVM_SETEXTENDEDLISTVIEWSTYLE || msg == LVM_SETCOLUMNWIDTH)
-         && msm.wndproc_for(hwnd) == 0) {
-        // Acknowledge style/column width changes silently
-        m.set_return(0u);
-        return;
-    }
-
-    // Catch-all: silently acknowledge any other LVM_* messages for list-view
-    // controls without a wndproc. The 0x1000-0x1FFF range is shared by every
-    // common control (HDM 0x1200, TCM 0x1300, ECM 0x1500, BCM 0x1600,
-    // CBM 0x1700), so only a SysListView32 may take it as LVM_*.
-    if (msg >= LVM_FIRST && msg <= LVM_LAST && msm.wndproc_for(hwnd) == 0 &&
-        is_listview_window(msm, hwnd)) {
-        VITREO_TRACE( "[send] LVM msg=0x%x hwnd=0x%x (unhandled, ack)\n", msg, hwnd);
-        m.set_return(0u);
-        return;
-    }
-
-    // ── TreeView (SysTreeView32) messages (shared A/W handler) ───────────
-    if (try_handle_treeview(m, msm, hwnd, msg, wParam, lParam)) return;
 
     // ── ComboBox/ListBox messages (shared handler; W = wide strings) ─────
     if (try_handle_combolist(m, msm, hwnd, msg, wParam, lParam, /*ansi=*/false)) return;
@@ -285,27 +192,37 @@ void impl_SendMessageW(Marshaler& m, MessageSendManager& msm) {
 bool MessageSendManager::dispatch_marshaled_control(Marshaler& m, windowing::HWND hwnd,
                                                     u32 msg, u64 wParam, u64 lParam, bool ansi,
                                                     bool force_native) {
+    // ComboBoxEx32 and its edit child first: the edit's Enter/Esc end the
+    // ComboBoxEx edit before the Edit class sees them.
+    if (dispatch_comboex_control(m, hwnd, msg, wParam, lParam, ansi)) return true;
+    // SysTreeView32, and its label-editing Edit (Enter / Esc end the edit
+    // before the Edit class sees them).
+    if (dispatch_treeview_control(m, hwnd, msg, wParam, lParam, ansi)) return true;
+    // The LISTBOX class procedure (control_owner_draw_list.cpp).
+    if (dispatch_owner_draw_list(m, hwnd, msg, wParam, lParam, force_native, ansi)) return true;
+    // The Rich Edit classes' procedure (a superclass or subclass forwards here).
+    if ((force_native || wndproc_for(hwnd) == 0) &&
+        dispatch_richedit_control(m, hwnd, msg, wParam, lParam, ansi)) {
+        return true;
+    }
+    if (dispatch_dialog_keys(m, hwnd, msg, wParam, lParam, force_native)) return true;
     if (dispatch_button_control(m, hwnd, msg, wParam, lParam, force_native)) return true;
     if (dispatch_syslink_control(m, hwnd, msg, wParam, lParam, ansi, force_native)) return true;
     if (dispatch_edit_control(m, hwnd, msg, wParam, lParam, ansi, force_native)) return true;
     if (dispatch_progress_range(m, hwnd, msg, wParam, lParam, force_native)) return true;
     if (dispatch_rebar_control(m, hwnd, msg, wParam, lParam)) return true;
     if (try_handle_toolbar(m, *this, hwnd, msg, wParam, lParam)) return true;
-    if (try_handle_statusbar(m, *this, hwnd, msg, wParam, lParam)) return true;
+    if (dispatch_trackbar_control(m, hwnd, msg, wParam, lParam)) return true;
+    if (try_handle_statusbar(m, *this, hwnd, msg, wParam, lParam, ansi)) return true;
+    if (dispatch_listview_control(m, hwnd, msg, wParam, lParam)) return true;
+    if (dispatch_tab_control(m, hwnd, msg, wParam, lParam, ansi)) return true;
+    if (dispatch_header_control(m, hwnd, msg, wParam, lParam, ansi)) return true;
     if (dispatch_tooltip_control(m, hwnd, msg, wParam, lParam)) return true;
-    if (try_handle_richedit_settextex(m, *this, hwnd, msg, wParam, lParam)) {
-        return true;
-    }
-    if (try_handle_richedit_streamin(m, *this, hwnd, msg, wParam, lParam,
-                                     force_native)) {
-        return true;
-    }
     if (try_handle_edit_setsel(m, *this, hwnd, msg, wParam, lParam)) {
         return true;
     }
-    if (try_handle_richedit_scrollpos(m, *this, hwnd, msg, wParam, lParam)) {
-        return true;
-    }
+    // The ComboBox class's own geometry (field height, dropped height).
+    if (dispatch_combobox_geometry(m, hwnd, msg, wParam, lParam, force_native)) return true;
     // ComboBox/ListBox population + queries (need the Marshaler for guest strings).
     if (try_handle_combolist(m, *this, hwnd, msg, wParam, lParam, ansi, force_native)) {
         return true;
@@ -329,6 +246,9 @@ void impl_SendMessageA(Marshaler& m, MessageSendManager& msm) {
     auto lParam = m.arg(3);
 
     // Class procedures that own their control's state come first.
+    if (msm.wndproc_for(hwnd) == 0 && msm.dispatch_richedit_control(m, hwnd, msg, wParam, lParam, /*ansi=*/true)) {
+        return;
+    }
     if (msm.dispatch_button_control(m, hwnd, msg, wParam, lParam, /*force_native=*/false)) {
         return;
     }
@@ -340,20 +260,14 @@ void impl_SendMessageA(Marshaler& m, MessageSendManager& msm) {
                                   /*ansi=*/true, /*force_native=*/false)) {
         return;
     }
-    if (msm.dispatch_rebar_control(m, hwnd, msg, wParam, lParam)) return;
-    if (try_handle_toolbar(m, msm, hwnd, msg, wParam, lParam)) return;
-    if (try_handle_statusbar(m, msm, hwnd, msg, wParam, lParam)) return;
+    if (msm.wndproc_for(hwnd) == 0 && msm.dispatch_rebar_control(m, hwnd, msg, wParam, lParam)) return;
+    if (msm.wndproc_for(hwnd) == 0 && try_handle_toolbar(m, msm, hwnd, msg, wParam, lParam)) return;
+    if (msm.wndproc_for(hwnd) == 0 && msm.dispatch_trackbar_control(m, hwnd, msg, wParam, lParam)) return;
+    if (msm.wndproc_for(hwnd) == 0 && try_handle_statusbar(m, msm, hwnd, msg, wParam, lParam, true)) return;
+    if (msm.wndproc_for(hwnd) == 0 && msm.dispatch_listview_control(m, hwnd, msg, wParam, lParam)) return;
+    if (msm.wndproc_for(hwnd) == 0 && msm.dispatch_comboex_control(m, hwnd, msg, wParam, lParam, true)) return;
 
-    if (try_handle_richedit_settextex(m, msm, hwnd, msg, wParam, lParam)) {
-        return;
-    }
-    if (try_handle_richedit_streamin(m, msm, hwnd, msg, wParam, lParam)) {
-        return;
-    }
     if (try_handle_edit_setsel(m, msm, hwnd, msg, wParam, lParam)) {
-        return;
-    }
-    if (try_handle_richedit_scrollpos(m, msm, hwnd, msg, wParam, lParam)) {
         return;
     }
 
@@ -361,8 +275,22 @@ void impl_SendMessageA(Marshaler& m, MessageSendManager& msm) {
                                     /*force_native=*/false)) {
         return;
     }
-    if (msm.dispatch_tab_control(
+    if (msm.wndproc_for(hwnd) == 0 && msm.dispatch_tab_control(
             m, hwnd, msg, wParam, lParam, /*ansi=*/true)) {
+        return;
+    }
+    if (msm.wndproc_for(hwnd) == 0 && msm.dispatch_header_control(
+            m, hwnd, msg, wParam, lParam, /*ansi=*/true)) {
+        return;
+    }
+    // SysTreeView32's class procedure (A and W messages; PuTTY is ANSI).
+    if (msm.wndproc_for(hwnd) == 0 && msm.dispatch_treeview_control(
+            m, hwnd, msg, wParam, lParam, /*ansi=*/true)) {
+        return;
+    }
+    // The LISTBOX class procedure (control_owner_draw_list.cpp).
+    if (msm.wndproc_for(hwnd) == 0 && msm.dispatch_owner_draw_list(
+            m, hwnd, msg, wParam, lParam, /*force_native=*/false, /*ansi=*/true)) {
         return;
     }
 
@@ -370,10 +298,6 @@ void impl_SendMessageA(Marshaler& m, MessageSendManager& msm) {
         fprintf(stderr, "[snd-A] hwnd=0x%x msg=0x%x wParam=0x%llx lParam=0x%llx\n",
                 hwnd, msg, (unsigned long long)wParam, (unsigned long long)lParam);
 
-    // ── TreeView (SysTreeView32) messages — PuTTY (ANSI) populates its
-    //    category tree via SendMessageA(TVM_INSERTITEMA), so this path must
-    //    handle them just like the W thunk does.
-    if (try_handle_treeview(m, msm, hwnd, msg, wParam, lParam)) return;
 
     // ── ComboBox/ListBox messages (shared handler; A = ANSI strings) ─────
     if (try_handle_combolist(m, msm, hwnd, msg, wParam, lParam, /*ansi=*/true)) return;
@@ -405,7 +329,7 @@ void impl_SendMessageA(Marshaler& m, MessageSendManager& msm) {
     if (msg == windowing::WM::SETTEXT && msm.wndproc_for(hwnd) == 0 && lParam != 0) {
         auto str_res = m.read_ansi_string(static_cast<GuestAddr>(lParam));
         if (str_res.is_ok()) {
-            std::wstring ws = message_send_utf8_to_wstring(str_res.value());
+            std::wstring ws = ansi_text::text_from_acp(str_res.value());
             if (auto* win = msm.window_data(hwnd)) {
                 win->title = ws;
             }
@@ -432,7 +356,7 @@ void impl_SendMessageA(Marshaler& m, MessageSendManager& msm) {
             if (lParam != 0) {
                 auto str_res = m.read_ansi_string(static_cast<GuestAddr>(lParam));
                 if (str_res.is_ok()) {
-                    ws = message_send_utf8_to_wstring(str_res.value());
+                    ws = ansi_text::text_from_acp(str_res.value());
                 }
             }
             i32 index = (msg == CB_INSERTSTRING || msg == LB_INSERTSTRING)
@@ -534,4 +458,4 @@ void impl_SendMessageA(Marshaler& m, MessageSendManager& msm) {
     m.set_return(static_cast<u64>(result));
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

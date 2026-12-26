@@ -10,7 +10,7 @@
 // What is actually different in long mode is the effective address: RIP-
 // relative operands, R8-R15 bases, and full 64-bit displacements.
 // emit_compute_ea forwards to emit_compute_ea64 in long mode, so the same
-// lowerings are safe here — these tests are what proves it.
+// lowerings are safe here -- these tests are what proves it.
 
 #include "oracle/oracle_client.hpp"
 #include "oracle/oracle_contract.hpp"

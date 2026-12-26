@@ -152,7 +152,7 @@ TEST_F(ShellLinkEncodingTest,
 
 // Learn (Core Audio device properties): PKEY_AudioEngine_DeviceFormat,
 // {f19f064d-082c-4e27-bc73-6882a1bb8e4c},0, is a VT_BLOB holding the
-// endpoint's WAVEFORMATEX. It must agree with IAudioClient::GetMixFormat —
+// endpoint's WAVEFORMATEX. It must agree with IAudioClient::GetMixFormat --
 // a client reads the property to size its pipeline and then initialises the
 // client with what it read.
 //
@@ -216,7 +216,7 @@ TEST_F(ShellLinkEncodingTest, AudioEndpointReportsDeviceFormatMatchingMixFormat)
 
     // It must agree with the mix format GetMixFormat hands out on rate and
     // channel count (the sample representation may differ: Learn,
-    // GetMixFormat — an integer device behind a floating-point engine).
+    // GetMixFormat -- an integer device behind a floating-point engine).
     constexpr GuestAddr mix_out = OUT_ADDR + 44;
     set_args({0, mix_out});
     auto mix_marshaler = make_marshaler();
@@ -300,12 +300,15 @@ TEST_F(ShellLinkEncodingTest, WasapiRenderClientSubmitsExtensiblePcm) {
 
 TEST_F(ShellLinkEncodingTest, AudioActivationAsyncOwnsCompletionAndInterfacesBothAbis) {
     constexpr Guid audio_iid{0x1CB9AD4Cu,0xDBFAu,0x4C32u,{0xB1,0x78,0xC2,0xF5,0x68,0xA7,0x03,0xB2}};
+    constexpr Guid audio2_iid{0x726778cdu,0xf60au,0x4edau,{0x82,0xde,0xe4,0x76,0x10,0xcd,0x78,0xaa}};
+    constexpr Guid audio3_iid{0x7ed4ee07u,0x8e67u,0x4cd4u,{0x8c,0x1a,0x2b,0x7a,0x59,0x87,0xad,0x42}};
     TestAudioRenderer renderer;
     mgr_.set_audio_renderer(&renderer);
-    write_guid(IID_ADDR, audio_iid);
     for (bool wide : {false, true}) {
-      for (unsigned scenario : {0u, 1u, 2u, 3u}) {
-        const u32 expected = scenario == 0 ? 0u : scenario == 1 ? 0x80070002u : scenario == 2 ? 0x80070490u : com::E_NOTIMPL;
+      for (unsigned scenario : {0u, 1u, 2u, 3u, 4u, 5u}) {
+        const u32 expected[] = {com::S_OK, 0x80070002u, 0x80070490u,
+                                com::E_NOTIMPL, com::S_OK, com::S_OK};
+        write_guid(IID_ADDR, scenario == 4 ? audio2_iid : scenario == 5 ? audio3_iid : audio_iid);
         mgr_.set_audio_renderer(scenario == 2 ? nullptr : &renderer);
         if (wide) cpu_.init_long_mode(); else cpu_.init_protected_mode();
         auto args = [&](std::initializer_list<u64> values) {
@@ -341,8 +344,8 @@ TEST_F(ShellLinkEncodingTest, AudioActivationAsyncOwnsCompletionAndInterfacesBot
                 EXPECT_EQ(count,2u);EXPECT_EQ(av[0],handler);EXPECT_EQ(av[1],pending);++callbacks;
                 args({pending,result_out,interface_out});
                 EXPECT_EQ(mgr_.audio_activation_get_result(m),com::S_OK);
-                EXPECT_EQ(memory_.read_u32(result_out).value_or(1),expected);
-                returned_client=m.read_ptr(interface_out).value_or(0);EXPECT_EQ(returned_client != 0,expected == 0);
+                EXPECT_EQ(memory_.read_u32(result_out).value_or(1),expected[scenario]);
+                returned_client=m.read_ptr(interface_out).value_or(0);EXPECT_EQ(returned_client != 0,expected[scenario] == com::S_OK);
                 return 0;
             }
             auto resolved=registry_.resolve_handler(fn);
@@ -368,7 +371,50 @@ TEST_F(ShellLinkEncodingTest, AudioActivationAsyncOwnsCompletionAndInterfacesBot
         auto dispatch=registry_.resolve_handler(worker);ASSERT_TRUE(dispatch.is_ok());
         args({pending});(*dispatch.value())(m);
         EXPECT_EQ(callbacks,1u);EXPECT_EQ(refs,1u);
-        if (returned_client) { args({returned_client});EXPECT_EQ(mgr_.audio_client_release(m),0u); }
+        if (returned_client) {
+            if (scenario == 5) {
+                const GuestAddr vtable = m.read_ptr(returned_client).value_or(0);
+                auto method = [&](unsigned slot, std::initializer_list<u64> values) -> u32 {
+                    const GuestAddr entry = m.read_ptr(vtable + slot * stride).value_or(0);
+                    auto fn = registry_.resolve_handler(entry);
+                    EXPECT_TRUE(fn.is_ok());
+                    if (fn.is_err()) return com::E_INVALIDARG;
+                    args(values);
+                    (*fn.value())(m);
+                    return static_cast<u32>(cpu_.gpr.rax);
+                };
+                const GuestAddr period_out = DATA_BASE + 0xa30;
+                ASSERT_EQ(method(19, {returned_client, interface_out, period_out}), com::S_OK);
+                const GuestAddr mix = m.read_ptr(interface_out).value_or(0);
+                ASSERT_NE(mix, 0u);
+                const u32 period = memory_.read_u32(period_out).value_or(0);
+                ASSERT_EQ(period, ComCoreManager::AUDIO_ENGINE_RATE / 100u);
+                ASSERT_EQ(method(18, {returned_client, mix, period_out, period_out + 4,
+                                      period_out + 8, period_out + 12}), com::S_OK);
+                for (unsigned offset : {0u, 4u, 8u, 12u})
+                    EXPECT_EQ(memory_.read_u32(period_out + offset).value_or(0), period);
+                EXPECT_EQ(method(20, {returned_client, 0, period + 1, mix, 0}), 0x88890020u);
+                EXPECT_EQ(method(20, {returned_client, 0, period, mix, 0}), com::S_OK);
+                EXPECT_EQ(method(4, {returned_client, period_out}), com::S_OK);
+                EXPECT_EQ(memory_.read_u32(period_out).value_or(0), period);
+                mgr_.co_task_mem_free_guest(mix);
+            }
+            if (scenario == 4) {
+                const GuestAddr base = m.read_ptr(returned_client).value_or(0);
+                for (unsigned slot : {15u, 16u, 17u}) {
+                    const auto address = m.read_ptr(base + slot * stride).value_or(0);
+                    EXPECT_TRUE(registry_.resolve_handler(address).is_ok());
+                }
+                write_guid(IID_ADDR, audio_iid);
+                args({returned_client,IID_ADDR,interface_out});
+                EXPECT_EQ(mgr_.audio_client_query_interface(m),com::S_OK);
+                EXPECT_EQ(m.read_ptr(interface_out).value_or(0),returned_client);
+                args({returned_client});
+                EXPECT_EQ(mgr_.audio_client_release(m),1u);
+            }
+            args({returned_client});
+            EXPECT_EQ(mgr_.audio_client_release(m),0u);
+        }
       }
     }
 }

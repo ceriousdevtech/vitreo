@@ -4,12 +4,12 @@
 ///
 /// Same shape as the D3D oracle: one guest byte stream, multiple hosts,
 /// compare a metric. The local comparison uses the host x86 runner (`x86_oracle_runner`).
-/// Native Windows is the MinGW PE over `ssh -T Windows` — no desktop
+/// Native Windows is the MinGW PE over `ssh -T Windows` -- no desktop
 /// session, unlike the D3D oracle.
 ///
 /// Dumped JIT blocks usually end in a Jcc/JMP. Those are stripped so the
 /// body can fall through into the host x86 runner epilogue. Blocks that still
-/// contain CALL/INT/unconditional JMP are skipped — they are not a
+/// contain CALL/INT/unconditional JMP are skipped -- they are not a
 /// comparable snippet.
 
 #pragma once

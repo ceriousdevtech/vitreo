@@ -113,7 +113,7 @@ TEST_F(DxgiManagerTest, EnumeratesPrimaryOutputAndReportsRealDescriptor) {
     cpu.gpr.rdx = 1;
     cpu.gpr.r8 = OUTPUT_ADDRESS;
     manager.impl_EnumOutputs(enumerate);
-    EXPECT_EQ(cpu.gpr.rax, dxgi::ERROR_NOT_FOUND);
+    EXPECT_EQ(cpu.gpr.rax, dxgi::DXGI_ERROR_NOT_FOUND);
     EXPECT_EQ(memory.read_u64(OUTPUT_ADDRESS).value(), 0u);
 }
 
@@ -176,7 +176,7 @@ TEST_F(DxgiManagerTest, OutputModeListSupportsCountFillAndMoreData) {
                                  PRIVATE_OUTPUT_ADDRESS).is_ok());
     ASSERT_TRUE(memory.write_u32(PRIVATE_OUTPUT_ADDRESS, 0xCCCCCCCCu).is_ok());
     manager.impl_OutputMethod(modes, 8);
-    EXPECT_EQ(cpu.gpr.rax, dxgi::ERROR_MORE_DATA);
+    EXPECT_EQ(cpu.gpr.rax, dxgi::DXGI_ERROR_MORE_DATA);
     EXPECT_EQ(memory.read_u32(PRIVATE_SIZE_ADDRESS).value(), 1u);
     EXPECT_NE(memory.read_u32(PRIVATE_OUTPUT_ADDRESS).value(), 0xCCCCCCCCu);
 
@@ -185,8 +185,12 @@ TEST_F(DxgiManagerTest, OutputModeListSupportsCountFillAndMoreData) {
     ASSERT_EQ(cpu.gpr.rax, dxgi::S_OK);
     EXPECT_EQ(memory.read_u32(PRIVATE_OUTPUT_ADDRESS).value(), 2560u);
     EXPECT_EQ(memory.read_u32(PRIVATE_OUTPUT_ADDRESS + 4).value(), 1440u);
-    EXPECT_EQ(memory.read_u32(PRIVATE_OUTPUT_ADDRESS + 8).value(), 120u);
+    // Every size is listed at 60 Hz and at the display's own 120 Hz.
+    EXPECT_EQ(memory.read_u32(PRIVATE_OUTPUT_ADDRESS + 8).value(), 60u);
     EXPECT_EQ(memory.read_u32(PRIVATE_OUTPUT_ADDRESS + 12).value(), 1u);
+    EXPECT_EQ(memory.read_u32(PRIVATE_OUTPUT_ADDRESS + 28).value(), 2560u);
+    EXPECT_EQ(memory.read_u32(PRIVATE_OUTPUT_ADDRESS + 28 + 8).value(), 120u);
+    EXPECT_EQ(memory.read_u32(PRIVATE_OUTPUT_ADDRESS + 28 + 12).value(), 1u);
     EXPECT_EQ(memory.read_u32(PRIVATE_OUTPUT_ADDRESS + 16).value(),
               DXGI_FORMAT_B8G8R8A8_UNORM);
     for (const usize slot : {8u, 19u}) {
@@ -221,6 +225,14 @@ TEST_F(DxgiManagerTest, OutputModeListSupportsCountFillAndMoreData) {
         ASSERT_EQ(cpu.gpr.rax, dxgi::S_OK);
         EXPECT_EQ(memory.read_u32(PRIVATE_OUTPUT_ADDRESS).value(), 1280u);
         EXPECT_EQ(memory.read_u32(PRIVATE_OUTPUT_ADDRESS + 4).value(), 720u);
+        // The rate asked for, or the display's own when it is left open.
+        for (const auto& [asked, given] : {std::pair{60u, 60u}, {120u, 120u}, {0u, 120u}}) {
+            ASSERT_TRUE(memory.write_u32(DESC_ADDRESS + 8, asked).is_ok());
+            ASSERT_TRUE(memory.write_u32(DESC_ADDRESS + 12, asked ? 1u : 0u).is_ok());
+            manager.impl_OutputMethod(modes, slot);
+            ASSERT_EQ(cpu.gpr.rax, dxgi::S_OK);
+            EXPECT_EQ(memory.read_u32(PRIVATE_OUTPUT_ADDRESS + 8).value(), given);
+        }
     }
 }
 

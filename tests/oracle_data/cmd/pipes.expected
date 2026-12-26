@@ -1,0 +1,16 @@
+#stdout 86
+got [hello] 
+el=0
+first [a ] 
+el=4
+x
+el=0
+el=5
+c
+z [ECHO is on.] 
+pipe
+amp
+
+#stderr 0
+
+#exit 0

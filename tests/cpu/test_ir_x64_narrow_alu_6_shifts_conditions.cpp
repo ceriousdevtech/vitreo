@@ -227,7 +227,7 @@ TEST_F(IrEmit64NarrowAlu, CmovccAtEveryConditionAndWidth) {
 // still leaves a 16-bit destination's upper bits alone.
 TEST_F(IrEmit64NarrowAlu, CmovNotTakenStillObeysTheDestinationWidth) {
     jit = std::make_unique<JitCompiler>(memory);
-    // cmp rcx,rcx (ZF=1, so CMOVNZ is NOT taken) ; cmovnz ecx, edx
+    // cmp rcx,rcx (ZF=1, so CMOVNZ is not taken) ; cmovnz ecx, edx
     auto* native = compile({0x48, 0x39, 0xC9, 0x0F, 0x45, 0xCA});
     ASSERT_NE(native, nullptr);
     auto state = seed();
@@ -311,7 +311,7 @@ TEST_F(IrEmit64NarrowAlu, FaultingAdcWriteBackPublishesThePrecedingFlags) {
 }
 
 // Shifts by CL. The count is a runtime value, so the zero-count rule -- a
-// masked count of zero modifies NO flags, not even ZF -- becomes a runtime
+// masked count of zero modifies no flags, not even ZF -- becomes a runtime
 // skip in the lowering. Each body is prefixed with `test rbx,rbx` so that
 // skip is observable: at CL==0 the TEST's flags must come out untouched.
 TEST_F(IrEmit64NarrowAlu, ShiftsByClIncludingTheZeroCountSkip) {

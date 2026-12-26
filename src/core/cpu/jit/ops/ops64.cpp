@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — Native ARM64 codegen for 64-bit (REX.W) x86 instructions.
+// Vitreo JIT -- Native ARM64 codegen for 64-bit (REX.W) x86 instructions.
 //
 // This is the per-opcode dispatch for 64-bit guests. Any opcode not
 // recognised here returns false so the caller can fall back to the
@@ -7,13 +7,14 @@
 
 #include "ops64_internal.hpp"
 #include "sse_internal.hpp"  // vex256_lane_split_allowed
+#include "core/cpu/jit/core_jit_switches.hpp"
 
 namespace vitreo::cpu::jit {
 
 // VEX.256 pure-move forms whose 256-bit lowering already exists in the switch
 // below (the `if (instr.prefixes.vex_l)` arms of the MOVDQA/MOVAPS load and
 // store cases). The generic VEX bridge below STRIPS vex_l before recursing,
-// so those arms are unreachable through it by construction — these opcodes
+// so those arms are unreachable through it by construction -- these opcodes
 // must bypass the bridge entirely and fall through to the switch with vex_l
 // still set. Pure moves have no vvvv operand and write both lanes outright,
 // so none of the bridge's merge / high-lane-zero prologue applies.
@@ -46,7 +47,7 @@ namespace {
 /// the 32-bit compilers back to the delegate. Kill switch for bisecting a
 /// regression in that routing.
 bool route32_disabled() {
-    static const bool off = (std::getenv("VITREO_JIT_NO_ROUTE64") != nullptr);
+    static const bool off = switches::core_jit::jit_no_route64.enabled();
     return off;
 }
 }  // namespace
@@ -61,191 +62,128 @@ bool route32_disabled() {
 void JitCompiler::finish_op64_block(u64 next_rip, bool is_last) {
     if (!is_last) return;
     emit_update_rip(next_rip);
-    emit_tail_link_or_exit(next_rip, m_flags.nzcv);
+    emit_tail_link_or_exit(next_rip);
 }
 
-bool JitCompiler::compile_64bit(const DecodedInstruction& instr,
-                                 u64 instr_rip, u64 next_rip,
-                                 bool is_last) {
-    // A VEX-encoded SSE instruction reuses the legacy SSE Opcode with
-    // prefixes.vex set, but it is NOT the legacy instruction: VEX.NDS makes it
-    // three-operand (dst := vvvv OP rm) and the 128-bit form ZEROES
-    // YMM[255:128] of the destination (Intel SDM Vol. 2, "VEX Encoding" /
-    // 2.3.5). Every SSE lowering in the switch below is the legacy
-    // two-operand, 128-bit-only form and leaves the upper lane alone.
-    // compile_sse carries the same bridge, but in a 64-bit block this
-    // function runs FIRST, so without this the x64 lowerings claimed VEX
-    // forms and silently left a stale high lane — which is exactly how
-    // `vpxor xmm,xmm,xmm` before an AVX2 `vpcmpeqb ymm` invents matches in
-    // bytes 16..31 of a strlen/memchr scan.
-    if (instr.prefixes.vex && ops::opcode_is_vex_sse_family(instr.opcode) &&
-        !vex256_move_lowered_natively(instr)) {
-        // 256-bit needs the high lane run a second time, the NDD shifts put
-        // the destination in vvvv, and VMOVSS/VMOVSD merge after the move:
-        // all three are interpreter-bridge-only shapes.
-        if (instr.prefixes.vex_l) return false;
-        if (ops::is_vex_ndd_shift_imm(instr.opcode)) return false;
-        if (instr.opcode == Opcode::MOVSS_XMM_XMMM32 ||
-            instr.opcode == Opcode::MOVSD_XMM_XMMM64) {
+// The VEX.128 SSE bridge of compile_64bit: runs a VEX-encoded legacy SSE
+// form through its legacy lowering with the merge copy and the YMM[255:128]
+// zero around it. Split out of compile_64bit; the guard stays at the call
+// site.
+bool JitCompiler::compile_vex_sse_bridge64(const DecodedInstruction& instr,
+                                           u64 instr_rip, u64 next_rip,
+                                           bool is_last) {
+    // 256-bit needs the high lane run a second time, the NDD shifts put
+    // the destination in vvvv, and VMOVSS/VMOVSD merge after the move:
+    // all three are interpreter-bridge-only shapes.
+    if (instr.prefixes.vex_l) return false;
+    if (ops::is_vex_ndd_shift_imm(instr.opcode)) return false;
+    if (instr.opcode == Opcode::MOVSS_XMM_XMMM32 ||
+        instr.opcode == Opcode::MOVSD_XMM_XMMM64) {
+        return false;
+    }
+
+    const bool xmm_dst = instr.operand_count > 0 &&
+                         instr.operands[0].type == OperandType::Reg128;
+    const u8 vvvv = instr.prefixes.vex_vvvv & 15;
+    u8 dst = 0;
+    u32 dhi_off = 0;
+    if (xmm_dst) {
+        dst = instr.operands[0].reg & 15;
+        dhi_off = ymm_high_u64_off(dst, 0);
+        if (!fits_ldr_q_offset(dhi_off)) return false;
+    }
+
+    const bool merge =
+        xmm_dst && ops::vex_sse_merges_vvvv(instr) && dst != vvvv;
+    if (merge) {
+        // A register source that is also the destination would be
+        // destroyed by the merge copy.
+        if (instr.operand_count > 1 &&
+            instr.operands[1].type == OperandType::Reg128 &&
+            (instr.operands[1].reg & 15) == dst) {
             return false;
         }
-
-        const bool xmm_dst = instr.operand_count > 0 &&
-                             instr.operands[0].type == OperandType::Reg128;
-        const u8 vvvv = instr.prefixes.vex_vvvv & 15;
-        u8 dst = 0;
-        u32 dhi_off = 0;
-        if (xmm_dst) {
-            dst = instr.operands[0].reg & 15;
-            dhi_off = ymm_high_u64_off(dst, 0);
-            if (!fits_ldr_q_offset(dhi_off)) return false;
+        if (!fits_ldr_q_offset(xmm_u64_off(dst, 0)) ||
+            !fits_ldr_q_offset(xmm_u64_off(vvvv, 0))) {
+            return false;
         }
+    }
 
-        const bool merge =
-            xmm_dst && ops::vex_sse_merges_vvvv(instr) && dst != vvvv;
+    DecodedInstruction legacy = instr;
+    legacy.prefixes.vex = false;
+    legacy.prefixes.vex_l = false;
+
+    int mem_index = -1;
+    for (u8 i = 0; i < instr.operand_count; ++i) {
+        if (is_memory_operand(instr.operands[i].type)) mem_index = i;
+    }
+    if (mem_index >= 0) {
+        // A faulting memory source commits nothing (Intel SDM Vol. 3A
+        // 6.5), so neither the merge copy nor the YMM[255:128] zero may
+        // precede the read; see compile_sse's bridge, which this mirrors.
+        // A merging form on the lane-split allowlist is left to that
+        // bridge: its lowering takes SRC1 from vvvv and needs no merge
+        // copy at all, so it is exact with no extra access.
+        // So is every form compile_sse lowers before its bridge (the
+        // VEX-direct set and the MIN/MAX family): they read SRC1 from
+        // vvvv themselves and need no probe.
+        if (merge && (vex256_lane_split_allowed(instr.opcode) ||
+                      sse_vex_lowered_directly(instr) ||
+                      sse_minmax_lowers_vex(instr.opcode))) {
+            return false;
+        }
+        usize mem_mark = m_code_buf.size();
         if (merge) {
-            // A register source that is also the destination would be
-            // destroyed by the merge copy.
-            if (instr.operand_count > 1 &&
-                instr.operands[1].type == OperandType::Reg128 &&
-                (instr.operands[1].reg & 15) == dst) {
+            if (!emit_vex_bridge_source_probe(instr, mem_index, next_rip)) {
                 return false;
             }
-            if (!fits_ldr_q_offset(xmm_u64_off(dst, 0)) ||
-                !fits_ldr_q_offset(xmm_u64_off(vvvv, 0))) {
-                return false;
-            }
-        }
-
-        DecodedInstruction legacy = instr;
-        legacy.prefixes.vex = false;
-        legacy.prefixes.vex_l = false;
-
-        int mem_index = -1;
-        for (u8 i = 0; i < instr.operand_count; ++i) {
-            if (is_memory_operand(instr.operands[i].type)) mem_index = i;
-        }
-        if (mem_index >= 0) {
-            // A faulting memory source commits nothing (Intel SDM Vol. 3A
-            // 6.5), so neither the merge copy nor the YMM[255:128] zero may
-            // precede the read; see compile_sse's bridge, which this mirrors.
-            // A merging form on the lane-split allowlist is left to that
-            // bridge: its lowering takes SRC1 from vvvv and needs no merge
-            // copy at all, so it is exact with no extra access.
-            // So is every form compile_sse lowers before its bridge (the
-            // VEX-direct set and the MIN/MAX family): they read SRC1 from
-            // vvvv themselves and need no probe.
-            if (merge && (vex256_lane_split_allowed(instr.opcode) ||
-                          sse_vex_lowered_directly(instr) ||
-                          sse_minmax_lowers_vex(instr.opcode))) {
-                return false;
-            }
-            usize mem_mark = m_code_buf.size();
-            if (merge) {
-                if (!emit_vex_bridge_source_probe(instr, mem_index, next_rip)) {
-                    return false;
-                }
-                // A decline below drops only the merge copy; the probe stays
-                // and compile_sse's bridge, tried next for this instruction,
-                // emits no second one (m_vex_bridge_source_proven).
-                mem_mark = m_code_buf.size();
-                emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, xmm_u64_off(vvvv, 0) >> 4));
-                emit(arm64::str_q_uoff(0, REG_CPU_STATE, xmm_u64_off(dst, 0) >> 4));
-            }
-            // Not the last instruction for the lowering: it emits no block
-            // exit, so the upper-half zero can follow the read.
-            if (!compile_64bit(legacy, instr_rip, next_rip, /*is_last=*/false)) {
-                m_code_buf.resize(mem_mark);
-                return false;
-            }
-            if (xmm_dst) {
-                emit(arm64::eor_v16b(5, 5, 5));
-                emit(arm64::str_q_uoff(5, REG_CPU_STATE, dhi_off >> 4));
-            }
-            finish_vector_block(next_rip, is_last);
-            return true;
-        }
-
-        // Both prologue steps run BEFORE the legacy lowering: on the block's
-        // last instruction that lowering emits the block exit, so anything
-        // appended after it is unreachable. Neither step can disturb it — the
-        // legacy lowerings read and write only the XMM half.
-        const usize mark = m_code_buf.size();
-        if (merge) {
+            // A decline below drops only the merge copy; the probe stays
+            // and compile_sse's bridge, tried next for this instruction,
+            // emits no second one (m_vex_bridge_source_proven).
+            mem_mark = m_code_buf.size();
             emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, xmm_u64_off(vvvv, 0) >> 4));
             emit(arm64::str_q_uoff(0, REG_CPU_STATE, xmm_u64_off(dst, 0) >> 4));
+        }
+        // Not the last instruction for the lowering: it emits no block
+        // exit, so the upper-half zero can follow the read.
+        if (!compile_64bit(legacy, instr_rip, next_rip, /*is_last=*/false)) {
+            m_code_buf.resize(mem_mark);
+            return false;
         }
         if (xmm_dst) {
             emit(arm64::eor_v16b(5, 5, 5));
             emit(arm64::str_q_uoff(5, REG_CPU_STATE, dhi_off >> 4));
         }
-        if (!compile_64bit(legacy, instr_rip, next_rip, is_last)) {
-            m_code_buf.resize(mark);
-            return false;
-        }
+        finish_vector_block(next_rip, is_last);
         return true;
     }
 
-    // ========================================================================
-    // SHL / SHR / SAR RM64 — 64-bit shifts.
-    //
-    // Lazy flag convention (FlagOp::Shl64 / Shr64 / Sar64):
-    //   flag_src = original value (full 64-bit)
-    //   flag_dst = result         (full 64-bit)
-    // Materialization reconstructs ZF/SF/PF from flag_dst. The count does not
-    // fit beside a 64-bit result, so CF (last bit shifted out; Intel SDM
-    // Vol. 2 SAL/SAR/SHL/SHR) is written via cf_overlay. Count==1 uses the
-    // Shl64_1 / Shr64_1 / Sar64_1 ops, which also define OF.
-    //
-    // x86 semantics: when count == 0, flags are unchanged. For IMM8 forms with
-    // a non-zero compile-time count, no branch is needed. For CL forms a CBZ
-    // guards the flag write.
-    // ========================================================================
-    // 64-bit shifts and rotates live in their own translation unit;
-    // nullopt means "not one of those".
-    if (auto sh = compile_shifts64(instr, next_rip, is_last);
-        sh.has_value()) {
-        return *sh;
+    // Both prologue steps run before the legacy lowering: on the block's
+    // last instruction that lowering emits the block exit, so anything
+    // appended after it is unreachable. Neither step can disturb it -- the
+    // legacy lowerings read and write only the XMM half.
+    const usize mark = m_code_buf.size();
+    if (merge) {
+        emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, xmm_u64_off(vvvv, 0) >> 4));
+        emit(arm64::str_q_uoff(0, REG_CPU_STATE, xmm_u64_off(dst, 0) >> 4));
     }
+    if (xmm_dst) {
+        emit(arm64::eor_v16b(5, 5, 5));
+        emit(arm64::str_q_uoff(5, REG_CPU_STATE, dhi_off >> 4));
+    }
+    if (!compile_64bit(legacy, instr_rip, next_rip, is_last)) {
+        m_code_buf.resize(mark);
+        return false;
+    }
+    return true;
+}
 
-    // The rest of the 64-bit opcode space, one family per ops/*64.cpp
-    // (ADR-0006 step 3; the arms are the old single switch's, verbatim). A
-    // family returns nullopt for an opcode outside it, false to decline,
-    // and true once its arm has run the end-of-block tail. Case labels are
-    // disjoint across families, so chain order is not observable.
-    if (auto r = compile_mov64(instr, next_rip, is_last); r.has_value())
-        return *r;
-    if (auto r = compile_bit_ops64(instr, next_rip, is_last); r.has_value())
-        return *r;
-    if (auto r = compile_narrow_alu64(instr, next_rip, is_last); r.has_value())
-        return *r;
-    if (auto r = compile_arithmetic64(instr, next_rip, is_last); r.has_value())
-        return *r;
-    if (auto r = compile_adc_sbb64(instr, next_rip, is_last); r.has_value())
-        return *r;
-    if (auto r = compile_compare64(instr, next_rip, is_last); r.has_value())
-        return *r;
-    if (auto r = compile_unary64(instr, next_rip, is_last); r.has_value())
-        return *r;
-    if (auto r = compile_stack64(instr, next_rip, is_last); r.has_value())
-        return *r;
-    if (auto r = compile_control64(instr, instr_rip, next_rip, is_last);
-        r.has_value())
-        return *r;
-    if (auto r = compile_flags64(instr, next_rip, is_last); r.has_value())
-        return *r;
-    if (auto r = compile_mul_div64(instr, instr_rip, next_rip, is_last);
-        r.has_value())
-        return *r;
-    if (auto r = compile_misc64(instr, next_rip, is_last); r.has_value())
-        return *r;
-    if (auto r = compile_string_ops64(instr, next_rip, is_last); r.has_value())
-        return *r;
-    if (auto r = compile_sse64(instr, next_rip, is_last); r.has_value())
-        return *r;
-    if (auto r = compile_sse_move64(instr, next_rip, is_last); r.has_value())
-        return *r;
-
+// The 8/16/32-bit forms compile_64bit forwards to the 32-bit compilers.
+// Split out of compile_64bit; every arm returns, and the tail after the
+// switch is the original's, kept as it was.
+bool JitCompiler::compile_route32_in_64bit(const DecodedInstruction& instr,
+                                           u64 instr_rip, u64 next_rip,
+                                           bool is_last) {
     switch (instr.opcode) {
 
     // ---- SHLD/SHRD with 32-bit operands, inside a 64-bit block -------------
@@ -324,6 +262,7 @@ bool JitCompiler::compile_64bit(const DecodedInstruction& instr,
     case Opcode::NEG_RM16:
     case Opcode::NEG_RM8:
     case Opcode::NOT_RM8:
+    case Opcode::NOT_RM16:
     case Opcode::OR_AX_IMM16:
     case Opcode::OR_R16_RM16:
     case Opcode::OR_RM16_IMM16:
@@ -530,6 +469,88 @@ bool JitCompiler::compile_64bit(const DecodedInstruction& instr,
 
     finish_op64_block(next_rip, is_last);
     return true;
+}
+
+bool JitCompiler::compile_64bit(const DecodedInstruction& instr,
+                                 u64 instr_rip, u64 next_rip,
+                                 bool is_last) {
+    // A VEX-encoded SSE instruction reuses the legacy SSE Opcode with
+    // prefixes.vex set, but it is not the legacy instruction: VEX.NDS makes it
+    // three-operand (dst := vvvv OP rm) and the 128-bit form ZEROES
+    // YMM[255:128] of the destination (Intel SDM Vol. 2, "VEX Encoding" /
+    // 2.3.5). Every SSE lowering in the switch below is the legacy
+    // two-operand, 128-bit-only form and leaves the upper lane alone.
+    // compile_sse carries the same bridge, but in a 64-bit block this
+    // function runs FIRST, so without this the x64 lowerings claimed VEX
+    // forms and silently left a stale high lane -- which is exactly how
+    // `vpxor xmm,xmm,xmm` before an AVX2 `vpcmpeqb ymm` invents matches in
+    // bytes 16..31 of a strlen/memchr scan.
+    if (instr.prefixes.vex && ops::opcode_is_vex_sse_family(instr.opcode) &&
+        !vex256_move_lowered_natively(instr)) {
+        return compile_vex_sse_bridge64(instr, instr_rip, next_rip, is_last);
+    }
+
+    // ========================================================================
+    // SHL / SHR / SAR RM64 -- 64-bit shifts.
+    //
+    // Lazy flag convention (FlagOp::Shl64 / Shr64 / Sar64):
+    //   flag_src = original value (full 64-bit)
+    //   flag_dst = result         (full 64-bit)
+    // Materialization reconstructs ZF/SF/PF from flag_dst. The count does not
+    // fit beside a 64-bit result, so CF (last bit shifted out; Intel SDM
+    // Vol. 2 SAL/SAR/SHL/SHR) is written via cf_overlay. Count==1 uses the
+    // Shl64_1 / Shr64_1 / Sar64_1 ops, which also define OF.
+    //
+    // x86 semantics: when count == 0, flags are unchanged. For IMM8 forms with
+    // a non-zero compile-time count, no branch is needed. For CL forms a CBZ
+    // guards the flag write.
+    // ========================================================================
+    // 64-bit shifts and rotates live in their own translation unit;
+    // nullopt means "not one of those".
+    if (auto sh = compile_shifts64(instr, next_rip, is_last);
+        sh.has_value()) {
+        return *sh;
+    }
+
+    // The rest of the 64-bit opcode space, one family per ops/*64.cpp
+    // (ADR-0006 step 3; the arms are the old single switch's, verbatim). A
+    // family returns nullopt for an opcode outside it, false to decline,
+    // and true once its arm has run the end-of-block tail. Case labels are
+    // disjoint across families, so chain order is not observable.
+    if (auto r = compile_mov64(instr, next_rip, is_last); r.has_value())
+        return *r;
+    if (auto r = compile_bit_ops64(instr, next_rip, is_last); r.has_value())
+        return *r;
+    if (auto r = compile_narrow_alu64(instr, next_rip, is_last); r.has_value())
+        return *r;
+    if (auto r = compile_arithmetic64(instr, next_rip, is_last); r.has_value())
+        return *r;
+    if (auto r = compile_adc_sbb64(instr, next_rip, is_last); r.has_value())
+        return *r;
+    if (auto r = compile_compare64(instr, next_rip, is_last); r.has_value())
+        return *r;
+    if (auto r = compile_unary64(instr, next_rip, is_last); r.has_value())
+        return *r;
+    if (auto r = compile_stack64(instr, next_rip, is_last); r.has_value())
+        return *r;
+    if (auto r = compile_control64(instr, instr_rip, next_rip, is_last);
+        r.has_value())
+        return *r;
+    if (auto r = compile_flags64(instr, next_rip, is_last); r.has_value())
+        return *r;
+    if (auto r = compile_mul_div64(instr, instr_rip, next_rip, is_last);
+        r.has_value())
+        return *r;
+    if (auto r = compile_misc64(instr, next_rip, is_last); r.has_value())
+        return *r;
+    if (auto r = compile_string_ops64(instr, next_rip, is_last); r.has_value())
+        return *r;
+    if (auto r = compile_sse64(instr, next_rip, is_last); r.has_value())
+        return *r;
+    if (auto r = compile_sse_move64(instr, next_rip, is_last); r.has_value())
+        return *r;
+
+    return compile_route32_in_64bit(instr, instr_rip, next_rip, is_last);
 }
 
 } // namespace vitreo::cpu::jit

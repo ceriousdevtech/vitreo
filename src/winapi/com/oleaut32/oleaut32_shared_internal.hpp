@@ -14,7 +14,7 @@
 #include <string>
 #include <unordered_map>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline oleaut32 {
 
 static constexpr u16 VT_BYREF  = 0x4000;
 static constexpr u16 VT_TYPEMASK = 0x0FFF;
@@ -35,4 +35,4 @@ inline void oa_log_first(const char* what) {
     std::fprintf(stderr, "[oleaut32] first call: %s\n", what);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::oleaut32

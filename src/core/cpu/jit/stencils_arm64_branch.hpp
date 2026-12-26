@@ -68,7 +68,7 @@ constexpr u32 cfinv() noexcept {
     return 0xD500401Fu;
 }
 
-/// Encode ARM64 RMIF Xn, #shift, #mask -- write ONLY the NZCV bits selected
+/// Encode ARM64 RMIF Xn, #shift, #mask -- write only the NZCV bits selected
 /// by `mask`, from the low four bits of ROR(Xn, shift):
 ///     N <- t<3>, Z <- t<2>, C <- t<1>, V <- t<0>
 /// Used to inject a 0/1 x86 CF held in a GPR into PSTATE.C without touching
@@ -141,7 +141,7 @@ constexpr u32 tbnz(u8 t, u64 bit, i64 offset_bytes) noexcept {
 
 /// One word that branches when bit `bit` of Xt is set: TBNZ while the target
 /// is within TBNZ's imm14 (+-32 KiB), CBNZ Xt (imm19, +-1 MiB) beyond it. The
-/// CBNZ branches on ANY set bit, so this is only for a test where "any bit"
+/// CBNZ branches on any set bit, so this is only for a test where "any bit"
 /// is a safe, conservative answer (a check byte whose every bit means "take
 /// the slow path"). The choice is made when the branch is patched, so the
 /// code around it is the same length either way.

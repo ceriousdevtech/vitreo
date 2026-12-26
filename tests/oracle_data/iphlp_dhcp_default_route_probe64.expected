@@ -1,0 +1,1 @@
+dhcp=1 lease=86400 valid=86400 preferred=86400 protocol=3 origin=0 metric=0 publish=0 immortal=1 autoconfigure=1 site_prefix=0

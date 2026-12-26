@@ -11,7 +11,7 @@
 //
 // A VEX form is three-operand (dst := vvvv OP rm) and zeroes YMM[255:128] of
 // the destination (Intel SDM Vol. 2, "VEX Encoding"). Lowering it as the
-// legacy `dst OP= rm` silently computes into the wrong register — which is how
+// legacy `dst OP= rm` silently computes into the wrong register -- which is how
 // BoringSSL's AVX SHA-256/GHASH paths produced wrong key material and every
 // in-guest TLS 1.3 handshake failed with bad_record_mac.
 // ---------------------------------------------------------------------------
@@ -59,7 +59,7 @@ TEST_F(JitParityTest, VexThreeOperandUsesVvvvNotDestination) {
 }
 
 TEST_F(JitParityTest, VexNddShiftImmediateWritesVvvv) {
-    // VEX.NDD.128.66.0F 73 /3 ib — VPSRLDQ xmm0, xmm1, 6. ModRM.reg is the
+    // VEX.NDD.128.66.0F 73 /3 ib -- VPSRLDQ xmm0, xmm1, 6. ModRM.reg is the
     // opcode extension, so the destination is vvvv (xmm0) and the source is
     // the r/m register (xmm1): the legacy in-place shift would rewrite xmm1
     // and never touch xmm0.
@@ -113,7 +113,7 @@ TEST_F(JitParityTest, Vex128ZeroesDestinationUpperLane) {
 //
 // JitCompiler::compile_vex256_lane_split runs the existing 128-bit lowering
 // twice -- once over sse.xmm[], once over avx.ymm_high[] -- for the
-// element-wise forms on its allowlist. It is driven from compile_sse, NOT from
+// element-wise forms on its allowlist. It is driven from compile_sse, not from
 // compile_64bit, so a 32-bit (compatibility mode) block gets the split too.
 // VEX.256 is architecturally legal in compatibility mode and BoringSSL emits
 // it from 32-bit code, so this is a live path for Battle.net/Chrome/Steam.
@@ -124,7 +124,7 @@ TEST_F(JitParityTest, Vex128ZeroesDestinationUpperLane) {
 // now diffs avx.ymm_high, so a stale or lane-blind high half is visible.
 // ---------------------------------------------------------------------------
 namespace {
-/// Distinct data in BOTH lanes, with the high lane deliberately not a function
+/// Distinct data in both lanes, with the high lane deliberately not a function
 /// of the low lane: a lowering that computes the low result twice, or that
 /// leaves YMM[255:128] untouched, must show up in the diff.
 void seed_ymm_lanes(CpuState& cpu) {
@@ -324,7 +324,7 @@ TEST_F(JitParityTest, Native32BitVex256MemorySource) {
 // lane-aware move, pass 1 rewrites the low lane and ymm[255:128] is left
 // STALE, silently.
 TEST_F(JitParityTest, Native32BitVex256MovdquWritesBothLanes) {
-    // c5 fe 6f c1 — vmovdqu ymm0, ymm1
+    // c5 fe 6f c1 -- vmovdqu ymm0, ymm1
     static const u8 kCode[] = {0xC5, 0xFE, 0x6F, 0xC1};
 
     auto setup = [](CpuState& cpu) {
@@ -597,4 +597,15 @@ TEST_F(JitParityTest, VectorStoreFaultsMatchInterpreterAndWindows) {
         SCOPED_TRACE(::testing::Message() << "boundary 0x" << std::hex << b);
         vitreo::cpu::test_simd_store::run_all_forms(env, b);
     }
+}
+
+// VPMOVMSKB r32, ymm (VEX.256.66.0F D7): one bit per byte MSB of both lanes,
+// a 32-bit mask (Intel SDM Vol. 2). 32-bit blocks lower it natively too.
+TEST_F(JitParityTest, Native32BitVpmovmskbYmm) {
+    check_native_parity({0xC5, 0xFD, 0xD7, 0xC1}, seed_xmm_pattern, false, true);
+}
+
+// VCVTDQ2PD ymm1, xmm2 (VEX.256.F3.0F E6): four int32 to four doubles.
+TEST_F(JitParityTest, Native32BitVcvtdq2pdYmm) {
+    check_native_parity({0xC5, 0xFE, 0xE6, 0xCA}, seed_xmm_pattern, false, true);
 }

@@ -7,6 +7,7 @@
 #include <core/memory/guest_memory.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/networking/urlmon/urlmon.hpp>
+#include <vitreo/com_iids.hpp>
 
 using namespace vitreo;
 using namespace vitreo::winapi;
@@ -17,16 +18,8 @@ constexpr u32 S_OK = 0;
 constexpr u32 E_NOINTERFACE = 0x80004002u;
 constexpr u32 E_POINTER = 0x80004003u;
 
-struct Guid {
-    u32 data1;
-    u16 data2;
-    u16 data3;
-    u8 data4[8];
-};
+using Guid = vitreo::Guid;
 
-constexpr Guid IID_IUNKNOWN{
-    0x00000000u, 0x0000u, 0x0000u,
-    {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 constexpr Guid IID_UNKNOWN{
     0x11223344u, 0x5566u, 0x7788u,
     {0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0x00}};
@@ -199,8 +192,8 @@ TEST_F(UrlmonTest, QueryInterfaceUnknownIid) {
     EXPECT_EQ(memory.read_u32(DATA_BASE + 0x200).value_or(0xDEADBEEFu), 0u);
 
     ASSERT_TRUE(memory.write_bytes(
-        DATA_BASE + 0x100, reinterpret_cast<const Byte*>(&IID_IUNKNOWN),
-        sizeof(IID_IUNKNOWN)).is_ok());
+        DATA_BASE + 0x100, reinterpret_cast<const Byte*>(&kIID_IUnknown),
+        sizeof(kIID_IUnknown)).is_ok());
     ASSERT_TRUE(memory.write_u32(DATA_BASE + 0x200, 0).is_ok());
     entry->handler(marshaler);
     EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), S_OK);
@@ -286,7 +279,7 @@ TEST_F(UrlmonX64Test, CreateWritesPointerSizedObject) {
 
 // CoInternetGetSession is refused (no URL binding engine to honour a
 // session's registrations): E_NOTIMPL with the out pointer cleared, for any
-// dwSessionMode / dwReserved (Windows ignores both — propsheet_theme_session_
+// dwSessionMode / dwReserved (Windows ignores both -- propsheet_theme_session_
 // probe session_mode1 / session_reserved1), E_POINTER for a NULL out pointer.
 TEST_F(UrlmonTest, CoInternetGetSessionRefusedAndClearsOutX86) {
     auto* entry = find_export("CoInternetGetSession");

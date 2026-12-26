@@ -4,6 +4,7 @@
 
 #include "winapi/msvcrt/text/crt_locale.hpp"
 #include "winapi/msvcrt/memory/crt_memory.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "core/memory/guest_memory.hpp"
 
@@ -13,7 +14,7 @@
 #include <cstring>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 namespace {
 
@@ -227,62 +228,70 @@ GuestAddr CrtLocaleManager::allocate_months(bool wide) {
     return allocate_ascii_time_string(C_LOCALE_MONTHS, wide);
 }
 
-DllExports create_crt_locale_thunks(CrtLocaleManager& mgr) {
-    DllExports exports;
-    exports.entries.reserve(14);
+namespace {
 
-    exports.entries.push_back({"_lock_locales", 0, [&mgr](Marshaler&) {
+void msvcrt_lock_locales(Marshaler&, CrtLocaleManager& mgr) {
         mgr.lock();
-    }});
-    exports.entries.push_back({"_unlock_locales", 0, [&mgr](Marshaler&) {
+}
+
+void msvcrt_unlock_locales(Marshaler&, CrtLocaleManager& mgr) {
         mgr.unlock();
-    }});
-    exports.entries.push_back({"__pctype_func", 0, [&mgr](Marshaler& m) {
+}
+
+void msvcrt_pctype_func(Marshaler& m, CrtLocaleManager& mgr) {
         m.set_return(mgr.valid() ? mgr.pctype_addr() : 0);
-    }});
-    exports.entries.push_back({"___lc_codepage_func", 0, [](Marshaler& m) {
+}
+
+void msvcrt_lc_codepage_func(Marshaler& m) {
         m.set_return(CrtLocaleManager::code_page());
-    }});
-    exports.entries.push_back({"___lc_collate_cp_func", 0, [](Marshaler& m) {
+}
+
+void msvcrt_lc_collate_cp_func(Marshaler& m) {
         m.set_return(CrtLocaleManager::collate_code_page());
-    }});
-    exports.entries.push_back({"___mb_cur_max_func", 0, [](Marshaler& m) {
+}
+
+void msvcrt_mb_cur_max_func(Marshaler& m) {
         m.set_return(CrtLocaleManager::multibyte_max());
-    }});
-    exports.entries.push_back({"___lc_locale_name_func", 0,
-        [&mgr](Marshaler& m) {
+}
+
+void msvcrt_lc_locale_name_func(Marshaler& m, CrtLocaleManager& mgr) {
             m.set_return(mgr.valid()
                 ? mgr.locale_names_addr(m.cpu_is_64bit())
                 : 0);
-        }});
-    exports.entries.push_back({"localeconv", 0, [&mgr](Marshaler& m) {
+}
+
+void msvcrt_localeconv(Marshaler& m, CrtLocaleManager& mgr) {
         m.set_return(mgr.valid()
             ? mgr.locale_conventions_addr(m.cpu_is_64bit())
             : 0);
-    }});
-    // int __initialize_lconv_for_unsigned_char(void)
-    // Called from _initterm_e by images built with /J; 0 means success.
-    exports.entries.push_back({"__initialize_lconv_for_unsigned_char", 0,
-        [&mgr](Marshaler& m) {
-            m.set_return(mgr.initialize_lconv_for_unsigned_char() ? 0u : 1u);
-        }});
-    exports.entries.push_back({"_Getdays", 0, [&mgr](Marshaler& m) {
-        m.set_return(mgr.allocate_days(false));
-    }});
-    exports.entries.push_back({"_Getmonths", 0, [&mgr](Marshaler& m) {
-        m.set_return(mgr.allocate_months(false));
-    }});
-    exports.entries.push_back({"_W_Getdays", 0, [&mgr](Marshaler& m) {
-        m.set_return(mgr.allocate_days(true));
-    }});
-    exports.entries.push_back({"_W_Getmonths", 0, [&mgr](Marshaler& m) {
-        m.set_return(mgr.allocate_months(true));
-    }});
+}
 
-    // int _setmbcp(int codepage)
-    // Stores the multibyte code page; common values 0, -2, 65001, 1252.
-    // Returns 0 on success, -1 on an unrecognized code page.
-    exports.entries.push_back({"_setmbcp", 0, [](Marshaler& m) {
+// int __initialize_lconv_for_unsigned_char(void)
+// Called from _initterm_e by images built with /J; 0 means success.
+void msvcrt_initialize_lconv_for_unsigned_char(Marshaler& m, CrtLocaleManager& mgr) {
+            m.set_return(mgr.initialize_lconv_for_unsigned_char() ? 0u : 1u);
+}
+
+void msvcrt_Getdays(Marshaler& m, CrtLocaleManager& mgr) {
+        m.set_return(mgr.allocate_days(false));
+}
+
+void msvcrt_Getmonths(Marshaler& m, CrtLocaleManager& mgr) {
+        m.set_return(mgr.allocate_months(false));
+}
+
+void msvcrt_W_Getdays(Marshaler& m, CrtLocaleManager& mgr) {
+        m.set_return(mgr.allocate_days(true));
+}
+
+void msvcrt_W_Getmonths(Marshaler& m, CrtLocaleManager& mgr) {
+        m.set_return(mgr.allocate_months(true));
+}
+
+// int _setmbcp(int codepage)
+// Stores the multibyte code page; common values 0, -2, 65001, 1252.
+// Returns 0 on success, -1 on an unrecognized code page.
+void msvcrt_setmbcp(Marshaler& m) {
         static int s_mbcp = 0;
         const auto codepage = static_cast<i32>(m.arg(0));
         switch (codepage) {
@@ -305,9 +314,32 @@ DllExports create_crt_locale_thunks(CrtLocaleManager& mgr) {
             m.set_return(static_cast<u32>(-1));
             return;
         }
-    }});
+}
 
+constexpr ExportRow<CrtLocaleManager> kCrtLocaleExports[] = {
+    row<CrtLocaleManager, msvcrt_lock_locales>("_lock_locales", 0, 0),
+    row<CrtLocaleManager, msvcrt_unlock_locales>("_unlock_locales", 0, 0),
+    row<CrtLocaleManager, msvcrt_pctype_func>("__pctype_func", 0, 0),
+    row<CrtLocaleManager, msvcrt_lc_codepage_func>("___lc_codepage_func", 0, 0),
+    row<CrtLocaleManager, msvcrt_lc_collate_cp_func>("___lc_collate_cp_func", 0, 0),
+    row<CrtLocaleManager, msvcrt_mb_cur_max_func>("___mb_cur_max_func", 0, 0),
+    row<CrtLocaleManager, msvcrt_lc_locale_name_func>("___lc_locale_name_func", 0, 0),
+    row<CrtLocaleManager, msvcrt_localeconv>("localeconv", 0, 0),
+    row<CrtLocaleManager, msvcrt_initialize_lconv_for_unsigned_char>("__initialize_lconv_for_unsigned_char", 0, 0),
+    row<CrtLocaleManager, msvcrt_Getdays>("_Getdays", 0, 0),
+    row<CrtLocaleManager, msvcrt_Getmonths>("_Getmonths", 0, 0),
+    row<CrtLocaleManager, msvcrt_W_Getdays>("_W_Getdays", 0, 0),
+    row<CrtLocaleManager, msvcrt_W_Getmonths>("_W_Getmonths", 0, 0),
+    row<CrtLocaleManager, msvcrt_setmbcp>("_setmbcp", 0, 0),
+};
+
+}  // namespace
+
+DllExports create_crt_locale_thunks(CrtLocaleManager& mgr) {
+    DllExports exports;
+    exports.entries.reserve(14);
+    append_rows(exports, kCrtLocaleExports, mgr);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

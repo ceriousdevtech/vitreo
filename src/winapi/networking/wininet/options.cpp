@@ -1,22 +1,20 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-/// @file wininet.cpp
-/// @brief wininet.dll — WinINet implementation with NSURLSession delegation
+/// @file options.cpp
+/// @brief wininet.dll InternetSetOption / InternetQueryOption (A and W).
+///
+/// Settings that this runtime does not apply to the transport are not
+/// accepted.
 
 #include "wininet.hpp"
 #include "winapi/networking/winhttp/http_bridge.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <mutex>
 
-/// @file options.cpp
-/// @brief Options
-///
-/// Closed cut from wininet.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline wininet {
 
 #include "winapi/networking/winhttp/http_auth_constants.inc"
 
@@ -46,19 +44,35 @@ void WinInetManager::internet_set_option_w(Marshaler& m) {
         m.set_return(0);
         return;
     }
-    if (option == http_contract::INTERNET_OPTION_CONNECT_TIMEOUT ||
-        option == http_contract::INTERNET_OPTION_SEND_TIMEOUT ||
-        option == http_contract::INTERNET_OPTION_RECEIVE_TIMEOUT) {
-        if (m.arg_ptr(2) == 0) {
+    // The timeout options (wininet_canon_status_probe "set"/"query" rows):
+    // a NULL buffer is ERROR_INVALID_PARAMETER, a length other than a DWORD
+    // ERROR_INTERNET_BAD_OPTION_LENGTH; a NULL handle sets the process
+    // default that later sessions start from; a handle's value is copied to
+    // the handles created from it (a later change to the parent does not
+    // reach them); CONNECT_TIMEOUT 0 is accepted and leaves the value.
+    if (Timeouts{}.slot(option) != nullptr) {
+        const GuestAddr buffer = m.arg_ptr(2);
+        if (buffer == 0) {
             set_last_error(error_codes::ERROR_INVALID_PARAMETER);
             m.set_return(0);
             return;
         }
         if (static_cast<u32>(m.arg(3)) != sizeof(u32)) {
-            set_last_error(http_contract::ERROR_INTERNET_BAD_OPTION_LENGTH /* ERROR_INTERNET_BAD_OPTION_LENGTH */);
+            set_last_error(http_contract::ERROR_INTERNET_BAD_OPTION_LENGTH);
             m.set_return(0);
             return;
         }
+        const auto value = m.read_u32(buffer);
+        if (value.is_err()) {
+            set_last_error(error_codes::ERROR_NOACCESS);
+            m.set_return(0);
+            return;
+        }
+        std::lock_guard guard(m_mutex);
+        if (!(option == http_contract::INTERNET_OPTION_CONNECT_TIMEOUT && value.value() == 0))
+            *timeouts_for(static_cast<u32>(handle)).slot(option) = value.value();
+        m.set_return(1);
+        return;
     }
     static std::mutex lock;
     static std::set<u32> reported;
@@ -94,7 +108,7 @@ static const char* inet_option_name(u32 opt) {
 }
 
 /// Helper: write a u32 option value to guest buffer with size check
-static bool write_u32_option(Marshaler& m, GuestAddr buf_addr, GuestAddr len_ptr,
+[[maybe_unused]] static bool write_u32_option(Marshaler& m, GuestAddr buf_addr, GuestAddr len_ptr,
                               u32 value, u32 option, const char* tag) {
     if (!buf_addr) {
         if (len_ptr) (void)m.write_u32(len_ptr, 4);
@@ -115,6 +129,23 @@ static bool write_u32_option(Marshaler& m, GuestAddr buf_addr, GuestAddr len_ptr
     return true;
 }
 
+
+// The timeout options (INTERNET_OPTION_CONNECT_TIMEOUT .. _DATA_RECEIVE_TIMEOUT)
+// for the A and W entry points: the handle's value (a NULL handle's is the
+// process default); a NULL buffer or one shorter than a DWORD is
+// ERROR_INSUFFICIENT_BUFFER with the DWORD size reported. Returns true when
+// @p option is one of them.
+static bool WinInetManager_query_timeout(Marshaler& m, u32 option, WinInetManager::Timeouts* timeouts) {
+    if (WinInetManager::Timeouts{}.slot(option) == nullptr) return false;
+    if (timeouts == nullptr) {
+        set_last_error(error_codes::ERROR_INVALID_HANDLE);
+        m.set_return(0);
+        return true;
+    }
+    const u32 value = *timeouts->slot(option);
+    if (write_u32_option(m, m.arg_ptr(2), m.arg_ptr(3), value, option, "InternetQueryOption")) m.set_return(1);
+    return true;
+}
 
 // Handle-scoped string/value options shared by the A and W entry points.
 // Returns true when @p option was answered.
@@ -188,6 +219,11 @@ void WinInetManager::internet_query_option_a(Marshaler& m) {
             agent = agent_for(handle);
         }
         if (query_handle_option(m, option, false, known_request, url, agent, known, context)) return;
+        std::lock_guard lock(m_mutex);
+        const u64 raw = m.arg(0);
+        Timeouts* timeouts = raw == 0 ? &m_default_timeouts
+                             : (raw <= 0xFFFFFFFFull && is_known_handle(handle)) ? &timeouts_for(handle) : nullptr;
+        if (WinInetManager_query_timeout(m, option, timeouts)) return;
     }
 
     switch (option) {
@@ -243,27 +279,6 @@ void WinInetManager::internet_query_option_a(Marshaler& m) {
         m.set_return(1);
         return;
     }
-    case INTERNET_OPTION_CONNECT_TIMEOUT: {
-        if (write_u32_option(m, buf_addr, len_ptr, 60000, option, "InternetQueryOptionA")) {
-            VITREO_TRACE("[wininet] InternetQueryOptionA(CONNECT_TIMEOUT) -> TRUE\n");
-            m.set_return(1);
-        }
-        return;
-    }
-    case INTERNET_OPTION_SEND_TIMEOUT: {
-        if (write_u32_option(m, buf_addr, len_ptr, 30000, option, "InternetQueryOptionA")) {
-            VITREO_TRACE("[wininet] InternetQueryOptionA(SEND_TIMEOUT) -> TRUE\n");
-            m.set_return(1);
-        }
-        return;
-    }
-    case INTERNET_OPTION_RECEIVE_TIMEOUT: {
-        if (write_u32_option(m, buf_addr, len_ptr, 30000, option, "InternetQueryOptionA")) {
-            VITREO_TRACE("[wininet] InternetQueryOptionA(RECEIVE_TIMEOUT) -> TRUE\n");
-            m.set_return(1);
-        }
-        return;
-    }
     case INTERNET_OPTION_HANDLE_TYPE: {
         // Default: INTERNET_HANDLE_TYPE_INTERNET = 1
         if (write_u32_option(m, buf_addr, len_ptr, 1, option, "InternetQueryOptionA")) {
@@ -307,6 +322,11 @@ void WinInetManager::internet_query_option_w(Marshaler& m) {
             agent = agent_for(handle);
         }
         if (query_handle_option(m, option, true, known_request, url, agent, known, context)) return;
+        std::lock_guard lock(m_mutex);
+        const u64 raw = m.arg(0);
+        Timeouts* timeouts = raw == 0 ? &m_default_timeouts
+                             : (raw <= 0xFFFFFFFFull && is_known_handle(handle)) ? &timeouts_for(handle) : nullptr;
+        if (WinInetManager_query_timeout(m, option, timeouts)) return;
     }
 
     switch (option) {
@@ -361,27 +381,6 @@ void WinInetManager::internet_query_option_w(Marshaler& m) {
         m.set_return(1);
         return;
     }
-    case INTERNET_OPTION_CONNECT_TIMEOUT: {
-        if (write_u32_option(m, buf_addr, len_ptr, 60000, option, "InternetQueryOptionW")) {
-            VITREO_TRACE("[wininet] InternetQueryOptionW(CONNECT_TIMEOUT) -> TRUE\n");
-            m.set_return(1);
-        }
-        return;
-    }
-    case INTERNET_OPTION_SEND_TIMEOUT: {
-        if (write_u32_option(m, buf_addr, len_ptr, 30000, option, "InternetQueryOptionW")) {
-            VITREO_TRACE("[wininet] InternetQueryOptionW(SEND_TIMEOUT) -> TRUE\n");
-            m.set_return(1);
-        }
-        return;
-    }
-    case INTERNET_OPTION_RECEIVE_TIMEOUT: {
-        if (write_u32_option(m, buf_addr, len_ptr, 30000, option, "InternetQueryOptionW")) {
-            VITREO_TRACE("[wininet] InternetQueryOptionW(RECEIVE_TIMEOUT) -> TRUE\n");
-            m.set_return(1);
-        }
-        return;
-    }
     case INTERNET_OPTION_HANDLE_TYPE: {
         if (write_u32_option(m, buf_addr, len_ptr, 1, option, "InternetQueryOptionW")) {
             VITREO_TRACE("[wininet] InternetQueryOptionW(HANDLE_TYPE) -> TRUE\n");
@@ -402,4 +401,4 @@ void WinInetManager::internet_query_option_w(Marshaler& m) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::wininet

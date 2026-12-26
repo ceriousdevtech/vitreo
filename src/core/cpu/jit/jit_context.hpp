@@ -16,6 +16,7 @@
 /// Splitting it would put a static_assert in a different file from the field
 /// it constrains, which is the failure mode the split was made to avoid.
 
+#include "core/cpu/jit/jit_host_helpers.hpp"
 #include <core/cpu/jit/jit_block.hpp>
 #include <core/cpu/jit/ir/ir_spill_frame.hpp>
 #include <core/memory/guest_memory.hpp>
@@ -73,6 +74,19 @@ inline constexpr u32 kInChainSlotShift = 4;
 /// Context struct passed to JIT code via pinned register (X20).
 /// Contains helper function pointers for operations that can't be
 /// done purely in JIT code (memory access through sparse regions, etc.).
+/// The installed-SSE-environment key when there is none to borrow: above
+/// every 32-bit MXCSR, so the block-entry compare always takes the install arm.
+inline constexpr u64 kNoInstalledSseKey = ~u64{0};
+/// MXCSR bits the host SSE environment depends on: DAZ (6), RC (14:13),
+/// FTZ (15). Exception masks and sticky flags do not change FPCR.
+inline constexpr u32 kSseEnvControlBits = 0xE040u;
+/// Whether an installed-SSE key (math::installed_sse_environment_key) can
+/// serve guest `mxcsr`: a valid key with the same control bits.
+[[nodiscard]] constexpr bool sse_key_serves(u64 key, u32 mxcsr) noexcept {
+    return key <= 0xFFFFFFFFull &&
+           ((static_cast<u32>(key) ^ mxcsr) & kSseEnvControlBits) == 0;
+}
+
 struct JitContext {
     struct Read16DiagRegion {
         u64 base{0};
@@ -101,7 +115,7 @@ struct JitContext {
     u32 region_end{0};     // Guest end (exclusive) of cached region
     u8* region_host_base{nullptr};  // Host pointer at region_base offset
 
-    // Second cached region — updated by slow-path helpers on miss.
+    // Second cached region -- updated by slow-path helpers on miss.
     // Covers the most recently accessed non-stack region (.rdata, .data, heap, etc.)
     u32 region2_base{0};
     u32 region2_end{0};
@@ -163,14 +177,14 @@ struct JitContext {
     void (*repe_cmpsb)(CpuState*, GuestMemory*);  // 272 (REP/REPE CMPSB → memcmp)
     void (*repne_scasb)(CpuState*, GuestMemory*); // 280 (REPNE SCASB → strlen)
 
-    // Stage B1: pointer to BlockCache::m_l1[0] — used by the JIT-emitted
+    // Stage B1: pointer to BlockCache::m_l1[0] -- used by the JIT-emitted
     // inline block-link tail to re-enter compiled code without returning
     // to the C++ dispatcher.  nullptr disables the inline lookup at
     // runtime (so a per-thread BlockCache that hasn't been wired in is
-    // safe — the codegen still falls through to the standard epilogue).
+    // safe -- the codegen still falls through to the standard epilogue).
     void** block_cache_l1{nullptr}; // 288
 
-    // Cached stack region — populated lazily on the first block-entry
+    // Cached stack region -- populated lazily on the first block-entry
     // miss after a generation bump.  Avoids calling
     // get_region_info_cached() (and thus a TLS-protected TLB probe) on
     // every block enter where SP fell out of region2.  Invalidated when
@@ -182,13 +196,9 @@ struct JitContext {
     u8* stack_region_host_base{nullptr};
     u64 stack_region_gen{static_cast<u64>(-1)};
 
-    // 320: Specialized condition-evaluation helpers — one per x86 cc value
-    // (0x0..0xF). Each helper materializes lazy flags and returns the result
-    // of the corresponding cc test. Specializing eliminates both the
-    // cond_code argument setup (movz_w(1, cond)) at every call site and the
-    // 16-way switch dispatch inside the generic helper, which dominates
-    // mid-extraction CPU.
-    u32 (*cond_fns[16])(CpuState*); // 320..447 (16 * 8 bytes)
+    // 320..447: this thread's stack window. Here because the block entry test
+    // reads its bounds with one LDP, which reaches 504 bytes.
+    StackWindow stack_window{};
 
     // Inline *store* fast-path regions. Deliberately a separate pair from
     // region/region2 above, which back inline loads.
@@ -207,8 +217,8 @@ struct JitContext {
     // which keeps the emitted sequence the same shape as the load path (two
     // bounds checks, no extra branch) and makes the safety argument a
     // property of the publisher rather than of the generated instructions.
-    // Anything not covered — read-only pages, code-bearing regions, unmapped
-    // addresses — simply misses and falls back to the write helper, which
+    // Anything not covered -- read-only pages, code-bearing regions, unmapped
+    // addresses -- simply misses and falls back to the write helper, which
     // remains the semantic reference.
     //
     // Both slots are retracted when GuestMemory::generation() changes (map /
@@ -222,13 +232,13 @@ struct JitContext {
     u8* wregion2_host_base{nullptr};  // 472
 
     // Linear (guest-base) memory model. When non-null, a 32-bit guest access is
-    // host_base + zext(guest_addr) in one UXTW instruction — no bounds check;
+    // host_base + zext(guest_addr) in one UXTW instruction -- no bounds check;
     // bad accesses fault into the recoverable handler (linear_fault.*). Set by
     // execute() from GuestMemory::linear_base(). Read from JIT-emitted asm, so
-    // it needs a JIT_CTX_OFF_ constant — keep it at a fixed offset (480).
+    // it needs a JIT_CTX_OFF_ constant -- keep it at a fixed offset (480).
     u8* linear_base{nullptr};              // 480
 
-    // Compiled-code span [code_span_lo, code_span_hi) — first cheap reject.
+    // Compiled-code span [code_span_lo, code_span_hi) -- first cheap reject.
     // Published from GuestMemory (process-wide). Linear stores outside the
     // span skip the page-map probe. A process-wide [min,max) often covers a
     // heap between two images; those stores then take the 2 MiB chunk
@@ -247,7 +257,7 @@ struct JitContext {
     u32 (*zero_fill_loop)(CpuState*, GuestMemory*, u32, u32, u32, u32)
         {nullptr}; // 504
 
-    // 512: fast delegate — execute one *pre-decoded* instruction, skipping the
+    // 512: fast delegate -- execute one *pre-decoded* instruction, skipping the
     // fetch+decode that interpret_step repeats every execution. The JIT bakes a
     // stable pointer to the block's own DecodedInstruction (owned by the block
     // cache, freed together with the compiled code) plus the instruction rip.
@@ -300,9 +310,9 @@ struct JitContext {
     void (*fpu_pop)(CpuState*){nullptr};     // 688
 
     // Retired with the read pair above, and kept for the same reason. The
-    // publish-time invariant it carried — writable, non-executable and free of
+    // publish-time invariant it carried -- writable, non-executable and free of
     // compiled code, so emitted stores need neither a permission test nor an
-    // SMC notification — now belongs to x64_wslots.
+    // SMC notification -- now belongs to x64_wslots.
     u64 x64_wregion_base{0};             // 696
     u64 x64_wregion_end{0};              // 704
     u8* x64_wregion_host_base{nullptr};  // 712
@@ -324,8 +334,8 @@ struct JitContext {
     void (*repe_scasb)(CpuState*, GuestMemory*){nullptr};   // 792
     void (*repne_cmpsb)(CpuState*, GuestMemory*){nullptr};  // 800
 
-    // PDEP / PEXT have no ARM64 equivalent — there is no bit-gather or
-    // bit-scatter instruction — so a helper call is the correct lowering
+    // PDEP / PEXT have no ARM64 equivalent -- there is no bit-gather or
+    // bit-scatter instruction -- so a helper call is the correct lowering
     // rather than an open-coded loop in generated code.
     u64 (*pdep64)(u64 src, u64 mask){nullptr};  // 808
     u64 (*pext64)(u64 src, u64 mask){nullptr};  // 816
@@ -340,7 +350,7 @@ struct JitContext {
     // publishing wregion2. Not accessed from JIT-emitted asm.
     BlockCache* block_cache{nullptr};
 
-    // Current CPU state — set by JitCompiler::execute() so slow-path helpers
+    // Current CPU state -- set by JitCompiler::execute() so slow-path helpers
     // can raise pending exceptions (e.g. STATUS_ACCESS_VIOLATION on unmapped
     // memory access). Not accessed from JIT-emitted asm, so no JIT_CTX_OFF_
     // constant is needed.
@@ -371,7 +381,7 @@ struct JitContext {
     // this insertion, and every field from here on is addressed through
     // offsetof() within ldr/str_w imm12 range.
     //
-    // These are ONLY touched when jit_exit_stats_enabled() was true at block
+    // These are only touched when jit_exit_stats_enabled() was true at block
     // compile time (see stage_b1_inline_block_link.cpp); otherwise they stay
     // zero and no generated instruction references them.
 
@@ -419,6 +429,9 @@ struct JitContext {
     /// cost. Owned by JitCompiler; see X64_SLOT_COUNT.
     X64MemSlot* x64_rslots{nullptr};
     X64MemSlot* x64_wslots{nullptr};
+    /// Marked by whoever fills an entry of the table of the same name.
+    X64SlotUse* x64_rslots_used{nullptr};
+    X64SlotUse* x64_wslots_used{nullptr};
 
     /// 1 byte per 4 KiB guest page; non-zero iff any JIT cache associated
     /// with this GuestMemory has compiled code there. Linear stores must use
@@ -430,7 +443,7 @@ struct JitContext {
     u32* code_chunk_pages{nullptr};
 
     /// Process-wide direct-link generation, published at execute() so a
-    /// patched BR can refuse a jump after SMC or arena reclaim. Appended —
+    /// patched BR can refuse a jump after SMC or arena reclaim. Appended --
     /// not read by older fixed JIT_CTX_OFF_* constants.
     u32 link_generation{0};
 
@@ -466,7 +479,7 @@ struct JitContext {
     /// API thunk region [lo, hi). Never JIT-compiled; linked-tail indirect
     /// CALL/JMP skips L1 when the target is clearly inside. Empty when
     /// hi == 0 (or hi == lo). Set via JitCompiler::set_thunk_region().
-    /// Appended — not read by older fixed JIT_CTX_OFF_* constants.
+    /// Appended -- not read by older fixed JIT_CTX_OFF_* constants.
     u64 thunk_region_lo{0};
     u64 thunk_region_hi{0};
 
@@ -531,9 +544,9 @@ struct JitContext {
     void* raise_exit{nullptr};
 
     /// Unused: held the scalar linear64 hot guards of the opt-in
-    /// VITREO_JIT_LINEAR64_HOT_HELPER mode, removed 2026-10-11. Kept, never
-    /// written, so every later field keeps the JitContext offset that emitted
-    /// code bakes in.
+    /// VITREO_JIT_LINEAR64_HOT_HELPER mode, removed. Kept, never written, so
+    /// every later field keeps the JitContext offset that emitted code bakes
+    /// in.
     void* linear64_hot_mem[8]{};
 
     /// Shared Continue epilogue tail (pop dispatcher LR, MOVZ W0, RET).
@@ -562,9 +575,19 @@ struct JitContext {
     std::atomic<u32>* lock_reader_active{nullptr};
     const std::atomic<u32>* lock_prefix_writers{nullptr};
 
-    /// Borrowed from core/math on the thread entering execute(). Null disables
-    /// the optional SSE environment guard without changing compiled code.
-    const u64* installed_sse_environment{nullptr};
+    /// Borrowed from core/math on the thread entering execute(). Never null:
+    /// with the optional SSE environment guard off it points at
+    /// kNoInstalledSseKey, which no MXCSR equals, so every SSE block entry
+    /// installs -- without changing compiled code, and without the entry
+    /// check needing a null test (VITREO_JIT_SSE_KEY_SHORT).
+    const u64* installed_sse_environment{&kNoInstalledSseKey};
+
+    /// Nonzero when the installed host SSE environment may not match
+    /// CpuState MXCSR's control bits (kSseEnvControlBits). execute() computes
+    /// it before entering the chain and binds it in core/math
+    /// (sse_dirty_binding), which sets it on every FPCR change and every new
+    /// MXCSR; jit_sse_apply_rounding clears it.
+    u32 sse_env_dirty{1};
 
     /// GuestMemory::linear_subpage_map(): per mixed host page, which 4 KiB
     /// guest pages are readable (bits 0-3) and writable (bits 4-7). Read by
@@ -593,17 +616,18 @@ struct JitContext {
     /// NZCV; preserves the pins and X14/X15.
     void* capture_cf_stub{nullptr};
 
-    /// GuestMemory::linear_jit_view_base(): the alias of guest address 0 in
-    /// the protection-ENFORCING view of the reservation, or null. Under
-    /// JitConfig::linear64_jit_view an x64 block keeps it in X15 (in place of
-    /// the check map, which its remaining probes then reload from
-    /// linear_check_map) and reaches guest memory as X15 + EA.
-    const u8* jit_view_base{nullptr};
+    /// Under JitConfig::linear64_jit_view: where a direct access goes that has
+    /// to be made by a call (vitreo_jit_direct_slow, linear_fault_direct.cpp).
+    /// Entered by BLR X30 with every other register live.
+    void* direct_slow_entry{nullptr};
 
     /// jit_mem_write_span: a 16- or 32-byte store written as one validated
     /// span, so a store that is denied anywhere performs none of itself.
     /// Used by the vec128/vec256 cold stubs.
     void (*write_span)(JitContext*, GuestAddr, const u8*, const u8*, u64){nullptr};
+    /// jit_mem_read_span: its load counterpart, one validated 16- or 32-byte
+    /// read that leaves both destinations alone when any byte is denied.
+    void (*read_span)(JitContext*, GuestAddr, u8*, u8*, u64){nullptr};
 
     // ---- L3: in-chain API thunk calls (jit_inchain_thunk.cpp) -------------
     /// Host trampoline an API-call tail's in-chain stub BLRs to
@@ -645,7 +669,7 @@ struct JitContext {
     /// Clobbers X2-X4, X16, X17, X30 and NZCV.
     void* rsb_push{nullptr};
     /// Process-wide dispatcher tails, indexed by JitCompiler::DispatchTail.
-    void* dispatch_tail[10]{};
+    void* dispatch_tail[8]{};
     /// Host entry of the lazy cold memory stubs (jit_cold_lazy.cpp,
     /// vitreo_jit_cold_lazy_trampoline). A block's lazy entry LDRs it and
     /// BRs with X30 pointing at the taking site's record.
@@ -673,18 +697,150 @@ struct JitContext {
     u64 tier_requests[1024]{};
     u32 tier_request_count{0};
 
-    // ---- WS2: loop idiom helper ----
+    // ---- loop idiom helper ----
     /// jit_loop_idiom (loop_idiom_runtime.hpp): bulk prefix of a recognised
     /// copy/fill/scan/compare loop, called from that block's prologue.
     u32 (*loop_idiom)(CpuState*, GuestMemory*, u64, u64, u64, u64, u64, u64){nullptr};
     /// 1 while this thread holds a span-proof GuestMemory lease. The block
     /// prologue sets it; a link or host call clears it; execute() drops the
-    /// lease if a fault or an epilogue left it set.
-    u8 linear_proof_lease_held{0};
+    /// lease if a fault or an epilogue left it set. A word, so emitted code
+    /// reaches it with one LDR/STR W (unsigned offset); its low byte is the
+    /// flag, as it was when this was a u8.
+    u32 linear_proof_lease_held{0};
+    /// The x87 D0 write-through mirror's runtime-valid bit in an x64 block
+    /// (JitCompiler::x87_d0_valid_reg): written by the producing instruction,
+    /// read by the adjacent consumer. A 32-bit block keeps the bit in W6; an
+    /// x64 block has no register that survives from one to the other.
+    u32 x87_d0_valid{0};
+    /// Shared translation images (translation_image.hpp): a direct link
+    /// between two blocks of one image compares this word with
+    /// kImageLinkTokenValid instead of comparing `link_generation`, so it
+    /// is the same in every process. Published at execute() from the
+    /// process-wide token; withdrawing an image changes it and every image
+    /// edge fails closed to the dispatcher.
+    u32 image_link_token{0};
+    // Last, so adding it moved no existing field's offset.
+    /// guard_cf_dispatch_stub(): guest address of the runtime's `jmp rax`
+    /// Control Flow Guard dispatch stub, or 0 (guard_cf_dispatch.hpp). An
+    /// x64 `call/jmp [rip+disp]` compiled while that pointer held the stub
+    /// LDRs this and, on a match with a canonical RAX, transfers to RAX.
+    u64 guard_cf_dispatch_stub{0};
+    /// The span-proof lease counter of the thread running execute():
+    /// GuestMemory::linear_proof_lease_counter(), published at execute(), so
+    /// emitted code takes and drops the lease with one LDR and an LDADDAL
+    /// instead of hashing pthread_self() inline.
+    u64* linear_proof_shard{nullptr};
+    /// GuestMemory::linear_proof_writer_word(): nonzero while a mapping or
+    /// protection change revokes proofs.
+    const u32* linear_proof_writer{nullptr};
+    /// Per-thread indirect-target inline cache (VITREO_JIT_RET_IC): the
+    /// JitCompiler-owned table of kIndIcSets sets of two {guest_rip,
+    /// host_link} pairs that x64 RET / CALL r/m / JMP r/m tails probe before
+    /// L1. A set is chosen at compile time from the tail's guest RIP. Like the
+    /// sticky ring, every entry is validated by an exact guest-RIP compare and
+    /// dropped by invalidate_return_predictors(). nullptr when off.
+    void* ind_ic{nullptr};
+    /// Unused since the dirty-set bitmap (ic_fill_bits) replaced it; kept so
+    /// the fields after it keep their offsets.
+    u64 ind_ic_dirty{0};
+    /// VITREO_JIT_SHADOW_RET: the top entry (last push) of this thread's
+    /// native-return ring, kShadowRetRingBytes of 16-byte {guest return RIP,
+    /// host continuation} pairs, aligned to its size so a push/pop wraps with
+    /// one BFI. A native RET returns only when the top's RIP equals the RIP
+    /// the guest RET popped and the continuation is non-null; any other entry
+    /// is a miss that takes the ordinary tail. Entries map a guest RIP to the
+    /// continuation compiled for exactly that RIP, so a stale or out-of-order
+    /// entry is still correct; invalidate_return_predictors() zeroes it.
+    u64* shadow_ret_top{nullptr};
+    /// VITREO_JIT_SHADOW_RSPIDX: kShadowTabEntries 16-byte {guest return
+    /// RIP, host continuation} pairs, indexed by guest RSP bits
+    /// [3, 3 + kShadowTabBits) of the return-address slot: a CALL writes the
+    /// entry of the slot it just pushed, and the matching RET reads the entry
+    /// of the slot it popped. A match is cleared. The table lies directly
+    /// below this context and grows down (shadow_tab_entry), so emitted code
+    /// finds it from X20 alone; this is its lowest address, for C++.
+    u64* shadow_tab{nullptr};
+    /// VITREO_JIT_IND_IC_ADAPT: a site that reached its full-miss budget
+    /// leaves its first probe word, the IC-free L1 probe it should branch to
+    /// and its counter here, then exits; execute() patches the site
+    /// (JitCompiler::service_ic_demote) and clears all three.
+    u64 ic_demote_head{0};
+    u64 ic_demote_to{0};
+    u64 ic_demote_ctr{0};
+    /// One bit per ind_ic set filled since the last clear (set by the first
+    /// fill of an empty set), so invalidate_return_predictors() zeroes only
+    /// those sets. A whole-table memset per wipe evicted most of L1D: sf_mix
+    /// bigskew wipes every ~3k iterations while refilling ~200 sets.
+    static constexpr u32 kIcFillWords = 2048 / 64;
+    u64 ic_fill_bits[kIcFillWords]{};
+    /// The start of the translation that left on its stack window's account
+    /// where CpuState::rip does not name it: a misaligned RSP at an access, or
+    /// the entry test of a trace's later part. It is recompiled without a
+    /// window if that repeats (note_stack_proof_deopt).
+    u64 window_refused_block{0};
+    // Specialized condition-evaluation helpers -- one per x86 cc value
+    // (0x0..0xF). Each helper materializes lazy flags and returns the result
+    // of the corresponding cc test. Specializing eliminates both the
+    // cond_code argument setup (movz_w(1, cond)) at every call site and the
+    // 16-way switch dispatch inside the generic helper, which dominates
+    // mid-extraction CPU.
+    u32 (*cond_fns[16])(CpuState*){};
+    // Last, so adding it moved no existing field's offset.
+    /// host_helper_table() in ID order (jit_host_helpers.def), filled at
+    /// construction: image code calls helper `id` as
+    /// LDR X16, [X20, #host_helpers + id*8] (emit_host_addr_imm64), the same
+    /// words in every process and across rebuilds of an unchanged list.
+    const void* host_helpers[kHostHelperCount]{};
 };
 static_assert(offsetof(JitContext, atomic_xchg32) == 616);
+static_assert(offsetof(JitContext, ic_demote_ctr) / 8 < 4096,
+              "emitted STR X (unsigned offset) cannot reach ic_demote_*");
+/// Size of the VITREO_JIT_SHADOW_RET ring (64 entries); a power of two the
+/// emitted BFI wrap (#0, #10) depends on.
+constexpr usize kShadowRetRingBytes = 1024;
+constexpr u32 kShadowRetWrapBits = 10;
+static_assert((usize{1} << kShadowRetWrapBits) == kShadowRetRingBytes);
+[[nodiscard]] inline void* shadow_ret_ring_base(const u64* top) noexcept {
+    return reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(top) &
+                                   ~uintptr_t{kShadowRetRingBytes - 1});
+}
+constexpr u32 kShadowTabBits = 10;
+constexpr usize kShadowTabEntries = usize{1} << kShadowTabBits;
+constexpr usize kShadowTabBytes = kShadowTabEntries * 16;
+/// The RSP bits that pick an entry.
+constexpr u32 kShadowTabRspMask = static_cast<u32>(kShadowTabEntries - 1) << 3;
+/// The entry of the return-address slot at guest address @p slot, in the table
+/// that starts at @p tab: the 16 bytes that end
+/// `(slot & kShadowTabRspMask) * 2` below the table's end.
+template <typename Word>
+[[nodiscard]] constexpr Word* shadow_tab_entry(Word* tab, u64 slot) noexcept {
+    return tab + 2 * (kShadowTabEntries - 1 - ((slot & kShadowTabRspMask) >> 3));
+}
+constexpr u32 JIT_CTX_OFF_SHADOW_RET_TOP =
+    static_cast<u32>(offsetof(JitContext, shadow_ret_top));
+static_assert((JIT_CTX_OFF_SHADOW_RET_TOP & 7) == 0 &&
+                  (JIT_CTX_OFF_SHADOW_RET_TOP >> 3) < 4096,
+              "emitted LDR/STR X (unsigned offset) cannot reach shadow_ret_top");
+static_assert(offsetof(JitContext, linear_proof_lease_held) % 4 == 0 &&
+                  offsetof(JitContext, linear_proof_lease_held) / 4 < 4096,
+              "emitted LDR/STR W (unsigned offset) cannot reach linear_proof_lease_held");
+static_assert(offsetof(JitContext, linear_proof_shard) % 8 == 0 &&
+                  offsetof(JitContext, linear_proof_shard) / 8 < 4096 &&
+                  offsetof(JitContext, linear_proof_writer) % 8 == 0 &&
+                  offsetof(JitContext, linear_proof_writer) / 8 < 4096,
+              "emitted LDR X (unsigned offset) cannot reach the lease pointers");
+constexpr u32 JIT_CTX_OFF_IMAGE_LINK_TOKEN =
+    static_cast<u32>(offsetof(JitContext, image_link_token));
+static_assert(JIT_CTX_OFF_IMAGE_LINK_TOKEN % 4 == 0 &&
+                  JIT_CTX_OFF_IMAGE_LINK_TOKEN / 4 < 4096,
+              "emitted LDR W (unsigned offset) cannot reach image_link_token");
+constexpr u32 JIT_CTX_OFF_X87_D0_VALID =
+    static_cast<u32>(offsetof(JitContext, x87_d0_valid));
+static_assert(JIT_CTX_OFF_X87_D0_VALID % 4 == 0 &&
+                  JIT_CTX_OFF_X87_D0_VALID / 4 < 4096,
+              "emitted LDR/STR W (unsigned offset) cannot reach x87_d0_valid");
 
-// ---- WS2: loop idiom helper ----
+// ---- loop idiom helper ----
 constexpr u32 JIT_CTX_OFF_LOOP_IDIOM =
     static_cast<u32>(offsetof(JitContext, loop_idiom));
 static_assert(JIT_CTX_OFF_LOOP_IDIOM % 8 == 0 && JIT_CTX_OFF_LOOP_IDIOM / 8 < 4096,
@@ -943,15 +1099,35 @@ static_assert(JIT_CTX_OFF_PROTECT_SEQUENCE_SEEN / 8 <= 4095);
 static_assert(JIT_CTX_OFF_LINEAR_CHECK_MAP % 8 == 0);
 static_assert(JIT_CTX_OFF_LINEAR_CHECK_MAP / 8 <= 4095,
               "emitted LDR (unsigned offset) cannot reach linear_check_map");
-constexpr u32 JIT_CTX_OFF_JIT_VIEW_BASE =
-    static_cast<u32>(offsetof(JitContext, jit_view_base));
+constexpr u32 JIT_CTX_OFF_COND_FNS =
+    static_cast<u32>(offsetof(JitContext, cond_fns));
+static_assert(JIT_CTX_OFF_COND_FNS % 8 == 0 &&
+              JIT_CTX_OFF_COND_FNS / 8 + 15 <= 4095,
+              "emitted LDR (unsigned offset) cannot reach every cond_fns slot");
+constexpr u32 JIT_CTX_OFF_DIRECT_SLOW_ENTRY =
+    static_cast<u32>(offsetof(JitContext, direct_slow_entry));
 constexpr u32 JIT_CTX_OFF_WRITE_SPAN =
     static_cast<u32>(offsetof(JitContext, write_span));
+constexpr u32 JIT_CTX_OFF_READ_SPAN =
+    static_cast<u32>(offsetof(JitContext, read_span));
+constexpr u32 JIT_CTX_OFF_HOST_HELPERS =
+    static_cast<u32>(offsetof(JitContext, host_helpers));
+static_assert(JIT_CTX_OFF_HOST_HELPERS % 8 == 0);
+static_assert(JIT_CTX_OFF_HOST_HELPERS / 8 + kHostHelperCount - 1 <= 4095,
+              "emitted LDR (unsigned offset) cannot reach every host_helpers slot");
+constexpr u32 JIT_CTX_OFF_GUARD_CF_DISPATCH_STUB =
+    static_cast<u32>(offsetof(JitContext, guard_cf_dispatch_stub));
+static_assert(JIT_CTX_OFF_GUARD_CF_DISPATCH_STUB % 8 == 0);
+static_assert(JIT_CTX_OFF_GUARD_CF_DISPATCH_STUB / 8 <= 4095,
+              "emitted LDR (unsigned offset) cannot reach guard_cf_dispatch_stub");
 static_assert(JIT_CTX_OFF_WRITE_SPAN % 8 == 0);
 static_assert(JIT_CTX_OFF_WRITE_SPAN / 8 <= 4095,
               "emitted LDR (unsigned offset) cannot reach write_span");
-static_assert(JIT_CTX_OFF_JIT_VIEW_BASE % 8 == 0);
-static_assert(JIT_CTX_OFF_JIT_VIEW_BASE / 8 <= 4095,
-              "emitted LDR (unsigned offset) cannot reach jit_view_base");
+static_assert(JIT_CTX_OFF_READ_SPAN % 8 == 0);
+static_assert(JIT_CTX_OFF_READ_SPAN / 8 <= 4095,
+              "emitted LDR (unsigned offset) cannot reach read_span");
+static_assert(JIT_CTX_OFF_DIRECT_SLOW_ENTRY % 8 == 0);
+static_assert(JIT_CTX_OFF_DIRECT_SLOW_ENTRY / 8 <= 4095,
+              "emitted LDR (unsigned offset) cannot reach direct_slow_entry");
 
 } // namespace vitreo::cpu::jit

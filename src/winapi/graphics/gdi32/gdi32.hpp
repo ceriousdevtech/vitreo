@@ -4,7 +4,7 @@
 /// @brief GDI32 device context stubs (WIN32-063)
 
 #include <vitreo/common.hpp>
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 #include "winapi/core/thunk_registry.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 
@@ -21,17 +21,16 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo { class GuestMemory; }
 namespace vitreo::windowing { class CocoaBridge; class HwndManager; }
 namespace vitreo::capsule { class Vfs; }
 
-namespace vitreo::winapi {
-
-class Marshaler;  // forward declaration for StretchDIBits
+namespace vitreo::winapi::inline gdi32 {
 
 // =============================================================================
-// Handle type extensions for GDI (not in HandleType enum — local constants)
+// Handle type extensions for GDI (not in HandleType enum -- local constants)
 // =============================================================================
 
 /// HandleType value for device contexts
@@ -293,6 +292,8 @@ public:
     };
 
     explicit GdiManager(HandleTable& handles);
+    /// The process handle table (D3DKMT process-handle arguments).
+    [[nodiscard]] HandleTable& handles() const noexcept { return m_handles; }
     /// Removes this manager's fonts from the process-wide font registry, so
     /// a later manager's handle numbers cannot inherit them.
     ~GdiManager();
@@ -336,10 +337,10 @@ public:
     /// objects excluded).
     [[nodiscard]] usize live_object_count() const;
 
-    /// GetDC — get DC for window (NULL = screen)
+    /// GetDC -- get DC for window (NULL = screen)
     [[nodiscard]] Handle get_dc(Handle hwnd);
 
-    /// WindowFromDC — return the window associated with a display DC.
+    /// WindowFromDC -- return the window associated with a display DC.
     /// Memory, screen, and unknown DCs have no associated window.
     [[nodiscard]] Handle window_from_dc(Handle hdc) const;
 
@@ -408,40 +409,42 @@ public:
     /// GetDeviceCaps
     [[nodiscard]] i32 get_device_caps(Handle hdc, i32 index);
 
-    /// GetStockObject — returns well-known handle
+    /// GetStockObject -- returns well-known handle
     [[nodiscard]] Handle get_stock_object(i32 id);
 
-    /// SelectObject — returns previous object; 0 on failure with @p error
+    /// SelectObject -- returns previous object; 0 on failure with @p error
     /// set to the last error Windows sets (0 = leave it).
     [[nodiscard]] Handle select_object(Handle hdc, Handle obj, u32* error = nullptr);
 
-    /// DeleteObject — returns false for stock objects
+    /// DeleteObject -- returns false for stock objects
     bool delete_object(Handle obj);
 
     /// Create, inspect, and delete memory-based Windows-format metafiles.
     [[nodiscard]] Handle set_metafile_bits(std::span<const u8> data);
     [[nodiscard]] bool has_metafile(Handle hmf) const;
+    /// The bytes a Windows-format metafile was made from (GetMetaFileBitsEx).
+    [[nodiscard]] std::optional<std::vector<u8>> metafile_bits(Handle hmf) const;
     bool delete_metafile(Handle hmf);
 
-    /// SetBkMode — returns previous mode
+    /// SetBkMode -- returns previous mode
     i32 set_bk_mode(Handle hdc, i32 mode);
 
-    /// SetTextColor — returns previous color
+    /// SetTextColor -- returns previous color
     u32 set_text_color(Handle hdc, u32 color);
 
-    /// SetBkColor — returns previous color
+    /// SetBkColor -- returns previous color
     u32 set_bk_color(Handle hdc, u32 color);
 
     /// GetSystemMetrics
     [[nodiscard]] i32 get_system_metrics(i32 index);
 
-    /// CreateBrushIndirect — allocate a GDI brush handle
+    /// CreateBrushIndirect -- allocate a GDI brush handle
     [[nodiscard]] Handle create_brush_indirect();
 
-    /// CreateSolidBrush — allocate a brush with a solid COLORREF
+    /// CreateSolidBrush -- allocate a brush with a solid COLORREF
     [[nodiscard]] Handle create_solid_brush(u32 color);
 
-    /// CreatePatternBrush — snapshot a bitmap into a logical pattern brush.
+    /// CreatePatternBrush -- snapshot a bitmap into a logical pattern brush.
     [[nodiscard]] Handle create_pattern_brush(Handle bitmap);
 
     /// Look up brush color by handle.  Returns true and sets *color if found.
@@ -451,7 +454,7 @@ public:
     bool fill_rect_with_brush(Handle hdc, i32 left, i32 top, i32 right,
                               i32 bottom, Handle brush);
 
-    /// FillRect — fill a rectangle in a DC with a brush color
+    /// FillRect -- fill a rectangle in a DC with a brush color
     bool fill_rect_gdi(Handle hdc, i32 left, i32 top, i32 right, i32 bottom, u32 color);
     /// DrawFocusRect's border: the colour of each border pixel whose device
     /// x + y is odd is inverted, the reserved byte kept.
@@ -481,7 +484,7 @@ public:
     };
     [[nodiscard]] bool copy_bitmap_rgba(Handle bitmap, BitmapRgbaCopy& out);
 
-    /// GetObjectW/GetObjectA — describe a GDI object in the caller's struct
+    /// GetObjectW/GetObjectA -- describe a GDI object in the caller's struct
     /// layout (BITMAP/DIBSECTION/LOGBRUSH/EXTLOGPEN widen on x64; LOGFONTA vs
     /// LOGFONTW by @p wide). Returns the byte count GetObject returns; on
     /// failure 0 with @p error set to the last error Windows sets (0 = leave
@@ -489,7 +492,7 @@ public:
     i32 get_object(Handle hgdiobj, i32 cb_buffer, GuestAddr lp_object,
                    bool is_64bit = false, bool wide = true, u32* error = nullptr);
 
-    /// GetObjectType — OBJ_* for a live GDI handle, 0 otherwise.
+    /// GetObjectType -- OBJ_* for a live GDI handle, 0 otherwise.
     [[nodiscard]] u32 object_type(Handle h) const;
 
     /// CreateBitmap: a device-dependent bitmap whose depth is
@@ -549,7 +552,6 @@ public:
     /// Read a synchronized DC surface under the API lock without drawing,
     /// invalidating, quantizing, or copying its pixels back into guest DIBs.
     bool read_device_surface(Handle hdc, const std::function<void(const ReadOnlyDeviceSurface&)>& read);
-
 
     /// GetBitmapBits / SetBitmapBits: the bitmap's rows as WORD-aligned
     /// packed pixels in its own depth, top row first.
@@ -628,7 +630,7 @@ public:
         std::vector<PaletteEntry> entries;  ///< Palette entries
     };
 
-    /// CreateFontIndirectW — allocate a GDI font handle
+    /// CreateFontIndirectW -- allocate a GDI font handle
     [[nodiscard]] Handle create_font_indirect(i32 height, u16 weight, bool italic,
                                               std::u16string face_name = {});
     /// CreateFontIndirect / CreateFont with every LOGFONT field.
@@ -650,7 +652,7 @@ public:
     /// DC's brush colour). False for NULL/hollow and non-solid brushes.
     bool brush_fill_color(Handle hdc, Handle hbrush, u32& color) const;
 
-    /// CreateFontW — allocate a GDI font handle with parameters
+    /// CreateFontW -- allocate a GDI font handle with parameters
     [[nodiscard]] Handle create_font_w(i32 height, u16 weight, bool italic,
                                        std::u16string face_name = {});
 
@@ -681,79 +683,79 @@ public:
     /// Map lfHeight to a macOS point size
     static float font_height_to_pt(i32 lfHeight);
 
-    /// CreateICW — create information context
+    /// CreateICW -- create information context
     [[nodiscard]] Handle create_ic_w();
 
     // ---- Palette operations ----
 
-    /// CreatePalette — allocate palette from LOGPALETTE structure
+    /// CreatePalette -- allocate palette from LOGPALETTE structure
     [[nodiscard]] Handle create_palette(GuestAddr lpLogPalette);
 
-    /// CreateHalftonePalette — 256-entry 6×6×6 cube plus greys for HALFTONE StretchBlt
+    /// CreateHalftonePalette -- 256-entry 6×6×6 cube plus greys for HALFTONE StretchBlt
     [[nodiscard]] Handle create_halftone_palette(Handle hdc);
 
-    /// GetDIBColorTable — copy RGBQUAD entries from the DIB selected into hdc
+    /// GetDIBColorTable -- copy RGBQUAD entries from the DIB selected into hdc
     [[nodiscard]] u32 get_dib_color_table(Handle hdc, u32 iStart, u32 cEntries,
                                           GuestAddr prgbq);
 
-    /// SelectPalette — associate palette with DC, return previous palette
+    /// SelectPalette -- associate palette with DC, return previous palette
     [[nodiscard]] Handle select_palette(Handle hdc, Handle hPal, bool forceBackground);
 
-    /// RealizePalette — map logical palette to system palette
+    /// RealizePalette -- map logical palette to system palette
     [[nodiscard]] u32 realize_palette(Handle hdc);
 
-    /// GetPaletteEntries — copy palette entries to buffer
+    /// GetPaletteEntries -- copy palette entries to buffer
     [[nodiscard]] u32 get_palette_entries(Handle hPal, u32 iStart, u32 cEntries, GuestAddr pPE);
 
-    /// SetPaletteEntries — set palette entries from buffer
+    /// SetPaletteEntries -- set palette entries from buffer
     [[nodiscard]] u32 set_palette_entries(Handle hPal, u32 iStart, u32 cEntries, GuestAddr pPE);
 
-    /// ResizePalette — resize palette entries array
+    /// ResizePalette -- resize palette entries array
     [[nodiscard]] bool resize_palette(Handle hPal, u32 cEntries);
 
-    /// GetSystemPaletteEntries — return system palette entries
+    /// GetSystemPaletteEntries -- return system palette entries
     [[nodiscard]] u32 get_system_palette_entries(Handle hdc, u32 iStart, u32 cEntries, GuestAddr pPE, Marshaler* marshaler = nullptr);
     bool unrealize_object(Handle object);
 
-    /// SetSystemPaletteUse — set SYSPAL_NOSTATIC/SYSPAL_STATIC mode
+    /// SetSystemPaletteUse -- set SYSPAL_NOSTATIC/SYSPAL_STATIC mode
     [[nodiscard]] u32 set_system_palette_use(Handle hdc, u32 uUsage);
 
-    /// GetSystemPaletteUse — return the current system palette mode
+    /// GetSystemPaletteUse -- return the current system palette mode
     [[nodiscard]] u32 get_system_palette_use(Handle hdc) const;
 
     // ---- Pen & Line operations ----
 
-    /// CreatePen — allocate a GDI pen with style, width, color
+    /// CreatePen -- allocate a GDI pen with style, width, color
     [[nodiscard]] Handle create_pen(i32 style, i32 width, u32 color);
 
-    /// MoveToEx — set current position in DC, optionally return previous
+    /// MoveToEx -- set current position in DC, optionally return previous
     bool move_to_ex(Handle hdc, i32 x, i32 y, i32* prev_x, i32* prev_y);
 
-    /// LineTo — draw line from current position to (x,y) using selected pen
+    /// LineTo -- draw line from current position to (x,y) using selected pen
     bool line_to(Handle hdc, i32 x, i32 y);
 
-    /// SetPixel — set a single pixel in the DC's bitmap
+    /// SetPixel -- set a single pixel in the DC's bitmap
     u32 set_pixel(Handle hdc, i32 x, i32 y, u32 color);
 
-    /// SetROP2 — set drawing mode, return previous
+    /// SetROP2 -- set drawing mode, return previous
     i32 set_rop2(Handle hdc, i32 mode);
 
     // ---- Pixel operations ----
 
-    /// SetDIBitsToDevice — decode DIB from guest memory and write to DC's bitmap
+    /// SetDIBitsToDevice -- decode DIB from guest memory and write to DC's bitmap
     i32 set_dib_bits_to_device(Handle hdc, i32 xDest, i32 yDest, u32 w, u32 h,
                                i32 xSrc, i32 ySrc, u32 startScan, u32 cLines,
                                GuestAddr bits, GuestAddr bmi, u32 colorUse);
 
-    /// SetDIBits — decode DIB into an HBITMAP (not a device DC).
+    /// SetDIBits -- decode DIB into an HBITMAP (not a device DC).
     i32 set_dib_bits(Handle hdc, Handle hbm, u32 startScan, u32 cLines,
                      GuestAddr bits, GuestAddr bmi, u32 colorUse);
 
-    /// BitBlt — copy rectangle between DCs
+    /// BitBlt -- copy rectangle between DCs
     bool bit_blt(Handle hdcDest, i32 x, i32 y, i32 cx, i32 cy,
                  Handle hdcSrc, i32 x1, i32 y1, u32 rop);
 
-    /// AlphaBlend (msimg32) — stretch-blit @p hdcSrc onto @p hdcDest applying a
+    /// AlphaBlend (msimg32) -- stretch-blit @p hdcSrc onto @p hdcDest applying a
     /// per-pixel and/or constant alpha.
     /// @param src_const_alpha BLENDFUNCTION.SourceConstantAlpha (0..255).
     /// @param src_has_alpha   BLENDFUNCTION.AlphaFormat == AC_SRC_ALPHA, i.e.
@@ -772,9 +774,13 @@ public:
     /// with @p per_pixel (AC_SRC_ALPHA) the source alpha is the opacity,
     /// without it the opacity is @p const_alpha. Window pixels the source
     /// rectangle does not cover are transparent.
+    /// @p dirty: {left, top, right, bottom} in window pixels (prcDirty of
+    /// UpdateLayeredWindowIndirect); only those pixels are replaced and the
+    /// rest of the surface keeps its content. nullptr replaces it all.
     bool compose_layered_window(Handle hdcWin, Handle hdcSrc, i32 xSrc, i32 ySrc,
                                 i32 width, i32 height, u8 const_alpha,
-                                bool per_pixel, bool opaque);
+                                bool per_pixel, bool opaque,
+                                const std::array<i32, 4>* dirty = nullptr);
 
     /// AlphaBlend with its full parameter checks. Returns 0 on success, the
     /// last error to set (ERROR_INVALID_PARAMETER for parameter rejections,
@@ -794,7 +800,7 @@ public:
     bool transparent_blt(Handle hdcDest, i32 xd, i32 yd, i32 wd, i32 hd, Handle hdcSrc,
                          i32 xs, i32 ys, i32 ws, i32 hs, u32 key);
 
-    /// PatBlt — fill rectangle with selected brush using raster op
+    /// PatBlt -- fill rectangle with selected brush using raster op
     bool pat_blt(Handle hdc, i32 x, i32 y, i32 cx, i32 cy, u32 rop);
 
     /// SetStretchBltMode / GetStretchBltMode. set returns the previous mode,
@@ -802,23 +808,31 @@ public:
     i32 set_stretch_blt_mode(Handle hdc, i32 mode);
     [[nodiscard]] i32 get_stretch_blt_mode(Handle hdc) const;
 
-    /// SetBrushOrgEx — set brush origin for DC
+    /// SetBrushOrgEx -- set brush origin for DC
     bool set_brush_org_ex(Handle hdc, i32 x, i32 y);
+    /// GetBrushOrgEx: the origin SetBrushOrgEx stored; false for a bad DC.
+    bool get_brush_org_ex(Handle hdc, i32& x, i32& y) const;
+    /// MaskBlt (raster_ops.cpp): kMaskBltOk, kMaskBltFailKeepError (FALSE,
+    /// last error untouched) or the error to set with FALSE.
+    static constexpr u32 kMaskBltOk = 0;
+    static constexpr u32 kMaskBltFailKeepError = 0xFFFFFFFFu;
+    u32 mask_blt(Handle hdcDest, i32 x, i32 y, i32 w, i32 h, Handle hdcSrc, i32 xs, i32 ys,
+                 Handle hbmMask, i32 xm, i32 ym, u32 rop4);
 
-    /// SaveDC — save device context state, returns save level (1+) or 0 on failure
+    /// SaveDC -- save device context state, returns save level (1+) or 0 on failure
     [[nodiscard]] i32 save_dc(Handle hdc);
 
-    /// RestoreDC — restore device context state
+    /// RestoreDC -- restore device context state
     /// nSavedDC > 0: restore to absolute level; < 0: relative (-1 = most recent)
     bool restore_dc(Handle hdc, i32 nSavedDC);
 
-    /// GetBkMode — returns current background mode (TRANSPARENT=1, OPAQUE=2)
+    /// GetBkMode -- returns current background mode (TRANSPARENT=1, OPAQUE=2)
     [[nodiscard]] i32 get_bk_mode(Handle hdc);
 
-    /// GetTextColor — returns current text color
+    /// GetTextColor -- returns current text color
     [[nodiscard]] u32 get_text_color(Handle hdc);
 
-    /// GetBkColor — the DC's background COLORREF, or CLR_INVALID.
+    /// GetBkColor -- the DC's background COLORREF, or CLR_INVALID.
     [[nodiscard]] u32 get_bk_color(Handle hdc) const { ApiLock api_lock(*this);
         auto it = m_dc_states.find(hdc);
         return it == m_dc_states.end() ? 0xFFFFFFFFu : it->second.bk_color;
@@ -866,10 +880,10 @@ public:
         return true;
     }
 
-    /// GetTextMetricsW — retrieve text metrics for selected font
+    /// GetTextMetricsW -- retrieve text metrics for selected font
     bool get_text_metrics_w(Handle hdc, GuestAddr lptm);
 
-    /// GetOutlineTextMetricsW/A — TrueType outline metrics plus name strings.
+    /// GetOutlineTextMetricsW/A -- TrueType outline metrics plus name strings.
     /// Learn: null `potm` returns the required buffer size; otherwise the
     /// function fills `cjCopy` bytes and returns a nonzero size.
     [[nodiscard]] u32 get_outline_text_metrics(
@@ -955,6 +969,7 @@ public:
     bool remove_font_resource(const std::u16string& path, u32* error);
     /// Wire the capsule filesystem AddFontResource reads through.
     void set_vfs(::vitreo::capsule::Vfs* vfs) { ApiLock api_lock(*this); m_vfs = vfs; }
+    [[nodiscard]] ::vitreo::capsule::Vfs* vfs() const noexcept { return m_vfs; }
     /// EnumFontFamiliesEx: calls @p proc (FONTENUMPROC) for the faces
     /// matching @p face (empty: one per family) and @p charset (1: every
     /// charset); the last callback's value, 1 when none ran, 0 for a bad DC.
@@ -1005,6 +1020,19 @@ public:
     bool path_record_rect(Handle hdc, i32 l, i32 t, i32 r, i32 b);
     bool path_record_ellipse(Handle hdc, i32 l, i32 t, i32 r, i32 b);
     bool path_record_round_rect(Handle hdc, i32 l, i32 t, i32 r, i32 b, i32 w, i32 h);
+    /// Arc / ArcTo / Chord / Pie / AngleArc (geometry_ops.cpp): drawn, or
+    /// recorded while a path is open. arc_figure is false for a bad DC;
+    /// angle_arc returns 0 or the error to set.
+    enum class ArcFigure : u8 { Arc, ArcTo, Chord, Pie, AngleArc };
+    struct Pt2 {
+        double x{0};
+        double y{0};
+    };
+    bool arc_figure(Handle hdc, ArcFigure kind, i32 l, i32 t, i32 r, i32 b, i32 xs, i32 ys, i32 xe,
+                    i32 ye);
+    u32 angle_arc(Handle hdc, i32 x, i32 y, u32 radius, float start_degrees, float sweep_degrees);
+    bool draw_arc_figure(Handle hdc, ArcFigure kind, std::span<const Pt2> logical_curve,
+                         Pt2 logical_center, bool line_from_current, Pt2 end_point);
     bool begin_path(Handle hdc);
     bool end_path(Handle hdc);
     bool abort_path(Handle hdc);
@@ -1070,17 +1098,17 @@ public:
     i32 draw_text_ex(Handle hdc, std::u16string_view text, i32& left, i32& top, i32& right,
                      i32& bottom, u32 format, DrawTextParams* params);
 
-    /// GetPixel — read a pixel's color from the DC's bitmap
+    /// GetPixel -- read a pixel's color from the DC's bitmap
     u32 get_pixel(Handle hdc, i32 x, i32 y);
 
-    /// StretchBlt — stretch-copy rectangle between DCs
+    /// StretchBlt -- stretch-copy rectangle between DCs
     bool stretch_blt(Handle hdcDest, i32 xd, i32 yd, i32 wd, i32 hd,
                      Handle hdcSrc, i32 xs, i32 ys, i32 ws, i32 hs, u32 rop);
 
-    /// GetDCOrgEx — get DC origin in screen coords
+    /// GetDCOrgEx -- get DC origin in screen coords
     bool get_dc_org_ex(Handle hdc, GuestAddr lppt);
 
-    /// StretchDIBits — copy DIB pixels to DC
+    /// StretchDIBits -- copy DIB pixels to DC
     i32 stretch_dib_bits(Marshaler& m, Handle hdcDest,
                          i32 xDest, i32 yDest, i32 wDest, i32 hDest,
                          i32 xSrc, i32 ySrc, i32 wSrc, i32 hSrc,
@@ -1100,11 +1128,16 @@ public:
     void flush_window(u64 hwnd);
     bool flush_pending_pixels();
 
+    /// Move the window surface's pixels inside the client rectangle
+    /// {left, top, right, bottom} by (dx, dy) (ScrollWindowEx). Pixels whose
+    /// source falls outside the rectangle keep their bits. False when the
+    /// window has no surface yet (nothing has drawn into it).
+    bool scroll_window_surface(u64 hwnd, i32 dx, i32 dy, i32 left, i32 top, i32 right, i32 bottom);
+
     /// Ensure the window framebuffer is at least the given size
     void ensure_framebuffer_size(u64 hwnd, i32 w, i32 h);
 
-
-    /// TextOutW — render text at (x,y) in the DC's framebuffer
+    /// TextOutW -- render text at (x,y) in the DC's framebuffer
     bool text_out(Handle hdc, i32 x, i32 y, const std::string& utf8_text);
 
     /// Measure a string with the DC's currently-selected font via Core Text, so
@@ -1114,7 +1147,7 @@ public:
     void get_text_extent(Handle hdc, const std::string& utf8_text,
                          i32& out_width, i32& out_height);
 
-    /// DrawText — render text inside a rectangle with formatting flags
+    /// DrawText -- render text inside a rectangle with formatting flags
     /// @param rc  Bounding rectangle (updated on DT_CALCRECT)
     /// @param format  DT_* flags (DT_CENTER=1, DT_VCENTER=4, DT_SINGLELINE=0x20, etc.)
     /// @return Height of the rendered text (or calculated rect height)
@@ -1123,36 +1156,44 @@ public:
 
     // ---- Clipping region operations ----
 
-    /// CreateRectRgn — create a rectangular region
+    /// CreateRectRgn -- create a rectangular region
     [[nodiscard]] Handle create_rect_rgn(i32 left, i32 top, i32 right, i32 bottom);
+
+    /// ExtCreateRegion from an RGNDATA buffer and an optional XFORM (eM11,
+    /// eM12, eM21, eM22, eDx, eDy). 0 on failure, with @p error the Win32
+    /// error to set (0: leave the last error alone).
+    [[nodiscard]] Handle ext_create_region(const std::array<double, 6>* xform,
+                                           std::span<const u8> data, u32& error);
+    /// GetROP2: the DC's mix mode, 0 for a bad DC (last error untouched).
+    [[nodiscard]] i32 get_rop2(Handle hdc) const;
 
     /// Look up a region from CreateRectRgn*. Returns false if unknown.
     [[nodiscard]] bool get_region_rect(Handle hrgn, ClipRect& out) const;
 
-    /// SelectClipRgn — select region as clipping region
+    /// SelectClipRgn -- select region as clipping region
     /// Returns region complexity (SIMPLEREGION=2, NULLREGION=1, ERROR=0)
     i32 select_clip_rgn(Handle hdc, Handle hrgn, const SystemRegionState* scene=nullptr);
 
-    /// ExtSelectClipRgn — combine region with clip region using mode
+    /// ExtSelectClipRgn -- combine region with clip region using mode
     /// fnMode: RGN_AND=1, RGN_OR=2, RGN_XOR=3, RGN_DIFF=4, RGN_COPY=5
     i32 ext_select_clip_rgn(Handle hdc, Handle hrgn, i32 fnMode, const SystemRegionState* scene=nullptr);
 
-    /// ExcludeClipRect — exclude rectangle from clipping region
+    /// ExcludeClipRect -- exclude rectangle from clipping region
     /// Returns region complexity
     i32 exclude_clip_rect(Handle hdc, i32 left, i32 top, i32 right, i32 bottom, const SystemRegionState* scene=nullptr);
 
-    /// IntersectClipRect — intersect clip region with rectangle
+    /// IntersectClipRect -- intersect clip region with rectangle
     /// Returns region complexity
     i32 intersect_clip_rect(Handle hdc, i32 left, i32 top, i32 right, i32 bottom);
 
-    /// GetClipBox — get bounding rectangle of clip region
+    /// GetClipBox -- get bounding rectangle of clip region
     /// Returns region complexity
     i32 get_clip_box(Handle hdc, i32& left, i32& top, i32& right, i32& bottom);
 
-    /// PtVisible — check if point is in clipping region
+    /// PtVisible -- check if point is in clipping region
     [[nodiscard]] bool pt_visible(Handle hdc, i32 x, i32 y);
 
-    /// CreateDIBSection — create a DIB with direct pixel access
+    /// CreateDIBSection -- create a DIB with direct pixel access
     /// @param bmi_addr  Guest pointer to BITMAPINFO
     /// @param usage     DIB_RGB_COLORS=0 or DIB_PAL_COLORS=1
     /// @param ppvBits   Guest pointer where the pixel data address will be written
@@ -1188,7 +1229,7 @@ public:
     /// Delete the DC and the DIB section create_surface_dc made.
     void destroy_surface_dc(Handle hdc, Handle bitmap);
 
-    /// Ellipse — draw an ellipse bounded by the given rectangle
+    /// Ellipse -- draw an ellipse bounded by the given rectangle
     bool ellipse(Handle hdc, i32 left, i32 top, i32 right, i32 bottom);
 
     /// Scratch allocator for DIB section pixel data in guest memory
@@ -1349,6 +1390,10 @@ private:
     static void refresh_dc_clip(DcState& dc);
     [[nodiscard]] std::optional<ClipRect> dc_system_region(Handle hdc,const DcState& dc,
         const SystemRegionState* scene,bool device_coordinates=false) const;
+    /// GetDCOrgEx's final translation origin in screen coordinates: the
+    /// client origin of a window DC, the window origin of a GetWindowDC,
+    /// (0,0) for memory, screen and device DCs (dc_org_probe).
+    [[nodiscard]] std::optional<windowing::Point> dc_screen_origin(const DcState& dc) const;
     [[nodiscard]] std::optional<ClipRect> application_clip_base(Handle hdc,const DcState& dc,
         const SystemRegionState* scene) const;
     [[nodiscard]] std::optional<i32> clip_complexity(Handle hdc,const DcState& dc,
@@ -1412,7 +1457,7 @@ private:
     /// System palette use mode (SYSPAL_STATIC=1, SYSPAL_NOSTATIC=2)
     u32 m_system_palette_use{1};  // Default: SYSPAL_STATIC
 
-    /// DIB section tracking — maps bitmap handle to guest pixel buffer info
+    /// DIB section tracking -- maps bitmap handle to guest pixel buffer info
     struct DIBSectionInfo {
         GuestAddr guest_bits{0};  ///< Guest address of pixel data
         i32 width{0};
@@ -1527,7 +1572,8 @@ private:
     friend DllExports make_gdi32_exports(
         GdiManager& mgr,
         std::function<std::string()> display_adapter_name_provider, bool guest_is_64bit,
-        std::function<GdiManager::SystemRegionState()> system_region_state_provider);
+        std::function<GdiManager::SystemRegionState()> system_region_state_provider,
+        std::function<u32()> display_settings_generation_provider);
     friend void add_gdi32_viewport_region_exports(DllExports&, GdiManager&);
     friend void add_gdi32_shape_region_exports(DllExports&, GdiManager&);
     friend void add_gdi32_dc_attribute_exports(DllExports&, GdiManager&);
@@ -1538,6 +1584,7 @@ private:
 [[nodiscard]] DllExports make_gdi32_exports(
     GdiManager& mgr,
     std::function<std::string()> display_adapter_name_provider = {}, bool guest_is_64bit = true,
-    std::function<GdiManager::SystemRegionState()> system_region_state_provider = {});
+    std::function<GdiManager::SystemRegionState()> system_region_state_provider = {},
+    std::function<u32()> display_settings_generation_provider = {});
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::gdi32

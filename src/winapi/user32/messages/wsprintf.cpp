@@ -6,11 +6,6 @@
 /// The printf-style USER32 string formatters. Calling convention is CDECL
 /// with a varargs-shaped guest frame, which is why they own a small format
 /// engine rather than forwarding to CRT printf.
-///
-/// Closed cut from user32_ext.cpp: nothing these functions define is used
-/// elsewhere in that file, and they use nothing file-local from elsewhere —
-/// verified in both directions with tools/architecture/plan_extraction.py
-/// before moving.
 
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/user32/user32_internal.hpp"
@@ -20,11 +15,11 @@
 #include "winapi/user32/messages/message_loop.hpp"
 #include "winapi/user32/messages/message_send.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "windowing/model/hwnd_manager.hpp"
@@ -52,7 +47,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // ---------- wsprintf (CDECL) ----------
 
@@ -65,7 +60,7 @@ enum class WsprintfLength { Default, Short, Long };
 ///
 /// Windows accepts the `h` (short) and `l`/`w` (long/wide) prefixes on every
 /// conversion, and they are not decoration. A formatter that does not consume
-/// the prefix does not merely lose precision — it fails to recognise the
+/// the prefix does not merely lose precision -- it fails to recognise the
 /// conversion at all and copies the spec through as literal text. That is how
 /// RollerCoaster Tycoon 3's setup engine came to create a file named
 /// "%hx.rra": it asked for `%hx` and got the four characters back.
@@ -424,4 +419,4 @@ void User32ExtManager::impl_wvsprintfW(Marshaler& m) {
     m.set_return(static_cast<u32>(count));
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

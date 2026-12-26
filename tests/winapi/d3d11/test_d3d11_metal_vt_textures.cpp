@@ -145,7 +145,7 @@ TEST_F(VtFeedbackTest, UintTargetMipsHoldExactValuesAndPartialRedraws) {
 // converts it, measured on WARP for exactly R16_UINT and R32_UINT
 // (tools/oracle_probe/d3d11_a06_resource_ops_probe.expected, "RTV R16_UINT"
 // and "RTV R32_UINT" c0-c6): toward zero (300.7 -> 300, 0.5 -> 0; the
-// spec's 3.2.2 round-to-nearest-even is NOT what Windows does), negative and
+// spec's 3.2.2 round-to-nearest-even is not what Windows does), negative and
 // NaN to 0, past the range to the largest value (70000 -> 0xFFFF,
 // +INF and 1e20 -> 0xFFFFFFFF), and a large exact float exactly
 // (4294967040 -> 0xFFFFFF00, 5.2.3.1's "the closest value is chosen").

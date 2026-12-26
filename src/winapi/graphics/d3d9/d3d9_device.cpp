@@ -19,7 +19,7 @@
 #include <cstring>
 #include <memory>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 bool read_guest_present_parameters(
     Marshaler& m, GuestAddr address,
@@ -69,12 +69,23 @@ constexpr u32 D3DCREATE_MIXED_VERTEXPROCESSING = 0x00000080;
 // =============================================================================
 
 void D3D9Manager::create_device(Marshaler& m, u32 factory) {
+    create_device_common(m, factory, false, 0, 6);
+}
+
+void D3D9Manager::create_device_common(Marshaler& m, u32 factory,
+                                       bool ex_call,
+                                       GuestAddr fullscreen_mode,
+                                       usize out_arg) {
     const u32 adapter = static_cast<u32>(m.arg(1));
     const u32 device_type = static_cast<u32>(m.arg(2));
     const u32 focus_window = static_cast<u32>(m.arg(3));
     const u32 behavior_flags = static_cast<u32>(m.arg(4));
     const GuestAddr present_parameters = m.arg_ptr(5);
-    const GuestAddr device_out = m.arg_ptr(6);
+    const GuestAddr device_out = m.arg_ptr(out_arg);
+    // A device of an IDirect3D9Ex factory is an Ex device whether it came
+    // from CreateDeviceEx or the inherited CreateDevice.
+    const ComObject* factory_entry = find(factory, D3D9InterfaceId::Direct3D9);
+    const bool ex_device = factory_entry != nullptr && factory_entry->ex;
 
     if (device_out != 0) (void)m.write_ptr(device_out, 0);
     if (!valid_adapter(adapter, device_type) || present_parameters == 0 ||
@@ -108,7 +119,16 @@ void D3D9Manager::create_device(Marshaler& m, u32 factory) {
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    if (!exclusive_size_allowed(parameters.data())) {
+    if (ex_device) {
+        const u32 ex_check = validate_present_parameters(
+            parameters, ex_call, fullscreen_mode, m);
+        if (ex_check != D3D_OK) {
+            m.set_return(ex_check);
+            return;
+        }
+    }
+    if (!(ex_device && fullscreen_mode != 0) &&
+        !exclusive_size_allowed(parameters.data())) {
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
@@ -123,8 +143,16 @@ void D3D9Manager::create_device(Marshaler& m, u32 factory) {
 
     ComObject* entry = find(device, D3D9InterfaceId::Device);
     entry->device = device;
+    entry->ex = ex_device;
     entry->device_state = std::make_unique<DeviceState>();
     DeviceState& state = *entry->device_state;
+    state.ex = ex_device;
+    if (ex_device && fullscreen_mode != 0 &&
+        state_fullscreen_mode_from_guest(m, fullscreen_mode, state) != D3D_OK) {
+        destroy_object(device);
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
     state.adapter = adapter;
     state.device_type = device_type;
     state.focus_window = focus_window;
@@ -157,7 +185,7 @@ void D3D9Manager::create_device(Marshaler& m, u32 factory) {
     (void)D3DCREATE_FPU_PRESERVE;
     // GetAvailableTextureMem is an estimate rounded to the nearest MiB
     // (Microsoft Learn). Texture backing lives in host Metal memory, so
-    // report a fixed MiB-aligned pool — same rationale as DirectDraw
+    // report a fixed MiB-aligned pool -- same rationale as DirectDraw
     // GetAvailableVidMem. Leaving this at zero makes callers treat the
     // adapter as having no texture budget.
     constexpr u32 kAvailableTextureMemBytes = 512u * 1024u * 1024u;
@@ -167,13 +195,16 @@ void D3D9Manager::create_device(Marshaler& m, u32 factory) {
         destroy_object(device);
         // No presentable surface means no usable device. Windows reports
         // D3DERR_NOTAVAILABLE for a device the adapter cannot provide.
-        VITREO_TRACE("[d3d9] CreateDevice -> D3DERR_NOTAVAILABLE "
-                     "(shared backend produced no presentable swap chain)\n");
-        m.set_return(D3DERR_NOTAVAILABLE);
+        // Learn IDirect3D9Ex::CreateDeviceEx: "D3DERR_DEVICELOST is returned
+        // when any error other than invalid caller input is encountered."
+        VITREO_TRACE("[d3d9] CreateDevice -> %s "
+                     "(shared backend produced no presentable swap chain)\n",
+                     ex_call ? "D3DERR_DEVICELOST" : "D3DERR_NOTAVAILABLE");
+        m.set_return(ex_call ? D3DERR_DEVICELOST : D3DERR_NOTAVAILABLE);
         return;
     }
 
-    // Learn: pPresentationParameters is in/out — zeros and D3DFMT_UNKNOWN
+    // Learn: pPresentationParameters is in/out -- zeros and D3DFMT_UNKNOWN
     // are filled with the resolved back-buffer size/format.
     if (!write_guest_present_parameters(m, present_parameters,
                                         state.present_parameters)) {
@@ -222,8 +253,8 @@ bool D3D9Manager::build_presentation(u32 device) {
         return false;
     }
 
-    const graphics::PixelFormat backend_format = d3d9_backend_format(format);
-    if (backend_format == graphics::PixelFormat::Unknown) {
+    const ::vitreo::graphics::PixelFormat backend_format = d3d9_backend_format(format);
+    if (backend_format == ::vitreo::graphics::PixelFormat::Unknown) {
         VITREO_TRACE("[d3d9] presentation: D3DFORMAT %u has no shared-core "
                      "pixel format\n", format);
         return false;
@@ -239,7 +270,11 @@ bool D3D9Manager::build_presentation(u32 device) {
                      "wired\n");
         return false;
     }
-    void* native_view = m_presentation_view_resolver(window);
+    // The chain lives on the native view of the window's presentation host:
+    // the window itself, or the nearest ancestor with a view (a child
+    // window drawn into its top-level window's content).
+    u32 presentation_host = window;
+    void* native_view = presentation_view_for(window, presentation_host);
     if (native_view == nullptr) {
         VITREO_TRACE("[d3d9] presentation: HWND 0x%08x has no native "
                      "presentation view\n", window);
@@ -249,7 +284,7 @@ bool D3D9Manager::build_presentation(u32 device) {
     u32 buffer_count = state.present_field(PP_BACK_BUFFER_COUNT);
     if (buffer_count == 0) buffer_count = 1;
 
-    graphics::BackendSwapChainDesc desc{};
+    ::vitreo::graphics::BackendSwapChainDesc desc{};
     desc.native_view = native_view;
     desc.width = width;
     desc.height = height;
@@ -286,6 +321,8 @@ bool D3D9Manager::build_presentation(u32 device) {
     desc.depth_stencil = true;
 
     state.swap_chain = m_backend->create_swap_chain(desc);
+    state.presentation_host = presentation_host;
+    state.host_presenters.clear();
     if (!state.swap_chain || !state.swap_chain->valid()) {
         state.swap_chain.reset();
         VITREO_TRACE("[d3d9] presentation: shared backend rejected a "
@@ -327,6 +364,7 @@ bool D3D9Manager::build_presentation(u32 device) {
             D3DPOOL_DEFAULT,
             static_cast<int>(SurfaceState::Kind::DepthStencil), 0, 0, 0,
             multi_sample);
+        state.implicit_depth_stencil_surface = state.depth_stencil_surface;
         if (state.depth_stencil_surface == 0) {
             VITREO_TRACE("[d3d9] presentation: automatic depth stencil "
                          "format %u could not be created\n", depth_format);
@@ -341,8 +379,14 @@ bool D3D9Manager::build_presentation(u32 device) {
         state.swap_chain.reset();
         return false;
     }
+    if (ComObject* chain = find(state.implicit_swap_chain,
+                                D3D9InterfaceId::SwapChain);
+        chain != nullptr) {
+        chain->ex = state.ex;
+    }
 
     state.lost = false;
+    state.hung = false;
     return true;
 }
 
@@ -411,4 +455,4 @@ void D3D9Manager::reset_device_state(u32 device) {
     state.invalidate_draw_pipeline_reuse();
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

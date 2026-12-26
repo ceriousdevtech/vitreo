@@ -11,7 +11,9 @@
 #include "jit_helpers.hpp"
 #include "stencils.hpp"
 #include "jit_compile_internal.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 
+#include <vitreo/hash.hpp>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -19,7 +21,9 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <chrono>
 #include <mutex>
+#include <thread>
 #include <unordered_set>
 #include <sys/mman.h>
 
@@ -31,9 +35,21 @@ namespace {
 
 std::atomic<int> g_threshold_override{-1};
 
+bool tier_threshold_overridden() noexcept {
+    static const bool env_set = [] {
+        const char* s = switches::core_jit::jit_ir_tier_threshold.c_str();
+        return s != nullptr && *s != '\0';
+    }();
+    return env_set || g_threshold_override.load(std::memory_order_relaxed) >= 0;
+}
+
+bool final_transfer(const BasicBlock& block) noexcept {
+    return block.short_dynamic_transfer && !tier_threshold_overridden();
+}
+
 u32 env_threshold() noexcept {
     static const u32 value = [] {
-        const char* s = std::getenv("VITREO_JIT_IR_TIER_THRESHOLD");
+        const char* s = switches::core_jit::jit_ir_tier_threshold.c_str();
         if (s == nullptr || *s == '\0') return JitCompiler::kDefaultIrTierThreshold;
         char* end = nullptr;
         const unsigned long v = std::strtoul(s, &end, 0);
@@ -70,25 +86,29 @@ constexpr usize kRegionBytes = kSlotBytes + kMaxSlots * sizeof(u32);
 // A site reaches its counter with ADD #hi, LSL #12 and a scaled LDR/STR #lo.
 static_assert((kMaxSlots - 1) * sizeof(u32) >> 12 <= 4095,
               "ADD (immediate, LSL #12) cannot reach every counter");
-// Bit 31 clear: not yet requested. A parked counter (queued in a request
-// ring, or an IR-declined identity) needs 2^31 more entries before it asks
-// again.
-constexpr u32 kCounterParked = 0x7FFFFFFFu;
+// Bit 31 clear: not yet requested. A queued or parked counter asks again after
+// this many more entries, never "never": sites count with a plain load and
+// store, so a thread between the two undoes whatever the service of another
+// thread's request wrote. Parked for 2^31 entries, the hottest loops of a game
+// whose twelve threads share them stayed at tier 0 for good.
+constexpr u32 kCounterQueued = 1023;     ///< the request is in a ring
+constexpr u32 kCounterParked = 0xFFFF;   ///< a declined identity
 constexpr u32 kTierRetryEntries = JitCompiler::kTierRetryEntries;
 static_assert(kTierRetryEntries >= 1 && kTierRetryEntries <= 0x10000,
               "the tail re-arms with one MOVZ");
 
-std::mutex g_slot_mu;
-TierSlot* g_slots{nullptr};
+std::mutex g_slot_mu;  ///< creates the region; the rest is atomic
+std::atomic<TierSlot*> g_slots{nullptr};
 std::atomic<u32*> g_counters{nullptr};
 bool g_slots_failed{false};
-usize g_slots_used{1};
-usize g_slot_limit{kMaxSlots};
-bool g_exhaustion_logged{false};
+std::atomic<usize> g_slots_used{1};
+std::atomic<usize> g_slot_limit{kMaxSlots};
+std::atomic<bool> g_exhaustion_logged{false};
 
 TierSlot* slot_region() {
+    if (TierSlot* const s = g_slots.load(std::memory_order_acquire)) return s;
     std::lock_guard<std::mutex> lock(g_slot_mu);
-    if (g_slots == nullptr && !g_slots_failed) {
+    if (g_slots.load(std::memory_order_relaxed) == nullptr && !g_slots_failed) {
         void* p = ::mmap(nullptr, kRegionBytes, PROT_READ | PROT_WRITE,
                          MAP_PRIVATE | MAP_ANON, -1, 0);
         if (p == MAP_FAILED) {
@@ -98,38 +118,41 @@ TierSlot* slot_region() {
                          "blocks stay at tier 0 (stencils, no counter)\n");
             return nullptr;
         }
-        g_slots = static_cast<TierSlot*>(p);
         g_counters.store(reinterpret_cast<u32*>(static_cast<u8*>(p) + kSlotBytes),
                          std::memory_order_release);
+        g_slots.store(static_cast<TierSlot*>(p), std::memory_order_release);
     }
-    return g_slots;
+    return g_slots.load(std::memory_order_relaxed);
 }
 
 bool slots_available() {
-    if (slot_region() == nullptr) return false;
-    std::lock_guard<std::mutex> lock(g_slot_mu);
-    return g_slots_used < g_slot_limit;
+    return slot_region() != nullptr &&
+           g_slots_used.load(std::memory_order_relaxed) <
+               g_slot_limit.load(std::memory_order_relaxed);
 }
 
-u32 alloc_slot(GuestAddr start, u64 code_hash, u32 cold_run) {
-    std::lock_guard<std::mutex> lock(g_slot_mu);
-    if (g_slots == nullptr) return 0;
-    if (g_slots_used >= g_slot_limit) {
-        if (!g_exhaustion_logged) {
-            g_exhaustion_logged = true;
-            std::fprintf(stderr,
-                         "[vitreo] JIT IR tier: %zu counter slots exhausted; "
-                         "later blocks stay at tier 0 (stencils, no counter)\n",
-                         g_slot_limit);
+u32 alloc_slot(GuestAddr start, u64 code_hash, u32 cold_run, u32 threshold) {
+    TierSlot* const slots = g_slots.load(std::memory_order_acquire);
+    if (slots == nullptr) return 0;
+    const usize limit = g_slot_limit.load(std::memory_order_relaxed);
+    usize at = g_slots_used.load(std::memory_order_relaxed);
+    do {
+        if (at >= limit) {
+            if (!g_exhaustion_logged.exchange(true, std::memory_order_relaxed)) {
+                std::fprintf(stderr,
+                             "[vitreo] JIT IR tier: %zu counter slots exhausted; "
+                             "later blocks stay at tier 0 (stencils, no counter)\n",
+                             limit);
+            }
+            return 0;
         }
-        return 0;
-    }
-    const usize at = g_slots_used++;
-    TierSlot& s = g_slots[at];
+    } while (!g_slots_used.compare_exchange_weak(at, at + 1, std::memory_order_relaxed));
+    // Nothing refers to the slot before the site that names it is published.
+    TierSlot& s = slots[at];
     s.start = start;
     s.code_hash = code_hash;
     s.cold_run = cold_run;
-    s.threshold = JitCompiler::ir_tier_threshold();
+    s.threshold = threshold < 2 ? 2 : threshold;
     // The threshold-th decrement takes the counter to -1, which requests.
     __atomic_store_n(&g_counters.load(std::memory_order_relaxed)[at],
                      s.threshold - 1, __ATOMIC_RELAXED);
@@ -140,21 +163,24 @@ u32 alloc_slot(GuestAddr start, u64 code_hash, u32 cold_run) {
 /// may lose a concurrent decrement, so this is approximate under threads.
 u32 slot_entries(usize index) noexcept {
     const u32* counters = g_counters.load(std::memory_order_acquire);
-    if (counters == nullptr || g_slots == nullptr) return 0;
+    const TierSlot* const slots = g_slots.load(std::memory_order_acquire);
+    if (counters == nullptr || slots == nullptr) return 0;
     const auto left =
         static_cast<i32>(__atomic_load_n(&counters[index], __ATOMIC_RELAXED));
     // Above its initial value only once parked or re-armed, both of which
     // happen only after the threshold was reached.
-    if (i64{left} > i64{g_slots[index].threshold} - 1) return g_slots[index].threshold;
-    const i64 entries = i64{g_slots[index].threshold} - 1 - left;
+    const u32 threshold = slots[index].threshold;
+    if (i64{left} > i64{threshold} - 1) return threshold;
+    const i64 entries = i64{threshold} - 1 - left;
     return entries <= 0 ? 0u
                         : static_cast<u32>(std::min<i64>(entries, 0xFFFFFFFFll));
 }
 
 /// A ring entry is a bound site's data word; slot 0 is the unbound form.
 const TierSlot* slot_from_request(u64 index) noexcept {
-    if (g_slots == nullptr || index == 0 || index >= kMaxSlots) return nullptr;
-    return g_slots + index;
+    const TierSlot* const slots = g_slots.load(std::memory_order_acquire);
+    if (slots == nullptr || index == 0 || index >= kMaxSlots) return nullptr;
+    return slots + index;
 }
 
 // ---- Hot identities ---------------------------------------------------------
@@ -170,7 +196,7 @@ struct IdentityHash {
 };
 constexpr usize kHotShards = 16;
 struct HotShard {
-    std::mutex mu;
+    JitLeafLock mu;
     std::unordered_set<Identity, IdentityHash> set;
 };
 /// One process-wide identity set: hot (tier 1 requested) or IR-declined.
@@ -183,7 +209,7 @@ struct IdentitySet {
     }
     bool insert(GuestAddr start, u64 code_hash) {
         HotShard& s = shard(start);
-        std::lock_guard<std::mutex> lock(s.mu);
+        std::lock_guard<JitLeafLock> lock(s.mu);
         if (!s.set.insert(Identity{start, code_hash}).second) return false;
         count.fetch_add(1, std::memory_order_release);
         return true;
@@ -191,12 +217,12 @@ struct IdentitySet {
     bool contains(GuestAddr start, u64 code_hash) {
         if (count.load(std::memory_order_acquire) == 0) return false;
         HotShard& s = shard(start);
-        std::lock_guard<std::mutex> lock(s.mu);
+        std::lock_guard<JitLeafLock> lock(s.mu);
         return s.set.count(Identity{start, code_hash}) != 0;
     }
     void clear() {
         for (HotShard& s : shards) {
-            std::lock_guard<std::mutex> lock(s.mu);
+            std::lock_guard<JitLeafLock> lock(s.mu);
             s.set.clear();
         }
         count.store(0, std::memory_order_release);
@@ -242,7 +268,7 @@ void print_ir_tier_stats() {
 
 bool tier_entry_scratch_enabled() noexcept {
     static const bool enabled =
-        environment_flag_enabled("VITREO_JIT_TIER_ENTRY_SCRATCH", true);
+        switches::core_jit::jit_tier_entry_scratch.enabled();
     return enabled;
 }
 
@@ -290,17 +316,151 @@ bool is_tier_site(const u32* w, u32 tail_word) noexcept {
 }
 
 [[maybe_unused]] const bool g_stats_at_exit = [] {
-    if (environment_flag_enabled("VITREO_JIT_IR_TIER_STATS", false)) {
+    if (switches::core_jit::jit_ir_tier_stats.enabled()) {
         std::atexit(print_ir_tier_stats);
     }
     return true;
 }();
+
+// ---- VITREO_JIT_TIER_DIAG ---------------------------------------------------
+// Plain u64 words: the tails bump them with a non-atomic LDR/ADD/STR (a
+// diagnostic may lose a concurrent bump), C++ with relaxed atomics.
+u64 g_tier_diag[JitCompiler::kDiagCount]{};
+static_assert(sizeof(TierSlot) == 32, "the diag tail indexes slots with LSL #5");
+
+u64 counter_ticks() noexcept { return __builtin_arm_rsr64("cntvct_el0"); }
+u64 counter_hz() noexcept {
+    const u64 hz = __builtin_arm_rsr64("cntfrq_el0");
+    return hz != 0 ? hz : 24000000;
+}
+
+/// Per-second deltas of the diag words and the tier stats, until exit.
+void tier_diag_reporter() {
+    u64 last[JitCompiler::kDiagCount]{};
+    JitCompiler::IrTierStats lt{};
+    const auto t0 = std::chrono::steady_clock::now();
+    const double us_per_tick = 1e6 / static_cast<double>(counter_hz());
+    for (;;) {
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        u64 now[JitCompiler::kDiagCount];
+        for (u32 i = 0; i < JitCompiler::kDiagCount; ++i) {
+            now[i] = __atomic_load_n(&g_tier_diag[i], __ATOMIC_RELAXED);
+        }
+        const JitCompiler::IrTierStats st = JitCompiler::ir_tier_stats();
+        const auto d = [&](u32 i) { return static_cast<unsigned long long>(now[i] - last[i]); };
+        const u64 age_n = now[JitCompiler::kDiagAgeN] - last[JitCompiler::kDiagAgeN];
+        const double age_avg =
+            age_n ? static_cast<double>(now[JitCompiler::kDiagAgeSum] -
+                                        last[JitCompiler::kDiagAgeSum]) * us_per_tick /
+                        static_cast<double>(age_n)
+                  : 0.0;
+        const double t = std::chrono::duration<double>(
+                             std::chrono::steady_clock::now() - t0).count();
+        std::fprintf(stderr,
+                     "[jit] tier-diag t=%.0f tier_calls=%llu full=%llu cold_calls=%llu "
+                     "services=%llu drains=%llu drained=%llu drains_full=%llu "
+                     "wd_dup=%llu wd_missing=%llu cold_req=%llu age_avg_us=%.1f "
+                     "age_max_us=%.1f tier0=%llu tier1=%llu promotions=%llu "
+                     "withdrawals=%llu img_t0_uncounted=%llu img_other=%llu "
+                     "img_bypass_count_first=%llu img_bypass_tierup=%llu\n",
+                     t, d(JitCompiler::kDiagTierCalls), d(JitCompiler::kDiagTierFull),
+                     d(JitCompiler::kDiagColdCalls), d(JitCompiler::kDiagServices),
+                     d(JitCompiler::kDiagDrains), d(JitCompiler::kDiagDrained),
+                     d(JitCompiler::kDiagDrainsFull), d(JitCompiler::kDiagWithdrawDup),
+                     d(JitCompiler::kDiagWithdrawMissing),
+                     d(JitCompiler::kDiagColdRequests), age_avg,
+                     static_cast<double>(now[JitCompiler::kDiagAgeMax]) * us_per_tick,
+                     static_cast<unsigned long long>(st.tier0_compiles - lt.tier0_compiles),
+                     static_cast<unsigned long long>(st.tier1_compiles - lt.tier1_compiles),
+                     static_cast<unsigned long long>(st.promotions - lt.promotions),
+                     static_cast<unsigned long long>(st.withdrawals - lt.withdrawals),
+                     d(JitCompiler::kDiagImgAdoptUncounted), d(JitCompiler::kDiagImgAdoptOther),
+                     d(JitCompiler::kDiagImgBypassCountFirst),
+                     d(JitCompiler::kDiagImgBypassTierup));
+        __atomic_store_n(&g_tier_diag[JitCompiler::kDiagAgeMax], 0, __ATOMIC_RELAXED);
+        for (u32 i = 0; i < JitCompiler::kDiagCount; ++i) last[i] = now[i];
+        last[JitCompiler::kDiagAgeMax] = 0;
+        lt = st;
+    }
+}
+
+[[maybe_unused]] const bool g_diag_reporter = [] {
+    if (switches::core_jit::jit_tier_diag.enabled()) {
+        std::thread(tier_diag_reporter).detach();
+    }
+    return true;
+}();
+
+bool env_tierup_drain() noexcept {
+    static const bool on = switches::core_jit::jit_tierup_drain.enabled();
+    return on;
+}
 
 }  // namespace
 
 u32 JitCompiler::ir_tier_threshold() noexcept {
     const int v = g_threshold_override.load(std::memory_order_relaxed);
     return v < 0 ? env_threshold() : static_cast<u32>(v);
+}
+
+u32 JitCompiler::ir_tier_threshold_for(const BasicBlock& block) const {
+    const u32 global = ir_tier_threshold();
+    if (tier_threshold_overridden()) return global;
+    if (block.byte_length == 0) return global;
+    // Avoid a counter and a second compile for a generated trace that
+    // already combined multiple blocks. Use the decoder's decision so
+    // explicit trace limits and terminal branches keep their usual tier.
+    // Longer straight-line transfers benefit from optimized register
+    // allocation. Compile them directly, leaving small ones to stencils.
+    if (block.traced_distant_guard ||
+        (block.short_dynamic_transfer && block.instruction_count > 8)) return global;
+    GuestImageIdentity image{};
+    return m_memory.images().lookup_clean(block.start_addr, block.byte_length, image)
+               ? global
+               : kDynamicCodeIrTierThreshold;
+}
+
+const bool JitCompiler::s_tier_diag = switches::core_jit::jit_tier_diag.enabled();
+
+bool JitCompiler::apply_high_pins_switch() noexcept {
+    const char* e = switches::core_jit::jit_high_pins.c_str();
+    if (e == nullptr || *e == '\0') return false;
+    u8 guests[4];
+    u32 n = 0;
+    const char* p = e;
+    while (*p != '\0' && n < 4) {
+        char* end = nullptr;
+        const long g = std::strtol(p, &end, 10);
+        if (end == p || g < 8 || g > 15) return false;
+        for (u32 k = 0; k < n; ++k) if (guests[k] == g) return false;
+        guests[n++] = static_cast<u8>(g);
+        p = (*end == ',') ? end + 1 : end;
+        if (*end != ',' && *end != '\0') return false;
+    }
+    if (n != 4 || *p != '\0') return false;
+    static constexpr u8 kHomes[4] = {11, 6, 7, 10};
+    HighPinTable t{{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}};
+    for (u32 k = 0; k < 4; ++k) t.v[guests[k] - 8] = kHomes[k];
+    kStdHighPins64 = t;
+    return true;
+}
+
+namespace {
+[[maybe_unused]] const bool g_high_pins_applied = JitCompiler::apply_high_pins_switch();
+}  // namespace
+
+void JitCompiler::tier_diag_add(u32 idx, u64 n) noexcept {
+    if (idx < kDiagCount) __atomic_fetch_add(&g_tier_diag[idx], n, __ATOMIC_RELAXED);
+}
+
+u64 JitCompiler::tier_diag_value(u32 idx) noexcept {
+    return idx < kDiagCount ? __atomic_load_n(&g_tier_diag[idx], __ATOMIC_RELAXED) : 0;
+}
+
+bool JitCompiler::tierup_drain_enabled() noexcept { return env_tierup_drain(); }
+
+u64* JitCompiler::tier_diag_word(u32 idx) noexcept {
+    return &g_tier_diag[idx < kDiagCount ? idx : 0];
 }
 
 void JitCompiler::set_ir_tier_threshold_for_test(int threshold) noexcept {
@@ -317,14 +477,12 @@ void JitCompiler::reset_ir_tier_for_test() {
 }
 
 void JitCompiler::set_tier_slot_limit_for_test(usize limit) noexcept {
-    std::lock_guard<std::mutex> lock(g_slot_mu);
-    g_slot_limit = limit == 0 ? kMaxSlots : std::min(limit, kMaxSlots);
-    g_exhaustion_logged = false;
+    g_slot_limit.store(limit == 0 ? kMaxSlots : std::min(limit, kMaxSlots));
+    g_exhaustion_logged.store(false);
 }
 
 usize JitCompiler::tier_slots_used_for_test() noexcept {
-    std::lock_guard<std::mutex> lock(g_slot_mu);
-    return g_slots_used;
+    return g_slots_used.load(std::memory_order_relaxed);
 }
 
 JitCompiler::IrTierStats JitCompiler::ir_tier_stats() noexcept {
@@ -354,8 +512,7 @@ u32* JitCompiler::tier_counter_base() noexcept {
 }
 
 u32 JitCompiler::tier_counter_value_for_test(u32 data_word) noexcept {
-    std::lock_guard<std::mutex> lock(g_slot_mu);
-    if (g_slots == nullptr || data_word == 0 || data_word >= g_slots_used) return 0;
+    if (data_word == 0 || data_word >= g_slots_used.load(std::memory_order_relaxed)) return 0;
     return slot_entries(data_word);
 }
 
@@ -380,11 +537,29 @@ void JitCompiler::select_ir_tier(const BasicBlock& block, u64 code_hash,
     m_tier_active = false;
     m_tier_stencil = false;
     m_tier_counted = false;
-    if (!have_hash || ir_tier_threshold() <= 1 || !ir_gate_open(block)) return;
+    m_tier_final = false;
+    m_tier_threshold = ir_tier_threshold_for(block);
+    if (!have_hash || m_tier_threshold <= 1 || !ir_gate_open(block)) return;
+    // Short generated call/return blocks are final stencil translations.
+    // No counter slot, withdrawal, or second emission. Keep ordinary link
+    // guards, code identity checks, fault handling and residency profiling.
+    if (final_transfer(block)) {
+        m_tier_stencil = true;
+        return;
+    }
     m_tier_active = true;
     // The IR declined this identity at its tier-up: tier 0 is final.
     if (tier_declined(block.start_addr, code_hash)) {
         m_tier_stencil = true;
+        m_tier_final = true;
+        return;
+    }
+    // An image holds final code and counts nothing: tier 1 for a block this
+    // process already found hot (a decline retries as the uncounted tier 0
+    // above), the uncounted tier 0 for the rest -- the IR costs ~100x a
+    // stencil compile, and an image of a browser DLL holds ~500k blocks.
+    if (image_emit_thread()) {
+        if (!tier_hot(block.start_addr, code_hash)) m_tier_stencil = true;
         return;
     }
     if (tier_hot(block.start_addr, code_hash)) return;
@@ -392,6 +567,20 @@ void JitCompiler::select_ir_tier(const BasicBlock& block, u64 code_hash,
     // Past the slot cap a block stays at tier 0 without a counter: paying
     // the IR on every first compile is the startup cost tiering removes.
     m_tier_counted = slots_available();
+}
+
+bool JitCompiler::tier_decision_pending(const BasicBlock& block) {
+    if (block.byte_length == 0 || final_transfer(block) ||
+        ir_tier_threshold_for(block) <= 1 ||
+        !ir_gate_open(block)) {
+        return false;
+    }
+    // The identity hash compile() keys tiering on, for contiguous bytes.
+    const Byte* mapped = m_memory.host_ptr(block.start_addr, block.byte_length);
+    if (mapped == nullptr) return false;
+    const u64 hash = fnv1a64_bytes(mapped, block.byte_length);
+    return !tier_hot(block.start_addr, hash) &&
+           !tier_declined(block.start_addr, hash) && slots_available();
 }
 
 u32 JitCompiler::ir_key_policy() const noexcept {
@@ -424,7 +613,14 @@ bool JitCompiler::decline_tier1_compile(GuestAddr start, u64 code_hash,
 }
 
 void JitCompiler::emit_tier_entry_counter(bool scratch_x16) {
-    if (!m_tier_stencil) return;
+    if (!m_tier_stencil || !m_tier_active) return;
+    // An uncounted tier 0 is final code: its site would only be branched over
+    // (a taken B and 11 dead words at the head of every entry). A clean
+    // image's code keeps it, because a stored record always carries one.
+    if (!m_tier_counted) {
+        GuestImageIdentity image{};
+        if (!m_memory.images().lookup_clean(m_block_start_addr, 1, image)) return;
+    }
     // Unconditionally: materialize_dispatch_tail also notes the tail in the
     // translation-store record, which a restoring process publishes.
     if (materialize_dispatch_tail(kTierCounter) == nullptr) {
@@ -455,12 +651,30 @@ void JitCompiler::emit_tier_counter_tail_body() {
     }
     constexpr u32 count = JIT_CTX_OFF_TIER_REQUEST_COUNT >> 2;
     constexpr u32 full_bit = std::countr_zero(JIT_CTX_TIER_REQUEST_RING);
+    const bool drain = tierup_drain_enabled();
+    const bool diag = s_tier_diag;
+    // X17 = addr, then X14 = [X17] + 1 stored back. Diagnostic only.
+    const auto emit_addr = [&](u8 reg, u64 a) {
+        emit(movz_x(reg, a & 0xFFFF, 0));
+        emit(movk_x(reg, (a >> 16) & 0xFFFF, 16));
+        emit(movk_x(reg, (a >> 32) & 0xFFFF, 32));
+        emit(movk_x(reg, (a >> 48) & 0xFFFF, 48));
+    };
+    const auto emit_diag_bump = [&](u32 idx) {
+        emit_addr(17, reinterpret_cast<u64>(&g_tier_diag[idx]));
+        emit(ldr_x_uoff(14, 17, 0));
+        emit(add_x_imm(14, 14, 1));
+        emit(str_x_uoff(14, 17, 0));
+    };
     // Reached when a site's counter goes negative: the threshold-th entry, or
     // the end of a full-ring retry window. The slot index joins this thread's
     // request ring, so one dispatcher entry services every block that crossed
-    // in the same chain, and the counter parks until that service decides
-    // (a queued block must not call here on every entry, nor queue twice).
-    // With the ring full the counter re-arms for kTierRetryEntries instead.
+    // in the same chain, and the counter waits kCounterQueued entries for that
+    // service to decide (a queued block must not call here on every entry).
+    // With the ring full the counter re-arms for tier_retry_entries()
+    // instead. With VITREO_JIT_TIERUP_DRAIN, W22 is left one below the hop
+    // budget so the next counted hop returns to the dispatcher and the ring
+    // drains then, not up to kMaxLinkedHops hops later.
     // Flag-neutral throughout: a site sits where the predecessor's NZCV may
     // still be live.
     emit(str_x_uoff(16, REG_JIT_CTX, save));
@@ -468,16 +682,34 @@ void JitCompiler::emit_tier_counter_tail_body() {
     emit(str_x_uoff(14, REG_JIT_CTX, save + 2));
     emit(ldr_w_uoff(16, 30, 0));  // the site's data word: the slot index
     emit(add_x_imm(30, 30, 4));
+    if (diag) {
+        emit_diag_bump(kDiagTierCalls);
+        // First crossing of this slot since its last service: stamp it.
+        emit_addr(17, reinterpret_cast<u64>(&base[0].reserved));
+        emit(add_x_lsl(17, 17, 16, 5));
+        emit(ldr_x_uoff(14, 17, 0));
+        emit(cbnz_x(14, 3 * sizeof(u32)));
+        emit(0xD53BE040u | 14u);  // MRS X14, CNTVCT_EL0
+        emit(str_x_uoff(14, 17, 0));
+    }
+    if (drain) emit_force_hop_exit();
     emit(ldr_w_uoff(14, REG_JIT_CTX, count));
-    emit(tbnz(14, full_bit, 8 * sizeof(u32)));  // full: to the re-arm
+    const usize full_pos = m_code_buf.size();
+    emit(0);  // TBNZ W14, #full_bit, .full
     emit(add_x_lsl(17, REG_JIT_CTX, 14, 3));
     emit(str_x_uoff(16, 17, JIT_CTX_OFF_TIER_REQUESTS >> 3));
     emit(add_w_imm(14, 14, 1));
     emit(str_w_uoff(14, REG_JIT_CTX, count));
-    emit(movz_w(14, kCounterParked & 0xFFFF));
-    emit(movk_w(14, kCounterParked >> 16, 16));
-    emit(b_imm(2 * sizeof(u32)));  // over the re-arm
-    emit(movz_w(14, kTierRetryEntries - 1));
+    static_assert(kCounterQueued <= 0xFFFF);
+    emit(movz_w(14, kCounterQueued));
+    const usize over_pos = m_code_buf.size();
+    emit(0);  // B .store
+    const usize full = m_code_buf.size();
+    if (diag) emit_diag_bump(kDiagTierFull);
+    emit(movz_w(14, tier_retry_entries() - 1));
+    const usize store = m_code_buf.size();
+    m_code_buf[full_pos] = tbnz(14, full_bit, static_cast<i64>(full - full_pos) * 4);
+    m_code_buf[over_pos] = b_imm(static_cast<i64>(store - over_pos) * 4);
     emit(ldr_x_uoff(17, REG_JIT_CTX, JIT_CTX_OFF_TIER_COUNTERS >> 3));
     emit(add_x_lsl(17, 17, 16, 2));
     emit(str_w_uoff(14, 17, 0));
@@ -485,6 +717,29 @@ void JitCompiler::emit_tier_counter_tail_body() {
     emit(ldr_x_uoff(17, REG_JIT_CTX, save + 1));
     emit(ldr_x_uoff(16, REG_JIT_CTX, save));
     emit(ret());
+}
+
+void JitCompiler::emit_force_hop_exit() {
+    // W22 low 12 bits set and bit 12 clear: the next counted hop's ADD sets
+    // bit 12 (kHopCapTestWord) and that hop returns to the dispatcher. Bits
+    // above 12 are the in-block loop budget's and stay as they are.
+    emit(0x32000000u | (arm64::logical_imm("orr_w_imm", 0xFFFu, 32) << 10) |
+         (u32{REG_LOOP_CTR} << 5) | REG_LOOP_CTR);  // ORR W22, W22, #0xFFF
+    emit(arm64::and_w_imm(REG_LOOP_CTR, REG_LOOP_CTR, 0xFFFFEFFFu));
+}
+
+bool JitCompiler::has_unbound_tier_site(const u32* w, usize n) noexcept {
+    // bind_tier_counter's slot-0 form: B over the site, the tail word NOPed,
+    // the BLR and the zero data word kept.
+    if (w == nullptr || n < kTierSiteWords) return false;
+    const u32 over = arm64::b_imm(kTierSiteWords * sizeof(u32));
+    for (usize i = 0; i + kTierSiteWords <= n; ++i) {
+        if (w[i] == over && w[i + 8] == arm64::nop() && w[i + 9] == kBlrX30 &&
+            w[i + 10] == 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void JitCompiler::bind_tier_counter(GuestAddr start) {
@@ -498,14 +753,17 @@ void JitCompiler::bind_tier_counter(GuestAddr start) {
             break;
         }
     }
-    if (!any) return;
+    if (!any) {
+        if (m_tier_stencil && m_tier_active && !m_tier_counted) bump(g_stats.uncounted);
+        return;
+    }
     // A restored or shared emission may carry sites this compile must not
     // count, and an uncounted tier-0 compile has no slot: branch over them.
     u32 slot = 0;
     if (m_tier_stencil && m_tier_counted &&
         (m_jit_ctx.dispatch_tail[kTierCounter] != nullptr ||
          materialize_dispatch_tail(kTierCounter) != nullptr)) {
-        slot = alloc_slot(start, m_emit_code_hash, m_bound_cold_run);
+        slot = alloc_slot(start, m_emit_code_hash, m_bound_cold_run, m_tier_threshold);
     }
     if (slot != 0 && m_jit_ctx.tier_counters == nullptr) {
         m_jit_ctx.tier_counters = tier_counter_base();
@@ -533,13 +791,27 @@ bool JitCompiler::service_tier_request(u64 request) {
     const TierSlot* s = slot_from_request(request);
     if (s == nullptr) return false;
     bump(g_stats.requests);
+    if (s_tier_diag) {
+        auto* stamp = const_cast<u64*>(&s->reserved);
+        const u64 at = __atomic_exchange_n(stamp, u64{0}, __ATOMIC_RELAXED);
+        if (at != 0) {
+            const u64 age = counter_ticks() - at;
+            tier_diag_add(kDiagAgeN);
+            tier_diag_add(kDiagAgeSum, age);
+            u64 max = tier_diag_value(kDiagAgeMax);
+            while (age > max && !__atomic_compare_exchange_n(
+                       &g_tier_diag[kDiagAgeMax], &max, age, true,
+                       __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+            }
+        }
+    }
     if (s->start == 0) return true;
     const GuestAddr start = s->start;
     const u64 code_hash = s->code_hash;
     u32* const counter = &g_counters.load(std::memory_order_relaxed)[request];
     if (tier_declined(start, code_hash)) {
         // Its tier-1 compile found the IR declines, so tier 0 is final -- but
-        // not THIS tier-0 translation, whose every entry still loads and
+        // not this tier-0 translation, whose every entry still loads and
         // stores the slot's counter. Parking it left that read-modify-write
         // on every entry forever, and the slot is shared by every thread
         // running the block: four threads decoding with the same hot loop
@@ -566,13 +838,69 @@ bool JitCompiler::service_tier_request(u64 request) {
         const u64 hot = cold_run_hot_mask(s->cold_run, s->threshold);
         if (hot != 0) note_residency_profile(start, code_hash, hot);
     }
-    // Withdrawal is per thread. Another thread still running this tier-0
-    // translation asks on its next entry; a translation this thread could
-    // not withdraw waits a full threshold before asking again.
-    const bool withdrew = withdraw_block(start, code_hash);
+    // Withdrawal is per thread: the counter goes to zero, and another thread
+    // still running this translation asks on its next entry. A thread that
+    // has moved on and got here through a link another thread made points its
+    // own links at its current translation, and leaves the others some
+    // entries' time to ask.
+    const bool withdrew = withdraw_counted_tier0(start, code_hash, static_cast<u32>(request));
     if (withdrew) bump(g_stats.withdrawals);
     __atomic_store_n(counter, withdrew ? 0u : s->threshold - 1, __ATOMIC_RELAXED);
+    if (withdrew) note_promotion_for_relayout();
     return true;
+}
+
+std::atomic<u32> JitCompiler::s_relayout_epoch{0};
+
+namespace {
+u32 env_relayout() noexcept {
+    static const u32 n = [] {
+        const char* e = switches::core_jit::jit_tier_relayout.c_str();
+        if (e == nullptr || *e == '\0') return 0u;
+        const long v = std::strtol(e, nullptr, 10);
+        return v > 0 && v < (1L << 24) ? static_cast<u32>(v) : 0u;
+    }();
+    return n;
+}
+struct RelayoutCollect {
+    std::vector<GuestAddr> addrs;
+};
+void relayout_collect(u64 guest_addr, u64, u32, u32, void* ctx) {
+    static_cast<RelayoutCollect*>(ctx)->addrs.push_back(guest_addr);
+}
+}  // namespace
+
+void JitCompiler::note_promotion_for_relayout() {
+    const u32 n = env_relayout();
+    if (n == 0 || m_relayout_done >= 4) return;
+    if (m_relayout_next == 0) m_relayout_next = n;
+    if (++m_relayout_promos < m_relayout_next) return;
+    m_relayout_next = m_relayout_next * 2;
+    ++m_relayout_done;
+    m_relayout_pending = true;
+}
+
+void JitCompiler::tier_relayout() {
+    m_relayout_pending = false;
+    if (m_block_cache == nullptr) return;
+    RelayoutCollect c;
+    m_block_cache->for_each_compiled(&relayout_collect, &c);
+    s_relayout_epoch.fetch_add(1, std::memory_order_relaxed);
+    u64 withdrawn = 0;
+    for (GuestAddr a : c.addrs) {
+        BasicBlock* b = m_block_cache->lookup(a);
+        if (b == nullptr || b->compiled_code == nullptr || b->byte_length == 0) continue;
+        const Byte* mapped = m_memory.host_ptr(b->start_addr, b->byte_length);
+        if (mapped == nullptr) continue;
+        const u64 hash = fnv1a64_bytes(mapped, b->byte_length);
+        if (!tier_hot(b->start_addr, hash) && !tier_declined(b->start_addr, hash)) continue;
+        if (withdraw_block_now(b->start_addr)) ++withdrawn;
+    }
+    if (s_tier_diag || switches::core_jit::jit_ir_tier_stats.enabled()) {
+        std::fprintf(stderr, "[jit] tier-relayout #%u epoch=%u blocks=%zu withdrawn=%llu promos=%u\n",
+                     m_relayout_done, relayout_epoch(), c.addrs.size(),
+                     static_cast<unsigned long long>(withdrawn), m_relayout_promos);
+    }
 }
 
 void JitCompiler::note_tier1_compile() noexcept {

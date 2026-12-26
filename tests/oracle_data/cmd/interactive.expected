@@ -1,0 +1,60 @@
+#stdout 1262
+Microsoft Windows [Version 10.0.26200.9974]
+(c) Microsoft Corporation. All rights reserved.
+
+C:\vcmdprobe\work\interactive>echo hello
+hello
+
+C:\vcmdprobe\work\interactive>set ix=1
+
+C:\vcmdprobe\work\interactive>echo [%ix%]
+[1]
+
+C:\vcmdprobe\work\interactive>
+C:\vcmdprobe\work\interactive>rem note
+
+C:\vcmdprobe\work\interactive>echo %undefined_zz%
+%undefined_zz%
+
+C:\vcmdprobe\work\interactive>prompt $N$G$Q$$$L$B$A$C$F$S$H!$+x
+
+C>=$<|&()  !xprompt [$P]$_$G
+
+[C:\vcmdprobe\work\interactive]
+>prompt
+
+C:\vcmdprobe\work\interactive>cd
+C:\vcmdprobe\work\interactive
+
+C:\vcmdprobe\work\interactive>exit 5
+el=5
+Microsoft Windows [Version 10.0.26200.9974]
+(c) Microsoft Corporation. All rights reserved.
+
+C:\vcmdprobe\work\interactive>silent
+el=0
+Microsoft Windows [Version 10.0.26200.9974]
+(c) Microsoft Corporation. All rights reserved.
+
+C:\vcmdprobe\work\interactive>echo no exit at end
+no exit at end
+
+C:\vcmdprobe\work\interactive>el=0
+Microsoft Windows [Version 10.0.26200.9974]
+(c) Microsoft Corporation. All rights reserved.
+
+C:\vcmdprobe\work\interactive>if 1==1 (
+More? echo multi
+More? )
+multi
+
+C:\vcmdprobe\work\interactive>echo ^
+More? continued
+continued
+
+C:\vcmdprobe\work\interactive>exit
+el=0
+
+#stderr 0
+
+#exit 0

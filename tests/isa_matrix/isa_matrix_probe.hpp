@@ -5,7 +5,7 @@
 /// @brief Compile one instruction form and report how the JIT lowered it.
 ///
 /// This answers the
-/// question the ISA audit only approximates: for THIS form, in THIS bitness,
+/// question the ISA audit only approximates: for this form, in this bitness,
 /// did the JIT emit ARM64 that computes the result, call a C++ helper, or
 /// delegate to the interpreter?
 ///

@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-/// @file crypt32.cpp
-/// @brief CRYPT32.dll — "always-trust" certificate verification
+/// @file certaddcertificatecontexttostore.cpp
+/// @brief CRYPT32.dll CertAddCertificateContextToStore and
+///        CertAddEncodedCertificateToStore.
 ///
-/// Implements the Crypt32 surface a statically linked OpenSSL verify
-/// callback needs.  Guest-side
-/// temporary structures use a dedicated scratch region. Objects with explicit
-/// Windows lifetimes use guest heap storage.
+/// Adds a certificate to a store under the dwAddDisposition rules (NEW,
+/// USE_EXISTING, REPLACE_EXISTING, always, NEWER and the INHERIT_PROPERTIES
+/// forms) and returns the resulting context.
 
 #include "crypt32.hpp"
 #include "winapi/system/crypt32/crypt32_internal.hpp"
 #include "x509_parse.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
 #include "ipc/ipc_gate.hpp"
 
@@ -35,12 +35,7 @@
 #include <CommonCrypto/CommonDigest.h>
 #endif
 
-/// @file certaddcertificatecontexttostore.cpp
-/// @brief CertAddCertificateContextToStore
-///
-/// Closed cut from crypt32.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline crypt32 {
 
 // =============================================================================
 // CertAddCertificateContextToStore / CertAddEncodedCertificateToStore
@@ -158,7 +153,7 @@ u32 Crypt32Manager::store_add_certificate(Marshaler& m, u32 store_handle,
             }
             }
         } else if (disposition != kAddAlways) {
-            // Measured: every disposition but ALWAYS looks the certificate up
+            // Measured: every disposition but always looks the certificate up
             // first, and a success after a miss leaves CRYPT_E_NOT_FOUND
             // (authenticode_chain_probe "disposition" rows).
             success_error = kCryptENotFound;
@@ -292,4 +287,4 @@ u32 Crypt32Manager::cert_add_encoded_certificate_to_store(Marshaler& m) {
     return store_add_certificate(m, store_handle, der, disposition, nullptr, out);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::crypt32

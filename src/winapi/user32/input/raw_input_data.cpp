@@ -7,13 +7,13 @@
 
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/user32/input/raw_input_internal.hpp"
 
 #include <cstdio>
 #include <mutex>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 void User32ExtManager::impl_GetRawInputData(Marshaler& m) {
     constexpr u32 kRidInput = 0x10000003u;
@@ -279,4 +279,4 @@ void User32ExtManager::impl_GetRawInputBuffer(Marshaler& m) {
     m.set_return(count);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

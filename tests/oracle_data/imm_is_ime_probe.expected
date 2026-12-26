@@ -1,0 +1,22 @@
+# imm32!ImmIsIME on winoracle (Windows 11), last error seeded to 0xDEAD (57005) before each call.
+# Probe: tools/oracle_probe/imm_is_ime_probe.ps1 (PowerShell P/Invoke; x64 and SysWOW64 hosts).
+== x64
+current=0x4090409
+ImmIsIME(0x4090409) = 0 lasterror=57005
+ImmIsIME(0x0) = 0 lasterror=57005
+ImmIsIME(0x4090409) = 0 lasterror=57005
+ImmIsIME(0xe0010411) = 0 lasterror=120
+ImmIsIME(0x4110411) = 0 lasterror=57005
+ImmIsIME(0x12345678) = 0 lasterror=57005
+ImmIsIME(0xf0020409) = 0 lasterror=57005
+ImmIsIME(0x4070407) = 0 lasterror=57005
+== x86
+current=0x4090409
+ImmIsIME(0x4090409) = 0 lasterror=57005
+ImmIsIME(0x0) = 0 lasterror=57005
+ImmIsIME(0x4090409) = 0 lasterror=57005
+ImmIsIME(0xe0010411) = 0 lasterror=120
+ImmIsIME(0x4110411) = 0 lasterror=57005
+ImmIsIME(0x12345678) = 0 lasterror=57005
+ImmIsIME(0xf0020409) = 0 lasterror=57005
+ImmIsIME(0x4070407) = 0 lasterror=57005

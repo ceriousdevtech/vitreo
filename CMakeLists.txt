@@ -198,11 +198,19 @@ include(FetchContent)
 # tag before a binary is shipped. The build copies that directory next to
 # the vitreo executable.
 # SPIRV-Cross: SPIR-V → MSL shader translation
+# third_party/patches/spirv-cross-argument-buffer-padding.patch: argument-buffer
+# padding looked up the gap's binding once and advanced by its count, so a gap
+# before a descriptor array misplaced every later id (Vulkan set layouts).
+# third_party/patches/spirv-cross-packed-vector-scalar-access.patch (applied
+# after it): a component of a packed vector in a storage buffer (DXC's
+# packed_int3 SSBO members) took the address of a vector element for atomics,
+# which MSL rejects; it is cast to a scalar pointer as unpacked vectors are.
 FetchContent_Declare(
     spirv_cross
     GIT_REPOSITORY https://github.com/KhronosGroup/SPIRV-Cross.git
     GIT_TAG        vulkan-sdk-1.3.283.0
     GIT_SHALLOW    TRUE
+    PATCH_COMMAND  sh -c "(git apply --reverse --check ${CMAKE_SOURCE_DIR}/third_party/patches/spirv-cross-argument-buffer-padding.patch 2>/dev/null || git apply ${CMAKE_SOURCE_DIR}/third_party/patches/spirv-cross-argument-buffer-padding.patch) && (git apply --reverse --check ${CMAKE_SOURCE_DIR}/third_party/patches/spirv-cross-packed-vector-scalar-access.patch 2>/dev/null || git apply ${CMAKE_SOURCE_DIR}/third_party/patches/spirv-cross-packed-vector-scalar-access.patch)"
 )
 
 # glslang: GLSL → SPIR-V compilation
@@ -225,16 +233,15 @@ set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
 set(SPIRV_CROSS_CLI OFF CACHE BOOL "" FORCE)
 set(SPIRV_CROSS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
 
-# spirv-cross: Vitreo uses -fno-exceptions, so map SPIR-V errors to abort()
-# inside the library. Callers must validate SPIR-V (or isolate compile).
-set(SPIRV_CROSS_EXCEPTIONS_TO_ASSERTIONS ON CACHE BOOL "" FORCE)
+# The shared shader wrapper catches translation errors at the library boundary.
+set(SPIRV_CROSS_EXCEPTIONS_TO_ASSERTIONS OFF CACHE BOOL "" FORCE)
 
 FetchContent_MakeAvailable(spirv_cross glslang)
 
 # Suppress warnings in third-party targets
-foreach(_tgt spirv-cross-core spirv-cross-msl spirv-cross-glsl spirv-cross-cpp spirv-cross-reflect spirv-cross-util)
+foreach(_tgt spirv-cross-core spirv-cross-msl spirv-cross-glsl spirv-cross-hlsl spirv-cross-cpp spirv-cross-reflect spirv-cross-util spirv-cross-c)
     if(TARGET ${_tgt})
-        target_compile_options(${_tgt} PRIVATE -w)
+        target_compile_options(${_tgt} PRIVATE -w -fexceptions)
     endif()
 endforeach()
 

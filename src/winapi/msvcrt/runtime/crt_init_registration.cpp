@@ -12,20 +12,22 @@
 /// The export inventory this produces is verified byte-for-byte by
 /// tools/architecture/check_export_inventory.sh.
 ///
-/// VITREO_LARGE_FILE_OK: declarative ABI table — one entry per export. Plan
+/// VITREO_LARGE_FILE_OK: declarative ABI table -- one entry per export. Plan
 /// section 4.1 exempts these because length here tracks how many CRT functions
 /// Vitreo implements, not how much logic one file carries.
 
 #include <unistd.h>
+#include "vitreo/case_fold.hpp"
 #include "crt_init.hpp"
 #include "crt_data.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/msvcrt/memory/crt_memory.hpp"
 #include "winapi/msvcrt/system/crt_environment.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/hwnd_registry.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/context64.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/context64.hpp"
 #include <algorithm>
 #include <strings.h>
 #include <codecvt>
@@ -37,7 +39,7 @@
 #include <locale>
 #include <stdlib.h>  // arc4random_buf
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 // =============================================================================
 // Thunk Registration
@@ -47,7 +49,7 @@ namespace vitreo::winapi {
 namespace {
 
 // ---------------------------------------------------------------------------
-// argv construction (09_crt.md HIGH 5, MEDIUM tokenizer, LOW argv mode).
+// argv construction.
 //
 // Learn "Parsing C command-line arguments" plus the Windows runs of
 // tools/oracle_probe/crt_ucrt_rt_probe.c (argv / argv_unexpanded / argv2_wild
@@ -130,13 +132,10 @@ std::vector<Str> parse_command_line(const Str& cmd) {
 }
 
 bool wildcard_match(const std::string& pattern, const std::string& name) {
-    auto lower = [](char c) {
-        return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + 32) : c;
-    };
     usize p = 0, s = 0, star = std::string::npos, mark = 0;
     while (s < name.size()) {
         if (p < pattern.size() &&
-            (pattern[p] == '?' || lower(pattern[p]) == lower(name[s]))) {
+            (pattern[p] == '?' || ascii_lower(pattern[p]) == ascii_lower(name[s]))) {
             ++p; ++s;
         } else if (p < pattern.size() && pattern[p] == '*') {
             star = p++;
@@ -221,6 +220,30 @@ std::vector<std::wstring> wide_args(const CrtDataBlock& crt_data, int mode) {
     return out;
 }
 
+/// `_pgmptr` / `_wpgmptr`: the module path, set the first time the narrow /
+/// wide argv is configured (_configure_*_argv, __[w]getmainargs); the other
+/// form stays NULL (crt_pgmptr_probe: main -> _pgmptr only, wmain ->
+/// _wpgmptr only, msvcrt and UCRT alike).
+void publish_pgmptr(Marshaler& m, const CrtDataBlock& crt_data,
+                    CrtEnvironmentManager& env_mgr, bool wide) {
+    const GuestAddr cell = wide ? crt_data.wpgmptr_addr() : crt_data.pgmptr_addr();
+    const bool w64 = m.cpu_is_64bit();
+    const u64 current = w64 ? m.read_u64(cell).value_or(0) : m.read_u32(cell).value_or(0);
+    if (current != 0) return;
+    const std::string path = crt_data.module_path();
+    if (path.empty()) return;
+    GuestAddr table = 0;
+    if (wide) {
+        const auto units = utf8_to_utf16(path);
+        table = env_mgr.build_wide_string_table({std::wstring(units.begin(), units.end())}, w64);
+    } else {
+        table = env_mgr.build_narrow_string_table({utf8_to_acp(path)}, w64);
+    }
+    if (table == 0) return;
+    const u64 str = w64 ? m.read_u64(table).value_or(0) : m.read_u32(table).value_or(0);
+    (void)m.write_ptr(cell, static_cast<GuestAddr>(str));
+}
+
 /// Build __argv (and __argc) for the calling image's bitness. Returns the
 /// published table (0 for mode 0).
 GuestAddr publish_narrow_argv(Marshaler& m, const CrtDataBlock& crt_data,
@@ -251,14 +274,10 @@ std::vector<std::wstring> data_block_args(Marshaler& m,
     (void)m;
     return wide_args(crt_data, 1);
 }
-} // namespace
 
-DllExports create_crt_init_thunks(
-    CrtInitManager& mgr, CrtDataBlock& crt_data,
-    CrtEnvironmentManager& env_mgr) {
-    DllExports exports;
-    exports.entries.reserve(20);
-
+/// Command-line and argv cell accessors.
+void add_command_line_accessor_exports(DllExports& exports,
+        CrtInitManager& mgr, CrtDataBlock& crt_data, CrtEnvironmentManager& env_mgr) {
     // Microsoft SDK corecrt_startup.h: char** / wchar_t** __cdecl accessors.
     // The SDK macros define _acmdln / _wcmdln by dereferencing these cells.
     // Return the variable's address, preserving any pointer a caller stores.
@@ -270,6 +289,20 @@ DllExports create_crt_init_thunks(
     exports.entries.push_back(ExportEntry{
         "__p__wcmdln", 0,
         [&crt_data](Marshaler& m) { m.set_return(crt_data.wcmdln_addr()); },
+        0
+    });
+
+    // char** __p__pgmptr(void) / wchar_t** __p__wpgmptr(void): the
+    // addresses of the variables (crt_pgmptr_probe; msvcrt.dll exports them
+    // on x86 only, and the data symbols _pgmptr / _wpgmptr on both).
+    exports.entries.push_back(ExportEntry{
+        "__p__pgmptr", 0,
+        [&crt_data](Marshaler& m) { m.set_return(crt_data.pgmptr_addr()); },
+        0
+    });
+    exports.entries.push_back(ExportEntry{
+        "__p__wpgmptr", 0,
+        [&crt_data](Marshaler& m) { m.set_return(crt_data.wpgmptr_addr()); },
         0
     });
 
@@ -286,13 +319,13 @@ DllExports create_crt_init_thunks(
         0
     });
 
-    // char*** __p___argv(void) — returns &__argv so callers can read/write
+    // char*** __p___argv(void) -- returns &__argv so callers can read/write
     // the `char**` process argv pointer.
     exports.entries.push_back(ExportEntry{
         "__p___argv", 0,
         [&crt_data, &env_mgr](Marshaler& m) {
             // The fixed data block still seeds a 4-byte argv table. Upgrade it
-            // to pointer width on first x64 touch — but never overwrite a table
+            // to pointer width on first x64 touch -- but never overwrite a table
             // (or NULL) that _configure_narrow_argv already published
             // (crt_ucrt_rt_probe argv0 / argv2_wild).
             if (m.cpu_is_64bit()) {
@@ -307,12 +340,12 @@ DllExports create_crt_init_thunks(
         0
     });
 
-    // wchar_t*** __p___wargv(void) — returns &__wargv.
+    // wchar_t*** __p___wargv(void) -- returns &__wargv.
     //
     // The missing-export stub returned 0xFFFFFFFF and every wide-char CRT
     // startup dereferences the result immediately: pwsh.exe died on
     // `mov rbx,[rax]` with rax=0xffffffff, 601 instructions in. The cell has
-    // to exist AND point at a real table, so build the table on first use —
+    // to exist AND point at a real table, so build the table on first use --
     // unless _configure_wide_argv(0) intentionally left argv NULL / argc 0.
     exports.entries.push_back(ExportEntry{
         "__p___wargv", 0,
@@ -331,7 +364,7 @@ DllExports create_crt_init_thunks(
             if (current == 0) {
                 const u32 argc =
                     m.read_u32(crt_data.argc_addr()).value_or(0);
-                // Mode 0: argc 0 and argv NULL — leave the NULL alone.
+                // Mode 0: argc 0 and argv NULL -- leave the NULL alone.
                 if (argc != 0) {
                     const GuestAddr table = env_mgr.build_wide_string_table(
                         data_block_args(m, crt_data), w64);
@@ -342,7 +375,11 @@ DllExports create_crt_init_thunks(
         },
         0
     });
+}
 
+/// Initial-environment arrays and cells.
+void add_initial_environment_exports(DllExports& exports,
+        CrtDataBlock& crt_data, CrtEnvironmentManager& env_mgr) {
     // wchar_t** _get_initial_wide_environment(void)
     // char**    _get_initial_narrow_environment(void)
     //
@@ -379,7 +416,10 @@ DllExports create_crt_init_thunks(
         [&crt_data](Marshaler& m) { m.set_return(crt_data.winitenv_addr()); },
         0
     });
+}
 
+/// _initterm / _initterm_e initializer-table walkers.
+void add_initterm_exports(DllExports& exports, CrtInitManager& mgr) {
     exports.entries.push_back(ExportEntry{
         "_initterm", 1,
         [&mgr](Marshaler& m) {
@@ -455,6 +495,11 @@ DllExports create_crt_init_thunks(
             m.set_return(0);
         }
     });
+}
+
+/// UCRT and msvcrt argv/environment builders.
+void add_argv_configuration_exports(DllExports& exports,
+        CrtDataBlock& crt_data, CrtEnvironmentManager& env_mgr) {
     // int _configure_narrow_argv(_crt_argv_mode mode) /
     // int _configure_wide_argv(_crt_argv_mode mode) -- UCRT startup builds
     // __argc/__argv (__wargv) from the command line: 0 = no arguments,
@@ -468,6 +513,7 @@ DllExports create_crt_init_thunks(
                 return;
             }
             (void)publish_narrow_argv(m, crt_data, env_mgr, mode);
+            publish_pgmptr(m, crt_data, env_mgr, false);
             m.set_return(0);
         }
     });
@@ -480,6 +526,7 @@ DllExports create_crt_init_thunks(
                 return;
             }
             (void)publish_wide_argv(m, crt_data, env_mgr, mode);
+            publish_pgmptr(m, crt_data, env_mgr, true);
             m.set_return(0);
         }
     });
@@ -496,6 +543,7 @@ DllExports create_crt_init_thunks(
             const int mode = static_cast<u32>(m.arg(3)) != 0 ? 2 : 1;
             const bool w64 = m.cpu_is_64bit();
             const GuestAddr table = publish_narrow_argv(m, crt_data, env_mgr, mode);
+            publish_pgmptr(m, crt_data, env_mgr, false);
             if (p_argc != 0) {
                 (void)m.write_u32(p_argc, m.read_u32(crt_data.argc_addr()).value_or(0));
             }
@@ -517,6 +565,7 @@ DllExports create_crt_init_thunks(
             const int mode = static_cast<u32>(m.arg(3)) != 0 ? 2 : 1;
             const bool w64 = m.cpu_is_64bit();
             const GuestAddr table = publish_wide_argv(m, crt_data, env_mgr, mode);
+            publish_pgmptr(m, crt_data, env_mgr, true);
             if (p_argc != 0) {
                 (void)m.write_u32(p_argc, m.read_u32(crt_data.argc_addr()).value_or(0));
             }
@@ -531,6 +580,11 @@ DllExports create_crt_init_thunks(
             m.set_return(0);
         }
     });
+}
+
+/// App type, file mode and WinMain command-line exports.
+void add_startup_mode_exports(DllExports& exports,
+        CrtInitManager& mgr, CrtDataBlock& crt_data) {
     exports.entries.push_back(ExportEntry{
         "_amsg_exit", 5,
         [&mgr](Marshaler& m) {
@@ -553,7 +607,7 @@ DllExports create_crt_init_thunks(
             mgr.set_app_type(static_cast<int>(m.arg(0)));
         }
     });
-    // errno_t _set_fmode(int mode) — _O_TEXT=0x4000, _O_BINARY=0x8000.
+    // errno_t _set_fmode(int mode) -- _O_TEXT=0x4000, _O_BINARY=0x8000.
     // https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/set-fmode
     exports.entries.push_back(ExportEntry{
         "_set_fmode", 0,
@@ -607,8 +661,12 @@ DllExports create_crt_init_thunks(
             m.set_return(cursor);
         }
     });
+}
 
-    // int __crtGetShowWindowMode(void) — CRT helper over GetStartupInfo.
+/// Exception, debugger, process, locale and new-mode helpers.
+void add_exception_and_runtime_exports(DllExports& exports,
+        CrtInitManager& mgr, CrtDataBlock& crt_data) {
+    // int __crtGetShowWindowMode(void) -- CRT helper over GetStartupInfo.
     // STARTF_USESHOWWINDOW is clear in Vitreo's STARTUPINFO, so SW_SHOWDEFAULT.
     exports.entries.push_back(ExportEntry{
         "__crtGetShowWindowMode", 0,
@@ -625,7 +683,7 @@ DllExports create_crt_init_thunks(
             m.set_return(previous);
         }
     });
-    // int _ismbblead(unsigned int c) — C locale has no lead bytes.
+    // int _ismbblead(unsigned int c) -- C locale has no lead bytes.
     // https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/ismbblead-ismbblead-l
     exports.entries.push_back(ExportEntry{
         "_ismbblead", 0,
@@ -634,7 +692,7 @@ DllExports create_crt_init_thunks(
             m.set_return(0);
         }
     });
-    // unsigned char* __p__mbctype(void) — x86 msvcrt's accessor for the
+    // unsigned char* __p__mbctype(void) -- x86 msvcrt's accessor for the
     // `_mbctype` data export: the same array (crt_legacy_exports_probe
     // __p__mbctype_same).
     exports.entries.push_back(ExportEntry{
@@ -653,7 +711,7 @@ DllExports create_crt_init_thunks(
         "_register_thread_local_exe_atexit_callback", 0,
         [](Marshaler& m) { (void)m.arg(0); }
     });
-    // void __crtCapturePreviousContext(CONTEXT* ctx) — VC2013+ CRT helper
+    // void __crtCapturePreviousContext(CONTEXT* ctx) -- VC2013+ CRT helper
     // over RtlCaptureContext. x64 CONTEXT layout only; x86 callers zero the
     // record themselves before the call.
     exports.entries.push_back(ExportEntry{
@@ -664,7 +722,7 @@ DllExports create_crt_init_thunks(
             }
         }
     });
-    // LONG __crtUnhandledException(EXCEPTION_POINTERS*) — CRT forwards to
+    // LONG __crtUnhandledException(EXCEPTION_POINTERS*) -- CRT forwards to
     // UnhandledExceptionFilter; with no filter installed, continue search.
     exports.entries.push_back(ExportEntry{
         "__crtUnhandledException", 0,
@@ -673,7 +731,7 @@ DllExports create_crt_init_thunks(
             m.set_return(0); // EXCEPTION_CONTINUE_SEARCH
         }
     });
-    // void __crt_debugger_hook(int) — breakpoint site when a debugger is
+    // void __crt_debugger_hook(int) -- breakpoint site when a debugger is
     // attached; no-op otherwise.
     exports.entries.push_back(ExportEntry{
         "__crt_debugger_hook", 0,
@@ -682,7 +740,7 @@ DllExports create_crt_init_thunks(
     // _cexit / _c_exit live with exit() in create_crt_process_thunks: they
     // run the atexit list owned by CrtMemoryManager.
     exports.entries.push_back(ExportEntry{
-        // Learn (_getpid): the calling process's identifier — the same value
+        // Learn (_getpid): the calling process's identifier -- the same value
         // GetCurrentProcessId returns, which is what the guest sees elsewhere.
         "_getpid", 0,
         [](Marshaler& m) {
@@ -705,8 +763,23 @@ DllExports create_crt_init_thunks(
             m.set_return(static_cast<u64>(prev));
         }
     });
+}
+} // namespace
+
+DllExports create_crt_init_thunks(
+    CrtInitManager& mgr, CrtDataBlock& crt_data,
+    CrtEnvironmentManager& env_mgr) {
+    DllExports exports;
+    exports.entries.reserve(20);
+
+    add_command_line_accessor_exports(exports, mgr, crt_data, env_mgr);
+    add_initial_environment_exports(exports, crt_data, env_mgr);
+    add_initterm_exports(exports, mgr);
+    add_argv_configuration_exports(exports, crt_data, env_mgr);
+    add_startup_mode_exports(exports, mgr, crt_data);
+    add_exception_and_runtime_exports(exports, mgr, crt_data);
 
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

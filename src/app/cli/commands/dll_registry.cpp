@@ -7,7 +7,7 @@
 
 #include "core/memory/guest_memory.hpp"
 #include "runtime/process/runtime_context.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <string>
 #include <string_view>
@@ -33,6 +33,19 @@ void register_all_dlls(RuntimeContext& ctx, GuestMemory& memory, bool guest_is_6
     ctx.module_mgr.set_sxs_redirect_provider([&ctx](std::string_view name) {
         return ctx.k32_ext_mgr.sxs_redirect_dll(name);
     });
+    {
+        winapi::ActivationContextHooks hooks;
+        hooks.adopt = [&ctx](std::shared_ptr<const winapi::sxs::ContextData> data) {
+            return ctx.k32_ext_mgr.adopt_loader_activation_context(std::move(data));
+        };
+        hooks.capture_current = [&ctx]() { return ctx.k32_ext_mgr.capture_current_activation_context(); };
+        hooks.release = [&ctx, alive = ctx.k32_ext_mgr.activation_context_lifetime()](vitreo::u32 handle) {
+            if (const auto live = alive.lock()) ctx.k32_ext_mgr.release_loader_activation_context(handle);
+        };
+        hooks.push = [&ctx](vitreo::u32 handle) { return ctx.k32_ext_mgr.push_loader_activation_context(handle); };
+        hooks.pop = [&ctx](vitreo::u32 cookie) { ctx.k32_ext_mgr.pop_loader_activation_context(cookie); };
+        ctx.module_mgr.set_activation_context_hooks(std::move(hooks));
+    }
     ctx.module_mgr.set_path_variable_provider([&ctx]() -> std::string {
         auto value = ctx.env_mgr.get_variable("PATH");
         return value.is_ok() ? value.value() : std::string{};
@@ -81,6 +94,8 @@ void register_all_dlls(RuntimeContext& ctx, GuestMemory& memory, bool guest_is_6
     ctx.file_mgr.set_file_mapping_manager(&ctx.fmm_mgr);
     ctx.ws2_mgr.set_memory(&memory);
     ctx.ws2_mgr.set_file_manager(&ctx.file_mgr);
+    ctx.ws2_mgr.set_completion_port_probe(
+        [&ctx](u32 guest_socket) { return ctx.k32_ext_mgr.has_iocp_association(guest_socket); });
     ctx.ws2_mgr.set_overlapped_completion_callback(
         [&ctx](winapi::Handle file_handle, u32 bytes_transferred,
                GuestAddr overlapped, bool is_64bit, u32 nt_status,
@@ -136,21 +151,22 @@ void register_all_dlls(RuntimeContext& ctx, GuestMemory& memory, bool guest_is_6
     ctx.ntdll_ext_mgr.set_sync_manager(&ctx.sync_mgr);
     ctx.ntdll_ext_mgr.set_thread_manager(&ctx.thread_mgr);
     ctx.ntdll_ext_mgr.set_virtual_memory_manager(&ctx.vmm);
+    ctx.ntdll_ext_mgr.set_heap_manager(&ctx.heap_mgr);
 
     winapi::DllExports kernelbase;
-    std::unordered_set<std::string> kernelbase_seen;
 
-    register_core_dlls(ctx, kernelbase, kernelbase_seen, guest_is_64bit);
+    register_core_dlls(ctx, kernelbase, guest_is_64bit);
     register_crt_dlls(ctx, guest_is_64bit);
-    register_advapi_rpc_dlls(ctx, kernelbase, kernelbase_seen);
-    register_ui_core_dlls(ctx, guest_is_64bit, kernelbase, kernelbase_seen);
-    register_shell_ole_dlls(ctx, kernelbase, kernelbase_seen);
+    register_advapi_rpc_dlls(ctx, kernelbase);
+    register_ui_core_dlls(ctx, guest_is_64bit, kernelbase);
+    register_shell_ole_dlls(ctx, kernelbase);
     register_ui_controls_dlls(ctx, guest_is_64bit);
     register_media_foundation_dcomp_dlls(ctx);
     register_shell_support_dlls(ctx);
-    register_winsock_oleaut_crypto_dlls(ctx);
+    register_winsock_oleaut_crypto_dlls(ctx, guest_is_64bit);
     register_input_and_legacy_graphics_dlls(ctx, memory);
     register_system_services_dlls(ctx);
+    register_win32u_dll(ctx, guest_is_64bit);
     register_printing_network_power_dlls(ctx);
     register_dwrite_dlls(ctx);
     register_trust_profile_tpm_dlls(ctx);
@@ -159,6 +175,8 @@ void register_all_dlls(RuntimeContext& ctx, GuestMemory& memory, bool guest_is_6
     register_perf_event_dlls(ctx);
     register_combase_dlls(ctx);
     register_system_program_dll(ctx);
+    register_script_dlls(ctx);
+    register_webview_dll(ctx);
     register_device_diagnostic_dlls(ctx, memory);
 
     // Set thunk registry on managers that need extension function lookups

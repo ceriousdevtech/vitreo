@@ -11,7 +11,7 @@
 // ============================================================================
 
 TEST_F(JitParityTest, AddssFiniteNativeParity) {
-    // F3 0F 58 C1 — ADDSS xmm0, xmm1 (finite → host FADD)
+    // F3 0F 58 C1 -- ADDSS xmm0, xmm1 (finite → host FADD)
     check_parity({0xF3, 0x0F, 0x58, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].f32_[0] = 1.5f;
@@ -25,7 +25,7 @@ TEST_F(JitParityTest, AddssFiniteNativeParity) {
 }
 
 TEST_F(JitParityTest, AddsdFiniteNativeParity) {
-    // F2 0F 58 C1 — ADDSD xmm0, xmm1
+    // F2 0F 58 C1 -- ADDSD xmm0, xmm1
     check_parity({0xF2, 0x0F, 0x58, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].f64_[0] = 1.5;
@@ -37,7 +37,7 @@ TEST_F(JitParityTest, AddsdFiniteNativeParity) {
 }
 
 TEST_F(JitParityTest, MulssFiniteNativeParity) {
-    // F3 0F 59 C1 — MULSS xmm0, xmm1
+    // F3 0F 59 C1 -- MULSS xmm0, xmm1
     check_parity({0xF3, 0x0F, 0x59, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].f32_[0] = 3.0f;
@@ -50,7 +50,7 @@ TEST_F(JitParityTest, MulssFiniteNativeParity) {
 }
 
 TEST_F(JitParityTest, MulsdFiniteNativeParity) {
-    // F2 0F 59 C1 — MULSD xmm0, xmm1
+    // F2 0F 59 C1 -- MULSD xmm0, xmm1
     check_parity({0xF2, 0x0F, 0x59, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].f64_[0] = 3.0;
@@ -61,7 +61,7 @@ TEST_F(JitParityTest, MulsdFiniteNativeParity) {
 }
 
 TEST_F(JitParityTest, SubssFiniteNativeParity) {
-    // F3 0F 5C C1 — SUBSS xmm0, xmm1
+    // F3 0F 5C C1 -- SUBSS xmm0, xmm1
     check_parity({0xF3, 0x0F, 0x5C, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].f32_[0] = 5.0f;
@@ -72,7 +72,7 @@ TEST_F(JitParityTest, SubssFiniteNativeParity) {
 }
 
 TEST_F(JitParityTest, SubsdFiniteNativeParity) {
-    // F2 0F 5C C1 — SUBSD xmm0, xmm1
+    // F2 0F 5C C1 -- SUBSD xmm0, xmm1
     check_parity({0xF2, 0x0F, 0x5C, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].f64_[0] = 5.0;
@@ -87,7 +87,7 @@ TEST_F(JitParityTest, AddssMemFiniteNativeParity) {
     u32 bits = 0;
     std::memcpy(&bits, &src, sizeof(bits));
     ASSERT_TRUE(m_memory->write_u32(0x3000, bits).is_ok());
-    // F3 0F 58 03 — ADDSS xmm0, [ebx]
+    // F3 0F 58 03 -- ADDSS xmm0, [ebx]
     check_parity({0xF3, 0x0F, 0x58, 0x03},
         [](CpuState& cpu) {
             cpu.gpr.set32(EBX, 0x3000);
@@ -147,7 +147,7 @@ TEST_F(JitParityTest, SubssBothNaNDstWinsHelper) {
 // ============================================================================
 
 TEST_F(JitParityTest, AddpsFiniteNativeParity) {
-    // 0F 58 C1 — ADDPS xmm0, xmm1
+    // 0F 58 C1 -- ADDPS xmm0, xmm1
     check_parity({0x0F, 0x58, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].f32_[0] = 1.0f;
@@ -163,7 +163,7 @@ TEST_F(JitParityTest, AddpsFiniteNativeParity) {
 }
 
 TEST_F(JitParityTest, MulpsFiniteNativeParity) {
-    // 0F 59 C1 — MULPS xmm0, xmm1
+    // 0F 59 C1 -- MULPS xmm0, xmm1
     check_parity({0x0F, 0x59, 0xC1},
         [](CpuState& cpu) {
             for (int i = 0; i < 4; ++i) {
@@ -175,7 +175,7 @@ TEST_F(JitParityTest, MulpsFiniteNativeParity) {
 }
 
 TEST_F(JitParityTest, SubpsFiniteNativeParity) {
-    // 0F 5C C1 — SUBPS xmm0, xmm1
+    // 0F 5C C1 -- SUBPS xmm0, xmm1
     check_parity({0x0F, 0x5C, 0xC1},
         [](CpuState& cpu) {
             for (int i = 0; i < 4; ++i) {
@@ -187,7 +187,7 @@ TEST_F(JitParityTest, SubpsFiniteNativeParity) {
 }
 
 TEST_F(JitParityTest, AddpdFiniteNativeParity) {
-    // 66 0F 58 C1 — ADDPD xmm0, xmm1
+    // 66 0F 58 C1 -- ADDPD xmm0, xmm1
     check_parity({0x66, 0x0F, 0x58, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].f64_[0] = 1.5;
@@ -199,7 +199,7 @@ TEST_F(JitParityTest, AddpdFiniteNativeParity) {
 }
 
 TEST_F(JitParityTest, MulpdFiniteNativeParity) {
-    // 66 0F 59 C1 — MULPD xmm0, xmm1
+    // 66 0F 59 C1 -- MULPD xmm0, xmm1
     check_parity({0x66, 0x0F, 0x59, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].f64_[0] = 3.0;
@@ -211,7 +211,7 @@ TEST_F(JitParityTest, MulpdFiniteNativeParity) {
 }
 
 TEST_F(JitParityTest, SubpdFiniteNativeParity) {
-    // 66 0F 5C C1 — SUBPD xmm0, xmm1
+    // 66 0F 5C C1 -- SUBPD xmm0, xmm1
     check_parity({0x66, 0x0F, 0x5C, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].f64_[0] = 5.0;
@@ -315,7 +315,7 @@ TEST_F(JitParityTest, AddpsMemFiniteNativeParity) {
         ASSERT_TRUE(m_memory->write_u32(
             static_cast<u64>(0x3000 + i * 4), bits).is_ok());
     }
-    // 0F 58 03 — ADDPS xmm0, [ebx]
+    // 0F 58 03 -- ADDPS xmm0, [ebx]
     check_parity({0x0F, 0x58, 0x03},
         [](CpuState& cpu) {
             cpu.gpr.set32(EBX, 0x3000);

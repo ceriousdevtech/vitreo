@@ -1,8 +1,8 @@
 /// @file test_crt_s6_contracts.cpp
-/// @brief CRT exports added or rebuilt by the S6 Steam audit (2026-09-30):
-///        strtod family, _aligned_offset_*, _strlwr_s, _mbscmp, _makepath
-///        family, _callnewh, x86 _ftol2/_ftol2_sse, lgamma special cases,
-///        __unDName, msvcr* invalid-parameter handler separation.
+/// @brief CRT exports added or rebuilt by the S6 Steam audit: strtod family,
+///        _aligned_offset_*, _strlwr_s, _mbscmp, _makepath family, _callnewh,
+///        x86 _ftol2/_ftol2_sse, lgamma special cases, __unDName, msvcr*
+///        invalid-parameter handler separation.
 ///
 /// Expected values are copied from Windows runs:
 /// tools/oracle_probe/crt_strtod_probe{64,32}.expected,

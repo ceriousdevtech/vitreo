@@ -16,7 +16,7 @@
 #include "capsule/vfs/host_filesystem.hpp"
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/kernel32/filesystem/file_ops.hpp>
 #include <winapi/core/marshaler.hpp>
 
@@ -125,7 +125,7 @@ TEST_P(DeleteFileTest, DeletesExistingFile) {
         << "delete must actually remove the file, not just report success";
 }
 
-// 6. Path containing spaces and parentheses — the real capsule shape. Exercises
+// 6. Path containing spaces and parentheses -- the real capsule shape. Exercises
 // host-path translation and parent detection against a directory name that a
 // naive splitter or an unquoted shell-style path would mangle.
 TEST_P(DeleteFileTest, PathWithSpacesAndParenthesesMissingLeaf) {

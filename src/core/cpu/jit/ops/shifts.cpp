@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — Shift and rotate opcodes (SHL, SHR, SAR, ROR, ROL, RCL, RCR,
+// Vitreo JIT -- Shift and rotate opcodes (SHL, SHR, SAR, ROR, ROL, RCL, RCR,
 // SHLD, SHRD)
 //
 // compile_shifts owns the dispatch chain and the shared is_last tail. The
@@ -12,7 +12,7 @@
 namespace vitreo::cpu::jit {
 
 // ============================================================================
-// EMIT_SHIFT_IMM — immediate shift (SHL/SHR/SAR)
+// EMIT_SHIFT_IMM -- immediate shift (SHL/SHR/SAR)
 // ============================================================================
 #define EMIT_SHIFT_IMM(shift_emit, shift_count_expr, flag_op)                 \
     do {                                                                       \
@@ -30,18 +30,21 @@ namespace vitreo::cpu::jit {
         emit(arm64::mov_w(REG_SCRATCH4, shift_dst));                           \
         emit_mov_imm32(REG_SCRATCH1, shift_count_expr);                        \
         shift_emit;                                                            \
-        emit_set_shift_lazy_flags(flag_op, REG_SCRATCH4,                       \
-                                  REG_SCRATCH1, shift_dst);                    \
         if (is_mem) {                                                          \
+            emit_hold_shift_lazy_operands(REG_SCRATCH4, REG_SCRATCH1,          \
+                                          shift_dst);                          \
             emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);                  \
             emit_guest_store32(shift_dst, REG_SCRATCH2);                       \
+            emit_set_held_shift_lazy_flags(flag_op);                           \
         } else {                                                               \
+            emit_set_shift_lazy_flags(flag_op, REG_SCRATCH4,                   \
+                                      REG_SCRATCH1, shift_dst);                \
             emit_store_gpr32(shift_dst, op0.reg);                              \
         }                                                                      \
     } while (0)
 
 // ============================================================================
-// EMIT_SHIFT_CL — shift by CL register (with CL==0 skip)
+// EMIT_SHIFT_CL -- shift by CL register (with CL==0 skip)
 // ============================================================================
 #define EMIT_SHIFT_CL(shiftv_emit, flag_op)                                   \
     do {                                                                       \
@@ -65,20 +68,98 @@ namespace vitreo::cpu::jit {
         emit(0);                                                               \
         emit(arm64::mov_w(REG_SCRATCH4, shift_dst));                           \
         shiftv_emit;                                                           \
-        emit_set_shift_lazy_flags(flag_op, REG_SCRATCH4,                       \
-                                  REG_SCRATCH1, shift_dst);                    \
         if (is_mem) {                                                          \
+            emit_hold_shift_lazy_operands(REG_SCRATCH4, REG_SCRATCH1,          \
+                                          shift_dst);                          \
             emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);                  \
             emit_guest_store32(shift_dst, REG_SCRATCH2);                       \
+            emit_set_held_shift_lazy_flags(flag_op);                           \
         } else {                                                               \
+            emit_set_shift_lazy_flags(flag_op, REG_SCRATCH4,                   \
+                                      REG_SCRATCH1, shift_dst);                \
             emit_store_gpr32(shift_dst, op0.reg);                              \
         }                                                                      \
-        {                                                                      \
-            u32 skip_target = static_cast<u32>(m_code_buf.size());             \
-            i32 off_bytes = static_cast<i32>(skip_target - cl_cbz_idx) * 4;    \
-            m_code_buf[cl_cbz_idx] = arm64::cbz_w(8, off_bytes);              \
-        }                                                                      \
+        finish_shift_by_cl(cl_cbz_idx, 8, op0, next_rip);                      \
     } while (0)
+
+namespace {
+
+bool is_shift_by_imm8(Opcode opcode) noexcept {
+#define VITREO_SHIFT_IMM8(name)                                                \
+    case Opcode::name##_RM8_IMM8:                                              \
+    case Opcode::name##_RM16_IMM8:                                             \
+    case Opcode::name##_RM32_IMM8:                                             \
+    case Opcode::name##_RM64_IMM8:
+    switch (opcode) {
+    VITREO_SHIFT_IMM8(SHL)
+    VITREO_SHIFT_IMM8(SHR)
+    VITREO_SHIFT_IMM8(SAR)
+    VITREO_SHIFT_IMM8(ROL)
+    VITREO_SHIFT_IMM8(ROR)
+    VITREO_SHIFT_IMM8(RCL)
+    VITREO_SHIFT_IMM8(RCR)
+    case Opcode::SHLD_RM16_R16_IMM8:
+    case Opcode::SHLD_RM32_R32_IMM8:
+    case Opcode::SHLD_RM64_R64_IMM8:
+    case Opcode::SHRD_RM16_R16_IMM8:
+    case Opcode::SHRD_RM32_R32_IMM8:
+    case Opcode::SHRD_RM64_R64_IMM8:
+        return true;
+    default:
+        return false;
+    }
+#undef VITREO_SHIFT_IMM8
+}
+
+}  // namespace
+
+void JitCompiler::emit_memory_rewrite(const Operand& mem, u64 next_rip) {
+    // The load's slow path clobbers the address register, so it is formed
+    // again for the store.
+    const u8 bytes = operand_size(mem.type);
+    emit_compute_ea(REG_SCRATCH2, mem.mem, next_rip);
+    switch (bytes) {
+    case 1: emit_guest_load8(REG_SCRATCH0, REG_SCRATCH2); break;
+    case 2: emit_guest_load16(REG_SCRATCH0, REG_SCRATCH2); break;
+    case 4: emit_guest_load32(REG_SCRATCH0, REG_SCRATCH2); break;
+    default: emit_guest_load64(REG_SCRATCH0, REG_SCRATCH2); break;
+    }
+    emit_compute_ea(REG_SCRATCH2, mem.mem, next_rip);
+    switch (bytes) {
+    case 1: emit_guest_store8(REG_SCRATCH0, REG_SCRATCH2); break;
+    case 2: emit_guest_store16(REG_SCRATCH0, REG_SCRATCH2); break;
+    case 4: emit_guest_store32(REG_SCRATCH0, REG_SCRATCH2); break;
+    default: emit_guest_store64(REG_SCRATCH0, REG_SCRATCH2); break;
+    }
+}
+
+bool JitCompiler::emit_shift_memory_by_zero_imm(const DecodedInstruction& instr,
+                                                u64 next_rip) {
+    const auto& dst = instr.operands[0];
+    if (is_register_operand(dst.type) || !is_shift_by_imm8(instr.opcode))
+        return false;
+    // SHLD and SHRD name their source register before the count.
+    const auto& count = is_immediate_operand(instr.operands[1].type)
+                            ? instr.operands[1] : instr.operands[2];
+    const u8 mask = operand_size(dst.type) == 8 ? 63 : 31;
+    if ((static_cast<u8>(count.imm) & mask) != 0) return false;
+    emit_memory_rewrite(dst, next_rip);
+    return true;
+}
+
+void JitCompiler::finish_shift_by_cl(usize cbz_pos, u8 count_reg,
+                                     const Operand& dst, u64 next_rip) {
+    const auto here = [&] { return m_code_buf.size(); };
+    const bool is_mem = !is_register_operand(dst.type);
+    const usize over_pos = here();
+    if (is_mem) emit(0u);  // B, past the arm
+    m_code_buf[cbz_pos] = arm64::cbz_w(
+        count_reg, static_cast<i32>((here() - cbz_pos) * 4));
+    if (!is_mem) return;
+    emit_memory_rewrite(dst, next_rip);
+    m_code_buf[over_pos] =
+        arm64::b_imm(static_cast<i32>((here() - over_pos) * 4));
+}
 
 bool JitCompiler::compile_shifts(const DecodedInstruction& instr,
                                   u64 instr_rip, u64 next_rip,
@@ -86,7 +167,8 @@ bool JitCompiler::compile_shifts(const DecodedInstruction& instr,
     const auto& op0 = instr.operands[0];
     const auto& op1 = instr.operands[1];
 
-    switch (instr.opcode) {
+    const bool rewritten = emit_shift_memory_by_zero_imm(instr, next_rip);
+    if (!rewritten) switch (instr.opcode) {
 
     // ---- SHL ----
     case Opcode::SHL_RM32_IMM8:

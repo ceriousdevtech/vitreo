@@ -1,16 +1,21 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file security.cpp
-/// @brief advapi32 security stubs implementation (WIN32-062)
+/// @file openprocesstoken.cpp
+/// @brief OpenProcessToken, OpenThreadToken and thread impersonation.
+///
+/// Opens the primary process token and per-thread impersonation tokens with
+/// mapped access rights, and implements SetThreadToken, ImpersonateSelf,
+/// ImpersonateLoggedOnUser, anonymous and COM-caller impersonation, and
+/// RevertToSelf.
 
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/advapi32/security/security_internal.hpp"
 #include "winapi/common/elevation.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "ipc/ipc_gate.hpp"
 
@@ -39,12 +44,7 @@
 #include <sys/xattr.h>
 #endif
 
-/// @file openprocesstoken.cpp
-/// @brief OpenProcessToken
-///
-/// Closed cut from security.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
 
 // =============================================================================
 // OpenProcessToken
@@ -313,6 +313,10 @@ bool SecurityStubs::impersonate_com_caller(bool elevated) {
     return true;
 }
 
+bool SecurityStubs::token_is_anonymous(Handle token) const {
+    return is_token_handle(token) && token_state(token).anonymous;
+}
+
 bool SecurityStubs::token_is_elevated(Handle token) const {
     if (token == 0 || token == 0xFFFFFFFCu) {
         return is_elevated();
@@ -338,4 +342,4 @@ bool SecurityStubs::revert_to_self() {
     return true;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::advapi32

@@ -276,14 +276,14 @@ TEST_F(D3D11ManagerTest, DrawPropagatesTexture2DMSShaderResourceViewWindows) {
                   16u * 4u * sizeof(u32) + 4u * sizeof(u32));
     const auto& texture2dms = backend.state.last_texture_views[0];
     EXPECT_EQ(texture2dms.dimension,
-              graphics::BackendTextureViewDimension::Texture2DMS);
+              ::vitreo::graphics::BackendTextureViewDimension::Texture2DMS);
     EXPECT_EQ(texture2dms.most_detailed_mip, 0u);
     EXPECT_EQ(texture2dms.mip_levels, 1u);
     EXPECT_EQ(texture2dms.first_array_slice, 0u);
     EXPECT_EQ(texture2dms.array_size, 1u);
     const auto& texture2dms_array = backend.state.last_texture_views[1];
     EXPECT_EQ(texture2dms_array.dimension,
-              graphics::BackendTextureViewDimension::Texture2DMSArray);
+              ::vitreo::graphics::BackendTextureViewDimension::Texture2DMSArray);
     EXPECT_EQ(texture2dms_array.most_detailed_mip, 0u);
     EXPECT_EQ(texture2dms_array.mip_levels, 1u);
     EXPECT_EQ(texture2dms_array.first_array_slice, 1u);
@@ -292,13 +292,13 @@ TEST_F(D3D11ManagerTest, DrawPropagatesTexture2DMSShaderResourceViewWindows) {
     const auto& vertex_texture2dms =
         backend.state.last_vertex_texture_views[0];
     EXPECT_EQ(vertex_texture2dms.dimension,
-              graphics::BackendTextureViewDimension::Texture2DMS);
+              ::vitreo::graphics::BackendTextureViewDimension::Texture2DMS);
     EXPECT_TRUE(backend.state.last_vertex_sampler.comparison_enabled);
     EXPECT_EQ(backend.state.last_vertex_sampler.comparison,
-              graphics::BackendCompare::Less);
+              ::vitreo::graphics::BackendCompare::Less);
     EXPECT_TRUE(backend.state.last_draw_comparison_enabled);
     EXPECT_EQ(backend.state.last_draw_sampler_comparison,
-              graphics::BackendCompare::Less);
+              ::vitreo::graphics::BackendCompare::Less);
     // MinLOD = MaxLOD = 1 through a point-mip sampler whose min and mag
     // filters agree: the backend clamps are in Metal's LOD space, shifted by
     // 1/64 so Apple's mip rounding (next level from .515625) lands on D3D's
@@ -343,20 +343,20 @@ TEST_F(D3D11ManagerTest, DrawPropagatesTexture2DMSShaderResourceViewWindows) {
     set_arg(2, 0);
     d3d11.impl_ContextMethod(marshaler, 13);
     EXPECT_EQ(backend.state.last_draw_min_filter,
-              graphics::BackendFilter::Linear);
+              ::vitreo::graphics::BackendFilter::Linear);
     EXPECT_EQ(backend.state.last_draw_mag_filter,
-              graphics::BackendFilter::Nearest);
+              ::vitreo::graphics::BackendFilter::Nearest);
     EXPECT_EQ(backend.state.last_draw_mip_filter,
-              graphics::BackendFilter::Nearest);
+              ::vitreo::graphics::BackendFilter::Nearest);
     EXPECT_EQ(backend.state.last_draw_max_anisotropy, 1u);
     EXPECT_FLOAT_EQ(backend.state.last_draw_lod_bias, 2.0f);
     EXPECT_FLOAT_EQ(backend.state.last_draw_shader_lod_bias, 2.0f);
     EXPECT_EQ(backend.state.last_draw_address_u,
-              graphics::BackendAddressMode::MirrorOnce);
+              ::vitreo::graphics::BackendAddressMode::MirrorOnce);
     EXPECT_EQ(backend.state.last_draw_address_v,
-              graphics::BackendAddressMode::Wrap);
+              ::vitreo::graphics::BackendAddressMode::Wrap);
     EXPECT_EQ(backend.state.last_draw_address_w,
-              graphics::BackendAddressMode::Mirror);
+              ::vitreo::graphics::BackendAddressMode::Mirror);
 
     auto anisotropic_desc = mixed_filter_desc;
     anisotropic_desc[0] = 0x55;
@@ -381,11 +381,11 @@ TEST_F(D3D11ManagerTest, DrawPropagatesTexture2DMSShaderResourceViewWindows) {
     set_arg(2, 0);
     d3d11.impl_ContextMethod(marshaler, 13);
     EXPECT_EQ(backend.state.last_draw_min_filter,
-              graphics::BackendFilter::Linear);
+              ::vitreo::graphics::BackendFilter::Linear);
     EXPECT_EQ(backend.state.last_draw_mag_filter,
-              graphics::BackendFilter::Linear);
+              ::vitreo::graphics::BackendFilter::Linear);
     EXPECT_EQ(backend.state.last_draw_mip_filter,
-              graphics::BackendFilter::Linear);
+              ::vitreo::graphics::BackendFilter::Linear);
     EXPECT_EQ(backend.state.last_draw_max_anisotropy, 16u);
 
     auto maximum_desc = mixed_filter_desc;
@@ -415,11 +415,11 @@ TEST_F(D3D11ManagerTest, DrawPropagatesTexture2DMSShaderResourceViewWindows) {
     // point-samples each texel the shader asks for, with no reduction, no
     // anisotropy and no LOD clamp of its own (D3D11.3 5.9.4.5.6).
     EXPECT_EQ(backend.state.last_draw_min_filter,
-              graphics::BackendFilter::Nearest);
+              ::vitreo::graphics::BackendFilter::Nearest);
     EXPECT_EQ(backend.state.last_draw_mag_filter,
-              graphics::BackendFilter::Nearest);
+              ::vitreo::graphics::BackendFilter::Nearest);
     EXPECT_EQ(backend.state.last_draw_mip_filter,
-              graphics::BackendFilter::Nearest);
+              ::vitreo::graphics::BackendFilter::Nearest);
     EXPECT_EQ(backend.state.last_draw_max_anisotropy, 1u);
     EXPECT_FLOAT_EQ(backend.state.last_draw_lod_min_clamp, 0.0f);
     // The shader reads the state from push member 13 at s0: the filter,
@@ -434,8 +434,8 @@ TEST_F(D3D11ManagerTest, DrawPropagatesTexture2DMSShaderResourceViewWindows) {
         }
         return value;
     };
-    EXPECT_EQ(push_u32(graphics::kMinMaxSamplerOffset), 0x195u);
-    EXPECT_EQ(push_u32(graphics::kMinMaxSamplerOffset + 12), 1u);
+    EXPECT_EQ(push_u32(::vitreo::graphics::kMinMaxSamplerOffset), 0x195u);
+    EXPECT_EQ(push_u32(::vitreo::graphics::kMinMaxSamplerOffset + 12), 1u);
 
     auto minimum_desc = maximum_desc;
     minimum_desc[0] = 0x115; // MINIMUM_MIN_MAG_MIP_LINEAR
@@ -459,8 +459,8 @@ TEST_F(D3D11ManagerTest, DrawPropagatesTexture2DMSShaderResourceViewWindows) {
     set_arg(2, 0);
     d3d11.impl_ContextMethod(marshaler, 13);
     EXPECT_EQ(backend.state.last_draw_min_filter,
-              graphics::BackendFilter::Nearest);
-    EXPECT_EQ(push_u32(graphics::kMinMaxSamplerOffset), 0x115u);
+              ::vitreo::graphics::BackendFilter::Nearest);
+    EXPECT_EQ(push_u32(::vitreo::graphics::kMinMaxSamplerOffset), 0x115u);
 
     // MAXIMUM_ANISOTROPIC with MaxAnisotropy 6: WARP filters with the power
     // of two at or below it (d3d11_minmax_probe [aniso] "x6" = "x4").
@@ -488,8 +488,8 @@ TEST_F(D3D11ManagerTest, DrawPropagatesTexture2DMSShaderResourceViewWindows) {
     set_arg(2, 0);
     d3d11.impl_ContextMethod(marshaler, 13);
     EXPECT_EQ(backend.state.last_draw_max_anisotropy, 1u);
-    EXPECT_EQ(push_u32(graphics::kMinMaxSamplerOffset), 0x1D5u);
-    EXPECT_EQ(push_u32(graphics::kMinMaxSamplerOffset + 12), 4u);
+    EXPECT_EQ(push_u32(::vitreo::graphics::kMinMaxSamplerOffset), 0x1D5u);
+    EXPECT_EQ(push_u32(::vitreo::graphics::kMinMaxSamplerOffset + 12), 4u);
 
     // Mixed point/linear min/max filters are served like every other one
     // (measured S_OK on WARP, d3d11_minmax_probe [caps]).
@@ -530,11 +530,11 @@ TEST_F(D3D11ManagerTest, DrawPropagatesTexture2DMSShaderResourceViewWindows) {
     set_arg(2, 0);
     d3d11.impl_ContextMethod(marshaler, 13);
     EXPECT_EQ(backend.state.last_draw_address_u,
-              graphics::BackendAddressMode::Border);
+              ::vitreo::graphics::BackendAddressMode::Border);
     EXPECT_EQ(backend.state.last_draw_address_v,
-              graphics::BackendAddressMode::Clamp);
+              ::vitreo::graphics::BackendAddressMode::Clamp);
     EXPECT_EQ(backend.state.last_draw_address_w,
-              graphics::BackendAddressMode::Wrap);
+              ::vitreo::graphics::BackendAddressMode::Wrap);
     EXPECT_EQ(backend.state.last_draw_sampler_border_color, 0xffffffffu);
 
     // An arbitrary colour (red 0.5) is not a Metal border colour; it is
@@ -581,7 +581,7 @@ TEST_F(D3D11ManagerTest, DrawPropagatesTexture2DMSShaderResourceViewWindows) {
     set_arg(2, 0);
     d3d11.impl_ContextMethod(marshaler, 13);
     EXPECT_EQ(backend.state.last_draw_fill_mode,
-              graphics::BackendFillMode::Lines);
+              ::vitreo::graphics::BackendFillMode::Lines);
     EXPECT_TRUE(backend.state.last_draw_depth_clip_enabled);
     EXPECT_FLOAT_EQ(backend.state.last_draw_depth_bias, 0.0f);
 
@@ -647,7 +647,7 @@ TEST_F(D3D11ManagerTest, DrawPropagatesTexture2DMSShaderResourceViewWindows) {
     set_arg(2, 0);
     d3d11.impl_ContextMethod(marshaler, 13);
     EXPECT_EQ(backend.state.last_draw_cull_mode,
-              graphics::BackendCullMode::Back);
+              ::vitreo::graphics::BackendCullMode::Back);
 
     raster_desc[7] = 1; // ScissorEnable
     ASSERT_TRUE(memory.write_bytes(

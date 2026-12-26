@@ -5,9 +5,9 @@
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
 #include <winapi/kernel32/memory/virtual_query.hpp>
-#include <winapi/kernel32/memory/memory.hpp>
-#include <winapi/kernel32/module/module.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/vm/memory.hpp>
+#include <winapi/system/ntdll/loader/module.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/core/thunk_registry.hpp>
 #include <core/cpu/state/cpu_state.hpp>
@@ -54,7 +54,7 @@ TEST(MemoryBasicInformationTest, TriviallyCopyable) {
 }
 
 // =============================================================================
-// VirtualQuery — Mapped Region
+// VirtualQuery -- Mapped Region
 // =============================================================================
 
 TEST_F(VirtualQueryTest, QueryMappedRegionReturnsCommit) {
@@ -67,6 +67,38 @@ TEST_F(VirtualQueryTest, QueryMappedRegionReturnsCommit) {
     EXPECT_EQ(info.type, MEM_PRIVATE);
     EXPECT_EQ(info.base_address, MEM_BASE);
     EXPECT_EQ(info.region_size, MEM_SIZE);
+}
+
+// A range VirtualAlloc can never give out is not free (Learn, MEM_FREE: "free
+// pages not accessible to the calling process and available to be allocated").
+TEST_F(VirtualQueryTest, ARangeTheHostKeepsIsReserved) {
+    constexpr GuestAddr kLo = 0x10000000;
+    constexpr GuestAddr kHi = 0x18000000;
+    memory_.add_reserved_hole(0, 0x4000);
+    memory_.add_reserved_hole(kLo, kHi);
+
+    MemoryBasicInformation info{};
+    ASSERT_EQ(vqm_->virtual_query(kLo + 0x5123, info), sizeof(info));
+    EXPECT_EQ(info.state, MEM_RESERVE);
+    EXPECT_EQ(info.type, MEM_PRIVATE);
+    EXPECT_EQ(info.protect, 0u);
+    EXPECT_EQ(info.allocation_protect, PAGE_NOACCESS);
+    EXPECT_EQ(info.allocation_base, kLo);
+    EXPECT_EQ(info.base_address, kLo + 0x5000);
+    EXPECT_EQ(info.region_size, kHi - (kLo + 0x5000));
+
+    // The free range below ends where it begins, and one starts at its end.
+    ASSERT_EQ(vqm_->virtual_query(MEM_BASE + MEM_SIZE, info), sizeof(info));
+    EXPECT_EQ(info.state, MEM_FREE);
+    EXPECT_EQ(info.region_size, kLo - (MEM_BASE + MEM_SIZE));
+    ASSERT_EQ(vqm_->virtual_query(kHi, info), sizeof(info));
+    EXPECT_EQ(info.state, MEM_FREE);
+    EXPECT_EQ(info.base_address, kHi);
+
+    // The first 64 KiB stay free, as on Windows.
+    ASSERT_EQ(vqm_->virtual_query(0, info), sizeof(info));
+    EXPECT_EQ(info.state, MEM_FREE);
+    EXPECT_EQ(info.region_size, MEM_BASE);
 }
 
 TEST_F(VirtualQueryTest, QueryInsideMappedRegion) {
@@ -235,7 +267,7 @@ TEST_F(VirtualQueryTest, QueryDistinguishesReservedAndCommittedRuns) {
 }
 
 // =============================================================================
-// VirtualQuery — Unmapped Region
+// VirtualQuery -- Unmapped Region
 // =============================================================================
 
 TEST_F(VirtualQueryTest, QueryUnmappedRegionReturnsFree) {
@@ -324,7 +356,7 @@ TEST_F(VirtualQueryTest, OutOfRangeMappingDoesNotExtendFreeRegion) {
 }
 
 // =============================================================================
-// VirtualQuery — Multiple Regions
+// VirtualQuery -- Multiple Regions
 // =============================================================================
 
 TEST_F(VirtualQueryTest, QueryMultipleDistinctRegions) {
@@ -390,6 +422,32 @@ TEST_F(VirtualQueryTest, FlushInstructionCacheNotifiesExecutableWriteObserver) {
     EXPECT_TRUE(vqm_->flush_instruction_cache(MEM_BASE + 0x40, 0x80));
     EXPECT_EQ(seen_addr, MEM_BASE + 0x40);
     EXPECT_EQ(seen_size, 0x80u);
+    memory_.clear_thread_executable_write_observer();
+}
+
+// FlushInstructionCache and VirtualProtect-to-executable change no byte:
+// their notifications are revalidations (keep translations whose bytes are
+// unchanged); an ordinary store notification is not.
+TEST_F(VirtualQueryTest, FlushAndProtectToExecuteNotifyAsRevalidation) {
+    std::vector<bool> seen;
+    memory_.set_thread_executable_write_observer(
+        [&](GuestAddr, usize, u64) {
+            seen.push_back(GuestMemory::executable_write_is_revalidation());
+            return true;
+        });
+    EXPECT_TRUE(vqm_->flush_instruction_cache(MEM_BASE + 0x40, 0x80));
+    u64 addr = vmm_->virtual_alloc(0, 0x1000,
+                                   MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    ASSERT_NE(addr, 0u);
+    seen.clear();
+    EXPECT_TRUE(vqm_->flush_instruction_cache(MEM_BASE + 0x40, 0x80));
+    u32 old_prot = 0;
+    ASSERT_TRUE(vmm_->virtual_protect(addr, 0x1000, PAGE_EXECUTE_READ, &old_prot));
+    memory_.notify_executable_write(MEM_BASE + 0x40, 4);
+    ASSERT_EQ(seen.size(), 3u);
+    EXPECT_TRUE(seen[0]) << "FlushInstructionCache";
+    EXPECT_TRUE(seen[1]) << "VirtualProtect to PAGE_EXECUTE_READ";
+    EXPECT_FALSE(seen[2]) << "a store notification";
     memory_.clear_thread_executable_write_observer();
 }
 
@@ -626,7 +684,7 @@ TEST_F(VirtualQueryTest, VirtualProtectOnMappingMayCrossProtectionRuns) {
     EXPECT_FALSE(vmm_->virtual_protect(kImage + 0x3000, 0x2000, PAGE_READWRITE, &old));
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 class ModuleManagerTestAccessor {
 public:
     /// The post-link template LoadLibrary captures before DllMain.
@@ -635,7 +693,7 @@ public:
         modules.capture_mapped_image_template(info);
     }
 };
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::ntdll
 
 namespace {
 

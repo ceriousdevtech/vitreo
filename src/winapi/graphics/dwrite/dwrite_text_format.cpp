@@ -13,7 +13,7 @@
 #include <cmath>
 #include <set>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dwrite {
 using namespace dwrite_text_contract;
 namespace {
 
@@ -109,11 +109,11 @@ std::optional<dwrite::MatchedFont> DWriteManager::resolve_text_font(
     simulations = 0;
     std::shared_ptr<std::vector<dwrite::MatchedFont>> fonts;
     const auto object = m_objects.find(collection);
-    const std::u16string wanted = fold_ascii(family);
+    const std::u16string wanted = ascii_to_lower(family);
     if (object != m_objects.end() && object->second.custom_collection) {
         for (const auto& candidate : object->second.collection_families) {
             if (candidate && !candidate->empty() &&
-                fold_ascii(candidate->front().family_name) == wanted) {
+                ascii_to_lower(candidate->front().family_name) == wanted) {
                 fonts = candidate;
                 break;
             }
@@ -121,7 +121,7 @@ std::optional<dwrite::MatchedFont> DWriteManager::resolve_text_font(
     } else {
         const auto found = std::find_if(
             m_font_families.begin(), m_font_families.end(),
-            [&](const std::u16string& name) { return fold_ascii(name) == wanted; });
+            [&](const std::u16string& name) { return ascii_to_lower(name) == wanted; });
         if (found != m_font_families.end()) {
             Object probe{};
             probe.type = ObjectType::FontFamily;
@@ -831,4 +831,4 @@ void DWriteManager::text_layout_method(Marshaler& m, GuestAddr self, TextState& 
     }
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::dwrite

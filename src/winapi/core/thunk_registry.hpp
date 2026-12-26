@@ -7,8 +7,10 @@
 /// Each registered function gets a unique thunk address that can be
 /// resolved back to the API handler.
 
+#include "core/sync/striped_rwlock.hpp"
 #include <vitreo/common.hpp>
 
+#include <array>
 #include <atomic>
 #include <deque>
 #include <functional>
@@ -16,7 +18,9 @@
 #include <shared_mutex>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace vitreo::winapi {
@@ -62,6 +66,117 @@ struct ApiId {
 /// Function signature for all API implementations
 /// The handler receives a Marshaler for argument/return value handling
 using ApiHandler = std::function<void(Marshaler&)>;
+
+/// An export's host body as a plain function: `fn(ctx, m)`.
+using HostFn = void (*)(void* ctx, Marshaler& m);
+
+/// Calling an empty HostCall ends the process, as calling an empty
+/// std::function does in this build (no exceptions).
+[[noreturn]] void abort_empty_host_call() noexcept;
+
+/// A host body bound to its context: two words, trivially copyable, no
+/// ownership. This is what the registry stores per thunk and what
+/// resolve_handler hands the dispatcher. Whatever `ctx` points at must
+/// outlive every call (ExportHandler::keepalive, DllExports::keepalive).
+struct HostCall {
+    HostFn fn{nullptr};
+    void* ctx{nullptr};
+
+    void operator()(Marshaler& m) const {
+        if (fn == nullptr) [[unlikely]] abort_empty_host_call();
+        fn(ctx, m);
+    }
+    explicit operator bool() const noexcept { return fn != nullptr; }
+};
+
+namespace export_detail {
+template <class T>
+inline constexpr bool is_std_function_v = false;
+template <class S>
+inline constexpr bool is_std_function_v<std::function<S>> = true;
+}  // namespace export_detail
+
+/// ExportEntry::handler: a HostCall plus whatever keeps its context alive.
+///
+/// Implicitly constructible from any callable taking `Marshaler&` (a lambda,
+/// a std::function, a function pointer), so a registration statement written
+/// for std::function compiles unchanged; the handler then owns the closure.
+/// Also constructible from a HostCall (a table row bound to its context:
+/// export_table.hpp), which owns nothing.
+///
+/// Copies SHARE the closure (std::function copied it). No handler closure is
+/// `mutable`, so the two cannot be told apart. A null function pointer and an
+/// empty std::function make an empty handler, as they made an empty
+/// std::function; a moved-from handler is empty.
+class ExportHandler {
+public:
+    ExportHandler() noexcept = default;
+    ExportHandler(std::nullptr_t) noexcept {}  // NOLINT(google-explicit-constructor)
+    ExportHandler(HostCall call) noexcept : call_(call) {}  // NOLINT(google-explicit-constructor)
+    /// @p call, with @p keepalive owning what `call.ctx` points at.
+    ExportHandler(HostCall call, std::shared_ptr<const void> keepalive) noexcept
+        : keepalive_(std::move(keepalive)), call_(call) {}
+
+    template <class F, class D = std::decay_t<F>,
+              class = std::enable_if_t<!std::is_same_v<D, ExportHandler> &&
+                                       !std::is_same_v<D, HostCall> &&
+                                       !std::is_same_v<D, std::nullptr_t> &&
+                                       std::is_invocable_v<D&, Marshaler&>>>
+    ExportHandler(F&& f) {  // NOLINT(google-explicit-constructor)
+        if constexpr (std::is_pointer_v<D> || std::is_member_pointer_v<D>) {
+            const D pointer = f;
+            if (pointer == nullptr) return;
+        } else if constexpr (export_detail::is_std_function_v<D>) {
+            if (!f) return;
+        }
+        auto owned = std::make_shared<D>(std::forward<F>(f));
+        call_ = HostCall{&invoke_owned<D>, owned.get()};
+        keepalive_ = std::move(owned);
+    }
+
+    ExportHandler(const ExportHandler&) = default;
+    ExportHandler& operator=(const ExportHandler&) = default;
+    ExportHandler(ExportHandler&& other) noexcept
+        : keepalive_(std::move(other.keepalive_)),
+          call_(std::exchange(other.call_, HostCall{})) {}
+    ExportHandler& operator=(ExportHandler&& other) noexcept {
+        if (this != &other) {
+            keepalive_ = std::move(other.keepalive_);
+            call_ = std::exchange(other.call_, HostCall{});
+        }
+        return *this;
+    }
+
+    void operator()(Marshaler& m) const { call_(m); }
+    explicit operator bool() const noexcept { return static_cast<bool>(call_); }
+    friend bool operator==(const ExportHandler& h, std::nullptr_t) noexcept {
+        return !h;
+    }
+
+    /// As a std::function: empty when this is, else a copy sharing the closure.
+    operator ApiHandler() const {  // NOLINT(google-explicit-constructor)
+        if (!call_) return ApiHandler{};
+        return ApiHandler{[self = *this](Marshaler& m) { self.call_(m); }};
+    }
+
+    /// The bound call. Valid while this handler, a copy of it, or its
+    /// keepalive() lives.
+    [[nodiscard]] HostCall call() const noexcept { return call_; }
+    /// What owns the call's context; null for a table row bound to a
+    /// context somebody else owns.
+    [[nodiscard]] const std::shared_ptr<const void>& keepalive() const noexcept {
+        return keepalive_;
+    }
+
+private:
+    template <class D>
+    static void invoke_owned(void* closure, Marshaler& m) {
+        std::invoke(*static_cast<D*>(closure), m);
+    }
+
+    std::shared_ptr<const void> keepalive_;
+    HostCall call_{};
+};
 
 // =============================================================================
 // Export Entry
@@ -152,7 +267,7 @@ enum class InChainClass : u8 {
 struct ExportEntry {
     std::string name;      ///< Function name (may be empty for ordinal-only exports)
     u16 ordinal;           ///< Export ordinal
-    ApiHandler handler;    ///< Host-side implementation
+    ExportHandler handler; ///< Host-side implementation
     u16 stdcall_bytes{0};  ///< Bytes of args for callee to pop (stdcall, 32-bit only)
     bool internal{false}; ///< Runtime tail target; absent from guest export lookup
     /// Optional direct entry: then the export's whole body. Such an entry
@@ -169,6 +284,9 @@ struct ExportEntry {
     /// an eligible class makes register_dll publish an in-chain-only entry
     /// for the registered handler (L3-K: see DirectThunk::in_chain_only).
     InChainClass in_chain{InChainClass::None};
+    /// The export only works on its arguments and on host state, for a moment:
+    /// see DirectThunk::brief. Goes with class A and no direct entry.
+    bool brief{false};
 };
 
 /// An export whose implementation is @p direct (see ExportEntry::direct).
@@ -212,11 +330,22 @@ struct DirectThunk {
     /// in_chain_only entry, whose handlers report errors through it. The
     /// D3D11/DXGI direct entries leave it alone (thunk_direct.hpp).
     bool sync_last_error{false};
+    /// The call may share an autorelease pool with its neighbours
+    /// (host_in_chain::shares_autorelease_pool); else it has its own.
+    bool shares_pool{false};
+    /// By contract the export runs no guest code, raises nothing, leaves the
+    /// last error, MXCSR and every register but its result alone, waits for
+    /// nothing but another thread's own host call, and what it autoreleases
+    /// is memory. Then the crossing (cli::run_brief_thunk) has nothing to
+    /// save, and the thread counts as running translated code meanwhile: it
+    /// keeps the arena lease, and a SuspendThread is answered right behind the
+    /// call. Only the in-chain crossing makes use of it.
+    bool brief{false};
 };
 
 /// The in-chain slot map's byte for a slot (ThunkRegistry::in_chain_slot_map;
 /// translated code tests only for nonzero).
-inline constexpr u8 kInChainSlotDirect = 1;  ///< a direct entry (L3, WP-R1)
+inline constexpr u8 kInChainSlotDirect = 1;  ///< a direct entry (L3)
 inline constexpr u8 kInChainSlotHost = 2;    ///< an in_chain_only entry (L3-K)
 
 /// Host side of a host-implemented DLL's process attach and detach
@@ -235,9 +364,22 @@ struct DllLifecycle {
 };
 
 /// Collection of exports for a DLL
+struct ExportForwarder {
+    std::string name;
+    u16 ordinal;
+    std::string target;
+};
+
 struct DllExports {
     std::vector<ExportEntry> entries;
     DllLifecycle lifecycle;
+    std::vector<ExportForwarder> forwarders{};
+    /// Objects the entries' handlers point at but do not own themselves (a
+    /// table's context struct, for one: export_table.hpp). register_dll moves
+    /// them into the registry, which never releases them. Code that moves
+    /// entries from one DllExports into another moves these along
+    /// (cli::merge_exports does).
+    std::vector<std::shared_ptr<const void>> keepalive{};
 };
 
 // =============================================================================
@@ -285,7 +427,7 @@ public:
     ///
     /// The returned thunk address is patched into the IAT so that calls go
     /// through a logging handler instead of dereferencing a NULL slot. The
-    /// handler returns `missing_export_return_value(dll, func)` — an explicit
+    /// handler returns `missing_export_return_value(dll, func)` -- an explicit
     /// failure under the calling convention we can infer, and 0xFFFFFFFF
     /// otherwise. Subsequent calls to the same dll!func reuse the same thunk
     /// address.
@@ -390,6 +532,10 @@ public:
     [[nodiscard]] GuestAddr lookup_data_export(std::string_view dll_name,
                                                std::string_view name) const;
 
+    /// Every data export registered by name, as (normalized dll, name).
+    [[nodiscard]] std::vector<std::pair<std::string, std::string>>
+    enumerate_data_exports() const;
+
     /// Look up a DLL data export by the ordinal it was registered with.
     /// @return Guest address of the variable, or 0 when not a data export.
     [[nodiscard]] GuestAddr lookup_data_export(std::string_view dll_name,
@@ -413,16 +559,25 @@ public:
         GuestAddr thunk_address
     );
 
-    /// Publish ntdll's system-service table: entry N is the thunk that native
-    /// service number N enters (its stub's `mov eax, N`, then SYSCALL,
-    /// SYSENTER or INT 2Eh). Replaces the table published before, because
-    /// the synthetic ntdll image numbers its services afresh each time it is
-    /// rebuilt.
-    void publish_native_services(std::vector<GuestAddr> thunks_by_number);
+    /// Publish a system-service table: entry N is the thunk that native
+    /// service number (table << 12) + N enters (its stub's `mov eax, number`,
+    /// then SYSCALL, SYSENTER or INT 2Eh). Table 0 is ntdll's, table 1 is
+    /// win32u's (the win32k services). Replaces that table as published
+    /// before, because a synthetic image numbers its services afresh each
+    /// time it is rebuilt. A @p table past kNativeServiceTables is ignored.
+    void publish_native_services(std::vector<GuestAddr> thunks_by_number,
+                                 u32 table = 0);
 
-    /// The thunk native service @p number enters, or 0 when @p number is past
-    /// the table.
+    /// The thunk native service @p number enters, or 0 when its index is
+    /// past the end of its table. Windows decodes a number as: bits 0-11 the
+    /// index, bit 12 the table, every higher bit ignored
+    /// (syscall_return_registers_probe: 0x1000F is NtClose's 0xF; 0x2000 and
+    /// 0x4000 are service 0; 0x3FFF and 0xFFFFFFFF are index 0xFFF of the
+    /// win32k table).
     [[nodiscard]] GuestAddr native_service_thunk(u32 number) const noexcept;
+
+    static constexpr u32 kNativeServiceTables = 2;
+    static constexpr u32 kNativeServiceIndexBits = 12;
 
     // -------------------------------------------------------------------------
     // Resolution
@@ -435,8 +590,9 @@ public:
     
     /// Resolve a thunk address to its handler
     /// @param thunk_address Address to resolve
-    /// @return Pointer to handler or NotFound error
-    [[nodiscard]] VResult<const ApiHandler*> resolve_handler(GuestAddr thunk_address) const;
+    /// @return Pointer to handler or NotFound error. The HostCall lives as
+    ///         long as the registry; call it as `(*handler)(marshaler)`.
+    [[nodiscard]] VResult<const HostCall*> resolve_handler(GuestAddr thunk_address) const;
 
     /// Resolve a thunk address to its stdcall cleanup bytes
     /// @param thunk_address Address to resolve
@@ -533,7 +689,7 @@ public:
     /// Resolve an ApiId to its handler
     /// @param api_id API identifier
     /// @return Pointer to handler or NotFound error
-    [[nodiscard]] VResult<const ApiHandler*> get_handler(ApiId api_id) const;
+    [[nodiscard]] VResult<const HostCall*> get_handler(ApiId api_id) const;
     
     // -------------------------------------------------------------------------
     // Inspection
@@ -561,6 +717,16 @@ public:
 
     /// Get the end of the allocated thunk region (exclusive)
     [[nodiscard]] GuestAddr thunk_end() const noexcept { return next_thunk_; }
+
+    /// Guest bytes reserved for thunks from thunk_base() (mapped once by
+    /// run_thunk_region.cpp; covers lazily added missing-export thunks too).
+    static constexpr GuestAddr kRegionReservedSize = 0x200000;
+    /// End of the reserved thunk region. Fixed for a given base, so what the
+    /// JIT decides at emit time from "is this target a thunk" (and every
+    /// translation-store key) does not move when an export is added.
+    [[nodiscard]] GuestAddr thunk_region_end() const noexcept {
+        return thunk_base_ + kRegionReservedSize;
+    }
 
     /// A guest-code implementation of the export whose thunk is @p thunk.
     ///
@@ -604,7 +770,7 @@ public:
     /// Hot path: every guest run-loop iteration probes the current RIP. The
     /// contiguous thunk slab is decided by arithmetic alone (no mutex). Out-of-
     /// region dispatch aliases (ntdll syscall stubs, COM remoting) use a
-    /// generation-gated thread-local snapshot — a bare `atomic_load` of
+    /// generation-gated thread-local snapshot -- a bare `atomic_load` of
     /// `shared_ptr` still takes libc++ `__sp_mut` and showed up next to
     /// `pthread_mutex_lock` after the first cut of this optimization.
     [[nodiscard]] bool is_dispatch_address(GuestAddr addr) const noexcept {
@@ -697,6 +863,30 @@ public:
     /// (e.g. auto-generating oracle contract tests). Names are
     /// lowercased for the DLL and original-case for the function.
     [[nodiscard]] std::vector<ExportInfo> enumerate_exports() const;
+    /// The rows of enumerate_exports() for one DLL.
+    [[nodiscard]] std::vector<ExportInfo> enumerate_exports(
+        std::string_view dll_name) const;
+    [[nodiscard]] std::vector<ExportForwarder> export_forwarders(
+        std::string_view dll_name) const;
+
+    /// One row of enumerate_slots(): a slab slot exactly as it was registered.
+    struct SlotInfo {
+        std::string dll_name;       ///< Normalized DLL name; empty for a missing-export stub
+        std::string debug_name;     ///< "dll!function"; empty for a nameless export
+        u16         ordinal{0};     ///< ExportEntry::ordinal as registered (0 = name-only)
+        u16         stdcall_bytes{0};
+        bool        internal{false};
+        bool        direct{false};  ///< registered with a direct entry (ExportEntry::direct)
+        InChainClass in_chain{InChainClass::None};  ///< ExportEntry::in_chain as registered
+    };
+
+    /// Every slab slot in address order (index N is the thunk at
+    /// thunk_base() + N * spacing): internal entries, entries whose name a
+    /// later duplicate shadows and missing-export stubs included. Tooling
+    /// only (tests/tools/dump_slots_main.cpp): it is what proves that a
+    /// change to how exports are registered moved no thunk. A row holds no
+    /// address of any host object and does not depend on the environment.
+    [[nodiscard]] std::vector<SlotInfo> enumerate_slots() const;
 
     /// Gateway address of `vitreo-cfg.dll!__guard_dispatch_icall`, or 0 when
     /// it is not registered. Cached: a CFG-compiled guest reaches this export
@@ -727,10 +917,19 @@ private:
     struct ThunkEntry {
         ApiId api_id;
         GuestAddr thunk_address;
-        ApiHandler handler;
+        /// The export's body (ExportHandler::call). Never changes once the
+        /// entry is in thunks_, so `&handler` is what resolve_handler and an
+        /// in_chain_only DirectThunk hand out.
+        HostCall handler;
         u16 stdcall_bytes{0};  ///< Bytes to pop for stdcall cleanup
         std::string debug_name; ///< Cached "dll!function" for diagnostics
         bool internal{false};
+        /// Owns what `handler.ctx` points at (ExportHandler::keepalive).
+        std::shared_ptr<const void> keepalive{};
+        // As registered, for enumerate_slots() only.
+        u16 ordinal{0};
+        bool direct{false};
+        InChainClass in_chain{InChainClass::None};
     };
     
     /// Per-DLL data
@@ -739,6 +938,7 @@ private:
         std::unordered_map<std::string, usize> by_name;    ///< name -> thunk index
         std::unordered_map<u16, usize> by_ordinal;          ///< ordinal -> thunk index
         std::unordered_map<u16, usize> ordinal_aliases;
+        std::vector<ExportForwarder> forwarders;
     };
     
     /// Normalize DLL name to lowercase
@@ -761,7 +961,7 @@ private:
     usize total_functions_{0};                                ///< Total registered functions
     
     /// Deque so `register_missing_export` can append while another thread
-    /// holds an `ApiHandler*` into an existing entry. `vector` reallocation
+    /// holds a `HostCall*` into an existing entry. `vector` reallocation
     /// ran neighboring `std::function` destructors during `_wfopen`.
     ///
     /// Every table below (thunks_, dll_entries_, addr_to_thunk_,
@@ -770,22 +970,27 @@ private:
     /// A missing-export registration (any guest thread's LoadLibrary) appends
     /// to the deque while every other thread's dispatcher indexes it; a deque
     /// append can reallocate its block map, so even `thunks_[idx]` needs the
-    /// shared hold. Cached `ApiHandler*` / `ThunkEntry&` stay valid (deque
+    /// shared hold. Cached `HostCall*` / `ThunkEntry&` stay valid (deque
     /// references survive push_back; nothing is ever erased). None of the
     /// locked functions calls another locked one (std::shared_mutex is not
     /// recursive).
     std::deque<ThunkEntry> thunks_;
+    /// DllExports::keepalive of every registered DLL; never released.
+    std::vector<std::shared_ptr<const void>> keepalive_;
     /// Slab slots withdraw_in_chain cleared (under dispatch_alias_mutex_).
     std::vector<usize> in_chain_withdrawn_;
+    /// Appends @p dll_entry's named, non-internal exports; caller holds the lock.
+    void append_exports(const std::string& dll_name, const DllEntry& dll_entry,
+                        std::vector<ExportInfo>& out) const;
     std::unordered_map<std::string, DllEntry> dll_entries_;   ///< Per-DLL lookups
     std::unordered_map<GuestAddr, usize> addr_to_thunk_;      ///< Address -> thunk index
-    std::shared_ptr<std::shared_mutex> dispatch_alias_mutex_{
-        std::make_shared<std::shared_mutex>()};
+    std::shared_ptr<StripedRwLock> dispatch_alias_mutex_{
+        std::make_shared<StripedRwLock>()};
 
     /// Lock-free snapshot of out-of-region dispatch aliases only. Readers of
     /// `is_dispatch_address` load this with acquire (via a thread-local cache
     /// keyed by `dispatch_alias_gen_`); writers clone-and-publish under
-    /// `dispatch_alias_mutex_`. In-region gateways never appear here — they
+    /// `dispatch_alias_mutex_`. In-region gateways never appear here -- they
     /// are recognized by thunk-slab arithmetic.
     using AliasMap = std::unordered_map<GuestAddr, usize>;
     std::shared_ptr<const AliasMap> dispatch_aliases_{
@@ -795,9 +1000,11 @@ private:
     /// non-slab RIPs with a single atomic load and no `shared_ptr` traffic.
     mutable std::atomic<u64> dispatch_alias_gen_{0};
 
-    /// publish_native_services' table, replaced whole: guest threads read it
-    /// on every native service while the loader may republish it.
-    std::shared_ptr<const std::vector<GuestAddr>> native_services_{
+    /// publish_native_services' tables, each replaced whole: guest threads
+    /// read them on every native service while the loader may republish.
+    using NativeServiceTable = std::shared_ptr<const std::vector<GuestAddr>>;
+    std::array<NativeServiceTable, kNativeServiceTables> native_services_{
+        std::make_shared<const std::vector<GuestAddr>>(),
         std::make_shared<const std::vector<GuestAddr>>()};
 
     /// Cache of synthetic "missing export" stub thunks keyed by

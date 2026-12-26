@@ -9,7 +9,7 @@
 /// self-contained section of `build_long_mode_insn`, which calls them in
 /// their original order (ir_frontend64.cpp).
 
-#include "ir_frontend_internal.hpp"
+#include "ir_frontend64_rm.hpp"
 
 namespace vitreo::cpu::jit::ir {
 
@@ -73,19 +73,68 @@ FamilyVerdict try_long_mode_divide(
     return std::nullopt;
 }
 
+/// MUL/IMUL r/m32 and r/m64: EDX:EAX or RDX:RAX := accumulator * operand.
+FamilyVerdict try_long_mode_mul_wide(
+    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
+    ValueId& live_flags) {
+    const auto& px = insn.prefixes;
+    bool sign = false;
+    Type w = Type::Void;
+    switch (insn.opcode) {
+    case Opcode::MUL_RM32:  w = Type::I32; break;
+    case Opcode::MUL_RM64:  w = Type::I64; break;
+    case Opcode::IMUL_RM32: sign = true; w = Type::I32; break;
+    case Opcode::IMUL_RM64: sign = true; w = Type::I64; break;
+    default: return std::nullopt;
+    }
+    if (px.lock || px.rep || px.repne || px.vex || px.evex || insn.operand_count < 1)
+        return std::nullopt;
+    const ValueId factor = read_rm(builder, insn, insn.operands[0], w, next_rip);
+    if (factor == kInvalidValue)
+        return InsnVerdict{false, DeclineReason::UnsupportedOperand};
+    const ValueId accumulator = builder.gpr_read(GuestReg{0, w});
+    // The records take the halves as the stencil tier publishes them; each
+    // decides CF = OF = "the high half is more than an extension of the low"
+    // for itself (Intel SDM Vol. 2 MUL, IMUL).
+    if (w == Type::I64) {
+        const ValueId low = builder.binary(Op::Mul, w, accumulator, factor);
+        const ValueId high = sign ? builder.smulh(accumulator, factor)
+                                  : builder.umulh(accumulator, factor);
+        live_flags = builder.def_flags(
+            flag_record(sign ? FlagOp::Imul64 : FlagOp::Mul64), high, low);
+        builder.gpr_write(GuestReg{0, w}, low);
+        builder.gpr_write(GuestReg{2, w}, high);
+        return InsnVerdict{true, DeclineReason::None};
+    }
+    const auto widen = [&](ValueId v) {
+        return sign ? builder.sext(Type::I64, v) : builder.zext(Type::I64, v);
+    };
+    const ValueId product =
+        builder.binary(Op::Mul, Type::I64, widen(accumulator), widen(factor));
+    const ValueId low = builder.trunc(w, product);
+    const ValueId high = builder.trunc(w, builder.shift_imm(Op::Shr, Type::I64, product, 32));
+    live_flags = sign ? builder.def_flags(flag_record(FlagOp::Imul32), product, product)
+                      : builder.def_flags(flag_record(FlagOp::Mul32), low, high);
+    builder.gpr_write(GuestReg{0, w}, low);
+    builder.gpr_write(GuestReg{2, w}, high);
+    return InsnVerdict{true, DeclineReason::None};
+}
+
 FamilyVerdict try_long_mode_mul_accumulator(
-    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip) {
+    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
+    ValueId& live_flags) {
     InsnVerdict verdict{false, DeclineReason::UnsupportedOpcode};
     const auto& px = insn.prefixes;
     // MUL / IMUL, one-operand: the forms that write the IMPLICIT accumulator
     // pair. At 8 bits the whole product lands in AX; at 16 it is split DX:AX.
-    // Like the other multiply forms they define CF and OF only, and both mean
-    // the same thing -- "the high half is not just an extension of the low
-    // one" -- so they go through the overlay rather than a record.
+    // The SDM defines CF and OF only -- "the high half is not just an
+    // extension of the low one" -- and leaves SF, ZF, AF and PF undefined.
+    // Intel processors give those one repeatable value (SF and PF of the low
+    // half, ZF = AF = 0; scalar_insn_checksum_probe --all-flags), so a
+    // multiply is a FULL flag writer and publishes a record: `Mul8`/`Mul16`
+    // or `Imul8`/`Imul16`, each of which reads the whole product.
     //
-    // Only the 8- and 16-bit widths: at 32 and 64 the product needs the high
-    // half of a 64x64 (or 128-bit) multiply into a SECOND implicit register,
-    // and `Mul32`'s record convention already owns that path in the stencil.
+    // The 8- and 16-bit widths; `try_long_mode_mul_wide` has the others.
     struct WideMul { bool sign; Type width; };
     WideMul acc{false, Type::Void};
     switch (insn.opcode) {
@@ -125,19 +174,9 @@ FamilyVerdict try_long_mode_mul_accumulator(
                 const ValueId accumulator = builder.gpr_read(GuestReg{0, w});
                 const ValueId product = builder.binary(Op::Mul, Type::I64,
                     widen(accumulator), widen(factor));
-                // The high half. Unsigned asks whether it is nonzero; signed
-                // asks whether it is the low half's sign extension.
                 const ValueId high =
                     builder.shift_imm(Op::Shr, Type::I64, product,
                                       static_cast<u8>(bits));
-                const ValueId differs = acc.sign
-                    ? builder.binary(Op::Xor, Type::I64, product,
-                                     builder.sext(Type::I64,
-                                                  builder.trunc(w, product)))
-                    : high;
-                const ValueId flag = builder.select(Type::I64, differs,
-                                                    builder.constant(Type::I64, 1),
-                                                    builder.constant(Type::I64, 0));
                 if (w == Type::I8) {
                     // The byte form's whole product is AX; there is no DX half.
                     builder.gpr_write(GuestReg{0, Type::I16},
@@ -148,8 +187,16 @@ FamilyVerdict try_long_mode_mul_accumulator(
                     builder.gpr_write(GuestReg{2, Type::I16},
                                       builder.trunc(Type::I16, high));
                 }
-                builder.set_flag_overlay(Op::SetCf, flag, Type::I64);
-                builder.set_flag_overlay(Op::SetOf, flag, Type::I64);
+                // The record reads the whole product (signed for IMUL) from
+                // flag_src and decides the overflow question itself.
+                const FlagState::FlagOp record = acc.sign
+                    ? (w == Type::I8 ? FlagState::FlagOp::Imul8
+                                     : FlagState::FlagOp::Imul16)
+                    : (w == Type::I8 ? FlagState::FlagOp::Mul8
+                                     : FlagState::FlagOp::Mul16);
+                const FlagDef def{FlagRepr::InCpuStateRecord, NzcvKind::None,
+                                  record, 0, false, false};
+                live_flags = builder.def_flags(def, product, product);
                 return {true, DeclineReason::None};
             }
         }
@@ -159,24 +206,24 @@ FamilyVerdict try_long_mode_mul_accumulator(
 }
 
 FamilyVerdict try_long_mode_imul(
-    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip) {
+    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
+    ValueId& live_flags) {
     InsnVerdict verdict{false, DeclineReason::UnsupportedOpcode};
     const auto& px = insn.prefixes;
     // IMUL, two- and three-operand forms. Not the one-operand form: that one
     // writes the implicit DX:AX pair, which is a different instruction wearing
     // the same mnemonic.
     //
-    // These write ONLY CF and OF -- both set when the product does not fit the
-    // destination -- and leave ZF/SF/PF/AF untouched (Intel SDM Vol. 2 IMUL;
-    // `exec_imul` agrees). So they are partial flag writers and use the
-    // overlay, NOT the `Imul16`/`Imul32` records: a record is the whole flag
-    // state, and publishing one here would discard a pending record that a
-    // preceding instruction still owed ZF/SF/PF for.
+    // The SDM defines CF and OF -- both set when the product does not fit the
+    // destination -- and leaves ZF/SF/PF/AF undefined (Intel SDM Vol. 2
+    // IMUL). Intel processors give those one repeatable value (SF and PF of
+    // the result, ZF = AF = 0; scalar_insn_checksum_probe --all-flags), so
+    // these are FULL flag writers and publish the `Imul16`/`Imul32`/`Imul64`
+    // records, as the stencil compiler does.
     //
-    // "Does it fit" is asked by computing the full product and comparing it
-    // with its own truncation sign-extended back. Below 64 bits the full
-    // product fits an I64 multiply of sign-extended halves; at 64 it does not,
-    // which is what `SMulH` is for.
+    // Below 64 bits the record reads the full product, which fits an I64
+    // multiply of sign-extended halves; at 64 it reads the high half
+    // (`SMulH`) and the low half.
     struct MulForm { Type width; bool from_imm; };
     MulForm mulf{Type::Void, false};
     switch (insn.opcode) {
@@ -232,30 +279,21 @@ FamilyVerdict try_long_mode_imul(
                                        static_cast<u64>(insn.operands[2].imm))
                     : widen(builder.gpr_read(reg));
                 const ValueId low = builder.binary(Op::Mul, Type::I64, a, b);
-                ValueId overflow_bits = kInvalidValue;
-                ValueId written = kInvalidValue;
-                if (w == Type::I64) {
-                    // The product is 128 bits. It fits when its high half is
-                    // exactly the sign of its low half.
-                    written = low;
-                    overflow_bits = builder.binary(Op::Xor, Type::I64,
-                        builder.smulh(a, b),
-                        builder.shift_imm(Op::Sar, Type::I64, low, 63));
-                } else {
-                    const ValueId narrow = builder.trunc(w, low);
-                    written = narrow;
-                    overflow_bits = builder.binary(Op::Xor, Type::I64, low,
-                                                   builder.sext(Type::I64, narrow));
-                }
                 (void)bits;
-                // Any difference at all means it did not fit. `Select` turns
-                // "nonzero" into the single bit the overlay writes.
-                const ValueId flag = builder.select(Type::I64, overflow_bits,
-                                                    builder.constant(Type::I64, 1),
-                                                    builder.constant(Type::I64, 0));
+                // `Imul16`/`Imul32`: flag_src = the full signed product.
+                // `Imul64`: flag_src = high half, flag_dst = low half.
+                const ValueId written =
+                    w == Type::I64 ? low : builder.trunc(w, low);
+                const ValueId record_src =
+                    w == Type::I64 ? builder.smulh(a, b) : low;
+                const FlagState::FlagOp record =
+                    w == Type::I16 ? FlagState::FlagOp::Imul16
+                    : w == Type::I32 ? FlagState::FlagOp::Imul32
+                                     : FlagState::FlagOp::Imul64;
                 builder.gpr_write(reg, written);
-                builder.set_flag_overlay(Op::SetCf, flag, Type::I64);
-                builder.set_flag_overlay(Op::SetOf, flag, Type::I64);
+                const FlagDef def{FlagRepr::InCpuStateRecord, NzcvKind::None,
+                                  record, 0, false, false};
+                live_flags = builder.def_flags(def, record_src, low);
                 return {true, DeclineReason::None};
             }
         }

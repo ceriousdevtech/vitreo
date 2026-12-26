@@ -36,7 +36,9 @@
 #include "capsule/registry/font_substitutes.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "core/memory/guest_memory.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "vitreo/case_fold.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <algorithm>
 #include <array>
@@ -44,7 +46,7 @@
 #include <cstdio>
 #include <cstring>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 namespace {
 
@@ -59,14 +61,6 @@ u32 be16(const std::vector<u8>& t, usize o) {
 }
 i32 bes16(const std::vector<u8>& t, usize o) { return static_cast<i16>(be16(t, o)); }
 u32 be32(const std::vector<u8>& t, usize o) { return (be16(t, o) << 16) | be16(t, o + 2); }
-
-std::u16string fold(std::u16string_view s) {
-    std::u16string out(s);
-    for (auto& c : out) {
-        if (c >= u'A' && c <= u'Z') c = static_cast<char16_t>(c + 32);
-    }
-    return out;
-}
 
 std::vector<u8> table_of(const dwrite::MatchedFont& font, u32 id) {
     auto bytes = dwrite::font_table(font, id);
@@ -237,38 +231,6 @@ std::u16string raster_font_replacement(const std::u16string& folded) {
     return {};
 }
 
-std::u16string utf8_to_utf16(std::string_view s) {
-    std::u16string out;
-    for (usize i = 0; i < s.size();) {
-        const u8 c = static_cast<u8>(s[i]);
-        u32 cp = 0xFFFD;
-        usize n = 1;
-        if (c < 0x80) {
-            cp = c;
-        } else if ((c & 0xE0) == 0xC0 && i + 1 < s.size()) {
-            cp = ((c & 0x1Fu) << 6) | (static_cast<u8>(s[i + 1]) & 0x3Fu);
-            n = 2;
-        } else if ((c & 0xF0) == 0xE0 && i + 2 < s.size()) {
-            cp = ((c & 0x0Fu) << 12) | ((static_cast<u8>(s[i + 1]) & 0x3Fu) << 6) |
-                 (static_cast<u8>(s[i + 2]) & 0x3Fu);
-            n = 3;
-        } else if ((c & 0xF8) == 0xF0 && i + 3 < s.size()) {
-            cp = ((c & 0x07u) << 18) | ((static_cast<u8>(s[i + 1]) & 0x3Fu) << 12) |
-                 ((static_cast<u8>(s[i + 2]) & 0x3Fu) << 6) | (static_cast<u8>(s[i + 3]) & 0x3Fu);
-            n = 4;
-        }
-        if (cp >= 0x10000) {
-            cp -= 0x10000;
-            out.push_back(static_cast<char16_t>(0xD800 + (cp >> 10)));
-            out.push_back(static_cast<char16_t>(0xDC00 + (cp & 0x3FF)));
-        } else {
-            out.push_back(static_cast<char16_t>(cp));
-        }
-        i += n;
-    }
-    return out;
-}
-
 std::string utf16_to_utf8(std::u16string_view s) {
     std::string out;
     for (usize i = 0; i < s.size(); ++i) {
@@ -315,12 +277,12 @@ i32 scaled(i32 design, double scale) { return static_cast<i32>(std::lround(desig
 // =============================================================================
 
 std::u16string GdiManager::substitute_face(const std::u16string& face) {
-    const std::u16string folded = fold(face);
+    const std::u16string folded = ascii_to_lower(face);
     // Vitreo's documented logical-font aliases (font_substitutes.hpp), the
     // same set HKLM\...\FontSubstitutes publishes. Anything else is not an
     // alias and is matched (or falls back) as itself.
     for (const auto& entry : capsule::kFontSubstitutes) {
-        if (fold(std::u16string(entry.alias)) == folded) return std::u16string(entry.target);
+        if (ascii_to_lower(std::u16string(entry.alias)) == folded) return std::u16string(entry.target);
     }
     return face;
 }
@@ -332,12 +294,12 @@ std::optional<GdiManager::FaceMatch> GdiManager::match_face(const std::u16string
     const u32 style = italic ? kStyleItalic : 0u;
     const u32 want = weight == 0 ? 400u : weight;
     auto find_family = [&](const std::u16string& family) -> std::optional<dwrite::MatchedFont> {
-        const std::u16string key = fold(family);
+        const std::u16string key = ascii_to_lower(family);
         const dwrite::MatchedFont* best = nullptr;
         i32 best_score = 0;
         for (const auto& set : m_private_fonts) {
             for (const auto& f : set.faces) {
-                if (fold(f.family_name) != key && fold(f.face_name) != key) continue;
+                if (ascii_to_lower(f.family_name) != key && ascii_to_lower(f.face_name) != key) continue;
                 const i32 score = std::abs(static_cast<i32>(f.weight) - static_cast<i32>(want)) +
                                   (((f.style != 0) != italic) ? 1000 : 0);
                 if (!best || score < best_score) {
@@ -351,13 +313,19 @@ std::optional<GdiManager::FaceMatch> GdiManager::match_face(const std::u16string
         // treats an unknown lfFaceName as no name (s3gdi_text_probe:
         // "NoSuchFontXYZ" reports MS Sans Serif), so only an exact family
         // match counts here.
-        auto sys = dwrite::match_system_font(family, want, kStretchNormal, style);
-        if (!sys || (fold(sys->family_name) != key && fold(sys->postscript_name) != key))
+        // GDI groups faces in RIBBI families: "Segoe UI" holds only Regular
+        // and Bold (each with an italic); lfWeight below 700 selects Regular
+        // (tests/oracle_data/font_matching.x64.expected: 600 reports
+        // tmWeight 700 over the Regular face, a simulated emboldening Vitreo
+        // does not draw yet).
+        const u32 gdi_want = key == u"segoe ui" ? (want >= 700 ? 700u : 400u) : want;
+        auto sys = dwrite::match_system_font(family, gdi_want, kStretchNormal, style);
+        if (!sys || (ascii_to_lower(sys->family_name) != key && ascii_to_lower(sys->postscript_name) != key))
             return std::nullopt;
         return sys;
     };
     if (!requested.empty()) {
-        const std::u16string folded = fold(requested);
+        const std::u16string folded = ascii_to_lower(requested);
         const std::u16string raster = raster_font_replacement(folded);
         if (!raster.empty()) {
             if (auto f = find_family(raster)) return FaceMatch{std::move(*f), requested};
@@ -366,7 +334,7 @@ std::optional<GdiManager::FaceMatch> GdiManager::match_face(const std::u16string
             if (auto f = find_family(alias)) {
                 // An alias keeps the requested name; a direct match reports
                 // the face's own spelling ("arial" -> "Arial").
-                std::u16string reported = fold(alias) != folded ? requested
+                std::u16string reported = ascii_to_lower(alias) != folded ? requested
                                           : f->family_name.empty() ? requested
                                                                    : f->family_name;
                 return FaceMatch{std::move(*f), std::move(reported)};
@@ -436,7 +404,7 @@ i32 GdiManager::add_font_resource(const std::u16string& path, u32* error) {
         if (faces.empty()) return fail(error_codes::ERROR_INVALID_DATA);
         const i32 n = static_cast<i32>(faces.size());
         const Handle h = allocate_gdi_handle(kHandleTypeGdiObject);
-        m_private_fonts.push_back(PrivateFontSet{h, fold(path), std::move(faces)});
+        m_private_fonts.push_back(PrivateFontSet{h, ascii_to_lower(path), std::move(faces)});
         m_text_faces.clear();
         return n;
     }
@@ -445,7 +413,7 @@ i32 GdiManager::add_font_resource(const std::u16string& path, u32* error) {
 
 bool GdiManager::remove_font_resource(const std::u16string& path, u32* error) {
     ApiLock api_lock(*this);
-    const std::u16string key = fold(path);
+    const std::u16string key = ascii_to_lower(path);
     const auto it = std::find_if(m_private_fonts.begin(), m_private_fonts.end(), [&](const PrivateFontSet& s) {
         return !s.source.empty() && s.source == key;
     });
@@ -504,7 +472,7 @@ std::shared_ptr<GdiManager::TextFace> GdiManager::realize_face(const FontInfo& l
     i32 lf_height = info->height;
     // The raster System font has one size, a 16-pixel cell, which is what
     // lfHeight 0 selects ("face System -> ... h=16").
-    if (lf_height == 0 && fold(info->face_name) == u"system") lf_height = 16;
+    if (lf_height == 0 && ascii_to_lower(info->face_name) == u"system") lf_height = 16;
     if (lf_height < 0) {
         ppem = static_cast<u32>(-static_cast<i64>(lf_height));
     } else if (lf_height > 0) {
@@ -878,7 +846,7 @@ bool GdiManager::ext_text_out(Handle hdc, i32 x, i32 y, u32 options, const ClipR
 
 bool GdiManager::text_out(Handle hdc, i32 x, i32 y, const std::string& utf8_text) {
     ApiLock api_lock(*this);
-    const std::u16string text = utf8_to_utf16(utf8_text);
+    const std::u16string text = utf8_to_utf16_lossy(utf8_text);
     return ext_text_out(hdc, x, y, 0, nullptr, text, nullptr, false);
 }
 
@@ -966,7 +934,7 @@ void GdiManager::get_text_extent(Handle hdc, const std::string& utf8_text, i32& 
     ApiLock api_lock(*this);
     out_width = 0;
     out_height = 0;
-    if (!text_extent(hdc, utf8_to_utf16(utf8_text), out_width, out_height)) {
+    if (!text_extent(hdc, utf8_to_utf16_lossy(utf8_text), out_width, out_height)) {
         out_width = 0;
         out_height = 0;
     }
@@ -1299,8 +1267,8 @@ i32 GdiManager::draw_text_ex(Handle hdc, std::u16string_view text, i32& left, i3
 i32 GdiManager::draw_text(Handle hdc, const std::string& utf8_text, i32& left, i32& top, i32& right,
                           i32& bottom, u32 format) {
     ApiLock api_lock(*this);
-    const std::u16string text = utf8_to_utf16(utf8_text);
+    const std::u16string text = utf8_to_utf16_lossy(utf8_text);
     return draw_text_ex(hdc, text, left, top, right, bottom, format, nullptr);
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::gdi32

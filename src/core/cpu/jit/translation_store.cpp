@@ -6,7 +6,14 @@
 ///        directory lifecycle, index and writer. See translation_store.hpp.
 
 #include "translation_store.hpp"
+#include "platform/host_bulk_mapping.hpp"
+#include "translation_store_index.hpp"
 
+#include "core/cpu/jit/core_jit_switches.hpp"
+#include "vitreo_jit_source_identity.hpp"
+#include <vitreo/switch.hpp>
+
+#include <vitreo/hash.hpp>
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -19,24 +26,29 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <limits>
 #include <vector>
 
+#include <CommonCrypto/CommonDigest.h>
 #include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <mach-o/loader.h>
 #include <sys/file.h>
 #include <sys/mman.h>
+#include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include "core/base/status_log.hpp"
 
 extern char** environ;
 
@@ -54,16 +66,28 @@ inline u64 load64(const u8* p) noexcept {
     return v;
 }
 
-u64 fnv1a64(const void* data, usize size, u64 h = 14695981039346656037ull) noexcept {
-    const auto* b = static_cast<const u8*>(data);
-    for (usize i = 0; i < size; ++i) {
-        h ^= b[i];
-        h *= 1099511628211ull;
-    }
-    return h;
-}
-
 inline u64 rotl64(u64 x, int b) noexcept { return (x << b) | (x >> (64 - b)); }
+
+/// A word-at-a-time mixing hash for the index tag and the header check:
+/// hints whose collisions the full key compare and the MAC resolve, so they
+/// need spread, not strength. Byte-wise FNV over the 80-byte key and the
+/// 112-byte header cost ~0.1 us each, and an adoption ran five of them
+/// (format 9 replaced them; earlier segments are foreign by version).
+u64 mix_words(const u8* p, usize n) noexcept {
+    u64 a = 0x9E3779B97F4A7C15ull ^ n;
+    u64 b = 0xC2B2AE3D27D4EB4Full;
+    usize i = 0;
+    for (; i + 16 <= n; i += 16) {
+        a = (a ^ load64(p + i)) * 0xFF51AFD7ED558CCDull;
+        b = (b ^ load64(p + i + 8)) * 0xC4CEB9FE1A85EC53ull;
+        a ^= a >> 29;
+        b ^= b >> 31;
+    }
+    for (; i < n; ++i) a = (a ^ p[i]) * 0x100000001B3ull;
+    u64 h = a ^ rotl64(b, 23);
+    h = (h ^ (h >> 33)) * 0xFF51AFD7ED558CCDull;
+    return h ^ (h >> 33);
+}
 
 // SipHash-2-4, 64-bit output: Aumasson & Bernstein, "SipHash: a fast
 // short-input PRF" (INDOCRYPT 2012), section 2.
@@ -105,8 +129,8 @@ u64 siphash24_impl(const u8 key[16], const u8* in, usize len) noexcept {
 }
 
 // ---------------------------------------------------------------------------
-// Environment snapshot (design §4.1): every VITREO_* variable except those
-// that differ per process or per launch and do not reach the emitter.
+// Environment snapshot: every VITREO_* variable except those that differ per
+// process or per launch and do not reach the emitter.
 // ---------------------------------------------------------------------------
 
 bool env_excluded(std::string_view name) noexcept {
@@ -123,18 +147,34 @@ bool env_excluded(std::string_view name) noexcept {
         "VITREO_GUEST_PROCESS_ID",
         "VITREO_FOREGROUND_GRANT",
         "VITREO_CHILD_PROCESS_RESTRICTED",
+        // Whether this process maps / builds shared translation images
+        // (translation_image_runtime.cpp). Images live in this directory and
+        // are emitted by compile_for_image, never through the store's
+        // records, so the switch does not reach any stored emission.
+        "VITREO_TRANSLATION_IMAGES",
         // These change runtime reporting only, never emitted code. In
         // particular, a new trace filename must not create a cold store.
         "VITREO_INPUT_LATENCY",
         "VITREO_INPUT_LATENCY_ALL",
         "VITREO_INPUT_LATENCY_TRACE",
         "VITREO_WAKE_LATENCY",
+        "VITREO_LOG_PRESENT_VIEW",
+        "VITREO_WINHTTP_DIAG",
         "VITREO_IOCP_DIAG",
         "VITREO_IOCP_DIAG_POSTS",
         "VITREO_IOCP_DIAG_PID",
         "VITREO_IOCP_DIAG_OBJECT",
         "VITREO_IOCP_DIAG_OV",
         "VITREO_IOCP_DIAG_DUMP_PING_CALLBACK",
+        // Recorded at the thunk boundary and in the graphics backend; no
+        // emitter reads them. A cold store makes a large title's startup
+        // tens of seconds slower, which itself changes what is diagnosed.
+        "VITREO_HOSTCALL_RING",
+        "VITREO_HOSTCALL_DUMP_LIMIT",
+        "VITREO_D3D11_DUMP_PRESENT",
+        "VITREO_D3D11_DUMP_PRESENT_TRIGGER",
+        "VITREO_D3D11_DUMP_PRESENT_AFTER",
+        "VITREO_D3D9_DUMP_PRESENT",
     };
     static constexpr std::string_view kPrefix[] = {
         "VITREO_MACOS_",
@@ -150,6 +190,63 @@ bool env_excluded(std::string_view name) noexcept {
         if (name.starts_with(p)) return true;
     }
     return false;
+}
+
+/// True when @p name is a registered switch that cannot reach the emitter:
+/// every registry row declaring it (views included) says NoEmitter, and no
+/// JIT identity source names any of those rows (VITREO_JIT_SWITCH_REFS, the
+/// ids the sources spell as `switches::<area>::<id>`, generated with the
+/// source identity). Both conditions, because the column is a declaration:
+/// VITREO_PROFILE and VITREO_WRITE_WATCH_TRAPS are NoEmitter rows the
+/// emitter reads, and they stay in the key. A name any JIT identity source
+/// quotes as a literal (VITREO_JIT_ENV_REFS: a raw getenv beside the registry)
+/// stays in the key too. Unregistered names (raw getenv,
+/// typos, tables not linked into this binary) are unknown and stay in the
+/// key too. What this drops is launch plumbing and diagnostics the JIT never
+/// sees -- above all VITREO_RESULT_FILE, a per-launch path every app launch
+/// sets, which gave every launch its own cold store. Only valid after static
+/// initialisation (the tables register then); the first call builds the set.
+/// True when a JIT identity source quotes @p name ("VITREO_..."), i.e. may read
+/// it with a raw getenv. Generated with the source identity (VITREO_JIT_ENV_REFS).
+bool read_by_name_in_jit_sources(std::string_view name) {
+    std::string needle;
+    needle.reserve(name.size() + 2);
+    needle += '\n';
+    needle += name;
+    needle += '\n';
+    return std::string_view(VITREO_JIT_ENV_REFS).find(needle) != std::string_view::npos;
+}
+
+bool registered_non_emitter(std::string_view name) {
+    struct Entry {
+        bool emitter{false};
+        bool read_by_jit{false};
+    };
+    static const std::unordered_map<std::string, Entry> table = [] {
+        std::unordered_map<std::string, Entry> m;
+        switches::for_each(
+            [](const switches::Switch& sw, const char*, void* user) {
+                const switches::Info& info = sw.info();
+                if (info.kind == switches::Kind::Marker ||
+                    info.kind == switches::Kind::PolledMarker) {
+                    return;  // the Name column is a path, not a variable
+                }
+                if (info.name == nullptr || info.id == nullptr) return;
+                auto& out = *static_cast<std::unordered_map<std::string, Entry>*>(user);
+                Entry& e = out[info.name];
+                e.emitter = e.emitter || info.emitter_affecting;
+                const std::string needle = std::string("\n") + info.id + "\n";
+                e.read_by_jit =
+                    e.read_by_jit ||
+                    std::string_view(VITREO_JIT_SWITCH_REFS).find(needle) != std::string_view::npos;
+            },
+            &m);
+        return m;
+    }();
+    if (!switches::core_jit::translation_store_env_registry.enabled()) return false;
+    const auto it = table.find(std::string(name));
+    if (it == table.end() || it->second.emitter || it->second.read_by_jit) return false;
+    return !read_by_name_in_jit_sources(name);
 }
 
 std::vector<std::string> collect_vitreo_env() {
@@ -225,12 +322,33 @@ const HostImage& host_image() noexcept {
     return image;
 }
 
+/// This binary's build (LC_UUID), folded to a nonzero 32-bit tag. Records
+/// whose words bake host addresses are valid only for the build that wrote
+/// them: each segment carries its producer's tag (SegmentHeader::reserved).
+std::atomic<u32> g_build_tag_for_test{0};
+
+u32 host_build_tag32() noexcept {
+    if (const u32 forced = g_build_tag_for_test.load(std::memory_order_relaxed)) return forced;
+    const HostImage& img = host_image();
+    return fnv1a32_bytes(img.uuid, sizeof img.uuid) | 1u;
+}
+
 // ---------------------------------------------------------------------------
 // File formats (little-endian, this host only)
 // ---------------------------------------------------------------------------
 
 constexpr u32 kRecordMagic = 0x31525354u;  // "TSR1"
-constexpr u32 kFormatVersion = 8;
+// 9: StoredKey::shape, CompleteShape/TierDeclined, 32-byte sidecar entries
+// carrying the shape for store-only adoption.
+// 10: LEB128 payload integers, RIP deltas, raw code words.
+// 12: records written before inline CALL continuations were excluded may
+// carry them (and so continuation bytes the key never hashed): never adopt.
+// 13: VITREO_JIT_IND_IC_ADAPT inline-cache tails (full-miss counter after
+// the sets, ADR-named demote stub) and the wider ind_ic table.
+// 14: main merge -- StoredKey bit 10 is VolatileRelax (MSVC volatile
+// metadata), the shadow-RET bits move to 11..13; native CALL/RET is on for
+// image code by default.
+constexpr u32 kFormatVersion = 15;
 constexpr usize kMaxRecordBytes = 1u << 20;
 /// Compaction merges dead segments smaller than this into segments of at
 /// most this size; full ones are left alone, so a store at its cap is not
@@ -247,6 +365,12 @@ constexpr u32 kDefaultCompactMin = 4;
 /// the process then runs on, and its early records are checked against the
 /// index before they are written.
 constexpr u32 kDefaultIndexWaitMs = 100;
+/// The record tables every process maps (translation_store_index.hpp), the
+/// fewest records worth writing them for, and how long a process waits for
+/// another one to write them.
+constexpr const char* kSharedIndexFile = "/index.tsx";
+constexpr u32 kSharedIndexMin = 16384;
+constexpr u32 kSharedIndexWaitMs = 2000;
 
 struct RecordHeader {
     u32 magic;
@@ -256,7 +380,7 @@ struct RecordHeader {
     u32 header_check;  ///< FNV of the header with mac and this field zero
     u32 payload_len;   ///< encoded StoredEmission bytes
     StoredKey key;
-    // then guest bytes (key.guest_size, padded to 8), then the payload
+    // then the guest code (key.code_size(), padded to 8), then the payload
     // (padded to 8)
 };
 static_assert(sizeof(RecordHeader) == 112);
@@ -278,8 +402,24 @@ struct SidecarEntry {
     u64 tag;
     u32 offset;     ///< record start within the segment
     u32 total_len;  ///< RecordHeader::total_len
+    u64 start_addr; ///< key.start_addr
+    u32 guest_size; ///< key.guest_size
+    u32 shape;      ///< sidecar_shape(key): what shapes_at serves
 };
-static_assert(sizeof(SidecarEntry) == 16);
+static_assert(sizeof(SidecarEntry) == 32);
+
+/// The shape word of a key as the address index holds it: StoredKey::shape
+/// (bits 0..16), Unpacked in bit 29, Is64 in bit 30, CompleteShape in bit 31.
+/// Zero for a key without CompleteShape: such a record is never served by
+/// shapes_at.
+constexpr u32 kShapeUnpacked = 1u << 29;
+constexpr u32 kShapeIs64 = 1u << 30;
+constexpr u32 kShapeComplete = 1u << 31;
+u32 sidecar_shape(const StoredKey& k) noexcept {
+    if ((k.flags & StoredKey::CompleteShape) == 0 || (k.shape >> 17) != 0) return 0;
+    return k.shape | kShapeComplete | ((k.flags & StoredKey::Is64) != 0 ? kShapeIs64 : 0u) |
+           ((k.flags & StoredKey::Unpacked) != 0 ? kShapeUnpacked : 0u);
+}
 
 constexpr char kSegmentMagic[8] = {'V', 'T', 'S', 'S', 'E', 'G', '0', '1'};
 struct SegmentHeader {
@@ -290,20 +430,22 @@ struct SegmentHeader {
     u64 producer_host_base;
     u64 created_ms;
     u32 pid;
-    u32 reserved;
+    u32 producer_build;  ///< host_build_tag32() of the writer (0: unknown)
     u64 mac;  ///< SipHash-2-4 over the 56 bytes before it
 };
 static_assert(sizeof(SegmentHeader) == 64);
 
 constexpr usize pad8(usize n) noexcept { return (n + 7) & ~usize{7}; }
 
-u64 key_tag(const StoredKey& k) noexcept { return fnv1a64(&k, sizeof k) | 1u; }
+u64 key_tag(const StoredKey& k) noexcept {
+    return mix_words(reinterpret_cast<const u8*>(&k), sizeof k) | 1u;
+}
 
 u32 record_header_check(const RecordHeader& h) noexcept {
     RecordHeader c = h;
     c.mac = 0;
     c.header_check = 0;
-    return static_cast<u32>(fnv1a64(&c, sizeof c));
+    return static_cast<u32>(mix_words(reinterpret_cast<const u8*>(&c), sizeof c));
 }
 
 u64 realtime_ms() noexcept {
@@ -345,7 +487,7 @@ bool record_in_bounds(const u8* rec, const u8* base, usize size) noexcept {
     }
     RecordHeader h;
     std::memcpy(&h, rec, sizeof h);
-    const usize need = sizeof(RecordHeader) + pad8(h.key.guest_size) + pad8(h.payload_len);
+    const usize need = sizeof(RecordHeader) + pad8(h.key.code_size()) + pad8(h.payload_len);
     return h.magic == kRecordMagic && h.total_len == need && h.total_len <= kMaxRecordBytes &&
            static_cast<usize>(rec - base) + h.total_len <= size &&
            h.header_check == record_header_check(h) && h.tag == key_tag(h.key);
@@ -363,7 +505,9 @@ void sidecar_entries(const u8* body, usize size, u64 at, std::vector<SidecarEntr
         RecordHeader h;
         std::memcpy(&h, body + off, sizeof h);
         if (h.total_len < sizeof(RecordHeader) || off + h.total_len > size) break;
-        out.push_back(SidecarEntry{h.tag, static_cast<u32>(at + off), h.total_len});
+        out.push_back(SidecarEntry{h.tag, static_cast<u32>(at + off), h.total_len,
+                                   h.key.start_addr, h.key.guest_size,
+                                   sidecar_shape(h.key)});
         off += h.total_len;
     }
 }
@@ -399,6 +543,17 @@ bool make_private_dir(const std::string& path) noexcept {
     return true;
 }
 
+/// Keep Spotlight (and anything that honours the same marker) out of the
+/// translation store. Segments are rewritten constantly and can be many
+/// gigabytes; indexing them was measured at ~250% mdworker CPU across capsule
+/// stores. Empty `.metadata_never_index` is the documented exclusion;
+/// best-effort only.
+void exclude_store_from_spotlight(const std::string& root) noexcept {
+    const std::string marker = root + "/.metadata_never_index";
+    const int fd = ::open(marker.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+    if (fd >= 0) ::close(fd);
+}
+
 std::string hex(const u8* b, usize n) {
     static constexpr char kDigits[] = "0123456789abcdef";
     std::string s;
@@ -419,22 +574,48 @@ struct Segment {
     const u8* base{nullptr};
     usize size{0};
     u64 producer_base{0};
+    u32 producer_build{0};
+    u64 mac{0};  ///< SegmentHeader::mac: which segment this is
     std::string path;
     mutable std::atomic<bool> touched{false};
 };
 
+/// The records of every segment, by key tag, and (for store-only adoption) by
+/// address: `shared` is the mapped index.tsx, `fresh` the records it lacks.
 struct Index {
-    struct Slot {
-        u64 tag{0};
-        const u8* rec{nullptr};
-        const Segment* seg{nullptr};
-    };
-    std::vector<Slot> slots;
-    usize mask{0};
+    std::optional<tstore::SharedIndexFile> shared;
+    std::vector<const Segment*> shared_segments;  ///< null: gone, or too short
+    tstore::IndexTables fresh;
+    std::vector<const Segment*> fresh_segments;
     usize records{0};
+
+    /// f(segment, record) for each record that may have @p tag, until true.
+    template <typename F>
+    bool for_tag(u64 tag, F&& f) const {
+        const auto in = [&](const std::vector<const Segment*>& segments) {
+            return [&segments, &f](u32 number, u32 offset) {
+                const Segment* seg = number < segments.size() ? segments[number] : nullptr;
+                return seg != nullptr && offset < seg->size && f(*seg, seg->base + offset);
+            };
+        };
+        return (shared && shared->view().for_tag(tag, in(shared_segments))) ||
+               fresh.view().for_tag(tag, in(fresh_segments));
+    }
 };
 
 struct State {
+    /// Cross-build helper relocation (relocate_across_builds): helper
+    /// addresses this process has entered in its build's symbol map, and,
+    /// per foreign producer build, producer image offset -> this build's
+    /// address, with the map size last parsed.
+    struct ForeignSyms {
+        std::unordered_map<u64, u64> to_own;
+        i64 parsed_size{-1};
+    };
+    std::mutex sym_mutex;
+    std::unordered_set<u64> sym_noted;
+    std::unordered_map<u32, ForeignSyms> foreign_syms;
+
     std::mutex mutex;  ///< activation and the writer
     std::string root;
     std::string dir;
@@ -461,6 +642,8 @@ struct State {
     u64 existing_bytes{0};
     u64 cap_bytes{0};
     std::atomic<bool> producer_off{false};
+    /// The volume is short of space: nothing more is stored (kMinFreeBytes).
+    std::atomic<bool> low_space{false};
 
     // reader
     std::vector<std::unique_ptr<Segment>> segments;
@@ -485,13 +668,43 @@ State* g_state = new State();
 std::atomic<int> g_active{-1};  // -1 undecided, 0 inactive, 1 active
 std::mutex g_activation_mutex;
 std::atomic<u32> g_index_delay_ms_for_test{0};
+std::atomic<u64> g_free_bytes_for_test{0};  // 0: ask the volume
+
+/// The store is a cache: below this much free space it writes nothing and its
+/// dead directories go. macOS needs room for swap files, everything else for
+/// its own data.
+constexpr u64 kMinFreeBytes = 5ull << 30;
+/// All directories of one store root together stay under this many caps.
+constexpr u64 kRootCaps = 2;
+/// A process may store this part of the cap when the others have filled the
+/// store. The first processes of a guest would otherwise keep out the one
+/// that matters: a launcher's browser wrote 4 GB before its game began. The
+/// next activation evicts what was not used for longest.
+constexpr u64 kOwnShare = 8;
+
+u64 free_bytes(const std::string& dir) {
+    if (const u64 forced = g_free_bytes_for_test.load(std::memory_order_relaxed)) return forced;
+    struct statfs fs{};
+    if (::statfs(dir.c_str(), &fs) != 0) return std::numeric_limits<u64>::max();
+    return static_cast<u64>(fs.f_bavail) * fs.f_bsize;
+}
+
+void check_space(State& s) {
+    const bool low = free_bytes(s.dir) < kMinFreeBytes;
+    if (s.low_space.exchange(low, std::memory_order_relaxed) == low) return;
+    if (low) {
+        std::fprintf(stderr, "[tstore] less than %llu GB free: not storing translations\n",
+                     static_cast<unsigned long long>(kMinFreeBytes >> 30));
+    }
+}
+std::atomic<u32> g_shared_index_min{kSharedIndexMin};
 
 void compact_segments(State& s);
 
-/// Append one authenticated record for (key, guest bytes, payload) to @p out.
-void append_record(const u8 mac_key[16], const StoredKey& key, const u8* guest_bytes,
+/// Append one authenticated record for (key, guest code, payload) to @p out.
+void append_record(const u8 mac_key[16], const StoredKey& key, const u8* guest_code,
                    const std::vector<u8>& payload, std::vector<u8>& out) {
-    const usize total = sizeof(RecordHeader) + pad8(key.guest_size) + pad8(payload.size());
+    const usize total = sizeof(RecordHeader) + pad8(key.code_size()) + pad8(payload.size());
     const usize at = out.size();
     out.resize(at + total, 0);
     u8* rec = out.data() + at;
@@ -503,44 +716,42 @@ void append_record(const u8 mac_key[16], const StoredKey& key, const u8* guest_b
     h.key = key;
     h.header_check = record_header_check(h);
     std::memcpy(rec, &h, sizeof h);
-    std::memcpy(rec + sizeof h, guest_bytes, key.guest_size);
-    std::memcpy(rec + sizeof h + pad8(key.guest_size), payload.data(), payload.size());
+    std::memcpy(rec + sizeof h, guest_code, key.code_size());
+    std::memcpy(rec + sizeof h + pad8(key.code_size()), payload.data(), payload.size());
     const u64 mac = siphash24_impl(mac_key, rec + 16, total - 16);
     std::memcpy(rec + offsetof(RecordHeader, mac), &mac, sizeof mac);
 }
 
-/// An authentic record for @p key whose stored bytes equal @p guest_bytes.
+/// An authentic record for @p key whose stored code equals @p guest_code.
+/// A record from another build only suppresses a new write if it is portable.
 const u8* find_valid_record(const State& s, const Index& index, const StoredKey& key,
-                            const u8* guest_bytes) noexcept {
-    const u64 tag = key_tag(key);
-    for (usize i = static_cast<usize>(tag) & index.mask;; i = (i + 1) & index.mask) {
-        const Index::Slot& slot = index.slots[i];
-        if (slot.rec == nullptr) return nullptr;
-        if (slot.tag != tag) continue;
-        if (!record_in_bounds(slot.rec, slot.seg->base, slot.seg->size)) continue;
+                            const u8* guest_code, bool require_build_compatibility = false) {
+    const u8* valid = nullptr;
+    index.for_tag(key_tag(key), [&](const Segment& seg, const u8* rec) {
+        if (!record_in_bounds(rec, seg.base, seg.size)) return false;
         RecordHeader h;
-        std::memcpy(&h, slot.rec, sizeof h);
-        if (std::memcmp(&h.key, &key, sizeof key) != 0) continue;
-        if (std::memcmp(slot.rec + sizeof(RecordHeader), guest_bytes, key.guest_size) != 0) {
-            continue;
+        std::memcpy(&h, rec, sizeof h);
+        if (std::memcmp(&h.key, &key, sizeof key) != 0) return false;
+        if (std::memcmp(rec + sizeof(RecordHeader), guest_code, key.code_size()) != 0) {
+            return false;
         }
-        if (h.mac != siphash24_impl(s.mac_key, slot.rec + 16, h.total_len - 16)) continue;
-        return slot.rec;
-    }
-}
-
-u32 env_u32(const char* name, u32 fallback, u32 lo, u32 hi) {
-    const char* v = std::getenv(name);
-    if (v == nullptr || *v == '\0') return fallback;
-    char* end = nullptr;
-    const unsigned long n = std::strtoul(v, &end, 10);
-    if (end != v && *end == '\0' && n >= lo && n <= hi) return static_cast<u32>(n);
-    std::fprintf(stderr, "[tstore] %s=%s IGNORED: expected %u..%u\n", name, v, lo, hi);
-    return fallback;
+        if (h.mac != siphash24_impl(s.mac_key, rec + 16, h.total_len - 16)) return false;
+        if (require_build_compatibility && seg.producer_build != host_build_tag32()) {
+            const u8* payload = rec + sizeof(RecordHeader) + pad8(key.code_size());
+            StoredEmission emission;
+            if (!decode_stored_emission(payload, h.payload_len, emission) ||
+                !emission.relocs.empty()) {
+                return false;
+            }
+        }
+        valid = rec;
+        return true;
+    });
+    return valid;
 }
 
 std::string choose_root() {
-    if (const char* forced = std::getenv("VITREO_TRANSLATION_STORE_DIR");
+    if (const char* forced = switches::core_jit::translation_store_dir.read_now();
         forced != nullptr && forced[0] != '\0') {
         return forced;
     }
@@ -578,9 +789,12 @@ void host_cpu_identity(std::string& out) {
 
 void compute_fingerprint(State& s, std::string& env_names) {
     const HostImage& img = host_image();
-    std::string material = "vitreo-translation-store/1\n";
-    material.append(reinterpret_cast<const char*>(img.uuid), 16);
+    // Keyed on what the emitter is built from, not on this binary: a rebuild
+    // that changes nothing the JIT emits keeps the store (and its images).
+    std::string material = "vitreo-translation-store/2\n";
+    material += VITREO_JIT_SOURCE_IDENTITY;
     material += '\n';
+    (void)img;
     host_cpu_identity(material);
     const auto add_env = [&](const char* tag, const std::vector<std::string>& lines) {
         material += tag;
@@ -594,8 +808,17 @@ void compute_fingerprint(State& s, std::string& env_names) {
             }
         }
     };
-    add_env("env@start\n", g_env_at_start);
-    add_env("env@jit\n", collect_vitreo_env());
+    // The registry filter runs here, not in collect_vitreo_env: the start
+    // snapshot is taken during static initialisation, before every table has
+    // registered.
+    const auto keyed = [](std::vector<std::string> lines) {
+        std::erase_if(lines, [](const std::string& line) {
+            return registered_non_emitter(std::string_view(line).substr(0, line.find('=')));
+        });
+        return lines;
+    };
+    add_env("env@start\n", keyed(g_env_at_start));
+    add_env("env@jit\n", keyed(collect_vitreo_env()));
     static constexpr u8 kFpKey0[16] = {'v', 'i', 't', 'r', 'u', 'm', '-', 't',
                                        's', 't', 'o', 'r', 'e', '-', 'f', '0'};
     static constexpr u8 kFpKey1[16] = {'v', 'i', 't', 'r', 'u', 'm', '-', 't',
@@ -681,6 +904,26 @@ bool is_fingerprint_name(const std::string& n) {
                        [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
 }
 
+u64 directory_bytes(const std::string& dir) {
+    u64 total = 0;
+    for (const DirEntryInfo& e : list_dir(dir)) {
+        if (!e.is_dir) total += e.size;
+    }
+    return total;
+}
+
+/// What the directory's segments hold besides this process's own writes: the
+/// other processes of a multi-process guest append to segments of theirs, and
+/// the cap is the directory's, not each process's.
+void measure_existing(State& s) {
+    u64 total = 0;
+    for (const DirEntryInfo& e : list_dir(s.dir)) {
+        if (!e.is_dir && is_segment_name(e.name)) total += e.size;
+    }
+    std::lock_guard<std::mutex> lock(s.mutex);
+    s.existing_bytes = total > s.written ? total - s.written : 0;
+}
+
 /// The build a fingerprint directory belongs to (the host LC_UUID in hex),
 /// recorded in its `build` file so GC can tell another build's store from a
 /// sibling fingerprint of this build (another VITREO_* knob set).
@@ -707,12 +950,14 @@ void write_build_tag(const std::string& dir, const std::string& tag) {
     ::close(fd);
 }
 
-/// Eviction (design §3b, bounded): keep this fingerprint's directory under
-/// its cap by deleting the least recently used segments no live process is
-/// writing; of the dead directories, keep the newest one of another build
-/// and the newest kMaxSameBuildDirs of this build. Same-build siblings are
-/// other processes of the same guest with a different knob set: evicting
-/// them made each process of a multi-process guest wipe the others' stores.
+/// Eviction (bounded): keep this fingerprint's directory under its cap by
+/// deleting the least recently used segments no live process is writing; of
+/// the dead directories, keep the newest one of another build and the newest
+/// kMaxSameBuildDirs of this build. Same-build siblings are other processes
+/// of the same guest with a different knob set: evicting them made each
+/// process of a multi-process guest wipe the others' stores. The oldest of
+/// them go first when the root holds more than kRootCaps caps, and all of
+/// them when the volume is short of space.
 void collect_garbage(State& s) {
     const std::string gc_path = s.root + "/gc.lock";
     const int gc = ::open(gc_path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
@@ -722,12 +967,18 @@ void collect_garbage(State& s) {
         return;
     }
     std::vector<DirEntryInfo> dead;
+    u64 root_bytes = directory_bytes(s.dir);
     for (DirEntryInfo& e : list_dir(s.root)) {
         if (!e.is_dir || !is_fingerprint_name(e.name) || e.name == s.fingerprint_hex) continue;
+        e.size = directory_bytes(e.path);
         const int lock = ::open((e.path + "/live.lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC,
                                 0600);
         if (lock < 0) continue;
-        if (::flock(lock, LOCK_EX | LOCK_NB) == 0) dead.push_back(e);
+        if (::flock(lock, LOCK_EX | LOCK_NB) == 0) {
+            dead.push_back(e);
+        } else {
+            root_bytes += e.size;
+        }
         ::close(lock);
     }
     std::sort(dead.begin(), dead.end(),
@@ -736,12 +987,18 @@ void collect_garbage(State& s) {
     usize kept_same = 0;
     for (const DirEntryInfo& e : dead) {
         const bool same_build = read_build_tag(e.path) == s.build_tag;
-        if (same_build ? kept_same++ < kMaxSameBuildDirs : kept_other++ < 1) continue;
+        const bool fits = !s.low_space.load(std::memory_order_relaxed) &&
+                          root_bytes + e.size <= s.cap_bytes * kRootCaps;
+        if (fits && (same_build ? kept_same++ < kMaxSameBuildDirs : kept_other++ < 1)) {
+            root_bytes += e.size;
+            continue;
+        }
         std::error_code ec;
         std::filesystem::remove_all(e.path, ec);
-        std::fprintf(stderr, "[tstore] evicted store of %s: %s\n",
-                     same_build ? "this build (over the sibling limit)" : "another build",
-                     e.name.c_str());
+        VITREO_LOG("[tstore] evicted store of %s (%s): %s, %llu MB\n",
+                     same_build ? "this build" : "another build",
+                     fits ? "over the sibling limit" : "over the size limit", e.name.c_str(),
+                     static_cast<unsigned long long>(e.size >> 20));
     }
 
     std::vector<DirEntryInfo> segs;
@@ -767,7 +1024,7 @@ void collect_garbage(State& s) {
             }
             ::close(fd);
         }
-        std::fprintf(stderr, "[tstore] evicted %llu MB of least recently used segments\n",
+        VITREO_LOG("[tstore] evicted %llu MB of least recently used segments\n",
                      static_cast<unsigned long long>(evicted >> 20));
     }
     // A compaction that died before its rename left a temporary no one
@@ -788,30 +1045,12 @@ void collect_garbage(State& s) {
         if (::stat(seg.c_str(), &sb) != 0 && errno == ENOENT) ::unlink(e.path.c_str());
     }
     if (!s.poisoned.load(std::memory_order_acquire)) compact_segments(s);
-    total = 0;
-    for (const DirEntryInfo& e : list_dir(s.dir)) {
-        if (!e.is_dir && is_segment_name(e.name)) total += e.size;
-    }
-    {
-        std::lock_guard<std::mutex> lock(s.mutex);
-        s.existing_bytes = total;
-    }
+    measure_existing(s);
     ::close(gc);
 }
 
-void build_index(State& s) {
-    const auto t0 = std::chrono::steady_clock::now();
-    u64 records = 0;
-    u64 bytes = 0;
-    u64 torn = 0;
-    u64 foreign = 0;
-    u64 sidecar_records = 0;
-    struct Found {
-        u64 tag;
-        const u8* rec;
-        const Segment* seg;
-    };
-    std::vector<Found> found;
+/// Map every segment of the store but this process's own into s.segments.
+u64 map_segments(State& s, u64& foreign) {
     std::string own_segment;
     {
         std::lock_guard<std::mutex> lock(s.mutex);
@@ -830,7 +1069,8 @@ void build_index(State& s) {
             continue;
         }
         const usize size = static_cast<usize>(sb.st_size);
-        void* map = ::mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, 0);
+        void* map = ::mmap(::vitreo::platform::host_bulk_mapping_hint(), size, PROT_READ,
+                           MAP_SHARED, fd, 0);
         if (map == MAP_FAILED) {
             ::close(fd);
             continue;
@@ -854,80 +1094,181 @@ void build_index(State& s) {
         seg->base = base;
         seg->size = size;
         seg->producer_base = sh.producer_host_base;
+        seg->producer_build = sh.producer_build;
+        seg->mac = sh.mac;
         seg->path = e.path;
-        usize off = sizeof(SegmentHeader);
-        // The sidecar's contiguous prefix of entries, then a scan of the
-        // rest (a live writer's unflushed sidecar tail, or no sidecar).
-        if (const int idx = ::open(sidecar_path(e.path).c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
-            idx >= 0) {
-            struct stat ib{};
-            SidecarHeader ih{};
-            if (::fstat(idx, &ib) == 0 && ib.st_size >= static_cast<off_t>(sizeof ih) &&
-                read_exact(idx, &ih, sizeof ih) && ih.magic == kSidecarMagic &&
-                ih.version == kFormatVersion && ih.segment_mac == sh.mac) {
-                const usize n = (static_cast<usize>(ib.st_size) - sizeof ih) / sizeof(SidecarEntry);
-                std::vector<SidecarEntry> entries(n);
-                if (n == 0 || read_exact(idx, entries.data(), n * sizeof(SidecarEntry))) {
-                    for (const SidecarEntry& se : entries) {
-                        if (se.offset != off || se.total_len < sizeof(RecordHeader) ||
-                            se.total_len > kMaxRecordBytes || off + se.total_len > size) {
-                            break;
-                        }
-                        found.push_back(Found{se.tag, base + off, seg.get()});
-                        ++records;
-                        ++sidecar_records;
-                        bytes += se.total_len;
-                        off += se.total_len;
-                    }
-                }
-            }
-            ::close(idx);
-        }
-        while (off + sizeof(RecordHeader) <= size) {
-            RecordHeader h;
-            std::memcpy(&h, base + off, sizeof h);
-            const usize need = sizeof(RecordHeader) + pad8(h.key.guest_size) + pad8(h.payload_len);
-            if (h.magic != kRecordMagic || h.total_len != need || h.total_len > kMaxRecordBytes ||
-                off + h.total_len > size || h.header_check != record_header_check(h) ||
-                h.tag != key_tag(h.key)) {
-                ++torn;
-                break;
-            }
-            found.push_back(Found{h.tag, base + off, seg.get()});
-            ++records;
-            bytes += h.total_len;
-            off += h.total_len;
-        }
         s.segments.push_back(std::move(seg));
     }
-    auto* index = new Index();
-    usize slots = 1024;
-    while (slots < found.size() * 2) slots <<= 1;
-    index->slots.resize(slots);
-    index->mask = slots - 1;
-    index->records = found.size();
+    return dir_bytes;
+}
+
+/// Append the records of @p seg past its first @p from.bytes bytes (which
+/// hold @p from.records records), numbered @p number; returns the extent now
+/// covered. The sidecar's contiguous entries, then a scan of the rest (a live
+/// writer's unflushed sidecar tail, or no sidecar).
+tstore::IndexSegment scan_segment(const Segment& seg, u32 number, tstore::IndexSegment from,
+                                  std::vector<tstore::IndexRecord>& found, u64& torn) {
+    usize off = std::max<usize>(from.bytes, sizeof(SegmentHeader));
+    u32 records = from.records;
+    if (const int idx = ::open(sidecar_path(seg.path).c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+        idx >= 0) {
+        struct stat ib{};
+        SidecarHeader ih{};
+        const usize skip = sizeof ih + usize{records} * sizeof(SidecarEntry);
+        if (::fstat(idx, &ib) == 0 && ib.st_size >= static_cast<off_t>(skip) &&
+            read_exact(idx, &ih, sizeof ih) && ih.magic == kSidecarMagic &&
+            ih.version == kFormatVersion && ih.segment_mac == seg.mac &&
+            ::lseek(idx, static_cast<off_t>(skip), SEEK_SET) == static_cast<off_t>(skip)) {
+            std::vector<SidecarEntry> entries((static_cast<usize>(ib.st_size) - skip) /
+                                              sizeof(SidecarEntry));
+            if (entries.empty() ||
+                read_exact(idx, entries.data(), entries.size() * sizeof(SidecarEntry))) {
+                for (const SidecarEntry& se : entries) {
+                    if (se.offset != off || se.total_len < sizeof(RecordHeader) ||
+                        se.total_len != pad8(se.total_len) || se.total_len > kMaxRecordBytes ||
+                        off + se.total_len > seg.size) {
+                        break;
+                    }
+                    found.push_back({se.tag, se.start_addr, se.offset, number, se.guest_size,
+                                     se.shape});
+                    ++records;
+                    off += se.total_len;
+                }
+            }
+        }
+        ::close(idx);
+    }
+    while (off + sizeof(RecordHeader) <= seg.size) {
+        RecordHeader h;
+        std::memcpy(&h, seg.base + off, sizeof h);
+        const usize need = sizeof(RecordHeader) + pad8(h.key.code_size()) + pad8(h.payload_len);
+        if (h.magic != kRecordMagic || h.total_len != need || h.total_len > kMaxRecordBytes ||
+            off + h.total_len > seg.size || h.header_check != record_header_check(h) ||
+            h.tag != key_tag(h.key)) {
+            ++torn;
+            break;
+        }
+        found.push_back({h.tag, h.key.start_addr, static_cast<u32>(off), number,
+                         h.key.guest_size, sidecar_shape(h.key)});
+        ++records;
+        off += h.total_len;
+    }
+    return {seg.mac, static_cast<u32>(off), records};
+}
+
+/// What a process still has to index itself once index.tsx is attached.
+struct IndexGap {
+    std::vector<tstore::IndexRecord> fresh;
+    u64 covered{0};  ///< records of index.tsx whose segment is still there
+    u64 stale{0};    ///< the others
+    u64 torn{0};
+};
+
+/// Point @p index at the current index.tsx, if there is one, and collect the
+/// records it does not cover.
+IndexGap attach_shared_index(const State& s, Index& index) {
+    IndexGap gap;
+    index.shared = tstore::SharedIndexFile::open(s.dir + kSharedIndexFile, kFormatVersion);
+    index.shared_segments.clear();
+    std::vector<tstore::IndexSegment> covered(s.segments.size());
+    if (index.shared) {
+        std::unordered_map<u64, usize> by_mac;
+        for (usize i = 0; i < s.segments.size(); ++i) by_mac.emplace(s.segments[i]->mac, i);
+        for (const tstore::IndexSegment& c : index.shared->segments()) {
+            const auto it = by_mac.find(c.mac);
+            const Segment* seg = it != by_mac.end() ? s.segments[it->second].get() : nullptr;
+            if (seg != nullptr && c.bytes > seg->size) seg = nullptr;
+            index.shared_segments.push_back(seg);
+            (seg != nullptr ? gap.covered : gap.stale) += c.records;
+            if (seg != nullptr) covered[it->second] = c;
+        }
+    }
+    for (usize i = 0; i < s.segments.size(); ++i) {
+        (void)scan_segment(*s.segments[i], static_cast<u32>(i), covered[i], gap.fresh, gap.torn);
+    }
+    return gap;
+}
+
+/// Whether index.tsx lags far enough behind the store to be written again:
+/// each process keeps up to a sixteenth of the records privately, or up to a
+/// sixteenth of the shared tables name records that are gone.
+bool shared_index_lags(const IndexGap& gap) noexcept {
+    const u64 allowed =
+        std::max<u64>(g_shared_index_min.load(std::memory_order_relaxed), gap.covered / 16);
+    return gap.fresh.size() >= allowed || gap.stale > allowed;
+}
+
+/// index.lock, so that one process writes index.tsx and the rest map it. Not
+/// a blocking wait: a stopped writer must not cost the others their index.
+int lock_shared_index(const State& s) {
+    const int fd = ::open((s.dir + "/index.lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd < 0) return -1;
+    for (u32 waited = 0; ::flock(fd, LOCK_EX | LOCK_NB) != 0; waited += 2) {
+        if (waited >= kSharedIndexWaitMs || s.stop.load(std::memory_order_acquire)) {
+            ::close(fd);
+            return -1;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return fd;
+}
+
+bool write_shared_index(const State& s) {
+    std::vector<tstore::IndexSegment> covered;
+    std::vector<tstore::IndexRecord> records;
+    u64 torn = 0;
+    for (usize i = 0; i < std::min<usize>(s.segments.size(), tstore::kIndexMaxSegments); ++i) {
+        covered.push_back(scan_segment(*s.segments[i], static_cast<u32>(i), {}, records, torn));
+    }
+    // "compact-*.tmp": what collect_garbage() removes after a crash.
+    char tmp[96];
+    std::snprintf(tmp, sizeof tmp, "/compact-index-%d-%08x.tmp", static_cast<int>(::getpid()),
+                  arc4random());
+    return tstore::SharedIndexFile::write(s.dir + kSharedIndexFile, s.dir + tmp, kFormatVersion,
+                                          covered, records);
+}
+
+void build_index(State& s) {
+    const auto t0 = std::chrono::steady_clock::now();
+    u64 foreign = 0;
+    const u64 dir_bytes = map_segments(s, foreign);
     {
         // The cap holds before eviction has measured the directory.
         std::lock_guard<std::mutex> lock(s.mutex);
         s.existing_bytes = dir_bytes;
     }
-    for (const Found& f : found) {
-        usize i = static_cast<usize>(f.tag) & index->mask;
-        while (index->slots[i].rec != nullptr) i = (i + 1) & index->mask;
-        index->slots[i] = Index::Slot{f.tag, f.rec, f.seg};
+    auto* index = new Index();
+    IndexGap gap = attach_shared_index(s, *index);
+    bool wrote = false;
+    if (shared_index_lags(gap)) {
+        if (const int lock = lock_shared_index(s); lock >= 0) {
+            // Another process may have written it while this one waited.
+            const auto now = tstore::SharedIndexFile::open(s.dir + kSharedIndexFile, kFormatVersion);
+            if (now && (!index->shared || now->identity() != index->shared->identity())) {
+                gap = attach_shared_index(s, *index);
+            }
+            if (shared_index_lags(gap)) {
+                gap.fresh = {};
+                wrote = write_shared_index(s);
+                gap = attach_shared_index(s, *index);
+            }
+            ::close(lock);
+        }
     }
+    index->records = gap.covered + gap.fresh.size();
+    index->fresh = tstore::IndexTables(gap.fresh);
+    for (const auto& seg : s.segments) index->fresh_segments.push_back(seg.get());
     s.index.store(index, std::memory_order_release);
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                         std::chrono::steady_clock::now() - t0)
                         .count();
-    std::fprintf(stderr,
-                 "[tstore] index pid=%d segments=%zu records=%llu (sidecar %llu) bytes=%lluMB "
+    VITREO_LOG(
+                 "[tstore] index pid=%d segments=%zu records=%zu (private %zu)%s bytes=%lluMB "
                  "torn_tails=%llu foreign_segments=%llu ms=%lld\n",
-                 static_cast<int>(::getpid()), s.segments.size(),
-                 static_cast<unsigned long long>(records),
-                 static_cast<unsigned long long>(sidecar_records),
-                 static_cast<unsigned long long>(bytes >> 20),
-                 static_cast<unsigned long long>(torn),
+                 static_cast<int>(::getpid()), s.segments.size(), index->records,
+                 gap.fresh.size(), wrote ? " wrote the shared index" : "",
+                 static_cast<unsigned long long>(dir_bytes >> 20),
+                 static_cast<unsigned long long>(gap.torn),
                  static_cast<unsigned long long>(foreign), static_cast<long long>(ms));
 }
 
@@ -953,6 +1294,7 @@ bool open_segment_locked(State& s) {
     sh.producer_host_base = host_image().base;
     sh.created_ms = realtime_ms();
     sh.pid = static_cast<u32>(::getpid());
+    sh.producer_build = host_build_tag32();
     sh.mac = siphash24_impl(s.mac_key, reinterpret_cast<const u8*>(&sh),
                             offsetof(SegmentHeader, mac));
     if (!write_exact(fd, &sh, sizeof sh)) {
@@ -985,7 +1327,7 @@ void append_sidecar(int& idx_fd, const std::vector<u8>& body, u64 at) {
 }
 
 /// Write buffered records. Records offered before the index was ready are
-/// dropped when the index holds an authentic copy; with no index yet they
+/// dropped when the index holds a build-compatible copy; with no index yet they
 /// wait, unless @p final (process end), when they are written and a later
 /// compaction removes any duplicate.
 void drain_unchecked_locked(State& s, bool final) {
@@ -996,7 +1338,8 @@ void drain_unchecked_locked(State& s, bool final) {
                 RecordHeader h;
                 std::memcpy(&h, rec.data(), sizeof h);
                 if (index != nullptr &&
-                    find_valid_record(s, *index, h.key, rec.data() + sizeof h) != nullptr) {
+                    find_valid_record(s, *index, h.key, rec.data() + sizeof h,
+                                      /*require_build_compatibility=*/true) != nullptr) {
                     tstats::note(tstats::Event::SkipDuplicate);
                     continue;
                 }
@@ -1101,7 +1444,11 @@ void worker_main(State* s) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
         if (s->stop.load(std::memory_order_acquire)) break;
         flush_background(*s);
-        if (tick % 10 == 9) check_poison(*s);
+        if (tick % 10 == 9) {
+            check_poison(*s);
+            check_space(*s);
+        }
+        if (tick % 100 == 99) measure_existing(*s);
     }
 }
 
@@ -1138,6 +1485,7 @@ bool activate() {
         std::fprintf(stderr, "[tstore] inactive: cannot own %s\n", s.root.c_str());
         return false;
     }
+    exclude_store_from_spotlight(s.root);
     std::string env_names;
     compute_fingerprint(s, env_names);
     s.dir = s.root + "/" + s.fingerprint_hex;
@@ -1150,16 +1498,23 @@ bool activate() {
         std::fprintf(stderr, "[tstore] inactive: cannot lock %s/live.lock\n", s.dir.c_str());
         return false;
     }
-    s.build_tag = hex(img.uuid, 16);
+    s.build_tag = VITREO_JIT_SOURCE_IDENTITY;
     write_build_tag(s.dir, s.build_tag);
-    u64 cap_mb = 2048;
-    if (const char* v = std::getenv("VITREO_TRANSLATION_STORE_MAX_MB"); v != nullptr && *v) {
+    // A multi-process browser's image translations across its process types
+    // measured ~1.7M records (Chrome 158): 2.1 GB in format 9, over the old 2
+    // GB cap, so each activation evicted records the previous run had used
+    // and they were compiled again. Format 10 records are ~30% smaller; the
+    // cap leaves that set room to grow.
+    u64 cap_mb = 4096;
+    if (const char* v = switches::core_jit::translation_store_max_mb.read_now();
+        v != nullptr && *v) {
         char* end = nullptr;
         const unsigned long long n = std::strtoull(v, &end, 10);
         if (end != v && *end == '\0' && n > 0) cap_mb = n;
     }
     s.cap_bytes = cap_mb << 20;
-    if (const char* v = std::getenv("VITREO_TRANSLATION_STORE_VERIFY"); v != nullptr && *v) {
+    if (const char* v = switches::core_jit::translation_store_verify.read_now();
+        v != nullptr && *v) {
         if (std::strcmp(v, "all") == 0) {
             s.verify_every = 1;
         } else {
@@ -1175,11 +1530,13 @@ bool activate() {
             }
         }
     }
-    s.compact_min = env_u32("VITREO_TRANSLATION_STORE_COMPACT_MIN", kDefaultCompactMin, 2, 1u << 16);
-    s.index_wait_ms =
-        env_u32("VITREO_TRANSLATION_STORE_INDEX_WAIT_MS", kDefaultIndexWaitMs, 0, 10000);
+    s.compact_min = static_cast<u32>(
+        switches::core_jit::translation_store_compact_min.read_now().value);
+    s.index_wait_ms = static_cast<u32>(
+        switches::core_jit::translation_store_index_wait_ms.read_now().value);
     check_poison(s);
-    std::fprintf(stderr,
+    check_space(s);
+    VITREO_LOG(
                  "[tstore] active pid=%d dir=%s cap=%lluMB verify=1/%u host_base=0x%llx "
                  "env=[%s]\n",
                  static_cast<int>(::getpid()), s.dir.c_str(),
@@ -1197,9 +1554,12 @@ bool activate() {
         const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
                             std::chrono::steady_clock::now() - t0)
                             .count();
-        std::fprintf(stderr, "[tstore] index %s after %lld us (budget %u ms)\n",
-                     ready ? "ready" : "NOT ready", static_cast<long long>(us),
-                     s.index_wait_ms);
+        // Late is worth seeing; on time is status.
+        if (!ready || ::vitreo::diagnostics::log_enabled()) {
+            std::fprintf(stderr, "[tstore] index %s after %lld us (budget %u ms)\n",
+                         ready ? "ready" : "NOT ready", static_cast<long long>(us),
+                         s.index_wait_ms);
+        }
     }
     return true;
 }
@@ -1225,6 +1585,162 @@ bool relocate(StoredEmission& e, u64 producer_base, u64 target_base) noexcept {
         if (encode_mov_imm64(r.reg, moved, tmp) != r.words) return false;
         std::memcpy(e.words.data() + r.word, tmp, r.words * sizeof(u32));
         r.value = moved;
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Cross-build helper relocation (VITREO_TRANSLATION_STORE_XBUILD, default on)
+// ---------------------------------------------------------------------------
+// A record whose words bake host helper addresses (emit_host_addr_imm64) was
+// adoptable only by the build that wrote it, so every relink -- even one
+// that touches no JIT source and keeps this directory -- compiled those
+// blocks again (~9% of a CEF renderer's records). This directory is keyed on
+// the JIT source identity, so another build that opens it compiled every
+// helper from the same sources with the same flags: the helper with the same
+// exported name is the same code. Each producer build appends, once per
+// helper, `<image offset> <symbol> <MAC>` to syms-<build>.map; a consumer of
+// another build maps each baked address through that line to its own
+// dlsym() of the name. A helper that is not exactly an exported symbol
+// (dladdr start != address, or the name does not resolve back to it) is
+// never entered, so its records stay same-build only. Lines carry a
+// SipHash-2-4 MAC under the capsule key; an unauthenticated line is ignored.
+// Shadow verification compares a relocated adoption with a fresh compile
+// word for word, the helper addresses included.
+
+std::string sym_map_path(const State& s, u32 build) {
+    char name[40];
+    std::snprintf(name, sizeof name, "/syms-%08x.map", build);
+    return s.dir + name;
+}
+
+u64 sym_line_mac(const u8 key[16], u32 build, u64 offset, std::string_view name) {
+    std::string m = "tstore-sym/1:";
+    m += std::to_string(build);
+    m += ':';
+    m += std::to_string(offset);
+    m += ':';
+    m += name;
+    return siphash24_impl(key, reinterpret_cast<const u8*>(m.data()), m.size());
+}
+
+/// The exported name of exactly @p addr in this process, or empty.
+std::string exact_export_name(u64 addr) {
+    Dl_info info{};
+    if (dladdr(reinterpret_cast<const void*>(addr), &info) == 0 || info.dli_sname == nullptr ||
+        reinterpret_cast<u64>(info.dli_saddr) != addr) {
+        return {};
+    }
+    if (dlsym(RTLD_DEFAULT, info.dli_sname) != reinterpret_cast<void*>(addr)) return {};
+    return info.dli_sname;
+}
+
+bool xbuild_enabled() noexcept {
+    return switches::core_jit::translation_store_xbuild.enabled();
+}
+
+/// Producer: enter every helper @p e bakes in this build's symbol map.
+void note_helper_symbols(State& s, const StoredEmission& e) {
+    if (e.relocs.empty() || !xbuild_enabled()) return;
+    const HostImage& img = host_image();
+    for (const StoredHostReloc& r : e.relocs) {
+        {
+            std::lock_guard<std::mutex> lock(s.sym_mutex);
+            if (!s.sym_noted.insert(r.value).second) continue;
+        }
+        if (r.value < img.base || r.value >= img.hi) continue;
+        const std::string name = exact_export_name(r.value);
+        if (name.empty() || name.find_first_of(" \n") != std::string::npos) continue;
+        const u64 offset = r.value - img.base;
+        const u32 build = host_build_tag32();
+        char head[64];
+        std::snprintf(head, sizeof head, "%llx ", static_cast<unsigned long long>(offset));
+        char tail[32];
+        std::snprintf(tail, sizeof tail, " %016llx\n",
+                      static_cast<unsigned long long>(sym_line_mac(s.mac_key, build, offset, name)));
+        const std::string line = std::string(head) + name + tail;
+        const int fd = ::open(sym_map_path(s, build).c_str(),
+                              O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+        if (fd < 0) continue;
+        (void)write_exact(fd, reinterpret_cast<const u8*>(line.data()), line.size());
+        ::close(fd);
+    }
+}
+
+/// Parse producer @p build's symbol map into @p f (caller holds sym_mutex).
+/// Duplicate lines (racing producers) are harmless: same offset, same name.
+void load_foreign_syms(State& s, u32 build, State::ForeignSyms& f) {
+    const int fd = ::open(sym_map_path(s, build).c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) return;
+    struct stat sb{};
+    if (::fstat(fd, &sb) != 0 || sb.st_uid != ::getuid() || sb.st_size == f.parsed_size ||
+        sb.st_size > (16 << 20)) {
+        ::close(fd);
+        return;
+    }
+    std::string text(static_cast<usize>(sb.st_size), '\0');
+    const bool ok = read_exact(fd, reinterpret_cast<u8*>(text.data()), text.size());
+    ::close(fd);
+    if (!ok) return;
+    f.parsed_size = sb.st_size;
+    const HostImage& img = host_image();
+    usize pos = 0;
+    while (pos < text.size()) {
+        const usize eol = text.find('\n', pos);
+        if (eol == std::string::npos) break;  // a torn last line
+        const std::string_view line(text.data() + pos, eol - pos);
+        pos = eol + 1;
+        const usize a = line.find(' ');
+        const usize b = line.rfind(' ');
+        if (a == std::string_view::npos || b <= a) continue;
+        const std::string off_text(line.substr(0, a));
+        const std::string name(line.substr(a + 1, b - a - 1));
+        const std::string mac_text(line.substr(b + 1));
+        char* end = nullptr;
+        const u64 offset = std::strtoull(off_text.c_str(), &end, 16);
+        if (end == off_text.c_str() || *end != '\0') continue;
+        const u64 mac = std::strtoull(mac_text.c_str(), &end, 16);
+        if (end == mac_text.c_str() || *end != '\0') continue;
+        if (mac != sym_line_mac(s.mac_key, build, offset, name)) continue;
+        if (f.to_own.contains(offset)) continue;
+        void* own = dlsym(RTLD_DEFAULT, name.c_str());
+        const u64 own_addr = reinterpret_cast<u64>(own);
+        if (own == nullptr || own_addr < img.lo || own_addr >= img.hi) continue;
+        if (exact_export_name(own_addr) != name) continue;
+        f.to_own.emplace(offset, own_addr);
+    }
+}
+
+/// Rewrite @p e's helper addresses, baked by producer build @p build loaded
+/// at @p producer_base, to this build's copies of the same symbols.
+bool relocate_across_builds(State& s, StoredEmission& e, u32 build, u64 producer_base) {
+    if (!xbuild_enabled()) return false;
+    const HostImage& img = host_image();
+    std::lock_guard<std::mutex> lock(s.sym_mutex);
+    State::ForeignSyms& f = s.foreign_syms[build];
+    for (StoredHostReloc& r : e.relocs) {
+        if (r.words == 0 || r.words > 4 || r.reg > 30 ||
+            static_cast<usize>(r.word) + r.words > e.words.size()) {
+            return false;
+        }
+        u32 tmp[4];
+        if (encode_mov_imm64(r.reg, r.value, tmp) != r.words ||
+            std::memcmp(tmp, e.words.data() + r.word, r.words * sizeof(u32)) != 0) {
+            return false;
+        }
+        if (r.value < producer_base || r.value - producer_base >= img.hi - img.base) {
+            return false;
+        }
+        const u64 offset = r.value - producer_base;
+        auto it = f.to_own.find(offset);
+        if (it == f.to_own.end()) {
+            load_foreign_syms(s, build, f);
+            it = f.to_own.find(offset);
+            if (it == f.to_own.end()) return false;
+        }
+        if (encode_mov_imm64(r.reg, it->second, tmp) != r.words) return false;
+        std::memcpy(e.words.data() + r.word, tmp, r.words * sizeof(u32));
+        r.value = it->second;
     }
     return true;
 }
@@ -1270,6 +1786,7 @@ void StoredEmission::clear() noexcept {
     relocs.clear();
     process_stubs = 0;
     mem_helpers.clear();
+    parts.clear();
     hot_end_pos = link_entry_pos = call_entry_pos = insn_pos_count = 0;
     raise_entry_plain_pos = 0;
     raise_entry_restore_pos.fill(0);
@@ -1296,7 +1813,8 @@ static_assert(sizeof(StoredMemHelper) == 8, "serialize the new StoredMemHelper f
 bool flag_recovery_equal(const JitFlagRecovery& a, const JitFlagRecovery& b) noexcept {
     return a.flag_op == b.flag_op && a.src_reg == b.src_reg && a.dst_reg == b.dst_reg &&
            a.width == b.width && a.mode == b.mode && a.src_imm == b.src_imm &&
-           a.dst_imm == b.dst_imm && a.rsp_undo == b.rsp_undo;
+           a.dst_imm == b.dst_imm && a.rsp_undo == b.rsp_undo &&
+           a.xmm_in_v == b.xmm_in_v;
 }
 
 bool stencil_recovery_equal(const StencilFlagRecovery& a, const StencilFlagRecovery& b) noexcept {
@@ -1307,37 +1825,114 @@ bool stencil_recovery_equal(const StencilFlagRecovery& a, const StencilFlagRecov
            a.width == b.width && a.merge_cf == b.merge_cf;
 }
 
+// Payload integers are LEB128 (signed ones zigzag-mapped first): almost
+// every field is a small position, register or count, and fixed-width fields
+// were half of every record (format 10). Code words stay raw u32s.
 struct Writer {
     std::vector<u8>& out;
+    void put_varint(u64 v) {
+        while (v >= 0x80) {
+            out.push_back(static_cast<u8>(v | 0x80));
+            v >>= 7;
+        }
+        out.push_back(static_cast<u8>(v));
+    }
     template <typename T>
     void put(T v) {
-        static_assert(std::is_trivially_copyable_v<T>);
-        const usize at = out.size();
-        out.resize(at + sizeof v);
-        std::memcpy(out.data() + at, &v, sizeof v);
+        static_assert(std::is_integral_v<T> && !std::is_same_v<T, bool>);
+        if constexpr (std::is_signed_v<T>) {
+            const i64 x = static_cast<i64>(v);
+            put_varint((static_cast<u64>(x) << 1) ^ static_cast<u64>(x >> 63));
+        } else {
+            put_varint(static_cast<u64>(v));
+        }
     }
-    void put_bool(bool v) { put<u8>(v ? 1 : 0); }
+    void put_bool(bool v) { out.push_back(v ? 1 : 0); }
+    void put_words(const std::vector<u32>& words) {
+        const usize at = out.size();
+        out.resize(at + words.size() * sizeof(u32));
+        if (!words.empty()) std::memcpy(out.data() + at, words.data(), words.size() * sizeof(u32));
+    }
 };
+
+void put_recovery(Writer& w, const JitFlagRecovery& f) {
+    w.put(f.flag_op);
+    w.put(f.src_reg);
+    w.put(f.dst_reg);
+    w.put(f.width);
+    w.put(f.mode);
+    w.put(f.src_imm);
+    w.put(f.dst_imm);
+    w.put(f.rsp_undo);
+    w.put(f.xmm_in_v);
+}
+
+// Generate the common recovery record from the same schema we write.
+// Only an exact byte match can skip the individual varint checks.
+const std::vector<u8>& empty_recovery() {
+    static const auto bytes = [] {
+        std::vector<u8> result;
+        Writer writer{result};
+        put_recovery(writer, JitFlagRecovery{});
+        return result;
+    }();
+    return bytes;
+}
 
 struct Reader {
     const u8* p;
     const u8* end;
     bool ok{true};
+    u64 get_varint() {
+        u64 v = 0;
+        for (unsigned shift = 0; shift < 64; shift += 7) {
+            if (p == end) break;
+            const u8 b = *p++;
+            if (shift == 63 && b > 1) break;  // more than 64 bits
+            v |= static_cast<u64>(b & 0x7F) << shift;
+            if ((b & 0x80) == 0) return v;
+        }
+        ok = false;
+        return 0;
+    }
     template <typename T>
     T get() {
-        T v{};
-        if (static_cast<usize>(end - p) < sizeof v) {
-            ok = false;
-            return v;
+        static_assert(std::is_integral_v<T> && !std::is_same_v<T, bool>);
+        const u64 raw = get_varint();
+        if constexpr (std::is_signed_v<T>) {
+            const i64 x = static_cast<i64>(raw >> 1) ^ -static_cast<i64>(raw & 1);
+            if (x < static_cast<i64>(std::numeric_limits<T>::min()) ||
+                x > static_cast<i64>(std::numeric_limits<T>::max())) {
+                ok = false;
+                return T{};
+            }
+            return static_cast<T>(x);
+        } else {
+            if (raw > static_cast<u64>(std::numeric_limits<T>::max())) {
+                ok = false;
+                return T{};
+            }
+            return static_cast<T>(raw);
         }
-        std::memcpy(&v, p, sizeof v);
-        p += sizeof v;
-        return v;
     }
     bool get_bool() {
-        const u8 v = get<u8>();
+        if (p == end) {
+            ok = false;
+            return false;
+        }
+        const u8 v = *p++;
         if (v > 1) ok = false;
         return v != 0;
+    }
+    void get_words(std::vector<u32>& words, usize n) {
+        if (static_cast<usize>(end - p) / sizeof(u32) < n) {
+            ok = false;
+            words.clear();
+            return;
+        }
+        words.resize(n);
+        if (n != 0) std::memcpy(words.data(), p, n * sizeof(u32));
+        p += n * sizeof(u32);
     }
     u32 count(usize max) {
         const u32 n = get<u32>();
@@ -1349,13 +1944,16 @@ struct Reader {
 constexpr usize kMaxWords = 1u << 16;
 constexpr usize kMaxInsnSites = 4096;
 constexpr usize kMaxSmall = 1u << 14;
+constexpr usize kMaxParts = 64;
+/// In a part's size word: a digest follows, not the bytes.
+constexpr u32 kPartDigest = 1u << 31;
 
 }  // namespace
 
 void encode_stored_emission(const StoredEmission& e, std::vector<u8>& out) {
     Writer w{out};
     w.put<u32>(static_cast<u32>(e.words.size()));
-    for (u32 v : e.words) w.put(v);
+    w.put_words(e.words);
     w.put(e.hot_end_pos);
     w.put(e.link_entry_pos);
     w.put(e.call_entry_pos);
@@ -1363,16 +1961,10 @@ void encode_stored_emission(const StoredEmission& e, std::vector<u8>& out) {
     for (u32 i = 0; i < e.insn_pos_count; ++i) {
         w.put(e.insn_arm_pos[i]);
         w.put(e.insn_arm_end[i]);
-        w.put(e.insn_rips[i]);
+        // Each RIP as its distance from the previous one (wrapping).
+        w.put<u64>(e.insn_rips[i] - (i == 0 ? 0 : e.insn_rips[i - 1]));
         const JitFlagRecovery& f = e.insn_flag_recovery[i];
-        w.put(f.flag_op);
-        w.put(f.src_reg);
-        w.put(f.dst_reg);
-        w.put(f.width);
-        w.put(f.mode);
-        w.put(f.src_imm);
-        w.put(f.dst_imm);
-        w.put(f.rsp_undo);
+        put_recovery(w, f);
         w.put(e.insn_rsp_undo[i]);
     }
     w.put<u32>(static_cast<u32>(e.stencil_flag_recovery.size()));
@@ -1436,14 +2028,23 @@ void encode_stored_emission(const StoredEmission& e, std::vector<u8>& out) {
         w.put(m.width);
         w.put(m.is_store);
     }
+    // Last, and absent from most records.
+    if (e.parts.empty()) return;
+    w.put<u32>(static_cast<u32>(e.parts.size()));
+    for (const auto& part : e.parts) {
+        w.put(part.start);
+        w.put(part.first_word);
+        w.put(part.stub);
+        w.put<u32>(part.size | (part.digest ? kPartDigest : 0u));
+        out.insert(out.end(), part.bytes.begin(), part.bytes.end());
+    }
 }
 
 bool decode_stored_emission(const u8* data, usize size, StoredEmission& e) {
     e.clear();
     Reader r{data, data + size};
     const u32 nwords = r.count(kMaxWords);
-    e.words.resize(nwords);
-    for (u32 i = 0; i < nwords && r.ok; ++i) e.words[i] = r.get<u32>();
+    if (r.ok) r.get_words(e.words, nwords);
     e.hot_end_pos = r.get<u32>();
     e.link_entry_pos = r.get<u32>();
     e.call_entry_pos = r.get<u32>();
@@ -1454,19 +2055,26 @@ bool decode_stored_emission(const u8* data, usize size, StoredEmission& e) {
     e.insn_rips.resize(n);
     e.insn_flag_recovery.resize(n);
     e.insn_rsp_undo.resize(n);
+    const auto& empty = empty_recovery();
     for (u32 i = 0; i < n && r.ok; ++i) {
         e.insn_arm_pos[i] = r.get<u32>();
         e.insn_arm_end[i] = r.get<u32>();
-        e.insn_rips[i] = r.get<u64>();
+        e.insn_rips[i] = r.get<u64>() + (i == 0 ? 0 : e.insn_rips[i - 1]);
         JitFlagRecovery& f = e.insn_flag_recovery[i];
-        f.flag_op = r.get<u8>();
-        f.src_reg = r.get<u8>();
-        f.dst_reg = r.get<u8>();
-        f.width = r.get<u8>();
-        f.mode = r.get<u8>();
-        f.src_imm = r.get<u64>();
-        f.dst_imm = r.get<u64>();
-        f.rsp_undo = r.get<i8>();
+        if (static_cast<usize>(r.end - r.p) >= empty.size() &&
+            std::memcmp(r.p, empty.data(), empty.size()) == 0) {
+            r.p += empty.size();  // clear and resize already default-constructed f
+        } else {
+            f.flag_op = r.get<u8>();
+            f.src_reg = r.get<u8>();
+            f.dst_reg = r.get<u8>();
+            f.width = r.get<u8>();
+            f.mode = r.get<u8>();
+            f.src_imm = r.get<u64>();
+            f.dst_imm = r.get<u64>();
+            f.rsp_undo = r.get<i8>();
+            f.xmm_in_v = r.get<u16>();
+        }
         e.insn_rsp_undo[i] = r.get<i8>();
     }
     const u32 nplans = r.count(kMaxSmall);
@@ -1538,44 +2146,88 @@ bool decode_stored_emission(const u8* data, usize size, StoredEmission& e) {
         e.mem_helpers[i].width = r.get<u8>();
         e.mem_helpers[i].is_store = r.get<u8>();
     }
+    if (r.ok && r.p != r.end) {
+        const u32 nparts = r.count(kMaxParts);
+        if (nparts == 0) return false;
+        e.parts.resize(nparts);
+        for (u32 i = 0; i < nparts && r.ok; ++i) {
+            StoredPart& part = e.parts[i];
+            part.start = r.get<u64>();
+            part.first_word = r.get<u32>();
+            part.stub = r.get<u32>();
+            const u32 size = r.get<u32>();
+            part.size = size & ~kPartDigest;
+            part.digest = (size & kPartDigest) != 0;
+            const usize held = part.digest ? sizeof(GuestCodeDigest) : usize{part.size};
+            if (!r.ok || part.size == 0 || static_cast<usize>(r.end - r.p) < held) return false;
+            part.bytes.assign(r.p, r.p + held);
+            r.p += held;
+        }
+    }
     return r.ok && r.p == r.end;
 }
 
-bool stored_emission_equal(const StoredEmission& a, const StoredEmission& b) noexcept {
-    if (a.words != b.words || a.hot_end_pos != b.hot_end_pos ||
-        a.link_entry_pos != b.link_entry_pos || a.call_entry_pos != b.call_entry_pos ||
-        a.insn_pos_count != b.insn_pos_count || a.insn_arm_pos != b.insn_arm_pos ||
-        a.insn_arm_end != b.insn_arm_end || a.insn_rips != b.insn_rips ||
-        a.insn_rsp_undo != b.insn_rsp_undo || a.lean_ranges != b.lean_ranges ||
-        a.cold_lazy != b.cold_lazy || a.raise_entry_plain_pos != b.raise_entry_plain_pos ||
-        a.raise_entry_restore_pos != b.raise_entry_restore_pos || a.pin_arm != b.pin_arm ||
-        a.pin_layout != b.pin_layout || a.native_insns != b.native_insns ||
-        a.terminal_opcode != b.terminal_opcode ||
-        a.stack_entry_load_proof != b.stack_entry_load_proof ||
-        a.instruction_count != b.instruction_count ||
-        a.ends_with_branch != b.ends_with_branch || a.relocs != b.relocs ||
-        a.process_stubs != b.process_stubs || a.mem_helpers != b.mem_helpers ||
-        a.insn_flag_recovery.size() != b.insn_flag_recovery.size() ||
-        a.stencil_flag_recovery.size() != b.stencil_flag_recovery.size() ||
-        a.links.size() != b.links.size()) {
-        return false;
-    }
+GuestCodeDigest guest_code_digest(const u8* bytes, usize size) noexcept {
+    static_assert(sizeof(GuestCodeDigest) == CC_SHA256_DIGEST_LENGTH);
+    GuestCodeDigest out;
+    CC_SHA256(bytes, static_cast<CC_LONG>(size), out.data());
+    return out;
+}
+
+bool stored_parts_match(const StoredEmission& a, const StoredEmission& b) noexcept {
+    return std::equal(a.parts.begin(), a.parts.end(), b.parts.begin(), b.parts.end(),
+                      [](const StoredPart& x, const StoredPart& y) {
+                          return x.start == y.start && x.size == y.size &&
+                                 x.digest == y.digest && x.bytes == y.bytes;
+                      });
+}
+
+const char* stored_emission_difference(const StoredEmission& a, const StoredEmission& b) noexcept {
+    if (a.words != b.words) return "words";
+    if (a.hot_end_pos != b.hot_end_pos) return "hot_end_pos";
+    if (a.link_entry_pos != b.link_entry_pos) return "link_entry_pos";
+    if (a.call_entry_pos != b.call_entry_pos) return "call_entry_pos";
+    if (a.insn_pos_count != b.insn_pos_count) return "insn_pos_count";
+    if (a.insn_arm_pos != b.insn_arm_pos) return "insn_arm_pos";
+    if (a.insn_arm_end != b.insn_arm_end) return "insn_arm_end";
+    if (a.insn_rips != b.insn_rips) return "insn_rips";
+    if (a.insn_rsp_undo != b.insn_rsp_undo) return "insn_rsp_undo";
+    if (a.lean_ranges != b.lean_ranges) return "lean_ranges";
+    if (a.cold_lazy != b.cold_lazy) return "cold_lazy";
+    if (a.raise_entry_plain_pos != b.raise_entry_plain_pos) return "raise_entry_plain_pos";
+    if (a.raise_entry_restore_pos != b.raise_entry_restore_pos) return "raise_entry_restore_pos";
+    if (a.pin_arm != b.pin_arm) return "pin_arm";
+    if (a.pin_layout != b.pin_layout) return "pin_layout";
+    if (a.native_insns != b.native_insns) return "native_insns";
+    if (a.terminal_opcode != b.terminal_opcode) return "terminal_opcode";
+    if (a.stack_entry_load_proof != b.stack_entry_load_proof) return "stack_entry_load_proof";
+    if (a.instruction_count != b.instruction_count) return "instruction_count";
+    if (a.ends_with_branch != b.ends_with_branch) return "ends_with_branch";
+    if (a.relocs != b.relocs) return "relocs";
+    if (a.process_stubs != b.process_stubs) return "process_stubs";
+    if (a.mem_helpers != b.mem_helpers) return "mem_helpers";
+    if (a.parts != b.parts) return "parts";
+    if (a.insn_flag_recovery.size() != b.insn_flag_recovery.size()) return "insn_flag_recovery";
+    if (a.stencil_flag_recovery.size() != b.stencil_flag_recovery.size()) return "stencil_flag_recovery";
+    if (a.links.size() != b.links.size()) return "links";
     for (usize i = 0; i < a.insn_flag_recovery.size(); ++i) {
-        if (!flag_recovery_equal(a.insn_flag_recovery[i], b.insn_flag_recovery[i])) return false;
+        if (!flag_recovery_equal(a.insn_flag_recovery[i], b.insn_flag_recovery[i])) {
+            return "insn_flag_recovery";
+        }
     }
     for (usize i = 0; i < a.stencil_flag_recovery.size(); ++i) {
         if (!stencil_recovery_equal(a.stencil_flag_recovery[i], b.stencil_flag_recovery[i])) {
-            return false;
+            return "stencil_flag_recovery";
         }
     }
     for (usize i = 0; i < a.links.size(); ++i) {
         if (a.links[i].patch_offset != b.links[i].patch_offset ||
             a.links[i].gen_offset != b.links[i].gen_offset ||
             a.links[i].target != b.links[i].target) {
-            return false;
+            return "links";
         }
     }
-    return true;
+    return nullptr;
 }
 
 bool stored_emission_well_formed(const StoredEmission& e) noexcept {
@@ -1619,6 +2271,13 @@ bool stored_emission_well_formed(const StoredEmission& e) noexcept {
     if ((e.process_stubs & ~stored_stub::kAll) != 0) return false;
     for (const auto& m : e.mem_helpers) {
         if ((m.width != 1 && m.width != 2 && m.width != 4 && m.width != 8) || m.is_store > 1) {
+            return false;
+        }
+    }
+    for (const auto& part : e.parts) {
+        if (part.first_word >= n || part.stub >= n || part.size == 0 ||
+            (part.size & kPartDigest) != 0 ||
+            part.bytes.size() != (part.digest ? sizeof(GuestCodeDigest) : usize{part.size})) {
             return false;
         }
     }
@@ -1694,6 +2353,7 @@ bool write_compacted_segment(State& s, const std::vector<u8>& body) {
     sh.producer_host_base = host_image().base;
     sh.created_ms = realtime_ms();
     sh.pid = static_cast<u32>(::getpid());
+    sh.producer_build = host_build_tag32();
     sh.mac = siphash24_impl(s.mac_key, reinterpret_cast<const u8*>(&sh),
                             offsetof(SegmentHeader, mac));
     ok = ok && write_exact(fd, &sh, sizeof sh) && write_exact(fd, body.data(), body.size()) &&
@@ -1771,7 +2431,8 @@ void compact_segments(State& s) {
             continue;
         }
         src.size = static_cast<usize>(sb.st_size);
-        void* map = ::mmap(nullptr, src.size, PROT_READ, MAP_SHARED, src.fd, 0);
+        void* map = ::mmap(::vitreo::platform::host_bulk_mapping_hint(), src.size, PROT_READ,
+                           MAP_SHARED, src.fd, 0);
         if (map == MAP_FAILED) continue;
         src.base = static_cast<const u8*>(map);
         SegmentHeader sh;
@@ -1789,7 +2450,7 @@ void compact_segments(State& s) {
             RecordHeader h;
             std::memcpy(&h, rec, sizeof h);
             const usize need =
-                sizeof(RecordHeader) + pad8(h.key.guest_size) + pad8(h.payload_len);
+                sizeof(RecordHeader) + pad8(h.key.code_size()) + pad8(h.payload_len);
             if (h.magic != kRecordMagic || h.total_len != need || h.total_len > kMaxRecordBytes ||
                 off + h.total_len > src.size || h.header_check != record_header_check(h) ||
                 h.tag != key_tag(h.key)) {
@@ -1807,14 +2468,16 @@ void compact_segments(State& s) {
                 RecordHeader kh;
                 std::memcpy(&kh, k, sizeof kh);
                 return std::memcmp(&kh.key, &h.key, sizeof h.key) == 0 &&
-                       std::memcmp(k + sizeof(RecordHeader), bytes, h.key.guest_size) == 0;
+                       std::memcmp(k + sizeof(RecordHeader), bytes, h.key.code_size()) == 0;
             });
             if (dup) {
                 ++duplicates;
                 continue;
             }
-            if (!decode_stored_emission(bytes + pad8(h.key.guest_size), h.payload_len, e) ||
-                !stored_emission_well_formed(e) || !relocate(e, sh.producer_host_base, img.base)) {
+            if (!decode_stored_emission(bytes + pad8(h.key.code_size()), h.payload_len, e) ||
+                !stored_emission_well_formed(e) ||
+                (!e.relocs.empty() && sh.producer_build != host_build_tag32()) ||
+                !relocate(e, sh.producer_host_base, img.base)) {
                 ++dropped;
                 continue;
             }
@@ -1843,7 +2506,7 @@ void compact_segments(State& s) {
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                         std::chrono::steady_clock::now() - t0)
                         .count();
-    std::fprintf(stderr,
+    VITREO_LOG(
                  "[tstore] compacted %zu segments into %llu: records=%llu duplicates=%llu "
                  "dropped=%llu%s ms=%lld\n",
                  merged.size(), static_cast<unsigned long long>(outputs),
@@ -1881,8 +2544,8 @@ bool TranslationStore::producing() noexcept {
     return true;
 }
 
-bool TranslationStore::lookup(const StoredKey& key, const u8* guest_bytes,
-                              StoredEmission& out, bool& verify) {
+bool TranslationStore::lookup(const StoredKey& key, const u8* guest_code,
+                              StoredEmission& out, bool& verify, bool force_verify) {
     verify = false;
     State& s = *g_state;
     tstats::note(tstats::Event::Lookup);
@@ -1892,54 +2555,61 @@ bool TranslationStore::lookup(const StoredKey& key, const u8* guest_bytes,
         tstats::note(tstats::Event::MissIndexNotReady);
         return false;
     }
-    const u64 tag = key_tag(key);
-    for (usize i = static_cast<usize>(tag) & index->mask;; i = (i + 1) & index->mask) {
-        const Index::Slot& slot = index->slots[i];
-        if (slot.rec == nullptr) break;
-        if (slot.tag != tag) continue;
-        if (!record_in_bounds(slot.rec, slot.seg->base, slot.seg->size)) {
+    const bool hit = index->for_tag(key_tag(key), [&](const Segment& seg, const u8* rec) {
+        if (!record_in_bounds(rec, seg.base, seg.size)) {
             tstats::note(tstats::Event::RejectMac);
-            continue;
+            return false;
         }
         RecordHeader h;
-        std::memcpy(&h, slot.rec, sizeof h);
-        if (std::memcmp(&h.key, &key, sizeof key) != 0) continue;
-        if (h.mac != siphash24_impl(s.mac_key, slot.rec + 16, h.total_len - 16)) {
+        std::memcpy(&h, rec, sizeof h);
+        if (std::memcmp(&h.key, &key, sizeof key) != 0) return false;
+        if (h.mac != siphash24_impl(s.mac_key, rec + 16, h.total_len - 16)) {
             tstats::note(tstats::Event::RejectMac);
-            continue;
+            return false;
         }
-        const u8* bytes = slot.rec + sizeof(RecordHeader);
-        if (std::memcmp(bytes, guest_bytes, key.guest_size) != 0) {
+        const u8* bytes = rec + sizeof(RecordHeader);
+        if (std::memcmp(bytes, guest_code, key.code_size()) != 0) {
             tstats::note(tstats::Event::RejectBytes);
-            continue;
+            return false;
         }
-        const u8* payload = bytes + pad8(key.guest_size);
+        const u8* payload = bytes + pad8(key.code_size());
         if (!decode_stored_emission(payload, h.payload_len, out)) {
             tstats::note(tstats::Event::RejectDecode);
-            continue;
+            return false;
         }
         if (!stored_emission_well_formed(out)) {
             tstats::note(tstats::Event::RejectShape);
-            continue;
+            return false;
         }
-        if (!relocate(out, slot.seg->producer_base, host_image().base)) {
+        // Host addresses are only meaningful to the build that baked them;
+        // another build of the same JIT sources maps them by symbol name.
+        const bool foreign =
+            !out.relocs.empty() && seg.producer_build != host_build_tag32();
+        if (foreign ? !relocate_across_builds(s, out, seg.producer_build,
+                                              seg.producer_base)
+                    : !relocate(out, seg.producer_base, host_image().base)) {
             tstats::note(tstats::Event::RejectReloc);
-            continue;
+            return false;
         }
-        if (!slot.seg->touched.exchange(true, std::memory_order_relaxed)) {
-            // Least-recently-used eviction reads segment mtimes.
-            (void)::futimes(slot.seg->fd, nullptr);
+        if (foreign) tstats::note(tstats::Event::XbuildReloc);
+        // Eviction reads the segment mtime. Only the first hit needs to
+        // update it, so subsequent hits can share a read of the flag.
+        if (!seg.touched.load(std::memory_order_relaxed) &&
+            !seg.touched.exchange(true, std::memory_order_relaxed)) {
+            (void)::futimes(seg.fd, nullptr);
         }
         const u64 n = s.hits.fetch_add(1, std::memory_order_relaxed);
-        verify = (n % s.verify_every) == s.verify_every - 1;
+        verify = force_verify || (n % s.verify_every) == s.verify_every - 1;
         tstats::note(tstats::Event::Hit);
+        if ((key.flags & StoredKey::Unpacked) != 0) tstats::note(tstats::Event::HitUnpacked);
         return true;
-    }
+    });
+    if (hit) return true;
     tstats::note(tstats::Event::MissNoRecord);
     return false;
 }
 
-void TranslationStore::offer(const StoredKey& key, const u8* guest_bytes,
+void TranslationStore::offer(const StoredKey& key, const u8* guest_code,
                              const StoredEmission& e) {
     if (!producing()) return;
     State& s = *g_state;
@@ -1987,10 +2657,12 @@ void TranslationStore::offer(const StoredKey& key, const u8* guest_bytes,
         i += len;
     }
 
+    note_helper_symbols(s, e);
+
     std::vector<u8> payload;
     payload.reserve(e.words.size() * 4 + 1024);
     encode_stored_emission(e, payload);
-    const usize total = sizeof(RecordHeader) + pad8(key.guest_size) + pad8(payload.size());
+    const usize total = sizeof(RecordHeader) + pad8(key.code_size()) + pad8(payload.size());
     if (total > kMaxRecordBytes) return;
 
     // The duplicate check and the record's MAC run before the lock: the
@@ -1998,17 +2670,19 @@ void TranslationStore::offer(const StoredKey& key, const u8* guest_bytes,
     // A lookup that ran before the index was ready, or before another
     // process's records were in it, missed a record the store may hold.
     const Index* index = s.index.load(std::memory_order_acquire);
-    if (index != nullptr && find_valid_record(s, *index, key, guest_bytes) != nullptr) {
+    if (index != nullptr && find_valid_record(s, *index, key, guest_code,
+                                             /*require_build_compatibility=*/true) != nullptr) {
         tstats::note(tstats::Event::SkipDuplicate);
         return;
     }
     std::vector<u8> rec;
     rec.reserve(total);
-    append_record(s.mac_key, key, guest_bytes, payload, rec);
+    append_record(s.mac_key, key, guest_code, payload, rec);
     {
         std::lock_guard<std::mutex> lock(s.mutex);
-        if (s.existing_bytes + s.written + s.buffer.size() + s.unchecked_bytes + total >
-            s.cap_bytes) {
+        const u64 own = s.written + s.buffer.size() + s.unchecked_bytes + total;
+        if (s.low_space.load(std::memory_order_relaxed) ||
+            (s.existing_bytes + own > s.cap_bytes && own > s.cap_bytes / kOwnShare)) {
             tstats::note(tstats::Event::SkipFull);
             return;
         }
@@ -2020,6 +2694,7 @@ void TranslationStore::offer(const StoredKey& key, const u8* guest_bytes,
         }
     }
     tstats::note(tstats::Event::Produced);
+    if ((key.flags & StoredKey::Unpacked) != 0) tstats::note(tstats::Event::ProducedUnpacked);
     tstats::note(tstats::Event::ProducedBytes, total);
     tstats::note(tstats::Event::ProducedRelocs, e.relocs.size());
 }
@@ -2048,6 +2723,73 @@ void TranslationStore::note_verification(const StoredKey& key, bool match) {
     }
 }
 
+bool TranslationStore::contains(const StoredKey& key, const u8* guest_code) noexcept {
+    if (g_active.load(std::memory_order_acquire) != 1) return false;
+    const State& s = *g_state;
+    if (s.poisoned.load(std::memory_order_acquire)) return false;
+    const Index* index = s.index.load(std::memory_order_acquire);
+    return index != nullptr && find_valid_record(s, *index, key, guest_code) != nullptr;
+}
+
+usize TranslationStore::shapes_at(u64 start_addr, bool is_64bit, StoredShape* out,
+                                  usize max) noexcept {
+    if (max == 0 || g_active.load(std::memory_order_acquire) != 1) return 0;
+    const State& s = *g_state;
+    if (s.poisoned.load(std::memory_order_acquire)) return 0;
+    const Index* index = s.index.load(std::memory_order_acquire);
+    if (index == nullptr) return 0;
+    const u32 mode = is_64bit ? kShapeIs64 : 0u;
+    usize n = 0;
+    const auto take = [&](const tstore::IndexShape& s) {
+        if ((s.shape & kShapeIs64) != mode) return false;
+        const StoredShape shape{s.guest_size,
+                                s.shape & ~(kShapeIs64 | kShapeComplete | kShapeUnpacked),
+                                (s.shape & kShapeUnpacked) != 0};
+        // A newer record repeats a shape the shared tables already served.
+        const bool repeated = std::any_of(out, out + n, [&](const StoredShape& o) {
+            return o.guest_size == shape.guest_size && o.shape == shape.shape &&
+                   o.unpacked == shape.unpacked;
+        });
+        if (!repeated) out[n++] = shape;
+        return n == max;
+    };
+    if (index->shared && index->shared->view().for_shapes_at(start_addr, take)) return n;
+    index->fresh.view().for_shapes_at(start_addr, take);
+    return n;
+}
+
+void TranslationStore::set_build_tag_for_test(u32 tag) noexcept {
+    g_build_tag_for_test.store(tag, std::memory_order_relaxed);
+}
+
+usize TranslationStore::addresses_in(u64 lo, u64 hi, bool is_64bit, std::vector<u64>& out) {
+    out.clear();
+    if (g_active.load(std::memory_order_acquire) != 1) return 0;
+    const State& s = *g_state;
+    if (s.poisoned.load(std::memory_order_acquire)) return 0;
+    const Index* index = s.index.load(std::memory_order_acquire);
+    if (index == nullptr) return 0;
+    const u32 mode = is_64bit ? kShapeIs64 : 0u;
+    const auto collect = [&](const tstore::IndexView& view) {
+        for (const tstore::IndexShape& slot : view.shapes) {
+            if (slot.shape == 0 || (slot.shape & kShapeIs64) != mode ||
+                (slot.shape & kShapeUnpacked) != 0) {
+                continue;
+            }
+            if (slot.addr >= lo && slot.addr < hi) out.push_back(slot.addr);
+        }
+    };
+    if (index->shared) collect(index->shared->view());
+    collect(index->fresh.view());
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out.size();
+}
+
+const u8* TranslationStore::mac_key_for_images() noexcept {
+    return g_active.load(std::memory_order_acquire) == 1 ? g_state->mac_key : nullptr;
+}
+
 bool TranslationStore::seen(u64 start_addr) noexcept {
     State& s = *g_state;
     std::shared_lock lock(s.seen_mutex);
@@ -2061,7 +2803,9 @@ void TranslationStore::mark_seen(u64 start_addr) noexcept {
 }
 
 u64 TranslationStore::config_hash(const JitConfig& c) noexcept {
-    static_assert(sizeof(JitConfig) == 200,
+    // hot_arena / hot_align choose where a block is placed, never what it
+    // emits (an image places its own code), so they are not hashed.
+    static_assert(sizeof(JitConfig) == 224,
                   "JitConfig changed: hash the new field in config_hash()");
     std::vector<u8> m;
     Writer w{m};
@@ -2071,10 +2815,23 @@ u64 TranslationStore::config_hash(const JitConfig& c) noexcept {
     w.put(c.linear32_check_index_bits);
     w.put_bool(c.linear64);
     w.put(c.linear64_address_bits);
+    // Emitted link tails compute the L1 slot address themselves.
+    w.put(static_cast<u8>(BlockCache::l1_index_bits()));
+    w.put(static_cast<u8>(BlockCache::l1_index_fold()));
+    w.put(static_cast<u8>(BlockCache::l1_index_shift()));
     w.put_bool(c.native_ud2_enabled);
     w.put_bool(c.forward_join_state_enabled);
     w.put_bool(c.native_callret_enabled);
+    // VITREO_JIT_SHADOW_RET / _SHADOW_CALL_IND: appended only when on, so a
+    // configuration without them keeps its existing hash (and stores).
+    if (c.shadow_ret_enabled) w.put(static_cast<u8>(0x5A));
+    if (c.shadow_call_ind_enabled) w.put(static_cast<u8>(0x5B));
+    if (c.shadow_rspidx_enabled) w.put(static_cast<u8>(0x5C));
+    if (c.call_cont_inline_enabled) w.put(static_cast<u8>(0x5D));
+    if (c.call_cont_inline_ind_enabled) w.put(static_cast<u8>(0x5E));
+    if (c.native_callret_arena_enabled) w.put(static_cast<u8>(0x5F));
     w.put_bool(c.split_cold);
+    w.put_bool(c.defer_tier0_split);
     w.put_bool(c.linear64_perm_guard);
     w.put_bool(c.linear64_vec128);
     w.put(static_cast<u8>(c.tso_mode));
@@ -2084,6 +2841,11 @@ u64 TranslationStore::config_hash(const JitConfig& c) noexcept {
     w.put_bool(c.linear64_range_by_fault);
     w.put_bool(c.linear64_jit_view);
     w.put_bool(c.xmm_cache);
+    w.put_bool(c.xmm_dse);
+    w.put_bool(c.native_cvtsi2sd);
+    w.put_bool(c.tso_vector_nt);
+    w.put_bool(c.tso_vector_stack);
+    w.put_bool(c.tso_scalar_stack);
     w.put_bool(c.probe_poison_vregs);
     w.put_bool(c.tso_vector);
     w.put_bool(c.strict_tso);
@@ -2098,7 +2860,7 @@ u64 TranslationStore::config_hash(const JitConfig& c) noexcept {
     }
     w.put(c.jit_skip_range_count);
     w.put_bool(c.linear64_hw_protect);
-    return fnv1a64(m.data(), m.size());
+    return fnv1a64_bytes(m.data(), m.size());
 }
 
 std::string TranslationStore::directory() {
@@ -2151,6 +2913,14 @@ usize TranslationStore::indexed_records_for_test() {
     if (!active()) return 0;
     const Index* index = g_state->index.load(std::memory_order_acquire);
     return index != nullptr ? index->records : 0;
+}
+
+void TranslationStore::set_shared_index_min_for_test(u32 records) noexcept {
+    g_shared_index_min.store(records != 0 ? records : kSharedIndexMin, std::memory_order_relaxed);
+}
+
+void TranslationStore::set_free_bytes_for_test(u64 bytes) noexcept {
+    g_free_bytes_for_test.store(bytes, std::memory_order_relaxed);
 }
 
 void TranslationStore::set_index_delay_for_test(u32 ms) noexcept {

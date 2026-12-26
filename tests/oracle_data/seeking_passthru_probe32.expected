@@ -1,0 +1,87 @@
+colour hr=0x00000000
+input_pin=1
+== rendering=0
+create hr=0x00000000
+before ISeekingPassThru hr=0x00000000
+before IMediaSeeking hr=0x80004002
+before IMediaPosition hr=0x80004002
+before IDispatch hr=0x80004002
+before IMediaFilter hr=0x80004002
+init hr=0x00000000
+init_again hr=0x80004005
+init_null_after hr=0x80004005
+after ISeekingPassThru hr=0x00000000
+after IMediaSeeking hr=0x00000000
+after IMediaPosition hr=0x00000000
+after IDispatch hr=0x80004002
+after IMediaFilter hr=0x80004002
+ms_getduration hr=0x80004001
+ms_duration=7
+ms_getcaps hr=0x80004001
+ms_caps=0x7
+ms_gettimeformat hr=0x80004001
+ms_isformat hr=0x80004001
+ms_getcurrent hr=0x80004001
+ms_current=7
+ms_getrate hr=0x80004001
+ms_rate=7
+mp_getduration hr=0x80004001
+mp_duration=7
+release=0
+== rendering=1
+create hr=0x00000000
+before ISeekingPassThru hr=0x00000000
+before IMediaSeeking hr=0x80004002
+before IMediaPosition hr=0x80004002
+before IDispatch hr=0x80004002
+before IMediaFilter hr=0x80004002
+init hr=0x00000000
+init_again hr=0x80004005
+init_null_after hr=0x80004005
+after ISeekingPassThru hr=0x00000000
+after IMediaSeeking hr=0x00000000
+after IMediaPosition hr=0x00000000
+after IDispatch hr=0x80004002
+after IMediaFilter hr=0x80004002
+ms_getduration hr=0x80004001
+ms_duration=7
+ms_getcaps hr=0x80004001
+ms_caps=0x7
+ms_gettimeformat hr=0x80004001
+ms_isformat hr=0x80004001
+ms_getcurrent hr=0x80004001
+ms_current=7
+ms_getrate hr=0x80004001
+ms_rate=7
+mp_getduration hr=0x80004001
+mp_duration=7
+release=0
+== init_null_first
+init_null hr=0x80004003
+init_after_null hr=0x00000000
+== aggregation
+agg_non_iunknown hr=0x80004002 null=1
+agg_iunknown hr=0x00000000 refs=1
+agg_qi_spt hr=0x00000000 refs=2
+agg_init hr=0x00000000
+agg_init_again hr=0x80004005
+agg_after ISeekingPassThru hr=0x00000000
+agg_after IMediaSeeking hr=0x00000000
+agg_after IMediaPosition hr=0x00000000
+agg_after IDispatch hr=0x80004002
+agg_after IMediaFilter hr=0x80004002
+agg_ms_getduration hr=0x80004001
+agg_ms_duration=7
+agg_ms_getcaps hr=0x80004001
+agg_ms_caps=0x7
+agg_ms_gettimeformat hr=0x80004001
+agg_ms_isformat hr=0x80004001
+agg_ms_getcurrent hr=0x80004001
+agg_ms_current=7
+agg_ms_getrate hr=0x80004001
+agg_ms_rate=7
+agg_mp_getduration hr=0x80004001
+agg_mp_duration=7
+agg_mp_typeinfocount hr=0x00000000
+agg_mp_typeinfo=1
+agg_release=0

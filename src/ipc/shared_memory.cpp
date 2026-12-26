@@ -304,10 +304,26 @@ std::shared_ptr<SharedMemory> SharedMemory::create_or_open(
 
 std::shared_ptr<SharedMemory> SharedMemory::create_section(
     const std::string& name, u64 size, bool create, u32 protection) {
-    return create_impl(name, size, create, protection);
+    return create_control(name, size, create, protection);
+}
+
+std::shared_ptr<SharedMemory> SharedMemory::create_control(
+    const std::string& name, u64 size, bool create, u32 tag) {
+    return create_impl(name, size, create, tag);
+}
+
+bool SharedMemory::with_control_lock(const std::function<void()>& operation) {
+    ScopeLock lock;
+    if (!lock.locked()) return false;
+    operation();
+    return true;
 }
 
 std::optional<u32> SharedMemory::section_protection() const noexcept {
+    return control_tag();
+}
+
+std::optional<u32> SharedMemory::control_tag() const noexcept {
     if (m_lifetime_map_len < sizeof(SectionRecord)) return std::nullopt;
     const auto* record = static_cast<const SectionRecord*>(m_lifetime_map);
     if (record->descriptor_version != kSectionDescriptorVersion) return std::nullopt;

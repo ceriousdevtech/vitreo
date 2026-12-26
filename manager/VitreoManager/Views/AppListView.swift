@@ -133,6 +133,7 @@ struct AppListView: View {
         Menu {
             Button("Run Installer…") { addAppMode = .installer }
             Button("Add Portable App…") { addAppMode = .portable }
+            Button("Add Existing Program…") { addAppMode = .existing }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "plus")

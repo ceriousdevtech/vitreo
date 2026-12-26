@@ -123,16 +123,16 @@ TEST_F(D3D9ManagerTest, BlendOperationsAndSeparateAlphaReachBackendPipeline) {
 
     const auto& pipeline = backend_.record.last_pipeline_desc;
     EXPECT_TRUE(pipeline.blend_enabled);
-    EXPECT_EQ(pipeline.source_blend, graphics::BackendBlendFactor::One);
-    EXPECT_EQ(pipeline.destination_blend, graphics::BackendBlendFactor::Zero);
+    EXPECT_EQ(pipeline.source_blend, ::vitreo::graphics::BackendBlendFactor::One);
+    EXPECT_EQ(pipeline.destination_blend, ::vitreo::graphics::BackendBlendFactor::Zero);
     EXPECT_EQ(pipeline.blend_operation,
-              graphics::BackendBlendOperation::Subtract);
+              ::vitreo::graphics::BackendBlendOperation::Subtract);
     EXPECT_EQ(pipeline.source_blend_alpha,
-              graphics::BackendBlendFactor::Zero);
+              ::vitreo::graphics::BackendBlendFactor::Zero);
     EXPECT_EQ(pipeline.destination_blend_alpha,
-              graphics::BackendBlendFactor::One);
+              ::vitreo::graphics::BackendBlendFactor::One);
     EXPECT_EQ(pipeline.blend_operation_alpha,
-              graphics::BackendBlendOperation::ReverseSubtract);
+              ::vitreo::graphics::BackendBlendOperation::ReverseSubtract);
 }
 
 TEST_F(D3D9ManagerTest, AdvertisedBlendFactorsReachBackendDraw) {
@@ -154,7 +154,7 @@ TEST_F(D3D9ManagerTest, AdvertisedBlendFactorsReachBackendDraw) {
                      {device, 4 /* TRIANGLELIST */, 0, 1}),
               D3D_OK);
     EXPECT_EQ(backend_.record.last_pipeline_desc.source_blend,
-              graphics::BackendBlendFactor::SourceAlphaSaturated);
+              ::vitreo::graphics::BackendBlendFactor::SourceAlphaSaturated);
 
     constexpr u32 kBlendFactor = 0x80402010u;
     ASSERT_EQ(invoke(D3D9InterfaceId::Device, 57,
@@ -171,9 +171,9 @@ TEST_F(D3D9ManagerTest, AdvertisedBlendFactorsReachBackendDraw) {
               D3D_OK);
 
     EXPECT_EQ(backend_.record.last_pipeline_desc.source_blend,
-              graphics::BackendBlendFactor::BlendColor);
+              ::vitreo::graphics::BackendBlendFactor::BlendColor);
     EXPECT_EQ(backend_.record.last_pipeline_desc.destination_blend,
-              graphics::BackendBlendFactor::OneMinusBlendColor);
+              ::vitreo::graphics::BackendBlendFactor::OneMinusBlendColor);
     ASSERT_GE(backend_.record.draw_calls.size(), 2u);
     const auto& blend_color = backend_.record.draw_calls.back().blend_color;
     EXPECT_FLOAT_EQ(blend_color[0], 64.0f / 255.0f);
@@ -203,13 +203,13 @@ TEST_F(D3D9ManagerTest, BothSourceAlphaBlendOverridesDestinationState) {
 
     const auto& pipeline = backend_.record.last_pipeline_desc;
     EXPECT_EQ(pipeline.source_blend,
-              graphics::BackendBlendFactor::SourceAlpha);
+              ::vitreo::graphics::BackendBlendFactor::SourceAlpha);
     EXPECT_EQ(pipeline.destination_blend,
-              graphics::BackendBlendFactor::OneMinusSourceAlpha);
+              ::vitreo::graphics::BackendBlendFactor::OneMinusSourceAlpha);
     EXPECT_EQ(pipeline.source_blend_alpha,
-              graphics::BackendBlendFactor::SourceAlpha);
+              ::vitreo::graphics::BackendBlendFactor::SourceAlpha);
     EXPECT_EQ(pipeline.destination_blend_alpha,
-              graphics::BackendBlendFactor::OneMinusSourceAlpha);
+              ::vitreo::graphics::BackendBlendFactor::OneMinusSourceAlpha);
 
     ASSERT_EQ(invoke(D3D9InterfaceId::Device, 57,
                      {device, 19 /* SRCBLEND */,
@@ -219,9 +219,9 @@ TEST_F(D3D9ManagerTest, BothSourceAlphaBlendOverridesDestinationState) {
                      {device, 4 /* TRIANGLELIST */, 0, 1}),
               D3D_OK);
     EXPECT_EQ(backend_.record.last_pipeline_desc.source_blend,
-              graphics::BackendBlendFactor::OneMinusSourceAlpha);
+              ::vitreo::graphics::BackendBlendFactor::OneMinusSourceAlpha);
     EXPECT_EQ(backend_.record.last_pipeline_desc.destination_blend,
-              graphics::BackendBlendFactor::SourceAlpha);
+              ::vitreo::graphics::BackendBlendFactor::SourceAlpha);
 }
 
 TEST_F(D3D9ManagerTest, LastBetaD3dColorIsRejectedHonestly) {

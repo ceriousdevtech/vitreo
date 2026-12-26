@@ -17,7 +17,7 @@
 
 #include <algorithm>
 
-namespace vitreo::winapi::gdip::fmt {
+namespace vitreo::winapi::inline gdip::fmt {
 
 namespace {
 
@@ -33,11 +33,11 @@ struct Cf {
 
 } // namespace
 u32 imageio_count(std::span<const u8> src) {
- return graphics::image_codec::frame_count(src);
+ return ::vitreo::graphics::image_codec::frame_count(src);
 }
 bool imageio_decode(std::span<const u8> src,u32 index,i32& width,i32& height,std::vector<u32>& argb) {
- return graphics::image_codec::decode(src,index,width,height,argb,
-    graphics::image_codec::PixelPolicy::AllowReconstruction)==graphics::image_codec::DecodeResult::Success;
+ return ::vitreo::graphics::image_codec::decode(src,index,width,height,argb,
+    ::vitreo::graphics::image_codec::PixelPolicy::AllowReconstruction)==::vitreo::graphics::image_codec::DecodeResult::Success;
 }
 
 bool imageio_encode_jpeg(const std::vector<u32>& argb, i32 width, i32 height, i32 quality, float dpi_x, float dpi_y,

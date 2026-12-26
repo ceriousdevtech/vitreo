@@ -9,10 +9,10 @@
 
 #include "winapi/user32/messages/message_send_internal.hpp"
 #include "winapi/user32/messages/ansi_char_message.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "windowing/model/diag_flags.hpp"
 #include "ipc/ipc_gate.hpp"
@@ -30,7 +30,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // -----------------------------------------------------------------------------
 // send_message_timeout
@@ -68,10 +68,10 @@ u64 MessageSendManager::send_message_timeout(
     if ((flags & SMTO_ERRORONEXIT) != 0) {
         options.target_gone = [this, hwnd] { return m_hwnd_mgr.find(hwnd) == nullptr; };
     }
-    std::function<void(std::function<bool()>)> host_wait;
+    windowing::MessageQueue::HostWait host_wait;
     if (pthread_main_np() != 0 && m_bridge.is_app_launched()) {
         host_wait = [this](std::function<bool()> ready) {
-            m_bridge.wait_events(m_queue, 16, std::move(ready));
+            return m_bridge.wait_events(m_queue, 16, std::move(ready));
         };
     }
     const u32 sender = ThreadManager::get_current_thread_id_static();
@@ -185,4 +185,4 @@ void impl_SendMessageTimeoutA(Marshaler& m, MessageSendManager& msm) {
     send_message_timeout_common(m, msm, /*ansi=*/true);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

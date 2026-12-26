@@ -1,0 +1,362 @@
+# winoracle (Windows 10.0.26200, i9-12900KF), 2026-11-20. i686-w64-mingw32-gcc -O0 -static -luser32 build of
+# tools/oracle_probe/seh_callback_unhandled_probe.c, with tools/oracle_probe/seh_callback_unhandled_dll.c
+# built -shared -static-libgcc as seh_callback_unhandled_dll32.dll; two runs, identical. Each [kind+variant]
+# runs in a child process; exit= is its GetExitCodeProcess.
+[thread]
+  thread raising
+  exit=e0000004
+[thread+filter]
+  thread raising
+  top filter code=e0000004
+  exit=e0000004
+[thread+inner]
+  thread raising
+  inner frame code=e0000004 flags=00
+  inner frame code=c0000027 flags=02
+  exit=e0000004
+[thread+inner+filter]
+  thread raising
+  inner frame code=e0000004 flags=00
+  top filter code=e0000004
+  inner frame code=c0000027 flags=02
+  exit=e0000004
+[wndproc-dispatch]
+  wndproc raising
+  exit=e0000004
+[wndproc-dispatch+filter]
+  wndproc raising
+  top filter code=e0000004
+  exit=e0000004
+[wndproc-dispatch+outer]
+  wndproc raising
+  outer frame code=e0000004 flags=00
+  outer frame code=c0000027 flags=02
+  exit=e0000004
+[wndproc-dispatch+outer+filter]
+  wndproc raising
+  outer frame code=e0000004 flags=00
+  top filter code=e0000004
+  outer frame code=c0000027 flags=02
+  exit=e0000004
+[wndproc-dispatch+catch]
+  wndproc raising
+  outer frame code=e0000004 flags=00
+  outer recovered
+  done
+  exit=00000000
+[wndproc-dispatch+inner]
+  wndproc raising
+  inner frame code=e0000004 flags=00
+  inner frame code=c0000027 flags=02
+  exit=e0000004
+[wndproc-dispatch+inner+filter]
+  wndproc raising
+  inner frame code=e0000004 flags=00
+  top filter code=e0000004
+  inner frame code=c0000027 flags=02
+  exit=e0000004
+[wndproc-dispatch+inner+outer]
+  wndproc raising
+  inner frame code=e0000004 flags=00
+  outer frame code=e0000004 flags=00
+  inner frame code=c0000027 flags=02
+  outer frame code=c0000027 flags=02
+  exit=e0000004
+[wndproc-dispatch+inner+catch]
+  wndproc raising
+  inner frame code=e0000004 flags=00
+  outer frame code=e0000004 flags=00
+  inner frame code=e0000004 flags=02
+  outer recovered
+  done
+  exit=00000000
+[wndproc-send]
+  wndproc raising
+  exit=e0000004
+[wndproc-send+filter]
+  wndproc raising
+  top filter code=e0000004
+  exit=e0000004
+[wndproc-send+outer]
+  wndproc raising
+  outer frame code=e0000004 flags=00
+  outer frame code=c0000027 flags=02
+  exit=e0000004
+[wndproc-send+outer+filter]
+  wndproc raising
+  outer frame code=e0000004 flags=00
+  top filter code=e0000004
+  outer frame code=c0000027 flags=02
+  exit=e0000004
+[wndproc-send+catch]
+  wndproc raising
+  outer frame code=e0000004 flags=00
+  outer recovered
+  done
+  exit=00000000
+[wndproc-send+inner]
+  wndproc raising
+  inner frame code=e0000004 flags=00
+  inner frame code=c0000027 flags=02
+  exit=e0000004
+[wndproc-send+inner+filter]
+  wndproc raising
+  inner frame code=e0000004 flags=00
+  top filter code=e0000004
+  inner frame code=c0000027 flags=02
+  exit=e0000004
+[wndproc-send+inner+outer]
+  wndproc raising
+  inner frame code=e0000004 flags=00
+  outer frame code=e0000004 flags=00
+  inner frame code=c0000027 flags=02
+  outer frame code=c0000027 flags=02
+  exit=e0000004
+[wndproc-send+inner+catch]
+  wndproc raising
+  inner frame code=e0000004 flags=00
+  outer frame code=e0000004 flags=00
+  inner frame code=e0000004 flags=02
+  outer recovered
+  done
+  exit=00000000
+[wndproc-create]
+  wndproc raising
+  exit=c000041d
+[wndproc-create+filter]
+  wndproc raising
+  top filter code=e0000004
+  exit=c000041d
+[wndproc-create+outer]
+  wndproc raising
+  exit=c000041d
+[wndproc-create+outer+filter]
+  wndproc raising
+  top filter code=e0000004
+  exit=c000041d
+[wndproc-create+catch]
+  wndproc raising
+  exit=c000041d
+[wndproc-create+inner]
+  wndproc raising
+  inner frame code=e0000004 flags=00
+  exit=c000041d
+[wndproc-create+inner+filter]
+  wndproc raising
+  inner frame code=e0000004 flags=00
+  top filter code=e0000004
+  exit=c000041d
+[wndproc-create+inner+outer]
+  wndproc raising
+  inner frame code=e0000004 flags=00
+  exit=c000041d
+[wndproc-create+inner+catch]
+  wndproc raising
+  inner frame code=e0000004 flags=00
+  exit=c000041d
+[timerproc]
+  timerproc raising
+  host call returned result=0
+  done
+  exit=00000000
+[timerproc+filter]
+  timerproc raising
+  host call returned result=0
+  done
+  exit=00000000
+[timerproc+outer]
+  timerproc raising
+  host call returned result=0
+  done
+  exit=00000000
+[timerproc+outer+filter]
+  timerproc raising
+  host call returned result=0
+  done
+  exit=00000000
+[timerproc+catch]
+  timerproc raising
+  host call returned result=0
+  done
+  exit=00000000
+[timerproc+inner]
+  timerproc raising
+  inner frame code=e0000004 flags=00
+  inner frame code=c0000027 flags=02
+  host call returned result=0
+  done
+  exit=00000000
+[timerproc+inner+filter]
+  timerproc raising
+  inner frame code=e0000004 flags=00
+  inner frame code=c0000027 flags=02
+  host call returned result=0
+  done
+  exit=00000000
+[timerproc+inner+outer]
+  timerproc raising
+  inner frame code=e0000004 flags=00
+  inner frame code=c0000027 flags=02
+  host call returned result=0
+  done
+  exit=00000000
+[timerproc+inner+catch]
+  timerproc raising
+  inner frame code=e0000004 flags=00
+  inner frame code=c0000027 flags=02
+  host call returned result=0
+  done
+  exit=00000000
+[apc]
+  apc raising
+  exit=e0000004
+[apc+filter]
+  apc raising
+  top filter code=e0000004
+  exit=e0000004
+[apc+outer]
+  apc raising
+  outer frame code=e0000004 flags=00
+  outer frame code=c0000027 flags=02
+  exit=e0000004
+[apc+outer+filter]
+  apc raising
+  outer frame code=e0000004 flags=00
+  top filter code=e0000004
+  outer frame code=c0000027 flags=02
+  exit=e0000004
+[apc+catch]
+  apc raising
+  outer frame code=e0000004 flags=00
+  outer recovered
+  done
+  exit=00000000
+[apc+inner]
+  apc raising
+  inner frame code=e0000004 flags=00
+  inner frame code=c0000027 flags=02
+  exit=e0000004
+[apc+inner+filter]
+  apc raising
+  inner frame code=e0000004 flags=00
+  top filter code=e0000004
+  inner frame code=c0000027 flags=02
+  exit=e0000004
+[apc+inner+outer]
+  apc raising
+  inner frame code=e0000004 flags=00
+  outer frame code=e0000004 flags=00
+  inner frame code=c0000027 flags=02
+  outer frame code=c0000027 flags=02
+  exit=e0000004
+[apc+inner+catch]
+  apc raising
+  inner frame code=e0000004 flags=00
+  outer frame code=e0000004 flags=00
+  inner frame code=e0000004 flags=02
+  outer recovered
+  done
+  exit=00000000
+[dllmain]
+  dllmain raising
+  host call returned module=null error=1114
+  done
+  exit=00000000
+[dllmain+filter]
+  dllmain raising
+  host call returned module=null error=1114
+  done
+  exit=00000000
+[dllmain+outer]
+  dllmain raising
+  host call returned module=null error=1114
+  done
+  exit=00000000
+[dllmain+outer+filter]
+  dllmain raising
+  host call returned module=null error=1114
+  done
+  exit=00000000
+[dllmain+catch]
+  dllmain raising
+  host call returned module=null error=1114
+  done
+  exit=00000000
+[dllmain+inner]
+  dllmain raising
+  inner frame code=e0000004 flags=00
+  inner frame code=c0000027 flags=02
+  host call returned module=null error=1114
+  done
+  exit=00000000
+[dllmain+inner+filter]
+  dllmain raising
+  inner frame code=e0000004 flags=00
+  inner frame code=c0000027 flags=02
+  host call returned module=null error=1114
+  done
+  exit=00000000
+[dllmain+inner+outer]
+  dllmain raising
+  inner frame code=e0000004 flags=00
+  inner frame code=c0000027 flags=02
+  host call returned module=null error=1114
+  done
+  exit=00000000
+[dllmain+inner+catch]
+  dllmain raising
+  inner frame code=e0000004 flags=00
+  inner frame code=c0000027 flags=02
+  host call returned module=null error=1114
+  done
+  exit=00000000
+[enumwindows]
+  enumwindows raising
+  exit=e0000004
+[enumwindows+filter]
+  enumwindows raising
+  top filter code=e0000004
+  exit=e0000004
+[enumwindows+outer]
+  enumwindows raising
+  outer frame code=e0000004 flags=00
+  outer frame code=c0000027 flags=02
+  exit=e0000004
+[enumwindows+outer+filter]
+  enumwindows raising
+  outer frame code=e0000004 flags=00
+  top filter code=e0000004
+  outer frame code=c0000027 flags=02
+  exit=e0000004
+[enumwindows+catch]
+  enumwindows raising
+  outer frame code=e0000004 flags=00
+  outer recovered
+  done
+  exit=00000000
+[enumwindows+inner]
+  enumwindows raising
+  inner frame code=e0000004 flags=00
+  inner frame code=c0000027 flags=02
+  exit=e0000004
+[enumwindows+inner+filter]
+  enumwindows raising
+  inner frame code=e0000004 flags=00
+  top filter code=e0000004
+  inner frame code=c0000027 flags=02
+  exit=e0000004
+[enumwindows+inner+outer]
+  enumwindows raising
+  inner frame code=e0000004 flags=00
+  outer frame code=e0000004 flags=00
+  inner frame code=c0000027 flags=02
+  outer frame code=c0000027 flags=02
+  exit=e0000004
+[enumwindows+inner+catch]
+  enumwindows raising
+  inner frame code=e0000004 flags=00
+  outer frame code=e0000004 flags=00
+  inner frame code=e0000004 flags=02
+  outer recovered
+  done
+  exit=00000000

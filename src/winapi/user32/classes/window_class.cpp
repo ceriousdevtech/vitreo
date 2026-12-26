@@ -10,16 +10,18 @@
 
 #include "window_class.hpp"
 #include "winapi/user32/classes/system_classes.hpp"
+#include "winapi/user32/ansi_text.hpp"
 #include "winapi/user32/user32_internal.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
-#include <cwctype>
 #include <cstdio>
 #include <cstdlib>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 namespace {
 
@@ -381,11 +383,9 @@ usize WindowClassManager::count() const {
     return m_classes.size();
 }
 
+// Class names and class atoms fold ASCII only (case_domains_probe "class").
 std::wstring WindowClassManager::to_upper(std::wstring_view s) {
-    std::wstring result(s);
-    std::transform(result.begin(), result.end(), result.begin(),
-                   [](wchar_t ch) { return static_cast<wchar_t>(std::towupper(ch)); });
-    return result;
+    return ascii_to_upper(s);
 }
 
 // =============================================================================
@@ -434,7 +434,7 @@ bool read_class_name(Marshaler& m, GuestAddr ptr, bool ansi, std::wstring& out) 
     }
     auto r = ansi ? m.read_ansi_string(ptr) : m.read_wide_string(ptr);
     if (!r.is_ok()) return false;
-    out = utf8_to_wstring(r.value());
+    out = ansi ? ansi_text::text_from_acp(r.value()) : utf8_to_wstring(r.value());
     return true;
 }
 
@@ -521,7 +521,10 @@ void register_class_common(Marshaler& m, WindowClassManager& wcm, bool ex, bool 
     } else if (data.menu_name_ptr != 0) {
         auto r = ansi ? m.read_ansi_string(static_cast<GuestAddr>(data.menu_name_ptr))
                       : m.read_wide_string(static_cast<GuestAddr>(data.menu_name_ptr));
-        if (r.is_ok()) data.menu_name = utf8_to_wstring(r.value());
+        if (r.is_ok()) {
+            data.menu_name = ansi ? ansi_text::text_from_acp(r.value())
+                                  : utf8_to_wstring(r.value());
+        }
     }
 
     ClassError error = ClassError::None;
@@ -597,12 +600,14 @@ void get_class_info(Marshaler& m, WindowClassManager& wcm, bool ex, bool ansi) {
     write_ptr(m, out + L.wndproc(), resolve_system_class_wndproc(cls->wndproc, ansi), L.is64);
     (void)m.write_u32(out + L.cls_extra(), static_cast<u32>(cls->cls_extra));
     (void)m.write_u32(out + L.wnd_extra(), static_cast<u32>(cls->wnd_extra));
-    // System classes report a NULL hInstance (measured, button_hinstance_zero).
-    // A global class reports the caller's own hInstance argument, whoever
-    // registered it (msftedit_lifecycle_probe hinst_eq_arg for NULL, the
-    // owning module and the executable).
+    // A system or global class reports the caller's own hInstance argument,
+    // whoever registered it: NULL for NULL (button_hinstance_zero), a DLL's
+    // or the executable's handle for that handle (class_hinstance_probe
+    // "sys" rows for "#32770", x86 = x64; msftedit_lifecycle_probe
+    // hinst_eq_arg). A DLL that copies "#32770" this way and re-registers it
+    // under a new name therefore owns the copy (class_hinstance_probe "copy").
     write_ptr(m, out + L.hinstance(),
-              cls->system ? 0 : (cls->global() ? hinstance : cls->hinstance), L.is64);
+              (cls->system || cls->global()) ? hinstance : cls->hinstance, L.is64);
     write_ptr(m, out + L.hicon(), cls->hicon, L.is64);
     write_ptr(m, out + L.hcursor(), wcm.class_cursor(*cls), L.is64);
     write_ptr(m, out + L.hbr(), cls->hbr_background, L.is64);
@@ -652,59 +657,33 @@ void impl_RegisterClassExA(Marshaler& m, WindowClassManager& wcm) {
 // Export Registration
 // =============================================================================
 
+namespace {
+
+void user32_UnregisterClassA(Marshaler& m, WindowClassManager& wcm) { unregister_class_common(m, wcm, /*ansi=*/true); }
+
+void user32_GetClassInfoW(Marshaler& m, WindowClassManager& wcm) { get_class_info(m, wcm, /*ex=*/false, /*ansi=*/false); }
+
+void user32_GetClassInfoA(Marshaler& m, WindowClassManager& wcm) { get_class_info(m, wcm, /*ex=*/false, /*ansi=*/true); }
+
+constexpr ExportRow<WindowClassManager> kWindowClassExports[] = {
+    row<WindowClassManager, impl_RegisterClassW>("RegisterClassW", 1, 4),
+    row<WindowClassManager, impl_RegisterClassA>("RegisterClassA", 0, 4),
+    row<WindowClassManager, impl_RegisterClassExW>("RegisterClassExW", 2, 4),
+    row<WindowClassManager, impl_RegisterClassExA>("RegisterClassExA", 0, 4),
+    row<WindowClassManager, impl_UnregisterClassW>("UnregisterClassW", 3, 8),
+    row<WindowClassManager, user32_UnregisterClassA>("UnregisterClassA", 0, 8),
+    row<WindowClassManager, impl_GetClassInfoExW>("GetClassInfoExW", 4, 12),
+    row<WindowClassManager, impl_GetClassInfoExA>("GetClassInfoExA", 0, 12),
+    row<WindowClassManager, user32_GetClassInfoW>("GetClassInfoW", 0, 12),
+    row<WindowClassManager, user32_GetClassInfoA>("GetClassInfoA", 0, 12),
+};
+
+} // namespace
+
 DllExports make_window_class_exports(WindowClassManager& wcm) {
     DllExports exports;
-    exports.entries.push_back(ExportEntry{
-        "RegisterClassW", 1,
-        [&wcm](Marshaler& m) { impl_RegisterClassW(m, wcm); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "RegisterClassA", 0,
-        [&wcm](Marshaler& m) { impl_RegisterClassA(m, wcm); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "RegisterClassExW", 2,
-        [&wcm](Marshaler& m) { impl_RegisterClassExW(m, wcm); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "RegisterClassExA", 0,
-        [&wcm](Marshaler& m) { impl_RegisterClassExA(m, wcm); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "UnregisterClassW", 3,
-        [&wcm](Marshaler& m) { impl_UnregisterClassW(m, wcm); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "UnregisterClassA", 0,
-        [&wcm](Marshaler& m) { unregister_class_common(m, wcm, /*ansi=*/true); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "GetClassInfoExW", 4,
-        [&wcm](Marshaler& m) { impl_GetClassInfoExW(m, wcm); },
-        12
-    });
-    exports.entries.push_back(ExportEntry{
-        "GetClassInfoExA", 0,
-        [&wcm](Marshaler& m) { impl_GetClassInfoExA(m, wcm); },
-        12
-    });
-    exports.entries.push_back(ExportEntry{
-        "GetClassInfoW", 0,
-        [&wcm](Marshaler& m) { get_class_info(m, wcm, /*ex=*/false, /*ansi=*/false); },
-        12
-    });
-    exports.entries.push_back(ExportEntry{
-        "GetClassInfoA", 0,
-        [&wcm](Marshaler& m) { get_class_info(m, wcm, /*ex=*/false, /*ansi=*/true); },
-        12
-    });
+    append_rows(exports, kWindowClassExports, wcm);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

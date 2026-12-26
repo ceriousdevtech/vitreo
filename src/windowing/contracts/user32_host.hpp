@@ -6,6 +6,7 @@
 #include "windowing/contracts/bitmap_host.hpp"
 #include "windowing/contracts/cursor_host.hpp"
 #include "windowing/contracts/menu_types.hpp"
+#include "windowing/contracts/popup_menu.hpp"
 #include "windowing/contracts/window_host.hpp"
 
 #include <string>
@@ -51,9 +52,7 @@ public:
     virtual void get_screen_pixel_size(i32& out_w, i32& out_h) const = 0;
     virtual void set_window_fullscreen(HWND hwnd, bool enabled) = 0;
     /// FlashWindow / FlashWindowEx: start (@p start) or stop drawing the
-    /// user's attention to @p hwnd — on macOS, Dock attention
-    /// (.docs/windowing-native-presentation.md, "FlashWindow maps to Dock
-    /// attention").
+    /// user's attention to @p hwnd -- on macOS, Dock attention.
     virtual void request_user_attention(HWND hwnd, bool start) = 0;
 
     [[nodiscard]] virtual bool set_custom_cursor_rgba(
@@ -87,9 +86,36 @@ public:
                                   const std::string& text,
                                   bool is_separator) = 0;
     virtual void register_popup_menu(u32 hmenu) = 0;
-    virtual void enable_menu_item(u16 item_id, bool enabled) = 0;
-    virtual void check_menu_item(u16 item_id, bool checked) = 0;
+    /// EnableMenuItem / CheckMenuItem on the menu bar of @p hwnd.
+    virtual void enable_menu_item(HWND hwnd, u16 item_id, bool enabled) = 0;
+    virtual void check_menu_item(HWND hwnd, u16 item_id, bool checked) = 0;
     virtual void install_menu_bar(HWND hwnd, const Win32MenuBar& menu_bar) = 0;
+    /// EndMenu: end the tracking of the menu bar shown for @p hwnd. False when
+    /// another window's menu bar is shown (nothing to end).
+    virtual bool cancel_menu_tracking(HWND hwnd) { (void)hwnd; return false; }
+    /// TrackPopupMenu: show @p request's menu as a native popup menu and
+    /// return at once; the user's actions come back on request.tracker, which
+    /// ends with an Ended event. False when the host has no popup menus.
+    virtual bool show_popup_menu(const PopupMenuRequest& request) { (void)request; return false; }
+    /// Close the popup menu of @p tracker (EndMenu, WM_CANCELMODE); its
+    /// Ended event follows.
+    virtual void cancel_popup_menu(const std::shared_ptr<PopupMenuTracker>& tracker) { (void)tracker; }
+    /// A keyboard message the menu loop retrieved (VK_* key down): the menu's
+    /// own keyboard input.
+    virtual void popup_menu_key(const std::shared_ptr<PopupMenuTracker>& tracker, u32 vk) {
+        (void)tracker; (void)vk;
+    }
+    /// Apply tracker->take_image_updates() (owner-drawn items redrawn).
+    virtual void refresh_popup_menu(const std::shared_ptr<PopupMenuTracker>& tracker) { (void)tracker; }
+    /// AnimateWindow's effect on @p hwnd's native window (AW_* @p flags):
+    /// prepare the start state before a show, run the effect (blocking for
+    /// @p duration_ms), and restore the window after a hide. False when
+    /// @p hwnd has no native window.
+    virtual bool prepare_window_animation(HWND hwnd, u32 flags) { (void)hwnd; (void)flags; return false; }
+    virtual bool run_window_animation(HWND hwnd, u32 duration_ms, u32 flags) {
+        (void)hwnd; (void)duration_ms; (void)flags; return false;
+    }
+    virtual void finish_window_animation(HWND hwnd) { (void)hwnd; }
 
     [[nodiscard]] virtual u32 get_button_check(HWND hwnd) const = 0;
 

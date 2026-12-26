@@ -1,0 +1,538 @@
+== x64
+-- PathCommonPrefixW
+cp same_dir ret=4 err=0000dead out="C:\a" ret_nobuf=4 err_nobuf=0000dead
+cp equal ret=6 err=0000dead out="C:\a\b" ret_nobuf=6 err_nobuf=0000dead
+cp partial_component ret=3 err=0000dead out="C:\" ret_nobuf=3 err_nobuf=0000dead
+cp root_only ret=3 err=0000dead out="C:\" ret_nobuf=3 err_nobuf=0000dead
+cp drive_differs ret=0 err=0000dead out="" ret_nobuf=0 err_nobuf=0000dead
+cp case ret=6 err=0000dead out="c:\WIN" ret_nobuf=6 err_nobuf=0000dead
+cp unc_share ret=8 err=0000dead out="\\srv\sh" ret_nobuf=8 err_nobuf=0000dead
+cp unc_server ret=5 err=0000dead out="\\srv" ret_nobuf=5 err_nobuf=0000dead
+cp unc_vs_drive ret=0 err=0000dead out="" ret_nobuf=0 err_nobuf=0000dead
+cp relative ret=3 err=0000dead out="a\b" ret_nobuf=3 err_nobuf=0000dead
+cp dotdot ret=3 err=0000dead out="..\" ret_nobuf=3 err_nobuf=0000dead
+cp dot ret=1 err=0000dead out="." ret_nobuf=1 err_nobuf=0000dead
+cp prefix_is_whole ret=4 err=0000dead out="C:\a" ret_nobuf=4 err_nobuf=0000dead
+cp trailing_slash ret=4 err=0000dead out="C:\a" ret_nobuf=4 err_nobuf=0000dead
+cp drive_no_slash ret=3 err=0000dead out="C:" ret_nobuf=3 err_nobuf=0000dead
+cp forward_slash ret=0 err=0000dead out="" ret_nobuf=0 err_nobuf=0000dead
+cp rooted ret=3 err=0000dead out="\a\" ret_nobuf=3 err_nobuf=0000dead
+cp empty ret=0 err=0000dead out="" ret_nobuf=0 err_nobuf=0000dead
+cp null_a ret=0 err=0000dead out=<untouched> ret_nobuf=0 err_nobuf=0000dead
+cp null_b ret=0 err=0000dead out=<untouched> ret_nobuf=0 err_nobuf=0000dead
+cp double_slash_mid ret=5 err=0000dead out="C:\a\" ret_nobuf=5 err_nobuf=0000dead
+-- PathIsFileSpecW
+fs name ret=1 err=0000dead
+fs backslash ret=0 err=0000dead
+fs slash ret=1 err=0000dead
+fs colon ret=0 err=0000dead
+fs drive ret=0 err=0000dead
+fs empty ret=1 err=0000dead
+fs null ret=0 err=0000dead
+fs space ret=1 err=0000dead
+fs wild ret=1 err=0000dead
+-- PathIsUNCServerShareW
+uncss share ret=1 err=0000dead
+uncss share_slash ret=0 err=0000dead
+uncss share_path ret=0 err=0000dead
+uncss server ret=0 err=0000dead
+uncss server_slash ret=1 err=0000dead
+uncss long_unc ret=1 err=0000dead
+uncss empty_server ret=1 err=0000dead
+uncss empty_share ret=0 err=0000dead
+uncss forward ret=0 err=0000dead
+uncss mixed ret=0 err=0000dead
+uncss drive ret=0 err=0000dead
+uncss empty ret=0 err=0000dead
+uncss null ret=0 err=0000dead
+uncss three_slashes ret=1 err=0000dead
+-- PathUnExpandEnvStringsW
+unexp appdata in="%APPDATA%\x\y.txt" cch=260 ret=1 err=0000dead out="%APPDATA%\x\y.txt"
+unexp appdata_exact in="%APPDATA%" cch=260 ret=1 err=0000dead out="%APPDATA%"
+unexp localappdata in="%LOCALAPPDATA%\x" cch=260 ret=1 err=0000dead out="%USERPROFILE%\AppData\Local\x"
+unexp userprofile in="%USERPROFILE%\Documents\x" cch=260 ret=1 err=0000dead out="%USERPROFILE%\Documents\x"
+unexp userprofile_exact in="%USERPROFILE%" cch=260 ret=1 err=0000dead out="%USERPROFILE%"
+unexp allusers in="%ALLUSERSPROFILE%\x" cch=260 ret=1 err=0000dead out="%ALLUSERSPROFILE%\x"
+unexp programfiles in="%ProgramFiles%\x" cch=260 ret=1 err=0000dead out="%ProgramFiles%\x"
+unexp programfiles86 in="%ProgramFiles(x86)%\x" cch=260 ret=1 err=0000dead out="%ProgramFiles% (x86)\x"
+unexp commonprogramfiles in="%CommonProgramFiles%\x" cch=260 ret=1 err=0000dead out="%ProgramFiles%\Common Files\x"
+unexp systemroot in="%SystemRoot%\System32\x.dll" cch=260 ret=1 err=0000dead out="%SystemRoot%\System32\x.dll"
+unexp systemroot_exact in="%SystemRoot%" cch=260 ret=1 err=0000dead out="%SystemRoot%"
+unexp systemroot_partial in="%SystemRoot%x\y" cch=260 ret=1 err=0000dead out="%SystemRoot%x\y"
+unexp systemdrive in="%SystemDrive%\other\x" cch=260 ret=1 err=0000dead out="%SystemDrive%\other\x"
+unexp systemdrive_exact in="%SystemDrive%" cch=260 ret=1 err=0000dead out="%SystemDrive%"
+unexp systemdrive_slash in="%SystemDrive%\" cch=260 ret=1 err=0000dead out="%SystemDrive%\"
+unexp temp in="%TEMP%\x" cch=260 ret=1 err=0000dead out="%USERPROFILE%\AppData\Local\Temp\x"
+unexp computername in="\\%COMPUTERNAME%\share\x" cch=260 ret=1 err=0000dead out="\\%COMPUTERNAME%\share\x"
+unexp computername_bare in="%COMPUTERNAME%" cch=260 ret=0 err=0000dead out=<untouched>
+unexp other_drive in="Q:\x\y" cch=260 ret=0 err=0000dead out=<untouched>
+unexp relative in="x\y" cch=260 ret=0 err=0000dead out=<untouched>
+unexp empty in="" cch=260 ret=0 err=0000dead out=<untouched>
+unexp small_cch in="%SystemRoot%\System32\x.dll" cch=10 ret=0 err=0000dead out=<untouched>
+unexp exact_cch in="%SystemRoot%\a" cch=15 ret=1 err=0000dead out="%SystemRoot%\a"
+unexp exact_cch_minus1 in="%SystemRoot%\a" cch=14 ret=0 err=0000dead out=<untouched>
+unexp cch_zero in="%SystemRoot%\a" cch=0 ret=0 err=0000dead out=<untouched>
+unexp unmatched_small_cch in="Q:\abcdefgh" cch=4 ret=0 err=0000dead out=<untouched>
+unexp unmatched_exact in="Q:\ab" cch=6 ret=0 err=0000dead out=<untouched>
+unexp null_path ret=0 err=0000dead out0=0
+unexp null_buf ret=0 err=0000dead
+unexp lowercase ret=1 err=0000dead out="%SystemRoot%\x"
+-- SHCreateStreamOnFile
+scsof read mode=00000000 existing=1 A=00000000/0000/out-set/size=4/gmode=0000/write=80030005/read=00000000:4/after_exists=1 W=00000000/0000/out-set/size=4/gmode=0000/write=80030005/read=00000000:4/after_exists=1 Ex=00000000/0000/out-set/size=4/gmode=0000/write=80030005/read=00000000:4/after_exists=1
+scsof read mode=00000000 existing=0 A=80070002/0002/out-null W=80070002/0002/out-null Ex=80070002/0002/out-null
+scsof write mode=00000001 existing=1 A=00000000/0000/out-set/size=4/gmode=0001/write=00000000/read=00000001:0/after_exists=1 W=00000000/0000/out-set/size=4/gmode=0001/write=00000000/read=00000001:0/after_exists=1 Ex=00000000/0000/out-set/size=4/gmode=0001/write=00000000/read=00000001:0/after_exists=1
+scsof write mode=00000001 existing=0 A=80070002/0002/out-null W=80070002/0002/out-null Ex=80070002/0002/out-null
+scsof readwrite mode=00000002 existing=1 A=00000000/0000/out-set/size=4/gmode=0002/write=00000000/read=00000000:4/after_exists=1 W=00000000/0000/out-set/size=4/gmode=0002/write=00000000/read=00000000:4/after_exists=1 Ex=00000000/0000/out-set/size=4/gmode=0002/write=00000000/read=00000000:4/after_exists=1
+scsof readwrite mode=00000002 existing=0 A=80070002/0002/out-null W=80070002/0002/out-null Ex=80070002/0002/out-null
+scsof access3 mode=00000003 existing=1 A=00000000/0000/out-set/size=4/gmode=0003/write=00000000/read=00000000:4/after_exists=1 W=00000000/0000/out-set/size=4/gmode=0003/write=00000000/read=00000000:4/after_exists=1 Ex=80070057/dead/out-null
+scsof access3 mode=00000003 existing=0 A=80070002/0002/out-null W=80070002/0002/out-null Ex=80070057/dead/out-null
+scsof create_write mode=00001001 existing=1 A=00000000/0000/out-set/size=0/gmode=1001/write=00000000/read=00000001:2/after_exists=1 W=00000000/0000/out-set/size=0/gmode=1001/write=00000000/read=00000001:2/after_exists=1 Ex=00000000/00b7/out-set/size=0/gmode=1001/write=00000000/read=00000001:0/after_exists=1
+scsof create_write mode=00001001 existing=0 A=00000000/0000/out-set/size=0/gmode=1001/write=00000000/read=00000001:2/after_exists=1 W=00000000/0000/out-set/size=0/gmode=1001/write=00000000/read=00000001:2/after_exists=1 Ex=00000000/0000/out-set/size=0/gmode=1001/write=00000000/read=00000001:0/after_exists=1
+scsof create_rw mode=00001002 existing=1 A=00000000/0000/out-set/size=0/gmode=1002/write=00000000/read=00000001:2/after_exists=1 W=00000000/0000/out-set/size=0/gmode=1002/write=00000000/read=00000001:2/after_exists=1 Ex=00000000/00b7/out-set/size=0/gmode=1002/write=00000000/read=00000001:2/after_exists=1
+scsof create_rw mode=00001002 existing=0 A=00000000/0000/out-set/size=0/gmode=1002/write=00000000/read=00000001:2/after_exists=1 W=00000000/0000/out-set/size=0/gmode=1002/write=00000000/read=00000001:2/after_exists=1 Ex=00000000/0000/out-set/size=0/gmode=1002/write=00000000/read=00000001:2/after_exists=1
+scsof create_read mode=00001000 existing=1 A=00000000/0000/out-set/size=0/gmode=1000/write=80030005/read=00000001:0/after_exists=1 W=00000000/0000/out-set/size=0/gmode=1000/write=80030005/read=00000001:0/after_exists=1 Ex=00000000/00b7/out-set/size=0/gmode=1000/write=80030005/read=00000001:0/after_exists=1
+scsof create_read mode=00001000 existing=0 A=00000000/0000/out-set/size=0/gmode=1000/write=80030005/read=00000001:0/after_exists=1 W=00000000/0000/out-set/size=0/gmode=1000/write=80030005/read=00000001:0/after_exists=1 Ex=00000000/0000/out-set/size=0/gmode=1000/write=80030005/read=00000001:0/after_exists=1
+scsof failifthere_write mode=00000001 existing=1 A=00000000/0000/out-set/size=4/gmode=0001/write=00000000/read=00000001:0/after_exists=1 W=00000000/0000/out-set/size=4/gmode=0001/write=00000000/read=00000001:0/after_exists=1 Ex=00000000/0000/out-set/size=4/gmode=0001/write=00000000/read=00000001:0/after_exists=1
+scsof failifthere_write mode=00000001 existing=0 A=80070002/0002/out-null W=80070002/0002/out-null Ex=80070002/0002/out-null
+scsof convert_write mode=00020001 existing=1 A=80070057/dead/out-null W=80070057/dead/out-null Ex=00000000/0000/out-set/size=4/gmode=0001/write=00000000/read=00000001:0/after_exists=1
+scsof convert_write mode=00020001 existing=0 A=80070057/dead/out-null W=80070057/dead/out-null Ex=80070002/0002/out-null
+scsof transacted_read mode=00010000 existing=1 A=80070057/dead/out-null W=80070057/dead/out-null Ex=80070057/dead/out-null
+scsof transacted_read mode=00010000 existing=0 A=80070057/dead/out-null W=80070057/dead/out-null Ex=80070057/dead/out-null
+scsof deleteonrelease_read mode=04000000 existing=1 A=80070057/dead/out-null W=80070057/dead/out-null Ex=00000000/0000/out-set/size=4/gmode=0000/write=80030005/read=00000000:4/after_exists=1
+scsof deleteonrelease_read mode=04000000 existing=0 A=80070057/dead/out-null W=80070057/dead/out-null Ex=80070002/0002/out-null
+scsof simple_read mode=08000000 existing=1 A=80070057/dead/out-null W=80070057/dead/out-null Ex=00000000/0000/out-set/size=4/gmode=0000/write=80030005/read=00000000:4/after_exists=1
+scsof simple_read mode=08000000 existing=0 A=80070057/dead/out-null W=80070057/dead/out-null Ex=80070002/0002/out-null
+scsof priority_read mode=00040000 existing=1 A=80070057/dead/out-null W=80070057/dead/out-null Ex=00000000/0000/out-set/size=4/gmode=0000/write=80030005/read=00000000:4/after_exists=1
+scsof priority_read mode=00040000 existing=0 A=80070057/dead/out-null W=80070057/dead/out-null Ex=80070002/0002/out-null
+scsof noscratch_read mode=00100000 existing=1 A=80070057/dead/out-null W=80070057/dead/out-null Ex=00000000/0000/out-set/size=4/gmode=0000/write=80030005/read=00000000:4/after_exists=1
+scsof noscratch_read mode=00100000 existing=0 A=80070057/dead/out-null W=80070057/dead/out-null Ex=80070002/0002/out-null
+scsof nosnapshot_read mode=00200000 existing=1 A=80070057/dead/out-null W=80070057/dead/out-null Ex=00000000/0000/out-set/size=4/gmode=0000/write=80030005/read=00000000:4/after_exists=1
+scsof nosnapshot_read mode=00200000 existing=0 A=80070057/dead/out-null W=80070057/dead/out-null Ex=80070002/0002/out-null
+scsof direct_swmr_read mode=00400000 existing=1 A=80070057/dead/out-null W=80070057/dead/out-null Ex=00000000/0000/out-set/size=4/gmode=0000/write=80030005/read=00000000:4/after_exists=1
+scsof direct_swmr_read mode=00400000 existing=0 A=80070057/dead/out-null W=80070057/dead/out-null Ex=80070002/0002/out-null
+scsof share_deny_write mode=00000020 existing=1 A=00000000/0000/out-set/size=4/gmode=0020/write=80030005/read=00000000:4/after_exists=1 W=00000000/0000/out-set/size=4/gmode=0020/write=80030005/read=00000000:4/after_exists=1 Ex=00000000/0000/out-set/size=4/gmode=0020/write=80030005/read=00000000:4/after_exists=1
+scsof share_deny_write mode=00000020 existing=0 A=80070002/0002/out-null W=80070002/0002/out-null Ex=80070002/0002/out-null
+scsof share_exclusive mode=00000012 existing=1 A=00000000/0000/out-set/size=4/gmode=0012/write=00000000/read=00000000:4/after_exists=1 W=00000000/0000/out-set/size=4/gmode=0012/write=00000000/read=00000000:4/after_exists=1 Ex=00000000/0000/out-set/size=4/gmode=0012/write=00000000/read=00000000:4/after_exists=1
+scsof share_exclusive mode=00000012 existing=0 A=80070002/0002/out-null W=80070002/0002/out-null Ex=80070002/0002/out-null
+scsof share_bad mode=00000050 existing=1 A=00000000/0000/out-set/size=4/gmode=0050/write=80030005/read=00000000:4/after_exists=1 W=00000000/0000/out-set/size=4/gmode=0050/write=80030005/read=00000000:4/after_exists=1 Ex=00000000/0000/out-set/size=4/gmode=0050/write=80030005/read=00000000:4/after_exists=1
+scsof share_bad mode=00000050 existing=0 A=80070002/0002/out-null W=80070002/0002/out-null Ex=80070002/0002/out-null
+scsof unknown_bit mode=00000100 existing=1 A=80070057/dead/out-null W=80070057/dead/out-null Ex=00000000/0000/out-set/size=4/gmode=0100/write=80030005/read=00000000:4/after_exists=1
+scsof unknown_bit mode=00000100 existing=0 A=80070057/dead/out-null W=80070057/dead/out-null Ex=80070002/0002/out-null
+scsofA null_name hr=80070003 err=00000003 out=null
+scsofA null_out hr=80070057 err=0000dead
+scsofA directory hr=80070005 err=00000005 out=null
+scsofA missing_dir_create hr=80070003 err=00000003
+scsofA empty hr=80070003 err=00000003
+-- SHCreateItemFromIDList
+pidl sizes windows=133 desktop=2 drives=22
+shcifidl windows_item hr=00000000 err=00000000 out=set fspath_hr=00000000 fspath_is_windir=1 parse_hr=00000000 parse_starts_colons=0 parent_hr=00000000 attrs_hr=00000000 attrs=60000000
+shcifidl windows_item2 hr=00000000 err=0000dead out=set fspath_hr=00000000 fspath_is_windir=1 parse_hr=00000000 parse_starts_colons=0 parent_hr=00000000 attrs_hr=00000000 attrs=60000000
+shcifidl windows_unknown hr=00000000 err=0000dead out=set
+shcifidl windows_shellfolder hr=80004002 err=0000dead out=null
+shcifidl windows_bogus_iid hr=80004002 err=0000dead out=null
+shcifidl desktop_item hr=00000000 err=0000dead out=set fspath_hr=00000000 fspath_is_windir=0 parse_hr=00000000 parse_starts_colons=0 parent_hr=800401e5 attrs_hr=00000000 attrs=60000000
+shcifidl drives_item hr=00000000 err=0000dead out=set fspath_hr=80070057 parse_hr=00000000 parse_starts_colons=1 parse=::{20D04FE0-3AEA-1069-A2D8-08002B30309D} parent_hr=00000000 attrs_hr=00000001 attrs=20000000
+shcifidl null_pidl hr=80070057 err=00000000 out=null
+-- SHGetKnownFolderIDList
+shgkfidl windows flags=00000000 hr=00000000 err=00000057 out=set size=133 haspath=1 path_matches_known=1 fspath_hr=00000000 fspath_is_windir=1 parse_hr=00000000 parse_starts_colons=0 parent_hr=00000000 attrs_hr=00000000 attrs=60000000
+shgkfidl desktop flags=00000000 hr=00000000 err=000003f0 out=set size=2 haspath=1 path_matches_known=1 fspath_hr=00000000 fspath_is_windir=0 parse_hr=00000000 parse_starts_colons=0 parent_hr=800401e5 attrs_hr=00000000 attrs=60000000
+shgkfidl documents flags=00000000 hr=00000000 err=00000002 out=set size=60 haspath=1 path_matches_known=1 fspath_hr=00000000 fspath_is_windir=0 parse_hr=00000000 parse_starts_colons=0 parent_hr=00000000 attrs_hr=00000000 attrs=60000000
+shgkfidl downloads flags=00000000 hr=00000000 err=00000002 out=set size=60 haspath=1 path_matches_known=1 fspath_hr=00000000 fspath_is_windir=0 parse_hr=00000000 parse_starts_colons=0 parent_hr=00000000 attrs_hr=00000000 attrs=60000000
+shgkfidl computer flags=00000000 hr=00000000 err=000003f0 out=set size=22 haspath=0 fspath_hr=80070057 parse_hr=00000000 parse_starts_colons=1 parse=::{20D04FE0-3AEA-1069-A2D8-08002B30309D} parent_hr=00000000 attrs_hr=00000001 attrs=20000000
+shgkfidl recyclebin flags=00000000 hr=00000000 err=00000000 out=set size=22 haspath=0 fspath_hr=80070057 parse_hr=00000000 parse_starts_colons=1 parse=::{645FF040-5081-101B-9F08-00AA002F954E} parent_hr=00000000 attrs_hr=00000001 attrs=20000000
+shgkfidl bogus flags=00000000 hr=80070002 err=000003f0 out=null
+shgkfidl null_out flags=00000000 hr=80070057 err=0000dead
+shgkfidl default_user flags=00000000 hr=00000000 err=00000006 out=set size=2 haspath=1 path_matches_known=1 fspath_hr=00000000 fspath_is_windir=0 parse_hr=00000000 parse_starts_colons=0 parent_hr=800401e5 attrs_hr=00000000 attrs=60000000
+shgkfidl flag_dont_verify flags=00004000 hr=00000000 err=000003f0 out=set size=133 haspath=1 path_matches_known=1 fspath_hr=00000000 fspath_is_windir=1 parse_hr=00000000 parse_starts_colons=0 parent_hr=00000000 attrs_hr=00000000 attrs=60000000
+shgkfidl flag_create flags=00008000 hr=00000000 err=000000b7 out=set size=60 haspath=1 path_matches_known=1 fspath_hr=00000000 fspath_is_windir=0 parse_hr=00000000 parse_starts_colons=0 parent_hr=00000000 attrs_hr=00000000 attrs=60000000
+shgkfidl flag_simple_idlist flags=00000100 hr=00000000 err=00000057 out=set size=133 haspath=1 path_matches_known=1 fspath_hr=00000000 fspath_is_windir=1 parse_hr=00000000 parse_starts_colons=0 parent_hr=00000000 attrs_hr=00000000 attrs=60000000
+shgkfidl flag_alias_only flags=80000000 hr=80070057 err=0000dead out=untouched
+shgkfidl flag_unknown flags=00000001 hr=00000000 err=000003f0 out=set size=133 haspath=1 path_matches_known=1 fspath_hr=00000000 fspath_is_windir=1 parse_hr=00000000 parse_starts_colons=0 parent_hr=00000000 attrs_hr=00000000 attrs=60000000
+-- SHGetKnownFolderItem
+shgkfi windows flags=00000000 hr=00000000 err=000003f0 out=set fspath_hr=00000000 fspath_is_windir=1 parse_hr=00000000 parse_starts_colons=0 parent_hr=00000000 attrs_hr=00000000 attrs=60000000 path_matches_known=1
+shgkfi windows_item2 flags=00000000 hr=00000000 err=000003f0 out=set fspath_hr=00000000 fspath_is_windir=1 parse_hr=00000000 parse_starts_colons=0 parent_hr=00000000 attrs_hr=00000000 attrs=60000000 path_matches_known=1
+shgkfi windows_unknown flags=00000000 hr=00000000 err=000003f0 out=set
+shgkfi windows_bogus_iid flags=00000000 hr=80004002 err=000003f0 out=null
+shgkfi desktop flags=00000000 hr=00000000 err=000003f0 out=set fspath_hr=00000000 fspath_is_windir=0 parse_hr=00000000 parse_starts_colons=0 parent_hr=800401e5 attrs_hr=00000000 attrs=60000000 path_matches_known=1
+shgkfi documents flags=00000000 hr=00000000 err=000003f0 out=set fspath_hr=00000000 fspath_is_windir=0 parse_hr=00000000 parse_starts_colons=0 parent_hr=00000000 attrs_hr=00000000 attrs=60000000 path_matches_known=1
+shgkfi computer flags=00000000 hr=00000000 err=000003f0 out=set fspath_hr=80070057 parse_hr=00000000 parse_starts_colons=1 parse=::{20D04FE0-3AEA-1069-A2D8-08002B30309D} parent_hr=00000000 attrs_hr=00000001 attrs=20000000
+shgkfi recyclebin flags=00000000 hr=00000000 err=000003f0 out=set fspath_hr=80070057 parse_hr=00000000 parse_starts_colons=1 parse=::{645FF040-5081-101B-9F08-00AA002F954E} parent_hr=00000000 attrs_hr=00000001 attrs=20000000
+shgkfi bogus flags=00000000 hr=80070002 err=000003f0 out=null
+shgkfi default_user flags=00000000 hr=00000000 err=00000006 out=set fspath_hr=00000000 fspath_is_windir=0 parse_hr=00000000 parse_starts_colons=0 parent_hr=800401e5 attrs_hr=00000000 attrs=60000000 path_matches_known=1
+shgkfi flag_create flags=00008000 hr=00000000 err=000000b7 out=set fspath_hr=00000000 fspath_is_windir=0 parse_hr=00000000 parse_starts_colons=0 parent_hr=00000000 attrs_hr=00000000 attrs=60000000 path_matches_known=1
+-- ExtractAssociatedIconW
+eai exe0 in="%SystemRoot%\System32\notepad.exe" idx_in=0 ok=1 err=00003b02 idx_out=0 path_out=<sys>\notepad.exe w=32 h=32
+eai exe_idx_past_end in="%SystemRoot%\System32\notepad.exe" idx_in=500 ok=1 err=00000006 idx_out=500 path_out=<sys>\notepad.exe w=32 h=32
+eai dll_with_icons in="%SystemRoot%\System32\shell32.dll" idx_in=3 ok=1 err=00003b02 idx_out=3 path_out=<sys>\shell32.dll w=32 h=32
+eai txt_assoc in="%SystemRoot%\win.ini" idx_in=0 ok=1 err=00000006 idx_out=0 path_out=<win>\win.ini w=32 h=32
+eai ico_file in="%SystemRoot%\System32\vitreo_none.ico" idx_in=0 ok=1 err=0000007e idx_out=2 path_out=<sys>\vitreo_none.ico w=32 h=32
+eai missing_exe in="%SystemRoot%\no_such_vitreo.exe" idx_in=0 ok=1 err=0000007e idx_out=2 path_out=<win>\no_such_vitreo.exe w=32 h=32
+eai missing_txt in="%SystemRoot%\no_such_vitreo.txt" idx_in=0 ok=1 err=0000007e idx_out=2 path_out=<win>\no_such_vitreo.txt w=32 h=32
+eai unknown_ext in="%SystemRoot%\System32\drivers\etc\hosts" idx_in=0 ok=1 err=00000006 idx_out=0 path_out=<sys>\drivers\etc\hosts w=32 h=32
+eai directory in="%SystemRoot%" idx_in=0 ok=1 err=00000006 idx_out=0 path_out=<win> w=32 h=32
+eai empty in="" idx_in=0 ok=1 err=00000000 idx_out=0 path_out_same=1 w=32 h=32
+eai dll_no_icons in="%SystemRoot%\System32\kernel32.dll" idx_in=0 ok=1 err=00000006 idx_out=0 path_out=<sys>\kernel32.dll w=32 h=32
+eai null_path ok=1 err=0000007e idx_out=2
+-- GetFontLanguageInfo
+fli arial ret=00040008 err=0000dead face="Arial" charset=0 kernpairs=857
+fli arial_ansi ret=00040008 err=0000dead face="Arial" charset=0 kernpairs=857
+fli tahoma ret=00040008 err=0000dead face="Tahoma" charset=0 kernpairs=674
+fli segoe ret=00040008 err=0000dead face="Segoe UI" charset=0 kernpairs=8292
+fli times ret=00040008 err=0000dead face="Times New Roman" charset=0 kernpairs=867
+fli courier ret=00040000 err=0000dead face="Courier New" charset=0 kernpairs=0
+fli ms_sans_serif ret=00000000 err=0000dead face="MS Sans Serif" charset=0 kernpairs=0
+fli ms_shell_dlg ret=00040000 err=0000dead face="MS Shell Dlg" charset=0 kernpairs=0
+fli arial_hebrew ret=0004053a err=0000dead face="Arial" charset=177 kernpairs=857
+fli arial_arabic ret=0004053a err=0000dead face="Arial" charset=178 kernpairs=908
+fli arial_greek ret=00040008 err=0000dead face="Arial" charset=161 kernpairs=857
+fli arial_baltic ret=00040008 err=0000dead face="Arial" charset=186 kernpairs=857
+fli arial_thai ret=00040008 err=0000dead face="Leelawadee UI" charset=222 kernpairs=1439
+fli ms_gothic_sjis ret=00040000 err=0000dead face="MS Gothic" charset=128 kernpairs=0
+fli simsun_gb ret=00040000 err=0000dead face="SimSun" charset=134 kernpairs=0
+fli symbol ret=00040000 err=0000dead face="Symbol" charset=2 kernpairs=0
+fli marlett ret=00040000 err=0000dead face="Marlett" charset=2 kernpairs=0
+fli wingdings ret=00040000 err=0000dead face="Wingdings" charset=2 kernpairs=0
+fli courier_oem ret=00000000 err=0000dead face="Terminal" charset=255 kernpairs=0
+fli default_font_memdc ret=00000000 err=0000dead
+fli null ret=00008000 err=00000006
+fli bogus ret=00008000 err=00000006
+fli screen_dc ret=00000000 err=0000dead
+-- GetCharacterPlacementW
+gcp all_members flags=00000000 w=74 h=19 err=00000000 nulls=111111 outlen_written=8 out=65,86,65,84,111,100,97,121, outnul=32639 order=0,1,2,3,4,5,6,7, dx=10,10,10,9,9,9,9,8, caret=0,10,20,30,39,48,57,66, class=1,1,1,1,1,1,1,1, glyphs=36,57,36,55,82,71,68,92, nGlyphs=8 nMaxFit=8 text_extent_w=78 text_extent_h=19
+gcp kerning flags=00000008 w=74 h=19 err=00000000 nulls=111111 outlen_written=8 out=65,86,65,84,111,100,97,121, outnul=32639 order=0,1,2,3,4,5,6,7, dx=10,10,10,9,9,9,9,8, caret=0,10,20,30,39,48,57,66, class=1,1,1,1,1,1,1,1, glyphs=36,57,36,55,82,71,68,92, nGlyphs=8 nMaxFit=8 text_extent_w=78 text_extent_h=19
+gcp ligate flags=00000020 w=38 h=19 err=00000000 nulls=111111 outlen_written=6 out=111,102,102,105,99,101, outnul=32639 order=0,1,2,3,4,5, dx=9,4,4,4,8,9, caret=0,9,13,17,21,29, class=1,1,1,1,1,1, glyphs=82,73,73,76,70,72, nGlyphs=6 nMaxFit=6 text_extent_w=38 text_extent_h=19
+gcp reorder_latin flags=00000002 w=74 h=19 err=00000000 nulls=111111 outlen_written=8 out=65,86,65,84,111,100,97,121, outnul=32639 order=0,1,2,3,4,5,6,7, dx=10,10,10,9,9,9,9,8, caret=0,10,20,30,39,48,57,66, class=1,1,1,1,1,1,1,1, glyphs=36,57,36,55,82,71,68,92, nGlyphs=8 nMaxFit=8 text_extent_w=78 text_extent_h=19
+gcp classin flags=00080000 w=74 h=19 err=00000000 nulls=111111 outlen_written=8 out=65,86,65,84,111,100,97,121, outnul=32639 order=0,1,2,3,4,5,6,7, dx=10,10,10,9,9,9,9,8, caret=0,10,20,30,39,48,57,66, class=1,1,1,1,1,1,1,1, glyphs=36,57,36,55,82,71,68,92, nGlyphs=8 nMaxFit=8 text_extent_w=78 text_extent_h=19
+gcp diacritic flags=00000100 w=17 h=19 err=00000000 nulls=111111 outlen_written=3 out=101,769,120, outnul=32639 order=0,0,1, dx=9,8,2139062143, caret=0,0,9, class=1,1,1, glyphs=112,91,32639, nGlyphs=3 nMaxFit=3 text_extent_w=17 text_extent_h=19
+gcp no_diacritic_flag flags=00000000 w=17 h=19 err=00000000 nulls=111111 outlen_written=3 out=101,769,120, outnul=32639 order=0,0,1, dx=9,8,2139062143, caret=0,0,9, class=1,1,1, glyphs=112,91,32639, nGlyphs=3 nMaxFit=3 text_extent_w=17 text_extent_h=19
+gcp maxextent_40 flags=00100000 w=40 h=19 err=00000000 nulls=111111 outlen_written=4 out=65,86,65,84,32639,32639,32639,32639, outnul=32639 order=0,1,2,3,2139062143,2139062143,2139062143,2139062143, dx=10,10,10,10,2139062143,2139062143,2139062143,2139062143, caret=0,10,20,30,0,0,0,0, class=1,1,1,1,127,127,127,127, glyphs=36,57,36,55,32639,32639,32639,32639, nGlyphs=8 nMaxFit=4 text_extent_w=78 text_extent_h=19
+gcp maxextent_0 flags=00100000 w=1 h=0 err=00000000 nulls=111111 out_untouched order=2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143, dx= caret=2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143, class=127,127,127,127,127,127,127,127, glyphs= nGlyphs=0 nMaxFit=0 text_extent_w=78 text_extent_h=19
+gcp maxextent_big flags=00100000 w=74 h=19 err=00000000 nulls=111111 outlen_written=8 out=65,86,65,84,111,100,97,121, outnul=32639 order=0,1,2,3,4,5,6,7, dx=10,10,10,9,9,9,9,8, caret=0,10,20,30,39,48,57,66, class=1,1,1,1,1,1,1,1, glyphs=36,57,36,55,82,71,68,92, nGlyphs=8 nMaxFit=8 text_extent_w=78 text_extent_h=19
+gcp max_without_flag flags=00000000 w=74 h=19 err=00000000 nulls=111111 outlen_written=8 out=65,86,65,84,111,100,97,121, outnul=32639 order=0,1,2,3,4,5,6,7, dx=10,10,10,9,9,9,9,8, caret=0,10,20,30,39,48,57,66, class=1,1,1,1,1,1,1,1, glyphs=36,57,36,55,82,71,68,92, nGlyphs=8 nMaxFit=8 text_extent_w=78 text_extent_h=19
+gcp justify_100 flags=00110000 w=100 h=19 err=00000000 nulls=111111 outlen_written=5 out=97,32,98,32,99, outnul=32639 order=0,1,2,3,4, dx=16,29,17,30,8, caret=0,16,45,62,92, class=1,1,1,1,1, glyphs=68,3,69,3,70, nGlyphs=5 nMaxFit=5 text_extent_w=34 text_extent_h=19
+gcp justify_trailing flags=00110000 w=100 h=19 err=00000000 nulls=111111 outlen_written=5 out=97,32,98,32,32, outnul=32639 order=0,1,2,3,4, dx=17,30,18,31,4, caret=0,17,47,65,96, class=1,1,1,1,1, glyphs=68,3,69,3,3, nGlyphs=5 nMaxFit=5 text_extent_w=30 text_extent_h=19
+gcp justify_spaces_only flags=00110000 w=100 h=19 err=00000000 nulls=111111 outlen_written=3 out=32,32,32, outnul=32639 order=0,1,2, dx=48,48,4, caret=0,48,96, class=1,1,1, glyphs=3,3,3, nGlyphs=3 nMaxFit=3 text_extent_w=12 text_extent_h=19
+gcp justify_without_max flags=00010000 w=34 h=19 err=00000000 nulls=111111 outlen_written=5 out=97,32,98,32,99, outnul=32639 order=0,1,2,3,4, dx=9,4,9,4,8, caret=0,9,13,22,26, class=1,1,1,1,1, glyphs=68,3,69,3,70, nGlyphs=5 nMaxFit=5 text_extent_w=34 text_extent_h=19
+gcp justify_smaller flags=00110000 w=9 h=19 err=00000000 nulls=111111 outlen_written=1 out=97,32639,32639,32639,32639, outnul=32639 order=0,2139062143,2139062143,2139062143,2139062143, dx=9,2139062143,2139062143,2139062143,2139062143, caret=0,0,0,0,0, class=1,127,127,127,127, glyphs=68,32639,32639,32639,32639, nGlyphs=5 nMaxFit=1 text_extent_w=34 text_extent_h=19
+gcp kashida_latin flags=00110400 w=100 h=19 err=00000000 nulls=111111 outlen_written=5 out=97,32,98,32,99, outnul=32639 order=0,1,2,3,4, dx=16,29,17,30,8, caret=0,16,45,62,92, class=1,1,1,1,1, glyphs=68,3,69,3,70, nGlyphs=5 nMaxFit=5 text_extent_w=34 text_extent_h=19
+gcp displayzwg flags=00400000 w=18 h=19 err=00000000 nulls=111111 outlen_written=3 out=97,235,0, outnul=32639 order=0,1,2, dx=9,9,0, caret=0,9,18, class=1,1,1, glyphs=68,115,3, nGlyphs=3 nMaxFit=3 text_extent_w=24 text_extent_h=19
+gcp zwg_default flags=00000000 w=18 h=19 err=00000000 nulls=111111 outlen_written=3 out=97,235,0, outnul=32639 order=0,1,2, dx=9,9,0, caret=0,9,18, class=1,1,1, glyphs=68,115,3, nGlyphs=3 nMaxFit=3 text_extent_w=24 text_extent_h=19
+gcp numerics flags=04000000 w=27 h=19 err=00000000 nulls=111111 outlen_written=3 out=97,49,50, outnul=32639 order=0,1,2, dx=9,9,9, caret=0,9,18, class=1,1,1, glyphs=68,20,21, nGlyphs=3 nMaxFit=3 text_extent_w=27 text_extent_h=19
+gcp only_dx flags=00000000 w=74 h=19 err=00000000 nulls=001000 dx=10,10,10,9,9,9,9,8, nGlyphs=8 nMaxFit=8 text_extent_w=78 text_extent_h=19
+gcp only_caret flags=00000000 w=74 h=19 err=00000000 nulls=000100 caret=0,10,20,30,39,48,57,66, nGlyphs=8 nMaxFit=8 text_extent_w=78 text_extent_h=19
+gcp only_glyphs flags=00000000 w=74 h=19 err=00000000 nulls=000001 glyphs=36,57,36,55,82,71,68,92, nGlyphs=8 nMaxFit=8 text_extent_w=78 text_extent_h=19
+gcp only_out flags=00000000 w=74 h=19 err=00000000 nulls=100000 outlen_written=8 out=65,86,65,84,111,100,97,121, outnul=32639 nGlyphs=8 nMaxFit=8 text_extent_w=78 text_extent_h=19
+gcp no_members flags=00000000 w=74 h=19 err=00000000 nulls=000000 nGlyphs=8 nMaxFit=8 text_extent_w=78 text_extent_h=19
+gcp null_results flags=00000000 w=78 h=19 err=0000dead
+gcp null_results_kern flags=00000008 w=78 h=19 err=0000dead
+gcp nglyphs_small flags=00000000 w=31 h=19 err=00000000 nulls=111111 outlen_written=3 out=65,86,65,32639,32639,32639,32639,32639, outnul=32639 order=0,1,2,2139062143,2139062143,2139062143,2139062143,2139062143, dx=10,10,11, caret=0,10,20,2139062143,2139062143,2139062143,2139062143,2139062143, class=1,1,1,127,127,127,127,127, glyphs=36,57,36, nGlyphs=3 nMaxFit=3 text_extent_w=78 text_extent_h=19
+gcp nglyphs_zero flags=00000000 w=0 h=0 err=00000000 nulls=111111 out_untouched order=2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143, dx= caret=2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143, class=127,127,127,127,127,127,127,127, glyphs= nGlyphs=0 nMaxFit=30583 text_extent_w=78 text_extent_h=19
+gcp structsize_0 flags=00000000 w=74 h=19 err=00000000 nulls=111111 outlen_written=8 out=65,86,65,84,111,100,97,121, outnul=32639 order=0,1,2,3,4,5,6,7, dx=10,10,10,9,9,9,9,8, caret=0,10,20,30,39,48,57,66, class=1,1,1,1,1,1,1,1, glyphs=36,57,36,55,82,71,68,92, nGlyphs=8 nMaxFit=8 text_extent_w=78 text_extent_h=19
+gcp structsize_big flags=00000000 w=74 h=19 err=00000000 nulls=111111 outlen_written=8 out=65,86,65,84,111,100,97,121, outnul=32639 order=0,1,2,3,4,5,6,7, dx=10,10,10,9,9,9,9,8, caret=0,10,20,30,39,48,57,66, class=1,1,1,1,1,1,1,1, glyphs=36,57,36,55,82,71,68,92, nGlyphs=8 nMaxFit=8 text_extent_w=78 text_extent_h=19
+gcp count_zero flags=00000000 w=0 h=0 err=00000057 nulls=111111 out_untouched order= dx=2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143, caret= class= glyphs=0,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639, nGlyphs=64 nMaxFit=30583 text_extent_w=-1 text_extent_h=-1
+gcp count_negative flags=00000000 w=0 h=0 err=00000057 nulls=111111 out_untouched order= dx=2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143, caret= class= glyphs=0,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639, nGlyphs=64 nMaxFit=30583 text_extent_w=-1 text_extent_h=-1
+gcp null_string flags=00000000 w=0 h=0 err=00000057 nulls=111111 out_untouched order=2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143, dx=2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143, caret=2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143,2139062143, class=127,127,127,127,127,127,127,127, glyphs=0,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639,32639, nGlyphs=64 nMaxFit=30583 text_extent_w=-1 text_extent_h=-1
+gcp unknown_flag flags=00000004 w=74 h=19 err=00000000 nulls=111111 outlen_written=8 out=65,86,65,84,111,100,97,121, outnul=32639 order=0,1,2,3,4,5,6,7, dx=10,10,10,9,9,9,9,8, caret=0,10,20,30,39,48,57,66, class=1,1,1,1,1,1,1,1, glyphs=36,57,36,55,82,71,68,92, nGlyphs=8 nMaxFit=8 text_extent_w=78 text_extent_h=19
+gcp surrogate flags=00000000 w=16 h=19 err=00000000 nulls=111111 outlen_written=4 out=97,55357,56832,122, outnul=32639 order=0,1,1,2, dx=9,0,7,2139062143, caret=0,9,9,9, class=1,1,1,1, glyphs=68,3,93,32639, nGlyphs=4 nMaxFit=4 text_extent_w=35 text_extent_h=19
+gcp hebrew_reorder flags=00000002 w=34 h=19 err=00000000 nulls=111111 outlen_written=4 out=97,1489,1488,122, outnul=32639 order=0,2,1,3, dx=9,9,9,7, caret=0,26,17,27, class=1,2,2,1, glyphs=68,673,672,93, nGlyphs=4 nMaxFit=4 text_extent_w=34 text_extent_h=19
+gcp hebrew_noreorder flags=00000000 w=34 h=19 err=00000000 nulls=111111 outlen_written=4 out=97,1488,1489,122, outnul=32639 order=0,1,2,3, dx=9,9,9,7, caret=0,9,18,27, class=1,1,1,1, glyphs=68,672,673,93, nGlyphs=4 nMaxFit=4 text_extent_w=34 text_extent_h=19
+gcp tab_cr flags=00000000 w=18 h=19 err=00000000 nulls=111111 outlen_written=4 out=97,9,98,13, outnul=32639 order=0,1,2,3, dx=9,0,9,0, caret=0,9,9,18, class=1,1,1,1, glyphs=68,3,69,3, nGlyphs=4 nMaxFit=4 text_extent_w=42 text_extent_h=19
+gcp missing_glyph flags=00000000 w=16 h=19 err=00000000 nulls=111111 outlen_written=3 out=97,19968,122, outnul=32639 order=0,1,2, dx=9,0,7, caret=0,9,9, class=1,1,1, glyphs=68,3,93, nGlyphs=3 nMaxFit=3 text_extent_w=31 text_extent_h=19
+gcp null_dc ret=00000000 err=00000057
+gcp char_extra_2 flags=00000000 w=74 h=19 err=00000000 nulls=111111 outlen_written=8 out=65,86,65,84,111,100,97,121, outnul=32639 order=0,1,2,3,4,5,6,7, dx=10,10,10,9,9,9,9,8, caret=0,10,20,30,39,48,57,66, class=1,1,1,1,1,1,1,1, glyphs=36,57,36,55,82,71,68,92, nGlyphs=8 nMaxFit=8 text_extent_w=94 text_extent_h=19
+gcp char_extra_2_max flags=00100000 w=40 h=19 err=00000000 nulls=111111 outlen_written=4 out=65,86,65,84,32639,32639,32639,32639, outnul=32639 order=0,1,2,3,2139062143,2139062143,2139062143,2139062143, dx=10,10,10,10,2139062143,2139062143,2139062143,2139062143, caret=0,10,20,30,0,0,0,0, class=1,1,1,1,127,127,127,127, glyphs=36,57,36,55,32639,32639,32639,32639, nGlyphs=8 nMaxFit=4 text_extent_w=94 text_extent_h=19
+-- GetCharacterPlacementA
+gcpA ascii flags=00000000 w=74 h=19 err=00000000 out=65,86,65,84,111,100,97,121, outnul=127 dx=10,10,10,9,9,9,9,8, caret=0,10,20,30,39,48,57,66, glyphs=36,57,36,55,82,71,68,92, order=0,1,2,3,4,5,6,7, class=1,1,1,1,1,1,1,1, nGlyphs=8 nMaxFit=8
+gcpA high_ansi flags=00000000 w=34 h=19 err=00000000 out=97,233,128,122, outnul=127 dx=9,9,9,7, caret=0,9,18,27, glyphs=68,112,188,93, order=0,1,2,3, class=1,1,1,1, nGlyphs=4 nMaxFit=4
+gcpA kern flags=00000008 w=74 h=19 err=00000000 out=65,86,65,84,111,100,97,121, outnul=127 dx=10,10,10,9,9,9,9,8, caret=0,10,20,30,39,48,57,66, glyphs=36,57,36,55,82,71,68,92, order=0,1,2,3,4,5,6,7, class=1,1,1,1,1,1,1,1, nGlyphs=8 nMaxFit=8
+-- PolyDraw
+polydraw mixed in_path=1 ret=1 err=0000dead cpx=5 cpy=5 pathn=7 path=6:10,10 2:20,10 3:20,20 6:10,10 4:30,10 4:40,20 4:50,10 
+polydraw mixed_nopath in_path=0 ret=1 err=0000dead cpx=5 cpy=5
+polydraw lineto_first in_path=1 ret=1 err=0000dead cpx=20 cpy=10 pathn=3 path=6:1,1 2:10,10 2:20,10 
+polydraw bezier_two in_path=1 ret=0 err=00000057 cpx=1 cpy=1 pathn=0
+polydraw bezier_two_nopath in_path=0 ret=0 err=00000057 cpx=1 cpy=1
+polydraw bezier_interrupted in_path=1 ret=0 err=00000057 cpx=1 cpy=1 pathn=0
+polydraw bezier_close in_path=1 ret=1 err=0000dead cpx=40 cpy=20 pathn=6 path=6:10,10 4:20,10 4:20,20 5:30,10 6:10,10 2:40,20 
+polydraw bezier_midclose in_path=1 ret=0 err=00000057 cpx=1 cpy=1 pathn=0
+polydraw moveto_close in_path=1 ret=0 err=00000057 cpx=1 cpy=1 pathn=0
+polydraw type_zero in_path=1 ret=0 err=00000057 cpx=1 cpy=1 pathn=0
+polydraw type_zero_nopath in_path=0 ret=0 err=00000057 cpx=1 cpy=1
+polydraw type_three in_path=1 ret=1 err=0000dead cpx=20 cpy=10 pathn=2 path=6:10,10 3:20,10 
+polydraw type_five in_path=1 ret=0 err=00000057 cpx=1 cpy=1 pathn=0
+polydraw type_seven in_path=1 ret=0 err=00000057 cpx=1 cpy=1 pathn=0
+polydraw type_high_bits in_path=1 ret=0 err=00000057 cpx=1 cpy=1 pathn=0
+polydraw closefigure_alone in_path=1 ret=0 err=00000057 cpx=1 cpy=1 pathn=0
+polydraw close_twice in_path=1 ret=1 err=0000dead cpx=20 cpy=20 pathn=4 path=6:10,10 3:20,10 6:10,10 3:20,20 
+polydraw count_zero in_path=1 ret=1 err=0000dead cpx=1 cpy=1 pathn=0
+polydraw count_zero_nopath in_path=0 ret=1 err=0000dead cpx=1 cpy=1
+polydraw count_negative in_path=1 ret=0 err=0000dead cpx=1 cpy=1 pathn=0
+polydraw null_points in_path=1 ret=0 err=0000dead cpx=1 cpy=1 pathn=0
+polydraw null_types in_path=1 ret=0 err=0000dead cpx=1 cpy=1 pathn=0
+polydraw null_both_zero in_path=1 ret=0 err=0000dead cpx=1 cpy=1 pathn=0
+polydraw null_dc ret=0 err=00000006
+-- D3DKMT
+kmt open_gdi st=c0000001
+kmt open_luid display st=c000000d h_nonzero=0 h_differs_from_gdi=1
+kmt open_luid bogus st=c000000d h=00007777
+kmt open_luid zero st=c000000d h=00007777
+kmt enum2 count_query st=00000000 n=34
+kmt open_luid null st=c000000d
+kmt getprio initial st=00000000 class=2
+kmt setprio class=-1 st=c000000d get_st=00000000 back=2
+kmt setprio class=0 st=00000000 get_st=00000000 back=0
+kmt setprio class=1 st=00000000 get_st=00000000 back=1
+kmt setprio class=2 st=00000000 get_st=00000000 back=2
+kmt setprio class=3 st=00000000 get_st=00000000 back=3
+kmt setprio class=4 st=00000000 get_st=00000000 back=4
+kmt setprio class=5 st=00000000 get_st=00000000 back=5
+kmt setprio class=6 st=c000000d get_st=00000000 back=5
+kmt setprio null_handle st=c0000008
+kmt setprio bogus_handle st=c0000008
+kmt setprio query_only_handle st=c0000022
+kmt getprio query_only_handle st=c0000022 class=-7
+kmt setprio set_info_handle st=00000000
+kmt getprio set_info_handle st=00000000 class=3
+kmt setprio thread_handle st=c0000024
+kmt getprio null_out st=c000000d
+-- DDE
+dde same_handle eq=1
+ddeqs full ret=9 s="MixedCase" dde_err=00000000
+ddeqs null_buf ret=9 dde_err=00000000
+ddeqs cch4 ret=3 s=77,105,120,0,16705, dde_err=00000000
+ddeqs cch1 ret=0 b0=16705 b1=16705
+ddeqs cch0 ret=0 b0=16705 dde_err=00000000
+ddeqs winansi ret=9 bytes=77,105,120,101,100,67, dde_err=00000000
+ddeqs winansi_null ret=9
+ddeqs cp437 ret=65 b0=77 dde_err=00000000
+ddeqs bogus_hsz ret=0 dde_err=00004006
+ddeqs zero_hsz ret=2 dde_err=00000000
+ddeqs bogus_inst ret=0 dde_err=00004006
+dde empty_handle zero=1 dde_err=00000000
+ddeqs ansi_made ret=9 s=65,110,115,105,77,97,100,101,233,0,
+ddeqs after_one_free ret=9
+ddeqs after_all_free ret=0 dde_err=00000000
+ddepa no_links ret=1 dde_err=00000000 log=
+ddepa registered_no_links ret=1 dde_err=00000000
+ddepa all ret=1 dde_err=00000000
+ddepa bogus_topic ret=0 dde_err=00004006
+ddepa bogus_inst ret=0 dde_err=00004006
+ddepa clientonly ret=1 dde_err=00000000
+-- EndMenu
+endmenu no_menu ret=1 err=0000dead
+endmenu in_popup endmenu_ret=1 endmenu_err=0000dead track_ret=0 track_err=00000000 msgs=0211,0116,0117,0093,0094,0094,0121,0215,0125,011f,0212,
+endmenu after_popup ret=1 err=0000dead
+-- HiliteMenuItem
+hilite bycmd_hilite ret=1 err=00000000 state201=00000080 state202=00000000 state_pos2=00000110 state301=00000000
+hilite bycmd_again ret=1 err=0000dead state201=00000080 state202=00000000 state_pos2=00000110 state301=00000000
+hilite bycmd_unhilite ret=1 err=00000000 state201=00000000 state202=00000000 state_pos2=00000110 state301=00000000
+hilite bycmd_unhilite_again ret=1 err=0000dead state201=00000000 state202=00000000 state_pos2=00000110 state301=00000000
+hilite bypos_hilite ret=1 err=00000000 state201=00000000 state202=00000080 state_pos2=00000110 state301=00000000
+hilite bypos_popup ret=1 err=00000000 state201=00000000 state202=00000080 state_pos2=00000190 state301=00000000
+hilite bycmd_in_sub ret=1 err=0000dead state201=00000000 state202=00000080 state_pos2=00000190 state301=00000000
+hilite bypos_out_of_range ret=1 err=0000dead state201=00000000 state202=00000080 state_pos2=00000190 state301=00000000
+hilite bycmd_missing ret=1 err=0000dead state201=00000000 state202=00000080 state_pos2=00000190 state301=00000000
+hilite other_menu ret=1 err=0000dead state201=00000000 state202=00000080 state_pos2=00000190 state301=00000080
+hilite null_hwnd ret=0 err=00000578 state201=00000000 state202=00000080 state_pos2=00000190 state301=00000080
+hilite bogus_hwnd ret=0 err=00000578 state201=00000000 state202=00000080 state_pos2=00000190 state301=00000080
+hilite bogus_menu ret=0 err=00000579 state201=00000000 state202=00000080 state_pos2=00000190 state301=00000080
+hilite other_flags ret=1 err=0000dead state201=00000000 state202=00000080 state_pos2=00000190 state301=00000080
+-- GetWindowModuleFileNameW
+gwmfn own ret=46 err=00000000 is_exe=1 is_user32=0 chars=111111 b_at_ret=0
+gwmfn button_exe_inst ret=46 err=00000000 is_exe=1 is_user32=0 chars=111111 b_at_ret=0
+gwmfn button_user32_inst ret=30 err=00000000 is_exe=0 is_user32=1 chars=111111 b_at_ret=0
+gwmfn button_null_inst ret=46 err=00000000 is_exe=1 is_user32=0 chars=111111 b_at_ret=0
+gwmfn desktop ret=0 err=0000007e b0=0
+gwmfn shell_tray ret=0 err=0000007e b0=0
+gwmfn cch5 ret=5 err=0000007a is_exe=0 is_user32=0 chars=111101 b_at_ret=16705 raw=67,58,92,111,0,16705,
+gwmfn cch1 ret=1 err=0000007a is_exe=0 is_user32=0 chars=01 b_at_ret=16705 raw=0,16705,16705,16705,16705,16705,
+gwmfn cch0 ret=0 err=0000007a buf=untouched
+ crash=c0000005gwmfn nullbuf ret=30583 err=0000dead
+gwmfn null_hwnd ret=0 err=00000578 buf=untouched
+gwmfn bogus_hwnd ret=0 err=00000578 buf=untouched
+gwmfn other_thread ret=46 err=00000000 is_exe=1 is_user32=0 chars=111111 b_at_ret=0
+-- AnimateWindow
+anim blend_show flags=00080000 time=100 ret=1 err=00000000 visible=1 fg_is_it=0 elapsed_ge_half=1 exstyle=00000100 msgs=0317,00af,0014,0318,007c,007d,0046,0047,007c,007d,0046,0083,0047,
+anim blend_show_again flags=00080000 time=100 ret=0 err=0000dead visible=1 fg_is_it=0 elapsed_ge_half=0 exstyle=00000100 msgs=
+anim blend_hide flags=00090000 time=100 ret=1 err=00000000 visible=0 fg_is_it=0 elapsed_ge_half=1 exstyle=00000100 msgs=0317,00af,0014,0318,007c,007d,0046,0047,007c,007d,0046,0083,0047,
+anim hide_again flags=00090000 time=100 ret=0 err=0000dead visible=0 fg_is_it=0 elapsed_ge_half=0 exstyle=00000100 msgs=
+anim slide_no_direction flags=00040000 time=100 ret=0 err=0000dead visible=0 fg_is_it=0 elapsed_ge_half=0 exstyle=00000100 msgs=
+anim roll_no_direction flags=00000000 time=100 ret=0 err=0000dead visible=0 fg_is_it=0 elapsed_ge_half=0 exstyle=00000100 msgs=
+anim slide_hpos flags=00040001 time=100 ret=1 err=00000000 visible=1 fg_is_it=0 elapsed_ge_half=1 exstyle=00000100 msgs=0046,0083,0047,0046,0047,0317,00af,0014,0318,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,
+anim slide_hide_vneg flags=00050008 time=100 ret=1 err=00000000 visible=0 fg_is_it=0 elapsed_ge_half=1 exstyle=00000100 msgs=0046,0083,0047,0317,00af,0014,0318,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0047,0046,0083,0047,
+anim roll_diag flags=00000006 time=100 ret=1 err=00000000 visible=1 fg_is_it=0 elapsed_ge_half=1 exstyle=00000100 msgs=0046,0083,0047,0046,0047,0317,00af,0014,0318,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,
+anim roll_hide flags=00010002 time=100 ret=1 err=00000000 visible=0 fg_is_it=0 elapsed_ge_half=1 exstyle=00000100 msgs=0046,0083,0047,0317,00af,0014,0318,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0047,0046,0083,0047,
+anim center flags=00000010 time=100 ret=1 err=00000000 visible=1 fg_is_it=0 elapsed_ge_half=1 exstyle=00000100 msgs=0046,0083,0047,0046,0047,0317,00af,0014,0318,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,
+anim center_hide flags=00010010 time=100 ret=1 err=00000000 visible=0 fg_is_it=0 elapsed_ge_half=1 exstyle=00000100 msgs=0046,0083,0047,0317,00af,0014,0318,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0083,0047,0046,0047,0046,0083,0047,
+anim activate flags=000a0000 time=100 ret=1 err=00000000 visible=1 fg_is_it=0 elapsed_ge_half=1 exstyle=00000100 msgs=0317,00af,0014,0318,007c,007d,0046,0047,0046,0086,0006,0046,0086,0006,0008,0281,0281,0282,0282,0007,007c,007d,0046,0083,0047,0046,0083,0085,0014,0085,0014,0047,
+anim activate_hide flags=000b0000 time=100 ret=1 err=00000000 visible=0 fg_is_it=0 elapsed_ge_half=1 exstyle=00000100 msgs=0317,00af,0014,0318,007c,007d,0046,0046,0047,007c,007d,0046,0083,0047,0046,0083,0047,
+anim hide_plain flags=00090000 time=100 ret=0 err=0000dead visible=0 fg_is_it=0 elapsed_ge_half=0 exstyle=00000100 msgs=
+anim time0 flags=00080000 time=0 ret=1 err=00000000 visible=1 fg_is_it=0 elapsed_ge_half=1 exstyle=00000100 msgs=0317,00af,0014,0318,007c,007d,0046,0047,007c,007d,0046,0083,0047,
+anim time0_hide flags=00090000 time=0 ret=1 err=00000000 visible=0 fg_is_it=0 elapsed_ge_half=1 exstyle=00000100 msgs=0317,00af,0014,0318,007c,007d,0046,0047,007c,007d,0046,0083,0047,
+anim unknown_flag flags=00080100 time=50 ret=0 err=0000dead visible=0 fg_is_it=0 elapsed_ge_half=0 exstyle=00000100 msgs=
+anim blend_plus_slide flags=000c0001 time=50 ret=1 err=00000000 visible=1 fg_is_it=0 elapsed_ge_half=1 exstyle=00000100 msgs=0317,00af,0014,0318,007c,007d,0046,0047,007c,007d,0046,0083,0047,
+anim blend_slide_hide flags=000d0001 time=50 ret=1 err=00000000 visible=0 fg_is_it=0 elapsed_ge_half=1 exstyle=00000100 msgs=0317,00af,0014,0318,007c,007d,0046,0047,007c,007d,0046,0083,0047,
+anim child_blend flags=00080000 time=50 ret=0 err=0000dead visible=0 fg_is_it=0 elapsed_ge_half=0 exstyle=00000000 msgs=0046,0047,
+anim child_slide flags=00040001 time=50 ret=0 err=0000dead visible=0 fg_is_it=0 elapsed_ge_half=0 exstyle=00000000 msgs=0046,0083,0047,0046,0317,00af,0014,0318,0046,0083,0047,
+anim child_slide_hide flags=00050001 time=50 ret=0 err=0000dead visible=0 fg_is_it=0 elapsed_ge_half=0 exstyle=00000000 msgs=
+anim child_center flags=00000010 time=50 ret=0 err=0000dead visible=0 fg_is_it=0 elapsed_ge_half=0 exstyle=00000000 msgs=0046,0083,0047,0046,0317,00af,0014,0318,0046,0083,0047,
+anim layered_blend flags=00080000 time=50 ret=0 err=0000dead visible=1 fg_is_it=0 elapsed_ge_half=0 exstyle=00080000 msgs=0317,00af,0014,0318,0046,0083,0047,0046,0085,0014,0047,
+anim layered_after alpha=128 lwa=00000002
+anim null_hwnd ret=0 err=00000578
+anim bogus_hwnd ret=0 err=00000578
+anim other_thread ret=1 err=00000000 visible=1
+-- BroadcastSystemMessageW
+bsm post_apps flags=00000010 ret=1 err=00000005 info_out=00000008 own_window_got_sync=0 own_window_got_total=2
+bsm send_apps flags=00000000 ret=0 err=0000dead info_out=00000008 own_window_got_sync=0 own_window_got_total=0
+bsm notify_apps flags=00000100 ret=1 err=00000005 info_out=00000008 own_window_got_sync=1 own_window_got_total=2
+bsm ignore_current flags=00000012 ret=1 err=00000005 info_out=00000008 own_window_got_sync=0 own_window_got_total=1
+bsm query_allow flags=00000001 ret=0 err=0000dead info_out=00000008 own_window_got_sync=0 own_window_got_total=0
+bsm query_deny flags=00000001 ret=0 err=0000dead info_out=00000008 own_window_got_sync=0 own_window_got_total=0
+bsm query_post flags=00000011 ret=0 err=0000dead info_out=00000008 own_window_got_sync=0 own_window_got_total=0
+bsm post_notify flags=00000110 ret=1 err=00000005 info_out=00000008 own_window_got_sync=0 own_window_got_total=2
+bsm null_info flags=00000010 ret=1 err=00000005 info_out=00000000 own_window_got_sync=0 own_window_got_total=2
+bsm info_all flags=00000010 ret=1 err=00000005 info_out=0000000f own_window_got_sync=0 own_window_got_total=2
+bsm info_alldesktops flags=00000010 ret=1 err=00000005 info_out=00000008 own_window_got_sync=0 own_window_got_total=2
+bsm info_drivers flags=00000010 ret=-1 err=0000dead info_out=00000004 own_window_got_sync=0 own_window_got_total=0
+bsm info_vxds flags=00000010 ret=-1 err=0000dead info_out=00000003 own_window_got_sync=0 own_window_got_total=0
+bsm info_unknown flags=00000010 ret=0 err=00000057 info_out=00000100 own_window_got_sync=0 own_window_got_total=0
+bsm flags_unknown flags=00010010 ret=0 err=00000057 info_out=00000008 own_window_got_sync=0 own_window_got_total=0
+bsm flags_luid flags=00000410 ret=0 err=00000057 info_out=00000008 own_window_got_sync=0 own_window_got_total=0
+bsm flags_returnhdesk flags=00000210 ret=0 err=00000057 info_out=00000008 own_window_got_sync=0 own_window_got_total=0
+bsm flags_misc flags=000000fc ret=1 err=00000005 info_out=00000008 own_window_got_sync=0 own_window_got_total=2
+bsm wm_null ret=1 err=0000dead
+bsm settext_post ret=32 err=00000005
+-- IsGUIThread
+isgui main ret=1 err=0000dead
+isgui worker first=0 e1=0000dead convert=1 e2=0000dead after=1 e3=0000dead convert5=1 e4=0000dead
+isgui after_peek ret=1
+isgui getdc before=0 after_getdc=1
+-- SendMessageCallbackW
+smc same_thread ret=1 err=0000dead cb_immediate=1 cb_after_pump=1 cb_hwnd_is_target=1 cb_msg=00000405 cb_data=0000abcd cb_res=00000000 log=0405,CB,0000,
+smc same_thread_null_cb ret=1 err=0000dead cb_immediate=0 cb_after_pump=0 log=0405,
+smc other_thread ret=1 err=0000dead cb_immediate=0 cb_after_pump=1 cb_hwnd_is_target=1 cb_msg=00000405 cb_data=0000abcd cb_res=00000000 log=0405,CB,
+smc other_thread_gettext ret=0 err=00000487 cb_immediate=0 cb_after_pump=0 log=
+smc pointer_msg_other_thread ret=0 err=00000487 cb_immediate=0 cb_after_pump=0 log=
+smc pointer_msg_same_thread ret=0 err=00000487 cb_immediate=0 cb_after_pump=0 log=
+smc null_hwnd ret=0 err=00000578 cb_immediate=0 cb_after_pump=0 log=
+smc bogus_hwnd ret=0 err=00000578 cb_immediate=0 cb_after_pump=0 log=
+smc broadcast ret=1 err=00000005 cb_immediate_gt0=1 cb_total_gt1=1
+-- auto rotation
+getar ret=1 err=0000dead state=00000014
+getar null ret=0 err=00000057
+getdarp initial ret=1 err=0000dead pref=00000000
+getdarp null ret=0 err=00000057
+setdarp val=00000000 ret=1 err=0000dead readback=00000000
+setdarp val=00000001 ret=1 err=0000dead readback=00000001
+setdarp val=00000002 ret=1 err=0000dead readback=00000002
+setdarp val=00000003 ret=1 err=0000dead readback=00000003
+setdarp val=00000004 ret=1 err=0000dead readback=00000004
+setdarp val=00000008 ret=1 err=0000dead readback=00000008
+setdarp val=0000000f ret=1 err=0000dead readback=0000000f
+setdarp val=00000010 ret=0 err=00000057 readback=0000000f
+setdarp val=ffffffff ret=0 err=00000057 readback=0000000f
+-- gesture / synthetic pointer
+ggi null_handle ret=0 err=00000006
+ggi bogus_handle ret=0 err=00000006
+ggi bogus_cbsize0 ret=0 err=00000057
+ggi null_out ret=0 err=00000057
+cgih null ret=0 err=0000dead
+cgih bogus ret=0 err=00000006
+cspd touch1 ok=1 err=0000dead inject0 ret=0 err=00000057 inject_wrong_type ret=0 err=00000005 inject_null_info ret=0 err=00000005
+cspd touch256 ok=1 err=0000dead inject0 ret=0 err=00000057 inject_wrong_type ret=0 err=00000005 inject_null_info ret=0 err=00000005
+cspd touch257 ok=0 err=00000057
+cspd touch0 ok=0 err=00000057
+cspd pen1 ok=1 err=0000dead inject0 ret=0 err=00000057 inject_wrong_type ret=0 err=00000005 inject_null_info ret=0 err=00000005
+cspd pen2 ok=0 err=00000057
+cspd mouse ok=0 err=00000057
+cspd touchpad ok=0 err=00000057
+cspd pointer ok=0 err=00000057
+cspd mode_indirect ok=1 err=0000dead inject0 ret=0 err=00000057 inject_wrong_type ret=0 err=00000005 inject_null_info ret=0 err=00000005
+cspd mode_none ok=1 err=0000dead inject0 ret=0 err=00000057 inject_wrong_type ret=0 err=00000005 inject_null_info ret=0 err=00000005
+cspd mode0 ok=0 err=00000057
+cspd mode4 ok=0 err=00000057
+ispi null_device ret=0 err=00000057
+ispi bogus_device ret=0 err=00000006
+-- pointer frame (no message)
+ptr no_message id_is_1=1 gpfti ret=0 err=00000057 cnt=4 gpfti_zero ret=0 err=00000057 cnt=0 gpfti_nullcnt ret=0 err=00000057 gpftih ret=0 err=00000057 ec=4 pc=4 skip ret=0 err=00000005 skip_bogus ret=0 err=00000005
+ptr no_message_bogus id_is_1=0 gpfti ret=0 err=00000057 cnt=4 gpfti_zero ret=0 err=00000057 cnt=0 gpfti_nullcnt ret=0 err=00000057 gpftih ret=0 err=00000057 ec=4 pc=4 skip ret=0 err=00000005 skip_bogus ret=0 err=00000005
+-- EvaluateProximity
+epr inside ret=1 err=0000dead score=0 ax=150 ay=125
+epr point_right_box_overlaps ret=1 err=0000dead score=26 ax=199 ay=125
+epr box_disjoint ret=1 err=0000dead score=4094 ax=220 ay=125
+epr corner ret=1 err=0000dead score=30 ax=100 ay=100
+epr below_overlap ret=1 err=0000dead score=31 ax=150 ay=149
+epr near_right ret=1 err=0000dead score=26 ax=199 ay=125
+epr near_right_2 ret=1 err=0000dead score=29 ax=199 ay=125
+epr wide_box ret=1 err=0000dead score=41 ax=199 ay=125
+epr occluded_part ret=0 err=000000a0 score=30583 ax=2004318071 ay=2004318071
+epr nonocc_empty ret=0 err=000000a0 score=30583 ax=2004318071 ay=2004318071
+epr empty_control ret=1 err=0000dead score=4095 ax=2004318071 ay=2004318071
+epr inverted_control ret=1 err=0000dead score=4094 ax=150 ay=125
+epr zero_box_inside ret=1 err=0000dead score=0 ax=150 ay=125
+epr zero_box_outside ret=1 err=0000dead score=4094 ax=205 ay=125
+epr left_overlap ret=1 err=0000dead score=25 ax=100 ay=125
+epr above_overlap ret=1 err=0000dead score=28 ax=140 ay=100
+epr diag_overlap ret=1 err=0000dead score=37 ax=199 ay=149
+epr null_rect ret=0 err=000000a0
+epr null_input ret=0 err=000000a0
+epr null_out ret=0 err=000000a0
+epp tri_inside ret=1 err=0000dead score=0 ax=150 ay=110
+epp tri_outside_near ret=1 err=0000dead score=30 ax=150 ay=149
+epp tri_disjoint ret=1 err=0000dead score=4094 ax=300 ay=300
+epp square_inside ret=1 err=0000dead score=0 ax=150 ay=125
+epp square_right ret=1 err=0000dead score=25 ax=199 ay=125
+epp square_near_right ret=1 err=0000dead score=25 ax=199 ay=125
+epp square_corner ret=1 err=0000dead score=30 ax=101 ay=101
+epp two_vertices ret=0 err=000000a0 score=30583 ax=2004318071 ay=2004318071
+epp zero_vertices ret=0 err=000000a0 score=30583 ax=2004318071 ay=2004318071
+epp null_poly ret=0 err=000000a0
+-- EndTask
+endtask default_proc found=1 ret=1 err=0000dead returned_under_1s=1 exited=1 exit_code=00000005 window_alive=0
+endtask ignores_close_noforce found=1 ret=1 err=0000dead returned_under_1s=0 exited=1 exit_code=00000007 window_alive=0
+endtask ignores_close_force found=1 ret=1 err=0000dead returned_under_1s=1 exited=1 exit_code=00000000 window_alive=0
+endtask shutdown_true found=1 ret=1 err=0000dead returned_under_1s=1 exited=1 exit_code=00000005 window_alive=0
+endtask null ret=0 err=00000006
+endtask bogus ret=0 err=00000006
+-- comdlg32
+sizes CHOOSEFONTW=104 FINDREPLACEW=80 PRINTDLGW=120
+cf size0 flags_in=00000001 ret=0 cderr=00000001 flags_out=00000001 pointsize=77 fonttype=00001111 rgb=00123456 lfh=-16 face="Arial" weight=0 charset=0
+cf size_plus4 flags_in=00000001 ret=0 cderr=00000001 flags_out=00000001 pointsize=77 fonttype=00001111 rgb=00123456 lfh=-16 face="Arial" weight=0 charset=0
+cf hook_null flags_in=00000009 ret=0 cderr=0000000b flags_out=00000009 pointsize=77 fonttype=00001111 rgb=00123456 lfh=-16 face="Arial" weight=0 charset=0
+cf template_no_inst flags_in=00000011 ret=0 cderr=00000006 flags_out=00000011 pointsize=77 fonttype=00001111 rgb=00123456 lfh=-16 face="Arial" weight=0 charset=0
+cf templatehandle_no_inst flags_in=00000021 ret=0 cderr=00000008 flags_out=00000021 pointsize=77 fonttype=00001111 rgb=00123456 lfh=-16 face="Arial" weight=0 charset=0
+cf limitsize_max_lt_min flags_in=00002009 ret=0 cderr=00002002 flags_out=00002009 pointsize=77 fonttype=00001111 rgb=00123456 lfh=-16 face="Arial" weight=0 charset=0
+cf null_logfont_init flags_in=00000049 ret=0 cderr=00000000 flags_out=00000049 pointsize=77 fonttype=00001111 rgb=00123456
+cf cancel flags_in=00000049 ret=0 cderr=00000000 flags_out=00000049 pointsize=77 fonttype=00001111 rgb=00123456 lfh=-16 face="Arial" weight=0 charset=0
+cf ok_init flags_in=00000049 ret=1 cderr=00000000 flags_out=00000049 pointsize=120 fonttype=00006104 rgb=00123456 lfh=-16 face="Arial" weight=700 charset=0
+cf ok_init_effects flags_in=00000149 ret=1 cderr=00000000 flags_out=00000149 pointsize=120 fonttype=00006104 rgb=00123456 lfh=-16 face="Arial" weight=700 charset=0
+cf ok_noinit flags_in=00000009 ret=1 cderr=00000000 flags_out=00080009 pointsize=100 fonttype=00000400 rgb=00123456 lfh=-13 face="" weight=400 charset=0
+cf printerfonts_no_dc flags_in=0000000a ret=0 cderr=00000000 flags_out=0000000a pointsize=77 fonttype=00001111 rgb=00123456 lfh=-13 face="" weight=400 charset=0
+cf both_no_dc flags_in=0000000b ret=0 cderr=00000000 flags_out=0000000b pointsize=77 fonttype=00001111 rgb=00123456 lfh=-13 face="" weight=400 charset=0
+cf null_struct ret=0 cderr=00000002
+ft size0 hwnd=0 cderr=00000001 lasterr=00000057 log=
+ft no_owner hwnd=0 cderr=0000ffff lasterr=80004005 log=
+ft bogus_owner hwnd=0 cderr=0000ffff lasterr=80004005 log=
+ft findlen_zero hwnd=0 cderr=00004001 lasterr=0000007a log=
+ft null_find hwnd=0 cderr=00004001 lasterr=0000007a log=
+ft hook_null hwnd=0 cderr=0000000b lasterr=00000057 log=
+ft template_no_inst hwnd=0 cderr=00000006 lasterr=00000714 log=
+ft ok hwnd=1 cderr=00000000 lasterr=00000000 class="#32770" visible=1 owner_is_main=1 style=94c800c4 edt1="needle" has_edt2=0 has_chx1=1 has_chx2=1 has_rad1=1 has_rad2=1 down_checked=1 matchcase_checked=1 has_psh1=0 has_psh2=0 has_help=1 flags_after_findnext=0000000d flags_after_cancel=00000045 alive_after_cancel=0 log=c07c,c07c,0046,0047,0086,0006,0281,0282,0282,0282,0007,
+ft ok_hook hwnd=1 cderr=00000000 lasterr=00000000 class="#32770" visible=0 owner_is_main=1 style=84c800c4 edt1="needle" has_edt2=0 has_chx1=1 has_chx2=1 has_rad1=1 has_rad2=1 down_checked=0 matchcase_checked=0 has_psh1=0 has_psh2=0 has_help=1 flags_after_findnext=00000108 flags_after_cancel=00000140 alive_after_cancel=0 log=INITDLG,c07c,c07c,
+ft hide_all hwnd=1 cderr=00000000 lasterr=00000000 class="#32770" visible=1 owner_is_main=1 style=94c800c4 edt1="needle" has_edt2=0 has_chx1=1 has_chx2=1 has_rad1=1 has_rad2=1 down_checked=0 matchcase_checked=0 has_psh1=0 has_psh2=0 has_help=1 flags_after_findnext=0001c088 flags_after_cancel=0001c0c0 alive_after_cancel=0 log=c07c,c07c,0046,0047,0086,0006,0281,0282,0282,0282,0007,
+ft findlen_1 hwnd=1 cderr=00000000 lasterr=00000000 class="#32770" visible=1 owner_is_main=1 style=94c800c4 edt1="needle" has_edt2=0 has_chx1=1 has_chx2=1 has_rad1=1 has_rad2=1 down_checked=0 matchcase_checked=0 has_psh1=0 has_psh2=0 has_help=1 flags_after_findnext=00000008 flags_after_cancel=00000040 alive_after_cancel=0 log=c07c,c07c,0046,0047,0086,0006,0281,0282,0282,0282,0007,
+rt rt_ok hwnd=1 cderr=00000000 lasterr=00000000 class="#32770" visible=1 owner_is_main=1 style=94c800c4 edt1="needle" has_edt2=1 has_chx1=1 has_chx2=1 has_rad1=0 has_rad2=0 down_checked=0 matchcase_checked=0 has_psh1=1 has_psh2=1 has_help=1 flags_after_findnext=00000009 flags_after_cancel=00000041 alive_after_cancel=0 log=c07c,c07c,0046,0047,0086,0006,0281,0282,0282,0282,0007,
+rt rt_replacelen_zero hwnd=1 cderr=00000000 lasterr=00000000 class="#32770" visible=1 owner_is_main=1 style=94c800c4 edt1="needle" has_edt2=1 has_chx1=1 has_chx2=1 has_rad1=0 has_rad2=0 down_checked=0 matchcase_checked=0 has_psh1=1 has_psh2=1 has_help=1 flags_after_findnext=00000009 flags_after_cancel=00000041 alive_after_cancel=0 log=c07c,c07c,0046,0047,0086,0006,0281,0282,0282,0282,0007,
+ft null_struct hwnd=0 cderr=00000002
+pd size0 flags_in=00000400 ret=0 cderr=00000001 flags_out=00000400 devmode=0 devnames=0 hdc=0 copies=1
+pd returndefault flags_in=00000400 ret=1 cderr=00000000 flags_out=00000400 devmode=1 devnames=1 hdc=0 copies=1 dn_driver_off=4 dn_device_off=13 dn_output_off=36 dn_default=00000001 dm_size=220 dm_fields_nonzero=00000001
+pd returndefault_dc flags_in=00000500 ret=1 cderr=00000000 flags_out=00000500 devmode=1 devnames=1 hdc=1 copies=1 dn_driver_off=4 dn_device_off=13 dn_output_off=36 dn_default=00000001 dm_size=220 dm_fields_nonzero=00000001
+pd returndefault_ic flags_in=00000600 ret=1 cderr=00000000 flags_out=00000600 devmode=1 devnames=1 hdc=1 copies=1 dn_driver_off=4 dn_device_off=13 dn_output_off=36 dn_default=00000001 dm_size=220 dm_fields_nonzero=00000001
+pd returndefault_with_devmode flags_in=00000400 ret=0 cderr=00001003 flags_out=00000400 devmode=1 devnames=0 hdc=0 copies=1 dm_size=0 dm_fields_nonzero=00000000
+pd hook_null flags_in=00001000 ret=0 cderr=0000000b flags_out=00001000 devmode=0 devnames=0 hdc=0 copies=1
+pd template_no_inst flags_in=00004000 ret=0 cderr=00000003 flags_out=00004000 devmode=0 devnames=0 hdc=0 copies=1
+pd cancel_hook flags_in=00001000 ret=0 cderr=00000000 flags_out=00001000 devmode=0 devnames=0 hdc=0 copies=1
+pd setup_hook_null flags_in=00002040 ret=0 cderr=0000000b flags_out=00002040 devmode=0 devnames=0 hdc=0 copies=1
+pd null_struct ret=0 cderr=00000002
+-- pointer frame (in message)
+ptr reported n=0
+== done

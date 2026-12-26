@@ -61,11 +61,11 @@ protected:
 };
 
 // ============================================================================
-// Decode Tests — ADC
+// Decode Tests -- ADC
 // ============================================================================
 
 TEST(IncDecAdcDecoder, AdcRm8R8) {
-    // 10 D8 — ADC AL, BL
+    // 10 D8 -- ADC AL, BL
     auto inst = decode({0x10, 0xD8});
     EXPECT_EQ(inst.opcode, Opcode::ADC_RM8_R8);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg8);
@@ -75,7 +75,7 @@ TEST(IncDecAdcDecoder, AdcRm8R8) {
 }
 
 TEST(IncDecAdcDecoder, AdcRm32R32) {
-    // 11 C8 — ADC EAX, ECX
+    // 11 C8 -- ADC EAX, ECX
     auto inst = decode({0x11, 0xC8});
     EXPECT_EQ(inst.opcode, Opcode::ADC_RM32_R32);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg32);
@@ -85,7 +85,7 @@ TEST(IncDecAdcDecoder, AdcRm32R32) {
 }
 
 TEST(IncDecAdcDecoder, AdcR32Rm32) {
-    // 13 C1 — ADC EAX, ECX
+    // 13 C1 -- ADC EAX, ECX
     auto inst = decode({0x13, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::ADC_R32_RM32);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg32);
@@ -95,7 +95,7 @@ TEST(IncDecAdcDecoder, AdcR32Rm32) {
 }
 
 TEST(IncDecAdcDecoder, AdcAlImm8) {
-    // 14 05 — ADC AL, 5
+    // 14 05 -- ADC AL, 5
     auto inst = decode({0x14, 0x05});
     EXPECT_EQ(inst.opcode, Opcode::ADC_AL_IMM8);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg8);
@@ -104,7 +104,7 @@ TEST(IncDecAdcDecoder, AdcAlImm8) {
 }
 
 TEST(IncDecAdcDecoder, AdcEaxImm32) {
-    // 15 78 56 34 12 — ADC EAX, 0x12345678
+    // 15 78 56 34 12 -- ADC EAX, 0x12345678
     auto inst = decode({0x15, 0x78, 0x56, 0x34, 0x12});
     EXPECT_EQ(inst.opcode, Opcode::ADC_EAX_IMM32);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg32);
@@ -112,18 +112,18 @@ TEST(IncDecAdcDecoder, AdcEaxImm32) {
 }
 
 TEST(IncDecAdcDecoder, AdcRaxImm32) {
-    // 48 15 78 56 34 12 — ADC RAX, 0x12345678
+    // 48 15 78 56 34 12 -- ADC RAX, 0x12345678
     auto inst = decode({0x48, 0x15, 0x78, 0x56, 0x34, 0x12});
     EXPECT_EQ(inst.opcode, Opcode::ADC_RAX_IMM32);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg64);
 }
 
 // ============================================================================
-// Decode Tests — SBB
+// Decode Tests -- SBB
 // ============================================================================
 
 TEST(IncDecAdcDecoder, SbbRm32R32) {
-    // 19 C8 — SBB EAX, ECX
+    // 19 C8 -- SBB EAX, ECX
     auto inst = decode({0x19, 0xC8});
     EXPECT_EQ(inst.opcode, Opcode::SBB_RM32_R32);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg32);
@@ -131,7 +131,7 @@ TEST(IncDecAdcDecoder, SbbRm32R32) {
 }
 
 TEST(IncDecAdcDecoder, SbbR32Rm32) {
-    // 1B C1 — SBB EAX, ECX
+    // 1B C1 -- SBB EAX, ECX
     auto inst = decode({0x1B, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::SBB_R32_RM32);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg32);
@@ -141,21 +141,21 @@ TEST(IncDecAdcDecoder, SbbR32Rm32) {
 }
 
 TEST(IncDecAdcDecoder, SbbAlImm8) {
-    // 1C 03 — SBB AL, 3
+    // 1C 03 -- SBB AL, 3
     auto inst = decode({0x1C, 0x03});
     EXPECT_EQ(inst.opcode, Opcode::SBB_AL_IMM8);
     EXPECT_EQ(inst.operands[1].imm, 3);
 }
 
 TEST(IncDecAdcDecoder, SbbEaxImm32) {
-    // 1D 10 00 00 00 — SBB EAX, 0x10
+    // 1D 10 00 00 00 -- SBB EAX, 0x10
     auto inst = decode({0x1D, 0x10, 0x00, 0x00, 0x00});
     EXPECT_EQ(inst.opcode, Opcode::SBB_EAX_IMM32);
     EXPECT_EQ(inst.operands[1].imm, 0x10);
 }
 
 TEST(IncDecAdcDecoder, SbbRaxImm32) {
-    // 48 1D 78 56 34 12 — SBB RAX, 0x12345678
+    // 48 1D 78 56 34 12 -- SBB RAX, 0x12345678
     auto inst = decode({0x48, 0x1D, 0x78, 0x56, 0x34, 0x12});
     EXPECT_EQ(inst.opcode, Opcode::SBB_RAX_IMM32);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg64);
@@ -163,7 +163,7 @@ TEST(IncDecAdcDecoder, SbbRaxImm32) {
 }
 
 TEST(IncDecAdcDecoder, SbbRm64Imm32) {
-    // 48 81 D9 EF BE AD 0E — SBB RCX, imm32
+    // 48 81 D9 EF BE AD 0E -- SBB RCX, imm32
     auto inst = decode({0x48, 0x81, 0xD9, 0xEF, 0xBE, 0xAD, 0x0E});
     EXPECT_EQ(inst.opcode, Opcode::SBB_RM64_IMM32);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg64);
@@ -171,11 +171,11 @@ TEST(IncDecAdcDecoder, SbbRm64Imm32) {
 }
 
 // ============================================================================
-// Decode Tests — Group 4 (FE)
+// Decode Tests -- Group 4 (FE)
 // ============================================================================
 
 TEST(IncDecAdcDecoder, Group4_IncRm8) {
-    // FE C1 — INC CL
+    // FE C1 -- INC CL
     auto inst = decode({0xFE, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::INC_RM8);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg8);
@@ -183,7 +183,7 @@ TEST(IncDecAdcDecoder, Group4_IncRm8) {
 }
 
 TEST(IncDecAdcDecoder, Group4_DecRm8) {
-    // FE C9 — DEC CL
+    // FE C9 -- DEC CL
     auto inst = decode({0xFE, 0xC9});
     EXPECT_EQ(inst.opcode, Opcode::DEC_RM8);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg8);
@@ -191,11 +191,11 @@ TEST(IncDecAdcDecoder, Group4_DecRm8) {
 }
 
 // ============================================================================
-// Decode Tests — Group 5 (FF) INC/DEC
+// Decode Tests -- Group 5 (FF) INC/DEC
 // ============================================================================
 
 TEST(IncDecAdcDecoder, Group5_IncRm32) {
-    // FF C1 — INC ECX
+    // FF C1 -- INC ECX
     auto inst = decode({0xFF, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::INC_RM32);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg32);
@@ -203,7 +203,7 @@ TEST(IncDecAdcDecoder, Group5_IncRm32) {
 }
 
 TEST(IncDecAdcDecoder, Group5_IncRm64) {
-    // 48 FF C1 — INC RCX
+    // 48 FF C1 -- INC RCX
     auto inst = decode({0x48, 0xFF, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::INC_RM64);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg64);
@@ -211,7 +211,7 @@ TEST(IncDecAdcDecoder, Group5_IncRm64) {
 }
 
 TEST(IncDecAdcDecoder, Group5_DecRm32) {
-    // FF C9 — DEC ECX
+    // FF C9 -- DEC ECX
     auto inst = decode({0xFF, 0xC9});
     EXPECT_EQ(inst.opcode, Opcode::DEC_RM32);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg32);
@@ -219,7 +219,7 @@ TEST(IncDecAdcDecoder, Group5_DecRm32) {
 }
 
 TEST(IncDecAdcDecoder, Group5_DecRm64) {
-    // 48 FF C9 — DEC RCX
+    // 48 FF C9 -- DEC RCX
     auto inst = decode({0x48, 0xFF, 0xC9});
     EXPECT_EQ(inst.opcode, Opcode::DEC_RM64);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg64);
@@ -231,7 +231,7 @@ TEST(IncDecAdcDecoder, Group5_DecRm64) {
 // ============================================================================
 
 TEST(IncDecAdcDecoder, Group1_AdcRm32Imm8) {
-    // 83 D0 05 — ADC EAX, 5  (/2)
+    // 83 D0 05 -- ADC EAX, 5  (/2)
     auto inst = decode({0x83, 0xD0, 0x05});
     EXPECT_EQ(inst.opcode, Opcode::ADC_RM32_IMM8);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg32);
@@ -240,7 +240,7 @@ TEST(IncDecAdcDecoder, Group1_AdcRm32Imm8) {
 }
 
 TEST(IncDecAdcDecoder, Group1_SbbRm64Imm8) {
-    // 48 83 D8 03 — SBB RAX, 3  (/3)
+    // 48 83 D8 03 -- SBB RAX, 3  (/3)
     auto inst = decode({0x48, 0x83, 0xD8, 0x03});
     EXPECT_EQ(inst.opcode, Opcode::SBB_RM64_IMM8);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg64);
@@ -249,11 +249,11 @@ TEST(IncDecAdcDecoder, Group1_SbbRm64Imm8) {
 }
 
 // ============================================================================
-// Interpreter Tests — INC
+// Interpreter Tests -- INC
 // ============================================================================
 
 TEST_F(IncDecAdcTest, IncEcx_BasicValue) {
-    // FF C1 — INC ECX
+    // FF C1 -- INC ECX
     m_cpu->gpr.set32(1, 5);  // ECX = 5
     m_cpu->flags.set_cf(true);  // CF should be preserved
 
@@ -268,7 +268,7 @@ TEST_F(IncDecAdcTest, IncEcx_BasicValue) {
 }
 
 TEST_F(IncDecAdcTest, IncRm8_Reg) {
-    // FE C1 — INC CL
+    // FE C1 -- INC CL
     m_cpu->gpr.set8l(1, 0x7F);  // CL = 127
 
     u8 code[] = { 0xFE, 0xC1 };
@@ -281,7 +281,7 @@ TEST_F(IncDecAdcTest, IncRm8_Reg) {
 }
 
 TEST_F(IncDecAdcTest, IncOverflow32_SetsZero) {
-    // FF C1 — INC ECX  with ECX = 0xFFFFFFFF
+    // FF C1 -- INC ECX  with ECX = 0xFFFFFFFF
     m_cpu->gpr.set32(1, 0xFFFFFFFF);
     m_cpu->flags.set_cf(false);  // Original CF=0
 
@@ -308,11 +308,11 @@ TEST_F(IncDecAdcTest, AdcHighBytePropagatesLowByteCarry) {
 }
 
 // ============================================================================
-// Interpreter Tests — DEC
+// Interpreter Tests -- DEC
 // ============================================================================
 
 TEST_F(IncDecAdcTest, DecEcx_ToZero) {
-    // FF C9 — DEC ECX
+    // FF C9 -- DEC ECX
     m_cpu->gpr.set32(1, 1);  // ECX = 1
 
     u8 code[] = { 0xFF, 0xC9 };
@@ -325,7 +325,7 @@ TEST_F(IncDecAdcTest, DecEcx_ToZero) {
 }
 
 TEST_F(IncDecAdcTest, DecZero_Wraps) {
-    // FF C9 — DEC ECX with ECX = 0
+    // FF C9 -- DEC ECX with ECX = 0
     m_cpu->gpr.set32(1, 0);
 
     u8 code[] = { 0xFF, 0xC9 };
@@ -338,11 +338,11 @@ TEST_F(IncDecAdcTest, DecZero_Wraps) {
 }
 
 // ============================================================================
-// Interpreter Tests — NEG
+// Interpreter Tests -- NEG
 // ============================================================================
 
 TEST_F(IncDecAdcTest, NegEcx_Positive) {
-    // F7 D9 — NEG ECX
+    // F7 D9 -- NEG ECX
     m_cpu->gpr.set32(1, 5);
 
     u8 code[] = { 0xF7, 0xD9 };
@@ -355,7 +355,7 @@ TEST_F(IncDecAdcTest, NegEcx_Positive) {
 }
 
 TEST_F(IncDecAdcTest, NegZero) {
-    // F7 D9 — NEG ECX with ECX = 0
+    // F7 D9 -- NEG ECX with ECX = 0
     m_cpu->gpr.set32(1, 0);
 
     u8 code[] = { 0xF7, 0xD9 };
@@ -368,7 +368,7 @@ TEST_F(IncDecAdcTest, NegZero) {
 }
 
 TEST_F(IncDecAdcTest, NegMinSigned_Overflow) {
-    // F7 D9 — NEG ECX with ECX = 0x80000000
+    // F7 D9 -- NEG ECX with ECX = 0x80000000
     m_cpu->gpr.set32(1, 0x80000000u);
 
     u8 code[] = { 0xF7, 0xD9 };
@@ -381,11 +381,11 @@ TEST_F(IncDecAdcTest, NegMinSigned_Overflow) {
 }
 
 // ============================================================================
-// Interpreter Tests — ADC
+// Interpreter Tests -- ADC
 // ============================================================================
 
 TEST_F(IncDecAdcTest, AdcNoCf_BehavesLikeAdd) {
-    // 13 C1 — ADC EAX, ECX (r, r/m form)
+    // 13 C1 -- ADC EAX, ECX (r, r/m form)
     m_cpu->gpr.set32(0, 100);  // EAX
     m_cpu->gpr.set32(1, 50);   // ECX
     m_cpu->flags.set_cf(false);
@@ -400,7 +400,7 @@ TEST_F(IncDecAdcTest, AdcNoCf_BehavesLikeAdd) {
 }
 
 TEST_F(IncDecAdcTest, AdcWithCf_AddsExtra1) {
-    // 13 C1 — ADC EAX, ECX with CF=1
+    // 13 C1 -- ADC EAX, ECX with CF=1
     m_cpu->gpr.set32(0, 100);  // EAX
     m_cpu->gpr.set32(1, 50);   // ECX
     m_cpu->flags.set_cf(true);
@@ -414,7 +414,7 @@ TEST_F(IncDecAdcTest, AdcWithCf_AddsExtra1) {
 }
 
 TEST_F(IncDecAdcTest, AdcAlImm8) {
-    // 14 05 — ADC AL, 5
+    // 14 05 -- ADC AL, 5
     m_cpu->gpr.set8l(0, 10);  // AL = 10
     m_cpu->flags.set_cf(false);
 
@@ -426,7 +426,7 @@ TEST_F(IncDecAdcTest, AdcAlImm8) {
 }
 
 TEST_F(IncDecAdcTest, AdcAlImm8_WithCf) {
-    // 14 05 — ADC AL, 5 with CF=1
+    // 14 05 -- ADC AL, 5 with CF=1
     m_cpu->gpr.set8l(0, 10);
     m_cpu->flags.set_cf(true);
 
@@ -438,7 +438,7 @@ TEST_F(IncDecAdcTest, AdcAlImm8_WithCf) {
 }
 
 TEST_F(IncDecAdcTest, AdcCfOutputOnOverflow) {
-    // 13 C1 — ADC EAX, ECX where result overflows 32 bits
+    // 13 C1 -- ADC EAX, ECX where result overflows 32 bits
     m_cpu->gpr.set32(0, 0xFFFFFFFFu);
     m_cpu->gpr.set32(1, 0);
     m_cpu->flags.set_cf(true);  // +1 from carry
@@ -453,11 +453,11 @@ TEST_F(IncDecAdcTest, AdcCfOutputOnOverflow) {
 }
 
 // ============================================================================
-// Interpreter Tests — SBB
+// Interpreter Tests -- SBB
 // ============================================================================
 
 TEST_F(IncDecAdcTest, SbbNoCf_BehavesLikeSub) {
-    // 1B C1 — SBB EAX, ECX
+    // 1B C1 -- SBB EAX, ECX
     m_cpu->gpr.set32(0, 100);
     m_cpu->gpr.set32(1, 30);
     m_cpu->flags.set_cf(false);
@@ -471,7 +471,7 @@ TEST_F(IncDecAdcTest, SbbNoCf_BehavesLikeSub) {
 }
 
 TEST_F(IncDecAdcTest, SbbWithCf_SubtractsExtra1) {
-    // 1B C1 — SBB EAX, ECX with CF=1
+    // 1B C1 -- SBB EAX, ECX with CF=1
     m_cpu->gpr.set32(0, 100);
     m_cpu->gpr.set32(1, 30);
     m_cpu->flags.set_cf(true);
@@ -485,7 +485,7 @@ TEST_F(IncDecAdcTest, SbbWithCf_SubtractsExtra1) {
 }
 
 TEST_F(IncDecAdcTest, SbbSetsBorrowCf) {
-    // 1B C1 — SBB EAX, ECX where a < b + cf
+    // 1B C1 -- SBB EAX, ECX where a < b + cf
     m_cpu->gpr.set32(0, 10);
     m_cpu->gpr.set32(1, 10);
     m_cpu->flags.set_cf(true);  // borrow in

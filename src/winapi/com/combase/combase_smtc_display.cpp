@@ -5,7 +5,7 @@
 #include "winapi/com/combase/combase.hpp"
 #include "winapi/com/combase/combase_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline combase {
 
 // ---------------------------------------------------------------------------
 // SystemMediaTransportControlsDisplayUpdater / MusicDisplayProperties
@@ -14,7 +14,7 @@ namespace vitreo::winapi {
 // Update() to publish it. Vitreo forwards that to the host now-playing surface
 // so the Mac shows what the guest is playing, and ClearAll() withdraws it.
 //
-// Vtable order is MIDL declaration order. Note ClearAll comes BEFORE Update —
+// Vtable order is MIDL declaration order. Note ClearAll comes BEFORE Update --
 // the reference docs list members alphabetically and would invert them.
 // ---------------------------------------------------------------------------
 namespace {
@@ -258,4 +258,4 @@ u32 CombaseManager::music_put_string(Marshaler& m, u32 field) {
     return S_OK;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::combase

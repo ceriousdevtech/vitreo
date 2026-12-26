@@ -3,7 +3,7 @@
 /// @brief The database area's MSIHANDLE objects (database, view, summary
 /// information) and the record / error-record helpers the other areas use.
 ///
-/// Records are `msi::Record` (msi_core.hpp) in the HandleTable. A record a
+/// Records are `msi::Record` (msi_core.hpp) in the MsiHandleTable. A record a
 /// view fetched carries a row cookie in field 0 (Windows reports a non-null
 /// integer there; MsiViewModify identifies the fetched row by it, so Learn
 /// warns not to change field 0 before UPDATE/DELETE).
@@ -21,9 +21,9 @@
 #include <unordered_map>
 #include <vector>
 
-namespace vitreo::winapi { class MsiManager; }
+namespace vitreo::winapi::inline msi { class MsiManager; }
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 /// MSIDBOPEN_* (MsiQuery.h); PATCHFILE is 32/sizeof(TCHAR): 16 for W, 32 for A.
 enum : u32 {

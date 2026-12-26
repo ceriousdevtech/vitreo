@@ -1,0 +1,7 @@
+#stdout 15
+before
+after
+
+#stderr 0
+
+#exit 0

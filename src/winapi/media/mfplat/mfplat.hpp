@@ -3,7 +3,7 @@
 #include "winapi/core/thunk_registry.hpp"
 #include "winapi/media/mfplat/mf_attributes.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline mfplat {
 
 /// Media Foundation platform exports (mfplat.dll). The platform starts up and
 /// its attribute objects are real (MfPlatManager); transform enumeration
@@ -14,7 +14,7 @@ DllExports create_mfplat_thunks(MfPlatManager& mgr);
 /// mf.dll, mfreadwrite.dll, evr.dll, dxva2.dll: every import-library export
 /// resolves; the pipeline objects they create do not exist here, so each
 /// fails with the documented HRESULT and a one-time UNIMPLEMENTED line.
-DllExports create_mf_thunks();
+DllExports create_mf_thunks(MfPlatManager* mgr = nullptr);
 DllExports create_mfreadwrite_thunks();
 DllExports create_evr_thunks();
 DllExports create_dxva2_thunks();
@@ -25,4 +25,4 @@ DllExports create_dxva2_thunks();
 /// state MFTEnumEx reports (no decoders).
 DllExports create_msmpeg2vdec_thunks();
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::mfplat

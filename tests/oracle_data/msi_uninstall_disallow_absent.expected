@@ -1,0 +1,10 @@
+# Windows 11 /l*v of 'msiexec /x' of a per-user WiX package (Audacity 4.0.2 x64 MSI) whose only feature,
+# ProductFeature, has Feature.Attributes 16 (msidbFeatureAttributesUIDisallowAbsent); installed then removed /qn.
+# State lines logged as InstallValidate starts (first component lines; all 516 components read Local/Absent/Absent,
+# except Windows' own __*65 helper components: Installed Null).
+Feature: ProductFeature; Installed: Local;   Request: Absent;   Action: Absent
+Component: RegisterTypes; Installed: Local;   Request: Absent;   Action: Absent
+Component: ApplicationShortcuts; Installed: Local;   Request: Absent;   Action: Absent
+Component: ApplicationDesktopShortcut; Installed: Local;   Request: Absent;   Action: Absent
+Component: CM_CP_bin.Audacity4.exe; Installed: Local;   Request: Absent;   Action: Absent
+Component: CM_CP_bin.concrt140.dll; Installed: Local;   Request: Absent;   Action: Absent

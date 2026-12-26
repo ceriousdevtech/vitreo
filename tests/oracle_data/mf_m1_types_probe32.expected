@@ -1,0 +1,1702 @@
+== Environment
+probe: mf_m1_types_probe
+bits: 32
+os: 10.0.26200
+session: ssh
+com: MTA
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+bits: sizeof(MPEG1VIDEOINFO)=104 sizeof(MPEG2VIDEOINFO)=136 sizeof(HEAACWAVEINFO)=30
+== WAVEFORMATEX conversions
+wfx PCM 8k/1/8 init -> 00000000
+wfx PCM 8k/1/8 count=9
+wfx PCM 8k/1/8 MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=8000
+wfx PCM 8k/1/8 MF_MT_AUDIO_BLOCK_ALIGNMENT u32=1
+wfx PCM 8k/1/8 MF_MT_AUDIO_NUM_CHANNELS u32=1
+wfx PCM 8k/1/8 MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+wfx PCM 8k/1/8 MF_MT_AUDIO_SAMPLES_PER_SECOND u32=8000
+wfx PCM 8k/1/8 MF_MT_AUDIO_PREFER_WAVEFORMATEX u32=1
+wfx PCM 8k/1/8 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+wfx PCM 8k/1/8 MF_MT_AUDIO_BITS_PER_SAMPLE u32=8
+wfx PCM 8k/1/8 MF_MT_SUBTYPE guid=MFAudioFormat_PCM
+wfx PCM 8k/1/8 back flags=0 -> 00000000 cb=18
+wfx PCM 8k/1/8 back flags=0 bytes: 01 00 01 00 40 1f 00 00 40 1f 00 00 01 00 08 00 00 00
+wfx PCM 8k/1/8 back flags=1 -> 00000000 cb=40
+wfx PCM 8k/1/8 back flags=1 bytes: fe ff 01 00 40 1f 00 00 40 1f 00 00 01 00 08 00 16 00 08 00 04 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+wfx PCM 8k/1/8 back flags=2 -> 00000000 cb=18
+wfx PCM 8k/1/8 back flags=2 bytes: 01 00 01 00 40 1f 00 00 40 1f 00 00 01 00 08 00 00 00
+wfx PCM 8k/6/16 plain init -> 00000000
+wfx PCM 8k/6/16 plain count=9
+wfx PCM 8k/6/16 plain MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=96000
+wfx PCM 8k/6/16 plain MF_MT_AUDIO_BLOCK_ALIGNMENT u32=12
+wfx PCM 8k/6/16 plain MF_MT_AUDIO_NUM_CHANNELS u32=6
+wfx PCM 8k/6/16 plain MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+wfx PCM 8k/6/16 plain MF_MT_AUDIO_SAMPLES_PER_SECOND u32=8000
+wfx PCM 8k/6/16 plain MF_MT_AUDIO_PREFER_WAVEFORMATEX u32=1
+wfx PCM 8k/6/16 plain MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+wfx PCM 8k/6/16 plain MF_MT_AUDIO_BITS_PER_SAMPLE u32=16
+wfx PCM 8k/6/16 plain MF_MT_SUBTYPE guid=MFAudioFormat_PCM
+wfx PCM 8k/6/16 plain back flags=0 -> 00000000 cb=18
+wfx PCM 8k/6/16 plain back flags=0 bytes: 01 00 06 00 40 1f 00 00 00 77 01 00 0c 00 10 00 00 00
+wfx PCM 8k/6/16 plain back flags=1 -> 00000000 cb=40
+wfx PCM 8k/6/16 plain back flags=1 bytes: fe ff 06 00 40 1f 00 00 00 77 01 00 0c 00 10 00 16 00 10 00 3f 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+wfx PCM 8k/6/16 plain back flags=2 -> 00000000 cb=18
+wfx PCM 8k/6/16 plain back flags=2 bytes: 01 00 06 00 40 1f 00 00 00 77 01 00 0c 00 10 00 00 00
+wfx PCM 8k/2/24 plain init -> 00000000
+wfx PCM 8k/2/24 plain count=9
+wfx PCM 8k/2/24 plain MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=48000
+wfx PCM 8k/2/24 plain MF_MT_AUDIO_BLOCK_ALIGNMENT u32=6
+wfx PCM 8k/2/24 plain MF_MT_AUDIO_NUM_CHANNELS u32=2
+wfx PCM 8k/2/24 plain MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+wfx PCM 8k/2/24 plain MF_MT_AUDIO_SAMPLES_PER_SECOND u32=8000
+wfx PCM 8k/2/24 plain MF_MT_AUDIO_PREFER_WAVEFORMATEX u32=1
+wfx PCM 8k/2/24 plain MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+wfx PCM 8k/2/24 plain MF_MT_AUDIO_BITS_PER_SAMPLE u32=24
+wfx PCM 8k/2/24 plain MF_MT_SUBTYPE guid=MFAudioFormat_PCM
+wfx PCM 8k/2/24 plain back flags=0 -> 00000000 cb=18
+wfx PCM 8k/2/24 plain back flags=0 bytes: 01 00 02 00 40 1f 00 00 80 bb 00 00 06 00 18 00 00 00
+wfx PCM 8k/2/24 plain back flags=1 -> 00000000 cb=40
+wfx PCM 8k/2/24 plain back flags=1 bytes: fe ff 02 00 40 1f 00 00 80 bb 00 00 06 00 18 00 16 00 18 00 03 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+wfx PCM 8k/2/24 plain back flags=2 -> 00000000 cb=18
+wfx PCM 8k/2/24 plain back flags=2 bytes: 01 00 02 00 40 1f 00 00 80 bb 00 00 06 00 18 00 00 00
+wfx PCM 8k/2/32 plain init -> 00000000
+wfx PCM 8k/2/32 plain count=9
+wfx PCM 8k/2/32 plain MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=64000
+wfx PCM 8k/2/32 plain MF_MT_AUDIO_BLOCK_ALIGNMENT u32=8
+wfx PCM 8k/2/32 plain MF_MT_AUDIO_NUM_CHANNELS u32=2
+wfx PCM 8k/2/32 plain MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+wfx PCM 8k/2/32 plain MF_MT_AUDIO_SAMPLES_PER_SECOND u32=8000
+wfx PCM 8k/2/32 plain MF_MT_AUDIO_PREFER_WAVEFORMATEX u32=1
+wfx PCM 8k/2/32 plain MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+wfx PCM 8k/2/32 plain MF_MT_AUDIO_BITS_PER_SAMPLE u32=32
+wfx PCM 8k/2/32 plain MF_MT_SUBTYPE guid=MFAudioFormat_PCM
+wfx PCM 8k/2/32 plain back flags=0 -> 00000000 cb=18
+wfx PCM 8k/2/32 plain back flags=0 bytes: 01 00 02 00 40 1f 00 00 00 fa 00 00 08 00 20 00 00 00
+wfx PCM 8k/2/32 plain back flags=1 -> 00000000 cb=40
+wfx PCM 8k/2/32 plain back flags=1 bytes: fe ff 02 00 40 1f 00 00 00 fa 00 00 08 00 20 00 16 00 20 00 03 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+wfx PCM 8k/2/32 plain back flags=2 -> 00000000 cb=18
+wfx PCM 8k/2/32 plain back flags=2 bytes: 01 00 02 00 40 1f 00 00 00 fa 00 00 08 00 20 00 00 00
+wfx FLOAT 8k/2/64 plain init -> 00000000
+wfx FLOAT 8k/2/64 plain count=9
+wfx FLOAT 8k/2/64 plain MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=128000
+wfx FLOAT 8k/2/64 plain MF_MT_AUDIO_BLOCK_ALIGNMENT u32=16
+wfx FLOAT 8k/2/64 plain MF_MT_AUDIO_NUM_CHANNELS u32=2
+wfx FLOAT 8k/2/64 plain MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+wfx FLOAT 8k/2/64 plain MF_MT_AUDIO_SAMPLES_PER_SECOND u32=8000
+wfx FLOAT 8k/2/64 plain MF_MT_AUDIO_PREFER_WAVEFORMATEX u32=1
+wfx FLOAT 8k/2/64 plain MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+wfx FLOAT 8k/2/64 plain MF_MT_AUDIO_BITS_PER_SAMPLE u32=64
+wfx FLOAT 8k/2/64 plain MF_MT_SUBTYPE guid=MFAudioFormat_Float
+wfx FLOAT 8k/2/64 plain back flags=0 -> 00000000 cb=18
+wfx FLOAT 8k/2/64 plain back flags=0 bytes: 03 00 02 00 40 1f 00 00 00 f4 01 00 10 00 40 00 00 00
+wfx FLOAT 8k/2/64 plain back flags=1 -> 00000000 cb=40
+wfx FLOAT 8k/2/64 plain back flags=1 bytes: fe ff 02 00 40 1f 00 00 00 f4 01 00 10 00 40 00 16 00 40 00 03 00 00 00 03 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+wfx FLOAT 8k/2/64 plain back flags=2 -> 00000000 cb=18
+wfx FLOAT 8k/2/64 plain back flags=2 bytes: 03 00 02 00 40 1f 00 00 00 f4 01 00 10 00 40 00 00 00
+wfx PCM rate 0 init -> 00000000
+wfx PCM rate 0 count=8
+wfx PCM rate 0 MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=32000
+wfx PCM rate 0 MF_MT_AUDIO_BLOCK_ALIGNMENT u32=4
+wfx PCM rate 0 MF_MT_AUDIO_NUM_CHANNELS u32=2
+wfx PCM rate 0 MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+wfx PCM rate 0 MF_MT_AUDIO_PREFER_WAVEFORMATEX u32=1
+wfx PCM rate 0 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+wfx PCM rate 0 MF_MT_AUDIO_BITS_PER_SAMPLE u32=16
+wfx PCM rate 0 MF_MT_SUBTYPE guid=MFAudioFormat_PCM
+wfx PCM rate 0 back flags=0 -> 00000000 cb=18
+wfx PCM rate 0 back flags=0 bytes: 01 00 02 00 00 00 00 00 00 7d 00 00 04 00 10 00 00 00
+wfx PCM rate 0 back flags=1 -> 00000000 cb=40
+wfx PCM rate 0 back flags=1 bytes: fe ff 02 00 00 00 00 00 00 7d 00 00 04 00 10 00 16 00 10 00 03 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+wfx PCM rate 0 back flags=2 -> 00000000 cb=18
+wfx PCM rate 0 back flags=2 bytes: 01 00 02 00 00 00 00 00 00 7d 00 00 04 00 10 00 00 00
+wfx PCM channels 0 init -> 00000000
+wfx PCM channels 0 count=8
+wfx PCM channels 0 MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=32000
+wfx PCM channels 0 MF_MT_AUDIO_BLOCK_ALIGNMENT u32=4
+wfx PCM channels 0 MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+wfx PCM channels 0 MF_MT_AUDIO_SAMPLES_PER_SECOND u32=8000
+wfx PCM channels 0 MF_MT_AUDIO_PREFER_WAVEFORMATEX u32=1
+wfx PCM channels 0 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+wfx PCM channels 0 MF_MT_AUDIO_BITS_PER_SAMPLE u32=16
+wfx PCM channels 0 MF_MT_SUBTYPE guid=MFAudioFormat_PCM
+wfx PCM channels 0 back flags=0 -> 00000000 cb=18
+wfx PCM channels 0 back flags=0 bytes: 01 00 00 00 40 1f 00 00 00 7d 00 00 04 00 10 00 00 00
+wfx PCM channels 0 back flags=1 -> 00000000 cb=40
+wfx PCM channels 0 back flags=1 bytes: fe ff 00 00 40 1f 00 00 00 7d 00 00 04 00 10 00 16 00 10 00 00 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+wfx PCM channels 0 back flags=2 -> 00000000 cb=18
+wfx PCM channels 0 back flags=2 bytes: 01 00 00 00 40 1f 00 00 00 7d 00 00 04 00 10 00 00 00
+wfx EXT PCM 2/16 mask 3 init -> 00000000
+wfx EXT PCM 2/16 mask 3 count=9
+wfx EXT PCM 2/16 mask 3 MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=192000
+wfx EXT PCM 2/16 mask 3 MF_MT_AUDIO_BLOCK_ALIGNMENT u32=4
+wfx EXT PCM 2/16 mask 3 MF_MT_AUDIO_NUM_CHANNELS u32=2
+wfx EXT PCM 2/16 mask 3 MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+wfx EXT PCM 2/16 mask 3 MF_MT_AUDIO_CHANNEL_MASK u32=3
+wfx EXT PCM 2/16 mask 3 MF_MT_AUDIO_SAMPLES_PER_SECOND u32=48000
+wfx EXT PCM 2/16 mask 3 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+wfx EXT PCM 2/16 mask 3 MF_MT_AUDIO_BITS_PER_SAMPLE u32=16
+wfx EXT PCM 2/16 mask 3 MF_MT_SUBTYPE guid=MFAudioFormat_PCM
+wfx EXT PCM 2/16 mask 3 back flags=0 -> 00000000 cb=18
+wfx EXT PCM 2/16 mask 3 back flags=0 bytes: 01 00 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 00 00
+wfx EXT PCM 2/16 mask 3 back flags=1 -> 00000000 cb=40
+wfx EXT PCM 2/16 mask 3 back flags=1 bytes: fe ff 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 16 00 10 00 03 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+wfx EXT PCM 2/16 mask 3 back flags=2 -> 00000000 cb=18
+wfx EXT PCM 2/16 mask 3 back flags=2 bytes: 01 00 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 00 00
+wfx EXT PCM 2/16 mask 0 init -> 00000000
+wfx EXT PCM 2/16 mask 0 count=8
+wfx EXT PCM 2/16 mask 0 MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=192000
+wfx EXT PCM 2/16 mask 0 MF_MT_AUDIO_BLOCK_ALIGNMENT u32=4
+wfx EXT PCM 2/16 mask 0 MF_MT_AUDIO_NUM_CHANNELS u32=2
+wfx EXT PCM 2/16 mask 0 MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+wfx EXT PCM 2/16 mask 0 MF_MT_AUDIO_SAMPLES_PER_SECOND u32=48000
+wfx EXT PCM 2/16 mask 0 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+wfx EXT PCM 2/16 mask 0 MF_MT_AUDIO_BITS_PER_SAMPLE u32=16
+wfx EXT PCM 2/16 mask 0 MF_MT_SUBTYPE guid=MFAudioFormat_PCM
+wfx EXT PCM 2/16 mask 0 back flags=0 -> 00000000 cb=18
+wfx EXT PCM 2/16 mask 0 back flags=0 bytes: 01 00 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 00 00
+wfx EXT PCM 2/16 mask 0 back flags=1 -> 00000000 cb=40
+wfx EXT PCM 2/16 mask 0 back flags=1 bytes: fe ff 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 16 00 10 00 03 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+wfx EXT PCM 2/16 mask 0 back flags=2 -> 00000000 cb=18
+wfx EXT PCM 2/16 mask 0 back flags=2 bytes: 01 00 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 00 00
+wfx EXT PCM 2/16 valid 0 init -> 00000000
+wfx EXT PCM 2/16 valid 0 count=9
+wfx EXT PCM 2/16 valid 0 MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=192000
+wfx EXT PCM 2/16 valid 0 MF_MT_AUDIO_BLOCK_ALIGNMENT u32=4
+wfx EXT PCM 2/16 valid 0 MF_MT_AUDIO_NUM_CHANNELS u32=2
+wfx EXT PCM 2/16 valid 0 MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+wfx EXT PCM 2/16 valid 0 MF_MT_AUDIO_CHANNEL_MASK u32=3
+wfx EXT PCM 2/16 valid 0 MF_MT_AUDIO_SAMPLES_PER_SECOND u32=48000
+wfx EXT PCM 2/16 valid 0 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+wfx EXT PCM 2/16 valid 0 MF_MT_AUDIO_BITS_PER_SAMPLE u32=16
+wfx EXT PCM 2/16 valid 0 MF_MT_SUBTYPE guid=MFAudioFormat_PCM
+wfx EXT PCM 2/16 valid 0 back flags=0 -> 00000000 cb=18
+wfx EXT PCM 2/16 valid 0 back flags=0 bytes: 01 00 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 00 00
+wfx EXT PCM 2/16 valid 0 back flags=1 -> 00000000 cb=40
+wfx EXT PCM 2/16 valid 0 back flags=1 bytes: fe ff 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 16 00 10 00 03 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+wfx EXT PCM 2/16 valid 0 back flags=2 -> 00000000 cb=18
+wfx EXT PCM 2/16 valid 0 back flags=2 bytes: 01 00 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 00 00
+wfx EXT probe subformat init -> 00000000
+wfx EXT probe subformat count=8
+wfx EXT probe subformat MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=192000
+wfx EXT probe subformat MF_MT_AUDIO_BLOCK_ALIGNMENT u32=4
+wfx EXT probe subformat MF_MT_AUDIO_NUM_CHANNELS u32=2
+wfx EXT probe subformat MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+wfx EXT probe subformat MF_MT_AUDIO_CHANNEL_MASK u32=3
+wfx EXT probe subformat MF_MT_AUDIO_SAMPLES_PER_SECOND u32=48000
+wfx EXT probe subformat MF_MT_AUDIO_BITS_PER_SAMPLE u32=16
+wfx EXT probe subformat MF_MT_SUBTYPE guid=P_SUB
+wfx EXT probe subformat back flags=0 -> 00000000 cb=40
+wfx EXT probe subformat back flags=0 bytes: fe ff 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 16 00 10 00 03 00 00 00 01 00 5e 5e 22 22 4b 4b 8c 8c aa bb cc dd ee 01
+wfx EXT probe subformat back flags=1 -> 00000000 cb=40
+wfx EXT probe subformat back flags=1 bytes: fe ff 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 16 00 10 00 03 00 00 00 01 00 5e 5e 22 22 4b 4b 8c 8c aa bb cc dd ee 01
+wfx EXT probe subformat back flags=2 -> 00000000 cb=40
+wfx EXT probe subformat back flags=2 bytes: fe ff 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 16 00 10 00 03 00 00 00 01 00 5e 5e 22 22 4b 4b 8c 8c aa bb cc dd ee 01
+wfx EXT FLOAT 2/32 mask 3 init -> 00000000
+wfx EXT FLOAT 2/32 mask 3 count=9
+wfx EXT FLOAT 2/32 mask 3 MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=384000
+wfx EXT FLOAT 2/32 mask 3 MF_MT_AUDIO_BLOCK_ALIGNMENT u32=8
+wfx EXT FLOAT 2/32 mask 3 MF_MT_AUDIO_NUM_CHANNELS u32=2
+wfx EXT FLOAT 2/32 mask 3 MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+wfx EXT FLOAT 2/32 mask 3 MF_MT_AUDIO_CHANNEL_MASK u32=3
+wfx EXT FLOAT 2/32 mask 3 MF_MT_AUDIO_SAMPLES_PER_SECOND u32=48000
+wfx EXT FLOAT 2/32 mask 3 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+wfx EXT FLOAT 2/32 mask 3 MF_MT_AUDIO_BITS_PER_SAMPLE u32=32
+wfx EXT FLOAT 2/32 mask 3 MF_MT_SUBTYPE guid=MFAudioFormat_Float
+wfx EXT FLOAT 2/32 mask 3 back flags=0 -> 00000000 cb=40
+wfx EXT FLOAT 2/32 mask 3 back flags=0 bytes: fe ff 02 00 80 bb 00 00 00 dc 05 00 08 00 20 00 16 00 20 00 03 00 00 00 03 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+wfx EXT FLOAT 2/32 mask 3 back flags=1 -> 00000000 cb=40
+wfx EXT FLOAT 2/32 mask 3 back flags=1 bytes: fe ff 02 00 80 bb 00 00 00 dc 05 00 08 00 20 00 16 00 20 00 03 00 00 00 03 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+wfx EXT FLOAT 2/32 mask 3 back flags=2 -> 00000000 cb=40
+wfx EXT FLOAT 2/32 mask 3 back flags=2 bytes: fe ff 02 00 80 bb 00 00 00 dc 05 00 08 00 20 00 16 00 20 00 03 00 00 00 03 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+wfx EXT PCM cbSize 30 init -> 00000000
+wfx EXT PCM cbSize 30 count=10
+wfx EXT PCM cbSize 30 MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=192000
+wfx EXT PCM cbSize 30 MF_MT_AUDIO_BLOCK_ALIGNMENT u32=4
+wfx EXT PCM cbSize 30 MF_MT_AUDIO_NUM_CHANNELS u32=2
+wfx EXT PCM cbSize 30 MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+wfx EXT PCM cbSize 30 MF_MT_AUDIO_CHANNEL_MASK u32=3
+wfx EXT PCM cbSize 30 MF_MT_AUDIO_SAMPLES_PER_SECOND u32=48000
+wfx EXT PCM cbSize 30 MF_MT_USER_DATA blob len=8: 11 00 00 00 00 00 00 77
+wfx EXT PCM cbSize 30 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+wfx EXT PCM cbSize 30 MF_MT_AUDIO_BITS_PER_SAMPLE u32=16
+wfx EXT PCM cbSize 30 MF_MT_SUBTYPE guid=MFAudioFormat_PCM
+wfx EXT PCM cbSize 30 back flags=0 -> 00000000 cb=26
+wfx EXT PCM cbSize 30 back flags=0 bytes: 01 00 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 08 00 11 00 00 00 00 00 00 77
+wfx EXT PCM cbSize 30 back flags=1 -> 00000000 cb=48
+wfx EXT PCM cbSize 30 back flags=1 bytes: fe ff 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 1e 00 10 00 03 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 11 00 00 00 00 00 00 77
+wfx EXT PCM cbSize 30 back flags=2 -> 00000000 cb=26
+wfx EXT PCM cbSize 30 back flags=2 bytes: 01 00 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 08 00 11 00 00 00 00 00 00 77
+wfx ADPCM 22k/2 cbSize 32 init -> 00000000
+wfx ADPCM 22k/2 cbSize 32 count=9
+wfx ADPCM 22k/2 cbSize 32 MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=22311
+wfx ADPCM 22k/2 cbSize 32 MF_MT_AUDIO_BLOCK_ALIGNMENT u32=1024
+wfx ADPCM 22k/2 cbSize 32 MF_MT_AUDIO_NUM_CHANNELS u32=2
+wfx ADPCM 22k/2 cbSize 32 MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+wfx ADPCM 22k/2 cbSize 32 MF_MT_AUDIO_SAMPLES_PER_SECOND u32=22050
+wfx ADPCM 22k/2 cbSize 32 MF_MT_AUDIO_PREFER_WAVEFORMATEX u32=1
+wfx ADPCM 22k/2 cbSize 32 MF_MT_USER_DATA blob len=32: f4 03 0f 16 1d 24 2b 32 39 40 47 4e 55 5c 63 6a 71 78 7f 86 8d 94 9b a2 a9 b0 b7 be c5 cc d3 da
+wfx ADPCM 22k/2 cbSize 32 MF_MT_AUDIO_BITS_PER_SAMPLE u32=4
+wfx ADPCM 22k/2 cbSize 32 MF_MT_SUBTYPE guid=base-tag-2
+wfx ADPCM 22k/2 cbSize 32 back flags=0 -> 00000000 cb=50
+wfx ADPCM 22k/2 cbSize 32 back flags=0 bytes: 02 00 02 00 22 56 00 00 27 57 00 00 00 04 04 00 20 00 f4 03 0f 16 1d 24 2b 32 39 40 47 4e 55 5c 63 6a 71 78 7f 86 8d 94 9b a2 a9 b0 b7 be c5 cc d3 da
+wfx ADPCM 22k/2 cbSize 32 back flags=1 -> 00000000 cb=72
+wfx ADPCM 22k/2 cbSize 32 back flags=1 bytes: fe ff 02 00 22 56 00 00 27 57 00 00 00 04 08 00 36 00 04 00 03 00 00 00 02 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 f4 03 0f 16 1d 24 2b 32 39 40 47 4e 55 5c 63 6a 71 78 7f 86 8d 94 9b a2 a9 b0 b7 be c5 cc d3 da
+wfx ADPCM 22k/2 cbSize 32 back flags=2 -> 00000000 cb=50
+wfx ADPCM 22k/2 cbSize 32 back flags=2 bytes: 02 00 02 00 22 56 00 00 27 57 00 00 00 04 04 00 20 00 f4 03 0f 16 1d 24 2b 32 39 40 47 4e 55 5c 63 6a 71 78 7f 86 8d 94 9b a2 a9 b0 b7 be c5 cc d3 da
+wfx WMA2 cbSize 10 init -> 00000000
+wfx WMA2 cbSize 10 count=9
+wfx WMA2 cbSize 10 MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=22311
+wfx WMA2 cbSize 10 MF_MT_AUDIO_BLOCK_ALIGNMENT u32=2973
+wfx WMA2 cbSize 10 MF_MT_AUDIO_NUM_CHANNELS u32=2
+wfx WMA2 cbSize 10 MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+wfx WMA2 cbSize 10 MF_MT_AUDIO_SAMPLES_PER_SECOND u32=22050
+wfx WMA2 cbSize 10 MF_MT_AUDIO_PREFER_WAVEFORMATEX u32=1
+wfx WMA2 cbSize 10 MF_MT_USER_DATA blob len=10: f4 03 0f 16 1d 24 2b 32 39 40
+wfx WMA2 cbSize 10 MF_MT_AUDIO_BITS_PER_SAMPLE u32=16
+wfx WMA2 cbSize 10 MF_MT_SUBTYPE guid=MFAudioFormat_WMAudioV8
+wfx WMA2 cbSize 10 back flags=0 -> 00000000 cb=28
+wfx WMA2 cbSize 10 back flags=0 bytes: 61 01 02 00 22 56 00 00 27 57 00 00 9d 0b 10 00 0a 00 f4 03 0f 16 1d 24 2b 32 39 40
+wfx WMA2 cbSize 10 back flags=1 -> 00000000 cb=50
+wfx WMA2 cbSize 10 back flags=1 bytes: fe ff 02 00 22 56 00 00 27 57 00 00 9d 0b 10 00 20 00 10 00 03 00 00 00 61 01 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 f4 03 0f 16 1d 24 2b 32 39 40
+wfx WMA2 cbSize 10 back flags=2 -> 00000000 cb=28
+wfx WMA2 cbSize 10 back flags=2 bytes: 61 01 02 00 22 56 00 00 27 57 00 00 9d 0b 10 00 0a 00 f4 03 0f 16 1d 24 2b 32 39 40
+wfx AC3 SPDIF init -> 00000000
+wfx AC3 SPDIF count=8
+wfx AC3 SPDIF MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=22311
+wfx AC3 SPDIF MF_MT_AUDIO_BLOCK_ALIGNMENT u32=4
+wfx AC3 SPDIF MF_MT_AUDIO_NUM_CHANNELS u32=2
+wfx AC3 SPDIF MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+wfx AC3 SPDIF MF_MT_AUDIO_SAMPLES_PER_SECOND u32=22050
+wfx AC3 SPDIF MF_MT_AUDIO_PREFER_WAVEFORMATEX u32=1
+wfx AC3 SPDIF MF_MT_AUDIO_BITS_PER_SAMPLE u32=16
+wfx AC3 SPDIF MF_MT_SUBTYPE guid=MFAudioFormat_Dolby_AC3_SPDIF
+wfx AC3 SPDIF back flags=0 -> 00000000 cb=18
+wfx AC3 SPDIF back flags=0 bytes: 92 00 02 00 22 56 00 00 27 57 00 00 04 00 10 00 00 00
+wfx AC3 SPDIF back flags=1 -> 00000000 cb=40
+wfx AC3 SPDIF back flags=1 bytes: fe ff 02 00 22 56 00 00 27 57 00 00 04 00 10 00 16 00 10 00 03 00 00 00 92 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+wfx AC3 SPDIF back flags=2 -> 00000000 cb=18
+wfx AC3 SPDIF back flags=2 bytes: 92 00 02 00 22 56 00 00 27 57 00 00 04 00 10 00 00 00
+wfx HEAAC ADTS no ASC init -> 00000000
+wfx HEAAC ADTS no ASC count=11
+wfx HEAAC ADTS no ASC MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=24000
+wfx HEAAC ADTS no ASC MF_MT_AUDIO_BLOCK_ALIGNMENT u32=1
+wfx HEAAC ADTS no ASC MF_MT_AUDIO_NUM_CHANNELS u32=2
+wfx HEAAC ADTS no ASC MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+wfx HEAAC ADTS no ASC MF_MT_AUDIO_SAMPLES_PER_SECOND u32=44100
+wfx HEAAC ADTS no ASC MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION u32=41
+wfx HEAAC ADTS no ASC MF_MT_AUDIO_PREFER_WAVEFORMATEX u32=1
+wfx HEAAC ADTS no ASC MF_MT_USER_DATA blob len=12: 01 00 29 00 00 00 00 00 00 00 00 00
+wfx HEAAC ADTS no ASC MF_MT_AAC_PAYLOAD_TYPE u32=1
+wfx HEAAC ADTS no ASC MF_MT_AUDIO_BITS_PER_SAMPLE u32=16
+wfx HEAAC ADTS no ASC MF_MT_SUBTYPE guid=MFAudioFormat_AAC
+wfx HEAAC ADTS no ASC back flags=0 -> 00000000 cb=30
+wfx HEAAC ADTS no ASC back flags=0 bytes: 10 16 02 00 44 ac 00 00 c0 5d 00 00 01 00 10 00 0c 00 01 00 29 00 00 00 00 00 00 00 00 00
+wfx HEAAC ADTS no ASC back flags=1 -> 00000000 cb=52
+wfx HEAAC ADTS no ASC back flags=1 bytes: fe ff 02 00 44 ac 00 00 c0 5d 00 00 01 00 10 00 22 00 10 00 03 00 00 00 10 16 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 01 00 29 00 00 00 00 00 00 00 00 00
+wfx HEAAC ADTS no ASC back flags=2 -> 00000000 cb=30
+wfx HEAAC ADTS no ASC back flags=2 bytes: 10 16 02 00 44 ac 00 00 c0 5d 00 00 01 00 10 00 0c 00 01 00 29 00 00 00 00 00 00 00 00 00
+wfx RAW_AAC1 cbSize 0 init -> 00000000
+wfx RAW_AAC1 cbSize 0 count=8
+wfx RAW_AAC1 cbSize 0 MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=24000
+wfx RAW_AAC1 cbSize 0 MF_MT_AUDIO_BLOCK_ALIGNMENT u32=1
+wfx RAW_AAC1 cbSize 0 MF_MT_AUDIO_NUM_CHANNELS u32=2
+wfx RAW_AAC1 cbSize 0 MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+wfx RAW_AAC1 cbSize 0 MF_MT_AUDIO_SAMPLES_PER_SECOND u32=44100
+wfx RAW_AAC1 cbSize 0 MF_MT_AUDIO_PREFER_WAVEFORMATEX u32=1
+wfx RAW_AAC1 cbSize 0 MF_MT_AUDIO_BITS_PER_SAMPLE u32=16
+wfx RAW_AAC1 cbSize 0 MF_MT_SUBTYPE guid=base-tag-255
+wfx RAW_AAC1 cbSize 0 back flags=0 -> 00000000 cb=18
+wfx RAW_AAC1 cbSize 0 back flags=0 bytes: ff 00 02 00 44 ac 00 00 c0 5d 00 00 01 00 10 00 00 00
+wfx RAW_AAC1 cbSize 0 back flags=1 -> 00000000 cb=40
+wfx RAW_AAC1 cbSize 0 back flags=1 bytes: fe ff 02 00 44 ac 00 00 c0 5d 00 00 01 00 10 00 16 00 10 00 03 00 00 00 ff 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+wfx RAW_AAC1 cbSize 0 back flags=2 -> 00000000 cb=18
+wfx RAW_AAC1 cbSize 0 back flags=2 bytes: ff 00 02 00 44 ac 00 00 c0 5d 00 00 01 00 10 00 00 00
+mt2wfx Float 2/32 flags=0 -> 00000000 cb=40
+mt2wfx Float 2/32 flags=0 bytes: fe ff 02 00 80 bb 00 00 00 dc 05 00 08 00 20 00 16 00 20 00 03 00 00 00 03 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+mt2wfx Float 2/32 flags=1 -> 00000000 cb=40
+mt2wfx Float 2/32 flags=1 bytes: fe ff 02 00 80 bb 00 00 00 dc 05 00 08 00 20 00 16 00 20 00 03 00 00 00 03 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+mt2wfx PCM no fields flags=0 -> 00000000 cb=18
+mt2wfx PCM no fields flags=0 bytes: 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+mt2wfx PCM no fields flags=1 -> 00000000 cb=40
+mt2wfx PCM no fields flags=1 bytes: fe ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+mt2wfx PCM 2/16 mask 3 flags=0 -> 00000000 cb=18
+mt2wfx PCM 2/16 mask 3 flags=0 bytes: 01 00 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 00 00
+mt2wfx PCM 2/16 mask 3 flags=1 -> 00000000 cb=40
+mt2wfx PCM 2/16 mask 3 flags=1 bytes: fe ff 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 16 00 10 00 03 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+mt2wfx PCM 2/16 valid 16 flags=0 -> 00000000 cb=18
+mt2wfx PCM 2/16 valid 16 flags=0 bytes: 01 00 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 00 00
+mt2wfx PCM 2/16 valid 16 flags=1 -> 00000000 cb=40
+mt2wfx PCM 2/16 valid 16 flags=1 bytes: fe ff 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 16 00 10 00 03 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+mt2wfx PCM 1/32 flags=0 -> 00000000 cb=40
+mt2wfx PCM 1/32 flags=0 bytes: fe ff 01 00 80 bb 00 00 00 ee 02 00 04 00 20 00 16 00 20 00 04 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+mt2wfx PCM 1/32 flags=1 -> 00000000 cb=40
+mt2wfx PCM 1/32 flags=1 bytes: fe ff 01 00 80 bb 00 00 00 ee 02 00 04 00 20 00 16 00 20 00 04 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+mt2wfx PCM 3/16 flags=0 -> 00000000 cb=40
+mt2wfx PCM 3/16 flags=0 bytes: fe ff 03 00 80 bb 00 00 00 65 04 00 06 00 10 00 16 00 10 00 07 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+mt2wfx PCM 3/16 flags=1 -> 00000000 cb=40
+mt2wfx PCM 3/16 flags=1 bytes: fe ff 03 00 80 bb 00 00 00 65 04 00 06 00 10 00 16 00 10 00 07 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+mt2wfx PCM samples per block 7 flags=0 -> 00000000 cb=18
+mt2wfx PCM samples per block 7 flags=0 bytes: 01 00 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 00 00
+mt2wfx PCM samples per block 7 flags=1 -> 00000000 cb=40
+mt2wfx PCM samples per block 7 flags=1 bytes: fe ff 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 16 00 10 00 03 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+mt2wfx PCM float rate only flags=0 -> 00000000 cb=18
+mt2wfx PCM float rate only flags=0 bytes: 01 00 02 00 00 00 00 00 00 ee 02 00 04 00 10 00 00 00
+mt2wfx PCM float rate only flags=1 -> 00000000 cb=40
+mt2wfx PCM float rate only flags=1 bytes: fe ff 02 00 00 00 00 00 00 ee 02 00 04 00 10 00 16 00 10 00 03 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+mt2wfx AAC user data 14 flags=0 -> 00000000 cb=32
+mt2wfx AAC user data 14 flags=0 bytes: 10 16 02 00 80 bb 00 00 80 3e 00 00 01 00 10 00 0e 00 01 00 fe 00 00 00 00 00 00 00 00 00 11 90
+mt2wfx AAC user data 14 flags=1 -> 00000000 cb=54
+mt2wfx AAC user data 14 flags=1 bytes: fe ff 02 00 80 bb 00 00 80 3e 00 00 01 00 10 00 24 00 10 00 03 00 00 00 10 16 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 01 00 fe 00 00 00 00 00 00 00 00 00 11 90
+mt2wfx AAC no user data payload 1 flags=0 -> 00000000 cb=18
+mt2wfx AAC no user data payload 1 flags=0 bytes: 10 16 02 00 80 bb 00 00 80 3e 00 00 01 00 10 00 00 00
+mt2wfx AAC no user data payload 1 flags=1 -> 00000000 cb=40
+mt2wfx AAC no user data payload 1 flags=1 bytes: fe ff 02 00 80 bb 00 00 80 3e 00 00 01 00 10 00 16 00 10 00 03 00 00 00 10 16 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+mt2wfx MP3 no user data flags=0 -> 00000000 cb=18
+mt2wfx MP3 no user data flags=0 bytes: 55 00 02 00 44 ac 00 00 80 3e 00 00 01 00 00 00 00 00
+mt2wfx MP3 no user data flags=1 -> 00000000 cb=40
+mt2wfx MP3 no user data flags=1 bytes: fe ff 02 00 44 ac 00 00 80 3e 00 00 01 00 00 00 16 00 00 00 03 00 00 00 55 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+mt2wfx base 0x5a5a user data 4 flags=0 -> 00000000 cb=22
+mt2wfx base 0x5a5a user data 4 flags=0 bytes: 5a 5a 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 04 00 09 08 07 06
+mt2wfx base 0x5a5a user data 4 flags=1 -> 00000000 cb=44
+mt2wfx base 0x5a5a user data 4 flags=1 bytes: fe ff 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 1a 00 10 00 03 00 00 00 5a 5a 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 09 08 07 06
+mt2wfx probe subtype flags=0 -> 00000000 cb=40
+mt2wfx probe subtype flags=0 bytes: fe ff 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 16 00 10 00 03 00 00 00 01 00 5e 5e 22 22 4b 4b 8c 8c aa bb cc dd ee 01
+mt2wfx probe subtype flags=1 -> 00000000 cb=40
+mt2wfx probe subtype flags=1 bytes: fe ff 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 16 00 10 00 03 00 00 00 01 00 5e 5e 22 22 4b 4b 8c 8c aa bb cc dd ee 01
+mt2wfx no subtype flags=0 -> c00d36e6 cb=0
+mt2wfx no subtype flags=1 -> c00d36e6 cb=0
+mt2wfx no major flags=0 -> c00d36e6 cb=0
+mt2wfx no major flags=1 -> c00d36e6 cb=0
+mt2wfx PCM user data 4 flags=0 -> 00000000 cb=22
+mt2wfx PCM user data 4 flags=0 bytes: 01 00 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 04 00 09 08 07 06
+mt2wfx PCM user data 4 flags=1 -> 00000000 cb=44
+mt2wfx PCM user data 4 flags=1 bytes: fe ff 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 1a 00 10 00 03 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 09 08 07 06
+mt2wfx PCM mask 3 user data 4 flags=0 -> 00000000 cb=22
+mt2wfx PCM mask 3 user data 4 flags=0 bytes: 01 00 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 04 00 09 08 07 06
+mt2wfx PCM mask 3 user data 4 flags=1 -> 00000000 cb=44
+mt2wfx PCM mask 3 user data 4 flags=1 bytes: fe ff 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 1a 00 10 00 03 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 09 08 07 06
+MFCreateWaveFormatExFromMFMediaType(NULL type): exception c0000005
+MFCreateWaveFormatExFromMFMediaType(NULL out): exception c0000005
+MFCreateWaveFormatExFromMFMediaType(NULL size) -> 00000000
+MFInitMediaTypeFromWaveFormatEx(NULL type) -> 80004003
+MFCreateAudioMediaType(NULL wfx) -> 00000000
+MFCreateAudioMediaType(NULL out): exception c0000005
+MFCreateAudioMediaType(EXT 6ch) -> 00000000
+MFCreateAudioMediaType(EXT 6ch) GetAudioFormat bytes: fe ff 06 00 80 bb 00 00 00 ca 08 00 0c 00 10 00 16 00 10 00 3f 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+MFCreateAudioMediaType(EXT 6ch) count=9
+MFCreateAudioMediaType(EXT 6ch) MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=576000
+MFCreateAudioMediaType(EXT 6ch) MF_MT_AUDIO_BLOCK_ALIGNMENT u32=12
+MFCreateAudioMediaType(EXT 6ch) MF_MT_AUDIO_NUM_CHANNELS u32=6
+MFCreateAudioMediaType(EXT 6ch) MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+MFCreateAudioMediaType(EXT 6ch) MF_MT_AUDIO_CHANNEL_MASK u32=63
+MFCreateAudioMediaType(EXT 6ch) MF_MT_AUDIO_SAMPLES_PER_SECOND u32=48000
+MFCreateAudioMediaType(EXT 6ch) MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+MFCreateAudioMediaType(EXT 6ch) MF_MT_AUDIO_BITS_PER_SAMPLE u32=16
+MFCreateAudioMediaType(EXT 6ch) MF_MT_SUBTYPE guid=MFAudioFormat_PCM
+GetAudioFormat after SetUINT32(channels 2): ch=2
+== VIDEOINFOHEADER conversions
+vih RGB32 bottom-up rcSource 8,0,312,240 -> 00000000
+vih RGB32 bottom-up rcSource 8,0,312,240 count=13
+vih RGB32 bottom-up rcSource 8,0,312,240 MF_MT_FRAME_SIZE u64=320,240
+vih RGB32 bottom-up rcSource 8,0,312,240 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih RGB32 bottom-up rcSource 8,0,312,240 MF_MT_PAN_SCAN_ENABLED u32=1
+vih RGB32 bottom-up rcSource 8,0,312,240 MF_MT_DEFAULT_STRIDE u32=4294966016
+vih RGB32 bottom-up rcSource 8,0,312,240 MF_MT_PAN_SCAN_APERTURE blob len=16: 00 00 08 00 00 00 00 00 30 01 00 00 f0 00 00 00
+vih RGB32 bottom-up rcSource 8,0,312,240 MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih RGB32 bottom-up rcSource 8,0,312,240 MF_MT_FRAME_RATE u64=30000,1001
+vih RGB32 bottom-up rcSource 8,0,312,240 MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vih RGB32 bottom-up rcSource 8,0,312,240 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih RGB32 bottom-up rcSource 8,0,312,240 MF_MT_MINIMUM_DISPLAY_APERTURE blob len=16: 00 00 08 00 00 00 00 00 30 01 00 00 f0 00 00 00
+vih RGB32 bottom-up rcSource 8,0,312,240 MF_MT_SAMPLE_SIZE u32=307200
+vih RGB32 bottom-up rcSource 8,0,312,240 MF_MT_INTERLACE_MODE u32=2
+vih RGB32 bottom-up rcSource 8,0,312,240 MF_MT_SUBTYPE guid=MFVideoFormat_RGB32
+vih RGB32 bottom-up rcSource 8,0,312,240 rcTarget 640x480 -> 00000000
+vih RGB32 bottom-up rcSource 8,0,312,240 rcTarget 640x480 count=13
+vih RGB32 bottom-up rcSource 8,0,312,240 rcTarget 640x480 MF_MT_FRAME_SIZE u64=320,240
+vih RGB32 bottom-up rcSource 8,0,312,240 rcTarget 640x480 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih RGB32 bottom-up rcSource 8,0,312,240 rcTarget 640x480 MF_MT_PAN_SCAN_ENABLED u32=1
+vih RGB32 bottom-up rcSource 8,0,312,240 rcTarget 640x480 MF_MT_DEFAULT_STRIDE u32=4294966016
+vih RGB32 bottom-up rcSource 8,0,312,240 rcTarget 640x480 MF_MT_PAN_SCAN_APERTURE blob len=16: 00 00 08 00 00 00 00 00 30 01 00 00 f0 00 00 00
+vih RGB32 bottom-up rcSource 8,0,312,240 rcTarget 640x480 MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih RGB32 bottom-up rcSource 8,0,312,240 rcTarget 640x480 MF_MT_FRAME_RATE u64=30000,1001
+vih RGB32 bottom-up rcSource 8,0,312,240 rcTarget 640x480 MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vih RGB32 bottom-up rcSource 8,0,312,240 rcTarget 640x480 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih RGB32 bottom-up rcSource 8,0,312,240 rcTarget 640x480 MF_MT_MINIMUM_DISPLAY_APERTURE blob len=16: 00 00 08 00 00 00 00 00 30 01 00 00 f0 00 00 00
+vih RGB32 bottom-up rcSource 8,0,312,240 rcTarget 640x480 MF_MT_SAMPLE_SIZE u32=307200
+vih RGB32 bottom-up rcSource 8,0,312,240 rcTarget 640x480 MF_MT_INTERLACE_MODE u32=2
+vih RGB32 bottom-up rcSource 8,0,312,240 rcTarget 640x480 MF_MT_SUBTYPE guid=MFVideoFormat_RGB32
+vih RGB32 top-down rcSource full -> 00000000
+vih RGB32 top-down rcSource full count=13
+vih RGB32 top-down rcSource full MF_MT_FRAME_SIZE u64=320,240
+vih RGB32 top-down rcSource full MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih RGB32 top-down rcSource full MF_MT_PAN_SCAN_ENABLED u32=1
+vih RGB32 top-down rcSource full MF_MT_DEFAULT_STRIDE u32=1280
+vih RGB32 top-down rcSource full MF_MT_PAN_SCAN_APERTURE blob len=16: 00 00 00 00 00 00 00 00 40 01 00 00 f0 00 00 00
+vih RGB32 top-down rcSource full MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih RGB32 top-down rcSource full MF_MT_FRAME_RATE u64=30000,1001
+vih RGB32 top-down rcSource full MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vih RGB32 top-down rcSource full MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih RGB32 top-down rcSource full MF_MT_MINIMUM_DISPLAY_APERTURE blob len=16: 00 00 00 00 00 00 00 00 40 01 00 00 f0 00 00 00
+vih RGB32 top-down rcSource full MF_MT_SAMPLE_SIZE u32=307200
+vih RGB32 top-down rcSource full MF_MT_INTERLACE_MODE u32=2
+vih RGB32 top-down rcSource full MF_MT_SUBTYPE guid=MFVideoFormat_RGB32
+vih RGB32 top-down rcSource empty -> 00000000
+vih RGB32 top-down rcSource empty count=10
+vih RGB32 top-down rcSource empty MF_MT_FRAME_SIZE u64=320,240
+vih RGB32 top-down rcSource empty MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih RGB32 top-down rcSource empty MF_MT_DEFAULT_STRIDE u32=1280
+vih RGB32 top-down rcSource empty MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih RGB32 top-down rcSource empty MF_MT_FRAME_RATE u64=30000,1001
+vih RGB32 top-down rcSource empty MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vih RGB32 top-down rcSource empty MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih RGB32 top-down rcSource empty MF_MT_SAMPLE_SIZE u32=307200
+vih RGB32 top-down rcSource empty MF_MT_INTERLACE_MODE u32=2
+vih RGB32 top-down rcSource empty MF_MT_SUBTYPE guid=MFVideoFormat_RGB32
+vih RGB32 top-down rcSource 16,8,304,232 -> 00000000
+vih RGB32 top-down rcSource 16,8,304,232 count=13
+vih RGB32 top-down rcSource 16,8,304,232 MF_MT_FRAME_SIZE u64=320,240
+vih RGB32 top-down rcSource 16,8,304,232 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih RGB32 top-down rcSource 16,8,304,232 MF_MT_PAN_SCAN_ENABLED u32=1
+vih RGB32 top-down rcSource 16,8,304,232 MF_MT_DEFAULT_STRIDE u32=1280
+vih RGB32 top-down rcSource 16,8,304,232 MF_MT_PAN_SCAN_APERTURE blob len=16: 00 00 10 00 00 00 08 00 20 01 00 00 e0 00 00 00
+vih RGB32 top-down rcSource 16,8,304,232 MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih RGB32 top-down rcSource 16,8,304,232 MF_MT_FRAME_RATE u64=30000,1001
+vih RGB32 top-down rcSource 16,8,304,232 MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vih RGB32 top-down rcSource 16,8,304,232 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih RGB32 top-down rcSource 16,8,304,232 MF_MT_MINIMUM_DISPLAY_APERTURE blob len=16: 00 00 10 00 00 00 08 00 20 01 00 00 e0 00 00 00
+vih RGB32 top-down rcSource 16,8,304,232 MF_MT_SAMPLE_SIZE u32=307200
+vih RGB32 top-down rcSource 16,8,304,232 MF_MT_INTERLACE_MODE u32=2
+vih RGB32 top-down rcSource 16,8,304,232 MF_MT_SUBTYPE guid=MFVideoFormat_RGB32
+vih RGB32 bottom-up rcTarget only -> 00000000
+vih RGB32 bottom-up rcTarget only count=10
+vih RGB32 bottom-up rcTarget only MF_MT_FRAME_SIZE u64=320,240
+vih RGB32 bottom-up rcTarget only MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih RGB32 bottom-up rcTarget only MF_MT_DEFAULT_STRIDE u32=4294966016
+vih RGB32 bottom-up rcTarget only MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih RGB32 bottom-up rcTarget only MF_MT_FRAME_RATE u64=30000,1001
+vih RGB32 bottom-up rcTarget only MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vih RGB32 bottom-up rcTarget only MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih RGB32 bottom-up rcTarget only MF_MT_SAMPLE_SIZE u32=307200
+vih RGB32 bottom-up rcTarget only MF_MT_INTERLACE_MODE u32=2
+vih RGB32 bottom-up rcTarget only MF_MT_SUBTYPE guid=MFVideoFormat_RGB32
+vih RGB24 -> 00000000
+vih RGB24 count=10
+vih RGB24 MF_MT_FRAME_SIZE u64=320,240
+vih RGB24 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih RGB24 MF_MT_DEFAULT_STRIDE u32=4294966336
+vih RGB24 MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih RGB24 MF_MT_FRAME_RATE u64=30000,1001
+vih RGB24 MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vih RGB24 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih RGB24 MF_MT_SAMPLE_SIZE u32=230400
+vih RGB24 MF_MT_INTERLACE_MODE u32=2
+vih RGB24 MF_MT_SUBTYPE guid=MFVideoFormat_RGB24
+vih RGB 16 BI_RGB -> 00000000
+vih RGB 16 BI_RGB count=10
+vih RGB 16 BI_RGB MF_MT_FRAME_SIZE u64=320,240
+vih RGB 16 BI_RGB MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih RGB 16 BI_RGB MF_MT_DEFAULT_STRIDE u32=4294966656
+vih RGB 16 BI_RGB MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih RGB 16 BI_RGB MF_MT_FRAME_RATE u64=30000,1001
+vih RGB 16 BI_RGB MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vih RGB 16 BI_RGB MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih RGB 16 BI_RGB MF_MT_SAMPLE_SIZE u32=153600
+vih RGB 16 BI_RGB MF_MT_INTERLACE_MODE u32=2
+vih RGB 16 BI_RGB MF_MT_SUBTYPE guid=MFVideoFormat_RGB555
+vih RGB 16 BI_BITFIELDS -> 80070057
+vih RGB8 no palette -> 00000000
+vih RGB8 no palette count=10
+vih RGB8 no palette MF_MT_FRAME_SIZE u64=320,240
+vih RGB8 no palette MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih RGB8 no palette MF_MT_DEFAULT_STRIDE u32=4294966976
+vih RGB8 no palette MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih RGB8 no palette MF_MT_FRAME_RATE u64=30000,1001
+vih RGB8 no palette MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vih RGB8 no palette MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih RGB8 no palette MF_MT_SAMPLE_SIZE u32=76800
+vih RGB8 no palette MF_MT_INTERLACE_MODE u32=2
+vih RGB8 no palette MF_MT_SUBTYPE guid=MFVideoFormat_RGB8
+vih RGB8 palette 4 -> 00000000
+vih RGB8 palette 4 count=11
+vih RGB8 palette 4 MF_MT_FRAME_SIZE u64=64,48
+vih RGB8 palette 4 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih RGB8 palette 4 MF_MT_DEFAULT_STRIDE u32=4294967232
+vih RGB8 palette 4 MF_MT_PALETTE blob len=16: 10 11 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f
+vih RGB8 palette 4 MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih RGB8 palette 4 MF_MT_FRAME_RATE u64=30000,1001
+vih RGB8 palette 4 MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vih RGB8 palette 4 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih RGB8 palette 4 MF_MT_SAMPLE_SIZE u32=3072
+vih RGB8 palette 4 MF_MT_INTERLACE_MODE u32=2
+vih RGB8 palette 4 MF_MT_SUBTYPE guid=MFVideoFormat_RGB8
+vih RGB8 palette 4 cb without palette -> c00d36b4
+vih YUY2 negative height -> 00000000
+vih YUY2 negative height count=10
+vih YUY2 negative height MF_MT_FRAME_SIZE u64=320,240
+vih YUY2 negative height MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih YUY2 negative height MF_MT_DEFAULT_STRIDE u32=640
+vih YUY2 negative height MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih YUY2 negative height MF_MT_FRAME_RATE u64=30000,1001
+vih YUY2 negative height MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vih YUY2 negative height MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih YUY2 negative height MF_MT_SAMPLE_SIZE u32=153600
+vih YUY2 negative height MF_MT_INTERLACE_MODE u32=2
+vih YUY2 negative height MF_MT_SUBTYPE guid=MFVideoFormat_YUY2
+vih NV12 biSizeImage 12345 -> 00000000
+vih NV12 biSizeImage 12345 count=10
+vih NV12 biSizeImage 12345 MF_MT_FRAME_SIZE u64=320,240
+vih NV12 biSizeImage 12345 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih NV12 biSizeImage 12345 MF_MT_DEFAULT_STRIDE u32=320
+vih NV12 biSizeImage 12345 MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih NV12 biSizeImage 12345 MF_MT_FRAME_RATE u64=30000,1001
+vih NV12 biSizeImage 12345 MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vih NV12 biSizeImage 12345 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih NV12 biSizeImage 12345 MF_MT_SAMPLE_SIZE u32=12345
+vih NV12 biSizeImage 12345 MF_MT_INTERLACE_MODE u32=2
+vih NV12 biSizeImage 12345 MF_MT_SUBTYPE guid=MFVideoFormat_NV12
+vih NV12 no time no bitrate error 5 -> 00000000
+vih NV12 no time no bitrate error 5 count=10
+vih NV12 no time no bitrate error 5 MF_MT_FRAME_SIZE u64=320,240
+vih NV12 no time no bitrate error 5 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih NV12 no time no bitrate error 5 MF_MT_DEFAULT_STRIDE u32=320
+vih NV12 no time no bitrate error 5 MF_MT_AVG_BIT_ERROR_RATE u32=5
+vih NV12 no time no bitrate error 5 MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih NV12 no time no bitrate error 5 MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vih NV12 no time no bitrate error 5 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih NV12 no time no bitrate error 5 MF_MT_SAMPLE_SIZE u32=115200
+vih NV12 no time no bitrate error 5 MF_MT_INTERLACE_MODE u32=2
+vih NV12 no time no bitrate error 5 MF_MT_SUBTYPE guid=MFVideoFormat_NV12
+vih H264 compressed -> 00000000
+vih H264 compressed count=8
+vih H264 compressed MF_MT_FRAME_SIZE u64=320,240
+vih H264 compressed MF_MT_AVG_BITRATE u32=2000000
+vih H264 compressed MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih H264 compressed MF_MT_FRAME_RATE u64=30000,1001
+vih H264 compressed MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vih H264 compressed MF_MT_SAMPLE_SIZE u32=9999
+vih H264 compressed MF_MT_INTERLACE_MODE u32=2
+vih H264 compressed MF_MT_SUBTYPE guid=MFVideoFormat_H264
+vih RGB32 explicit subtype ARGB32 -> 00000000
+vih RGB32 explicit subtype ARGB32 count=10
+vih RGB32 explicit subtype ARGB32 MF_MT_FRAME_SIZE u64=320,240
+vih RGB32 explicit subtype ARGB32 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih RGB32 explicit subtype ARGB32 MF_MT_DEFAULT_STRIDE u32=4294966016
+vih RGB32 explicit subtype ARGB32 MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih RGB32 explicit subtype ARGB32 MF_MT_FRAME_RATE u64=30000,1001
+vih RGB32 explicit subtype ARGB32 MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vih RGB32 explicit subtype ARGB32 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih RGB32 explicit subtype ARGB32 MF_MT_SAMPLE_SIZE u32=307200
+vih RGB32 explicit subtype ARGB32 MF_MT_INTERLACE_MODE u32=2
+vih RGB32 explicit subtype ARGB32 MF_MT_SUBTYPE guid=MFVideoFormat_ARGB32
+vih RGB32 explicit probe subtype -> 00000000
+vih RGB32 explicit probe subtype count=6
+vih RGB32 explicit probe subtype MF_MT_FRAME_SIZE u64=320,240
+vih RGB32 explicit probe subtype MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih RGB32 explicit probe subtype MF_MT_FRAME_RATE u64=30000,1001
+vih RGB32 explicit probe subtype MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vih RGB32 explicit probe subtype MF_MT_INTERLACE_MODE u32=2
+vih RGB32 explicit probe subtype MF_MT_SUBTYPE guid=P_SUB
+vih RGB32 cb 0 -> 80070057
+MFInitMediaTypeFromVideoInfoHeader(NULL vih): exception c0000005
+vih2 NV12 720x576 16:9 interlace 0x0 -> 00000000
+vih2 NV12 720x576 16:9 interlace 0x0 count=10
+vih2 NV12 720x576 16:9 interlace 0x0 MF_MT_FRAME_SIZE u64=720,576
+vih2 NV12 720x576 16:9 interlace 0x0 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih2 NV12 720x576 16:9 interlace 0x0 MF_MT_DEFAULT_STRIDE u32=720
+vih2 NV12 720x576 16:9 interlace 0x0 MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih2 NV12 720x576 16:9 interlace 0x0 MF_MT_FRAME_RATE u64=25,1
+vih2 NV12 720x576 16:9 interlace 0x0 MF_MT_PIXEL_ASPECT_RATIO u64=64,45
+vih2 NV12 720x576 16:9 interlace 0x0 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih2 NV12 720x576 16:9 interlace 0x0 MF_MT_SAMPLE_SIZE u32=622080
+vih2 NV12 720x576 16:9 interlace 0x0 MF_MT_INTERLACE_MODE u32=2
+vih2 NV12 720x576 16:9 interlace 0x0 MF_MT_SUBTYPE guid=MFVideoFormat_NV12
+vih2 NV12 720x576 16:9 interlace 0x1 -> 00000000
+vih2 NV12 720x576 16:9 interlace 0x1 count=10
+vih2 NV12 720x576 16:9 interlace 0x1 MF_MT_FRAME_SIZE u64=720,576
+vih2 NV12 720x576 16:9 interlace 0x1 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih2 NV12 720x576 16:9 interlace 0x1 MF_MT_DEFAULT_STRIDE u32=720
+vih2 NV12 720x576 16:9 interlace 0x1 MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih2 NV12 720x576 16:9 interlace 0x1 MF_MT_FRAME_RATE u64=25,1
+vih2 NV12 720x576 16:9 interlace 0x1 MF_MT_PIXEL_ASPECT_RATIO u64=64,45
+vih2 NV12 720x576 16:9 interlace 0x1 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih2 NV12 720x576 16:9 interlace 0x1 MF_MT_SAMPLE_SIZE u32=622080
+vih2 NV12 720x576 16:9 interlace 0x1 MF_MT_INTERLACE_MODE u32=4
+vih2 NV12 720x576 16:9 interlace 0x1 MF_MT_SUBTYPE guid=MFVideoFormat_NV12
+vih2 NV12 720x576 16:9 interlace 0x5 -> 00000000
+vih2 NV12 720x576 16:9 interlace 0x5 count=10
+vih2 NV12 720x576 16:9 interlace 0x5 MF_MT_FRAME_SIZE u64=720,576
+vih2 NV12 720x576 16:9 interlace 0x5 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih2 NV12 720x576 16:9 interlace 0x5 MF_MT_DEFAULT_STRIDE u32=720
+vih2 NV12 720x576 16:9 interlace 0x5 MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih2 NV12 720x576 16:9 interlace 0x5 MF_MT_FRAME_RATE u64=25,1
+vih2 NV12 720x576 16:9 interlace 0x5 MF_MT_PIXEL_ASPECT_RATIO u64=64,45
+vih2 NV12 720x576 16:9 interlace 0x5 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih2 NV12 720x576 16:9 interlace 0x5 MF_MT_SAMPLE_SIZE u32=622080
+vih2 NV12 720x576 16:9 interlace 0x5 MF_MT_INTERLACE_MODE u32=3
+vih2 NV12 720x576 16:9 interlace 0x5 MF_MT_SUBTYPE guid=MFVideoFormat_NV12
+vih2 NV12 720x576 16:9 interlace 0x3 -> 00000000
+vih2 NV12 720x576 16:9 interlace 0x3 count=10
+vih2 NV12 720x576 16:9 interlace 0x3 MF_MT_FRAME_SIZE u64=720,576
+vih2 NV12 720x576 16:9 interlace 0x3 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih2 NV12 720x576 16:9 interlace 0x3 MF_MT_DEFAULT_STRIDE u32=720
+vih2 NV12 720x576 16:9 interlace 0x3 MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih2 NV12 720x576 16:9 interlace 0x3 MF_MT_FRAME_RATE u64=25,1
+vih2 NV12 720x576 16:9 interlace 0x3 MF_MT_PIXEL_ASPECT_RATIO u64=64,45
+vih2 NV12 720x576 16:9 interlace 0x3 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih2 NV12 720x576 16:9 interlace 0x3 MF_MT_SAMPLE_SIZE u32=622080
+vih2 NV12 720x576 16:9 interlace 0x3 MF_MT_INTERLACE_MODE u32=6
+vih2 NV12 720x576 16:9 interlace 0x3 MF_MT_SUBTYPE guid=MFVideoFormat_NV12
+vih2 NV12 720x576 16:9 interlace 0x7 -> 00000000
+vih2 NV12 720x576 16:9 interlace 0x7 count=10
+vih2 NV12 720x576 16:9 interlace 0x7 MF_MT_FRAME_SIZE u64=720,576
+vih2 NV12 720x576 16:9 interlace 0x7 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih2 NV12 720x576 16:9 interlace 0x7 MF_MT_DEFAULT_STRIDE u32=720
+vih2 NV12 720x576 16:9 interlace 0x7 MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih2 NV12 720x576 16:9 interlace 0x7 MF_MT_FRAME_RATE u64=25,1
+vih2 NV12 720x576 16:9 interlace 0x7 MF_MT_PIXEL_ASPECT_RATIO u64=64,45
+vih2 NV12 720x576 16:9 interlace 0x7 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih2 NV12 720x576 16:9 interlace 0x7 MF_MT_SAMPLE_SIZE u32=622080
+vih2 NV12 720x576 16:9 interlace 0x7 MF_MT_INTERLACE_MODE u32=5
+vih2 NV12 720x576 16:9 interlace 0x7 MF_MT_SUBTYPE guid=MFVideoFormat_NV12
+vih2 NV12 720x576 16:9 interlace 0x31 -> 00000000
+vih2 NV12 720x576 16:9 interlace 0x31 count=10
+vih2 NV12 720x576 16:9 interlace 0x31 MF_MT_FRAME_SIZE u64=720,576
+vih2 NV12 720x576 16:9 interlace 0x31 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih2 NV12 720x576 16:9 interlace 0x31 MF_MT_DEFAULT_STRIDE u32=720
+vih2 NV12 720x576 16:9 interlace 0x31 MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih2 NV12 720x576 16:9 interlace 0x31 MF_MT_FRAME_RATE u64=25,1
+vih2 NV12 720x576 16:9 interlace 0x31 MF_MT_PIXEL_ASPECT_RATIO u64=64,45
+vih2 NV12 720x576 16:9 interlace 0x31 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih2 NV12 720x576 16:9 interlace 0x31 MF_MT_SAMPLE_SIZE u32=622080
+vih2 NV12 720x576 16:9 interlace 0x31 MF_MT_INTERLACE_MODE u32=4
+vih2 NV12 720x576 16:9 interlace 0x31 MF_MT_SUBTYPE guid=MFVideoFormat_NV12
+vih2 NV12 720x576 16:9 interlace 0x5 -> 00000000
+vih2 NV12 720x576 16:9 interlace 0x5 count=10
+vih2 NV12 720x576 16:9 interlace 0x5 MF_MT_FRAME_SIZE u64=720,576
+vih2 NV12 720x576 16:9 interlace 0x5 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih2 NV12 720x576 16:9 interlace 0x5 MF_MT_DEFAULT_STRIDE u32=720
+vih2 NV12 720x576 16:9 interlace 0x5 MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih2 NV12 720x576 16:9 interlace 0x5 MF_MT_FRAME_RATE u64=25,1
+vih2 NV12 720x576 16:9 interlace 0x5 MF_MT_PIXEL_ASPECT_RATIO u64=64,45
+vih2 NV12 720x576 16:9 interlace 0x5 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih2 NV12 720x576 16:9 interlace 0x5 MF_MT_SAMPLE_SIZE u32=622080
+vih2 NV12 720x576 16:9 interlace 0x5 MF_MT_INTERLACE_MODE u32=3
+vih2 NV12 720x576 16:9 interlace 0x5 MF_MT_SUBTYPE guid=MFVideoFormat_NV12
+vih2 NV12 720x576 16:9 interlace 0x45 -> 00000000
+vih2 NV12 720x576 16:9 interlace 0x45 count=10
+vih2 NV12 720x576 16:9 interlace 0x45 MF_MT_FRAME_SIZE u64=720,576
+vih2 NV12 720x576 16:9 interlace 0x45 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih2 NV12 720x576 16:9 interlace 0x45 MF_MT_DEFAULT_STRIDE u32=720
+vih2 NV12 720x576 16:9 interlace 0x45 MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih2 NV12 720x576 16:9 interlace 0x45 MF_MT_FRAME_RATE u64=25,1
+vih2 NV12 720x576 16:9 interlace 0x45 MF_MT_PIXEL_ASPECT_RATIO u64=64,45
+vih2 NV12 720x576 16:9 interlace 0x45 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih2 NV12 720x576 16:9 interlace 0x45 MF_MT_SAMPLE_SIZE u32=622080
+vih2 NV12 720x576 16:9 interlace 0x45 MF_MT_INTERLACE_MODE u32=3
+vih2 NV12 720x576 16:9 interlace 0x45 MF_MT_SUBTYPE guid=MFVideoFormat_NV12
+vih2 NV12 aspect 0:0 -> 00000000
+vih2 NV12 aspect 0:0 count=9
+vih2 NV12 aspect 0:0 MF_MT_FRAME_SIZE u64=720,576
+vih2 NV12 aspect 0:0 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih2 NV12 aspect 0:0 MF_MT_DEFAULT_STRIDE u32=720
+vih2 NV12 aspect 0:0 MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih2 NV12 aspect 0:0 MF_MT_FRAME_RATE u64=25,1
+vih2 NV12 aspect 0:0 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih2 NV12 aspect 0:0 MF_MT_SAMPLE_SIZE u32=622080
+vih2 NV12 aspect 0:0 MF_MT_INTERLACE_MODE u32=2
+vih2 NV12 aspect 0:0 MF_MT_SUBTYPE guid=MFVideoFormat_NV12
+vih2 NV12 color info -> 00000000
+vih2 NV12 color info count=15
+vih2 NV12 color info MF_MT_FRAME_SIZE u64=720,576
+vih2 NV12 color info MF_MT_YUV_MATRIX u32=3
+vih2 NV12 color info MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih2 NV12 color info MF_MT_TRANSFER_FUNCTION u32=5
+vih2 NV12 color info MF_MT_DEFAULT_STRIDE u32=720
+vih2 NV12 color info MF_MT_VIDEO_CHROMA_SITING u32=1
+vih2 NV12 color info MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih2 NV12 color info MF_MT_VIDEO_NOMINAL_RANGE u32=2
+vih2 NV12 color info MF_MT_FRAME_RATE u64=25,1
+vih2 NV12 color info MF_MT_PIXEL_ASPECT_RATIO u64=16,15
+vih2 NV12 color info MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih2 NV12 color info MF_MT_SAMPLE_SIZE u32=622080
+vih2 NV12 color info MF_MT_VIDEO_PRIMARIES u32=4
+vih2 NV12 color info MF_MT_INTERLACE_MODE u32=2
+vih2 NV12 color info MF_MT_SUBTYPE guid=MFVideoFormat_NV12
+vih2 NV12 pad 16x9 -> 00000000
+vih2 NV12 pad 16x9 count=11
+vih2 NV12 pad 16x9 MF_MT_FRAME_SIZE u64=720,576
+vih2 NV12 pad 16x9 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih2 NV12 pad 16x9 MF_MT_PAD_CONTROL_FLAGS u32=2
+vih2 NV12 pad 16x9 MF_MT_DEFAULT_STRIDE u32=720
+vih2 NV12 pad 16x9 MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih2 NV12 pad 16x9 MF_MT_FRAME_RATE u64=25,1
+vih2 NV12 pad 16x9 MF_MT_PIXEL_ASPECT_RATIO u64=16,15
+vih2 NV12 pad 16x9 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih2 NV12 pad 16x9 MF_MT_SAMPLE_SIZE u32=622080
+vih2 NV12 pad 16x9 MF_MT_INTERLACE_MODE u32=2
+vih2 NV12 pad 16x9 MF_MT_SUBTYPE guid=MFVideoFormat_NV12
+vih2 NV12 copy protect -> 00000000
+vih2 NV12 copy protect count=10
+vih2 NV12 copy protect MF_MT_FRAME_SIZE u64=720,576
+vih2 NV12 copy protect MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih2 NV12 copy protect MF_MT_DEFAULT_STRIDE u32=720
+vih2 NV12 copy protect MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih2 NV12 copy protect MF_MT_FRAME_RATE u64=25,1
+vih2 NV12 copy protect MF_MT_PIXEL_ASPECT_RATIO u64=16,15
+vih2 NV12 copy protect MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih2 NV12 copy protect MF_MT_SAMPLE_SIZE u32=622080
+vih2 NV12 copy protect MF_MT_INTERLACE_MODE u32=2
+vih2 NV12 copy protect MF_MT_SUBTYPE guid=MFVideoFormat_NV12
+vih2 NV12 rcSource 704 -> 00000000
+vih2 NV12 rcSource 704 count=13
+vih2 NV12 rcSource 704 MF_MT_FRAME_SIZE u64=720,576
+vih2 NV12 rcSource 704 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vih2 NV12 rcSource 704 MF_MT_PAN_SCAN_ENABLED u32=1
+vih2 NV12 rcSource 704 MF_MT_DEFAULT_STRIDE u32=720
+vih2 NV12 rcSource 704 MF_MT_PAN_SCAN_APERTURE blob len=16: 00 00 00 00 00 00 00 00 c0 02 00 00 40 02 00 00
+vih2 NV12 rcSource 704 MF_MT_FIXED_SIZE_SAMPLES u32=1
+vih2 NV12 rcSource 704 MF_MT_FRAME_RATE u64=25,1
+vih2 NV12 rcSource 704 MF_MT_PIXEL_ASPECT_RATIO u64=16,15
+vih2 NV12 rcSource 704 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vih2 NV12 rcSource 704 MF_MT_MINIMUM_DISPLAY_APERTURE blob len=16: 00 00 00 00 00 00 00 00 c0 02 00 00 40 02 00 00
+vih2 NV12 rcSource 704 MF_MT_SAMPLE_SIZE u32=622080
+vih2 NV12 rcSource 704 MF_MT_INTERLACE_MODE u32=2
+vih2 NV12 rcSource 704 MF_MT_SUBTYPE guid=MFVideoFormat_NV12
+vih2 NV12 cb short -> 80070057
+mpeg2 H264 720p flags 4 -> 00000000
+mpeg2 H264 720p flags 4 count=12
+mpeg2 H264 720p flags 4 MF_MT_FRAME_SIZE u64=1280,720
+mpeg2 H264 720p flags 4 MF_MT_AVG_BITRATE u32=4000000
+mpeg2 H264 720p flags 4 MF_MT_MPEG2_FLAGS u32=4
+mpeg2 H264 720p flags 4 MF_MT_MPEG_SEQUENCE_HEADER blob len=16: a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 aa ab ac ad ae af
+mpeg2 H264 720p flags 4 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+mpeg2 H264 720p flags 4 MF_MT_MPEG_START_TIME_CODE u32=4660
+mpeg2 H264 720p flags 4 MF_MT_MPEG2_LEVEL u32=31
+mpeg2 H264 720p flags 4 MF_MT_MPEG2_PROFILE u32=100
+mpeg2 H264 720p flags 4 MF_MT_FRAME_RATE u64=30000,1001
+mpeg2 H264 720p flags 4 MF_MT_PIXEL_ASPECT_RATIO u64=3,4
+mpeg2 H264 720p flags 4 MF_MT_INTERLACE_MODE u32=2
+mpeg2 H264 720p flags 4 MF_MT_SUBTYPE guid=MFVideoFormat_H264
+mpeg2 cb one short of the sequence header -> 80070057
+mpeg2 NULL subtype -> 80070057
+mpeg1 no seq NULL subtype -> 80070057
+== MFVIDEOFORMAT conversions
+vf RGB32 64x48 -> 00000000
+vf RGB32 64x48 count=16
+vf RGB32 64x48 MF_MT_FRAME_SIZE u64=64,48
+vf RGB32 64x48 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vf RGB32 64x48 MF_MT_VIDEO_LIGHTING u32=2
+vf RGB32 64x48 MF_MT_TRANSFER_FUNCTION u32=7
+vf RGB32 64x48 MF_MT_DEFAULT_STRIDE u32=256
+vf RGB32 64x48 MF_MT_GEOMETRIC_APERTURE blob len=16: 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00
+vf RGB32 64x48 MF_MT_FIXED_SIZE_SAMPLES u32=1
+vf RGB32 64x48 MF_MT_VIDEO_NOMINAL_RANGE u32=1
+vf RGB32 64x48 MF_MT_FRAME_RATE u64=60,1
+vf RGB32 64x48 MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vf RGB32 64x48 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vf RGB32 64x48 MF_MT_MINIMUM_DISPLAY_APERTURE blob len=16: 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00
+vf RGB32 64x48 MF_MT_SAMPLE_SIZE u32=12288
+vf RGB32 64x48 MF_MT_VIDEO_PRIMARIES u32=2
+vf RGB32 64x48 MF_MT_INTERLACE_MODE u32=2
+vf RGB32 64x48 MF_MT_SUBTYPE guid=MFVideoFormat_RGB32
+vf RGB32 64x48 back -> 00000000 cb=176
+vf RGB32 64x48 back bytes: b0 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 02 00 00 00 07 00 00 00 02 00 00 00 00 00 00 00 02 00 00 00 3c 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+vf RGB32 64x48 bottom-up flag -> 00000000
+vf RGB32 64x48 bottom-up flag count=16
+vf RGB32 64x48 bottom-up flag MF_MT_FRAME_SIZE u64=64,48
+vf RGB32 64x48 bottom-up flag MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vf RGB32 64x48 bottom-up flag MF_MT_VIDEO_LIGHTING u32=2
+vf RGB32 64x48 bottom-up flag MF_MT_TRANSFER_FUNCTION u32=7
+vf RGB32 64x48 bottom-up flag MF_MT_DEFAULT_STRIDE u32=4294967040
+vf RGB32 64x48 bottom-up flag MF_MT_GEOMETRIC_APERTURE blob len=16: 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00
+vf RGB32 64x48 bottom-up flag MF_MT_FIXED_SIZE_SAMPLES u32=1
+vf RGB32 64x48 bottom-up flag MF_MT_VIDEO_NOMINAL_RANGE u32=1
+vf RGB32 64x48 bottom-up flag MF_MT_FRAME_RATE u64=60,1
+vf RGB32 64x48 bottom-up flag MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vf RGB32 64x48 bottom-up flag MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vf RGB32 64x48 bottom-up flag MF_MT_MINIMUM_DISPLAY_APERTURE blob len=16: 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00
+vf RGB32 64x48 bottom-up flag MF_MT_SAMPLE_SIZE u32=12288
+vf RGB32 64x48 bottom-up flag MF_MT_VIDEO_PRIMARIES u32=2
+vf RGB32 64x48 bottom-up flag MF_MT_INTERLACE_MODE u32=2
+vf RGB32 64x48 bottom-up flag MF_MT_SUBTYPE guid=MFVideoFormat_RGB32
+vf RGB32 64x48 bottom-up flag back -> 00000000 cb=176
+vf RGB32 64x48 bottom-up flag back bytes: b0 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 02 00 00 00 07 00 00 00 02 00 00 00 00 00 00 00 02 00 00 00 3c 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 08 00 00 00 00 00 16 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+vf RGB32 64x48 pan scan + flags -> 00000000
+vf RGB32 64x48 pan scan + flags count=19
+vf RGB32 64x48 pan scan + flags MF_MT_FRAME_SIZE u64=64,48
+vf RGB32 64x48 pan scan + flags MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vf RGB32 64x48 pan scan + flags MF_MT_PAN_SCAN_ENABLED u32=1
+vf RGB32 64x48 pan scan + flags MF_MT_PAD_CONTROL_FLAGS u32=2
+vf RGB32 64x48 pan scan + flags MF_MT_VIDEO_LIGHTING u32=2
+vf RGB32 64x48 pan scan + flags MF_MT_TRANSFER_FUNCTION u32=7
+vf RGB32 64x48 pan scan + flags MF_MT_DEFAULT_STRIDE u32=256
+vf RGB32 64x48 pan scan + flags MF_MT_GEOMETRIC_APERTURE blob len=16: 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00
+vf RGB32 64x48 pan scan + flags MF_MT_PAN_SCAN_APERTURE blob len=16: 00 00 04 00 00 00 00 00 38 00 00 00 30 00 00 00
+vf RGB32 64x48 pan scan + flags MF_MT_FIXED_SIZE_SAMPLES u32=1
+vf RGB32 64x48 pan scan + flags MF_MT_VIDEO_NOMINAL_RANGE u32=1
+vf RGB32 64x48 pan scan + flags MF_MT_FRAME_RATE u64=60,1
+vf RGB32 64x48 pan scan + flags MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vf RGB32 64x48 pan scan + flags MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vf RGB32 64x48 pan scan + flags MF_MT_MINIMUM_DISPLAY_APERTURE blob len=16: 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00
+vf RGB32 64x48 pan scan + flags MF_MT_SAMPLE_SIZE u32=12288
+vf RGB32 64x48 pan scan + flags MF_MT_VIDEO_PRIMARIES u32=2
+vf RGB32 64x48 pan scan + flags MF_MT_INTERLACE_MODE u32=2
+vf RGB32 64x48 pan scan + flags MF_MT_SUBTYPE guid=MFVideoFormat_RGB32
+vf RGB32 64x48 pan scan + flags back -> 00000000 cb=176
+vf RGB32 64x48 pan scan + flags back bytes: b0 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 02 00 00 00 07 00 00 00 02 00 00 00 00 00 00 00 02 00 00 00 3c 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 00 00 04 00 00 00 00 00 38 00 00 00 30 00 00 00 00 00 00 00 02 00 02 00 00 00 00 00 16 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+vf RGB32 64x48 protected + content hint -> 00000000
+vf RGB32 64x48 protected + content hint count=18
+vf RGB32 64x48 protected + content hint MF_MT_FRAME_SIZE u64=64,48
+vf RGB32 64x48 protected + content hint MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vf RGB32 64x48 protected + content hint MF_MT_VIDEO_LIGHTING u32=2
+vf RGB32 64x48 protected + content hint MF_MT_TRANSFER_FUNCTION u32=7
+vf RGB32 64x48 protected + content hint MF_MT_DEFAULT_STRIDE u32=256
+vf RGB32 64x48 protected + content hint MF_MT_GEOMETRIC_APERTURE blob len=16: 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00
+vf RGB32 64x48 protected + content hint MF_MT_SOURCE_CONTENT_HINT u32=3
+vf RGB32 64x48 protected + content hint MF_MT_DRM_FLAGS u32=3
+vf RGB32 64x48 protected + content hint MF_MT_FIXED_SIZE_SAMPLES u32=1
+vf RGB32 64x48 protected + content hint MF_MT_VIDEO_NOMINAL_RANGE u32=1
+vf RGB32 64x48 protected + content hint MF_MT_FRAME_RATE u64=60,1
+vf RGB32 64x48 protected + content hint MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vf RGB32 64x48 protected + content hint MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vf RGB32 64x48 protected + content hint MF_MT_MINIMUM_DISPLAY_APERTURE blob len=16: 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00
+vf RGB32 64x48 protected + content hint MF_MT_SAMPLE_SIZE u32=12288
+vf RGB32 64x48 protected + content hint MF_MT_VIDEO_PRIMARIES u32=2
+vf RGB32 64x48 protected + content hint MF_MT_INTERLACE_MODE u32=2
+vf RGB32 64x48 protected + content hint MF_MT_SUBTYPE guid=MFVideoFormat_RGB32
+vf RGB32 64x48 protected + content hint back -> 00000000 cb=176
+vf RGB32 64x48 protected + content hint back bytes: b0 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 02 00 00 00 07 00 00 00 02 00 00 00 00 00 00 00 02 00 00 00 3c 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 6c 00 00 00 00 00 00 00 16 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+vf RGB32 64x48 empty areas fps par -> 00000000
+vf RGB32 64x48 empty areas fps par count=12
+vf RGB32 64x48 empty areas fps par MF_MT_FRAME_SIZE u64=64,48
+vf RGB32 64x48 empty areas fps par MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vf RGB32 64x48 empty areas fps par MF_MT_VIDEO_LIGHTING u32=2
+vf RGB32 64x48 empty areas fps par MF_MT_TRANSFER_FUNCTION u32=7
+vf RGB32 64x48 empty areas fps par MF_MT_DEFAULT_STRIDE u32=256
+vf RGB32 64x48 empty areas fps par MF_MT_FIXED_SIZE_SAMPLES u32=1
+vf RGB32 64x48 empty areas fps par MF_MT_VIDEO_NOMINAL_RANGE u32=1
+vf RGB32 64x48 empty areas fps par MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vf RGB32 64x48 empty areas fps par MF_MT_SAMPLE_SIZE u32=12288
+vf RGB32 64x48 empty areas fps par MF_MT_VIDEO_PRIMARIES u32=2
+vf RGB32 64x48 empty areas fps par MF_MT_INTERLACE_MODE u32=2
+vf RGB32 64x48 empty areas fps par MF_MT_SUBTYPE guid=MFVideoFormat_RGB32
+vf RGB32 64x48 empty areas fps par back -> 00000000 cb=176
+vf RGB32 64x48 empty areas fps par back bytes: b0 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 02 00 00 00 07 00 00 00 02 00 00 00 00 00 00 00 02 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+vf H264 1080i compressed -> 00000000
+vf H264 1080i compressed count=17
+vf H264 1080i compressed MF_MT_FRAME_SIZE u64=1920,1080
+vf H264 1080i compressed MF_MT_AVG_BITRATE u32=8000000
+vf H264 1080i compressed MF_MT_YUV_MATRIX u32=1
+vf H264 1080i compressed MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vf H264 1080i compressed MF_MT_VIDEO_LIGHTING u32=3
+vf H264 1080i compressed MF_MT_TRANSFER_FUNCTION u32=5
+vf H264 1080i compressed MF_MT_VIDEO_CHROMA_SITING u32=5
+vf H264 1080i compressed MF_MT_GEOMETRIC_APERTURE blob len=16: 00 00 10 00 00 00 09 00 60 07 00 00 26 04 00 00
+vf H264 1080i compressed MF_MT_AVG_BIT_ERROR_RATE u32=3
+vf H264 1080i compressed MF_MT_MAX_KEYFRAME_SPACING u32=60
+vf H264 1080i compressed MF_MT_VIDEO_NOMINAL_RANGE u32=2
+vf H264 1080i compressed MF_MT_FRAME_RATE u64=30000,1001
+vf H264 1080i compressed MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+vf H264 1080i compressed MF_MT_MINIMUM_DISPLAY_APERTURE blob len=16: 00 00 00 00 00 00 00 00 80 07 00 00 38 04 00 00
+vf H264 1080i compressed MF_MT_VIDEO_PRIMARIES u32=2
+vf H264 1080i compressed MF_MT_INTERLACE_MODE u32=4
+vf H264 1080i compressed MF_MT_SUBTYPE guid=MFVideoFormat_H264
+vf H264 1080i compressed back -> 00000000 cb=176
+vf H264 1080i compressed back bytes: b0 00 00 00 00 00 00 00 80 07 00 00 38 04 00 00 01 00 00 00 01 00 00 00 05 00 00 00 04 00 00 00 05 00 00 00 02 00 00 00 01 00 00 00 03 00 00 00 30 75 00 00 e9 03 00 00 02 00 00 00 00 00 10 00 00 00 09 00 60 07 00 00 26 04 00 00 00 00 00 00 00 00 00 00 80 07 00 00 38 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 48 32 36 34 00 00 10 00 80 00 00 aa 00 38 9b 71 00 12 7a 00 00 00 00 00 03 00 00 00 00 00 00 00 3c 00 00 00 00 00 00 00 48 32 36 34 00 00 00 00 00 00 00 00 00 00 00 00
+vf NV12 all zero -> 00000000
+vf NV12 all zero count=4
+vf NV12 all zero MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+vf NV12 all zero MF_MT_FIXED_SIZE_SAMPLES u32=1
+vf NV12 all zero MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+vf NV12 all zero MF_MT_SUBTYPE guid=MFVideoFormat_NV12
+vf NV12 all zero back -> 00000000 cb=176
+vf NV12 all zero back bytes: b0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 00 00 00 00 00 00 00 00 00 00
+vf dwSize 100 cb 176 -> 80070057
+mt2vf stride -256 -> 00000000 cb=176
+mt2vf stride -256 bytes: b0 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 08 00 00 00 00 00 16 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+mt2vf stride 512 -> 00000000 cb=176
+mt2vf stride 512 bytes: b0 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+mt2vf pan scan enabled -> 00000000 cb=176
+mt2vf pan scan enabled bytes: b0 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 02 00 00 00 00 00 16 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+mt2vf apertures -> 00000000 cb=176
+mt2vf apertures bytes: b0 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 00 02 00 38 00 00 00 2c 00 00 00 00 00 04 00 00 00 02 00 32 00 00 00 2c 00 00 00 00 00 04 00 00 00 02 00 28 00 00 00 2c 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+mt2vf bitrate keyframe -> 00000000 cb=176
+mt2vf bitrate keyframe bytes: b0 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 40 e2 01 00 00 00 00 00 07 00 00 00 00 00 00 00 1e 00 00 00 00 00 00 00 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+mt2vf color -> 00000000 cb=176
+mt2vf color bytes: b0 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 01 00 00 00 01 00 00 00 06 00 00 00 00 00 00 00 05 00 00 00 04 00 00 00 02 00 00 00 03 00 00 00 00 00 00 00 00 00 00 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+mt2vf drm pad hint -> 00000000 cb=176
+mt2vf drm pad hint bytes: b0 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 46 00 00 00 00 00 00 00 16 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+mt2vf interlace field -> 00000000 cb=176
+mt2vf interlace field bytes: b0 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+mt2vf palette -> 00000000 cb=180
+mt2vf palette bytes: b4 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 29 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 29 00 00 00 02 00 00 00 01 02 03 00 04 05 06 00 00 00 00 00
+mt2vf compressed H264 -> 00000000 cb=176
+mt2vf compressed H264 bytes: b0 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 48 32 36 34 00 00 10 00 80 00 00 aa 00 38 9b 71 20 a1 07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 48 32 36 34 00 00 00 00 00 00 00 00 00 00 00 00
+mt2vf original 4cc -> 00000000 cb=176
+mt2vf original 4cc bytes: b0 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+mt2vf audio type -> 00000000 cb=176
+mt2vf audio type bytes: b0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+mt2vf empty type -> 00000000
+MFCreateMFVideoFormatFromMFMediaType(NULL out): exception c0000005
+MFCreateMFVideoFormatFromMFMediaType(NULL cb) -> 00000000
+== AM_MEDIA_TYPE conversions
+am rich RGB32 GUID_NULL -> 00000000 major=MFMediaType_Video sub={e436eb7e-524f-11ce-9f53-0020af0ba770} fixed=1 temporal=0 sample=84480 format=FORMAT_VideoInfo2 cbFormat=112 punk=null
+am rich RGB32 GUID_NULL format bytes: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 09 03 00 00 03 00 00 00 80 1a 06 00 00 00 00 00 05 00 00 00 00 00 00 00 04 00 00 00 03 00 00 00 80 a0 00 00 00 00 00 00 28 00 00 00 b0 00 00 00 78 00 00 00 01 00 20 00 00 00 00 00 00 4a 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+am rich RGB32 GUID_NULL back -> 00000000 isequal=0xb
+am rich RGB32 GUID_NULL back count=15
+am rich RGB32 GUID_NULL back MF_MT_FRAME_SIZE u64=176,120
+am rich RGB32 GUID_NULL back MF_MT_AVG_BITRATE u32=777
+am rich RGB32 GUID_NULL back MF_MT_YUV_MATRIX u32=1
+am rich RGB32 GUID_NULL back MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+am rich RGB32 GUID_NULL back MF_MT_DEFAULT_STRIDE u32=4294966592
+am rich RGB32 GUID_NULL back MF_MT_AM_FORMAT_TYPE guid=FORMAT_VideoInfo2
+am rich RGB32 GUID_NULL back MF_MT_AVG_BIT_ERROR_RATE u32=3
+am rich RGB32 GUID_NULL back MF_MT_FIXED_SIZE_SAMPLES u32=1
+am rich RGB32 GUID_NULL back MF_MT_VIDEO_NOMINAL_RANGE u32=2
+am rich RGB32 GUID_NULL back MF_MT_FRAME_RATE u64=25,1
+am rich RGB32 GUID_NULL back MF_MT_PIXEL_ASPECT_RATIO u64=10,11
+am rich RGB32 GUID_NULL back MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+am rich RGB32 GUID_NULL back MF_MT_SAMPLE_SIZE u32=84480
+am rich RGB32 GUID_NULL back MF_MT_INTERLACE_MODE u32=3
+am rich RGB32 GUID_NULL back MF_MT_SUBTYPE guid=MFVideoFormat_RGB32
+am rich RGB32 FORMAT_VideoInfo -> 00000000 major=MFMediaType_Video sub={e436eb7e-524f-11ce-9f53-0020af0ba770} fixed=1 temporal=0 sample=84480 format=FORMAT_VideoInfo cbFormat=88 punk=null
+am rich RGB32 FORMAT_VideoInfo format bytes: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 09 03 00 00 03 00 00 00 80 1a 06 00 00 00 00 00 28 00 00 00 b0 00 00 00 78 00 00 00 01 00 20 00 00 00 00 00 00 4a 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+am rich RGB32 FORMAT_VideoInfo back -> 00000000 isequal=0xb
+am rich RGB32 FORMAT_VideoInfo back count=13
+am rich RGB32 FORMAT_VideoInfo back MF_MT_FRAME_SIZE u64=176,120
+am rich RGB32 FORMAT_VideoInfo back MF_MT_AVG_BITRATE u32=777
+am rich RGB32 FORMAT_VideoInfo back MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+am rich RGB32 FORMAT_VideoInfo back MF_MT_DEFAULT_STRIDE u32=4294966592
+am rich RGB32 FORMAT_VideoInfo back MF_MT_AM_FORMAT_TYPE guid=FORMAT_VideoInfo
+am rich RGB32 FORMAT_VideoInfo back MF_MT_AVG_BIT_ERROR_RATE u32=3
+am rich RGB32 FORMAT_VideoInfo back MF_MT_FIXED_SIZE_SAMPLES u32=1
+am rich RGB32 FORMAT_VideoInfo back MF_MT_FRAME_RATE u64=25,1
+am rich RGB32 FORMAT_VideoInfo back MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+am rich RGB32 FORMAT_VideoInfo back MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+am rich RGB32 FORMAT_VideoInfo back MF_MT_SAMPLE_SIZE u32=84480
+am rich RGB32 FORMAT_VideoInfo back MF_MT_INTERLACE_MODE u32=2
+am rich RGB32 FORMAT_VideoInfo back MF_MT_SUBTYPE guid=MFVideoFormat_RGB32
+am rich RGB32 FORMAT_VideoInfo2 -> 00000000 major=MFMediaType_Video sub={e436eb7e-524f-11ce-9f53-0020af0ba770} fixed=1 temporal=0 sample=84480 format=FORMAT_VideoInfo2 cbFormat=112 punk=null
+am rich RGB32 FORMAT_VideoInfo2 format bytes: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 09 03 00 00 03 00 00 00 80 1a 06 00 00 00 00 00 05 00 00 00 00 00 00 00 04 00 00 00 03 00 00 00 80 a0 00 00 00 00 00 00 28 00 00 00 b0 00 00 00 78 00 00 00 01 00 20 00 00 00 00 00 00 4a 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+am rich RGB32 FORMAT_VideoInfo2 back -> 00000000 isequal=0xb
+am rich RGB32 FORMAT_VideoInfo2 back count=15
+am rich RGB32 FORMAT_VideoInfo2 back MF_MT_FRAME_SIZE u64=176,120
+am rich RGB32 FORMAT_VideoInfo2 back MF_MT_AVG_BITRATE u32=777
+am rich RGB32 FORMAT_VideoInfo2 back MF_MT_YUV_MATRIX u32=1
+am rich RGB32 FORMAT_VideoInfo2 back MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+am rich RGB32 FORMAT_VideoInfo2 back MF_MT_DEFAULT_STRIDE u32=4294966592
+am rich RGB32 FORMAT_VideoInfo2 back MF_MT_AM_FORMAT_TYPE guid=FORMAT_VideoInfo2
+am rich RGB32 FORMAT_VideoInfo2 back MF_MT_AVG_BIT_ERROR_RATE u32=3
+am rich RGB32 FORMAT_VideoInfo2 back MF_MT_FIXED_SIZE_SAMPLES u32=1
+am rich RGB32 FORMAT_VideoInfo2 back MF_MT_VIDEO_NOMINAL_RANGE u32=2
+am rich RGB32 FORMAT_VideoInfo2 back MF_MT_FRAME_RATE u64=25,1
+am rich RGB32 FORMAT_VideoInfo2 back MF_MT_PIXEL_ASPECT_RATIO u64=10,11
+am rich RGB32 FORMAT_VideoInfo2 back MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+am rich RGB32 FORMAT_VideoInfo2 back MF_MT_SAMPLE_SIZE u32=84480
+am rich RGB32 FORMAT_VideoInfo2 back MF_MT_INTERLACE_MODE u32=3
+am rich RGB32 FORMAT_VideoInfo2 back MF_MT_SUBTYPE guid=MFVideoFormat_RGB32
+am rich RGB32 FORMAT_MFVideoFormat -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_RGB32 fixed=1 temporal=0 sample=84480 format=FORMAT_MFVideoFormat cbFormat=176 punk=null
+am rich RGB32 FORMAT_MFVideoFormat format bytes: b0 00 00 00 00 00 00 00 b0 00 00 00 78 00 00 00 0a 00 00 00 0b 00 00 00 00 00 00 00 03 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 19 00 00 00 01 00 00 00 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 08 00 00 00 04 00 a0 00 00 00 70 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 08 00 00 00 00 00 16 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 09 03 00 00 00 00 00 00 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+am rich RGB32 FORMAT_MFVideoFormat back -> 00000000 isequal=0xf
+am rich RGB32 FORMAT_MFVideoFormat back count=16
+am rich RGB32 FORMAT_MFVideoFormat back MF_MT_FRAME_SIZE u64=176,120
+am rich RGB32 FORMAT_MFVideoFormat back MF_MT_AVG_BITRATE u32=777
+am rich RGB32 FORMAT_MFVideoFormat back MF_MT_YUV_MATRIX u32=1
+am rich RGB32 FORMAT_MFVideoFormat back MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+am rich RGB32 FORMAT_MFVideoFormat back MF_MT_DEFAULT_STRIDE u32=4294966592
+am rich RGB32 FORMAT_MFVideoFormat back MF_MT_AM_FORMAT_TYPE guid=FORMAT_MFVideoFormat
+am rich RGB32 FORMAT_MFVideoFormat back MF_MT_AVG_BIT_ERROR_RATE u32=3
+am rich RGB32 FORMAT_MFVideoFormat back MF_MT_FIXED_SIZE_SAMPLES u32=1
+am rich RGB32 FORMAT_MFVideoFormat back MF_MT_VIDEO_NOMINAL_RANGE u32=2
+am rich RGB32 FORMAT_MFVideoFormat back MF_MT_FRAME_RATE u64=25,1
+am rich RGB32 FORMAT_MFVideoFormat back MF_MT_PIXEL_ASPECT_RATIO u64=10,11
+am rich RGB32 FORMAT_MFVideoFormat back MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+am rich RGB32 FORMAT_MFVideoFormat back MF_MT_MINIMUM_DISPLAY_APERTURE blob len=16: 00 00 08 00 00 00 04 00 a0 00 00 00 70 00 00 00
+am rich RGB32 FORMAT_MFVideoFormat back MF_MT_SAMPLE_SIZE u32=84480
+am rich RGB32 FORMAT_MFVideoFormat back MF_MT_INTERLACE_MODE u32=3
+am rich RGB32 FORMAT_MFVideoFormat back MF_MT_SUBTYPE guid=MFVideoFormat_RGB32
+am rich RGB32 FORMAT_MPEG2Video -> 00000000 major=MFMediaType_Video sub={e436eb7e-524f-11ce-9f53-0020af0ba770} fixed=1 temporal=0 sample=84480 format=FORMAT_MPEG2Video cbFormat=136 punk=null
+am rich RGB32 FORMAT_MPEG2Video format bytes: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 09 03 00 00 03 00 00 00 80 1a 06 00 00 00 00 00 05 00 00 00 00 00 00 00 04 00 00 00 03 00 00 00 80 a0 00 00 00 00 00 00 28 00 00 00 b0 00 00 00 78 00 00 00 01 00 20 00 00 00 00 00 00 4a 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+am rich RGB32 FORMAT_MPEG2Video back -> 00000000 isequal=0xb
+am rich RGB32 FORMAT_MPEG2Video back count=15
+am rich RGB32 FORMAT_MPEG2Video back MF_MT_FRAME_SIZE u64=176,120
+am rich RGB32 FORMAT_MPEG2Video back MF_MT_AVG_BITRATE u32=777
+am rich RGB32 FORMAT_MPEG2Video back MF_MT_YUV_MATRIX u32=1
+am rich RGB32 FORMAT_MPEG2Video back MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+am rich RGB32 FORMAT_MPEG2Video back MF_MT_DEFAULT_STRIDE u32=4294966592
+am rich RGB32 FORMAT_MPEG2Video back MF_MT_AM_FORMAT_TYPE guid=FORMAT_MPEG2Video
+am rich RGB32 FORMAT_MPEG2Video back MF_MT_AVG_BIT_ERROR_RATE u32=3
+am rich RGB32 FORMAT_MPEG2Video back MF_MT_FIXED_SIZE_SAMPLES u32=1
+am rich RGB32 FORMAT_MPEG2Video back MF_MT_VIDEO_NOMINAL_RANGE u32=2
+am rich RGB32 FORMAT_MPEG2Video back MF_MT_FRAME_RATE u64=25,1
+am rich RGB32 FORMAT_MPEG2Video back MF_MT_PIXEL_ASPECT_RATIO u64=10,11
+am rich RGB32 FORMAT_MPEG2Video back MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+am rich RGB32 FORMAT_MPEG2Video back MF_MT_SAMPLE_SIZE u32=84480
+am rich RGB32 FORMAT_MPEG2Video back MF_MT_INTERLACE_MODE u32=3
+am rich RGB32 FORMAT_MPEG2Video back MF_MT_SUBTYPE guid=MFVideoFormat_RGB32
+am rich RGB32 FORMAT_WaveFormatEx -> 80070057
+am rich RGB32 FORMAT_MPEGVideo -> 00000000 major=MFMediaType_Video sub={e436eb7e-524f-11ce-9f53-0020af0ba770} fixed=1 temporal=0 sample=84480 format=FORMAT_MPEGVideo cbFormat=104 punk=null
+am rich RGB32 FORMAT_MPEGVideo format bytes: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 b0 00 00 00 78 00 00 00 01 00 20 00 00 00 00 00 00 4a 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+am rich RGB32 FORMAT_MPEGVideo back -> 00000000 isequal=0xb
+am rich RGB32 FORMAT_MPEGVideo back count=10
+am rich RGB32 FORMAT_MPEGVideo back MF_MT_FRAME_SIZE u64=176,120
+am rich RGB32 FORMAT_MPEGVideo back MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+am rich RGB32 FORMAT_MPEGVideo back MF_MT_DEFAULT_STRIDE u32=4294966592
+am rich RGB32 FORMAT_MPEGVideo back MF_MT_AM_FORMAT_TYPE guid=FORMAT_MPEGVideo
+am rich RGB32 FORMAT_MPEGVideo back MF_MT_FIXED_SIZE_SAMPLES u32=1
+am rich RGB32 FORMAT_MPEGVideo back MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+am rich RGB32 FORMAT_MPEGVideo back MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+am rich RGB32 FORMAT_MPEGVideo back MF_MT_SAMPLE_SIZE u32=84480
+am rich RGB32 FORMAT_MPEGVideo back MF_MT_INTERLACE_MODE u32=2
+am rich RGB32 FORMAT_MPEGVideo back MF_MT_SUBTYPE guid=MFVideoFormat_RGB32
+am rich RGB32 FORMAT_None -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_RGB32 fixed=1 temporal=0 sample=84480 format=GUID_NULL cbFormat=0 punk=null
+am rich RGB32 FORMAT_None back -> 00000000 isequal=0xb
+am rich RGB32 FORMAT_None back count=6
+am rich RGB32 FORMAT_None back MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+am rich RGB32 FORMAT_None back MF_MT_AM_FORMAT_TYPE guid=GUID_NULL
+am rich RGB32 FORMAT_None back MF_MT_FIXED_SIZE_SAMPLES u32=1
+am rich RGB32 FORMAT_None back MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+am rich RGB32 FORMAT_None back MF_MT_SAMPLE_SIZE u32=84480
+am rich RGB32 FORMAT_None back MF_MT_SUBTYPE guid=MFVideoFormat_RGB32
+am rich RGB32 P_FMT -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_RGB32 fixed=1 temporal=0 sample=84480 format=GUID_NULL cbFormat=0 punk=null
+am rich RGB32 P_FMT back -> 00000000 isequal=0xb
+am rich RGB32 P_FMT back count=6
+am rich RGB32 P_FMT back MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+am rich RGB32 P_FMT back MF_MT_AM_FORMAT_TYPE guid=GUID_NULL
+am rich RGB32 P_FMT back MF_MT_FIXED_SIZE_SAMPLES u32=1
+am rich RGB32 P_FMT back MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+am rich RGB32 P_FMT back MF_MT_SAMPLE_SIZE u32=84480
+am rich RGB32 P_FMT back MF_MT_SUBTYPE guid=MFVideoFormat_RGB32
+am H264 seq 8 GUID_NULL -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_H264 fixed=0 temporal=1 sample=0 format=FORMAT_MPEG2Video cbFormat=144 punk=null
+am H264 seq 8 GUID_NULL format bytes: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 63 17 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 28 00 00 00 80 02 00 00 68 01 00 00 01 00 00 00 48 32 36 34 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 08 00 00 00 42 00 00 00 1e 00 00 00 04 00 00 00 00 00 00 01 67 42 00 1e 00 00 00 00
+am H264 seq 8 GUID_NULL back -> 00000000 isequal=0xf
+am H264 seq 8 GUID_NULL back count=10
+am H264 seq 8 GUID_NULL back MF_MT_FRAME_SIZE u64=640,360
+am H264 seq 8 GUID_NULL back MF_MT_MPEG2_FLAGS u32=4
+am H264 seq 8 GUID_NULL back MF_MT_MPEG_SEQUENCE_HEADER blob len=8: 00 00 00 01 67 42 00 1e
+am H264 seq 8 GUID_NULL back MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+am H264 seq 8 GUID_NULL back MF_MT_AM_FORMAT_TYPE guid=FORMAT_MPEG2Video
+am H264 seq 8 GUID_NULL back MF_MT_MPEG2_LEVEL u32=30
+am H264 seq 8 GUID_NULL back MF_MT_MPEG2_PROFILE u32=66
+am H264 seq 8 GUID_NULL back MF_MT_FRAME_RATE u64=30000,1001
+am H264 seq 8 GUID_NULL back MF_MT_INTERLACE_MODE u32=2
+am H264 seq 8 GUID_NULL back MF_MT_SUBTYPE guid=MFVideoFormat_H264
+am H264 seq 8 FORMAT_VideoInfo -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_H264 fixed=0 temporal=1 sample=0 format=FORMAT_VideoInfo cbFormat=88 punk=null
+am H264 seq 8 FORMAT_VideoInfo format bytes: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 63 17 05 00 00 00 00 00 28 00 00 00 80 02 00 00 68 01 00 00 01 00 00 00 48 32 36 34 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+am H264 seq 8 FORMAT_VideoInfo back -> 00000000 isequal=0xb
+am H264 seq 8 FORMAT_VideoInfo back count=7
+am H264 seq 8 FORMAT_VideoInfo back MF_MT_FRAME_SIZE u64=640,360
+am H264 seq 8 FORMAT_VideoInfo back MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+am H264 seq 8 FORMAT_VideoInfo back MF_MT_AM_FORMAT_TYPE guid=FORMAT_VideoInfo
+am H264 seq 8 FORMAT_VideoInfo back MF_MT_FRAME_RATE u64=30000,1001
+am H264 seq 8 FORMAT_VideoInfo back MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+am H264 seq 8 FORMAT_VideoInfo back MF_MT_INTERLACE_MODE u32=2
+am H264 seq 8 FORMAT_VideoInfo back MF_MT_SUBTYPE guid=MFVideoFormat_H264
+am H264 seq 8 FORMAT_VideoInfo2 -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_H264 fixed=0 temporal=1 sample=0 format=FORMAT_VideoInfo2 cbFormat=112 punk=null
+am H264 seq 8 FORMAT_VideoInfo2 format bytes: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 63 17 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 28 00 00 00 80 02 00 00 68 01 00 00 01 00 00 00 48 32 36 34 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+am H264 seq 8 FORMAT_VideoInfo2 back -> 00000000 isequal=0xb
+am H264 seq 8 FORMAT_VideoInfo2 back count=6
+am H264 seq 8 FORMAT_VideoInfo2 back MF_MT_FRAME_SIZE u64=640,360
+am H264 seq 8 FORMAT_VideoInfo2 back MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+am H264 seq 8 FORMAT_VideoInfo2 back MF_MT_AM_FORMAT_TYPE guid=FORMAT_VideoInfo2
+am H264 seq 8 FORMAT_VideoInfo2 back MF_MT_FRAME_RATE u64=30000,1001
+am H264 seq 8 FORMAT_VideoInfo2 back MF_MT_INTERLACE_MODE u32=2
+am H264 seq 8 FORMAT_VideoInfo2 back MF_MT_SUBTYPE guid=MFVideoFormat_H264
+am H264 seq 8 FORMAT_MFVideoFormat -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_H264 fixed=0 temporal=1 sample=0 format=FORMAT_MFVideoFormat cbFormat=176 punk=null
+am H264 seq 8 FORMAT_MFVideoFormat format bytes: b0 00 00 00 00 00 00 00 80 02 00 00 68 01 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 30 75 00 00 e9 03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 48 32 36 34 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 48 32 36 34 00 00 00 00 00 00 00 00 00 00 00 00
+am H264 seq 8 FORMAT_MFVideoFormat back -> 00000000 isequal=0xb
+am H264 seq 8 FORMAT_MFVideoFormat back count=6
+am H264 seq 8 FORMAT_MFVideoFormat back MF_MT_FRAME_SIZE u64=640,360
+am H264 seq 8 FORMAT_MFVideoFormat back MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+am H264 seq 8 FORMAT_MFVideoFormat back MF_MT_AM_FORMAT_TYPE guid=FORMAT_MFVideoFormat
+am H264 seq 8 FORMAT_MFVideoFormat back MF_MT_FRAME_RATE u64=30000,1001
+am H264 seq 8 FORMAT_MFVideoFormat back MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+am H264 seq 8 FORMAT_MFVideoFormat back MF_MT_SUBTYPE guid=MFVideoFormat_H264
+am H264 seq 8 FORMAT_MPEG2Video -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_H264 fixed=0 temporal=1 sample=0 format=FORMAT_MPEG2Video cbFormat=144 punk=null
+am H264 seq 8 FORMAT_MPEG2Video format bytes: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 63 17 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 28 00 00 00 80 02 00 00 68 01 00 00 01 00 00 00 48 32 36 34 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 08 00 00 00 42 00 00 00 1e 00 00 00 04 00 00 00 00 00 00 01 67 42 00 1e 00 00 00 00
+am H264 seq 8 FORMAT_MPEG2Video back -> 00000000 isequal=0xf
+am H264 seq 8 FORMAT_MPEG2Video back count=10
+am H264 seq 8 FORMAT_MPEG2Video back MF_MT_FRAME_SIZE u64=640,360
+am H264 seq 8 FORMAT_MPEG2Video back MF_MT_MPEG2_FLAGS u32=4
+am H264 seq 8 FORMAT_MPEG2Video back MF_MT_MPEG_SEQUENCE_HEADER blob len=8: 00 00 00 01 67 42 00 1e
+am H264 seq 8 FORMAT_MPEG2Video back MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+am H264 seq 8 FORMAT_MPEG2Video back MF_MT_AM_FORMAT_TYPE guid=FORMAT_MPEG2Video
+am H264 seq 8 FORMAT_MPEG2Video back MF_MT_MPEG2_LEVEL u32=30
+am H264 seq 8 FORMAT_MPEG2Video back MF_MT_MPEG2_PROFILE u32=66
+am H264 seq 8 FORMAT_MPEG2Video back MF_MT_FRAME_RATE u64=30000,1001
+am H264 seq 8 FORMAT_MPEG2Video back MF_MT_INTERLACE_MODE u32=2
+am H264 seq 8 FORMAT_MPEG2Video back MF_MT_SUBTYPE guid=MFVideoFormat_H264
+am PCM 6ch GUID_NULL -> 00000000 major=MFMediaType_Audio sub=MFAudioFormat_PCM fixed=0 temporal=1 sample=0 format=FORMAT_WaveFormatEx cbFormat=40 punk=null
+am PCM 6ch GUID_NULL format bytes: fe ff 06 00 80 bb 00 00 00 ca 08 00 0c 00 10 00 16 00 10 00 3f 00 00 00 01 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+am PCM 6ch GUID_NULL back -> 00000000 isequal=0xf
+am PCM 6ch GUID_NULL back count=10
+am PCM 6ch GUID_NULL back MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=576000
+am PCM 6ch GUID_NULL back MF_MT_AUDIO_BLOCK_ALIGNMENT u32=12
+am PCM 6ch GUID_NULL back MF_MT_AUDIO_NUM_CHANNELS u32=6
+am PCM 6ch GUID_NULL back MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+am PCM 6ch GUID_NULL back MF_MT_AUDIO_CHANNEL_MASK u32=63
+am PCM 6ch GUID_NULL back MF_MT_AUDIO_SAMPLES_PER_SECOND u32=48000
+am PCM 6ch GUID_NULL back MF_MT_AM_FORMAT_TYPE guid=FORMAT_WaveFormatEx
+am PCM 6ch GUID_NULL back MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+am PCM 6ch GUID_NULL back MF_MT_AUDIO_BITS_PER_SAMPLE u32=16
+am PCM 6ch GUID_NULL back MF_MT_SUBTYPE guid=MFAudioFormat_PCM
+am Float 2ch GUID_NULL -> 00000000 major=MFMediaType_Audio sub=MFAudioFormat_Float fixed=0 temporal=1 sample=0 format=FORMAT_WaveFormatEx cbFormat=40 punk=null
+am Float 2ch GUID_NULL format bytes: fe ff 02 00 80 bb 00 00 00 dc 05 00 08 00 20 00 16 00 20 00 03 00 00 00 03 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71
+am Float 2ch GUID_NULL back -> 00000000 isequal=0xf
+am Float 2ch GUID_NULL back count=10
+am Float 2ch GUID_NULL back MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=384000
+am Float 2ch GUID_NULL back MF_MT_AUDIO_BLOCK_ALIGNMENT u32=8
+am Float 2ch GUID_NULL back MF_MT_AUDIO_NUM_CHANNELS u32=2
+am Float 2ch GUID_NULL back MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+am Float 2ch GUID_NULL back MF_MT_AUDIO_CHANNEL_MASK u32=3
+am Float 2ch GUID_NULL back MF_MT_AUDIO_SAMPLES_PER_SECOND u32=48000
+am Float 2ch GUID_NULL back MF_MT_AM_FORMAT_TYPE guid=FORMAT_WaveFormatEx
+am Float 2ch GUID_NULL back MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+am Float 2ch GUID_NULL back MF_MT_AUDIO_BITS_PER_SAMPLE u32=32
+am Float 2ch GUID_NULL back MF_MT_SUBTYPE guid=MFAudioFormat_Float
+am probe major user data GUID_NULL -> 00000000 major=P_MAJ sub=P_SUB fixed=0 temporal=0 sample=99 format=GUID_NULL cbFormat=0 punk=null
+am probe major user data GUID_NULL back -> 00000000 isequal=0x7
+am probe major user data GUID_NULL back count=5
+am probe major user data GUID_NULL back MF_MT_MAJOR_TYPE guid=P_MAJ
+am probe major user data GUID_NULL back MF_MT_AM_FORMAT_TYPE guid=GUID_NULL
+am probe major user data GUID_NULL back MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+am probe major user data GUID_NULL back MF_MT_SAMPLE_SIZE u32=99
+am probe major user data GUID_NULL back MF_MT_SUBTYPE guid=P_SUB
+am probe major user data P_FMT -> 00000000 major=P_MAJ sub=P_SUB fixed=0 temporal=0 sample=99 format=GUID_NULL cbFormat=0 punk=null
+am probe major user data P_FMT back -> 00000000 isequal=0x7
+am probe major user data P_FMT back count=5
+am probe major user data P_FMT back MF_MT_MAJOR_TYPE guid=P_MAJ
+am probe major user data P_FMT back MF_MT_AM_FORMAT_TYPE guid=GUID_NULL
+am probe major user data P_FMT back MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+am probe major user data P_FMT back MF_MT_SAMPLE_SIZE u32=99
+am probe major user data P_FMT back MF_MT_SUBTYPE guid=P_SUB
+am probe major user data am format GUID_NULL -> 00000000 major=P_MAJ sub=P_SUB fixed=0 temporal=0 sample=99 format=P_FMT cbFormat=5 punk=null
+am probe major user data am format GUID_NULL format bytes: 01 02 03 04 05
+am probe major user data am format GUID_NULL back -> 00000000 isequal=0xf
+am probe major user data am format GUID_NULL back count=6
+am probe major user data am format GUID_NULL back MF_MT_MAJOR_TYPE guid=P_MAJ
+am probe major user data am format GUID_NULL back MF_MT_AM_FORMAT_TYPE guid=P_FMT
+am probe major user data am format GUID_NULL back MF_MT_USER_DATA blob len=5: 01 02 03 04 05
+am probe major user data am format GUID_NULL back MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+am probe major user data am format GUID_NULL back MF_MT_SAMPLE_SIZE u32=99
+am probe major user data am format GUID_NULL back MF_MT_SUBTYPE guid=P_SUB
+am2mt VideoInfo RGB32 sample 1 -> 00000000
+am2mt VideoInfo RGB32 sample 1 count=11
+am2mt VideoInfo RGB32 sample 1 MF_MT_FRAME_SIZE u64=64,48
+am2mt VideoInfo RGB32 sample 1 MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+am2mt VideoInfo RGB32 sample 1 MF_MT_DEFAULT_STRIDE u32=4294967040
+am2mt VideoInfo RGB32 sample 1 MF_MT_AM_FORMAT_TYPE guid=FORMAT_VideoInfo
+am2mt VideoInfo RGB32 sample 1 MF_MT_FIXED_SIZE_SAMPLES u32=1
+am2mt VideoInfo RGB32 sample 1 MF_MT_FRAME_RATE u64=30000,1001
+am2mt VideoInfo RGB32 sample 1 MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+am2mt VideoInfo RGB32 sample 1 MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+am2mt VideoInfo RGB32 sample 1 MF_MT_SAMPLE_SIZE u32=12288
+am2mt VideoInfo RGB32 sample 1 MF_MT_INTERLACE_MODE u32=2
+am2mt VideoInfo RGB32 sample 1 MF_MT_SUBTYPE guid=MFVideoFormat_RGB32
+am2mt VideoInfo subtype YUY2 bmi RGB -> 00000000
+am2mt VideoInfo subtype YUY2 bmi RGB count=11
+am2mt VideoInfo subtype YUY2 bmi RGB MF_MT_FRAME_SIZE u64=64,48
+am2mt VideoInfo subtype YUY2 bmi RGB MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+am2mt VideoInfo subtype YUY2 bmi RGB MF_MT_DEFAULT_STRIDE u32=128
+am2mt VideoInfo subtype YUY2 bmi RGB MF_MT_AM_FORMAT_TYPE guid=FORMAT_VideoInfo
+am2mt VideoInfo subtype YUY2 bmi RGB MF_MT_FIXED_SIZE_SAMPLES u32=1
+am2mt VideoInfo subtype YUY2 bmi RGB MF_MT_FRAME_RATE u64=30000,1001
+am2mt VideoInfo subtype YUY2 bmi RGB MF_MT_PIXEL_ASPECT_RATIO u64=1,1
+am2mt VideoInfo subtype YUY2 bmi RGB MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+am2mt VideoInfo subtype YUY2 bmi RGB MF_MT_SAMPLE_SIZE u32=6144
+am2mt VideoInfo subtype YUY2 bmi RGB MF_MT_INTERLACE_MODE u32=2
+am2mt VideoInfo subtype YUY2 bmi RGB MF_MT_SUBTYPE guid=MFVideoFormat_YUY2
+am2mt VideoInfo cbFormat 10 -> 80070057
+am2mt Video GUID_NULL no format -> 00000000
+am2mt Video GUID_NULL no format count=6
+am2mt Video GUID_NULL no format MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+am2mt Video GUID_NULL no format MF_MT_AM_FORMAT_TYPE guid=GUID_NULL
+am2mt Video GUID_NULL no format MF_MT_FIXED_SIZE_SAMPLES u32=1
+am2mt Video GUID_NULL no format MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+am2mt Video GUID_NULL no format MF_MT_SAMPLE_SIZE u32=1
+am2mt Video GUID_NULL no format MF_MT_SUBTYPE guid=MFVideoFormat_YUY2
+am2mt Video FORMAT_None -> 00000000
+am2mt Video FORMAT_None count=6
+am2mt Video FORMAT_None MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+am2mt Video FORMAT_None MF_MT_AM_FORMAT_TYPE guid=FORMAT_None
+am2mt Video FORMAT_None MF_MT_FIXED_SIZE_SAMPLES u32=1
+am2mt Video FORMAT_None MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+am2mt Video FORMAT_None MF_MT_SAMPLE_SIZE u32=1
+am2mt Video FORMAT_None MF_MT_SUBTYPE guid=MFVideoFormat_YUY2
+am2mt Video probe format blob -> 00000000
+am2mt Video probe format blob count=6
+am2mt Video probe format blob MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+am2mt Video probe format blob MF_MT_AM_FORMAT_TYPE guid=P_FMT
+am2mt Video probe format blob MF_MT_USER_DATA blob len=6: 06 05 04 03 02 01
+am2mt Video probe format blob MF_MT_FIXED_SIZE_SAMPLES u32=1
+am2mt Video probe format blob MF_MT_SAMPLE_SIZE u32=1
+am2mt Video probe format blob MF_MT_SUBTYPE guid=MFVideoFormat_YUY2
+am2mt probe major probe format -> 00000000
+am2mt probe major probe format count=6
+am2mt probe major probe format MF_MT_MAJOR_TYPE guid=P_MAJ
+am2mt probe major probe format MF_MT_AM_FORMAT_TYPE guid=P_FMT
+am2mt probe major probe format MF_MT_USER_DATA blob len=6: 06 05 04 03 02 01
+am2mt probe major probe format MF_MT_FIXED_SIZE_SAMPLES u32=1
+am2mt probe major probe format MF_MT_SAMPLE_SIZE u32=1
+am2mt probe major probe format MF_MT_SUBTYPE guid=P_SUB
+am2mt Audio WaveFormatEx -> 00000000
+am2mt Audio WaveFormatEx count=12
+am2mt Audio WaveFormatEx MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=192000
+am2mt Audio WaveFormatEx MF_MT_AUDIO_BLOCK_ALIGNMENT u32=4
+am2mt Audio WaveFormatEx MF_MT_AUDIO_NUM_CHANNELS u32=2
+am2mt Audio WaveFormatEx MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+am2mt Audio WaveFormatEx MF_MT_AUDIO_SAMPLES_PER_SECOND u32=48000
+am2mt Audio WaveFormatEx MF_MT_AM_FORMAT_TYPE guid=FORMAT_WaveFormatEx
+am2mt Audio WaveFormatEx MF_MT_AUDIO_PREFER_WAVEFORMATEX u32=1
+am2mt Audio WaveFormatEx MF_MT_FIXED_SIZE_SAMPLES u32=1
+am2mt Audio WaveFormatEx MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+am2mt Audio WaveFormatEx MF_MT_SAMPLE_SIZE u32=1
+am2mt Audio WaveFormatEx MF_MT_AUDIO_BITS_PER_SAMPLE u32=16
+am2mt Audio WaveFormatEx MF_MT_SUBTYPE guid=MFAudioFormat_PCM
+am2mt Audio subtype float wfx PCM -> 00000000
+am2mt Audio subtype float wfx PCM count=12
+am2mt Audio subtype float wfx PCM MF_MT_AUDIO_AVG_BYTES_PER_SECOND u32=192000
+am2mt Audio subtype float wfx PCM MF_MT_AUDIO_BLOCK_ALIGNMENT u32=4
+am2mt Audio subtype float wfx PCM MF_MT_AUDIO_NUM_CHANNELS u32=2
+am2mt Audio subtype float wfx PCM MF_MT_MAJOR_TYPE guid=MFMediaType_Audio
+am2mt Audio subtype float wfx PCM MF_MT_AUDIO_SAMPLES_PER_SECOND u32=48000
+am2mt Audio subtype float wfx PCM MF_MT_AM_FORMAT_TYPE guid=FORMAT_WaveFormatEx
+am2mt Audio subtype float wfx PCM MF_MT_AUDIO_PREFER_WAVEFORMATEX u32=1
+am2mt Audio subtype float wfx PCM MF_MT_FIXED_SIZE_SAMPLES u32=1
+am2mt Audio subtype float wfx PCM MF_MT_ALL_SAMPLES_INDEPENDENT u32=1
+am2mt Audio subtype float wfx PCM MF_MT_SAMPLE_SIZE u32=1
+am2mt Audio subtype float wfx PCM MF_MT_AUDIO_BITS_PER_SAMPLE u32=16
+am2mt Audio subtype float wfx PCM MF_MT_SUBTYPE guid=MFAudioFormat_PCM
+MFInitMediaTypeFromAMMediaType(NULL am): exception c0000005
+GetRepresentation(FORMAT_VideoInfo) rich -> 00000000 major=MFMediaType_Video sub={e436eb7e-524f-11ce-9f53-0020af0ba770} fixed=1 temporal=0 sample=84480 format=FORMAT_VideoInfo cbFormat=88 punk=null
+GetRepresentation(FORMAT_VideoInfo) rich format bytes: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 09 03 00 00 03 00 00 00 80 1a 06 00 00 00 00 00 28 00 00 00 b0 00 00 00 78 00 00 00 01 00 20 00 00 00 00 00 00 4a 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+FreeRepresentation(FORMAT_VideoInfo) -> 00000000
+GetRepresentation(FORMAT_VideoInfo2) rich -> 00000000 major=MFMediaType_Video sub={e436eb7e-524f-11ce-9f53-0020af0ba770} fixed=1 temporal=0 sample=84480 format=FORMAT_VideoInfo2 cbFormat=112 punk=null
+GetRepresentation(FORMAT_VideoInfo2) rich format bytes: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 09 03 00 00 03 00 00 00 80 1a 06 00 00 00 00 00 05 00 00 00 00 00 00 00 04 00 00 00 03 00 00 00 80 a0 00 00 00 00 00 00 28 00 00 00 b0 00 00 00 78 00 00 00 01 00 20 00 00 00 00 00 00 4a 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+GetRepresentation(FORMAT_MPEG2Video) rich -> c00d36b7
+GetRepresentation(GUID_NULL) rich -> c00d36b7
+GetRepresentation(AM) audio -> 00000000 major=MFMediaType_Audio sub=MFAudioFormat_PCM fixed=0 temporal=1 sample=0 format=FORMAT_WaveFormatEx cbFormat=18 punk=null
+GetRepresentation(AM) audio format bytes: 01 00 02 00 80 bb 00 00 00 ee 02 00 04 00 10 00 00 00
+GetRepresentation(AM) empty type -> c00d36e6
+GetVideoRepresentation(AM, 0) -> 00000000 major=MFMediaType_Video sub={e436eb7e-524f-11ce-9f53-0020af0ba770} fixed=1 temporal=0 sample=12288 format=FORMAT_VideoInfo2 cbFormat=112 punk=null
+GetVideoRepresentation(AM, 0) format bytes: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 0b 8b 02 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 00 03 00 00 00 80 10 88 38 00 00 00 00 28 00 00 00 40 00 00 00 d0 ff ff ff 01 00 20 00 00 00 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+GetVideoRepresentation(AM, 256) -> 00000000 major=MFMediaType_Video sub={e436eb7e-524f-11ce-9f53-0020af0ba770} fixed=1 temporal=0 sample=12288 format=FORMAT_VideoInfo2 cbFormat=112 punk=null
+GetVideoRepresentation(AM, 256) format bytes: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 0b 8b 02 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 00 03 00 00 00 80 10 88 38 00 00 00 00 28 00 00 00 40 00 00 00 d0 ff ff ff 01 00 20 00 00 00 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+GetVideoRepresentation(AM, 512) -> 00000000 major=MFMediaType_Video sub={e436eb7e-524f-11ce-9f53-0020af0ba770} fixed=1 temporal=0 sample=24576 format=FORMAT_VideoInfo2 cbFormat=112 punk=null
+GetVideoRepresentation(AM, 512) format bytes: 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 0b 8b 02 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 00 03 00 00 00 80 10 88 38 00 00 00 00 28 00 00 00 80 00 00 00 d0 ff ff ff 01 00 20 00 00 00 00 00 00 60 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+GetVideoRepresentation(AM, -256) -> 00000000 major=MFMediaType_Video sub={e436eb7e-524f-11ce-9f53-0020af0ba770} fixed=1 temporal=0 sample=12288 format=FORMAT_VideoInfo2 cbFormat=112 punk=null
+GetVideoRepresentation(AM, -256) format bytes: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 0b 8b 02 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 00 03 00 00 00 80 10 88 38 00 00 00 00 28 00 00 00 40 00 00 00 30 00 00 00 01 00 20 00 00 00 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+GetVideoRepresentation(AM, -512) -> 00000000 major=MFMediaType_Video sub={e436eb7e-524f-11ce-9f53-0020af0ba770} fixed=1 temporal=0 sample=24576 format=FORMAT_VideoInfo2 cbFormat=112 punk=null
+GetVideoRepresentation(AM, -512) format bytes: 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 0b 8b 02 00 00 00 00 00 00 00 00 00 00 00 00 00 04 00 00 00 03 00 00 00 80 10 88 38 00 00 00 00 28 00 00 00 80 00 00 00 30 00 00 00 01 00 20 00 00 00 00 00 00 60 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+GetVideoRepresentation(FORMAT_VideoInfo, 0) -> 00000000 major=MFMediaType_Video sub={e436eb7e-524f-11ce-9f53-0020af0ba770} fixed=1 temporal=0 sample=12288 format=FORMAT_VideoInfo cbFormat=88 punk=null
+GetVideoRepresentation(FORMAT_VideoInfo, 0) format bytes: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 0b 8b 02 00 00 00 00 00 28 00 00 00 40 00 00 00 d0 ff ff ff 01 00 20 00 00 00 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+GetVideoRepresentation(FORMAT_MFVideoFormat, -256) -> 00000000 major=MFMediaType_Video sub=MFVideoFormat_RGB32 fixed=1 temporal=0 sample=12288 format=FORMAT_MFVideoFormat cbFormat=176 punk=null
+GetVideoRepresentation(FORMAT_MFVideoFormat, -256) format bytes: b0 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 02 00 00 00 07 00 00 00 02 00 00 00 00 00 00 00 02 00 00 00 3c 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 08 00 00 00 00 00 16 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+GetVideoRepresentation(probe GUID, 0) -> c00d36b7
+IMFVideoMediaType GetVideoFormat bytes: b0 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 02 00 00 00 07 00 00 00 02 00 00 00 00 00 00 00 02 00 00 00 3c 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+GetVideoFormat after SetUINT64(frame size 32x24): w=32
+MFCreateVideoMediaType(NULL format) -> 00000000
+MFCreateVideoMediaTypeFromSubtype(NULL): exception c0000005
+FromSubtype NV12 GetVideoFormat -> 00000000 set
+FromSubtype NV12 GetVideoFormat bytes: b0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 00 00 00 00 00 00 00 00 00 00
+FromSubtype probe subtype -> 00000000
+FromSubtype probe subtype count=2
+FromSubtype probe subtype MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+FromSubtype probe subtype MF_MT_SUBTYPE guid=P_SUB
+== Frame rate edges
+MFAverageTimePerFrameToFrameRate(165833) -> 00000000 10000000/165833
+MFAverageTimePerFrameToFrameRate(166733) -> 00000000 10000000/166733
+MFAverageTimePerFrameToFrameRate(166783) -> 00000000 10000000/166783
+MFAverageTimePerFrameToFrameRate(166813) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166823) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166828) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166831) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166832) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166833) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166834) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166835) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166838) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166843) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166853) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166883) -> 00000000 10000000/166883
+MFAverageTimePerFrameToFrameRate(166933) -> 00000000 10000000/166933
+MFAverageTimePerFrameToFrameRate(167833) -> 00000000 10000000/167833
+MFAverageTimePerFrameToFrameRate(332667) -> 00000000 10000000/332667
+MFAverageTimePerFrameToFrameRate(333567) -> 00000000 10000000/333567
+MFAverageTimePerFrameToFrameRate(333617) -> 00000000 10000000/333617
+MFAverageTimePerFrameToFrameRate(333647) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333657) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333662) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333665) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333666) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333667) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333668) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333669) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333672) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333677) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333687) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333717) -> 00000000 10000000/333717
+MFAverageTimePerFrameToFrameRate(333767) -> 00000000 10000000/333767
+MFAverageTimePerFrameToFrameRate(334667) -> 00000000 10000000/334667
+MFAverageTimePerFrameToFrameRate(416188) -> 00000000 2500000/104047
+MFAverageTimePerFrameToFrameRate(417088) -> 00000000 156250/6517
+MFAverageTimePerFrameToFrameRate(417138) -> 00000000 5000000/208569
+MFAverageTimePerFrameToFrameRate(417168) -> 00000000 24000/1001
+MFAverageTimePerFrameToFrameRate(417178) -> 00000000 24000/1001
+MFAverageTimePerFrameToFrameRate(417183) -> 00000000 24000/1001
+MFAverageTimePerFrameToFrameRate(417186) -> 00000000 24000/1001
+MFAverageTimePerFrameToFrameRate(417187) -> 00000000 24000/1001
+MFAverageTimePerFrameToFrameRate(417188) -> 00000000 24000/1001
+MFAverageTimePerFrameToFrameRate(417189) -> 00000000 24000/1001
+MFAverageTimePerFrameToFrameRate(417190) -> 00000000 24000/1001
+MFAverageTimePerFrameToFrameRate(417193) -> 00000000 24000/1001
+MFAverageTimePerFrameToFrameRate(417198) -> 00000000 24000/1001
+MFAverageTimePerFrameToFrameRate(417208) -> 00000000 24000/1001
+MFAverageTimePerFrameToFrameRate(417238) -> 00000000 5000000/208619
+MFAverageTimePerFrameToFrameRate(417288) -> 00000000 1250000/52161
+MFAverageTimePerFrameToFrameRate(418188) -> 00000000 2500000/104547
+MFAverageTimePerFrameToFrameRate(165667) -> 00000000 10000000/165667
+MFAverageTimePerFrameToFrameRate(166567) -> 00000000 10000000/166567
+MFAverageTimePerFrameToFrameRate(166617) -> 00000000 10000000/166617
+MFAverageTimePerFrameToFrameRate(166647) -> 00000000 60/1
+MFAverageTimePerFrameToFrameRate(166657) -> 00000000 60/1
+MFAverageTimePerFrameToFrameRate(166662) -> 00000000 60/1
+MFAverageTimePerFrameToFrameRate(166665) -> 00000000 60/1
+MFAverageTimePerFrameToFrameRate(166666) -> 00000000 60/1
+MFAverageTimePerFrameToFrameRate(166667) -> 00000000 60/1
+MFAverageTimePerFrameToFrameRate(166668) -> 00000000 60/1
+MFAverageTimePerFrameToFrameRate(166669) -> 00000000 60/1
+MFAverageTimePerFrameToFrameRate(166672) -> 00000000 60/1
+MFAverageTimePerFrameToFrameRate(166677) -> 00000000 60/1
+MFAverageTimePerFrameToFrameRate(166687) -> 00000000 60/1
+MFAverageTimePerFrameToFrameRate(166717) -> 00000000 10000000/166717
+MFAverageTimePerFrameToFrameRate(166767) -> 00000000 10000000/166767
+MFAverageTimePerFrameToFrameRate(167667) -> 00000000 10000000/167667
+MFAverageTimePerFrameToFrameRate(332333) -> 00000000 10000000/332333
+MFAverageTimePerFrameToFrameRate(333233) -> 00000000 10000000/333233
+MFAverageTimePerFrameToFrameRate(333283) -> 00000000 10000000/333283
+MFAverageTimePerFrameToFrameRate(333313) -> 00000000 30/1
+MFAverageTimePerFrameToFrameRate(333323) -> 00000000 30/1
+MFAverageTimePerFrameToFrameRate(333328) -> 00000000 30/1
+MFAverageTimePerFrameToFrameRate(333331) -> 00000000 30/1
+MFAverageTimePerFrameToFrameRate(333332) -> 00000000 30/1
+MFAverageTimePerFrameToFrameRate(333333) -> 00000000 30/1
+MFAverageTimePerFrameToFrameRate(333334) -> 00000000 30/1
+MFAverageTimePerFrameToFrameRate(333335) -> 00000000 30/1
+MFAverageTimePerFrameToFrameRate(333338) -> 00000000 30/1
+MFAverageTimePerFrameToFrameRate(333343) -> 00000000 30/1
+MFAverageTimePerFrameToFrameRate(333353) -> 00000000 30/1
+MFAverageTimePerFrameToFrameRate(333383) -> 00000000 10000000/333383
+MFAverageTimePerFrameToFrameRate(333433) -> 00000000 10000000/333433
+MFAverageTimePerFrameToFrameRate(334333) -> 00000000 10000000/334333
+MFAverageTimePerFrameToFrameRate(199000) -> 00000000 10000/199
+MFAverageTimePerFrameToFrameRate(199900) -> 00000000 100000/1999
+MFAverageTimePerFrameToFrameRate(199950) -> 00000000 200000/3999
+MFAverageTimePerFrameToFrameRate(199980) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(199990) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(199995) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(199998) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(199999) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(200000) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(200001) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(200002) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(200005) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(200010) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(200020) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(200050) -> 00000000 200000/4001
+MFAverageTimePerFrameToFrameRate(200100) -> 00000000 100000/2001
+MFAverageTimePerFrameToFrameRate(201000) -> 00000000 10000/201
+MFAverageTimePerFrameToFrameRate(399000) -> 00000000 10000/399
+MFAverageTimePerFrameToFrameRate(399900) -> 00000000 100000/3999
+MFAverageTimePerFrameToFrameRate(399950) -> 00000000 200000/7999
+MFAverageTimePerFrameToFrameRate(399980) -> 00000000 25/1
+MFAverageTimePerFrameToFrameRate(399990) -> 00000000 25/1
+MFAverageTimePerFrameToFrameRate(399995) -> 00000000 25/1
+MFAverageTimePerFrameToFrameRate(399998) -> 00000000 25/1
+MFAverageTimePerFrameToFrameRate(399999) -> 00000000 25/1
+MFAverageTimePerFrameToFrameRate(400000) -> 00000000 25/1
+MFAverageTimePerFrameToFrameRate(400001) -> 00000000 25/1
+MFAverageTimePerFrameToFrameRate(400002) -> 00000000 25/1
+MFAverageTimePerFrameToFrameRate(400005) -> 00000000 25/1
+MFAverageTimePerFrameToFrameRate(400010) -> 00000000 25/1
+MFAverageTimePerFrameToFrameRate(400020) -> 00000000 25/1
+MFAverageTimePerFrameToFrameRate(400050) -> 00000000 200000/8001
+MFAverageTimePerFrameToFrameRate(400100) -> 00000000 100000/4001
+MFAverageTimePerFrameToFrameRate(401000) -> 00000000 10000/401
+MFAverageTimePerFrameToFrameRate(415667) -> 00000000 10000000/415667
+MFAverageTimePerFrameToFrameRate(416567) -> 00000000 10000000/416567
+MFAverageTimePerFrameToFrameRate(416617) -> 00000000 10000000/416617
+MFAverageTimePerFrameToFrameRate(416647) -> 00000000 24/1
+MFAverageTimePerFrameToFrameRate(416657) -> 00000000 24/1
+MFAverageTimePerFrameToFrameRate(416662) -> 00000000 24/1
+MFAverageTimePerFrameToFrameRate(416665) -> 00000000 24/1
+MFAverageTimePerFrameToFrameRate(416666) -> 00000000 24/1
+MFAverageTimePerFrameToFrameRate(416667) -> 00000000 24/1
+MFAverageTimePerFrameToFrameRate(416668) -> 00000000 24/1
+MFAverageTimePerFrameToFrameRate(416669) -> 00000000 24/1
+MFAverageTimePerFrameToFrameRate(416672) -> 00000000 24/1
+MFAverageTimePerFrameToFrameRate(416677) -> 00000000 24/1
+MFAverageTimePerFrameToFrameRate(416687) -> 00000000 24/1
+MFAverageTimePerFrameToFrameRate(416717) -> 00000000 10000000/416717
+MFAverageTimePerFrameToFrameRate(416767) -> 00000000 10000000/416767
+MFAverageTimePerFrameToFrameRate(417667) -> 00000000 10000000/417667
+MFAverageTimePerFrameToFrameRate(416083) -> 00000000 10000000/416083
+MFAverageTimePerFrameToFrameRate(416983) -> 00000000 10000000/416983
+MFAverageTimePerFrameToFrameRate(417033) -> 00000000 10000000/417033
+MFAverageTimePerFrameToFrameRate(417063) -> 00000000 10000000/417063
+MFAverageTimePerFrameToFrameRate(417073) -> 00000000 10000000/417073
+MFAverageTimePerFrameToFrameRate(417078) -> 00000000 5000000/208539
+MFAverageTimePerFrameToFrameRate(417081) -> 00000000 10000000/417081
+MFAverageTimePerFrameToFrameRate(417082) -> 00000000 5000000/208541
+MFAverageTimePerFrameToFrameRate(417083) -> 00000000 10000000/417083
+MFAverageTimePerFrameToFrameRate(417084) -> 00000000 2500000/104271
+MFAverageTimePerFrameToFrameRate(417085) -> 00000000 2000000/83417
+MFAverageTimePerFrameToFrameRate(417088) -> 00000000 156250/6517
+MFAverageTimePerFrameToFrameRate(417093) -> 00000000 10000000/417093
+MFAverageTimePerFrameToFrameRate(417103) -> 00000000 10000000/417103
+MFAverageTimePerFrameToFrameRate(417133) -> 00000000 10000000/417133
+MFAverageTimePerFrameToFrameRate(417183) -> 00000000 24000/1001
+MFAverageTimePerFrameToFrameRate(418083) -> 00000000 10000000/418083
+MFAverageTimePerFrameToFrameRate(332666) -> 00000000 5000000/166333
+MFAverageTimePerFrameToFrameRate(333566) -> 00000000 5000000/166783
+MFAverageTimePerFrameToFrameRate(333616) -> 00000000 625000/20851
+MFAverageTimePerFrameToFrameRate(333646) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333656) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333661) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333664) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333665) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333666) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333667) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333668) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333671) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333676) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333686) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333716) -> 00000000 2500000/83429
+MFAverageTimePerFrameToFrameRate(333766) -> 00000000 5000000/166883
+MFAverageTimePerFrameToFrameRate(334666) -> 00000000 5000000/167333
+MFAverageTimePerFrameToFrameRate(165834) -> 00000000 5000000/82917
+MFAverageTimePerFrameToFrameRate(166734) -> 00000000 5000000/83367
+MFAverageTimePerFrameToFrameRate(166784) -> 00000000 78125/1303
+MFAverageTimePerFrameToFrameRate(166814) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166824) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166829) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166832) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166833) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166834) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166835) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166836) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166839) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166844) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166854) -> 00000000 60000/1001
+MFAverageTimePerFrameToFrameRate(166884) -> 00000000 2500000/41721
+MFAverageTimePerFrameToFrameRate(166934) -> 00000000 5000000/83467
+MFAverageTimePerFrameToFrameRate(167834) -> 00000000 5000000/83917
+MFAverageTimePerFrameToFrameRate(199001) -> 00000000 10000000/199001
+MFAverageTimePerFrameToFrameRate(199901) -> 00000000 10000000/199901
+MFAverageTimePerFrameToFrameRate(199951) -> 00000000 10000000/199951
+MFAverageTimePerFrameToFrameRate(199981) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(199991) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(199996) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(199999) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(200000) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(200001) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(200002) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(200003) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(200006) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(200011) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(200021) -> 00000000 50/1
+MFAverageTimePerFrameToFrameRate(200051) -> 00000000 10000000/200051
+MFAverageTimePerFrameToFrameRate(200101) -> 00000000 10000000/200101
+MFAverageTimePerFrameToFrameRate(201001) -> 00000000 10000000/201001
+MFAverageTimePerFrameToFrameRate(1000000) -> 00000000 10/1
+MFAverageTimePerFrameToFrameRate(1000900) -> 00000000 100000/10009
+MFAverageTimePerFrameToFrameRate(1000950) -> 00000000 200000/20019
+MFAverageTimePerFrameToFrameRate(1000980) -> 00000000 500000/50049
+MFAverageTimePerFrameToFrameRate(1000990) -> 00000000 1000000/100099
+MFAverageTimePerFrameToFrameRate(1000995) -> 00000000 2000000/200199
+MFAverageTimePerFrameToFrameRate(1000998) -> 00000000 5000000/500499
+MFAverageTimePerFrameToFrameRate(1000999) -> 00000000 10000000/1000999
+MFAverageTimePerFrameToFrameRate(1001000) -> 00000000 10000/1001
+MFAverageTimePerFrameToFrameRate(1001001) -> 00000000 10000000/1001001
+MFAverageTimePerFrameToFrameRate(1001002) -> 00000000 5000000/500501
+MFAverageTimePerFrameToFrameRate(1001005) -> 00000000 2000000/200201
+MFAverageTimePerFrameToFrameRate(1001010) -> 00000000 1000000/100101
+MFAverageTimePerFrameToFrameRate(1001020) -> 00000000 500000/50051
+MFAverageTimePerFrameToFrameRate(1001050) -> 00000000 200000/20021
+MFAverageTimePerFrameToFrameRate(1001100) -> 00000000 100000/10011
+MFAverageTimePerFrameToFrameRate(1002000) -> 00000000 5000/501
+MFAverageTimePerFrameToFrameRate(3) -> 00000000 10000000/3
+MFAverageTimePerFrameToFrameRate(7) -> 00000000 10000000/7
+MFAverageTimePerFrameToFrameRate(9) -> 00000000 10000000/9
+MFAverageTimePerFrameToFrameRate(3333) -> 00000000 10000000/3333
+MFAverageTimePerFrameToFrameRate(5000000) -> 00000000 2/1
+MFAverageTimePerFrameToFrameRate(30000000) -> 00000000 1/3
+MFAverageTimePerFrameToFrameRate(100000000) -> 00000000 1/10
+MFAverageTimePerFrameToFrameRate(4294967296) -> 00000000 1/10
+MFAverageTimePerFrameToFrameRate(18446744073709551615) -> 00000000 1/10
+MFAverageTimePerFrameToFrameRate(10000001) -> 00000000 10000000/10000001
+MFAverageTimePerFrameToFrameRate(9999999) -> 00000000 10000000/9999999
+MFAverageTimePerFrameToFrameRate(20000001) -> 00000000 10000000/20000001
+MFAverageTimePerFrameToFrameRate(NULL num): exception c0000005
+== Compare full to partial edges
+audio major only -> 00000000 1
+audio major + equal channels -> 00000000 1
+audio major + other channels -> 00000000 0
+audio channels as UINT64 -> 00000000 0
+empty partial -> 00000000 0
+empty full -> 00000000 0
+== Follow-ups
+default mask 1 channels -> 00000000 mask=0x4
+default mask 2 channels -> 00000000 mask=0x3
+default mask 3 channels -> 00000000 mask=0x7
+default mask 4 channels -> 00000000 mask=0x33
+default mask 5 channels -> 00000000 mask=0x37
+default mask 6 channels -> 00000000 mask=0x3f
+default mask 7 channels -> 00000000 mask=0x13f
+default mask 8 channels -> 00000000 mask=0x63f
+default mask 9 channels -> 00000000 mask=0x0
+default mask 10 channels -> 00000000 mask=0x0
+default mask 11 channels -> 00000000 mask=0x0
+default mask 12 channels -> 00000000 mask=0x0
+vih2 chroma=1 -> 00000000 value=1
+vih2 chroma=2 -> 00000000 value=2
+vih2 chroma=3 -> 00000000 value=3
+vih2 chroma=4 -> 00000000 value=4
+vih2 chroma=5 -> 00000000 value=5
+vih2 chroma=6 -> 00000000 value=6
+vih2 chroma=7 -> 00000000 value=7
+vih2 chroma=8 -> 00000000 absent
+vih2 chroma=9 -> 00000000 absent
+vih2 chroma=10 -> 00000000 absent
+vih2 chroma=11 -> 00000000 absent
+vih2 chroma=12 -> 00000000 absent
+vih2 chroma=13 -> 00000000 absent
+vih2 chroma=14 -> 00000000 absent
+vih2 chroma=15 -> 00000000 absent
+vih2 range=1 -> 00000000 value=1
+vih2 range=2 -> 00000000 value=2
+vih2 range=3 -> 00000000 value=3
+vih2 range=4 -> 00000000 value=4
+vih2 range=5 -> 00000000 absent
+vih2 range=6 -> 00000000 absent
+vih2 range=7 -> 00000000 absent
+vih2 matrix=1 -> 00000000 value=1
+vih2 matrix=2 -> 00000000 value=2
+vih2 matrix=3 -> 00000000 value=3
+vih2 matrix=4 -> 00000000 value=4
+vih2 matrix=5 -> 00000000 value=5
+vih2 matrix=6 -> 00000000 value=6
+vih2 matrix=7 -> 00000000 value=7
+vih2 lighting=1 -> 00000000 value=1
+vih2 lighting=2 -> 00000000 value=2
+vih2 lighting=3 -> 00000000 value=3
+vih2 lighting=4 -> 00000000 value=4
+vih2 lighting=5 -> 00000000 absent
+vih2 lighting=6 -> 00000000 absent
+vih2 lighting=7 -> 00000000 absent
+vih2 lighting=8 -> 00000000 absent
+vih2 lighting=9 -> 00000000 absent
+vih2 lighting=10 -> 00000000 absent
+vih2 lighting=11 -> 00000000 absent
+vih2 lighting=12 -> 00000000 absent
+vih2 lighting=13 -> 00000000 absent
+vih2 lighting=14 -> 00000000 absent
+vih2 lighting=15 -> 00000000 absent
+vih2 primaries=1 -> 00000000 value=1
+vih2 primaries=2 -> 00000000 value=2
+vih2 primaries=3 -> 00000000 value=3
+vih2 primaries=4 -> 00000000 value=4
+vih2 primaries=5 -> 00000000 value=5
+vih2 primaries=6 -> 00000000 value=6
+vih2 primaries=7 -> 00000000 value=7
+vih2 primaries=8 -> 00000000 value=8
+vih2 primaries=9 -> 00000000 value=9
+vih2 primaries=10 -> 00000000 value=10
+vih2 primaries=11 -> 00000000 value=11
+vih2 primaries=12 -> 00000000 value=12
+vih2 primaries=13 -> 00000000 value=13
+vih2 primaries=14 -> 00000000 absent
+vih2 primaries=15 -> 00000000 absent
+vih2 primaries=16 -> 00000000 absent
+vih2 primaries=17 -> 00000000 absent
+vih2 primaries=18 -> 00000000 absent
+vih2 primaries=19 -> 00000000 absent
+vih2 primaries=20 -> 00000000 absent
+vih2 primaries=21 -> 00000000 absent
+vih2 primaries=22 -> 00000000 absent
+vih2 primaries=23 -> 00000000 absent
+vih2 primaries=24 -> 00000000 absent
+vih2 primaries=25 -> 00000000 absent
+vih2 primaries=26 -> 00000000 absent
+vih2 primaries=27 -> 00000000 absent
+vih2 primaries=28 -> 00000000 absent
+vih2 primaries=29 -> 00000000 absent
+vih2 primaries=30 -> 00000000 absent
+vih2 primaries=31 -> 00000000 absent
+vih2 transfer=1 -> 00000000 value=1
+vih2 transfer=2 -> 00000000 value=2
+vih2 transfer=3 -> 00000000 value=3
+vih2 transfer=4 -> 00000000 value=4
+vih2 transfer=5 -> 00000000 value=5
+vih2 transfer=6 -> 00000000 value=6
+vih2 transfer=7 -> 00000000 value=7
+vih2 transfer=8 -> 00000000 value=8
+vih2 transfer=9 -> 00000000 value=9
+vih2 transfer=10 -> 00000000 value=10
+vih2 transfer=11 -> 00000000 value=11
+vih2 transfer=12 -> 00000000 value=12
+vih2 transfer=13 -> 00000000 value=13
+vih2 transfer=14 -> 00000000 value=14
+vih2 transfer=15 -> 00000000 value=15
+vih2 transfer=16 -> 00000000 value=16
+vih2 transfer=17 -> 00000000 value=17
+vih2 transfer=18 -> 00000000 value=18
+vih2 transfer=19 -> 00000000 value=19
+vih2 transfer=20 -> 00000000 absent
+vih2 transfer=21 -> 00000000 absent
+vih2 transfer=22 -> 00000000 absent
+vih2 transfer=23 -> 00000000 absent
+vih2 transfer=24 -> 00000000 absent
+vih2 transfer=25 -> 00000000 absent
+vih2 transfer=26 -> 00000000 absent
+vih2 transfer=27 -> 00000000 absent
+vih2 transfer=28 -> 00000000 absent
+vih2 transfer=29 -> 00000000 absent
+vih2 transfer=30 -> 00000000 absent
+vih2 transfer=31 -> 00000000 absent
+vih2 colorinfo without AMCONTROL_USED -> 00000000 matrix=u32=2
+vih2 fields without COLORINFO_PRESENT -> 00000000 matrix=absent(c00d36e6)
+vih2 pad 4x3 -> 00000000 pad=u32=1
+probe key after MFInitMediaTypeFromWaveFormatEx: absent(c00d36e6)
+probe key after MFInitMediaTypeFromVideoInfoHeader: absent(c00d36e6)
+probe key after MFInitMediaTypeFromMFVideoFormat: absent(c00d36e6)
+probe key after MFInitMediaTypeFromAMMediaType: absent(c00d36e6)
+probe key after a refused MFInitMediaTypeFromWaveFormatEx: u32=77
+MFAverageTimePerFrameToFrameRate(333696) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333697) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333698) -> 00000000 5000000/166849
+MFAverageTimePerFrameToFrameRate(333637) -> 00000000 30000/1001
+MFAverageTimePerFrameToFrameRate(333636) -> 00000000 2500000/83409
+MFAverageTimePerFrameToFrameRate(100000001) -> 00000000 1/10
+MFAverageTimePerFrameToFrameRate(150000000) -> 00000000 1/10
+MFAverageTimePerFrameToFrameRate(999999999) -> 00000000 1/10
+MFAverageTimePerFrameToFrameRate(50000001) -> 00000000 10000000/50000001
+MFAverageTimePerFrameToFrameRate(99999999) -> 00000000 10000000/99999999
+MFInitVideoFormat(1) bytes: b0 00 00 00 00 00 00 00 d0 02 00 00 e0 01 00 00 0a 00 00 00 0b 00 00 00 05 00 00 00 04 00 00 00 05 00 00 00 05 00 00 00 02 00 00 00 03 00 00 00 30 75 00 00 e9 03 00 00 02 00 00 00 00 00 08 00 00 00 00 00 c0 02 00 00 e0 01 00 00 00 00 08 00 00 00 00 00 c0 02 00 00 e0 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 00 00 00 00 00 00 00 00 00 00
+MFInitVideoFormat(2) bytes: b0 00 00 00 00 00 00 00 d0 02 00 00 40 02 00 00 0c 00 00 00 0b 00 00 00 05 00 00 00 03 00 00 00 05 00 00 00 07 00 00 00 02 00 00 00 03 00 00 00 19 00 00 00 01 00 00 00 02 00 00 00 00 00 08 00 00 00 00 00 c0 02 00 00 40 02 00 00 00 00 00 00 00 00 00 00 d0 02 00 00 40 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 00 00 00 00 00 00 00 00 00 00
+MFInitVideoFormat(3) bytes: b0 00 00 00 00 00 00 00 d0 02 00 00 e0 01 00 00 0a 00 00 00 0b 00 00 00 05 00 00 00 04 00 00 00 05 00 00 00 05 00 00 00 02 00 00 00 03 00 00 00 30 75 00 00 e9 03 00 00 02 00 00 00 00 00 08 00 00 00 00 00 c0 02 00 00 e0 01 00 00 00 00 08 00 00 00 00 00 c0 02 00 00 e0 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 00 00 00 00 00 00 00 00 00 00
+MFInitVideoFormat(4) bytes: b0 00 00 00 00 00 00 00 d0 02 00 00 40 02 00 00 0c 00 00 00 0b 00 00 00 05 00 00 00 03 00 00 00 05 00 00 00 07 00 00 00 02 00 00 00 03 00 00 00 19 00 00 00 01 00 00 00 02 00 00 00 00 00 08 00 00 00 00 00 c0 02 00 00 40 02 00 00 00 00 00 00 00 00 00 00 d0 02 00 00 40 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 00 00 00 00 00 00 00 00 00 00
+MFInitVideoFormat(5) bytes: b0 00 00 00 00 00 00 00 d0 02 00 00 40 02 00 00 0c 00 00 00 0b 00 00 00 06 00 00 00 03 00 00 00 05 00 00 00 07 00 00 00 02 00 00 00 03 00 00 00 19 00 00 00 01 00 00 00 02 00 00 00 00 00 08 00 00 00 00 00 c0 02 00 00 40 02 00 00 00 00 00 00 00 00 00 00 d0 02 00 00 40 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 00 00 00 00 00 00 00 00 00 00
+MFInitVideoFormat(6) bytes: b0 00 00 00 00 00 00 00 d0 02 00 00 e0 01 00 00 0a 00 00 00 0b 00 00 00 07 00 00 00 04 00 00 00 05 00 00 00 05 00 00 00 02 00 00 00 03 00 00 00 30 75 00 00 e9 03 00 00 02 00 00 00 00 00 08 00 00 00 00 00 c0 02 00 00 e0 01 00 00 00 00 08 00 00 00 00 00 c0 02 00 00 e0 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 59 34 31 31 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 59 34 31 31 00 00 00 00 00 00 00 00 00 00 00 00
+MFInitVideoFormat(7) bytes: b0 00 00 00 00 00 00 00 d0 02 00 00 e0 01 00 00 0a 00 00 00 0b 00 00 00 05 00 00 00 04 00 00 00 05 00 00 00 05 00 00 00 02 00 00 00 03 00 00 00 30 75 00 00 e9 03 00 00 02 00 00 00 00 00 08 00 00 00 00 00 c0 02 00 00 e0 01 00 00 00 00 08 00 00 00 00 00 c0 02 00 00 e0 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 00 00 00 00 00 00 00 00 00 00
+MFInitVideoFormat(8) bytes: b0 00 00 00 00 00 00 00 80 07 00 00 38 04 00 00 01 00 00 00 01 00 00 00 05 00 00 00 04 00 00 00 05 00 00 00 02 00 00 00 01 00 00 00 03 00 00 00 30 75 00 00 e9 03 00 00 02 00 00 00 00 00 10 00 00 00 09 00 60 07 00 00 26 04 00 00 00 00 00 00 00 00 00 00 80 07 00 00 38 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 00 00 00 00 00 00 00 00 00 00
+MFInitVideoFormat(9) bytes: b0 00 00 00 00 00 00 00 00 05 00 00 d0 02 00 00 01 00 00 00 01 00 00 00 05 00 00 00 02 00 00 00 05 00 00 00 02 00 00 00 01 00 00 00 03 00 00 00 60 ea 00 00 e9 03 00 00 02 00 00 00 00 00 10 00 00 00 09 00 e0 04 00 00 be 02 00 00 00 00 00 00 00 00 00 00 00 05 00 00 d0 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 00 00 00 00 00 00 00 00 00 00
+MFInitVideoFormat_RGB(640, 480, 22) bytes: b0 00 00 00 00 00 00 00 80 02 00 00 e0 01 00 00 01 00 00 00 01 00 00 00 00 00 00 00 02 00 00 00 07 00 00 00 02 00 00 00 00 00 00 00 02 00 00 00 3c 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 80 02 00 00 e0 01 00 00 00 00 00 00 00 00 00 00 80 02 00 00 e0 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+MFInitVideoFormat_RGB(0, 0, 22) -> 00000000
+MFInitVideoFormat_RGB(0, 0, 22) bytes: b0 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 02 00 00 00 07 00 00 00 02 00 00 00 00 00 00 00 02 00 00 00 3c 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+MFInitVideoFormat_RGB(64, 48, NV12) -> 00000000
+MFInitVideoFormat_RGB(64, 48, NV12) bytes: b0 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 02 00 00 00 01 00 00 00 02 00 00 00 00 00 00 00 02 00 00 00 3c 00 00 00 01 00 00 00 01 00 00 00 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 40 00 00 00 30 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 10 00 80 00 00 aa 00 38 9b 71 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 4e 56 31 32 00 00 00 00 00 00 00 00 00 00 00 00
+MFCreateVideoMediaType(NULL) type count=1
+MFCreateVideoMediaType(NULL) type MF_MT_MAJOR_TYPE guid=MFMediaType_Video
+MFCreateVideoMediaType(NULL) -> 00000000 GetVideoFormat=set
+MFCreateAudioMediaType(NULL) -> 00000000 count=1 GetAudioFormat=null
+GetRepresentation(AM, NULL ppv): exception c0000005

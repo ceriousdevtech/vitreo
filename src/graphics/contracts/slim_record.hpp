@@ -2,8 +2,8 @@
 #pragma once
 
 /// @file slim_record.hpp
-/// @brief The slim per-draw record (Track R C2, WP-R2): one switch for its
-///        three parts, default ON.
+/// @brief The slim per-draw record: one switch for its three parts, default
+///        ON.
 ///
 /// A D3D11 draw reaches Metal as BeginPass, Draw, EndPass on MetalSubmitQueue
 /// (d3d11_one_metal_pass_per_draw). Three parts make recording that cheaper on
@@ -31,6 +31,8 @@
 
 #include <vitreo/ab_cycle.hpp>
 #include <vitreo/types.hpp>
+
+#include "core/base/graphics_shared_switches.hpp"
 
 #include <atomic>
 #include <cstdio>
@@ -79,8 +81,7 @@ inline void force_all_for_test(Force force) noexcept {
 /// Read once, and announced once on stderr either way.
 [[nodiscard]] inline bool enabled() noexcept {
     static const bool on = [] {
-        const char* text = std::getenv("VITREO_METAL_SLIM_RECORD");
-        const bool off = text != nullptr && text[0] == '0';
+        const bool off = !switches::graphics_shared::metal_slim_record.enabled();
         std::fprintf(stderr,
                      off ? "[wpr2] VITREO_METAL_SLIM_RECORD=0: slim draw "
                            "record OFF\n"

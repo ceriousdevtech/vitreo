@@ -24,6 +24,7 @@
 
 #include "filter_graph_internal.hpp"
 #include "winapi/com/ole32/dshow_host.hpp"
+#include "winapi/core/guest_text.hpp"
 #include "capsule/vfs/vfs.hpp"
 
 #include <algorithm>
@@ -31,7 +32,7 @@
 #include <fstream>
 #include <mutex>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 namespace {
 
@@ -44,23 +45,12 @@ constexpr u32 VFW_E_NOT_STOPPED = 0x80040224u;
 constexpr u32 VFW_E_CANNOT_CONNECT = 0x80040217u;
 constexpr Guid IID_IREFERENCECLOCK_{0x56A86897u, 0x0AD4u, 0x11CEu,
                                     {0xB0, 0x3A, 0x00, 0x20, 0xAF, 0x0B, 0xA7, 0x70}};
-constexpr Guid IID_IBASICAUDIO_{0x56A868B3u, 0x0AD4u, 0x11CEu,
-                                {0xB0, 0x3A, 0x00, 0x20, 0xAF, 0x0B, 0xA7, 0x70}};
 constexpr Guid MEDIATYPE_AUDIO_{0x73647561u, 0x0000u, 0x0010u,
                                 {0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71}};
 
 enum class StreamKind : u32 { Other = 0, Video = 1, Audio = 2 };
 
-[[nodiscard]] std::u16string read_u16_string(Marshaler& m, GuestAddr ptr) {
-    std::u16string text;
-    if (ptr == 0) return text;
-    for (GuestAddr at = ptr; text.size() < 0x8000u; at += 2) {
-        const u16 unit = m.memory().read_u16(at).value_or(0);
-        if (unit == 0) break;
-        text.push_back(static_cast<char16_t>(unit));
-    }
-    return text;
-}
+constexpr guest_text::U16zLimits kNameText{0x8000, guest_text::OnFault::Truncate, guest_text::OnCap::Truncate};
 
 using dshow::Iface;
 
@@ -397,7 +387,8 @@ std::vector<GuestAddr> ComCoreManager::filters_downstream_first(Marshaler& m,
 }
 
 u32 ComCoreManager::ensure_graph_clock(Marshaler& m, FilterGraphState& st) {
-    if (st.clock != 0) return com::S_OK;
+    // IMediaFilter::SetSyncSource(NULL): the graph runs without a clock.
+    if (st.clock != 0 || st.clock_none) return com::S_OK;
     dshow::DShowHost& host = dshow_host();
     // Learn "Reference Clocks": the Filter Graph Manager prefers a clock
     // exposed by a renderer, then any filter, then the system clock.
@@ -435,7 +426,7 @@ u32 ComCoreManager::filter_graph_add_source_filter(Marshaler& m) {
     const GuestAddr out = m.arg_ptr(3);
     if (file == 0 || out == 0) return E_POINTER;
     dshow::DShowHost& host = dshow_host();
-    const std::u16string path = read_u16_string(m, file);
+    const std::u16string path = guest_text::read_u16z(m.memory(), file, kNameText).value_or(u"");
     const GuestAddr source = dshow::create_async_reader(host, m);
     if (source == 0) return E_OUTOFMEMORY;
     if (dshow::async_reader_load(host, m, source, path) != com::S_OK) {
@@ -443,7 +434,7 @@ u32 ComCoreManager::filter_graph_add_source_filter(Marshaler& m) {
         return VFW_E_NOT_FOUND;  // measured; *ppFilter untouched
     }
     // Measured: the filter is named with the path as given unless named.
-    const std::u16string name = name_ptr != 0 ? read_u16_string(m, name_ptr) : path;
+    const std::u16string name = name_ptr != 0 ? guest_text::read_u16z(m.memory(), name_ptr, kNameText).value_or(u"") : path;
     const u32 add = add_filter_internal(m, *st, source, &name);
     if (static_cast<i32>(add) < 0) {
         (void)host.release(m, source);
@@ -559,12 +550,13 @@ u32 ComCoreManager::filter_graph_render(Marshaler& m) {
 u32 ComCoreManager::filter_graph_set_default_sync_source(Marshaler& m) {
     auto* st = find_filter_graph_by_iface(m.arg_ptr(0));
     if (st == nullptr) return com::E_INVALIDARG;
+    st->clock_none = false;
     return ensure_graph_clock(m, *st);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 // ---------------------------------------------------------------- state
 
@@ -650,6 +642,7 @@ u32 ComCoreManager::intelligent_run(Marshaler& m, FilterGraphState& st) {
             std::lock_guard<std::mutex> lock(s->mutex);
             s->filters = filters;
             s->clock = st.clock;
+            s->run_start_override = st.run_start_override;
             s->exit = false;
             s->run_pending = true;
             if (!s->run_worker_alive) {
@@ -670,12 +663,13 @@ u32 ComCoreManager::intelligent_run(Marshaler& m, FilterGraphState& st) {
             return E_FAIL;
         }
         st.filter_state = 2;
-        st.seek_run_start = graph_run_start(m, st.clock);
+        st.seek_run_start = st.run_start_override.value_or(graph_run_start(m, st.clock));
         st.seek_completed = false;
         std::fprintf(stderr, "[quartz] IMediaControl::Run -> S_FALSE (renderers cueing; Run follows)\n");
         return com::S_FALSE;
     }
-    const i64 start = graph_run_start(m, st.clock);
+    // IMediaFilter::Run(tStart) supplies the start time itself.
+    const i64 start = st.run_start_override.value_or(graph_run_start(m, st.clock));
     st.seek_run_start = start;
     st.seek_completed = false;
     st.seek_stop_cache = -1;
@@ -722,9 +716,9 @@ u32 ComCoreManager::intelligent_stop(Marshaler& m, FilterGraphState& st) {
     return hr;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 u32 ComCoreManager::dshow_co_create_instance(Marshaler& m, const Guid& clsid, const Guid& iid,
                                              GuestAddr outer, GuestAddr ppv, bool& claimed) {
@@ -745,6 +739,33 @@ u32 ComCoreManager::dshow_co_create_instance(Marshaler& m, const Guid& clsid, co
         if (outer != 0) return com::CLASS_E_NOAGGREGATION;
         object = dshow::create_audio_renderer(host, m, &create_hr);
         if (object == 0) return create_hr;  // measured: VFW_E_NO_AUDIO_HARDWARE
+    } else if (guid_equal(clsid, dshow::CLSID_SEEKING_PASSTHRU)) {
+        // Measured (seeking_passthru_probe agg_*): aggregation with
+        // IID_IUnknown only, else E_NOINTERFACE with *ppv NULL.
+        if (outer != 0 && !guid_equal(iid, IID_IUNKNOWN)) {
+            (void)m.write_ptr(ppv, 0);
+            return E_NOINTERFACE;
+        }
+        object = dshow::create_seeking_passthru(host, m, outer);
+        if (object == 0) return E_OUTOFMEMORY;
+        if (outer != 0) {
+            (void)m.write_ptr(ppv, object);
+            return com::S_OK;
+        }
+    } else if (guid_equal(clsid, dshow::CLSID_VMR9)) {
+        // Aggregation: only IID_IUnknown (as the graph, measured
+        // dshow_graph_ext_probe agg_non_iunknown), answered by the inner
+        // IUnknown with its one reference.
+        if (outer != 0 && !guid_equal(iid, IID_IUNKNOWN)) {
+            (void)m.write_ptr(ppv, 0);
+            return E_NOINTERFACE;
+        }
+        object = dshow::create_vmr9(host, m, outer, &create_hr);
+        if (object == 0) return create_hr;
+        if (outer != 0) {
+            (void)m.write_ptr(ppv, object);
+            return com::S_OK;
+        }
     } else {
         claimed = false;
         return com::S_OK;
@@ -757,4 +778,4 @@ u32 ComCoreManager::dshow_co_create_instance(Marshaler& m, const Guid& clsid, co
     return com::S_OK;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

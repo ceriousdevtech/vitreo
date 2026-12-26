@@ -3,6 +3,7 @@
 
 #include "ipc/com_class_registry.hpp"
 
+#include <vitreo/hash.hpp>
 #include <cerrno>
 #include <filesystem>
 #include <fstream>
@@ -11,6 +12,9 @@
 #include <vector>
 
 #include <csignal>
+#include <fcntl.h>
+#include <sys/event.h>
+#include <time.h>
 #include <unistd.h>
 
 namespace vitreo::ipc {
@@ -67,13 +71,7 @@ std::string class_directory(const std::string& capsule_root,
 }
 
 u64 rot_moniker_hash(std::string_view moniker) {
-    u64 hash = 14695981039346656037ull;
-    for (const char character : moniker) {
-        const auto byte = static_cast<unsigned char>(character);
-        hash ^= byte;
-        hash *= 1099511628211ull;
-    }
-    return hash;
+    return vitreo::fnv1a64(moniker);
 }
 
 std::string rot_directory(const std::string& capsule_root,
@@ -89,6 +87,62 @@ bool process_is_live(pid_t pid) {
     if (pid <= 0) return false;
     if (::kill(pid, 0) == 0) return true;
     return errno == EPERM;
+}
+
+class FileDescriptor {
+public:
+    explicit FileDescriptor(int fd) noexcept : m_fd(fd) {}
+    ~FileDescriptor() { reset(-1); }
+    FileDescriptor(const FileDescriptor&) = delete;
+    FileDescriptor& operator=(const FileDescriptor&) = delete;
+
+    [[nodiscard]] int get() const noexcept { return m_fd; }
+    void reset(int fd) noexcept {
+        if (m_fd >= 0) ::close(m_fd);
+        m_fd = fd;
+    }
+
+private:
+    int m_fd;
+};
+
+enum class DirectoryWatch { Failed, Ancestor, ClassDirectory };
+
+/// Watch the class directory for entries created or renamed into it (a
+/// publication is temp file + rename). Until the directory exists, watch its
+/// nearest existing ancestor instead. Replacing @p watched closes the previous
+/// descriptor, which drops its kqueue registration.
+DirectoryWatch watch_class_directory(int queue, const std::string& directory,
+                                     FileDescriptor& watched) {
+    const fs::path target(directory);
+    fs::path path = target;
+    fs::path missing_child;
+    for (;;) {
+        const int fd = ::open(path.c_str(), O_EVTONLY | O_DIRECTORY | O_CLOEXEC);
+        if (fd >= 0) {
+            watched.reset(fd);
+            struct kevent change {};
+            EV_SET(&change, static_cast<uintptr_t>(fd), EVFILT_VNODE,
+                   EV_ADD | EV_CLEAR,
+                   NOTE_WRITE | NOTE_EXTEND | NOTE_RENAME | NOTE_DELETE, 0,
+                   nullptr);
+            if (::kevent(queue, &change, 1, nullptr, 0, nullptr) != 0) {
+                return DirectoryWatch::Failed;
+            }
+            if (path == target) return DirectoryWatch::ClassDirectory;
+            // A child created between its failed open and this watch being
+            // armed raised no event on the ancestor.
+            std::error_code ec;
+            if (!fs::exists(missing_child, ec)) return DirectoryWatch::Ancestor;
+            path = target;
+            continue;
+        }
+        if (errno != ENOENT) return DirectoryWatch::Failed;
+        fs::path parent = path.parent_path();
+        if (parent.empty() || parent == path) return DirectoryWatch::Failed;
+        missing_child = std::move(path);
+        path = std::move(parent);
+    }
 }
 
 } // namespace
@@ -189,6 +243,8 @@ bool find_com_class(const std::string& capsule_root, const ComClassId& clsid,
             ec.clear();
             continue;
         }
+        // A publisher's record before its rename; it may still be partial.
+        if (item.path().extension() == ".tmp") continue;
         RegistryRecord record{};
         std::ifstream in(item.path(), std::ios::binary);
         in.read(reinterpret_cast<char*>(&record), sizeof(record));
@@ -211,6 +267,103 @@ bool find_com_class(const std::string& capsule_root, const ComClassId& clsid,
         return true;
     }
     return false;
+}
+
+ComClassWait::ComClassWait() : m_queue(::kqueue()) {
+    if (m_queue < 0) return;
+    struct kevent change {};
+    EV_SET(&change, 0, EVFILT_USER, EV_ADD | EV_CLEAR, 0, 0, nullptr);
+    if (::kevent(m_queue, &change, 1, nullptr, 0, nullptr) != 0) {
+        ::close(m_queue);
+        m_queue = -1;
+    }
+}
+
+ComClassWait::~ComClassWait() {
+    if (m_queue >= 0) ::close(m_queue);
+}
+
+void ComClassWait::wake() noexcept {
+    if (m_queue < 0) return;
+    struct kevent change {};
+    EV_SET(&change, 0, EVFILT_USER, 0, NOTE_TRIGGER, 0, nullptr);
+    (void)::kevent(m_queue, &change, 1, nullptr, 0, nullptr);
+}
+
+ComClassWaitResult ComClassWait::wait(
+    const std::string& capsule_root, const ComClassId& clsid,
+    u32 requested_context, pid_t server_pid,
+    std::chrono::milliseconds timeout,
+    const std::function<bool()>& cancelled, ComClassSnapshot& result) {
+    if (capsule_root.empty() || m_queue < 0) return ComClassWaitResult::Failed;
+
+    // Both watches are armed before the first lookup, so a publication or an
+    // exit between the lookup and kevent() is still delivered.
+    const std::string directory = class_directory(capsule_root, clsid);
+    FileDescriptor watched(-1);
+    DirectoryWatch watch = watch_class_directory(m_queue, directory, watched);
+    if (watch == DirectoryWatch::Failed) return ComClassWaitResult::Failed;
+
+    bool server_exited = false;
+    if (server_pid > 0) {
+        struct kevent change {};
+        EV_SET(&change, static_cast<uintptr_t>(server_pid), EVFILT_PROC,
+               EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, nullptr);
+        if (::kevent(m_queue, &change, 1, nullptr, 0, nullptr) != 0) {
+            if (errno != ESRCH) return ComClassWaitResult::Failed;
+            server_exited = true;
+        }
+    }
+
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    for (;;) {
+        if (cancelled && cancelled()) return ComClassWaitResult::Cancelled;
+        if (find_com_class(capsule_root, clsid, requested_context, result)) {
+            return ComClassWaitResult::Found;
+        }
+        if (server_exited) return ComClassWaitResult::ServerExited;
+
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) return ComClassWaitResult::TimedOut;
+        const auto remaining =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                deadline - now).count();
+        timespec wait_time{};
+        wait_time.tv_sec = static_cast<time_t>(remaining / 1000000000);
+        wait_time.tv_nsec = static_cast<long>(remaining % 1000000000);
+
+        struct kevent events[3]{};
+        const int count = ::kevent(m_queue, nullptr, 0, events, 3, &wait_time);
+        if (count < 0) {
+            if (errno == EINTR) continue;
+            return ComClassWaitResult::Failed;
+        }
+        bool rewatch = false;
+        for (int i = 0; i < count; ++i) {
+            if (events[i].filter == EVFILT_PROC) {
+                server_exited = true;
+            } else if (events[i].filter == EVFILT_VNODE &&
+                       (watch == DirectoryWatch::Ancestor ||
+                        (events[i].fflags & (NOTE_DELETE | NOTE_RENAME)) != 0)) {
+                rewatch = true;
+            }
+        }
+        if (rewatch) {
+            watch = watch_class_directory(m_queue, directory, watched);
+            if (watch == DirectoryWatch::Failed) {
+                return ComClassWaitResult::Failed;
+            }
+        }
+    }
+}
+
+ComClassWaitResult wait_for_com_class(
+    const std::string& capsule_root, const ComClassId& clsid,
+    u32 requested_context, pid_t server_pid,
+    std::chrono::milliseconds timeout, ComClassSnapshot& result) {
+    ComClassWait wait;
+    return wait.wait(capsule_root, clsid, requested_context, server_pid,
+                     timeout, {}, result);
 }
 
 RotObjectRegistration::RotObjectRegistration(
@@ -282,6 +435,8 @@ bool find_rot_object(const std::string& capsule_root, std::string_view moniker,
             ec.clear();
             continue;
         }
+        // A publisher's record before its rename; it may still be partial.
+        if (item.path().extension() == ".tmp") continue;
         RotRecord record{};
         std::ifstream in(item.path(), std::ios::binary);
         in.read(reinterpret_cast<char*>(&record), sizeof(record));

@@ -1,0 +1,11 @@
+neighbor-before same-base=1 region=4096 state=00001000 protect=00000002 type=00040000
+map-occupied success=0 gle=487
+map-fixed same-base=1 gle=57005
+fixed-view same-base=1 region=4096 state=00001000 protect=00000004 type=00040000
+neighbor-after same-base=1 region=4096 state=00001000 protect=00000002 type=00040000
+initial-through-fixed=17/29
+fixed-to-alias=61/52
+alias-to-fixed=a6/bf
+neighbor-sentinels=93/42
+alias-after-unmap=a6/bf
+fixed-after-remap=a6/bf

@@ -6,6 +6,7 @@
 
 #include <winapi/core/marshaler.hpp>
 #include <core/cpu/state/cpu_state.hpp>
+#include <vitreo/com_iids.hpp>
 #include <array>
 #include <vector>
 
@@ -173,8 +174,32 @@ TEST_F(DirectSoundManagerTest, LockWrapsAroundRingEnd) {
     EXPECT_EQ(second, first - (4096 - 512));  // wraps to the ring base
 }
 
+TEST_F(DirectSoundManagerTest, PlayNeedsACooperativeLevel) {
+    // tools/oracle_probe/dsound_coop_level_probe: before SetCooperativeLevel
+    // succeeds a buffer can be made but Play is DSERR_PRIOLEVELNEEDED
+    // ("no-level Play hr=0x88780046"), and so is the primary buffer's
+    // SetFormat ("NULL/PRIORITY primary SetFormat hr=0x88780046"). A NULL
+    // window is E_INVALIDARG and sets no level; any other handle is taken.
+    const GuestAddr object = create_device();
+    const auto desc = make_desc(0, 2048);
+    ASSERT_EQ(manager.create_sound_buffer(object, desc.desc, SCRATCH + 4, 0),
+              dsound::DS_OK);
+    const GuestAddr buffer = memory.read_u32(SCRATCH + 4).value();
+    EXPECT_EQ(manager.buffer_play(buffer, 0, 0, dsound::DSBPLAY_LOOPING),
+              dsound::DSERR_PRIOLEVELNEEDED);
+    EXPECT_EQ(manager.set_cooperative_level(object, 0, dsound::DSSCL_PRIORITY),
+              dsound::E_INVALIDARG);
+    EXPECT_EQ(manager.buffer_play(buffer, 0, 0, dsound::DSBPLAY_LOOPING),
+              dsound::DSERR_PRIOLEVELNEEDED);
+    EXPECT_EQ(manager.set_cooperative_level(object, 0x12340, dsound::DSSCL_NORMAL),
+              dsound::DS_OK);
+    EXPECT_EQ(manager.buffer_play(buffer, 0, 0, dsound::DSBPLAY_LOOPING), dsound::DS_OK);
+}
+
 TEST_F(DirectSoundManagerTest, PlayStopAndStatusTrackLooping) {
     const GuestAddr object = create_device();
+    ASSERT_EQ(manager.set_cooperative_level(object, 0x1234, dsound::DSSCL_PRIORITY),
+              dsound::DS_OK);
     const auto desc = make_desc(0, 2048);
     ASSERT_EQ(manager.create_sound_buffer(object, desc.desc, SCRATCH + 4, 0),
               dsound::DS_OK);
@@ -216,6 +241,8 @@ TEST_F(DirectSoundManagerTest, ControlsRequireTheirCapabilityFlag) {
 
 TEST_F(DirectSoundManagerTest, DuplicateSharesSamplesButNotPlaybackState) {
     const GuestAddr object = create_device();
+    ASSERT_EQ(manager.set_cooperative_level(object, 0x1234, dsound::DSSCL_PRIORITY),
+              dsound::DS_OK);
     const auto desc = make_desc(dsound::DSBCAPS_CTRLVOLUME, 2048);
     ASSERT_EQ(manager.create_sound_buffer(object, desc.desc, SCRATCH + 4, 0),
               dsound::DS_OK);
@@ -282,12 +309,12 @@ TEST_F(DirectSoundManagerTest, PrimaryBufferAcceptsDx7DescriptorSize) {
     const GuestAddr primary = memory.read_u32(SCRATCH + 4).value();
     EXPECT_NE(primary, 0u);
 
-    // A bogus dwSize must still fail honestly.
+    // A bogus dwSize must still fail.
     ASSERT_TRUE(memory.write_u32(SCRATCH + 0x140, 24).is_ok());
     EXPECT_EQ(manager.create_sound_buffer(object, SCRATCH + 0x140, SCRATCH + 8, 0),
               dsound::E_INVALIDARG);
 
-    // IID_IDirectSound3DListener — RCT3 QIs this immediately after creating
+    // IID_IDirectSound3DListener -- RCT3 QIs this immediately after creating
     // the CTRL3D primary and later calls SetAllParameters on it.
     constexpr std::array<u8, 16> iid_listener{
         0x84, 0xFA, 0x9A, 0x27, 0x81, 0x49, 0xCE, 0x11,
@@ -372,7 +399,7 @@ TEST_F(DirectSoundManagerTest, EnumerationSupportsUnicodeContextAndEarlyStop) {
 
 TEST_F(DirectSoundManagerTest, CaptureCreateWithNoDeviceLeavesTheOutputUntouched) {
     // audio_capture_contract_probe: with no device behind the GUID,
-    // DirectSoundCaptureCreate(8) is DSERR_NODRIVER and *ppDSC is NOT written
+    // DirectSoundCaptureCreate(8) is DSERR_NODRIVER and *ppDSC is not written
     // ("CaptureCreate8(unknown) hr=88780078 out=untouched"); the Mac with no
     // input device (here: no capture backend at all) is the same case.
     auto exports = create_dsound_thunks(manager);
@@ -435,10 +462,10 @@ constexpr GuestAddr WFX_OUT = CAP_BASE + 0x400;
 constexpr GuestAddr RDESC = CAP_BASE + 0x480;
 constexpr u64 SENTINEL = 0x1234;
 
-struct G { u32 d1; u16 d2; u16 d3; u8 d4[8]; };
+using G = vitreo::Guid;
 // dsound.h / unknwn.h / ksmedia.h
-constexpr G kIUnknown{0, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
-constexpr G kIClassFactory{1, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+constexpr G kIUnknown = kIID_IUnknown;
+constexpr G kIClassFactory = kIID_IClassFactory;
 constexpr G kIDirectSound{0x279AFA83u, 0x4981, 0x11CE, {0xA5, 0x21, 0, 0x20, 0xAF, 0x0B, 0xE5, 0x60}};
 constexpr G kIDirectSound8{0xC50A7E93u, 0xF395, 0x4834, {0x9E, 0xF6, 0x7F, 0xA9, 0x9D, 0xE5, 0x09, 0x66}};
 constexpr G kIDirectSoundBuffer{0x279AFA85u, 0x4981, 0x11CE, {0xA5, 0x21, 0, 0x20, 0xAF, 0x0B, 0xE5, 0x60}};
@@ -449,6 +476,7 @@ constexpr G kIDirectSoundCaptureBuffer8{0x00990df4u, 0x0dbb, 0x4872, {0x83, 0x3e
 constexpr G kIDirectSoundNotify{0xb0210783u, 0x89cd, 0x11d0, {0xaf, 0x08, 0x00, 0xa0, 0xc9, 0x25, 0xcd, 0x16}};
 constexpr G kIDirectSoundFullDuplex{0xedcb4c7au, 0xdaab, 0x4216, {0xa4, 0x2e, 0x6c, 0x50, 0x59, 0x6d, 0xdc, 0x1d}};
 constexpr G kCLSIDDirectSoundCapture8{0xe4bcac13u, 0x7f99, 0x4908, {0x9a, 0x8e, 0x74, 0xe3, 0xbf, 0x24, 0xb6, 0xe1}};
+constexpr G kCLSIDDirectSound{0x47d4d946u, 0x62e8, 0x11cf, {0x93, 0xbc, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00}};
 constexpr G kCLSIDDirectSound8{0x3901cc3fu, 0x84b5, 0x4fa4, {0xba, 0x35, 0xaa, 0x81, 0x72, 0xb8, 0xa0, 0x9b}};
 constexpr G kDefaultPlayback{0xdef00000u, 0x9c6d, 0x47ed, {0xaa, 0xf1, 0x4d, 0xda, 0x8f, 0x2b, 0x5c, 0x03}};
 constexpr G kDefaultCapture{0xdef00001u, 0x9c6d, 0x47ed, {0xaa, 0xf1, 0x4d, 0xda, 0x8f, 0x2b, 0x5c, 0x03}};
@@ -588,7 +616,9 @@ protected:
         return out;
     }
     void put_render_desc(u32 flags, u32 bytes) {
-        ASSERT_TRUE(memory.write_u32(RDESC, 36).is_ok());
+        // sizeof(DSBUFFERDESC): 36 for x86, 40 for x64 (pointer-aligned
+        // lpwfxFormat, then a GUID).
+        ASSERT_TRUE(memory.write_u32(RDESC, x64 ? 40u : 36u).is_ok());
         ASSERT_TRUE(memory.write_u32(RDESC + 4, flags).is_ok());
         ASSERT_TRUE(memory.write_u32(RDESC + 8, bytes).is_ok());
         ASSERT_TRUE(memory.write_u32(RDESC + 12, 0).is_ok());
@@ -836,13 +866,69 @@ TEST_P(DirectSoundCaptureTest, ClassFactoryHandsOutUninitializedObjects) {
     EXPECT_EQ(manager.capture_initialize(static_cast<GuestAddr>(ptr(OUT4)), GUID_ADDR),
               dsound::DSERR_NODRIVER);
     EXPECT_EQ(manager.factory_release(factory), 0u);
-    // Playback classes are not served (no uninitialized playback object).
-    put_guid(GUID_ADDR, kCLSIDDirectSound8);
+    // A class dsound.dll does not have.
+    put_guid(GUID_ADDR, kUnknownDevice);
     put_guid(IID_ADDR, kIClassFactory);
     set_ptr(OUT, SENTINEL);
     EXPECT_EQ(manager.dll_get_class_object(GUID_ADDR, IID_ADDR, OUT),
               dsound::CLASS_E_CLASSNOTAVAILABLE);
     EXPECT_EQ(ptr(OUT), 0u);
+}
+
+// tools/oracle_probe/dsound_cocreate_probe.expected: CLSID_DirectSound8 gives
+// an uninitialized playback object.
+TEST_P(DirectSoundCaptureTest, ClassFactoryHandsOutUninitializedPlaybackObjects) {
+    put_guid(GUID_ADDR, kCLSIDDirectSound8);
+    put_guid(IID_ADDR, kIClassFactory);
+    ASSERT_EQ(manager.dll_get_class_object(GUID_ADDR, IID_ADDR, OUT), dsound::DS_OK);
+    const GuestAddr factory = static_cast<GuestAddr>(ptr(OUT));
+    ASSERT_NE(factory, 0u);
+    // "aggregated hr=0x80040110", "factory CreateInstance(bogus) hr=0x80004002".
+    put_guid(IID_ADDR, kIDirectSound8);
+    EXPECT_EQ(manager.factory_create_instance(factory, 0x99, IID_ADDR, OUT4),
+              dsound::CLASS_E_NOAGGREGATION);
+    put_guid(IID_ADDR, kUnknownDevice);
+    EXPECT_EQ(manager.factory_create_instance(factory, 0, IID_ADDR, OUT4), 0x80004002u);
+    EXPECT_EQ(ptr(OUT4), 0u);
+    put_guid(IID_ADDR, kIDirectSound8);
+    ASSERT_EQ(manager.factory_create_instance(factory, 0, IID_ADDR, OUT4), dsound::DS_OK);
+    const GuestAddr object = static_cast<GuestAddr>(ptr(OUT4));
+    ASSERT_NE(object, 0u);
+    EXPECT_FALSE(manager.is_initialized(object));
+    // "uninit GetCaps hr=0x887800aa", "uninit GetCaps(NULL) hr=0x887800aa",
+    // "uninit SetCooperativeLevel(NULL hwnd) hr=0x887800aa",
+    // "uninit CreateSoundBuffer(primary) hr=0x887800aa out=untouched",
+    // "uninit DuplicateSoundBuffer(NULL) hr=0x887800aa".
+    EXPECT_EQ(manager.get_caps(object, CAPS), dsound::DSERR_UNINITIALIZED);
+    EXPECT_EQ(manager.get_caps(object, 0), dsound::DSERR_UNINITIALIZED);
+    EXPECT_EQ(manager.set_cooperative_level(object, 0x1234, 2), dsound::DSERR_UNINITIALIZED);
+    EXPECT_EQ(manager.set_cooperative_level(object, 0, 2), dsound::DSERR_UNINITIALIZED);
+    set_ptr(OUT2, SENTINEL);
+    EXPECT_EQ(manager.create_sound_buffer(object, 0, OUT2, 0), dsound::DSERR_UNINITIALIZED);
+    EXPECT_EQ(ptr(OUT2), SENTINEL);
+    EXPECT_EQ(manager.duplicate_sound_buffer(object, 0, OUT2), dsound::DSERR_UNINITIALIZED);
+    EXPECT_EQ(ptr(OUT2), SENTINEL);
+    // "Initialize(bogus guid) hr=0x88780078", and the object stays
+    // uninitialized ("after bad init GetCaps hr=0x887800aa").
+    put_guid(GUID_ADDR, kUnknownDevice);
+    EXPECT_EQ(manager.initialize(object, GUID_ADDR), dsound::DSERR_NODRIVER);
+    EXPECT_FALSE(manager.is_initialized(object));
+    EXPECT_EQ(manager.get_caps(object, CAPS), dsound::DSERR_UNINITIALIZED);
+    EXPECT_EQ(manager.release(object), 0u);
+    EXPECT_EQ(manager.factory_release(factory), 0u);
+
+    // "DirectSound as IDirectSound8 hr=0x80004002": the older class does not
+    // answer the newer interface.
+    put_guid(GUID_ADDR, kCLSIDDirectSound);
+    put_guid(IID_ADDR, kIClassFactory);
+    ASSERT_EQ(manager.dll_get_class_object(GUID_ADDR, IID_ADDR, OUT), dsound::DS_OK);
+    const GuestAddr old_factory = static_cast<GuestAddr>(ptr(OUT));
+    put_guid(IID_ADDR, kIDirectSound8);
+    EXPECT_EQ(manager.factory_create_instance(old_factory, 0, IID_ADDR, OUT4), 0x80004002u);
+    put_guid(IID_ADDR, kIDirectSound);
+    ASSERT_EQ(manager.factory_create_instance(old_factory, 0, IID_ADDR, OUT4), dsound::DS_OK);
+    EXPECT_EQ(manager.release(static_cast<GuestAddr>(ptr(OUT4))), 0u);
+    EXPECT_EQ(manager.factory_release(old_factory), 0u);
 }
 
 TEST_P(DirectSoundCaptureTest, CreateCaptureBufferValidatesLikeWindows) {
@@ -892,9 +978,9 @@ TEST_P(DirectSoundCaptureTest, CreateCaptureBufferValidatesLikeWindows) {
         {"adpcm tag", [&] { put_format(2, 1, 16000, 16); put_desc(full, 0, 3200); }, dsound::DSERR_BADFORMAT, "null"},
         {"pcm 3 channels", [&] { put_format(1, 3, 16000, 16); put_desc(full, 0, 6 * 1600); }, dsound::DSERR_NODRIVER, "null"},
         {"pcm 6 channels", [&] { put_format(1, 6, 48000, 16); put_desc(full, 0, 12 * 1600); }, dsound::DSERR_NODRIVER, "null"},
-        // Windows mixes the stereo input up to an extensible 3-channel buffer
-        // ("ext pcm16 3ch hr=0"); Vitreo makes only mono<->stereo exactly and
-        // refuses the rest (DSERR_BADFORMAT, UNIMPLEMENTED, .docs/contracts/dsound.md).
+        // Windows mixes the stereo input up to an extensible 3-channel buffer ("ext
+        // pcm16 3ch hr=0"); Vitreo makes only mono<->stereo exactly and refuses the
+        // rest (DSERR_BADFORMAT; UNIMPLEMENTED).
         {"ext 3 channels", [&] { put_format(0, 3, 48000, 16, &kSubPcm); put_desc(full, 0, 6 * 1600); }, dsound::DSERR_BADFORMAT, "null"},
         {"ext cbSize=10", [&] { put_format(0, 2, 48000, 32, &kSubFloat, 0, 10); put_desc(full, 0, 8 * 1600); }, dsound::E_INVALIDARG, "untouched"},
         {"ext ADPCM subtype", [&] { put_format(0, 2, 48000, 32, &kSubAdpcm); put_desc(full, 0, 8 * 1600); }, dsound::DSERR_BADFORMAT, "null"},
@@ -904,8 +990,8 @@ TEST_P(DirectSoundCaptureTest, CreateCaptureBufferValidatesLikeWindows) {
         {"CTRLFX no effects", [&] { put_format(1, 1, 16000, 16); put_desc(full, ctrlfx, 32000); }, dsound::DS_OK, "set"},
         // Well-formed effect requests: Windows 11 accepts them (and exposes no
         // effect object); Vitreo performs no echo cancellation or noise
-        // suppression, so it refuses them with dsound.h's "effects ... could
-        // not be found on the system" (UNIMPLEMENTED, .docs/contracts/dsound.md).
+        // suppression, so it refuses them with dsound.h's "effects ... could not
+        // be found on the system" (UNIMPLEMENTED).
         {"NS soft", [&] { put_format(1, 1, 16000, 16); put_fx(FX, kClassNs, kMsNs); put_desc(full, ctrlfx, 32000, 0, FMT, 1, FX); }, dsound::DSERR_FXUNAVAILABLE, "null"},
         {"NS hard", [&] { put_format(1, 1, 16000, 16); put_fx(FX, kClassNs, kMsNs, 1); put_desc(full, ctrlfx, 32000, 0, FMT, 1, FX); }, dsound::DSERR_FXUNAVAILABLE, "null"},
         {"AEC system", [&] { put_format(1, 1, 16000, 16); put_fx(FX, kClassAec, kSystemAec); put_desc(full, ctrlfx, 32000, 0, FMT, 1, FX); }, dsound::DSERR_FXUNAVAILABLE, "null"},
@@ -1336,6 +1422,7 @@ TEST_P(DirectSoundCaptureTest, RenderBuffersGainNotifications) {
     set_ptr(OUT, SENTINEL);
     ASSERT_EQ(manager.direct_sound_create(0, OUT, 0, true), dsound::DS_OK);
     const GuestAddr ds = static_cast<GuestAddr>(ptr(OUT));
+    ASSERT_EQ(manager.set_cooperative_level(ds, 0x1234, dsound::DSSCL_PRIORITY), dsound::DS_OK);
     put_format(1, 1, 16000, 16);
     for (const u32 flags : {0u, dsound::DSBCAPS_CTRLPOSITIONNOTIFY}) {
         put_render_desc(flags, 3200);

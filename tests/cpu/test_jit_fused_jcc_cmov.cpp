@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — flag producer fused with Jcc / CMOVcc
+// JIT execution tests -- flag producer fused with Jcc / CMOVcc
 
 #include "jit_exec_test_fixture.hpp"
 
@@ -22,7 +22,7 @@ TEST_F(JitExecTest, InternalForwardFusedJccMatchesInterpreterForAllConditions) {
             BasicBlock block = build_block(code, sizeof(code));
             ASSERT_EQ(block.instruction_count, 4u);
 
-            // Seed the reference with the SAME sentinels and step it to the
+            // Seed the reference with the same sentinels and step it to the
             // end of the block: taken needs three instructions (cmp, jcc,
             // mov edx), fall-through four.
             CpuState reference;
@@ -55,12 +55,12 @@ TEST_F(JitExecTest, InternalForwardFusedJccMatchesInterpreterForAllConditions) {
             // How MUCH of the block one entry performs is the JIT's choice,
             // not a semantic property: a taken forward Jcc whose target is
             // in-block takes an internal B.cond and runs to the block's end
-            // when the condition fuses (2026-09-06), and still leaves at the
-            // target when it does not -- parity conditions never fuse, so both
-            // shapes occur in this very loop. Pinning either one is what made
-            // the earlier version of this test assert an implementation
-            // detail. Drive any remainder through the interpreter and compare
-            // the architectural state where the two must agree.
+            // when the condition fuses, and still leaves at the target when it
+            // does not -- parity conditions never fuse, so both shapes occur
+            // in this very loop. Pinning either one is what made the earlier
+            // version of this test assert an implementation detail. Drive any
+            // remainder through the interpreter and compare the architectural
+            // state where the two must agree.
             if (actual.rip != reference.rip) {
                 Interpreter finish(actual, *m_memory);
                 (void)finish.run(4);
@@ -175,7 +175,7 @@ TEST_F(JitExecTest, AddMemThenFusedJccMatchesInterpreter) {
 
 TEST_F(JitExecTest, CmpThenCmovzMatchesInterpreterTakenAndNotTaken) {
     // Intel SDM Vol. 2 CMOVcc: dest := src iff ZF=1; EFLAGS unchanged.
-    // Catalog shape: cmp eax,eax; cmovz edx,ebx — fused CSEL from live NZCV.
+    // Catalog shape: cmp eax,eax; cmovz edx,ebx -- fused CSEL from live NZCV.
     const u8 taken[] = {
         0x39, 0xC0,             // cmp eax, eax
         0x0F, 0x44, 0xD3,       // cmovz edx, ebx
@@ -302,7 +302,7 @@ TEST_F(JitExecTest, CmpThenCmovzR16MatchesInterpreterTakenAndNotTaken) {
 }
 
 TEST_F(JitExecTest, CmpLeaMovThenFusedJccMatchesInterpreter) {
-    // CMP; LEA; MOV r,r; JNZ — LEA used to drop m_flags.nzcv so JNZ hit the helper.
+    // CMP; LEA; MOV r,r; JNZ -- LEA used to drop m_flags.nzcv so JNZ hit the helper.
     //   0x1000: 39 D8        cmp eax, ebx
     //   0x1002: 8D 16        lea edx, [esi]
     //   0x1004: 8B C8        mov ecx, eax
@@ -346,7 +346,7 @@ TEST_F(JitExecTest, CmpLeaMovThenFusedJccMatchesInterpreter) {
 
 
 TEST_F(JitExecTest, CmpMovMemThenFusedJccMatchesInterpreter) {
-    // CMP; MOV [mem], eax; JL — store used to kill CMP NZCV.
+    // CMP; MOV [mem], eax; JL -- store used to kill CMP NZCV.
     //   0x1000: 39 D8        cmp eax, ebx
     //   0x1002: 89 06        mov [esi], eax
     //   0x1004: 7C 02        jl +2

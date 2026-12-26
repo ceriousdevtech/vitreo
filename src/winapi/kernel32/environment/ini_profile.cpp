@@ -5,17 +5,14 @@
 
 #include "winapi/kernel32/environment/ini_profile.hpp"
 
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
+#include "vitreo/case_fold.hpp"
 
 namespace vitreo::winapi::ini {
 
 namespace {
 
 [[nodiscard]] bool is_blank(char16_t c) noexcept { return c == u' ' || c == u'\t'; }
-
-[[nodiscard]] char16_t fold_ascii(char16_t c) noexcept {
-    return (c >= u'A' && c <= u'Z') ? static_cast<char16_t>(c + (u'a' - u'A')) : c;
-}
 
 [[nodiscard]] std::u16string decode_ansi(const u8* bytes, usize size, u32 code_page) {
     if (size == 0) return {};
@@ -61,11 +58,7 @@ std::u16string trim(std::u16string_view text) {
 }
 
 bool names_equal(std::u16string_view a, std::u16string_view b) noexcept {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i) {
-        if (fold_ascii(a[i]) != fold_ascii(b[i])) return false;
-    }
-    return true;
+    return ascii_iequals(a, b);
 }
 
 std::u16string unquote(std::u16string_view raw_value) {

@@ -70,7 +70,7 @@ static VtrPixelView* find_or_create_pixel_view(NSView* content,
             pixel_view.layer.contentsGravity = kCAGravityResizeAspect;
         } else {
             // Ordinary GDI: 1:1 top-left, matching BitBlt into the client.
-            // Aspect-fit is exclusive-fullscreen only — otherwise a smaller
+            // Aspect-fit is exclusive-fullscreen only -- otherwise a smaller
             // framebuffer in a large popup becomes a letterboxed blue/black
             // plate (skinned installer hosts).
             pixel_view.scalesFramebuffer = NO;
@@ -231,7 +231,7 @@ void CocoaBridge::update_window_pixels(HWND hwnd, const u8* rgba, i32 width,
             NSView* child_view = (__bridge NSView*)ctrl_it->second;
             // Blank white framebuffers from measure-only GetDC must not cover
             // native text/button controls (a path static whose text is "C:").
-            // An empty STATIC that the guest paints is not labeled — it still
+            // An empty STATIC that the guest paints is not labeled -- it still
             // needs a pixel surface.
             NSString* native_text = nil;
             if ([child_view isKindOfClass:[NSTextField class]]) {
@@ -388,7 +388,7 @@ void CocoaBridge::update_window_pixels(HWND hwnd, const u8* rgba, i32 width,
 
     // During live resize the main thread is inside AppKit's tracking loop.
     // CFRunLoopPerformBlock blocks (used by vtr_run_on_main_sync/async) are
-    // NOT processed during tracking — they pile up until the mouse is
+    // NOT processed during tracking -- they pile up until the mouse is
     // released.  Instead, store the pixels in a shared buffer and let the
     // live-resize NSTimer (which IS fired during tracking) blit them.
     if (m_in_live_resize.load(std::memory_order_relaxed)) {

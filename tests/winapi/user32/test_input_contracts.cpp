@@ -1,7 +1,7 @@
 /// @file test_input_contracts.cpp
 /// @brief Keyboard layout, key translation, injected input, hot keys, focus
 ///        queues, clipboard, caret, raw input, character and IME contracts
-///        (Steam audit S2, 2026-09-30).
+///        (Steam audit S2).
 ///
 /// Every expected value is a line of tools/oracle_probe/s2msg_input_probe
 /// .expected (Windows 11, x64; the .x86.expected file is identical for these
@@ -16,12 +16,12 @@
 #include <winapi/user32/resources/resources.hpp>
 #include <winapi/ui/imm32/imm32.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <winapi/kernel32/memory/global_local.hpp>
-#include <winapi/kernel32/memory/memory.hpp>
+#include <winapi/system/ntdll/vm/memory.hpp>
 #include <winapi/kernel32/process/process.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <capsule/vfs/vfs.hpp>
@@ -36,6 +36,7 @@
 #include <thread>
 #include <tuple>
 #include <functional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -171,6 +172,236 @@ TEST_F(InputContractTest, MapVirtualKeyMatchesTheUsLayout) {
     seed_err();
     EXPECT_EQ(call(map, 'A', 7), 0u);
     EXPECT_EQ(err(), error_codes::ERROR_INVALID_PARAMETER);
+}
+
+// GetKeyNameTextA/W replayed against every row Windows 11 answered
+// (tests/oracle_data/keyname_probe{32,64}.expected): each scan code under
+// lParam bits 24/25, the ignored lParam bits, and the buffer rules.
+TEST_F(InputContractTest, GetKeyNameTextMatchesWindowsForEveryScanCode) {
+    for (const bool wide_abi : {true, false}) {
+        const char* file = wide_abi ? "/tests/oracle_data/keyname_probe64.expected"
+                                    : "/tests/oracle_data/keyname_probe32.expected";
+        std::ifstream in(std::string(VITREO_SOURCE_DIR) + file);
+        ASSERT_TRUE(in) << file;
+        const auto invoke = [&](const char* name, u32 lp, GuestAddr buf, i32 cch) {
+            const ExportEntry e = ext(name);
+            cpu_.pending_raise.active = false;
+            if (wide_abi) {
+                cpu_.mode = cpu::CpuMode::Long;
+                cpu_.gpr.rcx = lp; cpu_.gpr.rdx = buf; cpu_.gpr.r8 = static_cast<u32>(cch);
+            } else {
+                cpu_.mode = cpu::CpuMode::Protected;
+                (void)memory_.write_u32(cpu_.gpr.rsp + 4, lp);
+                (void)memory_.write_u32(cpu_.gpr.rsp + 8, static_cast<u32>(buf));
+                (void)memory_.write_u32(cpu_.gpr.rsp + 12, static_cast<u32>(cch));
+            }
+            EXPECT_EQ(e.stdcall_bytes, 12u);
+            Marshaler m(memory_);
+            m.attach_cpu(cpu_);
+            set_last_error(0xDEAD);
+            e.handler(m);
+            const u32 r = static_cast<u32>(cpu_.gpr.rax);
+            cpu_.mode = cpu::CpuMode::Long;
+            return r;
+        };
+        const auto parse_err = [](const std::string& t) {
+            return t == "dead" ? 0xDEADu : static_cast<u32>(std::stoul(t, nullptr, 16));
+        };
+        std::string line;
+        std::getline(in, line);
+        int names = 0, bufs = 0, extras = 0;
+        while (std::getline(in, line)) {
+            std::istringstream ss(line);
+            std::string kind;
+            ss >> kind;
+            if (kind == "N") {
+                std::string f, sc, e;
+                int ret = 0;
+                ss >> f >> sc >> ret >> e;
+                const u32 lp = (static_cast<u32>(std::stoul(sc, nullptr, 16)) << 16) |
+                               (static_cast<u32>(std::stoul(f, nullptr, 16)) << 24);
+                std::vector<u32> units;
+                std::string u;
+                while (ss >> u) units.push_back(static_cast<u32>(std::stoul(u, nullptr, 16)));
+                for (const bool w : {true, false}) {
+                    std::array<u8, 128> zero{};
+                    ASSERT_TRUE(memory_.write_bytes(BUF, zero.data(), zero.size()).is_ok());
+                    EXPECT_EQ(invoke(w ? "GetKeyNameTextW" : "GetKeyNameTextA", lp, BUF, 64),
+                              static_cast<u32>(ret)) << line;
+                    EXPECT_EQ(err(), parse_err(e)) << line;
+                    for (size_t i = 0; i < units.size(); ++i) {
+                        const u32 got = w ? memory_.read_u16(BUF + 2 * i).value_or(0xFFFF)
+                                          : memory_.read_u8(BUF + i).value_or(0xFF);
+                        EXPECT_EQ(got, units[i]) << line << " unit " << i;
+                    }
+                }
+                ++names;
+            } else if (kind == "X") {
+                std::string lp;
+                int ret = 0;
+                ss >> lp >> ret;
+                std::vector<u32> units;
+                std::string u;
+                while (ss >> u) units.push_back(static_cast<u32>(std::stoul(u, nullptr, 16)));
+                EXPECT_EQ(invoke("GetKeyNameTextW",
+                                 static_cast<u32>(std::stoul(lp, nullptr, 16)), BUF, 64),
+                          static_cast<u32>(ret)) << line;
+                for (size_t i = 0; i < units.size(); ++i)
+                    EXPECT_EQ(memory_.read_u16(BUF + 2 * i).value_or(0xFFFF), units[i]) << line;
+                ++extras;
+            } else if (kind == "bufw" || kind == "bufa") {
+                // bufw lp=2a0000 cch=-1 ret=0 err=998 units: 7777 ...
+                const bool w = kind == "bufw";
+                std::string lp_t, cch_t, ret_t, err_t, label;
+                ss >> lp_t >> cch_t >> ret_t >> err_t >> label;
+                const u32 lp = static_cast<u32>(std::stoul(lp_t.substr(3), nullptr, 16));
+                const i32 cch = std::stoi(cch_t.substr(4));
+                const u32 ret = static_cast<u32>(std::stoul(ret_t.substr(4)));
+                const u32 want_err = static_cast<u32>(std::stoul(err_t.substr(4)));
+                std::array<u8, 32> fill{};
+                fill.fill(0x77);
+                ASSERT_TRUE(memory_.write_bytes(BUF, fill.data(), fill.size()).is_ok());
+                EXPECT_EQ(invoke(w ? "GetKeyNameTextW" : "GetKeyNameTextA", lp, BUF, cch), ret)
+                    << line;
+                EXPECT_EQ(err(), want_err) << line;
+                std::string u;
+                for (u32 i = 0; ss >> u; ++i) {
+                    const u32 want = static_cast<u32>(std::stoul(u, nullptr, 16));
+                    const u32 got = w ? memory_.read_u16(BUF + 2 * i).value_or(0)
+                                      : memory_.read_u8(BUF + i).value_or(0);
+                    EXPECT_EQ(got, want) << line << " unit " << i;
+                }
+                ++bufs;
+            } else if (kind == "layout_name_w") {
+                // layout_name_w ret=1 err=0 units: 30 30 30 30 30 34 30 39 0 7777
+                std::array<u8, 32> fill{};
+                fill.fill(0x77);
+                ASSERT_TRUE(memory_.write_bytes(BUF, fill.data(), fill.size()).is_ok());
+                cpu_.gpr.rcx = BUF;
+                Marshaler m(memory_);
+                m.attach_cpu(cpu_);
+                ext("GetKeyboardLayoutNameW").handler(m);
+                EXPECT_EQ(static_cast<u32>(cpu_.gpr.rax), 1u);
+                std::string ret_t, err_t, label, u;
+                ss >> ret_t >> err_t >> label;
+                for (u32 i = 0; ss >> u && i < 9; ++i)
+                    EXPECT_EQ(memory_.read_u16(BUF + 2 * i).value_or(0),
+                              std::stoul(u, nullptr, 16)) << line;
+            }
+        }
+        EXPECT_EQ(names, 1024);
+        EXPECT_EQ(extras, 128);
+        EXPECT_EQ(bufs, 48);
+        // A NULL buffer faults, even with a zero size (measured; it ended the
+        // probe with c0000005), for both forms.
+        (void)invoke("GetKeyNameTextW", 0x002A0000u, 0, 0);
+        EXPECT_TRUE(cpu_.pending_raise.active);
+        EXPECT_EQ(cpu_.pending_raise.code, 0xC0000005u);
+        (void)invoke("GetKeyNameTextA", 0x002A0000u, 0, 0);
+        EXPECT_TRUE(cpu_.pending_raise.active);
+        cpu_.pending_raise.active = false;
+    }
+}
+
+// Uncaptured mouse input goes to the window under the cursor hot spot: the
+// deepest visible, enabled child containing the point (Learn "About Mouse
+// Input"; WindowFromPoint: hidden and disabled windows are not retrieved),
+// lParam in THAT window's client coordinates. A list view the host draws
+// natively had no host view mapped to its HWND, so its right clicks reached
+// the frame window instead.
+TEST_F(InputContractTest, UncapturedMouseInputGoesToTheChildUnderThePoint) {
+    msm_->set_wndproc_callback([](HWND, u32 message, u64, u64, u64) -> u64 {
+        return message == WM::NCHITTEST ? 1u : 0u;  // HTCLIENT
+    });
+    WindowData top{};
+    top.title = L"top";
+    top.wndproc = 0x401000;
+    top.owner_thread_id = kSelf;
+    top.style = WS::VISIBLE | WS::OVERLAPPEDWINDOW;
+    top.visible = true;
+    top.rect = {100, 100, 500, 400};
+    top.client_rect = {0, 0, 384, 241};
+    top.client_offset = {8, 51};
+    const HWND frame = hwnd_mgr_.create(top);
+    const auto make_child = [&](windowing::Rect r, bool enabled, bool visible) {
+        WindowData c{};
+        c.wndproc = 0x402000;
+        c.owner_thread_id = kSelf;
+        c.parent = frame;
+        c.style = WS::CHILD | (visible ? WS::VISIBLE : 0u);
+        c.visible = visible;
+        c.enabled = enabled;
+        c.rect = r;
+        c.client_rect = {0, 0, r.width(), r.height()};
+        return hwnd_mgr_.create(c);
+    };
+    const HWND list = make_child({10, 20, 110, 120}, true, true);
+    const HWND disabled = make_child({200, 20, 300, 120}, false, true);
+    const HWND hidden = make_child({10, 130, 110, 200}, true, false);
+    (void)disabled;
+    (void)hidden;
+    // The client origin is (108,151); every point below is a frame-client point.
+    const auto route = [&](i32 x, i32 y, bool captured) {
+        windowing::MSG msg{};
+        msg.hwnd = frame;
+        msg.message = WM::RBUTTONDOWN;
+        msg.wParam = 0x2;
+        msg.lParam = (static_cast<u64>(static_cast<u16>(y)) << 16) | static_cast<u16>(x);
+        msg.pt = {108 + x, 151 + y};
+        msg.cursor_hwnd = captured ? NULL_HWND : frame;
+        EXPECT_TRUE(ext_->route_cursor_input(msg, false));
+        return msg;
+    };
+    windowing::MSG m1 = route(15, 25, false);
+    EXPECT_EQ(m1.hwnd, list);
+    EXPECT_EQ(m1.lParam, (5ull << 16) | 5u);   // the list's client point
+    EXPECT_EQ(m1.pt.x, 123);                    // the screen point is unchanged
+    EXPECT_EQ(m1.pt.y, 176);
+    windowing::MSG m2 = route(205, 25, false);  // disabled child: the frame
+    EXPECT_EQ(m2.hwnd, frame);
+    EXPECT_EQ(m2.lParam, (25ull << 16) | 205u);
+    windowing::MSG m3 = route(15, 135, false);  // hidden child: the frame
+    EXPECT_EQ(m3.hwnd, frame);
+    windowing::MSG m4 = route(15, 25, true);    // captured: the capture window
+    EXPECT_EQ(m4.hwnd, frame);
+    EXPECT_EQ(m4.lParam, (25ull << 16) | 15u);
+}
+
+// SetMenu recalculates the frame: the window rectangle stays, the client
+// origin moves down by the menu bar and the client shrinks by it, with
+// a frame change (WM_NCCALCSIZE); SetMenu(NULL) undoes it
+// (tests/oracle_data/setmenu_frame_probe{32,64}.expected: offset 31 -> 51
+// -> 31, client 261 -> 241 -> 261).
+TEST_F(InputContractTest, SetMenuMovesTheClientAreaByTheMenuBar) {
+    WindowData top{};
+    top.title = L"top";
+    top.wndproc = 0x401000;
+    top.owner_thread_id = kSelf;
+    top.style = WS::VISIBLE | WS::OVERLAPPEDWINDOW;
+    top.visible = true;
+    const HWND frame = hwnd_mgr_.create(top);
+    // Start from the frame Vitreo's own metrics give this window.
+    ASSERT_TRUE(ext_->apply_set_window_pos(frame, NULL_HWND, 100, 100, 400, 300, 0x0014u /*NOZORDER|NOACTIVATE*/));
+    const WindowData before = *hwnd_mgr_.find(frame);
+    const u32 hmenu = static_cast<u32>(call(ext("CreateMenu")));
+    ASSERT_NE(hmenu, 0u);
+    EXPECT_EQ(call(ext("SetMenu"), frame, hmenu), 1u);
+    const WindowData with = *hwnd_mgr_.find(frame);
+    EXPECT_EQ(with.rect.left, before.rect.left);
+    EXPECT_EQ(with.rect.top, before.rect.top);
+    EXPECT_EQ(with.rect.width(), before.rect.width());
+    EXPECT_EQ(with.rect.height(), before.rect.height());
+    EXPECT_EQ(with.client_offset.x, before.client_offset.x);
+    EXPECT_EQ(with.client_offset.y, before.client_offset.y + 20);
+    EXPECT_EQ(with.client_rect.width(), before.client_rect.width());
+    EXPECT_EQ(with.client_rect.height(), before.client_rect.height() - 20);
+    // WM_MOVE / WM_SIZE come from DefWindowProc(WM_WINDOWPOSCHANGED) in the
+    // guest's procedure; this fixture's procedure answers 0, so only the
+    // geometry is checked here.
+    EXPECT_EQ(call(ext("SetMenu"), frame, 0), 1u);
+    const WindowData after = *hwnd_mgr_.find(frame);
+    EXPECT_EQ(after.client_offset.y, before.client_offset.y);
+    EXPECT_EQ(after.client_rect.height(), before.client_rect.height());
 }
 
 TEST_F(InputContractTest, VkKeyScanReportsShiftStateAndUnmappableCharacters) {
@@ -952,9 +1183,9 @@ TEST_F(InputContractTest, IsCharClassesFollowTheCtype1Table) {
     const auto upper_w = find(res, "IsCharUpperW");
     const auto lower_w = ext("IsCharLowerW");
     const auto digit = [](char c) { return static_cast<u32>(c <= '9' ? c - '0' : c - 'a' + 10); };
-    // Known deviation (.docs/contracts/user32.md, SumatraPDF-install imports):
-    // Windows' CT_CTYPE1 table predates Unicode 6.0 for U+2071 (then Ll, now
-    // Lm) -- not derivable from current Unicode data.
+    // Known deviation (SumatraPDF-install imports): Windows' CT_CTYPE1 table
+    // predates Unicode 6.0 for U+2071 (then Ll, now Lm) -- not derivable from
+    // current Unicode data.
     for (size_t i = 0; i < std::size(kPoints); ++i) {
         if (kPoints[i] == 0x2071) continue;
         const u32 want = digit(kIsCharW[i]);

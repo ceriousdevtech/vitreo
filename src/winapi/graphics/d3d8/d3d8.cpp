@@ -4,9 +4,11 @@
 ///        the IDirect3D8 factory and the d3d8.dll exports.
 
 #include "winapi/graphics/d3d8/d3d8_internal.hpp"
+#include "vitreo/com_iids.hpp"
 
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/memory/guest_memory.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -14,7 +16,7 @@
 #include <cstring>
 #include <set>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d8 {
 
 using namespace d3d8c;
 
@@ -174,7 +176,6 @@ void d3d8_log_unimplemented_once(const char* api, const char* what) {
     std::fprintf(stderr, "[vitreo] UNIMPLEMENTED d3d8.dll!%s\n", key.c_str());
 }
 
-namespace d3d8 {
 usize d3d9_slot(D3D9InterfaceId iface, const char* name) {
     usize count = 0;
     const D3D9MethodDesc* methods = d3d9_interface_methods(iface, count);
@@ -185,7 +186,6 @@ usize d3d9_slot(D3D9InterfaceId iface, const char* name) {
                  d3d9_interface_name(iface), name);
     std::abort();
 }
-}  // namespace d3d8
 
 // =============================================================================
 // Nested D3D9 calls
@@ -519,8 +519,7 @@ bool D3D8Manager::dispatch_common(Marshaler& m, usize slot, u32 self, Object& ob
             m.set_return(D3DERR_INVALIDCALL);
             return true;
         }
-        static const std::array<u8, 16> kUnknown = {
-            0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46};
+        static const std::array<u8, 16> kUnknown = guid_to_le_bytes(kIID_IUnknown);
         const bool match =
             iid == kUnknown ||
             iid == *kInterfaces[static_cast<usize>(obj.iface)].iid ||
@@ -905,8 +904,7 @@ u32 D3D8Manager::get_container(Object& obj, GuestAddr riid, GuestAddr out) {
     }
     Object* container = container8 != 0 ? find(container8) : nullptr;
     if (container == nullptr) return D3DERR_INVALIDCALL;
-    static const std::array<u8, 16> kUnknown = {0, 0, 0, 0, 0, 0, 0, 0,
-                                                0xC0, 0, 0, 0, 0, 0, 0, 0x46};
+    static const std::array<u8, 16> kUnknown = guid_to_le_bytes(kIID_IUnknown);
     const bool match =
         iid == kUnknown || iid == *kInterfaces[static_cast<usize>(container->iface)].iid ||
         (is_resource(container->iface) && iid == kIID_IDirect3DResource8) ||
@@ -1176,56 +1174,57 @@ void D3D8Manager::dispatch_buffer(Marshaler& m, usize slot, u32 self, Object& ob
 // Exports
 // =============================================================================
 
+namespace {
+
+// Ordinals and names from the Windows 11 SysWOW64 d3d8.dll export table:
+// 1 Direct3D8EnableMaximizedWindowedModeShim, 2 ValidatePixelShader,
+// 3 ValidateVertexShader, 4 DebugSetMute, 5 Direct3DCreate8.
+void d3d8_Direct3D8EnableMaximizedWindowedModeShim(Marshaler& m) {
+    (void)m.arg32(0);
+    d3d8_log_unimplemented_once("Direct3D8EnableMaximizedWindowedModeShim",
+                                "undocumented application shim");
+    m.set_return(d3d8::E_NOTIMPL);
+}
+
+// HRESULT ValidatePixelShader(const DWORD*, const D3DCAPS8*, BOOL, char**)
+// and ValidateVertexShader(const DWORD*, const DWORD*, const D3DCAPS8*,
+// BOOL, char**): undocumented validators the D3DX8 assembler calls.
+void d3d8_ValidatePixelShader(Marshaler& m) {
+    const GuestAddr errors = m.arg_ptr(3);
+    if (errors != 0) (void)m.write_ptr(errors, 0);
+    d3d8_log_unimplemented_once("ValidatePixelShader", "undocumented validator");
+    m.set_return(d3d8::E_FAIL);
+}
+
+void d3d8_ValidateVertexShader(Marshaler& m) {
+    const GuestAddr errors = m.arg_ptr(4);
+    if (errors != 0) (void)m.write_ptr(errors, 0);
+    d3d8_log_unimplemented_once("ValidateVertexShader", "undocumented validator");
+    m.set_return(d3d8::E_FAIL);
+}
+
+// void DebugSetMute(void): silences the debug runtime's output. The
+// retail runtime emits none, so there is nothing to change.
+void d3d8_DebugSetMute(Marshaler&) {}
+
+void d3d8_Direct3DCreate8(Marshaler& m, D3D8Manager& manager) {
+    m.set_return(manager.direct3d_create8(m.arg32(0)));
+}
+
+constexpr ExportRow<D3D8Manager> kD3d8Exports[] = {
+    row<D3D8Manager, d3d8_Direct3D8EnableMaximizedWindowedModeShim>(
+        "Direct3D8EnableMaximizedWindowedModeShim", 1, 4),
+    row<D3D8Manager, d3d8_ValidatePixelShader>("ValidatePixelShader", 2, 16),
+    row<D3D8Manager, d3d8_ValidateVertexShader>("ValidateVertexShader", 3, 20),
+    row<D3D8Manager, d3d8_DebugSetMute>("DebugSetMute", 4, 0),
+    row<D3D8Manager, d3d8_Direct3DCreate8>("Direct3DCreate8", 5, 4),
+};
+
+}  // namespace
+
 DllExports create_d3d8_thunks(D3D8Manager& manager) {
     DllExports exports;
-    // Ordinals and names from the Windows 11 SysWOW64 d3d8.dll export table:
-    // 1 Direct3D8EnableMaximizedWindowedModeShim, 2 ValidatePixelShader,
-    // 3 ValidateVertexShader, 4 DebugSetMute, 5 Direct3DCreate8.
-    exports.entries.push_back(ExportEntry{
-        "Direct3D8EnableMaximizedWindowedModeShim", 1,
-        [](Marshaler& m) {
-            (void)m.arg32(0);
-            d3d8_log_unimplemented_once("Direct3D8EnableMaximizedWindowedModeShim",
-                                        "undocumented application shim");
-            m.set_return(d3d8::E_NOTIMPL);
-        },
-        4,
-    });
-    // HRESULT ValidatePixelShader(const DWORD*, const D3DCAPS8*, BOOL, char**)
-    // and ValidateVertexShader(const DWORD*, const DWORD*, const D3DCAPS8*,
-    // BOOL, char**): undocumented validators the D3DX8 assembler calls.
-    exports.entries.push_back(ExportEntry{
-        "ValidatePixelShader", 2,
-        [](Marshaler& m) {
-            const GuestAddr errors = m.arg_ptr(3);
-            if (errors != 0) (void)m.write_ptr(errors, 0);
-            d3d8_log_unimplemented_once("ValidatePixelShader", "undocumented validator");
-            m.set_return(d3d8::E_FAIL);
-        },
-        16,
-    });
-    exports.entries.push_back(ExportEntry{
-        "ValidateVertexShader", 3,
-        [](Marshaler& m) {
-            const GuestAddr errors = m.arg_ptr(4);
-            if (errors != 0) (void)m.write_ptr(errors, 0);
-            d3d8_log_unimplemented_once("ValidateVertexShader", "undocumented validator");
-            m.set_return(d3d8::E_FAIL);
-        },
-        20,
-    });
-    // void DebugSetMute(void): silences the debug runtime's output. The
-    // retail runtime emits none, so there is nothing to change.
-    exports.entries.push_back(ExportEntry{
-        "DebugSetMute", 4, [](Marshaler&) {}, 0,
-    });
-    exports.entries.push_back(ExportEntry{
-        "Direct3DCreate8", 5,
-        [&manager](Marshaler& m) {
-            m.set_return(manager.direct3d_create8(m.arg32(0)));
-        },
-        4,
-    });
+    append_rows(exports, kD3d8Exports, manager);
     for (usize index = 0; index < D3D8_INTERFACE_COUNT; ++index) {
         const auto iface = static_cast<D3D8InterfaceId>(index);
         usize count = 0;
@@ -1243,4 +1242,4 @@ DllExports create_d3d8_thunks(D3D8Manager& manager) {
     return exports;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d8

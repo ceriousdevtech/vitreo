@@ -14,7 +14,7 @@
 #include <mutex>
 #include <unordered_map>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ws2_32 {
 
 // =============================================================================
 // Per-socket byte counters (always-on diagnostics)
@@ -90,4 +90,4 @@ void dump_socket_stats(u32 guest_socket) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ws2_32

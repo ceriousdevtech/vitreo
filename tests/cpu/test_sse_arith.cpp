@@ -31,7 +31,7 @@ static DecodedInstruction decode(const std::initializer_list<u8>& bytes,
 // ============================================================================
 
 TEST(SseArithDecoder, AddssXmm0Xmm1) {
-    // F3 0F 58 C1 — ADDSS xmm0, xmm1
+    // F3 0F 58 C1 -- ADDSS xmm0, xmm1
     auto inst = decode({0xF3, 0x0F, 0x58, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::ADDSS_XMM_XMMM32);
     EXPECT_EQ(inst.operand_count, 2);
@@ -42,7 +42,7 @@ TEST(SseArithDecoder, AddssXmm0Xmm1) {
 }
 
 TEST(SseArithDecoder, AddsdXmm0Xmm1) {
-    // F2 0F 58 C1 — ADDSD xmm0, xmm1
+    // F2 0F 58 C1 -- ADDSD xmm0, xmm1
     auto inst = decode({0xF2, 0x0F, 0x58, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::ADDSD_XMM_XMMM64);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg128);
@@ -50,25 +50,25 @@ TEST(SseArithDecoder, AddsdXmm0Xmm1) {
 }
 
 TEST(SseArithDecoder, AddpsXmm0Xmm1) {
-    // 0F 58 C1 — ADDPS xmm0, xmm1
+    // 0F 58 C1 -- ADDPS xmm0, xmm1
     auto inst = decode({0x0F, 0x58, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::ADDPS_XMM_XMMM128);
 }
 
 TEST(SseArithDecoder, AddpdXmm0Xmm1) {
-    // 66 0F 58 C1 — ADDPD xmm0, xmm1
+    // 66 0F 58 C1 -- ADDPD xmm0, xmm1
     auto inst = decode({0x66, 0x0F, 0x58, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::ADDPD_XMM_XMMM128);
 }
 
 TEST(SseArithDecoder, ComissXmm0Xmm1) {
-    // 0F 2F C1 — COMISS xmm0, xmm1
+    // 0F 2F C1 -- COMISS xmm0, xmm1
     auto inst = decode({0x0F, 0x2F, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::COMISS_XMM_XMMM32);
 }
 
 TEST(SseArithDecoder, SqrtssXmm0Xmm1) {
-    // F3 0F 51 C1 — SQRTSS xmm0, xmm1
+    // F3 0F 51 C1 -- SQRTSS xmm0, xmm1
     auto inst = decode({0xF3, 0x0F, 0x51, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::SQRTSS_XMM_XMMM32);
 }

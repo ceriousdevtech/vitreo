@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file gdi32.cpp
-/// @brief GDI32 device context stubs (WIN32-063)
+/// @file construction.cpp
+/// @brief GdiManager construction and teardown, the stock object table, and the
+///        store of memory metafile bits.
+///
+/// The constructor allocates one handle per GetStockObject id and records
+/// what each stock object is. The metafile functions keep the bytes given to
+/// SetMetaFileBitsEx under the HMETAFILE, for the calls that read or delete
+/// them.
 
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/graphics/gdi32/gdi32_internal.hpp"
 #include "winapi/common/display_device_identity.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -26,12 +32,7 @@
 #include <vector>
 #include <unistd.h>
 
-/// @file construction.cpp
-/// @brief Construction
-///
-/// Closed cut from gdi32.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 // =============================================================================
 // Construction
@@ -60,6 +61,13 @@ Handle GdiManager::set_metafile_bits(std::span<const u8> data) {
 bool GdiManager::has_metafile(Handle hmf) const {
     ApiLock api_lock(*this);
     return m_metafile_objects.contains(hmf);
+}
+
+std::optional<std::vector<u8>> GdiManager::metafile_bits(Handle hmf) const {
+    ApiLock api_lock(*this);
+    const auto it = m_metafile_objects.find(hmf);
+    if (it == m_metafile_objects.end()) return std::nullopt;
+    return it->second;
 }
 
 bool GdiManager::delete_metafile(Handle hmf) {
@@ -133,4 +141,4 @@ void GdiManager::init_stock_objects() {
     m_bitmap_objects[m_stock_objects[DEFAULT_BITMAP_ID]] = std::move(default_bitmap);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::gdi32

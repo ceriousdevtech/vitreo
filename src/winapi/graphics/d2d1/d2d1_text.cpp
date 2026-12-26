@@ -18,7 +18,7 @@
 #include <cstring>
 #include <mutex>
 #include <set>
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d2d1 {
 using namespace d2d1_contract;
 using namespace d2d1_text_contract;
 
@@ -347,17 +347,17 @@ void D2DManager::draw_text(Marshaler &m, usize slot) {
       if (!effect_brush(d.effect, brush)) break;
       const float top = origin_y + d.baseline_y + d.offset;
       const float left = origin_x + d.x;
-      const graphics::PathElement rectangle[] = {
-          {graphics::PathVerb::Move, {left, top}},
-          {graphics::PathVerb::Line, {left + d.width, top}},
-          {graphics::PathVerb::Line, {left + d.width, top + d.thickness}},
-          {graphics::PathVerb::Line, {left, top + d.thickness}},
-          {graphics::PathVerb::Close, {}}};
+      const ::vitreo::graphics::PathElement rectangle[] = {
+          {::vitreo::graphics::PathVerb::Move, {left, top}},
+          {::vitreo::graphics::PathVerb::Line, {left + d.width, top}},
+          {::vitreo::graphics::PathVerb::Line, {left + d.width, top + d.thickness}},
+          {::vitreo::graphics::PathVerb::Line, {left, top + d.thickness}},
+          {::vitreo::graphics::PathVerb::Close, {}}};
       auto transform = t.transform;
       for (usize i : {usize(0), usize(2), usize(4)}) transform[i] *= t.dpi_x / dip_screen_dpi;
       for (usize i : {usize(1), usize(3), usize(5)}) transform[i] *= t.dpi_y / dip_screen_dpi;
-      std::vector<graphics::PathEdge> edges;
-      if (!graphics::path_edges(rectangle, false, 0, transform, edges)) continue;
+      std::vector<::vitreo::graphics::PathEdge> edges;
+      if (!::vitreo::graphics::path_edges(rectangle, false, 0, transform, edges)) continue;
       const auto &b = m_resources.at(brush);
       const float alpha = std::clamp(b.color[3], 0.f, 1.f) * std::clamp(b.opacity, 0.f, 1.f);
       fill_device_edges(t, edges,
@@ -461,11 +461,11 @@ void D2DManager::render_text(Marshaler &m, Target &t, Resource &resource, GuestA
         for (usize c = 0; c < 4; ++c)
           image->bytes[i * 4 + c] = static_cast<u8>(std::nearbyint(premultiplied[c] * coverage * 255.f));
       }
-      graphics::BackendTexture2DDesc desc{};
+      ::vitreo::graphics::BackendTexture2DDesc desc{};
       desc.width = image->width;
       desc.height = image->height;
       desc.shader_resource = true;
-      desc.pixel_format = graphics::PixelFormat::RGBA8Unorm;
+      desc.pixel_format = ::vitreo::graphics::PixelFormat::RGBA8Unorm;
       image->texture = m_backend ? m_backend->create_texture_2d(desc, image->bytes.data(), image->width * 4) : nullptr;
       if (!image->texture || !image->texture->valid()) {
         t.latch(D2DERR_RECREATE_TARGET);
@@ -500,4 +500,4 @@ void D2DManager::render_text(Marshaler &m, Target &t, Resource &resource, GuestA
   }
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d2d1

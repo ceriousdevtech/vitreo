@@ -1,8 +1,11 @@
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <vitreo/common.hpp>
 #include <windowing/model/hwnd_manager.hpp>
 #include <atomic>
 #include <thread>
+#include <utility>
+#include <vector>
 
 using namespace vitreo;
 using namespace vitreo::windowing;
@@ -308,4 +311,97 @@ TEST_F(HwndManagerTest, OwnerLookupIsSafeDuringWindowMapMutation) {
         EXPECT_EQ(mgr.owner_thread_id(target), std::optional<u32>{77});
     }
     mutator.join();
+}
+
+// Peer processes answer IsWindowVisible from what the observer publishes, so
+// it must see the creation state (hidden included) and every later change,
+// and nothing for a commit that leaves visibility alone or a message window.
+TEST_F(HwndManagerTest, VisibilityObserverSeesCreationStateAndChanges) {
+    std::vector<std::pair<HWND, bool>> seen;
+    mgr.set_visibility_observer([&](HWND h, bool v) { seen.emplace_back(h, v); });
+
+    WindowData hidden{};
+    hidden.style = WS::OVERLAPPEDWINDOW | WS::CLIPCHILDREN;  // no WS_VISIBLE
+    const HWND h = mgr.create(hidden);
+    ASSERT_EQ(seen.size(), 1u);
+    EXPECT_EQ(seen[0], std::make_pair(h, false));
+
+    ASSERT_TRUE(mgr.update_geometry(h, [](WindowData& d) { d.rect = {1, 2, 3, 4}; }));
+    EXPECT_EQ(seen.size(), 1u);
+    ASSERT_TRUE(mgr.update_geometry(h, [](WindowData& d) { d.visible = false; }));
+    EXPECT_EQ(seen.size(), 1u);
+
+    ASSERT_TRUE(mgr.update_geometry(h, [](WindowData& d) { d.visible = true; }));
+    ASSERT_EQ(seen.size(), 2u);
+    EXPECT_EQ(seen[1], std::make_pair(h, true));
+    ASSERT_TRUE(mgr.update_geometry(h, [](WindowData& d) { d.visible = false; }));
+    ASSERT_EQ(seen.size(), 3u);
+    EXPECT_EQ(seen[2], std::make_pair(h, false));
+
+    WindowData shown{};
+    shown.style = WS::OVERLAPPEDWINDOW | WS::VISIBLE;
+    shown.visible = true;
+    const HWND s = mgr.create(shown);
+    ASSERT_EQ(seen.size(), 4u);
+    EXPECT_EQ(seen[3], std::make_pair(s, true));
+
+    WindowData message{};
+    message.is_message_only = true;
+    const HWND m = mgr.create(message);
+    ASSERT_TRUE(mgr.update_geometry(m, [](WindowData& d) { d.visible = true; }));
+    EXPECT_EQ(seen.size(), 4u);
+}
+
+// The desktop's Z order is shared by every process, so each change to the
+// order of top-level windows is reported with where the windows now stand.
+TEST(HwndManagerOrderTest, ObserverReportsWhereWindowsStand) {
+    HwndManager mgr;
+    std::vector<HwndManager::TopLevelOrderEvent> seen;
+    mgr.set_top_level_order_observer(
+        [&](const HwndManager::TopLevelOrderEvent& event) { seen.push_back(event); });
+    using Moved = std::vector<HWND>;
+
+    WindowData top{};
+    top.parent = HWND_DESKTOP;
+    top.style = WS::OVERLAPPEDWINDOW;
+    const HWND a = mgr.create(top);
+    const HWND b = mgr.create(top);
+    WindowData popup = top;
+    popup.owner = a;
+    const HWND owned = mgr.create(popup);
+    ASSERT_EQ(seen.size(), 3u);
+    EXPECT_EQ(seen[1].moved, Moved{b});
+    EXPECT_EQ(seen[1].after, HWND_TOP);
+
+    // An owned window comes along, directly above its owner.
+    ASSERT_TRUE(mgr.set_z_order(a, HWND_TOP));
+    ASSERT_EQ(seen.size(), 4u);
+    EXPECT_EQ(seen[3].moved, (Moved{owned, a}));
+    ASSERT_TRUE(mgr.set_z_order(b, a));
+    EXPECT_EQ(seen.back().moved, Moved{b});
+    EXPECT_EQ(seen.back().after, a);
+    ASSERT_TRUE(mgr.set_z_order(b, HWND_BOTTOM));
+    EXPECT_EQ(seen.back().after, HWND_BOTTOM);
+    ASSERT_TRUE(mgr.set_z_order(b, HWND_TOPMOST));
+    EXPECT_EQ(seen.back().after, HWND_TOP);
+    const auto& bands = seen.back().topmost;
+    EXPECT_NE(std::find(bands.begin(), bands.end(), std::make_pair(b, true)), bands.end());
+    EXPECT_NE(std::find(bands.begin(), bands.end(), std::make_pair(a, false)), bands.end());
+
+    // Child and message-only windows are not on the desktop's list.
+    const usize before = seen.size();
+    WindowData child{};
+    child.parent = a;
+    child.style = WS::CHILD;
+    const HWND c = mgr.create(child);
+    ASSERT_TRUE(mgr.set_z_order(c, HWND_TOP));
+    mgr.destroy(c);
+    WindowData message{};
+    message.is_message_only = true;
+    mgr.destroy(mgr.create(message));
+    EXPECT_EQ(seen.size(), before);
+
+    mgr.destroy(b);
+    ASSERT_EQ(seen.size(), before + 1);
+    EXPECT_EQ(seen.back().removed, b);
 }

@@ -21,6 +21,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "vitreo/case_fold.hpp"
 
 namespace vitreo::winapi::sxs {
 
@@ -43,11 +44,12 @@ struct Identity {
     std::string architecture;       ///< x86, amd64, arm64, msil, ia64, wow64, "*"
     std::string public_key_token;   ///< 16 hex digits, or empty (private assembly)
     std::string language;           ///< culture, "*" / empty = neutral
+    /// The element carried an unqualified attribute outside the six above
+    /// (Learn "Manifest Files Reference"). A definition with one does not
+    /// bind (measured: SideBySide event 64, "The attribute foo is not
+    /// permitted in this context on element assemblyIdentity").
+    bool unknown_attribute = false;
 };
-
-/// "x" == "X" in the identity sense.
-[[nodiscard]] bool iequal(std::string_view a, std::string_view b) noexcept;
-[[nodiscard]] std::string to_lower(std::string_view s);
 
 /// bindingRedirect oldVersion="a" or "a-b", newVersion="c".
 struct BindingRedirect {
@@ -71,7 +73,7 @@ struct Manifest {
     /// Declares activation-context data other than DLL redirection
     /// (file/comClass, typelib, comInterfaceProxyStub, windowClass;
     /// comInterfaceExternalProxyStub, clrClass, clrSurrogate), which Vitreo's
-    /// contexts do not carry yet (.docs/contracts/sxs.md).
+    /// contexts do not carry yet.
     std::vector<std::string> unbuilt_sections;
 };
 

@@ -27,8 +27,8 @@
 /// ListView, Billboard, BBControl tables; every control and ControlEvent page;
 /// User Interface Levels; Error Dialog; Installer Units; MsiSetInternalUI,
 /// MsiSetExternalUI(Record), INSTALLUI_HANDLER(_RECORD), MsiEnableLog,
-/// MsiEnableUIPreview, MsiPreviewDialog, MsiPreviewBillboard), and the
-/// msi_ui_* oracle probes. Gaps: .docs/contracts/msi/ui.md.
+/// MsiEnableUIPreview, MsiPreviewDialog, MsiPreviewBillboard), and the msi_ui_*
+/// oracle probes.
 
 #include <vitreo/common.hpp>
 #include "winapi/system/msi/msi_core.hpp"
@@ -45,7 +45,7 @@
 
 namespace vitreo { class GuestMemory; }
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 class Session;
 class Package;
@@ -68,7 +68,7 @@ inline constexpr u32 kUiLevelModifiers = sdk::INSTALLUILEVEL_ENDDIALOG | sdk::IN
 // ---- Process state ------------------------------------------------------------------
 
 /// A guest INSTALLUI_HANDLERA/W (MsiSetExternalUIA/W share one slot: probe
-/// "extA1/extW3" — setting one replaces the other).
+/// "extA1/extW3" -- setting one replaces the other).
 struct ExternalStringHandler {
     GuestAddr function{0};
     bool unicode{true};
@@ -152,8 +152,8 @@ public:
 using RecordFormatter = std::function<std::string(const Record&)>;
 
 /// MsiProcessMessage's UI half: the external record handler (if its filter
-/// has the type's bit), then — when it returned 0 — the external string
-/// handler, then — when that returned 0 — @p internal (the internal UI).
+/// has the type's bit), then -- when it returned 0 -- the external string
+/// handler, then -- when that returned 0 -- @p internal (the internal UI).
 /// Returns the first non-zero answer, else 0. @p record null means the
 /// message carries no record (INITIALIZE / TERMINATE: the record handler
 /// gets hRecord 0 and the string handler a null string; probe).
@@ -285,14 +285,21 @@ struct DialogModel {
 /// BBControl rows of a billboard.
 [[nodiscard]] std::vector<ControlRow> load_billboard_controls(Package& package, const std::string& billboard);
 
-/// The events a control publishes when activated, after the ControlEvent
-/// table's selection rules (Learn ControlEvent table): every row whose
-/// condition is true, in Ordering order; when none is true, the one blank-
-/// condition row with the largest Ordering; at most one NewDialog /
-/// SpawnDialog (the selected one with the largest Ordering).
-/// @p eval evaluates a condition (nullopt = syntax error, treated as false).
-[[nodiscard]] std::vector<ControlEventRow> select_control_events(
-    const std::vector<ControlEventRow>& rows, const std::function<std::optional<bool>(const std::string&)>& eval);
+/// Publish the events of an activated control (Learn ControlEvent table):
+/// "The installer starts each event in the order specified in the Ordering
+/// column"; each row's condition is evaluated when its turn comes, after the
+/// earlier events ran (measured, tools/oracle_probe/msi_control_event_order:
+/// WiX InstallDirDlg Next = DoAction WixUIValidatePath, then SpawnDialog
+/// InvalidDirDlg if WIXUI_INSTALLDIR_VALID<>"1", then NewDialog VerifyReadyDlg
+/// if it is "1", shows VerifyReadyDlg with the property unset beforehand).
+/// A blank-condition row runs only when no conditioned row was true, the one
+/// with the largest Ordering. Of the NewDialog / SpawnDialog rows found true
+/// only the one with the largest Ordering is published, after the others.
+/// @p eval evaluates a condition (nullopt = syntax error, treated as false);
+/// @p run runs one event and returns false to stop publishing.
+void publish_control_events(const std::vector<ControlEventRow>& rows,
+                            const std::function<std::optional<bool>(const std::string&)>& eval,
+                            const std::function<bool(const ControlEventRow&)>& run);
 
 /// The installed-unit size text a FormatSize Text control shows for a value
 /// in 512-byte units, with the package's UIText "bytes"/"KB"/"MB"/"GB"
@@ -336,6 +343,28 @@ struct WindowSpec {
 /// text"). nullopt for controls with no window of their own (Billboard).
 [[nodiscard]] std::optional<WindowSpec> control_window_spec(const ControlRow& row, const UnitScale& scale,
                                                             bool is_default, i32 origin_x = 0, i32 origin_y = 0);
+/// What a Bitmap control (and a Bitmap PushButton / CheckBox) makes of its
+/// Binary-table data. Learn "Bitmap Control": "any standard format supported
+/// by the Windows Imaging Component (WIC), including TIFF, JPEG, PNG, GIF, BMP,
+/// and HDPhoto". Measured (winoracle, tools/oracle_probe/msi_bitmap_formats):
+/// BMP, PNG, JPEG, GIF and TIFF all display; bytes that are no image leave
+/// the control empty (STM_GETIMAGE NULL) with no error.
+enum class BinaryPictureKind {
+    NotAnImage,   ///< no WIC decoder claims it: the control stays empty
+    Decodable,    ///< BMP, PNG, JPEG, GIF, TIFF, ICO
+    Unsupported,  ///< a WIC format Vitreo cannot decode (HD Photo / JPEG XR, DDS)
+};
+[[nodiscard]] BinaryPictureKind binary_picture_kind(const std::vector<u8>& bytes);
+
+/// The picture a Bitmap control shows (measured, msi_bitmap_formats.expected):
+/// @p bgra (top-down B,G,R,A, straight alpha, @p sw x @p sh) resampled to
+/// @p dw x @p dh by bilinear interpolation of premultiplied pixels, source
+/// position x * sw / dw (edge pixels repeat), then composited over
+/// @p background (a COLORREF, the dialog's COLOR_3DFACE). Returns opaque
+/// top-down B,G,R,A (A = 255).
+[[nodiscard]] std::vector<u8> compose_control_picture(const std::vector<u8>& bgra, u32 sw, u32 sh, u32 dw, u32 dh,
+                                                      u32 background);
+
 /// The dialog window: class, style, ex-style and the client size in pixels.
 /// A dialog with a Control_Cancel has a close box ("MsiDialogCloseClass");
 /// one without does not ("MsiDialogNoCloseClass", a CS_NOCLOSE class).
@@ -348,7 +377,10 @@ struct DialogWindowSpec {
     i32 client_w{0}, client_h{0};
     i32 hcenter{50}, vcenter{50};
 };
-[[nodiscard]] DialogWindowSpec dialog_window_spec(const DialogRow& row, const UnitScale& scale);
+/// @p spawned: a SpawnDialog / SpawnWaitDialog child, an owned popup
+/// (measured, tools/oracle_probe/msi_spawn_modal.expected: style 0x94c80000
+/// once shown, ex-style 0x100, whatever its Minimize attribute).
+[[nodiscard]] DialogWindowSpec dialog_window_spec(const DialogRow& row, const UnitScale& scale, bool spawned = false);
 
 // ---- Window system -----------------------------------------------------------------------
 
@@ -389,8 +421,12 @@ public:
     virtual void set_checked(u64 window, bool checked) = 0;
     virtual void set_default_button(u64 dialog, u64 button) = 0;
     virtual void set_focus(u64 window) = 0;
-    /// Image from Binary-table bytes (BMP / ICO); @p icon_size 0 = first image.
-    virtual void set_image(u64 window, const std::vector<u8>& bytes, bool icon, i32 icon_size) = 0;
+    /// The window with the keyboard focus (GetFocus), 0 for none.
+    [[nodiscard]] virtual u64 focused() { return 0; }
+    /// Image from Binary-table bytes: an icon (ICO; @p icon_size 0 = first
+    /// image) or a picture (see binary_picture_kind); a picture is stretched
+    /// to the control unless @p fixed_size (Control Attributes: FixedSize).
+    virtual void set_image(u64 window, const std::vector<u8>& bytes, bool icon, i32 icon_size, bool fixed_size) = 0;
     /// A standard icon (IDI_ERROR / IDI_WARNING / IDI_INFORMATION).
     virtual void set_system_icon(u64 window, u32 idi) = 0;
     /// List / combo / list-view items (text, value), the selection by value.

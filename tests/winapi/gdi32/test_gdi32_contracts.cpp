@@ -11,7 +11,7 @@
 #include <winapi/graphics/gdi32/bitmap_codec.hpp>
 #include <winapi/graphics/gdi32/bmp_decode.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 
@@ -637,10 +637,10 @@ TEST_F(GdiContractTest, SynthesisedColourTablesFollowTheirDefinitions) {
     }
     EXPECT_EQ(checked, 3u);
 
-    // Vitreo's 8bpp mix (.docs/contracts/gdi32.md "GetDIBits colour
-    // tables"): the four extra static colours complete a 0x20-step grey ramp
-    // 0x40..0xE0 with Gray and Silver; entries 10..225 are the 6x6x6 cube
-    // (levels 51 * n, red slowest), 226..245 the greys round(255 k / 21).
+    // Vitreo's 8bpp mix: the four extra static colours complete a 0x20-step
+    // grey ramp 0x40..0xE0 with Gray and Silver; entries 10..225 are the
+    // 6x6x6 cube (levels 51 * n, red slowest), 226..245 the greys round(255 k
+    // / 21).
     auto grey = [](u32 v) { return (v << 16) | (v << 8) | v; };
     EXPECT_EQ(pal8[8], grey(0x40));
     EXPECT_EQ(pal8[9], grey(0x60));
@@ -764,6 +764,154 @@ TEST(LoadedMonoDib, CompatibleBitmapIsMonochromeOnlyForBlackWhiteTables) {
             EXPECT_TRUE(got.r == want.r && got.g == want.g && got.b == want.b)
                 << c.name << " x=" << x;
         }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// GetROP2 / SetROP2, CloseMetaFile, ExtCreateRegion: lines of
+// tests/oracle_data/wine_staples_lib_probe{32,64}.expected (x86 = x64).
+// -----------------------------------------------------------------------------
+
+TEST_F(GdiContractTest, Rop2KeepsTheLowByteAndGetRop2NeverSetsAnError) {
+    for (const bool is64 : {false, true}) {
+        SCOPED_TRACE(is64 ? "x64" : "x86");
+        const Handle dc = mgr_.create_compatible_dc(0);
+        const auto rop = [&](const char* name, std::vector<u64> args) {
+            set_last_error(0xDEAD);
+            return static_cast<u32>(call(name, args, is64));
+        };
+        EXPECT_EQ(rop("GetROP2", {dc}), 13u);              // get_mem_default
+        EXPECT_EQ(rop("SetROP2", {dc, 7}), 13u);           // set_xor
+        EXPECT_EQ(rop("GetROP2", {dc}), 7u);
+        EXPECT_EQ(rop("SetROP2", {dc, 0}), 7u);            // set_0: accepted
+        EXPECT_EQ(rop("GetROP2", {dc}), 0u);
+        EXPECT_EQ(rop("SetROP2", {dc, 17}), 0u);           // set_17
+        EXPECT_EQ(rop("GetROP2", {dc}), 17u);
+        EXPECT_EQ(rop("SetROP2", {dc, 0xFFFFFFFFu}), 17u); // set_neg1
+        EXPECT_EQ(rop("SetROP2", {dc, 1}), 0xFFu);         // set_1: the low byte
+        EXPECT_EQ(rop("SetROP2", {dc, 16}), 1u);
+        EXPECT_EQ(rop("SetROP2", {dc, 0x10D}), 16u);       // set_0x10d
+        EXPECT_EQ(rop("GetROP2", {dc}), 0x0Du);
+        EXPECT_EQ(get_last_error(), 0xDEADu);
+        EXPECT_EQ(rop("GetROP2", {0}), 0u);                // get_null
+        EXPECT_EQ(get_last_error(), 0xDEADu);
+        EXPECT_EQ(rop("GetROP2", {0x1234}), 0u);           // get_bad
+        EXPECT_EQ(get_last_error(), 0xDEADu);
+        EXPECT_EQ(rop("SetROP2", {0, 7}), 0u);             // set_null
+        EXPECT_EQ(get_last_error(), 6u);
+        EXPECT_EQ(rop("SetROP2", {0x1234, 7}), 0u);        // set_bad
+        EXPECT_EQ(get_last_error(), 6u);
+        (void)mgr_.delete_dc(dc);
+        EXPECT_EQ(rop("GetROP2", {dc}), 0u);               // get_deleted_dc
+        EXPECT_EQ(get_last_error(), 0xDEADu);
+    }
+}
+
+TEST_F(GdiContractTest, CloseMetaFileOnADcThatIsNoMetafileDcIsInvalidHandle) {
+    for (const bool is64 : {false, true}) {
+        SCOPED_TRACE(is64 ? "x64" : "x86");
+        const Handle dc = mgr_.create_compatible_dc(0);
+        for (const u64 arg : {u64{0}, u64{dc}, u64{0x1234}}) {  // close_null / close_memdc / close_bad
+            set_last_error(0xDEAD);
+            EXPECT_EQ(call("CloseMetaFile", {arg}, is64), 0u);
+            EXPECT_EQ(get_last_error(), 6u);
+            set_last_error(0xDEAD);
+            EXPECT_EQ(call("CloseEnhMetaFile", {arg}, is64), 0u);  // closeenh_*
+            EXPECT_EQ(get_last_error(), 6u);
+        }
+        EXPECT_EQ(call("GetROP2", {dc}, is64), 13u);  // get_memdc_after_close: the DC lives
+        (void)mgr_.delete_dc(dc);
+    }
+}
+
+TEST_F(GdiContractTest, ExtCreateRegionNormalisesRectanglesAndAppliesTheTransform) {
+    constexpr GuestAddr data = kMem + 0x2000, xf = kMem + 0x3000;
+    const auto put_data = [&](u32 size, u32 type, std::vector<std::array<i32, 4>> rects, i32 count = -1) {
+        (void)memory_.write_u32(data + 0, size);
+        (void)memory_.write_u32(data + 4, type);
+        (void)memory_.write_u32(data + 8, count < 0 ? static_cast<u32>(rects.size()) : static_cast<u32>(count));
+        (void)memory_.write_u32(data + 12, static_cast<u32>(rects.size() * 16));
+        for (u32 i = 0; i < 4; ++i) (void)memory_.write_u32(data + 16 + i * 4, i < 2 ? 0 : 100);
+        for (usize i = 0; i < rects.size(); ++i)
+            for (usize j = 0; j < 4; ++j) (void)memory_.write_u32(data + 32 + i * 16 + j * 4, static_cast<u32>(rects[i][j]));
+        return static_cast<u32>(32 + rects.size() * 16);
+    };
+    const auto put_xform = [&](std::array<float, 6> v) {
+        (void)memory_.write_bytes(xf, reinterpret_cast<const u8*>(v.data()), sizeof(v));
+    };
+    using Rects = std::vector<std::array<i32, 4>>;
+    const auto region = [&](u64 h) {
+        ClipRect r{};
+        EXPECT_TRUE(mgr_.get_region_rect(static_cast<Handle>(h), r));
+        return r.parts();
+    };
+    for (const bool is64 : {false, true}) {
+        SCOPED_TRACE(is64 ? "x64" : "x86");
+        const Rects two{{0, 0, 10, 10}, {20, 0, 30, 10}};
+        u32 n = put_data(32, 1, two);
+        set_last_error(0xDEAD);
+        u64 h = call("ExtCreateRegion", {0, n, data}, is64);  // two
+        ASSERT_NE(h, 0u);
+        EXPECT_EQ(get_last_error(), 0xDEADu);
+        EXPECT_EQ(region(h), two);
+        n = put_data(32, 1, {{0, 0, 20, 20}, {10, 10, 30, 30}});  // overlap
+        EXPECT_EQ(region(call("ExtCreateRegion", {0, n, data}, is64)),
+                  (Rects{{0, 0, 20, 10}, {0, 10, 30, 20}, {10, 20, 30, 30}}));
+        n = put_data(32, 1, {{20, 0, 30, 10}, {0, 0, 10, 10}});   // unordered
+        EXPECT_EQ(region(call("ExtCreateRegion", {0, n, data}, is64)), two);
+        n = put_data(32, 1, {{10, 10, 0, 0}});                    // inverted
+        EXPECT_EQ(region(call("ExtCreateRegion", {0, n, data}, is64)), (Rects{{0, 0, 10, 10}}));
+        n = put_data(32, 1, {{5, 5, 5, 10}});                     // empty_rect
+        EXPECT_TRUE(region(call("ExtCreateRegion", {0, n, data}, is64)).empty());
+        n = put_data(32, 1, {});                                  // zero_rects
+        EXPECT_NE(call("ExtCreateRegion", {0, n, data}, is64), 0u);
+        n = put_data(32, 2, two);                                 // itype_2
+        EXPECT_EQ(region(call("ExtCreateRegion", {0, n, data}, is64)), two);
+        // bytes_short / bytes_header_only / dwsize_28 / dwsize_40: NULL, error untouched
+        n = put_data(32, 1, two);
+        for (const u32 bytes : {63u, 32u}) {
+            set_last_error(0xDEAD);
+            EXPECT_EQ(call("ExtCreateRegion", {0, bytes, data}, is64), 0u);
+            EXPECT_EQ(get_last_error(), 0xDEADu);
+        }
+        for (const u32 size : {28u, 40u}) {
+            n = put_data(size, 1, two);
+            set_last_error(0xDEAD);
+            EXPECT_EQ(call("ExtCreateRegion", {0, n, data}, is64), 0u);
+            EXPECT_EQ(get_last_error(), 0xDEADu);
+        }
+        // bytes_less_than_header / bytes_zero / null_data: ERROR_INVALID_PARAMETER
+        n = put_data(32, 1, two);
+        for (const auto& args : std::vector<std::vector<u64>>{{0, 31, data}, {0, 0, data}, {0, 64, 0}}) {
+            set_last_error(0xDEAD);
+            EXPECT_EQ(call("ExtCreateRegion", args, is64), 0u);
+            EXPECT_EQ(get_last_error(), 87u);
+        }
+        // xform_translate 5.5,-3 -> [6,-3,16,7][26,-3,36,7]
+        put_xform({1, 0, 0, 1, 5.5f, -3});
+        EXPECT_EQ(region(call("ExtCreateRegion", {xf, n, data}, is64)), (Rects{{6, -3, 16, 7}, {26, -3, 36, 7}}));
+        put_xform({2, 0, 0, 3, 1, 1});                            // xform_scale
+        EXPECT_EQ(region(call("ExtCreateRegion", {xf, n, data}, is64)), (Rects{{1, 1, 21, 31}, {41, 1, 61, 31}}));
+        put_xform({-1, 0, 0, 1, 0, 0});                           // xform_mirror
+        EXPECT_EQ(region(call("ExtCreateRegion", {xf, n, data}, is64)), (Rects{{-30, 0, -20, 10}, {-10, 0, 0, 10}}));
+        put_xform({0, 1, -1, 0, 0, 0});                           // xform_rot90
+        EXPECT_EQ(region(call("ExtCreateRegion", {xf, n, data}, is64)), (Rects{{-10, 0, 0, 10}, {-10, 20, 0, 30}}));
+        put_xform({0, 0, 0, 0, 0, 0});                            // xform_zero
+        EXPECT_TRUE(region(call("ExtCreateRegion", {xf, n, data}, is64)).empty());
+        put_xform({1, 0, 0, 1, -0.5f, -0.5f});                    // xform_dx_h1: away from zero
+        EXPECT_EQ(region(call("ExtCreateRegion", {xf, n, data}, is64)), (Rects{{-1, -1, 9, 9}, {19, -1, 29, 9}}));
+        put_xform({1, 0, 0, 1, 2.5f, 2.5f});                      // xform_dx_h3
+        EXPECT_EQ(region(call("ExtCreateRegion", {xf, n, data}, is64)), (Rects{{3, 3, 13, 13}, {23, 3, 33, 13}}));
+        put_xform({0.25f, 0, 0, 0.25f, 0, 0});                    // xform_quarter
+        EXPECT_EQ(region(call("ExtCreateRegion", {xf, n, data}, is64)), (Rects{{0, 0, 3, 3}, {5, 0, 8, 3}}));
+        // xform_rot45_small: the polygon through the rounded corners
+        n = put_data(32, 1, {{0, 0, 4, 4}});
+        put_xform({0.7071f, 0.7071f, -0.7071f, 0.7071f, 0, 0});
+        EXPECT_EQ(region(call("ExtCreateRegion", {xf, n, data}, is64)),
+                  (Rects{{-1, 1, 1, 2}, {-2, 2, 2, 3}, {-3, 3, 3, 4}, {-2, 4, 2, 5}, {-1, 5, 1, 6}}));
+        put_xform({1, 0.5f, 0, 1, 0, 0});                         // xform_shear_small
+        EXPECT_EQ(region(call("ExtCreateRegion", {xf, n, data}, is64)),
+                  (Rects{{0, 1, 2, 2}, {0, 2, 4, 5}, {2, 5, 4, 6}}));
     }
 }
 

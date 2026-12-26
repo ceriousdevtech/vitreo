@@ -5,9 +5,9 @@
 ///
 /// A region is GDI+'s tree: rect / path / empty / infinite leaves under
 /// combine nodes, kept exactly as the caller built it (GetRegionData
-/// serializes that tree). Every pixel question — bounds of a combined
+/// serializes that tree). Every pixel question -- bounds of a combined
 /// region, scans, IsEmpty / IsEqual / IsInfinite, IsVisible, HRGN
-/// conversion, FillRegion, clipping — is answered from the region's
+/// conversion, FillRegion, clipping -- is answered from the region's
 /// raster in device space: pixel (x, y) is in the region when the point
 /// (x, y) is (GDI+ pixel centres sit on integer coordinates), edges
 /// left/top-inclusive, right/bottom-exclusive, coordinates snapped to the
@@ -30,7 +30,7 @@
 typedef struct CGContext* CGContextRef;
 typedef struct CGPath* CGMutablePathRef;
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 /// GDI+ `CombineMode` (GdiPlusEnums.h). The serialized combine node uses
 /// the same values (1..5).

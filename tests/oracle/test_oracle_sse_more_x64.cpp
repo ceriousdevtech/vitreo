@@ -90,14 +90,14 @@ protected:
     }
 };
 
-// PSLLDQ xmm0, 1 — 66 0F 73 F8 01. Byte shift left; flags unchanged.
+// PSLLDQ xmm0, 1 -- 66 0F 73 F8 01. Byte shift left; flags unchanged.
 TEST_F(OracleSseMoreX64, PslldqXmm0Imm1) {
     State s = seed_state();
     s.rflags = 0x202 | vitreo::oracle::contract::kArithFlagsMask;
     run_triplet(s, {0x66, 0x0F, 0x73, 0xF8, 0x01});
 }
 
-// PMULUDQ xmm0, xmm1 — 66 0F F4 C1. Unsigned qword multiply; flags unchanged.
+// PMULUDQ xmm0, xmm1 -- 66 0F F4 C1. Unsigned qword multiply; flags unchanged.
 TEST_F(OracleSseMoreX64, PmuludqXmm0Xmm1) {
     State s = seed_state();
     s.rflags = 0x202 | vitreo::oracle::contract::kArithFlagsMask;

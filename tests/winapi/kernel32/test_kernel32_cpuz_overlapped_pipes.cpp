@@ -3,8 +3,9 @@
 
 #include "kernel32_cpuz_fixture.hpp"
 #include <chrono>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/filesystem/file_pipe_internal.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/io/file_pipe_internal.hpp>
+#include <winapi/kernel32/filesystem/file_exports.hpp>
 #include <ipc/ipc_gate.hpp>
 #include <array>
 #include <future>
@@ -53,7 +54,9 @@ TEST_F(Kernel32CpuzTest,
     const Handle client = files.create_file(
         pipe, GENERIC_READ | GENERIC_WRITE, 0, OPEN_EXISTING, 0);
     ASSERT_NE(client, INVALID_HANDLE);
-    ASSERT_EQ(sync.wait_for_single_object(event, 2000), WAIT_OBJECT_0);
+    // The connect has completed by the time the client's CreateFile returns:
+    // event set, Internal STATUS_SUCCESS (pipe_connect_publish_probe).
+    ASSERT_EQ(sync.wait_for_single_object(event, 0), WAIT_OBJECT_0);
     EXPECT_EQ(memory.read_u32(overlapped).value_or(1), 0u);
     EXPECT_EQ(memory.read_u32(overlapped + 4).value_or(1), 0u);
 
@@ -109,7 +112,8 @@ TEST_F(Kernel32CpuzTest, CancelIoExAbortsPendingOverlappedConnectNamedPipe) {
     ASSERT_TRUE(memory.write_u32(stack + 8, overlapped).is_ok());
     mgr.impl_CancelIoEx(marshaler);
     EXPECT_EQ(cpu.gpr.rax, 1u);                                     // cancelioex r=1
-    ASSERT_EQ(sync.wait_for_single_object(event, 1000), WAIT_OBJECT_0);
+    // Completed before CancelIoEx returned (pipe_cancel_close_probe).
+    ASSERT_EQ(sync.wait_for_single_object(event, 0), WAIT_OBJECT_0);
     EXPECT_EQ(memory.read_u32(overlapped).value_or(0), 0xC0000120u); // internal
     ASSERT_TRUE(memory.write_u32(stack + 4, server).is_ok());
     ASSERT_TRUE(memory.write_u32(stack + 8, overlapped).is_ok());
@@ -125,7 +129,17 @@ TEST_F(Kernel32CpuzTest, CancelIoExAbortsPendingOverlappedConnectNamedPipe) {
     EXPECT_EQ(cpu.gpr.rax, 0u);
     EXPECT_EQ(get_last_error(), error_codes::ERROR_NOT_FOUND);
 
+    // CloseHandle while a connect is pending: STATUS_PIPE_BROKEN, published
+    // before CloseHandle returns (pipe_pending_connect_end_probe "close while
+    // connect pending").
+    ASSERT_TRUE(sync.reset_event(event));
+    ASSERT_TRUE(memory.write_u32(stack + 4, server).is_ok());
+    ASSERT_TRUE(memory.write_u32(stack + 8, overlapped).is_ok());
+    mgr.impl_ConnectNamedPipe(marshaler);
+    ASSERT_EQ(get_last_error(), error_codes::ERROR_IO_PENDING);
     EXPECT_TRUE(handles.close(server));
+    ASSERT_EQ(sync.wait_for_single_object(event, 0), WAIT_OBJECT_0);
+    EXPECT_EQ(memory.read_u32(overlapped).value_or(0), 0xC000014Bu);
     EXPECT_TRUE(handles.close(event));
     handles.set_close_callback(nullptr);
     mgr.set_file_manager(nullptr);
@@ -421,14 +435,19 @@ TEST_F(Kernel32CpuzTest, ClosedPipeReadStillQueuesCancellationToOriginalPort) {
     EXPECT_EQ(files.begin_overlapped_pipe_read(handle, 0, 0, ov, false, count),
               OverlappedPipeIoResult::Pending);
     EXPECT_TRUE(files.close_file(handle));
+    // pipe_cancel_close_probe close_own read port: the packet is queued
+    // before CloseHandle returns, while Internal stays STATUS_PENDING until
+    // the packet is dequeued; the dequeue writes STATUS_PIPE_BROKEN.
+    EXPECT_EQ(memory.read_u32(ov).value_or(0), 0x103u);
     ASSERT_TRUE(memory.write_u32(stack + 4, port).is_ok());
     ASSERT_TRUE(memory.write_u32(stack + 8, bytes_out).is_ok());
     ASSERT_TRUE(memory.write_u32(stack + 12, key_out).is_ok());
     ASSERT_TRUE(memory.write_u32(stack + 16, ov_out).is_ok());
-    ASSERT_TRUE(memory.write_u32(stack + 20, 2000).is_ok());
+    ASSERT_TRUE(memory.write_u32(stack + 20, 0).is_ok());
     mgr.impl_GetQueuedCompletionStatus(marshaler);
     EXPECT_EQ(cpu.gpr.rax, 0u);
-    EXPECT_EQ(get_last_error(), error_codes::ERROR_OPERATION_ABORTED);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_BROKEN_PIPE);
+    EXPECT_EQ(memory.read_u32(ov).value_or(0), 0xC000014Bu);
     EXPECT_EQ(memory.read_u32(ov_out).value_or(0), ov);
     EXPECT_EQ(memory.read_u32(key_out).value_or(0), 0x12345678u);
     files.shutdown_overlapped_pipe_io();

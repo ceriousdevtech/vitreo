@@ -412,7 +412,7 @@ private struct SettingsRow<Control: View>: View {
     }
 }
 
-private extension View {
+extension View {
     /// `onChange(of:)` whose two-parameter form is macOS 14+. The app also
     /// ships for x86_64 Macs that top out at macOS 13, so fall back to the
     /// single-value form there.

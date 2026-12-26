@@ -15,8 +15,8 @@
 /// Split out of ws2_32.cpp, which was 6,842 lines.
 
 #include "ws2_32.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -49,8 +49,10 @@
 #include <net/if.h>
 #include <strings.h>
 #include "winapi/networking/ws2_32/ws2_32_internal.hpp"
+#include "winapi/networking/ws2_32/ws2_resolve.hpp"
+#include "winapi/networking/iphlpapi/host_interfaces.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ws2_32 {
 
 namespace {
 
@@ -69,32 +71,44 @@ struct HostAiList {
 /// The machine's registered addresses: IPv6 first, then IPv4, excluding
 /// loopback (ws2_resolve_probe gai_empty_node: has_loopback4=0). Falls back to
 /// loopback when the host has no other address up.
+///
+/// The addresses come from the interfaces the IP Helper APIs report as
+/// connected adapters, in the same route-metric order (Learn,
+/// GetAdaptersAddresses remarks: the adapter order follows the route metric).
+/// With Ethernet and Wi-Fi both connected the lower-metric Ethernet address
+/// is therefore listed first, and it is the address the host routes through.
+/// Host-only pseudo interfaces (awdl, llw, utun) are not Windows adapters and
+/// contribute nothing.
 std::vector<std::string> local_address_strings() {
     std::vector<std::string> v6, v4;
-    struct ifaddrs* ifs = nullptr;
-    if (::getifaddrs(&ifs) == 0) {
-        for (const struct ifaddrs* i = ifs; i != nullptr; i = i->ifa_next) {
-            if (i->ifa_addr == nullptr || (i->ifa_flags & IFF_UP) == 0 ||
-                (i->ifa_flags & IFF_LOOPBACK) != 0) {
+    const auto snapshot = iphlp::snapshot_host_interfaces(iphlp::SnapshotDetail::Full);
+    constexpr u32 kOperStatusUp = 1;  // IfOperStatusUp, ifdef.h
+    if (snapshot.ok) {
+        for (const iphlp::HostInterface* iface : iphlp::adapter_order(snapshot, false)) {
+            if (iface->loopback || !iface->hardware || iface->oper_status != kOperStatusUp ||
+                iface->index == 0) {
                 continue;
             }
-            char buf[INET6_ADDRSTRLEN + IFNAMSIZ + 2] = {};
-            if (i->ifa_addr->sa_family == AF_INET6) {
-                const auto* sin6 = reinterpret_cast<const sockaddr_in6*>(i->ifa_addr);
-                if (::inet_ntop(AF_INET6, &sin6->sin6_addr, buf, sizeof(buf)) == nullptr) continue;
-                std::string text = buf;
-                if (IN6_IS_ADDR_LINKLOCAL(&sin6->sin6_addr)) {
-                    text += "%";
-                    text += i->ifa_name;
+            for (const auto& unicast : iface->unicast) {
+                const auto& address = unicast.address;
+                if (address.is_v4()) {
+                    if (iface->ipv4_enabled) v4.push_back(address.to_dotted());
+                    continue;
                 }
-                v6.push_back(text);
-            } else if (i->ifa_addr->sa_family == AF_INET) {
-                const auto* sin = reinterpret_cast<const sockaddr_in*>(i->ifa_addr);
-                if (::inet_ntop(AF_INET, &sin->sin_addr, buf, sizeof(buf)) == nullptr) continue;
-                v4.push_back(buf);
+                if (!iface->ipv6_enabled) continue;
+                char buf[INET6_ADDRSTRLEN] = {};
+                in6_addr raw{};
+                std::memcpy(&raw, address.bytes.data(), sizeof(raw));
+                if (::inet_ntop(AF_INET6, &raw, buf, sizeof(buf)) == nullptr) continue;
+                std::string text = buf;
+                if (IN6_IS_ADDR_LINKLOCAL(&raw)) {
+                    // The host interface index is the Windows NET_IFINDEX.
+                    text += "%";
+                    text += std::to_string(iface->index);
+                }
+                v6.push_back(std::move(text));
             }
         }
-        ::freeifaddrs(ifs);
     }
     if (v6.empty() && v4.empty()) {
         v6.push_back("::1");
@@ -108,11 +122,11 @@ std::vector<std::string> local_address_strings() {
 /// name resolve to the local addresses. Learn getaddrinfo: "If the pNodeName
 /// parameter contains an empty string, all registered addresses on the local
 /// computer are returned"; the name gethostname reports resolves the same way.
-int host_getaddrinfo(Ws2Manager& mgr, bool node_given, const std::string& node,
+int host_getaddrinfo(const std::string& host_name, bool node_given, const std::string& node,
                      const char* serv, const struct addrinfo* hints,
                      HostAiList& out) {
     if (node_given &&
-        (node.empty() || ::strcasecmp(node.c_str(), mgr.host_name().c_str()) == 0)) {
+        (node.empty() || ::strcasecmp(node.c_str(), host_name.c_str()) == 0)) {
         struct addrinfo h{};
         if (hints != nullptr) h = *hints;
         h.ai_flags = (h.ai_flags | AI_NUMERICHOST) & ~AI_CANONNAME;
@@ -160,30 +174,6 @@ u32 eai_to_wsa(int rc) {
     default:           return WSAHOST_NOT_FOUND;
     }
 }
-
-/// One getaddrinfo result before it is laid out in guest memory.
-struct WinAi {
-    sockaddr_storage ss{};  // host layout, port filled in
-    u32 flags = 0;          // ai_flags Windows reports for this entry
-};
-
-struct WinAiRequest {
-    bool node_given = false;
-    std::string node;
-    bool serv_given = false;
-    std::string serv;
-    u32 flags = 0;
-    int family = 0;    // Windows AF_* (0, 2, 23)
-    int socktype = 0;
-    int protocol = 0;
-};
-
-struct WinAiResult {
-    std::vector<WinAi> entries;
-    std::string canon;      // ai_canonname of the first entry, when requested
-    bool has_canon = false;
-    int socktype = 0;       // ai_socktype of every entry
-};
 
 constexpr u32 kAiPassive = 0x1, kAiCanonName = 0x2, kAiNumericHost = 0x4,
               kAiNumericServ = 0x8, kAiAll = 0x100, kAiV4Mapped = 0x800,
@@ -298,12 +288,27 @@ bool parse_service_number(const std::string& s, u16* port) {
     return true;
 }
 
-/// Windows getaddrinfo, measured end to end by ws2_resolve_probe gai_* and
-/// ws2_corex_probe gx_*: one entry per address (never one per socket type),
-/// ai_socktype / ai_protocol as the hints give them, AI_NUMERICHOST reported
-/// in ai_flags of a numeric node's entries, IPv6 before IPv4 for AF_UNSPEC.
-/// Returns 0 or the WSA error.
-u32 resolve_windows(Ws2Manager& mgr, const WinAiRequest& rq, WinAiResult& out) {
+/// ai_canonname of an address literal: the address in its usual form, with the
+/// port when there is one (ws2_addrinfoex_probe canon_*).
+std::string literal_name(const sockaddr_storage& ss, u16 port) {
+    char text[INET6_ADDRSTRLEN] = {};
+    const std::string suffix = port != 0 ? ":" + std::to_string(port) : std::string();
+    if (ss.ss_family == AF_INET) {
+        const auto& sin = reinterpret_cast<const sockaddr_in&>(ss);
+        (void)::inet_ntop(AF_INET, &sin.sin_addr, text, sizeof(text));
+        return text + suffix;
+    }
+    const auto& sin6 = reinterpret_cast<const sockaddr_in6&>(ss);
+    (void)::inet_ntop(AF_INET6, &sin6.sin6_addr, text, sizeof(text));
+    std::string name = text;
+    if (sin6.sin6_scope_id != 0) name += "%" + std::to_string(sin6.sin6_scope_id);
+    return port != 0 ? "[" + name + "]" + suffix : name;
+}
+
+}  // namespace
+
+u32 resolve_windows(const std::string& host_name, const WinAiRequest& rq, WinAiResult& out,
+                    bool* needs_lookup) {
     if (rq.family != kWinAfUnspec && rq.family != kWinAfInet && rq.family != kWinAfInet6) {
         return WSAEAFNOSUPPORT;                              // gai_bad_family, gx_family_1
     }
@@ -387,7 +392,7 @@ u32 resolve_windows(Ws2Manager& mgr, const WinAiRequest& rq, WinAiResult& out) {
             return WSAHOST_NOT_FOUND;                        // gx_v4_with_v6_hint
         }
         if ((rq.flags & kAiCanonName) != 0) {
-            out.canon = rq.node;                             // gai_canon_numeric
+            out.canon = literal_name(make_v4(a4), port);
             out.has_canon = true;
         }
         return 0;
@@ -396,12 +401,16 @@ u32 resolve_windows(Ws2Manager& mgr, const WinAiRequest& rq, WinAiResult& out) {
         if (!want6) return WSAHOST_NOT_FOUND;                // gx_v6_with_v4_hint
         add(make_v6(a6, scope), kAiNumericHost);
         if ((rq.flags & kAiCanonName) != 0) {
-            out.canon = rq.node;
+            out.canon = literal_name(make_v6(a6, scope), port);
             out.has_canon = true;
         }
         return 0;
     }
     if ((rq.flags & kAiNumericHost) != 0) return WSAHOST_NOT_FOUND;  // gai_numerichost_name
+    if (needs_lookup != nullptr) {
+        *needs_lookup = true;
+        return 0;
+    }
     // Anything the host's inet_aton would still read as an address ("127.1",
     // "0x7f.0.0.1", "2130706433") is a DNS name to Windows, which does not
     // resolve (ws2_corex_probe gx_v4_*: 11001).
@@ -435,7 +444,7 @@ u32 resolve_windows(Ws2Manager& mgr, const WinAiRequest& rq, WinAiResult& out) {
     h.ai_socktype = SOCK_STREAM;  // one host entry per address
     if ((rq.flags & kAiCanonName) != 0) h.ai_flags |= AI_CANONNAME;
     HostAiList list;
-    const int rc = host_getaddrinfo(mgr, true, rq.node, nullptr, &h, list);
+    const int rc = host_getaddrinfo(host_name, true, rq.node, nullptr, &h, list);
     if (rc != 0) return eai_to_wsa(rc);
     bool any_v6 = false;
     for (const struct addrinfo* ai : list.entries) {
@@ -475,8 +484,6 @@ u32 resolve_windows(Ws2Manager& mgr, const WinAiRequest& rq, WinAiResult& out) {
     }
     return 0;
 }
-
-}  // namespace
 
 void impl_freeaddrinfo(Marshaler& m, Ws2Manager& mgr) {
     // freeaddrinfo(info) → void
@@ -531,7 +538,7 @@ void impl_gethostbyname(Marshaler& m, Ws2Manager& mgr) {
     hints.ai_socktype = SOCK_STREAM;
 
     HostAiList result;
-    const int rc = host_getaddrinfo(mgr, true, hostname, nullptr, &hints, result);
+    const int rc = host_getaddrinfo(mgr.host_name(), true, hostname, nullptr, &hints, result);
     if (rc != 0 || result.entries.empty()) {
         // Learn's error table: a transient server failure is WSATRY_AGAIN and a
         // non-recoverable one WSANO_RECOVERY; an unknown name or an address
@@ -608,7 +615,7 @@ void ws2::impl_WSAAsyncGetHostByName(Marshaler& m, Ws2Manager& mgr) {
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
     HostAiList result;
-    const int rc = host_getaddrinfo(mgr, true, hostname, nullptr, &hints, result);
+    const int rc = host_getaddrinfo(mgr.host_name(), true, hostname, nullptr, &hints, result);
 
     u16 async_err = 0;
     u16 async_len = static_cast<u16>(buflen > 0xFFFF ? 0xFFFF : buflen);
@@ -637,7 +644,7 @@ void ws2::impl_WSAAsyncGetHostByName(Marshaler& m, Ws2Manager& mgr) {
     }
 
     if (!mgr.complete_async_task(handle)) {
-        // Cancelled before delivery — no message (Learn WSACancelAsyncRequest).
+        // Cancelled before delivery -- no message (Learn WSACancelAsyncRequest).
         m.set_return(static_cast<u64>(handle));
         return;
     }
@@ -725,21 +732,19 @@ static void impl_getaddrinfo_common(Marshaler& m, Ws2Manager& mgr, bool wide) {
         auto family_r = m.read_u32(hints_ptr + 4);
         auto socktype_r = m.read_u32(hints_ptr + 8);
         auto protocol_r = m.read_u32(hints_ptr + 12);
-        // Learn: ai_addrlen and ai_next must be 0/NULL (ws2_resolve_probe
-        // gai_hints_addrlen_nonzero / gai_hints_next_nonnull -> WSANO_RECOVERY).
-        const u32 addrlen_off = 16;
-        const u32 next_off = is64 ? 40u : 28u;
-        auto addrlen_r = is64 ? m.read_u64(hints_ptr + addrlen_off)
-                              : m.read_u32(hints_ptr + addrlen_off).map(
-                                    [](u32 v) { return static_cast<u64>(v); });
-        auto next_r = is64 ? m.read_u64(hints_ptr + next_off)
-                           : m.read_u32(hints_ptr + next_off).map(
-                                 [](u32 v) { return static_cast<u64>(v); });
+        // Learn: ai_addrlen, ai_canonname, ai_addr and ai_next must be 0/NULL
+        // (ws2_resolve_probe gai_hints_addrlen_nonzero / gai_hints_next_nonnull,
+        // ws2_addrinfoex_probe plain_hints_field -> WSANO_RECOVERY).
+        const u32 pointer = is64 ? 8u : 4u;
+        const auto nonzero = [&](u32 index) {  // ai_addrlen is 0, ai_next 3
+            const GuestAddr at = hints_ptr + 16 + index * pointer;
+            return (is64 ? m.read_u64(at).value_or(0) : u64{m.read_u32(at).value_or(0)}) != 0;
+        };
         if (flags_r.is_err() || family_r.is_err() || socktype_r.is_err() ||
-            protocol_r.is_err() || addrlen_r.is_err() || next_r.is_err()) {
+            protocol_r.is_err()) {
             return finish(WSAEFAULT);
         }
-        if (addrlen_r.value() != 0 || next_r.value() != 0) return finish(WSANO_RECOVERY);
+        if (nonzero(0) || nonzero(1) || nonzero(2) || nonzero(3)) return finish(WSANO_RECOVERY);
         rq.flags = flags_r.value();
         rq.family = static_cast<int>(family_r.value());
         rq.socktype = static_cast<int>(socktype_r.value());
@@ -753,12 +758,12 @@ static void impl_getaddrinfo_common(Marshaler& m, Ws2Manager& mgr, bool wide) {
                  ThreadManager::get_current_thread_id_static());
 
     WinAiResult res;
-    if (const u32 err = resolve_windows(mgr, rq, res)) {
+    if (const u32 err = resolve_windows(mgr.host_name(), rq, res)) {
         ipc::ipc_log("getaddrinfo node=\"%s\" -> %u", rq.node.c_str(), err);
         return finish(err);
     }
 
-    // Durable arena — must survive until freeaddrinfo (do not scratch_reset).
+    // Durable arena -- must survive until freeaddrinfo (do not scratch_reset).
     // ADDRINFOA/ADDRINFOW layout is pointer-width sensitive:
     //   x86 (32 bytes): flags@0 family@4 socktype@8 protocol@12
     //                   ai_addrlen@16(4) ai_canonname@20(4) ai_addr@24(4) ai_next@28(4)
@@ -815,242 +820,6 @@ void impl_GetAddrInfoW(Marshaler& m, Ws2Manager& mgr) {
 
 void impl_FreeAddrInfoW(Marshaler& m, Ws2Manager& mgr) {
     impl_freeaddrinfo(m, mgr);
-}
-
-
-// -----------------------------------------------------------------------------
-// GetAddrInfoExW / FreeAddrInfoExW / GetAddrInfoExCancel
-// -----------------------------------------------------------------------------
-
-namespace {
-
-// ADDRINFOEXW sizes (MSVC packing).
-constexpr u32 kAddrInfoExW32 = 44;
-constexpr u32 kAddrInfoExW64 = 72;
-
-[[nodiscard]] u32 addrinfoexw_size(bool is64) {
-    return is64 ? kAddrInfoExW64 : kAddrInfoExW32;
-}
-
-// Write a NUL-terminated UTF-16LE string from ASCII/UTF-8 bytes that are in
-// the ASCII subset (DNS labels). Non-ASCII bytes are replaced with '?'.
-GuestAddr write_guest_utf16_ascii(Marshaler& m, GuestAddr dst, const char* s) {
-    if (s == nullptr) {
-        return dst;
-    }
-    GuestAddr cur = dst;
-    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(s);
-         *p != 0; ++p) {
-        const u16 unit = (*p < 0x80) ? static_cast<u16>(*p) : static_cast<u16>('?');
-        (void)m.write_u16(cur, unit);
-        cur += 2;
-    }
-    (void)m.write_u16(cur, 0);
-    return cur + 2;
-}
-
-void signal_addrinfoex_overlapped(Marshaler& m, Ws2Manager& mgr,
-                                  GuestAddr overlapped, bool is64) {
-    if (overlapped == 0) {
-        return;
-    }
-    const u32 ov_event_off = is64 ? 24u : 16u;
-    const u32 ov_high_off = is64 ? 8u : 4u;
-    GuestMemory& mem = m.memory();
-    if (is64) {
-        (void)mem.write_u64(overlapped, STATUS_SUCCESS);
-        (void)mem.write_u64(overlapped + ov_high_off, 0);
-    } else {
-        (void)mem.write_u32(overlapped, STATUS_SUCCESS);
-        (void)mem.write_u32(overlapped + ov_high_off, 0);
-    }
-    Handle hevent = 0;
-    if (is64) {
-        hevent = static_cast<Handle>(
-            mem.read_u64(overlapped + ov_event_off).value_or(0));
-    } else {
-        hevent = static_cast<Handle>(
-            mem.read_u32(overlapped + ov_event_off).value_or(0));
-    }
-    if (hevent != 0 && mgr.sync_manager()) {
-        (void)mgr.sync_manager()->set_event(hevent & ~Handle{1});
-    }
-}
-
-}  // namespace
-
-void impl_FreeAddrInfoExW(Marshaler& m, Ws2Manager& mgr) {
-    // FreeAddrInfoEx[W](pAddrInfoEx) → void
-    GuestAddr info = m.arg_ptr(0);
-    ipc::ipc_log("FreeAddrInfoExW root=0x%llx caller=0x%llx tid=%u",
-                 (unsigned long long)info,
-                 (unsigned long long)guest_caller_ret(m),
-                 ThreadManager::get_current_thread_id_static());
-    mgr.addrinfo_free(info);
-    m.set_return(0);
-}
-
-void impl_GetAddrInfoExCancel(Marshaler& m, Ws2Manager& /*mgr*/) {
-    // BOOL GetAddrInfoExCancel(LPHANDLE lpHandle)
-    // Completions are synchronous today, so there is nothing to cancel.
-    (void)m.arg(0);
-    m.set_return(1);
-}
-
-void impl_GetAddrInfoExW(Marshaler& m, Ws2Manager& mgr) {
-    // INT GetAddrInfoExW(PCWSTR pName, PCWSTR pServiceName, DWORD dwNameSpace,
-    //   LPGUID lpNspId, const ADDRINFOEXW* hints, PADDRINFOEXW* ppResult,
-    //   timeval* timeout, LPOVERLAPPED lpOverlapped,
-    //   LPLOOKUPSERVICE_COMPLETION_ROUTINE lpCompletionRoutine,
-    //   LPHANDLE lpNameHandle)
-    GuestAddr name_ptr = m.arg_ptr(0);
-    GuestAddr service_ptr = m.arg_ptr(1);
-    const u32 name_space = static_cast<u32>(m.arg(2));
-    (void)m.arg(3);  // lpNspId
-    GuestAddr hints_ptr = m.arg_ptr(4);
-    GuestAddr result_ptr = m.arg_ptr(5);
-    (void)m.arg(6);  // timeout
-    GuestAddr overlapped = m.arg_ptr(7);
-    GuestAddr completion = m.arg_ptr(8);
-    GuestAddr handle_ptr = m.arg_ptr(9);
-    (void)name_space;
-
-    const bool is64 = m.cpu_is_64bit();
-    auto write_uptr = [&](GuestAddr addr, u64 value) {
-        if (is64) (void)m.write_u64(addr, value);
-        else (void)m.write_u32(addr, static_cast<u32>(value));
-    };
-
-    if (result_ptr == 0) {
-        mgr.set_last_error(WSAEINVAL);
-        m.set_return(static_cast<u64>(WSAEINVAL));
-        return;
-    }
-    // No cancel handle for synchronous completion.
-    if (handle_ptr != 0) {
-        write_uptr(handle_ptr, 0);
-    }
-
-    // Completion routines require a guest APC path we do not wire here yet.
-    // Event-based OVERLAPPED still works via the signal below.
-    if (completion != 0 && overlapped == 0) {
-        mgr.set_last_error(WSAEOPNOTSUPP);
-        write_uptr(result_ptr, 0);
-        m.set_return(static_cast<u64>(WSAEOPNOTSUPP));
-        return;
-    }
-
-    // Same resolution as getaddrinfo (resolve_windows); ADDRINFOEXW adds
-    // ai_blob / ai_bloblen / ai_provider, which the DNS namespace leaves 0.
-    WinAiRequest rq;
-    if (name_ptr != 0) {
-        auto nr = m.read_wide_string(name_ptr, 1025);
-        if (nr.is_err()) {
-            mgr.set_last_error(WSAEFAULT);
-            write_uptr(result_ptr, 0);
-            m.set_return(static_cast<u64>(WSAEFAULT));
-            return;
-        }
-        rq.node_given = true;
-        rq.node = nr.value();
-    }
-    if (service_ptr != 0) {
-        auto sr = m.read_wide_string(service_ptr, 64);
-        if (sr.is_err()) {
-            mgr.set_last_error(WSAEFAULT);
-            write_uptr(result_ptr, 0);
-            m.set_return(static_cast<u64>(WSAEFAULT));
-            return;
-        }
-        rq.serv_given = true;
-        rq.serv = sr.value();
-    }
-    if (hints_ptr != 0) {
-        auto flags_r = m.read_u32(hints_ptr + 0);
-        auto family_r = m.read_u32(hints_ptr + 4);
-        auto socktype_r = m.read_u32(hints_ptr + 8);
-        auto protocol_r = m.read_u32(hints_ptr + 12);
-        if (flags_r.is_err() || family_r.is_err() || socktype_r.is_err() ||
-            protocol_r.is_err()) {
-            mgr.set_last_error(WSAEFAULT);
-            write_uptr(result_ptr, 0);
-            m.set_return(static_cast<u64>(WSAEFAULT));
-            return;
-        }
-        rq.flags = flags_r.value();
-        rq.family = static_cast<int>(family_r.value());
-        rq.socktype = static_cast<int>(socktype_r.value());
-        rq.protocol = static_cast<int>(protocol_r.value());
-    }
-
-    ipc::ipc_log(
-        "GetAddrInfoExW node=\"%s\" serv=\"%s\" family=%d ov=0x%llx tid=%u",
-        rq.node_given ? rq.node.c_str() : "(null)",
-        rq.serv_given ? rq.serv.c_str() : "(null)", rq.family,
-        static_cast<unsigned long long>(overlapped),
-        ThreadManager::get_current_thread_id_static());
-
-    WinAiResult res;
-    if (const u32 wsa_err = resolve_windows(mgr, rq, res)) {
-        mgr.set_last_error(wsa_err);
-        write_uptr(result_ptr, 0);
-        signal_addrinfoex_overlapped(m, mgr, overlapped, is64);
-        m.set_return(static_cast<u64>(wsa_err));
-        return;
-    }
-
-    const u32 ai_struct_size = addrinfoexw_size(is64);
-    const u32 off_addrlen = 16;
-    const u32 off_canonname = is64 ? 24u : 20u;
-    const u32 off_addr = is64 ? 32u : 24u;
-    const u32 off_blob = is64 ? 40u : 28u;
-    const u32 off_bloblen = is64 ? 48u : 32u;
-    const u32 off_provider = is64 ? 56u : 36u;
-    const u32 off_next = is64 ? 64u : 40u;
-
-    const size_t count = res.entries.size();
-    const size_t sockaddr_bytes = count * static_cast<size_t>(kWinSockaddrIn6Bytes);
-    const size_t canon_bytes = res.has_canon ? (res.canon.size() + 1) * 2 : 0;
-    const size_t total_size = count * ai_struct_size + sockaddr_bytes + canon_bytes + 16;
-    GuestAddr base = mgr.addrinfo_alloc(static_cast<u32>(total_size));
-    if (!base) {
-        mgr.set_last_error(WSAENOBUFS);
-        write_uptr(result_ptr, 0);
-        signal_addrinfoex_overlapped(m, mgr, overlapped, is64);
-        m.set_return(static_cast<u64>(WSAENOBUFS));
-        return;
-    }
-    GuestAddr current_sockaddr = base + static_cast<u32>(count * ai_struct_size);
-    GuestAddr canon_ptr = 0;
-    if (res.has_canon) {
-        canon_ptr = current_sockaddr + static_cast<u32>(sockaddr_bytes);
-        (void)write_guest_utf16_ascii(m, canon_ptr, res.canon.c_str());
-    }
-    for (size_t i = 0; i < count; ++i) {
-        const WinAi& e = res.entries[i];
-        const GuestAddr ai = base + static_cast<u32>(i * ai_struct_size);
-        (void)m.write_u32(ai + 0, e.flags);
-        (void)m.write_u32(ai + 4, e.ss.ss_family == AF_INET6 ? kWinAfInet6 : kWinAfInet);
-        (void)m.write_u32(ai + 8, static_cast<u32>(res.socktype));
-        (void)m.write_u32(ai + 12, static_cast<u32>(rq.protocol));
-        const u32 addrlen = write_win_sockaddr(m, current_sockaddr,
-                                               static_cast<u32>(kWinSockaddrIn6Bytes), e.ss);
-        write_uptr(ai + off_addrlen, addrlen);
-        write_uptr(ai + off_canonname, i == 0 ? canon_ptr : 0);
-        write_uptr(ai + off_addr, addrlen != 0 ? current_sockaddr : 0);
-        write_uptr(ai + off_blob, 0);
-        write_uptr(ai + off_bloblen, 0);
-        write_uptr(ai + off_provider, 0);
-        write_uptr(ai + off_next,
-                   i + 1 < count ? base + static_cast<u32>((i + 1) * ai_struct_size) : 0);
-        current_sockaddr += addrlen;
-    }
-    write_uptr(result_ptr, base);
-    mgr.set_last_error(0);
-    signal_addrinfoex_overlapped(m, mgr, overlapped, is64);
-    ipc::ipc_log("GetAddrInfoExW node=\"%s\" -> 0 first=0x%llx count=%zu",
-                 rq.node.c_str(), static_cast<unsigned long long>(base), count);
-    m.set_return(0);
 }
 
 
@@ -1197,7 +966,7 @@ void impl_GetNameInfoW(Marshaler& m, Ws2Manager& mgr) {
 }
 
 // -----------------------------------------------------------------------------
-// inet_ntop — Convert network address to string (IPv4/IPv6)
+// inet_ntop -- Convert network address to string (IPv4/IPv6)
 // -----------------------------------------------------------------------------
 void impl_inet_ntop(Marshaler& m, Ws2Manager& mgr) {
     // const char* inet_ntop(int af, const void* src, char* dst, socklen_t size)
@@ -1283,76 +1052,64 @@ void impl_inet_ntop(Marshaler& m, Ws2Manager& mgr) {
 }
 
 // -----------------------------------------------------------------------------
-// inet_pton — Convert string to network address (IPv4/IPv6)
+// inet_pton, InetPtonW -- text to IPv4 / IPv6 address
 // -----------------------------------------------------------------------------
-void impl_inet_pton(Marshaler& m, Ws2Manager& mgr) {
-    // int inet_pton(int af, const char* src, void* dst)
-    // Returns: 1 on success, 0 if invalid format, -1 on error
-    int af = static_cast<int>(m.arg(0));
-    GuestAddr src_ptr = m.arg_ptr(1);
-    GuestAddr dst_ptr = m.arg_ptr(2);
-    
-    VITREO_TRACE("[ws2_32] inet_pton(af=%d, src=0x%llx, dst=0x%llx)\n", af,
-                 static_cast<unsigned long long>(src_ptr),
-                 static_cast<unsigned long long>(dst_ptr));
-    
-    if (!src_ptr || !dst_ptr) {
-        mgr.set_last_error(WSAEFAULT);
-        m.set_return(static_cast<u64>(-1));
-        return;
-    }
-    
-    auto src_res = m.read_ansi_string(src_ptr, 64);
-    if (src_res.is_err()) {
-        mgr.set_last_error(WSAEFAULT);
-        m.set_return(static_cast<u64>(-1));
-        return;
-    }
-    std::string src = src_res.value();
-    // Learn inet_pton: only AF_INET / AF_INET6. Windows AF_INET6 is 23;
-    // af=30 is AF_ATM on Windows (Darwin AF_INET6) and must fail.
-    if (af == static_cast<int>(kWinAfInet)) {
-        af = AF_INET;
-    } else if (af == static_cast<int>(kWinAfInet6)) {
-        af = AF_INET6;
-    } else {
-        mgr.set_last_error(WSAEAFNOSUPPORT);
-        m.set_return(static_cast<u64>(-1));
-        return;
-    }
+namespace {
 
-    if (af == AF_INET) {
-        struct in_addr in;
-        int rc = ::inet_pton(AF_INET, src.c_str(), &in);
-        if (rc == 1) {
-            (void)m.write_u32(dst_ptr, in.s_addr);
-            m.set_return(1);
-        } else if (rc == 0) {
-            m.set_return(0);
-        } else {
-            mgr.set_last_error(Ws2Manager::errno_to_wsa(errno));
-            m.set_return(static_cast<u64>(-1));
-        }
-    } else if (af == AF_INET6) {
-        struct in6_addr in6;
-        int rc = ::inet_pton(AF_INET6, src.c_str(), &in6);
-        if (rc == 1) {
-            (void)m.memory().write_bytes(dst_ptr, reinterpret_cast<const Byte*>(&in6), 16);
-            m.set_return(1);
-        } else if (rc == 0) {
-            m.set_return(0);
-        } else {
-            mgr.set_last_error(Ws2Manager::errno_to_wsa(errno));
-            m.set_return(static_cast<u64>(-1));
-        }
+/// 1: written to @p out; 0: not an address, and only the wide form sets
+/// WSAEINVAL; -1 with the last error. iphlp_legacy_probe pton, pton_narrow.
+/// Neither function needs WSAStartup (pton_before_startup).
+void text_to_address(Marshaler& m, Ws2Manager& mgr, u32 family, GuestAddr text_ptr, GuestAddr out,
+                     bool wide) {
+    const auto fail = [&](u32 error, int rc) {
+        mgr.set_last_error(error);
+        m.set_return(static_cast<u64>(static_cast<i64>(rc)));
+    };
+    // Windows' AF_INET6 is 23; 30, the host's, is AF_ATM there.
+    if (family != kWinAfInet && family != kWinAfInet6) return fail(WSAEAFNOSUPPORT, -1);
+    if (text_ptr == 0 || out == 0) return fail(WSAEFAULT, -1);
+    std::string text;
+    if (wide) {
+        const auto read = m.read_wide_string(text_ptr, 65);
+        if (read.is_err()) return fail(WSAEFAULT, -1);
+        text = read.value();
     } else {
-        mgr.set_last_error(WSAEAFNOSUPPORT);
-        m.set_return(static_cast<u64>(-1));
+        const auto read = m.read_ansi_string(text_ptr, 65);
+        if (read.is_err()) return fail(WSAEFAULT, -1);
+        text = read.value();
     }
+    in6_addr address{};
+    const bool six = family == kWinAfInet6;
+    // The host takes "01.2.3.4" and "fe80::1%5"; Windows does not.
+    bool refused = text.find('%') != std::string::npos;
+    for (usize i = 0; !six && i + 1 < text.size(); ++i) {
+        refused |= text[i] == '0' && text[i + 1] != '.' && (i == 0 || text[i - 1] == '.');
+    }
+    if (refused || ::inet_pton(six ? AF_INET6 : AF_INET, text.c_str(), &address) != 1) {
+        if (wide) mgr.set_last_error(WSAEINVAL);
+        m.set_return(0);
+        return;
+    }
+    if (m.memory().write_bytes(out, reinterpret_cast<const Byte*>(&address), six ? 16 : 4).is_err()) {
+        return fail(WSAEFAULT, -1);
+    }
+    m.set_return(1);
+}
+
+} // namespace
+
+void impl_inet_pton(Marshaler& m, Ws2Manager& mgr) {
+    // INT inet_pton(INT Family, PCSTR pszAddrString, PVOID pAddrBuf)
+    text_to_address(m, mgr, m.arg32(0), m.arg_ptr(1), m.arg_ptr(2), /*wide=*/false);
+}
+
+void impl_InetPtonW(Marshaler& m, Ws2Manager& mgr) {
+    // INT InetPtonW(INT Family, PCWSTR pszAddrString, PVOID pAddrBuf)
+    text_to_address(m, mgr, m.arg32(0), m.arg_ptr(1), m.arg_ptr(2), /*wide=*/true);
 }
 
 // -----------------------------------------------------------------------------
-// gethostbyaddr — Reverse DNS lookup
+// gethostbyaddr -- Reverse DNS lookup
 // -----------------------------------------------------------------------------
 void impl_gethostbyaddr(Marshaler& m, Ws2Manager& mgr) {
     // struct hostent* gethostbyaddr(const char* addr, int len, int type)
@@ -1362,60 +1119,102 @@ void impl_gethostbyaddr(Marshaler& m, Ws2Manager& mgr) {
     
     VITREO_TRACE("[ws2_32] gethostbyaddr(addr=0x%llx, len=%d, type=%d)\n",
                  static_cast<unsigned long long>(addr_ptr), len, type);
-    
-    if (!addr_ptr || len <= 0) {
-        mgr.set_last_error(WSAEINVAL);
+
+    // Contract: https://learn.microsoft.com/en-us/windows/win32/api/winsock/nf-winsock-gethostbyaddr
+    // WSANOTINITIALISED: "A successful WSAStartup call must occur before using
+    // this function" -> NULL.
+    if (!require_winsock(mgr, m, Ws2NotInitReturn::NullPointer)) return;
+
+    auto fail = [&](u32 err) {
+        mgr.set_last_error(err);
         m.set_return(0);
-        return;
-    }
-    
-    // Only support IPv4 for now
-    if (type != AF_INET || len != 4) {
-        mgr.set_last_error(WSAEAFNOSUPPORT);
-        m.set_return(0);
-        return;
-    }
-    
-    u32 addr_val;
-    auto r = m.read_u32(addr_ptr);
-    if (r.is_err()) {
-        mgr.set_last_error(WSAEFAULT);
-        m.set_return(0);
-        return;
-    }
-    addr_val = r.value();
-    
-    struct in_addr in;
-    in.s_addr = addr_val;
-    
-    // Use getaddrinfo with AI_NUMERICHOST and then getnameinfo
-    char hostname[NI_MAXHOST] = {};
-    struct sockaddr_in sa{};
-    sa.sin_family = AF_INET;
-    sa.sin_addr = in;
-    
-    int rc = getnameinfo(reinterpret_cast<struct sockaddr*>(&sa), sizeof(sa),
-                         hostname, sizeof(hostname), nullptr, 0, 0);
-    if (rc != 0) {
-        mgr.set_last_error(WSAHOST_NOT_FOUND);
-        m.set_return(0);
-        return;
-    }
-    
-    std::vector<std::vector<u8>> addrs;
-    {
+    };
+
+    // Address families from ws2def.h: AF_INET 2, AF_NETBIOS 17, AF_INET6 23.
+    constexpr int kWinAfNetbios = 17;
+    std::vector<u8> addr_bytes;
+    u16 win_family = 0;
+    if (type == static_cast<int>(kWinAfInet6)) {
+        // Learn gethostbyaddr, WSAEINVAL: "returned if AF_INET6 was specified
+        // in the type parameter and the len parameter was not set equal to the
+        // size of an IPv6 address" (IN6_ADDR is 16 bytes, in6addr.h).
+        if (len != 16) return fail(WSAEINVAL);
+        // Learn gethostbyaddr, WSAEFAULT: "The addr parameter is not a valid
+        // part of the user address space".
+        if (!addr_ptr) return fail(WSAEFAULT);
+        addr_bytes.resize(16);
+        if (m.memory().read_bytes(addr_ptr, addr_bytes.data(), 16).is_err()) {
+            return fail(WSAEFAULT);
+        }
+        win_family = kWinAfInet6;
+    } else if (type == static_cast<int>(kWinAfInet)) {
+        // Learn gethostbyaddr, WSAEFAULT: "... or the len parameter is too
+        // small" (IN_ADDR is 4 bytes, inaddr.h); a NULL addr is not a valid
+        // part of the user address space.
+        if (len < 4 || !addr_ptr) return fail(WSAEFAULT);
+        // A len larger than an IPv4 address is not settled by Learn; it keeps
+        // the earlier WSAEAFNOSUPPORT until an oracle measures it.
+        if (len != 4) return fail(WSAEAFNOSUPPORT);
+        auto r = m.read_u32(addr_ptr);
+        if (r.is_err()) return fail(WSAEFAULT);
+        const u32 addr_val = r.value();
         const auto* bytes = reinterpret_cast<const u8*>(&addr_val);
-        addrs.emplace_back(bytes, bytes + 4);
+        addr_bytes.assign(bytes, bytes + 4);
+        win_family = kWinAfInet;
+    } else {
+        if (type == kWinAfNetbios) {
+            static std::atomic<bool> logged{false};
+            if (!logged.exchange(true)) {
+                std::fprintf(stderr,
+                             "[vitreo] UNIMPLEMENTED ws2_32!gethostbyaddr: AF_NETBIOS\n");
+            }
+        }
+        // The check order for other families is not settled by Learn; kept as
+        // before (NULL addr or len <= 0 -> WSAEINVAL).
+        if (!addr_ptr || len <= 0) return fail(WSAEINVAL);
+        // Learn gethostbyaddr, WSAEAFNOSUPPORT: "The type specified is not
+        // supported by the Windows Sockets implementation."
+        return fail(WSAEAFNOSUPPORT);
     }
+
+    // Learn points gethostbyaddr callers at getnameinfo; the host getnameinfo
+    // runs on the matching native sockaddr (sockaddr_in6 for AF_INET6).
+    char hostname[NI_MAXHOST] = {};
+    int rc = 0;
+    if (win_family == kWinAfInet6) {
+        struct sockaddr_in6 sa6{};
+        sa6.sin6_len = sizeof(sa6);
+        sa6.sin6_family = AF_INET6;
+        std::memcpy(&sa6.sin6_addr, addr_bytes.data(), 16);
+        rc = getnameinfo(reinterpret_cast<struct sockaddr*>(&sa6), sizeof(sa6),
+                         hostname, sizeof(hostname), nullptr, 0, 0);
+    } else {
+        struct sockaddr_in sa{};
+        sa.sin_len = sizeof(sa);
+        sa.sin_family = AF_INET;
+        std::memcpy(&sa.sin_addr, addr_bytes.data(), 4);
+        rc = getnameinfo(reinterpret_cast<struct sockaddr*>(&sa), sizeof(sa),
+                         hostname, sizeof(hostname), nullptr, 0, 0);
+    }
+    if (rc != 0) {
+        // Learn gethostbyaddr error table: WSATRY_AGAIN "Nonauthoritative host
+        // not found, or server failed", WSANO_RECOVERY "A nonrecoverable error
+        // occurred", else WSAHOST_NOT_FOUND "Authoritative answer host not found".
+        return fail(rc == EAI_AGAIN ? WSATRY_AGAIN
+                    : rc == EAI_FAIL ? WSANO_RECOVERY
+                                     : WSAHOST_NOT_FOUND);
+    }
+
+    // HOSTENT (winsock2.h): h_addrtype is the queried family and h_length the
+    // address size (4 for AF_INET, 16 for AF_INET6); write_hostent takes
+    // h_length from the address bytes. One structure per thread (Learn Remarks).
+    std::vector<std::vector<u8>> addrs;
+    addrs.push_back(std::move(addr_bytes));
     const GuestAddr hostent_ptr =
-        write_hostent(m, mgr, hostname, {}, kWinAfInet, addrs);
-    if (hostent_ptr == 0) {
-        mgr.set_last_error(WSAENOBUFS);
-        m.set_return(0);
-        return;
-    }
+        write_hostent(m, mgr, hostname, {}, win_family, addrs);
+    if (hostent_ptr == 0) return fail(WSAENOBUFS);
     VITREO_TRACE("[ws2_32] gethostbyaddr -> %s\n", hostname);
     m.set_return(hostent_ptr);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ws2_32

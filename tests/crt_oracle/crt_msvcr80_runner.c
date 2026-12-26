@@ -28,7 +28,7 @@
 
 // mingw's import library has no _encode_pointer/_decode_pointer, so they are
 // resolved at run time from the CRT the process actually loaded -- which is
-// also the honest way to probe them, since that is how a guest reaches them.
+// also the right way to probe them, since that is how a guest reaches them.
 typedef void* (__cdecl *ptr_fn)(void*);
 
 #define P(k, v)  printf("%s %d\n", (k), (int)(v))
@@ -166,7 +166,7 @@ static void t_wide_strings(void) {
     printf("wcspbrk |%ls|\n", wcspbrk(hay, L"xq") ? wcspbrk(hay, L"xq") : L"(null)");
     P("wcspbrk.missing", wcspbrk(hay, L"ZY") == NULL);
 
-    // wcsncpy does NOT terminate when the source fills the field, and it pads
+    // wcsncpy does not terminate when the source fills the field, and it pads
     // with NULs when it does not. Both halves matter.
     wchar_t pad[8];
     for (int i = 0; i < 8; ++i) pad[i] = L'#';

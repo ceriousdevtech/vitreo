@@ -15,7 +15,7 @@
 #include "winapi/system/msi/msi_engine.hpp"
 #include "winapi/system/msi/msi_package.hpp"
 #include "winapi/system/msi/msi_ui.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <deque>
 #include <filesystem>
@@ -95,6 +95,7 @@ public:
     };
     std::map<u64, Win> wins;
     u64 next{100};
+    u64 focus{0};
     std::deque<std::function<UiInput(FakeWindows&, u64)>> script;
     std::vector<std::string> dialogs_shown;
     std::vector<std::tuple<std::string, std::string, u32>> boxes;
@@ -144,8 +145,9 @@ public:
     void set_enabled(u64 w, bool e) override { wins[w].enabled = e; }
     void set_checked(u64 w, bool c) override { wins[w].checked = c; }
     void set_default_button(u64, u64) override {}
-    void set_focus(u64) override {}
-    void set_image(u64, const std::vector<u8>&, bool, i32) override {}
+    void set_focus(u64 w) override { focus = w; }
+    u64 focused() override { return focus; }
+    void set_image(u64, const std::vector<u8>&, bool, i32, bool) override {}
     void set_system_icon(u64 w, u32 idi) override { wins[w].icon = idi; }
     void set_items(u64 w, const std::vector<std::pair<std::string, std::string>>& items, const std::string&) override {
         wins[w].items = items;
@@ -232,6 +234,8 @@ std::shared_ptr<Package> wizard_package() {
           {"Welcome", "Radio", "RadioButtonGroup", "20", "150", "200", "40", "3", "CHOICE", "", "Next", ""},
           {"Welcome", "Echo", "Text", "20", "200", "200", "12", "3", "", "Edit=[EDITP]", "", ""},
           {"Second", "Finish", "PushButton", "236", "243", "56", "17", "3", "", "Finish", "", ""},
+          // Icon | FixedSize | IconSize16 (WiX BrowseDlg's Up button).
+          {"Second", "Up", "PushButton", "298", "55", "19", "19", "3670019", "", "UpIco", "", "Up one level|"},
           {"CancelDlg", "Yes", "PushButton", "20", "50", "56", "17", "3", "", "Yes", "No", ""},
           {"CancelDlg", "No", "PushButton", "100", "50", "56", "17", "3", "", "No", "Yes", ""},
           {"ErrDlg", "ErrorText", "Text", "48", "15", "205", "60", "131075", "", "", "", ""},
@@ -333,6 +337,54 @@ TEST_F(MsiUiEngine, SpawnDialogReturnsToTheParent) {
     EXPECT_EQ(ui.run_dialog(session, "Welcome"), kActionSuccess);
     ASSERT_EQ(windows->dialogs_shown.size(), 3u);
     EXPECT_EQ(windows->dialogs_shown[1], "Sure?");
+}
+
+// A spawned dialog is modal to its owner (tools/oracle_probe/
+// msi_spawn_modal.expected): an owned popup (style 0x94c80000 shown, ex-style
+// 0x100) while the owner dialog is disabled; on return the owner is enabled
+// and the control that had the focus has it again.
+TEST_F(MsiUiEngine, SpawnDialogDisablesItsOwnerUntilItEnds) {
+    InstallerUi ui = make_ui();
+    u64 welcome = 0, cancel = 0;
+    windows->script.push_back([&](FakeWindows& f, u64 d) {
+        welcome = d;
+        cancel = f.by_text(d, "Cancel");
+        f.focus = cancel;
+        EXPECT_TRUE(f.wins[d].enabled);
+        return UiInput{UiInput::Kind::Activated, cancel, {}};
+    });
+    windows->script.push_back([&](FakeWindows& f, u64 d) {
+        EXPECT_NE(d, welcome);
+        EXPECT_EQ(f.wins[d].parent, welcome);           // owned by the wizard dialog
+        EXPECT_EQ(f.wins[d].style | 0x10000000u, 0x94c80000u);
+        EXPECT_EQ(f.wins[d].ex, 0x00000100u);
+        EXPECT_FALSE(f.wins[welcome].enabled);          // the owner is disabled
+        EXPECT_TRUE(f.wins[cancel].enabled);            // its controls keep their own state
+        return UiInput{UiInput::Kind::Activated, f.by_text(d, "No"), {}};
+    });
+    windows->script.push_back([&](FakeWindows& f, u64 d) {
+        EXPECT_EQ(d, welcome);
+        EXPECT_TRUE(f.wins[welcome].enabled);
+        EXPECT_EQ(f.focus, cancel);
+        return UiInput{UiInput::Kind::Activated, f.by_text(d, "Cancel"), {}};
+    });
+    windows->click("Yes");
+    EXPECT_EQ(ui.run_dialog(session, "Welcome"), kActionUserExit);
+}
+
+// A PushButton with the Icon attribute carries its Help tooltip as its window
+// text (msi_spawn_modal.expected: BrowseDlg's Up button "Up one level").
+TEST_F(MsiUiEngine, PictureButtonTextIsItsTooltip) {
+    InstallerUi ui = make_ui();
+    windows->click("I agree");
+    windows->click("&Next");
+    windows->script.push_back([](FakeWindows& f, u64 d) {
+        const u64 up = f.by_text(d, "Up one level");
+        EXPECT_NE(up, 0u);
+        EXPECT_EQ(f.wins[up].style & 0xC0u, 0x40u);  // BS_ICON
+        return UiInput{UiInput::Kind::Activated, f.by_text(d, "Finish"), {}};
+    });
+    EXPECT_EQ(ui.run_dialog(session, "Welcome"), kActionSuccess);
 }
 
 TEST_F(MsiUiEngine, BoundControlsSetPropertiesAndRefreshText) {
@@ -471,22 +523,151 @@ TEST_F(MsiUiEngine, LevelsGateDialogs) {
 
 TEST(MsiUiModel, ControlEventSelectionRules) {
     auto eval = [](const std::string& c) -> std::optional<bool> { return c == "1"; };
+    auto publish = [&](const std::vector<ControlEventRow>& rows) {
+        std::vector<std::string> ran;
+        publish_control_events(rows, eval, [&](const ControlEventRow& r) {
+            ran.push_back(r.event);
+            return true;
+        });
+        return ran;
+    };
     // Blank conditions run only when nothing else is true; then the largest Ordering.
     std::vector<ControlEventRow> rows = {{"A", "1", "", 1}, {"B", "2", "", 5}, {"C", "3", "0", 3}};
-    auto s = select_control_events(rows, eval);
-    ASSERT_EQ(s.size(), 1u);
-    EXPECT_EQ(s[0].event, "B");
+    EXPECT_EQ(publish(rows), (std::vector<std::string>{"B"}));
     rows.push_back({"D", "4", "1", 2});
-    s = select_control_events(rows, eval);
-    ASSERT_EQ(s.size(), 1u);
-    EXPECT_EQ(s[0].event, "D");
-    // At most one NewDialog/SpawnDialog: the largest Ordering; others kept in order.
+    EXPECT_EQ(publish(rows), (std::vector<std::string>{"D"}));
+    // At most one NewDialog/SpawnDialog: the largest Ordering, after the others.
     rows = {{"NewDialog", "X", "1", 1}, {"[P]", "v", "1", 2}, {"SpawnDialog", "Y", "1", 3}, {"DoAction", "Z", "1", 4}};
-    s = select_control_events(rows, eval);
-    ASSERT_EQ(s.size(), 3u);
-    EXPECT_EQ(s[0].event, "[P]");
-    EXPECT_EQ(s[1].event, "SpawnDialog");
-    EXPECT_EQ(s[2].event, "DoAction");
+    EXPECT_EQ(publish(rows), (std::vector<std::string>{"[P]", "DoAction", "SpawnDialog"}));
+    // A false return stops publishing.
+    std::vector<std::string> ran;
+    publish_control_events(rows, eval, [&](const ControlEventRow& r) {
+        ran.push_back(r.event);
+        return false;
+    });
+    EXPECT_EQ(ran, (std::vector<std::string>{"[P]"}));
+}
+
+// msi_control_event_order.expected (Windows 11): the WiX InstallDirDlg Next
+// button with WIXUI_INSTALLDIR_VALID unset shows VerifyReadyDlg, so each
+// condition is evaluated after the earlier events ran.
+TEST(MsiUiModel, ControlEventConditionsSeeEarlierEvents) {
+    std::map<std::string, std::string> props;
+    auto eval = [&](const std::string& c) -> std::optional<bool> {
+        if (c == "1") return true;
+        if (c == "NOT WIXUI_DONTVALIDATEPATH") return props["WIXUI_DONTVALIDATEPATH"].empty();
+        if (c == "NOT WIXUI_DONTVALIDATEPATH AND WIXUI_INSTALLDIR_VALID<>\"1\"")
+            return props["WIXUI_DONTVALIDATEPATH"].empty() && props["WIXUI_INSTALLDIR_VALID"] != "1";
+        if (c == "WIXUI_DONTVALIDATEPATH OR WIXUI_INSTALLDIR_VALID=\"1\"")
+            return !props["WIXUI_DONTVALIDATEPATH"].empty() || props["WIXUI_INSTALLDIR_VALID"] == "1";
+        return std::nullopt;
+    };
+    const std::vector<ControlEventRow> next = {
+        {"DoAction", "WixUIValidatePath", "NOT WIXUI_DONTVALIDATEPATH", 2},
+        {"SpawnDialog", "InvalidDirDlg", "NOT WIXUI_DONTVALIDATEPATH AND WIXUI_INSTALLDIR_VALID<>\"1\"", 3},
+        {"NewDialog", "VerifyReadyDlg", "WIXUI_DONTVALIDATEPATH OR WIXUI_INSTALLDIR_VALID=\"1\"", 4},
+        {"SetTargetPath", "[WIXUI_INSTALLDIR]", "1", 1},
+    };
+    std::vector<std::string> ran;
+    publish_control_events(next, eval, [&](const ControlEventRow& r) {
+        ran.push_back(r.event + " " + r.argument);
+        if (r.event == "DoAction") props["WIXUI_INSTALLDIR_VALID"] = "1";  // the custom action's result
+        return true;
+    });
+    EXPECT_EQ(ran, (std::vector<std::string>{"SetTargetPath [WIXUI_INSTALLDIR]", "DoAction WixUIValidatePath",
+                                             "NewDialog VerifyReadyDlg"}));
+}
+
+// Learn "Bitmap Control" (any standard WIC format) and the measured
+// msi_bitmap_formats.expected: BMP, PNG, JPEG, GIF, TIFF display; other bytes
+// leave the control empty.
+TEST(MsiUiModel, BinaryPictureKinds) {
+    auto kind = [](std::initializer_list<u8> head) {
+        std::vector<u8> b(head);
+        b.resize(64, 0x11);
+        return binary_picture_kind(b);
+    };
+    EXPECT_EQ(kind({'B', 'M'}), BinaryPictureKind::Decodable);
+    EXPECT_EQ(kind({0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A}), BinaryPictureKind::Decodable);
+    EXPECT_EQ(kind({0xFF, 0xD8, 0xFF, 0xE0}), BinaryPictureKind::Decodable);
+    EXPECT_EQ(kind({'G', 'I', 'F', '8', '7', 'a'}), BinaryPictureKind::Decodable);
+    EXPECT_EQ(kind({'G', 'I', 'F', '8', '9', 'a'}), BinaryPictureKind::Decodable);
+    EXPECT_EQ(kind({'I', 'I', 0x2A, 0x00}), BinaryPictureKind::Decodable);
+    EXPECT_EQ(kind({'M', 'M', 0x00, 0x2A}), BinaryPictureKind::Decodable);
+    EXPECT_EQ(kind({0x00, 0x00, 0x01, 0x00}), BinaryPictureKind::Decodable);
+    EXPECT_EQ(kind({'I', 'I', 0xBC, 0x01}), BinaryPictureKind::Unsupported);
+    EXPECT_EQ(kind({'D', 'D', 'S', ' '}), BinaryPictureKind::Unsupported);
+    // The probe's "bad" variant: text bytes.
+    const std::string text = "not an image at all, just text bytes......";
+    EXPECT_EQ(binary_picture_kind(std::vector<u8>(text.begin(), text.end())), BinaryPictureKind::NotAnImage);
+    EXPECT_EQ(binary_picture_kind({}), BinaryPictureKind::NotAnImage);
+}
+
+// The stretched picture against the Windows capture (msi_bitmap_formats.expected):
+// 40x20 test image -> 493x312 control over COLOR_3DFACE f0f0f0.
+TEST(MsiUiModel, ComposedPictureMatchesWindows) {
+    constexpr u32 W = 40, H = 20;
+    auto image = [&](bool with_alpha) {
+        std::vector<u8> bgra(W * H * 4);
+        for (u32 y = 0; y < H; ++y)
+            for (u32 x = 0; x < W; ++x) {
+                u8 b = 0, g = 0, r = 0, a = 255;
+                if (x < 10 && y < 5) g = 255, a = 0;
+                else if (x < 10 && y >= 15) a = 128;
+                else if (x < W / 2) r = 255;
+                else b = 255;
+                if (!with_alpha) a = 255;  // the 24-bit BMP variant
+                u8* p = &bgra[(y * W + x) * 4];
+                p[0] = b, p[1] = g, p[2] = r, p[3] = a;
+            }
+        return bgra;
+    };
+    const auto source = fs::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+    std::ifstream oracle(source / "tests/oracle_data/msi_bitmap_formats.expected");
+    ASSERT_TRUE(oracle.is_open());
+    const auto png = compose_control_picture(image(true), W, H, 493, 312, 0x00F0F0F0);
+    const auto bmp = compose_control_picture(image(false), W, H, 493, 312, 0x00F0F0F0);
+    const auto fixed = compose_control_picture(image(true), W, H, W, H, 0x00F0F0F0);
+    std::string line;
+    int checked = 0;
+    while (std::getline(oracle, line)) {
+        std::istringstream in(line);
+        std::string variant, where;
+        in >> variant >> where;
+        const bool row = where.rfind("row", 0) == 0, col = where.rfind("col", 0) == 0;
+        if (!row && !col) continue;
+        const u32 fixed_coord = static_cast<u32>(std::stoul(where.substr(3)));
+        const std::vector<u8>* pic = nullptr;
+        u32 pw = 493, ox = 0, oy = 0;
+        if (variant == "png" || variant == "gif" || variant == "tif") pic = &png;
+        else if (variant == "bmp") pic = &bmp;
+        else if (variant == "pngfix") pic = &fixed, pw = W, ox = 226, oy = 146;  // SS_CENTERIMAGE offset
+        else continue;  // jpg is lossy; bad has no picture
+        std::string sample;
+        while (in >> sample) {
+            const auto colon = sample.find(':');
+            if (colon == std::string::npos || sample.size() != colon + 7) continue;
+            const u32 v = static_cast<u32>(std::stoul(sample.substr(0, colon)));
+            const u32 rgb = static_cast<u32>(std::stoul(sample.substr(colon + 1), nullptr, 16));
+            u32 x = row ? v : fixed_coord, y = row ? fixed_coord : v;
+            // Known gap: Windows' vertical resampling between a fully transparent
+            // and an opaque pixel is not linear in colour (col50 y 58..80); the
+            // model is premultiplied-linear there.
+            if (variant == "png" && col && y < 100) continue;
+            if (pic == &fixed) {
+                if (x < ox || y < oy || x >= ox + W || y >= oy + H) continue;  // dialog background around it
+                x -= ox, y -= oy;
+            }
+            const u8* p = &(*pic)[(static_cast<usize>(y) * pw + x) * 4];
+            const int tol = 6;  // Windows' horizontal sample positions differ by < 0.05 px
+            EXPECT_NEAR(p[2], (rgb >> 16) & 0xFF, tol) << variant << " " << where << " " << sample;
+            EXPECT_NEAR(p[1], (rgb >> 8) & 0xFF, tol) << variant << " " << where << " " << sample;
+            EXPECT_NEAR(p[0], rgb & 0xFF, tol) << variant << " " << where << " " << sample;
+            EXPECT_EQ(p[3], 255);
+            ++checked;
+        }
+    }
+    EXPECT_GT(checked, 150);
 }
 
 TEST(MsiUiModel, StyledTextPrefixes) {
@@ -640,6 +821,16 @@ TEST(MsiUiModel, DialogWindowMatchesTheMeasuredLayout) {
     s = dialog_window_spec(d, UnitScale{16});
     EXPECT_EQ(narrow(s.class_name), "MsiDialogNoCloseClass");  // probe D2
     EXPECT_EQ(s.client_w, 400);
+    // Visible | Modal | Minimize (WiX dialogs, attribute 7): msi_spawn_modal
+    // wizard 0x14ca0000 / 0x40100, spawned 0x94c80000 / 0x100.
+    d.attributes = 7;
+    d.cancel = "Cancel";
+    s = dialog_window_spec(d, UnitScale{16});
+    EXPECT_EQ(s.style | 0x10000000u, 0x14ca0000u);
+    EXPECT_EQ(s.ex_style, 0x00040100u);
+    s = dialog_window_spec(d, UnitScale{16}, true);
+    EXPECT_EQ(s.style | 0x10000000u, 0x94c80000u);
+    EXPECT_EQ(s.ex_style, 0x00000100u);
 }
 
 TEST(MsiUiModel, InternalUiLevelRules) {

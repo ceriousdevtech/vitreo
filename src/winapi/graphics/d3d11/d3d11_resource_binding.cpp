@@ -18,10 +18,13 @@
 #include "winapi/graphics/common/live_diag.hpp"
 #include "graphics/shaders/dxbc_to_spirv.hpp"
 #include "winapi/graphics/common/d3d_sampler.hpp"
+#include "winapi/graphics/common/dxgi_format_traits.hpp"
 #include "graphics/shaders/spirv_to_msl.hpp"
 #include "graphics/shaders/gs_passthrough.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "winapi/core/marshaler.hpp"
+
+#include <atomic>
 
 #include <vitreo/diagnostics.hpp>
 
@@ -48,7 +51,7 @@
 #include <unistd.h>
 #include <mach/mach_time.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 namespace {
 
@@ -61,26 +64,26 @@ constexpr u32 D3D11_RESOURCE_MISC_DRAWINDIRECT_ARGS = 0x10u;
 
 } // namespace
 
-const graphics::BackendBuffer* D3D11Manager::resolve_indirect_args(
+const ::vitreo::graphics::BackendBuffer* D3D11Manager::resolve_indirect_args(
     GuestAddr buffer_interface, u32 offset, const char* api,
     u32 block_bytes) {
     if (buffer_interface == 0) {
         pipeline_diag("%s: null argument buffer", api);
         return nullptr;
     }
-    const auto buffer = m_buffers.find(buffer_interface);
-    if (buffer == m_buffers.end() || !buffer->second.backend) {
+    const auto buffer = m_buffers.find_live(buffer_interface);
+    if (buffer == nullptr || !buffer->backend) {
         pipeline_diag("%s: argument buffer 0x%llx is not a live buffer", api,
                       static_cast<unsigned long long>(buffer_interface));
         return nullptr;
     }
-    if ((buffer->second.desc.misc_flags &
+    if ((buffer->desc.misc_flags &
          D3D11_RESOURCE_MISC_DRAWINDIRECT_ARGS) == 0) {
         pipeline_diag(
             "%s: argument buffer 0x%llx lacks "
             "D3D11_RESOURCE_MISC_DRAWINDIRECT_ARGS (misc=0x%x)",
             api, static_cast<unsigned long long>(buffer_interface),
-            buffer->second.desc.misc_flags);
+            buffer->desc.misc_flags);
         return nullptr;
     }
     // Learn: AlignedByteOffsetForArgs is a DWORD-aligned byte offset (the
@@ -102,13 +105,13 @@ const graphics::BackendBuffer* D3D11Manager::resolve_indirect_args(
         return nullptr;
     }
     if (static_cast<u64>(offset) + block_bytes >
-        buffer->second.desc.byte_width) {
+        buffer->desc.byte_width) {
         pipeline_diag("%s: the %u-byte argument block at offset %u does not "
                       "fit a %u-byte buffer (call dropped)", api, block_bytes,
-                      offset, buffer->second.desc.byte_width);
+                      offset, buffer->desc.byte_width);
         return nullptr;
     }
-    return buffer->second.backend.get();
+    return buffer->backend.get();
 }
 
 // =============================================================================
@@ -121,53 +124,16 @@ const graphics::BackendBuffer* D3D11Manager::resolve_indirect_args(
 // D3D11_FILTER decoding is exactly the kind of duplication that drifts silently
 // -- both copies keep rendering, just differently.
 
-namespace {
-[[nodiscard]] usize lookup_memo_index(GuestAddr address) {
-    // COM objects are 16-byte aligned or more; a multiplicative hash spreads
-    // any allocator stride over the entries.
-    return static_cast<usize>((address * 0x9E3779B97F4A7C15ull) >> 56);
-}
-} // namespace
-
-void D3D11Manager::forget_sampler_memo(GuestAddr address) noexcept {
-    SamplerMemoEntry& entry = m_sampler_memo[lookup_memo_index(address)];
-    if (entry.address == address) entry = SamplerMemoEntry{};
-}
-
-void D3D11Manager::forget_srv_memo(GuestAddr address) noexcept {
-    ShaderResourceViewMemoEntry& entry = m_srv_memo[lookup_memo_index(address)];
-    if (entry.address == address) entry = ShaderResourceViewMemoEntry{};
-}
-
 const D3D11Manager::SamplerState* D3D11Manager::find_sampler_state(
     GuestAddr address) const {
-    if (address == 0) return nullptr;
-    static_assert(kLookupMemoEntries == 256, "lookup_memo_index yields 8 bits");
-    SamplerMemoEntry& entry = m_sampler_memo[lookup_memo_index(address)];
-    if (entry.address == address &&
-        entry.generation == m_sampler_erase_generation) {
-        return entry.state;
-    }
-    const auto found = m_sampler_states.find(address);
-    if (found == m_sampler_states.end()) return nullptr;
-    entry = SamplerMemoEntry{address, m_sampler_erase_generation,
-                             &found->second};
-    return &found->second;
+    // The slot index answers in O(1) without a lock; the direct-mapped memo
+    // that once fronted a hash map is gone with it.
+    return m_sampler_states.find_live(address);
 }
 
 const D3D11Manager::ShaderResourceView*
 D3D11Manager::find_shader_resource_view(GuestAddr address) const {
-    if (address == 0) return nullptr;
-    ShaderResourceViewMemoEntry& entry = m_srv_memo[lookup_memo_index(address)];
-    if (entry.address == address &&
-        entry.generation == m_srv_erase_generation) {
-        return entry.view;
-    }
-    const auto found = m_shader_resource_views.find(address);
-    if (found == m_shader_resource_views.end()) return nullptr;
-    entry = ShaderResourceViewMemoEntry{address, m_srv_erase_generation,
-                                        &found->second};
-    return &found->second;
+    return m_shader_resource_views.find_live(address);
 }
 
 namespace {
@@ -177,11 +143,11 @@ namespace {
 /// and whether its format lacks alpha, which a load past the view then
 /// reads as 1 (D3D11.3 19.1.3.3).
 [[nodiscard]] u32 typed_buffer_size_entry(
-    const graphics::BackendTextureBuffer& view, u32 dxgi_format) {
-    return (view.element_bias() & graphics::kTypedBufferBiasMask) |
+    const ::vitreo::graphics::BackendTextureBuffer& view, u32 dxgi_format) {
+    return (view.element_bias() & ::vitreo::graphics::kTypedBufferBiasMask) |
            (d3d11::dxgi_format_has_alpha(dxgi_format)
                 ? 0u
-                : graphics::kTypedBufferAlphaMissing);
+                : ::vitreo::graphics::kTypedBufferAlphaMissing);
 }
 
 }  // namespace
@@ -199,36 +165,61 @@ u32 D3D11Manager::srv_buffer_size_words(GuestAddr srv_address) const {
 
 u32 D3D11Manager::uav_buffer_size_words(GuestAddr uav_address) const {
     if (uav_address == 0) return 0;
-    const auto uav = m_unordered_access_views.find(uav_address);
-    if (uav == m_unordered_access_views.end()) return 0;
-    if (uav->second.view_dimension == kD3D11UavDimensionTexture3D) {
+    const auto uav = m_unordered_access_views.find_live(uav_address);
+    if (uav == nullptr) return 0;
+    if (uav->view_dimension == kD3D11UavDimensionTexture3D) {
         // A W-slice window narrower than its mip (graphics::
         // kVolumeUavWindowSizeShift); the whole mip is bound either way.
-        const auto texture = m_textures.find(uav->second.texture);
-        if (texture == m_textures.end()) return 0;
+        const auto texture = m_textures.find_live(uav->texture);
+        if (texture == nullptr) return 0;
         const u32 mip_depth = std::max(
-            1u, texture->second.volume_desc.depth >> uav->second.mip_slice);
-        if (uav->second.first_w_slice == 0 &&
-            uav->second.w_size == mip_depth) {
+            1u, texture->volume_desc.depth >> uav->mip_slice);
+        if (uav->first_w_slice == 0 &&
+            uav->w_size == mip_depth) {
             return 0;
         }
-        return (uav->second.w_size << graphics::kVolumeUavWindowSizeShift) |
-               uav->second.first_w_slice;
+        return (uav->w_size << ::vitreo::graphics::kVolumeUavWindowSizeShift) |
+               uav->first_w_slice;
     }
-    if (uav->second.buffer == 0) return 0;
-    if (uav->second.texture_buffer != nullptr) {
+    if (uav->buffer == 0) return 0;
+    if (uav->texture_buffer != nullptr) {
         // A typed buffer view's entry: its element bias and format alpha.
-        return typed_buffer_size_entry(*uav->second.texture_buffer,
-                                       uav->second.format);
+        return typed_buffer_size_entry(*uav->texture_buffer,
+                                       uav->format);
     }
-    const u64 bytes = static_cast<u64>(uav->second.num_elements) *
-                      uav->second.element_bytes;
+    const u64 bytes = static_cast<u64>(uav->num_elements) *
+                      uav->element_bytes;
     return static_cast<u32>(std::min<u64>(bytes / 4u, 0xFFFFFFFFu));
+}
+
+D3D11Manager::LegacyAtomicUavBinding D3D11Manager::legacy_atomic_uav_binding(
+    GuestAddr address, const d3d11::ShaderBindingLayout& layout,
+    u32 slot) const {
+    const auto view = m_unordered_access_views.find_live(address);
+    if (view == nullptr) return {};
+    const auto buffer = m_buffers.find_live(view->buffer);
+    const auto expected = (layout.legacy_uint_uavs & (1u << slot)) != 0
+        ? ::vitreo::graphics::PixelFormat::R32Uint
+        : ::vitreo::graphics::PixelFormat::R32Sint;
+    if (buffer == nullptr || !buffer->backend || buffer->tiled ||
+        view->texture_buffer == nullptr || backend_format(view->format) != expected) {
+        static std::atomic_flag reported{};
+        if (!reported.test_and_set(std::memory_order_relaxed)) {
+            std::fprintf(stderr,
+                         "[vitreo] UNIMPLEMENTED d3d11!TypedUavAtomic: "
+                         "legacy u%u requires a matching non-tiled R32 integer "
+                         "buffer view; format %u was left unbound\n",
+                         slot, view->format);
+        }
+        return {};
+    }
+    return {buffer->backend.get(), view->first_element * view->element_bytes,
+            view->num_elements};
 }
 
 bool d3d11::fit_view_to_declaration(const ShaderBindingLayout& layout,
                                     bool uav, u32 slot,
-                                    graphics::BackendTextureViewDesc& view) {
+                                    ::vitreo::graphics::BackendTextureViewDesc& view) {
     if (slot >= (uav ? 64u : static_cast<u32>(SHADER_RESOURCE_SLOTS))) {
         return true;
     }
@@ -239,7 +230,7 @@ bool d3d11::fit_view_to_declaration(const ShaderBindingLayout& layout,
         ((uav ? layout.uav_arrayed : layout.srv_arrayed[slot / 64u]) & bit) !=
         0;
     if (!flat && !arrayed) return true;
-    using Dim = graphics::BackendTextureViewDimension;
+    using Dim = ::vitreo::graphics::BackendTextureViewDimension;
     switch (view.dimension) {
     case Dim::Automatic:
         return true;
@@ -277,25 +268,25 @@ bool d3d11::fit_view_to_declaration(const ShaderBindingLayout& layout,
 
 void D3D11Manager::resolve_shader_resource(
     GuestAddr srv_address,
-    const graphics::BackendTexture2D*& texture_2d,
-    graphics::BackendTextureViewDesc& backend_view,
-    const graphics::BackendTexture3D*& texture_3d) {
+    const ::vitreo::graphics::BackendTexture2D*& texture_2d,
+    ::vitreo::graphics::BackendTextureViewDesc& backend_view,
+    const ::vitreo::graphics::BackendTexture3D*& texture_3d) {
         const ShaderResourceView* const view =
             find_shader_resource_view(srv_address);
         if (view == nullptr) return;
         const ShaderResourceView& srv_view = *view;
-        auto tex = m_textures.find(srv_view.texture);
-        if (tex == m_textures.end()) return;
-        if (tex->second.volume) {
-            if (!tex->second.backend_3d) return;
+        auto tex = m_textures.find_live(srv_view.texture);
+        if (tex == nullptr) return;
+        if (tex->volume) {
+            if (!tex->backend_3d) return;
             // The view's mip window under its format (a typed view of a
             // TYPELESS volume reads that type): measured,
             // d3d11_view_line_probe [vol] "R8G8B8A8_UINT srv".
             // The resource's own format keeps its storage form
             // (texture_storage_format).
-            texture_3d = tex->second.backend_3d->view(
-                srv_view.format == tex->second.volume_desc.format
-                    ? graphics::PixelFormat::Unknown
+            texture_3d = tex->backend_3d->view(
+                srv_view.format == tex->volume_desc.format
+                    ? ::vitreo::graphics::PixelFormat::Unknown
                     : backend_format(srv_view.format),
                 srv_view.most_detailed_mip, srv_view.mip_levels);
             if (texture_3d == nullptr) {
@@ -312,60 +303,60 @@ void D3D11Manager::resolve_shader_resource(
                 }
             }
         } else {
-            if (!tex->second.backend) return;
-            texture_2d = tex->second.backend.get();
+            if (!tex->backend) return;
+            texture_2d = tex->backend.get();
             switch (srv_view.view_dimension) {
             // TEXTURE1D / TEXTURE1DARRAY: a height-1 2D texture underneath,
             // which is how the translator declares them too.
             case 2u:
             case 4u:
                 backend_view.dimension =
-                    graphics::BackendTextureViewDimension::Texture2D;
+                    ::vitreo::graphics::BackendTextureViewDimension::Texture2D;
                 break;
             case 3u:
             case 5u:
                 backend_view.dimension =
-                    graphics::BackendTextureViewDimension::Texture2DArray;
+                    ::vitreo::graphics::BackendTextureViewDimension::Texture2DArray;
                 break;
             // A multisample view of a one-sample texture binds as its 2D
             // mip; the shader reads it through a 2D declaration
             // (single_sample_ms_srv_mask).
             case 6u:
                 backend_view.dimension =
-                    tex->second.desc.sample_count > 1
-                        ? graphics::BackendTextureViewDimension::Texture2DMS
-                        : graphics::BackendTextureViewDimension::Texture2D;
+                    tex->desc.sample_count > 1
+                        ? ::vitreo::graphics::BackendTextureViewDimension::Texture2DMS
+                        : ::vitreo::graphics::BackendTextureViewDimension::Texture2D;
                 break;
             case 7u:
                 backend_view.dimension =
-                    tex->second.desc.sample_count > 1
-                        ? graphics::BackendTextureViewDimension::
+                    tex->desc.sample_count > 1
+                        ? ::vitreo::graphics::BackendTextureViewDimension::
                               Texture2DMSArray
-                        : graphics::BackendTextureViewDimension::
+                        : ::vitreo::graphics::BackendTextureViewDimension::
                               Texture2DArray;
                 break;
             case 9u:
                 backend_view.dimension =
-                    graphics::BackendTextureViewDimension::TextureCube;
+                    ::vitreo::graphics::BackendTextureViewDimension::TextureCube;
                 break;
             case 10u:
                 backend_view.dimension =
-                    graphics::BackendTextureViewDimension::TextureCubeArray;
+                    ::vitreo::graphics::BackendTextureViewDimension::TextureCubeArray;
                 break;
             default:
                 backend_view.dimension =
-                    graphics::BackendTextureViewDimension::Automatic;
+                    ::vitreo::graphics::BackendTextureViewDimension::Automatic;
                 break;
             }
             backend_view.most_detailed_mip =
                 srv_view.most_detailed_mip;
             if (srv_view.format == 22u)
                 backend_view.pixel_format =
-                    graphics::PixelFormat::X32_Stencil8;
+                    ::vitreo::graphics::PixelFormat::X32_Stencil8;
             else if (srv_view.format == 47u)
                 backend_view.pixel_format =
-                    graphics::PixelFormat::X24_Stencil8;
-            else if (!tex->second.backend->desc().depth_stencil &&
+                    ::vitreo::graphics::PixelFormat::X24_Stencil8;
+            else if (!tex->backend->desc().depth_stencil &&
                      srv_view.format != 0u) {
                 // Learn (D3D11_SHADER_RESOURCE_VIEW_DESC.Format): the view
                 // reads the resource AS this format -- an sRGB view of a
@@ -375,30 +366,29 @@ void D3D11Manager::resolve_shader_resource(
                 // its colour textures typeless with sRGB SRVs, so the whole
                 // world sampled washed out (measured with
                 // tools/oracle_probe/d3d11_table_texture_views_probe.c).
-                const graphics::PixelFormat view_format =
+                const ::vitreo::graphics::PixelFormat view_format =
                     backend_format(srv_view.format);
-                if (view_format != graphics::PixelFormat::Unknown &&
-                    view_format != tex->second.backend->desc().pixel_format) {
+                if (view_format != ::vitreo::graphics::PixelFormat::Unknown &&
+                    view_format != tex->backend->desc().pixel_format) {
                     backend_view.pixel_format = view_format;
                 }
             }
             // Components the view format does not store: a depth plane reads
             // (d, 0, 0, 1), B8G8R8X8 alpha reads 1, and B4G4R4A4 is held as
             // ABGR4 (d3d11_format_caps.hpp, view_swizzle_for).
-            const bool stencil_plane =
-                srv_view.format == 22u || srv_view.format == 47u;
+            const bool stencil_plane = dxgi_stencil_only_view(srv_view.format);
             switch (d3d11::view_swizzle_for(
                         srv_view.format,
                         !stencil_plane &&
-                            tex->second.backend->desc().depth_stencil)) {
+                            tex->backend->desc().depth_stencil)) {
             case d3d11::ViewSwizzle::OpaqueAlpha:
-                backend_view.swizzle = graphics::BackendViewSwizzle::RGB1;
+                backend_view.swizzle = ::vitreo::graphics::BackendViewSwizzle::RGB1;
                 break;
             case d3d11::ViewSwizzle::Bgra4:
-                backend_view.swizzle = graphics::BackendViewSwizzle::GBAR;
+                backend_view.swizzle = ::vitreo::graphics::BackendViewSwizzle::GBAR;
                 break;
             case d3d11::ViewSwizzle::DepthRed:
-                backend_view.swizzle = graphics::BackendViewSwizzle::R001;
+                backend_view.swizzle = ::vitreo::graphics::BackendViewSwizzle::R001;
                 break;
             case d3d11::ViewSwizzle::Identity:
                 break;
@@ -440,8 +430,8 @@ u32 D3D11Manager::single_sample_ms_srv_mask(std::span<const GuestAddr> views,
             (srv->view_dimension != 6u && srv->view_dimension != 7u)) {
             continue;
         }
-        const auto tex = m_textures.find(srv->texture);
-        if (tex == m_textures.end() || tex->second.desc.sample_count > 1) {
+        const auto tex = m_textures.find_live(srv->texture);
+        if (tex == nullptr || tex->desc.sample_count > 1) {
             continue;
         }
         if (slot >= 32u) {
@@ -453,17 +443,18 @@ u32 D3D11Manager::single_sample_ms_srv_mask(std::span<const GuestAddr> views,
     return mask;
 }
 
-graphics::BackendTexture3D* D3D11Manager::volume_uav_binding(
-    const UnorderedAccessView& view, Texture2D& texture, u32 slot) {
+::vitreo::graphics::BackendTexture3D* D3D11Manager::volume_uav_binding(
+    const UnorderedAccessView& view, Texture2D& texture, u32 slot,
+    bool count_drops) {
     if (!texture.backend_3d) return nullptr;
     const u32 mip_depth =
         std::max(1u, texture.volume_desc.depth >> view.mip_slice);
     if ((view.first_w_slice != 0 || view.w_size != mip_depth) &&
-        slot >= graphics::kGuardSizeUavSlots) {
+        slot >= ::vitreo::graphics::kGuardSizeUavSlots) {
         // A W-slice window binds its whole mip and the translated shader
         // moves z by FirstWSlice from its size-table entry
         // (uav_buffer_size_words); a slot past the table has none.
-        ++texture.diag_uav_drops;
+        if (count_drops) ++texture.diag_uav_drops;
         static bool reported = false;
         if (!reported) {
             reported = true;
@@ -475,13 +466,13 @@ graphics::BackendTexture3D* D3D11Manager::volume_uav_binding(
         }
         return nullptr;
     }
-    graphics::BackendTexture3D* bound = texture.backend_3d->view(
+    ::vitreo::graphics::BackendTexture3D* bound = texture.backend_3d->view(
         view.format == texture.volume_desc.format
-            ? graphics::PixelFormat::Unknown
+            ? ::vitreo::graphics::PixelFormat::Unknown
             : backend_format(view.format),
         view.mip_slice, 1);
     if (bound == nullptr) {
-        ++texture.diag_uav_drops;
+        if (count_drops) ++texture.diag_uav_drops;
         static bool reported = false;
         if (!reported) {
             reported = true;
@@ -497,10 +488,10 @@ graphics::BackendTexture3D* D3D11Manager::volume_uav_binding(
 
 void D3D11Manager::fill_typed_buffer_biases(
     std::span<u32> words, std::span<const GuestAddr> stage_srvs) const {
-    constexpr usize kTable = graphics::kGuardSizeTableOffset / 4;
-    if (words.size() < kTable + graphics::kGuardSizeSrvSlots) return;
+    constexpr usize kTable = ::vitreo::graphics::kGuardSizeTableOffset / 4;
+    if (words.size() < kTable + ::vitreo::graphics::kGuardSizeSrvSlots) return;
     const usize n = std::min<usize>(stage_srvs.size(),
-                                    graphics::kGuardSizeSrvSlots);
+                                    ::vitreo::graphics::kGuardSizeSrvSlots);
     for (usize slot = 0; slot < n; ++slot) {
         if (stage_srvs[slot] == 0) continue;
         const ShaderResourceView* srv =
@@ -516,21 +507,21 @@ void D3D11Manager::fill_typed_buffer_biases(
 void D3D11Manager::fill_constant_buffer_limits(
     std::span<u32> words, std::span<const GuestAddr> buffers,
     std::span<const u32> first, std::span<const u32> count) const {
-    constexpr usize kBase = graphics::kConstantBufferLimitOffset / 4;
+    constexpr usize kBase = ::vitreo::graphics::kConstantBufferLimitOffset / 4;
     for (usize slot = 0; slot < buffers.size() &&
-                         slot < graphics::kConstantBufferLimitSlots &&
+                         slot < ::vitreo::graphics::kConstantBufferLimitSlots &&
                          kBase + slot < words.size();
          ++slot) {
         u32 readable = 0;
         // An empty slot reads nothing; skip the lookup (R4c).
-        const auto buffer = buffers[slot] != 0 ? m_buffers.find(buffers[slot])
-                                               : m_buffers.end();
-        if (buffers[slot] != 0 && buffer != m_buffers.end()) {
+        const auto buffer = buffers[slot] != 0 ? m_buffers.find_live(buffers[slot])
+                                               : nullptr;
+        if (buffers[slot] != 0 && buffer != nullptr) {
             // D3D11.3 5.3.4.3.2: the shader sees NumConstants elements from
             // FirstConstant ("where 1 means 16 bytes"); any part that falls
             // off the buffer reads as out of bounds, i.e. 0 (7.5). A
             // whole-buffer bind is the window 0 + 4096.
-            const u64 elements = buffer->second.desc.byte_width / 16u;
+            const u64 elements = buffer->desc.byte_width / 16u;
             const u64 start = slot < first.size() ? first[slot] : 0u;
             const u64 window =
                 slot < count.size() ? count[slot] : d3d11::WHOLE_CONSTANT_WINDOW;
@@ -540,28 +531,26 @@ void D3D11Manager::fill_constant_buffer_limits(
                     elements - start));
             }
         }
-        words[kBase + slot] = graphics::kConstantBufferLimitKnown | readable;
+        words[kBase + slot] = ::vitreo::graphics::kConstantBufferLimitKnown | readable;
     }
 }
 
 u32 D3D11Manager::constant_buffer_bind_offset(GuestAddr buffer,
                                               u32 first) const {
-    const auto found = m_buffers.find(buffer);
-    if (buffer == 0 || found == m_buffers.end()) return 0;
-    const u64 offset = static_cast<u64>(first) * 16u;
-    return offset < found->second.desc.byte_width ? static_cast<u32>(offset)
-                                                  : 0u;
+    const auto found = m_buffers.find_live(buffer);
+    if (buffer == 0 || found == nullptr) return 0;
+    return constant_buffer_byte_offset(found->desc.byte_width, first);
 }
 
-// A t# slot holding a buffer SRV binds a buffer, not a texture — either a
+// A t# slot holding a buffer SRV binds a buffer, not a texture -- either a
 // StructuredBuffer, whose element size is the resource's structure byte
 // stride, or a typed buffer, whose element size comes from the view's DXGI
 // format. Both are word-addressed by the translated shader, so the element
 // window becomes a byte offset from the buffer base.
 void D3D11Manager::resolve_buffer_resource(
-    GuestAddr srv_address, const graphics::BackendBuffer*& out_buffer,
+    GuestAddr srv_address, const ::vitreo::graphics::BackendBuffer*& out_buffer,
     u64& out_offset,
-    const graphics::BackendTextureBuffer*& out_texture_buffer) {
+    const ::vitreo::graphics::BackendTextureBuffer*& out_texture_buffer) {
         const ShaderResourceView* srv = find_shader_resource_view(srv_address);
         if (srv == nullptr || srv->buffer == 0) return;
         // A typed view was built as a texture over the buffer's storage, so it
@@ -570,12 +559,12 @@ void D3D11Manager::resolve_buffer_resource(
             out_texture_buffer = srv->texture_buffer.get();
             return;
         }
-        auto buffer = m_buffers.find(srv->buffer);
-        if (buffer == m_buffers.end() || !buffer->second.backend) return;
+        auto buffer = m_buffers.find_live(srv->buffer);
+        if (buffer == nullptr || !buffer->backend) return;
         const u32 element_bytes = srv->element_bytes;
         if (element_bytes == 0) return;
-        out_buffer = buffer->second.backend.get();
+        out_buffer = buffer->backend.get();
         out_offset = srv->first_element * element_bytes;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

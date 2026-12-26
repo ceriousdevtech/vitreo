@@ -7,12 +7,14 @@
 #include "ipc/hwnd_registry.hpp"
 #include <unistd.h>
 #include "winapi/user32/classes/system_classes.hpp"
+#include "winapi/user32/user32_internal.hpp"
 
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/advapi32/security/lsa_policy.hpp"
 #include "winapi/com/rpcrt4/rpcrt4.hpp"
+#include "winapi/common/locally_unique_id.hpp"
 #include "winapi/ui/uiautomationcore/uiautomationcore.hpp"
 
-#include <atomic>
 #include <mutex>
 #include <set>
 #include <string>
@@ -20,7 +22,7 @@
 
 namespace vitreo::cli {
 
-void register_advapi_rpc_dlls(RuntimeContext& ctx, winapi::DllExports& kernelbase, std::unordered_set<std::string>& kernelbase_seen) {
+void register_advapi_rpc_dlls(RuntimeContext& ctx, winapi::DllExports& kernelbase) {
     auto& reg = ctx.thunk_registry;
 
     // -- advapi32.dll --
@@ -53,25 +55,61 @@ void register_advapi_rpc_dlls(RuntimeContext& ctx, winapi::DllExports& kernelbas
             // TraceEvent) lives in advapi32/security/security_registration.cpp
             // (tools/oracle_probe/advapi_etw_probe).
 
-            // LSA policy: no local security authority to open.
-            extra.entries.push_back({"LsaOpenPolicy", 0,
-                [](winapi::Marshaler& m) {
-                    for (u32 i = 0; i < 3; ++i) (void)m.arg_ptr(i);
-                    if (const GuestAddr out = m.arg_ptr(3); out != 0) {
-                        (void)m.write_ptr(out, 0);
-                    }
-                    m.set_return(STATUS_NOT_IMPLEMENTED);
-                }, 16});
-            extra.entries.push_back({"LsaClose", 0,
-                [](winapi::Marshaler& m) {
-                    (void)m.arg_ptr(0);
-                    m.set_return(0u);  // STATUS_SUCCESS: closing is harmless
-                }, 4});
+            // LsaOpenPolicy / LsaClose / LsaFreeMemory /
+            // LsaQueryInformationPolicy: winapi/advapi32/security/lsa_policy.cpp.
+            winapi::add_lsa_policy_exports(extra, ctx.sec_stubs,
+                [&sysinfo = ctx.sysinfo_mgr] { return sysinfo.get_computer_name(); });
             extra.entries.push_back({"LsaAddAccountRights", 0,
                 [](winapi::Marshaler& m) {
                     for (u32 i = 0; i < 4; ++i) (void)m.arg(i);
                     m.set_return(STATUS_NOT_IMPLEMENTED);
                 }, 16});
+            // NTSTATUS LsaEnumerateAccountRights(LSA_HANDLE, PSID,
+            //   PLSA_UNICODE_STRING* UserRights, PULONG CountOfRights):
+            // Account rights are not modelled: STATUS_INVALID_HANDLE, outputs
+            // cleared.
+            extra.entries.push_back({"LsaEnumerateAccountRights", 0,
+                [](winapi::Marshaler& m) {
+                    (void)m.arg(0);
+                    (void)m.arg_ptr(1);
+                    if (const GuestAddr rights = m.arg_ptr(2); rights != 0) (void)m.write_ptr(rights, 0);
+                    if (const GuestAddr count = m.arg_ptr(3); count != 0) (void)m.write_u32(count, 0);
+                    m.set_return(0xC0000008u);  // STATUS_INVALID_HANDLE
+                }, 16});
+            // BOOL CreatePrivateObjectSecurityEx(PSECURITY_DESCRIPTOR
+            //   ParentDescriptor, PSECURITY_DESCRIPTOR CreatorDescriptor,
+            //   PSECURITY_DESCRIPTOR* NewDescriptor, GUID* ObjectType,
+            //   BOOL IsContainerObject, ULONG AutoInheritFlags, HANDLE Token,
+            //   PGENERIC_MAPPING GenericMapping) -- 32.
+            // BOOL DestroyPrivateObjectSecurity(PSECURITY_DESCRIPTOR*) -- 4.
+            // Private-object ACL inheritance is not modelled: the documented
+            // failure (FALSE, GetLastError), *NewDescriptor NULL, loudly; with
+            // no descriptor ever created, Destroy has nothing to free.
+            extra.entries.push_back({"CreatePrivateObjectSecurityEx", 0,
+                [](winapi::Marshaler& m) {
+                    (void)m.arg_ptr(0);
+                    (void)m.arg_ptr(1);
+                    if (const GuestAddr out = m.arg_ptr(2); out != 0) (void)m.write_ptr(out, 0);
+                    for (u32 i = 3; i < 8; ++i) (void)m.arg(i);
+                    static std::once_flag once;
+                    std::call_once(once, [] {
+                        std::fprintf(stderr, "[vitreo] UNIMPLEMENTED advapi32!CreatePrivateObjectSecurityEx: "
+                                             "private-object ACL inheritance\n");
+                    });
+                    winapi::set_last_error(ERROR_CALL_NOT_IMPLEMENTED_CODE);
+                    m.set_return(0u);
+                }, 32});
+            extra.entries.push_back({"DestroyPrivateObjectSecurity", 0,
+                [](winapi::Marshaler& m) {
+                    (void)m.arg_ptr(0);
+                    static std::once_flag once;
+                    std::call_once(once, [] {
+                        std::fprintf(stderr, "[vitreo] UNIMPLEMENTED advapi32!DestroyPrivateObjectSecurity: "
+                                             "no private-object descriptor is ever created\n");
+                    });
+                    winapi::set_last_error(87u);
+                    m.set_return(0u);
+                }, 4});
             // The NTSTATUS -> Win32 mapping is a pure function and is real.
             extra.entries.push_back({"LsaNtStatusToWinError", 0,
                 [](winapi::Marshaler& m) {
@@ -113,9 +151,7 @@ void register_advapi_rpc_dlls(RuntimeContext& ctx, winapi::DllExports& kernelbas
                         m.set_return(0u);
                         return;
                     }
-                    static std::atomic<u64> next_luid{0x10000};
-                    const u64 value =
-                        next_luid.fetch_add(1, std::memory_order_relaxed);
+                    const u64 value = winapi::allocate_locally_unique_id();
                     (void)m.write_u32(out, static_cast<u32>(value));
                     (void)m.write_u32(out + 4,
                                       static_cast<u32>(value >> 32));
@@ -161,7 +197,7 @@ void register_advapi_rpc_dlls(RuntimeContext& ctx, winapi::DllExports& kernelbas
                 }, 36});
             merge_exports(advapi, std::move(extra));
         }
-        collect_kernelbase_surface(kernelbase, advapi, kernelbase_seen);
+        collect_kernelbase_surface(kernelbase, advapi, "advapi32.dll");
         (void)reg.register_dll("advapi32.dll", std::move(advapi));
     }
 
@@ -173,7 +209,7 @@ void register_advapi_rpc_dlls(RuntimeContext& ctx, winapi::DllExports& kernelbas
     }
 }
 
-void register_ui_core_dlls(RuntimeContext& ctx, bool guest_is_64bit, winapi::DllExports& kernelbase, std::unordered_set<std::string>& kernelbase_seen) {
+void register_ui_core_dlls(RuntimeContext& ctx, bool guest_is_64bit, winapi::DllExports& kernelbase) {
     auto& reg = ctx.thunk_registry;
 
     // -- uiautomationcore.dll --
@@ -237,7 +273,11 @@ void register_ui_core_dlls(RuntimeContext& ctx, bool guest_is_64bit, winapi::Dll
     // -- gdi32.dll --
     {
         auto gdi_exports = winapi::make_gdi32_exports(ctx.gdi_mgr, {}, guest_is_64bit,
-            [&ctx] {return capture_system_region_scene(ctx);});
+            [&ctx] {return capture_system_region_scene(ctx);},
+            [&ctx] {
+                return ctx.u32_ext_mgr.display_settings_generation() +
+                       ctx.cocoa_bridge.display_mode_generation();
+            });
         (void)reg.register_dll("gdi32.dll", std::move(gdi_exports));
         // Map scratch buffer for DIB section pixel data
         ctx.vmm.virtual_alloc(winapi::GdiManager::GDI_DIB_SCRATCH_BASE,
@@ -284,12 +324,17 @@ void register_ui_core_dlls(RuntimeContext& ctx, bool guest_is_64bit, winapi::Dll
                     }, 16});
             }
         }
+        ctx.u32_ext_mgr.set_default_window_proc(
+            [&ctx](windowing::HWND hwnd, vitreo::u32 msg, vitreo::u64 wparam, vitreo::u64 lparam,
+                   bool ansi, bool is_64bit) {
+                return ctx.dwp_mgr.def_window_proc_as(hwnd, msg, wparam, lparam, ansi, is_64bit);
+            });
         ctx.u32_ext_mgr.set_system_control_initializer(
             [&ctx](winapi::Marshaler& m, windowing::HWND hwnd,
                    std::wstring_view name, u64 create_struct, bool ansi) {
                 return ctx.window_mgr.initialize_system_control(m, hwnd, name, create_struct, ansi);
             });
-        collect_kernelbase_surface(kernelbase, u32, kernelbase_seen);
+        collect_kernelbase_surface(kernelbase, u32, "user32.dll");
         (void)reg.register_dll("user32.dll", std::move(u32));
         if (auto proc = reg.get_thunk_address("user32.dll",
                                               "VitreoNativeControlProc");
@@ -305,17 +350,31 @@ void register_ui_core_dlls(RuntimeContext& ctx, bool guest_is_64bit, winapi::Dll
                 if (proc.is_ok()) winapi::set_system_class_wndproc(info->name, ansi, proc.value());
             }
         }
+        for (bool ansi : {false, true}) {
+            auto proc = reg.get_thunk_address("user32.dll", ansi ? "DefDlgProcA" : "DefDlgProcW");
+            if (proc.is_ok()) {
+                winapi::set_predefined_dialog_wndproc_address(ansi, static_cast<u64>(proc.value()));
+                // The dialog class's procedure IS DefDlgProc: GetClassInfo
+                // (NULL, "#32770") reports user32!DefDlgProcW / DefDlgProcA
+                // (dlgproc identity measured on Windows 11 x64), so a class
+                // copied from it runs the dialog manager's procedure.
+                winapi::set_system_class_wndproc(L"#32770", ansi, static_cast<u64>(proc.value()));
+            }
+        }
         const u64 scratch = ctx.vmm.virtual_alloc(
             0,
             winapi::USER32_CREATESTRUCT_SIZE + winapi::USER32_WINDOWPOS_SIZE,
             0x3000 /*MEM_COMMIT|MEM_RESERVE*/,
             0x04   /*PAGE_READWRITE*/);
         if (scratch != 0) {
-            ctx.window_mgr.set_createstruct_scratch(scratch);
+            ctx.window_mgr.set_createstruct_scratch(
+                scratch, winapi::USER32_CREATESTRUCT_SIZE);
             ctx.u32_ext_mgr.set_windowpos_scratch(
-                scratch + winapi::USER32_CREATESTRUCT_SIZE);
+                scratch + winapi::USER32_CREATESTRUCT_SIZE,
+                winapi::USER32_WINDOWPOS_SIZE);
             ctx.dwp_mgr.set_windowpos_scratch(
-                scratch + winapi::USER32_CREATESTRUCT_SIZE);
+                scratch + winapi::USER32_CREATESTRUCT_SIZE,
+                winapi::USER32_WINDOWPOS_SIZE);
         }
         // Per-thread slots for the structures USER hands a window procedure
         // (STYLESTRUCT, ...): one 2 KiB stack per guest thread.

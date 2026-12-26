@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cstdio>
 
-namespace vitreo::winapi::d3d11 {
+namespace vitreo::winapi::inline d3d11 {
 
 namespace {
 
@@ -51,27 +51,13 @@ FormatSupportAnswer windows_support(u32 format,
     return answer;
 }
 
-bool is_float32_format(graphics::PixelFormat format) {
-    return format == graphics::PixelFormat::R32Float ||
-           format == graphics::PixelFormat::RG32Float ||
-           format == graphics::PixelFormat::RGBA32Float;
+bool is_float32_format(::vitreo::graphics::PixelFormat format) {
+    return format == ::vitreo::graphics::PixelFormat::R32Float ||
+           format == ::vitreo::graphics::PixelFormat::RG32Float ||
+           format == ::vitreo::graphics::PixelFormat::RGBA32Float;
 }
 
-/// Depth-plane view formats and the typeless depth families. Their host
-/// storage is a depth texture whatever the bind flags.
-bool is_depth_family(u32 format) {
-    switch (format) {
-    case 19: case 20: case 21: case 22:
-    case 40:
-    case 44: case 45: case 46: case 47:
-    case 55:
-        return true;
-    default:
-        return false;
-    }
-}
-
-/// The formats a swap chain presents (area 11 owns the swap chain): the
+/// The formats a swap chain presents: the
 /// bit-block-transfer set measured on Windows, less R10G10B10_XR_BIAS_A2,
 /// which has no presentation path here.
 bool is_display_format(u32 format) {
@@ -152,13 +138,13 @@ u32 honoured_support(u32 format, const FormatCapsContext& context) {
     // (d3d11_stream_out.cpp); the bit follows the Windows mask.
     honoured |= FORMAT_SUPPORT_SO_BUFFER;
 
-    const graphics::PixelFormat storage = texture_storage_format(format);
-    if (storage == graphics::PixelFormat::Unknown) return honoured;
+    const ::vitreo::graphics::PixelFormat storage = texture_storage_format(format);
+    if (storage == ::vitreo::graphics::PixelFormat::Unknown) return honoured;
     if (const u32 video = video_format_support(format, context);
         video != ~0u) {
         return honoured | video;
     }
-    if (graphics::is_planar_format(storage)) {
+    if (::vitreo::graphics::is_planar_format(storage)) {
         // Planar video (NV12 / P010 / P016): a one-mip Texture2D whose two
         // planes shaders load, sample, gather, render to and write through
         // plane views (Learn DXGI_FORMAT: SRV, RTV and UAV views), and that
@@ -170,7 +156,7 @@ u32 honoured_support(u32 format, const FormatCapsContext& context) {
                FORMAT_SUPPORT_BLENDABLE | FORMAT_SUPPORT_CPU_LOCKABLE |
                FORMAT_SUPPORT_TYPED_UNORDERED_ACCESS_VIEW;
     }
-    const auto info = graphics::format_table(storage);
+    const auto info = ::vitreo::graphics::format_table(storage);
     honoured |= FORMAT_SUPPORT_TEXTURE1D | FORMAT_SUPPORT_TEXTURE2D |
                 FORMAT_SUPPORT_TEXTURECUBE | FORMAT_SUPPORT_MIP |
                 FORMAT_SUPPORT_CPU_LOCKABLE |
@@ -184,13 +170,14 @@ u32 honoured_support(u32 format, const FormatCapsContext& context) {
     // no shader, render-target or presentation path reads its encoding.
     if (format == 89) return honoured;
 
-    const graphics::PixelFormat view = graphics::pixel_format_from_dxgi(format);
+    const ::vitreo::graphics::PixelFormat view = ::vitreo::graphics::pixel_format_from_dxgi(format);
     const bool typeless = dxgi_format_is_typeless(format);
     const bool msaa = any_sample_count(context);
-    if (is_depth_family(format)) {
-        // The depth families were measured bit for bit against WARP
-        // (d3d11_depth_format_support_probe) and are all backed by a Metal
-        // depth texture, which loads, samples, compares and gathers.
+    if (dxgi_dsv_capable(format) || dxgi_packed_depth_stencil(format)) {
+        // These formats always use Metal depth storage. R32_TYPELESS and
+        // R16_TYPELESS use depth storage only with a depth-stencil bind and
+        // their Windows CheckFormatSupport rows omit DEPTH_STENCIL
+        // (d3d11_depth_format_support_probe).
         honoured |= FORMAT_SUPPORT_DEPTH_STENCIL |
                     FORMAT_SUPPORT_SHADER_LOAD | FORMAT_SUPPORT_SHADER_SAMPLE |
                     FORMAT_SUPPORT_SHADER_SAMPLE_COMPARISON |
@@ -202,13 +189,13 @@ u32 honoured_support(u32 format, const FormatCapsContext& context) {
         }
         return honoured;
     }
-    if (typeless || view == graphics::PixelFormat::Unknown) {
+    if (typeless || view == ::vitreo::graphics::PixelFormat::Unknown) {
         return honoured;
     }
 
-    const bool integer = graphics::is_integer_format(view);
+    const bool integer = ::vitreo::graphics::is_integer_format(view);
     const bool float32 = is_float32_format(view);
-    const bool swizzled_storage = view == graphics::PixelFormat::ABGR4Unorm;
+    const bool swizzled_storage = view == ::vitreo::graphics::PixelFormat::ABGR4Unorm;
     honoured |= FORMAT_SUPPORT_SHADER_LOAD;
     // Metal filters every non-integer format except 32-bit float, which needs
     // supports32BitFloatFiltering. Gather reads four texels without
@@ -225,7 +212,7 @@ u32 honoured_support(u32 format, const FormatCapsContext& context) {
     // FL 11_0 (Learn table; D3D11.3 functional spec §19.3.2) and not
     // implemented here.
     const bool renderable =
-        !swizzled_storage && view != graphics::PixelFormat::RGB9E5Float;
+        !swizzled_storage && view != ::vitreo::graphics::PixelFormat::RGB9E5Float;
     if (renderable) {
         honoured |= FORMAT_SUPPORT_RENDER_TARGET;
         if (!integer) honoured |= FORMAT_SUPPORT_BLENDABLE;
@@ -259,8 +246,8 @@ u32 honoured_support(u32 format, const FormatCapsContext& context) {
 }
 
 u32 honoured_support2(u32 format, const FormatCapsContext& context) {
-    const graphics::PixelFormat storage = texture_storage_format(format);
-    if (storage == graphics::PixelFormat::Unknown) return 0;
+    const ::vitreo::graphics::PixelFormat storage = texture_storage_format(format);
+    if (storage == ::vitreo::graphics::PixelFormat::Unknown) return 0;
     // FORMAT_SUPPORT2_TILED: a tiled 2D texture of the format has the
     // standard tile shape on this GPU (FormatCapsContext::tiled_format);
     // none below feature level 11_0 (measured WARP at 10_1: no format).
@@ -271,8 +258,8 @@ u32 honoured_support2(u32 format, const FormatCapsContext& context) {
     }
     // R10G10B10_XR_BIAS_A2 is storage only here: nothing but TILED.
     if (format == 89) return honoured;
-    const graphics::PixelFormat view = graphics::pixel_format_from_dxgi(format);
-    if (graphics::is_planar_format(storage) ||
+    const ::vitreo::graphics::PixelFormat view = ::vitreo::graphics::pixel_format_from_dxgi(format);
+    if (::vitreo::graphics::is_planar_format(storage) ||
         dxgi_format_has_video_views(format)) {
         // Typed UAV stores through a plane view (R8 / R8G8, R16 / R16G16)
         // or a packed format's element view; 420_OPAQUE has no view.
@@ -290,8 +277,8 @@ u32 honoured_support2(u32 format, const FormatCapsContext& context) {
         // The translator lowers Interlocked* on a typed UAV to a Metal
         // texture atomic for 32-bit integer views only
         // (dxbc_to_spirv.cpp, ATOMIC: typed UAV).
-        if (view == graphics::PixelFormat::R32Uint ||
-            view == graphics::PixelFormat::R32Sint) {
+        if (view == ::vitreo::graphics::PixelFormat::R32Uint ||
+            view == ::vitreo::graphics::PixelFormat::R32Sint) {
             honoured |= FORMAT_SUPPORT2_UAV_ATOMIC_ADD |
                         FORMAT_SUPPORT2_UAV_ATOMIC_BITWISE_OPS |
                         FORMAT_SUPPORT2_UAV_ATOMIC_COMPARE_STORE_OR_COMPARE_EXCHANGE |
@@ -328,12 +315,12 @@ bool dxgi_format_assigned(u32 format) noexcept {
            (format >= 189u && format <= 191u);
 }
 
-graphics::PixelFormat texture_storage_format(u32 format) noexcept {
+::vitreo::graphics::PixelFormat texture_storage_format(u32 format) noexcept {
     // R32G32B32 has no Metal texel format; Vitreo does not emulate it for
     // textures (a typed-buffer view of it is a separate path).
-    if (format >= 5 && format <= 8) return graphics::PixelFormat::Unknown;
-    if (format == 89) return graphics::PixelFormat::R32Uint;
-    return graphics::pixel_format_from_dxgi(format);
+    if (format >= 5 && format <= 8) return ::vitreo::graphics::PixelFormat::Unknown;
+    if (format == 89) return ::vitreo::graphics::PixelFormat::R32Uint;
+    return ::vitreo::graphics::pixel_format_from_dxgi(format);
 }
 
 FormatSupportAnswer check_format_support(
@@ -341,7 +328,12 @@ FormatSupportAnswer check_format_support(
     const FormatSupportAnswer windows =
         windows_support(format, context);
     if (windows.hr != S_OK_HR) return {windows.hr, 0};
-    return {S_OK_HR, windows.mask & honoured_support(format, context)};
+    u32 mask = windows.mask & honoured_support(format, context);
+    // NV12 (103) / P010 (104) as a decoder's output surface: the media bridge
+    // decodes into them (VideoToolbox). The video-processor bits stay clear:
+    // no ID3D11VideoDevice (design R6, a later program).
+    if (context.media_decoder && (format == 103u || format == 104u)) mask |= FORMAT_SUPPORT_DECODER_OUTPUT;
+    return {S_OK_HR, mask};
 }
 
 u32 unhonoured_format_support(u32 format,
@@ -398,7 +390,7 @@ u32 check_multisample_quality_levels(u32 format, u32 sample_count,
     }
     const bool creatable =
         format == 0 || texture_storage_format(format) !=
-                           graphics::PixelFormat::Unknown;
+                           ::vitreo::graphics::PixelFormat::Unknown;
     bool count_ok = false;
     switch (sample_count) {
     case 2: count_ok = context.sample_count_2; break;
@@ -426,70 +418,70 @@ u32 check_multisample_quality_levels(u32 format, u32 sample_count,
     return S_OK_HR;
 }
 
-bool supports_typed_uav_load(graphics::PixelFormat pixel_format) noexcept {
+bool supports_typed_uav_load(::vitreo::graphics::PixelFormat pixel_format) noexcept {
     // Learn (Typed unordered access view (UAV) loads): R32_FLOAT, R32_UINT and
     // R32_SINT always support a typed load and are required of D3D11.0
     // hardware. A further group is all-or-nothing and reported through
     // D3D11_FEATURE_DATA_D3D11_OPTIONS2::TypedUAVLoadAdditionalFormats. Load
     // support is the Metal Tier-2 read/write set.
     switch (pixel_format) {
-    case graphics::PixelFormat::R32Float:
-    case graphics::PixelFormat::R32Uint:
-    case graphics::PixelFormat::R32Sint:
-    case graphics::PixelFormat::RGBA32Float:
-    case graphics::PixelFormat::RGBA32Uint:
-    case graphics::PixelFormat::RGBA32Sint:
-    case graphics::PixelFormat::RGBA16Float:
-    case graphics::PixelFormat::RGBA16Uint:
-    case graphics::PixelFormat::RGBA16Sint:
-    case graphics::PixelFormat::RGBA8Unorm:
-    case graphics::PixelFormat::RGBA8Uint:
-    case graphics::PixelFormat::RGBA8Sint:
-    case graphics::PixelFormat::R16Float:
-    case graphics::PixelFormat::R16Uint:
-    case graphics::PixelFormat::R16Sint:
-    case graphics::PixelFormat::R8Unorm:
-    case graphics::PixelFormat::R8Uint:
-    case graphics::PixelFormat::R8Sint:
+    case ::vitreo::graphics::PixelFormat::R32Float:
+    case ::vitreo::graphics::PixelFormat::R32Uint:
+    case ::vitreo::graphics::PixelFormat::R32Sint:
+    case ::vitreo::graphics::PixelFormat::RGBA32Float:
+    case ::vitreo::graphics::PixelFormat::RGBA32Uint:
+    case ::vitreo::graphics::PixelFormat::RGBA32Sint:
+    case ::vitreo::graphics::PixelFormat::RGBA16Float:
+    case ::vitreo::graphics::PixelFormat::RGBA16Uint:
+    case ::vitreo::graphics::PixelFormat::RGBA16Sint:
+    case ::vitreo::graphics::PixelFormat::RGBA8Unorm:
+    case ::vitreo::graphics::PixelFormat::RGBA8Uint:
+    case ::vitreo::graphics::PixelFormat::RGBA8Sint:
+    case ::vitreo::graphics::PixelFormat::R16Float:
+    case ::vitreo::graphics::PixelFormat::R16Uint:
+    case ::vitreo::graphics::PixelFormat::R16Sint:
+    case ::vitreo::graphics::PixelFormat::R8Unorm:
+    case ::vitreo::graphics::PixelFormat::R8Uint:
+    case ::vitreo::graphics::PixelFormat::R8Sint:
         return true;
     default:
         return false;
     }
 }
 
-bool supports_typed_uav_store(graphics::PixelFormat format) noexcept {
+bool supports_typed_uav_store(::vitreo::graphics::PixelFormat format) noexcept {
     // Metal Feature Set Tables, "Texture capabilities by pixel format",
     // Apple7+: these formats support Write although they cannot be bound
     // read_write. The packed 16-bit formats (B5G6R5, BGR5A1, ABGR4) and
     // RGB9E5 have no Write on any family.
     if (supports_typed_uav_load(format)) return true;
     switch (format) {
-    case graphics::PixelFormat::A8Unorm:
-    case graphics::PixelFormat::R8Snorm:
-    case graphics::PixelFormat::R16Unorm:
-    case graphics::PixelFormat::R16Snorm:
-    case graphics::PixelFormat::RG8Unorm:
-    case graphics::PixelFormat::RG8Snorm:
-    case graphics::PixelFormat::RG8Uint:
-    case graphics::PixelFormat::RG8Sint:
-    case graphics::PixelFormat::RG16Unorm:
-    case graphics::PixelFormat::RG16Snorm:
-    case graphics::PixelFormat::RG16Float:
-    case graphics::PixelFormat::RG16Uint:
-    case graphics::PixelFormat::RG16Sint:
-    case graphics::PixelFormat::RG32Float:
-    case graphics::PixelFormat::RG32Uint:
-    case graphics::PixelFormat::RG32Sint:
-    case graphics::PixelFormat::RGBA8Snorm:
-    case graphics::PixelFormat::RGBA16Unorm:
-    case graphics::PixelFormat::RGBA16Snorm:
-    case graphics::PixelFormat::RGB10A2Unorm:
-    case graphics::PixelFormat::RGB10A2Uint:
-    case graphics::PixelFormat::RG11B10Float:
+    case ::vitreo::graphics::PixelFormat::A8Unorm:
+    case ::vitreo::graphics::PixelFormat::R8Snorm:
+    case ::vitreo::graphics::PixelFormat::R16Unorm:
+    case ::vitreo::graphics::PixelFormat::R16Snorm:
+    case ::vitreo::graphics::PixelFormat::RG8Unorm:
+    case ::vitreo::graphics::PixelFormat::RG8Snorm:
+    case ::vitreo::graphics::PixelFormat::RG8Uint:
+    case ::vitreo::graphics::PixelFormat::RG8Sint:
+    case ::vitreo::graphics::PixelFormat::RG16Unorm:
+    case ::vitreo::graphics::PixelFormat::RG16Snorm:
+    case ::vitreo::graphics::PixelFormat::RG16Float:
+    case ::vitreo::graphics::PixelFormat::RG16Uint:
+    case ::vitreo::graphics::PixelFormat::RG16Sint:
+    case ::vitreo::graphics::PixelFormat::RG32Float:
+    case ::vitreo::graphics::PixelFormat::RG32Uint:
+    case ::vitreo::graphics::PixelFormat::RG32Sint:
+    case ::vitreo::graphics::PixelFormat::RGBA8Snorm:
+    case ::vitreo::graphics::PixelFormat::RGBA16Unorm:
+    case ::vitreo::graphics::PixelFormat::RGBA16Snorm:
+    case ::vitreo::graphics::PixelFormat::RGB10A2Unorm:
+    case ::vitreo::graphics::PixelFormat::RGB10A2Uint:
+    case ::vitreo::graphics::PixelFormat::RG11B10Float:
     // BGRA8Unorm has Write on every Apple family; a typed-UAV store of
     // B8G8R8A8_UNORM matches Windows byte for byte (d3d11_a08_formats_probe
     // "F087 uavst").
-    case graphics::PixelFormat::BGRA8Unorm:
+    case ::vitreo::graphics::PixelFormat::BGRA8Unorm:
         return true;
     default:
         return false;
@@ -506,8 +498,8 @@ u32 typed_buffer_element_bytes(u32 dxgi_format) noexcept {
     // (R9G9B9E5) has no texture-buffer form.
     // The video formats (100-114) have no buffer form either: their rows
     // carry no BUFFER bit, and their storage format is a texture's alone.
-    const auto pixel_format = graphics::pixel_format_from_dxgi(dxgi_format);
-    if (pixel_format == graphics::PixelFormat::Unknown) return 0;
+    const auto pixel_format = ::vitreo::graphics::pixel_format_from_dxgi(dxgi_format);
+    if (pixel_format == ::vitreo::graphics::PixelFormat::Unknown) return 0;
     if (dxgi_format >= 100 && dxgi_format <= 114) return 0;
     switch (dxgi_format) {
     case 67: case 85: case 86: case 88: case 92: case 93: case 115:
@@ -515,7 +507,7 @@ u32 typed_buffer_element_bytes(u32 dxgi_format) noexcept {
     default:
         break;
     }
-    const auto info = graphics::format_table(pixel_format);
+    const auto info = ::vitreo::graphics::format_table(pixel_format);
     if (info.is_compressed || info.is_depth) return 0;
     return info.bytes_per_pixel;
 }
@@ -600,25 +592,10 @@ constexpr u32 MISC_TILED = 0x40000;
 constexpr u32 STANDARD_MULTISAMPLE_PATTERN = 0xFFFFFFFFu;
 constexpr u32 CENTER_MULTISAMPLE_PATTERN = 0xFFFFFFFEu;
 
-bool is_typed_depth(u32 format) {
-    return format == 20 || format == 40 || format == 45 || format == 55;
-}
-
-/// Typeless formats whose family has a depth member: the resource formats a
-/// depth-stencil view can be made on besides the typed depth ones.
-bool is_depth_capable_typeless(u32 format) {
-    return format == 19 || format == 39 || format == 44 || format == 53;
-}
-
 /// The depth-plane / stencil-plane view formats and the typeless depth
 /// families, which cannot be render targets or UAVs.
 bool is_depth_only_family(u32 format) {
-    return format == 19 || format == 21 || format == 22 ||
-           format == 44 || format == 46 || format == 47;
-}
-
-bool is_block_compressed(u32 format) {
-    return (format >= 70 && format <= 84) || (format >= 94 && format <= 99);
+    return dxgi_packed_depth_stencil(format) && !dxgi_dsv_capable(format);
 }
 
 u32 family_support_or(u32 format, const FormatCapsContext& context,
@@ -654,31 +631,44 @@ u32 full_chain(u32 width, u32 height, u32 depth) {
     return levels;
 }
 
-}  // namespace
+/// The values texture_desc_violation derives once and its rule phases read.
+struct TextureRuleState {
+    u32 format = 0;
+    FormatSupportAnswer support{};
+    u32 bind = 0;
+    u32 misc = 0;
+    u32 cpu = 0;
+    u32 mips = 0;
+    bool dynamic = false;
+    bool immutable = false;
+    bool multisampled = false;
+    bool planar = false;
+    u32 sharing_flags = 0;
+};
 
-const char* texture_desc_violation(const TextureRuleDesc& desc,
-                                   const FormatCapsContext& context) noexcept {
-    const u32 format = desc.format;
-    const FormatSupportAnswer support = check_format_support(format, context);
-    const u32 dimension_bit =
-        desc.dimension == 1 ? FORMAT_SUPPORT_TEXTURE1D
-        : desc.dimension == 3 ? FORMAT_SUPPORT_TEXTURE3D
-                              : FORMAT_SUPPORT_TEXTURE2D;
-    if (support.hr != S_OK_HR || (support.mask & dimension_bit) == 0 ||
-        texture_storage_format(format) == graphics::PixelFormat::Unknown) {
-        return "format cannot be a texture of this dimension";
-    }
-    if (desc.usage > USAGE_STAGING) return "usage";
-    const u32 bind = desc.bind_flags;
-    const u32 misc = desc.misc_flags;
-    const u32 cpu = desc.cpu_access_flags;
+/// The bind, CPU access and misc flags a texture may carry at all.
+const char* texture_flags_violation(const TextureRuleDesc& /*desc*/,
+    const FormatCapsContext& context,
+    const TextureRuleState& state) noexcept {
+    const u32 format = state.format;
+    const u32 bind = state.bind;
+    const u32 misc = state.misc;
+    const u32 cpu = state.cpu;
     // A texture binds only as a shader resource, render target, depth
     // stencil or UAV; buffer and video binds are E_INVALIDARG.
     // NV12 also takes VIDEO_ENCODER (measured, d3d11_nv12_probe [create]
     // "bind ENCODER"; Learn, Direct3D 11.4 "Extended NV12 texture support":
     // the video-encode flag "will be set all the time" for NV12). Nothing
     // here encodes; the flag only declares the use.
-    const u32 extra_binds = format == 103u ? BIND_VIDEO_ENCODER : 0u;
+    u32 extra_binds = format == 103u ? BIND_VIDEO_ENCODER : 0u;
+    // BIND_DECODER on NV12 / P010 with the decoder caps (recorded
+    // mf_m7_gpu_probe "== M7 D3D11 caps": S_OK alone and with SHADER_RESOURCE
+    // / UNORDERED_ACCESS / arrays / sharing misc, E_INVALIDARG with
+    // RENDER_TARGET and on every other format).
+    if (context.media_decoder && (format == 103u || format == 104u)) {
+        if ((bind & BIND_DECODER) != 0 && (bind & BIND_RENDER_TARGET) != 0) return "bind flags";
+        extra_binds |= BIND_DECODER;
+    }
     if ((bind & ~(BIND_SHADER_RESOURCE | BIND_RENDER_TARGET |
                   BIND_DEPTH_STENCIL | BIND_UNORDERED_ACCESS |
                   extra_binds)) != 0) {
@@ -705,7 +695,12 @@ const char* texture_desc_violation(const TextureRuleDesc& desc,
          (misc & (MISC_SHARED | MISC_SHARED_KEYEDMUTEX)) == 0)) {
         return "misc flags";
     }
+    return nullptr;
+}
 
+/// The extent and array-size limits.
+const char* texture_extent_violation(const TextureRuleDesc& desc,
+    const FormatCapsContext& context) noexcept {
     // Dimension limits: D3D11_REQ_TEXTURE1D_U_DIMENSION /
     // TEXTURE2D_U_OR_V_DIMENSION 16384, TEXTURE3D_U_V_OR_W_DIMENSION 2048,
     // TEXTURE1D/2D_ARRAY_AXIS_DIMENSION 2048.
@@ -724,12 +719,16 @@ const char* texture_desc_violation(const TextureRuleDesc& desc,
         desc.array_size > array_limit) {
         return "dimensions";
     }
-    // MipLevels above the full chain is E_INVALIDARG (measured: "Mips=8
-    // W=64", "Mips=2 1x1"); Metal aborts the process on such a descriptor.
-    const u32 chain = full_chain(desc.width, desc.height, desc.depth);
-    const u32 mips = desc.mip_levels == 0 ? chain : desc.mip_levels;
-    if (mips > chain) return "MipLevels beyond the full chain";
+    return nullptr;
+}
 
+/// Tiled resources.
+const char* tiled_texture_violation(const TextureRuleDesc& desc,
+    const FormatCapsContext& context,
+    const TextureRuleState& state) noexcept {
+    const u32 format = state.format;
+    const u32 misc = state.misc;
+    const u32 mips = state.mips;
     // Tiled resources (Learn, "Tiled resource creation parameters" and
     // "Tier 1"; measured, d3d11_tiled_probe [create]): a DEFAULT Texture2D
     // (Texture1D and Texture3D refused at Tier 1) without initial data, of a
@@ -771,19 +770,34 @@ const char* texture_desc_violation(const TextureRuleDesc& desc,
             }
         }
     }
+    return nullptr;
+}
 
-    const bool dynamic = desc.usage == USAGE_DYNAMIC;
-    const bool immutable = desc.usage == USAGE_IMMUTABLE;
-    const bool multisampled = desc.sample_count > 1;
-    // Planar video (NV12 / P010 / P016): Learn DXGI_FORMAT, "Width and
-    // height must be even"; measured (d3d11_nv12_probe [create]): one mip
-    // (MipLevels 0 is the full chain, refused past 1), at most two array
-    // slices, never multisampled, a cube or a depth target. GENERATE_MIPS
-    // is accepted (with its one mip there is nothing to generate).
-    const bool planar = graphics::is_planar_format(texture_storage_format(format));
+/// Planar, packed and palettized video formats.
+const char* video_texture_violation(const TextureRuleDesc& desc,
+    const FormatCapsContext& context,
+    const TextureRuleState& state) noexcept {
+    const u32 format = state.format;
+    const FormatSupportAnswer& support = state.support;
+    const u32 bind = state.bind;
+    const u32 misc = state.misc;
+    const u32 mips = state.mips;
+    const bool multisampled = state.multisampled;
+    const bool planar = state.planar;
+    // Planar video (NV12 / P010 / P016): Learn DXGI_FORMAT, "Width and height
+    // must be even"; measured (d3d11_nv12_probe [create]): one mip (MipLevels
+    // 0 is the full chain, refused past 1), at most two array slices, never
+    // multisampled, a cube or a depth target. GENERATE_MIPS is accepted (with
+    // its one mip there is nothing to generate). With the decoder caps a
+    // BIND_DECODER planar texture is an array of any legal size (recorded
+    // mf_m7_gpu_probe "== M7 D3D11 caps": "CreateTexture2D(NV12 176x144,
+    // BIND_DECODER array 23) -> 00000000", "BIND_DECODER|SHADER_RESOURCE
+    // array 11 -> 00000000", P010 alike); the two-slice limit above was
+    // measured on an adapter without a decoder.
+    const bool decoder_array = context.media_decoder && (bind & BIND_DECODER) != 0;
     if (planar &&
         (desc.dimension != 2 || desc.width % 2u != 0 ||
-         desc.height % 2u != 0 || mips != 1 || desc.array_size > 2 ||
+         desc.height % 2u != 0 || mips != 1 || (desc.array_size > 2 && !decoder_array) ||
          multisampled || (misc & MISC_TEXTURECUBE) != 0 ||
          (bind & BIND_DEPTH_STENCIL) != 0)) {
         return "planar video shape";
@@ -815,9 +829,20 @@ const char* texture_desc_violation(const TextureRuleDesc& desc,
             return "420_OPAQUE with CPU access";
         }
     }
-    const u32 sharing_flags =
-        MISC_SHARED | MISC_SHARED_KEYEDMUTEX | MISC_SHARED_NTHANDLE;
+    return nullptr;
+}
 
+/// The sample description and what a multisampled texture may be.
+const char* sample_desc_violation(const TextureRuleDesc& desc,
+    const FormatCapsContext& context,
+    const TextureRuleState& state) noexcept {
+    const u32 format = state.format;
+    const u32 bind = state.bind;
+    const u32 misc = state.misc;
+    const u32 cpu = state.cpu;
+    const u32 mips = state.mips;
+    const bool multisampled = state.multisampled;
+    const u32 sharing_flags = state.sharing_flags;
     // DXGI_SAMPLE_DESC: Count >= 1; Quality below the level count, or one of
     // the standard / center patterns where the count is supported.
     if (desc.sample_count == 0) return "sample count 0";
@@ -857,10 +882,19 @@ const char* texture_desc_violation(const TextureRuleDesc& desc,
             return "multisampled texture shape";
         }
     }
+    return nullptr;
+}
 
+/// Which binds the format allows.
+const char* format_bind_violation(const TextureRuleDesc& desc,
+    const FormatCapsContext& context,
+    const TextureRuleState& state) noexcept {
+    const u32 format = state.format;
+    const u32 bind = state.bind;
+    const u32 misc = state.misc;
     // Formats: block compression (D3D11.3 functional spec §19.5; measured
     // "C BC1 5x5", "C BC1 8x8 RT/UAV", "C BC1 8x8 DYN").
-    const bool block_compressed = is_block_compressed(format);
+    const bool block_compressed = dxgi_block_compressed(format);
     if (block_compressed &&
         (desc.width % 4u != 0 || desc.height % 4u != 0 ||
          (bind & ~BIND_SHADER_RESOURCE) != 0 ||
@@ -872,11 +906,11 @@ const char* texture_desc_violation(const TextureRuleDesc& desc,
     // depth and UAV / render target never combine (measured).
     if ((bind & BIND_DEPTH_STENCIL) != 0 &&
         (desc.dimension == 3 ||
-         (!is_typed_depth(format) && !is_depth_capable_typeless(format)) ||
+         (!dxgi_dsv_capable(format) && !dxgi_depth_typeless(format)) ||
          (bind & (BIND_RENDER_TARGET | BIND_UNORDERED_ACCESS)) != 0)) {
         return "depth-stencil bind";
     }
-    if (is_typed_depth(format) && (bind & ~BIND_DEPTH_STENCIL) != 0) {
+    if (dxgi_dsv_capable(format) && (bind & ~BIND_DEPTH_STENCIL) != 0) {
         return "typed depth format bound as other than depth stencil";
     }
     if (is_depth_only_family(format) &&
@@ -910,15 +944,30 @@ const char* texture_desc_violation(const TextureRuleDesc& desc,
     // (measured: B8G8R8X8_TYPELESS with a UAV bind, "C092 r32uav tex").
     const bool r32_castable =
         dxgi_format_is_typeless(format) && !is_depth_only_family(format) &&
-        !is_block_compressed(format) &&
-        graphics::format_table(texture_storage_format(format))
+        !dxgi_block_compressed(format) &&
+        ::vitreo::graphics::format_table(texture_storage_format(format))
                 .bytes_per_pixel == 4;
     if ((bind & BIND_UNORDERED_ACCESS) != 0 && !r32_castable &&
         (family_support_or(format, context, desc.dimension == 2) &
          FORMAT_SUPPORT_TYPED_UNORDERED_ACCESS_VIEW) == 0) {
         return "UAV bind on a format without typed UAVs";
     }
+    return nullptr;
+}
 
+/// The misc flags against the rest of the descriptor.
+const char* misc_flags_violation(const TextureRuleDesc& desc,
+    const FormatCapsContext& context,
+    const TextureRuleState& state) noexcept {
+    const u32 format = state.format;
+    const FormatSupportAnswer& support = state.support;
+    const u32 bind = state.bind;
+    const u32 misc = state.misc;
+    const u32 mips = state.mips;
+    const bool dynamic = state.dynamic;
+    const bool immutable = state.immutable;
+    const bool multisampled = state.multisampled;
+    const bool planar = state.planar;
     // Misc flags.
     const bool shared = (misc & MISC_SHARED) != 0;
     const bool keyed = (misc & MISC_SHARED_KEYEDMUTEX) != 0;
@@ -1004,7 +1053,21 @@ const char* texture_desc_violation(const TextureRuleDesc& desc,
             return "sharing flags below feature level 10_0";
         }
     }
+    return nullptr;
+}
 
+/// The usage against CPU access, binds, misc flags and layout.
+const char* usage_violation(const TextureRuleDesc& desc,
+    const FormatCapsContext& /*context*/,
+    const TextureRuleState& state) noexcept {
+    const u32 format = state.format;
+    const u32 bind = state.bind;
+    const u32 misc = state.misc;
+    const u32 cpu = state.cpu;
+    const u32 mips = state.mips;
+    const bool dynamic = state.dynamic;
+    const bool immutable = state.immutable;
+    const u32 sharing_flags = state.sharing_flags;
     // Usage (Learn D3D11_USAGE, footnotes; measured per usage).
     if (desc.usage == USAGE_DEFAULT) {
         // D3D11_OPTIONS2.MapOnDefaultTextures (D3D11.3): a DEFAULT texture
@@ -1062,6 +1125,70 @@ const char* texture_desc_violation(const TextureRuleDesc& desc,
             (misc & ~(MISC_TEXTURECUBE | MISC_GUARDED | sharing_flags)) != 0) {
             return "STAGING";
         }
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+const char* texture_desc_violation(const TextureRuleDesc& desc,
+                                   const FormatCapsContext& context) noexcept {
+    const u32 format = desc.format;
+    const FormatSupportAnswer support = check_format_support(format, context);
+    const u32 dimension_bit =
+        desc.dimension == 1 ? FORMAT_SUPPORT_TEXTURE1D
+        : desc.dimension == 3 ? FORMAT_SUPPORT_TEXTURE3D
+                              : FORMAT_SUPPORT_TEXTURE2D;
+    if (support.hr != S_OK_HR || (support.mask & dimension_bit) == 0 ||
+        texture_storage_format(format) == ::vitreo::graphics::PixelFormat::Unknown) {
+        return "format cannot be a texture of this dimension";
+    }
+    if (desc.usage > USAGE_STAGING) return "usage";
+    TextureRuleState state;
+    state.format = format;
+    state.support = support;
+    state.bind = desc.bind_flags;
+    state.misc = desc.misc_flags;
+    state.cpu = desc.cpu_access_flags;
+    if (const char* why = texture_flags_violation(desc, context, state)) {
+        return why;
+    }
+
+    if (const char* why = texture_extent_violation(desc, context)) {
+        return why;
+    }
+    // MipLevels above the full chain is E_INVALIDARG (measured: "Mips=8
+    // W=64", "Mips=2 1x1"); Metal aborts the process on such a descriptor.
+    const u32 chain = full_chain(desc.width, desc.height, desc.depth);
+    const u32 mips = desc.mip_levels == 0 ? chain : desc.mip_levels;
+    if (mips > chain) return "MipLevels beyond the full chain";
+    state.mips = mips;
+
+    if (const char* why = tiled_texture_violation(desc, context, state)) {
+        return why;
+    }
+
+    state.dynamic = desc.usage == USAGE_DYNAMIC;
+    state.immutable = desc.usage == USAGE_IMMUTABLE;
+    state.multisampled = desc.sample_count > 1;
+    state.planar = ::vitreo::graphics::is_planar_format(texture_storage_format(format));
+    if (const char* why = video_texture_violation(desc, context, state)) {
+        return why;
+    }
+    state.sharing_flags =
+        MISC_SHARED | MISC_SHARED_KEYEDMUTEX | MISC_SHARED_NTHANDLE;
+
+    if (const char* why = sample_desc_violation(desc, context, state)) {
+        return why;
+    }
+    if (const char* why = format_bind_violation(desc, context, state)) {
+        return why;
+    }
+    if (const char* why = misc_flags_violation(desc, context, state)) {
+        return why;
+    }
+    if (const char* why = usage_violation(desc, context, state)) {
+        return why;
     }
     return nullptr;
 }
@@ -1234,15 +1361,15 @@ bool standard_tile_shape(u32 dxgi_format, u32 samples, u32& width,
                          u32& height) noexcept {
     width = 0;
     height = 0;
-    const graphics::PixelFormat storage = texture_storage_format(dxgi_format);
-    if (storage == graphics::PixelFormat::Unknown ||
-        graphics::is_planar_format(storage)) {
+    const ::vitreo::graphics::PixelFormat storage = texture_storage_format(dxgi_format);
+    if (storage == ::vitreo::graphics::PixelFormat::Unknown ||
+        ::vitreo::graphics::is_planar_format(storage)) {
         return false;
     }
-    if (is_block_compressed(dxgi_format)) {
+    if (dxgi_block_compressed(dxgi_format)) {
         // 64-bit blocks (BC1, BC4): 128x64 blocks; 128-bit: 64x64 blocks.
         if (samples != 1) return false;
-        const u32 block = graphics::compressed_block_bytes(storage);
+        const u32 block = ::vitreo::graphics::compressed_block_bytes(storage);
         if (block == 8) {
             width = 512;
             height = 256;
@@ -1269,7 +1396,7 @@ bool standard_tile_shape(u32 dxgi_format, u32 samples, u32& width,
         {8, 128, 64, 64, 32},
         {16, 64, 64, 32, 32},
     };
-    const u32 bytes = graphics::format_table(storage).bytes_per_pixel;
+    const u32 bytes = ::vitreo::graphics::format_table(storage).bytes_per_pixel;
     for (const Shape& shape : kShapes) {
         if (shape.bytes != bytes) continue;
         if (samples == 1) {

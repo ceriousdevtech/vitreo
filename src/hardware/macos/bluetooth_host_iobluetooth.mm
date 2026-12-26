@@ -2,14 +2,14 @@
 /// @brief macOS host radio backend for the Bluetooth contract.
 ///
 /// Deliberately avoids CoreBluetooth. macOS TCC does not fail a Bluetooth
-/// call made without user consent — it *terminates the process*, from a
+/// call made without user consent -- it *terminates the process*, from a
 /// dispatch worker, uncatchably (__TCC_CRASHING_DUE_TO_PRIVACY_VIOLATION__).
 /// +[IOBluetoothHostController defaultController] routes through
 /// CoreBluetooth and trips exactly that, so a guest merely enumerating
 /// Bluetooth would take the emulator down with it.
 ///
-/// The IORegistry answers the questions a guest actually asks — is there a
-/// controller, is it powered — without any privacy gate. The BD_ADDR is not
+/// The IORegistry answers the questions a guest actually asks -- is there a
+/// controller, is it powered -- without any privacy gate. The BD_ADDR is not
 /// reachable that way, so it is reported as unknown rather than invented.
 
 #include "hardware/contracts/bluetooth_host.hpp"
@@ -23,7 +23,7 @@ namespace vitreo::hardware {
 namespace {
 
 /// Radio power lives in com.apple.Bluetooth's preferences. Reading the
-/// preference domain is plain file I/O — unlike every IOBluetooth entry point
+/// preference domain is plain file I/O -- unlike every IOBluetooth entry point
 /// that reports power, which goes through the CoreBluetooth coordinator and
 /// therefore through TCC.
 bool controller_powered(bool& known) {

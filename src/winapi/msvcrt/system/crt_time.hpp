@@ -16,10 +16,10 @@
 #include <unordered_map>
 
 namespace vitreo {
-
 class GuestMemory;
+}
 
-namespace winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 class CrtMemoryManager;
 class CrtLocaleManager;
@@ -81,6 +81,9 @@ public:
     /// Set the CRT errno slot (shared with the other CRT managers).
     void set_errno(u32 value);
 
+    /// The CRT memory manager (errno, invalid-parameter handler).
+    [[nodiscard]] CrtMemoryManager& memory_manager() noexcept { return m_memory_manager; }
+
     /// Seconds west of UTC for the applied zone (after `_tzset`).
     [[nodiscard]] i32 timezone_seconds() const noexcept;
 
@@ -119,12 +122,20 @@ public:
     [[nodiscard]] GuestAddr timezone_addr();
     [[nodiscard]] GuestAddr dstbias_addr();
 
+    /// Make the given guest cells the `_daylight`, `_timezone`, `_dstbias`
+    /// and `_tzname` variables (msvcrt.dll exports them as data, and its
+    /// accessors and `_tzset` work on the same cells), then publish the
+    /// current zone into them. @p tzname holds two @p ptr_size entries and
+    /// then the two 64-byte name buffers.
+    void bind_zone_cells(GuestAddr daylight, GuestAddr timezone, GuestAddr dstbias,
+                         GuestAddr tzname, usize ptr_size);
+
     /// What `_Gettnames` / `_W_Gettnames` return: a NEW heap block per call,
     /// owned by the caller, who frees it (MSVCP's time facets do). It holds the
     /// "C" locale's `__crt_lc_time_data` followed by every string it points to
     /// (UCRT `_W_Gettnames`, measured in gettnames_probe{32,64}.expected).
     /// Returns 0 when the allocation fails.
-    /// @param ptr_size 4 on x86, 8 on x64 — the struct is an array of pointers.
+    /// @param ptr_size 4 on x86, 8 on x64 -- the struct is an array of pointers.
     [[nodiscard]] GuestAddr allocate_lc_time_data(usize ptr_size);
 
     [[nodiscard]] CrtLocaleManager& locale() noexcept { return m_locale_manager; }
@@ -173,5 +184,4 @@ private:
 /// Build the DllExports for the CRT time API set.
 DllExports create_crt_time_thunks(CrtTimeManager& mgr);
 
-} // namespace winapi
-} // namespace vitreo
+} // namespace vitreo::winapi::msvcrt

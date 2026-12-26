@@ -13,6 +13,7 @@
 #if defined(__aarch64__)
 #include "ir_x64_memory_fixture.hpp"
 #include "ir_tier1_first_compile.hpp"
+#include "jit_dispatch_execute.hpp"
 
 using namespace vitreo;
 using namespace vitreo::cpu;
@@ -106,7 +107,9 @@ protected:
         BasicBlock block = decode(bytes);
         CompiledBlock* native = nullptr;
         if (tier0) {
-            JitCompiler::set_ir_tier_threshold_for_test(-1);
+            // Tiering on (the default threshold compiles the IR at once).
+            JitCompiler::set_ir_tier_threshold_for_test(
+                vitreo::cpu::jit::test::IrTier0FirstCompile::kTieredThreshold);
             native = jit->compile(block);
             JitCompiler::set_ir_tier_threshold_for_test(0);
             ASSERT_NE(native, nullptr) << c.what;
@@ -140,7 +143,7 @@ protected:
                 ASSERT_NE(interpreter.step(), ExecResult::Continue)
                     << "the access must fault; the case is wrong";
             }
-            (void)jit->execute(*native, state);
+            (void)test::execute_like_dispatcher(*jit, *native, state);
             ASSERT_TRUE(state.pending_raise.active);
             EXPECT_EQ(state.pending_raise.code, 0xC0000005u);
             ASSERT_GE(state.pending_raise.num_args, 2u);

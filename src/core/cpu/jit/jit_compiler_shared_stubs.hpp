@@ -21,12 +21,18 @@
     // the record. The first take emits the eager stub -- the same words,
     // variants included -- into its chunk's far-branch island, publishes it
     // as an interval of the owning instruction, and CASes the slot to
-    // `B stub` (the lean variant for a JIT-view lean site). Enabled only by
+    // `B stub`. Enabled only by
     // VITREO_JIT_COLD_LAZY=1.
     static constexpr u32 kColdLazyRecordWords = ColdLazyRecord::kWords;
 public:
     /// Whether this process emits lazy cold memory stubs.
     [[nodiscard]] static bool cold_lazy_enabled() noexcept;
+    /// Translation-image emission on the calling thread
+    /// (translation_image.hpp): compiles bypass the memo, the claims and
+    /// the translation store, emit eager cold paths, no tier or residency
+    /// counters, and stop before finalize_code with the emission captured.
+    static void set_image_emit_thread(bool on) noexcept;
+    [[nodiscard]] static bool image_emit_thread() noexcept;
     /// TEST-ONLY: force lazy emission on (1) or off (0); -1 = environment.
     static void set_cold_lazy_for_test(int value) noexcept;
 private:
@@ -63,6 +69,14 @@ private:
     static void note_cold_eager_rip(GuestAddr rip);
     /// Process-wide: a block [start, start + length) holds such a rip.
     [[nodiscard]] static bool cold_eager_requested(GuestAddr start, u32 length);
+    /// Process-wide: @p rip's lazy site took an ordinary access to a mixed
+    /// host page (jit_cold_lazy.cpp, g_cold_mixed_rips).
+    static void note_cold_mixed_rip(GuestAddr rip);
+    /// Process-wide: a block [start, start + length) holds such a rip.
+    [[nodiscard]] static bool cold_mixed_requested(GuestAddr start, u32 length);
+    /// Every translation of this thread's that holds @p rip is still counting
+    /// towards its tier decision, so the eager layout waits for that compile.
+    [[nodiscard]] bool cold_mixed_take_defers(GuestAddr rip);
     void service_cold_eager_pending();
     /// Emit the eager slow path of the lazy site whose record is @p record
     /// as if placed at @p at; false if it cannot be (a reach, a missing
@@ -137,10 +151,15 @@ private:
     /// block is declined to the interpreter (cold_branch_disp).
     void patch_api_call_b(usize from, usize to);
 
-    /// Body of one shared linked-tail stub: NZCV-kind store, L1 probe on the
-    /// target in REG_SCRATCH0, optional backward-edge hop budget, BR on hit,
+    /// Body of one shared linked-tail stub: L1 probe on the target
+    /// in REG_SCRATCH0, optional backward-edge hop budget, BR on hit,
     /// shared continue-exit on miss.
-    void emit_cont_tail_stub_body(NzcvState carry, bool backward);
+    void emit_cont_tail_stub_body(bool backward);
+    /// Way 1, its copy of the hit path, the miss pads and .fallback of one
+    /// cont-tail stub; the caller has pointed `w0_miss` here already.
+    void emit_cont_tail_miss_side(usize w0_miss, usize hit_pos, usize hit_end,
+                                  usize cbz_l1_pos, usize cbz_cc_pos,
+                                  usize bhs_pos);
 
     /// Process-wide linked-tail probes (JitContext::link_probe). A site sets
     /// X0 = guest target and BLRs one: the probe RETs the target's linked
@@ -171,41 +190,80 @@ private:
 
     /// Process-wide dispatcher tails (JitContext::dispatch_tail) for an x64
     /// linear64 block whose pins are exactly kStdPins64: everything after a
-    /// block's last block-specific word -- NZCV persist, the eight pin
+    /// block's last block-specific word -- the eight pin
     /// stores and the Continue epilogue, or the pin stores before the
     /// process raise exit. Entered by BR from the block's shared exit body.
     enum DispatchTail : u8 {
-        kTailContinueLive = 0,     ///< emit_persist_live_nzcv + epilogue
-        kTailContinueSpilled = 1,  ///< emit_persist_spilled_nzcv + epilogue
+        kTailContinueLive = 0,     ///< pin stores + epilogue
+        kTailContinueSpilled = 1,  ///< the same; no site selects it today
         kTailRaise = 2,            ///< pin stores + JitContext::raise_exit
         /// The in-chain API exit's slot test (any pin layout). Entered with
         /// X30 = .plain; returns to X30 when the target is not an in-chain
         /// export and to X30 + 4 when it is.
         kTailApiTest = 3,
         /// Dispatcher-entry prologue body after the block's own LR push:
-        /// the eight pin loads, X14 and X15 (check map / JIT view). BLR'd.
+        /// the eight pin loads, X14 and X15. BLR'd.
         kEntryCheckMap = 4,
-        kEntryJitView = 5,
         /// Cold-entry counter (jit_compiler_cold_residency.hpp). BLR'd with
         /// X30 at the site's data word; returns past it.
-        kColdCounter = 6,
+        kColdCounter = 5,
         /// IR tier counter (jit_compiler_cold_residency.hpp). BLR'd with
         /// X30 at the site's data word; returns past it.
-        kTierCounter = 7,
+        kTierCounter = 6,
         /// API crossing after site-local NZCV persistence. BR'd; resumes
         /// through X0 from the trampoline or leaves at the linked-hop cap.
-        kApiCrossingCheckMap = 8,
-        kApiCrossingJitView = 9,
-        kDispatchTails = 10,
+        kApiCrossing = 7,
+        kDispatchTails = 8,
     };
-    /// Off under VITREO_JIT_PROLOGUE_LEGACY=1.
+    /// On unless set_shared_exit_stubs_for_test(0).
     [[nodiscard]] static bool shared_prologue_enabled() noexcept;
+public:
+    /// VITREO_JIT_DISPATCH_ENTRY_FRAME (default on): a standard-pin x64
+    /// block with the shared prologue leaves its dispatcher entry to
+    /// execute() and starts at its linked entry (link_code_offset 0).
+    [[nodiscard]] static bool dispatch_entry_frame_enabled() noexcept;
+private:
     /// x64 linear64 block whose pins are exactly kStdPins64.
     [[nodiscard]] bool std_pin_block() const noexcept;
     void emit_api_test_body();
-    void emit_api_crossing_body(usize plain, bool shared, bool jit_view);
+    void emit_api_crossing_body(usize plain, bool shared);
     static constexpr u8 kStdPins64[8] = {23, 24, 25, 26, 12, 13, 27, 28};
-    /// Off under VITREO_JIT_DISPATCH_TAIL_LEGACY=1.
+    /// Homes of guest R8..R15 in an x64 block (0xFF: CpuState). They are
+    /// caller-saved host registers: every call out of emitted code spills and
+    /// reloads them (emit_helper_blr, emit_memory_helper_blr), and a shared
+    /// stub that hand-writes the standard pin set moves them with
+    /// emit_std_high_pins. Guest R8 shares X11 with the NZCV transfer
+    /// temporary (emit_nzcv_tmp_save).
+    ///
+    /// VITREO_JIT_HIGH_PINS=a,b,c,d (guest registers 8..15) chooses which four
+    /// of R8..R15 own the homes X11, X6, X7, X10 (default 8,9,10,11). The
+    /// table is constant-initialized to the default and patched once from
+    /// the switch during static initialization, before any emission; the
+    /// pin-layout id encodes the homes, so code from different choices is
+    /// never linked to or adopted across.
+    struct HighPinTable {
+        u8 v[8];
+        constexpr u8 operator[](usize i) const noexcept { return v[i]; }
+        constexpr operator const u8*() const noexcept { return v; }
+    };
+    static inline HighPinTable kStdHighPins64{{11, 6, 7, 10,
+                                               0xFF, 0xFF, 0xFF, 0xFF}};
+public:
+    static bool apply_high_pins_switch() noexcept;
+private:
+    /// Store (or load) the standard high pins to (from) CpuState. Uses only
+    /// X19, so it is valid in shared emission.
+    void emit_std_high_pins(bool store);
+    /// The same for any eight homes of R8..R15 (@p host, 0xFF: none).
+    void emit_high_pin_moves(bool store, const u8* host);
+    /// X11 is about to carry NZCV to or from memory. In a block where it is
+    /// a guest register's pin, save the pin to CpuState first and reload it
+    /// with emit_nzcv_tmp_restore once the transfer is done. Neither touches
+    /// host flags, and nothing between the two can fault. No-ops in shared
+    /// emission, whose callers order the transfer after the pins are stored.
+    void emit_nzcv_tmp_save();
+    void emit_nzcv_tmp_restore();
+    /// On unless set_shared_exit_stubs_for_test(0).
     [[nodiscard]] static bool shared_dispatch_tail_enabled() noexcept;
     [[nodiscard]] bool dispatch_tail_applies() const noexcept;
     void* materialize_dispatch_tail(u8 kind);

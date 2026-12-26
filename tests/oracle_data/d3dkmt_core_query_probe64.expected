@@ -1,0 +1,67 @@
+# winoracle: Windows 10.0.26200, Intel i9-12900KF; mingw -O0 -static; 2026-11-20
+# run over ssh (no display needed); tools/oracle_probe/d3dkmt_core_query_probe.c
+bits=64
+info d3d10core.dll module=C:\WINDOWS\SYSTEM32\d3d10core.dll
+open d3d10core.dll   hDc=NULL  st=0x00000000 hAdapter=0x00000f0f luid_high=0x00000000 vidpn=0xcccccccc size=24 luid_is_next_allocated=1 next_allocation_follows=1
+open d3d10core.dll   hDc=NULL  bytes(luid_low zeroed)=00000000000000000f0f00000000000000000000cccccccc
+open d3d10core.dll   hDc=bogus st=0x00000000 hAdapter=0x00000f0f luid_high=0x00000000 vidpn=0xcccccccc size=24 luid_is_next_allocated=1 next_allocation_follows=1
+open d3d10core.dll   hDc=bogus bytes(luid_low zeroed)=00003412000000000f0f00000000000000000000cccccccc
+umd d3d10core.dll   version_in=0  st=0xc0000002 version_out=0x00000000 eq_module_path=0 len=0 rest_cc=518 rest_zero=0 beyond_size_written=0 path=
+umd d3d10core.dll   version_in=1  st=0x00000000 version_out=0x00000001 eq_module_path=1 len=33 rest_cc=452 rest_zero=0 beyond_size_written=0 path=C:\WINDOWS\SYSTEM32\d3d10core.dll
+umd d3d10core.dll   version_in=2  st=0xc0000002 version_out=0x00000002 eq_module_path=0 len=0 rest_cc=518 rest_zero=0 beyond_size_written=0 path=
+umd d3d10core.dll   version_in=3  st=0xc0000002 version_out=0x00000003 eq_module_path=0 len=0 rest_cc=518 rest_zero=0 beyond_size_written=0 path=
+umd d3d10core.dll   version_in=99 st=0xc0000002 version_out=0x00000063 eq_module_path=0 len=0 rest_cc=518 rest_zero=0 beyond_size_written=0 path=
+type d3d10core.dll   type=1  size=0    st=0x00000000 written=[4,71]
+type d3d10core.dll   type=1  size=2    st=0x00000000 written=[4,71]
+type d3d10core.dll   type=1  size=4    st=0x00000000 written=[4,71]
+type d3d10core.dll   type=1  size=8    st=0x00000000 written=[4,71]
+type d3d10core.dll   type=1  size=12   st=0x00000000 written=[4,71]
+type d3d10core.dll   type=1  size=524  st=0x00000000 written=[4,71]
+type d3d10core.dll   type=1  size=1024 st=0x00000000 written=[4,71]
+type d3d10core.dll   type=11 size=0    st=0x00000000 written=[0,3] bytes=00000000
+type d3d10core.dll   type=11 size=2    st=0x00000000 written=[0,3] bytes=00000000
+type d3d10core.dll   type=11 size=4    st=0x00000000 written=[0,3] bytes=00000000
+type d3d10core.dll   type=11 size=8    st=0x00000000 written=[0,3] bytes=00000000
+type d3d10core.dll   type=11 size=12   st=0x00000000 written=[0,3] bytes=00000000
+type d3d10core.dll   type=11 size=524  st=0x00000000 written=[0,3] bytes=00000000
+type d3d10core.dll   type=11 size=1024 st=0x00000000 written=[0,3] bytes=00000000
+type d3d10core.dll   type=0xffffffff size=16 st=0x00000000 untouched=1
+close d3d10core.dll   st=0x00000000 bytes=0f0f0000cccccccccccccccccccccccc
+null d3d10core.dll   open(NULL)                         fault=0xc0000005 write=1 address=0x8 exit=0xc0000005
+null d3d10core.dll   query(NULL)                        fault=0xc0000005 write=0 address=0x4 exit=0xc0000005
+null d3d10core.dll   close(NULL)                        exit=0x00000000
+null d3d10core.dll   query type=1 data=NULL size=524    fault=0xc0000005 write=0 address=0x0 exit=0xc0000005
+null d3d10core.dll   query type=11 data=NULL size=4     fault=0xc0000005 write=1 address=0x0 exit=0xc0000005
+null d3d10core.dll   query type=6 data=NULL size=12     exit=0x00000000
+info d3d10_1core.dll module=C:\WINDOWS\SYSTEM32\d3d10_1core.dll
+open d3d10_1core.dll hDc=NULL  st=0x00000000 hAdapter=0x00000f0f luid_high=0x00000000 vidpn=0xcccccccc size=24 luid_is_next_allocated=1 next_allocation_follows=1
+open d3d10_1core.dll hDc=NULL  bytes(luid_low zeroed)=00000000000000000f0f00000000000000000000cccccccc
+open d3d10_1core.dll hDc=bogus st=0x00000000 hAdapter=0x00000f0f luid_high=0x00000000 vidpn=0xcccccccc size=24 luid_is_next_allocated=1 next_allocation_follows=1
+open d3d10_1core.dll hDc=bogus bytes(luid_low zeroed)=00003412000000000f0f00000000000000000000cccccccc
+umd d3d10_1core.dll version_in=0  st=0xc0000002 version_out=0x00000000 eq_module_path=0 len=0 rest_cc=518 rest_zero=0 beyond_size_written=0 path=
+umd d3d10_1core.dll version_in=1  st=0x00000000 version_out=0x00000001 eq_module_path=1 len=35 rest_cc=448 rest_zero=0 beyond_size_written=0 path=C:\WINDOWS\SYSTEM32\d3d10_1core.dll
+umd d3d10_1core.dll version_in=2  st=0xc0000002 version_out=0x00000002 eq_module_path=0 len=0 rest_cc=518 rest_zero=0 beyond_size_written=0 path=
+umd d3d10_1core.dll version_in=3  st=0xc0000002 version_out=0x00000003 eq_module_path=0 len=0 rest_cc=518 rest_zero=0 beyond_size_written=0 path=
+umd d3d10_1core.dll version_in=99 st=0xc0000002 version_out=0x00000063 eq_module_path=0 len=0 rest_cc=518 rest_zero=0 beyond_size_written=0 path=
+type d3d10_1core.dll type=1  size=0    st=0x00000000 written=[4,75]
+type d3d10_1core.dll type=1  size=2    st=0x00000000 written=[4,75]
+type d3d10_1core.dll type=1  size=4    st=0x00000000 written=[4,75]
+type d3d10_1core.dll type=1  size=8    st=0x00000000 written=[4,75]
+type d3d10_1core.dll type=1  size=12   st=0x00000000 written=[4,75]
+type d3d10_1core.dll type=1  size=524  st=0x00000000 written=[4,75]
+type d3d10_1core.dll type=1  size=1024 st=0x00000000 written=[4,75]
+type d3d10_1core.dll type=11 size=0    st=0x00000000 written=[0,3] bytes=00000000
+type d3d10_1core.dll type=11 size=2    st=0x00000000 written=[0,3] bytes=00000000
+type d3d10_1core.dll type=11 size=4    st=0x00000000 written=[0,3] bytes=00000000
+type d3d10_1core.dll type=11 size=8    st=0x00000000 written=[0,3] bytes=00000000
+type d3d10_1core.dll type=11 size=12   st=0x00000000 written=[0,3] bytes=00000000
+type d3d10_1core.dll type=11 size=524  st=0x00000000 written=[0,3] bytes=00000000
+type d3d10_1core.dll type=11 size=1024 st=0x00000000 written=[0,3] bytes=00000000
+type d3d10_1core.dll type=0xffffffff size=16 st=0x00000000 untouched=1
+close d3d10_1core.dll st=0x00000000 bytes=0f0f0000cccccccccccccccccccccccc
+null d3d10_1core.dll open(NULL)                         fault=0xc0000005 write=1 address=0x8 exit=0xc0000005
+null d3d10_1core.dll query(NULL)                        fault=0xc0000005 write=0 address=0x4 exit=0xc0000005
+null d3d10_1core.dll close(NULL)                        exit=0x00000000
+null d3d10_1core.dll query type=1 data=NULL size=524    fault=0xc0000005 write=0 address=0x0 exit=0xc0000005
+null d3d10_1core.dll query type=11 data=NULL size=4     fault=0xc0000005 write=1 address=0x0 exit=0xc0000005
+null d3d10_1core.dll query type=6 data=NULL size=12     exit=0x00000000

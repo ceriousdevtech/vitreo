@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 /// @file proxy.cpp
-/// @brief WinHTTP status callbacks and proxy configuration / resolution.
+/// @brief WinHTTP status callbacks, proxy configuration / resolution and WPAD detection.
 ///
 /// Contract: Learn (WinHttpSetStatusCallback, WinHttpGetProxyForUrl,
 /// WinHttpGetIEProxyConfigForCurrentUser, WinHttpCreateProxyResolver,
-/// WinHttpGetProxyForUrlEx, WinHttpGetProxyResult, WinHttpFreeProxyResult)
+/// WinHttpGetProxyForUrlEx, WinHttpGetProxyResult, WinHttpFreeProxyResult,
+/// WinHttpDetectAutoProxyConfigUrl)
 /// and tools/oracle_probe/http_winhttp_handles_probe.expected (x64) /
 /// .x86.expected, which pin every error code, last-error side effect,
 /// callback, PAC evaluation rule and structure layout used below.
@@ -13,14 +14,16 @@
 #include "http_bridge.hpp"
 #include "url_components.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/core/guest_text.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "core/memory/guest_memory.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <cstring>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline winhttp {
 
 #include "http_auth_constants.inc"
 
@@ -65,36 +68,7 @@ constexpr const char* kProxyResultEntry = "DDDPW";
 // WINHTTP_ASYNC_RESULT: dwResult (DWORD_PTR), dwError.
 constexpr const char* kAsyncResult = "PD";
 
-std::u16string read_units(Marshaler& m, GuestAddr address) {
-    std::u16string out;
-    for (GuestAddr a = address; a != 0 && out.size() < (1u << 20); a += 2) {
-        const u16 c = m.read_u16(a).value_or(0);
-        if (c == 0) break;
-        out.push_back(c);
-    }
-    return out;
-}
-
-std::u16string utf8_to_units(const std::string& text) {
-    std::u16string out;
-    for (usize i = 0; i < text.size();) {
-        const u8 c = static_cast<u8>(text[i]);
-        u32 cp = c;
-        usize n = 1;
-        if (c >= 0xF0 && i + 3 < text.size()) { cp = ((c & 7u) << 18) | ((text[i + 1] & 0x3Fu) << 12) | ((text[i + 2] & 0x3Fu) << 6) | (text[i + 3] & 0x3Fu); n = 4; }
-        else if (c >= 0xE0 && i + 2 < text.size()) { cp = ((c & 0xFu) << 12) | ((text[i + 1] & 0x3Fu) << 6) | (text[i + 2] & 0x3Fu); n = 3; }
-        else if (c >= 0xC0 && i + 1 < text.size()) { cp = ((c & 0x1Fu) << 6) | (text[i + 1] & 0x3Fu); n = 2; }
-        if (cp >= 0x10000) {
-            cp -= 0x10000;
-            out.push_back(static_cast<char16_t>(0xD800 + (cp >> 10)));
-            out.push_back(static_cast<char16_t>(0xDC00 + (cp & 0x3FF)));
-        } else {
-            out.push_back(static_cast<char16_t>(cp));
-        }
-        i += n;
-    }
-    return out;
-}
+constexpr guest_text::U16zLimits kUrlText{1u << 20, guest_text::OnFault::Truncate, guest_text::OnCap::Truncate};
 
 struct ProxyRequest {
     u32 error = 0;       ///< synchronous validation failure (0 = ok)
@@ -118,7 +92,7 @@ ProxyRequest build_proxy_request(Marshaler& m, GuestAddr url, GuestAddr options)
         r.error = error_codes::ERROR_INVALID_PARAMETER;
         return r;
     }
-    if (const u32 error = urlcrack::proxy_script_arguments(read_units(m, url), r.query.script_url,
+    if (const u32 error = urlcrack::proxy_script_arguments(guest_text::read_u16z(m.memory(), url, kUrlText).value_or(u""), r.query.script_url,
                                                            r.query.script_host)) {
         r.error = error;
         return r;
@@ -223,7 +197,7 @@ void WinHttpManager::win_http_get_ie_proxy_config(Marshaler& m) {
     const std::string* texts[3] = {&system.auto_config_url, &system.proxy, &system.bypass};
     for (int i = 0; i < 3; ++i) {
         if (texts[i]->empty()) continue;
-        const std::u16string units = utf8_to_units(*texts[i]);
+        const std::u16string units = utf8_to_utf16_lossy(*texts[i]);
         strings[i] = m_guest_alloc ? m_guest_alloc((units.size() + 1) * 2) : 0;
         if (strings[i] == 0) {
             for (int k = 0; k < i; ++k)
@@ -292,7 +266,7 @@ void WinHttpManager::win_http_get_proxy_for_url(Marshaler& m) {
     if (list.empty()) {
         write_info(http_contract::WINHTTP_ACCESS_TYPE_NO_PROXY, 0);
     } else {
-        const std::u16string units = utf8_to_units(list);
+        const std::u16string units = utf8_to_utf16_lossy(list);
         const GuestAddr text = m_guest_alloc ? m_guest_alloc((units.size() + 1) * 2) : 0;
         if (text == 0) {
             write_info(0, 0);
@@ -462,7 +436,7 @@ void WinHttpManager::win_http_get_proxy_result(Marshaler& m) {
     u64 size = static_cast<u64>(entries.size()) * entry.size;
     std::vector<std::u16string> hosts;
     for (const auto& e : entries) {
-        hosts.push_back(e.proxy ? utf8_to_units(e.host) : std::u16string());
+        hosts.push_back(e.proxy ? utf8_to_utf16_lossy(e.host) : std::u16string());
         if (e.proxy) size += (hosts.back().size() + 1) * 2;
     }
     GuestAddr block = 0;
@@ -504,4 +478,36 @@ void WinHttpManager::win_http_free_proxy_result(Marshaler& m) {
     (void)m.write_ptr(result + l.offset[1], 0);
 }
 
-} // namespace vitreo::winapi
+void WinHttpManager::win_http_detect_auto_proxy_config_url(Marshaler& m) {
+    // BOOL WinHttpDetectAutoProxyConfigUrl(DWORD dwAutoDetectFlags,
+    //     LPWSTR *ppwstrAutoConfigUrl)
+    // WPAD discovery (DHCP option 252, DNS "wpad"); the URL is GlobalAlloc'd.
+    const u32 flags = m.arg32(0);
+    const GuestAddr out = m.arg_ptr(1);
+    const u32 valid = http_contract::WINHTTP_AUTO_DETECT_TYPE_DHCP | http_contract::WINHTTP_AUTO_DETECT_TYPE_DNS_A;
+    if (out == 0 || flags == 0 || (flags & ~valid) != 0) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0);
+        return;
+    }
+    const auto urls = discover_wpad_urls((flags & http_contract::WINHTTP_AUTO_DETECT_TYPE_DHCP) != 0,
+                                         (flags & http_contract::WINHTTP_AUTO_DETECT_TYPE_DNS_A) != 0);
+    if (urls.empty()) {
+        (void)m.write_ptr(out, 0);
+        set_last_error(http_contract::ERROR_WINHTTP_AUTODETECTION_FAILED);
+        m.set_return(0);
+        return;
+    }
+    const std::string& url = urls.front();
+    const GuestAddr text = m_guest_alloc ? m_guest_alloc((url.size() + 1) * 2) : 0;
+    if (text == 0) {
+        set_last_error(error_codes::ERROR_NOT_ENOUGH_MEMORY);
+        m.set_return(0);
+        return;
+    }
+    (void)m.write_wide_string(text, url);
+    (void)m.write_ptr(out, text);
+    m.set_return(1);
+}
+
+} // namespace vitreo::winapi::winhttp

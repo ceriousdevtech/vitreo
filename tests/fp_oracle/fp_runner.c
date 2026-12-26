@@ -49,12 +49,12 @@ static const u32 kFloats[] = {
     0x7FC00000u, /* qNaN  */
     0x7F800001u, /* sNaN  */
     0x4B000000u, /* 2^23  */
-    0x4F000000u, /* 2^31 — just outside INT32 */
-    0xCF000000u, /* -2^31 — exactly INT32_MIN */
+    0x4F000000u, /* 2^31 -- just outside INT32 */
+    0xCF000000u, /* -2^31 -- exactly INT32_MIN */
     0x477FFF00u, /* 65535.0 */
-    0x3F000000u, /* 0.5 — ties for round-to-even */
-    0x3FA00000u, /* 1.25 — ties the other way */
-    0xC0200000u, /* -2.5 — negative tie, separates round modes */
+    0x3F000000u, /* 0.5 -- ties for round-to-even */
+    0x3FA00000u, /* 1.25 -- ties the other way */
+    0xC0200000u, /* -2.5 -- negative tie, separates round modes */
 };
 #define FLOAT_COUNT ((int)(sizeof(kFloats) / sizeof(kFloats[0])))
 
@@ -95,7 +95,7 @@ static void section_sse_arith(void) {
  *
  * COMISS/UCOMISS write ZF, PF and CF and clear OF, SF and AF. The mask keeps
  * all six so that a flag which should have been cleared but was left set is
- * caught too — that is precisely the kind of error that flips a branch.
+ * caught too -- that is precisely the kind of error that flips a branch.
  * ----------------------------------------------------------------------- */
 
 #define EFLAGS_MASK 0x8D5u /* CF | PF | AF | ZF | SF | OF */
@@ -204,7 +204,7 @@ static void set_mxcsr(u32 v) { __asm__ volatile("ldmxcsr %0" : : "m"(v)); }
  * Mask-producing compares and the boolean algebra built on them.
  *
  * COMISS writes EFLAGS and is what a simple `if (a < b)` compiles to. But a
- * JIT emitting straight-line code — Mono's, for instance — leans on CMPSS/
+ * JIT emitting straight-line code -- Mono's, for instance -- leans on CMPSS/
  * CMPPS instead, which produce all-ones/all-zeros masks that are then combined
  * with ANDPS/ORPS/ANDNPS and collected with MOVMSKPS. A wrong predicate or a
  * wrong mask polarity there yields a wrong *decision* while every input value
@@ -252,7 +252,7 @@ static u32 masked_select(u32 a_bits, u32 b_bits) {
     return f2b(r);
 }
 
-/* Packed integer compares — the same decision problem in the integer domain. */
+/* Packed integer compares -- the same decision problem in the integer domain. */
 static u32 pcmpgtd_lane0(u32 a, u32 b) {
     u32 r;
     __asm__ volatile("movd %1, %%xmm0\n\t"
@@ -415,7 +415,7 @@ static void section_x87_arith(void) {
 }
 
 /* FISTP under each rounding mode. This is the classic _ftol path, and a wrong
-   result here corrupts any integer derived from a float — frame counts,
+   result here corrupts any integer derived from a float -- frame counts,
    indices, thresholds. */
 static u32 x87_fistp(u32 bits) {
     float f = b2f(bits);

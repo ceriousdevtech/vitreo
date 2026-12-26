@@ -1,0 +1,7 @@
+#stdout 8
+before
+
+#stderr 35
+echo was unexpected at this time.
+
+#exit 255

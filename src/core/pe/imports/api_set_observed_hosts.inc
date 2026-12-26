@@ -3,8 +3,13 @@
 // Hosts: Vitreo implementation owners, not Windows module identities.
 {"api-ms-win-core-com-l1-1-0.dll", "ole32.dll"},
 {"api-ms-win-core-localregistry-l1-1-0.dll", "kernelbase.dll"},
+{"api-ms-win-core-path-l1-1-0.dll", "kernelbase.dll"},
 {"api-ms-win-core-processthreads-l1-1-0.dll", "kernelbase.dll"},
+{"api-ms-win-core-realtime-l1-1-0.dll", "kernelbase.dll"},
+{"api-ms-win-core-realtime-l1-1-1.dll", "kernelbase.dll"},
+{"api-ms-win-core-realtime-l1-1-2.dll", "kernelbase.dll"},
 {"api-ms-win-core-registry-l1-1-0.dll", "kernelbase.dll"},
+{"api-ms-win-core-synch-l1-2-0.dll", "kernelbase.dll"},
 {"api-ms-win-core-version-l1-1-0.dll", "version.dll"},
 {"api-ms-win-core-version-l1-1-1.dll", "version.dll"},
 {"api-ms-win-security-lsalookup-ansi-l2-1-0.dll", "advapi32.dll"},

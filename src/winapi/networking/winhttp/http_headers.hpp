@@ -12,7 +12,7 @@
 /// COALESCE_WITH_COMMA append ", value" and COALESCE_WITH_SEMICOLON "; value"
 /// to the first header of that name (or add it); REPLACE replaces the first
 /// header of that name in place, removes it when the new value is empty, and
-/// when the name is absent adds it with ADD — WinHTTP fails with
+/// when the name is absent adds it with ADD -- WinHTTP fails with
 /// HEADER_NOT_FOUND without ADD while WinINet adds it anyway. WinINet trims
 /// the value; WinHTTP keeps it as written after the colon.
 
@@ -23,19 +23,11 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "vitreo/case_fold.hpp"
 
 namespace vitreo::winapi::http_headers {
 
 using List = std::vector<std::pair<std::string, std::string>>;
-
-inline bool iequals(const std::string& a, const std::string& b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i)
-        if (std::tolower(static_cast<unsigned char>(a[i])) !=
-            std::tolower(static_cast<unsigned char>(b[i])))
-            return false;
-    return true;
-}
 
 inline std::string trim(const std::string& s) {
     usize b = 0, e = s.size();
@@ -73,7 +65,7 @@ inline std::optional<std::vector<Line>> parse_block(const std::string& block, bo
 
 inline List::iterator find(List& list, const std::string& name) {
     for (auto it = list.begin(); it != list.end(); ++it)
-        if (iequals(it->first, name)) return it;
+        if (ascii_iequals(it->first, name)) return it;
     return list.end();
 }
 

@@ -1,14 +1,18 @@
 /// @file process.cpp
 /// @brief ExitProcess and Process/Thread Info implementation (WIN32-031)
 
+#include "core/pe/loader/teb_setup.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/handle.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/module/module.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/kernel32/kernel32_switches.hpp"
+#include "core/base/diag_switches.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/core/export_table.hpp"
 #include "ipc/hwnd_registry.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "ipc/process_handle.hpp"
@@ -22,9 +26,10 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 namespace {
 std::atomic<u64> g_unhandled_exception_filter{0};
@@ -45,7 +50,7 @@ void set_unhandled_exception_filter_invoker(
 }
 
 // =============================================================================
-// ProcessManager — Process Identity
+// ProcessManager -- Process Identity
 // =============================================================================
 
 u32 ProcessManager::get_current_process() const noexcept {
@@ -71,7 +76,7 @@ std::optional<ipc::ProcessSnapshotEntry> ProcessManager::find_process(
 }
 
 // =============================================================================
-// ProcessManager — Thread Identity
+// ProcessManager -- Thread Identity
 // =============================================================================
 
 u32 ProcessManager::get_current_thread() const noexcept {
@@ -87,7 +92,7 @@ u32 ProcessManager::get_current_thread_id() const noexcept {
 }
 
 // =============================================================================
-// ProcessManager — Debugger Detection
+// ProcessManager -- Debugger Detection
 // =============================================================================
 
 bool ProcessManager::is_debugger_present() const noexcept {
@@ -95,13 +100,41 @@ bool ProcessManager::is_debugger_present() const noexcept {
 }
 
 // =============================================================================
-// ProcessManager — Process Lifetime
+// ProcessManager -- Process Lifetime
 // =============================================================================
+
+bool ProcessManager::begin_process_detach(u32 exit_code) {
+    const u64 request = kDetachActive | exit_code;
+    u64 idle = 0;
+    if (!m_detach_request.compare_exchange_strong(idle, request,
+                                                   std::memory_order_acq_rel)) {
+        return false;
+    }
+    m_detach_tid.store(ThreadManager::get_current_thread_id_static(), std::memory_order_relaxed);
+    if (m_exit_peers) m_exit_peers(exit_code);
+    // A host peer may remain in an API thunk after its guest termination
+    // request. Only the calling guest thread can abort its detach callbacks.
+    u64 started = request;
+    (void)m_detach_request.compare_exchange_strong(started, request | kDetachReady,
+                                                   std::memory_order_release,
+                                                   std::memory_order_relaxed);
+    return true;
+}
+
+std::optional<u32> ProcessManager::pending_detach_exit_code() const noexcept {
+    const u64 request = m_detach_request.load(std::memory_order_acquire);
+    if ((request & kDetachReady) == 0 || has_exited() ||
+        m_detach_tid.load(std::memory_order_relaxed) != ThreadManager::get_current_thread_id_static()) {
+        return std::nullopt;
+    }
+    return static_cast<u32>(request);
+}
 
 void ProcessManager::exit_process(u32 exit_code) noexcept {
     VITREO_TRACE("[process] exit_process(code=%u)\n", exit_code);
-    m_exit_code = exit_code;
+    m_exit_code.store(exit_code, std::memory_order_relaxed);
     const bool first = !m_exited.exchange(true, std::memory_order_acq_rel);
+    m_exited.notify_all();
     // Wake CriticalSection enter_slow waiters on the first ExitProcess so they
     // are not left parked for the rest of teardown (Learn EnterCriticalSection
     // process-exit escape). begin_shutdown is idempotent.
@@ -115,16 +148,18 @@ bool ProcessManager::has_exited() const noexcept {
 }
 
 u32 ProcessManager::exit_code() const noexcept {
-    return m_exit_code;
+    return m_exit_code.load(std::memory_order_relaxed);
 }
 
 void ProcessManager::clear_exit_request() noexcept {
     m_exited = false;
+    m_detach_request = 0;
+    m_detach_tid = 0;
     m_exit_code = 0;
 }
 
 // =============================================================================
-// ProcessManager — Chain-Load
+// ProcessManager -- Chain-Load
 // =============================================================================
 
 void ProcessManager::set_pending_launch(const std::string& host_path,
@@ -157,7 +192,7 @@ std::pair<std::string, std::vector<std::string>> ProcessManager::take_pending_la
 }
 
 // =============================================================================
-// ProcessManager — Startup Info
+// ProcessManager -- Startup Info
 // =============================================================================
 
 GuestStartupInfo& guest_startup_info() noexcept {
@@ -207,6 +242,40 @@ void write_guest_startup_info(GuestMemory& memory, GuestAddr addr, bool is_64bit
     const GuestStartupInfo& si = guest_startup_info();
     const usize base = is_64bit ? 32 : 16;
     put32(0, static_cast<u32>(size));
+    // lpDesktop and lpTitle point at the DesktopInfo and WindowTitle strings
+    // of the process parameters, as on Windows (process_startup_state_probe
+    // "GetStartupInfoW": the title of a process started without one is its
+    // image path, and the desktop is a string even when empty).
+    {
+        const GuestAddr peb = pe::primary_peb_address();
+        const GuestAddr params = static_cast<GuestAddr>(
+            is_64bit ? memory.read_u64(peb + 0x20).value_or(0)
+                     : memory.read_u32(peb + 0x10).value_or(0));
+        if (params != 0) {
+            const auto buffer_of = [&](GuestAddr field) -> u64 {
+                return is_64bit ? memory.read_u64(field + 8).value_or(0)
+                                : memory.read_u32(field + 4).value_or(0);
+            };
+            const u64 desktop = buffer_of(params + (is_64bit ? 0xC0u : 0x78u));
+            // cbReserved2 / lpReserved2 are RuntimeData's Length and Buffer
+            // (crt_inherit_probe: lpReserved2 == RuntimeData.Buffer, NULL
+            // when the creator passed no block).
+            const GuestAddr runtime_data = params + (is_64bit ? 0xE0u : 0x88u);
+            const u16 runtime_length = memory.read_u16(runtime_data).value_or(0);
+            const u64 runtime_buffer = runtime_length != 0 ? buffer_of(runtime_data) : 0;
+            std::memcpy(bytes + (is_64bit ? 66 : 50), &runtime_length, 2);
+            if (is_64bit) std::memcpy(bytes + 72, &runtime_buffer, 8);
+            else put32(52, static_cast<u32>(runtime_buffer));
+            const u64 title = buffer_of(params + (is_64bit ? 0xB0u : 0x70u));
+            if (is_64bit) {
+                std::memcpy(bytes + 16, &desktop, 8);
+                std::memcpy(bytes + 24, &title, 8);
+            } else {
+                put32(8, static_cast<u32>(desktop));
+                put32(12, static_cast<u32>(title));
+            }
+        }
+    }
     put32(base + 0, si.x);
     put32(base + 4, si.y);
     put32(base + 8, si.x_size);
@@ -279,7 +348,7 @@ void log_self_termination_chain(Marshaler& m, const ModuleManager* modules,
     // is only wired into the JIT/interpreter run loop), so this chain is the
     // only account of a clean self-termination available there.
     const bool verbose = std::getenv("VITREO_TRACE") != nullptr ||
-                         std::getenv("VITREO_DUMP_ON_EXIT") != nullptr;
+                         switches::diag::dump_on_exit.read_now();
 
     // Enough slots to cross the several small frames a fatal path typically
     // adds between the decision and the terminating call.
@@ -344,7 +413,7 @@ void impl_ExitProcess(Marshaler& m, ProcessManager& pm) {
     auto code = static_cast<u32>(m.arg(0));
     // Log the caller's return address (top of stack on thunk entry) so the
     // module+offset that decided to terminate can be identified. Read it at the
-    // guest's pointer width — a u64 read on a 32-bit guest splices the first
+    // guest's pointer width -- a u64 read on a 32-bit guest splices the first
     // stack argument into the high half and prints a bogus address.
     u64 caller = 0;
     if (m.has_cpu()) {
@@ -368,12 +437,15 @@ void impl_ExitProcess(Marshaler& m, ProcessManager& pm) {
     vitreo::diagnostics::dump_hostcalls("ExitProcess");
     ipc::ipc_log("ExitProcess(code=0x%x) caller_ret=0x%llx",
                  code, static_cast<unsigned long long>(caller));
+    // Learn ExitProcess steps 1–2: stop peers and signal their thread objects
+    // while the caller and process are still live for DLL_PROCESS_DETACH.
+    if (!pm.begin_process_detach(code)) return;
     // Learn ExitProcess step 3: DLL_PROCESS_DETACH for every loaded DLL
     // before the process actually terminates.
     if (ModuleManager* modules = pm.module_manager()) {
-        modules->notify_process_detach();
+        modules->notify_process_detach([&pm] { return pm.has_exited(); });
     }
-    pm.exit_process(code);
+    if (!pm.has_exited()) pm.exit_process(code);
 }
 
 void impl_GetCurrentProcess(Marshaler& m, ProcessManager& pm) {
@@ -425,170 +497,123 @@ void impl_GetStartupInfoW(Marshaler& m, ProcessManager& pm) {
 // Export Registration
 // =============================================================================
 
+namespace {
+
+// VOID RaiseFailFastException(PEXCEPTION_RECORD pExceptionRecord,
+//                              PCONTEXT pContextRecord, DWORD dwFlags)
+//
+// Learn: https://learn.microsoft.com/en-us/windows/win32/api/errhandlingapi/nf-errhandlingapi-raisefailfastexception
+// Raises STATUS_FAIL_FAST_EXCEPTION and "bypasses all exception handlers":
+// the process dies here. The UCRT fail-fast path calls it, and the
+// compiler emits an `int 3` after the call -- so a handler that returns
+// leaves the guest spinning on a breakpoint.
+void kernel32_RaiseFailFastException(Marshaler& m, ProcessManager& pm) {
+    const GuestAddr record = m.arg_ptr(0);
+    const auto flags = static_cast<u32>(m.arg(2));
+    u32 code = 0xC0000409u;   // STATUS_FAIL_FAST_EXCEPTION
+    u32 address = 0;
+    if (record != 0) {
+        // EXCEPTION_RECORD: code, flags, next, address, ...
+        code = m.read_u32(record).value_or(code);
+        const auto ptr_size = m.cpu_is_64bit() ? 8u : 4u;
+        address = static_cast<u32>(
+            m.read_ptr(record + 8 + ptr_size).value_or(0));
+    }
+    std::fprintf(stderr,
+        "[process] RaiseFailFastException code=0x%08x address=0x%08x "
+        "flags=0x%x — terminating guest\n", code, address, flags);
+    std::fflush(stderr);
+    log_self_termination_chain(m, pm.module_manager(),
+                               "RaiseFailFastException");
+    // With VITREO_HOSTCALL_RING set, show the calls that led to the
+    // fail-fast (no-op otherwise).
+    vitreo::diagnostics::dump_hostcalls("RaiseFailFastException");
+    pm.exit_process(code);
+}
+
+// FatalAppExitA/W -- display message (logged) and terminate. MS Learn:
+// does not return. uAction is reserved (must be 0).
+void kernel32_FatalAppExitA(Marshaler& m, ProcessManager& pm) {
+    (void)m.arg(0);
+    GuestAddr msg = m.arg_ptr(1);
+    std::string text;
+    if (msg != 0) {
+        auto s = m.read_ansi_string(msg, 1024);
+        if (s.is_ok()) text = s.value();
+    }
+    std::fprintf(stderr, "[process] FatalAppExitA: '%s'\n",
+                 text.c_str());
+    VITREO_TRACE("[process] FatalAppExitA: '%s'\n", text.c_str());
+    pm.exit_process(1);
+}
+
+void kernel32_FatalAppExitW(Marshaler& m, ProcessManager& pm) {
+    (void)m.arg(0);
+    GuestAddr msg = m.arg_ptr(1);
+    std::string text;
+    if (msg != 0) {
+        auto s = m.read_wide_string(msg, 1024);
+        if (s.is_ok()) text = s.value();
+    }
+    std::fprintf(stderr, "[process] FatalAppExitW: '%s'\n",
+                 text.c_str());
+    VITREO_TRACE("[process] FatalAppExitW: '%s'\n", text.c_str());
+    pm.exit_process(1);
+}
+
+
+// UnhandledExceptionFilter (1 arg, stdcall_bytes=4)
+// Learn: calls the filter installed by SetUnhandledExceptionFilter (when
+// the process is not being debugged) and returns that filter's disposition.
+// With no filter, Windows displays an error box and returns
+// EXCEPTION_EXECUTE_HANDLER (1). Vitreo has no debugger, so always invoke.
+void kernel32_UnhandledExceptionFilter(Marshaler& m) {
+    const GuestAddr exception_pointers =
+        static_cast<GuestAddr>(m.arg(0));
+    const u64 filter = unhandled_exception_filter_guest();
+    if (filter == 0 || !g_unhandled_exception_filter_invoker) {
+        m.set_return(1); // EXCEPTION_EXECUTE_HANDLER
+        return;
+    }
+    const u64 disposition = g_unhandled_exception_filter_invoker(
+        static_cast<GuestAddr>(filter), exception_pointers,
+        m.cpu_is_64bit());
+    m.set_return(disposition);
+}
+
+// SetUnhandledExceptionFilter (1 arg, stdcall_bytes=4)
+// Returns the previous top-level exception filter (or NULL if none).
+// The stored pointer is dispatched after frame SEH ContinueSearch.
+void kernel32_SetUnhandledExceptionFilter(Marshaler& m) {
+    m.set_return(set_unhandled_exception_filter_guest(m.arg(0)));
+}
+
+// Statement order of the former make_process_exports pushes: thunk addresses
+// follow it.
+constexpr ExportRow<ProcessManager> kProcessExports[] = {
+    row<ProcessManager, impl_ExitProcess>("ExitProcess", 1, 4),
+    row<ProcessManager, kernel32_RaiseFailFastException>(
+        "RaiseFailFastException", 0, 12),
+    row<ProcessManager, kernel32_FatalAppExitA>("FatalAppExitA", 0, 8),
+    row<ProcessManager, kernel32_FatalAppExitW>("FatalAppExitW", 0, 8),
+    row<ProcessManager, impl_GetCurrentProcess>("GetCurrentProcess", 2, 0),
+    row<ProcessManager, impl_GetCurrentProcessId>("GetCurrentProcessId", 3, 0),
+    row<ProcessManager, impl_GetCurrentThread>("GetCurrentThread", 4, 0),
+    row<ProcessManager, impl_GetCurrentThreadId>("GetCurrentThreadId", 5, 0),
+    row<ProcessManager, impl_IsDebuggerPresent>("IsDebuggerPresent", 6, 0),
+    row<ProcessManager, impl_GetStartupInfoW>("GetStartupInfoW", 7, 4),
+    row<ProcessManager, kernel32_UnhandledExceptionFilter>(
+        "UnhandledExceptionFilter", 0, 4),
+    row<ProcessManager, kernel32_SetUnhandledExceptionFilter>(
+        "SetUnhandledExceptionFilter", 0, 4),
+};
+
+}  // namespace
+
 DllExports make_process_exports(ProcessManager& pm, GlobalLocalManager* gl) {
     (void)gl;  // FormatMessage moved to winapi/kernel32/text/format_message.cpp
     DllExports exports;
-
-    // ExitProcess (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "ExitProcess", 1,
-        [&pm](Marshaler& m) { impl_ExitProcess(m, pm); },
-        4
-    });
-
-    // VOID RaiseFailFastException(PEXCEPTION_RECORD pExceptionRecord,
-    //                              PCONTEXT pContextRecord, DWORD dwFlags)
-    //
-    // Learn: https://learn.microsoft.com/en-us/windows/win32/api/errhandlingapi/nf-errhandlingapi-raisefailfastexception
-    // Raises STATUS_FAIL_FAST_EXCEPTION and "bypasses all exception handlers":
-    // the process dies here. The UCRT fail-fast path calls it, and the
-    // compiler emits an `int 3` after the call — so a handler that returns
-    // leaves the guest spinning on a breakpoint.
-    exports.entries.push_back(ExportEntry{
-        "RaiseFailFastException", 0,
-        [&pm](Marshaler& m) {
-            const GuestAddr record = m.arg_ptr(0);
-            const auto flags = static_cast<u32>(m.arg(2));
-            u32 code = 0xC0000409u;   // STATUS_FAIL_FAST_EXCEPTION
-            u32 address = 0;
-            if (record != 0) {
-                // EXCEPTION_RECORD: code, flags, next, address, ...
-                code = m.read_u32(record).value_or(code);
-                const auto ptr_size = m.cpu_is_64bit() ? 8u : 4u;
-                address = static_cast<u32>(
-                    m.read_ptr(record + 8 + ptr_size).value_or(0));
-            }
-            std::fprintf(stderr,
-                "[process] RaiseFailFastException code=0x%08x address=0x%08x "
-                "flags=0x%x — terminating guest\n", code, address, flags);
-            std::fflush(stderr);
-            log_self_termination_chain(m, pm.module_manager(),
-                                       "RaiseFailFastException");
-            pm.exit_process(code);
-        },
-        12
-    });
-
-    // FatalAppExitA/W — display message (logged) and terminate. MS Learn:
-    // does not return. uAction is reserved (must be 0).
-    exports.entries.push_back(ExportEntry{
-        "FatalAppExitA", 0,
-        [&pm](Marshaler& m) {
-            (void)m.arg(0);
-            GuestAddr msg = m.arg_ptr(1);
-            std::string text;
-            if (msg != 0) {
-                auto s = m.read_ansi_string(msg, 1024);
-                if (s.is_ok()) text = s.value();
-            }
-            std::fprintf(stderr, "[process] FatalAppExitA: '%s'\n",
-                         text.c_str());
-            VITREO_TRACE("[process] FatalAppExitA: '%s'\n", text.c_str());
-            pm.exit_process(1);
-        },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "FatalAppExitW", 0,
-        [&pm](Marshaler& m) {
-            (void)m.arg(0);
-            GuestAddr msg = m.arg_ptr(1);
-            std::string text;
-            if (msg != 0) {
-                auto s = m.read_wide_string(msg, 1024);
-                if (s.is_ok()) text = s.value();
-            }
-            std::fprintf(stderr, "[process] FatalAppExitW: '%s'\n",
-                         text.c_str());
-            VITREO_TRACE("[process] FatalAppExitW: '%s'\n", text.c_str());
-            pm.exit_process(1);
-        },
-        8
-    });
-
-    // GetCurrentProcess (0 args, stdcall_bytes=0)
-    exports.entries.push_back(ExportEntry{
-        "GetCurrentProcess", 2,
-        [&pm](Marshaler& m) { impl_GetCurrentProcess(m, pm); },
-        0
-    });
-
-    // GetCurrentProcessId (0 args, stdcall_bytes=0)
-    exports.entries.push_back(ExportEntry{
-        "GetCurrentProcessId", 3,
-        [&pm](Marshaler& m) { impl_GetCurrentProcessId(m, pm); },
-        0
-    });
-
-    // GetCurrentThread (0 args, stdcall_bytes=0)
-    exports.entries.push_back(ExportEntry{
-        "GetCurrentThread", 4,
-        [&pm](Marshaler& m) { impl_GetCurrentThread(m, pm); },
-        0
-    });
-
-    // GetCurrentThreadId (0 args, stdcall_bytes=0)
-    exports.entries.push_back(ExportEntry{
-        "GetCurrentThreadId", 5,
-        [&pm](Marshaler& m) { impl_GetCurrentThreadId(m, pm); },
-        0
-    });
-
-    // IsDebuggerPresent (0 args, stdcall_bytes=0)
-    exports.entries.push_back(ExportEntry{
-        "IsDebuggerPresent", 6,
-        [&pm](Marshaler& m) { impl_IsDebuggerPresent(m, pm); },
-        0
-    });
-
-    // GetStartupInfoW (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GetStartupInfoW", 7,
-        [&pm](Marshaler& m) { impl_GetStartupInfoW(m, pm); },
-        4
-    });
-
-    // SetThreadUILanguage (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "SetThreadUILanguage", 0,
-        [](Marshaler& m) { m.set_return(m.arg(0)); },
-        4
-    });
-
-    // UnhandledExceptionFilter (1 arg, stdcall_bytes=4)
-    // Learn: calls the filter installed by SetUnhandledExceptionFilter (when
-    // the process is not being debugged) and returns that filter's disposition.
-    // With no filter, Windows displays an error box and returns
-    // EXCEPTION_EXECUTE_HANDLER (1). Vitreo has no debugger, so always invoke.
-    exports.entries.push_back(ExportEntry{
-        "UnhandledExceptionFilter", 0,
-        [](Marshaler& m) {
-            const GuestAddr exception_pointers =
-                static_cast<GuestAddr>(m.arg(0));
-            const u64 filter = unhandled_exception_filter_guest();
-            if (filter == 0 || !g_unhandled_exception_filter_invoker) {
-                m.set_return(1); // EXCEPTION_EXECUTE_HANDLER
-                return;
-            }
-            const u64 disposition = g_unhandled_exception_filter_invoker(
-                static_cast<GuestAddr>(filter), exception_pointers,
-                m.cpu_is_64bit());
-            m.set_return(disposition);
-        },
-        4
-    });
-
-    // SetUnhandledExceptionFilter (1 arg, stdcall_bytes=4)
-    // Returns the previous top-level exception filter (or NULL if none).
-    // The stored pointer is dispatched after frame SEH ContinueSearch.
-    exports.entries.push_back(ExportEntry{
-        "SetUnhandledExceptionFilter", 0,
-        [](Marshaler& m) {
-            m.set_return(set_unhandled_exception_filter_guest(m.arg(0)));
-        },
-        4
-    });
-
+    append_rows(exports, kProcessExports, pm);
     return exports;
 }
 
@@ -610,7 +635,7 @@ static void impl_OpenProcess(Marshaler& m, ProcessManager& pm, HandleTable& ht) 
 
     // Windows keeps a process object openable by PID until all handles are
     // closed. Vitreo's capsule snapshot drops dead host PIDs immediately, but
-    // CreateProcess parents still track them via the process reaper — allow
+    // CreateProcess parents still track them via the process reaper -- allow
     // OpenProcess to reopen those exited peers. Live peers still come from
     // the capsule snapshot.
     // PID 4 is the Windows System process: EnumProcesses always lists it, and
@@ -719,7 +744,7 @@ static u32 terminate_process_status(Marshaler& m, ProcessManager& pm,
             static_cast<unsigned long long>(caller_stack[6]),
             static_cast<unsigned long long>(caller_stack[7]));
     }
-    if (std::getenv("VITREO_PROCESS_TERMINATION_TRACE") != nullptr) {
+    if (switches::kernel32::process_termination_trace.read_now()) {
         std::fprintf(
             stderr,
             "[process-termination] handle=0x%x code=%u caller=0x%llx "
@@ -743,6 +768,8 @@ static u32 terminate_process_status(Marshaler& m, ProcessManager& pm,
                      static_cast<unsigned long long>(caller_ret));
         log_self_termination_chain(m, pm.module_manager(), api);
         vitreo::diagnostics::dump_hostcalls("TerminateProcess(self)");
+        // TerminateProcess stops peer threads without running DLL detach.
+        (void)pm.begin_process_detach(exit_code);
         pm.exit_process(exit_code);
         return nt_status::STATUS_SUCCESS;
     }
@@ -775,6 +802,7 @@ static u32 terminate_process_status(Marshaler& m, ProcessManager& pm,
                      static_cast<unsigned long long>(caller_ret));
         log_self_termination_chain(m, pm.module_manager(), api);
         vitreo::diagnostics::dump_hostcalls("TerminateProcess(self-handle)");
+        (void)pm.begin_process_detach(exit_code);
         pm.exit_process(exit_code);
         return nt_status::STATUS_SUCCESS;
     }
@@ -829,35 +857,54 @@ static void impl_NtTerminateProcess(Marshaler& m, ProcessManager& pm,
                                           "NtTerminateProcess"));
 }
 
+namespace {
+
+// What the process-handle exports reach: the two managers their lambdas
+// captured by reference (both outlive the registry).
+struct ProcessHandleCtx {
+    ProcessManager& pm;
+    HandleTable& ht;
+};
+
+void kernel32_OpenProcess(Marshaler& m, ProcessHandleCtx& c) {
+    impl_OpenProcess(m, c.pm, c.ht);
+}
+
+void kernel32_TerminateProcess(Marshaler& m, ProcessHandleCtx& c) {
+    impl_TerminateProcess(m, c.pm, c.ht);
+}
+
+void ntdll_NtTerminateProcess(Marshaler& m, ProcessHandleCtx& c) {
+    impl_NtTerminateProcess(m, c.pm, c.ht);
+}
+
+constexpr ExportRow<ProcessHandleCtx> kProcessHandleExports[] = {
+    // OpenProcess (3 args, stdcall_bytes=12)
+    row<ProcessHandleCtx, kernel32_OpenProcess>("OpenProcess", 0, 12),
+    // TerminateProcess (2 args, stdcall_bytes=8)
+    row<ProcessHandleCtx, kernel32_TerminateProcess>("TerminateProcess", 0, 8),
+};
+
+constexpr ExportRow<ProcessHandleCtx> kNtProcessHandleExports[] = {
+    // NTSTATUS NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitStatus)
+    row<ProcessHandleCtx, ntdll_NtTerminateProcess>("NtTerminateProcess", 0, 8),
+};
+
+}  // namespace
+
 DllExports make_process_handle_exports(ProcessManager& pm, HandleTable& ht) {
     DllExports exports;
-    // OpenProcess (3 args, stdcall_bytes=12)
-    exports.entries.push_back(ExportEntry{
-        "OpenProcess", 0,
-        [&pm, &ht](Marshaler& m) { impl_OpenProcess(m, pm, ht); },
-        12
-    });
-    // TerminateProcess (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "TerminateProcess", 0,
-        [&pm, &ht](Marshaler& m) {
-            impl_TerminateProcess(m, pm, ht);
-        },
-        8
-    });
+    append_rows(exports, kProcessHandleExports,
+                std::make_shared<ProcessHandleCtx>(ProcessHandleCtx{pm, ht}));
     return exports;
 }
 
 DllExports make_nt_process_handle_exports(ProcessManager& pm,
                                           HandleTable& ht) {
     DllExports exports;
-    // NTSTATUS NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitStatus)
-    exports.entries.push_back(ExportEntry{
-        "NtTerminateProcess", 0,
-        [&pm, &ht](Marshaler& m) { impl_NtTerminateProcess(m, pm, ht); },
-        8
-    });
+    append_rows(exports, kNtProcessHandleExports,
+                std::make_shared<ProcessHandleCtx>(ProcessHandleCtx{pm, ht}));
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

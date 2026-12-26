@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo — OPENGL32.dll.
+// Vitreo -- OPENGL32.dll.
 //
 // Every export of Windows' opengl32.dll is registered from the generated
 // gl11_exports.inc. GL 1.1 exports run Vitreo's own GL implementation
@@ -11,15 +11,16 @@
 #include "gl_context.hpp"
 #include "gl_drawable.hpp"
 #include "gl_exports.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/graphics/common/frame_hold.hpp"
 
 #include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gl {
 
 namespace {
 
@@ -46,8 +47,9 @@ void Opengl32Manager::swap_main_plane(u64 hdc) {
     const u64 hwnd = window_of_dc(hdc);
     const std::shared_ptr<gl::GlDrawable> drawable = gl::GlDrawable::for_window(hwnd);
     if (!drawable) return;   // never made current: nothing has been drawn
+    hold_frame_to_limit(hwnd);
     (void)drawable->swap();
-    // Review Focus 2: the drawable follows the client area at the swap, after
+    // The drawable follows the client area at the swap, after
     // the frame drawn at the old size has been presented.
     i32 w = 0, h = 0;
     if (client_size_of_dc(hdc, w, h) && w >= 0 && h >= 0) {
@@ -272,4 +274,4 @@ DllExports create_opengl32_thunks(Opengl32Manager& mgr) {
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::gl

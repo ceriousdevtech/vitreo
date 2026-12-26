@@ -17,7 +17,7 @@ TEST_F(JitParityTest, LeaBaseDisp) {
 }
 
 TEST_F(JitParityTest, LeaBaseIndexScale) {
-    // LEA EAX, [EBX+ECX*4+0x10] — 8D 44 8B 10
+    // LEA EAX, [EBX+ECX*4+0x10] -- 8D 44 8B 10
     check_parity({0x8D, 0x44, 0x8B, 0x10},
         [](CpuState& cpu) {
             cpu.gpr.set32(EBX, 0x1000);
@@ -27,7 +27,7 @@ TEST_F(JitParityTest, LeaBaseIndexScale) {
 }
 
 TEST_F(JitParityTest, LeaRegPlusReg) {
-    // LEA EAX, [EBX+ECX] — 8D 04 0B
+    // LEA EAX, [EBX+ECX] -- 8D 04 0B
     // ModRM 04: mod=00, reg=000(EAX), rm=100(SIB)
     // SIB 0B: scale=00(×1), index=001(ECX), base=011(EBX)
     check_parity({0x8D, 0x04, 0x0B},
@@ -39,7 +39,7 @@ TEST_F(JitParityTest, LeaRegPlusReg) {
 }
 
 TEST_F(JitParityTest, LeaBaseOnlyEcx) {
-    // LEA EAX, [ECX] — 8D 01
+    // LEA EAX, [ECX] -- 8D 01
     check_parity({0x8D, 0x01},
         [](CpuState& cpu) {
             cpu.gpr.set32(ECX, 0x12345678);
@@ -48,7 +48,7 @@ TEST_F(JitParityTest, LeaBaseOnlyEcx) {
 }
 
 TEST_F(JitParityTest, LeaBaseOnlyEbx) {
-    // LEA EAX, [EBX] — 8D 03
+    // LEA EAX, [EBX] -- 8D 03
     check_parity({0x8D, 0x03},
         [](CpuState& cpu) {
             cpu.gpr.set32(EBX, 0x87654321);
@@ -57,7 +57,7 @@ TEST_F(JitParityTest, LeaBaseOnlyEbx) {
 }
 
 TEST_F(JitParityTest, LeaBaseOnlyEspSib) {
-    // LEA EAX, [ESP] — 8D 04 24 (SIB required for ESP base)
+    // LEA EAX, [ESP] -- 8D 04 24 (SIB required for ESP base)
     check_parity({0x8D, 0x04, 0x24},
         [](CpuState& cpu) {
             cpu.gpr.set32(ESP, 0x0012FF00);
@@ -70,7 +70,7 @@ TEST_F(JitParityTest, LeaBaseOnlyEspSib) {
 // ============================================================================
 
 TEST_F(JitParityTest, ImulRegReg) {
-    // IMUL EAX, EBX — 0F AF C3
+    // IMUL EAX, EBX -- 0F AF C3
     check_parity({0x0F, 0xAF, 0xC3},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 7);
@@ -97,7 +97,7 @@ TEST_F(JitParityTest, ImulNegative) {
 }
 
 TEST_F(JitParityTest, Imul16RegRegPreservesUpperHalfAndFlags) {
-    // IMUL AX, BX — 66 0F AF C3. 300 * 300 overflows signed 16 bits, while the
+    // IMUL AX, BX -- 66 0F AF C3. 300 * 300 overflows signed 16 bits, while the
     // upper half of EAX must survive the 16-bit destination write.
     check_parity({0x66, 0x0F, 0xAF, 0xC3},
         [](CpuState& cpu) {
@@ -108,7 +108,7 @@ TEST_F(JitParityTest, Imul16RegRegPreservesUpperHalfAndFlags) {
 
 TEST_F(JitParityTest, Imul16MemorySource) {
     ASSERT_TRUE(m_memory->write_u16(0x2000, 0xFFFD).is_ok()); // -3
-    // IMUL SI, word ptr [0x2000] — 66 0F AF 35 00 20 00 00
+    // IMUL SI, word ptr [0x2000] -- 66 0F AF 35 00 20 00 00
     check_parity({0x66, 0x0F, 0xAF, 0x35, 0x00, 0x20, 0x00, 0x00},
         [](CpuState& cpu) { cpu.gpr.set32(ESI, 0xBEEF0007u); });
 }
@@ -124,7 +124,7 @@ TEST_F(JitParityTest, Imul16ImmediateForms) {
 }
 
 TEST_F(JitParityTest, MulRm8Reg) {
-    // MUL CL — F6 E1. ZF/SF/PF/AF undefined after MUL.
+    // MUL CL -- F6 E1. ZF/SF/PF/AF undefined after MUL.
     check_parity({0xF6, 0xE1},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0xA5A500C8u); // AL=200
@@ -133,7 +133,7 @@ TEST_F(JitParityTest, MulRm8Reg) {
 }
 
 TEST_F(JitParityTest, ImulRm8Reg) {
-    // IMUL CL — F6 E9. CF/OF defined; other flags undefined.
+    // IMUL CL -- F6 E9. CF/OF defined; other flags undefined.
     check_parity({0xF6, 0xE9},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0xBEEF007Fu); // AL=127
@@ -165,7 +165,7 @@ TEST_F(JitParityTest, DivRm8Memory) {
 }
 
 TEST_F(JitParityTest, MulRm16Reg) {
-    // MUL CX — 66 F7 E1. DX:AX := AX * CX; CF/OF defined, others undefined.
+    // MUL CX -- 66 F7 E1. DX:AX := AX * CX; CF/OF defined, others undefined.
     check_parity({0x66, 0xF7, 0xE1},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0xA5A5012Cu); // AX=300
@@ -175,7 +175,7 @@ TEST_F(JitParityTest, MulRm16Reg) {
 }
 
 TEST_F(JitParityTest, ImulRm16Reg) {
-    // IMUL CX — 66 F7 E9. 200 * 200 overflows signed 16-bit product half.
+    // IMUL CX -- 66 F7 E9. 200 * 200 overflows signed 16-bit product half.
     check_parity({0x66, 0xF7, 0xE9},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0xBEEF00C8u); // AX=200
@@ -185,7 +185,7 @@ TEST_F(JitParityTest, ImulRm16Reg) {
 }
 
 TEST_F(JitParityTest, DivRm16Reg) {
-    // DIV CX — 66 F7 F1. DX:AX=1000 / CX=7 → AX=142 rem DX=6
+    // DIV CX -- 66 F7 F1. DX:AX=1000 / CX=7 → AX=142 rem DX=6
     check_parity({0x66, 0xF7, 0xF1},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0xABCD03E8u); // AX=1000
@@ -195,7 +195,7 @@ TEST_F(JitParityTest, DivRm16Reg) {
 }
 
 TEST_F(JitParityTest, IdivRm16Reg) {
-    // IDIV CX — 66 F7 F9. DX:AX=-1000 / CX=7 → AX=-142 rem DX=-6
+    // IDIV CX -- 66 F7 F9. DX:AX=-1000 / CX=7 → AX=-142 rem DX=-6
     check_parity({0x66, 0xF7, 0xF9},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0xABCDFC18u); // AX=-1000
@@ -206,7 +206,7 @@ TEST_F(JitParityTest, IdivRm16Reg) {
 
 TEST_F(JitParityTest, DivRm16Memory) {
     ASSERT_TRUE(m_memory->write_u16(0x2000, 5).is_ok());
-    // div word ptr [0x2000] — 66 F7 35 00 20 00 00
+    // div word ptr [0x2000] -- 66 F7 35 00 20 00 00
     check_parity({0x66, 0xF7, 0x35, 0x00, 0x20, 0x00, 0x00},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0x1234002Fu); // AX=47
@@ -245,7 +245,7 @@ TEST_F(JitParityTest, DivMemSibBaseIndexDisp) {
 }
 
 TEST_F(JitParityTest, IdivMemSibBaseIndexDisp) {
-    // F7 /7 — same addressing form, signed divide.
+    // F7 /7 -- same addressing form, signed divide.
     u8 code[] = { 0xF7, 0x7C, 0xB4, 0x3C };  // idiv dword ptr [esp+esi*4+0x3c]
     auto init = [this](CpuState& cpu) {
         cpu.gpr.set32(ESI, 2);

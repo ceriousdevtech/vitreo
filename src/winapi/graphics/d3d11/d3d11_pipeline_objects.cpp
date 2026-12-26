@@ -5,6 +5,7 @@
 ///        Split out of d3d11_pipeline.cpp as verbatim code motion.
 
 #include "winapi/graphics/d3d11/d3d11.hpp"
+#include "winapi/graphics/d3d11/d3d11_switches.hpp"
 #include "winapi/graphics/d3d11/d3d11_pipeline_internal.hpp"
 #include "winapi/graphics/d3d11/d3d11_state_census.hpp"
 #include "winapi/graphics/d3d11/d3d11_stdcall.hpp"
@@ -48,7 +49,7 @@
 #include <unistd.h>
 #include <mach/mach_time.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 namespace {
 
@@ -58,26 +59,21 @@ namespace {
 /// as fatal, which otherwise makes each missing opcode cost a full launch.
 /// Never on by default: a surveyed shader has no MSL and cannot draw.
 [[nodiscard]] bool shader_survey_mode() {
-    static const bool enabled = [] {
-        const char* value = std::getenv("VITREO_D3D11_SHADER_SURVEY");
-        return value != nullptr && value[0] != '\0' &&
-               std::strcmp(value, "0") != 0;
-    }();
-    return enabled;
+    return switches::d3d11::d3d11_shader_survey.enabled();
 }
 
 } // namespace
 
 D3D11Manager::ShaderTranslation D3D11Manager::translate_shader(
-    const u8* bytecode, usize size, graphics::ShaderStage stage) {
+    const u8* bytecode, usize size, ::vitreo::graphics::ShaderStage stage) {
     ShaderTranslation result{};
-    if (stage == graphics::ShaderStage::Compute) {
+    if (stage == ::vitreo::graphics::ShaderStage::Compute) {
         result.translated = compile_compute_shader_to_msl(
             bytecode, size, result.msl, result.workgroup_size_x,
             result.workgroup_size_y, result.workgroup_size_z, &result.layout);
     } else {
         result.translated = compile_shader_to_msl(
-            bytecode, size, stage == graphics::ShaderStage::Vertex,
+            bytecode, size, stage == ::vitreo::graphics::ShaderStage::Vertex,
             result.msl, false, &result.layout);
     }
     return result;
@@ -92,7 +88,7 @@ GuestAddr D3D11Manager::create_vertex_shader(
     ShaderTranslation local{};
     if (translation == nullptr) {
         local = translate_shader(static_cast<const u8*>(bytecode),
-                                 bytecode_length, graphics::ShaderStage::Vertex);
+                                 bytecode_length, ::vitreo::graphics::ShaderStage::Vertex);
         translation = &local;
     }
     if (!translation->translated && !shader_survey_mode()) {
@@ -108,7 +104,7 @@ GuestAddr D3D11Manager::create_vertex_shader(
     shader.msl_source = std::move(translation->msl);
     shader.binding_layout = translation->layout;
     const auto container =
-        graphics::parse_dxbc(static_cast<const u8*>(bytecode), bytecode_length);
+        ::vitreo::graphics::parse_dxbc(static_cast<const u8*>(bytecode), bytecode_length);
     if (container.valid()) {
         for (const auto& input : container.input_signature) {
             ShaderSignatureElement el{};
@@ -124,7 +120,7 @@ GuestAddr D3D11Manager::create_vertex_shader(
             }
         }
     }
-    if (hidden) shader.public_refs = 0;
+    if (hidden) shader.public_refs.initialize(0);
     // Start the backend compile now, on the creating thread (UE's loaders),
     // with the key the first draw will ask for (execute_draw: entry main0,
     // the shader's math mode, invariant position) instead of on the RHI
@@ -150,7 +146,7 @@ GuestAddr D3D11Manager::create_pixel_shader(
     if (translation == nullptr) {
         local = translate_shader(static_cast<const u8*>(bytecode),
                                  bytecode_length,
-                                 graphics::ShaderStage::Fragment);
+                                 ::vitreo::graphics::ShaderStage::Fragment);
         translation = &local;
     }
     if (!translation->translated && !shader_survey_mode()) {
@@ -166,12 +162,12 @@ GuestAddr D3D11Manager::create_pixel_shader(
     shader.msl_source = std::move(translation->msl);
     shader.binding_layout = translation->layout;
     const auto container =
-        graphics::parse_dxbc(static_cast<const u8*>(bytecode), bytecode_length);
+        ::vitreo::graphics::parse_dxbc(static_cast<const u8*>(bytecode), bytecode_length);
     if (container.valid()) {
         shader.early_depth_uav_writes =
-            graphics::dxbc_forces_early_depth_stencil(container) &&
-            graphics::dxbc_writes_memory(container) &&
-            !graphics::dxbc_pixel_runs_per_sample(container);
+            ::vitreo::graphics::dxbc_forces_early_depth_stencil(container) &&
+            ::vitreo::graphics::dxbc_writes_memory(container) &&
+            !::vitreo::graphics::dxbc_pixel_runs_per_sample(container);
         for (const auto& output : container.output_signature) {
             // oMask is named, not numbered (dxbc_to_spirv.cpp, SV_Coverage);
             // semantic spelling is case-insensitive.
@@ -192,7 +188,7 @@ GuestAddr D3D11Manager::create_pixel_shader(
             }
         }
     }
-    if (hidden) shader.public_refs = 0;
+    if (hidden) shader.public_refs.initialize(0);
     // As create_vertex_shader: the fragment key of the first draw is main0,
     // the shader's math mode, no invariance.
     if (!shader.msl_source.empty()) {
@@ -215,7 +211,7 @@ GuestAddr D3D11Manager::create_compute_shader(
     if (translation == nullptr) {
         local = translate_shader(static_cast<const u8*>(bytecode),
                                  bytecode_length,
-                                 graphics::ShaderStage::Compute);
+                                 ::vitreo::graphics::ShaderStage::Compute);
         translation = &local;
     }
     if (!translation->translated && !shader_survey_mode()) {
@@ -237,7 +233,7 @@ GuestAddr D3D11Manager::create_compute_shader(
     shader.workgroup_size_x = translation->workgroup_size_x;
     shader.workgroup_size_y = translation->workgroup_size_y;
     shader.workgroup_size_z = translation->workgroup_size_z;
-    if (hidden) shader.public_refs = 0;
+    if (hidden) shader.public_refs.initialize(0);
     m_compute_shaders.emplace(address, std::move(shader));
     // The application's creation reference holds the device.
     if (!hidden) acquire_parent(device_owner);
@@ -281,7 +277,7 @@ bool D3D11Manager::fill_buffer_on_gpu(Buffer& buffer, usize begin,
     }
     std::vector<u8> pattern(span);
     replicate_element(pattern.data(), span, element);
-    graphics::BackendBufferDesc desc{};
+    ::vitreo::graphics::BackendBufferDesc desc{};
     desc.byte_width = span;
     auto source = m_backend.create_buffer(desc, pattern.data());
     if (!source || !source->valid()) return false;
@@ -313,14 +309,14 @@ GuestAddr D3D11Manager::create_input_layout(
     // bindable stream this layout has not claimed, starting at stream 1:
     // stream 0 stays the legacy single-stream binding. A slot that finds no
     // free stream stays kNoBackendStream, and a draw with it fails loudly.
-    static_assert(graphics::BACKEND_MAX_VERTEX_BUFFERS ==
+    static_assert(::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS ==
                   d3d11::VERTEX_BUFFER_SLOTS);
     layout.backend_stream.fill(InputLayout::kNoBackendStream);
     layout.stream_slot.fill(InputLayout::kNoBackendStream);
     for (const auto& element : elements) {
         const u32 slot = element.input_slot;
         if (slot < layout.backend_stream.size() &&
-            graphics::vertex_stream_bindable(slot)) {
+            ::vitreo::graphics::vertex_stream_bindable(slot)) {
             layout.backend_stream[slot] = static_cast<u8>(slot);
             layout.stream_slot[slot] = static_cast<u8>(slot);
         }
@@ -331,9 +327,9 @@ GuestAddr D3D11Manager::create_input_layout(
             layout.backend_stream[slot] != InputLayout::kNoBackendStream) {
             continue;
         }
-        for (u32 stream = 1; stream < graphics::BACKEND_MAX_VERTEX_BUFFERS;
+        for (u32 stream = 1; stream < ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS;
              ++stream) {
-            if (!graphics::vertex_stream_bindable(stream)) break;
+            if (!::vitreo::graphics::vertex_stream_bindable(stream)) break;
             if (layout.stream_slot[stream] == InputLayout::kNoBackendStream) {
                 layout.stream_slot[stream] = static_cast<u8>(slot);
                 layout.backend_stream[slot] = static_cast<u8>(stream);
@@ -410,7 +406,7 @@ GuestAddr D3D11Manager::create_sampler_state(
     state.device_owner = device_owner;
     state.desc = desc;
     m_sampler_states.emplace(address, std::move(state));
-    ++m_sampler_set_generation;
+    m_sampler_set_generation.fetch_add(1, std::memory_order_acq_rel);
     // The application's creation reference holds the device.
     acquire_parent(device_owner);
     return address;
@@ -418,18 +414,30 @@ GuestAddr D3D11Manager::create_sampler_state(
 
 u64 D3D11Manager::msl_hash(const std::string& msl, bool shader_owned) {
     if (!shader_owned) return std::hash<std::string>{}(msl);
-    const auto [found, inserted] = m_msl_hashes.try_emplace(&msl, 0);
-    if (inserted) found->second = std::hash<std::string>{}(msl);
-    return found->second;
+    {
+        const d3d11::LeafLock::Guard lock(m_msl_hashes_lock);
+        if (const auto found = m_msl_hashes.find(&msl);
+            found != m_msl_hashes.end()) {
+            return found->second;
+        }
+    }
+    // Hashed outside the lock: the string is the shader's own, immutable
+    // while it lives.
+    const u64 hash = std::hash<std::string>{}(msl);
+    const d3d11::LeafLock::Guard lock(m_msl_hashes_lock);
+    return m_msl_hashes.try_emplace(&msl, hash).first->second;
 }
 
 u32 D3D11Manager::release_vertex_shader(GuestAddr address) {
-    auto it = m_vertex_shaders.find(address);
-    if (it == m_vertex_shaders.end() || it->second.ref_count == 0) return 0;
-    const u32 count = --it->second.ref_count;
+    auto it = m_vertex_shaders.find_live(address);
+    if (it == nullptr) return 0;
+    const std::optional<u32> released =
+        it->ref_count.release_if_held();
+    if (!released) return 0;
+    const u32 count = *released;
     if (count == 0) {
-        ShaderLinkage linkage = std::move(it->second.linkage);
-        m_vertex_shaders.erase(it);
+        ShaderLinkage linkage = std::move(it->linkage);
+        m_vertex_shaders.erase(m_vertex_shaders.key_of(*it));
         forget_msl_hashes();
         free_object(address);
         destroy_specialisations(LinkedStage::Vertex, linkage);
@@ -438,12 +446,15 @@ u32 D3D11Manager::release_vertex_shader(GuestAddr address) {
 }
 
 u32 D3D11Manager::release_pixel_shader(GuestAddr address) {
-    auto it = m_pixel_shaders.find(address);
-    if (it == m_pixel_shaders.end() || it->second.ref_count == 0) return 0;
-    const u32 count = --it->second.ref_count;
+    auto it = m_pixel_shaders.find_live(address);
+    if (it == nullptr) return 0;
+    const std::optional<u32> released =
+        it->ref_count.release_if_held();
+    if (!released) return 0;
+    const u32 count = *released;
     if (count == 0) {
-        ShaderLinkage linkage = std::move(it->second.linkage);
-        m_pixel_shaders.erase(it);
+        ShaderLinkage linkage = std::move(it->linkage);
+        m_pixel_shaders.erase(m_pixel_shaders.key_of(*it));
         forget_msl_hashes();
         free_object(address);
         destroy_specialisations(LinkedStage::Pixel, linkage);
@@ -452,12 +463,15 @@ u32 D3D11Manager::release_pixel_shader(GuestAddr address) {
 }
 
 u32 D3D11Manager::release_compute_shader(GuestAddr address) {
-    auto it = m_compute_shaders.find(address);
-    if (it == m_compute_shaders.end() || it->second.ref_count == 0) return 0;
-    const u32 count = --it->second.ref_count;
+    auto it = m_compute_shaders.find_live(address);
+    if (it == nullptr) return 0;
+    const std::optional<u32> released =
+        it->ref_count.release_if_held();
+    if (!released) return 0;
+    const u32 count = *released;
     if (count == 0) {
-        ShaderLinkage linkage = std::move(it->second.linkage);
-        m_compute_shaders.erase(it);
+        ShaderLinkage linkage = std::move(it->linkage);
+        m_compute_shaders.erase(m_compute_shaders.key_of(*it));
         free_object(address);
         destroy_specialisations(LinkedStage::Compute, linkage);
     }
@@ -465,11 +479,14 @@ u32 D3D11Manager::release_compute_shader(GuestAddr address) {
 }
 
 u32 D3D11Manager::release_input_layout(GuestAddr address) {
-    auto it = m_input_layouts.find(address);
-    if (it == m_input_layouts.end() || it->second.ref_count == 0) return 0;
-    const u32 count = --it->second.ref_count;
+    auto it = m_input_layouts.find_live(address);
+    if (it == nullptr) return 0;
+    const std::optional<u32> released =
+        it->ref_count.release_if_held();
+    if (!released) return 0;
+    const u32 count = *released;
     if (count == 0) {
-        m_input_layouts.erase(it);
+        m_input_layouts.erase(m_input_layouts.key_of(*it));
         free_object(address);
     }
     return count;
@@ -480,59 +497,68 @@ u32 D3D11Manager::release_input_layout(GuestAddr address) {
 // (measured, d3d11_a04_state_objects_probe "blend after-last-release
 // recreate"). The runtime's own default object stays (StatePoolEntry).
 u32 D3D11Manager::release_blend_state(GuestAddr address) {
-    auto it = m_blend_states.find(address);
-    if (it == m_blend_states.end() || it->second.ref_count == 0) return 0;
-    const u32 count = --it->second.ref_count;
-    if (count == 0 && !it->second.pool.runtime_default) {
-        state_pool_erase(STATE_FAMILY_BLEND, it->second.device_owner,
-                         it->second.pool.pool_key);
-        m_blend_states.erase(it);
+    auto it = m_blend_states.find_live(address);
+    if (it == nullptr) return 0;
+    const std::optional<u32> released =
+        it->ref_count.release_if_held();
+    if (!released) return 0;
+    const u32 count = *released;
+    if (count == 0 && !it->pool.runtime_default) {
+        state_pool_erase(STATE_FAMILY_BLEND, it->device_owner,
+                         it->pool.pool_key, address);
+        m_blend_states.erase(m_blend_states.key_of(*it));
         free_object(address);
     }
     return count;
 }
 
 u32 D3D11Manager::release_rasterizer_state(GuestAddr address) {
-    auto it = m_rasterizer_states.find(address);
-    if (it == m_rasterizer_states.end() || it->second.ref_count == 0) return 0;
-    const u32 count = --it->second.ref_count;
-    if (count == 0 && !it->second.pool.runtime_default) {
-        state_pool_erase(STATE_FAMILY_RASTERIZER, it->second.device_owner,
-                         it->second.pool.pool_key);
-        m_rasterizer_states.erase(it);
+    auto it = m_rasterizer_states.find_live(address);
+    if (it == nullptr) return 0;
+    const std::optional<u32> released =
+        it->ref_count.release_if_held();
+    if (!released) return 0;
+    const u32 count = *released;
+    if (count == 0 && !it->pool.runtime_default) {
+        state_pool_erase(STATE_FAMILY_RASTERIZER, it->device_owner,
+                         it->pool.pool_key, address);
+        m_rasterizer_states.erase(m_rasterizer_states.key_of(*it));
         free_object(address);
     }
     return count;
 }
 
 u32 D3D11Manager::release_depth_stencil_state(GuestAddr address) {
-    auto it = m_depth_stencil_states.find(address);
-    if (it == m_depth_stencil_states.end() || it->second.ref_count == 0) {
-        return 0;
-    }
-    const u32 count = --it->second.ref_count;
-    if (count == 0 && !it->second.pool.runtime_default) {
-        state_pool_erase(STATE_FAMILY_DEPTH_STENCIL, it->second.device_owner,
-                         it->second.pool.pool_key);
-        m_depth_stencil_states.erase(it);
+    auto it = m_depth_stencil_states.find_live(address);
+    if (it == nullptr) return 0;
+    const std::optional<u32> released =
+        it->ref_count.release_if_held();
+    if (!released) return 0;
+    const u32 count = *released;
+    if (count == 0 && !it->pool.runtime_default) {
+        state_pool_erase(STATE_FAMILY_DEPTH_STENCIL, it->device_owner,
+                         it->pool.pool_key, address);
+        m_depth_stencil_states.erase(m_depth_stencil_states.key_of(*it));
         free_object(address);
     }
     return count;
 }
 
 u32 D3D11Manager::release_sampler_state(GuestAddr address) {
-    auto it = m_sampler_states.find(address);
-    if (it == m_sampler_states.end() || it->second.ref_count == 0) return 0;
-    const u32 count = --it->second.ref_count;
-    if (count == 0 && !it->second.pool.runtime_default) {
-        state_pool_erase(STATE_FAMILY_SAMPLER, it->second.device_owner,
-                         it->second.pool.pool_key);
-        m_sampler_states.erase(it);
-        ++m_sampler_set_generation;
-        forget_sampler_memo(address);
+    auto it = m_sampler_states.find_live(address);
+    if (it == nullptr) return 0;
+    const std::optional<u32> released =
+        it->ref_count.release_if_held();
+    if (!released) return 0;
+    const u32 count = *released;
+    if (count == 0 && !it->pool.runtime_default) {
+        state_pool_erase(STATE_FAMILY_SAMPLER, it->device_owner,
+                         it->pool.pool_key, address);
+        m_sampler_states.erase(m_sampler_states.key_of(*it));
+        m_sampler_set_generation.fetch_add(1, std::memory_order_acq_rel);
         free_object(address);
     }
     return count;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

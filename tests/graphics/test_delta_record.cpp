@@ -21,6 +21,8 @@
 #include "graphics/metal/metal_device.hpp"
 #include "graphics/metal/metal_submit_queue.hpp"
 
+#include <CoreFoundation/CoreFoundation.h>
+
 #include <algorithm>
 #include <array>
 #include <memory>
@@ -437,6 +439,49 @@ TEST_F(DeltaRecordTest, OffsetOnlyChangesReuseRecordingReferences) {
     }
 }
 
+// Codec-only records need no rasterization: the encoder hash observes the
+// decoded bindings before draw validation. Exercise every stage/slot and
+// offset-only resets with null handles, so no synthetic native pointer exists.
+TEST_F(DeltaRecordTest, DescriptorTableOffsetsSurviveDeltaEncoding) {
+    auto& q = MetalSubmitQueue::instance();
+    q.drain();
+    std::vector<u64> expected, full, delta;
+    const u64 empty = cs_draw_state_hash(CsDraw{});
+    struct ResetSink {
+        ~ResetSink() {
+            MetalSubmitQueue::instance().drain();
+            MetalSubmitQueue::set_encode_hash_sink_for_test(nullptr);
+        }
+    } reset_sink;
+    for (bool packed : {false, true}) {
+        delta_record::force_all_for_test(packed ? delta_record::Force::On
+                                              : delta_record::Force::Off);
+        auto& observed = packed ? delta : full;
+        MetalSubmitQueue::set_encode_hash_sink_for_test(&observed);
+        for (unsigned stage = 0; stage < 3; ++stage) {
+            for (usize slot = 0; slot < BACKEND_MAX_DESCRIPTOR_SETS; ++slot) {
+                CsDraw draw{};
+                auto& offsets = stage == 0 ? draw.vs_descriptor_offsets
+                    : stage == 1 ? draw.ps_descriptor_offsets : draw.os_descriptor_offsets;
+                offsets[slot] = (slot + 1) * 256;
+                const u64 hash = cs_draw_state_hash(draw);
+                EXPECT_NE(hash, empty);
+                if (!packed) expected.push_back(hash);
+                if (packed) {
+                    q.delta_scratch() = std::move(draw);
+                    ASSERT_TRUE(q.record_draw_delta(q.recording_generation(), 0));
+                } else {
+                    q.record_draw(std::move(draw), 0);
+                }
+            }
+        }
+        q.drain();
+        MetalSubmitQueue::set_encode_hash_sink_for_test(nullptr);
+    }
+    EXPECT_EQ(full, expected);
+    EXPECT_EQ(delta, expected);
+}
+
 TEST_F(DeltaRecordTest, ReplacingABufferRetainsItsNewStorage) {
     clear();
     delta_record::force_all_for_test(delta_record::Force::On);
@@ -463,6 +508,61 @@ TEST_F(DeltaRecordTest, ReplacingABufferRetainsItsNewStorage) {
     EXPECT_EQ(after.keyframes - before.keyframes, 1u);
     EXPECT_EQ(after.retains - before.retains, 3u);
     for (const u32 pixel : pixels()) EXPECT_EQ(pixel, 0xFF00FF00u);
+}
+
+// A draw's residency list (what its descriptor tables reach) is owned like
+// its bindings: one reference per handle per recording. A list that changes
+// by one handle takes a reference on that handle alone, and every reference
+// taken is returned once the list is encoded.
+TEST_F(DeltaRecordTest, AResidencyChangeRetainsOnlyItsNewHandles) {
+    auto& q = MetalSubmitQueue::instance();
+    q.drain();
+    delta_record::force_all_for_test(delta_record::Force::On);
+    constexpr u32 kShared = 7;
+    constexpr u32 kDraws = 16;
+    std::vector<std::unique_ptr<MetalBuffer>> buffers;
+    std::vector<void*> handles;
+    for (u32 i = 0; i < kShared + kDraws; ++i) {
+        buffers.push_back(std::make_unique<MetalBuffer>(
+            MetalDevice::instance().native_device(), 64u * 1024u,
+            BufferUsage::Storage));
+        handles.push_back(buffers.back()->handle());
+        ASSERT_NE(handles.back(), nullptr);
+    }
+    std::vector<void*> distinct = handles;
+    std::sort(distinct.begin(), distinct.end());
+    ASSERT_EQ(std::unique(distinct.begin(), distinct.end()), distinct.end());
+    std::vector<CFIndex> counts;
+    for (void* handle : handles) counts.push_back(CFGetRetainCount(handle));
+    struct ResetSink {
+        ~ResetSink() {
+            MetalSubmitQueue::instance().drain();
+            MetalSubmitQueue::set_encode_hash_sink_for_test(nullptr);
+        }
+    } reset_sink;
+    std::vector<u64> expected, observed;
+    (void)q.submit();
+    const auto before = q.delta_counters();
+    MetalSubmitQueue::set_encode_hash_sink_for_test(&observed);
+    for (u32 n = 0; n < kDraws; ++n) {
+        CsDraw& draw = q.delta_scratch();
+        draw.resident.assign(handles.begin(), handles.begin() + kShared);
+        draw.resident.push_back(handles[kShared + n]);
+        draw.resident_read_count = static_cast<u32>(draw.resident.size());
+        expected.push_back(cs_draw_state_hash(draw));
+        ASSERT_TRUE(q.record_draw_delta(q.recording_generation(), 0));
+    }
+    const auto after = q.delta_counters();
+    EXPECT_EQ(after.draws - before.draws, kDraws);
+    EXPECT_EQ(after.keyframes - before.keyframes, 1u);
+    EXPECT_EQ(after.retains - before.retains, kShared + kDraws)
+        << "every handle once for the recording";
+    q.drain();
+    MetalSubmitQueue::set_encode_hash_sink_for_test(nullptr);
+    EXPECT_EQ(observed, expected);
+    for (usize i = 0; i < handles.size(); ++i) {
+        EXPECT_EQ(CFGetRetainCount(handles[i]), counts[i]) << "handle " << i;
+    }
 }
 
 // The same run with pass-continue off records (and the fold drops) every

@@ -5,13 +5,14 @@
 /// addresses are valid guest (x86) addresses rather than host malloc pointers.
 
 #include "global_local.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "core/memory/guest_memory.hpp"
 
 #include <cstring>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // GlobalLocalManager Implementation
@@ -349,7 +350,7 @@ u32 GlobalLocalManager::global_flags(u64 handle, bool local) const {
     return GMEM_INVALID_HANDLE;
 }
 
-// Learn: winbase/nf-winbase-globalhandle — the handle of the object whose
+// Learn: winbase/nf-winbase-globalhandle -- the handle of the object whose
 // data pointer is given; a FIXED block is its own handle.
 u64 GlobalLocalManager::global_handle(u64 pointer) const {
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -417,115 +418,47 @@ static void impl_GlobalHandle(Marshaler& m, GlobalLocalManager& mgr) {
     m.set_return(mgr.global_handle(m.arg(0)));
 }
 
+// The exports that pass the Global/Local choice to a shared implementation.
+static void kernel32_GlobalAlloc(Marshaler& m, GlobalLocalManager& mgr) { impl_GlobalAlloc(m, mgr, false); }
+static void kernel32_GlobalReAlloc(Marshaler& m, GlobalLocalManager& mgr) { impl_GlobalReAlloc(m, mgr, false); }
+static void kernel32_GlobalFlags(Marshaler& m, GlobalLocalManager& mgr) { impl_GlobalFlags(m, mgr, false); }
+static void kernel32_LocalAlloc(Marshaler& m, GlobalLocalManager& mgr) { impl_GlobalAlloc(m, mgr, true); }
+static void kernel32_LocalReAlloc(Marshaler& m, GlobalLocalManager& mgr) { impl_GlobalReAlloc(m, mgr, true); }
+static void kernel32_LocalFlags(Marshaler& m, GlobalLocalManager& mgr) { impl_GlobalFlags(m, mgr, true); }
+
 // =============================================================================
 // Export Table Factory
 // =============================================================================
 
+namespace {
+constexpr ExportRow<GlobalLocalManager> kGlobalLocalExports[] = {
+    // Global* APIs
+    row<GlobalLocalManager, kernel32_GlobalAlloc>("GlobalAlloc", 1, 8),
+    row<GlobalLocalManager, impl_GlobalFree>("GlobalFree", 2, 4),
+    row<GlobalLocalManager, kernel32_GlobalReAlloc>("GlobalReAlloc", 3, 12),
+    row<GlobalLocalManager, impl_GlobalLock>("GlobalLock", 4, 4),
+    row<GlobalLocalManager, impl_GlobalUnlock>("GlobalUnlock", 5, 4),
+    row<GlobalLocalManager, impl_GlobalSize>("GlobalSize", 6, 4),
+    row<GlobalLocalManager, kernel32_GlobalFlags>("GlobalFlags", 7, 4),
+    row<GlobalLocalManager, impl_GlobalHandle>("GlobalHandle", 0, 4),
+
+    // Local* APIs -- same implementation as Global*
+    row<GlobalLocalManager, kernel32_LocalAlloc>("LocalAlloc", 8, 8),
+    row<GlobalLocalManager, impl_GlobalFree>("LocalFree", 9, 4),
+    row<GlobalLocalManager, kernel32_LocalReAlloc>("LocalReAlloc", 10, 12),
+    row<GlobalLocalManager, impl_GlobalLock>("LocalLock", 11, 4),
+    row<GlobalLocalManager, impl_GlobalUnlock>("LocalUnlock", 12, 4),
+    row<GlobalLocalManager, impl_GlobalSize>("LocalSize", 13, 4),
+    row<GlobalLocalManager, kernel32_LocalFlags>("LocalFlags", 14, 4),
+    row<GlobalLocalManager, impl_GlobalHandle>("LocalHandle", 0, 4),
+};
+}  // namespace
+
 DllExports create_global_local_thunks(GlobalLocalManager& mgr) {
     DllExports exports;
     exports.entries.reserve(14);
-
-    // Global* APIs
-    // GlobalAlloc (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "GlobalAlloc", 1,
-        [&mgr](Marshaler& m) { impl_GlobalAlloc(m, mgr, false); },
-        8
-    });
-    // GlobalFree (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GlobalFree", 2,
-        [&mgr](Marshaler& m) { impl_GlobalFree(m, mgr); },
-        4
-    });
-    // GlobalReAlloc (3 args, stdcall_bytes=12)
-    exports.entries.push_back(ExportEntry{
-        "GlobalReAlloc", 3,
-        [&mgr](Marshaler& m) { impl_GlobalReAlloc(m, mgr, false); },
-        12
-    });
-    // GlobalLock (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GlobalLock", 4,
-        [&mgr](Marshaler& m) { impl_GlobalLock(m, mgr); },
-        4
-    });
-    // GlobalUnlock (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GlobalUnlock", 5,
-        [&mgr](Marshaler& m) { impl_GlobalUnlock(m, mgr); },
-        4
-    });
-    // GlobalSize (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GlobalSize", 6,
-        [&mgr](Marshaler& m) { impl_GlobalSize(m, mgr); },
-        4
-    });
-    // GlobalFlags (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GlobalFlags", 7,
-        [&mgr](Marshaler& m) { impl_GlobalFlags(m, mgr, false); },
-        4
-    });
-    // GlobalHandle (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GlobalHandle", 0,
-        [&mgr](Marshaler& m) { impl_GlobalHandle(m, mgr); },
-        4
-    });
-
-    // Local* APIs — same implementation as Global*
-    // LocalAlloc (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "LocalAlloc", 8,
-        [&mgr](Marshaler& m) { impl_GlobalAlloc(m, mgr, true); },
-        8
-    });
-    // LocalFree (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "LocalFree", 9,
-        [&mgr](Marshaler& m) { impl_GlobalFree(m, mgr); },
-        4
-    });
-    // LocalReAlloc (3 args, stdcall_bytes=12)
-    exports.entries.push_back(ExportEntry{
-        "LocalReAlloc", 10,
-        [&mgr](Marshaler& m) { impl_GlobalReAlloc(m, mgr, true); },
-        12
-    });
-    // LocalLock (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "LocalLock", 11,
-        [&mgr](Marshaler& m) { impl_GlobalLock(m, mgr); },
-        4
-    });
-    // LocalUnlock (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "LocalUnlock", 12,
-        [&mgr](Marshaler& m) { impl_GlobalUnlock(m, mgr); },
-        4
-    });
-    // LocalSize (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "LocalSize", 13,
-        [&mgr](Marshaler& m) { impl_GlobalSize(m, mgr); },
-        4
-    });
-    // LocalFlags (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "LocalFlags", 14,
-        [&mgr](Marshaler& m) { impl_GlobalFlags(m, mgr, true); },
-        4
-    });
-    // LocalHandle (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "LocalHandle", 0,
-        [&mgr](Marshaler& m) { impl_GlobalHandle(m, mgr); },
-        4
-    });
-
+    append_rows(exports, kGlobalLocalExports, mgr);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

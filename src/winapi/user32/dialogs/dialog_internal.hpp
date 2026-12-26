@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 /// VITREO_ENABLE_DIAG_LOGS gating. Defined in user32_ext.cpp.
 [[nodiscard]] bool diag_logs_enabled() noexcept;
@@ -31,12 +31,13 @@ namespace vitreo::winapi {
     GuestMemory& memory,
     const windowing::TreeNotify& notify);
 
-/// Marshal a Cocoa tab-control notify marker into a guest NMHDR scratch buffer.
-[[nodiscard]] GuestAddr marshal_modal_tab_notify(
-    GuestMemory& memory, u64 marker, u32 control_id);
-
 /// Narrow a macOS UTF-32 wstring to UTF-8 (wchar_t is 4 bytes on this host).
+/// Stays in root vitreo::winapi: shell32 declares and calls this same function.
+} // namespace vitreo::winapi::user32
+namespace vitreo::winapi {
 [[nodiscard]] std::string wstring_to_utf8(const std::wstring& ws);
+} // namespace vitreo::winapi
+namespace vitreo::winapi::inline user32 {
 
 /// Probe guest memory for a dialog template at `template_addr`.
 [[nodiscard]] bool try_parse_dialog_from_guest_memory(
@@ -44,4 +45,4 @@ namespace vitreo::winapi {
     GuestAddr template_addr,
     windowing::DialogTemplate& out_tmpl);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

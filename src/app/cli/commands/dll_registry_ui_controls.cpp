@@ -2,13 +2,18 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 // DLL registry part: propsys, comctl32, riched20, uxtheme, dwmapi, Media Foundation and dcomp
 
+#include "dll_registry.hpp"
 #include "dll_registry_internal.hpp"
 
+#include "app/cli/app_cli_switches.hpp"
+
+#include "ipc/hwnd_registry.hpp"
 #include "windowing/cocoa/cocoa_bridge.hpp"
 #include "winapi/com/propsys/propsys.hpp"
 #include "winapi/graphics/dcomp/dcomp.hpp"
 #include "winapi/graphics/dwmapi/dwmapi.hpp"
 #include "winapi/user32/windows/nc_metrics.hpp"
+#include "winapi/media/mf_modules.hpp"
 #include "winapi/media/mfplat/mfplat.hpp"
 #include "winapi/media/mfplay/mfplay.hpp"
 #include "winapi/graphics/gdiplus/gdiplus.hpp"
@@ -20,10 +25,15 @@
 #include "winapi/user32/classes/window_class.hpp"
 
 #include <atomic>
+#include <cstdlib>
 #include <cstdio>
 #include <string>
 
 namespace vitreo::cli {
+
+bool ws8_enabled_from_environment() {
+    return switches::app_cli::ws8.read_now();
+}
 
 void register_ui_controls_dlls(RuntimeContext& ctx, bool guest_is_64bit) {
     auto& reg = ctx.thunk_registry;
@@ -47,7 +57,7 @@ void register_ui_controls_dlls(RuntimeContext& ctx, bool guest_is_64bit) {
                     if (out == 0) { m.set_return(0x80070057u); return; }
                     // A PROPVARIANT holding a CLSID needs an allocated copy of
                     // the GUID; without CoTaskMemAlloc ownership modelled here
-                    // the honest answer is a cleared VT_EMPTY and a failure.
+                    // the correct answer is a cleared VT_EMPTY and a failure.
                     (void)m.write_u16(out, 0);
                     m.set_return(0x80004001u);
                 }, 8});
@@ -79,6 +89,8 @@ void register_ui_controls_dlls(RuntimeContext& ctx, bool guest_is_64bit) {
 
     // -- comctl32.dll --
     {
+        // Property sheets call user32 / kernel32 / gdi32 through their exports.
+        ctx.comctl32_mgr.set_thunk_registry(&ctx.thunk_registry);
         auto comctl_exports = winapi::create_comctl32_thunks(ctx.comctl32_mgr,
             [&ctx](winapi::Marshaler& m) { ctx.u32_ext_mgr.impl_TrackMouseEvent(m); },
             [&ctx](winapi::Marshaler& m) { ctx.u32_ext_mgr.impl_SetScrollInfo(m); },
@@ -100,10 +112,64 @@ void register_ui_controls_dlls(RuntimeContext& ctx, bool guest_is_64bit) {
         (void)reg.register_dll("gdiplus.dll", std::move(gdip_exports));
     }
 
-    // -- riched20.dll / RichEd20.dll (EULA / license RichEdit controls) --
+    // -- riched20.dll / riched32.dll: loading them registers RichEdit20W /
+    // RichEdit20A and RICHEDIT, whose windows are user32's rich edit control
+    // (richedit_classes_probe); the last FreeLibrary removes the classes.
     {
-        auto riched_exports = winapi::create_riched20_thunks();
-        (void)reg.register_dll("riched20.dll", std::move(riched_exports));
+        winapi::RichEditModuleServices services;
+        services.control_proc = [&ctx](winapi::Marshaler& m, std::wstring_view base, bool ansi) {
+            ctx.u32_ext_mgr.module_class_proc(m, base, ansi);
+        };
+        services.export_address = [&ctx](const char* dll, const char* name) -> GuestAddr {
+            auto thunk = ctx.thunk_registry.get_thunk_address(dll, name);
+            return thunk.is_ok() ? ctx.thunk_registry.guest_entry(thunk.value()) : 0;
+        };
+        services.register_class = [&ctx, guest_is_64bit](std::wstring_view name, bool unicode, GuestAddr base,
+                                                         GuestAddr wndproc) {
+            winapi::set_module_native_class(name, wndproc);
+            winapi::WindowClassData cls;
+            cls.class_name = std::wstring(name);
+            cls.style = winapi::kRichEditClassStyle;
+            cls.wndproc = wndproc;
+            cls.wnd_extra = guest_is_64bit ? 8 : 4;  // one pointer
+            cls.hinstance = base;
+            cls.hbr_background = winapi::kRichEditClassBrush;
+            cls.unicode = unicode;
+            winapi::ClassError error = winapi::ClassError::None;
+            if (ctx.wclass_mgr.register_class(cls, error) == 0) {
+                std::fprintf(stderr, "[vitreo] riched20: %ls registration failed (%u)\n",
+                             cls.class_name.c_str(), static_cast<unsigned>(error));
+            }
+        };
+        services.unregister_class = [&ctx](std::wstring_view name, GuestAddr base) {
+            winapi::ClassError error = winapi::ClassError::None;
+            if (!ctx.wclass_mgr.unregister_class(std::wstring(name), base, error)) return false;
+            winapi::clear_module_native_class(name);
+            return true;
+        };
+        services.publish_interface_ids = [&ctx](const char* dll) {
+            // riched20 exports the first five interface identifiers of the
+            // msftedit set, at the same ordinals (2, 3, 5, 6, 7).
+            static std::atomic<bool> published{false};
+            if (published.exchange(true)) return;
+            std::vector<winapi::MsfteditInterfaceId> ids;
+            for (const auto& id : winapi::msftedit_interface_ids())
+                if (id.ordinal <= 7) ids.push_back(id);
+            const u64 block = ctx.vmm.virtual_alloc(0, ids.size() * 16, 0x3000, 0x04);
+            if (block == 0) {
+                std::fprintf(stderr, "[vitreo] riched20: cannot allocate the IID_* data exports\n");
+                return;
+            }
+            for (usize i = 0; i < ids.size(); ++i) {
+                const GuestAddr at = static_cast<GuestAddr>(block + i * 16);
+                (void)ctx.u32_ext_mgr.memory().write_bytes(at, reinterpret_cast<const Byte*>(ids[i].guid.data()), 16);
+                ctx.thunk_registry.register_data_export(dll, ids[i].name, at, ids[i].ordinal);
+            }
+            u32 old_protect = 0;
+            (void)ctx.vmm.virtual_protect(block, ids.size() * 16, 0x02, &old_protect);
+        };
+        (void)reg.register_dll("riched20.dll", winapi::create_riched20_thunks(guest_is_64bit, services));
+        (void)reg.register_dll("riched32.dll", winapi::create_riched32_thunks(services));
     }
     // -- Msftedit.dll (Rich Edit 4.1+): loading registers RICHEDIT50W, whose
     // windows are the native Rich Edit control; the last FreeLibrary removes
@@ -111,7 +177,7 @@ void register_ui_controls_dlls(RuntimeContext& ctx, bool guest_is_64bit) {
     {
         winapi::MsfteditServices services;
         services.control_proc = [&ctx](winapi::Marshaler& m, bool ansi) {
-            ctx.u32_ext_mgr.native_control_proc(m, ansi);
+            ctx.u32_ext_mgr.module_class_proc(m, L"RICHEDIT50W", ansi);
         };
         services.export_address = [&ctx](const char* name) -> GuestAddr {
             auto thunk = ctx.thunk_registry.get_thunk_address("msftedit.dll", name);
@@ -167,14 +233,6 @@ void register_ui_controls_dlls(RuntimeContext& ctx, bool guest_is_64bit) {
         (void)reg.register_dll("msftedit.dll",
                                winapi::create_msftedit_thunks(guest_is_64bit, std::move(services)));
     }
-    // -- riched32.dll — Win95-era RichEdit 1.0 host; LoadLibrary target for
-    // Older installers LoadLibrary this (Learn: Rich Edit Controls). Same surface
-    // as riched20 for version probes; class registration is via user32.
-    {
-        auto riched32_exports = winapi::create_riched20_thunks();
-        (void)reg.register_dll("riched32.dll", std::move(riched32_exports));
-    }
-
     // -- uxtheme.dll: Aero's metrics, macOS artwork (AppKit palette) --
     {
         winapi::UxThemeServices ux;
@@ -200,6 +258,19 @@ void register_ui_controls_dlls(RuntimeContext& ctx, bool guest_is_64bit) {
             x += a.x - b.x;
             y += a.y - b.y;
             return true;
+        };
+        ux.apps_use_light_theme = [&ctx]() -> std::optional<u32> {
+            auto key = ctx.registry.open_key(
+                capsule::HKEY_CURRENT_USER,
+                L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", false,
+                capsule::RegView::Native64);
+            if (key.is_err()) return std::nullopt;
+            auto value = ctx.registry.query_value(key.value(), L"AppsUseLightTheme");
+            ctx.registry.close_key(key.value());
+            if (value.is_err()) return std::nullopt;
+            const auto* dword = std::get_if<u32>(&value.value().data);
+            if (value.value().type != capsule::RegType::Dword || dword == nullptr) return std::nullopt;
+            return *dword;
         };
         auto ux_exports = winapi::create_uxtheme_thunks(ux);
         (void)reg.register_dll("uxtheme.dll", std::move(ux_exports));
@@ -232,9 +303,12 @@ void register_ui_controls_dlls(RuntimeContext& ctx, bool guest_is_64bit) {
                 [&ctx](u32 hwnd) {
                     const auto* win = ctx.hwnd_mgr.find(
                         static_cast<windowing::HWND>(hwnd));
-                    if (win == nullptr) return winapi::DwmWindowKind::Invalid;
                     constexpr u32 WS_CHILD = 0x40000000u;
-                    return (win->style & WS_CHILD) != 0
+                    // DWM answers for every window of the desktop.
+                    const auto peer = win == nullptr ? ipc::hwnd_registry_attributes(hwnd)
+                                                     : std::nullopt;
+                    if (win == nullptr && !peer) return winapi::DwmWindowKind::Invalid;
+                    return ((win != nullptr ? win->style : peer->style) & WS_CHILD) != 0
                         ? winapi::DwmWindowKind::Child
                         : winapi::DwmWindowKind::TopLevel;
                 },
@@ -251,7 +325,18 @@ void register_ui_controls_dlls(RuntimeContext& ctx, bool guest_is_64bit) {
                 [&ctx](u32 hwnd, i32* rect) {
                     const auto* win = ctx.hwnd_mgr.find(
                         static_cast<windowing::HWND>(hwnd));
-                    if (win == nullptr) return false;
+                    if (win == nullptr) {
+                        const auto peer = ipc::hwnd_registry_attributes(hwnd);
+                        if (!peer) return false;
+                        const i32 pf = winapi::nc_metrics::frame_thickness(peer->style, 0);
+                        const bool max = (peer->style & windowing::WS::MAXIMIZE) != 0;
+                        const i32 cut = max ? pf : pf > 0 ? pf - 1 : 0;
+                        rect[0] = peer->left + cut;
+                        rect[1] = peer->top + (max ? pf : 0);
+                        rect[2] = peer->right - cut;
+                        rect[3] = peer->bottom - cut;
+                        return true;
+                    }
                     const i32 f = winapi::nc_metrics::frame_thickness(win->style, 0);
                     const i32 inv = f > 0 ? f - 1 : 0;
                     rect[0] = win->rect.left;
@@ -275,6 +360,27 @@ void register_ui_controls_dlls(RuntimeContext& ctx, bool guest_is_64bit) {
                                   kThickFrame = 0x00040000u;
                     return (win->style & kCaption) == kCaption ||
                            (win->style & (kDlgFrame | kThickFrame)) != 0;
+                },
+                // DwmSetIconicThumbnail / LivePreviewBitmap: the bitmap's shape.
+                [&ctx](u64 hbitmap, winapi::DwmBitmapInfo& info) {
+                    constexpr u32 kObjBitmap = 7;  // OBJ_BITMAP (wingdi.h)
+                    const auto h = static_cast<winapi::Handle>(hbitmap);
+                    if (ctx.gdi_mgr.object_type(h) != kObjBitmap) return false;
+                    winapi::GdiManager::BitmapRgbaCopy copy;
+                    if (!ctx.gdi_mgr.copy_bitmap_rgba(h, copy)) return false;
+                    info.dib_section = copy.from_dib;
+                    info.bits_per_pixel = copy.bpp;
+                    info.width = copy.width;
+                    info.height = copy.height;
+                    return true;
+                },
+                [&ctx](u32 hwnd, i32& width, i32& height) {
+                    const auto* win = ctx.hwnd_mgr.find(
+                        static_cast<windowing::HWND>(hwnd));
+                    if (win == nullptr) return false;
+                    width = win->rect.right - win->rect.left;
+                    height = win->rect.bottom - win->rect.top;
+                    return true;
                 }});
         (void)reg.register_dll("dwmapi.dll", std::move(dwm_exports));
     }
@@ -313,20 +419,17 @@ void register_media_foundation_dcomp_dlls(RuntimeContext& ctx) {
                                  const u64* args, usize count) -> u32 {
                 return com.call_guest_slot(m, punk, slot, args, count);
             });
-        (void)reg.register_dll("mfplat.dll",
-                               winapi::create_mfplat_thunks(ctx.mfplat_mgr));
-        (void)reg.register_dll("mfreadwrite.dll", winapi::create_mfreadwrite_thunks());
-        // mf.dll (the Media Session, topology loader and sink factories) is
-        // not a built-in module until the Media Session exists (WS8 M6, the
-        // M7 gate registers it again). Serving it with every factory
-        // refusing let callers that need shlwapi/mf/mfplat/mfplay together
-        // (Unreal's WindowsMoviePlayer) reach MFStartup and assert on its
-        // E_NOTIMPL; with mf.dll missing they leave Media Foundation alone,
-        // as they do on a machine without it. create_mf_thunks() stays for
-        // the unit tests and for M7.
-        (void)reg.register_dll("evr.dll", winapi::create_evr_thunks());
-        (void)reg.register_dll("msmpeg2vdec.dll", winapi::create_msmpeg2vdec_thunks());
-        (void)reg.register_dll("dxva2.dll", winapi::create_dxva2_thunks());
+        // The gate: with VITREO_WS8 unset (or any value but "0") every Media
+        // Foundation module is registered with its whole contract
+        // (mfplat, mf with the Media Session, mfreadwrite, evr, dxva2
+        // and the in-process codec / converter servers); VITREO_WS8=0
+        // registers the tables without it (no mf.dll: callers that need
+        // shlwapi/mf/mfplat/mfplay together then leave Media Foundation
+        // alone). Read once here; install_mfplat_services runs the matching
+        // per-process bring-up.
+        ctx.media_foundation_enabled = ws8_enabled_from_environment();
+        for (auto& mod : winapi::create_media_foundation_modules(ctx.mfplat_mgr, ctx.media_foundation_enabled))
+            (void)reg.register_dll(mod.dll, std::move(mod.exports));
     }
 
     // -- mfplay.dll: the Media Foundation simple player, on the host media

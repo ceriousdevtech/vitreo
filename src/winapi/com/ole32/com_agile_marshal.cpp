@@ -6,10 +6,11 @@
 #include "ole_guid_internal.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "com_core_internal.hpp"
+#include "vitreo/com_iids.hpp"
 
 #include <cstdio>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 // ---------------------------------------------------------------------------
 // ole32 completions: free-threaded marshaler, agile references, PROPVARIANT
@@ -17,9 +18,6 @@ namespace vitreo::winapi {
 // ---------------------------------------------------------------------------
 
 namespace {
-// {00000003-0000-0000-C000-000000000046}
-constexpr Guid IID_IMARSHAL_FTM{0x00000003, 0x0000, 0x0000,
-                                {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
 // CLSID_InProcFreeMarshaler {0000033A-0000-0000-C000-000000000046}
 constexpr Guid CLSID_INPROC_FREE_MARSHALER{0x0000033A, 0x0000, 0x0000,
                                            {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
@@ -36,6 +34,12 @@ u32 ComCoreManager::co_create_free_threaded_marshaler(Marshaler& m) {
     const GuestAddr out = m.arg_ptr(1);
     if (out == 0) return com::E_POINTER;
     (void)m.write_ptr(out, 0);
+    const GuestAddr object = ftm_create_inner(m, outer);
+    if (object == 0) return 0x8007000Eu; // E_OUTOFMEMORY
+    return m.write_ptr(out, object).is_ok() ? com::S_OK : com::E_INVALIDARG;
+}
+
+GuestAddr ComCoreManager::ftm_create_inner(Marshaler& m, GuestAddr outer) {
     // Both objects come from the locked, bounds-checked builtin allocator.
     static constexpr std::string_view kInner[] = {
         "Vitreo_FreeThreadedMarshaler_QueryInterface",
@@ -51,7 +55,7 @@ u32 ComCoreManager::co_create_free_threaded_marshaler(Marshaler& m) {
     };
     const GuestAddr object = allocate_builtin_object(m, kInner);
     const GuestAddr marshal = allocate_builtin_object(m, kMarshal);
-    if (object == 0 || marshal == 0) return 0x8007000Eu; // E_OUTOFMEMORY
+    if (object == 0 || marshal == 0) return 0;
     {
         std::lock_guard lock(m_com_mutex);
         m_ftm_refs[object] = 1;
@@ -59,7 +63,7 @@ u32 ComCoreManager::co_create_free_threaded_marshaler(Marshaler& m) {
         m_ftm_marshal[object] = marshal;
         m_ftm_marshal_owner[marshal] = object;
     }
-    return m.write_ptr(out, object).is_ok() ? com::S_OK : com::E_INVALIDARG;
+    return object;
 }
 
 u32 ComCoreManager::ftm_query_interface(Marshaler& m) {
@@ -81,7 +85,7 @@ u32 ComCoreManager::ftm_query_interface(Marshaler& m) {
             ++found->second;
             return m.write_ptr(out, self).is_ok() ? com::S_OK : com::E_INVALIDARG;
         }
-        if (!guid_equal(iid.value(), IID_IMARSHAL_FTM)) {
+        if (!guid_equal(iid.value(), kIID_IMarshal)) {
             (void)m.write_ptr(out, 0);
             return E_NOINTERFACE;
         }
@@ -148,7 +152,7 @@ u32 ComCoreManager::ftm_marshal_method(Marshaler& m, u32 slot) {
         auto iid = m.read_struct<Guid>(m.arg_ptr(1));
         if (iid.is_err() || m.arg_ptr(2) == 0) return com::E_INVALIDARG;
         if (guid_equal(iid.value(), IID_IUNKNOWN) ||
-            guid_equal(iid.value(), IID_IMARSHAL_FTM)) {
+            guid_equal(iid.value(), kIID_IMarshal)) {
             std::lock_guard lock(m_com_mutex);
             ++m_ftm_refs[inner];
             (void)m.write_ptr(m.arg_ptr(2),
@@ -326,4 +330,4 @@ u32 ComCoreManager::agile_resolve(Marshaler& m) {
                                                     : com::E_INVALIDARG;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

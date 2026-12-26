@@ -108,7 +108,7 @@ TEST(CrtFilesystemGetcwd, ShortBufferSetsErange) {
 
     constexpr GuestAddr buffer = base;
     cpu.gpr.rcx = buffer;
-    cpu.gpr.rdx = 0x20;  // 32 chars — shorter than the Sims Bin path
+    cpu.gpr.rdx = 0x20;  // 32 chars -- shorter than the Sims Bin path
     entry->handler(m);
 
     EXPECT_EQ(cpu.gpr.rax, 0u);

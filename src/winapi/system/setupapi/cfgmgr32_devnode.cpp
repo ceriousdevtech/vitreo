@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace vitreo::winapi::setupapi_internal {
+namespace vitreo::winapi::inline setupapi::setupapi_internal {
 
 namespace {
 
@@ -129,12 +129,12 @@ void cm_get_relative(Marshaler& m, const CfgPtr& state, Relation relation) {
         found = node->parent.empty() ? nullptr : find_node(nodes, node->parent);
     } else if (relation == Relation::Child) {
         for (const auto& other : nodes) {
-            if (iequal(other.parent, node->instance_id)) { found = &other; break; }
+            if (ascii_iequals(other.parent, node->instance_id)) { found = &other; break; }
         }
     } else if (!node->parent.empty()) {
         bool after = false;
         for (const auto& other : nodes) {
-            if (!iequal(other.parent, node->parent)) continue;
+            if (!ascii_iequals(other.parent, node->parent)) continue;
             if (after) { found = &other; break; }
             after = &other == node;
         }
@@ -305,7 +305,7 @@ void cm_change_devnode(Marshaler& m, const CfgPtr& state, bool disable) {
     if ((flags & ~(disable ? CM_DISABLE_BITS : 0u)) != 0) return m.set_return(CR_INVALID_FLAG);
     const auto id = devinst_id(devinst);
     if (!id) return m.set_return(CR_INVALID_DEVNODE);
-    if (iequal(*id, ROOT_INSTANCE_ID)) {
+    if (ascii_iequals(*id, ROOT_INSTANCE_ID)) {
         return m.set_return(disable ? CR_FAILURE : CR_INVALID_DEVNODE);
     }
     const auto nodes = state->nodes();
@@ -317,4 +317,4 @@ void cm_change_devnode(Marshaler& m, const CfgPtr& state, bool disable) {
     m.set_return(CR_ACCESS_DENIED);
 }
 
-} // namespace vitreo::winapi::setupapi_internal
+} // namespace vitreo::winapi::setupapi::setupapi_internal

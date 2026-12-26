@@ -34,8 +34,8 @@
 
 #include <vitreo/common.hpp>
 #include <winapi/networking/ws2_32/ws2_32.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/synchronization/sync.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/system/ntdll/sync/sync.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/core/thunk_registry.hpp>
 #include <core/memory/guest_memory.hpp>
@@ -69,7 +69,7 @@ using namespace vitreo;
 using namespace vitreo::winapi;
 
 // =============================================================================
-// LoopbackServer — minimal localhost TCP server serving a fixed payload.
+// LoopbackServer -- minimal localhost TCP server serving a fixed payload.
 // =============================================================================
 
 class LoopbackServer {
@@ -132,7 +132,7 @@ private:
             int yes = 1;
             ::setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof(yes));
 
-            // Drain whatever the client sends (we don't parse — we just dump
+            // Drain whatever the client sends (we don't parse -- we just dump
             // the payload unconditionally). Read until we see a CRLFCRLF
             // (HTTP-style) or 1 KB, whichever first.
             char rbuf[1024];
@@ -169,7 +169,7 @@ private:
 };
 
 // =============================================================================
-// Thunk dispatch helper — builds a 32-bit stdcall stack frame and invokes
+// Thunk dispatch helper -- builds a 32-bit stdcall stack frame and invokes
 // the registered ExportEntry handler.
 // =============================================================================
 
@@ -198,7 +198,7 @@ public:
         sp -= static_cast<uint32_t>(frame);
         cpu_.set_sp(sp);
 
-        // Write a sentinel return address (not used — handler ret).
+        // Write a sentinel return address (not used -- handler ret).
         EXPECT_TRUE(mem_.write_u32(sp, 0xDEADBEEFu).is_ok());
         size_t i = 0;
         for (uint64_t a : args) {
@@ -226,7 +226,7 @@ private:
 };
 
 // =============================================================================
-// Deterministic payload generator — easy to verify byte-for-byte.
+// Deterministic payload generator -- easy to verify byte-for-byte.
 // =============================================================================
 
 inline std::vector<uint8_t> make_payload(size_t n, uint64_t seed = 0xC0FFEEULL) {
@@ -323,7 +323,7 @@ protected:
         }
 
         // Spin a few zero-timeout selects waiting for the socket to become
-        // writable (sanity — already writable on loopback after connect).
+        // writable (sanity -- already writable on loopback after connect).
         auto fdset_with_one = [&](GuestAddr base, uint32_t s) {
             (void)mem_.write_u32(base, 1u);
             (void)mem_.write_u32(base + 4, s);
@@ -390,11 +390,11 @@ protected:
 
             uint32_t r = inv_->call("recv", {sock, RECV_BUF, RECV_CHUNK, 0u});
             if (r == 0xFFFFFFFFu) {
-                // WSAEWOULDBLOCK — keep polling
+                // WSAEWOULDBLOCK -- keep polling
                 continue;
             }
             if (r == 0) {
-                // EOF — server done
+                // EOF -- server done
                 break;
             }
             // Read back from guest memory and append.

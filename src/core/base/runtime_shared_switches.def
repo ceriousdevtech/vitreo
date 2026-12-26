@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Process-level switches read in more than one area: vitreo::switches::runtime_shared.
+// IPC gates read from a header nearly every target includes, the critical-section
+// accelerator switch that ntdll and msvcrt share, and the switches of src/main.cpp,
+// which has no area table. It lives in vitreo_base, which every binary links. Columns
+// and their spellings: include/vitreo/switch.hpp. No include guard: this file is
+// included several times with different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+VITREO_SWITCH(ipc, "VITREO_IPC", Flag, Not0Exact, On, FirstUse, NoMarker, User,
+              NoEmitter,
+              "Cross-process IPC; exactly 0 turns it off")
+VITREO_SWITCH(ipc_trace, "VITREO_IPC_TRACE", Flag, Not0Exact, Off, FirstUse,
+              Or("/tmp/vitreo-ipc-trace"), User, NoEmitter,
+              "Log cross-process IPC operations; the marker file enables it "
+              "for a store-launched guest")
+VITREO_SWITCH(ipc_trace_marker, "/tmp/vitreo-ipc-trace", Marker, None, Off,
+              FirstUse, Exists, User, NoEmitter,
+              "Send the IPC log to a per-process file beside the marker")
+VITREO_SWITCH(no_cs_accel, "VITREO_NO_CS_ACCEL", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Turn the guest critical-section accelerators off (host-mutex "
+              "path)")
+VITREO_SWITCH(no_app_bundle, "VITREO_NO_APP_BUNDLE", Flag, NotStr0NonEmpty, Off,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Do not relaunch inside a macOS application bundle")
+VITREO_SWITCH(game_mode, "VITREO_GAME_MODE", Flag, NotFirst0, On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Declare a guest bundle a game (LSApplicationCategoryType games, "
+              "LSSupportsGameMode, GCSupportsGameMode) when its executable "
+              "imports Direct3D/DirectDraw or an earlier run presented full "
+              "screen through a GPU swap chain, so macOS Game Mode can engage; "
+              "0 keeps the plain bundle")
+VITREO_SWITCH(result_file, "VITREO_RESULT_FILE", String, String, nullptr,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Write the command's complete result to this file after it "
+              "finishes")
+
+// Read on every call, never latched.
+VITREO_SWITCH(no_native32, "VITREO_NO_NATIVE32", Flag, Not0Exact, Off,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "Run 32-bit guests through the translated linear model instead "
+              "of native execution")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_linear, "VITREO_JIT_LINEAR", Flag, Not0Exact, On, EveryCall,
+              NoMarker, User, AffectsEmitter,
+              "0 selects the scattered region model instead of the 32-bit "
+              "linear reservation")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_view, "VITREO_JIT_VIEW", Flag, Not0Exact, On, EveryCall,
+              NoMarker, User, AffectsEmitter,
+              "0 keeps x64 guest memory from being mapped a second time at the "
+              "guest's own addresses, where translated code reaches it directly")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_linear64, "VITREO_JIT_LINEAR64", Flag, Not0Exact, On,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "0 turns off the linear64 reservation and its JIT fast path; an "
+              "explicit value also permits the software-guarded path")
+// A second reading of VITREO_JIT_LINEAR64.
+VITREO_SWITCH_VIEW(jit_linear64_explicit, "VITREO_JIT_LINEAR64", Flag, Present,
+                   Off, EveryCall, NoMarker, User, AffectsEmitter,
+                   "Whether VITREO_JIT_LINEAR64 was set at all")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_hot_threshold, "VITREO_JIT_HOT_THRESHOLD", String, String,
+              nullptr, EveryCall, NoMarker, User, AffectsEmitter,
+              "Executions before a block is compiled (decimal, capped)")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_threshold, "VITREO_JIT_THRESHOLD", String, String, nullptr,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "Older name of VITREO_JIT_HOT_THRESHOLD, read when that one is "
+              "unset or empty")
+VITREO_SWITCH(ws2, "VITREO_WS2", Flag, Not0Exact, On, FirstUse, NoMarker, User,
+              AffectsEmitter,
+              "0 turns off loop-idiom recognition (workstream 2)")
+// Read on every call, never latched.
+VITREO_SWITCH(ws3, "VITREO_WS3", Flag, Not0Exact, On, EveryCall, NoMarker, User,
+              AffectsEmitter,
+              "0 turns off the direct crypto forms (workstream 3)")
+VITREO_SWITCH(translation_store, "VITREO_TRANSLATION_STORE", String, String,
+              nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Translation store mode: off or 0, measure, warm")

@@ -1,0 +1,47 @@
+== x64
+classinfo ret=00000001 err=0000dead
+class style=00004000 cls_extra=0 wnd_extra=8 bkg=6 cursor_arrow=1
+create:
+comboex ret=00000001 err=0000dead
+height_lt_100=1 width=100
+combo class=ComboBox parent_is_cbex=1
+edit class=Edit parent_is_combo=1
+setimagelist_null ret=00000000 err=0000dead
+getexstyle ret=00000000 err=0000dead
+setextstyle ret=00000000 err=0000dead
+getexstyle2 ret=00000004 err=0000dead
+insert at -1:
+  notify code=-801
+insert_m1 ret=00000000 err=0000dead
+insert at 0:
+  notify code=-801
+insert_0 ret=00000000 err=0000dead
+insert_9 ret=ffffffff err=0000dead
+count ret=00000002 err=0000dead
+cursel ret=ffffffff err=0000dead
+setitem_m1 ret=00000001 err=00000005
+gettext ret=00000007 err=00000000
+text=C:\edit
+edit text=C:\edit
+cursel_after_setitem ret=ffffffff err=0000dead
+getitem_m1 ret=00000001 err=00000000
+getitem_m1 text=C:\edit image=4 indent=0
+getitem_1 ret=00000001 err=0000dead
+getitem_1 text=first image=2 indent=1
+getitem_oob ret=00000000 err=0000dead
+setcursel1 ret=00000001 err=00000005
+text_after_setcursel=first
+haseditchanged ret=00000000 err=0000dead
+delete 0:
+  notify code=-802
+delete0 ret=00000001 err=00000005
+delete_oob ret=ffffffff err=00000005
+count2 ret=00000001 err=0000dead
+settext ret=00000001 err=00000005
+edit_after_settext=typed
+cursel_after_settext ret=00000000 err=0000dead
+reset:
+  notify code=-802
+reset ret=00000001 err=0000dead
+dropdownlist_edit ret=00000000 err=0000dead
+done

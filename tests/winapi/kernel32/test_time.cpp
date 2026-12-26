@@ -8,7 +8,7 @@
 #include <vitreo/common.hpp>
 #include <winapi/kernel32/system/time.hpp>
 #include <winapi/kernel32/kernel32_ext.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/common/crt_dependencies_contract.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <core/memory/guest_memory.hpp>
@@ -470,7 +470,7 @@ TEST(TimeZoneInformationTest, TzSpecificLocalTimeToSystemTimeRoundTrip) {
     EXPECT_EQ(utc[4], 12u);
 }
 
-// Audit 06 M10 — recompute weekday; validate calendar; reject exclusive flags.
+// Audit 06 M10 -- recompute weekday; validate calendar; reject exclusive flags.
 TEST(TimeZoneInformationTest, GetDateFormatWRecomputesWeekdayAndValidates) {
     GuestMemory memory;
     ASSERT_TRUE(memory.map_region(0x10000, 0x2000, MemoryProtection::ReadWrite).is_ok());

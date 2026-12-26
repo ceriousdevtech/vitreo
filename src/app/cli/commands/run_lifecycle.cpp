@@ -2,6 +2,7 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 // CLI-002: running the primary guest thread and tearing the process down
 
+#include "ipc/process_handle.hpp"
 #include "run_internal.hpp"
 #include "runtime/process/runtime_context.hpp"
 #include "runtime/checkpoint/checkpoint_format.hpp"
@@ -15,6 +16,7 @@
 #include "ipc/hwnd_registry.hpp"
 #include "ipc/process_session.hpp"
 #include <vitreo/diagnostics.hpp>
+#include <vitreo/wait_trace.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -63,6 +65,9 @@ RunResult run_guest_primary_thread(
     auto run_primary = [&]() -> RunResult {
         const u32 primary_tid = ctx.thread_mgr.main_thread_id();
         ctx.thread_mgr.bind_current_host_thread(primary_tid);
+        if (const auto* primary = ctx.thread_mgr.get_thread(primary_tid)) {
+            diagnostics::wait_trace::guest_thread(primary->start_address);
+        }
         ctx.thread_mgr.apply_current_thread_scheduling();
         struct PrimaryCpuAccountingGuard {
             winapi::ThreadManager& threads;
@@ -174,8 +179,14 @@ RunResult run_guest_primary_thread(
         // thread's exit code is the process's (thread_lifecycle_probe:
         // AFTER_MAIN_EXIT ... exit=42). ExitProcess from any thread still
         // ends everything at once.
-        if (ctx.thread_mgr.primary_exit_pending() &&
-            !ctx.process_mgr.has_exited()) {
+        if (ctx.process_mgr.is_process_detaching()) {
+            // A worker can call ExitProcess and stop the primary before
+            // finishing process detach. Keep the runtime alive for the caller.
+            ctx.process_mgr.wait_for_exit();
+            run_result.exit_code = static_cast<int>(ctx.process_mgr.exit_code());
+            run_result.success = true;
+        } else if (ctx.thread_mgr.primary_exit_pending() &&
+                   !ctx.process_mgr.has_exited()) {
             const u32 main_tid = ctx.thread_mgr.main_thread_id();
             // TerminateThread sends no DLL_THREAD_DETACH.
             if (!ctx.thread_mgr.is_thread_terminated(main_tid)) {
@@ -256,8 +267,7 @@ RunResult run_guest_primary_thread(
         // Publish before the guest starts so its first timer pump does not
         // hop here. Cleared before join so a late pump during teardown still
         // reaches AppKit and observes shutdown.
-        set_host_runloop_service_active(true);
-        std::thread primary([&] {
+        auto run_on_guest_worker = [&] {
             winapi::ThreadManager::set_current_thread_id(ctx.thread_mgr.main_thread_id());
             // DllMain and PE TLS callbacks execute before run_execution_loop
             // installs its JIT state. Give this fresh guest thread the same
@@ -269,7 +279,32 @@ RunResult run_guest_primary_thread(
             ctx.msg_queue.begin_shutdown();
             finished.store(true, std::memory_order_release);
             ctx.cocoa_bridge.wake_main_runloop();
-        });
+        };
+
+        // Shader translation recursively walks structured control flow on
+        // the calling thread. Reserve the same host stack as a macOS main
+        // thread so it can run alongside guest dispatch on this worker.
+        constexpr usize kPrimaryHostStackSize = 8 * 1024 * 1024;
+        pthread_attr_t attributes;
+        int thread_error = pthread_attr_init(&attributes);
+        if (thread_error != 0) {
+            return RunResult{1, 0, "Could not initialize primary guest worker attributes", false};
+        }
+        thread_error = pthread_attr_setstacksize(&attributes, kPrimaryHostStackSize);
+        pthread_t primary;
+        if (thread_error == 0) {
+            set_host_runloop_service_active(true);
+            thread_error = pthread_create(&primary, &attributes, [](void* entry) -> void* {
+                (*static_cast<decltype(run_on_guest_worker)*>(entry))();
+                return nullptr;
+            }, &run_on_guest_worker);
+        }
+        pthread_attr_destroy(&attributes);
+        if (thread_error != 0) {
+            set_host_runloop_service_active(false);
+            return RunResult{1, 0, "Could not start primary guest worker: " +
+                                      std::to_string(thread_error), false};
+        }
         while (!finished.load(std::memory_order_acquire)) {
             // Translate queued AppKit input on this thread. The guest used
             // to do it, synchronously, every 16 ms, and waited out this
@@ -280,7 +315,7 @@ RunResult run_guest_primary_thread(
             ctx.cocoa_bridge.service_main_runloop(16);
         }
         set_host_runloop_service_active(false);
-        primary.join();
+        pthread_join(primary, nullptr);
     } else {
         result = run_primary();
     }
@@ -307,7 +342,7 @@ void shut_down_guest_process(RuntimeContext& ctx, const RunResult& result,
     ctx.threadpool_mgr.begin_shutdown();
     ctx.sync_mgr.begin_shutdown();
     // Learn EnterCriticalSection: contested enters must not stay parked across
-    // ExitProcess — wake enter_slow waiters so join_host_threads can finish.
+    // ExitProcess -- wake enter_slow waiters so join_host_threads can finish.
     ctx.cs_mgr.begin_shutdown();
 
     // Shutdown all sockets so threads blocked in recv/select wake up with errors.
@@ -316,6 +351,7 @@ void shut_down_guest_process(RuntimeContext& ctx, const RunResult& result,
     // Signal the message queue so any thread blocked in GetMessageW wakes up
     ctx.msg_queue.post_quit(static_cast<int>(ctx.process_mgr.exit_code()));
     ctx.msg_queue.begin_shutdown();
+    ctx.session_end.stop();
 
     // Stop cross-thread AppKit pumps before joining workers. Otherwise a guest
     // thread blocked in GetMessage → pump_events → vtr_run_on_main_sync waits
@@ -334,8 +370,11 @@ void shut_down_guest_process(RuntimeContext& ctx, const RunResult& result,
     // Wait for worker threads, pumping the main run loop so any in-flight
     // cross-thread AppKit blocks can complete and observe begin_shutdown().
     {
+        // A worker that the wakes above reach is gone within milliseconds; one
+        // in a blocking host read (a pipe nobody writes to) never goes. The
+        // parent sees the process end only after this wait.
         const auto deadline =
-            std::chrono::steady_clock::now() + std::chrono::milliseconds(5000);
+            std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
         while (std::chrono::steady_clock::now() < deadline) {
             if (ctx.thread_mgr.wait_for_threads(std::chrono::milliseconds(16))) {
                 break;
@@ -345,7 +384,7 @@ void shut_down_guest_process(RuntimeContext& ctx, const RunResult& result,
         if (!ctx.thread_mgr.wait_for_threads(std::chrono::milliseconds(0))) {
             // Learn (ExitProcess / TerminateProcess): terminating a process
             // ends every thread in it. Windows does not wait for a thread that
-            // is parked in a blocking call, and neither can we — joining one
+            // is parked in a blocking call, and neither can we -- joining one
             // wedges the host process forever with no guest left to wake it.
             // Seen with a guest whose fatal error handler tore the main thread
             // down while a worker sat in an infinite WaitOnAddress: the guest
@@ -364,7 +403,9 @@ void shut_down_guest_process(RuntimeContext& ctx, const RunResult& result,
             ctx.save_registry();
             cpu::jit::tstats::shutdown();
             std::fflush(nullptr);
-            ::_exit(result.exit_code & 0xFF);
+            // The parent reads the whole Windows exit code (GetExitCodeProcess),
+            // which this process's host status cannot carry.
+            ipc::terminate_worker(static_cast<u32>(result.exit_code));
         }
     }
     ctx.thread_mgr.join_host_threads();

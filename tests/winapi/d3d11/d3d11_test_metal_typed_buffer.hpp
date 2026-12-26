@@ -37,17 +37,17 @@ namespace vitreo::winapi::d3d11_test {
 class D3D11TypedBufferOffsetTest : public D3D11MetalTest {
 protected:
     void SetUp() override {
-        graphics::delta_record::force_all_for_test(
-            graphics::delta_record::Force::On);
-        graphics::slim_record::force_all_for_test(
-            graphics::slim_record::Force::On);
+        ::vitreo::graphics::delta_record::force_all_for_test(
+            ::vitreo::graphics::delta_record::Force::On);
+        ::vitreo::graphics::slim_record::force_all_for_test(
+            ::vitreo::graphics::slim_record::Force::On);
         D3D11MetalTest::SetUp();
     }
     void TearDown() override {
-        graphics::delta_record::force_all_for_test(
-            graphics::delta_record::Force::None);
-        graphics::slim_record::force_all_for_test(
-            graphics::slim_record::Force::None);
+        ::vitreo::graphics::delta_record::force_all_for_test(
+            ::vitreo::graphics::delta_record::Force::None);
+        ::vitreo::graphics::slim_record::force_all_for_test(
+            ::vitreo::graphics::slim_record::Force::None);
     }
 
     static constexpr u32 kRgba32Float = 2;   // DXGI_FORMAT_R32G32B32A32_FLOAT

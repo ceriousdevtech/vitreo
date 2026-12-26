@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file registry.hpp
-/// @brief Capsule registry — Windows registry emulation (REG-001)
+/// @brief Capsule registry -- Windows registry emulation (REG-001)
 ///
 /// Provides an in-memory registry with the four standard root hives
 /// (HKCR, HKCU, HKLM, HKU). All key lookups are case-insensitive and use
@@ -9,6 +9,8 @@
 
 #include <vitreo/common.hpp>
 #include "capsule/registry/hive.hpp"
+
+#include <optional>
 
 #include <filesystem>
 #include <map>
@@ -57,6 +59,9 @@ constexpr RegHandle HKEY_USERS         = 0x80000003u;
 class Registry {
 public:
     Registry();
+    ~Registry();
+    Registry(const Registry&) = delete;
+    Registry& operator=(const Registry&) = delete;
 
     /// Open or create a key under `parent`. If `create` is true the key (and
     /// all intermediate keys) are created when they do not exist. Returns the
@@ -106,7 +111,7 @@ public:
 
     /// Delete the subkey `subkey` beneath `parent`.
     ///
-    /// Matches RegDeleteKey: the subkey must exist, and — as on Windows NT —
+    /// Matches RegDeleteKey: the subkey must exist, and -- as on Windows NT --
     /// it must have no subkeys of its own. Returns NotFound when absent and
     /// AccessDenied when it still has children, so callers can report the
     /// Win32 error the guest expects instead of claiming a delete happened.
@@ -137,6 +142,37 @@ public:
     // -------------------------------------------------------------------------
     // Persistence
     // -------------------------------------------------------------------------
+
+    /// A physical key path, root name first ({"HKEY_LOCAL_MACHINE",
+    /// "SOFTWARE", "WOW6432Node", ...}).
+    using KeyPath = std::vector<std::wstring>;
+
+    /// The physical path of the key `key` names. An HKEY_CLASSES_ROOT
+    /// handle names the backing key it reads (the per-user class key when it
+    /// exists, else the machine one); the merged root itself names the
+    /// machine key. nullopt for an invalid handle.
+    [[nodiscard]] std::optional<KeyPath> physical_path(RegHandle key) const;
+
+    /// The security descriptor stored with the key at `path`: nullopt when
+    /// the key does not exist, an empty vector when it stores none.
+    [[nodiscard]] std::optional<std::vector<u8>> security_at(const KeyPath& path) const;
+
+    /// The descriptors stored with each key along `path` (index 0 = the hive
+    /// root, empty where none is stored), in one journal sync; nullopt when
+    /// the key does not exist.
+    [[nodiscard]] std::optional<std::vector<std::vector<u8>>> security_chain(const KeyPath& path) const;
+
+    /// The capsule's hives were written before keys carried descriptors
+    /// (no "# Vitreo Key Security: enforced" header): their installers ran
+    /// without stored descriptors, so key access is not enforced.
+    [[nodiscard]] bool key_security_legacy() const;
+
+    /// Store `sd` (empty clears it) with the existing key at `path`; peers
+    /// see it through the live journal and save() persists it.
+    VoidResult set_security_at(const KeyPath& path, std::vector<u8> sd);
+
+    /// The subkey names (case kept) of the key at `path`; empty when absent.
+    [[nodiscard]] std::vector<std::wstring> child_names_at(const KeyPath& path) const;
 
     /// Save all hives to JSON files in the given directory.
     /// Creates HKCR.json, HKCU.json, HKLM.json, HKU.json.
@@ -200,6 +236,7 @@ private:
     void record_live_value_delete(std::wstring_view canonical_path,
                                   std::wstring_view name);
     void record_live_key_delete(std::wstring_view canonical_path);
+    void record_live_security(std::wstring_view canonical_path, const std::vector<u8>& sd);
     void record_live_key_rename(std::wstring_view canonical_path,
                                 std::wstring_view new_name);
     void append_live_record(std::string record);
@@ -223,11 +260,36 @@ private:
     std::vector<std::unique_ptr<RegNode>> m_live_retired_nodes;
 
     mutable std::recursive_mutex m_mutex;
+    bool m_key_security_legacy{false};
     std::filesystem::path m_registry_dir;
     u64 m_live_journal_offset{0};
 
+    /// The capsule's users: every process that loaded its registry holds a
+    /// shared lock on `live.users` until it ends. Takes the lock and returns
+    /// whether this process is the only one (it then holds it exclusively).
+    [[nodiscard]] bool join_users(const std::filesystem::path& registry_dir);
+    /// The journal carries changes between running processes. With none but
+    /// this one it has no reader: its content goes into the hives and it
+    /// starts again empty.
+    void restart_journal();
+    /// Writes every hive, each saying it includes the journal up to
+    /// @p journal_offset. False when one could not be replaced.
+    [[nodiscard]] bool write_hives(const std::filesystem::path& registry_dir, u64 journal_offset);
+    int m_users_fd{-1};
+
     /// Pre-populate default registry entries.
     void init_defaults();
+    void seed_version_defaults();
+    void seed_msxml_classes();
+    void seed_script_classes();
+    void seed_crypto_provider_defaults();
+    void seed_media_classes();
+    void seed_wmi_classes();  ///< init_defaults_wmi.cpp
+    void seed_command_script_classes();
+    void seed_inbox_document_classes();
+    void seed_shell_folder_defaults();
+    void seed_service_and_device_defaults();
+    void seed_wow64_view_defaults();
 };
 
 } // namespace vitreo::capsule

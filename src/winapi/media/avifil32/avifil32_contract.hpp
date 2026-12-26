@@ -8,11 +8,13 @@
 /// avifil32_probe{32,64}.expected); tests/winapi/media/test_avifil32.cpp
 /// checks this file against those lines, so a typo fails the build's tests.
 
+#include <vitreo/com_iids.hpp>
 #include <vitreo/common.hpp>
 
 #include <array>
+#include <vitreo/winapi/hresult.hpp>
 
-namespace vitreo::winapi::avifil32 {
+namespace vitreo::winapi::inline avifil32 {
 
 // MAKE_AVIERR(n) = MAKE_SCODE(SEVERITY_ERROR, FACILITY_ITF, 0x4000 + n)
 inline constexpr u32 AVIERR_OK = 0;
@@ -37,12 +39,12 @@ inline constexpr u32 AVIERR_USERABORT = 0x800440C6u;
 inline constexpr u32 AVIERR_ERROR = 0x800440C7u;
 
 // winerror.h
-inline constexpr u32 S_OK = 0;
-inline constexpr u32 S_FALSE = 1;
-inline constexpr u32 E_NOTIMPL = 0x80004001u;
-inline constexpr u32 E_NOINTERFACE = 0x80004002u;
-inline constexpr u32 E_POINTER = 0x80004003u;
-inline constexpr u32 E_FAIL = 0x80004005u;
+using hresult::S_OK;
+using hresult::S_FALSE;
+using hresult::E_NOTIMPL;
+using hresult::E_NOINTERFACE;
+using hresult::E_POINTER;
+using hresult::E_FAIL;
 inline constexpr u32 REGDB_E_CLASSNOTREG = 0x80040154u;
 inline constexpr u32 CLASS_E_CLASSNOTAVAILABLE = 0x80040111u;
 inline constexpr u32 CO_E_NOTINITIALIZED = 0x800401F0u;
@@ -133,13 +135,14 @@ inline constexpr u32 CLSID_AVIFile_Data1 = 0x00020000;
 /// HKCR\CLSID\{00020003-0000-0000-C000-000000000046}: avifil32's WAVE file
 /// handler (HKCR\AVIFile\RIFFHandlers\WAVE and Extensions\WAV, measured).
 inline constexpr u32 CLSID_WaveFile_Data1 = 0x00020003;
-inline constexpr u32 IID_IUnknown_Data1 = 0x00000000;
+inline constexpr u32 IID_IUnknown_Data1 = kIID_IUnknown.data1;
 inline constexpr u32 IID_IPersistFile_Data1 = 0x0000010B;
 
 /// Build the 16 bytes of an OLE-style GUID {l-0000-0000-C000-000000000046}.
 [[nodiscard]] constexpr std::array<u8, 16> ole_guid(u32 data1) noexcept {
-    return {static_cast<u8>(data1), static_cast<u8>(data1 >> 8), static_cast<u8>(data1 >> 16),
-            static_cast<u8>(data1 >> 24), 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46};
+    Guid guid = kIID_IUnknown;
+    guid.data1 = data1;
+    return guid_to_le_bytes(guid);
 }
 
 } // namespace vitreo::winapi::avifil32

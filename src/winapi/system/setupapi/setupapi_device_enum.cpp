@@ -2,7 +2,7 @@
 
 #include "winapi/system/setupapi/setupapi_internal.hpp"
 
-namespace vitreo::winapi::setupapi_internal {
+namespace vitreo::winapi::inline setupapi::setupapi_internal {
 
 // ---- SetupDiGetClassDevs[Ex]{A,W} -----------------------------------------------
 
@@ -74,7 +74,7 @@ void get_class_devs(Marshaler& m, const StatePtr& state, bool wide, bool ex) {
         const Guid node_class = node.class_guid.value_or(GUID_ZERO);
         if (set->has_class && node_class != set->class_guid) continue;
         if (interfaces) {
-            if (enumerator && !iequal(node.instance_id, *enumerator)) continue;
+            if (enumerator && !ascii_iequals(node.instance_id, *enumerator)) continue;
             for (const Guid& g : node.interfaces) {
                 if (!all_classes && g != *guid) continue;
                 const usize element = add_node_element(*set, node);
@@ -82,7 +82,7 @@ void get_class_devs(Marshaler& m, const StatePtr& state, bool wide, bool ex) {
             }
         } else {
             if (!all_classes && node_class != *guid) continue;
-            if (enumerator && !iequal(first_component(node.instance_id), *enumerator)) continue;
+            if (enumerator && !ascii_iequals(first_component(node.instance_id), *enumerator)) continue;
             (void)add_node_element(*set, node);
         }
     }
@@ -112,7 +112,7 @@ void enum_device_info(Marshaler& m, const StatePtr& state) {
 /// s7_setupapi_probe enumif_* / disp_iface: bad set 6; a DeviceInfoData that
 /// is mis-sized or not from this set 87; NULL class GUID 87 (before the
 /// index); past the last match 259 (before the output checks); NULL output
-/// 87; wrong cbSize 1784. Only the set's interfaces are enumerated — a
+/// 87; wrong cbSize 1784. Only the set's interfaces are enumerated -- a
 /// setup-class set has none (disp_class enumif 259).
 void enum_device_interfaces(Marshaler& m, const StatePtr& state) {
     const u64 handle = m.arg(0);
@@ -213,6 +213,34 @@ void destroy_device_info_list(Marshaler& m, const StatePtr& state) {
     const u64 handle = m.arg(0);
     std::lock_guard lock(state->mutex);
     if (state->sets.erase(handle) == 0) return fail(m, error_codes::ERROR_INVALID_HANDLE);
+    succeed(m);
+}
+
+/// BOOL SetupDiDeleteDeviceInfo(HDEVINFO, PSP_DEVINFO_DATA)
+/// Learn: removes the element from the set only; the device itself stays.
+/// Measured (wine_staples_security_probe sdi_*, x86 = x64): an unknown set
+/// (or INVALID_HANDLE_VALUE) 6; a NULL, mis-sized, foreign or already
+/// deleted element 87; success sets ERROR_SUCCESS, later elements move down
+/// one index, and a fresh enumeration still finds the device. The element's
+/// interfaces go with it. No wizard pages exist (SetupDiGetWizardPage is not
+/// provided), so ERROR_DEVINFO_DATA_LOCKED never applies.
+void delete_device_info(Marshaler& m, const StatePtr& state) {
+    const u64 handle = m.arg(0);
+    const GuestAddr did = m.arg_ptr(1);
+    std::lock_guard lock(state->mutex);
+    DevInfoSet* set = state->find_set(handle);
+    if (set == nullptr) return fail(m, error_codes::ERROR_INVALID_HANDLE);
+    const auto index = resolve_element(m, *set, did);
+    if (!index) return fail(m, error_codes::ERROR_INVALID_PARAMETER);
+    std::vector<SetInterface> kept;
+    kept.reserve(set->interfaces.size());
+    for (auto& iface : set->interfaces) {
+        if (iface.element == *index) continue;
+        if (iface.element > *index) --iface.element;
+        kept.push_back(std::move(iface));
+    }
+    set->interfaces = std::move(kept);
+    set->elements.erase(set->elements.begin() + static_cast<std::ptrdiff_t>(*index));
     succeed(m);
 }
 
@@ -318,7 +346,7 @@ void open_device_interface(Marshaler& m, const StatePtr& state, bool wide) {
     Guid guid{};
     for (const auto& candidate : nodes) {
         for (const Guid& g : candidate.interfaces) {
-            if (iequal(interface_path(candidate.instance_id, g, true), *path)) {
+            if (ascii_iequals(interface_path(candidate.instance_id, g, true), *path)) {
                 node = &candidate;
                 guid = g;
             }
@@ -331,7 +359,7 @@ void open_device_interface(Marshaler& m, const StatePtr& state, bool wide) {
     std::optional<usize> index;
     for (usize i = 0; i < set->interfaces.size(); ++i) {
         const SetInterface& iface = set->interfaces[i];
-        if (iface.guid == guid && iequal(set->elements[iface.element].instance_id,
+        if (iface.guid == guid && ascii_iequals(set->elements[iface.element].instance_id,
                                          node->instance_id)) {
             index = i;
         }
@@ -351,4 +379,4 @@ void open_device_interface(Marshaler& m, const StatePtr& state, bool wide) {
     succeed(m);
 }
 
-} // namespace vitreo::winapi::setupapi_internal
+} // namespace vitreo::winapi::setupapi::setupapi_internal

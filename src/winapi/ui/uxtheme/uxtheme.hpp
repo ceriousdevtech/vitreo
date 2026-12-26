@@ -3,20 +3,17 @@
 #include "winapi/core/thunk_registry.hpp"
 
 #include <functional>
+#include <optional>
 
-namespace vitreo::winapi {
-
-class Marshaler;
-class GdiManager;
-
-} // namespace vitreo::winapi
+#include <functional>
+#include "winapi/fwd.hpp"
 
 namespace vitreo::windowing {
 class HwndManager;
 class ThemeHost;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline uxtheme {
 
 /// What uxtheme needs from the rest of the runtime. Every member may be
 /// null/empty (unit tests); the export then fails the way Windows fails
@@ -34,9 +31,12 @@ struct UxThemeServices {
     std::function<bool(u32 from, u32 to, i32& x, i32& y)> map_point;
     /// GetParent.
     std::function<u32(u32 hwnd)> parent;
+    /// HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize
+    /// AppsUseLightTheme, or nullopt when the value is absent.
+    std::function<std::optional<u32>()> apps_use_light_theme;
 };
 
 DllExports create_uxtheme_thunks(windowing::HwndManager* hwnd_mgr = nullptr);
 DllExports create_uxtheme_thunks(const UxThemeServices& services);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::uxtheme

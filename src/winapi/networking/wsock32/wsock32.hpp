@@ -6,10 +6,9 @@
 
 #include <vitreo/common.hpp>
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline wsock32 {
 
 // =============================================================================
 // Wsock32Manager
@@ -23,7 +22,7 @@ public:
     Wsock32Manager(const Wsock32Manager&) = delete;
     Wsock32Manager& operator=(const Wsock32Manager&) = delete;
 
-    /// WSAStartup — zero 400 bytes at data_ptr, fill version fields, return 0
+    /// WSAStartup -- zero 400 bytes at data_ptr, fill version fields, return 0
     [[nodiscard]] u32 wsa_startup(Marshaler& m, u16 version_requested,
                                    GuestAddr data_ptr);
 };
@@ -31,4 +30,4 @@ public:
 /// Create wsock32.dll export thunks
 DllExports create_wsock32_thunks(Wsock32Manager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::wsock32

@@ -9,7 +9,7 @@
 #include "winapi/com/oleaut32/oleaut32_internal2.hpp"
 #include "winapi/com/oleaut32/oleaut32_internal.hpp"
 #include "winapi/com/oleaut32/oleaut32_shared_internal.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -25,7 +25,7 @@
 #include <variant>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline oleaut32 {
 
 // #286 void BSTR_UserFree(ULONG *pFlags, BSTR *pBstr)
 //
@@ -34,7 +34,7 @@ namespace vitreo::winapi {
 // export is a GetProcAddress failure during DllMain.
 void oleaut32::impl_BSTR_UserFree(Marshaler& m, OleAut32Manager& mgr) {
     oa_log_first("BSTR_UserFree");
-    (void)m.arg_ptr(0); // pFlags — RPC wire flags; unused for free
+    (void)m.arg_ptr(0); // pFlags -- RPC wire flags; unused for free
     const GuestAddr pbstr = m.arg_ptr(1);
     if (pbstr == 0) {
         return;
@@ -192,7 +192,7 @@ void oleaut32::impl_VARIANT_UserSize(Marshaler& m) {
     const GuestAddr pvar = m.arg_ptr(2);
     const GuestAddr aligned = bstr_wire_align(static_cast<GuestAddr>(starting));
     const u32 pad = static_cast<u32>(aligned - starting);
-    // Empty VARIANT wire: ULONG vt payload marker (0) — enough for VT_EMPTY.
+    // Empty VARIANT wire: ULONG vt payload marker (0) -- enough for VT_EMPTY.
     // Non-empty types still reserve a 16-byte body so the stub stays aligned.
     u32 body = 4;
     if (pvar != 0) {
@@ -328,4 +328,4 @@ void oleaut32::impl_LPSAFEARRAY_UserUnmarshal(Marshaler& m) {
     m.set_return(buffer);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::oleaut32

@@ -1,22 +1,36 @@
 // SPDX-License-Identifier: LGPL-2.1-only
+
+/// @file user32_ext.cpp
+/// @brief User32ExtManager: construction, the native-control procedure
+///        registry and the helpers the user32 files share.
+///
+/// The manager's constructor, the queue of native window actions it drains,
+/// and the free helpers declared in user32_internal.hpp (property keys,
+/// AdjustWindowRect arithmetic, resource directory lookup, DIB to BMP).
+
 #include "winapi/user32/classes/system_classes.hpp"
 #include "winapi/user32/windows/nc_metrics.hpp"
 #include "winapi/user32/user32_ext.hpp"
+#include "winapi/user32/hooks/peer_win_events.hpp"
+#include "winapi/user32/windows/window_publication.hpp"
+#include "winapi/user32/ansi_text.hpp"
 #include "winapi/user32/user32_internal.hpp"
 #include "winapi/user32/windows/kbd_layout.hpp"
 #include "winapi/common/display_device_identity.hpp"
 #include "winapi/user32/painting/painting.hpp"
 #include "winapi/user32/messages/message_loop.hpp"
 #include "winapi/user32/messages/message_send.hpp"
+#include "winapi/user32/messages/mouse_hit_routing.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "windowing/model/hwnd_manager.hpp"
+#include "windowing/model/diag_flags.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "ipc/hwnd_registry.hpp"
 #include "winapi/kernel32/memory/remote_memory.hpp"
@@ -29,6 +43,7 @@
 #include "winapi/user32/resources/resources.hpp"
 #include "core/pe/parser/pe_structures.hpp"
 #include "vitreo/result.hpp"
+#include "vitreo/case_fold.hpp"
 #include <cstdio>
 #include <cstring>
 #include <cwctype>
@@ -44,7 +59,7 @@
 
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 bool diag_logs_enabled() noexcept {
     static const bool enabled = (std::getenv("VITREO_ENABLE_DIAG_LOGS") != nullptr);
@@ -69,7 +84,8 @@ bool diag_logs_enabled() noexcept {
     static constexpr std::wstring_view classes[] = {
         L"Button", L"Edit", L"Static", L"ListBox", L"ComboBox", L"ScrollBar",
         L"SysListView32", L"SysTreeView32", L"SysTabControl32", L"msctls_progress32",
-        L"msctls_trackbar32", L"RichEdit20A", L"RichEdit20W", L"RichEdit50W", L"SysLink"
+        L"msctls_trackbar32", L"RichEdit20A", L"RichEdit20W", L"RichEdit50W", L"RICHEDIT", L"SysLink",
+        L"ComboBoxEx32", L"SysHeader32"
     };
     const auto fold = [](wchar_t ch) {
         return ch >= L'A' && ch <= L'Z' ? static_cast<wchar_t>(ch + (L'a' - L'A')) : ch;
@@ -95,16 +111,8 @@ std::atomic<u64> g_native_control_wndproc{0};
 std::shared_mutex g_module_native_classes_mutex;
 std::vector<std::pair<std::wstring, u64>> g_module_native_classes;
 
-[[nodiscard]] std::wstring fold_ascii(std::wstring_view name) {
-    std::wstring out(name);
-    for (auto& ch : out) {
-        if (ch >= L'A' && ch <= L'Z') ch = static_cast<wchar_t>(ch + (L'a' - L'A'));
-    }
-    return out;
-}
-
 [[nodiscard]] u64 module_native_class_proc(std::wstring_view class_name) {
-    const std::wstring key = fold_ascii(class_name);
+    const std::wstring key = ascii_to_lower(class_name);
     std::shared_lock lock(g_module_native_classes_mutex);
     for (const auto& [name, proc] : g_module_native_classes) {
         if (name == key) return proc;
@@ -114,7 +122,7 @@ std::vector<std::pair<std::wstring, u64>> g_module_native_classes;
 } // namespace
 
 void set_module_native_class(std::wstring_view class_name, u64 proc) {
-    const std::wstring key = fold_ascii(class_name);
+    const std::wstring key = ascii_to_lower(class_name);
     std::unique_lock lock(g_module_native_classes_mutex);
     for (auto& entry : g_module_native_classes) {
         if (entry.first == key) { entry.second = proc; return; }
@@ -123,10 +131,29 @@ void set_module_native_class(std::wstring_view class_name, u64 proc) {
 }
 
 void clear_module_native_class(std::wstring_view class_name) {
-    const std::wstring key = fold_ascii(class_name);
+    const std::wstring key = ascii_to_lower(class_name);
     std::unique_lock lock(g_module_native_classes_mutex);
     std::erase_if(g_module_native_classes,
                   [&](const auto& entry) { return entry.first == key; });
+}
+
+bool is_self_drawn_control_class(std::wstring_view cls) noexcept {
+    for (const wchar_t* name : {L"SysHeader32", L"msctls_statusbar32", L"ReBarWindow32", L"ToolbarWindow32",
+                                L"msctls_trackbar32",
+                                L"SysTabControl32", L"SysTreeView32", L"RICHEDIT50W", L"RichEdit20W",
+                                L"RichEdit20A", L"RICHEDIT", L"ListBox"}) {
+        if (ascii_iequals(cls, name)) return true;
+    }
+    return false;
+}
+
+std::wstring module_native_class_name(u64 proc) {
+    if (proc == 0) return {};
+    std::shared_lock lock(g_module_native_classes_mutex);
+    for (const auto& entry : g_module_native_classes) {
+        if (entry.second == proc) return entry.first;
+    }
+    return {};
 }
 
 bool is_module_native_class_proc(u64 proc) noexcept {
@@ -147,10 +174,66 @@ void set_native_control_wndproc_address(u64 address) noexcept {
     return addr != 0 ? addr : kNativeControlWndProc;
 }
 
+namespace {
+std::atomic<u64> g_predefined_dialog_thunk[2]{};
+std::atomic<u64> g_predefined_dialog_export[2]{};
+std::atomic<u64 (*)(bool)> g_predefined_dialog_resolver{nullptr};
+}  // namespace
+
+void set_predefined_dialog_wndproc_address(bool ansi, u64 address) noexcept {
+    g_predefined_dialog_thunk[ansi ? 1 : 0].store(address, std::memory_order_release);
+    g_predefined_dialog_export[ansi ? 1 : 0].store(0, std::memory_order_release);
+}
+
+void set_predefined_dialog_wndproc_resolver(u64 (*resolve)(bool ansi)) noexcept {
+    g_predefined_dialog_resolver.store(resolve, std::memory_order_release);
+    g_predefined_dialog_export[0].store(0, std::memory_order_release);
+    g_predefined_dialog_export[1].store(0, std::memory_order_release);
+}
+
+[[nodiscard]] u64 predefined_dialog_wndproc_address(bool ansi) noexcept {
+    const usize i = ansi ? 1 : 0;
+    if (const u64 cached = g_predefined_dialog_export[i].load(std::memory_order_acquire)) return cached;
+    if (auto* resolve = g_predefined_dialog_resolver.load(std::memory_order_acquire)) {
+        if (const u64 address = resolve(ansi)) {
+            g_predefined_dialog_export[i].store(address, std::memory_order_release);
+            return address;
+        }
+    }
+    return g_predefined_dialog_thunk[i].load(std::memory_order_acquire);
+}
+
+[[nodiscard]] bool is_predefined_dialog_wndproc(u64 proc) noexcept {
+    if (proc == 0) return false;
+    for (bool ansi : {false, true}) {
+        if (proc == predefined_dialog_wndproc_address(ansi) ||
+            proc == g_predefined_dialog_thunk[ansi ? 1 : 0].load(std::memory_order_acquire)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] u64 reported_wndproc(const windowing::WindowData& win) noexcept {
+    if (win.is_dialog && win.wndproc == win.dlgproc) {
+        if (const u64 proc = predefined_dialog_wndproc_address(!win.unicode)) return proc;
+    }
+    return effective_wndproc(win);
+}
+
 [[nodiscard]] u64 effective_wndproc(
     const windowing::WindowData& win) noexcept {
     if (win.wndproc != 0) {
         return win.wndproc;
+    }
+    // The comctl32 classes Vitreo draws itself (toolbar, status bar, rebar)
+    // have a class procedure too: GWLP_WNDPROC is it from HCBT_CREATEWND on
+    // (measured, comctl_wndproc_probe: nonzero at the hook, equal to
+    // GCLP_WNDPROC, and CallWindowProc through it reaches the class). MFC
+    // keeps it as the procedure CWnd::DefWindowProc forwards to; 0 sent every
+    // TB_* of a CToolBar to DefWindowProc.
+    if (is_self_drawn_control_class(win.class_name) && find_system_class(win.class_name)) {
+        return system_class_wndproc(win.class_name, !win.unicode);
     }
     if (!is_native_host_control(win)) return 0;
     if (find_system_class(win.class_name)) {
@@ -186,21 +269,6 @@ void User32ExtManager::set_dialog_manager(DialogManager* mgr) {
     }
 }
 
-
-void User32ExtManager::impl_GetCaretBlinkTime(Marshaler& m) {
-    const u32 milliseconds =
-        m_caret_blink_time_ms.load(std::memory_order_relaxed);
-    VITREO_TRACE("[user32_ext] GetCaretBlinkTime -> %u ms\n", milliseconds);
-    m.set_return(milliseconds);
-}
-
-void User32ExtManager::impl_SetCaretBlinkTime(Marshaler& m) {
-    const u32 milliseconds = static_cast<u32>(m.arg(0));
-    m_caret_blink_time_ms.store(milliseconds, std::memory_order_relaxed);
-    VITREO_TRACE("[user32_ext] SetCaretBlinkTime(%u) -> TRUE\n",
-                 milliseconds);
-    m.set_return(1);
-}
 
 namespace {
 
@@ -248,30 +316,6 @@ static windowing::Point origin_to_desktop(windowing::HwndManager& mgr, windowing
 
 } // namespace
 
-std::string make_prop_key(Marshaler& m, GuestAddr str_or_atom, bool ansi) {
-    if (str_or_atom == 0) {
-        return {};
-    }
-    if (str_or_atom < 0x10000) {
-        return "A:" + std::to_string(static_cast<u32>(str_or_atom));
-    }
-    auto s = ansi ? m.read_ansi_string(str_or_atom, 1024)
-                  : m.read_wide_string(str_or_atom, 1024);
-    if (s.is_err()) {
-        return {};
-    }
-    // Property names are atoms, so string names compare case-insensitively
-    // (measured, s1win_api_probe getpropw_case).
-    std::wstring upper = utf8_to_wstring(s.value());
-    for (auto& ch : upper) ch = static_cast<wchar_t>(std::towupper(static_cast<wint_t>(ch)));
-    std::string key = "S:" + wstring_to_utf8(upper);
-    if (std::getenv("VITREO_WIN_DIAG")) {
-        std::fprintf(stderr, "[user32-prop] encoding=%c key=\"%s\"\n",
-                     ansi ? 'A' : 'W', key.c_str());
-    }
-    return key;
-}
-
 [[nodiscard]] u64 user32_env_u64_or(const char* name, u64 fallback) {
     const char* v = std::getenv(name);
     if (!v || !*v) {
@@ -288,7 +332,7 @@ std::string make_prop_key(Marshaler& m, GuestAddr str_or_atom, bool ansi) {
 
 // Reachable from user32_ext_registration.cpp, which is why these seven sit
 // outside the anonymous namespace above rather than inside it with the rest of
-// this file's helpers. Declared in user32_internal.hpp — private to user32, not
+// this file's helpers. Declared in user32_internal.hpp -- private to user32, not
 // published. They keep their definitions here because each one still calls the
 // file-local helpers immediately above (read_u16_le, origin_to_desktop, …); the
 // header shares the declaration, not the implementation.
@@ -335,37 +379,7 @@ u32 map_virtual_key(u32 uCode, u32 uMapType) noexcept {
 }
 
 std::wstring utf8_to_wstring(const std::string& s) {
-    std::wstring result;
-    result.reserve(s.size());
-    for (size_t i = 0; i < s.size(); ) {
-        unsigned char c = static_cast<unsigned char>(s[i]);
-        if (c < 0x80) {
-            result.push_back(static_cast<wchar_t>(c));
-            ++i;
-        } else if ((c & 0xE0) == 0xC0 && i + 1 < s.size()) {
-            wchar_t wc = static_cast<wchar_t>(((c & 0x1F) << 6) |
-                         (static_cast<unsigned char>(s[i + 1]) & 0x3F));
-            result.push_back(wc);
-            i += 2;
-        } else if ((c & 0xF0) == 0xE0 && i + 2 < s.size()) {
-            wchar_t wc = static_cast<wchar_t>(((c & 0x0F) << 12) |
-                         ((static_cast<unsigned char>(s[i + 1]) & 0x3F) << 6) |
-                         (static_cast<unsigned char>(s[i + 2]) & 0x3F));
-            result.push_back(wc);
-            i += 3;
-        } else if ((c & 0xF8) == 0xF0 && i + 3 < s.size()) {
-            uint32_t cp = (static_cast<uint32_t>(c & 0x07) << 18) |
-                          (static_cast<uint32_t>(static_cast<unsigned char>(s[i + 1]) & 0x3F) << 12) |
-                          (static_cast<uint32_t>(static_cast<unsigned char>(s[i + 2]) & 0x3F) << 6) |
-                          static_cast<uint32_t>(static_cast<unsigned char>(s[i + 3]) & 0x3F);
-            result.push_back(static_cast<wchar_t>(cp));
-            i += 4;
-        } else {
-            result.push_back(L'?');
-            ++i;
-        }
-    }
-    return result;
+    return ansi_text::text_from_utf8(s);
 }
 
 [[nodiscard]] Result<std::vector<u8>, capsule::VfsError> read_all_bytes(
@@ -564,37 +578,14 @@ windowing::Point client_origin_to_desktop(windowing::HwndManager& mgr,
 }
 
 
-User32ExtManager::User32ExtManager(GuestMemory& memory,
-                                   capsule::Vfs& vfs,
-                                   windowing::HwndManager& hwnd_mgr,
-                                   WindowClassManager& class_mgr,
-                                   windowing::User32Host& host,
-                                   windowing::MessageQueue& queue,
-                                   std::function<std::string()>
-                                       display_adapter_name_provider)
-    : m_memory(memory)
-    , m_vfs(vfs)
-    , m_hwnd_mgr(hwnd_mgr)
-    , m_class_mgr(class_mgr)
-    , m_host(host)
-    , m_queue(queue)
-    , m_display_adapter_name_provider(
-          display_adapter_name_provider
-              ? std::move(display_adapter_name_provider)
-              : std::function<std::string()>{[] {
-                    const auto* backend = graphics::active_backend_device();
-                    return (backend != nullptr && backend->available())
-                        ? backend->backend_device_name()
-                        : std::string{};
-                }})
-{
-    // CreateProcess(AsUser) STARTUPINFO.lpDesktop is forwarded as this env var
-    // (see kernel32 CreateProcessCommon). Attach before any USER calls.
-    if (const char* startup_desktop = std::getenv("VITREO_STARTUP_DESKTOP");
-        startup_desktop != nullptr && startup_desktop[0] != '\0') {
-        apply_startup_desktop(startup_desktop);
-    }
+User32ExtManager::~User32ExtManager() {
+    m_peer_window_watch.reset();  // it calls back into this manager
+    stop_low_level_input();
+    // The class-atom resolver captures this manager.
+    clear_window_class_atom_resolver(this);
+}
 
+void User32ExtManager::size_desktop_window() {
     // Keep GetDesktopWindow/GetWindowRect consistent with the actual primary
     // display.  The desktop HWND is a permanent HwndManager entry and is the
     // root for all top-level windows.
@@ -608,6 +599,48 @@ User32ExtManager::User32ExtManager(GuestMemory& memory,
         VITREO_TRACE("[user32_ext] desktop hwnd=0x%x size=%dx%d\n",
                      windowing::HWND_DESKTOP, screen_w, screen_h);
     }
+}
+
+User32ExtManager::User32ExtManager(GuestMemory& memory,
+                                   capsule::Vfs& vfs,
+                                   windowing::HwndManager& hwnd_mgr,
+                                   WindowClassManager& class_mgr,
+                                   windowing::User32Host& host,
+                                   windowing::MessageQueue& queue,
+                                   std::function<std::string()>
+                                       display_adapter_name_provider,
+                                   windowing::CursorHost* cursor_host,
+                                   bool size_desktop)
+    : m_memory(memory)
+    , m_vfs(vfs)
+    , m_hwnd_mgr(hwnd_mgr)
+    , m_class_mgr(class_mgr)
+    , m_host(host)
+    , m_cursor_host(cursor_host ? *cursor_host : host)
+    , m_queue(queue)
+    , m_display_adapter_name_provider(
+          display_adapter_name_provider
+              ? std::move(display_adapter_name_provider)
+              : std::function<std::string()>{[] {
+                    const auto* backend = ::vitreo::graphics::active_backend_device();
+                    return (backend != nullptr && backend->available())
+                        ? backend->backend_device_name()
+                        : std::string{};
+                }})
+{
+    set_window_class_atom_resolver(this, [this](const windowing::WindowData& win) -> u32 {
+        const WindowClassData* cls = window_class(win);
+        return cls != nullptr ? cls->atom : win.class_atom;
+    });
+
+    // CreateProcess(AsUser) STARTUPINFO.lpDesktop is forwarded as this env var
+    // (see kernel32 CreateProcessCommon). Attach before any USER calls.
+    if (const char* startup_desktop = std::getenv("VITREO_STARTUP_DESKTOP");
+        startup_desktop != nullptr && startup_desktop[0] != '\0') {
+        apply_startup_desktop(startup_desktop);
+    }
+
+    if (size_desktop) size_desktop_window();
 
     // Register native resize callback so that when the user drags the window
     // border, the HwndManager's WindowData stays in sync with the actual size.
@@ -623,7 +656,7 @@ User32ExtManager::User32ExtManager(GuestMemory& memory,
                 // resize its HWND before changing the exclusive target mode.
                 return true;
             }
-            if (m_msgsend_mgr && win->wndproc != 0 && m_windowpos_scratch != 0) {
+            if (m_msgsend_mgr && win->wndproc != 0 && m_windowpos_scratch.address() != 0) {
                 queue_native_action(hwnd, win->owner_thread_id,
                                     NativeActionKind::Resize, client_w, client_h);
                 return true;
@@ -677,13 +710,12 @@ User32ExtManager::User32ExtManager(GuestMemory& memory,
             // DXGI surface size, deliberately, so a 1x1 popup cannot expand to
             // cover siblings) to grow_hosted_peer_child_to_present_size.
             //
-            // MEASURED 2026-09-09 on Cerious AASM: dragging the corner grew
-            // the NSWindow and the guest correctly built new swapchains at the
-            // new size, but 887 consecutive presents all reported
-            // view_bounds=1008x722 and the grow path logged zero times,
-            // because it compared against a registry frozen at the creation
-            // size. The window grew and the content stayed painted in the
-            // top-left at its original size.
+            // Measured on Cerious AASM: dragging the corner grew the NSWindow
+            // and the guest correctly built new swapchains at the new size,
+            // but 887 consecutive presents all reported view_bounds=1008x722
+            // and the grow path logged zero times, because it compared against
+            // a registry frozen at the creation size. The window grew and the
+            // content stayed painted in the top-left at its original size.
             // Identity travels with the geometry; see the note in
             // geometry.cpp. A record first published from a resize would
             // otherwise never carry a class name for FindWindow to match.
@@ -694,6 +726,7 @@ User32ExtManager::User32ExtManager(GuestMemory& memory,
                 win->owner_thread_id,
                 wstring_to_utf8(win->class_name),
                 wstring_to_utf8(win->title));
+            publish_window_attributes(m_hwnd_mgr, hwnd);
 
             VITREO_TRACE( "[user32_ext] native resize callback hwnd=0x%x client=%dx%d\n",
                          hwnd, client_w, client_h);
@@ -902,14 +935,106 @@ i32 User32ExtManager::local_hit_test(windowing::HWND hwnd, i32 screen_x,
         m_msgsend_mgr->send_message(hwnd, windowing::WM::NCHITTEST, 0, lparam));
 }
 
-void User32ExtManager::impl_WaitForInputIdle(Marshaler& m) {
-    if (m_msgloop_mgr == nullptr) {
-        set_last_error(error_codes::ERROR_INVALID_HANDLE);
-        m.set_return(0xFFFFFFFFu);  // WAIT_FAILED
-        return;
+bool User32ExtManager::route_cursor_input(windowing::MSG& msg, bool removed,
+                                           windowing::MSG* deferred_cursor) {
+    const windowing::WindowData* win = m_hwnd_mgr.find(msg.hwnd);
+    if (m_msgsend_mgr == nullptr || win == nullptr || win->wndproc == 0) {
+        msg.cursor_hwnd = windowing::NULL_HWND;
+        return true;
     }
-    // HANDLE is pointer-sized; DWORD timeout is the stack low dword on x64.
-    m.set_return(m_msgloop_mgr->wait_for_input_idle(m.arg(0), m.arg32(1)));
+    const u32 thread_id = win->owner_thread_id;
+    // The window under the cursor hot spot gets the message (Learn "About
+    // Mouse Input"; WindowFromPoint: hidden and disabled windows are not
+    // hit): the host names the top-level window (or the child whose own view
+    // it hit), and the HWND tree decides which descendant contains the
+    // point. A child the host draws natively (a list view on an
+    // NSTableView) has no view the host hit-tests as that HWND, which sent
+    // a right click on a list row to the frame window instead of the list.
+    // Captured input (cursor_hwnd unset) keeps the capture window.
+    if (msg.cursor_hwnd != windowing::NULL_HWND) {
+        constexpr u32 kCwpSkipInvisible = 0x0001u, kCwpSkipDisabled = 0x0002u;
+        windowing::HWND hit = msg.hwnd;
+        for (;;) {
+            const windowing::Point origin = client_origin_to_desktop(m_hwnd_mgr, hit);
+            const windowing::HWND child = m_hwnd_mgr.child_window_from_point(
+                hit, windowing::Point{msg.pt.x - origin.x, msg.pt.y - origin.y},
+                kCwpSkipInvisible | kCwpSkipDisabled);
+            if (child == windowing::NULL_HWND || child == hit) break;
+            const windowing::WindowData* cw = m_hwnd_mgr.find(child);
+            // A child of another thread, or one with no procedure in this
+            // process (a hosted peer), is left to the host's routing.
+            if (cw == nullptr || cw->wndproc == 0 || cw->owner_thread_id != thread_id) break;
+            hit = child;
+        }
+        if (hit != msg.hwnd && !is_virtual_fullscreen_window(msg.hwnd)) {
+            const windowing::Point origin = client_origin_to_desktop(m_hwnd_mgr, hit);
+            if (msg.cursor_hwnd == msg.hwnd) msg.cursor_hwnd = hit;
+            msg.hwnd = hit;
+            msg.lParam = (static_cast<u64>(static_cast<u16>(msg.pt.y - origin.y)) << 16) |
+                         static_cast<u16>(msg.pt.x - origin.x);
+        }
+    }
+    std::vector<windowing::HWND> passed;
+    for (;;) {
+        // WM_NCHITTEST's point is the client message's point in the screen
+        // space GetWindowRect / ClientToScreen use (Learn WM_NCHITTEST: "screen
+        // coordinates"), so DefWindowProc's hit test and the window's own
+        // rectangle agree: ClientToScreen(lParam) of the client message. The
+        // host pointer origin can differ from the window model's by the
+        // native chrome's non-client offset.
+        const windowing::Point hit_origin = is_virtual_fullscreen_window(msg.hwnd)
+            ? windowing::Point{0, 0}
+            : client_origin_to_desktop(m_hwnd_mgr, msg.hwnd);
+        const windowing::Point hit_point{
+            hit_origin.x + static_cast<i16>(msg.lParam & 0xFFFFu),
+            hit_origin.y + static_cast<i16>((msg.lParam >> 16) & 0xFFFFu)};
+        if (windowing::diag::input_diag() && msg.message != windowing::WM::MOUSEMOVE) {
+            const windowing::WindowData* w = m_hwnd_mgr.find(msg.hwnd);
+            std::fprintf(stderr,
+                "[input] route msg=0x%x hwnd=0x%x wp=0x%llx lp=(%d,%d) pt=(%d,%d) origin=(%d,%d) "
+                "rect=(%d,%d,%d,%d) client=(%d,%d,%d,%d) off=(%d,%d)\n",
+                msg.message, msg.hwnd, static_cast<unsigned long long>(msg.wParam),
+                static_cast<i16>(msg.lParam & 0xFFFFu), static_cast<i16>((msg.lParam >> 16) & 0xFFFFu),
+                msg.pt.x, msg.pt.y, hit_origin.x, hit_origin.y,
+                w ? w->rect.left : 0, w ? w->rect.top : 0, w ? w->rect.right : 0, w ? w->rect.bottom : 0,
+                w ? w->client_rect.left : 0, w ? w->client_rect.top : 0, w ? w->client_rect.right : 0,
+                w ? w->client_rect.bottom : 0, w ? w->client_offset.x : 0, w ? w->client_offset.y : 0);
+        }
+        const auto routed = mouse_hit_routing::route(
+            msg, hit_point, removed,
+            [this, deferred_cursor](windowing::HWND hwnd, u32 message,
+                                    u64 wparam, u64 lparam) {
+                if (deferred_cursor != nullptr && message == windowing::WM::SETCURSOR) {
+                    *deferred_cursor = windowing::MSG{hwnd, message, wparam, lparam};
+                    return u64{0};
+                }
+                return m_msgsend_mgr->send_message(hwnd, message, wparam, lparam);
+            });
+        if (routed != mouse_hit_routing::Routed::Transparent) {
+            return routed != mouse_hit_routing::Routed::Dropped;
+        }
+        passed.push_back(msg.hwnd);
+        const windowing::HWND beneath =
+            m_hwnd_mgr.window_from_point_beneath(msg.pt, passed, thread_id);
+        const windowing::WindowData* next = m_hwnd_mgr.find(beneath);
+        if (beneath == windowing::HWND_DESKTOP || next == nullptr || next->wndproc == 0) {
+            return false;
+        }
+        const windowing::Point origin = is_virtual_fullscreen_window(beneath)
+            ? windowing::Point{0, 0}
+            : client_origin_to_desktop(m_hwnd_mgr, beneath);
+        msg.hwnd = beneath;
+        msg.cursor_hwnd = beneath;
+        msg.lParam = (static_cast<u64>(static_cast<u16>(msg.pt.y - origin.y)) << 16) |
+                     static_cast<u16>(msg.pt.x - origin.x);
+    }
 }
 
-} // namespace vitreo::winapi
+void User32ExtManager::send_routed_cursor(const windowing::MSG& cursor) {
+    if (cursor.message != 0 && m_msgsend_mgr != nullptr) {
+        (void)m_msgsend_mgr->send_message(cursor.hwnd, cursor.message,
+                                          cursor.wParam, cursor.lParam);
+    }
+}
+
+} // namespace vitreo::winapi::user32

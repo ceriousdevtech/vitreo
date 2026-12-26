@@ -4,13 +4,14 @@
 
 #include "msi_package.hpp"
 #include "winapi/com/ole32/storage.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <algorithm>
 #include <climits>
 #include <cstring>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 // {000C1084-0000-0000-C000-000000000046}: the root CLSID of a database
 // Windows creates (msi_database_format_probe). Transform {000C1082-...} and
@@ -247,28 +248,7 @@ std::string decode_codepage(std::span<const u8> bytes, u32 codepage) {
 }
 
 std::vector<u8> encode_codepage(const std::string& utf8, u32 codepage) {
-    std::u16string wide;
-    for (usize i = 0; i < utf8.size();) {
-        const u8 b0 = static_cast<u8>(utf8[i]);
-        u32 cp = b0;
-        usize n = 1;
-        if ((b0 & 0xE0) == 0xC0 && i + 1 < utf8.size()) { cp = ((b0 & 0x1F) << 6) | (utf8[i + 1] & 0x3F); n = 2; }
-        else if ((b0 & 0xF0) == 0xE0 && i + 2 < utf8.size()) {
-            cp = ((b0 & 0x0F) << 12) | ((utf8[i + 1] & 0x3F) << 6) | (utf8[i + 2] & 0x3F); n = 3;
-        } else if ((b0 & 0xF8) == 0xF0 && i + 3 < utf8.size()) {
-            cp = ((b0 & 0x07) << 18) | ((utf8[i + 1] & 0x3F) << 12) | ((utf8[i + 2] & 0x3F) << 6) |
-                 (utf8[i + 3] & 0x3F);
-            n = 4;
-        }
-        i += n;
-        if (cp >= 0x10000) {
-            cp -= 0x10000;
-            wide.push_back(static_cast<char16_t>(0xD800 + (cp >> 10)));
-            wide.push_back(static_cast<char16_t>(0xDC00 + (cp & 0x3FF)));
-        } else {
-            wide.push_back(static_cast<char16_t>(cp));
-        }
-    }
+    const std::u16string wide = utf8_to_utf16_lossy(utf8);
     if (wide.empty()) return {};
     const u32 cp = codepage == 0 ? codepage::kCpAcp : codepage;
     std::vector<u8> out(wide.size() * 4 + 4);

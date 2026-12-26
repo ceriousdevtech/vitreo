@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — 32-bit binary ALU: ADD, SUB, AND, OR, XOR, CMP and TEST,
+// Vitreo JIT -- 32-bit binary ALU: ADD, SUB, AND, OR, XOR, CMP and TEST,
 //              r/m32 and EAX forms.
 //
 // One family of compile_arithmetic's lowerings, split out of
@@ -20,7 +20,7 @@
 namespace vitreo::cpu::jit {
 
 // ============================================================================
-// Binary ALU macro — shared by ADD/SUB/AND/OR/XOR (32-bit)
+// Binary ALU macro -- shared by ADD/SUB/AND/OR/XOR (32-bit)
 // ============================================================================
 #define EMIT_BINARY_ALU(alu_emit, flag_op)                                    \
     do {                                                                       \
@@ -66,8 +66,8 @@ namespace vitreo::cpu::jit {
                 emit_load_gpr32(alu_src, op1.reg);                             \
         }                                                                      \
         alu_emit;                                                              \
-        emit_set_lazy_flags(flag_op, alu_src, alu_dst);                        \
         if (dst_is_mem) {                                                      \
+            emit_hold_lazy_operands(alu_src, alu_dst, false);                  \
             m_flags.hold_nzcv = true;                                                \
             if (!try_esp_disp_store32(alu_dst, op0.mem)) {                     \
                 if (mem_addr == 0xFF)                                          \
@@ -75,7 +75,9 @@ namespace vitreo::cpu::jit {
                 emit_guest_store32(alu_dst, mem_addr);                         \
             }                                                                  \
             m_flags.hold_nzcv = false;                                               \
+            emit_set_held_lazy_flags(flag_op, false);                          \
         } else {                                                               \
+            emit_set_lazy_flags(flag_op, alu_src, alu_dst);                    \
             emit_store_gpr32(alu_dst, op0.reg);                                \
         }                                                                      \
     } while (0)
@@ -95,7 +97,7 @@ std::optional<bool> JitCompiler::compile_alu32(
     case Opcode::ADD_EAX_IMM32: {
         // ADDS leaves NZCV valid; ARM64 C == x86 CF for addition (no inversion,
         // unlike SUB). A following ADC can then consume the carry natively
-        // instead of reconstructing it — the dominant idiom in bignum Comba
+        // instead of reconstructing it -- the dominant idiom in bignum Comba
         // multiply-accumulate. Memory destinations spill NZCV across the store.
         EMIT_BINARY_ALU(
             emit(arm64::adds_w(alu_dst, alu_dst, alu_src)),

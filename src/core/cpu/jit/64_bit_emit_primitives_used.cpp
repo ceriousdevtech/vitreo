@@ -1,16 +1,22 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
 
-/// @file jit_compiler.cpp
-/// @brief Copy-and-patch JIT compiler implementation (CPU-040)
+/// @file 64_bit_emit_primitives_used.cpp
+/// @brief 64-bit emit primitives of the JIT compiler
 ///
-/// Compiles decoded x86 BasicBlocks into ARM64 machine code using
-/// direct instruction encoding. Uses lazy flag evaluation to avoid
-/// computing x86 flags after every ALU instruction.
+/// The building blocks the 64-bit native lowerings share: guest GPR loads and
+/// stores, 64-bit immediates, lazy-flag and shift/rotate/bit-scan flag
+/// records, effective-address computation, checked guest loads and stores,
+/// the pending-raise exit, NZCV persistence, the native call landing pad and
+/// return check, and the block epilogue.
+///
+/// Part of the copy-and-patch JIT compiler (CPU-040), which compiles decoded
+/// x86 BasicBlocks into ARM64 machine code using direct instruction encoding
+/// and lazy flag evaluation.
 ///
 /// Register convention for JIT code:
 ///   X19 = CpuState*        (callee-saved, pinned)
-///   X20 = JitContext*       (callee-saved, pinned — helper fn ptrs + memory)
+///   X20 = JitContext*       (callee-saved, pinned -- helper fn ptrs + memory)
 ///   W0-W15 = scratch registers
 ///   X16-X17 = intra-procedure scratch
 
@@ -22,6 +28,8 @@
 #include "jit_helpers.hpp"
 #include "idiom_detector.hpp"
 #include "linear_fault.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
+#include "jit_host_helpers.hpp"
 #include "../../memory/jit_region_registry.hpp"
 #include "../../memory/mem_watch.hpp"
 
@@ -36,11 +44,6 @@
 #include <sys/mman.h>
 #include <pthread.h>
 #include <libkern/OSCacheControl.h>
-
-/// @file 64_bit_emit_primitives_used.cpp
-/// @brief 64-bit emit primitives (used by 64-bit native codegen)
-///
-/// Closed cut from jit_compiler.cpp — verified with plan_extraction.py.
 
 namespace vitreo::cpu::jit {
 
@@ -107,6 +110,19 @@ void JitCompiler::emit_mov_imm64(u8 arm_reg, i64 value) {
 }
 
 void JitCompiler::emit_host_addr_imm64(u8 arm_reg, i64 value) {
+    // A translation image is shared by every process, so it cannot bake a
+    // host address (ASLR moves the binary) and used to decline the block (a
+    // relocation). A listed helper is called by stable ID through the
+    // context's table instead: one LDR, the same words in every process and
+    // across rebuilds of an unchanged list (the image header carries
+    // host_helper_list_hash()). An unlisted value keeps the relocation.
+    if (image_emit_thread()) {
+        const u32 id = host_helper_id(static_cast<u64>(value));
+        if (id < kHostHelperCount) {
+            emit(arm64::ldr_x_uoff(arm_reg, REG_JIT_CTX, (JIT_CTX_OFF_HOST_HELPERS >> 3) + id));
+            return;
+        }
+    }
     const usize start = m_code_buf.size();
     emit_mov_imm64(arm_reg, value);
     if (m_ts_foreign_emission != 0) return;
@@ -116,7 +132,11 @@ void JitCompiler::emit_host_addr_imm64(u8 arm_reg, i64 value) {
 }
 
 void JitCompiler::emit_rotate64_partial_flags(u8 result_reg, bool cf_from_msb,
-                                             bool define_of) {
+                                             bool define_of, u8 of_reg) {
+    // `of_reg` holds the operand rotated by exactly one; OF is read from it.
+    // By default that is the result (a count of 1). The CL forms pass it for
+    // every count: Intel processors give OF the count-of-1 value there.
+    const u8 one = of_reg == 0xFF ? result_reg : of_reg;
     // Intel SDM Vol. 2 RCL/RCR/ROL/ROR: dest is already written. Only CF is
     // defined for every nonzero count; OF is defined only when count==1.
     // ZF/SF/PF/AF stay with any pending FlagOp (same overlay scheme as the
@@ -124,7 +144,7 @@ void JitCompiler::emit_rotate64_partial_flags(u8 result_reg, bool cf_from_msb,
     const u32 rf_off = cpu_rflags_offset();
     emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off >> 3));
     emit(arm64::movz_w(4, 1));
-    emit(0x8A240063u); // BIC X3, X3, X4 — clear CF in the rflags copy
+    emit(0x8A240063u); // BIC X3, X3, X4 -- clear CF in the rflags copy
     if (cf_from_msb) {
         // UBFX X4, Xresult, #63, #1
         emit(0xD3400000u | (63u << 16) | (63u << 10)
@@ -140,23 +160,51 @@ void JitCompiler::emit_rotate64_partial_flags(u8 result_reg, bool cf_from_msb,
 
     if (define_of) {
         emit(arm64::movz_w(4, 0x800));
-        emit(0x8A240063u); // BIC X3, X3, X4 — clear OF (bit 11)
+        emit(0x8A240063u); // BIC X3, X3, X4 -- clear OF (bit 11)
         // ROL 1: CF = new bit0; OF = new MSB XOR CF → bit63 XOR bit0.
         // ROR 1: CF = new MSB; OF = MSB XOR (MSB-1) → bit63 XOR bit62.
         emit(0xD3400000u | (63u << 16) | (63u << 10)
-             | (static_cast<u32>(result_reg) << 5) | 2u); // X2 = bit63
+             | (static_cast<u32>(one) << 5) | 2u); // X2 = bit63
         if (cf_from_msb) {
             emit(0xD3400000u | (62u << 16) | (62u << 10)
-                 | (static_cast<u32>(result_reg) << 5) | 4u); // X4 = bit62
+                 | (static_cast<u32>(one) << 5) | 4u); // X4 = bit62
         } else {
             emit(0xD3400000u | (0u << 16) | (0u << 10)
-                 | (static_cast<u32>(result_reg) << 5) | 4u); // X4 = bit0
+                 | (static_cast<u32>(one) << 5) | 4u); // X4 = bit0
         }
         emit(0x4A020084u); // EOR W4, W4, W2
         emit(arm64::add_w_imm(REG_SCRATCH1, 4, 1));
         emit(arm64::strb_uoff(REG_SCRATCH1, REG_CPU_STATE, of_overlay_offset()));
         emit(0x53155084u); // LSL W4, W4, #11
         emit(0xAA040063u); // ORR X3, X3, X4
+    }
+    emit(arm64::str_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off >> 3));
+}
+
+void JitCompiler::emit_bit_scan_flags(bool source_zero, u8 result_reg) {
+    // BSF/BSR define only ZF (Intel SDM Vol. 2). Intel processors clear CF,
+    // OF, SF and AF and give PF the parity of the result -- set when the
+    // source is zero -- as tools/oracle_probe/scalar_insn_checksum_probe
+    // "--all-flags" records. Writes rflags; the caller commits FlagOp::None.
+    const u32 rf_off = cpu_rflags_offset();
+    emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off >> 3));
+    emit_mov_imm32(REG_SCRATCH4, 0x8D5);
+    emit(0x8A240063u);  // BIC X3, X3, X4 -- clear CF/PF/AF/ZF/SF/OF
+    if (source_zero) {
+        emit_mov_imm32(REG_SCRATCH4, 0x44);
+        emit(0xAA040063u);  // ORR X3, X3, X4 -- ZF and PF
+    } else {
+        // PF = even parity of result[7:0]: fold to a nibble, then index the
+        // 0x9669 even-parity bitmap.
+        emit(arm64::lsr_w_imm(REG_SCRATCH2, result_reg, 4));
+        emit(arm64::eor_w(REG_SCRATCH4, result_reg, REG_SCRATCH2));
+        emit_mov_imm32(REG_SCRATCH2, 0xFu);
+        emit(arm64::and_w(REG_SCRATCH4, REG_SCRATCH4, REG_SCRATCH2));
+        emit_mov_imm32(REG_SCRATCH2, 0x9669u);
+        emit(arm64::lsrv_w(REG_SCRATCH2, REG_SCRATCH2, REG_SCRATCH4));
+        emit(arm64::and_w_imm(REG_SCRATCH2, REG_SCRATCH2, 0x1));
+        emit(arm64::lsl_w_imm(REG_SCRATCH2, REG_SCRATCH2, 2));
+        emit(arm64::orr_x(REG_SCRATCH3, REG_SCRATCH3, REG_SCRATCH2));
     }
     emit(arm64::str_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off >> 3));
 }
@@ -171,10 +219,10 @@ void JitCompiler::emit_double_shift_of(u8 orig_reg, u8 result_reg,
     const u32 rf_off = cpu_rflags_offset();
     emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off >> 3));
     emit(arm64::movz_w(4, 0x800));
-    emit(0x8A240063u); // BIC X3, X3, X4 — clear OF (bit 11)
+    emit(0x8A240063u); // BIC X3, X3, X4 -- clear OF (bit 11)
     emit(arm64::ubfx_x(REG_SCRATCH2, orig_reg, msb, 1));
     emit(arm64::ubfx_x(4, result_reg, msb, 1));
-    emit(0x4A020084u); // EOR W4, W4, W2 — sign changed?
+    emit(0x4A020084u); // EOR W4, W4, W2 -- sign changed?
     emit(arm64::add_w_imm(REG_SCRATCH1, 4, 1));
     emit(arm64::strb_uoff(REG_SCRATCH1, REG_CPU_STATE, of_overlay_offset()));
     emit(0x53155084u); // LSL W4, W4, #11
@@ -186,20 +234,20 @@ void JitCompiler::emit_set_lazy_flags64(CpuState::FlagOp op,
                                          u8 src_arm_reg,
                                          u8 dst_arm_reg) {
     AttrScope attr_scope(*this, EmitAttribution::Flags);
-    // Within-block liveness says this publisher's record is dead — but an
+    // Within-block liveness says this publisher's record is dead -- but an
     // escaping Jcc's TAKEN edge still leaves with these flags live, and NZCV
     // kind bits carry only N/Z/C/V, never AF/PF. Record what was skipped so
     // queue_mid_block_jcc_exit re-emits it on that edge (wide: 64-bit
     // operands must be replayed X-width). This is what lets flag_liveness
     // omit the inline store for 64-bit at all: measured at 11 emitted ARM per
     // `CMP EAX, imm32` when the store had to stay inline.
+    if (m_omit_lazy_current && m_record_held) {
+        emit_lazy_flag_store_raw(op, src_arm_reg, dst_arm_reg, /*wide=*/true);
+        note_elided_record_published(m_current_insn_index);
+        return;
+    }
     if (m_omit_lazy_current) {
-        // VITREO_JIT_NO_DEFER64=1 drops the deferral (and with it the
-        // omission's re-emit contract) for bisection.
-        static const bool no_defer =
-            std::getenv("VITREO_JIT_NO_DEFER64") != nullptr;
-        if (no_defer) return;
-        // The record is dead, the overlay is not — see
+        // The record is dead, the overlay is not -- see
         // m_omit_lazy_keep_overlay.
         if (m_omit_lazy_keep_overlay) emit_clear_cf_overlay();
         m_pending_stub_store.valid = true;
@@ -215,7 +263,7 @@ void JitCompiler::emit_set_lazy_flags64(CpuState::FlagOp op,
     // runtime FlagOp dispatch. The 32-bit path has done this since the
     // fusion work (instruction_compilation.cpp); a 64-bit block published
     // nothing, so `m_flags.incoming_carry_source` was permanently Unknown and
-    // every 64-bit CF capture paid the dispatch — the
+    // every 64-bit CF capture paid the dispatch -- the
     // machinery-is-not-wired shape again.
     //
     // Published HERE rather than at the compile sites because the formula
@@ -318,13 +366,15 @@ void JitCompiler::emit_shift64_cf(u8 orig_reg, u8 count_reg, bool left) {
     emit(arm64::strb_uoff(REG_SCRATCH1, REG_CPU_STATE, cf_overlay_offset()));
 }
 
-// emit_compute_ea64 — 64-bit effective address. Loads base/index as full 64-bit
+// emit_compute_ea64 -- 64-bit effective address. Loads base/index as full 64-bit
 // GPRs, supports full u64 RIP-relative addressing, and adds segment base in
 // 64-bit. Result is left in Xdst (full 64 bits). Same operand semantics as
 // emit_compute_ea but never truncates.
 void JitCompiler::emit_compute_ea64(u8 dst_arm_reg, const MemoryOperand& mem,
                                      u64 rip_val, bool include_segment_base) {
     AttrScope attr_scope(*this, EmitAttribution::Address);
+    m_last_ea_stack = ea_is_stack(mem);
+    m_window.ea = {};
     bool have_value = false;
 
     // Same aliasing hazard as the 32-bit path: REG_EA_TMP is the internal
@@ -337,7 +387,7 @@ void JitCompiler::emit_compute_ea64(u8 dst_arm_reg, const MemoryOperand& mem,
         emit_mov_imm64(dst_arm_reg, static_cast<i64>(mem.absolute));
         have_value = true;
     } else if (mem.is_rip_relative()) {
-        // rip_val + sign-extended disp — full 64-bit.
+        // rip_val + sign-extended disp -- full 64-bit.
         u64 ea = rip_val + static_cast<u64>(static_cast<i64>(mem.disp));
         emit_mov_imm64(dst_arm_reg, static_cast<i64>(ea));
         have_value = true;
@@ -428,9 +478,18 @@ void JitCompiler::emit_compute_ea64(u8 dst_arm_reg, const MemoryOperand& mem,
     }
 }
 
+// RSP-based, default segment: the address is in the thread's own stack
+// (VITREO_JIT_TSO_VECTOR_STACK).
+bool JitCompiler::ea_is_stack(const MemoryOperand& mem) noexcept {
+    return mem.segment == SegReg::Default && mem.has_base() &&
+           !mem.has_absolute && !mem.is_rip_relative() &&
+           mem.base == static_cast<u8>(RegIndex::RSP);
+}
+
 u8 JitCompiler::emit_ea64(u8 dst_arm_reg, const MemoryOperand& mem,
                           u64 rip_val, bool include_segment_base) {
     AttrScope attr_scope(*this, EmitAttribution::Address);
+    m_last_ea_stack = ea_is_stack(mem);
     if ((!include_segment_base || mem.segment == SegReg::Default) &&
         !mem.has_absolute && !mem.is_rip_relative() && !mem.is_disp_only() &&
         mem.has_base() && !mem.has_index()) {
@@ -445,10 +504,12 @@ u8 JitCompiler::emit_ea64(u8 dst_arm_reg, const MemoryOperand& mem,
             const i64 d = static_cast<i64>(mem.disp);
             if (d > 0 && d < 4096) {
                 emit(arm64::add_x_imm(9, pin, static_cast<u32>(d)));
+                note_stack_window_operand(mem);
                 return 9;
             }
             if (d < 0 && -d < 4096) {
                 emit(arm64::sub_x_imm(9, pin, static_cast<u32>(-d)));
+                note_stack_window_operand(mem);
                 return 9;
             }
             if (d > 0 && (d & 0xFFF) == 0 && (d >> 12) < 4096) {
@@ -492,15 +553,44 @@ u8 JitCompiler::emit_ea64(u8 dst_arm_reg, const MemoryOperand& mem,
 // the vector is produced by the load or consumed by the store, never staged
 // across anything, and on the cold path it never sits in a caller-saved V
 // register at all.
-void JitCompiler::emit_guest_load128(u8 vec_reg, u8 addr_arm_reg) {
+void JitCompiler::emit_guest_load128(u8 vec_reg, u8 addr_arm_reg,
+                                     bool aligned16) {
     AttrScope attr_scope(*this, EmitAttribution::MemFast);
     if (m_cfg.linear64 && m_linear_base_pinned)
-        emit_linear64_load128(vec_reg, addr_arm_reg);
+        emit_linear64_load128(vec_reg, addr_arm_reg, aligned16);
     else
         emit_x64_region_load128(vec_reg, addr_arm_reg);
 }
 
-void JitCompiler::emit_guest_store128(u8 vec_reg, u8 addr_arm_reg) {
+bool JitCompiler::guest_load_keeps_nzcv() const noexcept {
+    return m_block_is_64bit && m_cfg.linear64 && m_cfg.linear64_vec128 &&
+           m_cfg.linear64_hw_protect && m_linear_base_pinned;
+}
+
+void JitCompiler::emit_guest_load_m128(u8 vec_reg, u8 addr_arm_reg,
+                                       bool aligned16) {
+    const bool linear = m_cfg.linear64 && m_linear_base_pinned;
+    if (m_block_is_64bit && (!linear || m_cfg.linear64_vec128)) {
+        // One check and one access. Two halves cost a second check, a second
+        // ordered load and two lane inserts, and tear a 16-byte value that an
+        // aligned x86 load reads whole (emit_linear64_vec128_checked).
+        emit_guest_load128(vec_reg, addr_arm_reg, aligned16);
+        return;
+    }
+    // Both halves reach GPRs before the vector register is formed: a load's
+    // slow path calls a helper, which clobbers V0-V7 and X4.
+    if (addr_arm_reg != REG_CALL_TMP)
+        emit(arm64::mov_x(REG_CALL_TMP, addr_arm_reg));
+    emit_guest_load64(REG_SCRATCH0, REG_CALL_TMP);
+    emit(arm64::add_x_imm(REG_SCRATCH4, REG_CALL_TMP, 8));
+    emit(arm64::mov_x(REG_CALL_TMP, REG_SCRATCH0));
+    emit_guest_load64(REG_SCRATCH0, REG_SCRATCH4);
+    emit(arm64::ins_v_gpr(vec_reg, 0, REG_CALL_TMP, arm64::VS_D));
+    emit(arm64::ins_v_gpr(vec_reg, 1, REG_SCRATCH0, arm64::VS_D));
+}
+
+void JitCompiler::emit_guest_store128(u8 vec_reg, u8 addr_arm_reg,
+                                      bool aligned16) {
     AttrScope attr_scope(*this, EmitAttribution::MemFast);
     if (m_store_ring_stores) {
         emit(arm64::sub_x_imm(31, 31, 64));
@@ -515,7 +605,7 @@ void JitCompiler::emit_guest_store128(u8 vec_reg, u8 addr_arm_reg) {
         emit(arm64::add_x_imm(31, 31, 64));
     }
     if (m_cfg.linear64 && m_linear_base_pinned)
-        emit_linear64_store128(vec_reg, addr_arm_reg);
+        emit_linear64_store128(vec_reg, addr_arm_reg, aligned16);
     else
         emit_x64_region_store128(vec_reg, addr_arm_reg);
 }
@@ -650,36 +740,10 @@ void JitCompiler::emit_exit_if_pending_raise(bool restore_spilled_nzcv,
     emit(0); // CBNZ W16, .raise -- patched at flush
 }
 
-void JitCompiler::emit_persist_spilled_nzcv() {
-    AttrScope attr_scope(*this, EmitAttribution::Flags);
-    // Linked tail spilled NZCV to [SP,#8] before the L1 SUBS/CMP. On miss
-    // those flags are gone from the host NZCV register; copy the slot into
-    // CpuState so execute() can MSR before the next block.
-    emit(arm64::ldrb_uoff(4, REG_CPU_STATE, nzcv_kind_offset()));
-    const usize cbz = m_code_buf.size();
-    emit(0);
-    emit(arm64::ldr_x_uoff(11, 31, 1));
-    emit(arm64::str_w_uoff(11, REG_CPU_STATE, nzcv_bits_offset() >> 2));
-    m_code_buf[cbz] = arm64::cbz_w(
-        4, static_cast<i32>(m_code_buf.size() - cbz) * 4);
-}
-
-void JitCompiler::emit_persist_live_nzcv() {
-    AttrScope attr_scope(*this, EmitAttribution::Flags);
-    // Counterpart to emit_persist_spilled_nzcv for a tail that never spilled
-    // because nothing on the path clobbers NZCV. Host NZCV still holds the
-    // predecessor's flags here, so read them straight out of PSTATE instead
-    // of out of the (never written) [SP,#8] slot.
-    emit(arm64::ldrb_uoff(4, REG_CPU_STATE, nzcv_kind_offset()));
-    const usize cbz = m_code_buf.size();
-    emit(0);
-    emit(arm64::mrs_nzcv(11));
-    emit(arm64::str_w_uoff(11, REG_CPU_STATE, nzcv_bits_offset() >> 2));
-    m_code_buf[cbz] = arm64::cbz_w(
-        4, static_cast<i32>(m_code_buf.size() - cbz) * 4);
-}
-
 void JitCompiler::emit_discard_native_call_frames() {
+    // VITREO_JIT_SHADOW_RET pushes nothing on the host stack: SP is already
+    // the dispatcher frame's.
+    if (m_cfg.shadow_ret_enabled) return;
     // Native guest-CALL continuation frames sit between SP and this entry's
     // dispatcher LR frame, whose address execute() published. Restoring SP
     // discards all of them at once and leaves the LR frame on top for
@@ -704,6 +768,25 @@ void JitCompiler::emit_native_call_landing_pad() {
     const usize skip = m_code_buf.size();
     emit(0);  // B .link_entry -- the dispatcher prologue pushes no frame
     m_call_entry_pos = static_cast<u32>(m_code_buf.size());
+    if (m_cfg.shadow_ret_enabled) {
+        // Push {X21 = guest return RIP, X30 = host continuation} on the
+        // per-thread ring: top = wrap(top + 16). No floor, no host frame.
+        emit(arm64::ldr_x_uoff(3, REG_JIT_CTX, JIT_CTX_OFF_SHADOW_RET_TOP >> 3));
+        emit(arm64::add_x_imm(4, 3, 16));
+        emit(arm64::bfi_x(3, 4, 0, kShadowRetWrapBits));
+        if (shadow_pad_stack_rip()) {
+            // The CALL that BLs here has just stored the return RIP at guest
+            // [RSP].
+            emit_load_pushed_return_rip(4);
+            emit(arm64::stp_x_off(4, 30, 3, 0));
+        } else {
+            emit(arm64::stp_x_off(REG_CALL_TMP, 30, 3, 0));
+        }
+        emit(arm64::str_x_uoff(3, REG_JIT_CTX, JIT_CTX_OFF_SHADOW_RET_TOP >> 3));
+        const usize entry = m_code_buf.size();
+        m_code_buf[skip] = arm64::b_imm(static_cast<i32>(entry - skip) * 4);
+        return;
+    }
     emit(arm64::ldr_x_uoff(3, REG_JIT_CTX, JIT_CTX_OFF_NATIVE_SP_FLOOR >> 3));
     emit(arm64::sub_x_sp_reg(3, 3));  // X3 = SP - floor
     const usize below = m_code_buf.size();
@@ -717,9 +800,42 @@ void JitCompiler::emit_native_call_landing_pad() {
         arm64::tbnz(3, 63, static_cast<i32>(entry - below) * 4);
 }
 
+bool JitCompiler::native_callret_block() const noexcept {
+    // Translation images: their builder links the BL in-image. Without
+    // VITREO_JIT_NATIVE_CALLRET_ARENA arena code keeps the plain CallRel tail
+    // and L1 RET whatever VITREO_JIT_LINK_EDGES enables; its epilogues still
+    // discard frames, as an image chain may reach it.
+    return m_cfg.native_callret_enabled && m_block_is_64bit &&
+           (image_emit_thread() || m_cfg.native_callret_arena_enabled);
+}
+
+void JitCompiler::defer_native_call_landing_pad() {
+    static_assert(kNativeCallFrameSize == 32 &&
+                  kNativeCallGuestRipOffset == 16 &&
+                  kNativeCallTagOffset == 24,
+                  "landing-pad STP encodings follow the frame ABI");
+    const usize link_entry = m_link_entry_pos;
+    defer_cold_arm({}, [this, link_entry]() {
+        // Same words as emit_native_call_landing_pad's, then B to the
+        // linked entry instead of falling into it.
+        m_call_entry_pos = static_cast<u32>(m_code_buf.size());
+        emit(arm64::ldr_x_uoff(3, REG_JIT_CTX, JIT_CTX_OFF_NATIVE_SP_FLOOR >> 3));
+        emit(arm64::sub_x_sp_reg(3, 3));  // X3 = SP - floor
+        const usize below = m_code_buf.size();
+        emit(0);  // TBNZ X3, #63, .join -- below the floor: push nothing
+        emit(0xA9BE7FFEu);  // STP X30, XZR, [SP, #-32]!
+        emit(arm64::stp_x_off(REG_CALL_TMP, REG_JIT_CTX, 31,
+                              kNativeCallGuestRipOffset / sizeof(u64)));
+        const usize join = m_code_buf.size();
+        m_code_buf[below] = arm64::tbnz(3, 63, static_cast<i32>(join - below) * 4);
+        const usize b = m_code_buf.size();
+        emit(arm64::b_imm(cold_branch_disp(b, link_entry, 26, "native call landing pad")));
+    }, /*semantic_helper=*/false, /*calls_helper=*/false, /*resumes=*/false);
+}
+
 void JitCompiler::emit_native_ret_check(u8 target_reg) {
     AttrScope attr_scope(*this, EmitAttribution::ExitProbe);
-    if (!m_cfg.native_callret_enabled || !m_block_is_64bit) return;
+    if (!native_callret_block()) return;
     // Return natively only to a continuation frame this chain's landing pad
     // pushed for exactly this guest RIP. The tag is the owning JitContext*:
     // the {0, 0} pair execute() places above the dispatcher LR frame can
@@ -737,6 +853,93 @@ void JitCompiler::emit_native_ret_check(u8 target_reg) {
     // lexicographic order, and frames are bounded by native_sp_floor; backward
     // edges and backward calls keep their counted budget.
     assert(target_reg != 3 && target_reg != 4);
+    if (m_cfg.shadow_rspidx_enabled) {
+        // VITREO_JIT_SHADOW_RSPIDX: the entry for the slot this RET popped
+        // ((RSP >> 3) & mask with RSP already past it). Match -> clear it
+        // (each native return consumes one CALL's push: no hop count
+        // needed, see SHADOW_RET_CLEAR_POP) and RET X4.
+        if (!shadow_rspidx_active()) return;
+        assert(target_reg != 16 && target_reg != 17);
+        using namespace arm64;
+        const u8 rsp = m_pin_arm[static_cast<u8>(RegIndex::RSP)];
+        // X4 picks the entry of the slot this RET popped. Its pop is the last
+        // word as a rule, and before that word RSP is the slot's address.
+        const u32 pop = add_x_imm(rsp, rsp, 8);
+        const usize insn = m_insn_pos_count != 0 ? m_insn_arm_pos[m_insn_pos_count - 1]
+                                                 : m_code_buf.size();
+        if (m_code_buf.size() > insn && m_code_buf.back() == pop) {
+            m_code_buf.back() = and_w_imm(4, rsp, kShadowTabRspMask);
+            emit(pop);
+        } else {
+            emit(sub_x_imm(4, rsp, 8));
+            emit(and_w_imm(4, 4, kShadowTabRspMask));
+        }
+        emit(sub_x_lsl(16, REG_JIT_CTX, 4, 1));
+        emit(ldp_x_off(3, 4, 16, -2));
+        emit(eor_x(3, 3, target_reg));
+        const usize miss_rip = m_code_buf.size();
+        emit(0);  // CBNZ X3, .miss
+        const usize miss_empty = m_code_buf.size();
+        emit(0);  // CBZ X4, .miss
+        emit(stp_x_off(31, 31, 16, -2));  // the entry is used up
+        emit(0xD65F0000u | (4u << 5));  // RET X4
+        const usize miss = m_code_buf.size();
+        m_code_buf[miss_rip] =
+            cbnz_x(3, static_cast<i64>(miss - miss_rip) * 4);
+        m_code_buf[miss_empty] =
+            cbz_x(4, static_cast<i64>(miss - miss_empty) * 4);
+        return;
+    }
+    if (m_cfg.shadow_ret_enabled) {
+        // VITREO_JIT_SHADOW_RET: the ring top must name exactly this guest
+        // RIP with a live continuation. A match pops it and RETs through X4,
+        // which the host return stack predicts from the caller's BL. A miss
+        // pops nothing (an unlinked or indirect CALL pushes no entry, so the
+        // top usually still belongs to an outer frame) and falls through to
+        // the ordinary tail. Native returns count against the hop budget: a
+        // wrapped ring can re-serve old entries, so the frame-depth argument
+        // of the host-stack form does not hold. Nothing here touches NZCV.
+        assert(target_reg != 16 && target_reg != 17);
+        using namespace arm64;
+        emit(ldr_x_uoff(16, REG_JIT_CTX, JIT_CTX_OFF_SHADOW_RET_TOP >> 3));
+        emit(ldp_x_off(3, 4, 16, 0));
+        emit(eor_x(3, 3, target_reg));
+        const usize miss_rip = m_code_buf.size();
+        emit(0);  // CBNZ X3, .miss
+        const usize miss_empty = m_code_buf.size();
+        emit(0);  // CBZ X4, .miss
+        // VITREO_JIT_SHADOW_RET_CLEAR_POP: zero the popped entry instead of
+        // counting. Then every native RET consumes a distinct push, and a
+        // push needs its CALL executed (forward calls are the only uncounted
+        // pushes), so an uncounted cycle would have to re-execute a CALL
+        // below its own lowest RIP: no infinite chain without a counted hop.
+        static const bool clear_pop =
+            switches::core_jit::jit_shadow_ret_clear_pop.enabled();
+        usize miss_hops = static_cast<usize>(-1);
+        if (clear_pop) {
+            emit(stp_x_off(31, 31, 16, 0));  // STP XZR, XZR, [X16]
+        } else {
+            static_assert(kMaxLinkedHops == (1u << 12),
+                          "native RET hop-cap TBNZ #12 must match the limit");
+            emit(add_w_imm(REG_LOOP_CTR, REG_LOOP_CTR, 1));
+            miss_hops = m_code_buf.size();
+            emit(0);  // TBNZ W22, #12, .miss
+        }
+        emit(sub_x_imm(17, 16, 16));
+        emit(bfi_x(16, 17, 0, kShadowRetWrapBits));
+        emit(str_x_uoff(16, REG_JIT_CTX, JIT_CTX_OFF_SHADOW_RET_TOP >> 3));
+        emit(0xD65F0000u | (4u << 5));  // RET X4
+        const usize miss = m_code_buf.size();
+        const auto d = [&](usize from) {
+            return static_cast<i64>(miss - from) * 4;
+        };
+        m_code_buf[miss_rip] = cbnz_x(3, d(miss_rip));
+        m_code_buf[miss_empty] = cbz_x(4, d(miss_empty));
+        if (miss_hops != static_cast<usize>(-1)) {
+            m_code_buf[miss_hops] = tbnz(REG_LOOP_CTR, 12, d(miss_hops));
+        }
+        return;
+    }
     emit(arm64::ldp_x_off(3, 4, 31, kNativeCallGuestRipOffset / sizeof(u64)));
     emit(arm64::eor_x(3, 3, target_reg));
     emit(arm64::eor_x(4, 4, REG_JIT_CTX));
@@ -749,12 +952,9 @@ void JitCompiler::emit_native_ret_check(u8 target_reg) {
         arm64::cbnz_x(3, static_cast<i32>(m_code_buf.size() - miss) * 4);
 }
 
-void JitCompiler::emit_epilogue(JitExecResult result, bool clear_kind) {
+void JitCompiler::emit_epilogue(JitExecResult result) {
     AttrScope attr_scope(*this, EmitAttribution::ExitDispatch);
     emit_store_pins();
-    if (clear_kind) {
-        emit_store_nzcv_kind(NzcvState::None);
-    }
     // A native guest-CALL chain may exit through any ordinary epilogue:
     // linked miss, helper-raised exception, unsupported instruction, or the
     // hop budget. Discard its continuation frames before restoring the one

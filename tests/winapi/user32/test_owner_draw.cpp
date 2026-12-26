@@ -18,6 +18,11 @@
 #include <capsule/vfs/vfs.hpp>
 #include <winapi/user32/windows/draw_item_layout.hpp>
 #include <array>
+#include <cstdio>
+#include <utility>
+#include <vector>
+#include <winapi/graphics/gdi32/gdi32.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 
 using namespace vitreo;
 using namespace vitreo::winapi;
@@ -87,7 +92,7 @@ protected:
 
     /// Drive CallWindowProcA(kNativeControlWndProc, hwnd, WM_PAINT, 0, 0),
     /// which is the path a subclassing app takes to reach the class proc.
-    void call_native_wndproc(HWND hwnd, u32 msg) {
+    void call_native_wndproc(HWND hwnd, u32 msg, u64 wparam = 0) {
         DllExports exports = create_user32_ext_thunks(*mgr_);
         ExportEntry entry{};
         for (const auto& e : exports.entries) {
@@ -101,10 +106,10 @@ protected:
             cpu_.gpr.rcx = kNativeControlWndProc;
             cpu_.gpr.rdx = static_cast<u64>(hwnd);
             cpu_.gpr.r8  = msg;
-            cpu_.gpr.r9  = 0;
+            cpu_.gpr.r9  = wparam;
             (void)memory_.write_u64(cpu_.gpr.rsp + 0x28, 0); // lParam
         } else {
-            const u32 args[] = {static_cast<u32>(kNativeControlWndProc), hwnd, msg, 0, 0};
+            const u32 args[] = {static_cast<u32>(kNativeControlWndProc), hwnd, msg, static_cast<u32>(wparam), 0};
             for (u32 i = 0; i < 5; ++i)
                 (void)memory_.write_u32(cpu_.gpr.rsp + 4 + i * 4, args[i]);
         }
@@ -220,3 +225,123 @@ TEST_P(OwnerDrawTest, NativeControlClassCasingPreservesCallableBaseProcedure) {
 
 INSTANTIATE_TEST_SUITE_P(GuestBitness, OwnerDrawTest, ::testing::Bool());
 
+
+// A check box / radio button is drawn by the Button class procedure with GDI
+// (checkbox_layout_probe: 13x13 box at x 0, label from x 16, parent colours it
+// with WM_CTLCOLORSTATIC), also when the button is subclassed or superclassed
+// (VCL's TNewRadioButton, a theme engine) and its procedure forwards WM_PAINT
+// with CallWindowProc: the native button behind it is transparent, so a
+// class procedure that declined to paint left the radio invisible.
+TEST_P(OwnerDrawTest, SubclassedRadioButtonIsPaintedByTheClassProcedure) {
+    HandleTable handles;
+    GdiManager gdi(handles);
+    gdi.set_guest_memory(&memory_);
+    gdi.set_hwnd_manager(&hwnd_mgr_);
+    gdi.set_cocoa_bridge(&bridge_);
+    mgr_->set_gdi_manager(&gdi);
+    msgsend_->set_gdi_manager(&gdi);
+
+    constexpr u32 kBsAutoRadioButton = 0x9, kWmCtlColorStatic = 0x138;
+    WindowData child{};
+    child.parent = parent_;
+    child.class_atom = kAtomButton;
+    child.class_name = L"TNewRadioButton";     // a VCL superclass of BUTTON
+    child.native_control_class = L"Button";
+    child.style = WS::CHILD | WS::VISIBLE | kBsAutoRadioButton;
+    child.wndproc = 0x00402000;                // the subclass procedure
+    child.title = L"I &accept the agreement";
+    child.ctrl_id = 7;
+    child.rect = {0, 0, 200, 17};
+    child.client_rect = {0, 0, 200, 17};
+    child.visible = true;
+    child.enabled = true;
+    const HWND radio = hwnd_mgr_.create(child);
+
+    std::vector<std::pair<HWND, u32>> sent;
+    HWND colored = 0;
+    msgsend_->set_wndproc_callback([&](HWND hwnd, u32 msg, u64, u64 lParam, u64) -> u64 {
+        sent.emplace_back(hwnd, msg);
+        if (msg == kWmCtlColorStatic) colored = static_cast<HWND>(lParam);
+        return 0;
+    });
+    // The subclass forwards WM_PAINT: CallWindowProc(the Button procedure),
+    // here with a memory DC in wParam so the drawing can be read back.
+    const Handle dc = gdi.create_compatible_dc(0);
+    ASSERT_NE(dc, 0u);
+    const Handle screen = gdi.get_dc(0);
+    const Handle bmp = gdi.create_compatible_bitmap(screen, 200, 17);  // colour, not monochrome
+    ASSERT_NE(bmp, 0u);
+    const Handle old = gdi.select_object(dc, bmp);
+    (void)gdi.fill_rect_gdi(dc, 0, 0, 200, 17, 0x00C800);  // a key colour
+    call_native_wndproc(radio, kWmPaint, dc);
+
+    EXPECT_EQ(colored, radio) << "the class procedure did not paint the subclassed radio";
+    const u32 empty = gdi.get_pixel(dc, 195, 1) & 0xFFFFFF;
+    bool box_drawn = false, label_drawn = false;
+    for (i32 y = 2; y < 15; ++y) {
+        for (i32 x = 0; x < 13; ++x) box_drawn |= (gdi.get_pixel(dc, x, y) & 0xFFFFFF) != empty;
+        for (i32 x = 16; x < 60; ++x) label_drawn |= (gdi.get_pixel(dc, x, y) & 0xFFFFFF) != empty;
+    }
+    (void)gdi.select_object(dc, old);
+    (void)gdi.delete_dc(dc);
+    EXPECT_TRUE(box_drawn);
+    EXPECT_TRUE(label_drawn);
+    mgr_->set_gdi_manager(nullptr);
+    msgsend_->set_gdi_manager(nullptr);
+}
+
+// DXSETUP's welcome page: the parent answers WM_CTLCOLORSTATIC with
+// GetSysColorBrush(COLOR_WINDOW). radio_repaint_probe (interactive, x86 =
+// x64): with a white brush the radio fills with it, the unchecked radio's box
+// centre is white (an empty circle, not a black square) and a second paint
+// changes no pixel.
+TEST_P(OwnerDrawTest, RadioOnSystemColourBrushFillsAndRepaintsIdempotently) {
+    HandleTable handles;
+    GdiManager gdi(handles);
+    gdi.set_guest_memory(&memory_);
+    gdi.set_hwnd_manager(&hwnd_mgr_);
+    gdi.set_cocoa_bridge(&bridge_);
+    mgr_->set_gdi_manager(&gdi);
+    msgsend_->set_gdi_manager(&gdi);
+
+    constexpr u32 kBsAutoRadioButton = 0x9, kWmCtlColorStatic = 0x138;
+    constexpr u64 kSysBrushWindow = 0x10000005;  // GetSysColorBrush(COLOR_WINDOW)
+    WindowData child{};
+    child.parent = parent_;
+    child.class_atom = kAtomButton;
+    child.class_name = L"Button";
+    child.style = WS::CHILD | WS::VISIBLE | kBsAutoRadioButton;
+    child.title = L"I &don't accept the agreement";
+    child.ctrl_id = 5010;
+    child.rect = {183, 280, 383, 296};
+    child.client_rect = {0, 0, 200, 16};
+    child.visible = true;
+    child.enabled = true;
+    const HWND radio = hwnd_mgr_.create(child);
+    msgsend_->set_wndproc_callback([&](HWND, u32 msg, u64, u64, u64) -> u64 {
+        return msg == kWmCtlColorStatic ? kSysBrushWindow : 0;
+    });
+
+    const Handle screen = gdi.get_dc(0);
+    const Handle dc = gdi.create_compatible_dc(0);
+    const Handle bmp = gdi.create_compatible_bitmap(screen, 200, 16);
+    const Handle old = gdi.select_object(dc, bmp);
+    (void)gdi.fill_rect_gdi(dc, 0, 0, 200, 16, 0x00C800);  // a key colour
+    auto snapshot = [&] {
+        std::vector<u32> px;
+        for (i32 y = 0; y < 16; ++y)
+            for (i32 x = 0; x < 200; ++x) px.push_back(gdi.get_pixel(dc, x, y) & 0xFFFFFF);
+        return px;
+    };
+    call_native_wndproc(radio, kWmPaint, dc);
+    const auto first = snapshot();
+    call_native_wndproc(radio, kWmPaint, dc);
+    const auto second = snapshot();
+    EXPECT_EQ(first, second) << "a second paint changed pixels";
+    EXPECT_EQ(first[0 * 200 + 199], 0xFFFFFFu) << "the COLOR_WINDOW brush did not fill the button";
+    EXPECT_NE(first[8 * 200 + 6], 0x000000u) << "the unchecked radio's box is black";
+    (void)gdi.select_object(dc, old);
+    (void)gdi.delete_dc(dc);
+    mgr_->set_gdi_manager(nullptr);
+    msgsend_->set_gdi_manager(nullptr);
+}

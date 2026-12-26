@@ -1,22 +1,17 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file user32_display.cpp
+/// @file display.cpp
 /// @brief Monitors, display topology, and display-mode changes.
 ///
 /// The USER surface that answers "which screen" rather than "which window":
 /// which monitor a point or window falls on, what the topology looks like to
 /// CCD (QueryDisplayConfig / DisplayConfigGetDeviceInfo), which adapters and
 /// modes EnumDisplayDevices and EnumDisplaySettings report, and what
-/// ChangeDisplaySettings does about it — a virtual fullscreen window, since
+/// ChangeDisplaySettings does about it -- a virtual fullscreen window, since
 /// Vitreo never changes the host's real display mode.
 ///
-/// Split out of user32_ext.cpp. This region was contiguous and closed: the two
-/// anonymous namespaces it carries define 38 helpers, and nothing outside used
-/// any of them, nor did anything here need a file-local helper from elsewhere.
-/// That is what made it a cut rather than a gather.
-///
-/// Window stations and desktops were adjacent to this in user32_ext.cpp and
-/// came out with it; they now live in user32_station.cpp.
+/// guest_virtual_screen_rect, the virtual-screen rectangle the guest sees, is
+/// here as well. Window stations and desktops live in station.cpp.
 
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/common/display_device_identity.hpp"
@@ -25,13 +20,14 @@
 #include "winapi/user32/messages/message_send.hpp"
 #include "winapi/user32/painting/painting.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 #include "windowing/model/diag_flags.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "ipc/hwnd_registry.hpp"
 #include "vitreo/result.hpp"
 
+#include <tuple>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -42,7 +38,7 @@
 #include <string_view>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 namespace {
 
@@ -102,6 +98,8 @@ std::vector<windowing::MonitorInfo> User32ExtManager::guest_monitors() const {
         mi.right = mi.work_right = mi.width = m_virtual_display_width;
         mi.bottom = mi.work_bottom = mi.height = m_virtual_display_height;
         mi.primary = true;
+        mi.refresh_rate_hz = m_set_refresh_hz != 0 ? static_cast<double>(m_set_refresh_hz)
+                                                   : m_host.get_primary_monitor_info().refresh_rate_hz;
         return {mi};
     }
     auto list = m_host.get_all_monitor_info();
@@ -109,6 +107,7 @@ std::vector<windowing::MonitorInfo> User32ExtManager::guest_monitors() const {
     // EnumOutputs, EnumDisplayDevices, CCD source ids).
     std::stable_partition(list.begin(), list.end(),
                           [](const windowing::MonitorInfo& mi) { return mi.primary; });
+    if (m_set_refresh_hz != 0 && !list.empty()) list.front().refresh_rate_hz = m_set_refresh_hz;
     return list;
 }
 
@@ -857,7 +856,9 @@ void User32ExtManager::enum_display_devices(Marshaler& m, bool wide) {
         u32 state = DISPLAY_DEVICE_ATTACHED_TO_DESKTOP;
         if (monitors[dev_num].primary) state |= DISPLAY_DEVICE_PRIMARY_DEVICE;
         std::memcpy(image.data() + state_off, &state, 4);
-        put_str(id_off, 128, display_device_identity::INSTANCE_ID_A);
+        // The hardware ID, not the instance ID (measured: an RDP display
+        // reports its indirect display driver's hardware ID).
+        put_str(id_off, 128, display_device_identity::resolved_hardware_id());
         put_str(key_off, 128, display_device_identity::DEVICE_KEY_A);
     } else {
         if (!read_device_name(m, device_ptr, wide, device)) {
@@ -908,15 +909,113 @@ void User32ExtManager::enum_display_devices(Marshaler& m, bool wide) {
 
 void User32ExtManager::impl_EnumDisplayDevicesW(Marshaler& m) { enum_display_devices(m, true); }
 
+std::vector<std::pair<u32, u32>> User32ExtManager::listed_display_modes(
+    usize index, u32 width, u32 height) const {
+    // The host's own monitors: guest_monitors() is the mode while one is set.
+    u32 desktop_w = 0, desktop_h = 0;
+    if (index == 0) {
+        const windowing::MonitorInfo primary = m_host.get_primary_monitor_info();
+        desktop_w = static_cast<u32>(std::max(0, primary.right - primary.left));
+        desktop_h = static_cast<u32>(std::max(0, primary.bottom - primary.top));
+    } else if (const auto monitors = guest_monitors(); index < monitors.size()) {
+        desktop_w = static_cast<u32>(std::max(0, monitors[index].right - monitors[index].left));
+        desktop_h = static_cast<u32>(std::max(0, monitors[index].bottom - monitors[index].top));
+    }
+    std::vector<std::pair<u32, u32>> modes;
+    for (const auto& mode : virtual_display_modes(width, height, desktop_w, desktop_h)) {
+        modes.emplace_back(mode.width, mode.height);
+    }
+    return modes;
+}
+
+std::vector<u32> User32ExtManager::listed_refresh_rates(usize index) const {
+    // The display's own rate, not the one an application set.
+    double native = 0.0;
+    if (index == 0) {
+        native = m_host.get_primary_monitor_info().refresh_rate_hz;
+    } else if (const auto monitors = guest_monitors(); index < monitors.size()) {
+        native = monitors[index].refresh_rate_hz;
+    }
+    std::vector<u32> rates;
+    for (const double rate : virtual_display_rates(native)) rates.push_back(static_cast<u32>(rate + 0.5));
+    return rates;
+}
+
+std::optional<User32ExtManager::ExclusiveTarget> User32ExtManager::exclusive_target(u64 hmonitor) const {
+    const int index = monitor_index(hmonitor);
+    if (index < 0) return std::nullopt;
+    ExclusiveTarget target;
+    if (index > 0) {
+        const auto monitors = guest_monitors();
+        if (static_cast<usize>(index) >= monitors.size()) return std::nullopt;
+        const auto& mi = monitors[static_cast<usize>(index)];
+        const double scale = mi.scale_factor > 0 ? mi.scale_factor : 1.0;
+        target.output = {mi.left, mi.top, mi.left + static_cast<i32>((mi.right - mi.left) * scale + 0.5),
+                         mi.top + static_cast<i32>((mi.bottom - mi.top) * scale + 0.5)};
+        return target;
+    }
+    // The display's own size, whatever mode is set now.
+    i32 width = 1920, height = 1080;
+    m_host.get_screen_pixel_size(width, height);
+    target.output = {0, 0, width, height};
+    target.modes = listed_display_modes(0, static_cast<u32>(width), static_cast<u32>(height));
+    if (m_display_mode_unowned && m_virtual_display_width > 0 && m_virtual_display_height > 0) {
+        target.set_mode = {static_cast<u32>(m_virtual_display_width), static_cast<u32>(m_virtual_display_height)};
+    }
+    return target;
+}
+
+void User32ExtManager::present_display_mode_on(windowing::HWND hwnd) {
+    if (!m_display_mode_unowned || hwnd == m_virtual_fullscreen_hwnd) return;
+    const windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
+    if (win == nullptr || !win->visible || win->minimized ||
+        (win->style & windowing::WS::CHILD) != 0 ||
+        (win->parent != windowing::NULL_HWND && win->parent != windowing::HWND_DESKTOP)) {
+        return;
+    }
+    const i32 left = win->rect.left + win->client_offset.x;
+    const i32 top = win->rect.top + win->client_offset.y;
+    if (left > 0 || top > 0 || left + win->client_rect.width() < m_virtual_display_width ||
+        top + win->client_rect.height() < m_virtual_display_height) {
+        return;
+    }
+    const windowing::HWND previous = m_virtual_fullscreen_hwnd;
+    m_virtual_fullscreen_hwnd = hwnd;
+    if (previous != windowing::NULL_HWND) m_host.set_window_fullscreen(previous, false);
+    m_host.set_window_fullscreen(hwnd, true);
+}
+
 void User32ExtManager::apply_virtual_display_mode(windowing::HWND hwnd,
                                                    u32 width, u32 height,
                                                    u32 bits_per_pixel) {
+    m_display_mode_unowned = false;
+    m_set_refresh_hz = 0;
+    const bool had_mode = m_virtual_display_width > 0 && m_virtual_display_height > 0;
+    const bool has_mode = width != 0 && height != 0;
+    const u32 mode_bits = bits_per_pixel != 0 ? bits_per_pixel : 32u;
+    bool mode_changed = false;
+    if (had_mode && has_mode) {
+        mode_changed = m_virtual_display_width != static_cast<i32>(width) ||
+                       m_virtual_display_height != static_cast<i32>(height) ||
+                       m_virtual_display_bits != mode_bits;
+    } else if (had_mode != has_mode) {
+        i32 physical_width = 1920;
+        i32 physical_height = 1080;
+        m_host.get_screen_pixel_size(physical_width, physical_height);
+        mode_changed = had_mode
+            ? m_virtual_display_width != physical_width ||
+              m_virtual_display_height != physical_height || m_virtual_display_bits != 32u
+            : static_cast<i32>(width) != physical_width ||
+              static_cast<i32>(height) != physical_height || mode_bits != 32u;
+    }
+
     // width/height 0 restores the physical desktop metrics.
-    if (width == 0 || height == 0) {
+    if (!has_mode) {
         const windowing::HWND old_target = m_virtual_fullscreen_hwnd;
         m_virtual_fullscreen_hwnd = windowing::NULL_HWND;
         m_virtual_display_width = 0;
         m_virtual_display_height = 0;
+        m_virtual_display_bits = 32u;
         if (m_gdi_mgr) {
             m_gdi_mgr->set_virtual_screen_size(0, 0);
         }
@@ -928,6 +1027,7 @@ void User32ExtManager::apply_virtual_display_mode(windowing::HWND hwnd,
             desktop->rect = {0, 0, phys_w, phys_h};
             desktop->client_rect = desktop->rect;
         }
+        if (mode_changed) m_display_settings_generation.fetch_add(1, std::memory_order_release);
         VITREO_TRACE(
             "[user32_ext] virtual display restore hwnd=0x%x -> %dx%d\n",
             old_target, phys_w, phys_h);
@@ -938,6 +1038,7 @@ void User32ExtManager::apply_virtual_display_mode(windowing::HWND hwnd,
     m_virtual_fullscreen_hwnd = hwnd;
     m_virtual_display_width = static_cast<i32>(width);
     m_virtual_display_height = static_cast<i32>(height);
+    m_virtual_display_bits = mode_bits;
     if (m_gdi_mgr) {
         m_gdi_mgr->set_virtual_screen_size(static_cast<i32>(width),
                                            static_cast<i32>(height));
@@ -948,6 +1049,7 @@ void User32ExtManager::apply_virtual_display_mode(windowing::HWND hwnd,
                          static_cast<i32>(height)};
         desktop->client_rect = desktop->rect;
     }
+    if (mode_changed) m_display_settings_generation.fetch_add(1, std::memory_order_release);
     if (hwnd != windowing::NULL_HWND) {
         broadcast_display_change(bits_per_pixel, width, height);
         if (!size_window_to_display(hwnd, {0, 0, static_cast<i32>(width),
@@ -1015,17 +1117,17 @@ void User32ExtManager::broadcast_display_change(u32 bits_per_pixel, u32 width,
     constexpr u32 WM_DISPLAYCHANGE = 0x007E;
     const u64 size_param =
         (static_cast<u64>(height & 0xFFFFu) << 16) | (width & 0xFFFFu);
-    // WM_DISPLAYCHANGE is a system-sent broadcast, not ordinary queued
-    // work. Microsoft documents synchronous delivery to every top-level
-    // window, with non-top-level windows receiving posted copies. Keeping
-    // this message queued until the application's next Peek/GetMessage
-    // lets guest initialization continue against the old display state
-    // even though SetDisplayMode has already returned.
+    // Learn WM_DISPLAYCHANGE: sent to top-level windows, posted to the
+    // others. The system tells every running application, so it is sent as
+    // SendNotifyMessage sends: the caller's own windows have handled it when
+    // the mode change returns, and another thread's gets it ahead of its
+    // queue without the caller waiting. A render thread that changes the mode
+    // while its window thread waits for it would never return otherwise.
     const auto top_levels = m_hwnd_mgr.enum_children(windowing::HWND_DESKTOP);
     for (windowing::HWND top : top_levels) {
         const windowing::WindowData* top_data = m_hwnd_mgr.find(top);
         if (m_msgsend_mgr && top_data && top_data->wndproc != 0) {
-            (void)m_msgsend_mgr->send_message(
+            (void)m_msgsend_mgr->send_notify_message(
                 top, WM_DISPLAYCHANGE, bits_per_pixel, size_param);
         } else {
             m_queue.post(windowing::MSG{
@@ -1263,17 +1365,19 @@ void User32ExtManager::enum_display_settings(Marshaler& m, bool wide) {
     u32 desk_w = 0, desk_h = 0;
     monitor_mode(index, desk_w, desk_h);
     const bool current = mode_num == ENUM_CURRENT_SETTINGS || mode_num == ENUM_REGISTRY_SETTINGS;
-    u32 width = desk_w, height = desk_h;
+    u32 width = desk_w, height = desk_h, rate = refresh_hz(monitors[index]);
     if (!current) {
         i32 host_w = static_cast<i32>(desk_w), host_h = static_cast<i32>(desk_h);
         if (index == 0 && m_virtual_display_width > 0) m_host.get_screen_pixel_size(host_w, host_h);
-        const auto modes = virtual_display_modes(static_cast<u32>(host_w), static_cast<u32>(host_h));
-        if (mode_num >= modes.size()) {
+        const auto modes = listed_display_modes(index, static_cast<u32>(host_w),
+                                                static_cast<u32>(host_h));
+        const auto rates = listed_refresh_rates(index);
+        if (mode_num / rates.size() >= modes.size()) {
             m.set_return(0u);  // past the end; last error untouched (x64)
             return;
         }
-        width = modes[mode_num].width;
-        height = modes[mode_num].height;
+        std::tie(width, height) = modes[mode_num / rates.size()];
+        rate = rates[mode_num % rates.size()];
     }
 
     const DevmodeLayout& L = wide ? kDevmodeW : kDevmodeA;
@@ -1299,7 +1403,7 @@ void User32ExtManager::enum_display_settings(Marshaler& m, bool wide) {
     (void)m.write_u32(devmode + L.width_off, width);
     (void)m.write_u32(devmode + L.height_off, height);
     (void)m.write_u32(devmode + L.flags_off, 0);
-    (void)m.write_u32(devmode + L.freq_off, refresh_hz(monitors[index]));
+    (void)m.write_u32(devmode + L.freq_off, rate);
     VITREO_TRACE("[u32ext] EnumDisplaySettings%s dev=%zu mode=%u -> %ux%u@32\n",
                  wide ? "W" : "A", index, mode_num, width, height);
     m.set_return(1u);
@@ -1332,10 +1436,10 @@ void User32ExtManager::impl_EnumDisplayDevicesA(Marshaler& m) { enum_display_dev
 // DISP_CHANGE_BADMODE).
 //
 // Vitreo never reprograms the host display: a mode is applied to the guest
-// as a virtual full-screen desktop on the largest visible top-level window
-// (CDS_FULLSCREEN also makes that window full screen), which is what
-// GetSystemMetrics, GetMonitorInfo and EnumDisplaySettings then report.
-// With no window to present it on, the change fails (DISP_CHANGE_FAILED).
+// as a virtual full-screen desktop, which is what GetSystemMetrics,
+// GetMonitorInfo and EnumDisplaySettings then report. A visible top-level
+// window that covers the mode presents it; the mode outlives that window, and
+// a window that later covers the mode takes over (present_display_mode_on).
 // CDS_UPDATEREGISTRY is not persisted beyond the process.
 // ---------------------------------------------------------------------------
 
@@ -1349,7 +1453,6 @@ i32 User32ExtManager::change_display_settings(Marshaler& m, GuestAddr device_ptr
     constexpr i32 DISP_CHANGE_BADPARAM = -5;
     constexpr u32 CDS_UPDATEREGISTRY = 0x00000001;
     constexpr u32 CDS_TEST = 0x00000002;
-    constexpr u32 CDS_FULLSCREEN = 0x00000004;
     constexpr u32 CDS_NORESET = 0x10000000;
     constexpr u32 kValidFlags = 0x00000001 | 0x00000002 | 0x00000004 | 0x00000008 |
                                 0x00000010 | 0x00000020 | 0x00000040 | 0x00000100 |
@@ -1366,14 +1469,21 @@ i32 User32ExtManager::change_display_settings(Marshaler& m, GuestAddr device_ptr
         index = static_cast<usize>(i);
     }
 
+    // Leaves the mode ChangeDisplaySettings set: the desktop's own again.
+    const auto restore_desktop_mode = [&] {
+        const windowing::HWND old_target = m_virtual_fullscreen_hwnd;
+        const bool had_mode = m_virtual_display_width > 0;
+        if (old_target != windowing::NULL_HWND) m_host.set_window_fullscreen(old_target, false);
+        apply_virtual_display_mode(windowing::NULL_HWND, 0, 0, 0);
+        if (!had_mode) return;
+        // The desktop mode as GetSystemMetrics(SM_CXSCREEN) reports it now.
+        const windowing::MonitorInfo primary = m_host.get_primary_monitor_info();
+        broadcast_display_change(32, static_cast<u32>(std::max(0, primary.right - primary.left)),
+                                 static_cast<u32>(std::max(0, primary.bottom - primary.top)));
+    };
+
     if (devmode == 0) {
-        if ((flags & CDS_TEST) == 0) {
-            const windowing::HWND old_target = m_virtual_fullscreen_hwnd;
-            if (old_target != windowing::NULL_HWND) {
-                m_host.set_window_fullscreen(old_target, false);
-            }
-            apply_virtual_display_mode(windowing::NULL_HWND, 0, 0, 0);
-        }
+        if ((flags & CDS_TEST) == 0) restore_desktop_mode();
         return DISP_CHANGE_SUCCESSFUL;
     }
 
@@ -1395,11 +1505,14 @@ i32 User32ExtManager::change_display_settings(Marshaler& m, GuestAddr device_ptr
     const u32 freq = (fields & DM_DISPLAYFREQUENCY) ? m.read_u32(devmode + L.freq_off).value_or(0) : 0;
 
     bool listed = false;
-    for (const auto& mode : virtual_display_modes(cur_w, cur_h)) {
-        listed = listed || (mode.width == width && mode.height == height);
+    for (const auto& [mode_w, mode_h] : listed_display_modes(index, cur_w, cur_h)) {
+        listed = listed || (mode_w == width && mode_h == height);
     }
     const bool bits_ok = bits == 0 || bits == 8 || bits == 16 || bits == 24 || bits == 32;
-    const bool freq_ok = freq <= 1 || freq == 60 || freq == refresh_hz(monitors[index]);
+    // 0 and 1 are the hardware's default rate (Learn, DEVMODE).
+    const auto rates = listed_refresh_rates(index);
+    const bool freq_ok = freq <= 1 || std::ranges::find(rates, freq) != rates.end();
+    const u32 set_rate = freq <= 1 ? 0u : freq;
     if (!listed || !bits_ok || !freq_ok) return DISP_CHANGE_BADMODE;
     if (flags & CDS_TEST) return DISP_CHANGE_SUCCESSFUL;
     if ((flags & (CDS_UPDATEREGISTRY | CDS_NORESET)) == (CDS_UPDATEREGISTRY | CDS_NORESET)) {
@@ -1411,29 +1524,30 @@ i32 User32ExtManager::change_display_settings(Marshaler& m, GuestAddr device_ptr
         return DISP_CHANGE_FAILED;
     }
     if (width == cur_w && height == cur_h) {
-        // The desktop's own mode: leave any virtual mode.
-        if (m_virtual_display_width > 0) {
-            const windowing::HWND old_target = m_virtual_fullscreen_hwnd;
-            if (old_target != windowing::NULL_HWND) m_host.set_window_fullscreen(old_target, false);
-            apply_virtual_display_mode(windowing::NULL_HWND, 0, 0, 0);
-        }
+        // The desktop's own size: leave any virtual mode.
+        if (m_virtual_display_width > 0) restore_desktop_mode();
+        m_set_refresh_hz = set_rate;
         return DISP_CHANGE_SUCCESSFUL;
     }
 
-    windowing::HWND target = windowing::NULL_HWND;
-    i64 largest_area = -1;
-    for (windowing::HWND candidate : m_hwnd_mgr.enum_children(windowing::HWND_DESKTOP)) {
-        const windowing::WindowData* win = m_hwnd_mgr.find(candidate);
-        if (!win || !win->visible || (win->style & windowing::WS::CHILD) != 0) continue;
-        const i64 area = static_cast<i64>(win->rect.width()) * win->rect.height();
-        if (area > largest_area) {
-            largest_area = area;
-            target = candidate;
-        }
+    // Learn: the function changes the settings of the display device; no
+    // window takes part, and none is moved or sized. One that covers the new
+    // mode presents it, now or when it is created, shown or placed
+    // (present_display_mode_on); the one presenting the old mode keeps its
+    // Space if it still does.
+    const windowing::HWND previous = m_virtual_fullscreen_hwnd;
+    apply_virtual_display_mode(windowing::NULL_HWND, width, height, bits);
+    m_display_mode_unowned = true;
+    if (previous != windowing::NULL_HWND) present_display_mode_on(previous);
+    for (windowing::HWND top : m_hwnd_mgr.enum_children(windowing::HWND_DESKTOP)) {
+        if (m_virtual_fullscreen_hwnd != windowing::NULL_HWND) break;
+        present_display_mode_on(top);
     }
-    if (target == windowing::NULL_HWND) return DISP_CHANGE_FAILED;
-    if (flags & CDS_FULLSCREEN) m_host.set_window_fullscreen(target, true);
-    apply_virtual_display_mode(target, width, height, bits);
+    if (previous != windowing::NULL_HWND && previous != m_virtual_fullscreen_hwnd) {
+        m_host.set_window_fullscreen(previous, false);
+    }
+    broadcast_display_change(bits != 0 ? bits : 32u, width, height);
+    m_set_refresh_hz = set_rate;
     return DISP_CHANGE_SUCCESSFUL;
 }
 
@@ -1503,4 +1617,19 @@ void User32ExtManager::impl_ChangeDisplaySettingsExW(Marshaler& m) {
     m.set_return(static_cast<u32>(result));
 }
 
-} // namespace vitreo::winapi
+windowing::Rect User32ExtManager::guest_virtual_screen_rect() const {
+    // Exclusive / virtual fullscreen collapses the guest desktop to one
+    // monitor at (0,0)-(W,H). Match GetMonitorInfo / EnumDisplaySettings
+    // CURRENT so layout code does not mix host multi-monitor bounds with
+    // the remapped SM_CX/CYSCREEN values.
+    if (m_virtual_display_width > 0 && m_virtual_display_height > 0) {
+        return windowing::Rect{0, 0, m_virtual_display_width,
+                               m_virtual_display_height};
+    }
+    const auto desk = m_host.get_virtual_desktop_info();
+    return windowing::Rect{desk.origin_x, desk.origin_y,
+                           desk.origin_x + desk.width,
+                           desk.origin_y + desk.height};
+}
+
+} // namespace vitreo::winapi::user32

@@ -10,6 +10,7 @@
 /// part of the contract rather than a convenience.
 
 #include "winapi/graphics/d3d9/d3d9_state.hpp"
+#include "winapi/graphics/d3d9/d3d9_resources_internal.hpp"
 #include "graphics/contracts/format_converter.hpp"
 #include "graphics/shaders/sm3_to_msl.hpp"
 #include <cmath>
@@ -17,7 +18,7 @@
 #include <cstring>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 namespace {
 
 // D3DRENDERSTATETYPE
@@ -202,10 +203,10 @@ u32 d3d9_format_bytes_per_pixel(u32 format) noexcept {
     case 31: return 4;  // D3DFMT_A2B10G10R10
     case 32: return 4;  // D3DFMT_A8B8G8R8
     case 33: return 4;  // D3DFMT_X8B8G8R8
-    case 40: return 2;  // D3DFMT_A8P8 — Learn: index + alpha
+    case 40: return 2;  // D3DFMT_A8P8 -- Learn: index + alpha
     case 41: return 1;  // D3DFMT_P8
     case 50: return 1;  // D3DFMT_L8
-    case 51: return 2;  // D3DFMT_A8L8 — Learn: high byte alpha, low luminance
+    case 51: return 2;  // D3DFMT_A8L8 -- Learn: high byte alpha, low luminance
     case 34: return 4;  // D3DFMT_G16R16
     case 36: return 8;  // D3DFMT_A16B16G16R16
     case 60: return 2;  // D3DFMT_V8U8
@@ -238,16 +239,7 @@ constexpr u32 kDxt3 = 0x33545844u;
 constexpr u32 kDxt4 = 0x34545844u;
 constexpr u32 kDxt5 = 0x35545844u;
 
-[[nodiscard]] u32 dxt_block_bytes(u32 format) noexcept {
-    switch (format) {
-    case kDxt1: return 8;
-    case kDxt2:
-    case kDxt3:
-    case kDxt4:
-    case kDxt5: return 16;
-    default: return 0;
-    }
-}
+using d3d9_resources_detail::dxt_block_bytes;
 
 } // namespace
 
@@ -283,10 +275,10 @@ bool d3d9_volume_storage(u32 format, u32 width, u32 height, u32 depth,
     return true;
 }
 
-bool d3d9_encode_clear_texel(u32 d3d9_format, graphics::PixelFormat storage,
+bool d3d9_encode_clear_texel(u32 d3d9_format, ::vitreo::graphics::PixelFormat storage,
                              const std::array<float, 4>& rgba, u32 d3dcolor,
                              std::array<u8, 16>& texel, unsigned& bytes) noexcept {
-    using graphics::PixelFormat;
+    using ::vitreo::graphics::PixelFormat;
     const auto unorm = [](float v, float max) {
         return static_cast<u32>(std::lround(std::clamp(v, 0.0f, 1.0f) * max));
     };
@@ -357,94 +349,94 @@ bool d3d9_encode_clear_texel(u32 d3d9_format, graphics::PixelFormat storage,
     }
 }
 
-graphics::PixelFormat d3d9_backend_format(u32 format) noexcept {
+::vitreo::graphics::PixelFormat d3d9_backend_format(u32 format) noexcept {
     switch (format) {
     case 21: // D3DFMT_A8R8G8B8
     case 22: // D3DFMT_X8R8G8B8
-        return graphics::PixelFormat::BGRA8Unorm;
-    case 20: // D3DFMT_R8G8B8 — expanded to BGRA8 on unlock upload
+        return ::vitreo::graphics::PixelFormat::BGRA8Unorm;
+    case 20: // D3DFMT_R8G8B8 -- expanded to BGRA8 on unlock upload
     case 23: // D3DFMT_R5G6B5
     case 24: // D3DFMT_X1R5G5B5
     case 25: // D3DFMT_A1R5G5B5
     case 26: // D3DFMT_A4R4G4B4
     case 30: // D3DFMT_X4R4G4B4
-        return graphics::PixelFormat::BGRA8Unorm;
+        return ::vitreo::graphics::PixelFormat::BGRA8Unorm;
     case 32: // D3DFMT_A8B8G8R8
     case 33: // D3DFMT_X8B8G8R8
-        return graphics::PixelFormat::RGBA8Unorm;
+        return ::vitreo::graphics::PixelFormat::RGBA8Unorm;
     case 31: // D3DFMT_A2B10G10R10
-        return graphics::PixelFormat::RGB10A2Unorm;
+        return ::vitreo::graphics::PixelFormat::RGB10A2Unorm;
     case 28: // D3DFMT_A8
     case 50: // D3DFMT_L8
-        return graphics::PixelFormat::R8Unorm;
-    case 40: // D3DFMT_A8P8 — expanded through device palette to BGRA8
+        return ::vitreo::graphics::PixelFormat::R8Unorm;
+    case 40: // D3DFMT_A8P8 -- expanded through device palette to BGRA8
     case 41: // D3DFMT_P8
-        return graphics::PixelFormat::BGRA8Unorm;
-    case 51: // D3DFMT_A8L8 — L in R, A in G (Learn bit order)
-        return graphics::PixelFormat::RG8Unorm;
+        return ::vitreo::graphics::PixelFormat::BGRA8Unorm;
+    case 51: // D3DFMT_A8L8 -- L in R, A in G (Learn bit order)
+        return ::vitreo::graphics::PixelFormat::RG8Unorm;
     case 60: // D3DFMT_V8U8
-        return graphics::PixelFormat::RG8Snorm;
+        return ::vitreo::graphics::PixelFormat::RG8Snorm;
     // D3DFMT_L6V5U5 has an exact expansion helper below, but remains
     // unadvertised until a Windows adapter/oracle proves the complete path.
-    case 62: // D3DFMT_X8L8V8U8 — expanded to float {DU,DV,L,1}
-        return graphics::PixelFormat::RGBA32Float;
+    case 62: // D3DFMT_X8L8V8U8 -- expanded to float {DU,DV,L,1}
+        return ::vitreo::graphics::PixelFormat::RGBA32Float;
     case 63: // D3DFMT_Q8W8V8U8
-        return graphics::PixelFormat::RGBA8Snorm;
-    case 64: // D3DFMT_V16U16 — expanded to float {DU,DV,0,1}
-        return graphics::PixelFormat::RGBA32Float;
-    case 117: // D3DFMT_CxV8U8 — expand C=sqrt(1-U^2-V^2)
-        return graphics::PixelFormat::RGBA32Float;
+        return ::vitreo::graphics::PixelFormat::RGBA8Snorm;
+    case 64: // D3DFMT_V16U16 -- expanded to float {DU,DV,0,1}
+        return ::vitreo::graphics::PixelFormat::RGBA32Float;
+    case 117: // D3DFMT_CxV8U8 -- expand C=sqrt(1-U^2-V^2)
+        return ::vitreo::graphics::PixelFormat::RGBA32Float;
     case 34: // D3DFMT_G16R16
-        return graphics::PixelFormat::RG16Unorm;
+        return ::vitreo::graphics::PixelFormat::RG16Unorm;
     case 36: // D3DFMT_A16B16G16R16
-        return graphics::PixelFormat::RGBA16Unorm;
+        return ::vitreo::graphics::PixelFormat::RGBA16Unorm;
     case 81: // D3DFMT_L16
-        return graphics::PixelFormat::R16Unorm;
+        return ::vitreo::graphics::PixelFormat::R16Unorm;
     case 111: // D3DFMT_R16F
-        return graphics::PixelFormat::R16Float;
+        return ::vitreo::graphics::PixelFormat::R16Float;
     case 112: // D3DFMT_G16R16F
-        return graphics::PixelFormat::RG16Float;
+        return ::vitreo::graphics::PixelFormat::RG16Float;
     case 113: // D3DFMT_A16B16G16R16F
-        return graphics::PixelFormat::RGBA16Float;
+        return ::vitreo::graphics::PixelFormat::RGBA16Float;
     case 114: // D3DFMT_R32F
-        return graphics::PixelFormat::R32Float;
+        return ::vitreo::graphics::PixelFormat::R32Float;
     case 115: // D3DFMT_G32R32F
-        return graphics::PixelFormat::RG32Float;
+        return ::vitreo::graphics::PixelFormat::RG32Float;
     case 116: // D3DFMT_A32B32G32R32F
-        return graphics::PixelFormat::RGBA32Float;
+        return ::vitreo::graphics::PixelFormat::RGBA32Float;
     case kDxt1:
-        return graphics::PixelFormat::BC1_RGBA;
+        return ::vitreo::graphics::PixelFormat::BC1_RGBA;
     case kDxt2:
     case kDxt3:
-        return graphics::PixelFormat::BC2_RGBA;
+        return ::vitreo::graphics::PixelFormat::BC2_RGBA;
     case kDxt4:
     case kDxt5:
-        return graphics::PixelFormat::BC3_RGBA;
+        return ::vitreo::graphics::PixelFormat::BC3_RGBA;
     // Depth formats: guest D24S8/D24X8 map to Metal-friendly D32F+S8 (same as
     // the swap-chain depth attachment). Guest format on the COM object is
     // unchanged.
     case 70: // D3DFMT_D16_LOCKABLE
     case 80: // D3DFMT_D16
-        return graphics::PixelFormat::D16Unorm;
+        return ::vitreo::graphics::PixelFormat::D16Unorm;
     case 71: // D3DFMT_D32
     case 82: // D3DFMT_D32F_LOCKABLE
-        return graphics::PixelFormat::D32Float;
+        return ::vitreo::graphics::PixelFormat::D32Float;
     case 75: // D3DFMT_D24S8
     case 77: // D3DFMT_D24X8
     case 83: // D3DFMT_D24FS8
-        return graphics::PixelFormat::D32Float_S8Uint;
+        return ::vitreo::graphics::PixelFormat::D32Float_S8Uint;
     default:
         // Everything else needs an expansion or swizzle step that the shared
         // core does not expose yet; claiming a format here would silently
         // render wrong pixels.
-        return graphics::PixelFormat::Unknown;
+        return ::vitreo::graphics::PixelFormat::Unknown;
     }
 }
 
 bool d3d9_format_supported(u32 format) noexcept {
     // CheckDeviceFormat must match CreateTexture: only formats with a shared
     // core pixel format (or index-buffer formats) are advertised.
-    if (d3d9_backend_format(format) != graphics::PixelFormat::Unknown) {
+    if (d3d9_backend_format(format) != ::vitreo::graphics::PixelFormat::Unknown) {
         return true;
     }
     switch (format) {
@@ -641,7 +633,7 @@ bool d3d9_expand_palettized_to_bgra8(u32 format, u32 width, u32 height,
     const u32 guest_bpp = d3d9_format_bytes_per_pixel(format);
     if (guest_bpp == 0 || src_pitch < width * guest_bpp) return false;
 
-    // Learn: Texture Palettes — never-set palettes default to 0xFFFFFFFF.
+    // Learn: Texture Palettes -- never-set palettes default to 0xFFFFFFFF.
     alignas(4) u8 default_palette[D3D9Manager::DeviceState::kPaletteBytes];
     const u8* palette = palette_entries;
     if (palette == nullptr) {
@@ -716,7 +708,7 @@ void fill_d3d9_device_caps(std::array<u8, D3DCAPS9_SIZE>& caps,
     write_u32(D3DCAPS9_OFFSET_DEVICE_TYPE, device_type);
     write_u32(D3DCAPS9_OFFSET_ADAPTER_ORDINAL, adapter);
     write_u32(D3DCAPS9_OFFSET_CAPS, 0x20000u); // D3DCAPS_READ_SCANLINE
-    // Caps2: D3DCAPS2_FULLSCREENGAMMA — present applies SetGammaRamp as a
+    // Caps2: D3DCAPS2_FULLSCREENGAMMA -- present applies SetGammaRamp as a
     // LUT (host cannot program the display DAC). Omit CANCALIBRATEGAMMA.
     write_u32(D3DCAPS9_OFFSET_CAPS2,
               0x00000002u | 0x00020000u | 0x10000000u | 0x40000000u);
@@ -787,7 +779,7 @@ void fill_d3d9_device_caps(std::array<u8, D3DCAPS9_SIZE>& caps,
     write_u32(D3DCAPS9_OFFSET_MAX_STREAM_STRIDE, 255);
     write_u32(D3DCAPS9_OFFSET_VERTEX_SHADER_VERSION, 0xFFFE0300u); // vs_3_0
     write_u32(D3DCAPS9_OFFSET_MAX_VERTEX_SHADER_CONST,
-              graphics::SM3_MAX_FLOAT_CONSTANT_REGISTERS);
+              ::vitreo::graphics::SM3_MAX_FLOAT_CONSTANT_REGISTERS);
     write_u32(D3DCAPS9_OFFSET_PIXEL_SHADER_VERSION, 0xFFFF0300u); // ps_3_0
     write_f32(D3DCAPS9_OFFSET_PIXEL_SHADER_1X_MAX_VALUE, 8.0f);
     write_u32(D3DCAPS9_OFFSET_DEV_CAPS2,
@@ -825,7 +817,7 @@ void fill_d3d9_device_caps(std::array<u8, D3DCAPS9_SIZE>& caps,
 namespace {
 
 [[nodiscard]] bool backend_supports_samples(
-    const graphics::GraphicsBackendDevice* backend, unsigned count) {
+    const ::vitreo::graphics::GraphicsBackendDevice* backend, unsigned count) {
     if (count <= 1) return true;
     return backend != nullptr && backend->supports_texture_sample_count(count);
 }
@@ -837,7 +829,7 @@ constexpr unsigned kNonmaskableModes[] = {2, 4, 8};
 
 unsigned d3d9_raster_sample_count(
     u32 multi_sample_type, u32 multi_sample_quality,
-    const graphics::GraphicsBackendDevice* backend) noexcept {
+    const ::vitreo::graphics::GraphicsBackendDevice* backend) noexcept {
     if (multi_sample_type == D3DMULTISAMPLE_NONE) return 1;
     if (multi_sample_type == D3DMULTISAMPLE_NONMASKABLE) {
         unsigned index = 0;
@@ -855,7 +847,7 @@ unsigned d3d9_raster_sample_count(
 }
 
 bool d3d9_multisample_supported(
-    const graphics::GraphicsBackendDevice* backend,
+    const ::vitreo::graphics::GraphicsBackendDevice* backend,
     u32 multi_sample_type) noexcept {
     if (multi_sample_type == D3DMULTISAMPLE_NONE) return true;
     if (multi_sample_type == D3DMULTISAMPLE_NONMASKABLE) {
@@ -872,7 +864,7 @@ bool d3d9_multisample_supported(
 }
 
 u32 d3d9_multisample_quality_levels(
-    const graphics::GraphicsBackendDevice* backend,
+    const ::vitreo::graphics::GraphicsBackendDevice* backend,
     u32 multi_sample_type) noexcept {
     if (!d3d9_multisample_supported(backend, multi_sample_type)) return 0;
     if (multi_sample_type == D3DMULTISAMPLE_NONMASKABLE) {
@@ -885,4 +877,4 @@ u32 d3d9_multisample_quality_levels(
     return 1;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

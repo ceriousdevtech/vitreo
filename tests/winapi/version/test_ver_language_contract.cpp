@@ -2,8 +2,8 @@
 #include <gtest/gtest.h>
 #include "winapi/system/version/version.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include <array>
 #include <algorithm>

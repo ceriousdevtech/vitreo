@@ -5,29 +5,18 @@
 
 #include <vitreo/common.hpp>
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/system/ntdll/nt_status.hpp"
 
 #include <optional>
 #include <vector>
 #include <utility>
+#include "winapi/fwd.hpp"
 
 namespace vitreo::winapi {
-
-class Marshaler;
 class HandleTable;
+}  // namespace vitreo::winapi
 
-// =============================================================================
-// NTSTATUS Constants
-// =============================================================================
-
-namespace nt_status {
-
-constexpr u32 STATUS_SUCCESS              = 0x00000000;
-constexpr u32 STATUS_INVALID_HANDLE       = 0xC0000008;
-constexpr u32 STATUS_INVALID_INFO_CLASS   = 0xC0000003;
-constexpr u32 STATUS_BUFFER_TOO_SMALL     = 0xC0000023;
-constexpr u32 STATUS_INFO_LENGTH_MISMATCH = 0xC0000004;
-
-} // namespace nt_status
+namespace vitreo::winapi::inline ntdll {
 
 // =============================================================================
 // NtdllManager Class
@@ -135,4 +124,4 @@ void impl_NtQuerySystemInformation(Marshaler& m, NtdllManager& nm);
 
 [[nodiscard]] DllExports make_ntdll_exports(NtdllManager& nm);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ntdll

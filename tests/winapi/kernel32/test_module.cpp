@@ -13,8 +13,8 @@
 // walks it. Chromium does exactly this on every DLL it delay-loads. 24k
 // registrations across 8 threads force dozens of rehashes under concurrent
 // lookups; with no table lock this is a torn bucket walk (host SIGSEGV, the
-// FileMappingManager shape from 2026-09-30). free_library never erases a
-// thunk-backed module, so this covers growth, the shape that crashes.
+// FileMappingManager shape). free_library never erases a thunk-backed module,
+// so this covers growth, the shape that crashes.
 TEST_F(ModuleManagerTest, TablesSurviveConcurrentRegisterAndLookup) {
     constexpr int kThreads = 8;
     constexpr int kRounds = 3000;
@@ -109,6 +109,32 @@ TEST_F(ModuleManagerTest, StaticImportOfHostDllIsFoundByGetModuleHandle) {
     EXPECT_EQ(mm_->get_module_handle("nosuchhostdll.dll"), 0u);
 }
 
+// Loading a system DLL loads what it imports: on Windows 11 LoadLibrary of
+// ncrypt.dll adds sechost.dll and ntasn1.dll to a process holding only
+// kernel32 and kernelbase, in that order
+// (system_dll_dependency_probe64.expected), whether or not Vitreo implements
+// them.
+TEST_F(ModuleManagerTest, SystemDllBringsItsDependencies) {
+    ASSERT_TRUE(registry_->register_dll("ncrypt.dll", DllExports{}).is_ok());
+    ASSERT_EQ(mm_->get_module_handle("ntasn1.dll"), 0u);
+    const GuestAddr ncrypt = mm_->load_library("ncrypt.dll");
+    ASSERT_NE(ncrypt, 0u);
+    const GuestAddr sechost = mm_->get_module_handle("sechost.dll");
+    const GuestAddr ntasn1 = mm_->get_module_handle("NTASN1");
+    ASSERT_NE(sechost, 0u);
+    ASSERT_NE(ntasn1, 0u);
+    EXPECT_NE(sechost, ncrypt);
+    EXPECT_NE(sechost, ntasn1);
+    EXPECT_EQ(mm_->load_library("sechost.dll"), sechost);
+    // No implementation: a function of it is not found, never a stub.
+    set_last_error(0);
+    EXPECT_EQ(mm_->get_proc_address(sechost, "OpenServiceW"), 0u);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_PROC_NOT_FOUND);
+    // Nothing else came along, and a DLL Windows does not have still fails.
+    EXPECT_EQ(mm_->get_module_handle("user32.dll"), 0u);
+    EXPECT_EQ(mm_->load_library("nosuchhostdll.dll"), 0u);
+}
+
 TEST(ModuleManagerKernelBaseTest, LoadedModuleResolvesItsOwnExport) {
     ThunkRegistry registry(0x70000000);
     DllExports exports;
@@ -173,7 +199,7 @@ TEST_F(ModuleManagerTest, GetModuleFileNameRegisteredDll) {
 TEST_F(ModuleManagerTest, GetModuleFileNameInsufficientBuffer) {
     char buf[8];
     u32 len = mm_->get_module_filename(MAIN_EXE_BASE, buf, sizeof(buf));
-    // Path is longer than 8 chars — should truncate and return size
+    // Path is longer than 8 chars -- should truncate and return size
     EXPECT_EQ(len, sizeof(buf));
     EXPECT_EQ(get_last_error(), error_codes::ERROR_INSUFFICIENT_BUFFER);
 }

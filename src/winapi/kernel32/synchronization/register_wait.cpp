@@ -1,31 +1,26 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file register_wait.cpp
-/// @brief SList pop and RegisterWaitForSingleObject / UnregisterWait*.
+/// @brief RegisterWaitForSingleObject / UnregisterWait(Ex).
 ///
-/// Additional Synchronization banner: InterlockedPopEntrySList and
-/// the RegisterWait family.
-///
-/// Closed cut from kernel32_ext.cpp: nothing these functions define is used
-/// elsewhere in that file, and they use nothing file-local from elsewhere —
-/// verified in both directions with tools/architecture/plan_extraction.py
-/// before moving.
+/// Registered waits: a callback run when an object is signaled or the wait
+/// times out, and their cancellation.
 
 #include "winapi/kernel32/kernel32_ext.hpp"
 #include "winapi/kernel32/kernel32_ext_internal.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
 #include "winapi/kernel32/filesystem/file_search.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/synchronization/critical_section.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include <vitreo/diagnostics.hpp>
@@ -45,7 +40,7 @@
 #include "capsule/vfs/filesystem.hpp"
 #include "capsule/vfs/win_path.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <array>
 #include <atomic>
@@ -82,20 +77,9 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 
-#include "winapi/kernel32/synchronization/slist.hpp"
+#include "winapi/system/ntdll/sync/slist.hpp"
 
-namespace vitreo::winapi {
-
-// =============================================================================
-// Additional Synchronization, Thread, and Proc-Thread-Attribute-List APIs
-// =============================================================================
-
-void Kernel32ExtManager::impl_InterlockedPopEntrySList(Marshaler& m) {
-    // PSLIST_ENTRY InterlockedPopEntrySList(PSLIST_HEADER ListHead)
-    const GuestAddr head = m.arg_ptr(0);
-    m.set_return(head == 0 ? 0 : slist::pop(m_memory, head, m.cpu_is_64bit()));
-}
-
+namespace vitreo::winapi::inline kernel32 {
 
 void Kernel32ExtManager::impl_RegisterWaitForSingleObject(Marshaler& m) {
     GuestAddr phNew = m.arg_ptr(0);
@@ -155,7 +139,7 @@ void Kernel32ExtManager::impl_RegisterWaitForSingleObject(Marshaler& m) {
         constexpr u32 WT_EXECUTEONLYONCE = 0x00000008u;
         // Host wait threads default TLS guest tid to 1 (main/UI). That makes
         // SyncManager treat RegisterWait as the GUI thread and invoke the
-        // AppKit wait-pump from a background pthread — and it also collides
+        // AppKit wait-pump from a background pthread -- and it also collides
         // ntsync waiter identity with the real main thread. Use a stable
         // high tid that is never a real guest thread id.
         const u32 waiter_tid = 0xF0000000u | (wait_handle & 0x0FFFFFFFu);
@@ -359,4 +343,4 @@ void Kernel32ExtManager::impl_UnregisterWaitEx(Marshaler& m) {
     m.set_return(1);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

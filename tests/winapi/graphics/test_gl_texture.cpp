@@ -3,8 +3,8 @@
 ///        the pixel-store modes and pixel transfer (spec 3.6), the internal
 ///        formats (Tables 3.14-3.15), glGetTexImage packing (6.1.4, 4.3.2),
 ///        sub-images, proxies (3.8.3), texture objects and their sharing
-///        (3.8.8), mipmap completeness (3.8.2), the border refusal (Design 11)
-///        and the error rules, in both bitnesses where an export is called.
+///        (3.8.8), mipmap completeness (3.8.2), the border refusal and the
+///        error rules, in both bitnesses where an export is called.
 ///
 /// Expected texels come from the specification's formulas, written out in
 /// the test: eq. 3.8-3.10 for where a group lies in memory, Table 2.6 for
@@ -130,7 +130,7 @@ protected:
     CurrentContext current_;
 };
 
-// ---- The five texel-transfer assertions Task 3 removed (test_opengl32.cpp) ----
+// ---- Texel transfer ----
 
 TEST_P(GlTextureExportTest, RestoredTexelTransferAssertions) {
     // glTexImage1D on a 2D target: INVALID_ENUM (3.8.1: TEXTURE_1D or PROXY_TEXTURE_1D).
@@ -431,7 +431,7 @@ TEST_F(GlTextureTest, InternalFormatsMapToBaseFormatAndSwizzle) {
         ASSERT_TRUE(f.has_value());
         EXPECT_EQ(f->base, row.base);
         const bool wide = row.widest > 8;
-        EXPECT_EQ(f->backend, wide ? graphics::PixelFormat::RGBA16Unorm : graphics::PixelFormat::RGBA8Unorm);
+        EXPECT_EQ(f->backend, wide ? ::vitreo::graphics::PixelFormat::RGBA16Unorm : ::vitreo::graphics::PixelFormat::RGBA8Unorm);
         cmd::TexImage(ctx, 2, GL_TEXTURE_2D, 0, static_cast<i32>(row.format), 1, 1, 0, GL_RGBA, GL_FLOAT,
                       bytes_of(bytes));
         ASSERT_EQ(error(), GL_NO_ERROR);
@@ -641,7 +641,7 @@ TEST_F(GlTextureTest, TexImageValidatesItsArguments) {
     EXPECT_EQ(error(), GL_INVALID_OPERATION);
 }
 
-// Design 11: texture borders are Phase 2. border = 1 is INVALID_VALUE (with a
+// Texture borders are not implemented. border = 1 is INVALID_VALUE (with a
 // one-time UNIMPLEMENTED) and changes nothing; a proxy reports it cannot be
 // stored (3.8.3: zero-sized, no error).
 TEST_F(GlTextureTest, BorderOneFailsLoudly) {
@@ -667,10 +667,10 @@ TEST_F(GlTextureTest, BorderOneFailsLoudly) {
     EXPECT_EQ(error(), GL_NO_ERROR);
     EXPECT_EQ(level_param(ctx, GL_PROXY_TEXTURE_2D, 0, GL_TEXTURE_WIDTH), 0);
     EXPECT_EQ(level_param(ctx, GL_PROXY_TEXTURE_2D, 0, GL_TEXTURE_BORDER), 0);
-    // One line per api, once (Design 11).
+    // One line per api, once.
     const std::string log = ::testing::internal::GetCapturedStderr();
     const std::string line2d =
-        "[vitreo] UNIMPLEMENTED opengl32!glTexImage2D: texture borders (border = 1) are not implemented (Phase 2)\n";
+        "[vitreo] UNIMPLEMENTED opengl32!glTexImage2D: texture borders (border = 1) are not implemented\n";
     EXPECT_NE(log.find(line2d), std::string::npos) << log;
     EXPECT_EQ(log.find(line2d), log.rfind(line2d)) << log;   // the proxy call did not log it again
     for (const char* api : {"glTexImage1D", "glCopyTexImage2D", "glCopyTexImage1D"}) {
@@ -916,8 +916,8 @@ TEST_F(GlTextureTest, TextureObjectsShareAcrossSharedContexts) {
         ASSERT_TRUE(get_tex_image(ctx, GL_TEXTURE_2D, 0, GL_RED, GL_UNSIGNED_BYTE, rb));
         EXPECT_EQ(rb.bytes[0], n == a_names[0] ? 10 : 20);
     }
-    // wglShareLists refuses a destination that has objects (Task 5): a
-    // generated name counts.
+    // wglShareLists refuses a destination that has objects: a generated name
+    // counts.
     GlContext lonely(GlFramebufferConfig{});
     EXPECT_FALSE(lonely.share_group->has_objects());
     std::vector<u32> one;
@@ -995,7 +995,7 @@ TEST_F(GlTextureTest, MipmapCompletenessFollowsTheLevelSequence) {
 // Tables 3.18-3.19 as texture-stage operations (the GPU result is checked by
 // GlTextureMetalTest.TexEnvModesPerBaseFormat).
 TEST_F(GlTextureTest, TexEnvStagesNameTheTableFunctions) {
-    using graphics::TexStageOp;
+    using ::vitreo::graphics::TexStageOp;
     struct Row {
         u32 mode, base;
         TexStageOp color, alpha;
@@ -1028,7 +1028,7 @@ TEST_F(GlTextureTest, TexEnvStagesNameTheTableFunctions) {
         {GL_BLEND, GL_RGBA, TexStageOp::Lerp, TexStageOp::Modulate},
     };
     for (const Row& r : rows) {
-        const graphics::TextureStageState st = gl_tex_env_stage(r.mode, r.base);
+        const ::vitreo::graphics::TextureStageState st = gl_tex_env_stage(r.mode, r.base);
         EXPECT_EQ(st.color_op, r.color) << r.mode << " " << r.base;
         EXPECT_EQ(st.alpha_op, r.alpha) << r.mode << " " << r.base;
         EXPECT_EQ(st.color_arg1 & 0xF, r.mode == GL_BLEND ? 3u : 2u);   // Cc (TFACTOR) or the texture

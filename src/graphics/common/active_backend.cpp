@@ -11,7 +11,7 @@ namespace vitreo::graphics {
 namespace {
 
 /// Installed once during startup and read from guest threads answering
-/// adapter-identity calls, so it is atomic rather than lock-guarded — a
+/// adapter-identity calls, so it is atomic rather than lock-guarded -- a
 /// reader must never block on the installer.
 std::atomic<GraphicsBackendDevice*> g_active_device{nullptr};
 

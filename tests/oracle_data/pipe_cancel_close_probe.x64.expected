@@ -1,0 +1,313 @@
+x64
+close_own read same_thread event
+  issue r=0 gle=3e5 internal=103
+  now internal=c000014b high=0 event=0
+  end r=1 gle=dead
+  later internal=c000014b high=0 event=0
+close_own read same_thread port
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 gqcs=0 gle=6d same=1 bytes=0 internal_after_dequeue=c000014b
+  end r=1 gle=dead
+  later internal=c000014b high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c000014b
+close_own read same_thread port_event
+  issue r=0 gle=3e5 internal=103
+  now internal=c000014b high=0 event=0 gqcs=0 gle=6d same=1 bytes=0 internal_after_dequeue=c000014b
+  end r=1 gle=dead
+  later internal=c000014b high=0 event=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c000014b
+close_own write same_thread event
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 event=102
+  end r=1 gle=dead
+  later internal=103 high=0 event=102
+close_own write same_thread port
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+close_own write same_thread port_event
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 event=102 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=103
+  end r=1 gle=dead
+  later internal=103 high=0 event=102 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=103
+close_own read other_thread event
+  issue r=0 gle=3e5 internal=103
+  now internal=c000014b high=0 event=0
+  end r=1 gle=dead
+  later internal=c000014b high=0 event=0
+close_own read other_thread port
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 gqcs=0 gle=6d same=1 bytes=0 internal_after_dequeue=c000014b
+  end r=1 gle=dead
+  later internal=c000014b high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c000014b
+close_own read other_thread port_event
+  issue r=0 gle=3e5 internal=103
+  now internal=c000014b high=0 event=0 gqcs=0 gle=6d same=1 bytes=0 internal_after_dequeue=c000014b
+  end r=1 gle=dead
+  later internal=c000014b high=0 event=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c000014b
+close_own write other_thread event
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 event=102
+  end r=1 gle=dead
+  later internal=103 high=0 event=102
+close_own write other_thread port
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+close_own write other_thread port_event
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 event=102 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=103
+  end r=1 gle=dead
+  later internal=103 high=0 event=102 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=103
+cancelio read same_thread event
+  issue r=0 gle=3e5 internal=103
+  now internal=c0000120 high=0 event=0
+  end r=1 gle=dead
+  later internal=c0000120 high=0 event=0
+cancelio read same_thread port
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+cancelio read same_thread port_event
+  issue r=0 gle=3e5 internal=103
+  now internal=c0000120 high=0 event=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 event=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+cancelio write same_thread event
+  issue r=0 gle=3e5 internal=103
+  now internal=c0000120 high=0 event=0
+  end r=1 gle=dead
+  later internal=c0000120 high=0 event=0
+cancelio write same_thread port
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+cancelio write same_thread port_event
+  issue r=0 gle=3e5 internal=103
+  now internal=c0000120 high=0 event=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 event=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+cancelio read other_thread event
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 event=102
+  end r=1 gle=dead
+  later internal=103 high=0 event=102
+cancelio read other_thread port
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=103
+  end r=1 gle=dead
+  later internal=103 high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=103
+cancelio read other_thread port_event
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 event=102 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=103
+  end r=1 gle=dead
+  later internal=103 high=0 event=102 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=103
+cancelio write other_thread event
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 event=102
+  end r=1 gle=dead
+  later internal=103 high=0 event=102
+cancelio write other_thread port
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=103
+  end r=1 gle=dead
+  later internal=103 high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=103
+cancelio write other_thread port_event
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 event=102 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=103
+  end r=1 gle=dead
+  later internal=103 high=0 event=102 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=103
+cancelioex read same_thread event
+  issue r=0 gle=3e5 internal=103
+  now internal=c0000120 high=0 event=0
+  end r=1 gle=dead
+  later internal=c0000120 high=0 event=0
+  recancel r=0 gle=490
+cancelioex read same_thread port
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+  recancel r=0 gle=490
+cancelioex read same_thread port_event
+  issue r=0 gle=3e5 internal=103
+  now internal=c0000120 high=0 event=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 event=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+  recancel r=0 gle=490
+cancelioex write same_thread event
+  issue r=0 gle=3e5 internal=103
+  now internal=c0000120 high=0 event=0
+  end r=1 gle=dead
+  later internal=c0000120 high=0 event=0
+  recancel r=0 gle=490
+cancelioex write same_thread port
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+  recancel r=0 gle=490
+cancelioex write same_thread port_event
+  issue r=0 gle=3e5 internal=103
+  now internal=c0000120 high=0 event=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 event=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+  recancel r=0 gle=490
+cancelioex read other_thread event
+  issue r=0 gle=3e5 internal=103
+  now internal=c0000120 high=0 event=0
+  end r=1 gle=dead
+  later internal=c0000120 high=0 event=0
+  recancel r=0 gle=490
+cancelioex read other_thread port
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+  recancel r=0 gle=490
+cancelioex read other_thread port_event
+  issue r=0 gle=3e5 internal=103
+  now internal=c0000120 high=0 event=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 event=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+  recancel r=0 gle=490
+cancelioex write other_thread event
+  issue r=0 gle=3e5 internal=103
+  now internal=c0000120 high=0 event=0
+  end r=1 gle=dead
+  later internal=c0000120 high=0 event=0
+  recancel r=0 gle=490
+cancelioex write other_thread port
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+  recancel r=0 gle=490
+cancelioex write other_thread port_event
+  issue r=0 gle=3e5 internal=103
+  now internal=c0000120 high=0 event=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 event=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+  recancel r=0 gle=490
+cancelioex_null read same_thread event
+  issue r=0 gle=3e5 internal=103
+  now internal=c0000120 high=0 event=0
+  end r=1 gle=dead
+  later internal=c0000120 high=0 event=0
+cancelioex_null read same_thread port
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+cancelioex_null read same_thread port_event
+  issue r=0 gle=3e5 internal=103
+  now internal=c0000120 high=0 event=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 event=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+cancelioex_null write same_thread event
+  issue r=0 gle=3e5 internal=103
+  now internal=c0000120 high=0 event=0
+  end r=1 gle=dead
+  later internal=c0000120 high=0 event=0
+cancelioex_null write same_thread port
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+cancelioex_null write same_thread port_event
+  issue r=0 gle=3e5 internal=103
+  now internal=c0000120 high=0 event=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 event=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+cancelioex_null read other_thread event
+  issue r=0 gle=3e5 internal=103
+  now internal=c0000120 high=0 event=0
+  end r=1 gle=dead
+  later internal=c0000120 high=0 event=0
+cancelioex_null read other_thread port
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+cancelioex_null read other_thread port_event
+  issue r=0 gle=3e5 internal=103
+  now internal=c0000120 high=0 event=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 event=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+cancelioex_null write other_thread event
+  issue r=0 gle=3e5 internal=103
+  now internal=c0000120 high=0 event=0
+  end r=1 gle=dead
+  later internal=c0000120 high=0 event=0
+cancelioex_null write other_thread port
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+cancelioex_null write other_thread port_event
+  issue r=0 gle=3e5 internal=103
+  now internal=c0000120 high=0 event=0 gqcs=0 gle=3e3 same=1 bytes=0 internal_after_dequeue=c0000120
+  end r=1 gle=dead
+  later internal=c0000120 high=0 event=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c0000120
+peer_close read same_thread event
+  issue r=0 gle=3e5 internal=103
+  now internal=c000014b high=0 event=0
+  end r=1 gle=dead
+  later internal=c000014b high=0 event=0
+peer_close read same_thread port
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 gqcs=0 gle=6d same=1 bytes=0 internal_after_dequeue=c000014b
+  end r=1 gle=dead
+  later internal=c000014b high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c000014b
+peer_close read same_thread port_event
+  issue r=0 gle=3e5 internal=103
+  now internal=c000014b high=0 event=0 gqcs=0 gle=6d same=1 bytes=0 internal_after_dequeue=c000014b
+  end r=1 gle=dead
+  later internal=c000014b high=0 event=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c000014b
+peer_close write same_thread event
+  issue r=0 gle=3e5 internal=103
+  now internal=c000014b high=0 event=0
+  end r=1 gle=dead
+  later internal=c000014b high=0 event=0
+peer_close write same_thread port
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 gqcs=0 gle=6d same=1 bytes=0 internal_after_dequeue=c000014b
+  end r=1 gle=dead
+  later internal=c000014b high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c000014b
+peer_close write same_thread port_event
+  issue r=0 gle=3e5 internal=103
+  now internal=c000014b high=0 event=0 gqcs=0 gle=6d same=1 bytes=0 internal_after_dequeue=c000014b
+  end r=1 gle=dead
+  later internal=c000014b high=0 event=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c000014b
+peer_close read other_thread event
+  issue r=0 gle=3e5 internal=103
+  now internal=c000014b high=0 event=0
+  end r=1 gle=dead
+  later internal=c000014b high=0 event=0
+peer_close read other_thread port
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 gqcs=0 gle=6d same=1 bytes=0 internal_after_dequeue=c000014b
+  end r=1 gle=dead
+  later internal=c000014b high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c000014b
+peer_close read other_thread port_event
+  issue r=0 gle=3e5 internal=103
+  now internal=c000014b high=0 event=0 gqcs=0 gle=6d same=1 bytes=0 internal_after_dequeue=c000014b
+  end r=1 gle=dead
+  later internal=c000014b high=0 event=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c000014b
+peer_close write other_thread event
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 event=102
+  end r=1 gle=dead
+  later internal=103 high=0 event=102
+peer_close write other_thread port
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 gqcs=0 gle=6d same=1 bytes=0 internal_after_dequeue=c000014b
+  end r=1 gle=dead
+  later internal=c000014b high=0 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=c000014b
+peer_close write other_thread port_event
+  issue r=0 gle=3e5 internal=103
+  now internal=103 high=0 event=102 gqcs=0 gle=102 same=0 bytes=aaaa internal_after_dequeue=103
+  end r=1 gle=dead
+  later internal=103 high=0 event=102 gqcs=0 gle=6d same=1 bytes=0 internal_after_dequeue=c000014b

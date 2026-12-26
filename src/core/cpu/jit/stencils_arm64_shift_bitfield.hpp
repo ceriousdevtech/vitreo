@@ -224,7 +224,7 @@ constexpr u32 ror_x_imm(u8 d, u8 n, u64 shift) noexcept {
                        | static_cast<u32>(d);
 }
 
-/// Encode ARM64 EXTR Xd, Xn, Xm, #lsb — Xd = (Xn:Xm) >> lsb, low 64 bits.
+/// Encode ARM64 EXTR Xd, Xn, Xm, #lsb -- Xd = (Xn:Xm) >> lsb, low 64 bits.
 /// This is exactly x86 SHRD when Xn=src, Xm=dest, lsb=count, and exactly SHLD
 /// when Xn=dest, Xm=src, lsb=64-count.
 constexpr u32 extr_x(u8 d, u8 n, u8 m, u64 lsb) noexcept {
@@ -234,7 +234,7 @@ constexpr u32 extr_x(u8 d, u8 n, u8 m, u64 lsb) noexcept {
                        | static_cast<u32>(d);
 }
 
-/// Encode ARM64 EXTR Wd, Wn, Wm, #lsb — 32-bit form (N=0, lsb in [0..31]).
+/// Encode ARM64 EXTR Wd, Wn, Wm, #lsb -- 32-bit form (N=0, lsb in [0..31]).
 constexpr u32 extr_w(u8 d, u8 n, u8 m, u64 lsb) noexcept {
     return 0x13800000u | (static_cast<u32>(m) << 16)
                        | (uimm_field("extr_w", lsb, 31) << 10)

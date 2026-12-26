@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — lane insert/extract: PINSRW, PEXTRW, EXTRACTPS, PEXTRB/D/Q,
+// Vitreo JIT -- lane insert/extract: PINSRW, PEXTRW, EXTRACTPS, PEXTRB/D/Q,
 // PINSRB/D/Q and INSERTPS.
 //
 // One family of compile_sse's legacy SSE opcode space, split out of
@@ -25,7 +25,7 @@ std::optional<bool> JitCompiler::compile_sse_insert_extract(
         u8 dst_xmm = op0.reg & 15;
         u8 sel = static_cast<u8>(instr.operands[2].imm) & 7;
         u16 packed_dst = static_cast<u16>(dst_xmm | (sel << 8));
-        // Native: INS Vd.H[sel], Wn is the whole instruction — insert the low
+        // Native: INS Vd.H[sel], Wn is the whole instruction -- insert the low
         // 16 bits of the source and leave every other lane alone (Intel SDM
         // Vol. 2 PINSRW). Both forms were calling jit_sse_op, which runs the
         // interpreter's own semantics for what is a single ARM instruction.
@@ -75,14 +75,14 @@ std::optional<bool> JitCompiler::compile_sse_insert_extract(
     //
     // This arm used to read `op0.reg` unconditionally. On the memory form that
     // reads a register index out of a MemoryOperand union and then writes the
-    // extracted word into whatever GPR that produced — clobbering an unrelated
+    // extracted word into whatever GPR that produced -- clobbering an unrelated
     // register while never storing to memory at all. Found by the ISA matrix
     // sweep: the JIT wrote EAX where the interpreter correctly left it alone.
     case Opcode::PEXTRW_R32_XMM_IMM8: {
         const u8 sel = static_cast<u8>(instr.operands[2].imm) & 7;
         if (is_memory_operand(op0.type)) {
             // The selected word lives at a fixed CpuState offset, so this is a
-            // halfword load and a 2-byte guest store — no helper needed.
+            // halfword load and a 2-byte guest store -- no helper needed.
             const u32 off = xmm_u64_off(op1.reg & 15, 0) + sel * 2u;
             if (m_vec_hi_lane || (off & 1u) != 0u || (off >> 1) > 0xFFFu) {
                 return false;
@@ -141,20 +141,33 @@ std::optional<bool> JitCompiler::compile_sse_insert_extract(
         break;
     }
 
-    // ---- PEXTRQ r64, xmm, imm8 — extract D lane (reg dest only) ----
+    // ---- PEXTRQ r/m64, xmm, imm8 -- extract D lane ----
+    // Intel SDM Vol. 2 PEXTRQ: DEST := SRC[imm8[0]*64 +: 64]; an m64
+    // destination has no alignment requirement. VEX.128 (VPEXTRQ) arrives
+    // bridged. The memory form used to decline, and V8 stores lanes with
+    // `vpextrq [base+index], xmm, 1` in hot loops.
     case Opcode::PEXTRQ_RM64_XMM_IMM8: {
-        if (!is_register_operand(op0.type)) return false;
         u8 src_xmm = op1.reg & 15;
         u32 off_s = xmm_u64_off(src_xmm, 0);
         if (!fits_ldr_q_offset(off_s)) return false;
         u8 lane = static_cast<u8>(instr.operands[2].imm) & 1;
+        if (is_register_operand(op0.type)) {
+            emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, off_s >> 4));
+            emit(arm64::umov_x_d(REG_SCRATCH0, 0, lane));
+            emit_store_gpr64(REG_SCRATCH0, op0.reg);
+            break;
+        }
+        if (!is_memory_operand(op0.type)) return false;
+        // The address first: the lane is read into a scratch the long-mode
+        // EA computation is free to use.
+        emit_compute_ea(REG_SCRATCH4, op0.mem, next_rip);
         emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, off_s >> 4));
         emit(arm64::umov_x_d(REG_SCRATCH0, 0, lane));
-        emit_store_gpr64(REG_SCRATCH0, op0.reg);
+        emit_guest_store64(REG_SCRATCH0, REG_SCRATCH4);
         break;
     }
 
-    // ---- PEXTRB r32/m8, xmm, imm8 — extract B lane (Intel SDM Vol. 2) ----
+    // ---- PEXTRB r32/m8, xmm, imm8 -- extract B lane (Intel SDM Vol. 2) ----
     case Opcode::PEXTRB_RM8_XMM_IMM8: {
         u8 src_xmm = op1.reg & 15;
         u32 off_s = xmm_u64_off(src_xmm, 0);
@@ -175,7 +188,7 @@ std::optional<bool> JitCompiler::compile_sse_insert_extract(
         break;
     }
 
-    // ---- PINSRD xmm, r32, imm8 — insert dword from GPR (reg src only) ----
+    // ---- PINSRD xmm, r32, imm8 -- insert dword from GPR (reg src only) ----
     case Opcode::PINSRD_XMM_RM32_IMM8: {
         u8 dst_xmm = op0.reg & 15;
         u32 off_d = xmm_u64_off(dst_xmm, 0);
@@ -194,7 +207,7 @@ std::optional<bool> JitCompiler::compile_sse_insert_extract(
         break;
     }
 
-    // ---- PINSRQ xmm, r/m64, imm8 — insert qword from GPR or m64 ----
+    // ---- PINSRQ xmm, r/m64, imm8 -- insert qword from GPR or m64 ----
     //
     // Intel SDM Vol. 2 PINSRQ: DEST[imm8[0]*64 +: 64] := SRC; the memory form
     // is an m64 with no alignment requirement (the legacy 16-byte rule covers
@@ -222,7 +235,7 @@ std::optional<bool> JitCompiler::compile_sse_insert_extract(
         break;
     }
 
-    // ---- PINSRB xmm, r32, imm8 — insert byte from GPR (reg src only) ----
+    // ---- PINSRB xmm, r32, imm8 -- insert byte from GPR (reg src only) ----
     case Opcode::PINSRB_XMM_RM8_IMM8: {
         u8 dst_xmm = op0.reg & 15;
         u32 off_d = xmm_u64_off(dst_xmm, 0);

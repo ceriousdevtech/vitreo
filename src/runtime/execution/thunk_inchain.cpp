@@ -2,11 +2,12 @@
 
 #include "runtime/execution/thunk_direct.hpp"
 #include "runtime/execution/thunk_fast_path.hpp"
+#include "runtime/execution/runtime_execution_switches.hpp"
 #include "winapi/core/api_profile.hpp"
 #include "winapi/core/com_direct.hpp"
 #include "winapi/core/host_in_chain.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 
 #include <atomic>
 #include <cstdio>
@@ -57,8 +58,8 @@ std::atomic<int> g_host_in_chain_allowed{-1};
            : std::getenv("VITREO_ABI_ALIGN_TRAP") != nullptr
                ? "VITREO_ABI_ALIGN_TRAP"
            : perf_window_requested() ? "VITREO_PERF_WINDOW"
-           : std::getenv("VITREO_PROFILE") != nullptr ? "VITREO_PROFILE"
-                                                       : nullptr;
+           : switches::runtime_execution::profile.read_now() ? "VITREO_PROFILE"
+                                                              : nullptr;
 }
 
 bool decide_in_chain_allowed() noexcept {
@@ -208,9 +209,15 @@ InChainThunkResult serve_in_chain_thunk(cpu::CpuState& cpu, void* env_ptr) {
     // sled has no architectural effect.
     cpu.rip = gateway;
     const u32 callbacks = cpu.guest_callback_seq;
-    cpu::jit::JitCodeArena::HostCallSafepoint safepoint{env.chain_lease};
+    cpu::jit::JitCodeArena::HostCallSafepoint safepoint{env.chain_lease,
+                                                        &env.thread.lease};
     DirectThunkResult result = DirectThunkResult::Returned;
-    if (host && fast_thunk_has_body(gateway, *env.fast_thunks)) {
+    if (host && direct->brief) {
+        // Nothing to park, publish or save (DirectThunk::brief); no inline
+        // fast path exists beside such an export.
+        result = run_brief_thunk(*direct, cpu, *env.memory, *env.marshaler,
+                                 env.thread);
+    } else if (host && fast_thunk_has_body(gateway, *env.fast_thunks)) {
         safepoint.park();
         if (!maybe_fast_thunk_call(cpu, *env.memory, *env.fast_thunks)) {
             // The fast path stepped aside and ran nothing (an unbound
@@ -231,7 +238,7 @@ InChainThunkResult serve_in_chain_thunk(cpu::CpuState& cpu, void* env_ptr) {
         (void)safepoint.unpark();
     } else {
         result = run_direct_thunk(*direct, cpu, *env.memory, *env.marshaler,
-                                  *env.suspend_guard, &safepoint);
+                                  *env.suspend_guard, &safepoint, env.thread);
     }
     // Served: the evidence lines and the test counters.
     if (host) {
@@ -260,7 +267,8 @@ InChainThunkResult serve_in_chain_thunk(cpu::CpuState& cpu, void* env_ptr) {
             ++t_in_chain_crossings;
         }
     }
-    // The call took the lease back; its outcome stays in the safepoint.
+    // The call took the lease back; its outcome stays in the safepoint. (A
+    // brief one kept it.)
     const Resume resume = safepoint.resume();
     switch (result) {
     case DirectThunkResult::Returned:

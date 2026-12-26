@@ -468,7 +468,7 @@ bool signer_info(std::span<const u8> data, const DerNode& node, SignerInfo& out)
 
 } // namespace
 
-Result<SignedData, ParseError> parse_signed_data(std::span<const u8> data) {
+Result<SignedData, ParseError> parse_signed_data(std::span<const u8> data, bool require_signer) {
     using R = Result<SignedData, ParseError>;
     usize cursor = 0;
     DerNode content_info;
@@ -537,6 +537,13 @@ Result<SignedData, ParseError> parse_signed_data(std::span<const u8> data) {
                     out.certificates.push_back(std::move(certificate));
                 }
             }
+        } else if (node.tag == 0xA1) {
+            usize c = node.content;
+            while (c < node.end()) {
+                DerNode crl;
+                if (!read_der_node(data, c, node.end(), crl)) return R::err(ParseError::InvalidPkcs7);
+                out.crls.push_back(copy_full(data, crl));
+            }
         } else if (node.tag == 0x31) {
             usize c = node.content;
             while (c < node.end()) {
@@ -548,7 +555,7 @@ Result<SignedData, ParseError> parse_signed_data(std::span<const u8> data) {
             }
         }
     }
-    if (out.signers.empty()) return R::err(ParseError::MissingSigner);
+    if (require_signer && out.signers.empty()) return R::err(ParseError::MissingSigner);
     return R::ok(std::move(out));
 }
 

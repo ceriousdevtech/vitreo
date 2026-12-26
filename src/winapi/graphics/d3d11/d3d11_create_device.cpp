@@ -44,7 +44,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 u32 D3D11Manager::select_feature_level(GuestAddr levels, u32 level_count,
                                        bool& invalid) const {
@@ -203,11 +203,11 @@ u32 D3D11Manager::validate_device_request(
                        "(no reference rasterizer)");
             return d3d11::DXGI_ERROR_UNSUPPORTED;
         case d3d11::DRIVER_TYPE_WARP:
-            // Decision (2026-09-28 contract audit, area 01): there is no
-            // software rasterizer here, and DXGI answers EnumWarpAdapter with
-            // DXGI_ERROR_NOT_FOUND. Creating the Metal device under the WARP
-            // name would hand back an adapter that is not WARP, so the device
-            // answers as a system without WARP does.
+            // Decision: there is no software rasterizer here, and DXGI
+            // answers EnumWarpAdapter with DXGI_ERROR_NOT_FOUND. Creating the
+            // Metal device under the WARP name would hand back an adapter
+            // that is not WARP, so the device answers as a system without
+            // WARP does.
             d3d11_diag("D3D11CreateDevice -> DXGI_ERROR_UNSUPPORTED "
                        "(no WARP adapter)");
             return d3d11::DXGI_ERROR_UNSUPPORTED;
@@ -317,14 +317,11 @@ void D3D11Manager::impl_D3D11CreateDevice(Marshaler& m) {
         m.set_return(d3d11::E_FAIL);
         return;
     }
-    if (device_out != 0) ++device->second.device_ref_count;
+    if (device_out != 0) (void)device->second.ref_counts.retain_device();
     // The immediate context the caller receives holds the device while the
     // caller holds it (measured: device count 2 with ppImmediateContext, 1
     // without).
-    if (context_out != 0) {
-        ++device->second.context_ref_count;
-        ++device->second.device_ref_count;
-    }
+    if (context_out != 0) (void)device->second.ref_counts.retain_context();
 
     const bool writes_ok =
         (device_out == 0 ||
@@ -338,8 +335,7 @@ void D3D11Manager::impl_D3D11CreateDevice(Marshaler& m) {
         if (device_out != 0) (void)m.write_ptr(device_out, 0);
         if (feature_level_out != 0) (void)m.write_u32(feature_level_out, 0);
         if (context_out != 0) (void)m.write_ptr(context_out, 0);
-        device->second.device_ref_count = 0;
-        device->second.context_ref_count = 0;
+        device->second.ref_counts.clear();
         destroy_if_unreferenced(owner);
         m.set_return(d3d11::E_POINTER);
         return;
@@ -381,7 +377,7 @@ void D3D11Manager::impl_D3D11CreateDeviceAndSwapChain(Marshaler& m) {
     // Learn D3D11CreateDeviceAndSwapChain, measured on Windows
     // (d3d11_a01_device_caps_probe_swap.expected):
     // - the device parameters follow D3D11CreateDevice exactly;
-    // - a swap chain is created only when BOTH pSwapChainDesc and ppSwapChain
+    // - a swap chain is created only when both pSwapChainDesc and ppSwapChain
     //   are given. A NULL desc, a NULL ppSwapChain, or both, create the
     //   device alone and return S_OK (a given ppSwapChain reads NULL);
     // - with no device, context or swap-chain output the call validates only
@@ -467,14 +463,11 @@ void D3D11Manager::impl_D3D11CreateDeviceAndSwapChain(Marshaler& m) {
         }
     }
 
-    if (device_out != 0) ++device->second.device_ref_count;
+    if (device_out != 0) (void)device->second.ref_counts.retain_device();
     // The immediate context the caller receives holds the device while the
     // caller holds it (measured: device count 2 with ppImmediateContext, 1
     // without).
-    if (context_out != 0) {
-        ++device->second.context_ref_count;
-        ++device->second.device_ref_count;
-    }
+    if (context_out != 0) (void)device->second.ref_counts.retain_context();
     const bool writes_ok =
         (swap_chain == 0 ||
          m.write_ptr(swap_chain_out, swap_chain).is_ok()) &&
@@ -487,15 +480,9 @@ void D3D11Manager::impl_D3D11CreateDeviceAndSwapChain(Marshaler& m) {
          m.write_ptr(context_out,
                      device->second.context_interface).is_ok());
     if (!writes_ok) {
-        if (device_out != 0 && device->second.device_ref_count != 0) {
-            --device->second.device_ref_count;
-        }
-        if (context_out != 0 && device->second.context_ref_count != 0) {
-            --device->second.context_ref_count;
-            if (device->second.device_ref_count != 0) {
-                --device->second.device_ref_count;
-            }
-        }
+        if (device_out != 0) (void)device->second.ref_counts.release_device();
+        // The context's 1 -> 0 drops the device reference it added.
+        if (context_out != 0) (void)device->second.ref_counts.release_context();
         if (swap_chain != 0) (void)release_swap_chain(swap_chain);
         if (swap_chain_out != 0) (void)m.write_ptr(swap_chain_out, 0);
         if (device_out != 0) (void)m.write_ptr(device_out, 0);
@@ -587,4 +574,4 @@ void D3D11Manager::impl_D3D11On12CreateDevice(Marshaler& m) {
     m.set_return(kENotImpl);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

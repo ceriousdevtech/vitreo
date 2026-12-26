@@ -8,7 +8,7 @@
 /// lowering emits a per-instruction interpreter delegate
 /// (`instruction_compilation.cpp`, `jit_interpret_decoded`). Correctness is
 /// preserved by construction, so a coverage gap shows up as a *performance*
-/// wall rather than a crash — and is therefore invisible without measurement.
+/// wall rather than a crash -- and is therefore invisible without measurement.
 ///
 /// This module answers two questions that the older `VITREO_JIT_FALLBACK_HIST`
 /// diagnostic cannot:
@@ -25,7 +25,7 @@
 /// It is also cheap enough to leave on: the runtime path is a pair of relaxed
 /// atomic increments into a fixed array, where the older diagnostic took a
 /// global `std::mutex` and inserted into an `unordered_map` on every delegated
-/// instruction — perturbing the very workload it was measuring.
+/// instruction -- perturbing the very workload it was measuring.
 ///
 /// Enabled by `VITREO_JIT_COVERAGE=1`. Fully disabled otherwise: every entry
 /// point early-returns on a cached flag.
@@ -48,7 +48,7 @@ namespace detail {
 /// Namespace scope, not a function-local static: on Apple platforms a
 /// function-local static costs a `_tlv_get_addr` call for its guard, and this
 /// is read once per dispatched block. Declared here so `enabled()` inlines
-/// into the caller as a single relaxed load — an out-of-line call in another
+/// into the caller as a single relaxed load -- an out-of-line call in another
 /// translation unit was itself a top-20 symbol in a live browser profile even
 /// though the knob was off.
 extern std::atomic<int> g_coverage_enabled;
@@ -69,7 +69,7 @@ extern std::atomic<int> g_coverage_enabled;
 
 /// Compile-time: one instruction was emitted into a block, keyed by the FORM
 /// that was compiled and bucketed three ways (native / helper / delegate).
-/// Counts distinct *emitted* instructions, so it measures static coverage —
+/// Counts distinct *emitted* instructions, so it measures static coverage --
 /// how much of the code we translate, independent of how hot it is.
 ///
 /// Form-keyed because a `case Opcode::X` arm commonly lowers `X` natively in
@@ -81,7 +81,7 @@ void record_compiled(Opcode op, FormKey form, bool is_64bit,
 /// Query the compile-time bucket counts for one (opcode, form, bitness).
 /// Used by the ISA matrix sweep to assert a form was lowered natively without
 /// depending on `VITREO_JIT_NO_DELEGATE` (which is process-global and races
-/// the block memo — see tests/cpu/test_jit_dispatch_gap.cpp:73-90).
+/// the block memo -- see tests/cpu/test_jit_dispatch_gap.cpp:73-90).
 ///
 /// Unlike every other entry point here this one works with the environment
 /// knob off: the sweep enables recording explicitly via `set_enabled`.
@@ -98,7 +98,7 @@ bool set_enabled(bool on) noexcept;
 void reset() noexcept;
 
 /// Runtime: a delegated instruction actually executed. Lock-free. This is the
-/// dynamic (execution-weighted) view — the one that ranks which delegated
+/// dynamic (execution-weighted) view -- the one that ranks which delegated
 /// opcodes actually ran.
 void record_delegate_exec(Opcode op, bool is_64bit) noexcept;
 
@@ -110,8 +110,8 @@ void record_delegate_exec(Opcode op, bool is_64bit) noexcept;
 /// block-to-block jump that never returns to `JitCompiler::execute`) are not
 /// counted, and neither is interpreter-only execution outside the JIT. The
 /// reported delegate percentage is therefore an **upper bound** on the true
-/// delegate share. That is the right direction for a gap list — it will never
-/// tell you a gap is smaller than it is — but do not quote it as an absolute.
+/// delegate share. That is the right direction for a gap list -- it will never
+/// tell you a gap is smaller than it is -- but do not quote it as an absolute.
 void record_block_exec(u32 native_insns, bool is_64bit) noexcept;
 
 /// Print the ranked report to stderr. Called at process exit; also safe to call

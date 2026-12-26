@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file ntdll_ext.cpp
-/// @brief ntdll.dll extended function stubs (WIN32-086)
+/// @file ntclose.cpp
+/// @brief ntdll.dll NtClose and the file-handle close bookkeeping.
+///
+/// NtClose status rules (null, pseudo and protected handles), the
+/// delete-on-close disposition, the HandleTable close callback that releases
+/// the VFS handle, and dropping directory-enumeration state.
 
+#include "winapi/system/ntdll/object/synthetic_handle_registry.hpp"
 #include "winapi/system/ntdll/ntdll_ext.hpp"
 #include "winapi/system/ntdll/ntdll_internal.hpp"
 #include "winapi/system/ntdll/ntdll.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
-#include "winapi/kernel32/module/module.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/common/write_sha1_debug.hpp"
 #include "capsule/vfs/filesystem.hpp"
 
@@ -24,12 +29,7 @@
 #include <unistd.h>
 #include <sys/time.h>
 
-/// @file ntclose.cpp
-/// @brief NtClose
-///
-/// Closed cut from ntdll_ext.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 
 // =============================================================================
 // NtClose
@@ -39,28 +39,49 @@ u32 NtdllExtManager::nt_close(u64 handle) {
     VITREO_TRACE("[ntdll] NtClose(handle=0x%llx)\n",
                  static_cast<unsigned long long>(handle));
 
-    if (handle == 0 || handle == 0xFFFFFFFF || handle == 0xFFFFFFFFFFFFFFFFULL) {
+    // tools/oracle_probe/nt_debug_services_probe ("close ..."), x64 and
+    // WoW64: a null handle and a value that names nothing are
+    // STATUS_INVALID_HANDLE (code that looks for a debugger closes such a
+    // handle and expects exactly this, with no exception); the pseudo-handles
+    // -1, -2 and -3 are STATUS_SUCCESS and close nothing; a handle protected
+    // from close is STATUS_HANDLE_NOT_CLOSABLE and stays open.
+    constexpr u32 kStatusHandleNotClosable = 0xC0000235u;
+    const Handle guest_handle = static_cast<Handle>(handle & 0xFFFFFFFF);
+    if (guest_handle == NULL_HANDLE) {
         return nt_status::STATUS_INVALID_HANDLE;
     }
-
-    // If we have a handle table, try to close the handle
-    if (m_handles != nullptr) {
-        const Handle guest_handle = static_cast<Handle>(handle & 0xFFFFFFFF);
-        bool ok = m_handles->close(guest_handle);
-        if (!ok) {
-            // Handle wasn't in our table — may belong to another subsystem.
-            // Return success anyway since many apps close pseudo-handles.
-            VITREO_TRACE("[ntdll] NtClose: handle 0x%llx not in table, returning success\n",
-                         static_cast<unsigned long long>(handle));
-        }
-        // Unit configurations do not always install RuntimeContext's close
-        // callback. Clean up an NT-owned VFS object here if the callback did
-        // not already do so.
-        if (owns_file_handle(guest_handle)) {
-            (void)on_handle_close(guest_handle, HandleType::File);
-        }
+    // The same pseudo-handle range CloseHandle accepts (impl_CloseHandle).
+    if (guest_handle >= 0xFFFFFFFAu) {
+        return nt_status::STATUS_SUCCESS;
     }
-
+    if (synthetic_handles::is_synthetic_range(guest_handle)) {
+        u32 flags = 0;
+        if (synthetic_handles::get_flags(guest_handle, flags) &&
+            (flags & HandleFlags::ProtectFromClose) != 0) {
+            return kStatusHandleNotClosable;
+        }
+        return synthetic_handles::close(guest_handle)
+                   ? nt_status::STATUS_SUCCESS
+                   : nt_status::STATUS_INVALID_HANDLE;
+    }
+    if (m_handles == nullptr) {
+        return nt_status::STATUS_SUCCESS;
+    }
+    if (!m_handles->is_valid(guest_handle)) {
+        return nt_status::STATUS_INVALID_HANDLE;
+    }
+    if ((m_handles->get_flags(guest_handle) & HandleFlags::ProtectFromClose) != 0) {
+        return kStatusHandleNotClosable;
+    }
+    if (!m_handles->close(guest_handle)) {
+        return nt_status::STATUS_INVALID_HANDLE;
+    }
+    // Unit configurations do not always install RuntimeContext's close
+    // callback. Clean up an NT-owned VFS object here if the callback did
+    // not already do so.
+    if (owns_file_handle(guest_handle)) {
+        (void)on_handle_close(guest_handle, HandleType::File);
+    }
     return nt_status::STATUS_SUCCESS;
 }
 
@@ -123,4 +144,4 @@ void NtdllExtManager::forget_directory_query(Handle handle) noexcept {
     m_directory_queries.erase(handle);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ntdll

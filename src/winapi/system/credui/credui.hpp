@@ -8,8 +8,8 @@
 
 #include "winapi/core/thunk_registry.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline credui {
 
 DllExports create_credui_thunks();
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::credui

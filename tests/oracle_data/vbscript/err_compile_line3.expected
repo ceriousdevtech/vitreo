@@ -1,0 +1,7 @@
+#stdout 0
+
+#stderr 103
+C:\vvbsprobe\scripts\err_compile_line3.vbs(3, 7) Microsoft VBScript compilation error: Expected ')'
+
+
+#exit 1

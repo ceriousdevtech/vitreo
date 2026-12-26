@@ -1,31 +1,27 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file codepage.cpp
-/// @brief Code-page and locale helpers the MSVC CRT probes at startup.
+/// @brief Code-page, character-type and default-locale exports.
 ///
-/// IsValidCodePage, GetCPInfo, GetStringTypeW, and LCMapStringW —
-/// CRT-critical exports kept beside the locale surface.
-///
-/// Closed cut from kernel32_ext.cpp: nothing these functions define is used
-/// elsewhere in that file, and they use nothing file-local from elsewhere —
-/// verified in both directions with tools/architecture/plan_extraction.py
-/// before moving.
+/// IsValidCodePage, GetCPInfo, GetStringTypeW, LCMapStringW and
+/// ConvertDefaultLocale on Kernel32ExtManager (winnls.h). The MSVC CRT calls
+/// these during startup.
 
 #include "winapi/kernel32/kernel32_ext.hpp"
 #include "winapi/kernel32/kernel32_ext_internal.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
 #include "winapi/kernel32/filesystem/file_search.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/synchronization/critical_section.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include <vitreo/diagnostics.hpp>
@@ -45,8 +41,8 @@
 #include "capsule/vfs/filesystem.hpp"
 #include "capsule/vfs/win_path.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "winapi/kernel32/locale/lcmap.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
@@ -78,7 +74,7 @@
 #include <filesystem>
 #include <limits>
 
-// libicucore — bidi / general category for GetStringTypeW CT_CTYPE2/3.
+// libicucore -- bidi / general category for GetStringTypeW CT_CTYPE2/3.
 extern "C" {
 int8_t u_charDirection(int32_t c);
 int8_t u_charType(int32_t c);
@@ -95,7 +91,7 @@ int8_t u_isUAlphabetic(int32_t c);
 #include <sys/statvfs.h>
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // Code Page / Locale (CRT critical)
@@ -140,7 +136,9 @@ void Kernel32ExtManager::impl_GetCPInfo(Marshaler& m) {
     m.set_return(1);
 }
 
-namespace codepage {
+} // namespace vitreo::winapi::kernel32
+
+namespace vitreo::winapi::codepage {
 
 /// GetStringTypeW CT_CTYPE1 classification of one UTF-16 unit. Shared with
 /// user32 IsCharAlpha/AlphaNumeric/Upper/Lower, which Windows answers from
@@ -223,7 +221,9 @@ u16 ctype1_flags(u16 ch) noexcept {
     return f;
 }
 
-} // namespace codepage
+} // namespace vitreo::winapi::codepage
+
+namespace vitreo::winapi::inline kernel32 {
 
 void Kernel32ExtManager::impl_GetStringTypeW(Marshaler& m) {
     // BOOL GetStringTypeW(DWORD dwInfoType, LPCWSTR lpSrcStr, int cchSrc,
@@ -371,18 +371,22 @@ void Kernel32ExtManager::impl_GetStringTypeW(Marshaler& m) {
 void Kernel32ExtManager::impl_LCMapStringW(Marshaler& m) {
     // int LCMapStringW(LCID Locale, DWORD dwMapFlags, LPCWSTR lpSrcStr,
     //                  int cchSrc, LPWSTR lpDestStr, int cchDest)
-    (void)static_cast<u32>(m.arg(0)); // Locale — linguistic maps use en_US ICU/CF
-    u32 flags    = static_cast<u32>(m.arg(1));
-    GuestAddr src_ptr  = m.arg_ptr(2);
-    i32 cch_src  = static_cast<i32>(m.arg(3));
-    GuestAddr dst_ptr  = m.arg_ptr(4);
-    i32 cch_dest = static_cast<i32>(m.arg(5));
-
-    VITREO_TRACE("[kernel32_ext] LCMapStringW(flags=0x%x, src=0x%x, cchSrc=%d, dst=0x%x, cchDest=%d)\n",
-                 flags, static_cast<u32>(src_ptr), cch_src, static_cast<u32>(dst_ptr), cch_dest);
-
-    m.set_return(static_cast<u64>(
-        lcmap_string_w(m_memory, flags, src_ptr, cch_src, dst_ptr, cch_dest)));
+    // Contract: lcmap.cpp.
+    const NlsSort* sort = nls_lcid_sort(m.arg32(0));
+    if (!sort) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0);
+        return;
+    }
+    m.set_return(static_cast<u64>(lcmap_wide(m, *sort, m.arg32(1), m.arg_ptr(2), static_cast<i32>(m.arg32(3)),
+                                             m.arg_ptr(4), static_cast<i32>(m.arg32(5)))));
 }
 
-} // namespace vitreo::winapi
+
+void Kernel32ExtManager::impl_ConvertDefaultLocale(Marshaler& m) {
+    u32 lcid = m.arg(0);
+    VITREO_TRACE("[k32ext] ConvertDefaultLocale(0x%X) -> 0x%X\n", lcid, lcid);
+    m.set_return(lcid); // return unchanged
+}
+
+} // namespace vitreo::winapi::kernel32

@@ -1,0 +1,161 @@
+== Environment
+probe: mf_m6_session_probe
+bits: 32
+os: 10.0.26200
+session: interactive
+com: MTA
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+== EVR stream sink holders
+ssh session InitializeRenderer(probe mixer, NULL) -> 00000000
+ssh session SetVideoWindow -> 00000000
+ssh session SetTopology -> 00000000
+ssh session allocator: yes
+ssh session resolved call: QI(mixer) IID_IMFVideoDeviceID
+ssh session resolved call: GetDeviceID 00000000
+ssh session resolved call: GetStreamCount 00000000
+ssh session resolved call: GetStreamIDs 00000000
+ssh session resolved call: QI(mixer) IID_IMFQualityAdvise inner 00000000
+ssh session resolved call: QI(mixer) IID_IMFTopologyServiceLookupClient
+ssh session resolved call: InitServicePointers
+ssh session resolved call: LookupService(GLOBAL,0,MR_VIDEO_RENDER_SERVICE,IID_IMediaEventSink) 00000000 n=1
+ssh session resolved call: LookupService(GLOBAL,0,MR_VIDEO_RENDER_SERVICE,IID_IMFVideoPresenter) 00000000 n=1
+ssh session resolved call: LookupService(GLOBAL,0,MR_VIDEO_ACCELERATION_SERVICE,IID_IDirect3DDeviceManager9) c00d36ba n=1
+ssh session resolved call: LookupService(GLOBAL,0,MR_VIDEO_RENDER_SERVICE,IID_IMFClock) 80004002 n=1
+ssh session resolved call: inner InitServicePointers 00000000
+ssh session resolved call: QI(mixer) IID_IMFAttributes inner 00000000
+ssh session resolved call: ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER,manager) 00000000
+ssh session resolved call: QI(mixer) IID_IMFGetService
+ssh session resolved call: GetService(MR_VIDEO_MIXER_SERVICE,IID_IMFTransform) 80004002
+ssh session resolved call: QI(mixer) IID_IMFTransform
+ssh session resolved call: QI(mixer) IID_IMFVideoDeviceID
+ssh session resolved call: GetDeviceID 00000000
+ssh session resolved call: GetAttributes 00000000
+ssh session resolved call: QI(mixer) IID_IMFVideoMixerControl2 inner 00000000
+ssh session resolved call: GetOutputAvailableType(0,0) c00d6d60
+ssh session resolved call: GetInputStreamInfo(0) 00000000
+ssh session resolved call: QI(mixer) IID_IMFAttributes inner 00000000
+ssh session resolved call: QI(mixer) {83a4ce40-7710-494b-a893-a472049af630} inner 00000000 x4
+ssh session resolved call: GetInputCurrentType(0) c00d6d60
+ssh session resolved call: GetInputStreamInfo(0) 00000000
+ssh session resolved call: SetInputType(0,MFVideoFormat_NV12,1) 00000000
+ssh session resolved call: SetInputType(0,MFVideoFormat_NV12,0) 00000000
+ssh session resolved call: GetOutputAvailableType(0,0) 00000000
+ssh session resolved call: GetOutputAvailableType(0,1) 00000000
+ssh session resolved call: GetOutputAvailableType(0,2) 00000000
+ssh session resolved call: GetOutputAvailableType(0,3) 00000000
+ssh session resolved call: GetOutputAvailableType(0,4) c00d36b9
+ssh session resolved call: SetOutputType(0,MFVideoFormat_RGB32,1) 00000000
+ssh session resolved call: SetOutputType(0,MFVideoFormat_RGB32,0) 00000000
+ssh session resolved call: GetInputStreamAttributes(0) 00000000
+ssh session resolved call: GetInputCurrentType(0) 00000000
+ssh session Start -> 00000000
+ssh session playing free -> 00000000 2
+ssh session playing free -> 00000000 2
+ssh session playing free -> 00000000 2
+ssh session playing call: QI(mixer) IID_IMFTopologyServiceLookupClient
+ssh session playing call: ReleaseServicePointers 00000000
+ssh session playing call: QI(mixer) IID_IMFAttributes inner 00000000
+ssh session playing call: ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER,0) 00000000
+ssh session playing call: QI(mixer) IID_IMFTopologyServiceLookupClient
+ssh session playing call: InitServicePointers
+ssh session playing call: LookupService(GLOBAL,0,MR_VIDEO_RENDER_SERVICE,IID_IMediaEventSink) 00000000 n=1
+ssh session playing call: LookupService(GLOBAL,0,MR_VIDEO_RENDER_SERVICE,IID_IMFVideoPresenter) 00000000 n=1
+ssh session playing call: LookupService(GLOBAL,0,MR_VIDEO_ACCELERATION_SERVICE,IID_IDirect3DDeviceManager9) c00d36ba n=1
+ssh session playing call: LookupService(GLOBAL,0,MR_VIDEO_RENDER_SERVICE,IID_IMFClock) 80004002 n=1
+ssh session playing call: inner InitServicePointers 00000000
+ssh session playing call: QI(mixer) IID_IMFAttributes inner 00000000
+ssh session playing call: ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER,manager) 00000000
+ssh session playing call: QI(mixer) IID_IMFGetService
+ssh session playing call: GetService(MR_VIDEO_MIXER_SERVICE,IID_IMFTransform) 80004002
+ssh session playing call: QI(mixer) IID_IMFTransform
+ssh session playing call: QI(mixer) IID_IMFVideoDeviceID
+ssh session playing call: GetDeviceID 00000000
+ssh session playing call: GetAttributes 00000000
+ssh session playing call: QI(mixer) IID_IMFVideoMixerControl2 inner 00000000
+ssh session playing call: GetOutputAvailableType(0,0) 00000000
+ssh session playing call: GetOutputAvailableType(0,1) 00000000
+ssh session playing call: GetOutputAvailableType(0,2) 00000000
+ssh session playing call: GetOutputAvailableType(0,3) 00000000
+ssh session playing call: GetOutputAvailableType(0,4) c00d36b9
+ssh session playing call: SetOutputType(0,MFVideoFormat_RGB32,1) 00000000
+ssh session playing call: SetOutputType(0,MFVideoFormat_RGB32,0) 00000000
+ssh session playing call: ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING) 00000000
+ssh session playing call: GetInputCurrentType(0) 00000000
+ssh session playing call: GetInputStreamInfo(0) 00000000
+ssh session playing call: SetInputType(0,MFVideoFormat_NV12,1) 00000000
+ssh session playing call: SetInputType(0,MFVideoFormat_NV12,0) 00000000
+ssh session playing call: GetOutputAvailableType(0,0) 00000000
+ssh session playing call: GetOutputAvailableType(0,1) 00000000
+ssh session playing call: GetOutputAvailableType(0,2) 00000000
+ssh session playing call: GetOutputAvailableType(0,3) 00000000
+ssh session playing call: GetOutputAvailableType(0,4) c00d36b9
+ssh session playing call: SetOutputType(0,MFVideoFormat_RGB32,1) 00000000
+ssh session playing call: SetOutputType(0,MFVideoFormat_RGB32,0) 00000000
+ssh session playing call: GetInputStreamAttributes(0) 00000000
+ssh session playing call: ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM) 00000000
+ssh session playing call: GetInputStatus(0) 00000000
+ssh session playing call: ProcessInput(0) 00000000 free=3
+ssh session playing call: ProcessOutput(1) 00000000 free=3
+ssh session playing call: GetInputStatus(0) 00000000 x2
+ssh session playing call: ProcessInput(0) 00000000 free=2
+ssh session playing call: ProcessOutput(1) 00000000 free=3
+ssh session playing call: ProcessOutput(1) c00d6d72 free=3
+ssh session playing call: GetInputStatus(0) 00000000
+ssh session playing call: ProcessInput(0) 00000000 free=2
+ssh session playing call: ProcessOutput(1) 00000000 free=3
+ssh session playing call: GetInputStatus(0) 00000000
+ssh session playing call: ProcessInput(0) 00000000 free=2
+ssh session playing call: ProcessOutput(1) 00000000 free=2
+ssh session playing call: GetInputStatus(0) 00000000
+ssh session playing call: ProcessInput(0) 00000000 free=2
+ssh session playing call: ProcessOutput(1) 00000000 free=2
+ssh session playing call: GetInputStatus(0) 00000000
+ssh session playing call: ProcessInput(0) 00000000 free=2
+ssh session playing call: ProcessOutput(1) 00000000 free=2
+ssh session playing call: GetInputStatus(0) 00000000
+ssh session playing call: ProcessInput(0) 00000000 free=2
+ssh session playing call: ProcessOutput(1) 00000000 free=2
+ssh session playing call: GetInputStatus(0) 00000000
+ssh session playing call: ProcessInput(0) 00000000 free=2
+ssh session playing call: ProcessOutput(1) 00000000 free=2
+ssh session playing call: GetInputStatus(0) 00000000
+ssh session playing call: ProcessInput(0) 00000000 free=2
+ssh session playing call: ProcessOutput(1) 00000000 free=2
+ssh session playing call: GetInputStatus(0) 00000000
+ssh session playing call: ProcessInput(0) 00000000 free=2
+ssh session playing call: ProcessOutput(1) 00000000 free=2
+ssh session playing call: GetInputStatus(0) 00000000
+ssh session playing call: ProcessInput(0) 00000000 free=2
+ssh session playing call: ProcessOutput(1) 00000000 free=2
+ssh session playing call: GetInputStatus(0) 00000000
+ssh session playing call: ProcessInput(0) 00000000 free=2
+ssh session playing call: ProcessOutput(1) 00000000 free=2
+ssh session playing call: GetInputStatus(0) 00000000
+ssh session playing call: ProcessInput(0) 00000000 free=2
+ssh session Pause -> 00000000
+ssh session paused free -> 00000000 2
+ssh session paused free -> 00000000 2
+ssh session paused free -> 00000000 2
+ssh session paused free -> 00000000 2
+ssh session paused calls: none
+ssh session Stop -> 00000000
+ssh session stopped free -> 00000000 4
+ssh session stopped call: ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH) 00000000
+ssh session stopped call: ProcessOutput(1) c00d6d72 free=2
+ssh session stopped call: ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM) 00000000
+ssh session stopped call: ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING) 00000000
+ssh session Close -> 00000000
+ssh session event MESessionTopologySet -> 00000000 unnamed
+ssh session event MESessionNotifyPresentationTime -> 00000000 start=0 offset=0 at_output=0
+ssh session event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK
+ssh session event MESessionTopologyStatus -> 00000000 MF_TOPOSTATUS_READY unnamed
+ssh session event MESessionTopologyStatus -> 00000000 MF_TOPOSTATUS_STARTED_SOURCE unnamed
+ssh session event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|PAUSE|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+ssh session event MESessionStarted -> 00000000 value=VT_EMPTY
+ssh session event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+ssh session event MESessionPaused -> 00000000 value=VT_EMPTY
+ssh session event MESessionStopped -> 00000000 value=VT_EMPTY
+ssh session event MESessionCapabilitiesChanged -> 00000000 caps=RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=START|SEEK
+ssh session event MESessionClosed -> 00000000 value=VT_EMPTY
+ssh session event MESessionStreamSinkFormatChanged (unordered) -> 00000000 count=1
+ssh session Shutdown -> 00000000

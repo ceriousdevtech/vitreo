@@ -21,7 +21,7 @@ using namespace vitreo::winapi;
 
 TEST(ThunkDispatchTest, IsInThunkRegionEmpty) {
     ThunkRegistry registry(0x7000'0000);
-    // No thunks registered — next_thunk_ == thunk_base_, region is empty
+    // No thunks registered -- next_thunk_ == thunk_base_, region is empty
     EXPECT_FALSE(registry.is_in_thunk_region(0x7000'0000));
     EXPECT_FALSE(registry.is_in_thunk_region(0x7000'0010));
     EXPECT_FALSE(registry.is_in_thunk_region(0x0));
@@ -134,7 +134,7 @@ TEST(ThunkDispatchTest, HandlerPointerSurvivesMissingExportGrowth) {
     ASSERT_TRUE(thunk.is_ok());
     const auto resolved = registry.resolve_handler(thunk.value());
     ASSERT_TRUE(resolved.is_ok());
-    const ApiHandler* handler = resolved.value();
+    const HostCall* handler = resolved.value();
 
     for (u32 i = 0; i < 512; ++i) {
         char name[32];
@@ -251,7 +251,7 @@ TEST(ThunkDispatchTest, MultipleHandlersDispatchCorrectly) {
 }
 
 // =============================================================================
-// PE32 (32-bit) thunk dispatch tests — INFRA-005
+// PE32 (32-bit) thunk dispatch tests -- INFRA-005
 // =============================================================================
 
 TEST(ThunkDispatchTest, ThunkDispatch32BitRetSimulation) {

@@ -2,13 +2,13 @@
 #include "windowing/model/diag_flags.hpp"
 #include "windowing/model/cursor_confinement.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 CursorPoint confine_cursor_point(i32 x, i32 y, const windowing::Rect& screen,
                                  const windowing::Rect* clip) noexcept {
@@ -71,4 +71,4 @@ void impl_SetCursorPos(Marshaler& m, windowing::CursorHost& cursor_host,
     m.set_return(1u);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

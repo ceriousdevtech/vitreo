@@ -7,9 +7,9 @@
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/graphics/opengl32/gl_pixel_formats.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 namespace {
 constexpr u32 kErrorInvalidPixelFormat = 2000;
@@ -105,4 +105,4 @@ void pixel_format_set(GdiManager& gdi, Marshaler& m) {
     m.set_return(1);  // TRUE
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::gdi32

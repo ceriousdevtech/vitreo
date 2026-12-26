@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file ws2_32_overlapped.cpp
-/// @brief The WSA layer: overlapped I/O, WSAPoll, and the extension functions.
+/// @brief The WSA layer: overlapped I/O and the extension functions.
 ///
-/// WSASend / WSARecv and their From variants, WSAIoctl, WSAPoll, WSAConnect and
-/// WSAAccept, plus ConnectEx and DisconnectEx — which a guest does not link
+/// WSASend / WSARecv and their From variants, WSAIoctl, WSAConnect and
+/// WSAAccept, plus ConnectEx and DisconnectEx -- which a guest does not link
 /// against but retrieves at runtime through
 /// WSAIoctl(SIO_GET_EXTENSION_FUNCTION_POINTER), which is why they live beside
 /// the ioctl that hands them out.
@@ -15,15 +15,13 @@
 /// file boundary: ws2_32.cpp is the synchronous socket, this is the Windows
 /// completion model over it.
 ///
-/// Split out of ws2_32.cpp. The WSAPOLLFD event bits came with WSAPoll because
-/// they exist only for it — and they are Windows values, not the POSIX poll
-/// constants they resemble.
+/// Split out of ws2_32.cpp.
 
 #include "winapi/networking/ws2_32/ws2_32.hpp"
 #include "winapi/networking/ws2_32/ws2_32_internal.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -53,7 +51,7 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ws2_32 {
 
 /// ConnectEx stub - performs synchronous connect and returns immediately
 /// BOOL ConnectEx(SOCKET s, const sockaddr* name, int namelen, 
@@ -113,11 +111,13 @@ void ws2::impl_DisconnectEx(Marshaler& m, Ws2Manager& mgr) {
 ///   DWORD nNumberOfBytesPerSend, LPOVERLAPPED, LPTRANSMIT_FILE_BUFFERS, DWORD dwFlags)
 /// Learn mswsock TransmitFile + ws2_transmit_probe.expected: head, file bytes
 /// from the current pointer (pointer unchanged), tail, then TF_DISCONNECT/REUSE.
+void ws2_TransmitFile(Marshaler& m, Ws2Manager& mgr) { ws2::impl_TransmitFile(m, mgr); }
+
 void ws2::impl_TransmitFile(Marshaler& m, Ws2Manager& mgr) {
     const u32 guest_socket = static_cast<u32>(m.arg(0));
     const u64 hfile = m.arg(1);
     const u32 nbytes = m.arg32(2);  // nNumberOfBytesToWrite (0 = rest of file)
-    (void)m.arg32(3);  // nNumberOfBytesPerSend — advisory
+    (void)m.arg32(3);  // nNumberOfBytesPerSend -- advisory
     const GuestAddr overlapped = m.arg_ptr(4);
     const GuestAddr buffers = m.arg_ptr(5);
     const u32 flags = m.arg32(6);
@@ -141,6 +141,7 @@ void ws2::impl_TransmitFile(Marshaler& m, Ws2Manager& mgr) {
     auto send_all = [&](const u8* data, usize len) -> bool {
         usize off = 0;
         while (off < len) {
+            const IoPendingScope in_socket_request;  // GetThreadIOPendingFlag: may block
             const ssize_t n = ::send(fd, data + off, len - off, 0);
             if (n < 0) {
                 if (errno == EINTR) continue;
@@ -233,13 +234,13 @@ void ws2::impl_TransmitFile(Marshaler& m, Ws2Manager& mgr) {
     m.set_return(1);
 }
 
-/// TransmitPackets — Learn mswsock + ws2_transmit_probe: TP_ELEMENT_MEMORY /
+/// TransmitPackets -- Learn mswsock + ws2_transmit_probe: TP_ELEMENT_MEMORY /
 /// TP_ELEMENT_FILE (cLength 0 = rest from nFileOffset); TP_DISCONNECT/REUSE.
 void ws2::impl_TransmitPackets(Marshaler& m, Ws2Manager& mgr) {
     const u32 guest_socket = static_cast<u32>(m.arg(0));
     const GuestAddr packet_array = m.arg_ptr(1);
     const u32 element_count = m.arg32(2);
-    (void)m.arg32(3);  // nSendSize — advisory
+    (void)m.arg32(3);  // nSendSize -- advisory
     const GuestAddr overlapped = m.arg_ptr(4);
     const u32 flags = m.arg32(5);
     constexpr u32 kTpDisconnect = 0x01;
@@ -270,6 +271,7 @@ void ws2::impl_TransmitPackets(Marshaler& m, Ws2Manager& mgr) {
     auto send_all = [&](const u8* data, usize len) -> bool {
         usize off = 0;
         while (off < len) {
+            const IoPendingScope in_socket_request;  // GetThreadIOPendingFlag: may block
             const ssize_t n = ::send(fd, data + off, len - off, 0);
             if (n < 0) {
                 if (errno == EINTR) continue;
@@ -380,107 +382,4 @@ void ws2::impl_WSAAccept(Marshaler& m, Ws2Manager& mgr) {
     impl_accept(m, mgr);
 }
 
-// Windows WSAPOLLFD event bits (winsock2.h) — not POSIX poll values.
-static constexpr u16 WIN_POLLRDNORM = 0x0100;
-static constexpr u16 WIN_POLLRDBAND = 0x0200;
-static constexpr u16 WIN_POLLIN = static_cast<u16>(WIN_POLLRDNORM | WIN_POLLRDBAND);
-static constexpr u16 WIN_POLLWRNORM = 0x0010;
-static constexpr u16 WIN_POLLOUT = WIN_POLLWRNORM;
-static constexpr u16 WIN_POLLERR = 0x0001;
-static constexpr u16 WIN_POLLHUP = 0x0002;
-static constexpr u16 WIN_POLLNVAL = 0x0004;
-static constexpr u16 WIN_POLLPRI = 0x0400;
-
-void ws2::impl_WSAPoll(Marshaler& m, Ws2Manager& mgr) {
-    // int WSAPoll(LPWSAPOLLFD fdArray, ULONG fds, INT timeout)
-    // WSAPOLLFD (x86): SOCKET fd (4) + SHORT events (2) + SHORT revents (2)
-    GuestAddr arr = m.arg_ptr(0);
-    const u32 fds = static_cast<u32>(m.arg(1));
-    const i32 timeout_ms = static_cast<i32>(m.arg(2));
-    if (!arr || fds == 0 || fds > 1024) {
-        mgr.set_last_error(WSAEINVAL);
-        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-        return;
-    }
-
-    std::vector<pollfd> native(fds);
-    bool any_valid = false;
-    for (u32 i = 0; i < fds; ++i) {
-        const GuestAddr e = arr + static_cast<GuestAddr>(i) * 8;
-        const u32 sock = m.read_u32(e).value_or(0xFFFFFFFFu);
-        const u16 events = m.read_u16(e + 4).value_or(0);
-        (void)m.write_u16(e + 6, 0); // clear revents
-        native[i].fd = -1;
-        native[i].events = 0;
-        native[i].revents = 0;
-        if (static_cast<i32>(sock) < 0) {
-            (void)m.write_u16(e + 6, WIN_POLLNVAL);
-            continue;
-        }
-        if (events & WIN_POLLPRI) {
-            mgr.set_last_error(WSAEINVAL);
-            m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-            return;
-        }
-        const int nfd = mgr.get_native_fd(sock);
-        if (nfd < 0) {
-            (void)m.write_u16(e + 6, WIN_POLLNVAL);
-            continue;
-        }
-        any_valid = true;
-        native[i].fd = nfd;
-        short nev = 0;
-        if (events & (WIN_POLLIN | WIN_POLLRDNORM | WIN_POLLRDBAND)) {
-            nev = static_cast<short>(nev | POLLIN);
-        }
-        if (events & (WIN_POLLOUT | WIN_POLLWRNORM)) {
-            nev = static_cast<short>(nev | POLLOUT);
-        }
-        native[i].events = nev;
-    }
-    if (!any_valid) {
-        mgr.set_last_error(WSAEINVAL);
-        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-        return;
-    }
-
-    const int rc = ::poll(native.data(), static_cast<nfds_t>(fds), timeout_ms);
-    if (rc < 0) {
-        mgr.set_last_error(Ws2Manager::errno_to_wsa(errno));
-        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
-        return;
-    }
-    if (rc == 0) {
-        m.set_return(0);
-        return;
-    }
-
-    u32 ready = 0;
-    for (u32 i = 0; i < fds; ++i) {
-        const GuestAddr e = arr + static_cast<GuestAddr>(i) * 8;
-        u16 revents = m.read_u16(e + 6).value_or(0);
-        if (revents & WIN_POLLNVAL) {
-            ++ready;
-            continue;
-        }
-        if (native[i].fd < 0) continue;
-        const short nr = native[i].revents;
-        u16 wr = 0;
-        if (nr & POLLIN) wr = static_cast<u16>(wr | WIN_POLLRDNORM);
-        if (nr & POLLOUT) wr = static_cast<u16>(wr | WIN_POLLWRNORM);
-        if (nr & POLLERR) wr = static_cast<u16>(wr | WIN_POLLERR);
-        if (nr & POLLHUP) wr = static_cast<u16>(wr | WIN_POLLHUP);
-        if (nr & POLLNVAL) wr = static_cast<u16>(wr | WIN_POLLNVAL);
-        (void)m.write_u16(e + 6, wr);
-        if (wr != 0) ++ready;
-    }
-    m.set_return(static_cast<u64>(ready));
-}
-
-
-
-
-
-
-
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ws2_32

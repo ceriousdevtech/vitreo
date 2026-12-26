@@ -4,10 +4,10 @@
 ///        draws the expanded vertices.
 ///
 /// Metal has no geometry stage, so a geometry shader is lowered to a compute
-/// kernel that expands primitives into `gs_out` (stage 1, see
-/// .docs/design-geometry-shader-emulation.md). Something then has to rasterise
-/// what that kernel wrote, and it cannot be the guest's own vertex shader --
-/// that already ran, in pass A, to produce the expansion's *input*.
+/// kernel that expands primitives into `gs_out` (stage 1). Something then has
+/// to rasterise what that kernel wrote, and it cannot be the guest's own
+/// vertex shader -- that already ran, in pass A, to produce the expansion's
+/// *input*.
 ///
 /// This generates that shader. It is MSL text rather than a DXBC translation
 /// because there is no DXBC to translate: the shader's whole contract is the

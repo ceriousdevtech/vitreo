@@ -3,6 +3,7 @@
 #include "winapi/system/sysprog/regsvr32.hpp"
 
 #include "core/pe/parser/pe_structures.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <cstdio>
 
@@ -11,10 +12,6 @@ namespace vitreo::winapi::sysprog {
 namespace {
 
 [[nodiscard]] bool failed(u32 hr) { return (hr & 0x80000000u) != 0; }
-
-[[nodiscard]] char16_t lower(char16_t c) {
-    return (c >= u'A' && c <= u'Z') ? static_cast<char16_t>(c - u'A' + u'a') : c;
-}
 
 }  // namespace
 
@@ -38,7 +35,7 @@ u32 run_regsvr32(const std::u16string& command_line, const std::vector<std::u16s
     for (usize i = 1; i < argv.size(); ++i) {
         const std::u16string& arg = argv[i];
         if (arg.size() >= 2 && (arg[0] == u'/' || arg[0] == u'-')) {
-            const char16_t sw = lower(arg[1]);
+            const char16_t sw = ascii_lower(arg[1]);
             if (sw == u'i' && (arg.size() == 2 || arg[2] == u':')) {
                 install = true;
                 install_cmd = arg.size() > 3 ? arg.substr(3) : std::u16string{};

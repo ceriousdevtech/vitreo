@@ -8,7 +8,7 @@
 /// comctl32 is loaded. Applications rely on being able to look them up:
 /// subclassing a standard control starts with
 /// `GetClassInfoW(NULL, L"Button", &wc)` to capture `wc.lpfnWndProc`, and a
-/// FALSE there is fatal — WiX's ThemeInitialize fails the whole bootstrapper
+/// FALSE there is fatal -- WiX's ThemeInitialize fails the whole bootstrapper
 /// with "Failed to initialize theme manager".
 ///
 /// The reported wndproc must therefore be a value the caller can hand back to
@@ -25,7 +25,7 @@
 #include "vitreo/types.hpp"
 #include "winapi/user32/classes/window_class.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 /// A system-registered class as Windows reports it through GetClassInfo.
 struct SystemClassInfo {
@@ -58,4 +58,4 @@ void set_system_class_wndproc(std::wstring_view name, bool ansi, u64 address);
 [[nodiscard]] bool fill_system_class(std::wstring_view name,
                                      WindowClassData& out);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

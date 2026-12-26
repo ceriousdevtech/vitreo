@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file registry.cpp
-/// @brief advapi32 registry API thunks implementation (WIN32-060)
+/// @file regenumvaluew.cpp
+/// @brief RegEnumValueW: enumerate a registry key's values by index.
+///
+/// Returns the value name and, when the caller asks, its type and data;
+/// reg_enum_value_entry is the form the export thunks share.
 
 #include "winapi/advapi32/registry/registry.hpp"
 #include "winapi/advapi32/registry/registry_internal.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -17,12 +20,7 @@
 #include <string>
 #include <variant>
 
-/// @file regenumvaluew.cpp
-/// @brief RegEnumValueW
-///
-/// Closed cut from registry.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
 
 // =============================================================================
 // RegEnumValueW
@@ -82,4 +80,4 @@ u32 RegistryThunks::reg_enum_value_entry(u64 hkey, u32 index,
     return ERROR_SUCCESS;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::advapi32

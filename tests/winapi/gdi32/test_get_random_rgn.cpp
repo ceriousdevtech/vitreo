@@ -4,7 +4,7 @@
 #include <gtest/gtest.h>
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 #include <algorithm>
@@ -428,5 +428,51 @@ TEST(GetRandomRgnContract, UnsupportedRecordingCreationNeverReturnsSyntheticDc) 
             EXPECT_EQ(cpu.gpr.rax,0u);EXPECT_EQ(get_last_error(),error_codes::ERROR_CALL_NOT_IMPLEMENTED);
             EXPECT_FALSE(mgr.has_dc(static_cast<Handle>(cpu.gpr.rax)));
         }
+    }
+}
+
+TEST(GetDCOrgExContract, WindowClientMemoryScreenAndInvalidDcs) {
+    // dc_org_probe{32,64}.expected (x86 = x64): a client DC (GetDC,
+    // BeginPaint) reports the screen position of the client origin, a
+    // GetWindowDC the window's top-left; memory, screen and display DCs 0,0;
+    // mapping modes never move it; an invalid HDC returns FALSE with the
+    // POINT unwritten. The same origin GetRandomRgn's SYSRGN is relative to
+    // (org-client=0,0 and box-client=0,0,w,h on every window DC).
+    HandleTable handles;GdiManager mgr(handles);windowing::HwndManager windows;
+    GuestMemory memory;
+    ASSERT_TRUE(memory.map_region(0x1000,0x1000,MemoryProtection::ReadWrite).is_ok());
+    mgr.set_hwnd_manager(&windows);mgr.set_guest_memory(&memory);
+    windowing::WindowData top;  // probe "top": frame 8, caption 23 -> client at +8,+31
+    top.rect={100,50,520,370};top.client_rect={0,0,404,281};top.client_offset={8,31};
+    top.style=windowing::WS::VISIBLE;top.visible=true;
+    const auto t=windows.create(top);
+    windowing::WindowData child;  // "childB_border": WS_BORDER -> client at +1,+1
+    child.parent=t;child.rect={220,20,370,140};child.client_rect={0,0,148,118};child.client_offset={1,1};
+    child.style=windowing::WS::VISIBLE|windowing::WS::CHILD;child.visible=true;
+    const auto c=windows.create(child);
+    windowing::WindowData grand;  // "grandchild_border" inside the child's client
+    grand.parent=c;grand.rect={10,12,70,52};grand.client_rect={0,0,58,38};grand.client_offset={1,1};
+    grand.style=windowing::WS::VISIBLE|windowing::WS::CHILD;grand.visible=true;
+    const auto g=windows.create(grand);
+    const auto org=[&](Handle dc,i32 x,i32 y) {
+        (void)memory.write_u32(0x1000,0x5555);(void)memory.write_u32(0x1004,0x5555);
+        ASSERT_TRUE(mgr.get_dc_org_ex(dc,0x1000));
+        EXPECT_EQ(static_cast<i32>(memory.read_u32(0x1000).value_or(0)),x);
+        EXPECT_EQ(static_cast<i32>(memory.read_u32(0x1004).value_or(0)),y);
+    };
+    const auto tdc=mgr.get_dc(t);
+    org(tdc,108,81);org(mgr.get_window_dc(t),100,50);
+    // SetViewportOrgEx / SetWindowOrgEx do not move it.
+    (void)mgr.set_viewport_org(tdc,7,9);org(tdc,108,81);
+    org(mgr.get_dc(c),108+220+1,81+20+1);org(mgr.get_window_dc(c),108+220,81+20);
+    org(mgr.get_dc(g),108+221+10+1,81+21+12+1);
+    org(mgr.create_compatible_dc(tdc),0,0);org(mgr.create_compatible_dc(0),0,0);
+    org(mgr.get_dc(0),0,0);org(mgr.create_ic_w(),0,0);
+    // Invalid / deleted HDC: FALSE, POINT untouched (pt=5555,5555).
+    const auto gone=mgr.create_compatible_dc(0);ASSERT_TRUE(mgr.delete_dc(gone));
+    for (const Handle bad:{Handle{0},gone,Handle{0x7777}}) {
+        (void)memory.write_u32(0x1000,0x5555);
+        EXPECT_FALSE(mgr.get_dc_org_ex(bad,0x1000));
+        EXPECT_EQ(memory.read_u32(0x1000).value_or(0),0x5555u);
     }
 }

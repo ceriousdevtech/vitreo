@@ -8,16 +8,17 @@
 #include "runtime/execution/guest_run_loop_internal.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "graphics/common/autorelease_scope.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
 #include "core/memory/guest_memory.hpp"
 #include <vitreo/diagnostics.hpp>
 #include "runtime/diagnostics/hostcall_ring.hpp"
 #include "runtime/diagnostics/callstream.hpp"
+#include "runtime/diagnostics/api_capture.hpp"
 #include "runtime/execution/exception_dispatch.hpp"
 #include "runtime/execution/thunk_fast_path.hpp"
 #include "runtime/execution/thunk_direct.hpp"
@@ -160,9 +161,200 @@ void maybe_skip_thunk_nop_sled(cpu::CpuState& cpu, GuestMemory& memory,
     }
 }
 
+namespace {
+
+/// The Win64/x86 nonvolatile state a host handler must leave unchanged,
+/// captured before the call and put back after it.
+struct SavedNonvolatiles {
+    u64 edi{0};
+    u64 esi{0};
+    u64 ebx{0};
+    u64 ebp{0};
+    u64 r12{0};
+    u64 r13{0};
+    u64 r14{0};
+    u64 r15{0};
+    std::array<cpu::XmmReg, 10> xmm_nonvolatile{};
+    u32 mxcsr_control{0};
+};
+
+/// The call-stream record's arguments, read before dispatch.
+struct CallstreamCapture {
+    std::string name;
+    u64 args[12] = {};
+    u32 argc = 0;
+    u64 caller = 0;
+};
+
+void report_bad_caller(const cpu::CpuState& cpu, const HostcallEntry& hc) {
+    std::fprintf(stderr,
+        "[bad-caller] thunk=%s rip=0x%llx rsp=0x%llx "
+        "ret=0x%llx (unmapped) rcx=0x%llx rdx=0x%llx "
+        "r8=0x%llx r9=0x%llx r10=0x%llx r11=0x%llx\n",
+        hc.name,
+        (unsigned long long)cpu.rip,
+        (unsigned long long)cpu.gpr.rsp,
+        (unsigned long long)hc.ret_addr,
+        (unsigned long long)cpu.gpr.rcx,
+        (unsigned long long)cpu.gpr.rdx,
+        (unsigned long long)cpu.gpr.r8,
+        (unsigned long long)cpu.gpr.r9,
+        (unsigned long long)cpu.gpr.r10,
+        (unsigned long long)cpu.gpr.r11);
+    std::fflush(stderr);
+}
+
+[[gnu::always_inline]] inline void save_nonvolatiles(
+    const cpu::CpuState& cpu, SavedNonvolatiles& saved) {
+    saved.edi = cpu.gpr.rdi;
+    saved.esi = cpu.gpr.rsi;
+    saved.ebx = cpu.gpr.rbx;
+    saved.ebp = cpu.gpr.rbp;
+    saved.r12 = cpu.gpr.r12;
+    saved.r13 = cpu.gpr.r13;
+    saved.r14 = cpu.gpr.r14;
+    saved.r15 = cpu.gpr.r15;
+    saved.mxcsr_control = cpu.sse.mxcsr & 0xffc0u;
+    if (cpu.is_64bit()) {
+        std::copy_n(cpu.sse.xmm + 6, saved.xmm_nonvolatile.size(),
+                    saved.xmm_nonvolatile.begin());
+    }
+}
+
+// TEB.LastErrorValue (x86 fs:[0x34], x64 gs:[0x68]) is the thread's last
+// error on Windows; guest code reads and writes it directly. A managed
+// runtime reads gs:[0x68] after a call that sets last-error instead of
+// calling GetLastError. Sync it into the host copy before the handler
+// and back out afterwards, for both bitnesses.
+[[gnu::always_inline]] inline void sync_last_error_in(
+    const cpu::CpuState& cpu, GuestMemory& memory) {
+    const GuestAddr teb_base =
+        cpu.is_64bit() ? cpu.seg.gs_desc.base : cpu.seg.fs_desc.base;
+    const GuestAddr le_off = cpu.is_64bit() ? 0x68 : 0x34;
+    auto teb_err = memory.read_u32(teb_base + le_off);
+    if (teb_err.is_ok()) {
+        winapi::set_last_error(teb_err.value());
+    }
+}
+
+void capture_callstream_args(const cpu::CpuState& cpu, GuestMemory& memory,
+                             const winapi::ThunkRegistry& thunk_registry,
+                             GuestAddr dispatched_thunk_addr,
+                             CallstreamCapture& cs) {
+    cs.name = thunk_registry.resolve_name(dispatched_thunk_addr);
+    const GuestAddr sp = static_cast<GuestAddr>(cpu.gpr.rsp);
+    if (cpu.is_64bit()) {
+        // Win64: the first four integer arguments are in RCX/RDX/R8/R9 and
+        // there is no stdcall byte count to say how many there are, so
+        // record those four. They carry the identifying arguments of
+        // nearly every API -- a handle, a pointer, a flag -- which is what
+        // a first-divergence diff needs.
+        cs.caller = memory.read_u64(sp).value_or(0);
+        cs.args[0] = cpu.gpr.get64(1);   // RCX
+        cs.args[1] = cpu.gpr.get64(2);   // RDX
+        cs.args[2] = cpu.gpr.get64(8);   // R8
+        cs.args[3] = cpu.gpr.get64(9);   // R9
+        cs.argc = 4;
+    } else {
+        const u16 arg_bytes =
+            thunk_registry.resolve_stdcall_bytes(dispatched_thunk_addr);
+        cs.argc = static_cast<u32>(arg_bytes / 4u);
+        if (cs.argc > 12) cs.argc = 12;
+        cs.caller = memory.read_u32(sp).value_or(0);  // guest return addr
+        for (u32 i = 0; i < cs.argc; ++i) {
+            cs.args[i] = memory.read_u32(sp + 4 + i * 4).value_or(0);
+        }
+    }
+}
+
+void report_abi_clobbers(const cpu::CpuState& cpu,
+                         const winapi::ThunkRegistry& thunk_registry,
+                         GuestAddr dispatched_thunk_addr,
+                         const SavedNonvolatiles& saved) {
+    const struct { const char* name; u64 before, after; } regs[] = {
+        {"rbx", saved.ebx, cpu.gpr.rbx},
+        {"rbp", saved.ebp, cpu.gpr.rbp},
+        {"rsi", saved.esi, cpu.gpr.rsi},
+        {"rdi", saved.edi, cpu.gpr.rdi},
+        {"r12", saved.r12, cpu.gpr.r12},
+        {"r13", saved.r13, cpu.gpr.r13},
+        {"r14", saved.r14, cpu.gpr.r14},
+        {"r15", saved.r15, cpu.gpr.r15},
+    };
+    for (const auto& r : regs) {
+        if (r.before == r.after) continue;
+        std::fprintf(stderr,
+            "[abi] %s clobbered %s 0x%llx -> 0x%llx "
+            "(transfer=%d rip=0x%llx)\n",
+            thunk_registry.resolve_name(dispatched_thunk_addr).c_str(),
+            r.name,
+            (unsigned long long)r.before,
+            (unsigned long long)r.after,
+            cpu.thunk_control_transfer ? 1 : 0,
+            (unsigned long long)dispatched_thunk_addr);
+    }
+}
+
+void report_slow_hostcall(
+    std::chrono::steady_clock::time_point slow_hostcall_started,
+    u64 slow_hostcall_threshold_ms, const std::string& slow_hostcall_name) {
+    const auto elapsed_ms = std::chrono::duration_cast<
+        std::chrono::milliseconds>(std::chrono::steady_clock::now() -
+                                  slow_hostcall_started).count();
+    if (elapsed_ms >= static_cast<i64>(slow_hostcall_threshold_ms)) {
+        std::fprintf(stderr,
+                     "[slow-hostcall] %s elapsed_ms=%lld\n",
+                     slow_hostcall_name.c_str(),
+                     static_cast<long long>(elapsed_ms));
+    }
+}
+
+[[gnu::always_inline]] inline void sync_last_error_out(
+    const cpu::CpuState& cpu, GuestMemory& memory) {
+    if (cpu.is_64bit()) {
+        (void)memory.write_u32(cpu.seg.gs_desc.base + 0x68,
+                               winapi::get_last_error());
+    } else {
+        GuestAddr fs_base = cpu.seg.fs_desc.base;
+        u32 le = winapi::get_last_error();
+        (void)memory.write_u32(fs_base + 0x34, le);
+        static const bool teb_trace =
+            std::getenv("VITREO_TEB_TRACE") != nullptr;
+        if (teb_trace && le == 2) {
+            auto verify = memory.read_u32(fs_base + 0x34);
+            VITREO_TRACE("[teb-sync] fs_base=0x%llx wrote last_error=%u, readback=%u\n",
+                         (unsigned long long)fs_base, le,
+                         verify.is_ok() ? verify.value() : 0xDEADu);
+        }
+    }
+}
+
+[[gnu::always_inline]] inline void restore_nonvolatiles(
+    cpu::CpuState& cpu, const SavedNonvolatiles& saved) {
+    cpu.gpr.rdi = saved.edi;
+    cpu.gpr.rsi = saved.esi;
+    cpu.gpr.rbx = saved.ebx;
+    cpu.gpr.rbp = saved.ebp;
+    cpu.gpr.r12 = saved.r12;
+    cpu.gpr.r13 = saved.r13;
+    cpu.gpr.r14 = saved.r14;
+    cpu.gpr.r15 = saved.r15;
+    if (cpu.is_64bit()) {
+        std::copy(saved.xmm_nonvolatile.begin(),
+                  saved.xmm_nonvolatile.end(), cpu.sse.xmm + 6);
+        // Callee-saved, except for the CRT functions whose documented
+        // purpose is to change it (CpuState::thunk_sets_fp_control).
+        if (!cpu.thunk_sets_fp_control) {
+            cpu.sse.mxcsr = (cpu.sse.mxcsr & 0x3fu) | saved.mxcsr_control;
+        }
+    }
+}
+
+} // namespace
+
 /// Full host thunk dispatch shared by the outer loop and JIT-chain inline.
 /// When `safepoint` is non-null, the chain's arena lease is parked around
-/// `(*handler)(marshaler)` — the host call is a safepoint — and taken back
+/// `(*handler)(marshaler)` -- the host call is a safepoint -- and taken back
 /// afterwards; the caller reads `safepoint->resume()` to learn whether the
 /// chain may continue into compiled code.
 [[nodiscard]] SlowThunkDispatch dispatch_slow_api_thunk(
@@ -177,7 +369,7 @@ void maybe_skip_thunk_nop_sled(cpu::CpuState& cpu, GuestMemory& memory,
     bool slow_hostcall_diag,
     u64 slow_hostcall_threshold_ms,
     bool direct_checked) {
-    // An export with a direct entry (the D3D11/DXGI COM method tables) is one
+    // An export with a direct entry (the graphics COM method tables) is one
     // plain call: no resolve_handler, no std::function layers, none of the
     // diagnostic statics below, no TEB last-error sync (Windows leaves it
     // alone across these methods; thunk_direct.hpp). Every exit it takes is
@@ -202,6 +394,7 @@ void maybe_skip_thunk_nop_sled(cpu::CpuState& cpu, GuestMemory& memory,
     const bool lean_hot_handler =
         is_lean_hot_thunk(cpu.rip, fast_thunks) &&
         !hot_hostcall_diagnostics_enabled() &&
+        !diagnostics::api_capture_enabled() &&
         // The lean path skips the bookkeeping the recorder reads from.
         (!diagnostics::callstream_enabled() ||
          diagnostics::callstream_keep_fastpath());
@@ -238,6 +431,33 @@ void maybe_skip_thunk_nop_sled(cpu::CpuState& cpu, GuestMemory& memory,
         hostcall_fill_pre(hc, cpu, memory, thunk_registry, mods);
     }
 
+    // Compatibility capture of selected APIs (api_capture.hpp).
+    diagnostics::ApiCaptureCall api_call;
+    if (diagnostics::api_capture_enabled()) {
+        std::string caller;
+        if (mods != nullptr) {
+            const u64 sp = cpu.sp();
+            u64 ret = 0;
+            if (cpu.is_64bit()) {
+                auto r = memory.read_u64(static_cast<GuestAddr>(sp));
+                ret = r.is_ok() ? r.value() : 0;
+            } else {
+                auto r = memory.read_u32(static_cast<GuestAddr>(sp));
+                ret = r.is_ok() ? r.value() : 0;
+            }
+            const auto at = mods->module_for_address(static_cast<GuestAddr>(ret));
+            char buf[160];
+            if (at.info != nullptr) {
+                std::snprintf(buf, sizeof buf, "%s+0x%x", at.info->name.c_str(), at.rva);
+            } else {
+                std::snprintf(buf, sizeof buf, "0x%llx", static_cast<unsigned long long>(ret));
+            }
+            caller = buf;
+        }
+        diagnostics::api_capture_begin(api_call, thunk_registry.resolve_name(dispatched_thunk_addr),
+                                       cpu, memory, std::move(caller));
+    }
+
     {
         static const bool s_trace_bad_caller =
             (std::getenv("VITREO_TRACE_BAD_CALLER") != nullptr);
@@ -246,53 +466,14 @@ void maybe_skip_thunk_nop_sled(cpu::CpuState& cpu, GuestMemory& memory,
             (hc.ret_addr >= 0x7ff00000ULL && hc.ret_addr < 0x800000000ULL);
         if (s_trace_bad_caller && cpu.is_64bit() &&
             (is_stack_ret || (hc.ret_addr != 0 && hc.caller_mod[0] == 0))) {
-            std::fprintf(stderr,
-                "[bad-caller] thunk=%s rip=0x%llx rsp=0x%llx "
-                "ret=0x%llx (unmapped) rcx=0x%llx rdx=0x%llx "
-                "r8=0x%llx r9=0x%llx r10=0x%llx r11=0x%llx\n",
-                hc.name,
-                (unsigned long long)cpu.rip,
-                (unsigned long long)cpu.gpr.rsp,
-                (unsigned long long)hc.ret_addr,
-                (unsigned long long)cpu.gpr.rcx,
-                (unsigned long long)cpu.gpr.rdx,
-                (unsigned long long)cpu.gpr.r8,
-                (unsigned long long)cpu.gpr.r9,
-                (unsigned long long)cpu.gpr.r10,
-                (unsigned long long)cpu.gpr.r11);
-            std::fflush(stderr);
+            report_bad_caller(cpu, hc);
         }
     }
 
-    const u64 saved_edi = cpu.gpr.rdi;
-    const u64 saved_esi = cpu.gpr.rsi;
-    const u64 saved_ebx = cpu.gpr.rbx;
-    const u64 saved_ebp = cpu.gpr.rbp;
-    const u64 saved_r12 = cpu.gpr.r12;
-    const u64 saved_r13 = cpu.gpr.r13;
-    const u64 saved_r14 = cpu.gpr.r14;
-    const u64 saved_r15 = cpu.gpr.r15;
-    std::array<cpu::XmmReg, 10> saved_xmm_nonvolatile{};
-    const u32 saved_mxcsr_control = cpu.sse.mxcsr & 0xffc0u;
-    if (cpu.is_64bit()) {
-        std::copy_n(cpu.sse.xmm + 6, saved_xmm_nonvolatile.size(),
-                    saved_xmm_nonvolatile.begin());
-    }
+    SavedNonvolatiles saved;
+    save_nonvolatiles(cpu, saved);
 
-    // TEB.LastErrorValue (x86 fs:[0x34], x64 gs:[0x68]) is the thread's last
-    // error on Windows; guest code reads and writes it directly. A managed
-    // runtime reads gs:[0x68] after a call that sets last-error instead of
-    // calling GetLastError. Sync it into the host copy before the handler
-    // and back out afterwards, for both bitnesses.
-    {
-        const GuestAddr teb_base =
-            cpu.is_64bit() ? cpu.seg.gs_desc.base : cpu.seg.fs_desc.base;
-        const GuestAddr le_off = cpu.is_64bit() ? 0x68 : 0x34;
-        auto teb_err = memory.read_u32(teb_base + le_off);
-        if (teb_err.is_ok()) {
-            winapi::set_last_error(teb_err.value());
-        }
-    }
+    sync_last_error_in(cpu, memory);
 
     const std::string slow_hostcall_name = slow_hostcall_diag
         ? thunk_registry.resolve_name(dispatched_thunk_addr)
@@ -306,7 +487,7 @@ void maybe_skip_thunk_nop_sled(cpu::CpuState& cpu, GuestMemory& memory,
     }
 
     // Host handlers may block, pump messages or re-enter the guest. Outer
-    // thunk dispatch never holds an arena lease; a chain does — park it for
+    // thunk dispatch never holds an arena lease; a chain does -- park it for
     // the host call (JitCodeArena::HostCallSafepoint).
     if (safepoint != nullptr) {
         safepoint->park();
@@ -314,35 +495,10 @@ void maybe_skip_thunk_nop_sled(cpu::CpuState& cpu, GuestMemory& memory,
     // Whole-program call stream, same format the native32 path emits, so a
     // JIT run and an Intel run can be compared. Read arguments before dispatch.
     const bool capture_callstream = diagnostics::callstream_enabled();
-    std::string cs_name;
-    u64 cs_args[12] = {};
-    u32 cs_argc = 0;
-    u64 cs_caller = 0;
+    CallstreamCapture cs;
     if (capture_callstream) {
-        cs_name = thunk_registry.resolve_name(dispatched_thunk_addr);
-        const GuestAddr sp = static_cast<GuestAddr>(cpu.gpr.rsp);
-        if (cpu.is_64bit()) {
-            // Win64: the first four integer arguments are in RCX/RDX/R8/R9 and
-            // there is no stdcall byte count to say how many there are, so
-            // record those four. They carry the identifying arguments of
-            // nearly every API -- a handle, a pointer, a flag -- which is what
-            // a first-divergence diff needs.
-            cs_caller = memory.read_u64(sp).value_or(0);
-            cs_args[0] = cpu.gpr.get64(1);   // RCX
-            cs_args[1] = cpu.gpr.get64(2);   // RDX
-            cs_args[2] = cpu.gpr.get64(8);   // R8
-            cs_args[3] = cpu.gpr.get64(9);   // R9
-            cs_argc = 4;
-        } else {
-            const u16 arg_bytes =
-                thunk_registry.resolve_stdcall_bytes(dispatched_thunk_addr);
-            cs_argc = static_cast<u32>(arg_bytes / 4u);
-            if (cs_argc > 12) cs_argc = 12;
-            cs_caller = memory.read_u32(sp).value_or(0);  // guest return addr
-            for (u32 i = 0; i < cs_argc; ++i) {
-                cs_args[i] = memory.read_u32(sp + 4 + i * 4).value_or(0);
-            }
-        }
+        capture_callstream_args(cpu, memory, thunk_registry,
+                                dispatched_thunk_addr, cs);
     }
 
     // Every host call drains its own autorelease pool. A guest thread is a
@@ -359,15 +515,19 @@ void maybe_skip_thunk_nop_sled(cpu::CpuState& cpu, GuestMemory& memory,
     {
         graphics::AutoreleaseScope host_call_pool;
         // ...and the host FP environment: native code runs under the
-        // platform default, the guest's mode is restored after it.
-        math::HostFpEnvironmentScope host_call_fp(cpu.fpu.control_word, cpu.sse.mxcsr);
+        // platform default. The next guest FP use installs its mode through
+        // the same guard used after a direct thunk. Nested callbacks retain
+        // the scope's eager restoration when they change the FP epoch.
+        math::HostFpEnvironmentScope host_call_fp(
+            cpu.fpu.control_word, cpu.sse.mxcsr,
+            math::HostFpEnvironmentScope::Restore::OnGuestFpUse);
         (*handler)(marshaler);
     }
     suspend_guard.leave_host_call();
 
-    // VITREO_ABI_CHECK=1 — report any handler that returns with a Win64
+    // VITREO_ABI_CHECK=1 -- report any handler that returns with a Win64
     // nonvolatile register changed. The restore below hides an ordinary
-    // violation, but NOT the control-transfer path, which deliberately keeps
+    // violation, but not the control-transfer path, which deliberately keeps
     // whatever the handler left; a clobber there reaches the guest, and a
     // guest that resumes with a foreign RBP does `call *%rbp` into nowhere.
     // Off by default: one comparison per hostcall is not free.
@@ -375,35 +535,15 @@ void maybe_skip_thunk_nop_sled(cpu::CpuState& cpu, GuestMemory& memory,
         static const bool s_abi_check =
             (std::getenv("VITREO_ABI_CHECK") != nullptr);
         if (s_abi_check && cpu.is_64bit()) {
-            const struct { const char* name; u64 before, after; } regs[] = {
-                {"rbx", saved_ebx, cpu.gpr.rbx},
-                {"rbp", saved_ebp, cpu.gpr.rbp},
-                {"rsi", saved_esi, cpu.gpr.rsi},
-                {"rdi", saved_edi, cpu.gpr.rdi},
-                {"r12", saved_r12, cpu.gpr.r12},
-                {"r13", saved_r13, cpu.gpr.r13},
-                {"r14", saved_r14, cpu.gpr.r14},
-                {"r15", saved_r15, cpu.gpr.r15},
-            };
-            for (const auto& r : regs) {
-                if (r.before == r.after) continue;
-                std::fprintf(stderr,
-                    "[abi] %s clobbered %s 0x%llx -> 0x%llx "
-                    "(transfer=%d rip=0x%llx)\n",
-                    thunk_registry.resolve_name(dispatched_thunk_addr).c_str(),
-                    r.name,
-                    (unsigned long long)r.before,
-                    (unsigned long long)r.after,
-                    cpu.thunk_control_transfer ? 1 : 0,
-                    (unsigned long long)dispatched_thunk_addr);
-            }
+            report_abi_clobbers(cpu, thunk_registry, dispatched_thunk_addr,
+                                saved);
         }
     }
 
     if (capture_callstream) {
         diagnostics::callstream_record(
-            cs_name, winapi::ThreadManager::get_current_thread_id_static(),
-            cs_args, cs_argc, cpu.gpr.rax, marshaler.memory(), cpu, cs_caller);
+            cs.name, winapi::ThreadManager::get_current_thread_id_static(),
+            cs.args, cs.argc, cpu.gpr.rax, marshaler.memory(), cpu, cs.caller);
     }
 
     // Back from the host call: take the lease back before any compiled
@@ -413,41 +553,22 @@ void maybe_skip_thunk_nop_sled(cpu::CpuState& cpu, GuestMemory& memory,
     }
 
     if (slow_hostcall_diag) {
-        const auto elapsed_ms = std::chrono::duration_cast<
-            std::chrono::milliseconds>(std::chrono::steady_clock::now() -
-                                      slow_hostcall_started).count();
-        if (elapsed_ms >= static_cast<i64>(slow_hostcall_threshold_ms)) {
-            std::fprintf(stderr,
-                         "[slow-hostcall] %s elapsed_ms=%lld\n",
-                         slow_hostcall_name.c_str(),
-                         static_cast<long long>(elapsed_ms));
-        }
+        report_slow_hostcall(slow_hostcall_started, slow_hostcall_threshold_ms,
+                             slow_hostcall_name);
     }
 
-    if (cpu.is_64bit()) {
-        (void)memory.write_u32(cpu.seg.gs_desc.base + 0x68,
-                               winapi::get_last_error());
-    } else {
-        GuestAddr fs_base = cpu.seg.fs_desc.base;
-        u32 le = winapi::get_last_error();
-        (void)memory.write_u32(fs_base + 0x34, le);
-        static const bool teb_trace =
-            std::getenv("VITREO_TEB_TRACE") != nullptr;
-        if (teb_trace && le == 2) {
-            auto verify = memory.read_u32(fs_base + 0x34);
-            VITREO_TRACE("[teb-sync] fs_base=0x%llx wrote last_error=%u, readback=%u\n",
-                         (unsigned long long)fs_base, le,
-                         verify.is_ok() ? verify.value() : 0xDEADu);
-        }
-    }
+    sync_last_error_out(cpu, memory);
 
-    // RtlUnwind owns nonvolatiles — do not restore before the caller breaks.
+    if (settle_callback_level_exit(cpu)) cpu.thunk_control_transfer = true;
+
+    // RtlUnwind owns nonvolatiles -- do not restore before the caller breaks.
     if (cpu.pending_unwind.active) {
         cpu.thunk_control_transfer = false;
         if (capture_hostcall) {
             hostcall_fill_post(hc, cpu, memory);
             hostcall_record(hc);
         }
+        diagnostics::api_capture_end(api_call, cpu, memory, winapi::get_last_error());
         return SlowThunkDispatch::ControlTransferred;
     }
 
@@ -455,23 +576,7 @@ void maybe_skip_thunk_nop_sled(cpu::CpuState& cpu, GuestMemory& memory,
     cpu.thunk_control_transfer = false;
 
     if (!handler_transferred_control) {
-        cpu.gpr.rdi = saved_edi;
-        cpu.gpr.rsi = saved_esi;
-        cpu.gpr.rbx = saved_ebx;
-        cpu.gpr.rbp = saved_ebp;
-        cpu.gpr.r12 = saved_r12;
-        cpu.gpr.r13 = saved_r13;
-        cpu.gpr.r14 = saved_r14;
-        cpu.gpr.r15 = saved_r15;
-        if (cpu.is_64bit()) {
-            std::copy(saved_xmm_nonvolatile.begin(),
-                      saved_xmm_nonvolatile.end(), cpu.sse.xmm + 6);
-            // Callee-saved, except for the CRT functions whose documented
-            // purpose is to change it (CpuState::thunk_sets_fp_control).
-            if (!cpu.thunk_sets_fp_control) {
-                cpu.sse.mxcsr = (cpu.sse.mxcsr & 0x3fu) | saved_mxcsr_control;
-            }
-        }
+        restore_nonvolatiles(cpu, saved);
     }
     cpu.thunk_sets_fp_control = false;
 
@@ -479,6 +584,7 @@ void maybe_skip_thunk_nop_sled(cpu::CpuState& cpu, GuestMemory& memory,
         hostcall_fill_post(hc, cpu, memory);
         hostcall_record(hc);
     }
+    diagnostics::api_capture_end(api_call, cpu, memory, winapi::get_last_error());
 
     if (handler_transferred_control) {
         return SlowThunkDispatch::ControlTransferred;
@@ -531,13 +637,19 @@ NativeTransferAction continue_control_transfer_native(
     cpu::CpuState& cpu,
     GuestMemory& memory,
     winapi::ThunkRegistry& thunk_registry,
-    winapi::ProcessManager& process_mgr) {
+    winapi::ProcessManager& process_mgr,
+    int callback_level) {
     if (process_mgr.has_exited()) return NativeTransferAction::Exit;
+    if (callback_level >= 0 && callback_level_being_left(callback_level)) {
+        return NativeTransferAction::LeaveLevel;
+    }
     if (cpu.is_64bit() && cpu.pending_unwind.active) {
         switch (apply_pending_unwind_64(cpu, memory, module_manager(),
-                                        process_mgr, /*in_callback=*/false)) {
+                                        process_mgr, callback_level >= 0)) {
             case PendingUnwind64Action::Resume:
-            case PendingUnwind64Action::LeaveLevel:  // no level above this one
+                break;
+            case PendingUnwind64Action::LeaveLevel:
+                if (callback_level >= 0) return NativeTransferAction::LeaveLevel;
                 break;
             case PendingUnwind64Action::Stop:
                 return NativeTransferAction::Exit;
@@ -550,6 +662,9 @@ NativeTransferAction continue_control_transfer_native(
                 }
                 break;
         }
+    }
+    if (callback_level >= 0 && callback_level_being_left(callback_level)) {
+        return NativeTransferAction::LeaveLevel;
     }
     return process_mgr.has_exited() ? NativeTransferAction::Exit
                                     : NativeTransferAction::Resume;

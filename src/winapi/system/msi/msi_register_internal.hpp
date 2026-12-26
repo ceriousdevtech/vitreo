@@ -11,19 +11,18 @@
 #include <string_view>
 #include <vector>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 class Session;
 struct Table;
 }  // namespace vitreo::winapi::msi
-namespace vitreo::winapi { class MsiManager; }
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi { class MsiManager; }
+namespace vitreo::winapi::inline msi {
 
 namespace reg_detail {
 
 [[nodiscard]] std::wstring widen(std::string_view utf8);
 [[nodiscard]] std::string narrow(std::wstring_view wide);
-[[nodiscard]] std::string upper(std::string_view s);
 
 /// The product instance an install session registers: per-machine when
 /// ALLUSERS is set (the engine resolves ALLUSERS=2 / MSIINSTALLPERUSER),
@@ -69,6 +68,10 @@ private:
 /// action outside InstallInitialize..InstallFinalize as the engine contract
 /// requires.
 [[nodiscard]] bool require_script(ActionContext& ctx);
+/// Folder of the product's cached Icon-table icons, with a trailing '\'
+/// (%WINDIR%\Installer\{code}\ per-machine, %APPDATA%\Microsoft\Installer\{code}\
+/// per-user).
+[[nodiscard]] std::string icon_cache_dir(Session& session);
 void schedule(ActionContext& ctx, const std::string& action, std::function<void()> run,
               std::function<void()> rollback = {});
 

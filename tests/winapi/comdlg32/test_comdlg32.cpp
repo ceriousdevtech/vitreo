@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
 #include <winapi/ui/comdlg32/comdlg32.hpp>
+#include "../wine_staples_test_support.hpp"
 
 #include <algorithm>
 
@@ -15,7 +16,9 @@ using namespace vitreo::winapi;
 
 TEST(Comdlg32Test, ThunksContainExpectedEntries) {
     DllExports exports = create_comdlg32_thunks();
-    EXPECT_EQ(exports.entries.size(), 9u);
+    // + ChooseFontW/A, FindTextW/A, ReplaceTextW/A, PrintDlgW and the three
+    // internal dialog / enumeration procedures, + PageSetupDlgW.
+    EXPECT_EQ(exports.entries.size(), 20u);
 }
 
 TEST(Comdlg32Test, ThunkHasGetFileTitleA) {
@@ -258,5 +261,140 @@ TEST(Comdlg32Test, ChooseColorFollowsTheCHOOSECOLORContractBothAbis) {
             EXPECT_EQ(g.call(exports, api), 0u);
             EXPECT_EQ(g.extended_error(exports), 0x0003u);
         }
+    }
+}
+
+// =============================================================================
+// ChooseFontW / FindTextW / ReplaceTextW / PrintDlgW. Expected values:
+// Windows 11, tests/oracle_data/wine_staples_batch2_probe{32,64}.expected
+// ("-- comdlg32").
+// =============================================================================
+
+
+namespace {
+
+using vitreo::wine_staples_test::GuestCall;
+using vitreo::wine_staples_test::find_export;
+
+struct FontPresenterScope {
+    explicit FontPresenterScope(vitreo::winapi::FontDialogPresenter p) : presenter(std::move(p)) {
+        vitreo::winapi::set_font_dialog_presenter(&presenter);
+    }
+    ~FontPresenterScope() { vitreo::winapi::set_font_dialog_presenter(nullptr); }
+    vitreo::winapi::FontDialogPresenter presenter;
+};
+
+}  // namespace
+
+TEST(Comdlg32FontFindPrint, ChooseFontValidatesLikeWindows) {
+    using namespace vitreo;
+    for (const bool x64 : {false, true}) {
+        GuestCall g;
+        g.setup(x64);
+        auto exports = create_comdlg32_thunks();
+        auto& cf_export = *find_export(exports, "ChooseFontW");
+        auto& err = *find_export(exports, "CommDlgExtendedError");
+        const u32 size = x64 ? 104 : 60;
+        const u32 flags_at = x64 ? 36 : 20, min_at = x64 ? 92 : 52, max_at = x64 ? 96 : 56;
+        const auto run = [&](u32 struct_size, u32 flags, i32 smin = 0, i32 smax = 0) {
+            const GuestAddr cf = g.alloc(size);
+            (void)g.memory.write_u32(cf, struct_size);
+            (void)g.memory.write_u32(cf + flags_at, flags);
+            (void)g.memory.write_u32(cf + min_at, static_cast<u32>(smin));
+            (void)g.memory.write_u32(cf + max_at, static_cast<u32>(smax));
+            EXPECT_EQ(g.call(cf_export, {cf}), 0u);
+            return static_cast<u32>(g.call(err, {}));
+        };
+        EXPECT_EQ(run(0, 1), 0x0001u) << x64;              // CDERR_STRUCTSIZE
+        EXPECT_EQ(run(size + 4, 1), 0x0001u);
+        EXPECT_EQ(run(size, 0x9), 0x000Bu);                // CDERR_NOHOOK
+        EXPECT_EQ(run(size, 0x11), 0x0006u);               // CDERR_FINDRESFAILURE
+        EXPECT_EQ(run(size, 0x21), 0x0008u);               // CDERR_LOCKRESFAILURE
+        EXPECT_EQ(run(size, 0x2001, 20, 10), 0x2002u);     // CFERR_MAXLESSTHANMIN
+        EXPECT_EQ(g.call(cf_export, {0}), 0u);
+        EXPECT_EQ(g.call(err, {}), 0x0002u);               // CDERR_INITIALIZATION
+    }
+}
+
+TEST(Comdlg32FontFindPrint, ChooseFontWritesTheNativeChoice) {
+    using namespace vitreo;
+    FontPresenterScope scope([](const FontDialogChoice& initial, bool effects) {
+        EXPECT_EQ(initial.family, "Arial");
+        EXPECT_DOUBLE_EQ(initial.points, 12.0);  // lfHeight -16 at 96 DPI
+        EXPECT_TRUE(effects);
+        FontDialogChoice c;
+        c.family = "Helvetica";
+        c.style = "Bold Oblique";
+        c.points = 18.0;
+        c.weight = 700;
+        c.italic = true;
+        c.underline = true;
+        c.colorref = 0x00112233;
+        return std::optional<FontDialogChoice>(c);
+    });
+    for (const bool x64 : {false, true}) {
+        GuestCall g;
+        g.setup(x64);
+        auto exports = create_comdlg32_thunks();
+        const u32 size = x64 ? 104 : 60;
+        const GuestAddr lf = g.alloc(92);
+        (void)g.memory.write_u32(lf, static_cast<u32>(-16));
+        const std::u16string arial = u"Arial";
+        for (usize i = 0; i < arial.size(); ++i) (void)g.memory.write_u16(lf + 28 + i * 2, arial[i]);
+        const GuestAddr style = g.alloc(64);
+        const GuestAddr cf = g.alloc(size);
+        (void)g.memory.write_u32(cf, size);
+        g.put_ptr(cf + (x64 ? 24 : 12), lf);
+        (void)g.memory.write_u32(cf + (x64 ? 36 : 20), 0x1 | 0x40 | 0x80 | 0x100);  // SCREEN|INIT|USESTYLE|EFFECTS
+        g.put_ptr(cf + (x64 ? 80 : 44), style);
+        ASSERT_EQ(g.call(*find_export(exports, "ChooseFontW"), {cf}), 1u) << x64;
+        EXPECT_EQ(static_cast<i32>(g.u32_at(lf)), -24);           // 18 pt at 96 DPI
+        EXPECT_EQ(g.u32_at(lf + 16), 700u);
+        EXPECT_EQ(g.memory.read_u8(lf + 20).value(), 1u);
+        EXPECT_EQ(g.memory.read_u8(lf + 21).value(), 1u);
+        EXPECT_EQ(g.memory.read_u16(lf + 28).value(), u'H');
+        EXPECT_EQ(g.u32_at(cf + (x64 ? 32 : 16)), 180u);          // iPointSize
+        EXPECT_EQ(g.memory.read_u16(cf + (x64 ? 88 : 48)).value(), 0x2000u | 0x0100u | 0x0200u);
+        EXPECT_EQ(g.u32_at(cf + (x64 ? 40 : 24)), 0x00112233u);
+        EXPECT_EQ(g.memory.read_u16(style).value(), u'B');
+    }
+}
+
+TEST(Comdlg32FontFindPrint, FindTextAndPrintDlgValidateLikeWindows) {
+    using namespace vitreo;
+    for (const bool x64 : {false, true}) {
+        GuestCall g;
+        g.setup(x64);
+        auto exports = create_comdlg32_thunks();
+        auto& err = *find_export(exports, "CommDlgExtendedError");
+        auto& find = *find_export(exports, "FindTextW");
+        const GuestAddr fr = g.alloc(x64 ? 80 : 40);
+        EXPECT_EQ(g.call(find, {fr}), 0u);                     // lStructSize 0
+        EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_PARAMETER);
+        EXPECT_EQ(g.call(err, {}), 0x0001u);
+        (void)g.memory.write_u32(fr, x64 ? 80 : 40);
+        EXPECT_EQ(g.call(find, {fr}), 0u);                     // no owner
+        EXPECT_EQ(g.call(err, {}), 0xFFFFu);
+        EXPECT_EQ(g.call(find, {0}), 0u);
+        EXPECT_EQ(g.call(err, {}), 0x0002u);
+
+        auto& pd_export = *find_export(exports, "PrintDlgW");
+        const u32 size = x64 ? 120 : 66;
+        const u32 flags_at = x64 ? 40 : 20;
+        const auto run = [&](u32 struct_size, u32 flags, bool devmode = false) {
+            const GuestAddr pd = g.alloc(size);
+            (void)g.memory.write_u32(pd, struct_size);
+            (void)g.memory.write_u32(pd + flags_at, flags);
+            if (devmode) g.put_ptr(pd + (x64 ? 16 : 8), 0x1234);
+            EXPECT_EQ(g.call(pd_export, {pd}), 0u);
+            return static_cast<u32>(g.call(err, {}));
+        };
+        EXPECT_EQ(run(0, 0x400), 0x0001u);
+        EXPECT_EQ(run(size, 0x400, true), 0x1003u);            // PDERR_RETDEFFAILURE
+        EXPECT_EQ(run(size, 0x1000), 0x000Bu);                 // CDERR_NOHOOK
+        EXPECT_EQ(run(size, 0x2040), 0x000Bu);
+        EXPECT_EQ(run(size, 0x4000), 0x0003u);                 // CDERR_NOTEMPLATE
+        EXPECT_EQ(run(size, 0x400), 0x1008u);                  // no printer: PDERR_NODEFAULTPRN
+        EXPECT_EQ(run(size, 0), 0x1008u);
     }
 }

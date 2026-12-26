@@ -21,7 +21,7 @@
 #include "winapi/graphics/d3d11/d3d11_format_caps.hpp"
 #include "winapi/graphics/d3d11/d3d11_standard_swizzle.hpp"
 #include "winapi/graphics/d3d11/d3d11_draw_memo.hpp"
-#include "winapi/graphics/d3d10/d3d10_stdcall.hpp"
+#include "winapi/graphics/common/d3d10_vtable_layout.hpp"
 #include "winapi/graphics/dxgi/dxgi_exclusive_fullscreen.hpp"
 
 #include <array>
@@ -52,14 +52,21 @@
 #include "graphics/shaders/pipeline_stats.hpp"
 #include "graphics/shaders/gs_passthrough.hpp"
 #include "winapi/graphics/d3d11/d3d11_transient_ring.hpp"
-// ---- WS5 begin ----
 #include "winapi/graphics/d3d11/d3d11_gs_mesh_select.hpp"
-// ---- WS5 end ----
 #include "winapi/graphics/d3d11/d3d11_constants.hpp"
 #include "winapi/graphics/d3d11/d3d11_cpu_mapping.hpp"
+#include "winapi/graphics/d3d11/d3d11_record_header.hpp"
+#include "winapi/graphics/d3d11/d3d11_object_table.hpp"
+#include "winapi/graphics/d3d11/d3d11_registry_map.hpp"
+#include "winapi/graphics/d3d11/d3d11_device_locks.hpp"
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
 class GuestMemory;
+}
+
+namespace vitreo::cpu {
+struct CpuState;
 }
 
 namespace vitreo::graphics {
@@ -89,24 +96,32 @@ enum class ShaderStage : u8;
 }
 
 namespace vitreo::winapi {
-
-class DxgiManager;
 class HandleTable;
-class Marshaler;
+}
 
-class SharedKeyedMutex;
+namespace vitreo::winapi::inline d3d11 {
 
 /// The argument block of an indirect draw (D3D and Metal spell it the same,
 /// graphics::BackendIndirectArgs): a guest DRAWINDIRECT_ARGS buffer, or one
 /// of Vitreo's own (DrawAuto's, an emulation pass's). Inactive: a direct draw.
 struct IndirectDraw {
-    const graphics::BackendBuffer* args{nullptr};
+    const ::vitreo::graphics::BackendBuffer* args{nullptr};
     u32 offset{0};
     [[nodiscard]] bool active() const noexcept { return args != nullptr; }
 };
 
+/// DIAGNOSTIC (d3d11_indirect_check.cpp): one frame of indirect draws is
+/// being collected for /tmp/vitreo-indirect-check.
+[[nodiscard]] bool indirect_check_collecting() noexcept;
+
 class D3D11Manager {
 public:
+    /// The Media Foundation gate: on, NV12 and P010 report
+    /// D3D11_FORMAT_SUPPORT_DECODER_OUTPUT and take D3D11_BIND_DECODER on
+    /// CreateTexture2D, as on a decoder-capable adapter (recorded
+    /// mf_m7_gpu_probe "== M7 D3D11 caps"); off (the default, and
+    /// VITREO_WS8=0), today's caps.
+    void set_media_decoder_caps(bool on) noexcept { m_media_decoder_caps.store(on); }
     /// The device lock every guest entry takes (see m_api_mutex).
     [[nodiscard]] std::recursive_mutex& api_mutex() noexcept {
         return m_api_mutex;
@@ -117,13 +132,15 @@ public:
     [[nodiscard]] int& api_lock_depth() noexcept;
 
     /// Gives the device lock up, for its lifetime, around work that reads and
-    /// writes no device-shared state: shader translation into locals, a
-    /// Metal pipeline compile from a self-contained description. Only when
-    /// the calling thread's one hold is the guest entry it is in
+    /// writes no device-shared state: shader translation into locals, a Metal
+    /// pipeline compile from a self-contained description. Only when the
+    /// calling thread's one hold is the guest entry it is in
     /// (api_lock_depth() == 1): an ID3D11Multithread::Enter, or an entry
     /// nested in another, keeps the lock, and the work then runs under it.
-    /// The caller must not keep a map iterator across the scope: an insert
-    /// by another thread can rehash. References to map values survive.
+    /// The caller must not keep a map iterator across the scope: an insert by
+    /// another thread can rehash. References to map values survive. Split
+    /// mode: the hold given up is the thread's one shared DeviceCS hold, and
+    /// only when it is its only hold.
     class PureWorkUnlock {
     public:
         explicit PureWorkUnlock(D3D11Manager& manager, bool allowed = true);
@@ -135,7 +152,93 @@ public:
     private:
         D3D11Manager& m_manager;
         bool m_released{false};
+        /// Split mode: the CS hold given up (null in the global mode).
+        graphics_locks::DeviceCS* m_cs{nullptr};
     };
+    /// What a guest entry's `this` is, for the locks it takes (the classes of
+    /// the measured Enter matrix).
+    enum class EntryClass : u8 {
+        /// ID3D11DeviceContext and its ID3DUserDefinedAnnotation and
+        /// ID3D11VideoContext facets.
+        Context,
+        /// ID3D11Device.
+        Device,
+        /// A device child: resources, views, shaders, states, queries,
+        /// fences, command lists, class linkage, context-state objects.
+        Child,
+        /// IDXGIDevice (a facet of the device).
+        DxgiDevice,
+        /// IDXGIResource, IDXGISurface, IDXGIKeyedMutex (facets of a
+        /// resource or of one of its subresources).
+        DxgiChild,
+        /// IDXGISwapChain and IDXGISwapChainMedia.
+        SwapChain,
+        /// ID3D11Multithread / ID3D10Multithread.
+        Multithread,
+        /// A D3D10 facet (ID3D10Device and the D3D10 children).
+        D3D10,
+        /// A non-COM export (D3D11CreateDevice, the d3d10.dll functions).
+        Export,
+    };
+    /// The locks one guest entry holds for its whole call, in lock
+    /// order (DeviceCS -> ContextLane -> DXGI lock), with the retire
+    /// epoch pinned. Only constructed in the split mode.
+    ///
+    ///  | entry                          | unprotected       | protected      |
+    ///  |--------------------------------|-------------------|----------------|
+    ///  | QueryInterface/AddRef/Release  | -                 | -              |
+    ///  | device, child methods          | CS shared         | CS shared      |
+    ///  | immediate context mutator      | lane              | CS shared+lane |
+    ///  | immediate context getter       | CS shared+lane    | CS shared+lane |
+    ///  | deferred context mutator       | -                 | CS shared+lane |
+    ///  | deferred context getter        | CS shared         | CS shared+lane |
+    ///  | DXGI method of the device      | CS shared+imm lane+DXGI (both)     |
+    ///  | D3D10 facet                    | CS shared+imm lane+DXGI (both)     |
+    ///  | Multithread Enter/Leave        | the method takes / drops CS excl   |
+    ///
+    /// A SINGLETHREADED device takes no CS (C8). A DXGI interface's Release
+    /// takes the DXGI lock (its destruction touches DXGI state).
+    class EntryLocks {
+    public:
+        EntryLocks(D3D11Manager& manager, EntryClass klass, u32 slot,
+                   GuestAddr self, const char* iface) noexcept;
+        ~EntryLocks();
+        EntryLocks(const EntryLocks&) = delete;
+        EntryLocks& operator=(const EntryLocks&) = delete;
+        [[nodiscard]] bool outer() const noexcept { return m_outer; }
+        /// Test hook: runs on the entering thread once its locks are held,
+        /// before the method (a test can park the call there, or read the
+        /// thread's holds). nullptr clears it.
+        using Hook = void (*)(void* context, EntryClass klass, u32 slot,
+                              GuestAddr self);
+        static void set_hook_for_test(Hook hook, void* context) noexcept;
+
+    private:
+        D3D11Manager& m_manager;
+        const char* m_iface;
+        u32 m_slot;
+        graphics_locks::DeviceCS* m_cs{nullptr};
+        graphics_locks::ContextLane* m_lane{nullptr};
+        bool m_dxgi{false};
+        bool m_outer{false};
+    };
+    /// The lock-relevant identity of an entry's `this`.
+    struct EntryTarget {
+        d3d11::DeviceLocks* locks{nullptr};
+        /// The context's own lane (a deferred context's, or the immediate
+        /// context's); null for a non-context.
+        graphics_locks::ContextLane* lane{nullptr};
+        bool deferred{false};
+    };
+    [[nodiscard]] EntryTarget entry_target(EntryClass klass, GuestAddr self);
+    /// Tests: the locks of the device @p device_interface names (null if
+    /// none).
+    [[nodiscard]] d3d11::DeviceLocks* device_locks_for_test(
+        GuestAddr device_interface) {
+        Device* found = find_device(device_interface);
+        return found != nullptr ? found->locks : nullptr;
+    }
+
     /// Test hook: run on the releasing thread inside every PureWorkUnlock
     /// that gave the lock up. nullptr clears it.
     static void set_pure_work_unlock_hook_for_test(void (*hook)(void*),
@@ -152,22 +255,18 @@ public:
         u64 key_hits{0}, key_misses{0};
         u64 vb_hits{0}, vb_misses{0};
     };
-    [[nodiscard]] DrawMemoCounters draw_memo_counters() const noexcept {
-        return DrawMemoCounters{m_r4_stage_hits,   m_r4_stage_misses,
-                                m_r4_sampler_hits, m_r4_sampler_misses,
-                                m_r4_ia_hits,      m_r4_ia_misses,
-                                m_r4_srv_hits,     m_r4_srv_misses,
-                                m_r4_om_hits,      m_r4_om_misses,
-                                m_r4_key_hits,     m_r4_key_misses,
-                                m_r4_vb_hits,      m_r4_vb_misses};
-    }
+    /// Summed over every context's ImmediateScratch, live and retired. Read
+    /// it with the contexts idle (tests, diagnostics).
+    [[nodiscard]] DrawMemoCounters draw_memo_counters();
+    /// Tests: the counters of @p context's own ImmediateScratch alone (all
+    /// zero while it has none: a context that never drew, a deferred
+    /// context that only records).
+    [[nodiscard]] DrawMemoCounters draw_memo_counters(GuestAddr context);
 
     /// gs-ring (graphics/contracts/slim_record.hpp): how the geometry
-    /// emulation's transient buffers were served, for tests and diagnostics.
-    [[nodiscard]] const TransientBufferRing::Stats& transient_ring_stats()
-        const noexcept {
-        return m_transient.stats();
-    }
+    /// emulation's transient buffers were served, for tests and diagnostics;
+    /// summed over every context's ring, as draw_memo_counters().
+    [[nodiscard]] TransientBufferRing::Stats transient_ring_stats();
 
     using PresentationViewResolver = std::function<void*(u64 hwnd)>;
     using ForeignWindowResolver = std::function<bool(u64 hwnd)>;
@@ -232,33 +331,33 @@ public:
         // The D3D10 facets of the same objects
         // (winapi/graphics/d3d10/d3d10_device.cpp). Optional as a set, like
         // the keyed mutex's: a harness that wires none gets D3D11 alone.
-        std::array<GuestAddr, d3d10::DEVICE_METHOD_COUNT> d3d10_device{};
-        std::array<GuestAddr, d3d10::BUFFER_METHOD_COUNT> d3d10_buffer{};
-        std::array<GuestAddr, d3d10::TEXTURE_METHOD_COUNT> d3d10_texture{};
-        std::array<GuestAddr, d3d10::SHADER_RESOURCE_VIEW_METHOD_COUNT>
+        std::array<GuestAddr, graphics::kD3d10DeviceMethodCount> d3d10_device{};
+        std::array<GuestAddr, graphics::kD3d10BufferMethodCount> d3d10_buffer{};
+        std::array<GuestAddr, graphics::kD3d10TextureMethodCount> d3d10_texture{};
+        std::array<GuestAddr, graphics::kD3d10ShaderResourceViewMethodCount>
             d3d10_shader_resource_view{};
-        std::array<GuestAddr, d3d10::RENDER_TARGET_VIEW_METHOD_COUNT>
+        std::array<GuestAddr, graphics::kD3d10RenderTargetViewMethodCount>
             d3d10_render_target_view{};
-        std::array<GuestAddr, d3d10::DEPTH_STENCIL_VIEW_METHOD_COUNT>
+        std::array<GuestAddr, graphics::kD3d10DepthStencilViewMethodCount>
             d3d10_depth_stencil_view{};
-        std::array<GuestAddr, d3d10::BLEND_STATE_METHOD_COUNT>
+        std::array<GuestAddr, graphics::kD3d10BlendStateMethodCount>
             d3d10_blend_state{};
-        std::array<GuestAddr, d3d10::DEPTH_STENCIL_STATE_METHOD_COUNT>
+        std::array<GuestAddr, graphics::kD3d10DepthStencilStateMethodCount>
             d3d10_depth_stencil_state{};
-        std::array<GuestAddr, d3d10::RASTERIZER_STATE_METHOD_COUNT>
+        std::array<GuestAddr, graphics::kD3d10RasterizerStateMethodCount>
             d3d10_rasterizer_state{};
-        std::array<GuestAddr, d3d10::SAMPLER_STATE_METHOD_COUNT>
+        std::array<GuestAddr, graphics::kD3d10SamplerStateMethodCount>
             d3d10_sampler_state{};
-        std::array<GuestAddr, d3d10::DEVICE_CHILD_METHOD_COUNT>
+        std::array<GuestAddr, graphics::kD3d10DeviceChildMethodCount>
             d3d10_device_child{};
-        std::array<GuestAddr, d3d10::QUERY_METHOD_COUNT> d3d10_query{};
-        std::array<GuestAddr, d3d10::BLOB_METHOD_COUNT> d3d10_blob{};
-        std::array<GuestAddr, d3d10::STATE_BLOCK_METHOD_COUNT>
+        std::array<GuestAddr, graphics::kD3d10QueryMethodCount> d3d10_query{};
+        std::array<GuestAddr, graphics::kD3d10BlobMethodCount> d3d10_blob{};
+        std::array<GuestAddr, graphics::kD3d10StateBlockMethodCount>
             d3d10_state_block{};
     };
 
     D3D11Manager(GuestMemory& memory, bool is_64bit,
-                 graphics::GraphicsBackendDevice& backend,
+                 ::vitreo::graphics::GraphicsBackendDevice& backend,
                  DxgiManager& dxgi_manager);
     ~D3D11Manager();
 
@@ -346,10 +445,10 @@ public:
     void impl_D3D11On12CreateDevice(Marshaler& m);
     void impl_D3D11CreateDeviceAndSwapChain(Marshaler& m);
     void impl_CreateSwapChain(Marshaler& m);
-    /// Learn IDXGIFactory2::CreateSwapChainForHwnd — builds a swap chain from
+    /// Learn IDXGIFactory2::CreateSwapChainForHwnd -- builds a swap chain from
     /// DXGI_SWAP_CHAIN_DESC1 (+ optional fullscreen desc) for an HWND.
     void impl_CreateSwapChainForHwnd(Marshaler& m);
-    /// Learn IDXGIFactory2::CreateSwapChainForComposition — creates an
+    /// Learn IDXGIFactory2::CreateSwapChainForComposition -- creates an
     /// initially unbound flip-model chain. DirectComposition binds it to an
     /// HWND when a visual tree containing the chain is committed.
     void impl_CreateSwapChainForComposition(Marshaler& m);
@@ -362,7 +461,7 @@ public:
     void release_swap_chain_reference(GuestAddr address);
     [[nodiscard]] bool bind_composition_swap_chain(GuestAddr address,
         GuestAddr hwnd,
-        const graphics::BackendCompositionLayerDesc& layer);
+        const ::vitreo::graphics::BackendCompositionLayerDesc& layer);
     [[nodiscard]] bool refresh_window_presentation(GuestAddr hwnd);
     void impl_DeviceMethod(Marshaler& m, usize slot);
     void impl_ContextMethod(Marshaler& m, usize slot);
@@ -388,11 +487,6 @@ public:
     /// True when @p address is still the identity of a live device child.
     /// A recycled slot must not be handed out again until that child is gone.
     [[nodiscard]] bool object_slot_live(GuestAddr address) const;
-    /// The generation impl_ContextMethod's context-record memo is checked
-    /// against (m_context_memo); tests watch it move at every invalidation.
-    [[nodiscard]] u64 context_lookup_generation() const noexcept {
-        return m_context_lookup_generation;
-    }
     void impl_SwapChainMethod(Marshaler& m, usize slot);
     void impl_SwapChainMediaMethod(Marshaler& m, usize slot);
     void impl_AnnotationMethod(Marshaler& m, usize slot);
@@ -445,6 +539,11 @@ public:
     void impl_D3D10BlobMethod(Marshaler& m, usize slot);
     void impl_D3D10StateBlockMethod(Marshaler& m, usize slot);
 
+    /// Object identity for every record kind: the slot index, table lock and
+    /// retire epoch the ObjectMap members below share. Declared first, so it
+    /// outlives them.
+    d3d11::ObjectTable m_object_table;
+
 #include "winapi/graphics/d3d11/d3d11_manager_resource_records.inc"
 #include "winapi/graphics/d3d11/d3d11_manager_view_records.inc"
 #include "winapi/graphics/d3d11/d3d11_manager_shader_records.inc"
@@ -460,8 +559,10 @@ public:
 #include "winapi/graphics/d3d11/d3d11_manager_draw_emulation.inc"
 #include "winapi/graphics/d3d11/d3d11_manager_context_ops.inc"
 #include "winapi/graphics/d3d11/d3d11_manager_statistics_stream_out.inc"
+#include "winapi/graphics/d3d11/d3d11_manager_immediate_scratch.inc"
 #include "winapi/graphics/d3d11/d3d11_manager_members.inc"
 #include "winapi/graphics/d3d11/d3d11_manager_d3d10.inc"
+#include "winapi/graphics/d3d11/d3d11_manager_media.inc"
 };
 
 [[nodiscard]] DllExports create_d3d11_thunks(D3D11Manager& manager);
@@ -530,7 +631,7 @@ struct D3D10VtableSpec {
 
 /// Translate a documented D3D11_BLEND value into the shared backend factor.
 /// Kept observable for focused contract tests.
-[[nodiscard]] graphics::BackendBlendFactor d3d11_backend_blend_factor(
+[[nodiscard]] ::vitreo::graphics::BackendBlendFactor d3d11_backend_blend_factor(
     u32 value);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

@@ -4,16 +4,16 @@
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
 #include <winapi/kernel32/process/process.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/memory/file_mapping.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/vm/file_mapping.hpp>
 #include <winapi/kernel32/memory/global_local.hpp>
-#include <winapi/kernel32/memory/heap.hpp>
+#include <winapi/system/ntdll/heap/heap.hpp>
 #include <winapi/kernel32/kernel32_ext.hpp>
 #include <winapi/kernel32/environment/environment.hpp>
-#include <winapi/kernel32/memory/memory.hpp>
-#include <winapi/kernel32/synchronization/sync.hpp>
+#include <winapi/system/ntdll/vm/memory.hpp>
+#include <winapi/system/ntdll/sync/sync.hpp>
 #include <winapi/kernel32/memory/virtual_query.hpp>
 #include <winapi/advapi32/security/security.hpp>
 #include <winapi/core/marshaler.hpp>
@@ -260,6 +260,62 @@ TEST(ProcThreadAttributeListTest, PseudoConsoleIsPassedByValueInBothBitnesses) {
     }
 }
 
+// tools/oracle_probe/proc_thread_attribute_count_probe.expected (x64) and
+// .x86.expected: 0..37 attributes are valid with sizes 24 + 24n (x64) and
+// 20 + 12n (x86); 38 and up, or any flag, are ERROR_INVALID_PARAMETER.
+TEST(ProcThreadAttributeListTest, AttributeCountsAndSizesMatchWindows) {
+    for (const bool is_64bit : {false, true}) {
+        SCOPED_TRACE(is_64bit);
+        GuestMemory memory;
+        ASSERT_TRUE(memory.map_region(
+            0x1000, 0x10000, MemoryProtection::ReadWrite).is_ok());
+        capsule::Vfs vfs;
+        Kernel32ExtManager kernel32(memory, vfs);
+        cpu::CpuState cpu;
+        if (is_64bit) cpu.init_long_mode();
+        else cpu.init_protected_mode();
+        constexpr GuestAddr stack = 0x8000;
+        constexpr GuestAddr size_ptr = 0x1800;
+        cpu.set_sp(stack);
+        Marshaler marshaler(memory);
+        marshaler.attach_cpu(cpu);
+        auto call = [&](u64 list, u64 count, u64 flags) {
+            if (is_64bit) {
+                cpu.gpr.rcx = list; cpu.gpr.rdx = count; cpu.gpr.r8 = flags; cpu.gpr.r9 = size_ptr;
+            } else {
+                const u64 args[4] = {list, count, flags, size_ptr};
+                for (int i = 0; i < 4; ++i) (void)memory.write_u32(stack + 4 + i * 4, static_cast<u32>(args[i]));
+            }
+            (void)memory.write_u64(size_ptr, 0xdead);
+            kernel32.impl_InitializeProcThreadAttributeList(marshaler);
+            return static_cast<u32>(cpu.gpr.rax);
+        };
+        for (const u64 count : {0u, 1u, 2u, 31u, 32u, 36u, 37u}) {
+            EXPECT_EQ(call(0, count, 0), 0u) << count;
+            EXPECT_EQ(get_last_error(), error_codes::ERROR_INSUFFICIENT_BUFFER) << count;
+            const u64 size = is_64bit ? memory.read_u64(size_ptr).value() : memory.read_u32(size_ptr).value();
+            EXPECT_EQ(size, is_64bit ? 24u + 24u * count : 20u + 12u * count) << count;
+        }
+        for (const u64 count : {38u, 39u, 40u, 64u, 1000u}) {
+            EXPECT_EQ(call(0, count, 0), 0u) << count;
+            EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_PARAMETER) << count;
+        }
+        EXPECT_EQ(call(0, 1, 1), 0u);
+        EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_PARAMETER);
+        // A count-0 list initializes (CPython's startupinfo without a
+        // handle_list).
+        (void)memory.write_u64(size_ptr, is_64bit ? 24u : 20u);
+        if (is_64bit) {
+            cpu.gpr.rcx = 0x2000; cpu.gpr.rdx = 0; cpu.gpr.r8 = 0; cpu.gpr.r9 = size_ptr;
+        } else {
+            const u32 args[4] = {0x2000, 0, 0, size_ptr};
+            for (int i = 0; i < 4; ++i) (void)memory.write_u32(stack + 4 + i * 4, args[i]);
+        }
+        kernel32.impl_InitializeProcThreadAttributeList(marshaler);
+        EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 1u);
+    }
+}
+
 TEST(ProcThreadAttributeListTest, RejectsNonInheritableHandles) {
     constexpr GuestAddr stack = 0x8000;
     constexpr GuestAddr size_ptr = 0x1800;
@@ -391,60 +447,156 @@ TEST(ProcThreadAttributeListTest,
     EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_PARAMETER);
 }
 
-TEST(CreateProcessAsUserTest,
-     ValidatesPrimaryRestrictedTokenBeforeUsingRealLauncher) {
-    constexpr GuestAddr stack = 0x8000;
+// Expected values: tools/oracle_probe/createprocess_as_user_probe.expected
+// (x64) and .x86.expected, measured from a caller holding no privileges.
+// A token that passes validation reaches the shared CreateProcess path, which
+// with no image and no command line reports ERROR_FILE_NOT_FOUND; anything
+// else is the token gate's verdict.
+namespace {
+struct CreateProcessAsUserRig {
+    static constexpr GuestAddr kStack = 0x8000;
+    static constexpr GuestAddr kProcessInformation = 0x2000;
     GuestMemory memory;
-    ASSERT_TRUE(memory.map_region(
-        0x1000, 0x10000, MemoryProtection::ReadWrite).is_ok());
     capsule::Vfs vfs;
     HandleTable handles;
-    SecurityStubs security(handles);
-    Kernel32ExtManager kernel32(memory, vfs);
-    kernel32.set_handle_table(&handles);
-    kernel32.set_security_stubs(&security);
+    SecurityStubs security{handles};
+    Kernel32ExtManager kernel32{memory, vfs};
+    cpu::CpuState cpu;
+    Marshaler marshaler{memory};
+    bool x64;
 
-    Handle process_token = 0;
-    u32 token_error = 0;
-    ASSERT_TRUE(security.open_process_token(
-        CURRENT_PROCESS_PSEUDO, HandleAccess::All, process_token, token_error));
+    explicit CreateProcessAsUserRig(bool is_64bit) : x64(is_64bit) {
+        EXPECT_TRUE(memory.map_region(
+            0x1000, 0x10000, MemoryProtection::ReadWrite).is_ok());
+        kernel32.set_handle_table(&handles);
+        kernel32.set_security_stubs(&security);
+        if (x64) {
+            cpu.init_long_mode();
+        } else {
+            cpu.init_protected_mode();
+        }
+        cpu.set_sp(kStack);
+        marshaler.attach_cpu(cpu);
+    }
+
+    Handle open_own(u32 access) {
+        Handle token = 0;
+        u32 error = 0;
+        EXPECT_TRUE(security.open_process_token(
+            CURRENT_PROCESS_PSEUDO, access, token, error));
+        return token;
+    }
+
+    // Calls CreateProcessAsUserW(token, NULL, NULL, NULL, NULL, FALSE, 0,
+    // NULL, NULL, NULL, &pi) with pi pre-filled with 0x5A, and returns
+    // GetLastError. The BOOL must be FALSE in every case these tests reach.
+    u32 call(Handle token) {
+        for (GuestAddr off = 0; off < 24; ++off) {
+            EXPECT_TRUE(memory.write_u8(kProcessInformation + off, 0x5A).is_ok());
+        }
+        const u64 args[11] = {token, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                              kProcessInformation};
+        if (x64) {
+            cpu.gpr.rcx = args[0];
+            cpu.gpr.rdx = args[1];
+            cpu.gpr.r8 = args[2];
+            cpu.gpr.r9 = args[3];
+            for (usize i = 4; i < 11; ++i) {
+                EXPECT_TRUE(memory.write_u64(
+                    kStack + 0x28 + (i - 4) * 8, args[i]).is_ok());
+            }
+        } else {
+            EXPECT_TRUE(memory.write_u32(kStack, 0xDEADBEEF).is_ok());
+            for (usize i = 0; i < 11; ++i) {
+                EXPECT_TRUE(memory.write_u32(
+                    kStack + 4 + static_cast<GuestAddr>(i) * 4,
+                    static_cast<u32>(args[i])).is_ok());
+            }
+        }
+        set_last_error(0xDEADBEEF);
+        kernel32.impl_CreateProcessAsUserW(marshaler);
+        EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0u);
+        return get_last_error();
+    }
+
+    // Probe: every failure leaves PROCESS_INFORMATION all zero.
+    bool process_information_zeroed() {
+        const GuestAddr size = x64 ? 24 : 16;
+        for (GuestAddr off = 0; off < size; ++off) {
+            if (memory.read_u8(kProcessInformation + off).value_or(0xFF) != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+};
+
+void check_create_process_as_user_contract(bool x64) {
+    constexpr u32 TOKEN_ASSIGN_PRIMARY = 0x0001;
+    constexpr u32 TOKEN_DUPLICATE = 0x0002;
+    constexpr u32 TOKEN_QUERY = 0x0008;
+    CreateProcessAsUserRig rig(x64);
+
+    // own_token_max_allowed / own_token_assign_dup_query: assignable with no
+    // privilege held -- never ERROR_PRIVILEGE_NOT_HELD.
+    const Handle own = rig.open_own(HandleAccess::All);
+    EXPECT_EQ(rig.call(own), error_codes::ERROR_FILE_NOT_FOUND);
+    EXPECT_EQ(rig.call(rig.open_own(
+                  TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_QUERY)),
+              error_codes::ERROR_FILE_NOT_FOUND);
+    // own_token_assign_query: TOKEN_DUPLICATE is not required.
+    EXPECT_EQ(rig.call(rig.open_own(TOKEN_ASSIGN_PRIMARY | TOKEN_QUERY)),
+              error_codes::ERROR_FILE_NOT_FOUND);
+    // own_token_query_only / own_token_dup_query: no TOKEN_ASSIGN_PRIMARY.
+    EXPECT_EQ(rig.call(rig.open_own(TOKEN_QUERY)),
+              error_codes::ERROR_ACCESS_DENIED);
+    EXPECT_TRUE(rig.process_information_zeroed());
+    EXPECT_EQ(rig.call(rig.open_own(TOKEN_DUPLICATE | TOKEN_QUERY)),
+              error_codes::ERROR_ACCESS_DENIED);
+    EXPECT_TRUE(rig.process_information_zeroed());
+
+    // duplicate_primary / duplicate_impersonation (SecurityImpersonation).
+    Handle duplicate = 0;
+    ASSERT_TRUE(rig.security.duplicate_token(own, 2, duplicate, 1));
+    EXPECT_EQ(rig.call(duplicate), error_codes::ERROR_FILE_NOT_FOUND);
+    ASSERT_TRUE(rig.security.duplicate_token(own, 2, duplicate, 2));
+    EXPECT_EQ(rig.call(duplicate), error_codes::ERROR_FILE_NOT_FOUND);
+    // duplicate_impersonation_identification / _anonymous.
+    for (const u32 level : {1u, 0u}) {
+        ASSERT_TRUE(rig.security.duplicate_token(own, level, duplicate, 2));
+        EXPECT_EQ(rig.call(duplicate),
+                  error_codes::ERROR_BAD_IMPERSONATION_LEVEL)
+            << "level " << level;
+        EXPECT_TRUE(rig.process_information_zeroed());
+    }
+
+    // restricted_disable_max_privilege (and a restricting-SID token).
     Handle restricted = 0;
-    ASSERT_TRUE(security.create_restricted_token(
-        process_token, 0,
+    ASSERT_TRUE(rig.security.create_restricted_token(
+        own, 0,
         {SecurityStubs::RestrictedSid{SecurityStubs::synthetic_sid(), 0}},
         {}, {}, restricted));
-    ASSERT_TRUE(security.token_has_restrictions(restricted));
+    EXPECT_EQ(rig.call(restricted), error_codes::ERROR_FILE_NOT_FOUND);
 
-    cpu::CpuState cpu;
-    cpu.init_protected_mode();
-    cpu.set_sp(stack);
-    Marshaler marshaler(memory);
-    marshaler.attach_cpu(cpu);
-    auto set_args = [&](std::initializer_list<u32> args) {
-        ASSERT_TRUE(memory.write_u32(stack, 0xDEADBEEF).is_ok());
-        usize index = 0;
-        for (const u32 arg : args) {
-            ASSERT_TRUE(
-                memory.write_u32(stack + 4 + index * 4, arg).is_ok());
-            ++index;
-        }
-    };
+    // null_token: the caller's own token, like CreateProcessW.
+    EXPECT_EQ(rig.call(0), error_codes::ERROR_FILE_NOT_FOUND);
 
-    // The valid token reaches the shared CreateProcess path. With no image or
-    // command line, that path must report FILE_NOT_FOUND rather than the old
-    // unconditional ACCESS_DENIED fail-stub.
-    set_args({restricted, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
-    kernel32.impl_CreateProcessAsUserW(marshaler);
-    EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0u);
-    EXPECT_EQ(get_last_error(), error_codes::ERROR_FILE_NOT_FOUND);
+    // bogus_handle / event_handle: ERROR_INVALID_HANDLE.
+    EXPECT_EQ(rig.call(0x1234), error_codes::ERROR_INVALID_HANDLE);
+    EXPECT_TRUE(rig.process_information_zeroed());
+    const Handle event =
+        rig.handles.allocate(HandleType::Event, nullptr, 0, HandleAccess::All);
+    EXPECT_EQ(rig.call(event), error_codes::ERROR_INVALID_HANDLE);
+    EXPECT_TRUE(rig.process_information_zeroed());
+}
+} // namespace
 
-    Handle impersonation = 0;
-    ASSERT_TRUE(security.duplicate_token(
-        restricted, 2, impersonation, 2));
-    set_args({impersonation, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
-    kernel32.impl_CreateProcessAsUserW(marshaler);
-    EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0u);
-    EXPECT_EQ(get_last_error(), error_codes::ERROR_BAD_TOKEN_TYPE);
+TEST(CreateProcessAsUserTest, TokenGateMatchesWindowsX86) {
+    check_create_process_as_user_contract(false);
+}
+
+TEST(CreateProcessAsUserTest, TokenGateMatchesWindowsX64) {
+    check_create_process_as_user_contract(true);
 }
 
 // =============================================================================
@@ -586,6 +738,28 @@ TEST_F(ProcessThunkTest, ImplExitProcessSetsFlag) {
     EXPECT_TRUE(pm_.has_exited());
 }
 
+TEST_F(ProcessThunkTest, ExitProcessSignalsPeerBeforeFinalProcessExit) {
+    HandleTable handles;
+    ThreadManager threads(handles);
+    SyncManager sync(handles);
+    const Handle peer = threads.create_thread(0, 0x1000, 0, CREATE_SUSPENDED, nullptr);
+    ASSERT_NE(peer, NULL_HANDLE);
+    ASSERT_EQ(sync.wait_for_single_object(peer, 0), WAIT_TIMEOUT);
+
+    bool prepared = false;
+    pm_.set_exit_peers([&](u32 code) {
+        EXPECT_FALSE(pm_.has_exited());
+        threads.terminate_process_peers(code);
+        EXPECT_EQ(sync.wait_for_single_object(peer, 0), WAIT_OBJECT_0);
+        EXPECT_EQ(threads.get_exit_code(peer).value(), code);
+        EXPECT_EQ(threads.create_thread(0, 0x1000, 0, CREATE_SUSPENDED, nullptr), NULL_HANDLE);
+        prepared = true;
+    });
+    impl_ExitProcess(*marshaler_, pm_);
+    EXPECT_TRUE(prepared);
+    EXPECT_TRUE(pm_.has_exited());
+}
+
 TEST_F(ProcessThunkTest, ImplGetStartupInfoWWritesStruct) {
     GuestAddr addr = MEMORY_BASE + 256;
     // Write the target pointer at MEMORY_BASE so the thunk can read it.
@@ -705,7 +879,7 @@ TEST_F(ProcessThunkTest, MakeProcessExportsHandlersCallable) {
     DllExports exports = make_process_exports(pm_);
     for (const auto& entry : exports.entries) {
         ASSERT_TRUE(entry.handler) << entry.name << " handler is null";
-        // Exercise each handler — should not crash.
+        // Exercise each handler -- should not crash.
         entry.handler(*marshaler_);
     }
 }
@@ -796,7 +970,7 @@ TEST(ProcessHandleTest, OpenProcessReopensTrackedExitedChild) {
     Marshaler marshaler(memory);
     marshaler.attach_cpu(cpu);
     ProcessManager process_manager;
-    // Empty snapshot — live-peer lookup must miss.
+    // Empty snapshot -- live-peer lookup must miss.
     process_manager.set_process_snapshot_provider(
         [] { return std::vector<ipc::ProcessSnapshotEntry>{}; });
     HandleTable handles;
@@ -846,8 +1020,15 @@ TEST(ProcessHandleTest, TerminateProcessPseudoHandleExitsCurrentGuest) {
         });
     ASSERT_NE(terminate, exports.entries.end());
 
+    bool stopped_peers = false;
+    processes.set_exit_peers([&](u32 code) {
+        EXPECT_FALSE(processes.has_exited());
+        EXPECT_EQ(code, 0x1234u);
+        stopped_peers = true;
+    });
     terminate->handler(marshaler);
 
+    EXPECT_TRUE(stopped_peers);
     EXPECT_EQ(cpu.gpr.rax, 1u);
     EXPECT_TRUE(processes.has_exited());
     EXPECT_EQ(processes.exit_code(), 0x1234u);
@@ -1218,7 +1399,7 @@ TEST(ProcessHandleTest, ReadProcessMemoryReadsCreatedProcessPebPrefixX64) {
     EXPECT_EQ(memory.read_u64(output + 0x10).value_or(0),
               target_image_base);
     EXPECT_EQ(memory.read_u64(output + 0x20).value_or(0),
-              target_peb + 0x400);
+              target_peb + 0x1000);  // kProcessParametersPebOffset
     EXPECT_EQ(memory.read_u64(bytes_read).value_or(0), 40u);
 }
 
@@ -1638,7 +1819,7 @@ TEST(GetProcessIdTest, CurrentProcessPseudoHandleMatchesGetCurrentProcessId) {
 }
 
 // A handle of the wrong type is a genuine ERROR_INVALID_HANDLE on Windows, so
-// that honest failure must survive; only tracked process handles resolve.
+// that failure must survive; only tracked process handles resolve.
 TEST(GetProcessIdTest, NonProcessHandleFailsWithInvalidHandle) {
     GuestMemory memory;
     ASSERT_TRUE(memory.map_region(0x1000, 0x10000,
@@ -1711,18 +1892,18 @@ TEST_F(FormatMessageWTest, SetUnhandledExceptionFilterReturnsPrevious) {
     Marshaler m(memory_);
     m.attach_cpu(cpu_);
 
-    // First call — no previous handler, should return 0
+    // First call -- no previous handler, should return 0
     cpu_.gpr.rcx = 0xDEAD0000;
     entry.handler(m);
     // On very first call ever to this static, previous is 0
-    // (but may be non-zero if other tests ran first — just check it's a valid u64)
+    // (but may be non-zero if other tests ran first -- just check it's a valid u64)
 
-    // Second call — should return the handler we just set
+    // Second call -- should return the handler we just set
     cpu_.gpr.rcx = 0xBEEF0000;
     entry.handler(m);
     EXPECT_EQ(cpu_.gpr.rax, 0xDEAD0000u);
 
-    // Third call — should return 0xBEEF0000
+    // Third call -- should return 0xBEEF0000
     cpu_.gpr.rcx = 0;
     entry.handler(m);
     EXPECT_EQ(cpu_.gpr.rax, 0xBEEF0000u);

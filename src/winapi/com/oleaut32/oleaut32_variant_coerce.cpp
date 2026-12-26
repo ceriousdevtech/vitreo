@@ -5,10 +5,11 @@
 /// Split from oleaut32.cpp by responsibility.
 
 #include "oleaut32.hpp"
+#include "vitreo/com_iids.hpp"
 #include "winapi/com/oleaut32/oleaut32_internal2.hpp"
 #include "winapi/com/oleaut32/oleaut32_internal.hpp"
 #include "winapi/com/oleaut32/oleaut32_shared_internal.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 #include "winapi/core/marshaler.hpp"
 #include <array>
 #include <cctype>
@@ -31,7 +32,7 @@
 #include <variant>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline oleaut32 {
 
 namespace {
 
@@ -62,7 +63,7 @@ struct Number {
     }
 }
 
-/// VARTYPEs a VARIANT may hold (wtypes.h "V" entries) — anything else is
+/// VARTYPEs a VARIANT may hold (wtypes.h "V" entries) -- anything else is
 /// DISP_E_BADVARTYPE (measured: Ints.badvt, vt 0x7F).
 [[nodiscard]] bool variant_vt_valid(u16 vt) {
     const u16 base = static_cast<u16>(vt & 0x0FFF);
@@ -274,6 +275,570 @@ u32 OleAut32Manager::variant_change_type_ex(Marshaler& m,
     return hr;
 }
 
+namespace {
+
+// change_type_core's readers of the source VARIANT's value (offset 8) and
+// writers of the destination's.
+[[nodiscard]] i32 ct_read_src_i32(const u8* src_buf) {
+    return static_cast<i32>(src_buf[8] | (src_buf[9] << 8) |
+           (src_buf[10] << 16) | (src_buf[11] << 24));
+}
+[[nodiscard]] i16 ct_read_src_i16(const u8* src_buf) {
+    return static_cast<i16>(src_buf[8] | (src_buf[9] << 8));
+}
+[[nodiscard]] double ct_read_src_r8(const u8* src_buf) {
+    double v;
+    std::memcpy(&v, &src_buf[8], 8);
+    return v;
+}
+[[nodiscard]] float ct_read_src_r4(const u8* src_buf) {
+    float v;
+    std::memcpy(&v, &src_buf[8], 4);
+    return v;
+}
+
+void ct_write_dst_i32(u8* dst_buf, i32 v) {
+    dst_buf[8]  = static_cast<u8>(v);
+    dst_buf[9]  = static_cast<u8>(v >> 8);
+    dst_buf[10] = static_cast<u8>(v >> 16);
+    dst_buf[11] = static_cast<u8>(v >> 24);
+}
+void ct_write_dst_r8(u8* dst_buf, double v) {
+    std::memcpy(&dst_buf[8], &v, 8);
+}
+void ct_write_dst_i16(u8* dst_buf, i16 v) {
+    dst_buf[8] = static_cast<u8>(v & 0xFF);
+    dst_buf[9] = static_cast<u8>((v >> 8) & 0xFF);
+}
+
+/// Read BSTR content as UTF-8 from a guest BSTR pointer.
+[[nodiscard]] std::string ct_read_bstr_utf8(Marshaler& m, GuestAddr bstr_addr) {
+    if (bstr_addr == 0) return {};
+    u32 byte_len = m.read_u32(bstr_addr - 4).value_or(0);
+    if (byte_len == 0) return {};
+    std::string result;
+    for (u32 i = 0; i < byte_len; i += 2) {
+        u16 ch = m.read_u16(bstr_addr + i).value_or(0);
+        if (ch < 0x80) result += static_cast<char>(ch);
+    }
+    return result;
+}
+
+/// Allocate a BSTR from a narrow string.
+[[nodiscard]] GuestAddr ct_alloc_bstr_from_str(OleAut32Manager& self, Marshaler& m,
+                                               const std::string& s) {
+    std::vector<Byte> utf16(s.size() * 2);
+    for (usize i = 0; i < s.size(); ++i) {
+        utf16[i * 2] = static_cast<Byte>(static_cast<u8>(s[i]));
+    }
+    return self.allocate_bstr_bytes(m, utf16);
+}
+
+/// Pointer payloads (BSTR, interface pointers) are pointer-sized.
+void ct_write_dst_ptr(Marshaler& m, u8* dst_buf, GuestAddr v) {
+    const u32 n = oleaut_ptr_size(m.cpu_is_64bit());
+    for (u32 i = 0; i < n; ++i) {
+        dst_buf[8 + i] = static_cast<u8>(v >> (8 * i));
+    }
+}
+
+/// Numeric, currency, date and Boolean targets from a numeric, empty or
+/// BSTR source: one table with the Automation range checks
+/// (DISP_E_OVERFLOW) and half-to-even rounding.
+[[gnu::always_inline]] [[nodiscard]] u32 ct_to_number(Marshaler& m, GuestAddr pvarg_dest,
+                                                      const u8* src_buf, u16 src_vt,
+                                                      u16 target_vt) {
+    Number number = read_number(src_vt, &src_buf[8]);
+    if (src_vt == VT_BSTR) {
+        GuestAddr bstr = 0;
+        std::memcpy(&bstr, &src_buf[8], oleaut_ptr_size(m.cpu_is_64bit()));
+        std::string text;
+        if (bstr != 0) {
+            const u32 bytes = m.read_u32(bstr - 4).value_or(0);
+            for (u32 i = 0; i + 1 < bytes; i += 2) {
+                const u16 ch = m.read_u16(bstr + i).value_or(0);
+                text.push_back(ch < 0x80 ? static_cast<char>(ch) : '\x7f');
+            }
+        }
+        std::string lower;
+        for (char c : text) lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+        if (target_vt == VT_BOOL && (lower == "true" || lower == "false")) {
+            number = Number{};
+            number.s = lower == "true" ? -1 : 0;
+        } else if (!parse_number(text, number)) {
+            return DISP_E_TYPEMISMATCH;
+        }
+    }
+    u8 out[24] = {};
+    out[0] = static_cast<u8>(target_vt);
+    out[1] = static_cast<u8>(target_vt >> 8);
+    const u32 hr = write_number(number, target_vt, &out[8]);
+    if (hr != S_OK) return hr;
+    (void)m.memory().write_bytes(pvarg_dest, out, oleaut_variant_size(m.cpu_is_64bit()));
+    return S_OK;
+}
+
+/// A VT_BSTR target from a numeric (not Boolean) or empty source.
+[[gnu::always_inline]] [[nodiscard]] u32 ct_number_to_bstr(OleAut32Manager& self, Marshaler& m,
+                                                           GuestAddr pvarg_dest,
+                                                           const u8* src_buf, u16 src_vt) {
+    const Number number = read_number(src_vt, &src_buf[8]);
+    std::string text;
+    if (src_vt == kVtDate) {
+        static std::once_flag once;
+        std::call_once(once, [] {
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED oleaut32!VariantChangeType: "
+                                 "VT_DATE to VT_BSTR\n");
+        });
+        return DISP_E_TYPEMISMATCH;
+    }
+    if (src_vt == VT_EMPTY) text.clear();
+    else if (src_vt == VT_R4) text = format_real(number.d, 7);
+    else if (src_vt == VT_R8) text = format_real(number.d, 15);
+    else if (src_vt == kVtCy) text = format_real(static_cast<double>(number.s) / 10000.0, 19);
+    else if (number.kind == Number::Kind::Unsigned) text = std::to_string(number.u);
+    else text = std::to_string(number.s);
+    std::vector<Byte> utf16;
+    for (char c : text) { utf16.push_back(static_cast<Byte>(c)); utf16.push_back(0); }
+    const GuestAddr bstr = self.allocate_bstr_bytes(m, utf16);
+    if (bstr == 0) return 0x8007000Eu;
+    u8 out[24] = {};
+    out[0] = static_cast<u8>(VT_BSTR);
+    std::memcpy(&out[8], &bstr, oleaut_ptr_size(m.cpu_is_64bit()));
+    (void)m.memory().write_bytes(pvarg_dest, out, oleaut_variant_size(m.cpu_is_64bit()));
+    return S_OK;
+}
+
+// change_type_core's remaining per-source-type conversions. Each returns
+// whether it wrote the destination payload.
+
+[[gnu::always_inline]] [[nodiscard]] bool ct_from_bstr(Marshaler& m, const u8* src_buf,
+                                                       u8* dst_buf, u16 target_vt) {
+    bool ok = false;
+    GuestAddr bstr_addr = 0;
+    std::memcpy(&bstr_addr, &src_buf[8], oleaut_ptr_size(m.cpu_is_64bit()));
+    std::string str = ct_read_bstr_utf8(m, bstr_addr);
+    if (target_vt == VT_I4 || target_vt == VT_UI4) {
+        char* end = nullptr;
+        long val = std::strtol(str.c_str(), &end, 10);
+        ct_write_dst_i32(dst_buf, static_cast<i32>(val));
+        ok = true;
+    } else if (target_vt == VT_R8) {
+        char* end = nullptr;
+        double val = std::strtod(str.c_str(), &end);
+        ct_write_dst_r8(dst_buf, val);
+        ok = true;
+    } else if (target_vt == VT_BOOL) {
+        char* end = nullptr;
+        long val = std::strtol(str.c_str(), &end, 10);
+        ct_write_dst_i16(dst_buf, val != 0 ? static_cast<i16>(-1) : static_cast<i16>(0));
+        ok = true;
+    }
+    return ok;
+}
+
+[[gnu::always_inline]] [[nodiscard]] bool ct_from_i4(OleAut32Manager& self, Marshaler& m,
+                                                     const u8* src_buf, u8* dst_buf,
+                                                     u16 target_vt) {
+    bool ok = false;
+    i32 val = ct_read_src_i32(src_buf);
+    if (target_vt == VT_R8) {
+        ct_write_dst_r8(dst_buf, static_cast<double>(val));
+        ok = true;
+    } else if (target_vt == VT_R4) {
+        float f = static_cast<float>(val);
+        std::memcpy(&dst_buf[8], &f, 4);
+        ok = true;
+    } else if (target_vt == VT_BSTR) {
+        std::string s = std::to_string(val);
+        const GuestAddr bstr = ct_alloc_bstr_from_str(self, m, s);
+        ct_write_dst_ptr(m, dst_buf, bstr);
+        ok = (bstr != 0);
+    } else if (target_vt == VT_BOOL) {
+        ct_write_dst_i16(dst_buf, val != 0 ? static_cast<i16>(-1) : static_cast<i16>(0));
+        ok = true;
+    } else if (target_vt == VT_I2) {
+        ct_write_dst_i16(dst_buf, static_cast<i16>(val));
+        ok = true;
+    }
+    return ok;
+}
+
+[[gnu::always_inline]] [[nodiscard]] bool ct_from_r8(OleAut32Manager& self, Marshaler& m,
+                                                     const u8* src_buf, u8* dst_buf,
+                                                     u16 target_vt) {
+    bool ok = false;
+    double val = ct_read_src_r8(src_buf);
+    if (target_vt == VT_I4 || target_vt == VT_UI4) {
+        ct_write_dst_i32(dst_buf, static_cast<i32>(val));
+        ok = true;
+    } else if (target_vt == VT_BSTR) {
+        std::string s = std::to_string(val);
+        const GuestAddr bstr = ct_alloc_bstr_from_str(self, m, s);
+        ct_write_dst_ptr(m, dst_buf, bstr);
+        ok = (bstr != 0);
+    } else if (target_vt == VT_BOOL) {
+        ct_write_dst_i16(dst_buf, val != 0.0 ? static_cast<i16>(-1) : static_cast<i16>(0));
+        ok = true;
+    }
+    return ok;
+}
+
+[[gnu::always_inline]] [[nodiscard]] bool ct_from_r4(const u8* src_buf, u8* dst_buf,
+                                                     u16 target_vt) {
+    bool ok = false;
+    float val = ct_read_src_r4(src_buf);
+    if (target_vt == VT_R8) {
+        ct_write_dst_r8(dst_buf, static_cast<double>(val));
+        ok = true;
+    } else if (target_vt == VT_I4) {
+        ct_write_dst_i32(dst_buf, static_cast<i32>(val));
+        ok = true;
+    }
+    return ok;
+}
+
+[[gnu::always_inline]] [[nodiscard]] bool ct_from_bool(OleAut32Manager& self, Marshaler& m,
+                                                       const u8* src_buf, u8* dst_buf,
+                                                       u16 target_vt, u16 wFlags) {
+    bool ok = false;
+    i16 val = ct_read_src_i16(src_buf);
+    if (target_vt == VT_I2) {
+        // VARIANT_BOOL is already an i16; script engines (ISRT) coerce
+        // BOOL→I2 when reading typed locals.
+        ct_write_dst_i16(dst_buf, val);
+        ok = true;
+    } else if (target_vt == VT_I4 || target_vt == VT_UI4) {
+        ct_write_dst_i32(dst_buf, val != 0 ? 1 : 0);
+        ok = true;
+    } else if (target_vt == VT_R8) {
+        ct_write_dst_r8(dst_buf, val != 0 ? 1.0 : 0.0);
+        ok = true;
+    } else if (target_vt == VT_BSTR) {
+        // Check VARIANT_ALPHABOOL (0x02) in wFlags
+        std::string s;
+        if (wFlags & 0x02) {
+            // VARIANT_ALPHABOOL: use "True"/"False"
+            s = val != 0 ? "True" : "False";
+        } else {
+            // Default OLE convention: "#TRUE#"/"#FALSE#"
+            s = val != 0 ? "#TRUE#" : "#FALSE#";
+        }
+        const GuestAddr bstr = ct_alloc_bstr_from_str(self, m, s);
+        ct_write_dst_ptr(m, dst_buf, bstr);
+        ok = (bstr != 0);
+    }
+    return ok;
+}
+
+[[gnu::always_inline]] [[nodiscard]] bool ct_from_i2(const u8* src_buf, u8* dst_buf,
+                                                     u16 target_vt) {
+    bool ok = false;
+    i16 val = ct_read_src_i16(src_buf);
+    if (target_vt == VT_I4 || target_vt == VT_UI4) {
+        ct_write_dst_i32(dst_buf, static_cast<i32>(val));
+        ok = true;
+    } else if (target_vt == VT_R8) {
+        ct_write_dst_r8(dst_buf, static_cast<double>(val));
+        ok = true;
+    } else if (target_vt == VT_BOOL) {
+        ct_write_dst_i16(dst_buf, val != 0 ? static_cast<i16>(-1) : static_cast<i16>(0));
+        ok = true;
+    }
+    return ok;
+}
+
+[[gnu::always_inline]] [[nodiscard]] bool ct_from_ui1(OleAut32Manager& self, Marshaler& m,
+                                                      const u8* src_buf, u8* dst_buf,
+                                                      u16 target_vt) {
+    bool ok = false;
+    // Unsigned byte -- always fits in I2/I4/UI4/R*/BOOL/BSTR.
+    // Script engines coerce typed locals UI1→I4.
+    const u8 val = src_buf[8];
+    if (target_vt == VT_I4 || target_vt == VT_UI4) {
+        ct_write_dst_i32(dst_buf, static_cast<i32>(val));
+        ok = true;
+    } else if (target_vt == VT_I2 || target_vt == VT_UI2) {
+        ct_write_dst_i16(dst_buf, static_cast<i16>(val));
+        ok = true;
+    } else if (target_vt == VT_R8) {
+        ct_write_dst_r8(dst_buf, static_cast<double>(val));
+        ok = true;
+    } else if (target_vt == VT_R4) {
+        float f = static_cast<float>(val);
+        std::memcpy(&dst_buf[8], &f, 4);
+        ok = true;
+    } else if (target_vt == VT_BOOL) {
+        ct_write_dst_i16(dst_buf, val != 0 ? static_cast<i16>(-1) : static_cast<i16>(0));
+        ok = true;
+    } else if (target_vt == VT_BSTR) {
+        const GuestAddr bstr = ct_alloc_bstr_from_str(self, m, std::to_string(val));
+        ct_write_dst_ptr(m, dst_buf, bstr);
+        ok = (bstr != 0);
+    } else if (target_vt == VT_I1) {
+        dst_buf[8] = val;
+        ok = true;
+    }
+    return ok;
+}
+
+[[gnu::always_inline]] [[nodiscard]] bool ct_from_i1(OleAut32Manager& self, Marshaler& m,
+                                                     const u8* src_buf, u8* dst_buf,
+                                                     u16 target_vt) {
+    bool ok = false;
+    const i8 val = static_cast<i8>(src_buf[8]);
+    if (target_vt == VT_I4 || target_vt == VT_UI4) {
+        ct_write_dst_i32(dst_buf, static_cast<i32>(val));
+        ok = true;
+    } else if (target_vt == VT_I2) {
+        ct_write_dst_i16(dst_buf, static_cast<i16>(val));
+        ok = true;
+    } else if (target_vt == VT_UI1) {
+        dst_buf[8] = static_cast<u8>(val);
+        ok = true;
+    } else if (target_vt == VT_R8) {
+        ct_write_dst_r8(dst_buf, static_cast<double>(val));
+        ok = true;
+    } else if (target_vt == VT_BOOL) {
+        ct_write_dst_i16(dst_buf, val != 0 ? static_cast<i16>(-1) : static_cast<i16>(0));
+        ok = true;
+    } else if (target_vt == VT_BSTR) {
+        const GuestAddr bstr = ct_alloc_bstr_from_str(self, m, std::to_string(val));
+        ct_write_dst_ptr(m, dst_buf, bstr);
+        ok = (bstr != 0);
+    }
+    return ok;
+}
+
+[[gnu::always_inline]] [[nodiscard]] bool ct_from_ui2(OleAut32Manager& self, Marshaler& m,
+                                                      const u8* src_buf, u8* dst_buf,
+                                                      u16 target_vt) {
+    bool ok = false;
+    const u16 val = static_cast<u16>(ct_read_src_i16(src_buf));
+    if (target_vt == VT_I4 || target_vt == VT_UI4) {
+        ct_write_dst_i32(dst_buf, static_cast<i32>(val));
+        ok = true;
+    } else if (target_vt == VT_I2) {
+        ct_write_dst_i16(dst_buf, static_cast<i16>(val));
+        ok = true;
+    } else if (target_vt == VT_R8) {
+        ct_write_dst_r8(dst_buf, static_cast<double>(val));
+        ok = true;
+    } else if (target_vt == VT_BOOL) {
+        ct_write_dst_i16(dst_buf, val != 0 ? static_cast<i16>(-1) : static_cast<i16>(0));
+        ok = true;
+    } else if (target_vt == VT_BSTR) {
+        const GuestAddr bstr = ct_alloc_bstr_from_str(self, m, std::to_string(val));
+        ct_write_dst_ptr(m, dst_buf, bstr);
+        ok = (bstr != 0);
+    }
+    return ok;
+}
+
+/// EMPTY/NULL conversion to scalar Automation values.
+/// Script engines coerce EMPTY→NULL after reading a substitution
+/// value. Rejecting it surfaces as DISP_E_TYPEMISMATCH (0x80020005).
+[[gnu::always_inline]] [[nodiscard]] bool ct_from_empty(OleAut32Manager& self, Marshaler& m,
+                                                        u8* dst_buf, u16 target_vt) {
+    bool ok = false;
+    if (target_vt == VT_EMPTY || target_vt == VT_NULL) {
+        ok = true;
+    } else if (target_vt == VT_I4 || target_vt == VT_UI4) {
+        ct_write_dst_i32(dst_buf, 0);
+        ok = true;
+    } else if (target_vt == VT_R8) {
+        ct_write_dst_r8(dst_buf, 0.0);
+        ok = true;
+    } else if (target_vt == VT_BSTR) {
+        const GuestAddr bstr = ct_alloc_bstr_from_str(self, m, "");
+        ct_write_dst_ptr(m, dst_buf, bstr);
+        ok = (bstr != 0);
+    } else if (target_vt == VT_BOOL) {
+        ct_write_dst_i16(dst_buf, 0);
+        ok = true;
+    }
+    return ok;
+}
+
+} // namespace
+
+/// change_type_core: VT_BYREF|T → dereference, then coerce the pointed-to
+/// value. Script engines pass [in,out] longs as VT_BYREF|VT_I4.
+u32 OleAut32Manager::change_type_byref(Marshaler& m, GuestAddr pvarg_dest,
+                                       GuestAddr pvar_src, u16 src_vt,
+                                       u16 wFlags, u16 target_vt, u32 vsz) {
+    const u16 base_vt = static_cast<u16>(src_vt & VT_TYPEMASK);
+    const GuestAddr ptr =
+        static_cast<GuestAddr>(m.read_ptr(pvar_src + 8).value_or(0));
+    if (ptr == 0) {
+        VITREO_TRACE("[oleaut32]   -> DISP_E_TYPEMISMATCH (null BYREF)\n");
+        return DISP_E_TYPEMISMATCH;
+    }
+    if (base_vt == VT_VARIANT) {
+        return change_type_core(m, pvarg_dest, ptr, wFlags, target_vt);
+    }
+    // Materialise a non-BYREF view of the referent and convert that; the
+    // conversion copies (BSTR) or AddRefs (interfaces) what it keeps.
+    struct Temp {
+        OleAut32Manager& owner; GuestAddr at;
+        ~Temp() { if (at != 0) owner.oa_free(at); }
+    } holder{*this, oa_alloc(m, vsz)};
+    const GuestAddr tmp = holder.at;
+    if (tmp == 0) return 0x8007000Eu; // E_OUTOFMEMORY
+    u8 tmp_buf[24]{};
+    tmp_buf[0] = static_cast<u8>(base_vt & 0xFF);
+    tmp_buf[1] = static_cast<u8>(base_vt >> 8);
+    if (base_vt == VT_UI1 || base_vt == VT_I1) {
+        // Single-byte types: only the low byte is meaningful.
+        tmp_buf[8] = m.read_u8(ptr).value_or(0);
+    } else if (base_vt == VT_I2 || base_vt == VT_BOOL || base_vt == VT_UI2) {
+        const u16 v = m.read_u16(ptr).value_or(0);
+        tmp_buf[8] = static_cast<u8>(v & 0xFF);
+        tmp_buf[9] = static_cast<u8>(v >> 8);
+    } else if (base_vt == VT_R8 || base_vt == kVtCy || base_vt == kVtDate ||
+               base_vt == kVtI8 || base_vt == kVtUi8) {
+        u8 eight[8]{};
+        (void)m.memory().read_bytes(ptr, eight, 8);
+        std::memcpy(&tmp_buf[8], eight, 8);
+    } else if (base_vt == VT_BSTR || base_vt == VT_UNKNOWN ||
+               base_vt == VT_DISPATCH) {
+        (void)m.memory().write_bytes(tmp, tmp_buf, vsz);
+        (void)m.write_u16(tmp, base_vt);
+        (void)m.write_ptr(tmp + 8, static_cast<GuestAddr>(
+            m.read_ptr(ptr).value_or(0)));
+        return change_type_core(m, pvarg_dest, tmp, wFlags, target_vt);
+    } else if (base_vt == VT_I4 || base_vt == VT_UI4 || base_vt == VT_R4 ||
+               base_vt == kVtInt || base_vt == kVtUint || base_vt == kVtError) {
+        const u32 v = m.read_u32(ptr).value_or(0);
+        tmp_buf[8]  = static_cast<u8>(v);
+        tmp_buf[9]  = static_cast<u8>(v >> 8);
+        tmp_buf[10] = static_cast<u8>(v >> 16);
+        tmp_buf[11] = static_cast<u8>(v >> 24);
+    } else {
+        VITREO_TRACE("[oleaut32]   -> DISP_E_TYPEMISMATCH (BYREF base=%u)\n",
+                     base_vt);
+        return DISP_E_TYPEMISMATCH;
+    }
+    (void)m.memory().write_bytes(tmp, tmp_buf, vsz);
+    return change_type_core(m, pvarg_dest, tmp, wFlags, target_vt);
+}
+
+/// change_type_core: VT_DISPATCH to VT_UNKNOWN. Measured
+/// (typeinfo_invoke_probe Unk.fromdispatch): the object is asked for
+/// IID_IUnknown.
+u32 OleAut32Manager::change_type_dispatch_to_unknown(Marshaler& m,
+                                                     GuestAddr pvarg_dest,
+                                                     const u8* src_buf) {
+    GuestAddr punk = 0;
+    std::memcpy(&punk, &src_buf[8], oleaut_ptr_size(m.cpu_is_64bit()));
+    GuestAddr unk = 0;
+    if (punk != 0) {
+        static constexpr std::array<u8, 16> kIidUnknown = guid_to_le_bytes(kIID_IUnknown);
+        unk = com_query_interface(m, punk, kIidUnknown);
+        if (unk == 0) return 0x80004002u; // E_NOINTERFACE
+    }
+    u8 out[24] = {};
+    out[0] = static_cast<u8>(VT_UNKNOWN);
+    std::memcpy(&out[8], &unk, oleaut_ptr_size(m.cpu_is_64bit()));
+    (void)m.memory().write_bytes(pvarg_dest, out, oleaut_variant_size(m.cpu_is_64bit()));
+    return S_OK;
+}
+
+/// change_type_core's VT_DISPATCH / VT_UNKNOWN source case. Returns true
+/// when change_type_core returns `ret` at once; otherwise `ok` says whether
+/// the destination payload was written.
+bool OleAut32Manager::change_type_from_interface(Marshaler& m, GuestAddr pvarg_dest,
+                                                 GuestAddr pvar_src, const u8* src_buf,
+                                                 u8* dst_buf, u16 src_vt, u16 wFlags,
+                                                 u16 target_vt, u32 vsz, bool& ok,
+                                                 u32& ret) {
+    // Measured (`own` rows): a non-interface target from VT_DISPATCH
+    // reads the object's DISPID_VALUE (IDispatch::Invoke, PROPERTYGET,
+    // no arguments) and converts that; a NULL VT_DISPATCH and any
+    // VT_UNKNOWN are DISP_E_TYPEMISMATCH.
+    GuestAddr punk = 0;
+    std::memcpy(&punk, &src_buf[8], oleaut_ptr_size(m.cpu_is_64bit()));
+    if (target_vt != VT_DISPATCH && target_vt != VT_UNKNOWN) {
+        if (src_vt != VT_DISPATCH || punk == 0 || !m_guest_call) return false;
+        const u32 ps = oleaut_ptr_size(m.cpu_is_64bit());
+        const GuestAddr block = oa_alloc(m, 16 + 16 + vsz);
+        if (block == 0) { ret = 0x8007000Eu; return true; }
+        const GuestAddr iid_null = block, params = block + 16, value = block + 32;
+        const GuestAddr vtbl = static_cast<GuestAddr>(m.read_ptr(punk).value_or(0));
+        const GuestAddr invoke = vtbl == 0 ? 0 : static_cast<GuestAddr>(
+            m.read_ptr(vtbl + 6 * ps).value_or(0));
+        u32 hr = DISP_E_TYPEMISMATCH;
+        if (invoke != 0) {
+            const u64 args[9] = {punk, 0 /*DISPID_VALUE*/, iid_null, 0 /*lcid*/,
+                                 2 /*DISPATCH_PROPERTYGET*/, params, value, 0, 0};
+            hr = static_cast<u32>(m_guest_call(invoke, args, 9, m.cpu_is_64bit()));
+            if (hr == S_OK) hr = change_type_core(m, pvarg_dest, value, wFlags, target_vt);
+            (void)variant_clear_at(m, value);
+        }
+        oa_free(block);
+        ret = hr;
+        return true;
+    }
+    if (src_vt == VT_DISPATCH && target_vt == VT_UNKNOWN) {
+        ct_write_dst_ptr(m, dst_buf, punk);
+        ok = true;
+        if (punk != 0 && pvarg_dest != pvar_src && m_guest_call) {
+            auto vtable_r = m.read_ptr(static_cast<GuestAddr>(punk));
+            if (vtable_r.is_ok() && vtable_r.value() != 0) {
+                auto addref_r = m.read_ptr(
+                    static_cast<GuestAddr>(vtable_r.value()) +
+                    oleaut_ptr_size(m.cpu_is_64bit()));
+                if (addref_r.is_ok() && addref_r.value() != 0) {
+                    const u64 a[1] = {static_cast<u64>(punk)};
+                    (void)m_guest_call(
+                        static_cast<GuestAddr>(addref_r.value()), a, 1,
+                        m.cpu_is_64bit());
+                }
+            }
+        }
+    } else if (src_vt == VT_UNKNOWN && target_vt == VT_DISPATCH) {
+        if (punk == 0) {
+            ct_write_dst_ptr(m, dst_buf, 0);
+            ok = true;
+        } else if (m_guest_call) {
+            // QI for IID_IDispatch ({00020400-0000-0000-C000-000000000046}).
+            constexpr std::array<u8, 16> iid_dispatch = guid_to_le_bytes(kIID_IDispatch);
+            const GuestAddr iid = scratch_alloc(16);
+            const GuestAddr out = scratch_alloc(8);
+            if (iid != 0 && out != 0 &&
+                m.memory()
+                    .write_bytes(iid, iid_dispatch.data(), 16)
+                    .is_ok()) {
+                (void)m.write_ptr(out, 0);
+                auto vtable_r = m.read_ptr(static_cast<GuestAddr>(punk));
+                if (vtable_r.is_ok() && vtable_r.value() != 0) {
+                    auto qi_r = m.read_ptr(
+                        static_cast<GuestAddr>(vtable_r.value()));
+                    if (qi_r.is_ok() && qi_r.value() != 0) {
+                        const u64 a[3] = {static_cast<u64>(punk),
+                                          static_cast<u64>(iid),
+                                          static_cast<u64>(out)};
+                        const u32 hr = static_cast<u32>(m_guest_call(
+                            static_cast<GuestAddr>(qi_r.value()), a, 3,
+                            m.cpu_is_64bit()));
+                        if (hr == S_OK) {
+                            ct_write_dst_ptr(m, dst_buf, static_cast<GuestAddr>(
+                                m.read_ptr(out).value_or(0)));
+                            ok = true;
+                        } else {
+                            // Measured (typeinfo_invoke_probe
+                            // InDual.wrongunk): E_NOINTERFACE.
+                            ret = 0x80004002u;
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
 u32 OleAut32Manager::change_type_core(Marshaler& m,
                                       GuestAddr pvarg_dest,
                                       GuestAddr pvar_src,
@@ -283,29 +848,6 @@ u32 OleAut32Manager::change_type_core(Marshaler& m,
     u8 src_buf[24] = {};
     (void)m.memory().read_bytes(pvar_src, src_buf, vsz);
     u16 src_vt = static_cast<u16>(src_buf[0] | (src_buf[1] << 8));
-
-    // Read source value from offset 8
-    auto read_src_i32 = [&]() -> i32 {
-        return static_cast<i32>(src_buf[8] | (src_buf[9] << 8) |
-               (src_buf[10] << 16) | (src_buf[11] << 24));
-    };
-    auto read_src_u32 = [&]() -> u32 {
-        return src_buf[8] | (src_buf[9] << 8) |
-               (src_buf[10] << 16) | (src_buf[11] << 24);
-    };
-    auto read_src_i16 = [&]() -> i16 {
-        return static_cast<i16>(src_buf[8] | (src_buf[9] << 8));
-    };
-    auto read_src_r8 = [&]() -> double {
-        double v;
-        std::memcpy(&v, &src_buf[8], 8);
-        return v;
-    };
-    auto read_src_r4 = [&]() -> float {
-        float v;
-        std::memcpy(&v, &src_buf[8], 4);
-        return v;
-    };
 
     VITREO_TRACE("[oleaut32] VariantChangeType dest=0x%x src=0x%x srcVT=%u targetVT=%u\n",
                  (unsigned)pvarg_dest, (unsigned)pvar_src, src_vt, target_vt);
@@ -334,62 +876,8 @@ u32 OleAut32Manager::change_type_core(Marshaler& m,
     }
 
     // VT_BYREF|T → dereference, then coerce the pointed-to value.
-    // Script engines pass [in,out] longs as VT_BYREF|VT_I4.
     if ((src_vt & VT_BYREF) != 0) {
-        const u16 base_vt = static_cast<u16>(src_vt & VT_TYPEMASK);
-        const GuestAddr ptr =
-            static_cast<GuestAddr>(m.read_ptr(pvar_src + 8).value_or(0));
-        if (ptr == 0) {
-            VITREO_TRACE("[oleaut32]   -> DISP_E_TYPEMISMATCH (null BYREF)\n");
-            return DISP_E_TYPEMISMATCH;
-        }
-        if (base_vt == VT_VARIANT) {
-            return change_type_core(m, pvarg_dest, ptr, wFlags, target_vt);
-        }
-        // Materialise a non-BYREF view of the referent and convert that; the
-        // conversion copies (BSTR) or AddRefs (interfaces) what it keeps.
-        struct Temp {
-            OleAut32Manager& owner; GuestAddr at;
-            ~Temp() { if (at != 0) owner.oa_free(at); }
-        } holder{*this, oa_alloc(m, vsz)};
-        const GuestAddr tmp = holder.at;
-        if (tmp == 0) return 0x8007000Eu; // E_OUTOFMEMORY
-        u8 tmp_buf[24]{};
-        tmp_buf[0] = static_cast<u8>(base_vt & 0xFF);
-        tmp_buf[1] = static_cast<u8>(base_vt >> 8);
-        if (base_vt == VT_UI1 || base_vt == VT_I1) {
-            // Single-byte types: only the low byte is meaningful.
-            tmp_buf[8] = m.read_u8(ptr).value_or(0);
-        } else if (base_vt == VT_I2 || base_vt == VT_BOOL || base_vt == VT_UI2) {
-            const u16 v = m.read_u16(ptr).value_or(0);
-            tmp_buf[8] = static_cast<u8>(v & 0xFF);
-            tmp_buf[9] = static_cast<u8>(v >> 8);
-        } else if (base_vt == VT_R8 || base_vt == kVtCy || base_vt == kVtDate ||
-                   base_vt == kVtI8 || base_vt == kVtUi8) {
-            u8 eight[8]{};
-            (void)m.memory().read_bytes(ptr, eight, 8);
-            std::memcpy(&tmp_buf[8], eight, 8);
-        } else if (base_vt == VT_BSTR || base_vt == VT_UNKNOWN ||
-                   base_vt == VT_DISPATCH) {
-            (void)m.memory().write_bytes(tmp, tmp_buf, vsz);
-            (void)m.write_u16(tmp, base_vt);
-            (void)m.write_ptr(tmp + 8, static_cast<GuestAddr>(
-                m.read_ptr(ptr).value_or(0)));
-            return change_type_core(m, pvarg_dest, tmp, wFlags, target_vt);
-        } else if (base_vt == VT_I4 || base_vt == VT_UI4 || base_vt == VT_R4 ||
-                   base_vt == kVtInt || base_vt == kVtUint || base_vt == kVtError) {
-            const u32 v = m.read_u32(ptr).value_or(0);
-            tmp_buf[8]  = static_cast<u8>(v);
-            tmp_buf[9]  = static_cast<u8>(v >> 8);
-            tmp_buf[10] = static_cast<u8>(v >> 16);
-            tmp_buf[11] = static_cast<u8>(v >> 24);
-        } else {
-            VITREO_TRACE("[oleaut32]   -> DISP_E_TYPEMISMATCH (BYREF base=%u)\n",
-                         base_vt);
-            return DISP_E_TYPEMISMATCH;
-        }
-        (void)m.memory().write_bytes(tmp, tmp_buf, vsz);
-        return change_type_core(m, pvarg_dest, tmp, wFlags, target_vt);
+        return change_type_byref(m, pvarg_dest, pvar_src, src_vt, wFlags, target_vt, vsz);
     }
 
 
@@ -398,34 +886,7 @@ u32 OleAut32Manager::change_type_core(Marshaler& m,
     {
         const bool src_numeric = numeric_vt(src_vt) || src_vt == VT_EMPTY;
         if (numeric_vt(target_vt) && (src_numeric || src_vt == VT_BSTR)) {
-            Number number = read_number(src_vt, &src_buf[8]);
-            if (src_vt == VT_BSTR) {
-                GuestAddr bstr = 0;
-                std::memcpy(&bstr, &src_buf[8], oleaut_ptr_size(m.cpu_is_64bit()));
-                std::string text;
-                if (bstr != 0) {
-                    const u32 bytes = m.read_u32(bstr - 4).value_or(0);
-                    for (u32 i = 0; i + 1 < bytes; i += 2) {
-                        const u16 ch = m.read_u16(bstr + i).value_or(0);
-                        text.push_back(ch < 0x80 ? static_cast<char>(ch) : '\x7f');
-                    }
-                }
-                std::string lower;
-                for (char c : text) lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-                if (target_vt == VT_BOOL && (lower == "true" || lower == "false")) {
-                    number = Number{};
-                    number.s = lower == "true" ? -1 : 0;
-                } else if (!parse_number(text, number)) {
-                    return DISP_E_TYPEMISMATCH;
-                }
-            }
-            u8 out[24] = {};
-            out[0] = static_cast<u8>(target_vt);
-            out[1] = static_cast<u8>(target_vt >> 8);
-            const u32 hr = write_number(number, target_vt, &out[8]);
-            if (hr != S_OK) return hr;
-            (void)m.memory().write_bytes(pvarg_dest, out, oleaut_variant_size(m.cpu_is_64bit()));
-            return S_OK;
+            return ct_to_number(m, pvarg_dest, src_buf, src_vt, target_vt);
         }
         // Measured (typeinfo_invoke_probe `vct` rows, x86 = x64): VT_NULL
         // converts only to VT_NULL; VT_EMPTY to DECIMAL is a zero DECIMAL.
@@ -438,50 +899,10 @@ u32 OleAut32Manager::change_type_core(Marshaler& m,
         }
         if (target_vt == VT_BSTR && src_vt != VT_BOOL &&
             (numeric_vt(src_vt) || src_vt == VT_EMPTY)) {
-            const Number number = read_number(src_vt, &src_buf[8]);
-            std::string text;
-            if (src_vt == kVtDate) {
-                static std::once_flag once;
-                std::call_once(once, [] {
-                    std::fprintf(stderr, "[vitreo] UNIMPLEMENTED oleaut32!VariantChangeType: "
-                                         "VT_DATE to VT_BSTR\n");
-                });
-                return DISP_E_TYPEMISMATCH;
-            }
-            if (src_vt == VT_EMPTY) text.clear();
-            else if (src_vt == VT_R4) text = format_real(number.d, 7);
-            else if (src_vt == VT_R8) text = format_real(number.d, 15);
-            else if (src_vt == kVtCy) text = format_real(static_cast<double>(number.s) / 10000.0, 19);
-            else if (number.kind == Number::Kind::Unsigned) text = std::to_string(number.u);
-            else text = std::to_string(number.s);
-            std::vector<Byte> utf16;
-            for (char c : text) { utf16.push_back(static_cast<Byte>(c)); utf16.push_back(0); }
-            const GuestAddr bstr = allocate_bstr_bytes(m, utf16);
-            if (bstr == 0) return 0x8007000Eu;
-            u8 out[24] = {};
-            out[0] = static_cast<u8>(VT_BSTR);
-            std::memcpy(&out[8], &bstr, oleaut_ptr_size(m.cpu_is_64bit()));
-            (void)m.memory().write_bytes(pvarg_dest, out, oleaut_variant_size(m.cpu_is_64bit()));
-            return S_OK;
+            return ct_number_to_bstr(*this, m, pvarg_dest, src_buf, src_vt);
         }
         if (src_vt == VT_DISPATCH && target_vt == VT_UNKNOWN) {
-            // Measured (typeinfo_invoke_probe Unk.fromdispatch): the object
-            // is asked for IID_IUnknown.
-            GuestAddr punk = 0;
-            std::memcpy(&punk, &src_buf[8], oleaut_ptr_size(m.cpu_is_64bit()));
-            GuestAddr unk = 0;
-            if (punk != 0) {
-                static constexpr std::array<u8, 16> kIidUnknown{
-                    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                    0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46};
-                unk = com_query_interface(m, punk, kIidUnknown);
-                if (unk == 0) return 0x80004002u; // E_NOINTERFACE
-            }
-            u8 out[24] = {};
-            out[0] = static_cast<u8>(VT_UNKNOWN);
-            std::memcpy(&out[8], &unk, oleaut_ptr_size(m.cpu_is_64bit()));
-            (void)m.memory().write_bytes(pvarg_dest, out, oleaut_variant_size(m.cpu_is_64bit()));
-            return S_OK;
+            return change_type_dispatch_to_unknown(m, pvarg_dest, src_buf);
         }
     }
 
@@ -490,356 +911,47 @@ u32 OleAut32Manager::change_type_core(Marshaler& m,
     dst_buf[0] = static_cast<u8>(target_vt & 0xFF);
     dst_buf[1] = static_cast<u8>(target_vt >> 8);
 
-    auto write_dst_i32 = [&](i32 v) {
-        dst_buf[8]  = static_cast<u8>(v);
-        dst_buf[9]  = static_cast<u8>(v >> 8);
-        dst_buf[10] = static_cast<u8>(v >> 16);
-        dst_buf[11] = static_cast<u8>(v >> 24);
-    };
-    auto write_dst_u32 = [&](u32 v) {
-        dst_buf[8]  = static_cast<u8>(v);
-        dst_buf[9]  = static_cast<u8>(v >> 8);
-        dst_buf[10] = static_cast<u8>(v >> 16);
-        dst_buf[11] = static_cast<u8>(v >> 24);
-    };
-    auto write_dst_r8 = [&](double v) {
-        std::memcpy(&dst_buf[8], &v, 8);
-    };
-    auto write_dst_i16 = [&](i16 v) {
-        dst_buf[8] = static_cast<u8>(v & 0xFF);
-        dst_buf[9] = static_cast<u8>((v >> 8) & 0xFF);
-    };
-
-    // Helper: read BSTR content as UTF-8 from a guest BSTR pointer
-    auto read_bstr_utf8 = [&](GuestAddr bstr_addr) -> std::string {
-        if (bstr_addr == 0) return {};
-        u32 byte_len = m.read_u32(bstr_addr - 4).value_or(0);
-        if (byte_len == 0) return {};
-        std::string result;
-        for (u32 i = 0; i < byte_len; i += 2) {
-            u16 ch = m.read_u16(bstr_addr + i).value_or(0);
-            if (ch < 0x80) result += static_cast<char>(ch);
-        }
-        return result;
-    };
-
-    // Helper: allocate BSTR from a narrow string
-    auto alloc_bstr_from_str = [&](const std::string& s) -> GuestAddr {
-        std::vector<Byte> utf16(s.size() * 2);
-        for (usize i = 0; i < s.size(); ++i) {
-            utf16[i * 2] = static_cast<Byte>(static_cast<u8>(s[i]));
-        }
-        return allocate_bstr_bytes(m, utf16);
-    };
-    // Pointer payloads (BSTR, interface pointers) are pointer-sized.
-    auto write_dst_ptr = [&](GuestAddr v) {
-        const u32 n = oleaut_ptr_size(m.cpu_is_64bit());
-        for (u32 i = 0; i < n; ++i) {
-            dst_buf[8 + i] = static_cast<u8>(v >> (8 * i));
-        }
-    };
-
     bool ok = false;
 
     switch (src_vt) {
-    case VT_BSTR: {
-        GuestAddr bstr_addr = 0;
-        std::memcpy(&bstr_addr, &src_buf[8], oleaut_ptr_size(m.cpu_is_64bit()));
-        std::string str = read_bstr_utf8(bstr_addr);
-        if (target_vt == VT_I4 || target_vt == VT_UI4) {
-            char* end = nullptr;
-            long val = std::strtol(str.c_str(), &end, 10);
-            write_dst_i32(static_cast<i32>(val));
-            ok = true;
-        } else if (target_vt == VT_R8) {
-            char* end = nullptr;
-            double val = std::strtod(str.c_str(), &end);
-            write_dst_r8(val);
-            ok = true;
-        } else if (target_vt == VT_BOOL) {
-            char* end = nullptr;
-            long val = std::strtol(str.c_str(), &end, 10);
-            write_dst_i16(val != 0 ? static_cast<i16>(-1) : static_cast<i16>(0));
-            ok = true;
-        }
+    case VT_BSTR:
+        ok = ct_from_bstr(m, src_buf, dst_buf, target_vt);
         break;
-    }
     case VT_I4:
-    case VT_UI4: {
-        i32 val = read_src_i32();
-        if (target_vt == VT_R8) {
-            write_dst_r8(static_cast<double>(val));
-            ok = true;
-        } else if (target_vt == VT_R4) {
-            float f = static_cast<float>(val);
-            std::memcpy(&dst_buf[8], &f, 4);
-            ok = true;
-        } else if (target_vt == VT_BSTR) {
-            std::string s = std::to_string(val);
-            const GuestAddr bstr = alloc_bstr_from_str(s);
-            write_dst_ptr(bstr);
-            ok = (bstr != 0);
-        } else if (target_vt == VT_BOOL) {
-            write_dst_i16(val != 0 ? static_cast<i16>(-1) : static_cast<i16>(0));
-            ok = true;
-        } else if (target_vt == VT_I2) {
-            write_dst_i16(static_cast<i16>(val));
-            ok = true;
-        }
+    case VT_UI4:
+        ok = ct_from_i4(*this, m, src_buf, dst_buf, target_vt);
         break;
-    }
-    case VT_R8: {
-        double val = read_src_r8();
-        if (target_vt == VT_I4 || target_vt == VT_UI4) {
-            write_dst_i32(static_cast<i32>(val));
-            ok = true;
-        } else if (target_vt == VT_BSTR) {
-            std::string s = std::to_string(val);
-            const GuestAddr bstr = alloc_bstr_from_str(s);
-            write_dst_ptr(bstr);
-            ok = (bstr != 0);
-        } else if (target_vt == VT_BOOL) {
-            write_dst_i16(val != 0.0 ? static_cast<i16>(-1) : static_cast<i16>(0));
-            ok = true;
-        }
+    case VT_R8:
+        ok = ct_from_r8(*this, m, src_buf, dst_buf, target_vt);
         break;
-    }
-    case VT_R4: {
-        float val = read_src_r4();
-        if (target_vt == VT_R8) {
-            write_dst_r8(static_cast<double>(val));
-            ok = true;
-        } else if (target_vt == VT_I4) {
-            write_dst_i32(static_cast<i32>(val));
-            ok = true;
-        }
+    case VT_R4:
+        ok = ct_from_r4(src_buf, dst_buf, target_vt);
         break;
-    }
-    case VT_BOOL: {
-        i16 val = read_src_i16();
-        if (target_vt == VT_I2) {
-            // VARIANT_BOOL is already an i16; script engines (ISRT) coerce
-            // BOOL→I2 when reading typed locals.
-            write_dst_i16(val);
-            ok = true;
-        } else if (target_vt == VT_I4 || target_vt == VT_UI4) {
-            write_dst_i32(val != 0 ? 1 : 0);
-            ok = true;
-        } else if (target_vt == VT_R8) {
-            write_dst_r8(val != 0 ? 1.0 : 0.0);
-            ok = true;
-        } else if (target_vt == VT_BSTR) {
-            // Check VARIANT_ALPHABOOL (0x02) in wFlags
-            std::string s;
-            if (wFlags & 0x02) {
-                // VARIANT_ALPHABOOL: use "True"/"False"
-                s = val != 0 ? "True" : "False";
-            } else {
-                // Default OLE convention: "#TRUE#"/"#FALSE#"
-                s = val != 0 ? "#TRUE#" : "#FALSE#";
-            }
-            const GuestAddr bstr = alloc_bstr_from_str(s);
-            write_dst_ptr(bstr);
-            ok = (bstr != 0);
-        }
+    case VT_BOOL:
+        ok = ct_from_bool(*this, m, src_buf, dst_buf, target_vt, wFlags);
         break;
-    }
-    case VT_I2: {
-        i16 val = read_src_i16();
-        if (target_vt == VT_I4 || target_vt == VT_UI4) {
-            write_dst_i32(static_cast<i32>(val));
-            ok = true;
-        } else if (target_vt == VT_R8) {
-            write_dst_r8(static_cast<double>(val));
-            ok = true;
-        } else if (target_vt == VT_BOOL) {
-            write_dst_i16(val != 0 ? static_cast<i16>(-1) : static_cast<i16>(0));
-            ok = true;
-        }
+    case VT_I2:
+        ok = ct_from_i2(src_buf, dst_buf, target_vt);
         break;
-    }
-    case VT_UI1: {
-        // Unsigned byte — always fits in I2/I4/UI4/R*/BOOL/BSTR.
-        // Script engines coerce typed locals UI1→I4.
-        const u8 val = src_buf[8];
-        if (target_vt == VT_I4 || target_vt == VT_UI4) {
-            write_dst_i32(static_cast<i32>(val));
-            ok = true;
-        } else if (target_vt == VT_I2 || target_vt == VT_UI2) {
-            write_dst_i16(static_cast<i16>(val));
-            ok = true;
-        } else if (target_vt == VT_R8) {
-            write_dst_r8(static_cast<double>(val));
-            ok = true;
-        } else if (target_vt == VT_R4) {
-            float f = static_cast<float>(val);
-            std::memcpy(&dst_buf[8], &f, 4);
-            ok = true;
-        } else if (target_vt == VT_BOOL) {
-            write_dst_i16(val != 0 ? static_cast<i16>(-1) : static_cast<i16>(0));
-            ok = true;
-        } else if (target_vt == VT_BSTR) {
-            const GuestAddr bstr = alloc_bstr_from_str(std::to_string(val));
-            write_dst_ptr(bstr);
-            ok = (bstr != 0);
-        } else if (target_vt == VT_I1) {
-            dst_buf[8] = val;
-            ok = true;
-        }
+    case VT_UI1:
+        ok = ct_from_ui1(*this, m, src_buf, dst_buf, target_vt);
         break;
-    }
-    case VT_I1: {
-        const i8 val = static_cast<i8>(src_buf[8]);
-        if (target_vt == VT_I4 || target_vt == VT_UI4) {
-            write_dst_i32(static_cast<i32>(val));
-            ok = true;
-        } else if (target_vt == VT_I2) {
-            write_dst_i16(static_cast<i16>(val));
-            ok = true;
-        } else if (target_vt == VT_UI1) {
-            dst_buf[8] = static_cast<u8>(val);
-            ok = true;
-        } else if (target_vt == VT_R8) {
-            write_dst_r8(static_cast<double>(val));
-            ok = true;
-        } else if (target_vt == VT_BOOL) {
-            write_dst_i16(val != 0 ? static_cast<i16>(-1) : static_cast<i16>(0));
-            ok = true;
-        } else if (target_vt == VT_BSTR) {
-            const GuestAddr bstr = alloc_bstr_from_str(std::to_string(val));
-            write_dst_ptr(bstr);
-            ok = (bstr != 0);
-        }
+    case VT_I1:
+        ok = ct_from_i1(*this, m, src_buf, dst_buf, target_vt);
         break;
-    }
-    case VT_UI2: {
-        const u16 val = static_cast<u16>(read_src_i16());
-        if (target_vt == VT_I4 || target_vt == VT_UI4) {
-            write_dst_i32(static_cast<i32>(val));
-            ok = true;
-        } else if (target_vt == VT_I2) {
-            write_dst_i16(static_cast<i16>(val));
-            ok = true;
-        } else if (target_vt == VT_R8) {
-            write_dst_r8(static_cast<double>(val));
-            ok = true;
-        } else if (target_vt == VT_BOOL) {
-            write_dst_i16(val != 0 ? static_cast<i16>(-1) : static_cast<i16>(0));
-            ok = true;
-        } else if (target_vt == VT_BSTR) {
-            const GuestAddr bstr = alloc_bstr_from_str(std::to_string(val));
-            write_dst_ptr(bstr);
-            ok = (bstr != 0);
-        }
+    case VT_UI2:
+        ok = ct_from_ui2(*this, m, src_buf, dst_buf, target_vt);
         break;
-    }
     case VT_EMPTY:
     case VT_NULL:
-        // EMPTY/NULL conversion to scalar Automation values.
-        // Script engines coerce EMPTY→NULL after reading a substitution
-        // value. Rejecting it surfaces as DISP_E_TYPEMISMATCH (0x80020005).
-        if (target_vt == VT_EMPTY || target_vt == VT_NULL) {
-            ok = true;
-        } else if (target_vt == VT_I4 || target_vt == VT_UI4) {
-            write_dst_i32(0);
-            ok = true;
-        } else if (target_vt == VT_R8) {
-            write_dst_r8(0.0);
-            ok = true;
-        } else if (target_vt == VT_BSTR) {
-            const GuestAddr bstr = alloc_bstr_from_str("");
-            write_dst_ptr(bstr);
-            ok = (bstr != 0);
-        } else if (target_vt == VT_BOOL) {
-            write_dst_i16(0);
-            ok = true;
-        }
+        ok = ct_from_empty(*this, m, dst_buf, target_vt);
         break;
     case VT_DISPATCH:
     case VT_UNKNOWN: {
-        // Measured (`own` rows): a non-interface target from VT_DISPATCH
-        // reads the object's DISPID_VALUE (IDispatch::Invoke, PROPERTYGET,
-        // no arguments) and converts that; a NULL VT_DISPATCH and any
-        // VT_UNKNOWN are DISP_E_TYPEMISMATCH.
-        GuestAddr punk = 0;
-        std::memcpy(&punk, &src_buf[8], oleaut_ptr_size(m.cpu_is_64bit()));
-        if (target_vt != VT_DISPATCH && target_vt != VT_UNKNOWN) {
-            if (src_vt != VT_DISPATCH || punk == 0 || !m_guest_call) break;
-            const u32 ps = oleaut_ptr_size(m.cpu_is_64bit());
-            const GuestAddr block = oa_alloc(m, 16 + 16 + vsz);
-            if (block == 0) return 0x8007000Eu;
-            const GuestAddr iid_null = block, params = block + 16, value = block + 32;
-            const GuestAddr vtbl = static_cast<GuestAddr>(m.read_ptr(punk).value_or(0));
-            const GuestAddr invoke = vtbl == 0 ? 0 : static_cast<GuestAddr>(
-                m.read_ptr(vtbl + 6 * ps).value_or(0));
-            u32 hr = DISP_E_TYPEMISMATCH;
-            if (invoke != 0) {
-                const u64 args[9] = {punk, 0 /*DISPID_VALUE*/, iid_null, 0 /*lcid*/,
-                                     2 /*DISPATCH_PROPERTYGET*/, params, value, 0, 0};
-                hr = static_cast<u32>(m_guest_call(invoke, args, 9, m.cpu_is_64bit()));
-                if (hr == S_OK) hr = change_type_core(m, pvarg_dest, value, wFlags, target_vt);
-                (void)variant_clear_at(m, value);
-            }
-            oa_free(block);
-            return hr;
-        }
-        if (src_vt == VT_DISPATCH && target_vt == VT_UNKNOWN) {
-            write_dst_ptr(punk);
-            ok = true;
-            if (punk != 0 && pvarg_dest != pvar_src && m_guest_call) {
-                auto vtable_r = m.read_ptr(static_cast<GuestAddr>(punk));
-                if (vtable_r.is_ok() && vtable_r.value() != 0) {
-                    auto addref_r = m.read_ptr(
-                        static_cast<GuestAddr>(vtable_r.value()) +
-                        oleaut_ptr_size(m.cpu_is_64bit()));
-                    if (addref_r.is_ok() && addref_r.value() != 0) {
-                        const u64 a[1] = {static_cast<u64>(punk)};
-                        (void)m_guest_call(
-                            static_cast<GuestAddr>(addref_r.value()), a, 1,
-                            m.cpu_is_64bit());
-                    }
-                }
-            }
-        } else if (src_vt == VT_UNKNOWN && target_vt == VT_DISPATCH) {
-            if (punk == 0) {
-                write_dst_ptr(0);
-                ok = true;
-            } else if (m_guest_call) {
-                // QI for IID_IDispatch ({00020400-0000-0000-C000-000000000046}).
-                constexpr std::array<u8, 16> iid_dispatch{
-                    0x00, 0x04, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00,
-                    0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46};
-                const GuestAddr iid = scratch_alloc(16);
-                const GuestAddr out = scratch_alloc(8);
-                if (iid != 0 && out != 0 &&
-                    m.memory()
-                        .write_bytes(iid, iid_dispatch.data(), 16)
-                        .is_ok()) {
-                    (void)m.write_ptr(out, 0);
-                    auto vtable_r = m.read_ptr(static_cast<GuestAddr>(punk));
-                    if (vtable_r.is_ok() && vtable_r.value() != 0) {
-                        auto qi_r = m.read_ptr(
-                            static_cast<GuestAddr>(vtable_r.value()));
-                        if (qi_r.is_ok() && qi_r.value() != 0) {
-                            const u64 a[3] = {static_cast<u64>(punk),
-                                              static_cast<u64>(iid),
-                                              static_cast<u64>(out)};
-                            const u32 hr = static_cast<u32>(m_guest_call(
-                                static_cast<GuestAddr>(qi_r.value()), a, 3,
-                                m.cpu_is_64bit()));
-                            if (hr == S_OK) {
-                                write_dst_ptr(static_cast<GuestAddr>(
-                                    m.read_ptr(out).value_or(0)));
-                                ok = true;
-                            } else {
-                                // Measured (typeinfo_invoke_probe
-                                // InDual.wrongunk): E_NOINTERFACE.
-                                return 0x80004002u;
-                            }
-                        }
-                    }
-                }
-            }
+        u32 ret = 0;
+        if (change_type_from_interface(m, pvarg_dest, pvar_src, src_buf, dst_buf,
+                                       src_vt, wFlags, target_vt, vsz, ok, ret)) {
+            return ret;
         }
         break;
     }
@@ -961,4 +1073,4 @@ void oleaut32::impl_VariantChangeType(Marshaler& m, OleAut32Manager& mgr) {
     m.set_return(rc);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::oleaut32

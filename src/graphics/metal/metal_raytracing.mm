@@ -5,6 +5,7 @@
 
 #import <Metal/Metal.h>
 
+#include "graphics/metal/metal_internal_pipeline.hpp"
 #include "graphics/metal/metal_raytracing.hpp"
 #include "graphics/metal/metal_backend_buffer.hpp"
 
@@ -781,7 +782,7 @@ private:
         NSError* error = nil;
         id<MTLFunction> fn = [m_library newFunctionWithName:key];
         id<MTLComputePipelineState> pso =
-            fn != nil ? [m_device newComputePipelineStateWithFunction:fn error:&error] : nil;
+            fn != nil ? new_internal_compute_pipeline(m_device, fn, &error) : nil;
         if (pso == nil) {
             std::fprintf(stderr, "[metal] ray-tracing pass %s has no pipeline\n", name);
             return nil;

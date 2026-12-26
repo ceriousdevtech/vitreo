@@ -4,11 +4,11 @@
 ///        the guest's stream-out buffers.
 ///
 /// Metal has no stream-output stage. The capture draw (pass A of the geometry
-/// emulation, .docs/design-geometry-shader-emulation.md) writes every output
-/// register of every vertex into a buffer keyed by vertex index. This kernel
-/// then walks the draw's PRIMITIVES in order and writes each vertex's declared
-/// components to the four stream-out targets, which is what D3D's stream-output
-/// stage does after the vertex (or geometry) stage.
+/// emulation) writes every output register of every vertex into a buffer keyed
+/// by vertex index. This kernel then walks the draw's PRIMITIVES in order and
+/// writes each vertex's declared components to the four stream-out targets,
+/// which is what D3D's stream-output stage does after the vertex (or geometry)
+/// stage.
 ///
 /// The ordering rules are measured, not assumed
 /// (tools/oracle_probe/d3d11_stream_out_probe.c on Windows):
@@ -77,7 +77,7 @@ struct StreamOutRepackDesc {
 };
 
 /// Control-block layout, in 32-bit words. How many vertices the kernel
-/// writes and where each target's first one lands are NOT here: they are
+/// writes and where each target's first one lands are not here: they are
 /// the stream-output accounting's (`vitreo_so_prepare`), made on the GPU
 /// timeline and read from the op record (SO_OP_*).
 inline constexpr u32 SO_CTL_INDEX_MODE = 0;

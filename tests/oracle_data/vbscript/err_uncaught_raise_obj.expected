@@ -1,0 +1,7 @@
+#stdout 0
+
+#stderr 115
+C:\vvbsprobe\scripts\err_uncaught_raise_obj.vbs(1, 1) (null): Need to run the object to perform this operation 
+
+
+#exit 0

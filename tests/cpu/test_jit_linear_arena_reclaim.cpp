@@ -14,10 +14,10 @@ using namespace vitreo::cpu::jit::test;
 
 namespace {
 
-// Retiring one chunk must NOT invalidate code in the other chunks, and must
+// Retiring one chunk must not invalidate code in the other chunks, and must
 // need no drain: other threads keep their leases and keep executing. That is
 // what lets a small arena budget survive without discarding the whole process
-// compile history — or stopping the world — on every retirement.
+// compile history -- or stopping the world -- on every retirement.
 TEST_F(JitLinearTest, ChunkRetirementKeepsCodeInOtherChunksWithoutDrain) {
     std::vector<u8> code = {0xB8, 0x78, 0x56, 0x34, 0x12};
     ASSERT_TRUE(m_memory->write_bytes(kCode, code.data(), code.size()));
@@ -123,7 +123,7 @@ TEST_F(JitLinearTest, ArenaRetirementInvalidatesPublishedNativePointer) {
     // execute() purges this thread's caches before it refuses, so the explicit
     // dispatcher-side sync has nothing left to do.
     EXPECT_FALSE(m_jit->synchronize_arena_generation());
-    // A retirement drops the native code and keeps the decode — but this
+    // A retirement drops the native code and keeps the decode -- but this
     // block is fully native, so publish_compiled already released its decoded
     // array (the generated code no longer refers to it) while leaving
     // instruction_count set. Keeping that entry would leave it recompilable
@@ -183,7 +183,7 @@ TEST_F(JitLinearTest, ArenaRolloverDefersCompilationInsteadOfFailingIt) {
 // every change and never reuses one, so its pool is a hard per-process budget.
 // An arena that registered and unregistered a range per rollover exhausted it
 // and then failed every registration, which disables native compilation
-// process-wide — the guest keeps running, silently interpreted, forever.
+// process-wide -- the guest keeps running, silently interpreted, forever.
 TEST_F(JitLinearTest, RepeatedArenaRolloverKeepsCompilingNatively) {
     std::vector<u8> code = {0xB8, 0x78, 0x56, 0x34, 0x12};
     ASSERT_TRUE(m_memory->write_bytes(kCode, code.data(), code.size()));
@@ -336,7 +336,7 @@ TEST_F(JitLinearTest, WorkerChainCanYieldToPendingArenaReclaim) {
 // there may be no instant at which every lease is free. The gate must not turn
 // that into a permanent loss of native execution: the closed window is bounded,
 // and an attempt that cannot drain gives the gate back and retries later.
-// StarCraft II hit exactly this — the gate closed once and never reopened, so
+// StarCraft II hit exactly this -- the gate closed once and never reopened, so
 // the whole process ran interpreted for the rest of its life.
 TEST_F(JitLinearTest, UndrainableLeaseDoesNotCloseTheGateForever) {
     std::atomic<bool> release_lease{false};

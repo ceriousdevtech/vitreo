@@ -1,0 +1,892 @@
+sizeof_ptr=4
+canonA u=0 f=0x00000000 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag"
+canonW u=0 f=0x00000000 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag" shlwapi_hr=0x00000000 same=1
+canonA u=0 f=0x10000000 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag"
+canonW u=0 f=0x10000000 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag" shlwapi_hr=0x00000000 same=1
+canonA u=0 f=0x20000000 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag"
+canonW u=0 f=0x20000000 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag" shlwapi_hr=0x00000000 same=1
+canonA u=0 f=0x08000000 ok=1 err=0 len=52 out="http://www.example.com/a%20b/../c/./d.htm?x=1 2#frag"
+canonW u=0 f=0x08000000 ok=1 err=0 len=52 out="http://www.example.com/a%20b/../c/./d.htm?x=1 2#frag" shlwapi_hr=0x00000000 same=1
+canonA u=0 f=0x04000000 ok=1 err=0 len=43 out="http://www.example.com/c/d.htm?x=1%202#frag"
+canonW u=0 f=0x04000000 ok=1 err=0 len=43 out="http://www.example.com/c/d.htm?x=1%202#frag" shlwapi_hr=0x00000000 same=1
+canonA u=0 f=0x02000000 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag"
+canonW u=0 f=0x02000000 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag" shlwapi_hr=0x00000000 same=1
+canonA u=0 f=0x00001000 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag"
+canonW u=0 f=0x00001000 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag" shlwapi_hr=0x00000000 same=1
+canonA u=0 f=0x30000000 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag"
+canonW u=0 f=0x30000000 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag" shlwapi_hr=0x00000000 same=1
+canonA u=0 f=0x80000000 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag"
+canonW u=0 f=0x80000000 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag" shlwapi_hr=0x00000000 same=1
+canonA u=0 f=0x40000000 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag"
+canonW u=0 f=0x40000000 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag" shlwapi_hr=0x00000000 same=1
+canonA u=0 f=0x00000001 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag"
+canonW u=0 f=0x00000001 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag" shlwapi_hr=0x00000000 same=1
+canonA u=0 f=0x18000000 ok=1 err=0 len=52 out="http://www.example.com/a%20b/../c/./d.htm?x=1 2#frag"
+canonW u=0 f=0x18000000 ok=1 err=0 len=52 out="http://www.example.com/a%20b/../c/./d.htm?x=1 2#frag" shlwapi_hr=0x00000000 same=1
+canonA u=0 f=0x12000000 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag"
+canonW u=0 f=0x12000000 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag" shlwapi_hr=0x00000000 same=1
+canonA u=0 f=0x20001000 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag"
+canonW u=0 f=0x20001000 ok=1 err=0 len=41 out="http://www.example.com/c/d.htm?x=1 2#frag" shlwapi_hr=0x00000000 same=1
+canonA u=1 f=0x00000000 ok=1 err=0 len=35 out="http://example.com/%41%7e/x%2fy/%25"
+canonW u=1 f=0x00000000 ok=1 err=0 len=35 out="http://example.com/%41%7e/x%2fy/%25" shlwapi_hr=0x00000000 same=1
+canonA u=1 f=0x10000000 ok=1 err=0 len=27 out="http://example.com/A~/x/y/%"
+canonW u=1 f=0x10000000 ok=1 err=0 len=27 out="http://example.com/A~/x/y/%" shlwapi_hr=0x00000000 same=1
+canonA u=1 f=0x20000000 ok=1 err=0 len=35 out="http://example.com/%41%7e/x%2fy/%25"
+canonW u=1 f=0x20000000 ok=1 err=0 len=35 out="http://example.com/%41%7e/x%2fy/%25" shlwapi_hr=0x00000000 same=1
+canonA u=1 f=0x08000000 ok=1 err=0 len=35 out="http://example.com/%41%7e/x%2fy/%25"
+canonW u=1 f=0x08000000 ok=1 err=0 len=35 out="http://example.com/%41%7e/x%2fy/%25" shlwapi_hr=0x00000000 same=1
+canonA u=1 f=0x04000000 ok=1 err=0 len=35 out="http://example.com/%41%7e/x%2fy/%25"
+canonW u=1 f=0x04000000 ok=1 err=0 len=35 out="http://example.com/%41%7e/x%2fy/%25" shlwapi_hr=0x00000000 same=1
+canonA u=1 f=0x02000000 ok=1 err=0 len=35 out="http://example.com/%41%7e/x%2fy/%25"
+canonW u=1 f=0x02000000 ok=1 err=0 len=35 out="http://example.com/%41%7e/x%2fy/%25" shlwapi_hr=0x00000000 same=1
+canonA u=1 f=0x00001000 ok=1 err=0 len=43 out="http://example.com/%2541%257e/x%252fy/%2525"
+canonW u=1 f=0x00001000 ok=1 err=0 len=43 out="http://example.com/%2541%257e/x%252fy/%2525" shlwapi_hr=0x00000000 same=1
+canonA u=1 f=0x30000000 ok=1 err=0 len=27 out="http://example.com/A~/x/y/%"
+canonW u=1 f=0x30000000 ok=1 err=0 len=27 out="http://example.com/A~/x/y/%" shlwapi_hr=0x00000000 same=1
+canonA u=1 f=0x80000000 ok=1 err=0 len=35 out="http://example.com/%41%7e/x%2fy/%25"
+canonW u=1 f=0x80000000 ok=1 err=0 len=35 out="http://example.com/%41%7e/x%2fy/%25" shlwapi_hr=0x00000000 same=1
+canonA u=1 f=0x40000000 ok=1 err=0 len=35 out="http://example.com/%41%7e/x%2fy/%25"
+canonW u=1 f=0x40000000 ok=1 err=0 len=35 out="http://example.com/%41%7e/x%2fy/%25" shlwapi_hr=0x00000000 same=1
+canonA u=1 f=0x00000001 ok=1 err=0 len=35 out="http://example.com/%41%7e/x%2fy/%25"
+canonW u=1 f=0x00000001 ok=1 err=0 len=35 out="http://example.com/%41%7e/x%2fy/%25" shlwapi_hr=0x00000000 same=1
+canonA u=1 f=0x18000000 ok=1 err=0 len=27 out="http://example.com/A~/x/y/%"
+canonW u=1 f=0x18000000 ok=1 err=0 len=27 out="http://example.com/A~/x/y/%" shlwapi_hr=0x00000000 same=1
+canonA u=1 f=0x12000000 ok=1 err=0 len=27 out="http://example.com/A~/x/y/%"
+canonW u=1 f=0x12000000 ok=1 err=0 len=27 out="http://example.com/A~/x/y/%" shlwapi_hr=0x00000000 same=1
+canonA u=1 f=0x20001000 ok=1 err=0 len=35 out="http://example.com/%41%7e/x%2fy/%25"
+canonW u=1 f=0x20001000 ok=1 err=0 len=35 out="http://example.com/%41%7e/x%2fy/%25" shlwapi_hr=0x00000000 same=1
+canonA u=2 f=0x00000000 ok=1 err=0 len=32 out="http://host/path%20with%20spaces"
+canonW u=2 f=0x00000000 ok=1 err=0 len=32 out="http://host/path%20with%20spaces" shlwapi_hr=0x00000000 same=1
+canonA u=2 f=0x10000000 ok=1 err=0 len=32 out="http://host/path%20with%20spaces"
+canonW u=2 f=0x10000000 ok=1 err=0 len=32 out="http://host/path%20with%20spaces" shlwapi_hr=0x00000000 same=1
+canonA u=2 f=0x20000000 ok=1 err=0 len=28 out="http://host/path with spaces"
+canonW u=2 f=0x20000000 ok=1 err=0 len=28 out="http://host/path with spaces" shlwapi_hr=0x00000000 same=1
+canonA u=2 f=0x08000000 ok=1 err=0 len=32 out="http://host/path%20with%20spaces"
+canonW u=2 f=0x08000000 ok=1 err=0 len=32 out="http://host/path%20with%20spaces" shlwapi_hr=0x00000000 same=1
+canonA u=2 f=0x04000000 ok=1 err=0 len=32 out="http://host/path%20with%20spaces"
+canonW u=2 f=0x04000000 ok=1 err=0 len=32 out="http://host/path%20with%20spaces" shlwapi_hr=0x00000000 same=1
+canonA u=2 f=0x02000000 ok=1 err=0 len=32 out="http://host/path%20with%20spaces"
+canonW u=2 f=0x02000000 ok=1 err=0 len=32 out="http://host/path%20with%20spaces" shlwapi_hr=0x00000000 same=1
+canonA u=2 f=0x00001000 ok=1 err=0 len=32 out="http://host/path%20with%20spaces"
+canonW u=2 f=0x00001000 ok=1 err=0 len=32 out="http://host/path%20with%20spaces" shlwapi_hr=0x00000000 same=1
+canonA u=2 f=0x30000000 ok=1 err=0 len=28 out="http://host/path with spaces"
+canonW u=2 f=0x30000000 ok=1 err=0 len=28 out="http://host/path with spaces" shlwapi_hr=0x00000000 same=1
+canonA u=2 f=0x80000000 ok=1 err=0 len=32 out="http://host/path%20with%20spaces"
+canonW u=2 f=0x80000000 ok=1 err=0 len=32 out="http://host/path%20with%20spaces" shlwapi_hr=0x00000000 same=1
+canonA u=2 f=0x40000000 ok=1 err=0 len=32 out="http://host/path%20with%20spaces"
+canonW u=2 f=0x40000000 ok=1 err=0 len=32 out="http://host/path%20with%20spaces" shlwapi_hr=0x00000000 same=1
+canonA u=2 f=0x00000001 ok=1 err=0 len=32 out="http://host/path%20with%20spaces"
+canonW u=2 f=0x00000001 ok=1 err=0 len=32 out="http://host/path%20with%20spaces" shlwapi_hr=0x00000000 same=1
+canonA u=2 f=0x18000000 ok=1 err=0 len=32 out="http://host/path%20with%20spaces"
+canonW u=2 f=0x18000000 ok=1 err=0 len=32 out="http://host/path%20with%20spaces" shlwapi_hr=0x00000000 same=1
+canonA u=2 f=0x12000000 ok=1 err=0 len=32 out="http://host/path%20with%20spaces"
+canonW u=2 f=0x12000000 ok=1 err=0 len=32 out="http://host/path%20with%20spaces" shlwapi_hr=0x00000000 same=1
+canonA u=2 f=0x20001000 ok=1 err=0 len=28 out="http://host/path with spaces"
+canonW u=2 f=0x20001000 ok=1 err=0 len=28 out="http://host/path with spaces" shlwapi_hr=0x00000000 same=1
+canonA u=3 f=0x00000000 ok=1 err=0 len=12 out="http://host/"
+canonW u=3 f=0x00000000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=3 f=0x10000000 ok=1 err=0 len=12 out="http://host/"
+canonW u=3 f=0x10000000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=3 f=0x20000000 ok=1 err=0 len=12 out="http://host/"
+canonW u=3 f=0x20000000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=3 f=0x08000000 ok=1 err=0 len=24 out="http://host/a/b/../../.."
+canonW u=3 f=0x08000000 ok=1 err=0 len=24 out="http://host/a/b/../../.." shlwapi_hr=0x00000000 same=1
+canonA u=3 f=0x04000000 ok=1 err=0 len=12 out="http://host/"
+canonW u=3 f=0x04000000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=3 f=0x02000000 ok=1 err=0 len=12 out="http://host/"
+canonW u=3 f=0x02000000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=3 f=0x00001000 ok=1 err=0 len=12 out="http://host/"
+canonW u=3 f=0x00001000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=3 f=0x30000000 ok=1 err=0 len=12 out="http://host/"
+canonW u=3 f=0x30000000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=3 f=0x80000000 ok=1 err=0 len=12 out="http://host/"
+canonW u=3 f=0x80000000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=3 f=0x40000000 ok=1 err=0 len=12 out="http://host/"
+canonW u=3 f=0x40000000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=3 f=0x00000001 ok=1 err=0 len=12 out="http://host/"
+canonW u=3 f=0x00000001 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=3 f=0x18000000 ok=1 err=0 len=25 out="http://host/a/b/../../../"
+canonW u=3 f=0x18000000 ok=1 err=0 len=25 out="http://host/a/b/../../../" shlwapi_hr=0x00000000 same=1
+canonA u=3 f=0x12000000 ok=1 err=0 len=12 out="http://host/"
+canonW u=3 f=0x12000000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=3 f=0x20001000 ok=1 err=0 len=12 out="http://host/"
+canonW u=3 f=0x20001000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=4 f=0x00000000 ok=1 err=0 len=15 out="http://host/%FC"
+canonW u=4 f=0x00000000 ok=1 err=0 len=15 out="http://host/%FC" shlwapi_hr=0x00000000 same=1
+canonA u=4 f=0x10000000 ok=1 err=0 len=15 out="http://host/%FC"
+canonW u=4 f=0x10000000 ok=1 err=0 len=15 out="http://host/%FC" shlwapi_hr=0x00000000 same=1
+canonA u=4 f=0x20000000 ok=1 err=0 len=13 out="http://host/\xfc"
+canonW u=4 f=0x20000000 ok=1 err=0 len=13 out="http://host/\u00fc" shlwapi_hr=0x00000000 same=1
+canonA u=4 f=0x08000000 ok=1 err=0 len=15 out="http://host/%FC"
+canonW u=4 f=0x08000000 ok=1 err=0 len=15 out="http://host/%FC" shlwapi_hr=0x00000000 same=1
+canonA u=4 f=0x04000000 ok=1 err=0 len=13 out="http://host/\xfc"
+canonW u=4 f=0x04000000 ok=1 err=0 len=13 out="http://host/\u00fc" shlwapi_hr=0x00000000 same=1
+canonA u=4 f=0x02000000 ok=1 err=0 len=15 out="http://host/%FC"
+canonW u=4 f=0x02000000 ok=1 err=0 len=15 out="http://host/%FC" shlwapi_hr=0x00000000 same=1
+canonA u=4 f=0x00001000 ok=1 err=0 len=15 out="http://host/%FC"
+canonW u=4 f=0x00001000 ok=1 err=0 len=15 out="http://host/%FC" shlwapi_hr=0x00000000 same=1
+canonA u=4 f=0x30000000 ok=1 err=0 len=13 out="http://host/\xfc"
+canonW u=4 f=0x30000000 ok=1 err=0 len=13 out="http://host/\u00fc" shlwapi_hr=0x00000000 same=1
+canonA u=4 f=0x80000000 ok=1 err=0 len=15 out="http://host/%FC"
+canonW u=4 f=0x80000000 ok=1 err=0 len=15 out="http://host/%FC" shlwapi_hr=0x00000000 same=1
+canonA u=4 f=0x40000000 ok=1 err=0 len=15 out="http://host/%FC"
+canonW u=4 f=0x40000000 ok=1 err=0 len=15 out="http://host/%FC" shlwapi_hr=0x00000000 same=1
+canonA u=4 f=0x00000001 ok=1 err=0 len=15 out="http://host/%FC"
+canonW u=4 f=0x00000001 ok=1 err=0 len=15 out="http://host/%FC" shlwapi_hr=0x00000000 same=1
+canonA u=4 f=0x18000000 ok=1 err=0 len=15 out="http://host/%FC"
+canonW u=4 f=0x18000000 ok=1 err=0 len=15 out="http://host/%FC" shlwapi_hr=0x00000000 same=1
+canonA u=4 f=0x12000000 ok=1 err=0 len=15 out="http://host/%FC"
+canonW u=4 f=0x12000000 ok=1 err=0 len=15 out="http://host/%FC" shlwapi_hr=0x00000000 same=1
+canonA u=4 f=0x20001000 ok=1 err=0 len=13 out="http://host/\xfc"
+canonW u=4 f=0x20001000 ok=1 err=0 len=13 out="http://host/\u00fc" shlwapi_hr=0x00000000 same=1
+canonA u=5 f=0x00000000 ok=1 err=0 len=25 out="file://C:\x5cfile%20name.txt"
+canonW u=5 f=0x00000000 ok=1 err=0 len=25 out="file://C:\u005cfile%20name.txt" shlwapi_hr=0x00000000 same=0
+canonA u=5 f=0x10000000 ok=1 err=0 len=25 out="file://C:\x5cfile%20name.txt"
+canonW u=5 f=0x10000000 ok=1 err=0 len=25 out="file://C:\u005cfile%20name.txt" shlwapi_hr=0x00000000 same=0
+canonA u=5 f=0x20000000 ok=1 err=0 len=23 out="file://C:\x5cfile name.txt"
+canonW u=5 f=0x20000000 ok=1 err=0 len=23 out="file://C:\u005cfile name.txt" shlwapi_hr=0x00000000 same=0
+canonA u=5 f=0x08000000 ok=1 err=0 len=32 out="file://C:\x5cdir\x5c..\x5cfile%20name.txt"
+canonW u=5 f=0x08000000 ok=1 err=0 len=32 out="file://C:\u005cdir\u005c..\u005cfile%20name.txt" shlwapi_hr=0x00000000 same=0
+canonA u=5 f=0x04000000 ok=1 err=0 len=25 out="file://C:\x5cfile%20name.txt"
+canonW u=5 f=0x04000000 ok=1 err=0 len=25 out="file://C:\u005cfile%20name.txt" shlwapi_hr=0x00000000 same=0
+canonA u=5 f=0x02000000 ok=1 err=0 len=25 out="file://C:\x5cfile%20name.txt"
+canonW u=5 f=0x02000000 ok=1 err=0 len=25 out="file://C:\u005cfile%20name.txt" shlwapi_hr=0x00000000 same=0
+canonA u=5 f=0x00001000 ok=1 err=0 len=25 out="file://C:\x5cfile%20name.txt"
+canonW u=5 f=0x00001000 ok=1 err=0 len=25 out="file://C:\u005cfile%20name.txt" shlwapi_hr=0x00000000 same=0
+canonA u=5 f=0x30000000 ok=1 err=0 len=23 out="file://C:\x5cfile name.txt"
+canonW u=5 f=0x30000000 ok=1 err=0 len=23 out="file://C:\u005cfile name.txt" shlwapi_hr=0x00000000 same=0
+canonA u=5 f=0x80000000 ok=1 err=0 len=25 out="file://C:\x5cfile%20name.txt"
+canonW u=5 f=0x80000000 ok=1 err=0 len=25 out="file://C:\u005cfile%20name.txt" shlwapi_hr=0x00000000 same=1
+canonA u=5 f=0x40000000 ok=1 err=0 len=25 out="file://C:\x5cfile%20name.txt"
+canonW u=5 f=0x40000000 ok=1 err=0 len=25 out="file://C:\u005cfile%20name.txt" shlwapi_hr=0x00000000 same=0
+canonA u=5 f=0x00000001 ok=1 err=0 len=25 out="file://C:\x5cfile%20name.txt"
+canonW u=5 f=0x00000001 ok=1 err=0 len=25 out="file://C:\u005cfile%20name.txt" shlwapi_hr=0x00000000 same=0
+canonA u=5 f=0x18000000 ok=1 err=0 len=32 out="file://C:\x5cdir\x5c..\x5cfile%20name.txt"
+canonW u=5 f=0x18000000 ok=1 err=0 len=32 out="file://C:\u005cdir\u005c..\u005cfile%20name.txt" shlwapi_hr=0x00000000 same=0
+canonA u=5 f=0x12000000 ok=1 err=0 len=25 out="file://C:\x5cfile%20name.txt"
+canonW u=5 f=0x12000000 ok=1 err=0 len=25 out="file://C:\u005cfile%20name.txt" shlwapi_hr=0x00000000 same=0
+canonA u=5 f=0x20001000 ok=1 err=0 len=23 out="file://C:\x5cfile name.txt"
+canonW u=5 f=0x20001000 ok=1 err=0 len=23 out="file://C:\u005cfile name.txt" shlwapi_hr=0x00000000 same=0
+canonA u=6 f=0x00000000 ok=1 err=0 len=18 out="file://C:\x5cfile.txt"
+canonW u=6 f=0x00000000 ok=1 err=0 len=18 out="file://C:\u005cfile.txt" shlwapi_hr=0x00000000 same=0
+canonA u=6 f=0x10000000 ok=1 err=0 len=18 out="file://C:\x5cfile.txt"
+canonW u=6 f=0x10000000 ok=1 err=0 len=18 out="file://C:\u005cfile.txt" shlwapi_hr=0x00000000 same=0
+canonA u=6 f=0x20000000 ok=1 err=0 len=18 out="file://C:\x5cfile.txt"
+canonW u=6 f=0x20000000 ok=1 err=0 len=18 out="file://C:\u005cfile.txt" shlwapi_hr=0x00000000 same=0
+canonA u=6 f=0x08000000 ok=1 err=0 len=25 out="file://C:\x5cdir\x5c..\x5cfile.txt"
+canonW u=6 f=0x08000000 ok=1 err=0 len=25 out="file://C:\u005cdir\u005c..\u005cfile.txt" shlwapi_hr=0x00000000 same=0
+canonA u=6 f=0x04000000 ok=1 err=0 len=18 out="file://C:\x5cfile.txt"
+canonW u=6 f=0x04000000 ok=1 err=0 len=18 out="file://C:\u005cfile.txt" shlwapi_hr=0x00000000 same=0
+canonA u=6 f=0x02000000 ok=1 err=0 len=18 out="file://C:\x5cfile.txt"
+canonW u=6 f=0x02000000 ok=1 err=0 len=18 out="file://C:\u005cfile.txt" shlwapi_hr=0x00000000 same=0
+canonA u=6 f=0x00001000 ok=1 err=0 len=18 out="file://C:\x5cfile.txt"
+canonW u=6 f=0x00001000 ok=1 err=0 len=18 out="file://C:\u005cfile.txt" shlwapi_hr=0x00000000 same=0
+canonA u=6 f=0x30000000 ok=1 err=0 len=18 out="file://C:\x5cfile.txt"
+canonW u=6 f=0x30000000 ok=1 err=0 len=18 out="file://C:\u005cfile.txt" shlwapi_hr=0x00000000 same=0
+canonA u=6 f=0x80000000 ok=1 err=0 len=18 out="file://C:\x5cfile.txt"
+canonW u=6 f=0x80000000 ok=1 err=0 len=18 out="file://C:\u005cfile.txt" shlwapi_hr=0x00000000 same=1
+canonA u=6 f=0x40000000 ok=1 err=0 len=18 out="file://C:\x5cfile.txt"
+canonW u=6 f=0x40000000 ok=1 err=0 len=18 out="file://C:\u005cfile.txt" shlwapi_hr=0x00000000 same=0
+canonA u=6 f=0x00000001 ok=1 err=0 len=18 out="file://C:\x5cfile.txt"
+canonW u=6 f=0x00000001 ok=1 err=0 len=18 out="file://C:\u005cfile.txt" shlwapi_hr=0x00000000 same=0
+canonA u=6 f=0x18000000 ok=1 err=0 len=25 out="file://C:\x5cdir\x5c..\x5cfile.txt"
+canonW u=6 f=0x18000000 ok=1 err=0 len=25 out="file://C:\u005cdir\u005c..\u005cfile.txt" shlwapi_hr=0x00000000 same=0
+canonA u=6 f=0x12000000 ok=1 err=0 len=18 out="file://C:\x5cfile.txt"
+canonW u=6 f=0x12000000 ok=1 err=0 len=18 out="file://C:\u005cfile.txt" shlwapi_hr=0x00000000 same=0
+canonA u=6 f=0x20001000 ok=1 err=0 len=18 out="file://C:\x5cfile.txt"
+canonW u=6 f=0x20001000 ok=1 err=0 len=18 out="file://C:\u005cfile.txt" shlwapi_hr=0x00000000 same=0
+canonA u=7 f=0x00000000 ok=1 err=0 len=17 out="http://host/%zz%4"
+canonW u=7 f=0x00000000 ok=1 err=0 len=17 out="http://host/%zz%4" shlwapi_hr=0x00000000 same=1
+canonA u=7 f=0x10000000 ok=1 err=0 len=15 out="http://host/%zz"
+canonW u=7 f=0x10000000 ok=1 err=0 len=15 out="http://host/%zz" shlwapi_hr=0x00000000 same=1
+canonA u=7 f=0x20000000 ok=1 err=0 len=17 out="http://host/%zz%4"
+canonW u=7 f=0x20000000 ok=1 err=0 len=17 out="http://host/%zz%4" shlwapi_hr=0x00000000 same=1
+canonA u=7 f=0x08000000 ok=1 err=0 len=17 out="http://host/%zz%4"
+canonW u=7 f=0x08000000 ok=1 err=0 len=17 out="http://host/%zz%4" shlwapi_hr=0x00000000 same=1
+canonA u=7 f=0x04000000 ok=1 err=0 len=17 out="http://host/%zz%4"
+canonW u=7 f=0x04000000 ok=1 err=0 len=17 out="http://host/%zz%4" shlwapi_hr=0x00000000 same=1
+canonA u=7 f=0x02000000 ok=1 err=0 len=17 out="http://host/%zz%4"
+canonW u=7 f=0x02000000 ok=1 err=0 len=17 out="http://host/%zz%4" shlwapi_hr=0x00000000 same=1
+canonA u=7 f=0x00001000 ok=1 err=0 len=21 out="http://host/%25zz%254"
+canonW u=7 f=0x00001000 ok=1 err=0 len=21 out="http://host/%25zz%254" shlwapi_hr=0x00000000 same=1
+canonA u=7 f=0x30000000 ok=1 err=0 len=15 out="http://host/%zz"
+canonW u=7 f=0x30000000 ok=1 err=0 len=15 out="http://host/%zz" shlwapi_hr=0x00000000 same=1
+canonA u=7 f=0x80000000 ok=1 err=0 len=17 out="http://host/%zz%4"
+canonW u=7 f=0x80000000 ok=1 err=0 len=17 out="http://host/%zz%4" shlwapi_hr=0x00000000 same=1
+canonA u=7 f=0x40000000 ok=1 err=0 len=17 out="http://host/%zz%4"
+canonW u=7 f=0x40000000 ok=1 err=0 len=17 out="http://host/%zz%4" shlwapi_hr=0x00000000 same=1
+canonA u=7 f=0x00000001 ok=1 err=0 len=17 out="http://host/%zz%4"
+canonW u=7 f=0x00000001 ok=1 err=0 len=17 out="http://host/%zz%4" shlwapi_hr=0x00000000 same=1
+canonA u=7 f=0x18000000 ok=1 err=0 len=15 out="http://host/%zz"
+canonW u=7 f=0x18000000 ok=1 err=0 len=15 out="http://host/%zz" shlwapi_hr=0x00000000 same=1
+canonA u=7 f=0x12000000 ok=1 err=0 len=15 out="http://host/%zz"
+canonW u=7 f=0x12000000 ok=1 err=0 len=15 out="http://host/%zz" shlwapi_hr=0x00000000 same=1
+canonA u=7 f=0x20001000 ok=1 err=0 len=17 out="http://host/%zz%4"
+canonW u=7 f=0x20001000 ok=1 err=0 len=17 out="http://host/%zz%4" shlwapi_hr=0x00000000 same=1
+canonA u=8 f=0x00000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f"
+canonW u=8 f=0x00000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f" shlwapi_hr=0x00000000 same=1
+canonA u=8 f=0x10000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f"
+canonW u=8 f=0x10000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f" shlwapi_hr=0x00000000 same=1
+canonA u=8 f=0x20000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f"
+canonW u=8 f=0x20000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f" shlwapi_hr=0x00000000 same=1
+canonA u=8 f=0x08000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f"
+canonW u=8 f=0x08000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f" shlwapi_hr=0x00000000 same=1
+canonA u=8 f=0x04000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f"
+canonW u=8 f=0x04000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f" shlwapi_hr=0x00000000 same=1
+canonA u=8 f=0x02000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f"
+canonW u=8 f=0x02000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f" shlwapi_hr=0x00000000 same=1
+canonA u=8 f=0x00001000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f"
+canonW u=8 f=0x00001000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f" shlwapi_hr=0x00000000 same=1
+canonA u=8 f=0x30000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f"
+canonW u=8 f=0x30000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f" shlwapi_hr=0x00000000 same=1
+canonA u=8 f=0x80000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f"
+canonW u=8 f=0x80000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f" shlwapi_hr=0x00000000 same=1
+canonA u=8 f=0x40000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f"
+canonW u=8 f=0x40000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f" shlwapi_hr=0x00000000 same=1
+canonA u=8 f=0x00000001 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f"
+canonW u=8 f=0x00000001 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f" shlwapi_hr=0x00000000 same=1
+canonA u=8 f=0x18000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f"
+canonW u=8 f=0x18000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f" shlwapi_hr=0x00000000 same=1
+canonA u=8 f=0x12000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f"
+canonW u=8 f=0x12000000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f" shlwapi_hr=0x00000000 same=1
+canonA u=8 f=0x20001000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f"
+canonW u=8 f=0x20001000 ok=1 err=0 len=25 out="http://user:pw@host/p?q#f" shlwapi_hr=0x00000000 same=1
+canonA u=9 f=0x00000000 ok=1 err=0 len=18 out="mailto:a%20b@c.com"
+canonW u=9 f=0x00000000 ok=1 err=0 len=18 out="mailto:a%20b@c.com" shlwapi_hr=0x00000000 same=1
+canonA u=9 f=0x10000000 ok=1 err=0 len=18 out="mailto:a%20b@c.com"
+canonW u=9 f=0x10000000 ok=1 err=0 len=18 out="mailto:a%20b@c.com" shlwapi_hr=0x00000000 same=1
+canonA u=9 f=0x20000000 ok=1 err=0 len=16 out="mailto:a b@c.com"
+canonW u=9 f=0x20000000 ok=1 err=0 len=16 out="mailto:a b@c.com" shlwapi_hr=0x00000000 same=1
+canonA u=9 f=0x08000000 ok=1 err=0 len=18 out="mailto:a%20b@c.com"
+canonW u=9 f=0x08000000 ok=1 err=0 len=18 out="mailto:a%20b@c.com" shlwapi_hr=0x00000000 same=1
+canonA u=9 f=0x04000000 ok=1 err=0 len=16 out="mailto:a b@c.com"
+canonW u=9 f=0x04000000 ok=1 err=0 len=16 out="mailto:a b@c.com" shlwapi_hr=0x00000000 same=1
+canonA u=9 f=0x02000000 ok=1 err=0 len=18 out="mailto:a%20b@c.com"
+canonW u=9 f=0x02000000 ok=1 err=0 len=18 out="mailto:a%20b@c.com" shlwapi_hr=0x00000000 same=1
+canonA u=9 f=0x00001000 ok=1 err=0 len=18 out="mailto:a%20b@c.com"
+canonW u=9 f=0x00001000 ok=1 err=0 len=18 out="mailto:a%20b@c.com" shlwapi_hr=0x00000000 same=1
+canonA u=9 f=0x30000000 ok=1 err=0 len=16 out="mailto:a b@c.com"
+canonW u=9 f=0x30000000 ok=1 err=0 len=16 out="mailto:a b@c.com" shlwapi_hr=0x00000000 same=1
+canonA u=9 f=0x80000000 ok=1 err=0 len=18 out="mailto:a%20b@c.com"
+canonW u=9 f=0x80000000 ok=1 err=0 len=18 out="mailto:a%20b@c.com" shlwapi_hr=0x00000000 same=1
+canonA u=9 f=0x40000000 ok=1 err=0 len=18 out="mailto:a%20b@c.com"
+canonW u=9 f=0x40000000 ok=1 err=0 len=18 out="mailto:a%20b@c.com" shlwapi_hr=0x00000000 same=1
+canonA u=9 f=0x00000001 ok=1 err=0 len=18 out="mailto:a%20b@c.com"
+canonW u=9 f=0x00000001 ok=1 err=0 len=18 out="mailto:a%20b@c.com" shlwapi_hr=0x00000000 same=1
+canonA u=9 f=0x18000000 ok=1 err=0 len=18 out="mailto:a%20b@c.com"
+canonW u=9 f=0x18000000 ok=1 err=0 len=18 out="mailto:a%20b@c.com" shlwapi_hr=0x00000000 same=1
+canonA u=9 f=0x12000000 ok=1 err=0 len=18 out="mailto:a%20b@c.com"
+canonW u=9 f=0x12000000 ok=1 err=0 len=18 out="mailto:a%20b@c.com" shlwapi_hr=0x00000000 same=1
+canonA u=9 f=0x20001000 ok=1 err=0 len=16 out="mailto:a b@c.com"
+canonW u=9 f=0x20001000 ok=1 err=0 len=16 out="mailto:a b@c.com" shlwapi_hr=0x00000000 same=1
+canonA u=10 f=0x00000000 ok=1 err=0 len=20 out="relative/path%20name"
+canonW u=10 f=0x00000000 ok=1 err=0 len=20 out="relative/path%20name" shlwapi_hr=0x00000000 same=1
+canonA u=10 f=0x10000000 ok=1 err=0 len=20 out="relative/path%20name"
+canonW u=10 f=0x10000000 ok=1 err=0 len=20 out="relative/path%20name" shlwapi_hr=0x00000000 same=1
+canonA u=10 f=0x20000000 ok=1 err=0 len=18 out="relative/path name"
+canonW u=10 f=0x20000000 ok=1 err=0 len=18 out="relative/path name" shlwapi_hr=0x00000000 same=1
+canonA u=10 f=0x08000000 ok=1 err=0 len=20 out="relative/path%20name"
+canonW u=10 f=0x08000000 ok=1 err=0 len=20 out="relative/path%20name" shlwapi_hr=0x00000000 same=1
+canonA u=10 f=0x04000000 ok=1 err=0 len=20 out="relative/path%20name"
+canonW u=10 f=0x04000000 ok=1 err=0 len=20 out="relative/path%20name" shlwapi_hr=0x00000000 same=1
+canonA u=10 f=0x02000000 ok=1 err=0 len=20 out="relative/path%20name"
+canonW u=10 f=0x02000000 ok=1 err=0 len=20 out="relative/path%20name" shlwapi_hr=0x00000000 same=1
+canonA u=10 f=0x00001000 ok=1 err=0 len=20 out="relative/path%20name"
+canonW u=10 f=0x00001000 ok=1 err=0 len=20 out="relative/path%20name" shlwapi_hr=0x00000000 same=1
+canonA u=10 f=0x30000000 ok=1 err=0 len=18 out="relative/path name"
+canonW u=10 f=0x30000000 ok=1 err=0 len=18 out="relative/path name" shlwapi_hr=0x00000000 same=1
+canonA u=10 f=0x80000000 ok=1 err=0 len=20 out="relative/path%20name"
+canonW u=10 f=0x80000000 ok=1 err=0 len=20 out="relative/path%20name" shlwapi_hr=0x00000000 same=1
+canonA u=10 f=0x40000000 ok=1 err=0 len=20 out="relative/path%20name"
+canonW u=10 f=0x40000000 ok=1 err=0 len=20 out="relative/path%20name" shlwapi_hr=0x00000000 same=1
+canonA u=10 f=0x00000001 ok=1 err=0 len=20 out="relative/path%20name"
+canonW u=10 f=0x00000001 ok=1 err=0 len=20 out="relative/path%20name" shlwapi_hr=0x00000000 same=1
+canonA u=10 f=0x18000000 ok=1 err=0 len=20 out="relative/path%20name"
+canonW u=10 f=0x18000000 ok=1 err=0 len=20 out="relative/path%20name" shlwapi_hr=0x00000000 same=1
+canonA u=10 f=0x12000000 ok=1 err=0 len=20 out="relative/path%20name"
+canonW u=10 f=0x12000000 ok=1 err=0 len=20 out="relative/path%20name" shlwapi_hr=0x00000000 same=1
+canonA u=10 f=0x20001000 ok=1 err=0 len=18 out="relative/path name"
+canonW u=10 f=0x20001000 ok=1 err=0 len=18 out="relative/path name" shlwapi_hr=0x00000000 same=1
+canonA u=11 f=0x00000000 ok=1 err=0 len=0 out=""
+canonW u=11 f=0x00000000 ok=1 err=0 len=0 out="" shlwapi_hr=0x00000000 same=1
+canonA u=11 f=0x10000000 ok=1 err=0 len=0 out=""
+canonW u=11 f=0x10000000 ok=1 err=0 len=0 out="" shlwapi_hr=0x00000000 same=1
+canonA u=11 f=0x20000000 ok=1 err=0 len=0 out=""
+canonW u=11 f=0x20000000 ok=1 err=0 len=0 out="" shlwapi_hr=0x00000000 same=1
+canonA u=11 f=0x08000000 ok=1 err=0 len=0 out=""
+canonW u=11 f=0x08000000 ok=1 err=0 len=0 out="" shlwapi_hr=0x00000000 same=1
+canonA u=11 f=0x04000000 ok=1 err=0 len=0 out=""
+canonW u=11 f=0x04000000 ok=1 err=0 len=0 out="" shlwapi_hr=0x00000001 same=1
+canonA u=11 f=0x02000000 ok=1 err=0 len=0 out=""
+canonW u=11 f=0x02000000 ok=1 err=0 len=0 out="" shlwapi_hr=0x00000000 same=1
+canonA u=11 f=0x00001000 ok=1 err=0 len=0 out=""
+canonW u=11 f=0x00001000 ok=1 err=0 len=0 out="" shlwapi_hr=0x00000000 same=1
+canonA u=11 f=0x30000000 ok=1 err=0 len=0 out=""
+canonW u=11 f=0x30000000 ok=1 err=0 len=0 out="" shlwapi_hr=0x00000000 same=1
+canonA u=11 f=0x80000000 ok=1 err=0 len=0 out=""
+canonW u=11 f=0x80000000 ok=1 err=0 len=0 out="" shlwapi_hr=0x00000000 same=1
+canonA u=11 f=0x40000000 ok=1 err=0 len=0 out=""
+canonW u=11 f=0x40000000 ok=1 err=0 len=0 out="" shlwapi_hr=0x00000000 same=1
+canonA u=11 f=0x00000001 ok=1 err=0 len=0 out=""
+canonW u=11 f=0x00000001 ok=1 err=0 len=0 out="" shlwapi_hr=0x00000000 same=1
+canonA u=11 f=0x18000000 ok=1 err=0 len=0 out=""
+canonW u=11 f=0x18000000 ok=1 err=0 len=0 out="" shlwapi_hr=0x00000000 same=1
+canonA u=11 f=0x12000000 ok=1 err=0 len=0 out=""
+canonW u=11 f=0x12000000 ok=1 err=0 len=0 out="" shlwapi_hr=0x00000000 same=1
+canonA u=11 f=0x20001000 ok=1 err=0 len=0 out=""
+canonW u=11 f=0x20001000 ok=1 err=0 len=0 out="" shlwapi_hr=0x00000000 same=1
+canonA u=12 f=0x00000000 ok=1 err=0 len=22 out="http://host/a%20b%2520"
+canonW u=12 f=0x00000000 ok=1 err=0 len=22 out="http://host/a%20b%2520" shlwapi_hr=0x00000000 same=1
+canonA u=12 f=0x10000000 ok=1 err=0 len=20 out="http://host/a%20b%20"
+canonW u=12 f=0x10000000 ok=1 err=0 len=20 out="http://host/a%20b%20" shlwapi_hr=0x00000000 same=1
+canonA u=12 f=0x20000000 ok=1 err=0 len=22 out="http://host/a%20b%2520"
+canonW u=12 f=0x20000000 ok=1 err=0 len=22 out="http://host/a%20b%2520" shlwapi_hr=0x00000000 same=1
+canonA u=12 f=0x08000000 ok=1 err=0 len=22 out="http://host/a%20b%2520"
+canonW u=12 f=0x08000000 ok=1 err=0 len=22 out="http://host/a%20b%2520" shlwapi_hr=0x00000000 same=1
+canonA u=12 f=0x04000000 ok=1 err=0 len=22 out="http://host/a%20b%2520"
+canonW u=12 f=0x04000000 ok=1 err=0 len=22 out="http://host/a%20b%2520" shlwapi_hr=0x00000000 same=1
+canonA u=12 f=0x02000000 ok=1 err=0 len=22 out="http://host/a%20b%2520"
+canonW u=12 f=0x02000000 ok=1 err=0 len=22 out="http://host/a%20b%2520" shlwapi_hr=0x00000000 same=1
+canonA u=12 f=0x00001000 ok=1 err=0 len=26 out="http://host/a%2520b%252520"
+canonW u=12 f=0x00001000 ok=1 err=0 len=26 out="http://host/a%2520b%252520" shlwapi_hr=0x00000000 same=1
+canonA u=12 f=0x30000000 ok=1 err=0 len=18 out="http://host/a b%20"
+canonW u=12 f=0x30000000 ok=1 err=0 len=18 out="http://host/a b%20" shlwapi_hr=0x00000000 same=1
+canonA u=12 f=0x80000000 ok=1 err=0 len=22 out="http://host/a%20b%2520"
+canonW u=12 f=0x80000000 ok=1 err=0 len=22 out="http://host/a%20b%2520" shlwapi_hr=0x00000000 same=1
+canonA u=12 f=0x40000000 ok=1 err=0 len=22 out="http://host/a%20b%2520"
+canonW u=12 f=0x40000000 ok=1 err=0 len=22 out="http://host/a%20b%2520" shlwapi_hr=0x00000000 same=1
+canonA u=12 f=0x00000001 ok=1 err=0 len=22 out="http://host/a%20b%2520"
+canonW u=12 f=0x00000001 ok=1 err=0 len=22 out="http://host/a%20b%2520" shlwapi_hr=0x00000000 same=1
+canonA u=12 f=0x18000000 ok=1 err=0 len=20 out="http://host/a%20b%20"
+canonW u=12 f=0x18000000 ok=1 err=0 len=20 out="http://host/a%20b%20" shlwapi_hr=0x00000000 same=1
+canonA u=12 f=0x12000000 ok=1 err=0 len=20 out="http://host/a%20b%20"
+canonW u=12 f=0x12000000 ok=1 err=0 len=20 out="http://host/a%20b%20" shlwapi_hr=0x00000000 same=1
+canonA u=12 f=0x20001000 ok=1 err=0 len=22 out="http://host/a%20b%2520"
+canonW u=12 f=0x20001000 ok=1 err=0 len=22 out="http://host/a%20b%2520" shlwapi_hr=0x00000000 same=1
+canonA u=13 f=0x00000000 ok=1 err=0 len=37 out="http://host/%3C%3E%22%7B%7D%7C/%5E%60"
+canonW u=13 f=0x00000000 ok=1 err=0 len=37 out="http://host/%3C%3E%22%7B%7D%7C/%5E%60" shlwapi_hr=0x00000000 same=1
+canonA u=13 f=0x10000000 ok=1 err=0 len=37 out="http://host/%3C%3E%22%7B%7D%7C/%5E%60"
+canonW u=13 f=0x10000000 ok=1 err=0 len=37 out="http://host/%3C%3E%22%7B%7D%7C/%5E%60" shlwapi_hr=0x00000000 same=1
+canonA u=13 f=0x20000000 ok=1 err=0 len=21 out="http://host/<>\x22{}|/^`"
+canonW u=13 f=0x20000000 ok=1 err=0 len=21 out="http://host/<>\u0022{}|/^`" shlwapi_hr=0x00000000 same=1
+canonA u=13 f=0x08000000 ok=1 err=0 len=37 out="http://host/%3C%3E%22%7B%7D%7C/%5E%60"
+canonW u=13 f=0x08000000 ok=1 err=0 len=37 out="http://host/%3C%3E%22%7B%7D%7C/%5E%60" shlwapi_hr=0x00000000 same=1
+canonA u=13 f=0x04000000 ok=1 err=0 len=21 out="http://host/<>\x22{}|/^`"
+canonW u=13 f=0x04000000 ok=1 err=0 len=21 out="http://host/<>\u0022{}|/^`" shlwapi_hr=0x00000000 same=1
+canonA u=13 f=0x02000000 ok=1 err=0 len=37 out="http://host/%3C%3E%22%7B%7D%7C/%5E%60"
+canonW u=13 f=0x02000000 ok=1 err=0 len=37 out="http://host/%3C%3E%22%7B%7D%7C/%5E%60" shlwapi_hr=0x00000000 same=1
+canonA u=13 f=0x00001000 ok=1 err=0 len=37 out="http://host/%3C%3E%22%7B%7D%7C/%5E%60"
+canonW u=13 f=0x00001000 ok=1 err=0 len=37 out="http://host/%3C%3E%22%7B%7D%7C/%5E%60" shlwapi_hr=0x00000000 same=1
+canonA u=13 f=0x30000000 ok=1 err=0 len=21 out="http://host/<>\x22{}|/^`"
+canonW u=13 f=0x30000000 ok=1 err=0 len=21 out="http://host/<>\u0022{}|/^`" shlwapi_hr=0x00000000 same=1
+canonA u=13 f=0x80000000 ok=1 err=0 len=37 out="http://host/%3C%3E%22%7B%7D%7C/%5E%60"
+canonW u=13 f=0x80000000 ok=1 err=0 len=37 out="http://host/%3C%3E%22%7B%7D%7C/%5E%60" shlwapi_hr=0x00000000 same=1
+canonA u=13 f=0x40000000 ok=1 err=0 len=37 out="http://host/%3C%3E%22%7B%7D%7C/%5E%60"
+canonW u=13 f=0x40000000 ok=1 err=0 len=37 out="http://host/%3C%3E%22%7B%7D%7C/%5E%60" shlwapi_hr=0x00000000 same=1
+canonA u=13 f=0x00000001 ok=1 err=0 len=37 out="http://host/%3C%3E%22%7B%7D%7C/%5E%60"
+canonW u=13 f=0x00000001 ok=1 err=0 len=37 out="http://host/%3C%3E%22%7B%7D%7C/%5E%60" shlwapi_hr=0x00000000 same=1
+canonA u=13 f=0x18000000 ok=1 err=0 len=37 out="http://host/%3C%3E%22%7B%7D%7C/%5E%60"
+canonW u=13 f=0x18000000 ok=1 err=0 len=37 out="http://host/%3C%3E%22%7B%7D%7C/%5E%60" shlwapi_hr=0x00000000 same=1
+canonA u=13 f=0x12000000 ok=1 err=0 len=37 out="http://host/%3C%3E%22%7B%7D%7C/%5E%60"
+canonW u=13 f=0x12000000 ok=1 err=0 len=37 out="http://host/%3C%3E%22%7B%7D%7C/%5E%60" shlwapi_hr=0x00000000 same=1
+canonA u=13 f=0x20001000 ok=1 err=0 len=21 out="http://host/<>\x22{}|/^`"
+canonW u=13 f=0x20001000 ok=1 err=0 len=21 out="http://host/<>\u0022{}|/^`" shlwapi_hr=0x00000000 same=1
+canonA u=14 f=0x00000000 ok=1 err=0 len=23 out="http://host/Dir/%7Efile"
+canonW u=14 f=0x00000000 ok=1 err=0 len=23 out="http://host/Dir/%7Efile" shlwapi_hr=0x00000000 same=1
+canonA u=14 f=0x10000000 ok=1 err=0 len=21 out="http://host/Dir/~file"
+canonW u=14 f=0x10000000 ok=1 err=0 len=21 out="http://host/Dir/~file" shlwapi_hr=0x00000000 same=1
+canonA u=14 f=0x20000000 ok=1 err=0 len=23 out="http://host/Dir/%7Efile"
+canonW u=14 f=0x20000000 ok=1 err=0 len=23 out="http://host/Dir/%7Efile" shlwapi_hr=0x00000000 same=1
+canonA u=14 f=0x08000000 ok=1 err=0 len=32 out="http://host/Dir/./Sub/../%7Efile"
+canonW u=14 f=0x08000000 ok=1 err=0 len=32 out="http://host/Dir/./Sub/../%7Efile" shlwapi_hr=0x00000000 same=1
+canonA u=14 f=0x04000000 ok=1 err=0 len=23 out="http://host/Dir/%7Efile"
+canonW u=14 f=0x04000000 ok=1 err=0 len=23 out="http://host/Dir/%7Efile" shlwapi_hr=0x00000000 same=1
+canonA u=14 f=0x02000000 ok=1 err=0 len=23 out="http://host/Dir/%7Efile"
+canonW u=14 f=0x02000000 ok=1 err=0 len=23 out="http://host/Dir/%7Efile" shlwapi_hr=0x00000000 same=1
+canonA u=14 f=0x00001000 ok=1 err=0 len=25 out="http://host/Dir/%257Efile"
+canonW u=14 f=0x00001000 ok=1 err=0 len=25 out="http://host/Dir/%257Efile" shlwapi_hr=0x00000000 same=1
+canonA u=14 f=0x30000000 ok=1 err=0 len=21 out="http://host/Dir/~file"
+canonW u=14 f=0x30000000 ok=1 err=0 len=21 out="http://host/Dir/~file" shlwapi_hr=0x00000000 same=1
+canonA u=14 f=0x80000000 ok=1 err=0 len=23 out="http://host/Dir/%7Efile"
+canonW u=14 f=0x80000000 ok=1 err=0 len=23 out="http://host/Dir/%7Efile" shlwapi_hr=0x00000000 same=1
+canonA u=14 f=0x40000000 ok=1 err=0 len=23 out="http://host/Dir/%7Efile"
+canonW u=14 f=0x40000000 ok=1 err=0 len=23 out="http://host/Dir/%7Efile" shlwapi_hr=0x00000000 same=1
+canonA u=14 f=0x00000001 ok=1 err=0 len=23 out="http://host/Dir/%7Efile"
+canonW u=14 f=0x00000001 ok=1 err=0 len=23 out="http://host/Dir/%7Efile" shlwapi_hr=0x00000000 same=1
+canonA u=14 f=0x18000000 ok=1 err=0 len=30 out="http://host/Dir/./Sub/../~file"
+canonW u=14 f=0x18000000 ok=1 err=0 len=30 out="http://host/Dir/./Sub/../~file" shlwapi_hr=0x00000000 same=1
+canonA u=14 f=0x12000000 ok=1 err=0 len=21 out="http://host/Dir/~file"
+canonW u=14 f=0x12000000 ok=1 err=0 len=21 out="http://host/Dir/~file" shlwapi_hr=0x00000000 same=1
+canonA u=14 f=0x20001000 ok=1 err=0 len=23 out="http://host/Dir/%7Efile"
+canonW u=14 f=0x20001000 ok=1 err=0 len=23 out="http://host/Dir/%7Efile" shlwapi_hr=0x00000000 same=1
+canonA u=15 f=0x00000000 ok=1 err=0 len=25 out="http://host/a%20b?c d#e f"
+canonW u=15 f=0x00000000 ok=1 err=0 len=25 out="http://host/a%20b?c d#e f" shlwapi_hr=0x00000000 same=1
+canonA u=15 f=0x10000000 ok=1 err=0 len=25 out="http://host/a%20b?c d#e f"
+canonW u=15 f=0x10000000 ok=1 err=0 len=25 out="http://host/a%20b?c d#e f" shlwapi_hr=0x00000000 same=1
+canonA u=15 f=0x20000000 ok=1 err=0 len=23 out="http://host/a b?c d#e f"
+canonW u=15 f=0x20000000 ok=1 err=0 len=23 out="http://host/a b?c d#e f" shlwapi_hr=0x00000000 same=1
+canonA u=15 f=0x08000000 ok=1 err=0 len=25 out="http://host/a%20b?c d#e f"
+canonW u=15 f=0x08000000 ok=1 err=0 len=25 out="http://host/a%20b?c d#e f" shlwapi_hr=0x00000000 same=1
+canonA u=15 f=0x04000000 ok=1 err=0 len=29 out="http://host/a%20b?c%20d#e%20f"
+canonW u=15 f=0x04000000 ok=1 err=0 len=29 out="http://host/a%20b?c%20d#e%20f" shlwapi_hr=0x00000000 same=1
+canonA u=15 f=0x02000000 ok=1 err=0 len=25 out="http://host/a%20b?c d#e f"
+canonW u=15 f=0x02000000 ok=1 err=0 len=25 out="http://host/a%20b?c d#e f" shlwapi_hr=0x00000000 same=1
+canonA u=15 f=0x00001000 ok=1 err=0 len=25 out="http://host/a%20b?c d#e f"
+canonW u=15 f=0x00001000 ok=1 err=0 len=25 out="http://host/a%20b?c d#e f" shlwapi_hr=0x00000000 same=1
+canonA u=15 f=0x30000000 ok=1 err=0 len=23 out="http://host/a b?c d#e f"
+canonW u=15 f=0x30000000 ok=1 err=0 len=23 out="http://host/a b?c d#e f" shlwapi_hr=0x00000000 same=1
+canonA u=15 f=0x80000000 ok=1 err=0 len=25 out="http://host/a%20b?c d#e f"
+canonW u=15 f=0x80000000 ok=1 err=0 len=25 out="http://host/a%20b?c d#e f" shlwapi_hr=0x00000000 same=1
+canonA u=15 f=0x40000000 ok=1 err=0 len=25 out="http://host/a%20b?c d#e f"
+canonW u=15 f=0x40000000 ok=1 err=0 len=25 out="http://host/a%20b?c d#e f" shlwapi_hr=0x00000000 same=1
+canonA u=15 f=0x00000001 ok=1 err=0 len=25 out="http://host/a%20b?c d#e f"
+canonW u=15 f=0x00000001 ok=1 err=0 len=25 out="http://host/a%20b?c d#e f" shlwapi_hr=0x00000000 same=1
+canonA u=15 f=0x18000000 ok=1 err=0 len=25 out="http://host/a%20b?c d#e f"
+canonW u=15 f=0x18000000 ok=1 err=0 len=25 out="http://host/a%20b?c d#e f" shlwapi_hr=0x00000000 same=1
+canonA u=15 f=0x12000000 ok=1 err=0 len=25 out="http://host/a%20b?c d#e f"
+canonW u=15 f=0x12000000 ok=1 err=0 len=25 out="http://host/a%20b?c d#e f" shlwapi_hr=0x00000000 same=1
+canonA u=15 f=0x20001000 ok=1 err=0 len=23 out="http://host/a b?c d#e f"
+canonW u=15 f=0x20001000 ok=1 err=0 len=23 out="http://host/a b?c d#e f" shlwapi_hr=0x00000000 same=1
+canonA u=16 f=0x00000000 ok=1 err=0 len=12 out="ftp://host/c"
+canonW u=16 f=0x00000000 ok=1 err=0 len=12 out="ftp://host/c" shlwapi_hr=0x00000000 same=1
+canonA u=16 f=0x10000000 ok=1 err=0 len=12 out="ftp://host/c"
+canonW u=16 f=0x10000000 ok=1 err=0 len=12 out="ftp://host/c" shlwapi_hr=0x00000000 same=1
+canonA u=16 f=0x20000000 ok=1 err=0 len=12 out="ftp://host/c"
+canonW u=16 f=0x20000000 ok=1 err=0 len=12 out="ftp://host/c" shlwapi_hr=0x00000000 same=1
+canonA u=16 f=0x08000000 ok=1 err=0 len=21 out="ftp://host/a%20b/../c"
+canonW u=16 f=0x08000000 ok=1 err=0 len=21 out="ftp://host/a%20b/../c" shlwapi_hr=0x00000000 same=1
+canonA u=16 f=0x04000000 ok=1 err=0 len=12 out="ftp://host/c"
+canonW u=16 f=0x04000000 ok=1 err=0 len=12 out="ftp://host/c" shlwapi_hr=0x00000000 same=1
+canonA u=16 f=0x02000000 ok=1 err=0 len=12 out="ftp://host/c"
+canonW u=16 f=0x02000000 ok=1 err=0 len=12 out="ftp://host/c" shlwapi_hr=0x00000000 same=1
+canonA u=16 f=0x00001000 ok=1 err=0 len=12 out="ftp://host/c"
+canonW u=16 f=0x00001000 ok=1 err=0 len=12 out="ftp://host/c" shlwapi_hr=0x00000000 same=1
+canonA u=16 f=0x30000000 ok=1 err=0 len=12 out="ftp://host/c"
+canonW u=16 f=0x30000000 ok=1 err=0 len=12 out="ftp://host/c" shlwapi_hr=0x00000000 same=1
+canonA u=16 f=0x80000000 ok=1 err=0 len=12 out="ftp://host/c"
+canonW u=16 f=0x80000000 ok=1 err=0 len=12 out="ftp://host/c" shlwapi_hr=0x00000000 same=1
+canonA u=16 f=0x40000000 ok=1 err=0 len=12 out="ftp://host/c"
+canonW u=16 f=0x40000000 ok=1 err=0 len=12 out="ftp://host/c" shlwapi_hr=0x00000000 same=1
+canonA u=16 f=0x00000001 ok=1 err=0 len=12 out="ftp://host/c"
+canonW u=16 f=0x00000001 ok=1 err=0 len=12 out="ftp://host/c" shlwapi_hr=0x00000000 same=1
+canonA u=16 f=0x18000000 ok=1 err=0 len=21 out="ftp://host/a%20b/../c"
+canonW u=16 f=0x18000000 ok=1 err=0 len=21 out="ftp://host/a%20b/../c" shlwapi_hr=0x00000000 same=1
+canonA u=16 f=0x12000000 ok=1 err=0 len=12 out="ftp://host/c"
+canonW u=16 f=0x12000000 ok=1 err=0 len=12 out="ftp://host/c" shlwapi_hr=0x00000000 same=1
+canonA u=16 f=0x20001000 ok=1 err=0 len=12 out="ftp://host/c"
+canonW u=16 f=0x20001000 ok=1 err=0 len=12 out="ftp://host/c" shlwapi_hr=0x00000000 same=1
+canonA u=17 f=0x00000000 ok=1 err=0 len=11 out="about:blank"
+canonW u=17 f=0x00000000 ok=1 err=0 len=11 out="about:blank" shlwapi_hr=0x00000000 same=1
+canonA u=17 f=0x10000000 ok=1 err=0 len=11 out="about:blank"
+canonW u=17 f=0x10000000 ok=1 err=0 len=11 out="about:blank" shlwapi_hr=0x00000000 same=1
+canonA u=17 f=0x20000000 ok=1 err=0 len=11 out="about:blank"
+canonW u=17 f=0x20000000 ok=1 err=0 len=11 out="about:blank" shlwapi_hr=0x00000000 same=1
+canonA u=17 f=0x08000000 ok=1 err=0 len=11 out="about:blank"
+canonW u=17 f=0x08000000 ok=1 err=0 len=11 out="about:blank" shlwapi_hr=0x00000000 same=1
+canonA u=17 f=0x04000000 ok=1 err=0 len=11 out="about:blank"
+canonW u=17 f=0x04000000 ok=1 err=0 len=11 out="about:blank" shlwapi_hr=0x00000000 same=1
+canonA u=17 f=0x02000000 ok=1 err=0 len=11 out="about:blank"
+canonW u=17 f=0x02000000 ok=1 err=0 len=11 out="about:blank" shlwapi_hr=0x00000000 same=1
+canonA u=17 f=0x00001000 ok=1 err=0 len=11 out="about:blank"
+canonW u=17 f=0x00001000 ok=1 err=0 len=11 out="about:blank" shlwapi_hr=0x00000000 same=1
+canonA u=17 f=0x30000000 ok=1 err=0 len=11 out="about:blank"
+canonW u=17 f=0x30000000 ok=1 err=0 len=11 out="about:blank" shlwapi_hr=0x00000000 same=1
+canonA u=17 f=0x80000000 ok=1 err=0 len=11 out="about:blank"
+canonW u=17 f=0x80000000 ok=1 err=0 len=11 out="about:blank" shlwapi_hr=0x00000000 same=1
+canonA u=17 f=0x40000000 ok=1 err=0 len=11 out="about:blank"
+canonW u=17 f=0x40000000 ok=1 err=0 len=11 out="about:blank" shlwapi_hr=0x00000000 same=1
+canonA u=17 f=0x00000001 ok=1 err=0 len=11 out="about:blank"
+canonW u=17 f=0x00000001 ok=1 err=0 len=11 out="about:blank" shlwapi_hr=0x00000000 same=1
+canonA u=17 f=0x18000000 ok=1 err=0 len=11 out="about:blank"
+canonW u=17 f=0x18000000 ok=1 err=0 len=11 out="about:blank" shlwapi_hr=0x00000000 same=1
+canonA u=17 f=0x12000000 ok=1 err=0 len=11 out="about:blank"
+canonW u=17 f=0x12000000 ok=1 err=0 len=11 out="about:blank" shlwapi_hr=0x00000000 same=1
+canonA u=17 f=0x20001000 ok=1 err=0 len=11 out="about:blank"
+canonW u=17 f=0x20001000 ok=1 err=0 len=11 out="about:blank" shlwapi_hr=0x00000000 same=1
+canonA u=18 f=0x00000000 ok=1 err=0 len=12 out="http://host/"
+canonW u=18 f=0x00000000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=18 f=0x10000000 ok=1 err=0 len=12 out="http://host/"
+canonW u=18 f=0x10000000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=18 f=0x20000000 ok=1 err=0 len=12 out="http://host/"
+canonW u=18 f=0x20000000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=18 f=0x08000000 ok=1 err=0 len=12 out="http://host/"
+canonW u=18 f=0x08000000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=18 f=0x04000000 ok=1 err=0 len=12 out="http://host/"
+canonW u=18 f=0x04000000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=18 f=0x02000000 ok=1 err=0 len=12 out="http://host/"
+canonW u=18 f=0x02000000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=18 f=0x00001000 ok=1 err=0 len=12 out="http://host/"
+canonW u=18 f=0x00001000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=18 f=0x30000000 ok=1 err=0 len=12 out="http://host/"
+canonW u=18 f=0x30000000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=18 f=0x80000000 ok=1 err=0 len=12 out="http://host/"
+canonW u=18 f=0x80000000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=18 f=0x40000000 ok=1 err=0 len=12 out="http://host/"
+canonW u=18 f=0x40000000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=18 f=0x00000001 ok=1 err=0 len=12 out="http://host/"
+canonW u=18 f=0x00000001 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=18 f=0x18000000 ok=1 err=0 len=12 out="http://host/"
+canonW u=18 f=0x18000000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=18 f=0x12000000 ok=1 err=0 len=12 out="http://host/"
+canonW u=18 f=0x12000000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=18 f=0x20001000 ok=1 err=0 len=12 out="http://host/"
+canonW u=18 f=0x20001000 ok=1 err=0 len=12 out="http://host/" shlwapi_hr=0x00000000 same=1
+canonA u=19 f=0x00000000 ok=1 err=0 len=17 out="http://host/a//b/"
+canonW u=19 f=0x00000000 ok=1 err=0 len=17 out="http://host/a//b/" shlwapi_hr=0x00000000 same=1
+canonA u=19 f=0x10000000 ok=1 err=0 len=17 out="http://host/a//b/"
+canonW u=19 f=0x10000000 ok=1 err=0 len=17 out="http://host/a//b/" shlwapi_hr=0x00000000 same=1
+canonA u=19 f=0x20000000 ok=1 err=0 len=17 out="http://host/a//b/"
+canonW u=19 f=0x20000000 ok=1 err=0 len=17 out="http://host/a//b/" shlwapi_hr=0x00000000 same=1
+canonA u=19 f=0x08000000 ok=1 err=0 len=17 out="http://host/a//b/"
+canonW u=19 f=0x08000000 ok=1 err=0 len=17 out="http://host/a//b/" shlwapi_hr=0x00000000 same=1
+canonA u=19 f=0x04000000 ok=1 err=0 len=17 out="http://host/a//b/"
+canonW u=19 f=0x04000000 ok=1 err=0 len=17 out="http://host/a//b/" shlwapi_hr=0x00000000 same=1
+canonA u=19 f=0x02000000 ok=1 err=0 len=17 out="http://host/a//b/"
+canonW u=19 f=0x02000000 ok=1 err=0 len=17 out="http://host/a//b/" shlwapi_hr=0x00000000 same=1
+canonA u=19 f=0x00001000 ok=1 err=0 len=17 out="http://host/a//b/"
+canonW u=19 f=0x00001000 ok=1 err=0 len=17 out="http://host/a//b/" shlwapi_hr=0x00000000 same=1
+canonA u=19 f=0x30000000 ok=1 err=0 len=17 out="http://host/a//b/"
+canonW u=19 f=0x30000000 ok=1 err=0 len=17 out="http://host/a//b/" shlwapi_hr=0x00000000 same=1
+canonA u=19 f=0x80000000 ok=1 err=0 len=17 out="http://host/a//b/"
+canonW u=19 f=0x80000000 ok=1 err=0 len=17 out="http://host/a//b/" shlwapi_hr=0x00000000 same=1
+canonA u=19 f=0x40000000 ok=1 err=0 len=17 out="http://host/a//b/"
+canonW u=19 f=0x40000000 ok=1 err=0 len=17 out="http://host/a//b/" shlwapi_hr=0x00000000 same=1
+canonA u=19 f=0x00000001 ok=1 err=0 len=17 out="http://host/a//b/"
+canonW u=19 f=0x00000001 ok=1 err=0 len=17 out="http://host/a//b/" shlwapi_hr=0x00000000 same=1
+canonA u=19 f=0x18000000 ok=1 err=0 len=17 out="http://host/a//b/"
+canonW u=19 f=0x18000000 ok=1 err=0 len=17 out="http://host/a//b/" shlwapi_hr=0x00000000 same=1
+canonA u=19 f=0x12000000 ok=1 err=0 len=17 out="http://host/a//b/"
+canonW u=19 f=0x12000000 ok=1 err=0 len=17 out="http://host/a//b/" shlwapi_hr=0x00000000 same=1
+canonA u=19 f=0x20001000 ok=1 err=0 len=17 out="http://host/a//b/"
+canonW u=19 f=0x20001000 ok=1 err=0 len=17 out="http://host/a//b/" shlwapi_hr=0x00000000 same=1
+sizeA in=0 ok=0 err=87 len=0 byte0=0x5a byte16=0x5a byte17=0x5a
+sizeW in=0 ok=0 err=87 len=0 w0=0x5a5a w16=0x5a5a w17=0x5a5a
+sizeA in=1 ok=0 err=122 len=18 byte0=0x5a byte16=0x5a byte17=0x5a
+sizeW in=1 ok=0 err=122 len=18 w0=0x5a5a w16=0x5a5a w17=0x5a5a
+sizeA in=16 ok=0 err=122 len=18 byte0=0x5a byte16=0x5a byte17=0x5a
+sizeW in=16 ok=0 err=122 len=18 w0=0x5a5a w16=0x5a5a w17=0x5a5a
+sizeA in=17 ok=0 err=122 len=18 byte0=0x5a byte16=0x5a byte17=0x5a
+sizeW in=17 ok=0 err=122 len=18 w0=0x5a5a w16=0x5a5a w17=0x5a5a
+sizeA in=18 ok=1 err=0 len=17 byte0=0x68 byte16=0x62 byte17=0x00
+sizeW in=18 ok=1 err=0 len=17 w0=0x0068 w16=0x0062 w17=0x0000
+sizeA in=100 ok=1 err=0 len=17 byte0=0x68 byte16=0x62 byte17=0x00
+sizeW in=100 ok=1 err=0 len=17 w0=0x0068 w16=0x0062 w17=0x0000
+nullbufA ok=0 err=87 len=10
+nullbuf0A ok=0 err=87 len=0
+nulllenA ok=0 err=87
+nullurlA ok=0 err=87 len=16
+nullbufW ok=0 err=87 len=10
+nulllenW ok=0 err=87
+nullurlW ok=0 err=87 len=16
+respA fresh ok=1 gle=0 err=0 len=0 b0=0x00
+respA0 fresh ok=1 gle=0 err=0 len=0
+respW fresh ok=1 gle=0 err=0 len=0 w0=0x0000
+respW0 fresh ok=1 gle=0 err=0 len=0
+setcb null-handle ret=INVALID gle=12018
+setcb bogus-handle ret=INVALID gle=6
+setcb first ret=NULL gle=0
+setcb second ret=status_cb gle=0
+setcb clear ret=other_cb gle=0
+setcb clear-again ret=NULL gle=0
+setcb set-invalid ret=NULL gle=0
+setcb after-invalid ret=INVALID gle=0
+setcb closed-handle ret=INVALID gle=6
+setcb child-inherits ret=status_cb gle=0
+seq ansi-ctx
+  set prev_null=1
+  cbA h=session ctx=0x11 status=60 len=4 (new handle) h_is_new=0
+  connect returned created_is_connect=1
+  cbA h=connect ctx=0x22 status=60 len=4 (new handle) h_is_new=0
+  open returned created_is_request=1
+  cbA h=request ctx=0x22 status=80 len=0 info=null
+  cbA h=request ctx=0x22 status=10 len=10 bytes=127.0.0.1\x00
+  cbA h=request ctx=0x22 status=11 len=10 bytes=127.0.0.1\x00
+  cbA h=request ctx=0x22 status=20 len=10 bytes=127.0.0.1\x00
+  cbA h=request ctx=0x22 status=21 len=10 bytes=127.0.0.1\x00
+  cbA h=request ctx=0x22 status=30 len=0 info=null
+  cbA h=request ctx=0x22 status=31 len=4 dword=86
+  cbA h=request ctx=0x22 status=40 len=0 info=null
+  cbA h=request ctx=0x22 status=41 len=4 dword=62
+  cbA h=request ctx=0x22 status=50 len=0 info=null
+  cbA h=request ctx=0x22 status=51 len=0 info=null
+  send ok=1 err=0
+  read got=5
+  read done total=5
+  cbA h=request ctx=0x22 status=70 len=4 handle=request
+  closed request
+  cbA h=connect ctx=0x11 status=70 len=4 handle=connect
+  closed connect
+  closed session
+seq wide-ctx
+  set prev_null=1
+  cbW h=session ctx=0x11 status=60 len=4 (new handle) h_is_new=0
+  connect returned created_is_connect=1
+  cbW h=connect ctx=0x22 status=60 len=4 (new handle) h_is_new=0
+  open returned created_is_request=1
+  cbW h=request ctx=0x22 status=80 len=0 info=null
+  cbW h=request ctx=0x22 status=20 len=10 bytes=127.0.0.1\x00
+  cbW h=request ctx=0x22 status=21 len=10 bytes=127.0.0.1\x00
+  cbW h=request ctx=0x22 status=30 len=0 info=null
+  cbW h=request ctx=0x22 status=31 len=4 dword=86
+  cbW h=request ctx=0x22 status=40 len=0 info=null
+  cbW h=request ctx=0x22 status=41 len=4 dword=62
+  cbW h=request ctx=0x22 status=50 len=0 info=null
+  cbW h=request ctx=0x22 status=51 len=0 info=null
+  send ok=1 err=0
+  read got=5
+  read done total=5
+  cbW h=request ctx=0x22 status=70 len=4 handle=request
+  closed request
+  cbW h=connect ctx=0x11 status=70 len=4 handle=connect
+  closed connect
+  closed session
+seq ansi-ctx0
+  set prev_null=1
+  connect returned created_is_connect=0
+  open returned created_is_request=0
+  send ok=1 err=0
+  read got=5
+  read done total=5
+  closed request
+  closed connect
+  closed session
+seq ansi-reqctx-only
+  set prev_null=1
+  connect returned created_is_connect=0
+  cbA h=connect ctx=0x22 status=60 len=4 (new handle) h_is_new=0
+  open returned created_is_request=1
+  cbA h=request ctx=0x22 status=80 len=0 info=null
+  cbA h=request ctx=0x22 status=20 len=10 bytes=127.0.0.1\x00
+  cbA h=request ctx=0x22 status=21 len=10 bytes=127.0.0.1\x00
+  cbA h=request ctx=0x22 status=30 len=0 info=null
+  cbA h=request ctx=0x22 status=31 len=4 dword=86
+  cbA h=request ctx=0x22 status=40 len=0 info=null
+  cbA h=request ctx=0x22 status=41 len=4 dword=62
+  cbA h=request ctx=0x22 status=50 len=0 info=null
+  cbA h=request ctx=0x22 status=51 len=0 info=null
+  send ok=1 err=0
+  read got=5
+  read done total=5
+  cbA h=request ctx=0x22 status=70 len=4 handle=request
+  closed request
+  closed connect
+  closed session
+seq ansi-redirect
+  set prev_null=1
+  cbA h=session ctx=0x11 status=60 len=4 (new handle) h_is_new=0
+  connect returned created_is_connect=1
+  cbA h=connect ctx=0x22 status=60 len=4 (new handle) h_is_new=0
+  open returned created_is_request=1
+  cbA h=request ctx=0x22 status=80 len=0 info=null
+  cbA h=request ctx=0x22 status=20 len=10 bytes=127.0.0.1\x00
+  cbA h=request ctx=0x22 status=21 len=10 bytes=127.0.0.1\x00
+  cbA h=request ctx=0x22 status=30 len=0 info=null
+  cbA h=request ctx=0x22 status=31 len=4 dword=90
+  cbA h=request ctx=0x22 status=40 len=0 info=null
+  cbA h=request ctx=0x22 status=41 len=4 dword=78
+  cbA h=request ctx=0x22 status=50 len=0 info=null
+  cbA h=request ctx=0x22 status=51 len=0 info=null
+  cbA h=request ctx=0x22 status=110 len=29 bytes=http://127.0.0.1:49288/final\x00
+  cbA h=request ctx=0x22 status=80 len=0 info=null
+  cbA h=request ctx=0x22 status=20 len=10 bytes=127.0.0.1\x00
+  cbA h=request ctx=0x22 status=21 len=10 bytes=127.0.0.1\x00
+  cbA h=request ctx=0x22 status=30 len=0 info=null
+  cbA h=request ctx=0x22 status=31 len=4 dword=114
+  cbA h=request ctx=0x22 status=40 len=0 info=null
+  cbA h=request ctx=0x22 status=41 len=4 dword=62
+  cbA h=request ctx=0x22 status=50 len=0 info=null
+  cbA h=request ctx=0x22 status=51 len=0 info=null
+  send ok=1 err=0
+  read got=5
+  read done total=5
+  cbA h=request ctx=0x22 status=70 len=4 handle=request
+  closed request
+  cbA h=connect ctx=0x11 status=70 len=4 handle=connect
+  closed connect
+  closed session
+respA after-http ok=1 gle=0 err=0 len=0 b0=0x00
+respA0 after-http ok=1 gle=0 err=0 len=0
+respW after-http ok=1 gle=0 err=0 len=0 w0=0x0000
+respW0 after-http ok=1 gle=0 err=0 len=0
+query null-default opt=2 ok=1 gle=0 v=60000 len=4
+query session-default opt=2 ok=1 gle=0 v=60000 len=4
+set session opt=2 value=1234 len=4 ok=1 gle=0
+query session-after opt=2 ok=1 gle=0 v=1234 len=4
+query connect-inherited opt=2 ok=1 gle=0 v=1234 len=4
+query request-inherited opt=2 ok=1 gle=0 v=1234 len=4
+set request opt=2 value=777 len=4 ok=1 gle=0
+query request-after opt=2 ok=1 gle=0 v=777 len=4
+query connect-after-request-set opt=2 ok=1 gle=0 v=1234 len=4
+set session-later opt=2 value=999 len=4 ok=1 gle=0
+query connect-after-session-later opt=2 ok=1 gle=0 v=1234 len=4
+query request-after-session-later opt=2 ok=1 gle=0 v=777 len=4
+set len2 opt=2 value=5 len=2 ok=0 gle=12010
+set len8 opt=2 value=5 len=8 ok=0 gle=12010
+set nullbuf opt=2 ok=0 gle=87
+set zero opt=2 value=0 len=4 ok=1 gle=0
+query session-zero opt=2 ok=1 gle=0 v=999 len=4
+set max opt=2 value=4294967295 len=4 ok=1 gle=0
+query session-max opt=2 ok=1 gle=0 v=4294967295 len=4
+query small opt=2 ok=0 gle=122 len=4
+query nullbuf opt=2 ok=0 gle=122 len=4
+queryW opt=2 ok=1 gle=0 len=4 v=4294967295
+set null-handle opt=2 value=4321 len=4 ok=1 gle=0
+query null-after opt=2 ok=1 gle=0 v=4321 len=4
+query new-session-after-null-set opt=2 ok=1 gle=0 v=4321 len=4
+query null-default opt=3 ok=1 gle=0 v=5 len=4
+query session-default opt=3 ok=1 gle=0 v=5 len=4
+set session opt=3 value=1234 len=4 ok=1 gle=0
+query session-after opt=3 ok=1 gle=0 v=1234 len=4
+query connect-inherited opt=3 ok=1 gle=0 v=1234 len=4
+query request-inherited opt=3 ok=1 gle=0 v=1234 len=4
+set request opt=3 value=777 len=4 ok=1 gle=0
+query request-after opt=3 ok=1 gle=0 v=777 len=4
+query connect-after-request-set opt=3 ok=1 gle=0 v=1234 len=4
+set session-later opt=3 value=999 len=4 ok=1 gle=0
+query connect-after-session-later opt=3 ok=1 gle=0 v=1234 len=4
+query request-after-session-later opt=3 ok=1 gle=0 v=777 len=4
+set len2 opt=3 value=5 len=2 ok=0 gle=12010
+set len8 opt=3 value=5 len=8 ok=0 gle=12010
+set nullbuf opt=3 ok=0 gle=87
+set zero opt=3 value=0 len=4 ok=1 gle=0
+query session-zero opt=3 ok=1 gle=0 v=0 len=4
+set max opt=3 value=4294967295 len=4 ok=1 gle=0
+query session-max opt=3 ok=1 gle=0 v=4294967295 len=4
+query small opt=3 ok=0 gle=122 len=4
+query nullbuf opt=3 ok=0 gle=122 len=4
+queryW opt=3 ok=1 gle=0 len=4 v=4294967295
+set null-handle opt=3 value=4321 len=4 ok=1 gle=0
+query null-after opt=3 ok=1 gle=0 v=4321 len=4
+query new-session-after-null-set opt=3 ok=1 gle=0 v=4321 len=4
+query null-default opt=5 ok=1 gle=0 v=30000 len=4
+query session-default opt=5 ok=1 gle=0 v=30000 len=4
+set session opt=5 value=1234 len=4 ok=1 gle=0
+query session-after opt=5 ok=1 gle=0 v=1234 len=4
+query connect-inherited opt=5 ok=1 gle=0 v=1234 len=4
+query request-inherited opt=5 ok=1 gle=0 v=1234 len=4
+set request opt=5 value=777 len=4 ok=1 gle=0
+query request-after opt=5 ok=1 gle=0 v=777 len=4
+query connect-after-request-set opt=5 ok=1 gle=0 v=1234 len=4
+set session-later opt=5 value=999 len=4 ok=1 gle=0
+query connect-after-session-later opt=5 ok=1 gle=0 v=1234 len=4
+query request-after-session-later opt=5 ok=1 gle=0 v=777 len=4
+set len2 opt=5 value=5 len=2 ok=0 gle=12010
+set len8 opt=5 value=5 len=8 ok=0 gle=12010
+set nullbuf opt=5 ok=0 gle=87
+set zero opt=5 value=0 len=4 ok=1 gle=0
+query session-zero opt=5 ok=1 gle=0 v=0 len=4
+set max opt=5 value=4294967295 len=4 ok=1 gle=0
+query session-max opt=5 ok=1 gle=0 v=4294967295 len=4
+query small opt=5 ok=0 gle=122 len=4
+query nullbuf opt=5 ok=0 gle=122 len=4
+queryW opt=5 ok=1 gle=0 len=4 v=4294967295
+set null-handle opt=5 value=4321 len=4 ok=1 gle=0
+query null-after opt=5 ok=1 gle=0 v=4321 len=4
+query new-session-after-null-set opt=5 ok=1 gle=0 v=4321 len=4
+query null-default opt=6 ok=1 gle=0 v=30000 len=4
+query session-default opt=6 ok=1 gle=0 v=30000 len=4
+set session opt=6 value=1234 len=4 ok=1 gle=0
+query session-after opt=6 ok=1 gle=0 v=1234 len=4
+query connect-inherited opt=6 ok=1 gle=0 v=1234 len=4
+query request-inherited opt=6 ok=1 gle=0 v=1234 len=4
+set request opt=6 value=777 len=4 ok=1 gle=0
+query request-after opt=6 ok=1 gle=0 v=777 len=4
+query connect-after-request-set opt=6 ok=1 gle=0 v=1234 len=4
+set session-later opt=6 value=999 len=4 ok=1 gle=0
+query connect-after-session-later opt=6 ok=1 gle=0 v=1234 len=4
+query request-after-session-later opt=6 ok=1 gle=0 v=777 len=4
+set len2 opt=6 value=5 len=2 ok=0 gle=12010
+set len8 opt=6 value=5 len=8 ok=0 gle=12010
+set nullbuf opt=6 ok=0 gle=87
+set zero opt=6 value=0 len=4 ok=1 gle=0
+query session-zero opt=6 ok=1 gle=0 v=0 len=4
+set max opt=6 value=4294967295 len=4 ok=1 gle=0
+query session-max opt=6 ok=1 gle=0 v=4294967295 len=4
+query small opt=6 ok=0 gle=122 len=4
+query nullbuf opt=6 ok=0 gle=122 len=4
+queryW opt=6 ok=1 gle=0 len=4 v=4294967295
+set null-handle opt=6 value=4321 len=4 ok=1 gle=0
+query null-after opt=6 ok=1 gle=0 v=4321 len=4
+query new-session-after-null-set opt=6 ok=1 gle=0 v=4321 len=4
+query null-default opt=7 ok=1 gle=0 v=30000 len=4
+query session-default opt=7 ok=1 gle=0 v=30000 len=4
+set session opt=7 value=1234 len=4 ok=1 gle=0
+query session-after opt=7 ok=1 gle=0 v=1234 len=4
+query connect-inherited opt=7 ok=1 gle=0 v=1234 len=4
+query request-inherited opt=7 ok=1 gle=0 v=1234 len=4
+set request opt=7 value=777 len=4 ok=1 gle=0
+query request-after opt=7 ok=1 gle=0 v=777 len=4
+query connect-after-request-set opt=7 ok=1 gle=0 v=1234 len=4
+set session-later opt=7 value=999 len=4 ok=1 gle=0
+query connect-after-session-later opt=7 ok=1 gle=0 v=1234 len=4
+query request-after-session-later opt=7 ok=1 gle=0 v=777 len=4
+set len2 opt=7 value=5 len=2 ok=0 gle=12010
+set len8 opt=7 value=5 len=8 ok=0 gle=12010
+set nullbuf opt=7 ok=0 gle=87
+set zero opt=7 value=0 len=4 ok=1 gle=0
+query session-zero opt=7 ok=1 gle=0 v=0 len=4
+set max opt=7 value=4294967295 len=4 ok=1 gle=0
+query session-max opt=7 ok=1 gle=0 v=4294967295 len=4
+query small opt=7 ok=0 gle=122 len=4
+query nullbuf opt=7 ok=0 gle=122 len=4
+queryW opt=7 ok=1 gle=0 len=4 v=4294967295
+set null-handle opt=7 value=4321 len=4 ok=1 gle=0
+query null-after opt=7 ok=1 gle=0 v=4321 len=4
+query new-session-after-null-set opt=7 ok=1 gle=0 v=4321 len=4
+query null-default opt=8 ok=1 gle=0 v=30000 len=4
+query session-default opt=8 ok=1 gle=0 v=30000 len=4
+set session opt=8 value=1234 len=4 ok=1 gle=0
+query session-after opt=8 ok=1 gle=0 v=1234 len=4
+query connect-inherited opt=8 ok=1 gle=0 v=1234 len=4
+query request-inherited opt=8 ok=1 gle=0 v=1234 len=4
+set request opt=8 value=777 len=4 ok=1 gle=0
+query request-after opt=8 ok=1 gle=0 v=777 len=4
+query connect-after-request-set opt=8 ok=1 gle=0 v=1234 len=4
+set session-later opt=8 value=999 len=4 ok=1 gle=0
+query connect-after-session-later opt=8 ok=1 gle=0 v=1234 len=4
+query request-after-session-later opt=8 ok=1 gle=0 v=777 len=4
+set len2 opt=8 value=5 len=2 ok=0 gle=12010
+set len8 opt=8 value=5 len=8 ok=0 gle=12010
+set nullbuf opt=8 ok=0 gle=87
+set zero opt=8 value=0 len=4 ok=1 gle=0
+query session-zero opt=8 ok=1 gle=0 v=0 len=4
+set max opt=8 value=4294967295 len=4 ok=1 gle=0
+query session-max opt=8 ok=1 gle=0 v=4294967295 len=4
+query small opt=8 ok=0 gle=122 len=4
+query nullbuf opt=8 ok=0 gle=122 len=4
+queryW opt=8 ok=1 gle=0 len=4 v=4294967295
+set null-handle opt=8 value=4321 len=4 ok=1 gle=0
+query null-after opt=8 ok=1 gle=0 v=4321 len=4
+query new-session-after-null-set opt=8 ok=1 gle=0 v=4321 len=4
+rtimeout where=session timeout=700 ok=0 err=12002 elapsed_quarters=23 accepts=1
+rtimeout where=connect timeout=700 ok=0 err=12002 elapsed_quarters=23 accepts=1
+rtimeout where=request timeout=700 ok=0 err=12002 elapsed_quarters=23 accepts=1
+rtimeout where=request timeout=1500 ok=0 err=12002 elapsed_quarters=11 accepts=1
+# argv x
+seq openurl ctx=0x33
+  cbA h=other ctx=0x33 status=60 len=4 (new handle) h_is_new=0
+  cbA h=other(=created) ctx=0x33 status=80 len=0 info=null
+  cbA h=other(=created) ctx=0x33 status=10 len=10 bytes=127.0.0.1\x00
+  cbA h=other(=created) ctx=0x33 status=11 len=10 bytes=127.0.0.1\x00
+  cbA h=other(=created) ctx=0x33 status=20 len=10 bytes=127.0.0.1\x00
+  cbA h=other(=created) ctx=0x33 status=21 len=10 bytes=127.0.0.1\x00
+  cbA h=other(=created) ctx=0x33 status=30 len=0 info=null
+  cbA h=other(=created) ctx=0x33 status=31 len=4 dword=86
+  cbA h=other(=created) ctx=0x33 status=40 len=0 info=null
+  cbA h=other(=created) ctx=0x33 status=41 len=4 dword=62
+  cbA h=other(=created) ctx=0x33 status=50 len=0 info=null
+  cbA h=other(=created) ctx=0x33 status=51 len=0 info=null
+  openurl returned ok=1 created_is_request=1
+  read got=5
+  cbA h=request ctx=0x33 status=70 len=4 handle=request
+  closed request
+  closed session
+seq openurl ctx=0x0
+  openurl returned ok=1 created_is_request=0
+  read got=5
+  closed request
+  closed session
+rtimeout where=request timeout=3000 ok=0 err=12002 elapsed_quarters=5 accepts=1
+rtimeout where=request timeout=5000 ok=0 err=12002 elapsed_quarters=6 accepts=1
+rtimeout where=request timeout=6500 ok=0 err=12002 elapsed_quarters=5 accepts=1
+rtimeout where=request timeout=100 ok=0 err=12002 elapsed_quarters=160 accepts=1

@@ -29,7 +29,7 @@ void jit_lock_bt_family64(CpuState* cpu, GuestMemory* mem, u64 base_addr,
     const u8 mask = static_cast<u8>(1u << bit_in_byte);
     const bool is_write = op != LockBtOp::Bt;
     // The touched byte is base + (index >> 3), which for a large bit index is
-    // nowhere near base_addr — so this must be recorded against the computed
+    // nowhere near base_addr -- so this must be recorded against the computed
     // address, not the operand. Plain BT only reads and is left unrecorded.
     if (is_write) {
         write_watch::record_store(static_cast<GuestAddr>(addr), 1);

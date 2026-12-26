@@ -4,23 +4,28 @@
 
 #include "winapi/com/ole32/com_core.hpp"
 #include "winapi/com/ole32/task_memory.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "vitreo/case_fold.hpp"
+#include "vitreo/guid_text.hpp"
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <optional>
 #include <cstdio>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <vitreo/winapi/hresult.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline propsys {
 namespace {
 
-constexpr u32 S_OK = 0x00000000u;
-constexpr u32 E_INVALIDARG = 0x80070057u;
-constexpr u32 E_OUTOFMEMORY = 0x8007000Eu;
+using hresult::S_OK;
+using hresult::E_INVALIDARG;
+using hresult::E_OUTOFMEMORY;
 constexpr u32 DISP_E_TYPEMISMATCH = 0x80020005u;
 constexpr u32 STRSAFE_E_INSUFFICIENT_BUFFER = 0x8007007Au;
 constexpr u32 TYPE_E_ELEMENTNOTFOUND = 0x8002802Bu;
@@ -62,8 +67,6 @@ std::optional<std::string> ascii_name(std::u16string_view name) {
     }
     return out;
 }
-
-char ascii_lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
 
 int hex_digit(char16_t c) {
     if (c >= u'0' && c <= u'9') return c - u'0';
@@ -220,6 +223,77 @@ void impl_PSGetPropertyKeyFromName(Marshaler& m, ComCoreManager& com) {
     m.set_return(r.hr);
 }
 
+// HRESULT InitPropVariantFromStringVector(PCWSTR* prgsz, ULONG cElems,
+//                                         PROPVARIANT* ppropvar)
+// VT_VECTOR | VT_LPWSTR (0x101F): calpwstr.cElems at +8, pElems at +16 (x64)
+// / +12 (x86); the array and every string are CoTaskMemAlloc copies.
+// Measured (chrome_delayload_probe ipvsv*, x86 = x64): an empty string stays
+// an element; cElems 0 (prgsz NULL or not) is S_OK with an allocated, empty
+// array. A NULL element faults on Windows (not checked there); here a NULL or
+// unreadable element, a NULL prgsz with elements and a NULL ppropvar are
+// E_INVALIDARG. Allocation failure frees what was made and leaves VT_EMPTY.
+void impl_InitPropVariantFromStringVector(Marshaler& m, ComTaskMemoryManager& task_memory) {
+    constexpr u16 kVtVectorLpwstr = 0x101F;
+    const GuestAddr strings = m.arg_ptr(0);
+    const u32 count = static_cast<u32>(m.arg(1));
+    const GuestAddr out = m.arg_ptr(2);
+    const bool is64 = m.cpu_is_64bit();
+    const u32 ptr_size = is64 ? 8u : 4u;
+    if (out == 0 || (count != 0 && strings == 0)) {
+        m.set_return(E_INVALIDARG);
+        return;
+    }
+    // PropVariantInit: the 16 / 24 bytes zeroed before anything else.
+    for (u32 i = 0; i < (is64 ? 24u : 16u); i += 4) (void)m.write_u32(out + i, 0);
+
+    std::vector<std::u16string> values;
+    values.reserve(count);
+    for (u32 i = 0; i < count; ++i) {
+        const auto p = m.read_ptr(strings + static_cast<GuestAddr>(i) * ptr_size);
+        if (!p.is_ok() || p.value() == 0) {
+            m.set_return(E_INVALIDARG);
+            return;
+        }
+        std::u16string text;
+        for (GuestAddr a = static_cast<GuestAddr>(p.value());; a += 2) {
+            const auto c = m.read_u16(a);
+            if (!c.is_ok()) {
+                m.set_return(E_INVALIDARG);
+                return;
+            }
+            if (c.value() == 0) break;
+            text.push_back(static_cast<char16_t>(c.value()));
+        }
+        values.push_back(std::move(text));
+    }
+
+    const GuestAddr array = task_memory.allocate(static_cast<u64>(count) * ptr_size);
+    if (array == 0) {
+        m.set_return(E_OUTOFMEMORY);
+        return;
+    }
+    std::vector<GuestAddr> made;
+    for (const std::u16string& text : values) {
+        const GuestAddr copy = task_memory.allocate((text.size() + 1) * sizeof(u16));
+        if (copy == 0) {
+            for (GuestAddr g : made) task_memory.free(g);
+            task_memory.free(array);
+            m.set_return(E_OUTOFMEMORY);
+            return;
+        }
+        for (usize k = 0; k < text.size(); ++k)
+            (void)m.write_u16(copy + static_cast<GuestAddr>(k) * 2, static_cast<u16>(text[k]));
+        (void)m.write_u16(copy + static_cast<GuestAddr>(text.size()) * 2, 0);
+        (void)m.write_ptr(array + static_cast<GuestAddr>(made.size()) * ptr_size, copy);
+        made.push_back(copy);
+    }
+    (void)m.write_u16(out, kVtVectorLpwstr);
+    (void)m.write_u32(out + 8, count);
+    (void)m.write_ptr(out + (is64 ? 16u : 12u), array);
+    m.set_return(S_OK);
+}
+
+
 // HRESULT PSGetNameFromPropertyKey(REFPROPERTYKEY propkey, PWSTR* ppszCanonicalName)
 // Learn: S_OK, TYPE_E_ELEMENTNOTFOUND; the string is the caller's to
 // CoTaskMemFree. Measured: *ppszCanonicalName is set to NULL first (a NULL
@@ -348,20 +422,10 @@ void impl_PSStringFromPropertyKey(Marshaler& m) {
         return;
     }
 
-    std::array<char, 64> formatted{};
-    const int length = std::snprintf(
-        formatted.data(), formatted.size(),
-        "{%08X-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X} %u",
-        data1.value(), data2.value(), data3.value(),
-        data4[0], data4[1], data4[2], data4[3],
-        data4[4], data4[5], data4[6], data4[7], pid.value());
-    if (length < 0 || static_cast<usize>(length) >= formatted.size()) {
-        m.set_return(E_INVALIDARG);
-        return;
-    }
-
-    const std::string_view result(formatted.data(),
-                                  static_cast<usize>(length));
+    const Guid fmtid{data1.value(), data2.value(), data3.value(), data4};
+    std::string result = format_guid_text(fmtid, GuidTextForm::BracedUpper);
+    result += ' ';
+    result += std::to_string(pid.value());
     const u32 hr = write_bounded_ascii_as_utf16(m, output, cch, result);
     VITREO_TRACE(
         "[propsys] PSStringFromPropertyKey(key=0x%llx, cch=%u) "
@@ -421,6 +485,33 @@ void impl_PropVariantToString(Marshaler& m) {
     m.set_return(DISP_E_TYPEMISMATCH);
 }
 
+/// What the propsys exports reach. Both managers outlive the registry; the
+/// struct itself is owned by the entries (append_rows shared_ptr overload).
+struct PropsysCtx {
+    ComCoreManager& com;
+    ComTaskMemoryManager& task_memory;
+};
+
+void propsys_InitPropVariantFromStringVector(Marshaler& m, PropsysCtx& c) {
+    impl_InitPropVariantFromStringVector(m, c.task_memory);
+}
+
+void propsys_PSGetPropertyKeyFromName(Marshaler& m, PropsysCtx& c) {
+    impl_PSGetPropertyKeyFromName(m, c.com);
+}
+
+void propsys_PSGetNameFromPropertyKey(Marshaler& m, PropsysCtx& c) {
+    impl_PSGetNameFromPropertyKey(m, c.com, c.task_memory);
+}
+
+constexpr ExportRow<PropsysCtx> kPropsysExports[] = {
+    row<PropsysCtx, impl_PSStringFromPropertyKey>("PSStringFromPropertyKey", 0, 12),
+    row<PropsysCtx, impl_PropVariantToString>("PropVariantToString", 0, 12),
+    row<PropsysCtx, propsys_InitPropVariantFromStringVector>("InitPropVariantFromStringVector", 0, 12),
+    row<PropsysCtx, propsys_PSGetPropertyKeyFromName>("PSGetPropertyKeyFromName", 0, 8),
+    row<PropsysCtx, propsys_PSGetNameFromPropertyKey>("PSGetNameFromPropertyKey", 0, 8),
+};
+
 } // namespace
 
 PropertyKeyLookup property_key_from_name(std::u16string_view name) {
@@ -449,14 +540,8 @@ PropertyKeyLookup property_key_from_name(std::u16string_view name) {
         r.key = key_of(*hit);
         return r;
     }
-    std::string folded(wanted);
-    for (char& c : folded) c = ascii_lower(c);
     for (const auto& e : kPropkeyLegacyNames) {
-        std::string_view legacy(e.name);
-        if (legacy.size() != folded.size()) continue;
-        bool same = true;
-        for (usize i = 0; i < legacy.size() && same; ++i) same = ascii_lower(legacy[i]) == folded[i];
-        if (same) {
+        if (ascii_iequals(e.name, wanted)) {
             r.hr = S_OK;
             r.key = key_of(e);
             return r;
@@ -480,18 +565,9 @@ std::optional<PropertySchema> property_schema(const PropertyKey& key) {
 DllExports make_propsys_exports(ComCoreManager& com, ComTaskMemoryManager& task_memory) {
     DllExports exports;
     exports.entries.reserve(4);
-    exports.entries.push_back(
-        {"PSStringFromPropertyKey", 0, impl_PSStringFromPropertyKey, 12});
-    exports.entries.push_back(
-        {"PropVariantToString", 0, impl_PropVariantToString, 12});
-    exports.entries.push_back({"PSGetPropertyKeyFromName", 0,
-                               [&com](Marshaler& m) { impl_PSGetPropertyKeyFromName(m, com); }, 8});
-    exports.entries.push_back({"PSGetNameFromPropertyKey", 0,
-                               [&com, &task_memory](Marshaler& m) {
-                                   impl_PSGetNameFromPropertyKey(m, com, task_memory);
-                               },
-                               8});
+    append_rows(exports, kPropsysExports,
+                std::make_shared<PropsysCtx>(PropsysCtx{com, task_memory}));
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::propsys

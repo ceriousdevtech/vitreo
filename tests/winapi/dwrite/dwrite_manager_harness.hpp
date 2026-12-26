@@ -19,6 +19,7 @@
 #include "winapi/core/marshaler.hpp"
 #include "capsule/vfs/host_filesystem.hpp"
 #include "capsule/vfs/vfs.hpp"
+#include <vitreo/guid.hpp>
 
 #include <algorithm>
 #include <array>
@@ -37,12 +38,7 @@
 
 namespace vitreo::winapi::dwrite_test {
 
-struct Guid {
-    u32 data1;
-    u16 data2;
-    u16 data3;
-    u8 data4[8];
-};
+using Guid = vitreo::Guid;
 
 inline constexpr Guid IID_IDWRITE_FACTORY{
     0xB859EE5Au, 0xD838u, 0x4B5Bu, {0xA2, 0xE8, 0x1A, 0xDC, 0x7D, 0x93, 0xDB, 0x48}};
@@ -61,33 +57,39 @@ protected:
             reinterpret_cast<const Byte*>(&IID_IDWRITE_FACTORY), sizeof(IID_IDWRITE_FACTORY)).is_ok());
     }
 
-    GuestAddr create_factory() {
+    GuestAddr create_factory() { return create_factory(manager); }
+
+    GuestAddr create_factory(DWriteManager& target) {
         cpu.gpr.rcx = 0;
         cpu.gpr.rdx = IID_ADDRESS;
         cpu.gpr.r8 = OUTPUT_ADDRESS;
         Marshaler marshaler(memory);
         marshaler.attach_cpu(cpu);
-        manager.impl_DWriteCreateFactory(marshaler);
+        target.impl_DWriteCreateFactory(marshaler);
         EXPECT_EQ(cpu.gpr.rax, 0u);
         return memory.read_u64(OUTPUT_ADDRESS).value();
     }
 
-    GuestAddr create_font_face() {
-        const GuestAddr factory = create_factory();
+    GuestAddr create_font_face() { return create_font_face(manager); }
+
+    // Through @p target, which may be a second manager standing in for
+    // another process over the same capsule.
+    GuestAddr create_font_face(DWriteManager& target) {
+        const GuestAddr factory = create_factory(target);
         Marshaler marshaler(memory);
         marshaler.attach_cpu(cpu);
 
         cpu.gpr.rcx = factory;
         cpu.gpr.rdx = QUERY_OUTPUT_ADDRESS;
         cpu.gpr.r8 = 0;
-        manager.impl_GetSystemFontCollection(marshaler);
+        target.impl_GetSystemFontCollection(marshaler);
         const GuestAddr collection =
             memory.read_u64(QUERY_OUTPUT_ADDRESS).value_or(0);
 
         cpu.gpr.rcx = collection;
         cpu.gpr.rdx = 0;
         cpu.gpr.r8 = QUERY_OUTPUT_ADDRESS;
-        manager.impl_GetFontFamily(marshaler);
+        target.impl_GetFontFamily(marshaler);
         const GuestAddr family =
             memory.read_u64(QUERY_OUTPUT_ADDRESS).value_or(0);
 
@@ -97,13 +99,13 @@ protected:
         cpu.gpr.r9 = 0;
         EXPECT_TRUE(memory.write_u64(
             cpu.gpr.rsp + 0x28, QUERY_OUTPUT_ADDRESS).is_ok());
-        manager.impl_GetFirstMatchingFont(marshaler);
+        target.impl_GetFirstMatchingFont(marshaler);
         const GuestAddr font =
             memory.read_u64(QUERY_OUTPUT_ADDRESS).value_or(0);
 
         cpu.gpr.rcx = font;
         cpu.gpr.rdx = QUERY_OUTPUT_ADDRESS;
-        manager.impl_FontCreateFontFace(marshaler);
+        target.impl_FontCreateFontFace(marshaler);
         return memory.read_u64(QUERY_OUTPUT_ADDRESS).value_or(0);
     }
 
@@ -263,6 +265,26 @@ public:
             FACE_GET_DESIGN_GLYPH_METRICS_THUNK;
         thunks.face_get_gdi_compatible_glyph_metrics =
             FACE_GET_GDI_COMPATIBLE_GLYPH_METRICS_THUNK;
+        thunks.face_get_gdi_compatible_glyph_advances = FACE_GET_GDI_COMPATIBLE_GLYPH_ADVANCES_THUNK;
+        thunks.face_get_gdi_compatible_metrics = FACE_GET_GDI_COMPATIBLE_METRICS_THUNK;
+        thunks.face_get_gdi_compatible_metrics1 = FACE_GET_GDI_COMPATIBLE_METRICS1_THUNK;
+        thunks.font_get_informational_strings = FONT_GET_INFORMATIONAL_STRINGS_THUNK;
+        thunks.create_font_face = CREATE_FONT_FACE_THUNK;
+        thunks.face_get_font_axis_value_count = 0x70000A00 + 0 * 0x10;
+        thunks.face_get_font_axis_values = 0x70000A00 + 1 * 0x10;
+        thunks.face_has_variations = 0x70000A00 + 2 * 0x10;
+        thunks.face_get_font_resource = 0x70000A00 + 3 * 0x10;
+        thunks.resource_get_font_file = 0x70000A00 + 4 * 0x10;
+        thunks.resource_get_font_face_index = 0x70000A00 + 5 * 0x10;
+        thunks.resource_get_font_axis_count = 0x70000A00 + 6 * 0x10;
+        thunks.resource_get_default_font_axis_values = 0x70000A00 + 7 * 0x10;
+        thunks.resource_get_font_axis_ranges = 0x70000A00 + 8 * 0x10;
+        thunks.resource_get_font_axis_attributes = 0x70000A00 + 9 * 0x10;
+        thunks.resource_get_axis_names = 0x70000A00 + 10 * 0x10;
+        thunks.resource_get_axis_value_name_count = 0x70000A00 + 11 * 0x10;
+        thunks.resource_get_axis_value_names = 0x70000A00 + 12 * 0x10;
+        thunks.resource_create_font_face = 0x70000A00 + 13 * 0x10;
+
         thunks.face_get_glyph_indices = FACE_GET_GLYPH_INDICES_THUNK;
         thunks.face_try_get_font_table = FACE_TRY_GET_FONT_TABLE_THUNK;
         thunks.face_release_font_table = FACE_RELEASE_FONT_TABLE_THUNK;
@@ -424,6 +446,11 @@ public:
     static constexpr GuestAddr FONT_GET_FACE_NAMES_THUNK = 0x70000450;
     static constexpr GuestAddr FONT_GET_SIMULATIONS_THUNK = 0x700000F0;
     static constexpr GuestAddr FONT_GET_METRICS_THUNK = 0x70000200;
+    static constexpr GuestAddr FACE_GET_GDI_COMPATIBLE_GLYPH_ADVANCES_THUNK = 0x70000900;
+    static constexpr GuestAddr FACE_GET_GDI_COMPATIBLE_METRICS_THUNK = 0x70000910;
+    static constexpr GuestAddr FACE_GET_GDI_COMPATIBLE_METRICS1_THUNK = 0x70000920;
+    static constexpr GuestAddr FONT_GET_INFORMATIONAL_STRINGS_THUNK = 0x70000930;
+    static constexpr GuestAddr CREATE_FONT_FACE_THUNK = 0x70000940;
     static constexpr GuestAddr FONT_CREATE_FONT_FACE_THUNK = 0x70000210;
     static constexpr GuestAddr FACE_GET_TYPE_THUNK = 0x70000220;
     static constexpr GuestAddr FACE_GET_FILES_THUNK = 0x700003D0;

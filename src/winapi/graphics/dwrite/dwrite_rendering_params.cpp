@@ -5,7 +5,7 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/graphics/dwrite/font_backend.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -25,7 +25,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dwrite {
 namespace {
 
 void set_float_return(Marshaler& m, float value) {
@@ -76,7 +76,7 @@ void DWriteManager::impl_CreateRenderingParams(Marshaler& m) {
 
 void DWriteManager::impl_CreateMonitorRenderingParams(Marshaler& m) {
     const GuestAddr self = m.arg_ptr(0);
-    (void)m.arg(1); // HMONITOR — defaults match primary-monitor params.
+    (void)m.arg(1); // HMONITOR -- defaults match primary-monitor params.
     const GuestAddr params_out = m.arg_ptr(2);
     if (params_out == 0) {
         m.set_return(E_POINTER);
@@ -237,7 +237,7 @@ void DWriteManager::impl_CreateNumberSubstitution(Marshaler& m) {
     const GuestAddr self = m.arg_ptr(0);
     const u32 method = static_cast<u32>(m.arg(1));
     const GuestAddr locale_address = m.arg_ptr(2);
-    const bool ignore_user_override = m.arg(3) != 0;
+    const bool ignore_user_override = m.arg32(3) != 0;  // BOOL: the upper half is not the caller's
     const GuestAddr substitution_out = m.arg_ptr(4);
     if (substitution_out == 0) {
         m.set_return(E_POINTER);
@@ -283,4 +283,4 @@ void DWriteManager::impl_CreateNumberSubstitution(Marshaler& m) {
     m.set_return(S_OK);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dwrite

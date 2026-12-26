@@ -205,7 +205,7 @@ protected:
             if (name_ptr == 0) return hr::E_POINTER;
             const GuestAddr pmt = static_cast<GuestAddr>(arg(1));
             const MediaType given = read_media_type(m, pmt);
-            return load(m, read_wide(m, name_ptr), pmt != 0 ? &given : nullptr);
+            return load(m, guest_text::read_u16z(m.memory(), name_ptr, kDshowText).value_or(u""), pmt != 0 ? &given : nullptr);
         }
         if (slot == 4) {  // GetCurFile(LPOLESTR* ppszFileName, AM_MEDIA_TYPE* pmt)
             const GuestAddr out = static_cast<GuestAddr>(arg(0));

@@ -26,6 +26,14 @@ struct RuntimeContext;
     std::string_view current_directory,
     std::span<const std::string> private_assemblies = {});
 
+/// Map the CRT data block (crt_data.hpp) for an image of the given bitness
+/// and publish msvcrt.dll's / crtdll.dll's data exports (_iob, __argc,
+/// _tzname, _sys_errlist, ...) to the thunk registry. setup_imports calls it
+/// first; dump_thunks calls it to list the data exports.
+/// @return false when the block cannot be mapped.
+bool publish_crt_data_exports(RuntimeContext& ctx, GuestMemory& memory,
+                              bool is_64bit, std::string_view cmdline_utf8);
+
 /// Initialise CRT data block and resolve/patch all PE imports.
 ///
 /// Steps:

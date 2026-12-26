@@ -11,12 +11,13 @@
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "winapi/advapi32/security/security.hpp"
+#include "winapi/common/elevation.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/heap.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/heap/heap.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 
 #include <cstdlib>
 #include <cstring>
@@ -95,7 +96,10 @@ protected:
     VirtualMemoryManager vmm{memory};
     HeapManager heap_mgr{vmm, memory, handles};
     GlobalLocalManager local{heap_mgr};
-    SecurityStubs stubs{handles, &local};
+    // The advapi probes these tests replay were measured in an elevated
+    // session (ssh: every privilege held), so the harness token is elevated.
+    GuestElevationState session_elevation{true};
+    SecurityStubs stubs{handles, &local, &session_elevation};
     cpu::CpuState cpu;
     DllExports exports;
     bool is64 = true;

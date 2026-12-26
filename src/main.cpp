@@ -2,6 +2,7 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 // CLI entry point
 
+#include "core/cpu/jit/translation_image.hpp"
 #include "app/cli/parser/arg_parser.hpp"
 #include "app/cli/commands/command.hpp"
 #include "app/cli/commands/capsule.hpp"
@@ -9,6 +10,7 @@
 #include "app/cli/commands/process.hpp"
 #include "app/cli/commands/run.hpp"
 #include "runtime/diagnostics/hang_dump.hpp"
+#include <vitreo/diagnostics/hang_dump_sections.hpp>
 #include "windowing/messages/input_latency.hpp"
 #include "graphics/common/present_rate.hpp"
 #include <core/cpu/jit/jit_compiler.hpp>
@@ -17,13 +19,17 @@
 #include "core/cpu/jit/hot_block_dump.hpp"
 #include "core/cpu/jit/jit_symbol_map.hpp"
 #include "core/cpu/jit/ir/ir_frontend.hpp"
+#include <vitreo/hash.hpp>
 #include <vitreo/diagnostics.hpp>
 #include "core/memory/early_low_reservation.hpp"
+#include "core/base/runtime_shared_switches.hpp"
+#include "platform/macos/guest_app_bundle.hpp"
 #include "platform/macos/tcc_responsibility.hpp"
 #include <filesystem>
 #include <cstdio>
 #include <memory>
 #include <fstream>
+#include <iterator>
 #include <iomanip>
 #include <span>
 #include <sstream>
@@ -43,6 +49,7 @@
 #include <sys/ucontext.h>
 
 #include "core/cpu/jit/jit_crash_breadcrumbs.hpp"
+#include "core/base/status_log.hpp"
 
 static void crash_handler(int sig, siginfo_t* info, void* ucontext_raw) {
     // The JIT's compile-time tripwires fprintf then abort. abort raises
@@ -139,7 +146,7 @@ static void crash_handler(int sig, siginfo_t* info, void* ucontext_raw) {
 #endif
         // Resolve PC/LR to image+offset. Without this the addresses are
         // meaningless under ASLR, and backtrace() usually yields nothing here
-        // because a JIT frame breaks the frame-pointer chain — so these two
+        // because a JIT frame breaks the frame-pointer chain -- so these two
         // lines are often the only symbolizable evidence a crash leaves.
         // `atos -o <image> -l <base> <addr>` turns them into source lines.
 #if defined(__aarch64__)
@@ -171,10 +178,10 @@ static void crash_handler(int sig, siginfo_t* info, void* ucontext_raw) {
         }
         // Dump the host general-purpose registers for context.
 #if defined(__aarch64__)
-        for (int i = 0; i <= 20; i += 4) {
+        for (int i = 0; i <= 28; i += 4) {
             char rbuf[256];
             int rlen;
-            if (i + 3 <= 20) {
+            if (i + 3 <= 28) {
                 rlen = snprintf(rbuf, sizeof(rbuf),
                     "X%d=0x%llx X%d=0x%llx X%d=0x%llx X%d=0x%llx\n",
                     i, (unsigned long long)uc->uc_mcontext->__ss.__x[i],
@@ -187,6 +194,30 @@ static void crash_handler(int sig, siginfo_t* info, void* ucontext_raw) {
                     i, (unsigned long long)uc->uc_mcontext->__ss.__x[i]);
             }
             write(STDERR_FILENO, rbuf, static_cast<size_t>(rlen));
+        }
+        {
+            // A branch to a bad target from JIT code leaves the branch just
+            // before LR: the words there, and whether they are shared image
+            // code (translation_image.hpp), name the site that jumped.
+            char wbuf[256];
+            int wlen = snprintf(wbuf, sizeof(wbuf), "FP=0x%llx SP=0x%llx LR %s translation image\n",
+                                (unsigned long long)uc->uc_mcontext->__ss.__fp,
+                                (unsigned long long)uc->uc_mcontext->__ss.__sp,
+                                vitreo::cpu::jit::timage::code_in_any_image(reinterpret_cast<const void*>(lr))
+                                    ? "IN a" : "not in any");
+            write(STDERR_FILENO, wbuf, static_cast<size_t>(wlen));
+            if (lr != 0 && (lr & 3) == 0 && lr > 0x1000 && pc != lr) {
+                Dl_info lr_info;
+                const bool host_image = dladdr(reinterpret_cast<void*>(lr), &lr_info) != 0;
+                if (!host_image) {
+                    const auto* words = reinterpret_cast<const volatile unsigned int*>(lr - 32);
+                    wlen = snprintf(wbuf, sizeof(wbuf),
+                                    "LR-32..LR+8: %08x %08x %08x %08x %08x %08x %08x [%08x] %08x %08x\n",
+                                    words[0], words[1], words[2], words[3], words[4], words[5], words[6],
+                                    words[7], words[8], words[9]);
+                    write(STDERR_FILENO, wbuf, static_cast<size_t>(wlen));
+                }
+            }
         }
 #else
         {
@@ -315,30 +346,8 @@ static void maybe_redirect_per_pid_log() {
     if (fd != STDOUT_FILENO && fd != STDERR_FILENO) ::close(fd);
 }
 
-static std::string xml_escape(std::string_view text) {
-    std::string escaped;
-    escaped.reserve(text.size());
-    for (const char ch : text) {
-        switch (ch) {
-            case '&': escaped += "&amp;"; break;
-            case '<': escaped += "&lt;"; break;
-            case '>': escaped += "&gt;"; break;
-            case '"': escaped += "&quot;"; break;
-            case '\'': escaped += "&apos;"; break;
-            default: escaped.push_back(ch); break;
-        }
-    }
-    return escaped;
-}
-
 static uint64_t stable_name_hash(std::string_view name) {
-    uint64_t hash = 1469598103934665603ull;
-    for (const char raw_ch : name) {
-        const auto ch = static_cast<unsigned char>(raw_ch);
-        hash ^= ch;
-        hash *= 1099511628211ull;
-    }
-    return hash;
+    return vitreo::fnv1a64(name, vitreo::kFnv1a64TruncatedBasis);
 }
 
 static uint64_t stable_bundle_hash(
@@ -347,19 +356,11 @@ static uint64_t stable_bundle_hash(
     std::span<const vitreo::u8> icon_data) {
     uint64_t hash = stable_name_hash(identity_key);
     hash ^= 0;
-    hash *= 1099511628211ull;
-    for (const char raw_byte : app_name) {
-        const auto byte = static_cast<unsigned char>(raw_byte);
-        hash ^= byte;
-        hash *= 1099511628211ull;
-    }
+    hash *= vitreo::kFnv1a64Prime;
+    hash = vitreo::fnv1a64(app_name, hash);
     hash ^= 0;
-    hash *= 1099511628211ull;
-    for (const vitreo::u8 byte : icon_data) {
-        hash ^= byte;
-        hash *= 1099511628211ull;
-    }
-    return hash;
+    hash *= vitreo::kFnv1a64Prime;
+    return vitreo::fnv1a64_bytes(icon_data.data(), icon_data.size(), hash);
 }
 
 static std::string bundle_executable_name(std::string_view app_name) {
@@ -402,6 +403,7 @@ static std::filesystem::path prepare_guest_app_bundle(
     std::string_view identity_key,
     std::span<const vitreo::u8> icon_data,
     bool accessory,
+    bool imports_graphics_runtime,
     std::string& error) {
     namespace fs = std::filesystem;
 
@@ -478,71 +480,65 @@ static std::filesystem::path prepare_guest_app_bundle(
         ec.clear();
     }
 
-    const std::string escaped_name = xml_escape(app_name);
-    const std::string escaped_executable = xml_escape(executable_name);
+    // Game Mode (Apple: the frontmost full-screen app whose Info.plist says
+    // it is a game). guest_app_bundle.hpp has the rule.
+    const bool game =
+        vitreo::switches::runtime_shared::game_mode.enabled() &&
+        (imports_graphics_runtime ||
+         vitreo::platform::guest_bundle_has_game_marker(bundle));
+    vitreo::platform::GuestBundlePlist plist_fields;
+    plist_fields.display_name = std::string(app_name);
+    plist_fields.executable = executable_name;
+    plist_fields.identifier = "dev.vitreo.guest.v2." + hash_text.str();
+    plist_fields.has_icon = !icon_data.empty();
+    plist_fields.accessory = accessory;
+    plist_fields.game = game;
+    const std::string plist_text =
+        vitreo::platform::guest_bundle_info_plist(plist_fields);
     const fs::path plist_path = contents / "Info.plist";
-    const fs::path temporary_plist =
-        contents / ("Info.plist." + std::to_string(static_cast<int>(::getpid())));
+    std::string existing_plist;
     {
-        std::ofstream plist(temporary_plist, std::ios::binary | std::ios::trunc);
-        if (!plist) {
-            error = "unable to create app bundle Info.plist";
-            return {};
-        }
-        plist
-            << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-            << "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
-               "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
-            << "<plist version=\"1.0\"><dict>\n"
-            << "<key>CFBundleDisplayName</key><string>" << escaped_name
-            << "</string>\n"
-            << "<key>CFBundleExecutable</key><string>" << escaped_executable
-            << "</string>\n"
-            << "<key>CFBundleIdentifier</key><string>dev.vitreo.guest.v2."
-            << hash_text.str() << "</string>\n"
-            << (icon_data.empty()
-                    ? ""
-                    : "<key>CFBundleIconFile</key><string>AppIcon.ico</string>\n")
-            << "<key>CFBundleName</key><string>" << escaped_name
-            << "</string>\n"
-            // Windows.Devices.Bluetooth reports the host radio, and macOS
-            // TCC terminates a process that reaches CoreBluetooth with no
-            // declared purpose. Declaring it here is what lets a guest see
-            // the real adapter instead of "no radio".
-            << "<key>NSBluetoothAlwaysUsageDescription</key><string>"
-            << escaped_name
-            << " uses Bluetooth to reach devices the Windows application "
-               "asks for.</string>\n"
-            // Windows audio capture (waveIn, DirectSound capture, WASAPI
-            // eCapture) records from the host microphone. macOS TCC asks
-            // the user once and terminates a process that opens audio input
-            // without a declared purpose.
-            << "<key>NSMicrophoneUsageDescription</key><string>"
-            << escaped_name
-            << " records from the microphone when the Windows application "
-               "asks for audio input.</string>\n"
-            // Windows has no App Transport Security: WinHTTP, WinInet and
-            // crypt32's root auto-update fetch plain http:// URLs, which
-            // NSURLSession refuses (-1022) once a bundle declares no
-            // exception (user decision 2026-10-27).
-            << "<key>NSAppTransportSecurity</key><dict>"
-               "<key>NSAllowsArbitraryLoads</key><true/></dict>\n"
-            << "<key>CFBundlePackageType</key><string>APPL</string>\n"
-            << "<key>CFBundleVersion</key><string>1</string>\n"
-            << (accessory ? "<key>LSUIElement</key><true/>\n" : "")
-            << "</dict></plist>\n";
-        plist.close();
-        if (!plist) {
-            error = "unable to write app bundle Info.plist";
-            return {};
+        std::ifstream existing(plist_path, std::ios::binary);
+        if (existing) {
+            existing_plist.assign(std::istreambuf_iterator<char>(existing),
+                                  std::istreambuf_iterator<char>());
         }
     }
-
-    fs::rename(temporary_plist, plist_path, ec);
-    if (ec) {
-        (void)fs::remove(temporary_plist);
-        error = "unable to publish app bundle Info.plist: " + ec.message();
-        return {};
+    if (existing_plist != plist_text) {
+        const fs::path temporary_plist =
+            contents /
+            ("Info.plist." + std::to_string(static_cast<int>(::getpid())));
+        {
+            std::ofstream plist(temporary_plist,
+                                std::ios::binary | std::ios::trunc);
+            if (!plist) {
+                error = "unable to create app bundle Info.plist";
+                return {};
+            }
+            plist << plist_text;
+            plist.close();
+            if (!plist) {
+                error = "unable to write app bundle Info.plist";
+                return {};
+            }
+        }
+        fs::rename(temporary_plist, plist_path, ec);
+        if (ec) {
+            (void)fs::remove(temporary_plist);
+            error = "unable to publish app bundle Info.plist: " + ec.message();
+            return {};
+        }
+        // A bundle whose category changed is re-read before the relaunch, so
+        // Launch Services does not keep the plain record it already has.
+        if (game || existing_plist.find("LSApplicationCategoryType") !=
+                        std::string::npos) {
+            vitreo::platform::register_guest_bundle(bundle);
+        }
+    }
+    if (game) {
+        VITREO_TRACE("[identity] bundle declares a game (imports=%d marker=%d)\n",
+                     imports_graphics_runtime ? 1 : 0,
+                     vitreo::platform::guest_bundle_has_game_marker(bundle) ? 1 : 0);
     }
 
     bool replace_link = true;
@@ -618,15 +614,17 @@ static void maybe_reexec_with_guest_app_identity(
     const char* role = std::getenv("VITREO_MACOS_PROCESS_ROLE");
     const bool accessory = role != nullptr && std::strcmp(role, "child") == 0;
 
-    if (const char* disabled = std::getenv("VITREO_NO_APP_BUNDLE");
-        disabled && disabled[0] != '\0' && std::strcmp(disabled, "0") != 0) {
+    if (vitreo::switches::runtime_shared::no_app_bundle.read_now()) {
         return;
     }
 
     std::string error;
     const std::filesystem::path wrapper =
         prepare_guest_app_bundle(
-            app_name, identity_path, metadata.icon_data, accessory, error);
+            app_name, identity_path, metadata.icon_data, accessory,
+            vitreo::platform::imports_name_graphics_runtime(
+                metadata.imported_dlls),
+            error);
     if (wrapper.empty()) {
         std::fprintf(stderr,
                      "[vitreo] Unable to prepare macOS app identity '%s': %s\n",
@@ -707,7 +705,7 @@ static int vitreo_main(int argc, char* argv[]) {
     sigaction(SIGABRT, &sa, nullptr);
     sigaction(SIGILL,  &sa, nullptr);
     // SIGTRAP and SIGFPE were previously unhandled, so a guest or JIT-induced
-    // trap terminated the process with no dump at all — exit code 133 (SIGTRAP)
+    // trap terminated the process with no dump at all -- exit code 133 (SIGTRAP)
     // and nothing else to work from. Route them through the same handler.
     sigaction(SIGTRAP, &sa, nullptr);
     sigaction(SIGFPE,  &sa, nullptr);
@@ -724,7 +722,7 @@ static int vitreo_main(int argc, char* argv[]) {
     // guest never reaches: it parks in its message loop, SIGTERM does not run
     // atexit handlers, and the guest re-execs as its own app bundle so a
     // launcher timeout never reaches it either. That made the accept rate
-    // unobtainable for exactly the workloads worth measuring — a real
+    // unobtainable for exactly the workloads worth measuring -- a real
     // application rather than a console tool that exits on its own.
     //
     // Prints nothing unless `VITREO_JIT_IR_STATS` armed the counters, so this
@@ -773,11 +771,18 @@ static int vitreo_main(int argc, char* argv[]) {
 
     auto parsed = parse_args(argc, const_cast<const char* const*>(argv));
     if (!parsed.success) {
-        // Always surface parse errors on stderr — VITREO_TRACE is compiled out
+        // Always surface parse errors on stderr -- VITREO_TRACE is compiled out
         // in release, which made bad invocations (e.g. an unknown flag) fail
         // silently with exit 1 and no message.
         std::fprintf(stderr, "Error: %s\n", parsed.error.c_str());
         return 1;
+    }
+
+    // --verbose (or --trace) turns on Vitreo's status lines for this run and,
+    // through VITREO_LOG in the environment, for the guest processes it
+    // starts. Set before the re-exec below so the bundle relaunch keeps it.
+    if (parsed.args.verbose || parsed.args.trace) {
+        vitreo::diagnostics::enable_log();
     }
 
     // LaunchServices derives the Dock label from the containing .app bundle,
@@ -826,7 +831,8 @@ static int vitreo_main(int argc, char* argv[]) {
     // may request the complete result through this explicit side channel.
     // The file is written only after command execution has completed; a
     // supervisor reads it after observing process termination.
-    if (const char* result_path = std::getenv("VITREO_RESULT_FILE");
+    if (const char* result_path =
+            vitreo::switches::runtime_shared::result_file.read_now();
         result_path != nullptr && result_path[0] != '\0') {
         std::ofstream output(result_path, std::ios::out | std::ios::trunc);
         if (output) {

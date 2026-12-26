@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — MXCSR, the FXSAVE image and cache-control hints: FXSAVE/
+// Vitreo JIT -- MXCSR, the FXSAVE image and cache-control hints: FXSAVE/
 // FXRSTOR, CLFLUSH, MOVNTI, LDMXCSR and STMXCSR.
 //
 // One family of compile_sse's legacy SSE opcode space, split out of
@@ -165,7 +165,7 @@ std::optional<bool> JitCompiler::compile_sse_state(
         if (!m_block_is_64bit) emit_update_rip(instr_rip);
         // MXCSR's sticky exception bits are accumulated lazily by the host FPU
         // and folded into architectural state only where the guest can see
-        // them — the same design the x87 status word uses. Publish them here,
+        // them -- the same design the x87 status word uses. Publish them here,
         // matching the interpreter's STMXCSR. Without this the JIT stored
         // MXCSR's reset value however much arithmetic had rounded.
         emit(arm64::mov_x(0, REG_CPU_STATE));

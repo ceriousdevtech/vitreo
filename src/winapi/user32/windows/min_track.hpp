@@ -14,7 +14,7 @@
 #include <vitreo/common.hpp>
 #include "winapi/user32/windows/nc_metrics.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 inline void default_min_track_size(u32 style, u32 ex_style, i32& width, i32& height) {
     constexpr u32 kCaption = 0x00C00000u;
@@ -33,4 +33,4 @@ inline void default_min_track_size(u32 style, u32 ex_style, i32& width, i32& hei
     height = 2 * frame;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

@@ -22,7 +22,7 @@
 
 #include <poll.h>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 // ---- Wire codec -----------------------------------------------------------------
 

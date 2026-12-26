@@ -22,7 +22,7 @@ namespace {
 // The 128-bit bitwise and copy forms, register to register. Long mode has
 // SIXTEEN XMM registers, so the sweep walks all of them in both operand
 // positions -- the Q-form load/store offset is a 16-scaled uimm12 and a
-// register the offset cannot reach would emit a WRONG offset rather than fail.
+// register the offset cannot reach would emit a wrong offset rather than fail.
 TEST_F(IrEmit64NarrowAlu, SseRegisterFormsCoverEveryXmmRegister) {
     // `VITREO_JIT_IR_SSE` bit 3 is the production escape hatch for this
     // tranche. With it clear the forms decline on purpose, so asserting they

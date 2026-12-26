@@ -16,7 +16,7 @@
 
 typedef struct CGPath* CGMutablePathRef;
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 /// GDI+ `PathPointType` (GdiPlusEnums.h).
 enum PathPointType : u8 {

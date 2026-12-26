@@ -9,7 +9,7 @@
 #include "winapi/core/marshaler.hpp"
 #include "com_core_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 namespace {
 
@@ -269,4 +269,4 @@ u32 ComCoreManager::network_get_network_id(Marshaler& m) {
     return com::S_OK;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

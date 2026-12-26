@@ -79,6 +79,19 @@ inline constexpr u32 kCryptEAsn1Corrupt = 0x80093103u;
 inline constexpr u32 kCryptEAsn1BadTag = 0x8009310Bu;
 inline constexpr u32 kCryptEBadEncode = 0x80092002u;
 
+inline constexpr std::string_view kSpcIndirectDataOid = "1.3.6.1.4.1.311.2.1.4";
+
+struct IndirectData {
+    std::string attribute_oid;
+    std::span<const u8> attribute_value;
+    std::string digest_oid;
+    std::span<const u8> digest_parameters;
+    std::span<const u8> digest;
+};
+
+/// SPC_INDIRECT_DATA_CONTENT. Byte spans borrow the encoded input.
+[[nodiscard]] u32 decode_indirect_data(std::span<const u8> encoded, IndirectData& out);
+
 /// The error CertCreateCertificateContext reports for this encoding, or 0 when
 /// it decodes. Modelled on tools/oracle_probe/crypt_prop_probe.expected
 /// ("create" rows): BER lengths (long form, indefinite) are accepted, extra

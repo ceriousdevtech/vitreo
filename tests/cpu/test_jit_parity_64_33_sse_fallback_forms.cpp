@@ -9,7 +9,7 @@
 // (VPMOVSX/ZX ymm, VCVTPS2PD ymm, VCVT(T)PD2DQ xmm,ymm), the CVT(T)PD2DQ m128
 // form in long mode, and the scalar FP and MIN/MAX special-operand arms.
 //
-// Every case runs BOTH bitnesses with VITREO_JIT_NO_DELEGATE=1, so a form
+// Every case runs both bitnesses with VITREO_JIT_NO_DELEGATE=1, so a form
 // that still declines fails outright instead of passing on the interpreter's
 // answer. The interpreter is the semantic reference; MXCSR is
 // observed through LDMXCSR/STMXCSR so the host's sticky exception flags are
@@ -651,7 +651,7 @@ TEST_F(SseFallbackFormsTest, MinMaxSpecialsEveryMxcsrModeNative) {
 TEST_F(SseFallbackFormsTest, MinMaxUnmaskedExceptionsFaultPrecisely) {
     // IM clear (0x1F00) with a NaN operand, DM clear (0x1E80) with a
     // denormal: #XM in both engines, destination untouched. IM clear with
-    // ordinary operands must NOT fault.
+    // ordinary operands must not fault.
     struct Case { u32 mx; u32 a, b; };
     const Case cases[] = {
         {0x1F00u, 0x7FC00000u, 0x3F800000u}, {0x1F00u, 0x3F800000u, 0x7F800001u},

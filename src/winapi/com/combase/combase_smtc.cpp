@@ -8,14 +8,14 @@
 #include <algorithm>
 #include <cstring>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline combase {
 
 // ---------------------------------------------------------------------------
 // Windows.Media.SystemMediaTransportControls
 //
 // Vtable order is the MIDL declaration order of ISystemMediaTransportControls
 // (properties get-then-put, then the two events), not the alphabetical order
-// the reference docs list members in — those disagree, and using the docs'
+// the reference docs list members in -- those disagree, and using the docs'
 // order would put every call one or more slots off.
 //
 // The boolean properties are pure state: Windows lets an app set them and read
@@ -47,7 +47,7 @@ void CombaseManager::impl_SmtcGetForWindow(Marshaler& m) {
         }
         if (!controls2 &&
             !guid_equal(iid, IID_ISYSTEM_MEDIA_TRANSPORT_CONTROLS) &&
-            !guid_equal(iid, IID_IUNKNOWN) &&
+            !guid_equal(iid, kIID_IUnknown) &&
             !guid_equal(iid, IID_IINSPECTABLE)) {
             m.set_return(E_NOINTERFACE);
             return;
@@ -439,4 +439,4 @@ u32 CombaseManager::timeline_put(Marshaler& m, u32 field) {
     return S_OK;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::combase

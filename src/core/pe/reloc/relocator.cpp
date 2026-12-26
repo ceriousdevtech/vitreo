@@ -230,16 +230,15 @@ Result<void, RelocError> Relocator::apply_entry(
             }
             
             u64 original = read_result.value();
-            
-            // Check for overflow
-            if (delta > 0 && original > UINT64_MAX - static_cast<u64>(delta)) {
-                return Result<void, RelocError>::err(RelocError::AddressOverflow);
-            }
-            if (delta < 0 && original < static_cast<u64>(-delta)) {
-                return Result<void, RelocError>::err(RelocError::AddressOverflow);
-            }
-            
-            u64 relocated = static_cast<u64>(static_cast<i64>(original) + delta);
+
+            // IMAGE_REL_BASED_DIR64 adds the delta to the 64-bit field
+            // (PE format, "Base Relocation Types"); the sum is modular, like
+            // every other type's. A protected image stores values at its
+            // fixup sites that are not addresses until the delta is added
+            // (a 120 MB game image carries half a million DIR64 fixups, some
+            // over fields near 2^64), so a carry out of the field is not an
+            // error.
+            u64 relocated = original + static_cast<u64>(delta);
 
             auto write_result = m_memory.write_u64(target_address, relocated);
             if (!write_result) {

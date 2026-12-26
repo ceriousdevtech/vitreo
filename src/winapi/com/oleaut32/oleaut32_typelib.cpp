@@ -4,7 +4,7 @@
 /// @brief Type library loading, registration, and the ITypeLib/ITypeInfo
 ///        objects handed back to the guest.
 ///
-/// A type library describes an automation interface — its methods, their
+/// A type library describes an automation interface -- its methods, their
 /// parameter types, and the GUIDs identifying it. Guests load one to discover
 /// what they can call through IDispatch, and installers register one so other
 /// programs can find it later.
@@ -18,9 +18,10 @@
 /// Split out of oleaut32.cpp, which was 4,316 lines.
 
 #include "oleaut32.hpp"
+#include "vitreo/case_fold.hpp"
 #include "typeinfo_layout.generated.hpp"
 #include "winapi/com/oleaut32/oleaut32_internal.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 #include "winapi/core/marshaler.hpp"
 #include <algorithm>
 #include <array>
@@ -35,8 +36,10 @@
 #include <unordered_map>
 #include <variant>
 #include <vector>
+#include <vitreo/winapi/hresult.hpp>
+#include <vitreo/com_iids.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline oleaut32 {
 
 // =============================================================================
 // Type libraries
@@ -45,9 +48,9 @@ namespace vitreo::winapi {
 namespace {
 
 // HRESULTs the type-library APIs are defined to return.
-constexpr u32 E_INVALIDARG            = 0x80070057u;
-constexpr u32 E_NOINTERFACE           = 0x80004002u;
-constexpr u32 E_OUTOFMEMORY           = 0x8007000Eu;
+using hresult::E_INVALIDARG;
+using hresult::E_NOINTERFACE;
+using hresult::E_OUTOFMEMORY;
 constexpr u32 TYPE_E_CANTLOADLIBRARY  = 0x80029C4Au;
 constexpr u32 TYPE_E_ELEMENTNOTFOUND  = 0x8002802Bu;
 constexpr u32 TYPE_E_REGISTRYACCESS   = 0x8002801Cu;
@@ -64,9 +67,7 @@ constexpr usize TYPEINFO_METHOD_COUNT = 22;
 constexpr u32 TLIBATTR_SIZE = 32;
 
 /// IID_IUnknown and IID_ITypeLib, as the 16 bytes they occupy in memory.
-constexpr std::array<u8, 16> IID_IUNKNOWN_BYTES{
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46};
+constexpr std::array<u8, 16> IID_IUNKNOWN_BYTES = guid_to_le_bytes(kIID_IUnknown);
 constexpr std::array<u8, 16> IID_ITYPELIB_BYTES{
     0x02, 0x04, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00,
     0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46};
@@ -116,7 +117,7 @@ constexpr std::array<u8, 16> IID_ITYPEINFO2_BYTES{
     return result;
 }
 
-/// Everything up to the last separator — RegisterTypeLib's default HELPDIR.
+/// Everything up to the last separator -- RegisterTypeLib's default HELPDIR.
 [[nodiscard]] std::string directory_of(std::string_view path) {
     const auto slash = path.find_last_of("\\/");
     if (slash == std::string_view::npos) return {};
@@ -962,7 +963,7 @@ u32 OleAut32Manager::typelib_get_type_comp(Marshaler& m) {
 
 u32 OleAut32Manager::typelib_is_name(Marshaler& m) {
     // Without the decoded name table Vitreo cannot say a name is present, and
-    // claiming FALSE is the honest answer: pfName=FALSE means "not found".
+    // claiming FALSE is the correct answer: pfName=FALSE means "not found".
     const GuestAddr found_ptr = m.arg_ptr(3);
     if (found_ptr != 0) (void)m.write_u32(found_ptr, 0);
     return S_OK;
@@ -1060,7 +1061,7 @@ u32 OleAut32Manager::typeinfo_get_type_attr(Marshaler& m) {
     // elements live in the same block, freed by ReleaseTypeAttr.
     const auto& alias_tags = info.alias_description.tags;
     const bool is_alias = (info.typekind & 0x0fu) == 6u;
-    constexpr u32 E_UNEXPECTED = 0x8000FFFFu; // parse guarantees a target
+    using hresult::E_UNEXPECTED; // parse guarantees a target
     if (is_alias && alias_tags.empty()) return E_UNEXPECTED;
     if (is_alias && std::find(alias_tags.begin(), alias_tags.end(), 28u) != alias_tags.end()) {
         static std::once_flag warning;
@@ -1369,7 +1370,7 @@ u32 OleAut32Manager::typeinfo_get_impl_type_flags(Marshaler& m) {
         if (out_ptr != 0) (void)m.write_u32(out_ptr, 0);
         return TYPE_E_ELEMENTNOTFOUND;
     }
-    // IMPLTYPEFLAG_FDEFAULT is common for the dual/base slot; 0 is honest.
+    // IMPLTYPEFLAG_FDEFAULT is common for the dual/base slot; 0 is right.
     if (out_ptr != 0) (void)m.write_u32(out_ptr, 0);
     return S_OK;
 }
@@ -1401,16 +1402,6 @@ u32 OleAut32Manager::typeinfo_get_ids_of_names(Marshaler& m) {
         return out;
     };
 
-    auto iequals = [](std::string_view a, std::string_view b) {
-        if (a.size() != b.size()) return false;
-        for (usize i = 0; i < a.size(); ++i) {
-            const auto ca = static_cast<unsigned char>(a[i]);
-            const auto cb = static_cast<unsigned char>(b[i]);
-            if (std::tolower(ca) != std::tolower(cb)) return false;
-        }
-        return true;
-    };
-
     auto name0_ptr_r = m.read_ptr(rgsz_names);
     if (!name0_ptr_r.is_ok()) return E_INVALIDARG;
     const std::string name0 =
@@ -1432,7 +1423,7 @@ u32 OleAut32Manager::typeinfo_get_ids_of_names(Marshaler& m) {
         visited[idx] = true;
         const TypeInfoSummary& info = typeinfos[idx];
         for (const FuncSummary& f : info.funcs) {
-            if (iequals(f.name, name0)) {
+            if (ascii_iequals(f.name, name0)) {
                 fn = &f;
                 found_in = &info;
                 break;
@@ -1528,4 +1519,4 @@ u32 OleAut32Manager::typeinfo_release_var_desc(Marshaler& m) {
     return 0;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::oleaut32

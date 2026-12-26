@@ -7,29 +7,22 @@
 
 #include <gtest/gtest.h>
 
-#include <winapi/graphics/gdiplus/image_decode.hpp>
+#include <platform/macos/image_decode.hpp>
 
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <vector>
 
 using namespace vitreo;
-using namespace vitreo::winapi::gdiplus_decode;
+using namespace vitreo::platform::macos;
 
 namespace {
 
 std::vector<u8> read_fixture(const std::string& name) {
-    // Tests run from the build directory; the fixture lives with the source.
-    for (const char* prefix : {"", "../", "../../"}) {
-        const std::string path =
-            std::string(prefix) + "tests/winapi/gdiplus/" + name;
-        std::ifstream f(path, std::ios::binary);
-        if (!f) continue;
-        return std::vector<u8>((std::istreambuf_iterator<char>(f)),
-                                std::istreambuf_iterator<char>());
-    }
-    return {};
+    std::ifstream f(std::filesystem::path(__FILE__).parent_path() / name, std::ios::binary);
+    return std::vector<u8>((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
 }
 
 } // namespace
@@ -38,7 +31,7 @@ TEST(GdiplusDecodeTest, DecodesPngToTopDownBgra) {
     auto bytes = read_fixture("rgba_2x2.png");
     ASSERT_FALSE(bytes.empty()) << "fixture not found";
 
-    auto image = decode(std::span<const u8>(bytes.data(), bytes.size()));
+    auto image = decode_raster_image(std::span<const u8>(bytes.data(), bytes.size()));
     ASSERT_TRUE(image.has_value());
     EXPECT_EQ(image->width, 2u);
     EXPECT_EQ(image->height, 2u);
@@ -58,7 +51,7 @@ TEST(GdiplusDecodeTest, DecodesPngToTopDownBgra) {
 TEST(GdiplusDecodeTest, ReturnsStraightAlphaNotPremultiplied) {
     auto bytes = read_fixture("rgba_2x2.png");
     ASSERT_FALSE(bytes.empty());
-    auto image = decode(std::span<const u8>(bytes.data(), bytes.size()));
+    auto image = decode_raster_image(std::span<const u8>(bytes.data(), bytes.size()));
     ASSERT_TRUE(image.has_value());
 
     // The last pixel is white at 50% alpha. Premultiplied it would come back
@@ -73,6 +66,6 @@ TEST(GdiplusDecodeTest, ReturnsStraightAlphaNotPremultiplied) {
 
 TEST(GdiplusDecodeTest, RejectsNonImageBytes) {
     const std::vector<u8> junk(64, 0xAB);
-    EXPECT_FALSE(decode(std::span<const u8>(junk.data(), junk.size())).has_value());
-    EXPECT_FALSE(decode(std::span<const u8>()).has_value());
+    EXPECT_FALSE(decode_raster_image(std::span<const u8>(junk.data(), junk.size())).has_value());
+    EXPECT_FALSE(decode_raster_image(std::span<const u8>()).has_value());
 }

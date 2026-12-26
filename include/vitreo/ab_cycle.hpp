@@ -84,7 +84,7 @@ inline bool listed(const char* list, const char* feature) noexcept {
 /// on, ... from the first call. @p feature names the change asking;
 /// VITREO_AB_CYCLE_ONLY=<name>[,<name>...] cycles only the changes so named
 /// and leaves every other one on, to attribute a combined result. Without
-/// it, EVERY cycled change in the binary toggles together.
+/// it, every cycled change in the binary toggles together.
 [[nodiscard]] inline bool ab_cycle_off(const char* feature = "") noexcept {
     const int forced = ab_detail::forced().load(std::memory_order_relaxed);
     if (forced != 0) return forced == static_cast<int>(AbForce::Off);

@@ -1,0 +1,27 @@
+before_find atom=0000 error=2
+setprop_string ok=1 after_find_nonzero=1 error=0
+getprop_by_atom data=00001111
+getprop_by_lower data=00001111
+globaladd nonzero=1
+setprop_atom ok=1 error=0
+getprop_atom_by_string data=00002222
+getpropA_atom_by_string data=00002222
+getprop_atom data=00002222
+setprop_int ok=1 get=00003333 get_str=00003333
+setprop_unknown_atom ok=1 error=0 get=00004444
+globaldelete ret=0 find_after=0 getprop_atom=00002222 getprop_str=00000000
+enumex str="VitreoProbePropName32b" data=00001111 hwnd_ok=1
+enumex atom=1234 data=00003333 hwnd_ok=1 lp=1
+enumex ret=1 count=2
+enumex str="VitreoProbePropName32b" data=00001111 hwnd_ok=1
+enumex_stop ret=0 count=1
+enumA str="VitreoProbePropName32b" data=00001111
+enumA atom=1234 data=00003333
+enumA ret=1 count=2
+remove_string data=00001111 find_after=1
+remove_atom data=00002222 find_after=0
+enumex_empty ret=-1 count=0
+enumex_badhwnd ret=-1 error=1400
+replace data=00000002
+removed_again data=00000000 find=1
+done

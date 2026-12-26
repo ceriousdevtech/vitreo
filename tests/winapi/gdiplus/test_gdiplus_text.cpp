@@ -138,7 +138,7 @@ TEST_P(Gdip_text_Test, FamilyMetricsMatchWindows) {
         {u"MS Shell Dlg 2", u"Tahoma", 2049, 423, 2472},
         // Windows also aliases Helvetica -> Arial through its registry
         // FontSubstitutes; Vitreo keeps only the documented MS Shell Dlg
-        // aliases (.docs/contracts/gdi32.md), so Helvetica is the host face.
+        // aliases, so Helvetica is the host face.
         {u"Tahoma", u"Tahoma", 2049, 423, 2472},
     };
     for (const Row& r : rows) {
@@ -819,7 +819,7 @@ TEST_P(Gdip_text_Test, MeasureStringWrapAndTrim) {
     }
     struct T { i32 trim; float wrap_w; i32 wrap_cp, wrap_lines; float nowrap_w; i32 nowrap_cp; };
     // probe "trim=N w100h24" / "trim=N nowrap w100h24" (EllipsisPath not
-    // matched exactly: see .docs/contracts/gdiplus/text.md).
+    // matched exactly).
     for (const T r : {T{0, 95.9766f, 43, 5, 100.0f, 43}, T{1, 95.9766f, 10, 1, 95.9766f, 10},
                       T{2, 95.9766f, 10, 1, 95.9766f, 10}, T{3, 95.9766f, 7, 1, 95.3711f, 7},
                       T{4, 95.9766f, 4, 1, 62.1582f, 4}}) {
@@ -1012,8 +1012,7 @@ TEST_P(Gdip_text_Test, MeasureCharacterRanges) {
     const i32 starts[5] = {3, 54, 84, 124, 154}, ends[5] = {15, 65, 94, 135, 165};
     for (usize i = 0; i < 5; ++i) {
         const auto b = bounds(i);
-        // The first cell starts one pixel right of Windows' here (see
-        // .docs/contracts/gdiplus/text.md, "zero-rectangle range start").
+        // The first cell starts one pixel right of Windows' here.
         if (i == 0) EXPECT_NEAR(b[0], starts[i], 1) << i; else EXPECT_EQ(b[0], starts[i]) << i;
         EXPECT_EQ(b[0] + b[2], ends[i]) << i;
     }

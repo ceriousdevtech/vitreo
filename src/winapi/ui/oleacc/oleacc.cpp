@@ -4,6 +4,7 @@
 #include "oleacc.hpp"
 
 #include "windowing/model/hwnd_manager.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <array>
@@ -12,33 +13,23 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <vitreo/winapi/hresult.hpp>
+#include <vitreo/com_iids.hpp>
+#include <vitreo/guid.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline oleacc {
 
 namespace {
 
-constexpr u32 E_NOTIMPL = 0x80004001u;
-constexpr u32 E_NOINTERFACE = 0x80004002u;
-constexpr u32 E_INVALIDARG = 0x80070057u;
-constexpr u32 E_FAIL = 0x80004005u;
+using hresult::E_NOTIMPL;
+using hresult::E_NOINTERFACE;
+using hresult::E_INVALIDARG;
+using hresult::E_FAIL;
 
-struct GuestGuid {
-    u32 data1;
-    u16 data2;
-    u16 data3;
-    std::array<u8, 8> data4;
-
-    bool operator==(const GuestGuid&) const = default;
-};
+using GuestGuid = vitreo::Guid;
 
 static_assert(sizeof(GuestGuid) == 16);
 
-constexpr GuestGuid IID_IUNKNOWN{
-    0x00000000u, 0x0000u, 0x0000u,
-    {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
-constexpr GuestGuid IID_IDISPATCH{
-    0x00020400u, 0x0000u, 0x0000u,
-    {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 constexpr GuestGuid IID_IENUMVARIANT{
     0x00020404u, 0x0000u, 0x0000u,
     {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
@@ -56,8 +47,8 @@ constexpr GuestGuid IID_IACCESSIBLE{
 }
 
 [[nodiscard]] bool is_accessible_object_iid(const GuestGuid& iid) {
-    return iid == IID_IUNKNOWN ||
-           iid == IID_IDISPATCH ||
+    return iid == kIID_IUnknown ||
+           iid == kIID_IDispatch ||
            iid == IID_IENUMVARIANT ||
            iid == IID_IACCESSIBLE;
 }
@@ -197,44 +188,23 @@ void window_from_accessible_object(Marshaler& marshaler) {
     marshaler.set_return(E_NOTIMPL);
 }
 
+constexpr ExportRow<windowing::HwndManager> kOleaccExports[] = {
+    row<windowing::HwndManager, accessible_children>("AccessibleChildren", 0, 20),
+    row<windowing::HwndManager, accessible_object_from_window>("AccessibleObjectFromWindow", 0, 16),
+    row<windowing::HwndManager, create_std_accessible_object>("CreateStdAccessibleObject", 0, 16),
+    row<windowing::HwndManager, lresult_from_object>("LresultFromObject", 0, 12),
+    row<windowing::HwndManager, window_from_accessible_object>("WindowFromAccessibleObject", 0, 8),
+};
+
 } // namespace
 
 DllExports create_oleacc_thunks(windowing::HwndManager& hwnd_manager) {
     DllExports exports;
     exports.entries.reserve(5);
 
-    exports.entries.push_back({
-        "AccessibleChildren", 0,
-        [](Marshaler& marshaler) {
-            accessible_children(marshaler);
-        },
-        20});
-    exports.entries.push_back({
-        "AccessibleObjectFromWindow", 0,
-        [&hwnd_manager](Marshaler& marshaler) {
-            accessible_object_from_window(marshaler, hwnd_manager);
-        },
-        16});
-    exports.entries.push_back({
-        "CreateStdAccessibleObject", 0,
-        [&hwnd_manager](Marshaler& marshaler) {
-            create_std_accessible_object(marshaler, hwnd_manager);
-        },
-        16});
-    exports.entries.push_back({
-        "LresultFromObject", 0,
-        [](Marshaler& marshaler) {
-            lresult_from_object(marshaler);
-        },
-        12});
-    exports.entries.push_back({
-        "WindowFromAccessibleObject", 0,
-        [](Marshaler& marshaler) {
-            window_from_accessible_object(marshaler);
-        },
-        8});
+    append_rows(exports, kOleaccExports, hwnd_manager);
 
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::oleacc

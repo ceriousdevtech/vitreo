@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file gdi32.cpp
-/// @brief GDI32 device context stubs (WIN32-063)
+/// @file palette_operations.cpp
+/// @brief Logical and system palettes.
+///
+/// CreatePalette, CreateHalftonePalette, SelectPalette, RealizePalette,
+/// UnrealizeObject, GetPaletteEntries / SetPaletteEntries, ResizePalette,
+/// GetSystemPaletteEntries, GetSystemPaletteUse / SetSystemPaletteUse and
+/// GetDIBColorTable.
 
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/graphics/gdi32/gdi32_internal.hpp"
 #include "winapi/graphics/gdi32/default_palettes.hpp"
 #include "winapi/common/display_device_identity.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -29,12 +34,7 @@
 #include <vector>
 #include <unistd.h>
 
-/// @file palette_operations.cpp
-/// @brief Palette Operations
-///
-/// Closed cut from gdi32.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 // =============================================================================
 // Palette Operations
@@ -351,4 +351,4 @@ u32 GdiManager::get_system_palette_use(Handle hdc) const {
     return m_system_palette_use;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::gdi32

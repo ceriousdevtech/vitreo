@@ -1,25 +1,175 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file mouse_cursor_input.cpp
-/// @brief TrackMouseEvent, ClipCursor/GetClipCursor and GetCursorInfo: the mouse
-///        and cursor-state APIs that talk to the cursor host and the window
-///        manager. Split out of the former mixed USER32 stubs file
-///        as verbatim code motion.
+/// @brief TrackMouseEvent, ClipCursor/GetClipCursor, GetCursorInfo and
+///        GetDoubleClickTime: the mouse and cursor-state APIs that talk to the
+///        cursor host and the window manager.
 
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 #include "windowing/model/diag_flags.hpp"
 #include "windowing/model/cursor_confinement.hpp"
 #include "winapi/user32/input/cursor_clip_sdk.generated.hpp"
+#include "winapi/user32/user32_internal.hpp"
+#include "winapi/user32/windows/nc_hit_test.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdio>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
+
+namespace {
+constexpr u32 TME_HOVER = 0x00000001;
+constexpr u32 TME_LEAVE = 0x00000002;
+constexpr u32 TME_NONCLIENT = 0x00000010;
+constexpr u32 TME_QUERY = 0x40000000;
+constexpr u32 TME_CANCEL = 0x80000000;
+constexpr u32 kTrackingKinds = TME_HOVER | TME_LEAVE;
+constexpr u32 kTrackingFlags = kTrackingKinds | TME_NONCLIENT | TME_QUERY | TME_CANCEL;
+constexpr u32 kDefaultHoverMs = 400;
+constexpr u32 kDesktopPointerPollMs = 16;
+constexpr i64 kHoverHalfWidth = 2;
+constexpr u32 kNcMouseMove = 0x00A0;
+
+bool tracking_hit(i32 hit, bool nc) noexcept {
+    return nc ? hit > static_cast<i32>(HT::CLIENT) : hit == static_cast<i32>(HT::CLIENT);
+}
+
+u64 tracking_coordinates(windowing::Point point) noexcept {
+    return static_cast<u16>(point.x) | (static_cast<u64>(static_cast<u16>(point.y)) << 16);
+}
+} // namespace
+
+User32ExtManager::MouseTrackingPointer User32ExtManager::mouse_tracking_pointer() {
+    MouseTrackingPointer pointer;
+    cursor_host().get_native_cursor_pos(pointer.screen.x, pointer.screen.y);
+    const auto capture = m_hwnd_mgr.get_capture();
+    {
+        std::lock_guard lock(m_mouse_tracking_mutex);
+        if (m_last_mouse_tracking_pointer &&
+            m_last_mouse_tracking_pointer->screen.x == pointer.screen.x &&
+            m_last_mouse_tracking_pointer->screen.y == pointer.screen.y &&
+            m_hwnd_mgr.is_valid(m_last_mouse_tracking_pointer->hwnd)) {
+            pointer = *m_last_mouse_tracking_pointer;
+            if (capture == windowing::NULL_HWND || capture == pointer.hwnd) return pointer;
+        }
+    }
+    if (capture != windowing::NULL_HWND) {
+        pointer.hwnd = capture;
+        pointer.hit = static_cast<i32>(HT::CLIENT);
+        return pointer;
+    }
+    pointer.hwnd = m_hwnd_mgr.window_from_point(pointer.screen);
+    if (pointer.hwnd != windowing::HWND_DESKTOP && window_in_caller_queue(pointer.hwnd)) {
+        pointer.hit = local_hit_test(pointer.hwnd, pointer.screen.x, pointer.screen.y);
+    }
+    return pointer;
+}
+
+void User32ExtManager::post_mouse_tracking_message(windowing::HWND hwnd, bool nc, bool hover,
+                                                    const MouseTrackingPointer& pointer) {
+    if (!m_hwnd_mgr.is_valid(hwnd)) return;
+    windowing::MSG msg{};
+    msg.hwnd = hwnd;
+    msg.pt = pointer.screen;
+    if (hover) {
+        msg.message = nc ? windowing::WM::NCMOUSEHOVER : windowing::WM::MOUSEHOVER;
+        msg.wParam = nc ? static_cast<u64>(pointer.hit) : pointer.keys;
+        auto point = pointer.screen;
+        if (!nc) {
+            const auto origin = client_origin_to_desktop(m_hwnd_mgr, hwnd);
+            point.x -= origin.x;
+            point.y -= origin.y;
+        }
+        msg.lParam = tracking_coordinates(point);
+    } else {
+        msg.message = nc ? windowing::WM::NCMOUSELEAVE : windowing::WM::MOUSELEAVE;
+    }
+    (void)m_queue.post(msg);
+}
+
+bool User32ExtManager::advance_mouse_tracking(const MouseTrackingPointer& pointer,
+                                               std::optional<u32> owner) {
+    struct Event { windowing::HWND hwnd; bool nc; bool hover; };
+    std::vector<Event> pending;
+    const auto now = std::chrono::steady_clock::now();
+    {
+        std::lock_guard lock(m_mouse_tracking_mutex);
+        for (auto it = m_mouse_tracking.begin(); it != m_mouse_tracking.end();) {
+            if (owner && *owner != it->first) {
+                ++it;
+                continue;
+            }
+            MouseTracking& track = it->second;
+            if (!m_hwnd_mgr.is_valid(track.hwnd)) {
+                it = m_mouse_tracking.erase(it);
+                continue;
+            }
+            const bool nc = (track.flags & TME_NONCLIENT) != 0;
+            if (track.hwnd != pointer.hwnd || !tracking_hit(pointer.hit, nc)) {
+                if (track.flags & TME_LEAVE) pending.push_back({track.hwnd, nc, false});
+                it = m_mouse_tracking.erase(it);
+                continue;
+            }
+            if (track.flags & TME_HOVER) {
+                if (std::abs(static_cast<i64>(pointer.screen.x) - track.anchor.x) > kHoverHalfWidth ||
+                    std::abs(static_cast<i64>(pointer.screen.y) - track.anchor.y) > kHoverHalfWidth) {
+                    track.anchor = pointer.screen;
+                    track.deadline = now + std::chrono::milliseconds(track.hover_ms);
+                } else if (now >= track.deadline) {
+                    pending.push_back({track.hwnd, nc, true});
+                    track.flags &= ~TME_HOVER;
+                    if ((track.flags & kTrackingKinds) == 0) {
+                        it = m_mouse_tracking.erase(it);
+                        continue;
+                    }
+                }
+            }
+            ++it;
+        }
+    }
+    for (const auto& event : pending) {
+        post_mouse_tracking_message(event.hwnd, event.nc, event.hover, pointer);
+    }
+    return !pending.empty();
+}
+
+void User32ExtManager::observe_mouse_tracking_input(const windowing::MSG& msg) {
+    if (!msg.hardware_input || (msg.message != windowing::WM::MOUSEMOVE && msg.message != kNcMouseMove)) return;
+    const bool nc = msg.message == kNcMouseMove;
+    const MouseTrackingPointer pointer{msg.hwnd, msg.pt,
+        nc ? static_cast<i32>(msg.wParam) : static_cast<i32>(HT::CLIENT), nc ? 0u : msg.wParam};
+    {
+        std::lock_guard lock(m_mouse_tracking_mutex);
+        m_last_mouse_tracking_pointer = pointer;
+        if (m_mouse_tracking.empty()) return;
+    }
+    advance_mouse_tracking(pointer);
+}
+
+bool User32ExtManager::poll_mouse_tracking(u32 thread_id) {
+    {
+        std::lock_guard lock(m_mouse_tracking_mutex);
+        if (!m_mouse_tracking.contains(thread_id)) return false;
+    }
+    return advance_mouse_tracking(mouse_tracking_pointer(), thread_id);
+}
+
+u32 User32ExtManager::mouse_tracking_wait_ms(u32 thread_id) const {
+    std::lock_guard lock(m_mouse_tracking_mutex);
+    const auto tracking = m_mouse_tracking.find(thread_id);
+    if (tracking == m_mouse_tracking.end()) return 0xFFFFFFFFu;
+    if ((tracking->second.flags & TME_HOVER) == 0) return kDesktopPointerPollMs;
+    const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(
+        tracking->second.deadline - std::chrono::steady_clock::now()).count();
+    return static_cast<u32>(std::clamp<i64>(remaining, 1, kDesktopPointerPollMs));
+}
 
 void User32ExtManager::impl_TrackMouseEvent(Marshaler& m) {
     // BOOL TrackMouseEvent(LPTRACKMOUSEEVENT lpEventTrack)
@@ -36,12 +186,6 @@ void User32ExtManager::impl_TrackMouseEvent(Marshaler& m) {
         m.set_return(0);
         return;
     }
-    constexpr u32 TME_HOVER = 0x00000001;
-    constexpr u32 TME_LEAVE = 0x00000002;
-    constexpr u32 TME_NONCLIENT = 0x00000010;
-    constexpr u32 TME_QUERY = 0x40000000;
-    constexpr u32 TME_CANCEL = 0x80000000;
-
     const u32 flags = m_memory.read_u32(address + 4).value_or(0);
     const GuestAddr hwnd_field = address + 8;
     const u64 hwnd_raw = is_64bit
@@ -51,6 +195,28 @@ void User32ExtManager::impl_TrackMouseEvent(Marshaler& m) {
     const GuestAddr hover_field = address + (is_64bit ? 16u : 12u);
     const u32 hover_ms = m_memory.read_u32(hover_field).value_or(0);
 
+    if ((flags & ~kTrackingFlags) != 0) {
+        set_last_error(error_codes::ERROR_INVALID_FLAGS);
+        m.set_return(0);
+        return;
+    }
+    const u32 thread = ThreadManager::get_current_thread_id_static();
+    if ((flags & TME_QUERY) != 0) {
+        poll_mouse_tracking(thread);
+        MouseTracking track;
+        {
+            std::lock_guard lock(m_mouse_tracking_mutex);
+            if (const auto it = m_mouse_tracking.find(thread); it != m_mouse_tracking.end()) {
+                track = it->second;
+            }
+        }
+        (void)m_memory.write_u32(address + 4, track.flags);
+        if (is_64bit) (void)m_memory.write_u64(hwnd_field, track.hwnd);
+        else (void)m_memory.write_u32(hwnd_field, track.hwnd);
+        (void)m_memory.write_u32(hover_field, (track.flags & TME_HOVER) ? track.hover_ms : 0);
+        m.set_return(1);
+        return;
+    }
     // s2msg_input_probe trackmouse_invalid_hwnd: FALSE /
     // ERROR_INVALID_WINDOW_HANDLE.
     if (hwnd == 0 || !m_hwnd_mgr.is_valid(hwnd)) {
@@ -59,35 +225,48 @@ void User32ExtManager::impl_TrackMouseEvent(Marshaler& m) {
         return;
     }
 
-    if ((flags & TME_QUERY) != 0) {
-        // Learn: TME_QUERY overwrites the structure with what is armed and
-        // does not change it. dwHoverTime is only meaningful with TME_HOVER.
-        bool leave = false;
-        bool hover = false;
-        u32 armed_ms = 0;
-        m_host.query_mouse_tracking(hwnd, leave, hover, armed_ms);
-        u32 armed = 0;
-        if (leave) armed |= TME_LEAVE;
-        if (hover) armed |= TME_HOVER;
-        (void)m_memory.write_u32(address + 4, armed);
-        (void)m_memory.write_u32(hover_field, armed_ms);
-        m.set_return(1);
+    if ((flags & TME_CANCEL) != 0) {
+        std::lock_guard lock(m_mouse_tracking_mutex);
+        const auto track = m_mouse_tracking.find(thread);
+        if (track != m_mouse_tracking.end() && track->second.hwnd == hwnd &&
+            (track->second.flags & TME_NONCLIENT) == (flags & TME_NONCLIENT)) {
+            track->second.flags &= ~(flags & kTrackingKinds);
+            if ((track->second.flags & kTrackingKinds) == 0) m_mouse_tracking.erase(track);
+        }
+    } else if ((flags & kTrackingKinds) != 0) {
+        arm_mouse_tracking(thread, hwnd, flags, hover_ms);
+    }
+    m.set_return(1);
+}
+
+void User32ExtManager::arm_mouse_tracking(u32 thread, windowing::HWND hwnd, u32 flags, u32 hover_ms) {
+    const bool nc = (flags & TME_NONCLIENT) != 0;
+    const auto pointer = mouse_tracking_pointer();
+    if (pointer.hwnd != hwnd || !tracking_hit(pointer.hit, nc)) {
+        if (flags & TME_LEAVE) post_mouse_tracking_message(hwnd, nc, false, pointer);
         return;
     }
-
-    const bool leave = (flags & TME_LEAVE) != 0;
-    const bool hover = (flags & TME_HOVER) != 0;
-    if ((flags & TME_CANCEL) != 0) {
-        m_host.cancel_mouse_tracking(hwnd, leave, hover);
-    } else if (leave || hover) {
-        m_host.track_mouse_event(hwnd, leave, hover, hover_ms);
+    std::lock_guard lock(m_mouse_tracking_mutex);
+    auto& track = m_mouse_tracking[thread];
+    if (track.hwnd != hwnd || (track.flags & TME_NONCLIENT) != (flags & TME_NONCLIENT)) {
+        track = {};
+        track.hwnd = hwnd;
     }
-    // TME_NONCLIENT asks for WM_NCMOUSELEAVE/WM_NCMOUSEHOVER instead. Vitreo
-    // presents the non-client frame natively, so the guest never owns a
-    // non-client area the pointer can leave; the client-area request that
-    // accompanies it is honoured and the caller is not lied to about failure.
-    (void)TME_NONCLIENT;
-    m.set_return(1);
+    track.flags |= flags & (kTrackingKinds | TME_NONCLIENT);
+    if ((flags & TME_HOVER) != 0) {
+        track.hover_ms = hover_ms == 0 || hover_ms == 0xFFFFFFFFu
+            ? kDefaultHoverMs : hover_ms;
+        track.anchor = pointer.screen;
+        track.deadline = std::chrono::steady_clock::now() +
+                         std::chrono::milliseconds(track.hover_ms);
+    }
+}
+
+void User32ExtManager::track_mouse_leave(windowing::HWND hwnd) {
+    // What a class procedure's TrackMouseEvent(TME_LEAVE) on its own window
+    // does (comctl32 controls track their hover state this way).
+    if (hwnd == 0 || !m_hwnd_mgr.is_valid(hwnd)) return;
+    arm_mouse_tracking(ThreadManager::get_current_thread_id_static(), hwnd, TME_LEAVE, 0);
 }
 
 void User32ExtManager::impl_ClipCursor(Marshaler& m) {
@@ -118,14 +297,14 @@ void User32ExtManager::impl_ClipCursor(Marshaler& m) {
     };
     const windowing::Rect screen = guest_virtual_screen_rect();
     if (!address) {
-        const bool applied = m_host.set_cursor_clip(false, 0, 0, 0, 0, screen);
+        const bool applied = cursor_host().set_cursor_clip(false, 0, 0, 0, 0, screen);
         finish(applied, applied ? 0 : error_codes::ERROR_GEN_FAILURE);
         return;
     }
     windowing::Rect previous{};
     // Windows x86/x64 oracle: a currently degenerate clip rejects every
-    // non-NULL request with access denied BEFORE probing that request.
-    if (m_host.get_cursor_clip(previous.left, previous.top, previous.right,
+    // non-NULL request with access denied before probing that request.
+    if (cursor_host().get_cursor_clip(previous.left, previous.top, previous.right,
                                previous.bottom) &&
         (previous.left == previous.right || previous.top == previous.bottom)) {
         finish(false, error_codes::ERROR_ACCESS_DENIED);
@@ -146,7 +325,7 @@ void User32ExtManager::impl_ClipCursor(Marshaler& m) {
     requested = windowing::Rect{values[0], values[1], values[2], values[3]};
     const auto effective = windowing::normalize_cursor_clip(*requested, screen);
     const windowing::Rect clip = effective.value_or(windowing::Rect{});
-    const bool applied = m_host.set_cursor_clip(effective.has_value(), clip.left,
+    const bool applied = cursor_host().set_cursor_clip(effective.has_value(), clip.left,
         clip.top, clip.right, clip.bottom, screen);
     finish(applied, applied ? 0 : error_codes::ERROR_GEN_FAILURE);
 }
@@ -167,7 +346,7 @@ void User32ExtManager::impl_GetClipCursor(Marshaler& m) {
     };
     if (!address) { fail(); return; }
     windowing::Rect clip{};
-    if (!m_host.get_cursor_clip(clip.left, clip.top, clip.right, clip.bottom))
+    if (!cursor_host().get_cursor_clip(clip.left, clip.top, clip.right, clip.bottom))
         clip = guest_virtual_screen_rect();
     const std::array<i32, cursor_clip_sdk::kRectOffsets.size()> values{
         clip.left, clip.top, clip.right, clip.bottom};
@@ -204,7 +383,7 @@ void User32ExtManager::impl_GetCursorInfo(Marshaler& m) {
         return;
     }
     i32 x = 0, y = 0;
-    m_host.get_native_cursor_pos(x, y);
+    cursor_host().get_native_cursor_pos(x, y);
     const bool showing = m_cursor_display_count >= 0 && m_current_cursor != 0;
     (void)m.write_u32(pci + 4, showing ? 1u : 0u);
     const GuestAddr at = wide ? pci + 8 : pci + 8;
@@ -342,4 +521,9 @@ void User32ExtManager::impl_GetGestureConfig(Marshaler& m) {
     m.set_return(1u);
 }
 
-} // namespace vitreo::winapi
+void User32ExtManager::impl_GetDoubleClickTime(Marshaler& m) {
+    VITREO_TRACE("[u32ext] GetDoubleClickTime -> 500\n");
+    m.set_return(500u);
+}
+
+} // namespace vitreo::winapi::user32

@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include "graphics/shaders/dxbc_to_spirv.hpp"
+#include "graphics/shaders/dxbc_to_spirv_internal.hpp"
 #include "graphics/shaders/dxbc_parser.hpp"
 #include "graphics/shaders/spirv_to_msl.hpp"
 #include "graphics/contracts/backend_device.hpp"
@@ -250,6 +251,42 @@ TEST(DxbcToSpirvTest, RejectsUnsupportedSystemValueInterfacesHonestly) {
     caller_culls.vertex_cull_distances_culled_by_caller = true;
     const auto culled_result = translate_dxbc_to_spirv(culled, caller_culls);
     EXPECT_TRUE(culled_result.valid()) << culled_result.failure;
+}
+
+TEST(DxbcToSpirvTest, InstanceCullProofAllowsUnrelatedExplicitLodSample) {
+    DxbcContainer container{};
+    container.shader_model_major = 5;
+    container.stage = ShaderStage::Vertex;
+    auto cull = DxbcSignatureElement{"SV_CullDistance", 0, 1, 1, 3};
+    cull.system_value_type = 3;
+    container.output_signature.push_back(cull);
+    constexpr u32 instance_inputs = 1u << 1;
+    constexpr usize cull_source_word = 25;
+    std::array<u32, 28> words{
+        0x00010050u, 28u,                         // vs_5_0
+        0x04001858u, 0x00107000u, 0u, 0x5555u,  // dcl_resource_texture2d t0
+        0x0300005Au, 0x00106000u, 0u,           // dcl_sampler s0
+        0x02000068u, 1u,                         // dcl_temps 1
+        0x0B000048u, 0x001000F2u, 0u,            // sample_l r0,
+        0x00101046u, 0u, 0x00107E46u, 0u,       // v0.xyxx, t0.xyzw,
+        0x00106000u, 0u, 0x00004001u, 0u,       // s0, l(0)
+        0x05000036u, 0x00102012u, 1u,            // mov o1.x, v1.x
+        0x0010100Au, 1u, 0x0100003Eu,           // ret
+    };
+    const auto proves = [&] {
+        const auto* bytes = reinterpret_cast<const u8*>(words.data());
+        container.bytecode.assign(bytes, bytes + sizeof(words));
+        return dxbc_spirv_detail::vertex_cull_distances_constant_per_instance(container,
+                                                                            instance_inputs);
+    };
+    EXPECT_TRUE(proves());
+    words[cull_source_word] = 0x0010000Au; // mov o1.x, r0.x
+    words[cull_source_word + 1] = 0;
+    EXPECT_FALSE(proves());
+    words[cull_source_word] = 0x0010100Au;
+    words[cull_source_word + 1] = 1;
+    words[11] = 0x0A000048u; // An explicit-LOD instruction missing its last DWORD.
+    EXPECT_FALSE(proves());
 }
 
 // Microsoft Learn (Semantics): SV_VertexID and SV_InstanceID come from the

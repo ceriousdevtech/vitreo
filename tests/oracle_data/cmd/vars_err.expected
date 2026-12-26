@@ -1,0 +1,9 @@
+#stdout 8
+before
+
+#stderr 78
+=x%]
+ was unexpected at this time.
+The syntax of the command is incorrect.
+
+#exit 255

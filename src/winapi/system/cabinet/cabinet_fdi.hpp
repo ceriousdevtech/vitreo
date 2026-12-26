@@ -5,7 +5,7 @@
 ///
 /// FDI is inverted relative to most of the Win32 surface: the caller hands
 /// FDICreate a table of function pointers (alloc/free/open/read/write/close/
-/// seek), and FDICopy then drives *the caller* — reading the cabinet through
+/// seek), and FDICopy then drives *the caller* -- reading the cabinet through
 /// its I/O callbacks and asking a notification callback what to do with each
 /// file. This component therefore calls back into guest code rather than only
 /// being called from it.
@@ -32,7 +32,7 @@
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline cabinet {
 
 /// FDIERROR (fdi.h). Reported through the ERF the caller supplied to
 /// FDICreate.
@@ -140,4 +140,4 @@ private:
 /// Build the cabinet.dll export table.
 [[nodiscard]] DllExports create_cabinet_thunks(CabinetManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::cabinet

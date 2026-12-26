@@ -105,10 +105,10 @@ protected:
 };
 
 // ============================================================================
-// POPCNT r32, r32 — F3 0F B8 /r
+// POPCNT r32, r32 -- F3 0F B8 /r
 // ============================================================================
 
-// POPCNT EAX, ECX — count bits in 0x00000000 = 0, ZF should be set
+// POPCNT EAX, ECX -- count bits in 0x00000000 = 0, ZF should be set
 TEST_F(PopcntTest, PopcntZero) {
     // F3 0F B8 C1 = POPCNT EAX, ECX
     check_parity({0xF3, 0x0F, 0xB8, 0xC1}, [](CpuState& cpu) {
@@ -116,35 +116,35 @@ TEST_F(PopcntTest, PopcntZero) {
     });
 }
 
-// POPCNT EAX, ECX — count bits in 0xFFFFFFFF = 32
+// POPCNT EAX, ECX -- count bits in 0xFFFFFFFF = 32
 TEST_F(PopcntTest, PopcntAllOnes) {
     check_parity({0xF3, 0x0F, 0xB8, 0xC1}, [](CpuState& cpu) {
         cpu.gpr.set32(ECX, 0xFFFFFFFF);
     });
 }
 
-// POPCNT EAX, ECX — count bits in 0x80000001 = 2
+// POPCNT EAX, ECX -- count bits in 0x80000001 = 2
 TEST_F(PopcntTest, PopcntSparse) {
     check_parity({0xF3, 0x0F, 0xB8, 0xC1}, [](CpuState& cpu) {
         cpu.gpr.set32(ECX, 0x80000001);
     });
 }
 
-// POPCNT EAX, ECX — count bits in 0x55555555 = 16
+// POPCNT EAX, ECX -- count bits in 0x55555555 = 16
 TEST_F(PopcntTest, PopcntAlternating) {
     check_parity({0xF3, 0x0F, 0xB8, 0xC1}, [](CpuState& cpu) {
         cpu.gpr.set32(ECX, 0x55555555);
     });
 }
 
-// POPCNT EAX, ECX — count bits in 0x00000001 = 1
+// POPCNT EAX, ECX -- count bits in 0x00000001 = 1
 TEST_F(PopcntTest, PopcntSingleBit) {
     check_parity({0xF3, 0x0F, 0xB8, 0xC1}, [](CpuState& cpu) {
         cpu.gpr.set32(ECX, 0x00000001);
     });
 }
 
-// POPCNT EDX, EBX — different register pair
+// POPCNT EDX, EBX -- different register pair
 TEST_F(PopcntTest, PopcntDiffRegs) {
     // F3 0F B8 D3 = POPCNT EDX, EBX
     check_parity({0xF3, 0x0F, 0xB8, 0xD3}, [](CpuState& cpu) {
@@ -152,7 +152,7 @@ TEST_F(PopcntTest, PopcntDiffRegs) {
     });
 }
 
-// POPCNT EAX, [mem] — memory operand
+// POPCNT EAX, [mem] -- memory operand
 TEST_F(PopcntTest, PopcntFromMemory) {
     // F3 0F B8 05 00 20 00 00 = POPCNT EAX, DWORD PTR [0x2000]
     u32 val = 0xDEADBEEF;
@@ -160,7 +160,7 @@ TEST_F(PopcntTest, PopcntFromMemory) {
     check_parity({0xF3, 0x0F, 0xB8, 0x05, 0x00, 0x20, 0x00, 0x00});
 }
 
-// POPCNT same register (EAX, EAX) — in-place
+// POPCNT same register (EAX, EAX) -- in-place
 TEST_F(PopcntTest, PopcntSameReg) {
     // F3 0F B8 C0 = POPCNT EAX, EAX
     check_parity({0xF3, 0x0F, 0xB8, 0xC0}, [](CpuState& cpu) {

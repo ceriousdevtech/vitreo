@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 /// @file test_ntdll_ext_exports.cpp
-/// @brief Unit tests for ntdll extended functions (WIN32-086): export-table, stdcall cleanup and honest-failure contracts
+/// @brief Unit tests for ntdll extended functions (WIN32-086): export-table, stdcall cleanup and failure contracts
 
 #include "ntdll_ext_test_fixture.hpp"
 
@@ -160,7 +160,7 @@ TEST_F(NtdllExtTest, ExportsGrowableFunctionTableFunctions) {
 }
 
 TEST_F(NtdllExtTest, ChromiumSandboxBootstrapServicesAreExportedAndFailHonestly) {
-    static constexpr std::array<const char*, 18> required_services{
+    static constexpr std::array<const char*, 16> required_services{
         "NtOpenThread",
         "NtOpenProcess",
         "NtOpenProcessToken",
@@ -168,8 +168,8 @@ TEST_F(NtdllExtTest, ChromiumSandboxBootstrapServicesAreExportedAndFailHonestly)
         "NtOpenThreadToken",
         "NtOpenProcessTokenEx",
         "NtOpenThreadTokenEx",
-        "NtQueryAttributesFile",
-        "NtQueryFullAttributesFile",
+        // NtQueryAttributesFile / NtQueryFullAttributesFile are implemented
+        // (nt_query_attributes_file.cpp; vitreo_native_service_probes_match_windows).
         "NtOpenKey",
         "NtOpenKeyEx",
         "NtOpenDirectoryObject",
@@ -199,15 +199,31 @@ TEST_F(NtdllExtTest, ChromiumSandboxBootstrapServicesAreExportedAndFailHonestly)
                 return candidate.name == required;
             });
         ASSERT_NE(entry, exports.entries.end()) << required;
+        // The token services (nt_token_services.cpp, nt_token_probe) and the
+        // object-namespace services (nt_object_namespace.cpp,
+        // nt_namespace_probe) are implemented; their own tests cover them.
+        static constexpr std::array<std::string_view, 8> implemented{
+            "NtOpenProcessToken", "NtOpenThreadToken", "NtOpenProcessTokenEx",
+            "NtOpenThreadTokenEx", "NtOpenDirectoryObject", "NtQueryDirectoryObject",
+            "NtOpenSymbolicLinkObject", "NtQuerySymbolicLinkObject"};
+        if (std::find(implemented.begin(), implemented.end(), std::string_view(required)) !=
+            implemented.end()) {
+            continue;
+        }
         entry->handler(marshaler);
-        EXPECT_EQ(
-            static_cast<u32>(cpu.gpr.rax),
-            nt_status::STATUS_NOT_IMPLEMENTED) << required;
+        // NtSetInformationThread checks the class first: class 0 with no
+        // buffer is STATUS_INVALID_INFO_CLASS on Windows
+        // (nt_debug_services_probe64.expected, "setthread class=0").
+        const u32 expected =
+            std::string_view(required) == "NtSetInformationThread"
+                ? 0xC0000003u
+                : nt_status::STATUS_NOT_IMPLEMENTED;
+        EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), expected) << required;
     }
 
     // NtSuspendThread / NtResumeThread are implemented over the same
     // cooperative suspend machinery as kernel32 SuspendThread; with no thread
-    // manager attached they must still fail honestly on the handle rather than
+    // manager attached they must still fail on the handle rather than
     // report an unimplemented service.
     for (const char* implemented : {"NtSuspendThread", "NtResumeThread"}) {
         auto entry = std::find_if(
@@ -260,9 +276,10 @@ TEST_F(NtdllExtTest, DebugBreakpointExportsRaiseStatusBreakpoint) {
 // implement them: each fails with STATUS_NOT_IMPLEMENTED and leaves its
 // output handle alone. Stdcall bytes are the WoW64 stubs' `ret n`.
 TEST_F(NtdllExtTest, PublishesUnimplementedDebugAndProcessServices) {
+    // NtCreateDebugObject is implemented (nt_debug_services.cpp;
+    // vitreo_nt_debug_services_match_windows covers it against Windows).
     const auto exports = make_ntdll_ext_exports(mgr);
     const std::pair<const char*, u16> services[] = {
-        {"NtCreateDebugObject", 16},
         {"NtDebugActiveProcess", 8},
         {"NtCreateUserProcess", 44},
     };
@@ -288,4 +305,41 @@ TEST_F(NtdllExtTest, PublishesUnimplementedDebugAndProcessServices) {
         EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0xC0000002u);
         EXPECT_EQ(memory.read_u64(0x10800).value(), 0x5A5A5A5A5A5A5A5Aull);
     }
+}
+
+// tools/oracle_probe/nt_debug_services_probe64.expected, "debugobject":
+// a null handle pointer is STATUS_ACCESS_VIOLATION, a flag other than
+// DEBUG_KILL_ON_CLOSE is STATUS_INVALID_PARAMETER with the handle cleared,
+// and GENERIC_READ is granted as READ_CONTROL | DEBUG_READ_EVENT.
+TEST_F(NtdllExtTest, NtCreateDebugObjectChecksItsArgumentsLikeWindows) {
+    const auto exports = make_ntdll_ext_exports(mgr);
+    const auto entry = std::find_if(
+        exports.entries.begin(), exports.entries.end(),
+        [](const ExportEntry& candidate) { return candidate.name == "NtCreateDebugObject"; });
+    ASSERT_NE(entry, exports.entries.end());
+    EXPECT_EQ(entry->stdcall_bytes, 16);
+
+    GuestMemory memory;
+    ASSERT_TRUE(memory.map_region(0x10000, 0x1000, MemoryProtection::ReadWrite).is_ok());
+    cpu::CpuState cpu;
+    cpu.init_long_mode();
+    cpu.gpr.rsp = 0x10400;
+    Marshaler m(memory);
+    m.attach_cpu(cpu);
+
+    cpu.gpr.rcx = 0;            // DebugObjectHandle
+    cpu.gpr.rdx = 0x001F000F;   // DEBUG_ALL_ACCESS
+    cpu.gpr.r8 = 0;             // ObjectAttributes
+    cpu.gpr.r9 = 0;             // Flags
+    entry->handler(m);
+    EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0xC0000005u);
+
+    ASSERT_TRUE(memory.write_u64(0x10800, 0x5A5A5A5A5A5A5A5Aull).is_ok());
+    cpu.gpr.rcx = 0x10800;
+    cpu.gpr.rdx = 0x001F000F;
+    cpu.gpr.r8 = 0;
+    cpu.gpr.r9 = 2;
+    entry->handler(m);
+    EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0xC000000Du);
+    EXPECT_EQ(memory.read_u64(0x10800).value(), 0u);
 }

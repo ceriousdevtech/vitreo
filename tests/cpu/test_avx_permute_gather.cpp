@@ -61,13 +61,13 @@ protected:
 // VPERMILPS / VPERMILPD
 // ===========================================================================
 
-// VEX.128.66.0F3A.W0 04 /r ib — vpermilps xmm0, xmm1, imm8
+// VEX.128.66.0F3A.W0 04 /r ib -- vpermilps xmm0, xmm1, imm8
 TEST_F(AvxPermuteGatherTest, VpermilpsImmReversesLane) {
     auto cpu = fresh();
     for (int i = 0; i < 4; ++i) cpu.sse.xmm[1].u32_[i] = static_cast<u32>(i + 1);
     cpu.avx.ymm_high[0].u32_[0] = 0xDEADBEEFu;
 
-    // imm8 = 0x1B selects 3,2,1,0 — the full reverse.
+    // imm8 = 0x1B selects 3,2,1,0 -- the full reverse.
     ASSERT_EQ(run({0xC4, 0xE3, 0x79, 0x04, 0xC1, 0x1B}, cpu),
               ExecResult::Continue);
 
@@ -79,7 +79,7 @@ TEST_F(AvxPermuteGatherTest, VpermilpsImmReversesLane) {
     EXPECT_EQ(cpu.avx.ymm_high[0].u32_[0], 0u);
 }
 
-// VEX.128.66.0F38.W0 0C /r — vpermilps xmm0, xmm1, xmm2 (control in xmm2)
+// VEX.128.66.0F38.W0 0C /r -- vpermilps xmm0, xmm1, xmm2 (control in xmm2)
 TEST_F(AvxPermuteGatherTest, VpermilpsVarUsesControlVector) {
     auto cpu = fresh();
     cpu.sse.xmm[1].u32_[0] = 10; cpu.sse.xmm[1].u32_[1] = 20;
@@ -96,7 +96,7 @@ TEST_F(AvxPermuteGatherTest, VpermilpsVarUsesControlVector) {
     EXPECT_EQ(cpu.sse.xmm[0].u32_[3], 20u);  // sel 1
 }
 
-// The 256-bit form permutes each 128-bit lane independently — a selector of 0
+// The 256-bit form permutes each 128-bit lane independently -- a selector of 0
 // in the high lane picks the high lane's own element 0, never the low lane's.
 TEST_F(AvxPermuteGatherTest, Vpermilps256DoesNotCrossLanes) {
     auto cpu = fresh();
@@ -114,7 +114,7 @@ TEST_F(AvxPermuteGatherTest, Vpermilps256DoesNotCrossLanes) {
     }
 }
 
-// VEX.128.66.0F3A.W0 05 /r ib — vpermilpd xmm0, xmm1, imm8
+// VEX.128.66.0F3A.W0 05 /r ib -- vpermilpd xmm0, xmm1, imm8
 TEST_F(AvxPermuteGatherTest, VpermilpdImmSwapsQwords) {
     auto cpu = fresh();
     cpu.sse.xmm[1].u64_[0] = 0x1111111111111111ull;
@@ -128,7 +128,7 @@ TEST_F(AvxPermuteGatherTest, VpermilpdImmSwapsQwords) {
     EXPECT_EQ(cpu.sse.xmm[0].u64_[1], 0x1111111111111111ull);
 }
 
-// VEX.128.66.0F38.W0 0D /r — control is bit 1 of each qword, not bit 0.
+// VEX.128.66.0F38.W0 0D /r -- control is bit 1 of each qword, not bit 0.
 TEST_F(AvxPermuteGatherTest, VpermilpdVarUsesBitOneOfControl) {
     auto cpu = fresh();
     cpu.sse.xmm[1].u64_[0] = 0xAAAAull;
@@ -143,10 +143,10 @@ TEST_F(AvxPermuteGatherTest, VpermilpdVarUsesBitOneOfControl) {
 }
 
 // ===========================================================================
-// VTESTPS / VTESTPD — sign bits only, and a full EFLAGS write
+// VTESTPS / VTESTPD -- sign bits only, and a full EFLAGS write
 // ===========================================================================
 
-// VEX.128.66.0F38.W0 0E /r — vtestps xmm0, xmm1
+// VEX.128.66.0F38.W0 0E /r -- vtestps xmm0, xmm1
 TEST_F(AvxPermuteGatherTest, VtestpsSetsZfAndCfFromSignBits) {
     auto cpu = fresh();
     // DEST sign mask 0b0001, SRC sign mask 0b0001.
@@ -177,7 +177,7 @@ TEST_F(AvxPermuteGatherTest, VtestpsIgnoresNonSignBits) {
     EXPECT_TRUE(cpu.flags.cf());
 }
 
-// VEX.128.66.0F38.W0 0F /r — vtestpd xmm0, xmm1
+// VEX.128.66.0F38.W0 0F /r -- vtestpd xmm0, xmm1
 TEST_F(AvxPermuteGatherTest, VtestpdUsesQwordSignBits) {
     auto cpu = fresh();
     cpu.sse.xmm[0].u64_[0] = 0x8000000000000000ull;  // DEST mask 0b01
@@ -193,7 +193,7 @@ TEST_F(AvxPermuteGatherTest, VtestpdUsesQwordSignBits) {
 // VMASKMOVPS / VMASKMOVPD
 // ===========================================================================
 
-// VEX.128.66.0F38.W0 2C /r — vmaskmovps xmm0, xmm1, [rax]
+// VEX.128.66.0F38.W0 2C /r -- vmaskmovps xmm0, xmm1, [rax]
 TEST_F(AvxPermuteGatherTest, VmaskmovpsLoadZeroesMaskedOutLanes) {
     auto cpu = fresh();
     cpu.gpr.set64(static_cast<u8>(RegIndex::RAX), kDataBase);
@@ -213,7 +213,7 @@ TEST_F(AvxPermuteGatherTest, VmaskmovpsLoadZeroesMaskedOutLanes) {
     EXPECT_EQ(cpu.sse.xmm[0].u32_[3], 0u);
 }
 
-// VEX.128.66.0F38.W0 2E /r — vmaskmovps [rax], xmm1, xmm0
+// VEX.128.66.0F38.W0 2E /r -- vmaskmovps [rax], xmm1, xmm0
 TEST_F(AvxPermuteGatherTest, VmaskmovpsStoreLeavesMaskedOutMemory) {
     auto cpu = fresh();
     cpu.gpr.set64(static_cast<u8>(RegIndex::RAX), kDataBase);
@@ -238,7 +238,7 @@ TEST_F(AvxPermuteGatherTest, VmaskmovpsStoreLeavesMaskedOutMemory) {
 // Gathers with qword indices and/or qword elements
 // ===========================================================================
 
-// VEX.128.66.0F38.W0 93 /r — vgatherqps xmm0, [rax + xmm1*4], xmm2
+// VEX.128.66.0F38.W0 93 /r -- vgatherqps xmm0, [rax + xmm1*4], xmm2
 // SIB 0x88: scale field 10b == 2^2 == x4, index xmm1, base rax.
 TEST_F(AvxPermuteGatherTest, VgatherqpsQwordIndexDwordElement) {
     auto cpu = fresh();
@@ -286,7 +286,7 @@ TEST_F(AvxPermuteGatherTest, VgatherqpsSkipsMaskedOutElement) {
     EXPECT_EQ(cpu.sse.xmm[0].u32_[1], 0x0BADF00Du);  // preserved, not zeroed
 }
 
-// VEX.128.66.0F38.W1 91 /r — vpgatherqq xmm0, [rax + xmm1*8], xmm2
+// VEX.128.66.0F38.W1 91 /r -- vpgatherqq xmm0, [rax + xmm1*8], xmm2
 TEST_F(AvxPermuteGatherTest, VpgatherqqQwordIndexQwordElement) {
     auto cpu = fresh();
     cpu.gpr.set64(static_cast<u8>(RegIndex::RAX), kDataBase);
@@ -310,7 +310,7 @@ TEST_F(AvxPermuteGatherTest, VpgatherqqQwordIndexQwordElement) {
     EXPECT_EQ(cpu.sse.xmm[2].u64_[1], 0ull);
 }
 
-// VEX.128.66.0F38.W1 92 /r — vgatherdpd xmm0, [rax + xmm1*8], xmm2.
+// VEX.128.66.0F38.W1 92 /r -- vgatherdpd xmm0, [rax + xmm1*8], xmm2.
 // Dword indices with qword elements: only the low 2 index dwords are read.
 TEST_F(AvxPermuteGatherTest, VgatherdpdDwordIndexQwordElement) {
     auto cpu = fresh();

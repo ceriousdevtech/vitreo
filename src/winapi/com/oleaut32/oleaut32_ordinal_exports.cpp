@@ -11,8 +11,9 @@
 #include "winapi/com/oleaut32/oleaut32_internal2.hpp"
 #include "winapi/com/oleaut32/oleaut32_internal.hpp"
 #include "winapi/com/oleaut32/oleaut32_shared_internal.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/core/guest_text.hpp"
 
 #include <algorithm>
 #include <array>
@@ -27,7 +28,7 @@
 #include <variant>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline oleaut32 {
 
 u32 OleAut32Manager::ole_create_font_indirect() {
     return E_NOTIMPL;
@@ -58,7 +59,7 @@ void oleaut32::impl_LoadTypeLib(Marshaler& m, OleAut32Manager& mgr) {
 // Callers import these from OLEAUT32 by ordinal. A fail-thunk that returns
 // 0xFFFFFFFF is a bogus non-NULL pointer for SafeArrayCreateVector and an
 // unwritten out-parameter for LoadRegTypeLib. Either fault deadlocks init
-// on the loader lock. These implement the Windows contracts, or fail honestly.
+// on the loader lock. These implement the Windows contracts, or fail.
 // =============================================================================
 
 // Result/HRESULT constants used by the ordinal exports below.
@@ -85,24 +86,14 @@ static std::u16string read_bstr_u16(Marshaler& m, GuestAddr bstr) {
     return s;
 }
 
-// Read a NUL-terminated UTF-16 string.
-static std::u16string read_wide_z(Marshaler& m, GuestAddr psz, u32 max_chars = 4096) {
-    std::u16string s;
-    if (psz == 0) return s;
-    for (u32 i = 0; i < max_chars; ++i) {
-        u16 ch = m.read_u16(psz + i * 2).value_or(0);
-        if (ch == 0) break;
-        s.push_back(static_cast<char16_t>(ch));
-    }
-    return s;
-}
+constexpr guest_text::U16zLimits kVarStringText{4096, guest_text::OnFault::Truncate, guest_text::OnCap::Truncate};
 
 // #277 HRESULT VarUI4FromStr(OLECHAR* strIn, LCID, ULONG dwFlags, ULONG* pulOut)
 void oleaut32::impl_VarUI4FromStr(Marshaler& m) {
     oa_log_first("VarUI4FromStr");
     GuestAddr strIn = m.arg_ptr(0);
     GuestAddr pulOut = m.arg_ptr(3);
-    std::u16string s = read_wide_z(m, strIn);
+    std::u16string s = guest_text::read_u16z(m.memory(), strIn, kVarStringText).value_or(u"");
     size_t i = 0;
     while (i < s.size() && (s[i] == u' ' || s[i] == u'\t')) ++i;
     bool any = false, overflow = false;
@@ -175,10 +166,10 @@ void oleaut32::impl_VarBstrCmp(Marshaler& m) {
 }
 
 // #162 HRESULT LoadRegTypeLib(REFGUID, WORD, WORD, LCID, ITypeLib** pptlib)
-// Implemented on OleAut32Manager — looks up HKCR\TypeLib after RegisterTypeLib.
+// Implemented on OleAut32Manager -- looks up HKCR\TypeLib after RegisterTypeLib.
 void oleaut32::impl_LoadRegTypeLib(Marshaler& m, OleAut32Manager& mgr) {
     oa_log_first("LoadRegTypeLib");
     m.set_return(mgr.load_reg_type_lib(m));
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::oleaut32

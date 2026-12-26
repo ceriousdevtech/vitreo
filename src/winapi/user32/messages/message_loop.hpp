@@ -9,15 +9,15 @@
 #include "windowing/cocoa/cocoa_bridge.hpp"
 #include <chrono>
 #include <functional>
+#include <memory>
+#include <optional>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi { class PaintingManager; }
-namespace vitreo::winapi { class User32ExtManager; }
-namespace vitreo::winapi { class GdiManager; }
-namespace vitreo::winapi { class SyncManager; }
+namespace vitreo::ipc { class InputIdleBlock; }
+namespace vitreo::winapi::inline user32 { class PaintingManager; }
+namespace vitreo::winapi::inline user32 { class User32ExtManager; }
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline user32 {
 
 /// Callback for dispatching messages to wndproc (will be interpreter call in future)
 /// Args: hwnd, message, wParam, lParam, wndproc_addr
@@ -56,6 +56,14 @@ public:
     /// Class procedure for a system control with no guest procedure that
     /// handles its own input (SysLink). Returns true when it handled the
     /// message and set the Marshaler's return value.
+    /// Native common controls' pending work for the calling thread (list
+    /// view input and callback rows), run as GetMessage/PeekMessage start.
+    void set_native_control_flush(std::function<void(Marshaler&)> fn) {
+        m_native_control_flush = std::move(fn);
+    }
+    void flush_native_controls(Marshaler& m) const {
+        if (m_native_control_flush) m_native_control_flush(m);
+    }
     void set_native_control_dispatch(
         std::function<bool(Marshaler&, const windowing::MSG&, bool ansi)> fn) {
         m_native_control_dispatch = std::move(fn);
@@ -80,8 +88,12 @@ public:
 
     /// GetMessageW. Returns false for WM_QUIT, true otherwise.
     /// Pumps Cocoa events first if queue empty.
+    /// An internal modal deadline or capture loss ends the wait with an empty MSG.
     bool get_message(windowing::MSG& msg, windowing::HWND filter_hwnd = 0,
-                     u32 min = 0, u32 max = 0);
+                     u32 min = 0, u32 max = 0,
+                     std::chrono::steady_clock::time_point deadline =
+                         std::chrono::steady_clock::time_point::max(),
+                     windowing::HWND required_capture = windowing::NULL_HWND);
 
     /// PeekMessageW. Non-blocking check.
     bool peek_message(windowing::MSG& msg, windowing::HWND filter_hwnd = 0,
@@ -124,8 +136,26 @@ public:
                                       bool input_available = false);
 
     /// WaitForInputIdle (Learn, nf-winuser-waitforinputidle): 0 when the
-    /// target process is idle, WAIT_TIMEOUT, or WAIT_FAILED.
+    /// target process goes idle or exits during the wait, WAIT_TIMEOUT, or
+    /// WAIT_FAILED (wait_input_idle_probe).
     u32 wait_for_input_idle(u64 process_handle, u32 timeout_ms);
+
+    enum class IdleEvent {
+        QueueCall,       ///< entry of GetMessage or MsgWaitForMultipleObjects
+        PeekCall,        ///< entry of PeekMessage
+        BlockingWait,    ///< about to block for input with nothing to return
+        EmptyPeek,       ///< PeekMessage is returning FALSE
+        MessageRemoved,  ///< a message left the queue (GetMessage, PM_REMOVE)
+    };
+    /// Feed thread @p tid's message-call @p event into this process's
+    /// WaitForInputIdle state (wait_input_idle_probe): a blocking wait goes
+    /// idle at once; an empty peek only as the thread's 100th empty peek, or
+    /// once 1000 ms have passed since it last removed a message (its USER32
+    /// start before that; never set when its first USER32 call is a peek).
+    void note_input_idle(u32 tid, IdleEvent event);
+
+    /// Publish to @p block instead of this process's own (tests).
+    void set_input_idle_block(ipc::InputIdleBlock* block) { m_input_idle = block; }
 
     /// If get_message returned a synthesized treeview WM_NOTIFY marker, take the
     /// pending selection so the caller (impl_GetMessageW) can marshal NMTREEVIEW.
@@ -171,6 +201,17 @@ private:
     bool retrieve_synthesized(windowing::MSG& msg, u32 tid,
                               windowing::HWND filter_hwnd, u32 min, u32 max,
                               u32 remove_flags);
+    /// One park of msg_wait_for_multiple_objects.
+    struct MsgWaitPark {
+        const u32* handles;
+        u32 n_count;
+        bool wait_all;
+        u32 tid;
+        u64 extra;       ///< APC or message ntsync event, 0 = none
+        u64 generation;  ///< wake generation read before the readiness check
+    };
+    /// A handle's wait result to return, or nullopt to re-check readiness.
+    std::optional<u32> park_msg_wait(const MsgWaitPark& park, u32 slice_ms);
 
     u32 m_sync_modifiers{0};  ///< bit 0 shift, bit 1 control, bit 2 alt
     /// retrieve_queued ran sent messages under a PM_QS_* mask: this
@@ -196,6 +237,7 @@ private:
     windowing::HwndManager& m_hwnd_mgr;
     windowing::MessageQueue& m_queue;
     windowing::CocoaBridge& m_bridge;
+    std::function<void(Marshaler&)> m_native_control_flush;
     windowing::CocoaBridge::TreeNotify m_pending_tree{};
     bool m_has_pending_tree = false;
     WndProcCallback m_wndproc_callback;
@@ -204,6 +246,11 @@ private:
     User32ExtManager* m_user32_ext_mgr = nullptr;
     GdiManager* m_gdi_mgr = nullptr;
     SyncManager* m_sync_mgr = nullptr;
+    /// Null: this process's own block (ipc::current_process_input_idle).
+    ipc::InputIdleBlock* m_input_idle = nullptr;
+    struct InputIdleThreads;
+    [[nodiscard]] static std::shared_ptr<InputIdleThreads> make_input_idle_threads();
+    std::shared_ptr<InputIdleThreads> m_idle_threads = make_input_idle_threads();
     u64 m_last_result = 0;
     u64 m_last_wndproc = 0;
     bool m_sent_initial_activate = false;
@@ -230,4 +277,4 @@ void impl_MsgWaitForMultipleObjectsEx(Marshaler& m, MessageLoopManager& mlm);
 
 [[nodiscard]] DllExports make_message_loop_exports(MessageLoopManager& mlm);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

@@ -2,15 +2,15 @@
 /// @brief Tests for thread creation and lifecycle (THREAD-001)
 
 #include "vitreo/guest_sentinels.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
 #include "winapi/kernel32/process/process.hpp"
 #include "winapi/common/object_access_constants.hpp"
 #include "winapi/common/thread_times_oracle.hpp"
 #include "winapi/common/thread_description_contract.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -941,7 +941,7 @@ TEST_F(ThreadTest, ThreadPriorityBecomesHostQosClass) {
         {0, QOS_CLASS_USER_INITIATED},      // NORMAL: 8
         {-1, QOS_CLASS_DEFAULT},            // BELOW_NORMAL: 7
         {-2, QOS_CLASS_UTILITY},            // LOWEST: 6
-        {-15, QOS_CLASS_BACKGROUND},        // IDLE: 1
+        {-15, QOS_CLASS_UTILITY},           // IDLE: 1
         {2, QOS_CLASS_USER_INTERACTIVE},    // HIGHEST: 10
         {15, QOS_CLASS_USER_INTERACTIVE},   // TIME_CRITICAL: 15
     };
@@ -998,20 +998,21 @@ TEST_F(ThreadTest, ThreadPriorityBecomesHostQosClass) {
 
 // The host policy table (host_qos_class_for). Expected values are the policy
 // definition: base >= 9 USER_INTERACTIVE, 8 USER_INITIATED, 7 DEFAULT, 2..6
-// UTILITY, <= 1 or background mode BACKGROUND; VITREO_THREAD_QOS_FLOOR raises
-// only base 2..7; explicit EcoQoS is UTILITY and explicit HighQoS at least
-// USER_INITIATED, neither overriding background mode or base <= 1.
+// UTILITY, and so is <= 1 (an IDLE thread runs on any processor nobody else
+// wants), background mode BACKGROUND; VITREO_THREAD_QOS_FLOOR raises only base
+// 2..7; explicit EcoQoS is UTILITY and explicit HighQoS at least
+// USER_INITIATED, neither overriding background mode.
 TEST(HostQosPolicy, MappingTableWithAndWithoutFloor) {
     constexpr unsigned BG = QOS_CLASS_BACKGROUND, UT = QOS_CLASS_UTILITY,
                        DF = QOS_CLASS_DEFAULT, UIN = QOS_CLASS_USER_INITIATED,
                        UIA = QOS_CLASS_USER_INTERACTIVE;
     const auto sys = PowerThrottlingQos::SystemManaged;
     // base: 0..16 under each floor.
-    const unsigned no_floor[] = {BG, BG, UT, UT, UT, UT, UT, DF, UIN,
+    const unsigned no_floor[] = {UT, UT, UT, UT, UT, UT, UT, DF, UIN,
                                  UIA, UIA, UIA, UIA, UIA, UIA, UIA, UIA};
-    const unsigned default_floor[] = {BG, BG, DF, DF, DF, DF, DF, DF, UIN,
+    const unsigned default_floor[] = {UT, UT, DF, DF, DF, DF, DF, DF, UIN,
                                       UIA, UIA, UIA, UIA, UIA, UIA, UIA, UIA};
-    const unsigned ui_floor[] = {BG, BG, UIN, UIN, UIN, UIN, UIN, UIN, UIN,
+    const unsigned ui_floor[] = {UT, UT, UIN, UIN, UIN, UIN, UIN, UIN, UIN,
                                  UIA, UIA, UIA, UIA, UIA, UIA, UIA, UIA};
     for (int base = 0; base <= 16; ++base) {
         EXPECT_EQ(host_qos_class_for(base, false, sys, HostQosFloor::Utility),
@@ -1029,10 +1030,10 @@ TEST(HostQosPolicy, MappingTableWithAndWithoutFloor) {
             EXPECT_EQ(host_qos_class_for(base, true, PowerThrottlingQos::High, f),
                       BG) << base;
             EXPECT_EQ(host_qos_class_for(base, false, PowerThrottlingQos::Eco, f),
-                      base <= 1 ? BG : UT) << base;
+                      UT) << base;
             const unsigned high =
                 host_qos_class_for(base, false, PowerThrottlingQos::High, f);
-            EXPECT_EQ(high, base <= 1 ? BG : base >= 9 ? UIA : UIN) << base;
+            EXPECT_EQ(high, base >= 9 ? UIA : UIN) << base;
         }
     }
     // Learn "Scheduling Priorities": the bases the table is keyed on.
@@ -1041,6 +1042,64 @@ TEST(HostQosPolicy, MappingTableWithAndWithoutFloor) {
     EXPECT_EQ(windows_base_priority(0x4000u, 0), 6);   // BELOW_NORMAL class
     EXPECT_EQ(windows_base_priority(0x40u, -2), 2);    // IDLE class, LOWEST
     EXPECT_EQ(windows_base_priority(0x40u, -15), 1);   // THREAD_PRIORITY_IDLE
+}
+
+// Learn "Quality of Service": a process out of focus gets a lower level unless
+// it, or its priority, asks otherwise. A lower window level never raises one.
+TEST(HostQosPolicy, WindowActivityLowersWhatNobodyAskedFor) {
+    using ipc::WindowActivity;
+    const auto sys = PowerThrottlingQos::SystemManaged;
+    for (HostQosFloor f : {HostQosFloor::Utility, HostQosFloor::Default,
+                           HostQosFloor::UserInitiated}) {
+        for (int base = 0; base <= 16; ++base) {
+            const unsigned focused = host_qos_class_for(base, false, sys, f);
+            const auto with = [&](WindowActivity a) {
+                return host_qos_class_for(base, false, sys, f, a);
+            };
+            EXPECT_EQ(with(WindowActivity::High), focused) << base;
+            const bool urgent = base >= 13;
+            EXPECT_EQ(with(WindowActivity::Medium),
+                      urgent ? focused
+                             : std::min<unsigned>(focused, QOS_CLASS_UTILITY))
+                << base;
+            EXPECT_EQ(with(WindowActivity::Low),
+                      urgent ? focused
+                             : std::min<unsigned>(focused, QOS_CLASS_UTILITY))
+                << base;
+            // Urgent threads make room behind a game too; none may starve.
+            EXPECT_EQ(with(WindowActivity::Background),
+                      std::min<unsigned>(focused, QOS_CLASS_UTILITY))
+                << base;
+            for (auto asked : {PowerThrottlingQos::High, PowerThrottlingQos::Eco}) {
+                EXPECT_EQ(host_qos_class_for(base, false, asked, f,
+                                             WindowActivity::Low),
+                          host_qos_class_for(base, false, asked, f)) << base;
+            }
+        }
+    }
+}
+
+// A focus change reaches each guest thread at its next wait.
+TEST_F(ThreadTest, WindowActivityReappliesAtTheNextWait) {
+    using ipc::WindowActivity;
+    std::thread host([&] {
+        ThreadManager::set_current_thread_id(m_mgr->main_thread_id());
+        m_mgr->apply_current_thread_scheduling();
+        EXPECT_EQ(qos_class_self(), QOS_CLASS_USER_INITIATED);
+        const struct { WindowActivity activity; qos_class_t qos; } steps[] = {
+            {WindowActivity::Low, QOS_CLASS_UTILITY},
+            {WindowActivity::Medium, QOS_CLASS_UTILITY},
+            {WindowActivity::High, QOS_CLASS_USER_INITIATED},
+            {WindowActivity::Unclassified, QOS_CLASS_USER_INITIATED}};
+        for (const auto& step : steps) {
+            const qos_class_t before = qos_class_self();
+            ThreadManager::set_window_activity(step.activity);
+            EXPECT_EQ(qos_class_self(), before);
+            ThreadManager::refresh_current_thread_scheduling();
+            EXPECT_EQ(qos_class_self(), step.qos);
+        }
+    });
+    host.join();
 }
 
 // tools/oracle_probe/power_throttling_probe.expected (Windows 10.0.26200,
@@ -1230,6 +1289,26 @@ TEST_P(PowerThrottlingApiTest, SetThreadInformation) {
     call(true, self_thread(), 3, 0, 12, e);
     EXPECT_TRUE(cpu.pending_raise.active);
     EXPECT_EQ(cpu.pending_raise.code, 0xC0000005u);
+}
+
+// tests/oracle_data/firefox_noise.{x86,x64}.expected: ThreadDynamicCodePolicy
+// takes a ULONG for the current-thread pseudo handle only; 0 succeeds, 1 is
+// ERROR_ACCESS_DENIED without an ACG opt-out policy, other values and real
+// handles ERROR_INVALID_PARAMETER, other sizes ERROR_BAD_LENGTH.
+TEST_P(PowerThrottlingApiTest, ThreadDynamicCodePolicy) {
+    u32 e = 0;
+    put(0, 0, 0);
+    EXPECT_EQ(call(true, self_thread(), 2, info, 4, e), 1u);              // sti.dyncode.0
+    put(1, 0, 0);
+    EXPECT_EQ(call(true, self_thread(), 2, info, 4, e), 0u); EXPECT_EQ(e, 5u);   // .1
+    put(2, 0, 0);
+    EXPECT_EQ(call(true, self_thread(), 2, info, 4, e), 0u); EXPECT_EQ(e, 87u);  // .2
+    put(3, 0, 0);
+    EXPECT_EQ(call(true, self_thread(), 2, info, 4, e), 0u); EXPECT_EQ(e, 87u);  // .3
+    put(1, 0, 0);
+    EXPECT_EQ(call(true, self_thread(), 2, info, 8, e), 0u); EXPECT_EQ(e, 24u);  // .size8
+    EXPECT_EQ(call(true, self_thread(), 2, info, 2, e), 0u); EXPECT_EQ(e, 24u);  // .size2
+    EXPECT_EQ(call(true, 0x1234, 2, info, 4, e), 0u); EXPECT_EQ(e, 87u);         // .byhandle
 }
 
 TEST_P(PowerThrottlingApiTest, SetProcessInformation) {

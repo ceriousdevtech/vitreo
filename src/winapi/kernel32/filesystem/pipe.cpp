@@ -1,36 +1,34 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file kernel32_pipe.cpp
-/// @brief Named pipes and the serial-comm exports that sit beside them.
+/// @file pipe.cpp
+/// @brief Named pipes: server, client, and state queries.
 ///
 /// The server half (CreateNamedPipe / ConnectNamedPipe / DisconnectNamedPipe)
 /// and the client half (WaitNamedPipe / CallNamedPipe), plus the state and
 /// identity queries around them. FileManager owns the transport; these marshal
 /// the Win32 shape of it.
 ///
-/// The comm exports (ClearCommError, SetCommState, SetCommTimeouts, …) are here
-/// because they were adjacent in kernel32_ext.cpp and because a guest that
-/// reaches them is doing the same thing: talking to a byte stream that is not a
-/// file. They answer success without a device behind them.
-///
-/// Split out of kernel32_ext.cpp. Contiguous and closed: the one anonymous
-/// helper it carries, call_named_pipe_common, is used by nothing outside it,
-/// and nothing here needed a file-local helper from elsewhere.
+/// The serial-comm exports are in comm_port.cpp. The anonymous helper
+/// call_named_pipe_common is used by nothing outside this file.
 
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
 #include "winapi/kernel32/filesystem/file_path_internal.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "platform/host_user_name.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "ipc/ipc_gate.hpp"
 
+#include <cstdio>
+#include <cstdlib>
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 // ---- Group E: Named Pipes & Comm ----
 void Kernel32ExtManager::impl_SetNamedPipeHandleState(Marshaler& m) {
@@ -92,6 +90,17 @@ void Kernel32ExtManager::impl_SetNamedPipeHandleState(Marshaler& m) {
 }
 
 void Kernel32ExtManager::impl_GetNamedPipeHandleStateW(Marshaler& m) {
+    get_named_pipe_handle_state(m, true);
+}
+
+// GetNamedPipeHandleStateA: the W form with lpUserName in CP_ACP and
+// nMaxUserNameSize counted in those characters (Learn; namedpipeapi.h /
+// winbase.h declare the pair with the one difference of the string type).
+void Kernel32ExtManager::impl_GetNamedPipeHandleStateA(Marshaler& m) {
+    get_named_pipe_handle_state(m, false);
+}
+
+void Kernel32ExtManager::get_named_pipe_handle_state(Marshaler& m, bool wide) {
     // BOOL GetNamedPipeHandleStateW(HANDLE hNamedPipe, LPDWORD lpState,
     //   LPDWORD lpCurInstances, LPDWORD lpMaxCollectionCount,
     //   LPDWORD lpCollectDataTimeout, LPWSTR lpUserName,
@@ -123,22 +132,28 @@ void Kernel32ExtManager::impl_GetNamedPipeHandleStateW(Marshaler& m) {
     }
 
     // lpUserName names the client that opened the pipe. A capsule runs as one
-    // user, so that is the environment's USERNAME — not a fabricated value.
+    // user, so that is the environment's USERNAME -- not a fabricated value.
     // Windows fails the whole call when the buffer cannot hold it.
     if (user_ptr != 0) {
-        std::string user = "Default";
+        std::string user = platform::host_user_name();
         if (m_environment_manager != nullptr) {
             auto env_user = m_environment_manager->get_variable("USERNAME");
             if (env_user.is_ok() && !env_user.value().empty()) {
                 user = env_user.value();
             }
         }
-        if (user_chars < user.size() + 1) {
+        if (!wide) user = utf8_to_acp(user);
+        const usize chars = wide ? utf8_to_utf16(user).size() : user.size();
+        if (user_chars < chars + 1) {
             set_last_error(error_codes::ERROR_MORE_DATA);
             m.set_return(0);
             return;
         }
-        if (m.write_wide_string(user_ptr, user).is_err()) {
+        const bool wrote = wide
+            ? m.write_wide_string(user_ptr, user).is_ok()
+            : m.memory().write_bytes(user_ptr, reinterpret_cast<const Byte*>(user.c_str()),
+                                     user.size() + 1).is_ok();
+        if (!wrote) {
             set_last_error(error_codes::ERROR_NOACCESS);
             m.set_return(0);
             return;
@@ -366,7 +381,7 @@ void Kernel32ExtManager::impl_CallNamedPipeW(Marshaler& m) {
 }
 
 void Kernel32ExtManager::impl_CreateNamedPipeA(Marshaler& m) {
-    // HANDLE CreateNamedPipeA(LPCSTR lpName, ...) — kernel32 exports both the
+    // HANDLE CreateNamedPipeA(LPCSTR lpName, ...) -- kernel32 exports both the
     // ANSI and the wide form. Only the wide form was registered, so an ANSI
     // caller reached the synthetic missing-export stub: it returns
     // 0xFFFFFFFF, which *is* INVALID_HANDLE_VALUE, and never touches the
@@ -523,6 +538,12 @@ void Kernel32ExtManager::impl_ConnectNamedPipe(Marshaler& m) {
             m.set_return(0);
             return;
         }
+        if (start == PipeConnectResult::PeerClosed) {
+            m_file_manager->abandon_overlapped_io(h,overlapped,is_64bit,error_codes::ERROR_NO_DATA);
+            set_last_error(error_codes::ERROR_NO_DATA);
+            m.set_return(0);
+            return;
+        }
         if (start == PipeConnectResult::InvalidHandle) {
             m_file_manager->abandon_overlapped_io(h,overlapped,is_64bit,error_codes::ERROR_INVALID_HANDLE);
             set_last_error(error_codes::ERROR_INVALID_HANDLE);
@@ -557,6 +578,13 @@ void Kernel32ExtManager::impl_ConnectNamedPipe(Marshaler& m) {
                         std::atomic<bool>& flag;
                         ~Done() { flag.store(true, std::memory_order_release); }
                     } mark{*done};
+                    // After the completion below is published, release any
+                    // CancelIo / CancelIoEx / CloseHandle waiting for it.
+                    struct Published {
+                        FileManager* files;
+                        const std::shared_ptr<PipeEndpoint>& endpoint;
+                        ~Published() { files->finish_async_named_pipe_connect(endpoint); }
+                    } published{m_file_manager, pinned_endpoint};
                     const PipeConnectResult result =
                         m_file_manager->wait_async_named_pipe_connect(
                             pinned_endpoint, generation, stop_token);
@@ -632,6 +660,10 @@ void Kernel32ExtManager::impl_ConnectNamedPipe(Marshaler& m) {
             return;
         case PipeConnectResult::Disconnected:
             set_last_error(error_codes::ERROR_PIPE_NOT_CONNECTED);
+            m.set_return(0);
+            return;
+        case PipeConnectResult::PeerClosed:
+            set_last_error(error_codes::ERROR_NO_DATA);
             m.set_return(0);
             return;
         case PipeConnectResult::Cancelled:  // overlapped-only results
@@ -730,4 +762,4 @@ void Kernel32ExtManager::impl_GetNamedPipeServerProcessId(Marshaler& m) {
 // ClearCommError / EscapeCommFunction / GetCommModemStatus / SetCommState /
 // SetCommTimeouts live with the rest of the comm family in comm_port.cpp.
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

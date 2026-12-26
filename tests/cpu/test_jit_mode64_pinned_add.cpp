@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — x64 pinned-GPR ADD and self-test flag reuse
+// JIT execution tests -- x64 pinned-GPR ADD and self-test flag reuse
 
 #include "jit_exec_test_fixture.hpp"
 

@@ -8,7 +8,7 @@
 // value; Vitreo must serialize F,<handle>,<fd>,... and allocate_at on import.
 TEST(AppendOnlyHandles, ConcurrentAppendersDoNotOverwriteEachOther) {
     // Learn (CreateFile): with FILE_APPEND_DATA and not FILE_WRITE_DATA,
-    // "write operations will not overwrite existing data" — every write goes to
+    // "write operations will not overwrite existing data" -- every write goes to
     // the current end of file and the file pointer is ignored. Chromium relies
     // on this so a browser process and its children can share one log file.
     // Honouring only each handle's own position makes the writers stomp on one
@@ -73,7 +73,7 @@ TEST(AppendOnlyHandles, ConcurrentAppendersDoNotOverwriteEachOther) {
 }
 
 // tools/oracle_probe/last_error_on_success_probe.expected (Windows 11):
-// a successful CreateFile ALWAYS sets the last error -- ERROR_ALREADY_EXISTS
+// a successful CreateFile always sets the last error -- ERROR_ALREADY_EXISTS
 // for CREATE_ALWAYS/OPEN_ALWAYS on an existing file, 0 otherwise -- while a
 // successful seek leaves it untouched unless the new position's low half
 // collides with INVALID_SET_FILE_POINTER (then NO_ERROR).
@@ -106,6 +106,8 @@ TEST(CreateFileLastError, DispositionSetsMeasuredSuccessCode) {
         EXPECT_TRUE(fm.close_file(h));
     };
     open("C:\\a.txt", CREATE_NEW_, error_codes::ERROR_SUCCESS);
+    EXPECT_EQ(fm.create_file("C:\\a.txt", rw, 0, CREATE_NEW_, 0), INVALID_HANDLE);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_FILE_EXISTS);
     open("C:\\a.txt", CREATE_ALWAYS_, error_codes::ERROR_ALREADY_EXISTS);
     open("C:\\a.txt", OPEN_ALWAYS_, error_codes::ERROR_ALREADY_EXISTS);
     open("C:\\a.txt", OPEN_EXISTING_, error_codes::ERROR_SUCCESS);

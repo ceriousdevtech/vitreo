@@ -17,7 +17,7 @@
 #include "graphics/contracts/backend_device.hpp"
 #include "core/memory/guest_memory.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 void D3D11Manager::annotation_marker(GuestAddr context, DebugMarkerKind kind,
                                      GuestAddr label, const i32* data) {
@@ -43,12 +43,12 @@ void D3D11Manager::annotation_marker(GuestAddr context, DebugMarkerKind kind,
     if (is_deferred_context(context)) {
         // In command order: a deferred context's markers land where its
         // command list executes.
-        auto deferred = m_deferred_contexts.find(context);
-        if (deferred == m_deferred_contexts.end() ||
-            !deferred->second.recording) {
+        auto deferred = m_deferred_contexts.find_live(context);
+        if (deferred == nullptr ||
+            !deferred->recording) {
             return;
         }
-        DeferredRecording& recording = *deferred->second.recording;
+        DeferredRecording& recording = *deferred->recording;
         RecordedCall call{};
         call.slot = kDebugMarker;
         call.arg_count = 3;
@@ -65,6 +65,7 @@ void D3D11Manager::annotation_marker(GuestAddr context, DebugMarkerKind kind,
             call.args[2] = text.size();
         }
         recording.calls.push_back(std::move(call));
+        note_recorded_call(recording, context, RecordedCallKind::Independent);
         return;
     }
     emit_debug_marker(kind, text);
@@ -85,4 +86,4 @@ void D3D11Manager::emit_debug_marker(DebugMarkerKind kind,
     }
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d11

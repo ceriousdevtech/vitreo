@@ -1,6 +1,6 @@
 /// @file test_shlwapi_path_extras.cpp
 /// @brief StrPBrk, PathFindFileName, PathStripPath, PathGetDriveNumber,
-///        PathCompactPathEx and PathRelativePathTo (A and W) replayed against
+///        PathCompactPathEx, PathRelativePathTo (A and W) replayed against
 ///        tools/oracle_probe/shlwapi_path_extras_probe.c's Windows output.
 ///
 /// Every probe line carries its own inputs, so the test parses each line of
@@ -14,7 +14,7 @@
 #include <core/memory/guest_memory.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/core/thunk_registry.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/system/shlwapi/shlwapi.hpp>
 
 #include <cstdio>
@@ -281,6 +281,62 @@ TEST_P(ShlwapiPathExtrasTest, RelativePathPastTerminatorIsBounded) {
         EXPECT_EQ(call(w ? "PathRelativePathToW" : "PathRelativePathToA", {kOut, f, 0x10, t, 0x80}), 1u);
         EXPECT_EQ(out_dump(kOut, w), " out=|.\\x\\0|");
     }
+}
+
+// PathRemoveArgs{A,W}: tools/oracle_probe/comdlg_dialogs_probe.c
+// "-- PathRemoveArgs" (tests/oracle_data/comdlg_dialogs_probe{32,64}.expected).
+// The probe pre-fills its buffer with 'Z' and prints len+3 units, NUL as
+// '|' and TAB as '~'; the inputs below are the probe's.
+TEST_P(ShlwapiPathExtrasTest, PathRemoveArgsMatchesWindows) {
+    const std::map<std::string, std::string> inputs = {
+        {"learn", "c:\\a\\b\\FileA Arg1 Arg2"}, {"quoted_args", "\"c:\\a b\\c.exe\" arg"},
+        {"quoted_only", "\"c:\\a b\\c.exe\""}, {"plain", "c:\\x.exe"}, {"trailing_space", "c:\\x.exe "},
+        {"two_spaces", "c:\\x.exe  two"}, {"lead_space", " lead"}, {"lead_space_arg", " lead arg"},
+        {"unterminated", "\"unterminated arg"}, {"mid_quotes", "a\"b c\"d e"}, {"empty", ""}, {"tab", "a\tb"},
+        {"arg_trailing", "a b "}, {"only_spaces", "   "}, {"empty_quotes", "\"\" y"}, {"quote_then", "a\"b\" c"},
+        {"quote_glued", "\"a\"b c"}, {"unquoted_spaces", "c:\\p q\\r s"}, {"space_then_quote", "a \"b c\""},
+        {"single_char", "a"}, {"space_only", " "}, {"three_spaces_arg", "a   b"}, {"trailing_tab", "a\t"},
+        {"space_tab_space", "a \t "}, {"arg_space_tab", "a b\t "},
+    };
+    const auto path = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "oracle_data" /
+                      (x64() ? "comdlg_dialogs_probe64.expected" : "comdlg_dialogs_probe32.expected");
+    std::ifstream f(path);
+    ASSERT_TRUE(f.good()) << path;
+    usize checked = 0;
+    for (std::string line; std::getline(f, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const bool wide = line.rfind("praw ", 0) == 0;
+        if (!wide && line.rfind("praa ", 0) != 0) continue;
+        const std::string name = line.substr(5, line.find(' ', 5) - 5);
+        if (name == "null") {
+            EXPECT_EQ(line, std::string(wide ? "praw" : "praa") + " null");  // no fault
+            set_last_error(0xDEAD);
+            (void)call(wide ? "PathRemoveArgsW" : "PathRemoveArgsA", {0});
+            EXPECT_EQ(get_last_error(), 0xDEADu);
+            continue;
+        }
+        auto it = inputs.find(name);
+        ASSERT_NE(it, inputs.end()) << name;
+        const std::string& in = it->second;
+        for (u32 i = 0; i < 64; ++i)
+            ASSERT_TRUE((wide ? memory.write_u16(kOut + i * 2, 'Z') : memory.write_u8(kOut + i, 'Z')).is_ok());
+        for (usize i = 0; i <= in.size(); ++i) {
+            const u16 c = i < in.size() ? static_cast<u8>(in[i]) : 0;
+            ASSERT_TRUE((wide ? memory.write_u16(kOut + i * 2, c) : memory.write_u8(kOut + i, static_cast<u8>(c))).is_ok());
+        }
+        set_last_error(0xDEAD);
+        (void)call(wide ? "PathRemoveArgsW" : "PathRemoveArgsA", {kOut});
+        std::string out;
+        for (usize i = 0; i < in.size() + 3; ++i) {
+            const u16 c = unit(kOut, i, wide);
+            out.push_back(c == 0 ? '|' : c == '\t' ? '~' : static_cast<char>(c));
+        }
+        char err[16];
+        std::snprintf(err, sizeof err, "%08x", get_last_error());
+        EXPECT_EQ(std::string(wide ? "praw " : "praa ") + name + " out=\"" + out + "\" err=" + err, line);
+        ++checked;
+    }
+    EXPECT_EQ(checked, inputs.size() * 2);
 }
 
 INSTANTIATE_TEST_SUITE_P(Bitness, ShlwapiPathExtrasTest, ::testing::Values(false, true),

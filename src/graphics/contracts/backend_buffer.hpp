@@ -94,6 +94,9 @@ public:
     /// view read as raw memory, graphics::kTypedBufferRaw) uses it; only
     /// storage that is never renamed (heaps, reserved buffers) qualifies.
     [[nodiscard]] virtual u64 device_address() const noexcept { return 0; }
+    /// A persistent descriptor may reuse a successful binding of this
+    /// buffer without resolving native storage or marking another bind.
+    [[nodiscard]] virtual bool stable_descriptor_binding() const noexcept { return false; }
     /// The global id of a shareable buffer's storage (0: not shared).
     [[nodiscard]] virtual u64 shared_handle() const noexcept { return 0; }
     /// The creator's BackendBufferDesc::shared_metadata.
@@ -124,7 +127,7 @@ public:
     [[nodiscard]] virtual bool wait_storage_idle() { return false; }
 };
 
-/// A D3D typed buffer view (`Buffer<T>` / `RWBuffer<T>`) — a texture whose
+/// A D3D typed buffer view (`Buffer<T>` / `RWBuffer<T>`) -- a texture whose
 /// texels live in a buffer's storage. Learn (Buffer): one element is one texel
 /// of the *view's* DXGI format, and the shader reads it expanded to four
 /// components, so the format decode belongs to the hardware and not to the
@@ -146,6 +149,11 @@ public:
     /// reports (DxbcTranslationOptions::typed_buffer_bias). Fixed for the
     /// view's lifetime.
     [[nodiscard]] virtual u32 element_bias() const noexcept { return 0; }
+
+    /// What a slot of a BackendDescriptorTable naming this view holds, the same
+    /// for as long as the buffer keeps its storage (a BackendHeap's buffer
+    /// always does); 0 when the backend cannot say.
+    [[nodiscard]] virtual u64 gpu_resource_id() const { return 0; }
 };
 
 } // namespace vitreo::graphics

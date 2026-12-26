@@ -25,6 +25,7 @@
 #include "graphics/metal/metal_buffer.hpp"
 #include "graphics/metal/metal_device.hpp"
 #include "graphics/metal/metal_submit_queue.hpp"
+#include "relocated_draw_util.hpp"
 
 #include <algorithm>
 #include <array>
@@ -85,6 +86,27 @@ struct GateGuard {
 };
 
 }  // namespace
+
+TEST(MetalBufferRename, TypedStorageKeepsItsAlignmentAcrossDiscard) {
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal device";
+    MetalSubmitQueue::instance().drain();
+    constexpr usize kTypedAlignment = 1024;
+    auto* mtl = device.native_device();
+    MetalBuffer filler(mtl, kProbe, BufferUsage::Vertex);
+    MetalBuffer typed(mtl, kProbe, BufferUsage::Storage, nullptr,
+                      kTypedAlignment);
+    MetalBuffer readback(mtl, 4 * kProbe, BufferUsage::Storage);
+    const std::array<u8, kProbe> contents{};
+    gpu_read(filler, readback, 0);
+    filler.update(contents.data(), 0, contents.size(), kDiscard);
+    for (usize i = 1; i < 4; ++i) {
+        gpu_read(typed, readback, i * kProbe);
+        typed.update(contents.data(), 0, contents.size(), kDiscard);
+        EXPECT_EQ(typed.gpu_offset() % kTypedAlignment, 0u);
+    }
+    MetalSubmitQueue::instance().drain();
+}
 
 // More DISCARD renames than the pool holds, all while the GPU has retired
 // none of the work reading them. The runtime may stall when renaming memory
@@ -313,6 +335,80 @@ TEST(MetalBufferRename, PlainWriteNeverLandsUnderEarlierReads) {
     EXPECT_EQ(now[109], 0x33);
     EXPECT_EQ(now[110], 0x44);
     EXPECT_EQ(now[(1u << 20) - 1], 0x33);
+}
+
+// Ordered writes to a large buffer that recorded work still reads: each
+// read sees exactly the writes recorded before it (Learn
+// UpdateSubresource; D3DLOCK without DISCARD or NOOVERWRITE). The new
+// versions are built by GPU copies at the start of the list
+// (MetalSubmitQueue::record_prologue_copy), so a write between two reads,
+// and a second write into a version no read has bound yet, must both land.
+namespace {
+/// Ordered writes between reads of a @p kSize buffer; see the tests below.
+void ordered_writes_between_reads(usize kSize) {
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal device";
+    if (!device.supports_fences()) GTEST_SKIP() << "no timeline fences";
+    void* mtl = device.native_device();
+    MetalSubmitQueue::instance().drain();
+
+    auto gate = device.create_fence(0);
+    ASSERT_NE(gate, nullptr);
+    GateGuard guard{gate.get()};
+    ASSERT_TRUE(gate->wait_gpu(1));
+
+    const std::vector<u8> initial(kSize, 0x10);
+    MetalBuffer buffer(mtl, kSize, BufferUsage::Storage, initial.data());
+    MetalBuffer reads(mtl, 4 * kProbe, BufferUsage::Storage);
+    gpu_read(buffer, reads, 0);  // version 0
+
+    const u8 a = 0xA1, b = 0xB2, c = 0xC3, d = 0xD4;
+    buffer.update(&a, 5, 1, kPlain);        // a new version, built by a copy
+    buffer.update(&b, kSize - 1, 1, kPlain);  // the same, not yet read
+    gpu_read(buffer, reads, kProbe);         // version 1: a, b
+    buffer.update(&c, 6, 1, kPlain);        // version 2 from version 1
+    gpu_read(buffer, reads, 2 * kProbe);     // version 2: a, b, c
+    buffer.update(&d, 5, 1, kPlain);        // version 3 from version 2
+    gpu_read(buffer, reads, 3 * kProbe);     // version 3: d, b, c
+    ASSERT_TRUE(gate->signal_cpu(1));
+    MetalSubmitQueue::instance().drain();
+
+    const u8* got = static_cast<const u8*>(reads.map());
+    ASSERT_NE(got, nullptr);
+    auto expect = [&](usize slot, u8 at5, u8 at6, const char* what) {
+        std::vector<u8> want(kProbe, 0x10);
+        want[5] = at5;
+        want[6] = at6;
+        EXPECT_EQ(std::memcmp(got + slot * kProbe, want.data(), kProbe), 0)
+            << what << ": +5=0x" << std::hex << unsigned{got[slot * kProbe + 5]}
+            << " +6=0x" << unsigned{got[slot * kProbe + 6]};
+    };
+    expect(0, 0x10, 0x10, "the read before every write");
+    expect(1, a, 0x10, "the read after the first write");
+    expect(2, a, c, "the read after the second version");
+    expect(3, d, c, "the read after the third version");
+    const u8* now = static_cast<const u8*>(buffer.map());
+    ASSERT_NE(now, nullptr);
+    EXPECT_EQ(now[5], d);
+    EXPECT_EQ(now[6], c);
+    EXPECT_EQ(now[7], 0x10);
+    EXPECT_EQ(now[kSize - 1], b) << "a write into a version not yet read was lost";
+}
+}  // namespace
+
+TEST(MetalBufferRename, OrderedWritesBetweenReadsKeepEveryVersion) {
+    ordered_writes_between_reads(512u * 1024u);
+}
+
+// The same for a buffer past the oversize-rename bound (~21 MiB): there the
+// writes are queued in stream order rather than versioned, so a renderer
+// scattering small updates into it does not take an oversize slab per write.
+TEST(MetalBufferRename, OrderedWritesIntoAHugeBufferAreQueuedNotVersioned) {
+    const auto before = metal_discard_pool_stats();
+    ordered_writes_between_reads(24u * kMiB);
+    const auto after = metal_discard_pool_stats();
+    EXPECT_EQ(after.oversize_created, before.oversize_created)
+        << "a small ordered write versioned the whole 24 MiB buffer";
 }
 
 // The CPU mirror of a renamed buffer describes it only until the GPU writes
@@ -1587,11 +1683,11 @@ TEST(MetalBufferRename, OversizeSlabSurvivesAlternateFrameDiscards) {
 }
 
 // ---------------------------------------------------------------------------
-// Window buffers (WS6): a BackendBuffer whose storage is a range of a
-// CPU-visible heap lent by the frontend (BackendBufferDesc::window). Work
-// recorded against one range keeps it when the buffer moves; a GPU write
-// into a range queued work still reads moves the buffer to a fresh range
-// from its BackendBufferWindowSource, keeping every byte outside the write.
+// Window buffers: a BackendBuffer whose storage is a range of a CPU-visible
+// heap lent by the frontend (BackendBufferDesc::window). Work recorded
+// against one range keeps it when the buffer moves; a GPU write into a range
+// queued work still reads moves the buffer to a fresh range from its
+// BackendBufferWindowSource, keeping every byte outside the write.
 
 namespace {
 
@@ -1879,4 +1975,57 @@ TEST(MetalWindowBuffer, WholeCopyDoesNotPreserve) {
     ASSERT_TRUE(gate->signal_cpu(1));
     MetalSubmitQueue::instance().drain();
     EXPECT_TRUE(all_bytes(f.host + 4096, kProbe, 0xB2));
+}
+
+// A D3D11 deferred context translates a draw at record time; the list
+// executes later (Learn, ExecuteCommandList: nothing recorded takes effect
+// before then), after a WRITE_DISCARD has renamed a buffer the draw binds --
+// the old storage still read by work in flight, the new bytes in a pool
+// slice. The relocated draw resolves at the splice and reads the slice; a
+// draw that froze the storage at capture would read the old bytes (red).
+TEST(MetalBufferRename, RenameBetweenCaptureAndSpliceIsSeen) {
+    namespace rd = vitreo::graphics::relocated_draw;
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal device";
+    if (!device.supports_relocated_capture() || !device.supports_fences()) {
+        GTEST_SKIP() << "no relocation or no fences";
+    }
+    auto& queue = MetalSubmitQueue::instance();
+    queue.drain();
+    constexpr std::array<float, 4> red{1.0f, 0.0f, 0.0f, 1.0f};
+    constexpr std::array<float, 4> green{0.0f, 1.0f, 0.0f, 1.0f};
+    auto pipeline = rd::colour_pipeline(device);
+    auto target = rd::target(device);
+    auto cb = rd::constant_buffer(device, red);
+    ASSERT_TRUE(pipeline && pipeline->valid() && target && cb);
+
+    auto list = device.create_command_list();
+    ASSERT_NE(list, nullptr);
+    ASSERT_TRUE(list->begin_relocated_capture());
+    ASSERT_TRUE(rd::draw(device, *pipeline, *target, *cb));
+    EXPECT_EQ(list->relocated_capture_failure(), nullptr);
+    ASSERT_TRUE(list->end_capture());
+    ASSERT_TRUE(list->close());
+
+    auto gate = device.create_fence(0);
+    ASSERT_NE(gate, nullptr);
+    GateGuard guard{gate.get()};
+    ASSERT_TRUE(gate->wait_gpu(1));
+    void* const owned = MetalDevice::buffer_storage_for_test(*cb);
+    MetalDevice::note_buffer_bind_for_test(*cb);  // read by the held list
+    ASSERT_TRUE(cb->update(0, green.data(), sizeof(green), kDiscard));
+    void* const renamed = MetalDevice::buffer_storage_for_test(*cb);
+    ASSERT_NE(renamed, owned) << "the DISCARD did not rename";
+    (void)queue.submit();
+
+    ASSERT_TRUE(device.splice_command_list(list.get(), 0,
+                                           list->operation_count()));
+    ASSERT_TRUE(gate->signal_cpu(1));
+    queue.drain();
+    const auto got = rd::texels(*target);
+    ASSERT_EQ(got.size(), rd::kSide * rd::kSide);
+    for (const u32 texel : got) {
+        EXPECT_EQ(texel, rd::rgba8(green))
+            << "the spliced draw read the storage from before the rename";
+    }
 }

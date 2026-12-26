@@ -2,7 +2,7 @@
 
 #include "winapi/system/setupapi/setupapi_internal.hpp"
 
-namespace vitreo::winapi::setupapi_internal {
+namespace vitreo::winapi::inline setupapi::setupapi_internal {
 
 // ---- properties -----------------------------------------------------------------
 
@@ -84,7 +84,7 @@ void get_device_property(Marshaler& m, const StatePtr& state) {
 }
 
 /// BOOL SetupDiGetDeviceInstanceId{A,W}(HDEVINFO, PSP_DEVINFO_DATA, PTSTR,
-///     DWORD Size, PDWORD Required) — sizes in characters with the NUL.
+///     DWORD Size, PDWORD Required) -- sizes in characters with the NUL.
 /// s7_setupapi_probe gdii*: bad set 6; bad DeviceInfoData 87; RequiredSize is
 /// always written; a short (or NULL) buffer 122.
 void get_instance_id(Marshaler& m, const StatePtr& state, bool wide) {
@@ -222,4 +222,4 @@ void open_interface_reg_key(Marshaler& m, const StatePtr& state) {
     fail(m, ERROR_KEY_DOES_NOT_EXIST, invalid);
 }
 
-} // namespace vitreo::winapi::setupapi_internal
+} // namespace vitreo::winapi::setupapi::setupapi_internal

@@ -131,7 +131,7 @@ const std::vector<u8> kCallRel32 = {
     0xE8, 0x40, 0x00, 0x00, 0x00,
 };
 
-// add eax,ecx — the x64 32-bit ALU shape that used to copy both pins through
+// add eax,ecx -- the x64 32-bit ALU shape that used to copy both pins through
 // scratches, then publish flags with FMOV/INS/STR Q.
 const std::vector<u8> kAddEaxEcx = {0x01, 0xC8};
 
@@ -353,7 +353,11 @@ TEST_F(JitTerminatorSizeTest, X64CallRel32StoresBelowTebStackLimit) {
 TEST_F(JitTerminatorSizeTest, X64Reg32AluOperatesInPlaceAndZeroExtends) {
     const u32 n = words64(kAddEaxEcx);
     ASSERT_GT(n, 0u);
-    EXPECT_LE(n, 28u) << "x64 add eax,ecx block grew to " << n
+    // 28 before R8..R11 had host homes (JitCompiler::kStdHighPins64); their
+    // two pair moves at dispatcher entry and exit are the difference. A
+    // linked hop skips both. Three more are the pad a native CALL enters
+    // through; blocks on the linear address space have none.
+    EXPECT_LE(n, 33u) << "x64 add eax,ecx block grew to " << n
                       << " — pin staging or 32-bit flag publication bloated";
 
     EXPECT_TRUE(m_memory->write_bytes(kCodeBase, kAddEaxEcx.data(),

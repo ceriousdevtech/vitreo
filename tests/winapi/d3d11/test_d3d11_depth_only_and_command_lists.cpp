@@ -311,21 +311,21 @@ TEST_F(D3D11ManagerTest,
     EXPECT_EQ(backend.state.last_draw_stencil_write_mask, 0x3Cu);
     EXPECT_EQ(backend.state.last_draw_stencil_reference, 0x5Au);
     EXPECT_EQ(backend.state.last_draw_front_stencil.stencil_fail,
-              graphics::BackendStencilOperation::Zero);
+              ::vitreo::graphics::BackendStencilOperation::Zero);
     EXPECT_EQ(backend.state.last_draw_front_stencil.depth_fail,
-              graphics::BackendStencilOperation::IncrementClamp);
+              ::vitreo::graphics::BackendStencilOperation::IncrementClamp);
     EXPECT_EQ(backend.state.last_draw_front_stencil.pass,
-              graphics::BackendStencilOperation::Replace);
+              ::vitreo::graphics::BackendStencilOperation::Replace);
     EXPECT_EQ(backend.state.last_draw_front_stencil.compare,
-              graphics::BackendCompare::NotEqual);
+              ::vitreo::graphics::BackendCompare::NotEqual);
     EXPECT_EQ(backend.state.last_draw_back_stencil.stencil_fail,
-              graphics::BackendStencilOperation::Invert);
+              ::vitreo::graphics::BackendStencilOperation::Invert);
     EXPECT_EQ(backend.state.last_draw_back_stencil.depth_fail,
-              graphics::BackendStencilOperation::IncrementWrap);
+              ::vitreo::graphics::BackendStencilOperation::IncrementWrap);
     EXPECT_EQ(backend.state.last_draw_back_stencil.pass,
-              graphics::BackendStencilOperation::DecrementWrap);
+              ::vitreo::graphics::BackendStencilOperation::DecrementWrap);
     EXPECT_EQ(backend.state.last_draw_back_stencil.compare,
-              graphics::BackendCompare::Equal);
+              ::vitreo::graphics::BackendCompare::Equal);
 
     const std::array<u32, 6> stencil_srv_desc{22, 5, 1, 1, 1, 2};
     ASSERT_TRUE(memory.write_bytes(
@@ -370,7 +370,7 @@ TEST_F(D3D11ManagerTest,
     d3d11.impl_ContextMethod(marshaler, 13);
     EXPECT_TRUE(backend.state.last_draw_texture_bound);
     EXPECT_EQ(backend.state.last_texture_views[0].pixel_format,
-              graphics::PixelFormat::X32_Stencil8);
+              ::vitreo::graphics::PixelFormat::X32_Stencil8);
 
     // Rebinding the same subresources through a writable DSV conflicts with
     // the SRV. Windows nulls the conflicting input bind.
@@ -499,7 +499,7 @@ TEST_F(D3D11ManagerTest,
 // whose operations are recorded rather than executed, until FinishCommandList
 // hands them over as an ID3D11CommandList.
 //
-// The state being per-context is the load-bearing part. It used to be keyed by
+// The state being per-context is the central part. It used to be keyed by
 // DEVICE, which was harmless only because CreateDeferredContext returned
 // E_NOTIMPL: a deferred context would otherwise have shared the immediate
 // context's bindings, and each would have corrupted the other.

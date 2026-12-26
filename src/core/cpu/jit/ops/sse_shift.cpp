@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — packed shifts: PSLL/PSRL/PSRA by imm8 (with PSLLDQ/PSRLDQ)
+// Vitreo JIT -- packed shifts: PSLL/PSRL/PSRA by imm8 (with PSLLDQ/PSRLDQ)
 // and by an xmm/m128 count.
 //
 // One family of compile_sse's legacy SSE opcode space, split out of
@@ -20,7 +20,7 @@ std::optional<bool> JitCompiler::compile_sse_shift(
 
     switch (instr.opcode) {
 
-    // ---- Packed shifts by imm8 — native NEON SHL/USHR/SSHR when shift
+    // ---- Packed shifts by imm8 -- native NEON SHL/USHR/SSHR when shift
     // fits ARM's [0..esize-1] / [1..esize] range; else helper (op_ids 100-109).
     case Opcode::PSLLW_XMM_IMM8:
     case Opcode::PSLLD_XMM_IMM8:
@@ -166,7 +166,7 @@ std::optional<bool> JitCompiler::compile_sse_shift(
         // USHL/SSHL with a clamped, possibly negated count matches that.
         //
         // VEX: DEST := SRC1 (vvvv) shifted by the count in r/m. The VEX.256
-        // form shifts both lanes by the ONE count in xmm/m128 (Intel SDM
+        // form shifts both lanes by the one count in xmm/m128 (Intel SDM
         // Vol. 2 VPSLLD: "COUNT := SRC2[63:0]" for every lane), so under the
         // lane split the data goes through vec_off() while the count always
         // comes from the low 128 bits -- xmm[] for a register, the first
@@ -253,13 +253,8 @@ std::optional<bool> JitCompiler::compile_sse_shift(
             emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, off_1 >> 4));
         } else {
             // Full m128 access (Intel SDM: count is still only the low qword).
-            emit_compute_ea(REG_CALL_TMP, op1.mem, next_rip);
-            emit_m128_align_check_if_required(REG_CALL_TMP, instr, op1);
-            emit_guest_load64(REG_SCRATCH0, REG_CALL_TMP);
-            emit(arm64::add_x_imm(REG_SCRATCH4, REG_CALL_TMP, 8));
-            emit(arm64::mov_x(REG_CALL_TMP, REG_SCRATCH0));
-            emit_guest_load64(REG_SCRATCH0, REG_SCRATCH4);
-            emit(arm64::mov_x(REG_SCRATCH1, REG_CALL_TMP));
+            emit_load_m128_operand(1, instr, op1, next_rip);
+            emit(arm64::fmov_x_from_d(REG_SCRATCH1, 1));
             emit(arm64::ldr_q_uoff(0, REG_CPU_STATE, off_1 >> 4));
         }
 

@@ -13,13 +13,82 @@
 /// are pushed in their original order.
 
 #include "winapi/graphics/gdi32/gdi32_registration_internal.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/graphics/gdi32/gdi32_internal.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <cstdio>
 #include <cstdlib>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
+
+namespace {
+
+// The handlers that read GdiManager's private DC, pen, brush and region maps
+// stay lambdas inside add_gdi32_shape_region_exports, the friend GdiManager
+// grants that access to; the rest are table rows.
+
+// ---- CreateRoundRectRgn(left, top, right, bottom, cx, cy) ----
+void gdi32_CreateRoundRectRgn(Marshaler& m, GdiManager& mgr) { m.set_return(static_cast<u64>(mgr.create_round_rect_region(static_cast<i32>(m.arg32(0)), static_cast<i32>(m.arg32(1)), static_cast<i32>(m.arg32(2)), static_cast<i32>(m.arg32(3)), static_cast<i32>(m.arg32(4)), static_cast<i32>(m.arg32(5))))); }
+
+// ---- ExtFloodFill(hdc, x, y, color, fuFillType) ----
+void gdi32_ExtFloodFill(Marshaler& m) {
+        if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
+        (void)m.arg(1); (void)m.arg(2);
+        (void)m.arg(3); (void)m.arg(4);
+        m.set_return(1);
+}
+
+// ---- LPtoDP(hdc, lpPoints, nCount) ----
+void gdi32_LPtoDP(Marshaler& m, GdiManager& mgr) { gdi_geometry_exports::convert_points(mgr, m, false); }
+
+// ---- FillRgn(hdc, hrgn, hbr) ----
+void gdi32_FillRgn(Marshaler& m) {
+        if (m.arg(0) == 0) { m.set_return(0); return; }
+        (void)m.arg(0); (void)m.arg(1); (void)m.arg(2);
+        m.set_return(1);
+}
+
+// ---- FrameRgn(hdc, hrgn, hbr, nWidth, nHeight) ----
+void gdi32_FrameRgn(Marshaler& m) {
+        if (m.arg(0) == 0) { m.set_return(0); return; }
+        (void)m.arg(1); (void)m.arg(2);
+        (void)m.arg(3); (void)m.arg(4);
+        m.set_return(1);
+}
+
+// ---- GetBoundsRect(hdc, lprcBounds, flags) ----
+void gdi32_GetBoundsRect(Marshaler& m) {
+        (void)m.arg(0); (void)m.arg(1); (void)m.arg(2);
+        m.set_return(0);
+}
+
+// ---- GetNearestPaletteIndex(hPal, crColor) ----
+void gdi32_GetNearestPaletteIndex(Marshaler& m) {
+        (void)m.arg(0); (void)m.arg(1);
+        m.set_return(0);
+}
+
+// Split at every lambda entry between them, so the order is unchanged.
+constexpr ExportRow<GdiManager> kCreateRoundRectRgnRows[] = {
+    row<GdiManager, gdi32_CreateRoundRectRgn>("CreateRoundRectRgn", 0, 24),
+};
+constexpr ExportRow<void> kExtFloodFillRows[] = {
+    row<void, gdi32_ExtFloodFill>("ExtFloodFill", 0, 20),
+};
+constexpr ExportRow<GdiManager> kLPtoDPRows[] = {
+    row<GdiManager, gdi32_LPtoDP>("LPtoDP", 0, 12),
+};
+constexpr ExportRow<void> kRegionStubRows[] = {
+    row<void, gdi32_FillRgn>("FillRgn", 0, 12),
+    row<void, gdi32_FrameRgn>("FrameRgn", 0, 20),
+    row<void, gdi32_GetBoundsRect>("GetBoundsRect", 0, 12),
+};
+constexpr ExportRow<void> kGetNearestPaletteIndexRows[] = {
+    row<void, gdi32_GetNearestPaletteIndex>("GetNearestPaletteIndex", 0, 8),
+};
+
+}  // namespace
 
 void add_gdi32_shape_region_exports(DllExports& exports, GdiManager& mgr) {
     // ---- Rectangle(hdc, left, top, right, bottom) ----
@@ -57,8 +126,7 @@ void add_gdi32_shape_region_exports(DllExports& exports, GdiManager& mgr) {
         m.set_return(1);
     }, 20});
 
-    // ---- CreateRoundRectRgn(left, top, right, bottom, cx, cy) ----
-    exports.entries.push_back({"CreateRoundRectRgn", 0, [&mgr](Marshaler& m) { m.set_return(static_cast<u64>(mgr.create_round_rect_region(static_cast<i32>(m.arg32(0)), static_cast<i32>(m.arg32(1)), static_cast<i32>(m.arg32(2)), static_cast<i32>(m.arg32(3)), static_cast<i32>(m.arg32(4)), static_cast<i32>(m.arg32(5))))); }, 24});
+    append_rows(exports, kCreateRoundRectRgnRows, mgr);
 
     // ---- OffsetRgn(hrgn, x, y) ----
     exports.entries.push_back({"OffsetRgn", 0, [&mgr](Marshaler& m) {
@@ -168,7 +236,7 @@ void add_gdi32_shape_region_exports(DllExports& exports, GdiManager& mgr) {
             m.set_return(1u);
             return;
         }
-        (void)m.arg(5); (void)m.arg(6); // cx, cy — no rounding implemented
+        (void)m.arg(5); (void)m.arg(6); // cx, cy -- no rounding implemented
         auto dc_it = mgr.m_dc_states.find(hdc);
         if (dc_it != mgr.m_dc_states.end()) {
             // Draw pen outline (same as Rectangle)
@@ -193,13 +261,7 @@ void add_gdi32_shape_region_exports(DllExports& exports, GdiManager& mgr) {
         m.set_return(1);
     }, 28});
 
-    // ---- ExtFloodFill(hdc, x, y, color, fuFillType) ----
-    exports.entries.push_back({"ExtFloodFill", 0, [](Marshaler& m) {
-        if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-        (void)m.arg(1); (void)m.arg(2);
-        (void)m.arg(3); (void)m.arg(4);
-        m.set_return(1);
-    }, 20});
+    append_rows(exports, kExtFloodFillRows);
 
     // ---- GetViewportOrgEx(hdc, lppt) ----
     exports.entries.push_back({"GetViewportOrgEx", 0, [&mgr](Marshaler& m) {
@@ -219,8 +281,7 @@ void add_gdi32_shape_region_exports(DllExports& exports, GdiManager& mgr) {
         m.set_return(1);
     }, 8});
 
-    // ---- LPtoDP(hdc, lpPoints, nCount) ----
-    exports.entries.push_back({"LPtoDP", 0, [&mgr](Marshaler& m) { gdi_geometry_exports::convert_points(mgr, m, false); }, 12});
+    append_rows(exports, kLPtoDPRows, mgr);
 
     // ---- PtInRegion(hrgn, x, y) ----
     exports.entries.push_back({"PtInRegion", 0, [&mgr](Marshaler& m) {
@@ -232,7 +293,8 @@ void add_gdi32_shape_region_exports(DllExports& exports, GdiManager& mgr) {
         if (it != mgr.m_region_objects.end()) {
             inside = it->second.contains(x, y);
         }
-        if (std::getenv("VITREO_INPUT_DIAG") != nullptr) {
+        static const bool input_diag_on = std::getenv("VITREO_INPUT_DIAG") != nullptr;
+        if (input_diag_on) {
             std::fprintf(stderr,
                 "[rgn] PtInRegion hrgn=0x%x pt=(%d,%d) known=%d rect=(%d,%d,%d,%d) -> %d\n",
                 static_cast<unsigned>(hrgn), x, y,
@@ -246,28 +308,10 @@ void add_gdi32_shape_region_exports(DllExports& exports, GdiManager& mgr) {
         m.set_return(inside ? 1u : 0u);
     }, 12});
 
-    // ---- FillRgn(hdc, hrgn, hbr) ----
-    exports.entries.push_back({"FillRgn", 0, [](Marshaler& m) {
-        if (m.arg(0) == 0) { m.set_return(0); return; }
-        (void)m.arg(0); (void)m.arg(1); (void)m.arg(2);
-        m.set_return(1);
-    }, 12});
+    // FillRgn, FrameRgn, GetBoundsRect
+    append_rows(exports, kRegionStubRows);
 
-    // ---- FrameRgn(hdc, hrgn, hbr, nWidth, nHeight) ----
-    exports.entries.push_back({"FrameRgn", 0, [](Marshaler& m) {
-        if (m.arg(0) == 0) { m.set_return(0); return; }
-        (void)m.arg(1); (void)m.arg(2);
-        (void)m.arg(3); (void)m.arg(4);
-        m.set_return(1);
-    }, 20});
-
-    // ---- GetBoundsRect(hdc, lprcBounds, flags) ----
-    exports.entries.push_back({"GetBoundsRect", 0, [](Marshaler& m) {
-        (void)m.arg(0); (void)m.arg(1); (void)m.arg(2);
-        m.set_return(0);
-    }, 12});
-
-    // ---- GetNearestPaletteIndex(hPal, crColor) ----
+    // ---- GetNearestColor(hdc, crColor) ----
     exports.entries.push_back({"GetNearestColor", 0, [&mgr](Marshaler& m) {
         const Handle dc = static_cast<Handle>(m.arg(0));
         const auto found = mgr.m_dc_states.find(dc);
@@ -287,10 +331,7 @@ void add_gdi32_shape_region_exports(DllExports& exports, GdiManager& mgr) {
         m.set_return(color);
     }, 8});
 
-    exports.entries.push_back({"GetNearestPaletteIndex", 0, [](Marshaler& m) {
-        (void)m.arg(0); (void)m.arg(1);
-        m.set_return(0);
-    }, 8});
+    append_rows(exports, kGetNearestPaletteIndexRows);
 
     // ---- GetWindowOrgEx(hdc, lppt) ----
     exports.entries.push_back({"GetWindowOrgEx", 0, [&mgr](Marshaler& m) {
@@ -311,4 +352,4 @@ void add_gdi32_shape_region_exports(DllExports& exports, GdiManager& mgr) {
     }, 8});
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::gdi32

@@ -12,15 +12,17 @@
 
 #include "winapi/system/msi/msi_ui.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "core/memory/guest_memory.hpp"
+#include "platform/macos/image_decode.hpp"
 
 #include <deque>
+#include <span>
 #include <set>
 #include <mutex>
 #include <unordered_map>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 namespace {
 
@@ -158,6 +160,15 @@ public:
     }
 
     u64 create_control(u64 parent, const WindowSpec& spec) override {
+        if (spec.class_name == u"RichEdit20W" && !m_riched20_loaded) {
+            // The RichEdit20W class exists once Riched20.dll is loaded (as
+            // msi.dll loads it for ScrollableText controls on Windows).
+            Scratch d(*m_api, 32);
+            if (d.ok()) {
+                d.wide_at(0, u"riched20.dll");
+                m_riched20_loaded = c("kernel32.dll", "LoadLibraryW", {d.at(0)}) != 0;
+            }
+        }
         Scratch s(*m_api, static_cast<u32>(spec.class_name.size() + spec.text.size() + 2) * 2);
         if (!s.ok()) return 0;
         const u32 text = static_cast<u32>(spec.class_name.size() + 1) * 2;
@@ -220,14 +231,20 @@ public:
         (void)c("user32.dll", "SendMessageW", {dialog, DM_SETDEFID, id, 0});
     }
     void set_focus(u64 w) override { (void)c("user32.dll", "SetFocus", {w}); }
+    u64 focused() override { return c("user32.dll", "GetFocus", {}); }
 
-    void set_image(u64 w, const std::vector<u8>& bytes, bool icon, i32 icon_size) override {
-        const u64 image = icon ? icon_from(bytes, icon_size) : bitmap_from(bytes);
-        if (image == 0) {
-            log_unimplemented("InternalUI", icon ? "Binary-table icon not decodable" : "Binary-table bitmap not decodable");
+    void set_image(u64 w, const std::vector<u8>& bytes, bool icon, i32 icon_size, bool fixed_size) override {
+        if (!icon) {
+            const u64 image = picture_from(w, bytes, fixed_size);
+            if (image != 0) set_image_handle(w, image, IMAGE_BITMAP);
             return;
         }
-        set_image_handle(w, image, icon ? IMAGE_ICON : IMAGE_BITMAP);
+        const u64 image = icon_from(bytes, icon_size);
+        if (image == 0) {
+            log_unimplemented("InternalUI", "Binary-table icon not decodable");
+            return;
+        }
+        set_image_handle(w, image, IMAGE_ICON);
     }
     void set_system_icon(u64 w, u32 idi) override {
         const u64 icon = c("user32.dll", "LoadIconW", {0, idi});
@@ -695,17 +712,44 @@ private:
         (void)c("user32.dll", "SendMessageW", {w, cls == "Button" ? BM_SETIMAGE : STM_SETIMAGE, kind, image});
     }
 
-    u64 bitmap_from(const std::vector<u8>& bmp) {
-        // A .bmp file: BITMAPFILEHEADER (14 bytes: bfOffBits at 10), then the DIB.
-        if (bmp.size() < 54 || bmp[0] != 'B' || bmp[1] != 'M') return 0;
-        const u32 off = static_cast<u32>(bmp[10] | (bmp[11] << 8) | (bmp[12] << 16) | (bmp[13] << 24));
-        if (off >= bmp.size()) return 0;
-        Scratch s(*m_api, static_cast<u32>(bmp.size()));
+    /// A Bitmap control's picture (binary_picture_kind, compose_control_picture):
+    /// decoded, stretched to the control's client area unless FixedSize (then
+    /// its own size, which SS_CENTERIMAGE centres or crops), over COLOR_3DFACE.
+    u64 picture_from(u64 w, const std::vector<u8>& bytes, bool fixed_size) {
+        switch (binary_picture_kind(bytes)) {
+            case BinaryPictureKind::NotAnImage: return 0;  // measured: the control stays empty
+            case BinaryPictureKind::Unsupported:
+                log_unimplemented("InternalUI", "Binary-table picture in a WIC format without a Vitreo codec (HD Photo / DDS)");
+                return 0;
+            case BinaryPictureKind::Decodable: break;
+        }
+        const auto decoded = platform::macos::decode_raster_image(std::span<const u8>(bytes.data(), bytes.size()));
+        if (!decoded || decoded->width == 0 || decoded->height == 0) {
+            log_unimplemented("InternalUI", "Binary-table picture the host decoder rejects");
+            return 0;
+        }
+        u32 dw = decoded->width, dh = decoded->height;
+        if (!fixed_size) {
+            Scratch r(*m_api, 16);
+            if (!r.ok() || c("user32.dll", "GetClientRect", {w, r.at(0)}) == 0) return 0;
+            dw = r.read32(8);
+            dh = r.read32(12);
+            if (dw == 0 || dh == 0) return 0;
+        }
+        const u32 background = static_cast<u32>(c("user32.dll", "GetSysColor", {15 /*COLOR_3DFACE*/}));
+        const std::vector<u8> pixels = compose_control_picture(decoded->bgra, decoded->width, decoded->height, dw, dh, background);
+        // BITMAPINFOHEADER (40 bytes): 32 bpp, BI_RGB, top-down (negative height).
+        Scratch s(*m_api, 40 + static_cast<u32>(pixels.size()));
         if (!s.ok()) return 0;
-        s.bytes_at(0, bmp.data(), bmp.size());
+        s.u32_at(0, 40);
+        s.u32_at(4, dw);
+        s.u32_at(8, static_cast<u32>(-static_cast<i32>(dh)));
+        s.u32_at(12, 1 | (32u << 16));  // biPlanes = 1, biBitCount = 32
+        for (u32 off = 16; off < 40; off += 4) s.u32_at(off, 0);
+        s.bytes_at(40, pixels.data(), pixels.size());
         const u64 dc = c("user32.dll", "GetDC", {0});
         // CreateDIBitmap(hdc, &bih, CBM_INIT, bits, &bmi, DIB_RGB_COLORS).
-        const u64 h = c("gdi32.dll", "CreateDIBitmap", {dc, s.at(14), 4, s.at(off), s.at(14), 0});
+        const u64 h = c("gdi32.dll", "CreateDIBitmap", {dc, s.at(0), 4, s.at(40), s.at(0), 0});
         (void)c("user32.dll", "ReleaseDC", {0, dc});
         return h;
     }
@@ -737,6 +781,7 @@ private:
     std::shared_ptr<UiGuestApi> m_api;
     bool m_x64;
     u32 m_next_id{1000};
+    bool m_riched20_loaded = false;
     std::set<std::string> m_classes;
     std::map<std::string, u64> m_fonts;
     std::map<u64, Info> m_info;  // guarded by g_windows_mutex

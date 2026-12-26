@@ -6,7 +6,7 @@
 /// tools/oracle_probe/dshow_asyncreader_probe{32,64}.expected.
 
 #include "winapi/com/ole32/dshow_host.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 
 #include <mach/mach_time.h>
 

@@ -57,7 +57,7 @@
     // ~15-word probe plus the ~16-word epilogue behind it.
     // Set by emit_update_rip: the value it left in REG_SCRATCH0 and the
     // buffer index immediately after it. emit_linked_tail_continue reuses
-    // that register only when BOTH match exactly -- same value, and nothing
+    // that register only when both match exactly -- same value, and nothing
     // emitted since -- so a caller that does not update RIP first, or that
     // emits anything in between, provably cannot inherit a stale X0.
     u64   m_rip_reg_value{0};
@@ -67,7 +67,6 @@
     usize m_rip_reg_start{static_cast<usize>(-1)};
 
     struct ContTailStub {
-        NzcvState carry{NzcvState::None};
         bool backward{false};
         std::vector<usize> sites;
         /// Where the stub body was emitted; npos until the first flush that
@@ -97,12 +96,14 @@
         u32 nzcv_hold_depth{0};
         u32 owner{~0u};  ///< index into m_insn_* of the deferring instruction
         u16 xmm_cache_live{0};  ///< reloaded before the arm rejoins
+        bool calls_helper{true};  ///< false: the arm clobbers no V register
+        bool resumes{true};       ///< false: `body` ends in an exit, no B back
     };
     std::vector<DeferredColdArm> m_deferred_cold_arms;
     /// Where each deferred arm landed, so a stub its body queued (an align
     /// check) still finds the instruction that owns it.
-    /// A lean site's checked variant (ColdMemStub::lean_variant), owned by its
-    /// guest instruction: published as a second precise-RIP interval for that
+    /// Code of a guest instruction outside its own words (the cold side of an
+    /// access): published as a second precise-RIP interval for that
     /// instruction, since a fault inside it is that instruction's fault.
     struct LeanVariantRange {
         usize begin;
@@ -118,6 +119,8 @@
     };
     std::vector<ColdArmRange> m_cold_arm_ranges;
     bool m_flushing_cold_arms{false};
+    /// emit_flush_cold_mem_stubs is running: its accesses are cold already.
+    bool m_flushing_cold_mem_stubs{false};
 
     /// Index into m_insn_* of the instruction that emitted the word at `pos`:
     /// the one whose interval holds it, or whose deferred cold arm does.
@@ -137,6 +140,10 @@
                                         // Native guest-CALL landing pad
     GuestAddr m_block_start_addr{0}; // Guest address of current block
     GuestAddr m_diagnostic_instruction_rip{0}; // Inline recorder's exact site
+    bool m_direct_given_up{false};  // direct_access_given_up(), once a compile
+    // Its length in bytes (0 outside an instruction): with the RIP, the
+    // instruction a volatile-metadata lookup asks about (access_relaxed).
+    u8 m_diagnostic_instruction_len{0};
     // Guest RIP → ARM buffer index for each insn compiled in this block.
     // A backward Jcc whose target is one of these (not only block start)
     // can B to that offset instead of exiting to the dispatcher.
@@ -161,6 +168,8 @@
     StubFlagReplay m_ir_stub_replay{};
     std::array<u32, kMaxInsnArmPos> m_insn_arm_pos{};
     std::array<u32, kMaxInsnArmPos> m_insn_arm_end{};
+    /// m_xmm_cache as each recorded instruction began (VITREO_JIT_XMM_DSE).
+    std::array<u16, kMaxInsnArmPos> m_insn_xmm_in{};
     u32 m_insn_pos_count{0};
     std::array<GuestAddr, kMaxInsnArmPos> m_block_insn_rips{};
     u32 m_block_insn_rip_count{0};
@@ -174,13 +183,16 @@
     /// re-derived by accumulating `length` from `block.start_addr`, the same
     /// walk `flag_liveness.cpp:389-393` does.
     ///
-    /// This deliberately does NOT reuse `m_block_insn_rips`: that table is
+    /// This deliberately does not reuse `m_block_insn_rips`: that table is
     /// capped at `kMaxInsnArmPos` and stops filling when the cap is hit, so a
     /// long block would hand the frontend a SHORT address array while still
     /// reporting the full instruction count -- an out-of-bounds read whose
     /// symptom would be a wrong `guest_rip` on a fault.
     ir::IrBlock m_ir_block{};
     std::vector<u64> m_ir_rips;
+    /// ir_build_block's per-instruction CFG dispatch hints (build_block's
+    /// `cfg_dispatch_sites`).
+    std::vector<u8> m_ir_cfg_sites;
     ir::BuildResult m_ir_result{};
 
     /// One IR block's snapshot-path allocation plan.
@@ -199,7 +211,8 @@
         /// True when every pool-resident value fits the scratch registers.
         bool pooled{false};
         std::vector<u8> pin_home;      ///< ARM pin register holding it, or 0xFF
-        std::vector<u8> remat_kind;    ///< 0 none, 1 Const, 2 GprRead
+        /// 0 none, 1 Const, 2 GprRead, 3 address (pin `remat_reg` + `remat_bits`)
+        std::vector<u8> remat_kind;
         std::vector<u8> remat_reg;
         std::vector<u8> remat_wide;
         std::vector<u64> remat_bits;
@@ -215,11 +228,11 @@
         /// states the conditions), or 0xFF.
         std::vector<u8> commit_pin;
         /// For a `commit_pin` value that is RSP moved down by this many bytes
-        /// and committed BEFORE its instruction's one access: the
+        /// and committed before its instruction's one access: the
         /// instruction's `rsp_undo`, which both fault paths add back. 0 when
         /// the commit waits for the access instead.
         std::vector<i8> commit_undo;
-        /// The pin a value lives in AFTER its full-width commit, and the op
+        /// The pin a value lives in after its full-width commit, and the op
         /// index of that commit (commit_home / commit_at). Valid only when
         /// the register is not written again before the value's last use, so
         /// every later use reads the pin instead of a pool register or slot.
@@ -231,14 +244,127 @@
         /// Per op: its guest instruction holds a live CF merge, whose capture
         /// runs at the instruction's start and lives in X21 until the merge.
         std::vector<u8> insn_has_merge;
+        /// The V register of every vector value (ir_plan_vectors), or 0xFF.
+        std::vector<u8> vreg;
         std::vector<u8> loc;           ///< emission: value -> current register
         std::vector<u32> mat_seg;      ///< emission: segment it was last materialized in
     };
     mutable IrSnapshotPlan m_ir_plan;
 
+    // Compiler-local, unplaced ARM prefixes. No guest buffers or arena
+    // pointers are retained. Each slot is allocated only on first use.
+    struct IrArmTemplate;
+    std::array<std::shared_ptr<IrArmTemplate>, 8> m_ir_templates;
+    IrArmTemplate* m_ir_template_hit{nullptr};
+    IrArmTemplate* m_ir_template_fill{nullptr};
+    u64 m_ir_template_hits{0};
+    bool ir_template_plan(const BasicBlock& block);
+
     /// Build `m_ir_plan` for `block`. False means no allocation exists, which
     /// is a decline, not a fallback.
     [[nodiscard]] bool ir_plan_snapshot_block(const ir::IrBlock& block) const noexcept;
+
+    // `ir_plan_snapshot_block`'s steps (ir_emit_plan.cpp), in its order.
+    /// Size and clear every per-value / per-op table of `plan`.
+    void ir_plan_reset(const ir::IrBlock& block, IrSnapshotPlan& plan) const noexcept;
+    /// At each GPR read or write, record the next write of that same GPR.
+    void ir_plan_next_write(const ir::IrBlock& block,
+                            std::vector<u32>& next_write) const noexcept;
+    /// Each value's last use and defining op index.
+    void ir_plan_uses(const ir::IrBlock& block, std::vector<u32>& last_use,
+                      std::vector<u32>& def_index) const noexcept;
+    /// The V register of every vector value; false when the block needs a
+    /// placement this scheme does not have (ir_emit_vector_plan.cpp).
+    [[nodiscard]] bool ir_plan_vectors(const ir::IrBlock& block, IrSnapshotPlan& plan,
+                                       const std::vector<u32>& last_use) const noexcept;
+    /// Pin homes and rematerialization kinds of Const / GprRead values.
+    void ir_plan_pin_homes(const ir::IrBlock& block, IrSnapshotPlan& plan,
+                           const std::vector<u32>& next_write,
+                           const std::vector<u32>& last_use) const noexcept;
+    void ir_plan_rebuilt_addresses(const ir::IrBlock& block, IrSnapshotPlan& plan,
+                                   const std::vector<u32>& next_write,
+                                   const std::vector<u32>& last_use,
+                                   const std::vector<u32>& def_index) const noexcept;
+    /// The pin a value lives in after its first full-width commit.
+    void ir_plan_commit_homes(const ir::IrBlock& block, IrSnapshotPlan& plan,
+                              const std::vector<u32>& next_write,
+                              const std::vector<u32>& last_use,
+                              const std::vector<u32>& def_index) const noexcept;
+    /// Values computed straight into the pin they are committed to.
+    void ir_plan_commit_pins(const ir::IrBlock& block, IrSnapshotPlan& plan,
+                             const std::vector<u32>& last_use,
+                             const std::vector<u32>& def_index) const noexcept;
+    /// `push`'s RSP - k committed before the store: k, or 0.
+    [[nodiscard]] i8 ir_plan_rsp_undo_for(const ir::IrBlock& block,
+                                          const std::vector<u32>& def_index,
+                                          usize rising_until, usize d) const noexcept;
+    /// Every read of `pin`'s old contents is dead by op d.
+    [[nodiscard]] bool ir_plan_pin_reads_dead(const ir::IrBlock& block,
+                                              const IrSnapshotPlan& plan,
+                                              const std::vector<u32>& last_use,
+                                              const std::vector<u32>& def_index,
+                                              usize d, u32 w, u8 pin, ir::ValueId self,
+                                              ir::ValueId also) const noexcept;
+    /// Definitions whose commit (last use or first commit) is in the same insn.
+    void ir_plan_commit_pin_defs(const ir::IrBlock& block, IrSnapshotPlan& plan,
+                                 const std::vector<u32>& last_use,
+                                 const std::vector<u32>& def_index,
+                                 usize rising_until) const noexcept;
+    /// Zero-extended narrow sources computed into their Zext's pin.
+    void ir_plan_commit_pin_zexts(const ir::IrBlock& block, IrSnapshotPlan& plan,
+                                  const std::vector<u32>& last_use,
+                                  const std::vector<u32>& def_index) const noexcept;
+    /// CF-merge instructions and the segment of every op.
+    void ir_plan_segments(const ir::IrBlock& block, IrSnapshotPlan& plan) const noexcept;
+    /// Values parked in `kIrSurvivor` across segments.
+    void ir_plan_survivors(const ir::IrBlock& block, IrSnapshotPlan& plan,
+                           const std::vector<u32>& last_use) const noexcept;
+    /// Mark values that need spill backing; true when any does.
+    [[nodiscard]] bool ir_plan_backing(const ir::IrBlock& block,
+                                       IrSnapshotPlan& plan) const noexcept;
+
+    // `ir_emit_feasible`'s steps (ir_emit_feasible.cpp). Each returns false
+    // for a decline and sets `m_ir_emit_decline` exactly where the whole
+    // check did.
+    /// The long-mode / snapshot-backed half; builds `m_ir_plan` on success.
+    [[nodiscard]] bool ir_feasible_snapshot_block(const ir::IrBlock& block) const noexcept;
+    /// The 32-bit scalar half: survivors, per-op checks, pool pressure.
+    [[nodiscard]] bool ir_feasible_scalar_block(const ir::IrBlock& block) const noexcept;
+    /// Pre-pass: values read out of a pinned guest register live in its pin.
+    void ir_feasible_scalar_pre_pin(const ir::IrBlock& block,
+                                    std::vector<u8>& pre_pin) const noexcept;
+    /// One op of the scalar main pass, in the pass's order.
+    [[nodiscard]] bool ir_feasible_scalar_inst(const ir::IrBlock& block, const ir::Inst& in,
+                                               std::vector<u64>& owner,
+                                               std::vector<u8>& pin_home,
+                                               const std::vector<u8>& is_survivor,
+                                               bool block_pool) const noexcept;
+    /// Is this op one the scalar emitter lowers?
+    [[nodiscard]] bool ir_feasible_scalar_op(const ir::IrBlock& block, const ir::Inst& in,
+                                             const std::vector<u8>& is_survivor) const noexcept;
+    /// RIP-locality and pin-tombstone checks on the op's value operands.
+    [[nodiscard]] bool ir_feasible_scalar_operands(const ir::Inst& in,
+                                                   const std::vector<u64>& owner,
+                                                   const std::vector<u8>& pin_home,
+                                                   bool block_pool) const noexcept;
+    /// A write to a pinned guest register tombstones the values in that pin.
+    void ir_feasible_scalar_tombstone(const ir::Inst& in,
+                                      std::vector<u8>& pin_home) const noexcept;
+    /// A scratch value live across a memory access must be rematerializable
+    /// or the survivor.
+    [[nodiscard]] bool ir_feasible_scalar_access(const ir::IrBlock& block, const ir::Inst& in,
+                                                 const std::vector<u64>& owner,
+                                                 const std::vector<u8>& pin_home,
+                                                 const std::vector<u8>& is_survivor) const noexcept;
+    /// Record the op's defining guest RIP (and pin home for a pinned read).
+    [[nodiscard]] bool ir_feasible_scalar_record_owner(const ir::Inst& in,
+                                                       std::vector<u64>& owner,
+                                                       std::vector<u8>& pin_home) const noexcept;
+    /// Pool pressure over the block or per guest instruction.
+    [[nodiscard]] bool ir_feasible_scalar_pool(const ir::IrBlock& block, bool block_pool,
+                                               const std::vector<u8>& pre_pin,
+                                               const std::vector<u8>& is_survivor,
+                                               u16 commit_pin_mask) const noexcept;
 
     /// Gate-checked Tier 1 attempt. Called once per block at Seam A, before
     /// any ARM word is emitted. Sets `m_ir_emit_active` when the block will be
@@ -258,8 +384,54 @@
     /// per-instruction loop for this block only (ADR-0002). Cannot fail.
     void ir_emit_block(const BasicBlock& block);
 
+    /// The named steps of `ir_emit_block`'s 32-bit pinned-ABI half
+    /// (ir_emit.cpp). `Ir32EmitState` carries the per-block allocation state
+    /// those steps share; it is defined in ir_emit.cpp.
+    struct Ir32EmitState;
+    void ir32_prepare_state(Ir32EmitState& st);
+    static u8 ir32_reg_of(const Ir32EmitState& st, const ir::Operand& operand);
+    static u8 ir32_alloc_for(const Ir32EmitState& st, ir::ValueId v);
+    void ir32_emit_const_op(u8 dst, const ir::Inst& in);
+    void ir32_emit_lea_op(const Ir32EmitState& st, u8 dst, const ir::Inst& in);
+    void ir32_remat_after_access(const Ir32EmitState& st, usize access, usize end);
+    void ir32_plan_inplace(Ir32EmitState& st, usize begin, usize end);
+    usize ir32_begin_instruction(Ir32EmitState& st, usize op, u64 rip);
+    void ir32_emit_op(Ir32EmitState& st, usize op, usize range_end);
+    void ir32_emit_gpr_read(Ir32EmitState& st, const ir::Inst& in);
+    void ir32_emit_const(Ir32EmitState& st, const ir::Inst& in);
+    void ir32_emit_alu(Ir32EmitState& st, const ir::Inst& in, usize op);
+    void ir32_emit_not(Ir32EmitState& st, const ir::Inst& in);
+    void ir32_emit_neg(Ir32EmitState& st, const ir::Inst& in);
+    void ir32_emit_lea(Ir32EmitState& st, const ir::Inst& in);
+    void ir32_emit_shift(Ir32EmitState& st, const ir::Inst& in);
+    void ir32_emit_extend(Ir32EmitState& st, const ir::Inst& in);
+    void ir32_emit_load(Ir32EmitState& st, const ir::Inst& in, usize op,
+                        usize range_end);
+    void ir32_emit_store(Ir32EmitState& st, const ir::Inst& in, usize op,
+                         usize range_end);
+    void ir32_emit_jcc(const ir::Inst& in);
+    void ir32_emit_jmp_indirect(Ir32EmitState& st, const ir::Inst& in);
+    void ir32_emit_jmp(const ir::Inst& in);
+    void ir32_emit_gpr_write(Ir32EmitState& st, const ir::Inst& in);
+    void ir32_emit_seg_base(Ir32EmitState& st, const ir::Inst& in);
+    void ir32_emit_xmm_read(Ir32EmitState& st, const ir::Inst& in,
+                            ir::ValueId forwarded_xmm);
+    void ir32_emit_xmm_write(Ir32EmitState& st, const ir::Inst& in);
+    void ir32_emit_vbitwise(Ir32EmitState& st, const ir::Inst& in);
+    void ir32_emit_vinsert_low32(Ir32EmitState& st, const ir::Inst& in);
+    void ir32_emit_vzext32(Ir32EmitState& st, const ir::Inst& in);
+    void ir32_emit_vlow32(Ir32EmitState& st, const ir::Inst& in);
+    void ir32_emit_def_flags(Ir32EmitState& st, const ir::Inst& in);
+    void ir32_commit_instruction(const DecodedInstruction& instr, u64 rip,
+                                 u32 arm_before, bool recorded,
+                                 u32 recorded_index);
+    void ir32_publish_flag_recovery();
+    void ir32_emit_block_tail(u64 rip);
+
     /// The long-mode / snapshot-backed half of `ir_emit_block`, taken when
     /// `m_ir_plan.snapshot_path` is set (ir_emit_snapshot.cpp). Cannot fail.
+    /// Its steps (`ir_snap_*`) are declared in jit_compiler_lowering.hpp,
+    /// after the types they name.
     void ir_emit_snapshot_block(const BasicBlock& block);
 
     /// True when Seam A accepted this block AND `ir_emit_feasible` agreed, so
@@ -271,9 +443,12 @@
         ir::DeclineReason::BackendUnsupported};
 
     // True if the current block is being compiled in 64-bit (long) mode.
-    // When set, compile_instruction routes EVERY opcode through the
+    // When set, compile_instruction routes every opcode through the
     // interpreter-delegate stencil (no native x32-only stencils), and
     // emits 64-bit-safe RIP arg materialization + post-delegate
     // divergence checks.  Set by compile() from BasicBlock::is_64bit.
     bool m_block_is_64bit{false};
+    /// Backward direct-link slots of this block keep the hop budget behind
+    /// the generation guard, the form shared_body::place_transfer matches.
+    bool m_guard_first_slot{false};
 

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 //
-// WS5 on a real Metal device: the mesh limits against what Metal accepts
-// (Task 2), and every in-tree SM5 geometry shader compiled to an
-// object+mesh library and a mesh pipeline (Task 6).
+// On a real Metal device: the mesh limits against what Metal accepts, and
+// every in-tree SM5 geometry shader compiled to an object+mesh library and a
+// mesh pipeline.
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
@@ -159,7 +159,7 @@ TEST(GsMeshEmit, EveryGsSm5ShaderCompilesToAMeshLibrary) {
     }
 }
 
-// ---- Tasks 3 and 4: the backend contract on Metal ---------------------------
+// ---- the backend contract on Metal ------------------------------------------
 
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/metal/metal_device.hpp"

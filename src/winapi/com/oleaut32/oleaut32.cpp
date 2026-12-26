@@ -14,7 +14,7 @@
 #include "winapi/com/oleaut32/oleaut32_internal.hpp"
 #include "winapi/com/oleaut32/oleaut32_shared_internal.hpp"
 #include "winapi/com/ole32/task_memory.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -30,7 +30,7 @@
 #include <variant>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline oleaut32 {
 
 
 // =============================================================================
@@ -465,4 +465,4 @@ void oleaut32::impl_VariantCopy(Marshaler& m, OleAut32Manager& mgr) {
     m.set_return(rc);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::oleaut32

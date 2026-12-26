@@ -1,10 +1,13 @@
+#include "core/pe/loader/wow64_side.hpp"
+#include "core/pe/loader/teb_setup.hpp"
 #include "app/cli/commands/guest_thread_context.hpp"
-#include "winapi/kernel32/thread/thread_context.hpp"
+#include "winapi/system/ntdll/thread/thread_context.hpp"
 
 #include "runtime/process/runtime_context.hpp"
+#include "core/cpu/seh/seh32.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/memory/guest_memory.hpp"
-#include "winapi/kernel32/thread/tls.hpp"
+#include "winapi/system/ntdll/thread/tls.hpp"
 
 #include <vector>
 
@@ -84,21 +87,18 @@ void setup_teb_64(GuestMemory& memory, RuntimeContext& ctx,
     (void)memory.write_u64(teb_addr + 0x48, static_cast<u64>(tid)); // ClientId.UniqueThread
     (void)memory.write_u64(teb_addr + 0x60, params.peb_address); // PEB
     (void)memory.write_u32(teb_addr + 0x68, 0);                  // LastErrorValue
+    pe::write_windows_teb_fields(memory, teb_addr, /*is_64bit=*/true,
+                                 /*initial_thread=*/false);
 
     // Always allocate a per-thread TLS array (TEB+0x58) so DLL
     // __declspec(thread) storage works on worker threads, even when the main
-    // module itself has no TLS directory.
-    const u64 main_tls_bytes =
-        (params.pe_tls_data_size > 0)
-            ? ((static_cast<u64>(params.pe_tls_data_size) + 0xFFFu) & ~0xFFFULL)
-            : 0;
-    // The array covers every implicit-TLS index handed out so far (it can
-    // exceed one page in a process with hundreds of TLS-bearing DLLs).
+    // module itself has no TLS directory. The array covers every implicit-TLS
+    // index handed out so far (it can exceed one page in a process with
+    // hundreds of TLS-bearing DLLs).
     const u64 array_bytes =
         (static_cast<u64>(ctx.module_mgr.tls_array_capacity()) * 8u + 0xFFFu) &
         ~0xFFFULL;
-    const u64 tls_alloc_size = array_bytes + main_tls_bytes;
-    const u64 tls_base = ctx.vmm.virtual_alloc(0, round_up_host_page(tls_alloc_size), ALLOC_FLAGS,
+    const u64 tls_base = ctx.vmm.virtual_alloc(0, round_up_host_page(array_bytes), ALLOC_FLAGS,
                                                winapi::PAGE_READWRITE);
     if (tls_base == 0) return;
     out.tls_base = tls_base;
@@ -106,22 +106,9 @@ void setup_teb_64(GuestMemory& memory, RuntimeContext& ctx,
 
     (void)memory.write_u64(teb_addr + 0x58, tls_base);  // ThreadLocalStoragePointer
 
-    // Main module TLS -> slot 0 (if the exe has a TLS directory).
-    if (params.pe_tls_data_size > 0) {
-        const u64 tls_data_alloc = tls_base + array_bytes;
-        std::vector<u8> tmpl(params.pe_tls_data_size);
-        auto read = memory.read_bytes(params.pe_tls_data_start, tmpl.data(),
-                                      params.pe_tls_data_size);
-        if (read.is_ok()) {
-            (void)memory.write_bytes(tls_data_alloc, tmpl.data(),
-                                     params.pe_tls_data_size);
-        }
-        (void)memory.write_u64(tls_base, tls_data_alloc);
-    }
-
-    // Replay every x64 DLL TLS slot so DLL __declspec(thread) accessors read
-    // a valid per-thread block instead of a null TLS array entry, which
-    // faults as
+    // Replay every x64 image TLS slot (the EXE's is index 0) so
+    // __declspec(thread) accessors read a valid per-thread block instead of
+    // a null TLS array entry, which faults as
     // `mov rax,gs:[0x58]; mov rax,[rax+idx*8]; mov eax,[rax+off]`.
     // Without this, x64 worker threads deadlock or relaunch.
     replay_dll_tls_slots(memory, ctx, tls_base, out.tls_capacity, 64, tid,
@@ -136,26 +123,24 @@ void setup_teb_32(GuestMemory& memory, RuntimeContext& ctx,
     (void)memory.write_u32(teb_addr + 0x04, static_cast<u32>(stack_top));    // StackBase
     (void)memory.write_u32(teb_addr + 0x08, static_cast<u32>(stack_bottom)); // StackLimit
     (void)memory.write_u32(teb_addr + 0x18, static_cast<u32>(teb_addr));     // Self
+    (void)memory.write_u32(teb_addr + 0xC0,
+                           static_cast<u32>(pe::WOW64_GATE_ADDRESS));        // WOW32Reserved
     (void)memory.write_u32(teb_addr + 0x20, ctx.process_mgr.get_current_process_id());                             // ClientId.UniqueProcess
     (void)memory.write_u32(teb_addr + 0x24, tid);                           // ClientId.UniqueThread
     (void)memory.write_u32(teb_addr + 0x30,
                            static_cast<u32>(params.peb_address));           // PEB
     (void)memory.write_u32(teb_addr + 0x34, 0);                            // LastErrorValue
+    pe::write_windows_teb_fields(memory, teb_addr, /*is_64bit=*/false,
+                                 /*initial_thread=*/false);
 
     // Always allocate TEB.ThreadLocalStoragePointer (fs:[0x2c]), matching the
     // x64 path and Windows: DLL __declspec(thread) storage, and guest code
     // that indexes the PE TLS array, require a per-thread array even when
-    // the main EXE has no TLS directory.
-    const u32 main_tls_bytes =
-        (params.pe_tls_data_size > 0)
-            ? ((params.pe_tls_data_size + 0xFFFu) & ~0xFFFu)
-            : 0;
-    // The array covers every implicit-TLS index handed out so far; the EXE's
-    // own block follows it on the next page boundary.
+    // the main EXE has no TLS directory. The array covers every implicit-TLS
+    // index handed out so far.
     const u32 array_bytes =
         (ctx.module_mgr.tls_array_capacity() * 4u + 0xFFFu) & ~0xFFFu;
-    const u32 tls_alloc_size = array_bytes + main_tls_bytes;
-    const u64 tls_base = ctx.vmm.virtual_alloc(0, round_up_host_page(tls_alloc_size), ALLOC_FLAGS,
+    const u64 tls_base = ctx.vmm.virtual_alloc(0, round_up_host_page(array_bytes), ALLOC_FLAGS,
                                                winapi::PAGE_READWRITE);
     if (tls_base == 0) return;
     out.tls_base = tls_base;
@@ -164,27 +149,12 @@ void setup_teb_32(GuestMemory& memory, RuntimeContext& ctx,
     const u32 tls_array_addr = static_cast<u32>(tls_base);
     (void)memory.write_u32(static_cast<u32>(teb_addr) + 0x2C,
                            tls_array_addr);  // TEB.TlsPointer
+    VITREO_TRACE("[thread] TLS array for tid=%u: array=0x%x\n", tid,
+                 tls_array_addr);
 
-    if (params.pe_tls_data_size > 0) {
-        const u32 tls_data_alloc = tls_array_addr + array_bytes;
-        std::vector<u8> tmpl(params.pe_tls_data_size);
-        auto read = memory.read_bytes(params.pe_tls_data_start, tmpl.data(),
-                                      params.pe_tls_data_size);
-        if (read.is_ok()) {
-            (void)memory.write_bytes(tls_data_alloc, tmpl.data(),
-                                     params.pe_tls_data_size);
-        }
-        (void)memory.write_u32(tls_array_addr, tls_data_alloc);  // array[0]
-        VITREO_TRACE(
-            "[thread] TLS for tid=%u: array=0x%x data=0x%x (%u bytes)\n", tid,
-            tls_array_addr, tls_data_alloc, params.pe_tls_data_size);
-    } else {
-        VITREO_TRACE("[thread] TLS array for tid=%u: array=0x%x (no EXE TLS)\n",
-                     tid, tls_array_addr);
-    }
-
-    // setup_dll_tls only seeded the main thread; new threads need the same
-    // layout or they fault inside __declspec(thread).
+    // setup_dll_tls only seeded the threads that existed when each image
+    // (the EXE's is index 0) was set up; new threads need the same layout or
+    // they fault inside __declspec(thread).
     replay_dll_tls_slots(memory, ctx, tls_array_addr, out.tls_capacity, 32,
                          tid, &out.dll_tls_blocks);
 }
@@ -259,6 +229,9 @@ GuestThreadContext create_guest_thread_context(
     } else {
         setup_teb_32(memory, ctx, params, tid, context.teb_addr, stack_top,
                      stack_bottom, context);
+        // The thread's 64-bit TEB (core/pe/loader/wow64_side.hpp).
+        (void)pe::create_wow64_teb(memory, context.teb_addr,
+                                   ctx.process_mgr.get_current_process_id(), tid);
     }
     ctx.module_mgr.register_thread_teb(
         context.teb_addr, params.is_64bit ? 64u : 32u, context.tls_capacity);
@@ -276,6 +249,10 @@ void release_guest_thread_context(GuestMemory& memory, RuntimeContext& ctx,
     // Unregister the TEB first: once its pages are released, a DLL that loads
     // afterwards must not replay a static-TLS slot into them.
     if (context.teb_addr != 0) {
+        if (!context.is_64bit) {
+            pe::release_wow64_teb(memory,
+                                  pe::wow64_teb_of(memory, context.teb_addr));
+        }
         ctx.module_mgr.unregister_thread_teb(context.teb_addr);
         ctx.tls_mgr.unregister_teb(context.teb_addr);
         // Windows frees TEB.TlsExpansionSlots with the thread.
@@ -313,6 +290,8 @@ cpu::CpuState make_guest_cpu_state(GuestMemory& memory,
     state.init_protected_mode();
     winapi::seed_windows_initial_cpu_state(state);
     state.seg.fs_desc.base = context.teb_addr;
+    pe::apply_wow64_thread_state(state,
+                                 pe::wow64_teb_of(memory, context.teb_addr));
 
     // Leave one page of headroom on 32-bit threads. Thread startup aligns a
     // pointer upward from the current frame and expects that page to be
@@ -321,6 +300,12 @@ cpu::CpuState make_guest_cpu_state(GuestMemory& memory,
     stack_top &= ~0x3ULL;
     (void)memory.write_u32(stack_top, 0);
     state.set_sp(stack_top);
+    // The two registrations the thread starts with sit just above its entry
+    // frame (seh32_dispatch_contract_probe start-chain).
+    (void)cpu::install_seh32_thread_start_frames(
+        memory, context.teb_addr,
+        static_cast<u32>(stack_top + 4 +
+                         cpu::SEH32_THREAD_START_INNER_BELOW_OUTER));
     return state;
 }
 

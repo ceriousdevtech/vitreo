@@ -27,7 +27,7 @@ class IAudioCapture;
 class IAudioCaptureStream;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline winmm {
 
 /// Win32 WAVEHDR layout. mmeapi.h declares it under pshpack1, so the x64
 /// form keeps its pointer-width fields unaligned (s7_winmm_probe `sizes`:
@@ -372,4 +372,4 @@ inline constexpr std::string_view kMmioMemIOProcExport = "VitreoMmioMemIOProc";
 /// Create winmm.dll exports backed by the manager.
 DllExports create_winmm_thunks(WinmmManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winmm

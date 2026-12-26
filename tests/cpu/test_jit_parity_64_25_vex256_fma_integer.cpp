@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): FMA and the
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): FMA and the
 // VEX.256 integer lane split.
 
 #include "jit_parity_64_fixture.hpp"
 
 // ============================================================================
-// FMA — VEX.256 lane split and memory operands
+// FMA -- VEX.256 lane split and memory operands
 //
 // The FMA lowering was converted to vec_off() and the packed FMA opcodes added
-// to vex256_lane_split_allowed() on 2026-08-22, but shipped with NO tests. An
-// untested FP lowering is the worst thing to leave in the tree, so these pin
-// the architectural answer directly rather than only checking JIT/interpreter
+// to vex256_lane_split_allowed(), but shipped with no tests. An untested FP
+// lowering is the worst thing to leave in the tree, so these pin the
+// architectural answer directly rather than only checking JIT/interpreter
 // parity: both engines can be wrong identically (see the VCMPPS `& 7`
 // predicate-masking bug and the FNMADD NaN-sign defect, both live today).
 //
@@ -45,7 +45,7 @@ void seed_fma_ymm(CpuState& cpu) {
 }  // namespace
 
 TEST_F(JitParity64Test, Vfmadd213Ps256WritesBothLanes) {
-    // c4 e2 75 a8 c2 — vfmadd213ps ymm0, ymm1, ymm2
+    // c4 e2 75 a8 c2 -- vfmadd213ps ymm0, ymm1, ymm2
     static const u8 kCode[] = {0xC4, 0xE2, 0x75, 0xA8, 0xC2};
     BasicBlock block = build_block(kCode, sizeof(kCode));
     ASSERT_TRUE(block.instructions[0].prefixes.vex_l);
@@ -68,8 +68,8 @@ TEST_F(JitParity64Test, Vfmadd213Ps256WritesBothLanes) {
 }
 
 TEST_F(JitParity64Test, Vfmadd231Ps256IsNotVfmadd213) {
-    // c4 e2 75 b8 c2 — vfmadd231ps ymm0, ymm1, ymm2. Distinct from 213 in
-    // BOTH lanes (17/150 vs 11/90), so a transposition cannot hide.
+    // c4 e2 75 b8 c2 -- vfmadd231ps ymm0, ymm1, ymm2. Distinct from 213 in
+    // Both lanes (17/150 vs 11/90), so a transposition cannot hide.
     static const u8 kCode[] = {0xC4, 0xE2, 0x75, 0xB8, 0xC2};
     check_native_parity({0xC4, 0xE2, 0x75, 0xB8, 0xC2}, seed_fma_ymm,
                         /*check_flags=*/false, /*check_xmm=*/true);
@@ -89,7 +89,7 @@ TEST_F(JitParity64Test, Vfmadd231Ps256IsNotVfmadd213) {
 }
 
 TEST_F(JitParity64Test, Vfmadd132Ps256IsNotVfmadd213Or231) {
-    // c4 e2 75 98 c2 — vfmadd132ps ymm0, ymm1, ymm2 -> 13 / 102
+    // c4 e2 75 98 c2 -- vfmadd132ps ymm0, ymm1, ymm2 -> 13 / 102
     static const u8 kCode[] = {0xC4, 0xE2, 0x75, 0x98, 0xC2};
     check_native_parity({0xC4, 0xE2, 0x75, 0x98, 0xC2}, seed_fma_ymm,
                         /*check_flags=*/false, /*check_xmm=*/true);
@@ -179,10 +179,10 @@ TEST_F(JitParity64Test, Vfnmsub213Ps256NegatesProductAndSubtracts) {
 // lane-1 pass adds +16 to the displacement, so this also proves the high lane
 // reads the SECOND 16 bytes rather than re-reading the first.
 TEST_F(JitParity64Test, Vfmadd213Ps256MemoryOperandAbove4GiB) {
-    constexpr GuestAddr kData = 0x140006000ull;
+    constexpr GuestAddr kData = 0x10140006000ull;
     map_tracked_region(kData, 0x1000);
 
-    // c4 e2 75 a8 03 — vfmadd213ps ymm0, ymm1, [rbx]
+    // c4 e2 75 a8 03 -- vfmadd213ps ymm0, ymm1, [rbx]
     static const u8 kCode[] = {0xC4, 0xE2, 0x75, 0xA8, 0x03};
 
     auto setup = [](CpuState& cpu) {
@@ -247,14 +247,14 @@ TEST_F(JitParity64Test, Vfmadd213Ps128ZeroesHighLane) {
 
 
 // ============================================================================
-// VEX.256 lane split — the EMIT_SSE_NEON_RR family
+// VEX.256 lane split -- the EMIT_SSE_NEON_RR family
 //
 // These run the 128-bit lowering twice, once per lane, so the failure mode to
 // catch is a lane mix-up: every YMM is seeded with a DIFFERENT pattern in its
 // low and high lane and the sources are asymmetric. check_native_parity also
 // sets VITREO_JIT_NO_DELEGATE and requires the JIT to have lowered the block,
-// so an op that silently stops being lane-split — and goes back to costing an
-// interpreter round trip per instruction — fails here instead of quietly
+// so an op that silently stops being lane-split -- and goes back to costing an
+// interpreter round trip per instruction -- fails here instead of quietly
 // regressing performance.
 //
 // Contract source: Intel SDM Vol. 2, "VEX.256 encoded version:
@@ -277,7 +277,7 @@ void seed_vex256_operands(CpuState& cpu) {
 
 }  // namespace
 
-// VEX.256.66.0F <op> /r — vXXX ymm0, ymm1, ymm2  (C5 F5 op C2)
+// VEX.256.66.0F <op> /r -- vXXX ymm0, ymm1, ymm2  (C5 F5 op C2)
 #define VITREO_VEX256_66_0F_PARITY(TestName, OpByte)                    \
     TEST_F(JitParity64Test, TestName) {                                 \
         check_native_parity({0xC5, 0xF5, (OpByte), 0xC2},               \
@@ -394,7 +394,7 @@ VITREO_VEX256_66_0F_PARITY(Vex256AndnpdLaneSplit,  0x55)
 
 #undef VITREO_VEX256_66_0F_PARITY
 
-// VEX.256.0F (pp=00) — the *PS bitwise aliases (C5 F4 op C2)
+// VEX.256.0F (pp=00) -- the *PS bitwise aliases (C5 F4 op C2)
 #define VITREO_VEX256_0F_PARITY(TestName, OpByte)                       \
     TEST_F(JitParity64Test, TestName) {                                 \
         check_native_parity({0xC5, 0xF4, (OpByte), 0xC2},               \
@@ -408,7 +408,7 @@ VITREO_VEX256_0F_PARITY(Vex256AndnpsLaneSplit, 0x55)
 
 #undef VITREO_VEX256_0F_PARITY
 
-// VEX.256.66.0F38 <op> /r — C4 E2 75 op C2
+// VEX.256.66.0F38 <op> /r -- C4 E2 75 op C2
 #define VITREO_VEX256_0F38_PARITY(TestName, OpByte)                     \
     TEST_F(JitParity64Test, TestName) {                                 \
         check_native_parity({0xC4, 0xE2, 0x75, (OpByte), 0xC2},         \

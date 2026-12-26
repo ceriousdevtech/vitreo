@@ -7,16 +7,16 @@
 #include <unordered_map>
 #include <vector>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 /// Replay-owned immutable sampler-record storage, for one backend/device.
-/// Lookup happens only AFTER the current descriptors have been resolved and
+/// Lookup happens only after the current descriptors have been resolved and
 /// packed. Exact word equality decides reuse; descriptor identities do not.
 /// The replay lock serializes access. Eviction drops only the cache reference;
 /// callers and generation-retirement holders own their references separately.
 class SamplerRecordBufferCache {
 public:
-    using Buffer = std::shared_ptr<const graphics::BackendBuffer>;
+    using Buffer = std::shared_ptr<const ::vitreo::graphics::BackendBuffer>;
 
     explicit SamplerRecordBufferCache(usize max_entries = 128,
                                       usize max_bytes = 4u * 1024u * 1024u)

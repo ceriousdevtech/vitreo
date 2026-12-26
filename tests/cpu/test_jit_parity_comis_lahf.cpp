@@ -20,7 +20,7 @@ static void seed_dirty_status_flags(CpuState& cpu) {
 }
 
 TEST_F(JitParityTest, ComissGreaterNative) {
-    // 0F 2F C1 — COMISS xmm0, xmm1
+    // 0F 2F C1 -- COMISS xmm0, xmm1
     check_parity({0x0F, 0x2F, 0xC1}, [](CpuState& cpu) {
         seed_dirty_status_flags(cpu);
         cpu.sse.xmm[0].f32_[0] = 5.0f;
@@ -61,7 +61,7 @@ TEST_F(JitParityTest, ComissQNaNUnorderedNative) {
 }
 
 TEST_F(JitParityTest, UcomissQNaNUnorderedNative) {
-    // 0F 2E C1 — UCOMISS xmm0, xmm1 (same flags as COMISS; QNaN #IA differs)
+    // 0F 2E C1 -- UCOMISS xmm0, xmm1 (same flags as COMISS; QNaN #IA differs)
     check_parity({0x0F, 0x2E, 0xC1}, [](CpuState& cpu) {
         seed_dirty_status_flags(cpu);
         cpu.sse.xmm[0].f32_[0] = 1.0f;
@@ -70,7 +70,7 @@ TEST_F(JitParityTest, UcomissQNaNUnorderedNative) {
 }
 
 TEST_F(JitParityTest, ComissMemNative) {
-    // 0F 2F 05 disp32 — COMISS xmm0, [0x2000]
+    // 0F 2F 05 disp32 -- COMISS xmm0, [0x2000]
     const float src = -4.0f;
     ASSERT_TRUE(m_memory->write_bytes(0x2000, reinterpret_cast<const u8*>(&src),
                                       sizeof(src)).is_ok());
@@ -83,7 +83,7 @@ TEST_F(JitParityTest, ComissMemNative) {
 }
 
 TEST_F(JitParityTest, ComisdGreaterNative) {
-    // 66 0F 2F C1 — COMISD xmm0, xmm1
+    // 66 0F 2F C1 -- COMISD xmm0, xmm1
     check_parity({0x66, 0x0F, 0x2F, 0xC1}, [](CpuState& cpu) {
         seed_dirty_status_flags(cpu);
         cpu.sse.xmm[0].f64_[0] = 9.0;
@@ -92,7 +92,7 @@ TEST_F(JitParityTest, ComisdGreaterNative) {
 }
 
 TEST_F(JitParityTest, UcomisdQNaNUnorderedNative) {
-    // 66 0F 2E C1 — UCOMISD xmm0, xmm1
+    // 66 0F 2E C1 -- UCOMISD xmm0, xmm1
     check_parity({0x66, 0x0F, 0x2E, 0xC1}, [](CpuState& cpu) {
         seed_dirty_status_flags(cpu);
         cpu.sse.xmm[0].f64_[0] = std::numeric_limits<double>::quiet_NaN();
@@ -101,7 +101,7 @@ TEST_F(JitParityTest, UcomisdQNaNUnorderedNative) {
 }
 
 TEST_F(JitParityTest, ComisdMemNative) {
-    // 66 0F 2F 05 disp32 — COMISD xmm0, [0x2000]
+    // 66 0F 2F 05 disp32 -- COMISD xmm0, [0x2000]
     const double src = 8.0;
     ASSERT_TRUE(m_memory->write_bytes(0x2000, reinterpret_cast<const u8*>(&src),
                                       sizeof(src)).is_ok());
@@ -203,7 +203,7 @@ TEST_F(JitComisFlagTest, ComisdLessNative) {
 // JIT discards the record instead of materializing it; if the discard were
 // wrong (or the ADD leaked through) OF/SF/AF would not read back as 0.
 TEST_F(JitComisFlagTest, ComissDiscardsPendingLazyAdd) {
-    // 01 C8 — ADD EAX, ECX ; 0F 2F C1 — COMISS xmm0, xmm1
+    // 01 C8 -- ADD EAX, ECX ; 0F 2F C1 -- COMISS xmm0, xmm1
     native_af({0x01, 0xC8, 0x0F, 0x2F, 0xC1}, [](CpuState& cpu) {
         cpu.gpr.set32(EAX, 0x7FFFFFFFu);   // signed overflow: OF=1, SF=1, AF=1
         cpu.gpr.set32(ECX, 1u);
@@ -250,13 +250,13 @@ TEST_F(JitComisFlagTest, ComissClearsOfOverlay) {
 // LAHF / SAHF vs the lazy-flag record.
 //
 // LAHF only READS flags, so it must see a materialized RFLAGS; SAHF is a
-// PARTIAL writer (SF/ZF/AF/PF/CF, OF untouched — Intel SDM Vol. 2), so a
+// PARTIAL writer (SF/ZF/AF/PF/CF, OF untouched -- Intel SDM Vol. 2), so a
 // pending FlagOp still owns OF and cannot be discarded. Both take an inline
 // fast path when nothing is pending; these cover both sides of that branch.
 // ---------------------------------------------------------------------------
 
 TEST_F(JitComisFlagTest, LahfWithNoPendingLazyOp) {
-    // 9F LAHF with nothing pending — the inline fast path.
+    // 9F LAHF with nothing pending -- the inline fast path.
     native_af({0x9F}, [](CpuState& cpu) {
         seed_dirty_status_flags(cpu);
         cpu.gpr.set32(EAX, 0x11223344u);
@@ -264,7 +264,7 @@ TEST_F(JitComisFlagTest, LahfWithNoPendingLazyOp) {
 }
 
 TEST_F(JitComisFlagTest, LahfAfterPendingLazyAdd) {
-    // 01 D8 ADD EAX,EBX ; 9F LAHF — LAHF must observe the ADD's flags.
+    // 01 D8 ADD EAX,EBX ; 9F LAHF -- LAHF must observe the ADD's flags.
     native_af({0x01, 0xD8, 0x9F}, [](CpuState& cpu) {
         cpu.gpr.set32(EAX, 0x7FFFFFFFu);
         cpu.gpr.set32(EBX, 1u);
@@ -272,7 +272,7 @@ TEST_F(JitComisFlagTest, LahfAfterPendingLazyAdd) {
 }
 
 TEST_F(JitComisFlagTest, LahfAfterCfOverlay) {
-    // 01 D8 ADD EAX,EBX ; F9 STC ; 9F LAHF — the CF overlay must reach AH.
+    // 01 D8 ADD EAX,EBX ; F9 STC ; 9F LAHF -- the CF overlay must reach AH.
     native_af({0x01, 0xD8, 0xF9, 0x9F}, [](CpuState& cpu) {
         cpu.gpr.set32(EAX, 0x10u);
         cpu.gpr.set32(EBX, 0x20u);

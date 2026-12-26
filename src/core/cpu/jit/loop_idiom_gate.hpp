@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
 //
-// WS2 loop-idiom kill switch. Default ON; VITREO_WS2=0 turns the matcher off
-// for every block compiled afterwards (the environment is read once).
+// Loop-idiom kill switch. Default ON; VITREO_WS2=0 turns the matcher off for
+// every block compiled afterwards (the environment is read once).
 // force_for_test overrides the environment in-process so a benchmark or a
 // differential test can A/B the same build.
 
@@ -12,6 +12,7 @@
 #include <cstdlib>
 
 #include "vitreo/types.hpp"
+#include "core/base/runtime_shared_switches.hpp"
 
 namespace vitreo::cpu::jit::loop_idiom {
 
@@ -28,10 +29,7 @@ enum class Force : int {
 namespace detail {
 inline std::atomic<int> g_force{0};
 inline bool env_enabled() noexcept {
-    static const bool on = [] {
-        const char* v = std::getenv("VITREO_WS2");
-        return v == nullptr || !(v[0] == '0' && v[1] == '\0');
-    }();
+    static const bool on = switches::runtime_shared::ws2.enabled();
     return on;
 }
 }  // namespace detail

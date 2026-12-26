@@ -12,12 +12,14 @@
 
 #include <gtest/gtest.h>
 
-#include "winapi/kernel32/module/system_programs.hpp"
+#include "winapi/system/ntdll/loader/system_programs.hpp"
 #include "winapi/system/sysprog/regsvr32.hpp"
+#include "winapi/system/sysprog/rundll32.hpp"
 
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -373,5 +375,156 @@ TEST(SystemProgramImage, IsAnExecutableThatImportsItsHostEntry) {
         EXPECT_NE(text.find("ExitProcess"), std::string::npos);
     }
     EXPECT_TRUE(is_system_program("REGSVR32.EXE"));
+    EXPECT_TRUE(is_system_program("RunDll32.exe"));
     EXPECT_FALSE(is_system_program("regsvr32.dll"));
+}
+
+// ---- rundll32 ---------------------------------------------------------------
+// Rows from tools/oracle_probe/rundll32/rundll32_probe.expected (System32 and
+// SysWOW64 rundll32.exe over rdll.dll, whose exports E1W/E1A/E1, E2A/E2, E3,
+// E4W, E5 (returns 77), E6 (ExitProcess(41)) and ordinal 7 (E3) log how
+// they were called).
+
+namespace {
+
+class FakeRundll32 final : public Rundll32Host {
+public:
+    explicit FakeRundll32(bool is64) : is64_(is64) {}
+    std::map<std::u16string, u16> machines;  ///< DLL path -> machine; absent = not a PE
+    std::set<std::string> exports{"E1W", "E1A", "E1", "E2A", "E2", "E3", "E4W", "E5", "E6"};
+    std::vector<std::string> log;
+    std::optional<std::u16string> child;
+
+    u64 load_library(const std::u16string& path, u32& error) override {
+        auto it = machines.find(path);
+        if (it == machines.end()) { error = 2; return 0; }
+        const u16 own = is64_ ? 0x8664 : 0x14c;
+        if (it->second != own) { error = 193; return 0; }
+        log.push_back("load");
+        return 0x10000;
+    }
+    void free_library(u64) override { log.push_back("free"); }
+    u64 get_proc_address(u64, const std::u16string& name) override {
+        const std::string n(name.begin(), name.end());
+        log.push_back("lookup " + n);
+        return exports.count(n) ? 0x1000 + exports_index(n) : 0;
+    }
+    u64 get_proc_ordinal(u64, u16 ordinal) override {
+        log.push_back("ordinal " + std::to_string(ordinal));
+        return ordinal == 7 ? 0x1000 + exports_index("E3") : 0;
+    }
+    u64 own_instance() override { return 0x400000; }
+    u64 create_window(u64 instance) override {
+        EXPECT_EQ(instance, 0x400000u);
+        log.push_back("window");
+        return 0x77;
+    }
+    void destroy_window(u64 hwnd) override { EXPECT_EQ(hwnd, 0x77u); log.push_back("destroy"); }
+    void call_entry(u64 entry, u64 hwnd, u64 instance, const std::u16string& args, bool wide, i32 show) override {
+        EXPECT_EQ(hwnd, 0x77u);
+        EXPECT_EQ(instance, 0x400000u);  // the executable's, not the DLL's (measured)
+        EXPECT_EQ(show, 10);             // SW_SHOWDEFAULT whatever STARTUPINFO says
+        std::string name;
+        for (const auto& e : exports) if (0x1000 + exports_index(e) == entry) name = e;
+        log.push_back("call " + name + (wide ? " W" : " A") + " [" + std::string(args.begin(), args.end()) + "]");
+    }
+    void message_box(const std::u16string& text, const std::u16string& caption, u32) override {
+        log.push_back("box " + std::string(caption.begin(), caption.end()) + ": " + std::string(text.begin(), text.end()));
+    }
+    std::u16string system_message(u32 code, const std::u16string& insert) override {
+        if (code == 2) return u"The specified module could not be found.\r\n";
+        if (code == 193) return insert + u" is not a valid Win32 application.\r\n";
+        return {};
+    }
+    [[nodiscard]] bool is_64bit() const override { return is64_; }
+    u16 image_machine(const std::u16string& path) override {
+        auto it = machines.find(path);
+        return it == machines.end() ? 0 : it->second;
+    }
+    std::optional<u32> run_other_rundll32(const std::u16string& command_line) override {
+        child = command_line;
+        return 41;  // whatever the child ends with, rundll32 exits 0
+    }
+
+private:
+    static u64 exports_index(const std::string& n) { return std::hash<std::string>{}(n) & 0xFFF; }
+    bool is64_;
+};
+
+std::vector<std::string> run_rdll(bool is64, const std::u16string& args, u32& code,
+                                  std::optional<std::u16string>* child = nullptr) {
+    FakeRundll32 host(is64);
+    host.machines[u"C:\\rdllprobe\\rdll_x64.dll"] = 0x8664;
+    host.machines[u"C:\\rdllprobe\\rdll_x86.dll"] = 0x14c;
+    host.machines[u"C:\\rdllprobe\\text.dll"] = 0;
+    const std::u16string exe = is64 ? u"\"C:\\WINDOWS\\System32\\rundll32.exe\" " : u"\"C:\\WINDOWS\\SysWOW64\\rundll32.exe\" ";
+    code = run_rundll32(exe + args, host);
+    if (child) *child = host.child;
+    return host.log;
+}
+
+}  // namespace
+
+TEST(Rundll32Oracle, EntryLookupArgumentsAndExitCodesMatchWindows) {
+    for (bool is64 : {true, false}) {
+        SCOPED_TRACE(is64 ? "x64" : "x86");
+        const std::u16string dll = is64 ? u"C:\\rdllprobe\\rdll_x64.dll" : u"C:\\rdllprobe\\rdll_x86.dll";
+        const std::u16string q = u"\"" + dll + u"\"";
+        const auto last_call = [](const std::vector<std::string>& log) {
+            for (auto it = log.rbegin(); it != log.rend(); ++it) if (it->rfind("call ", 0) == 0) return *it;
+            return std::string("(no call)");
+        };
+        u32 code = 99;
+        EXPECT_EQ(last_call(run_rdll(is64, q + u",E1 a  b \"c d\"  ", code)), "call E1W W [a  b \"c d\"  ]");
+        EXPECT_EQ(code, 0u);
+        EXPECT_EQ(last_call(run_rdll(is64, q + u",E2 x", code)), "call E2A A [x]");
+        EXPECT_EQ(last_call(run_rdll(is64, q + u",E3", code)), "call E3 A []");
+        // An explicit W name is found by the plain lookup, so it gets ANSI.
+        EXPECT_EQ(last_call(run_rdll(is64, q + u",E4W tail", code)), "call E4W A [tail]");
+        EXPECT_EQ(last_call(run_rdll(is64, q + u",E4 tail", code)), "call E4W W [tail]");
+        EXPECT_EQ(last_call(run_rdll(is64, q + u",#7 o", code)), "call E3 A [o]");
+        EXPECT_EQ(last_call(run_rdll(is64, q + u",E5", code)), "call E5 A []");
+        EXPECT_EQ(code, 0u);  // the entry's return value is not the exit code
+        EXPECT_EQ(last_call(run_rdll(is64, dll + u",E3 u", code)), "call E3 A [u]");
+        EXPECT_EQ(last_call(run_rdll(is64, q + u" ,E3 sb", code)), "call E3 A [sb]");
+        EXPECT_EQ(last_call(run_rdll(is64, q + u", E3 sa", code)), "call E3 A [sa]");
+        EXPECT_EQ(last_call(run_rdll(is64, q + u" E3 sp", code)), "call E3 A [sp]");
+        EXPECT_EQ(last_call(run_rdll(is64, u"  " + q + u",E3 ls", code)), "call E3 A [ls]");
+        EXPECT_EQ(last_call(run_rdll(is64, q + u",E3 \ta\tb", code)), "call E3 A [a\tb]");
+        // The window is made before the call and the DLL freed after it.
+        const auto log = run_rdll(is64, q + u",E3", code);
+        const std::vector<std::string> want{"load", "lookup E3W", "lookup E3A", "lookup E3", "window", "call E3 A []",
+                                            "destroy", "free"};
+        EXPECT_EQ(log, want);
+
+        // Missing entry, missing DLL, not a PE: a "RunDLL" box, then exit 0.
+        auto box = run_rdll(is64, q + u",E9", code);
+        EXPECT_EQ(box[box.size() - 2], "box RunDLL: Error in " + std::string(dll.begin(), dll.end()) + "\nMissing entry: E9");
+        EXPECT_EQ(code, 0u);
+        box = run_rdll(is64, u"\"C:\\rdllprobe\\nosuch.dll\",E1", code);
+        EXPECT_EQ(box.back(), "box RunDLL: There was a problem starting C:\\rdllprobe\\nosuch.dll\n\nThe specified module could not be found.\r\n");
+        EXPECT_EQ(code, 0u);
+        box = run_rdll(is64, u"\"C:\\rdllprobe\\text.dll\",E1", code);
+        EXPECT_EQ(box.back(), "box RunDLL: There was a problem starting C:\\rdllprobe\\text.dll\n\nC:\\rdllprobe\\text.dll is not a valid Win32 application.\r\n");
+
+        // No entry point or no arguments: nothing happens, exit 0.
+        EXPECT_TRUE(run_rdll(is64, q, code).empty());
+        EXPECT_EQ(code, 0u);
+        EXPECT_TRUE(run_rdll(is64, u"", code).empty());
+    }
+}
+
+TEST(Rundll32Oracle, OtherBitnessDllGoesToTheOtherRundll32WithTheWholeLine) {
+    for (bool is64 : {true, false}) {
+        SCOPED_TRACE(is64 ? "x64" : "x86");
+        const std::u16string other = is64 ? u"\"C:\\rdllprobe\\rdll_x86.dll\",E1 ob" : u"\"C:\\rdllprobe\\rdll_x64.dll\",E1 ob";
+        u32 code = 99;
+        std::optional<std::u16string> child;
+        const auto log = run_rdll(is64, other, code, &child);
+        ASSERT_TRUE(child.has_value());
+        const std::u16string exe = is64 ? u"\"C:\\WINDOWS\\System32\\rundll32.exe\" " : u"\"C:\\WINDOWS\\SysWOW64\\rundll32.exe\" ";
+        EXPECT_EQ(*child, exe + other);
+        EXPECT_EQ(code, 0u);  // measured: the child's ExitProcess(41) is not passed on
+        EXPECT_TRUE(log.empty());
+    }
 }

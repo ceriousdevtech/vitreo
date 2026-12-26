@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/winapi/graphics/d3d12. No include guard: this
+// file is included several times with different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+VITREO_SWITCH(d3d12, "VITREO_D3D12", Flag, Not0Exact, On, FirstUse, NoMarker,
+              User, NoEmitter,
+              "Offer Direct3D 12; exactly 0 turns the D3D12 frontend off")
+VITREO_SWITCH(d3d12_cull_index, "VITREO_D3D12_CULL_INDEX", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Cull triangle lists in an index pass by default only for one "
+              "instance; exactly 0 disables the index pass, other values enable it")
+VITREO_SWITCH(d3d12_parallel_replay, "VITREO_D3D12_PARALLEL_REPLAY", Flag, Not0Exact,
+              On, FirstUse, NoMarker, User, NoEmitter,
+              "Replay an ExecuteCommandLists call's lists on worker threads at "
+              "once; exactly 0 replays them in order on one thread")
+VITREO_SWITCH(d3d12_close_translate, "VITREO_D3D12_CLOSE_TRANSLATE", Flag, NotFirst0, On,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Translate a D3D12 command list into a backend list once it is closed, on "
+              "worker threads; ExecuteCommandLists submits it in order. Lists it cannot "
+              "translate replay at execute as before; 0 replays every list at execute (A/B)")
+VITREO_SWITCH(d3d12_stage_barriers, "VITREO_D3D12_STAGE_BARRIERS", Flag, NotFirst0, On,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Order D3D12 heap memory by the GPU stages each barrier names, so passes no "
+              "barrier relates overlap; 0 orders every pass after the one before it (A/B)")
+VITREO_SWITCH(d3d12_atomic_window_replay, "VITREO_D3D12_ATOMIC_WINDOW_REPLAY",
+              Flag, First1, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Read a published clean heap-window binding without the replay mutex")
+VITREO_SWITCH(d3d12_early_submit, "VITREO_D3D12_EARLY_SUBMIT", Integer,
+              U64Strtoull(10), 2048, FirstUse, NoMarker, User, NoEmitter,
+              "Submit a replayed list prefix when the GPU queue is shallow and "
+              "at least this many commands remain; 0 disables")
+VITREO_SWITCH(d3d12_stream_list, "VITREO_D3D12_STREAM_LIST", Integer,
+              U64Strtoull(10), 0, FirstUse, NoMarker, User, NoEmitter,
+              "Submit one prefix of a serial list after a buffer copy or dispatch when "
+              "this many commands are on each side and the GPU queue is shallow")
+// Opt-in until the same-workload performance gate has passed.
+VITREO_SWITCH(d3d12_direct, "VITREO_D3D12_DIRECT", Flag, First1, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Direct replay: consume resolved native draws inside "
+              "ExecuteCommandLists")
+// Read at each refusal (they are rare), never latched. The site treats an
+// empty value as unset.
+VITREO_SWITCH(d3d12_dump_refused, "VITREO_D3D12_DUMP_REFUSED", String, String,
+              nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Directory every refused pipeline creation is dumped into")
+// Read at each pipeline creation, never latched; the marker file
+// /tmp/vitreo-d3d12-dump-psos (its contents read) stays raw beside it.
+VITREO_SWITCH(d3d12_dump_psos, "VITREO_D3D12_DUMP_PSOS", String, String,
+              nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Directory the created pipelines are dumped to")
+VITREO_SWITCH(d3d12_gs_gpu_assembly, "VITREO_D3D12_GS_GPU_ASSEMBLY", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "GPU-assembled path for indexed geometry/tessellation draws; 0 "
+              "keeps the CPU index read (A/B)")
+VITREO_SWITCH(d3d12_cull_in_draw, "VITREO_D3D12_CULL_IN_DRAW", Flag,
+              NotFirst0, On, EveryCall, NoMarker, User, NoEmitter,
+              "Cull a vertex shader's SV_CullDistance list draws in the draw "
+              "itself; 0 keeps the capture + pass C path (A/B)")
+VITREO_SWITCH(d3d12_prove_trivial_vertex_cull, "VITREO_D3D12_PROVE_TRIVIAL_VERTEX_CULL",
+              Flag, Not0Exact, On, FirstUse, NoMarker, User, NoEmitter,
+              "Use ordinary draws when literal vertex cull distances always keep "
+              "the primitive; 0 keeps cull emulation (A/B)")
+VITREO_SWITCH(d3d12_vertex_cull_share_peers, "VITREO_D3D12_VERTEX_CULL_SHARE_PEERS", String,
+              String, nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Override automatic SIMD cull sharing on large indexed triangle lists (0 or 1)")
+VITREO_SWITCH(d3d12_vertex_cull_pad_peers, "VITREO_D3D12_VERTEX_CULL_PAD_PEERS", Flag,
+              Not0Exact, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Pad eligible peer-cull triangle lists at SIMD group boundaries (A/B)")
+VITREO_SWITCH(d3d12_native_instance_cull, "VITREO_D3D12_NATIVE_INSTANCE_CULL",
+              String, String, nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Override native indexed drawing for proven instance-invariant cull distances (0 or 1)")
+VITREO_SWITCH(d3d12_native_instance_cull_r32, "VITREO_D3D12_NATIVE_INSTANCE_CULL_R32",
+              Flag, Not0Exact, On, FirstUse, NoMarker, User, NoEmitter,
+              "Use native indexed culling on complete R32 triangle lists with a nonnegative base vertex")
+VITREO_SWITCH(d3d12_instance_prepass, "VITREO_D3D12_INSTANCE_PREPASS",
+              Flag, First1, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Evaluate proven vertex cull distances once per instance before drawing")
+VITREO_SWITCH(d3d12_indirect_instance_cull, "VITREO_D3D12_INDIRECT_INSTANCE_CULL",
+              Flag, First1, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Skip rejected instances in eligible one- or two-instance indexed draws (A/B)")
+VITREO_SWITCH(d3d12_batch_indirect_instance_cull, "VITREO_D3D12_BATCH_INDIRECT_INSTANCE_CULL",
+              Flag, NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Batch generated instance-cull argument producers with identical draw state (A/B)")
+VITREO_SWITCH(d3d12_async_submit, "VITREO_D3D12_ASYNC_SUBMIT", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Replay ExecuteCommandLists and queue Signal / Wait on the "
+              "submission thread; 0 replays inside the call (A/B)")
+VITREO_SWITCH(d3d12_recording_drain, "VITREO_D3D12_RECORDING_DRAIN", Flag,
+              First1, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Admit command-list recording for up to 1 ms while a waiting "
+              "exclusive writer drains existing readers (A/B)")
+VITREO_SWITCH(d3d12_present_recording, "VITREO_D3D12_PRESENT_RECORDING", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Let command-list recording overlap an immediate Present")
+VITREO_SWITCH(d3d12_present_prefix, "VITREO_D3D12_PRESENT_PREFIX", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Order Present after the submitted prefix instead of waiting for an empty host queue")
+VITREO_SWITCH(d3d12_deferred_release, "VITREO_D3D12_DEFERRED_RELEASE", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Take a resource's final Release under the shared lock and destroy it at the next "
+              "exclusive call; 0 destroys it under the exclusive lock at once (A/B)")
+VITREO_SWITCH(d3d12_replay_thread_qos, "VITREO_D3D12_REPLAY_QOS", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Run the submission (replay) thread at USER_INTERACTIVE QoS; 0 inherits the QoS "
+              "of the guest thread that first submitted (A/B)")
+VITREO_SWITCH(d3d12_recording_pool, "VITREO_D3D12_RECORDING_POOL", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Recycle a command allocator's recordings (keeping their command storage) "
+              "once their last reference is gone, cleared at the allocator's Reset; 0 "
+              "allocates and frees a Recording per list Reset (A/B)")
+VITREO_SWITCH(d3d12_in_chain, "VITREO_D3D12_IN_CHAIN", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Let translated code serve the command-list recording calls and the device / "
+              "descriptor-heap descriptor calls in-chain (no dispatcher round trip), by their "
+              "contract class (d3d12_in_chain.cpp); 0 crosses through the dispatcher (A/B)")
+VITREO_SWITCH(d3d12_cmdlist_fast_entry, "VITREO_D3D12_CMDLIST_FAST_ENTRY", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Enter the command-list recording calls through a short prelude (the same "
+              "Recording hold, the list from a per-thread cache validated by a destruction "
+              "generation); 0 takes the generic COM method prelude (A/B)")
+VITREO_SWITCH(d3d12_cpu_signal_fast, "VITREO_D3D12_CPU_SIGNAL_FAST", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "A CPU Fence::Signal that raises the fence while no queue Wait on it is held "
+              "skips the replay lock; 0 always waits for the replay in flight (A/B)")
+VITREO_SWITCH(d3d12_present_async, "VITREO_D3D12_PRESENT_ASYNC", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Queue ordinary initialized windowed Present on the submission worker; 0 keeps it synchronous (A/B)")
+VITREO_SWITCH(d3d12_present_poll_completion, "VITREO_D3D12_PRESENT_POLL_COMPLETION", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Track pre-Present GPU work with its existing completion token")
+VITREO_SWITCH(d3d12_present_recording_diag,
+              "VITREO_D3D12_PRESENT_RECORDING_DIAG", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Report once per thread that a Present recording window opened")
+VITREO_SWITCH(d3d12_sampler_record_cache, "VITREO_D3D12_SAMPLER_RECORD_CACHE",
+              Flag, NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Reuse sampler record buffers across replays; 0 creates one "
+              "per fill (A/B)")
+VITREO_SWITCH(d3d12_span_profile, "VITREO_D3D12_SPAN_PROFILE", Flag,
+              NonEmptyNotFirst0, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Time the rebuilds of the buffer-span table")
+VITREO_SWITCH(d3d12_prepared_texture_srvs, "VITREO_D3D12_PREPARED_TEXTURE_SRVS", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Prepare ordinary texture SRVs at descriptor creation; 0 resolves them in replay")
+VITREO_SWITCH(d3d12_shared_placed_textures, "VITREO_D3D12_SHARED_PLACED_TEXTURES", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Allow ordinary placed resource creation alongside replay; 0 uses exclusive admission")
+VITREO_SWITCH(d3d12_skip_repeated_prepared_srvs, "VITREO_D3D12_SKIP_REPEATED_PREPARED_SRVS",
+              Flag, Not0Exact, On, FirstUse, NoMarker, User, NoEmitter,
+              "Reuse an identical live prepared texture in its existing heap window slot")
+VITREO_SWITCH(d3d12_skip_repeated_buffer_srvs, "VITREO_D3D12_SKIP_REPEATED_BUFFER_SRVS",
+              Flag, Not0Exact, On, FirstUse, NoMarker, User, NoEmitter,
+              "Reuse an identical stable buffer SRV in its existing heap window slot")
+VITREO_SWITCH(d3d12_batch_prepared_texture_srvs, "VITREO_D3D12_BATCH_PREPARED_TEXTURE_SRVS", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Publish runs of prepared texture SRVs together; 0 publishes each slot separately")
+VITREO_SWITCH(d3d12_cache_prepared_texture_ids, "VITREO_D3D12_CACHE_PREPARED_TEXTURE_IDS", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Cache prepared texture view resource IDs; 0 queries them during replay")
+VITREO_SWITCH(d3d12_closed_compute_bindings, "VITREO_D3D12_CLOSED_COMPUTE_BINDINGS", Flag,
+              First1, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Prepare direct compute binding routes and heap-window layouts at Close (A/B)")
+VITREO_SWITCH(d3d12_reuse_heap_window_params, "VITREO_D3D12_REUSE_HEAP_WINDOW_PARAMS", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Reuse identical heap-window parameter bytes in the current replay upload chunk")
+VITREO_SWITCH(d3d12_reuse_cbv_payloads, "VITREO_D3D12_REUSE_CBV_PAYLOADS", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Reuse identical compute view-size, null, and typed-bias payloads during replay")
+VITREO_SWITCH(d3d12_reuse_graphics_cbv_payloads, "VITREO_D3D12_REUSE_GRAPHICS_CBV_PAYLOADS", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Reuse identical derived vertex and pixel CBV records for ordinary recorded draws (A/B)")
+VITREO_SWITCH(d3d12_compact_dirty_bindings, "VITREO_D3D12_COMPACT_DIRTY_BINDINGS", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Reuse validated resources and finish prepared SRV runs together in dirty heap windows")
+VITREO_SWITCH(d3d12_optimize_typed_raw_binding, "VITREO_D3D12_OPTIMIZE_TYPED_RAW_BINDING",
+              Flag, NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Pack typed raw heap views once and use the buffer address installed by the backend")
+VITREO_SWITCH(d3d12_profile_dirty_bind_breakdown, "VITREO_D3D12_PROFILE_DIRTY_BIND_BREAKDOWN",
+              Flag, NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Collect per-slot timing and counts while the frame profiler measures dirty resolution")
+VITREO_SWITCH(d3d12_memo_dirty_cbv_va, "VITREO_D3D12_MEMO_DIRTY_CBV_VA",
+              Flag, NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Reuse the last validated CBV VA range while resolving one dirty heap snapshot")
+VITREO_SWITCH(d3d12_optimize_bind_view_routing, "VITREO_D3D12_OPTIMIZE_BIND_VIEW_ROUTING",
+              Flag, NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Cache the first-use SRV LOD trace decision for each command-list replay")
+VITREO_SWITCH(d3d12_literal_table_window_reach, "VITREO_D3D12_LITERAL_TABLE_WINDOW_REACH",
+              Flag, NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Narrow wide root descriptor tables using proven literal or strided offsets")
+VITREO_SWITCH(d3d12_runtime_table_window_reach, "VITREO_D3D12_RUNTIME_TABLE_WINDOW_REACH",
+              Flag, NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Narrow wide root descriptor tables using proven stable constant-buffer bounds (A/B)")
+VITREO_SWITCH(d3d12_trace_srv_lod, "VITREO_D3D12_TRACE_SRV_LOD", Flag, First1,
+              Off, FirstUse, NoMarker, User, NoEmitter,
+              "Trace nonzero ResourceMinLODClamp requests of replayed texture "
+              "views")

@@ -320,7 +320,7 @@ TEST_F(D3D11ManagerTest, OMSetRenderTargetsAndUnorderedAccessViewsBindsTheUavs) 
     // OMSetRenderTargetsAndUnorderedAccessViews(NumRTVs=0, ppRTVs=0, pDSV=0,
     //   UAVStartSlot=1, NumUAVs=1, ppUAVs, pUAVInitialCounts=0).
     // Learn: the OM keeps a reference to every bound UAV. Dropping the bind
-    // silently — as this method used to — means a pass that writes a UAV
+    // silently -- as this method used to -- means a pass that writes a UAV
     // alongside its render targets writes nowhere, with no error anywhere.
     set_arg(0, context);
     set_arg(1, 0);
@@ -374,8 +374,8 @@ TEST_F(D3D11ManagerTest, OMSetRenderTargetsAndUnorderedAccessViewsBindsTheUavs) 
 
 // Learn (ID3D11DeviceContext Get* methods): each returns what is currently
 // bound, AddRefs every interface handed back, and NULLs slots past the bound
-// count. Callers save and restore pipeline state with these — an injected
-// overlay does exactly that — so returning nothing leaves the caller's array
+// count. Callers save and restore pipeline state with these -- an injected
+// overlay does exactly that -- so returning nothing leaves the caller's array
 // holding whatever it contained before, which it then Releases.
 TEST_F(D3D11ManagerTest, StateReadBackReturnsWhatIsBoundAndAddRefsIt) {
     create_default_device();

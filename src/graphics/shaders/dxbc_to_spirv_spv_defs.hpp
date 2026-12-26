@@ -16,6 +16,9 @@ constexpr u32 SPIRV_MAGIC = 0x07230203;
 constexpr u32 SPIRV_VERSION = 0x00010600; // 1.6
 constexpr u32 SPIRV_GENERATOR = 0x00000000; // Vitreo
 constexpr u32 SPIRV_BOUND_BASE = 1000; // ID allocation starts here
+constexpr u32 kScopeSubgroup = 3;
+// SPIR-V 1.6 Group Operation.
+constexpr u32 kGroupExclusiveScan = 2;
 
 // SPIR-V Opcodes (subset needed for basic shaders)
 enum class SpvOp : u16 {

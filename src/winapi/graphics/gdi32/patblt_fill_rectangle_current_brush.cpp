@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file gdi32.cpp
-/// @brief GDI32 device context stubs (WIN32-063)
+/// @file patblt_fill_rectangle_current_brush.cpp
+/// @brief Holds no definitions. PatBlt (GdiManager::pat_blt) is implemented in
+///        raster_ops.cpp.
 
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/graphics/gdi32/gdi32_internal.hpp"
 #include "winapi/common/display_device_identity.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -26,15 +27,10 @@
 #include <vector>
 #include <unistd.h>
 
-/// @file patblt_fill_rectangle_current_brush.cpp
-/// @brief PatBlt — fill rectangle with current brush using raster op
-///
-/// Closed cut from gdi32.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 // =============================================================================
-// PatBlt — fill rectangle with current brush using raster op
+// PatBlt -- fill rectangle with current brush using raster op
 // =============================================================================
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::gdi32

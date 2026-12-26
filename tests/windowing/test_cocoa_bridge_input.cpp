@@ -3,20 +3,15 @@
 
 #include "cocoa_bridge_test_fixture.hpp"
 
-TEST_F(CocoaBridgeTest, ClientMouseInputNegotiatesCursorFirst) {
+// Learn WM_SETCURSOR: the cursor is negotiated (WM_NCHITTEST, then
+// WM_SETCURSOR, sent) when the guest retrieves the input, so nothing is
+// posted for it; the input names the window containing the cursor.
+TEST_F(CocoaBridgeTest, ClientMouseInputCarriesTheCursorWindow) {
     MessageQueue queue;
     constexpr HWND target = 0x1234;
 
     bridge.post_client_mouse_message(
         queue, target, WM::MOUSEMOVE, 0x5u, 0x00200010u);
-
-    MSG cursor{};
-    ASSERT_TRUE(queue.peek(cursor, NULL_HWND, 0, 0, PM::REMOVE));
-    EXPECT_EQ(cursor.hwnd, target);
-    EXPECT_EQ(cursor.message, WM::SETCURSOR);
-    EXPECT_EQ(cursor.wParam, target);
-    EXPECT_EQ(cursor.lParam & 0xFFFFu, 1u); // HTCLIENT
-    EXPECT_EQ(cursor.lParam >> 16, WM::MOUSEMOVE);
 
     MSG mouse{};
     ASSERT_TRUE(queue.peek(mouse, NULL_HWND, 0, 0, PM::REMOVE));
@@ -26,6 +21,25 @@ TEST_F(CocoaBridgeTest, ClientMouseInputNegotiatesCursorFirst) {
     EXPECT_EQ(mouse.lParam, 0x00200010u);
     EXPECT_EQ(mouse.pt.x, 16);
     EXPECT_EQ(mouse.pt.y, 32);
+    EXPECT_EQ(mouse.cursor_hwnd, target);
+    EXPECT_FALSE(queue.peek(mouse, NULL_HWND, 0, 0, PM::REMOVE));
+}
+
+// Learn WM_SETCURSOR: not sent while the mouse is captured.
+TEST_F(CocoaBridgeTest, CapturedMouseInputNegotiatesNoCursor) {
+    WindowData window;
+    window.handle = 0x1240;
+    window.rect = {0, 0, 320, 240};
+    window.client_rect = window.rect;
+    ASSERT_TRUE(bridge.create_window(window.handle, window).is_ok());
+    bridge.set_mouse_capture(window.handle);
+    MessageQueue queue;
+    bridge.post_client_mouse_message(queue, window.handle, WM::MOUSEMOVE, 0, 0x00200010u);
+    MSG mouse{};
+    ASSERT_TRUE(queue.peek(mouse, NULL_HWND, 0, 0, PM::REMOVE));
+    EXPECT_EQ(mouse.hwnd, window.handle);
+    EXPECT_EQ(mouse.cursor_hwnd, NULL_HWND);
+    bridge.set_mouse_capture(NULL_HWND);
 }
 
 TEST_F(CocoaBridgeTest, ClientMouseTargetsCompositionChild) {
@@ -48,15 +62,10 @@ TEST_F(CocoaBridgeTest, ClientMouseTargetsCompositionChild) {
     bridge.post_client_mouse_message(
         queue, 50, WM::MOUSEMOVE, 0, 0x0046003Cu); // parent client (60,70)
 
-    MSG cursor{};
-    ASSERT_TRUE(queue.peek(cursor, NULL_HWND, 0, 0, PM::REMOVE));
-    EXPECT_EQ(cursor.hwnd, 51u);
-    EXPECT_EQ(cursor.wParam, 51u);
-    EXPECT_EQ(cursor.message, WM::SETCURSOR);
-
     MSG mouse{};
     ASSERT_TRUE(queue.peek(mouse, NULL_HWND, 0, 0, PM::REMOVE));
     EXPECT_EQ(mouse.hwnd, 51u);
+    EXPECT_EQ(mouse.cursor_hwnd, 51u);
     EXPECT_EQ(mouse.message, WM::MOUSEMOVE);
     EXPECT_EQ(static_cast<i16>(mouse.lParam & 0xFFFFu), 50);
     EXPECT_EQ(static_cast<i16>((mouse.lParam >> 16) & 0xFFFFu), 50);
@@ -89,23 +98,15 @@ TEST_F(CocoaBridgeTest, ClientMouseTargetsForeignPixelChild) {
     bridge.post_client_mouse_message(
         queue, 60, WM::MOUSEMOVE, 0, 0x0046003Cu); // parent client (60,70)
 
-    MSG cursor{};
-    ASSERT_TRUE(queue.peek(cursor, NULL_HWND, 0, 0, PM::REMOVE));
-    EXPECT_EQ(cursor.hwnd, 61u);
-    EXPECT_EQ(cursor.wParam, 61u);
-
     MSG mouse{};
     ASSERT_TRUE(queue.peek(mouse, NULL_HWND, 0, 0, PM::REMOVE));
     EXPECT_EQ(mouse.hwnd, 61u);
+    EXPECT_EQ(mouse.cursor_hwnd, 61u);
     EXPECT_EQ(static_cast<i16>(mouse.lParam & 0xFFFFu), 50);
     EXPECT_EQ(static_cast<i16>((mouse.lParam >> 16) & 0xFFFFu), 50);
 }
 
-// Learn, TrackMouseEvent/WM_MOUSELEAVE: the leave is posted when the cursor
-// leaves the client area of the window passed to TrackMouseEvent. A guest
-// arms tracking on the child that receives its WM_MOUSEMOVE; moves that stay
-// inside that child must not post WM_MOUSELEAVE, and leaving it must.
-TEST_F(CocoaBridgeTest, MouseLeaveTrackingFollowsTheRoutedChild) {
+TEST_F(CocoaBridgeTest, MouseMovesOutsideTheChildReturnToItsParent) {
     WindowData parent;
     parent.handle = 64;
     parent.rect = {0, 0, 320, 240};
@@ -124,31 +125,16 @@ TEST_F(CocoaBridgeTest, MouseLeaveTrackingFollowsTheRoutedChild) {
     bridge.update_window_pixels(
         65, pixels.data(), 200, 200, /*above_native_children=*/true);
 
-    auto drain = [](MessageQueue& queue, HWND hwnd, u32 message) {
-        u32 n = 0;
-        MSG msg{};
-        while (queue.peek(msg, NULL_HWND, 0, 0, PM::REMOVE))
-            if (msg.hwnd == hwnd && msg.message == message) ++n;
-        return n;
-    };
-
     MessageQueue queue;
-    bridge.track_mouse_event(65, /*leave=*/true, /*hover=*/false, 0);
     bridge.post_client_mouse_message(queue, 64, WM::MOUSEMOVE, 0, 0x0046003Cu);
-    bridge.post_client_mouse_message(queue, 64, WM::MOUSEMOVE, 0, 0x00500040u);
-    EXPECT_EQ(drain(queue, 65, WM::MOUSELEAVE), 0u);
-    bool leave = false, hover = false;
-    u32 hover_ms = 0;
-    bridge.query_mouse_tracking(65, leave, hover, hover_ms);
-    EXPECT_TRUE(leave);
-
-    // Parent client (5,5) is outside the child: exactly one leave, and the
-    // request is cancelled by its own delivery.
+    MSG msg{};
+    ASSERT_TRUE(queue.peek(msg, NULL_HWND, 0, 0, PM::REMOVE));
+    EXPECT_EQ(msg.hwnd, 65u);
+    EXPECT_EQ(msg.cursor_hwnd, 65u);
     bridge.post_client_mouse_message(queue, 64, WM::MOUSEMOVE, 0, 0x00050005u);
-    bridge.post_client_mouse_message(queue, 64, WM::MOUSEMOVE, 0, 0x00060006u);
-    EXPECT_EQ(drain(queue, 65, WM::MOUSELEAVE), 1u);
-    bridge.query_mouse_tracking(65, leave, hover, hover_ms);
-    EXPECT_FALSE(leave);
+    ASSERT_TRUE(queue.peek(msg, NULL_HWND, 0, 0, PM::REMOVE));
+    EXPECT_EQ(msg.hwnd, 64u);
+    EXPECT_EQ(msg.cursor_hwnd, 64u);
 }
 
 TEST_F(CocoaBridgeTest, ForeignPixelSurfaceOwnsInputAboveNativeDescendants) {
@@ -187,14 +173,10 @@ TEST_F(CocoaBridgeTest, ForeignPixelSurfaceOwnsInputAboveNativeDescendants) {
         queue, 70, WM::MOUSEMOVE, 0,
         (200u << 16) | 100u); // top-level client (100,200)
 
-    MSG cursor{};
-    ASSERT_TRUE(queue.peek(cursor, NULL_HWND, 0, 0, PM::REMOVE));
-    EXPECT_EQ(cursor.hwnd, 71u);
-    EXPECT_EQ(cursor.wParam, 71u);
-
     MSG mouse{};
     ASSERT_TRUE(queue.peek(mouse, NULL_HWND, 0, 0, PM::REMOVE));
     EXPECT_EQ(mouse.hwnd, 71u);
+    EXPECT_EQ(mouse.cursor_hwnd, 71u);
     EXPECT_EQ(static_cast<i16>(mouse.lParam & 0xFFFFu), 94);
     EXPECT_EQ(static_cast<i16>((mouse.lParam >> 16) & 0xFFFFu), 142);
 }
@@ -225,13 +207,10 @@ TEST_F(CocoaBridgeTest, ForeignPixelSurfaceDoesNotCoverParentChrome) {
         queue, 80, WM::MOUSEMOVE, 0,
         (12u << 16) | 340u); // Parent close button, above browser child.
 
-    MSG cursor{};
-    ASSERT_TRUE(queue.peek(cursor, NULL_HWND, 0, 0, PM::REMOVE));
-    EXPECT_EQ(cursor.hwnd, 80u);
-
     MSG mouse{};
     ASSERT_TRUE(queue.peek(mouse, NULL_HWND, 0, 0, PM::REMOVE));
     EXPECT_EQ(mouse.hwnd, 80u);
+    EXPECT_EQ(mouse.cursor_hwnd, 80u);
 }
 
 TEST_F(CocoaBridgeTest, TopLevelOwnsPixelSurfaceDistinctFromBrowserChild) {
@@ -352,8 +331,8 @@ TEST_F(CocoaBridgeTest, FlagsChangedReportsEachModifierSeparately) {
 
 // Learn (SetCapture): while a window holds the capture, mouse lParam is in
 // THAT window's client coordinates. A list box captures on WM_LBUTTONDOWN, so
-// its WM_LBUTTONUP must arrive in the list's own client space — the same item
-// the down hit — even though the event enters as the top-level's client point.
+// its WM_LBUTTONUP must arrive in the list's own client space -- the same item
+// the down hit -- even though the event enters as the top-level's client point.
 // Before, a child capture kept the top-level point (off by the list's
 // position) and Inno's check list never toggled on a click.
 TEST_F(CocoaBridgeTest, ChildCaptureReceivesItsOwnClientCoordinates) {

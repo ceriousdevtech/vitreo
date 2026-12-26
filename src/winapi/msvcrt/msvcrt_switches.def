@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/winapi/msvcrt. No include guard: this file is
+// included several times with different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// Read once per CRT memory manager, never latched, so a test can build
+// managers under both settings.
+VITREO_SWITCH(crt_heap_reuse, "VITREO_CRT_HEAP_REUSE", Flag, Not0Exact, On, EveryCall,
+              NoMarker, User, NoEmitter,
+              "CRT heap block reuse; exactly 0 turns it off")
+// The accelerator rows (log_crt_accel, no_x64_accel, x64_accel_only) are
+// read on each install call, never latched.
+VITREO_SWITCH(log_crt_accel, "VITREO_LOG_CRT_ACCEL", Flag, Present, Off, EveryCall,
+              NoMarker, User, NoEmitter,
+              "Print how many CRT primitives were redirected to guest-side code")
+VITREO_SWITCH(x64_crt_mem_accel, "VITREO_X64_CRT_MEM_ACCEL", Flag, Not0Exact, On,
+              EveryCall, NoMarker, User, NoEmitter,
+              "msvcrt/ucrtbase memset, memcpy, memmove, strcmp and strlen run as "
+              "guest code on x64 (guest_accel_x64.cpp); 0 keeps their host thunks")
+VITREO_SWITCH(no_x64_accel, "VITREO_NO_X64_ACCEL", Flag, Present, Off, EveryCall,
+              NoMarker, User, NoEmitter,
+              "Install no x64 guest-side accelerators")
+VITREO_SWITCH(stdio_diag, "VITREO_STDIO_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log the buffer cells of a CRT stream around each stdio call that touches it")
+VITREO_SWITCH(ws1, "VITREO_WS1", Flag, Not0Exact, On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Host vcruntime140 memory and string exports; 0 turns them off")
+VITREO_SWITCH(x64_accel_only, "VITREO_X64_ACCEL_ONLY", String, String, nullptr,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Register only the x64 accelerated exports whose dll!name contains this substring")

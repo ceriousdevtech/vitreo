@@ -2,6 +2,7 @@
 #include "oracle/cpu_perf_catalog.hpp"
 #include "oracle/cpu_perf_oracle.hpp"
 #include "core/cpu/jit/hot_block_dump.hpp"
+#include "core/cpu/jit/jit_compiler.hpp"
 
 #include <gtest/gtest.h>
 
@@ -68,6 +69,15 @@ protected:
         if (!vitreo::oracle::available()) {
             GTEST_SKIP() << "oracle runner not available (requires the host x86 runner)";
         }
+        // bench_on_jit times one compiled block per run, with no block cache
+        // or links, and expects it to run the looped snippet to its end. With
+        // the IR tier on first compile (default threshold 1) the block leaves
+        // at its loop edge for the dispatcher (rip != end: status 5), so these
+        // benches pin the stencil tier they were written for.
+        vitreo::cpu::jit::JitCompiler::set_ir_tier_threshold_for_test(512);
+    }
+    void TearDown() override {
+        vitreo::cpu::jit::JitCompiler::set_ir_tier_threshold_for_test(-1);
     }
 };
 
@@ -486,7 +496,7 @@ TEST_F(CpuPerfOracleTest, PrepareBodyRejectsCall) {
 }
 
 TEST_F(CpuPerfOracleTest, PrepareBodyNopsMidBlockJcc) {
-    // add eax, ecx; jnz -2; nop — Jcc becomes NOPs so dump scratch
+    // add eax, ecx; jnz -2; nop -- Jcc becomes NOPs so dump scratch
     // cannot take the branch out of the snippet (or spin).
     const std::vector<uint8_t> bytes{0x01, 0xC8, 0x75, 0xFE, 0x90};
     std::vector<uint8_t> body;
@@ -514,7 +524,7 @@ TEST_F(CpuPerfOracleTest, DumpScratchAlignsEveryGpr) {
 }
 
 TEST_F(CpuPerfOracleTest, WalkDumpBlockBenches) {
-    // 0xb908f5 — hottest load block. TEST/JGE used to take the JIT
+    // 0xb908f5 -- hottest load block. TEST/JGE used to take the JIT
     // out of the snippet (status=5) before mid-block Jccs were NOPed.
     const std::vector<uint8_t> bytes{
         0x85, 0xed, 0x0f, 0x8d, 0x2f, 0x01, 0x00, 0x00, 0x8b, 0x54,
@@ -646,14 +656,14 @@ TEST_F(CpuPerfOracleTest, WalkDumpLooped256WithJcc) {
     // edge stays correct and the hot fall-through body pays nothing:
     // measured 1.09-1.40x across 8 runs, against 1.09-1.26x before any of it.
     //
-    // BOUND RAISED 2.0 -> 3.4 (2026-08-28). NOT a flag regression -- the flag
-    // work above still holds. The default TSO configuration changed to
-    // TsoMode::Fence with m_strict_tso, and `emit_tso_barrier` is a full
-    // DMB ISH whose own comment says it "intentionally over-orders while
-    // diagnosing x86 TSO publication/observation defects". The 32-bit guest
-    // access path brackets EVERY linear load and store with two of them
-    // (emit_guest_store32 and siblings, jit_compiler.cpp), and this snippet is
-    // PE32. Measured on this exact test, same machine, same run:
+    // BOUND RAISED 2.0 -> 3.4. NOT a flag regression -- the flag work above
+    // still holds. The default TSO configuration changed to TsoMode::Fence
+    // with m_strict_tso, and `emit_tso_barrier` is a full DMB ISH whose own
+    // comment says it "intentionally over-orders while diagnosing x86 TSO
+    // publication/observation defects". The 32-bit guest access path brackets
+    // Every linear load and store with two of them (emit_guest_store32 and
+    // siblings, jit_compiler.cpp), and this snippet is PE32. Measured on this
+    // exact test, same machine, same run:
     //
     //     default (Fence + strict)  2.50 - 2.80x
     //     VITREO_JIT_TSO_ORDERED=1  1.44x
@@ -708,7 +718,7 @@ TEST_F(CpuPerfOracleTest, NewtonRefineLoopedJitVsOracle) {
 }
 
 TEST_F(CpuPerfOracleTest, DumpScratchRunsAlignedMovaps) {
-    // movaps xmm7, [ecx+0x30] — hung the dump replay when ECX was 16
+    // movaps xmm7, [ecx+0x30] -- hung the dump replay when ECX was 16
     const std::vector<uint8_t> body{0x0F, 0x28, 0x79, 0x30};
     std::vector<uint8_t> prepared;
     std::string why;
@@ -761,7 +771,7 @@ TEST_F(CpuPerfOracleTest, WalkLoop256JitVsOracle) {
 }
 
 TEST_F(CpuPerfOracleTest, WalkLikeLoadIsComparable) {
-    // add eax, [esi]; add esi, 4  — package-walk shaped, no branch
+    // add eax, [esi]; add esi, 4  -- package-walk shaped, no branch
     const std::vector<uint8_t> walk{0x03, 0x06, 0x83, 0xC6, 0x04};
     std::vector<uint8_t> body;
     std::string why;

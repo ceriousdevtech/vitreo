@@ -11,6 +11,9 @@
 #include "capsule/vfs/vfs.hpp"
 #include "winapi/common/sxs/sxs_context.hpp"
 #include "winapi/common/sxs/sxs_manifest.hpp"
+#include "winapi/common/sxs/sxs_actctx_data.hpp"
+#include <tuple>
+#include <cctype>
 #include "winapi/common/sxs/sxs_section.hpp"
 
 #include <filesystem>
@@ -255,6 +258,33 @@ TEST_F(SxsStore, PrivateAssemblyIsProbedInTheApplicationDirectory) {
     EXPECT_FALSE(wrong.data);
 }
 
+// tools/oracle_probe/actctx_dllmain_arch_probe.expected (x86 column; the amd64
+// column is the same with the names swapped): a private assembly's
+// processorArchitecture matches the reference's exactly. An absent attribute
+// matches only an absent one; "*" is the process's architecture.
+TEST_F(SxsStore, PrivateAssemblyArchitectureMatchesTheReferenceExactly) {
+    const auto identity = [](const char* arch) {
+        return std::string("<assemblyIdentity type=\"win32\" name=\"Probe.Asm\" version=\"1.0.0.0\"") +
+               (*arch ? std::string(" processorArchitecture=\"") + arch + "\"" : std::string{}) + "/>";
+    };
+    struct Case { const char* reference; const char* definition; bool binds; };
+    const Case cases[] = {
+        {"", "", true},        {"", "x86", false},     {"", "amd64", false},
+        {"x86", "", false},    {"x86", "x86", true},   {"x86", "amd64", false},
+        {"*", "", false},      {"*", "x86", true},     {"*", "amd64", false},
+    };
+    for (const Case& c : cases) {
+        host_write("app/Probe.Asm/Probe.Asm.manifest",
+                   "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">" +
+                       identity(c.definition) + "<file name=\"probea.dll\"/></assembly>");
+        host_write("app/Probe.Asm/probea.dll", "x");
+        const auto r = context(app_manifest("<dependentAssembly>" + identity(c.reference) + "</dependentAssembly>"));
+        EXPECT_EQ(static_cast<bool>(r.data), c.binds)
+            << "reference '" << c.reference << "' definition '" << c.definition << "': " << r.detail;
+        if (!r.data) EXPECT_EQ(r.error, 14001u);  // ERROR_SXS_CANT_GEN_ACTCTX
+    }
+}
+
 TEST_F(SxsStore, CultureDirectoryIsProbedBeforeTheNeutralOne) {
     const std::string localized =
         "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">"
@@ -344,6 +374,11 @@ TEST(SxsSection, MatchesNativeDllRedirectionSectionBytes) {
     }
     EXPECT_EQ(pseudo_key("probea.dll"), 0x49def007u);
     EXPECT_EQ(pseudo_key("PROBEA.DLL"), 0x49def007u);
+    // The key is RtlHashUnicodeString(CaseInSensitive=TRUE, X65599);
+    // rtl_strings_probe.expected "Hash 4 ci=1 alg=1 ... h=00c97f77" is
+    // L"\u00e9\u4e00", which upcases U+00E9 to U+00C9.
+    EXPECT_EQ(pseudo_key("\xC3\xA9\xE4\xB8\x80"), 0x00c97f77u);
+    EXPECT_EQ(pseudo_key("\xC3\x89\xE4\xB8\x80"), 0x00c97f77u);
 }
 
 TEST_F(SxsStore, OperatingSystemAssembliesBindToTheBuiltInModules) {
@@ -411,6 +446,145 @@ TEST(SxsSection, MatchesNativeSectionWithKeysFromTwoAssemblies) {
     EXPECT_EQ(section.entries.at("comctl32.dll").data_offset, 120u);   // measured lpData - base
     EXPECT_EQ(section.entries.at("comctl32.dll").roster_index, 2u);
 }
+
+std::vector<u8> read_hex_file(const char* name) {
+    std::ifstream in(oracle_dir() / name);
+    std::string hex((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::vector<u8> bytes;
+    for (usize i = 0; i + 1 < hex.size(); i += 2) {
+        if (!std::isxdigit(static_cast<unsigned char>(hex[i]))) break;
+        bytes.push_back(static_cast<u8>(std::stoul(hex.substr(i, 2), nullptr, 16)));
+    }
+    return bytes;
+}
+
+u32 u32_at(const std::vector<u8>& b, usize at) {
+    return static_cast<u32>(b[at]) | (static_cast<u32>(b[at + 1]) << 8) |
+           (static_cast<u32>(b[at + 2]) << 16) | (static_cast<u32>(b[at + 3]) << 24);
+}
+
+// ACTIVATION_CONTEXT_DATA for an executable whose manifest is only an
+// identity, as Windows 11 built it for C:\actxp\dump_bare.exe
+// (tests/winapi/sxs/oracle/actctx_data_bare.manifest, dumped by
+// actctx_data_dump_probe.c): byte for byte.
+TEST(SxsActCtxData, BareManifestMatchesNativeBytes) {
+    const std::vector<u8> native = read_hex_file("actctx_data_bare.x64.hex");
+    ASSERT_EQ(native.size(), 836u);
+    ContextData context;
+    ResolvedAssembly root;
+    root.identity = Identity{"win32", "Vitreo.Probe.Bare", Version::parse("1.2.3.4"), "amd64", {}, {}};
+    root.manifest_path = "C:\\actxp\\dump_bare.exe";
+    context.assemblies.push_back(root);
+    ActCtxDataRequest request;
+    request.context = &context;
+    request.application_dir = "C:\\actxp\\";
+    request.manifest_resource_id = 1;
+    EXPECT_EQ(build_activation_context_data(request), native);
+}
+
+// The same with a file of its own and a private dependent assembly listing
+// three files (actctx_data_private.manifest). Windows' bytes differ from
+// Vitreo's only where they must: the dependent manifest's last-write time
+// and the store directory name's hash, which is Vitreo's own.
+TEST(SxsActCtxData, PrivateDependencyMatchesNativeBytesOutsideTimeAndStoreHash) {
+    const std::vector<u8> native = read_hex_file("actctx_data_private.x64.hex");
+    ASSERT_EQ(native.size(), 1732u);
+    ContextData context;
+    ResolvedAssembly root;
+    root.identity = Identity{"win32", "Vitreo.Probe.Priv", Version::parse("1.0.0.0"), "amd64", {}, {}};
+    root.manifest_path = "C:\\actxp\\dump_priv.exe";
+    root.files = {"own.dll"};
+    context.assemblies.push_back(root);
+    ResolvedAssembly dependent;
+    dependent.identity = Identity{"win32", "Vitreo.Private", Version::parse("2.0.0.0"), "amd64", {}, {}};
+    dependent.manifest_path = "C:\\actxp\\Vitreo.Private\\Vitreo.Private.MANIFEST";
+    dependent.files = {"vp1.dll", "vp2.dll", "vp3.dll"};
+    // The native manifest's FILETIME, read back from the native bytes.
+    const usize info = u32_at(native, 32 + 20 + 2 * 24 + 16);
+    dependent.manifest_last_write = u32_at(native, info + 28) | (static_cast<u64>(u32_at(native, info + 32)) << 32);
+    context.assemblies.push_back(dependent);
+    ActCtxDataRequest request;
+    request.context = &context;
+    request.application_dir = "C:\\actxp\\";
+    request.manifest_resource_id = 1;
+    const std::vector<u8> built = build_activation_context_data(request);
+    ASSERT_EQ(built.size(), native.size());
+    // "amd64_vitreo.private_none_2.0.0.0_none_" + 16 hex digits: the digits.
+    const usize section = u32_at(native, 32 + 16);
+    const usize hash_at = section + u32_at(native, info + 84) + 39 * 2;
+    usize differing = 0;
+    for (usize i = 0; i < native.size(); ++i) {
+        if (built[i] == native[i]) continue;
+        EXPECT_TRUE(i >= hash_at && i < hash_at + 32) << "byte " << i;
+        ++differing;
+    }
+    EXPECT_GT(differing, 0u);  // the store hash is Vitreo's own
+}
+
+// Index rules of a string section as it grows
+// (tests/oracle_data/actctx_section_index_probe.expected).
+TEST(SxsSection, IndexSwitchesFromSortedListToHashTable) {
+    const auto section_for = [](usize files) {
+        ContextData context;
+        context.assemblies.resize(1);
+        for (usize i = 0; i < files; ++i) context.assemblies[0].files.push_back("f" + std::to_string(i) + ".dll");
+        return build_dll_redirection_section(context).bytes;
+    };
+    for (const auto& [files, flags, buckets] :
+         {std::tuple<usize, u32, u32>{1, 3, 0}, {2, 3, 0}, {3, 1, 3}, {14, 1, 3}, {15, 1, 11},
+          {99, 1, 11}, {100, 1, 101}, {400, 1, 101}}) {
+        const std::vector<u8> s = section_for(files);
+        EXPECT_EQ(u32_at(s, 16), flags) << files;
+        EXPECT_EQ(u32_at(s, 20), files);
+        const u32 search = u32_at(s, 32);
+        if (buckets == 0) {
+            EXPECT_EQ(search, 0u) << files;
+            continue;
+        }
+        ASSERT_NE(search, 0u) << files;
+        EXPECT_EQ(u32_at(s, search), buckets) << files;
+        // The table closes the section, and every element is in the chain
+        // its pseudo-key selects.
+        EXPECT_EQ(search + 8 + buckets * 8 + files * 4, s.size()) << files;
+        const u32 table = u32_at(s, search + 4);
+        usize chained = 0;
+        for (u32 bucket = 0; bucket < buckets; ++bucket) {
+            const u32 count = u32_at(s, table + bucket * 8), chain = u32_at(s, table + bucket * 8 + 4);
+            for (u32 i = 0; i < count; ++i) {
+                EXPECT_EQ(u32_at(s, u32_at(s, chain + i * 4)) % buckets, bucket);
+                ++chained;
+            }
+        }
+        EXPECT_EQ(chained, files);
+    }
+}
+
+// The system default context names the operating-system assemblies Vitreo
+// provides and their common control classes.
+TEST(SxsActCtxData, SystemDefaultContextCarriesCommonControls) {
+    const ContextData context = system_default_context("amd64");
+    ASSERT_EQ(context.assemblies.size(), 4u);
+    EXPECT_EQ(context.assemblies[0].identity->name, "Microsoft.Windows.SystemCompatible");
+    EXPECT_EQ(context.assemblies[2].window_classes.size(), 27u);
+    ActCtxDataRequest request;
+    request.context = &context;
+    request.application_dir = "C:\\Windows\\WinSxs\\";
+    request.system_default = true;
+    const std::vector<u8> data = build_activation_context_data(request);
+    EXPECT_EQ(u32_at(data, 0), 0x78746341u);
+    EXPECT_EQ(u32_at(data, 12), data.size());
+    const u32 toc = u32_at(data, 16);
+    ASSERT_EQ(u32_at(data, toc + 4), 8u);  // sections 1 2 3 4 5 6 9 11
+    const u32 first = u32_at(data, toc + 8);
+    const u32 ids[8] = {1, 2, 3, 4, 5, 6, 9, 11};
+    for (u32 i = 0; i < 8; ++i) EXPECT_EQ(u32_at(data, first + i * 16), ids[i]);
+    // The root is named in the roster (an application's root is not).
+    EXPECT_NE(u32_at(data, 32 + 20 + 24 + 12), 0u);
+    const u32 classes = u32_at(data, first + 2 * 16 + 4);
+    EXPECT_EQ(u32_at(data, classes + 20), 27u);
+    EXPECT_EQ(u32_at(data, classes + u32_at(data, classes + 32)), 11u);  // buckets
+}
+
 
 }  // namespace
 }  // namespace vitreo::winapi::sxs

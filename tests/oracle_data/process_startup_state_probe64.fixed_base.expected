@@ -1,0 +1,157 @@
+bits=64
+[parent-itself]
+  PEB BitField=0x00 CrossProcessFlags=0x1 SessionId_nonzero=0
+  PEB ApiSetMap=set pShimData=set AppCompatInfo=NULL ActivationContextData=NULL SystemDefaultActivationContextData=set
+  ApiSetMap Version=6 Size_nonzero=1 Flags=0x0 Count_nonzero=1 EntryOffset=152 HashOffset_nonzero=1 HashFactor=31
+  ApiSetMap region Type=0x40000 Protect=0x2 at_allocation_base=1
+  image dynamicbase=0 relocs_stripped=0 loaded_at_file_base=1 header_imagebase_is_load_base=1 peb_imagebase_is_load_base=1
+  image base range: above_4GB=1 top16=0x0001
+  PP MaximumLength==Length 1 Flags=0x4001 DebugFlags=0x0 ConsoleHandle=set ConsoleFlags=0x1
+  PP StdIn=set StdOut=set StdErr=set CurDirHandle=set
+  CurrentDirectory len_nonzero=1 max_minus_len=490 buffer=set
+  CurrentDirectory max=520
+  DllPath len_nonzero=0 max_minus_len=0 buffer=NULL
+  ImagePathName len_nonzero=1 max_minus_len=2 buffer=set
+  CommandLine len_nonzero=1 max_minus_len=2 buffer=set
+  WindowTitle equals_image_path=1 max_minus_len=2
+  WindowTitle short='C:\Users\Owner\pss64fixed.exe'
+  DesktopInfo len=0 max=2 ''
+  ShellInfo len=0 max=2 ''
+  RuntimeData len_nonzero=0 max_minus_len=0 buffer=NULL
+  PP X=0 Y=0 CX=0 CY=0 CharsX=0 CharsY=0 Fill=0 WindowFlags=0x0 ShowWindowFlags=0
+  GetStartupInfoW desktop='' title_is_image=1 flags=0x0 show=0
+  after AddVectoredExceptionHandler CrossProcessFlags=0x5
+  after AddVectoredContinueHandler CrossProcessFlags=0xd
+  after RemoveVectoredExceptionHandler CrossProcessFlags=0x9
+  after RemoveVectoredContinueHandler CrossProcessFlags=0x1
+  ProcessIdToSessionId ok=1 equals_peb=1
+[default]
+  PEB BitField=0x00 CrossProcessFlags=0x1 SessionId_nonzero=0
+  PEB ApiSetMap=set pShimData=set AppCompatInfo=NULL ActivationContextData=NULL SystemDefaultActivationContextData=set
+  ApiSetMap Version=6 Size_nonzero=1 Flags=0x0 Count_nonzero=1 EntryOffset=152 HashOffset_nonzero=1 HashFactor=31
+  ApiSetMap region Type=0x40000 Protect=0x2 at_allocation_base=1
+  image dynamicbase=0 relocs_stripped=0 loaded_at_file_base=1 header_imagebase_is_load_base=1 peb_imagebase_is_load_base=1
+  image base range: above_4GB=1 top16=0x0001
+  PP MaximumLength==Length 1 Flags=0x4001 DebugFlags=0x0 ConsoleHandle=set ConsoleFlags=0x1
+  PP StdIn=set StdOut=set StdErr=set CurDirHandle=set
+  CurrentDirectory len_nonzero=1 max_minus_len=490 buffer=set
+  CurrentDirectory max=520
+  DllPath len_nonzero=0 max_minus_len=0 buffer=NULL
+  ImagePathName len_nonzero=1 max_minus_len=2 buffer=set
+  CommandLine len_nonzero=1 max_minus_len=2 buffer=set
+  WindowTitle equals_image_path=1 max_minus_len=2
+  WindowTitle short='C:\Users\Owner\pss64fixed.exe'
+  DesktopInfo len=0 max=2 ''
+  ShellInfo len=0 max=2 ''
+  RuntimeData len_nonzero=0 max_minus_len=0 buffer=NULL
+  PP X=0 Y=0 CX=0 CY=0 CharsX=0 CharsY=0 Fill=0 WindowFlags=0x0 ShowWindowFlags=0
+  GetStartupInfoW desktop='' title_is_image=1 flags=0x0 show=0
+  after AddVectoredExceptionHandler CrossProcessFlags=0x5
+  after AddVectoredContinueHandler CrossProcessFlags=0xd
+  after RemoveVectoredExceptionHandler CrossProcessFlags=0x9
+  after RemoveVectoredContinueHandler CrossProcessFlags=0x1
+  ProcessIdToSessionId ok=1 equals_peb=1
+[title+desktop]
+  PEB BitField=0x00 CrossProcessFlags=0x1 SessionId_nonzero=0
+  PEB ApiSetMap=set pShimData=set AppCompatInfo=NULL ActivationContextData=NULL SystemDefaultActivationContextData=set
+  ApiSetMap Version=6 Size_nonzero=1 Flags=0x0 Count_nonzero=1 EntryOffset=152 HashOffset_nonzero=1 HashFactor=31
+  ApiSetMap region Type=0x40000 Protect=0x2 at_allocation_base=1
+  image dynamicbase=0 relocs_stripped=0 loaded_at_file_base=1 header_imagebase_is_load_base=1 peb_imagebase_is_load_base=1
+  image base range: above_4GB=1 top16=0x0001
+  PP MaximumLength==Length 1 Flags=0x4001 DebugFlags=0x0 ConsoleHandle=set ConsoleFlags=0x1
+  PP StdIn=set StdOut=set StdErr=set CurDirHandle=set
+  CurrentDirectory len_nonzero=1 max_minus_len=490 buffer=set
+  CurrentDirectory max=520
+  DllPath len_nonzero=0 max_minus_len=0 buffer=NULL
+  ImagePathName len_nonzero=1 max_minus_len=2 buffer=set
+  CommandLine len_nonzero=1 max_minus_len=2 buffer=set
+  WindowTitle equals_image_path=0 max_minus_len=2
+  WindowTitle short='My Title'
+  DesktopInfo len=30 max=32 'WinSta0\Default'
+  ShellInfo len=0 max=2 ''
+  RuntimeData len_nonzero=0 max_minus_len=0 buffer=NULL
+  PP X=0 Y=0 CX=0 CY=0 CharsX=0 CharsY=0 Fill=0 WindowFlags=0x0 ShowWindowFlags=0
+  GetStartupInfoW desktop='WinSta0\Default' title_is_image=0 flags=0x0 show=0
+  after AddVectoredExceptionHandler CrossProcessFlags=0x5
+  after AddVectoredContinueHandler CrossProcessFlags=0xd
+  after RemoveVectoredExceptionHandler CrossProcessFlags=0x9
+  after RemoveVectoredContinueHandler CrossProcessFlags=0x1
+  ProcessIdToSessionId ok=1 equals_peb=1
+[showwindow+pos]
+  PEB BitField=0x00 CrossProcessFlags=0x1 SessionId_nonzero=0
+  PEB ApiSetMap=set pShimData=set AppCompatInfo=NULL ActivationContextData=NULL SystemDefaultActivationContextData=set
+  ApiSetMap Version=6 Size_nonzero=1 Flags=0x0 Count_nonzero=1 EntryOffset=152 HashOffset_nonzero=1 HashFactor=31
+  ApiSetMap region Type=0x40000 Protect=0x2 at_allocation_base=1
+  image dynamicbase=0 relocs_stripped=0 loaded_at_file_base=1 header_imagebase_is_load_base=1 peb_imagebase_is_load_base=1
+  image base range: above_4GB=1 top16=0x0001
+  PP MaximumLength==Length 1 Flags=0x4001 DebugFlags=0x0 ConsoleHandle=set ConsoleFlags=0x1
+  PP StdIn=set StdOut=set StdErr=set CurDirHandle=set
+  CurrentDirectory len_nonzero=1 max_minus_len=490 buffer=set
+  CurrentDirectory max=520
+  DllPath len_nonzero=0 max_minus_len=0 buffer=NULL
+  ImagePathName len_nonzero=1 max_minus_len=2 buffer=set
+  CommandLine len_nonzero=1 max_minus_len=2 buffer=set
+  WindowTitle equals_image_path=1 max_minus_len=2
+  WindowTitle short='C:\Users\Owner\pss64fixed.exe'
+  DesktopInfo len=0 max=2 ''
+  ShellInfo len=0 max=2 ''
+  RuntimeData len_nonzero=0 max_minus_len=0 buffer=NULL
+  PP X=11 Y=22 CX=333 CY=444 CharsX=90 CharsY=30 Fill=31 WindowFlags=0x1f ShowWindowFlags=7
+  GetStartupInfoW desktop='' title_is_image=1 flags=0x1f show=7
+  after AddVectoredExceptionHandler CrossProcessFlags=0x5
+  after AddVectoredContinueHandler CrossProcessFlags=0xd
+  after RemoveVectoredExceptionHandler CrossProcessFlags=0x9
+  after RemoveVectoredContinueHandler CrossProcessFlags=0x1
+  ProcessIdToSessionId ok=1 equals_peb=1
+[new_group]
+  PEB BitField=0x00 CrossProcessFlags=0x1 SessionId_nonzero=0
+  PEB ApiSetMap=set pShimData=set AppCompatInfo=NULL ActivationContextData=NULL SystemDefaultActivationContextData=set
+  ApiSetMap Version=6 Size_nonzero=1 Flags=0x0 Count_nonzero=1 EntryOffset=152 HashOffset_nonzero=1 HashFactor=31
+  ApiSetMap region Type=0x40000 Protect=0x2 at_allocation_base=1
+  image dynamicbase=0 relocs_stripped=0 loaded_at_file_base=1 header_imagebase_is_load_base=1 peb_imagebase_is_load_base=1
+  image base range: above_4GB=1 top16=0x0001
+  PP MaximumLength==Length 1 Flags=0x4001 DebugFlags=0x0 ConsoleHandle=set ConsoleFlags=0x1
+  PP StdIn=set StdOut=set StdErr=set CurDirHandle=set
+  CurrentDirectory len_nonzero=1 max_minus_len=490 buffer=set
+  CurrentDirectory max=520
+  DllPath len_nonzero=0 max_minus_len=0 buffer=NULL
+  ImagePathName len_nonzero=1 max_minus_len=2 buffer=set
+  CommandLine len_nonzero=1 max_minus_len=2 buffer=set
+  WindowTitle equals_image_path=1 max_minus_len=2
+  WindowTitle short='C:\Users\Owner\pss64fixed.exe'
+  DesktopInfo len=0 max=2 ''
+  ShellInfo len=0 max=2 ''
+  RuntimeData len_nonzero=0 max_minus_len=0 buffer=NULL
+  PP X=0 Y=0 CX=0 CY=0 CharsX=0 CharsY=0 Fill=0 WindowFlags=0x0 ShowWindowFlags=0
+  GetStartupInfoW desktop='' title_is_image=1 flags=0x0 show=0
+  after AddVectoredExceptionHandler CrossProcessFlags=0x5
+  after AddVectoredContinueHandler CrossProcessFlags=0xd
+  after RemoveVectoredExceptionHandler CrossProcessFlags=0x9
+  after RemoveVectoredContinueHandler CrossProcessFlags=0x1
+  ProcessIdToSessionId ok=1 equals_peb=1
+[cwd=system32]
+  PEB BitField=0x00 CrossProcessFlags=0x1 SessionId_nonzero=0
+  PEB ApiSetMap=set pShimData=set AppCompatInfo=NULL ActivationContextData=NULL SystemDefaultActivationContextData=set
+  ApiSetMap Version=6 Size_nonzero=1 Flags=0x0 Count_nonzero=1 EntryOffset=152 HashOffset_nonzero=1 HashFactor=31
+  ApiSetMap region Type=0x40000 Protect=0x2 at_allocation_base=1
+  image dynamicbase=0 relocs_stripped=0 loaded_at_file_base=1 header_imagebase_is_load_base=1 peb_imagebase_is_load_base=1
+  image base range: above_4GB=1 top16=0x0001
+  PP MaximumLength==Length 1 Flags=0x4001 DebugFlags=0x0 ConsoleHandle=set ConsoleFlags=0x1
+  PP StdIn=set StdOut=set StdErr=set CurDirHandle=set
+  CurrentDirectory len_nonzero=1 max_minus_len=480 buffer=set
+  CurrentDirectory max=520
+  DllPath len_nonzero=0 max_minus_len=0 buffer=NULL
+  ImagePathName len_nonzero=1 max_minus_len=2 buffer=set
+  CommandLine len_nonzero=1 max_minus_len=2 buffer=set
+  WindowTitle equals_image_path=1 max_minus_len=2
+  WindowTitle short='C:\Users\Owner\pss64fixed.exe'
+  DesktopInfo len=0 max=2 ''
+  ShellInfo len=0 max=2 ''
+  RuntimeData len_nonzero=0 max_minus_len=0 buffer=NULL
+  PP X=0 Y=0 CX=0 CY=0 CharsX=0 CharsY=0 Fill=0 WindowFlags=0x0 ShowWindowFlags=0
+  GetStartupInfoW desktop='' title_is_image=1 flags=0x0 show=0
+  after AddVectoredExceptionHandler CrossProcessFlags=0x5
+  after AddVectoredContinueHandler CrossProcessFlags=0xd
+  after RemoveVectoredExceptionHandler CrossProcessFlags=0x9
+  after RemoveVectoredContinueHandler CrossProcessFlags=0x1
+  ProcessIdToSessionId ok=1 equals_peb=1

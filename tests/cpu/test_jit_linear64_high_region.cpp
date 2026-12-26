@@ -15,7 +15,7 @@ using namespace vitreo::cpu::jit::test;
 namespace {
 
 // Windows' x64 user space is 128 TiB and high system DLLs load just under
-// 0x7FFF'FFFEFFFF — far above the 2^46 linear reservation. Capping the guest
+// 0x7FFF'FFFEFFFF -- far above the 2^46 linear reservation. Capping the guest
 // VA at the reservation (measured on Steam) relocated every high DLL to
 // 0x3ffa... and wedged CEF, so regions above the window now fall back to the
 // scattered model. These prove the fallback end to end: the mapping works, a

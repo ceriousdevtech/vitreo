@@ -1,0 +1,185 @@
+factory hr=00000000
+dest-create hr=00000000
+unused create=00000000 out=1
+qi-unknown hr=00000000 out=different release=1
+qi-sequential hr=00000000 out=identity release=1
+qi-stream hr=00000000 out=identity release=1
+qi-wic-stream hr=00000000 out=identity release=1
+qi-marshal hr=80004002 out=null
+qi-unrelated hr=80004002 out=null
+unused-read hr=88982f0c read=3735928559 bytes=abababababababab
+unused-write hr=88982f0c written=3735928559
+unused-seek hr=88982f0c pos=3735928559
+unused-stat hr=88982f0c type=2880154539 size=12370169555311111083 mode=abababab locks=abababab state=abababab name=unchanged/non-null
+unused copy hr=80004001 read=3735928559 written=3735928559 dest-pos=0
+unused set-size hr=80004001
+unused commit hr=88982f0c
+unused revert hr=80004001
+unused lock hr=80004001
+unused unlock hr=80004001
+unused clone hr=80004001 out=unchanged
+unused refs=2,1,0
+mem create=00000000 out=1
+mem-other create=00000000 out=1
+mem-init hr=00000000
+mem-init-again hr=88982f04
+mem-init-again-stream hr=88982f04
+mem-other-init hr=00000000
+mem-read-start hr=00000000 read=2 bytes=1021abababababab
+mem-other-pos hr=00000000 pos=0
+mem-read-external-change hr=00000000 read=2 bytes=dd43abababababab
+mem-seek-end-relative hr=00000000 pos=6
+mem-read-partial hr=00000000 read=2 bytes=7687abababababab
+mem-read-eof hr=00000000 read=0 bytes=abababababababab
+mem-read-null-count hr=00000000
+mem-seek-past-end hr=80070057 pos=3735928559
+mem-seek-before-start hr=80070216 pos=3735928559
+mem-seek-invalid-origin hr=80070057 pos=3735928559
+mem-seek-at-end hr=00000000 pos=8
+mem-write-eof hr=80030070 written=3735928559
+mem-seek-before-end hr=00000000 pos=6
+mem-write-too-large hr=80030070 written=3735928559
+mem-pos-after-unfit-write hr=00000000 pos=6
+mem-write-fit hr=00000000 written=2
+mem-write-null-count hr=00000000
+mem-other-seek-touched hr=00000000 pos=6
+mem-other-read-touched hr=00000000 read=2 bytes=d1d2abababababab
+mem-stat-noname hr=00000000 type=2 size=8 mode=0 locks=0 state=0 name=null
+mem-stat-default hr=00000000 type=2 size=8 mode=0 locks=0 state=0 name=null
+mem-stat-invalid hr=00000000 type=2 size=8 mode=0 locks=0 state=0 name=null
+mem-before-copy hr=00000000 pos=0
+mem copy hr=80004001 read=3735928559 written=3735928559 dest-pos=0
+mem set-size hr=80004001
+mem commit hr=00000000
+mem revert hr=80004001
+mem lock hr=80004001
+mem unlock hr=80004001
+mem clone hr=80004001 out=unchanged
+mem-empty create=00000000 out=1
+mem-empty-init hr=00000000
+mem-empty-read hr=00000000 read=0 bytes=abababababababab
+mem-empty-seek-end hr=00000000 pos=0
+mem-empty-stat hr=00000000 type=2 size=0 mode=0 locks=0 state=0 name=null
+backing-create hr=00000000
+backing-write hr=00000000
+adopted create=00000000 out=1
+region create=00000000 out=1
+backing-before refs=1 pos=1
+backing-stat hr=00000000 type=2 size=8 mode=0 locks=0 state=0
+adopted-init hr=00000000
+adopted-repeat-init-region hr=88982f04
+adopted-after refs=2 pos=1
+adopted-read-shared hr=00000000 read=2 bytes=2132abababababab
+adopted-base pos=3
+region-init hr=00000000
+region-repeat-init-memory hr=88982f04
+region-after refs=3 pos=3
+region-initial-pos hr=00000000 pos=0
+region-stat hr=00000000 type=2 size=3 mode=0 locks=0 state=0 name=null
+region-read-partial hr=00000000 read=3 bytes=324354ababababab
+region-base-after-read pos=3
+region-read-eof hr=00000000 read=0 bytes=abababababababab
+region-seek-beyond-max hr=88982f05 pos=3735928559
+region-seek-negative hr=80070216 pos=3735928559
+region-seek-end-relative hr=00000000 pos=1
+region-write-too-large hr=00000000 written=2
+region-pos-after-unfit-write hr=00000000 pos=3
+region-write-fit hr=00000000 written=0
+region-base-after-write pos=3
+adopted-seek-written-by-region hr=00000000 pos=2
+adopted-read-written-by-region hr=00000000 read=3 bytes=32d1d2ababababab
+region-before-copy hr=00000000 pos=0
+region copy hr=80004001 read=3735928559 written=3735928559 dest-pos=0
+region set-size hr=80004001
+region commit hr=00000000
+region revert hr=80004001
+region lock hr=80004001
+region unlock hr=80004001
+region clone hr=80004001 out=unchanged
+adopted-before-copy hr=00000000 pos=0
+adopted copy hr=80004001 read=3735928559 written=3735928559 dest-pos=0
+adopted set-size hr=80004001
+adopted commit hr=00000000
+adopted revert hr=80004001
+adopted lock hr=80004001
+adopted unlock hr=80004001
+adopted clone hr=80004001 out=unchanged
+adopted-stat hr=00000000 type=2 size=8 mode=0 locks=0 state=0 name=null
+backing-after-wrappers refs=1 pos=0
+region-clipped create=00000000 out=1
+region-clipped-init hr=00000000
+region-clipped-stat hr=00000000 type=2 size=4 mode=0 locks=0 state=0 name=null
+region-clipped-end hr=00000000 pos=4
+region-clipped-seek-in-max hr=00000000 pos=4
+region-clipped-read hr=00000000 read=0 bytes=abababababababab
+region-clipped-write-extends-base hr=00000000 written=2
+region-extended-stat hr=00000000 type=2 size=6 mode=0 locks=0 state=0 name=null
+region-beyond-base create=00000000 out=1
+region-beyond-init hr=00000000
+region-beyond-stat hr=80070216 type=2 size=18446744073709551615 mode=0 locks=0 state=0 name=null
+region-beyond-read hr=00000000 read=0 bytes=abababababababab
+file-read create=00000000 out=1
+file-read init hr=00000000
+file-read repeat-init-memory hr=88982f04
+file-parallel create=00000000 out=1
+file-parallel-read hr=00000000
+file-parallel create=00000000 out=1
+file-parallel-write hr=80070020
+file-read initial-stat hr=00000000 type=2 size=8 mode=0 locks=0 state=0 name=null
+file-read read hr=00000000 read=2 bytes=1021abababababab
+file-read seek-start hr=00000000 pos=0
+file-read write hr=80070005 written=3735928559
+file-read stat hr=00000000 type=2 size=8 mode=0 locks=0 state=0 name=null
+file-read seek-past-end hr=00000000 pos=16
+file-read read-past-end hr=00000000 read=0 bytes=abababababababab
+file-read before-copy hr=00000000 pos=0
+file-read copy hr=80004001 read=3735928559 written=3735928559 dest-pos=0
+file-read set-size hr=80004001
+file-read commit hr=00000000
+file-read revert hr=80004001
+file-read lock hr=80004001
+file-read unlock hr=80004001
+file-read clone hr=80004001 out=unchanged
+file-write create=00000000 out=1
+file-write init hr=00000000
+file-write repeat-init-memory hr=88982f04
+file-write initial-stat hr=00000000 type=2 size=0 mode=0 locks=0 state=0 name=null
+file-write read hr=80070005 read=3735928559 bytes=abababababababab
+file-write seek-start hr=00000000 pos=0
+file-write write hr=00000000 written=2
+file-write stat hr=00000000 type=2 size=2 mode=0 locks=0 state=0 name=null
+file-write seek-past-end hr=00000000 pos=10
+file-write read-past-end hr=80070005 read=3735928559 bytes=abababababababab
+file-write before-copy hr=00000000 pos=0
+file-write copy hr=80004001 read=3735928559 written=3735928559 dest-pos=0
+file-write set-size hr=80004001
+file-write commit hr=00000000
+file-write revert hr=80004001
+file-write lock hr=80004001
+file-write unlock hr=80004001
+file-write clone hr=80004001 out=unchanged
+file-readwrite create=00000000 out=1
+file-readwrite init hr=00000000
+file-readwrite repeat-init-memory hr=88982f04
+file-readwrite initial-stat hr=00000000 type=2 size=2 mode=0 locks=0 state=0 name=null
+file-readwrite read hr=00000000 read=2 bytes=d1d2abababababab
+file-readwrite seek-start hr=00000000 pos=0
+file-readwrite write hr=00000000 written=2
+file-readwrite stat hr=00000000 type=2 size=2 mode=0 locks=0 state=0 name=null
+file-readwrite seek-past-end hr=00000000 pos=10
+file-readwrite read-past-end hr=00000000 read=0 bytes=abababababababab
+file-readwrite before-copy hr=00000000 pos=0
+file-readwrite copy hr=80004001 read=3735928559 written=3735928559 dest-pos=0
+file-readwrite set-size hr=80004001
+file-readwrite commit hr=00000000
+file-readwrite revert hr=80004001
+file-readwrite lock hr=80004001
+file-readwrite unlock hr=80004001
+file-readwrite clone hr=80004001 out=unchanged
+file-zero create=00000000 out=1
+file-zero init hr=88982f48
+file-missing create=00000000 out=1
+file-missing-read hr=80070002
+file-missing-write-retry hr=00000000
+file-missing-readwrite create=00000000 out=1
+file-missing-readwrite-init hr=00000000

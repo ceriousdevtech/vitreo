@@ -5,7 +5,7 @@
 ///
 /// Composition only: this file maps export names to Kernel32ExtManager
 /// handlers and records each one's stdcall byte count. It contains no API
-/// behavior — every handler either forwards to a method on the manager or is
+/// behavior -- every handler either forwards to a method on the manager or is
 /// a small lambda whose logic belongs to the export it registers.
 ///
 /// Split out of kernel32_ext.cpp, which was 16,469 lines. Registration and
@@ -17,7 +17,7 @@
 /// each (kernel32_ext_registration_*.cpp, declared in
 /// kernel32_ext_registration_parts.hpp). The parts are contiguous slices of the
 /// original table and create_kernel32_ext_thunks calls them in table order.
-/// That order is load-bearing: a name registered twice resolves last-wins
+/// That order matters: a name registered twice resolves last-wins
 /// (GlobalAddAtomW, GlobalFindAtomW, GlobalDeleteAtom and GlobalGetAtomNameW
 /// appear in two parts), and thunk addresses are assigned in registration
 /// order.
@@ -28,7 +28,7 @@
 #include "winapi/kernel32/kernel32_ext.hpp"
 #include "winapi/kernel32/kernel32_ext_registration_parts.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 DllExports create_kernel32_ext_thunks(Kernel32ExtManager& mgr) {
     DllExports exports;
@@ -44,8 +44,11 @@ DllExports create_kernel32_ext_thunks(Kernel32ExtManager& mgr) {
     append_wave_forwarder_exports(mgr, exports);
     append_cef_wer_exports(mgr, exports);
     append_atom_comm_exports(mgr, exports);
+    append_backup_stream_exports(mgr, exports);
+    append_update_resource_exports(mgr, exports);
+    append_app_model_exports(mgr, exports);
 
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

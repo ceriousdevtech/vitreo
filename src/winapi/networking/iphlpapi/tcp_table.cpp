@@ -3,8 +3,9 @@
 
 #include "iphlpapi_internal.hpp"
 #include "ipc/process_registry.hpp"
+#include "winapi/networking/networking_switches.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline iphlpapi {
 
 namespace {
 
@@ -139,13 +140,19 @@ void IphlpapiManager::impl_GetExtendedTcpTable(Marshaler& m) {
     //                           ULONG ulAf, TCP_TABLE_CLASS TableClass, ULONG Reserved)
     // https://learn.microsoft.com/en-us/windows/win32/api/iphlpapi/nf-iphlpapi-getextendedtcptable
     // Error cases measured by tools/oracle_probe/iphlp_misc_probe.
-    const GuestAddr table = m.arg_ptr(0);
-    const GuestAddr size_ptr = m.arg_ptr(1);
-    const bool order = m.arg32(2) != 0;
-    const u32 af = m.arg32(3);
-    const u32 table_class = m.arg32(4);
-    (void)m.arg32(5);  // Reserved: ignored by Windows (tcp-reserved-nonzero)
+    // Reserved is ignored by Windows (tcp-reserved-nonzero).
+    tcp_table(m, m.arg_ptr(0), m.arg_ptr(1), m.arg32(2) != 0, m.arg32(3), m.arg32(4));
+}
 
+void IphlpapiManager::impl_GetTcpTable(Marshaler& m) {
+    // DWORD GetTcpTable(PMIB_TCPTABLE, PULONG SizePointer, BOOL Order)
+    // iphlp_legacy_probe: the checks and the rows of the BASIC_ALL class.
+    tcp_table(m, m.arg_ptr(0), m.arg_ptr(1), m.arg32(2) != 0, iphlp::kGuestAfInet,
+              TCP_TABLE_BASIC_ALL);
+}
+
+void IphlpapiManager::tcp_table(Marshaler& m, GuestAddr table, GuestAddr size_ptr, bool order,
+                                u32 af, u32 table_class) {
     const auto capacity = read_size(m, size_ptr);
     if (!capacity) { m.set_return(ERROR_INVALID_PARAMETER); return; }
     // Unknown families and classes, and AF_INET6 with a BASIC class, are all
@@ -168,8 +175,7 @@ void IphlpapiManager::impl_GetExtendedTcpTable(Marshaler& m) {
         return;
     }
     // Diagnostic escape hatch: restore pre-fix stub behavior.
-    if (const char* disable = std::getenv("VITREO_TCPTABLE");
-        disable != nullptr && disable[0] == '0' && disable[1] == '\0') {
+    if (!switches::networking::tcptable.enabled()) {
         m.set_return(ERROR_NOT_SUPPORTED);
         return;
     }
@@ -251,4 +257,4 @@ void IphlpapiManager::impl_GetExtendedTcpTable(Marshaler& m) {
     m.set_return(NO_ERROR);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::iphlpapi

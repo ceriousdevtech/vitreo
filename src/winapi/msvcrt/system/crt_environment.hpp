@@ -13,15 +13,15 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
-
 class GuestMemory;
+}
 
-namespace winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 class CrtMemoryManager;
-class EnvironmentManager;
 
 /// Bridges the CRT environment functions to the process environment owned by
 /// kernel32 while retaining CRT-owned guest buffers for pointer-returning APIs.
@@ -124,5 +124,9 @@ private:
 DllExports create_crt_environment_thunks(CrtEnvironmentManager& mgr,
                                          capsule::Vfs& vfs);
 
-} // namespace winapi
-} // namespace vitreo
+/// _tempnam / _wtempnam (crt_tempnam.cpp), registered by
+/// create_crt_environment_thunks: the directory comes from TMP.
+void add_crt_tempnam_exports(DllExports& exports, CrtEnvironmentManager& env,
+                             capsule::Vfs& vfs);
+
+} // namespace vitreo::winapi::msvcrt

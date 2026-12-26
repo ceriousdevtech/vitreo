@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 #include "ff_emulation.hpp"
 
+#include <vitreo/hash.hpp>
 #include <algorithm>
 #include <cstring>
 #include <sstream>
@@ -8,16 +9,11 @@
 namespace vitreo::graphics {
 
 // =============================================================================
-// State hashing — FNV-1a over the meaningful state fields
+// State hashing -- FNV-1a over the meaningful state fields
 // =============================================================================
 
 static void fnv1a_update(u64& h, const void* data, usize len) {
-    constexpr u64 prime = 1099511628211ULL;
-    auto* p = static_cast<const u8*>(data);
-    for (usize i = 0; i < len; ++i) {
-        h ^= p[i];
-        h *= prime;
-    }
+    h = fnv1a64_bytes(data, len, h);
 }
 
 template <typename T>
@@ -28,9 +24,9 @@ static void fnv1a_pod(u64& h, const T& value) {
 u64 FFPipelineState::hash() const {
     // Key only the fields that change generated MSL. Light positions,
     // material colors, fog distances, tween factor, and alpha ref are
-    // SetLight / SetMaterial / SetRenderState constant-buffer payload —
+    // SetLight / SetMaterial / SetRenderState constant-buffer payload --
     // hashing them compiled a new Metal pipeline on every camera move.
-    u64 h = 14695981039346656037ULL;
+    u64 h = kFnv1a64OffsetBasis;
     fnv1a_pod(h, fvf_flags);
     const u8 flags[] = {
         static_cast<u8>(flat_shading),
@@ -651,26 +647,26 @@ static void emit_gl_logic_op(std::ostringstream& ss, const FFPipelineState& stat
     return e + ").xyz";
 }
 
-static std::string generate_vertex_shader(const FFPipelineState& state) {
-    std::ostringstream ss;
-    ss << "#include <metal_stdlib>\n"
-       << "using namespace metal;\n\n";
+/// What generate_vertex_shader derives from the key once and every later
+/// step of the generated function reads.
+namespace {
+struct FFVertexShape {
+    bool pretransformed = false;
+    bool vertex_blending = false;
+    bool homogeneous = false;
+    bool lighting_active = false;
+    bool lit_without_normal = false;
+    u32 blend_weight_slots = 0;
+    bool has_normal = false;
+    bool has_point_size = false;
+    bool has_diffuse = false;
+    bool has_specular = false;
+    u32 tex_count = 0;
+};
+} // namespace
 
-    // A D3DFVF_XYZRHW vertex is already in screen space; the world, view, and
-    // projection transforms and per-vertex lighting do not apply to it.
-    const bool pretransformed =
-        (state.fvf_flags & fvf::POSITION_MASK) == fvf::XYZRHW;
-    const bool vertex_blending =
-        state.vertex_blend_weight_count != 0 || state.indexed_vertex_blend;
-    // position_is_homogeneous: the float4 object position, divided by its
-    // own w where an eye-space point is needed.
-    const bool homogeneous = state.position_is_homogeneous;
-    // A vertex without a normal is still lit: its normal is zero, so lights
-    // add only their ambient term (d3d8_lighting_no_normal_probe
-    // "lit.dir_light_no_normal ambient_source_color1 -> 404040").
-    const bool lighting_active = ff_lighting_uniforms(state) && !pretransformed;
-    const bool lit_without_normal = lighting_active && (state.fvf_flags & fvf::NORMAL) == 0;
-
+/// The `FFUniforms` struct.
+static void emit_vs_uniforms_struct(std::ostringstream& ss, const FFPipelineState& state, const FFVertexShape& v) {
     // Uniform buffer for transforms and lighting
     ss << "struct FFUniforms {\n"
        << "    float4x4 world;\n"
@@ -691,17 +687,17 @@ static std::string generate_vertex_shader(const FFPipelineState& state) {
         ss << "    float4 tween_params;\n";
     }
 
-    if (pretransformed) {
+    if (v.pretransformed) {
         // x = render target width, y = height, in pixels.
         ss << "    float4 viewport_params;\n";
     }
     if (state.point_size_output) {
         ss << "    float4 point_params;\n";
-        if (state.point_scale_enabled && !pretransformed) {
+        if (state.point_scale_enabled && !v.pretransformed) {
             ss << "    float4 point_scale_params;\n";
         }
     }
-    if (state.clip_planes_enabled && !pretransformed) {
+    if (state.clip_planes_enabled && !v.pretransformed) {
         ss << "    float4 clip_planes[6];\n";
     }
 
@@ -749,13 +745,17 @@ static std::string generate_vertex_shader(const FFPipelineState& state) {
     }
 
     ss << "};\n\n";
+}
 
+/// The `FFVertexIn` struct. Fills the per-attribute fields of `v` as it
+/// declares each attribute.
+static void emit_vs_input_struct(std::ostringstream& ss, const FFPipelineState& state, FFVertexShape& v) {
     // Vertex input
     ss << "struct FFVertexIn {\n";
-    if (pretransformed) {
+    if (v.pretransformed) {
         // x, y in pixels, z in 0..1, w carrying RHW (1/w).
         ss << "    float4 position [[attribute(0)]];\n";
-    } else if (homogeneous) {
+    } else if (v.homogeneous) {
         // GL object coordinates (x, y, z, w), unchanged (spec 2.10).
         ss << "    float4 position [[attribute(0)]];\n";
     } else {
@@ -771,36 +771,36 @@ static std::string generate_vertex_shader(const FFPipelineState& state) {
     const u32 beta_slots =
         fvf_position >= fvf::XYZB1 && fvf_position <= fvf::XYZB5
             ? (fvf_position - fvf::XYZB1) / 2u + 1u : 0u;
-    const u32 blend_weight_slots =
+    v.blend_weight_slots =
         beta_slots - (packed_blend_indices && beta_slots != 0 ? 1u : 0u);
-    if (blend_weight_slots != 0) {
-        ss << "    float" << (blend_weight_slots == 1 ? "" : std::to_string(blend_weight_slots))
+    if (v.blend_weight_slots != 0) {
+        ss << "    float" << (v.blend_weight_slots == 1 ? "" : std::to_string(v.blend_weight_slots))
            << " blend_weights [[attribute(" << attr_idx++ << ")]];\n";
     }
     if (packed_blend_indices) {
         ss << "    uchar4 blend_indices [[attribute(" << attr_idx++ << ")]];\n";
     }
-    const bool has_normal = (state.fvf_flags & fvf::NORMAL) != 0;
-    if (has_normal) {
+    v.has_normal = (state.fvf_flags & fvf::NORMAL) != 0;
+    if (v.has_normal) {
         ss << "    float3 normal [[attribute(" << attr_idx++ << ")]];\n";
         if (state.vertex_tweening) {
             ss << "    float3 normal1 [[attribute(" << attr_idx++ << ")]];\n";
         }
     }
-    const bool has_point_size = (state.fvf_flags & fvf::PSIZE) != 0;
-    if (has_point_size) {
+    v.has_point_size = (state.fvf_flags & fvf::PSIZE) != 0;
+    if (v.has_point_size) {
         ss << "    float point_size [[attribute(" << attr_idx++ << ")]];\n";
     }
-    const bool has_diffuse = (state.fvf_flags & fvf::DIFFUSE) != 0;
-    if (has_diffuse) {
+    v.has_diffuse = (state.fvf_flags & fvf::DIFFUSE) != 0;
+    if (v.has_diffuse) {
         ss << "    float4 color [[attribute(" << attr_idx++ << ")]];\n";
     }
-    const bool has_specular = (state.fvf_flags & fvf::SPECULAR) != 0;
-    if (has_specular) {
+    v.has_specular = (state.fvf_flags & fvf::SPECULAR) != 0;
+    if (v.has_specular) {
         ss << "    float4 specular_color [[attribute(" << attr_idx++ << ")]];\n";
     }
-    const u32 tex_count = state.texcoord_count();
-    for (u32 i = 0; i < tex_count; ++i) {
+    v.tex_count = state.texcoord_count();
+    for (u32 i = 0; i < v.tex_count; ++i) {
         const u32 comps =
             ((state.fvf_flags >> (16u + i * 2u)) & 0x3u) == 1u   ? 3u
             : ((state.fvf_flags >> (16u + i * 2u)) & 0x3u) == 2u ? 4u
@@ -827,20 +827,23 @@ static std::string generate_vertex_shader(const FFPipelineState& state) {
         ss << "    float2 depth_offset [[attribute(" << attr_idx++ << ")]];\n";
     }
     ss << "};\n\n";
+}
 
-    // Vertex output / fragment input — float4 so TCI xyz and texture
+/// The `FFVertexOut` struct and the helper functions before `ff_vertex`.
+static void emit_vs_output_struct(std::ostringstream& ss, const FFPipelineState& state, const FFVertexShape& v) {
+    // Vertex output / fragment input -- float4 so TCI xyz and texture
     // transforms (COUNT3/4 + PROJECTED) survive into the fragment stage.
     ss << "struct FFVertexOut {\n"
        << "    float4 position [[position]];\n"
        << (state.point_size_output
                ? "    float point_size [[point_size]];\n"
                : "")
-       << (state.clip_planes_enabled && !pretransformed
+       << (state.clip_planes_enabled && !v.pretransformed
                ? "    float clip_distances [[clip_distance]] [6];\n"
                : "")
        << "    float4 diffuse" << (state.flat_shading ? " [[flat]]" : "") << ";\n"
        << "    float4 specular" << (state.flat_shading ? " [[flat]]" : "") << ";\n";
-    for (u32 i = 0; i < tex_count; ++i) {
+    for (u32 i = 0; i < v.tex_count; ++i) {
         ss << "    float4 texcoord" << i << ";\n";
     }
     if (state.fog_mode != FogMode::None) {
@@ -848,8 +851,11 @@ static std::string generate_vertex_shader(const FFPipelineState& state) {
     }
     emit_gl_varyings(ss, state);
     ss << "};\n\n";
-    if (state.gl_spot_model && lighting_active) emit_gl_light_function(ss);
+    if (state.gl_spot_model && v.lighting_active) emit_gl_light_function(ss);
+}
 
+/// The `ff_vertex` signature, then the tweened and blended object position.
+static void emit_vs_entry_and_blend(std::ostringstream& ss, const FFPipelineState& state, const FFVertexShape& v) {
     // Vertex function
     ss << "vertex FFVertexOut ff_vertex(\n"
        << "    FFVertexIn in [[stage_in]],\n"
@@ -858,16 +864,16 @@ static std::string generate_vertex_shader(const FFPipelineState& state) {
     if (state.vertex_tweening) {
         ss << "    float3 tween_position = mix(in.position, in.position1, "
               "cb.tween_params.x);\n";
-        if (has_normal) {
+        if (v.has_normal) {
             ss << "    float3 tween_normal = mix(in.normal, in.normal1, "
                   "cb.tween_params.x);\n";
         }
     }
-    if (vertex_blending) {
+    if (v.vertex_blending) {
         static constexpr const char* components[] = {"x", "y", "z", "w"};
         for (u32 i = 0; i < state.vertex_blend_weight_count; ++i) {
             ss << "    float blend_weight" << i << " = in.blend_weights";
-            if (blend_weight_slots != 1) ss << "." << components[i];
+            if (v.blend_weight_slots != 1) ss << "." << components[i];
             ss << ";\n";
         }
         ss << "    float blend_weight" << state.vertex_blend_weight_count
@@ -894,34 +900,38 @@ static std::string generate_vertex_shader(const FFPipelineState& state) {
         }
         ss << ";\n";
     }
+}
+
+/// `out.point_size` and `out.clip_distances`.
+static void emit_vs_point_size_and_clip(std::ostringstream& ss, const FFPipelineState& state, const FFVertexShape& v) {
     if (state.point_size_output) {
-        if (state.point_scale_enabled && !pretransformed && homogeneous) {
+        if (state.point_scale_enabled && !v.pretransformed && v.homogeneous) {
             // Eye w = 0 gives an inf/NaN distance (undefined for a vertex
             // at infinity), like the fog and lighting divides.
             ss << "    float4 point_eye4 = in.position * cb.world * cb.view;\n"
                << "    float3 point_eye = point_eye4.xyz / point_eye4.w;\n";
-        } else if (state.point_scale_enabled && !pretransformed) {
+        } else if (state.point_scale_enabled && !v.pretransformed) {
             ss << "    float3 point_eye = "
-               << (vertex_blending
+               << (v.vertex_blending
                        ? "(blended_world_position * cb.view).xyz;\n"
                        : (state.vertex_tweening
                               ? "(float4(tween_position, 1.0) * cb.world * cb.view).xyz;\n"
                               : "(float4(in.position, 1.0) * cb.world * cb.view).xyz;\n"));
         }
-        if (state.point_scale_enabled && !pretransformed) {
+        if (state.point_scale_enabled && !v.pretransformed) {
             ss << "    float point_distance = length(point_eye);\n"
                << "    float point_denominator = cb.point_scale_params.x + "
                   "cb.point_scale_params.y * point_distance + "
                   "cb.point_scale_params.z * point_distance * point_distance;\n"
                << "    float scaled_point_size = "
-               << (has_point_size ? "in.point_size" : "cb.point_params.x")
+               << (v.has_point_size ? "in.point_size" : "cb.point_params.x")
                << " * "
                   "cb.point_scale_params.w * rsqrt(max(point_denominator, "
                   "1.0e-20));\n"
                << "    out.point_size = clamp(scaled_point_size, "
                   "cb.point_params.y, cb.point_params.z);\n";
         } else {
-            if (has_point_size) {
+            if (v.has_point_size) {
                 ss << "    out.point_size = clamp(in.point_size, "
                       "cb.point_params.y, cb.point_params.z);\n";
             } else {
@@ -929,10 +939,10 @@ static std::string generate_vertex_shader(const FFPipelineState& state) {
             }
         }
     }
-    if (state.clip_planes_enabled && !pretransformed) {
+    if (state.clip_planes_enabled && !v.pretransformed) {
         ss << "    float4 clip_world_position = "
-           << (homogeneous ? "in.position * cb.world;\n"
-               : vertex_blending
+           << (v.homogeneous ? "in.position * cb.world;\n"
+               : v.vertex_blending
                    ? "blended_world_position;\n"
                    : (state.vertex_tweening
                           ? "float4(tween_position, 1.0) * cb.world;\n"
@@ -942,8 +952,11 @@ static std::string generate_vertex_shader(const FFPipelineState& state) {
               "dot(cb.clip_planes[clip_index], clip_world_position);\n"
            << "    }\n";
     }
+}
 
-    if (pretransformed) {
+/// `out.position`.
+static void emit_vs_position(std::ostringstream& ss, const FFPipelineState& state, const FFVertexShape& v) {
+    if (v.pretransformed) {
         // D3D9 defines integer screen-space coordinates as pixel centres,
         // whereas Metal places pixel centres at (i + 0.5, j + 0.5). Preserve
         // the D3D9 POSITIONT coordinate by translating it into Metal window
@@ -962,14 +975,14 @@ static std::string generate_vertex_shader(const FFPipelineState& state) {
            << "    out.position = float4(ndc * clip_w, in.position.z * clip_w,"
            << " clip_w);\n";
     } else {
-        if (homogeneous) {
+        if (v.homogeneous) {
             ss << "    out.position = in.position * cb.world_view_proj;\n";
             if (state.window_offset) {
                 // NDC = window offset * 2 / viewport size; scaled by w so the
-                // divide leaves exactly that displacement (Design 6).
+                // divide leaves exactly that displacement.
                 ss << "    out.position.xy += in.window_offset * cb.gl_window_scale.xy * out.position.w;\n";
             }
-        } else if (vertex_blending) {
+        } else if (v.vertex_blending) {
             ss << "    out.position = blended_world_position * cb.view * "
                   "cb.projection;\n";
         } else {
@@ -978,10 +991,13 @@ static std::string generate_vertex_shader(const FFPipelineState& state) {
                << ", 1.0) * cb.world_view_proj;\n";
         }
     }
+}
 
+/// `out.texcoordN`: the mesh sets, then the D3DTSS_TCI_CAMERASPACE* ones.
+static void emit_vs_texcoords(std::ostringstream& ss, const FFPipelineState& state, const FFVertexShape& v) {
     // Pass through mesh UVs as float4, then overwrite any set that a stage
     // requests via D3DTSS_TCI_CAMERASPACE* (projected lightmaps, env maps).
-    for (u32 i = 0; i < tex_count; ++i) {
+    for (u32 i = 0; i < v.tex_count; ++i) {
         const u32 comps =
             ((state.fvf_flags >> (16u + i * 2u)) & 0x3u) == 1u   ? 3u
             : ((state.fvf_flags >> (16u + i * 2u)) & 0x3u) == 2u ? 4u
@@ -1000,7 +1016,7 @@ static std::string generate_vertex_shader(const FFPipelineState& state) {
             ss << "    out.texcoord" << i << " = in.texcoord" << i << ";\n";
         }
     }
-    if (!pretransformed) {
+    if (!v.pretransformed) {
         bool need_view = false;
         for (u32 s = 0; s < state.active_texture_stages; ++s) {
             const u32 tci = state.texture_stages[s].texcoord_index & 0xFFFF0000u;
@@ -1010,20 +1026,20 @@ static std::string generate_vertex_shader(const FFPipelineState& state) {
             }
         }
         if (need_view) {
-            // Prefixed names — lighting below reuses world_pos / view_dir.
+            // Prefixed names -- lighting below reuses world_pos / view_dir.
             ss << "    float4 tci_world_pos = "
-               << (vertex_blending
+               << (v.vertex_blending
                        ? "blended_world_position;\n"
                        : (state.vertex_tweening
                               ? "float4(tween_position, 1.0) * cb.world;\n"
                               : "float4(in.position, 1.0) * cb.world;\n"))
                << "    float4 tci_view_pos = tci_world_pos * cb.view;\n";
-            if (has_normal) {
+            if (v.has_normal) {
                 // Camera-space normal N * (wv^-1)^T (Learn, "Camera Space
                 // Transformations (Direct3D 9)"): the normal matrices are
                 // packed per world-view (ff_uniforms.cpp).
                 ss << "    float3 tci_view_n = "
-                   << camera_space_normal_expr(state, vertex_blending) << ";\n";
+                   << camera_space_normal_expr(state, v.vertex_blending) << ";\n";
                 if (state.normalize_normals) {
                     ss << "    tci_view_n = normalize(tci_view_n);\n";
                 }
@@ -1032,17 +1048,17 @@ static std::string generate_vertex_shader(const FFPipelineState& state) {
                 const u32 raw = state.texture_stages[s].texcoord_index;
                 const u32 set = raw & 0xFFFFu;
                 const u32 tci = raw & 0xFFFF0000u;
-                if (tci == 0 || set >= tex_count) continue;
+                if (tci == 0 || set >= v.tex_count) continue;
                 // D3DTSS_TCI_CAMERASPACENORMAL = 0x10000
                 // D3DTSS_TCI_CAMERASPACEPOSITION = 0x20000
                 // D3DTSS_TCI_CAMERASPACEREFLECTIONVECTOR = 0x30000
-                if (tci == 0x10000u && has_normal) {
+                if (tci == 0x10000u && v.has_normal) {
                     ss << "    out.texcoord" << set
                        << " = float4(tci_view_n, 0.0);\n";
                 } else if (tci == 0x20000u) {
                     ss << "    out.texcoord" << set
                        << " = float4(tci_view_pos.xyz, 1.0);\n";
-                } else if (tci == 0x30000u && has_normal) {
+                } else if (tci == 0x30000u && v.has_normal) {
                     ss << "    {\n"
                        << "      float3 tci_view_dir = normalize(tci_view_pos.xyz);\n"
                        << "      float3 tci_refl = reflect(tci_view_dir, tci_view_n);\n"
@@ -1053,15 +1069,10 @@ static std::string generate_vertex_shader(const FFPipelineState& state) {
             }
         }
     }
+}
 
-    emit_gl_texgen(ss, state);
-    if (state.line_stipple.enabled) {
-        ss << "    out.line_distance = in.line_distance;\n";
-    }
-    if (state.depth_offset) {
-        ss << "    out.depth_offset = in.depth_offset;\n";
-    }
-
+/// Lit `out.diffuse` / `out.specular` (the `lighting_active` path).
+static void emit_vs_lighting(std::ostringstream& ss, const FFPipelineState& state, const FFVertexShape& v) {
     // Resolve D3DMCS_* → material or vertex colour (COLORVERTEX).
     // Defaults use COLOR1 for diffuse; a zeroed D3DMATERIAL9 then yields
     // black lit geometry when vertex colour is ignored.
@@ -1069,172 +1080,173 @@ static std::string generate_vertex_shader(const FFPipelineState& state) {
         if (!state.vertex_color_enable || source == 0u /* D3DMCS_MATERIAL */) {
             return std::string("cb.") + mat_field;
         }
-        if (source == 1u /* D3DMCS_COLOR1 */ && has_diffuse) {
+        if (source == 1u /* D3DMCS_COLOR1 */ && v.has_diffuse) {
             return std::string("in.color");
         }
-        if (source == 2u /* D3DMCS_COLOR2 */ && has_specular) {
+        if (source == 2u /* D3DMCS_COLOR2 */ && v.has_specular) {
             return std::string("in.specular_color");
         }
         return std::string("cb.") + mat_field;
     };
 
-    // Lighting calculation
-    if (lighting_active) {
-        const std::string src_diffuse = material_source_expr(
-            "mat_diffuse", state.diffuse_material_source);
-        const std::string src_ambient = material_source_expr(
-            "mat_ambient", state.ambient_material_source);
-        const std::string src_specular = material_source_expr(
-            "mat_specular", state.specular_material_source);
-        const std::string src_emissive = material_source_expr(
-            "mat_emissive", state.emissive_material_source);
+    const std::string src_diffuse = material_source_expr(
+        "mat_diffuse", state.diffuse_material_source);
+    const std::string src_ambient = material_source_expr(
+        "mat_ambient", state.ambient_material_source);
+    const std::string src_specular = material_source_expr(
+        "mat_specular", state.specular_material_source);
+    const std::string src_emissive = material_source_expr(
+        "mat_emissive", state.emissive_material_source);
 
-        ss << "\n    // Lighting\n"
-           << "    float4 lit_diffuse = " << src_diffuse << ";\n"
-           << "    float4 lit_ambient = " << src_ambient << ";\n"
-           << "    float4 lit_specular = " << src_specular << ";\n"
-           << "    float4 lit_emissive = " << src_emissive << ";\n";
-        if (homogeneous) {
-            // Eye w = 0 (a vertex at infinity) makes xyz / w inf/NaN; the
-            // spec leaves lighting such a vertex undefined (2.13.1 needs
-            // the vertex as a point V).
-            ss << "    float4 lighting_world4 = in.position * cb.world;\n"
-               << "    float3 world_pos = lighting_world4.xyz / lighting_world4.w;\n";
-        } else {
-            // Direct3D lights in camera space (Learn, "Camera Space
-            // Transformations (Direct3D 9)": V * wvMatrix; the packer moves
-            // the lights there with Lp * vMatrix). `world_pos` names the
-            // lighting space, here Direct3D's camera space.
-            ss << "    float3 world_pos = "
-               << (vertex_blending
-                       ? "(blended_world_position * cb.view).xyz;\n"
-                       : (state.vertex_tweening
-                              ? "(float4(tween_position, 1.0) * cb.world * cb.view).xyz;\n"
-                              : "(float4(in.position, 1.0) * cb.world * cb.view).xyz;\n"));
-        }
-        if (lit_without_normal) {
-            ss << "    float3 world_normal = float3(0.0);\n";
-        } else if (homogeneous) {
-            ss << "    float3 world_normal = (float4(in.normal, 0.0) * "
-                  "cb.world_inv_transpose).xyz;\n";
-        } else {
-            // Camera space (Learn, "Camera Space Transformations (Direct3D
-            // 9)"): N * (wv^-1)^T; `world_normal` names the lighting space.
-            ss << "    float3 world_normal = "
-               << camera_space_normal_expr(state, vertex_blending) << ";\n";
-        }
-        if (state.normalize_normals && !lit_without_normal) {
-            ss << "    world_normal = normalize(world_normal);\n";
-        }
-        if (state.gl_spot_model) {
-            emit_gl_lighting(ss, state, material_source_expr);
-        } else {
-            ss
-               << "    float3 total_diffuse = cb.global_ambient.rgb * lit_ambient.rgb;\n"
-               << "    float3 total_specular = float3(0.0);\n";
-            if (state.local_viewer) {
-                ss << "    float3 view_dir = normalize(cb.camera_position.xyz - world_pos);\n\n";
-            } else {
-                ss << "    float3 view_dir = cb.camera_direction.xyz;\n\n";
-            }
-
-            for (u32 i = 0; i < state.active_light_count; ++i) {
-                const auto& light = state.lights[i];
-                ss << "    { // Light " << i << "\n";
-
-                if (light.type == LightType::Directional) {
-                    ss << "        float3 L = normalize(-cb.light" << i << "_direction.xyz);\n"
-                       << "        float atten = 1.0;\n";
-                } else {
-                    ss << "        float3 L_vec = cb.light" << i << "_position.xyz - world_pos;\n"
-                       << "        float dist = length(L_vec);\n"
-                       << "        float3 L = L_vec / max(dist, 1e-6);\n"
-                       << "        float atten = 1.0 / (cb.light" << i << "_atten.x + "
-                       << "cb.light" << i << "_atten.y * dist + "
-                       << "cb.light" << i << "_atten.z * dist * dist);\n"
-                       // "Atten = 0, if the distance between the light and the
-                       // vertex exceeds the light's range" (Learn, "Attenuation
-                       // and Spotlight Factor (Direct3D 9)").
-                       << "        if (dist > cb.light" << i << "_direction.w) atten = 0.0;\n";
-                    if (light.type == LightType::Spot) {
-                        // rho = norm(Ldcs) . norm(Ldir), Ldcs the negated
-                        // camera-space light direction ("Attenuation and
-                        // Spotlight Factor"). Beyond the outer cone (rho <=
-                        // cos(Phi / 2)) no light, inside the inner cone (rho >
-                        // cos(Theta / 2)) full light, between them
-                        // ((rho - cos(Phi/2)) / (cos(Theta/2) - cos(Phi/2)))^Falloff
-                        // (Learn, "Light Types (Direct3D 9)": the runtime halves
-                        // both cone angles before their cosines).
-                        ss << "        float rho = dot(normalize(-cb.light" << i << "_direction.xyz), L);\n"
-                           << "        float4 spot_k = cb.light" << i << "_spot;\n"
-                           << "        float spot_factor = rho > spot_k.x ? 1.0\n"
-                           << "            : (rho <= spot_k.y ? 0.0\n"
-                           << "               : pow((rho - spot_k.y) / (spot_k.x - spot_k.y), spot_k.z));\n"
-                           << "        atten *= spot_factor;\n";
-                    }
-                }
-
-                ss << "        float NdotL = max(dot(world_normal, L), 0.0);\n"
-                   << "        total_diffuse += atten * NdotL * cb.light" << i
-                   << "_diffuse.rgb * lit_diffuse.rgb;\n"
-                   << "        total_diffuse += atten * cb.light" << i
-                   << "_ambient.rgb * lit_ambient.rgb;\n";
-
-                if (state.specular_enable) {
-                    ss << "        float3 H = normalize(L + view_dir);\n"
-                       << "        float NdotH = max(dot(world_normal, H), 0.0);\n"
-                       << "        float spec = (NdotL > 0.0 && cb.mat_power > 0.0) ? pow(NdotH, cb.mat_power) : 0.0;\n"
-                       << "        total_specular += atten * spec * cb.light" << i
-                       << "_specular.rgb * lit_specular.rgb;\n";
-                }
-
-                ss << "    }\n";
-            }
-
-            ss << "    total_diffuse += lit_emissive.rgb;\n"
-               << "    out.diffuse = float4(clamp(total_diffuse, 0.0, 1.0), lit_diffuse.a);\n"
-               << "    out.specular = float4(clamp(total_specular, 0.0, 1.0), 0.0);\n";
-        }
-
+    ss << "\n    // Lighting\n"
+       << "    float4 lit_diffuse = " << src_diffuse << ";\n"
+       << "    float4 lit_ambient = " << src_ambient << ";\n"
+       << "    float4 lit_specular = " << src_specular << ";\n"
+       << "    float4 lit_emissive = " << src_emissive << ";\n";
+    if (v.homogeneous) {
+        // Eye w = 0 (a vertex at infinity) makes xyz / w inf/NaN; the
+        // spec leaves lighting such a vertex undefined (2.13.1 needs
+        // the vertex as a point V).
+        ss << "    float4 lighting_world4 = in.position * cb.world;\n"
+           << "    float3 world_pos = lighting_world4.xyz / lighting_world4.w;\n";
     } else {
-        // No lighting — pass vertex color through
-        if (has_diffuse && state.vertex_color_enable) {
-            ss << "    out.diffuse = in.color;\n";
-        } else {
-            ss << "    out.diffuse = float4(1.0);\n";
-        }
-        if (has_specular) {
-            ss << "    out.specular = in.specular_color;\n";
-        } else {
-            ss << "    out.specular = float4(0.0);\n";
-        }
-        if (state.two_sided_lighting) {
-            ss << "    out.back_diffuse = out.diffuse;\n"
-               << "    out.back_specular = out.specular;\n";
-        }
+        // Direct3D lights in camera space (Learn, "Camera Space
+        // Transformations (Direct3D 9)": V * wvMatrix; the packer moves
+        // the lights there with Lp * vMatrix). `world_pos` names the
+        // lighting space, here Direct3D's camera space.
+        ss << "    float3 world_pos = "
+           << (v.vertex_blending
+                   ? "(blended_world_position * cb.view).xyz;\n"
+                   : (state.vertex_tweening
+                          ? "(float4(tween_position, 1.0) * cb.world * cb.view).xyz;\n"
+                          : "(float4(in.position, 1.0) * cb.world * cb.view).xyz;\n"));
     }
+    if (v.lit_without_normal) {
+        ss << "    float3 world_normal = float3(0.0);\n";
+    } else if (v.homogeneous) {
+        ss << "    float3 world_normal = (float4(in.normal, 0.0) * "
+              "cb.world_inv_transpose).xyz;\n";
+    } else {
+        // Camera space (Learn, "Camera Space Transformations (Direct3D
+        // 9)"): N * (wv^-1)^T; `world_normal` names the lighting space.
+        ss << "    float3 world_normal = "
+           << camera_space_normal_expr(state, v.vertex_blending) << ";\n";
+    }
+    if (state.normalize_normals && !v.lit_without_normal) {
+        ss << "    world_normal = normalize(world_normal);\n";
+    }
+    if (state.gl_spot_model) {
+        emit_gl_lighting(ss, state, material_source_expr);
+    } else {
+        ss
+           << "    float3 total_diffuse = cb.global_ambient.rgb * lit_ambient.rgb;\n"
+           << "    float3 total_specular = float3(0.0);\n";
+        if (state.local_viewer) {
+            ss << "    float3 view_dir = normalize(cb.camera_position.xyz - world_pos);\n\n";
+        } else {
+            ss << "    float3 view_dir = cb.camera_direction.xyz;\n\n";
+        }
 
+        for (u32 i = 0; i < state.active_light_count; ++i) {
+            const auto& light = state.lights[i];
+            ss << "    { // Light " << i << "\n";
+
+            if (light.type == LightType::Directional) {
+                ss << "        float3 L = normalize(-cb.light" << i << "_direction.xyz);\n"
+                   << "        float atten = 1.0;\n";
+            } else {
+                ss << "        float3 L_vec = cb.light" << i << "_position.xyz - world_pos;\n"
+                   << "        float dist = length(L_vec);\n"
+                   << "        float3 L = L_vec / max(dist, 1e-6);\n"
+                   << "        float atten = 1.0 / (cb.light" << i << "_atten.x + "
+                   << "cb.light" << i << "_atten.y * dist + "
+                   << "cb.light" << i << "_atten.z * dist * dist);\n"
+                   // "Atten = 0, if the distance between the light and the
+                   // vertex exceeds the light's range" (Learn, "Attenuation
+                   // and Spotlight Factor (Direct3D 9)").
+                   << "        if (dist > cb.light" << i << "_direction.w) atten = 0.0;\n";
+                if (light.type == LightType::Spot) {
+                    // rho = norm(Ldcs) . norm(Ldir), Ldcs the negated
+                    // camera-space light direction ("Attenuation and
+                    // Spotlight Factor"). Beyond the outer cone (rho <=
+                    // cos(Phi / 2)) no light, inside the inner cone (rho >
+                    // cos(Theta / 2)) full light, between them
+                    // ((rho - cos(Phi/2)) / (cos(Theta/2) - cos(Phi/2)))^Falloff
+                    // (Learn, "Light Types (Direct3D 9)": the runtime halves
+                    // both cone angles before their cosines).
+                    ss << "        float rho = dot(normalize(-cb.light" << i << "_direction.xyz), L);\n"
+                       << "        float4 spot_k = cb.light" << i << "_spot;\n"
+                       << "        float spot_factor = rho > spot_k.x ? 1.0\n"
+                       << "            : (rho <= spot_k.y ? 0.0\n"
+                       << "               : pow((rho - spot_k.y) / (spot_k.x - spot_k.y), spot_k.z));\n"
+                       << "        atten *= spot_factor;\n";
+                }
+            }
+
+            ss << "        float NdotL = max(dot(world_normal, L), 0.0);\n"
+               << "        total_diffuse += atten * NdotL * cb.light" << i
+               << "_diffuse.rgb * lit_diffuse.rgb;\n"
+               << "        total_diffuse += atten * cb.light" << i
+               << "_ambient.rgb * lit_ambient.rgb;\n";
+
+            if (state.specular_enable) {
+                ss << "        float3 H = normalize(L + view_dir);\n"
+                   << "        float NdotH = max(dot(world_normal, H), 0.0);\n"
+                   << "        float spec = (NdotL > 0.0 && cb.mat_power > 0.0) ? pow(NdotH, cb.mat_power) : 0.0;\n"
+                   << "        total_specular += atten * spec * cb.light" << i
+                   << "_specular.rgb * lit_specular.rgb;\n";
+            }
+
+            ss << "    }\n";
+        }
+
+        ss << "    total_diffuse += lit_emissive.rgb;\n"
+           << "    out.diffuse = float4(clamp(total_diffuse, 0.0, 1.0), lit_diffuse.a);\n"
+           << "    out.specular = float4(clamp(total_specular, 0.0, 1.0), 0.0);\n";
+    }
+}
+
+/// Unlit `out.diffuse` / `out.specular`: the vertex colours passed through.
+static void emit_vs_unlit_colors(std::ostringstream& ss, const FFPipelineState& state, const FFVertexShape& v) {
+    if (v.has_diffuse && state.vertex_color_enable) {
+        ss << "    out.diffuse = in.color;\n";
+    } else {
+        ss << "    out.diffuse = float4(1.0);\n";
+    }
+    if (v.has_specular) {
+        ss << "    out.specular = in.specular_color;\n";
+    } else {
+        ss << "    out.specular = float4(0.0);\n";
+    }
+    if (state.two_sided_lighting) {
+        ss << "    out.back_diffuse = out.diffuse;\n"
+           << "    out.back_specular = out.specular;\n";
+    }
+}
+
+/// `out.fog_factor`.
+static void emit_vs_fog(std::ostringstream& ss, const FFPipelineState& state, const FFVertexShape& v) {
     // Fog factor
-    if (state.fog_mode != FogMode::None && pretransformed) {
+    if (state.fog_mode != FogMode::None && v.pretransformed) {
         // D3D9 takes the fog factor for a pre-transformed vertex from the
         // specular alpha channel; without a specular colour there is nothing
         // to take it from, so the vertex is unfogged.
-        if (has_specular) {
+        if (v.has_specular) {
             ss << "\n    out.fog_factor = in.specular_color.a;\n";
         } else {
             ss << "\n    out.fog_factor = 1.0;\n";
         }
     }
-    if (state.fog_mode != FogMode::None && !pretransformed) {
+    if (state.fog_mode != FogMode::None && !v.pretransformed) {
         ss << "\n    // Fog\n";
-        if (homogeneous) {
+        if (v.homogeneous) {
             // Eye w = 0 gives an inf/NaN distance: the spec leaves fog (3.9)
             // undefined for a vertex at infinity.
             ss << "    float4 fog_eye4 = in.position * cb.world * cb.view;\n"
                << "    float3 eye_position = fog_eye4.xyz / fog_eye4.w;\n";
         } else {
             ss << "    float3 eye_position = "
-               << (vertex_blending
+               << (v.vertex_blending
                        ? "(blended_world_position * cb.view).xyz;\n"
                        : (state.vertex_tweening
                               ? "(float4(tween_position, 1.0) * cb.world * cb.view).xyz;\n"
@@ -1261,6 +1273,54 @@ static std::string generate_vertex_shader(const FFPipelineState& state) {
                 break;
         }
     }
+}
+
+static std::string generate_vertex_shader(const FFPipelineState& state) {
+    std::ostringstream ss;
+    ss << "#include <metal_stdlib>\n"
+       << "using namespace metal;\n\n";
+
+    FFVertexShape v;
+    // A D3DFVF_XYZRHW vertex is already in screen space; the world, view, and
+    // projection transforms and per-vertex lighting do not apply to it.
+    v.pretransformed =
+        (state.fvf_flags & fvf::POSITION_MASK) == fvf::XYZRHW;
+    v.vertex_blending =
+        state.vertex_blend_weight_count != 0 || state.indexed_vertex_blend;
+    // position_is_homogeneous: the float4 object position, divided by its
+    // own w where an eye-space point is needed.
+    v.homogeneous = state.position_is_homogeneous;
+    // A vertex without a normal is still lit: its normal is zero, so lights
+    // add only their ambient term (d3d8_lighting_no_normal_probe
+    // "lit.dir_light_no_normal ambient_source_color1 -> 404040").
+    v.lighting_active = ff_lighting_uniforms(state) && !v.pretransformed;
+    v.lit_without_normal = v.lighting_active && (state.fvf_flags & fvf::NORMAL) == 0;
+
+    emit_vs_uniforms_struct(ss, state, v);
+    emit_vs_input_struct(ss, state, v);
+    emit_vs_output_struct(ss, state, v);
+    emit_vs_entry_and_blend(ss, state, v);
+    emit_vs_point_size_and_clip(ss, state, v);
+    emit_vs_position(ss, state, v);
+    emit_vs_texcoords(ss, state, v);
+
+    emit_gl_texgen(ss, state);
+    if (state.line_stipple.enabled) {
+        ss << "    out.line_distance = in.line_distance;\n";
+    }
+    if (state.depth_offset) {
+        ss << "    out.depth_offset = in.depth_offset;\n";
+    }
+
+    // Lighting calculation
+    if (v.lighting_active) {
+        emit_vs_lighting(ss, state, v);
+    } else {
+        // No lighting -- pass vertex color through
+        emit_vs_unlit_colors(ss, state, v);
+    }
+
+    emit_vs_fog(ss, state, v);
 
     ss << "    return out;\n}\n";
     return ss.str();
@@ -1830,7 +1890,7 @@ std::string generate_ff_fragment_for_sm3_varyings(
                                                  : texcoord_varyings.front();
         }
         if (sample_tc != ~0u) {
-            // D3DTTFF_PROJECTED only — D3DTS_TEXTUREn is not applied when a
+            // D3DTTFF_PROJECTED only -- D3DTS_TEXTUREn is not applied when a
             // programmable VS is bound.
             const u32 ttf = stage.texture_transform_flags;
             const u32 count = ttf & 0xFFu;

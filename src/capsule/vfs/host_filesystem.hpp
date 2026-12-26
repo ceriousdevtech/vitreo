@@ -7,6 +7,7 @@
 /// It is the primary implementation for accessing files stored on the host.
 
 #include <mutex>
+#include <shared_mutex>
 #include <memory>
 #include <optional>
 #include <string>
@@ -24,6 +25,10 @@ namespace vitreo::capsule {
 /// State for an open file
 struct OpenFileState {
     mutable std::mutex mutex;      // Per-handle lock for fd operations
+    /// Held shared by read_at() while it uses `fd` without `mutex`, so reads of
+    /// one handle run side by side; close() takes it exclusively. Before
+    /// `mutex` where both are taken.
+    std::shared_mutex reading;
     int fd = -1;                    // POSIX file descriptor
     std::string path;               // Relative path within filesystem
     AccessMode access = AccessMode::None;
@@ -32,7 +37,7 @@ struct OpenFileState {
     /// Current file position, in bytes from the start of the file.
     ///
     /// Windows keeps the file pointer in the file object, not in the kernel's
-    /// descriptor, and SetFilePointer only updates that field — it performs no
+    /// descriptor, and SetFilePointer only updates that field -- it performs no
     /// I/O. Tracking it here lets seek() stay a pure in-memory update and lets
     /// read()/write() apply it with pread()/pwrite(), which matters because
     /// guests seek far more often than they read (SimCity 4 issues one
@@ -53,7 +58,13 @@ struct OpenFileState {
     bool hold_mtime = false;
     struct timespec held_atime{};
     struct timespec held_mtime{};
+    /// NTFS view: the file's FRN (0 when the volume has no view) and the
+    /// USN reasons this handle has already reported (ntfs_store.hpp).
+    u64 ntfs_frn = 0;
+    u32 ntfs_reasons = 0;
 };
+
+namespace ntfs { class NtfsStore; struct ChangeTarget; }
 
 // =============================================================================
 // HostFileSystem
@@ -81,6 +92,26 @@ public:
     
     /// Get the root path
     [[nodiscard]] const std::string& root_path() const noexcept { return root_; }
+    [[nodiscard]] HostFileSystem* as_host_filesystem() noexcept override { return this; }
+
+    /// Present this root as an NTFS volume whose file IDs, cluster layout
+    /// and USN journal persist in @p meta_dir (ntfs_store.hpp). After this,
+    /// every FileInfo::file_id is the file's FRN and changes made through
+    /// this filesystem are journaled.
+    bool enable_ntfs_view(const std::string& meta_dir);
+    [[nodiscard]] std::shared_ptr<ntfs::NtfsStore> ntfs_store() const noexcept { return ntfs_; }
+    /// Independent handle table for a volume scan that can outlive its mount.
+    /// Keep the exact store and normalized root, without reopening either.
+    [[nodiscard]] std::unique_ptr<HostFileSystem> make_scan_view() const {
+        return std::unique_ptr<HostFileSystem>(new HostFileSystem(root_, ntfs_));
+    }
+    /// FileInfo for a host path inside the root, without following a final
+    /// symbolic link (the volume scan's view of one directory entry).
+    [[nodiscard]] Result<FileInfo, VfsError> lstat_host(const std::string& host_path) const;
+    /// The change-journal subject for a host path (FRN, parent FRN, name,
+    /// attributes); nullopt without an NTFS view or for the root.
+    [[nodiscard]] std::optional<ntfs::ChangeTarget> ntfs_target(
+        const std::string& host_path) const;
     
     // -------------------------------------------------------------------------
     // IFileSystem Implementation
@@ -107,6 +138,15 @@ public:
     [[nodiscard]] Result<usize, VfsError> read(
         FileHandle handle,
         std::span<u8> buffer
+    ) override;
+
+    /// Safe beside every other call; no lock is held during the disk read
+    /// but the one close() of this handle waits for.
+    [[nodiscard]] Result<usize, VfsError> read_at(
+        FileHandle handle,
+        u64 offset,
+        std::span<u8> buffer,
+        bool move_pointer
     ) override;
     
     [[nodiscard]] Result<usize, VfsError> write(
@@ -184,6 +224,9 @@ public:
     [[nodiscard]] bool volume_info(VolumeInfo& info) const noexcept override;
 
 private:
+    HostFileSystem(const std::string& root, const std::shared_ptr<ntfs::NtfsStore>& store)
+        : ntfs_(store), root_(root) {}
+
     /// Convert relative path to full host path
     [[nodiscard]] std::string to_host_path(std::string_view relative) const;
 
@@ -215,8 +258,15 @@ private:
     /// Convert stat result to FileInfo
     /// @p stored is the Win32 attribute word kept in the file's
     /// com.vitreo.dosattrib extended attribute, when present.
-    [[nodiscard]] static FileInfo stat_to_file_info(
-        const struct stat& st, std::optional<u32> stored = std::nullopt);
+    [[nodiscard]] FileInfo stat_to_file_info(
+        const struct stat& st, std::optional<u32> stored = std::nullopt) const;
+
+    /// NTFS-view journaling helpers (no-ops without a view).
+    void ntfs_note_path(const std::string& host_path, u32 reason, bool close_now);
+    void ntfs_remember(const std::string& host_path);
+    void ntfs_note_handle(OpenFileState& state, u32 reason);
+
+    std::shared_ptr<ntfs::NtfsStore> ntfs_;
 
 public:
     [[nodiscard]] Result<void, VfsError> set_attributes(

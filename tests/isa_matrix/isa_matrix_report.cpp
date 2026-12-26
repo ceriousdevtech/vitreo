@@ -2,7 +2,7 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 
 /// @file isa_matrix_report.cpp
-/// @brief `vitreo-isa-matrix` — the ISA scoreboard.
+/// @brief `vitreo-isa-matrix` -- the ISA scoreboard.
 ///
 /// Enumerates every instruction form the decoder accepts, compiles each one,
 /// and reports how the JIT lowered it: native ARM64, a C++ semantic helper, or

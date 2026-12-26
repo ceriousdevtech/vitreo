@@ -1,6 +1,6 @@
 /// @file test_message_wait.cpp
 /// @brief Blocking message waits, queue order, timers, hooks and the
-///        asynchronous-message rules (Steam audit S2, 2026-09-30).
+///        asynchronous-message rules (Steam audit S2).
 ///
 /// Expected values come from Microsoft Learn or from Windows 11 as measured
 /// by tools/oracle_probe/s2msg_queue_probe (.expected / .x86.expected); each
@@ -11,18 +11,27 @@
 #include <winapi/user32/user32_ext.hpp>
 #include <winapi/user32/messages/message_loop.hpp>
 #include <winapi/user32/messages/message_send.hpp>
+#include <winapi/user32/messages/message_park_audit.hpp>
 #include <winapi/user32/painting/painting.hpp>
 #include <winapi/user32/classes/window_class.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/kernel32/process/process.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
+#include <winapi/system/ntdll/sync/missed_wake_audit.hpp>
+#include <winapi/system/ntdll/sync/sync.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <core/cpu/state/cpu_state.hpp>
+#include <core/sync/ntsync.hpp>
 #include <capsule/vfs/vfs.hpp>
+#include "../../support/switches_testing.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <functional>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -306,6 +315,69 @@ TEST_F(MessageWaitTest, WaitMessageIgnoresAlreadySeenInput) {
     EXPECT_TRUE(ext_->wait_message());
     EXPECT_GE(std::chrono::steady_clock::now() - t0, 100ms);
     poster.join();
+}
+
+TEST_F(MessageWaitTest, WaitMessageDeliversAnAlreadySeenSendAndKeepsWaiting) {
+    // s2msg_waitmessage_send_probe gqs_then_waitmessage (x64 and x86): a send
+    // GetQueueStatus has reported runs inside WaitMessage and releases its
+    // sender; WaitMessage returns only for the next new input.
+    const HWND w = make_window(7);
+    std::atomic<int> ran{0};
+    std::atomic<bool> released{false};
+    msm_->set_wndproc_callback([&](HWND, u32, u64, u64, u64) -> u64 {
+        ++ran;
+        return 0x1234;
+    });
+    std::thread sender([&] {
+        ThreadManager::set_current_thread_id(3);
+        released = msm_->send_message(w, kWmUser + 1, 0, 0) == 0x1234;
+    });
+    ThreadManager::set_current_thread_id(7);
+    while (queue_.get_queue_status(QS::ALLINPUT, 7, hwnd_mgr_) == 0) {
+        std::this_thread::sleep_for(1ms);
+    }
+    EXPECT_EQ(ran.load(), 0);
+    std::thread poster([&] {
+        std::this_thread::sleep_for(300ms);
+        MSG fresh{};
+        fresh.hwnd = w;
+        fresh.message = kWmUser + 9;
+        (void)queue_.post(fresh);
+    });
+    const auto t0 = std::chrono::steady_clock::now();
+    EXPECT_TRUE(ext_->wait_message());
+    EXPECT_GE(std::chrono::steady_clock::now() - t0, 250ms) << "returned for the send";
+    EXPECT_EQ(ran.load(), 1);
+    sender.join();
+    EXPECT_TRUE(released.load());
+    poster.join();
+}
+
+TEST_F(MessageWaitTest, WaitMessageEndsUndeliveredOnANewSend) {
+    // s2msg_waitmessage_send_probe late_send_into_waitmessage: a send that
+    // arrives while WaitMessage waits ends the wait at once and is not run
+    // by it; the next retrieval delivers it.
+    const HWND w = make_window(7);
+    std::atomic<int> ran{0};
+    msm_->set_wndproc_callback([&](HWND, u32, u64, u64, u64) -> u64 {
+        ++ran;
+        return 0;
+    });
+    ThreadManager::set_current_thread_id(7);
+    MSG none{};
+    EXPECT_FALSE(mlm_->peek_message(none, 0, 0, 0, PM::REMOVE));
+    std::thread sender([&] {
+        ThreadManager::set_current_thread_id(3);
+        std::this_thread::sleep_for(150ms);
+        (void)msm_->send_message(w, kWmUser + 1, 0, 0);
+    });
+    const auto t0 = std::chrono::steady_clock::now();
+    EXPECT_TRUE(ext_->wait_message());
+    EXPECT_LT(std::chrono::steady_clock::now() - t0, 1500ms);
+    EXPECT_EQ(ran.load(), 0) << "WaitMessage itself does not deliver a new send";
+    EXPECT_FALSE(mlm_->peek_message(none, 0, 0, 0, PM::REMOVE));
+    EXPECT_EQ(ran.load(), 1);
+    sender.join();
 }
 
 // -----------------------------------------------------------------------------
@@ -788,6 +860,620 @@ TEST_F(MessageWaitTest, NotifyWinEventRunsOutOfContextHookAtNextRetrieval) {
     EXPECT_EQ(delivered, 1);
     // Delivery queues no message of its own.
     EXPECT_FALSE(mlm_->peek_message(out, 0, 0, 0, PM::NOREMOVE));
+}
+
+TEST_F(MessageWaitTest, GetMessageDeliversWinEventsQueuedDuringItsDrain) {
+    ThreadManager::set_current_thread_id(7);
+    const HWND w = make_window(7);
+    constexpr u32 event = 0x8005; // EVENT_OBJECT_FOCUS
+    unsigned delivered = 0;
+    ext_->set_guest_call([&](GuestAddr, const u64* args, usize count, bool) -> u64 {
+        EXPECT_EQ(count, 7u);
+        EXPECT_EQ(args[1], event);
+        if (++delivered < 3) {
+            ext_->notify_win_event(event, w);
+        } else {
+            MSG posted{};
+            posted.hwnd = w;
+            posted.message = kWmUser;
+            EXPECT_TRUE(queue_.post(posted));
+        }
+        return 0;
+    });
+    ASSERT_TRUE(memory_.write_u64(cpu_.gpr.rsp + 0x28, 0).is_ok()); // idProcess
+    ASSERT_TRUE(memory_.write_u64(cpu_.gpr.rsp + 0x30, 0).is_ok()); // idThread
+    ASSERT_TRUE(memory_.write_u64(cpu_.gpr.rsp + 0x38, 0).is_ok()); // WINEVENT_OUTOFCONTEXT
+    ASSERT_NE(call(ext_export("SetWinEventHook").handler, event, event, 0, 0x401000), 0u);
+    ext_->notify_win_event(event, w);
+
+    MSG out{};
+    const u64 waits_before = queue_.thread_wait_count();
+    ASSERT_TRUE(mlm_->get_message(out, w, kWmUser, kWmUser,
+                                  std::chrono::steady_clock::now() + 1s));
+    EXPECT_EQ(out.message, kWmUser);
+    EXPECT_EQ(delivered, 3u);
+    EXPECT_EQ(queue_.thread_wait_count(), waits_before);
+}
+
+// -----------------------------------------------------------------------------
+// VITREO_MISSED_WAKE_AUDIT: every source that wakes through
+// MessageQueue::wake_owner / notify_thread ends the park itself, so no park
+// runs its safety cap and finds it ready.
+// -----------------------------------------------------------------------------
+
+class MissedWakeAuditTest : public MessageWaitTest {
+protected:
+    void SetUp() override {
+        MessageWaitTest::SetUp();
+        mlm_->set_sync_manager(&sync_);
+        msm_->set_wndproc_callback([](HWND, u32, u64, u64, u64) -> u64 { return 0; });
+        reset_missed_wake_counts();
+        ASSERT_TRUE(missed_wake_audit_enabled());
+    }
+    void TearDown() override {
+        MessageWaitTest::TearDown();
+        reset_missed_wake_counts();
+    }
+
+    static u64 missed(MissedWakeSource source) { return missed_wake_count(source); }
+    static u64 missed_total() {
+        u64 total = 0;
+        for (u32 i = 0; i < kMissedWakeSourceCount; ++i) {
+            total += missed_wake_count(static_cast<MissedWakeSource>(i));
+        }
+        return total;
+    }
+
+    struct Waited {
+        std::atomic<bool> returned{false};
+        u32 result = 0xFFFFFFFFu;
+        std::chrono::steady_clock::time_point at{};
+    };
+
+    /// MsgWaitForMultipleObjectsEx(QS_ALLINPUT, 2 s) on guest thread @p tid,
+    /// on a worker pthread, parked before this returns. With
+    /// @p service_sends the waiter then runs the sends it was woken for.
+    void start_msg_wait(Waited& w, u32 tid, const u32* handles, u32 count,
+                        u32 wake_mask, bool input_available = false,
+                        bool service_sends = false) {
+        threads_.emplace_back([this, &w, tid, handles, count, wake_mask,
+                               input_available, service_sends] {
+            ThreadManager::set_current_thread_id(tid);
+            w.result = mlm_->msg_wait_for_multiple_objects(
+                handles, count, /*wait_all=*/false, 2000, wake_mask,
+                /*alertable=*/false, input_available);
+            w.at = std::chrono::steady_clock::now();
+            if (service_sends) {
+                MSG out{};
+                (void)mlm_->peek_message(out, 0, 0, 0, PM::NOREMOVE);
+            }
+            w.returned.store(true, std::memory_order_release);
+        });
+        std::this_thread::sleep_for(30ms);
+        ASSERT_FALSE(w.returned.load());
+    }
+    static bool wait_returned(Waited& w, std::chrono::milliseconds limit) {
+        const auto deadline = std::chrono::steady_clock::now() + limit;
+        while (!w.returned.load(std::memory_order_acquire)) {
+            if (std::chrono::steady_clock::now() >= deadline) return false;
+            std::this_thread::sleep_for(1ms);
+        }
+        return true;
+    }
+    using MessageWaitTest::wait_returned;
+
+    void arm_timer_from_other_thread(HWND w) {
+        ThreadManager::set_current_thread_id(3);
+        EXPECT_EQ(call([&](Marshaler& m) { ext_->impl_SetTimer(m); }, w, 5, 60, 0), 5u);
+    }
+
+    switches::test_seam::ScopedSwitchOverride audit_{
+        switches::ntdll::missed_wake_audit, "1"};
+    HandleTable handles_;
+    SyncManager sync_{handles_};
+};
+
+TEST_F(MissedWakeAuditTest, GetMessageProducersNeverRunTheCap) {
+    const HWND w = make_window(7);
+    {
+        Blocked b;
+        start_get_message(b, 7);
+        MSG m{};
+        m.hwnd = w;
+        m.message = kWmUser + 1;
+        ASSERT_TRUE(queue_.post(m));
+        ASSERT_TRUE(wait_returned(b, 2s));
+        EXPECT_EQ(b.msg.message, kWmUser + 1);
+    }
+    {
+        Blocked b;
+        start_get_message(b, 7);
+        std::thread sender([&] {
+            ThreadManager::set_current_thread_id(3);
+            (void)msm_->send_message(w, kWmUser + 5, 0, 0);
+        });
+        sender.join();
+        // A sent message runs inside GetMessage and is never returned by it.
+        MSG m{};
+        m.hwnd = w;
+        m.message = kWmUser + 7;
+        ASSERT_TRUE(queue_.post(m));
+        ASSERT_TRUE(wait_returned(b, 2s));
+        EXPECT_EQ(b.msg.message, kWmUser + 7);
+    }
+    {
+        Blocked b;
+        start_get_message(b, 7);
+        ASSERT_TRUE(paint_.invalidate_rect(w, nullptr, false));
+        ASSERT_TRUE(wait_returned(b, 2s));
+        EXPECT_EQ(b.msg.message, WM::PAINT);
+        ASSERT_TRUE(paint_.validate_rect(w, nullptr));
+    }
+    {
+        Blocked b;
+        start_get_message(b, 7);
+        arm_timer_from_other_thread(w);
+        ASSERT_TRUE(wait_returned(b, 2s));
+        EXPECT_EQ(b.msg.message, WM::TIMER);
+    }
+    EXPECT_EQ(missed_total(), 0u);
+}
+
+TEST_F(MissedWakeAuditTest, MsgWaitHandleProducersNeverRunTheCap) {
+    const HWND w = make_window(7);
+    const Handle ev = sync_.create_event(/*manual_reset=*/false,
+                                         /*initial_state=*/false, "");
+    ASSERT_NE(ev, 0u);
+    const u32 h = static_cast<u32>(ev);
+    {
+        Waited mw;
+        start_msg_wait(mw, 7, &h, 1, QS::ALLINPUT);
+        MSG m{};
+        m.hwnd = w;
+        m.message = kWmUser + 2;
+        ASSERT_TRUE(queue_.post(m));
+        ASSERT_TRUE(wait_returned(mw, 2s));
+        EXPECT_EQ(mw.result, 1u /* WAIT_OBJECT_0 + nCount */);
+        MSG out{};
+        ThreadManager::set_current_thread_id(7);
+        ASSERT_TRUE(mlm_->peek_message(out, 0, 0, 0, PM::REMOVE));
+    }
+    {
+        Waited mw;
+        start_msg_wait(mw, 7, &h, 1, QS::ALLINPUT, /*input_available=*/true,
+                       /*service_sends=*/true);
+        std::thread sender([&] {
+            ThreadManager::set_current_thread_id(3);
+            (void)msm_->send_message(w, kWmUser + 6, 0, 0);
+        });
+        ASSERT_TRUE(wait_returned(mw, 2s));
+        sender.join();
+        EXPECT_EQ(mw.result, 1u);
+    }
+    {
+        Waited mw;
+        start_msg_wait(mw, 7, &h, 1, QS::ALLINPUT);
+        ASSERT_TRUE(paint_.invalidate_rect(w, nullptr, false));
+        ASSERT_TRUE(wait_returned(mw, 2s));
+        EXPECT_EQ(mw.result, 1u);
+        ASSERT_TRUE(paint_.validate_rect(w, nullptr));
+    }
+    {
+        Waited mw;
+        start_msg_wait(mw, 7, &h, 1, QS::ALLINPUT);
+        ASSERT_TRUE(sync_.set_event(ev));
+        ASSERT_TRUE(wait_returned(mw, 2s));
+        EXPECT_EQ(mw.result, 0u /* WAIT_OBJECT_0 */);
+    }
+    {
+        // Last: the timer stays due for every later wait.
+        Waited mw;
+        start_msg_wait(mw, 7, &h, 1, QS::ALLINPUT);
+        arm_timer_from_other_thread(w);
+        ASSERT_TRUE(wait_returned(mw, 2s));
+        EXPECT_EQ(mw.result, 1u);
+    }
+    EXPECT_EQ(missed_total(), 0u);
+}
+
+TEST_F(MissedWakeAuditTest, CountsAReadinessChangeThatRaisedNoWake) {
+    // The instrument itself: an invalidation with the notify_thread wiring
+    // removed wakes nothing, so the park runs its 100 ms cap and the check
+    // after it finds WM_PAINT.
+    const HWND w = make_window(7);
+    paint_.set_invalidate_callback({});
+    const Handle ev = sync_.create_event(false, false, "");
+    ASSERT_NE(ev, 0u);
+    const u32 h = static_cast<u32>(ev);
+    Waited mw;
+    start_msg_wait(mw, 7, &h, 1, QS::PAINT);
+    ASSERT_TRUE(paint_.invalidate_rect(w, nullptr, false));
+    ASSERT_TRUE(wait_returned(mw, 2s));
+    EXPECT_EQ(mw.result, 1u);
+    EXPECT_EQ(missed(MissedWakeSource::Paint), 1u);
+    EXPECT_EQ(missed_total(), 1u);
+}
+
+// A worker MsgWait with no handles parks on the thread's wake generation, so
+// notify_thread (InvalidateRect, SetTimer from another thread) ends the park
+// at once instead of the 100 ms cap; the counters prove no park ran the cap.
+TEST_F(MissedWakeAuditTest, HandlelessWorkerMsgWaitWakesOnPaintAndTimer) {
+    const HWND w = make_window(7);
+    {
+        Waited mw;
+        start_msg_wait(mw, 7, nullptr, 0, QS::ALLINPUT);
+        const auto t0 = std::chrono::steady_clock::now();
+        ASSERT_TRUE(paint_.invalidate_rect(w, nullptr, false));
+        ASSERT_TRUE(wait_returned(mw, 2s));
+        EXPECT_EQ(mw.result, 0u /* WAIT_OBJECT_0 */);
+        EXPECT_LT(mw.at - t0, 50ms);
+        ASSERT_TRUE(paint_.validate_rect(w, nullptr));
+    }
+    {
+        // The wake re-bounds the park by the new timer's 60 ms due time.
+        Waited mw;
+        start_msg_wait(mw, 7, nullptr, 0, QS::ALLINPUT);
+        const auto t0 = std::chrono::steady_clock::now();
+        arm_timer_from_other_thread(w);
+        ASSERT_TRUE(wait_returned(mw, 2s));
+        EXPECT_EQ(mw.result, 0u);
+        EXPECT_GE(mw.at - t0, 40ms);
+        EXPECT_LT(mw.at - t0, 60ms + 50ms);
+    }
+    EXPECT_EQ(missed(MissedWakeSource::Paint), 0u);
+    EXPECT_EQ(missed(MissedWakeSource::Timer), 0u);
+}
+
+// -----------------------------------------------------------------------------
+// Host run-loop parks: the host wake follows the parked thread
+// -----------------------------------------------------------------------------
+
+/// The AppKit run loop as CocoaBridge::wait_events and wake_main_runloop
+/// present it to a park. A wake while the loop is neither armed
+/// (set_main_thread_parked) nor in a published wait is dropped; otherwise it
+/// latches and ends the wait. An armed latch lasts until the next arm, an
+/// unarmed one is consumed by the wait it ends. The ready predicate runs
+/// after the wait is published.
+class FakeHostRunLoop {
+public:
+    void arm(bool parked) {
+        std::lock_guard lock(m_mutex);
+        if (parked) m_pending = false;
+        m_parked = parked;
+    }
+    void wake() {
+        std::lock_guard lock(m_mutex);
+        ++m_wakes;
+        if (!m_parked && !m_waiting) return;
+        m_pending = true;
+        m_cv.notify_all();
+    }
+    void wait(std::chrono::milliseconds timeout, const std::function<bool()>& ready) {
+        {
+            std::lock_guard lock(m_mutex);
+            m_waiting = true;
+            ++m_waits;
+        }
+        const bool done = ready();
+        std::unique_lock lock(m_mutex);
+        if (!done) m_cv.wait_for(lock, timeout, [this] { return m_pending; });
+        if (!m_parked) m_pending = false;
+        m_waiting = false;
+    }
+    u32 waits() const { std::lock_guard lock(m_mutex); return m_waits; }
+    u32 wakes() const { std::lock_guard lock(m_mutex); return m_wakes; }
+
+private:
+    mutable std::mutex m_mutex;
+    std::condition_variable m_cv;
+    bool m_parked = false;
+    bool m_waiting = false;
+    bool m_pending = false;
+    u32 m_waits = 0;
+    u32 m_wakes = 0;
+};
+
+/// The parks GetMessage and MsgWaitForMultipleObjects make on the AppKit
+/// thread, wired as RuntimeContext wires them, for a guest thread that need
+/// not be the primary one.
+class HostParkWakeTest : public MissedWakeAuditTest {
+protected:
+    static constexpr auto kGetMessageCap = 1000ms;
+    static constexpr auto kMsgWaitCap = 100ms;
+
+    void SetUp() override {
+        MissedWakeAuditTest::SetUp();
+        queue_.set_host_wake([this] { host_.wake(); });
+        ntsync::global().set_host_wake([this] { host_.wake(); });
+        sync_.set_wait_park_arm([this](bool parked) { host_.arm(parked); });
+        msm_->set_thread_alive_query([](u32 tid) { return tid == 1 || tid == 9; });
+    }
+    void TearDown() override {
+        MissedWakeAuditTest::TearDown();
+        ntsync::global().set_host_wake(nullptr);
+    }
+
+    struct HostParked {
+        std::atomic<bool> returned{false};
+        MSG msg{};
+        bool got_message = false;
+        bool handle = false;
+        std::chrono::steady_clock::time_point at{};
+    };
+
+    /// GetMessage's park (no handles) or MsgWait's (@p handles), as guest
+    /// thread @p tid, parked in the fake run loop before this returns.
+    void start_host_park(HostParked& p, u32 tid, const Handle* handles = nullptr,
+                         u32 count = 0) {
+        const u32 waits_before = host_.waits();
+        threads_.emplace_back([this, &p, tid, handles, count] {
+            ThreadManager::set_current_thread_id(tid);
+            run_host_park(p, tid, handles, count);
+            p.at = std::chrono::steady_clock::now();
+            p.returned.store(true, std::memory_order_release);
+        });
+        const auto deadline = std::chrono::steady_clock::now() + 2s;
+        while (host_.waits() == waits_before &&
+               std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(1ms);
+        }
+        std::this_thread::sleep_for(20ms);
+        ASSERT_FALSE(p.returned.load());
+    }
+
+    /// The loop of message_loop.cpp / msgwaitformultipleobjects.cpp on the
+    /// host main thread: register, arm, read the generation, check, park.
+    void run_host_park(HostParked& p, u32 tid, const Handle* handles, u32 count) {
+        const u32 cap_ms = static_cast<u32>((count ? kMsgWaitCap : kGetMessageCap).count());
+        MessageParkAudit audit(
+            count ? "MsgWaitForMultipleObjects" : "GetMessage", cap_ms,
+            {queue_, hwnd_mgr_, &paint_, ext_.get()}, tid,
+            count ? missed_wake_sources_for_mask(QS::ALLINPUT)
+                  : ~missed_wake_bit(MissedWakeSource::WaitedHandle));
+        const auto handle_signaled = [&] {
+            return count != 0 &&
+                   sync_.wait_for_multiple_objects(count, handles, false, 0) == 0u;
+        };
+        u64 arm = 0;
+        while (!queue_.shutdown_requested()) {
+            const MessageQueue::HostParkScope park(queue_, tid);
+            if (count != 0) sync_.arm_gui_wake(arm, count, handles);
+            const u64 generation = queue_.wake_generation(tid);
+            if (handle_signaled()) {
+                p.handle = true;
+                break;
+            }
+            if (mlm_->peek_message(p.msg, 0, 0, 0, PM::REMOVE)) {
+                p.got_message = true;
+                break;
+            }
+            const u32 ms = std::min(cap_ms, ext_->next_timer_due_ms(tid));
+            audit.before_park(ms);
+            host_.wait(std::chrono::milliseconds(ms), [&] {
+                return queue_.wake_generation(tid) != generation;
+            });
+            audit.after_park(handle_signaled());
+        }
+        sync_.disarm_gui_wake(arm);
+    }
+
+    static bool wait_returned(HostParked& p, std::chrono::milliseconds limit) {
+        const auto deadline = std::chrono::steady_clock::now() + limit;
+        while (!p.returned.load(std::memory_order_acquire)) {
+            if (std::chrono::steady_clock::now() >= deadline) return false;
+            std::this_thread::sleep_for(1ms);
+        }
+        return true;
+    }
+    using MissedWakeAuditTest::wait_returned;
+
+    FakeHostRunLoop host_;
+};
+
+TEST_F(HostParkWakeTest, SecondaryThreadGetMessageParkWakesOnEachProducer) {
+    constexpr u32 kTid = 9;
+    const HWND w = make_window(kTid);
+    const HWND other = make_window(7);
+    const auto post = send_export("PostMessageW");
+    const auto post_thread = send_export("PostThreadMessageW");
+    {
+        HostParked p;
+        start_host_park(p, kTid);
+        EXPECT_TRUE(queue_.host_parked(kTid));
+        // Another thread's message neither wakes the run loop nor this park.
+        const u32 wakes_before = host_.wakes();
+        EXPECT_EQ(call(post.handler, other, kWmUser, 0, 0), 1u);
+        EXPECT_EQ(host_.wakes(), wakes_before);
+        const auto t0 = std::chrono::steady_clock::now();
+        EXPECT_EQ(call(post.handler, w, kWmUser + 1, 0, 0), 1u);
+        ASSERT_TRUE(wait_returned(p, 2s));
+        EXPECT_TRUE(p.got_message);
+        EXPECT_EQ(p.msg.message, kWmUser + 1);
+        EXPECT_LT(p.at - t0, kGetMessageCap / 2);
+    }
+    {
+        HostParked p;
+        start_host_park(p, kTid);
+        const auto t0 = std::chrono::steady_clock::now();
+        EXPECT_EQ(call(post_thread.handler, kTid, kWmUser + 2, 0, 0), 1u);
+        ASSERT_TRUE(wait_returned(p, 2s));
+        EXPECT_EQ(p.msg.message, kWmUser + 2);
+        EXPECT_EQ(p.msg.hwnd, NULL_HWND);
+        EXPECT_LT(p.at - t0, kGetMessageCap / 2);
+    }
+    {
+        HostParked p;
+        start_host_park(p, kTid);
+        const auto t0 = std::chrono::steady_clock::now();
+        ASSERT_TRUE(paint_.invalidate_rect(w, nullptr, false));
+        ASSERT_TRUE(wait_returned(p, 2s));
+        EXPECT_EQ(p.msg.message, WM::PAINT);
+        EXPECT_LT(p.at - t0, kGetMessageCap / 2);
+        ASSERT_TRUE(paint_.validate_rect(w, nullptr));
+    }
+    {
+        // Last: the timer stays due for every later wait. The wake re-bounds
+        // the park by the new timer's 60 ms due time.
+        HostParked p;
+        start_host_park(p, kTid);
+        const auto t0 = std::chrono::steady_clock::now();
+        arm_timer_from_other_thread(w);
+        ASSERT_TRUE(wait_returned(p, 2s));
+        EXPECT_EQ(p.msg.message, WM::TIMER);
+        EXPECT_GE(p.at - t0, 40ms);
+        EXPECT_LT(p.at - t0, kGetMessageCap / 2);
+    }
+    EXPECT_FALSE(queue_.host_parked(kTid));
+    EXPECT_EQ(missed_total(), 0u);
+}
+
+TEST_F(HostParkWakeTest, SecondaryThreadMsgWaitParkWakesOnEachProducer) {
+    constexpr u32 kTid = 9;
+    const HWND w = make_window(kTid);
+    const Handle ev = sync_.create_event(/*manual_reset=*/true,
+                                         /*initial_state=*/false, "");
+    ASSERT_NE(ev, 0u);
+    const auto post = send_export("PostMessageW");
+    const auto post_thread = send_export("PostThreadMessageW");
+    {
+        HostParked p;
+        start_host_park(p, kTid, &ev, 1);
+        const auto t0 = std::chrono::steady_clock::now();
+        EXPECT_EQ(call(post.handler, w, kWmUser + 1, 0, 0), 1u);
+        ASSERT_TRUE(wait_returned(p, 2s));
+        EXPECT_EQ(p.msg.message, kWmUser + 1);
+        EXPECT_LT(p.at - t0, kMsgWaitCap / 2);
+    }
+    {
+        HostParked p;
+        start_host_park(p, kTid, &ev, 1);
+        const auto t0 = std::chrono::steady_clock::now();
+        EXPECT_EQ(call(post_thread.handler, kTid, kWmUser + 2, 0, 0), 1u);
+        ASSERT_TRUE(wait_returned(p, 2s));
+        EXPECT_EQ(p.msg.message, kWmUser + 2);
+        EXPECT_LT(p.at - t0, kMsgWaitCap / 2);
+    }
+    {
+        HostParked p;
+        start_host_park(p, kTid, &ev, 1);
+        const auto t0 = std::chrono::steady_clock::now();
+        ASSERT_TRUE(paint_.invalidate_rect(w, nullptr, false));
+        ASSERT_TRUE(wait_returned(p, 2s));
+        EXPECT_EQ(p.msg.message, WM::PAINT);
+        EXPECT_LT(p.at - t0, kMsgWaitCap / 2);
+        ASSERT_TRUE(paint_.validate_rect(w, nullptr));
+    }
+    {
+        HostParked p;
+        start_host_park(p, kTid, &ev, 1);
+        const auto t0 = std::chrono::steady_clock::now();
+        ASSERT_TRUE(sync_.set_event(ev));
+        ASSERT_TRUE(wait_returned(p, 2s));
+        EXPECT_TRUE(p.handle);
+        EXPECT_LT(p.at - t0, kMsgWaitCap / 2);
+        ASSERT_TRUE(sync_.reset_event(ev));
+    }
+    {
+        // Last: the timer stays due for every later wait.
+        HostParked p;
+        start_host_park(p, kTid, &ev, 1);
+        const auto t0 = std::chrono::steady_clock::now();
+        arm_timer_from_other_thread(w);
+        ASSERT_TRUE(wait_returned(p, 2s));
+        EXPECT_EQ(p.msg.message, WM::TIMER);
+        EXPECT_GE(p.at - t0, 40ms);
+        EXPECT_LT(p.at - t0, 60ms + kMsgWaitCap / 2);
+    }
+    EXPECT_FALSE(queue_.host_parked(kTid));
+    EXPECT_EQ(missed_total(), 0u);
+}
+
+TEST_F(HostParkWakeTest, PrimaryThreadHostParkStillWakes) {
+    const u32 primary = queue_.primary_thread_id();
+    const HWND w = make_window(primary);
+    const auto post = send_export("PostMessageW");
+    {
+        HostParked p;
+        start_host_park(p, primary);
+        const auto t0 = std::chrono::steady_clock::now();
+        EXPECT_EQ(call(post.handler, w, kWmUser + 3, 0, 0), 1u);
+        ASSERT_TRUE(wait_returned(p, 2s));
+        EXPECT_EQ(p.msg.message, kWmUser + 3);
+        EXPECT_LT(p.at - t0, kGetMessageCap / 2);
+    }
+    {
+        HostParked p;
+        start_host_park(p, primary);
+        const auto t0 = std::chrono::steady_clock::now();
+        ASSERT_TRUE(paint_.invalidate_rect(w, nullptr, false));
+        ASSERT_TRUE(wait_returned(p, 2s));
+        EXPECT_EQ(p.msg.message, WM::PAINT);
+        EXPECT_LT(p.at - t0, kGetMessageCap / 2);
+        ASSERT_TRUE(paint_.validate_rect(w, nullptr));
+    }
+    // Not parked: a post to the primary no longer pokes the run loop.
+    const u32 wakes_before = host_.wakes();
+    EXPECT_EQ(call(post.handler, w, kWmUser + 4, 0, 0), 1u);
+    EXPECT_EQ(host_.wakes(), wakes_before);
+    EXPECT_EQ(missed_total(), 0u);
+}
+
+// A message sent to the parked MsgWait's thread is dispatched by its
+// readiness check, and the window procedure runs a nested wait there that
+// parks and returns. The outer wait stays armed for its own handle: a
+// SetEvent from another thread once it has parked again ends it at once.
+TEST_F(HostParkWakeTest, NestedWaitInTheReadinessCheckLeavesTheOuterArmed) {
+    constexpr u32 kTid = 9;
+    const HWND w = make_window(kTid);
+    // Manual-reset: the park loop probes its handles again after each park,
+    // and that probe would consume an auto-reset event before the loop top.
+    const Handle outer_ev = sync_.create_event(/*manual_reset=*/true,
+                                               /*initial_state=*/false, "");
+    const Handle inner_ev = sync_.create_event(/*manual_reset=*/true,
+                                               /*initial_state=*/false, "");
+    ASSERT_NE(outer_ev, 0u);
+    ASSERT_NE(inner_ev, 0u);
+    std::atomic<bool> inner_handle{false};
+    msm_->set_wndproc_callback([&](HWND, u32 msg, u64, u64, u64) -> u64 {
+        if (msg != kWmUser + 9) return 0;
+        HostParked inner;
+        run_host_park(inner, kTid, &inner_ev, 1);
+        inner_handle = inner.handle;
+        return 1;
+    });
+    HostParked p;
+    start_host_park(p, kTid, &outer_ev, 1);
+    std::thread inner_signaler([&] {
+        std::this_thread::sleep_for(30ms);
+        EXPECT_TRUE(sync_.set_event(inner_ev));
+    });
+    std::atomic<bool> sent{false};
+    std::thread sender([&] {
+        ThreadManager::set_current_thread_id(3);
+        EXPECT_EQ(msm_->send_message(w, kWmUser + 9, 0, 0), 1u);
+        sent = true;
+    });
+    const auto send_deadline = std::chrono::steady_clock::now() + 5s;
+    while (!sent.load() && std::chrono::steady_clock::now() < send_deadline) {
+        std::this_thread::sleep_for(1ms);
+    }
+    if (!sent.load()) {
+        ADD_FAILURE() << "the nested wait never returned";
+        queue_.begin_shutdown();
+    }
+    sender.join();
+    inner_signaler.join();
+    ASSERT_TRUE(sent.load());
+    EXPECT_TRUE(inner_handle.load());
+    std::this_thread::sleep_for(30ms);
+    ASSERT_FALSE(p.returned.load());
+    const auto t0 = std::chrono::steady_clock::now();
+    ASSERT_TRUE(sync_.set_event(outer_ev));
+    ASSERT_TRUE(wait_returned(p, 2s));
+    EXPECT_TRUE(p.handle);
+    EXPECT_LT(p.at - t0, 50ms);
+    EXPECT_FALSE(queue_.host_parked(kTid));
+    EXPECT_EQ(missed_total(), 0u);
 }
 
 } // namespace

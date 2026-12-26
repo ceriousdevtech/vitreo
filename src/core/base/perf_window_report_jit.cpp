@@ -204,7 +204,7 @@ void report_jit_exit_reasons(ReportBuf& out, State& st, u64 disp) noexcept {
     // Self-contained block: reads only the jit_exit_* / *_hits counters and
     // the already-computed `disp`. Safe to move or drop wholesale.
     {
-        // Order MUST match cpu::jit::JitExitReason (jit_block.hpp). Kept as
+        // Order must match cpu::jit::JitExitReason (jit_block.hpp). Kept as
         // a local table so core/base takes no dependency on core/cpu; the
         // bucket count is asserted against the enum in jit_compiler.cpp.
         static const char* const kReasonName[] = {

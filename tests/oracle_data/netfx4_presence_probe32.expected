@@ -1,0 +1,79 @@
+== x86
+registry:
+  [default] SOFTWARE\Microsoft\NET Framework Setup\NDP subkeys open=0: CDF v2.0.50727 v3.0 v3.5 v4 v4.0
+  [default] SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full open=0
+    Release dword=533509
+    Version sz=4.8.09221
+    Install dword=1
+    TargetVersion sz=4.0.0
+    InstallPath sz=%windir%\Microsoft.NET\Framework\v4.0.30319\
+    Servicing dword=0
+  [default] SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Client open=0
+    Release dword=533509
+    Version sz=4.8.09221
+    Install dword=1
+    TargetVersion sz=4.0.0
+    InstallPath sz=%windir%\Microsoft.NET\Framework\v4.0.30319\
+    Servicing dword=0
+  [default] SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full subkeys open=0: 1033
+  [default] SOFTWARE\Microsoft\.NETFramework open=0
+    InstallRoot sz=%windir%\Microsoft.NET\Framework\
+  [default] SOFTWARE\Microsoft\.NETFramework\Policy\v4.0 values open=0: 30319
+  [wow64_64] SOFTWARE\Microsoft\NET Framework Setup\NDP subkeys open=0: CDF v2.0.50727 v3.0 v3.5 v4 v4.0
+  [wow64_64] SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full open=0
+    Release dword=533509
+    Version sz=4.8.09221
+    Install dword=1
+    TargetVersion sz=4.0.0
+    InstallPath sz=%windir%\Microsoft.NET\Framework64\v4.0.30319\
+    Servicing dword=0
+  [wow64_64] SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Client open=0
+    Release dword=533509
+    Version sz=4.8.09221
+    Install dword=1
+    TargetVersion sz=4.0.0
+    InstallPath sz=%windir%\Microsoft.NET\Framework64\v4.0.30319\
+    Servicing dword=0
+  [wow64_64] SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full subkeys open=0: 1033
+  [wow64_64] SOFTWARE\Microsoft\.NETFramework open=0
+    InstallRoot sz=%windir%\Microsoft.NET\Framework64\
+  [wow64_64] SOFTWARE\Microsoft\.NETFramework\Policy\v4.0 values open=0: 30319
+  [wow64_32] SOFTWARE\Microsoft\NET Framework Setup\NDP subkeys open=0: CDF v2.0.50727 v3.0 v3.5 v4 v4.0
+  [wow64_32] SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full open=0
+    Release dword=533509
+    Version sz=4.8.09221
+    Install dword=1
+    TargetVersion sz=4.0.0
+    InstallPath sz=%windir%\Microsoft.NET\Framework\v4.0.30319\
+    Servicing dword=0
+  [wow64_32] SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Client open=0
+    Release dword=533509
+    Version sz=4.8.09221
+    Install dword=1
+    TargetVersion sz=4.0.0
+    InstallPath sz=%windir%\Microsoft.NET\Framework\v4.0.30319\
+    Servicing dword=0
+  [wow64_32] SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full subkeys open=0: 1033
+  [wow64_32] SOFTWARE\Microsoft\.NETFramework open=0
+    InstallRoot sz=%windir%\Microsoft.NET\Framework\
+  [wow64_32] SOFTWARE\Microsoft\.NETFramework\Policy\v4.0 values open=0: 30319
+files:
+  %windir%\Microsoft.NET\Framework\v4.0.30319
+    clr.dll present version=4.8.9363.0
+    clrjit.dll present version=4.8.9363.0
+    mscoreei.dll present version=4.8.9221.0
+    mscorlib.dll present version=4.8.9363.0
+  %windir%\Microsoft.NET\Framework64\v4.0.30319
+    clr.dll present version=4.8.9363.0
+    clrjit.dll present version=4.8.9363.0
+    mscoreei.dll present version=4.8.9221.0
+    mscorlib.dll present version=4.8.9363.0
+mscoree:
+  LoadLibrary=ok
+  GetCORVersion hr=0x00000000 ver=v2.0.50727
+  CLRCreateInstance hr=0x00000000
+  GetRuntime(v4.0.30319) hr=0x00000000
+    GetVersionString hr=0x00000000 ver=v4.0.30319 len=11
+    GetRuntimeDirectory hr=0x00000000 dir=%windir%\Microsoft.NET\Framework\v4.0.30319\
+    IsLoadable hr=0x00000000 loadable=1
+  EnumerateInstalledRuntimes hr=0x00000000: v2.0.50727 v4.0.30319

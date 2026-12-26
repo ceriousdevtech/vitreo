@@ -1,0 +1,64 @@
+== MFT GetService
+H264 CoCreateInstance -> 00000000
+H264 QI IMFGetService -> 00000000
+H264 GetService(MF_RATE_CONTROL_SERVICE, IMFRateSupport) -> 00000000 set
+H264 GetService(MF_RATE_CONTROL_SERVICE, IMFRateControl) -> 00000000 set
+H264 GetService(MF_RATE_CONTROL_SERVICE, IUnknown) -> 00000000 set
+H264 GetService(MR_VIDEO_ACCELERATION_SERVICE, IDirect3DDeviceManager9) -> c00d36ba NULL
+H264 GetService(MR_VIDEO_ACCELERATION_SERVICE, IMFDXGIDeviceManager) -> c00d36ba NULL
+H264 GetService(MR_BUFFER_SERVICE, IMF2DBuffer) -> c00d36ba NULL
+H264 GetService(MR_VIDEO_RENDER_SERVICE, IUnknown) -> c00d36ba NULL
+H264 GetService(GUID_NULL, IMFTransform) -> c00d36ba NULL
+H264 GetService(GUID_NULL, IUnknown) -> c00d36ba NULL
+H264 GetService(unknown service, IUnknown) -> c00d36ba NULL
+H264 GetService(unknown service, IMFRateSupport) -> c00d36ba NULL
+H264 QI IMFRateControl -> 00000000
+H264 QI IMFRateSupport -> 00000000
+H264 GetService(MF_RATE_CONTROL_SERVICE, IUnknown) identity: same
+H264 rate control GetRate -> 00000000 thin=0 rate=1.000
+H264 rate control SetRate(0, 2.0) -> 00000000
+H264 rate control GetRate after -> 00000000 thin=0 rate=2.000
+H264 rate control SetRate(1, -1.0) -> 00000000
+H264 rate control GetRate(NULL, NULL) -> 80004003
+H264 rate control SetRate(0, 1000.000) -> c00d36d0 then GetRate -> 00000000 thin=1 rate=-1.000
+H264 rate control SetRate(0, -3.000) -> c00d36d0 then GetRate -> 00000000 thin=1 rate=-1.000
+H264 rate control SetRate(1, 200.000) -> c00d36d0 then GetRate -> 00000000 thin=1 rate=-1.000
+H264 rate control SetRate(1, 0.000) -> 00000000 then GetRate -> 00000000 thin=1 rate=0.000
+H264 rate control SetRate(0, 0.000) -> 00000000 then GetRate -> 00000000 thin=0 rate=0.000
+H264 rate control SetRate(0, 1.000) -> 00000000 then GetRate -> 00000000 thin=0 rate=1.000
+H264 rate control GetRate(NULL, &rate) -> 80004003 rate=99.000
+H264 rate control GetRate(&thin, NULL) -> 80004003 thin=7
+H264 GetService(out NULL) -> 80004003
+CC CoCreateInstance -> 00000000
+CC QI IMFGetService -> 00000000
+CC GetService(MF_RATE_CONTROL_SERVICE, IMFRateSupport) -> 80004002 NULL
+CC GetService(MF_RATE_CONTROL_SERVICE, IMFRateControl) -> 80004002 NULL
+CC GetService(MF_RATE_CONTROL_SERVICE, IUnknown) -> 00000000 set
+CC GetService(MR_VIDEO_ACCELERATION_SERVICE, IDirect3DDeviceManager9) -> c00d36ba NULL
+CC GetService(MR_VIDEO_ACCELERATION_SERVICE, IMFDXGIDeviceManager) -> c00d36ba NULL
+CC GetService(MR_BUFFER_SERVICE, IMF2DBuffer) -> c00d36ba NULL
+CC GetService(MR_VIDEO_RENDER_SERVICE, IUnknown) -> c00d36ba NULL
+CC GetService(GUID_NULL, IMFTransform) -> c00d36ba NULL
+CC GetService(GUID_NULL, IUnknown) -> c00d36ba NULL
+CC GetService(unknown service, IUnknown) -> c00d36ba NULL
+CC GetService(unknown service, IMFRateSupport) -> c00d36ba NULL
+CC QI IMFRateControl -> 80004002
+CC QI IMFRateSupport -> 80004002
+CC GetService(MF_RATE_CONTROL_SERVICE, IUnknown) identity: same
+CC GetService(out NULL) -> 80004003
+VP CoCreateInstance -> 00000000
+VP QI IMFGetService -> 00000000
+VP GetService(MF_RATE_CONTROL_SERVICE, IMFRateSupport) -> c00d36ba untouched
+VP GetService(MF_RATE_CONTROL_SERVICE, IMFRateControl) -> c00d36ba untouched
+VP GetService(MF_RATE_CONTROL_SERVICE, IUnknown) -> c00d36ba untouched
+VP GetService(MR_VIDEO_ACCELERATION_SERVICE, IDirect3DDeviceManager9) -> c00d36ba untouched
+VP GetService(MR_VIDEO_ACCELERATION_SERVICE, IMFDXGIDeviceManager) -> c00d36ba untouched
+VP GetService(MR_BUFFER_SERVICE, IMF2DBuffer) -> c00d36ba untouched
+VP GetService(MR_VIDEO_RENDER_SERVICE, IUnknown) -> c00d36ba untouched
+VP GetService(GUID_NULL, IMFTransform) -> c00d36ba untouched
+VP GetService(GUID_NULL, IUnknown) -> c00d36ba untouched
+VP GetService(unknown service, IUnknown) -> c00d36ba untouched
+VP GetService(unknown service, IMFRateSupport) -> c00d36ba untouched
+VP QI IMFRateControl -> 80004002
+VP QI IMFRateSupport -> 80004002
+VP GetService(out NULL) -> 80004003

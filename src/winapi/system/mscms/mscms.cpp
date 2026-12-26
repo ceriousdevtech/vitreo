@@ -4,9 +4,10 @@
 #include "mscms.hpp"
 #include "mscms_contract.inc"
 #include "capsule/vfs/vfs.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
 #include <ColorSync/ColorSync.h>
 #include <algorithm>
 #include <array>
@@ -20,7 +21,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline mscms {
 namespace {
 constexpr const char* color_directory = "C:\\Windows\\System32\\spool\\drivers\\color";
 constexpr u32 resource_limit = 256u * 1024u * 1024u;
@@ -413,23 +414,144 @@ void directory(Marshaler& m, State& s) {
     }
     m.set_return(1);
 }
+// Profile-management exports measured on Windows 11 with
+// tools/oracle_probe/gimp_misc_probe.c (tests/oracle_data/
+// gimp_misc_probe{32,64}.expected, x86 = x64). Vitreo keeps no device-profile
+// associations and no per-user ICM settings, so the device lookups find
+// nothing, exactly as on Windows for a device with no association.
+bool write_wide(Marshaler& m, GuestAddr at, std::u16string_view text) {
+    std::vector<u16> units(text.begin(), text.end());
+    units.push_back(0);
+    return write(m, at, units.data(), units.size() * sizeof(u16));
+}
+
+// BOOL GetColorProfileFromHandle(HPROFILE, PBYTE pProfile, PDWORD pcbProfile)
+// Measured: bad handle or NULL size 87; NULL/short buffer FALSE/122 with the
+// size written; success copies the profile bytes and preserves last error.
+void profile_from_handle(Marshaler& m, State& s) {
+    auto found = s.profiles.find(m.arg_ptr(0));
+    if (found == s.profiles.end()) { bad_handle(m, s, m.arg_ptr(0)); return; }
+    const GuestAddr buffer = m.arg_ptr(1), size_at = m.arg_ptr(2);
+    if (!size_at) { fail(m, icm::ERROR_INVALID_PARAMETER); return; }
+    u32 capacity;
+    if (!read(m, size_at, &capacity, sizeof capacity)) return;
+    const auto& bytes = found->second->bytes;
+    const u32 needed = static_cast<u32>(bytes.size());
+    if (!write(m, size_at, &needed, sizeof needed)) return;
+    if (!buffer || capacity < needed) { fail(m, icm::ERROR_INSUFFICIENT_BUFFER); return; }
+    if (write(m, buffer, bytes.data(), bytes.size())) m.set_return(1);
+}
+
+// BOOL GetStandardColorSpaceProfileW(PCWSTR machine, DWORD dwSCS,
+//                                    PWSTR pBuffer, PDWORD pcbSize)
+// Measured: a machine name is ERROR_NOT_SUPPORTED; LCS_sRGB and
+// LCS_WINDOWS_COLOR_SPACE name the system sRGB profile (byte count with the
+// terminator); any other space FALSE/2 with the size untouched; NULL or
+// short buffer FALSE/122 with the size written.
+void standard_profile(Marshaler& m, State&) {
+    constexpr u32 LCS_sRGB = 0x73524742u, LCS_WINDOWS_COLOR_SPACE = 0x57696E20u;
+    static constexpr std::u16string_view kPath = u"C:\\WINDOWS\\system32\\spool\\drivers\\color\\sRGB Color Space Profile.icm";
+    if (m.arg_ptr(0)) { fail(m, icm::ERROR_NOT_SUPPORTED); return; }
+    const u32 space = static_cast<u32>(m.arg(1));
+    const GuestAddr buffer = m.arg_ptr(2), size_at = m.arg_ptr(3);
+    if (!size_at) { fail(m, icm::ERROR_INVALID_PARAMETER); return; }
+    if (space != LCS_sRGB && space != LCS_WINDOWS_COLOR_SPACE) { fail(m, icm::ERROR_FILE_NOT_FOUND); return; }
+    u32 capacity;
+    if (!read(m, size_at, &capacity, sizeof capacity)) return;
+    const u32 needed = static_cast<u32>((kPath.size() + 1) * sizeof(u16));
+    if (!write(m, size_at, &needed, sizeof needed)) return;
+    if (!buffer || capacity < needed) { fail(m, icm::ERROR_INSUFFICIENT_BUFFER); return; }
+    if (write_wide(m, buffer, kPath)) m.set_return(1);
+}
+
+/// The default profile WcsGetDefaultColorProfile(Size) reports, or the
+/// error. Measured with a NULL device: CPT_CAMP is D65.camp for every
+/// subtype; CPT_GMMP with CPST_PERCEPTUAL is Photo.gmmp; CPT_ICC and CPT_DMP
+/// with a working-space subtype have no default (2); every other
+/// combination is 87; a scope other than system-wide / current-user is 2
+/// once the combination is valid. A named device has no association here (2).
+std::optional<std::u16string_view> default_profile(Marshaler& m, u32* error) {
+    constexpr u32 CPT_ICC = 0, CPT_DMP = 1, CPT_CAMP = 2, CPT_GMMP = 3;
+    constexpr u32 CPST_PERCEPTUAL = 0, CPST_RGB_WORKING_SPACE = 5, CPST_CUSTOM_WORKING_SPACE = 6;
+    const u32 scope = static_cast<u32>(m.arg(0));
+    const GuestAddr device = m.arg_ptr(1);
+    const u32 type = static_cast<u32>(m.arg(2)), subtype = static_cast<u32>(m.arg(3));
+    std::optional<std::u16string_view> name;
+    if (device == 0) {
+        const bool working = subtype == CPST_RGB_WORKING_SPACE || subtype == CPST_CUSTOM_WORKING_SPACE;
+        if (type == CPT_CAMP) name = u"D65.camp";
+        else if (type == CPT_GMMP && subtype == CPST_PERCEPTUAL) name = u"Photo.gmmp";
+        else if (!((type == CPT_ICC || type == CPT_DMP) && working)) { *error = icm::ERROR_INVALID_PARAMETER; return std::nullopt; }
+    }
+    if (scope > 1 || !name) { *error = icm::ERROR_FILE_NOT_FOUND; return std::nullopt; }
+    return name;
+}
+
+// BOOL WcsGetDefaultColorProfileSize(scope, device, type, subtype, id, PDWORD)
+void wcs_default_size(Marshaler& m, State&) {
+    u32 error = 0;
+    const auto name = default_profile(m, &error);
+    if (!name) { fail(m, error); return; }
+    const GuestAddr size_at = m.arg_ptr(5);
+    if (!size_at) { fail(m, icm::ERROR_INVALID_PARAMETER); return; }
+    const u32 needed = static_cast<u32>((name->size() + 1) * sizeof(u16));
+    if (!write(m, size_at, &needed, sizeof needed)) return;
+    set_last_error(0);  // measured gle=0 on success
+    m.set_return(1);
+}
+
+// BOOL WcsGetDefaultColorProfile(scope, device, type, subtype, id,
+//                                DWORD cbProfileName, LPWSTR pProfileName)
+void wcs_default(Marshaler& m, State&) {
+    u32 error = 0;
+    const auto name = default_profile(m, &error);
+    if (!name) { fail(m, error); return; }
+    const u32 capacity = static_cast<u32>(m.arg(5));
+    const GuestAddr out = m.arg_ptr(6);
+    if (!out) { fail(m, icm::ERROR_INVALID_PARAMETER); return; }
+    if (capacity < (name->size() + 1) * sizeof(u16)) { fail(m, icm::ERROR_INSUFFICIENT_BUFFER); return; }
+    if (!write_wide(m, out, *name)) return;
+    set_last_error(0);
+    m.set_return(1);
+}
+
+// BOOL WcsGetUsePerUserProfiles(LPCWSTR device, DWORD class, PBOOL out)
+// Measured: NULL device or output 87; otherwise TRUE with FALSE written
+// (no per-user setting exists for the device).
+void wcs_per_user(Marshaler& m, State&) {
+    const GuestAddr device = m.arg_ptr(0), out = m.arg_ptr(2);
+    if (!device || !out) { fail(m, icm::ERROR_INVALID_PARAMETER); return; }
+    const u32 value = 0;
+    if (write(m, out, &value, sizeof value)) m.set_return(1);
+}
+
+// Every export runs under the state's mutex (was the add() lambda's handler).
+template <void (*function)(Marshaler&, State&)>
+void mscms_locked(Marshaler& m, State& state) {
+            std::lock_guard lock(state.mutex); function(m, state);
+}
+// Every mscms export, in registration order (thunk addresses follow it).
+constexpr ExportRow<State> kMscmsExports[] = {
+    row<State, mscms_locked<open_profile>>(icm::OpenColorProfileW.name, 0, icm::OpenColorProfileW.stack_bytes),
+    row<State, mscms_locked<close_profile>>(icm::CloseColorProfile.name, 0, icm::CloseColorProfile.stack_bytes),
+    row<State, mscms_locked<is_valid>>(icm::IsColorProfileValid.name, 0, icm::IsColorProfileValid.stack_bytes),
+    row<State, mscms_locked<header>>(icm::GetColorProfileHeader.name, 0, icm::GetColorProfileHeader.stack_bytes),
+    row<State, mscms_locked<create_transform>>(icm::CreateMultiProfileTransform.name, 0, icm::CreateMultiProfileTransform.stack_bytes),
+    row<State, mscms_locked<delete_transform>>(icm::DeleteColorTransform.name, 0, icm::DeleteColorTransform.stack_bytes),
+    row<State, mscms_locked<translate>>(icm::TranslateColors.name, 0, icm::TranslateColors.stack_bytes),
+    row<State, mscms_locked<directory>>(icm::GetColorDirectoryW.name, 0, icm::GetColorDirectoryW.stack_bytes),
+    // Stack bytes from the SDK um/icm.h prototypes (3, 4, 6, 7 and 3 DWORD-sized parameters).
+    row<State, mscms_locked<profile_from_handle>>("GetColorProfileFromHandle", 0, 12),
+    row<State, mscms_locked<standard_profile>>("GetStandardColorSpaceProfileW", 0, 16),
+    row<State, mscms_locked<wcs_default_size>>("WcsGetDefaultColorProfileSize", 0, 24),
+    row<State, mscms_locked<wcs_default>>("WcsGetDefaultColorProfile", 0, 28),
+    row<State, mscms_locked<wcs_per_user>>("WcsGetUsePerUserProfiles", 0, 12),
+};
 } // namespace
 DllExports create_mscms_thunks(capsule::Vfs* vfs) {
     auto state = std::make_shared<State>(vfs);
     DllExports exports;
-    const auto add = [&](const icm::ExportContract& contract, auto function) {
-        exports.entries.push_back({contract.name, 0, [state, function](Marshaler& m) {
-            std::lock_guard lock(state->mutex); function(m, *state);
-        }, contract.stack_bytes});
-    };
-    add(icm::OpenColorProfileW, open_profile);
-    add(icm::CloseColorProfile, close_profile);
-    add(icm::IsColorProfileValid, is_valid);
-    add(icm::GetColorProfileHeader, header);
-    add(icm::CreateMultiProfileTransform, create_transform);
-    add(icm::DeleteColorTransform, delete_transform);
-    add(icm::TranslateColors, translate);
-    add(icm::GetColorDirectoryW, directory);
+    append_rows(exports, kMscmsExports, state);
     return exports;
 }
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::mscms

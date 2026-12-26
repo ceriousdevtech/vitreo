@@ -35,7 +35,7 @@
 #include "graphics/contracts/format_converter.hpp"
 #include "core/memory/guest_memory.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 namespace {
 
 constexpr u32 DXGI_ERROR_INVALID_CALL_HR = 0x887A0001u;
@@ -43,6 +43,176 @@ constexpr u32 DXGI_ERROR_INVALID_CALL_HR = 0x887A0001u;
 constexpr u32 CONTEXT_TYPE_MAX = 4;
 
 }  // namespace
+
+// CreateRasterizerState1(pDesc1, ppState). DESC1 is the 40-byte DESC
+// plus ForcedSampleCount; the DESC2 rules (rasterizer_desc_valid)
+// with ConservativeRaster OFF. A forced sample count is honoured
+// where it has an effect this device allows: a draw with no render
+// target and no depth-stencil view rasterizes at that count (the
+// attachment-less pass, d3d11_pipeline.cpp), and a forced single
+// sample over single-sample targets rasterizes as it would unforced.
+void D3D11Manager::device_create_rasterizer_state1(Marshaler& m,
+                                                   GuestAddr self) {
+    const GuestAddr desc_address = m.arg_ptr(1);
+    const GuestAddr state_out = m.arg_ptr(2);
+    if (state_out != 0) (void)m.write_ptr(state_out, 0);
+    RasterizerStateDesc desc{};
+    const Device* device = find_device(self);
+    if (desc_address == 0 ||
+        m_memory.read_bytes(desc_address, reinterpret_cast<Byte*>(&desc),
+                            44).is_err() ||
+        !rasterizer_desc_valid(
+            desc, device != nullptr ? device->feature_level
+                                    : d3d11::FEATURE_LEVEL_11_0)) {
+        m.set_return(d3d11::E_INVALIDARG);
+        return;
+    }
+    if (state_out == 0) {
+        m.set_return(1u);
+        return;
+    }
+    GuestAddr state = 0;
+    const u32 hr = acquire_rasterizer_state(
+        m_interfaces.find(self)->second.owner, desc, state);
+    if (hr != d3d11::S_OK) {
+        m.set_return(hr);
+        return;
+    }
+    if (m.write_ptr(state_out, state).is_err()) {
+        (void)release_object(state);
+        m.set_return(d3d11::E_POINTER);
+        return;
+    }
+    m.set_return(d3d11::S_OK);
+}
+
+// CheckMultisampleQualityLevels1(Format, SampleCount, Flags, pLevels).
+// Unknown flag bits are ignored (measured). With TILED_RESOURCE the
+// levels are those of a tiled texture: single sample and 4x on a
+// FORMAT_SUPPORT2_TILED format (measured WARP: x1 and x4 only, none
+// for D24S8 / D32S8X24, x1 for BC1), none without tiled resources.
+void D3D11Manager::device_check_multisample_quality_levels1(Marshaler& m,
+                                                            GuestAddr self) {
+    const CapsQueryLog caps_log(
+        m, CapsQueryLog::Kind::CheckMultisampleQualityLevels1);
+    const u32 format = static_cast<u32>(m.arg(1));
+    const u32 samples = static_cast<u32>(m.arg(2));
+    const u32 flags = static_cast<u32>(m.arg(3));
+    const GuestAddr levels_out = m.arg_ptr(4);
+    if (levels_out == 0) {
+        m.set_return(d3d11::E_INVALIDARG);
+        return;
+    }
+    const Device* device = find_device(self);
+    u32 levels = 0;
+    const u32 hr = d3d11::check_multisample_quality_levels(
+        format, samples,
+        device != nullptr
+            ? format_caps_context(*device)
+            : format_caps_context(d3d11::FEATURE_LEVEL_11_0),
+        levels);
+    if (hr == d3d11::E_INVALIDARG) {
+        m.set_return(hr);
+        return;
+    }
+    if ((flags &
+         D3D11_CHECK_MULTISAMPLE_QUALITY_LEVELS_TILED_RESOURCE) !=
+        0) {
+        const auto context = device != nullptr
+                                 ? format_caps_context(*device)
+                                 : format_caps_context(
+                                       d3d11::FEATURE_LEVEL_11_0);
+        const bool tiled =
+            context.tiled_resources &&
+            context.feature_level >= d3d11::FEATURE_LEVEL_11_0 &&
+            format < context.tiled_format.size() &&
+            (samples == 1 ? context.tiled_format[format]
+             : samples == 4 ? context.tiled_format_4x[format]
+                            : false);
+        if (!tiled) levels = 0;
+    }
+    (void)m_memory.write_u32(levels_out, levels);
+    m.set_return(hr);
+}
+
+// CreateShaderResourceView1 / UnorderedAccessView1 / RenderTargetView1
+// (pResource, pDesc1, ppView). DESC1 adds a PlaneSlice to the
+// Texture2D and Texture2DArray members, after their existing fields,
+// so the rest of the layout is the base descriptor's. A single-plane
+// resource has plane 0 only (Windows refuses plane 1 with
+// E_INVALIDARG, measured for all three); on a planar video resource
+// the plane must be the one the view format names (measured,
+// d3d11_nv12_probe [views] "srv1/rtv1/uav1 ... planeN").
+void D3D11Manager::device_create_view1(Marshaler& m, usize slot) {
+    const GuestAddr desc_address = m.arg_ptr(2);
+    u32 plane = 0;
+    u32 expected_plane = 0;
+    if (desc_address != 0) {
+        const auto resource = m_textures.find_live(m.arg_ptr(1));
+        const auto view_format = m_memory.read_u32(desc_address);
+        if (resource != nullptr && view_format.is_ok() &&
+            dxgi_format_is_planar(resource->desc.format)) {
+            const int named = dxgi_video_view_plane(
+                resource->desc.format, view_format.value(),
+                slot == 58);
+            expected_plane = named < 0 ? 0u : static_cast<u32>(named);
+        }
+        const auto dimension = m_memory.read_u32(desc_address + 4);
+        constexpr u32 TEXTURE2D = 4;
+        constexpr u32 TEXTURE2DARRAY = 5;
+        u32 plane_offset = 0;
+        if (dimension.is_ok() && dimension.value() == TEXTURE2D) {
+            plane_offset = slot == 57 ? 16u : 12u;
+        } else if (dimension.is_ok() &&
+                   dimension.value() == TEXTURE2DARRAY) {
+            plane_offset = slot == 57 ? 24u : 20u;
+        }
+        if (plane_offset != 0) {
+            const auto read = m_memory.read_u32(desc_address + plane_offset);
+            plane = read.is_ok() ? read.value() : 1u;
+        }
+    }
+    if (plane != expected_plane) {
+        const GuestAddr out = m.arg_ptr(3);
+        if (out != 0) (void)m.write_ptr(out, 0);
+        m.set_return(d3d11::E_INVALIDARG);
+        return;
+    }
+    impl_DeviceMethod(m, slot - 50);  // 7, 8, 9
+}
+
+// CreateQuery1(pQueryDesc1, ppQuery). DESC1 = DESC + ContextType.
+void D3D11Manager::device_create_query1(Marshaler& m) {
+    const GuestAddr desc_address = m.arg_ptr(1);
+    const GuestAddr out = m.arg_ptr(2);
+    u32 context_type = 0;
+    u32 query_type = 0;
+    if (desc_address != 0) {
+        const auto read = m_memory.read_u32(desc_address + 8);
+        context_type = read.is_ok() ? read.value() : 0xFFFFFFFFu;
+        const auto type = m_memory.read_u32(desc_address);
+        query_type = type.is_ok() ? type.value() : 0;
+    }
+    // Measured (d3d11_a10_query_rules_probe [create1]): ContextType past
+    // VIDEO is E_INVALIDARG, and PIPELINE_STATISTICS and every later type
+    // (the predicates and stream-output queries) take only all and 3D.
+    if (context_type > CONTEXT_TYPE_MAX ||
+        (context_type > 1 && query_type_needs_3d_context(query_type))) {
+        if (out != 0) (void)m.write_ptr(out, 0);
+        m.set_return(d3d11::E_INVALIDARG);
+        return;
+    }
+    impl_DeviceMethod(m, 24);
+    const u32 result =
+        m.cpu() != nullptr ? static_cast<u32>(m.cpu()->gpr.rax) : 1u;
+    if (result == d3d11::S_OK && out != 0) {
+        GuestAddr query = 0;
+        if (read_pointer(out, query)) {
+            auto it = m_queries.find_live(query);
+            if (it != nullptr) it->context_type = context_type;
+        }
+    }
+}
 
 bool D3D11Manager::device_ext_method(Marshaler& m, usize slot,
                                      GuestAddr self) {
@@ -88,47 +258,9 @@ bool D3D11Manager::device_ext_method(Marshaler& m, usize slot,
         create_device_context_state(m, self);
         return true;
 
-    case 46: {
-        // CreateRasterizerState1(pDesc1, ppState). DESC1 is the 40-byte DESC
-        // plus ForcedSampleCount; the DESC2 rules (rasterizer_desc_valid)
-        // with ConservativeRaster OFF. A forced sample count is honoured
-        // where it has an effect this device allows: a draw with no render
-        // target and no depth-stencil view rasterizes at that count (the
-        // attachment-less pass, d3d11_pipeline.cpp), and a forced single
-        // sample over single-sample targets rasterizes as it would unforced.
-        const GuestAddr desc_address = m.arg_ptr(1);
-        const GuestAddr state_out = m.arg_ptr(2);
-        if (state_out != 0) (void)m.write_ptr(state_out, 0);
-        RasterizerStateDesc desc{};
-        const Device* device = find_device(self);
-        if (desc_address == 0 ||
-            m_memory.read_bytes(desc_address, reinterpret_cast<Byte*>(&desc),
-                                44).is_err() ||
-            !rasterizer_desc_valid(
-                desc, device != nullptr ? device->feature_level
-                                        : d3d11::FEATURE_LEVEL_11_0)) {
-            m.set_return(d3d11::E_INVALIDARG);
-            return true;
-        }
-        if (state_out == 0) {
-            m.set_return(1u);
-            return true;
-        }
-        GuestAddr state = 0;
-        const u32 hr = acquire_rasterizer_state(
-            m_interfaces.find(self)->second.owner, desc, state);
-        if (hr != d3d11::S_OK) {
-            m.set_return(hr);
-            return true;
-        }
-        if (m.write_ptr(state_out, state).is_err()) {
-            (void)release_object(state);
-            m.set_return(d3d11::E_POINTER);
-            return true;
-        }
-        m.set_return(d3d11::S_OK);
+    case 46:
+        device_create_rasterizer_state1(m, self);
         return true;
-    }
 
     case 49:
         // OpenSharedResourceByName(lpName, dwDesiredAccess, riid,
@@ -142,54 +274,9 @@ bool D3D11Manager::device_ext_method(Marshaler& m, usize slot,
         get_resource_tiling(m);
         return true;
 
-    case 53: {
-        // CheckMultisampleQualityLevels1(Format, SampleCount, Flags, pLevels).
-        // Unknown flag bits are ignored (measured). With TILED_RESOURCE the
-        // levels are those of a tiled texture: single sample and 4x on a
-        // FORMAT_SUPPORT2_TILED format (measured WARP: x1 and x4 only, none
-        // for D24S8 / D32S8X24, x1 for BC1), none without tiled resources.
-        const CapsQueryLog caps_log(
-            m, CapsQueryLog::Kind::CheckMultisampleQualityLevels1);
-        const u32 format = static_cast<u32>(m.arg(1));
-        const u32 samples = static_cast<u32>(m.arg(2));
-        const u32 flags = static_cast<u32>(m.arg(3));
-        const GuestAddr levels_out = m.arg_ptr(4);
-        if (levels_out == 0) {
-            m.set_return(d3d11::E_INVALIDARG);
-            return true;
-        }
-        const Device* device = find_device(self);
-        u32 levels = 0;
-        const u32 hr = d3d11::check_multisample_quality_levels(
-            format, samples,
-            device != nullptr
-                ? format_caps_context(*device)
-                : format_caps_context(d3d11::FEATURE_LEVEL_11_0),
-            levels);
-        if (hr == d3d11::E_INVALIDARG) {
-            m.set_return(hr);
-            return true;
-        }
-        if ((flags &
-             D3D11_CHECK_MULTISAMPLE_QUALITY_LEVELS_TILED_RESOURCE) !=
-            0) {
-            const auto context = device != nullptr
-                                     ? format_caps_context(*device)
-                                     : format_caps_context(
-                                           d3d11::FEATURE_LEVEL_11_0);
-            const bool tiled =
-                context.tiled_resources &&
-                context.feature_level >= d3d11::FEATURE_LEVEL_11_0 &&
-                format < context.tiled_format.size() &&
-                (samples == 1 ? context.tiled_format[format]
-                 : samples == 4 ? context.tiled_format_4x[format]
-                                : false);
-            if (!tiled) levels = 0;
-        }
-        (void)m_memory.write_u32(levels_out, levels);
-        m.set_return(hr);
+    case 53:
+        device_check_multisample_quality_levels1(m, self);
         return true;
-    }
 
     case 54:
     case 55: {
@@ -214,94 +301,21 @@ bool D3D11Manager::device_ext_method(Marshaler& m, usize slot,
             }
             layout = read.value();
         }
-        m_pending_texture_layout = layout;
+        t_pending_texture_layout = layout;
         impl_DeviceMethod(m, slot == 54 ? 5 : 6);
-        m_pending_texture_layout = 0;
+        t_pending_texture_layout = 0;
         return true;
     }
 
     case 57:
     case 58:
-    case 59: {
-        // CreateShaderResourceView1 / UnorderedAccessView1 / RenderTargetView1
-        // (pResource, pDesc1, ppView). DESC1 adds a PlaneSlice to the
-        // Texture2D and Texture2DArray members, after their existing fields,
-        // so the rest of the layout is the base descriptor's. A single-plane
-        // resource has plane 0 only (Windows refuses plane 1 with
-        // E_INVALIDARG, measured for all three); on a planar video resource
-        // the plane must be the one the view format names (measured,
-        // d3d11_nv12_probe [views] "srv1/rtv1/uav1 ... planeN").
-        const GuestAddr desc_address = m.arg_ptr(2);
-        u32 plane = 0;
-        u32 expected_plane = 0;
-        if (desc_address != 0) {
-            const auto resource = m_textures.find(m.arg_ptr(1));
-            const auto view_format = m_memory.read_u32(desc_address);
-            if (resource != m_textures.end() && view_format.is_ok() &&
-                dxgi_format_is_planar(resource->second.desc.format)) {
-                const int named = dxgi_video_view_plane(
-                    resource->second.desc.format, view_format.value(),
-                    slot == 58);
-                expected_plane = named < 0 ? 0u : static_cast<u32>(named);
-            }
-            const auto dimension = m_memory.read_u32(desc_address + 4);
-            constexpr u32 TEXTURE2D = 4;
-            constexpr u32 TEXTURE2DARRAY = 5;
-            u32 plane_offset = 0;
-            if (dimension.is_ok() && dimension.value() == TEXTURE2D) {
-                plane_offset = slot == 57 ? 16u : 12u;
-            } else if (dimension.is_ok() &&
-                       dimension.value() == TEXTURE2DARRAY) {
-                plane_offset = slot == 57 ? 24u : 20u;
-            }
-            if (plane_offset != 0) {
-                const auto read = m_memory.read_u32(desc_address + plane_offset);
-                plane = read.is_ok() ? read.value() : 1u;
-            }
-        }
-        if (plane != expected_plane) {
-            const GuestAddr out = m.arg_ptr(3);
-            if (out != 0) (void)m.write_ptr(out, 0);
-            m.set_return(d3d11::E_INVALIDARG);
-            return true;
-        }
-        impl_DeviceMethod(m, slot - 50);  // 7, 8, 9
+    case 59:
+        device_create_view1(m, slot);
         return true;
-    }
 
-    case 60: {
-        // CreateQuery1(pQueryDesc1, ppQuery). DESC1 = DESC + ContextType.
-        const GuestAddr desc_address = m.arg_ptr(1);
-        const GuestAddr out = m.arg_ptr(2);
-        u32 context_type = 0;
-        u32 query_type = 0;
-        if (desc_address != 0) {
-            const auto read = m_memory.read_u32(desc_address + 8);
-            context_type = read.is_ok() ? read.value() : 0xFFFFFFFFu;
-            const auto type = m_memory.read_u32(desc_address);
-            query_type = type.is_ok() ? type.value() : 0;
-        }
-        // Measured (d3d11_a10_query_rules_probe [create1]): ContextType past
-        // VIDEO is E_INVALIDARG, and PIPELINE_STATISTICS and every later type
-        // (the predicates and stream-output queries) take only ALL and 3D.
-        if (context_type > CONTEXT_TYPE_MAX ||
-            (context_type > 1 && query_type_needs_3d_context(query_type))) {
-            if (out != 0) (void)m.write_ptr(out, 0);
-            m.set_return(d3d11::E_INVALIDARG);
-            return true;
-        }
-        impl_DeviceMethod(m, 24);
-        const u32 result =
-            m.cpu() != nullptr ? static_cast<u32>(m.cpu()->gpr.rax) : 1u;
-        if (result == d3d11::S_OK && out != 0) {
-            GuestAddr query = 0;
-            if (read_pointer(out, query)) {
-                auto it = m_queries.find(query);
-                if (it != m_queries.end()) it->second.context_type = context_type;
-            }
-        }
+    case 60:
+        device_create_query1(m);
         return true;
-    }
 
     case 63:   // WriteToSubresource
     case 64:   // ReadFromSubresource
@@ -481,4 +495,4 @@ void D3D11Manager::create_blend_state1(Marshaler& m, GuestAddr self) {
     m.set_return(d3d11::S_OK);
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d11

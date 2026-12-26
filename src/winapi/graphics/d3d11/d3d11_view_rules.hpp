@@ -13,7 +13,7 @@
 
 #include <cstdio>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 /// D3D11.3 functional spec §5.3 (the DDI view structs): a view's Format is
 /// "fully qualified" -- never a TYPELESS family head -- and must support the
@@ -59,4 +59,4 @@ namespace vitreo::winapi {
 /// judges the description alone and answers S_FALSE.
 inline constexpr u32 VIEW_OF_FOREIGN_RESOURCE = 0x8007000Eu;
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

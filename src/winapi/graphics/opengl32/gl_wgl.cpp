@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo — OPENGL32.dll WGL contexts, sharing and the current-context rules.
+// Vitreo -- OPENGL32.dll WGL contexts, sharing and the current-context rules.
 //
 // An HGLRC is an entry in a handle table holding a GlContext, the pixel format
 // it was created for and its share group. The current context is thread-local;
@@ -20,7 +20,7 @@
 #include "gl_pixel_formats.hpp"
 #include "opengl32.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -30,7 +30,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gl {
 
 namespace {
 
@@ -74,7 +74,7 @@ struct WglState {
 
 namespace {
 
-/// Lock order (opengl32; .docs/opengl-implementation.md "Lock order"):
+/// Lock order (opengl32):
 ///
 ///   WglState mutex  ->  gdi32 / HwndManager locks (the DC queries
 ///                       wglMakeCurrent and wglCreateContext make; each copies
@@ -98,7 +98,7 @@ namespace {
 ///   lock, which nothing ever blocks on (gl_drawable.hpp, Locks).
 thread_local std::vector<std::shared_ptr<gl::GlDrawable>> t_released;
 
-/// Declared BEFORE the lock_guard of the WglState mutex, so its destructor
+/// Declared before the lock_guard of the WglState mutex, so its destructor
 /// runs after the unlock: flushes what the call released.
 struct FlushReleasedOnExit {
     FlushReleasedOnExit() = default;
@@ -159,13 +159,9 @@ void release_current_locked(WglState& st) {
 
 }  // namespace
 
-namespace gl {
-
 u64 wgl_handle_of(const GlContext* ctx) noexcept { return ctx != nullptr ? ctx->wgl_handle : 0; }
 
 WglBinding wgl_current_binding() noexcept { return t_thread.binding; }
-
-}  // namespace gl
 
 Opengl32Manager::Opengl32Manager() : m_wgl(std::make_shared<WglState>()) {}
 
@@ -329,11 +325,11 @@ void Opengl32Manager::impl_wglMakeCurrent(Marshaler& m) {
     }
     // make-same-again, make-same-format-other-window: the DC may change.
     t_thread.binding = gl::WglBinding{hglrc, hdc, dc_format};
-    // The DC's window drawable, at the current client size: a resize since
-    // the last make-current reallocates it, the viewport stays (Review Focus 2).
-    // Bound after the unlock (lock order: never the WglState mutex around a
-    // drawable's); the context is current here, so no other thread can
-    // delete it meanwhile (delete-second-thread-current-ctx: 170).
+    // The DC's window drawable, at the current client size: a resize since the
+    // last make-current reallocates it, the viewport stays. Bound after the
+    // unlock (lock order: never the WglState mutex around a drawable's); the
+    // context is current here, so no other thread can delete it meanwhile
+    // (delete-second-thread-current-ctx: 170).
     gl::GlContext* const bound = c->gl.get();
     lock.unlock();
     bind_drawable(*bound, hdc);
@@ -538,11 +534,11 @@ void Opengl32Manager::impl_wglGetDefaultProcAddress(Marshaler& m) {
 }
 
 // wglUseFontBitmaps{A,W} / wglUseFontOutlines{A,W} turn glyphs into display
-// lists; both need display lists (Task 12) and font rasterisation (Phase 2).
-// They fail with the documented failure value (FALSE) and say so once.
+// lists; both need display lists and font rasterisation. They fail
+// with the documented failure value (FALSE) and say so once.
 namespace {
 void font_lists_unavailable(Marshaler& m, const char* api) {
-    gl::gl_log_unimplemented_once(api, "glyph display lists are not built (Phase 2)");
+    gl::gl_log_unimplemented_once(api, "glyph display lists are not built");
     set_last_error(kErrorNotSupported);
     m.set_return(0);
 }
@@ -553,4 +549,4 @@ void Opengl32Manager::impl_wglUseFontBitmapsW(Marshaler& m) { font_lists_unavail
 void Opengl32Manager::impl_wglUseFontOutlinesA(Marshaler& m) { font_lists_unavailable(m, "wglUseFontOutlinesA"); }
 void Opengl32Manager::impl_wglUseFontOutlinesW(Marshaler& m) { font_lists_unavailable(m, "wglUseFontOutlinesW"); }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::gl

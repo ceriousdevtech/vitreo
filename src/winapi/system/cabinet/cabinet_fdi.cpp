@@ -6,13 +6,15 @@
 #include "winapi/system/cabinet/cabinet_fdi.hpp"
 
 #include "core/compression/cabinet.hpp"
+#include "winapi/core/export_table.hpp"
 
 #include <vitreo/common.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline cabinet {
 
 namespace {
 
@@ -140,7 +142,7 @@ i64 CabinetManager::call_seek(const Session& s, i64 hf, i64 distance,
     if (!m_guest_call || s.seek == 0) return -1;
     // PFNSEEK takes a `long` distance, which is 32-bit in both Windows
     // bitnesses, so a cabinet above 2 GiB cannot be addressed through this
-    // interface at all — that is the documented limit, not a shortcut here.
+    // interface at all -- that is the documented limit, not a shortcut here.
     const u64 args[3] = {static_cast<u64>(hf),
                          static_cast<u64>(static_cast<i32>(distance)),
                          static_cast<u64>(origin)};
@@ -188,8 +190,8 @@ void CabinetManager::clear_error(const Session& s, Marshaler& m) {
 std::optional<std::vector<u8>> CabinetManager::read_cabinet_image(
     Marshaler& m, const Session& s, i64 hf) {
     // SEEK_END is a hint, not the container length. Callers commonly present a
-    // cabinet that lives at an offset inside a larger file — WiX Burn's
-    // attached container is inside the bootstrapper's own image — and their
+    // cabinet that lives at an offset inside a larger file -- WiX Burn's
+    // attached container is inside the bootstrapper's own image -- and their
     // seek handler then reports the outer size. Real FDI never sizes the file
     // this way; it walks the CFHEADER. So treat the hint as an upper bound
     // only and stop when the caller's read callback reports EOF.
@@ -272,19 +274,35 @@ void CabinetManager::impl_FDIIsCabinet(Marshaler& m) {
                                     : static_cast<i64>(m.arg32(1));
     const GuestAddr info = m.arg_ptr(2);
 
-    auto image = read_cabinet_image(m, *s, hf);
-    if (!image.has_value()) {
+    // FDI reads the CFHEADER where the handle stands, through the caller's
+    // read callback, and seeks nowhere: callers probe a file at successive
+    // offsets this way (WiX SfxCA's open callback looks for a cabinet
+    // concatenated to its own DLL every 256 bytes with FDIIsCabinet, before
+    // its seek callback knows the cabinet's offset). Layout (MS-CAB 2.1
+    // CFHEADER): signature "MSCF", reserved1, cbCabinet, reserved2,
+    // coffFiles, reserved3, versionMinor, versionMajor, cFolders, cFiles,
+    // flags, setID, iCabinet; 36 bytes.
+    constexpr u32 kHeaderBytes = 36;
+    const u32 got = call_read(*s, hf, m_io_buffer, kHeaderBytes);
+    std::array<u8, kHeaderBytes> raw{};
+    for (u32 i = 0; got == kHeaderBytes && i < kHeaderBytes; ++i) raw[i] = m.read_u8(m_io_buffer + i).value_or(0);
+    const auto le16 = [&](usize at) { return static_cast<u16>(raw[at] | (raw[at + 1] << 8)); };
+    const auto le32 = [&](usize at) {
+        return static_cast<u32>(raw[at] | (raw[at + 1] << 8) | (raw[at + 2] << 16) | (static_cast<u32>(raw[at + 3]) << 24));
+    };
+    if (got != kHeaderBytes || le32(0) != 0x4643534Du /* "MSCF" */) {
         m.set_return(fail(*s, m, FdiError::NotACabinet) ? 1u : 0u);
         return;
     }
-    auto parsed = compression::cabinet::Cabinet::parse(
-        std::span<const u8>(image->data(), image->size()));
-    if (parsed.is_err()) {
-        m.set_return(fail(*s, m, FdiError::NotACabinet) ? 1u : 0u);
+    // Cabinet format version 1.3, the only one FDI reads.
+    if (raw[24] != 3 || raw[25] != 1) {
+        m.set_return(fail(*s, m, FdiError::UnknownCabinetVersion) ? 1u : 0u);
         return;
     }
-    const auto& cab = parsed.value();
-    const auto& hdr = cab.header();
+    struct {
+        u32 cabinet_size;
+        u16 folder_count, file_count, flags, set_id, cabinet_index;
+    } hdr{le32(8), le16(26), le16(28), le16(30), le16(32), le16(34)};
 
     if (info != 0) {
         (void)m.write_u32(info + kCabInfo_cbCabinet, hdr.cabinet_size);
@@ -327,7 +345,7 @@ void CabinetManager::impl_FDICopy(Marshaler& m) {
 
     if (decrypt != 0) {
         // Encrypted cabinets need the caller's PFNFDIDECRYPT to be driven per
-        // data block. Refusing is the honest answer; extracting the ciphertext
+        // data block. Refusing is the correct answer; extracting the ciphertext
         // as if it were file content would corrupt every output silently.
         VITREO_TRACE("[cabinet] FDICopy: PFNFDIDECRYPT is not supported\n");
         m.set_return(fail(*s, m, FdiError::BadComprType) ? 1u : 0u);
@@ -500,7 +518,7 @@ void CabinetManager::impl_FDICopy(Marshaler& m) {
 
 void CabinetManager::impl_FDITruncateCabinet(Marshaler& m) {
     // Truncating rewrites the container, which this reader does not do. Fail
-    // honestly rather than reporting a truncation that never happened.
+    // rather than reporting a truncation that never happened.
     const GuestAddr hfdi = m.arg_ptr(0);
     if (Session* s = find(hfdi); s != nullptr) {
         (void)fail(*s, m, FdiError::NotACabinet);
@@ -513,36 +531,34 @@ void CabinetManager::impl_FDITruncateCabinet(Marshaler& m) {
 // Registration
 // ---------------------------------------------------------------------------
 
+namespace {
+
+// Ordinals are contractual here: callers routinely bind cabinet.dll by
+// ordinal rather than by name (WiX Burn's delay-load stub asks for
+// ordinal 20), so a name-only table resolves to nothing. These match the
+// export table of the real cabinet.dll on Windows.
+constexpr u16 kOrdFDICreate         = 20;
+constexpr u16 kOrdFDIIsCabinet      = 21;
+constexpr u16 kOrdFDICopy           = 22;
+constexpr u16 kOrdFDIDestroy        = 23;
+constexpr u16 kOrdFDITruncateCabinet = 24;
+
+// Every FDI entry point is DIAMONDAPI, i.e. __cdecl: the caller cleans the
+// stack, so the stdcall pop count is zero on x86.
+constexpr ExportRow<CabinetManager> kCabinetExports[] = {
+    row<CabinetManager, &CabinetManager::impl_FDICreate>("FDICreate", kOrdFDICreate, 0),
+    row<CabinetManager, &CabinetManager::impl_FDIIsCabinet>("FDIIsCabinet", kOrdFDIIsCabinet, 0),
+    row<CabinetManager, &CabinetManager::impl_FDICopy>("FDICopy", kOrdFDICopy, 0),
+    row<CabinetManager, &CabinetManager::impl_FDIDestroy>("FDIDestroy", kOrdFDIDestroy, 0),
+    row<CabinetManager, &CabinetManager::impl_FDITruncateCabinet>("FDITruncateCabinet", kOrdFDITruncateCabinet, 0),
+};
+
+}  // namespace
+
 DllExports create_cabinet_thunks(CabinetManager& mgr) {
     DllExports exports;
-    // Ordinals are contractual here: callers routinely bind cabinet.dll by
-    // ordinal rather than by name (WiX Burn's delay-load stub asks for
-    // ordinal 20), so a name-only table resolves to nothing. These match the
-    // export table of the real cabinet.dll on Windows.
-    constexpr u16 kOrdFDICreate         = 20;
-    constexpr u16 kOrdFDIIsCabinet      = 21;
-    constexpr u16 kOrdFDICopy           = 22;
-    constexpr u16 kOrdFDIDestroy        = 23;
-    constexpr u16 kOrdFDITruncateCabinet = 24;
-
-    // Every FDI entry point is DIAMONDAPI, i.e. __cdecl: the caller cleans the
-    // stack, so the stdcall pop count is zero on x86.
-    exports.entries.push_back(ExportEntry{
-        "FDICreate", kOrdFDICreate,
-        [&mgr](Marshaler& m) { mgr.impl_FDICreate(m); }, 0});
-    exports.entries.push_back(ExportEntry{
-        "FDIIsCabinet", kOrdFDIIsCabinet,
-        [&mgr](Marshaler& m) { mgr.impl_FDIIsCabinet(m); }, 0});
-    exports.entries.push_back(ExportEntry{
-        "FDICopy", kOrdFDICopy,
-        [&mgr](Marshaler& m) { mgr.impl_FDICopy(m); }, 0});
-    exports.entries.push_back(ExportEntry{
-        "FDIDestroy", kOrdFDIDestroy,
-        [&mgr](Marshaler& m) { mgr.impl_FDIDestroy(m); }, 0});
-    exports.entries.push_back(ExportEntry{
-        "FDITruncateCabinet", kOrdFDITruncateCabinet,
-        [&mgr](Marshaler& m) { mgr.impl_FDITruncateCabinet(m); }, 0});
+    append_rows(exports, kCabinetExports, mgr);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::cabinet

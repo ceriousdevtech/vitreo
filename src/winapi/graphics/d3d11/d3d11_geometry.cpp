@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 /// @file d3d11_geometry.cpp
 /// @brief D3D11 geometry shaders on Metal, which has no geometry stage
-///        (11.16; design: .docs/design-geometry-shader-emulation.md).
+///        (design).
 ///
 /// A draw with a geometry program bound becomes three GPU passes:
 ///
@@ -45,6 +45,7 @@
 /// primitive -- draws nothing, with a diagnostic naming why.
 
 #include "winapi/graphics/d3d11/d3d11.hpp"
+#include "winapi/graphics/d3d11/d3d11_switches.hpp"
 #include "winapi/graphics/d3d11/d3d11_internal.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "graphics/contracts/backend_device.hpp"
@@ -66,7 +67,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 namespace {
 
 /// Expansion and capture buffers larger than this are declined rather than
@@ -79,11 +80,8 @@ constexpr u64 MAX_GEOMETRY_BYTES = 256ull << 20;
 /// instance, for bisection only; under VITREO_AB_CYCLE_S the change is cycled
 /// in-process by the name "gs-batch".
 bool geometry_batch_active() {
-    static const bool on = [] {
-        const char* v = std::getenv("VITREO_D3D11_GS_BATCH");
-        return v == nullptr || v[0] != '0';
-    }();
-    return on && !diagnostics::ab_cycle_off("gs-batch");
+    return switches::d3d11::d3d11_gs_batch.enabled() &&
+           !diagnostics::ab_cycle_off("gs-batch");
 }
 
 // D3D_NAME system values a geometry shader may output.
@@ -123,12 +121,12 @@ struct InputTopology {
     }
 }
 
-[[nodiscard]] graphics::BackendPrimitiveTopology list_topology(
+[[nodiscard]] ::vitreo::graphics::BackendPrimitiveTopology list_topology(
     u32 output_topology) {
     switch (output_topology) {
-    case 1: return graphics::BackendPrimitiveTopology::PointList;
-    case 3: return graphics::BackendPrimitiveTopology::LineList;
-    default: return graphics::BackendPrimitiveTopology::TriangleList;
+    case 1: return ::vitreo::graphics::BackendPrimitiveTopology::PointList;
+    case 3: return ::vitreo::graphics::BackendPrimitiveTopology::LineList;
+    default: return ::vitreo::graphics::BackendPrimitiveTopology::TriangleList;
     }
 }
 
@@ -162,9 +160,9 @@ void D3D11Manager::create_geometry_shader(Marshaler& m, GuestAddr self) {
         refuse(d3d11::E_INVALIDARG, "bytecode unreadable");
         return;
     }
-    const auto container = graphics::parse_dxbc(bytes.data(), bytes.size());
+    const auto container = ::vitreo::graphics::parse_dxbc(bytes.data(), bytes.size());
     if (!container.valid() ||
-        container.stage != graphics::ShaderStage::Geometry) {
+        container.stage != ::vitreo::graphics::ShaderStage::Geometry) {
         refuse(d3d11::E_INVALIDARG, "not geometry-shader bytecode");
         return;
     }
@@ -179,7 +177,7 @@ void D3D11Manager::create_geometry_shader(Marshaler& m, GuestAddr self) {
     }
     // WARP: a shader that declares interfaces needs a class linkage
     // (E_INVALIDARG without one, d3d11_classlink_probe [create]).
-    if (graphics::dxbc_uses_class_linkage(container) &&
+    if (::vitreo::graphics::dxbc_uses_class_linkage(container) &&
         refuse_interface_shader(linkage, "CreateGeometryShader") !=
             d3d11::S_OK) {
         refuse(d3d11::E_INVALIDARG, "shader declares interfaces");
@@ -246,14 +244,14 @@ void D3D11Manager::create_geometry_shader(Marshaler& m, GuestAddr self) {
 // -----------------------------------------------------------------------------
 
 u32 D3D11Manager::build_geometry_program(
-    const std::vector<u8>& bytes, const graphics::DxbcContainer& container,
+    const std::vector<u8>& bytes, const ::vitreo::graphics::DxbcContainer& container,
     u32 rasterized_stream, GeometryShader& shader, std::string& why) {
     // Lower it once without a vertex-shader layout: that is what decides
     // whether the emulation can express this shader at all, and it reports
     // the declared shape. The real kernel is built per vertex shader at draw.
-    graphics::DxbcTranslationOptions options{};
+    ::vitreo::graphics::DxbcTranslationOptions options{};
     options.emulate_geometry_with_compute = true;
-    const auto lowered = graphics::translate_dxbc_to_spirv(container, options);
+    const auto lowered = ::vitreo::graphics::translate_dxbc_to_spirv(container, options);
     if (!lowered.valid()) {
         why = lowered.failure;
         return lowered.invalid_program ? d3d11::E_INVALIDARG
@@ -271,7 +269,7 @@ u32 D3D11Manager::build_geometry_program(
     // Metal builtins, per component; the other streams' names "are ignored"
     // (13.5.2). Cull distances have no MSL equivalent, and dropping one
     // would draw a different picture.
-    std::vector<graphics::GsPassthroughOutput> outputs;
+    std::vector<::vitreo::graphics::GsPassthroughOutput> outputs;
     bool writes_viewport_index = false;
     for (const auto& element : container.output_signature) {
         const u32 sv = element.system_value_type;
@@ -285,7 +283,7 @@ u32 D3D11Manager::build_geometry_program(
                                             element.register_num;
                                  });
         if (same == outputs.end()) {
-            graphics::GsPassthroughOutput o{};
+            ::vitreo::graphics::GsPassthroughOutput o{};
             o.register_num = element.register_num;
             o.component_type = element.component_type;
             o.delivered = false;
@@ -313,7 +311,7 @@ u32 D3D11Manager::build_geometry_program(
         why = "the output signature and the declared outputs disagree";
         return d3d11::E_NOTIMPL;
     }
-    const u32 vertices_per_invocation = graphics::gs_vertices_per_invocation(
+    const u32 vertices_per_invocation = ::vitreo::graphics::gs_vertices_per_invocation(
         lowered.gs_output_topology, lowered.gs_max_output_vertices);
     if (vertices_per_invocation == 0) {
         why = "maxvertexcount cannot complete one output primitive";
@@ -325,7 +323,7 @@ u32 D3D11Manager::build_geometry_program(
         rasterized_stream < 4u &&
         (lowered.gs_stream_mask & (1u << rasterized_stream)) != 0u;
     std::string passthrough =
-        rasterizes ? graphics::generate_gs_passthrough_vertex_msl(
+        rasterizes ? ::vitreo::graphics::generate_gs_passthrough_vertex_msl(
                          outputs, vertices_per_invocation,
                          /*fixed_function_push=*/true, /*dense_records=*/false,
                          lowered.gs_output_topology == 1u   ? 1u
@@ -362,7 +360,7 @@ u32 D3D11Manager::build_geometry_program(
     shader.rasterized_stream = rasterized_stream;
     shader.output_record_vec4s = lowered.gs_output_registers;
     shader.output_record_registers.clear();
-    for (const auto& o : graphics::gs_record_order(outputs)) {
+    for (const auto& o : ::vitreo::graphics::gs_record_order(outputs)) {
         shader.output_record_registers.push_back(o.register_num);
     }
     shader.passthrough_msl = std::move(passthrough);
@@ -370,7 +368,6 @@ u32 D3D11Manager::build_geometry_program(
     shader.line_quad_msl.clear();
     shader.writes_viewport_index = writes_viewport_index;
     shader.binding_layout = layout;
-    // ---- WS5 begin ----
     // Whether this program can be drawn as a Metal mesh: one rasterized
     // stream with a position, no UAVs (a mesh draw binds none on its geometry
     // stage), and a shape inside Apple's mesh limits; the library must lower
@@ -391,12 +388,12 @@ u32 D3D11Manager::build_geometry_program(
         // stages agree, so point output keeps the three passes.
         shader.mesh.why = "point output";
     } else {
-        const graphics::GsMeshFit fit = graphics::gs_mesh_fit(
+        const ::vitreo::graphics::GsMeshFit fit = ::vitreo::graphics::gs_mesh_fit(
             outputs, lowered.gs_output_topology, lowered.gs_max_output_vertices);
         if (!fit.fits) {
             shader.mesh.why = fit.why;
         } else {
-            graphics::GsMeshLayout mesh_layout{};
+            ::vitreo::graphics::GsMeshLayout mesh_layout{};
             mesh_layout.outputs = outputs;
             mesh_layout.output_topology = lowered.gs_output_topology;
             mesh_layout.vertices_per_invocation = vertices_per_invocation;
@@ -413,7 +410,6 @@ u32 D3D11Manager::build_geometry_program(
             }
         }
     }
-    // ---- WS5 end ----
     return d3d11::S_OK;
 }
 
@@ -421,21 +417,21 @@ u32 D3D11Manager::build_geometry_program(
 // The three-pass draw
 // -----------------------------------------------------------------------------
 
-std::shared_ptr<graphics::BackendComputePipeline>
+std::shared_ptr<::vitreo::graphics::BackendComputePipeline>
 D3D11Manager::geometry_kernel_for(GuestAddr geometry_shader,
                                   const std::vector<u32>& record_layout,
                                   u32 minmax_samplers) {
-    auto gs_it = m_geometry_shaders.find(geometry_shader);
-    if (gs_it == m_geometry_shaders.end()) return nullptr;
-    auto& kernels = gs_it->second.kernels;
+    auto gs_it = m_geometry_shaders.find_live(geometry_shader);
+    if (gs_it == nullptr) return nullptr;
+    auto& kernels = gs_it->kernels;
     const std::vector<u32> key =
         kernel_variant_key(record_layout, minmax_samplers);
     if (kernels.find(key) == kernels.end()) {
         std::string msl;
-        std::shared_ptr<graphics::BackendComputePipeline> built;
-        if (compile_geometry_kernel(gs_it->second.bytecode, record_layout, msl,
+        std::shared_ptr<::vitreo::graphics::BackendComputePipeline> built;
+        if (compile_geometry_kernel(gs_it->bytecode, record_layout, msl,
                                     nullptr, false, minmax_samplers)) {
-            graphics::BackendComputePipelineDesc desc{};
+            ::vitreo::graphics::BackendComputePipelineDesc desc{};
             desc.compute_shader_msl = msl;
             desc.compute_entry_point = "main0";
             desc.cache_key = std::hash<std::string>{}(msl);
@@ -449,22 +445,23 @@ D3D11Manager::geometry_kernel_for(GuestAddr geometry_shader,
 
 bool D3D11Manager::geometry_expand(
     GuestAddr context, GuestAddr geometry_shader,
-    const std::shared_ptr<graphics::BackendComputePipeline>& kernel,
+    const std::shared_ptr<::vitreo::graphics::BackendComputePipeline>& kernel,
     const GeometryInput& in,
-    const std::shared_ptr<graphics::BackendBuffer>& stats) {
+    const std::shared_ptr<::vitreo::graphics::BackendBuffer>& stats) {
+    ImmediateScratch& scratch = scratch_for(context);
     auto& state = m_context_states[context];
     const auto decline = [](const char* why) {
         d3d11_diag("geometry shader draw: nothing drawn: %s", why);
         return false;
     };
-    auto gs_it = m_geometry_shaders.find(geometry_shader);
-    if (gs_it == m_geometry_shaders.end() || !kernel) {
+    auto gs_it = m_geometry_shaders.find_live(geometry_shader);
+    if (gs_it == nullptr || !kernel) {
         return decline("no geometry program");
     }
     // Copied out: the draws below go through execute_draw, and nothing here
     // should hold an iterator into the shader map across them.
-    const GeometryShader gs = gs_it->second;
-    const u32 vertices_per_invocation = graphics::gs_vertices_per_invocation(
+    const GeometryShader gs = (*gs_it);
+    const u32 vertices_per_invocation = ::vitreo::graphics::gs_vertices_per_invocation(
         gs.output_topology, gs.max_output_vertices);
     const u64 invocations = in.max_primitives * gs.instance_count;
     if (invocations == 0) return true;
@@ -478,7 +475,7 @@ bool D3D11Manager::geometry_expand(
         invocations * vertices_per_invocation * streams;
     const u64 expanded_bytes = expanded_vertices * gs.output_record_vec4s * 16u;
     const u64 counter_bytes =
-        (graphics::kGsInvocationCountBase + invocations * streams) *
+        (::vitreo::graphics::kGsInvocationCountBase + invocations * streams) *
         sizeof(u32);
     // A shader that can emit nothing runs anyway while a PIPELINE_STATISTICS
     // query counts its invocations.
@@ -491,49 +488,49 @@ bool D3D11Manager::geometry_expand(
         return decline("the expansion would exceed the size limit");
     }
 
-    graphics::BackendBufferDesc storage{};
+    ::vitreo::graphics::BackendBufferDesc storage{};
     storage.shader_resource = true;
     storage.unordered_access = true;
     storage.byte_width = static_cast<usize>(std::max<u64>(expanded_bytes, 16u));
     // Transient (gs-ring): reused once the GPU has retired the draw that
     // last held it. Nothing reads a vertex the kernel did not write first.
-    auto expanded = m_transient.acquire(storage, nullptr, 0);
+    auto expanded = scratch.transient.acquire(storage, nullptr, 0);
     // The counter buffer opens with the control block -- 1-4 describe how a
     // (primitive, vertex) pair becomes a record index: here the assembled
     // ids, `vpp` a primitive, through the kernel's 32-bit index path --
     // followed by one written-vertex count per invocation and stream, which
     // every invocation sets.
     std::vector<u32> control(static_cast<usize>(
-        graphics::kGsInvocationCountBase + invocations * streams), 0u);
-    control[graphics::kGsControlFlags] =
-        (in.primitive_count != nullptr ? graphics::kGsFlagInvocationLimit
+        ::vitreo::graphics::kGsInvocationCountBase + invocations * streams), 0u);
+    control[::vitreo::graphics::kGsControlFlags] =
+        (in.primitive_count != nullptr ? ::vitreo::graphics::kGsFlagInvocationLimit
                                        : 0u) |
         (in.primitives_per_instance != 0 ||
                  in.primitives_per_instance_count != nullptr
-             ? graphics::kGsFlagPrimitiveIdModulo
+             ? ::vitreo::graphics::kGsFlagPrimitiveIdModulo
              : 0u) |
-        (in.primitive_id_table ? graphics::kGsFlagPrimitiveIdTable : 0u);
+        (in.primitive_id_table ? ::vitreo::graphics::kGsFlagPrimitiveIdTable : 0u);
     control[1] = 2u;
     control[2] = 0u;
     control[3] = 0u;
     control[4] = in.vertices_per_primitive;
-    control[graphics::kGsControlInvocationLimit] =
+    control[::vitreo::graphics::kGsControlInvocationLimit] =
         static_cast<u32>(in.max_primitives);
-    control[graphics::kGsControlPrimitivesPerInstance] =
+    control[::vitreo::graphics::kGsControlPrimitivesPerInstance] =
         in.primitives_per_instance;
-    control[graphics::kGsControlStreamStride] = static_cast<u32>(invocations);
-    control[graphics::kGsControlPrimitiveIdTable] = in.primitive_id_table_offset;
+    control[::vitreo::graphics::kGsControlStreamStride] = static_cast<u32>(invocations);
+    control[::vitreo::graphics::kGsControlPrimitiveIdTable] = in.primitive_id_table_offset;
     storage.byte_width = static_cast<usize>(counter_bytes);
     // The whole block -- control words and every count -- is written into a
     // reused counter buffer too.
-    auto counter = m_transient.acquire(storage, control.data(),
+    auto counter = scratch.transient.acquire(storage, control.data(),
                                        static_cast<usize>(counter_bytes));
     if (!expanded || !counter) {
         return decline("expansion buffer allocation failed");
     }
     if (in.primitive_count != nullptr &&
         !m_backend.copy_buffer_region(
-            counter.get(), graphics::kGsControlInvocationLimit * sizeof(u32),
+            counter.get(), ::vitreo::graphics::kGsControlInvocationLimit * sizeof(u32),
             in.primitive_count, in.primitive_count_offset, sizeof(u32))) {
         // The GPU decides how many primitives there are; the kernel reads
         // the limit from the control block, placed there in command order.
@@ -542,13 +539,13 @@ bool D3D11Manager::geometry_expand(
     if (in.primitives_per_instance_count != nullptr &&
         !m_backend.copy_buffer_region(
             counter.get(),
-            graphics::kGsControlPrimitivesPerInstance * sizeof(u32),
+            ::vitreo::graphics::kGsControlPrimitivesPerInstance * sizeof(u32),
             in.primitives_per_instance_count,
             in.primitives_per_instance_offset, sizeof(u32))) {
         return decline("the per-instance primitive count could not be placed");
     }
 
-    graphics::BackendDispatchCall call{};
+    ::vitreo::graphics::BackendDispatchCall call{};
     call.pipeline = kernel.get();
     // One thread per invocation, primitive-major.
     call.group_count_x = static_cast<u32>(invocations);
@@ -566,7 +563,7 @@ bool D3D11Manager::geometry_expand(
     fill_typed_buffer_biases(geometry_push, state.geometry_shader_resources);
     call.constants = geometry_push.data();
     call.constants_size = geometry_push.size() * sizeof(u32);
-    constexpr unsigned base = graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
+    constexpr unsigned base = ::vitreo::graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
     call.buffers[base + 0] = in.records;
     call.buffer_offsets[base + 0] = in.records_offset;
     call.buffers[base + 1] = expanded.get();
@@ -584,7 +581,7 @@ bool D3D11Manager::geometry_expand(
                                 (gs.stream_mask & (1u << raster)) != 0 &&
                                 !gs.passthrough_msl.empty() &&
                                 !rasterization_disabled(state);
-        count_geometry_statistics(context, gs_it->second,
+        count_geometry_statistics(context, (*gs_it),
                                   static_cast<u32>(invocations),
                                   counter.get(), expanded.get(), rasterized);
     }
@@ -638,21 +635,21 @@ bool D3D11Manager::geometry_expand(
     // same regions (generate_line_quad_vertex_msl).
     const u32 line_mode = line_rasterization_mode(state);
     bool wireframe = false;
-    if (const auto rs = m_rasterizer_states.find(state.rasterizer_state);
-        state.rasterizer_state != 0 && rs != m_rasterizer_states.end()) {
-        wireframe = rs->second.desc.fill_mode == 2u;
+    if (const auto rs = m_rasterizer_states.find_live(state.rasterizer_state);
+        state.rasterizer_state != 0 && rs != nullptr) {
+        wireframe = rs->desc.fill_mode == 2u;
     }
     const u32 line_vpp = gs.output_topology == 3 ? 2u
                          : gs.output_topology == 5 && wireframe ? 3u : 0u;
     TransientBufferRing::Buffer line_params;
     std::string line_msl;  // a copy, as `gs`: no map reference across draws
     if (line_mode != 0 && line_vpp != 0) {
-        auto& shader = gs_it->second;
+        auto& shader = (*gs_it);
         if (shader.line_quad_msl.empty()) {
-            graphics::LineQuadSource source{};
+            ::vitreo::graphics::LineQuadSource source{};
             source.vertices_per_invocation = vertices_per_invocation;
             source.vertices_per_primitive = line_vpp;
-            shader.line_quad_msl = graphics::generate_line_quad_vertex_msl(
+            shader.line_quad_msl = ::vitreo::graphics::generate_line_quad_vertex_msl(
                 shader.passthrough_outputs, source,
                 /*fixed_function_push=*/true);
         }
@@ -660,7 +657,7 @@ bool D3D11Manager::geometry_expand(
         const u64 primitives =
             invocations * vertices_per_invocation / line_vpp;
         if (!line_msl.empty()) {
-            line_params = line_quad_params(state, line_mode,
+            line_params = line_quad_params(scratch, state, line_mode,
                                            static_cast<u32>(primitives));
         }
         if (!line_params) {
@@ -670,12 +667,12 @@ bool D3D11Manager::geometry_expand(
                         "be drawn so");
         } else {
             const u32 triangles =
-                graphics::line_quad_triangles_per_primitive(line_vpp);
+                ::vitreo::graphics::line_quad_triangles_per_primitive(line_vpp);
             output_draw.vertex_msl = &line_msl;
             output_draw.vertex_count =
                 static_cast<u32>(primitives * triangles * 3u);
             output_draw.topology =
-                graphics::BackendPrimitiveTopology::TriangleList;
+                ::vitreo::graphics::BackendPrimitiveTopology::TriangleList;
             output_draw.line_params = line_params.get();
             output_draw.line_quad_divisor = triangles;
             output_draw.line_coverage_alpha = line_mode == 1;
@@ -692,30 +689,31 @@ void D3D11Manager::execute_geometry(GuestAddr context, bool indexed, u32 count,
                                     u32 start_location, i32 base_vertex,
                                     u32 instance_count, u32 first_instance,
                                     const IndirectDraw& indirect) {
+    ImmediateScratch& scratch = scratch_for(context);
     auto& state = m_context_states[context];
     const auto decline = [](const char* why) {
         d3d11_diag("geometry shader draw: nothing drawn: %s", why);
     };
     const GuestAddr geometry_shader = state.geometry_shader;
-    auto gs_it = m_geometry_shaders.find(geometry_shader);
-    if (gs_it == m_geometry_shaders.end() || !gs_it->second.program) return;
+    auto gs_it = m_geometry_shaders.find_live(geometry_shader);
+    if (gs_it == nullptr || !gs_it->program) return;
     const InputTopology topology = input_topology(state.primitive_topology);
     if (topology.vertices_per_primitive == 0) {
         return decline("patch or undefined topology");
     }
-    if (topology.vertices_per_primitive != gs_it->second.input_primitive) {
+    if (topology.vertices_per_primitive != gs_it->input_primitive) {
         // Windows rejects this draw too (the debug layer names it); there is
         // no primitive to hand the shader.
         return decline("the input-assembler topology does not match the "
                        "geometry shader's input primitive");
     }
-    auto vs = m_vertex_shaders.find(state.vertex_shader);
-    if (vs == m_vertex_shaders.end()) return decline("no vertex shader");
-    if (!ensure_vertex_capture(vs->second)) {
+    auto vs = m_vertex_shaders.find_live(state.vertex_shader);
+    if (vs == nullptr) return decline("no vertex shader");
+    if (!ensure_vertex_capture((*vs))) {
         return decline("the vertex shader cannot be captured");
     }
-    const std::vector<u32> record_layout = vs->second.capture_registers;
-    const std::shared_ptr<graphics::BackendComputePipeline> kernel =
+    const std::vector<u32> record_layout = vs->capture_registers;
+    const std::shared_ptr<::vitreo::graphics::BackendComputePipeline> kernel =
         geometry_kernel_for(geometry_shader, record_layout,
                             minmax_sampler_mask(state.geometry_samplers));
     if (!kernel) {
@@ -744,13 +742,12 @@ void D3D11Manager::execute_geometry(GuestAddr context, bool indexed, u32 count,
     // winding, cuts, list primitives holding the cut value, the strip
     // adjacency table (graphics::assemble_primitive_vertices, measured).
     DirectCapture capture{};
-    if (const char* why = prepare_direct_capture(
-            state, indexed, count, start_location, base_vertex,
+    if (const char* why = prepare_direct_capture(scratch, state, indexed, count, start_location, base_vertex,
             instance_count, vpp,
             topology.strip_adjacency
-                ? graphics::PrimitiveAssembly::StripAdjacency
-                : topology.strip ? graphics::PrimitiveAssembly::Strip
-                                 : graphics::PrimitiveAssembly::List,
+                ? ::vitreo::graphics::PrimitiveAssembly::StripAdjacency
+                : topology.strip ? ::vitreo::graphics::PrimitiveAssembly::Strip
+                                 : ::vitreo::graphics::PrimitiveAssembly::List,
             static_cast<u32>(record_layout.size()), capture)) {
         return decline(why);
     }
@@ -779,10 +776,10 @@ void D3D11Manager::execute_geometry(GuestAddr context, bool indexed, u32 count,
     note_stream_out_stats(context, stats);
 }
 
-const char* D3D11Manager::prepare_direct_capture(
+const char* D3D11Manager::prepare_direct_capture(ImmediateScratch& scratch,
     const ContextState& state, bool indexed, u32 count, u32 start_location,
     i32 base_vertex, u32 instance_count, u32 vpp,
-    graphics::PrimitiveAssembly assembly, u32 record_vec4s,
+    ::vitreo::graphics::PrimitiveAssembly assembly, u32 record_vec4s,
     DirectCapture& out) {
     out = {};
     CaptureExtent extent{};
@@ -795,11 +792,11 @@ const char* D3D11Manager::prepare_direct_capture(
         return "the index data is not readable on the CPU";
     }
     const u32 cut = state.index_buffer_format == 42 ? 0xFFFFFFFFu : 0xFFFFu;
-    const std::vector<u32> ids = graphics::assemble_primitive_vertices(
+    const std::vector<u32> ids = ::vitreo::graphics::assemble_primitive_vertices(
         indices, indexed, cut, indexed ? base_vertex : 0, vpp, assembly);
     out.primitives = static_cast<u32>(ids.size() / vpp);
     if (out.primitives == 0) return nullptr;
-    // The capture writes a record for EVERY vertex the draw runs, the
+    // The capture writes a record for every vertex the draw runs, the
     // trailing ones no primitive uses included (a 9-vertex LINELIST_ADJ
     // runs vertex 8), so the buffer is sized by the draw's whole range,
     // never by the assembled ids alone: sizing by the ids let vertex 8's
@@ -820,31 +817,31 @@ const char* D3D11Manager::prepare_direct_capture(
     if (out.record_bytes * instance_count > MAX_GEOMETRY_BYTES) {
         return "the capture would exceed the size limit";
     }
-    if (!m_stream_out_target) {
-        graphics::BackendTexture2DDesc td{};
+    if (!scratch.stream_out_target) {
+        ::vitreo::graphics::BackendTexture2DDesc td{};
         td.width = td.height = 1;
         td.mip_levels = td.array_size = 1;
-        td.pixel_format = graphics::PixelFormat::RGBA8Unorm;
+        td.pixel_format = ::vitreo::graphics::PixelFormat::RGBA8Unorm;
         td.render_target = true;
-        m_stream_out_target = m_backend.create_texture_2d(td, nullptr, 0);
+        scratch.stream_out_target = m_backend.create_texture_2d(td, nullptr, 0);
     }
-    if (!m_stream_out_target) return "capture target unavailable";
+    if (!scratch.stream_out_target) return "capture target unavailable";
 
-    graphics::BackendBufferDesc storage{};
+    ::vitreo::graphics::BackendBufferDesc storage{};
     storage.shader_resource = true;
     storage.unordered_access = true;
     storage.byte_width = static_cast<usize>(out.record_bytes * instance_count);
     // Transient (gs-ring). The capture writes every record pass B reads.
-    out.records = m_transient.acquire(storage, nullptr, 0);
+    out.records = scratch.transient.acquire(storage, nullptr, 0);
     if (!out.records) return "capture buffer allocation failed";
-    graphics::BackendBufferDesc ids_desc{};
+    ::vitreo::graphics::BackendBufferDesc ids_desc{};
     ids_desc.byte_width = ids.size() * sizeof(u32);
     ids_desc.shader_resource = true;
-    out.ids = m_transient.acquire(ids_desc, ids.data(), ids_desc.byte_width);
+    out.ids = scratch.transient.acquire(ids_desc, ids.data(), ids_desc.byte_width);
     if (!capture_indices.empty()) {
         ids_desc.byte_width = capture_indices.size() * sizeof(u32);
         ids_desc.index_buffer = true;
-        out.capture_indices = m_transient.acquire(
+        out.capture_indices = scratch.transient.acquire(
             ids_desc, capture_indices.data(), ids_desc.byte_width);
         out.capture_index_count = static_cast<u32>(capture_indices.size());
     }
@@ -858,11 +855,12 @@ bool D3D11Manager::capture_direct_instance(
     GuestAddr context, bool indexed, u32 count, u32 start_location,
     i32 base_vertex, u32 first_instance, u32 instance,
     const DirectCapture& capture) {
+    ImmediateScratch& scratch = scratch_for(context);
     DrawVariant capture_draw{};
     capture_draw.kind = DrawVariant::Kind::Capture;
     capture_draw.buffer = capture.records.get();
     capture_draw.offset = static_cast<unsigned>(capture.record_bytes * instance);
-    capture_draw.target = m_stream_out_target.get();
+    capture_draw.target = scratch.stream_out_target.get();
     capture_draw.capture_indices = capture.capture_indices.get();
     capture_draw.capture_index_count = capture.capture_index_count;
     // Instance `instance` alone: SV_InstanceID = instance, and its
@@ -880,33 +878,33 @@ bool D3D11Manager::capture_direct_instance(
 
 u32 D3D11Manager::line_rasterization_mode(const ContextState& state) const {
     if (state.rasterizer_state == 0) return 0;
-    const auto rs = m_rasterizer_states.find(state.rasterizer_state);
-    if (rs == m_rasterizer_states.end()) return 0;
+    const auto rs = m_rasterizer_states.find_live(state.rasterizer_state);
+    if (rs == nullptr) return 0;
     // Learn D3D11_RASTERIZER_DESC (feature level 10.1+): MultisampleEnable
     // selects quadrilateral lines whatever AntialiasedLineEnable says;
     // AntialiasedLineEnable alone alpha-antialiased ones. WARP applies both
     // on one-sample targets too (d3d11_a07_rs_probe `R7`).
-    if (rs->second.desc.multisample_enable != 0) return 2;
-    if (rs->second.desc.antialiased_line_enable != 0) return 1;
+    if (rs->desc.multisample_enable != 0) return 2;
+    if (rs->desc.antialiased_line_enable != 0) return 1;
     return 0;
 }
 
-TransientBufferRing::Buffer D3D11Manager::line_quad_params(
+TransientBufferRing::Buffer D3D11Manager::line_quad_params(ImmediateScratch& scratch,
     const ContextState& state, u32 mode, u32 primitives) {
-    graphics::LineQuadParams params{};
+    ::vitreo::graphics::LineQuadParams params{};
     // D3D11.3 3.4.5: quadrilateral lines are 1.4 wide; an alpha-antialiased
     // line's rectangle is 4 wide on WARP (measured: pixels at 2 from the
     // line are written, with alpha 0).
     params.half_width = mode == 1 ? 2.0f : 0.7f;
     params.primitives = primitives;
     if (state.rasterizer_state != 0) {
-        const auto rs = m_rasterizer_states.find(state.rasterizer_state);
-        if (rs != m_rasterizer_states.end()) {
+        const auto rs = m_rasterizer_states.find_live(state.rasterizer_state);
+        if (rs != nullptr) {
             params.front_counter_clockwise =
-                rs->second.desc.front_counter_clockwise != 0 ? 1u : 0u;
+                rs->desc.front_counter_clockwise != 0 ? 1u : 0u;
             // D3D11_CULL_NONE 1, FRONT 2, BACK 3.
-            params.cull = rs->second.desc.cull_mode >= 2u
-                ? rs->second.desc.cull_mode - 1u : 0u;
+            params.cull = rs->desc.cull_mode >= 2u
+                ? rs->desc.cull_mode - 1u : 0u;
         }
     } else {
         params.cull = 2;  // the default state culls back faces
@@ -919,16 +917,17 @@ TransientBufferRing::Buffer D3D11Manager::line_quad_params(
         params.viewports[i][2] = state.viewports[i][0];
         params.viewports[i][3] = state.viewports[i][1];
     }
-    graphics::BackendBufferDesc desc{};
+    ::vitreo::graphics::BackendBufferDesc desc{};
     desc.byte_width = sizeof(params);
     desc.shader_resource = true;
-    return m_transient.acquire(desc, &params, sizeof(params));
+    return scratch.transient.acquire(desc, &params, sizeof(params));
 }
 
 bool D3D11Manager::execute_line_quads(GuestAddr context, bool indexed,
                                       u32 count, u32 start_location,
                                       i32 base_vertex, u32 instance_count,
                                       u32 first_instance, u32 mode) {
+    ImmediateScratch& scratch = scratch_for(context);
     auto& state = m_context_states[context];
     const auto decline = [](const char* why) {
         d3d11_unimplemented_once(
@@ -939,29 +938,29 @@ bool D3D11Manager::execute_line_quads(GuestAddr context, bool indexed,
     // Lines, lines with adjacency (their middle two vertices), or triangles
     // in WIREFRAME fill (their edges).
     u32 vpp = 0;
-    graphics::PrimitiveAssembly assembly = graphics::PrimitiveAssembly::List;
+    ::vitreo::graphics::PrimitiveAssembly assembly = ::vitreo::graphics::PrimitiveAssembly::List;
     switch (state.primitive_topology) {
     case 2: vpp = 2; break;                                            // LINELIST
-    case 3: vpp = 2; assembly = graphics::PrimitiveAssembly::Strip; break;
+    case 3: vpp = 2; assembly = ::vitreo::graphics::PrimitiveAssembly::Strip; break;
     case 10: vpp = 4; break;                                           // LINELIST_ADJ
-    case 11: vpp = 4; assembly = graphics::PrimitiveAssembly::Strip; break;
+    case 11: vpp = 4; assembly = ::vitreo::graphics::PrimitiveAssembly::Strip; break;
     case 4: vpp = 3; break;                                            // TRIANGLELIST
-    case 5: vpp = 3; assembly = graphics::PrimitiveAssembly::Strip; break;
+    case 5: vpp = 3; assembly = ::vitreo::graphics::PrimitiveAssembly::Strip; break;
     default:
         return decline("a triangle-with-adjacency topology in WIREFRAME fill");
     }
-    auto vs = m_vertex_shaders.find(state.vertex_shader);
-    if (vs == m_vertex_shaders.end()) return decline("no vertex shader");
-    if (!ensure_vertex_capture(vs->second)) {
+    auto vs = m_vertex_shaders.find_live(state.vertex_shader);
+    if (vs == nullptr) return decline("no vertex shader");
+    if (!ensure_vertex_capture((*vs))) {
         return decline("the vertex shader cannot be captured");
     }
-    auto msl = vs->second.line_quad_msl.find(vpp);
-    if (msl == vs->second.line_quad_msl.end()) {
+    auto msl = vs->line_quad_msl.find(vpp);
+    if (msl == vs->line_quad_msl.end()) {
         // The captured records, as pass C reads them: the vertex shader's
         // output registers, ascending (vs capture_registers).
-        std::vector<graphics::GsPassthroughOutput> outputs;
-        const auto container = graphics::parse_dxbc(
-            vs->second.bytecode.data(), vs->second.bytecode.size());
+        std::vector<::vitreo::graphics::GsPassthroughOutput> outputs;
+        const auto container = ::vitreo::graphics::parse_dxbc(
+            vs->bytecode.data(), vs->bytecode.size());
         bool expressible = container.valid();
         for (const auto& element : container.output_signature) {
             const u32 sv = element.system_value_type;
@@ -972,7 +971,7 @@ bool D3D11Manager::execute_line_quads(GuestAddr context, bool indexed,
                                                 element.register_num;
                                      });
             if (same == outputs.end()) {
-                graphics::GsPassthroughOutput o{};
+                ::vitreo::graphics::GsPassthroughOutput o{};
                 o.register_num = element.register_num;
                 o.component_type = element.component_type;
                 outputs.push_back(o);
@@ -991,17 +990,17 @@ bool D3D11Manager::execute_line_quads(GuestAddr context, bool indexed,
             }
         }
         std::vector<u32> registers;
-        for (const auto& o : graphics::gs_record_order(outputs)) {
+        for (const auto& o : ::vitreo::graphics::gs_record_order(outputs)) {
             registers.push_back(o.register_num);
         }
-        graphics::LineQuadSource source{};
+        ::vitreo::graphics::LineQuadSource source{};
         source.vertices_per_primitive = vpp;
         std::string generated =
-            expressible && registers == vs->second.capture_registers
-                ? graphics::generate_line_quad_vertex_msl(
+            expressible && registers == vs->capture_registers
+                ? ::vitreo::graphics::generate_line_quad_vertex_msl(
                       outputs, source, /*fixed_function_push=*/true)
                 : std::string{};
-        msl = vs->second.line_quad_msl.emplace(vpp, std::move(generated))
+        msl = vs->line_quad_msl.emplace(vpp, std::move(generated))
                   .first;
     }
     if (msl->second.empty()) {
@@ -1011,17 +1010,16 @@ bool D3D11Manager::execute_line_quads(GuestAddr context, bool indexed,
     const std::string* vertex_msl = &msl->second;
 
     DirectCapture capture{};
-    if (const char* why = prepare_direct_capture(
-            state, indexed, count, start_location, base_vertex,
+    if (const char* why = prepare_direct_capture(scratch, state, indexed, count, start_location, base_vertex,
             instance_count, vpp, assembly,
-            static_cast<u32>(vs->second.capture_registers.size()), capture)) {
+            static_cast<u32>(vs->capture_registers.size()), capture)) {
         return decline(why);
     }
     if (capture.primitives == 0) return true;
-    const auto params = line_quad_params(state, mode, capture.primitives);
+    const auto params = line_quad_params(scratch, state, mode, capture.primitives);
     if (!params) return decline("no parameter buffer");
-    const bool viewport_array = vs->second.writes_viewport_index;
-    const u32 triangles = graphics::line_quad_triangles_per_primitive(vpp);
+    const bool viewport_array = vs->writes_viewport_index;
+    const u32 triangles = ::vitreo::graphics::line_quad_triangles_per_primitive(vpp);
     for (u32 instance = 0; instance < instance_count; ++instance) {
         if (!capture_direct_instance(context, indexed, count, start_location,
                                      base_vertex, first_instance, instance,
@@ -1041,7 +1039,7 @@ bool D3D11Manager::execute_line_quads(GuestAddr context, bool indexed,
         output_draw.counts = capture.ids.get();
         output_draw.vertex_count = capture.primitives * triangles * 3u;
         output_draw.viewport_array = viewport_array;
-        output_draw.topology = graphics::BackendPrimitiveTopology::TriangleList;
+        output_draw.topology = ::vitreo::graphics::BackendPrimitiveTopology::TriangleList;
         output_draw.line_params = params.get();
         output_draw.line_quad_divisor = triangles;
         output_draw.line_coverage_alpha = mode == 1;
@@ -1056,24 +1054,24 @@ bool D3D11Manager::execute_line_quads(GuestAddr context, bool indexed,
 
 void D3D11Manager::execute_geometry_indirect(
     GuestAddr context, bool indexed, const IndirectDraw& indirect,
-    const std::shared_ptr<graphics::BackendComputePipeline>& kernel,
+    const std::shared_ptr<::vitreo::graphics::BackendComputePipeline>& kernel,
     const std::vector<u32>& record_layout,
-    const std::shared_ptr<graphics::BackendBuffer>& stats) {
+    const std::shared_ptr<::vitreo::graphics::BackendBuffer>& stats) {
     auto& state = m_context_states[context];
     const GuestAddr geometry_shader = state.geometry_shader;
-    const auto gs_it = m_geometry_shaders.find(geometry_shader);
-    if (gs_it == m_geometry_shaders.end()) return;
+    const auto gs_it = m_geometry_shaders.find_live(geometry_shader);
+    if (gs_it == nullptr) return;
     const InputTopology topology = input_topology(state.primitive_topology);
     const u32 vpp = topology.vertices_per_primitive;
     // What one primitive can expand to bounds how many the passes hold.
-    const GeometryShader& gs = gs_it->second;
+    const GeometryShader& gs = (*gs_it);
     u32 streams = 0;
     for (u32 s = 0; s < 4; ++s) {
         if ((gs.stream_mask & (1u << s)) != 0) streams = s + 1;
     }
     const u64 per_primitive =
         static_cast<u64>(gs.instance_count) *
-        graphics::gs_vertices_per_invocation(gs.output_topology,
+        ::vitreo::graphics::gs_vertices_per_invocation(gs.output_topology,
                                              gs.max_output_vertices) *
         std::max(gs.output_record_vec4s, 1u) * 16u * std::max(streams, 1u);
     const u64 max_primitives =
@@ -1089,25 +1087,26 @@ void D3D11Manager::execute_geometry_indirect(
     }
     GeometryInput in{};
     in.records = captured.capture.get();
-    in.records_offset = graphics::CAPTURE_HEADER_BYTES;
+    in.records_offset = ::vitreo::graphics::CAPTURE_HEADER_BYTES;
     in.ids = captured.ids.get();
     in.vertices_per_primitive = vpp;
     in.max_primitives = captured.primitive_capacity;
     in.primitive_count = captured.resolved.get();
-    in.primitive_count_offset = graphics::IA_RESOLVED_PRIMITIVES * sizeof(u32);
+    in.primitive_count_offset = ::vitreo::graphics::IA_RESOLVED_PRIMITIVES * sizeof(u32);
     // SV_PrimitiveID restarts with every instance (D3D11.3 8.17).
     in.primitives_per_instance_count = captured.resolved.get();
     in.primitives_per_instance_offset =
-        graphics::IA_RESOLVED_PRIMITIVES_PER_INSTANCE * sizeof(u32);
+        ::vitreo::graphics::IA_RESOLVED_PRIMITIVES_PER_INSTANCE * sizeof(u32);
     (void)geometry_expand(context, geometry_shader, kernel, in, stats);
 }
 
 bool D3D11Manager::execute_geometry_direct(
     GuestAddr context, bool indexed, u32 count, u32 start_location,
     i32 base_vertex, u32 instance_count, u32 first_instance,
-    const std::shared_ptr<graphics::BackendComputePipeline>& kernel,
+    const std::shared_ptr<::vitreo::graphics::BackendComputePipeline>& kernel,
     const std::vector<u32>& record_layout,
-    const std::shared_ptr<graphics::BackendBuffer>& stats) {
+    const std::shared_ptr<::vitreo::graphics::BackendBuffer>& stats) {
+    ImmediateScratch& scratch = scratch_for(context);
     auto& state = m_context_states[context];
     const auto decline = [](const char* why) {
         d3d11_diag("geometry shader draw: nothing drawn: %s", why);
@@ -1133,7 +1132,7 @@ bool D3D11Manager::execute_geometry_direct(
     if (!draw_indices(state, indexed, count, extent, values)) {
         return decline("the index data is not readable on the CPU");
     }
-    graphics::IaResolveParams params{};
+    ::vitreo::graphics::IaResolveParams params{};
     params.indexed = indexed ? 1u : 0u;
     params.index_32bit = extent.index_mode == 2u ? 1u : 0u;
     params.index_first = 0;
@@ -1143,7 +1142,7 @@ bool D3D11Manager::execute_geometry_direct(
     // The same ceilings as the per-instance path: a draw that cannot fit is
     // declined whole, never drawn in part.
     params.record_capacity = static_cast<u32>(std::min<u64>(
-        (MAX_GEOMETRY_BYTES - graphics::CAPTURE_HEADER_BYTES) / record_bytes,
+        (MAX_GEOMETRY_BYTES - ::vitreo::graphics::CAPTURE_HEADER_BYTES) / record_bytes,
         0xFFFFFFFFull));
     params.primitive_capacity = static_cast<u32>(
         MAX_GEOMETRY_BYTES / (4u * static_cast<u64>(vpp)));
@@ -1157,39 +1156,39 @@ bool D3D11Manager::execute_geometry_direct(
                 : std::array<u32, 5>{count, instance_count, start_location,
                                      first_instance, 0u};
     std::vector<u32> ids;
-    const auto resolved = graphics::ia_resolve_model(params, args, values, ids);
-    if (resolved[graphics::IA_RESOLVED_OVERFLOW] != 0) {
+    const auto resolved = ::vitreo::graphics::ia_resolve_model(params, args, values, ids);
+    if (resolved[::vitreo::graphics::IA_RESOLVED_OVERFLOW] != 0) {
         return decline("the capture would exceed the size limit");
     }
-    const u32 primitives = resolved[graphics::IA_RESOLVED_PRIMITIVES];
+    const u32 primitives = resolved[::vitreo::graphics::IA_RESOLVED_PRIMITIVES];
     if (primitives == 0) return true;
-    const u32 keys = resolved[graphics::IA_RESOLVED_VERTICES];
+    const u32 keys = resolved[::vitreo::graphics::IA_RESOLVED_VERTICES];
 
-    if (!m_stream_out_target) {
-        graphics::BackendTexture2DDesc td{};
+    if (!scratch.stream_out_target) {
+        ::vitreo::graphics::BackendTexture2DDesc td{};
         td.width = td.height = 1;
         td.mip_levels = td.array_size = 1;
-        td.pixel_format = graphics::PixelFormat::RGBA8Unorm;
+        td.pixel_format = ::vitreo::graphics::PixelFormat::RGBA8Unorm;
         td.render_target = true;
-        m_stream_out_target = m_backend.create_texture_2d(td, nullptr, 0);
+        scratch.stream_out_target = m_backend.create_texture_2d(td, nullptr, 0);
     }
-    if (!m_stream_out_target) return decline("capture target unavailable");
+    if (!scratch.stream_out_target) return decline("capture target unavailable");
     // The capture buffer opens with the {keys per instance, capacity} header
     // the draw-relative capture reads (graphics::CAPTURE_HEADER_BYTES);
     // records follow, every one the expansion reads written by the capture.
-    graphics::BackendBufferDesc storage{};
+    ::vitreo::graphics::BackendBufferDesc storage{};
     storage.shader_resource = true;
     storage.unordered_access = true;
-    storage.byte_width = static_cast<usize>(graphics::CAPTURE_HEADER_BYTES +
+    storage.byte_width = static_cast<usize>(::vitreo::graphics::CAPTURE_HEADER_BYTES +
                                             static_cast<u64>(keys) * record_bytes);
-    const std::array<u32, 4> header{resolved[graphics::IA_RESOLVED_KEY_STRIDE],
+    const std::array<u32, 4> header{resolved[::vitreo::graphics::IA_RESOLVED_KEY_STRIDE],
                                     keys, 0u, 0u};
-    static_assert(sizeof(header) == graphics::CAPTURE_HEADER_BYTES);
-    auto records = m_transient.acquire(storage, header.data(), sizeof(header));
-    graphics::BackendBufferDesc ids_desc{};
+    static_assert(sizeof(header) == ::vitreo::graphics::CAPTURE_HEADER_BYTES);
+    auto records = scratch.transient.acquire(storage, header.data(), sizeof(header));
+    ::vitreo::graphics::BackendBufferDesc ids_desc{};
     ids_desc.shader_resource = true;
     ids_desc.byte_width = ids.size() * sizeof(u32);
-    auto id_buffer = m_transient.acquire(ids_desc, ids.data(),
+    auto id_buffer = scratch.transient.acquire(ids_desc, ids.data(),
                                          ids_desc.byte_width);
     // An indexed capture runs the draw's index values with the strip-cut
     // values left out (they name no vertex, D3D11.3 8.12): nothing reads
@@ -1201,29 +1200,27 @@ bool D3D11Manager::execute_geometry_direct(
         for (const u32 v : values) {
             if (v != cut) kept.push_back(v);
         }
-        graphics::BackendBufferDesc index_desc{};
+        ::vitreo::graphics::BackendBufferDesc index_desc{};
         index_desc.shader_resource = true;
         index_desc.index_buffer = true;
         index_desc.byte_width = std::max<usize>(kept.size(), 1u) * sizeof(u32);
-        capture_indices = m_transient.acquire(index_desc, kept.data(),
+        capture_indices = scratch.transient.acquire(index_desc, kept.data(),
                                               kept.size() * sizeof(u32));
     }
     if (!records || !id_buffer || (indexed && !capture_indices)) {
         return decline("primitive assembly buffers could not be allocated");
     }
 
-    // ---- WS5 begin ----
-    // The mesh path (host-offload plan WS5):
-    // the capture runs in the guest's own pass, then one mesh draw expands
-    // and rasterizes in the same encoder. select_gs_path keeps everything it
-    // cannot draw bit-identically on the three passes below.
+    // The mesh path: the capture runs in the guest's own pass, then one mesh
+    // draw expands and rasterizes in the same encoder. select_gs_path keeps
+    // everything it cannot draw bit-identically on the three passes below.
     // The shader's own copy (GeometryShader::mesh_msl, a node-stable map):
     // referenced, not copied, so the draw neither copies the source nor
     // hashes it again for the pipeline key (msl_hash memoises by address).
     const std::string* mesh_msl = nullptr;
-    if (auto gs_it = m_geometry_shaders.find(state.geometry_shader);
-        gs_it != m_geometry_shaders.end() && gs_it->second.mesh.eligible) {
-        GeometryShader& gs = gs_it->second;
+    if (auto gs_it = m_geometry_shaders.find_live(state.geometry_shader);
+        gs_it != nullptr && gs_it->mesh.eligible) {
+        GeometryShader& gs = (*gs_it);
         const gs_mesh::GsPathChoice choice = gs_mesh::select_gs_path(
             gs.mesh, gs_mesh_draw_facts(context, gs, /*indirect=*/false,
                                         u64{primitives} * gs.instance_count));
@@ -1245,15 +1242,14 @@ bool D3D11Manager::execute_geometry_direct(
             d3d11_diag("GS draw three-pass: %s", choice.why);
         }
     }
-    // ---- WS5 end ----
     // A: every instance's vertices in one capture draw, at the draw's own
     // StartInstanceLocation (per-instance elements step as in the real draw).
     DrawVariant capture_draw{};
     capture_draw.kind = DrawVariant::Kind::Capture;
     capture_draw.buffer = records.get();
     capture_draw.offset = 0;
-    capture_draw.target = m_stream_out_target.get();
-    capture_draw.capture_in_pass = mesh_msl != nullptr;  // WS5
+    capture_draw.target = scratch.stream_out_target.get();
+    capture_draw.capture_in_pass = mesh_msl != nullptr;
     capture_draw.capture_relative = true;
     if (indexed) {
         capture_draw.capture_indices = capture_indices.get();
@@ -1269,13 +1265,12 @@ bool D3D11Manager::execute_geometry_direct(
     // B + C: one expansion over (primitive x instance), one draw.
     GeometryInput in{};
     in.records = records.get();
-    in.records_offset = graphics::CAPTURE_HEADER_BYTES;
+    in.records_offset = ::vitreo::graphics::CAPTURE_HEADER_BYTES;
     in.ids = id_buffer.get();
     in.vertices_per_primitive = vpp;
     in.max_primitives = primitives;
     in.primitives_per_instance =
-        resolved[graphics::IA_RESOLVED_PRIMITIVES_PER_INSTANCE];
-    // ---- WS5 begin ----
+        resolved[::vitreo::graphics::IA_RESOLVED_PRIMITIVES_PER_INSTANCE];
     if (mesh_msl != nullptr) {
         bool refused = false;
         if (geometry_mesh_draw(context, m_context_states[context].geometry_shader,
@@ -1288,12 +1283,10 @@ bool D3D11Manager::execute_geometry_direct(
         d3d11_diag("GS mesh draw not submitted (%s); three-pass",
                       refused ? "pipeline refused" : "declined");
     }
-    // ---- WS5 end ----
     return geometry_expand(context, m_context_states[context].geometry_shader,
                            kernel, in, stats);
 }
 
-// ---- WS5 begin ----
 namespace {
 
 /// DXGI formats whose Min/Max blending gives the same bits in any order:
@@ -1337,28 +1330,28 @@ gs_mesh::GsDrawFacts D3D11Manager::gs_mesh_draw_facts(GuestAddr context,
     f.statistics_query = pipeline_statistics_building(context);
     f.stream_output = !gs.stream_out.empty();
     bool wireframe = false;
-    if (const auto rs = m_rasterizer_states.find(state.rasterizer_state);
-        state.rasterizer_state != 0 && rs != m_rasterizer_states.end()) {
-        wireframe = rs->second.desc.fill_mode == 2u;  // D3D11_FILL_WIREFRAME
+    if (const auto rs = m_rasterizer_states.find_live(state.rasterizer_state);
+        state.rasterizer_state != 0 && rs != nullptr) {
+        wireframe = rs->desc.fill_mode == 2u;  // D3D11_FILL_WIREFRAME
     }
     f.wireframe = wireframe;
     f.line_quads = line_rasterization_mode(state) != 0 &&
                    (gs.output_topology == 3 || (gs.output_topology == 5 && wireframe));
 
     // The pixel shader: what it reads, and whether it writes memory or coverage.
-    if (const auto ps = m_pixel_shaders.find(state.pixel_shader);
-        state.pixel_shader != 0 && ps != m_pixel_shaders.end()) {
-        f.ps_uav = ps->second.binding_layout.uav_flat != 0 ||
-                   ps->second.binding_layout.uav_arrayed != 0;
-        f.ps_writes_coverage = ps->second.writes_coverage;
-        if (ps->second.msl_source_hash == 0) {
-            ps->second.msl_source_hash = std::hash<std::string>{}(ps->second.msl_source);
+    if (const auto ps = m_pixel_shaders.find_live(state.pixel_shader);
+        state.pixel_shader != 0 && ps != nullptr) {
+        f.ps_uav = ps->binding_layout.uav_flat != 0 ||
+                   ps->binding_layout.uav_arrayed != 0;
+        f.ps_writes_coverage = ps->writes_coverage;
+        if (ps->msl_source_hash == 0) {
+            ps->msl_source_hash = std::hash<std::string>{}(ps->msl_source);
         }
-        u8& link = gs.mesh_ps_link[ps->second.msl_source_hash];
+        u8& link = gs.mesh_ps_link[ps->msl_source_hash.load()];
         if ((link & 1u) == 0) {
             link = 1u | 2u;
-            const auto container = graphics::parse_dxbc(ps->second.bytecode.data(),
-                                                        ps->second.bytecode.size());
+            const auto container = ::vitreo::graphics::parse_dxbc(ps->bytecode.data(),
+                                                        ps->bytecode.size());
             if (!container.valid()) link &= ~2u;
             for (const auto& e : container.input_signature) {
                 const u32 sv = e.system_value_type;
@@ -1371,7 +1364,7 @@ gs_mesh::GsDrawFacts D3D11Manager::gs_mesh_draw_facts(GuestAddr context,
                     const u8 name = static_cast<u8>(sv);
                     const bool gs_writes = std::any_of(
                         gs.passthrough_outputs.begin(), gs.passthrough_outputs.end(),
-                        [&](const graphics::GsPassthroughOutput& o) {
+                        [&](const ::vitreo::graphics::GsPassthroughOutput& o) {
                             return o.delivered &&
                                    std::find(o.component_system_values.begin(),
                                              o.component_system_values.end(),
@@ -1382,7 +1375,7 @@ gs_mesh::GsDrawFacts D3D11Manager::gs_mesh_draw_facts(GuestAddr context,
                 if (sv != 0 && sv != NAME_CLIP_DISTANCE) continue;  // other SVs are PS-side
                 const bool written = std::any_of(
                     gs.passthrough_outputs.begin(), gs.passthrough_outputs.end(),
-                    [&](const graphics::GsPassthroughOutput& o) {
+                    [&](const ::vitreo::graphics::GsPassthroughOutput& o) {
                         return o.delivered && !o.is_position &&
                                o.register_num == e.register_num;
                     });
@@ -1396,21 +1389,21 @@ gs_mesh::GsDrawFacts D3D11Manager::gs_mesh_draw_facts(GuestAddr context,
 
     // The output merger. A null blend state is the default: no blending,
     // every channel written.
-    const auto blend = m_blend_states.find(state.blend_state);
-    const bool have_blend = state.blend_state != 0 && blend != m_blend_states.end();
+    const auto blend = m_blend_states.find_live(state.blend_state);
+    const bool have_blend = state.blend_state != 0 && blend != nullptr;
     if (have_blend) {
-        f.alpha_to_coverage = blend->second.desc.alpha_to_coverage_enable != 0;
+        f.alpha_to_coverage = blend->desc.alpha_to_coverage_enable != 0;
     }
     for (u32 slot = 0; slot < 8; ++slot) {
         if (state.render_targets[slot] == 0) continue;
-        const auto rtv = m_render_target_views.find(state.render_targets[slot]);
-        if (rtv == m_render_target_views.end()) continue;
+        const auto rtv = m_render_target_views.find_live(state.render_targets[slot]);
+        if (rtv == nullptr) continue;
         gs_mesh::RenderTargetFacts& rt = f.rts[slot];
         rt.bound = true;
-        rt.minmax_exact = minmax_exact_dxgi_format(rtv->second.format);
+        rt.minmax_exact = minmax_exact_dxgi_format(rtv->format);
         rt.write_mask = 0xF;
         if (have_blend) {
-            const auto& d = blend->second.desc;
+            const auto& d = blend->desc;
             const u32 i = d.independent_blend_enable != 0 ? slot : 0u;
             rt.write_mask = static_cast<u8>(d.render_target_write_mask[i] & 0xFu);
             rt.blend = d.blend_enable[i] != 0;
@@ -1425,9 +1418,9 @@ gs_mesh::GsDrawFacts D3D11Manager::gs_mesh_draw_facts(GuestAddr context,
         f.depth_enable = true;
         f.depth_write = true;
         f.depth_func = gs_mesh::kComparisonLess;
-        if (const auto dss = m_depth_stencil_states.find(state.depth_stencil_state);
-            state.depth_stencil_state != 0 && dss != m_depth_stencil_states.end()) {
-            const auto& d = dss->second.desc;
+        if (const auto dss = m_depth_stencil_states.find_live(state.depth_stencil_state);
+            state.depth_stencil_state != 0 && dss != nullptr) {
+            const auto& d = dss->desc;
             f.depth_enable = d.depth_enable != 0;
             f.depth_write = d.depth_write_mask != 0;
             f.depth_func = static_cast<u8>(d.depth_func);
@@ -1446,14 +1439,14 @@ gs_mesh::GsDrawFacts D3D11Manager::gs_mesh_draw_facts(GuestAddr context,
 
 bool D3D11Manager::bind_geometry_mesh_stage(GuestAddr context,
                                             const DrawVariant& variant,
-                                            graphics::BackendDrawCall& call,
+                                            ::vitreo::graphics::BackendDrawCall& call,
                                             float depth_offset,
                                             std::vector<u32>& push,
-                                            graphics::BackendMeshDraw& mesh) {
+                                            ::vitreo::graphics::BackendMeshDraw& mesh) {
     const auto& state = m_context_states[context];
-    const auto gs_it = m_geometry_shaders.find(state.geometry_shader);
-    if (gs_it == m_geometry_shaders.end()) return false;
-    const d3d11::ShaderBindingLayout& layout = gs_it->second.binding_layout;
+    const auto gs_it = m_geometry_shaders.find_live(state.geometry_shader);
+    if (gs_it == nullptr) return false;
+    const d3d11::ShaderBindingLayout& layout = gs_it->binding_layout;
     if (layout.uses_descriptor_tables) return false;
     // Nothing of the vertex shader's: the mesh stage runs the geometry
     // program, and the call's vertex-stage fields are what it binds.
@@ -1476,26 +1469,26 @@ bool D3D11Manager::bind_geometry_mesh_stage(GuestAddr context,
     call.vertex_count = 0;
     call.indirect.buffer = nullptr;
     // b#, t#, s#: as bind_compute_stage binds them for the expansion kernel.
-    for (u32 slot = 0; slot < graphics::BACKEND_MAX_CONSTANT_BUFFER_SLOTS; ++slot) {
-        const auto buffer = m_buffers.find(state.geometry_constant_buffers[slot]);
-        if (state.geometry_constant_buffers[slot] == 0 || buffer == m_buffers.end()) continue;
-        call.vertex_constant_buffers[slot] = buffer->second.backend.get();
+    for (u32 slot = 0; slot < ::vitreo::graphics::BACKEND_MAX_CONSTANT_BUFFER_SLOTS; ++slot) {
+        const auto buffer = m_buffers.find_live(state.geometry_constant_buffers[slot]);
+        if (state.geometry_constant_buffers[slot] == 0 || buffer == nullptr) continue;
+        call.vertex_constant_buffers[slot] = buffer->backend.get();
         call.vertex_constant_buffer_offsets[slot] = constant_buffer_bind_offset(
             state.geometry_constant_buffers[slot], state.geometry_constant_first[slot]);
     }
-    for (u32 slot = 0; slot < graphics::BACKEND_MAX_TEXTURE_SLOTS; ++slot) {
+    for (u32 slot = 0; slot < ::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS; ++slot) {
         const GuestAddr address = state.geometry_shader_resources[slot];
-        if (const auto srv = m_shader_resource_views.find(address);
-            address != 0 && srv != m_shader_resource_views.end()) {
-            if (srv->second.texture_buffer != nullptr) {
-                call.vertex_srv_texture_buffers[slot] = srv->second.texture_buffer.get();
+        if (const auto srv = m_shader_resource_views.find_live(address);
+            address != 0 && srv != nullptr) {
+            if (srv->texture_buffer != nullptr) {
+                call.vertex_srv_texture_buffers[slot] = srv->texture_buffer.get();
             }
-            if (srv->second.buffer != 0 && srv->second.texture_buffer == nullptr) {
-                if (const auto buffer = m_buffers.find(srv->second.buffer);
-                    buffer != m_buffers.end()) {
-                    call.vertex_srv_buffers[slot] = buffer->second.backend.get();
+            if (srv->buffer != 0 && srv->texture_buffer == nullptr) {
+                if (const auto buffer = m_buffers.find_live(srv->buffer);
+                    buffer != nullptr) {
+                    call.vertex_srv_buffers[slot] = buffer->backend.get();
                     call.vertex_srv_buffer_offsets[slot] =
-                        srv->second.first_element * srv->second.element_bytes;
+                        srv->first_element * srv->element_bytes;
                 }
             }
             resolve_shader_resource(address, call.vertex_textures[slot],
@@ -1517,20 +1510,20 @@ bool D3D11Manager::bind_geometry_mesh_stage(GuestAddr context,
     mesh.expansion_offsets = {variant.offset, 0u, 0u, variant.index_offset};
     mesh.mesh_groups = variant.mesh_groups;
     mesh.object_threadgroups =
-        (variant.mesh_groups + graphics::kMaxMeshGroupsPerObjectGroup - 1) /
-        graphics::kMaxMeshGroupsPerObjectGroup;
+        (variant.mesh_groups + ::vitreo::graphics::kMaxMeshGroupsPerObjectGroup - 1) /
+        ::vitreo::graphics::kMaxMeshGroupsPerObjectGroup;
     mesh.barrier_before_mesh = true;
     call.mesh = &mesh;
     // The push block geometry_expand binds for the kernel, plus member 7.
     push = sampler_push_block(state.geometry_samplers);
-    if (push.size() * sizeof(u32) < graphics::kPushBlockBytes) {
-        push.resize(graphics::kPushBlockBytes / sizeof(u32), 0u);
+    if (push.size() * sizeof(u32) < ::vitreo::graphics::kPushBlockBytes) {
+        push.resize(::vitreo::graphics::kPushBlockBytes / sizeof(u32), 0u);
     }
     fill_constant_buffer_limits(push, state.geometry_constant_buffers,
                                 state.geometry_constant_first,
                                 state.geometry_constant_count);
     fill_typed_buffer_biases(push, state.geometry_shader_resources);
-    std::memcpy(push.data() + graphics::kFixedFunctionOffset / sizeof(u32),
+    std::memcpy(push.data() + ::vitreo::graphics::kFixedFunctionOffset / sizeof(u32),
                 &depth_offset, sizeof(depth_offset));
     call.vertex_constants = push.data();
     call.vertex_constants_size = push.size() * sizeof(u32);
@@ -1541,12 +1534,13 @@ bool D3D11Manager::geometry_mesh_draw(GuestAddr context,
                                       GuestAddr geometry_shader,
                                       const std::string& mesh_msl,
                                       const GeometryInput& in, bool& refused) {
+    ImmediateScratch& scratch = scratch_for(context);
     refused = false;
-    const auto gs_it = m_geometry_shaders.find(geometry_shader);
-    if (gs_it == m_geometry_shaders.end() || !gs_it->second.mesh.eligible) {
+    const auto gs_it = m_geometry_shaders.find_live(geometry_shader);
+    if (gs_it == nullptr || !gs_it->mesh.eligible) {
         return false;
     }
-    const GeometryShader& gs = gs_it->second;
+    const GeometryShader& gs = (*gs_it);
     const u64 invocations = in.max_primitives * gs.instance_count;
     if (invocations == 0) return true;
     const u32 k = gs.mesh.fit.invocations_per_group;
@@ -1555,24 +1549,24 @@ bool D3D11Manager::geometry_mesh_draw(GuestAddr context,
     // The control block geometry_expand writes (no count region: the counts
     // are threadgroup memory). The invocation limit is always on, since the
     // last threadgroup holds threads past the last invocation.
-    std::array<u32, graphics::kGsInvocationCountBase> control{};
-    control[graphics::kGsControlFlags] =
-        graphics::kGsFlagInvocationLimit |
-        (in.primitives_per_instance != 0 ? graphics::kGsFlagPrimitiveIdModulo : 0u) |
-        (in.primitive_id_table ? graphics::kGsFlagPrimitiveIdTable : 0u);
+    std::array<u32, ::vitreo::graphics::kGsInvocationCountBase> control{};
+    control[::vitreo::graphics::kGsControlFlags] =
+        ::vitreo::graphics::kGsFlagInvocationLimit |
+        (in.primitives_per_instance != 0 ? ::vitreo::graphics::kGsFlagPrimitiveIdModulo : 0u) |
+        (in.primitive_id_table ? ::vitreo::graphics::kGsFlagPrimitiveIdTable : 0u);
     control[1] = 2u;
     control[2] = 0u;
     control[3] = 0u;
     control[4] = in.vertices_per_primitive;
-    control[graphics::kGsControlInvocationLimit] = static_cast<u32>(invocations);
-    control[graphics::kGsControlPrimitivesPerInstance] = in.primitives_per_instance;
-    control[graphics::kGsControlStreamStride] = static_cast<u32>(invocations);
-    control[graphics::kGsControlPrimitiveIdTable] = in.primitive_id_table_offset;
-    graphics::BackendBufferDesc desc{};
+    control[::vitreo::graphics::kGsControlInvocationLimit] = static_cast<u32>(invocations);
+    control[::vitreo::graphics::kGsControlPrimitivesPerInstance] = in.primitives_per_instance;
+    control[::vitreo::graphics::kGsControlStreamStride] = static_cast<u32>(invocations);
+    control[::vitreo::graphics::kGsControlPrimitiveIdTable] = in.primitive_id_table_offset;
+    ::vitreo::graphics::BackendBufferDesc desc{};
     desc.shader_resource = true;
     desc.unordered_access = true;
     desc.byte_width = sizeof(control);
-    auto block = m_transient.acquire(desc, control.data(), sizeof(control));
+    auto block = scratch.transient.acquire(desc, control.data(), sizeof(control));
     if (!block) return false;
 
     DrawVariant mesh_draw{};
@@ -1590,9 +1584,8 @@ bool D3D11Manager::geometry_mesh_draw(GuestAddr context,
     mesh_draw.mesh_threads = k;
     execute_draw(context, false, 0, 0, 0, 1, 0, 0, 0, &mesh_draw);
     refused = mesh_draw.mesh_refused;
-    if (mesh_draw.submitted) ++m_gs_mesh_draws;
+    if (mesh_draw.submitted) ++scratch.gs_mesh_draws;
     return mesh_draw.submitted;
 }
-// ---- WS5 end ----
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d11

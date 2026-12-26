@@ -88,7 +88,7 @@ public:
     [[nodiscard]] static VResult<MemoryRegion> allocate(usize size, MemoryProtection prot = MemoryProtection::ReadWrite);
 
     /// Wrap an externally-owned host buffer WITHOUT taking ownership.
-    /// The returned region will NOT munmap @p host_ptr on destruction; the
+    /// The returned region will not munmap @p host_ptr on destruction; the
     /// caller (e.g. a shared-memory object) owns the lifetime. Used to bind
     /// cross-process shared memory (mmap MAP_SHARED) into the guest arena.
     [[nodiscard]] static MemoryRegion borrow(Byte* host_ptr, usize size,
@@ -153,7 +153,7 @@ private:
     Byte* data_ = nullptr;
     usize size_ = 0;
     MemoryProtection protection_ = MemoryProtection::None;
-    bool owns_ = true;  ///< When false, dtor/move do NOT munmap data_.
+    bool owns_ = true;  ///< When false, dtor/move do not munmap data_.
 };
 
 } // namespace vitreo

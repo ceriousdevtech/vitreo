@@ -1,0 +1,13 @@
+#stdout 97
+el=3
+titled
+el=0
+C:\Windows
+el=4
+batch via start [arg]
+
+C:\vcmdprobe\work\start_cmd>el=0
+
+#stderr 0
+
+#exit 0

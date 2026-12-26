@@ -9,10 +9,10 @@
 #include <mutex>
 
 namespace vitreo {
-
 class GuestMemory;
+}
 
-namespace winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 class CrtMemoryManager;
 
@@ -65,5 +65,4 @@ private:
 /// Register locale exports shared by msvcrt.dll and UCRT API-set aliases.
 DllExports create_crt_locale_thunks(CrtLocaleManager& mgr);
 
-} // namespace winapi
-} // namespace vitreo
+} // namespace vitreo::winapi::msvcrt

@@ -14,7 +14,7 @@ using namespace vitreo::cpu::jit::test::ir_emit;
 // Segment-override addressing.
 //
 // `mov eax, fs:[0x18]` is how a Win32 guest reaches its TEB, and on
-// RollerCoaster Tycoon 3 the FS override alone was 3014 declines — 35% of
+// RollerCoaster Tycoon 3 the FS override alone was 3014 declines -- 35% of
 // everything left. The base comes from CpuState, so every segment uses the
 // same mechanism; FS is just the one with a non-zero base in practice, which
 // is exactly why a test that only used a zero-base segment would prove
@@ -76,14 +76,14 @@ void expect_segment_matches_interpreter(const std::vector<u8>& code,
 
 TEST(IrEmitSegment, FsAbsoluteLoadReadsThroughTheSegmentBase) {
     REQUIRE_IR_GATE();
-    // mov eax, fs:[0x18]  — the TEB self-pointer read.
+    // mov eax, fs:[0x18]  -- the TEB self-pointer read.
     expect_segment_matches_interpreter(
         {0x64, 0xA1, 0x18, 0x00, 0x00, 0x00}, "mov eax, fs:[0x18]");
 }
 
 TEST(IrEmitSegment, FsBaseRelativeAndIndexedForms) {
     REQUIRE_IR_GATE();
-    // mov eax, fs:[ebx]     — base register plus the segment base
+    // mov eax, fs:[ebx]     -- base register plus the segment base
     expect_segment_matches_interpreter({0x64, 0x8B, 0x03}, "mov eax, fs:[ebx]");
     // mov eax, fs:[ebx+4]
     expect_segment_matches_interpreter({0x64, 0x8B, 0x43, 0x04},

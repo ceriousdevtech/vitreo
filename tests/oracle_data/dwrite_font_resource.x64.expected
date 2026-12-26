@@ -1,0 +1,70 @@
+probe=dwrite_font_resource arch=amd64
+segoe400 hasvar=0 count=4 hr=0x00000000 wght=400 wdth=100 ital=0 slnt=0 | small hr=0x8007007a big hr=0x00000000
+segoe400.GetFontResource hr=0x00000000
+segoe400.res index=0 axiscount=4 hasvar=0
+segoe400.res.defaults hr=0x00000000 wght=400 wdth=100 ital=0 slnt=0 | small hr=0x8007007a
+segoe400.res.ranges hr=0x00000000 wght=400..400 wdth=100..100 ital=0..0 slnt=0..0
+segoe400.res.axis0 attr=0 names hr=0x00000000 '' valuenames=0
+segoe400.res.axis1 attr=0 names hr=0x00000000 '' valuenames=0
+segoe400.res.axis2 attr=0 names hr=0x00000000 '' valuenames=0
+segoe400.res.axis3 attr=0 names hr=0x00000000 '' valuenames=0
+segoe400.res.axis4 attr=0 names hr=0x80070057 '' valuenames=0
+segoe400.res.GetFontFile hr=0x00000000
+segoe400.res.create.none hr=0x00000000 -> hasvar=0 count=4 hr=0x00000000 wght=400 wdth=100 ital=0 slnt=0 | small hr=0x8007007a big hr=0x00000000
+segoe400.res.create.wght700 hr=0x00000000 -> hasvar=0 count=4 hr=0x00000000 wght=400 wdth=100 ital=0 slnt=0 | small hr=0x8007007a big hr=0x00000000
+segoe400.res.create.wght1200 hr=0x00000000 -> hasvar=0 count=4 hr=0x00000000 wght=400 wdth=100 ital=0 slnt=0 | small hr=0x8007007a big hr=0x00000000
+segoe400.res.create.unknown hr=0x00000000 -> hasvar=0 count=4 hr=0x00000000 wght=400 wdth=100 ital=0 slnt=0 | small hr=0x8007007a big hr=0x00000000
+segoe400.res.create.ital1 hr=0x00000000 -> hasvar=0 count=4 hr=0x00000000 wght=400 wdth=100 ital=0 slnt=0 | small hr=0x8007007a big hr=0x00000000
+segoe400.res.create.sims4 hr=0x80070057
+segoe400i hasvar=0 count=4 hr=0x00000000 wght=400 wdth=100 ital=1 slnt=-12 | small hr=0x8007007a big hr=0x00000000
+segoe400i.GetFontResource hr=0x00000000
+segoe400i.res index=0 axiscount=4 hasvar=0
+segoe400i.res.defaults hr=0x00000000 wght=400 wdth=100 ital=1 slnt=-12 | small hr=0x8007007a
+segoe400i.res.ranges hr=0x00000000 wght=400..400 wdth=100..100 ital=1..1 slnt=-12..-12
+segoe400i.res.axis0 attr=0 names hr=0x00000000 '' valuenames=0
+segoe400i.res.axis1 attr=0 names hr=0x00000000 '' valuenames=0
+segoe400i.res.axis2 attr=0 names hr=0x00000000 '' valuenames=0
+segoe400i.res.axis3 attr=0 names hr=0x00000000 '' valuenames=0
+segoe400i.res.axis4 attr=0 names hr=0x80070057 '' valuenames=0
+segoe400i.res.GetFontFile hr=0x00000000
+segoe400i.res.create.none hr=0x00000000 -> hasvar=0 count=4 hr=0x00000000 wght=400 wdth=100 ital=1 slnt=-12 | small hr=0x8007007a big hr=0x00000000
+segoe400i.res.create.wght700 hr=0x00000000 -> hasvar=0 count=4 hr=0x00000000 wght=400 wdth=100 ital=1 slnt=-12 | small hr=0x8007007a big hr=0x00000000
+segoe400i.res.create.wght1200 hr=0x00000000 -> hasvar=0 count=4 hr=0x00000000 wght=400 wdth=100 ital=1 slnt=-12 | small hr=0x8007007a big hr=0x00000000
+segoe400i.res.create.unknown hr=0x00000000 -> hasvar=0 count=4 hr=0x00000000 wght=400 wdth=100 ital=1 slnt=-12 | small hr=0x8007007a big hr=0x00000000
+segoe400i.res.create.ital1 hr=0x00000000 -> hasvar=0 count=4 hr=0x00000000 wght=400 wdth=100 ital=1 slnt=-12 | small hr=0x8007007a big hr=0x00000000
+segoe400i.res.create.sims4 hr=0x80070057
+segvar600 hasvar=1 count=5 hr=0x00000000 opsz=10.5 wght=600 wdth=100 ital=0 slnt=0 | small hr=0x8007007a big hr=0x00000000
+segvar600.GetFontResource hr=0x00000000
+segvar600.res index=0 axiscount=5 hasvar=1
+segvar600.res.defaults hr=0x00000000 opsz=10.5 wght=400 wdth=100 ital=0 slnt=0 | small hr=0x8007007a
+segvar600.res.ranges hr=0x00000000 opsz=5..36 wght=300..700 wdth=100..100 ital=0..0 slnt=0..0
+segvar600.res.axis0 attr=1 names hr=0x00000000 'Optical size' valuenames=3
+segvar600.res.axis1 attr=1 names hr=0x00000000 'Weight' valuenames=5
+segvar600.res.axis2 attr=0 names hr=0x00000000 '' valuenames=0
+segvar600.res.axis3 attr=0 names hr=0x00000000 '' valuenames=0
+segvar600.res.axis4 attr=0 names hr=0x00000000 '' valuenames=0
+segvar600.res.axis5 attr=0 names hr=0x80070057 '' valuenames=0
+segvar600.res.GetFontFile hr=0x00000000
+segvar600.res.create.none hr=0x00000000 -> hasvar=1 count=5 hr=0x00000000 opsz=10.5 wght=400 wdth=100 ital=0 slnt=0 | small hr=0x8007007a big hr=0x00000000
+segvar600.res.create.wght700 hr=0x00000000 -> hasvar=1 count=5 hr=0x00000000 opsz=10.5 wght=700 wdth=100 ital=0 slnt=0 | small hr=0x8007007a big hr=0x00000000
+segvar600.res.create.wght1200 hr=0x00000000 -> hasvar=1 count=5 hr=0x00000000 opsz=10.5 wght=700 wdth=100 ital=0 slnt=0 | small hr=0x8007007a big hr=0x00000000
+segvar600.res.create.unknown hr=0x00000000 -> hasvar=1 count=5 hr=0x00000000 opsz=10.5 wght=400 wdth=100 ital=0 slnt=0 | small hr=0x8007007a big hr=0x00000000
+segvar600.res.create.ital1 hr=0x00000000 -> hasvar=1 count=5 hr=0x00000000 opsz=10.5 wght=400 wdth=100 ital=0 slnt=0 | small hr=0x8007007a big hr=0x00000000
+segvar600.res.create.sims4 hr=0x80070057
+tahoma400i hasvar=0 count=4 hr=0x00000000 wght=400 wdth=100 ital=0 slnt=0 | small hr=0x8007007a big hr=0x00000000
+tahoma400i.GetFontResource hr=0x00000000
+tahoma400i.res index=0 axiscount=4 hasvar=0
+tahoma400i.res.defaults hr=0x00000000 wght=400 wdth=100 ital=0 slnt=0 | small hr=0x8007007a
+tahoma400i.res.ranges hr=0x00000000 wght=400..400 wdth=100..100 ital=0..0 slnt=0..0
+tahoma400i.res.axis0 attr=0 names hr=0x00000000 '' valuenames=0
+tahoma400i.res.axis1 attr=0 names hr=0x00000000 '' valuenames=0
+tahoma400i.res.axis2 attr=0 names hr=0x00000000 '' valuenames=0
+tahoma400i.res.axis3 attr=0 names hr=0x00000000 '' valuenames=0
+tahoma400i.res.axis4 attr=0 names hr=0x80070057 '' valuenames=0
+tahoma400i.res.GetFontFile hr=0x00000000
+tahoma400i.res.create.none hr=0x00000000 -> hasvar=0 count=4 hr=0x00000000 wght=400 wdth=100 ital=0 slnt=0 | small hr=0x8007007a big hr=0x00000000
+tahoma400i.res.create.wght700 hr=0x00000000 -> hasvar=0 count=4 hr=0x00000000 wght=400 wdth=100 ital=0 slnt=0 | small hr=0x8007007a big hr=0x00000000
+tahoma400i.res.create.wght1200 hr=0x00000000 -> hasvar=0 count=4 hr=0x00000000 wght=400 wdth=100 ital=0 slnt=0 | small hr=0x8007007a big hr=0x00000000
+tahoma400i.res.create.unknown hr=0x00000000 -> hasvar=0 count=4 hr=0x00000000 wght=400 wdth=100 ital=0 slnt=0 | small hr=0x8007007a big hr=0x00000000
+tahoma400i.res.create.ital1 hr=0x00000000 -> hasvar=0 count=4 hr=0x00000000 wght=400 wdth=100 ital=0 slnt=0 | small hr=0x8007007a big hr=0x00000000
+tahoma400i.res.create.sims4 hr=0x80070057

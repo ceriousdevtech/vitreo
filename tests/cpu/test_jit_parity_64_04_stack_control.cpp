@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): LEA, RET imm16,
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): LEA, RET imm16,
 // stack faults and non-canonical branches.
 
 #include "jit_parity_64_fixture.hpp"
@@ -10,14 +10,14 @@
 // ============================================================================
 
 TEST_F(JitParity64Test, LeaR64BaseDisp) {
-    // LEA RAX, [RBX+0x10] — 48 8D 43 10
+    // LEA RAX, [RBX+0x10] -- 48 8D 43 10
     check_parity({0x48, 0x8D, 0x43, 0x10},
         [](CpuState& cpu) { cpu.gpr.set64(RBX, 0x100000000ull); },
         false);
 }
 
 TEST_F(JitParity64Test, LeaR64ExtendedBaseScaledIndex) {
-    // LEA RCX, [R9+RAX*4] — 49 8D 0C 81
+    // LEA RCX, [R9+RAX*4] -- 49 8D 0C 81
     check_parity({0x49, 0x8D, 0x0C, 0x81},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x35);
@@ -43,9 +43,13 @@ TEST_F(JitParity64Test, HighRipRelativeLeaThenRet) {
         0xC3                                            // RET
     };
 
-    ASSERT_TRUE(m_memory->map_region(
-        code_page, 0x1000, MemoryProtection::ReadWrite));
-    ASSERT_TRUE(m_memory->write_bytes(code_addr, code, sizeof(code)));
+    // Under the JIT view the guest has no memory up there (GuestMemory::
+    // enable_linear_jit_view): the block runs all the same.
+    if (m_memory->map_region(code_page, 0x1000, MemoryProtection::ReadWrite)) {
+        ASSERT_TRUE(m_memory->write_bytes(code_addr, code, sizeof(code)));
+    } else {
+        ASSERT_TRUE(m_memory->linear_jit_view_enabled());
+    }
     ASSERT_TRUE(m_memory->write_u64(stack_addr, return_addr));
 
     BasicBlock block = build_block(code, sizeof(code));
@@ -440,8 +444,7 @@ TEST_F(JitParity64Test, PopRm64DestinationFaultCommitsNothing) {
 // translation-time constant, so the JIT leaves such a branch to the
 // interpreter (the block's delegate), which raises it exactly
 // (InterpreterTest.Rel32BranchToNonCanonicalTargetIsGpAtTheBranch). (The JIT's
-// register/memory forms and RET are a recorded gap: .docs/cpu-subsystem.md,
-// Near RET.)
+// register/memory forms and RET are a recorded gap; Near RET.)
 // ============================================================================
 
 TEST_F(JitParity64Test, Rel32BranchToNonCanonicalTargetIsGpAtTheBranch) {

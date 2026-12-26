@@ -6,6 +6,9 @@
 
 #include "winapi/media/mfplay/mfplay_internal.hpp"
 
+#include "winapi/core/export_table.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -13,9 +16,7 @@
 #include <filesystem>
 #include <system_error>
 
-namespace vitreo::winapi {
-
-using namespace mfplay;
+namespace vitreo::winapi::inline mfplay {
 
 namespace {
 
@@ -49,27 +50,6 @@ u64 read_guest_ptr(GuestMemory& mem, bool is64, GuestAddr at) {
 void write_guest_ptr(GuestMemory& mem, bool is64, GuestAddr at, u64 value) {
     if (is64) (void)mem.write_u64(at, value);
     else (void)mem.write_u32(at, static_cast<u32>(value));
-}
-
-std::u16string utf8_to_utf16(const std::string& s) {
-    std::u16string out;
-    for (usize i = 0; i < s.size();) {
-        const u8 c = static_cast<u8>(s[i]);
-        u32 cp = c;
-        usize n = 1;
-        if (c >= 0xF0 && i + 3 < s.size() + 0) { cp = ((c & 0x07u) << 18) | ((s[i + 1] & 0x3Fu) << 12) | ((s[i + 2] & 0x3Fu) << 6) | (s[i + 3] & 0x3Fu); n = 4; }
-        else if (c >= 0xE0 && i + 2 < s.size()) { cp = ((c & 0x0Fu) << 12) | ((s[i + 1] & 0x3Fu) << 6) | (s[i + 2] & 0x3Fu); n = 3; }
-        else if (c >= 0xC0 && i + 1 < s.size()) { cp = ((c & 0x1Fu) << 6) | (s[i + 1] & 0x3Fu); n = 2; }
-        i += n;
-        if (cp >= 0x10000) {
-            cp -= 0x10000;
-            out.push_back(static_cast<char16_t>(0xD800 + (cp >> 10)));
-            out.push_back(static_cast<char16_t>(0xDC00 + (cp & 0x3FF)));
-        } else {
-            out.push_back(static_cast<char16_t>(cp));
-        }
-    }
-    return out;
 }
 
 int hex_value(char c) {
@@ -284,7 +264,7 @@ void MfPlayManager::item_release(const ItemPtr& item) {
 
 u32 MfPlayManager::open_url(Item& item, const std::string& url) {
     item.url_utf8 = url;
-    item.url = utf8_to_utf16(url);
+    item.url = utf8_to_utf16_lossy(url);
     std::string path = url;
     const std::string scheme = url_scheme(url);
     if (!scheme.empty()) {
@@ -788,53 +768,60 @@ void MfPlayManager::present_frame(Player& p, bool force) {
 // Exports
 // ---------------------------------------------------------------------------
 
+namespace {
+
+// Undocumented (no SDK prototype); the WOW64 DLL pops 28 bytes.
+void mfplay_MFPCreateMediaPlayerEx(Marshaler& m) {
+    MFPLAY_UNIMPLEMENTED("MFPCreateMediaPlayerEx", "undocumented export");
+    m.set_return(E_NOTIMPL);
+}
+
+// COM-server entry points. mfplay registers no class Vitreo provides:
+// DllGetClassObject answers CLASS_E_CLASSNOTAVAILABLE with *ppv NULL
+// (measured for an unknown CLSID), DllCanUnloadNow S_OK.
+void mfplay_DllCanUnloadNow(Marshaler& m) { m.set_return(S_OK); }
+
+void mfplay_DllGetClassObject(Marshaler& m) {
+    if (const GuestAddr ppv = m.arg_ptr(2); ppv != 0) (void)m.write_ptr(ppv, 0);
+    m.set_return(CLASS_E_CLASSNOTAVAILABLE);
+}
+
+/// The body DllRegisterServer and DllUnregisterServer shared (one handler
+/// over the export's name).
+void mfplay_self_registration(Marshaler& m, const char* name) {
+    if (std::string_view(name) == "DllRegisterServer") {
+        MFPLAY_UNIMPLEMENTED("DllRegisterServer", "no classes to register");
+    } else {
+        MFPLAY_UNIMPLEMENTED("DllUnregisterServer", "no classes to unregister");
+    }
+    m.set_return(SELFREG_E_CLASS);
+}
+
+void mfplay_DllRegisterServer(Marshaler& m) { mfplay_self_registration(m, "DllRegisterServer"); }
+
+void mfplay_DllUnregisterServer(Marshaler& m) { mfplay_self_registration(m, "DllUnregisterServer"); }
+
+// LRESULT CALLBACK WndProc(HWND, UINT, WPARAM, LPARAM)
+void mfplay_EventWndProc(Marshaler& m, MfPlayManager& mgr) { m.set_return(mgr.event_window_proc(m)); }
+
+constexpr ExportRow<MfPlayManager> kMfPlayExports[] = {
+    // HRESULT MFPCreateMediaPlayer(LPCWSTR, BOOL, MFP_CREATION_OPTIONS,
+    //     IMFPMediaPlayerCallback*, HWND, IMFPMediaPlayer**)  -- x86 @24
+    row<MfPlayManager, &MfPlayManager::create_media_player>("MFPCreateMediaPlayer", 0, 24),
+    row<MfPlayManager, mfplay_MFPCreateMediaPlayerEx>("MFPCreateMediaPlayerEx", 0, 28),
+    row<MfPlayManager, mfplay_DllCanUnloadNow>("DllCanUnloadNow", 0, 0),
+    row<MfPlayManager, mfplay_DllGetClassObject>("DllGetClassObject", 0, 12),
+    row<MfPlayManager, mfplay_DllRegisterServer>("DllRegisterServer", 0, 0),
+    row<MfPlayManager, mfplay_DllUnregisterServer>("DllUnregisterServer", 0, 0),
+    row<MfPlayManager, mfplay_EventWndProc>(MfPlayManager::wndproc_thunk_name(), 0, 16),
+};
+
+}  // namespace
+
 DllExports create_mfplay_thunks(MfPlayManager& mgr) {
     DllExports exports;
 
-    // HRESULT MFPCreateMediaPlayer(LPCWSTR, BOOL, MFP_CREATION_OPTIONS,
-    //     IMFPMediaPlayerCallback*, HWND, IMFPMediaPlayer**)  -- x86 @24
-    exports.entries.push_back(ExportEntry{
-        "MFPCreateMediaPlayer", 0, [&mgr](Marshaler& m) { mgr.create_media_player(m); }, 24});
-
-    // Undocumented (no SDK prototype); the WOW64 DLL pops 28 bytes.
-    exports.entries.push_back(ExportEntry{
-        "MFPCreateMediaPlayerEx", 0,
-        [](Marshaler& m) {
-            MFPLAY_UNIMPLEMENTED("MFPCreateMediaPlayerEx", "undocumented export");
-            m.set_return(E_NOTIMPL);
-        },
-        28});
-
-    // COM-server entry points. mfplay registers no class Vitreo provides:
-    // DllGetClassObject answers CLASS_E_CLASSNOTAVAILABLE with *ppv NULL
-    // (measured for an unknown CLSID), DllCanUnloadNow S_OK.
-    exports.entries.push_back(ExportEntry{
-        "DllCanUnloadNow", 0, [](Marshaler& m) { m.set_return(S_OK); }, 0});
-    exports.entries.push_back(ExportEntry{
-        "DllGetClassObject", 0,
-        [](Marshaler& m) {
-            if (const GuestAddr ppv = m.arg_ptr(2); ppv != 0) (void)m.write_ptr(ppv, 0);
-            m.set_return(CLASS_E_CLASSNOTAVAILABLE);
-        },
-        12});
-    for (const char* name : {"DllRegisterServer", "DllUnregisterServer"}) {
-        exports.entries.push_back(ExportEntry{
-            name, 0,
-            [name](Marshaler& m) {
-                if (std::string_view(name) == "DllRegisterServer") {
-                    MFPLAY_UNIMPLEMENTED("DllRegisterServer", "no classes to register");
-                } else {
-                    MFPLAY_UNIMPLEMENTED("DllUnregisterServer", "no classes to unregister");
-                }
-                m.set_return(SELFREG_E_CLASS);
-            },
-            0});
-    }
-
-    // LRESULT CALLBACK WndProc(HWND, UINT, WPARAM, LPARAM)
-    exports.entries.push_back(ExportEntry{
-        MfPlayManager::wndproc_thunk_name(), 0,
-        [&mgr](Marshaler& m) { m.set_return(mgr.event_window_proc(m)); }, 16});
+    append_rows(exports, kMfPlayExports, mgr);
 
     for (u32 slot = 0; slot < PLAYER_SLOT_COUNT; ++slot) {
         exports.entries.push_back(ExportEntry{
@@ -851,4 +838,4 @@ DllExports create_mfplay_thunks(MfPlayManager& mgr) {
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::mfplay

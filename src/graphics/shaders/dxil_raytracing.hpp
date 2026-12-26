@@ -2,7 +2,7 @@
 #pragma once
 /// @file dxil_raytracing.hpp
 /// @brief A DXR raytracing pipeline (DirectX-Specs Raytracing.md, DXIL.rst
-/// shader model 6.3 libraries) lowered to ONE shader model 5.1 compute
+/// shader model 6.3 libraries) lowered to one shader model 5.1 compute
 /// program -- a megakernel -- that the DXBC translator compiles like any
 /// other (dxil_lower_rtpipe.inc).
 ///

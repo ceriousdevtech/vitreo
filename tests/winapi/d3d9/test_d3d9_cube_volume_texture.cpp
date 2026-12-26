@@ -264,7 +264,7 @@ TEST_F(D3D9ManagerTest, AutoGenFilterTypeValidationAndPointMips) {
     EXPECT_EQ(invoke(D3D9InterfaceId::Texture, 14, {tex, D3DTEXF_POINT}),
               D3D_OK);
     EXPECT_EQ(invoke(D3D9InterfaceId::Texture, 15, {tex}), D3DTEXF_POINT);
-    // Set dirties/regenerates via CPU POINT path — no extra linear blit.
+    // Set dirties/regenerates via CPU POINT path -- no extra linear blit.
     EXPECT_EQ(backend_.record.texture_2d_mip_generations, 1u);
     EXPECT_GT(backend_.record.texture_updates, updates_before_point);
 
@@ -331,7 +331,7 @@ TEST_F(D3D9ManagerTest, CreateVolumeTextureDefaultLockBoxUploadsBackend) {
 
 TEST_F(D3D9ManagerTest, VolumeTextureDefaultDrawBindsBackend3D) {
     // Learn: SetTexture(IDirect3DVolumeTexture9) + Draw must bind
-    // BackendTexture3D — not the opaque-white missing-backing fallback.
+    // BackendTexture3D -- not the opaque-white missing-backing fallback.
     const auto [factory, device] = create_device();
     constexpr u32 D3DFMT_A8R8G8B8 = 21;
     constexpr u32 D3DPOOL_DEFAULT = 0;
@@ -347,15 +347,112 @@ TEST_F(D3D9ManagerTest, VolumeTextureDefaultDrawBindsBackend3D) {
 
     ASSERT_EQ(invoke(D3D9InterfaceId::Device, 65, {device, 0, volume_tex}),
               D3D_OK);
-    // D3DSAMP_ADDRESSW = D3DTADDRESS_CLAMP — volume sampling uses W.
+    // D3DSAMP_ADDRESSW = D3DTADDRESS_CLAMP -- volume sampling uses W.
     ASSERT_EQ(invoke(D3D9InterfaceId::Device, 69, {device, 0, 3, 3}), D3D_OK);
     ASSERT_EQ(invoke(D3D9InterfaceId::Device, 41, {device}), D3D_OK);
     ASSERT_EQ(invoke(D3D9InterfaceId::Device, 81, {device, 4, 0, 1}), D3D_OK);
 
     ASSERT_EQ(backend_.record.draws, 1u);
-    const graphics::BackendDrawCall& call = backend_.record.draw_calls.front();
+    const ::vitreo::graphics::BackendDrawCall& call = backend_.record.draw_calls.front();
     EXPECT_NE(call.textures_3d[0], nullptr);
     EXPECT_TRUE(call.textures_3d[0]->valid());
     EXPECT_EQ(call.textures[0], nullptr);
-    EXPECT_EQ(call.samplers[0].address_w, graphics::BackendAddressMode::Clamp);
+    EXPECT_EQ(call.samplers[0].address_w, ::vitreo::graphics::BackendAddressMode::Clamp);
+}
+
+TEST_F(D3D9ManagerTest, VolumeTextureManagedUploadsAndBindsBackend3D) {
+    // Learn: a D3DPOOL_MANAGED resource keeps a system-memory copy that
+    // Direct3D uploads to video memory, so a managed volume texture is
+    // sampled like a default-pool one. It must reach the draw as a
+    // BackendTexture3D holding the voxels written through LockBox, not as
+    // the opaque-white missing-backing fallback (a colour-grading lookup
+    // table that turned a whole frame white).
+    const auto [factory, device] = create_device();
+    constexpr u32 D3DFMT_A8R8G8B8 = 21;
+    constexpr u32 D3DPOOL_MANAGED = 1;
+    (void)bind_triangle_stream(device, 0x002 | 0x040 | 0x100);
+
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 24,
+                     {device, 4, 4, 2, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED,
+                      static_cast<u32>(SCRATCH_ADDR + 0x500), 0}),
+              D3D_OK);
+    const u32 volume_tex = memory_.read_u32(SCRATCH_ADDR + 0x500).value();
+    ASSERT_NE(volume_tex, 0u);
+    EXPECT_EQ(backend_.record.texture_3d_creates, 1u);
+    EXPECT_EQ(backend_.record.last_texture_3d_desc.depth, 2u);
+
+    ASSERT_EQ(invoke(D3D9InterfaceId::VolumeTexture, 19,
+                     {volume_tex, 0, static_cast<u32>(SCRATCH_ADDR + 0x200), 0, 0}),
+              D3D_OK);
+    const u32 bits = memory_.read_u32(SCRATCH_ADDR + 0x208).value();
+    ASSERT_NE(bits, 0u);
+    ASSERT_TRUE(memory_.write_u32(bits, 0x11223344u).is_ok());
+    ASSERT_EQ(invoke(D3D9InterfaceId::VolumeTexture, 20, {volume_tex, 0}), D3D_OK);
+    EXPECT_EQ(backend_.record.texture_3d_updates, 1u);
+    ASSERT_GE(backend_.record.last_texture_3d_update.size(), 4u);
+    EXPECT_EQ(backend_.record.last_texture_3d_update[0], 0x44u);
+    EXPECT_EQ(backend_.record.last_texture_3d_update[3], 0x11u);
+
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 65, {device, 0, volume_tex}), D3D_OK);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 41, {device}), D3D_OK);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 81, {device, 4, 0, 1}), D3D_OK);
+    ASSERT_EQ(backend_.record.draws, 1u);
+    const ::vitreo::graphics::BackendDrawCall& call = backend_.record.draw_calls.front();
+    ASSERT_NE(call.textures_3d[0], nullptr);
+    EXPECT_TRUE(call.textures_3d[0]->valid());
+    EXPECT_EQ(call.textures[0], nullptr);
+}
+
+TEST_F(D3D9ManagerTest, UpdateTextureCopiesVolumeTextures) {
+    // Learn, IDirect3DDevice9::UpdateTexture: source D3DPOOL_SYSTEMMEM,
+    // destination D3DPOOL_DEFAULT, same type, format and size; the textures
+    // are IDirect3DBaseTexture9, so volume textures are included.
+    const auto [factory, device] = create_device();
+    constexpr u32 D3DFMT_A8R8G8B8 = 21;
+    constexpr u32 D3DPOOL_DEFAULT = 0;
+    constexpr u32 D3DPOOL_SYSTEMMEM = 2;
+
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 24,
+                     {device, 4, 4, 2, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_SYSTEMMEM,
+                      static_cast<u32>(SCRATCH_ADDR + 0x500), 0}),
+              D3D_OK);
+    const u32 source = memory_.read_u32(SCRATCH_ADDR + 0x500).value();
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 24,
+                     {device, 4, 4, 2, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT,
+                      static_cast<u32>(SCRATCH_ADDR + 0x504), 0}),
+              D3D_OK);
+    const u32 destination = memory_.read_u32(SCRATCH_ADDR + 0x504).value();
+    ASSERT_NE(source, 0u);
+    ASSERT_NE(destination, 0u);
+    // Only the default-pool volume has a video-memory texture.
+    EXPECT_EQ(backend_.record.texture_3d_creates, 1u);
+
+    ASSERT_EQ(invoke(D3D9InterfaceId::VolumeTexture, 19,
+                     {source, 0, static_cast<u32>(SCRATCH_ADDR + 0x200), 0, 0}),
+              D3D_OK);
+    const u32 bits = memory_.read_u32(SCRATCH_ADDR + 0x208).value();
+    ASSERT_NE(bits, 0u);
+    ASSERT_TRUE(memory_.write_u32(bits, 0xAABBCCDDu).is_ok());
+    ASSERT_TRUE(memory_.write_u32(bits + 64 + 4, 0x01020304u).is_ok());   // slice 1, x=1
+    ASSERT_EQ(invoke(D3D9InterfaceId::VolumeTexture, 20, {source, 0}), D3D_OK);
+    EXPECT_EQ(backend_.record.texture_3d_updates, 0u);
+
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 31, {device, source, destination}), D3D_OK);
+    EXPECT_EQ(backend_.record.texture_3d_updates, 1u);
+    ASSERT_GE(backend_.record.last_texture_3d_update.size(), 72u);
+    EXPECT_EQ(backend_.record.last_texture_3d_update[0], 0xDDu);
+    EXPECT_EQ(backend_.record.last_texture_3d_update[3], 0xAAu);
+    EXPECT_EQ(backend_.record.last_texture_3d_update[68], 0x04u);
+    EXPECT_EQ(backend_.record.last_texture_3d_update[71], 0x01u);
+
+    // The wrong way round, and a volume paired with a 2D texture.
+    EXPECT_EQ(invoke(D3D9InterfaceId::Device, 31, {device, destination, source}),
+              D3DERR_INVALIDCALL);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 23,
+                     {device, 4, 4, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT,
+                      static_cast<u32>(SCRATCH_ADDR + 0x508), 0}),
+              D3D_OK);
+    const u32 flat = memory_.read_u32(SCRATCH_ADDR + 0x508).value();
+    EXPECT_EQ(invoke(D3D9InterfaceId::Device, 31, {device, source, flat}),
+              D3DERR_INVALIDCALL);
 }

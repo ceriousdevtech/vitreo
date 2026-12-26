@@ -1,9 +1,9 @@
 /// @file test_gdi_vimage_blit.cpp
-/// @brief WS7 routing: every GDI export that reaches a vImage kernel gives
-/// the guest exactly what the software path gives. Each scenario runs twice
-/// on a fresh GdiManager and guest memory, once with WS7 forced off and once
-/// forced on; the guest bytes, return values and surface pixels must match,
-/// and the kernel counters show the fast path ran (or did not).
+/// @brief routing: every GDI export that reaches a vImage kernel gives the
+/// guest exactly what the software path gives. Each scenario runs twice on a
+/// fresh GdiManager and guest memory, once with forced off and once forced
+/// on; the guest bytes, return values and surface pixels must match, and the
+/// kernel counters show the fast path ran (or did not).
 
 #include <gtest/gtest.h>
 #include <winapi/graphics/gdi32/gdi32.hpp>
@@ -180,7 +180,7 @@ std::array<u64, static_cast<usize>(Kernel::Count)> ab(const std::string& what,
         World w;
         const u64 n0 = all_runs();
         scenario(w);
-        EXPECT_EQ(all_runs(), n0) << what << ": a kernel ran with WS7 forced off";
+        EXPECT_EQ(all_runs(), n0) << what << ": a kernel ran with vImage forced off";
         soft = std::move(w.out);
     }
     {
@@ -238,7 +238,7 @@ std::vector<Named> dib_formats() {
 }  // namespace
 
 // =============================================================================
-// Task 4: DIB section sync, Get/SetDIBits, DDB conversion
+// DIB section sync, Get/SetDIBits, DDB conversion
 // =============================================================================
 
 TEST(DibSectionSync, TopDownAndBottomUpRoundTrip) {
@@ -474,7 +474,7 @@ TEST(KillSwitch, EnvZeroIsSoftware) {
 }
 
 // =============================================================================
-// Task 5: BitBlt/StretchBlt, StretchDIBits/SetDIBitsToDevice, AlphaBlend
+// BitBlt/StretchBlt, StretchDIBits/SetDIBitsToDevice, AlphaBlend
 // =============================================================================
 
 TEST(StretchBltFast, SrccopyUnscaled) {

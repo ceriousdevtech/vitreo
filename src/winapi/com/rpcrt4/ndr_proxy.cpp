@@ -21,9 +21,10 @@
 /// `pProxyFileList` itself is a NULL-terminated array of `ProxyFileInfo *`.
 
 #include "ndr_proxy.hpp"
+#include "vitreo/com_iids.hpp"
 
 #include "winapi/common/guid_text.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "core/memory/guest_memory.hpp"
 
@@ -32,7 +33,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline rpcrt4 {
 
 namespace {
 
@@ -293,10 +294,7 @@ constexpr u32 E_OUTOFMEMORY_HR             = 0x8007000Eu;
 constexpr u32 E_POINTER_HR                 = 0x80004003u;
 constexpr u32 S_FALSE_HR                   = 0x00000001u;
 
-/// IID_IUnknown {00000000-0000-0000-C000-000000000046}
-constexpr std::array<u8, 16> kIID_IUnknown = {
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46};
+constexpr std::array<u8, 16> kIUnknownBytes = guid_to_le_bytes(kIID_IUnknown);
 /// IID_IPSFactoryBuffer {D5F569D0-593B-101A-B569-08002B2DBF7A}
 constexpr std::array<u8, 16> kIID_IPSFactoryBuffer = {
     0xD0, 0x69, 0xF5, 0xD5, 0x3B, 0x59, 0x1A, 0x10,
@@ -425,7 +423,7 @@ u32 NdrProxyRegistrar::get_class_object(Marshaler& m) {
         m_live_factories.insert(factory);
     }
 
-    if (!guid_is(m, riid, kIID_IUnknown) &&
+    if (!guid_is(m, riid, kIUnknownBytes) &&
         !guid_is(m, riid, kIID_IPSFactoryBuffer)) {
         VITREO_TRACE("[rpcrt4] NdrDllGetClassObject: unsupported IID -> "
                      "E_NOINTERFACE\n");
@@ -458,7 +456,7 @@ void NdrProxyRegistrar::psfactory_query_interface(Marshaler& m) {
         m.set_return(E_POINTER_HR);
         return;
     }
-    if (!guid_is(m, riid, kIID_IUnknown) &&
+    if (!guid_is(m, riid, kIUnknownBytes) &&
         !guid_is(m, riid, kIID_IPSFactoryBuffer)) {
         m.set_return(E_NOINTERFACE_HR);
         return;
@@ -518,7 +516,7 @@ void NdrProxyRegistrar::psfactory_release(Marshaler& m) {
 }
 
 void NdrProxyRegistrar::psfactory_create_proxy(Marshaler& m) {
-    // IPSFactoryBuffer::CreateProxy — needs the NDR proxy engine.
+    // IPSFactoryBuffer::CreateProxy -- needs the NDR proxy engine.
     (void)m.arg_ptr(0);
     (void)m.arg_ptr(1);
     (void)m.arg_ptr(2);
@@ -542,4 +540,4 @@ void NdrProxyRegistrar::psfactory_create_stub(Marshaler& m) {
     m.set_return(E_NOTIMPL_HR);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::rpcrt4

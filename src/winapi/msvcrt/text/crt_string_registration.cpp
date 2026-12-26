@@ -21,7 +21,7 @@
 #include "winapi/msvcrt/text/crt_string.hpp"
 #include "winapi/msvcrt/text/crt_string_registration_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 DllExports create_crt_string_thunks(CrtStringManager& mgr,
                                     CrtMemoryManager& mem_mgr,
@@ -47,7 +47,14 @@ DllExports create_crt_string_thunks(CrtStringManager& mgr,
 
     add_crt_secure_string_exports(exports, mem_mgr);
     add_crt_strtod_exports(exports, mem_mgr);
+
+    // Appended after the original table so existing thunk addresses hold.
+    add_crt_secure_memory_exports(exports, mem_mgr);
+    add_crt_wcstok_s_exports(exports, mem_mgr);
+    add_crt_i64toa_s_exports(exports, mem_mgr);
+    add_crt_integer_conversion_l_exports(exports, mem_mgr);
+    add_crt_ucrt_wide_ctype_exports(exports, mem_mgr);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

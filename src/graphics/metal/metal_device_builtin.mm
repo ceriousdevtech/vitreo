@@ -8,6 +8,7 @@
 #import <QuartzCore/CAMetalLayer.h>
 #include "metal_device.hpp"
 #include "graphics/common/diagnostic_path.hpp"
+#include "graphics/metal/metal_internal_pipeline.hpp"
 #include "graphics/metal/metal_buffer.hpp"
 #include "graphics/metal/metal_swapchain.hpp"
 #include "graphics/metal/metal_submit_queue.hpp"
@@ -315,6 +316,27 @@ kernel void fill_texels_3d(texture3d<uint, access::write> dst [[texture(0)]],
     if (id.x >= a.extent.x || id.y >= a.extent.y || id.z >= a.extent.z) return;
     dst.write(a.texel, a.origin.xyz + id);
 }
+// The typed fills: `texel` holds float4/uint4/int4 channel values whose
+// store in the texture's own format re-encodes the requested bits
+// (typed_fill_value). No PixelFormatView needed, so the texture keeps
+// lossless compression.
+#define VITREO_FILL_TYPED(NAME, T, CAST)                                       \
+kernel void NAME##_2d(texture2d_array<T, access::write> dst [[texture(0)]],    \
+                      constant FillTexelsArgs& a [[buffer(0)]],                \
+                      uint3 id [[thread_position_in_grid]]) {                  \
+    if (id.x >= a.extent.x || id.y >= a.extent.y || id.z >= a.extent.z) return; \
+    dst.write(CAST(a.texel), uint2(a.origin.x + id.x, a.origin.y + id.y),      \
+              a.origin.z + id.z);                                              \
+}                                                                              \
+kernel void NAME##_3d(texture3d<T, access::write> dst [[texture(0)]],          \
+                      constant FillTexelsArgs& a [[buffer(0)]],                \
+                      uint3 id [[thread_position_in_grid]]) {                  \
+    if (id.x >= a.extent.x || id.y >= a.extent.y || id.z >= a.extent.z) return; \
+    dst.write(CAST(a.texel), a.origin.xyz + id);                               \
+}
+VITREO_FILL_TYPED(fill_typed_f, float, as_type<float4>)
+VITREO_FILL_TYPED(fill_typed_u, uint, uint4)
+VITREO_FILL_TYPED(fill_typed_i, int, as_type<int4>)
 )";
 
 } // namespace
@@ -326,9 +348,13 @@ void* MetalDevice::fill_texels_pipeline(bool volume) {
         @autoreleasepool {
             id<MTLDevice> device = (__bridge id<MTLDevice>)m_device;
             NSError* error = nil;
+            // Safe math: the typed fills pass infinities and signed zeros
+            // through unchanged.
+            MTLCompileOptions* options = [MTLCompileOptions new];
+            options.mathMode = MTLMathModeSafe;
             id<MTLLibrary> library =
                 [device newLibraryWithSource:@(kFillTexelsKernel)
-                                     options:nil
+                                     options:options
                                        error:&error];
             if (library == nil) {
                 std::fprintf(stderr, "[metal] fill_texels shader failed: %s\n",
@@ -342,15 +368,29 @@ void* MetalDevice::fill_texels_pipeline(bool volume) {
                 if (function == nil) return nullptr;
                 NSError* pso_error = nil;
                 id<MTLComputePipelineState> state =
-                    [device newComputePipelineStateWithFunction:function
-                                                          error:&pso_error];
+                    new_internal_compute_pipeline(device, function, &pso_error);
                 return state != nil ? (__bridge_retained void*)state : nullptr;
             };
             m_fill_pso_2d = build(@"fill_texels_2d");
             m_fill_pso_3d = build(@"fill_texels_3d");
+            NSString* const typed[2][3] = {
+                {@"fill_typed_f_2d", @"fill_typed_u_2d", @"fill_typed_i_2d"},
+                {@"fill_typed_f_3d", @"fill_typed_u_3d", @"fill_typed_i_3d"}};
+            for (unsigned v = 0; v < 2; ++v) {
+                for (unsigned k = 0; k < 3; ++k) {
+                    m_fill_typed_pso[v][k] = build(typed[v][k]);
+                }
+            }
         }
     }
     return volume ? m_fill_pso_3d : m_fill_pso_2d;
+}
+
+void* MetalDevice::fill_typed_pipeline(bool volume, unsigned kind) {
+    if (kind > 2) return nullptr;
+    (void)fill_texels_pipeline(volume);
+    std::lock_guard<std::mutex> lock(m_fill_mutex);
+    return m_fill_typed_pso[volume ? 1 : 0][kind];
 }
 
 void MetalDevice::ensure_present_gamma_resources() {
@@ -397,8 +437,7 @@ void MetalDevice::ensure_present_gamma_resources() {
                 return;
             }
             id<MTLComputePipelineState> state =
-                [device newComputePipelineStateWithFunction:function
-                                                      error:&error];
+                new_internal_compute_pipeline(device, function, &error);
             if (state == nil) {
                 std::fprintf(stderr,
                              "[metal] present gamma pipeline failed: %s\n",

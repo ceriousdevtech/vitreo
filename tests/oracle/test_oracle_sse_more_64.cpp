@@ -46,7 +46,7 @@ static uint32_t rip_disp(uint64_t target, size_t insn_len) {
     return static_cast<uint32_t>(target - next);
 }
 
-// 66 0F <op> 05 disp32 — xmm0, [rip+disp] resolving to kMemVa (8 bytes).
+// 66 0F <op> 05 disp32 -- xmm0, [rip+disp] resolving to kMemVa (8 bytes).
 static std::vector<uint8_t> riprel_xmm0_m128(uint8_t opcode) {
     std::vector<uint8_t> code = {0x66, 0x0F, opcode, 0x05, 0, 0, 0, 0};
     const uint32_t d = rip_disp(vitreo::oracle::kMemVa, code.size());

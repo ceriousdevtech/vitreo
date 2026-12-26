@@ -7,8 +7,8 @@
 /// is reporting a Vitreo contract hole, not its own bug.
 ///
 /// CreateNamedPipeA was never registered, so ANSI callers reached the generic
-/// missing-export stub: it returns 0xFFFFFFFF — which *is* INVALID_HANDLE_VALUE
-/// — and never touches the last-error slot. Same landmine as CopyFileA in
+/// missing-export stub: it returns 0xFFFFFFFF -- which *is* INVALID_HANDLE_VALUE
+/// -- and never touches the last-error slot. Same landmine as CopyFileA in
 /// test_copyfile_exports.cpp.
 
 #include <gtest/gtest.h>
@@ -19,13 +19,16 @@
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/filesystem/file.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/io/file.hpp>
+#include <winapi/kernel32/filesystem/file_exports.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <winapi/kernel32/kernel32_ext.hpp>
 #include <winapi/system/ntdll/ntdll_ext.hpp>
 
 #include <algorithm>
+#include <atomic>
+#include <thread>
 #include <filesystem>
 #include <future>
 #include <string>
@@ -214,7 +217,7 @@ TEST_F(NamedPipeExportTest, UnreadableNamePointerReportsAccessError) {
     set_last_error(error_codes::ERROR_SUCCESS);
 
     // An unmapped lpName: Windows dereferences it, so the answer is an access
-    // error — never success, and never a zero last-error with a failed create.
+    // error -- never success, and never a zero last-error with a failed create.
     const u32 result = call32(*w, create_args(0x7FFF0000u));
 
     EXPECT_EQ(result, static_cast<u32>(INVALID_HANDLE));
@@ -327,6 +330,9 @@ TEST_F(NamedPipeExportTest, ZeroByteReadWaitsForDataWithoutConsumingIt) {
     EXPECT_TRUE(file_mgr.close_file(server));
 }
 
+// CloseHandle of the handle a read is pending on completes it with
+// ERROR_BROKEN_PIPE (STATUS_PIPE_BROKEN), and before CloseHandle returns
+// (pipe_cancel_close_probe close_own read: Internal is final on return).
 TEST_F(NamedPipeExportTest, ClosingHandleCancelsReadThatRetainsEndpoint) {
     handles.set_close_callback([&](Handle h, HandleType type, void* object) {
         return file_mgr.on_handle_close(h, type, object);
@@ -350,12 +356,49 @@ TEST_F(NamedPipeExportTest, ClosingHandleCancelsReadThatRetainsEndpoint) {
                   server, 0, 0, kRegion + 0x1000, true, count),
               OverlappedPipeIoResult::Pending);
     EXPECT_TRUE(file_mgr.close_file(server));
-    const auto status = completion.wait_for(std::chrono::seconds(2));
+    const auto status = completion.wait_for(std::chrono::seconds(0));
     file_mgr.shutdown_overlapped_pipe_io();
     file_mgr.clear_overlapped_completion_callback();
     ASSERT_EQ(status, std::future_status::ready);
-    EXPECT_EQ(completion.get(), error_codes::ERROR_OPERATION_ABORTED);
+    EXPECT_EQ(completion.get(), error_codes::ERROR_BROKEN_PIPE);
     EXPECT_TRUE(file_mgr.close_file(client));
+}
+
+// CancelIoEx completes the request before it returns, from any thread
+// (pipe_cancel_close_probe cancelioex: Internal is STATUS_CANCELLED on
+// return; a second CancelIoEx finds nothing).
+TEST_F(NamedPipeExportTest, CancelCompletesPendingReadBeforeReturning) {
+    const std::string name = "\\\\.\\pipe\\vitreo_cancel_read_" + std::to_string(::getpid());
+    NamedPipeConfig config;
+    config.overlapped = true;
+    const Handle server = file_mgr.create_named_pipe_server(name, false, config);
+    ASSERT_NE(server, INVALID_HANDLE);
+    const Handle client = file_mgr.create_file(name, 0xC0000000u, 0, 3, 0);
+    ASSERT_NE(client, INVALID_HANDLE);
+    (void)file_mgr.connect_named_pipe(server, 1000);
+    std::atomic<u32> completions{0};
+    std::atomic<u32> error{0};
+    file_mgr.set_overlapped_completion_callback(
+        [&](Handle, u32, GuestAddr, bool, u32, u32 e, bool) {
+            error = e;
+            ++completions;
+        });
+    u32 count = 0;
+    EXPECT_EQ(file_mgr.begin_overlapped_pipe_read(
+                  server, 0, 0, kRegion + 0x1000, true, count),
+              OverlappedPipeIoResult::Pending);
+    std::thread other([&] {
+        EXPECT_EQ(file_mgr.cancel_overlapped_pipe_io(server, kRegion + 0x1000, false), 1u);
+        EXPECT_EQ(completions.load(), 1u);  // published before the cancel returned
+    });
+    other.join();
+    EXPECT_EQ(error.load(), error_codes::ERROR_OPERATION_ABORTED);
+    EXPECT_EQ(file_mgr.cancel_overlapped_pipe_io(server, kRegion + 0x1000, false), 0u);
+    file_mgr.shutdown_overlapped_pipe_io();
+    file_mgr.clear_overlapped_completion_callback();
+    EXPECT_EQ(completions.load(), 1u);
+    EXPECT_TRUE(file_mgr.close_file(client));
+    EXPECT_TRUE(file_mgr.close_file(server));
 }
 
 TEST_F(NamedPipeExportTest, ConsoleTransferKeepsNonInheritableConnectedEndpoint) {

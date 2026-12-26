@@ -12,7 +12,7 @@
 /// nonce, ciphertext length == plaintext length, 16-byte tag), which is what
 /// lets EncryptMessage lay ciphertext back into the caller's fixed
 /// header/data/trailer SecBuffers without overflow. A server that offers
-/// TLS 1.2 GCM succeeds. A server that does not fails the handshake honestly
+/// TLS 1.2 GCM succeeds. A server that does not fails the handshake
 /// rather than silently mis-framing records.
 
 #include "schannel_tls.hpp"
@@ -62,6 +62,15 @@ static size_t first_record_len(const uint8_t* buf, size_t len) {
     return rec <= len ? rec : 0;
 }
 
+/// Whether an encrypted record of a finished session is a HelloRequest: the only
+/// handshake message a TLS 1.2 server sends there, and one without a body, so
+/// its record holds the 4 bytes of the message header (RFC 5246, 7.4.1.1).
+static bool is_hello_request(const uint8_t* record, size_t len) {
+    constexpr uint8_t kHandshake = 22;
+    constexpr size_t kLength = 5 + 8 + 4 + 16;  // header, nonce, message, tag
+    return record[0] == kHandshake && len == kLength;
+}
+
 /// Map a trust-evaluation failure onto the Secure Transport status the
 /// automatic path would have produced, so secur32 reports one error family.
 static OSStatus trust_failure_status(CFErrorRef err) {
@@ -76,7 +85,7 @@ static OSStatus trust_failure_status(CFErrorRef err) {
 }
 
 // ---------------------------------------------------------------------------
-// Secure Transport I/O callbacks — friends of TlsSession so they can reach the
+// Secure Transport I/O callbacks -- friends of TlsSession so they can reach the
 // per-call input window and output accumulator directly.
 // ---------------------------------------------------------------------------
 
@@ -152,6 +161,11 @@ TlsSession* TlsSession::create(std::string host, bool verify_peer,
 TlsSession::Step TlsSession::handshake(const uint8_t* in, size_t in_len,
                                        size_t& consumed,
                                        std::vector<uint8_t>& out) {
+    std::lock_guard lock(m_mutex);
+    if (m_renegotiation_requested) {
+        consumed = in_len;  // Schannel uses up whatever it is given here
+        return start_renegotiation(out);
+    }
     auto ctx = static_cast<SSLContextRef>(m_ctx);
     m_in_ptr = in;
     m_in_len = complete_records_len(in, in_len);   // whole records only
@@ -219,8 +233,35 @@ TlsSession::Step TlsSession::handshake(const uint8_t* in, size_t in_len,
     return Step::Fatal;
 }
 
+/// Secure Transport answers a HelloRequest with its ClientHello while it reads
+/// the record. It gets the record only now, so that what the program encrypted
+/// since then went out before the ClientHello, in the order of the sequence
+/// numbers.
+TlsSession::Step TlsSession::start_renegotiation(std::vector<uint8_t>& out) {
+    auto ctx = static_cast<SSLContextRef>(m_ctx);
+    m_in_ptr = m_hello_request.data();
+    m_in_len = m_hello_request.size();
+    m_in_pos = 0;
+    m_out.clear();
+    uint8_t byte = 0;
+    size_t got = 0;
+    const OSStatus s = SSLRead(ctx, &byte, 1, &got);
+    out.swap(m_out);
+    m_renegotiation_requested = false;
+    m_hello_request.clear();
+    m_complete = false;
+    SSLSessionState state = kSSLIdle;
+    if (s != errSSLWouldBlock || got != 0 || out.empty() ||
+        SSLGetSessionState(ctx, &state) != noErr || state != kSSLHandshake) {
+        m_last_failure = Failure::Other;
+        return Step::Fatal;
+    }
+    return Step::Continue;
+}
+
 bool TlsSession::encrypt(const uint8_t* plaintext, size_t len,
                          std::vector<uint8_t>& record) {
+    std::lock_guard lock(m_mutex);
     auto ctx = static_cast<SSLContextRef>(m_ctx);
     m_out.clear();
     size_t processed = 0;
@@ -231,6 +272,7 @@ bool TlsSession::encrypt(const uint8_t* plaintext, size_t len,
 }
 
 bool TlsSession::emit_shutdown(std::vector<uint8_t>& out) {
+    std::lock_guard lock(m_mutex);
     out.clear();
     if (!m_shutdown_pending) return true;
     if (m_shutdown_sent) {
@@ -257,6 +299,8 @@ bool TlsSession::emit_shutdown(std::vector<uint8_t>& out) {
 TlsSession::DecStep TlsSession::decrypt(const uint8_t* in, size_t in_len,
                                         size_t& consumed,
                                         std::vector<uint8_t>& plaintext) {
+    std::lock_guard lock(m_mutex);
+    if (m_renegotiation_requested) { consumed = 0; return DecStep::Expired; }
     auto ctx = static_cast<SSLContextRef>(m_ctx);
     m_in_ptr = in;
     // Exactly one record per call: Schannel hands back the rest as
@@ -266,6 +310,12 @@ TlsSession::DecStep TlsSession::decrypt(const uint8_t* in, size_t in_len,
     plaintext.clear();
 
     if (m_in_len == 0) { consumed = 0; return DecStep::NeedMoreInput; }
+    if (is_hello_request(in, m_in_len)) {
+        m_hello_request.assign(in, in + m_in_len);
+        m_renegotiation_requested = true;
+        consumed = m_in_len;
+        return DecStep::Renegotiate;
+    }
 
     // Drain all records ST can decrypt from the fed window.
     uint8_t chunk[16384];

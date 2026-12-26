@@ -2,9 +2,11 @@
 /// @brief Unit tests for KERNEL32 x86 RtlUnwind, stack back-trace capture and MSVC thread-name exception contracts
 
 #include "kernel32_cpuz_fixture.hpp"
+#include "core/cpu/seh/seh32.hpp"
 #include <algorithm>
 #include <pthread.h>
 #include <string>
+#include <vector>
 
 // x86 RtlUnwind contract, measured on Windows:
 // tools/oracle_probe/rtl_unwind32_probe.{c,expected}.
@@ -94,6 +96,97 @@ TEST_F(Kernel32CpuzTest, RtlUnwindX86CallsAndUnlinksEachRegistrationAboveTarget)
     EXPECT_EQ(memory.read_u32(teb).value_or(0), static_cast<u32>(target));
     EXPECT_EQ(cpu.rip, 0x00405678u);
     EXPECT_FALSE(cpu.pending_raise.active);
+}
+
+// ExceptionCollidedUnwind: the unwind resumes past the registration the
+// handler names in the DispatcherContext, whose own handler is not called
+// (seh32_dispatch_contract_probe.expected unwind-ret3-f2).
+TEST_F(Kernel32CpuzTest, RtlUnwindX86CollidedUnwindSkipsNamedRegistration) {
+    const GuestAddr stack = cpu.sp();
+    constexpr GuestAddr teb = DATA_BASE + 0xA00;
+    constexpr GuestAddr target = STACK_BASE + 0xF00;
+    constexpr GuestAddr middle = STACK_BASE + 0xE00;
+    constexpr GuestAddr top = STACK_BASE + 0xD00;
+    constexpr u32 top_handler = 0x00402000;
+    constexpr u32 middle_handler = 0x00403000;
+    cpu.seg.fs_desc.base = teb;
+    ASSERT_TRUE(memory.write_u32(teb + 0x0, static_cast<u32>(top)).is_ok());
+    ASSERT_TRUE(memory.write_u32(teb + 0x4, STACK_BASE + 0x1000).is_ok());
+    ASSERT_TRUE(memory.write_u32(teb + 0x8, STACK_BASE).is_ok());
+    ASSERT_TRUE(memory.write_u32(top + 0, static_cast<u32>(middle)).is_ok());
+    ASSERT_TRUE(memory.write_u32(top + 4, top_handler).is_ok());
+    ASSERT_TRUE(memory.write_u32(middle + 0, static_cast<u32>(target)).is_ok());
+    ASSERT_TRUE(memory.write_u32(middle + 4, middle_handler).is_ok());
+    ASSERT_TRUE(memory.write_u32(target + 0, 0xFFFFFFFFu).is_ok());
+    ASSERT_TRUE(memory.write_u32(target + 4, top_handler).is_ok());
+    ASSERT_TRUE(memory.write_u32(stack + 0, 0x00405678).is_ok());
+    ASSERT_TRUE(memory.write_u32(stack + 4, static_cast<u32>(target)).is_ok());
+    ASSERT_TRUE(memory.write_u32(stack + 8, 0).is_ok());
+    ASSERT_TRUE(memory.write_u32(stack + 12, 0).is_ok());  // no record
+    ASSERT_TRUE(memory.write_u32(stack + 16, 7).is_ok());
+
+    std::vector<GuestAddr> called;
+    mgr.set_guest_call([&](GuestAddr fn, const u64* args, usize, bool) -> u64 {
+        called.push_back(fn);
+        EXPECT_EQ(args[1], top);
+        EXPECT_TRUE(memory.write_u32(static_cast<GuestAddr>(args[3]),
+                                     static_cast<u32>(middle)).is_ok());
+        return 3;  // ExceptionCollidedUnwind
+    });
+
+    mgr.impl_RtlUnwind(marshaler);
+
+    EXPECT_EQ(called, std::vector<GuestAddr>{top_handler});
+    EXPECT_EQ(memory.read_u32(teb).value_or(0), static_cast<u32>(target));
+    EXPECT_EQ(cpu.rip, 0x00405678u);
+    EXPECT_FALSE(cpu.pending_raise.active);
+}
+
+// Each handler runs under RtlUnwind's own protector, and a disposition other
+// than ContinueSearch/CollidedUnwind raises c0000026, noncontinuable,
+// chaining the caller's record with EXCEPTION_UNWINDING set
+// (seh32_dispatch_contract_probe.expected unwind-protector, unwind-ret0).
+TEST_F(Kernel32CpuzTest, RtlUnwindX86InvalidDispositionChainsTheUnwindRecord) {
+    const GuestAddr stack = cpu.sp();
+    constexpr GuestAddr teb = DATA_BASE + 0xA00;
+    constexpr GuestAddr record = DATA_BASE + 0xB00;
+    constexpr GuestAddr target = STACK_BASE + 0xF00;
+    constexpr GuestAddr top = STACK_BASE + 0xD00;
+    constexpr u32 top_handler = 0x00402000;
+    cpu.seg.fs_desc.base = teb;
+    ASSERT_TRUE(memory.write_u32(teb + 0x0, static_cast<u32>(top)).is_ok());
+    ASSERT_TRUE(memory.write_u32(teb + 0x4, STACK_BASE + 0x1000).is_ok());
+    ASSERT_TRUE(memory.write_u32(teb + 0x8, STACK_BASE).is_ok());
+    ASSERT_TRUE(memory.write_u32(top + 0, static_cast<u32>(target)).is_ok());
+    ASSERT_TRUE(memory.write_u32(top + 4, top_handler).is_ok());
+    ASSERT_TRUE(memory.write_u32(target + 0, 0xFFFFFFFFu).is_ok());
+    ASSERT_TRUE(memory.write_u32(target + 4, top_handler).is_ok());
+    ASSERT_TRUE(cpu::write_exception_record_32(memory, record, 0xE0000001u, 0,
+                                               0x00401000).is_ok());
+    ASSERT_TRUE(memory.write_u32(stack + 0, 0x00405678).is_ok());
+    ASSERT_TRUE(memory.write_u32(stack + 4, static_cast<u32>(target)).is_ok());
+    ASSERT_TRUE(memory.write_u32(stack + 8, 0).is_ok());
+    ASSERT_TRUE(memory.write_u32(stack + 12, static_cast<u32>(record)).is_ok());
+    ASSERT_TRUE(memory.write_u32(stack + 16, 0).is_ok());
+
+    u32 protector_handler = 0;
+    mgr.set_guest_call([&](GuestAddr, const u64*, usize, bool) -> u64 {
+        const u32 head = memory.read_u32(teb).value_or(0);
+        protector_handler = memory.read_u32(head + 4).value_or(0);
+        return 0;  // ExceptionContinueExecution: invalid in an unwind
+    });
+
+    mgr.impl_RtlUnwind(marshaler);
+
+    EXPECT_NE(cpu::seh32_unwind_protector_addr(), 0u);
+    EXPECT_EQ(protector_handler, cpu::seh32_unwind_protector_addr());
+    ASSERT_TRUE(cpu.pending_raise.active);
+    EXPECT_EQ(cpu.pending_raise.code, 0xC0000026u);
+    EXPECT_EQ(cpu.pending_raise.flags, 1u);
+    EXPECT_EQ(cpu.pending_raise.num_args, 0u);
+    EXPECT_EQ(cpu.pending_raise.record, static_cast<u32>(record));
+    EXPECT_EQ(memory.read_u32(record + cpu::EREC32_FLAGS).value_or(0), 2u);
+    cpu.pending_raise.clear();
 }
 
 TEST_F(Kernel32CpuzTest, RtlUnwindExWithoutUnwindTablesRaisesBadStack) {
@@ -266,8 +359,33 @@ TEST_F(Kernel32CpuzTest, RtlCaptureStackBackTraceZeroCaptureClearsHash) {
     EXPECT_EQ(memory.read_u32(hash).value_or(1), 0u);
 }
 
+TEST_F(Kernel32CpuzTest, RaiseExceptionOomReportsOccupiedAndFreeGuestRanges) {
+    constexpr GuestAddr args_addr = DATA_BASE + 0x600;
+    memory.set_maximum_user_address(0x008FFFFFu);
+    ASSERT_TRUE(memory.map_region(0x00100000, 0x200000, MemoryProtection::None).is_ok());
+    ASSERT_TRUE(memory.map_region(0x00300000, 0x200000, MemoryProtection::ReadWrite).is_ok());
+    ASSERT_TRUE(memory.map_region(0x00700000, 0x100000, MemoryProtection::ReadWrite).is_ok());
+    ASSERT_TRUE(memory.map_region(0x00A00000, 0x100000, MemoryProtection::ReadWrite).is_ok());
+    ASSERT_TRUE(memory.write_u32(args_addr, 0x200000).is_ok());
+
+    const GuestAddr stack = cpu.sp();
+    ASSERT_TRUE(memory.write_u32(stack + 4, 0xE0000008u).is_ok());
+    ASSERT_TRUE(memory.write_u32(stack + 8, 0).is_ok());
+    ASSERT_TRUE(memory.write_u32(stack + 12, 1).is_ok());
+    ASSERT_TRUE(memory.write_u32(stack + 16, static_cast<u32>(args_addr)).is_ok());
+
+    testing::internal::CaptureStderr();
+    mgr.impl_RaiseException(marshaler);
+    const std::string log = testing::internal::GetCapturedStderr();
+
+    EXPECT_TRUE(cpu.pending_raise.active);
+    EXPECT_NE(log.find("OOM address space: 5 regions, 5 MiB mapped (5 MiB below 2 GiB);"
+                       " largest holes below 0x00900000: 2MiB@0x00500000 1MiB@0x00800000"),
+              std::string::npos) << log;
+}
+
 TEST_F(Kernel32CpuzTest, RaiseExceptionMsVcSetThreadNameContinues) {
-    // Learn: Set a thread name in native code — RaiseException(0x406D1388)
+    // Learn: Set a thread name in native code -- RaiseException(0x406D1388)
     // with THREADNAME_INFO. Without a debugger Windows still dispatches it to
     // VEH / __except (thread_lifecycle_probe: RAISE ms_vc_exception veh_saw=1).
     ThreadManager::set_current_thread_id(threads.main_thread_id());

@@ -16,6 +16,7 @@
 #include <gtest/gtest.h>
 
 #include "core/memory/guest_memory.hpp"
+#include "core/memory/identity_exec_extents.hpp"
 
 #include <cstring>
 #include <sys/mman.h>
@@ -68,6 +69,59 @@ TEST(IdentityMappingTest, HostAddressEqualsGuestAddress) {
                   static_cast<uintptr_t>(a));
     }
 }
+
+#if defined(VITREO_ARCH_X86_64)
+TEST(IdentityMappingTest, NewWritableExecutableMappingCanRunCode) {
+    GuestMemory mem;
+    ASSERT_TRUE(mem.enable_identity_mapping());
+    constexpr GuestAddr base = 0x25000000;
+    ASSERT_TRUE(mem.map_region(base, GUEST_PAGE_SIZE,
+                               MemoryProtection::ReadWriteExecute).is_ok());
+    mach_vm_address_t address = base;
+    mach_vm_size_t size = 0;
+    vm_region_basic_info_data_64_t info{};
+    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
+    mach_port_t object = MACH_PORT_NULL;
+    ASSERT_EQ(mach_vm_region(mach_task_self(), &address, &size,
+                            VM_REGION_BASIC_INFO_64,
+                            reinterpret_cast<vm_region_info_t>(&info),
+                            &count, &object), KERN_SUCCESS);
+    if (object != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), object);
+    ASSERT_EQ(address, base);
+    ASSERT_EQ(info.protection, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE);
+    // mov eax, 42; ret
+    constexpr u8 code[]{0xb8, 42, 0, 0, 0, 0xc3};
+    ASSERT_TRUE(mem.write_bytes(base, code, sizeof(code)).is_ok());
+    auto fn = reinterpret_cast<int (*)()>(mem.linear_host(base));
+    EXPECT_EQ(fn(), 42);
+}
+
+TEST(IdentityMappingTest, ExecutableExtentEpochIgnoresDataMappings) {
+    GuestMemory mem;
+    ASSERT_TRUE(mem.enable_identity_mapping());
+    constexpr GuestAddr base = 0x25000000;
+    constexpr usize page = GUEST_PAGE_SIZE;
+    auto epoch = [] {
+        return memory::identity_exec_extents_epoch.load(std::memory_order_acquire);
+    };
+    auto previous = epoch();
+    ASSERT_TRUE(mem.map_region(base, 2 * page, MemoryProtection::ReadWrite).is_ok());
+    EXPECT_EQ(epoch(), previous);
+    ASSERT_TRUE(mem.protect_region(base, page, MemoryProtection::ReadExecute).is_ok());
+    EXPECT_NE(epoch(), previous);
+    previous = epoch();
+    ASSERT_TRUE(mem.protect_region(base + page, page, MemoryProtection::Read).is_ok());
+    EXPECT_EQ(epoch(), previous);
+    ASSERT_TRUE(mem.decommit_region(base, page).is_ok());
+    EXPECT_NE(epoch(), previous);
+    previous = epoch();
+    ASSERT_TRUE(mem.commit_region(base, page, MemoryProtection::ReadExecute).is_ok());
+    EXPECT_NE(epoch(), previous);
+    previous = epoch();
+    ASSERT_TRUE(mem.unmap_region(base, 2 * page).is_ok());
+    EXPECT_NE(epoch(), previous);
+}
+#endif
 
 TEST(IdentityMappingTest, IsMutuallyExclusiveWithLinearReservation) {
     GuestMemory a;
@@ -221,8 +275,8 @@ TEST(HostOccupancyTest, RefusesOnceARegionExists) {
     // tell our own region from a host occupant. Capturing late would reserve
     // the guest's own memory against it.
     //
-    // The guest address has to be one the host has already claimed — that is
-    // the whole premise of identity mapping — so let the kernel pick a free
+    // The guest address has to be one the host has already claimed -- that is
+    // the whole premise of identity mapping -- so let the kernel pick a free
     // host range and use it as the guest address. It is deliberately not
     // munmap'd: identity map_region commits by mprotect inside an existing
     // reservation.
@@ -255,9 +309,9 @@ TEST(HostOccupancyTest, RecordsSortedDisjointHoles) {
 
 TEST(HostOccupancyTest, ThisTestBinarysPageZeroCoversTheGuestSpace) {
     // The test executable is linked normally, so it keeps the default 4 GiB
-    // __PAGEZERO — the exact condition §5.1 identifies as the reason identity
+    // __PAGEZERO -- the exact condition §5.1 identifies as the reason identity
     // mapping looks like a kernel restriction. Asserting it here keeps the
-    // capture honest: it must report the low addresses as unavailable rather
+    // capture accurate: it must report the low addresses as unavailable rather
     // than assuming a flat 4 GiB.
     GuestMemory mem;
     ASSERT_TRUE(mem.enable_identity_mapping());

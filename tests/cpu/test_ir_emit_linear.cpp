@@ -43,7 +43,7 @@ TEST_F(IrEmitLinear, LoadAndStoreRoundTripThroughTheReservation) {
 }
 
 // A bad address on the linear path is a real SIGSEGV, and the RIP comes from
-// the host-PC side table this emitter populates — not from an `emit_update_rip`
+// the host-PC side table this emitter populates -- not from an `emit_update_rip`
 // (which it deliberately skips here as dead work). If the per-instruction
 // interval bookkeeping were wrong, the fault would be attributed to the wrong
 // guest instruction, and this is the only test that would notice.
@@ -81,25 +81,24 @@ TEST_F(IrEmitLinear, HardwareFaultRecoversTheFaultingInstructionsRip) {
 }
 
 // =============================================================================
-// M5 — precise recovery at every may-fault form
+// M5 -- precise recovery at every may-fault form
 // =============================================================================
 //
-// `03_MILESTONES.md` M5's gate is: "Injected faults at each may-fault form
-// reconstruct exact guest-visible state/RIP." The RIP half is covered above.
-// This is the rest of the guest-visible state, and in particular EFLAGS, which
+// A fault at any form that may fault must give the exact guest-visible state
+// and RIP. The RIP half is covered above. This is the rest of the guest-visible state, and in particular EFLAGS, which
 // nothing tested after a HARDWARE fault before this suite existed.
 //
 // Why that gap mattered more than it looks. The two fault paths recover flags
 // by completely different means:
 //
-//   * region/helper — generated code persists live NZCV in the shared raise
+//   * region/helper -- generated code persists live NZCV in the shared raise
 //     stub (`emit_persist_live_nzcv`), so the flag state is written by the
 //     block itself before it exits.
-//   * linear/hardware — a real SIGSEGV. The handler harvests pins from the
-//     `ucontext` and the RIP from the side table, and touches NO flag state at
+//   * linear/hardware -- a real SIGSEGV. The handler harvests pins from the
+//     `ucontext` and the RIP from the side table, and touches no flag state at
 //     all. Host NZCV at the fault instant is discarded by the trampoline.
 //
-// So on the hardware path the lazy record in CpuState is the ONLY thing
+// So on the hardware path the lazy record in CpuState is the only thing
 // carrying the guest's flags across the fault, and every claim the emitter
 // makes about eliding or deferring a flag store has to be justified against
 // that. These tests are what make such a claim falsifiable: they compare
@@ -116,7 +115,7 @@ TEST_F(IrEmitFaultRecovery, PinlessBuildRetainsFaultObservableRecords) {
     }
 }
 
-// A flag definition that completed BEFORE the faulting load must survive it.
+// A flag definition that completed before the faulting load must survive it.
 TEST_F(IrEmitFaultRecovery, FlagsDefinedBeforeAFaultingLoadSurvive) {
     expect_matches_interpreter({0x01, 0xC8,        // add eax, ecx
                                 0x8B, 0x02},       // mov eax, [edx]  <- faults
@@ -142,7 +141,7 @@ TEST_F(IrEmitFaultRecovery, SubtractionFlagsSurviveAFaultingAccess) {
 // ever reconstructed the wrong FlagOp these two bits are where it shows.
 //
 // The operand is EDI, not ECX, and that is not arbitrary. `and eax,ecx` on
-// this seed yields 0x00000001 — SF=0, ZF=0, PF=0, CF=OF=0 — which is RFLAGS
+// this seed yields 0x00000001 -- SF=0, ZF=0, PF=0, CF=OF=0 -- which is RFLAGS
 // 0x2, bit for bit the same as having published no flags at all. The test
 // passed while a probe deleted every flag store. EDI makes the result
 // 0x80000000, so SF and PF are set and the assertion has something to see.
@@ -186,7 +185,7 @@ TEST_F(IrEmitFaultRecovery, FirstOfTwoFlagDefinitionsIsObservableThroughAFault) 
 }
 
 // -----------------------------------------------------------------------------
-// M5 — the recovery PRODUCER
+// M5 -- the recovery PRODUCER
 // -----------------------------------------------------------------------------
 //
 // These are the cases the flag-recovery pass actually elides: a flag
@@ -199,8 +198,8 @@ TEST_F(IrEmitFaultRecovery, FirstOfTwoFlagDefinitionsIsObservableThroughAFault) 
 // reconstruction is a failure rather than a plausible-looking number. The
 // shapes are chosen to separate the two descriptor modes:
 //
-//   DirectDst    `add eax,ecx` — the result went to EAX, whose pin holds it.
-//   RecomputeDst `cmp eax,ecx` — the result was discarded, so the handler
+//   DirectDst    `add eax,ecx` -- the result went to EAX, whose pin holds it.
+//   RecomputeDst `cmp eax,ecx` -- the result was discarded, so the handler
 //                redoes the subtraction from the two surviving inputs.
 
 TEST_F(IrEmitFaultRecovery, ElidedRecordIsRebuiltAfterAFaultingLoad) {
@@ -268,7 +267,7 @@ TEST_F(IrEmitFaultRecovery, NarrowWriteToACompareOperandKeepsTheRecord) {
 }
 
 // The kill switch must restore the conservative behaviour exactly. Same bytes,
-// same assertions, with the pass disabled — this is what makes a future
+// same assertions, with the pass disabled -- this is what makes a future
 // correctness regression bisectable to one pass rather than to the milestone.
 TEST_F(IrEmitFaultRecovery, KillSwitchRestoresThePublishedRecord) {
     // `VITREO_JIT_IR_PASSES` is read once into a process-wide cache, so it
@@ -276,7 +275,7 @@ TEST_F(IrEmitFaultRecovery, KillSwitchRestoresThePublishedRecord) {
     // half of the same promise: a block built with recovery unavailable must
     // publish, and must still match the interpreter.
     // A LOAD between the definition and its killer. A store would be refused
-    // now — only a hardware fault rebuilds an elided record, and a store can
+    // now -- only a hardware fault rebuilds an elided record, and a store can
     // raise in software from its cold-stub helper.
     const std::vector<u8> code = {0x39, 0xC8, 0x8B, 0x1A, 0x31, 0xC9};
     ASSERT_TRUE(m_memory->write_bytes(kLinCode, code.data(), code.size()));
@@ -310,14 +309,14 @@ TEST_F(IrEmitFaultRecovery, KillSwitchRestoresThePublishedRecord) {
         << "this shape is the producer's whole purpose";
 }
 
-// The fault is inside the KILLER's own guest instruction — the shape that was
+// The fault is inside the KILLER's own guest instruction -- the shape that was
 // the single largest reason the producer refused (35 of 57 declines on
 // Solitaire).
 //
 // `add ecx,[edx]` is the killer, and its LOAD faults. The load runs before the
 // killer's own record is defined, so the architectural flags at that point are
 // still the CMP's, and the covered range has to extend into the killer's
-// instruction. Note the killer also WRITES ECX, which the CMP's plan names —
+// instruction. Note the killer also WRITES ECX, which the CMP's plan names --
 // that write is emitted after the load, so it cannot have run at the fault,
 // which is why the clobber analysis compares op indices and not guest RIPs.
 TEST_F(IrEmitFaultRecovery, ElidedRecordSurvivesAFaultInTheKillersInstruction) {
@@ -331,7 +330,7 @@ TEST_F(IrEmitFaultRecovery, KillerInstructionFaultWithAnInterveningStore) {
     // `mov [esi],ebx` would fault FIRST and the test would silently be
     // measuring the wrong instruction.
     //
-    // The intervening store is NOT covered by the plan (stores never are); the
+    // The intervening store is not covered by the plan (stores never are); the
     // covered fault is the killer's own load. So this still exercises the
     // producer, and additionally checks that an uncovered store in the middle
     // does not itself defeat the plan.

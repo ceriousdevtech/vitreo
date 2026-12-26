@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file window_timer.cpp
-/// @brief Window positioning helpers that remain, timers, and window props.
+/// @brief Window timers: SetTimer, KillTimer and WaitMessage.
 ///
-/// Closed cut from user32_ext.cpp — verified with plan_extraction.py.
+/// The timer table, the due-timer search that message retrieval uses to
+/// produce WM_TIMER, TIMERPROC calls, and WaitMessage, which sleeps until a
+/// message or a timer is due.
 
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/user32/user32_internal.hpp"
@@ -14,11 +16,11 @@
 #include "winapi/user32/messages/message_send.hpp"
 #include "winapi/kernel32/system/time.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "windowing/model/hwnd_manager.hpp"
@@ -32,6 +34,7 @@
 #include "winapi/user32/windows/show_window.hpp"
 #include "winapi/user32/resources/resources.hpp"
 #include "core/pe/parser/pe_structures.hpp"
+#include "vitreo/guest_callback_entry.hpp"
 #include "vitreo/result.hpp"
 
 #include <algorithm>
@@ -47,7 +50,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // ---------- Window positioning / timer ----------
 
@@ -280,7 +283,27 @@ bool User32ExtManager::wait_message() {
     // check the queue" -- MsgWaitForMultipleObjects(0, NULL, FALSE, INFINITE,
     // QS_ALLINPUT) without MWMO_INPUTAVAILABLE (s2msg_queue_probe
     // waitmessage: an already-peeked post does not end the wait).
+    //
+    // Unlike MsgWaitForMultipleObjects, WaitMessage delivers sent messages
+    // that are pending but no longer new while it waits, and keeps waiting
+    // (tools/oracle_probe/s2msg_waitmessage_send_probe, x64 and x86):
+    //   GetQueueStatus marks a pending send seen, then WaitMessage: the
+    //   window procedure runs and the sender is released inside the wait,
+    //   which returns only for the next new input;
+    //   a send that is still new (never checked, or arriving during the
+    //   wait) ends the wait at once without being delivered;
+    //   MsgWaitForMultipleObjects never delivers a send either way.
+    // Without the delivery a thread that checks its queue and then calls
+    // WaitMessage deadlocks every cross-thread SendMessage to it (for
+    // example a SetWindowLongPtr(GWL_STYLE) from another thread).
     constexpr u32 kInfinite = 0xFFFFFFFFu;
+    constexpr u32 kWaitTimeout = 0x102u;
+    const u32 now = m_msgloop_mgr->msg_wait_for_multiple_objects(
+        nullptr, 0, false, 0, windowing::QS::ALLINPUT);
+    if (now != kWaitTimeout) return now != 0xFFFFFFFFu;
+    // Sends that arrive from here on are new and end the wait below.
+    (void)m_msgloop_mgr->message_queue().dispatch_sent_messages(
+        ThreadManager::get_current_thread_id_static());
     const u32 result = m_msgloop_mgr->msg_wait_for_multiple_objects(
         nullptr, 0, false, kInfinite, windowing::QS::ALLINPUT);
     return result != 0xFFFFFFFFu; // WAIT_FAILED only at process teardown
@@ -310,109 +333,15 @@ void User32ExtManager::invoke_timer_callback(windowing::HWND hwnd, u64 timer_id,
     VITREO_TRACE("[user32_ext] invoke_timer_callback(hwnd=0x%x, id=%llu, callback=0x%llx)\n",
                  hwnd, timer_id, static_cast<unsigned long long>(callback));
 
-    // TIMERPROC returns void, but we call through the same mechanism
+    // TIMERPROC returns void, but we call through the same mechanism.
+    // UOI_TIMERPROC_EXCEPTION_SUPPRESSION (Learn SetUserObjectInformation):
+    // TRUE, the default, consumes and discards every exception the TIMERPROC
+    // raises; FALSE lets it propagate like any other callback's.
+    const CallbackExceptionPolicyScope policy(
+        m_timerproc_exception_suppression.load(std::memory_order_relaxed)
+            ? CallbackExceptionPolicy::Swallow
+            : CallbackExceptionPolicy::PassToCaller);
     (void)m_guest_call(callback, args, 4, m_is_64bit);
 }
 
-// ---------------------------------------------------------------------------
-// Window properties: SetProp / GetProp / RemoveProp (A/W).
-//
-// Contract: Learn SetPropW / GetPropW / RemovePropW. A property name is an
-// atom: string names compare case-insensitively and MAKEINTATOM names are
-// their own key. Measured (s1win_api_probe "-- props"): an invalid window is
-// ERROR_INVALID_WINDOW_HANDLE for all three, a NULL name is
-// ERROR_INVALID_PARAMETER for SetProp, and looking up a string name no
-// window ever used fails with ERROR_FILE_NOT_FOUND (the atom lookup fails).
-// ---------------------------------------------------------------------------
-
-void User32ExtManager::prop_call(Marshaler& m, PropOp op, bool ansi) {
-    const auto hwnd = static_cast<windowing::HWND>(m.arg(0));
-    const GuestAddr name = m.arg_ptr(1);
-    if (!m_hwnd_mgr.is_valid(hwnd)) {
-        set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
-        m.set_return(0u);
-        return;
-    }
-    const std::string key = make_prop_key(m, name, ansi);
-    if (key.empty()) {
-        if (op == PropOp::Set) set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        m.set_return(0u);
-        return;
-    }
-    std::lock_guard property_lock(m_props_mutex);
-    if (op == PropOp::Set) {
-        m_props[hwnd][key] = m.arg(2);
-        if (key[0] == 'S') m_prop_names.insert(key);
-        m.set_return(1u);
-        return;
-    }
-    if (key[0] == 'S' && m_prop_names.find(key) == m_prop_names.end()) {
-        // No atom exists for a name nobody has used.
-        set_last_error(error_codes::ERROR_FILE_NOT_FOUND);
-        m.set_return(0u);
-        return;
-    }
-    if (key[0] == 'A' && name >= 0xC000) {
-        // A string atom from GlobalAddAtom names the property of that string;
-        // USER's property list and kernel32's global atom table are separate
-        // in Vitreo, so such a lookup cannot be resolved.
-        static std::once_flag once;
-        std::call_once(once, [] {
-            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED user32!GetProp/RemoveProp: "
-                                 "global string atom as the property name\n");
-        });
-    }
-    auto hit = m_props.find(hwnd);
-    if (hit == m_props.end()) {
-        m.set_return(0u);
-        return;
-    }
-    auto kit = hit->second.find(key);
-    if (kit == hit->second.end()) {
-        m.set_return(0u);
-        return;
-    }
-    const u64 data = kit->second;
-    if (op == PropOp::Remove) {
-        hit->second.erase(kit);
-        if (hit->second.empty()) m_props.erase(hit);
-    }
-    m.set_return(data);
-}
-
-void User32ExtManager::impl_SetPropA(Marshaler& m) { prop_call(m, PropOp::Set, true); }
-void User32ExtManager::impl_SetPropW(Marshaler& m) { prop_call(m, PropOp::Set, false); }
-void User32ExtManager::impl_GetPropA(Marshaler& m) { prop_call(m, PropOp::Get, true); }
-void User32ExtManager::impl_GetPropW(Marshaler& m) { prop_call(m, PropOp::Get, false); }
-void User32ExtManager::impl_RemovePropA(Marshaler& m) { prop_call(m, PropOp::Remove, true); }
-void User32ExtManager::impl_RemovePropW(Marshaler& m) { prop_call(m, PropOp::Remove, false); }
-
-void User32ExtManager::drop_window_props(windowing::HWND hwnd) {
-    std::lock_guard property_lock(m_props_mutex);
-    m_props.erase(hwnd);
-}
-
-void User32ExtManager::window_destroyed(windowing::HWND hwnd) {
-    {
-        std::lock_guard lock(m_window_state_mutex);
-        m_window_regions.erase(hwnd);
-        m_touch_windows.erase(hwnd);
-    }
-    drop_window_props(hwnd);
-    window_menus_destroyed(hwnd);
-    if (m_msgsend_mgr != nullptr) m_msgsend_mgr->control_destroyed(hwnd);
-    {
-        std::lock_guard lock(m_shutdown_reason_mutex);
-        m_shutdown_reasons.erase(hwnd);
-    }
-    {
-        std::lock_guard<std::mutex> procs(m_wndproc_mutex);
-        m_original_wndproc.erase(hwnd);
-    }
-    {
-        std::lock_guard lock(m_layered_mutex);
-        m_layered.erase(hwnd);
-    }
-}
-
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

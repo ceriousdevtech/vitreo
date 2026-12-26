@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — native CALL/RET protocol
+// JIT execution tests -- native CALL/RET protocol
 
+#include "jit_linear_fixture.hpp"
 #include "jit_exec_test_fixture.hpp"
+#include "ir_tier1_first_compile.hpp"
+
+#include <cstdlib>
+#include <string>
+
+#include <limits>
 
 namespace {
 
@@ -37,19 +44,10 @@ private:
     bool m_had_native{false};
 };
 
-usize find_word_after(const CompiledBlock& block, u32 word, usize begin = 0) {
-    const auto* words = static_cast<const u32*>(block.code);
-    const usize count = block.code_size / sizeof(u32);
-    for (usize i = begin; i < count; ++i) {
-        if (words[i] == word) return i;
-    }
-    return count;
-}
-
 } // namespace
 
 TEST_F(JitExecTest, NativeDirectCallProbeGateOffKeepsCurrentLinkedLowering) {
-    NativeCallretFlagGuard native_callret(nullptr);
+    NativeCallretFlagGuard native_callret("0");
     JitLinkGuard link_guard;
     BlockCache cache;
     JitCompiler jit(*m_memory);
@@ -74,72 +72,54 @@ TEST_F(JitExecTest, NativeDirectCallProbeGateOffKeepsCurrentLinkedLowering) {
         << "gate-off CALL must retain the fault-ordered guest RSP commit";
 }
 
-TEST_F(JitExecTest, NativeDirectCallSlotFollowsTheGuestStackCommit) {
+// Native CALL/RET is translation images only (native_callret_block). With the
+// feature on and whatever VITREO_JIT_LINK_EDGES enables, an arena CALL rel is
+// the ordinary linked CALL: no landing-pad lookup, no landing pad, and the
+// fault-ordered guest RSP commit. (Replaces the arena-native
+// NativeDirectCallSlotFollowsTheGuestStackCommit.)
+TEST_F(JitExecTest, ArenaDirectCallStaysOffNativeWithTheFeatureOn) {
+    vitreo::cpu::jit::test::ScopedEnvironmentFlag arena_chain_off(
+        "VITREO_JIT_NATIVE_CALLRET_ARENA", "0");
     NativeCallretFlagGuard native_callret("1");
     JitLinkGuard link_guard;
+    vitreo::cpu::jit::test::IrTier0FirstCompile stencil_frame_form;
     BlockCache cache;
     JitCompiler jit(*m_memory);
     jit.set_block_cache(&cache);
-    if (!JitCompiler::link_edge_enabled(JitCompiler::LinkEdge::CallRel)) {
-        GTEST_SKIP() << "CALL rel direct links are disabled";
-    }
 
-    const u8 caller_code[] = {
-        0xE8, 0xFB, 0x0F, 0x00, 0x00, // call 0x2000
-    };
-    BasicBlock caller = build_block64_at(
-        0x1000, caller_code, sizeof(caller_code));
-    CompiledBlock* compiled = jit.compile(caller);
+    const u8 code[] = {0xE8, 0xFB, 0x0F, 0x00, 0x00}; // call 0x2000
+    BasicBlock block = build_block64_at(0x1000, code, sizeof(code));
+    CompiledBlock* compiled = jit.compile(block);
     ASSERT_NE(compiled, nullptr);
 
-    const auto* words = static_cast<const u32*>(compiled->code);
-    const usize word_count = compiled->code_size / sizeof(u32);
-    const usize commit = find_word_after(
-        *compiled, arm64::mov_x(REG_PIN_ESP, REG_CALL_TMP));
-    usize bl = word_count;
-    for (usize i = 0; i < word_count; ++i) {
-        if ((words[i] & 0xFC000000u) == 0x94000000u) { bl = i; break; }
-    }
-    ASSERT_LT(commit, word_count);
-    ASSERT_LT(bl, word_count) << "native CALL must emit a patchable BL slot";
-    EXPECT_LT(commit, bl)
-        << "the guest CALL must retire before entering the callee natively";
+    constexpr u32 call_off =
+        static_cast<u32>(offsetof(BasicBlock, compiled_call_code));
+    static_assert((call_off & 7) == 0);
+    const u32 call_entry_load = arm64::ldr_x_uoff(16, 17, call_off >> 3);
+    EXPECT_FALSE(code_contains_word(*compiled, call_entry_load));
+    EXPECT_EQ(compiled->call_entry(), nullptr);
+    EXPECT_EQ(compiled->call_code_offset, std::numeric_limits<u32>::max());
+    const u32 commit = jit.ir_emit_active()
+        ? arm64::sub_x_imm(REG_PIN_ESP, REG_PIN_ESP, 8)
+        : arm64::mov_x(REG_PIN_ESP, REG_CALL_TMP);
+    EXPECT_TRUE(code_contains_word(*compiled, commit))
+        << "an arena CALL must retain the fault-ordered guest RSP commit";
 }
 
-namespace {
-
-/// Index of the first BL in `block` whose target is `entry`, or the word count.
-usize find_bl_to(const CompiledBlock& block, const void* entry) {
-    const auto* words = static_cast<const u32*>(block.code);
-    const usize count = block.code_size / sizeof(u32);
-    for (usize i = 0; i < count; ++i) {
-        if ((words[i] & 0xFC000000u) != 0x94000000u) continue;
-        const i32 disp = static_cast<i32>(words[i] << 6) >> 6;
-        if (reinterpret_cast<const u8*>(&words[i]) +
-                static_cast<isize>(disp) * 4 ==
-            static_cast<const u8*>(entry)) {
-            return i;
-        }
-    }
-    return count;
-}
-
-}  // namespace
-
-// The completed protocol: the caller's BL is patched to the callee's landing
-// pad, the callee's RET carries the native frame check, and the guest-visible
-// result is exactly the ordinary CALL/RET's.
-TEST_F(JitExecTest, NativeCallRetPatchesBlAndRoundTrips) {
+// An arena CALL/RET pair with the feature on: neither block carries a landing
+// pad, the callee's RET carries no native frame check, and the round trip is
+// the ordinary CALL/RET's through L1. (Replaces the arena-native
+// NativeCallRetPatchesBlAndRoundTrips; the native round trip is
+// TranslationStoreTest.ImageNativeCallRetRoundTrips.)
+TEST_F(JitExecTest, ArenaCallRetRoundTripsWithoutNativeFrames) {
+    vitreo::cpu::jit::test::ScopedEnvironmentFlag arena_chain_off(
+        "VITREO_JIT_NATIVE_CALLRET_ARENA", "0");
     NativeCallretFlagGuard native_callret("1");
     JitLinkGuard link_guard;
     BlockCache cache;
     JitCompiler jit(*m_memory);
     jit.set_block_cache(&cache);
-    if (!JitCompiler::link_edge_enabled(JitCompiler::LinkEdge::CallRel)) {
-        GTEST_SKIP() << "CALL rel direct links are disabled";
-    }
 
-    struct Published { BasicBlock* block; CompiledBlock* compiled; };
     auto publish64 = [&](GuestAddr address, const u8* code, usize length) {
         BasicBlock block = build_block64_at(address, code, length);
         BasicBlock* cached = cache.insert(std::move(block));
@@ -148,9 +128,8 @@ TEST_F(JitExecTest, NativeCallRetPatchesBlAndRoundTrips) {
         EXPECT_NE(compiled, nullptr);
         jit.publish_compiled_block(*cached, *compiled);
         EXPECT_NE(cache.lookup(address), nullptr);
-        return Published{cached, compiled};
+        return cached;
     };
-
     const u8 continuation[] = {0x48, 0x89, 0xC2}; // mov rdx,rax
     const u8 callee[] = {
         0xB8, 0x2A, 0x00, 0x00, 0x00, // mov eax,42
@@ -160,22 +139,15 @@ TEST_F(JitExecTest, NativeCallRetPatchesBlAndRoundTrips) {
         0xE8, 0xFB, 0x0F, 0x00, 0x00, // call 0x2000; returns to 0x1005
     };
     publish64(0x1005, continuation, sizeof(continuation));
-    const Published target = publish64(0x2000, callee, sizeof(callee));
-    const Published source = publish64(0x1000, caller, sizeof(caller));
-    ASSERT_NE(target.block->compiled_call_code, nullptr);
-    // CompiledBlock pointers returned by compile() do not survive later
-    // compiles; the cache entries are the stable view of published code.
-    const CompiledBlock callee_code = compiled_from_cache(*target.block);
-    CompiledBlock caller_code = compiled_from_cache(*source.block);
-    EXPECT_LT(find_bl_to(caller_code, target.block->compiled_call_code),
-              caller_code.code_size / sizeof(u32))
-        << "the CALL site was not patched to the callee's landing pad";
-    EXPECT_LT(find_word_after(callee_code,
-                              arm64::ldp_x_off(3, 4, 31,
-                                               kNativeCallGuestRipOffset / 8)),
-              callee_code.code_size / sizeof(u32))
-        << "the callee's RET carries no native frame check";
-
+    BasicBlock* target = publish64(0x2000, callee, sizeof(callee));
+    BasicBlock* source = publish64(0x1000, caller, sizeof(caller));
+    EXPECT_EQ(target->compiled_call_code, nullptr) << "an arena callee has no landing pad";
+    EXPECT_EQ(source->compiled_call_code, nullptr);
+    const CompiledBlock callee_code = compiled_from_cache(*target);
+    const u32 frame_check = arm64::ldp_x_off(3, 4, 31, kNativeCallGuestRipOffset / 8);
+    EXPECT_FALSE(code_contains_word(callee_code, frame_check))
+        << "an arena RET carries no native frame check";
+    CompiledBlock caller_code = compiled_from_cache(*source);
     for (int round = 0; round < 3; ++round) {
         SCOPED_TRACE(round);
         m_cpu->init_long_mode();
@@ -184,7 +156,8 @@ TEST_F(JitExecTest, NativeCallRetPatchesBlAndRoundTrips) {
         m_cpu->gpr.rdx = 0;
         m_cpu->rip = 0x1000;
         m_cpu->flags.rflags = 0x8D7u;
-        EXPECT_EQ(test::execute_like_dispatcher(jit, caller_code, *m_cpu), JitExecResult::Continue);
+        EXPECT_EQ(test::execute_like_dispatcher(jit, caller_code, *m_cpu),
+                  JitExecResult::Continue);
         m_cpu->materialize_lazy_flags();
         EXPECT_EQ(m_cpu->gpr.rax, 42u);
         EXPECT_EQ(m_cpu->gpr.rdx, 42u);
@@ -195,9 +168,6 @@ TEST_F(JitExecTest, NativeCallRetPatchesBlAndRoundTrips) {
     }
 }
 
-// A RET with no continuation frame -- the bottom of a chain, whose top frame
-// is execute()'s {0, 0} pair -- must take the L1 tail, never return into
-// the dispatcher.
 TEST_F(JitExecTest, NativeRetAtChainBottomTakesTheL1Tail) {
     NativeCallretFlagGuard native_callret("1");
     JitLinkGuard link_guard;

@@ -2,7 +2,7 @@
 /// @file fault_report.hpp
 /// @brief Human-readable reports for guest faults.
 ///
-/// When a guest faults, the raw facts — an exception code and a RIP — are
+/// When a guest faults, the raw facts -- an exception code and a RIP -- are
 /// rarely enough to act on. These turn that into something a person can read:
 /// which module and RVA the fault is in, what the registers held, what the
 /// stack looked like, and whether the address is even plausible code.
@@ -12,6 +12,7 @@
 /// produced for a fault that is subsequently handled cleanly.
 
 #include <vitreo/common.hpp>
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
 class GuestMemory;
@@ -21,15 +22,11 @@ struct CpuState;
 // a forward declaration that omits it is a different type to the compiler.
 enum class CpuException : u8;
 } // namespace cpu
-namespace winapi {
-class ThunkRegistry;
-class ModuleManager;
-} // namespace winapi
 } // namespace vitreo
 
 namespace vitreo::cli {
 
-/// Dump registers and stack around a control-flow fault — a jump or call to an
+/// Dump registers and stack around a control-flow fault -- a jump or call to an
 /// address that cannot be code. Gated by VITREO_CONTROL_FLOW_DIAG.
 ///
 /// These faults are usually the *second* symptom: something earlier corrupted

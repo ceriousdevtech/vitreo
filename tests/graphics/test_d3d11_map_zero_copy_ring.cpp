@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file test_d3d11_map_zero_copy_ring.cpp
-/// @brief WS6: BufferShadow and the zero-copy buffer ring (D3D11BufferRing)
-///        on the real Metal device.
+/// @brief BufferShadow and the zero-copy buffer ring (D3D11BufferRing) on the
+///        real Metal device.
 ///
 /// The ring's one hard rule: a slice recorded GPU work may still use is
 /// never handed out again before the generation it retired in has
@@ -35,11 +35,11 @@
 namespace vitreo::winapi {
 namespace {
 
-using graphics::BackendBuffer;
-using graphics::BackendBufferDesc;
-using graphics::BackendBufferWindow;
-using graphics::MetalDevice;
-using graphics::MetalSubmitQueue;
+using ::vitreo::graphics::BackendBuffer;
+using ::vitreo::graphics::BackendBufferDesc;
+using ::vitreo::graphics::BackendBufferWindow;
+using ::vitreo::graphics::MetalDevice;
+using ::vitreo::graphics::MetalSubmitQueue;
 using Ring = D3D11BufferRing;
 
 constexpr usize kKiB = 1024;
@@ -196,7 +196,7 @@ protected:
     }
 
     GuestMemory memory;
-    std::shared_ptr<graphics::BackendFence> gate;
+    std::shared_ptr<::vitreo::graphics::BackendFence> gate;
     std::vector<std::unique_ptr<BackendBuffer>> windows;
 };
 
@@ -221,6 +221,20 @@ TEST_F(D3D11BufferRingTest, SlicesAre256ByteAlignedAndGuestBytesAreTheGpuBytes) 
     u8 got[100]{};
     ASSERT_TRUE(readback->read(0, got, sizeof(got)));
     EXPECT_EQ(got[99], 0x5A) << "the GPU reads what the guest wrote";
+}
+
+TEST_F(D3D11BufferRingTest, TypedViewAlignmentSurvivesDiscard) {
+    constexpr usize kTypedAlignment = 1024;
+    auto ring = make_ring();
+    std::shared_ptr<D3D11RingLease> a;
+    std::shared_ptr<D3D11RingLease> b;
+    ASSERT_EQ(ring->lease(48, a, kTypedAlignment), Ring::LeaseStatus::Ok);
+    ASSERT_EQ(ring->lease(48, b, kTypedAlignment), Ring::LeaseStatus::Ok);
+    ASSERT_NE(a->guest(), b->guest());
+    EXPECT_EQ(a->byte_width(), 48u);
+    EXPECT_EQ(b->window().offset % kTypedAlignment, 0u);
+    ASSERT_TRUE(a->discard());
+    EXPECT_EQ(a->window().offset % kTypedAlignment, 0u);
 }
 
 TEST_F(D3D11BufferRingTest, SmallSlicesShareSlabsLargeOnesGetTheirOwnHeap) {

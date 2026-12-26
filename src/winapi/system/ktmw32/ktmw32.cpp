@@ -16,10 +16,11 @@
 /// explicit failure instead.
 
 #include "ktmw32.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ktmw32 {
 
 namespace {
 
@@ -28,70 +29,62 @@ constexpr u64 INVALID_HANDLE_VALUE_U = 0xFFFFFFFFFFFFFFFFULL;
 // ERROR_RM_NOT_ACTIVE \u2014 "The resource manager is not available."
 constexpr u32 ERROR_RM_NOT_ACTIVE = 6700;
 
-} // namespace
-
-DllExports create_ktmw32_thunks() {
-    DllExports exports;
-    exports.entries.reserve(4);
-
-    // HANDLE CreateTransaction(LPSECURITY_ATTRIBUTES, LPGUID UOW,
-    //                          DWORD CreateOptions, DWORD IsolationLevel,
-    //                          DWORD IsolationFlags, DWORD Timeout,
-    //                          LPWSTR Description)
-    // 7 args, stdcall_bytes=28
-    exports.entries.push_back(ExportEntry{
-        "CreateTransaction", 0,
-        [](Marshaler& m) {
+// HANDLE CreateTransaction(LPSECURITY_ATTRIBUTES, LPGUID UOW,
+//                          DWORD CreateOptions, DWORD IsolationLevel,
+//                          DWORD IsolationFlags, DWORD Timeout,
+//                          LPWSTR Description)
+// 7 args, stdcall_bytes=28
+void ktmw32_CreateTransaction(Marshaler& m) {
             for (u32 i = 0; i < 7; ++i) (void)m.arg(i);
             VITREO_TRACE("[ktmw32] CreateTransaction -> INVALID_HANDLE_VALUE "
                          "(KTM not implemented; caller should fall back)\n");
             set_last_error(ERROR_RM_NOT_ACTIVE);
             m.set_return(INVALID_HANDLE_VALUE_U);
-        },
-        28
-    });
+}
 
-    // BOOL CommitTransaction(HANDLE TransactionHandle)
-    // 1 arg, stdcall_bytes=4 \u2014 fail; we never hand out real handles.
-    exports.entries.push_back(ExportEntry{
-        "CommitTransaction", 0,
-        [](Marshaler& m) {
+// BOOL CommitTransaction(HANDLE TransactionHandle)
+// 1 arg, stdcall_bytes=4 \u2014 fail; we never hand out real handles.
+void ktmw32_CommitTransaction(Marshaler& m) {
             (void)m.arg(0);
             VITREO_TRACE("[ktmw32] CommitTransaction -> FALSE (no KTM)\n");
             set_last_error(ERROR_RM_NOT_ACTIVE);
             m.set_return(0);
-        },
-        4
-    });
+}
 
-    // BOOL RollbackTransaction(HANDLE TransactionHandle)
-    // 1 arg, stdcall_bytes=4 \u2014 fail.
-    exports.entries.push_back(ExportEntry{
-        "RollbackTransaction", 0,
-        [](Marshaler& m) {
+// BOOL RollbackTransaction(HANDLE TransactionHandle)
+// 1 arg, stdcall_bytes=4 \u2014 fail.
+void ktmw32_RollbackTransaction(Marshaler& m) {
             (void)m.arg(0);
             VITREO_TRACE("[ktmw32] RollbackTransaction -> FALSE (no KTM)\n");
             set_last_error(ERROR_RM_NOT_ACTIVE);
             m.set_return(0);
-        },
-        4
-    });
+}
 
-    // BOOL GetTransactionInformation(HANDLE, PDWORD Outcome, PDWORD,
-    //                                 PDWORD, PDWORD, DWORD, LPWSTR)
-    // 7 args, stdcall_bytes=28 \u2014 fail.
-    exports.entries.push_back(ExportEntry{
-        "GetTransactionInformation", 0,
-        [](Marshaler& m) {
+// BOOL GetTransactionInformation(HANDLE, PDWORD Outcome, PDWORD,
+//                                 PDWORD, PDWORD, DWORD, LPWSTR)
+// 7 args, stdcall_bytes=28 \u2014 fail.
+void ktmw32_GetTransactionInformation(Marshaler& m) {
             for (u32 i = 0; i < 7; ++i) (void)m.arg(i);
             VITREO_TRACE("[ktmw32] GetTransactionInformation -> FALSE (no KTM)\n");
             set_last_error(ERROR_RM_NOT_ACTIVE);
             m.set_return(0);
-        },
-        28
-    });
+}
 
+// Every ktmw32 export, in registration order (thunk addresses follow it).
+constexpr ExportRow<void> kKtmw32Exports[] = {
+    row<void, ktmw32_CreateTransaction>("CreateTransaction", 0, 28),
+    row<void, ktmw32_CommitTransaction>("CommitTransaction", 0, 4),
+    row<void, ktmw32_RollbackTransaction>("RollbackTransaction", 0, 4),
+    row<void, ktmw32_GetTransactionInformation>("GetTransactionInformation", 0, 28),
+};
+
+} // namespace
+
+DllExports create_ktmw32_thunks() {
+    DllExports exports;
+    exports.entries.reserve(4);
+    append_rows(exports, kKtmw32Exports);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ktmw32

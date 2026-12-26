@@ -1,5 +1,5 @@
 /// @file test_opengl32.cpp
-/// @brief WGL behaviour before contexts exist (Task 5), and the no-context GL table.
+/// @brief WGL behaviour before contexts exist, and the no-context GL table.
 
 #include <gtest/gtest.h>
 
@@ -13,7 +13,7 @@
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
 #include "winapi/graphics/opengl32/opengl32.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 using namespace vitreo;
 using namespace vitreo::winapi;

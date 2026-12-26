@@ -16,7 +16,7 @@
 
 #include <string_view>
 
-namespace vitreo::winapi::d3d11 {
+namespace vitreo::winapi::inline d3d11 {
 
 /// One method's class and the contract it rests on.
 struct InChainRule {

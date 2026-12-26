@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — PCLMULQDQ / VPCLMULQDQ (VEX.128) on ARMv8 FEAT_PMULL (WS3).
+// Vitreo JIT -- PCLMULQDQ / VPCLMULQDQ (VEX.128) on ARMv8 FEAT_PMULL.
 
 #include "../jit_helpers.hpp"
 

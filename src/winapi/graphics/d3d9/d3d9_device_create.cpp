@@ -7,12 +7,15 @@
 /// `D3D9Manager::dispatch_device` in d3d9_device_dispatch.cpp.
 
 #include "winapi/graphics/d3d9/d3d9_state.hpp"
+#include "winapi/graphics/d3d9/d3d9_switches.hpp"
 #include "winapi/graphics/d3d9/d3d9_device_internal.hpp"
+#include "winapi/graphics/d3d9/d3d9ex_sdk.hpp"
 
 #include "core/memory/guest_memory.hpp"
 #include "winapi/core/marshaler.hpp"
 #include <vitreo/diagnostics.hpp>
 
+#include <algorithm>
 #include <array>
 #include <map>
 #include <string>
@@ -22,12 +25,12 @@
 #include <memory>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 // VITREO_D3D9_XFER_LOG: the first 400 surface/texture transfers with both
 // objects' shape and the result, to place a readback/copy chain.
 void D3D9Manager::log_transfer(Marshaler& m, const char* name, u32 src_arg, u32 dst_arg) {
-    static const bool enabled = std::getenv("VITREO_D3D9_XFER_LOG") != nullptr;
+    const bool enabled = switches::d3d9::d3d9_xfer_log.enabled();
     static std::map<std::string, int> shown;
     if (!enabled || shown[name]++ >= 4000) return;
     const auto describe = [&](u32 id, char* out, usize size) {
@@ -124,10 +127,10 @@ u32 D3D9Manager::create_surface_object(u32 device, u32 width, u32 height,
         // (RT-texture levels already share the parent texture backend).
         if (surface.kind == SurfaceState::Kind::RenderTarget &&
             m_backend != nullptr && m_backend->available()) {
-            const graphics::PixelFormat backend_format =
+            const ::vitreo::graphics::PixelFormat backend_format =
                 d3d9_backend_format(format);
-            if (backend_format != graphics::PixelFormat::Unknown) {
-                graphics::BackendTexture2DDesc desc{};
+            if (backend_format != ::vitreo::graphics::PixelFormat::Unknown) {
+                ::vitreo::graphics::BackendTexture2DDesc desc{};
                 desc.width = width;
                 desc.height = height;
                 desc.mip_levels = 1;
@@ -154,15 +157,15 @@ u32 D3D9Manager::create_surface_object(u32 device, u32 width, u32 height,
                m_backend->available()) {
         // Depth-stencil surfaces need a real Metal attachment so texture RTs
         // can depth-test.
-        const graphics::PixelFormat backend_format =
+        const ::vitreo::graphics::PixelFormat backend_format =
             d3d9_backend_format(format);
-        if (backend_format == graphics::PixelFormat::Unknown) {
+        if (backend_format == ::vitreo::graphics::PixelFormat::Unknown) {
             VITREO_TRACE("[d3d9] surface: depth format %u has no shared-core "
                          "mapping\n", format);
             destroy_object(object);
             return 0;
         }
-        graphics::BackendTexture2DDesc desc{};
+        ::vitreo::graphics::BackendTexture2DDesc desc{};
         desc.width = width;
         desc.height = height;
         desc.mip_levels = 1;
@@ -181,13 +184,13 @@ u32 D3D9Manager::create_surface_object(u32 device, u32 width, u32 height,
     } else if (msaa && (usage & D3DUSAGE_RENDERTARGET) != 0 &&
                surface.kind == SurfaceState::Kind::RenderTarget &&
                m_backend != nullptr && m_backend->available()) {
-        const graphics::PixelFormat backend_format =
+        const ::vitreo::graphics::PixelFormat backend_format =
             d3d9_backend_format(format);
-        if (backend_format == graphics::PixelFormat::Unknown) {
+        if (backend_format == ::vitreo::graphics::PixelFormat::Unknown) {
             destroy_object(object);
             return 0;
         }
-        graphics::BackendTexture2DDesc desc{};
+        ::vitreo::graphics::BackendTexture2DDesc desc{};
         desc.width = width;
         desc.height = height;
         desc.mip_levels = 1;
@@ -231,74 +234,13 @@ void D3D9Manager::dispatch_device_create(Marshaler& m, usize slot,
         create_buffer(m, self, true);
         return;
 
-    case 28: { // CreateRenderTarget
-        const u32 width = static_cast<u32>(m.arg(1));
-        const u32 height = static_cast<u32>(m.arg(2));
-        const u32 format = static_cast<u32>(m.arg(3));
-        const u32 multisample = static_cast<u32>(m.arg(4));
-        const u32 lockable = static_cast<u32>(m.arg(6));
-        const GuestAddr out = m.arg_ptr(7);
-        if (out != 0) (void)m.write_ptr(out, 0);
-        if (width == 0 || height == 0 || out == 0 ||
-            (multisample != D3DMULTISAMPLE_NONE && lockable != 0) ||
-            !d3d9_multisample_supported(m_backend, multisample) ||
-            d3d9_check_format_usage(format, 1 /* D3DRTYPE_SURFACE */,
-                                    D3DUSAGE_RENDERTARGET) ==
-                D3DERR_NOTAVAILABLE) {
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        const u32 surface = create_surface_object(
-            self, width, height, format, D3DUSAGE_RENDERTARGET,
-            D3DPOOL_DEFAULT,
-            static_cast<int>(SurfaceState::Kind::RenderTarget), 0, 0, 0,
-            multisample);
-        if (surface == 0 || m.write_ptr(out, surface).is_err()) {
-            if (surface != 0) destroy_object(surface);
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        if (ComObject* created = find(surface, D3D9InterfaceId::Surface);
-            created != nullptr && created->surface) {
-            created->surface->lockable_target = lockable != 0;
-        }
-        VITREO_TRACE("[d3d9] CreateRenderTarget -> 0x%08x %ux%u fmt=%u\n",
-                     surface, width, height, format);
-        m.set_return(D3D_OK);
+    case 28: // CreateRenderTarget
+        create_render_target(m, self, false);
         return;
-    }
 
-    case 29: { // CreateDepthStencilSurface
-        const u32 width = static_cast<u32>(m.arg(1));
-        const u32 height = static_cast<u32>(m.arg(2));
-        const u32 format = static_cast<u32>(m.arg(3));
-        const u32 multisample = static_cast<u32>(m.arg(4));
-        const GuestAddr out = m.arg_ptr(7);
-        if (out != 0) (void)m.write_ptr(out, 0);
-        if (width == 0 || height == 0 || out == 0 ||
-            !d3d9_multisample_supported(m_backend, multisample) ||
-            d3d9_check_format_usage(format, 1 /* D3DRTYPE_SURFACE */,
-                                    D3DUSAGE_DEPTHSTENCIL) ==
-                D3DERR_NOTAVAILABLE) {
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        const u32 surface = create_surface_object(
-            self, width, height, format, D3DUSAGE_DEPTHSTENCIL,
-            D3DPOOL_DEFAULT,
-            static_cast<int>(SurfaceState::Kind::DepthStencil), 0, 0, 0,
-            multisample);
-        if (surface == 0 || m.write_ptr(out, surface).is_err()) {
-            if (surface != 0) destroy_object(surface);
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        VITREO_TRACE("[d3d9] CreateDepthStencilSurface -> 0x%08x %ux%u "
-                     "fmt=%u\n",
-                     surface, width, height, format);
-        m.set_return(D3D_OK);
+    case 29: // CreateDepthStencilSurface
+        create_depth_stencil_surface(m, self, false);
         return;
-    }
 
     case 30: // UpdateSurface
         update_surface(m, self);
@@ -325,32 +267,206 @@ void D3D9Manager::dispatch_device_create(Marshaler& m, usize slot,
         log_transfer(m, "ColorFill", 1, 0);
         return;
 
-    case 36: { // CreateOffscreenPlainSurface
-        const u32 width = static_cast<u32>(m.arg(1));
-        const u32 height = static_cast<u32>(m.arg(2));
-        const u32 format = static_cast<u32>(m.arg(3));
-        const u32 pool = static_cast<u32>(m.arg(4));
-        const GuestAddr out = m.arg_ptr(5);
-        if (out != 0) (void)m.write_ptr(out, 0);
-        if (width == 0 || height == 0 || out == 0 ||
-            (pool != D3DPOOL_SCRATCH &&
-             d3d9_check_format_usage(format, 1 /* D3DRTYPE_SURFACE */, 0) ==
-                 D3DERR_NOTAVAILABLE)) {
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        const u32 surface = create_surface_object(
-            self, width, height, format, 0, pool,
-            static_cast<int>(SurfaceState::Kind::Offscreen), 0, 0);
-        if (surface == 0 || m.write_ptr(out, surface).is_err()) {
-            if (surface != 0) destroy_object(surface);
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        m.set_return(D3D_OK);
+    case 36: // CreateOffscreenPlainSurface
+        create_offscreen_plain_surface(m, self, false);
         return;
-    }
     }
 }
 
-} // namespace vitreo::winapi
+namespace {
+
+/// The Usage bits CreateRenderTargetEx / CreateOffscreenPlainSurfaceEx /
+/// CreateDepthStencilSurfaceEx accept besides the kind's own usage
+/// (D3DUSAGE_RENDERTARGET / D3DUSAGE_DEPTHSTENCIL): the 9Ex content
+/// protection and sharing restrictions (SDK d3d9types.h; Learn D3DUSAGE).
+/// Measured: tools/oracle_probe/d3d9ex_probe.c "exsurface".
+constexpr u32 kExSurfaceUsages = sdk::D3DUSAGE_RESTRICTED_CONTENT |
+                                 sdk::D3DUSAGE_RESTRICT_SHARED_RESOURCE |
+                                 sdk::D3DUSAGE_RESTRICT_SHARED_RESOURCE_DRIVER |
+                                 sdk::D3DUSAGE_NONSECURE;
+
+} // namespace
+
+bool D3D9Manager::is_ex_device(u32 device) {
+    const ComObject* entry = find(device, D3D9InterfaceId::Device);
+    return entry != nullptr && entry->device_state && entry->device_state->ex;
+}
+
+void D3D9Manager::create_render_target(Marshaler& m, u32 self, bool ex_call) {
+    // CreateRenderTarget(Width, Height, Format, MultiSample,
+    //   MultisampleQuality, Lockable, ppSurface, pSharedHandle[, Usage]).
+    const u32 width = static_cast<u32>(m.arg(1));
+    const u32 height = static_cast<u32>(m.arg(2));
+    const u32 format = static_cast<u32>(m.arg(3));
+    const u32 multisample = static_cast<u32>(m.arg(4));
+    const u32 quality = static_cast<u32>(m.arg(5));
+    const u32 lockable = static_cast<u32>(m.arg(6));
+    const GuestAddr out = m.arg_ptr(7);
+    const GuestAddr shared_handle = m.arg_ptr(8);
+    const u32 ex_usage = ex_call ? static_cast<u32>(m.arg(9)) : 0u;
+    if (out != 0) (void)m.write_ptr(out, 0);
+    if (width == 0 || height == 0 || out == 0 ||
+        (ex_usage & ~(kExSurfaceUsages | D3DUSAGE_RENDERTARGET)) != 0 ||
+        (multisample != D3DMULTISAMPLE_NONE && lockable != 0) ||
+        !d3d9_multisample_supported(m_backend, multisample) ||
+        quality >= std::max(1u, d3d9_multisample_quality_levels(
+                                    m_backend, multisample)) ||
+        d3d9_check_format_usage(format, 1 /* D3DRTYPE_SURFACE */,
+                                D3DUSAGE_RENDERTARGET) ==
+            D3DERR_NOTAVAILABLE) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    D3d9ShareRequest share;
+    const D3d9SharedDesc shared_desc{D3d9SharedKind::RenderTarget, width,
+                                     height, 1, format,
+                                     D3DUSAGE_RENDERTARGET | ex_usage,
+                                     D3DPOOL_DEFAULT, multisample, quality,
+                                     lockable != 0};
+    if (const u32 hr = read_share_request(m, self, shared_handle,
+                                          D3DPOOL_DEFAULT, shared_desc, share);
+        hr != D3D_OK) {
+        m.set_return(hr);
+        return;
+    }
+    const u32 surface = create_surface_object(
+        self, width, height, format, D3DUSAGE_RENDERTARGET | ex_usage,
+        D3DPOOL_DEFAULT,
+        static_cast<int>(SurfaceState::Kind::RenderTarget), 0, 0, 0,
+        multisample);
+    ComObject* created = surface != 0 ? find(surface, D3D9InterfaceId::Surface)
+                                      : nullptr;
+    if (created == nullptr || !created->surface) {
+        if (surface != 0) destroy_object(surface);
+        m.set_return(surface == 0 ? D3DERR_OUTOFVIDEOMEMORY : D3DERR_INVALIDCALL);
+        return;
+    }
+    created->surface->lockable_target = lockable != 0;
+    created->surface->multi_sample_quality = quality;
+    if (share.requested) {
+        const u32 hr = attach_shared_surface(m, *created->surface, share,
+                                             shared_desc);
+        if (hr != D3D_OK) {
+            destroy_object(surface);
+            m.set_return(hr);
+            return;
+        }
+    }
+    if (m.write_ptr(out, surface).is_err()) {
+        destroy_object(surface);
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    VITREO_TRACE("[d3d9] CreateRenderTarget%s -> 0x%08x %ux%u fmt=%u\n",
+                 ex_call ? "Ex" : "", surface, width, height, format);
+    m.set_return(D3D_OK);
+}
+
+void D3D9Manager::create_depth_stencil_surface(Marshaler& m, u32 self,
+                                               bool ex_call) {
+    // CreateDepthStencilSurface(Width, Height, Format, MultiSample,
+    //   MultisampleQuality, Discard, ppSurface, pSharedHandle[, Usage]).
+    const u32 width = static_cast<u32>(m.arg(1));
+    const u32 height = static_cast<u32>(m.arg(2));
+    const u32 format = static_cast<u32>(m.arg(3));
+    const u32 multisample = static_cast<u32>(m.arg(4));
+    const u32 quality = static_cast<u32>(m.arg(5));
+    const GuestAddr out = m.arg_ptr(7);
+    const GuestAddr shared_handle = m.arg_ptr(8);
+    const u32 ex_usage = ex_call ? static_cast<u32>(m.arg(9)) : 0u;
+    if (out != 0) (void)m.write_ptr(out, 0);
+    if (width == 0 || height == 0 || out == 0 ||
+        (ex_usage & ~(kExSurfaceUsages | D3DUSAGE_DEPTHSTENCIL)) != 0 ||
+        !d3d9_multisample_supported(m_backend, multisample) ||
+        quality >= std::max(1u, d3d9_multisample_quality_levels(
+                                    m_backend, multisample)) ||
+        d3d9_check_format_usage(format, 1 /* D3DRTYPE_SURFACE */,
+                                D3DUSAGE_DEPTHSTENCIL) ==
+            D3DERR_NOTAVAILABLE) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    D3d9ShareRequest share;
+    const D3d9SharedDesc shared_desc{D3d9SharedKind::DepthStencil, width,
+                                     height, 1, format,
+                                     D3DUSAGE_DEPTHSTENCIL | ex_usage,
+                                     D3DPOOL_DEFAULT, multisample, quality,
+                                     false};
+    if (const u32 hr = read_share_request(m, self, shared_handle,
+                                          D3DPOOL_DEFAULT, shared_desc, share);
+        hr != D3D_OK) {
+        m.set_return(hr);
+        return;
+    }
+    if (share.requested) {
+        m.set_return(refuse_shared_kind("d3d9!CreateDepthStencilSurface"));
+        return;
+    }
+    const u32 surface = create_surface_object(
+        self, width, height, format, D3DUSAGE_DEPTHSTENCIL | ex_usage,
+        D3DPOOL_DEFAULT,
+        static_cast<int>(SurfaceState::Kind::DepthStencil), 0, 0, 0,
+        multisample);
+    if (surface == 0 || m.write_ptr(out, surface).is_err()) {
+        if (surface != 0) destroy_object(surface);
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    if (ComObject* created = find(surface, D3D9InterfaceId::Surface);
+        created != nullptr && created->surface) {
+        created->surface->multi_sample_quality = quality;
+    }
+    VITREO_TRACE("[d3d9] CreateDepthStencilSurface%s -> 0x%08x %ux%u "
+                 "fmt=%u\n",
+                 ex_call ? "Ex" : "", surface, width, height, format);
+    m.set_return(D3D_OK);
+}
+
+void D3D9Manager::create_offscreen_plain_surface(Marshaler& m, u32 self,
+                                                 bool ex_call) {
+    // CreateOffscreenPlainSurface(Width, Height, Format, Pool, ppSurface,
+    //   pSharedHandle[, Usage]).
+    const u32 width = static_cast<u32>(m.arg(1));
+    const u32 height = static_cast<u32>(m.arg(2));
+    const u32 format = static_cast<u32>(m.arg(3));
+    const u32 pool = static_cast<u32>(m.arg(4));
+    const GuestAddr out = m.arg_ptr(5);
+    const GuestAddr shared_handle = m.arg_ptr(6);
+    const u32 ex_usage = ex_call ? static_cast<u32>(m.arg(7)) : 0u;
+    if (out != 0) (void)m.write_ptr(out, 0);
+    // Learn CreateOffscreenPlainSurface(Ex): "D3DPOOL_MANAGED is not
+    // allowed when creating an offscreen plain surface."
+    if (width == 0 || height == 0 || out == 0 || pool == D3DPOOL_MANAGED ||
+        pool > D3DPOOL_SCRATCH || (ex_usage & ~kExSurfaceUsages) != 0 ||
+        (pool != D3DPOOL_SCRATCH &&
+         d3d9_check_format_usage(format, 1 /* D3DRTYPE_SURFACE */, 0) ==
+             D3DERR_NOTAVAILABLE)) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    D3d9ShareRequest share;
+    const D3d9SharedDesc shared_desc{D3d9SharedKind::OffscreenPlain, width,
+                                     height, 1, format, ex_usage, pool, 0, 0,
+                                     true};
+    if (const u32 hr = read_share_request(m, self, shared_handle, pool,
+                                          shared_desc, share);
+        hr != D3D_OK) {
+        m.set_return(hr);
+        return;
+    }
+    if (share.requested) {
+        m.set_return(refuse_shared_kind("d3d9!CreateOffscreenPlainSurface"));
+        return;
+    }
+    const u32 surface = create_surface_object(
+        self, width, height, format, ex_usage, pool,
+        static_cast<int>(SurfaceState::Kind::Offscreen), 0, 0);
+    if (surface == 0 || m.write_ptr(out, surface).is_err()) {
+        if (surface != 0) destroy_object(surface);
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    m.set_return(D3D_OK);
+}
+
+} // namespace vitreo::winapi::d3d9

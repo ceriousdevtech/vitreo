@@ -12,11 +12,11 @@ using namespace vitreo::cpu::jit;
 using namespace vitreo::cpu::jit::test::ir_emit;
 
 // =============================================================================
-// M9 — SSE: establishing MOVSS/XORPS semantics from the oracle first
+// M9 -- SSE: establishing MOVSS/XORPS semantics from the oracle first
 // =============================================================================
 //
 // MOVSS's merge behaviour differs by FORM, and getting it wrong is invisible
-// whenever the destination's upper lanes happen to be zero — which, right
+// whenever the destination's upper lanes happen to be zero -- which, right
 // after the `xorps xmm,xmm` idiom that dominates the same code, they usually
 // are. Intel SDM Vol. 2 says register-to-register preserves bits 127:32 while
 // a load zeroes them. Measured here rather than trusted, because the
@@ -144,8 +144,7 @@ void expect_sse_matches_interpreter(const std::vector<u8>& code,
 namespace {
 
 void expect_xmm_read_reuse(const std::vector<u8>& code, bool long_mode,
-                          unsigned expected_loads, bool fault = false,
-                          bool expect_native = true) {
+                          unsigned expected_loads, bool fault = false) {
     SCOPED_TRACE(long_mode ? "x64" : "x86");
     GuestMemory memory;
     ASSERT_TRUE(memory.map_region(0x1000, 0x10000,
@@ -195,7 +194,8 @@ void expect_xmm_read_reuse(const std::vector<u8>& code, bool long_mode,
     ASSERT_TRUE(jit.ir_build_block(block).ok);
     auto* native = jit.compile(block);
     ASSERT_NE(native, nullptr);
-    ASSERT_EQ(jit.ir_emit_active(), expect_native)
+    // A trace tier 1 cannot take whole may still run in segments.
+    ASSERT_TRUE(jit.ir_emit_active() && jit.mixed_segment_count() == 0)
         << ir::decline_reason_name(jit.ir_emit_decline_reason());
     const auto result = jit.execute(*native, state);
     EXPECT_EQ(result, JitExecResult::Continue);
@@ -213,7 +213,7 @@ void expect_xmm_read_reuse(const std::vector<u8>& code, bool long_mode,
             }
         }
     }
-    if (expect_native) EXPECT_EQ(loads, expected_loads);
+    EXPECT_EQ(loads, expected_loads);
     for (u8 reg = 0; reg < 16; ++reg) {
         for (unsigned lane = 0; lane < 2; ++lane) {
             EXPECT_EQ(state.sse.xmm[reg].u64_[lane],
@@ -306,14 +306,14 @@ TEST(IrEmitSse, XmmReadReuseAdmitsLongModeVectorChains) {
     expect_xmm_read_reuse(code, true, 2);
 }
 
-TEST(IrEmitSse, XmmReadReuseRespectsThePhysicalVectorRegisterLimit) {
+// Each guest XMM register has its own host register for the whole block, so a
+// long chain takes no more of them than a short one.
+TEST(IrEmitSse, XmmReadReuseHasNoChainLengthLimit) {
     REQUIRE_IR_GATE();
     std::vector<u8> code;
-    for (unsigned repeat = 0; repeat < 30; ++repeat)
+    for (unsigned repeat = 0; repeat < 64; ++repeat)
         code.insert(code.end(), {0x0F, 0x57, 0xC1});
     expect_xmm_read_reuse(code, true, 2);
-    code.insert(code.end(), {0x0F, 0x57, 0xC1});
-    expect_xmm_read_reuse(code, true, 0, false, false);
 }
 
 TEST(IrEmitSse, XorpsRegisterRegisterMatchesInterpreter) {
@@ -340,7 +340,7 @@ TEST(IrEmitSse, MovssLoadZeroesUpperLanes) {
                                    "movss xmm0, [edx]");
 }
 
-// MOVAPS copies the WHOLE register, upper lanes included — the opposite of
+// MOVAPS copies the WHOLE register, upper lanes included -- the opposite of
 // MOVSS reg-reg, which preserves the destination's. Seeding both registers
 // distinctively is what separates the two.
 TEST(IrEmitSse, MovapsRegisterRegisterCopiesAll128Bits) {
@@ -357,7 +357,7 @@ TEST(IrEmitSse, MovapsStoreFormWithRegisterOperandsMatchesInterpreter) {
 }
 
 // A 128-bit MEMORY operand must still decline: the alignment #GP is not
-// modelled. Asserting the decline keeps a later widening honest.
+// modelled. Asserting the decline keeps a later widening in check.
 TEST(IrEmitSse, MovapsMemoryFormDeclines) {
     REQUIRE_IR_GATE();
     GuestMemory memory;

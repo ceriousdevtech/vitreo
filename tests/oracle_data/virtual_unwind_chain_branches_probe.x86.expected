@@ -1,0 +1,2 @@
+ntdll.dll RtlVirtualUnwind=0 RtlLookupFunctionEntry=0
+kernel32.dll RtlVirtualUnwind=0 RtlLookupFunctionEntry=0

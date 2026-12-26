@@ -4,7 +4,7 @@
 #include "sync_test_fixture.hpp"
 
 // =============================================================================
-// Wait Functions — Edge Cases
+// Wait Functions -- Edge Cases
 // =============================================================================
 
 TEST_F(SyncTest, WaitForSingleObjectInvalidHandleReturnsFailed) {
@@ -136,6 +136,78 @@ TEST_F(SyncTest, SingleWaitSurvivesTransferOfTheWaitedHandle) {
     ASSERT_TRUE(m_mgr->set_event(event));
     waiter.join();
     EXPECT_EQ(result.load(std::memory_order_acquire), WAIT_OBJECT_0);
+}
+
+TEST_F(SyncTest, MultipleWaitSurvivesTransferOfAWaitedHandle) {
+    if (!ipc::ipc_enabled()) GTEST_SKIP() << "requires VITREO_IPC";
+    // Learn WaitForMultipleObjects: the wait returns when its objects are
+    // signaled or the interval elapses. Another process duplicating one of the
+    // handles is neither, whether the rest of the set is local or shared.
+    constexpr u32 kPending = 0xDEADu;
+    enum class Moved { Event, Semaphore, Mutex };
+    ThreadManager::set_current_thread_id(40);
+    for (const bool wait_all : {false, true}) {
+        for (const bool other_shared : {false, true}) {
+            for (const Moved kind : {Moved::Event, Moved::Semaphore, Moved::Mutex}) {
+                SCOPED_TRACE(testing::Message() << (wait_all ? "all" : "any") << " other_shared="
+                             << other_shared << " kind=" << static_cast<int>(kind));
+                const Handle moved = kind == Moved::Event ? m_mgr->create_event(false, false, "")
+                    : kind == Moved::Semaphore ? m_mgr->create_semaphore(0, 1, "")
+                                               : m_mgr->create_mutex(/*initial_owner=*/true, "");
+                const u32 access = kind == Moved::Event ? sync_access::EVENT_ALL_ACCESS
+                    : kind == Moved::Semaphore ? sync_access::SEMAPHORE_ALL_ACCESS
+                                               : sync_access::MUTEX_ALL_ACCESS;
+                const Handle other = m_mgr->create_event(/*manual_reset=*/true, false, "");
+                ASSERT_NE(moved, NULL_HANDLE);
+                ASSERT_NE(other, NULL_HANDLE);
+                if (other_shared) {
+                    ASSERT_TRUE(m_mgr->prepare_transferred_handle(
+                        other, sync_access::EVENT_ALL_ACCESS, false).has_value());
+                }
+                std::atomic<u32> result{kPending};
+                std::thread waiter([&] {
+                    ThreadManager::set_current_thread_id(41);
+                    const Handle handles[] = {other, moved};
+                    result.store(m_mgr->wait_for_multiple_objects(2, handles, wait_all, 3000),
+                                 std::memory_order_release);
+                });
+                std::this_thread::sleep_for(std::chrono::milliseconds(30));
+                EXPECT_TRUE(m_mgr->prepare_transferred_handle(moved, access, false).has_value());
+                std::this_thread::sleep_for(std::chrono::milliseconds(30));
+                EXPECT_EQ(result.load(std::memory_order_acquire), kPending)
+                    << "the wait must still be pending";
+                if (wait_all) {
+                    EXPECT_TRUE(m_mgr->set_event(other));
+                }
+                const bool released = kind == Moved::Event ? m_mgr->set_event(moved)
+                    : kind == Moved::Semaphore ? m_mgr->release_semaphore(moved, 1, nullptr)
+                                               : m_mgr->release_mutex(moved);
+                EXPECT_TRUE(released);
+                waiter.join();
+                EXPECT_EQ(result.load(std::memory_order_acquire),
+                          wait_all ? WAIT_OBJECT_0 : WAIT_OBJECT_0 + 1);
+            }
+        }
+    }
+}
+
+TEST_F(SyncTest, MultipleWaitKeepsItsTimeoutAcrossATransfer) {
+    if (!ipc::ipc_enabled()) GTEST_SKIP() << "requires VITREO_IPC";
+    const Handle handles[] = {m_mgr->create_event(false, false, ""), m_mgr->create_event(false, false, "")};
+    const auto started = std::chrono::steady_clock::now();
+    std::atomic<u32> result{0xDEADu};
+    std::thread waiter([&] {
+        ThreadManager::set_current_thread_id(41);
+        result.store(m_mgr->wait_for_multiple_objects(2, handles, false, 200), std::memory_order_release);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(120));
+    EXPECT_TRUE(m_mgr->prepare_transferred_handle(
+        handles[1], sync_access::EVENT_ALL_ACCESS, false).has_value());
+    waiter.join();
+    const auto took = std::chrono::steady_clock::now() - started;
+    EXPECT_EQ(result.load(std::memory_order_acquire), WAIT_TIMEOUT);
+    EXPECT_GE(took, std::chrono::milliseconds(195));
+    EXPECT_LT(took, std::chrono::milliseconds(310)) << "the interval must not start again";
 }
 
 TEST_F(SyncTest, MixedWaitParkingDoesNotConsumeLocalRelease) {
@@ -353,4 +425,62 @@ TEST(SyncCausalityTest, InfiniteEventWaitReportsCreationAndLastTransition) {
               std::string::npos);
 
     EXPECT_EQ(::unsetenv("VITREO_SYNC_CAUSAL_TRACE"), 0);
+}
+
+TEST(SyncCausalityTest, FilterReportsLongSuccessfulCompletionAndLatestSet) {
+    HandleTable reference_handles;
+    const Handle first = reference_handles.allocate(HandleType::Event, nullptr);
+    const std::string filter = std::to_string(first);
+    ASSERT_EQ(::setenv("VITREO_SYNC_CAUSAL_TRACE", "1", 1), 0);
+    ASSERT_EQ(::setenv("VITREO_SYNC_CAUSAL_HANDLE", filter.c_str(), 1), 0);
+    HandleTable handles;
+    SyncManager manager{handles};
+    EXPECT_EQ(::unsetenv("VITREO_SYNC_CAUSAL_HANDLE"), 0);
+    EXPECT_EQ(::unsetenv("VITREO_SYNC_CAUSAL_TRACE"), 0);
+
+    const Handle event = manager.create_event(false, false, "");
+    ASSERT_EQ(event, first);
+    const Handle other = manager.create_event(false, true, "");
+    ThreadManager::set_current_thread_id(7);
+    testing::internal::CaptureStderr();
+    EXPECT_EQ(manager.wait_for_single_object(
+                  other, INFINITE_WAIT,
+                  SyncTraceContext{"WaitForSingleObject", 0x44444444}),
+              WAIT_OBJECT_0);
+    EXPECT_EQ(manager.wait_for_single_object(event, 25), WAIT_TIMEOUT);
+    const auto wait_count = ntsync::global().wake_counters().waits;
+    std::atomic<bool> signaled{false};
+    std::thread producer([&] {
+        ThreadManager::set_current_thread_id(8);
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::seconds(2);
+        while (ntsync::global().wake_counters().waits == wait_count &&
+               std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::yield();
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(35));
+        signaled = manager.set_event(
+            event, SyncTraceContext{"SetEvent", 0x22222222});
+        manager.reset_event(event);
+    });
+    u64 blocked_ns = 1;
+    EXPECT_EQ(manager.wait_for_single_object(
+                  event, 3000,
+                  SyncTraceContext{"WaitForSingleObject", 0x33333333},
+                  &blocked_ns),
+              WAIT_OBJECT_0);
+    producer.join();
+    const std::string output = testing::internal::GetCapturedStderr();
+
+    EXPECT_TRUE(signaled.load());
+    EXPECT_GE(blocked_ns, 20'000'001ull);
+    EXPECT_EQ(output.find("0x44444444"), std::string::npos);
+    const auto completion = output.find(" complete ");
+    ASSERT_NE(completion, std::string::npos);
+    EXPECT_EQ(output.find(" complete ", completion + 1), std::string::npos);
+    EXPECT_NE(output.find("blocked_ms="), std::string::npos);
+    EXPECT_NE(output.find("wait={api=WaitForSingleObject tid=7 caller=0x33333333}"),
+              std::string::npos);
+    EXPECT_NE(output.find("latest_set_may_race={"), std::string::npos);
+    EXPECT_NE(output.find("api=SetEvent tid=8 caller=0x22222222"), std::string::npos);
 }

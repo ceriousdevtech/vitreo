@@ -59,14 +59,14 @@ constexpr GuestAddr kArray = kData + 0xC00;
     return bits;
 }
 
-/// `mov o0.xyzw, l(1, 2, 3, 4)` — the domain shader this file streams.
+/// `mov o0.xyzw, l(1, 2, 3, 4)` -- the domain shader this file streams.
 [[nodiscard]] std::array<u32, 4> domain_output_words() {
     return {float_bits(1.f), float_bits(2.f), float_bits(3.f), float_bits(4.f)};
 }
 
 /// Host memory the stream-output kernels' C++ models write, so a Map of an
 /// upload buffer sees the same bytes the GPU path would leave.
-class HostBuffer final : public graphics::BackendBuffer {
+class HostBuffer final : public ::vitreo::graphics::BackendBuffer {
 public:
     HostBuffer(usize size, const void* initial) : m_size(std::max<usize>(size, 1)) {
         const usize alloc = (m_size + 0xFFFFu) & ~usize{0xFFFFu};
@@ -78,11 +78,11 @@ public:
         }
     }
     [[nodiscard]] bool valid() const noexcept override { return m_storage != nullptr; }
-    [[nodiscard]] const graphics::BackendBufferDesc& desc() const noexcept override {
+    [[nodiscard]] const ::vitreo::graphics::BackendBufferDesc& desc() const noexcept override {
         return m_desc;
     }
     [[nodiscard]] bool update(usize offset, const void* data, usize length,
-                              graphics::BufferWrite) override {
+                              ::vitreo::graphics::BufferWrite) override {
         if (data == nullptr || offset + length > m_size) return false;
         std::memcpy(m_storage.get() + offset, data, length);
         return true;
@@ -93,14 +93,14 @@ public:
     }
 
 private:
-    graphics::BackendBufferDesc m_desc{};
+    ::vitreo::graphics::BackendBufferDesc m_desc{};
     std::unique_ptr<u8, decltype(&std::free)> m_storage{nullptr, &std::free};
     usize m_size{0};
 };
 
-class SoBackend final : public graphics::GraphicsBackendDevice {
+class SoBackend final : public ::vitreo::graphics::GraphicsBackendDevice {
 public:
-    class Heap final : public graphics::BackendHeap {
+    class Heap final : public ::vitreo::graphics::BackendHeap {
     public:
         explicit Heap(u64 size, bool cpu)
             : m_buffer(static_cast<usize>(size), nullptr), m_size(size), m_cpu(cpu) {}
@@ -109,7 +109,7 @@ public:
         [[nodiscard]] void* host_pointer() const noexcept override {
             return m_cpu ? const_cast<HostBuffer&>(m_buffer).bytes() : nullptr;
         }
-        [[nodiscard]] graphics::BackendBuffer* buffer() noexcept override {
+        [[nodiscard]] ::vitreo::graphics::BackendBuffer* buffer() noexcept override {
             return &m_buffer;
         }
 
@@ -119,11 +119,11 @@ public:
         bool m_cpu{false};
     };
 
-    class Texture final : public graphics::BackendTexture2D {
+    class Texture final : public ::vitreo::graphics::BackendTexture2D {
     public:
-        explicit Texture(const graphics::BackendTexture2DDesc& desc) : m_desc(desc) {}
+        explicit Texture(const ::vitreo::graphics::BackendTexture2DDesc& desc) : m_desc(desc) {}
         [[nodiscard]] bool valid() const noexcept override { return true; }
-        [[nodiscard]] const graphics::BackendTexture2DDesc& desc()
+        [[nodiscard]] const ::vitreo::graphics::BackendTexture2DDesc& desc()
             const noexcept override {
             return m_desc;
         }
@@ -134,14 +134,14 @@ public:
         [[nodiscard]] bool update(unsigned, const void*, unsigned) override { return true; }
 
     private:
-        graphics::BackendTexture2DDesc m_desc;
+        ::vitreo::graphics::BackendTexture2DDesc m_desc;
     };
 
-    class Swap final : public graphics::BackendSwapChain {
+    class Swap final : public ::vitreo::graphics::BackendSwapChain {
     public:
-        explicit Swap(const graphics::BackendSwapChainDesc& desc) : m_desc(desc) {}
+        explicit Swap(const ::vitreo::graphics::BackendSwapChainDesc& desc) : m_desc(desc) {}
         [[nodiscard]] bool valid() const noexcept override { return true; }
-        [[nodiscard]] const graphics::BackendSwapChainDesc& desc()
+        [[nodiscard]] const ::vitreo::graphics::BackendSwapChainDesc& desc()
             const noexcept override {
             return m_desc;
         }
@@ -149,40 +149,40 @@ public:
             return true;
         }
         [[nodiscard]] bool present(unsigned, unsigned) override { return true; }
-        [[nodiscard]] bool resize(unsigned, unsigned, graphics::PixelFormat,
+        [[nodiscard]] bool resize(unsigned, unsigned, ::vitreo::graphics::PixelFormat,
                                   unsigned) override {
             return true;
         }
-        [[nodiscard]] std::unique_ptr<graphics::BackendRenderPass> begin_render_pass(
+        [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendRenderPass> begin_render_pass(
             bool, bool, float,
-            const std::array<graphics::BackendTexture2D*,
-                             graphics::BACKEND_MAX_RENDER_TARGETS>&) override {
+            const std::array<::vitreo::graphics::BackendTexture2D*,
+                             ::vitreo::graphics::BACKEND_MAX_RENDER_TARGETS>&) override {
             return nullptr;
         }
 
     private:
-        graphics::BackendSwapChainDesc m_desc;
+        ::vitreo::graphics::BackendSwapChainDesc m_desc;
     };
 
-    class Pipeline final : public graphics::BackendPipeline {
+    class Pipeline final : public ::vitreo::graphics::BackendPipeline {
     public:
         [[nodiscard]] bool valid() const noexcept override { return true; }
     };
-    class Compute final : public graphics::BackendComputePipeline {
+    class Compute final : public ::vitreo::graphics::BackendComputePipeline {
     public:
         explicit Compute(std::string entry) : entry(std::move(entry)) {}
         [[nodiscard]] bool valid() const noexcept override { return true; }
         std::string entry;
     };
-    class Pass final : public graphics::BackendRenderPass {
+    class Pass final : public ::vitreo::graphics::BackendRenderPass {
     public:
         explicit Pass(SoBackend& owner) : m_owner(owner) {}
         [[nodiscard]] bool valid() const noexcept override { return true; }
-        [[nodiscard]] bool draw(const graphics::BackendDrawCall& call) override {
+        [[nodiscard]] bool draw(const ::vitreo::graphics::BackendDrawCall& call) override {
             ++m_owner.draws;
             m_owner.last_capture = call.vertex_capture_buffer != nullptr;
             if (call.vertex_capture_buffer != nullptr &&
-                call.indirect.buffer == nullptr) {
+                call.indirect.buffer == nullptr && call.instance_count <= 1) {
                 m_owner.fill_capture(call);
             } else if (call.vertex_capture_buffer != nullptr) {
                 m_owner.fill_relative_capture(call);
@@ -195,26 +195,50 @@ public:
         SoBackend& m_owner;
     };
 
-    class Fence final : public graphics::BackendFence {
+    class Fence final : public ::vitreo::graphics::BackendFence {
     public:
         explicit Fence(u64 initial) : m_value(initial) {}
         [[nodiscard]] bool valid() const noexcept override { return true; }
         [[nodiscard]] u64 completed_value() const override { return m_value; }
         [[nodiscard]] bool signal(u64 value) override {
             m_value = value;
+            notify_reached();
             return true;
         }
         [[nodiscard]] bool wait_gpu(u64) override { return true; }
         [[nodiscard]] bool signal_cpu(u64 value) override {
             m_value = value;
+            notify_reached();
             return true;
         }
         [[nodiscard]] bool wait_cpu(u64 value, u64) override {
             return m_value >= value;
         }
+        [[nodiscard]] bool notify_at(
+            u64 value, std::function<void()> fn) const override {
+            if (!fn) return false;
+            if (m_value >= value) {
+                fn();
+            } else {
+                m_notifications.emplace_back(value, std::move(fn));
+            }
+            return true;
+        }
 
     private:
+        void notify_reached() {
+            std::vector<std::function<void()>> due;
+            std::erase_if(m_notifications, [&](auto& entry) {
+                if (entry.first > m_value) return false;
+                due.push_back(std::move(entry.second));
+                return true;
+            });
+            for (auto& fn : due) fn();
+        }
+
         u64 m_value{0};
+        mutable std::vector<std::pair<u64, std::function<void()>>>
+            m_notifications;
     };
 
     unsigned draws{0};
@@ -222,7 +246,7 @@ public:
 
     [[nodiscard]] bool available() const noexcept override { return true; }
     [[nodiscard]] bool supports_fences() const noexcept override { return true; }
-    [[nodiscard]] std::unique_ptr<graphics::BackendFence> create_fence(
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendFence> create_fence(
         u64 initial) override {
         return std::make_unique<Fence>(initial);
     }
@@ -234,46 +258,46 @@ public:
     [[nodiscard]] bool supports_placement_heaps() const noexcept override {
         return true;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendHeap> create_heap(
-        const graphics::BackendHeapDesc& desc) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendHeap> create_heap(
+        const ::vitreo::graphics::BackendHeapDesc& desc) override {
         return std::make_unique<Heap>(desc.size, desc.cpu_visible);
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendBuffer> create_buffer(
-        const graphics::BackendBufferDesc& desc, const void* initial) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendBuffer> create_buffer(
+        const ::vitreo::graphics::BackendBufferDesc& desc, const void* initial) override {
         return std::make_unique<HostBuffer>(desc.byte_width, initial);
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendTexture2D> create_texture_2d(
-        const graphics::BackendTexture2DDesc& desc, const void*, unsigned) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendTexture2D> create_texture_2d(
+        const ::vitreo::graphics::BackendTexture2DDesc& desc, const void*, unsigned) override {
         return std::make_unique<Texture>(desc);
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendSwapChain> create_swap_chain(
-        const graphics::BackendSwapChainDesc& desc) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendSwapChain> create_swap_chain(
+        const ::vitreo::graphics::BackendSwapChainDesc& desc) override {
         return std::make_unique<Swap>(desc);
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendPipeline> create_pipeline(
-        const graphics::BackendPipelineDesc&) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendPipeline> create_pipeline(
+        const ::vitreo::graphics::BackendPipelineDesc&) override {
         return std::make_unique<Pipeline>();
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendComputePipeline>
-    create_compute_pipeline(const graphics::BackendComputePipelineDesc& desc) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendComputePipeline>
+    create_compute_pipeline(const ::vitreo::graphics::BackendComputePipelineDesc& desc) override {
         return std::make_unique<Compute>(desc.compute_entry_point);
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendRenderPass>
-    create_render_pass_standalone(const graphics::BackendRenderPassDesc&) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendRenderPass>
+    create_render_pass_standalone(const ::vitreo::graphics::BackendRenderPassDesc&) override {
         return std::make_unique<Pass>(*this);
     }
-    [[nodiscard]] bool copy_buffer(graphics::BackendBuffer* dst,
-                                   const graphics::BackendBuffer* src) override {
+    [[nodiscard]] bool copy_buffer(::vitreo::graphics::BackendBuffer* dst,
+                                   const ::vitreo::graphics::BackendBuffer* src) override {
         if (dst == nullptr || src == nullptr) return false;
         if (dst->desc().byte_width != src->desc().byte_width) return false;
         return copy_buffer_region(dst, 0, src, 0, dst->desc().byte_width);
     }
-    [[nodiscard]] bool copy_buffer_region(graphics::BackendBuffer* dst, u64 dst_offset,
-                                          const graphics::BackendBuffer* src,
+    [[nodiscard]] bool copy_buffer_region(::vitreo::graphics::BackendBuffer* dst, u64 dst_offset,
+                                          const ::vitreo::graphics::BackendBuffer* src,
                                           u64 src_offset, u64 bytes) override {
         if (dst == nullptr || src == nullptr || bytes == 0) return false;
         auto* d = static_cast<HostBuffer*>(dst);
-        auto* s = static_cast<HostBuffer*>(const_cast<graphics::BackendBuffer*>(src));
+        auto* s = static_cast<HostBuffer*>(const_cast<::vitreo::graphics::BackendBuffer*>(src));
         if (dst_offset + bytes > d->desc().byte_width ||
             src_offset + bytes > s->desc().byte_width) {
             return false;
@@ -282,42 +306,42 @@ public:
                     static_cast<usize>(bytes));
         return true;
     }
-    [[nodiscard]] bool copy_texture_2d(graphics::BackendTexture2D*,
-                                       const graphics::BackendTexture2D*) override {
+    [[nodiscard]] bool copy_texture_2d(::vitreo::graphics::BackendTexture2D*,
+                                       const ::vitreo::graphics::BackendTexture2D*) override {
         return true;
     }
-    [[nodiscard]] bool generate_mips(graphics::BackendTexture2D*) override {
+    [[nodiscard]] bool generate_mips(::vitreo::graphics::BackendTexture2D*) override {
         return false;
     }
     void flush() override {}
     [[nodiscard]] bool wait_idle() override { return true; }
 
-    [[nodiscard]] bool dispatch(const graphics::BackendDispatchCall& call) override {
+    [[nodiscard]] bool dispatch(const ::vitreo::graphics::BackendDispatchCall& call) override {
         if (call.pipeline == nullptr) return false;
         const auto& entry =
             static_cast<const Compute*>(call.pipeline)->entry;
-        if (entry == graphics::kStreamOutPrepareEntryPoint) {
+        if (entry == ::vitreo::graphics::kStreamOutPrepareEntryPoint) {
             run_prepare(call);
-        } else if (entry == graphics::kStreamOutRepackEntryPoint) {
+        } else if (entry == ::vitreo::graphics::kStreamOutRepackEntryPoint) {
             run_repack(call);
-        } else if (entry == graphics::kStreamOutCompactEntryPoint) {
+        } else if (entry == ::vitreo::graphics::kStreamOutCompactEntryPoint) {
             run_compact(call);
-        } else if (entry == graphics::tess::kTessPatchEntryPoint) {
+        } else if (entry == ::vitreo::graphics::tess::kTessPatchEntryPoint) {
             run_tess_patch(call);
-        } else if (entry == graphics::tess::kTessScanEntryPoint) {
+        } else if (entry == ::vitreo::graphics::tess::kTessScanEntryPoint) {
             run_tess_scan(call);
-        } else if (entry == graphics::kIndirectCountEntryPoint) {
+        } else if (entry == ::vitreo::graphics::kIndirectCountEntryPoint) {
             run_indirect_count(call);
-        } else if (entry == graphics::kIaResolveEntryPoint) {
+        } else if (entry == ::vitreo::graphics::kIaResolveEntryPoint) {
             run_ia_resolve(call);
         } else if (entry == "main0") {
             // Hull writes the factor buffer (binding 5). Domain reads patch
             // constants at binding 4 and uses the fixed domain thread count.
             // A geometry shader binds neither.
-            constexpr unsigned base = graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
+            constexpr unsigned base = ::vitreo::graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
             if (call.buffers[base + 5] != nullptr) {
                 run_constant_hull(call);
-            } else if (call.threads_per_group_x == graphics::kDomainComputeThreads &&
+            } else if (call.threads_per_group_x == ::vitreo::graphics::kDomainComputeThreads &&
                        call.buffers[base + 4] != nullptr) {
                 run_constant_domain(call);
             } else {
@@ -328,14 +352,14 @@ public:
     }
 
 private:
-    [[nodiscard]] static HostBuffer* host(const graphics::BackendBuffer* buffer) {
-        return static_cast<HostBuffer*>(const_cast<graphics::BackendBuffer*>(buffer));
+    [[nodiscard]] static HostBuffer* host(const ::vitreo::graphics::BackendBuffer* buffer) {
+        return static_cast<HostBuffer*>(const_cast<::vitreo::graphics::BackendBuffer*>(buffer));
     }
 
     /// vs_4_0 used by these tests: o0 = (0,0,0,1), o1 = VertexID.xxxx,
     /// o2.xy = VertexID. The capture record is those registers in ascending
     /// order (dxbc_to_spirv_vertex_capture.cpp).
-    void fill_capture(const graphics::BackendDrawCall& call) {
+    void fill_capture(const ::vitreo::graphics::BackendDrawCall& call) {
         auto* buffer = host(call.vertex_capture_buffer);
         if (buffer == nullptr || call.vertex_count == 0) return;
         constexpr u32 kRegs = 3;
@@ -351,17 +375,21 @@ private:
         }
     }
 
-    /// The relative capture of a GPU-resolved draw (capture_draw_relative):
-    /// the argument block {vertices, instances, first vertex, first
-    /// instance} from the indirect buffer, records keyed vertex - first +
+    /// The relative capture (capture_draw_relative) of a GPU-resolved draw,
+    /// its argument block {vertices, instances, first vertex, first
+    /// instance} in the indirect buffer, or of an instanced draw whose
+    /// counts the CPU knew, the call's own: records keyed vertex - first +
     /// instance x stride behind the 16-byte {stride, capacity} header.
-    void fill_relative_capture(const graphics::BackendDrawCall& call) {
+    void fill_relative_capture(const ::vitreo::graphics::BackendDrawCall& call) {
         auto* buffer = host(call.vertex_capture_buffer);
-        auto* args = host(call.indirect.buffer);
-        if (buffer == nullptr || args == nullptr || call.index_buffer != nullptr) {
+        auto* args = call.indirect.buffer != nullptr ? host(call.indirect.buffer) : nullptr;
+        if (buffer == nullptr || (call.indirect.buffer != nullptr && args == nullptr) ||
+            call.index_buffer != nullptr) {
             return;
         }
-        const u32* a = args->words(call.indirect.offset);
+        const std::array<u32, 4> direct{call.vertex_count, call.instance_count,
+                                        call.first_vertex, call.first_instance};
+        const u32* a = args != nullptr ? args->words(call.indirect.offset) : direct.data();
         u32* base = buffer->words(call.vertex_capture_buffer_offset);
         const u32 stride = base[0];
         const u32 capacity = base[1];
@@ -381,35 +409,35 @@ private:
         }
     }
 
-    void run_indirect_count(const graphics::BackendDispatchCall& call) {
-        graphics::IndirectCountParams params{};
+    void run_indirect_count(const ::vitreo::graphics::BackendDispatchCall& call) {
+        ::vitreo::graphics::IndirectCountParams params{};
         if (call.constants == nullptr || call.constants_size < sizeof(params)) return;
         std::memcpy(&params, call.constants, sizeof(params));
-        auto* source = host(call.buffers[graphics::INDIRECT_COUNT_SOURCE_INDEX]);
-        auto* count = host(call.buffers[graphics::INDIRECT_COUNT_COUNT_INDEX]);
-        auto* dest = host(call.buffers[graphics::INDIRECT_COUNT_DEST_INDEX]);
+        auto* source = host(call.buffers[::vitreo::graphics::INDIRECT_COUNT_SOURCE_INDEX]);
+        auto* count = host(call.buffers[::vitreo::graphics::INDIRECT_COUNT_COUNT_INDEX]);
+        auto* dest = host(call.buffers[::vitreo::graphics::INDIRECT_COUNT_DEST_INDEX]);
         if (source == nullptr || dest == nullptr) return;
         const u32* src = source->words(static_cast<unsigned>(
-            call.buffer_offsets[graphics::INDIRECT_COUNT_SOURCE_INDEX]));
+            call.buffer_offsets[::vitreo::graphics::INDIRECT_COUNT_SOURCE_INDEX]));
         std::vector<u32> words(src, src + static_cast<usize>(params.max_count) *
                                               params.stride_words);
         const u32 n = count != nullptr
                           ? count->words(static_cast<unsigned>(call.buffer_offsets
-                                [graphics::INDIRECT_COUNT_COUNT_INDEX]))[0]
+                                [::vitreo::graphics::INDIRECT_COUNT_COUNT_INDEX]))[0]
                           : 0u;
-        const auto out = graphics::indirect_count_model(params, words, n);
+        const auto out = ::vitreo::graphics::indirect_count_model(params, words, n);
         std::memcpy(dest->words(0), out.data(), out.size() * sizeof(u32));
     }
 
     /// vitreo_ia_resolve of a non-indexed draw, through its C++ model.
-    void run_ia_resolve(const graphics::BackendDispatchCall& call) {
-        graphics::IaResolveParams params{};
+    void run_ia_resolve(const ::vitreo::graphics::BackendDispatchCall& call) {
+        ::vitreo::graphics::IaResolveParams params{};
         if (call.constants == nullptr || call.constants_size < sizeof(params)) return;
         std::memcpy(&params, call.constants, sizeof(params));
-        auto* args = host(call.buffers[graphics::IA_RESOLVE_ARGS_INDEX]);
-        auto* ids = host(call.buffers[graphics::IA_RESOLVE_IDS_INDEX]);
-        auto* out = host(call.buffers[graphics::IA_RESOLVE_OUT_INDEX]);
-        auto* capture = host(call.buffers[graphics::IA_RESOLVE_CAPTURE_INDEX]);
+        auto* args = host(call.buffers[::vitreo::graphics::IA_RESOLVE_ARGS_INDEX]);
+        auto* ids = host(call.buffers[::vitreo::graphics::IA_RESOLVE_IDS_INDEX]);
+        auto* out = host(call.buffers[::vitreo::graphics::IA_RESOLVE_OUT_INDEX]);
+        auto* capture = host(call.buffers[::vitreo::graphics::IA_RESOLVE_CAPTURE_INDEX]);
         if (args == nullptr || ids == nullptr || out == nullptr ||
             capture == nullptr || params.indexed != 0) {
             return;
@@ -417,21 +445,21 @@ private:
         std::array<u32, 5> a{};
         std::memcpy(a.data(),
                     args->words(static_cast<unsigned>(
-                        call.buffer_offsets[graphics::IA_RESOLVE_ARGS_INDEX])),
+                        call.buffer_offsets[::vitreo::graphics::IA_RESOLVE_ARGS_INDEX])),
                     16);
         std::vector<u32> keys;
-        const auto block = graphics::ia_resolve_model(params, a, {}, keys);
+        const auto block = ::vitreo::graphics::ia_resolve_model(params, a, {}, keys);
         std::memcpy(out->words(0), block.data(), sizeof(block));
         std::memcpy(ids->words(0), keys.data(), keys.size() * sizeof(u32));
-        capture->words(0)[0] = block[graphics::IA_RESOLVED_KEY_STRIDE];
+        capture->words(0)[0] = block[::vitreo::graphics::IA_RESOLVED_KEY_STRIDE];
         capture->words(0)[1] = params.record_capacity;
     }
 
     /// A point geometry shader copies the captured vertex's o0 and o1 into
     /// one emitted vertex and publishes a count of 1. That is the gs_4_0
     /// this file builds (mov o0, v[0][0]; mov o1, v[0][1]; emit).
-    void run_point_geometry(const graphics::BackendDispatchCall& call) {
-        constexpr unsigned base = graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
+    void run_point_geometry(const ::vitreo::graphics::BackendDispatchCall& call) {
+        constexpr unsigned base = ::vitreo::graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
         auto* in = host(call.buffers[base + 0]);
         auto* expanded = host(call.buffers[base + 1]);
         auto* counter = host(call.buffers[base + 2]);
@@ -446,12 +474,12 @@ private:
         if (per_vertex == 0) return;
         const u32* control = counter->words(0);
         const u32 limit =
-            (control[graphics::kGsControlFlags] & graphics::kGsFlagInvocationLimit) != 0
-                ? control[graphics::kGsControlInvocationLimit]
+            (control[::vitreo::graphics::kGsControlFlags] & ::vitreo::graphics::kGsFlagInvocationLimit) != 0
+                ? control[::vitreo::graphics::kGsControlInvocationLimit]
                 : invocations;
         for (u32 i = 0; i < invocations; ++i) {
             if (i >= limit) {
-                counter->words(0)[graphics::kGsInvocationCountBase + i] = 0u;
+                counter->words(0)[::vitreo::graphics::kGsInvocationCountBase + i] = 0u;
                 continue;
             }
             const u32 vid = ids->words(call.buffer_offsets[base + 3])[i];
@@ -460,54 +488,54 @@ private:
             u32* dst = expanded->words(0) +
                        static_cast<usize>(i) * per_vertex * 4u;
             std::memcpy(dst, src, std::min(per_vertex, 3u) * 16u);
-            counter->words(0)[graphics::kGsInvocationCountBase + i] = 1u;
+            counter->words(0)[::vitreo::graphics::kGsInvocationCountBase + i] = 1u;
         }
     }
 
-    void run_prepare(const graphics::BackendDispatchCall& call) {
-        graphics::SoPrepareParams params{};
+    void run_prepare(const ::vitreo::graphics::BackendDispatchCall& call) {
+        ::vitreo::graphics::SoPrepareParams params{};
         if (call.constants == nullptr || call.constants_size < sizeof(params)) return;
         std::memcpy(&params, call.constants, sizeof(params));
-        std::array<u32*, graphics::BACKEND_MAX_STREAM_OUT_TARGETS> filled{};
+        std::array<u32*, ::vitreo::graphics::BACKEND_MAX_STREAM_OUT_TARGETS> filled{};
         for (u32 slot = 0; slot < filled.size(); ++slot) {
             if ((params.slot_mask & (1u << slot)) == 0) continue;
-            auto* buffer = host(call.buffers[graphics::SO_PREPARE_FILLED_BASE + slot]);
+            auto* buffer = host(call.buffers[::vitreo::graphics::SO_PREPARE_FILLED_BASE + slot]);
             if (buffer == nullptr) continue;
             filled[slot] =
-                buffer->words(call.buffer_offsets[graphics::SO_PREPARE_FILLED_BASE + slot]);
+                buffer->words(call.buffer_offsets[::vitreo::graphics::SO_PREPARE_FILLED_BASE + slot]);
         }
-        auto* op_buffer = host(call.buffers[graphics::SO_PREPARE_OP_INDEX]);
-        auto* stats_buffer = host(call.buffers[graphics::SO_PREPARE_STATS_INDEX]);
-        auto* count_buffer = host(call.buffers[graphics::SO_PREPARE_COUNT_INDEX]);
+        auto* op_buffer = host(call.buffers[::vitreo::graphics::SO_PREPARE_OP_INDEX]);
+        auto* stats_buffer = host(call.buffers[::vitreo::graphics::SO_PREPARE_STATS_INDEX]);
+        auto* count_buffer = host(call.buffers[::vitreo::graphics::SO_PREPARE_COUNT_INDEX]);
         if (op_buffer == nullptr || stats_buffer == nullptr || count_buffer == nullptr) {
             return;
         }
-        std::array<u32, graphics::SO_OP_WORDS> op{};
-        std::array<u32, graphics::SO_STATS_WORDS> stats{};
+        std::array<u32, ::vitreo::graphics::SO_OP_WORDS> op{};
+        std::array<u32, ::vitreo::graphics::SO_STATS_WORDS> stats{};
         std::memcpy(stats.data(), stats_buffer->words(0), sizeof(stats));
-        graphics::stream_out_prepare_model(
+        ::vitreo::graphics::stream_out_prepare_model(
             params,
-            *count_buffer->words(call.buffer_offsets[graphics::SO_PREPARE_COUNT_INDEX]),
+            *count_buffer->words(call.buffer_offsets[::vitreo::graphics::SO_PREPARE_COUNT_INDEX]),
             filled, op, stats);
         std::memcpy(op_buffer->words(0), op.data(), sizeof(op));
         std::memcpy(stats_buffer->words(0), stats.data(), sizeof(stats));
     }
 
-    void run_compact(const graphics::BackendDispatchCall& call) {
-        graphics::SoCompactParams params{};
+    void run_compact(const ::vitreo::graphics::BackendDispatchCall& call) {
+        ::vitreo::graphics::SoCompactParams params{};
         if (call.constants == nullptr || call.constants_size < sizeof(params)) return;
         std::memcpy(&params, call.constants, sizeof(params));
-        auto* counts_buffer = host(call.buffers[graphics::SO_COMPACT_COUNTS_INDEX]);
-        auto* order_buffer = host(call.buffers[graphics::SO_COMPACT_ORDER_INDEX]);
-        auto* total_buffer = host(call.buffers[graphics::SO_COMPACT_TOTAL_INDEX]);
+        auto* counts_buffer = host(call.buffers[::vitreo::graphics::SO_COMPACT_COUNTS_INDEX]);
+        auto* order_buffer = host(call.buffers[::vitreo::graphics::SO_COMPACT_ORDER_INDEX]);
+        auto* total_buffer = host(call.buffers[::vitreo::graphics::SO_COMPACT_TOTAL_INDEX]);
         if (counts_buffer == nullptr || order_buffer == nullptr || total_buffer == nullptr) {
             return;
         }
         std::vector<u32> counts(params.invocations);
         std::memcpy(counts.data(),
-                    counts_buffer->words(call.buffer_offsets[graphics::SO_COMPACT_COUNTS_INDEX]),
+                    counts_buffer->words(call.buffer_offsets[::vitreo::graphics::SO_COMPACT_COUNTS_INDEX]),
                     counts.size() * sizeof(u32));
-        const auto order = graphics::stream_out_compact_model(params, params.invocations, counts);
+        const auto order = ::vitreo::graphics::stream_out_compact_model(params, params.invocations, counts);
         if (!order.empty()) {
             std::memcpy(order_buffer->words(0), order.data(), order.size() * sizeof(u32));
         }
@@ -516,61 +544,61 @@ private:
 
     /// The repack kernel (stream_out_repack_msl), on the CPU, so the guest
     /// buffer receives the declared components.
-    void run_repack(const graphics::BackendDispatchCall& call) {
-        auto* control = host(call.buffers[graphics::SO_REPACK_CONTROL_INDEX]);
-        auto* capture = host(call.buffers[graphics::SO_REPACK_CAPTURE_INDEX]);
-        auto* op = host(call.buffers[graphics::SO_REPACK_OP_INDEX]);
-        auto* indices = host(call.buffers[graphics::SO_REPACK_INDICES_INDEX]);
+    void run_repack(const ::vitreo::graphics::BackendDispatchCall& call) {
+        auto* control = host(call.buffers[::vitreo::graphics::SO_REPACK_CONTROL_INDEX]);
+        auto* capture = host(call.buffers[::vitreo::graphics::SO_REPACK_CAPTURE_INDEX]);
+        auto* op = host(call.buffers[::vitreo::graphics::SO_REPACK_OP_INDEX]);
+        auto* indices = host(call.buffers[::vitreo::graphics::SO_REPACK_INDICES_INDEX]);
         if (control == nullptr || capture == nullptr || op == nullptr) return;
         const u32* ctl = control->words(0);
         const u32* opw = op->words(0);
-        const u32 written = opw[graphics::SO_OP_VERTEX_COUNT];
-        const u32 vpp = ctl[graphics::SO_CTL_VERTS_PER_PRIM];
+        const u32 written = opw[::vitreo::graphics::SO_OP_VERTEX_COUNT];
+        const u32 vpp = ctl[::vitreo::graphics::SO_CTL_VERTS_PER_PRIM];
         if (vpp == 0) return;
-        const u32* cap = capture->words(call.buffer_offsets[graphics::SO_REPACK_CAPTURE_INDEX]);
+        const u32* cap = capture->words(call.buffer_offsets[::vitreo::graphics::SO_REPACK_CAPTURE_INDEX]);
         const u32* idx = indices != nullptr
-                             ? indices->words(call.buffer_offsets[graphics::SO_REPACK_INDICES_INDEX])
+                             ? indices->words(call.buffer_offsets[::vitreo::graphics::SO_REPACK_INDICES_INDEX])
                              : nullptr;
         for (u32 tid = 0; tid < written; ++tid) {
             const u32 primitive = tid / vpp;
             const u32 k = tid % vpp;
             u32 v = tid;
-            if (ctl[graphics::SO_CTL_STRIP] != 0u) {
+            if (ctl[::vitreo::graphics::SO_CTL_STRIP] != 0u) {
                 const u32 kk = (vpp == 3u && (primitive & 1u) != 0u && k != 0u)
                                    ? 3u - k
                                    : k;
                 v = primitive + kk;
             }
             u32 vid = 0;
-            const u32 mode = ctl[graphics::SO_CTL_INDEX_MODE];
+            const u32 mode = ctl[::vitreo::graphics::SO_CTL_INDEX_MODE];
             if (mode == 0u) {
-                vid = ctl[graphics::SO_CTL_FIRST] + v;
+                vid = ctl[::vitreo::graphics::SO_CTL_FIRST] + v;
             } else if (idx != nullptr) {
-                const u32 e = ctl[graphics::SO_CTL_FIRST] + v;
+                const u32 e = ctl[::vitreo::graphics::SO_CTL_FIRST] + v;
                 const u32 index = mode == 1u
                                       ? (idx[e >> 1] >> ((e & 1u) * 16u)) & 0xFFFFu
                                       : idx[e];
                 vid = static_cast<u32>(static_cast<i32>(index) +
-                                       static_cast<i32>(ctl[graphics::SO_CTL_BASE_VERTEX]));
+                                       static_cast<i32>(ctl[::vitreo::graphics::SO_CTL_BASE_VERTEX]));
             }
-            const u32 regs = ctl[graphics::SO_CTL_RECORD_VEC4S];
-            const u32 entries = ctl[graphics::SO_CTL_ENTRY_COUNT];
+            const u32 regs = ctl[::vitreo::graphics::SO_CTL_RECORD_VEC4S];
+            const u32 entries = ctl[::vitreo::graphics::SO_CTL_ENTRY_COUNT];
             for (u32 n = 0; n < entries; ++n) {
-                const u32 at = graphics::SO_CTL_ENTRIES + n * graphics::SO_CTL_ENTRY_WORDS;
+                const u32 at = ::vitreo::graphics::SO_CTL_ENTRIES + n * ::vitreo::graphics::SO_CTL_ENTRY_WORDS;
                 const u32 src = ctl[at + 2];
                 if (src == 0xFFFFFFFFu) continue;
                 const u32 slot = ctl[at];
                 const u32 start = ctl[at + 3] & 0xFFu;
                 const u32 count = (ctl[at + 3] >> 8) & 0xFFu;
-                auto* target = host(call.buffers[graphics::SO_REPACK_TARGET_BASE + slot]);
+                auto* target = host(call.buffers[::vitreo::graphics::SO_REPACK_TARGET_BASE + slot]);
                 if (target == nullptr || slot >= 4) continue;
                 const u32 dst =
-                    (opw[graphics::SO_OP_DST_OFFSETS + slot] +
-                     tid * ctl[graphics::SO_CTL_STRIDES + slot]) /
+                    (opw[::vitreo::graphics::SO_OP_DST_OFFSETS + slot] +
+                     tid * ctl[::vitreo::graphics::SO_CTL_STRIDES + slot]) /
                         4u +
                     ctl[at + 1];
                 u32* out = target->words(
-                    call.buffer_offsets[graphics::SO_REPACK_TARGET_BASE + slot]);
+                    call.buffer_offsets[::vitreo::graphics::SO_REPACK_TARGET_BASE + slot]);
                 const u32* record = cap + (static_cast<usize>(vid) * regs + src) * 4u;
                 for (u32 c = 0; c < count; ++c) out[dst + c] = record[start + c];
             }
@@ -580,23 +608,23 @@ private:
     /// The hull shader below writes edge and inside factors of 1. The C++
     /// tessellator (the same reference the GPU kernel runs) turns integer
     /// factor 1 into one triangle.
-    void run_constant_hull(const graphics::BackendDispatchCall& call) {
-        constexpr unsigned base = graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
+    void run_constant_hull(const ::vitreo::graphics::BackendDispatchCall& call) {
+        constexpr unsigned base = ::vitreo::graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
         auto* factors = host(call.buffers[base + 5]);
         if (factors == nullptr || call.group_count_x == 0) return;
         const u32 one = float_bits(1.f);
         u32* dst = factors->words(call.buffer_offsets[base + 5]);
         const u32 limit = static_cast<u32>(factors->desc().byte_width / 4u);
         for (u32 patch = 0; patch < call.group_count_x; ++patch) {
-            const u32 at = patch * graphics::kTessFactorWords;
+            const u32 at = patch * ::vitreo::graphics::kTessFactorWords;
             if (at + 4u > limit) return;
             for (u32 edge = 0; edge < 4u; ++edge) dst[at + edge] = one;
         }
     }
 
     /// One vec4 per domain point: the shader's `l(1, 2, 3, 4)`.
-    void run_constant_domain(const graphics::BackendDispatchCall& call) {
-        constexpr unsigned base = graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
+    void run_constant_domain(const ::vitreo::graphics::BackendDispatchCall& call) {
+        constexpr unsigned base = ::vitreo::graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
         auto* records = host(call.buffers[base + 3]);
         if (records == nullptr) return;
         const auto words = domain_output_words();
@@ -609,14 +637,14 @@ private:
     }
 
     /// vitreo_tess_patch, on the CPU reference tessellator.
-    void run_tess_patch(const graphics::BackendDispatchCall& call) {
-        graphics::tess::TessPatchParams params{};
+    void run_tess_patch(const ::vitreo::graphics::BackendDispatchCall& call) {
+        ::vitreo::graphics::tess::TessPatchParams params{};
         if (call.constants == nullptr || call.constants_size < sizeof(params)) return;
         std::memcpy(&params, call.constants, sizeof(params));
-        auto* factors = host(call.buffers[graphics::tess::TESS_FACTORS_INDEX]);
-        auto* counts = host(call.buffers[graphics::tess::TESS_COUNTS_INDEX]);
-        auto* points = host(call.buffers[graphics::tess::TESS_POINTS_INDEX]);
-        auto* indices = host(call.buffers[graphics::tess::TESS_INDICES_INDEX]);
+        auto* factors = host(call.buffers[::vitreo::graphics::tess::TESS_FACTORS_INDEX]);
+        auto* counts = host(call.buffers[::vitreo::graphics::tess::TESS_COUNTS_INDEX]);
+        auto* points = host(call.buffers[::vitreo::graphics::tess::TESS_POINTS_INDEX]);
+        auto* indices = host(call.buffers[::vitreo::graphics::tess::TESS_INDICES_INDEX]);
         if (factors == nullptr || counts == nullptr || points == nullptr ||
             indices == nullptr) {
             return;
@@ -625,21 +653,21 @@ private:
         u32 per_instance = std::max(params.patches_per_instance, 1u);
         if (params.count_mode != 0u) {
             auto* patch_count =
-                host(call.buffers[graphics::tess::TESS_PATCH_COUNT_INDEX]);
+                host(call.buffers[::vitreo::graphics::tess::TESS_PATCH_COUNT_INDEX]);
             if (patch_count == nullptr) return;
             const u32* total = patch_count->words(
-                call.buffer_offsets[graphics::tess::TESS_PATCH_COUNT_INDEX]);
+                call.buffer_offsets[::vitreo::graphics::tess::TESS_PATCH_COUNT_INDEX]);
             n = std::min(n, total[0] > params.first_patch ? total[0] - params.first_patch
                                                           : 0u);
             per_instance = std::max(total[1], 1u);
         }
         u32* factor_words =
-            factors->words(call.buffer_offsets[graphics::tess::TESS_FACTORS_INDEX]);
+            factors->words(call.buffer_offsets[::vitreo::graphics::tess::TESS_FACTORS_INDEX]);
         u32* count_words =
-            counts->words(call.buffer_offsets[graphics::tess::TESS_COUNTS_INDEX]);
+            counts->words(call.buffer_offsets[::vitreo::graphics::tess::TESS_COUNTS_INDEX]);
         const u32 count_limit = static_cast<u32>(counts->desc().byte_width / 4u);
         auto* primitive_ids =
-            host(call.buffers[graphics::tess::TESS_PRIMITIVE_IDS_INDEX]);
+            host(call.buffers[::vitreo::graphics::tess::TESS_PRIMITIVE_IDS_INDEX]);
         for (u32 tid = 0; tid < params.patches; ++tid) {
             if (2u * tid + 1u >= count_limit) return;
             if (tid >= n) {
@@ -656,16 +684,16 @@ private:
             for (u32 i = 0; i < words; ++i) {
                 std::memcpy(&factor[i], &src[i], sizeof(float));
             }
-            graphics::tess::TessState state{};
+            ::vitreo::graphics::tess::TessState state{};
             state.sink.points =
-                points->words(call.buffer_offsets[graphics::tess::TESS_POINTS_INDEX]);
+                points->words(call.buffer_offsets[::vitreo::graphics::tess::TESS_POINTS_INDEX]);
             state.sink.indices = indices->words(
-                call.buffer_offsets[graphics::tess::TESS_INDICES_INDEX]);
+                call.buffer_offsets[::vitreo::graphics::tess::TESS_INDICES_INDEX]);
             state.sink.primitive_ids =
                 primitive_ids == nullptr
                     ? nullptr
                     : primitive_ids->words(call.buffer_offsets
-                                               [graphics::tess::TESS_PRIMITIVE_IDS_INDEX]);
+                                               [::vitreo::graphics::tess::TESS_PRIMITIVE_IDS_INDEX]);
             state.sink.patch_index = params.first_patch + tid;
             state.sink.primitive_id = (params.first_patch + tid) % per_instance;
             state.sink.write_primitive_ids = params.write_primitive_ids;
@@ -675,7 +703,7 @@ private:
                 state.sink.index_base = count_words[2u * tid + 1u];
                 state.sink.write = state.sink.point_base != 0xFFFFFFFFu ? 1u : 0u;
             }
-            graphics::tess::tess_patch(state, params.domain, params.partitioning,
+            ::vitreo::graphics::tess::tess_patch(state, params.domain, params.partitioning,
                                        params.output_primitive, factor);
             if (params.mode == 0u) {
                 count_words[2u * tid] = static_cast<u32>(std::max(state.numPoints, 0));
@@ -687,16 +715,16 @@ private:
 
     /// vitreo_tess_scan: exclusive prefix of each patch's counts, and the
     /// primitive total the repack's prepare reads.
-    void run_tess_scan(const graphics::BackendDispatchCall& call) {
-        graphics::tess::TessScanParams params{};
+    void run_tess_scan(const ::vitreo::graphics::BackendDispatchCall& call) {
+        ::vitreo::graphics::tess::TessScanParams params{};
         if (call.constants == nullptr || call.constants_size < sizeof(params)) return;
         std::memcpy(&params, call.constants, sizeof(params));
-        auto* counts = host(call.buffers[graphics::tess::TESS_SCAN_COUNTS_INDEX]);
-        auto* block = host(call.buffers[graphics::tess::TESS_SCAN_BLOCK_INDEX]);
-        auto* args = host(call.buffers[graphics::tess::TESS_SCAN_ARGS_INDEX]);
+        auto* counts = host(call.buffers[::vitreo::graphics::tess::TESS_SCAN_COUNTS_INDEX]);
+        auto* block = host(call.buffers[::vitreo::graphics::tess::TESS_SCAN_BLOCK_INDEX]);
+        auto* args = host(call.buffers[::vitreo::graphics::tess::TESS_SCAN_ARGS_INDEX]);
         if (counts == nullptr || block == nullptr || args == nullptr) return;
         u32* count_words =
-            counts->words(call.buffer_offsets[graphics::tess::TESS_SCAN_COUNTS_INDEX]);
+            counts->words(call.buffer_offsets[::vitreo::graphics::tess::TESS_SCAN_COUNTS_INDEX]);
         const u32 words = static_cast<u32>(counts->desc().byte_width / 4u);
         std::vector<u32> bases(static_cast<usize>(params.patches) * 2u);
         u32 points = 0;
@@ -716,23 +744,23 @@ private:
             count_words[2u * i + 1u] = bases[2u * i + 1u];
         }
         u32* block_words =
-            block->words(call.buffer_offsets[graphics::tess::TESS_SCAN_BLOCK_INDEX]);
-        block_words[graphics::tess::TESS_BLOCK_POINTS] = over ? 0u : points;
-        block_words[graphics::tess::TESS_BLOCK_INDICES] = over ? 0u : indices;
-        block_words[graphics::tess::TESS_BLOCK_PRIMITIVES] = over ? 0u : indices / vpp;
-        block_words[graphics::tess::TESS_BLOCK_OVERFLOW] = over ? 1u : 0u;
+            block->words(call.buffer_offsets[::vitreo::graphics::tess::TESS_SCAN_BLOCK_INDEX]);
+        block_words[::vitreo::graphics::tess::TESS_BLOCK_POINTS] = over ? 0u : points;
+        block_words[::vitreo::graphics::tess::TESS_BLOCK_INDICES] = over ? 0u : indices;
+        block_words[::vitreo::graphics::tess::TESS_BLOCK_PRIMITIVES] = over ? 0u : indices / vpp;
+        block_words[::vitreo::graphics::tess::TESS_BLOCK_OVERFLOW] = over ? 1u : 0u;
         u32* arg_words =
-            args->words(call.buffer_offsets[graphics::tess::TESS_SCAN_ARGS_INDEX]);
-        arg_words[graphics::tess::TESS_ARGS_DOMAIN_DISPATCH] =
-            over ? 0u : (points + graphics::kDomainComputeThreads - 1u) /
-                            graphics::kDomainComputeThreads;
-        arg_words[graphics::tess::TESS_ARGS_DOMAIN_DISPATCH + 1u] = 1u;
-        arg_words[graphics::tess::TESS_ARGS_DOMAIN_DISPATCH + 2u] = 1u;
-        arg_words[graphics::tess::TESS_ARGS_DRAW] = over ? 0u : indices;
-        arg_words[graphics::tess::TESS_ARGS_DRAW + 1u] = 1u;
-        arg_words[graphics::tess::TESS_ARGS_DRAW + 2u] = 0u;
-        arg_words[graphics::tess::TESS_ARGS_DRAW + 3u] = 0u;
-        arg_words[graphics::tess::TESS_ARGS_DRAW + 4u] = 0u;
+            args->words(call.buffer_offsets[::vitreo::graphics::tess::TESS_SCAN_ARGS_INDEX]);
+        arg_words[::vitreo::graphics::tess::TESS_ARGS_DOMAIN_DISPATCH] =
+            over ? 0u : (points + ::vitreo::graphics::kDomainComputeThreads - 1u) /
+                            ::vitreo::graphics::kDomainComputeThreads;
+        arg_words[::vitreo::graphics::tess::TESS_ARGS_DOMAIN_DISPATCH + 1u] = 1u;
+        arg_words[::vitreo::graphics::tess::TESS_ARGS_DOMAIN_DISPATCH + 2u] = 1u;
+        arg_words[::vitreo::graphics::tess::TESS_ARGS_DRAW] = over ? 0u : indices;
+        arg_words[::vitreo::graphics::tess::TESS_ARGS_DRAW + 1u] = 1u;
+        arg_words[::vitreo::graphics::tess::TESS_ARGS_DRAW + 2u] = 0u;
+        arg_words[::vitreo::graphics::tess::TESS_ARGS_DRAW + 3u] = 0u;
+        arg_words[::vitreo::graphics::tess::TESS_ARGS_DRAW + 4u] = 0u;
     }
 };
 
@@ -788,8 +816,15 @@ public:
         const auto found = by_name.find(name);
         EXPECT_NE(found, by_name.end()) << name;
         if (found == by_name.end()) return ~0ull;
-        return invoke(found->second->handler, args, wide_return,
-                      found->second->stdcall_bytes, name);
+        const u64 result = invoke([entry = found->second](Marshaler& m) {
+                                      call_export(*entry, m);
+                                  }, args, wide_return,
+                                  found->second->stdcall_bytes, name);
+        // These tests read the backend's stream right after a call, as if
+        // every submission had already replayed: wait for the submission
+        // thread (ExecuteCommandLists only submits).
+        if (manager) manager->frontend().drain_submissions();
+        return result;
     }
 
     template <typename Handler>
@@ -844,8 +879,8 @@ public:
         return call(name->second, args, wide_return);
     }
 
-    GuestAddr iid(const GuidBytes& value) {
-        EXPECT_TRUE(memory.write_bytes(kIid, value.data(), value.size()).is_ok());
+    GuestAddr iid(const Guid& value) {
+        EXPECT_TRUE(memory.write_bytes(kIid, reinterpret_cast<const Byte*>(&value), sizeof(value)).is_ok());
         return kIid;
     }
 
@@ -930,7 +965,7 @@ std::vector<u8> dxbc_stage(const std::vector<u32>& tokens, const std::vector<Sig
         blob.insert(blob.end(), chunk.second.begin(), chunk.second.end());
     }
     u8 hash[16]{};
-    graphics::dxbc_container_checksum(blob.data(), at, hash);
+    ::vitreo::graphics::dxbc_container_checksum(blob.data(), at, hash);
     std::memcpy(blob.data() + 4, hash, sizeof(hash));
     return blob;
 }
@@ -991,7 +1026,7 @@ std::vector<u8> dxbc_chunks(
         blob.insert(blob.end(), chunk.second.begin(), chunk.second.end());
     }
     u8 hash[16]{};
-    graphics::dxbc_container_checksum(blob.data(), at, hash);
+    ::vitreo::graphics::dxbc_container_checksum(blob.data(), at, hash);
     std::memcpy(blob.data() + 4, hash, sizeof(hash));
     return blob;
 }
@@ -1715,7 +1750,7 @@ TEST_P(D3D12StreamOutputTest, StreamOutputDomainShaderWritesItsOutputs) {
 // primitive that does not fit is dropped whole. 4 GiB + 32 truncated to 32
 // bits cannot hold one 48-byte triangle; the UINT64 capacity can.
 TEST(StreamOutPrepareModel, CapacityAboveFourGiBKeepsASmallDraw) {
-    graphics::SoPrepareParams wide{};
+    ::vitreo::graphics::SoPrepareParams wide{};
     wide.primitives = 1;
     wide.vertices_per_primitive = 3;
     wide.slot_mask = 1u;
@@ -1723,19 +1758,19 @@ TEST(StreamOutPrepareModel, CapacityAboveFourGiBKeepsASmallDraw) {
     wide.sizes = {0x100000000ull + 32ull, 0, 0, 0};
     std::array<u32, 4> filled{};
     std::array<u32*, 4> ptrs{&filled[0], &filled[1], &filled[2], &filled[3]};
-    std::array<u32, graphics::SO_OP_WORDS> op{};
-    std::array<u32, graphics::SO_STATS_WORDS> stats{};
-    graphics::stream_out_prepare_model(wide, 0, ptrs, op, stats);
-    EXPECT_EQ(op[graphics::SO_OP_VERTEX_COUNT], 3u);
+    std::array<u32, ::vitreo::graphics::SO_OP_WORDS> op{};
+    std::array<u32, ::vitreo::graphics::SO_STATS_WORDS> stats{};
+    ::vitreo::graphics::stream_out_prepare_model(wide, 0, ptrs, op, stats);
+    EXPECT_EQ(op[::vitreo::graphics::SO_OP_VERTEX_COUNT], 3u);
     EXPECT_EQ(filled[0], 48u);
 
-    graphics::SoPrepareParams narrow = wide;
+    ::vitreo::graphics::SoPrepareParams narrow = wide;
     narrow.sizes[0] = 32;
     filled = {};
     op = {};
     stats = {};
-    graphics::stream_out_prepare_model(narrow, 0, ptrs, op, stats);
-    EXPECT_EQ(op[graphics::SO_OP_VERTEX_COUNT], 0u);
+    ::vitreo::graphics::stream_out_prepare_model(narrow, 0, ptrs, op, stats);
+    EXPECT_EQ(op[::vitreo::graphics::SO_OP_VERTEX_COUNT], 0u);
     EXPECT_EQ(filled[0], 0u);
 }
 

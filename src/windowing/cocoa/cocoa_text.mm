@@ -5,7 +5,7 @@
 ///
 /// Win32 text APIs hand back a bitmap or a size; Core Text works in typeset
 /// frames and glyph runs. These render into an off-screen buffer the guest
-/// can blit, and measure without rendering — GetTextExtentPoint and
+/// can blit, and measure without rendering -- GetTextExtentPoint and
 /// DrawText's DT_CALCRECT both need a size before anything is drawn.
 ///
 /// Split out of cocoa_bridge.mm. All methods here are declared in
@@ -19,6 +19,8 @@
 #include "windowing/cocoa/objc_helpers.h"
 #include "windowing/cocoa/cocoa_bridge.hpp"
 #include "windowing/cocoa/app_icon_presentation.hpp"
+#include "capsule/registry/font_substitutes.hpp"
+#include "vitreo/case_fold.hpp"
 #include <string>
 #include <vector>
 #include <cstdio>
@@ -69,10 +71,41 @@ static CTFontRef vtr_fit_substituted_font(CTFontRef font, const std::u16string& 
     return fitted;
 }
 
+static bool vtr_host_has_family(NSString* family) {
+    // Core Text substitutes a fallback for a name it lacks; the family is
+    // installed only when the font it returns belongs to that family.
+    CTFontRef probe = CTFontCreateWithName((__bridge CFStringRef)family, 12, nullptr);
+    if (!probe) return false;
+    CFStringRef got = CTFontCopyFamilyName(probe);
+    const bool same = got != nullptr &&
+        CFStringCompare(got, (__bridge CFStringRef)family, kCFCompareCaseInsensitive) == kCFCompareEqualTo;
+    if (got) CFRelease(got);
+    CFRelease(probe);
+    return same;
+}
+
 static NSString* vtr_host_face_for(const std::u16string& face_name) {
     if (face_name.empty()) return @"Helvetica";
-    NSString* name = [[NSString alloc] initWithCharacters:reinterpret_cast<const unichar*>(face_name.data())
-                                                   length:face_name.size()];
+    // The face GDI's mapper resolves (text_engine.cpp): the documented logical
+    // aliases first ("MS Shell Dlg" -> Microsoft Sans Serif, "MS Shell Dlg 2"
+    // -> Tahoma; capsule/registry/font_substitutes.hpp), then the installed
+    // family itself. macOS ships the core Windows families (Tahoma, Microsoft
+    // Sans Serif, Arial, Verdana, ...), so a native control draws with the
+    // very font the guest measured its layout with; only a face the host
+    // lacks falls back to the table below.
+    std::u16string target = face_name;
+    for (const auto& sub : capsule::kFontSubstitutes) {
+        if (ascii_iequals(std::u16string_view(face_name), sub.alias)) {
+            target.assign(sub.target);
+            break;
+        }
+    }
+    NSString* name = [[NSString alloc] initWithCharacters:reinterpret_cast<const unichar*>(target.data())
+                                                   length:target.size()];
+    // MS Sans Serif is a raster .fon on Windows; GDI draws it with the nearest
+    // TrueType face, Microsoft Sans Serif.
+    if ([[name lowercaseString] isEqualToString:@"ms sans serif"]) name = @"Microsoft Sans Serif";
+    if (vtr_host_has_family(name)) return name;
     static NSDictionary<NSString*, NSString*>* map = @{
         @"consolas": @"Menlo", @"lucida console": @"Menlo", @"courier new": @"Courier New",
         @"courier": @"Courier", @"cascadia mono": @"Menlo", @"cascadia code": @"Menlo",
@@ -115,7 +148,7 @@ NSFont* vtr_gdi_matching_font(const std::u16string& face_name, float pt_size, u1
 }
 
 // =============================================================================
-// render_text_to_buffer — Core Text off-screen text rendering
+// render_text_to_buffer -- Core Text off-screen text rendering
 // =============================================================================
 
 RenderedTextBuffer CocoaBridge::render_text_to_buffer(
@@ -202,7 +235,7 @@ RenderedTextBuffer CocoaBridge::render_text_to_buffer(
         // pixels and then upscales to Retina with nearest-neighbor filtering.
         // Grayscale-AA glyph edges (partial alpha) survive that upscale as soft,
         // blurry blocks, whereas aliased 1-bit glyphs stay razor-sharp and match
-        // the crisp bitmap card faces — the classic Windows GDI look.
+        // the crisp bitmap card faces -- the classic Windows GDI look.
         CGContextSetShouldAntialias(ctx, false);
         CGContextSetAllowsAntialiasing(ctx, false);
         CGContextSetShouldSmoothFonts(ctx, false);
@@ -249,7 +282,7 @@ RenderedTextBuffer CocoaBridge::render_text_to_buffer(
 }
 
 // =============================================================================
-// measure_text — Core Text text measurement without rendering
+// measure_text -- Core Text text measurement without rendering
 // =============================================================================
 
 void CocoaBridge::measure_text(const std::string& utf8_text,

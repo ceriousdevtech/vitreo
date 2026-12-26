@@ -20,7 +20,7 @@ namespace vitreo::cpu::x64 {
 ///
 /// This span form is exposed for focused decoder tests. The caller must make
 /// the bytes writable.
-/// @param teb_shape_only translate ONLY instructions whose operand carries a
+/// @param teb_shape_only translate only instructions whose operand carries a
 ///        real Win64 TEB-access shape (segment prefix, memory operand, no
 ///        base, no index, small displacement). Required for anything backed by
 ///        a real module: a linear decode desynchronises on the jump tables,

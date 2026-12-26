@@ -2,12 +2,13 @@
 /// @file gpu_event_signaler.cpp
 
 #include "winapi/graphics/common/gpu_event_signaler.hpp"
+#include "winapi/graphics/common/frame_thread.hpp"
+#include "core/sync/wait_attrib.hpp"
+#include <pthread.h>
 
 #include "graphics/contracts/backend_device.hpp"
 
-#include <chrono>
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline graphics {
 
 GpuEventSignaler& GpuEventSignaler::instance() {
     static GpuEventSignaler signaler;
@@ -19,8 +20,10 @@ GpuEventSignaler::~GpuEventSignaler() {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_stop = true;
     }
-    m_wake.notify_all();
+    m_word->wake();
+    m_completion_cv.notify_all();
     if (m_thread.joinable()) m_thread.join();
+    if (m_completion_thread.joinable()) m_completion_thread.join();
 }
 
 void GpuEventSignaler::set_signal_function(SignalFn fn) {
@@ -39,20 +42,32 @@ void GpuEventSignaler::signal_now(u64 event_handle) {
         std::lock_guard<std::mutex> lock(m_mutex);
         signal = m_signal;
     }
-    if (signal && event_handle != 0) signal(event_handle);
+    if (signal && event_handle != 0) {
+        const ntsync::wait_attrib::RoleScope role(ntsync::wait_attrib::Role::GpuFenceEvent);
+        signal(event_handle);
+    }
 }
 
-void GpuEventSignaler::signal_when(const graphics::BackendFence* fence,
+void GpuEventSignaler::arm(const ::vitreo::graphics::BackendFence* fence, u64 value) {
+    // A fence that cannot notify leaves its request pending, as a fence that
+    // never reaches the value does.
+    (void)wake_at(*fence, value, m_word);
+}
+
+void GpuEventSignaler::signal_when(const ::vitreo::graphics::BackendFence* fence,
                                    u64 value, u64 event_handle) {
     if (fence == nullptr || event_handle == 0) return;
     if (fence->completed_value() >= value) {
         signal_now(event_handle);
         return;
     }
-    std::lock_guard<std::mutex> lock(m_mutex);
-    m_pending.push_back({fence, value, nullptr, event_handle});
-    ensure_thread_locked();
-    m_wake.notify_all();
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_pending.push_back({fence, value, nullptr, event_handle});
+        ensure_thread_locked();
+    }
+    arm(fence, value);
+    m_word->wake();
 }
 
 bool GpuEventSignaler::Request::fences_done() const {
@@ -64,7 +79,7 @@ bool GpuEventSignaler::Request::fences_done() const {
 }
 
 void GpuEventSignaler::signal_when_fences(
-    std::vector<std::pair<const graphics::BackendFence*, u64>> fences,
+    std::vector<std::pair<const ::vitreo::graphics::BackendFence*, u64>> fences,
     bool all, u64 event_handle) {
     if (event_handle == 0 || fences.empty()) return;
     Request request{};
@@ -75,41 +90,49 @@ void GpuEventSignaler::signal_when_fences(
         signal_now(event_handle);
         return;
     }
-    std::lock_guard<std::mutex> lock(m_mutex);
-    m_pending.push_back(std::move(request));
-    ensure_thread_locked();
-    m_wake.notify_all();
+    const auto watched = request.fences;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_pending.push_back(std::move(request));
+        ensure_thread_locked();
+    }
+    for (const auto& [fence, value] : watched) arm(fence, value);
+    m_word->wake();
 }
 
 void GpuEventSignaler::signal_after(
-    std::shared_ptr<graphics::GpuCompletion> completion, u64 event_handle) {
+    std::shared_ptr<::vitreo::graphics::GpuCompletion> completion, u64 event_handle) {
     if (event_handle == 0) return;
     if (!completion) {
         signal_now(event_handle);
         return;
     }
-    std::lock_guard<std::mutex> lock(m_mutex);
-    m_pending.push_back({nullptr, 0, std::move(completion), event_handle});
-    ensure_thread_locked();
-    m_wake.notify_all();
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_completions.push_back({nullptr, 0, std::move(completion), event_handle});
+        ensure_completion_thread_locked();
+    }
+    m_completion_cv.notify_one();
 }
 
 void GpuEventSignaler::run_after(
-    std::shared_ptr<graphics::GpuCompletion> completion,
+    std::shared_ptr<::vitreo::graphics::GpuCompletion> completion,
     std::function<void()> action) {
     if (!action) return;
     if (!completion) {
         action();
         return;
     }
-    std::lock_guard<std::mutex> lock(m_mutex);
-    m_pending.push_back(
-        {nullptr, 0, std::move(completion), 0, std::move(action)});
-    ensure_thread_locked();
-    m_wake.notify_all();
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_completions.push_back(
+            {nullptr, 0, std::move(completion), 0, std::move(action)});
+        ensure_completion_thread_locked();
+    }
+    m_completion_cv.notify_one();
 }
 
-void GpuEventSignaler::cancel(const graphics::BackendFence* fence) {
+void GpuEventSignaler::cancel(const ::vitreo::graphics::BackendFence* fence) {
     std::lock_guard<std::mutex> lock(m_mutex);
     std::erase_if(m_pending, [fence](const Request& r) {
         if (r.fence == fence) return true;
@@ -120,23 +143,33 @@ void GpuEventSignaler::cancel(const graphics::BackendFence* fence) {
     });
 }
 
-void GpuEventSignaler::rebind(const graphics::BackendFence* from,
-                              const graphics::BackendFence* to) {
+void GpuEventSignaler::rebind(const ::vitreo::graphics::BackendFence* from,
+                              const ::vitreo::graphics::BackendFence* to) {
+    // The new timeline knows nothing of the old one's notifications: each
+    // moved request is armed on it again.
+    std::vector<u64> values;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         for (Request& r : m_pending) {
-            if (r.fence == from) r.fence = to;
+            if (r.fence == from) {
+                r.fence = to;
+                values.push_back(r.value);
+            }
             for (auto& entry : r.fences) {
-                if (entry.first == from) entry.first = to;
+                if (entry.first == from) {
+                    entry.first = to;
+                    values.push_back(entry.second);
+                }
             }
         }
     }
-    m_wake.notify_all();
+    for (const u64 value : values) arm(to, value);
+    m_word->wake();
 }
 
 usize GpuEventSignaler::pending() const {
     std::lock_guard<std::mutex> lock(m_mutex);
-    return m_pending.size();
+    return m_pending.size() + m_completions.size();
 }
 
 void GpuEventSignaler::ensure_thread_locked() {
@@ -144,27 +177,53 @@ void GpuEventSignaler::ensure_thread_locked() {
     m_thread = std::thread([this] { run(); });
 }
 
-void GpuEventSignaler::run() {
-    std::unique_lock<std::mutex> lock(m_mutex);
-    while (!m_stop) {
-        if (m_pending.empty()) {
-            m_wake.wait(lock, [this] { return m_stop || !m_pending.empty(); });
-            continue;
+void GpuEventSignaler::ensure_completion_thread_locked() {
+    if (m_completion_thread.joinable()) return;
+    m_completion_thread = std::thread([this] { run_completions(); });
+}
+
+void GpuEventSignaler::run_completions() {
+    run_ahead_of_guest_threads("vitreo-gpu-completion");
+    for (;;) {
+        std::shared_ptr<::vitreo::graphics::GpuCompletion> completion;
+        {
+            std::unique_lock<std::mutex> lock(m_mutex);
+            m_completion_cv.wait(lock, [this] { return m_stop || !m_completions.empty(); });
+            if (m_stop) return;
+            completion = m_completions.front().completion;
         }
+        // Outside the lock: new requests keep arriving behind this one.
+        (void)completion->wait();
+        std::function<void()> action;
+        u64 event_handle = 0;
+        SignalFn signal;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            Request& done = m_completions.front();
+            action = std::move(done.action);
+            event_handle = done.event_handle;
+            signal = m_signal;
+            m_completions.pop_front();
+        }
+        if (action) {
+            action();
+        } else if (signal) {
+            const ntsync::wait_attrib::RoleScope role(ntsync::wait_attrib::Role::GpuFenceEvent);
+            signal(event_handle);
+        }
+    }
+}
+
+void GpuEventSignaler::run() {
+    run_ahead_of_guest_threads("vitreo-gpu-event");
+    for (;;) {
+        // Read before the scan: anything that changes after it bumps the
+        // word, so the park below returns at once instead of missing it.
+        const u32 seen = m_word->load();
+        std::unique_lock<std::mutex> lock(m_mutex);
+        if (m_stop) return;
         // Collect what is ready without holding the lock across a wait.
         std::vector<u64> ready;
-        // Submission completions in request order, each with its action or
-        // event: one is waited for and acted on before the next is waited
-        // for, because a later submission can wait on what an earlier
-        // action signals (a ResolveQueryData copy waits on the CPU write
-        // the previous resolve's action makes). Waiting for every
-        // completion first deadlocked two resolves in one list.
-        struct Completed {
-            std::shared_ptr<graphics::GpuCompletion> completion;
-            std::function<void()> action;
-            u64 event_handle{0};
-        };
-        std::vector<Completed> completions;
         for (auto it = m_pending.begin(); it != m_pending.end();) {
             if (!it->fences.empty()) {
                 if (it->fences_done()) {
@@ -184,31 +243,17 @@ void GpuEventSignaler::run() {
                 ++it;
                 continue;
             }
-            // A submission completion: wait for it outside the lock below.
-            completions.push_back(
-                {it->completion, std::move(it->action), it->event_handle});
-            it = m_pending.erase(it);
+            ++it;
         }
         SignalFn signal = m_signal;
         lock.unlock();
         if (signal) {
+            const ntsync::wait_attrib::RoleScope role(ntsync::wait_attrib::Role::GpuFenceEvent);
             for (const u64 handle : ready) signal(handle);
         }
-        for (auto& done : completions) {
-            (void)done.completion->wait();
-            if (done.action) {
-                done.action();
-            } else if (signal) {
-                signal(done.event_handle);
-            }
-        }
-        lock.lock();
-        if (!m_pending.empty() && !m_stop) {
-            // Fence timelines have no completion callback in the backend
-            // contract; poll briefly while something is outstanding.
-            m_wake.wait_for(lock, std::chrono::microseconds(250));
-        }
+        // Outstanding fence requests are woken by their notifications.
+        if (ready.empty()) m_word->wait(seen);
     }
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::graphics

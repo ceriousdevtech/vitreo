@@ -57,6 +57,14 @@ winapi::GdiManager::SystemRegionState capture_system_region_scene(RuntimeContext
         for(const auto& e:entries)owners[e.hwnd]=e.owner_host_pid;
         std::unordered_set<u32> peers;
         for(const auto& [host,guest]:processes)if(host!=own->owner_host_pid)peers.insert(host);
+        // A process publishes its endpoint before its first guest instruction,
+        // so one without an endpoint that owns no registered window has none
+        // to report. Asking it would wait out the rest of its startup, inside
+        // the caller's ShowWindow. One that starts and creates a window while
+        // this runs moves the scene generation, which is checked below.
+        std::erase_if(peers,[](u32 host){
+            return !ipc::remote_process_endpoint_available(static_cast<pid_t>(host));
+        });
         for(const auto& e:entries)if(e.owner_host_pid!=own->owner_host_pid)peers.insert(e.owner_host_pid);
         State state;state.has_snapshot=true;state.snapshot_complete=true;
         std::unordered_set<u64> seen;

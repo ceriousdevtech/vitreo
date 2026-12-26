@@ -3,7 +3,7 @@
 #include <vitreo/common.hpp>
 #include <string>
 namespace vitreo::capsule { class Vfs; }
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
 class SecurityStubs;
 // Authorize the actual calling token, including restricting/deny-only SIDs,
 // file generic mappings, mandatory labels, and directory traversal. Returns

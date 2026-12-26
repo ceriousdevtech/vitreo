@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file char_apis.cpp
-/// @brief Character APIs.
+/// @brief CharUpperBuffW, IsCharLowerW, and the character-class helpers.
 ///
-/// Closed cut from user32_ext.cpp — verified with plan_extraction.py.
+/// The user32 character classification and case exports that are not table
+/// driven: CharUpperBuffW, IsCharLowerW, and user32_char_class_w/_a, which
+/// answer the IsChar* family from the CT_CTYPE1 flags of the code point.
 
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/user32/user32_internal.hpp"
@@ -12,12 +14,12 @@
 #include "winapi/user32/messages/message_loop.hpp"
 #include "winapi/user32/messages/message_send.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "windowing/model/hwnd_manager.hpp"
@@ -45,7 +47,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // ----- Character APIs -----
 
@@ -80,4 +82,4 @@ void User32ExtManager::impl_IsCharLowerW(Marshaler& m) {
     m.set_return(user32_char_class_w(m.arg(0), kIsCharLower));
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

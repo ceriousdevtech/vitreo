@@ -12,9 +12,7 @@
 #include <numeric>
 #include <thread>
 
-namespace vitreo::winapi {
-
-using namespace mfplay;
+namespace vitreo::winapi::inline mfplay {
 
 namespace {
 
@@ -81,7 +79,7 @@ u32 MfPlayManager::player_unknown(u32 slot, Marshaler& m, const PlayerPtr& p) {
                 (void)m.write_ptr(ppv, 0);
                 return E_POINTER;
             }
-            if (iid == IID_IUnknown || iid == IID_IMFPMediaPlayer) {
+            if (iid == kIID_IUnknown || iid == IID_IMFPMediaPlayer) {
                 std::lock_guard<std::recursive_mutex> lock(p->mutex);
                 ++p->refs;
                 (void)m.write_ptr(ppv, p->cell);
@@ -653,4 +651,4 @@ u32 MfPlayManager::player_effects(u32 slot, Marshaler& m, const PlayerPtr& p) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::mfplay

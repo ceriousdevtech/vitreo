@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "capsule/vfs/host_filesystem.hpp"
@@ -241,6 +242,90 @@ TEST_F(DWriteManagerTest, RepeatedFaceFilesKeepIdentityAndRepublishMissingFile) 
     { std::ofstream truncated(published[0], std::ios::binary | std::ios::trunc); truncated << "x"; }
     get_file();
     EXPECT_EQ(read(), original);
+}
+
+// A second process over the same capsule (a fresh manager, cold cache) must
+// find the font file the first one published and hand out the same path,
+// without writing it again: Chromium's browser process resolves font files
+// for every renderer, and each new process used to re-read and re-hash every
+// font it touched.
+TEST_F(DWriteManagerTest, AnotherProcessReusesPublishedFontFileWithoutRewritingIt) {
+    char pattern[] = "/tmp/vitreo-font-shared-XXXXXX";
+    char* dir = ::mkdtemp(pattern);
+    ASSERT_NE(dir, nullptr);
+    const std::filesystem::path root(dir);
+    struct Cleanup {
+        std::filesystem::path path;
+        ~Cleanup() { std::error_code ec; std::filesystem::remove_all(path, ec); }
+    } cleanup{root};
+    std::filesystem::create_directories(root / "Windows/Fonts");
+    ASSERT_TRUE(vfs.mount_drive('C', std::make_unique<capsule::HostFileSystem>(root.string())));
+    Marshaler marshaler(memory); marshaler.attach_cpu(cpu);
+    constexpr GuestAddr count = DATA_BASE + 0x600;
+    constexpr GuestAddr files = DATA_BASE + 0x608;
+    constexpr GuestAddr key_out = DATA_BASE + 0x610;
+    constexpr GuestAddr size_out = DATA_BASE + 0x618;
+    const auto file_key = [&](DWriteManager& target, GuestAddr face) {
+        std::vector<Byte> key;
+        EXPECT_TRUE(memory.write_u32(count, 1));
+        cpu.gpr.rcx = face; cpu.gpr.rdx = count; cpu.gpr.r8 = files;
+        target.impl_FaceGetFiles(marshaler);
+        EXPECT_EQ(cpu.gpr.rax, 0u);
+        if (cpu.gpr.rax != 0) return key;
+        const GuestAddr file = memory.read_u64(files).value();
+        cpu.gpr.rcx = file; cpu.gpr.rdx = key_out; cpu.gpr.r8 = size_out;
+        target.impl_FileGetReferenceKey(marshaler);
+        EXPECT_EQ(cpu.gpr.rax, 0u);
+        key.resize(memory.read_u32(size_out).value());
+        EXPECT_TRUE(memory.read_bytes(memory.read_u64(key_out).value(), key.data(), key.size()));
+        cpu.gpr.rcx = file; target.impl_Release(marshaler);
+        return key;
+    };
+    const auto published = [&] {
+        std::vector<std::filesystem::path> found;
+        for (const auto& entry : std::filesystem::directory_iterator(root / "Windows/Fonts"))
+            found.push_back(entry.path());
+        return found;
+    };
+
+    const GuestAddr face = create_font_face();
+    ASSERT_NE(face, 0u);
+    const auto first_key = file_key(manager, face);
+    ASSERT_FALSE(first_key.empty());
+    const auto first = published();
+    ASSERT_EQ(first.size(), 1u);
+    struct stat before {};
+    ASSERT_EQ(::stat(first[0].c_str(), &before), 0);
+    std::ifstream original_input(first[0], std::ios::binary);
+    const std::vector<char> original(std::istreambuf_iterator<char>(original_input), {});
+    ASSERT_FALSE(original.empty());
+
+    DWriteManager other{memory, true, &vfs, &gdi};
+    other.set_method_thunks(method_thunks());
+    const GuestAddr other_face = create_font_face(other);
+    ASSERT_NE(other_face, 0u);
+    EXPECT_EQ(file_key(other, other_face), first_key);
+
+    const auto second = published();
+    ASSERT_EQ(second.size(), 1u);  // no second copy, no leftover temporary
+    EXPECT_EQ(second[0], first[0]);
+    struct stat after {};
+    ASSERT_EQ(::stat(second[0].c_str(), &after), 0);
+    EXPECT_EQ(after.st_ino, before.st_ino);
+    EXPECT_EQ(after.st_mtimespec.tv_sec, before.st_mtimespec.tv_sec);
+    EXPECT_EQ(after.st_mtimespec.tv_nsec, before.st_mtimespec.tv_nsec);
+
+    // A copy of the wrong size (another process died mid-write before
+    // publication was atomic) is replaced, not trusted.
+    { std::ofstream truncated(second[0], std::ios::binary | std::ios::trunc); truncated << "x"; }
+    DWriteManager third{memory, true, &vfs, &gdi};
+    third.set_method_thunks(method_thunks());
+    const GuestAddr third_face = create_font_face(third);
+    ASSERT_NE(third_face, 0u);
+    EXPECT_EQ(file_key(third, third_face), first_key);
+    std::ifstream repaired_input(second[0], std::ios::binary);
+    EXPECT_EQ(std::vector<char>(std::istreambuf_iterator<char>(repaired_input), {}), original);
+    EXPECT_EQ(published().size(), 1u);
 }
 
 // IDWriteLocalFontFileLoader streams: a file is the same file while its path,

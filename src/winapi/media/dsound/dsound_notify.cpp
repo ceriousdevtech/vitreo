@@ -5,7 +5,7 @@
 
 #include <chrono>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dsound {
 // ---------------------------------------------------------------------------
 // Render position notifications (host poller)
 // ---------------------------------------------------------------------------
@@ -135,4 +135,4 @@ u32 DirectSoundManager::notify_set_positions(GuestAddr notify, u32 count,
     return dsound::E_INVALIDARG;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dsound

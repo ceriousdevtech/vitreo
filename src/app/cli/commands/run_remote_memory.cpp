@@ -25,7 +25,6 @@ namespace vitreo::cli {
 void install_remote_memory_handlers(
     ipc::RemoteMemoryServer& remote_memory_server, RuntimeContext& ctx,
     GuestMemory& memory, bool is_64bit, u64 peb_address,
-    u64 pe_tls_data_start, u32 pe_tls_data_size,
     std::optional<GuestThreadContext>& com_rpc_thread_context,
     bool& com_rpc_jit_initialized) {
     remote_memory_server.set_window_present_handler(
@@ -49,6 +48,11 @@ void install_remote_memory_handlers(
     remote_memory_server.set_window_surface_present_handler(
         [&ctx](u32 hwnd, u64 shared_handle, i32 width, i32 height,
                u32 sync_interval, u32 src_x, u32 src_y) -> bool {
+            if (width == 0 && height == 0) {
+                (void)ctx.cocoa_bridge.set_presentation_view_hidden(
+                    static_cast<windowing::HWND>(hwnd), true);
+                return true;
+            }
             // Peer GPU children may present before SetParent IPC arrives.
             // Host the child under its registered parent so Metal binds to
             // that HWND instead of covering every sibling on the parent.
@@ -74,11 +78,11 @@ void install_remote_memory_handlers(
                     // Present draws into the HWND client; it does not
                     // SetWindowPos (Learn: IDXGISwapChain::Present). Size
                     // placeholders from the registered window, never the
-                    // DXGI surface — a 1×1 popup must not expand to the
+                    // DXGI surface -- a 1×1 popup must not expand to the
                     // compositor buffer and cover sibling content.
                     //
                     // The registered client area and the DirectComposition
-                    // clip BOTH bound what this HWND shows, so the visible
+                    // clip both bound what this HWND shows, so the visible
                     // extent is their INTERSECTION. `width`/`height` arrive
                     // already reduced to the visual's clip by the producer
                     // (D3D11Manager::present_swap_chain), so the registry
@@ -155,6 +159,8 @@ void install_remote_memory_handlers(
             return presented;
         });
     remote_memory_server.set_window_scene_snapshot_handler([&ctx] {return capture_local_window_scene(ctx);});
+    remote_memory_server.set_module_snapshot_handler(
+        [&ctx] { return ctx.module_mgr.snapshot_loaded_modules(); });
     remote_memory_server.set_window_refresh_handler(
         [&ctx](u32 hwnd) -> bool {
             return ctx.d3d11_mgr.refresh_window_presentation(
@@ -202,6 +208,16 @@ void install_remote_memory_handlers(
                 return ctx.u32_ext_mgr.show_window_cmd(target, cmd);
             });
         });
+    // SetForegroundWindow from a peer process (Learn: any top-level window of
+    // the desktop): the owner activates the window as its own call would.
+    remote_memory_server.set_window_set_foreground_handler(
+        [&ctx](u32 hwnd) -> std::optional<bool> {
+            const auto target = static_cast<windowing::HWND>(hwnd);
+            if (ctx.hwnd_mgr.find(target) == nullptr) return std::nullopt;
+            if (!ctx.cocoa_bridge.activate_window(target)) return false;
+            ctx.cocoa_bridge.set_active_hwnd(target);
+            return true;
+        });
     remote_memory_server.set_window_set_parent_handler(
         [&ctx](u32 child, u32 parent) -> bool {
             windowing::HWND previous = windowing::NULL_HWND;
@@ -236,23 +252,32 @@ void install_remote_memory_handlers(
         });
     // PostMessage from a peer process to a window this process owns.
     remote_memory_server.set_window_post_message_handler(
-        [&ctx](u32 hwnd, u32 message, u64 wparam, u64 lparam) -> bool {
+        [&ctx](u32 hwnd, u32 message, u64 wparam, u64 lparam,
+               std::optional<ipc::PostedMessagePoint> cursor) -> bool {
             const auto target = static_cast<windowing::HWND>(hwnd);
             if (!ctx.hwnd_mgr.is_valid(target)) return false;
-            return ctx.msgsend_mgr.post_message(target, message, wparam, lparam);
+            const auto point = cursor
+                ? windowing::Point{cursor->x, cursor->y} : ctx.msgsend_mgr.posted_message_cursor();
+            return ctx.msgsend_mgr.post_message(target, message, wparam, lparam, point);
         });
+    // SetWinEventHook of this process, events of the others.
+    remote_memory_server.set_win_event_handler([&ctx](const ipc::RemoteWinEvent& event) {
+        ctx.u32_ext_mgr.receive_peer_win_event(event);
+    });
     remote_memory_server.set_thread_message_handler(
-        [&ctx](u32 message, u64 wparam, u64 lparam) -> bool {
+        [&ctx](u32 message, u64 wparam, u64 lparam,
+               std::optional<ipc::PostedMessagePoint> cursor) -> bool {
+            const auto point = cursor
+                ? windowing::Point{cursor->x, cursor->y} : ctx.msgsend_mgr.posted_message_cursor();
             windowing::MSG queued{
-                windowing::NULL_HWND, message, wparam, lparam, 0, {}};
+                windowing::NULL_HWND, message, wparam, lparam, 0, point};
             // The advertised primary TID and the receiving queue share one identity.
             queued.target_thread_id = ctx.thread_mgr.main_thread_id();
             ctx.msg_queue.post(queued);
             return true;
         });
     remote_memory_server.set_guest_call_handler(
-        [&memory, &ctx, is_64bit, peb_address, pe_tls_data_start,
-         pe_tls_data_size, &com_rpc_thread_context,
+        [&memory, &ctx, is_64bit, peb_address, &com_rpc_thread_context,
          &com_rpc_jit_initialized](
             GuestAddr function,
             std::span<const u64> arguments,
@@ -270,8 +295,6 @@ void install_remote_memory_handlers(
                 GuestThreadContextParams params{};
                 params.is_64bit = is_64bit;
                 params.peb_address = peb_address;
-                params.pe_tls_data_start = pe_tls_data_start;
-                params.pe_tls_data_size = pe_tls_data_size;
                 auto created = create_guest_thread_context(
                     memory, ctx, params, COM_RPC_SERVICE_TID);
                 if (!created.valid()) return std::nullopt;

@@ -1,0 +1,165 @@
+#stdout 5315
+CInt(2.5) -> Integer [2]
+CInt(3.5) -> Integer [4]
+CInt(-2.5) -> Integer [-2]
+CInt(32767.4) -> Integer [32767]
+CInt(32767.5) -> error 6 Overflow
+CInt("12") -> Integer [12]
+CInt(" 12 ") -> Integer [12]
+CInt("1,234") -> Integer [1234]
+CInt("&H10") -> Integer [16]
+CInt("&O10") -> Integer [8]
+CInt("1e2") -> Integer [100]
+CInt("abc") -> error 13 Type mismatch
+CInt("") -> error 13 Type mismatch
+CInt(Empty) -> Integer [0]
+CInt(Null) -> error 94 Invalid use of Null
+CInt(True) -> Integer [-1]
+CInt("True") -> error 13 Type mismatch
+CLng(2147483647.5) -> error 6 Overflow
+CLng(-2147483648.5) -> Long [-2147483648]
+CLng("$12") -> Long [12]
+CLng("12$") -> Long [12]
+CLng("(12)") -> Long [-12]
+CLng("-12") -> Long [-12]
+CLng("12-") -> Long [-12]
+CLng("+12") -> Long [12]
+CDbl("1.5e3") -> Double [1500]
+CDbl("1.5d3") -> Double [1500]
+CDbl(".5") -> Double [0.5]
+CDbl("5.") -> Double [5]
+CDbl("1,5") -> Double [15]
+CDbl("1,,5") -> Double [15]
+CDbl("--1") -> error 13 Type mismatch
+CDbl("1 2") -> error 13 Type mismatch
+CDbl(#1/1/2000 12:00#) -> Double [36526.5]
+CDbl("inf") -> error 13 Type mismatch
+CByte(256) -> error 6 Overflow
+CByte(-1) -> error 6 Overflow
+CByte(255.5) -> error 6 Overflow
+CByte(254.5) -> Byte [254]
+CBool(0) -> Boolean [False]
+CBool(2) -> Boolean [True]
+CBool("true") -> Boolean [True]
+CBool("FALSE") -> Boolean [False]
+CBool("yes") -> error 13 Type mismatch
+CBool("1") -> Boolean [True]
+CBool("0") -> Boolean [False]
+CBool("") -> error 13 Type mismatch
+CBool(Empty) -> Boolean [False]
+CBool(Null) -> error 94 Invalid use of Null
+CStr(True) -> String [True]
+CStr(Null) -> error 94 Invalid use of Null
+CStr(Empty) -> String []
+CStr(1.5) -> String [1.5]
+CStr(CCur(1.5)) -> String [1.5]
+CStr(CSng(1.1)) -> String [1.1]
+CStr(-0) -> String [0]
+CDate("1/2/2003") -> Date [1/2/2003]
+CDate("2003-01-02") -> Date [1/2/2003]
+CDate("13:04") -> Date [1:04:00 PM]
+CDate("1:04 PM") -> Date [1:04:00 PM]
+CDate("Jan 2 2003") -> Date [1/2/2003]
+CDate("2 January 2003") -> Date [1/2/2003]
+CDate("31/12/2003") -> Date [12/31/2003]
+CDate("abc") -> error 13 Type mismatch
+CDate(36526.75) -> Date [1/1/2000 6:00:00 PM]
+CDate(-1.5) -> Date [12/29/1899 12:00:00 PM]
+CDate(True) -> Date [12/29/1899]
+CCur("1.23456") -> Currency [1.2346]
+CCur(922337203685477) -> Currency [922337203685477]
+CCur(1E20) -> error 6 Overflow
+CSng("3.4e39") -> error 6 Overflow
+CSng(1E-50) -> Single [0]
+CDbl(Null) -> error 94 Invalid use of Null
+Int(-2.5) -> Double [-3]
+Fix(-2.5) -> Double [-2]
+Int(2.5) -> Double [2]
+Int("3.7") -> Double [3]
+Int(Null) -> Null []
+Fix(Empty) -> Integer [0]
+Int(CCur(-1.5)) -> Currency [-2]
+Int(CSng(-1.5)) -> Single [-2]
+Int(#1/1/2000 13:00#) -> Date [1/1/2000]
+Round(2.5) -> Double [2]
+Round(3.5) -> Double [4]
+Round(-2.5) -> Double [-2]
+Round(2.345, 2) -> Double [2.35]
+Round(2.355, 2) -> Double [2.36]
+Round(1.005, 2) -> Double [1]
+Round("2.5") -> Double [2]
+Round(12345.6789, -1) -> error 5 Invalid procedure call or argument
+Round(CCur(2.5)) -> Currency [2]
+Round(Null) -> error 94 Invalid use of Null
+Hex(255) -> String [FF]
+Hex(-1) -> String [FFFF]
+Hex(65536) -> String [10000]
+Hex(2.5) -> String [2]
+Hex(3.5) -> String [4]
+Hex(Null) -> Null []
+Hex(Empty) -> String [0]
+Hex("16") -> String [10]
+Hex(-32768) -> String [FFFF8000]
+Hex(CByte(10)) -> String [A]
+Oct(8) -> String [10]
+Oct(-1) -> String [177777]
+Abs(-5) -> Integer [5]
+Abs(CInt(-32768)) -> Long [32768]
+Abs("-3") -> Double [3]
+Abs(Null) -> Null []
+Abs(Empty) -> Integer [0]
+Sgn(-0.1) -> Integer [-1]
+Sgn(0) -> Integer [0]
+Sgn("5") -> Integer [1]
+Sqr(16) -> Double [4]
+Sqr(-1) -> error 5 Invalid procedure call or argument
+Log(0) -> error 5 Invalid procedure call or argument
+Log(1) -> Double [0]
+Exp(1) -> Double [2.71828182845905]
+Exp(1000) -> error 6 Overflow
+Atn(1)*4 -> Double [3.14159265358979]
+Sin(0) -> Double [0]
+Cos(0) -> Double [1]
+Tan(0) -> Double [0]
+Asc("A") -> Integer [65]
+Asc("") -> error 5 Invalid procedure call or argument
+AscW(ChrW(8364)) -> Integer [8364]
+Asc(ChrW(8364)) -> Integer [128]
+Chr(65) -> String [A]
+Chr(256) -> error 5 Invalid procedure call or argument
+Chr(-1) -> error 5 Invalid procedure call or argument
+ChrW(65535) -> String [?]
+ChrW(-1) -> String [?]
+ChrW(65536) -> error 5 Invalid procedure call or argument
+Chr(128) -> String [?]
+AscB("A") -> Byte [65]
+LenB("abc") -> Long [6]
+VarType(Array()) -> Integer [8204]
+VarType(Nothing) -> Integer [9]
+TypeName(Nothing) -> String [Nothing]
+TypeName(Array(1)) -> String [Variant()]
+IsNumeric("1e5") -> Boolean [True]
+IsNumeric("abc") -> Boolean [False]
+IsNumeric("") -> Boolean [False]
+IsNumeric(Empty) -> Boolean [True]
+IsNumeric(Null) -> Boolean [False]
+IsNumeric(True) -> Boolean [True]
+IsNumeric(#1/1/2000#) -> Boolean [False]
+IsNumeric("&H10") -> Boolean [True]
+IsNumeric(" 5 ") -> Boolean [True]
+IsNumeric("1,000") -> Boolean [True]
+IsNumeric("$5") -> Boolean [True]
+IsDate("1/1/2000") -> Boolean [True]
+IsDate("abc") -> Boolean [False]
+IsDate(5) -> Boolean [False]
+IsDate(#1/1/2000#) -> Boolean [True]
+IsDate("13:00") -> Boolean [True]
+IsEmpty(Empty) -> Boolean [True]
+IsEmpty("") -> Boolean [False]
+IsNull(Null) -> Boolean [True]
+IsObject(Nothing) -> Boolean [True]
+IsArray(Array()) -> Boolean [True]
+
+#stderr 0
+
+#exit 0

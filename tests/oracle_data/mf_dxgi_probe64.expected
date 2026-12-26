@@ -1,0 +1,352 @@
+== Environment
+probe: mf_dxgi_probe
+bits: 64
+os: 10.0.26200
+session: ssh
+com: MTA
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+== D3D11 device
+D3D11CreateDevice(HARDWARE, VIDEO_SUPPORT|BGRA_SUPPORT) -> 00000000
+driver: hardware+video
+feature level: D3D_FEATURE_LEVEL_11_0
+QI ID3D11VideoDevice -> 80004002
+CheckFormatSupport(NV12) -> 00000000 TEXTURE2D|SHADER_SAMPLE|RENDER_TARGET|CPU_LOCKABLE|SHADER_LOAD|BLENDABLE|SHADER_GATHER|TYPED_UNORDERED_ACCESS_VIEW|0xc0000000
+CheckFormatSupport(P010) -> 00000000 TEXTURE2D|SHADER_SAMPLE|RENDER_TARGET|CPU_LOCKABLE|SHADER_LOAD|BLENDABLE|SHADER_GATHER|TYPED_UNORDERED_ACCESS_VIEW
+== IMFDXGIDeviceManager
+MFCreateDXGIDeviceManager -> 00000000 token=nonzero
+second manager token -> 00000000 same
+second manager identity -> 00000000 other
+manager QI IID_IMFDXGIDeviceManager -> 00000000
+manager QI IID_IMFGetService -> 80004002
+manager QI IID_IMFAttributes -> 80004002
+OpenDeviceHandle before ResetDevice -> 80041000
+ResetDevice wrong token -> 80070057
+ResetDevice NULL device -> 80070057
+ResetDevice non-D3D11 IUnknown -> 80004002
+ResetDevice multithread-unprotected device -> 00000000
+protected after ResetDevice -> 00000000 0
+ResetDevice protected device -> 00000000
+device refcount held by manager -> 00000000 3
+OpenDeviceHandle 1 -> 00000000
+OpenDeviceHandle 2 -> 00000000
+handles distinct -> 00000000 1
+OpenDeviceHandle(NULL): exception c0000005
+GetVideoService(IID_ID3D11Device) -> 00000000 same
+GetVideoService(IID_ID3D11VideoDevice) -> 80004002 -
+GetVideoService(IID_ID3D11DeviceContext) -> 80004002 -
+GetVideoService(IID_IDXGIDevice) -> 00000000 -
+GetVideoService(IID_ID3D10Multithread) -> 00000000 -
+GetVideoService(IID_IUnknown) -> 00000000 -
+GetVideoService(IID_IMFAttributes) -> 80004002 -
+TestDevice valid -> 00000000
+TestDevice never-opened handle -> 80070006
+TestDevice NULL -> 80070006
+UnlockDevice without lock -> 80070057
+LockDevice(h1, FALSE) -> 00000000 same
+UnlockDevice(h1) -> 00000000
+nested: LockDevice(h1) 1 -> 00000000
+nested: LockDevice(h1) 2 -> 00000000
+nested: UnlockDevice(h1) 1 -> 00000000
+nested: UnlockDevice(h1) 2 -> 80070057
+nested: UnlockDevice(h1) 3 unbalanced -> 80070057
+two handles: LockDevice(h1) -> 00000000
+two handles: LockDevice(h2) same thread -> 00000000
+two handles: UnlockDevice(h2) -> 00000000
+two handles: UnlockDevice(h1) -> 00000000
+two handles: UnlockDevice(h1) again -> 80070057
+cross-thread: LockDevice(a) main thread -> 00000000
+cross-thread: LockDevice(b, FALSE) other thread -> 80041002
+cross-thread: LockDevice(b, TRUE) still blocked after 200 ms -> 00000000 1
+cross-thread: UnlockDevice(a) main thread -> 00000000
+cross-thread: LockDevice(b, TRUE) other thread after unlock -> 00000000
+UnlockDevice wrong handle -> 80004005
+UnlockDevice(fSaveState=TRUE) -> 00000000
+LockDevice(ID3D11VideoDevice) -> 80004002
+LockDevice(IMFAttributes) -> 80004002
+ResetDevice to a second device -> 00000000
+TestDevice old handle -> 80041001
+LockDevice old handle -> 80041001
+GetVideoService old handle -> 80041001
+CloseDeviceHandle old handle -> 00000000
+OpenDeviceHandle after reset -> 00000000
+GetVideoService new handle identity -> 00000000 same
+CloseDeviceHandle h2 -> 00000000
+CloseDeviceHandle h2 twice -> 80070006
+TestDevice closed handle -> 80070006
+CloseDeviceHandle h1 -> 00000000
+MFGetDXGIDeviceManageMode -> 00000000 1
+manager final Release -> 00000000 0
+MFLockDXGIDeviceManager -> 00000000
+MFLockDXGIDeviceManager again -> 00000000 identity=same token=same
+platform manager OpenDeviceHandle (no device) -> 80041000
+MFUnlockDXGIDeviceManager -> 00000000
+MFUnlockDXGIDeviceManager 2 -> 00000000
+MFUnlockDXGIDeviceManager 3 unbalanced -> 00000000
+MFLockDXGIDeviceManager(NULL token) -> 00000000
+== IMFDXGIBuffer
+CreateTexture2D NV12 176x144 SHADER_RESOURCE -> 00000000
+nv12 MFCreateDXGISurfaceBuffer(sub=0, bu=0) -> 00000000
+nv12 GetResource(ID3D11Texture2D) -> 00000000 same
+nv12 GetResource(ID3D11Resource) -> 00000000 same
+nv12 GetResource(IUnknown) -> 00000000 same
+nv12 GetResource(IMFAttributes) -> 80004002
+nv12 GetSubresourceIndex -> 00000000 0
+nv12 GetMaxLength -> 00000000 38016
+nv12 GetCurrentLength -> 00000000 0
+nv12 QI IID_IMF2DBuffer -> 00000000
+nv12 QI IID_IMF2DBuffer2 -> 00000000
+nv12 Lock2D -> 00000000 pitch=176 contig=00000000:38016 iscontig=00000000:0
+nv12 Lock -> 00000000 max=38016 cur=38016
+nv12 SetUnknown(probe key) -> 00000000
+nv12 GetUnknown(probe key) -> 00000000 same
+nv12 GetUnknown(missing key) -> c00d36d5
+nv12 SetUnknown(probe key, NULL) -> 00000000
+nv12 GetUnknown after NULL -> c00d36d5
+nv12 SetUnknown twice: first -> 00000000
+nv12 SetUnknown twice: second -> 80071392
+Lock2D write barcode 201 then texture barcode -> 00000000 201
+Lock2DSize(Read) write 33 then texture barcode -> 00000000 201 len=38016
+Lock2DSize(Write) write 34 then texture barcode -> 00000000 34
+Lock (1D) write barcode 55 at pitch 176 then texture barcode -> 00000000 55
+nv12 bottom-up MFCreateDXGISurfaceBuffer(sub=0, bu=1) -> c00d36b4
+CreateTexture2D NV12 176x144 DECODER -> 80070057
+CreateTexture2D BGRA 64x64 -> 00000000
+bgra MFCreateDXGISurfaceBuffer(sub=0, bu=0) -> 00000000
+bgra GetResource(ID3D11Texture2D) -> 00000000 same
+bgra GetResource(ID3D11Resource) -> 00000000 same
+bgra GetResource(IUnknown) -> 00000000 same
+bgra GetResource(IMFAttributes) -> 80004002
+bgra GetSubresourceIndex -> 00000000 0
+bgra GetMaxLength -> 00000000 16384
+bgra GetCurrentLength -> 00000000 0
+bgra QI IID_IMF2DBuffer -> 00000000
+bgra QI IID_IMF2DBuffer2 -> 00000000
+bgra Lock2D -> 00000000 pitch=256 contig=00000000:16384 iscontig=00000000:0
+bgra Lock -> 00000000 max=16384 cur=16384
+bgra SetUnknown(probe key) -> 00000000
+bgra GetUnknown(probe key) -> 00000000 same
+bgra GetUnknown(missing key) -> c00d36d5
+bgra SetUnknown(probe key, NULL) -> 00000000
+bgra GetUnknown after NULL -> c00d36d5
+bgra SetUnknown twice: first -> 00000000
+bgra SetUnknown twice: second -> 80071392
+bgra bottom-up MFCreateDXGISurfaceBuffer(sub=0, bu=1) -> 00000000
+bgra bottom-up GetResource(ID3D11Texture2D) -> 00000000 same
+bgra bottom-up GetResource(ID3D11Resource) -> 00000000 same
+bgra bottom-up GetResource(IUnknown) -> 00000000 same
+bgra bottom-up GetResource(IMFAttributes) -> 80004002
+bgra bottom-up GetSubresourceIndex -> 00000000 0
+bgra bottom-up GetMaxLength -> 00000000 16384
+bgra bottom-up GetCurrentLength -> 00000000 0
+bgra bottom-up QI IID_IMF2DBuffer -> 00000000
+bgra bottom-up QI IID_IMF2DBuffer2 -> 00000000
+bgra bottom-up Lock2D -> 00000000 pitch=256 contig=00000000:16384 iscontig=00000000:0
+bgra bottom-up Lock -> 00000000 max=16384 cur=16384
+bgra bottom-up SetUnknown(probe key) -> 00000000
+bgra bottom-up GetUnknown(probe key) -> 00000000 same
+bgra bottom-up GetUnknown(missing key) -> c00d36d5
+bgra bottom-up SetUnknown(probe key, NULL) -> 00000000
+bgra bottom-up GetUnknown after NULL -> c00d36d5
+bgra bottom-up SetUnknown twice: first -> 00000000
+bgra bottom-up SetUnknown twice: second -> 80071392
+CreateTexture2D NV12 176x144 array 4 -> 80070057
+CreateTexture2D BGRA 176x144 array 4 -> 00000000
+bgra array MFCreateDXGISurfaceBuffer(sub=0, bu=0) -> 00000000
+bgra array GetResource(ID3D11Texture2D) -> 00000000 same
+bgra array GetResource(ID3D11Resource) -> 00000000 same
+bgra array GetResource(IUnknown) -> 00000000 same
+bgra array GetResource(IMFAttributes) -> 80004002
+bgra array GetSubresourceIndex -> 00000000 0
+bgra array GetMaxLength -> 00000000 101376
+bgra array GetCurrentLength -> 00000000 0
+bgra array QI IID_IMF2DBuffer -> 00000000
+bgra array QI IID_IMF2DBuffer2 -> 00000000
+bgra array Lock2D -> 00000000 pitch=704 contig=00000000:101376 iscontig=00000000:0
+bgra array Lock -> 00000000 max=101376 cur=101376
+bgra array SetUnknown(probe key) -> 00000000
+bgra array GetUnknown(probe key) -> 00000000 same
+bgra array GetUnknown(missing key) -> c00d36d5
+bgra array SetUnknown(probe key, NULL) -> 00000000
+bgra array GetUnknown after NULL -> c00d36d5
+bgra array SetUnknown twice: first -> 00000000
+bgra array SetUnknown twice: second -> 80071392
+bgra array MFCreateDXGISurfaceBuffer(sub=3, bu=0) -> 00000000
+bgra array GetResource(ID3D11Texture2D) -> 00000000 same
+bgra array GetResource(ID3D11Resource) -> 00000000 same
+bgra array GetResource(IUnknown) -> 00000000 same
+bgra array GetResource(IMFAttributes) -> 80004002
+bgra array GetSubresourceIndex -> 00000000 3
+bgra array GetMaxLength -> 00000000 101376
+bgra array GetCurrentLength -> 00000000 0
+bgra array QI IID_IMF2DBuffer -> 00000000
+bgra array QI IID_IMF2DBuffer2 -> 00000000
+bgra array Lock2D -> 00000000 pitch=704 contig=00000000:101376 iscontig=00000000:0
+bgra array Lock -> 00000000 max=101376 cur=101376
+bgra array SetUnknown(probe key) -> 00000000
+bgra array GetUnknown(probe key) -> 00000000 same
+bgra array GetUnknown(missing key) -> c00d36d5
+bgra array SetUnknown(probe key, NULL) -> 00000000
+bgra array GetUnknown after NULL -> c00d36d5
+bgra array SetUnknown twice: first -> 00000000
+bgra array SetUnknown twice: second -> 80071392
+bgra array MFCreateDXGISurfaceBuffer(sub=4, bu=0) -> 00000000
+bgra array GetResource(ID3D11Texture2D) -> 00000000 same
+bgra array GetResource(ID3D11Resource) -> 00000000 same
+bgra array GetResource(IUnknown) -> 00000000 same
+bgra array GetResource(IMFAttributes) -> 80004002
+bgra array GetSubresourceIndex -> 00000000 4
+bgra array GetMaxLength -> 00000000 101376
+bgra array GetCurrentLength -> 00000000 0
+bgra array QI IID_IMF2DBuffer -> 00000000
+bgra array QI IID_IMF2DBuffer2 -> 00000000
+bgra array Lock2D -> 00000000 pitch=704 contig=00000000:101376 iscontig=00000000:0
+bgra array Lock -> 00000000 max=101376 cur=101376
+bgra array SetUnknown(probe key) -> 00000000
+bgra array GetUnknown(probe key) -> 00000000 same
+bgra array GetUnknown(missing key) -> c00d36d5
+bgra array SetUnknown(probe key, NULL) -> 00000000
+bgra array GetUnknown after NULL -> c00d36d5
+bgra array SetUnknown twice: first -> 00000000
+bgra array SetUnknown twice: second -> 80071392
+bgra array sub=0 Lock2D write barcode 100 -> 00000000 pitch=704 slice barcodes 0..3=100,0,0,0
+bgra array sub=3 Lock2D write barcode 103 -> 00000000 pitch=704 slice barcodes 0..3=100,0,0,103
+bgra array sub=3 Lock2D read barcode -> 00000000 103
+CreateTexture2D NV12 176x144 STAGING -> 00000000
+nv12 staging MFCreateDXGISurfaceBuffer(sub=0, bu=0) -> 00000000
+nv12 staging GetResource(ID3D11Texture2D) -> 00000000 same
+nv12 staging GetResource(ID3D11Resource) -> 00000000 same
+nv12 staging GetResource(IUnknown) -> 00000000 same
+nv12 staging GetResource(IMFAttributes) -> 80004002
+nv12 staging GetSubresourceIndex -> 00000000 0
+nv12 staging GetMaxLength -> 00000000 38016
+nv12 staging GetCurrentLength -> 00000000 0
+nv12 staging QI IID_IMF2DBuffer -> 00000000
+nv12 staging QI IID_IMF2DBuffer2 -> 00000000
+nv12 staging Lock2D -> 00000000 pitch=176 contig=00000000:38016 iscontig=00000000:0
+nv12 staging Lock -> 00000000 max=38016 cur=38016
+nv12 staging SetUnknown(probe key) -> 00000000
+nv12 staging GetUnknown(probe key) -> 00000000 same
+nv12 staging GetUnknown(missing key) -> c00d36d5
+nv12 staging SetUnknown(probe key, NULL) -> 00000000
+nv12 staging GetUnknown after NULL -> c00d36d5
+nv12 staging SetUnknown twice: first -> 00000000
+nv12 staging SetUnknown twice: second -> 80071392
+MFCreateDXGISurfaceBuffer(non-texture) -> 80004002
+MFCreateDXGISurfaceBuffer(NULL) -> 80004003
+== IMFVideoSampleAllocatorEx system
+MFCreateVideoSampleAllocatorEx -> 00000000
+allocator QI IID_IMFVideoSampleAllocator -> 00000000
+allocator QI IID_IMFVideoSampleAllocatorCallback -> 00000000
+allocator QI IID_IMFGetService -> 80004002
+AllocateSample before init -> c00d36b6
+InitializeSampleAllocatorEx(4, 2) initial exceeds max -> 80070057
+InitializeSampleAllocatorEx(0, 0) -> 00000000
+InitializeSampleAllocator(4, NULL type) -> 80004003
+InitializeSampleAllocator(4, partial type) -> c00d36e6
+InitializeSampleAllocator(0, NV12 176x144) -> 80070057
+InitializeSampleAllocator(4, NV12 176x144) -> 00000000
+InitializeSampleAllocator again while initialised -> 00000000
+AllocateSample #1 -> 00000000
+system sample: buffers=1 max=41472 2d=1 dxgi=0 tracked=1
+AllocateSample #2 -> 00000000
+AllocateSample #3 -> 00000000
+AllocateSample #4 -> 00000000
+AllocateSample #5 -> c00d4a3e
+AllocateSample after one release -> 00000000
+recycled sample: probe key c00d36e6 time c00d36c8
+UninitializeSampleAllocator with outstanding samples -> 00000000
+AllocateSample after uninit -> c00d36b6
+InitializeSampleAllocator(2, NV12 320x240) re-init -> 00000000
+AllocateSample after re-init -> 00000000
+re-init sample: buffers=1 max=115200 2d=1 dxgi=0 tracked=1
+InitializeSampleAllocatorEx(1, 2, BUFFERS_PER_SAMPLE=2) system -> 00000000
+AllocateSample BUFFERS_PER_SAMPLE=2 system -> 00000000
+buffers-per-sample-2 system sample: buffers=2 max=41472 2d=1 dxgi=0 tracked=1
+allocator final Release -> 00000000 1
+== IMFVideoSampleAllocatorEx d3d11
+[defaults] SetDirectXManager -> 00000000
+[defaults] InitializeSampleAllocatorEx(2, 3) -> 00000000
+[defaults] sample 1: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[defaults] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=0 misc=0 cpu=0
+[defaults] sample 2: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[defaults] sample 3: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[defaults] distinct_textures: 1
+[defaults] AllocateSample beyond max -> c00d4a3e
+SetDirectXManager(NULL) after init -> 00000000
+[BINDFLAGS=DECODER] SetDirectXManager -> 00000000
+[BINDFLAGS=DECODER] InitializeSampleAllocatorEx(2, 3) -> 80070057
+[BINDFLAGS=SHADER_RESOURCE|RENDER_TARGET] SetDirectXManager -> 00000000
+[BINDFLAGS=SHADER_RESOURCE|RENDER_TARGET] InitializeSampleAllocatorEx(2, 3) -> 00000000
+[BINDFLAGS=SHADER_RESOURCE|RENDER_TARGET] sample 1: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[BINDFLAGS=SHADER_RESOURCE|RENDER_TARGET] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_RENDER_TARGET misc=0 cpu=0
+[BINDFLAGS=SHADER_RESOURCE|RENDER_TARGET] sample 2: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[BINDFLAGS=SHADER_RESOURCE|RENDER_TARGET] sample 3: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[BINDFLAGS=SHADER_RESOURCE|RENDER_TARGET] distinct_textures: 1
+[BINDFLAGS=SHADER_RESOURCE|RENDER_TARGET] AllocateSample beyond max -> c00d4a3e
+[USAGE=DEFAULT] SetDirectXManager -> 00000000
+[USAGE=DEFAULT] InitializeSampleAllocatorEx(2, 3) -> 00000000
+[USAGE=DEFAULT] sample 1: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[USAGE=DEFAULT] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=0 misc=0 cpu=0
+[USAGE=DEFAULT] sample 2: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[USAGE=DEFAULT] sample 3: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[USAGE=DEFAULT] distinct_textures: 1
+[USAGE=DEFAULT] AllocateSample beyond max -> c00d4a3e
+[USAGE=STAGING] SetDirectXManager -> 00000000
+[USAGE=STAGING] InitializeSampleAllocatorEx(2, 3) -> 00000000
+[USAGE=STAGING] sample 1: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[USAGE=STAGING] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_STAGING bind=0 misc=0 cpu=196608
+[USAGE=STAGING] sample 2: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[USAGE=STAGING] sample 3: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[USAGE=STAGING] distinct_textures: 1
+[USAGE=STAGING] AllocateSample beyond max -> c00d4a3e
+[SHARED] SetDirectXManager -> 00000000
+[SHARED] InitializeSampleAllocatorEx(2, 3) -> 00000000
+[SHARED] sample 1: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[SHARED] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=0 misc=D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX cpu=0
+[SHARED] sample 2: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[SHARED] sample 3: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[SHARED] distinct_textures: 1
+[SHARED] AllocateSample beyond max -> c00d4a3e
+[SHARED_WITHOUT_MUTEX] SetDirectXManager -> 00000000
+[SHARED_WITHOUT_MUTEX] InitializeSampleAllocatorEx(2, 3) -> 00000000
+[SHARED_WITHOUT_MUTEX] sample 1: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[SHARED_WITHOUT_MUTEX] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=0 misc=D3D11_RESOURCE_MISC_SHARED cpu=0
+[SHARED_WITHOUT_MUTEX] sample 2: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[SHARED_WITHOUT_MUTEX] sample 3: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[SHARED_WITHOUT_MUTEX] distinct_textures: 1
+[SHARED_WITHOUT_MUTEX] AllocateSample beyond max -> c00d4a3e
+[BUFFERS_PER_SAMPLE=1] SetDirectXManager -> 00000000
+[BUFFERS_PER_SAMPLE=1] InitializeSampleAllocatorEx(2, 3) -> 00000000
+[BUFFERS_PER_SAMPLE=1] sample 1: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[BUFFERS_PER_SAMPLE=1] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=0 misc=0 cpu=0
+[BUFFERS_PER_SAMPLE=1] sample 2: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[BUFFERS_PER_SAMPLE=1] sample 3: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[BUFFERS_PER_SAMPLE=1] distinct_textures: 1
+[BUFFERS_PER_SAMPLE=1] AllocateSample beyond max -> c00d4a3e
+[BUFFERS_PER_SAMPLE=2] SetDirectXManager -> 00000000
+[BUFFERS_PER_SAMPLE=2] InitializeSampleAllocatorEx(2, 3) -> 00000000
+[BUFFERS_PER_SAMPLE=2] sample 1: buffers=2 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[BUFFERS_PER_SAMPLE=2] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=0 misc=0 cpu=0
+[BUFFERS_PER_SAMPLE=2] sample 2: buffers=2 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[BUFFERS_PER_SAMPLE=2] sample 3: buffers=2 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[BUFFERS_PER_SAMPLE=2] distinct_textures: 1
+[BUFFERS_PER_SAMPLE=2] AllocateSample beyond max -> c00d4a3e
+SetDirectXManager(non-manager IUnknown) -> 80004002
+SetDirectXManager(device itself) -> 80004002
+InitializeSampleAllocator after device-as-manager -> 00000000
+== IMFVideoSampleAllocatorCallback
+QI IMFVideoSampleAllocatorCallback -> 00000000
+GetFreeSampleCount before init -> 00000000 0
+GetFreeSampleCount after init(2, 3) -> 00000000 2
+SetCallback(notify) -> 00000000
+notify refcount held -> 00000000 2
+GetFreeSampleCount after allocate 1 -> 00000000 1
+GetFreeSampleCount after allocate 2 -> 00000000 0
+GetFreeSampleCount after allocate 3 -> 00000000 0
+after release 1: free=1 notify_release=1 thread=different
+after release 2: free=2 notify_release=2 thread=different
+UninitializeSampleAllocator with 1 outstanding -> 00000000
+after uninit: notify_release=2 prune=0
+after last release: notify_release=2 prune=0
+SetCallback(NULL) -> 00000000
+notify refcount after SetCallback(NULL) -> 00000000 1

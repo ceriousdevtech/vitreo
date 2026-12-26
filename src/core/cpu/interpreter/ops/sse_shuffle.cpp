@@ -4,11 +4,11 @@
 //
 // Integration checklist (modifications to existing files):
 //
-// 1. exec_ops.hpp — add declaration:
+// 1. exec_ops.hpp -- add declaration:
 //      [[nodiscard]] ExecResult exec_sse_shuffle(ExecContext& ctx,
 //          const DecodedInstruction& instr) noexcept;
 //
-// 2. interpreter.cpp — add cases in execute_instruction switch:
+// 2. interpreter.cpp -- add cases in execute_instruction switch:
 //      case Opcode::SHUFPS_XMM_XMMM128_IMM8: case Opcode::SHUFPD_XMM_XMMM128_IMM8:
 //      case Opcode::PSHUFD_XMM_XMMM128_IMM8: case Opcode::PSHUFLW_XMM_XMMM128_IMM8:
 //      case Opcode::PSHUFHW_XMM_XMMM128_IMM8:
@@ -20,7 +20,7 @@
 //      case Opcode::PUNPCKHDQ_XMM_XMMM128: case Opcode::PUNPCKHQDQ_XMM_XMMM128:
 //          return exec_sse_shuffle(ctx, instr);
 //
-// 3. src/CMakeLists.txt — add to vitreo_cpu_interpreter sources:
+// 3. src/CMakeLists.txt -- add to vitreo_cpu_interpreter sources:
 //      cpu/interpreter/ops/sse_shuffle.cpp
 
 #include "exec_ops.hpp"

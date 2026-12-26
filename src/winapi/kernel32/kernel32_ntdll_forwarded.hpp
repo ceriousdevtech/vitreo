@@ -15,15 +15,15 @@
 /// __misaligned_access, __chkstk, _local_unwind) and
 /// tools/oracle_probe/delayload_probe.c (ResolveDelayLoadedAPI,
 /// ResolveDelayLoadsFromDll). _local_unwind is RtlUnwind's entry with its
-/// last two arguments forced to NULL, so register_core_dlls builds it from
-/// kernel32's RtlUnwind.
+/// last two arguments forced to NULL, so add_local_unwind_export builds it
+/// from kernel32's RtlUnwind.
 
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 class Kernel32ExtManager;
-class ModuleManager;
 
 /// The exports for a guest of the given bitness: names that exist in only
 /// one kernel32 (InterlockedCompareExchange64 on x86, RtlIsEcCode and
@@ -34,4 +34,9 @@ class ModuleManager;
                                                                ModuleManager& modules,
                                                                Kernel32ExtManager& k32);
 
-}  // namespace vitreo::winapi
+/// x64 only: append `_local_unwind`, an adapter over @p k32's (last
+/// non-internal) RtlUnwind entry. Called after that entry is registered and
+/// before the KernelBase surface and the ntdll forwarders are taken.
+void add_local_unwind_export(DllExports& k32, bool guest_is_64bit);
+
+}  // namespace vitreo::winapi::kernel32

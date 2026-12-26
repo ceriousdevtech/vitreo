@@ -3,6 +3,7 @@
 /// @brief Buffer creation (ID3D11Device::CreateBuffer) and its backend
 ///        description. Split out of d3d11.cpp as verbatim code motion.
 #include "winapi/graphics/d3d11/d3d11.hpp"
+#include "winapi/graphics/d3d11/d3d11_switches.hpp"
 #include "winapi/core/guest_com.hpp"
 #include "winapi/graphics/d3d11/d3d11_buffer_ring.hpp"
 #include "winapi/graphics/d3d11/d3d11_caps_log.hpp"
@@ -42,11 +43,11 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
-graphics::BackendBufferDesc D3D11Manager::backend_buffer_desc(
+::vitreo::graphics::BackendBufferDesc D3D11Manager::backend_buffer_desc(
     const BufferDesc& desc) {
-    graphics::BackendBufferDesc backend_desc{};
+    ::vitreo::graphics::BackendBufferDesc backend_desc{};
     backend_desc.byte_width = desc.byte_width;
     backend_desc.vertex_buffer =
         (desc.bind_flags & D3D11_BIND_VERTEX_BUFFER) != 0;
@@ -72,9 +73,7 @@ namespace {
 // share, every 5 s on stderr. Prices which buffers a pool would have to cover.
 struct CreateBufferStatScope {
     static bool enabled() {
-        static const bool on =
-            std::getenv("VITREO_D3D11_CREATE_BUFFER_STATS") != nullptr;
-        return on;
+        return switches::d3d11::d3d11_create_buffer_stats.enabled();
     }
     struct Row { u64 count{0}, ns{0}, backend_ns{0}, bytes{0}; };
     static std::mutex& mutex() { static auto* m = new std::mutex(); return *m; }
@@ -132,7 +131,7 @@ struct CreateBufferStatScope {
 GuestAddr D3D11Manager::create_buffer(
     GuestAddr device_owner, const BufferDesc& desc,
     const void* initial_data,
-    std::unique_ptr<graphics::BackendBuffer> opened_backend,
+    std::unique_ptr<::vitreo::graphics::BackendBuffer> opened_backend,
     u64 opened_nonce) {
     CreateBufferStatScope stat_scope(static_cast<u32>(desc.bind_flags),
                                      static_cast<u32>(desc.usage),
@@ -163,7 +162,7 @@ GuestAddr D3D11Manager::create_buffer(
                             D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX)) != 0;
     const u64 shared_nonce =
         opened_backend ? opened_nonce : shared ? new_shared_nonce() : 0u;
-    std::unique_ptr<graphics::BackendBuffer> backend_buffer =
+    std::unique_ptr<::vitreo::graphics::BackendBuffer> backend_buffer =
         std::move(opened_backend);
     // Tiled resources (d3d11_tiled.cpp): a tile pool is memory the backend
     // allocates as its tiles are mapped, with no buffer of its own; a tiled
@@ -178,25 +177,24 @@ GuestAddr D3D11Manager::create_buffer(
         pool_state = std::make_shared<TilePool>();
         pool_state->backend = m_backend.create_tile_pool();
         if (!pool_state->backend) return 0;
-        pool_state->tiles = desc.byte_width / graphics::BACKEND_TILE_BYTES;
+        pool_state->tiles = desc.byte_width / ::vitreo::graphics::BACKEND_TILE_BYTES;
         pool_state->backend->set_size(pool_state->tiles);
     } else if (tiled) {
         tiled_state = tiled_buffer_state(desc.byte_width);
         if (!tiled_state) return 0;
     }
-    // WS6: a mappable buffer's storage is a slice of the zero-copy ring
-    // (d3d11_buffer_ring.hpp): host pages mapped into the guest that the
-    // GPU reads and writes directly, so Map hands the guest the GPU's own
-    // bytes. Its backend buffer is a window onto the slice. That is every
-    // DYNAMIC and STAGING buffer, and a DEFAULT buffer with CPU access
-    // (Learn MapOnDefaultBuffers: the mapping is the buffer's own memory;
-    // measured d3d11_capsmall_probe "mapdef"). A DEFAULT buffer with no
-    // CPU access is never mapped and keeps the plain allocation. Shared
-    // buffers keep their cross-process store; tiled ones are address space
-    // only. An opening of a shared buffer is shared too, so storage handed
-    // in here otherwise is the plain allocation CreateBuffer made with the
-    // device lock released (d3d11_device_resources.cpp); the window
-    // replaces it.
+    // A mappable buffer's storage is a slice of the zero-copy ring
+    // (d3d11_buffer_ring.hpp): host pages mapped into the guest that the GPU
+    // reads and writes directly, so Map hands the guest the GPU's own bytes.
+    // Its backend buffer is a window onto the slice. That is every DYNAMIC
+    // and STAGING buffer, and a DEFAULT buffer with CPU access (Learn
+    // MapOnDefaultBuffers: the mapping is the buffer's own memory; measured
+    // d3d11_capsmall_probe "mapdef"). A DEFAULT buffer with no CPU access is
+    // never mapped and keeps the plain allocation. Shared buffers keep their
+    // cross-process store; tiled ones are address space only. An opening of a
+    // shared buffer is shared too, so storage handed in here otherwise is the
+    // plain allocation CreateBuffer made with the device lock released
+    // (d3d11_device_resources.cpp); the window replaces it.
     const bool mappable_default =
         desc.usage == D3D11_USAGE_DEFAULT && desc.cpu_access_flags != 0;
     std::shared_ptr<D3D11RingLease> ring_lease;
@@ -210,7 +208,11 @@ GuestAddr D3D11Manager::create_buffer(
             m_buffer_ring = std::make_shared<D3D11BufferRing>(
                 m_memory, m_backend, m_is_64bit);
         }
-        switch (m_buffer_ring->lease(desc.byte_width, ring_lease)) {
+        const bool view_capable = (desc.bind_flags &
+            (D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS)) != 0;
+        const usize alignment =
+            view_capable ? m_backend.typed_buffer_offset_alignment() : 1;
+        switch (m_buffer_ring->lease(desc.byte_width, ring_lease, alignment)) {
         case D3D11BufferRing::LeaseStatus::Ok: {
             // Learn (D3D11_SUBRESOURCE_DATA): the initial contents; without
             // them the bytes start zeroed, as a new allocation's do (a
@@ -221,7 +223,7 @@ GuestAddr D3D11Manager::create_buffer(
             } else {
                 std::memset(ring_lease->host(), 0, desc.byte_width);
             }
-            graphics::BackendBufferDesc backend_desc =
+            ::vitreo::graphics::BackendBufferDesc backend_desc =
                 backend_buffer_desc(desc);
             backend_desc.window = true;
             auto window = m_backend.create_buffer(backend_desc, nullptr);
@@ -247,7 +249,7 @@ GuestAddr D3D11Manager::create_buffer(
         }
     }
     if (!backend_buffer && !tile_pool) {
-        graphics::BackendBufferDesc backend_desc = backend_buffer_desc(desc);
+        ::vitreo::graphics::BackendBufferDesc backend_desc = backend_buffer_desc(desc);
         backend_desc.tiled = tiled;
         if (shared) {
             SharedResourceDesc metadata{};
@@ -337,4 +339,4 @@ GuestAddr D3D11Manager::create_buffer(
     return address;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

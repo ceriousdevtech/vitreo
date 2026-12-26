@@ -1,0 +1,279 @@
+-- create
+created=1 style=44010844 exstyle=00000000
+-- defaults
+eventmask=00000000 options=00000840 textmode=0000002a limit=32767 autourl=0 editstyle=00000000 typo=00000000 langopt=00000182
+zoom ret=1 num=0 den=0
+dlgcode=0000008f undo=0 redo=0 modify=0 selectiontype=0 wordwrapmode=00000000
+rect=1,0,299,120 client=0,0,300,120 margins=00010001
+font=0 olecb=1
+default cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+default cf ret=ffffffff mask=ffffffff effects=44000000 height=195 offset=0 color=00000000 charset=0 pitch=00 face="Segoe UI" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+selection cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+selection cf ret=ffffffff mask=ffffffff effects=44000000 height=195 offset=0 color=00000000 charset=0 pitch=00 face="Segoe UI" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+cf1 ret=f800003f mask=f800003f height=195 face="Segoe UI"
+cfbad ret=00000000 mask=00000000
+default pf ret=d0fffdff mask=d0fffdff numbering=0 effects=0000 start=0 right=0 offset=0 align=1 tabs=0 tab0=-1 before=0 after=0 line=0 rule=0 style=-1 outline=1 shading=0/0 numstart=0 numstyle=0000 numtab=0 border=0/0/0
+-- settext
+settext ret=1
+settext len=10 "a\r\nb\r\nc\r\nd"
+settext lengths default=7 crlf=20 bytes_acp=7 chars_crlf=10 wm=10
+  gettextex default len=7 "a\rb\rc\rd"
+  gettextex crlf len=10 "a\r\nb\r\nc\r\nd"
+  lines=4 first_visible=0
+  line 0 index=0 length=1 pos=1,0 getline len=2 "a\r"
+  line 1 index=2 length=1 pos=1,17 getline len=2 "b\r"
+  line 2 index=4 length=1 pos=1,34 getline len=2 "c\r"
+  line 3 index=6 length=1 pos=1,51 getline len=2 "d\r"
+settextex ret=1
+replacesel len=10 "one X\r\ntwo"
+replacesel lengths default=9 crlf=20 bytes_acp=9 chars_crlf=10 wm=10
+  gettextex default len=9 "one X\rtwo"
+  gettextex crlf len=10 "one X\r\ntwo"
+  lines=2 first_visible=0
+  line 0 index=0 length=5 pos=1,0 getline len=6 "one X\r"
+  line 1 index=6 length=3 pos=1,17 getline len=4 "two\r"
+canundo=0 modify=-1
+-- rtf
+parent WM_NOTIFY EN_SELCHANGE chrg=0,0 type=0
+parent WM_COMMAND code=0300 id=77
+streamin flags=2 ret=117 error=0 consumed=400
+rtf len=121 "Hello bold red caf\u00e9 \u20ac\r\ncentered it\r\nmono http://example.com/x end\r\nHYPERLINK "http://friendly.example/"Friendly tail\tx\r\ny"
+rtf lengths default=117 crlf=242 bytes_acp=117 chars_crlf=121 wm=121
+  gettextex default len=117 "Hello bold red caf\u00e9 \u20ac\rcentered it\rmono http://example.com/x end\rHYPERLINK "http://friendly.example/"Friendly tail\tx\u000by"
+  gettextex crlf len=121 "Hello bold red caf\u00e9 \u20ac\r\ncentered it\r\nmono http://example.com/x end\r\nHYPERLINK "http://friendly.example/"Friendly tail\tx\r\ny"
+  lines=7 first_visible=0
+  line 0 index=0 length=21 pos=1,0 getline len=22 "Hello bold red caf\u00e9 \u20ac\r"
+  line 1 index=22 length=11 pos=111,16 getline len=12 "centered it\r"
+  line 2 index=34 length=5 pos=49,32 getline len=5 "mono "
+  line 3 index=39 length=21 pos=49,50 getline len=21 "http://example.com/x "
+  line 4 index=60 length=3 pos=49,68 getline len=4 "end\r"
+  line 5 index=64 length=51 pos=49,86 getline len=52 "HYPERLINK "http://friendly.example/"Friendly tail\tx\u000b"
+  line 6 index=116 length=1 pos=49,104 getline len=2 "y\r"
+canundo=0 modify=-1
+at 0 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+at 0 cf ret=ffffffff mask=ffffffff effects=44000000 height=200 offset=0 color=00000000 charset=0 pitch=20 face="Arial" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+at 0 pf ret=d0fffdff mask=d0fffdff numbering=0 effects=0000 start=0 right=0 offset=0 align=1 tabs=0 tab0=-1 before=0 after=0 line=0 rule=0 style=-1 outline=1 shading=0/0 numstart=0 numstyle=0000 numtab=0 border=0/0/0
+at 6 cfraw cd cd bc 02 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+at 6 cf ret=ffffffff mask=ffffffff effects=44000001 height=200 offset=0 color=00000000 charset=0 pitch=20 face="Arial" weight=52685 spacing=700 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+at 6 pf ret=d0fffdff mask=d0fffdff numbering=0 effects=0000 start=0 right=0 offset=0 align=1 tabs=0 tab0=-1 before=0 after=0 line=0 rule=0 style=-1 outline=1 shading=0/0 numstart=0 numstyle=0000 numtab=0 border=0/0/0
+at 12 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+at 12 cf ret=ffffffff mask=ffffffff effects=04000000 height=200 offset=0 color=000000ff charset=0 pitch=20 face="Arial" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+at 12 pf ret=d0fffdff mask=d0fffdff numbering=0 effects=0000 start=0 right=0 offset=0 align=1 tabs=0 tab0=-1 before=0 after=0 line=0 rule=0 style=-1 outline=1 shading=0/0 numstart=0 numstyle=0000 numtab=0 border=0/0/0
+at 17 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+at 17 cf ret=ffffffff mask=ffffffff effects=44000000 height=200 offset=0 color=00000000 charset=0 pitch=20 face="Arial" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+at 17 pf ret=d0fffdff mask=d0fffdff numbering=0 effects=0000 start=0 right=0 offset=0 align=1 tabs=0 tab0=-1 before=0 after=0 line=0 rule=0 style=-1 outline=1 shading=0/0 numstart=0 numstyle=0000 numtab=0 border=0/0/0
+at 22 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+at 22 cf ret=ffffffff mask=ffffffff effects=44000000 height=200 offset=0 color=00000000 charset=0 pitch=20 face="Arial" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+at 22 pf ret=d0fffdff mask=d0fffdff numbering=0 effects=0000 start=0 right=0 offset=0 align=3 tabs=0 tab0=-1 before=0 after=0 line=0 rule=0 style=-1 outline=1 shading=0/0 numstart=0 numstyle=0000 numtab=0 border=0/0/0
+at 27 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+at 27 cf ret=ffffffff mask=ffffffff effects=44000000 height=200 offset=0 color=00000000 charset=0 pitch=20 face="Arial" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+at 27 pf ret=d0fffdff mask=d0fffdff numbering=0 effects=0000 start=0 right=0 offset=0 align=3 tabs=0 tab0=-1 before=0 after=0 line=0 rule=0 style=-1 outline=1 shading=0/0 numstart=0 numstyle=0000 numtab=0 border=0/0/0
+at 30 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+at 30 cf ret=ffffffff mask=ffffffff effects=44000000 height=200 offset=0 color=00000000 charset=0 pitch=20 face="Arial" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+at 30 pf ret=d0fffdff mask=d0fffdff numbering=0 effects=0000 start=0 right=0 offset=0 align=3 tabs=0 tab0=-1 before=0 after=0 line=0 rule=0 style=-1 outline=1 shading=0/0 numstart=0 numstyle=0000 numtab=0 border=0/0/0
+at 40 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+at 40 cf ret=ffffffff mask=ffffffff effects=44000000 height=240 offset=0 color=00000000 charset=1 pitch=30 face="Courier New" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+at 40 pf ret=d0fffdff mask=d0fffdff numbering=0 effects=0000 start=720 right=0 offset=0 align=1 tabs=0 tab0=-1 before=0 after=0 line=0 rule=0 style=-1 outline=1 shading=0/0 numstart=0 numstyle=0000 numtab=0 border=0/0/0
+at 52 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+at 52 cf ret=ffffffff mask=ffffffff effects=44000000 height=240 offset=0 color=00000000 charset=1 pitch=30 face="Courier New" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+at 52 pf ret=d0fffdff mask=d0fffdff numbering=0 effects=0000 start=720 right=0 offset=0 align=1 tabs=0 tab0=-1 before=0 after=0 line=0 rule=0 style=-1 outline=1 shading=0/0 numstart=0 numstyle=0000 numtab=0 border=0/0/0
+at 58 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+at 58 cf ret=ffffffff mask=ffffffff effects=44000000 height=240 offset=0 color=00000000 charset=1 pitch=30 face="Courier New" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+at 58 pf ret=d0fffdff mask=d0fffdff numbering=0 effects=0000 start=720 right=0 offset=0 align=1 tabs=0 tab0=-1 before=0 after=0 line=0 rule=0 style=-1 outline=1 shading=0/0 numstart=0 numstyle=0000 numtab=0 border=0/0/0
+at 75 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+at 75 cf ret=fffffeff mask=fffffeff effects=44800020 height=240 offset=0 color=00000000 charset=1 pitch=30 face="Courier New" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+at 75 pf ret=d0fffdff mask=d0fffdff numbering=0 effects=0000 start=720 right=0 offset=0 align=1 tabs=0 tab0=-1 before=0 after=0 line=0 rule=0 style=-1 outline=1 shading=0/0 numstart=0 numstyle=0000 numtab=0 border=0/0/0
+at 80 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+at 80 cf ret=fffffeff mask=fffffeff effects=44800020 height=240 offset=0 color=00000000 charset=1 pitch=30 face="Courier New" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+at 80 pf ret=d0fffdff mask=d0fffdff numbering=0 effects=0000 start=720 right=0 offset=0 align=1 tabs=0 tab0=-1 before=0 after=0 line=0 rule=0 style=-1 outline=1 shading=0/0 numstart=0 numstyle=0000 numtab=0 border=0/0/0
+at 86 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+at 86 cf ret=fffffeff mask=fffffeff effects=44800020 height=240 offset=0 color=00000000 charset=1 pitch=30 face="Courier New" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+at 86 pf ret=d0fffdff mask=d0fffdff numbering=0 effects=0000 start=720 right=0 offset=0 align=1 tabs=0 tab0=-1 before=0 after=0 line=0 rule=0 style=-1 outline=1 shading=0/0 numstart=0 numstyle=0000 numtab=0 border=0/0/0
+parent WM_NOTIFY EN_SELCHANGE chrg=0,118 type=5
+all cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+all cf ret=17bffedc mask=17bffedc effects=44000000 height=200 offset=0 color=00000000 charset=0 pitch=20 face="Arial" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+sel all = 0,118
+streamout flags=2 ret=504 error=0 calls=1 len=504 "{\rtf1\ansi\ansicpg1252\deff0\nouicompat{\fonttbl{\f0\fswiss\fcharset0 Arial;}{\f1\fmodern Courier New;}}\r\n{\colortbl ;\red255\green0\blue0;\red0\green0\blue255;}\r\n{\*\generator Riched20 10.0.26100}\viewkind4\uc1 \r\n\pard\f0\fs20\lang1033 Hello \b bold\b0  \cf1 red\cf0  caf\'e9 \'80\par\r\n\r\n\pard\qc centered \i it\i0\par\r\n\r\n\pard\li720\f1\fs24 mono http://example.com/x end\par\r\n{{\field{\*\fldinst{HYPERLINK "http://friendly.example/"}}{\fldrslt{\ul\cf2 Friendly}}}}\f0\fs20  tail\tab x\line y\par\r\n}\r\n\x00"
+streamout flags=1 ret=85 error=0 calls=1 len=85 "Hello bold red caf\xe9 \x80\r\ncentered it\r\nmono http://example.com/x end\r\nFriendly tail\x09x\r\ny"
+streamout flags=11 ret=170 error=0 calls=1 len=85 "Hello bold red caf\u00e9 \u20ac\r\ncentered it\r\nmono http://example.com/x end\r\nFriendly tail\tx\r\ny"
+streamout flags=8002 ret=504 error=0 calls=1 len=504 "{\rtf1\ansi\ansicpg1252\deff0\nouicompat{\fonttbl{\f0\fswiss\fcharset0 Arial;}{\f1\fmodern Courier New;}}\r\n{\colortbl ;\red255\green0\blue0;\red0\green0\blue255;}\r\n{\*\generator Riched20 10.0.26100}\viewkind4\uc1 \r\n\pard\f0\fs20\lang1033 Hello \b bold\b0  \cf1 red\cf0  caf\'e9 \'80\par\r\n\r\n\pard\qc centered \i it\i0\par\r\n\r\n\pard\li720\f1\fs24 mono http://example.com/x end\par\r\n{{\field{\*\fldinst{HYPERLINK "http://friendly.example/"}}{\fldrslt{\ul\cf2 Friendly}}}}\f0\fs20  tail\tab x\line y\par\r\n}\r\n\x00"
+-- chunked
+parent WM_NOTIFY EN_SELCHANGE chrg=0,0 type=0
+parent WM_COMMAND code=0300 id=77
+streamin flags=2 ret=117 error=0 consumed=400
+parent WM_COMMAND code=0300 id=77
+streamin flags=1 ret=13 error=0 consumed=13
+plain len=13 "plain\r\ntext\r\n"
+plain lengths default=11 crlf=26 bytes_acp=11 chars_crlf=13 wm=13
+  gettextex default len=11 "plain\rtext\r"
+  gettextex crlf len=13 "plain\r\ntext\r\n"
+  lines=3 first_visible=0
+  line 0 index=0 length=5 pos=1,0 getline len=6 "plain\r"
+  line 1 index=6 length=4 pos=1,17 getline len=5 "text\r"
+  line 2 index=11 length=0 pos=1,34 getline len=1 "\r"
+parent WM_NOTIFY EN_SELCHANGE chrg=5,5 type=0
+parent WM_COMMAND code=0300 id=77
+streamin flags=8001 ret=5 error=0 consumed=5
+plainsel len=18 " moreplain\r\ntext\r\n"
+plainsel lengths default=16 crlf=36 bytes_acp=16 chars_crlf=18 wm=18
+  gettextex default len=16 " moreplain\rtext\r"
+  gettextex crlf len=18 " moreplain\r\ntext\r\n"
+  lines=3 first_visible=0
+  line 0 index=0 length=10 pos=1,0 getline len=11 " moreplain\r"
+  line 1 index=11 length=4 pos=1,17 getline len=5 "text\r"
+  line 2 index=16 length=0 pos=1,34 getline len=1 "\r"
+parent WM_NOTIFY EN_SELCHANGE chrg=15,15 type=0
+parent WM_COMMAND code=0300 id=77
+streamin flags=8002 ret=10 error=0 consumed=24
+rtfsel len=28 " moreinserted Bplain\r\ntext\r\n"
+rtfsel lengths default=26 crlf=56 bytes_acp=26 chars_crlf=28 wm=28
+  gettextex default len=26 " moreinserted Bplain\rtext\r"
+  gettextex crlf len=28 " moreinserted Bplain\r\ntext\r\n"
+  lines=3 first_visible=0
+  line 0 index=0 length=20 pos=1,0 getline len=21 " moreinserted Bplain\r"
+  line 1 index=21 length=4 pos=1,17 getline len=5 "text\r"
+  line 2 index=26 length=0 pos=1,34 getline len=1 "\r"
+parent WM_NOTIFY EN_SELCHANGE chrg=0,0 type=0
+parent WM_COMMAND code=0300 id=77
+streamin flags=2 ret=0 error=4294967280 consumed=14
+notrtf len=0 ""
+notrtf lengths default=0 crlf=0 bytes_acp=0 chars_crlf=0 wm=0
+  gettextex default len=0 ""
+  gettextex crlf len=0 ""
+  lines=1 first_visible=0
+  line 0 index=0 length=0 pos=1,0 getline len=1 "\r"
+-- urls
+autourl ret=0 get=0
+autourl bad ret=80070057
+autourl one ret=0 get=1
+parent WM_COMMAND code=0300 id=77
+streamin flags=2 ret=117 error=0 consumed=400
+url at 40 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+url at 40 cf ret=ffffffff mask=ffffffff effects=44000020 height=240 offset=0 color=00000000 charset=1 pitch=30 face="Courier New" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+url at 44 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+url at 44 cf ret=ffffffff mask=ffffffff effects=44000020 height=240 offset=0 color=00000000 charset=1 pitch=30 face="Courier New" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+url at 48 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+url at 48 cf ret=ffffffff mask=ffffffff effects=44000020 height=240 offset=0 color=00000000 charset=1 pitch=30 face="Courier New" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+url at 52 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+url at 52 cf ret=ffffffff mask=ffffffff effects=44000020 height=240 offset=0 color=00000000 charset=1 pitch=30 face="Courier New" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+url at 56 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+url at 56 cf ret=ffffffff mask=ffffffff effects=44000020 height=240 offset=0 color=00000000 charset=1 pitch=30 face="Courier New" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+url at 60 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+url at 60 cf ret=ffffffff mask=ffffffff effects=44000000 height=240 offset=0 color=00000000 charset=1 pitch=30 face="Courier New" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+url at 64 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+url at 64 cf ret=fffffeff mask=fffffeff effects=44800020 height=240 offset=0 color=00000000 charset=1 pitch=30 face="Courier New" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+url at 68 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+url at 68 cf ret=fffffeff mask=fffffeff effects=44800020 height=240 offset=0 color=00000000 charset=1 pitch=30 face="Courier New" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+url at 72 cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+url at 72 cf ret=fffffeff mask=fffffeff effects=44800020 height=240 offset=0 color=00000000 charset=1 pitch=30 face="Courier New" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+url pos=159,50 charfrompos=50
+send mousemove
+ret=0
+send setcursor
+ret=1
+send lbuttondown
+parent WM_COMMAND code=0100 id=77
+parent WM_NOTIFY EN_LINK id=77 msg=0201 wp=1 lp=3500a1 chrg=39,59
+parent WM_NOTIFY EN_SELCHANGE chrg=50,50 type=0
+ret=0
+send lbuttonup
+parent WM_NOTIFY EN_LINK id=77 msg=0202 wp=0 lp=3500a1 chrg=39,59
+ret=0
+send rbuttondown
+parent WM_NOTIFY EN_LINK id=77 msg=0204 wp=2 lp=3500a1 chrg=39,59
+ret=0
+send lbuttondblclk
+parent WM_NOTIFY EN_LINK id=77 msg=0203 wp=1 lp=3500a1 chrg=39,59
+parent WM_NOTIFY EN_SELCHANGE chrg=39,59 type=5
+ret=0
+send keydown
+parent WM_NOTIFY EN_SELCHANGE chrg=59,59 type=0
+ret=0
+sel after = 59,59
+-- scroll
+parent WM_NOTIFY EN_SELCHANGE chrg=0,0 type=0
+parent WM_COMMAND code=0300 id=77
+streamin flags=2 ret=309 error=0 consumed=478
+vscroll min=0 max=640 page=120 pos=0 style_vs=1
+parent WM_COMMAND code=0602 id=77
+linescroll ret=1
+after linescroll first=3 scrollpos=0,48 pos=48
+parent WM_COMMAND code=0602 id=77
+scroll pagedown ret=00010007
+after pagedown first=10 scrollpos=0,160
+parent WM_COMMAND code=0602 id=77
+setscrollpos ret=1
+after setscrollpos first=3 scrollpos=0,50
+parent WM_COMMAND code=0602 id=77
+vscroll msg ret=0
+after vscroll first=4 scrollpos=0,64
+wheel ret=1
+after wheel first=4 scrollpos=0,64
+-- find
+find down ret=14 found=14,20
+find up ret=190 found=190,196
+find whole ret=14 found=14,20
+find case ret=-1
+wordbreak right ret=5 left=6 class=00000032 isdelim=1
+textrange len=7 "ne 0\rli"
+parent WM_COMMAND code=0602 id=77
+parent WM_NOTIFY EN_SELCHANGE chrg=5,12 type=5
+seltext len=7 "0\rline "
+exlinefromchar=4 linefromchar=0 lineindex-1=0 linelength-1=6
+-- misc
+setbkgnd_rgb=00ffffff
+setbkgnd_sys=00030201
+setbkgnd_sys_again=00ffffff
+style_before_readonly=54210844
+setreadonly_false=00000001
+style_after_readonly_false=54210044
+options_after_readonly_false=00000040
+setoptions_or_readonly=00000840
+style_after_setoptions=44210844
+setoptions_xor_selbar=01000840
+setoptions_set=00000840
+setoptions_bad_op=00000840
+exlimittext_10=00000000
+limit_after_10=0000000a
+limittext_0=00000000
+limit_after_0=00010000
+exlimittext_0=00000000
+limit_after_ex0=00010000
+settextmode_nonempty=8000ffff
+setzoom_3_2=00000001
+getzoom=00000001
+zoom num=3 den=2
+setzoom_65_1=00000000
+setzoom_0_0=00000001
+settargetdevice_1=00000001
+seteditstyle=00000000
+geteditstyle=00000000
+undolimit_5=00000005
+hideselection=00000000
+canpaste=00000000
+charfrompos_neg=00000000
+seteventmask_prev=04080007
+geteventmask=04000000
+getoleinterface_null=00000001
+setfontsize_2=00000001
+getredoname=00000000
+getundoname=00000000
+stopgrouptyping=00000000
+emptyundobuffer=00000000
+setmodify=00000000
+getmodify=ffffffff
+getthumb=00000000
+selectiontype_now=00000005
+setsel_all=00000136
+selectiontype_all=00000005
+getsel_ret=01360000
+exsetsel_ret=00000003
+getsel_after_reverse=00030001
+wm_getdlgcode_readonly=0000008f
+-- superclass
+getclassinfo ok=49633
+super created=1 text len=9 "init text"
+super cfraw cd cd 90 01 00 00 00 00 00 00 09 04 00 00 00 00 00 00 00 00 00 00 01 00 00 00
+super cf ret=ffffffff mask=ffffffff effects=44000000 height=195 offset=0 color=00000000 charset=0 pitch=00 face="Segoe UI" weight=52685 spacing=400 back=00000000 lcid=00000409 reserved=00000000 style=0 kerning=0 ul=1 anim=0 rev=0
+parent WM_COMMAND code=0200 id=77
+done

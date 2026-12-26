@@ -1,16 +1,27 @@
-/// @file file.cpp
-/// @brief CreateFileW / CreateFileA / ReadFile / WriteFile implementation (WIN32-010/011)
+/// @file file_thunks_and_pipes.cpp
+/// @brief Export thunks for CreateFile, ReadFile / WriteFile and anonymous pipes.
+///
+/// Win32 argument marshaling for CreateFileA/W, CreateFile2, ReOpenFile,
+/// ReadFile(Ex), WriteFile(Ex), CreatePipe and PeekNamedPipe, and
+/// make_file_exports, which registers them. The file and pipe thunks share
+/// file-local helpers, which is why they are one translation unit.
 
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/filesystem/file_pipe_internal.hpp"
-#include "winapi/kernel32/filesystem/file_thunks_internal.hpp"
+#include "winapi/system/ntdll/io/compat_capture.hpp"
+#include "winapi/advapi32/security/file_security.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/kernel32/kernel32_switches.hpp"
+#include "core/base/profile_switches.hpp"
+#include "winapi/system/ntdll/io/file_pipe_internal.hpp"
+#include "winapi/kernel32/filesystem/file_exports.hpp"
 #include "winapi/kernel32/filesystem/file_profile_internal.hpp"
+#include "winapi/kernel32/filesystem/volume_names.hpp"
 #include "winapi/kernel32/console/console.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/filesystem/filepos.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/kernel32/system/virtual_firmware.hpp"
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/core/export_table.hpp"
 
 #include "capsule/vfs/filesystem.hpp"
 #include "capsule/vfs/path_encoding.hpp"
@@ -37,12 +48,7 @@
 #include <sys/file.h>
 #include <unistd.h>
 
-/// @file file_thunks_and_pipes.cpp
-/// @brief Thunk Implementations + Pipes
-///
-/// Combined closed cut from file.cpp (Thunks+Pipes share impl_*).
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 /// Reads SECURITY_ATTRIBUTES::bInheritHandle. Defined with the pipe helpers
 /// below; declared here because the CreateFile thunks need it as well.
@@ -103,8 +109,16 @@ static void create_file_core(Marshaler& m, FileManager& fm, bool wide,
         return;
     }
     // *A names are CP_ACP (Learn: Naming Files), never guessed as UTF-8.
-    const std::string path = wide ? path_res.value()
-                                  : capsule::ansi_to_utf8(path_res.value());
+    std::string path = wide ? path_res.value() : capsule::ansi_to_utf8(path_res.value());
+    u32 volume_error = 0;
+    if (auto drive_path = device_path_for_volume_guid(fm.vfs(), path, volume_error)) {
+        if (drive_path->empty()) {
+            set_last_error(volume_error);
+            m.set_return(guest_file_handle(m, INVALID_HANDLE));
+            return;
+        }
+        path = std::move(*drive_path);
+    }
     // lpSecurityAttributes carries bInheritHandle, which decides whether this
     // handle survives into a child created with bInheritHandles=TRUE. Dropping
     // it leaves the handle silently non-inheritable, and a caller that hands
@@ -112,6 +126,28 @@ static void create_file_core(Marshaler& m, FileManager& fm, bool wide,
     // then finds nothing open there.
     const bool inheritable = read_bool_from_security_attributes(
         m, security_attributes);
+    // lpSecurityDescriptor: the descriptor a NEW file receives (an existing
+    // one keeps its own: file_security_probe sa_dacl_after_overwrite). An
+    // owner the token may not assign fails before anything is created.
+    named_sd::Parts supplied_sd;
+    bool has_sd = false;
+    if (const u32 e = file_security::capture_security_attributes(
+            m, security_attributes, supplied_sd, has_sd);
+        e != error_codes::ERROR_SUCCESS) {
+        set_last_error(e);
+        m.set_return(guest_file_handle(m, INVALID_HANDLE));
+        return;
+    }
+    bool existed_before = false;
+    if (has_sd) {
+        if (const u32 e = file_security::precheck_create(fm.security_stubs(), supplied_sd);
+            e != error_codes::ERROR_SUCCESS) {
+            set_last_error(e);
+            m.set_return(guest_file_handle(m, INVALID_HANDLE));
+            return;
+        }
+        existed_before = fm.vfs().stat(path).is_ok();
+    }
 
     auto __t0 = file_profile_wanted() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     Handle h = fm.create_file(path, access, share_mode, disposition, flags);
@@ -131,6 +167,12 @@ static void create_file_core(Marshaler& m, FileManager& fm, bool wide,
          disposition == OPEN_ALWAYS)) {
         fm.apply_template_attributes(h, template_file);
     }
+    if (has_sd && !existed_before && h != INVALID_HANDLE && h != NULL_HANDLE) {
+        const u32 saved = get_last_error();
+        (void)file_security::assign_created(fm.security_stubs(), fm.vfs(), path,
+                                            /*is_directory=*/false, supplied_sd);
+        set_last_error(saved);
+    }
     if (inheritable && h != INVALID_HANDLE && h != NULL_HANDLE) {
         (void)fm.handle_table().set_flags(h, HandleFlags::Inherit,
                                           HandleFlags::Inherit);
@@ -138,7 +180,12 @@ static void create_file_core(Marshaler& m, FileManager& fm, bool wide,
     VITREO_TRACE("[file] CreateFile%c(\"%s\", access=0x%x, disp=%u) -> 0x%x%s\n",
                  wide ? 'W' : 'A', path.c_str(), access, disposition,
                  static_cast<unsigned>(h), inheritable ? " [inheritable]" : "");
-    static const bool log_io_c = std::getenv("VITREO_LOG_FILEIO") != nullptr;
+    if (capture::opens_enabled()) {
+        capture::record_open(wide ? "CreateFileW" : "CreateFileA", path, access,
+                             share_mode, disposition, flags, h,
+                             get_last_error(), m.guest_return_address());
+    }
+    const bool log_io_c = switches::kernel32::log_fileio.enabled();
     if (log_io_c) {
         std::fprintf(stderr, "[fileio] ret=0x%llx CreateFile(\"%s\") -> 0x%x\n",
                      static_cast<unsigned long long>(m.guest_return_address()),
@@ -180,7 +227,7 @@ void impl_WriteFile(Marshaler& m, FileManager& fm) {
     }
     // Windows 11 (files_core_probe WriteFile_null_bytes_null_ov): a NULL
     // lpNumberOfBytesWritten with NULL OVERLAPPED succeeds and leaves last
-    // error untouched — the out-count write is skipped. Learn's "may be NULL
+    // error untouched -- the out-count write is skipped. Learn's "may be NULL
     // only when overlapped" is not enforced as a failure on current Windows.
     u32 actual = 0;
     auto __t0 = file_profile_wanted() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
@@ -285,8 +332,8 @@ void impl_WriteFile(Marshaler& m, FileManager& fm) {
     // Per-WriteFile TRACE is gated on VITREO_FILE_TRACE. A copy phase can
     // issue tens of thousands of ~32 KB writes; logging each one under
     // plain VITREO_TRACE dominates wall time.
-    static const bool dump_all_writes = std::getenv("VITREO_WRITE_DUMP") != nullptr;
-    static const bool file_trace = std::getenv("VITREO_FILE_TRACE") != nullptr;
+    const bool dump_all_writes = switches::kernel32::write_dump.enabled();
+    const bool file_trace = switches::kernel32::file_trace.enabled();
     if (dump_all_writes) {
         char preview[256] = {};
         u32 show = bytes_to_write < 250 ? bytes_to_write : 250;
@@ -318,7 +365,7 @@ void impl_WriteFile(Marshaler& m, FileManager& fm) {
 void impl_ReadFile(Marshaler& m, FileManager& fm) {
     // The clock stamp for the VITREO_IO_STATS latency summary is only taken
     // when the knob is set; the profiling __t0 below has its own gate.
-    static const bool io_stats = std::getenv("VITREO_IO_STATS") != nullptr;
+    static const bool io_stats = switches::profile::io_stats.enabled();
     const auto io_t0 = io_stats ? std::chrono::steady_clock::now()
                                 : std::chrono::steady_clock::time_point{};
     Handle handle        = static_cast<Handle>(m.arg(0));  // RCX
@@ -328,7 +375,7 @@ void impl_ReadFile(Marshaler& m, FileManager& fm) {
     GuestAddr overlapped = m.arg_ptr(4);
     // Windows 11 (files_core_probe ReadFile_null_bytes_null_ov): a NULL
     // lpNumberOfBytesRead with NULL OVERLAPPED succeeds and leaves last error
-    // untouched — the out-count write is skipped (write_file/read_file already
+    // untouched -- the out-count write is skipped (write_file/read_file already
     // tolerate bytes_*_addr == 0). Learn's "may be NULL only when overlapped"
     // is not enforced as a failure on current Windows.
     u32 actual = 0;
@@ -482,9 +529,9 @@ void impl_ReadFile(Marshaler& m, FileManager& fm) {
         }
     }
 
-    static const bool log_io = std::getenv("VITREO_LOG_FILEIO") != nullptr;
+    const bool log_io = switches::kernel32::log_fileio.enabled();
     if (log_io) {
-        // Position AFTER the read. A streaming loop that re-reads the same
+        // Position after the read. A streaming loop that re-reads the same
         // chunk forever and one that is merely slow look identical from the
         // request size alone; the file pointer separates them.
         // Seeking 0 from FILE_CURRENT is the standard position query.
@@ -754,13 +801,82 @@ static void impl_PeekNamedPipe(Marshaler& m, FileManager& fm) {
         m.set_return(0);
         return;
     }
+    // Peeking reads: an end without read access (an anonymous pipe's write
+    // end) is FALSE / ERROR_ACCESS_DENIED (pipe_zero_write_probe).
+    if (!ep->readable) {
+        set_last_error(error_codes::ERROR_ACCESS_DENIED);
+        m.set_return(0);
+        return;
+    }
     // Cross-process / anonymous UnixPipe: FIONREAD + MSG_PEEK. Learn +
     // process_contract_probe.expected: drained+closed → FALSE/ERROR_BROKEN_PIPE
     // with out-params unchanged; with a buffer, copy without consuming.
+    if (auto io = pipe_io(ep); io && ep->pipe_type == PipeDataMode::Message) {
+        // A message-type named pipe (pipe_client_death_probe peek /
+        // peek_buf3 / peek_buf16): lpTotalBytesAvail counts message bytes,
+        // not the transport's length frames; the copy stops at the end of
+        // the current message; lpBytesLeftThisMessage is what of that
+        // message the copy did not reach (all of it without a buffer).
+        std::lock_guard<std::mutex> read_lock(ep->read_io_mutex);
+        const isize a = io->peek_available();
+        const usize held = ep->pending_message_loaded
+            ? ep->pending_message.size() - ep->pending_message_offset : 0u;
+        if (a < 0 && held == 0) {
+            set_last_error(error_codes::ERROR_BROKEN_PIPE);
+            m.set_return(0);
+            return;
+        }
+        std::vector<u8> raw(a > 0 ? static_cast<usize>(a) : 0u);
+        if (!raw.empty()) {
+            const isize got = io->peek_read(raw.data(), raw.size());
+            raw.resize(got > 0 ? static_cast<usize>(got) : 0u);
+        }
+        // The current message's bytes, then every framed message after it.
+        std::vector<u8> current;
+        usize current_size = 0;
+        usize total = held;
+        usize at = 0;
+        if (held != 0) {
+            current.assign(ep->pending_message.begin() + static_cast<std::ptrdiff_t>(ep->pending_message_offset),
+                           ep->pending_message.end());
+            current_size = held;
+        }
+        bool first = held == 0;
+        while (at + 4 <= raw.size()) {
+            const u32 size = static_cast<u32>(raw[at]) | (static_cast<u32>(raw[at + 1]) << 8) |
+                             (static_cast<u32>(raw[at + 2]) << 16) | (static_cast<u32>(raw[at + 3]) << 24);
+            const usize present = std::min<usize>(size, raw.size() - at - 4);
+            if (first) {
+                current.assign(raw.begin() + static_cast<std::ptrdiff_t>(at + 4),
+                               raw.begin() + static_cast<std::ptrdiff_t>(at + 4 + present));
+                current_size = size;
+                first = false;
+            }
+            total += present;
+            at += 4 + present;
+            if (present < size) break;
+        }
+        u32 bytes_read = 0;
+        if (buf != 0 && buf_size > 0 && !current.empty()) {
+            bytes_read = static_cast<u32>(std::min<usize>(buf_size, current.size()));
+            if (fm.guest_memory()->write_bytes(buf, current.data(), bytes_read).is_err()) {
+                set_last_error(error_codes::ERROR_NOACCESS);
+                m.set_return(0);
+                return;
+            }
+        }
+        if (bytes_read_ptr != 0) (void)fm.guest_memory()->write_u32(bytes_read_ptr, bytes_read);
+        if (total_avail_ptr != 0) (void)fm.guest_memory()->write_u32(total_avail_ptr, static_cast<u32>(total));
+        if (left_ptr != 0) {
+            (void)fm.guest_memory()->write_u32(left_ptr, static_cast<u32>(current_size - bytes_read));
+        }
+        m.set_return(1);
+        return;
+    }
     if (auto io = pipe_io(ep)) {
         const isize a = io->peek_available();
         if (a < 0) {
-            // Do not touch *lpBytesRead / *lpTotalBytesAvail / *lpLeft —
+            // Do not touch *lpBytesRead / *lpTotalBytesAvail / *lpLeft --
             // Windows leaves them as the caller set them (probe: 0x77).
             set_last_error(error_codes::ERROR_BROKEN_PIPE);
             m.set_return(0);
@@ -792,7 +908,7 @@ static void impl_PeekNamedPipe(Marshaler& m, FileManager& fm) {
         if (left_ptr != 0) {
             // Measured on Windows 11 x64 (peek_left.exe): for anonymous
             // CreatePipe peeks, lpBytesLeftThisMessage is 0 with a null
-            // buffer, and (DWORD)(-(LONG)bytes_read) when a buffer is used —
+            // buffer, and (DWORD)(-(LONG)bytes_read) when a buffer is used --
             // not the message-remaining value Learn describes for named
             // message-mode pipes (process_contract_probe.expected left=fffffffc).
             const u32 left = (buf != 0 && buf_size > 0)
@@ -804,7 +920,15 @@ static void impl_PeekNamedPipe(Marshaler& m, FileManager& fm) {
         return;
     }
     if (!ep->state || !ep->readable) {
-        set_last_error(error_codes::ERROR_INVALID_HANDLE);
+        // A server instance with no client, listening or after
+        // DisconnectNamedPipe (pipe_client_death_probe peek_listening /
+        // peek_after_disconnect): ERROR_BAD_PIPE.
+        bool server = false;
+        {
+            std::lock_guard<std::mutex> lock(ep->mutex);
+            server = ep->sock && ep->sock->is_server() && !ep->closed;
+        }
+        set_last_error(server ? error_codes::ERROR_BAD_PIPE : error_codes::ERROR_INVALID_HANDLE);
         m.set_return(0);
         return;
     }
@@ -840,203 +964,139 @@ static void impl_PeekNamedPipe(Marshaler& m, FileManager& fm) {
 // make_file_exports
 // =============================================================================
 
-DllExports make_file_exports(FileManager& fm) {
-    DllExports exports;
-    exports.entries.reserve(11);
+// CreateFile2 (5 args, stdcall_bytes=20)
+// HANDLE CreateFile2(LPCWSTR lpFileName, DWORD dwDesiredAccess,
+//                    DWORD dwShareMode, DWORD dwCreationDisposition,
+//                    LPCREATEFILE2_EXTENDED_PARAMETERS pCreateExParams)
+//
+// Learn (CreateFile2): the modern spelling of CreateFileW. The flags and
+// attributes that CreateFileW takes as its sixth parameter move into the
+// optional extended-parameters struct
+// { DWORD dwSize; DWORD dwFileAttributes; DWORD dwFileFlags;
+//   DWORD dwSecurityQosFlags; LPSECURITY_ATTRIBUTES lpSecurityAttributes;
+//   HANDLE hTemplateFile; }, and the disposition moves ahead of them.
+static void kernel32_CreateFile2(Marshaler& m, FileManager& fm) {
+    const GuestAddr name = m.arg_ptr(0);
+    const u32 access = static_cast<u32>(m.arg(1));
+    const u32 share = static_cast<u32>(m.arg(2));
+    const u32 disposition = static_cast<u32>(m.arg(3));
+    const GuestAddr ex_params = m.arg_ptr(4);
 
-    // CreateFileA
-    exports.entries.push_back(ExportEntry{
-        "CreateFileA", 0,
-        [&fm](Marshaler& m) { impl_CreateFileA(m, fm); },
-        28
-    });
+    u32 attributes = 0;
+    u32 flags = 0;
+    GuestAddr security = 0;
+    u32 template_file = 0;
+    if (ex_params != 0) {
+        const bool is64 = m.cpu_is_64bit();
+        attributes = m.read_u32(ex_params + 4).value_or(0);
+        flags = m.read_u32(ex_params + 8).value_or(0);
+        // dwSecurityQosFlags at +12 folds into the flags word on
+        // CreateFileW, which is where the SECURITY_* bits already live.
+        flags |= m.read_u32(ex_params + 12).value_or(0);
+        const GuestAddr sec_off = ex_params + 16;
+        security = is64 ? static_cast<GuestAddr>(
+                              m.read_u64(sec_off).value_or(0))
+                        : static_cast<GuestAddr>(
+                              m.read_u32(sec_off).value_or(0));
+        const GuestAddr tmpl_off = sec_off + (is64 ? 8 : 4);
+        template_file = is64
+            ? static_cast<u32>(m.read_u64(tmpl_off).value_or(0))
+            : m.read_u32(tmpl_off).value_or(0);
+    }
+    // Same body as CreateFileW, called with this spelling's operands.
+    create_file_core(m, fm, /*wide=*/true, name, access, share, security,
+                     disposition, attributes | flags,
+                     static_cast<Handle>(template_file));
+}
 
-    // CreateFileW
-    exports.entries.push_back(ExportEntry{
-        "CreateFileW", 0,
-        [&fm](Marshaler& m) { impl_CreateFileW(m, fm); },
-        28
-    });
+// GetFileSize: impl_GetFileSize with its default (no NtdllExtManager).
+static void kernel32_GetFileSize(Marshaler& m, FileManager& fm) {
+    impl_GetFileSize(m, fm);
+}
 
-    // CreateFile2 (5 args, stdcall_bytes=20)
-    // HANDLE CreateFile2(LPCWSTR lpFileName, DWORD dwDesiredAccess,
-    //                    DWORD dwShareMode, DWORD dwCreationDisposition,
-    //                    LPCREATEFILE2_EXTENDED_PARAMETERS pCreateExParams)
-    //
-    // Learn (CreateFile2): the modern spelling of CreateFileW. The flags and
-    // attributes that CreateFileW takes as its sixth parameter move into the
-    // optional extended-parameters struct
-    // { DWORD dwSize; DWORD dwFileAttributes; DWORD dwFileFlags;
-    //   DWORD dwSecurityQosFlags; LPSECURITY_ATTRIBUTES lpSecurityAttributes;
-    //   HANDLE hTemplateFile; }, and the disposition moves ahead of them.
-    exports.entries.push_back(ExportEntry{
-        "CreateFile2", 0,
-        [&fm](Marshaler& m) {
-            const GuestAddr name = m.arg_ptr(0);
-            const u32 access = static_cast<u32>(m.arg(1));
-            const u32 share = static_cast<u32>(m.arg(2));
-            const u32 disposition = static_cast<u32>(m.arg(3));
-            const GuestAddr ex_params = m.arg_ptr(4);
+// GetFileType (1 arg, stdcall_bytes=4)
+static void kernel32_GetFileType(Marshaler& m, FileManager& fm) {
+    if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
+    Handle h = static_cast<Handle>(m.arg(0));
+    const u32 result = fm.file_type(h);
+    if (result == 0 && fm.handle_table().get_type(h)!=HandleType::HidDevice) {
+        // Windows reports FILE_TYPE_UNKNOWN with
+        // ERROR_INVALID_HANDLE for a handle it does not recognize.
+        set_last_error(error_codes::ERROR_INVALID_HANDLE);
+        ipc::ipc_log("GetFileType h=0x%x -> FILE_TYPE_UNKNOWN "
+                     "(unrecognized handle)",
+                     static_cast<unsigned>(h));
+        m.set_return(0); // FILE_TYPE_UNKNOWN
+        return;
+    }
+    ipc::ipc_log("GetFileType h=0x%x -> %u",
+                 static_cast<unsigned>(h),
+                 static_cast<unsigned>(result));
+    m.set_return(result);
+}
 
-            u32 attributes = 0;
-            u32 flags = 0;
-            GuestAddr security = 0;
-            u32 template_file = 0;
-            if (ex_params != 0) {
-                const bool is64 = m.cpu_is_64bit();
-                attributes = m.read_u32(ex_params + 4).value_or(0);
-                flags = m.read_u32(ex_params + 8).value_or(0);
-                // dwSecurityQosFlags at +12 folds into the flags word on
-                // CreateFileW, which is where the SECURITY_* bits already live.
-                flags |= m.read_u32(ex_params + 12).value_or(0);
-                const GuestAddr sec_off = ex_params + 16;
-                security = is64 ? static_cast<GuestAddr>(
-                                      m.read_u64(sec_off).value_or(0))
-                                : static_cast<GuestAddr>(
-                                      m.read_u32(sec_off).value_or(0));
-                const GuestAddr tmpl_off = sec_off + (is64 ? 8 : 4);
-                template_file = is64
-                    ? static_cast<u32>(m.read_u64(tmpl_off).value_or(0))
-                    : m.read_u32(tmpl_off).value_or(0);
-            }
-            // Same body as CreateFileW, called with this spelling's operands.
-            create_file_core(m, fm, /*wide=*/true, name, access, share, security,
-                             disposition, attributes | flags,
-                             static_cast<Handle>(template_file));
-        },
-        20  // five parameters: 16 left every x86 caller's ESP off by 4
-    });
+// BOOL SetFileValidData(HANDLE, LONGLONG)
+//
+// This API exposes uninitialized disk contents and Windows requires the
+// caller to hold SE_MANAGE_VOLUME_NAME. Vitreo does not grant that
+// privilege, and zero-filling would not satisfy the API contract.
+static void kernel32_SetFileValidData(Marshaler& m, FileManager& fm) {
+    const Handle handle = static_cast<Handle>(m.arg(0));
+    if (fm.handle_table().get_type(handle) != HandleType::File ||
+        fm.vfs_handle_for(handle) == capsule::INVALID_FILE_HANDLE) {
+        set_last_error(error_codes::ERROR_INVALID_HANDLE);
+        m.set_return(0);
+        return;
+    }
+    set_last_error(1314u); // ERROR_PRIVILEGE_NOT_HELD
+    VITREO_TRACE("[file] SetFileValidData(0x%x, %llu) -> FALSE"
+                 " (ERROR_PRIVILEGE_NOT_HELD)\n",
+                 static_cast<unsigned>(handle),
+                 static_cast<unsigned long long>(m.arg(1)));
+    m.set_return(0);
+}
 
+namespace {
+
+constexpr ExportRow<FileManager> kFileExports[] = {
+    row<FileManager, impl_CreateFileA>("CreateFileA", 0, 28),
+    row<FileManager, impl_CreateFileW>("CreateFileW", 0, 28),
+    // five parameters: 16 left every x86 caller's ESP off by 4
+    row<FileManager, kernel32_CreateFile2>("CreateFile2", 0, 20),
     // CreateFileTransactedW (10 args, stdcall_bytes=40)
     // HANDLE CreateFileTransactedW(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES,
     //   DWORD, DWORD, HANDLE, HANDLE hTransaction, PUSHORT pusMiniVersion,
     //   PVOID lpExtendedParameter)
     // The first 7 args match CreateFileW exactly; impl_CreateFileW only reads
     // those, so we forward and the transaction handle / extras are ignored
-    // (no real KTM in Vitreo — see src/winapi/ktmw32/ktmw32.cpp).
-    exports.entries.push_back(ExportEntry{
-        "CreateFileTransactedW", 0,
-        [&fm](Marshaler& m) { impl_CreateFileW(m, fm); },
-        40
-    });
-
-    // HANDLE ReOpenFile(HANDLE, DWORD, DWORD, DWORD) — 4 args, stdcall_bytes=16
+    // (no real KTM in Vitreo -- see src/winapi/ktmw32/ktmw32.cpp).
+    row<FileManager, impl_CreateFileW>("CreateFileTransactedW", 0, 40),
+    // HANDLE ReOpenFile(HANDLE, DWORD, DWORD, DWORD) -- 4 args, stdcall_bytes=16
     // https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-reopenfile
-    exports.entries.push_back(ExportEntry{
-        "ReOpenFile", 0,
-        [&fm](Marshaler& m) { impl_ReOpenFile(m, fm); },
-        16
-    });
-
-    // ReadFile (5 args, stdcall_bytes=20)
-    exports.entries.push_back(ExportEntry{
-        "ReadFile", 0,
-        [&fm](Marshaler& m) { impl_ReadFile(m, fm); },
-        20
-    });
-
+    row<FileManager, impl_ReOpenFile>("ReOpenFile", 0, 16),
+    row<FileManager, impl_ReadFile>("ReadFile", 0, 20),
     // BOOL ReadFileEx(HANDLE, LPVOID, DWORD, LPOVERLAPPED, LPOVERLAPPED_COMPLETION_ROUTINE)
     // https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-readfileex
-    exports.entries.push_back(ExportEntry{
-        "ReadFileEx", 0,
-        [&fm](Marshaler& m) { impl_ReadFileEx(m, fm); },
-        20
-    });
-
-    // WriteFile (5 args, stdcall_bytes=20)
-    exports.entries.push_back(ExportEntry{
-        "WriteFile", 0,
-        [&fm](Marshaler& m) { impl_WriteFile(m, fm); },
-        20
-    });
-
+    row<FileManager, impl_ReadFileEx>("ReadFileEx", 0, 20),
+    row<FileManager, impl_WriteFile>("WriteFile", 0, 20),
     // BOOL WriteFileEx(HANDLE, LPCVOID, DWORD, LPOVERLAPPED, LPOVERLAPPED_COMPLETION_ROUTINE)
     // https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-writefileex
-    exports.entries.push_back(ExportEntry{
-        "WriteFileEx", 0,
-        [&fm](Marshaler& m) { impl_WriteFileEx(m, fm); },
-        20
-    });
+    row<FileManager, impl_WriteFileEx>("WriteFileEx", 0, 20),
+    row<FileManager, impl_SetFilePointer>("SetFilePointer", 0, 16),
+    row<FileManager, kernel32_GetFileSize>("GetFileSize", 0, 8),
+    row<FileManager, kernel32_GetFileType>("GetFileType", 0, 4),
+    row<FileManager, kernel32_SetFileValidData>("SetFileValidData", 0, 12),
+    row<FileManager, impl_CreatePipe>("CreatePipe", 0, 16),
+    row<FileManager, impl_PeekNamedPipe>("PeekNamedPipe", 0, 24),
+};
 
-    // SetFilePointer (4 args, stdcall_bytes=16)
-    exports.entries.push_back(ExportEntry{
-        "SetFilePointer", 0,
-        [&fm](Marshaler& m) { impl_SetFilePointer(m, fm); },
-        16
-    });
+}  // namespace
 
-    // GetFileSize (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "GetFileSize", 0,
-        [&fm](Marshaler& m) { impl_GetFileSize(m, fm); },
-        8
-    });
-
-    // GetFileType (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GetFileType", 0,
-        [&fm](Marshaler& m) {
-            if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-            Handle h = static_cast<Handle>(m.arg(0));
-            const u32 result = fm.file_type(h);
-            if (result == 0 && fm.handle_table().get_type(h)!=HandleType::HidDevice) {
-                // Windows reports FILE_TYPE_UNKNOWN with
-                // ERROR_INVALID_HANDLE for a handle it does not recognize.
-                set_last_error(error_codes::ERROR_INVALID_HANDLE);
-                ipc::ipc_log("GetFileType h=0x%x -> FILE_TYPE_UNKNOWN "
-                             "(unrecognized handle)",
-                             static_cast<unsigned>(h));
-                m.set_return(0); // FILE_TYPE_UNKNOWN
-                return;
-            }
-            ipc::ipc_log("GetFileType h=0x%x -> %u",
-                         static_cast<unsigned>(h),
-                         static_cast<unsigned>(result));
-            m.set_return(result);
-        },
-        4
-    });
-
-    // BOOL SetFileValidData(HANDLE, LONGLONG)
-    //
-    // This API exposes uninitialized disk contents and Windows requires the
-    // caller to hold SE_MANAGE_VOLUME_NAME. Vitreo does not grant that
-    // privilege, and zero-filling would not satisfy the API contract.
-    exports.entries.push_back(ExportEntry{
-        "SetFileValidData", 0,
-        [&fm](Marshaler& m) {
-            const Handle handle = static_cast<Handle>(m.arg(0));
-            if (fm.handle_table().get_type(handle) != HandleType::File ||
-                fm.vfs_handle_for(handle) == capsule::INVALID_FILE_HANDLE) {
-                set_last_error(error_codes::ERROR_INVALID_HANDLE);
-                m.set_return(0);
-                return;
-            }
-            set_last_error(1314u); // ERROR_PRIVILEGE_NOT_HELD
-            VITREO_TRACE("[file] SetFileValidData(0x%x, %llu) -> FALSE"
-                         " (ERROR_PRIVILEGE_NOT_HELD)\n",
-                         static_cast<unsigned>(handle),
-                         static_cast<unsigned long long>(m.arg(1)));
-            m.set_return(0);
-        },
-        12
-    });
-
-    // CreatePipe (4 args, stdcall_bytes=16)
-    exports.entries.push_back(ExportEntry{
-        "CreatePipe", 0,
-        [&fm](Marshaler& m) { impl_CreatePipe(m, fm); },
-        16
-    });
-
-    // PeekNamedPipe (6 args, stdcall_bytes=24)
-    exports.entries.push_back(ExportEntry{
-        "PeekNamedPipe", 0,
-        [&fm](Marshaler& m) { impl_PeekNamedPipe(m, fm); },
-        24
-    });
-
+DllExports make_file_exports(FileManager& fm) {
+    DllExports exports;
+    exports.entries.reserve(11);
+    append_rows(exports, kFileExports, fm);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

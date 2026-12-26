@@ -4,7 +4,7 @@
 // enable_linear_reservation() backs every region at linear_base()+guest_addr
 // inside one contiguous host reservation, instead of scattered host
 // allocations. The existing software bounds checks stay, so this must
-// be behaviorally identical to the classic model — same map/protect/unmap
+// be behaviorally identical to the classic model -- same map/protect/unmap
 // results, same host contents, same read/write semantics. These tests assert
 // that parity, plus the linear-only invariant (host pointer == base + addr).
 
@@ -69,7 +69,7 @@ TEST_F(LinearParityTest, MapReadWriteProtectUnmapParity) {
     EXPECT_EQ(z_s, 0u);
     EXPECT_EQ(z_l, 0u);
 
-    // Protect read-only, then a write must fail in BOTH.
+    // Protect read-only, then a write must fail in both.
     both([](GuestMemory& m) { return m.protect_region(kA, kSz, MemoryProtection::Read); },
          "protect A read-only");
     EXPECT_FALSE(scattered.write_bytes(kA + 0x100, pat, 8));
@@ -92,7 +92,7 @@ TEST_F(LinearParityTest, MapReadWriteProtectUnmapParity) {
 }
 
 // The defining linear invariant: the host pointer for a guest address is
-// exactly linear_base() + addr — no region lookup required.
+// exactly linear_base() + addr -- no region lookup required.
 TEST_F(LinearParityTest, HostPointerIsBasePlusAddr) {
     ASSERT_TRUE(linear.map_region(kA, kSz, MemoryProtection::ReadWrite));
     auto r = linear.translate(kA + 0x123);
@@ -246,7 +246,7 @@ TEST(LinearBackedMemory, RemapAliasesSharedPages) {
     ASSERT_TRUE(t.is_ok());
     EXPECT_EQ(t.value(), m.linear_base() + kA + 0x10);
 
-    // A guest write is visible through the ORIGINAL shared mapping — proving a
+    // A guest write is visible through the ORIGINAL shared mapping -- proving a
     // true alias (shared physical pages), not a copy.
     const u8 w = 0xCD;
     ASSERT_TRUE(m.write_bytes(kA + 0x20, &w, 1));
@@ -262,8 +262,8 @@ TEST(LinearBackedMemory, RemapAliasesSharedPages) {
 }
 
 // Windows guarantees freshly-committed memory reads as zero. When a guest
-// address is released (unmap) and later re-mapped, the reused pages MUST read
-// back zero — never the previous occupant's data. This is the fix for the
+// address is released (unmap) and later re-mapped, the reused pages must read
+// back zero -- never the previous occupant's data. This is the fix for the
 // lazy-MADV_FREE stale-data corruption (garbage high bits in a reused pointer
 // slot). Exercised in the linear model, where the reservation is reused in place
 // rather than a fresh OS mmap.
@@ -283,7 +283,7 @@ TEST(LinearReservationReuse, ReleasedRangeReadsZeroOnReserveCommitReuse) {
     ASSERT_TRUE(m.unmap_region(kA, kSz).is_ok());
 
     // Reuse via the PartitionAlloc lifecycle: RESERVE the address as
-    // PROT_NONE (no memset — the whole point of a cheap reservation), then
+    // PROT_NONE (no memset -- the whole point of a cheap reservation), then
     // COMMIT it by flipping protection to RW (protect_region also does NOT
     // memset). Only guaranteed zero-on-reuse in unmap makes this read zero;
     // with the old lazy MADV_FREE the stale poison reappears when the page is
@@ -312,15 +312,15 @@ TEST(LinearReservationLifecycle, RejectsEnableAfterMapping) {
 }  // namespace
 
 // ---------------------------------------------------------------------------
-// kLinearCheckMixedRead — the bit a LOAD gates on
+// kLinearCheckMixedRead -- the bit a LOAD gates on
 //
 // `kLinearCheckMixedProt` means the 4 KiB guest pages inside one 16 KiB host
 // page disagree, so no single hardware protection is exact. Loads used to gate
 // on it, which was far broader than reads need: the usual disagreement is about
 // WRITABILITY (a PE's 4 KiB SectionAlignment puts .rdata beside .data in one
 // host page), and such a page is uniformly READABLE. Measured on sc_blocksize
-// rung 1, that sent 686,080,048 reads to the helper — 100% of the workload's
-// helper reads — and removing it took the rung from 13.85s to 8.83s.
+// rung 1, that sent 686,080,048 reads to the helper -- 100% of the workload's
+// helper reads -- and removing it took the rung from 13.85s to 8.83s.
 //
 // The bit must therefore be SET whenever hardware could admit a read the guest
 // denies, and only then. Under-reporting it is a silent wrong-execution bug:
@@ -389,7 +389,7 @@ TEST_F(LinearReadGateTest, AnUnreadablePageMakesItsHostPageReadUnsafe) {
     ASSERT_TRUE(linear.map_region(readable, GUEST_PAGE_SIZE,
                                   MemoryProtection::ReadWrite));
     // Rest of the host page is NOACCESS, so the page is fully mapped and the
-    // ONLY read hazard is the protection -- not an unmapped gap.
+    // Only read hazard is the protection -- not an unmapped gap.
     ASSERT_TRUE(linear.map_region(noaccess, hp - GUEST_PAGE_SIZE,
                                   MemoryProtection::None));
 
@@ -425,6 +425,37 @@ TEST_F(LinearReadGateTest, AUniformPageGatesNeitherReadsNorWrites) {
     EXPECT_EQ(byte & kLinearCheckMixedProt, 0);
     EXPECT_EQ(byte & kLinearCheckMixedRead, 0)
         << "a uniformly mapped host page needs no software check at all";
+}
+
+TEST_F(LinearReadGateTest, SparseReleasePreservesNeighboursAndRepublishesChecks) {
+    const usize hp = static_cast<usize>(::getpagesize());
+    constexpr GuestAddr base = 0x04000000;
+    constexpr usize span = 0x08000000;
+    const GuestAddr other = base + hp;
+    const GuestAddr far = base + span - hp;
+    for (int pass = 0; pass < 2; ++pass) {
+        ASSERT_TRUE(linear.map_region(base, span, MemoryProtection::ReadWrite));
+        for (GuestAddr page : {base, other, far}) {
+            ASSERT_TRUE(linear.protect_region(page, GUEST_PAGE_SIZE, MemoryProtection::None));
+            EXPECT_NE(linear_check_byte(linear, page) & kLinearCheckMixedRead, 0);
+        }
+        ASSERT_TRUE(linear.protect_region(base, GUEST_PAGE_SIZE, MemoryProtection::ReadWrite));
+        EXPECT_EQ(linear_check_byte(linear, base) & kLinearCheckMixedRead, 0);
+        EXPECT_NE(linear_check_byte(linear, other) & kLinearCheckMixedRead, 0);
+        u8 value = 0x5a;
+        EXPECT_FALSE(linear.read_bytes(other, &value, 1));
+        ASSERT_TRUE(linear.write_bytes(base, &value, 1));
+        ASSERT_TRUE(linear.unmap_region(base, span));
+        for (GuestAddr page : {base, other, far}) {
+            EXPECT_EQ(linear_check_byte(linear, page) &
+                      (kLinearCheckMixedProt | kLinearCheckMixedRead), 0);
+            EXPECT_FALSE(linear.read_bytes(page, &value, 1));
+        }
+        ASSERT_TRUE(linear.map_region(base, hp, MemoryProtection::ReadWrite));
+        ASSERT_TRUE(linear.read_bytes(base, &value, 1));
+        EXPECT_EQ(value, 0);
+        ASSERT_TRUE(linear.unmap_region(base, hp));
+    }
 }
 
 TEST_F(LinearReadGateTest, ReadBitClearsWhenAPageStopsBeingReadUnsafe) {
@@ -464,13 +495,31 @@ TEST(LinearExtensionTest, ExtendsTheReservationToTheCheckMapAtTheVaLimit) {
     EXPECT_EQ(m.linear_power_of_two_size(), kCore);
     ASSERT_GT(m.linear_size(), usize{1} << 46)
         << "the extension must reach into the 47-bit high half";
-    // The map covers exactly the reservation and ends at the VA limit, so
-    // an index past it faults rather than reading host memory.
+    // The map has one entry per host page of the whole 2^47 guest user
+    // space and ends at the VA limit, so only an index of an EA at or above
+    // 2^47 faults. The real entries are the reservation's.
+    constexpr usize kUserIndexSpan = (usize{1} << 47) >> kLinearHostPageShift;
     EXPECT_EQ(m.linear_check_page_count(),
               m.linear_size() >> kLinearHostPageShift);
     EXPECT_EQ(reinterpret_cast<uintptr_t>(m.linear_check_page_map()) +
-                  m.linear_check_page_count(),
+                  kUserIndexSpan,
               static_cast<uintptr_t>(MACH_VM_MAX_ADDRESS));
+    // Above the window (the host's top ~1.5 TiB) every entry is all ones,
+    // so each emitted check-byte branch takes its checked path instead of
+    // the map load faulting -- a fault a site in a signed translation image
+    // could never patch away. Its sub-page entries read 0: every guest page
+    // denied, so the sub-page stub defers to the helper too.
+    const u8* map = m.linear_check_page_map();
+    const u8* sub = m.linear_subpage_map();
+    ASSERT_NE(sub, nullptr);
+    for (const GuestAddr ea : {static_cast<GuestAddr>(m.linear_size()),
+                               GuestAddr{0x00007FC402C18F48ull},
+                               GuestAddr{0x00007FFFFFFEFFFFull}}) {
+        SCOPED_TRACE(::testing::Message() << std::hex << ea);
+        const usize index = static_cast<usize>(ea) >> kLinearHostPageShift;
+        EXPECT_EQ(map[index], 0xFFu);
+        EXPECT_EQ(sub[index], 0u);
+    }
     // And the reservation itself ends below the map, with host headroom.
     EXPECT_LE(reinterpret_cast<uintptr_t>(m.linear_base()) + m.linear_size() +
                   (usize{1} << 40),
@@ -479,6 +528,33 @@ TEST(LinearExtensionTest, ExtendsTheReservationToTheCheckMapAtTheVaLimit) {
     // The sub-page map has the same length and indexing, extension included:
     // without it every mixed-page access in the high half takes the helper.
     EXPECT_NE(m.linear_subpage_map(), nullptr);
+}
+
+TEST(LinearExtensionTest, CoreChunksPreserveNeighboursAcrossBoundaries) {
+    constexpr usize core = usize{1} << 46;
+    constexpr GuestAddr chunk = GuestAddr{1} << 30;
+    GuestMemory memory;
+    ASSERT_TRUE(memory.enable_linear_reservation(core, true));
+    // Both the first and last chunks may already contain unrelated pages.
+    for (GuestAddr boundary : {chunk, 64 * chunk, GuestAddr{core}}) {
+        if (boundary + chunk > memory.linear_size()) continue;
+        const GuestAddr left = boundary - 0x20000;
+        const GuestAddr right = boundary + 0x20000;
+        ASSERT_TRUE(memory.map_region(left, 0x4000, MemoryProtection::ReadWrite));
+        ASSERT_TRUE(memory.write_u64(left, left));
+        ASSERT_TRUE(memory.map_region(boundary - 0x4000, 0x8000,
+                                      MemoryProtection::ReadWrite));
+        ASSERT_TRUE(memory.write_u64(boundary, boundary));
+        ASSERT_TRUE(memory.map_region(right, 0x4000, MemoryProtection::ReadWrite));
+        EXPECT_EQ(memory.read_u64(left).value(), left);
+        EXPECT_EQ(memory.read_u64(boundary).value(), boundary);
+        ASSERT_TRUE(memory.protect_region(boundary - 0x4000, 0x8000,
+                                          MemoryProtection::Read));
+        EXPECT_FALSE(memory.write_u64(boundary, 0));
+        ASSERT_TRUE(memory.unmap_region(boundary - 0x4000, 0x8000));
+        EXPECT_FALSE(memory.read_u64(boundary));
+        EXPECT_EQ(memory.read_u64(left).value(), left);
+    }
 }
 
 TEST(LinearExtensionTest, HighHalfRegionsAreBackedAtBasePlusAddress) {
@@ -580,4 +656,55 @@ TEST(LinearExtensionTest, TeardownReleasesTheExtension) {
     EXPECT_GT(again.linear_size(), usize{1} << 46);
     EXPECT_NEAR(static_cast<double>(again.linear_size()),
                 static_cast<double>(first), double(usize{1} << 36));
+}
+
+// A reservation that starts inside the window and runs past linear_size()
+// cannot live at base + address (the reservation ends there), so it is backed
+// scattered as a whole -- and then nothing may reach any part of it through
+// the reservation: not a commit or protect of a piece below the top (which
+// used to mprotect the extension's never-materialized placeholder: EACCES,
+// the committed page stayed inaccessible, the guest faulted and the host
+// crashed copying into it), and not the JIT, whose check bytes for the
+// in-window part send every access to the helper. A Chromium renderer's
+// 16 GiB pool placed 8 GiB below the top killed Steam's UI this way.
+TEST(LinearExtensionTest, RegionStraddlingTheTopIsNeverReachedThroughTheWindow) {
+    constexpr usize kCore = usize{1} << 40;
+    GuestMemory m;
+    ASSERT_TRUE(m.enable_linear_reservation(kCore, true));
+    if (!m.linear_check_map_ends_at_va_limit()) {
+        GTEST_SKIP() << "the VA limit is held by another reservation";
+    }
+    ASSERT_TRUE(m.enable_linear_hardware_protection());
+    const usize top = m.linear_size();
+    const GuestAddr base = static_cast<GuestAddr>(top - (usize{8} << 30));
+    const usize size = usize{16} << 30;
+    const GuestAddr page = base + 0x200000;
+
+    ASSERT_TRUE(m.map_region(base, size, MemoryProtection::ReadWrite, /*committed=*/false));
+    EXPECT_FALSE(m.linear_backs(base, size));
+    EXPECT_FALSE(m.linear_backs(page, 0x4000)) << "a piece below the top is still scattered";
+    EXPECT_TRUE(m.linear_backs(base - 0x10000, 0x10000)) << "the window below is untouched";
+    EXPECT_EQ(linear_check_byte(m, page) & (kLinearCheckMixedProt | kLinearCheckMixedRead),
+              kLinearCheckMixedProt | kLinearCheckMixedRead)
+        << "the JIT must send in-window accesses of the region to the helper";
+
+    ASSERT_TRUE(m.commit_region(page, 0x4000, MemoryProtection::ReadWrite));
+    ASSERT_TRUE(m.write_u64(page + 0x1000, 0x1122334455667788ull));
+    EXPECT_EQ(m.read_u64(page + 0x1000).value(), 0x1122334455667788ull);
+    ASSERT_TRUE(m.protect_region(page, 0x4000, MemoryProtection::Read));
+    EXPECT_TRUE(m.write_u64(page + 0x1000, 0).is_err());
+    EXPECT_EQ(m.read_u64(page + 0x1000).value(), 0x1122334455667788ull);
+    // Above the top, the same region, the same backing.
+    ASSERT_TRUE(m.commit_region(top + 0x10000, 0x4000, MemoryProtection::ReadWrite));
+    ASSERT_TRUE(m.write_u32(top + 0x10000, 0xCAFEu));
+    EXPECT_EQ(m.read_u32(top + 0x10000).value(), 0xCAFEu);
+
+    ASSERT_TRUE(m.unmap_region(base, size));
+    EXPECT_TRUE(m.linear_backs(page, 0x4000)) << "the hole goes with its region";
+    EXPECT_EQ(linear_check_byte(m, page) & (kLinearCheckMixedProt | kLinearCheckMixedRead), 0);
+    EXPECT_TRUE(m.read_u64(page + 0x1000).is_err());
+    // The window there is ordinary again.
+    ASSERT_TRUE(m.map_region(page, 0x10000, MemoryProtection::ReadWrite));
+    ASSERT_TRUE(m.write_u64(page + 0x1000, 7));
+    EXPECT_EQ(m.read_u64(page + 0x1000).value(), 7u);
 }

@@ -35,7 +35,7 @@
 // ---------------------------------------------------------------------------
 // Crash-handler telemetry published by the ARM64 backend.
 //
-// main.cpp reports these on a host fault. Zero is the honest value here: no
+// main.cpp reports these on a host fault. Zero is the correct value here: no
 // JIT region exists, so the crash report shows none rather than stale data.
 // ---------------------------------------------------------------------------
 #include "jit_crash_breadcrumbs.hpp"
@@ -57,7 +57,7 @@ u32                       JitCodeArena::s_arena_chunk_shift       = 0;
 usize                     JitCodeArena::s_arena_chunk_count       = 0;
 usize                     JitCodeArena::s_arena_soft_budget       = 0;
 std::unique_ptr<JitCodeArena::ArenaChunk[]> JitCodeArena::s_arena_chunks;
-std::mutex                JitCodeArena::s_arena_chunk_mutex;
+JitLeafLock               JitCodeArena::s_arena_chunk_mutex;
 std::atomic<usize>        JitCodeArena::s_arena_available         {0};
 std::atomic<usize>        JitCodeArena::s_arena_pending_count     {0};
 std::atomic<usize>        JitCodeArena::s_arena_used_total        {0};
@@ -82,6 +82,11 @@ std::array<JitCompileMemo::Shard, JitCompileMemo::kMemoShards>
                           JitCompileMemo::s_shards;
 std::atomic<u64>          JitCompileMemo::s_max_span_pages{0};
 
+void JitCodeArena::note_window_standing(bool, bool) noexcept {}
+void JitCodeArena::set_behind_game(bool) noexcept {}
+bool JitCodeArena::give_back_step(usize) { return false; }
+void JitCompiler::drop_dead_link_records() {}
+
 // Shared compiled-block table: nothing is ever published on this build, so
 // every query answers "no record" and every mutation is a no-op.
 void JitCompileMemo::clear_compile_memo() noexcept {}
@@ -96,9 +101,13 @@ bool JitCompiler::try_adopt_shared_block(GuestAddr, bool, BasicBlock&) {
     return false;
 }
 bool JitCompiler::shared_adoption_enabled() noexcept { return false; }
+// No translation store on this build.
+CompiledBlock* JitCompiler::compile_stored(GuestAddr, bool, BasicBlock&) { return nullptr; }
 void JitCompiler::link_adopted_block(BasicBlock&) {}
+void JitCompiler::publish_adopted_block(BasicBlock&, CompiledBlock&) {}
 usize JitCompileMemo::purge_shared_records_overlapping(GuestAddr,
-                                                     usize, u64) noexcept {
+                                                     usize, u64,
+                                                     GuestMemory*) noexcept {
     return 0;
 }
 bool JitCompileMemo::shared_smc_demoted(GuestAddr) noexcept { return false; }
@@ -146,7 +155,7 @@ JitCompiler::JitCompiler(GuestMemory& memory) noexcept : m_memory(memory) {}
 JitCompiler::~JitCompiler() = default;
 
 /// Always decline. The caller falls back to the interpreter.
-CompiledBlock* JitCompiler::compile(const BasicBlock&) { return nullptr; }
+CompiledBlock* JitCompiler::compile(const BasicBlock&, std::optional<u64>) { return nullptr; }
 
 /// Unreachable: compile() never produces a block, so nothing can be executed.
 /// Reaching here means a caller fabricated a CompiledBlock or the run loop
@@ -206,11 +215,9 @@ void JitCodeArena::abandon_gate_if_stalled() noexcept {}
 // No arena exists here: nothing can be released, retired or swept.
 void JitCodeArena::release_chunk(Cursor&, bool) noexcept {}
 void* JitCodeArena::alloc_far_branch(const void*, u64, usize) { return nullptr; }
+void* JitCodeArena::alloc_near_island(const void*, u64, usize, u64&) { return nullptr; }
 usize JitCodeArena::retire_arena_chunks(usize, bool) { return 0; }
 usize JitCodeArena::sweep_retired_chunks(bool) { return 0; }
-
-void JitCompiler::maybe_pump_gui() {}
-void JitCompiler::maybe_pump_gui_after_execute() {}
 
 // Cold-residency counters, tier/deopt requests and eager cold arms are all
 // raised by emitted code. None is emitted here, so no request is ever
@@ -246,7 +253,9 @@ void dump_stack_proof_stats() noexcept {}
 LinearReservationRegistration::~LinearReservationRegistration() = default;
 bool LinearReservationRegistration::acquire(u8*, usize) { return false; }
 // No JIT view exists to register, and acquire() never succeeds first.
-bool LinearReservationRegistration::acquire_jit_view(u8*, usize) { return false; }
+bool LinearReservationRegistration::acquire_jit_view(GuestAddr, GuestAddr) {
+    return false;
+}
 void LinearReservationRegistration::reset() noexcept {}
 
 // The fault handler is never installed, so no linear fault is ever recorded.

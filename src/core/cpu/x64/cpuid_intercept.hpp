@@ -6,7 +6,7 @@
 /// @file cpuid_intercept.hpp
 /// @brief Makes natively-executed guests see Vitreo's CPU, not the host's.
 ///
-/// x86 `CPUID` is unprivileged and cannot be trapped from user mode — macOS
+/// x86 `CPUID` is unprivileged and cannot be trapped from user mode -- macOS
 /// exposes no equivalent of Linux's `ARCH_SET_CPUID`. So the instruction is
 /// rewritten in the guest's own code: `0F A2` (CPUID) becomes `0F 0B` (UD2),
 /// which is the same two bytes, so nothing shifts and no relocation changes.

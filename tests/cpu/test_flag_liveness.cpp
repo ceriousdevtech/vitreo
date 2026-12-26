@@ -128,7 +128,7 @@ TEST(FlagLivenessTest, ReusedScratchMatchesIsolatedAnalysisAcrossShapesAndModes)
 //
 // The classification is already doubly fail-safe, which is worth knowing
 // because it says what this test can and cannot catch. classify() tests its
-// Barrier set BEFORE its Neutral allow-list, and anything matching neither
+// Barrier set before its Neutral allow-list, and anything matching neither
 // falls through to Barrier. Planting confirmed both halves: deleting CLC from
 // the Barrier set leaves it Barrier by default, and adding it to the Neutral
 // list leaves it Barrier because the earlier check wins. The test fires only
@@ -236,7 +236,7 @@ TEST(FlagLivenessTest, MemoryMovBetweenWritersOmitsWithRecovery) {
 
 
 TEST(FlagLivenessTest, RegisterAddAcrossLoadOmitsWithRecoveryPlan) {
-    // ADD EAX, ECX; MOV EDX, [EBX]; XOR EAX, EAX — DirectDst recovery.
+    // ADD EAX, ECX; MOV EDX, [EBX]; XOR EAX, EAX -- DirectDst recovery.
     const u8 code[] = {
         0x01, 0xC8,        // add eax, ecx
         0x8B, 0x13,        // mov edx, [ebx]
@@ -296,7 +296,7 @@ TEST(FlagLivenessTest, ShrBy1KillsPriorAddBeforeJcc) {
 }
 
 TEST(FlagLivenessTest, ShrImm0DoesNotKillPriorAdd) {
-    // ADD eax, ecx; SHR eax, 0; JZ +0 — imm0 leaves flags unchanged.
+    // ADD eax, ecx; SHR eax, 0; JZ +0 -- imm0 leaves flags unchanged.
     const u8 code[] = {0x01, 0xC8, 0xC1, 0xE8, 0x00, 0x74, 0x00};
     BasicBlock b = decode_bytes(code, sizeof(code), false);
     ASSERT_EQ(b.instruction_count, 3u);
@@ -307,13 +307,13 @@ TEST(FlagLivenessTest, ShrImm0DoesNotKillPriorAdd) {
 }
 
 TEST(FlagLivenessTest, ShrClIsBarrierForPriorAdd) {
-    // ADD eax, edx; SHR eax, cl; JZ +0 — CL may be 0 at runtime.
+    // ADD eax, edx; SHR eax, cl; JZ +0 -- CL may be 0 at runtime.
     const u8 code[] = {0x01, 0xD0, 0xD3, 0xE8, 0x74, 0x00};
     BasicBlock b = decode_bytes(code, sizeof(code), false);
     ASSERT_EQ(b.instruction_count, 3u);
     std::vector<u8> omit;
     compute_omit_lazy_flags(b, omit);
-    EXPECT_EQ(omit[0], 0);  // ADD must stay — SHR CL is a barrier
+    EXPECT_EQ(omit[0], 0);  // ADD must stay -- SHR CL is a barrier
     EXPECT_EQ(omit[1], 0);
 }
 
@@ -332,7 +332,7 @@ TEST(FlagLivenessTest, TestBeforeLaterCmpIsOmittedAcrossFusedJcc) {
 }
 
 TEST(FlagLivenessTest, TestBeforeJbKeepsFlagOp) {
-    // TEST eax, eax; JB — unsigned does not fuse from And; reconstruct
+    // TEST eax, eax; JB -- unsigned does not fuse from And; reconstruct
     // needs FlagOp.
     const u8 code[] = {0x85, 0xC0, 0x72, 0x00};
     BasicBlock b = decode_bytes(code, sizeof(code), false);
@@ -374,13 +374,13 @@ TEST(FlagLivenessTest, TestCmpJccWalkOmitsFusedOnlyWriters) {
     // the predecessor's flags (Intel SDM Vol. 3A 6.6). A memory-operand CMP
     // publisher has no plan -- its loaded operand is gone -- so it keeps its
     // record when the killer is a memory access.
-    EXPECT_EQ(omit[0], 1);   // TEST — recovered across loads to later CMP
-    EXPECT_EQ(omit[4], 0);   // CMP [mem] — next killer CMP [mem] may fault
-    EXPECT_EQ(omit[6], 0);   // CMP [mem] — killer SUB [mem] may fault
-    EXPECT_EQ(omit[8], 1);   // SUB [mem] — killed by SHR (and AND/CMP)
-    EXPECT_EQ(omit[10], 1);  // SHR imm — killed by AND
-    EXPECT_EQ(omit[12], 1);  // AND — recovered across following mem CMP
-    EXPECT_EQ(omit[13], 0);  // last CMP — live-out (fused JNE is not a kill)
+    EXPECT_EQ(omit[0], 1);   // TEST -- recovered across loads to later CMP
+    EXPECT_EQ(omit[4], 0);   // CMP [mem] -- next killer CMP [mem] may fault
+    EXPECT_EQ(omit[6], 0);   // CMP [mem] -- killer SUB [mem] may fault
+    EXPECT_EQ(omit[8], 1);   // SUB [mem] -- killed by SHR (and AND/CMP)
+    EXPECT_EQ(omit[10], 1);  // SHR imm -- killed by AND
+    EXPECT_EQ(omit[12], 1);  // AND -- recovered across following mem CMP
+    EXPECT_EQ(omit[13], 0);  // last CMP -- live-out (fused JNE is not a kill)
 }
 
 TEST(FlagLivenessTest, LoopSubKillsWalkCmpButStaysLiveOut) {
@@ -393,15 +393,15 @@ TEST(FlagLivenessTest, LoopSubKillsWalkCmpButStaysLiveOut) {
     //
     // control.cpp compiles every non-terminal, non-loop-back Jcc as
     // queue_mid_block_jcc_exit: a cold exit that publishes RIP and
-    // re-dispatches. So an in-block forward target does NOT rejoin this
-    // translation — the block EXITS there, with the walk CMP's flags live and
+    // re-dispatches. So an in-block forward target does not rejoin this
+    // translation -- the block EXITS there, with the walk CMP's flags live and
     // its lazy record omitted, and the killer runs only in the next
     // translation. The successor can then consume a stale record (or the
     // published nzcv kind) and evaluate a condition wrongly.
     //
     // That is the trace-formation bug: measured as Steam dying 16,368
     // instructions in at RIP=0x14009ea3b. The shape only occurs when a block
-    // traces past a forward branch, which is why it went unseen — and note
+    // traces past a forward branch, which is why it went unseen -- and note
     // this is a 32-bit block, so it is also the recorded 32-bit trace hazard.
     //
     // If in-block forward branches ever become real intra-block branches
@@ -629,7 +629,7 @@ TEST(FlagLivenessTest, JitMatchesInterpreterWhenDeadShrOmitted) {
 // kept inline, or the taken edge loses EFLAGS.
 TEST(FlagLivenessTest, JccNotAdjacentKeepsStore) {
     // CMP eax,ebx; MOV ecx,edx; JB +0x11F; CMP eax,ebx
-    // The JB escapes the block and is NOT adjacent to the first CMP.
+    // The JB escapes the block and is not adjacent to the first CMP.
     const u8 code[] = {
         0x39, 0xD8,
         0x89, 0xD1,
@@ -640,7 +640,7 @@ TEST(FlagLivenessTest, JccNotAdjacentKeepsStore) {
     ASSERT_EQ(b.instruction_count, 4u);
     std::vector<u8> omit;
     compute_omit_lazy_flags(b, omit);
-    EXPECT_EQ(omit[0], 0);  // not adjacent to the escaping JB — store stays
+    EXPECT_EQ(omit[0], 0);  // not adjacent to the escaping JB -- store stays
     EXPECT_EQ(omit[3], 0);  // last writer, live-out
 }
 

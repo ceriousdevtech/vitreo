@@ -35,10 +35,10 @@
 #include <map>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 namespace {
 
-constexpr u64 kTileBytes = graphics::BACKEND_TILE_BYTES;
+constexpr u64 kTileBytes = ::vitreo::graphics::BACKEND_TILE_BYTES;
 static_assert(kTileBytes == D3D11_2_TILED_RESOURCE_TILE_SIZE_IN_BYTES);
 
 /// D3D11_TILED_RESOURCE_COORDINATE (d3d11_2.h): four UINTs.
@@ -150,8 +150,8 @@ std::unique_ptr<D3D11Manager::TiledState> D3D11Manager::tiled_buffer_state(
 }
 
 std::unique_ptr<D3D11Manager::TiledState> D3D11Manager::tiled_texture_state(
-    const Texture2DDesc& desc, graphics::BackendTexture2D* backend) {
-    graphics::BackendTiledLayout layout{};
+    const Texture2DDesc& desc, ::vitreo::graphics::BackendTexture2D* backend) {
+    ::vitreo::graphics::BackendTiledLayout layout{};
     if (backend == nullptr || !m_backend.tiled_texture_layout(backend, layout) ||
         layout.tile_width == 0 || layout.tile_height == 0) {
         return nullptr;
@@ -208,11 +208,11 @@ void D3D11Manager::get_resource_tiling(Marshaler& m) {
     const GuestAddr tilings_out = m.arg_ptr(7);
 
     const TiledState* state = nullptr;
-    if (auto buffer = m_buffers.find(resource); buffer != m_buffers.end()) {
-        state = buffer->second.tiled.get();
-    } else if (auto texture = m_textures.find(resource);
-               texture != m_textures.end()) {
-        state = texture->second.tiled.get();
+    if (auto buffer = m_buffers.find_live(resource); buffer != nullptr) {
+        state = buffer->tiled.get();
+    } else if (auto texture = m_textures.find_live(resource);
+               texture != nullptr) {
+        state = texture->tiled.get();
     }
     if (state == nullptr) {
         // Not a tiled resource: every output zero, no subresource tiling
@@ -297,9 +297,9 @@ void D3D11Manager::get_resource_tiling(Marshaler& m) {
 namespace {
 
 /// Where tile @p index of a tiled resource is, for the backend.
-graphics::BackendTileCoord tile_coord(const D3D11Manager::TiledState& state,
+::vitreo::graphics::BackendTileCoord tile_coord(const D3D11Manager::TiledState& state,
                                       u32 index) {
-    graphics::BackendTileCoord coord{};
+    ::vitreo::graphics::BackendTileCoord coord{};
     if (state.buffer) {
         coord.x = index;
         return coord;
@@ -422,21 +422,21 @@ using FinalMappings = std::map<u32, u64>;
 /// BACKEND_TILE_UNMAPPED) and tell the backend, in order with the recorded
 /// work. Everything or nothing: E_OUTOFMEMORY when pool memory cannot be had.
 static u32 apply_tile_mappings(D3D11Manager::TiledState& state,
-                               graphics::GraphicsBackendDevice& backend,
-                               graphics::BackendTexture2D* texture,
-                               graphics::BackendBuffer* buffer,
+                               ::vitreo::graphics::GraphicsBackendDevice& backend,
+                               ::vitreo::graphics::BackendTexture2D* texture,
+                               ::vitreo::graphics::BackendBuffer* buffer,
                                const FinalMappings& changes) {
-    std::vector<graphics::BackendTileMapping> updates;
+    std::vector<::vitreo::graphics::BackendTileMapping> updates;
     std::vector<u64> referenced;
-    graphics::BackendTilePool* pool =
+    ::vitreo::graphics::BackendTilePool* pool =
         state.pool ? state.pool->backend.get() : nullptr;
     for (const auto& [tile, pool_tile] : changes) {
         auto old = state.mapped.find(tile);
         const u64 before = old != state.mapped.end()
                                ? old->second
-                               : graphics::BACKEND_TILE_UNMAPPED;
+                               : ::vitreo::graphics::BACKEND_TILE_UNMAPPED;
         if (before == pool_tile) continue;
-        if (pool_tile != graphics::BACKEND_TILE_UNMAPPED) {
+        if (pool_tile != ::vitreo::graphics::BACKEND_TILE_UNMAPPED) {
             if (pool == nullptr || !pool->reference(pool_tile)) {
                 for (const u64 taken : referenced) pool->unreference(taken);
                 return 0x8007000Eu;  // E_OUTOFMEMORY, mappings unchanged
@@ -451,9 +451,9 @@ static u32 apply_tile_mappings(D3D11Manager::TiledState& state,
         auto old = state.mapped.find(tile);
         const u64 before = old != state.mapped.end()
                                ? old->second
-                               : graphics::BACKEND_TILE_UNMAPPED;
+                               : ::vitreo::graphics::BACKEND_TILE_UNMAPPED;
         if (before == pool_tile) continue;
-        if (before != graphics::BACKEND_TILE_UNMAPPED) {
+        if (before != ::vitreo::graphics::BACKEND_TILE_UNMAPPED) {
             if (pool != nullptr) pool->unreference(before);
             auto uses = state.pool_tile_uses.find(before);
             if (uses != state.pool_tile_uses.end()) {
@@ -461,7 +461,7 @@ static u32 apply_tile_mappings(D3D11Manager::TiledState& state,
                 if (--uses->second == 0) state.pool_tile_uses.erase(uses);
             }
         }
-        if (pool_tile == graphics::BACKEND_TILE_UNMAPPED) {
+        if (pool_tile == ::vitreo::graphics::BACKEND_TILE_UNMAPPED) {
             state.mapped.erase(tile);
         } else {
             state.mapped[tile] = pool_tile;
@@ -488,15 +488,15 @@ static u32 apply_tile_mappings(D3D11Manager::TiledState& state,
 /// and naming another clears every mapping it had (Learn UpdateTileMappings;
 /// measured for CopyTileMappings too, d3d11_tiled_probe [data] T10).
 static void switch_tile_pool(D3D11Manager::TiledState& state,
-                             graphics::GraphicsBackendDevice& backend,
-                             graphics::BackendTexture2D* texture,
-                             graphics::BackendBuffer* buffer,
+                             ::vitreo::graphics::GraphicsBackendDevice& backend,
+                             ::vitreo::graphics::BackendTexture2D* texture,
+                             ::vitreo::graphics::BackendBuffer* buffer,
                              const std::shared_ptr<D3D11Manager::TilePool>& pool) {
     if (state.pool == pool) return;
     if (!state.mapped.empty()) {
         FinalMappings cleared;
         for (const auto& [tile, pool_tile] : state.mapped) {
-            cleared[tile] = graphics::BACKEND_TILE_UNMAPPED;
+            cleared[tile] = ::vitreo::graphics::BACKEND_TILE_UNMAPPED;
         }
         (void)apply_tile_mappings(state, backend, texture, buffer, cleared);
     }
@@ -522,14 +522,14 @@ u32 D3D11Manager::update_tile_mappings(Marshaler& m) {
     const u32 flags = static_cast<u32>(m.arg(10));
 
     TiledState* state = nullptr;
-    graphics::BackendTexture2D* texture = nullptr;
-    graphics::BackendBuffer* buffer = nullptr;
-    if (auto b = m_buffers.find(resource); b != m_buffers.end()) {
-        state = b->second.tiled.get();
-        buffer = b->second.backend.get();
-    } else if (auto t = m_textures.find(resource); t != m_textures.end()) {
-        state = t->second.tiled.get();
-        texture = t->second.backend.get();
+    ::vitreo::graphics::BackendTexture2D* texture = nullptr;
+    ::vitreo::graphics::BackendBuffer* buffer = nullptr;
+    if (auto b = m_buffers.find_live(resource); b != nullptr) {
+        state = b->tiled.get();
+        buffer = b->backend.get();
+    } else if (auto t = m_textures.find_live(resource); t != nullptr) {
+        state = t->tiled.get();
+        texture = t->backend.get();
     }
     // Measured E_INVALIDARG: a resource that is not tiled; any Flags bit but
     // NO_OVERWRITE; no regions or no ranges; several regions without
@@ -620,11 +620,11 @@ u32 D3D11Manager::update_tile_mappings(Marshaler& m) {
     // E_INVALIDARG, NULL mappings S_OK).
     std::shared_ptr<TilePool> pool = state->pool;
     if (pool_address != 0) {
-        auto p = m_buffers.find(pool_address);
-        if (p == m_buffers.end() || !p->second.tile_pool) {
+        auto p = m_buffers.find_live(pool_address);
+        if (p == nullptr || !p->tile_pool) {
             return d3d11::E_INVALIDARG;
         }
-        pool = p->second.tile_pool;
+        pool = p->tile_pool;
     }
     if (needs_pool && !pool) return d3d11::E_INVALIDARG;
     // New mappings stay inside the pool's current size (ResizeTilePool
@@ -652,7 +652,7 @@ u32 D3D11Manager::update_tile_mappings(Marshaler& m) {
                 range.flag == D3D11_TILE_RANGE_SKIP) {
                 continue;
             }
-            u64 target = graphics::BACKEND_TILE_UNMAPPED;
+            u64 target = ::vitreo::graphics::BACKEND_TILE_UNMAPPED;
             if (range.flag == 0) target = static_cast<u64>(range.offset) + j;
             if (range.flag == D3D11_TILE_RANGE_REUSE_SINGLE_TILE) {
                 target = range.offset;
@@ -679,23 +679,23 @@ u32 D3D11Manager::copy_tile_mappings(Marshaler& m) {
     const GuestAddr size_address = m.arg_ptr(5);
     const u32 flags = static_cast<u32>(m.arg(6));
     const auto find_state = [this](GuestAddr address,
-                                   graphics::BackendTexture2D*& texture,
-                                   graphics::BackendBuffer*& buffer)
+                                   ::vitreo::graphics::BackendTexture2D*& texture,
+                                   ::vitreo::graphics::BackendBuffer*& buffer)
         -> TiledState* {
-        if (auto b = m_buffers.find(address); b != m_buffers.end()) {
-            buffer = b->second.backend.get();
-            return b->second.tiled.get();
+        if (auto b = m_buffers.find_live(address); b != nullptr) {
+            buffer = b->backend.get();
+            return b->tiled.get();
         }
-        if (auto t = m_textures.find(address); t != m_textures.end()) {
-            texture = t->second.backend.get();
-            return t->second.tiled.get();
+        if (auto t = m_textures.find_live(address); t != nullptr) {
+            texture = t->backend.get();
+            return t->tiled.get();
         }
         return nullptr;
     };
-    graphics::BackendTexture2D* dst_texture = nullptr;
-    graphics::BackendBuffer* dst_buffer = nullptr;
-    graphics::BackendTexture2D* src_texture = nullptr;
-    graphics::BackendBuffer* src_buffer = nullptr;
+    ::vitreo::graphics::BackendTexture2D* dst_texture = nullptr;
+    ::vitreo::graphics::BackendBuffer* dst_buffer = nullptr;
+    ::vitreo::graphics::BackendTexture2D* src_texture = nullptr;
+    ::vitreo::graphics::BackendBuffer* src_buffer = nullptr;
     TiledState* dst_state = find_state(dst, dst_texture, dst_buffer);
     TiledState* src_state = find_state(src, src_texture, src_buffer);
     // Learn: "invalid flags or passing in non Tiled Resources result in call
@@ -724,7 +724,7 @@ u32 D3D11Manager::copy_tile_mappings(Marshaler& m) {
     FinalMappings changes;
     for (usize i = 0; i < dst_tiles.size(); ++i) {
         if (dst_tiles[i] == kOutsideTile) continue;
-        u64 target = graphics::BACKEND_TILE_UNMAPPED;
+        u64 target = ::vitreo::graphics::BACKEND_TILE_UNMAPPED;
         if (src_tiles[i] != kOutsideTile) {
             auto found = src_state->mapped.find(src_tiles[i]);
             if (found != src_state->mapped.end()) target = found->second;
@@ -749,16 +749,16 @@ u32 D3D11Manager::resize_tile_pool(Marshaler& m) {
     // hold (4 GiB), while 0xFFFF0000 grows (x64).
     const GuestAddr pool_address = m.arg_ptr(1);
     const u64 bytes = arg_u64(m, 2);
-    auto pool = m_buffers.find(pool_address);
-    if (pool == m_buffers.end() || !pool->second.tile_pool ||
+    auto pool = m_buffers.find_live(pool_address);
+    if (pool == nullptr || !pool->tile_pool ||
         bytes % kTileBytes != 0 || bytes > 0xFFFFFFFFull) {
         return d3d11::E_INVALIDARG;
     }
-    TilePool& state = *pool->second.tile_pool;
+    TilePool& state = *pool->tile_pool;
     state.tiles = bytes / kTileBytes;
     state.backend->set_size(state.tiles);
     // GetDesc follows the new size (measured).
-    pool->second.desc.byte_width = static_cast<u32>(bytes);
+    pool->desc.byte_width = static_cast<u32>(bytes);
     return d3d11::S_OK;
 }
 
@@ -782,12 +782,12 @@ struct TileBox {
 };
 
 bool texture_tile_box(const D3D11Manager::TiledState& state,
-                      const graphics::BackendTexture2DDesc& desc, u32 tile,
+                      const ::vitreo::graphics::BackendTexture2DDesc& desc, u32 tile,
                       TileBox& box) {
-    const graphics::BackendTileCoord coord = tile_coord(state, tile);
+    const ::vitreo::graphics::BackendTileCoord coord = tile_coord(state, tile);
     if (coord.packed) return false;
-    const graphics::FormatInfo format =
-        graphics::format_table(desc.pixel_format);
+    const ::vitreo::graphics::FormatInfo format =
+        ::vitreo::graphics::format_table(desc.pixel_format);
     const u32 level_w = std::max(1u, desc.width >> coord.level);
     const u32 level_h = std::max(1u, desc.height >> coord.level);
     box.level = coord.level;
@@ -798,7 +798,7 @@ bool texture_tile_box(const D3D11Manager::TiledState& state,
     box.width = std::min(state.tile_width, level_w - box.x);
     box.height = std::min(state.tile_height, level_h - box.y);
     if (format.is_compressed) {
-        const u64 block = graphics::compressed_block_bytes(desc.pixel_format);
+        const u64 block = ::vitreo::graphics::compressed_block_bytes(desc.pixel_format);
         box.row_pitch = (state.tile_width / 4u) * block;
         box.bytes = ((box.height + 3u) / 4u - 1u) * box.row_pitch +
                     ((box.width + 3u) / 4u) * block;
@@ -839,21 +839,21 @@ void D3D11Manager::copy_tiles(Marshaler& m) {
         d3d11_diag("CopyTiles flags 0x%x -> dropped", flags);
         return;
     }
-    auto linear = m_buffers.find(buffer_address);
-    if (linear == m_buffers.end() || !linear->second.backend ||
-        linear->second.tile_pool) {
+    auto linear = m_buffers.find_live(buffer_address);
+    if (linear == nullptr || !linear->backend ||
+        linear->tile_pool) {
         d3d11_diag("CopyTiles: no linear buffer -> dropped");
         return;
     }
     Buffer* tiled_buffer = nullptr;
     Texture2D* tiled_texture = nullptr;
     TiledState* state = nullptr;
-    if (auto b = m_buffers.find(resource); b != m_buffers.end()) {
-        tiled_buffer = &b->second;
-        state = b->second.tiled.get();
-    } else if (auto t = m_textures.find(resource); t != m_textures.end()) {
-        tiled_texture = &t->second;
-        state = t->second.tiled.get();
+    if (auto b = m_buffers.find_live(resource); b != nullptr) {
+        tiled_buffer = &(*b);
+        state = b->tiled.get();
+    } else if (auto t = m_textures.find_live(resource); t != nullptr) {
+        tiled_texture = &(*t);
+        state = t->tiled.get();
     }
     Coordinate at{};
     RegionSize region{};
@@ -868,7 +868,7 @@ void D3D11Manager::copy_tiles(Marshaler& m) {
     // The linear side holds every tile of the region, 64 KiB each (measured:
     // an overrun drops the copy; any byte offset works).
     const u64 span = static_cast<u64>(tiles.size()) * kTileBytes;
-    const u64 linear_bytes = linear->second.desc.byte_width;
+    const u64 linear_bytes = linear->desc.byte_width;
     if (offset > linear_bytes || span > linear_bytes - offset) {
         d3d11_diag("CopyTiles: linear buffer overrun -> dropped");
         return;
@@ -885,9 +885,9 @@ void D3D11Manager::copy_tiles(Marshaler& m) {
                 into_tiles
                     ? m_backend.copy_buffer_region(
                           tiled_buffer->backend.get(), begin,
-                          linear->second.backend.get(), at_linear, bytes)
+                          linear->backend.get(), at_linear, bytes)
                     : m_backend.copy_buffer_region(
-                          linear->second.backend.get(), at_linear,
+                          linear->backend.get(), at_linear,
                           tiled_buffer->backend.get(), begin, bytes);
             unimplemented = unimplemented || !ok;
             continue;
@@ -901,7 +901,7 @@ void D3D11Manager::copy_tiles(Marshaler& m) {
         }
         const bool ok = m_backend.copy_texture_buffer_region(
             tiled_texture->backend.get(), box.level, box.slice, box.x, box.y,
-            box.width, box.height, linear->second.backend.get(), at_linear,
+            box.width, box.height, linear->backend.get(), at_linear,
             box.row_pitch, into_tiles);
         unimplemented = unimplemented || !ok;
     }
@@ -911,9 +911,9 @@ void D3D11Manager::copy_tiles(Marshaler& m) {
     if (!into_tiles) {
         // The linear buffer was written on the GPU: a Map(READ) of a staging
         // one reads it back.
-        linear->second.gpu_newer = true;
+        linear->gpu_newer = true;
     }
-    note_gpu_use(linear->second);
+    note_gpu_use((*linear));
 }
 
 void D3D11Manager::update_tiles(Marshaler& m) {
@@ -937,12 +937,12 @@ void D3D11Manager::update_tiles(Marshaler& m) {
     Buffer* tiled_buffer = nullptr;
     Texture2D* tiled_texture = nullptr;
     TiledState* state = nullptr;
-    if (auto b = m_buffers.find(resource); b != m_buffers.end()) {
-        tiled_buffer = &b->second;
-        state = b->second.tiled.get();
-    } else if (auto t = m_textures.find(resource); t != m_textures.end()) {
-        tiled_texture = &t->second;
-        state = t->second.tiled.get();
+    if (auto b = m_buffers.find_live(resource); b != nullptr) {
+        tiled_buffer = &(*b);
+        state = b->tiled.get();
+    } else if (auto t = m_textures.find_live(resource); t != nullptr) {
+        tiled_texture = &(*t);
+        state = t->tiled.get();
     }
     Coordinate at{};
     RegionSize region{};
@@ -972,7 +972,7 @@ void D3D11Manager::update_tiles(Marshaler& m) {
             unimplemented = unimplemented ||
                             !tiled_buffer->backend->update(
                                 static_cast<usize>(begin), bytes.data(),
-                                bytes.size(), graphics::BufferWrite::Ordered);
+                                bytes.size(), ::vitreo::graphics::BufferWrite::Ordered);
             continue;
         }
         TileBox box{};
@@ -984,7 +984,7 @@ void D3D11Manager::update_tiles(Marshaler& m) {
         if (m_memory.read_bytes(from, bytes.data(), bytes.size()).is_err()) {
             return;
         }
-        graphics::BackendBufferDesc staging_desc{};
+        ::vitreo::graphics::BackendBufferDesc staging_desc{};
         staging_desc.byte_width = bytes.size();
         staging_desc.cpu_writable = true;
         auto staging = m_backend.create_buffer(staging_desc, bytes.data());
@@ -1013,4 +1013,4 @@ void D3D11Manager::tiled_resource_barrier(Marshaler& m) {
     }
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d11

@@ -26,7 +26,23 @@ std::string shader_tag(const char* stage, const std::string& msl);
 /// @p msl as the source a library whose function @p entry is used compiles,
 /// and that function's name in it (VITREO_METAL_COMPILE_SALT).
 [[nodiscard]] NSString* metal_shader_source(const std::string& msl, const std::string& entry);
+/// With @p features in place of enabled_sampler_features().
+[[nodiscard]] NSString* metal_shader_source(const std::string& msl, const std::string& entry,
+                                            unsigned features);
 [[nodiscard]] NSString* metal_entry_name(const std::string& entry);
+
+/// Shared immutable functions for render and compute pipelines. Source,
+/// entry, math policy and sampler feature definitions participate in the key.
+/// Compute callers wait for compilation and receive the original failure.
+[[nodiscard]] id<MTLFunction> metal_cached_shader_function(
+    id<MTLDevice> device, const std::string& source, const std::string& entry,
+    BackendMathMode math_mode, bool invariance, bool wait, std::string& failure);
+
+/// The depth-free twin of a render pipeline state (BackendPipelineDesc::
+/// depth_free_twin): the same pipeline with no depth or stencil format, or
+/// null while it compiles, when it failed, or when none was asked for. It
+/// lives as long as @p render_pipeline_state.
+[[nodiscard]] void* metal_depth_free_twin(void* render_pipeline_state) noexcept;
 
 class MetalBackendPipeline final : public BackendPipeline {
 public:
@@ -39,8 +55,9 @@ public:
     bool valid() const noexcept override { return m_state.load() != nullptr; }
     /// The render pipeline state, rebuilt with the MIN/MAX reduction first
     /// when that was compiled out (metal_minmax_rebuild.hpp).
-    void* state() const noexcept {
-        return m_sampler_features ? m_sampler_features->current(m_state) : m_state.load(std::memory_order_acquire);
+    /// @p features: SamplerFeature bits the draw's own sampler tables ask for.
+    void* state(unsigned features = 0) const noexcept {
+        return m_sampler_features ? m_sampler_features->current(m_state, enabled_sampler_features() | features) : m_state.load(std::memory_order_acquire);
     }
     /// The state, handed to the caller (a rebuild's fresh pipeline).
     void* release_state() noexcept { return m_state.exchange(nullptr); }

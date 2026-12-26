@@ -26,10 +26,13 @@
 /// shared across PROCESSES, and this extraction does not make it so; see the
 /// class comment on Cursor for what would be required.
 
+#include "core/cpu/jit/jit_memo_lock.hpp"
+
 #include <vitreo/common.hpp>
 
 #include <atomic>
 #include <chrono>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -39,6 +42,22 @@ namespace vitreo::cpu::jit {
 /// One MAP_JIT reservation, carved into equal chunks and recycled per chunk.
 ///
 /// All state is static: there is one arena per process, not one per compiler.
+/// Arena generation of code that lives in a shared translation image.
+/// Chunk generations count up from 1 and never reach it.
+inline constexpr u64 kImageCodeGeneration = ~u64{0};
+
+/// A generation in the 32 bits a stored link record has for it. They count
+/// the chunks handed out, far fewer than fit.
+[[nodiscard]] constexpr u32 pack_code_generation(u64 generation) noexcept {
+    return static_cast<u32>(generation);
+}
+[[nodiscard]] constexpr u64 unpack_code_generation(u32 packed) noexcept {
+    return packed == ~u32{0} ? kImageCodeGeneration : packed;
+}
+/// True while @p code lies in a mapped translation image this process has
+/// not withdrawn (translation_image.cpp). Lock-free; signal safe.
+[[nodiscard]] bool image_code_live(const void* code) noexcept;
+
 class JitCodeArena {
 public:
     /// A single compiler's bump cursor into the chunk it has borrowed.
@@ -73,26 +92,63 @@ public:
         // == 0 means no open window. Reset whenever the chunk changes.
         usize win_hot{0};
         usize win_cold{0};
+        // Alignment of each block's entry (entry_offset bytes into its hot
+        // part); kCodeAlign unless a caller asks for more (hot cursor).
+        usize entry_align{kCodeAlign};
     };
 
-    using RetirementObserver = void (*)(const std::vector<usize>& victims);
+    using RetirementObserver = void (*)(const std::vector<u64>& generations);
+    using RetirementMaintenance = void (*)() noexcept;
 
-    /// Called with the chunk indices being retired, while their code is still
-    /// mapped and before their bytes can be reused.
+    /// Called with the generations revoked by this retirement round. A
+    /// generation identifies one use of a chunk even if the bytes are reused.
     ///
     /// The arena retires chunks. It does not know that anything caches
     /// translations, and it should not: this hook exists because the retire
     /// path used to reach straight into the compile memo's private state,
     /// which is invisible coupling while both live in one class and a link
     /// error the moment they do not. The memo registers here at startup. One
-    /// function pointer, set once, is the whole interface.
-    static void set_retirement_observer(RetirementObserver fn) noexcept {
-        s_retirement_observer = fn;
+    /// observer and safe-point maintenance callback, installed together.
+    static void set_retirement_observer(RetirementObserver fn,
+                                        RetirementMaintenance maintain) noexcept {
+        s_retirement_maintenance.store(maintain, std::memory_order_relaxed);
+        s_retirement_observer.store(fn, std::memory_order_release);
     }
+    static void complete_memo_retirements(usize count) noexcept;
+    [[nodiscard]] static usize pending_memo_retirements() noexcept;
 
     /// Initialise the process-wide arena, once. A compiler asks; the once_flag
     /// and the initialiser stay private.
     static void ensure_initialized();
+
+    /// Where this process stands with the person at the screen. In focus, host
+    /// memory pressure does not lower its budget: the programs behind it give
+    /// memory back, not the one being used. @p front_game: it owns the focused
+    /// window and is a game. Its budget is raised at once and stays raised,
+    /// as one learned from thrash does.
+    static void note_window_standing(bool in_focus, bool front_game) noexcept;
+    /// The window in focus is another program's game
+    /// (ipc::WindowStanding::behind_game). Until this is taken back the budget
+    /// is a kBehindGameShare-th of the configured one, whatever the process
+    /// needed while it was used, and code counts as used only when it runs
+    /// from now on.
+    static void set_behind_game(bool behind) noexcept;
+    /// Behind a game, one step of giving back the code that no longer runs:
+    /// what earlier steps retired is cleaned up and its pages released, then
+    /// up to @p chunks more are retired, least used first, until
+    /// behind_game_keep() bytes are left. What was translated since
+    /// set_behind_game stays. False when there is nothing left to do. For a
+    /// thread that is not a guest thread.
+    static bool give_back_step(usize chunks);
+    [[nodiscard]] static usize behind_game_keep() noexcept {
+        return s_arena_soft_budget / kBehindGameShare / 2;
+    }
+    /// The budget a front game gets on a machine with @p physical_bytes.
+    [[nodiscard]] static usize front_game_soft_budget(u64 physical_bytes) noexcept {
+        const u64 share = physical_bytes / kFrontGameMemoryShare;
+        return static_cast<usize>(
+            std::clamp<u64>(share, kArenaSoftBudget, kFrontGameSoftBudgetMax));
+    }
 
     /// Record `n` recent dispatcher entries against the chunk holding `code`,
     /// for victim selection. A compiler samples; the chunk table stays here.
@@ -111,13 +167,36 @@ public:
     /// Write one code word at `site` if the chunk holding it is still live
     /// at `source_generation`, atomically with respect to retirement and
     /// reuse (both take the chunk mutex). Returns whether it wrote.
+    /// The direct-link guard LDR (VITREO_JIT_LINK_HEAD_PATCH restores it).
+    static void set_link_guard_head(u32 word) noexcept;
     static bool arena_write_word_if_live(u32* site, u64 source_generation,
                                          u32 word);
+    /// VITREO_JIT_IND_IC_ADAPT: write @p word over @p site only while the
+    /// chunks holding @p site and @p check are live and still hold
+    /// @p expect and @p check_word, under the chunk mutex. Image code (not
+    /// arena) is refused.
+    static bool arena_patch_word_expect(u32* site, u32 expect,
+                                        const u32* check, u32 check_word,
+                                        u32 word);
+    /// VITREO_JIT_LINK_HEAD_PATCH / _CALL_HEAD_PATCH: write @p head_word over
+    /// a direct-link guard head only while that guard would still pass --
+    /// source and target live, the guard MOVZ at @p gen_site still
+    /// @p gen_word, the process link generation still @p generation -- all
+    /// under the chunk mutex every fail-closed write takes. A head patched
+    /// after a concurrent unlink, bump or target retirement had already
+    /// failed the slot closed would bypass its guard for good.
+    static bool arena_patch_link_head(u32* head, u64 source_generation,
+                                      u32 head_word, const u32* gen_site,
+                                      u32 gen_word, const void* target_code,
+                                      u64 target_generation,
+                                      const std::atomic<u32>& link_generation,
+                                      u32 generation);
 
     /// Bump-allocate `size` bytes in `cursor`'s chunk, taking a new chunk if
     /// the current one cannot fit it. Returns null when the arena is full or
     /// disabled; `generation` receives the owning chunk's generation.
-    static void* alloc(Cursor& cursor, usize size, u64& generation);
+    static void* alloc(Cursor& cursor, usize size, u64& generation,
+                       usize entry_offset = 0);
 
     /// Window for split (hot/cold) block placement. TBZ/TBNZ reach +-32 KiB,
     /// and a hot and a cold address in one window are always closer than its
@@ -140,7 +219,22 @@ public:
     /// hot part. False when the pair does not fit one window (split_fits) or
     /// the arena is full -- the same transient, retryable refusal as alloc().
     static bool alloc_split(Cursor& cursor, usize hot_size, usize cold_size,
-                            void*& hot, void*& cold, u64& generation);
+                            void*& hot, void*& cold, u64& generation,
+                            usize entry_offset = 0);
+
+    /// alloc() and alloc_split() from the process's one hot area: a cursor
+    /// every compiler shares, for code it knows is run often. A game's frame
+    /// runs thousands of blocks on a dozen threads; placed by the thread that
+    /// happened to compile them, they were spread over one page each, and the
+    /// instruction cache and TLB missed at almost every block entry. Here the
+    /// blocks lie side by side in the order the process found them hot.
+    static void* alloc_hot(usize size, u64& generation, usize entry_offset,
+                           usize entry_align);
+    static bool alloc_hot_split(usize hot_size, usize cold_size, void*& hot,
+                                void*& cold, u64& generation,
+                                usize entry_offset, usize entry_align);
+    /// Give the hot area's chunk back; `seal` as in release_chunk().
+    static void release_hot_area(bool seal) noexcept;
 
     /// Bytes of arena code currently allocated in live chunks.
     [[nodiscard]] static usize arena_bytes_used() noexcept {
@@ -170,6 +264,24 @@ public:
     static void* alloc_far_branch(const void* source_code,
                                   u64 source_generation, usize bytes);
 
+    /// As alloc_far_branch, but once that island is full the bytes come from
+    /// the nearest live chunk a plain B from `source_code` still reaches.
+    /// Blocks known to run often lie side by side in a few chunks and use
+    /// far more of their island than others do, while the chunks around them
+    /// have most of theirs left. `target_generation` is the generation of
+    /// the chunk holding the result. A branch into another chunk outlives
+    /// that chunk: file it with arena_note_incoming_link() before writing it
+    /// and check the target's generation after.
+    static void* alloc_near_island(const void* source_code,
+                                   u64 source_generation, usize bytes,
+                                   u64& target_generation);
+
+    /// Whether two arena addresses lie in one chunk, and so live and die
+    /// together. Signal-safe.
+    [[nodiscard]] static bool same_chunk(const void* a, const void* b) noexcept {
+        return arena_chunk_index(a) == arena_chunk_index(b);
+    }
+
     /// Whether `p` lies in the far-branch island of the chunk holding
     /// `source_code`.
     [[nodiscard]] static bool in_far_branch_island(const void* source_code,
@@ -192,7 +304,7 @@ public:
         return s_arena_stub_page;
     }
     /// Chunks retired so far (their code invalidated; bytes freed once the
-    /// epoch condition holds — see arena_chunk_frees()).
+    /// epoch condition holds -- see arena_chunk_frees()).
     [[nodiscard]] static u64 arena_reclaim_count() noexcept {
         return s_arena_reclaims.load(std::memory_order_relaxed);
     }
@@ -217,7 +329,7 @@ public:
     }
     /// Chunks currently holding live code.
     [[nodiscard]] static usize arena_segment_count() noexcept {
-        std::lock_guard<std::mutex> lock(s_arena_chunk_mutex);
+        std::lock_guard<JitLeafLock> lock(s_arena_chunk_mutex);
         usize live = 0;
         for (usize i = 0; i < s_arena_chunk_count; ++i) {
             live += s_arena_chunks[i].generation.load(
@@ -236,7 +348,7 @@ public:
     /// Bytes of live (armed, not retired) chunks, whole chunks counted: what
     /// the soft budget caps.
     [[nodiscard]] static usize arena_live_bytes() noexcept {
-        std::lock_guard<std::mutex> lock(s_arena_chunk_mutex);
+        std::lock_guard<JitLeafLock> lock(s_arena_chunk_mutex);
         return arena_live_bytes_locked();
     }
     /// Configured resident soft budget (before pressure adjustment).
@@ -265,7 +377,7 @@ public:
     // drops the pointers); a fresh emission of the same address AND the same
     // bytes within kThrashWindowRounds rounds is a re-translation
     // (note_fresh_translation), and its bytes are counted. Code the guest
-    // regenerated is NOT counted: new code at a new address has no mark, and
+    // regenerated is not counted: new code at a new address has no mark, and
     // new bytes at an old address hash differently. When the bytes
     // re-translated since the previous round reach half of the bytes that
     // round retired, kThrashRounds rounds in a row, the round was retiring
@@ -294,7 +406,7 @@ public:
     static void reset_soft_budget_learning() noexcept;
     /// Oldest generation any live chunk carries (generation + 1 when no chunk
     /// holds code). Code below this has been retired; code at or above it may
-    /// still have been retired individually — arena_code_live() is exact.
+    /// still have been retired individually -- arena_code_live() is exact.
     [[nodiscard]] static u64 arena_min_generation() noexcept {
         return s_arena_min_generation.load(std::memory_order_acquire);
     }
@@ -329,9 +441,11 @@ public:
     /// BasicBlock and "holds no code" in a chunk), so it is refused outright.
     [[nodiscard]] static bool arena_code_live(const void* code,
                                               u64 generation) noexcept {
-        if (code == nullptr || generation == 0 || s_arena_region == nullptr) {
-            return false;
-        }
+        if (code == nullptr || generation == 0) return false;
+        // Code in a shared translation image (translation_image.hpp) is not
+        // arena code: it is live while its image is mapped and not withdrawn.
+        if (generation == kImageCodeGeneration) return image_code_live(code);
+        if (s_arena_region == nullptr) return false;
         const usize index = arena_chunk_index(code);
         if (index >= s_arena_chunk_count) return false;
         return s_arena_chunks[index].generation.load(
@@ -429,7 +543,7 @@ public:
     [[nodiscard]] static u64 arena_gate_refusals() noexcept {
         return s_arena_gate_refusals.load(std::memory_order_relaxed);
     }
-    /// Dispatcher chains must yield their lease even without a GUI pump.
+    /// Dispatcher chains must yield their lease while this is set.
     [[nodiscard]] static bool arena_reclaim_pending() noexcept {
         return s_arena_reclaim_requested.load(std::memory_order_acquire);
     }
@@ -452,7 +566,7 @@ public:
     // ---- JIT code arena (one MAP_JIT reservation, recycled in chunks) ------
     // The arena is a single MAP_JIT reservation of `budget` bytes, carved into
     // equal chunks (kArenaChunkSize). Each compiler bump-allocates inside its
-    // own current chunk — a private add, no shared atomics — and takes a new
+    // own current chunk -- a private add, no shared atomics -- and takes a new
     // chunk under s_arena_chunk_mutex only when that one fills. A chunk given
     // back by an exiting compiler keeps its code and is resumed by the next
     // taker, so short-lived guest threads do not each burn a chunk.
@@ -466,14 +580,15 @@ public:
     //  1. Retire (retire_arena_chunks): the victim's generation is stored 0,
     //     so arena_code_live() fails for every pointer into it; every direct
     //     link patched INTO it from another chunk is failed closed again
-    //     (its MOVZ generation immediate rewritten to 0 — the site's own
+    //     (its MOVZ generation immediate rewritten to 0 -- the site's own
     //     generation guard, not the process-wide link generation); its memo
-    //     records are purged; s_arena_retire_seq is bumped so each thread
+    //     records fail liveness and are queued for cleanup; s_arena_retire_seq
+    //     is bumped so each thread
     //     drops its stale L1/sticky/RSB pointers at its next dispatcher entry
     //     (synchronize_arena_generation); and the reclamation epoch is bumped.
     //  2. Sweep (sweep_retired_chunks): the pages are released
     //     (MADV_FREE_REUSABLE) only once no thread still publishes an
-    //     occupancy epoch older than that bump — every thread that could have
+    //     occupancy epoch older than that bump -- every thread that could have
     //     been executing the chunk's code has since left native execution or
     //     re-entered it (and re-validated everything it holds). Threads that
     //     are parked in a host call hold no occupancy at all. Nobody waits;
@@ -505,44 +620,56 @@ public:
     //    Recycling a chunk with MAP_FIXED touches no range bookkeeping.
     //
     //  - Retirement is incremental. A single-slot arena can only reclaim by
-    //    discarding EVERY translation at once, which also empties the
+    //    discarding every translation at once, which also empties the
     //    process-wide compile memo; retiring one chunk costs that chunk's
     //    translations and the rest of the memo survives.
     //
-    // History. 512 MB ring slots with a full-drain rollover: MEASURED on a
-    // launcher (2026-08-25) a 512 MB budget cost nothing but budgets of 256 MB and
-    // below did not pay for themselves (recompilation volume, not mechanism).
-    // 2026-09-04: budget raised to 4 GB because a 64-bit title fills 512 MB two
-    // minutes into its load and its ~60 parked guest threads never let the
-    // drain complete, so every later block ran interpreted. The chunk model
-    // replaces the drain entirely; the budget stays a virtual reservation
-    // whose pages cost memory only once code lands in them.
-    // 2026-10-18: nothing retired until ~3.7 GB of it was dirty. A browser
-    // renderer whose JavaScript engine keeps regenerating code held ~690 MB
-    // of arena pages (504 MB swapped) after 90 s against ~80 MB of live
-    // translations; ten such processes made the host swap. Hence the soft
+    // History. 512 MB ring slots with a full-drain rollover: on a launcher
+    // a 512 MB budget cost nothing but budgets of 256 MB and below did
+    // not pay for themselves (recompilation volume, not mechanism). The
+    // budget was raised to 4 GB because a 64-bit title fills 512 MB two minutes into
+    // its load and its ~60 parked guest threads never let the drain complete, so
+    // every later block ran interpreted. The chunk model replaces the drain
+    // entirely; the budget stays a virtual reservation whose pages cost memory
+    // only once code lands in them. Nothing retired until ~3.7 GB of
+    // it was dirty. A browser renderer whose JavaScript engine keeps regenerating
+    // code held ~690 MB of arena pages (504 MB swapped) after 90 s against ~80 MB
+    // of live translations; ten such processes made the host swap. Hence the soft
     // budget below.
     static constexpr usize kArenaSize = 4096ull * 1024 * 1024; // total budget
     // Resident cap on live chunks (VITREO_JIT_ARENA_SOFT_MB overrides; 0
     // disables), raised per process by retirement thrash (above). Before a fresh chunk would pass it, the coldest chunks are
     // retired down to soft - max(soft/8, one chunk), so a round is paid once
     // per ~soft/8 of new code rather than once per chunk. 512 MB is the budget
-    // measured cost-free on a launcher (above) — and that measurement was under
+    // measured cost-free on a launcher (above) -- and that measurement was under
     // the full-drain ring, which discarded every translation and the memo at
     // once; per-chunk coldest-first retirement is strictly cheaper. Halved
     // under host memory-pressure warn, quartered under critical, never below
     // kArenaSoftBudgetFloor -- and never below the budget thrash taught the
-    // process. 2026-10-19: a 64-bit title menu keeps ~890 MB of live
+    // process: a 64-bit title menu keeps ~890 MB of live
     // translations; at a flat 512 MB every round retired the working set and
     // the title ran at 3 FPS instead of 39. The 512 MB cost-nothing figure
     // was measured on a launcher.
     static constexpr usize kArenaSoftBudget = 512ull * 1024 * 1024;
     static constexpr usize kArenaSoftBudgetFloor = 64ull * 1024 * 1024;
+    // What a game in front starts with instead: this share of the machine's
+    // memory, at most this much. Finding the size of a large working set by
+    // thrash costs two rounds per doubling, and in a round every thread walks
+    // its cache and translates its hot code again: 60-230 ms pauses while
+    // playing. A large title settles between 1 and 2 GB either way.
+    static constexpr usize kFrontGameMemoryShare = 12;
+    static constexpr usize kFrontGameSoftBudgetMax = 2048ull * 1024 * 1024;
+    // What a program behind a game keeps: 1/this of the configured budget.
+    // Measured: 23 processes of a store and a launcher held 15.5 GB behind the
+    // game they had started, most of it translations of start-up code and the
+    // records of them; the host compressed 100,000 pages a second, and the
+    // game waited for its own.
+    static constexpr usize kBehindGameShare = 4;
     // The reservation is carved into chunks of this size (power of two,
     // `VITREO_JIT_ARENA_CHUNK_MB` overrides, 1-512). A chunk is the unit of
     // retirement: retiring one invalidates only the code it holds, unpatches
     // only the direct links that enter it, and purges only its memo records.
-    // 8 MB is a few thousand blocks — small enough that a retirement costs a
+    // 8 MB is a few thousand blocks -- small enough that a retirement costs a
     // fraction of a percent of a large guest's working set, large enough
     // that taking a new one (the only global allocator operation) is rare.
     static constexpr usize kArenaChunkSize = 8ull * 1024 * 1024;
@@ -576,7 +703,9 @@ public:
         bool pending_free{false};
         u64 retired_epoch{0};
         u64 retired_ns{0};
-        std::vector<ArenaIncomingLink> incoming;
+        // A deque: a popular chunk collects hundreds of thousands, and a
+        // vector copies them all each time it grows, under the chunk mutex.
+        std::deque<ArenaIncomingLink> incoming;
         // Bytes handed out from the top of the chunk by alloc_far_branch.
         usize island_used{0};
         // Pages released with MADV_FREE_REUSABLE; the kernel may discard
@@ -584,7 +713,8 @@ public:
         bool reusable{false};
     };
 
-    static RetirementObserver s_retirement_observer;
+    static std::atomic<RetirementObserver> s_retirement_observer;
+    static std::atomic<RetirementMaintenance> s_retirement_maintenance;
     static std::once_flag   s_arena_init_flag;
     static void*            s_arena_reservation; // Reservation + guards
     static usize            s_arena_total;       // Reservation size
@@ -599,7 +729,7 @@ public:
     static std::unique_ptr<ArenaChunk[]> s_arena_chunks;
     // Guards chunk metadata and the take/retire/sweep transitions. Cold:
     // taken once per chunk, never per block.
-    static std::mutex       s_arena_chunk_mutex;
+    static JitLeafLock      s_arena_chunk_mutex;
     // Chunks a compiler can take without retiring anything.
     static std::atomic<usize> s_arena_available;
     // Retired chunks whose bytes are not yet recycled.
@@ -609,7 +739,7 @@ public:
     // Reclamation epoch. Every thread inside the arena publishes the epoch
     // it entered at (see ArenaReadLease); a retirement bumps it, and a
     // retired chunk is recycled only once no thread still publishes an
-    // epoch older than the bump — i.e. every thread that could have been
+    // epoch older than the bump -- i.e. every thread that could have been
     // executing its code has left or re-entered since.
     static std::atomic<u64> s_arena_epoch;
     // Retirement rounds so far; the per-thread purge trigger.
@@ -649,24 +779,40 @@ public:
         [[nodiscard]] static bool thread_holds() noexcept;
         /// The calling thread's lease state, for callers that run on one
         /// thread for their whole life and are entered per dispatched block.
-        /// On Darwin EVERY thread_local access -- initial-exec or not -- is a
+        /// On Darwin every thread_local access -- initial-exec or not -- is a
         /// `_tlv_get_addr` call, and thread_holds() + refresh_epoch() were
         /// two of them on every JitCompiler::execute() (1.1% of a browser
         /// renderer's busy time was that function). Resolve the address
         /// once, then use the `*_at` overloads below. The pointer is valid
         /// for the life of the thread and must not be used from another.
-        [[nodiscard]] static void* thread_state() noexcept;
-        [[nodiscard]] static bool thread_holds_at(const void* state) noexcept;
-        static void refresh_epoch_at(void* state) noexcept;
+        struct ThreadState {
+            u32 lease_depth;      // Nested read leases.
+            u32 allocator_depth;  // Nested arena occupancy leases.
+            i32 slot;             // Owned slot or a negative sentinel.
+            u64 epoch;            // Epoch currently published in the slot.
+        };
+        [[nodiscard]] static ThreadState* thread_state() noexcept;
+        /// acquire() and release() with the calling thread's own state.
+        [[nodiscard]] bool acquire_at(ThreadState& state) noexcept;
+        void release_at(ThreadState& state) noexcept;
+        [[nodiscard]] static bool thread_holds_at(const ThreadState* state) noexcept {
+            return state->lease_depth != 0;
+        }
+        static void refresh_epoch_at(ThreadState* state) noexcept {
+            if (state->allocator_depth == 0 || state->slot < 0) return;
+            const u64 epoch = s_arena_epoch.load(std::memory_order_relaxed);
+            if (epoch != state->epoch) publish_epoch(*state, epoch);
+        }
         /// Re-publish this thread's occupancy at the current epoch. Only
         /// valid at a point where the thread holds no pointer into the arena
-        /// that a retirement could have invalidated without it noticing —
+        /// that a retirement could have invalidated without it noticing --
         /// the dispatcher entry, where every published pointer is about to
         /// be re-validated. Lets a long-lived chain lease stop blocking the
         /// recycling of chunks it can no longer reach.
         static void refresh_epoch() noexcept;
 
     private:
+        static void publish_epoch(ThreadState& state, u64 epoch) noexcept;
         bool m_acquired{false};
     };
 
@@ -705,8 +851,12 @@ public:
     public:
         enum class Resume : u8 { Continue, Redispatch, LeaseLost };
 
-        explicit HostCallSafepoint(ArenaReadLease* lease) noexcept
-            : m_lease(lease) {}
+        /// @p thread: the calling thread's ArenaReadLease::thread_state()
+        /// when the caller has it, else null.
+        explicit HostCallSafepoint(
+            ArenaReadLease* lease,
+            ArenaReadLease::ThreadState* thread = nullptr) noexcept
+            : m_lease(lease), m_thread(thread) {}
         HostCallSafepoint(const HostCallSafepoint&) = delete;
         HostCallSafepoint& operator=(const HostCallSafepoint&) = delete;
 
@@ -719,7 +869,8 @@ public:
             // The retirement sequence this chain last purged against. A
             // retirement that lands while the thread is parked bumps it.
             m_horizon = s_arena_retire_seq.load(std::memory_order_relaxed);
-            m_lease->release();
+            if (m_thread != nullptr) m_lease->release_at(*m_thread);
+            else m_lease->release();
             m_parked = true;
         }
 
@@ -730,7 +881,8 @@ public:
                 return m_resume;
             }
             m_parked = false;
-            if (!m_lease->acquire()) {
+            if (!(m_thread != nullptr ? m_lease->acquire_at(*m_thread)
+                                      : m_lease->acquire())) {
                 m_resume = Resume::LeaseLost;
                 return m_resume;
             }
@@ -746,6 +898,7 @@ public:
 
     private:
         ArenaReadLease* m_lease;
+        ArenaReadLease::ThreadState* m_thread;
         u64 m_horizon{0};
         Resume m_resume{Resume::Continue};
         bool m_parked{false};
@@ -765,8 +918,8 @@ public:
     static std::atomic<u64>  s_arena_gate_refusals;
     // Host calls are safepoints (HostCallSafepoint): a thread parked in a
     // guest wait holds no lease, so the drain normally completes. This is the
-    // safety net for a lease that still cannot drain — a thread that never
-    // returns to a dispatcher safe point — so that a transient rollover
+    // safety net for a lease that still cannot drain -- a thread that never
+    // returns to a dispatcher safe point -- so that a transient rollover
     // interlock can never become a permanent, process-wide loss of native
     // execution. The closed window is bounded: an attempt that cannot drain
     // gives the gate back and retries after a cooldown that backs off while
@@ -792,6 +945,7 @@ public:
     static usize retire_arena_victims(std::vector<usize> victims);
     /// Under s_arena_chunk_mutex: recount s_arena_available.
     static void arena_recount_locked() noexcept;
+    [[nodiscard]] static usize arena_generation_credit_locked() noexcept;
     /// Under s_arena_chunk_mutex: recompute s_arena_min_generation.
     static void arena_refresh_min_generation_locked() noexcept;
     /// Under s_arena_chunk_mutex: recycle one pending chunk's bytes.
@@ -824,6 +978,12 @@ public:
     static u32 s_thrash_streak;
     // The budget thrash taught this process; 0 until the first raise.
     static std::atomic<usize> s_soft_learned;
+    static std::atomic<bool> s_in_focus;
+    static std::atomic<bool> s_behind_game;
+    // As s_soft_learned, for this stay behind a game.
+    static std::atomic<usize> s_behind_learned;
+    // Chunks armed later hold what this process still runs behind a game.
+    static std::atomic<u64> s_behind_generation;
     static std::atomic<u32> s_soft_raises;
 
 };

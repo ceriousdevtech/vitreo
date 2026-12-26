@@ -4,6 +4,7 @@
 
 #include "winapi/graphics/d3d9/d3d9_resources_internal.hpp"
 #include "winapi/graphics/d3d9/d3d9_state.hpp"
+#include "winapi/graphics/d3d9/d3d9_switches.hpp"
 
 #include "core/memory/guest_memory.hpp"
 #include "winapi/core/host_gui_pump.hpp"
@@ -17,9 +18,198 @@
 #include <unordered_set>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 using namespace d3d9_resources_detail;
+
+namespace {
+
+// Bring-up probe: log each small texture level descriptor once (up to 64).
+void log_level_desc_once(u32 self, u32 level,
+                         const D3D9Manager::SurfaceState& level_surface) {
+    static std::unordered_set<u64> seen_level_desc;
+    const u64 key =
+        (static_cast<u64>(self) << 32) |
+        (static_cast<u64>(level) << 16) |
+        level_surface.width;
+    if (seen_level_desc.size() < 64 &&
+        seen_level_desc.insert(key).second) {
+        std::fprintf(stderr,
+                     "[d3d9-leveldesc] texture=0x%08x level=%u "
+                     "%ux%u fmt=%u\n",
+                     self, level, level_surface.width,
+                     level_surface.height,
+                     level_surface.format);
+    }
+}
+
+// Palettized level: expand through the device's current palette to BGRA8.
+[[gnu::always_inline]] void expand_palettized_upload(
+    D3D9Manager::TextureState& texture,
+    const D3D9Manager::SurfaceState& level_state,
+    D3D9Manager::DeviceState* device_state, const u8*& upload,
+    u32& upload_pitch, std::vector<u8>& expanded) {
+    const u8* palette =
+        device_state != nullptr
+            ? resolve_current_palette_entries(*device_state)
+            : nullptr;
+    if (d3d9_expand_palettized_to_bgra8(
+            texture.format, level_state.width,
+            level_state.height, upload,
+            level_state.pitch, palette, expanded)) {
+        upload = expanded.data();
+        upload_pitch = level_state.width * 4u;
+        if (device_state != nullptr) {
+            texture.palettized_upload_serial =
+                device_state->texture_palette_serial;
+        }
+    }
+}
+
+// Non-BGRA, non-palettized level: expand special bump formats to RGBA32F,
+// everything else the converter knows to BGRA8.
+[[gnu::always_inline]] void expand_non_native_upload(
+    u32 format, const D3D9Manager::SurfaceState& level_state,
+    const u8*& upload, u32& upload_pitch, std::vector<u8>& expanded) {
+    const bool expanded_bump =
+        d3d9_expand_special_bump_to_rgba32f(
+            format, level_state.width,
+            level_state.height, upload, level_state.pitch,
+            expanded);
+    if (expanded_bump || d3d9_expand_lock_to_bgra8(
+            format, level_state.width,
+            level_state.height, upload, level_state.pitch,
+            expanded)) {
+        upload = expanded.data();
+        upload_pitch = level_state.width *
+                       (expanded_bump ? 16u : 4u);
+    }
+}
+
+// Bring-up: A8R8G8B8 UI atlases that upload as white with A=0 at the origin
+// may still be fully transparent -- which SRCALPHA menu draws would not show.
+// Count alpha and optionally dump a PPM of RGB + alpha-as-gray.
+void log_upload_alpha_and_dump(u32 self,
+                               const D3D9Manager::SurfaceState& level_state,
+                               const u8* upload, u32 upload_pitch) {
+    usize a_nonzero = 0;
+    usize a_sum = 0;
+    u8 a_min = 255;
+    u8 a_max = 0;
+    for (u32 y = 0; y < level_state.height; ++y) {
+        const u8* row =
+            upload +
+            static_cast<usize>(y) * upload_pitch;
+        for (u32 x = 0; x < level_state.width; ++x) {
+            const u8 a = row[x * 4u + 3u];
+            if (a != 0) ++a_nonzero;
+            a_sum += a;
+            if (a < a_min) a_min = a;
+            if (a > a_max) a_max = a;
+        }
+    }
+    std::fprintf(stderr,
+                 "[d3d9-upload-alpha] texture=0x%08x "
+                 "%ux%u a_nonzero=%zu/%u a_min=%u "
+                 "a_max=%u a_mean=%u\n",
+                 self, level_state.width,
+                 level_state.height, a_nonzero,
+                 level_state.width * level_state.height,
+                 a_min, a_max,
+                 static_cast<unsigned>(
+                     a_sum /
+                     std::max<usize>(
+                         1, static_cast<usize>(
+                                level_state.width) *
+                                level_state.height)));
+    const char* dump_dir =
+        switches::d3d9::d3d9_dump_upload.c_str();
+    static u32 dumps = 0;
+    if (dump_dir != nullptr && dumps < 6u) {
+        char path[512];
+        std::snprintf(path, sizeof(path),
+                      "%s/tex_%08x_%ux%u.ppm", dump_dir,
+                      self, level_state.width,
+                      level_state.height);
+        if (FILE* fp = std::fopen(path, "wb")) {
+            // Side-by-side RGB | alpha-as-luma.
+            const u32 out_w = level_state.width * 2u;
+            std::fprintf(fp, "P6\n%u %u\n255\n", out_w,
+                         level_state.height);
+            std::vector<u8> row(static_cast<usize>(out_w) *
+                                3u);
+            for (u32 y = 0; y < level_state.height; ++y) {
+                const u8* src =
+                    upload +
+                    static_cast<usize>(y) * upload_pitch;
+                for (u32 x = 0; x < level_state.width;
+                     ++x) {
+                    const u8 b = src[x * 4u + 0u];
+                    const u8 g = src[x * 4u + 1u];
+                    const u8 r = src[x * 4u + 2u];
+                    const u8 a = src[x * 4u + 3u];
+                    const usize o =
+                        static_cast<usize>(x) * 3u;
+                    row[o + 0] = r;
+                    row[o + 1] = g;
+                    row[o + 2] = b;
+                    const usize oa =
+                        static_cast<usize>(
+                            x + level_state.width) *
+                        3u;
+                    row[oa + 0] = a;
+                    row[oa + 1] = a;
+                    row[oa + 2] = a;
+                }
+                std::fwrite(row.data(), 1, row.size(),
+                            fp);
+            }
+            std::fclose(fp);
+            ++dumps;
+            std::fprintf(stderr,
+                         "[d3d9-upload-dump] wrote %s\n",
+                         path);
+        }
+    }
+}
+
+// Bring-up probe: is the guest handing us real pixels, or a blank surface?
+// Distinguishes a broken guest-side image decode from a rendering fault.
+void log_upload_content(u32 self,
+                        const D3D9Manager::SurfaceState& level_state,
+                        const u8* upload, u32 upload_pitch) {
+    const usize bytes =
+        static_cast<usize>(upload_pitch) * level_state.height;
+    usize nonzero = 0;
+    u64 hash = 0xcbf29ce484222325ull;
+    for (usize i = 0; i < bytes; ++i) {
+        if (upload[i] != 0) ++nonzero;
+        hash = (hash ^ upload[i]) * 0x100000001b3ull;
+    }
+    std::fprintf(stderr,
+                 "[d3d9-upload] texture=0x%08x %ux%u fmt=%u "
+                 "bytes=%zu nonzero=%zu hash=0x%llx "
+                 "head=%02x%02x%02x%02x %02x%02x%02x%02x\n",
+                 self, level_state.width, level_state.height,
+                 level_state.format, bytes, nonzero,
+                 static_cast<unsigned long long>(hash),
+                 bytes > 0 ? upload[0] : 0,
+                 bytes > 1 ? upload[1] : 0,
+                 bytes > 2 ? upload[2] : 0,
+                 bytes > 3 ? upload[3] : 0,
+                 bytes > 4 ? upload[4] : 0,
+                 bytes > 5 ? upload[5] : 0,
+                 bytes > 6 ? upload[6] : 0,
+                 bytes > 7 ? upload[7] : 0);
+    if (level_state.format == 21u &&
+        level_state.width >= 64u &&
+        level_state.height >= 32u &&
+        upload_pitch >= level_state.width * 4u) {
+        log_upload_alpha_and_dump(self, level_state, upload, upload_pitch);
+    }
+}
+
+} // namespace
 
 // =============================================================================
 // IDirect3DTexture9
@@ -51,7 +241,13 @@ void D3D9Manager::dispatch_texture(Marshaler& m, usize slot, u32 self) {
             entry->device, level_width, level_height, texture.format,
             texture.usage, texture.pool,
             static_cast<int>(SurfaceState::Kind::TextureLevel), self, level);
-        if (surface != 0) texture.level_surfaces[level] = surface;
+        if (surface != 0) {
+            texture.level_surfaces[level] = surface;
+            if (ComObject* created = find(surface, D3D9InterfaceId::Surface);
+                created != nullptr && created->surface) {
+                created->surface->shared_opening = texture.shared_opening;
+            }
+        }
         return surface;
     };
 
@@ -124,24 +320,12 @@ void D3D9Manager::dispatch_texture(Marshaler& m, usize slot, u32 self) {
             m.set_return(D3DERR_INVALIDCALL);
             return;
         }
-        if (std::getenv("VITREO_D3D9_DRAW_DIAG") != nullptr &&
+        const bool draw_diag_on = switches::d3d9::d3d9_draw_diag.enabled();
+        if (draw_diag_on &&
             surface_entry->surface->height > 0 &&
             surface_entry->surface->height <= 64 &&
             surface_entry->surface->width <= 256) {
-            static std::unordered_set<u64> seen_level_desc;
-            const u64 key =
-                (static_cast<u64>(self) << 32) |
-                (static_cast<u64>(level) << 16) |
-                surface_entry->surface->width;
-            if (seen_level_desc.size() < 64 &&
-                seen_level_desc.insert(key).second) {
-                std::fprintf(stderr,
-                             "[d3d9-leveldesc] texture=0x%08x level=%u "
-                             "%ux%u fmt=%u\n",
-                             self, level, surface_entry->surface->width,
-                             surface_entry->surface->height,
-                             surface_entry->surface->format);
-            }
+            log_level_desc_once(self, level, *surface_entry->surface);
         }
         m.set_return(D3D_OK);
         return;
@@ -188,7 +372,10 @@ void D3D9Manager::dispatch_texture(Marshaler& m, usize slot, u32 self) {
             return;
         }
         SurfaceState& level_state = *surface_entry->surface;
-        if (level_state.locked || level_state.pixels == 0) {
+        // Only the creator of a shared resource may lock it (Learn,
+        // "Feature Summary (Direct3D 9 for Windows Vista)").
+        if (level_state.locked || level_state.pixels == 0 ||
+            texture.shared_opening) {
             m.set_return(D3DERR_INVALIDCALL);
             return;
         }
@@ -265,35 +452,12 @@ void D3D9Manager::dispatch_texture(Marshaler& m, usize slot, u32 self) {
                         device_entry->device_state) {
                         device_state = device_entry->device_state.get();
                     }
-                    const u8* palette =
-                        device_state != nullptr
-                            ? resolve_current_palette_entries(*device_state)
-                            : nullptr;
-                    if (d3d9_expand_palettized_to_bgra8(
-                            texture.format, level_state.width,
-                            level_state.height, upload,
-                            level_state.pitch, palette, expanded)) {
-                        upload = expanded.data();
-                        upload_pitch = level_state.width * 4u;
-                        if (device_state != nullptr) {
-                            texture.palettized_upload_serial =
-                                device_state->texture_palette_serial;
-                        }
-                    }
+                    expand_palettized_upload(texture, level_state,
+                                             device_state, upload,
+                                             upload_pitch, expanded);
                 } else if (!native_bgra) {
-                    const bool expanded_bump =
-                        d3d9_expand_special_bump_to_rgba32f(
-                            texture.format, level_state.width,
-                            level_state.height, upload, level_state.pitch,
-                            expanded);
-                    if (expanded_bump || d3d9_expand_lock_to_bgra8(
-                            texture.format, level_state.width,
-                            level_state.height, upload, level_state.pitch,
-                            expanded)) {
-                        upload = expanded.data();
-                        upload_pitch = level_state.width *
-                                       (expanded_bump ? 16u : 4u);
-                    }
+                    expand_non_native_upload(texture.format, level_state,
+                                             upload, upload_pitch, expanded);
                 }
                 if (!texture.backend->update(level, upload, upload_pitch)) {
                     VITREO_TRACE("[d3d9] UnlockRect: backend rejected the "
@@ -309,123 +473,11 @@ void D3D9Manager::dispatch_texture(Marshaler& m, usize slot, u32 self) {
                                  self, level_state.width, level_state.height,
                                  level, upload_pitch);
                 }
-                // Bring-up probe: is the guest handing us real pixels, or a
-                // blank surface? Distinguishes a broken guest-side image
-                // decode from a rendering fault.
-                static const bool upload_content_diag =
-                    std::getenv("VITREO_D3D9_UPLOAD_CONTENT") != nullptr;
+                const bool upload_content_diag =
+                    switches::d3d9::d3d9_upload_content.enabled();
                 if (upload_content_diag) {
-                    const usize bytes =
-                        static_cast<usize>(upload_pitch) * level_state.height;
-                    usize nonzero = 0;
-                    u64 hash = 0xcbf29ce484222325ull;
-                    for (usize i = 0; i < bytes; ++i) {
-                        if (upload[i] != 0) ++nonzero;
-                        hash = (hash ^ upload[i]) * 0x100000001b3ull;
-                    }
-                    std::fprintf(stderr,
-                                 "[d3d9-upload] texture=0x%08x %ux%u fmt=%u "
-                                 "bytes=%zu nonzero=%zu hash=0x%llx "
-                                 "head=%02x%02x%02x%02x %02x%02x%02x%02x\n",
-                                 self, level_state.width, level_state.height,
-                                 level_state.format, bytes, nonzero,
-                                 static_cast<unsigned long long>(hash),
-                                 bytes > 0 ? upload[0] : 0,
-                                 bytes > 1 ? upload[1] : 0,
-                                 bytes > 2 ? upload[2] : 0,
-                                 bytes > 3 ? upload[3] : 0,
-                                 bytes > 4 ? upload[4] : 0,
-                                 bytes > 5 ? upload[5] : 0,
-                                 bytes > 6 ? upload[6] : 0,
-                                 bytes > 7 ? upload[7] : 0);
-                    // Bring-up: A8R8G8B8 UI atlases that upload as white with
-                    // A=0 at the origin may still be fully transparent — which
-                    // SRCALPHA menu draws would not show. Count alpha and
-                    // optionally dump a PPM of RGB + alpha-as-gray.
-                    if (level_state.format == 21u &&
-                        level_state.width >= 64u &&
-                        level_state.height >= 32u &&
-                        upload_pitch >= level_state.width * 4u) {
-                        usize a_nonzero = 0;
-                        usize a_sum = 0;
-                        u8 a_min = 255;
-                        u8 a_max = 0;
-                        for (u32 y = 0; y < level_state.height; ++y) {
-                            const u8* row =
-                                upload +
-                                static_cast<usize>(y) * upload_pitch;
-                            for (u32 x = 0; x < level_state.width; ++x) {
-                                const u8 a = row[x * 4u + 3u];
-                                if (a != 0) ++a_nonzero;
-                                a_sum += a;
-                                if (a < a_min) a_min = a;
-                                if (a > a_max) a_max = a;
-                            }
-                        }
-                        std::fprintf(stderr,
-                                     "[d3d9-upload-alpha] texture=0x%08x "
-                                     "%ux%u a_nonzero=%zu/%u a_min=%u "
-                                     "a_max=%u a_mean=%u\n",
-                                     self, level_state.width,
-                                     level_state.height, a_nonzero,
-                                     level_state.width * level_state.height,
-                                     a_min, a_max,
-                                     static_cast<unsigned>(
-                                         a_sum /
-                                         std::max<usize>(
-                                             1, static_cast<usize>(
-                                                    level_state.width) *
-                                                    level_state.height)));
-                        static const char* dump_dir =
-                            std::getenv("VITREO_D3D9_DUMP_UPLOAD");
-                        static u32 dumps = 0;
-                        if (dump_dir != nullptr && dumps < 6u) {
-                            char path[512];
-                            std::snprintf(path, sizeof(path),
-                                          "%s/tex_%08x_%ux%u.ppm", dump_dir,
-                                          self, level_state.width,
-                                          level_state.height);
-                            if (FILE* fp = std::fopen(path, "wb")) {
-                                // Side-by-side RGB | alpha-as-luma.
-                                const u32 out_w = level_state.width * 2u;
-                                std::fprintf(fp, "P6\n%u %u\n255\n", out_w,
-                                             level_state.height);
-                                std::vector<u8> row(static_cast<usize>(out_w) *
-                                                    3u);
-                                for (u32 y = 0; y < level_state.height; ++y) {
-                                    const u8* src =
-                                        upload +
-                                        static_cast<usize>(y) * upload_pitch;
-                                    for (u32 x = 0; x < level_state.width;
-                                         ++x) {
-                                        const u8 b = src[x * 4u + 0u];
-                                        const u8 g = src[x * 4u + 1u];
-                                        const u8 r = src[x * 4u + 2u];
-                                        const u8 a = src[x * 4u + 3u];
-                                        const usize o =
-                                            static_cast<usize>(x) * 3u;
-                                        row[o + 0] = r;
-                                        row[o + 1] = g;
-                                        row[o + 2] = b;
-                                        const usize oa =
-                                            static_cast<usize>(
-                                                x + level_state.width) *
-                                            3u;
-                                        row[oa + 0] = a;
-                                        row[oa + 1] = a;
-                                        row[oa + 2] = a;
-                                    }
-                                    std::fwrite(row.data(), 1, row.size(),
-                                                fp);
-                                }
-                                std::fclose(fp);
-                                ++dumps;
-                                std::fprintf(stderr,
-                                             "[d3d9-upload-dump] wrote %s\n",
-                                             path);
-                            }
-                        }
-                    }
+                    log_upload_content(self, level_state, upload,
+                                       upload_pitch);
                 }
                 static u32 unlock_ok = 0;
                 ++unlock_ok;
@@ -460,4 +512,4 @@ void D3D9Manager::dispatch_texture(Marshaler& m, usize slot, u32 self) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

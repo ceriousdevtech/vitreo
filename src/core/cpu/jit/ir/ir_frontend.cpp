@@ -18,7 +18,7 @@
 /// for `Sub32` as `flag_dst + flag_src`, and for `Neg32` it computes
 /// `0 - flag_src` against `flag_dst`. Getting this backwards produces flags
 /// that are wrong only for asymmetric operands, which parity tests built from
-/// symmetric ones would not catch — so the mapping is asserted by name in the
+/// symmetric ones would not catch -- so the mapping is asserted by name in the
 /// unit tests rather than left to the reader.
 ///
 /// The logic ops (`And32`/`Or32`/`Xor32`) read only `flag_dst`; operand 0 is
@@ -28,8 +28,8 @@
 ///
 /// `FlagRepr::InCpuStateRecord` is the architecturally authoritative home, and
 /// it is correct at every point including a fault. Choosing a cheaper
-/// representation — proving the definition dead, or keeping it in host NZCV for
-/// a nearby consumer — is milestone M3's flag-demand analysis, and it is a
+/// representation -- proving the definition dead, or keeping it in host NZCV for
+/// a nearby consumer -- is milestone M3's flag-demand analysis, and it is a
 /// *pass over this output*, not a frontend decision. The frontend's job is to
 /// state the semantics; deciding what need not be computed is the middle-end's.
 ///
@@ -47,7 +47,10 @@
 
 #include "core/cpu/decode/decoder.hpp"
 
+#include <algorithm>
+#include <cstring>
 #include <string>
+#include <vector>
 
 namespace vitreo::cpu::jit::ir {
 
@@ -70,10 +73,15 @@ const char* decline_reason_name(DeclineReason reason) noexcept {
     return "?";
 }
 
+#include "ir_decoded_plan.inc"
+
 BuildResult build_block(const DecodedInstruction* insns, const u64* rips,
                         u32 count, u64 entry_rip, bool is_64bit,
                         bool recovery_available, IrBlock& out,
-                        std::string* verifier_why, u16 recovery_gprs) {
+                        std::string* verifier_why, u16 recovery_gprs,
+                        const u8* cfg_dispatch_sites, bool reuse_decoded,
+                        SegmentBuild* segment) {
+    if (segment != nullptr) segment->accepted = 0;
     out.clear();
     out.entry_rip = entry_rip;
     out.is_64bit = is_64bit;
@@ -90,6 +98,8 @@ BuildResult build_block(const DecodedInstruction* insns, const u64* rips,
         result.blocking_opcode =
             (index < count && insns != nullptr)
                 ? static_cast<u32>(insns[index].opcode) : 0u;
+        // A segment is a second look at a block already counted.
+        if (segment != nullptr) return result;
         stats::record(result);
         if (stats::per_block_log()) {
             std::fprintf(stderr,
@@ -109,29 +119,120 @@ BuildResult build_block(const DecodedInstruction* insns, const u64* rips,
     if (count > kMaxBlockInsns)
         return give_up(DeclineReason::BlockTooLong, kNoInsnIndex);
 
-    // Census of what the guest actually executes, taken BEFORE any decline so
+    // Census of what the guest actually executes, taken before any decline so
     // the denominator is every block Tier 1 was asked about rather than every
-    // block it accepted. Answers the M9 demand question — how much SSE is
-    // there to migrate — without depending on the first-blocker histogram,
+    // block it accepted. Answers the M9 demand question -- how much SSE is
+    // there to migrate -- without depending on the first-blocker histogram,
     // which cannot see an SSE instruction in a block that declined earlier for
     // another reason.
-    stats::note_block_census(insns, count);
+    if (segment == nullptr) stats::note_block_census(insns, count);
 
+    ReturnPlan* copy = nullptr;
+    if (reuse_decoded && is_64bit && !cfg_dispatch_sites && count >= 8 && count <= 48 &&
+        !stats::enabled() &&
+        (insns[count - 1].opcode == Opcode::RET_NEAR ||
+         insns[count - 1].opcode == Opcode::RET_NEAR_IMM16)) {
+        static thread_local ReturnPlan slots[8];
+        // A second sighting justifies capture. Hash collisions can only
+        // change admission, since replay compares the complete input.
+        u32 tag = count;
+        for (u32 i = 0; i < count; ++i)
+            tag = tag * 31 + static_cast<u32>(insns[i].opcode);
+        copy = &slots[(tag >> 16) % std::size(slots)];
+        if (copy->recent != tag) {
+            copy->recent = tag;
+            copy = nullptr;
+        }
+        u64 rip = entry_rip;
+        for (u32 i = 0; copy && i < count; ++i) {
+            if ((rip >> 47) != 0 || !insns[i].length || rip != rips[i] ||
+                insns[i].operand_count > MAX_OPERANDS) {
+                copy = nullptr;
+                break;
+            }
+            rip += insns[i].length;
+        }
+        if (copy && copy->replay(insns, count, entry_rip, recovery_available, out) &&
+            verify(out, nullptr)) {
+            ++return_replays;
+            result.ok = true;
+            result.reason = DeclineReason::None;
+            result.insn_index = kNoInsnIndex;
+            return result;
+        }
+        if (copy) {
+            out.clear();
+            out.entry_rip = entry_rip;
+            out.is_64bit = true;
+            out.recovery_gprs = recovery_gprs;
+        }
+    }
+    // A skipped call is a side exit, not a control-flow merge. The
+    // decoded-plan cache is per instruction and cannot encode a decision
+    // that depends on the displacement and the next three boundaries.
+    bool interior_call = false;
+    if (is_64bit) {
+        for (u32 i = 2; i + 1 < count; ++i)
+            if (insns[i].opcode == Opcode::CALL_REL32) {
+                interior_call = true;
+                break;
+            }
+    }
+    // A branch to a later instruction of the trace makes that instruction a
+    // join. Neither cache can encode one: whether an instruction starts with a
+    // `Join` depends on other instructions' displacements.
+    bool joins = false;
+    if (is_64bit) {
+        for (u32 i = 0; i + 2 < count && !joins; ++i) {
+            if (insns[i].operand_count == 0 ||
+                (insns[i].operands[0].type != OperandType::Rel8 &&
+                 insns[i].operands[0].type != OperandType::Rel32)) continue;
+            const u64 target = rips[i] + insns[i].length +
+                               static_cast<u64>(insns[i].operands[0].imm);
+            for (u32 k = i + 2; k < count && !joins; ++k) joins = rips[k] == target;
+        }
+    }
+    std::vector<u64> join_targets;   // of the mid-block Jcc built so far
+    bool record = false;
+    DecodedPlan* plan = reuse_decoded && !interior_call && !joins && is_64bit && !cfg_dispatch_sites
+        ? select_plan(insns, count, record) : nullptr;
+    if (plan && !record) out.insts.reserve(plan->ops.size());
     IrBuilder builder(out);
     // The most recent flag definition, so a Jcc can name the value it tests.
     // A running variable rather than a search because that is exactly the
-    // architectural fact: x86 has ONE flags register, and the last writer owns
+    // architectural fact: x86 has one flags register, and the last writer owns
     // it. When block input values arrive (M2), this starts at the block's
     // incoming flags value instead of "none".
     ValueId live_flags = kInvalidValue;
     for (u32 i = 0; i < count; ++i) {
+        if (plan) {
+            if (record) {
+                plan->steps[i] = {out.insts.size(), out.next_value, live_flags};
+            } else if (plan->replay(i, insns[i], rips[i], out, live_flags)) {
+                ++replayed;
+                continue;
+            }
+        }
         builder.set_rip(rips[i]);
+        builder.set_cfg_dispatch_site(cfg_dispatch_sites != nullptr &&
+                                      cfg_dispatch_sites[i] != 0);
         const u64 next_rip = rips[i] + insns[i].length;
         const usize before = out.insts.size();
+        const ValueId values_before = out.next_value;
+        if (std::find(join_targets.begin(), join_targets.end(), rips[i]) !=
+            join_targets.end())
+            live_flags = builder.join(live_flags);
         const InsnVerdict verdict = is_64bit
             ? build_long_mode_insn(builder, insns[i], next_rip, live_flags)
             : build_insn(builder, insns[i], next_rip, live_flags);
-        if (!verdict.ok) return give_up(verdict.reason, i);
+        if (!verdict.ok) {
+            if (segment == nullptr || i == 0) return give_up(verdict.reason, i);
+            out.insts.resize(before);
+            out.next_value = values_before;
+            count = i;
+            segment->open_end = true;
+            break;
+        }
         for (usize j = before; j < out.insts.size(); ++j) {
             const Inst& in = out.insts[j];
             if (in.op == Op::DefFlags) live_flags = in.result;
@@ -148,9 +249,32 @@ BuildResult build_block(const DecodedInstruction* insns, const u64* rips,
                     return give_up(DeclineReason::UnsupportedOperand, i,
                                    "noncanonical-target");
                 }
+                if (joins && in.op == Op::Jcc) join_targets.push_back(t);
+            }
+        }
+        if (interior_call && i + 3 < count && out.insts.size() > before &&
+            insns[i + 1].opcode == Opcode::MOV_R32_IMM32 &&
+            insns[i + 2].opcode == Opcode::CALL_REL32) {
+            auto& guard = out.insts.back();
+            if (guard.op == Op::Jcc && guard.branch.target == rips[i + 3] &&
+                guard.branch.fallthrough == rips[i + 1]) {
+                // Intel SDM Vol. 2 Jcc pairs complementary conditions by
+                // bit zero. On the cold edge restart at the MOV, before
+                // committing the argument, the return slot or RSP.
+                guard.branch.cond ^= 1;
+                std::swap(guard.branch.target, guard.branch.fallthrough);
+                guard.op = Op::CondExit;
+                if (joins) join_targets.pop_back();
+                i += 2;
             }
         }
     }
+
+    out.open_end = segment != nullptr && segment->open_end;
+
+    // Capture before Jcc conversion, flag demand, recovery and optimization.
+    // Do not admit this copy until the original passes verification.
+    if (record) plan->capture(insns, count, out, live_flags);
 
     // A long-mode trace continues past its conditional branches along the
     // fall-through (block_decoder.cpp), so every Jcc but the last is a side
@@ -158,24 +282,27 @@ BuildResult build_block(const DecodedInstruction* insns, const u64* rips,
     // each from the live flags at its position, which is the operand a
     // CondExit requires. A 32-bit block keeps its rule that a Jcc ends it.
     //
-    // A branch whose target is ANOTHER INSTRUCTION OF THIS BLOCK is a join
-    // inside the trace, which the stencil path compiles in place. This IR has
-    // no control-flow merge: values and flags defined between the branch and
-    // its target would be undefined on the taken edge. Leaving to the target
-    // instead is correct but puts a block exit on every taken edge; on
-    // always-taken skips (jit_bench many_blocks, submem_jcc) that measured
-    // 1.3-1.65x slower than the in-place join, so such a block declines.
+    // A branch to a LATER instruction of this block stays in it: that
+    // instruction starts with a `Join`. Leaving to the target instead is
+    // correct too, but puts a block exit on every taken edge; on always-taken
+    // skips (jit_bench many_blocks, submem_jcc) that measured 1.3-1.65x slower
+    // than the in-place join.
+    //
+    // A branch BACK is a loop. To this block's own start, the exit stub loops
+    // in place (ir_snap_flush_cold_exits). To any other instruction it leaves,
+    // and the block that starts there is the one that loops.
     if (is_64bit) {
-        for (usize j = 0; j + 1 < out.insts.size(); ++j) {
-            if (out.insts[j].op != Op::Jcc) continue;
-            const u64 target = out.insts[j].branch.target;
-            for (u32 k = 0; k < count; ++k) {
-                if (rips[k] == target) {
-                    return give_up(DeclineReason::UnsupportedOperand, k,
-                                   "in-block-join");
+        for (usize j = 0; j + (out.open_end ? 0 : 1) < out.insts.size(); ++j) {
+            Inst& branch = out.insts[j];
+            if (branch.op != Op::Jcc) continue;
+            branch.op = Op::CondExit;
+            for (usize k = j + 1; k < out.insts.size() && joins; ++k) {
+                if (out.insts[k].op == Op::Join &&
+                    out.insts[k].guest_rip == branch.branch.target) {
+                    branch.branch.internal = true;
+                    break;
                 }
             }
-            out.insts[j].op = Op::CondExit;
         }
     }
 
@@ -199,6 +326,9 @@ BuildResult build_block(const DecodedInstruction* insns, const u64* rips,
     if (!verify(out, verifier_why))
         return give_up(DeclineReason::VerifierRejected, kNoInsnIndex, "verifier");
 
+    if (copy) copy->capture(insns, rips, count, recovery_available, out);
+    if (record) plan->valid = true;
+    if (segment != nullptr) segment->accepted = count;
     result.ok = true;
     result.reason = DeclineReason::None;
     result.insn_index = kNoInsnIndex;

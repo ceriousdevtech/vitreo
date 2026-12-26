@@ -13,7 +13,7 @@
 /// tilde replacement, matching FindFirstFileW / NTFS short names on the
 /// oracle (e.g. long_name_file.text -> LONG_N~1.TEX).
 
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <cstdint>
 #include <string>

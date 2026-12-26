@@ -12,7 +12,7 @@ using namespace vitreo::cpu;
 using namespace vitreo::cpu::jit;
 using namespace vitreo::cpu::jit::test;
 
-// x86 permits a 4-byte access at ANY address; a 16-byte-granule crossing is
+// x86 permits a 4-byte access at any address; a 16-byte-granule crossing is
 // ordinary guest code (packed structs, unaligned memcpy tails). ARM's ordered
 // forms do not: with FEAT_LSE2 and SCTLR.nAA=0, LDAPR/LDAR/STLR raise an
 // Alignment fault (SIGBUS) the moment an access straddles a 16-byte granule.

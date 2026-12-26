@@ -11,8 +11,11 @@
 #include <winapi/core/marshaler.hpp>
 #include <winapi/core/thunk_registry.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstring>
+#include <string>
+#include <string_view>
 #include <vector>
 
 using namespace vitreo;
@@ -39,6 +42,10 @@ protected:
             STACK_BASE, 0x1000, MemoryProtection::ReadWrite).is_ok());
         ASSERT_TRUE(memory.map_region(
             THUNK_BASE, 0x10000, MemoryProtection::ReadWrite).is_ok());
+        // The HINSTANCE every call passes: an image base starts with "MZ".
+        ASSERT_TRUE(memory.map_region(
+            INSTANCE, 0x1000, MemoryProtection::ReadWrite).is_ok());
+        ASSERT_TRUE(memory.write_u16(INSTANCE, 0x5A4D).is_ok());
         cpu.init_protected_mode();
         cpu.gpr.rsp = STACK_BASE + 0x800;
         marshaler.attach_cpu(cpu);
@@ -56,7 +63,7 @@ protected:
     }
 
     void set_args(GuestAddr iid, GuestAddr output, GuestAddr outer = 0) {
-        ASSERT_TRUE(memory.write_u32(cpu.gpr.rsp + 4, 0x00400000).is_ok());
+        ASSERT_TRUE(memory.write_u32(cpu.gpr.rsp + 4, static_cast<u32>(INSTANCE)).is_ok());
         ASSERT_TRUE(memory.write_u32(cpu.gpr.rsp + 8, 0x0800).is_ok());
         ASSERT_TRUE(memory.write_u32(
             cpu.gpr.rsp + 12, static_cast<u32>(iid)).is_ok());
@@ -66,10 +73,40 @@ protected:
             cpu.gpr.rsp + 20, static_cast<u32>(outer)).is_ok());
     }
 
+    void write_data_format(GuestAddr address, bool x64, u32 size,
+                           const std::vector<std::array<u32, 2>>& objects) {
+        const u32 pointer_size = x64 ? 8u : 4u;
+        const u32 header_size = x64 ? 32u : 24u;
+        const u32 object_size = x64 ? 24u : 16u;
+        const GuestAddr table = DATA_BASE + 0x1800;
+        ASSERT_TRUE(memory.write_u32(address, header_size));
+        ASSERT_TRUE(memory.write_u32(address + 4, object_size));
+        ASSERT_TRUE(memory.write_u32(address + 8, 2)); // DIDF_RELAXIS
+        ASSERT_TRUE(memory.write_u32(address + 12, size));
+        ASSERT_TRUE(memory.write_u32(address + 16, static_cast<u32>(objects.size())));
+        if (x64) ASSERT_TRUE(memory.write_u64(address + 24, table));
+        else ASSERT_TRUE(memory.write_u32(address + 20, static_cast<u32>(table)));
+        for (usize i = 0; i < objects.size(); ++i) {
+            const GuestAddr entry = table + i * object_size;
+            if (x64) ASSERT_TRUE(memory.write_u64(entry, 0));
+            else ASSERT_TRUE(memory.write_u32(entry, 0));
+            ASSERT_TRUE(memory.write_u32(entry + pointer_size, objects[i][0]));
+            ASSERT_TRUE(memory.write_u32(entry + pointer_size + 4, objects[i][1]));
+            ASSERT_TRUE(memory.write_u32(entry + pointer_size + 8, 0));
+        }
+    }
+
+    void write_mouse_format(GuestAddr address, bool x64, u32 size) {
+        write_data_format(address, x64, size,
+                          {{0, 0x001}, {4, 0x101}, {8, 0x201},
+                           {12, 0x004}, {13, 0x104}, {14, 0x204}});
+    }
+
     static constexpr GuestAddr DATA_BASE = 0x10000;
     static constexpr GuestAddr STACK_BASE = 0x80000;
     static constexpr GuestAddr THUNK_BASE = 0x70000000;
     static constexpr GuestAddr IID_ADDR = DATA_BASE;
+    static constexpr GuestAddr INSTANCE = 0x400000;
     static constexpr GuestAddr OUTPUT = DATA_BASE + 0x100;
 
     GuestMemory memory;
@@ -100,6 +137,144 @@ TEST_F(Dinput8Test, CreatesIDirectInput8A) {
     EXPECT_NE(memory.read_u32(object).value(), 0u);
 }
 
+// Results, output and module loads measured on Windows 11 x86 and x64:
+// tools/oracle_probe/dinput_module_load_probe{32,64}.expected.
+TEST_F(Dinput8Test, CreateReportsNativeErrorsInNativeOrder) {
+    constexpr GuestAddr kUnknownIid = DATA_BASE + 0x40;
+    constexpr GuestAddr kBogusIid = DATA_BASE + 0x60;
+    constexpr u8 kIidUnknown[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46};
+    ASSERT_TRUE(memory.write_bytes(kUnknownIid, kIidUnknown, sizeof(kIidUnknown)).is_ok());
+    ASSERT_TRUE(memory.write_u32(kBogusIid, 1).is_ok());
+    struct Case { GuestAddr instance; u32 version; GuestAddr iid; u32 hr; };
+    const Case cases[] = {
+        {INSTANCE, 0, IID_ADDR, 0x80070015u},      {INSTANCE, 1, IID_ADDR, 0x80070481u},
+        {INSTANCE, 0x0300, IID_ADDR, 0x80070481u}, {INSTANCE, 0x07FF, IID_ADDR, 0x80070481u},
+        {INSTANCE, 0x0800, IID_ADDR, DI_OK},       {INSTANCE, 0x0801, IID_ADDR, 0x8007047Eu},
+        {INSTANCE, 0x0900, IID_ADDR, 0x8007047Eu}, {INSTANCE, 0xFFFFFFFFu, IID_ADDR, 0x8007047Eu},
+        {0, 0x0900, IID_ADDR, 0x80070057u},        {INSTANCE, 0x0900, kBogusIid, E_NOINTERFACE},
+        {0, 0x0800, kBogusIid, E_NOINTERFACE},     {0x1230000, 0x0800, IID_ADDR, 0x80070057u},
+        {INSTANCE, 0x0800, kUnknownIid, DI_OK},
+    };
+    for (const bool x64 : {false, true}) {
+        for (const Case& c : cases) {
+            ASSERT_TRUE(memory.write_u64(OUTPUT, 0x5555555555555555ull).is_ok());
+            EXPECT_EQ(mgr.direct_input8_create_initialized(c.instance, c.version, c.iid, OUTPUT, 0, x64), c.hr)
+                << std::hex << "instance " << c.instance << " version " << c.version << " x64 " << x64;
+            const u64 out = x64 ? memory.read_u64(OUTPUT).value() : memory.read_u32(OUTPUT).value();
+            EXPECT_EQ(out != 0, c.hr == DI_OK);
+        }
+    }
+}
+
+TEST_F(Dinput8Test, CreateLoadsTheModulesWindowsLoads) {
+    std::vector<std::string> loaded;
+    mgr.set_module_loader([&](std::string_view dll) { loaded.emplace_back(dll); });
+    const auto has = [&](const char* dll) {
+        return std::find(loaded.begin(), loaded.end(), dll) != loaded.end();
+    };
+    const auto expect_backend = [&](const char* what) {
+        for (const char* dll : {"hid.dll", "setupapi.dll", "cfgmgr32.dll", "winmm.dll",
+                                "wintrust.dll", "crypt32.dll"}) {
+            EXPECT_TRUE(has(dll)) << what << ' ' << dll;
+        }
+        loaded.clear();
+    };
+    // A NULL output pointer is refused before anything loads.
+    EXPECT_EQ(mgr.direct_input8_create_initialized(INSTANCE, 0x0800, IID_ADDR, 0, 0, true), 0x80004003u);
+    EXPECT_TRUE(loaded.empty());
+    // Every other call loads them, a failing one included.
+    (void)mgr.direct_input8_create_initialized(INSTANCE, 0x0800, IID_ADDR, OUTPUT, 0, true);
+    expect_backend("success");
+    (void)mgr.direct_input8_create_initialized(INSTANCE, 0x0900, IID_ADDR, OUTPUT, 0, true);
+    expect_backend("bad version");
+    (void)mgr.direct_input8_create_initialized(0, 0x0800, IID_ADDR, OUTPUT, 0, false);
+    expect_backend("null instance");
+    (void)mgr.direct_input8_create(0, 0x0800, IID_ADDR, OUTPUT, 0, true);
+    expect_backend("CoCreateInstance");
+    (void)mgr.direct_input_create(INSTANCE, 0x0700, OUTPUT, 0);
+    expect_backend("dinput.dll");
+}
+
+TEST_F(Dinput8Test, GetObjectInfoUsesNativeIdentityAndActiveGuestOffsets) {
+    // Native x86/x64 A/W values from dinput_object_info_probe.expected.
+    constexpr GuestAddr keyboard_guid = DATA_BASE + 0x200;
+    constexpr GuestAddr device_output = DATA_BASE + 0x220;
+    constexpr GuestAddr format = DATA_BASE + 0x240;
+    constexpr GuestAddr info = DATA_BASE + 0x380;
+    constexpr GuestAddr count = DATA_BASE + 0x650;
+    constexpr GuestAddr events = DATA_BASE + 0x660;
+    constexpr GuestAddr property = DATA_BASE + 0x700;
+    constexpr std::array<u8, 16> keyboard{
+        0x61, 0x2b, 0x1d, 0x6f, 0xa0, 0xd5, 0xcf, 0x11,
+        0xbf, 0xc7, 0x44, 0x45, 0x53, 0x54, 0, 0};
+    ASSERT_TRUE(memory.write_bytes(keyboard_guid, keyboard.data(), keyboard.size()));
+    ASSERT_TRUE(memory.write_u32(property + 16, 16));
+    for (bool x64 : {false, true}) {
+        for (bool wide : {false, true}) {
+            SCOPED_TRACE(::testing::Message() << "x64=" << x64 << " wide=" << wide);
+            auto iid = std::to_array(kIidDirectInput8A);
+            iid[0] += wide;
+            ASSERT_TRUE(memory.write_bytes(IID_ADDR, iid.data(), iid.size()));
+            ASSERT_EQ(mgr.direct_input8_create(0, 0x0800, IID_ADDR, OUTPUT, 0, x64), DI_OK);
+            const auto di = x64 ? memory.read_u64(OUTPUT).value() : memory.read_u32(OUTPUT).value();
+            ASSERT_EQ(mgr.create_device(di, keyboard_guid, device_output, 0), DI_OK);
+            const auto device = x64 ? memory.read_u64(device_output).value()
+                                    : memory.read_u32(device_output).value();
+            std::array<u8, 576> sentinel;
+            sentinel.fill(0xcc);
+            const u32 dx3 = wide ? 552 : 292;
+            const u32 full = dx3 + 24;
+            ASSERT_TRUE(memory.write_bytes(info, sentinel.data(), sentinel.size()));
+            ASSERT_TRUE(memory.write_u32(info, full));
+            EXPECT_EQ(mgr.device_get_object_info(device, 0, 0, 1), 0x80004003u);
+            EXPECT_EQ(mgr.device_get_object_info(device, info, 0x1e, 1), 0x80070002u);
+            EXPECT_EQ(mgr.device_get_object_info(device, info, 0, 0), DIERR_INVALIDPARAM);
+            EXPECT_EQ(mgr.device_get_object_info(device, info, 0x70004, 3), 0x80004001u);
+            EXPECT_EQ(memory.read_u32(info + 20).value(), 0xccccccccu);
+            EXPECT_EQ(mgr.device_get_object_info(device, info, 0x1e04, 2), DI_OK);
+            write_data_format(format, x64, 16, {{12, 0x1e0c}, {13, 0x8000000c}});
+            ASSERT_EQ(mgr.device_set_data_format(device, format), DI_OK);
+            ASSERT_TRUE(memory.write_bytes(info, sentinel.data(), sentinel.size()));
+            ASSERT_TRUE(memory.write_u32(info, dx3));
+            EXPECT_EQ(mgr.device_get_object_info(device, info, 12, 1), DI_OK);
+            EXPECT_EQ(memory.read_u32(info + 4).value(), 0x55728220u);
+            EXPECT_EQ(memory.read_u32(info + 20).value(), 0x1eu);
+            EXPECT_EQ(memory.read_u32(info + 24).value(), 0x1e04u);
+            EXPECT_EQ(memory.read_u8(info + 32).value(), 'A');
+            EXPECT_EQ(memory.read_u8(info + dx3 - 1).value(), wide ? 0u : 0xccu);
+            EXPECT_EQ(memory.read_u8(info + dx3).value(), 0xcc);
+            ASSERT_TRUE(memory.write_u32(info, full));
+            EXPECT_EQ(mgr.device_get_object_info(device, info, 0xffffffff, 1), 0x80070002u);
+            EXPECT_EQ(mgr.device_get_object_info(device, info, 0x1e, 1), 0x80070002u);
+            EXPECT_EQ(mgr.device_get_object_info(device, info, 13, 1), 0x80070002u);
+            EXPECT_EQ(mgr.device_get_object_info(device, info, 0x1e0c, 2), 0x80070002u);
+            EXPECT_EQ(mgr.device_get_object_info(device, info, 0x80001e04, 2), DI_OK);
+            EXPECT_EQ(memory.read_u32(info + dx3).value(), 0u);
+            ASSERT_TRUE(memory.write_u32(info, full - 1));
+            EXPECT_EQ(mgr.device_get_object_info(device, info, 12, 1), DIERR_INVALIDPARAM);
+
+            ASSERT_EQ(mgr.device_set_property(device, 1, property), DI_OK);
+            ASSERT_EQ(mgr.device_acquire(device), DI_OK);
+            mgr.note_key_transition('A', true);
+            for (int repeat = 0; repeat < 20; ++repeat) {
+                mgr.note_key_transition('A', true, /*repeat=*/true);
+            }
+            mgr.note_key_transition('A', false);
+            mgr.note_key_transition('B', true);
+            ASSERT_TRUE(memory.write_u32(count, 8));
+            const u32 record_size = x64 ? 24 : 20;
+            ASSERT_EQ(mgr.device_get_device_data(device, record_size, events, count, 0), DI_OK);
+            EXPECT_EQ(memory.read_u32(count).value(), 2u);
+            EXPECT_EQ(memory.read_u32(events).value(), 12u);
+            EXPECT_EQ(memory.read_u32(events + 4).value(), 0x80u);
+            EXPECT_EQ(memory.read_u32(events + record_size).value(), 12u);
+            EXPECT_EQ(memory.read_u32(events + record_size + 4).value(), 0u);
+            EXPECT_EQ(mgr.device_release(device), 0u);
+            EXPECT_EQ(mgr.release(di), 0u);
+        }
+    }
+}
+
 TEST_F(Dinput8Test, MouseImmediateStateReportsAccumulatedRelativeMotionOnce) {
     constexpr GuestAddr MOUSE_GUID = DATA_BASE + 0x200;
     constexpr GuestAddr DEVICE_OUTPUT = DATA_BASE + 0x220;
@@ -111,7 +286,7 @@ TEST_F(Dinput8Test, MouseImmediateStateReportsAccumulatedRelativeMotionOnce) {
     };
     ASSERT_TRUE(memory.write_bytes(MOUSE_GUID, sys_mouse_guid.data(),
                                    sys_mouse_guid.size()).is_ok());
-    ASSERT_TRUE(memory.write_u32(DATA_FORMAT + 12, 16).is_ok());
+    write_mouse_format(DATA_FORMAT, false, 16);
 
     ASSERT_EQ(mgr.direct_input8_create(0, 0x0800, IID_ADDR, OUTPUT, 0, /*is_64bit=*/false), DI_OK);
     const u32 object = memory.read_u32(OUTPUT).value();
@@ -152,7 +327,7 @@ TEST_F(Dinput8Test, MouseWheelIsTheZAxisInStateAndBuffer) {
     };
     ASSERT_TRUE(memory.write_bytes(MOUSE_GUID, sys_mouse_guid.data(),
                                    sys_mouse_guid.size()).is_ok());
-    ASSERT_TRUE(memory.write_u32(DATA_FORMAT + 12, 16).is_ok());
+    write_mouse_format(DATA_FORMAT, false, 16);
     ASSERT_TRUE(memory.write_u32(PROP + 0, 20).is_ok());
     ASSERT_TRUE(memory.write_u32(PROP + 4, 16).is_ok());
     ASSERT_TRUE(memory.write_u32(PROP + 16, 8).is_ok());
@@ -204,7 +379,6 @@ TEST_F(Dinput8Test, GetDeviceDataTakesExactlyTheInterfaceRecordSize) {
     };
     ASSERT_TRUE(memory.write_bytes(MOUSE_GUID, sys_mouse_guid.data(),
                                    sys_mouse_guid.size()).is_ok());
-    ASSERT_TRUE(memory.write_u32(DATA_FORMAT + 12, 16).is_ok());
     ASSERT_TRUE(memory.write_u32(PROP + 0, 20).is_ok());
     ASSERT_TRUE(memory.write_u32(PROP + 4, 16).is_ok());
     ASSERT_TRUE(memory.write_u32(PROP + 16, 8).is_ok());
@@ -227,6 +401,7 @@ TEST_F(Dinput8Test, GetDeviceDataTakesExactlyTheInterfaceRecordSize) {
         const GuestAddr device = is_64bit
             ? memory.read_u64(DEVICE_OUTPUT).value()
             : memory.read_u32(DEVICE_OUTPUT).value();
+        write_mouse_format(DATA_FORMAT, is_64bit, 16);
         EXPECT_EQ(mgr.device_set_data_format(device, DATA_FORMAT), DI_OK);
         EXPECT_EQ(mgr.device_set_property(device, DIPROP_BUFFERSIZE, PROP),
                   DI_OK);
@@ -275,7 +450,7 @@ TEST_F(Dinput8Test, RejectsNullOutputPointer) {
 
     exports.entries.front().handler(marshaler);
 
-    EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), DIERR_INVALIDPARAM);
+    EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0x80004003u);
 }
 
 TEST_F(Dinput8Test, RejectsUnknownIid) {
@@ -290,8 +465,6 @@ TEST_F(Dinput8Test, RejectsUnknownIid) {
     EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), E_NOINTERFACE);
     EXPECT_EQ(memory.read_u32(OUTPUT).value(), 0u);
 }
-
-} // namespace
 
 TEST_F(Dinput8Test, NativeMouseButtonsRemainHeldAcrossImmediatePollsWithoutKeyboardEvents) {
     // Microsoft Learn "Immediate Mouse Data": rgbButtons' high bit is the
@@ -321,7 +494,7 @@ TEST_F(Dinput8Test, NativeMouseButtonsRemainHeldAcrossImmediatePollsWithoutKeybo
     } reset{mgr};
     u32 keyboard_events = 0, mouse_events = 0;
     bridge.set_native_input_callbacks(
-        [&](u32, bool) { ++keyboard_events; },
+        [&](u32, bool, bool) { ++keyboard_events; },
         [&](u32 button, bool down, windowing::HWND) {
             ++mouse_events;
             mgr.note_mouse_button(button, down);
@@ -336,7 +509,7 @@ TEST_F(Dinput8Test, NativeMouseButtonsRemainHeldAcrossImmediatePollsWithoutKeybo
             ASSERT_EQ(mgr.create_device(object, MOUSE_GUID, DEVICE_OUTPUT, 0), DI_OK);
             const GuestAddr device = wide ? memory.read_u64(DEVICE_OUTPUT).value()
                                           : memory.read_u32(DEVICE_OUTPUT).value();
-            ASSERT_TRUE(memory.write_u32(DATA_FORMAT + 12, state_size));
+            write_mouse_format(DATA_FORMAT, wide, state_size);
             ASSERT_EQ(mgr.device_set_data_format(device, DATA_FORMAT), DI_OK);
             ASSERT_EQ(mgr.device_set_property(device, 1, PROP), DI_OK); // DIPROP_BUFFERSIZE
             ASSERT_EQ(mgr.device_acquire(device), DI_OK);
@@ -369,3 +542,5 @@ TEST_F(Dinput8Test, NativeMouseButtonsRemainHeldAcrossImmediatePollsWithoutKeybo
     EXPECT_EQ(mouse_events, 24u);
     EXPECT_EQ(keyboard_events, 0u);
 }
+
+} // namespace

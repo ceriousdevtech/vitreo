@@ -12,7 +12,7 @@ using namespace vitreo::winapi;
 using vitreo::winapi::d3d9_test::D3D9ManagerTest;
 
 // =============================================================================
-// IDirect3DDevice9 — state store
+// IDirect3DDevice9 -- state store
 // =============================================================================
 
 TEST_F(D3D9ManagerTest, RenderStateReadsBackWindowsDefaultsBeforeAnySet) {

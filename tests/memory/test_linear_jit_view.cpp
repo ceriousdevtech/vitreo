@@ -2,7 +2,8 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 //
 // The JIT view: a second mapping of the linear reservation's pages, used only by
-// translated code, whose per-16-KiB protection ENFORCES what the guest allows.
+// translated code, AT THE GUEST ADDRESSES, whose per-16-KiB protection ENFORCES
+// what the guest allows.
 // The host view keeps today's permissive protections for host C++ code.
 //
 // Every test here checks one of the two promises the JIT relies on:
@@ -30,15 +31,14 @@ using namespace vitreo;
 
 namespace {
 
-constexpr usize kReservation = usize{1} << 37;  // 128 GiB, under the 2^45 cap
-constexpr GuestAddr kBase = 0x10'0000'0000ull;  // 64 GiB, inside the window
+constexpr usize kReservation = usize{1} << 41;  // 2 TiB: over the view's low end
+constexpr GuestAddr kBase = kLinearJitViewLow + 0x10'0000'0000ull;
 constexpr usize kHostPage = usize{1} << kLinearHostPageShift;  // 16 KiB
 
 /// Current protection of the JIT view's page holding guest address @p a, as the
 /// kernel reports it (VM_PROT_* bits), or -1 when nothing is mapped there.
-int view_prot(const GuestMemory& m, GuestAddr a) {
-    const mach_vm_address_t want = reinterpret_cast<mach_vm_address_t>(
-        m.linear_jit_view_base() + a);
+int view_prot(const GuestMemory&, GuestAddr a) {
+    const mach_vm_address_t want = a;
     mach_vm_address_t addr = want;
     mach_vm_size_t size = 0;
     vm_region_basic_info_data_64_t info{};
@@ -61,10 +61,11 @@ protected:
         ASSERT_TRUE(m.enable_linear_reservation(kReservation));
         ASSERT_TRUE(m.enable_linear_hardware_protection());
         ASSERT_TRUE(m.enable_linear_jit_view());
-        ASSERT_NE(m.linear_jit_view_base(), nullptr);
+        ASSERT_TRUE(m.linear_jit_view_enabled());
+        ASSERT_EQ(m.linear_jit_view_low(), kLinearJitViewLow);
     }
     u8* host(GuestAddr a) { return m.linear_base() + a; }
-    u8* view(GuestAddr a) { return m.linear_jit_view_base() + a; }
+    u8* view(GuestAddr a) { return reinterpret_cast<u8*>(a); }
 };
 
 TEST_F(JitViewTest, JitViewAliasesHostWritesBothWays) {
@@ -160,6 +161,47 @@ TEST_F(JitViewTest, SharedMemoryRemapIsVisibleInView) {
     munmap(shared, sz);
 }
 
+TEST_F(JitViewTest, AReadOnlyFileDoesNotCloseTheViewAroundIt) {
+    // Pages of a file opened read-only can never be writable, so an alias that
+    // asks for that is refused, whichever of the two regions comes first.
+    char path[] = "/tmp/vitreo_jit_view_fileXXXXXX";
+    const int fd = mkstemp(path);
+    ASSERT_GE(fd, 0);
+    const std::vector<u8> bytes(kHostPage, 0x5A);
+    ASSERT_EQ(pwrite(fd, bytes.data(), kHostPage, 0), static_cast<ssize_t>(kHostPage));
+    const int ro = open(path, O_RDONLY);
+    ASSERT_GE(ro, 0);
+    void* file = mmap(nullptr, kHostPage, PROT_READ, MAP_SHARED, ro, 0);
+    ASSERT_NE(file, MAP_FAILED);
+    constexpr GuestAddr kBlock = GuestAddr{1} << 30;
+    const GuestAddr first = kLinearJitViewLow + 20 * kBlock;
+    ASSERT_TRUE(m.map_region_backed(first + kHostPage, kHostPage, file,
+                                    MemoryProtection::Read));
+    const GuestAddr second = first + kBlock;
+    ASSERT_TRUE(m.map_region(second, kHostPage, MemoryProtection::ReadWrite));
+    ASSERT_TRUE(m.map_region_backed(second + kHostPage, kHostPage, file,
+                                    MemoryProtection::Read));
+    ASSERT_TRUE(m.map_region(first, kHostPage, MemoryProtection::ReadWrite));
+    for (const GuestAddr at : {first, second}) {
+        EXPECT_EQ(view_prot(m, at + kHostPage), VM_PROT_READ);
+        EXPECT_EQ(view(at + kHostPage)[7], 0x5Au);
+        ASSERT_EQ(view_prot(m, at), VM_PROT_READ | VM_PROT_WRITE);
+        view(at)[7] = 0x33;
+        EXPECT_EQ(host(at)[7], 0x33u);
+        EXPECT_TRUE(m.linear_jit_view_coherent(at, at + 2 * kHostPage));
+        // The file's place taken over by ordinary memory is writable again.
+        ASSERT_TRUE(m.unmap_region(at + kHostPage, kHostPage));
+        ASSERT_TRUE(m.map_region(at + kHostPage, kHostPage, MemoryProtection::ReadWrite));
+        ASSERT_EQ(view_prot(m, at + kHostPage), VM_PROT_READ | VM_PROT_WRITE);
+        view(at + kHostPage)[7] = 0x34;
+        EXPECT_EQ(host(at + kHostPage)[7], 0x34u);
+    }
+    munmap(file, kHostPage);
+    close(ro);
+    close(fd);
+    unlink(path);
+}
+
 TEST_F(JitViewTest, PrivateFileBackingIsVisibleInViewAndStaysPrivate) {
     // SectionMapper backs SEC_IMAGE pages with a MAP_PRIVATE file mapping.
     // Both views must see the file bytes and each other's copy-on-write
@@ -238,13 +280,92 @@ TEST_F(JitViewTest, CowSnapshotOfTheHostViewKeepsViewsAliased) {
     (void)vm_deallocate(mach_task_self(), snap, kHostPage);
 }
 
+// The view aliases a 1 GiB block when it first grants something there.
+TEST_F(JitViewTest, ABlockIsAliasedWhenItIsFirstUsed) {
+    constexpr GuestAddr kBlock = GuestAddr{1} << 30;
+    const GuestAddr edge = kLinearJitViewLow + 9 * kBlock;
+    const GuestAddr at = edge - kHostPage;
+    const auto backed = [](GuestAddr a) {
+        mach_vm_address_t start = a;
+        mach_vm_size_t size = 0;
+        natural_t depth = 0;
+        vm_region_submap_info_data_64_t info{};
+        mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
+        EXPECT_EQ(mach_vm_region_recurse(mach_task_self(), &start, &size, &depth,
+                                         reinterpret_cast<vm_region_recurse_info_t>(&info),
+                                         &count), KERN_SUCCESS);
+        return start <= a && info.object_id != 0;
+    };
+    EXPECT_FALSE(backed(at));
+    EXPECT_FALSE(backed(edge));
+
+    // Reserved memory grants nothing, so it aliases nothing.
+    ASSERT_TRUE(m.map_region(at, 2 * kHostPage, MemoryProtection::None));
+    EXPECT_FALSE(backed(at));
+    EXPECT_EQ(view_prot(m, at), VM_PROT_NONE);
+    EXPECT_TRUE(m.linear_jit_view_coherent(at, at + 2 * kHostPage));
+
+    // What the host view holds by then is what the view shows, in both blocks.
+    ASSERT_TRUE(m.protect_region(at, 2 * kHostPage, MemoryProtection::ReadWrite));
+    host(at)[1] = 0x31;
+    host(edge)[1] = 0x32;
+    EXPECT_TRUE(backed(at));
+    EXPECT_TRUE(backed(edge));
+    EXPECT_EQ(view(at)[1], 0x31u);
+    EXPECT_EQ(view(edge)[1], 0x32u);
+    view(edge)[2] = 0x33;
+    EXPECT_EQ(host(edge)[2], 0x33u);
+    EXPECT_TRUE(m.linear_jit_view_coherent(at, at + 2 * kHostPage));
+
+    // The rest of both blocks stays shut.
+    EXPECT_EQ(view_prot(m, at - kHostPage), VM_PROT_NONE);
+    EXPECT_EQ(view_prot(m, edge + kHostPage), VM_PROT_NONE);
+
+    // Freed and taken again, the pages are new in both views.
+    ASSERT_TRUE(m.unmap_region(at, 2 * kHostPage));
+    EXPECT_EQ(view_prot(m, edge), VM_PROT_NONE);
+    ASSERT_TRUE(m.map_region(at, 2 * kHostPage, MemoryProtection::ReadWrite));
+    EXPECT_EQ(view(edge)[1], 0u);
+    host(edge)[1] = 0x34;
+    EXPECT_EQ(view(edge)[1], 0x34u);
+    EXPECT_TRUE(m.linear_jit_view_coherent(at, at + 2 * kHostPage));
+}
+
+TEST(JitViewLifecycle, WithoutTheViewMemoryStaysInsideTheWindowToo) {
+    GuestMemory m;
+    ASSERT_TRUE(m.enable_linear_reservation(kReservation));
+    ASSERT_TRUE(m.enable_linear_hardware_protection());
+    m.confine_to_linear_window();
+    EXPECT_FALSE(m.linear_jit_view_enabled());
+    const std::vector<std::pair<GuestAddr, GuestAddr>> above{
+        {m.linear_size(), GuestAddr{1} << 47}};
+    EXPECT_EQ(m.reserved_holes(), above);
+    EXPECT_FALSE(m.map_region(0x4DE2'0000'0000ull, kHostPage,
+                              MemoryProtection::ReadWrite));
+    EXPECT_FALSE(m.map_region(m.linear_size(), kHostPage,
+                              MemoryProtection::ReadWrite));
+    EXPECT_TRUE(m.map_region(m.linear_size() - kHostPage, kHostPage,
+                             MemoryProtection::ReadWrite));
+    // Below the view's low end the host's own memory is no obstacle here.
+    EXPECT_TRUE(m.map_region(GuestAddr{1} << 33, kHostPage,
+                             MemoryProtection::ReadWrite));
+}
+
 TEST(JitViewLifecycle, EnableRefusedWhenPreconditionsFail) {
     {
         GuestMemory big;  // a window too large for two views
         ASSERT_TRUE(big.enable_linear_reservation(usize{1} << 46));
         ASSERT_TRUE(big.enable_linear_hardware_protection());
         EXPECT_FALSE(big.enable_linear_jit_view());
-        EXPECT_EQ(big.linear_jit_view_base(), nullptr);
+        EXPECT_FALSE(big.linear_jit_view_enabled());
+        EXPECT_EQ(big.linear_jit_view_low(), 0u);
+        EXPECT_TRUE(big.reserved_holes().empty());
+    }
+    {
+        GuestMemory small;  // a window that ends below the view's low end
+        ASSERT_TRUE(small.enable_linear_reservation(kLinearJitViewLow));
+        ASSERT_TRUE(small.enable_linear_hardware_protection());
+        EXPECT_FALSE(small.enable_linear_jit_view());
     }
     {
         GuestMemory soft;  // no hardware enforcement to mirror
@@ -265,6 +386,79 @@ TEST(JitViewLifecycle, EnableRefusedWhenPreconditionsFail) {
         ASSERT_TRUE(twice.enable_linear_jit_view());
         EXPECT_FALSE(twice.enable_linear_jit_view());
     }
+    {
+        // The host already uses part of the range: refused, not displaced.
+        void* const at = reinterpret_cast<void*>(kLinearJitViewLow + kHostPage);
+        ASSERT_EQ(mmap(at, kHostPage, PROT_READ | PROT_WRITE,
+                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0), at);
+        static_cast<volatile u8*>(at)[0] = 0x77;
+        GuestMemory blocked;
+        ASSERT_TRUE(blocked.enable_linear_reservation(kReservation));
+        ASSERT_TRUE(blocked.enable_linear_hardware_protection());
+        EXPECT_FALSE(blocked.enable_linear_jit_view());
+        EXPECT_FALSE(blocked.linear_jit_view_enabled());
+        EXPECT_TRUE(blocked.reserved_holes().empty());
+        EXPECT_EQ(static_cast<volatile u8*>(at)[0], 0x77u);
+        ASSERT_EQ(munmap(at, kHostPage), 0);
+        EXPECT_TRUE(blocked.enable_linear_jit_view()) << "free again";
+    }
+}
+
+TEST_F(JitViewTest, TheViewGoesAwayWithItsOwner) {
+    {
+        GuestMemory other;  // the range is taken by m
+        ASSERT_TRUE(other.enable_linear_reservation(kReservation));
+        ASSERT_TRUE(other.enable_linear_hardware_protection());
+        EXPECT_FALSE(other.enable_linear_jit_view());
+    }
+    ASSERT_TRUE(m.map_region(kBase, kHostPage, MemoryProtection::ReadWrite));
+    host(kBase)[0] = 1;
+    EXPECT_EQ(view(kBase)[0], 1u) << "a refused second owner must leave it alone";
+}
+
+TEST_F(JitViewTest, NoRegionLiesWhereTheHostHasItsMemory) {
+    // A direct access there would reach host memory, so nothing may be placed
+    // there, and a request that names such an address fails as occupied.
+    for (const GuestAddr a : {GuestAddr{0x1'4000'0000}, GuestAddr{0x70'0000'0000},
+                              GuestAddr{kLinearJitViewLow - kHostPage},
+                              GuestAddr{kReservation}, GuestAddr{0x7FFA'0000'0000}}) {
+        EXPECT_FALSE(m.map_region(a, kHostPage, MemoryProtection::ReadWrite))
+            << std::hex << a;
+    }
+    m.set_maximum_user_address(0x7FFF'FFFE'FFFFull);
+    // Below 4 GiB stays usable (it faults and takes the checked path) ...
+    EXPECT_EQ(m.find_free_gap(0x10000, kHostPage, 0x10000), 0x10000u);
+    EXPECT_TRUE(m.map_region(0x10000, kHostPage, MemoryProtection::ReadWrite));
+    // ... a search that runs out of it continues in the view ...
+    EXPECT_EQ(m.find_free_gap(0xFFFF'0000, usize{1} << 20, 0x10000),
+              kLinearJitViewLow);
+    // ... and one that runs out of the window finds nothing.
+    EXPECT_EQ(m.find_free_gap(kReservation - kHostPage, usize{1} << 20, 0x10000), 0u);
+    // Vitreo's own choice of a place starts in the view.
+    EXPECT_EQ(m.placement_floor(0x10000), kLinearJitViewLow);
+    EXPECT_EQ(m.placement_floor(kBase), kBase);
+    EXPECT_EQ(m.map_first_fit(0x10000, kHostPage, MemoryProtection::ReadWrite),
+              kLinearJitViewLow);
+}
+
+TEST_F(JitViewTest, LowAddressesFaultInTheView) {
+    // Page zero of the executable covers everything below 4 GiB.
+    ASSERT_TRUE(m.map_region(0x7FFE0000, kHostPage, MemoryProtection::Read));
+    EXPECT_EQ(view_prot(m, 0x7FFE0000), -1);
+    EXPECT_TRUE(m.linear_jit_view_coherent(0x7FFE0000, 0x7FFE0000 + kHostPage));
+    ASSERT_TRUE(m.protect_region(0x7FFE0000, kHostPage, MemoryProtection::ReadWrite));
+    m.retain_jit_code_page(0x7FFE0000);
+    m.release_jit_code_page(0x7FFE0000);
+    ASSERT_TRUE(m.unmap_region(0x7FFE0000, kHostPage));
+}
+
+TEST(JitViewLifecycle, WithoutAViewNothingMoves) {
+    GuestMemory m;
+    ASSERT_TRUE(m.enable_linear_reservation(kReservation));
+    ASSERT_TRUE(m.enable_linear_hardware_protection());
+    EXPECT_EQ(m.placement_floor(0x10000), 0x10000u);
+    EXPECT_TRUE(m.map_region(0x1'4000'0000, kHostPage, MemoryProtection::Read));
+    EXPECT_EQ(m.map_first_fit(0x10000, kHostPage, MemoryProtection::ReadWrite), 0x10000u);
 }
 
 TEST_F(JitViewTest, JitViewStaysReadOnlyWhenCodeRetainRacesReconcile) {
@@ -312,14 +506,14 @@ TEST_F(JitViewTest, JitViewStaysReadOnlyWhenCodeRetainRacesReconcile) {
 // (the four 4 KiB pages of one 16 KiB host page share one check bit and one
 // JIT-view protection). While any retain is outstanding on a host page, its
 // view must stay read-only and its check bit set; once the last one is gone,
-// the view must be writable again and the bit clear. Run at a low (< 4 GiB)
-// and a high base, which keep their counts in different structures.
+// the view must be writable again and the bit clear. Guest pages below 4 GiB
+// keep their counts in another structure, but the view does not cover them.
 TEST_F(JitViewTest, ConcurrentCodePageRetainsKeepProtectionExact) {
     constexpr usize kHostPages = 8;
     constexpr usize kGuestPages = kHostPages * (kHostPage / 0x1000);
     constexpr u32 kThreads = 8;
     constexpr u32 kIterations = 4000;
-    for (const GuestAddr base : {GuestAddr{0x4000'0000}, kBase}) {
+    for (const GuestAddr base : {GuestAddr{kLinearJitViewLow}, kBase}) {
         SCOPED_TRACE(::testing::Message() << "base 0x" << std::hex << base);
         ASSERT_TRUE(m.map_region(base, kHostPages * kHostPage,
                                  MemoryProtection::ReadWrite));

@@ -36,6 +36,7 @@
 #include <vector>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <unordered_map>
 #include <limits>
 #include "core/cpu/seh/seh32.hpp"
@@ -45,6 +46,7 @@
 #include "core/cpu/jit/jit_compiler.hpp"
 #include "jit_dispatch_execute.hpp"
 #include "core/cpu/jit/stencils.hpp"
+#include "core/math/host_fenv.hpp"
 
 using namespace vitreo;
 using namespace vitreo::cpu;
@@ -222,8 +224,11 @@ protected:
         init_cpu(icpu, x0, x1, mxcsr);
         {
             Interpreter interp(icpu, *m_memory);
+            // Both engines may leave sticky bits in the host accumulator.
+            vitreo::math::discard_sse_exceptions();
             ASSERT_EQ(interp.run(1), ExecResult::Continue)
                 << form.name << " interpreter refused to execute";
+            icpu.sse.mxcsr |= vitreo::math::harvest_sse_exceptions();
         }
 
         CpuState jcpu;
@@ -233,6 +238,7 @@ protected:
         ASSERT_NE(cb, nullptr) << form.name << ": JIT declined the block";
         ASSERT_EQ(test::execute_like_dispatcher(jit, *cb, jcpu), JitExecResult::Continue)
             << form.name << " JIT refused to execute";
+        jcpu.sse.mxcsr |= vitreo::math::harvest_sse_exceptions();
 
         // Full 128 bits: NaN payload and sign are exactly what diverges, and a
         // float comparison would call two different NaNs equal (or two equal
@@ -713,6 +719,123 @@ TEST_F(JitSseFpParityTest, NativeScalarMinmaxMatchesOracle) {
     EXPECT_EQ(checked,4u*4u*144u*4u);
 }
 
+// Every SSE/SSE2 float <-> integer conversion against tools/oracle_probe/
+// sse_convert_flags_probe (real Intel): value and MXCSR flags, 4 rounding
+// modes x DAZ/FTZ, register and memory source, JIT and interpreter.
+TEST_F(JitSseFpParityTest, ConversionsMatchOracle) {
+    const auto path=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()
+        / "tests/oracle_data/sse_convert_flags_probe.expected";
+    std::ifstream input(path);
+    ASSERT_TRUE(input.good()) << path;
+    constexpr u64 kSource=0x3000;
+    struct Form { std::vector<u8> op; bool vector; bool mode64_only; };
+    using Bytes=std::vector<u8>;
+    const std::map<std::string,std::vector<Form>> forms={
+        {"f32",{{Bytes{0xf3,0x0f,0x2c},false,false},{Bytes{0xf3,0x0f,0x2d},false,false},
+                {Bytes{0xf3,0x48,0x0f,0x2c},false,true},{Bytes{0xf3,0x48,0x0f,0x2d},false,true},
+                {Bytes{0xf3,0x0f,0x5b},true,false},{Bytes{0x66,0x0f,0x5b},true,false}}},
+        {"f64",{{Bytes{0xf2,0x0f,0x2c},false,false},{Bytes{0xf2,0x0f,0x2d},false,false},
+                {Bytes{0xf2,0x48,0x0f,0x2c},false,true},{Bytes{0xf2,0x48,0x0f,0x2d},false,true},
+                {Bytes{0x66,0x0f,0xe6},true,false},{Bytes{0xf2,0x0f,0xe6},true,false}}},
+        {"int",{{Bytes{0xf3,0x0f,0x2a},true,false},{Bytes{0xf3,0x48,0x0f,0x2a},true,true},
+                {Bytes{0xf2,0x0f,0x2a},true,false},{Bytes{0xf2,0x48,0x0f,0x2a},true,true},
+                {Bytes{0x0f,0x5b},true,false}}}};
+    std::string line;
+    u32 control=0;
+    usize checked=0;
+    while(std::getline(input,line)) {
+        std::istringstream row(line);
+        std::string kind,operand;
+        ASSERT_TRUE(bool(row>>kind>>operand));
+        if(kind=="mxcsr") { control=static_cast<u32>(std::stoul(operand,nullptr,16)); continue; }
+        const u64 value=std::stoull(operand,nullptr,16);
+        XmmReg source{};
+        if(kind=="f64") {
+            source.u64_[0]=value;
+            source.u64_[1]=0x4000000000000000ull;
+        } else {
+            source.u32_[0]=static_cast<u32>(value);
+            source.u32_[1]=kind=="f32"?0x3f800000u:1u;
+            source.u32_[2]=kind=="f32"?0xc0000000u:0xfffffffeu;
+            source.u32_[3]=kind=="f32"?0x40400000u:3u;
+        }
+        for(usize f=0;f<forms.at(kind).size();++f) {
+            const Form& form=forms.at(kind)[f];
+            std::string result;
+            ASSERT_TRUE(bool(row>>result));
+            const usize slash=result.find('/');
+            const u32 flags=static_cast<u32>(std::stoul(result.substr(slash+1),nullptr,16));
+            XmmReg vector{};
+            u64 scalar=0;
+            if(form.vector) {
+                for(usize i=0;i<4;++i)
+                    vector.u32_[3-i]=static_cast<u32>(std::stoul(result.substr(i*9,8),nullptr,16));
+            } else {
+                scalar=std::stoull(result.substr(0,slash),nullptr,16);
+            }
+            // CVTSI2xx takes a GPR (rax); CVTDQ2PS and the rest take xmm1.
+            const bool from_gpr=kind=="int"&&f<4;
+            for(const bool memory:{false,true}) for(const bool mode64:{false,true}) {
+                if(form.mode64_only&&!mode64) continue;
+                SCOPED_TRACE(line+" form "+std::to_string(f)+(memory?" mem":" reg")+(mode64?" 64":" 32"));
+                // LDMXCSR [rbx]; op {eax|xmm0}, {[rdx]|eax|xmm1}; STMXCSR [rbx].
+                std::vector<u8> code={0x0f,0xae,0x13};
+                code.insert(code.end(),form.op.begin(),form.op.end());
+                code.push_back(memory?0x02:from_gpr?0xc0:0xc1);
+                for(const u8 b:{0x0f,0xae,0x1b}) code.push_back(b);
+                ASSERT_TRUE(m_memory->write_bytes(kCodeAddr,code.data(),code.size()));
+                auto block=build_block(code,mode64?DecodeMode::Mode64:DecodeMode::Mode32);
+                ASSERT_EQ(block.instruction_count,3u);
+                CpuState seed;
+                if(mode64) seed.init_long_mode(); else seed.init_protected_mode();
+                seed.rip=kCodeAddr;
+                seed.gpr.set64(static_cast<u8>(RegIndex::RBX),kDataAddr);
+                seed.gpr.set64(static_cast<u8>(RegIndex::RDX),kSource);
+                seed.gpr.set64(static_cast<u8>(RegIndex::RSP),0x10000);
+                seed.gpr.set64(static_cast<u8>(RegIndex::RAX),from_gpr?value:~u64{0});
+                seed.sse.mxcsr=control;
+                seed.sse.xmm[0].u64_[0]=seed.sse.xmm[0].u64_[1]=~u64{0};
+                seed.sse.xmm[1]=source;
+                XmmReg stored=source;
+                if(from_gpr) stored.u64_[0]=value;
+                ASSERT_TRUE(m_memory->write_bytes(kSource,
+                    reinterpret_cast<const Byte*>(&stored),sizeof(XmmReg)));
+                const auto check=[&](const CpuState& cpu,const char* engine) {
+                    SCOPED_TRACE(engine);
+                    u32 status=0;
+                    ASSERT_TRUE(m_memory->read_bytes(kDataAddr,reinterpret_cast<Byte*>(&status),4));
+                    EXPECT_EQ(status,control|flags)<<std::hex<<status;
+                    if(form.vector) {
+                        EXPECT_EQ(cpu.sse.xmm[0].u64_[0],vector.u64_[0]);
+                        EXPECT_EQ(cpu.sse.xmm[0].u64_[1],vector.u64_[1]);
+                    } else {
+                        const u64 rax=cpu.gpr.get64(static_cast<u8>(RegIndex::RAX));
+                        EXPECT_EQ(mode64?rax:static_cast<u32>(rax),scalar);
+                    }
+                };
+                ASSERT_TRUE(m_memory->write_u32(kDataAddr,control));
+                auto interpreter=seed;
+                Interpreter reference(interpreter,*m_memory);
+                ASSERT_EQ(reference.run(3),ExecResult::Continue);
+                check(interpreter,"interpreter");
+                ASSERT_TRUE(m_memory->write_u32(kDataAddr,control));
+                auto actual=seed;
+                JitCompiler jit(*m_memory);
+                auto* compiled=jit.compile(block);
+                ASSERT_NE(compiled,nullptr);
+                ASSERT_EQ(test::execute_like_dispatcher(jit,*compiled,actual),JitExecResult::Continue);
+                ASSERT_FALSE(actual.pending_raise.active);
+                check(actual,"jit");
+                ASSERT_FALSE(HasFailure());
+                ++checked;
+            }
+        }
+    }
+    // Per mode: 24 f32 and 24 f64 operands, 13 integers; 32-bit forms run in
+    // both modes, 64-bit ones in long mode, each from a register and memory.
+    EXPECT_EQ(checked,16u*(48u*(4u*2u+2u)+13u*(3u*2u+2u))*2u);
+}
+
 TEST_F(JitSseFpParityTest, NativeScalarMinmaxExceptions) {
     const auto path=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()
         / "tests/oracle_data/sse_minmax_scalar_probe.expected";
@@ -785,7 +908,7 @@ TEST_F(JitSseFpParityTest, NativeScalarMinmaxExceptions) {
 
 // The two tests above pass whichever arm runs -- the slow arm IS the
 // interpreter -- so this pins the shape that makes the native arm the one
-// that runs: the selection is an FCMGT, the arm is out of line, and every
+// that runs: the selection is an FCMGT (FMIN/FMAX under FPCR.AH), the arm is out of line, and every
 // exit to it is a CBZ/CBNZ (imm19; a TBZ cannot reach a far cold arm). No
 // MXCSR test on IM (7), DM (8) or FTZ (15) is a TBZ/TBNZ any more, and FTZ
 // is not a reason to leave at all: Unreal runs FTZ-only, and every MIN/MAX
@@ -814,7 +937,16 @@ TEST_F(JitSseFpParityTest, MinmaxIsNativeInEveryFlushModeAndItsArmIsReachable) {
         };
         const bool pd=code[0]==0xf2||code[0]==0x66;
         const u32 fcmgt=a64::fcmgt_v(2,0,1,pd?a64::FS_D:a64::FS_S);
-        EXPECT_EQ(count(0xFFE0FC00u,fcmgt),1) << "selection is not native";
+        // Under FPCR.AH one FMIN/FMAX is the whole instruction.
+        const bool minimum=code[code.size()-2]==0x5d;
+        const auto fs=pd?a64::FS_D:a64::FS_S;
+        const u32 select=code[0]>=0xf2
+            ?(minimum?a64::fmin_s_scalar(0,0,0,fs):a64::fmax_s_scalar(0,0,0,fs))
+            :(minimum?a64::fmin_v(0,0,0,fs):a64::fmax_v(0,0,0,fs));
+        if(vitreo::math::sse_alternate_nan_handling())
+            EXPECT_EQ(count(0xFFE0FC00u,select),1) << "selection is not native";
+        else
+            EXPECT_EQ(count(0xFFE0FC00u,fcmgt),1) << "selection is not native";
         for(const u8 bit:{u8{7},u8{8},u8{15}}) {
             // TBZ/TBNZ W2 (MXCSR), any displacement.
             EXPECT_EQ(count(0x7EF8001Fu,a64::tbz(2,bit,0)),0)

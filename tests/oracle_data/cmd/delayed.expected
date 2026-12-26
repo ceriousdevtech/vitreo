@@ -1,0 +1,31 @@
+#stdout 244
+[one] [one]
+[two ] [one]
+[three] [two ]
+[] [v]
+bang!
+"bang!"
+caret^^
+"caret^^"
+exclmark
+[ab]
+[ell] [HeLLo] [lo]
+c=1 
+c=2 
+c=3 
+i=6
+for [three]
+[three]
+[three] [three]
+three
+%v%
+[!v!]
+[50%]
+f [ab]
+[x!]
+threethree
+thrEE
+
+#stderr 0
+
+#exit 0

@@ -263,7 +263,7 @@ struct CallbackOutcome {
     bool completed_first{false}, completed_second{false};
 };
 
-// Two calls on ONE worker thread so the second sees the first's block cache.
+// Two calls on one worker thread so the second sees the first's block cache.
 CallbackOutcome run_callback_twice(GuestAddr region, u32 salt) {
     CallbackOutcome out;
     GuestMemory memory;
@@ -326,7 +326,7 @@ TEST(JitHotThresholdTest, CallbackPathCompilesFirstExecutionAtThresholdOne) {
 // actually duplicate.
 //
 // One GuestMemory, one copy of loop_program, N run_execution_loop calls each
-// with its own stack/data — the shape of StarCraft II's shader-compiler pool.
+// with its own stack/data -- the shape of StarCraft II's shader-compiler pool.
 // Two arms in one process, at disjoint addresses so the table is empty for
 // each: adoption OFF (every thread's cold miss decodes, interprets the block
 // to the hot threshold, then compile() consults the memo) and adoption ON
@@ -350,7 +350,7 @@ u64 decode_calls() {
     return d.hits + d.miss_absent + d.miss_key + d.miss_expired + d.miss_hash;
 }
 
-// Runs loop_program from `threads` guest threads over ONE address space, either
+// Runs loop_program from `threads` guest threads over one address space, either
 // one after another (deterministic) or all at once.
 DuplicationReport run_shared_program(GuestAddr region, u32 threads,
                                      bool concurrent, u32 salt) {

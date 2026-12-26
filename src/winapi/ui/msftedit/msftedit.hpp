@@ -9,8 +9,7 @@
 /// DllGetVersion; tests/oracle_data/msftedit_load_probe{32,64}.expected and
 /// msftedit_lifecycle_probe{32,64}.expected (class registration, exports,
 /// ordinals, interface identifiers, version, reference counting); x86
-/// argument bytes measured from each export's return instruction
-/// (.docs/rdr2-bringup.md, "Builtin Msftedit").
+/// argument bytes measured from each export's return instruction.
 
 #include <vitreo/common.hpp>
 #include "winapi/core/thunk_registry.hpp"
@@ -18,10 +17,9 @@
 #include <array>
 #include <functional>
 #include <span>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline msftedit {
 
 /// What Msftedit.dll needs from the rest of the runtime.
 struct MsfteditServices {
@@ -56,4 +54,4 @@ inline constexpr u64 kMsfteditClassBrush = 6;          // COLOR_WINDOW + 1
 [[nodiscard]] DllExports create_msftedit_thunks(bool guest_is_64bit,
                                                 MsfteditServices services);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msftedit

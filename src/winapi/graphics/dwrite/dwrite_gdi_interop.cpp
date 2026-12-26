@@ -5,7 +5,7 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/graphics/dwrite/font_backend.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -25,7 +25,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dwrite {
 namespace {
 
 // LOGFONTW (wingdi.h): five LONGs, eight BYTEs and WCHAR lfFaceName[32], the
@@ -223,19 +223,22 @@ void DWriteManager::impl_GdiCreateFontFaceFromHdc(Marshaler& m) {
 
 std::shared_ptr<const DWriteManager::GdiFamily> DWriteManager::gdi_family(
     const std::u16string& family) {
-    const std::u16string key = fold_ascii(family);
+    const std::u16string key = ascii_to_lower(family);
     if (const auto cached = m_gdi_families.find(key);
         cached != m_gdi_families.end()) {
         return cached->second;
     }
-    auto fonts = dwrite::enumerate_system_family_fonts(family);
+    // GDI families are RIBBI groups: the Segoe UI substitute's Light,
+    // Semilight, Semibold and Black instances are GDI families of their own,
+    // not styles of "Segoe UI" (tests/oracle_data/font_matching.x64.expected).
+    auto fonts = dwrite::enumerate_installed_family_fonts(family);
     if (fonts.empty()) {
         // A family CoreText cannot enumerate (Vitreo's Segoe UI, which stands
         // in for the host UI font) is its four GDI styles.
         for (const u32 weight : {400u, 700u}) {
             for (const u32 style : {0u, 2u}) {
                 auto matched = dwrite::match_system_font(family, weight, 5, style);
-                if (!matched || fold_ascii(matched->family_name) != key) continue;
+                if (!matched || ascii_to_lower(matched->family_name) != key) continue;
                 if (matched->system_ui_font) {
                     // Windows' names for the four styles; the host UI font
                     // calls its italic "Regular Italic".
@@ -270,7 +273,7 @@ std::shared_ptr<const DWriteManager::GdiFamily> DWriteManager::gdi_family(
         if (face.win32_family.empty()) face.win32_family = font.family_name;
         if (face.full_name.empty()) {
             face.full_name = font.family_name;
-            if (!font.face_name.empty() && fold_ascii(font.face_name) != u"regular") {
+            if (!font.face_name.empty() && ascii_to_lower(font.face_name) != u"regular") {
                 face.full_name += u' ';
                 face.full_name += font.face_name;
             }
@@ -339,7 +342,7 @@ void DWriteManager::impl_GdiCreateFontFromLogfont(Marshaler& m) {
         if (unit == 0) break;
         requested.push_back(static_cast<char16_t>(unit));
     }
-    const std::u16string folded = fold_ascii(requested);
+    const std::u16string folded = ascii_to_lower(requested);
 
     // A GDI family name selects that family's faces; a full name ("Arial
     // Bold") selects one face of the family its leading words name.
@@ -349,7 +352,7 @@ void DWriteManager::impl_GdiCreateFontFromLogfont(Marshaler& m) {
     const auto find_family = [&](std::u16string_view name) {
         const auto found = std::find_if(
             m_font_families.begin(), m_font_families.end(),
-            [&](const std::u16string& known) { return fold_ascii(known) == name; });
+            [&](const std::u16string& known) { return ascii_to_lower(known) == name; });
         return found == m_font_families.end() ? std::u16string{} : *found;
     };
     if (!folded.empty()) {
@@ -357,7 +360,7 @@ void DWriteManager::impl_GdiCreateFontFromLogfont(Marshaler& m) {
             family_name = std::move(name);
             family = gdi_family(family_name);
             for (const auto& face : family->faces) {
-                if (fold_ascii(face.win32_family) == folded) candidates.push_back(&face);
+                if (ascii_to_lower(face.win32_family) == folded) candidates.push_back(&face);
             }
             // A CoreText family whose faces carry other win32 names still
             // answers under its own name.
@@ -372,8 +375,8 @@ void DWriteManager::impl_GdiCreateFontFromLogfont(Marshaler& m) {
             if (name.empty()) continue;
             auto faces = gdi_family(name);
             for (const auto& face : faces->faces) {
-                if (fold_ascii(face.full_name) == folded ||
-                    fold_ascii(face.win32_family) == folded) {
+                if (ascii_to_lower(face.full_name) == folded ||
+                    ascii_to_lower(face.win32_family) == folded) {
                     candidates.push_back(&face);
                 }
             }
@@ -516,4 +519,4 @@ void DWriteManager::impl_GdiConvertFontFaceToLogfont(Marshaler& m) {
     m.set_return(write_gdi_logfont(logfont, face->second) ? S_OK : E_POINTER);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dwrite

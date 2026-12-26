@@ -8,8 +8,8 @@
 /// (isa_matrix_probe.hpp) answers "was this form lowered natively". This
 /// answers the two questions that make that lowering worth having:
 ///
-///   P — does the JIT agree with the interpreter, our semantic reference?
-///   H — do both agree with real x86, via the Rosetta oracle?
+///   P -- does the JIT agree with the interpreter, our semantic reference?
+///   H -- do both agree with real x86, via the Rosetta oracle?
 ///
 /// Seeds are derived from the decoded form, not hand-written: a memory operand
 /// has its base/index registers solved so the effective address lands on the
@@ -64,7 +64,7 @@ struct ExecResult {
     std::string hardware_diff;
     /// Set when exactly one of the two engines faulted on this case.
     ///
-    /// The sweep used to compare only when BOTH engines completed, so a case
+    /// The sweep used to compare only when both engines completed, so a case
     /// where the interpreter raised #GP and the JIT sailed through was dropped
     /// from the denominator entirely rather than reported. That made every
     /// fault-raising rule in the ISA -- alignment, canonicality, #DE, #UD --
@@ -72,7 +72,7 @@ struct ExecResult {
     /// MOVAPS lowering with no alignment check compared clean on every case.
     std::string fault_diff;
     /// Set when the two engines agree on every flag the SDM defines but
-    /// disagree on one it leaves undefined. Not a correctness failure — but
+    /// disagree on one it leaves undefined. Not a correctness failure -- but
     /// two Vitreo engines differing means guest behaviour can depend on
     /// whether a block was hot, so it is counted rather than discarded.
     std::string undefined_flag_diff;

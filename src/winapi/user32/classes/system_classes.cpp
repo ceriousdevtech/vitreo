@@ -6,12 +6,12 @@
 #include "winapi/user32/classes/system_classes.hpp"
 
 #include "winapi/user32/user32_internal.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <array>
 #include <atomic>
-#include <cwctype>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 namespace {
 
@@ -19,8 +19,8 @@ namespace {
 // tests/winapi/user32/oracle_system_classes.txt. hbrBackground is the raw
 // value Windows reports (COLOR_* + 1), which is 0 for the six user32 classes
 // because they paint themselves.
-constexpr std::array<SystemClassInfo, 28> kSystemClasses{{
-    // user32 — always present, registered before any application code runs.
+constexpr std::array<SystemClassInfo, 29> kSystemClasses{{
+    // user32 -- always present, registered before any application code runs.
     {L"Button",             0x0000008Bu, 0,  8, 0x00000000u, true},
     {L"Edit",               0x00000088u, 0,  8, 0x00000000u, true},
     {L"Static",             0x00000088u, 0,  8, 0x00000000u, true},
@@ -39,7 +39,7 @@ constexpr std::array<SystemClassInfo, 28> kSystemClasses{{
     {L"Message",            0x00000000u, 0,  4, 0x00000000u, true},
     {L"IME",                0x00000000u, 0,  8, 0x00000000u, true},
     {L"DDEMLEvent",         0x00000000u, 0,  8, 0x00000000u, false},
-    // comctl32 — present once the common controls are initialised. Vitreo
+    // comctl32 -- present once the common controls are initialised. Vitreo
     // provides comctl32 for every process, so they are always reportable.
     {L"SysListView32",      0x00004008u, 0,  4, 0x00000006u, true},
     {L"SysTreeView32",      0x00004008u, 0,  4, 0x00000000u, true},
@@ -55,6 +55,10 @@ constexpr std::array<SystemClassInfo, 28> kSystemClasses{{
     {L"msctls_statusbar32", 0x00004009u, 0,  4, 0x00000010u, true},
     // SysLink: tools/oracle_probe/syslink_probe{32,64}.expected line 3.
     {L"SysLink",            0x00004000u, 0,  4, 0x00000006u, true},
+    // ComboBoxEx32: tools/oracle_probe/comboex_probe{32,64}.expected "class"
+    // (CS_GLOBALCLASS, COLOR_WINDOW + 1, arrow; cbWndExtra is pointer-sized:
+    // 4 on x86, 8 on x64 -- this table holds the x86 value).
+    {L"ComboBoxEx32",       0x00004000u, 0,  4, 0x00000006u, true},
 }};
 
 std::array<std::array<std::atomic<u64>, 2>, kSystemClasses.size()> g_procedures{};
@@ -63,15 +67,9 @@ constexpr u64 procedure_identity(usize index, bool ansi) {
     return kNativeControlWndProc + 0x1000 + index * 2 + (ansi ? 1 : 0);
 }
 
+/// Class names fold ASCII only (case_domains_probe "class").
 [[nodiscard]] bool iequals(std::wstring_view a, std::wstring_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i) {
-        if (std::towlower(static_cast<std::wint_t>(a[i])) !=
-            std::towlower(static_cast<std::wint_t>(b[i]))) {
-            return false;
-        }
-    }
-    return true;
+    return ascii_iequals(a, b);
 }
 
 } // namespace
@@ -145,4 +143,4 @@ bool fill_system_class(std::wstring_view name, WindowClassData& out) {
     return true;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

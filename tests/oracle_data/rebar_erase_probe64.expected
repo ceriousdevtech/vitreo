@@ -1,0 +1,13 @@
+== x64
+RB_INSERTBANDW ret=00000001 err=00000000
+rebar_client rect=0,0,384,28
+band0 rect=0,0,384,28
+child_in_rebar rect=9,2,384,26
+btnface=f0f0f0
+erase ret=1 touched=10752/10752 face=10752 corner=face band_mid=face child_mid=face right_edge=face
+printclient ret=0 touched=72/10752 face=22 corner=untouched band_mid=untouched child_mid=untouched right_edge=untouched
+printclient_erase ret=0 touched=72/10752 face=22 corner=untouched band_mid=untouched child_mid=untouched right_edge=untouched
+erase_child_origin ret=1 at0=face at_child_w=face
+erase_bk_red ret=1 touched=10752/10752 face=10752 corner=face band_mid=face child_mid=face right_edge=face
+erase_band_green ret=1 touched=10752/10752 face=0 corner=rgb:00ff00 band_mid=rgb:00ff00 child_mid=rgb:00ff00 right_edge=rgb:00ff00
+done

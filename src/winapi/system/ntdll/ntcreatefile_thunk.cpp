@@ -1,21 +1,30 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file ntdll_ext.cpp
-/// @brief ntdll.dll extended function stubs (WIN32-086)
+/// @file ntcreatefile_thunk.cpp
+/// @brief ntdll.dll NtCreateFile export handler.
+///
+/// Reads OBJECT_ATTRIBUTES / UNICODE_STRING from the guest, calls
+/// NtdllExtManager::nt_create_file and writes the handle and IO_STATUS_BLOCK.
 
+#include "winapi/system/ntdll/io/compat_capture.hpp"
+#include "winapi/advapi32/security/file_security.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/system/ntdll/ntdll_ext.hpp"
+#include "winapi/system/ntdll/nt_file_open_target.hpp"
 #include "winapi/system/ntdll/ntdll_internal.hpp"
 #include "winapi/system/ntdll/ntdll.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
-#include "winapi/kernel32/module/module.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/common/write_sha1_debug.hpp"
 #include "capsule/vfs/filesystem.hpp"
+#include "ipc/ipc_gate.hpp"
 
 #include <algorithm>
 #include <cwctype>
@@ -24,29 +33,11 @@
 #include <unistd.h>
 #include <sys/time.h>
 
-/// @file ntcreatefile_thunk.cpp
-/// @brief NtCreateFile Thunk
-///
-/// Closed cut from ntdll_ext.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 
 // =============================================================================
 // NtCreateFile Thunk
 // =============================================================================
-
-/// Structure offsets for OBJECT_ATTRIBUTES (32-bit):
-///   Length:               0x00 (u32)
-///   RootDirectory:        0x04 (u32 - HANDLE)
-///   ObjectName:           0x08 (u32 - PUNICODE_STRING)
-///   Attributes:           0x0C (u32)
-///   SecurityDescriptor:   0x10 (u32)
-///   SecurityQualityOfService: 0x14 (u32)
-///
-/// UNICODE_STRING (32-bit):
-///   Length:        0x00 (u16) - byte count excluding NUL
-///   MaximumLength: 0x02 (u16) - byte count including NUL
-///   Buffer:        0x04 (u32) - pointer to UTF-16LE string
 
 void ntdll::impl_NtCreateFile(Marshaler& m, NtdllExtManager& mgr) {
     // NTSTATUS NtCreateFile(
@@ -75,123 +66,68 @@ void ntdll::impl_NtCreateFile(Marshaler& m, NtdllExtManager& mgr) {
     // args 9, 10 (EaBuffer, EaLength) - ignored
 
     // Validate required pointers
-    if (handle_ptr == 0 || obj_attr_ptr == 0 || io_status_ptr == 0) {
+    if (handle_ptr == 0 || io_status_ptr == 0) {
         m.set_return(static_cast<u64>(nt_status::STATUS_INVALID_PARAMETER));
         return;
     }
 
-    // OBJECT_ATTRIBUTES and UNICODE_STRING contain native pointers. Their
-    // pointer members therefore move and widen in an AMD64 guest; treating
-    // every caller as x86 reads RootDirectory as ObjectName and typically
-    // turns a valid request into STATUS_OBJECT_NAME_INVALID.
-    const bool is_64bit = m.cpu_is_64bit();
-    const GuestAddr object_name_offset = is_64bit ? 0x10 : 0x08;
-    const GuestAddr string_buffer_offset = is_64bit ? 0x08 : 0x04;
-    const auto read_guest_ptr = [&](GuestAddr address) -> VResult<u64> {
-        if (is_64bit) return m.read_u64(address);
-        auto value = m.read_u32(address);
-        if (value.is_err()) return VResult<u64>::err(value.error());
-        return VResult<u64>::ok(value.value());
-    };
-
-    auto unistr_ptr_res = read_guest_ptr(obj_attr_ptr + object_name_offset);
-    if (unistr_ptr_res.is_err() || unistr_ptr_res.value() == 0) {
-        m.set_return(static_cast<u64>(nt_status::STATUS_OBJECT_NAME_INVALID));
-        return;
-    }
-    const GuestAddr unistr_ptr = unistr_ptr_res.value();
-
-    // Read UNICODE_STRING.Length and its pointer-sized Buffer member.
-    auto len_res = m.read_u16(unistr_ptr);
-    auto buf_res = read_guest_ptr(unistr_ptr + string_buffer_offset);
-    if (len_res.is_err() || buf_res.is_err()) {
-        m.set_return(static_cast<u64>(nt_status::STATUS_OBJECT_NAME_INVALID));
-        return;
-    }
-
-    const u16 path_byte_len = len_res.value();
-    const GuestAddr path_buf = buf_res.value();
-
-    if (path_buf == 0 || path_byte_len == 0) {
-        m.set_return(static_cast<u64>(nt_status::STATUS_OBJECT_NAME_INVALID));
-        return;
-    }
-
-    // Read the wide string path from guest memory
-    const u32 char_count = path_byte_len / 2;
     std::string path;
-    path.reserve(char_count);
+    if (const u32 st = read_file_open_target(m, mgr, handle_ptr, obj_attr_ptr, path); st != 0) {
+        m.set_return(st);
+        return;
+    }
 
-    for (u32 i = 0; i < char_count; ++i) {
-        auto ch_res = m.read_u16(path_buf + i * 2);
-        if (ch_res.is_err()) {
-            m.set_return(static_cast<u64>(nt_status::STATUS_OBJECT_NAME_INVALID));
-            return;
-        }
-        u16 wc = ch_res.value();
-        // Simple UTF-16 to UTF-8 conversion (BMP only)
-        if (wc < 0x80) {
-            path.push_back(static_cast<char>(wc));
-        } else if (wc < 0x800) {
-            path.push_back(static_cast<char>(0xC0 | (wc >> 6)));
-            path.push_back(static_cast<char>(0x80 | (wc & 0x3F)));
-        } else {
-            path.push_back(static_cast<char>(0xE0 | (wc >> 12)));
-            path.push_back(static_cast<char>(0x80 | ((wc >> 6) & 0x3F)));
-            path.push_back(static_cast<char>(0x80 | (wc & 0x3F)));
+    VITREO_TRACE("[ntdll] impl_NtCreateFile: path='%s' access=0x%x disp=%u opts=0x%x\n",
+                path.c_str(), desired_access, create_disposition, create_options);
+
+    // ObjectAttributes->SecurityDescriptor (+16 x86, +32 x64): the
+    // descriptor a newly created object receives.
+    SecurityStubs* const stubs = mgr.file_manager() ? mgr.file_manager()->security_stubs() : nullptr;
+    named_sd::Parts supplied_sd;
+    bool has_sd = false;
+    if (obj_attr_ptr != 0) {
+        const auto sd = m.read_ptr(obj_attr_ptr + (m.cpu_is_64bit() ? 32u : 16u));
+        if (sd.is_ok() && sd.value() != 0) {
+            has_sd = true;
+            u32 e = file_security::capture_descriptor(m, static_cast<GuestAddr>(sd.value()),
+                                                      supplied_sd);
+            if (e == error_codes::ERROR_SUCCESS) e = file_security::precheck_create(stubs, supplied_sd);
+            if (e != error_codes::ERROR_SUCCESS) {
+                const u32 st = e == 1307u ? 0xC000005Au     // STATUS_INVALID_OWNER
+                             : e == 1314u ? 0xC0000061u     // STATUS_PRIVILEGE_NOT_HELD
+                             : e == 1336u ? 0xC0000077u     // STATUS_INVALID_ACL
+                                          : 0xC0000079u;    // STATUS_INVALID_SECURITY_DESCR
+                m.set_return(st);
+                return;
+            }
         }
     }
 
-    // Strip NT path prefixes:
-    // \??\C:\...  -> C:\...
-    // \Device\HarddiskVolume1\... -> C:\... (approximate)
-    // \\?\C:\... -> C:\...
-    std::string_view vfs_path = path;
-    if (vfs_path.starts_with("\\??\\")) {
-        vfs_path.remove_prefix(4);
-    } else if (vfs_path.starts_with("\\\\?\\")) {
-        vfs_path.remove_prefix(4);
-    } else if (vfs_path.starts_with("\\Device\\")) {
-        // Find the next backslash after \Device\X
-        auto pos = vfs_path.find('\\', 8);
-        if (pos != std::string_view::npos) {
-            vfs_path.remove_prefix(pos);
-            // Now vfs_path is like \path\to\file, prepend C:
-            std::string fixed_path = "C:";
-            fixed_path += vfs_path;
-            path = std::move(fixed_path);
-            vfs_path = path;
-        }
-    }
-
-    VITREO_TRACE("[ntdll] impl_NtCreateFile: path='%.*s' access=0x%x disp=%u opts=0x%x\n",
-                static_cast<int>(vfs_path.size()), vfs_path.data(),
-                desired_access, create_disposition, create_options);
-
-    // Call the manager to do the actual work
     auto result = mgr.nt_create_file(
-        vfs_path,
+        path,
         desired_access,
         file_attributes,
         share_access,
         create_disposition,
         create_options
     );
+    ipc::ipc_log("NtCreateFile path='%s' access=0x%x disposition=%u options=0x%x -> 0x%08x",
+                 path.c_str(), desired_access, create_disposition, create_options, result.status);
 
-    // Write FileHandle (output)
-    if (handle_ptr != 0) {
-        (void)m.write_ptr(handle_ptr, result.handle); // PHANDLE
+    if (has_sd && result.status == 0 && result.information == nt_file::FILE_CREATED &&
+        mgr.vfs() != nullptr) {
+        (void)file_security::assign_created(stubs, *mgr.vfs(), path,
+                                            (create_options & 0x1u) != 0 /*FILE_DIRECTORY_FILE*/,
+                                            supplied_sd);
     }
-
-    // IO_STATUS_BLOCK.Information is ULONG_PTR: +8 on x64, +4 on x86.
-    (void)m.write_u32(io_status_ptr, result.status);
-    if (is_64bit) {
-        (void)m.write_u64(io_status_ptr + 8, result.information);
-    } else {
-        (void)m.write_u32(io_status_ptr + 4, result.information);
+    if (capture::opens_enabled()) {
+        capture::record_open("NtCreateFile", path, desired_access, share_access,
+                             create_disposition, create_options,
+                             static_cast<u64>(result.handle), result.status,
+                             m.guest_return_address());
     }
-
+    complete_file_open(m, handle_ptr, io_status_ptr, result);
     m.set_return(static_cast<u64>(result.status));
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ntdll

@@ -50,7 +50,7 @@ TEST_F(JitParityTest, StosdDfSet) {
 }
 
 TEST_F(JitParityTest, LodsbDfClear) {
-    // LODSB — AC: AL = [ESI], ESI += 1 (DF clear)
+    // LODSB -- AC: AL = [ESI], ESI += 1 (DF clear)
     ASSERT_TRUE(m_memory->write_u8(0x2000, 0x5A).is_ok());
     check_parity({0xAC},
         [](CpuState& cpu) {
@@ -61,7 +61,7 @@ TEST_F(JitParityTest, LodsbDfClear) {
 }
 
 TEST_F(JitParityTest, LodswDfClear) {
-    // LODSW — 66 AD: AX = [ESI], ESI += 2
+    // LODSW -- 66 AD: AX = [ESI], ESI += 2
     ASSERT_TRUE(m_memory->write_u16(0x2000, 0xBEEF).is_ok());
     check_parity({0x66, 0xAD},
         [](CpuState& cpu) {
@@ -72,7 +72,7 @@ TEST_F(JitParityTest, LodswDfClear) {
 }
 
 TEST_F(JitParityTest, LodsdDfSet) {
-    // LODSD — AD: EAX = [ESI], ESI -= 4 (DF set)
+    // LODSD -- AD: EAX = [ESI], ESI -= 4 (DF set)
     ASSERT_TRUE(m_memory->write_u32(0x2008, 0xA1B2C3D4u).is_ok());
     check_parity({0xAD},
         [](CpuState& cpu) {
@@ -84,7 +84,7 @@ TEST_F(JitParityTest, LodsdDfSet) {
 }
 
 TEST_F(JitParityTest, RepLodsb) {
-    // REP LODSB — F3 AC: ECX loads from [ESI] into AL
+    // REP LODSB -- F3 AC: ECX loads from [ESI] into AL
     ASSERT_TRUE(m_memory->write_u8(0x2000, 0x11).is_ok());
     ASSERT_TRUE(m_memory->write_u8(0x2001, 0x22).is_ok());
     ASSERT_TRUE(m_memory->write_u8(0x2002, 0x33).is_ok());
@@ -99,7 +99,7 @@ TEST_F(JitParityTest, RepLodsb) {
 }
 
 TEST_F(JitParityTest, RepLodsdDfSet) {
-    // REP LODSD — F3 AD with DF set
+    // REP LODSD -- F3 AD with DF set
     ASSERT_TRUE(m_memory->write_u32(0x2010, 0x11111111u).is_ok());
     ASSERT_TRUE(m_memory->write_u32(0x200C, 0x22222222u).is_ok());
     ScopedEnvVar no_delegate("VITREO_JIT_NO_DELEGATE", "1");
@@ -118,7 +118,7 @@ TEST_F(JitParityTest, RepLodsdDfSet) {
 // ============================================================================
 
 TEST_F(JitParityTest, MovswNonRepDfClear) {
-    // MOVSW — 66 A5
+    // MOVSW -- 66 A5
     ASSERT_TRUE(m_memory->write_u16(0x3000, 0xBEEFu).is_ok());
     check_parity({0x66, 0xA5},
         [](CpuState& cpu) {
@@ -139,7 +139,7 @@ TEST_F(JitParityTest, MovswNonRepDfSet) {
 }
 
 TEST_F(JitParityTest, CmpswNonRep) {
-    // CMPSW — 66 A7
+    // CMPSW -- 66 A7
     ASSERT_TRUE(m_memory->write_u16(0x3000, 0x1111).is_ok());
     ASSERT_TRUE(m_memory->write_u16(0x3100, 0x2222).is_ok());
     check_parity({0x66, 0xA7},
@@ -150,7 +150,7 @@ TEST_F(JitParityTest, CmpswNonRep) {
 }
 
 TEST_F(JitParityTest, CmpsdNonRepEqual) {
-    // CMPSD — A7
+    // CMPSD -- A7
     ASSERT_TRUE(m_memory->write_u32(0x3000, 0xAABBCCDDu).is_ok());
     ASSERT_TRUE(m_memory->write_u32(0x3100, 0xAABBCCDDu).is_ok());
     check_parity({0xA7},
@@ -161,7 +161,7 @@ TEST_F(JitParityTest, CmpsdNonRepEqual) {
 }
 
 TEST_F(JitParityTest, RepeCmpswStopsAtMismatch) {
-    // REPE CMPSW — F3 66 A7
+    // REPE CMPSW -- F3 66 A7
     const u16 src[] = {0x1111, 0x2222, 0x3333, 0x4444};
     const u16 dst[] = {0x1111, 0x2222, 0x9999, 0x4444};
     ASSERT_TRUE(m_memory->write_bytes(0x3000, reinterpret_cast<const u8*>(src),
@@ -177,7 +177,7 @@ TEST_F(JitParityTest, RepeCmpswStopsAtMismatch) {
 }
 
 TEST_F(JitParityTest, RepeCmpsdAllEqual) {
-    // REPE CMPSD — F3 A7
+    // REPE CMPSD -- F3 A7
     const u32 src[] = {1, 2, 3};
     const u32 dst[] = {1, 2, 3};
     ASSERT_TRUE(m_memory->write_bytes(0x3000, reinterpret_cast<const u8*>(src),
@@ -193,7 +193,7 @@ TEST_F(JitParityTest, RepeCmpsdAllEqual) {
 }
 
 TEST_F(JitParityTest, RepneCmpswStopsAtMatch) {
-    // REPNE CMPSW — F2 66 A7
+    // REPNE CMPSW -- F2 66 A7
     const u16 src[] = {0xAAAA, 0xBBBB, 0xCCCC};
     const u16 dst[] = {0x1111, 0xBBBB, 0x2222};
     ASSERT_TRUE(m_memory->write_bytes(0x3000, reinterpret_cast<const u8*>(src),
@@ -209,7 +209,7 @@ TEST_F(JitParityTest, RepneCmpswStopsAtMatch) {
 }
 
 TEST_F(JitParityTest, RepneCmpsdNoMatch) {
-    // REPNE CMPSD — F2 A7
+    // REPNE CMPSD -- F2 A7
     const u32 src[] = {0x10, 0x20};
     const u32 dst[] = {0x11, 0x21};
     ASSERT_TRUE(m_memory->write_bytes(0x3000, reinterpret_cast<const u8*>(src),
@@ -225,7 +225,7 @@ TEST_F(JitParityTest, RepneCmpsdNoMatch) {
 }
 
 TEST_F(JitParityTest, RepneScaswFindsWord) {
-    // REPNE SCASW — F2 66 AF
+    // REPNE SCASW -- F2 66 AF
     const u16 buf[] = {0x1111, 0x2222, 0x3333, 0x4444};
     ASSERT_TRUE(m_memory->write_bytes(0x3000, reinterpret_cast<const u8*>(buf),
                                       sizeof(buf)).is_ok());
@@ -238,7 +238,7 @@ TEST_F(JitParityTest, RepneScaswFindsWord) {
 }
 
 TEST_F(JitParityTest, RepeScasdStopsAtMismatch) {
-    // REPE SCASD — F3 AF
+    // REPE SCASD -- F3 AF
     const u32 buf[] = {0x55, 0x55, 0x99, 0x55};
     ASSERT_TRUE(m_memory->write_bytes(0x3000, reinterpret_cast<const u8*>(buf),
                                       sizeof(buf)).is_ok());
@@ -251,7 +251,7 @@ TEST_F(JitParityTest, RepeScasdStopsAtMismatch) {
 }
 
 TEST_F(JitParityTest, RepneScasdDfSet) {
-    // REPNE SCASD backward — F2 AF
+    // REPNE SCASD backward -- F2 AF
     const u32 buf[] = {0x1, 0x2, 0xDEADBEEF, 0x4};
     ASSERT_TRUE(m_memory->write_bytes(0x3000, reinterpret_cast<const u8*>(buf),
                                       sizeof(buf)).is_ok());
@@ -265,7 +265,7 @@ TEST_F(JitParityTest, RepneScasdDfSet) {
 }
 
 TEST_F(JitParityTest, RepeScasbStopsAtMismatch) {
-    // REPE SCASB — F3 AE
+    // REPE SCASB -- F3 AE
     const u8 buf[] = {0x41, 0x41, 0x42, 0x41};
     ASSERT_TRUE(m_memory->write_bytes(0x3000, buf, sizeof(buf)).is_ok());
     check_parity({0xF3, 0xAE},
@@ -277,7 +277,7 @@ TEST_F(JitParityTest, RepeScasbStopsAtMismatch) {
 }
 
 TEST_F(JitParityTest, RepneCmpsbStopsAtMatch) {
-    // REPNE CMPSB — F2 A6
+    // REPNE CMPSB -- F2 A6
     const u8 src[] = {0x10, 0x20, 0x30};
     const u8 dst[] = {0x11, 0x20, 0x31};
     ASSERT_TRUE(m_memory->write_bytes(0x3000, src, sizeof(src)).is_ok());

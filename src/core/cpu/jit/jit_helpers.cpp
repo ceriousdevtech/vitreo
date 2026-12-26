@@ -5,8 +5,8 @@
 /// @brief Integer, flag and CMPXCHG helpers called from JIT code via BLR.
 ///
 /// What is left here: flag materialisation, the 64-bit MUL/DIV/IDIV/ADC/SBB
-/// helpers, the per-condition-code helpers, CMPXCHG/CMPXCHG8B, SHLD32/SHRD32
-/// and the per-thread GUI pump. The rest of the extern "C" helpers moved to
+/// helpers, the per-condition-code helpers, CMPXCHG/CMPXCHG8B and
+/// SHLD32/SHRD32. The rest of the extern "C" helpers moved to
 /// their own files:
 ///   - jit_helpers_memory.cpp: checked guest memory read/write wrappers;
 ///   - jit_helpers_memory_fault.cpp: STATUS_ACCESS_VIOLATION from a failed
@@ -23,36 +23,10 @@
 ///   - jit_helpers_delegate.cpp: the per-instruction interpreter delegate.
 
 #include "jit_helpers.hpp"
+#include "core/cpu/divide64.hpp"
 #include "jit_helpers_internal.hpp"
 
-#include <chrono>
-
 namespace vitreo::cpu::jit {
-
-namespace {
-thread_local void (*t_gui_pump)() = nullptr;
-thread_local u32 t_gui_pump_counter = 0;
-} // namespace
-
-void jit_install_gui_pump(void (*fn)()) noexcept {
-    t_gui_pump = fn;
-}
-
-void jit_poll_gui_pump_throttled() noexcept {
-    if (t_gui_pump == nullptr) return;
-    // Amortize the clock: every 4096 helper calls, then the same 16 ms gate
-    // as JitCompiler::maybe_pump_gui. A 64-call pump (old 0x3F mask) made
-    // x87 helpers dispatcher-bound.
-    if ((++t_gui_pump_counter & 0xFFFu) != 0) return;
-    thread_local auto last = std::chrono::steady_clock::time_point{};
-    const auto now = std::chrono::steady_clock::now();
-    if (last.time_since_epoch().count() != 0 &&
-        now - last < std::chrono::milliseconds(16)) {
-        return;
-    }
-    last = now;
-    t_gui_pump();
-}
 
 extern "C" void jit_materialize_flags(CpuState* cpu) {
     cpu->materialize_lazy_flags();
@@ -61,7 +35,7 @@ extern "C" void jit_materialize_flags(CpuState* cpu) {
 extern "C" void jit_mul_rm64(CpuState* cpu, u64 src) {
     // Intel SDM Vol. 2A, MUL r/m64: unsigned RDX:RAX := RAX * SRC; CF and OF
     // are set iff the high half is nonzero. Other status flags are undefined
-    // — leave ZF/SF/PF/AF unchanged (same as the interpreter).
+    // -- leave ZF/SF/PF/AF unchanged (same as the interpreter).
     using u128 = unsigned __int128;
     const u128 result =
         static_cast<u128>(cpu->gpr.get64(static_cast<u8>(RegIndex::RAX))) *
@@ -76,44 +50,11 @@ extern "C" void jit_mul_rm64(CpuState* cpu, u64 src) {
 }
 
 extern "C" int jit_div_rm64(CpuState* cpu, u64 src) {
-    // Intel SDM Vol. 2A, DIV r/m64: unsigned RDX:RAX / SRC → RAX, rem RDX.
-    // Zero divisor or quotient > 64 bits → #DE without committing.
-    if (src == 0) return 1;
-    using u128 = unsigned __int128;
-    const u128 dividend =
-        (static_cast<u128>(cpu->gpr.get64(static_cast<u8>(RegIndex::RDX)))
-         << 64) |
-        cpu->gpr.get64(static_cast<u8>(RegIndex::RAX));
-    const u128 quotient = dividend / src;
-    if (quotient > static_cast<u128>(0xFFFFFFFFFFFFFFFFULL)) return 1;
-    cpu->gpr.set64(static_cast<u8>(RegIndex::RAX),
-                   static_cast<u64>(quotient));
-    cpu->gpr.set64(static_cast<u8>(RegIndex::RDX),
-                   static_cast<u64>(dividend % src));
-    return 0;
+    return divide_rdx_rax<false>(*cpu, src) ? 0 : 1;
 }
 
 extern "C" int jit_idiv_rm64(CpuState* cpu, u64 src) {
-    // Intel SDM Vol. 2A, IDIV r/m64: signed RDX:RAX / SRC → RAX, rem RDX.
-    const i64 divisor = static_cast<i64>(src);
-    if (divisor == 0) return 1;
-    using i128 = __int128;
-    const i128 dividend =
-        (static_cast<i128>(
-             static_cast<i64>(cpu->gpr.get64(static_cast<u8>(RegIndex::RDX))))
-         << 64) |
-        static_cast<unsigned __int128>(
-            cpu->gpr.get64(static_cast<u8>(RegIndex::RAX)));
-    const i128 quotient = dividend / divisor;
-    if (quotient > static_cast<i128>(0x7FFFFFFFFFFFFFFFLL) ||
-        quotient < static_cast<i128>(-0x7FFFFFFFFFFFFFFFLL - 1)) {
-        return 1;
-    }
-    cpu->gpr.set64(static_cast<u8>(RegIndex::RAX),
-                   static_cast<u64>(quotient));
-    cpu->gpr.set64(static_cast<u8>(RegIndex::RDX),
-                   static_cast<u64>(static_cast<i64>(dividend % divisor)));
-    return 0;
+    return divide_rdx_rax<true>(*cpu, src) ? 0 : 1;
 }
 
 extern "C" u64 jit_adc64(CpuState* cpu, u64 dst, u64 src) {
@@ -132,7 +73,7 @@ extern "C" u64 jit_adc64(CpuState* cpu, u64 dst, u64 src) {
 
 extern "C" u64 jit_sbb64(CpuState* cpu, u64 dst, u64 src) {
     // Intel SDM Vol. 2B, SBB: DEST := DEST - (SRC + CF). Same eager-flag
-    // contract as jit_adc64 — there is no FlagOp::Sbb64 lazy producer yet, and
+    // contract as jit_adc64 -- there is no FlagOp::Sbb64 lazy producer yet, and
     // an x64 launcher profile shows SBB r64 as a top remaining delegate.
     const u64 carry = cpu->lazy_cf() ? 1u : 0u;
     const u64 result = dst - src - carry;
@@ -273,31 +214,29 @@ extern "C" u32 jit_cond_nle(CpuState* cpu) {
 // holding whatever the previous instruction put there.
 extern "C" void jit_cmpxchg8b(CpuState* cpu, GuestMemory* mem, u64 addr) {
     if (jit_cmpxchg_dest_faults(cpu, mem, addr, 8)) return;
-    auto lo = mem->read_u32(addr);
-    auto hi = mem->read_u32(addr + 4);
-    if (!lo.is_ok() || !hi.is_ok()) {
+    constexpr u8 rax = static_cast<u8>(RegIndex::RAX);
+    constexpr u8 rdx = static_cast<u8>(RegIndex::RDX);
+    constexpr u8 rbx = static_cast<u8>(RegIndex::RBX);
+    constexpr u8 rcx = static_cast<u8>(RegIndex::RCX);
+    const auto observed = mem->read_u64(addr);
+    if (!observed) {
         jit_raise_guest_av(cpu, mem, addr, 8, /*is_write=*/true);
         return;
     }
-
-    u32 mem_lo = lo.value();
-    u32 mem_hi = hi.value();
-    u32 eax = static_cast<u32>(cpu->gpr.get64(static_cast<u8>(RegIndex::RAX)));
-    u32 edx = static_cast<u32>(cpu->gpr.get64(static_cast<u8>(RegIndex::RDX)));
-
-    cpu->materialize_lazy_flags();
-
-    if (mem_lo == eax && mem_hi == edx) {
-        cpu->flags.set_zf(true);
-        u32 ebx = static_cast<u32>(cpu->gpr.get64(static_cast<u8>(RegIndex::RBX)));
-        u32 ecx = static_cast<u32>(cpu->gpr.get64(static_cast<u8>(RegIndex::RCX)));
-        (void)mem->write_u32(addr, ebx);
-        (void)mem->write_u32(addr + 4, ecx);
+    const u64 expected = (u64{cpu->gpr.get32(rdx)} << 32) | cpu->gpr.get32(rax);
+    const bool equal = observed.value() == expected;
+    if (equal) {
+        const u64 replacement = (u64{cpu->gpr.get32(rcx)} << 32) | cpu->gpr.get32(rbx);
+        if (!mem->write_u64(addr, replacement)) {
+            jit_raise_guest_av(cpu, mem, addr, 8, /*is_write=*/true);
+            return;
+        }
     } else {
-        cpu->flags.set_zf(false);
-        cpu->gpr.set32(static_cast<u8>(RegIndex::RAX), mem_lo);
-        cpu->gpr.set32(static_cast<u8>(RegIndex::RDX), mem_hi);
+        cpu->gpr.set32(rax, static_cast<u32>(observed.value()));
+        cpu->gpr.set32(rdx, static_cast<u32>(observed.value() >> 32));
     }
+    cpu->materialize_lazy_flags();
+    cpu->flags.set_zf(equal);
 }
 
 extern "C" u32 jit_shld32(CpuState* cpu, u32 dest, u32 src, u32 count) {
@@ -334,8 +273,12 @@ extern "C" u32 jit_shld32(CpuState* cpu, u32 dest, u32 src, u32 count) {
     u8 lo = result & 0xFF;
     lo ^= lo >> 4; lo ^= lo >> 2; lo ^= lo >> 1;
     rf = (rf & ~(1ULL << 2)) | ((lo & 1) == 0 ? (1ULL << 2) : 0ULL);
-    if (count == 1) {
-        bool of = ((result >> 31) ^ (dest >> 31)) & 1;
+    // AF is cleared and OF takes the count-of-1 value for the original
+    // destination whatever the count (Intel processors;
+    // scalar_insn_checksum_probe --all-flags).
+    rf &= ~(1ULL << 4);
+    {
+        bool of = ((dest >> 31) ^ (dest >> 30)) & 1;
         rf = (rf & ~(1ULL << 11)) | (of ? (1ULL << 11) : 0ULL);
     }
     cpu->flags.rflags = rf;
@@ -377,8 +320,13 @@ extern "C" u32 jit_shrd32(CpuState* cpu, u32 dest, u32 src, u32 count) {
     u8 lo = result & 0xFF;
     lo ^= lo >> 4; lo ^= lo >> 2; lo ^= lo >> 1;
     rf = (rf & ~(1ULL << 2)) | ((lo & 1) == 0 ? (1ULL << 2) : 0ULL);
-    if (count == 1) {
-        bool of = ((dest >> 31) ^ (dest >> 30)) & 1;
+    // AF is cleared and OF takes the count-of-1 value for the original
+    // operands whatever the count: the destination's top bit XOR the bit a
+    // count of 1 shifts in (Intel processors; scalar_insn_checksum_probe
+    // --all-flags).
+    rf &= ~(1ULL << 4);
+    {
+        bool of = ((dest >> 31) ^ src) & 1;
         rf = (rf & ~(1ULL << 11)) | (of ? (1ULL << 11) : 0ULL);
     }
     cpu->flags.rflags = rf;
@@ -401,15 +349,17 @@ extern "C" void jit_cmpxchg32(CpuState* cpu, GuestMemory* mem, u64 addr, u32 reg
     u32 rm_val = rm_result.value();
     u32 eax = static_cast<u32>(cpu->gpr.get64(static_cast<u8>(RegIndex::RAX)));
 
-    cpu->materialize_lazy_flags();
-    u32 cmp_result = eax - rm_val;
-    cpu->flags.update_flags_sub(eax, rm_val, cmp_result);
-
     if (eax == rm_val) {
-        (void)mem->write_u32(addr, reg_val);
+        if (!mem->write_u32(addr, reg_val)) {
+            jit_raise_guest_av(cpu, mem, addr, 4, /*is_write=*/true);
+            return;
+        }
     } else {
         cpu->gpr.set32(static_cast<u8>(RegIndex::RAX), rm_val);
     }
+    cpu->materialize_lazy_flags();
+    u32 cmp_result = eax - rm_val;
+    cpu->flags.update_flags_sub(eax, rm_val, cmp_result);
     cpu->set_flag_op(CpuState::FlagOp::None);
 }
 
@@ -423,14 +373,16 @@ extern "C" void jit_cmpxchg16(CpuState* cpu, GuestMemory* mem, u64 addr, u32 reg
     const u16 rm_val = rm_result.value();
     const u16 ax = static_cast<u16>(cpu->gpr.get64(static_cast<u8>(RegIndex::RAX)));
 
-    cpu->materialize_lazy_flags();
-    cpu->flags.update_flags_sub(ax, rm_val, static_cast<u16>(ax - rm_val));
-
     if (ax == rm_val) {
-        (void)mem->write_u16(addr, static_cast<u16>(reg_val));
+        if (!mem->write_u16(addr, static_cast<u16>(reg_val))) {
+            jit_raise_guest_av(cpu, mem, addr, 2, /*is_write=*/true);
+            return;
+        }
     } else {
         cpu->gpr.set16(static_cast<u8>(RegIndex::RAX), rm_val);
     }
+    cpu->materialize_lazy_flags();
+    cpu->flags.update_flags_sub(ax, rm_val, static_cast<u16>(ax - rm_val));
     cpu->set_flag_op(CpuState::FlagOp::None);
 }
 
@@ -444,14 +396,16 @@ extern "C" void jit_cmpxchg64(CpuState* cpu, GuestMemory* mem, u64 addr, u64 reg
     const u64 rm_val = rm_result.value();
     const u64 rax = cpu->gpr.get64(static_cast<u8>(RegIndex::RAX));
 
-    cpu->materialize_lazy_flags();
-    cpu->flags.update_flags_sub(rax, rm_val, rax - rm_val);
-
     if (rax == rm_val) {
-        (void)mem->write_u64(addr, reg_val);
+        if (!mem->write_u64(addr, reg_val)) {
+            jit_raise_guest_av(cpu, mem, addr, 8, /*is_write=*/true);
+            return;
+        }
     } else {
         cpu->gpr.set64(static_cast<u8>(RegIndex::RAX), rm_val);
     }
+    cpu->materialize_lazy_flags();
+    cpu->flags.update_flags_sub(rax, rm_val, rax - rm_val);
     cpu->set_flag_op(CpuState::FlagOp::None);
 }
 

@@ -4,8 +4,8 @@
 /// processes talk over, and the remote session API a custom-action server
 /// relays to the engine.
 ///
-/// Processes (Learn "Windows Installer Service", "Custom Action Security",
-/// "64-Bit Custom Actions"; .docs/contracts/msi/process.md):
+/// Processes (Learn "Windows Installer Service"; "Custom Action Security";
+/// "64-Bit Custom Actions"):
 ///   * the client: any process that calls MsiInstallProduct & co., and
 ///     msiexec.exe /i. It keeps the external UI handlers, MsiSetInternalUI's
 ///     level and MsiEnableLog's request, runs the UI sequence when the UI
@@ -42,7 +42,7 @@
 namespace vitreo { class GuestMemory; }
 namespace vitreo::ipc { class UnixPipe; }
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 class CustomActionProcess;
 
@@ -98,6 +98,7 @@ enum class Wire : u32 {
     CloseReply = 6,
     Done = 7,         ///< CA server -> engine: the action's outcome
     Shutdown = 8,     ///< engine -> CA server: exit
+    RunScript = 9,    ///< engine -> CA server: run one VBScript custom action
     InstallRequest = 20,  ///< client -> service
     UiMessage = 21,       ///< service -> client: one INSTALLMESSAGE
     UiReply = 22,

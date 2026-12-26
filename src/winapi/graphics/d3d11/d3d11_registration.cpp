@@ -4,6 +4,8 @@
 ///        the COM method entry (device lock, lock depth, state census) and
 ///        create_d3d11_thunks. Split out of d3d11.cpp as verbatim code motion.
 #include "winapi/graphics/d3d11/d3d11.hpp"
+#include "winapi/graphics/common/graphics_locks.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/guest_com.hpp"
 #include "winapi/graphics/d3d11/d3d11_caps_log.hpp"
 #include "winapi/graphics/d3d11/d3d11_in_chain.hpp"
@@ -42,7 +44,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 std::string d3d11_device_method_export_name(usize slot) {
     return method_export_name("Device", slot);
@@ -137,7 +139,7 @@ namespace {
 /// method. It is the export's whole body: make_direct_export derives the
 /// export's `handler` from it, so the full dispatch path and the direct
 /// crossing (cli::run_direct_thunk) run this same function.
-// ---- P0 state census (VITREO_D3D11_STATE_CENSUS=1, DIAGNOSTIC;
+// ---- state census (VITREO_D3D11_STATE_CENSUS=1, DIAGNOSTIC;
 // d3d11_state_census.hpp). The interface each entry belongs to, and the
 // census's copy of d3d11_com_method: the same lock, depth and method, timed
 // and counted around them.
@@ -182,6 +184,47 @@ constexpr d3d11_census::Iface census_iface() {
     else return I::Other;
 }
 
+[[nodiscard]] constexpr const char* iface_name(d3d11_census::Iface iface);
+
+/// The lock class of an interface's entries (EntryLocks).
+template <void (D3D11Manager::*Method)(Marshaler&, usize)>
+constexpr D3D11Manager::EntryClass entry_class() {
+    using I = d3d11_census::Iface;
+    using C = D3D11Manager::EntryClass;
+    switch (census_iface<Method>()) {
+    case I::Context:
+    case I::Annotation:
+    case I::VideoContext: return C::Context;
+    case I::Device: return C::Device;
+    case I::Multithread: return C::Multithread;
+    case I::DxgiDevice: return C::DxgiDevice;
+    case I::DxgiResource:
+    case I::DxgiSurface:
+    case I::KeyedMutex: return C::DxgiChild;
+    case I::SwapChain:
+    case I::SwapChainMedia: return C::SwapChain;
+    default: return C::Child;
+    }
+}
+
+/// Run one guest entry's method. The immediate context's arrive at
+/// context_entry (the CS worker, d3d11_cs_thread.cpp); its annotation and
+/// video-context facets drain the worker first, since their calls are
+/// ordered with the context's.
+template <void (D3D11Manager::*Method)(Marshaler&, usize)>
+[[gnu::always_inline]] inline void d3d11_invoke(D3D11Manager& manager,
+                                                Marshaler& m, u32 slot) {
+    if constexpr (Method == &D3D11Manager::impl_ContextMethod) {
+        manager.context_entry(m, slot);
+    } else {
+        if constexpr (Method == &D3D11Manager::impl_AnnotationMethod ||
+                      Method == &D3D11Manager::impl_VideoContextMethod) {
+            manager.cs_drain_for_facet(m.arg_ptr(0));
+        }
+        (manager.*Method)(m, slot);
+    }
+}
+
 template <void (D3D11Manager::*Method)(Marshaler&, usize)>
 [[gnu::noinline, gnu::cold]] void d3d11_com_method_census(
     D3D11Manager& manager, Marshaler& m, u32 slot) {
@@ -189,6 +232,17 @@ template <void (D3D11Manager::*Method)(Marshaler&, usize)>
     crossing.iface = census_iface<Method>();
     crossing.slot = slot;
     crossing.t_enter = d3d11_census::now_ns();
+    if (graphics_locks::split_locks()) {
+        const D3D11Manager::EntryLocks locks(
+            manager, entry_class<Method>(), slot, m.arg_ptr(0),
+            iface_name(census_iface<Method>()));
+        crossing.t_locked = d3d11_census::now_ns();
+        crossing.outer = locks.outer();
+        d3d11_census::before_method(crossing, m);
+        d3d11_invoke<Method>(manager, m, slot);
+        d3d11_census::after_method(crossing);
+        return;
+    }
     std::scoped_lock lock(manager.api_mutex());
     crossing.t_locked = d3d11_census::now_ns();
     int& depth = manager.api_lock_depth();
@@ -199,10 +253,10 @@ template <void (D3D11Manager::*Method)(Marshaler&, usize)>
         ~DepthGuard() { --depth; }
     } depth_guard{depth};
     d3d11_census::before_method(crossing, m);
-    (manager.*Method)(m, slot);
+    d3d11_invoke<Method>(manager, m, slot);
     d3d11_census::after_method(crossing);
 }
-// ---- end P0 state census
+// ---- end state census
 
 /// The interface an entry belongs to, as `[d3d11-lock]` names it.
 [[nodiscard]] constexpr const char* iface_name(d3d11_census::Iface iface) {
@@ -242,12 +296,21 @@ template <void (D3D11Manager::*Method)(Marshaler&, usize)>
 template <void (D3D11Manager::*Method)(Marshaler&, usize)>
 void d3d11_com_method(void* context, Marshaler& m, u32 slot) {
     auto& manager = *static_cast<D3D11Manager*>(context);
-    // ---- P0 state census: off, this is the one branch it costs an entry.
+    // ---- state census: off, this is the one branch it costs an entry.
     if (d3d11_census::enabled) [[unlikely]] {
         d3d11_com_method_census<Method>(manager, m, slot);
         return;
     }
-    // ---- end P0 state census
+    // ---- end state census
+    // The split topology (EntryLocks). The global arm
+    // (VITREO_D3D11_DEVICE_LOCK=global) below is the A/B baseline.
+    if (graphics_locks::split_locks()) [[likely]] {
+        const D3D11Manager::EntryLocks locks(
+            manager, entry_class<Method>(), slot, m.arg_ptr(0),
+            iface_name(census_iface<Method>()));
+        d3d11_invoke<Method>(manager, m, slot);
+        return;
+    }
     device_lock_profile::lock(manager.api_mutex());
     std::unique_lock lock(manager.api_mutex(), std::adopt_lock);
     // One lookup of this thread's depth for the whole entry: the node it
@@ -268,7 +331,7 @@ void d3d11_com_method(void* context, Marshaler& m, u32 slot) {
             }
         }
     } depth_guard{depth, outer, slot};
-    (manager.*Method)(m, slot);
+    d3d11_invoke<Method>(manager, m, slot);
 }
 
 template <void (D3D11Manager::*Method)(Marshaler&, usize)>
@@ -276,6 +339,51 @@ template <void (D3D11Manager::*Method)(Marshaler&, usize)>
                                             usize slot) {
     return DirectHandler{&d3d11_com_method<Method>, &manager,
                          static_cast<u32>(slot)};
+}
+
+/// The device lock around an export that has no direct entry
+/// (D3D11Manager::m_api_mutex: device methods are free-threaded by contract,
+/// and every object here lives in the manager's shared maps). D3D10Facet:
+/// the export is one of the "_D3D10_" facets, which took their own
+/// EntryLocks under split locks.
+template <bool D3D10Facet>
+void d3d11_device_locked(void* wctx, HostCall inner, Marshaler& m) {
+    auto& manager = *static_cast<D3D11Manager*>(wctx);
+    if (graphics_locks::split_locks()) {
+        // The D3D10 facets took their own EntryLocks above; the
+        // non-COM exports (D3D11CreateDevice*) take the DXGI lock.
+        if (D3D10Facet) {
+            inner(m);
+            return;
+        }
+        const D3D11Manager::EntryLocks locks(
+            manager, D3D11Manager::EntryClass::Export, 0, 0,
+            "d3d11");
+        inner(m);
+        return;
+    }
+    device_lock_profile::lock(manager.api_mutex());
+    std::unique_lock lock(manager.api_mutex(), std::adopt_lock);
+    const bool outer = manager.api_lock_depth() == 0;
+    if (outer) device_lock_profile::begin_hold();
+    ++manager.api_lock_depth();
+    struct DepthGuard {
+        D3D11Manager& manager;
+        bool outer;
+        ~DepthGuard() {
+            --manager.api_lock_depth();
+            if (outer) device_lock_profile::end_hold("d3d11", 0);
+        }
+    } depth_guard{manager, outer};
+    inner(m);
+}
+
+bool is_d3d10_facet_export(const ExportEntry& entry) {
+    return entry.direct.fn == nullptr && entry.name.rfind("_D3D10_", 0) == 0;
+}
+
+bool is_non_com_export(const ExportEntry& entry) {
+    return entry.direct.fn == nullptr && entry.name.rfind("_D3D10_", 0) != 0;
 }
 
 }  // namespace
@@ -294,6 +402,25 @@ DllExports create_d3d11_thunks(D3D11Manager& manager) {
         [&manager](Marshaler& m) {
             manager.impl_D3D11CreateDeviceAndSwapChain(m);
         }, 48});
+    // HRESULT CreateDirect3D11DeviceFromDXGIDevice(IDXGIDevice*, IInspectable**)
+    // (Learn, windows.graphics.directx.direct3d11.interop.h): wraps the
+    // device as a Windows.Graphics.DirectX.Direct3D11.IDirect3DDevice WinRT
+    // object. Vitreo has no WinRT Direct3D interop objects (nor the
+    // Windows.Graphics.Capture surfaces they exist to feed), so the call
+    // fails where it is made: *graphicsDevice = NULL, E_NOTIMPL.
+    exports.entries.push_back({"CreateDirect3D11DeviceFromDXGIDevice", 0,
+        [](Marshaler& m) {
+            (void)m.arg_ptr(0);
+            const GuestAddr out = m.arg_ptr(1);
+            static std::once_flag noted;
+            std::call_once(noted, [] {
+                std::fprintf(stderr,
+                    "[vitreo] UNIMPLEMENTED d3d11!CreateDirect3D11DeviceFromDXGIDevice: "
+                    "WinRT IDirect3DDevice interop object\n");
+            });
+            if (out != 0) (void)m.write_ptr(out, 0);
+            m.set_return(0x80004001u);  // E_NOTIMPL
+        }, 8});
 
     for (usize slot = 0; slot < d3d11::DEVICE_METHOD_COUNT; ++slot) {
         exports.entries.push_back(make_direct_export(
@@ -537,6 +664,13 @@ DllExports create_d3d11_thunks(D3D11Manager& manager) {
             exports.entries.push_back({
                 d3d10_method_export_name(spec.interface_name, slot), 0,
                 [&manager, method = spec.method, slot](Marshaler& m) {
+                    if (graphics_locks::split_locks()) {
+                        const D3D11Manager::EntryLocks locks(
+                            manager, D3D11Manager::EntryClass::D3D10,
+                            static_cast<u32>(slot), m.arg_ptr(0), "ID3D10");
+                        (manager.*method)(m, slot);
+                        return;
+                    }
                     (manager.*method)(m, slot);
                 }, spec.stdcall_bytes[slot]});
         }
@@ -544,28 +678,14 @@ DllExports create_d3d11_thunks(D3D11Manager& manager) {
     // One device lock for every guest entry (D3D11Manager::m_api_mutex):
     // device methods are free-threaded by contract, and every object here
     // lives in the manager's shared maps.
-    for (ExportEntry& entry : exports.entries) {
-        // A COM method's direct entry takes the lock itself.
-        if (entry.direct.fn != nullptr) continue;
-        entry.handler = [&manager, inner = std::move(entry.handler)](
-                            Marshaler& m) {
-            device_lock_profile::lock(manager.api_mutex());
-            std::unique_lock lock(manager.api_mutex(), std::adopt_lock);
-            const bool outer = manager.api_lock_depth() == 0;
-            if (outer) device_lock_profile::begin_hold();
-            ++manager.api_lock_depth();
-            struct DepthGuard {
-                D3D11Manager& manager;
-                bool outer;
-                ~DepthGuard() {
-                    --manager.api_lock_depth();
-                    if (outer) device_lock_profile::end_hold("d3d11", 0);
-                }
-            } depth_guard{manager, outer};
-            inner(m);
-        };
-    }
+    // A COM method's direct entry takes the lock itself (neither predicate
+    // accepts it). The D3D10 facets and the non-COM exports differ only under
+    // split locks, so each kind gets its own wrapper.
+    wrap_each(exports, &d3d11_device_locked<true>, &manager,
+              &is_d3d10_facet_export);
+    wrap_each(exports, &d3d11_device_locked<false>, &manager,
+              &is_non_com_export);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

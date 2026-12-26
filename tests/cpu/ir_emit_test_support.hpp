@@ -71,9 +71,9 @@ inline void seed_state(CpuState& cpu, const Seed& s) {
 /// Run `body` under the interpreter and under Tier 1, and require that every
 /// architectural output agrees.
 ///
-/// `body` carries NO terminator on purpose. A RET or a Jcc would be declined
+/// `body` carries no terminator on purpose. A RET or a Jcc would be declined
 /// by the frontend, the block would fall back to Tier 0, and this test would
-/// silently assert Tier 0 against the interpreter — passing while testing
+/// silently assert Tier 0 against the interpreter -- passing while testing
 /// nothing. A terminator-free block runs to its end and returns to the
 /// dispatcher, so what executes here really is Tier 1 output.
 inline void expect_tier1_matches_interpreter(const std::vector<u8>& body, bool require_native = false) {

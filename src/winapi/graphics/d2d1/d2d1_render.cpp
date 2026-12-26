@@ -15,7 +15,7 @@
 #include <new>
 #include <string_view>
 #include <unordered_set>
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d2d1 {
 using namespace d2d1_contract;
 namespace {
 constexpr usize region_size = GUEST_PAGE_SIZE;
@@ -177,13 +177,13 @@ void D2DManager::create_dc_target(Marshaler &m, GuestAddr factory) {
     m.set_return(E_NOTIMPL);
     return;
   }
-  std::unique_ptr<graphics::HardwareSolidSurface> gpu;
+  std::unique_ptr<::vitreo::graphics::HardwareSolidSurface> gpu;
   // DEFAULT chooses genuine GPU rasterization when available. A hardware
   // minimum not yet certified by this frontend may still fall back for
   // DEFAULT, while SOFTWARE explicitly stays on the CPU raster backend.
   if (type != D2D1_RENDER_TARGET_TYPE_SOFTWARE && level == 0 && m_backend &&
       m_backend->available())
-    gpu = graphics::HardwareSolidSurface::create(*m_backend);
+    gpu = ::vitreo::graphics::HardwareSolidSurface::create(*m_backend);
   if (type == D2D1_RENDER_TARGET_TYPE_HARDWARE && !gpu) {
     unsupported("ID2D1Factory::CreateDCRenderTarget",
                 level ? "hardware feature-level certification unavailable"
@@ -226,6 +226,432 @@ void D2DManager::target_method(Marshaler &m, usize slot) {
     (void)m_guest_interface_call(m, release_after, 2, nullptr, 0);
 }
 
+void D2DManager::target_finish(Marshaler &m, Target &t, bool end) {
+  if (end && !t.drawing)
+    t.latch(D2DERR_WRONG_STATE);
+  if (end && !t.clips.empty())
+    t.latch(D2DERR_PUSH_POP_UNBALANCED);
+  if (t.dirty && t.dc && t.error == S_OK) {
+    std::span<const u8> hardware_pixels;
+    const bool completed = !t.gpu || t.gpu->readback(hardware_pixels);
+    if (!completed)
+      t.latch(D2DERR_RECREATE_TARGET);
+    else
+      t.pending_bitmaps.clear();
+    bool unsupported_transform = false;
+    const bool found =
+        completed &&
+        m_gdi->with_device_surface(
+            t.dc, [&](GdiManager::DeviceSurface &surface) {
+              constexpr double identity[6] = {1, 0, 0, 1, 0, 0};
+              if (!std::equal(std::begin(identity), std::end(identity),
+                              surface.xform) ||
+                  surface.mono) {
+                unsupported_transform = true;
+                return;
+              }
+              for (u32 y = 0; y < t.height; ++y)
+                for (u32 x = 0; x < t.width; ++x) {
+                  const i64 dx = static_cast<i64>(t.rectangle[0]) + x,
+                            dy = static_cast<i64>(t.rectangle[1]) + y;
+                  if (dx < 0 || dy < 0 || dx >= surface.width ||
+                      dy >= surface.height)
+                    continue;
+                  if (surface.clip && surface.clip->valid) {
+                    bool inside = false;
+                    for (const auto &r : surface.clip->parts())
+                      if (dx >= r[0] && dx < r[2] && dy >= r[1] &&
+                          dy < r[3]) {
+                        inside = true;
+                        break;
+                      }
+                    if (!inside)
+                      continue;
+                  }
+                  auto *destination =
+                      surface.rgba + (dy * surface.width + dx) * 4;
+                  const usize offset =
+                      (static_cast<usize>(y) * t.width + x) * 4;
+                  if (t.gpu) {
+                    const auto *source = hardware_pixels.data() + offset;
+                    destination[0] = source[2];
+                    destination[1] = source[1];
+                    destination[2] = source[0];
+                    destination[3] = source[3];
+                  } else {
+                    const auto *source = t.pixels.get() + offset;
+                    for (usize c = 0; c < 4; ++c)
+                      destination[c] = quantize(source[c]);
+                  }
+                  // GDI window redirection surfaces use opaque paint
+                  // coverage; memory/DIB surfaces advertise alpha=0 and
+                  // retain D2D alpha.
+                  destination[3] |= surface.alpha;
+                }
+            });
+    if (!found)
+      t.latch(E_INVALIDARG);
+    if (unsupported_transform) {
+      unsupported("ID2D1DCRenderTarget::EndDraw",
+                  "transformed or monochrome destination DC");
+      t.latch(E_NOTIMPL);
+    }
+  }
+  const u64 first = t.error == S_OK ? 0 : t.error_tag1,
+            second = t.error == S_OK ? 0 : t.error_tag2;
+  if (m.arg(1) && !write_data(m, m.arg(1), &first, 8))
+    return;
+  if (m.arg(2) && !write_data(m, m.arg(2), &second, 8))
+    return;
+  const auto result = t.error;
+  t.error = S_OK;
+  t.error_tag1 = t.error_tag2 = 0;
+  t.dirty = false;
+  if (end) {
+    t.drawing = false;
+    t.clips.clear();
+  }
+  m.set_return(result);
+}
+void D2DManager::target_is_supported(Marshaler &m, const Target &t) {
+  std::array<u32, layout_props / sizeof(u32)> p{};
+  if (!read_data(m, m.arg(1), p.data(), layout_props))
+    return;
+  const u32 type = p[layout_type / 4], format = p[layout_format / 4],
+            alpha = p[layout_format / 4 + 1], usage = p[layout_usage / 4],
+            level = p[layout_level / 4];
+  // This queries the existing software target, rather than whether a new
+  // target could fall back to software. SDK explicitly excludes hardware
+  // feature levels for software-target IsSupported; DPI is never evaluated.
+  const u32 usage_mask = D2D1_RENDER_TARGET_USAGE_FORCE_BITMAP_REMOTING |
+                         D2D1_RENDER_TARGET_USAGE_GDI_COMPATIBLE;
+  const bool supported =
+      (type == D2D1_RENDER_TARGET_TYPE_DEFAULT ||
+       type == (t.gpu ? D2D1_RENDER_TARGET_TYPE_HARDWARE
+                      : D2D1_RENDER_TARGET_TYPE_SOFTWARE)) &&
+      level == 0 &&
+      (format == DXGI_FORMAT_UNKNOWN ||
+       format == DXGI_FORMAT_B8G8R8A8_UNORM) &&
+      (alpha == D2D1_ALPHA_MODE_UNKNOWN || alpha == t.alpha) &&
+      (usage & ~usage_mask) == 0 &&
+      ((usage & D2D1_RENDER_TARGET_USAGE_FORCE_BITMAP_REMOTING) == 0 ||
+       (t.usage & D2D1_RENDER_TARGET_USAGE_FORCE_BITMAP_REMOTING) != 0);
+  m.set_return(supported ? 1 : 0);
+  return;
+}
+void D2DManager::target_bind_dc(Marshaler &m, Target &t) {
+  std::array<i32, 4> r{};
+  if (!read_data(m, m.arg(2), r.data(), sizeof(r)))
+    return;
+  if (m.arg(1) > std::numeric_limits<Handle>::max() ||
+      !m_gdi->read_device_surface(static_cast<Handle>(m.arg(1)),
+                                  [](const auto &) {})) {
+    m.set_return(E_INVALIDARG);
+    return;
+  }
+  const i64 w = static_cast<i64>(r[2]) - r[0],
+            h = static_cast<i64>(r[3]) - r[1];
+  if (w < 0 || h < 0) {
+    unsupported("ID2D1DCRenderTarget::BindDC", "reversed subrectangle");
+    m.set_return(E_NOTIMPL);
+    return;
+  }
+  if (w && static_cast<u64>(h) > std::numeric_limits<usize>::max() /
+                                     (4 * sizeof(float)) /
+                                     static_cast<u64>(w)) {
+    m.set_return(E_OUTOFMEMORY);
+    return;
+  }
+  const usize count = static_cast<usize>(w) * static_cast<usize>(h) * 4;
+  std::unique_ptr<float[]> buffer;
+  if (t.gpu) {
+    if (!t.gpu->resize(static_cast<u32>(w), static_cast<u32>(h))) {
+      m.set_return(E_OUTOFMEMORY);
+      return;
+    }
+  } else {
+    buffer.reset(new (std::nothrow) float[count]{});
+    if (count && !buffer) {
+      m.set_return(E_OUTOFMEMORY);
+      return;
+    }
+  }
+  t.dc = static_cast<Handle>(m.arg(1));
+  t.rectangle = r;
+  t.width = static_cast<u32>(w);
+  t.height = static_cast<u32>(h);
+  t.pixels = std::move(buffer);
+  t.dirty = false;
+  m.set_return(S_OK);
+  return;
+}
+void D2DManager::target_create_solid_color_brush(Marshaler &m,
+                                                 Resource &resource) {
+  if (!write_pointer(m, m.arg(3), 0))
+    return;
+  std::array<float, 4> color{};
+  if (!read_data(m, m.arg(1), color.data(), sizeof(color)))
+    return;
+  std::array<float, 7> properties{1, 1, 0, 0, 1, 0, 0};
+  if (m.arg(2) && !read_data(m, m.arg(2), properties.data(), layout_brush))
+    return;
+  if (!finite(color.data(), color.size()) ||
+      !finite(properties.data(), properties.size())) {
+    unsupported("ID2D1RenderTarget::CreateSolidColorBrush",
+                "nonfinite color or brush properties");
+    m.set_return(E_NOTIMPL);
+    return;
+  }
+  const auto address =
+      allocate_resource(resource.factory, true, resource.target);
+  if (!address) {
+    m.set_return(E_OUTOFMEMORY);
+    return;
+  }
+  auto &brush = m_resources.at(address);
+  brush.color = color;
+  brush.opacity = clamp(properties[0]);
+  std::copy(properties.begin() + 1, properties.end(),
+            brush.transform.begin());
+  if (!write_pointer(m, m.arg(3), address)) {
+    const auto factory = brush.factory;
+    m_resources.erase(address);
+    (void)m_memory.unmap_region(address, region_size);
+    release_factory(factory);
+    return;
+  }
+  m.set_return(S_OK);
+  return;
+}
+void D2DManager::target_begin_draw(Target &t) {
+  if (t.drawing) {
+    t.latch(D2DERR_WRONG_STATE);
+    return;
+  }
+  t.drawing = true;
+  if (!t.dc || t.error != S_OK)
+    return;
+  // Windows re-reads the bound DC for each new batch, including changes
+  // after BindDC or between batches. Preserve raw RGBA (also alpha=0).
+  const auto interop = t.gpu ? t.gpu->interop_buffer() : std::span<u8>{};
+  const bool captured = m_gdi->read_device_surface(
+      t.dc, [&](const GdiManager::ReadOnlyDeviceSurface &surface) {
+        for (u32 y = 0; y < t.height; ++y)
+          for (u32 x = 0; x < t.width; ++x) {
+            const i64 sx = static_cast<i64>(t.rectangle[0]) + x,
+                      sy = static_cast<i64>(t.rectangle[1]) + y;
+            const u8 zero[4] = {};
+            const u8 *source = zero;
+            if (sx >= 0 && sy >= 0 && sx < surface.width &&
+                sy < surface.height)
+              source = surface.rgba + (sy * surface.width + sx) * 4;
+            const usize offset = (static_cast<usize>(y) * t.width + x) * 4;
+            if (t.gpu) {
+              interop[offset] = source[2];
+              interop[offset + 1] = source[1];
+              interop[offset + 2] = source[0];
+              interop[offset + 3] = source[3];
+            } else
+              for (usize c = 0; c < 4; ++c)
+                t.pixels[offset + c] = source[c] / 255.f;
+          }
+      });
+  if (!captured)
+    t.latch(E_INVALIDARG);
+  // This can wait/encode GPU work: it is deliberately outside the GDI lock.
+  else if (t.gpu && !t.gpu->upload_dc_pixels())
+    t.latch(D2DERR_RECREATE_TARGET);
+  return;
+}
+void D2DManager::target_push_axis_aligned_clip(Marshaler &m, Target &t) {
+  if (!t.drawing) {
+    t.latch(D2DERR_WRONG_STATE);
+    return;
+  }
+  std::array<float, 4> clip{};
+  if (!read_data(m, m.arg(1), clip.data(), sizeof(clip)))
+    return;
+  if (m.arg(2) != D2D1_ANTIALIAS_MODE_ALIASED ||
+      !finite(clip.data(), clip.size()) ||
+      !finite(t.transform.data(), t.transform.size()) ||
+      t.transform[1] != 0 || t.transform[2] != 0) {
+    unsupported("ID2D1RenderTarget::PushAxisAlignedClip",
+                "antialiased or non-axis-preserving clip");
+    t.latch(E_NOTIMPL);
+    return;
+  }
+  const float left = (clip[0] * t.transform[0] + t.transform[4]) * t.dpi_x /
+                     dip_screen_dpi,
+              right = (clip[2] * t.transform[0] + t.transform[4]) * t.dpi_x /
+                      dip_screen_dpi;
+  const float top = (clip[1] * t.transform[3] + t.transform[5]) * t.dpi_y /
+                    dip_screen_dpi,
+              bottom = (clip[3] * t.transform[3] + t.transform[5]) * t.dpi_y /
+                       dip_screen_dpi;
+  clip = {std::min(left, right), std::min(top, bottom), std::max(left, right),
+          std::max(top, bottom)};
+  if (!t.clips.empty()) {
+    const auto &previous = t.clips.back();
+    clip = {std::max(clip[0], previous[0]), std::max(clip[1], previous[1]),
+            std::min(clip[2], previous[2]), std::min(clip[3], previous[3])};
+  }
+  t.clips.push_back(clip);
+  return;
+}
+void D2DManager::target_fill(Marshaler &m, Resource &resource, Target &t,
+                             usize slot) {
+  if (!t.drawing || !t.dc) {
+    t.latch(D2DERR_WRONG_STATE);
+    return;
+  }
+  if (t.error != S_OK)
+    return;
+  std::array<float, 4> color{};
+  float opacity = 1;
+  std::array<float, 4> r{0, 0, static_cast<float>(t.width),
+                         static_cast<float>(t.height)};
+  if (slot == target_Clear) {
+    if (m.arg(1) && !read_data(m, m.arg(1), color.data(), sizeof(color)))
+      return;
+  } else {
+    if (!read_data(m, m.arg(1), r.data(), sizeof(r)))
+      return;
+    const auto brush = m_resources.find(m.arg(2));
+    if (brush == m_resources.end() || !brush->second.brush) {
+      (void)m.raise_access_violation(false, m.arg(2));
+      return;
+    }
+    if (brush->second.factory != resource.factory) {
+      t.latch(D2DERR_WRONG_FACTORY);
+      return;
+    }
+    if (brush->second.target != resource.target) {
+      t.latch(D2DERR_WRONG_RESOURCE_DOMAIN);
+      return;
+    }
+    color = brush->second.color;
+    opacity = brush->second.opacity;
+    if (!finite(r.data(), r.size()) ||
+        !finite(t.transform.data(), t.transform.size()) ||
+        t.transform[1] != 0 || t.transform[2] != 0) {
+      unsupported("ID2D1RenderTarget::FillRectangle",
+                  "nonfinite or rotated/sheared rectangle transform");
+      t.latch(E_NOTIMPL);
+      return;
+    }
+    if (r[2] <= r[0] || r[3] <= r[1])
+      return;
+    const float x0 = (r[0] * t.transform[0] + t.transform[4]) * t.dpi_x /
+                     dip_screen_dpi,
+                x1 = (r[2] * t.transform[0] + t.transform[4]) * t.dpi_x /
+                     dip_screen_dpi;
+    const float y0 = (r[1] * t.transform[3] + t.transform[5]) * t.dpi_y /
+                     dip_screen_dpi,
+                y1 = (r[3] * t.transform[3] + t.transform[5]) * t.dpi_y /
+                     dip_screen_dpi;
+    r = {std::min(x0, x1), std::min(y0, y1), std::max(x0, x1),
+         std::max(y0, y1)};
+    if (!finite(r.data(), r.size()) ||
+        (t.antialias == D2D1_ANTIALIAS_MODE_PER_PRIMITIVE &&
+         std::any_of(r.begin(), r.end(),
+                     [](float edge) { return edge != std::floor(edge); }))) {
+      unsupported("ID2D1RenderTarget::FillRectangle",
+                  "fractional per-primitive antialias coverage precision");
+      t.latch(E_NOTIMPL);
+      return;
+    }
+  }
+  if (!finite(color.data(), color.size())) {
+    unsupported("ID2D1RenderTarget::Clear", "nonfinite color");
+    t.latch(E_NOTIMPL);
+    return;
+  }
+  const float alpha =
+      slot == target_Clear && t.alpha == D2D1_ALPHA_MODE_IGNORE
+          ? 1
+          : clamp(color[3]) * opacity;
+  if (t.gpu) {
+    std::array<i32, 4> clip{0, 0, static_cast<i32>(t.width),
+                            static_cast<i32>(t.height)};
+    if (!t.clips.empty()) {
+      const auto &source = t.clips.back();
+      const auto edge = [](float value, u32 dimension) {
+        return static_cast<i32>(std::ceil(
+            std::clamp(value - .5f, 0.f, static_cast<float>(dimension))));
+      };
+      clip = {edge(source[0], t.width), edge(source[1], t.height),
+              edge(source[2], t.width), edge(source[3], t.height)};
+    }
+    const std::array<float, 4> premultiplied{clamp(color[0]) * alpha,
+                                             clamp(color[1]) * alpha,
+                                             clamp(color[2]) * alpha, alpha};
+    if (!t.gpu->draw(r, premultiplied, slot == target_FillRectangle, clip)) {
+      t.latch(D2DERR_RECREATE_TARGET);
+      return;
+    }
+    t.dirty = true;
+    return;
+  }
+  for (u32 y = 0; y < t.height; ++y)
+    for (u32 x = 0; x < t.width; ++x) {
+      if (!t.clips.empty()) {
+        const auto &clip = t.clips.back();
+        if (x + .5f < clip[0] || x + .5f >= clip[2] || y + .5f < clip[1] ||
+            y + .5f >= clip[3])
+          continue;
+      }
+      float coverage = 1;
+      if (slot == target_FillRectangle) {
+        if (t.antialias == D2D1_ANTIALIAS_MODE_ALIASED)
+          coverage = (x + .5f >= r[0] && x + .5f < r[2] && y + .5f >= r[1] &&
+                      y + .5f < r[3])
+                         ? 1
+                         : 0;
+        else
+          coverage =
+              std::max(0.f, std::min(x + 1.f, r[2]) -
+                                std::max(static_cast<float>(x), r[0])) *
+              std::max(0.f, std::min(y + 1.f, r[3]) -
+                                std::max(static_cast<float>(y), r[1]));
+      }
+      if (coverage <= 0)
+        continue;
+      float *pixel =
+          t.pixels.get() + (static_cast<usize>(y) * t.width + x) * 4;
+      const u8 source_alpha = quantize(quantize(alpha) / 255.f * coverage);
+      const float inverse = 1.f - source_alpha / 255.f;
+      for (usize c = 0; c < 3; ++c) {
+        const float value =
+            quantize(clamp(color[c]) * alpha) * coverage +
+            (slot == target_Clear ? 0 : quantize(pixel[c]) * inverse);
+        pixel[c] = quantize(value / 255.f) / 255.f;
+      }
+      const float result_alpha =
+          source_alpha +
+          (slot == target_Clear ? 0 : quantize(pixel[3]) * inverse);
+      // IGNORE forces opacity for Clear (the source alpha above), not
+      // arbitrary untouched/seeded DC bytes or ordinary source-over fills.
+      pixel[3] = quantize(result_alpha / 255.f) / 255.f;
+    }
+  t.dirty = true;
+  return;
+}
+void D2DManager::target_unavailable(Marshaler &m, Target &t, usize slot) {
+  const auto &method = target_methods[slot];
+  unsupported((std::string("ID2D1RenderTarget::") + method.name).c_str(),
+              "render-target operation unavailable");
+  if (std::string_view(method.result) == "HRESULT") {
+    if (std::string_view(method.name).starts_with("Create")) {
+      const usize output = m_is_64bit ? method.arguments : method.bytes / 4 - 1;
+      if (!write_pointer(m, m.arg(output), 0))
+        return;
+    }
+    m.set_return(E_NOTIMPL);
+  } else {
+    t.latch(E_NOTIMPL);
+    m.set_return(0);
+  }
+}
 void D2DManager::target_method_locked(Marshaler &m, usize slot) {
   if(slot==target_CreateBitmapFromWicBitmap){create_bitmap_from_wic(m,m.arg(0));return;}
   if (slot == target_DrawText || slot == target_DrawTextLayout ||
@@ -245,251 +671,27 @@ void D2DManager::target_method_locked(Marshaler &m, usize slot) {
   if (resource_identity(m, resource, self, false, slot))
     return;
   auto &t = *resource.target;
-  const auto finish = [&](bool end) {
-    if (end && !t.drawing)
-      t.latch(D2DERR_WRONG_STATE);
-    if (end && !t.clips.empty())
-      t.latch(D2DERR_PUSH_POP_UNBALANCED);
-    if (t.dirty && t.dc && t.error == S_OK) {
-      std::span<const u8> hardware_pixels;
-      const bool completed = !t.gpu || t.gpu->readback(hardware_pixels);
-      if (!completed)
-        t.latch(D2DERR_RECREATE_TARGET);
-      else
-        t.pending_bitmaps.clear();
-      bool unsupported_transform = false;
-      const bool found =
-          completed &&
-          m_gdi->with_device_surface(
-              t.dc, [&](GdiManager::DeviceSurface &surface) {
-                constexpr double identity[6] = {1, 0, 0, 1, 0, 0};
-                if (!std::equal(std::begin(identity), std::end(identity),
-                                surface.xform) ||
-                    surface.mono) {
-                  unsupported_transform = true;
-                  return;
-                }
-                for (u32 y = 0; y < t.height; ++y)
-                  for (u32 x = 0; x < t.width; ++x) {
-                    const i64 dx = static_cast<i64>(t.rectangle[0]) + x,
-                              dy = static_cast<i64>(t.rectangle[1]) + y;
-                    if (dx < 0 || dy < 0 || dx >= surface.width ||
-                        dy >= surface.height)
-                      continue;
-                    if (surface.clip && surface.clip->valid) {
-                      bool inside = false;
-                      for (const auto &r : surface.clip->parts())
-                        if (dx >= r[0] && dx < r[2] && dy >= r[1] &&
-                            dy < r[3]) {
-                          inside = true;
-                          break;
-                        }
-                      if (!inside)
-                        continue;
-                    }
-                    auto *destination =
-                        surface.rgba + (dy * surface.width + dx) * 4;
-                    const usize offset =
-                        (static_cast<usize>(y) * t.width + x) * 4;
-                    if (t.gpu) {
-                      const auto *source = hardware_pixels.data() + offset;
-                      destination[0] = source[2];
-                      destination[1] = source[1];
-                      destination[2] = source[0];
-                      destination[3] = source[3];
-                    } else {
-                      const auto *source = t.pixels.get() + offset;
-                      for (usize c = 0; c < 4; ++c)
-                        destination[c] = quantize(source[c]);
-                    }
-                    // GDI window redirection surfaces use opaque paint
-                    // coverage; memory/DIB surfaces advertise alpha=0 and
-                    // retain D2D alpha.
-                    destination[3] |= surface.alpha;
-                  }
-              });
-      if (!found)
-        t.latch(E_INVALIDARG);
-      if (unsupported_transform) {
-        unsupported("ID2D1DCRenderTarget::EndDraw",
-                    "transformed or monochrome destination DC");
-        t.latch(E_NOTIMPL);
-      }
-    }
-    const u64 first = t.error == S_OK ? 0 : t.error_tag1,
-              second = t.error == S_OK ? 0 : t.error_tag2;
-    if (m.arg(1) && !write_data(m, m.arg(1), &first, 8))
-      return;
-    if (m.arg(2) && !write_data(m, m.arg(2), &second, 8))
-      return;
-    const auto result = t.error;
-    t.error = S_OK;
-    t.error_tag1 = t.error_tag2 = 0;
-    t.dirty = false;
-    if (end) {
-      t.drawing = false;
-      t.clips.clear();
-    }
-    m.set_return(result);
-  };
   switch (slot) {
   case target_FillGeometry:draw_geometry(m,resource,false);return;
   case target_DrawGeometry:draw_geometry(m,resource,true);return;
   case target_DrawBitmap:draw_bitmap(m,resource);return;
-  case target_IsSupported: {
-    std::array<u32, layout_props / sizeof(u32)> p{};
-    if (!read_data(m, m.arg(1), p.data(), layout_props))
-      return;
-    const u32 type = p[layout_type / 4], format = p[layout_format / 4],
-              alpha = p[layout_format / 4 + 1], usage = p[layout_usage / 4],
-              level = p[layout_level / 4];
-    // This queries the existing software target, rather than whether a new
-    // target could fall back to software. SDK explicitly excludes hardware
-    // feature levels for software-target IsSupported; DPI is never evaluated.
-    const u32 usage_mask = D2D1_RENDER_TARGET_USAGE_FORCE_BITMAP_REMOTING |
-                           D2D1_RENDER_TARGET_USAGE_GDI_COMPATIBLE;
-    const bool supported =
-        (type == D2D1_RENDER_TARGET_TYPE_DEFAULT ||
-         type == (t.gpu ? D2D1_RENDER_TARGET_TYPE_HARDWARE
-                        : D2D1_RENDER_TARGET_TYPE_SOFTWARE)) &&
-        level == 0 &&
-        (format == DXGI_FORMAT_UNKNOWN ||
-         format == DXGI_FORMAT_B8G8R8A8_UNORM) &&
-        (alpha == D2D1_ALPHA_MODE_UNKNOWN || alpha == t.alpha) &&
-        (usage & ~usage_mask) == 0 &&
-        ((usage & D2D1_RENDER_TARGET_USAGE_FORCE_BITMAP_REMOTING) == 0 ||
-         (t.usage & D2D1_RENDER_TARGET_USAGE_FORCE_BITMAP_REMOTING) != 0);
-    m.set_return(supported ? 1 : 0);
+  case target_IsSupported:
+    target_is_supported(m, t);
     return;
-  }
-  case target_BindDC: {
-    std::array<i32, 4> r{};
-    if (!read_data(m, m.arg(2), r.data(), sizeof(r)))
-      return;
-    if (m.arg(1) > std::numeric_limits<Handle>::max() ||
-        !m_gdi->read_device_surface(static_cast<Handle>(m.arg(1)),
-                                    [](const auto &) {})) {
-      m.set_return(E_INVALIDARG);
-      return;
-    }
-    const i64 w = static_cast<i64>(r[2]) - r[0],
-              h = static_cast<i64>(r[3]) - r[1];
-    if (w < 0 || h < 0) {
-      unsupported("ID2D1DCRenderTarget::BindDC", "reversed subrectangle");
-      m.set_return(E_NOTIMPL);
-      return;
-    }
-    if (w && static_cast<u64>(h) > std::numeric_limits<usize>::max() /
-                                       (4 * sizeof(float)) /
-                                       static_cast<u64>(w)) {
-      m.set_return(E_OUTOFMEMORY);
-      return;
-    }
-    const usize count = static_cast<usize>(w) * static_cast<usize>(h) * 4;
-    std::unique_ptr<float[]> buffer;
-    if (t.gpu) {
-      if (!t.gpu->resize(static_cast<u32>(w), static_cast<u32>(h))) {
-        m.set_return(E_OUTOFMEMORY);
-        return;
-      }
-    } else {
-      buffer.reset(new (std::nothrow) float[count]{});
-      if (count && !buffer) {
-        m.set_return(E_OUTOFMEMORY);
-        return;
-      }
-    }
-    t.dc = static_cast<Handle>(m.arg(1));
-    t.rectangle = r;
-    t.width = static_cast<u32>(w);
-    t.height = static_cast<u32>(h);
-    t.pixels = std::move(buffer);
-    t.dirty = false;
-    m.set_return(S_OK);
+  case target_BindDC:
+    target_bind_dc(m, t);
     return;
-  }
-  case target_CreateSolidColorBrush: {
-    if (!write_pointer(m, m.arg(3), 0))
-      return;
-    std::array<float, 4> color{};
-    if (!read_data(m, m.arg(1), color.data(), sizeof(color)))
-      return;
-    std::array<float, 7> properties{1, 1, 0, 0, 1, 0, 0};
-    if (m.arg(2) && !read_data(m, m.arg(2), properties.data(), layout_brush))
-      return;
-    if (!finite(color.data(), color.size()) ||
-        !finite(properties.data(), properties.size())) {
-      unsupported("ID2D1RenderTarget::CreateSolidColorBrush",
-                  "nonfinite color or brush properties");
-      m.set_return(E_NOTIMPL);
-      return;
-    }
-    const auto address =
-        allocate_resource(resource.factory, true, resource.target);
-    if (!address) {
-      m.set_return(E_OUTOFMEMORY);
-      return;
-    }
-    auto &brush = m_resources.at(address);
-    brush.color = color;
-    brush.opacity = clamp(properties[0]);
-    std::copy(properties.begin() + 1, properties.end(),
-              brush.transform.begin());
-    if (!write_pointer(m, m.arg(3), address)) {
-      const auto factory = brush.factory;
-      m_resources.erase(address);
-      (void)m_memory.unmap_region(address, region_size);
-      release_factory(factory);
-      return;
-    }
-    m.set_return(S_OK);
+  case target_CreateSolidColorBrush:
+    target_create_solid_color_brush(m, resource);
     return;
-  }
-  case target_BeginDraw: {
-    if (t.drawing) {
-      t.latch(D2DERR_WRONG_STATE);
-      return;
-    }
-    t.drawing = true;
-    if (!t.dc || t.error != S_OK)
-      return;
-    // Windows re-reads the bound DC for each new batch, including changes
-    // after BindDC or between batches. Preserve raw RGBA (also alpha=0).
-    const auto interop = t.gpu ? t.gpu->interop_buffer() : std::span<u8>{};
-    const bool captured = m_gdi->read_device_surface(
-        t.dc, [&](const GdiManager::ReadOnlyDeviceSurface &surface) {
-          for (u32 y = 0; y < t.height; ++y)
-            for (u32 x = 0; x < t.width; ++x) {
-              const i64 sx = static_cast<i64>(t.rectangle[0]) + x,
-                        sy = static_cast<i64>(t.rectangle[1]) + y;
-              const u8 zero[4] = {};
-              const u8 *source = zero;
-              if (sx >= 0 && sy >= 0 && sx < surface.width &&
-                  sy < surface.height)
-                source = surface.rgba + (sy * surface.width + sx) * 4;
-              const usize offset = (static_cast<usize>(y) * t.width + x) * 4;
-              if (t.gpu) {
-                interop[offset] = source[2];
-                interop[offset + 1] = source[1];
-                interop[offset + 2] = source[0];
-                interop[offset + 3] = source[3];
-              } else
-                for (usize c = 0; c < 4; ++c)
-                  t.pixels[offset + c] = source[c] / 255.f;
-            }
-        });
-    if (!captured)
-      t.latch(E_INVALIDARG);
-    // This can wait/encode GPU work: it is deliberately outside the GDI lock.
-    else if (t.gpu && !t.gpu->upload_dc_pixels())
-      t.latch(D2DERR_RECREATE_TARGET);
+  case target_BeginDraw:
+    target_begin_draw(t);
     return;
-  }
   case target_EndDraw:
-    finish(true);
+    target_finish(m, t, true);
     return;
   case target_Flush:
-    finish(false);
+    target_finish(m, t, false);
     return;
   case target_SetTags:
     t.tag1 = m_is_64bit ? m.arg(1) : m.arg(1) | (m.arg(2) << 32);
@@ -564,41 +766,9 @@ void D2DManager::target_method_locked(Marshaler &m, usize slot) {
       m.set_return(m.arg(1));
     return;
   }
-  case target_PushAxisAlignedClip: {
-    if (!t.drawing) {
-      t.latch(D2DERR_WRONG_STATE);
-      return;
-    }
-    std::array<float, 4> clip{};
-    if (!read_data(m, m.arg(1), clip.data(), sizeof(clip)))
-      return;
-    if (m.arg(2) != D2D1_ANTIALIAS_MODE_ALIASED ||
-        !finite(clip.data(), clip.size()) ||
-        !finite(t.transform.data(), t.transform.size()) ||
-        t.transform[1] != 0 || t.transform[2] != 0) {
-      unsupported("ID2D1RenderTarget::PushAxisAlignedClip",
-                  "antialiased or non-axis-preserving clip");
-      t.latch(E_NOTIMPL);
-      return;
-    }
-    const float left = (clip[0] * t.transform[0] + t.transform[4]) * t.dpi_x /
-                       dip_screen_dpi,
-                right = (clip[2] * t.transform[0] + t.transform[4]) * t.dpi_x /
-                        dip_screen_dpi;
-    const float top = (clip[1] * t.transform[3] + t.transform[5]) * t.dpi_y /
-                      dip_screen_dpi,
-                bottom = (clip[3] * t.transform[3] + t.transform[5]) * t.dpi_y /
-                         dip_screen_dpi;
-    clip = {std::min(left, right), std::min(top, bottom), std::max(left, right),
-            std::max(top, bottom)};
-    if (!t.clips.empty()) {
-      const auto &previous = t.clips.back();
-      clip = {std::max(clip[0], previous[0]), std::max(clip[1], previous[1]),
-              std::min(clip[2], previous[2]), std::min(clip[3], previous[3])};
-    }
-    t.clips.push_back(clip);
+  case target_PushAxisAlignedClip:
+    target_push_axis_aligned_clip(m, t);
     return;
-  }
   case target_PopAxisAlignedClip:
     if (t.clips.empty())
       t.latch(D2DERR_POP_CALL_DID_NOT_MATCH_PUSH);
@@ -606,160 +776,13 @@ void D2DManager::target_method_locked(Marshaler &m, usize slot) {
       t.clips.pop_back();
     return;
   case target_Clear:
-  case target_FillRectangle: {
-    if (!t.drawing || !t.dc) {
-      t.latch(D2DERR_WRONG_STATE);
-      return;
-    }
-    if (t.error != S_OK)
-      return;
-    std::array<float, 4> color{};
-    float opacity = 1;
-    std::array<float, 4> r{0, 0, static_cast<float>(t.width),
-                           static_cast<float>(t.height)};
-    if (slot == target_Clear) {
-      if (m.arg(1) && !read_data(m, m.arg(1), color.data(), sizeof(color)))
-        return;
-    } else {
-      if (!read_data(m, m.arg(1), r.data(), sizeof(r)))
-        return;
-      const auto brush = m_resources.find(m.arg(2));
-      if (brush == m_resources.end() || !brush->second.brush) {
-        (void)m.raise_access_violation(false, m.arg(2));
-        return;
-      }
-      if (brush->second.factory != resource.factory) {
-        t.latch(D2DERR_WRONG_FACTORY);
-        return;
-      }
-      if (brush->second.target != resource.target) {
-        t.latch(D2DERR_WRONG_RESOURCE_DOMAIN);
-        return;
-      }
-      color = brush->second.color;
-      opacity = brush->second.opacity;
-      if (!finite(r.data(), r.size()) ||
-          !finite(t.transform.data(), t.transform.size()) ||
-          t.transform[1] != 0 || t.transform[2] != 0) {
-        unsupported("ID2D1RenderTarget::FillRectangle",
-                    "nonfinite or rotated/sheared rectangle transform");
-        t.latch(E_NOTIMPL);
-        return;
-      }
-      if (r[2] <= r[0] || r[3] <= r[1])
-        return;
-      const float x0 = (r[0] * t.transform[0] + t.transform[4]) * t.dpi_x /
-                       dip_screen_dpi,
-                  x1 = (r[2] * t.transform[0] + t.transform[4]) * t.dpi_x /
-                       dip_screen_dpi;
-      const float y0 = (r[1] * t.transform[3] + t.transform[5]) * t.dpi_y /
-                       dip_screen_dpi,
-                  y1 = (r[3] * t.transform[3] + t.transform[5]) * t.dpi_y /
-                       dip_screen_dpi;
-      r = {std::min(x0, x1), std::min(y0, y1), std::max(x0, x1),
-           std::max(y0, y1)};
-      if (!finite(r.data(), r.size()) ||
-          (t.antialias == D2D1_ANTIALIAS_MODE_PER_PRIMITIVE &&
-           std::any_of(r.begin(), r.end(),
-                       [](float edge) { return edge != std::floor(edge); }))) {
-        unsupported("ID2D1RenderTarget::FillRectangle",
-                    "fractional per-primitive antialias coverage precision");
-        t.latch(E_NOTIMPL);
-        return;
-      }
-    }
-    if (!finite(color.data(), color.size())) {
-      unsupported("ID2D1RenderTarget::Clear", "nonfinite color");
-      t.latch(E_NOTIMPL);
-      return;
-    }
-    const float alpha =
-        slot == target_Clear && t.alpha == D2D1_ALPHA_MODE_IGNORE
-            ? 1
-            : clamp(color[3]) * opacity;
-    if (t.gpu) {
-      std::array<i32, 4> clip{0, 0, static_cast<i32>(t.width),
-                              static_cast<i32>(t.height)};
-      if (!t.clips.empty()) {
-        const auto &source = t.clips.back();
-        const auto edge = [](float value, u32 dimension) {
-          return static_cast<i32>(std::ceil(
-              std::clamp(value - .5f, 0.f, static_cast<float>(dimension))));
-        };
-        clip = {edge(source[0], t.width), edge(source[1], t.height),
-                edge(source[2], t.width), edge(source[3], t.height)};
-      }
-      const std::array<float, 4> premultiplied{clamp(color[0]) * alpha,
-                                               clamp(color[1]) * alpha,
-                                               clamp(color[2]) * alpha, alpha};
-      if (!t.gpu->draw(r, premultiplied, slot == target_FillRectangle, clip)) {
-        t.latch(D2DERR_RECREATE_TARGET);
-        return;
-      }
-      t.dirty = true;
-      return;
-    }
-    for (u32 y = 0; y < t.height; ++y)
-      for (u32 x = 0; x < t.width; ++x) {
-        if (!t.clips.empty()) {
-          const auto &clip = t.clips.back();
-          if (x + .5f < clip[0] || x + .5f >= clip[2] || y + .5f < clip[1] ||
-              y + .5f >= clip[3])
-            continue;
-        }
-        float coverage = 1;
-        if (slot == target_FillRectangle) {
-          if (t.antialias == D2D1_ANTIALIAS_MODE_ALIASED)
-            coverage = (x + .5f >= r[0] && x + .5f < r[2] && y + .5f >= r[1] &&
-                        y + .5f < r[3])
-                           ? 1
-                           : 0;
-          else
-            coverage =
-                std::max(0.f, std::min(x + 1.f, r[2]) -
-                                  std::max(static_cast<float>(x), r[0])) *
-                std::max(0.f, std::min(y + 1.f, r[3]) -
-                                  std::max(static_cast<float>(y), r[1]));
-        }
-        if (coverage <= 0)
-          continue;
-        float *pixel =
-            t.pixels.get() + (static_cast<usize>(y) * t.width + x) * 4;
-        const u8 source_alpha = quantize(quantize(alpha) / 255.f * coverage);
-        const float inverse = 1.f - source_alpha / 255.f;
-        for (usize c = 0; c < 3; ++c) {
-          const float value =
-              quantize(clamp(color[c]) * alpha) * coverage +
-              (slot == target_Clear ? 0 : quantize(pixel[c]) * inverse);
-          pixel[c] = quantize(value / 255.f) / 255.f;
-        }
-        const float result_alpha =
-            source_alpha +
-            (slot == target_Clear ? 0 : quantize(pixel[3]) * inverse);
-        // IGNORE forces opacity for Clear (the source alpha above), not
-        // arbitrary untouched/seeded DC bytes or ordinary source-over fills.
-        pixel[3] = quantize(result_alpha / 255.f) / 255.f;
-      }
-    t.dirty = true;
+  case target_FillRectangle:
+    target_fill(m, resource, t, slot);
     return;
-  }
   default:
     break;
   }
-  const auto &method = target_methods[slot];
-  unsupported((std::string("ID2D1RenderTarget::") + method.name).c_str(),
-              "render-target operation unavailable");
-  if (std::string_view(method.result) == "HRESULT") {
-    if (std::string_view(method.name).starts_with("Create")) {
-      const usize output = m_is_64bit ? method.arguments : method.bytes / 4 - 1;
-      if (!write_pointer(m, m.arg(output), 0))
-        return;
-    }
-    m.set_return(E_NOTIMPL);
-  } else {
-    t.latch(E_NOTIMPL);
-    m.set_return(0);
-  }
+  target_unavailable(m, t, slot);
 }
 void D2DManager::brush_method(Marshaler &m, usize slot) {
   std::lock_guard lock(m_mutex);
@@ -807,4 +830,4 @@ void D2DManager::brush_method(Marshaler &m, usize slot) {
     return;
   }
 }
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d2d1

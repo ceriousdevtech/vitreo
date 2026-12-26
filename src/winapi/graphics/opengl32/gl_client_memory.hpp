@@ -41,7 +41,7 @@
 #include <span>
 #include <vector>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 /// The largest guest user address of any Windows process (x64: 128 TiB - 64 KiB
 /// - 1, MmHighestUserAddress). A client range ending past it cannot exist.

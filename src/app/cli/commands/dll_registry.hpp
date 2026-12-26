@@ -12,6 +12,11 @@ namespace vitreo::cli {
 
 struct RuntimeContext;
 
+/// The Media Foundation gate from the environment: VITREO_WS8 unset or any
+/// value but "0" opens it; "0" is the kill switch. Read once per
+/// register_all_dlls (stored in RuntimeContext::media_foundation_enabled).
+[[nodiscard]] bool ws8_enabled_from_environment();
+
 /// Register all DLL exports from managers in @p ctx into @p ctx.thunk_registry.
 ///
 /// Merges per-manager export tables and registers each DLL:

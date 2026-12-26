@@ -10,19 +10,16 @@
 
 #include <vitreo/common.hpp>
 
-#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi { class HandleTable; }
 
-class EnvironmentManager;
-class HandleTable;
-class Marshaler;
-class SecurityStubs;
+namespace vitreo::winapi::inline userenv {
 
 using EnvironmentVariables = std::vector<std::pair<std::string, std::string>>;
 
@@ -40,12 +37,6 @@ enum class ProfileEnvironment {
 /// Case-insensitive lookup in a block built by profile_environment_block.
 [[nodiscard]] std::optional<std::string> find_environment_variable(
     const EnvironmentVariables& block, std::string_view name);
-
-/// ExpandEnvironmentStrings' %NAME% rule: a defined, non-empty NAME is
-/// replaced; an undefined one, and a lone '%', are kept literally.
-[[nodiscard]] std::string expand_environment_percent_tokens(
-    std::string_view input,
-    const std::function<std::optional<std::string>(std::string_view)>& lookup);
 
 /// BOOL ExpandEnvironmentStringsForUser{W,A}(HANDLE hToken, LPCTSTR lpSrc,
 ///     LPTSTR lpDest, DWORD dwSize)
@@ -65,4 +56,7 @@ void impl_ExpandEnvironmentStringsForUser(Marshaler& m,
                                           const HandleTable& handles,
                                           bool wide);
 
-} // namespace vitreo::winapi
+/// Retrieves the capsule profile path for a queryable user token.
+void impl_GetUserProfileDirectoryW(Marshaler& m, const SecurityStubs& security);
+
+} // namespace vitreo::winapi::userenv

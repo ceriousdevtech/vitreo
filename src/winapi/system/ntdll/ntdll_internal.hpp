@@ -7,7 +7,7 @@
 /// other, not to publish them.
 ///
 /// They sit in a nested namespace rather than directly in vitreo::winapi
-/// because ntdll's names are the ones kernel32 wraps — an unqualified
+/// because ntdll's names are the ones kernel32 wraps -- an unqualified
 /// impl_NtCreateFile in the namespace both share is a collision waiting for
 /// whoever writes the next one.
 
@@ -15,7 +15,7 @@
 #include "winapi/core/marshaler.hpp"
 #include "winapi/system/ntdll/ntdll_ext.hpp"
 
-namespace vitreo::winapi::ntdll {
+namespace vitreo::winapi::inline ntdll {
 
 /// The calling thread's TEB (x64 GS base, x86 FS base), 0 without a CPU.
 [[nodiscard]] inline GuestAddr current_teb(Marshaler& m) noexcept {
@@ -45,6 +45,8 @@ void impl_NtClose(Marshaler& m, NtdllExtManager& mgr);
 void impl_NtDelayExecution(Marshaler& m, NtdllExtManager& mgr);
 void impl_NtWaitForSingleObject(Marshaler& m, NtdllExtManager& mgr);
 void impl_NtCreateFile(Marshaler& m, NtdllExtManager& mgr);
+void impl_NtQuerySecurityObject(Marshaler& m, NtdllExtManager& mgr);
+void impl_NtSetSecurityObject(Marshaler& m, NtdllExtManager& mgr);
 void impl_NtOpenFile(Marshaler& m, NtdllExtManager& mgr);
 void impl_NtQueryDirectoryFile(Marshaler& m, NtdllExtManager& mgr);
 void impl_NtReadFile(Marshaler& m, NtdllExtManager& mgr);

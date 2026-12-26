@@ -76,6 +76,14 @@ constexpr const char* kSolidColour = R"(
     }
 )";
 
+constexpr const char* kColourOfTexture = R"(
+    #include <metal_stdlib>
+    using namespace metal;
+    fragment float4 main0(float4 position [[position]], texture2d<float> source [[texture(0)]]) {
+        return source.read(uint2(position.xy));
+    }
+)";
+
 // Red = the depth attachment's value at this pixel, read through a texture.
 constexpr const char* kDepthToRed = R"(
     #include <metal_stdlib>
@@ -327,6 +335,48 @@ TEST_F(RenderPassMergeTest, AttachmentBarrierKeepsTheFullBoundaryForPlacedAliase
     alias.reset();
 }
 
+/// GraphicsBackendDevice::attachment_transition: a transition names one
+/// resource, so one of another texture placed over the same bytes keeps the
+/// pass (VITREO_METAL_PRECISE_ATTACHMENT_BARRIERS); one of the target ends it.
+TEST_F(RenderPassMergeTest, AttachmentTransitionEndsOnlyThePassOfItsTexture) {
+    const bool precise = device().precise_attachment_transitions();
+    BackendHeapDesc hd{};
+    hd.size = 1024u * 1024u;
+    auto heap = device().create_heap(hd);
+    ASSERT_TRUE(heap && heap->valid());
+    auto td = target->desc();
+    td.heap = heap.get();
+    td.heap_offset = 0;
+    target = device().create_texture_2d(td, nullptr, 0);
+    auto alias = device().create_texture_2d(td, nullptr, 0);
+    auto solid = pipeline(vertex_at(0.5f), kSolidColour, 0xC0DE51E0u, false);
+    ASSERT_TRUE(target && target->valid() && alias && alias->valid() && solid);
+    slim_record::force_all_for_test(slim_record::Force::Off);
+    MetalSubmitQueue::set_pass_merge_for_test(true);
+    const float green[4]{0, 1, 0, 1}, blue[4]{0, 0, 1, 1};
+    for (u32 scope = 0; scope < 2; ++scope) {
+        (void)pixels();
+        const Counts before = counts();
+        BackendDrawCall call{};
+        call.pipeline = solid.get();
+        call.fragment_constants = green;
+        call.fragment_constants_size = sizeof(green);
+        pass(call);
+        device().attachment_transition(scope == 0 ? alias.get() : target.get());
+        call.fragment_constants = blue;
+        call.scissor_enabled = true;
+        call.scissor = {0, 0, int(kSide), 1};
+        pass(call);
+        const auto image = pixels();
+        for (u32 y = 0; y < kSide; ++y) for (u32 x = 0; x < kSide; ++x)
+            EXPECT_EQ(image[y * kSide + x], y == 0 ? kBlue : kGreen) << scope;
+        EXPECT_EQ(merged(before, counts()), scope == 0 && precise ? 1u : 0u) << scope;
+    }
+    // The heap must outlive both placed textures.
+    target.reset();
+    alias.reset();
+}
+
 TEST_F(RenderPassMergeTest, AttachmentBarrierPreservesDisjointHeapRanges) {
     auto solid = pipeline(vertex_at(0.5f), kSolidColour, 0xC0DE51E0u, false);
     ASSERT_TRUE(solid);
@@ -427,8 +477,8 @@ TEST_F(RenderPassMergeTest, DrawSamplingItsDepthAttachmentSeesTheEarlierPass) {
     // attachments, reads it back through a texture (D3D11's read-only DSV).
     // Metal does not define a texture read of an attachment the same encoder
     // is still writing. On an M4 Pro a 4x4 target happened to read 0.25 even
-    // with the split disabled (negative control, 2026-09-29), so the pixels
-    // alone do not catch a missing boundary; the restart count does.
+    // with the split disabled (negative control), so the pixels alone do not
+    // catch a missing boundary; the restart count does.
     const float black[4]{0, 0, 0, 1};
     BackendDrawCall first{};
     first.pipeline = write_depth.get();
@@ -860,6 +910,66 @@ TEST_F(RenderPassMergeTest, ColourSampledBeforeAnyColourWriteStaysInTheEncoder) 
         << "the load already matches the colour attachment";
 }
 
+// A repeated capture must retain the attachment-feedback boundary of each
+// original pass, even though its CPU representation holds a single draw.
+TEST_F(RenderPassMergeTest, RepeatedCaptureStoresAttachmentBeforeEachRead) {
+    auto solid = pipeline(vertex_at(0.5f), kSolidColour, 0xC0DE51C2u, false);
+    ASSERT_TRUE(solid);
+    const float black[4]{0, 0, 0, 1};
+    BackendDrawCall fill{};
+    fill.pipeline = solid.get();
+    fill.fragment_constants = black;
+    fill.fragment_constants_size = sizeof(black);
+    pass(fill);
+    (void)pixels();
+    auto increment = pipeline(vertex_at(0.5f), R"(
+        #include <metal_stdlib>
+        using namespace metal;
+        fragment float4 main0(float4 position [[position]],
+                              texture2d<float> t [[texture(0)]]) {
+            return float4(t.read(uint2(position.xy)).r + 32.0f / 255.0f, 0, 0, 1);
+        }
+    )", 0xC0DE51C3u, false);
+    ASSERT_TRUE(increment);
+    auto list = device().create_command_list();
+    ASSERT_TRUE(list && list->begin_relocated_capture());
+    BackendDrawCall call{};
+    call.pipeline = increment.get();
+    call.textures[0] = target.get();
+    pass(call);
+    ASSERT_TRUE(list->end_capture());
+    ASSERT_EQ(list->operation_count(), 3u);
+    for (int i = 0; i < 3; ++i) ASSERT_TRUE(list->repeat_relocated_draw(0, 3));
+    ASSERT_TRUE(list->close());
+    ASSERT_TRUE(device().splice_command_list(list.get(), 0, 3));
+    for (u32 pixel : pixels()) EXPECT_EQ((pixel >> 16) & 255u, 128u);
+}
+
+// Visibility storage remains independently owned: reopened passes replace it
+// with carry slots, while ordinary captured attachments may share ownership.
+TEST_F(RenderPassMergeTest, RelocatedVisibilityPassesKeepIndependentStorage) {
+    auto solid = pipeline(vertex_at(0.5f), kSolidColour, 0xC0DE51C4u, false);
+    auto counter = device().create_occlusion_counter();
+    ASSERT_TRUE(solid && counter);
+    const float green[4]{0, 1, 0, 1};
+    BackendDrawCall fill{};
+    fill.pipeline = solid.get();
+    fill.fragment_constants = green;
+    fill.fragment_constants_size = sizeof(green);
+    auto list = device().create_command_list();
+    ASSERT_TRUE(list && list->begin_relocated_capture());
+    for (int i = 0; i < 4; ++i) pass(fill, nullptr, false, counter.get());
+    ASSERT_TRUE(list->end_capture());
+    EXPECT_FALSE(list->repeat_relocated_draw(9, 12));
+    ASSERT_TRUE(list->close());
+    ASSERT_TRUE(device().splice_command_list(list.get(), 0, list->operation_count()));
+    list.reset();
+    solid.reset();
+    for (u32 pixel : pixels()) EXPECT_EQ(pixel, 0xFF00FF00u);
+    // Windows oracle deferred-query probe:4full4x4draws produce64samples.
+    EXPECT_EQ(counter->samples(), 64u);
+}
+
 // The other half of the rule: a draw that WRITES depth earlier in the encoder
 // (no clear involved) still puts a boundary before the draw that samples it,
 // and the sample sees the written value, not the one loaded at begin.
@@ -973,9 +1083,19 @@ TEST_F(RenderPassMergeTest, PrefetchedShadersServeThePipelineThatNeedsThem) {
                                "\n// prefetch-test " +
                                std::to_string(reinterpret_cast<uintptr_t>(this)) +
                                "\n";
+    // Queue a warmup burst ahead of the shaders a draw actually needs.
+    // Comment-only variants have distinct Vitreo cache keys but can be fast
+    // Metal cache hits, exercising completions that replenish a full queue.
+    BackendPipelineDesc warmup{};
+    warmup.fragment_entry_point = "main0";
+    warmup.fragment_math_mode = BackendMathMode::Safe;
+    for (unsigned i = 0; i < 96; ++i) {
+        device().prefetch_shader(fragment + "// burst " + std::to_string(i) + "\n",
+                                 "main0", BackendMathMode::Safe, false);
+    }
     device().prefetch_shader(vertex, "main0", BackendMathMode::Safe, false);
     device().prefetch_shader(fragment, "main0", BackendMathMode::Safe, false);
-    // Immediately: the compiles are most likely still running, so this waits.
+    // Immediately: promote the draw's shaders and wait for compilation.
     BackendPipelineDesc pdesc{};
     pdesc.vertex_shader_msl = vertex;
     pdesc.fragment_shader_msl = fragment;
@@ -1005,6 +1125,12 @@ TEST_F(RenderPassMergeTest, PrefetchedShadersServeThePipelineThatNeedsThem) {
     bad.fragment_shader_msl = broken;
     bad.cache_key = 0xC0DE5107u;
     EXPECT_EQ(device().create_pipeline(bad), nullptr);
+
+    // Join every warmup job before another test reuses the global cache.
+    for (unsigned i = 0; i < 96; ++i) {
+        warmup.fragment_shader_msl = fragment + "// burst " + std::to_string(i) + "\n";
+        device().precompile_pipeline_functions(warmup);
+    }
 }
 
 // ClearRenderTargetView records a clear-only pass; the pass that then renders
@@ -1041,6 +1167,170 @@ TEST_F(RenderPassMergeTest, AClearFoldsIntoThePassThatRendersToItsView) {
         << "the clear should have become the draw pass's load action";
     EXPECT_GE(MetalSubmitQueue::instance().stores_elided(), 1u)
         << "the pass stored before that clear wrote bytes the clear replaces";
+}
+
+// An explicit API records barriers, timestamps and debug markers between a clear
+// and the pass that renders to its view. None of them can read the view.
+TEST_F(RenderPassMergeTest, AClearFoldsPastWhatReadsNoTarget) {
+    auto solid = pipeline(vertex_at(0.5f), kSolidColour, 0xC0DE5130u, false);
+    ASSERT_TRUE(solid);
+    const float blue[4]{0, 0, 1, 1};
+    const float green[4]{0, 1, 0, 1};
+    std::vector<std::shared_ptr<GpuTimestamp>> times;
+    const std::pair<const char*, std::function<void()>> between[]{
+        {"a stage barrier", [&] { device().stage_barrier(2, 7); }},
+        {"an ordering barrier", [&] { device().ordering_barrier(); }},
+        {"the target's transition", [&] { device().attachment_transition(target.get()); }},
+        {"an aliasing barrier", [&] { device().attachment_barrier(target.get()); }},
+        {"a barrier for every texture", [&] { device().attachment_barrier(); }},
+        {"a timestamp", [&] { times.push_back(device().record_timestamp()); }},
+        {"a debug group", [&] { device().push_debug_group("group"); device().pop_debug_group(); }},
+        {"all of them", [&] {
+             device().attachment_transition(target.get());
+             device().stage_barrier(2, 6);
+             times.push_back(device().record_timestamp());
+             device().push_debug_group("group");
+             device().stage_barrier(6, 1);
+             times.push_back(device().record_timestamp());
+             device().pop_debug_group();
+             device().ordering_barrier();
+         }},
+    };
+    for (const auto& [what, record] : between) {
+        SCOPED_TRACE(what);
+        const u64 folded_before = MetalSubmitQueue::instance().clears_folded();
+        BackendDrawCall call{};
+        call.pipeline = solid.get();
+        call.fragment_constants = blue;
+        call.fragment_constants_size = sizeof(blue);
+        pass(call);
+        ASSERT_TRUE(target->clear_render_target_view({1, 0, 0, 1}, PixelFormat::BGRA8Unorm, 0, 0, 1));
+        record();
+        call.fragment_constants = green;
+        call.scissor_enabled = true;
+        call.scissor = {0, 0, 2, static_cast<int>(kSide)};
+        pass(call);
+        const std::vector<u32> image = pixels();
+        for (u32 at = 0; at < image.size(); ++at) {
+            ASSERT_EQ(image[at], at % kSide < 2 ? kGreen : kRed) << "pixel " << at;
+        }
+        EXPECT_EQ(MetalSubmitQueue::instance().clears_folded() - folded_before, 1u);
+    }
+    MetalSubmitQueue::instance().drain();
+    if (!device().supports_timestamps()) return;
+    u64 last = 0;
+    for (const auto& time : times) {
+        ASSERT_TRUE(time);
+        // Answered as the command buffer completes, beside what drain() waits for.
+        for (int ms = 0; ms < 2000 && !time->ready(); ++ms) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        ASSERT_TRUE(time->ready());
+        EXPECT_GE(time->gpu_time_ns(), last) << "timestamps stay in the order they were recorded in";
+        last = time->gpu_time_ns();
+    }
+}
+
+// Every kind of work that can see the clear keeps it where it was recorded,
+// barriers around it or not.
+TEST_F(RenderPassMergeTest, AClearStaysBeforeWhatSeesIt) {
+    auto solid = pipeline(vertex_at(0.5f), kSolidColour, 0xC0DE5131u, false);
+    auto copy = pipeline(vertex_at(0.5f), kColourOfTexture, 0xC0DE5132u, false);
+    ASSERT_TRUE(solid && copy);
+    BackendTexture2DDesc td{};
+    td.width = td.height = kSide;
+    td.mip_levels = td.array_size = 1;
+    td.pixel_format = PixelFormat::BGRA8Unorm;
+    td.render_target = td.shader_resource = true;
+    auto seen = device().create_texture_2d(td, nullptr, 0);
+    ASSERT_TRUE(seen && seen->valid());
+    const float green[4]{0, 1, 0, 1};
+    const std::pair<const char*, std::function<void()>> readers[]{
+        {"a copy", [&] { ASSERT_TRUE(device().copy_texture_2d(seen.get(), target.get())); }},
+        {"a draw", [&] {
+             BackendDrawCall sample{};
+             sample.pipeline = copy.get();
+             sample.textures[0] = target.get();
+             pass_on(seen.get(), sample, nullptr, false, nullptr, nullptr);
+         }},
+    };
+    for (const auto& [what, read] : readers) {
+        SCOPED_TRACE(what);
+        const u64 folded_before = MetalSubmitQueue::instance().clears_folded();
+        ASSERT_TRUE(target->clear_render_target_view({1, 0, 0, 1}, PixelFormat::BGRA8Unorm, 0, 0, 1));
+        device().stage_barrier(7, 7);
+        read();
+        device().stage_barrier(7, 7);
+        BackendDrawCall call{};
+        call.pipeline = solid.get();
+        call.fragment_constants = green;
+        call.fragment_constants_size = sizeof(green);
+        pass(call);
+        std::vector<u32> image(kSide * kSide);
+        ASSERT_TRUE(seen->readback(0, image.data(), kSide * 4));
+        for (const u32 pixel : image) ASSERT_EQ(pixel, kRed);
+        for (const u32 pixel : pixels()) ASSERT_EQ(pixel, kGreen);
+        EXPECT_EQ(MetalSubmitQueue::instance().clears_folded(), folded_before);
+    }
+}
+
+// Several clears with barriers and timestamps among them: each reaches the pass
+// that attaches its view, a later one of the same view wins, and one the pass
+// does not attach stays a clear of its own.
+TEST_F(RenderPassMergeTest, ClearsFoldPastBarriersOneByOne) {
+    auto solid = pipeline(vertex_at(0.5f), kSolidColour, 0xC0DE5133u, true);
+    ASSERT_TRUE(solid);
+    BackendTexture2DDesc td{};
+    td.width = td.height = kSide;
+    td.mip_levels = td.array_size = 1;
+    td.pixel_format = PixelFormat::BGRA8Unorm;
+    td.render_target = td.shader_resource = true;
+    auto other = device().create_texture_2d(td, nullptr, 0);
+    td.pixel_format = PixelFormat::D32Float;
+    td.render_target = td.shader_resource = false;
+    td.depth_stencil = true;
+    auto depth = device().create_texture_2d(td, nullptr, 0);
+    ASSERT_TRUE(other && depth && other->valid() && depth->valid());
+    const float green[4]{0, 1, 0, 1};
+    // The draw at depth 0.5 passes LESS only where the depth clear put 1.
+    for (const float cleared_to : {1.0f, 0.0f}) {
+        SCOPED_TRACE(cleared_to);
+        const u64 folded_before = MetalSubmitQueue::instance().clears_folded();
+        ASSERT_TRUE(depth->clear_depth_stencil(cleared_to, 0));
+        device().stage_barrier(7, 7);
+        ASSERT_TRUE(target->clear_render_target_view({0, 0, 1, 1}, PixelFormat::BGRA8Unorm, 0, 0, 1));
+        device().stage_barrier(2, 6);
+        (void)device().record_timestamp();
+        ASSERT_TRUE(target->clear_render_target_view({1, 0, 0, 1}, PixelFormat::BGRA8Unorm, 0, 0, 1));
+        device().attachment_transition(target.get());
+        device().stage_barrier(6, 1);
+        BackendDrawCall call{};
+        call.pipeline = solid.get();
+        call.fragment_constants = green;
+        call.fragment_constants_size = sizeof(green);
+        call.depth_test_enabled = true;
+        call.depth_write_enabled = true;
+        call.depth_compare = BackendCompare::Less;
+        pass(call, depth.get());
+        for (const u32 pixel : pixels()) ASSERT_EQ(pixel, cleared_to == 1.0f ? kGreen : kRed);
+        EXPECT_EQ(MetalSubmitQueue::instance().clears_folded() - folded_before, 3u);
+    }
+    // `other` is cleared with `target` and not attached: it keeps its clear.
+    ASSERT_TRUE(other->clear_render_target_view({1, 0, 0, 1}, PixelFormat::BGRA8Unorm, 0, 0, 1));
+    ASSERT_TRUE(target->clear_render_target_view({0, 0, 1, 1}, PixelFormat::BGRA8Unorm, 0, 0, 1));
+    device().stage_barrier(2, 7);
+    BackendDrawCall call{};
+    auto flat = pipeline(vertex_at(0.5f), kSolidColour, 0xC0DE5134u, false);
+    ASSERT_TRUE(flat);
+    call.pipeline = flat.get();
+    call.fragment_constants = green;
+    call.fragment_constants_size = sizeof(green);
+    call.scissor_enabled = true;
+    call.scissor = {0, 0, static_cast<int>(kSide), 1};
+    pass(call);
+    const std::vector<u32> image = pixels();
+    for (u32 at = 0; at < image.size(); ++at) ASSERT_EQ(image[at], at < kSide ? kGreen : kBlue);
+    std::vector<u32> kept(kSide * kSide);
+    ASSERT_TRUE(other->readback(0, kept.data(), kSide * 4));
+    for (const u32 pixel : kept) ASSERT_EQ(pixel, kRed);
 }
 
 // The store skip is only for an attachment the next pass clears. A later
@@ -1230,6 +1520,197 @@ TEST_F(RenderPassMergeTest, TheLaterOfTwoFoldedClearsOfOneViewWins) {
         }
     }
     EXPECT_EQ(MetalSubmitQueue::instance().clears_folded() - folded_before, 2u);
+}
+
+// Clears in a row, with nothing recorded between them, become one encoder
+// that clears every view (MetalSubmitQueue::merge_clear_locked). Each view
+// holds its own colour afterwards, whichever pass uses which of them next.
+class ClearMergeTest : public RenderPassMergeTest {
+protected:
+    static constexpr std::array<std::array<float, 4>, 6> kColours{{
+        {1, 0, 0, 1}, {0, 1, 0, 1}, {0, 0, 1, 1}, {1, 1, 0, 1}, {0, 1, 1, 1}, {1, 0, 1, 1}}};
+    static constexpr std::array<u32, 6> kTexels{0xFFFF0000u, 0xFF00FF00u, 0xFF0000FFu,
+                                                0xFFFFFF00u, 0xFF00FFFFu, 0xFFFF00FFu};
+
+    std::unique_ptr<BackendTexture2D> make(u32 side = kSide, u32 layers = 1, u32 mips = 1,
+                                           PixelFormat format = PixelFormat::BGRA8Unorm,
+                                           BackendHeap* heap = nullptr) {
+        BackendTexture2DDesc td{};
+        td.width = td.height = side;
+        td.array_size = layers;
+        td.mip_levels = mips;
+        td.pixel_format = format;
+        td.render_target = td.shader_resource = true;
+        td.heap = heap;
+        return device().create_texture_2d(td, nullptr, 0);
+    }
+    static void expect_colour(BackendTexture2D& texture, u32 level, u32 side, u32 wanted, const char* what,
+                              u32 layer = 0) {
+        std::vector<u32> texels(usize{side} * side, 0xDEADBEEFu);
+        ASSERT_TRUE(layer == 0 ? texture.readback(level, texels.data(), side * 4)
+                               : texture.readback_slice(level, layer, texels.data(), side * 4)) << what;
+        for (const u32 texel : texels) ASSERT_EQ(texel, wanted) << what;
+    }
+    /// Passes the encoder began and clears recorded into another pass, since
+    /// the last call; drained first.
+    struct Encoded { u64 passes; u64 folded; };
+    Encoded encoded() {
+        MetalSubmitQueue::instance().drain();
+        const Counts now = counts();
+        const Encoded since{now.begins - m_seen.begins, now.clears - m_seen.clears};
+        m_seen = now;
+        return since;
+    }
+    Counts m_seen{};
+};
+
+TEST_F(ClearMergeTest, TargetsClearedInARowShareAnEncoder) {
+    std::vector<std::unique_ptr<BackendTexture2D>> targets;
+    for (usize i = 0; i < kColours.size(); ++i) targets.push_back(make());
+    (void)encoded();
+    for (usize i = 0; i < kColours.size(); ++i) ASSERT_TRUE(targets[i]->clear_render_target(kColours[i]));
+    const Encoded once = encoded();
+    EXPECT_EQ(once.passes, 1u);
+    EXPECT_EQ(once.folded, kColours.size() - 1);
+    for (usize i = 0; i < kColours.size(); ++i) expect_colour(*targets[i], 0, kSide, kTexels[i], "target");
+}
+
+TEST_F(ClearMergeTest, LayersClearedInARowShareAnEncoder) {
+    auto layers = make(kSide, 6);
+    ASSERT_TRUE(layers && layers->valid());
+    (void)encoded();
+    // Not in order, and one of them twice: the later clear stays.
+    for (const u32 layer : {5u, 0u, 3u, 1u, 4u, 2u}) {
+        ASSERT_TRUE(layers->clear_render_target_level(kColours[0], 0, layer, 1));
+    }
+    ASSERT_TRUE(layers->clear_render_target_level(kColours[1], 0, 3, 1));
+    EXPECT_EQ(encoded().passes, 1u);
+    for (u32 layer = 0; layer < 6; ++layer) {
+        expect_colour(*layers, 0, kSide, kTexels[layer == 3 ? 1 : 0], "layer", layer);
+    }
+    // Ranges of layers: 0-2 and 3-5 lie apart, 1-3 overlaps both and is last.
+    ASSERT_TRUE(layers->clear_render_target_level(kColours[2], 0, 0, 3));
+    ASSERT_TRUE(layers->clear_render_target_level(kColours[3], 0, 3, 3));
+    ASSERT_TRUE(layers->clear_render_target_level(kColours[4], 0, 1, 3));
+    EXPECT_EQ(encoded().passes, 2u);
+    for (u32 layer = 0; layer < 6; ++layer) {
+        const usize colour = layer >= 1 && layer <= 3 ? 4 : layer == 0 ? 2 : 3;
+        expect_colour(*layers, 0, kSide, kTexels[colour], "layer of a range", layer);
+    }
+}
+
+TEST_F(ClearMergeTest, AMergedClearGivesThePassWhatItAttaches) {
+    auto solid = pipeline(vertex_at(0.5f), kSolidColour, 0xC0DE5201u, false);
+    ASSERT_TRUE(solid);
+    const float white[4]{1, 1, 1, 1};
+    BackendDrawCall call{};
+    call.pipeline = solid.get();
+    call.fragment_constants = white;
+    call.fragment_constants_size = sizeof(white);
+    call.scissor_enabled = true;
+    call.scissor = {0, 0, static_cast<int>(kSide), 1};
+    auto a = make(), b = make(), c = make();
+    std::array<BackendTexture2D*, 3> all{a.get(), b.get(), c.get()};
+    for (usize used = 0; used < all.size(); ++used) {
+        (void)encoded();
+        for (usize i = 0; i < all.size(); ++i) ASSERT_TRUE(all[i]->clear_render_target(kColours[i]));
+        pass_on(all[used], call, nullptr, false, nullptr, nullptr);
+        EXPECT_EQ(encoded().passes, 2u) << "the pass that draws clears its target itself";
+        for (usize i = 0; i < all.size(); ++i) {
+            std::vector<u32> texels(kSide * kSide, 0xDEADBEEFu);
+            ASSERT_TRUE(all[i]->readback(0, texels.data(), kSide * 4));
+            for (u32 at = 0; at < texels.size(); ++at) {
+                ASSERT_EQ(texels[at], i == used && at < kSide ? 0xFFFFFFFFu : kTexels[i])
+                    << "used " << used << " target " << i << " texel " << at;
+            }
+        }
+    }
+}
+
+// What must stay apart: other sizes, a multisampled target, and textures that
+// share memory, where the later clear is the one that is seen.
+TEST_F(ClearMergeTest, OtherSizesAndSharedMemoryKeepTheirOwnEncoder) {
+    auto chain = make(8, 1, 4), wide = make(8);
+    ASSERT_TRUE(chain && wide);
+    (void)encoded();
+    ASSERT_TRUE(chain->clear_render_target(kColours[0]));  // 8, 4, 2, 1
+    ASSERT_TRUE(wide->clear_render_target(kColours[1]));
+    EXPECT_EQ(encoded().passes, 5u);
+    for (u32 level = 0; level < 4; ++level) expect_colour(*chain, level, 8u >> level, kTexels[0], "level");
+    expect_colour(*wide, 0, 8, kTexels[1], "wide");
+
+    BackendHeapDesc hd{};
+    hd.size = 1024u * 1024u;
+    auto heap = device().create_heap(hd);
+    ASSERT_TRUE(heap && heap->valid());
+    auto first = make(kSide, 1, 1, PixelFormat::BGRA8Unorm, heap.get());
+    auto second = make(kSide, 1, 1, PixelFormat::BGRA8Unorm, heap.get());
+    ASSERT_TRUE(first && first->valid() && second && second->valid());
+    (void)encoded();
+    ASSERT_TRUE(first->clear_render_target(kColours[0]));
+    ASSERT_TRUE(second->clear_render_target(kColours[2]));
+    EXPECT_EQ(encoded().passes, 2u);
+    expect_colour(*second, 0, kSide, kTexels[2], "the later clear of the shared memory");
+    // The heap must outlive both placed textures.
+    first.reset();
+    second.reset();
+}
+
+// Eight RGBA32Float pixels need more tile memory than Metal gives a pass.
+TEST_F(ClearMergeTest, WideFormatsStayWithinTheTile) {
+    std::vector<std::unique_ptr<BackendTexture2D>> targets;
+    for (int i = 0; i < 8; ++i) targets.push_back(make(kSide, 1, 1, PixelFormat::RGBA32Float));
+    (void)encoded();
+    for (usize i = 0; i < targets.size(); ++i) {
+        ASSERT_TRUE(targets[i]->clear_render_target({float(i), 0.5f, -1.0f, 2.0f}));
+    }
+    EXPECT_EQ(encoded().passes, 2u);
+    for (usize i = 0; i < targets.size(); ++i) {
+        std::vector<float> texels(kSide * kSide * 4, -9.0f);
+        ASSERT_TRUE(targets[i]->readback(0, texels.data(), kSide * 16));
+        for (usize at = 0; at < texels.size(); at += 4) {
+            ASSERT_EQ(texels[at], float(i)) << "target " << i;
+            ASSERT_EQ(texels[at + 3], 2.0f) << "target " << i;
+        }
+    }
+}
+
+// Clears captured into command lists merge when the list joins the stream,
+// each time it does; a merged pass holds the targets of both lists once their
+// owners are gone.
+TEST_F(ClearMergeTest, ClearsOfCommandListsMerge) {
+    if (!device().supports_command_lists()) GTEST_SKIP() << "no command lists";
+    auto a = make(), b = make(), c = make();
+    const auto capture = [&](std::vector<std::pair<BackendTexture2D*, usize>> clears) {
+        auto list = device().create_command_list();
+        EXPECT_TRUE(list && list->begin_capture());
+        for (const auto& [texture, colour] : clears) EXPECT_TRUE(texture->clear_render_target(kColours[colour]));
+        EXPECT_TRUE(list->end_capture() && list->close());
+        return list;
+    };
+    for (int round = 0; round < 3; ++round) {
+        auto one = capture({{a.get(), 0}, {b.get(), 1}});
+        auto two = capture({{c.get(), 2}, {a.get(), 3}});
+        (void)encoded();
+        ASSERT_TRUE(device().submit_command_list(one.get()));
+        ASSERT_TRUE(device().submit_command_list_once(two.get()));
+        one.reset();
+        two.reset();
+        EXPECT_LE(encoded().passes, 2u);
+        expect_colour(*a, 0, kSide, kTexels[3], "a");
+        expect_colour(*b, 0, kSide, kTexels[1], "b");
+        expect_colour(*c, 0, kSide, kTexels[2], "c");
+    }
+    // The targets go away while the clears still wait to be encoded.
+    {
+        auto one = capture({{a.get(), 4}, {b.get(), 5}, {c.get(), 0}});
+        ASSERT_TRUE(device().submit_command_list(one.get()));
+        ASSERT_TRUE(device().submit_command_list(one.get()));
+    }
+    a.reset();
+    b.reset();
+    c.reset();
+    MetalSubmitQueue::instance().drain();
 }
 
 // A clear that no pass renders after is still performed: a readback sees it.
@@ -1947,6 +2428,114 @@ TEST_F(RenderPassMergeTest, CapturedDrawsCarryTheirOwnPushBlocks) {
     EXPECT_EQ(after.copied - before.copied, 0u)
         << "a captured draw's blocks are its own, never the arena's";
     EXPECT_EQ(after.shared - before.shared, 0u);
+}
+
+// BackendRenderPass::resume: a captured draw joins the pass before it without
+// a new one, and everything that would separate two passes separates them.
+TEST_F(RenderPassMergeTest, AResumedPassDrawsAsOneOfItsOwn) {
+    if (!device().supports_command_lists()) GTEST_SKIP() << "no command lists";
+    auto solid = pipeline(vertex_at(0.5f), kSolidColour, 0xC0DE5131u, false);
+    auto increment = pipeline(vertex_at(0.5f), R"(
+        #include <metal_stdlib>
+        using namespace metal;
+        fragment float4 main0(float4 position [[position]],
+                              texture2d<float> t [[texture(0)]]) {
+            return float4(t.read(uint2(position.xy)).r + 32.0f / 255.0f, 0, 0, 1);
+        }
+    )", 0xC0DE5132u, false);
+    ASSERT_TRUE(solid && increment);
+    BackendRenderPassDesc desc{};
+    desc.color_targets[0] = target.get();
+    desc.color_formats[0] = PixelFormat::BGRA8Unorm;
+    desc.preserve_color_contents = true;
+    const auto draw_into = [&](BackendRenderPass& open, BackendDrawCall call, int column) {
+        call.topology = BackendPrimitiveTopology::TriangleList;
+        call.vertex_count = 3;
+        call.vertex_buffer = call.vertex_buffers[0] = vertices.get();
+        call.viewport = {0, 0, static_cast<float>(kSide), static_cast<float>(kSide), 0, 1};
+        call.scissor_enabled = true;
+        call.scissor = {column, 0, column + 1, static_cast<int>(kSide)};
+        return open.draw(call) && open.end();
+    };
+    const float red[4]{1, 0, 0, 1}, green[4]{0, 1, 0, 1};
+    BackendDrawCall fill{}, read{};
+    fill.pipeline = solid.get();
+    fill.fragment_constants_size = 16;
+    read.pipeline = increment.get();
+    read.textures[0] = target.get();
+    struct Result {
+        std::vector<u32> once, twice;
+        usize operations{0};
+        int resumed{0};
+        u64 merged{0};
+    };
+    const auto record = [&](bool may_resume) {
+        Result result;
+        auto list = device().create_command_list();
+        EXPECT_TRUE(list && list->valid());
+        {
+            BackendCommandListCapture capture(list.get());
+            EXPECT_TRUE(capture.active());
+            std::unique_ptr<BackendRenderPass> open;
+            const auto draw = [&](const BackendDrawCall& call, int column) {
+                if (may_resume && open && open->resume()) ++result.resumed;
+                else open = device().create_render_pass_standalone(desc);
+                ASSERT_TRUE(open && open->valid());
+                EXPECT_TRUE(draw_into(*open, call, column));
+            };
+            for (int i = 0; i < 3; ++i) draw(read, 0);  // each reads the last one's
+            fill.fragment_constants = red;
+            draw(fill, 1);
+            device().attachment_barrier();
+            fill.fragment_constants = green;
+            draw(fill, 2);
+            draw(read, 2);
+            draw(read, 0);
+        }
+        EXPECT_TRUE(list->close());
+        result.operations = list->operation_count();
+        EXPECT_TRUE(target->clear_render_target_view({0, 0, 0, 1}, PixelFormat::BGRA8Unorm, 0, 0, 1));
+        (void)pixels();
+        const Counts before = counts();
+        EXPECT_TRUE(device().submit_command_list(list.get()));
+        result.once = pixels();
+        result.merged = merged(before, counts());
+        EXPECT_TRUE(device().submit_command_list(list.get()));
+        result.twice = pixels();
+        return result;
+    };
+    const Result each = record(false), shared = record(true);
+    EXPECT_EQ(shared.resumed, 5) << "every draw but the first and the one after the barrier";
+    EXPECT_EQ(shared.operations, each.operations - 2 * 5);
+    EXPECT_EQ(shared.merged, each.merged);
+    EXPECT_EQ(shared.once, each.once);
+    EXPECT_EQ(shared.twice, each.twice);
+    for (u32 y = 0; y < kSide; ++y) {
+        EXPECT_EQ(shared.once[y * kSide + 0], 0xFF800000u);  // 4 * 32 in red
+        EXPECT_EQ(shared.once[y * kSide + 1], kRed);
+        EXPECT_EQ(shared.once[y * kSide + 2], 0xFF200000u);
+        EXPECT_EQ(shared.once[y * kSide + 3], 0xFF000000u);
+        EXPECT_EQ(shared.twice[y * kSide + 0], 0xFFFF0000u);
+    }
+    // Not one that clears or counts samples, and not outside a capture.
+    fill.fragment_constants = red;
+    auto open = device().create_render_pass_standalone(desc);
+    ASSERT_TRUE(open && draw_into(*open, fill, 0));
+    EXPECT_FALSE(open->resume());
+    open.reset();
+    auto counter = device().create_occlusion_counter();
+    auto list = device().create_command_list();
+    ASSERT_TRUE(counter && list);
+    BackendCommandListCapture capture(list.get());
+    ASSERT_TRUE(capture.active());
+    BackendRenderPassDesc clearing = desc, counting = desc;
+    clearing.preserve_color_contents = false;
+    counting.occlusion_counter = counter.get();
+    for (const BackendRenderPassDesc& other : {clearing, counting}) {
+        open = device().create_render_pass_standalone(other);
+        ASSERT_TRUE(open && draw_into(*open, fill, 0));
+        EXPECT_FALSE(open->resume());
+    }
 }
 
 TEST_F(RenderPassMergeTest, APushBlockLargerThanAnArenaChunkKeepsItsOwnCopy) {

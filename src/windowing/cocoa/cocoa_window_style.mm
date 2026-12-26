@@ -27,6 +27,8 @@
 #include "windowing/cocoa/app_icon_presentation.hpp"
 #include "graphics/common/perf_diag.hpp"
 #include "graphics/common/surface_presenter.hpp"
+#include "platform/macos/guest_app_bundle.hpp"
+#include "core/base/runtime_shared_switches.hpp"
 #include <string>
 #include <cstring>
 #include <vector>
@@ -36,6 +38,7 @@
 #include <cmath>
 #include <limits>
 #include <algorithm>
+#include <utility>
 #include <CoreFoundation/CFRunLoop.h>
 #include <Block.h>
 #include <deque>
@@ -62,6 +65,30 @@ void CocoaBridge::on_native_space_transition_failed(HWND hwnd) {
     it->second.space_transition = false;
     it->second.space_toggle_ours = false;
     VITREO_TRACE("[cocoa] space transition failed hwnd=0x%x\n", hwnd);
+    retry_waiting_spaces();
+}
+
+bool CocoaBridge::in_own_space_transition(const NativeWindowState& state) noexcept {
+    // A user's own exit (the green button) is a real resize of the window;
+    // one the guest's window change caused only passes through the sizes
+    // AppKit chooses, and ends at the guest rectangle set_frame kept.
+    return state.space_waiting ||
+           (state.space_transition && state.space_toggle_ours);
+}
+
+bool CocoaBridge::other_space_transition_running(HWND hwnd) const {
+    return !m_closing_space_windows.empty() ||
+           std::ranges::any_of(m_windows, [hwnd](const auto& entry) {
+               return entry.first != hwnd && entry.second.space_transition;
+           });
+}
+
+void CocoaBridge::retry_waiting_spaces() {
+    std::vector<HWND> waiting;
+    for (auto& [hwnd, state] : m_windows) {
+        if (std::exchange(state.space_waiting, false)) waiting.push_back(hwnd);
+    }
+    for (const HWND hwnd : waiting) reconcile_space_fullscreen(hwnd);
 }
 
 void CocoaBridge::reconcile_space_fullscreen(HWND hwnd) {
@@ -72,7 +99,13 @@ void CocoaBridge::reconcile_space_fullscreen(HWND hwnd) {
         it->second.fullscreen, window_is_space_fullscreen(win),
         it->second.space_transition, [win isVisible] == YES,
         [NSApp isActive] == YES);
+    it->second.space_waiting = false;
     if (action == SpaceAction::None) return;
+    if (other_space_transition_running(hwnd)) {
+        it->second.space_waiting = true;
+        VITREO_TRACE("[cocoa] space reconcile hwnd=0x%x waits for another window's\n", hwnd);
+        return;
+    }
     // windowWillEnter/ExitFullScreen marks the transition when AppKit takes
     // the toggle; a toggle it refuses leaves nothing pending, so a later
     // reconcile point (key window, activation, show) asks again.
@@ -91,6 +124,7 @@ void CocoaBridge::on_native_did_enter_space_fullscreen(HWND hwnd) {
     if (ours && !it->second.fullscreen) {
         // Not wanted any more by the time the Space formed.
         reconcile_space_fullscreen(hwnd);
+        retry_waiting_spaces();
         return;
     }
     auto* win = reinterpret_cast<NSWindow*>(it->second.ns_window);
@@ -109,6 +143,7 @@ void CocoaBridge::on_native_did_enter_space_fullscreen(HWND hwnd) {
     // The Space's content area is final now: windows beside the exclusive
     // display are fitted to it, not to the screen frame used meanwhile.
     if (it->second.fullscreen) replace_windows_for_exclusive_display(hwnd);
+    retry_waiting_spaces();
 }
 
 void CocoaBridge::on_native_did_exit_space_fullscreen(HWND hwnd) {
@@ -119,7 +154,11 @@ void CocoaBridge::on_native_did_exit_space_fullscreen(HWND hwnd) {
     it->second.space_toggle_ours = false;
     auto* win = reinterpret_cast<NSWindow*>(it->second.ns_window);
     if (!it->second.fullscreen && it->second.saved_style_mask != 0) {
+        // The guest rectangle is applied below; the size this leaves the
+        // window at in between is not a resize by the user.
+        set_suppress_resize_notify(true);
         [win setStyleMask:static_cast<NSUInteger>(it->second.saved_style_mask)];
+        set_suppress_resize_notify(false);
     }
     VITREO_TRACE("[cocoa] space fullscreen exited hwnd=0x%x exclusive=%d\n",
                  hwnd, it->second.fullscreen ? 1 : 0);
@@ -135,6 +174,7 @@ void CocoaBridge::on_native_did_exit_space_fullscreen(HWND hwnd) {
     if (!it->second.fullscreen && !window_is_space_fullscreen(win)) {
         set_frame(hwnd, it->second.frame);
     }
+    retry_waiting_spaces();
 }
 
 // =============================================================================
@@ -165,7 +205,7 @@ u64 CocoaBridge::map_style_to_cocoa(u32 ws_style) noexcept {
 
     u64 mask = NSWindowStyleMask::Borderless;
 
-    // WS_CAPTION is WS_BORDER|WS_DLGFRAME — require both bits, matching
+    // WS_CAPTION is WS_BORDER|WS_DLGFRAME -- require both bits, matching
     // compute_nc_insets / AdjustWindowRect. Testing `style & CAPTION` alone
     // treated border-only windows as titled and skewed client vs frame size.
     if ((ws_style & WS::CAPTION) == WS::CAPTION) {
@@ -369,6 +409,23 @@ void CocoaBridge::set_client_drawn_frame(HWND hwnd, bool client_drawn) {
         }
         apply_presentation_recipe(win, rec);
         if (it->second.layered_alpha) apply_layered_alpha_appearance(win);
+        // A window region outlives a style change (Learn SetWindowRgn): what
+        // lies outside it is still not displayed, so the backdrop the lines
+        // above restored must not show there. Remember that backdrop for the
+        // day the region is removed.
+        if (it->second.region_shaped) {
+            NativeWindowState& shaped = it->second;
+            if (shaped.pre_region_background != nullptr) {
+                CFRelease(shaped.pre_region_background);
+                shaped.pre_region_background = nullptr;
+            }
+            shaped.pre_region_opaque = [win isOpaque];
+            shaped.pre_region_shadow = [win hasShadow];
+            shaped.pre_region_background = (void*)CFBridgingRetain([win backgroundColor]);
+            [win setOpaque:NO];
+            [win setBackgroundColor:[NSColor clearColor]];
+            [win setHasShadow:NO];
+        }
         sync_borderless_fullscreen(hwnd);
         VITREO_TRACE("[cocoa] hwnd=0x%x non-client owner=%s styleMask=0x%llx\n",
                      hwnd, client_drawn ? "guest" : "native",
@@ -383,6 +440,17 @@ void CocoaBridge::set_window_fullscreen(HWND hwnd, bool enable) {
         auto* win = reinterpret_cast<NSWindow*>(it->second.ns_window);
 
         if (enable) {
+            // A GPU swap chain presenting into a window that takes a whole
+            // monitor (exclusive, or the borderless rule) is a game: its
+            // bundle declares itself one for Game Mode
+            // (platform/macos/guest_app_bundle.hpp, VITREO_GAME_MODE).
+            for (NSView* view in [[win contentView] subviews]) {
+                if (!switches::runtime_shared::game_mode.enabled()) break;
+                if ([view isKindOfClass:[VtrMetalView class]]) {
+                    platform::note_guest_bundle_is_game();
+                    break;
+                }
+            }
             if (it->second.fullscreen) {
                 // An exclusive owner (DXGI / D3D9 / DirectDraw / CDS) asking
                 // for a Space the borderless-fullscreen rule already holds
@@ -487,7 +555,7 @@ void CocoaBridge::set_window_fullscreen(HWND hwnd, bool enable) {
             if (!any_other_fs) m_fullscreen_presentation_suspended = false;
             sync_exclusive_space_system_ui();
             refresh_cursor_clip_state();
-            if ([NSApp isActive]) {
+            if (it->second.visible && [win isVisible] && [NSApp isActive]) {
                 [win makeKeyAndOrderFront:nil];
             }
 
@@ -495,6 +563,10 @@ void CocoaBridge::set_window_fullscreen(HWND hwnd, bool enable) {
             VITREO_TRACE("[cocoa] set_window_fullscreen hwnd=0x%x OFF space\n",
                          hwnd);
         }
+        // Game Mode: a full-screen GPU window makes this a regular
+        // (foreground) app while it lasts; leaving gives the Dock session its
+        // own decision back.
+        refresh_dock_session_policy();
     });
     reapply_installed_cursor();
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — direct ARMv8 FEAT_SHA1 lowering for x86 SHA1RNDS4 / SHA1NEXTE /
-// SHA1MSG1 / SHA1MSG2, every block width and memory configuration (WS3).
+// Vitreo JIT -- direct ARMv8 FEAT_SHA1 lowering for x86 SHA1RNDS4 / SHA1NEXTE /
+// SHA1MSG1 / SHA1MSG2, every block width and memory configuration.
 
 #include "../jit_helpers.hpp"
 
@@ -10,12 +10,12 @@
 ///        derivation from Intel SDM Vol. 2 SHA1RNDS4/SHA1NEXTE/SHA1MSG1/
 ///        SHA1MSG2 and the ARM ARM SHA1C/P/M / SHA1SU1 pseudocode lives there.
 ///
-/// Before WS3 a 32-bit block reached it only for the SHA1RNDS4 register form
-/// and every other form dispatched `jit_sse_op`; ops/sse64.cpp lowers the
-/// 64-bit register and linear64 memory forms itself and declines the
-/// x64-region memory form, which then lands here. emit_sha1_native reads both
-/// operands into V registers before its single store, so dst == src is exact,
-/// and none of the four touches EFLAGS.
+/// Before a 32-bit block reached it only for the SHA1RNDS4 register form and
+/// every other form dispatched `jit_sse_op`; ops/sse64.cpp lowers the 64-bit
+/// register and linear64 memory forms itself and declines the x64-region
+/// memory form, which then lands here. emit_sha1_native reads both operands
+/// into V registers before its single store, so dst == src is exact, and none
+/// of the four touches EFLAGS.
 
 namespace vitreo::cpu::jit {
 

@@ -14,20 +14,21 @@
 #include <atomic>
 #include <cstdio>
 #include <string_view>
+#include <vitreo/winapi/hresult.hpp>
+#include <vitreo/com_iids.hpp>
+#include <vitreo/guid.hpp>
 
-namespace vitreo::winapi {
-
-namespace mfplay {
+namespace vitreo::winapi::inline mfplay {
 
 // winerror.h / mferror.h
-inline constexpr u32 S_OK = 0;
-inline constexpr u32 S_FALSE = 1;
-inline constexpr u32 E_NOTIMPL = 0x80004001u;
-inline constexpr u32 E_NOINTERFACE = 0x80004002u;
-inline constexpr u32 E_POINTER = 0x80004003u;
-inline constexpr u32 E_FAIL = 0x80004005u;
-inline constexpr u32 E_OUTOFMEMORY = 0x8007000Eu;
-inline constexpr u32 E_INVALIDARG = 0x80070057u;
+using hresult::S_OK;
+using hresult::S_FALSE;
+using hresult::E_NOTIMPL;
+using hresult::E_NOINTERFACE;
+using hresult::E_POINTER;
+using hresult::E_FAIL;
+using hresult::E_OUTOFMEMORY;
+using hresult::E_INVALIDARG;
 inline constexpr u32 HRESULT_FILE_NOT_FOUND = 0x80070002u;   // HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)
 inline constexpr u32 HRESULT_PATH_NOT_FOUND = 0x80070003u;   // HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND)
 inline constexpr u32 HRESULT_INVALID_WINDOW_HANDLE = 0x80070578u; // ERROR_INVALID_WINDOW_HANDLE
@@ -51,15 +52,7 @@ inline constexpr u16 VT_I8 = 20;
 inline constexpr u16 VT_UI8 = 21;
 inline constexpr u16 VT_CLSID = 72;
 
-struct Guid {
-    u32 data1{0};
-    u16 data2{0};
-    u16 data3{0};
-    std::array<u8, 8> data4{};
-    [[nodiscard]] bool operator==(const Guid& o) const noexcept {
-        return data1 == o.data1 && data2 == o.data2 && data3 == o.data3 && data4 == o.data4;
-    }
-};
+using Guid = vitreo::Guid;
 static_assert(sizeof(Guid) == 16);
 
 constexpr Guid guid(u32 a, u16 b, u16 c, u8 d0, u8 d1, u8 d2, u8 d3, u8 d4, u8 d5,
@@ -68,14 +61,12 @@ constexpr Guid guid(u32 a, u16 b, u16 c, u8 d0, u8 d1, u8 d2, u8 d3, u8 d4, u8 d
 }
 
 // unknwn.h / mfplay.h
-inline constexpr Guid IID_IUnknown = guid(0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46);
 inline constexpr Guid IID_IMFPMediaPlayer =
     guid(0xA714590A, 0x58AF, 0x430a, 0x85, 0xBF, 0x44, 0xF5, 0xEC, 0x83, 0x8D, 0x85);
 inline constexpr Guid IID_IMFPMediaItem =
     guid(0x90EB3E6B, 0xECBF, 0x45cc, 0xB1, 0xDA, 0xC6, 0xFE, 0x3E, 0xA7, 0x0D, 0x57);
 // propsys.h
-inline constexpr Guid IID_IPropertyStore =
-    guid(0x886d8eeb, 0x8cf2, 0x4446, 0x8d, 0x02, 0xcd, 0xba, 0x1d, 0xbd, 0xcf, 0x99);
+inline constexpr Guid IID_IPropertyStore = kIID_IPropertyStore;
 // mfplay.h: EXTERN_GUID(MFP_POSITIONTYPE_100NS, 0, ...) -- the all-zero GUID.
 inline constexpr Guid MFP_POSITIONTYPE_100NS{};
 // mfidl.h
@@ -104,8 +95,6 @@ inline constexpr Guid MFMediaType_Video =
 
 /// PROPVARIANT: vt at +0, the union at +8; 24 bytes on x64, 16 on x86.
 inline u32 propvariant_size(bool is64) { return is64 ? 24u : 16u; }
-
-} // namespace mfplay
 
 struct MfPlayManager::Event {
     mfplay::EventType type{mfplay::EventType::Play};
@@ -177,4 +166,4 @@ struct MfPlayManager::Player {
     bool in_callback{false};
 };
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::mfplay

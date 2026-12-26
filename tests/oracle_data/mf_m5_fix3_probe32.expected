@@ -1,0 +1,141 @@
+== Environment
+probe: mf_m5_fix3_probe
+bits: 32
+os: 10.0.26200
+session: ssh
+com: MTA
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+== Fix3 resampler buffers
+aac_lc48.aac PCM 44100 mono 16 plain SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 44100 mono 16 plain read 0 -> 00000000 ts=0 dur=8739683 len=77084 max=77154 bufs=1 sample=A buffer=A
+aac_lc48.aac PCM 44100 mono 16 plain read 1 -> 00000000 ts=8739669 dur=853288 len=7526 max=77154 bufs=1 sample=B buffer=B
+aac_lc48.aac PCM 44100 mono 16 plain read 2 -> 00000000 ts=9592956 dur=2986621 len=26342 max=26354 bufs=1 sample=C buffer=C
+aac_lc48.aac PCM 44100 mono 16 plain read 3 -> 00000000 ts=12579572 dur=213379 len=1882 max=77154 bufs=1 sample=A buffer=A
+aac_lc48.aac PCM 44100 mono 16 plain read 4 -> 00000000 ts=12792951 dur=7029 len=62 max=77154 bufs=1 sample=B buffer=B
+aac_lc48.aac PCM 44100 mono 16 plain read 5 -> 00000000 flags=0x2
+aac_lc48.aac Float 44100 2ch plain SetCurrentMediaType -> 00000000
+aac_lc48.aac Float 44100 2ch plain read 0 -> 00000000 ts=0 dur=8739683 len=308336 max=308600 bufs=1 sample=A buffer=A
+aac_lc48.aac Float 44100 2ch plain read 1 -> 00000000 ts=8739669 dur=853288 len=30104 max=308600 bufs=1 sample=B buffer=B
+aac_lc48.aac Float 44100 2ch plain read 2 -> 00000000 ts=9592956 dur=2986621 len=105368 max=105384 bufs=1 sample=C buffer=C
+aac_lc48.aac Float 44100 2ch plain read 3 -> 00000000 ts=12579572 dur=213379 len=7528 max=308600 bufs=1 sample=D buffer=A
+aac_lc48.aac Float 44100 2ch plain read 4 -> 00000000 ts=12792951 dur=7029 len=248 max=308600 bufs=1 sample=B buffer=B
+aac_lc48.aac Float 44100 2ch plain read 5 -> 00000000 flags=0x2
+a.m4a PCM 44100 mono 16 plain SetCurrentMediaType -> 00000000
+a.m4a PCM 44100 mono 16 plain read 0 -> 00000000 ts=0 dur=206349 len=1820 max=1890 bufs=1 sample=A buffer=A
+a.m4a PCM 44100 mono 16 plain read 1 -> 00000000 ts=206349 dur=213379 len=1882 max=1890 bufs=1 sample=B buffer=B
+a.m4a PCM 44100 mono 16 plain read 2 -> 00000000 ts=419728 dur=213379 len=1882 max=1890 bufs=1 sample=C buffer=C
+a.m4a PCM 44100 mono 16 plain read 3 -> 00000000 ts=633108 dur=213152 len=1880 max=1890 bufs=1 sample=D buffer=B
+a.m4a PCM 44100 mono 16 plain read 4 -> 00000000 ts=846260 dur=213379 len=1882 max=1890 bufs=1 sample=A buffer=A
+a.m4a PCM 44100 mono 16 plain read 5 -> 00000000 ts=1059639 dur=213379 len=1882 max=1890 bufs=1 sample=E buffer=C
+a.m4a PCM 44100 mono 16 plain read 6 -> 00000000 ts=1273019 dur=213379 len=1882 max=1890 bufs=1 sample=F buffer=A
+a.m4a PCM 44100 mono 16 plain read 7 -> 00000000 ts=1486398 dur=213379 len=1882 max=1890 bufs=1 sample=G buffer=B
+mp3_44s.mp3 Float 48000 plain SetCurrentMediaType -> 00000000
+mp3_44s.mp3 Float 48000 plain read 0 -> 00000000 ts=0 dur=4836458 len=185720 max=186008 bufs=1 sample=A buffer=A
+mp3_44s.mp3 Float 48000 plain read 1 -> 00000000 ts=4956177 dur=4963125 len=190584 max=190600 bufs=1 sample=B buffer=B
+mp3_44s.mp3 Float 48000 plain read 2 -> 00000000 ts=9919293 dur=522500 len=20064 max=190600 bufs=1 sample=C buffer=C
+mp3_44s.mp3 Float 48000 plain read 3 -> 00000000 ts=10441793 dur=7083 len=272 max=20072 bufs=1 sample=D buffer=D
+mp3_44s.mp3 Float 48000 plain read 4 -> 00000000 flags=0x2
+pcm16.wav Float plain SetCurrentMediaType -> 00000000
+pcm16.wav Float plain read 0 -> 00000000 ts=0 dur=1000000 len=35280 max=35304 bufs=1 sample=A buffer=A
+pcm16.wav Float plain read 1 -> 00000000 ts=1000000 dur=1000000 len=35280 max=35304 bufs=1 sample=A buffer=B
+pcm16.wav Float plain read 2 -> 00000000 ts=2000000 dur=1000000 len=35280 max=35304 bufs=1 sample=A buffer=A
+pcm16.wav Float plain read 3 -> 00000000 ts=3000000 dur=1000000 len=35280 max=35304 bufs=1 sample=B buffer=B
+pcm16.wav Float plain read 4 -> 00000000 ts=4000000 dur=1000000 len=35280 max=35304 bufs=1 sample=B buffer=C
+pcm16.wav Float plain read 5 -> 00000000 flags=0x2
+pcm16.wav Float 48000 plain SetCurrentMediaType -> 00000000
+pcm16.wav Float 48000 plain read 0 -> 00000000 ts=0 dur=992917 len=38128 max=38424 bufs=1 sample=A buffer=A
+pcm16.wav Float 48000 plain read 1 -> 00000000 ts=992917 dur=1000000 len=38400 max=38424 bufs=1 sample=B buffer=B
+pcm16.wav Float 48000 plain read 2 -> 00000000 ts=1992917 dur=1000000 len=38400 max=38424 bufs=1 sample=B buffer=C
+pcm16.wav Float 48000 plain read 3 -> 00000000 ts=2992917 dur=1000000 len=38400 max=38424 bufs=1 sample=C buffer=B
+pcm16.wav Float 48000 plain read 4 -> 00000000 ts=3992917 dur=1000000 len=38400 max=38424 bufs=1 sample=D buffer=C
+pcm16.wav Float 48000 plain read 5 -> 00000000 ts=4992917 dur=6875 len=264 max=38424 bufs=1 sample=D buffer=A
+pcm16.wav Float 48000 plain read 6 -> 00000000 flags=0x2
+aac_lc48.aac PCM 44100 mono 16 sleep SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 44100 mono 16 sleep read 0 -> 00000000 ts=0 dur=8739683 len=77084 max=77154 bufs=1 sample=A buffer=A
+aac_lc48.aac PCM 44100 mono 16 sleep read 1 -> 00000000 ts=8739669 dur=853288 len=7526 max=77154 bufs=1 sample=B buffer=B
+aac_lc48.aac PCM 44100 mono 16 sleep read 2 -> 00000000 ts=9592956 dur=2986621 len=26342 max=26354 bufs=1 sample=C buffer=C
+aac_lc48.aac PCM 44100 mono 16 sleep read 3 -> 00000000 ts=12579572 dur=213379 len=1882 max=77154 bufs=1 sample=D buffer=A
+aac_lc48.aac PCM 44100 mono 16 sleep read 4 -> 00000000 ts=12792951 dur=7029 len=62 max=77154 bufs=1 sample=B buffer=B
+aac_lc48.aac PCM 44100 mono 16 sleep read 5 -> 00000000 flags=0x2
+aac_lc48.aac Float 44100 2ch sleep SetCurrentMediaType -> 00000000
+aac_lc48.aac Float 44100 2ch sleep read 0 -> 00000000 ts=0 dur=8739683 len=308336 max=308600 bufs=1 sample=A buffer=A
+aac_lc48.aac Float 44100 2ch sleep read 1 -> 00000000 ts=8739669 dur=853288 len=30104 max=308600 bufs=1 sample=B buffer=B
+aac_lc48.aac Float 44100 2ch sleep read 2 -> 00000000 ts=9592956 dur=2986621 len=105368 max=105384 bufs=1 sample=C buffer=C
+aac_lc48.aac Float 44100 2ch sleep read 3 -> 00000000 ts=12579572 dur=213379 len=7528 max=308600 bufs=1 sample=D buffer=A
+aac_lc48.aac Float 44100 2ch sleep read 4 -> 00000000 ts=12792951 dur=7029 len=248 max=308600 bufs=1 sample=B buffer=B
+aac_lc48.aac Float 44100 2ch sleep read 5 -> 00000000 flags=0x2
+a.m4a PCM 44100 mono 16 sleep SetCurrentMediaType -> 00000000
+a.m4a PCM 44100 mono 16 sleep read 0 -> 00000000 ts=0 dur=206349 len=1820 max=1890 bufs=1 sample=A buffer=A
+a.m4a PCM 44100 mono 16 sleep read 1 -> 00000000 ts=206349 dur=213379 len=1882 max=1890 bufs=1 sample=B buffer=B
+a.m4a PCM 44100 mono 16 sleep read 2 -> 00000000 ts=419728 dur=213379 len=1882 max=1890 bufs=1 sample=C buffer=C
+a.m4a PCM 44100 mono 16 sleep read 3 -> 00000000 ts=633108 dur=213152 len=1880 max=1890 bufs=1 sample=B buffer=A
+a.m4a PCM 44100 mono 16 sleep read 4 -> 00000000 ts=846260 dur=213379 len=1882 max=1890 bufs=1 sample=D buffer=C
+a.m4a PCM 44100 mono 16 sleep read 5 -> 00000000 ts=1059639 dur=213379 len=1882 max=1890 bufs=1 sample=E buffer=B
+a.m4a PCM 44100 mono 16 sleep read 6 -> 00000000 ts=1273019 dur=213379 len=1882 max=1890 bufs=1 sample=F buffer=A
+a.m4a PCM 44100 mono 16 sleep read 7 -> 00000000 ts=1486398 dur=213379 len=1882 max=1890 bufs=1 sample=G buffer=C
+mp3_44s.mp3 Float 48000 sleep SetCurrentMediaType -> 00000000
+mp3_44s.mp3 Float 48000 sleep read 0 -> 00000000 ts=0 dur=4836458 len=185720 max=186008 bufs=1 sample=A buffer=A
+mp3_44s.mp3 Float 48000 sleep read 1 -> 00000000 ts=4956177 dur=4963125 len=190584 max=190600 bufs=1 sample=B buffer=B
+mp3_44s.mp3 Float 48000 sleep read 2 -> 00000000 ts=9919293 dur=522500 len=20064 max=190600 bufs=1 sample=C buffer=C
+mp3_44s.mp3 Float 48000 sleep read 3 -> 00000000 ts=10441793 dur=7083 len=272 max=20072 bufs=1 sample=D buffer=D
+mp3_44s.mp3 Float 48000 sleep read 4 -> 00000000 flags=0x2
+pcm16.wav Float sleep SetCurrentMediaType -> 00000000
+pcm16.wav Float sleep read 0 -> 00000000 ts=0 dur=1000000 len=35280 max=35304 bufs=1 sample=A buffer=A
+pcm16.wav Float sleep read 1 -> 00000000 ts=1000000 dur=1000000 len=35280 max=35304 bufs=1 sample=A buffer=B
+pcm16.wav Float sleep read 2 -> 00000000 ts=2000000 dur=1000000 len=35280 max=35304 bufs=1 sample=A buffer=A
+pcm16.wav Float sleep read 3 -> 00000000 ts=3000000 dur=1000000 len=35280 max=35304 bufs=1 sample=A buffer=B
+pcm16.wav Float sleep read 4 -> 00000000 ts=4000000 dur=1000000 len=35280 max=35304 bufs=1 sample=A buffer=A
+pcm16.wav Float sleep read 5 -> 00000000 flags=0x2
+pcm16.wav Float 48000 sleep SetCurrentMediaType -> 00000000
+pcm16.wav Float 48000 sleep read 0 -> 00000000 ts=0 dur=992917 len=38128 max=38424 bufs=1 sample=A buffer=A
+pcm16.wav Float 48000 sleep read 1 -> 00000000 ts=992917 dur=1000000 len=38400 max=38424 bufs=1 sample=B buffer=B
+pcm16.wav Float 48000 sleep read 2 -> 00000000 ts=1992917 dur=1000000 len=38400 max=38424 bufs=1 sample=B buffer=C
+pcm16.wav Float 48000 sleep read 3 -> 00000000 ts=2992917 dur=1000000 len=38400 max=38424 bufs=1 sample=C buffer=B
+pcm16.wav Float 48000 sleep read 4 -> 00000000 ts=3992917 dur=1000000 len=38400 max=38424 bufs=1 sample=C buffer=A
+pcm16.wav Float 48000 sleep read 5 -> 00000000 ts=4992917 dur=6875 len=264 max=38424 bufs=1 sample=D buffer=B
+pcm16.wav Float 48000 sleep read 6 -> 00000000 flags=0x2
+aac_lc48.aac PCM 44100 mono 16 hold SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 44100 mono 16 hold read 0 -> 00000000 ts=0 dur=8739683 len=77084 max=77154 bufs=1 sample=A buffer=A
+aac_lc48.aac PCM 44100 mono 16 hold read 1 -> 00000000 ts=8739669 dur=853288 len=7526 max=77154 bufs=1 sample=B buffer=B
+aac_lc48.aac PCM 44100 mono 16 hold read 2 -> 00000000 ts=9592956 dur=2986621 len=26342 max=26354 bufs=1 sample=C buffer=C
+aac_lc48.aac PCM 44100 mono 16 hold read 3 -> 00000000 ts=12579572 dur=213379 len=1882 max=77154 bufs=1 sample=A buffer=A
+aac_lc48.aac PCM 44100 mono 16 hold read 4 -> 00000000 ts=12792951 dur=7029 len=62 max=77154 bufs=1 sample=B buffer=B
+aac_lc48.aac PCM 44100 mono 16 hold read 5 -> 00000000 flags=0x2
+aac_lc48.aac Float 44100 2ch hold SetCurrentMediaType -> 00000000
+aac_lc48.aac Float 44100 2ch hold read 0 -> 00000000 ts=0 dur=8739683 len=308336 max=308600 bufs=1 sample=A buffer=A
+aac_lc48.aac Float 44100 2ch hold read 1 -> 00000000 ts=8739669 dur=853288 len=30104 max=308600 bufs=1 sample=B buffer=B
+aac_lc48.aac Float 44100 2ch hold read 2 -> 00000000 ts=9592956 dur=2986621 len=105368 max=105384 bufs=1 sample=C buffer=C
+aac_lc48.aac Float 44100 2ch hold read 3 -> 00000000 ts=12579572 dur=213379 len=7528 max=308600 bufs=1 sample=A buffer=A
+aac_lc48.aac Float 44100 2ch hold read 4 -> 00000000 ts=12792951 dur=7029 len=248 max=308600 bufs=1 sample=B buffer=B
+aac_lc48.aac Float 44100 2ch hold read 5 -> 00000000 flags=0x2
+a.m4a PCM 44100 mono 16 hold SetCurrentMediaType -> 00000000
+a.m4a PCM 44100 mono 16 hold read 0 -> 00000000 ts=0 dur=206349 len=1820 max=1890 bufs=1 sample=A buffer=A
+a.m4a PCM 44100 mono 16 hold read 1 -> 00000000 ts=206349 dur=213379 len=1882 max=1890 bufs=1 sample=B buffer=B
+a.m4a PCM 44100 mono 16 hold read 2 -> 00000000 ts=419728 dur=213379 len=1882 max=1890 bufs=1 sample=C buffer=C
+a.m4a PCM 44100 mono 16 hold read 3 -> 00000000 ts=633108 dur=213152 len=1880 max=1890 bufs=1 sample=A buffer=A
+a.m4a PCM 44100 mono 16 hold read 4 -> 00000000 ts=846260 dur=213379 len=1882 max=1890 bufs=1 sample=D buffer=B
+a.m4a PCM 44100 mono 16 hold read 5 -> 00000000 ts=1059639 dur=213379 len=1882 max=1890 bufs=1 sample=E buffer=C
+a.m4a PCM 44100 mono 16 hold read 6 -> 00000000 ts=1273019 dur=213379 len=1882 max=1890 bufs=1 sample=A buffer=A
+a.m4a PCM 44100 mono 16 hold read 7 -> 00000000 ts=1486398 dur=213379 len=1882 max=1890 bufs=1 sample=D buffer=B
+mp3_44s.mp3 Float 48000 hold SetCurrentMediaType -> 00000000
+mp3_44s.mp3 Float 48000 hold read 0 -> 00000000 ts=0 dur=4836458 len=185720 max=186008 bufs=1 sample=A buffer=A
+mp3_44s.mp3 Float 48000 hold read 1 -> 00000000 ts=4956177 dur=4963125 len=190584 max=190600 bufs=1 sample=B buffer=B
+mp3_44s.mp3 Float 48000 hold read 2 -> 00000000 ts=9919293 dur=522500 len=20064 max=190600 bufs=1 sample=C buffer=C
+mp3_44s.mp3 Float 48000 hold read 3 -> 00000000 ts=10441793 dur=7083 len=272 max=186008 bufs=1 sample=D buffer=A
+mp3_44s.mp3 Float 48000 hold read 4 -> 00000000 flags=0x2
+pcm16.wav Float hold SetCurrentMediaType -> 00000000
+pcm16.wav Float hold read 0 -> 00000000 ts=0 dur=1000000 len=35280 max=35304 bufs=1 sample=A buffer=A
+pcm16.wav Float hold read 1 -> 00000000 ts=1000000 dur=1000000 len=35280 max=35304 bufs=1 sample=B buffer=B
+pcm16.wav Float hold read 2 -> 00000000 ts=2000000 dur=1000000 len=35280 max=35304 bufs=1 sample=A buffer=C
+pcm16.wav Float hold read 3 -> 00000000 ts=3000000 dur=1000000 len=35280 max=35304 bufs=1 sample=C buffer=A
+pcm16.wav Float hold read 4 -> 00000000 ts=4000000 dur=1000000 len=35280 max=35304 bufs=1 sample=A buffer=B
+pcm16.wav Float hold read 5 -> 00000000 flags=0x2
+pcm16.wav Float 48000 hold SetCurrentMediaType -> 00000000
+pcm16.wav Float 48000 hold read 0 -> 00000000 ts=0 dur=992917 len=38128 max=38424 bufs=1 sample=A buffer=A
+pcm16.wav Float 48000 hold read 1 -> 00000000 ts=992917 dur=1000000 len=38400 max=38424 bufs=1 sample=B buffer=B
+pcm16.wav Float 48000 hold read 2 -> 00000000 ts=1992917 dur=1000000 len=38400 max=38424 bufs=1 sample=A buffer=C
+pcm16.wav Float 48000 hold read 3 -> 00000000 ts=2992917 dur=1000000 len=38400 max=38424 bufs=1 sample=C buffer=A
+pcm16.wav Float 48000 hold read 4 -> 00000000 ts=3992917 dur=1000000 len=38400 max=38424 bufs=1 sample=D buffer=B
+pcm16.wav Float 48000 hold read 5 -> 00000000 ts=4992917 dur=6875 len=264 max=38424 bufs=1 sample=C buffer=C
+pcm16.wav Float 48000 hold read 6 -> 00000000 flags=0x2
+== End

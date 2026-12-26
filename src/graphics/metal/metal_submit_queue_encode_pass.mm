@@ -68,6 +68,12 @@ void MetalSubmitQueue::encode_begin_pass(const CsBeginPass& pass,
                 desc.colorAttachments[i].loadAction = MTLLoadActionClear;
                 desc.colorAttachments[i].clearColor =
                     MTLClearColorMake(c[0], c[1], c[2], c[3]);
+            } else if (((pass.color_load_discard_mask | pass.color_undefined) >> i) & 1u) {
+                // D3D12 DiscardResource reached it (plan_store_elision), or
+                // the pass begins with it undefined (Vulkan LOAD_OP_DONT_CARE):
+                // the tile need not load.
+                desc.colorAttachments[i].loadAction = MTLLoadActionDontCare;
+                m_loads_discarded.fetch_add(1, std::memory_order_relaxed);
             } else {
                 desc.colorAttachments[i].loadAction =
                     pass.preserve ? MTLLoadActionLoad : MTLLoadActionDontCare;
@@ -114,12 +120,22 @@ void MetalSubmitQueue::encode_begin_pass(const CsBeginPass& pass,
                 [desc setSamplePositions:positions count:samples];
             }
         }
-        if (pass.depth != nullptr) {
+        // A depth-free pass (plan_depth_free) leaves the depth-stencil view
+        // off: no draw of it reads or writes depth or stencil, so its memory
+        // keeps what it held, without a tile load and store.
+        const bool attach_depth = pass.depth != nullptr && !pass.depth_free;
+        if (attach_depth) {
             desc.depthAttachment.texture = (__bridge id<MTLTexture>)pass.depth;
             desc.depthAttachment.level = pass.depth_level;
             desc.depthAttachment.slice = pass.depth_slice;
+            const bool drop_depth = pass.depth_load_discard || pass.depth_undefined;
             desc.depthAttachment.loadAction =
-                pass.clear_depth ? MTLLoadActionClear : MTLLoadActionLoad;
+                pass.clear_depth ? MTLLoadActionClear
+                : drop_depth     ? MTLLoadActionDontCare
+                                 : MTLLoadActionLoad;
+            if (!pass.clear_depth && drop_depth) {
+                m_loads_discarded.fetch_add(1, std::memory_order_relaxed);
+            }
             desc.depthAttachment.storeAction = discard_depth
                 ? MTLStoreActionDontCare : MTLStoreActionStore;
             desc.depthAttachment.clearDepth = pass.depth_clear;
@@ -128,9 +144,14 @@ void MetalSubmitQueue::encode_begin_pass(const CsBeginPass& pass,
                     (__bridge id<MTLTexture>)pass.depth;
                 desc.stencilAttachment.level = pass.depth_level;
                 desc.stencilAttachment.slice = pass.depth_slice;
+                const bool drop_stencil = pass.stencil_load_discard || pass.stencil_undefined;
                 desc.stencilAttachment.loadAction =
                     pass.clear_stencil ? MTLLoadActionClear
+                    : drop_stencil     ? MTLLoadActionDontCare
                                        : MTLLoadActionLoad;
+                if (!pass.clear_stencil && drop_stencil) {
+                    m_loads_discarded.fetch_add(1, std::memory_order_relaxed);
+                }
                 desc.stencilAttachment.storeAction = discard_depth
                     ? MTLStoreActionDontCare : MTLStoreActionStore;
                 desc.stencilAttachment.clearStencil = pass.stencil_clear;
@@ -153,6 +174,11 @@ void MetalSubmitQueue::encode_begin_pass(const CsBeginPass& pass,
             }
         }
         m_recorder->begin_render_pass((__bridge void*)desc);
+        m_open_depth_free = pass.depth != nullptr && !attach_depth &&
+                            m_recorder->has_render_encoder();
+        if (m_open_depth_free) {
+            m_depth_free_encoders.fetch_add(1, std::memory_order_relaxed);
+        }
         if (!m_recorder->has_render_encoder()) {
             // Metal gave no encoder: every draw of this pass is dropped (and,
             // with pass-fold, the draws of passes folded into it). Visible
@@ -187,6 +213,7 @@ void MetalSubmitQueue::close_open_pass() {
     m_open_depth_dirty = false;
     m_open_stencil_dirty = false;
     m_open_color_dirty = false;
+    m_open_depth_free = false;
     m_open_begin = nullptr;
     m_open_attachment_root_count = 0;
     if (m_open_begin_owned) [[unlikely]] {
@@ -252,7 +279,8 @@ void MetalSubmitQueue::carry_live_passes() {
     }
 }
 
-bool MetalSubmitQueue::reopen_pass(u64 pass_id, const CsBeginPass* fallback) {
+bool MetalSubmitQueue::reopen_pass(u64 pass_id, const CsBeginPass* fallback,
+                                   bool attach_depth) {
     const CsBeginPass* source = fallback;
     for (const LivePass& live : m_live_passes) {
         if (live.pass_id == pass_id) {
@@ -266,11 +294,8 @@ bool MetalSubmitQueue::reopen_pass(u64 pass_id, const CsBeginPass* fallback) {
     // Copied before the open encoder is closed: @p fallback can be the
     // descriptor that encoder owns.
     auto again = std::make_unique<CsBeginPass>(*source);
-    again->preserve = true;
-    again->clear_color = false;
-    again->color_clear_mask = 0;
-    again->clear_depth = false;
-    again->clear_stencil = false;
+    again->loads_what_was_drawn();
+    if (attach_depth) again->depth_free = false;
     retain_begin(*again);
     close_open_pass();
     if (again->visibility_buffer != nullptr && !again->visibility_accumulate) {

@@ -1,0 +1,152 @@
+== x86
+-- layout
+get_initial ret=00000001 err=0000dead value=00000000
+get_null ret=00000000 err=000003e6
+styles_ltr top=00000100 child=00000000 owned=00000100 noinh=00100100 noinh_child=00000000
+set_rtl ret=00000001 err=0000dead
+get_after_rtl ret=00000001 err=0000dead value=00000001
+styles_rtl top=00400100 child=00400000 owned=00000100 noinh=00500100 noinh_child=00000000
+set_zero ret=00000001 err=0000dead
+get_after_zero ret=00000001 err=0000dead value=00000000
+set_two ret=00000001 err=0000dead
+get_after_two ret=00000001 err=0000dead value=00000002
+styles_two top=00000100 child=00000000 owned=00000100 noinh=00100100 noinh_child=00000000
+set_bitmap_bits ret=00000000 err=00000057
+get_after_bitmap_bits ret=00000001 err=0000dead value=00000002
+set_rtl_plus_bitmap ret=00000000 err=00000057
+get_after_rtl_plus_bitmap ret=00000001 err=0000dead value=00000002
+set_all ret=00000000 err=00000057
+get_after_all ret=00000001 err=0000dead value=00000002
+-- layout bit sweep
+bit0 ret=00000001 err=0000dead value=00000001
+bit1 ret=00000001 err=0000dead value=00000002
+bit2 ret=00000001 err=0000dead value=00000004
+bit3 ret=00000000 err=00000057 value=00000000
+bit4 ret=00000000 err=00000057 value=00000000
+bit5 ret=00000000 err=00000057 value=00000000
+bit6 ret=00000000 err=00000057 value=00000000
+bit7 ret=00000000 err=00000057 value=00000000
+bit8 ret=00000000 err=00000057 value=00000000
+bit9 ret=00000000 err=00000057 value=00000000
+bit10 ret=00000000 err=00000057 value=00000000
+bit11 ret=00000000 err=00000057 value=00000000
+bit12 ret=00000000 err=00000057 value=00000000
+bit13 ret=00000000 err=00000057 value=00000000
+bit14 ret=00000000 err=00000057 value=00000000
+bit15 ret=00000000 err=00000057 value=00000000
+bit16 ret=00000000 err=00000057 value=00000000
+bit17 ret=00000000 err=00000057 value=00000000
+bit18 ret=00000000 err=00000057 value=00000000
+bit19 ret=00000000 err=00000057 value=00000000
+bit20 ret=00000000 err=00000057 value=00000000
+bit21 ret=00000000 err=00000057 value=00000000
+bit22 ret=00000000 err=00000057 value=00000000
+bit23 ret=00000000 err=00000057 value=00000000
+bit24 ret=00000000 err=00000057 value=00000000
+bit25 ret=00000000 err=00000057 value=00000000
+bit26 ret=00000000 err=00000057 value=00000000
+bit27 ret=00000000 err=00000057 value=00000000
+bit28 ret=00000000 err=00000057 value=00000000
+bit29 ret=00000000 err=00000057 value=00000000
+bit30 ret=00000000 err=00000057 value=00000000
+bit31 ret=00000000 err=00000057 value=00000000
+set_one_two ret=00000001 err=0000dead
+get_after_one_two ret=00000001 err=0000dead value=00000003
+styles_after_two_only top=00400100 child=00400000 owned=00000100 noinh=00500100 noinh_child=00000000
+set_zero_end ret=00000001 err=0000dead
+get_end ret=00000001 err=0000dead value=00000000
+-- uoi W
+w_tpes_proc_false ret=00000001 err=0000dead
+w_tpes_proc_true ret=00000001 err=0000dead
+w_tpes_proc_two ret=00000001 err=0000dead
+w_tpes_proc_len0 ret=00000000 err=00000057
+w_tpes_proc_len3 ret=00000000 err=00000057
+w_tpes_proc_len8 ret=00000000 err=00000057
+w_tpes_desk ret=00000000 err=00000057
+w_tpes_null_handle ret=00000000 err=00000057
+w_tpes_other_handle ret=00000000 err=00000057
+w_flags_proc ret=00000000 err=00000001
+w_name_proc ret=c0000002 err=0000dead
+w_get_desk_before ret=00000001 err=0000dead inherit=00000000 reserved=00000000 flags=00000000
+w_get_sta_before ret=00000001 err=0000dead inherit=00000000 reserved=00000000 flags=00000001
+w_flags_desk_inherit_hook ret=00000001 err=0000dead
+w_get_desk_after ret=00000001 err=0000dead inherit=00000001 reserved=00000000 flags=00000001
+w_flags_desk_clear ret=00000001 err=0000dead
+w_get_desk_cleared ret=00000001 err=0000dead inherit=00000000 reserved=00000000 flags=00000000
+w_flags_desk_allbits ret=00000001 err=0000dead
+w_get_desk_allbits ret=00000001 err=0000dead inherit=00000000 reserved=00000000 flags=00000001
+w_flags_desk_clear2 ret=00000001 err=0000dead
+w_flags_desk_reserved ret=00000001 err=0000dead
+w_get_desk_reserved ret=00000001 err=0000dead inherit=00000000 reserved=00000000 flags=00000000
+w_flags_desk_inherit5 ret=00000001 err=0000dead
+w_get_desk_inherit5 ret=00000001 err=0000dead inherit=00000001 reserved=00000000 flags=00000000
+w_flags_desk_len11 ret=00000000 err=0000000d
+w_flags_desk_len16 ret=00000001 err=0000dead
+w_flags_desk_len0 ret=00000000 err=0000000d
+w_get_desk_end ret=00000001 err=0000dead inherit=00000000 reserved=00000000 flags=00000000
+w_flags_sta_inherit ret=00000001 err=0000dead
+w_get_sta_after ret=00000001 err=0000dead inherit=00000001 reserved=00000000 flags=00000001
+w_flags_sta_novisible ret=00000001 err=0000dead
+w_get_sta_novisible ret=00000001 err=0000dead inherit=00000000 reserved=00000000 flags=00000001
+w_flags_sta_restore ret=00000001 err=0000dead
+w_get_sta_restored ret=00000001 err=0000dead inherit=00000000 reserved=00000000 flags=00000001
+w_idx0_desk ret=c0000002 err=0000dead
+w_name_desk ret=c0000002 err=0000dead
+w_type_desk ret=c0000002 err=0000dead
+w_sid_desk ret=c0000002 err=0000dead
+w_heap_desk ret=c0000002 err=0000dead
+w_io_desk ret=c0000002 err=0000dead
+w_idx8_desk ret=c0000002 err=0000dead
+w_idx99_desk ret=c0000002 err=0000dead
+w_idxneg_desk ret=c0000002 err=0000dead
+w_flags_null_handle ret=00000000 err=0000dead
+w_flags_bad_handle ret=00000000 err=0000dead
+w_flags_event_handle ret=00000000 err=00000001
+-- uoi A
+a_tpes_proc_false ret=00000001 err=0000dead
+a_tpes_proc_true ret=00000001 err=0000dead
+a_tpes_proc_two ret=00000001 err=0000dead
+a_tpes_proc_len0 ret=00000000 err=00000057
+a_tpes_proc_len3 ret=00000000 err=00000057
+a_tpes_proc_len8 ret=00000000 err=00000057
+a_tpes_desk ret=00000000 err=00000057
+a_tpes_null_handle ret=00000000 err=00000057
+a_tpes_other_handle ret=00000000 err=00000057
+a_flags_proc ret=00000000 err=00000001
+a_name_proc ret=c0000002 err=0000dead
+a_get_desk_before ret=00000001 err=0000dead inherit=00000000 reserved=00000000 flags=00000000
+a_get_sta_before ret=00000001 err=0000dead inherit=00000000 reserved=00000000 flags=00000001
+a_flags_desk_inherit_hook ret=00000001 err=0000dead
+a_get_desk_after ret=00000001 err=0000dead inherit=00000001 reserved=00000000 flags=00000001
+a_flags_desk_clear ret=00000001 err=0000dead
+a_get_desk_cleared ret=00000001 err=0000dead inherit=00000000 reserved=00000000 flags=00000000
+a_flags_desk_allbits ret=00000001 err=0000dead
+a_get_desk_allbits ret=00000001 err=0000dead inherit=00000000 reserved=00000000 flags=00000001
+a_flags_desk_clear2 ret=00000001 err=0000dead
+a_flags_desk_reserved ret=00000001 err=0000dead
+a_get_desk_reserved ret=00000001 err=0000dead inherit=00000000 reserved=00000000 flags=00000000
+a_flags_desk_inherit5 ret=00000001 err=0000dead
+a_get_desk_inherit5 ret=00000001 err=0000dead inherit=00000001 reserved=00000000 flags=00000000
+a_flags_desk_len11 ret=00000000 err=0000000d
+a_flags_desk_len16 ret=00000001 err=0000dead
+a_flags_desk_len0 ret=00000000 err=0000000d
+a_get_desk_end ret=00000001 err=0000dead inherit=00000000 reserved=00000000 flags=00000000
+a_flags_sta_inherit ret=00000001 err=0000dead
+a_get_sta_after ret=00000001 err=0000dead inherit=00000001 reserved=00000000 flags=00000001
+a_flags_sta_novisible ret=00000001 err=0000dead
+a_get_sta_novisible ret=00000001 err=0000dead inherit=00000000 reserved=00000000 flags=00000001
+a_flags_sta_restore ret=00000001 err=0000dead
+a_get_sta_restored ret=00000001 err=0000dead inherit=00000000 reserved=00000000 flags=00000001
+a_idx0_desk ret=c0000002 err=0000dead
+a_name_desk ret=c0000002 err=0000dead
+a_type_desk ret=c0000002 err=0000dead
+a_sid_desk ret=c0000002 err=0000dead
+a_heap_desk ret=c0000002 err=0000dead
+a_io_desk ret=c0000002 err=0000dead
+a_idx8_desk ret=c0000002 err=0000dead
+a_idx99_desk ret=c0000002 err=0000dead
+a_idxneg_desk ret=c0000002 err=0000dead
+a_flags_null_handle ret=00000000 err=0000dead
+a_flags_bad_handle ret=00000000 err=0000dead
+a_flags_event_handle ret=00000000 err=00000001
+-- end

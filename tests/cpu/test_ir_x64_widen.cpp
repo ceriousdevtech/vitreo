@@ -145,7 +145,7 @@ TEST_F(IrEmit64Widen, SixtyFourBitDestinationsAndExtendedRegisters) {
     for (const u8 op : {u8{0xB6}, u8{0xB7}, u8{0xBE}, u8{0xBF}}) {
         for (const u8 src : {u8{0}, u8{1}, u8{3}, u8{8}, u8{12}, u8{15}}) {
             // REX.W + REX.B: 64-bit destination, extended source. Indices 4-7
-            // are deliberately absent — with REX they name SPL/BPL/SIL/DIL,
+            // are deliberately absent -- with REX they name SPL/BPL/SIL/DIL,
             // which this tranche declines rather than misread.
             const u8 rex = static_cast<u8>(0x48 | (src >= 8 ? 1 : 0));
             const u8 modrm = static_cast<u8>(0xC0 | (2 << 3) | (src & 7));  // dst=rdx

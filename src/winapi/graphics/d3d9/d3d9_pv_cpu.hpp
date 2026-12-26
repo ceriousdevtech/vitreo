@@ -23,13 +23,13 @@ namespace vitreo::winapi::d3d9_pv {
 // -----------------------------------------------------------------------------
 //
 // Learn: ProcessVertices applies the bound vertex shader, then viewport →
-// XYZRHW. Vitreo interprets a small SM2/SM3 float subset — mov/add/sub/mul/
+// XYZRHW. Vitreo interprets a small SM2/SM3 float subset -- mov/add/sub/mul/
 // mad/lrp/cmp/rcp/rsq/min/max/dp3/dp4/m4x4/m4x3/m3x4/m3x3/m3x2/pow/abs/frc/
 // nrm/sgn/slt/sge/exp/expp/log/logp/lit/dst/sincos/crs/mova/setp plus loop/
 // rep/endloop/endrep/break/breakc/breakp/ifc (aL driven like sm3_to_msl) and
 // call/callnz/label/ret (forward subroutines, nesting capped like Learn
 // vs_2_0/vs_3_0) on temps, constants (incl. c[aL+n] / c[a0+n]), and inputs
-// writing oPos / oD# / oT# — with source mods none/neg/bias/bx2/abs (+neg
+// writing oPos / oD# / oT# -- with source mods none/neg/bias/bx2/abs (+neg
 // variants). Predicated arithmetic uses the instruction-token bit and a
 // trailing predicate source, guarded like sm3_to_msl (`if (any(p))`).
 // Static/dynamic if/else/endif (b# / p0 component + optional NOT, defb)
@@ -54,11 +54,11 @@ enum PvRegType : u32 {
 /// typical vs_2_0/3_0 static loop limits.
 inline constexpr u32 PV_MAX_LOOP_COUNT = 255;
 inline constexpr u32 PV_MAX_LOOP_NESTING = 4;
-/// Learn: call nesting — vs_2_0 forbids nesting (depth 1); vs_3_0 allows 4.
+/// Learn: call nesting -- vs_2_0 forbids nesting (depth 1); vs_3_0 allows 4.
 inline constexpr u32 PV_MAX_CALL_DEPTH_VS2 = 1;
 inline constexpr u32 PV_MAX_CALL_DEPTH_VS3 = 4;
 
-// D3DSPSM_* — match sm3_to_msl SourceModifier.
+// D3DSPSM_* -- match sm3_to_msl SourceModifier.
 inline constexpr u32 PV_SRCMOD_NONE = 0;
 inline constexpr u32 PV_SRCMOD_NEG = 1;
 inline constexpr u32 PV_SRCMOD_BIAS = 2;
@@ -160,15 +160,15 @@ struct PvInstr {
 struct PvCpuPlan {
     bool ok{false};
     const char* rejection{"an unsupported ProcessVertices vertex shader"};
-    std::vector<graphics::Sm3InputElement> inputs;
-    std::map<u32, graphics::Sm3InputElement> output_decls;
-    std::array<std::array<float, 4>, graphics::SM3_MAX_FLOAT_CONSTANT_REGISTERS>
+    std::vector<::vitreo::graphics::Sm3InputElement> inputs;
+    std::map<u32, ::vitreo::graphics::Sm3InputElement> output_decls;
+    std::array<std::array<float, 4>, ::vitreo::graphics::SM3_MAX_FLOAT_CONSTANT_REGISTERS>
         def_const{};
-    std::array<bool, graphics::SM3_MAX_FLOAT_CONSTANT_REGISTERS> def_const_set{};
+    std::array<bool, ::vitreo::graphics::SM3_MAX_FLOAT_CONSTANT_REGISTERS> def_const_set{};
     std::array<std::array<i32, 4>, D3D9_MAX_SHADER_CONST_I> def_int{};
     std::array<bool, D3D9_MAX_SHADER_CONST_I> def_int_set{};
-    std::array<bool, graphics::SM3_MAX_BOOL_CONSTANT_REGISTERS> def_bool{};
-    std::array<bool, graphics::SM3_MAX_BOOL_CONSTANT_REGISTERS> def_bool_set{};
+    std::array<bool, ::vitreo::graphics::SM3_MAX_BOOL_CONSTANT_REGISTERS> def_bool{};
+    std::array<bool, ::vitreo::graphics::SM3_MAX_BOOL_CONSTANT_REGISTERS> def_bool_set{};
     std::vector<PvInstr> code;
     bool writes_opos{false};
     std::array<bool, PV_MAX_COLORS> writes_color{};

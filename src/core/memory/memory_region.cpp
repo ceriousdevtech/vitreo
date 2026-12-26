@@ -101,7 +101,7 @@ VResult<MemoryRegion> MemoryRegion::allocate(usize size, MemoryProtection prot) 
             ptr = p;
             break;
         }
-        // Do NOT munmap — that would destroy JIT code pages.
+        // Do NOT munmap -- that would destroy JIT code pages.
         // The leaked mapping is small and harmless.
         fprintf(stderr, "[mem] guest alloc %p-0x%lx overlaps JIT slab, leaking and retrying (attempt %d)\n",
                 p, end, attempt);

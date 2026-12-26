@@ -1,3 +1,5 @@
+# ws2_ovres_probe x64. Re-recorded 2026-11-20 on winoracle (Windows 10.0.26200, i9-12900KF):
+# every row before nev_recv_post is unchanged from the earlier recording.
 recv_post: rc=-1 err=997 got=0xcccc internal=0x103 sig=0
 gor_pending_nowait: ok=0 err=996 xfer=0xaaaa flags=0xbbbb internal=0x103 internalhigh=0
 gor_done: ok=1 le=0 xfer=0x5 flags=0x0 internal=0x0 internalhigh=5
@@ -101,4 +103,24 @@ close_tcp_recv_routine_sleepex:routine: err=10053 bytes=0 flags=0x0
  rc=192
 close_tcp_recv_routine_ov: internal=0xc0000241
 shutdown_rd_under_recv: wait=258 internal=0x103
+nev_recv_post: rc=-1 err=997
+nev_gor_wait_pending: ok=1 le=0 xfer=0x5 flags=0x0 internal=0x0 internalhigh=5 t=d200
+nev_recv_post_other_io: rc=-1 err=997
+nev_gor_wait_pending_other_io: ok=1 le=0 xfer=0x5 flags=0x0 internal=0x0 internalhigh=5 t=d600
+nev_gor_wait_pending_other_io_again: ok=1 le=0 xfer=0x5 flags=0x0 internal=0x0 internalhigh=5 t=imm
+nev_gor_wait_completed: ok=1 le=0 xfer=0x5 flags=0x0 internal=0x0 internalhigh=5 t=imm
+nev_recv_immediate: rc=0 got=0x3 internal=0x0 internalhigh=3
+nev_gor_wait_immediate: ok=1 le=0 xfer=0x3 flags=0x0 internal=0x0 internalhigh=3 t=imm
+zero_recv_empty: rc=-1 err=997 got=0xcccc internal=0x103 internalhigh=0 sig=0
+zero_recv_empty_wait300: wait=258
+zero_recv_data_arrived: wait=0
+zero_gor: ok=1 le=0 xfer=0x0 flags=0x0 internal=0x0 internalhigh=0
+zero_recv_left: bytes=5
+zero_recv_queued: rc=0 got=0x0 flags=0x0 internal=0x0 internalhigh=0 sig=1
+zero_gor_queued: ok=1 le=0 xfer=0x0 flags=0x0 internal=0x0 internalhigh=0
+zero_recv_queued_left: bytes=5
+zero_then_recv: n=5
+zero_recv_before_fin: rc=-1 err=997
+zero_recv_fin_wait: wait=0
+zero_gor_fin: ok=1 le=0 xfer=0x0 flags=0x0 internal=0x0 internalhigh=0
 done

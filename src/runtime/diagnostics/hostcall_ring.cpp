@@ -11,26 +11,28 @@
 /// matter what `static` says, which is how this goes wrong.
 
 #include "core/cpu/state/cpu_state.hpp"
+#include "vitreo/case_fold.hpp"
 #include "core/cpu/interpreter/interpreter.hpp"
 #include "core/cpu/decode/decoder.hpp"
 #include "core/cpu/jit/block_cache.hpp"
 #include "core/cpu/jit/jit_block.hpp"
 #include "winapi/core/thunk_registry.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/system/time.hpp"
 #include "winapi/media/winmm/winmm.hpp"
 #include "graphics/common/perf_diag.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "core/memory/mem_watch.hpp"
 #include "core/cpu/seh/seh32.hpp"
 #include "winapi/msvcrt/runtime/cxx_eh.hpp"
 #include <vitreo/diagnostics.hpp>
 #include "runtime/diagnostics/pc_trace.hpp"
+#include <algorithm>
 #include <atomic>
 #include <array>
 #include <cstdio>
@@ -48,6 +50,8 @@
 #include <mach/mach_time.h>
 #include <csignal>
 #include "runtime/diagnostics/hostcall_ring.hpp"
+#include "runtime/diagnostics/runtime_diagnostics_switches.hpp"
+#include "core/base/diag_switches.hpp"
 #include <vitreo/diagnostics.hpp>
 
 namespace vitreo::cli {
@@ -69,11 +73,12 @@ static bool hostcall_ring_marker_present() {
 bool hostcall_capture_enabled() {
     static const bool enabled =
         hostcall_ring_marker_present() ||
-        std::getenv("VITREO_HOSTCALL_RING") != nullptr ||
-        std::getenv("VITREO_HOSTCALL_HOT") != nullptr ||
-        std::getenv("VITREO_HOSTCALL_DETAIL") != nullptr ||
+        switches::runtime_diagnostics::hostcall_after_trust_module.is_set() ||
+        switches::runtime_diagnostics::hostcall_ring.is_set() ||
+        switches::diag::hostcall_hot.enabled() ||
+        switches::diag::hostcall_detail.enabled() ||
         std::getenv("VITREO_TRACE_BAD_CALLER") != nullptr ||
-        std::getenv("VITREO_TRACE_MODULE") != nullptr ||
+        switches::diag::trace_module.is_set() ||
         std::getenv("VITREO_TRACE_DURING_DLLMAIN") != nullptr;
     return enabled;
 }
@@ -85,7 +90,7 @@ bool hostcall_capture_enabled() {
 // Records every dispatched x86 thunk call so that when STATUS_ACCESS_VIOLATION
 // fires we can dump the last N hostcalls leading up to the crash. The actual
 // crash deref is usually the symptom of an upstream Win32 API returning the
-// wrong success/failure value — this ring is how we identify which API.
+// wrong success/failure value -- this ring is how we identify which API.
 //
 // Each entry captures:
 //   - seq, tid, api name
@@ -98,11 +103,11 @@ bool hostcall_capture_enabled() {
 //     guest pointers (so we can see strings/structs passed in)
 //
 // Filtering env vars:
-//   VITREO_HOSTCALL_RING       — capacity (default 1024)
-//   VITREO_HOSTCALL_DUMP_LIMIT — non-teardown tail length (default 80, max 65536)
-//   VITREO_TRACE_MODULE        — when set, only RECORD calls from this module
+//   VITREO_HOSTCALL_RING       -- capacity (default 1024)
+//   VITREO_HOSTCALL_DUMP_LIMIT -- non-teardown tail length (default 80, max 65536)
+//   VITREO_TRACE_MODULE        -- when set, only RECORD calls from this module
 //                                (case-insensitive substring on module name)
-//   VITREO_TRACE_DURING_DLLMAIN — when set to a module name, only record
+//   VITREO_TRACE_DURING_DLLMAIN -- when set to a module name, only record
 //                                hostcalls made while that module's DllMain
 //                                or TLS callback is on the guest stack.
 //
@@ -118,7 +123,7 @@ constexpr size_t HOSTCALL_MOD_LEN = 32;
 static size_t hostcall_ring_capacity() {
     static size_t cap = []() -> size_t {
         char marker_value[32] = {};
-        const char* e = std::getenv("VITREO_HOSTCALL_RING");
+        const char* e = switches::runtime_diagnostics::hostcall_ring.c_str();
         if (hostcall_ring_marker_present()) {
             if (FILE* f = std::fopen(kHostcallRingMarker, "r")) {
                 if (std::fgets(marker_value, sizeof(marker_value), f) &&
@@ -141,7 +146,7 @@ static size_t hostcall_ring_capacity() {
 // function-local static.
 //
 // ExitProcess only sets a flag; the main thread then unwinds out of main() and
-// the C++ runtime destroys static objects — but guest worker threads are still
+// the C++ runtime destroys static objects -- but guest worker threads are still
 // running and still recording hostcalls. A destroyed std::vector frees its
 // buffer, so the next `ring[i] = e` memmoves ~456 bytes into freed pages and
 // the process dies of SIGBUS in _platform_memmove during teardown. That was
@@ -163,7 +168,7 @@ static std::atomic<size_t> g_hostcall_idx{0};
 // the guest stack. Maintained by ModuleManager through the diagnostics gate.
 
 static const char* hostcall_trace_module() {
-    static const char* v = std::getenv("VITREO_TRACE_MODULE");
+    static const char* v = switches::diag::trace_module.c_str();
     return v;
 }
 static const char* hostcall_trace_during_dllmain() {
@@ -178,10 +183,7 @@ static bool icase_contains(const char* hay, const char* needle) {
     for (size_t i = 0; i + nl <= hl; ++i) {
         size_t j = 0;
         for (; j < nl; ++j) {
-            char a = hay[i + j], b = needle[j];
-            if (a >= 'A' && a <= 'Z') a = static_cast<char>(a + 32);
-            if (b >= 'A' && b <= 'Z') b = static_cast<char>(b + 32);
-            if (a != b) break;
+            if (ascii_lower(hay[i + j]) != ascii_lower(needle[j])) break;
         }
         if (j == nl) return true;
     }
@@ -230,8 +232,38 @@ bool hostcall_is_watched(const char* name) {
         "GetCurrentDirectoryA", "GetCurrentDirectoryW",
         "FindFirstFileA", "FindFirstFileW",
     };
-    for (const char* w : kWatch) {
-        if (std::strcmp(api, w) == 0) return true;
+    // /tmp/vitreo-hostcall-watch: more calls to keep in full, one name or
+    // name fragment per line ("dsound.dll!", "DSBuffer_Play"), matched
+    // anywhere in "dll!api". A line "-builtin" drops the list above, whose
+    // file I/O otherwise fills the 4096 slots before a late call is reached.
+    // A marker file rather than an environment variable for the same reason
+    // as the ring's own switch: a guest started by a store client does not
+    // reliably inherit the environment.
+    static bool builtin = true;
+    static const std::vector<std::string> extra = [] {
+        std::vector<std::string> names;
+        if (std::FILE* f = std::fopen("/tmp/vitreo-hostcall-watch", "r")) {
+            char line[256];
+            while (std::fgets(line, sizeof(line), f) != nullptr) {
+                std::string name(line);
+                while (!name.empty() && (name.back() == '\n' || name.back() == '\r' ||
+                                         name.back() == ' ')) {
+                    name.pop_back();
+                }
+                if (name == "-builtin") builtin = false;
+                else if (!name.empty()) names.push_back(std::move(name));
+            }
+            std::fclose(f);
+        }
+        return names;
+    }();
+    if (builtin) {
+        for (const char* w : kWatch) {
+            if (std::strcmp(api, w) == 0) return true;
+        }
+    }
+    for (const std::string& fragment : extra) {
+        if (std::strstr(name, fragment.c_str()) != nullptr) return true;
     }
     return false;
 }
@@ -239,10 +271,42 @@ bool hostcall_is_watched(const char* name) {
 
 void hostcall_record(const HostcallEntry& e) {
     if (!hostcall_should_record(e)) return;
+    // Opt-in metadata only. Reset the budget at each trust call and print a
+    // bounded sequence from the same caller module without buffer previews.
+    const char* module =
+        switches::runtime_diagnostics::hostcall_after_trust_module.c_str();
+    if (module) {
+        const char* trigger =
+            switches::runtime_diagnostics::hostcall_after_trigger.c_str();
+        static std::atomic<unsigned> remaining{0};
+        static std::atomic<u32> traced_tid{0};
+        if (icase_contains(e.caller_mod, module) &&
+            std::strstr(e.name, trigger ? trigger : "!WinVerifyTrust")) {
+            traced_tid.store(trigger ? e.tid : 0, std::memory_order_relaxed);
+            remaining.store(trigger ? 6000 : 1800, std::memory_order_relaxed);
+        }
+        const u32 tid = traced_tid.load(std::memory_order_relaxed);
+        const bool follow = tid ? e.tid == tid : icase_contains(e.caller_mod, module);
+        unsigned left = follow ? remaining.load(std::memory_order_relaxed) : 0;
+        while (left && !remaining.compare_exchange_weak(
+                           left, left - 1, std::memory_order_relaxed)) {}
+        if (left) {
+            std::fprintf(stderr, "[hostcall-after-trust] pid=%d tid=%u %s+%llx %s(%llx, %llx, %llx, %llx, %llx, %llx) ret=%llx gle=%u->%u\n",
+                         getpid(), e.tid, e.caller_mod,
+                         static_cast<unsigned long long>(e.caller_rva), e.name,
+                         static_cast<unsigned long long>(e.args[0]),
+                         static_cast<unsigned long long>(e.args[1]),
+                         static_cast<unsigned long long>(e.args[2]),
+                         static_cast<unsigned long long>(e.args[3]),
+                         static_cast<unsigned long long>(e.args[4]),
+                         static_cast<unsigned long long>(e.args[5]),
+                         static_cast<unsigned long long>(e.eax_out), e.gle_before, e.gle_after);
+        }
+    }
     auto& ring = hostcall_ring_storage();
+    std::lock_guard lock(g_lifetime_mu);
     size_t slot = g_hostcall_idx.fetch_add(1, std::memory_order_relaxed);
     ring[slot % ring.size()] = e;
-    std::lock_guard lock(g_lifetime_mu);
     auto [it, inserted] = g_lifetime_counts.emplace(e.name, 0);
     if (inserted) g_lifetime_order.push_back(e.name);
     ++it->second;
@@ -353,8 +417,8 @@ static void hostcall_dump_one(const HostcallEntry& e) {
 extern "C" void vitreo_hostcall_dump(const char* reason) {
     if (!hostcall_capture_enabled()) {
         // Dumps are requested from hot failure paths that can fire thousands
-        // of times in one run. The notice is worth printing — it names the
-        // knob that turns capture on — but only once per process; repeating
+        // of times in one run. The notice is worth printing -- it names the
+        // knob that turns capture on -- but only once per process; repeating
         // it per request adds nothing and buries every other log line.
         static std::atomic<bool> notice_printed{false};
         if (!notice_printed.exchange(true, std::memory_order_relaxed)) {
@@ -370,6 +434,28 @@ extern "C" void vitreo_hostcall_dump(const char* reason) {
     const size_t cap = ring.size();
     size_t total = g_hostcall_idx.load(std::memory_order_relaxed);
     size_t start = (total >= cap) ? (total - cap) : 0;
+
+    if (reason && std::strcmp(reason, "write-marker-metadata") == 0) {
+        std::lock_guard lock(g_lifetime_mu);
+        const size_t end = g_hostcall_idx.load(std::memory_order_relaxed);
+        const size_t begin = end >= cap ? end - cap : 0;
+        unsigned count = 0;
+        for (size_t i = end; i > begin && count < 200; --i) {
+            const auto& e = ring[(i - 1) % cap];
+            const auto* name = hostcall_api_leaf(e.name);
+            if (hostcall_is_teardown_noise(e.name) ||
+                std::strncmp(name, "__vitreo", 8) == 0 ||
+                std::strcmp(name, "WriteFile") == 0 ||
+                std::strcmp(name, "recv") == 0 ||
+                std::strcmp(name, "send") == 0) continue;
+            ++count;
+            std::fprintf(stderr, "[hostcall-write-marker] pid=%d tid=%u %s+%llx %s ret=%llx gle=%u->%u\n",
+                         getpid(), e.tid, e.caller_mod,
+                         static_cast<unsigned long long>(e.caller_rva), e.name,
+                         static_cast<unsigned long long>(e.eax_out), e.gle_before, e.gle_after);
+        }
+        return;
+    }
 
     std::fprintf(stderr,
         "[hostcall-ring] === unique APIs in last %zu (%s, recorded=%zu) ===\n",
@@ -418,12 +504,8 @@ extern "C" void vitreo_hostcall_dump(const char* reason) {
     // A quiet failure followed by a message loop may be older than the default
     // tail. Allow a bounded full-ring diagnostic without changing capture cost.
     static const size_t kInterestingCap = [] {
-        const char* value = std::getenv("VITREO_HOSTCALL_DUMP_LIMIT");
-        if (!value) return size_t{80};
-        char* end = nullptr;
-        const unsigned long parsed = std::strtoul(value, &end, 10);
-        if (end == value || *end != '\0' || parsed == 0) return size_t{80};
-        return static_cast<size_t>(std::min(parsed, 65536ul));
+        return static_cast<size_t>(std::min<u64>(
+            switches::runtime_diagnostics::hostcall_dump_limit.value(), 65536));
     }();
     std::vector<size_t> interesting;
     for (size_t i = start; i < total; ++i) {
@@ -445,7 +527,7 @@ extern "C" void vitreo_hostcall_dump(const char* reason) {
     // The same tail, restricted to the thread that asked for the dump. On a
     // process with dozens of busy threads the interleaved tail above can be
     // entirely other threads' waits, while the question is almost always
-    // "what was THIS thread doing" -- a runaway recursion, a fault, a hang.
+    // "what was this thread doing" -- a runaway recursion, a fault, a hang.
     constexpr size_t kThreadCap = 96;
     const u32 requesting_tid =
         winapi::ThreadManager::get_current_thread_id_static();
@@ -467,7 +549,7 @@ extern "C" void vitreo_hostcall_dump(const char* reason) {
 
 // Publish the dump to layers below this one. The CPU, the WinAPI thunks, and
 // IPC all notice conditions worth dumping, but none of them can link the CLI
-// that owns the ring — so they request a dump through the hook and this, the
+// that owns the ring -- so they request a dump through the hook and this, the
 // owning component, supplies it.
 //
 // Installed during static initialization, which is before any guest code can
@@ -488,11 +570,11 @@ void hostcall_dump(const char* reason) {
 // Captures ESP, return address, first 8 stack args, register inputs,
 // the api name, the caller module/RVA, and best-effort byte previews of
 // the first two arg pointers (only when they look like readable guest
-// pointers). Output buffer preview is taken AFTER the call, separately.
+// pointers). Output buffer preview is taken after the call, separately.
 // The ring records every hostcall on every guest thread, so anything it does
 // per call is paid by the whole runtime. Each guest-memory access below takes
 // GuestMemory's m_regions_mutex, and libc++'s std::shared_mutex serializes even
-// readers on an internal mutex — so the stack-argument reads and pointer
+// readers on an internal mutex -- so the stack-argument reads and pointer
 // previews turn into cross-thread contention. Sampling a launcher client showed
 // five worker threads each spending roughly two thirds of their time inside
 // this function waiting on lock_shared().
@@ -505,7 +587,7 @@ void hostcall_dump(const char* reason) {
 // VITREO_HOSTCALL_DETAIL_API limits extra reads to comma-separated API leaves.
 // A focused error-buffer capture must not serialize unrelated worker calls.
 static bool hostcall_detail_enabled() {
-    static const bool on = std::getenv("VITREO_HOSTCALL_DETAIL") != nullptr;
+    static const bool on = switches::diag::hostcall_detail.enabled();
     return on;
 }
 
@@ -513,7 +595,6 @@ bool hostcall_detail_matches(std::string_view name, std::string_view selector) {
     if (selector.empty()) return true;
     const auto bang = name.rfind('!');
     if (bang != std::string_view::npos) name.remove_prefix(bang + 1);
-    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c; };
     while (!selector.empty()) {
         const auto comma = selector.find(',');
         auto token = selector.substr(0, comma);
@@ -523,7 +604,7 @@ bool hostcall_detail_matches(std::string_view name, std::string_view selector) {
             token = token.substr(0, token.find_last_not_of(" \t\r\n") + 1);
             if (token.size() == name.size() &&
                 std::equal(token.begin(), token.end(), name.begin(),
-                           [&](char a, char b) { return lower(a) == lower(b); })) return true;
+                           [](char a, char b) { return ascii_lower(a) == ascii_lower(b); })) return true;
         }
         if (comma == std::string_view::npos) break;
         selector.remove_prefix(comma + 1);
@@ -554,7 +635,8 @@ void hostcall_capture_completion_outputs(HostcallEntry& e, GuestMemory& memory) 
 
 static bool hostcall_detail_for(const char* name) {
     if (!hostcall_detail_enabled()) return false;
-    static const char* selected = std::getenv("VITREO_HOSTCALL_DETAIL_API");
+    const char* selected =
+        switches::runtime_diagnostics::hostcall_detail_api.c_str();
     return hostcall_detail_matches(name, selected ? selected : "");
 }
 
@@ -647,7 +729,43 @@ void hostcall_fill_pre(HostcallEntry& e,
     }
 }
 
-// Capture an output-buffer snapshot AFTER the call. Argument zero remains the
+void hostcall_fill_native_service(HostcallEntry& e,
+                                  const cpu::CpuState& cpu,
+                                  GuestMemory& memory,
+                                  std::string_view name,
+                                  u64 return_rip,
+                                  const u64* args,
+                                  size_t arg_count) {
+    e.seq = g_hostcall_seq.fetch_add(1, std::memory_order_relaxed);
+    e.tid = winapi::ThreadManager::get_current_thread_id_static();
+    e.is_64bit = cpu.is_64bit() ? 1 : 0;
+    e.caller_rip = return_rip;
+    e.ret_addr = return_rip;
+    e.esp_before = cpu.sp();
+    e.eax_in = cpu.gpr.rax;
+    e.ecx_in = cpu.gpr.rcx;
+    e.edx_in = cpu.gpr.rdx;
+    e.ebx_in = cpu.gpr.rbx;
+    e.gle_before = winapi::get_last_error();
+    std::snprintf(e.name, sizeof(e.name), "syscall:%.*s",
+                  static_cast<int>(name.size()), name.data());
+    const size_t count = std::min(arg_count, size_t{HOSTCALL_ARG_COUNT});
+    for (size_t i = 0; i < count; ++i) e.args[i] = args[i];
+    if (!hostcall_detail_for(e.name)) return;
+    for (int a = 0; a < 2; ++a) {
+        const u64 ptr = e.args[a];
+        if (ptr < 0x10000 || ptr > 0x0000800000000000ull) continue;
+        if (!e.is_64bit && ptr >= 0xFFFF0000ull) continue;
+        auto probe = memory.probe_access(static_cast<GuestAddr>(ptr),
+                                          HOSTCALL_PREVIEW_BYTES);
+        if (probe.host_ptr && probe.readable) {
+            std::memcpy(e.arg_preview[a], probe.host_ptr, HOSTCALL_PREVIEW_BYTES);
+            e.arg_preview_len[a] = HOSTCALL_PREVIEW_BYTES;
+        }
+    }
+}
+
+// Capture an output-buffer snapshot after the call. Argument zero remains the
 // default because that is the canonical "out" location for the locale/CRT
 // APIs this diagnostic originally targeted. VITREO_HOSTCALL_OUT_ARG selects a
 // different zero-based argument when diagnosing APIs such as ReadFile, whose
@@ -661,13 +779,9 @@ void hostcall_fill_post(HostcallEntry& e,
     if (std::strcmp(hostcall_api_leaf(e.name), "GetQueuedCompletionStatus") == 0)
         hostcall_capture_completion_outputs(e, memory);
     static const size_t out_arg = []() -> size_t {
-        const char* value = std::getenv("VITREO_HOSTCALL_OUT_ARG");
-        if (!value) return 0;
-        char* end = nullptr;
-        const unsigned long parsed = std::strtoul(value, &end, 10);
-        return end != value && *end == '\0' && parsed < HOSTCALL_ARG_COUNT
-                   ? static_cast<size_t>(parsed)
-                   : 0;
+        const u64 parsed =
+            switches::runtime_diagnostics::hostcall_out_arg.value();
+        return parsed < HOSTCALL_ARG_COUNT ? static_cast<size_t>(parsed) : 0;
     }();
     u64 ptr = e.args[out_arg];
     bool ok = ptr >= 0x10000 && ptr <= 0x0000800000000000ull

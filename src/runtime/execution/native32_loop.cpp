@@ -3,12 +3,14 @@
 /// @file native32_loop.cpp
 /// @brief Native 32-bit guest run loop. See native32_loop.hpp.
 
+#include "runtime/execution/stack_guard_growth.hpp"
 #include "runtime/execution/native32_loop.hpp"
 #include "runtime/execution/guest_run_loop.hpp"
 #include "graphics/common/autorelease_scope.hpp"
 #include "core/cpu/x64/cpuid_intercept.hpp"
 
 #include "runtime/execution/exception_dispatch32.hpp"
+#include "runtime/execution/seh_dispatch32.hpp"
 #include "runtime/diagnostics/hostcall_ring.hpp"
 #include "runtime/diagnostics/callstream.hpp"
 #include "core/memory/write_watch_signal.hpp"
@@ -21,13 +23,15 @@
 #include "core/cpu/seh/seh32.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "core/memory/write_watch_traps.hpp"
+#include "core/base/runtime_shared_switches.hpp"
+#include "runtime/execution/runtime_execution_switches.hpp"
 #include "winapi/core/thunk_registry.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/msvcrt/guest_accel.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/msvcrt/runtime/cxx_eh.hpp"
 #include "core/math/host_fenv.hpp"
 #include <vitreo/diagnostics.hpp>
@@ -37,6 +41,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <sys/mman.h>
 #include <unordered_map>
 #include <algorithm>
@@ -114,7 +119,7 @@ void fx_from_guest(cpu::CpuState& cpu, Compat32Executor& exec) {
 // nothing for it and there was no way to tell guest execution apart from
 // Vitreo's own cost. That distinction is the whole reason to run on Intel:
 // native32 executes the guest's instructions on the CPU with no translation, so
-// whatever the guest is NOT spending its time in is the API/runtime layer.
+// whatever the guest is not spending its time in is the API/runtime layer.
 //
 // Three buckets, measured where the loop already changes mode:
 //   guest   -- inside compatibility mode, i.e. real x86 running at hardware speed
@@ -135,7 +140,7 @@ struct Native32Profile {
     static Native32Profile& current() {
         static thread_local Native32Profile p = [] {
             Native32Profile v;
-            v.enabled = std::getenv("VITREO_NATIVE32_PROFILE") != nullptr;
+            v.enabled = switches::runtime_execution::native32_profile.read_now();
             v.start = v.last_dump = Clock::now();
             return v;
         }();
@@ -278,7 +283,7 @@ void dispatch_thunk(cpu::CpuState& cpu,
         cli::hostcall_fill_pre(hc, cpu, memory, thunk_registry, nullptr);
     }
 
-    // Whole-program call stream: capture the arguments BEFORE the handler
+    // Whole-program call stream: capture the arguments before the handler
     // runs (it may overwrite the stack it was passed) and pair them with the
     // result afterwards. Generic -- the thunk address alone yields the name
     // and the argument size, so every export is covered without a schema.
@@ -325,6 +330,8 @@ void dispatch_thunk(cpu::CpuState& cpu,
         (void)memory.write_u32(fs_base + 0x34, winapi::get_last_error());
     }
 
+    if (settle_callback_level_exit(cpu)) cpu.thunk_control_transfer = true;
+
     if (cpu.pending_unwind.active || cpu.thunk_control_transfer) {
         cpu.thunk_control_transfer = false;
         return;
@@ -341,9 +348,9 @@ void dispatch_thunk(cpu::CpuState& cpu,
     (void)finish_thunk_ret(cpu, memory, thunk_registry, dispatched);
 }
 
-/// Walk the 32-bit SEH chain for a pending_raise. Returns true if a handler
-/// resumed the guest (caller should re-enter native execution).
-bool dispatch_pending_raise32(cpu::CpuState& cpu,
+/// Walk the 32-bit SEH chain for a pending_raise. Handled: a handler resumed
+/// the guest (re-enter native execution).
+Seh32DispatchResult dispatch_pending_raise32(cpu::CpuState& cpu,
                               GuestMemory& memory,
                               winapi::ThunkRegistry& thunk_registry,
                               winapi::ProcessManager& process_mgr) {
@@ -359,6 +366,15 @@ bool dispatch_pending_raise32(cpu::CpuState& cpu,
         }
     }
 
+    const u32 raise_record = cpu.pending_raise.record;
+    if (cpu.pending_raise.address != 0) cpu.rip = cpu.pending_raise.address;
+    // A guard page of this thread's stack grows it silently
+    // (stack_guard_growth.hpp): resume at the faulting instruction.
+    if (from_helper && vitreo::runtime::absorb_guard_page_fault(cpu, memory)) {
+        Seh32DispatchResult resumed{};
+        resumed.outcome = Seh32DispatchOutcome::Handled;
+        return resumed;
+    }
     const u32 raise_code = cpu.pending_raise.code;
     const u32 raise_flags = cpu.pending_raise.flags;
     u32 raise_nargs = cpu.pending_raise.num_args;
@@ -368,117 +384,54 @@ bool dispatch_pending_raise32(cpu::CpuState& cpu,
         raise_args[i] = static_cast<u32>(cpu.pending_raise.args[i]);
     }
     cpu.pending_raise.clear();
-    // A #BP trap leaves EIP past the instruction; Windows reports the
-    // breakpoint address (end - 1) as ExceptionAddress and as the handlers'
-    // EIP, with one parameter, 0 (int3_record_probe.x86.expected).
-    if (from_helper && raise_code == cpu::STATUS_BREAKPOINT &&
-        raise_exception_addr > 0) {
-        --raise_exception_addr;
-        cpu.rip = raise_exception_addr;
-        if (raise_nargs == 0) {
-            raise_nargs = 1;
-            raise_args[0] = 0;
-        }
-    }
+    adjust_seh32_helper_breakpoint(cpu, from_helper, raise_code,
+                                   raise_exception_addr, raise_nargs,
+                                   raise_args);
 
     // First-chance VEH, before the fs:[0] walk and independent of it.
     if (invoke_vectored_handlers_32(cpu, memory, thunk_registry, process_mgr,
                                     raise_code, raise_flags, raise_nargs,
-                                    raise_args, raise_exception_addr)) {
-        return true;
+                                    raise_args, raise_exception_addr,
+                                    raise_record)) {
+        return {Seh32DispatchOutcome::Handled, raise_code, 0, {}};
     }
-
-    auto chain_head = cpu::read_seh_chain_head(memory, cpu);
-    if (chain_head.is_err() || chain_head.value() == 0xFFFFFFFFu ||
-        chain_head.value() == 0) {
-        return false;
-    }
-
-    const u32 orig_esp = static_cast<u32>(cpu.gpr.rsp);
-    u32 scratch_esp = orig_esp - (cpu::CTX32_SIZE + cpu::EREC32_SIZE + 16);
-    scratch_esp &= ~0xFu;
-    const u32 ctx_addr = scratch_esp;
-    const u32 erec_addr = scratch_esp + cpu::CTX32_SIZE;
-    const u32 disp_ctx_addr = erec_addr + cpu::EREC32_SIZE;
 
     (void)winapi::resolve_cxx_rethrow_32(memory, raise_code, raise_nargs,
                                          raise_args);
-    cpu::write_exception_record_32(memory, erec_addr, raise_code, raise_flags,
-                                   raise_exception_addr, raise_nargs,
-                                   raise_args);
-    cpu::write_context_32(memory, ctx_addr, cpu);
-    (void)memory.write_u32(disp_ctx_addr, 0);
-
-    u32 frame_addr = chain_head.value();
-    u32 depth = 0;
-    while (frame_addr != 0xFFFFFFFFu && frame_addr != 0 && depth < 256) {
-        if (!cpu::seh32_registration_dispatchable(memory, cpu, frame_addr)) {
-            break;
-        }
-        auto handler_info = cpu::read_seh_handler(memory, frame_addr);
-        if (handler_info.is_err()) break;
-        auto info = handler_info.value();
-        if (!seh_handler_looks_valid(memory, info.handler_addr)) {
-            frame_addr = info.next_frame;
-            ++depth;
-            continue;
-        }
-
-        if (raise_code == 0xE06D7363u) {
-            u32 fi = cxx_ehhandler_uses_host_personality(
-                                memory, thunk_registry, info.handler_addr)
-                                ? detect_cxx_ehhandler_funcinfo(memory, info.handler_addr)
-                                : 0;
-            if (fi != 0) {
-                auto r = winapi::dispatch_cxx_exception_32(
-                    memory, fi, info.frame_addr, erec_addr, ctx_addr);
-                if (r.match) {
-                    if (enter_cxx_catch_32(cpu, memory, thunk_registry,
-                                           process_mgr, r, info.frame_addr,
-                                           ctx_addr, erec_addr, "native32")) {
-                        return true;
-                    }
-                    break;
-                }
-                frame_addr = info.next_frame;
-                ++depth;
-                continue;
-            }
-        }
-
-        auto disposition = invoke_seh32_frame_handler(
-            cpu, memory, thunk_registry, process_mgr,
-            info.handler_addr, info.frame_addr,
-            erec_addr, ctx_addr, disp_ctx_addr, scratch_esp);
-
-        if (process_mgr.has_exited()) return true;
-        if (apply_pending_unwind_32(cpu, memory, ctx_addr, "native32")) {
-            return true;
-        }
-        if (disposition.disposition == cpu::ExceptionContinueExecution) {
-            // A nonreturning handler already restored its continuation.
-            if (!disposition.transferred) {
-                (void)cli::resume_from_context_32(cpu, memory, thunk_registry,
-                                                  process_mgr, erec_addr, ctx_addr,
-                                                  scratch_esp);
-            }
-            return true;
-        }
-        frame_addr = info.next_frame;
-        ++depth;
-    }
-
-    if (invoke_unhandled_exception_filter_32(
-            cpu, memory, thunk_registry, process_mgr,
-            erec_addr, ctx_addr, scratch_esp)) {
-        return true;
-    }
-    return false;
+    Seh32ChainWalkOptions walk_options;
+    walk_options.site = "native32";
+    return dispatch_seh32_exception(
+               cpu, memory, thunk_registry, process_mgr,
+               {raise_code, raise_flags, raise_exception_addr, raise_nargs,
+                raise_args, raise_record},
+               walk_options);
 }
 
 enum class NativeStop : u8 {
-    Sentinel, Abandoned, ProcessExit, Unhandled, SetupFailed
+    Sentinel, Abandoned, ProcessExit, Unhandled, SetupFailed,
+    /// The callback level is being left (callback_level_being_left).
+    Left,
 };
+
+/// What run_until does after dispatching an exception: nullopt goes on.
+std::optional<NativeStop> after_raise32(const Seh32DispatchResult& dispatch,
+                                        Native32CallbackLevel* callback) {
+    switch (dispatch.outcome) {
+    case Seh32DispatchOutcome::Handled:
+        return std::nullopt;
+    case Seh32DispatchOutcome::Swallowed:
+        leave_callback_levels_swallowed(dispatch.boundary_level);
+        return NativeStop::Left;
+    case Seh32DispatchOutcome::Unhandled:
+    case Seh32DispatchOutcome::NoRecord:
+        break;
+    }
+    if (callback != nullptr) {
+        callback->unhandled = true;
+        callback->unhandled_code = dispatch.code;
+    }
+    return NativeStop::Unhandled;
+}
 
 NativeStop run_until(cpu::CpuState& cpu,
                      GuestMemory& memory,
@@ -489,7 +442,8 @@ NativeStop run_until(cpu::CpuState& cpu,
                      u32 seh_abandon_esp_min,
                      u64 func_addr,
                      EventPumpCallback event_pump,
-                     u64* thunks_dispatched) {
+                     u64* thunks_dispatched,
+                     Native32CallbackLevel* callback) {
     auto got = Compat32Executor::for_current_thread();
     if (got.is_err()) {
         std::fprintf(stderr, "[native32] no trampoline for this thread\n");
@@ -520,6 +474,16 @@ NativeStop run_until(cpu::CpuState& cpu,
         }
         if (process_mgr.has_exited()) return NativeStop::ProcessExit;
         if (cpu.rip == sentinel) return NativeStop::Sentinel;
+        if (callback != nullptr) {
+            if (callback_level_being_left(callback->level)) {
+                return NativeStop::Left;
+            }
+            if (seh_abandon_ctx_addr == 0 &&
+                leave_if_resumed_in_caller32(memory, cpu, callback->level,
+                                             callback->frame_top)) {
+                return NativeStop::Left;
+            }
+        }
 
         if (seh_abandon_ctx_addr != 0 && seh_abandon_esp_min != 0 &&
             cpu.sp() > seh_abandon_esp_min &&
@@ -600,9 +564,11 @@ NativeStop run_until(cpu::CpuState& cpu,
                 site.ns += d;
             }
             if (cpu.pending_raise.active) {
-                if (!dispatch_pending_raise32(cpu, memory, thunk_registry,
-                                              process_mgr)) {
-                    return NativeStop::Unhandled;
+                if (const auto stop = after_raise32(
+                        dispatch_pending_raise32(cpu, memory, thunk_registry,
+                                                 process_mgr),
+                        callback)) {
+                    return *stop;
                 }
             }
             if (event_pump && (++pumps & 0x3FFu) == 0) {
@@ -631,9 +597,11 @@ NativeStop run_until(cpu::CpuState& cpu,
             cpu.pending_raise.num_args = 2;
             cpu.pending_raise.args[0] = exec->last_fault_write();
             cpu.pending_raise.args[1] = exec->last_fault_address();
-            if (!dispatch_pending_raise32(cpu, memory, thunk_registry,
-                                          process_mgr)) {
-                return NativeStop::Unhandled;
+            if (const auto stop = after_raise32(
+                    dispatch_pending_raise32(cpu, memory, thunk_registry,
+                                             process_mgr),
+                    callback)) {
+                return *stop;
             }
             continue;
         }
@@ -643,7 +611,7 @@ NativeStop run_until(cpu::CpuState& cpu,
 } // namespace
 
 bool native32_wanted() noexcept {
-    return environment_flag_enabled("VITREO_NO_NATIVE32", false) == false;
+    return switches::runtime_shared::no_native32.read_now() == false;
 }
 
 bool native32_is_prepared() noexcept { return g_prepared; }
@@ -661,7 +629,7 @@ VoidResult native32_prepare(GuestMemory& memory,
     // The conservative superset this replaces was not a safe fallback -- with
     // WRITE_WATCH_FLAG_RESET it never shrinks, so Boehm's
     // `do { ... } while (count == capacity)` drain loop never terminates.
-    if (environment_flag_enabled("VITREO_WRITE_WATCH_TRAPS", true)) {
+    if (switches::runtime_execution::write_watch_traps.read_now()) {
         write_watch::enable_hardware_traps(
             reinterpret_cast<uintptr_t>(memory.linear_host(0)));
         memory::install_write_watch_signal_handler();
@@ -726,7 +694,7 @@ VoidResult native32_prepare(GuestMemory& memory,
     }
 
     // The accelerators are installed once in run.cpp for both execution paths,
-    // but native32's stub emission above rewrites EVERY slot -- including the
+    // but native32's stub emission above rewrites every slot -- including the
     // patched ones -- so they have to be re-applied here. install_* is
     // idempotent by design; the second call is the one that sticks on this path.
     (void)winapi::install_guest_crt_accelerators(memory, thunk_registry);
@@ -749,7 +717,7 @@ RunResult run_native32_loop(cpu::CpuState& cpu,
     u64 thunks = 0;
     const NativeStop stop = run_until(
         cpu, memory, thunk_registry, process_mgr, sentinel,
-        0, 0, 0, event_pump, &thunks);
+        0, 0, 0, event_pump, &thunks, nullptr);
     result.instructions_executed = thunks;
 
     if (process_mgr.has_exited()) {
@@ -780,12 +748,13 @@ bool native32_run_until_sentinel(cpu::CpuState& cpu,
                                  u32 seh_abandon_esp_min,
                                  u64 func_addr,
                                  u64* result_eax,
-                                 bool* completed_normally) {
+                                 bool* completed_normally,
+                                 Native32CallbackLevel& callback) {
     if (!native32_is_prepared()) return false;
     const NativeStop stop = run_until(
         cpu, memory, thunk_registry, process_mgr, sentinel,
         seh_abandon_ctx_addr, seh_abandon_esp_min, func_addr,
-        nullptr, nullptr);
+        nullptr, nullptr, &callback);
     if (stop == NativeStop::SetupFailed) {
         static thread_local bool logged = false;
         if (!logged) {
@@ -797,8 +766,10 @@ bool native32_run_until_sentinel(cpu::CpuState& cpu,
         return false;
     }
     if (result_eax) {
-        *result_eax = (stop == NativeStop::Abandoned)
+        *result_eax = stop == NativeStop::Abandoned
                           ? cpu::ExceptionContinueExecution
+                      : stop == NativeStop::Left || stop == NativeStop::Unhandled
+                          ? 0u
                           : cpu.gpr.get32(0);
     }
     if (completed_normally) {

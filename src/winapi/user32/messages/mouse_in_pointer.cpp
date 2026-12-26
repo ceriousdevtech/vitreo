@@ -1,6 +1,6 @@
 #include "winapi/user32/messages/mouse_in_pointer.hpp"
 
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <atomic>
 #include <cmath>

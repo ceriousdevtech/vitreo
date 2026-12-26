@@ -307,7 +307,7 @@ bool Translator::destination_name(const Parameter& p, std::string& out) {
                            : "out.color" + std::to_string(p.index);
         return true;
     case REG_DEPTHOUT:
-        // Learn: oDepth — scalar pixel depth output (ps_2_x / ps_3_0).
+        // Learn: oDepth -- scalar pixel depth output (ps_2_x / ps_3_0).
         if (m_result.stage != ShaderStage::Fragment) {
             return fail("oDepth outside a pixel shader");
         }
@@ -348,7 +348,7 @@ bool Translator::assign(const Parameter& dst, const std::string& expression) {
                  std::to_string(std::ldexp(1.0f, shift)) + ")";
     }
     // a0 is an integer address register, and every legal way to write it
-    // converts float to int by rounding to nearest — `mov a0, …` (vs_1_1
+    // converts float to int by rounding to nearest -- `mov a0, …` (vs_1_1
     // only) and `mova` (vs_2_0+) alike. Truncating instead reads the
     // neighbouring constant whenever the source lands an ulp below an
     // integer, which is exactly where D3DCOLOR-normalised blend indices
@@ -356,7 +356,7 @@ bool Translator::assign(const Parameter& dst, const std::string& expression) {
     if (dst.type == REG_ADDR && m_result.stage == ShaderStage::Vertex) {
         // Learn (mova - vs): vs_2_x+ a0 is a component vector and any write
         // mask is legal (`mova a0.xz, r0`). The source expression is already
-        // swizzled to that width, so the integer constructor must match —
+        // swizzled to that width, so the integer constructor must match --
         // `int4(round(float3))` is invalid MSL and Metal rejects the shader.
         const u32 components = mask_component_count(dst.write_mask);
         const std::string as_int =

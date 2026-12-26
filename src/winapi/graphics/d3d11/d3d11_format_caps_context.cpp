@@ -19,7 +19,7 @@
 #include "graphics/contracts/format_converter.hpp"
 #include "core/memory/guest_memory.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 d3d11::FormatCapsContext D3D11Manager::format_caps_context(
     u32 feature_level) const {
@@ -36,7 +36,7 @@ d3d11::FormatCapsContext D3D11Manager::format_caps_context(
             m_backend.supports_float32_multisample_resolve();
         for (usize i = 1; i < base.shared_storage.size(); ++i) {
             base.shared_storage[i] = m_backend.supports_shared_texture(
-                static_cast<graphics::PixelFormat>(i));
+                static_cast<::vitreo::graphics::PixelFormat>(i));
         }
         base.extended_sharing = m_backend.supports_extended_sharing();
         base.logic_ops = m_backend.supports_framebuffer_fetch();
@@ -53,7 +53,7 @@ d3d11::FormatCapsContext D3D11Manager::format_caps_context(
                  d3d11::FORMAT_SUPPORT2_TILED) == 0) {
                 continue;
             }
-            const graphics::PixelFormat storage =
+            const ::vitreo::graphics::PixelFormat storage =
                 d3d11::texture_storage_format(format);
             for (const u32 samples : {1u, 4u}) {
                 u32 want_w = 0;
@@ -77,6 +77,7 @@ d3d11::FormatCapsContext D3D11Manager::format_caps_context(
     });
     d3d11::FormatCapsContext context = *m_format_caps_base;
     context.feature_level = feature_level;
+    context.media_decoder = m_media_decoder_caps.load();
     return context;
 }
 
@@ -112,4 +113,4 @@ u32 D3D11Manager::multisample_quality_levels(u32 dxgi_format,
     return levels;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d11

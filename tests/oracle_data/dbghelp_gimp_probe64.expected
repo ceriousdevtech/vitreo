@@ -1,0 +1,191 @@
+ptr=8
+ImagehlpApiVersion -> 4.0.5.0
+ImagehlpApiVersionEx -> 4.0.5.0 same=0
+ImagehlpApiVersionEx(3.1.2) -> 3.1.2.7
+ExtensionApiVersion -> 10.0.6.0
+WinDbgExtensionDllInit gle=2748
+ SymSetParentWindow -> 1 gle=2748
+ SymSetParentWindow -> 1 gle=2748
+SymMatchString [kernel32] [KERNEL*] case=0 -> 1 gle=2748
+SymMatchString [kernel32] [KERNEL*] case=1 -> 0 gle=2748
+SymMatchString [kernel32] [k?rnel32] case=0 -> 1 gle=2748
+SymMatchString [kernel32] [k?rnel32] case=1 -> 1 gle=2748
+SymMatchString [abc] [a*c] case=0 -> 1 gle=2748
+SymMatchString [abc] [a*c] case=1 -> 1 gle=2748
+SymMatchString [abc] [*] case=0 -> 1 gle=2748
+SymMatchString [abc] [*] case=1 -> 1 gle=2748
+SymMatchString [abc] [] case=0 -> 0 gle=2748
+SymMatchString [abc] [] case=1 -> 0 gle=2748
+SymMatchString [] [*] case=0 -> 1 gle=2748
+SymMatchString [] [*] case=1 -> 1 gle=2748
+SymMatchString [a.b] [a#b] case=0 -> 0 gle=2748
+SymMatchString [a.b] [a#b] case=1 -> 0 gle=2748
+SymMatchString [abc] [ab] case=0 -> 0 gle=2748
+SymMatchString [abc] [ab] case=1 -> 0 gle=2748
+SymMatchString [ab] [abc] case=0 -> 0 gle=2748
+SymMatchString [ab] [abc] case=1 -> 0 gle=2748
+SymMatchString [a!b] [a!*] case=0 -> 1 gle=2748
+SymMatchString [a!b] [a!*] case=1 -> 1 gle=2748
+SymMatchString [x] [[x]] case=0 -> 1 gle=2748
+SymMatchString [x] [[x]] case=1 -> 1 gle=2748
+SymMatchFileName [C:\a\b\c.dll] [c.dll] -> 1 gle=2748 fstop=6 mstop=-1
+SymMatchFileNameW -> 1 fstop=6 mstop=-1
+SymMatchFileName [C:\a\b\c.dll] [b\c.dll] -> 1 gle=2748 fstop=4 mstop=-1
+SymMatchFileNameW -> 1 fstop=4 mstop=-1
+SymMatchFileName [C:\a\b\c.dll] [C.DLL] -> 1 gle=2748 fstop=6 mstop=-1
+SymMatchFileNameW -> 1 fstop=6 mstop=-1
+SymMatchFileName [C:\a\b\c.dll] [x\c.dll] -> 0 gle=2748 fstop=5 mstop=0
+SymMatchFileNameW -> 0 fstop=5 mstop=0
+SymMatchFileName [c.dll] [C:\a\c.dll] -> 0 gle=2748 fstop=-1 mstop=4
+SymMatchFileNameW -> 0 fstop=-1 mstop=4
+SymMatchFileName [C:/a/c.dll] [a\c.dll] -> 1 gle=2748 fstop=2 mstop=-1
+SymMatchFileNameW -> 1 fstop=2 mstop=-1
+SymMatchFileName [C:\a\c.dll] [] -> 1 gle=2748 fstop=9 mstop=-1
+SymMatchFileNameW -> 1 fstop=9 mstop=-1
+ SymMatchFileName nullstops -> 1 gle=2748
+SymUnDName -> 1 gle=2748 [f]
+SymUnDName small -> 1 gle=2748 [f]
+SymUnDName plain -> 1 gle=2748 [plain_c_name]
+SymUnDName64 -> 1 gle=2748 [g]
+ImageRvaToSection entry -> section_index=0
+ImageRvaToSection header -> 0 gle=2748
+ImageRvaToSection far -> 0 gle=2748
+ImageRvaToVa entry -> off=2560 (rva 5120 raw 1536 va 4096) last=0
+ImageRvaToVa nolast -> off=2560
+ImageRvaToVa header -> 0 gle=2748
+ImageDirectoryEntryToDataEx mapped import -> off=53248 size=2600 fh=-1 gle=2748
+ImageDirectoryEntryToDataEx file import -> off=27136 size=2600 fh=6 gle=2748
+ImageDirectoryEntryToDataEx empty -> 0 size=0 fh=-2 gle=2748
+ImageDirectoryEntryToDataEx nofh -> off=53248 size=2600
+GetTimestampForLoadedLibrary self -> match=1 gle=0
+GetTimestampForLoadedLibrary null -> 0 gle=487
+ MakeSureDirectoryPathExists -> 1 gle=2
+  exists=1
+ MakeSureDirectoryPathExists nosep -> 1 gle=2748
+  c_exists=0
+ MakeSureDirectoryPathExists again -> 1 gle=2748
+ MakeSureDirectoryPathExists null -> 0 gle=87
+ MakeSureDirectoryPathExists baddrive -> 0 gle=3
+SearchTreeForFile -> 1 gle=0 [vprobe_dbg\a\b\needle.txt]
+SearchTreeForFile missing -> 0 gle=18 out0=00
+SearchTreeForFile pathed -> 1 gle=0 [vprobe_dbg\a\b\needle.txt]
+SearchTreeForFileW -> 1 gle=0 [vprobe_dbg\a\b\needle.txt]
+EnumDirTree -> 1 gle=0 [vprobe_dbg\a\b\needle.txt]
+EnumDirTree wild -> 1 gle=0 [vprobe_dbg\a\b\needle.txt]
+EnumDirTreeW -> 1 gle=0 [vprobe_dbg\a\b\needle.txt]
+FindExecutableImage -> handle=1 gle=0 [vprobe_dbg\a\b\needle.txt]
+FindExecutableImage missing -> 0 gle=18
+FindExecutableImageEx -> handle=1 gle=0
+FindExecutableImageExW -> handle=1 gle=0 [vprobe_dbg\a\b\needle.txt]
+FindDebugInfoFile -> handle=0 gle=3 []
+FindDebugInfoFileEx missing -> 0 gle=2
+nosession SymFromName -> 0 gle=6
+nosession SymFromName -> 0 gle=6
+nosession SymGetSymFromName -> 0 gle=6
+nosession SymGetSymFromName64 -> 0 gle=6
+nosession SymGetSymNext -> 0 gle=6
+nosession SymGetSymPrev -> 0 gle=6
+nosession SymGetSymNext64 -> 0 gle=6
+nosession SymGetSymPrev64 -> 0 gle=6
+nosession SymGetLineFromAddr -> 0 gle=6
+nosession SymGetLineNext -> 0 gle=6
+nosession SymGetLinePrev -> 0 gle=6
+nosession SymGetLineNext64 -> 0 gle=6
+nosession SymGetLinePrev64 -> 0 gle=6
+nosession SymGetModuleBase -> 0 gle=6
+nosession SymFunctionTableAccess -> 0 gle=6
+nosession SymGetModuleInfo -> 0 gle=6
+nosession SymGetModuleInfoW -> 0 gle=6
+nosession SymGetModuleInfoW64 -> 0 gle=6
+nosession SymEnumSymbols -> 1 gle=2748
+nosession SymEnumSymbolsW -> 1 gle=2748
+nosession SymEnumTypes -> 1 gle=2748
+nosession SymEnumTypesW -> 1 gle=2748
+nosession SymEnumerateSymbols -> 1 gle=2748
+nosession SymEnumLines -> 1 gle=2748
+nosession SymEnumSourceFiles -> 0 gle=87
+nosession SymSearch -> 0 gle=6
+nosession SymSearchW -> 0 gle=6
+nosession SymGetTypeFromName -> 0 gle=6
+nosession SymGetTypeInfo -> 0 gle=2147942487
+nosession SymAddSymbol -> 0 gle=6
+nosession SymAddSymbolW -> 0 gle=6
+nosession SymSetContext -> 0 gle=6
+nosession SymSetScopeFromAddr -> 0 gle=6
+nosession SymGetSourceFileToken -> 0 gle=6
+nosession SymGetSourceFileTokenW -> 0 gle=6
+nosession SymFindFileInPath -> 1 gle=267
+  found=[C:\Windows\System32\kernel32.dll]
+nosession SymFindFileInPathW -> 0 gle=2
+nosession SymUnloadModule -> 0 gle=6
+nosession SymUnloadModule64 -> 0 gle=6
+nosession SymRefreshModuleList -> 0 gle=6
+nosession SymRegisterCallback -> 0 gle=87
+nosession SymRegisterCallback64 -> 0 gle=87
+nosession SymRegisterCallbackW64 -> 0 gle=87
+nosession SymRegisterFunctionEntryCallback -> 0 gle=87
+nosession SymRegisterFunctionEntryCallback64 -> 0 gle=87
+nosession EnumerateLoadedModules -> 0 gle=3221225477
+nosession EnumerateLoadedModulesW64 -> 0 gle=3221225477
+nosession SymLoadModuleEx -> 0 gle=6
+nosession SymLoadModuleExW -> 0 gle=6
+nosession SymLoadModuleEx noname -> 0 gle=6
+ SymInitialize -> 1 gle=203
+empty SymFromName -> 0 gle=126
+empty SymFromName -> 0 gle=126
+empty SymGetSymFromName -> 0 gle=126
+empty SymGetSymFromName64 -> 0 gle=126
+empty SymGetSymNext -> 0 gle=126
+empty SymGetSymPrev -> 0 gle=126
+empty SymGetSymNext64 -> 0 gle=126
+empty SymGetSymPrev64 -> 0 gle=126
+empty SymGetLineFromAddr -> 0 gle=126
+empty SymGetLineNext -> 0 gle=126
+empty SymGetLinePrev -> 0 gle=126
+empty SymGetLineNext64 -> 0 gle=126
+empty SymGetLinePrev64 -> 0 gle=126
+empty SymGetModuleBase -> 0 gle=0
+empty SymFunctionTableAccess -> 0 gle=487
+empty SymGetModuleInfo -> 0 gle=126
+empty SymGetModuleInfoW -> 0 gle=126
+empty SymGetModuleInfoW64 -> 0 gle=126
+empty SymEnumSymbols -> 1 gle=2748
+empty SymEnumSymbolsW -> 1 gle=2748
+empty SymEnumTypes -> 1 gle=2748
+empty SymEnumTypesW -> 1 gle=2748
+empty SymEnumerateSymbols -> 1 gle=2748
+empty SymEnumLines -> 1 gle=2748
+empty SymEnumSourceFiles -> 0 gle=87
+empty SymSearch -> 1 gle=0
+empty SymSearchW -> 1 gle=0
+empty SymGetTypeFromName -> 0 gle=0
+empty SymGetTypeInfo -> 0 gle=2147942487
+empty SymAddSymbol -> 0 gle=126
+empty SymAddSymbolW -> 0 gle=126
+empty SymSetContext -> 0 gle=0
+empty SymSetScopeFromAddr -> 0 gle=126
+empty SymGetSourceFileToken -> 0 gle=126
+empty SymGetSourceFileTokenW -> 0 gle=126
+empty SymFindFileInPath -> 1 gle=267
+  found=[C:\Windows\System32\kernel32.dll]
+empty SymFindFileInPathW -> 0 gle=2
+empty SymUnloadModule -> 0 gle=87
+empty SymUnloadModule64 -> 0 gle=87
+empty SymRefreshModuleList -> b gle=0
+empty SymRegisterCallback -> 0 gle=87
+empty SymRegisterCallback64 -> 0 gle=87
+empty SymRegisterCallbackW64 -> 0 gle=87
+empty SymRegisterFunctionEntryCallback -> 0 gle=87
+empty SymRegisterFunctionEntryCallback64 -> 0 gle=87
+empty EnumerateLoadedModules -> 0 gle=3221225477
+empty EnumerateLoadedModulesW64 -> 0 gle=3221225477
+empty SymLoadModuleEx -> 0 gle=18
+empty SymLoadModuleExW -> 0 gle=18
+empty SymLoadModuleEx noname -> 0 gle=0
+ EnumerateLoadedModulesW64 cb -> 1 gle=2748
+  modules>0=1
+ EnumerateLoadedModules cb -> 1 gle=2748
+  modules>0=1
+ SymCleanup -> 1 gle=0
+ StackWalk badmachine -> 0 gle=203
+ StackWalk zeroframe -> 1 gle=299

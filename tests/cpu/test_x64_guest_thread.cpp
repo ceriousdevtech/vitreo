@@ -204,3 +204,15 @@ TEST_F(X64GuestThreadTest, WedgedGuestIsReportedRatherThanHangingForever) {
     GuestHostHop hop;
     EXPECT_EQ(hop.host_wait(50'000'000ULL), GuestHostHop::Wait::TimedOut);
 }
+
+TEST_F(X64GuestThreadTest, GuestRequestCanFollowServicerTimeout) {
+    GuestTebThread thread;
+    EXPECT_EQ(thread.hop().host_wait(1'000'000ULL), GuestHostHop::Wait::TimedOut);
+
+    Shared sh{};
+    sh.hops_requested = 1;
+    ASSERT_TRUE(thread.start(kTebAddr, &guest_body, &sh).is_ok());
+    ASSERT_TRUE(thread.serve([] {}, 5'000'000'000ULL));
+    EXPECT_EQ(sh.hops_done, 1u);
+    EXPECT_TRUE(thread.wait_until_exited());
+}

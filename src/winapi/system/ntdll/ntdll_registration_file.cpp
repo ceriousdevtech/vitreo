@@ -5,66 +5,22 @@
 ///
 /// A contiguous slice of the table that make_ntdll_ext_exports builds
 /// (see ntdll_registration.cpp). The slice boundaries follow the table's
-/// registration order, which is load-bearing: ordinals come from the
+/// registration order, which matters: ordinals come from the
 /// running `ordinal++` counter and ModuleManager derives the service
 /// veneers from entry order. Do not reorder entries or call the parts out
 /// of order.
 
 #include "winapi/system/ntdll/ntdll_registration_parts.hpp"
+#include "winapi/core/export_table.hpp"
 #include <cstdio>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 
-using namespace ntdll;
+namespace {
 
-void append_file_exports(NtdllExtManager& mgr,
-                         DllExports& exports, u16& ordinal) {
-    // NtCreateFile (11 args, stdcall_bytes=44)
-    exports.entries.push_back(ExportEntry{
-        "NtCreateFile", ordinal++,
-        [&mgr](Marshaler& m) { impl_NtCreateFile(m, mgr); },
-        44
-    });
-
-    // NtOpenFile (6 args, stdcall_bytes=24)
-    exports.entries.push_back(ExportEntry{
-        "NtOpenFile", ordinal++,
-        [&mgr](Marshaler& m) { impl_NtOpenFile(m, mgr); },
-        24
-    });
-
-    // NtQueryDirectoryFile (11 args, stdcall_bytes=44)
-    exports.entries.push_back(ExportEntry{
-        "NtQueryDirectoryFile", ordinal++,
-        [&mgr](Marshaler& m) { impl_NtQueryDirectoryFile(m, mgr); },
-        44
-    });
-    exports.entries.push_back(ExportEntry{
-        "ZwQueryDirectoryFile", ordinal++,
-        [&mgr](Marshaler& m) { impl_NtQueryDirectoryFile(m, mgr); },
-        44
-    });
-
-    // NtReadFile (9 args, stdcall_bytes=36)
-    exports.entries.push_back(ExportEntry{
-        "NtReadFile", ordinal++,
-        [&mgr](Marshaler& m) { impl_NtReadFile(m, mgr); },
-        36
-    });
-
-    // NtWriteFile (9 args, stdcall_bytes=36)
-    exports.entries.push_back(ExportEntry{
-        "NtWriteFile", ordinal++,
-        [&mgr](Marshaler& m) { impl_NtWriteFile(m, mgr); },
-        36
-    });
-
-    // NtSetInformationFile (5 args, stdcall_bytes=20)
-    // NTSTATUS NtSetInformationFile(HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, FILE_INFORMATION_CLASS)
-    exports.entries.push_back(ExportEntry{
-        "NtSetInformationFile", ordinal++,
-        [&mgr](Marshaler& m) {
+// NTSTATUS NtSetInformationFile(HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, FILE_INFORMATION_CLASS)
+void ntdll_NtSetInformationFile(Marshaler& m, NtdllExtManager& mgr) {
             const Handle file_handle   = static_cast<Handle>(m.arg(0));
             const GuestAddr io_status  = m.arg_ptr(1);
             const GuestAddr info_ptr   = m.arg_ptr(2);
@@ -90,15 +46,10 @@ void append_file_exports(NtdllExtManager& mgr,
                          file_handle, info_class, info_length, status);
 
             m.set_return(static_cast<u64>(status));
-        },
-        20
-    });
+}
 
-    // NtQueryInformationFile (5 args, stdcall_bytes=20)
-    // NTSTATUS NtQueryInformationFile(HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, FILE_INFORMATION_CLASS)
-    exports.entries.push_back(ExportEntry{
-        "NtQueryInformationFile", ordinal++,
-        [&mgr](Marshaler& m) {
+// NTSTATUS NtQueryInformationFile(HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, FILE_INFORMATION_CLASS)
+void ntdll_NtQueryInformationFile(Marshaler& m, NtdllExtManager& mgr) {
             const Handle file_handle   = static_cast<Handle>(m.arg(0));
             const GuestAddr io_status  = m.arg_ptr(1);
             const GuestAddr info_ptr   = m.arg_ptr(2);
@@ -132,10 +83,27 @@ void append_file_exports(NtdllExtManager& mgr,
                          file_handle, info_class, info_length, status);
 
             m.set_return(static_cast<u64>(status));
-        },
-        20
-    });
+}
 
+// The ordinals here are placeholders: append_file_exports gives each
+// appended row the next value of the running `ordinal` counter, in row
+// order, exactly as each `ordinal++` push did.
+constexpr ExportRow<NtdllExtManager> kFileExports[] = {
+    // NtCreateFile (11 args, stdcall_bytes=44)
+    row<NtdllExtManager, ntdll::impl_NtCreateFile>("NtCreateFile", 0, 44),
+    // NtOpenFile (6 args, stdcall_bytes=24)
+    row<NtdllExtManager, ntdll::impl_NtOpenFile>("NtOpenFile", 0, 24),
+    // NtQueryDirectoryFile (11 args, stdcall_bytes=44)
+    row<NtdllExtManager, ntdll::impl_NtQueryDirectoryFile>("NtQueryDirectoryFile", 0, 44),
+    row<NtdllExtManager, ntdll::impl_NtQueryDirectoryFile>("ZwQueryDirectoryFile", 0, 44),
+    // NtReadFile (9 args, stdcall_bytes=36)
+    row<NtdllExtManager, ntdll::impl_NtReadFile>("NtReadFile", 0, 36),
+    // NtWriteFile (9 args, stdcall_bytes=36)
+    row<NtdllExtManager, ntdll::impl_NtWriteFile>("NtWriteFile", 0, 36),
+    // NtSetInformationFile (5 args, stdcall_bytes=20)
+    row<NtdllExtManager, ntdll_NtSetInformationFile>("NtSetInformationFile", 0, 20),
+    // NtQueryInformationFile (5 args, stdcall_bytes=20)
+    row<NtdllExtManager, ntdll_NtQueryInformationFile>("NtQueryInformationFile", 0, 20),
     // NtDeviceIoControlFile (10 args, stdcall_bytes=40)
     // NTSTATUS NtDeviceIoControlFile(HANDLE FileHandle, HANDLE Event,
     //   PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext,
@@ -146,30 +114,28 @@ void append_file_exports(NtdllExtManager& mgr,
     // libuv's uv_winapi_init() resolves this by name and calls uv_fatal_error
     // when GetProcAddress returns NULL. A missing export is
     // FAST_FAIL_FATAL_APP_EXIT at startup.
-    exports.entries.push_back(ExportEntry{
-        "NtDeviceIoControlFile", ordinal++,
-        [&mgr](Marshaler& m) { ntdll::impl_NtDeviceIoControlFile(m, mgr); },
-        40
-    });
-    exports.entries.push_back(ExportEntry{
-        "ZwDeviceIoControlFile", ordinal++,
-        [&mgr](Marshaler& m) { ntdll::impl_NtDeviceIoControlFile(m, mgr); },
-        40
-    });
-
+    row<NtdllExtManager, ntdll::impl_NtDeviceIoControlFile>("NtDeviceIoControlFile", 0, 40),
+    row<NtdllExtManager, ntdll::impl_NtDeviceIoControlFile>("ZwDeviceIoControlFile", 0, 40),
+    // NtFsControlFile has NtDeviceIoControlFile's parameters; FSCTLs and
+    // IOCTLs share one dispatch (device_io_control_impl).
+    row<NtdllExtManager, ntdll::impl_NtDeviceIoControlFile>("NtFsControlFile", 0, 40),
+    row<NtdllExtManager, ntdll::impl_NtDeviceIoControlFile>("ZwFsControlFile", 0, 40),
     // NtQueryVolumeInformationFile (5 args, stdcall_bytes=20)
     // NTSTATUS NtQueryVolumeInformationFile(HANDLE, PIO_STATUS_BLOCK, PVOID,
     //                                       ULONG, FS_INFORMATION_CLASS)
-    exports.entries.push_back(ExportEntry{
-        "NtQueryVolumeInformationFile", ordinal++,
-        [&mgr](Marshaler& m) { ntdll::impl_NtQueryVolumeInformationFile(m, mgr); },
-        20
-    });
-    exports.entries.push_back(ExportEntry{
-        "ZwQueryVolumeInformationFile", ordinal++,
-        [&mgr](Marshaler& m) { ntdll::impl_NtQueryVolumeInformationFile(m, mgr); },
-        20
-    });
+    row<NtdllExtManager, ntdll::impl_NtQueryVolumeInformationFile>("NtQueryVolumeInformationFile", 0, 20),
+    row<NtdllExtManager, ntdll::impl_NtQueryVolumeInformationFile>("ZwQueryVolumeInformationFile", 0, 20),
+};
+
+}  // namespace
+
+void append_file_exports(NtdllExtManager& mgr,
+                         DllExports& exports, u16& ordinal) {
+    const usize first = exports.entries.size();
+    append_rows(exports, kFileExports, mgr);
+    for (usize i = first; i < exports.entries.size(); ++i) {
+        exports.entries[i].ordinal = ordinal++;
+    }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ntdll

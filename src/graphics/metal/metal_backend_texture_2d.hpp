@@ -17,13 +17,46 @@
 #include "graphics/metal/metal_submit_queue.hpp"
 #include "graphics/metal/metal_texture.hpp"
 
+#include <os/lock.h>
+
 #include <array>
+#include <atomic>
+#include <cstdio>
 #include <map>
 #include <memory>
 #include <utility>
 #include <vector>
 
 namespace vitreo::graphics {
+
+/// A view in @p view of a texture stored as @p stored that Metal makes
+/// without MTLTextureUsagePixelFormatView: the same format, or its sRGB /
+/// linear twin (measured with the Metal validation layer, macOS 26: any
+/// texture type, level and slice window and swizzle of those is accepted;
+/// Depth32Float as R32Float, a stencil-plane view and RGBA8Unorm as R32Uint
+/// are rejected).
+[[nodiscard]] inline bool metal_view_keeps_format(MTLPixelFormat view,
+                                                  MTLPixelFormat stored) {
+    if (view == stored) return true;
+    const auto twin = [](MTLPixelFormat f) {
+        switch (f) {
+        case MTLPixelFormatRGBA8Unorm: return MTLPixelFormatRGBA8Unorm_sRGB;
+        case MTLPixelFormatRGBA8Unorm_sRGB: return MTLPixelFormatRGBA8Unorm;
+        case MTLPixelFormatBGRA8Unorm: return MTLPixelFormatBGRA8Unorm_sRGB;
+        case MTLPixelFormatBGRA8Unorm_sRGB: return MTLPixelFormatBGRA8Unorm;
+        case MTLPixelFormatBC1_RGBA: return MTLPixelFormatBC1_RGBA_sRGB;
+        case MTLPixelFormatBC1_RGBA_sRGB: return MTLPixelFormatBC1_RGBA;
+        case MTLPixelFormatBC2_RGBA: return MTLPixelFormatBC2_RGBA_sRGB;
+        case MTLPixelFormatBC2_RGBA_sRGB: return MTLPixelFormatBC2_RGBA;
+        case MTLPixelFormatBC3_RGBA: return MTLPixelFormatBC3_RGBA_sRGB;
+        case MTLPixelFormatBC3_RGBA_sRGB: return MTLPixelFormatBC3_RGBA;
+        case MTLPixelFormatBC7_RGBAUnorm: return MTLPixelFormatBC7_RGBAUnorm_sRGB;
+        case MTLPixelFormatBC7_RGBAUnorm_sRGB: return MTLPixelFormatBC7_RGBAUnorm;
+        default: return MTLPixelFormatInvalid;
+        }
+    };
+    return twin(stored) != MTLPixelFormatInvalid && twin(stored) == view;
+}
 
 class MetalBackendTexture2D final : public BackendTexture2D {
 public:
@@ -84,6 +117,31 @@ public:
 
     MetalBackendTexture2D(void* device, void* command_queue,
                           u32 shared_handle);
+
+    /// GraphicsBackendDevice::create_texture_2d_over_surface
+    /// (metal_surface_texture.mm): a planar texture whose luma and chroma
+    /// MetalTextures are planes 0 and 1 of @p iosurface. Null (with one log
+    /// line per distinct reason) when refused.
+    [[nodiscard]] static std::unique_ptr<MetalBackendTexture2D> over_surface(
+        void* device, void* command_queue, const BackendTexture2DDesc& desc,
+        void* iosurface, std::shared_ptr<const void> keep_alive);
+    [[nodiscard]] u64 surface_id() const noexcept override { return m_surface_id; }
+    [[nodiscard]] bool release_surface_owner_after_queued_work(
+        std::shared_ptr<const void> owner) override {
+        if (owner) retire_surface_keep_alive(std::move(owner));
+        return true;
+    }
+    [[nodiscard]] bool replace_surface_owner(std::shared_ptr<const void> owner) override {
+        if (m_surface_id == 0) return false;
+        std::shared_ptr<const void> old = std::exchange(m_surface_keep_alive, std::move(owner));
+        if (old) retire_surface_keep_alive(std::move(old));
+        return true;
+    }
+    /// An over-surface texture's owner (a decoded picture) outlives the
+    /// texture until the GPU has retired the work recorded so far: a host
+    /// decoder reuses the surface once its owner goes, and a write queued on
+    /// the texture must not land in the next picture (metal_surface_texture.mm).
+    static void retire_surface_keep_alive(std::shared_ptr<const void> keep_alive);
 
     /// Borrow an existing Metal texture (swap-chain MSAA / resolve target).
     /// Does not take ownership of @p borrowed_handle.
@@ -176,6 +234,9 @@ public:
         unsigned mip_level, unsigned first_array_slice,
         unsigned array_size) override;
 
+    void discard_subresource(unsigned mip_level, unsigned array_slice,
+                             bool depth, bool stencil) override;
+
     bool update(unsigned mip_level, const void* data,
                 unsigned row_pitch) override;
 
@@ -190,6 +251,13 @@ public:
 
     bool readback_slice(unsigned mip_level, unsigned slice, void* data,
                         unsigned row_pitch) override;
+
+    bool host_copy_region(bool write, unsigned mip_level, unsigned slice, void* data,
+                          unsigned row_pitch, unsigned x, unsigned y, unsigned width,
+                          unsigned height) override;
+    bool readback_region(unsigned mip_level, unsigned slice, unsigned x,
+                         unsigned y, unsigned width, unsigned height,
+                         std::vector<u8>& data) override;
 
     bool readback_plane_slice(unsigned mip_level, unsigned slice, void* data,
                               unsigned row_pitch);
@@ -210,7 +278,9 @@ public:
 
     bool blit_to_host(unsigned mip_level, unsigned slice,
                       usize bytes_per_texel, MTLBlitOption options,
-                      void* data, unsigned row_pitch, u32 block_bytes = 0);
+                      void* data, unsigned row_pitch, u32 block_bytes = 0,
+                      unsigned x = 0, unsigned y = 0,
+                      unsigned region_width = 0, unsigned region_height = 0);
 
     bool update_rows(unsigned mip_level, const void* data,
                      unsigned row_pitch, unsigned y,
@@ -231,6 +301,11 @@ public:
     }
 
     bool discard_storage() override;
+
+    [[nodiscard]] u64 storage_generation() const noexcept override {
+        return m_storage_generation.load(std::memory_order_acquire);
+    }
+    [[nodiscard]] bool add_usage(bool format_views, bool shader_write) override;
 
     bool fill_depth_stencil(bool stencil_plane, float depth, u8 stencil,
                             unsigned mip_level, unsigned first_array_slice,
@@ -309,6 +384,27 @@ public:
         return native_shader_handle(view, true);
     }
 
+    [[nodiscard]] BackendPreparedTextureView prepare_shader_view(
+        const BackendTextureViewDesc& view, bool mipmaps_enabled,
+        bool capture_gpu_id = false) const override {
+        // discard_storage can clear all native views of a CPU-writable
+        // texture. Borrowed, shared, surface-backed, and sparse textures
+        // also stay on the normal binding path.
+        if (!m_texture || m_desc.cpu_writable || m_borrowed_handle != nullptr ||
+            m_desc.shareable || m_desc.shared_mirror || m_shared || m_surface_id != 0 ||
+            m_desc.tiled || m_desc.residency_companion || m_plane1) {
+            return {};
+        }
+        BackendPreparedTextureView prepared{native_shader_handle(view, mipmaps_enabled)};
+        if (prepared && capture_gpu_id) {
+            @autoreleasepool {
+                id<MTLTexture> texture = (__bridge id<MTLTexture>)prepared.texture;
+                prepared.gpu_resource_id = texture.gpuResourceID._impl;
+            }
+        }
+        return prepared;
+    }
+
     /// Learn D3D11_TEX2D_SRV: MipLevels is the only mip window the shader
     /// may see. GENERATE_MIPS textures allocate a full chain (higher levels
     /// stay zero until GenerateMips). Binding that full MTLTexture lets
@@ -322,6 +418,11 @@ public:
         }
         void* parent = native_handle();
         if (parent == nullptr) return nullptr;
+        // The memo and the view map below are written by every resolution:
+        // the D3D11 immediate context and a deferred context translating
+        // its draws at record time resolve views of one texture on two
+        // threads (d3d11_deferred.cpp, translated runs).
+        const ViewLock view_lock(m_view_lock);
         if (m_view_memo.result != nullptr &&
             m_view_memo.matches(parent, requested, mipmaps_enabled) &&
             !diagnostics::ab_cycle_off("view-memo")) {
@@ -472,6 +573,22 @@ public:
                     through(swizzle.red), through(swizzle.green),
                     through(swizzle.blue), through(swizzle.alpha));
             }
+            // A reinterpreting view needs a texture created for it (a
+            // typeless resource, a UAV, a castable-format list): fail the
+            // bind rather than let Metal reject the view.
+            if (!metal_view_keeps_format(pixel_format, texture.pixelFormat) &&
+                (texture.usage & MTLTextureUsagePixelFormatView) == 0) {
+                static std::atomic<bool> logged{false};
+                if (!logged.exchange(true, std::memory_order_relaxed)) {
+                    std::fprintf(stderr,
+                                 "[vitreo] UNIMPLEMENTED metal!textureView: format %lu "
+                                 "view of a format-%lu texture created without "
+                                 "PixelFormatView\n",
+                                 static_cast<unsigned long>(pixel_format),
+                                 static_cast<unsigned long>(texture.pixelFormat));
+                }
+                return nullptr;
+            }
             id<MTLTexture> view = [texture
                 newTextureViewWithPixelFormat:pixel_format
                                   textureType:static_cast<MTLTextureType>(
@@ -482,7 +599,7 @@ public:
                                       swizzle:swizzle];
             // Binding the parent would expose subresources outside the D3D
             // SRV and produce plausible but incorrect pixels. Fail the bind
-            // honestly if Metal rejects the exact view.
+            // if Metal rejects the exact view.
             if (view == nil) return nullptr;
             void* retained = (__bridge_retained void*)view;
             m_shader_views.emplace(
@@ -513,6 +630,10 @@ private:
     std::unique_ptr<MetalBackendTexture2D> m_residency;
     std::vector<u8> m_residency_tail;
     void* m_borrowed_handle{nullptr};
+    /// over_surface(): the external surface's id and what keeps its owner
+    /// (a decoded picture) alive as long as this texture.
+    u64 m_surface_id{0};
+    std::shared_ptr<const void> m_surface_keep_alive;
     /// (view key, component mapping) -> retained id<MTLTexture>.
     mutable std::map<std::pair<u64, u16>, void*> m_shader_views;
     /// The last native_shader_handle() resolution. A draw binds the same
@@ -521,10 +642,8 @@ private:
     /// the menu. It names the parent it was made for, so a storage
     /// swap misses it, and it is cleared with m_shader_views, whose views it
     /// may point at (a recycled storage can bring an old parent back).
-    /// Threading: like m_shader_views, it is written by every resolution, so
-    /// native_shader_handle() needs the callers' serialisation (the D3D11
-    /// device lock, the D3D12 manager's mutex); the encode thread never
-    /// calls it.
+    /// Threading: like m_shader_views, it is written by every resolution,
+    /// under m_view_lock; the encode thread never calls it.
     struct ViewMemo {
         void* parent{nullptr};
         BackendTextureViewDesc requested{};
@@ -555,6 +674,20 @@ private:
         }
     };
     mutable ViewMemo m_view_memo;
+    /// Guards m_shader_views and m_view_memo: native_shader_handle() is
+    /// called from more than one recording thread (the D3D11 immediate
+    /// context, and deferred contexts translating at record time). An
+    /// os_unfair_lock: never held across a wait, two atomics uncontended.
+    mutable os_unfair_lock m_view_lock = OS_UNFAIR_LOCK_INIT;
+    struct ViewLock {
+        explicit ViewLock(os_unfair_lock& lock) : m_lock(lock) {
+            os_unfair_lock_lock(&m_lock);
+        }
+        ~ViewLock() { os_unfair_lock_unlock(&m_lock); }
+        ViewLock(const ViewLock&) = delete;
+        ViewLock& operator=(const ViewLock&) = delete;
+        os_unfair_lock& m_lock;
+    };
     /// What discard_storage() needs to allocate a twin.
     void* m_device{nullptr};
     TextureDesc m_metal_desc{};
@@ -565,6 +698,10 @@ private:
     /// renamed in is referenced by no recorded work (a reused twin only once
     /// its retire generation has completed), so the CPU writes it at once.
     bool m_storage_fresh{false};
+    /// BackendTexture2D::storage_generation.
+    std::atomic<u64> m_storage_generation{0};
+    /// Drops the native views of the storage being replaced.
+    void forget_native_views();
 };
 
 } // namespace vitreo::graphics

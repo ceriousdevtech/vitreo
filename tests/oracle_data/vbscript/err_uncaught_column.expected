@@ -1,0 +1,7 @@
+#stdout 0
+
+#stderr 111
+C:\vvbsprobe\scripts\err_uncaught_column.vbs(1, 21) Microsoft VBScript runtime error: Type mismatch: 'CLng'
+
+
+#exit 0

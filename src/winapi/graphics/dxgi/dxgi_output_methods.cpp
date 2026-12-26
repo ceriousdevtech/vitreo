@@ -15,6 +15,7 @@
 #include "winapi/common/virtual_display_modes.hpp"
 #include "winapi/graphics/d3d10/d3d10.hpp"
 #include "winapi/graphics/common/live_diag.hpp"
+#include "winapi/graphics/common/vertical_blank.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -30,7 +31,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dxgi {
 namespace {
 
 constexpr u32 DXGI_FORMAT_R8G8B8A8_UNORM = 28;
@@ -78,134 +79,18 @@ void DxgiManager::impl_OutputMethod(Marshaler& m, usize slot) {
     }
     case 8:
     case 19: {
-        const u32 format = static_cast<u32>(m.arg(1));
-        (void)m.arg(2); // DXGI_ENUM_MODES flags do not exclude the current mode.
-        const GuestAddr count_address = m.arg_ptr(3);
-        const GuestAddr descriptions = m.arg_ptr(4);
-        if (count_address == 0) {
-            m.set_return(dxgi::ERROR_INVALID_CALL);
-            return;
-        }
-        const bool supported =
-            format == DXGI_FORMAT_R8G8B8A8_UNORM ||
-            format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB ||
-            format == DXGI_FORMAT_B8G8R8A8_UNORM ||
-            format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
-        const auto modes = virtual_display_modes(native_width, native_height);
-        const u32 required = supported ? static_cast<u32>(modes.size()) : 0u;
-        const u32 capacity = m_memory.read_u32(count_address).value_or(0);
-        // Learn GetDisplayModeList: with pDesc NULL, *pNumModes receives the
-        // number of modes; otherwise it receives the number RETURNED in
-        // pDesc, and DXGI_ERROR_MORE_DATA says the array was too small.
-        const u32 returned =
-            descriptions == 0 ? required : std::min(capacity, required);
-        if (m.write_u32(count_address, returned).is_err()) {
-            m.set_return(dxgi::ERROR_INVALID_CALL);
-            return;
-        }
-        if (descriptions == 0 || required == 0) {
-            m.set_return(dxgi::S_OK);
-            return;
-        }
-        const usize stride = slot == 19 ? 32u : 28u;
-        for (u32 index = 0; index < returned; ++index) {
-            auto mode_info = info;
-            mode_info.left = mode_info.top = 0;
-            mode_info.right = static_cast<i32>(modes[index].width);
-            mode_info.bottom = static_cast<i32>(modes[index].height);
-            const GuestAddr destination = descriptions + index * stride;
-            if (!write_mode_desc(m, destination, mode_info, format) ||
-                (slot == 19 && m.write_u32(destination + 28, 0).is_err())) {
-                m.set_return(dxgi::ERROR_INVALID_CALL);
-                return;
-            }
-        }
-        dxgi_diag("IDXGIOutput::GetDisplayModeList format=%u -> "
-                  "%ux%u %.3fHz", format, native_width, native_height,
-                  info.refresh_rate_hz);
-        m.set_return(returned < required ? dxgi::ERROR_MORE_DATA
-                                         : dxgi::S_OK);
+        output_get_display_mode_list(m, slot, info, native_width,
+                                     native_height);
         return;
     }
     case 9: {
-        const GuestAddr requested = m.arg_ptr(1);
-        const GuestAddr closest = m.arg_ptr(2);
-        const GuestAddr concerned_device = m.arg_ptr(3);
-        if (requested == 0 || closest == 0) {
-            m.set_return(dxgi::ERROR_INVALID_CALL);
-            return;
-        }
-        const u32 width = m_memory.read_u32(requested).value_or(0);
-        const u32 height = m_memory.read_u32(requested + 4).value_or(0);
-        u32 format = m_memory.read_u32(requested + 16).value_or(0);
-        if ((width == 0) != (height == 0) ||
-            (format == 0 && concerned_device == 0)) {
-            m.set_return(dxgi::ERROR_INVALID_CALL);
-            return;
-        }
-        if (format == 0) format = DXGI_FORMAT_B8G8R8A8_UNORM;
-        const bool supported =
-            format == DXGI_FORMAT_R8G8B8A8_UNORM ||
-            format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB ||
-            format == DXGI_FORMAT_B8G8R8A8_UNORM ||
-            format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
-        if (!supported) {
-            m.set_return(dxgi::ERROR_NOT_FOUND);
-            return;
-        }
-        auto mode_info = info;
-        const auto mode = closest_virtual_display_mode(
-            native_width, native_height, width, height);
-        mode_info.left = mode_info.top = 0;
-        mode_info.right = static_cast<i32>(mode.width);
-        mode_info.bottom = static_cast<i32>(mode.height);
-        if (!write_mode_desc(m, closest, mode_info, format)) {
-            m.set_return(dxgi::ERROR_INVALID_CALL);
-            return;
-        }
-        m.set_return(dxgi::S_OK);
+        output_find_closest_matching_mode(m, info, native_width,
+                                          native_height);
         return;
     }
     case 20: {
-        const GuestAddr requested = m.arg_ptr(1);
-        const GuestAddr closest = m.arg_ptr(2);
-        const GuestAddr concerned_device = m.arg_ptr(3);
-        if (requested == 0 || closest == 0) {
-            m.set_return(dxgi::ERROR_INVALID_CALL);
-            return;
-        }
-        const u32 width = m_memory.read_u32(requested).value_or(0);
-        const u32 height = m_memory.read_u32(requested + 4).value_or(0);
-        u32 format = m_memory.read_u32(requested + 16).value_or(0);
-        const u32 stereo = m_memory.read_u32(requested + 28).value_or(0);
-        if ((width == 0) != (height == 0) || stereo != 0 ||
-            (format == 0 && concerned_device == 0)) {
-            m.set_return(stereo != 0 ? dxgi::ERROR_NOT_FOUND
-                                     : dxgi::ERROR_INVALID_CALL);
-            return;
-        }
-        if (format == 0) format = DXGI_FORMAT_B8G8R8A8_UNORM;
-        const bool supported =
-            format == DXGI_FORMAT_R8G8B8A8_UNORM ||
-            format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB ||
-            format == DXGI_FORMAT_B8G8R8A8_UNORM ||
-            format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
-        if (!supported) {
-            m.set_return(dxgi::ERROR_NOT_FOUND);
-            return;
-        }
-        auto mode_info = info;
-        const auto mode = closest_virtual_display_mode(
-            native_width, native_height, width, height);
-        mode_info.left = mode_info.top = 0;
-        mode_info.right = static_cast<i32>(mode.width);
-        mode_info.bottom = static_cast<i32>(mode.height);
-        if (!write_mode_desc(m, closest, mode_info, format) ||
-            m.write_u32(closest + 28, 0).is_err()) {
-            m.set_return(dxgi::ERROR_INVALID_CALL);
-            return;
-        }
-        m.set_return(dxgi::S_OK);
+        output_find_closest_matching_mode1(m, info, native_width,
+                                           native_height);
         return;
     }
     case 13:  // GetGammaControlCapabilities
@@ -315,24 +200,7 @@ void DxgiManager::impl_OutputMethod(Marshaler& m, usize slot) {
         return;
     }
     case 10: {
-        // Learn IDXGIOutput::WaitForVBlank: block until the next vertical
-        // blank, then return S_OK. Compositors drive their frame clock from
-        // this call, so returning E_NOTIMPL leaves them without a tick.
-        const double refresh_hz =
-            std::isfinite(info.refresh_rate_hz) && info.refresh_rate_hz > 0.0
-                ? info.refresh_rate_hz
-                : 60.0;
-        const auto period = std::chrono::nanoseconds(
-            static_cast<i64>(1'000'000'000.0 / refresh_hz));
-        const auto now = std::chrono::steady_clock::now().time_since_epoch();
-        const auto elapsed =
-            std::chrono::duration_cast<std::chrono::nanoseconds>(now);
-        const auto remainder = elapsed % period;
-        {
-            ApiUnlock unlocked(*this);
-            std::this_thread::sleep_for(period - remainder);
-        }
-        m.set_return(dxgi::S_OK);
+        output_wait_for_vblank(m, info);
         return;
     }
     case 11: {
@@ -379,4 +247,172 @@ void DxgiManager::impl_OutputMethod(Marshaler& m, usize slot) {
     }
 }
 
-} // namespace vitreo::winapi
+void DxgiManager::output_get_display_mode_list(Marshaler& m, usize slot,
+                                               const dxgi::OutputInfo& info,
+                                               u32 native_width,
+                                               u32 native_height) {
+    const u32 format = static_cast<u32>(m.arg(1));
+    (void)m.arg(2); // DXGI_ENUM_MODES flags do not exclude the current mode.
+    const GuestAddr count_address = m.arg_ptr(3);
+    const GuestAddr descriptions = m.arg_ptr(4);
+    if (count_address == 0) {
+        m.set_return(dxgi::ERROR_INVALID_CALL);
+        return;
+    }
+    const bool supported =
+        format == DXGI_FORMAT_R8G8B8A8_UNORM ||
+        format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB ||
+        format == DXGI_FORMAT_B8G8R8A8_UNORM ||
+        format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+    const auto modes = virtual_display_modes(
+        native_width, native_height, static_cast<u32>(std::max(0, info.right - info.left)),
+        static_cast<u32>(std::max(0, info.bottom - info.top)));
+    const auto rates = virtual_display_rates(info.refresh_rate_hz);
+    const u32 required = supported ? static_cast<u32>(modes.size() * rates.size()) : 0u;
+    const u32 capacity = m_memory.read_u32(count_address).value_or(0);
+    // Learn GetDisplayModeList: with pDesc NULL, *pNumModes receives the
+    // number of modes; otherwise it receives the number RETURNED in
+    // pDesc, and DXGI_ERROR_MORE_DATA says the array was too small.
+    const u32 returned =
+        descriptions == 0 ? required : std::min(capacity, required);
+    if (m.write_u32(count_address, returned).is_err()) {
+        m.set_return(dxgi::ERROR_INVALID_CALL);
+        return;
+    }
+    if (descriptions == 0 || required == 0) {
+        m.set_return(dxgi::S_OK);
+        return;
+    }
+    const usize stride = slot == 19 ? 32u : 28u;
+    for (u32 index = 0; index < returned; ++index) {
+        auto mode_info = info;
+        mode_info.left = mode_info.top = 0;
+        mode_info.right = static_cast<i32>(modes[index / rates.size()].width);
+        mode_info.bottom = static_cast<i32>(modes[index / rates.size()].height);
+        mode_info.refresh_rate_hz = rates[index % rates.size()];
+        const GuestAddr destination = descriptions + index * stride;
+        if (!write_mode_desc(m, destination, mode_info, format) ||
+            (slot == 19 && m.write_u32(destination + 28, 0).is_err())) {
+            m.set_return(dxgi::ERROR_INVALID_CALL);
+            return;
+        }
+    }
+    dxgi_diag("IDXGIOutput::GetDisplayModeList format=%u -> "
+              "%ux%u %.3fHz", format, native_width, native_height,
+              info.refresh_rate_hz);
+    m.set_return(returned < required ? dxgi::DXGI_ERROR_MORE_DATA
+                                     : dxgi::S_OK);
+    return;
+}
+
+void DxgiManager::output_find_closest_matching_mode(
+    Marshaler& m, const dxgi::OutputInfo& info, u32 native_width,
+    u32 native_height) {
+    const GuestAddr requested = m.arg_ptr(1);
+    const GuestAddr closest = m.arg_ptr(2);
+    const GuestAddr concerned_device = m.arg_ptr(3);
+    if (requested == 0 || closest == 0) {
+        m.set_return(dxgi::ERROR_INVALID_CALL);
+        return;
+    }
+    const u32 width = m_memory.read_u32(requested).value_or(0);
+    const u32 height = m_memory.read_u32(requested + 4).value_or(0);
+    u32 format = m_memory.read_u32(requested + 16).value_or(0);
+    if ((width == 0) != (height == 0) ||
+        (format == 0 && concerned_device == 0)) {
+        m.set_return(dxgi::ERROR_INVALID_CALL);
+        return;
+    }
+    if (format == 0) format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    const bool supported =
+        format == DXGI_FORMAT_R8G8B8A8_UNORM ||
+        format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB ||
+        format == DXGI_FORMAT_B8G8R8A8_UNORM ||
+        format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+    if (!supported) {
+        m.set_return(dxgi::DXGI_ERROR_NOT_FOUND);
+        return;
+    }
+    auto mode_info = info;
+    const auto mode = closest_virtual_display_mode(
+        native_width, native_height, width, height,
+        static_cast<u32>(std::max(0, info.right - info.left)),
+        static_cast<u32>(std::max(0, info.bottom - info.top)));
+    mode_info.left = mode_info.top = 0;
+    mode_info.right = static_cast<i32>(mode.width);
+    mode_info.bottom = static_cast<i32>(mode.height);
+    mode_info.refresh_rate_hz = closest_virtual_display_rate(
+        info.refresh_rate_hz, m_memory.read_u32(requested + 8).value_or(0),
+        m_memory.read_u32(requested + 12).value_or(0));
+    if (!write_mode_desc(m, closest, mode_info, format)) {
+        m.set_return(dxgi::ERROR_INVALID_CALL);
+        return;
+    }
+    m.set_return(dxgi::S_OK);
+    return;
+}
+
+void DxgiManager::output_find_closest_matching_mode1(
+    Marshaler& m, const dxgi::OutputInfo& info, u32 native_width,
+    u32 native_height) {
+    const GuestAddr requested = m.arg_ptr(1);
+    const GuestAddr closest = m.arg_ptr(2);
+    const GuestAddr concerned_device = m.arg_ptr(3);
+    if (requested == 0 || closest == 0) {
+        m.set_return(dxgi::ERROR_INVALID_CALL);
+        return;
+    }
+    const u32 width = m_memory.read_u32(requested).value_or(0);
+    const u32 height = m_memory.read_u32(requested + 4).value_or(0);
+    u32 format = m_memory.read_u32(requested + 16).value_or(0);
+    const u32 stereo = m_memory.read_u32(requested + 28).value_or(0);
+    if ((width == 0) != (height == 0) || stereo != 0 ||
+        (format == 0 && concerned_device == 0)) {
+        m.set_return(stereo != 0 ? dxgi::DXGI_ERROR_NOT_FOUND
+                                 : dxgi::ERROR_INVALID_CALL);
+        return;
+    }
+    if (format == 0) format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    const bool supported =
+        format == DXGI_FORMAT_R8G8B8A8_UNORM ||
+        format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB ||
+        format == DXGI_FORMAT_B8G8R8A8_UNORM ||
+        format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
+    if (!supported) {
+        m.set_return(dxgi::DXGI_ERROR_NOT_FOUND);
+        return;
+    }
+    auto mode_info = info;
+    const auto mode = closest_virtual_display_mode(
+        native_width, native_height, width, height,
+        static_cast<u32>(std::max(0, info.right - info.left)),
+        static_cast<u32>(std::max(0, info.bottom - info.top)));
+    mode_info.left = mode_info.top = 0;
+    mode_info.right = static_cast<i32>(mode.width);
+    mode_info.bottom = static_cast<i32>(mode.height);
+    mode_info.refresh_rate_hz = closest_virtual_display_rate(
+        info.refresh_rate_hz, m_memory.read_u32(requested + 8).value_or(0),
+        m_memory.read_u32(requested + 12).value_or(0));
+    if (!write_mode_desc(m, closest, mode_info, format) ||
+        m.write_u32(closest + 28, 0).is_err()) {
+        m.set_return(dxgi::ERROR_INVALID_CALL);
+        return;
+    }
+    m.set_return(dxgi::S_OK);
+    return;
+}
+
+void DxgiManager::output_wait_for_vblank(Marshaler& m,
+                                         const dxgi::OutputInfo& info) {
+    // Learn IDXGIOutput::WaitForVBlank: block until the next vertical
+    // blank, then return S_OK. Compositors drive their frame clock from
+    // this call, so returning E_NOTIMPL leaves them without a tick.
+    {
+        ApiUnlock unlocked(*this);
+        display_clock::wait_for_vertical_blank(info.refresh_rate_hz);
+    }
+    m.set_return(dxgi::S_OK);
+    return;
+}
+
+} // namespace vitreo::winapi::dxgi

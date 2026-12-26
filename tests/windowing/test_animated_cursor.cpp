@@ -199,7 +199,7 @@ TEST(AnimatedCursor, ZeroRateBecomesOneJiffyNotZero) {
 }
 
 TEST(AnimatedCursor, RejectsNonAconData) {
-    // A plain RT_CURSOR must not be mistaken for an animated one — the
+    // A plain RT_CURSOR must not be mistaken for an animated one -- the
     // caller falls through to the still decoder on an empty result.
     const std::vector<u8> dib = make_dib(0x55);
     std::vector<u8> rt{1, 0, 1, 0};
@@ -225,7 +225,7 @@ TEST(AnimatedCursor, TruncatedAniDoesNotOverrun) {
 }
 
 TEST(CurFile, DecodesHotspotFromDirectoryEntry) {
-    // The hotspot lives in the ICONDIRENTRY, not in a 4-byte prefix — reading
+    // The hotspot lives in the ICONDIRENTRY, not in a 4-byte prefix -- reading
     // it the RT_CURSOR way yields garbage coordinates.
     const std::vector<u8> cur = make_cur(0x77, 1, 0);
     const DecodedCursor out =
@@ -243,7 +243,7 @@ TEST(CurFile, RejectsPngCompressedEntry) {
     static const u8 kPng[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
     std::memcpy(cur.data() + 22, kPng, sizeof(kPng));
     // Decoding a PNG header as a BITMAPINFOHEADER would produce a plausible
-    // but wrong image rather than an honest failure.
+    // but wrong image rather than a failure.
     EXPECT_TRUE(
         decode_cur_file(cur.data(), static_cast<u32>(cur.size())).rgba.empty());
 }

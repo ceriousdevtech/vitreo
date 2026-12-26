@@ -25,9 +25,44 @@ namespace vitreo::graphics::gpu_watch {
 
 [[nodiscard]] bool enabled() noexcept;
 
-/// Append @p label to @p summary (a command buffer's contents), skipping an
-/// immediate repeat and capping the summary's length.
-void note(std::string& summary, const char* label);
+/// What a command buffer holds, in the order it was encoded: thousands of
+/// notes a frame, read only when one hangs or fails. So a note keeps the
+/// pipeline or the pass size it was given, and str() puts them into words.
+/// An immediate repeat is one note, and the number of notes is bounded.
+class Summary {
+public:
+    Summary() = default;
+    explicit Summary(const char* text) { note(text); }
+    ~Summary() { clear(); }
+    Summary(Summary&& other) noexcept;
+    Summary& operator=(Summary&& other) noexcept;
+    Summary(const Summary&) = delete;
+    Summary& operator=(const Summary&) = delete;
+
+    /// A render pass of this size; @p attachments: whether it has any.
+    void pass(usize width, usize height, bool attachments);
+    /// An id<MTLRenderPipelineState> or id<MTLComputePipelineState>, reported
+    /// by its label. Retained: the report may come after the pipeline is gone.
+    void pipeline(void* state);
+    /// Anything else; null and "" are left out.
+    void note(const char* text);
+
+    [[nodiscard]] bool empty() const noexcept { return m_notes.empty(); }
+    [[nodiscard]] std::string str() const;
+
+private:
+    enum class Kind : u8 { Pass, EmptyPass, Pipeline, Text };
+    struct Note {
+        u64 value;  ///< width << 32 | height, the pipeline, or an index of m_texts
+        Kind kind;
+        bool operator==(const Note&) const = default;
+    };
+    [[nodiscard]] bool add(Note note);
+    void clear() noexcept;
+
+    std::vector<Note> m_notes;
+    std::vector<std::string> m_texts;
+};
 
 /// An encodeWaitForEvent recorded into a command buffer. A buffer blocked on
 /// one stays MTLCommandBufferStatusCommitted (measured: a buffer queued
@@ -39,15 +74,20 @@ struct EventWait {
     u64 value{0};
 };
 
-/// Register @p command_buffer (an id<MTLCommandBuffer>, not yet committed)
-/// with its contents. Installs a completion handler; call before -commit.
-void track(void* command_buffer, std::string summary,
-           std::vector<EventWait> waits = {});
+/// Explicitly enqueue a command buffer and timestamp it if the timeline is on.
+void enqueue(void* command_buffer);
+
+/// Register and commit @p command_buffer (an id<MTLCommandBuffer>).
+void track_and_commit(void* command_buffer, Summary summary,
+                      std::vector<EventWait> waits);
+
+/// How many command buffers track_and_commit() has committed.
+[[nodiscard]] u64 commits() noexcept;
 
 /// Report @p command_buffer's GPU interval to graphics::note_gpu_interval
 /// (the performance overlay) when it completes, if a reader wants it now.
-/// track() does this itself; a command buffer committed without track()
-/// calls it directly.
+/// track_and_commit() does this itself; a command buffer committed
+/// independently can call it directly.
 void time_busy(void* command_buffer);
 
 }  // namespace vitreo::graphics::gpu_watch

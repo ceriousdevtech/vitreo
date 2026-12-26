@@ -82,7 +82,7 @@ namespace {
 //
 // Failing is the point. A shader that renders silently wrong is harder to
 // diagnose than one that refuses to be created, and the fake backend in these
-// tests has no descriptor tables, so this is the honest outcome here.
+// tests has no descriptor tables, so this is the correct outcome here.
 TEST_F(D3D11ManagerTest, ShaderPastFlatCapacityNeedsDescriptorTables) {
     create_default_device();
     const GuestAddr device = memory.read_u64(DEVICE_OUT).value();
@@ -111,15 +111,15 @@ TEST_F(D3D11ManagerTest, ShaderPastFlatCapacityNeedsDescriptorTables) {
 
     // t7 is the highest register the flat path can reach, so this one is served
     // the way it always was.
-    create_cs(graphics::BACKEND_MAX_TEXTURE_SLOTS - 1);
+    create_cs(::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS - 1);
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK)
         << "a shader inside the flat capacity must still compile";
     EXPECT_NE(memory.read_u64(SHADER_OUT).value(), 0u);
 
     // t8 is one past it. Without descriptor tables there is nowhere to bind it.
-    create_cs(graphics::BACKEND_MAX_TEXTURE_SLOTS);
+    create_cs(::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS);
     EXPECT_NE(cpu.gpr.rax, d3d11::S_OK)
-        << "a shader declaring t" << graphics::BACKEND_MAX_TEXTURE_SLOTS
+        << "a shader declaring t" << ::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS
         << " must not be created when it cannot be bound";
     EXPECT_EQ(memory.read_u64(SHADER_OUT).value(), 0u);
 }
@@ -277,7 +277,7 @@ TEST_F(D3D11ManagerTest, HighRegistersRoundTripThroughSetAndGet) {
 // guest calling CopySubresourceRegion1 got interface pointers written to an
 // address taken from the copy's DstX coordinate, and no copy.
 //
-// Nothing on slot 115 may behave like a getter. The honest response to an
+// Nothing on slot 115 may behave like a getter. The right response to an
 // unimplemented Context1 method is to do nothing observable, which for a void
 // D3D method means leaving the caller's memory alone.
 TEST_F(D3D11ManagerTest, Context1SlotsDoNotAliasTheComputeGetters) {
@@ -566,8 +566,12 @@ TEST_F(D3D11ManagerTest, CreateFenceAndSignalWaitAreReachableAndOrdered) {
     set_arg(0, context);
     set_arg(1, fence);
     set_arg(2, INITIAL + 5);
+    const auto flushes = backend.state.flushes;
     d3d11.impl_ContextMethod(marshaler, 147);  // Signal
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK) << "Signal";
+    // Measured (d3d11_fence_signal_flush_probe "sleep", x64 and x86): the
+    // fence reaches the value with no Flush, so Signal submits.
+    EXPECT_EQ(backend.state.flushes, flushes + 1) << "Signal was not submitted";
     set_arg(0, context);
     set_arg(1, fence);
     set_arg(2, INITIAL + 5);
@@ -613,7 +617,7 @@ TEST_F(D3D11ManagerTest, CreateFenceAndSignalWaitAreReachableAndOrdered) {
 // Learn (DispatchIndirect / DrawInstancedIndirect / DrawIndexedInstancedIndirect):
 // the argument buffer "must" carry D3D11_RESOURCE_MISC_DRAWINDIRECT_ARGS, and
 // the offset is DWORD-aligned. A guest that gets either wrong has a bug, and the
-// honest response is to decline the call with a diagnostic -- not to execute it
+// right response is to decline the call with a diagnostic -- not to execute it
 // against whatever bytes are at that address, which would draw garbage geometry
 // or dispatch an arbitrary number of threadgroups.
 TEST_F(D3D11ManagerTest, IndirectArgumentBufferMustBeTaggedAndDwordAligned) {

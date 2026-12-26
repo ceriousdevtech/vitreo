@@ -1,0 +1,35 @@
+isequalguid-same 1
+isequalguid-self 1
+isequalguid-diff 0
+isequalguid-highbit 0
+disconnect-uninit 0x800401f0 refs=1
+disconnect-null-uninit 0x80070057 refs=1
+getactive-uninit 0x800401f0 out=untouched
+register-uninit 0x800401f0 reg=0x7777 refs=1
+disconnect-null 0x80070057 refs=1
+disconnect-plain 0x00000000 refs=1
+disconnect-reserved 0x80070057 refs=1
+marshal 0x00000000 refs=2
+disconnect-marshaled 0x00000000 refs=1
+unmarshal-after-disconnect 0x800401fd out=null refs=1
+marshal-tablestrong 0x00000000 refs=2
+disconnect-tablestrong 0x00000000 refs=1
+unmarshal-tablestrong-after-disconnect 0x800401fd refs=1
+releasemarshaldata-after-disconnect 0x00000000 refs=1
+getactive-none 0x800401e3 out=null
+register-strong 0x00000000 regzero=0 refs=2
+getactive-strong 0x00000000 same=1 refs=3
+getactive-other 0x800401e3 out=null
+getactive-reserved 0x00000000 same=1
+rot-is-running 0x00000000
+rot-get-object 0x00000000 same=1
+register-weak-second 0x000401e7 refs=2
+revoke-strong 0x00000000 refs=1
+getactive-after-revoke-strong 0x800401e3 same=0 refs=1
+revoke-weak 0x00000000 refs=1
+revoke-again 0x80070057 refs=1
+revoke-zero 0x80070057 refs=1
+register-flags2 0x00000000 refs=2
+revoke-flags2 0x00000000 refs=1
+register-null-unk 0x80070057 reg=0x7777
+final refs=1

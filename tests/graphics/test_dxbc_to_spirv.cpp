@@ -173,7 +173,7 @@ TEST(DxbcToSpirvTest, RecognizesMOVInstruction) {
 TEST(DxbcToSpirvTest, RejectsUnsupportedOpcodes) {
     // Create a container with an unsupported opcode
     // This would require constructing custom bytecode with e.g. SAMPLE
-    // For now, we rely on the translator to fail honestly on unknown opcodes
+    // For now, we rely on the translator to fail on unknown opcodes
     // (tested implicitly by coverage)
 }
 
@@ -218,4 +218,80 @@ TEST(DxbcToSpirvTest, TranslatesCapturedAngleBlitVertexShaderDump) {
     auto compiled = compile_spirv_to_msl(
         result.spirv.data(), result.spirv.size(), ShaderStage::Vertex);
     EXPECT_TRUE(compiled.valid()) << "SPIR-V→MSL failed for ANGLE blit VS";
+}
+
+namespace {
+
+/// One ISG1/OSG1/PSG1 part: @p count 32-byte elements (DXC DxilContainer.h
+/// DxilProgramSignatureElement: Stream, SemanticName offset, SemanticIndex,
+/// SystemValue, CompType, Register, Mask, NeverWrites/AlwaysReads, 2 pad
+/// bytes, MinPrecision), the names after them.
+std::vector<u8> min_precision_signature(
+    const std::vector<std::tuple<std::string, u32, u32, u32, u32, u8, u32>>& elements) {
+    std::vector<u8> part(8 + elements.size() * 32u);
+    const auto put = [&](usize at, u32 v) { std::memcpy(part.data() + at, &v, 4); };
+    put(0, static_cast<u32>(elements.size()));
+    put(4, 8);
+    for (usize i = 0; i < elements.size(); ++i) {
+        const auto& [name, index, sv, type, reg, mask, precision] = elements[i];
+        const usize at = 8 + i * 32u;
+        put(at, 0);
+        put(at + 4, static_cast<u32>(part.size()));
+        put(at + 8, index);
+        put(at + 12, sv);
+        put(at + 16, type);
+        put(at + 20, reg);
+        part[at + 24] = mask;
+        put(at + 28, precision);
+        part.insert(part.end(), name.begin(), name.end());
+        part.push_back(0);
+    }
+    while (part.size() % 4 != 0) part.push_back(0);
+    return part;
+}
+
+std::vector<u8> dxbc_with_parts(const std::vector<std::pair<u32, std::vector<u8>>>& parts) {
+    std::vector<u8> out(32 + parts.size() * 4u);
+    const auto put = [&](usize at, u32 v) { std::memcpy(out.data() + at, &v, 4); };
+    put(0, 0x43425844u);  // "DXBC"
+    put(20, 1);
+    put(28, static_cast<u32>(parts.size()));
+    for (usize i = 0; i < parts.size(); ++i) {
+        put(32 + i * 4u, static_cast<u32>(out.size()));
+        const u32 fourcc = parts[i].first;
+        const u32 size = static_cast<u32>(parts[i].second.size());
+        out.insert(out.end(), reinterpret_cast<const u8*>(&fourcc),
+                   reinterpret_cast<const u8*>(&fourcc) + 4);
+        out.insert(out.end(), reinterpret_cast<const u8*>(&size),
+                   reinterpret_cast<const u8*>(&size) + 4);
+        out.insert(out.end(), parts[i].second.begin(), parts[i].second.end());
+    }
+    put(24, static_cast<u32>(out.size()));
+    return out;
+}
+
+}  // namespace
+
+// A shader whose outputs use a min16 type carries OSG1 (and a hull shader's
+// patch constants PSG1) instead of OSGN / PCSG: the same 32-byte elements as
+// ISG1. Both are its signatures.
+TEST(DxbcParserTest, MinPrecisionOutputAndPatchConstantSignaturesAreRead) {
+    const auto osg1 = min_precision_signature(
+        {{"SV_Target", 0, 0, 3, 0, 0xF, 1}, {"SV_Target", 1, 0, 3, 1, 0x3, 0}});
+    const auto psg1 = min_precision_signature({{"SV_TessFactor", 0, 13, 3, 0, 0x1, 1}});
+    const auto bytes = dxbc_with_parts(
+        {{static_cast<u32>(DxbcChunkType::OSG1), osg1},
+         {static_cast<u32>(DxbcChunkType::PSG1), psg1}});
+    const DxbcContainer container = parse_dxbc(bytes.data(), bytes.size());
+    ASSERT_EQ(container.output_signature.size(), 2u);
+    EXPECT_EQ(container.output_signature[0].semantic_name, "SV_Target");
+    EXPECT_EQ(container.output_signature[0].register_num, 0u);
+    EXPECT_EQ(container.output_signature[0].component_mask, 0xFu);
+    EXPECT_EQ(container.output_signature[0].component_type, 3u);
+    EXPECT_EQ(container.output_signature[1].semantic_index, 1u);
+    EXPECT_EQ(container.output_signature[1].register_num, 1u);
+    EXPECT_EQ(container.output_signature[1].component_mask, 0x3u);
+    ASSERT_EQ(container.patch_constant_signature.size(), 1u);
+    EXPECT_EQ(container.patch_constant_signature[0].semantic_name, "SV_TessFactor");
+    EXPECT_EQ(container.patch_constant_signature[0].system_value_type, 13u);
 }

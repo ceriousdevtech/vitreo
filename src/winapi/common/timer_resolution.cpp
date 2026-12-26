@@ -1,5 +1,7 @@
 #include "winapi/common/timer_resolution.hpp"
 
+#include "core/sync/timed_condition.hpp"
+
 #include <atomic>
 #include <map>
 #include <mutex>
@@ -57,6 +59,10 @@ u32 timer_resolution_effective() noexcept {
 
 bool timer_resolution_is_high() noexcept {
     return timer_resolution_effective() < TIMER_PERIOD_DEFAULT;
+}
+
+void sleep_until_deadline(std::chrono::steady_clock::time_point deadline) {
+    suspend_until(deadline);
 }
 
 void timer_resolution_reset_for_testing() noexcept {

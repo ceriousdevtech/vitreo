@@ -301,7 +301,7 @@ TEST_F(GdiTest, SelectObjectReturnsPreviousObject) {
     Handle prev1 = m_mgr->select_object(hdc, brush1);
     EXPECT_EQ(prev1, brush1);
 
-    // Second select — previous should be brush1
+    // Second select -- previous should be brush1
     Handle prev2 = m_mgr->select_object(hdc, brush2);
     EXPECT_EQ(prev2, brush1);
 }
@@ -932,7 +932,7 @@ TEST_F(GdiSpiTest, SpiDefaultReturnsTrueForUnknownAction) {
 
     entry.handler(m);
 
-    EXPECT_EQ(cpu_.gpr.rax, 1u); // TRUE — best-effort
+    EXPECT_EQ(cpu_.gpr.rax, 1u); // TRUE -- best-effort
 }
 
 TEST_F(GdiSpiTest, GetFontDataRegistersFiveArgumentStdcallSignature) {
@@ -1510,9 +1510,9 @@ TEST_F(GdiAlphaBlendTest, RejectsUnknownDcAndDegenerateExtents) {
 // =============================================================================
 //
 // Every blit that touches a DIB section converts the guest's pixel buffer into
-// the host surface and back. These pin the conversion itself — byte order, row
-// order, and indexed-colour matching — so the fast paths in the sync routines
-// stay honest about what they produce.
+// the host surface and back. These pin the conversion itself -- byte order, row
+// order, and indexed-colour matching -- so the fast paths in the sync routines
+// stay accurate about what they produce.
 
 class GdiDibConversionTest : public ::testing::Test {
 protected:
@@ -1550,7 +1550,7 @@ protected:
         (void)memory_.write_u32(BMI + 32,
                                 static_cast<u32>(color_table.size())); // biClrUsed
         for (size_t i = 0; i < color_table.size(); ++i) {
-            // RGBQUAD: blue, green, red, reserved — packed here as 0x00RRGGBB.
+            // RGBQUAD: blue, green, red, reserved -- packed here as 0x00RRGGBB.
             const u32 rgb = color_table[i];
             (void)memory_.write_u32(
                 BMI + 40 + static_cast<GuestAddr>(i) * 4,
@@ -2006,4 +2006,38 @@ TEST_F(GdiDIBTest, ComposeLayeredWindowReplacesSurfaceWithBlendFunctionAlpha) {
     // pptSrc offsets into the source.
     ASSERT_TRUE(m_mgr->compose_layered_window(win, src, 1, 0, 2, 1, 255, true, false));
     EXPECT_EQ(read(), (std::array<u8, 12>{0, 64, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0}));
+}
+
+TEST_F(GdiDIBTest, ComposeLayeredWindowDirtyRectReplacesOnlyThatRectangle) {
+    // Learn UPDATELAYEREDWINDOWINFO.prcDirty: "only the area in this rectangle
+    // is updated from the source DC"; the rest keeps the previous update.
+    const Handle screen = m_mgr->get_dc(0);
+    const Handle win = m_mgr->create_compatible_dc(0);
+    const Handle src = m_mgr->create_compatible_dc(0);
+    (void)m_mgr->select_object(win, m_mgr->create_compatible_bitmap(screen, 3, 1));
+    (void)m_mgr->select_object(src, m_mgr->create_compatible_bitmap(screen, 3, 1));
+    const auto fill = [&](Handle dc, std::initializer_list<u8> bytes) {
+        ASSERT_TRUE(m_mgr->with_device_surface(dc, [&](GdiManager::DeviceSurface& s) {
+            std::copy(bytes.begin(), bytes.end(), s.rgba);
+        }));
+    };
+    const auto read = [&]() {
+        std::array<u8, 12> out{};
+        EXPECT_TRUE(m_mgr->read_device_surface(win, [&](const GdiManager::ReadOnlyDeviceSurface& s) {
+            std::copy_n(s.rgba, out.size(), out.begin());
+        }));
+        return out;
+    };
+    fill(src, {128, 0, 0, 128, 0, 64, 0, 64, 0, 0, 32, 32});
+    fill(win, {255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255});
+    const std::array<i32, 4> middle{1, 0, 2, 1};
+    ASSERT_TRUE(m_mgr->compose_layered_window(win, src, 0, 0, 3, 1, 255, true, false, &middle));
+    EXPECT_EQ(read(), (std::array<u8, 12>{255, 255, 255, 255, 0, 64, 0, 64, 255, 255, 255, 255}));
+    // An empty rectangle updates nothing.
+    const std::array<i32, 4> empty{2, 0, 2, 1};
+    ASSERT_TRUE(m_mgr->compose_layered_window(win, src, 0, 0, 3, 1, 255, true, false, &empty));
+    EXPECT_EQ(read(), (std::array<u8, 12>{255, 255, 255, 255, 0, 64, 0, 64, 255, 255, 255, 255}));
+    // NULL: the whole surface.
+    ASSERT_TRUE(m_mgr->compose_layered_window(win, src, 0, 0, 3, 1, 255, true, false, nullptr));
+    EXPECT_EQ(read(), (std::array<u8, 12>{128, 0, 0, 128, 0, 64, 0, 64, 0, 0, 32, 32}));
 }

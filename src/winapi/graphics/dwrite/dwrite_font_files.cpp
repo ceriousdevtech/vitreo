@@ -5,9 +5,10 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/graphics/dwrite/font_backend.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/core/marshaler.hpp"
 
+#include <vitreo/hash.hpp>
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -25,7 +26,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dwrite {
 std::optional<std::vector<u8>> DWriteManager::read_vfs_file(
     const std::u16string& path) const {
     if (m_vfs == nullptr || path.empty()) return std::nullopt;
@@ -461,6 +462,55 @@ std::optional<std::u16string> DWriteManager::publish_font_file(
         if (existing.is_ok() && existing.value().size == cached->second.size)
             return path;
     }
+    std::string extension =
+        std::filesystem::path(font.source_path).extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char ch) {
+                       return static_cast<char>(std::tolower(ch));
+                   });
+    if (extension != ".ttf" && extension != ".ttc" &&
+        extension != ".otf") {
+        extension = ".font";
+    }
+    const auto guest_name = [&](u64 hash) {
+        std::ostringstream name;
+        name << "C:\\Windows\\Fonts\\Vitreo-" << std::hex
+             << std::setw(16) << std::setfill('0') << hash << extension;
+        return name.str();
+    };
+    const auto remember = [&](const std::string& guest_path, usize size) {
+        const auto wide = utf8_to_utf16(guest_path);
+        std::u16string path(reinterpret_cast<const char16_t*>(wide.data()), wide.size());
+        if (!version.empty() && source_version() == version) {
+            // Bound metadata without retaining potentially large loader blobs.
+            if (m_published_fonts.size() >= 256) m_published_fonts.clear();
+            m_published_fonts[key] = {version, font.source_data, path, size};
+        }
+        return path;
+    };
+
+    // A host font file is published under a name derived from its identity
+    // (path, device, inode, size, change times), so a process whose cache is
+    // cold finds the copy another process already published with two stats
+    // instead of reading and hashing the whole font. The copy is the whole
+    // source file, so its size is the source's size.
+    std::string guest_path;
+    usize expected_size = 0;
+    if (!font.source_data && !version.empty()) {
+        struct stat info {};
+        if (::stat(font.source_path.c_str(), &info) == 0 && info.st_size > 0) {
+            const std::string identity = font.source_path + "\n" + version;
+            guest_path = guest_name(fnv1a64_bytes(
+                reinterpret_cast<const u8*>(identity.data()), identity.size(),
+                kFnv1a64TruncatedBasis));
+            expected_size = static_cast<usize>(info.st_size);
+            auto existing = m_vfs->stat(guest_path);
+            if (existing.is_ok() && existing.value().size == expected_size) {
+                return remember(guest_path, expected_size);
+            }
+        }
+    }
+
     // Loader faces already own immutable bytes; copying them only to hash
     // and write them back out is wasted work.
     std::optional<std::vector<u8>> loaded;
@@ -473,42 +523,24 @@ std::optional<std::u16string> DWriteManager::publish_font_file(
     }
     if (data == nullptr || data->empty()) return std::nullopt;
 
-    u64 hash = 1469598103934665603ull;
-    for (const u8 byte : *data) {
-        hash ^= byte;
-        hash *= 1099511628211ull;
-    }
-    std::string extension =
-        std::filesystem::path(font.source_path).extension().string();
-    std::transform(extension.begin(), extension.end(), extension.begin(),
-                   [](unsigned char ch) {
-                       return static_cast<char>(std::tolower(ch));
-                   });
-    if (extension != ".ttf" && extension != ".ttc" &&
-        extension != ".otf") {
-        extension = ".font";
-    }
-    std::ostringstream name;
-    name << "C:\\Windows\\Fonts\\Vitreo-" << std::hex
-         << std::setw(16) << std::setfill('0') << hash << extension;
-    const std::string guest_path = name.str();
-
-    const auto published_path = [&]() {
-        const auto wide = utf8_to_utf16(guest_path);
-        std::u16string path(reinterpret_cast<const char16_t*>(wide.data()), wide.size());
-        if (!version.empty() && source_version() == version) {
-            // Bound metadata without retaining potentially large loader blobs.
-            if (m_published_fonts.size() >= 256) m_published_fonts.clear();
-            m_published_fonts[key] = {version, font.source_data, path, data->size()};
+    // Loader bytes, and a host file that changed while it was read, are
+    // named by their content.
+    if (guest_path.empty() || data->size() != expected_size ||
+        source_version() != version) {
+        guest_path = guest_name(
+            fnv1a64_bytes(data->data(), data->size(), kFnv1a64TruncatedBasis));
+        auto existing = m_vfs->stat(guest_path);
+        if (existing.is_ok() && existing.value().size == data->size()) {
+            return remember(guest_path, data->size());
         }
-        return path;
-    };
-    auto existing = m_vfs->stat(guest_path);
-    if (existing.is_ok() && existing.value().size == data->size()) {
-        return published_path();
     }
+
+    // Write a private temporary file and rename it into place, so another
+    // process never sees (or trusts) a partly written font.
+    const std::string temp_path =
+        guest_path + "." + std::to_string(::getpid()) + ".tmp";
     auto opened = m_vfs->open(
-        guest_path, capsule::AccessMode::Write, capsule::ShareMode::Read,
+        temp_path, capsule::AccessMode::Write, capsule::ShareMode::Read,
         capsule::CreationDisposition::CreateAlways);
     if (opened.is_err()) return std::nullopt;
     const capsule::FileHandle handle = opened.value();
@@ -518,13 +550,30 @@ std::optional<std::u16string> DWriteManager::publish_font_file(
             handle, std::span<const u8>(*data).subspan(offset));
         if (written.is_err() || written.value() == 0) {
             (void)m_vfs->close(handle);
+            (void)m_vfs->remove(temp_path);
             return std::nullopt;
         }
         offset += written.value();
     }
     (void)m_vfs->flush(handle);
     (void)m_vfs->close(handle);
-    return published_path();
+    if (m_vfs->rename(temp_path, guest_path).is_err()) {
+        // The rename does not replace: either another process renamed a
+        // good copy into place first, or a wrong copy is in the way.
+        auto existing = m_vfs->stat(guest_path);
+        if (existing.is_ok() && existing.value().size != data->size()) {
+            (void)m_vfs->remove(guest_path);
+            if (m_vfs->rename(temp_path, guest_path).is_ok()) {
+                return remember(guest_path, data->size());
+            }
+            existing = m_vfs->stat(guest_path);
+        }
+        (void)m_vfs->remove(temp_path);
+        if (existing.is_err() || existing.value().size != data->size()) {
+            return std::nullopt;
+        }
+    }
+    return remember(guest_path, data->size());
 }
 
 GuestAddr DWriteManager::create_local_font_file(
@@ -563,4 +612,4 @@ GuestAddr DWriteManager::create_local_font_file(
     return file;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dwrite

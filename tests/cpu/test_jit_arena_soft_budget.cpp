@@ -19,6 +19,7 @@
 #include <libkern/OSCacheControl.h>
 #include <mach/mach.h>
 #include <pthread.h>
+#include <vitreo/hash.hpp>
 
 #include "core/cpu/decode/decoder.hpp"
 #include "core/cpu/jit/block_cache.hpp"
@@ -97,6 +98,9 @@ void settle_and_sweep() {
     for (int i = 0; i < 20 && JitCodeArena::arena_pending_free_count() != 0; ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
         (void)JitCodeArena::sweep_retired_chunks();
+    }
+    if (JitCodeArena::pending_memo_retirements() != 0) {
+        (void)JitCodeArena::reclaim_arena_if_requested();
     }
 }
 
@@ -750,4 +754,303 @@ TEST(JitArenaSoftBudget, AWorkingSetAboveTheBudgetStopsRecompilingThroughTheMemo
     EXPECT_EQ(emits[kPasses - 1], 0u);
     EXPECT_EQ(emits[kPasses - 2], 0u);
     EXPECT_LE(total, kBlocks + kBlocks / 2);
+}
+
+TEST(JitArenaSoftBudget, MemoRetirementOnlyRemovesTheRevokedGeneration) {
+    PinnedNormalPressure pinned;
+    EmptyArenaAtConfiguredBudget empty;
+    JitCompileMemo::clear_compile_memo();
+    JitCompileMemo::enable_compile_memo();
+    struct MemoOff {
+        ~MemoOff() {
+            JitCompileMemo::disable_compile_memo();
+            JitCompileMemo::clear_compile_memo();
+        }
+    } memo_off;
+    GuestMemory memory;
+    constexpr usize page = 4096;
+    ASSERT_TRUE(fill_mov_blocks(memory, 3 * page / kStride));
+    JitCompiler jit(memory);
+    JitCodeArena::Cursor old_cursor;
+    JitCodeArena::Cursor live_cursor;
+    u64 old_generation = 0;
+    u64 live_generation = 0;
+    auto* old_code = static_cast<u8*>(JitCodeArena::alloc(
+        old_cursor, JitCodeArena::chunk_code_capacity(), old_generation));
+    void* live_code = JitCodeArena::alloc(
+        live_cursor, JitCodeArena::chunk_code_capacity(), live_generation);
+    JitCodeArena::release_chunk(old_cursor);
+    JitCodeArena::release_chunk(live_cursor);
+    ASSERT_NE(old_code, nullptr);
+    ASSERT_NE(live_code, nullptr);
+    ASSERT_NE(old_generation, live_generation);
+
+    const auto key_for = [&](GuestAddr addr, bool is_64bit = false) {
+        JitCompileMemo::CompiledKey key{};
+        key.start_addr = addr;
+        key.guest_size = 5;  // MOV length in fill_mov_blocks.
+        key.code_hash = fnv1a64_bytes(memory.fetch_ptr(addr, key.guest_size),
+                                     key.guest_size);
+        key.is_64bit = is_64bit;
+        return key;
+    };
+    const auto fill_record = [&](JitCompileMemo::CompiledRecord& record,
+                                 void* code, u64 generation) {
+        record.memory = &memory;
+        record.code = code;
+        record.arena_generation = generation;
+    };
+    const auto publish = [&](const auto& key, void* code, u64 generation) {
+        return JitCompileMemo::publish_record(key, code, generation, 0,
+            [&](auto& record) { fill_record(record, code, generation); });
+    };
+    const auto old_key = key_for(kCodeBase);
+    const auto live_key = key_for(kCodeBase, true);
+    ASSERT_TRUE(publish(old_key, old_code, old_generation));
+    ASSERT_TRUE(publish(live_key, live_code, live_generation));
+    ASSERT_TRUE(publish(key_for(kCodeBase + page), old_code + 16, old_generation));
+    ASSERT_EQ(JitCompileMemo::compile_memo_size(), 3u);
+
+    std::atomic<bool> build_ready{false};
+    std::atomic<bool> retired{false};
+    bool inserted_late = false;
+    std::thread publisher([&] {
+        inserted_late = JitCompileMemo::publish_record(
+            key_for(kCodeBase + 2 * page), old_code + 32, old_generation, 0,
+            [&](auto& record) {
+                build_ready.store(true, std::memory_order_release);
+                while (!retired.load(std::memory_order_acquire)) {
+                    std::this_thread::yield();
+                }
+                fill_record(record, old_code + 32, old_generation);
+            });
+        build_ready.store(true, std::memory_order_release);
+    });
+    while (!build_ready.load(std::memory_order_acquire)) {
+        std::this_thread::yield();
+    }
+    const bool did_retire = JitCodeArena::retire_arena_chunk_containing(old_code);
+    // Reuse the physical bytes while old publications remain queued and
+    // another compiler is still building a memo entry for the old lifetime.
+    const usize reclaimed = JitCodeArena::sweep_retired_chunks(/*drained=*/true);
+    JitCodeArena::Cursor reused_cursor;
+    u64 reused_generation = 0;
+    void* reused_code = JitCodeArena::alloc(
+        reused_cursor, JitCodeArena::chunk_code_capacity(), reused_generation);
+    JitCodeArena::release_chunk(reused_cursor);
+    retired.store(true, std::memory_order_release);
+    publisher.join();
+
+    ASSERT_TRUE(did_retire);
+    ASSERT_GT(reclaimed, 0u);
+    ASSERT_EQ(reused_code, old_code);
+    ASSERT_NE(reused_generation, old_generation);
+    EXPECT_FALSE(inserted_late);
+    EXPECT_EQ(JitCompileMemo::compile_memo_size(), 3u);
+    EXPECT_FALSE(JitCodeArena::arena_code_live(old_code, old_generation));
+    EXPECT_TRUE(memory.jit_code_pages_overlap(kCodeBase + page, page));
+    EXPECT_EQ(JitCompileMemo::purge_shared_records_overlapping(
+        kCodeBase + page, 5, 1), 0u);
+
+    const auto matches = [&](const auto& key, void* code, u64 generation) {
+        BasicBlock block;
+        block.start_addr = key.start_addr;
+        block.byte_length = key.guest_size;
+        block.is_64bit = key.is_64bit;
+        block.compiled_code = code;
+        block.compiled_arena_generation = generation;
+        return JitCompileMemo::translation_matches_current_bytes(memory, block);
+    };
+    EXPECT_FALSE(matches(old_key, old_code, old_generation));
+    EXPECT_TRUE(matches(live_key, live_code, live_generation));
+    ASSERT_TRUE(publish(old_key, reused_code, reused_generation));
+    JitCompileMemo::maintain_retirements();
+    EXPECT_EQ(JitCompileMemo::compile_memo_size(), 2u);
+    EXPECT_FALSE(matches(old_key, old_code, old_generation));
+    EXPECT_TRUE(matches(old_key, reused_code, reused_generation));
+    EXPECT_TRUE(matches(live_key, live_code, live_generation));
+    EXPECT_TRUE(memory.jit_code_pages_overlap(kCodeBase, page));
+    EXPECT_FALSE(memory.jit_code_pages_overlap(kCodeBase + page, 2 * page));
+
+    EXPECT_TRUE(JitCodeArena::retire_arena_chunk_containing(reused_code));
+    JitCompileMemo::maintain_retirements();
+    EXPECT_EQ(JitCompileMemo::compile_memo_size(), 1u);
+    EXPECT_TRUE(JitCodeArena::retire_arena_chunk_containing(live_code));
+    JitCompileMemo::maintain_retirements();
+    EXPECT_EQ(JitCompileMemo::compile_memo_size(), 0u);
+    EXPECT_FALSE(memory.jit_code_pages_overlap(kCodeBase, page));
+}
+
+TEST(JitArenaSoftBudget, MemoRetirementBacklogDefersArmingUntilCleanup) {
+    PinnedNormalPressure pinned;
+    EmptyArenaAtConfiguredBudget empty;
+    JitCompileMemo::clear_compile_memo();
+    GuestMemory memory;
+    const usize capacity = JitCodeArena::arena_chunk_count();
+    ASSERT_GT(capacity, 32u);
+    ASSERT_TRUE(fill_mov_blocks(memory, capacity));
+    JitCompiler jit(memory);
+    JitCodeArena::Cursor cursor;
+    const usize chunk_size = JitCodeArena::chunk_code_capacity();
+    const usize soft_before = JitCodeArena::arena_current_soft_budget();
+
+    // Recycle one physical address without a memo safe point. Each retired
+    // generation still owns metadata for its guest code.
+    void* reused = nullptr;
+    for (usize i = 0; i < capacity; ++i) {
+        u64 generation = 0;
+        void* code = JitCodeArena::alloc(cursor, chunk_size, generation);
+        JitCodeArena::release_chunk(cursor);
+        ASSERT_NE(code, nullptr);
+        if (i == 0) reused = code;
+        ASSERT_EQ(code, reused);
+        JitCompileMemo::CompiledKey key{};
+        key.start_addr = kCodeBase + i * kStride;
+        key.guest_size = 5;
+        ASSERT_TRUE(JitCompileMemo::publish_record(key, code, generation, 0,
+            [&](auto& record) {
+                record.code = code;
+                record.arena_generation = generation;
+                record.memory = &memory;
+            }));
+        ASSERT_TRUE(JitCodeArena::retire_arena_chunk_containing(code));
+        ASSERT_EQ(JitCodeArena::sweep_retired_chunks(/*drained=*/true), 1u);
+    }
+    EXPECT_EQ(JitCodeArena::pending_memo_retirements(), capacity);
+    EXPECT_EQ(JitCompileMemo::compile_memo_size(), capacity);
+    EXPECT_EQ(JitCodeArena::arena_pending_free_count(), 0u);
+    EXPECT_EQ(JitCodeArena::arena_live_bytes(), 0u);
+    EXPECT_FALSE(JitCodeArena::has_room(cursor));
+    u64 generation = 0;
+    EXPECT_EQ(JitCodeArena::alloc(cursor, chunk_size, generation), nullptr);
+    BasicBlock block = decode_mov(kCodeBase, block_value(0));
+    EXPECT_EQ(jit.compile(block), nullptr);
+    EXPECT_TRUE(jit.compile_deferred());
+    EXPECT_EQ(JitCodeArena::arena_current_soft_budget(), soft_before);
+    {
+        JitCodeArena::ArenaReadLease lease{JitCodeArena::ArenaReadLease::StableExecution{}};
+        EXPECT_TRUE(static_cast<bool>(lease));
+    }
+
+    EXPECT_FALSE(JitCodeArena::reclaim_arena_if_requested());
+    EXPECT_EQ(JitCodeArena::pending_memo_retirements(), capacity - 1);
+    EXPECT_EQ(JitCompileMemo::compile_memo_size(), capacity - 1);
+    CompiledBlock* compiled = jit.compile(block);
+    ASSERT_NE(compiled, nullptr);
+    EXPECT_EQ(compiled->code, reused);
+    EXPECT_FALSE(jit.compile_deferred());
+    JitCompileMemo::clear_compile_memo();
+    EXPECT_EQ(JitCodeArena::pending_memo_retirements(), 0u);
+    EXPECT_FALSE(memory.jit_code_pages_overlap(kCodeBase, capacity * kStride));
+}
+
+TEST(JitArenaSoftBudget, MemoClearLeavesInFlightCreditForItsObserver) {
+    PinnedNormalPressure pinned;
+    EmptyArenaAtConfiguredBudget empty;
+    JitCompileMemo::clear_compile_memo();
+    GuestMemory memory;
+    JitCompiler jit(memory);
+    JitCodeArena::Cursor cursor;
+    u64 generation = 0;
+    void* code = JitCodeArena::alloc(cursor, JitCodeArena::chunk_code_capacity(),
+                                    generation);
+    JitCodeArena::release_chunk(cursor);
+    ASSERT_NE(code, nullptr);
+
+    static std::atomic<bool> callback_ready;
+    static std::atomic<bool> callback_continue;
+    callback_ready.store(false, std::memory_order_relaxed);
+    callback_continue.store(false, std::memory_order_relaxed);
+    JitCodeArena::set_retirement_observer([](const std::vector<u64>& generations) {
+        callback_ready.store(true, std::memory_order_release);
+        while (!callback_continue.load(std::memory_order_acquire)) {
+            std::this_thread::yield();
+        }
+        JitCompileMemo::queue_retired_generations(generations);
+    }, &JitCompileMemo::maintain_retirements);
+    bool retired = false;
+    std::thread retirement([&] {
+        retired = JitCodeArena::retire_arena_chunk_containing(code);
+        callback_ready.store(true, std::memory_order_release);
+    });
+    while (!callback_ready.load(std::memory_order_acquire)) {
+        std::this_thread::yield();
+    }
+    EXPECT_EQ(JitCodeArena::pending_memo_retirements(), 1u);
+    JitCompileMemo::clear_compile_memo();
+    EXPECT_EQ(JitCodeArena::pending_memo_retirements(), 1u);
+    callback_continue.store(true, std::memory_order_release);
+    retirement.join();
+    JitCodeArena::set_retirement_observer(&JitCompileMemo::queue_retired_generations,
+                                         &JitCompileMemo::maintain_retirements);
+
+    ASSERT_TRUE(retired);
+    EXPECT_FALSE(JitCodeArena::reclaim_arena_if_requested());
+    EXPECT_EQ(JitCodeArena::pending_memo_retirements(), 0u);
+    JitCompileMemo::clear_compile_memo();
+    EXPECT_EQ(JitCodeArena::pending_memo_retirements(), 0u);
+}
+
+// A program behind a game keeps the code it runs there and what it translated
+// there, and hands back the rest, with no guest thread of its own awake to do
+// it and the last chunk still open.
+TEST(JitArenaSoftBudget, BehindAGameTheCodeThatNoLongerRunsIsGivenBack) {
+    PinnedNormalPressure pinned;
+    EmptyArenaAtConfiguredBudget empty;
+    const usize fill = JitCodeArena::chunk_code_capacity();
+    JitCodeArena::Cursor cursor;
+    struct Chunk { void* code; u64 generation; };
+    std::vector<Chunk> old;
+    for (usize i = 0; i + 1 < kSoft / kChunk; ++i) {
+        u64 generation = 0;
+        void* const code = JitCodeArena::alloc(cursor, fill, generation);
+        ASSERT_NE(code, nullptr);
+        old.push_back({code, generation});
+        JitCodeArena::note_chunk_hit(code, 1000);
+    }
+    EXPECT_FALSE(JitCodeArena::give_back_step(4)) << "not behind a game";
+
+    JitCodeArena::set_behind_game(true);
+    EXPECT_EQ(JitCodeArena::arena_current_soft_budget(), kSoft / 4);
+    // What ran before counts for nothing. This one runs now. (A round halves
+    // the counts.)
+    JitCodeArena::note_chunk_hit(old[1].code, 500);
+    const usize keep = JitCodeArena::behind_game_keep() / fill;
+    ASSERT_GE(keep, 1u);
+    int steps = 0;
+    while (JitCodeArena::give_back_step(4) && ++steps < 200) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    EXPECT_LT(steps, 200);
+    EXPECT_EQ(JitCodeArena::arena_pending_free_count(), 0u);
+    const auto live = [&] {
+        return std::count_if(old.begin(), old.end(), [](const Chunk& c) {
+            return JitCodeArena::arena_code_live(c.code, c.generation);
+        });
+    };
+    EXPECT_EQ(static_cast<usize>(live()), keep);
+    EXPECT_TRUE(JitCodeArena::arena_code_live(old[1].code, old[1].generation));
+    EXPECT_LE(JitCodeArena::arena_bytes_used(), JitCodeArena::behind_game_keep());
+
+    // The compiler whose open chunk went takes another, and what it makes
+    // from here on is not old.
+    std::vector<Chunk> fresh;
+    for (usize i = 0; i < keep + 1; ++i) {
+        u64 generation = 0;
+        void* const code = JitCodeArena::alloc(cursor, fill, generation);
+        ASSERT_NE(code, nullptr);
+        fresh.push_back({code, generation});
+    }
+    for (steps = 0; JitCodeArena::give_back_step(4) && steps < 200; ++steps) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    EXPECT_EQ(live(), 0);
+    for (const Chunk& c : fresh) {
+        EXPECT_TRUE(JitCodeArena::arena_code_live(c.code, c.generation));
+    }
+    JitCodeArena::release_chunk(cursor);
+
+    JitCodeArena::set_behind_game(false);
+    EXPECT_EQ(JitCodeArena::arena_current_soft_budget(), kSoft);
+    EXPECT_FALSE(JitCodeArena::give_back_step(4));
 }

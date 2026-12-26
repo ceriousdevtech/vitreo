@@ -1,0 +1,24 @@
+init=1
+== dlgitem dlg=1 link=1 class=SysLink
+initial gettext=22 "sys link display text"
+set ret=1 sub_saw_settext=0
+after gettext=90 "For more information, <a href="https://go.microsoft.com/fwlink/?LinkId=1">click here</a>."
+after  link0 id="" url="https://go.microsoft.com/fwlink/?LinkId=1"
+== subclass_dlgitem dlg=1 link=1 class=SysLink
+initial gettext=22 "sys link display text"
+subclassed old_nonzero=1
+set ret=1 sub_saw_settext=1
+after gettext=90 "For more information, <a href="https://go.microsoft.com/fwlink/?LinkId=1">click here</a>."
+after  link0 id="" url="https://go.microsoft.com/fwlink/?LinkId=1"
+== subclass_setwindowtext dlg=1 link=1 class=SysLink
+initial gettext=22 "sys link display text"
+subclassed old_nonzero=1
+set ret=1 sub_saw_settext=1
+after gettext=90 "For more information, <a href="https://go.microsoft.com/fwlink/?LinkId=1">click here</a>."
+after  link0 id="" url="https://go.microsoft.com/fwlink/?LinkId=1"
+== subclass_sendmessage dlg=1 link=1 class=SysLink
+initial gettext=22 "sys link display text"
+subclassed old_nonzero=1
+set ret=1 sub_saw_settext=1
+after gettext=90 "For more information, <a href="https://go.microsoft.com/fwlink/?LinkId=1">click here</a>."
+after  link0 id="" url="https://go.microsoft.com/fwlink/?LinkId=1"

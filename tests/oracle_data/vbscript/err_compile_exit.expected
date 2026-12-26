@@ -1,0 +1,7 @@
+#stdout 0
+
+#stderr 114
+C:\vvbsprobe\scripts\err_compile_exit.vbs(1, 6) Microsoft VBScript compilation error: Invalid 'exit' statement
+
+
+#exit 1

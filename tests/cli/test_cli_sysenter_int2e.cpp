@@ -327,7 +327,7 @@ TEST(X86Int2EDispatchTest, CallbackUnknownServiceNumberFailsHonestly) {
     const std::array<vitreo::u8, 8> code{
         0xB8, 0xEF, 0xBE, 0x00, 0x00, // mov eax, 0xBEEF
         0xCD, 0x2E,                   // int 2Eh
-        0xC3,                         // ret — must not complete as success
+        0xC3,                         // ret -- must not complete as success
     };
     ASSERT_TRUE(memory.write_bytes(
         code_addr, code.data(), code.size()).is_ok());
@@ -367,10 +367,42 @@ vitreo::cli::RunResult run_x64_syscall(vitreo::winapi::ThunkRegistry& registry,
     cpu.init_long_mode();
     cpu.rip = code_addr;
     cpu.set_sp(0x2fff0);
+    // Seeds for the volatile state the return path defines.
+    cpu.gpr.rdx = 0x2222222222222222ull;
+    cpu.gpr.r8 = 0x8888888888888888ull;
+    cpu.gpr.r9 = 0x9999999999999999ull;
+    cpu.gpr.rbx = 0x3333333333333333ull;
+    for (int i = 0; i < 16; ++i) {
+        cpu.sse.xmm[i].u64_[0] = 0xA0A0A0A0A0A0A0A0ull + i;
+        cpu.sse.xmm[i].u64_[1] = 0xB0B0B0B0B0B0B0B0ull + i;
+    }
     vitreo::winapi::ProcessManager process_mgr;
     vitreo::cli::RunConfig config;
     config.max_instructions = 64;
     return run_execution_loop(cpu, memory, registry, process_mgr, config);
+}
+
+// syscall_return_registers_probe: a SYSCALL returns with RDX, R9, R10 and
+// XMM0-XMM5 zero and R8 = RSP, for a service and for a number that names
+// none alike; the non-volatile registers are the caller's.
+void expect_x64_syscall_return_state(const vitreo::cpu::CpuState& cpu) {
+    EXPECT_EQ(cpu.gpr.rdx, 0u);
+    EXPECT_EQ(cpu.gpr.r9, 0u);
+    EXPECT_EQ(cpu.gpr.r10, 0u);
+    // The stack pointer at the SYSCALL (the program's `hlt` then faults and
+    // moves RSP, so only R8 still holds it).
+    EXPECT_EQ(cpu.gpr.r8, 0x2fff0u);
+    EXPECT_EQ(cpu.gpr.rbx, 0x3333333333333333ull);
+    for (int i = 0; i < 6; ++i) {
+        SCOPED_TRACE(i);
+        EXPECT_EQ(cpu.sse.xmm[i].u64_[0], 0u);
+        EXPECT_EQ(cpu.sse.xmm[i].u64_[1], 0u);
+    }
+    for (int i = 6; i < 16; ++i) {
+        SCOPED_TRACE(i);
+        EXPECT_EQ(cpu.sse.xmm[i].u64_[0], 0xA0A0A0A0A0A0A0A0ull + i);
+        EXPECT_EQ(cpu.sse.xmm[i].u64_[1], 0xB0B0B0B0B0B0B0B0ull + i);
+    }
 }
 
 }  // namespace
@@ -411,6 +443,59 @@ TEST(X64SyscallDispatchTest, EntersTheServiceEaxNamesWithR10AsArgZero) {
     EXPECT_EQ(cpu.gpr.rax, 0x222u);
     // SYSCALL leaves the return RIP in RCX (the `hlt`).
     EXPECT_EQ(cpu.gpr.rcx, 0x24000u + 22u);
+    expect_x64_syscall_return_state(cpu);
+}
+
+// syscall_return_registers_probe: bits 0-11 of EAX are the index, bit 12
+// selects the table (1 = win32k), and the bits above are ignored: 0x1000F is
+// NtClose's 0xF, 0x2000 and 0x4000 are service 0, and 0x3FFF and 0xFFFFFFFF
+// are index 0xFFF of the win32k table.
+TEST(X64SyscallDispatchTest, DecodesIndexAndTableBitAndIgnoresTheRest) {
+    vitreo::winapi::ThunkRegistry registry(0x00007FFB00000000ull);
+    vitreo::u32 entered = 0;
+    vitreo::winapi::DllExports ntdll;
+    vitreo::winapi::DllExports win32u;
+    for (const char* name : {"NtFirst", "NtSecond"}) {
+        const vitreo::u32 id = name[2] == 'F' ? 1u : 2u;
+        ntdll.entries.push_back(vitreo::winapi::ExportEntry{
+            name, 0,
+            [&entered, id](vitreo::winapi::Marshaler& m) {
+                entered = id;
+                m.set_return(0);
+            },
+            4});
+    }
+    win32u.entries.push_back(vitreo::winapi::ExportEntry{
+        "NtUserFirst", 0,
+        [&entered](vitreo::winapi::Marshaler& m) {
+            entered = 0x1001;
+            m.set_return(0);
+        },
+        4});
+    ASSERT_TRUE(registry.register_dll("ntdll.dll", std::move(ntdll)).is_ok());
+    ASSERT_TRUE(registry.register_dll("win32u.dll", std::move(win32u)).is_ok());
+    registry.publish_native_services(
+        {registry.get_thunk_address("ntdll.dll", "NtFirst").value(),
+         registry.get_thunk_address("ntdll.dll", "NtSecond").value()});
+    registry.publish_native_services(
+        {registry.get_thunk_address("win32u.dll", "NtUserFirst").value()}, 1);
+
+    struct Case { vitreo::u32 number; vitreo::u32 enters; };
+    for (const Case c : {Case{0x1u, 2u}, Case{0x10001u, 2u}, Case{0x2000u, 1u},
+                         Case{0x4000u, 1u}, Case{0x1000u, 0x1001u},
+                         Case{0x3000u, 0x1001u}, Case{0x1001u, 0u},
+                         Case{0x1FFFu, 0u}, Case{0x3FFFu, 0u},
+                         Case{0xFFFFFFFFu, 0u}, Case{0xFFFu, 0u}}) {
+        SCOPED_TRACE(c.number);
+        entered = 0;
+        vitreo::cpu::CpuState cpu;
+        const auto result = run_x64_syscall(registry, cpu, c.number, 0);
+        EXPECT_EQ(static_cast<vitreo::u32>(result.exit_code), 0xC0000096u);
+        EXPECT_EQ(entered, c.enters);
+        EXPECT_EQ(cpu.gpr.rax, c.enters == 0 ? 0xC000001Cu : 0u);
+        EXPECT_EQ(cpu.gpr.rcx, 0x24000u + 22u);
+        expect_x64_syscall_return_state(cpu);
+    }
 }
 
 // ntdll_service_layout_probe "service 0xfff": a number past the service
@@ -432,5 +517,6 @@ TEST(X64SyscallDispatchTest, NumberPastTheTableIsInvalidSystemService) {
         EXPECT_EQ(cpu.rip, 0x24000u + 22u);
         EXPECT_EQ(cpu.gpr.rax, 0xC000001Cu);
         EXPECT_EQ(cpu.gpr.rcx, 0x24000u + 22u);
+        expect_x64_syscall_return_state(cpu);
     }
 }

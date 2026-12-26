@@ -12,17 +12,18 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
+#include "winapi/fwd.hpp"
+#include <vitreo/guid.hpp>
+#include <initializer_list>
 
 namespace vitreo {
 class GuestMemory;
 }
 
-namespace vitreo::winapi {
-
-class HeapManager;
-class Marshaler;
+namespace vitreo::winapi::inline combase {
 
 struct WinrtGlobalizationPreferences {
     std::vector<std::u16string> calendars;
@@ -37,8 +38,6 @@ struct WinrtGlobalizationPreferences {
 
 #include <functional>
 
-class ComCoreManager;
-
 class CombaseManager {
 public:
     CombaseManager(GuestMemory& memory,
@@ -47,7 +46,7 @@ public:
 
     /// How many "_Combase_*" method thunks the registry resolves, in the
     /// order create_combase_thunks exports them.
-    static constexpr usize kMethodThunks = 149;
+    static constexpr usize kMethodThunks = 171;
     void set_method_thunks(const std::array<GuestAddr, kMethodThunks>& thunks);
 
     /// One lock for every guest entry (create_combase_thunks wraps each
@@ -76,6 +75,24 @@ public:
     void set_now_playing_host(hardware::NowPlayingHost* host) {
         m_now_playing_host = host;
     }
+
+    /// Runtime classes another component implements (the
+    /// Windows.Media.MediaProperties classes in vitreo_winapi_media):
+    /// RoGetActivationFactory asks it first with (class name, riid, out);
+    /// nullopt means "not mine" and the class is answered here as before. The
+    /// return value is the HRESULT. Unset (the default, and with
+    /// VITREO_WS8=0) nothing changes.
+    using ExternalFactory =
+        std::function<std::optional<u32>(Marshaler& m, std::u16string_view class_name, GuestAddr iid, GuestAddr out)>;
+    void set_external_factory(ExternalFactory f) { m_external_factory = std::move(f); }
+
+    /// Calls a guest-visible export (user32's GetSysColor, GetSystemMetrics,
+    /// SystemParametersInfoW, ...) the way ComCoreManager::call_guest_export
+    /// does. UISettings reads every value it shares with Win32 through it, so
+    /// the two can never disagree. create_combase_thunks installs it.
+    using ExportCall = std::function<u64(Marshaler& m, const char* dll, const char* name,
+                                         std::initializer_list<u64> args)>;
+    void set_export_call(ExportCall call) { m_export_call = std::move(call); }
 
     void impl_RoGetActivationFactory(Marshaler& m);
     void impl_WindowsCreateString(Marshaler& m);
@@ -106,7 +123,7 @@ public:
     void impl_VectorGetMany(Marshaler& m);
     void impl_ActivateInstance(Marshaler& m);
 
-    // Windows.Data.Json.JsonValue — IJsonValueStatics then IJsonValue.
+    // Windows.Data.Json.JsonValue -- IJsonValueStatics then IJsonValue.
     void impl_JsonValueParse(Marshaler& m);
     void impl_JsonValueTryParse(Marshaler& m);
     void impl_JsonValueCreateBoolean(Marshaler& m);
@@ -121,7 +138,7 @@ public:
     void impl_JsonValueGetArray(Marshaler& m);
     void impl_JsonValueGetObject(Marshaler& m);
 
-    // Windows.Data.Json.JsonObject — IJsonObject.
+    // Windows.Data.Json.JsonObject -- IJsonObject.
     void impl_JsonObjectGetNamedValue(Marshaler& m);
     void impl_JsonObjectSetNamedValue(Marshaler& m);
     void impl_JsonObjectGetNamedObject(Marshaler& m);
@@ -130,7 +147,7 @@ public:
     void impl_JsonObjectGetNamedNumber(Marshaler& m);
     void impl_JsonObjectGetNamedBoolean(Marshaler& m);
 
-    // Windows.Devices.Bluetooth.BluetoothAdapter — IBluetoothAdapterStatics,
+    // Windows.Devices.Bluetooth.BluetoothAdapter -- IBluetoothAdapterStatics,
     // the IAsyncOperation it returns, IAsyncInfo, and IBluetoothAdapter.
     void impl_BluetoothStaticsGetDeviceSelector(Marshaler& m);
     void impl_BluetoothStaticsFromIdAsync(Marshaler& m);
@@ -152,7 +169,7 @@ public:
     void impl_BluetoothAdapterGetAdvertisementOffloadSupported(Marshaler& m);
     void impl_BluetoothAdapterGetRadioAsync(Marshaler& m);
 
-    // Windows.Devices.Radios.Radio — the radio behind the adapter.
+    // Windows.Devices.Radios.Radio -- the radio behind the adapter.
     void impl_RadioSetStateAsync(Marshaler& m);
     void impl_RadioAddStateChanged(Marshaler& m);
     void impl_RadioRemoveStateChanged(Marshaler& m);
@@ -176,6 +193,27 @@ public:
     void impl_KeyCredRequestCreateAsync(Marshaler& m);
     void impl_KeyCredOpenAsync(Marshaler& m);
     void impl_KeyCredDeleteAsync(Marshaler& m);
+    // Windows.UI.ViewManagement.UISettings (combase_uisettings.cpp).
+    enum class UiU32 : u32 {
+        HandPreference, MessageDuration, CaretBlinkRate, CaretWidth,
+        DoubleClickTime, MouseHoverTime,
+    };
+    enum class UiSize : u32 { Cursor, ScrollBar, ScrollBarArrow, ScrollBarThumbBox };
+    enum class UiBool : u32 {
+        AnimationsEnabled, CaretBrowsingEnabled, AdvancedEffectsEnabled, AutoHideScrollBars,
+    };
+    void impl_UISettingsGetU32(Marshaler& m, UiU32 property);
+    void impl_UISettingsGetSize(Marshaler& m, UiSize property);
+    void impl_UISettingsGetBool(Marshaler& m, UiBool property);
+    void impl_UISettingsUIElementColor(Marshaler& m);
+    void impl_UISettingsGetTextScaleFactor(Marshaler& m);
+    void impl_UISettingsGetColorValue(Marshaler& m);
+    void impl_UISettingsAddEvent(Marshaler& m, bool clear_token_on_error);
+    void impl_UISettingsRemoveEvent(Marshaler& m);
+    // Windows.Storage.ApplicationData statics (combase_application_data.cpp).
+    void impl_ApplicationDataGetCurrent(Marshaler& m);
+    void impl_ApplicationDataGetForUserAsync(Marshaler& m);
+
     // Windows.UI.ViewManagement.UIViewSettings
     void impl_UIViewSettingsGetForWindow(Marshaler& m);
     void impl_UIViewSettingsGetUserInteractionMode(Marshaler& m);
@@ -280,6 +318,22 @@ private:
         // Windows.Media.SystemMediaTransportControlsTimelineProperties.
         TimelinePropertiesFactory,
         TimelineProperties,
+        // Windows.UI.ViewManagement.UISettings: its activation factory, the
+        // object (IUISettings, the default interface) and its IUISettings2..6
+        // views, which share the object's identity and reference count.
+        UISettingsFactory,
+        UISettings,
+        UISettings2,
+        UISettings3,
+        UISettings4,
+        UISettings5,
+        UISettings6,
+        // Windows.Storage.ApplicationData: its activation factory (the COM
+        // identity) and the IApplicationDataStatics / IApplicationDataStatics2
+        // views, separate pointers counted on the factory.
+        ApplicationDataFactory,
+        ApplicationDataStatics,
+        ApplicationDataStatics2,
     };
 
     /// Windows.Data.Json.JsonValueType (Windows.Data.Json.idl).
@@ -317,7 +371,7 @@ private:
         u32 async_scalar_size{0};
         u64 async_scalar{0};
         /// SystemMediaTransportControls: the fourteen boolean properties as a
-        /// bitmask, plus the playback status. The object IS its state — every
+        /// bitmask, plus the playback status. The object IS its state -- every
         /// one of these is a setter/getter pair the guest reads back.
         u32 smtc_flags{0};
         u32 smtc_playback_status{0};
@@ -350,6 +404,14 @@ private:
         std::u16string du_app_media_id;
         /// MusicDisplayProperties: Title, AlbumArtist, Artist.
         std::array<std::u16string, 3> music_fields{};
+        /// A view's object (UISettings, ApplicationData), 0 on the object
+        /// itself: AddRef/Release on a view count on that object.
+        GuestAddr ui_primary{0};
+        /// UISettings: its IUISettings2..6 views (index 0..4), made on first
+        /// QueryInterface, and the event handlers registered on any of them.
+        std::array<GuestAddr, 5> ui_views{};
+        u64 ui_next_token{1};
+        std::vector<std::pair<u64, GuestAddr>> ui_handlers;
         /// BluetoothAdapter: the host radio snapshot this object reports.
         hardware::BluetoothAdapterState adapter{};
     };
@@ -438,6 +500,9 @@ private:
     std::array<GuestAddr, 2> m_uri_vtables{};
     std::array<GuestAddr, 2> m_timeline_factory_vtables{};
     std::array<GuestAddr, 2> m_timeline_vtables{};
+    std::array<GuestAddr, 2> m_uisettings_factory_vtables{};
+    /// IUISettings, IUISettings2 .. IUISettings6.
+    std::array<std::array<GuestAddr, 2>, 6> m_uisettings_vtables{};
     hardware::NowPlayingHost* m_now_playing_host{nullptr};
     /// Pushes @p updater's accumulated metadata to the host surface.
     void publish_now_playing(const Object& updater);
@@ -450,6 +515,33 @@ private:
     std::array<GuestAddr, 2> m_launcher_factories{};
     std::array<GuestAddr, 2> m_uri_factories{};
     std::array<GuestAddr, 2> m_timeline_factories{};
+    std::array<GuestAddr, 2> m_uisettings_factories{};
+    std::array<GuestAddr, 2> m_appdata_factories{};
+    /// IActivationFactory, IApplicationDataStatics, IApplicationDataStatics2.
+    std::array<std::array<GuestAddr, 2>, 3> m_appdata_vtables{};
+    [[nodiscard]] static bool is_application_data(ObjectType type);
+    /// The interface of the ApplicationData factory @p factory that @p iid
+    /// names, made on first use; 0 for one it does not implement.
+    [[nodiscard]] GuestAddr application_data_interface(GuestAddr factory, const vitreo::Guid& iid,
+                                                       bool is_64bit);
+    /// The UISettings object @p self belongs to (itself or a view's owner).
+    [[nodiscard]] std::unordered_map<GuestAddr, Object>::iterator uisettings_primary(GuestAddr self);
+    /// The IUISettings<N> view (N = 2..6) of the object @p primary.
+    [[nodiscard]] GuestAddr uisettings_view(GuestAddr primary, u32 version, bool is_64bit);
+    [[nodiscard]] static bool is_uisettings(ObjectType type);
+    /// The interface of UISettings @p primary that @p iid names (the object
+    /// itself for IUnknown/IInspectable/IAgileObject/IUISettings), 0 if none.
+    [[nodiscard]] GuestAddr uisettings_interface(GuestAddr primary, const vitreo::Guid& iid,
+                                                 bool is_64bit);
+    /// `this` of a UISettings accessor resolved to its object, or end().
+    [[nodiscard]] std::unordered_map<GuestAddr, Object>::iterator uisettings_this(Marshaler& m);
+    /// SystemParametersInfoW(@p action, 0, &value, 0) through the guest export.
+    [[nodiscard]] u32 ui_spi_u32(Marshaler& m, u32 action);
+    [[nodiscard]] u64 ui_export(Marshaler& m, const char* dll, const char* name,
+                                std::initializer_list<u64> args);
+    ExportCall m_export_call;
+    /// Four bytes of guest storage SystemParametersInfoW writes into.
+    GuestAddr m_ui_scratch{0};
     /// GetForWindow's controls, one per (window, bitness): the v1 object.
     std::unordered_map<u64, GuestAddr> m_smtc_by_window;
     /// The object that holds an SMTC view's state (the v1 controls).
@@ -475,16 +567,17 @@ private:
     /// must be evicted from all of them: a slot left holding a freed address
     /// would later be handed back, or reused by an unrelated object allocated
     /// at the same guest address.
-    [[nodiscard]] std::array<std::array<GuestAddr, 2>*, 13> factory_caches();
+    [[nodiscard]] std::array<std::array<GuestAddr, 2>*, 15> factory_caches();
     /// Touched only under m_api_mutex (see api_mutex()). Unit tests that call
     /// impl_* directly bypass the lock; the thunk-level test goes through
     /// create_combase_thunks.
     std::unordered_map<GuestAddr, Object> m_objects;
     std::unordered_map<GuestAddr, OwnedHString> m_strings;
+    ExternalFactory m_external_factory;
     std::recursive_mutex m_api_mutex;
 };
 
 [[nodiscard]] DllExports create_combase_thunks(CombaseManager& manager,
                                                ComCoreManager& com);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::combase

@@ -445,6 +445,30 @@ TEST_F(RelocatorTest, Apply_64bitRelocations) {
     EXPECT_EQ(val2.value(), 0x0000000150002000ULL);
 }
 
+// A DIR64 fixup adds the delta to the 64-bit field modulo 2^64 (PE format,
+// "Base Relocation Types"). A protected image keeps values at its fixup
+// sites that are not addresses until the delta is added, including fields
+// near 2^64, so a carry out of the field must not fail the load.
+TEST_F(RelocatorTest, Apply_64bitRelocationWrapsLikeTheFormatDefines) {
+    auto pe_data = create_test_pe64_with_relocs();
+    const u64 near_top = 0xFFFFFFFFFFFFF000ULL;
+    std::memcpy(pe_data.data() + 0x400, &near_top, sizeof(near_top));
+    auto parse_result = parse_pe(pe_data);
+    ASSERT_TRUE(parse_result.is_ok());
+    const auto& pe = parse_result.value();
+
+    const u64 new_base = 0x0000000150000000ULL;
+    auto map_result = map_pe(memory, pe, pe_data, new_base);
+    ASSERT_TRUE(map_result.is_ok()) << map_error_message(map_result.error());
+    auto reloc_result = apply_relocations(memory, pe, pe_data, new_base);
+    ASSERT_TRUE(reloc_result.is_ok()) << reloc_error_message(reloc_result.error());
+    EXPECT_EQ(reloc_result.value().entries_applied, 2u);
+
+    // 0xFFFFFFFFFFFFF000 + 0x10000000 wraps to 0x000000000FFFF000.
+    EXPECT_EQ(memory.read_u64(new_base + 0x1000).value(), 0x000000000FFFF000ULL);
+    EXPECT_EQ(memory.read_u64(new_base + 0x1010).value(), 0x0000000150002000ULL);
+}
+
 // ============================================================================
 // Error Message Tests
 // ============================================================================

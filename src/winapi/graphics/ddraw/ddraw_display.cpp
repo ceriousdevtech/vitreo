@@ -10,9 +10,10 @@
 #include "core/memory/guest_memory.hpp"
 
 #include <chrono>
+#include <string_view>
 #include <thread>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ddraw {
 
 namespace {
 
@@ -66,7 +67,7 @@ u32 DirectDrawManager::set_cooperative_level(GuestAddr object, u32 hwnd, u32 fla
     //
     // Vitreo deliberately fails that probe today. Accepting it makes SDL 1.2
     // pick its DirectX video driver, whose init then completes without ever
-    // establishing a screen depth — SDL reports "Invalid bits per pixel" and,
+    // establishing a screen depth -- SDL reports "Invalid bits per pixel" and,
     // because the probe already succeeded, the app has no windib fallback left
     // and exits. Until the DX5 presentation path is finished (see below),
     // reporting DirectDraw as unusable is the accurate answer and keeps the
@@ -128,7 +129,7 @@ u32 DirectDrawManager::set_display_mode(GuestAddr object, u32 width, u32 height,
         return 0x887600E1u; // DDERR_NOEXCLUSIVEMODE
     }
     m_presentation.set_display_mode(
-        graphics::DisplayMode{width, height, bits_per_pixel, 0});
+        ::vitreo::graphics::DisplayMode{width, height, bits_per_pixel, 0});
     // Publish the logical mode to user32/gdi. Without this, GetSystemMetrics
     // and GetDeviceCaps keep reporting the host display size while mouse
     // coordinates are mapped into the 640x480 (etc.) surface. Edge-scroll
@@ -139,6 +140,45 @@ u32 DirectDrawManager::set_display_mode(GuestAddr object, u32 width, u32 height,
     VITREO_TRACE("[ddraw] SetDisplayMode object=0x%llx %ux%ux%u\n",
                  static_cast<unsigned long long>(object), width, height,
                  bits_per_pixel);
+    return ddraw::DD_OK;
+}
+
+// HRESULT DirectDrawEnumerateExA/W(LPDDENUMCALLBACKEX lpCallback, LPVOID
+// lpContext, DWORD dwFlags) (Learn ddraw.h): lpCallback(GUID*, description,
+// driver name, lpContext, HMONITOR) per device until it returns FALSE.
+// Flags (ddraw.h): DDENUM_ATTACHEDSECONDARYDEVICES 1,
+// DDENUM_DETACHEDSECONDARYDEVICES 2, DDENUM_NONDISPLAYDEVICES 4.
+// Measured (tools/oracle_probe/ui_staples_probe.c "ddraw", x86 = x64, one
+// monitor): any other flag or a NULL callback is DDERR_INVALIDPARAMS with no
+// call; otherwise the primary display driver is reported once, whatever the
+// flags: a NULL GUID, "Primary Display Driver", "display", a NULL HMONITOR;
+// DD_OK, last error untouched. Vitreo's DirectDraw is that one device
+// (DirectDrawCreate accepts only the NULL GUID), so the secondary and
+// non-display classes are empty.
+u32 DirectDrawManager::direct_draw_enumerate_ex(GuestAddr callback, GuestAddr context,
+                                                u32 flags, bool wide, bool is_64bit) {
+    constexpr u32 kDdenumKnown = 0x1 | 0x2 | 0x4;
+    if (callback == 0 || (flags & ~kDdenumKnown) != 0) return ddraw::DDERR_INVALIDPARAMS;
+    if (!m_memory || !m_guest_call) return ddraw::E_NOTIMPL;
+    const GuestAddr scratch = m_memory->find_free_gap(0x62800000, 0x1000);
+    if (scratch == 0 ||
+        m_memory->map_region(scratch, 0x1000, MemoryProtection::ReadWrite).is_err()) {
+        return 0x8007000Eu;
+    }
+    const auto put = [&](GuestAddr at, std::string_view text) {
+        for (usize i = 0; i <= text.size(); ++i) {
+            const u16 ch = i < text.size() ? static_cast<u8>(text[i]) : 0;
+            if (wide) (void)m_memory->write_u16(at + i * 2, ch);
+            else (void)m_memory->write_u8(at + i, static_cast<u8>(ch));
+        }
+    };
+    const GuestAddr description = scratch;
+    const GuestAddr name = scratch + 0x100;
+    put(description, "Primary Display Driver");
+    put(name, "display");
+    const u64 args[5] = {0, description, name, context, 0};
+    (void)m_guest_call(callback, args, 5, is_64bit);
+    (void)m_memory->unmap_region(scratch, 0x1000);
     return ddraw::DD_OK;
 }
 
@@ -153,7 +193,7 @@ u32 DirectDrawManager::enum_display_modes(GuestAddr object, u32 flags,
 
     // A caller may restrict the enumeration by passing a descriptor; Vitreo
     // reports the modes it can actually present, so an unfiltered walk is the
-    // honest answer and any filtering the caller wanted it applies itself.
+    // correct answer and any filtering the caller wanted it applies itself.
     (void)descriptor;
 
     u32 host_width = 0;
@@ -254,10 +294,10 @@ u32 DirectDrawManager::get_display_mode(GuestAddr object,
     }
 
     // Report the mode the guest set, or the host display when it has not set
-    // one — the same rule CreateSurface uses for a primary surface. Callers
+    // one -- the same rule CreateSurface uses for a primary surface. Callers
     // read the bit depth from here to decide their pixel format, so an empty
     // answer reads as "0 bits per pixel" and fails their video init.
-    graphics::DisplayMode mode = m_presentation.display_mode();
+    ::vitreo::graphics::DisplayMode mode = m_presentation.display_mode();
     if (mode.width == 0 || mode.height == 0) {
         u32 host_width = 0;
         u32 host_height = 0;
@@ -360,9 +400,9 @@ u32 DirectDrawManager::get_caps(GuestAddr object, GuestAddr driver_caps,
     // Metal-backed D3D7 path satisfies that claim -- DrawPrimitive reaches
     // guest surface memory (D3D7DrawTest.DrawPrimitiveReachesSurfaceMemory) --
     // so the flag is a report of a capability that exists, not an assertion
-    // made to get a caller past its check. With no backend, the honest answer
+    // made to get a caller past its check. With no backend, the correct answer
     // is still NOHARDWARE.
-    const bool has_3d = graphics::active_backend_device() != nullptr;
+    const bool has_3d = ::vitreo::graphics::active_backend_device() != nullptr;
     constexpr u32 DDCAPS_3D = 0x00000001;
     const u32 driver_flags =
         DDCAPS_GDI | DDCAPS_PALETTE |
@@ -444,7 +484,7 @@ u32 DirectDrawManager::restore_display_mode(GuestAddr object) {
     u32 host_height = 0;
     if (m_display_size_cb) m_display_size_cb(host_width, host_height);
     if (host_width != 0 && host_height != 0) {
-        graphics::DisplayMode mode = m_presentation.display_mode();
+        ::vitreo::graphics::DisplayMode mode = m_presentation.display_mode();
         mode.width = host_width;
         mode.height = host_height;
         if (mode.bits_per_pixel == 0) mode.bits_per_pixel = 32;
@@ -456,4 +496,4 @@ u32 DirectDrawManager::restore_display_mode(GuestAddr object) {
     return ddraw::DD_OK;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ddraw

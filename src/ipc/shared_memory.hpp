@@ -8,6 +8,7 @@
 
 #include <vitreo/common.hpp>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -32,6 +33,15 @@ public:
     /// nullptr on failure.
     [[nodiscard]] static std::shared_ptr<SharedMemory>
     create_or_open(const std::string& win_name, u64 size, bool create);
+
+    /// An internal control object with a creator-supplied immutable tag.
+    /// Creation, attachment and publication of the tag share one scope lock.
+    [[nodiscard]] static std::shared_ptr<SharedMemory>
+    create_control(const std::string& name, u64 size, bool create, u32 tag);
+    [[nodiscard]] std::optional<u32> control_tag() const noexcept;
+    /// Serialize control-data transactions in this capsule. The operation
+    /// must not acquire or release another SharedMemory reference.
+    [[nodiscard]] static bool with_control_lock(const std::function<void()>& operation);
 
     // Immutable creator protection travels outside the guest-visible payload.
     [[nodiscard]] static std::shared_ptr<SharedMemory>

@@ -1,0 +1,120 @@
+# winoracle (Windows 11 10.0.26300, i9-12900KF), interactive session, x64
+## no third argument
+pump foreground=1
+pump key 0 down=1 up=1 hook=2 class=prompt
+pump key 1 down=1 up=1 hook=2 class=prompt
+pump key 2 down=1 up=1 hook=2 class=prompt
+pump unhook=1 gle=0 async=0
+same_thread foreground=1
+same_thread key 0 down=1 up=1 hook=2 class=prompt
+same_thread key 1 down=1 up=1 hook=2 class=prompt
+same_thread key 2 down=1 up=1 hook=2 class=prompt
+same_thread unhook=1 gle=0 async=0
+eat foreground=1
+eat key 0 down=0 up=0 hook=2 class=never
+eat unhook=1 gle=0 async=0
+range_peek foreground=1
+range_peek key 0 down=1 up=1 hook=2 class=prompt
+range_peek key 1 down=1 up=1 hook=2 class=prompt
+range_peek unhook=1 gle=0 async=0
+queue_status foreground=1
+queue_status key 0 down=1 up=1 hook=0 class=timeout
+queue_status key 1 down=1 up=1 hook=0 class=timeout
+queue_status unhook=1 gle=0 async=-1
+msgwait foreground=1
+msgwait key 0 down=1 up=1 hook=0 class=timeout
+msgwait key 1 down=1 up=1 hook=0 class=timeout
+msgwait unhook=1 gle=0 async=-1
+slow_600 foreground=1
+slow_600 key 0 down=1 up=1 hook=2 class=timeout
+slow_600 key 1 down=1 up=1 hook=2 class=timeout
+slow_600 key 2 down=1 up=1 hook=2 class=timeout
+slow_600 key 3 down=1 up=1 hook=2 class=timeout
+slow_600 key 4 down=1 up=1 hook=2 class=timeout
+slow_600 key 5 down=1 up=1 hook=2 class=timeout
+slow_600 key 6 down=1 up=1 hook=2 class=timeout
+slow_600 key 7 down=1 up=1 hook=2 class=timeout
+slow_600 key 8 down=1 up=1 hook=2 class=timeout
+slow_600 key 9 down=1 up=1 hook=2 class=timeout
+slow_600 key 10 down=1 up=1 hook=2 class=timeout
+slow_600 key 11 down=1 up=1 hook=2 class=timeout
+slow_600 late_hook=0 late_down=0
+slow_600 after_resume hook=2
+slow_600 unhook=1 gle=0 async=0
+no_pump foreground=1
+no_pump key 0 down=1 up=1 hook=0 class=timeout
+no_pump key 1 down=1 up=1 hook=0 class=timeout
+no_pump key 2 down=1 up=1 hook=0 class=timeout
+no_pump key 3 down=1 up=1 hook=0 class=timeout
+no_pump key 4 down=1 up=1 hook=0 class=timeout
+no_pump key 5 down=1 up=1 hook=0 class=timeout
+no_pump key 6 down=1 up=1 hook=0 class=timeout
+no_pump key 7 down=1 up=1 hook=0 class=prompt
+no_pump key 8 down=1 up=1 hook=0 class=prompt
+no_pump key 9 down=1 up=1 hook=0 class=prompt
+no_pump key 10 down=1 up=1 hook=0 class=prompt
+no_pump key 11 down=1 up=1 hook=0 class=prompt
+no_pump key 12 down=1 up=1 hook=0 class=prompt
+no_pump key 13 down=1 up=1 hook=0 class=prompt
+no_pump late_hook=0 late_down=0
+no_pump after_resume hook=2
+no_pump unhook=1 gle=0 async=0
+## f
+home_ext
+  kb msg=100 vk=24 scan=47 flags=11 extra=1234
+  kb msg=101 vk=24 scan=47 flags=91 extra=0
+shift_generic
+  kb msg=100 vk=a0 scan=2a flags=10 extra=1234
+  kb msg=101 vk=a0 scan=2a flags=90 extra=0
+shift_right_scan
+  kb msg=100 vk=a1 scan=36 flags=11 extra=1234
+  kb msg=101 vk=a1 scan=36 flags=91 extra=0
+lshift
+  kb msg=100 vk=a0 scan=2a flags=10 extra=1234
+  kb msg=101 vk=a0 scan=2a flags=90 extra=0
+rshift
+  kb msg=100 vk=a1 scan=36 flags=11 extra=1234
+  kb msg=101 vk=a1 scan=36 flags=91 extra=0
+ctrl_generic
+  kb msg=100 vk=a2 scan=1d flags=10 extra=1234
+  kb msg=101 vk=a2 scan=1d flags=90 extra=0
+ctrl_ext
+  kb msg=100 vk=a3 scan=1d flags=11 extra=1234
+  kb msg=101 vk=a3 scan=1d flags=91 extra=0
+shift_noscan
+  kb msg=100 vk=a0 scan=0 flags=10 extra=1234
+  kb msg=101 vk=a0 scan=0 flags=90 extra=0
+rctrl
+  kb msg=100 vk=a3 scan=1d flags=10 extra=1234
+  kb msg=101 vk=a3 scan=1d flags=90 extra=0
+menu
+  kb msg=104 vk=a4 scan=38 flags=30 extra=1234
+  kb msg=101 vk=a4 scan=38 flags=90 extra=0
+  kb msg=104 vk=a4 scan=0 flags=30 extra=0
+  kb msg=101 vk=a4 scan=0 flags=90 extra=0
+menu_ext
+  kb msg=104 vk=a5 scan=38 flags=31 extra=1234
+  kb msg=101 vk=a5 scan=38 flags=91 extra=0
+wheel
+  ms msg=20a data=780000 flags=1 extra=77
+xdown
+  ms msg=20b data=20000 flags=1 extra=77
+  ms msg=20c data=20000 flags=1 extra=77
+eaten async=1 key=1
+passed async=1 key=1
+## c
+chain both_ok down=1 older=1 newer=1 wrong_thread=0 next_ret=0 steps=0
+chain newer_dead down=1 older=0 newer=0 wrong_thread=0 next_ret=-1 steps=1
+chain older_dead down=1 older=0 newer=1 wrong_thread=0 next_ret=0 steps=1
+chain both_dead down=1 older=0 newer=0 wrong_thread=0 next_ret=-1 steps=1
+chain both_ok_again down=1 older=1 newer=1 wrong_thread=0 next_ret=0 steps=0
+chain older_eats down=0 older=1 newer=1 wrong_thread=0 next_ret=7 steps=-1
+chain newer_no_next down=1 older=0 newer=1 wrong_thread=0 next_ret=-1 steps=0
+chain newer_late_after_next down=1 older=1 newer=1 wrong_thread=0 next_ret=0 steps=1
+chain newer_late_before_next down=1 older=1 newer=1 wrong_thread=0 next_ret=0 steps=1
+chain newer_late_older_eats down=1 older=1 newer=1 wrong_thread=0 next_ret=7 steps=1
+chain newer_dead_older_eats down=1 older=0 newer=0 wrong_thread=0 next_ret=-1 steps=1
+## x
+owner_exit keyboard_ll installed=1 unhook=0 gle=1404
+owner_exit getmessage installed=1 unhook=0 gle=1404
+in_send_message_ex=0

@@ -917,32 +917,3 @@
 [dxgi] GetBuffer(ID3D11Texture2D) on a D3D10 chain hr=0x00000000
 
 # final device release=0
-#
-# ---------------------------------------------------------------------------
-# Verdicts: Vitreo build 2026-09-28 (build/src/vitreo run d3d10_contract_probe
-# <arch>.exe), compared with the lines above ignoring '#' lines. x64 62 lines
-# differ (+1 host "Execution completed" line), x86 66 (the x64 set plus the two
-# REFERENCE lines below). Every remaining line:
-#
-# [create] WARP (x2): Vitreo has no WARP device (area-01 decision; the D3D11
-#   WARP driver type is DXGI_ERROR_UNSUPPORTED too).                  DECIDED
-# [create] REFERENCE, x86 only (x2): winoracle's SysWOW64 carries d3d11ref.dll
-#   (developer-tools environment); x64 has none and answers exactly as Vitreo.
-#                                                                ENVIRONMENT
-# [create] B5G6R5 support, [fmt] 6/41/56, 10_1 R32_FLOAT, MSAA 8/16: D3D11
-#   format-caps table / Metal sample counts (area 08; same answers on the
-#   D3D11 device).                                                PRE-EXISTING
-# [qi] 11VideoDevice answered, IUnknown identity of the ID3D11Device /
-#   immediate-context facets: D3D11 identity model (area 12).     PRE-EXISTING
-# [draw] pipeline stats E_NOTIMPL: D3D11 PIPELINE_STATISTICS fails loudly (no
-#   Metal counters for these stages).                             PRE-EXISTING
-# [blob] zeroed=1: Windows hands back uninitialised heap; Vitreo zero-fills.
-#                                                                 UNSPECIFIED
-# [blob] GetShaderDebugInfo, [fx] CompileShader / DisassembleShader /
-#   ReflectShader / CreateEffect(Pool)FromMemory: fail loudly (E_NOTIMPL,
-#   outputs NULL, one "[vitreo] UNIMPLEMENTED d3d10!<fn>" line).  FAIL-LOUDLY
-# [emu] D3D11CreateDevice({11_1}): FL 11_1 not claimable on Apple GPUs
-#   (AFL111).                                                         DECIDED
-# [dxgi] Present 0x087a0001 (DXGI_STATUS_OCCLUDED): winoracle's console
-#   session (locked, reached over ssh) reports every window occluded.
-#                                                                ENVIRONMENT

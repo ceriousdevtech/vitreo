@@ -2,7 +2,7 @@
 // GetRandomRgn: Microsoft Learn wingdi/nf-wingdi-getrandomrgn; independent
 // Windows ABI/error/bitmap measurements in get_random_rgn_probe*.expected.
 #include "gdi32.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 #include <algorithm>
 #include <cstdlib>
@@ -12,7 +12,7 @@
 #include <optional>
 #include <set>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 #include "random_rgn_contract.inc"
 
 void GdiManager::set_dc_paint_region(Handle hdc, const ClipRect& region) {
@@ -58,6 +58,39 @@ i32 GdiManager::get_random_region(Handle hdc, Handle hrgn, i32 selector, bool is
     auto region=dc_system_region(hdc,state,scene);
     if(!region)return -1;
     destination->second=std::move(*region);return 1;
+}
+
+std::optional<windowing::Point> GdiManager::dc_screen_origin(const DcState& state) const {
+    // dc_org_probe: memory, screen and CreateDC("DISPLAY") DCs report 0,0;
+    // SetViewportOrgEx / SetWindowOrgEx / SetMapMode never move the origin.
+    if (state.memory_dc || state.reference_device_dc || state.screen_dc || state.associated_hwnd==0)
+        return windowing::Point{0,0};
+    if (!m_hwnd_mgr) return std::nullopt;
+    const auto windows=m_hwnd_mgr->geometry_snapshot();
+    using Geometry=windowing::HwndManager::Geometry;
+    const auto find=[&](u64 hwnd)->const Geometry* {
+        const auto found=std::find_if(windows.begin(),windows.end(),
+            [=](const Geometry& w){return w.hwnd==hwnd;});
+        return found==windows.end()?nullptr:&*found;
+    };
+    const Geometry* window=find(state.associated_hwnd);
+    if (!window) return std::nullopt;
+    // The same walk GetRandomRgn's SYSRGN uses, so both agree.
+    i64 x=window->rect.left,y=window->rect.top;
+    const Geometry* current=window;
+    usize hops=0;
+    while ((current->style&windowing::WS::CHILD) && current->parent!=windowing::HWND_DESKTOP) {
+        current=find(current->parent);
+        if (!current || ++hops>windows.size()) return std::nullopt;
+        x+=static_cast<i64>(current->rect.left)+current->client_offset.x;
+        y+=static_cast<i64>(current->rect.top)+current->client_offset.y;
+    }
+    // A client DC (GetDC, BeginPaint, CS_PARENTDC) sits at the client origin;
+    // GetWindowDC at the window's top-left.
+    if (!state.whole_window_dc) {x+=window->client_offset.x;y+=window->client_offset.y;}
+    if (x<std::numeric_limits<i32>::min() || x>std::numeric_limits<i32>::max() ||
+        y<std::numeric_limits<i32>::min() || y>std::numeric_limits<i32>::max()) return std::nullopt;
+    return windowing::Point{static_cast<i32>(x),static_cast<i32>(y)};
 }
 
 std::optional<ClipRect> GdiManager::dc_system_region(Handle hdc,const DcState& state,
@@ -258,11 +291,12 @@ std::optional<ClipRect> GdiManager::dc_system_region(Handle hdc,const DcState& s
     }
     // An existing empty region is copied with result1, not a missing region0.
     if (region.is_empty()) region={0,0,0,0,true,{}};
-    if (std::getenv("VITREO_GDI_DIAG"))
+    static const bool gdi_diag_on = std::getenv("VITREO_GDI_DIAG") != nullptr;
+    if (gdi_diag_on)
         std::fprintf(stderr,"[gdi-diag] GetRandomRgn dc=0x%x hwnd=0x%llx system=%d,%d,%d,%d parts=%zu paint=%d,%d,%d,%d\n",
             hdc,static_cast<unsigned long long>(state.associated_hwnd),
             region.left,region.top,region.right,region.bottom,region.parts().size(),
             state.paint_region.left,state.paint_region.top,state.paint_region.right,state.paint_region.bottom);
     return region;
 }
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::gdi32

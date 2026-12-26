@@ -4,6 +4,7 @@
 /// @brief Implementation of the input-latency probe. See input_latency.hpp.
 
 #include "windowing/messages/input_latency.hpp"
+#include "windowing/windowing_switches.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -77,10 +78,8 @@ bool init() {
             return false;
         }
     }
-    const char* trace = std::getenv("VITREO_INPUT_LATENCY_TRACE");
-    s.trace = trace != nullptr && trace[0] == '1';
-    const char* all = std::getenv("VITREO_INPUT_LATENCY_ALL");
-    s.all_messages = all != nullptr && all[0] == '1';
+    s.trace = switches::windowing::input_latency_trace.read_now();
+    s.all_messages = switches::windowing::input_latency_all.read_now();
     std::atexit([] { report(); });
     return true;
 }
@@ -158,7 +157,7 @@ void note_action_event() noexcept {
     if (!enabled()) return;
     State& s = state();
     u64 expected = 0;
-    // Keep the OLDEST unanswered action: the honest latency is measured from
+    // Keep the OLDEST unanswered action: the right latency is measured from
     // the first input the frame owes a response to, not the most recent.
     const u64 timestamp = now_ns();
     s.pending_action_ns.compare_exchange_strong(expected, timestamp,

@@ -8,12 +8,14 @@
 
 #include <vitreo/virtual_tsc.hpp>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 namespace {
 
@@ -29,6 +31,20 @@ void delete_tree(capsule::Registry& registry, capsule::RegHandle parent, const s
     }
     registry.close_key(key.value());
     (void)registry.delete_key(parent, name);
+}
+
+/// Makes @p key hold exactly @p values. Every process publishes the same
+/// machine, so only what differs is written: another process reading the key
+/// meanwhile never finds a value missing.
+void publish_values(capsule::Registry& registry, capsule::RegHandle key,
+                    const std::vector<std::pair<std::wstring, RegValue>>& values) {
+    for (const auto& [name, value] : values) (void)registry.set_value(key, name, value);
+    const auto present = registry.enum_values(key);
+    if (present.is_err()) return;
+    for (const std::wstring& name : present.value()) {
+        const auto published = [&](const auto& value) { return value.first == name; };
+        if (std::none_of(values.begin(), values.end(), published)) (void)registry.delete_value(key, name);
+    }
 }
 
 std::wstring widen(const std::string& text) { return std::wstring(text.begin(), text.end()); }
@@ -71,8 +87,6 @@ ProcessorIdentity identity_from_cpuid() {
 void publish_hardware_description(capsule::Registry& registry) {
     auto system = registry.open_key(capsule::HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System", true);
     if (system.is_err()) return;
-    delete_tree(registry, system.value(), L"CentralProcessor");
-
     // Measured on Windows 11 (tools/oracle_probe/processor_topology_probe
     // "reg"): one key per logical processor, ~MHz REG_DWORD, and
     // Identifier / ProcessorNameString / VendorIdentifier REG_SZ, with
@@ -83,17 +97,29 @@ void publish_hardware_description(capsule::Registry& registry) {
                   id.stepping);
     const auto& topology = processor_topology::topology();
     const u32 tsc_mhz = static_cast<u32>(guest_tsc_hz() / 1'000'000);
+    // A key of a processor this machine does not have goes.
+    if (auto old = registry.open_key(system.value(), L"CentralProcessor", false); old.is_ok()) {
+        if (auto names = registry.enum_keys(old.value()); names.is_ok()) {
+            for (const std::wstring& name : names.value()) {
+                bool present = false;
+                for (u32 p = 0; p < topology.count && !present; ++p) present = name == std::to_wstring(p);
+                if (!present) delete_tree(registry, old.value(), name);
+            }
+        }
+        registry.close_key(old.value());
+    }
     for (u32 p = 0; p < topology.count; ++p) {
         auto key = registry.open_key(system.value(), L"CentralProcessor\\" + std::to_wstring(p), true);
         if (key.is_err()) continue;
         const u32 mhz = p < topology.max_mhz.size() && topology.max_mhz[p] != 0 ? topology.max_mhz[p] : tsc_mhz;
-        (void)registry.set_value(key.value(), L"~MHz", RegValue{RegType::Dword, {mhz}});
-        (void)registry.set_value(key.value(), L"Identifier", RegValue{RegType::Sz, {widen(identifier)}});
-        (void)registry.set_value(key.value(), L"ProcessorNameString", RegValue{RegType::Sz, {widen(id.brand)}});
-        (void)registry.set_value(key.value(), L"VendorIdentifier", RegValue{RegType::Sz, {widen(id.vendor)}});
-        // The kernel's KF_* feature word. Not derived from the CPU model yet:
-        // kept at the value Vitreo always published.
-        (void)registry.set_value(key.value(), L"FeatureSet", RegValue{RegType::Dword, {u32{0xFFFFFFFF}}});
+        publish_values(registry, key.value(),
+                       {{L"~MHz", RegValue{RegType::Dword, {mhz}}},
+                        {L"Identifier", RegValue{RegType::Sz, {widen(identifier)}}},
+                        {L"ProcessorNameString", RegValue{RegType::Sz, {widen(id.brand)}}},
+                        {L"VendorIdentifier", RegValue{RegType::Sz, {widen(id.vendor)}}},
+                        // The kernel's KF_* feature word. Not derived from the CPU model
+                        // yet: kept at the value Vitreo always published.
+                        {L"FeatureSet", RegValue{RegType::Dword, {u32{0xFFFFFFFF}}}}});
         registry.close_key(key.value());
     }
 
@@ -103,13 +129,13 @@ void publish_hardware_description(capsule::Registry& registry) {
     // REG_DWORD, an absent string is an empty REG_SZ, and no serial number is
     // published here.
     const virtual_firmware::Identity firmware = virtual_firmware::identity();
-    delete_tree(registry, system.value(), L"BIOS");
     if (auto bios = registry.open_key(system.value(), L"BIOS", true); bios.is_ok()) {
+        std::vector<std::pair<std::wstring, RegValue>> values;
         const auto dword = [&](const wchar_t* name, u32 value) {
-            (void)registry.set_value(bios.value(), name, RegValue{RegType::Dword, {value}});
+            values.emplace_back(name, RegValue{RegType::Dword, {value}});
         };
         const auto text = [&](const wchar_t* name, const std::string& value) {
-            (void)registry.set_value(bios.value(), name, RegValue{RegType::Sz, {widen(value)}});
+            values.emplace_back(name, RegValue{RegType::Sz, {widen(value)}});
         };
         dword(L"BiosMajorRelease", firmware.bios_major);
         dword(L"BiosMinorRelease", firmware.bios_minor);
@@ -127,6 +153,7 @@ void publish_hardware_description(capsule::Registry& registry) {
         text(L"SystemProductName", firmware.system_product);
         text(L"SystemSKU", firmware.system_sku);
         text(L"SystemVersion", firmware.system_version);
+        publish_values(registry, bios.value(), values);
         registry.close_key(bios.value());
     }
     (void)registry.set_value(system.value(), L"Identifier", RegValue{RegType::Sz, {std::wstring(L"AT/AT COMPATIBLE")}});
@@ -139,4 +166,4 @@ void publish_hardware_description(capsule::Registry& registry) {
     registry.close_key(system.value());
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

@@ -2,7 +2,7 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 
 /// @file jit_compiler_runtime_api.hpp
-/// @brief JitCompiler's public runtime API: execution, L3 in-chain calls, GUI pump, hot threshold, IR gate.
+/// @brief JitCompiler's public runtime API: execution, L3 in-chain calls, hot threshold, IR gate.
 ///
 /// NOT a standalone header: a slice of class JitCompiler's body, textually
 /// included by jit_compiler.hpp inside the class definition (access on
@@ -156,20 +156,10 @@ public:
     /// conservative full cache clear.
     bool synchronize_executable_writes();
 
-    /// Optional host GUI pump for the main guest thread. Cold JIT of large
-    /// guest libraries (e.g. Intel JPEG `ijl15` during RCT3 slideshow swaps)
-    /// can run for seconds without PeekMessage/WFSO, so the execution-loop
-    /// instruction pump never runs. Also invoked around `execute()` so warm
-    /// linked chains still yield to AppKit. Call this from the run loop with
-    /// the same Cocoa/message drain used for WaitForSingleObject.
-    using GuiPump = std::function<void()>;
-    void set_gui_pump(GuiPump pump) { m_gui_pump = std::move(pump); }
-    void poll_gui_pump() { maybe_pump_gui(); }
-
     /// Max inline block-link hops before returning to the C++ dispatcher.
-    /// This is a safety valve for the 16 ms GUI pump, SuspendThread's park
-    /// poll and the arena read lease, not a throughput cap: 32 hops made load
-    /// loops dispatcher-bound.
+    /// This is a safety valve for SuspendThread's park poll and the arena
+    /// read lease, not a throughput cap: 32 hops made load loops
+    /// dispatcher-bound.
     ///
     /// Every counted hop bumps W22 (REG_LOOP_CTR), the chain-wide count
     /// execute() sets to 1 before it calls a block and every exit publishes
@@ -205,7 +195,7 @@ public:
     // changing the default requires workload measurements.
     static constexpr u64 kJitHotThreshold = 1;
     /// Upper clamp for the override. Anything larger is a request to never
-    /// compile, which VITREO_NO_JIT already expresses honestly.
+    /// compile, which VITREO_NO_JIT already expresses.
     static constexpr u64 kJitHotThresholdMax = u64{1} << 20;
 
     /// Resolve the hot threshold: the test override if one is set, else
@@ -235,7 +225,7 @@ public:
     /// about to happen is the one that makes `block` hot, i.e. its count
     /// reaches jit_hot_threshold() once this execution is counted.
     ///
-    /// Deliberately does NOT count. A chain site that finds a cold successor
+    /// Deliberately does not count. A chain site that finds a cold successor
     /// hands it back to the dispatcher, which interprets it and counts it;
     /// only the site that actually runs the block counts the execution, so
     /// each execution is counted exactly once whichever path reached it.
@@ -310,11 +300,18 @@ public:
     /// Builds into `m_ir_block` and returns the verdict, which is also
     /// retrievable from `ir_last_result()`. Emits nothing and mutates no
     /// compiler emit state.
-    const ir::BuildResult& ir_build_block(const BasicBlock& block);
+    const ir::BuildResult& ir_build_block(const BasicBlock& block,
+                                          ir::SegmentBuild* segment = nullptr);
 
     /// The verdict of the most recent `ir_build_block` on this compiler.
     [[nodiscard]] const ir::BuildResult& ir_last_result() const noexcept {
         return m_ir_result;
+    }
+
+    /// How many segments the most recent compile cut its trace into; 0 when
+    /// one tier took the block whole (jit_mixed_tier.cpp).
+    [[nodiscard]] usize mixed_segment_count() const noexcept {
+        return m_mixed_active ? m_mixed_segs.size() : 0;
     }
 
     /// The IR of the most recent accepted block. Only meaningful when
@@ -323,12 +320,12 @@ public:
         return m_ir_block;
     }
 
-    /// Can `ir_emit_block` lower every op in this IR? Checked BEFORE emission
+    /// Can `ir_emit_block` lower every op in this IR? Checked before emission
     /// begins, because emission has no failure path: the prologue is already
     /// written by then and a half-emitted body is worse than either tier.
     ///
     /// Verifies the properties the frontend happens to satisfy but the IR
-    /// verifier does not enforce — every op is one this emitter lowers, no
+    /// verifier does not enforce -- every op is one this emitter lowers, no
     /// value outlives the guest instruction that defined it, no pin-resident
     /// value is read after that pin is rewritten, and no scratch-resident
     /// value is live across a memory access.
@@ -343,12 +340,15 @@ public:
         return m_ir_emit_decline;
     }
 
+    /// Successful ARM prefix replays on this compiler (for differential tests).
+    [[nodiscard]] u64 ir_template_hits() const noexcept { return m_ir_template_hits; }
+
     /// True when the last `compile()` lowered its block through Tier 1 rather
     /// than the stencil compiler.
     ///
     /// Tests need this. A Tier 1 test that only compares against the
     /// interpreter passes just as happily when the block quietly fell back to
-    /// Tier 0 — it would be asserting that Tier 0 is correct, which is not the
+    /// Tier 0 -- it would be asserting that Tier 0 is correct, which is not the
     /// thing under test. Note that `ir_emit_feasible` called standalone is NOT
     /// a substitute: it consults the guest-register pin map, which is only
     /// populated once `compile()` has selected a pin layout.

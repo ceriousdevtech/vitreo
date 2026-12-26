@@ -60,16 +60,16 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 bool D3D11Manager::is_swap_chain_object(GuestAddr address) const {
     return m_swap_chains.contains(address);
 }
 
 bool D3D11Manager::retain_swap_chain_reference(GuestAddr address) {
-    auto swap_chain = m_swap_chains.find(address);
-    if (swap_chain == m_swap_chains.end()) return false;
-    ++swap_chain->second.ref_count;
+    auto swap_chain = m_swap_chains.find_live(address);
+    if (swap_chain == nullptr) return false;
+    (void)swap_chain->ref_count.retain();
     return true;
 }
 
@@ -77,10 +77,18 @@ void D3D11Manager::release_swap_chain_reference(GuestAddr address) {
     (void)release_swap_chain(address);
 }
 
-std::optional<std::pair<u32, u32>> D3D11Manager::window_client_size(
+std::optional<std::pair<u32, u32>> D3D11Manager::infer_window_buffer_size(
     u64 hwnd) const {
     if (!m_window_services.client_size || hwnd == 0) return std::nullopt;
-    return m_window_services.client_size(hwnd);
+    auto size = m_window_services.client_size(hwnd);
+    if (size) {
+        // Native dxgi_empty_client_probe: each zero client dimension becomes
+        // eight independently. Positive dimensions, including 1 and 2, are
+        // used as measured. GetDesc, GetDesc1 and the texture agree.
+        if (size->first == 0) size->first = 8;
+        if (size->second == 0) size->second = 8;
+    }
+    return size;
 }
 
 bool D3D11Manager::window_exists(u64 hwnd) const {
@@ -222,12 +230,12 @@ u32 D3D11Manager::create_swap_chain(
     const bool composition = api == SwapChainApi::Composition;
     const bool window_missing =
         !composition && !window_exists(desc.output_window);
-    // Learn DXGI_SWAP_CHAIN_DESC / DESC1: a zero Width or Height takes BOTH
+    // Learn DXGI_SWAP_CHAIN_DESC / DESC1: a zero Width or Height takes both
     // from the output window's client area (measured: a 0xH request gets the
     // client width AND height). A window that does not exist has no client
     // area to take them from.
     if (!composition && (desc.width == 0 || desc.height == 0)) {
-        const auto client = window_client_size(desc.output_window);
+        const auto client = infer_window_buffer_size(desc.output_window);
         if (!client) {
             if (window_missing) return DXGI_ERROR_INVALID_CALL;
             DXGI_UNIMPLEMENTED_ONCE(
@@ -252,7 +260,7 @@ u32 D3D11Manager::create_swap_chain(
     }
     // R10G10B10_XR_BIAS_A2_UNORM is a legal bitblt format with no Metal
     // equivalent that a render target could use.
-    if (backend_format(desc.format) == graphics::PixelFormat::Unknown) {
+    if (backend_format(desc.format) == ::vitreo::graphics::PixelFormat::Unknown) {
         DXGI_UNIMPLEMENTED_ONCE(
             "dxgi!CreateSwapChain: DXGI_FORMAT_R10G10B10_XR_BIAS_A2_UNORM "
             "back buffers -> E_INVALIDARG");
@@ -262,9 +270,9 @@ u32 D3D11Manager::create_swap_chain(
     // flip-model chain; a second one is E_ACCESSDENIED (measured, also via
     // CreateSwapChain). A bitblt chain beside either is allowed.
     if (!composition && dxgi_flip_effect(desc.swap_effect)) {
-        for (const auto& [address, other] : m_swap_chains) {
+        for (const auto& [address, other] : m_swap_chains.entries()) {
             (void)address;
-            if (!other.composition && other.ref_count != 0 &&
+            if (!other.composition && other.ref_count.load() != 0 &&
                 other.desc.output_window == desc.output_window &&
                 dxgi_flip_effect(other.desc.swap_effect)) {
                 return d3d11::E_ACCESSDENIED;
@@ -294,7 +302,7 @@ u32 D3D11Manager::create_swap_chain(
         d3d11_diag("CreateSwapChain reject: resolver/storage");
         return DXGI_ERROR_INVALID_CALL;
     }
-    // The chain's backend is created BEFORE the guest object so no guest
+    // The chain's backend is created before the guest object so no guest
     // address is published for a chain that cannot present.
     const GuestAddr device_owner =
         m_interfaces.find(device_interface)->second.owner;
@@ -350,10 +358,10 @@ u32 D3D11Manager::create_swap_chain(
     const GuestAddr back_buffer = create_texture_2d(
         device_owner, back_buffer_desc, nullptr, 0, address);
     const auto fail_after_device_ref = [&](const char* why) {
-        auto chain = m_swap_chains.find(address);
-        if (chain != m_swap_chains.end()) {
-            const GuestAddr texture = chain->second.back_buffer;
-            m_swap_chains.erase(chain);
+        auto chain = m_swap_chains.find_live(address);
+        if (chain != nullptr) {
+            const GuestAddr texture = chain->back_buffer;
+            m_swap_chains.erase(m_swap_chains.key_of(*chain));
             if (texture != 0) (void)release_texture(texture);
         }
         free_object(address);
@@ -364,11 +372,11 @@ u32 D3D11Manager::create_swap_chain(
     if (back_buffer == 0) {
         return fail_after_device_ref("back-buffer texture failed");
     }
-    auto& created_swap_chain = m_swap_chains.find(address)->second;
+    auto& created_swap_chain = m_swap_chains.at(address);
     created_swap_chain.back_buffer = back_buffer;
-    auto texture = m_textures.find(back_buffer);
-    if (texture == m_textures.end() || !texture->second.backend ||
-        !create_swap_chain_ring(created_swap_chain, texture->second)) {
+    auto texture = m_textures.find_live(back_buffer);
+    if (texture == nullptr || !texture->backend ||
+        !create_swap_chain_ring(created_swap_chain, (*texture))) {
         return fail_after_device_ref("buffer ring / resolve target failed");
     }
     if (factory != 0 && m_dxgi.retain_object(factory)) {
@@ -388,46 +396,46 @@ u32 D3D11Manager::create_swap_chain(
              ? d3d11::S_OK : d3d11::DXGI_STATUS_OCCLUDED);
     // Buffers made at creation are the full-screen ones: no ResizeBuffers
     // is owed (dxgi::ExclusiveState::needs_resize_buffers).
-    if (auto it = m_swap_chains.find(address); it != m_swap_chains.end()) {
-        it->second.exclusive.needs_resize_buffers = false;
+    if (auto it = m_swap_chains.find_live(address); it != nullptr) {
+        it->exclusive.needs_resize_buffers = false;
     }
     if (trace) {
-        const auto current = m_swap_chains.find(address);
-        const bool found = current != m_swap_chains.end();
+        const auto current = m_swap_chains.find_live(address);
+        const bool found = current != nullptr;
         std::fprintf(stderr,
             "[input] DXGI CreateSwapChain created chain=0x%llx hwnd=0x%llx requestedFullscreen=%d fullscreen=%d windowed=%u size=%ux%u flags=0x%x result=0x%08x\n",
             static_cast<unsigned long long>(address),
             static_cast<unsigned long long>(desc.output_window),
             fullscreen_requested ? 1 : 0,
-            found && current->second.exclusive.fullscreen ? 1 : 0,
-            found ? current->second.desc.windowed : 0,
-            found ? current->second.desc.width : 0,
-            found ? current->second.desc.height : 0,
-            found ? current->second.desc.flags : 0, result);
+            found && current->exclusive.fullscreen ? 1 : 0,
+            found ? current->desc.windowed : 0,
+            found ? current->desc.width : 0,
+            found ? current->desc.height : 0,
+            found ? current->desc.flags : 0, result);
     }
     return result;
 }
 
 void D3D11Manager::destroy_swap_chain_if_unreferenced(GuestAddr address) {
-    auto swap_chain = m_swap_chains.find(address);
-    if (swap_chain == m_swap_chains.end() ||
-        swap_chain->second.ref_count != 0) {
+    auto swap_chain = m_swap_chains.find_live(address);
+    if (swap_chain == nullptr ||
+        swap_chain->ref_count.load() != 0) {
         return;
     }
     // A buffer the guest still holds (GetBuffer(0) or GetBuffer(n)) keeps
     // the chain alive until it is released.
-    std::vector<GuestAddr> buffers{swap_chain->second.back_buffer};
-    buffers.insert(buffers.end(), swap_chain->second.index_buffers.begin(),
-                   swap_chain->second.index_buffers.end());
+    std::vector<GuestAddr> buffers{swap_chain->back_buffer};
+    buffers.insert(buffers.end(), swap_chain->index_buffers.begin(),
+                   swap_chain->index_buffers.end());
     for (const GuestAddr buffer : buffers) {
-        auto texture = m_textures.find(buffer);
-        if (buffer != 0 && texture != m_textures.end() &&
-            texture->second.ref_count > 1) {
+        auto texture = m_textures.find_live(buffer);
+        if (buffer != 0 && texture != nullptr &&
+            texture->ref_count.load() > 1) {
             return;
         }
     }
-    SwapChain dead = std::move(swap_chain->second);
-    m_swap_chains.erase(swap_chain);
+    SwapChain dead = std::move((*swap_chain));
+    m_swap_chains.erase(m_swap_chains.key_of(*swap_chain));
     // A dead chain holds no display mode (release_swap_chain left it).
     GuestAddr owner = address;
     (void)m_dxgi.exclusive_fullscreen().owner.compare_exchange_strong(owner, 0);
@@ -447,26 +455,29 @@ void D3D11Manager::destroy_swap_chain_if_unreferenced(GuestAddr address) {
 }
 
 u32 D3D11Manager::release_swap_chain(GuestAddr address) {
-    auto swap_chain = m_swap_chains.find(address);
-    if (swap_chain == m_swap_chains.end() ||
-        swap_chain->second.ref_count == 0) {
+    auto swap_chain = m_swap_chains.find_live(address);
+    if (swap_chain == nullptr ||
+        swap_chain->ref_count.load() == 0) {
         return 0;
     }
     // Learn (DXGI Overview, Destroying a Swap Chain) asks applications to
     // leave full-screen before the last Release. One that does not still
     // gets the desktop mode, its window and the host Space back.
-    if (swap_chain->second.ref_count == 1 &&
-        (swap_chain->second.exclusive.fullscreen || swap_chain->second.exclusive.host_space)) {
+    if (swap_chain->ref_count.load() == 1 &&
+        (swap_chain->exclusive.fullscreen || swap_chain->exclusive.host_space)) {
         leave_exclusive_fullscreen(address, true);
-        swap_chain = m_swap_chains.find(address);
-        if (swap_chain == m_swap_chains.end() ||
-            swap_chain->second.ref_count == 0) {
+        swap_chain = m_swap_chains.find_live(address);
+        if (swap_chain == nullptr ||
+            swap_chain->ref_count.load() == 0) {
             return 0;
         }
     }
-    const u32 count = --swap_chain->second.ref_count;
+    const std::optional<u32> released =
+        swap_chain->ref_count.release_if_held();
+    if (!released) return 0;
+    const u32 count = *released;
     if (count == 0) destroy_swap_chain_if_unreferenced(address);
     return count;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

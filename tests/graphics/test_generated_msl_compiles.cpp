@@ -5,7 +5,7 @@
 /// The other shader tests assert on the text a generator produced, which
 /// cannot catch a syntax error, an undeclared identifier, or a type mismatch.
 /// Those only appear when Metal compiles the source, and at runtime they
-/// surface as a pipeline that fails to build — one step removed from the
+/// surface as a pipeline that fails to build -- one step removed from the
 /// generator that caused it. These tests close that gap by running each
 /// generator's output through `GraphicsBackendDevice::create_pipeline`.
 ///
@@ -47,6 +47,29 @@
 
 using namespace vitreo;
 using namespace vitreo::graphics;
+
+// A pipeline's rebuild source is interned and held compressed; reading it
+// back gives the exact text, for compressible, incompressible and empty text.
+TEST(PackedMslSource, InternsByContentAndRoundTripsExactly) {
+    std::string msl;
+    for (int i = 0; i < 2000; ++i) {
+        msl += "float4 v" + std::to_string(i) + " = in.v * float4(1.0);\n";
+    }
+    const auto a = vitreo::graphics::intern_msl_source(msl);
+    const auto b = vitreo::graphics::intern_msl_source(std::string(msl));
+    EXPECT_EQ(a.get(), b.get()) << "same text shares one entry";
+    EXPECT_EQ(a->str(), msl);
+    std::string noise(4096, '\0');
+    unsigned state = 12345u;
+    for (char& c : noise) {
+        state = state * 1103515245u + 12345u;
+        c = static_cast<char>(state >> 24);
+    }
+    const auto c = vitreo::graphics::intern_msl_source(noise);
+    EXPECT_NE(c.get(), a.get());
+    EXPECT_EQ(c->str(), noise);
+    EXPECT_EQ(vitreo::graphics::intern_msl_source(std::string())->str(), "");
+}
 
 TEST(ScalarTempStoreMetal, OverlappingSourcesAndUntouchedNanBitsStayExact) {
     auto& device = MetalDevice::instance();
@@ -1525,7 +1548,7 @@ TEST_F(GeneratedMslTest, Sm3EveryTranslatedArithmeticOpcode) {
     unary(15);  // log
     unary(78);  // expp
     unary(79);  // logp
-    // sgn dest, src0, src1, src2 — src1/src2 are scratch temps.
+    // sgn dest, src0, src1, src2 -- src1/src2 are scratch temps.
     tokens.insert(tokens.end(), {op(34, 4), dst(0, 0), src(2, 0), src(0, 1),
                                  src(0, 2)});
     binary(2);  // add
@@ -2411,7 +2434,7 @@ TEST_F(GeneratedMslTest, CaptureDrawWritesFetchedVerticesBesideTheVertexBuffer) 
 // A vertex shader that reads SV_VertexID already has a VertexIndex builtin, and
 // the capture adds its own to key the records. Stream output from exactly this
 // shape -- no vertex buffers, everything from the vertex id -- is how GPU
-// particle systems use it, so the capture variant must still be ONE vertex id
+// particle systems use it, so the capture variant must still be one vertex id
 // that Metal accepts, and records must be keyed by it.
 TEST_F(GeneratedMslTest, CaptureOfAVertexIdShaderCompilesAndKeysByThatId) {
     DxbcContainer container{};
@@ -2717,10 +2740,9 @@ fragment float4 main0(In in [[stage_in]]) { return in.color; }
 }
 
 // =============================================================================
-// Area 07 fixed function (.docs/audits/2026-09-28-d3d11-contract-audit/
-// area-07-fixed-function.md): pipeline state legal in D3D that Metal would
-// reject or abort on, and the translator's fixed-function epilogues, compiled
-// by the real Metal compiler from the probes' own fxc output.
+// Area 07 fixed function: pipeline state legal in D3D that Metal would reject
+// or abort on, and the translator's fixed-function epilogues, compiled by the
+// real Metal compiler from the probes' own fxc output.
 // =============================================================================
 
 #include "../oracle_data/d3d11_a07_shaders.h"
@@ -2957,16 +2979,20 @@ TEST(PreciseContractionTest, SafeModeWithContractionOffDoesNotFuse) {
 // in the same shader is one FMA: that is the contraction Safe mode keeps
 // once the pragma is not painted over the whole library. (big + a) - big
 // is not reassociated. precise(-1 * 0) is -0 (D3D11.3 3.1.3.1).
-TEST(PreciseContractionTest, IsolatedPreciseOpsLeaveOtherContractions) {
+void check_isolated_precise_ops(bool scoped_pragma) {
     auto& device = MetalDevice::instance();
     if (!device.available()) GTEST_SKIP() << "no Metal device";
+    const std::string attribute = scoped_pragma ? "[[clang::always_inline]]"
+                                               : "[[clang::optnone]]";
+    const std::string pragma = scoped_pragma
+        ? "_Pragma(\"clang fp contract(off) reassociate(off)\") " : "";
     const std::string msl =
         "#include <metal_stdlib>\n"
         "using namespace metal;\n"
-        "template<typename T> [[clang::always_inline]] T vitreoPreciseMul(T l, T r) "
-        "{ _Pragma(\"clang fp contract(off) reassociate(off)\") return l * r; }\n"
-        "template<typename T> [[clang::always_inline]] T vitreoPreciseSub(T l, T r) "
-        "{ _Pragma(\"clang fp contract(off) reassociate(off)\") return l - r; }\n"
+        "template<typename T> " + attribute + " T vitreoPreciseMul(T l, T r) "
+        "{ " + pragma + "return l * r; }\n"
+        "template<typename T> " + attribute + " T vitreoPreciseSub(T l, T r) "
+        "{ " + pragma + "return l - r; }\n"
         "kernel void main0(device const float* in [[buffer(" +
         std::to_string(BACKEND_SRV_BUFFER_BASE) +
         ")]], device float* out [[buffer(" +
@@ -2983,7 +3009,7 @@ TEST(PreciseContractionTest, IsolatedPreciseOpsLeaveOtherContractions) {
     pd.compute_entry_point = "main0";
     pd.compute_shader_msl = msl;
     pd.math_mode = BackendMathMode::Safe;
-    pd.cache_key = 0xC0DE5A12u;
+    pd.cache_key = scoped_pragma ? 0xC0DE5A12u : 0xC0DE5A13u;
     auto pipeline = device.create_compute_pipeline(pd);
     ASSERT_TRUE(pipeline && pipeline->valid()) << msl;
 
@@ -3031,6 +3057,9 @@ TEST(PreciseContractionTest, IsolatedPreciseOpsLeaveOtherContractions) {
         volatile float product_add = a * b;
         const float unfused_add = product_add + c;
         const float fused_add = std::fma(a, b, c);
+        ASSERT_TRUE(got[4 * i + 1] == unfused_add ||
+                    got[4 * i + 1] == fused_add)
+            << "thread " << i << ": non-precise a*b+c produced neither result";
         if (unfused_add != fused_add) {
             ++add_would_differ;
             if (got[4 * i + 1] == fused_add) ++plain_fused;
@@ -3047,9 +3076,24 @@ TEST(PreciseContractionTest, IsolatedPreciseOpsLeaveOtherContractions) {
         << "the inputs no longer tell a fused result from an unfused one";
     EXPECT_GT(add_would_differ, kThreads / 8u);
     // Every input whose rounded product-add differs from an FMA took the FMA.
-    EXPECT_EQ(plain_fused, add_would_differ)
-        << "non-precise a*b+c did not contract; the precise helpers painted "
-           "the whole shader";
+    if (__builtin_available(macOS 15.0, *)) {
+        // On the modern compiler Safe mode keeps legal contraction even
+        // when the isolated operations are implemented out of line.
+        EXPECT_EQ(plain_fused, add_would_differ)
+            << "non-precise a*b+c did not contract";
+    }
+}
+
+TEST(PreciseContractionTest, IsolatedPreciseOpsLeaveOtherContractions) {
+    if (__builtin_available(macOS 15.0, *)) {
+        check_isolated_precise_ops(true);
+    } else {
+        GTEST_SKIP() << "Metal compiler lacks the reassociation pragma";
+    }
+}
+
+TEST(PreciseContractionTest, LegacyIsolatedPreciseOps) {
+    check_isolated_precise_ops(false);
 }
 
 }  // namespace

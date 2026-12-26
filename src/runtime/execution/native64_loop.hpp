@@ -27,15 +27,11 @@
 #include "runtime/execution/launch_request.hpp"
 
 #include <vitreo/result.hpp>
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
 class GuestMemory;
 namespace cpu { struct CpuState; }
-namespace winapi {
-class ThunkRegistry;
-class ProcessManager;
-class ModuleManager;
-}
 }
 
 namespace vitreo::cli {
@@ -52,18 +48,14 @@ namespace vitreo::cli {
 /// Unlike native32, there is nothing per-thread to build: the stubs address
 /// their slots as `gs:[offset]`, and GS already selects the running thread's
 /// TEB, so one shared copy serves every guest thread.
-/// @param modules Loaded-module table, used to confine the segment-override
-///                rewrite to real instruction boundaries (.pdata). May be
-///                null, which falls back to a linear sweep.
 [[nodiscard]] VoidResult native64_prepare(
-    GuestMemory& memory, winapi::ThunkRegistry& thunk_registry,
-    const winapi::ModuleManager* modules = nullptr);
+    GuestMemory& memory, winapi::ThunkRegistry& thunk_registry);
 
 /// Run native 64-bit guest code until RIP reaches @p sentinel.
 ///
 /// Used by run_guest_callback for guest thread entry and every host->guest
 /// callback. Returns false when this thread has no native64 guest thread, in
-/// which case the caller must NOT fall back to the interpreter: the thunk
+/// which case the caller must not fall back to the interpreter: the thunk
 /// region holds native stubs the interpreter cannot decode.
 bool native64_run_until_sentinel(
     cpu::CpuState& cpu,

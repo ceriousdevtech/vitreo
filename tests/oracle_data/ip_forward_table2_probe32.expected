@@ -1,0 +1,11 @@
+layout pointer=4 table=112 first_row=8 row=104 prefix_len=28 address=28
+row offsets luid=0 index=8 prefix=12 next=44 site_len=72 valid=76 preferred=80 metric=84 protocol=88 loopback=92 autoconfigure=93 publish=94 immortal=95 age=96 origin=100
+family=0 null_out=0 status=0 output=set last=0
+free last=4660
+family=2 null_out=0 status=0 output=set last=0
+free last=4660
+family=23 null_out=0 status=0 output=set last=0
+free last=4660
+family=999 null_out=0 status=87 output=unchanged last=4660
+family=0 null_out=1 status=87 output=unchanged last=4660
+family=999 null_out=1 status=87 output=unchanged last=4660

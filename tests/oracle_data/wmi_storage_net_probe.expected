@@ -1,0 +1,217 @@
+sizeof(void*)=8
+connect hr=00000000
+volume-c  Access cim=18 hr=00000000 vt=1
+volume-c  Automount cim=11 hr=00000000 vt=11
+volume-c  Availability cim=18 hr=00000000 vt=1
+volume-c  BlockSize cim=21 hr=00000000 vt=8
+volume-c  BootVolume cim=11 hr=00000000 vt=11
+volume-c  Capacity cim=21 hr=00000000 vt=8
+volume-c  Caption cim=8 hr=00000000 vt=8
+volume-c  Compressed cim=11 hr=00000000 vt=11
+volume-c  ConfigManagerErrorCode cim=19 hr=00000000 vt=1
+volume-c  ConfigManagerUserConfig cim=11 hr=00000000 vt=1
+volume-c  CreationClassName cim=8 hr=00000000 vt=1
+volume-c  Description cim=8 hr=00000000 vt=1
+volume-c  DeviceID cim=8 hr=00000000 vt=8
+volume-c  DirtyBitSet cim=11 hr=00000000 vt=11
+volume-c  DriveLetter cim=8 hr=00000000 vt=8
+volume-c  DriveType cim=19 hr=00000000 vt=3
+volume-c  ErrorCleared cim=11 hr=00000000 vt=1
+volume-c  ErrorDescription cim=8 hr=00000000 vt=1
+volume-c  ErrorMethodology cim=8 hr=00000000 vt=1
+volume-c  FileSystem cim=8 hr=00000000 vt=8
+volume-c  FreeSpace cim=21 hr=00000000 vt=8
+volume-c  IndexingEnabled cim=11 hr=00000000 vt=11
+volume-c  InstallDate cim=101 hr=00000000 vt=1
+volume-c  Label cim=8 hr=00000000 vt=1
+volume-c  LastErrorCode cim=19 hr=00000000 vt=1
+volume-c  MaximumFileNameLength cim=19 hr=00000000 vt=3
+volume-c  Name cim=8 hr=00000000 vt=8
+volume-c  NumberOfBlocks cim=21 hr=00000000 vt=1
+volume-c  PageFilePresent cim=11 hr=00000000 vt=11
+volume-c  PNPDeviceID cim=8 hr=00000000 vt=1
+volume-c  PowerManagementCapabilities cim=8210 hr=00000000 vt=1
+volume-c  PowerManagementSupported cim=11 hr=00000000 vt=1
+volume-c  Purpose cim=8 hr=00000000 vt=1
+volume-c  QuotasEnabled cim=11 hr=00000000 vt=11
+volume-c  QuotasIncomplete cim=11 hr=00000000 vt=11
+volume-c  QuotasRebuilding cim=11 hr=00000000 vt=11
+volume-c  SerialNumber cim=19 hr=00000000 vt=3
+volume-c  Status cim=8 hr=00000000 vt=1
+volume-c  StatusInfo cim=18 hr=00000000 vt=1
+volume-c  SupportsDiskQuotas cim=11 hr=00000000 vt=11
+volume-c  SupportsFileBasedCompression cim=11 hr=00000000 vt=11
+volume-c  SystemCreationClassName cim=8 hr=00000000 vt=1
+volume-c  SystemName cim=8 hr=00000000 vt=8
+volume-c  SystemVolume cim=11 hr=00000000 vt=11
+volume-c exec=00000000 rows=nonzero
+mountpoint  Directory cim=102 hr=00000000 vt=8
+mountpoint  Volume cim=102 hr=00000000 vt=8
+mountpoint exec=00000000 rows=nonzero
+partition-basic  Access cim=18 hr=00000000 vt=1
+partition-basic  Availability cim=18 hr=00000000 vt=1
+partition-basic  BlockSize cim=21 hr=00000000 vt=8
+partition-basic  Bootable cim=11 hr=00000000 vt=11
+partition-basic  BootPartition cim=11 hr=00000000 vt=11
+partition-basic  Caption cim=8 hr=00000000 vt=8
+partition-basic  ConfigManagerErrorCode cim=19 hr=00000000 vt=1
+partition-basic  ConfigManagerUserConfig cim=11 hr=00000000 vt=1
+partition-basic  CreationClassName cim=8 hr=00000000 vt=8
+partition-basic  Description cim=8 hr=00000000 vt=8
+partition-basic  DeviceID cim=8 hr=00000000 vt=8
+partition-basic  DiskIndex cim=19 hr=00000000 vt=3
+partition-basic  ErrorCleared cim=11 hr=00000000 vt=1
+partition-basic  ErrorDescription cim=8 hr=00000000 vt=1
+partition-basic  ErrorMethodology cim=8 hr=00000000 vt=1
+partition-basic  HiddenSectors cim=19 hr=00000000 vt=1
+partition-basic  Index cim=19 hr=00000000 vt=3
+partition-basic  InstallDate cim=101 hr=00000000 vt=1
+partition-basic  LastErrorCode cim=19 hr=00000000 vt=1
+partition-basic  Name cim=8 hr=00000000 vt=8
+partition-basic  NumberOfBlocks cim=21 hr=00000000 vt=8
+partition-basic  PNPDeviceID cim=8 hr=00000000 vt=1
+partition-basic  PowerManagementCapabilities cim=8210 hr=00000000 vt=1
+partition-basic  PowerManagementSupported cim=11 hr=00000000 vt=1
+partition-basic  PrimaryPartition cim=11 hr=00000000 vt=11
+partition-basic  Purpose cim=8 hr=00000000 vt=1
+partition-basic  RewritePartition cim=11 hr=00000000 vt=1
+partition-basic  Size cim=21 hr=00000000 vt=8
+partition-basic  StartingOffset cim=21 hr=00000000 vt=8
+partition-basic  Status cim=8 hr=00000000 vt=1
+partition-basic  StatusInfo cim=18 hr=00000000 vt=1
+partition-basic  SystemCreationClassName cim=8 hr=00000000 vt=8
+partition-basic  SystemName cim=8 hr=00000000 vt=8
+partition-basic  Type cim=8 hr=00000000 vt=8
+partition-basic exec=00000000 rows=nonzero
+partition-system  Access cim=18 hr=00000000 vt=1
+partition-system  Availability cim=18 hr=00000000 vt=1
+partition-system  BlockSize cim=21 hr=00000000 vt=8
+partition-system  Bootable cim=11 hr=00000000 vt=11
+partition-system  BootPartition cim=11 hr=00000000 vt=11
+partition-system  Caption cim=8 hr=00000000 vt=8
+partition-system  ConfigManagerErrorCode cim=19 hr=00000000 vt=1
+partition-system  ConfigManagerUserConfig cim=11 hr=00000000 vt=1
+partition-system  CreationClassName cim=8 hr=00000000 vt=8
+partition-system  Description cim=8 hr=00000000 vt=8
+partition-system  DeviceID cim=8 hr=00000000 vt=8
+partition-system  DiskIndex cim=19 hr=00000000 vt=3
+partition-system  ErrorCleared cim=11 hr=00000000 vt=1
+partition-system  ErrorDescription cim=8 hr=00000000 vt=1
+partition-system  ErrorMethodology cim=8 hr=00000000 vt=1
+partition-system  HiddenSectors cim=19 hr=00000000 vt=1
+partition-system  Index cim=19 hr=00000000 vt=3
+partition-system  InstallDate cim=101 hr=00000000 vt=1
+partition-system  LastErrorCode cim=19 hr=00000000 vt=1
+partition-system  Name cim=8 hr=00000000 vt=8
+partition-system  NumberOfBlocks cim=21 hr=00000000 vt=8
+partition-system  PNPDeviceID cim=8 hr=00000000 vt=1
+partition-system  PowerManagementCapabilities cim=8210 hr=00000000 vt=1
+partition-system  PowerManagementSupported cim=11 hr=00000000 vt=1
+partition-system  PrimaryPartition cim=11 hr=00000000 vt=11
+partition-system  Purpose cim=8 hr=00000000 vt=1
+partition-system  RewritePartition cim=11 hr=00000000 vt=1
+partition-system  Size cim=21 hr=00000000 vt=8
+partition-system  StartingOffset cim=21 hr=00000000 vt=8
+partition-system  Status cim=8 hr=00000000 vt=1
+partition-system  StatusInfo cim=18 hr=00000000 vt=1
+partition-system  SystemCreationClassName cim=8 hr=00000000 vt=8
+partition-system  SystemName cim=8 hr=00000000 vt=8
+partition-system  Type cim=8 hr=00000000 vt=8
+partition-system exec=00000000 rows=nonzero
+drive-to-partition  Antecedent cim=102 hr=00000000 vt=8
+drive-to-partition  Dependent cim=102 hr=00000000 vt=8
+drive-to-partition exec=00000000 rows=nonzero
+logical-to-partition  Antecedent cim=102 hr=00000000 vt=8
+logical-to-partition  Dependent cim=102 hr=00000000 vt=8
+logical-to-partition  EndingAddress cim=21 hr=00000000 vt=8
+logical-to-partition  StartingAddress cim=21 hr=00000000 vt=8
+logical-to-partition exec=00000000 rows=nonzero
+netadapter-physical  AdapterType cim=8 hr=00000000 vt=8
+netadapter-physical  AdapterTypeId cim=18 hr=00000000 vt=3
+netadapter-physical  AutoSense cim=11 hr=00000000 vt=1
+netadapter-physical  Availability cim=18 hr=00000000 vt=3
+netadapter-physical  Caption cim=8 hr=00000000 vt=8
+netadapter-physical  ConfigManagerErrorCode cim=19 hr=00000000 vt=3
+netadapter-physical  ConfigManagerUserConfig cim=11 hr=00000000 vt=11
+netadapter-physical  CreationClassName cim=8 hr=00000000 vt=8
+netadapter-physical  Description cim=8 hr=00000000 vt=8
+netadapter-physical  DeviceID cim=8 hr=00000000 vt=8
+netadapter-physical  ErrorCleared cim=11 hr=00000000 vt=1
+netadapter-physical  ErrorDescription cim=8 hr=00000000 vt=1
+netadapter-physical  GUID cim=8 hr=00000000 vt=8
+netadapter-physical  Index cim=19 hr=00000000 vt=3
+netadapter-physical  InstallDate cim=101 hr=00000000 vt=1
+netadapter-physical  Installed cim=11 hr=00000000 vt=11
+netadapter-physical  InterfaceIndex cim=19 hr=00000000 vt=3
+netadapter-physical  LastErrorCode cim=19 hr=00000000 vt=1
+netadapter-physical  MACAddress cim=8 hr=00000000 vt=8
+netadapter-physical  Manufacturer cim=8 hr=00000000 vt=8
+netadapter-physical  MaxNumberControlled cim=19 hr=00000000 vt=3
+netadapter-physical  MaxSpeed cim=21 hr=00000000 vt=1
+netadapter-physical  Name cim=8 hr=00000000 vt=8
+netadapter-physical  NetConnectionID cim=8 hr=00000000 vt=8
+netadapter-physical  NetConnectionStatus cim=18 hr=00000000 vt=3
+netadapter-physical  NetEnabled cim=11 hr=00000000 vt=11
+netadapter-physical  NetworkAddresses cim=8200 hr=00000000 vt=1
+netadapter-physical  PermanentAddress cim=8 hr=00000000 vt=1
+netadapter-physical  PhysicalAdapter cim=11 hr=00000000 vt=11
+netadapter-physical  PNPDeviceID cim=8 hr=00000000 vt=8
+netadapter-physical  PowerManagementCapabilities cim=8210 hr=00000000 vt=1
+netadapter-physical  PowerManagementSupported cim=11 hr=00000000 vt=11
+netadapter-physical  ProductName cim=8 hr=00000000 vt=8
+netadapter-physical  ServiceName cim=8 hr=00000000 vt=8
+netadapter-physical  Speed cim=21 hr=00000000 vt=8
+netadapter-physical  Status cim=8 hr=00000000 vt=1
+netadapter-physical  StatusInfo cim=18 hr=00000000 vt=1
+netadapter-physical  SystemCreationClassName cim=8 hr=00000000 vt=8
+netadapter-physical  SystemName cim=8 hr=00000000 vt=8
+netadapter-physical  TimeOfLastReset cim=101 hr=00000000 vt=8
+netadapter-physical exec=00000000 rows=nonzero
+netadapter-all exec=00000000 rows=nonzero
+sound exec=00000000 rows=0
+pnp-display  Availability cim=18 hr=00000000 vt=1
+pnp-display  Caption cim=8 hr=00000000 vt=8
+pnp-display  ClassGuid cim=8 hr=00000000 vt=8
+pnp-display  CompatibleID cim=8200 hr=00000000 vt=8200
+pnp-display  ConfigManagerErrorCode cim=19 hr=00000000 vt=3
+pnp-display  ConfigManagerUserConfig cim=11 hr=00000000 vt=11
+pnp-display  CreationClassName cim=8 hr=00000000 vt=8
+pnp-display  Description cim=8 hr=00000000 vt=8
+pnp-display  DeviceID cim=8 hr=00000000 vt=8
+pnp-display  ErrorCleared cim=11 hr=00000000 vt=1
+pnp-display  ErrorDescription cim=8 hr=00000000 vt=1
+pnp-display  HardwareID cim=8200 hr=00000000 vt=8200
+pnp-display  InstallDate cim=101 hr=00000000 vt=1
+pnp-display  LastErrorCode cim=19 hr=00000000 vt=1
+pnp-display  Manufacturer cim=8 hr=00000000 vt=8
+pnp-display  Name cim=8 hr=00000000 vt=8
+pnp-display  PNPClass cim=8 hr=00000000 vt=8
+pnp-display  PNPDeviceID cim=8 hr=00000000 vt=8
+pnp-display  PowerManagementCapabilities cim=8210 hr=00000000 vt=1
+pnp-display  PowerManagementSupported cim=11 hr=00000000 vt=1
+pnp-display  Present cim=11 hr=00000000 vt=11
+pnp-display  Service cim=8 hr=00000000 vt=8
+pnp-display  Status cim=8 hr=00000000 vt=8
+pnp-display  StatusInfo cim=18 hr=00000000 vt=1
+pnp-display  SystemCreationClassName cim=8 hr=00000000 vt=8
+pnp-display  SystemName cim=8 hr=00000000 vt=8
+pnp-display exec=00000000 rows=nonzero
+pnp-all exec=00000000 rows=nonzero
+diskdrive  DeviceID cim=8 hr=00000000 vt=8
+diskdrive  Partitions cim=19 hr=00000000 vt=3
+diskdrive exec=00000000 rows=nonzero
+logicaldisk-c exec=00000000 rows=nonzero
+disk-partitions exec=00000000
+disk-partitions -> Win32_DiskPartition
+disk-partitions -> Win32_DiskPartition
+disk-partitions -> Win32_DiskPartition
+partition-logical exec=00000000
+partition-logical -> Win32_LogicalDisk
+logical-partition exec=00000000
+logical-partition -> Win32_DiskPartition
+partition-refs exec=00000000
+partition-refs -> Win32_DiskDriveToDiskPartition
+partition-refs -> Win32_SystemPartitions
+partition-refs -> Win32_LogicalDiskToPartition
+volume-refs exec=00000000
+volume-refs -> Win32_MountPoint

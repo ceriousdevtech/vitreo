@@ -17,7 +17,7 @@
 #include <string>
 #include <string_view>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 /// The members of NUMBERFMTW, with the separators read.
 struct NumberFormatSpec {
@@ -46,4 +46,4 @@ struct NumberFormatSpec {
 [[nodiscard]] bool format_number_string(std::u16string_view value, const NumberFormatSpec& spec,
                                         std::u16string& out);
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::kernel32

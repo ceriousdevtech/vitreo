@@ -16,10 +16,21 @@
 ///  - identity: a record is found by (address, FNV of the bytes, size, mode,
 ///    pin layout, every CompiledKey policy, link enablement, linear mapping,
 ///    thunk region, JitConfig hash, image base and image identity) inside a
-///    directory named by the host build (LC_UUID), host CPU and the VITREO_*
+///    directory named by the JIT source identity, host CPU and the VITREO_*
 ///    environment, excluding explicitly audited runtime-only identity/logging
-///    controls; adoption also compares the stored guest bytes with the
-///    current ones byte for byte. Unknown controls remain fingerprinted.
+///    controls and registered NoEmitter switches no JIT source reads;
+///    adoption also compares the stored guest bytes with the current ones
+///    byte for byte. Unknown controls remain fingerprinted.
+///  - unpacked code: a program that writes its own image pages (it unpacked
+///    or patched them) runs the same code from the same address each time.
+///    Its translations are stored like any other, but without the bytes they
+///    came from: the record holds a SHA-256 digest of them, and adoption
+///    compares digests (StoredKey::Unpacked). No byte of a program that only
+///    exists unpacked in memory is written to disk. Nothing vouches for such
+///    a page between the decode and the store, so a record is made only when
+///    the very bytes digested decode to the instructions that were compiled
+///    (store_bytes_decode_to). Its counted tier-0 translations are not
+///    stored (JitCompiler::ts_passing_tier0).
 ///  - host addresses: every helper address the emitter bakes is recorded at
 ///    emission (emit_host_addr_imm64) and relocated by the image slide; a
 ///    block that bakes any other host value is never stored, and a producer
@@ -27,15 +38,27 @@
 ///  - process stubs: every shared stub the words load from a JitContext slot
 ///    is recorded (stored_stub, StoredMemHelper) and published by adoption
 ///    before the block runs; one adoption cannot publish refuses the record.
-///  - SMC: only clean image pages (GuestImageRegistry) and only the first
+///  - SMC: only image pages (GuestImageRegistry) and only the first
 ///    translation of an address in a process; anything else compiles fresh.
 ///  - W^X: records are data, copied into this process's MAP_JIT arena by
 ///    finalize_code; store files are never mapped executable.
 ///  - integrity: every record and segment header carries a SipHash-2-4 MAC
 ///    under a per-capsule secret; any mismatch is refused and compiled fresh.
+///    The record MAC is checked at every adoption, not once per segment: a
+///    live writer's segment grows while others read it (MAP_SHARED), the
+///    segment MAC covers only its header, and hashing every segment at open
+///    (up to the 4 GB cap, ~3 GB/s) would cost more than the records a
+///    process adopts. Each record is adopted at most about once per process
+///    (the first-translation rule), so a per-process "verified" bit would
+///    save nothing. Measured: ~0.17 us per 512-byte record.
+///  - store-only adoption: a record whose decode stopped inside its own bytes
+///    (StoredKey::CompleteShape) is indexed by address and shape from the
+///    sidecar, so a dispatcher miss can adopt it before any decode
+///    (JitCompiler::compile_stored); the shape is part of the key.
 ///  - crash safety: append-only segments, one writer each (flock), readers
 ///    stop at the first torn record.
-///  - size: a per-directory byte cap; producers stop at it, and least
+///  - size: a per-directory byte cap; producers stop at it, though not
+///    before they have written an eighth of it themselves, and least
 ///    recently used segments of dead writers are evicted at activation.
 ///  - one copy: the first compile waits (bounded) for the index; a fresh
 ///    block the index already holds is not written again; a process that
@@ -80,8 +103,8 @@ constexpr u32 kCaptureCf = 1u << 1;
 constexpr u32 kRsbPush = 1u << 2;
 constexpr u32 kLinkProbeShift = 3;      ///< 3 kinds: bits 3..5
 constexpr u32 kLinkProbeKinds = 3;
-constexpr u32 kDispatchTailShift = 6;   ///< 10 kinds: bits 6..15
-constexpr u32 kDispatchTailKinds = 10;
+constexpr u32 kDispatchTailShift = 6;   ///< 8 kinds: bits 6..13
+constexpr u32 kDispatchTailKinds = 8;
 constexpr u32 kHotWideShift = kDispatchTailShift + kDispatchTailKinds;
 constexpr u32 kHotWideSlots = 4;
 constexpr u32 kAll = (1u << (kHotWideShift + kHotWideSlots)) - 1;
@@ -98,6 +121,29 @@ struct StoredMemHelper {
 
     bool operator==(const StoredMemHelper&) const = default;
 };
+
+/// A part of the trace outside the block's own bytes: the code after a CALL
+/// or an inlined function (JitCompiler::InlineCont). The record is good for
+/// the current bytes of every part, and adoption files each one's fail-closed
+/// site as a fresh compile does.
+struct StoredPart {
+    u64 start{0};
+    u32 first_word{0};
+    u32 stub{0};
+    u32 size{0};         ///< guest bytes
+    bool digest{false};  ///< on a modified page: `bytes` is their digest
+    std::vector<u8> bytes;
+
+    bool operator==(const StoredPart&) const = default;
+};
+
+/// SHA-256 (FIPS 180-4) of guest code bytes: what a record of unpacked code
+/// holds in their place.
+using GuestCodeDigest = std::array<u8, 32>;
+[[nodiscard]] GuestCodeDigest guest_code_digest(const u8* bytes, usize size) noexcept;
+/// Whether @p bytes decode to exactly the instructions of @p block.
+[[nodiscard]] bool store_bytes_decode_to(const u8* bytes, usize size,
+                                         const struct BasicBlock& block) noexcept;
 
 /// Everything finalize_code reads from the emitter, in logical (unplaced)
 /// offsets, plus the decoded shape the record was emitted from.
@@ -145,13 +191,22 @@ struct StoredEmission {
     std::vector<StoredHostReloc> relocs;
     u32 process_stubs{0};  ///< stored_stub bits
     std::vector<StoredMemHelper> mem_helpers;
+    std::vector<StoredPart> parts;
 
     void clear() noexcept;
 };
 
-/// Field-by-field equality (no padding bytes compared).
-[[nodiscard]] bool stored_emission_equal(const StoredEmission& a,
-                                         const StoredEmission& b) noexcept;
+/// First differing field, or nullptr for equal emissions. Never compare padding.
+[[nodiscard]] const char* stored_emission_difference(const StoredEmission& a,
+                                                     const StoredEmission& b) noexcept;
+/// The same instructions, in the same order. Which functions a trace takes in
+/// depends on what has run, so two compiles of one block may differ in this.
+[[nodiscard]] bool stored_parts_match(const StoredEmission& a,
+                                      const StoredEmission& b) noexcept;
+[[nodiscard]] inline bool stored_emission_equal(const StoredEmission& a,
+                                               const StoredEmission& b) noexcept {
+    return stored_emission_difference(a, b) == nullptr;
+}
 /// Serialize / parse the emission. decode refuses anything inconsistent
 /// with its own length.
 void encode_stored_emission(const StoredEmission& in, std::vector<u8>& out);
@@ -177,7 +232,16 @@ struct StoredKey {
     u32 guest_size{0};
     u32 ir_policy{0};
     u32 flags{0};
-    u32 reserved{0};
+    /// The decoded shape the record was emitted from (shape_bits): part of
+    /// the identity so a store-only adoption (no decode) can rebuild the
+    /// block from the sidecar index alone.
+    u32 shape{0};
+
+    /// instruction_count in bits 0..15, ends_with_branch in bit 16.
+    [[nodiscard]] static constexpr u32 shape_bits(u32 instruction_count,
+                                                  bool ends_with_branch) noexcept {
+        return (instruction_count & 0xFFFFu) | (ends_with_branch ? 1u << 16 : 0u);
+    }
 
     enum Flag : u32 {
         Is64 = 1u << 0,
@@ -188,7 +252,33 @@ struct StoredKey {
         InchainThunks = 1u << 5,
         LinkEnabled = 1u << 6,
         LinearMemory = 1u << 7,
+        /// BasicBlock::decode_complete: the shape is a pure function of the
+        /// stored bytes, so the record may be adopted without a decode.
+        CompleteShape = 1u << 8,
+        /// A tier-0 translation of an identity whose tier-1 compile the IR
+        /// declined: the identity's final translation. Looked up before the
+        /// counted tier-0 record.
+        TierDeclined = 1u << 9,
+        /// Scalar accesses honour the module's MSVC volatile metadata
+        /// (VITREO_JIT_VOLATILE_METADATA): unlisted ones are unordered.
+        VolatileRelax = 1u << 10,
+        /// VITREO_JIT_SHADOW_RET landing pads and RET checks.
+        ShadowRet = 1u << 11,
+        /// VITREO_JIT_SHADOW_CALL_IND CALL r/m tails (BLR + continuation).
+        ShadowCallInd = 1u << 12,
+        /// VITREO_JIT_SHADOW_RSPIDX (no landing pad, RSP-indexed table).
+        ShadowRspIdx = 1u << 13,
+        /// The block starts on an image page the program wrote itself. The
+        /// decoder and the emitter lay such code out differently, and the
+        /// record holds the digest of its bytes instead of the bytes.
+        Unpacked = 1u << 14,
     };
+    /// What the record holds to name the guest code, and what every
+    /// `guest_code` argument below points at: the bytes themselves, or their
+    /// GuestCodeDigest for Unpacked.
+    [[nodiscard]] constexpr usize code_size() const noexcept {
+        return (flags & Unpacked) != 0 ? sizeof(GuestCodeDigest) : usize{guest_size};
+    }
     bool operator==(const StoredKey&) const = default;
 };
 static_assert(sizeof(StoredKey) == 80);
@@ -200,14 +290,35 @@ public:
     /// Records may be appended (active, not full, no I/O error).
     [[nodiscard]] static bool producing() noexcept;
 
-    /// Find, authenticate and parse the record for @p key whose stored bytes
-    /// equal @p guest_bytes, relocated into this process. @p verify says the
-    /// caller must compile fresh and compare (shadow verification).
-    [[nodiscard]] static bool lookup(const StoredKey& key, const u8* guest_bytes,
-                                     StoredEmission& out, bool& verify);
+    /// Find, authenticate and parse the record for @p key whose stored code
+    /// equals @p guest_code (StoredKey::code_size bytes), relocated into this
+    /// process. @p verify says the caller must compile fresh and compare
+    /// (shadow verification).
+    /// @p force_verify requests shadow verification of this hit regardless
+    /// of the sample (a store-only attempt that could not verify handed the
+    /// sampled hit to the decoded compile that follows).
+    [[nodiscard]] static bool lookup(const StoredKey& key, const u8* guest_code,
+                                     StoredEmission& out, bool& verify,
+                                     bool force_verify = false);
+
+    /// An authentic record for @p key whose stored code equals
+    /// @p guest_code exists (no parse, no counters).
+    [[nodiscard]] static bool contains(const StoredKey& key, const u8* guest_code) noexcept;
+
+    /// A decoded shape the index holds for an address (records whose key
+    /// carries CompleteShape, reached through a sidecar or a scan).
+    struct StoredShape {
+        u32 guest_size{0};
+        u32 shape{0};  ///< StoredKey::shape
+        bool unpacked{false};  ///< of a record with StoredKey::Unpacked
+    };
+    /// Up to @p max distinct shapes stored for (@p start_addr, @p is_64bit).
+    /// 0 when inactive, poisoned, the index is not built, or none exist.
+    [[nodiscard]] static usize shapes_at(u64 start_addr, bool is_64bit,
+                                         StoredShape* out, usize max) noexcept;
     /// Append a fresh emission. Validates its relocations and refuses one
     /// whose words hold an unrecorded host-image address.
-    static void offer(const StoredKey& key, const u8* guest_bytes,
+    static void offer(const StoredKey& key, const u8* guest_code,
                       const StoredEmission& emission);
     /// Shadow verification result for a lookup that asked for it.
     static void note_verification(const StoredKey& key, bool match);
@@ -234,10 +345,24 @@ public:
     static void wait_gc_for_test();
     /// Records in this process's index (0 before it is ready).
     [[nodiscard]] static usize indexed_records_for_test();
+    /// Records that make a process write the shared index (0: the default).
+    static void set_shared_index_min_for_test(u32 records) noexcept;
+    /// Free space the store believes its volume has (0: ask the volume).
+    static void set_free_bytes_for_test(u64 bytes) noexcept;
     /// Delay the background index build of later activations by @p ms.
     static void set_index_delay_for_test(u32 ms) noexcept;
     /// Range of the host image whose addresses records relocate.
     static void host_image_range(u64& lo, u64& hi) noexcept;
+    /// TEST-ONLY: pretend this process is another build of the same JIT
+    /// sources (0 = this binary's LC_UUID tag).
+    static void set_build_tag_for_test(u32 tag) noexcept;
+    /// Every distinct block start in [lo, hi) the index holds a complete
+    /// record of clean code for, in this mode, sorted (the shape index; a
+    /// hint).
+    static usize addresses_in(u64 lo, u64 hi, bool is_64bit, std::vector<u64>& out);
+    /// The per-capsule secret translation images are authenticated under,
+    /// nullptr while the store is inactive.
+    [[nodiscard]] static const u8* mac_key_for_images() noexcept;
     /// SipHash-2-4 (64-bit output), exposed for the reference-vector test.
     [[nodiscard]] static u64 siphash24(const u8 key[16], const void* data,
                                        usize size) noexcept;

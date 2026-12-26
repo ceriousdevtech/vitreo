@@ -54,7 +54,7 @@
 namespace vitreo::winapi::pso_replay {
 
 using namespace d3d12;
-namespace cp = graphics::compile_profile;
+namespace cp = ::vitreo::graphics::compile_profile;
 
 struct Region {
     GuestAddr at{0};
@@ -192,7 +192,7 @@ public:
         frames_base = memory.map_first_fit(0x100000, kFrameBytes * kFrames,
                                            MemoryProtection::ReadWrite);
         manager = std::make_unique<D3D12Manager>(memory, true,
-                                                 graphics::MetalDevice::instance());
+                                                 ::vitreo::graphics::MetalDevice::instance());
         exports = create_d3d12_thunks(*manager);
         for (const auto& entry : exports.entries) by_name[entry.name] = &entry;
         D3D12Manager::MethodThunks thunks{};
@@ -236,7 +236,7 @@ public:
         }
         Marshaler m(memory);
         m.attach_cpu(f.cpu);
-        found->second->handler(m);
+        call_export(*found->second, m);
         return f.cpu.gpr.rax;
     }
 
@@ -249,8 +249,8 @@ public:
         return call(f, name->second, args);
     }
 
-    GuestAddr iid(Frame& f, const GuidBytes& value) {
-        (void)memory.write_bytes(f.iid(), value.data(), value.size());
+    GuestAddr iid(Frame& f, const Guid& value) {
+        (void)memory.write_bytes(f.iid(), reinterpret_cast<const Byte*>(&value), sizeof(value));
         return f.iid();
     }
 
@@ -295,7 +295,7 @@ struct RunResult {
 class Replayer {
 public:
     explicit Replayer(std::string& error) {
-        if (!graphics::MetalDevice::instance().available()) {
+        if (!::vitreo::graphics::MetalDevice::instance().available()) {
             error = "no Metal device";
             return;
         }
@@ -571,7 +571,7 @@ private:
             const u64 elements = u64_at(off);
             const u32 count = u32_at(off + 8);
             if (elements != 0 && count != 0 && vs != nullptr) {
-                const auto container = graphics::parse_dxbc(vs->data(), vs->size());
+                const auto container = ::vitreo::graphics::parse_dxbc(vs->data(), vs->size());
                 std::vector<u8> table;
                 std::vector<u8> names;
                 std::vector<std::pair<usize, usize>> fixups;  // element, name offset
@@ -673,7 +673,7 @@ private:
         }
         // The strides a draw would bind: each stream as wide as the layout
         // reads it.
-        std::array<u32, graphics::BACKEND_MAX_VERTEX_BUFFERS> strides{};
+        std::array<u32, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS> strides{};
         for (const InputElement& e : pso->graphics.input_layout) {
             if (e.input_slot >= pso->graphics.slot_stream.size()) continue;
             const u32 stream = pso->graphics.slot_stream[e.input_slot];

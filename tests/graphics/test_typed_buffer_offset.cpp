@@ -16,7 +16,7 @@
 /// earlier write; a texture over the storage does so by construction.
 ///
 /// Also: the R32G32B32 typed-buffer view and the any-face cube-array view of
-/// the D3D11 view contract (area 03), both served through views like these.
+/// the D3D11 view contract, both served through views like these.
 
 #include <gtest/gtest.h>
 
@@ -62,13 +62,15 @@ struct BiasBlock {
 /// fxc's DXBC through the translator as the D3D11 frontend runs it: bounds
 /// guards and typed-buffer biases from the push block, flat bindings.
 std::string translate(const unsigned char* blob, usize size,
-                      ShaderStage stage, u32 rgb32 = 0) {
+                      ShaderStage stage, u32 rgb32 = 0,
+                      bool legacy_atomics = false) {
     const auto container = parse_dxbc(blob, size);
     EXPECT_TRUE(container.valid());
     DxbcTranslationOptions options{};
     options.guard_buffer_bounds = true;
     options.typed_buffer_bias = true;
     options.rgb32_buffer_srvs = rgb32;
+    options.legacy_typed_buffer_atomics = legacy_atomics;
     const auto spirv = translate_dxbc_to_spirv(container, options);
     EXPECT_TRUE(spirv.valid()) << spirv.failure;
     if (!spirv.valid()) return {};
@@ -85,10 +87,11 @@ std::string translate(const unsigned char* blob, usize size,
 }
 
 std::unique_ptr<BackendComputePipeline> compute_pipeline(
-    const unsigned char* blob, usize size, u64 key) {
+    const unsigned char* blob, usize size, u64 key, bool legacy_atomics = false) {
     BackendComputePipelineDesc pd{};
     pd.compute_entry_point = "main0";
-    pd.compute_shader_msl = translate(blob, size, ShaderStage::Compute);
+    pd.compute_shader_msl = translate(blob, size, ShaderStage::Compute, 0,
+                                      legacy_atomics);
     pd.cache_key = key;
     return MetalDevice::instance().create_compute_pipeline(pd);
 }
@@ -439,10 +442,12 @@ TEST_F(TypedBufferOffsetRecording, TranslatedReadsHonourFormatAndBounds) {
 // nothing (Learn, store_uav_typed / imm_atomic_iadd), the wrapping ones
 // included, so every other element keeps its value; ld_uav_typed past the
 // view reads 0. GetDimensions is 8.
-TEST_F(TypedBufferOffsetRecording, TranslatedTypedUavsWriteOnlyTheirElements) {
+void check_typed_uav_view_bounds(bool legacy_atomics) {
     auto& device = MetalDevice::instance();
     auto pipeline = compute_pipeline(tbo_cs_write_views,
-                                     sizeof(tbo_cs_write_views), 0x7B0FF5F1u);
+                                     sizeof(tbo_cs_write_views),
+                                     legacy_atomics ? 0x7B0FF5FFu : 0x7B0FF5F1u,
+                                     legacy_atomics);
     ASSERT_TRUE(pipeline && pipeline->valid());
     constexpr u32 kThreads = 68;
     constexpr u32 kViewElements = 8;
@@ -476,14 +481,21 @@ TEST_F(TypedBufferOffsetRecording, TranslatedTypedUavsWriteOnlyTheirElements) {
     expect_bias_shape(*uview, 271, 4);
     BiasBlock push;
     push.uav(1, *fview, false);  // R32_FLOAT
-    push.uav(2, *uview, false);  // R32_UINT
     BackendDispatchCall call{};
     call.pipeline = pipeline.get();
     call.group_count_x = kThreads;
     call.group_count_y = call.group_count_z = 1;
     call.buffers[BACKEND_UAV_BUFFER_BASE] = dump.get();
     call.texture_buffers[BACKEND_UAV_TEXTURE_BASE + 1] = fview.get();
-    call.texture_buffers[BACKEND_UAV_TEXTURE_BASE + 2] = uview.get();
+    if (legacy_atomics) {
+        push.words[kGuardSizeTableOffset / 4 + kGuardSizeSrvSlots + 2] =
+            kViewElements;
+        call.buffers[BACKEND_UAV_BUFFER_BASE + 2] = ubuf.get();
+        call.buffer_offsets[BACKEND_UAV_BUFFER_BASE + 2] = 271 * 4u;
+    } else {
+        push.uav(2, *uview, false);  // R32_UINT
+        call.texture_buffers[BACKEND_UAV_TEXTURE_BASE + 2] = uview.get();
+    }
     call.constants = push.words.data();
     call.constants_size = push.words.size() * 4;
     ASSERT_TRUE(device.dispatch(call));
@@ -542,7 +554,18 @@ TEST_F(TypedBufferOffsetRecording, TranslatedTypedUavsWriteOnlyTheirElements) {
     }
 }
 
-// Two draws of ONE render pass read the view at FirstElement 270 (byte
+TEST_F(TypedBufferOffsetRecording, TranslatedTypedUavsWriteOnlyTheirElements) {
+    if (MetalDevice::instance().requires_buffer_atomic_lowering()) {
+        GTEST_SKIP() << "no native texture atomics";
+    }
+    check_typed_uav_view_bounds(false);
+}
+
+TEST_F(TypedBufferOffsetRecording, LegacyTypedAtomicUavsWriteOnlyTheirElements) {
+    check_typed_uav_view_bounds(true);
+}
+
+// Two draws of one render pass read the view at FirstElement 270 (byte
 // 1080, UE's landscape layout) through PSReadView (fxc): the first with the
 // buffer holding A, the second after a DISCARD update to B, then a third
 // after an in-place (NO_OVERWRITE-style) update of a disjoint view's

@@ -61,7 +61,7 @@ std::ostream& operator<<(std::ostream& os, const Rgba& c) {
 }
 
 /// A presentation target that records what it is asked to present.
-class FakeSwapChain final : public graphics::BackendSwapChain {
+class FakeSwapChain final : public ::vitreo::graphics::BackendSwapChain {
 public:
     ~FakeSwapChain() override {
         if (destroyed != nullptr) ++*destroyed;
@@ -70,13 +70,13 @@ public:
     explicit FakeSwapChain(u32 width, u32 height) {
         m_desc.width = width;
         m_desc.height = height;
-        m_desc.pixel_format = graphics::PixelFormat::BGRA8Unorm;
+        m_desc.pixel_format = ::vitreo::graphics::PixelFormat::BGRA8Unorm;
     }
     bool valid() const noexcept override { return true; }
-    const graphics::BackendSwapChainDesc& desc() const noexcept override { return m_desc; }
+    const ::vitreo::graphics::BackendSwapChainDesc& desc() const noexcept override { return m_desc; }
     bool clear_back_buffer(const std::array<float, 4>&) override { return false; }
     bool present(unsigned, unsigned) override { return false; }
-    bool present_texture(graphics::BackendTexture2D* source, unsigned interval, unsigned flags) override {
+    bool present_texture(::vitreo::graphics::BackendTexture2D* source, unsigned interval, unsigned flags) override {
         presented.push_back(source);
         intervals.push_back(interval);
         // Sizes at present time: the presented texture may be freed later.
@@ -86,24 +86,24 @@ public:
         (void)flags;
         return source != nullptr;
     }
-    bool resize(unsigned width, unsigned height, graphics::PixelFormat format, unsigned) override {
+    bool resize(unsigned width, unsigned height, ::vitreo::graphics::PixelFormat format, unsigned) override {
         m_desc.width = width;
         m_desc.height = height;
         m_desc.pixel_format = format;
         return true;
     }
-    std::unique_ptr<graphics::BackendRenderPass> begin_render_pass(
-        bool, bool, float, const std::array<graphics::BackendTexture2D*, graphics::BACKEND_MAX_RENDER_TARGETS>&) override {
+    std::unique_ptr<::vitreo::graphics::BackendRenderPass> begin_render_pass(
+        bool, bool, float, const std::array<::vitreo::graphics::BackendTexture2D*, ::vitreo::graphics::BACKEND_MAX_RENDER_TARGETS>&) override {
         return nullptr;
     }
 
-    std::vector<graphics::BackendTexture2D*> presented;
+    std::vector<::vitreo::graphics::BackendTexture2D*> presented;
     std::vector<unsigned> intervals;
     std::vector<std::pair<u32, u32>> presented_sizes;
     std::vector<std::pair<u32, u32>> chain_sizes;
 
 private:
-    graphics::BackendSwapChainDesc m_desc{};
+    ::vitreo::graphics::BackendSwapChainDesc m_desc{};
 };
 
 struct FakeDc {
@@ -118,8 +118,8 @@ constexpr u64 dA = 0x5000, dB = 0x5001, dS = 0x5002, dZ = 0x5003, dSmall = 0x500
 class GlDrawableTest : public ::testing::TestWithParam<bool> {
 protected:
     void SetUp() override {
-        if (!graphics::MetalDevice::instance().available()) GTEST_SKIP() << "no Metal device";
-        graphics::set_active_backend_device(&graphics::MetalDevice::instance());
+        if (!::vitreo::graphics::MetalDevice::instance().available()) GTEST_SKIP() << "no Metal device";
+        ::vitreo::graphics::set_active_backend_device(&::vitreo::graphics::MetalDevice::instance());
         ASSERT_TRUE(memory_.map_region(0x10000, 0x10000, MemoryProtection::ReadWrite).is_ok());
         ASSERT_TRUE(memory_.map_region(Caller::kStackBase, 0x10000, MemoryProtection::ReadWrite).is_ok());
         ASSERT_TRUE(memory_.map_region(OPENGL32_SCRATCH_BASE, OPENGL32_SCRATCH_SIZE,
@@ -154,7 +154,7 @@ protected:
             chain->destroyed = &chains_destroyed_;
             ++factory_calls_;
             chains_[hwnd] = chain.get();
-            return std::unique_ptr<graphics::BackendSwapChain>(std::move(chain));
+            return std::unique_ptr<::vitreo::graphics::BackendSwapChain>(std::move(chain));
         });
         main_ = std::make_unique<Caller>(memory_, *registry_, GetParam(), 0);
     }
@@ -163,7 +163,7 @@ protected:
         if (main_) main_->make(0, 0);
         set_current_gl_context_for_thread(nullptr);
         GlDrawable::detach_all();
-        graphics::set_active_backend_device(nullptr);
+        ::vitreo::graphics::set_active_backend_device(nullptr);
     }
 
     Caller& gl() { return *main_; }
@@ -378,7 +378,7 @@ TEST_P(GlDrawableTest, ClearOfAbsentBufferHasNoEffect) {
     for (const Rgba& p : pixels(dZ, GL_BACK)) ASSERT_EQ(p, kBlue);
 }
 
-// Design 3: GL_FRONT_AND_BACK renders to both colour buffers, GL_FRONT to the
+// GL_FRONT_AND_BACK renders to both colour buffers, GL_FRONT to the
 // front only (spec 4.2.1, Table 4.4).
 TEST_P(GlDrawableTest, DrawBufferSelectsTheClearedBuffers) {
     GlContext& ctx = current_on(dA);
@@ -400,7 +400,7 @@ TEST_P(GlDrawableTest, DrawBufferSelectsTheClearedBuffers) {
     for (const Rgba& p : pixels(dA, GL_BACK)) ASSERT_EQ(p, kBlue);
 }
 
-// Design 3 + PFD_SWAP_EXCHANGE: SwapBuffers exchanges the buffers (the new
+// PFD_SWAP_EXCHANGE: SwapBuffers exchanges the buffers (the new
 // back holds the old front) and presents the new front.
 TEST_P(GlDrawableTest, SwapExchangesFrontAndBack) {
     GlContext& ctx = current_on(dA);
@@ -411,7 +411,7 @@ TEST_P(GlDrawableTest, SwapExchangesFrontAndBack) {
     cmd::ClearColor(ctx, 1.0f, 0.0f, 0.0f, 1.0f);
     clear(GL_COLOR_BUFFER_BIT);
     auto d = drawable_of(dA);
-    graphics::BackendTexture2D* back_before = d->target(GL_BACK);
+    ::vitreo::graphics::BackendTexture2D* back_before = d->target(GL_BACK);
 
     EXPECT_EQ(gl().call("wglSwapBuffers", {dA}), 1u);
     EXPECT_EQ(gl().err(), kStale);
@@ -431,7 +431,7 @@ TEST_P(GlDrawableTest, SwapExchangesFrontAndBack) {
     EXPECT_EQ(chain->presented.size(), 2u);
 }
 
-// Design 3: a single-buffered format renders into the front buffer and
+// A single-buffered format renders into the front buffer and
 // presents it at glFlush / glFinish. SwapBuffers on it with its own context
 // current is TRUE (swap_hint_probe64.expected hint-single-swapbuffers ret=1)
 // and shows the window as glFlush does. With no context or another window's
@@ -478,7 +478,7 @@ TEST_P(GlDrawableTest, DoubleBufferedFlushPresentsNothing) {
     EXPECT_TRUE(it == chains_.end() || it->second->presented.empty());
 }
 
-// viewport-initial (Task 5 owns the rule): the first make-current sizes the
+// viewport-initial: the first make-current sizes the
 // drawable and the viewport to the client area.
 TEST_P(GlDrawableTest, InitialViewportIsClientSize) {
     GlContext& ctx = current_on(dSmall);
@@ -490,7 +490,7 @@ TEST_P(GlDrawableTest, InitialViewportIsClientSize) {
     EXPECT_EQ(ctx.state.viewport.height, 6);
 }
 
-// Review Focus 2: after a resize the drawable reallocates at the new client
+// After a resize the drawable reallocates at the new client
 // size at the next SwapBuffers / wglMakeCurrent; the viewport is not reset
 // (viewport-after-resize-swap, viewport-after-resize-remake).
 TEST_P(GlDrawableTest, ResizeReallocatesButKeepsViewport) {
@@ -545,7 +545,7 @@ TEST_P(GlDrawableTest, ResizeReallocatesButKeepsViewport) {
 TEST_P(GlDrawableTest, SwapLayerBuffersMainPlaneOnly) {
     current_on(dA);
     auto d = drawable_of(dA);
-    graphics::BackendTexture2D* front = d->target(GL_FRONT);
+    ::vitreo::graphics::BackendTexture2D* front = d->target(GL_FRONT);
     for (const u64 planes : {kWglSwapOverlay1, u64{0}, u64{0x10000}}) {
         EXPECT_EQ(gl().call("wglSwapLayerBuffers", {dA, planes}), 1u) << planes;
         EXPECT_EQ(gl().err(), kStale);
@@ -567,8 +567,8 @@ TEST_P(GlDrawableTest, SwapMultipleBuffersSwapsEachMainPlaneEntry) {
     auto a = drawable_of(dA), b = drawable_of(dB);
     ASSERT_NE(a, nullptr);
     ASSERT_NE(b, nullptr);
-    graphics::BackendTexture2D* fa = a->target(GL_FRONT);
-    graphics::BackendTexture2D* fb = b->target(GL_FRONT);
+    ::vitreo::graphics::BackendTexture2D* fa = a->target(GL_FRONT);
+    ::vitreo::graphics::BackendTexture2D* fb = b->target(GL_FRONT);
     const bool x64 = GetParam();
     const GuestAddr arr = 0x10800;
     const u32 stride = x64 ? 16u : 8u;
@@ -588,7 +588,7 @@ TEST_P(GlDrawableTest, SwapMultipleBuffersSwapsEachMainPlaneEntry) {
     EXPECT_NE(b->target(GL_FRONT), fb);
 }
 
-// Design 1: a clear with draws pending in the open pass draws a quad in that
+// A clear with draws pending in the open pass draws a quad in that
 // pass instead of ending it; with nothing pending a full clear is a load-action
 // clear and opens no pass. A draw-buffer change, glFlush and a swap end the pass.
 TEST_P(GlDrawableTest, ClearKeepsTheOpenPassAndCommandsEndIt) {
@@ -702,20 +702,20 @@ struct Gate {
 /// A presentation target whose creation (the factory) or presents block until
 /// released: what MetalSwapchain's dispatch_sync to the main thread does
 /// while that thread is busy elsewhere.
-class GatedSwapChain final : public graphics::BackendSwapChain {
+class GatedSwapChain final : public ::vitreo::graphics::BackendSwapChain {
 public:
     GatedSwapChain(u32 w, u32 h, std::atomic<u32>& destroyed, std::atomic<u32>& presents)
         : m_destroyed(destroyed), m_presents(presents) {
         m_desc.width = w;
         m_desc.height = h;
-        m_desc.pixel_format = graphics::PixelFormat::BGRA8Unorm;
+        m_desc.pixel_format = ::vitreo::graphics::PixelFormat::BGRA8Unorm;
     }
     ~GatedSwapChain() override { ++m_destroyed; }
     bool valid() const noexcept override { return true; }
-    const graphics::BackendSwapChainDesc& desc() const noexcept override { return m_desc; }
+    const ::vitreo::graphics::BackendSwapChainDesc& desc() const noexcept override { return m_desc; }
     bool clear_back_buffer(const std::array<float, 4>&) override { return false; }
     bool present(unsigned, unsigned) override { return false; }
-    bool present_texture(graphics::BackendTexture2D* source, unsigned, unsigned) override {
+    bool present_texture(::vitreo::graphics::BackendTexture2D* source, unsigned, unsigned) override {
         Gate* entered = in_present;
         Gate* release = release_present;
         if (gate_once) in_present = release_present = nullptr;
@@ -735,21 +735,21 @@ public:
     bool gate_once{false};
     bool record_content{false};
     std::vector<Rgba> shown;
-    std::vector<graphics::BackendTexture2D*> sources;
-    bool resize(unsigned width, unsigned height, graphics::PixelFormat, unsigned) override {
+    std::vector<::vitreo::graphics::BackendTexture2D*> sources;
+    bool resize(unsigned width, unsigned height, ::vitreo::graphics::PixelFormat, unsigned) override {
         m_desc.width = width;
         m_desc.height = height;
         return true;
     }
-    std::unique_ptr<graphics::BackendRenderPass> begin_render_pass(
-        bool, bool, float, const std::array<graphics::BackendTexture2D*, graphics::BACKEND_MAX_RENDER_TARGETS>&) override {
+    std::unique_ptr<::vitreo::graphics::BackendRenderPass> begin_render_pass(
+        bool, bool, float, const std::array<::vitreo::graphics::BackendTexture2D*, ::vitreo::graphics::BACKEND_MAX_RENDER_TARGETS>&) override {
         return nullptr;
     }
     Gate* in_present{nullptr};
     Gate* release_present{nullptr};
 
 private:
-    graphics::BackendSwapChainDesc m_desc{};
+    ::vitreo::graphics::BackendSwapChainDesc m_desc{};
     std::atomic<u32>& m_destroyed;
     std::atomic<u32>& m_presents;
 };
@@ -765,7 +765,7 @@ TEST_P(GlDrawableTest, WindowDestroyDuringFirstPresentDoesNotDeadlock) {
     constexpr u64 kHwnd = 0x1F0;
     std::atomic<u32> destroyed{0}, presents{0};
     Gate in_factory, release_factory;
-    const GlSwapChainFactory factory = [&](u64, u32 w, u32 h) -> std::unique_ptr<graphics::BackendSwapChain> {
+    const GlSwapChainFactory factory = [&](u64, u32 w, u32 h) -> std::unique_ptr<::vitreo::graphics::BackendSwapChain> {
         in_factory.open();
         EXPECT_TRUE(release_factory.wait());
         return std::make_unique<GatedSwapChain>(w, h, destroyed, presents);
@@ -799,7 +799,7 @@ TEST_P(GlDrawableTest, ConcurrentPresentsShowTheNewestFrame) {
     std::atomic<u32> destroyed{0}, presents{0};
     Gate in_present, release_present;
     GatedSwapChain* made = nullptr;
-    const GlSwapChainFactory factory = [&](u64, u32 w, u32 h) -> std::unique_ptr<graphics::BackendSwapChain> {
+    const GlSwapChainFactory factory = [&](u64, u32 w, u32 h) -> std::unique_ptr<::vitreo::graphics::BackendSwapChain> {
         auto chain = std::make_unique<GatedSwapChain>(w, h, destroyed, presents);
         made = chain.get();
         return chain;
@@ -850,7 +850,7 @@ TEST_P(GlDrawableTest, WindowDestroyDuringPresentKeepsTheChainUntilItEnds) {
     std::atomic<u32> destroyed{0}, presents{0};
     Gate in_present, release_present;
     GatedSwapChain* made = nullptr;
-    const GlSwapChainFactory factory = [&](u64, u32 w, u32 h) -> std::unique_ptr<graphics::BackendSwapChain> {
+    const GlSwapChainFactory factory = [&](u64, u32 w, u32 h) -> std::unique_ptr<::vitreo::graphics::BackendSwapChain> {
         auto chain = std::make_unique<GatedSwapChain>(w, h, destroyed, presents);
         made = chain.get();
         return chain;
@@ -893,7 +893,7 @@ TEST_P(GlDrawableTest, MinimisedWindowKeepsItsBuffers) {
     cmd::ClearColor(ctx, 0.0f, 0.0f, 1.0f, 1.0f);
     clear(GL_COLOR_BUFFER_BIT);
     EXPECT_EQ(pixel(dA, GL_BACK, 15, 7), kBlue);
-    const graphics::BackendTexture2D* drawn = d->target(GL_BACK);
+    const ::vitreo::graphics::BackendTexture2D* drawn = d->target(GL_BACK);
     EXPECT_EQ(gl().call("wglSwapBuffers", {dA}), 1u);
     FakeSwapChain* chain = chains_[0x100];
     ASSERT_NE(chain, nullptr);

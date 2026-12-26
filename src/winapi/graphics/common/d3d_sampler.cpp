@@ -12,20 +12,20 @@
 #include <cstring>
 #include <limits>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline graphics {
 namespace {
 
-[[nodiscard]] graphics::BackendCompare compare_from_d3d(u32 v) {
+[[nodiscard]] ::vitreo::graphics::BackendCompare compare_from_d3d(u32 v) {
     switch (v) {
-    case 1: return graphics::BackendCompare::Never;
-    case 2: return graphics::BackendCompare::Less;
-    case 3: return graphics::BackendCompare::Equal;
-    case 4: return graphics::BackendCompare::LessEqual;
-    case 5: return graphics::BackendCompare::Greater;
-    case 6: return graphics::BackendCompare::NotEqual;
-    case 7: return graphics::BackendCompare::GreaterEqual;
-    case 8: return graphics::BackendCompare::Always;
-    default: return graphics::BackendCompare::LessEqual;
+    case 1: return ::vitreo::graphics::BackendCompare::Never;
+    case 2: return ::vitreo::graphics::BackendCompare::Less;
+    case 3: return ::vitreo::graphics::BackendCompare::Equal;
+    case 4: return ::vitreo::graphics::BackendCompare::LessEqual;
+    case 5: return ::vitreo::graphics::BackendCompare::Greater;
+    case 6: return ::vitreo::graphics::BackendCompare::NotEqual;
+    case 7: return ::vitreo::graphics::BackendCompare::GreaterEqual;
+    case 8: return ::vitreo::graphics::BackendCompare::Always;
+    default: return ::vitreo::graphics::BackendCompare::LessEqual;
     }
 }
 
@@ -62,6 +62,14 @@ namespace {
            colour[3] == 1u;
 }
 
+/// The (0,0,0,1) border of a sampler that filters colours.
+[[nodiscard]] bool opaque_black_border(const D3DSamplerFields& fields) {
+    const auto& c = fields.border;
+    return uses_border(fields) && !comparison_filter(fields.filter) &&
+           (fields.flags & kD3DSamplerFlagUintBorder) == 0u && c[0] == 0.0f &&
+           c[1] == 0.0f && c[2] == 0.0f && c[3] == 1.0f;
+}
+
 /// The power of two at or below MaxAnisotropy (WARP; 0 filters as 1).
 [[nodiscard]] u32 effective_anisotropy(u32 max_anisotropy) {
     u32 aniso = 1u;
@@ -89,7 +97,7 @@ bool d3d_point_mip_filter(u32 filter) {
 }
 
 void d3d_backend_sampler(const D3DSamplerFields& fields,
-                         graphics::BackendSamplerDesc& backend_sampler,
+                         ::vitreo::graphics::BackendSamplerDesc& backend_sampler,
                          float* shader_lod_bias) {
     backend_sampler.mipmaps_enabled = true;
     // D3D11_FILTER encodes mip/mag/min filtering independently in
@@ -100,16 +108,16 @@ void d3d_backend_sampler(const D3DSamplerFields& fields,
     const bool anisotropic = filter_base == 0x55u;
     backend_sampler.min_filter =
         (anisotropic || (filter_base & 0x10u) != 0)
-            ? graphics::BackendFilter::Linear
-            : graphics::BackendFilter::Nearest;
+            ? ::vitreo::graphics::BackendFilter::Linear
+            : ::vitreo::graphics::BackendFilter::Nearest;
     backend_sampler.mag_filter =
         (anisotropic || (filter_base & 0x4u) != 0)
-            ? graphics::BackendFilter::Linear
-            : graphics::BackendFilter::Nearest;
+            ? ::vitreo::graphics::BackendFilter::Linear
+            : ::vitreo::graphics::BackendFilter::Nearest;
     backend_sampler.mip_filter =
         (anisotropic || (filter_base & 0x1u) != 0)
-            ? graphics::BackendFilter::Linear
-            : graphics::BackendFilter::Nearest;
+            ? ::vitreo::graphics::BackendFilter::Linear
+            : ::vitreo::graphics::BackendFilter::Nearest;
     backend_sampler.comparison_enabled = (fields.filter & 0x180u) == 0x80u;
     // MINIMUM_ / MAXIMUM_ (D3D11.3 5.9.4.5.6): the translated shader fetches
     // the filter's texels one at a time, at their centres and explicit mips,
@@ -119,18 +127,18 @@ void d3d_backend_sampler(const D3DSamplerFields& fields,
     // it asks for here would move them).
     const bool reducing = ((fields.filter >> 7u) & 0x3u) >= 2u;
     if (reducing) {
-        backend_sampler.min_filter = graphics::BackendFilter::Nearest;
-        backend_sampler.mag_filter = graphics::BackendFilter::Nearest;
-        backend_sampler.mip_filter = graphics::BackendFilter::Nearest;
+        backend_sampler.min_filter = ::vitreo::graphics::BackendFilter::Nearest;
+        backend_sampler.mag_filter = ::vitreo::graphics::BackendFilter::Nearest;
+        backend_sampler.mip_filter = ::vitreo::graphics::BackendFilter::Nearest;
     }
     backend_sampler.comparison = compare_from_d3d(fields.comparison_func);
     const auto address_mode = [](u32 mode) {
         switch (mode) {
-        case 1u: return graphics::BackendAddressMode::Wrap;
-        case 2u: return graphics::BackendAddressMode::Mirror;
-        case 4u: return graphics::BackendAddressMode::Border;
-        case 5u: return graphics::BackendAddressMode::MirrorOnce;
-        default: return graphics::BackendAddressMode::Clamp;
+        case 1u: return ::vitreo::graphics::BackendAddressMode::Wrap;
+        case 2u: return ::vitreo::graphics::BackendAddressMode::Mirror;
+        case 4u: return ::vitreo::graphics::BackendAddressMode::Border;
+        case 5u: return ::vitreo::graphics::BackendAddressMode::MirrorOnce;
+        default: return ::vitreo::graphics::BackendAddressMode::Clamp;
         }
     };
     backend_sampler.address_u = address_mode(fields.address_u);
@@ -180,9 +188,9 @@ void d3d_backend_sampler(const D3DSamplerFields& fields,
     const bool non_normalized =
         (fields.flags & kD3DSamplerFlagNonNormalized) != 0;
     if (!non_normalized && d3d_point_mip_tie_nudged(fields.filter)) {
-        lod_min += graphics::kPointMipTieNudge;
-        lod_max += graphics::kPointMipTieNudge;
-        lod_bias += graphics::kPointMipTieNudge;
+        lod_min += ::vitreo::graphics::kPointMipTieNudge;
+        lod_max += ::vitreo::graphics::kPointMipTieNudge;
+        lod_bias += ::vitreo::graphics::kPointMipTieNudge;
     }
     if (reducing) {
         lod_min = 0.0f;
@@ -238,6 +246,15 @@ bool d3d_sampler_needs_border_twin(const D3DSamplerFields& fields) {
     return !metal;
 }
 
+bool d3d_sampler_binds_opaque_black(const D3DSamplerFields& fields, bool misplaced_alpha) {
+    return !misplaced_alpha && opaque_black_border(fields);
+}
+
+bool d3d_sampler_record_needs_border_twin(const D3DSamplerFields& fields, bool misplaced_alpha) {
+    return d3d_sampler_needs_border_twin(fields) &&
+           !d3d_sampler_binds_opaque_black(fields, misplaced_alpha);
+}
+
 bool d3d_sampler_honoured(const D3DSamplerFields& fields) {
     if ((fields.flags & ~0x3u) != 0u) return false;
     if ((fields.flags & kD3DSamplerFlagUintBorder) == 0u) return true;
@@ -250,44 +267,44 @@ bool d3d_sampler_honoured(const D3DSamplerFields& fields) {
     return metal_uint_border(u);
 }
 
-void d3d_write_sampler_state_record(const D3DSamplerFields& fields,
-                                    float shader_lod_bias, u32* words) {
-    for (u32 i = 0; i < graphics::kSamplerStateRecordWords; ++i) words[i] = 0u;
-    words[graphics::kSamplerStateBiasWord] = float_bits(shader_lod_bias);
+unsigned d3d_write_sampler_state_record(const D3DSamplerFields& fields,
+                                    float shader_lod_bias, u32* words,
+                                    bool misplaced_alpha) {
+    for (u32 i = 0; i < ::vitreo::graphics::kSamplerStateRecordWords; ++i) words[i] = 0u;
+    words[::vitreo::graphics::kSamplerStateBiasWord] = float_bits(shader_lod_bias);
     u32 flags = 0;
+    unsigned needed = 0;
     const bool non_normalized =
         (fields.flags & kD3DSamplerFlagNonNormalized) != 0u;
     if (d3d_point_mip_filter(fields.filter)) {
-        flags |= graphics::kSamplerStatePointMip;
+        flags |= ::vitreo::graphics::kSamplerStatePointMip;
     }
     if (!non_normalized && d3d_point_mip_tie_nudged(fields.filter)) {
-        flags |= graphics::kSamplerStateBiasNudged;
+        flags |= ::vitreo::graphics::kSamplerStateBiasNudged;
     }
     if (non_normalized) {
-        graphics::enable_sampler_feature(graphics::SamplerFeature::NonNormalized);
-        graphics::compile_profile::note(graphics::compile_profile::SamplerRecordNonNormalized);
-        flags |= graphics::kSamplerStateNonNormalized;
+        ::vitreo::graphics::enable_sampler_feature(::vitreo::graphics::SamplerFeature::NonNormalized);
+        ::vitreo::graphics::compile_profile::note(::vitreo::graphics::compile_profile::SamplerRecordNonNormalized);
+        flags |= ::vitreo::graphics::kSamplerStateNonNormalized;
     }
-    if (d3d_sampler_needs_border_twin(fields)) {
-        flags |= graphics::kSamplerStateCustomBorder;
-        // Before this flag can be uploaded or read by a draw. Cached records
-        // therefore also imply that the feature was enabled already.
-        graphics::enable_sampler_feature(graphics::SamplerFeature::CustomBorder);
-        graphics::compile_profile::note(graphics::compile_profile::SamplerRecordBorderTwin);
+    if (d3d_sampler_record_needs_border_twin(fields, misplaced_alpha)) {
+        flags |= ::vitreo::graphics::kSamplerStateCustomBorder;
+        needed |= static_cast<unsigned>(::vitreo::graphics::SamplerFeature::CustomBorder);
+        ::vitreo::graphics::compile_profile::note(::vitreo::graphics::compile_profile::SamplerRecordBorderTwin);
         if ((fields.flags & kD3DSamplerFlagUintBorder) != 0u &&
             comparison_filter(fields.filter)) {
             const float red = static_cast<float>(border_bits(fields, 0));
-            words[graphics::kSamplerStateBorderWord] = float_bits(red);
-            words[graphics::kSamplerStateBorderWord + 1] =
+            words[::vitreo::graphics::kSamplerStateBorderWord] = float_bits(red);
+            words[::vitreo::graphics::kSamplerStateBorderWord + 1] =
                 float_bits(static_cast<float>(fields.comparison_func));
         } else if (comparison_filter(fields.filter)) {
-            words[graphics::kSamplerStateBorderWord] =
+            words[::vitreo::graphics::kSamplerStateBorderWord] =
                 float_bits(fields.border[0]);
-            words[graphics::kSamplerStateBorderWord + 1] =
+            words[::vitreo::graphics::kSamplerStateBorderWord + 1] =
                 float_bits(static_cast<float>(fields.comparison_func));
         } else {
             for (u32 c = 0; c < 4; ++c) {
-                words[graphics::kSamplerStateBorderWord + c] =
+                words[::vitreo::graphics::kSamplerStateBorderWord + c] =
                     float_bits(fields.border[c]);
             }
         }
@@ -296,35 +313,36 @@ void d3d_write_sampler_state_record(const D3DSamplerFields& fields,
     // The shader still checks both; the flag is only set for a real one.
     if (reducing_filter(fields.filter) &&
         !comparison_filter(fields.filter)) {
-        flags |= graphics::kSamplerStateMinMax;
+        flags |= ::vitreo::graphics::kSamplerStateMinMax;
     }
     // Filter, anisotropy and the LOD clamps for every sampler: the min/max
     // reduction reads them, and so does an LOD computed in the shader
     // (VX_TEX LodGrad, D3D11.3 7.18.11: maxAniso, MinLOD, MaxLOD).
-    flags |= (fields.filter & graphics::kSamplerStateFilterMask)
-             << graphics::kSamplerStateFilterShift;
+    flags |= (fields.filter & ::vitreo::graphics::kSamplerStateFilterMask)
+             << ::vitreo::graphics::kSamplerStateFilterShift;
     flags |= (effective_anisotropy(fields.max_anisotropy) &
-              graphics::kSamplerStateAnisoMask)
-             << graphics::kSamplerStateAnisoShift;
+              ::vitreo::graphics::kSamplerStateAnisoMask)
+             << ::vitreo::graphics::kSamplerStateAnisoShift;
     flags |= (std::min(16u, std::max(1u, fields.max_anisotropy)) &
-              graphics::kSamplerStateAnisoMask)
-             << graphics::kSamplerStateFlagsMaxAnisoShift;
-    words[graphics::kSamplerStateMinLodWord] = float_bits(fields.min_lod);
-    words[graphics::kSamplerStateMaxLodWord] = float_bits(fields.max_lod);
-    words[graphics::kSamplerStateFlagsWord] = flags;
+              ::vitreo::graphics::kSamplerStateAnisoMask)
+             << ::vitreo::graphics::kSamplerStateFlagsMaxAnisoShift;
+    words[::vitreo::graphics::kSamplerStateMinLodWord] = float_bits(fields.min_lod);
+    words[::vitreo::graphics::kSamplerStateMaxLodWord] = float_bits(fields.max_lod);
+    words[::vitreo::graphics::kSamplerStateFlagsWord] = flags;
     // The whole filter state, for the sampler feedback writes.
     const u32 aniso = std::min(fields.max_anisotropy, 16u);
-    words[graphics::kSamplerStateFilterStateWord] =
-        (fields.filter & graphics::kSamplerStateFilterMask) |
-        ((fields.address_u & graphics::kSamplerStateAddressMask)
-         << graphics::kSamplerStateAddressUShift) |
-        ((fields.address_v & graphics::kSamplerStateAddressMask)
-         << graphics::kSamplerStateAddressVShift) |
-        ((fields.address_w & graphics::kSamplerStateAddressMask)
-         << graphics::kSamplerStateAddressWShift) |
-        (aniso << graphics::kSamplerStateMaxAnisoShift);
-    words[graphics::kSamplerStateFullMinLodWord] = float_bits(fields.min_lod);
-    words[graphics::kSamplerStateFullMaxLodWord] = float_bits(fields.max_lod);
+    words[::vitreo::graphics::kSamplerStateFilterStateWord] =
+        (fields.filter & ::vitreo::graphics::kSamplerStateFilterMask) |
+        ((fields.address_u & ::vitreo::graphics::kSamplerStateAddressMask)
+         << ::vitreo::graphics::kSamplerStateAddressUShift) |
+        ((fields.address_v & ::vitreo::graphics::kSamplerStateAddressMask)
+         << ::vitreo::graphics::kSamplerStateAddressVShift) |
+        ((fields.address_w & ::vitreo::graphics::kSamplerStateAddressMask)
+         << ::vitreo::graphics::kSamplerStateAddressWShift) |
+        (aniso << ::vitreo::graphics::kSamplerStateMaxAnisoShift);
+    words[::vitreo::graphics::kSamplerStateFullMinLodWord] = float_bits(fields.min_lod);
+    words[::vitreo::graphics::kSamplerStateFullMaxLodWord] = float_bits(fields.max_lod);
+    return needed;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::graphics

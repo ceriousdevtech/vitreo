@@ -17333,7 +17333,7 @@ done
 #
 # ---------------------------------------------------------------------------
 # Above: winoracle (WARP, Windows 11, fxc 10.1 / SDK 10.0.26100) output of
-# dbl64.exe dbl.cfg -- the area-09a runner (d3d11_a09a_alu_probe.c) over
+# dbl64.exe dbl.cfg -- the ALU runner (d3d11_a09a_alu_probe.c) over
 # d3d11_doubles_shaders.hlsl and d3d11_doubles_gen_input.py's words -- built
 # and run by tools/oracle_probe/d3d11_doubles_build.sh (CR dropped). The x86
 # runner (dbl32.exe) differs only in NaN payload bits of dbin (both-NaN
@@ -17365,9 +17365,3 @@ done
 #   _sat (p_dsat, patched on every instruction):
 #   double results NaN->+0, <0->+0 but -0 kept, >=1->1.0; dtof_sat a float
 #   saturate flushing denormals and -0; deq..dne/dtoi/dtou ignore it.
-#
-# Vitreo (build 2026-09-28, doubles pass): 1717 diff lines x64 and x86 (x86
-# vs its own WARP run: 1703): adapter, feature level (11_0), min-precision
-# caps, the fnv lines, and exactly the WARP defects and NaN payload words
-# above; every Vitreo word equals the D3D11.3 answer
-# (tests/graphics/test_shader_double_gpu.cpp runs the same shaders on Metal).

@@ -8,19 +8,21 @@
 /// thunks, the way a guest reaches them.
 
 #include <gtest/gtest.h>
+#include <winapi/kernel32/system/global_atoms.hpp>
 
 #include <vitreo/common.hpp>
 #include <winapi/user32/user32_ext.hpp>
+#include <winapi/user32/user32_internal.hpp>
 #include <winapi/user32/classes/window_class.hpp>
 #include <winapi/user32/windows/window.hpp>
 #include <winapi/user32/messages/message_send.hpp>
 #include <winapi/user32/painting/painting.hpp>
 #include <winapi/user32/windows/show_window.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <winapi/kernel32/memory/global_local.hpp>
-#include <winapi/kernel32/memory/memory.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
+#include <winapi/system/ntdll/vm/memory.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <core/cpu/state/cpu_state.hpp>
@@ -318,6 +320,29 @@ TEST_F(S1WindowingTest, GetClassInfoExReportsRegistrationAndMeasuredErrors) {
     EXPECT_EQ(memory_.read_u32(out + 4).value(), 0x808u);
 }
 
+// class_hinstance_probe (Windows 11, x86 = x64): GetClassInfo on a system
+// class reports the caller's hInstance argument, so a DLL that copies
+// "#32770", renames it and registers the copy owns the new class, and a
+// window or dialog created with the DLL's instance finds it.
+TEST_F(S1WindowingTest, SystemClassInfoReportsTheCallersInstance) {
+    constexpr u64 kDll = 0x7FF810000000ull;
+    const GuestAddr out = buffer(80, 0xAB);
+    (void)memory_.write_u32(out, 80);
+    EXPECT_EQ(call("GetClassInfoExW", {kDll, 0x8002, out}), 0x8002u);
+    EXPECT_EQ(memory_.read_u64(out + 24).value(), kDll);
+    EXPECT_EQ(call("GetClassInfoExW", {kInstance, wstr(L"#32770"), out}), 0x8002u);
+    EXPECT_EQ(memory_.read_u64(out + 24).value(), kInstance);
+    EXPECT_NE(call("GetClassInfoExW", {0, wstr(L"Button"), out}), 0u);
+    EXPECT_EQ(memory_.read_u64(out + 24).value(), 0u);
+    // The copy registered with that instance: found for the DLL and for
+    // NULL, not for the executable (ERROR_CANNOT_FIND_WND_CLASS).
+    EXPECT_NE(register_class(L"S1CopiedDialog", kDll), 0u);
+    EXPECT_NE(create(L"S1CopiedDialog", WS::POPUP, 0, 0, 0, kDll), 0u);
+    EXPECT_NE(create(L"S1CopiedDialog", WS::POPUP, 0, 0, 0, 0), 0u);
+    EXPECT_EQ(create(L"S1CopiedDialog", WS::POPUP, 0, 0, 0, kInstance), 0u);
+    EXPECT_EQ(get_last_error(), kErrCannotFindWndClass);
+}
+
 TEST_F(S1WindowingTest, UnregisterClassMeasuredRules) {
     register_class(L"S1Un", kInstance);
     const HWND w = create(L"S1Un", WS::POPUP);
@@ -419,6 +444,42 @@ TEST_F(S1WindowingTest, WindowLongIndicesAndExtraBytes) {
     EXPECT_EQ(get_last_error(), kErrInvalidWindowHandle);
 }
 
+// Learn "Dialog Box Programming Considerations" / DefDlgProc: a dialog's
+// window procedure is the predefined dialog procedure, which calls whatever
+// DWLP_DLGPROC holds now. A subclasser that saved GWLP_WNDPROC before a
+// later SetWindowLongPtr(DWLP_DLGPROC) must still reach the new DLGPROC when
+// it chains (NSIS: UAC plug-in subclasses, then nsDialogs swaps the DLGPROC).
+TEST_F(S1WindowingTest, DialogWndProcIsThePredefinedDialogProcedure) {
+    constexpr u64 kDefDlgW = 0x7FF000001000ull, kDefDlgA = 0x7FF000001010ull;
+    constexpr u64 kDlgProc = 0x140005EACull, kSubclass = 0x180003044ull, kNewDlgProc = 0x3FFA01001E3Cull;
+    set_predefined_dialog_wndproc_address(false, kDefDlgW);
+    set_predefined_dialog_wndproc_address(true, kDefDlgA);
+    register_class(L"S1Dlg", kInstance, 0, 0, 30);
+    const HWND d = create(L"S1Dlg", WS::POPUP);
+    WindowData* win = hwnd_mgr_.find(d);
+    ASSERT_NE(win, nullptr);
+    win->is_dialog = true;
+    win->unicode = true;
+    win->wndproc = kDlgProc;
+    win->dlgproc = kDlgProc;
+    constexpr u64 kWndProc = static_cast<u64>(-4), kDwlpDlgProc = 8;
+    EXPECT_EQ(call("GetWindowLongPtrW", {d, kWndProc}), kDefDlgW);
+    EXPECT_EQ(call("GetWindowLongPtrW", {d, kDwlpDlgProc}), kDlgProc);
+    EXPECT_EQ(call("SetWindowLongPtrW", {d, kWndProc, kSubclass}), kDefDlgW);
+    EXPECT_EQ(call("SetWindowLongPtrW", {d, kDwlpDlgProc, kNewDlgProc}), kDlgProc);
+    win = hwnd_mgr_.find(d);
+    EXPECT_EQ(win->wndproc, kSubclass);
+    EXPECT_EQ(win->dlgproc, kNewDlgProc);
+    // Restoring the saved DefDlgProc puts the dialog back on the predefined
+    // procedure, which follows DWLP_DLGPROC from then on.
+    EXPECT_EQ(call("SetWindowLongPtrW", {d, kWndProc, kDefDlgW}), kSubclass);
+    EXPECT_EQ(call("GetWindowLongPtrW", {d, kWndProc}), kDefDlgW);
+    win = hwnd_mgr_.find(d);
+    EXPECT_EQ(win->wndproc, kNewDlgProc);
+    set_predefined_dialog_wndproc_address(false, 0);
+    set_predefined_dialog_wndproc_address(true, 0);
+}
+
 TEST_F(S1WindowingTest, WindowLongX86AcceptsPointerIndices) {
     register_class(L"S1Long32", kInstance, 0, 0, 16);
     const HWND w = create(L"S1Long32", WS::POPUP);
@@ -508,6 +569,60 @@ TEST_F(S1WindowingTest, PropertiesAreCaseInsensitiveAtomsWithMeasuredErrors) {
     EXPECT_EQ(get_last_error(), kErrInvalidWindowHandle);
     EXPECT_EQ(call("SetPropW", {w, 0, 1}), 0u);
     EXPECT_EQ(get_last_error(), kErrInvalidParameter);
+}
+
+// Properties named by global atoms (prop_atom_probe{32,64}.expected).
+TEST_F(S1WindowingTest, PropertiesShareTheGlobalAtomTableAndEnumerateAsMeasured) {
+    register_class(L"S1PropAtom", kInstance);
+    const HWND w = create(L"S1PropAtom", WS::POPUP);
+    // "before_find atom=0000": no atom until SetProp adds the string.
+    EXPECT_FALSE(global_atom_find("S1PropAtomName").has_value());
+    EXPECT_EQ(call("SetPropW", {w, wstr(L"S1PropAtomName"), 0x1111}), 1u);
+    const auto atom = global_atom_find("S1PropAtomName");
+    ASSERT_TRUE(atom.has_value());
+    EXPECT_EQ(call("GetPropW", {w, *atom}), 0x1111u);                         // "getprop_by_atom"
+    const auto g = global_atom_add("S1PropAtomGlobal");
+    ASSERT_TRUE(g.has_value());
+    EXPECT_EQ(call("SetPropW", {w, *g, 0x2222}), 1u);                          // "setprop_atom"
+    EXPECT_EQ(call("GetPropW", {w, wstr(L"s1propatomglobal")}), 0x2222u);      // by string
+    EXPECT_EQ(call("SetPropW", {w, 0x1234, 0x3333}), 1u);                      // integer atom
+    EXPECT_EQ(call("GetPropW", {w, wstr(L"#4660")}), 0x3333u);                 // "get_str=3333"
+    EXPECT_EQ(call("SetPropW", {w, 0xFFF0, 0x4444}), 1u);                      // unknown atom
+    EXPECT_EQ(call("GetPropW", {w, 0xFFF0}), 0x4444u);
+    // EnumPropsExW: insertion order; string atoms with their string, integer
+    // atoms by value, string-range atoms with no string skipped.
+    std::vector<std::pair<u64, u64>> seen;
+    std::vector<std::u16string> names;
+    mgr_->set_guest_call([&](GuestAddr, const u64* args, usize count, bool) -> u64 {
+        EXPECT_EQ(count, 4u);
+        seen.emplace_back(args[1], args[2]);
+        std::u16string n;
+        if (args[1] >= 0x10000)
+            for (GuestAddr p = args[1]; memory_.read_u16(p).value_or(0) != 0; p += 2)
+                n.push_back(static_cast<char16_t>(memory_.read_u16(p).value()));
+        names.push_back(n);
+        return 1;
+    });
+    EXPECT_EQ(call("EnumPropsExW", {w, 0x9000, 1}), 1u);
+    ASSERT_EQ(seen.size(), 3u);   // 0xFFF0 names no string: skipped
+    seen.clear();
+    names.clear();
+    EXPECT_EQ(call("RemovePropW", {w, *g}), 0x2222u);
+    EXPECT_EQ(call("EnumPropsExW", {w, 0x9000, 1}), 1u);
+    ASSERT_EQ(seen.size(), 2u);   // "enumex ret=1 count=2"
+    EXPECT_EQ(names[0], u"S1PropAtomName");
+    EXPECT_EQ(seen[0].second, 0x1111u);
+    EXPECT_EQ(seen[1].first, 0x1234u);
+    EXPECT_EQ(seen[1].second, 0x3333u);
+    // Removing a string-named property keeps the atom ("find_after=1").
+    EXPECT_EQ(call("RemovePropW", {w, wstr(L"S1PropAtomName")}), 0x1111u);
+    EXPECT_TRUE(global_atom_find("S1PropAtomName").has_value());
+    (void)call("RemovePropW", {w, 0x1234});
+    (void)call("RemovePropW", {w, 0xFFF0});
+    // "enumex_empty ret=-1", "enumex_badhwnd ret=-1 error=1400".
+    EXPECT_EQ(static_cast<u32>(call("EnumPropsExW", {w, 0x9000, 1})), 0xFFFFFFFFu);
+    EXPECT_EQ(static_cast<u32>(call("EnumPropsExW", {0x7FFF0, 0x9000, 1})), 0xFFFFFFFFu);
+    EXPECT_EQ(get_last_error(), kErrInvalidWindowHandle);
 }
 
 // ---------------------------------------------------------------------------
@@ -933,6 +1048,62 @@ TEST_F(S1WindowingTest, EndDeferWindowPosWithDifferentParentsMovesNothing) {
     EXPECT_EQ(hwnd_mgr_.find(top)->rect.left, 10);
 }
 
+// tests/oracle_data/defer_merge_probe{32,64}.expected: a window deferred
+// twice in one batch keeps both entries (MFC's RepositionBars defers a bar's
+// SWP_SHOWWINDOW, then its rectangle). Each target is fixed at
+// WM_WINDOWPOSCHANGING time against the window before the batch.
+TEST_F(S1WindowingTest, DeferWindowPosKeepsEveryEntryForTheSameWindow) {
+    constexpr u64 NOSIZE = 0x1, NOMOVE = 0x2, NOZORDER = 0x4, NOACTIVATE = 0x10,
+                  SHOW = 0x40, HIDE = 0x80;
+    register_class(L"S1Dm", kInstance);
+    const HWND top = create(L"S1Dm", WS::POPUP);
+    const auto changes = [&](HWND h) {
+        return msgs_of(sent_, h, {WM::NCCALCSIZE, WM::MOVE, WM::SIZE, WM::SHOWWINDOW, kWmNcPaint,
+                                  WM::ERASEBKGND, kWmChildActivate, WM::PAINT});
+    };
+    const auto run = [&](HWND h, std::array<u64, 5> a, u64 fa, std::array<u64, 5> b, u64 fb) {
+        sent_.clear();
+        const u64 d = call("BeginDeferWindowPos", {2});
+        EXPECT_EQ(call("DeferWindowPos", {d, h, 0, a[0], a[1], a[2], a[3], fa}), d);  // same1=1
+        EXPECT_EQ(call("DeferWindowPos", {d, h, 0, b[0], b[1], b[2], b[3], fb}), d);  // same2=1
+        EXPECT_EQ(call("EndDeferWindowPos", {d}), 1u);
+    };
+    const std::vector<u32> two_each{WM::WINDOWPOSCHANGING, WM::WINDOWPOSCHANGING,
+                                    WM::WINDOWPOSCHANGED, WM::WINDOWPOSCHANGED};
+    // show_then_move: visible=1 at the second entry's rectangle.
+    HWND kid = create(L"S1Dm", WS::CHILD, 0, top, 1);
+    run(kid, {0, 0, 0, 0, 0}, NOMOVE | NOSIZE | NOZORDER | NOACTIVATE | SHOW, {30, 40, 50, 60, 0},
+        NOZORDER | NOACTIVATE);
+    EXPECT_TRUE(hwnd_mgr_.find(kid)->visible);
+    EXPECT_EQ(hwnd_mgr_.find(kid)->rect.left, 30);
+    EXPECT_EQ(hwnd_mgr_.find(kid)->rect.width(), 50);
+    EXPECT_EQ(changes(kid), two_each);
+    // move_then_show: the NOMOVE|NOSIZE entry leaves the first entry's move.
+    kid = create(L"S1Dm", WS::CHILD, 0, top, 2);
+    run(kid, {30, 40, 50, 60, 0}, NOZORDER | NOACTIVATE, {0, 0, 0, 0, 0},
+        NOMOVE | NOSIZE | NOZORDER | NOACTIVATE | SHOW);
+    EXPECT_TRUE(hwnd_mgr_.find(kid)->visible);
+    EXPECT_EQ(hwnd_mgr_.find(kid)->rect.left, 30);
+    // move_then_size: the NOMOVE entry keeps the position from before the batch.
+    kid = create(L"S1Dm", WS::CHILD | WS::VISIBLE, 0, top, 3);
+    run(kid, {5, 6, 0, 0, 0}, NOSIZE | NOZORDER, {0, 0, 50, 60, 0}, NOMOVE | NOZORDER);
+    EXPECT_EQ(hwnd_mgr_.find(kid)->rect.left, 10);
+    EXPECT_EQ(hwnd_mgr_.find(kid)->rect.top, 20);
+    EXPECT_EQ(hwnd_mgr_.find(kid)->rect.width(), 50);
+    EXPECT_EQ(hwnd_mgr_.find(kid)->rect.height(), 60);
+    // show_then_hide on a hidden window: the hide does nothing (visible=1).
+    kid = create(L"S1Dm", WS::CHILD, 0, top, 4);
+    run(kid, {0, 0, 0, 0, 0}, NOMOVE | NOSIZE | NOZORDER | SHOW, {0, 0, 0, 0, 0},
+        NOMOVE | NOSIZE | NOZORDER | HIDE);
+    EXPECT_TRUE(hwnd_mgr_.find(kid)->visible);
+    // move_then_noactivate: the empty second entry has no WM_WINDOWPOSCHANGED.
+    kid = create(L"S1Dm", WS::CHILD | WS::VISIBLE, 0, top, 5);
+    run(kid, {30, 40, 50, 60, 0}, NOZORDER, {0, 0, 0, 0, 0}, NOMOVE | NOSIZE | NOZORDER | NOACTIVATE);
+    EXPECT_EQ(hwnd_mgr_.find(kid)->rect.left, 30);
+    EXPECT_EQ(changes(kid), (std::vector<u32>{WM::WINDOWPOSCHANGING, WM::WINDOWPOSCHANGING,
+                                              WM::WINDOWPOSCHANGED}));
+}
+
 // ---------------------------------------------------------------------------
 // Metrics, SystemParametersInfo, monitors, display devices and modes, DPI
 // (tools/oracle_probe/s1win_display_probe.expected, s1win_api_probe.expected
@@ -1002,6 +1173,22 @@ TEST_F(S1WindowingTest, AdjustWindowRectFrameRules) {
     EXPECT_EQ(static_cast<i32>(memory_.read_u32(r + 4).value()), -(11 + 36 + 25));
     EXPECT_EQ(call("AdjustWindowRectExForDpi", {r, WS::OVERLAPPEDWINDOW, 1, 0x200, 0}), 0u);
     EXPECT_EQ(get_last_error(), kErrInvalidParameter);
+}
+
+// tests/oracle_data/firefox_noise.{x86,x64}.expected: SPI_GETCARETTIMEOUT
+// (0x2022) is 5000 ms, SPI_GETHANDEDNESS (0x2024) 0, and the actions past
+// winuser.h 0x2026 / 0x2028 / 0x202A answer 0 / 32 / 0; a NULL pvParam is
+// ERROR_NOACCESS.
+TEST_F(S1WindowingTest, SystemParametersInfoCaretTimeoutAndLaterActions) {
+    const GuestAddr out = buffer(8);
+    const std::pair<u32, u32> rows[] = {{0x2022, 5000}, {0x2024, 0}, {0x2026, 0}, {0x2028, 32}, {0x202A, 0}};
+    for (const auto& [action, value] : rows) {
+        (void)memory_.write_u32(out, 0xdeadbeef);
+        EXPECT_EQ(call("SystemParametersInfoW", {action, 0, out, 0}), 1u) << action;
+        EXPECT_EQ(memory_.read_u32(out).value(), value) << action;
+        EXPECT_EQ(call("SystemParametersInfoW", {action, 0, 0, 0}), 0u) << action;
+        EXPECT_EQ(get_last_error(), error_codes::ERROR_NOACCESS) << action;
+    }
 }
 
 TEST_F(S1WindowingTest, SystemParametersInfoMeasuredRules) {
@@ -1619,6 +1806,66 @@ TEST_F(S1WindowingTest, LayeredWindowAttributesMeasuredRules) {
     }
 }
 
+TEST_F(S1WindowingTest, UpdateLayeredWindowIndirectRejectsDirtyRectOutsideWindow) {
+    // Learn UPDATELAYEREDWINDOWINFO: prcDirty limits the update to that
+    // rectangle. One reaching outside the window's size fails with
+    // ERROR_INVALID_PARAMETER (needs an oracle row) and changes nothing.
+    constexpr u32 kWsExLayered = 0x00080000;
+    register_class(L"S1Dirty", kInstance);
+    const HWND layered = create(L"S1Dirty", WS::POPUP, kWsExLayered);   // 100 x 80
+    ASSERT_NE(layered, 0u);
+    const windowing::Rect before = hwnd_mgr_.find(layered)->rect;
+    const GuestAddr rect = buffer(16);
+    const auto set_rect = [&](std::array<i32, 4> r) {
+        for (usize i = 0; i < r.size(); ++i) {
+            (void)memory_.write_u32(rect + 4 * i, static_cast<u32>(r[i]));
+        }
+    };
+    const std::array<std::array<i32, 4>, 6> outside = {{
+        {-1, 0, 10, 10}, {0, -1, 10, 10}, {0, 0, 101, 10},
+        {0, 0, 10, 81}, {10, 0, 5, 10}, {0, 10, 10, 5}}};
+
+    // x64 layout: 80 bytes, prcDirty at 72.
+    const GuestAddr info = buffer(80);
+    (void)memory_.write_u32(info, 80);
+    (void)memory_.write_u64(info + 72, rect);
+    for (const auto& r : outside) {
+        set_rect(r);
+        EXPECT_EQ(call("UpdateLayeredWindowIndirect", {layered, info}), 0u);
+        EXPECT_EQ(get_last_error(), kErrInvalidParameter);
+    }
+    set_rect({0, 0, 100, 80});
+    EXPECT_EQ(call("UpdateLayeredWindowIndirect", {layered, info}), 1u);
+    (void)memory_.write_u64(info + 72, 0);
+    EXPECT_EQ(call("UpdateLayeredWindowIndirect", {layered, info}), 1u);
+
+    // A new psize is the size the rectangle must fit.
+    const GuestAddr size = buffer(8);
+    (void)memory_.write_u32(size, 50);
+    (void)memory_.write_u32(size + 4, 40);
+    (void)memory_.write_u64(info + 24, size);
+    (void)memory_.write_u64(info + 72, rect);
+    set_rect({0, 0, 60, 10});
+    EXPECT_EQ(call("UpdateLayeredWindowIndirect", {layered, info}), 0u);
+    EXPECT_EQ(get_last_error(), kErrInvalidParameter);
+    const windowing::Rect after = hwnd_mgr_.find(layered)->rect;
+    EXPECT_EQ(after.left, before.left);
+    EXPECT_EQ(after.top, before.top);
+    EXPECT_EQ(after.right, before.right);
+    EXPECT_EQ(after.bottom, before.bottom);
+
+    // x86 layout: 40 bytes, prcDirty at 36.
+    use_x86();
+    const GuestAddr info32 = buffer(40);
+    (void)memory_.write_u32(info32, 40);
+    (void)memory_.write_u32(info32 + 36, static_cast<u32>(rect));
+    set_rect({0, 0, 101, 10});
+    EXPECT_EQ(call("UpdateLayeredWindowIndirect", {layered, info32}), 0u);
+    EXPECT_EQ(get_last_error(), kErrInvalidParameter);
+    set_rect({0, 0, 100, 80});
+    EXPECT_EQ(call("UpdateLayeredWindowIndirect", {layered, info32}), 1u);
+}
+
 // ---------------------------------------------------------------------------
 // SumatraPDF-install imports (tools/oracle_probe/u32_char_dde_probe)
 // ---------------------------------------------------------------------------
@@ -1885,5 +2132,21 @@ TEST_F(S1WindowingTest, GetComboBoxInfoMeasured) {
         EXPECT_EQ(sent_.size(), x86 ? 0u : 1u);
         EXPECT_EQ(call("GetComboBoxInfo", {parent, 0}), 0u);   // cbi_custom_null
         EXPECT_EQ(get_last_error(), kErrNoAccess);
+    }
+}
+
+// comctl_wndproc_probe{32,64}.expected: ToolbarWindow32, msctls_statusbar32
+// and ReBarWindow32 windows report their class procedure as GWLP_WNDPROC
+// (equal to GCLP_WNDPROC), so a subclasser (MFC's CToolBar) forwards to it.
+TEST_F(S1WindowingTest, SelfDrawnComctlWindowsReportTheirClassProcedure) {
+    register_class(L"S1Cw", kInstance);
+    const HWND top = create(L"S1Cw", WS::POPUP);
+    for (const wchar_t* cls : {L"ToolbarWindow32", L"msctls_statusbar32", L"ReBarWindow32"}) {
+        const HWND h = static_cast<HWND>(call("CreateWindowExW",
+            {0, wstr(cls), wstr(L""), WS::CHILD, 0, 0, 10, 10, top, 0, kInstance, 0}));
+        ASSERT_NE(h, 0u);
+        const u64 proc = call("GetWindowLongPtrW", {h, static_cast<u64>(-4)});
+        EXPECT_NE(proc, 0u);
+        EXPECT_EQ(proc, call("GetClassLongPtrW", {h, static_cast<u64>(-24)}));
     }
 }

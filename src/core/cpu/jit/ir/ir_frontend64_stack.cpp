@@ -10,6 +10,7 @@
 /// their original order (ir_frontend64.cpp).
 
 #include "ir_frontend_internal.hpp"
+#include "../jit_context.hpp"
 
 namespace vitreo::cpu::jit::ir {
 
@@ -30,7 +31,7 @@ FamilyVerdict try_long_mode_stack(
     //         the value RSP held on entry without a special case.
     //   POP   commits RSP BEFORE writing the destination, so `pop rsp` ends
     //         up holding the popped value rather than the increment.
-    //   LEAVE is ONE instruction: RSP <- RBP and the pop commit together,
+    //   LEAVE is one instruction: RSP <- RBP and the pop commit together,
     //         so a faulting pop leaves RSP and RBP as they were (`leave`
     //         ctxsp=+0 in the probe; an earlier reading, measured against
     //         the interpreter rather than hardware, had RSP already changed).
@@ -102,7 +103,7 @@ FamilyVerdict try_long_mode_stack(
             const OperandType reg_type = pop_narrow ? OperandType::Reg16
                                                     : OperandType::Reg64;
             // Register destinations only. A memory destination computes its
-            // effective address AFTER the increment has been committed, so
+            // effective address after the increment has been committed, so
             // `pop [rsp+8]` reads a different address than it looks like --
             // a memory contract worth its own measurement.
             if (dst.type == reg_type && dst.reg < 16) {
@@ -173,6 +174,35 @@ FamilyVerdict try_long_mode_stack(
                     build_long_mode_ea(builder, tgt.mem, next_rip, px.address_size);
                 if (address != kInvalidValue)
                     target = builder.load(Type::I64, address, kMemFaultState);
+                // Control Flow Guard dispatch (guard_cf_dispatch.hpp): when
+                // the loaded target is the runtime's `jmp rax` stub and RAX is
+                // canonical, transfer to RAX directly. The stub address is a
+                // JitContext field, never an immediate, so the code is the same
+                // in every process. A null target never matches, even while the
+                // field is still 0. A non-canonical RAX keeps the stub as the
+                // target, whose `jmp rax` then raises #GP(0) there (Intel SDM
+                // Vol. 2 JMP). Select, not a branch: both arms are plain values.
+                if (target != kInvalidValue && builder.cfg_dispatch_site()) {
+                    const ValueId stub =
+                        builder.ctx_load(JIT_CTX_OFF_GUARD_CF_DISPATCH_STUB);
+                    const ValueId rax = builder.gpr_read(GuestReg{0, Type::I64});
+                    const ValueId canonical = builder.shift_imm(
+                        Op::Sar, Type::I64,
+                        builder.shift_imm(Op::Shl, Type::I64, rax, 16), 16);
+                    // Zero only when target == stub, target != 0 and RAX is
+                    // canonical: (target ^ stub) | (sext48(rax) ^ rax), with a
+                    // zero target forced nonzero by OR-ing in (target == 0).
+                    const ValueId miss = builder.binary(
+                        Op::Or, Type::I64,
+                        builder.binary(Op::Xor, Type::I64, target, stub),
+                        builder.binary(Op::Xor, Type::I64, canonical, rax));
+                    const ValueId keep = builder.binary(
+                        Op::Or, Type::I64, miss,
+                        builder.select(Type::I64, target,
+                                       builder.constant(Type::I64, 0),
+                                       builder.constant(Type::I64, 1)));
+                    target = builder.select(Type::I64, keep, target, rax);
+                }
             }
             if (target != kInvalidValue) {
                 if (indirect_call) {
@@ -233,7 +263,7 @@ FamilyVerdict try_long_mode_stack(
         // selector, zero-extended into an 8-byte slot or written as two bytes
         // into a 2-byte one (Intel SDM Vol. 2 PUSH).
         //
-        // The matching POPs are NOT here: loading a segment register reloads
+        // The matching POPs are not here: loading a segment register reloads
         // its descriptor, which is a contract this IR does not model.
         if ((insn.opcode == Opcode::PUSH_FS || insn.opcode == Opcode::PUSH_GS) &&
             !px.lock && !px.rep && !px.repne && !px.vex && !px.evex) {
@@ -257,7 +287,7 @@ FamilyVerdict try_long_mode_stack(
         // bytes (PUSHFQ/POPFQ) and 66h selects two, exactly as for the other
         // stack forms -- the operand size picks the slot, not the mode.
         //
-        // The flag masks are NOT emitted here. `FlagsImage`/`FlagsInstall`
+        // The flag masks are not emitted here. `FlagsImage`/`FlagsInstall`
         // call the same rules the interpreter applies, so the two tiers cannot
         // drift on which bits a PUSHF reads or a POPF may write.
         if ((insn.opcode == Opcode::PUSHF || insn.opcode == Opcode::POPF) &&
@@ -275,6 +305,14 @@ FamilyVerdict try_long_mode_stack(
                               kMemFaultState);
                 builder.gpr_write(rsp, at);
                 return {true, DeclineReason::None};
+            }
+            // POPF can set EFLAGS.TF, and the single-step trap is due after
+            // the very next instruction (Intel SDM Vol. 3B, single-step
+            // exception; trap_flag_probe). Only the dispatcher hands a
+            // TF-set CPU to the interpreter, so POPF must leave compiled
+            // code: the delegate path ends the block and returns there.
+            if (insn.opcode == Opcode::POPF) {
+                return {false, DeclineReason::UnsupportedOpcode};
             }
             const ValueId rsp0 = builder.gpr_read(rsp);
             const ValueId popped =

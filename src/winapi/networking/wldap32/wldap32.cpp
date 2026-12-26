@@ -23,8 +23,9 @@
 
 #include "wldap32.hpp"
 
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/memory/heap.hpp"
+#include "winapi/system/ntdll/heap/heap.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -36,7 +37,7 @@
 #include <lber.h>
 #include <ldap.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline wldap32 {
 
 namespace {
 
@@ -658,6 +659,31 @@ void Wldap32Manager::simple_bind_s(Marshaler& m, bool wide) {
     m.set_return(rc);
 }
 
+// ULONG ldap_bind_s(LDAP* ld, PSTR dn, PCHAR cred, ULONG method)
+//
+// Learn ldap_bind_s: LDAP_AUTH_SIMPLE (0x80) is a simple bind with cred as
+// the password, exactly ldap_simple_bind_s. The other methods (NEGOTIATE,
+// SSPI, NTLM, DIGEST, DPA, MSN, SICILY) authenticate through SSPI with a
+// SEC_WINNT_AUTH_IDENTITY, which Vitreo does not provide: they fail with
+// LDAP_AUTH_METHOD_NOT_SUPPORTED (winldap.h 0x07).
+void Wldap32Manager::bind_s(Marshaler& m, bool wide) {
+    constexpr u32 kWinAuthSimple = 0x80;
+    constexpr u32 W_LDAP_AUTH_METHOD_NOT_SUPPORTED = 0x07;
+    if (static_cast<u32>(m.arg(3)) == kWinAuthSimple) {
+        simple_bind_s(m, wide);
+        return;
+    }
+    auto s = find_session(m.arg_ptr(0));
+    if (!s) {
+        t_ldap_last_error = W_LDAP_PARAM_ERROR;
+        m.set_return(W_LDAP_PARAM_ERROR);
+        return;
+    }
+    unimplemented_once("ldap_bind_s: SSPI authentication methods");
+    set_session_error(m, *s, W_LDAP_AUTH_METHOD_NOT_SUPPORTED);
+    m.set_return(W_LDAP_AUTH_METHOD_NOT_SUPPORTED);
+}
+
 // ULONG ldap_search_s(LDAP* ld, PSTR base, ULONG scope, PSTR filter,
 //                     PZPSTR attrs, ULONG attrsonly, PLDAPMessage* res)
 void Wldap32Manager::search_s(Marshaler& m, bool wide) {
@@ -1041,58 +1067,81 @@ void Wldap32Manager::err2string(Marshaler& m, bool wide) {
     m.set_return(it->second);
 }
 
+namespace {
+
+void wldap32_ldap_init(Marshaler& m, Wldap32Manager& mgr) { mgr.init(m, false, false); }
+void wldap32_ldap_initW(Marshaler& m, Wldap32Manager& mgr) { mgr.init(m, true, false); }
+void wldap32_ldap_sslinit(Marshaler& m, Wldap32Manager& mgr) { mgr.init(m, false, true); }
+void wldap32_ldap_sslinitW(Marshaler& m, Wldap32Manager& mgr) { mgr.init(m, true, true); }
+
+// The plain and A entry points of an A/W pair call Fn with wide = false, the
+// W entry point with wide = true.
+template <void (Wldap32Manager::*Fn)(Marshaler&, bool), bool Wide>
+void wldap32_aw(Marshaler& m, Wldap32Manager& mgr) { (mgr.*Fn)(m, Wide); }
+
+void wldap32_LdapGetLastError(Marshaler& m) { m.set_return(t_ldap_last_error); }
+
+using LdapMgr = Wldap32Manager;
+
+// Ordinals: tools/oracle_probe/wldap32_contract_probe.{x86,x64}.expected
+// (identical tables). The undecorated names are the ANSI entry points.
+constexpr ExportRow<LdapMgr> kWldap32Exports[] = {
+    row<LdapMgr, wldap32_ldap_init>("ldap_init", 143, 8),
+    row<LdapMgr, wldap32_ldap_init>("ldap_initA", 144, 8),
+    row<LdapMgr, wldap32_ldap_initW>("ldap_initW", 145, 8),
+    row<LdapMgr, wldap32_ldap_sslinit>("ldap_sslinit", 217, 12),
+    row<LdapMgr, wldap32_ldap_sslinit>("ldap_sslinitA", 218, 12),
+    row<LdapMgr, wldap32_ldap_sslinitW>("ldap_sslinitW", 219, 12),
+    row<LdapMgr, &LdapMgr::unbind>("ldap_unbind_s", 46, 4),
+    row<LdapMgr, wldap32_aw<&LdapMgr::set_option, false>>("ldap_set_option", 211, 12),
+    row<LdapMgr, wldap32_aw<&LdapMgr::set_option, false>>("ldap_set_optionA", 212, 12),
+    row<LdapMgr, wldap32_aw<&LdapMgr::set_option, true>>("ldap_set_optionW", 14, 12),
+    row<LdapMgr, wldap32_aw<&LdapMgr::get_option, false>>("ldap_get_option", 136, 12),
+    row<LdapMgr, wldap32_aw<&LdapMgr::get_option, false>>("ldap_get_optionA", 137, 12),
+    row<LdapMgr, wldap32_aw<&LdapMgr::get_option, true>>("ldap_get_optionW", 12, 12),
+    row<LdapMgr, wldap32_aw<&LdapMgr::simple_bind_s, false>>("ldap_simple_bind_s", 60, 12),
+    row<LdapMgr, wldap32_aw<&LdapMgr::simple_bind_s, false>>("ldap_simple_bind_sA", 215, 12),
+    row<LdapMgr, wldap32_aw<&LdapMgr::simple_bind_s, true>>("ldap_simple_bind_sW", 216, 12),
+    row<LdapMgr, wldap32_aw<&LdapMgr::bind_s, false>>("ldap_bind_s", 45, 16),
+    row<LdapMgr, wldap32_aw<&LdapMgr::bind_s, false>>("ldap_bind_sA", 72, 16),
+    row<LdapMgr, wldap32_aw<&LdapMgr::bind_s, true>>("ldap_bind_sW", 73, 16),
+    row<LdapMgr, wldap32_aw<&LdapMgr::search_s, false>>("ldap_search_s", 50, 28),
+    row<LdapMgr, wldap32_aw<&LdapMgr::search_s, false>>("ldap_search_sA", 207, 28),
+    row<LdapMgr, wldap32_aw<&LdapMgr::search_s, true>>("ldap_search_sW", 208, 28),
+    row<LdapMgr, &LdapMgr::msgfree>("ldap_msgfree", 41, 4),
+    row<LdapMgr, &LdapMgr::first_entry>("ldap_first_entry", 26, 8),
+    row<LdapMgr, &LdapMgr::next_entry>("ldap_next_entry", 27, 8),
+    row<LdapMgr, wldap32_aw<&LdapMgr::get_dn, false>>("ldap_get_dn", 30, 8),
+    row<LdapMgr, wldap32_aw<&LdapMgr::get_dn, false>>("ldap_get_dnA", 132, 8),
+    row<LdapMgr, wldap32_aw<&LdapMgr::get_dn, true>>("ldap_get_dnW", 133, 8),
+    row<LdapMgr, wldap32_aw<&LdapMgr::first_attribute, false>>("ldap_first_attribute", 32, 12),
+    row<LdapMgr, wldap32_aw<&LdapMgr::first_attribute, false>>("ldap_first_attributeA", 126, 12),
+    row<LdapMgr, wldap32_aw<&LdapMgr::first_attribute, true>>("ldap_first_attributeW", 127, 12),
+    row<LdapMgr, wldap32_aw<&LdapMgr::next_attribute, false>>("ldap_next_attribute", 33, 12),
+    row<LdapMgr, wldap32_aw<&LdapMgr::next_attribute, false>>("ldap_next_attributeA", 166, 12),
+    row<LdapMgr, wldap32_aw<&LdapMgr::next_attribute, true>>("ldap_next_attributeW", 167, 12),
+    row<LdapMgr, wldap32_aw<&LdapMgr::get_values_len, false>>("ldap_get_values_len", 35, 12),
+    row<LdapMgr, wldap32_aw<&LdapMgr::get_values_len, false>>("ldap_get_values_lenA", 141, 12),
+    row<LdapMgr, wldap32_aw<&LdapMgr::get_values_len, true>>("ldap_get_values_lenW", 142, 12),
+    row<LdapMgr, &LdapMgr::value_free_len>("ldap_value_free_len", 79, 4),
+    row<LdapMgr, &LdapMgr::memfree>("ldap_memfree", 200, 4),
+    row<LdapMgr, &LdapMgr::memfree>("ldap_memfreeA", 146, 4),
+    row<LdapMgr, &LdapMgr::memfree>("ldap_memfreeW", 147, 4),
+    row<LdapMgr, &LdapMgr::free_ber>("ber_free", 301, 8),
+    row<LdapMgr, wldap32_aw<&LdapMgr::err2string, false>>("ldap_err2string", 22, 4),
+    row<LdapMgr, wldap32_aw<&LdapMgr::err2string, false>>("ldap_err2stringA", 117, 4),
+    row<LdapMgr, wldap32_aw<&LdapMgr::err2string, true>>("ldap_err2stringW", 118, 4),
+    row<LdapMgr, wldap32_LdapGetLastError>("LdapGetLastError", 16, 0),
+};
+
+} // namespace
+
 DllExports create_wldap32_thunks(Wldap32Manager& mgr) {
     DllExports exports;
-    // Ordinals: tools/oracle_probe/wldap32_contract_probe.{x86,x64}.expected
-    // (identical tables). The undecorated names are the ANSI entry points.
-    const auto add = [&](const char* name, u16 ordinal, u32 argc, ApiHandler handler) {
-        exports.entries.push_back(ExportEntry{name, ordinal, std::move(handler),
-                                              static_cast<u16>(argc * 4u)});
-    };
-    struct Variants { const char* plain; u16 plain_ord; const char* a; u16 a_ord; const char* w; u16 w_ord; };
-    const auto add_aw = [&](const Variants& v, u32 argc, auto fn) {
-        add(v.plain, v.plain_ord, argc, [&mgr, fn](Marshaler& m) { (mgr.*fn)(m, false); });
-        if (v.a) add(v.a, v.a_ord, argc, [&mgr, fn](Marshaler& m) { (mgr.*fn)(m, false); });
-        if (v.w) add(v.w, v.w_ord, argc, [&mgr, fn](Marshaler& m) { (mgr.*fn)(m, true); });
-    };
-
-    add("ldap_init", 143, 2, [&mgr](Marshaler& m) { mgr.init(m, false, false); });
-    add("ldap_initA", 144, 2, [&mgr](Marshaler& m) { mgr.init(m, false, false); });
-    add("ldap_initW", 145, 2, [&mgr](Marshaler& m) { mgr.init(m, true, false); });
-    add("ldap_sslinit", 217, 3, [&mgr](Marshaler& m) { mgr.init(m, false, true); });
-    add("ldap_sslinitA", 218, 3, [&mgr](Marshaler& m) { mgr.init(m, false, true); });
-    add("ldap_sslinitW", 219, 3, [&mgr](Marshaler& m) { mgr.init(m, true, true); });
-    add("ldap_unbind_s", 46, 1, [&mgr](Marshaler& m) { mgr.unbind(m); });
-    add_aw({"ldap_set_option", 211, "ldap_set_optionA", 212, "ldap_set_optionW", 14}, 3,
-           &Wldap32Manager::set_option);
-    add_aw({"ldap_get_option", 136, "ldap_get_optionA", 137, "ldap_get_optionW", 12}, 3,
-           &Wldap32Manager::get_option);
-    add_aw({"ldap_simple_bind_s", 60, "ldap_simple_bind_sA", 215, "ldap_simple_bind_sW", 216}, 3,
-           &Wldap32Manager::simple_bind_s);
-    add_aw({"ldap_search_s", 50, "ldap_search_sA", 207, "ldap_search_sW", 208}, 7,
-           &Wldap32Manager::search_s);
-    add("ldap_msgfree", 41, 1, [&mgr](Marshaler& m) { mgr.msgfree(m); });
-    add("ldap_first_entry", 26, 2, [&mgr](Marshaler& m) { mgr.first_entry(m); });
-    add("ldap_next_entry", 27, 2, [&mgr](Marshaler& m) { mgr.next_entry(m); });
-    add_aw({"ldap_get_dn", 30, "ldap_get_dnA", 132, "ldap_get_dnW", 133}, 2,
-           &Wldap32Manager::get_dn);
-    add_aw({"ldap_first_attribute", 32, "ldap_first_attributeA", 126, "ldap_first_attributeW", 127}, 3,
-           &Wldap32Manager::first_attribute);
-    add_aw({"ldap_next_attribute", 33, "ldap_next_attributeA", 166, "ldap_next_attributeW", 167}, 3,
-           &Wldap32Manager::next_attribute);
-    add_aw({"ldap_get_values_len", 35, "ldap_get_values_lenA", 141, "ldap_get_values_lenW", 142}, 3,
-           &Wldap32Manager::get_values_len);
-    add("ldap_value_free_len", 79, 1, [&mgr](Marshaler& m) { mgr.value_free_len(m); });
-    add("ldap_memfree", 200, 1, [&mgr](Marshaler& m) { mgr.memfree(m); });
-    add("ldap_memfreeA", 146, 1, [&mgr](Marshaler& m) { mgr.memfree(m); });
-    add("ldap_memfreeW", 147, 1, [&mgr](Marshaler& m) { mgr.memfree(m); });
-    add("ber_free", 301, 2, [&mgr](Marshaler& m) { mgr.free_ber(m); });
-    add_aw({"ldap_err2string", 22, "ldap_err2stringA", 117, "ldap_err2stringW", 118}, 1,
-           &Wldap32Manager::err2string);
-    add("LdapGetLastError", 16, 0, [](Marshaler& m) { m.set_return(t_ldap_last_error); });
+    append_rows(exports, kWldap32Exports, mgr);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::wldap32
 
 #pragma clang diagnostic pop

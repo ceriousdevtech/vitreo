@@ -145,19 +145,19 @@ protected:
     cpu::CpuState cpu;
 };
 
-// dynamic_cast<Derived*>(B2*) — the pointer must move back to the top of the
+// dynamic_cast<Derived*>(B2*) -- the pointer must move back to the top of the
 // complete object, i.e. `inptr - locator.offset`.
 TEST_F(RttiTest, DowncastFromSecondBaseFindsCompleteObject) {
     EXPECT_EQ(dynamic_cast_call(OBJ + 8, 0, TD_B2, TD_D), OBJ);
 }
 
-// dynamic_cast<B1*>(B2*) — a cross-cast succeeds because the complete object
+// dynamic_cast<B1*>(B2*) -- a cross-cast succeeds because the complete object
 // holds exactly one B1 subobject.
 TEST_F(RttiTest, CrossCastBetweenSiblingBases) {
     EXPECT_EQ(dynamic_cast_call(OBJ + 8, 0, TD_B2, TD_B1), OBJ);
 }
 
-// dynamic_cast<B2*>(Derived*) — an upcast still has to apply the base's mdisp.
+// dynamic_cast<B2*>(Derived*) -- an upcast still has to apply the base's mdisp.
 TEST_F(RttiTest, UpcastAppliesBaseDisplacement) {
     EXPECT_EQ(dynamic_cast_call(OBJ, 0, TD_D, TD_B2), OBJ + 8);
 }
@@ -175,7 +175,7 @@ TEST_F(RttiTest, IdenticalSourceAndTargetIsIdentity) {
 }
 
 // Each module emits its own TypeDescriptor for a shared type, so descriptors
-// must compare by decorated name and not by address — otherwise every
+// must compare by decorated name and not by address -- otherwise every
 // cross-DLL dynamic_cast in a Qt/CEF-sized guest fails.
 TEST_F(RttiTest, TypeDescriptorsMatchByDecoratedName) {
     EXPECT_EQ(dynamic_cast_call(OBJ + 8, 0, TD_B2, TD_B1_ALT), OBJ);

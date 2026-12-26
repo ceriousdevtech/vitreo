@@ -35,7 +35,10 @@ i64 read_translated_text(u8* dst, u32 count, bool& eof,
         prefix = width;
     }
     const i64 n = prefix == count ? 0 : read(raw.data() + prefix, count - prefix);
-    if (n <= 0) return n;
+    // A kept-back unit is input even when nothing more arrives (a one-byte
+    // read after "\r\r" must return the second CR: crt_m1c_probe getchar rows).
+    if (n < 0) return n;
+    if (n == 0 && prefix == 0) return 0;
     const usize got = (static_cast<usize>(n) + prefix) / width * width;
     u32 out = 0;
     const auto unit_at = [wide](const u8* p) {

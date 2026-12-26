@@ -14,12 +14,12 @@
 #include <unistd.h>
 
 #include "ipc/ipc_gate.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "ipc/ipc_name.hpp"
 #include "ipc/shared_memory.hpp"
 #include "core/memory/guest_memory.hpp"
-#include "winapi/kernel32/handle.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
 
 using namespace vitreo;
 using namespace vitreo::winapi;

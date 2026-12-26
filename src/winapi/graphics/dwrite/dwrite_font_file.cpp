@@ -5,7 +5,7 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/graphics/dwrite/font_backend.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -25,7 +25,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dwrite {
 namespace {
 
 constexpr usize MAX_CUSTOM_FONT_REFERENCE_KEY_SIZE = 1024 * 1024;
@@ -708,4 +708,4 @@ void DWriteManager::impl_StreamGetLastWriteTime(Marshaler& m) {
                      ? S_OK : E_POINTER);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dwrite

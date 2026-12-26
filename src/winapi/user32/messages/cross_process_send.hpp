@@ -19,13 +19,12 @@
 
 #include <span>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo { class GuestMemory; }
 
-namespace vitreo::winapi {
-class Marshaler;
+namespace vitreo::winapi::inline user32 {
 class MessageSendManager;
-class HeapManager;
 }
 
 namespace vitreo::winapi::xproc_send {

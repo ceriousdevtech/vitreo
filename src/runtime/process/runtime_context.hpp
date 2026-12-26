@@ -20,30 +20,30 @@
 #include "winapi/msvcrt/runtime/crt_data.hpp"
 
 // -- kernel32 managers --
-#include "winapi/kernel32/handle.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/process/process.hpp"
 #include "winapi/kernel32/console/console.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
 #include "winapi/kernel32/filesystem/filepos.hpp"
 #include "winapi/kernel32/system/sysinfo.hpp"
-#include "winapi/kernel32/synchronization/critical_section.hpp"
-#include "winapi/kernel32/thread/fiber_fls.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
+#include "winapi/system/ntdll/thread/fiber_fls.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
 #include "winapi/kernel32/filesystem/file_search.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/kernel32/system/time.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
-#include "winapi/kernel32/memory/heap.hpp"
+#include "winapi/system/ntdll/heap/heap.hpp"
 #include "winapi/kernel32/memory/heap_ext.hpp"
-#include "winapi/kernel32/thread/tls.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/threadpool.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/thread/tls.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/threadpool.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 
 // -- kernel32 locale/string --
 #include "winapi/kernel32/locale/locale_string.hpp"
@@ -85,6 +85,7 @@
 #include "winapi/user32/windows/show_window.hpp"
 #include "winapi/user32/messages/message_loop.hpp"
 #include "winapi/user32/messages/message_send.hpp"
+#include "winapi/user32/messages/session_end.hpp"
 #include "winapi/user32/windows/def_window_proc.hpp"
 #include "winapi/user32/painting/painting.hpp"
 #include "winapi/user32/resources/resources.hpp"
@@ -220,6 +221,8 @@ struct RuntimeContext {
     std::shared_ptr<std::atomic<bool>> gamepad_foreground=std::make_shared<std::atomic<bool>>(false);
     std::shared_ptr<hardware::GamepadHost> gamepad_host;
     std::shared_ptr<winapi::GamepadHidCatalog> gamepad_catalog;
+    /// Device arrivals/removals for WM_DEVICECHANGE and CM notifications.
+    std::shared_ptr<winapi::DeviceChangeHub> device_change_hub;
 
     // ---- kernel32 managers ----
     winapi::ProcessManager        process_mgr;
@@ -290,6 +293,7 @@ struct RuntimeContext {
     winapi::ResourceManager       resource_mgr;
     winapi::DialogManager          dialog_mgr;
     winapi::User32ExtManager      u32_ext_mgr;
+    winapi::SessionEnd            session_end;
 
     // ---- ole32 / shell32 / version / ws2_32 / mswsock ----
     winapi::ComCoreManager        com_mgr;
@@ -342,6 +346,10 @@ struct RuntimeContext {
     winapi::MsiManager            msi_mgr;
     winapi::MsxmlManager          msxml_mgr;
     winapi::MfPlatManager         mfplat_mgr;
+    /// The gate for this process (VITREO_WS8, read once by
+    /// register_all_dlls): true opens Media Foundation, false is the kill
+    /// switch (everything is refused).
+    bool                          media_foundation_enabled{true};
     winapi::MfPlayManager         mfplay_mgr;
     winapi::CabinetManager        cabinet_mgr;
     winapi::SetupapiGuestServices setupapi_services;
@@ -401,6 +409,7 @@ struct RuntimeContext {
     /// @param large_address_aware Whether a 32-bit image opted into addresses
     ///                            above the normal 2 GiB user-mode boundary.
     /// @param process_session Session owner used by CreateProcess/ShellExecute.
+    /// @param capsule_root Host root already resolved by the launcher, if any.
     RuntimeContext(GuestMemory& memory, std::string_view pe_path,
                    std::string_view capsule_name, bool is_64bit,
                    bool large_address_aware,
@@ -410,9 +419,10 @@ struct RuntimeContext {
                    std::string elevation_credential,
                    ipc::WorkerTokenContext token_context,
                    platform::ElevationAuthorizer* elevation_authorizer,
-                   std::span<const winapi::Handle> inherited_handles = {});
+                   std::span<const winapi::Handle> inherited_handles = {},
+                   std::string_view capsule_root = {});
 
-    /// Destructor — detach the handle-close callback before managers are
+    /// Destructor -- detach the handle-close callback before managers are
     /// destroyed so HandleTable's destructor doesn't call into dead objects.
     ~RuntimeContext();
 
@@ -431,6 +441,34 @@ struct RuntimeContext {
     RuntimeContext& operator=(RuntimeContext&&)      = delete;
 
 private:
+    // Constructor phases, called once each in this order by the constructor.
+    void apply_guest_user_address_ceiling(GuestMemory& memory, bool is_64bit,
+                                          bool large_address_aware);
+    void wire_window_identity();
+    void wire_shell_and_debug_services(GuestMemory& memory);
+    void wire_handle_close_callback();
+    void wire_module_loader_and_file_managers(GuestMemory& memory,
+                                              bool is_64bit);
+    void wire_d3d_presentation(GuestMemory& memory, bool is_64bit);
+    void wire_dxgi_window_services(
+        winapi::D3D12Manager::PresentationServices& d3d12_presentation);
+    void wire_frame_latency_sync_services(
+        winapi::D3D12Manager::PresentationServices& d3d12_presentation);
+    void wire_foreign_presentation_and_dxgi();
+    void wire_ddraw_d3d9_and_d2d1(GuestMemory& memory, bool is_64bit);
+    void wire_vulkan_and_audio(GuestMemory& memory, bool is_64bit);
+    void wire_process_and_com_activation(
+        ipc::ProcessSession* process_session, std::string_view capsule_name,
+        platform::ElevationAuthorizer* elevation_authorizer);
+    void wire_sync_threads_and_kernel32();
+    void wire_gdi_painting_and_activation(GuestMemory& memory, bool is_64bit);
+    void wire_host_event_pumps();
+    void wire_window_procedures_and_classes();
+    void register_builtin_module_addresses(bool is_64bit);
+    void mount_capsule_storage_and_registry(std::string_view capsule_name,
+                                            std::string_view capsule_root);
+    void register_service_groups();
+
     std::string m_capsule_root;  ///< Host-side capsule root directory
 };
 

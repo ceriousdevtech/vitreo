@@ -5,6 +5,8 @@
 
 #include "graphics/shaders/dxbc_to_spirv_internal.hpp"
 
+#include <bit>
+
 namespace vitreo::graphics::dxbc_spirv_detail {
 
 bool DxbcTranslator::emit_function() {
@@ -15,16 +17,105 @@ bool DxbcTranslator::emit_function() {
 
     // Create main function
     m_main_func = m_builder.emit_function(m_type_void, m_func_type);
-    // ---- WS5 begin ----
     // A mesh-lowered geometry shader's translated program is a function of
     // its own, so DXBC `ret` and the invocation-limit exit return to a main
     // that still reaches the workgroup barrier (emit_geometry_mesh_main).
-    m_builder.emit_name(m_main_func, gs_as_mesh() ? "vitreo_gs_body" : "main");
+    m_builder.emit_name(m_main_func, gs_as_mesh()  ? "vitreo_gs_body"
+                                     : vs_corner() ? "vitreo_vs_body"
+                                                   : "main");
     if (gs_as_mesh()) (void)push_block_var();
-    // ---- WS5 end ----
 
     // Entry point (SPIR-V 1.4+: interface must list all static globals used,
-    // including Uniform blocks — not only Input/Output).
+    // including Uniform blocks -- not only Input/Output).
+    std::vector<u32> interface_vars = collect_entry_interface();
+
+    // Hull and domain shaders run through the tessellation emulation (a
+    // hull kernel, a post-tessellation vertex function or a domain kernel);
+    // without DxbcTranslationOptions::emulate_tessellation there is no Metal
+    // stage for them, and the model below would otherwise fall through to
+    // Fragment.
+    if (m_result.stage == ShaderStage::Hull ||
+        (m_result.stage == ShaderStage::Domain && !ds_lowered())) {
+        return fail("hull and domain shaders translate only with "
+                    "emulate_tessellation");
+    }
+    SpvExecutionModel model = m_result.stage == ShaderStage::Vertex
+        ? SpvExecutionModel::Vertex
+        : ds_lowered()
+            ? SpvExecutionModel::TessellationEvaluation
+        : m_result.stage == ShaderStage::Geometry
+            ? SpvExecutionModel::Geometry
+            : m_result.stage == ShaderStage::Compute
+                ? SpvExecutionModel::GLCompute
+                : SpvExecutionModel::Fragment;
+    // OpEntryPoint is written once every function body exists (run()): a
+    // loop or a subroutine translated later adds Private variables, and
+    // SPIR-V 1.4+ wants every global the entry point's call tree uses in the
+    // interface.
+    m_entry_model = model;
+    m_entry_interface = std::move(interface_vars);
+
+    if (!emit_entry_execution_modes()) return false;
+
+    // Function body
+    [[maybe_unused]] u32 entry_label = m_builder.emit_label();
+
+    // SPIR-V requires Function OpVariables at the start of the entry block.
+    // (With subroutines they are module-scope Private, declared already.)
+    if (!m_temps_private && !declare_function_temps(2)) return false;
+
+    // A lowered geometry shader fills its Private input arrays from the
+    // captured vertex-stage buffer before the translated body runs. This has
+    // to follow the Function OpVariables, which SPIR-V requires at the top of
+    // the entry block.
+    if (gs_as_compute() && !emit_geometry_input_prologue()) return false;
+    if (ds_lowered() && !emit_domain_input_prologue()) return false;
+    if (ds_as_compute() && (!emit_domain_compute_prologue() ||
+                            !emit_domain_input_prologue())) {
+        return false;
+    }
+    emit_unpacked_vertex_input_stores();
+    // Vertex pulling: every input register from the pull table.
+    if (!emit_vertex_pull_prologue()) return false;
+
+    // Raster emulation: the pixel's coverage before anything reads it.
+    if (raster_emulated() && !emit_raster_emulation_prologue()) return false;
+
+    if (hs_as_compute()) {
+        // The phases were translated into their own functions above; main
+        // runs them for this patch and writes the results out.
+        if (!emit_hull_program()) return false;
+    } else {
+        // Decode and translate instructions.
+        // SHDR chunk body: version DWORD, then length DWORD, then opcodes.
+        if (!scan_subroutine_labels()) return false;
+        m_decoder.skip_tokens(2);
+
+        if (m_uav_leader_var != 0) emit_uav_leader_prologue();
+        emit_sampler_record_preloads();
+        if (m_stats_record_var != 0) emit_pixel_statistics_prologue();
+        emit_primitive_split_input_stores();
+
+        if (!translate_instructions(m_container.bytecode.size() / 4u)) {
+            return false;
+        }
+    }
+
+    if (!emit_return_epilogue()) return false;
+
+    m_builder.emit_return();
+    m_builder.emit_function_end();
+    if (gs_as_mesh() && !emit_geometry_mesh_main(m_main_func)) return false;
+    if (mesh_stage() && !emit_mesh_stage_main(m_main_func)) return false;
+    if (vs_corner() && !emit_vertex_corner_main(m_main_func)) return false;
+
+    // After every function that calls them (a call may precede the
+    // callee's definition).
+    return emit_double_helpers() && emit_f32p_helpers() && emit_minmax_helpers() &&
+           emit_typed_raw_helpers() && emit_guarded_span_helpers();
+}
+
+std::vector<u32> DxbcTranslator::collect_entry_interface() {
     std::vector<u32> interface_vars;
     // A lowered geometry shader stages its interface in Private variables,
     // which take no part in the entry-point interface.
@@ -98,6 +189,13 @@ bool DxbcTranslator::emit_function() {
     for (const auto& [_, var_id] : m_uav_vars) {
         interface_vars.push_back(var_id);
     }
+    if (m_result.heap_window_uint_alias) {
+        for (const auto& [_, range] : m_ranges) {
+            if (range.uint_alias_variable != 0) {
+                interface_vars.push_back(range.uint_alias_variable);
+            }
+        }
+    }
     for (const auto& [_, var_id] : m_structured_srv_vars) {
         interface_vars.push_back(var_id);
     }
@@ -168,33 +266,10 @@ bool DxbcTranslator::emit_function() {
         if (var != 0) interface_vars.push_back(var);
     }
     for (const u32 guard : m_loop_guard_vars) interface_vars.push_back(guard);
+    return interface_vars;
+}
 
-    // Hull and domain shaders run through the tessellation emulation (a
-    // hull kernel, a post-tessellation vertex function or a domain kernel);
-    // without DxbcTranslationOptions::emulate_tessellation there is no Metal
-    // stage for them, and the model below would otherwise fall through to
-    // Fragment.
-    if (m_result.stage == ShaderStage::Hull ||
-        (m_result.stage == ShaderStage::Domain && !ds_lowered())) {
-        return fail("hull and domain shaders translate only with "
-                    "emulate_tessellation");
-    }
-    SpvExecutionModel model = m_result.stage == ShaderStage::Vertex
-        ? SpvExecutionModel::Vertex
-        : ds_lowered()
-            ? SpvExecutionModel::TessellationEvaluation
-        : m_result.stage == ShaderStage::Geometry
-            ? SpvExecutionModel::Geometry
-            : m_result.stage == ShaderStage::Compute
-                ? SpvExecutionModel::GLCompute
-                : SpvExecutionModel::Fragment;
-    // OpEntryPoint is written once every function body exists (run()): a
-    // loop or a subroutine translated later adds Private variables, and
-    // SPIR-V 1.4+ wants every global the entry point's call tree uses in the
-    // interface.
-    m_entry_model = model;
-    m_entry_interface = std::move(interface_vars);
-
+bool DxbcTranslator::emit_entry_execution_modes() {
     if (m_result.stage == ShaderStage::Fragment) {
         m_builder.emit_execution_mode(m_main_func, SpvExecutionMode::OriginUpperLeft);
         // HLSL [earlydepthstencil] is dcl_globalFlags forceEarlyDepthStencil:
@@ -266,24 +341,10 @@ bool DxbcTranslator::emit_function() {
             m_compute_group_size_x, m_compute_group_size_y,
             m_compute_group_size_z);
     }
+    return true;
+}
 
-    // Function body
-    [[maybe_unused]] u32 entry_label = m_builder.emit_label();
-
-    // SPIR-V requires Function OpVariables at the start of the entry block.
-    // (With subroutines they are module-scope Private, declared already.)
-    if (!m_temps_private && !declare_function_temps(2)) return false;
-
-    // A lowered geometry shader fills its Private input arrays from the
-    // captured vertex-stage buffer before the translated body runs. This has
-    // to follow the Function OpVariables, which SPIR-V requires at the top of
-    // the entry block.
-    if (gs_as_compute() && !emit_geometry_input_prologue()) return false;
-    if (ds_lowered() && !emit_domain_input_prologue()) return false;
-    if (ds_as_compute() && (!emit_domain_compute_prologue() ||
-                            !emit_domain_input_prologue())) {
-        return false;
-    }
+void DxbcTranslator::emit_unpacked_vertex_input_stores() {
     // R10G10B10A2_UINT inputs: v = n / (2^bits - 1) as fetched, so
     // v * (1023, 1023, 1023, 3) + 0.5 truncates back to exactly n.
     for (const auto& unpacked : m_unpacked_vertex_inputs) {
@@ -313,75 +374,44 @@ bool DxbcTranslator::emit_function() {
         }
         m_builder.emit_store(unpacked.target, integers);
     }
-    // Vertex pulling: every input register from the pull table.
-    if (!emit_vertex_pull_prologue()) return false;
+}
 
-    // Raster emulation: the pixel's coverage before anything reads it.
-    if (raster_emulated() && !emit_raster_emulation_prologue()) return false;
+void DxbcTranslator::emit_uav_leader_prologue() {
+    // The pixel's invocation: the one at its lowest covered sample.
+    const u32 sample =
+        m_builder.emit_load(m_type_uint, m_uav_leader_sample_id);
+    const u32 coverage = m_builder.emit_load(
+        m_type_uint,
+        m_builder.emit_access_chain(
+            m_builder.emit_type_pointer(SpvStorageClass::Input,
+                                        m_type_uint),
+            m_sample_mask_input, {m_const_u0}));
+    const u32 lowest = m_builder.emit_ext_inst(
+        m_type_uint, m_glsl_std450, kGlslStd450FindILsb, {coverage});
+    m_builder.emit_store(
+        m_uav_leader_var,
+        m_builder.emit_integer_compare(SpvOp::OpIEqual, m_type_bool,
+                                       sample, lowest));
+}
 
-    if (hs_as_compute()) {
-        // The phases were translated into their own functions above; main
-        // runs them for this patch and writes the results out.
-        if (!emit_hull_program()) return false;
-    } else {
-        // Decode and translate instructions.
-        // SHDR chunk body: version DWORD, then length DWORD, then opcodes.
-        if (!scan_subroutine_labels()) return false;
-        m_decoder.skip_tokens(2);
-
-        if (m_uav_leader_var != 0) {
-            // The pixel's invocation: the one at its lowest covered sample.
-            const u32 sample =
-                m_builder.emit_load(m_type_uint, m_uav_leader_sample_id);
-            const u32 coverage = m_builder.emit_load(
-                m_type_uint,
-                m_builder.emit_access_chain(
-                    m_builder.emit_type_pointer(SpvStorageClass::Input,
-                                                m_type_uint),
-                    m_sample_mask_input, {m_const_u0}));
-            const u32 lowest = m_builder.emit_ext_inst(
-                m_type_uint, m_glsl_std450, kGlslStd450FindILsb, {coverage});
-            m_builder.emit_store(
-                m_uav_leader_var,
-                m_builder.emit_integer_compare(SpvOp::OpIEqual, m_type_bool,
-                                               sample, lowest));
+void DxbcTranslator::emit_primitive_split_input_stores() {
+    for (const auto& split : m_primitive_split_inputs) {
+        // The vertex-fed components interpolated, the primitive-fed
+        // ones from their flat input.
+        const u32 vertex = m_builder.emit_load(split.value_type, split.vertex_var);
+        const u32 primitive = m_builder.emit_load(split.value_type, split.primitive_var);
+        std::array<u32, 4> lanes{};
+        u32 scalar = m_type_float;
+        if (split.value_type == m_type_uvec4) scalar = m_type_uint;
+        if (split.value_type == m_type_ivec4) scalar = m_type_int;
+        for (u32 c = 0; c < 4; ++c) {
+            lanes[c] = m_builder.emit_composite_extract(
+                scalar, ((split.mask >> c) & 1u) != 0 ? primitive : vertex, {c});
         }
-        if (m_stats_record_var != 0) emit_pixel_statistics_prologue();
-        for (const auto& split : m_primitive_split_inputs) {
-            // The vertex-fed components interpolated, the primitive-fed
-            // ones from their flat input.
-            const u32 vertex = m_builder.emit_load(split.value_type, split.vertex_var);
-            const u32 primitive = m_builder.emit_load(split.value_type, split.primitive_var);
-            std::array<u32, 4> lanes{};
-            u32 scalar = m_type_float;
-            if (split.value_type == m_type_uvec4) scalar = m_type_uint;
-            if (split.value_type == m_type_ivec4) scalar = m_type_int;
-            for (u32 c = 0; c < 4; ++c) {
-                lanes[c] = m_builder.emit_composite_extract(
-                    scalar, ((split.mask >> c) & 1u) != 0 ? primitive : vertex, {c});
-            }
-            m_builder.emit_store(split.shadow,
-                                 m_builder.emit_composite_construct(
-                                     split.value_type, {lanes[0], lanes[1], lanes[2], lanes[3]}));
-        }
-
-        if (!translate_instructions(m_container.bytecode.size() / 4u)) {
-            return false;
-        }
+        m_builder.emit_store(split.shadow,
+                             m_builder.emit_composite_construct(
+                                 split.value_type, {lanes[0], lanes[1], lanes[2], lanes[3]}));
     }
-
-    if (!emit_return_epilogue()) return false;
-
-    m_builder.emit_return();
-    m_builder.emit_function_end();
-    // ---- WS5 begin ----
-    if (gs_as_mesh() && !emit_geometry_mesh_main(m_main_func)) return false;
-    if (mesh_stage() && !emit_mesh_stage_main(m_main_func)) return false;
-    // ---- WS5 end ----
-
-    // After every function that calls them (a call may precede the
-    // callee's definition).
-    return emit_double_helpers() && emit_f32p_helpers() && emit_minmax_helpers();
 }
 
 bool DxbcTranslator::emit_return_epilogue() {
@@ -390,7 +420,8 @@ bool DxbcTranslator::emit_return_epilogue() {
         return false;
     }
     if (ds_as_compute()) return emit_domain_compute_epilogue();
-    return emit_system_value_epilogue();
+    return emit_system_value_epilogue() &&
+           (!m_options.vertex_cull_own_position || emit_vertex_instance_cull_epilogue());
 }
 
 bool DxbcTranslator::emit_system_value_epilogue() {
@@ -422,12 +453,31 @@ bool DxbcTranslator::emit_system_value_epilogue() {
         const u32 active = m_builder.emit_funord_ne(
             m_type_bool, offset,
             m_builder.emit_constant_float(m_type_float, 0.0f));
+        const u32 raster_position = m_builder.emit_composite_insert(
+            m_type_vec4,
+            m_builder.emit_select(m_type_float, active, biased, z),
+            position, {2u});
+        // D3D11.3 15.16.1 specifies primitive discard for a NaN position
+        // after clipping and leaves infinite clip inputs outside the stable
+        // range. Metal can stretch an infinite X into a screen-wide edge.
+        // Route that input to primitive discard at the raster boundary.
+        // Integer classification survives Metal's relaxed math mode.
+        const u32 x = m_builder.emit_composite_extract(
+            m_type_float, raster_position, {0u});
+        const u32 magnitude = m_builder.emit_bitwise_and(
+            m_type_uint, m_builder.emit_bitcast(m_type_uint, x),
+            m_builder.emit_constant_int(m_type_uint, 0x7fffffffu));
+        const u32 infinite = m_builder.emit_integer_compare(
+            SpvOp::OpIEqual, m_type_bool, magnitude,
+            m_builder.emit_constant_int(m_type_uint, 0x7f800000u));
+        const u32 nan = m_builder.emit_constant_float(
+            m_type_float, std::bit_cast<float>(0x7fc00000u));
         m_builder.emit_store(
             m_position_output,
             m_builder.emit_composite_insert(
                 m_type_vec4,
-                m_builder.emit_select(m_type_float, active, biased, z),
-                position, {2u}));
+                m_builder.emit_select(m_type_float, infinite, nan, x),
+                raster_position, {0u}));
     }
     if (fixed_function_epilogue() &&
         m_result.stage == ShaderStage::Fragment && m_depth_output != 0) {

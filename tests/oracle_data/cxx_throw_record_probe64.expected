@@ -1,0 +1,60 @@
+# Windows 10.0.26200 (winoracle, Intel Core i9-12900KF).
+# First vectored exception record from the native _CxxThrowException export.
+ABI=64
+msvcrt.dll image code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+msvcrt.dll heap code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=01994000 object_matches=1 info_matches=1 base=null context=kernelbase
+msvcrt.dll null code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=null context=kernelbase
+msvcrt.dll no-info code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=null context=kernelbase
+msvcrt.dll no-object code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+msvcrt.dll bad-info code=c0000005 flags=00 args=2 addr=crt chain=0 access=0 fault=1 context=crt
+msvcrt.dll attr-1 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+msvcrt.dll attr-2 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+msvcrt.dll attr-4 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+msvcrt.dll attr-8 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=01994000 object_matches=1 info_matches=1 base=image context=kernelbase
+msvcrt.dll attr-10 code=c0000005 flags=00 args=2 addr=crt chain=0 access=0 fault=fffffffffffffff8 context=crt
+msvcrt.dll attr-20 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+msvcrt.dll attr-40 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+msvcrt.dll attr-80 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+msvcrt.dll winrt-no-object code=c0000005 flags=00 args=2 addr=crt chain=0 access=0 fault=0 context=crt
+msvcrt.dll winrt-empty-prefix code=c0000005 flags=00 args=2 addr=crt chain=0 access=0 fault=30 context=crt
+msvcrt.dll winrt-bad-prefix code=c0000005 flags=00 args=2 addr=crt chain=0 access=0 fault=31 context=crt
+msvcrt.dll winrt-empty-info code=c0000005 flags=00 args=2 addr=none chain=0 access=8 fault=0 context=none
+msvcrt.dll winrt-prepare code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=0 prepare=other,image-info replacement=6 base=image context=kernelbase
+ucrtbase.dll image code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+ucrtbase.dll heap code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=01994000 object_matches=1 info_matches=1 base=null context=kernelbase
+ucrtbase.dll null code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=null context=kernelbase
+ucrtbase.dll no-info code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=null context=kernelbase
+ucrtbase.dll no-object code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+ucrtbase.dll bad-info code=c0000005 flags=00 args=2 addr=crt chain=0 access=0 fault=1 context=crt
+ucrtbase.dll attr-1 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+ucrtbase.dll attr-2 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+ucrtbase.dll attr-4 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+ucrtbase.dll attr-8 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=01994000 object_matches=1 info_matches=1 base=image context=kernelbase
+ucrtbase.dll attr-10 code=c0000005 flags=00 args=2 addr=crt chain=0 access=0 fault=fffffffffffffff8 context=crt
+ucrtbase.dll attr-20 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+ucrtbase.dll attr-40 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+ucrtbase.dll attr-80 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+ucrtbase.dll winrt-no-object code=c0000005 flags=00 args=2 addr=crt chain=0 access=0 fault=0 context=crt
+ucrtbase.dll winrt-empty-prefix code=c0000005 flags=00 args=2 addr=crt chain=0 access=0 fault=30 context=crt
+ucrtbase.dll winrt-bad-prefix code=c0000005 flags=00 args=2 addr=crt chain=0 access=0 fault=31 context=crt
+ucrtbase.dll winrt-empty-info code=c0000005 flags=00 args=2 addr=none chain=0 access=8 fault=0 context=none
+ucrtbase.dll winrt-prepare code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=0 prepare=other,image-info replacement=6 base=image context=kernelbase
+vcruntime140.dll image code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+vcruntime140.dll heap code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=01994000 object_matches=1 info_matches=1 base=null context=kernelbase
+vcruntime140.dll null code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=null context=kernelbase
+vcruntime140.dll no-info code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=null context=kernelbase
+vcruntime140.dll no-object code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+vcruntime140.dll bad-info code=c0000005 flags=00 args=2 addr=crt chain=0 access=0 fault=1 context=crt
+vcruntime140.dll attr-1 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+vcruntime140.dll attr-2 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+vcruntime140.dll attr-4 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+vcruntime140.dll attr-8 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=01994000 object_matches=1 info_matches=1 base=image context=kernelbase
+vcruntime140.dll attr-10 code=c0000005 flags=00 args=2 addr=crt chain=0 access=0 fault=fffffffffffffff8 context=crt
+vcruntime140.dll attr-20 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+vcruntime140.dll attr-40 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+vcruntime140.dll attr-80 code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=1 base=image context=kernelbase
+vcruntime140.dll winrt-no-object code=c0000005 flags=00 args=2 addr=crt chain=0 access=0 fault=0 context=crt
+vcruntime140.dll winrt-empty-prefix code=c0000005 flags=00 args=2 addr=crt chain=0 access=0 fault=30 context=crt
+vcruntime140.dll winrt-bad-prefix code=c0000005 flags=00 args=2 addr=crt chain=0 access=0 fault=31 context=crt
+vcruntime140.dll winrt-empty-info code=c0000005 flags=00 args=2 addr=none chain=0 access=8 fault=0 context=none
+vcruntime140.dll winrt-prepare code=e06d7363 flags=81 args=4 addr=kernelbase chain=0 magic=19930520 object_matches=1 info_matches=0 prepare=other,image-info replacement=6 base=image context=kernelbase

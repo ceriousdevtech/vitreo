@@ -24,10 +24,9 @@
 #include <vitreo/types.hpp>
 
 #include "winapi/graphics/common/live_diag.hpp"
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline d3d11 {
 
 /// Logs one device capability query when its method returns.
 class CapsQueryLog {
@@ -79,4 +78,4 @@ private:
     const u32* m_chosen;
 };
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d11

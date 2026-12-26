@@ -1,0 +1,50 @@
+crash0 c000000d 0
+crash0 exit=0
+crash1 c000000d 0
+crash1 exit=0
+crash2 c000000d 0
+crash2 exit=0
+crash3 c000000d 0
+crash3 exit=0
+crash4 c000000d 0
+crash4 exit=0
+crash5 c000000d 0
+crash5 exit=0
+crash6 c000000d 0
+crash6 exit=0
+crash7 c0000008 0
+crash7 exit=0
+crash8 c0000008 0
+crash8 exit=0
+crash9 c0000008 0
+crash9 exit=0
+crash10 c0000008 0
+crash10 exit=0
+crash11 c0000008 0
+crash11 exit=0
+crash12 00000000 0
+crash12 exit=0
+crash13 c000000d 0
+crash13 exit=0
+crash14 c000000d 0
+crash14 exit=0
+crash15 c000000d 0
+crash15 exit=0
+crash16 c000000d 128
+crash16 exit=0
+crash17 c000000d 0
+crash17 exit=0
+crash18 c000000d 128
+crash18 exit=0
+crash19 c0000008 0
+crash19 exit=0
+crash20 c0000008 0
+crash20 exit=0
+crash21 c000000d 128
+crash21 exit=0
+crash22 c000000d 0
+crash22 exit=0
+crash23 exit=-1073741819
+crash24 exit=-1073741819
+crash25 exit=-1073741819
+crash26 exit=-1073741819

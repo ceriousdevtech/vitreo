@@ -113,7 +113,7 @@ struct Sm3Shader {
 /// Fold D3DRS_ALPHATESTENABLE into a translated pixel shader. Alpha test is
 /// a render state, not an opcode, so a `vs+ps` pair otherwise ignores it and
 /// leaves the discarded texels (foliage cards, fences, sprites) on screen.
-/// `cmp_func` is a D3DCMPFUNC; ALWAYS returns `msl` unchanged. The draw path
+/// `cmp_func` is a D3DCMPFUNC; always returns `msl` unchanged. The draw path
 /// appends `float4 alpha_test` (ref in `.x`) after the padded c/i/b file.
 [[nodiscard]] std::string apply_sm3_alpha_test(std::string msl, u32 cmp_func);
 
@@ -172,7 +172,7 @@ constexpr u32 SM3_MAX_SAMPLERS = 16;
 
 /// The largest float constant file a D3D9 shader can address. The generated
 /// MSL declares only `float_constant_count` of these, because a full 256-entry
-/// file is 4 KiB — the entire inline-constant budget of one draw.
+/// file is 4 KiB -- the entire inline-constant budget of one draw.
 constexpr u32 SM3_MAX_FLOAT_CONSTANT_REGISTERS = 256;
 /// D3D9 integer / boolean constant files (Set*ShaderConstantI/B).
 constexpr u32 SM3_MAX_INT_CONSTANT_REGISTERS = 16;

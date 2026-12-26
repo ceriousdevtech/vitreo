@@ -407,14 +407,14 @@ TEST_F(D3D11ExtendedSharingTest, PackedVideoStorageViewsAndPixelPairs) {
     // Learn DXGI_FORMAT: a YUY2 / Y210 / Y216 pixel pair is one texel of the
     // element view (R8G8B8A8 / R16G16B16A16), so the host texture is that
     // format at half the width; AYUV / Y410 / Y416 are one texel a pixel.
-    struct Storage { u32 format; u32 width; graphics::PixelFormat pixel; };
+    struct Storage { u32 format; u32 width; ::vitreo::graphics::PixelFormat pixel; };
     const Storage storages[] = {
-        {100, 16, graphics::PixelFormat::RGBA8Unorm},
-        {101, 16, graphics::PixelFormat::RGB10A2Unorm},
-        {102, 16, graphics::PixelFormat::RGBA16Unorm},
-        {107, 8, graphics::PixelFormat::RGBA8Unorm},
-        {108, 8, graphics::PixelFormat::RGBA16Unorm},
-        {109, 8, graphics::PixelFormat::RGBA16Unorm},
+        {100, 16, ::vitreo::graphics::PixelFormat::RGBA8Unorm},
+        {101, 16, ::vitreo::graphics::PixelFormat::RGB10A2Unorm},
+        {102, 16, ::vitreo::graphics::PixelFormat::RGBA16Unorm},
+        {107, 8, ::vitreo::graphics::PixelFormat::RGBA8Unorm},
+        {108, 8, ::vitreo::graphics::PixelFormat::RGBA16Unorm},
+        {109, 8, ::vitreo::graphics::PixelFormat::RGBA16Unorm},
     };
     for (const Storage& storage : storages) {
         SCOPED_TRACE(storage.format);

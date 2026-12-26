@@ -17,7 +17,7 @@
 /// Anything outside that grammar is **rejected**, not silently evaluated to an
 /// empty node set. An empty result is a legitimate XPath answer, so quietly
 /// returning one for an expression this code cannot parse would tell the caller
-/// "no matches" when the truth is "not understood" — the kind of lie that makes
+/// "no matches" when the truth is "not understood" -- the kind of lie that makes
 /// an installer skip work and report success.
 
 #pragma once
@@ -29,7 +29,7 @@
 
 #include "winapi/com/msxml/xml_dom.hpp"
 
-namespace vitreo::msxml {
+namespace vitreo::winapi::inline msxml {
 
 /// How selectNodes interprets names: the document's SelectionLanguage and the
 /// prefixes SelectionNamespaces declares.
@@ -75,4 +75,4 @@ struct XPathResult {
 [[nodiscard]] XPathResult select_nodes(const Node::Ptr& context,
                                        std::string_view expression);
 
-} // namespace vitreo::msxml
+} // namespace vitreo::winapi::msxml

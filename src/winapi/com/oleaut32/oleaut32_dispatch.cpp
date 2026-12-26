@@ -10,13 +10,14 @@
 /// tests/oracle_data/oleaut32_dispatch_constants.expected). Everything Learn
 /// does not state was measured on Windows with
 /// tools/oracle_probe/typeinfo_invoke_probe.c; the recorded behaviour is in
-/// tests/oracle_data/typeinfo_invoke_probe.{x86,x64}.expected and summarised
-/// in .docs/contracts/oleaut32.md.
+/// tests/oracle_data/typeinfo_invoke_probe.{x86,x64}.expected.
 
 #include "oleaut32.hpp"
+#include "vitreo/com_iids.hpp"
 #include "oleaut32_dispatch_constants.hpp"
 #include "winapi/com/oleaut32/oleaut32_internal.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/com/ole32/ole_helper_objects.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -25,7 +26,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline oleaut32 {
 
 using namespace oleaut32_dispatch;
 
@@ -53,10 +54,11 @@ void unimplemented_once(const char* what) {
     std::fprintf(stderr, "[vitreo] UNIMPLEMENTED %s\n", what);
 }
 
-/// The calling thread's error object (SetErrorInfo / GetErrorInfo). A guest
-/// thread runs on its own host thread, so a host thread_local is per guest
-/// thread exactly as the Windows error object is.
-thread_local GuestAddr t_error_info = 0;
+/// The calling thread's error object (SetErrorInfo / GetErrorInfo): the one
+/// slot ole32's exports use too (Windows forwards both DLLs' exports to
+/// combase; measured: ole32 SetErrorInfo -> oleaut32 GetErrorInfo returns
+/// the same object, ole_helpers_probe "set_ole"/"get_oa").
+GuestAddr& thread_error_slot() { return com_thread_error_info(); }
 
 /// Valid DispCallFunc return types (measured, both architectures):
 /// EMPTY..UINT except VOID-and-up markers; VT_ARRAY of them; VT_BYREF only
@@ -159,8 +161,8 @@ u32 OleAut32Manager::set_error_info(Marshaler& m) {
     if (reserved != 0) return E_INVALIDARG_HR;
     // Learn: the error object replaces the thread's current one; NULL clears.
     com_add_ref(m, info);
-    const GuestAddr old = t_error_info;
-    t_error_info = info;
+    const GuestAddr old = thread_error_slot();
+    thread_error_slot() = info;
     com_release(m, old);
     return S_OK;
 }
@@ -169,16 +171,56 @@ u32 OleAut32Manager::get_error_info(Marshaler& m) {
     // HRESULT GetErrorInfo(ULONG dwReserved, IErrorInfo** pperrinfo)
     const u32 reserved = static_cast<u32>(m.arg(0));
     const GuestAddr out = m.arg_ptr(1);
-    if (reserved != 0 || out == 0) return E_INVALIDARG_HR;
-    // Learn: the caller receives the thread's reference and the thread's
-    // error object is cleared; S_FALSE when there is none.
-    const GuestAddr info = t_error_info;
-    t_error_info = 0;
-    if (m.write_ptr(out, info).is_err()) {
-        t_error_info = info;
+    if (out == 0) return E_INVALIDARG_HR;
+    // Measured (ole_helpers_probe "get_ole_reserved"): a nonzero dwReserved
+    // writes NULL and fails.
+    if (reserved != 0) {
+        (void)m.write_ptr(out, 0);
         return E_INVALIDARG_HR;
     }
+    // Learn: the caller receives the thread's reference and the thread's
+    // error object is cleared; S_FALSE when there is none.
+    const GuestAddr info = thread_error_slot();
+    if (m.write_ptr(out, info).is_err()) return E_INVALIDARG_HR;
+    thread_error_slot() = 0;
     return info != 0 ? S_OK : S_FALSE_HR;
+}
+
+u32 OleAut32Manager::create_error_info(Marshaler& m) {
+    // One implementation for both DLLs: measured, oleaut32's and ole32's
+    // CreateErrorInfo hand out objects with the same vtable.
+    const GuestAddr out = m.arg_ptr(0);
+    if (out == 0) return E_INVALIDARG_HR;
+    if (m_thunks == nullptr || !m_guest_call) {
+        (void)m.write_ptr(out, 0);
+        return E_OUTOFMEMORY_HR;
+    }
+    auto fn = m_thunks->get_thunk_address("ole32.dll", "CreateErrorInfo");
+    if (fn.is_err()) {
+        (void)m.write_ptr(out, 0);
+        return E_OUTOFMEMORY_HR;
+    }
+    const u64 args[1] = {out};
+    return static_cast<u32>(m_guest_call(fn.value(), args, 1, m.cpu_is_64bit()));
+}
+
+u32 OleAut32Manager::disp_get_ids_of_names(Marshaler& m) {
+    // HRESULT DispGetIDsOfNames(ITypeInfo* ptinfo, LPOLESTR* rgszNames,
+    //                           UINT cNames, DISPID* rgdispid)
+    // Learn: names map through the interface's type information; measured
+    // (ole_helpers_probe "dispgetids"): the arguments go unchanged to
+    // ITypeInfo::GetIDsOfNames (cNames 0 included), whose HRESULT is
+    // returned, and no reference is taken. Windows dereferences a NULL
+    // ptinfo; Vitreo returns Learn's E_INVALIDARG instead of faulting.
+    const GuestAddr ptinfo = m.arg_ptr(0);
+    if (ptinfo == 0 || !m_guest_call) return E_INVALIDARG_HR;
+    const u32 ps = oleaut_ptr_size(m.cpu_is_64bit());
+    const GuestAddr vtbl = static_cast<GuestAddr>(m.read_ptr(ptinfo).value_or(0));
+    // ITypeInfo::GetIDsOfNames is vtable slot 10 (oaidl.h).
+    const GuestAddr fn = vtbl == 0 ? 0 : static_cast<GuestAddr>(m.read_ptr(vtbl + 10u * ps).value_or(0));
+    if (fn == 0) return E_INVALIDARG_HR;
+    const u64 args[4] = {ptinfo, m.arg_ptr(1), m.arg32(2), m.arg_ptr(3)};
+    return static_cast<u32>(m_guest_call(fn, args, 4, m.cpu_is_64bit()));
 }
 
 void OleAut32Manager::fill_excepinfo(Marshaler& m, GuestAddr excepinfo, u32 hr) {
@@ -195,8 +237,8 @@ void OleAut32Manager::fill_excepinfo(Marshaler& m, GuestAddr excepinfo, u32 hr) 
     if (m.memory().write_bytes(excepinfo, zeros.data(), zeros.size()).is_err()) return;
     (void)m.write_u32(excepinfo + layout.scode, hr);
 
-    const GuestAddr info = t_error_info;
-    t_error_info = 0;
+    const GuestAddr info = thread_error_slot();
+    thread_error_slot() = 0;
     if (info == 0 || !m_guest_call) return;
     const u32 ps = oleaut_ptr_size(is64);
     const GuestAddr vtbl = static_cast<GuestAddr>(m.read_ptr(info).value_or(0));
@@ -435,12 +477,8 @@ struct ParamPlan {
     GuestAddr original{0};   ///< The caller's pointer before the call (released after).
 };
 
-constexpr std::array<u8, 16> kIidIUnknown{
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46};
-constexpr std::array<u8, 16> kIidIDispatch{
-    0x00, 0x04, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46};
+constexpr std::array<u8, 16> kIidIUnknown = guid_to_le_bytes(kIID_IUnknown);
+constexpr std::array<u8, 16> kIidIDispatch = guid_to_le_bytes(kIID_IDispatch);
 
 /// Trace text for one VARIANT: its VT and, for BSTR (direct or by
 /// reference), up to 96 characters of the string; "NULL" for a null BSTR.
@@ -464,95 +502,112 @@ std::string describe_variant(Marshaler& m, GuestAddr var) {
     return out + "\"";
 }
 
-} // namespace
+/// The DISPPARAMS fields Invoke reads.
+struct DispArgs {
+    GuestAddr rgvarg{0};
+    GuestAddr named{0};
+    u32 c_args{0};
+    u32 c_named{0};
+};
 
-u32 OleAut32Manager::invoke_member(Marshaler& m, const LoadedTypeInfo& state,
-                                   GuestAddr instance, i32 memid, u32 flags,
-                                   GuestAddr params, GuestAddr result,
-                                   GuestAddr excepinfo, GuestAddr argerr) {
-    const bool is64 = m.cpu_is_64bit();
-    const u32 ps = oleaut_ptr_size(is64);
-    const u32 vsz = oleaut_variant_size(is64);
-    if (state.parent == nullptr) return E_INVALIDARG_HR;
-    const LoadedTypeLib& lib = *state.parent;
-
-    // Argument validation (measured `edge`, `M0.flags0`, `Opt.named.*`).
-    if (instance == 0 || params == 0) return E_INVALIDARG_HR;
+/// Argument validation and the DISPPARAMS read (measured `edge`,
+/// `M0.flags0`, `Opt.named.*`). false: Invoke returns E_INVALIDARG.
+[[gnu::always_inline]] inline bool read_dispparams(Marshaler& m, u32 ps, GuestAddr instance,
+                                                   GuestAddr params, u32 flags,
+                                                   DispArgs& out) {
+    if (instance == 0 || params == 0) return false;
     if ((flags & (DISPATCH_METHOD | DISPATCH_PROPERTYGET | DISPATCH_PROPERTYPUT |
                   DISPATCH_PROPERTYPUTREF)) == 0) {
-        return E_INVALIDARG_HR;
+        return false;
     }
-    const GuestAddr rgvarg = static_cast<GuestAddr>(m.read_ptr(params).value_or(0));
-    const GuestAddr named = static_cast<GuestAddr>(m.read_ptr(params + ps).value_or(0));
-    const u32 c_args = m.read_u32(params + 2 * ps).value_or(0);
-    const u32 c_named = m.read_u32(params + 2 * ps + 4).value_or(0);
-    if (c_named > c_args || (c_named != 0 && named == 0) || (c_args != 0 && rgvarg == 0)) {
-        return E_INVALIDARG_HR;
+    out.rgvarg = static_cast<GuestAddr>(m.read_ptr(params).value_or(0));
+    out.named = static_cast<GuestAddr>(m.read_ptr(params + ps).value_or(0));
+    out.c_args = m.read_u32(params + 2 * ps).value_or(0);
+    out.c_named = m.read_u32(params + 2 * ps + 4).value_or(0);
+    if (out.c_named > out.c_args || (out.c_named != 0 && out.named == 0) ||
+        (out.c_args != 0 && out.rgvarg == 0)) {
+        return false;
     }
+    return true;
+}
 
-    // Member lookup: this type, then its base interfaces (Learn: "recurses
-    // on the base type description"). The first function with the memid
-    // whose INVOKEKIND is among wFlags wins, in type-information order.
-    const FuncSummary* fn = nullptr;
-    const TypeInfoSummary* owner = nullptr;
-    {
-        std::vector<bool> visited(lib.typeinfos.size(), false);
-        u32 index = state.index;
-        while (fn == nullptr && index < lib.typeinfos.size() && !visited[index]) {
-            visited[index] = true;
-            const TypeInfoSummary& info = lib.typeinfos[index];
-            for (const FuncSummary& f : info.funcs) {
-                if (f.memid == memid && (f.invkind & flags) != 0) {
-                    fn = &f;
-                    owner = &info;
-                    break;
-                }
+/// Member lookup: this type, then its base interfaces (Learn: "recurses
+/// on the base type description"). The first function with the memid
+/// whose INVOKEKIND is among wFlags wins, in type-information order.
+[[gnu::always_inline]] inline void find_member(const std::vector<TypeInfoSummary>& typeinfos,
+                                               u32 start, i32 memid, u32 flags,
+                                               const FuncSummary*& fn,
+                                               const TypeInfoSummary*& owner) {
+    std::vector<bool> visited(typeinfos.size(), false);
+    u32 index = start;
+    while (fn == nullptr && index < typeinfos.size() && !visited[index]) {
+        visited[index] = true;
+        const TypeInfoSummary& info = typeinfos[index];
+        for (const FuncSummary& f : info.funcs) {
+            if (f.memid == memid && (f.invkind & flags) != 0) {
+                fn = &f;
+                owner = &info;
+                break;
             }
-            if (fn != nullptr || info.impl_hrefs.empty()) break;
-            const u32 href = info.impl_hrefs[0];
-            u32 next = static_cast<u32>(lib.typeinfos.size());
-            for (u32 k = 0; k < lib.typeinfos.size(); ++k) {
-                if (lib.typeinfos[k].reference == href) { next = k; break; }
-            }
-            index = next;   // imported bases (IDispatch) end the walk
         }
+        if (fn != nullptr || info.impl_hrefs.empty()) break;
+        const u32 href = info.impl_hrefs[0];
+        u32 next = static_cast<u32>(typeinfos.size());
+        for (u32 k = 0; k < typeinfos.size(); ++k) {
+            if (typeinfos[k].reference == href) { next = k; break; }
+        }
+        index = next;   // imported bases (IDispatch) end the walk
     }
-    if (fn == nullptr) return DISP_E_MEMBERNOTFOUND;
+}
 
-    if (fn->funckind != FUNC_PUREVIRTUAL && fn->funckind != FUNC_VIRTUAL) {
-        unimplemented_once("oleaut32!ITypeInfo::Invoke: FUNC_NONVIRTUAL / FUNC_STATIC / "
-                           "FUNC_DISPATCH member");
-        return E_NOTIMPL_HR;
-    }
-    if (fn->param_descriptions.size() != fn->c_params ||
-        fn->param_shapes.size() != fn->c_params ||
-        fn->param_flags.size() != fn->c_params || fn->result_description.tags.empty()) {
-        return E_NOTIMPL_HR;
-    }
+/// How the caller's arguments map onto the member's parameters.
+struct ArgMap {
+    std::vector<u32> visible;     ///< Dispatch-visible parameter indices.
+    i32 retval_index{-1};
+    u32 c_visible{0};
+    bool is_put{false};
+    std::vector<i32> named_ids;
+    bool collection{false};
+    std::vector<i32> slot;        ///< rgvarg index per visible parameter.
+};
 
-    // Visible (dispatch) parameters exclude [lcid] and [retval].
-    std::vector<u32> visible;
-    i32 retval_index = -1;
-    for (u32 i = 0; i < fn->c_params; ++i) {
-        const u16 pf = fn->param_flags[i];
-        if (pf & PARAMFLAG_FRETVAL) { retval_index = static_cast<i32>(i); continue; }
+/// Visible (dispatch) parameters exclude [lcid] and [retval]; read the
+/// named DISPIDs.
+[[gnu::always_inline]] inline void classify_params(Marshaler& m, const FuncSummary& fn,
+                                                   const DispArgs& args, ArgMap& map) {
+    for (u32 i = 0; i < fn.c_params; ++i) {
+        const u16 pf = fn.param_flags[i];
+        if (pf & PARAMFLAG_FRETVAL) { map.retval_index = static_cast<i32>(i); continue; }
         if (pf & PARAMFLAG_FLCID) continue;
-        visible.push_back(i);
+        map.visible.push_back(i);
     }
-    const u32 c_visible = static_cast<u32>(visible.size());
-    const bool is_put = (fn->invkind & (INVOKE_PROPERTYPUT | INVOKE_PROPERTYPUTREF)) != 0;
+    map.c_visible = static_cast<u32>(map.visible.size());
+    map.is_put = (fn.invkind & (INVOKE_PROPERTYPUT | INVOKE_PROPERTYPUTREF)) != 0;
 
-    std::vector<i32> named_ids(c_named);
-    for (u32 j = 0; j < c_named; ++j) {
-        named_ids[j] = static_cast<i32>(m.read_u32(named + 4 * j).value_or(0));
+    map.named_ids.resize(args.c_named);
+    for (u32 j = 0; j < args.c_named; ++j) {
+        map.named_ids[j] = static_cast<i32>(m.read_u32(args.named + 4 * j).value_or(0));
     }
+}
+
+/// Collection detection, the count and property-put checks, and the map of
+/// rgvarg onto the visible parameters. S_OK: proceed; otherwise Invoke
+/// returns that status.
+[[gnu::always_inline]] inline u32 map_arguments(const FuncSummary& fn, u32 flags,
+                                                const DispArgs& args, ArgMap& map) {
+    const u32 c_args = args.c_args;
+    const u32 c_named = args.c_named;
+    const u32 c_visible = map.c_visible;
+    const bool is_put = map.is_put;
+    const std::vector<i32>& named_ids = map.named_ids;
 
     // Collection access (measured `Prop.get.extra`, `Obj.get.index*`,
     // `M0.extra.withget`, `Prop.put.withget`): a property get of a member
     // that takes no arguments, given arguments, calls the member and applies
     // the arguments to the DISPID_VALUE of the IDispatch it returns.
-    const bool collection = (flags & DISPATCH_PROPERTYGET) != 0 && c_visible == 0 && c_args > 0;
-    if (collection && retval_index < 0) return DISP_E_NOTACOLLECTION;
+    map.collection = (flags & DISPATCH_PROPERTYGET) != 0 && c_visible == 0 && c_args > 0;
+    const bool collection = map.collection;
+    if (collection && map.retval_index < 0) return DISP_E_NOTACOLLECTION;
 
     if (!collection) {
         // Property put: the new value must be the DISPID_PROPERTYPUT named
@@ -566,7 +621,8 @@ u32 OleAut32Manager::invoke_member(Marshaler& m, const LoadedTypeInfo& state,
     }
 
     // Map rgvarg onto the visible parameters.
-    std::vector<i32> slot(c_visible, -1);
+    map.slot.assign(c_visible, -1);
+    std::vector<i32>& slot = map.slot;
     bool named_error = false;
     if (!collection) {
         const u32 positional = c_args - c_named;
@@ -585,13 +641,517 @@ u32 OleAut32Manager::invoke_member(Marshaler& m, const LoadedTypeInfo& state,
         // A required parameter left without an argument is a count error
         // before any named-argument error (measured `Named.*`, `Opt.named.*`).
         for (u32 k = 0; k < c_visible; ++k) {
-            const u16 pf = fn->param_flags[visible[k]];
+            const u16 pf = fn.param_flags[map.visible[k]];
             if (slot[k] == -1 && (pf & (PARAMFLAG_FOPT | PARAMFLAG_FHASDEFAULT)) == 0) {
                 return DISP_E_BADPARAMCOUNT;
             }
         }
         if (named_error) return DISP_E_PARAMNOTFOUND;
     }
+    return S_OK;
+}
+
+/// Everything the per-parameter preparation reads or fills. `query` is
+/// IUnknown::QueryInterface through the guest vtable (p, iid) -> pointer.
+template <class Query>
+struct ParamContext {
+    OleAut32Manager& self;
+    Marshaler& m;
+    const FuncSummary& fn;
+    const ArgMap& map;
+    std::vector<ParamPlan>& plan;
+    Query& query;
+    GuestAddr rgvarg;
+    GuestAddr block;          ///< One temporary VARIANT per parameter.
+    GuestAddr retval_store;
+    GuestAddr argerr;
+    u32 lcid;                 ///< LCID of the type information.
+    u32 ps;
+    u32 vsz;
+
+    void release_plan() const {
+        for (const ParamPlan& p : plan) {
+            if (p.owned != 0) (void)self.variant_clear_at(m, p.owned);
+        }
+    }
+    u32 fail_arg(u32 hr, i32 index) const {
+        release_plan();
+        if (argerr != 0 && index >= 0) (void)m.write_u32(argerr, static_cast<u32>(index));
+        return hr;
+    }
+};
+
+/// One parameter's argument as prepare_param resolved it.
+struct ParamArg {
+    u32 i{0};
+    GuestAddr temp{0};
+    u16 pf{0};
+    const ParamShape* shape{nullptr};
+    bool is_ptr{false};
+    u16 base{0};
+    bool is_iface{false};
+    i32 s{-1};
+    GuestAddr arg{0};
+    u16 avt{0};
+    bool supplied_missing{false};
+};
+
+/// prepare_param's "go on with the next parameter". Every status a
+/// preparation step returns otherwise is a failure, never S_OK.
+constexpr u32 kNextParam = S_OK;
+
+void set_vt(Marshaler& m, GuestAddr var, u16 vt) { (void)m.write_u16(var, vt); }
+
+/// No argument, or a supplied "missing" one for a non-VARIANT parameter:
+/// the [defaultvalue], or VT_ERROR / DISP_E_PARAMNOTFOUND for [optional]
+/// VARIANT.
+template <class Query>
+[[gnu::always_inline]] inline u32 prepare_missing_param(const ParamContext<Query>& c,
+                                                        const ParamArg& a) {
+    Marshaler& m = c.m;
+    const u32 i = a.i;
+    const GuestAddr temp = a.temp;
+    const u16 pf = a.pf;
+    const bool is_ptr = a.is_ptr;
+    const u16 base = a.base;
+    if (pf & PARAMFLAG_FHASDEFAULT) {
+        if (i >= c.fn.param_defaults.size() || !c.fn.param_defaults[i]) {
+            unimplemented_once("oleaut32!ITypeInfo::Invoke: default value "
+                               "encoding not decoded");
+            c.release_plan();
+            return E_NOTIMPL_HR;
+        }
+        const ParamDefault& def = *c.fn.param_defaults[i];
+        const GuestAddr value = temp;
+        set_vt(m, temp, def.vt);
+        if (def.vt == VT_BSTR) {
+            std::vector<Byte> utf16;
+            for (unsigned char ch : def.text) { utf16.push_back(ch); utf16.push_back(0); }
+            (void)m.write_ptr(temp + 8, c.self.allocate_bstr_bytes(m, utf16));
+        } else {
+            (void)m.write_u64(temp + 8, def.bits);
+        }
+        if (is_ptr) {
+            unimplemented_once("oleaut32!ITypeInfo::Invoke: default value for a "
+                               "pointer parameter");
+            (void)c.self.variant_clear_at(m, temp);
+            c.release_plan();
+            return E_NOTIMPL_HR;
+        }
+        if (base != VT_VARIANT && def.vt != base) {
+            const GuestAddr converted = c.retval_store;   // scratch, unused yet
+            if (failed(c.self.variant_change_type_ex(m, converted, temp, 0, base))) {
+                (void)c.self.variant_clear_at(m, temp);
+                c.release_plan();
+                return DISP_E_TYPEMISMATCH;
+            }
+            (void)c.self.variant_clear_at(m, temp);
+            std::vector<Byte> bytes(c.vsz);
+            (void)m.memory().read_bytes(converted, bytes.data(), c.vsz);
+            (void)m.memory().write_bytes(temp, bytes.data(), c.vsz);
+            std::vector<Byte> zeros(c.vsz, 0);
+            (void)m.memory().write_bytes(converted, zeros.data(), c.vsz);
+        }
+        c.plan[i] = {base == VT_VARIANT ? VT_VARIANT : base, value, temp};
+        return kNextParam;
+    }
+    if (a.supplied_missing) return c.fail_arg(DISP_E_PARAMNOTOPTIONAL, a.s);
+    if (base == VT_VARIANT) {
+        // Omitted [optional] VARIANT: VT_ERROR / DISP_E_PARAMNOTFOUND.
+        set_vt(m, temp, VT_ERROR);
+        (void)m.write_u32(temp + 8, DISP_E_PARAMNOTFOUND);
+        if (is_ptr) {
+            unimplemented_once("oleaut32!ITypeInfo::Invoke: omitted optional VARIANT* "
+                               "parameter");
+            c.release_plan();
+            return E_NOTIMPL_HR;
+        }
+        c.plan[i] = {VT_VARIANT, temp, 0};
+        return kNextParam;
+    }
+    unimplemented_once("oleaut32!ITypeInfo::Invoke: omitted [optional] parameter "
+                       "that is neither VARIANT nor [defaultvalue]");
+    c.release_plan();
+    return E_NOTIMPL_HR;
+}
+
+/// A by-value parameter given an argument.
+template <class Query>
+[[gnu::always_inline]] inline u32 prepare_value_param(const ParamContext<Query>& c,
+                                                      const ParamArg& a) {
+    Marshaler& m = c.m;
+    const u32 i = a.i;
+    const GuestAddr temp = a.temp;
+    const u16 base = a.base;
+    const i32 s = a.s;
+    const GuestAddr arg = a.arg;
+    const u16 avt = a.avt;
+    const u32 vsz = c.vsz;
+    if (base == VT_VARIANT) {
+        // [in] VARIANT by value: the argument as given (measured
+        // `Var.*`: VT_BYREF forms pass through, the callee's copy is
+        // not seen by the caller).
+        std::vector<Byte> bytes(vsz);
+        (void)m.memory().read_bytes(arg, bytes.data(), vsz);
+        (void)m.memory().write_bytes(temp, bytes.data(), vsz);
+        c.plan[i] = {VT_VARIANT, temp, 0};
+        return kNextParam;
+    }
+    if (a.is_iface) {
+        // Interface by value (measured `In*` rows): coerce to the
+        // VT (VT_UNKNOWN -> VT_DISPATCH asks for IDispatch; its
+        // failure is returned), then QueryInterface for the declared
+        // IID; refusal is DISP_E_TYPEMISMATCH. The queried reference
+        // is released after the call.
+        GuestAddr p = 0;
+        bool owned = false;
+        if (avt == base) {
+            p = static_cast<GuestAddr>(m.read_ptr(arg + 8).value_or(0));
+        } else if (avt == static_cast<u16>(VT_BYREF | base)) {
+            const GuestAddr ptr = static_cast<GuestAddr>(m.read_ptr(arg + 8).value_or(0));
+            if (ptr == 0) return c.fail_arg(DISP_E_TYPEMISMATCH, s);
+            p = static_cast<GuestAddr>(m.read_ptr(ptr).value_or(0));
+        } else {
+            const u32 hr = c.self.variant_change_type_ex(m, temp, arg, 0, base);
+            if (failed(hr)) return c.fail_arg(hr, s);
+            p = static_cast<GuestAddr>(m.read_ptr(temp + 8).value_or(0));
+            owned = true;
+        }
+        if (a.shape->has_iid && p != 0) {
+            const GuestAddr q = c.query(p, a.shape->iid);
+            if (owned) c.self.com_release(m, p);
+            if (q == 0) {
+                set_vt(m, temp, VT_EMPTY);
+                return c.fail_arg(DISP_E_TYPEMISMATCH, s);
+            }
+            p = q;
+            owned = true;
+        }
+        set_vt(m, temp, base);
+        (void)m.write_ptr(temp + 8, p);
+        c.plan[i] = {base, temp, owned ? temp : 0};
+        return kNextParam;
+    }
+    if (avt == base) {
+        c.plan[i] = {base, arg, 0};
+        return kNextParam;
+    }
+    if (avt == static_cast<u16>(VT_BYREF | base)) {
+        const GuestAddr ptr = static_cast<GuestAddr>(m.read_ptr(arg + 8).value_or(0));
+        if (ptr == 0) return c.fail_arg(DISP_E_TYPEMISMATCH, s);
+        set_vt(m, temp, base);
+        const u32 width = payload_width(base, c.ps);
+        std::vector<Byte> bytes(width);
+        (void)m.memory().read_bytes(ptr, bytes.data(), width);
+        (void)m.memory().write_bytes(temp + 8, bytes.data(), width);
+        c.plan[i] = {base, temp, 0};
+        return kNextParam;
+    }
+    if (base & VT_ARRAY) {
+        // SAFEARRAY(T) takes exactly VT_ARRAY|T (measured `Arr.*`, `InSA*`).
+        return c.fail_arg(DISP_E_TYPEMISMATCH, s);
+    }
+    const u32 hr = c.self.variant_change_type_ex(m, temp, arg, 0, base);
+    if (failed(hr)) return c.fail_arg(hr, s);
+    c.plan[i] = {base, temp, temp};
+    return kNextParam;
+}
+
+/// Interface pointer parameter IFoo** given an argument.
+template <class Query>
+[[gnu::always_inline]] inline u32 prepare_iface_pointer_param(const ParamContext<Query>& c,
+                                                              const ParamArg& a) {
+    Marshaler& m = c.m;
+    const u32 i = a.i;
+    const GuestAddr temp = a.temp;
+    const u16 pf = a.pf;
+    const ParamShape& shape = *a.shape;
+    const u16 base = a.base;
+    const i32 s = a.s;
+    const GuestAddr arg = a.arg;
+    const u16 avt = a.avt;
+    const u16 byref = static_cast<u16>(VT_BYREF | base);
+    // IFoo** [in,out] / [out] (measured `InOutDual.*`, `OutDual.*`,
+    // `InOutUnk.*`): VT_BYREF|VT_DISPATCH and VT_BYREF|VT_UNKNOWN
+    // are both accepted; the current pointer is queried for the
+    // declared IID (refusal: DISP_E_TYPEMISMATCH) and the member
+    // works on that reference. Afterwards the caller's old pointer
+    // is released and the member's result stored in its slot,
+    // converted to the slot's VT by QueryInterface when it differs.
+    const u16 other = static_cast<u16>(VT_BYREF | (base == VT_DISPATCH ? VT_UNKNOWN : VT_DISPATCH));
+    if (avt == byref || avt == other) {
+        const GuestAddr slot_ptr = static_cast<GuestAddr>(m.read_ptr(arg + 8).value_or(0));
+        if (slot_ptr == 0) return c.fail_arg(DISP_E_TYPEMISMATCH, s);
+        const GuestAddr cur = static_cast<GuestAddr>(m.read_ptr(slot_ptr).value_or(0));
+        GuestAddr q = 0;
+        if (cur != 0) {
+            if (shape.has_iid) q = c.query(cur, shape.iid);
+            else if (avt != byref) q = c.query(
+                cur, base == VT_DISPATCH ? kIidIDispatch : kIidIUnknown);
+            else { c.self.com_add_ref(m, cur); q = cur; }
+            if (q == 0) return c.fail_arg(DISP_E_TYPEMISMATCH, s);
+        }
+        set_vt(m, temp, base);
+        (void)m.write_ptr(temp + 8, q);
+        c.plan[i] = {byref, 0, temp, slot_ptr, static_cast<u16>(avt & ~VT_BYREF), cur};
+        return kNextParam;
+    }
+    if (avt & VT_BYREF) return c.fail_arg(DISP_E_TYPEMISMATCH, s);
+    GuestAddr p = 0;
+    if (pf & PARAMFLAG_FIN) {
+        if (avt == base) {
+            p = static_cast<GuestAddr>(m.read_ptr(arg + 8).value_or(0));
+            if (p != 0 && !shape.has_iid) c.self.com_add_ref(m, p);
+        } else {
+            const u32 hr = c.self.variant_change_type_ex(m, temp, arg, 0, base);
+            if (failed(hr)) return c.fail_arg(hr, s);
+            p = static_cast<GuestAddr>(m.read_ptr(temp + 8).value_or(0));
+            if (shape.has_iid && p != 0) {
+                const GuestAddr q = c.query(p, shape.iid);
+                c.self.com_release(m, p);
+                if (q == 0) { set_vt(m, temp, VT_EMPTY); return c.fail_arg(DISP_E_TYPEMISMATCH, s); }
+                p = q;
+            }
+            set_vt(m, temp, base);
+            (void)m.write_ptr(temp + 8, p);
+            c.plan[i] = {byref, 0, temp};
+            return kNextParam;
+        }
+        if (shape.has_iid && p != 0) {
+            p = c.query(p, shape.iid);
+            if (p == 0) return c.fail_arg(DISP_E_TYPEMISMATCH, s);
+        }
+    }
+    set_vt(m, temp, base);
+    (void)m.write_ptr(temp + 8, p);
+    c.plan[i] = {byref, 0, temp};
+    return kNextParam;
+}
+
+/// Non-interface pointer parameter T* given an argument.
+template <class Query>
+[[gnu::always_inline]] inline u32 prepare_pointer_param(const ParamContext<Query>& c,
+                                                        const ParamArg& a) {
+    Marshaler& m = c.m;
+    const u32 i = a.i;
+    const GuestAddr temp = a.temp;
+    const u16 pf = a.pf;
+    const u16 base = a.base;
+    const i32 s = a.s;
+    const GuestAddr arg = a.arg;
+    const u16 avt = a.avt;
+    const u16 byref = static_cast<u16>(VT_BYREF | base);
+    if (avt == byref) {
+        const GuestAddr ptr = static_cast<GuestAddr>(m.read_ptr(arg + 8).value_or(0));
+        if ((pf & PARAMFLAG_FOUT) && !(pf & PARAMFLAG_FIN) && ptr != 0) {
+            // [out]: the previous value is released before the call.
+            if (base == VT_BSTR) {
+                c.self.sys_free_string(m, static_cast<GuestAddr>(m.read_ptr(ptr).value_or(0)));
+                (void)m.write_ptr(ptr, 0);
+            } else if (base == VT_VARIANT) {
+                (void)c.self.variant_clear_at(m, ptr);
+            }
+        }
+        c.plan[i] = {byref, arg, 0};
+        return kNextParam;
+    }
+    if (base == VT_VARIANT) {
+        if (avt & VT_BYREF) {
+            // Another by-reference VARIANT: the argument VARIANT itself.
+            set_vt(m, temp, byref);
+            (void)m.write_ptr(temp + 8, arg);
+            c.plan[i] = {byref, temp, 0};
+            return kNextParam;
+        }
+        // By value: a copy the member may change or clear.
+        GuestAddr copy = temp;
+        if (failed(c.self.variant_copy_at(m, copy, arg))) return c.fail_arg(E_OUTOFMEMORY_HR, s);
+        // The engine needs a VT_BYREF|VT_VARIANT VARIANT pointing at the
+        // copy; it lives in the next free temporary slot of this plan.
+        c.plan[i] = {byref, 0, copy};
+        return kNextParam;
+    }
+    if (avt & VT_BYREF) return c.fail_arg(DISP_E_TYPEMISMATCH, s);
+    if (pf & PARAMFLAG_FIN) {
+        const u32 hr = avt == base ? c.self.variant_copy_at(m, temp, arg)
+                                   : c.self.variant_change_type_ex(m, temp, arg, 0, base);
+        if (failed(hr)) return c.fail_arg(hr, s);
+    } else {
+        set_vt(m, temp, base);
+    }
+    c.plan[i] = {byref, 0, temp};
+    return kNextParam;
+}
+
+/// Plan parameter `i`: its temporary, the VARIANT the engine reads, and
+/// what to release afterwards. kNextParam, or the status Invoke returns.
+template <class Query>
+[[gnu::always_inline]] inline u32 prepare_param(const ParamContext<Query>& c, u32 i) {
+    Marshaler& m = c.m;
+    const FuncSummary& fn = c.fn;
+    ParamArg a;
+    a.i = i;
+    a.temp = c.block + static_cast<u64>(i) * c.vsz;
+    const GuestAddr temp = a.temp;
+    a.pf = fn.param_flags[i];
+    const u16 pf = a.pf;
+    // Automation shape from the type library: user-defined interface
+    // pointers are VT_DISPATCH/VT_UNKNOWN with the declared IID, enums
+    // VT_I4, aliases expanded (typelib.cpp shape_of; `ty` rows).
+    const ParamShape& shape = fn.param_shapes[i];
+    a.shape = &shape;
+    a.is_ptr = shape.depth == 1;
+    const bool is_ptr = a.is_ptr;
+    a.base = shape.vt;
+    const u16 base = a.base;
+    a.is_iface = base == VT_DISPATCH || base == VT_UNKNOWN;
+    if (!shape.valid || shape.depth > 1 ||
+        (payload_width(base, c.ps) == 0 && base != VT_VARIANT) ||
+        (static_cast<i32>(i) == c.map.retval_index && !is_ptr)) {
+        unimplemented_once("oleaut32!ITypeInfo::Invoke: parameter type (record, union, "
+                           "unresolvable imported type, or more than one pointer level)");
+        c.release_plan();
+        return E_NOTIMPL_HR;
+    }
+
+    if (pf & PARAMFLAG_FLCID) {
+        // Learn: [lcid] receives the LCID of the type information.
+        set_vt(m, temp, VT_I4);
+        (void)m.write_u32(temp + 8, c.lcid);
+        c.plan[i] = {VT_I4, temp, 0};
+        return kNextParam;
+    }
+    if (static_cast<i32>(i) == c.map.retval_index) {
+        // [out, retval] T*: storage the member fills; VARIANT* gets the
+        // VARIANT itself.
+        const GuestAddr payload = base == VT_VARIANT ? c.retval_store : c.retval_store + 8;
+        set_vt(m, temp, static_cast<u16>(VT_BYREF | base));
+        (void)m.write_ptr(temp + 8, payload);
+        c.plan[i] = {static_cast<u16>(VT_BYREF | base), temp, 0};
+        return kNextParam;
+    }
+
+    const std::vector<u32>& visible = c.map.visible;
+    const u32 k = static_cast<u32>(std::find(visible.begin(), visible.end(), i) -
+                                   visible.begin());
+    a.s = c.map.collection ? -1 : c.map.slot[k];
+    const i32 s = a.s;
+    a.arg = s >= 0 ? c.rgvarg + static_cast<u64>(s) * c.vsz : 0;
+    a.avt = a.arg != 0 ? m.read_u16(a.arg).value_or(0) : 0;
+    if (!is_ptr && base != VT_VARIANT && a.avt == (VT_BYREF | VT_VARIANT)) {
+        // A by-value parameter reads through VT_BYREF|VT_VARIANT
+        // (measured `Ints.byrefvariant`, `InDual.byrefvariant`).
+        const GuestAddr inner = static_cast<GuestAddr>(m.read_ptr(a.arg + 8).value_or(0));
+        if (inner == 0) return c.fail_arg(DISP_E_TYPEMISMATCH, s);
+        a.arg = inner;
+        a.avt = m.read_u16(a.arg).value_or(0);
+    }
+    a.supplied_missing = a.arg != 0 && a.avt == VT_ERROR &&
+        m.read_u32(a.arg + 8).value_or(0) == DISP_E_PARAMNOTFOUND;
+
+    if (a.arg == 0 || (a.supplied_missing && base != VT_VARIANT)) {
+        return prepare_missing_param(c, a);
+    }
+    if (!is_ptr) return prepare_value_param(c, a);
+    // Pointer parameter T* (measured `OutLong.*`, `VarPtr.*`, `OutBstr*`).
+    if (a.is_iface) return prepare_iface_pointer_param(c, a);
+    return prepare_pointer_param(c, a);
+}
+
+/// Pointer temporaries: the engine reads a VT_BYREF VARIANT whose payload
+/// points at the temporary's payload (or the temporary VARIANT itself).
+[[gnu::always_inline]] inline void bind_pointer_temporaries(Marshaler& m,
+                                                            std::vector<ParamPlan>& plan,
+                                                            GuestAddr refs, u32 c_params,
+                                                            u32 vsz) {
+    for (u32 i = 0; i < c_params; ++i) {
+        ParamPlan& p = plan[i];
+        if (p.var != 0) continue;
+        const GuestAddr ref = refs + static_cast<u64>(i) * vsz;
+        (void)m.write_u16(ref, p.call_vt);
+        const u16 base = static_cast<u16>(p.call_vt & ~VT_BYREF);
+        (void)m.write_ptr(ref + 8, base == VT_VARIANT ? p.owned : p.owned + 8);
+        p.var = ref;
+    }
+}
+
+/// Collection access, after the member returned: apply the arguments to
+/// the returned object's DISPID_VALUE with the caller's flags, LCID of the
+/// type information and IID_NULL.
+u32 invoke_collection(OleAut32Manager& self, Marshaler& m,
+                      const OleAut32Manager::GuestCall& guest_call, u32 lcid, u32 flags,
+                      GuestAddr params, GuestAddr result, GuestAddr excepinfo,
+                      GuestAddr argerr, GuestAddr retval_store, bool is64, u32 ps, u32 vsz) {
+    const u16 vt = m.read_u16(retval_store).value_or(0);
+    const GuestAddr disp = static_cast<GuestAddr>(m.read_ptr(retval_store + 8).value_or(0));
+    if (vt != VT_DISPATCH || disp == 0 || !guest_call) {
+        (void)self.variant_clear_at(m, retval_store);
+        return DISP_E_NOTACOLLECTION;
+    }
+    GuestBlock inner(self, m, 16 + vsz);
+    if (inner.get() == 0) { (void)self.variant_clear_at(m, retval_store); return E_OUTOFMEMORY_HR; }
+    const GuestAddr iid_null = inner.get();
+    const GuestAddr inner_result = inner.get() + 16;
+    const GuestAddr vtbl = static_cast<GuestAddr>(m.read_ptr(disp).value_or(0));
+    const GuestAddr invoke = vtbl == 0 ? 0 : static_cast<GuestAddr>(
+        m.read_ptr(vtbl + kDispatchInvokeSlot * ps).value_or(0));
+    u32 hr = DISP_E_NOTACOLLECTION;
+    if (invoke != 0) {
+        const u64 args[9] = {disp, static_cast<u64>(DISPID_VALUE), iid_null,
+                             lcid, flags, params, inner_result,
+                             excepinfo, argerr};
+        hr = static_cast<u32>(guest_call(invoke, args, 9, is64));
+    }
+    (void)self.variant_clear_at(m, retval_store);
+    if (result != 0 && !failed(hr)) {
+        std::vector<Byte> bytes(vsz);
+        (void)m.memory().read_bytes(inner_result, bytes.data(), vsz);
+        (void)m.memory().write_bytes(result, bytes.data(), vsz);
+    } else {
+        (void)self.variant_clear_at(m, inner_result);
+    }
+    return hr;
+}
+
+} // namespace
+
+u32 OleAut32Manager::invoke_member(Marshaler& m, const LoadedTypeInfo& state,
+                                   GuestAddr instance, i32 memid, u32 flags,
+                                   GuestAddr params, GuestAddr result,
+                                   GuestAddr excepinfo, GuestAddr argerr) {
+    const bool is64 = m.cpu_is_64bit();
+    const u32 ps = oleaut_ptr_size(is64);
+    const u32 vsz = oleaut_variant_size(is64);
+    if (state.parent == nullptr) return E_INVALIDARG_HR;
+    const LoadedTypeLib& lib = *state.parent;
+
+    // Argument validation (measured `edge`, `M0.flags0`, `Opt.named.*`).
+    DispArgs dargs;
+    if (!read_dispparams(m, ps, instance, params, flags, dargs)) return E_INVALIDARG_HR;
+    const GuestAddr rgvarg = dargs.rgvarg;
+
+    const FuncSummary* fn = nullptr;
+    const TypeInfoSummary* owner = nullptr;
+    find_member(lib.typeinfos, state.index, memid, flags, fn, owner);
+    if (fn == nullptr) return DISP_E_MEMBERNOTFOUND;
+
+    if (fn->funckind != FUNC_PUREVIRTUAL && fn->funckind != FUNC_VIRTUAL) {
+        unimplemented_once("oleaut32!ITypeInfo::Invoke: FUNC_NONVIRTUAL / FUNC_STATIC / "
+                           "FUNC_DISPATCH member");
+        return E_NOTIMPL_HR;
+    }
+    if (fn->param_descriptions.size() != fn->c_params ||
+        fn->param_shapes.size() != fn->c_params ||
+        fn->param_flags.size() != fn->c_params || fn->result_description.tags.empty()) {
+        return E_NOTIMPL_HR;
+    }
+
+    ArgMap map;
+    classify_params(m, *fn, dargs, map);
+    if (const u32 hr = map_arguments(*fn, flags, dargs, map); hr != S_OK) return hr;
+    const i32 retval_index = map.retval_index;
+    const bool is_put = map.is_put;
+    const bool collection = map.collection;
 
     // Temporaries: one VARIANT per parameter, one for the [retval] value,
     // one for the function's own return value.
@@ -601,320 +1161,22 @@ u32 OleAut32Manager::invoke_member(Marshaler& m, const LoadedTypeInfo& state,
     const GuestAddr call_result = retval_store + vsz;
 
     std::vector<ParamPlan> plan(fn->c_params);
-    auto release_plan = [&]() {
-        for (const ParamPlan& p : plan) {
-            if (p.owned != 0) (void)variant_clear_at(m, p.owned);
-        }
+    auto query = [&](GuestAddr p, const std::array<u8, 16>& iid) -> GuestAddr {
+        return com_query_interface(m, p, iid);
     };
-    auto fail_arg = [&](u32 hr, i32 index) {
-        release_plan();
-        if (argerr != 0 && index >= 0) (void)m.write_u32(argerr, static_cast<u32>(index));
-        return hr;
-    };
-    auto set_vt = [&](GuestAddr var, u16 vt) { (void)m.write_u16(var, vt); };
+    const ParamContext<decltype(query)> ctx{*this, m, *fn, map, plan, query, rgvarg,
+                                            block.get(), retval_store, argerr,
+                                            lib.attributes.lcid, ps, vsz};
 
     for (u32 i = 0; i < fn->c_params; ++i) {
-        const GuestAddr temp = block.get() + static_cast<u64>(i) * vsz;
-        const u16 pf = fn->param_flags[i];
-        // Automation shape from the type library: user-defined interface
-        // pointers are VT_DISPATCH/VT_UNKNOWN with the declared IID, enums
-        // VT_I4, aliases expanded (typelib.cpp shape_of; `ty` rows).
-        const ParamShape& shape = fn->param_shapes[i];
-        const bool is_ptr = shape.depth == 1;
-        const u16 base = shape.vt;
-        const bool is_iface = base == VT_DISPATCH || base == VT_UNKNOWN;
-        if (!shape.valid || shape.depth > 1 ||
-            (payload_width(base, ps) == 0 && base != VT_VARIANT) ||
-            (static_cast<i32>(i) == retval_index && !is_ptr)) {
-            unimplemented_once("oleaut32!ITypeInfo::Invoke: parameter type (record, union, "
-                               "unresolvable imported type, or more than one pointer level)");
-            release_plan();
-            return E_NOTIMPL_HR;
-        }
-        // Query `p` for the declared interface; nullptr when it refuses.
-        auto query_declared = [&](GuestAddr p) -> GuestAddr {
-            return com_query_interface(m, p, shape.iid);
-        };
-
-        if (pf & PARAMFLAG_FLCID) {
-            // Learn: [lcid] receives the LCID of the type information.
-            set_vt(temp, VT_I4);
-            (void)m.write_u32(temp + 8, lib.attributes.lcid);
-            plan[i] = {VT_I4, temp, 0};
-            continue;
-        }
-        if (static_cast<i32>(i) == retval_index) {
-            // [out, retval] T*: storage the member fills; VARIANT* gets the
-            // VARIANT itself.
-            const GuestAddr payload = base == VT_VARIANT ? retval_store : retval_store + 8;
-            set_vt(temp, static_cast<u16>(VT_BYREF | base));
-            (void)m.write_ptr(temp + 8, payload);
-            plan[i] = {static_cast<u16>(VT_BYREF | base), temp, 0};
-            continue;
-        }
-
-        const u32 k = static_cast<u32>(std::find(visible.begin(), visible.end(), i) -
-                                       visible.begin());
-        const i32 s = collection ? -1 : slot[k];
-        GuestAddr arg = s >= 0 ? rgvarg + static_cast<u64>(s) * vsz : 0;
-        u16 avt = arg != 0 ? m.read_u16(arg).value_or(0) : 0;
-        if (!is_ptr && base != VT_VARIANT && avt == (VT_BYREF | VT_VARIANT)) {
-            // A by-value parameter reads through VT_BYREF|VT_VARIANT
-            // (measured `Ints.byrefvariant`, `InDual.byrefvariant`).
-            const GuestAddr inner = static_cast<GuestAddr>(m.read_ptr(arg + 8).value_or(0));
-            if (inner == 0) return fail_arg(DISP_E_TYPEMISMATCH, s);
-            arg = inner;
-            avt = m.read_u16(arg).value_or(0);
-        }
-        const bool supplied_missing = arg != 0 && avt == VT_ERROR &&
-            m.read_u32(arg + 8).value_or(0) == DISP_E_PARAMNOTFOUND;
-
-        if (arg == 0 || (supplied_missing && base != VT_VARIANT)) {
-            if (pf & PARAMFLAG_FHASDEFAULT) {
-                if (i >= fn->param_defaults.size() || !fn->param_defaults[i]) {
-                    unimplemented_once("oleaut32!ITypeInfo::Invoke: default value "
-                                       "encoding not decoded");
-                    release_plan();
-                    return E_NOTIMPL_HR;
-                }
-                const ParamDefault& def = *fn->param_defaults[i];
-                const GuestAddr value = temp;
-                set_vt(temp, def.vt);
-                if (def.vt == VT_BSTR) {
-                    std::vector<Byte> utf16;
-                    for (unsigned char c : def.text) { utf16.push_back(c); utf16.push_back(0); }
-                    (void)m.write_ptr(temp + 8, allocate_bstr_bytes(m, utf16));
-                } else {
-                    (void)m.write_u64(temp + 8, def.bits);
-                }
-                if (is_ptr) {
-                    unimplemented_once("oleaut32!ITypeInfo::Invoke: default value for a "
-                                       "pointer parameter");
-                    (void)variant_clear_at(m, temp);
-                    release_plan();
-                    return E_NOTIMPL_HR;
-                }
-                if (base != VT_VARIANT && def.vt != base) {
-                    const GuestAddr converted = retval_store;   // scratch, unused yet
-                    if (failed(variant_change_type_ex(m, converted, temp, 0, base))) {
-                        (void)variant_clear_at(m, temp);
-                        release_plan();
-                        return DISP_E_TYPEMISMATCH;
-                    }
-                    (void)variant_clear_at(m, temp);
-                    std::vector<Byte> bytes(vsz);
-                    (void)m.memory().read_bytes(converted, bytes.data(), vsz);
-                    (void)m.memory().write_bytes(temp, bytes.data(), vsz);
-                    std::vector<Byte> zeros(vsz, 0);
-                    (void)m.memory().write_bytes(converted, zeros.data(), vsz);
-                }
-                plan[i] = {base == VT_VARIANT ? VT_VARIANT : base, value, temp};
-                continue;
-            }
-            if (supplied_missing) return fail_arg(DISP_E_PARAMNOTOPTIONAL, s);
-            if (base == VT_VARIANT) {
-                // Omitted [optional] VARIANT: VT_ERROR / DISP_E_PARAMNOTFOUND.
-                set_vt(temp, VT_ERROR);
-                (void)m.write_u32(temp + 8, DISP_E_PARAMNOTFOUND);
-                if (is_ptr) {
-                    unimplemented_once("oleaut32!ITypeInfo::Invoke: omitted optional VARIANT* "
-                                       "parameter");
-                    release_plan();
-                    return E_NOTIMPL_HR;
-                }
-                plan[i] = {VT_VARIANT, temp, 0};
-                continue;
-            }
-            unimplemented_once("oleaut32!ITypeInfo::Invoke: omitted [optional] parameter "
-                               "that is neither VARIANT nor [defaultvalue]");
-            release_plan();
-            return E_NOTIMPL_HR;
-        }
-
-        if (!is_ptr) {
-            if (base == VT_VARIANT) {
-                // [in] VARIANT by value: the argument as given (measured
-                // `Var.*`: VT_BYREF forms pass through, the callee's copy is
-                // not seen by the caller).
-                std::vector<Byte> bytes(vsz);
-                (void)m.memory().read_bytes(arg, bytes.data(), vsz);
-                (void)m.memory().write_bytes(temp, bytes.data(), vsz);
-                plan[i] = {VT_VARIANT, temp, 0};
-                continue;
-            }
-            if (is_iface) {
-                // Interface by value (measured `In*` rows): coerce to the
-                // VT (VT_UNKNOWN -> VT_DISPATCH asks for IDispatch; its
-                // failure is returned), then QueryInterface for the declared
-                // IID; refusal is DISP_E_TYPEMISMATCH. The queried reference
-                // is released after the call.
-                GuestAddr p = 0;
-                bool owned = false;
-                if (avt == base) {
-                    p = static_cast<GuestAddr>(m.read_ptr(arg + 8).value_or(0));
-                } else if (avt == static_cast<u16>(VT_BYREF | base)) {
-                    const GuestAddr ptr = static_cast<GuestAddr>(m.read_ptr(arg + 8).value_or(0));
-                    if (ptr == 0) return fail_arg(DISP_E_TYPEMISMATCH, s);
-                    p = static_cast<GuestAddr>(m.read_ptr(ptr).value_or(0));
-                } else {
-                    const u32 hr = variant_change_type_ex(m, temp, arg, 0, base);
-                    if (failed(hr)) return fail_arg(hr, s);
-                    p = static_cast<GuestAddr>(m.read_ptr(temp + 8).value_or(0));
-                    owned = true;
-                }
-                if (shape.has_iid && p != 0) {
-                    const GuestAddr q = query_declared(p);
-                    if (owned) com_release(m, p);
-                    if (q == 0) {
-                        set_vt(temp, VT_EMPTY);
-                        return fail_arg(DISP_E_TYPEMISMATCH, s);
-                    }
-                    p = q;
-                    owned = true;
-                }
-                set_vt(temp, base);
-                (void)m.write_ptr(temp + 8, p);
-                plan[i] = {base, temp, owned ? temp : 0};
-                continue;
-            }
-            if (avt == base) {
-                plan[i] = {base, arg, 0};
-                continue;
-            }
-            if (avt == static_cast<u16>(VT_BYREF | base)) {
-                const GuestAddr ptr = static_cast<GuestAddr>(m.read_ptr(arg + 8).value_or(0));
-                if (ptr == 0) return fail_arg(DISP_E_TYPEMISMATCH, s);
-                set_vt(temp, base);
-                const u32 width = payload_width(base, ps);
-                std::vector<Byte> bytes(width);
-                (void)m.memory().read_bytes(ptr, bytes.data(), width);
-                (void)m.memory().write_bytes(temp + 8, bytes.data(), width);
-                plan[i] = {base, temp, 0};
-                continue;
-            }
-            if (base & VT_ARRAY) {
-                // SAFEARRAY(T) takes exactly VT_ARRAY|T (measured `Arr.*`, `InSA*`).
-                return fail_arg(DISP_E_TYPEMISMATCH, s);
-            }
-            const u32 hr = variant_change_type_ex(m, temp, arg, 0, base);
-            if (failed(hr)) return fail_arg(hr, s);
-            plan[i] = {base, temp, temp};
-            continue;
-        }
-
-        // Pointer parameter T* (measured `OutLong.*`, `VarPtr.*`, `OutBstr*`).
-        const u16 byref = static_cast<u16>(VT_BYREF | base);
-        if (is_iface) {
-            // IFoo** [in,out] / [out] (measured `InOutDual.*`, `OutDual.*`,
-            // `InOutUnk.*`): VT_BYREF|VT_DISPATCH and VT_BYREF|VT_UNKNOWN
-            // are both accepted; the current pointer is queried for the
-            // declared IID (refusal: DISP_E_TYPEMISMATCH) and the member
-            // works on that reference. Afterwards the caller's old pointer
-            // is released and the member's result stored in its slot,
-            // converted to the slot's VT by QueryInterface when it differs.
-            const u16 other = static_cast<u16>(VT_BYREF | (base == VT_DISPATCH ? VT_UNKNOWN : VT_DISPATCH));
-            if (avt == byref || avt == other) {
-                const GuestAddr slot_ptr = static_cast<GuestAddr>(m.read_ptr(arg + 8).value_or(0));
-                if (slot_ptr == 0) return fail_arg(DISP_E_TYPEMISMATCH, s);
-                const GuestAddr cur = static_cast<GuestAddr>(m.read_ptr(slot_ptr).value_or(0));
-                GuestAddr q = 0;
-                if (cur != 0) {
-                    if (shape.has_iid) q = query_declared(cur);
-                    else if (avt != byref) q = com_query_interface(
-                        m, cur, base == VT_DISPATCH ? kIidIDispatch : kIidIUnknown);
-                    else { com_add_ref(m, cur); q = cur; }
-                    if (q == 0) return fail_arg(DISP_E_TYPEMISMATCH, s);
-                }
-                set_vt(temp, base);
-                (void)m.write_ptr(temp + 8, q);
-                plan[i] = {byref, 0, temp, slot_ptr, static_cast<u16>(avt & ~VT_BYREF), cur};
-                continue;
-            }
-            if (avt & VT_BYREF) return fail_arg(DISP_E_TYPEMISMATCH, s);
-            GuestAddr p = 0;
-            if (pf & PARAMFLAG_FIN) {
-                if (avt == base) {
-                    p = static_cast<GuestAddr>(m.read_ptr(arg + 8).value_or(0));
-                    if (p != 0 && !shape.has_iid) com_add_ref(m, p);
-                } else {
-                    const u32 hr = variant_change_type_ex(m, temp, arg, 0, base);
-                    if (failed(hr)) return fail_arg(hr, s);
-                    p = static_cast<GuestAddr>(m.read_ptr(temp + 8).value_or(0));
-                    if (shape.has_iid && p != 0) {
-                        const GuestAddr q = query_declared(p);
-                        com_release(m, p);
-                        if (q == 0) { set_vt(temp, VT_EMPTY); return fail_arg(DISP_E_TYPEMISMATCH, s); }
-                        p = q;
-                    }
-                    set_vt(temp, base);
-                    (void)m.write_ptr(temp + 8, p);
-                    plan[i] = {byref, 0, temp};
-                    continue;
-                }
-                if (shape.has_iid && p != 0) {
-                    p = query_declared(p);
-                    if (p == 0) return fail_arg(DISP_E_TYPEMISMATCH, s);
-                }
-            }
-            set_vt(temp, base);
-            (void)m.write_ptr(temp + 8, p);
-            plan[i] = {byref, 0, temp};
-            continue;
-        }
-        if (avt == byref) {
-            const GuestAddr ptr = static_cast<GuestAddr>(m.read_ptr(arg + 8).value_or(0));
-            if ((pf & PARAMFLAG_FOUT) && !(pf & PARAMFLAG_FIN) && ptr != 0) {
-                // [out]: the previous value is released before the call.
-                if (base == VT_BSTR) {
-                    sys_free_string(m, static_cast<GuestAddr>(m.read_ptr(ptr).value_or(0)));
-                    (void)m.write_ptr(ptr, 0);
-                } else if (base == VT_VARIANT) {
-                    (void)variant_clear_at(m, ptr);
-                }
-            }
-            plan[i] = {byref, arg, 0};
-            continue;
-        }
-        if (base == VT_VARIANT) {
-            if (avt & VT_BYREF) {
-                // Another by-reference VARIANT: the argument VARIANT itself.
-                set_vt(temp, byref);
-                (void)m.write_ptr(temp + 8, arg);
-                plan[i] = {byref, temp, 0};
-                continue;
-            }
-            // By value: a copy the member may change or clear.
-            GuestAddr copy = temp;
-            if (failed(variant_copy_at(m, copy, arg))) return fail_arg(E_OUTOFMEMORY_HR, s);
-            // The engine needs a VT_BYREF|VT_VARIANT VARIANT pointing at the
-            // copy; it lives in the next free temporary slot of this plan.
-            plan[i] = {byref, 0, copy};
-            continue;
-        }
-        if (avt & VT_BYREF) return fail_arg(DISP_E_TYPEMISMATCH, s);
-        if (pf & PARAMFLAG_FIN) {
-            const u32 hr = avt == base ? variant_copy_at(m, temp, arg)
-                                       : variant_change_type_ex(m, temp, arg, 0, base);
-            if (failed(hr)) return fail_arg(hr, s);
-        } else {
-            set_vt(temp, base);
-        }
-        plan[i] = {byref, 0, temp};
+        if (const u32 hr = prepare_param(ctx, i); hr != kNextParam) return hr;
     }
 
     // Pointer temporaries: the engine reads a VT_BYREF VARIANT whose payload
     // points at the temporary's payload (or the temporary VARIANT itself).
     GuestBlock refs(*this, m, static_cast<u64>(std::max<u32>(1, fn->c_params)) * vsz);
-    if (refs.get() == 0) { release_plan(); return E_OUTOFMEMORY_HR; }
-    for (u32 i = 0; i < fn->c_params; ++i) {
-        ParamPlan& p = plan[i];
-        if (p.var != 0) continue;
-        const GuestAddr ref = refs.get() + static_cast<u64>(i) * vsz;
-        (void)m.write_u16(ref, p.call_vt);
-        const u16 base = static_cast<u16>(p.call_vt & ~VT_BYREF);
-        (void)m.write_ptr(ref + 8, base == VT_VARIANT ? p.owned : p.owned + 8);
-        p.var = ref;
-    }
+    if (refs.get() == 0) { ctx.release_plan(); return E_OUTOFMEMORY_HR; }
+    bind_pointer_temporaries(m, plan, refs.get(), fn->c_params, vsz);
 
     std::vector<u16> vts(fn->c_params);
     std::vector<GuestAddr> vars(fn->c_params);
@@ -928,7 +1190,7 @@ u32 OleAut32Manager::invoke_member(Marshaler& m, const LoadedTypeInfo& state,
     else if (fn->result_description.tags.size() == 1 && ret_vt == VT_VOID) ret_vt = VT_EMPTY;
     else if (fn->result_description.tags.size() != 1 || !return_base_valid(ret_vt)) {
         unimplemented_once("oleaut32!ITypeInfo::Invoke: member return type");
-        release_plan();
+        ctx.release_plan();
         return E_NOTIMPL_HR;
     }
 
@@ -943,7 +1205,7 @@ u32 OleAut32Manager::invoke_member(Marshaler& m, const LoadedTypeInfo& state,
     std::string traced_args;
 #if VITREO_TRACE_ENABLED
     if (::vitreo::detail::g_trace_enabled) {
-        for (u32 k = 0; k < c_args; ++k) {
+        for (u32 k = 0; k < dargs.c_args; ++k) {
             if (k != 0) traced_args += ", ";
             traced_args += describe_variant(m, rgvarg + static_cast<u64>(k) * vsz);
         }
@@ -968,7 +1230,7 @@ u32 OleAut32Manager::invoke_member(Marshaler& m, const LoadedTypeInfo& state,
         (void)m.write_ptr(p.slot, out);
         (void)m.write_u16(p.owned, VT_EMPTY);
     }
-    release_plan();
+    ctx.release_plan();
     if (failed(call_hr)) {
         (void)variant_clear_at(m, retval_store);
         return call_hr;
@@ -1004,37 +1266,8 @@ u32 OleAut32Manager::invoke_member(Marshaler& m, const LoadedTypeInfo& state,
                      : "-");
 
     if (collection) {
-        // Apply the arguments to the returned object's DISPID_VALUE with
-        // the caller's flags, LCID of the type information and IID_NULL.
-        const u16 vt = m.read_u16(retval_store).value_or(0);
-        const GuestAddr disp = static_cast<GuestAddr>(m.read_ptr(retval_store + 8).value_or(0));
-        if (vt != VT_DISPATCH || disp == 0 || !m_guest_call) {
-            (void)variant_clear_at(m, retval_store);
-            return DISP_E_NOTACOLLECTION;
-        }
-        GuestBlock inner(*this, m, 16 + vsz);
-        if (inner.get() == 0) { (void)variant_clear_at(m, retval_store); return E_OUTOFMEMORY_HR; }
-        const GuestAddr iid_null = inner.get();
-        const GuestAddr inner_result = inner.get() + 16;
-        const GuestAddr vtbl = static_cast<GuestAddr>(m.read_ptr(disp).value_or(0));
-        const GuestAddr invoke = vtbl == 0 ? 0 : static_cast<GuestAddr>(
-            m.read_ptr(vtbl + kDispatchInvokeSlot * ps).value_or(0));
-        u32 hr = DISP_E_NOTACOLLECTION;
-        if (invoke != 0) {
-            const u64 args[9] = {disp, static_cast<u64>(DISPID_VALUE), iid_null,
-                                 lib.attributes.lcid, flags, params, inner_result,
-                                 excepinfo, argerr};
-            hr = static_cast<u32>(m_guest_call(invoke, args, 9, is64));
-        }
-        (void)variant_clear_at(m, retval_store);
-        if (result != 0 && !failed(hr)) {
-            std::vector<Byte> bytes(vsz);
-            (void)m.memory().read_bytes(inner_result, bytes.data(), vsz);
-            (void)m.memory().write_bytes(result, bytes.data(), vsz);
-        } else {
-            (void)variant_clear_at(m, inner_result);
-        }
-        return hr;
+        return invoke_collection(*this, m, m_guest_call, lib.attributes.lcid, flags, params,
+                                 result, excepinfo, argerr, retval_store, is64, ps, vsz);
     }
 
     // Learn: pVarResult is ignored for property puts.
@@ -1090,4 +1323,4 @@ u32 OleAut32Manager::disp_invoke(Marshaler& m) {
     return static_cast<u32>(m_guest_call(fn, args, 8, m.cpu_is_64bit()));
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::oleaut32

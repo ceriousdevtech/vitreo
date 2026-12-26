@@ -1,0 +1,522 @@
+ptr=4
+== bindctx
+createbindctx_reserved1 hr=0x00000000 out_null=0
+createbindctx hr=0x00000000
+qi_ibindctx hr=0x00000000 same=1
+qi_iunknown hr=0x00000000 same=1
+qi_istream hr=0x80004002 out_null=1
+qi_imarshal hr=0x80004002 out_null=1
+sizeof BIND_OPTS=16 BIND_OPTS2=32 BIND_OPTS3=36
+get_default cb=0 hr=0x00000000 bytes=00000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+get_default cb=4 hr=0x00000000 bytes=04000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+get_default cb=8 hr=0x00000000 bytes=0800000000000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+get_default cb=12 hr=0x00000000 bytes=0c0000000000000002000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+get_default cb=16 hr=0x00000000 bytes=10000000000000000200000000000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+get_default cb=20 hr=0x00000000 bytes=1400000000000000020000000000000000000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+get_default cb=32 hr=0x00000000 bytes=2000000000000000020000000000000000000000150000000904000000000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+get_default cb=36 hr=0x00000000 bytes=240000000000000002000000000000000000000015000000090400000000000000000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+get_default cb=64 hr=0x00000000 bytes=240000000000000002000000000000000000000015000000090400000000000000000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+get_default cb=200 hr=0x00000000 bytes=240000000000000002000000000000000000000015000000090400000000000000000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+set_bo3 hr=0x00000000
+get_after_bo3 cb=0 hr=0x00000000 bytes=00000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+get_after_bo3 cb=4 hr=0x00000000 bytes=04000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+get_after_bo3 cb=8 hr=0x00000000 bytes=0800000003000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+get_after_bo3 cb=12 hr=0x00000000 bytes=0c0000000300000012000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+get_after_bo3 cb=16 hr=0x00000000 bytes=100000000300000012000000d2040000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+get_after_bo3 cb=20 hr=0x00000000 bytes=140000000300000012000000d204000005000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+get_after_bo3 cb=32 hr=0x00000000 bytes=200000000300000012000000d204000005000000040000000904000034120000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+get_after_bo3 cb=36 hr=0x00000000 bytes=240000000300000012000000d20400000500000004000000090400003412000078560000cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+get_after_bo3 cb=64 hr=0x00000000 bytes=240000000300000012000000d20400000500000004000000090400003412000078560000cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+get_after_bo3 cb=200 hr=0x00000000 bytes=240000000300000012000000d20400000500000004000000090400003412000078560000cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+set_bo1 hr=0x00000000
+get_after_bo1 cb=bo3 hr=0x00000000 bytes=10000000010000000200000007000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+set cb=0 hr=0x00000000 then get hr=0x00000000 bytes=10000000010000000200000007000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+set cb=8 hr=0x00000000 then get hr=0x00000000 bytes=0800000011111111cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+set cb=12 hr=0x00000000 then get hr=0x00000000 bytes=0c0000001111111111111111cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+set cb=20 hr=0x00000000 then get hr=0x00000000 bytes=1400000011111111111111111111111111111111cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+set cb=64 hr=0x80070057 then get hr=0x00000000 bytes=10000000010000000200000007000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+set cb=200 hr=0x80070057 then get hr=0x00000000 bytes=10000000010000000200000007000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+register_bound hr=0x00000000 c.refs=2
+register_bound_again hr=0x00000000 c.refs=3
+register_bound_null hr=0x00000000
+revoke_bound hr=0x00000000 c.refs=2
+revoke_bound_unregistered hr=0x800401e9 d.refs=1
+revoke_bound_null hr=0x80070057
+register_bound_d hr=0x00000000 d.refs=2
+release_bound hr=0x00000000 c.refs=1 d.refs=1
+release_bound_empty hr=0x00000000
+revoke_after_release hr=0x800401e9 c.refs=1
+register_param hr=0x00000000 c.refs=2
+get_param hr=0x00000000 same=1 c.refs=3
+get_param_case hr=0x80004005 out_null=1
+get_param_empty hr=0x80004005 out_null=1
+register_param_replace hr=0x00000000 c.refs=1 d.refs=2
+register_param_case hr=0x00000000 e.refs=2
+register_param_nullobj hr=0x80070057
+get_param_nullobj hr=0x80004005 out_null=1
+register_param_emptykey hr=0x00000000 e.refs=3
+get_param_emptykey hr=0x00000000 same=1
+revoke_param hr=0x00000000 d.refs=1
+revoke_param_again hr=0x80004005
+revoke_param_nullobj hr=0x80004005
+enum_param hr=0x80004001 out_null=1
+get_rot hr=0x00000000 nonnull=1 same_as_api=1 api_hr=0x00000000
+final register_bound c hr=0x00000000 c.refs=2 e.refs=3
+addref -> 2
+release -> 1
+release_last -> 0 c.refs=1 d.refs=1 e.refs=1
+== errorinfo
+exports ole32 create=1 set=1 get=1 oleaut32 create=1 set=1 get=1
+create_ole hr=0x00000000
+qi_ierrorinfo hr=0x00000000 distinct=1
+qi_iunknown same_identity=1 is_cei=1
+qi_isupporterrorinfo hr=0x80004002 out_null=1
+qi_back_icreateerrorinfo hr=0x00000000 same=1
+fresh getguid hr=0x00000000 data1=00000000 data4_0=00
+fresh getsource hr=0x00000000 bstr=NULL
+fresh getdescription hr=0x00000000 bstr=NULL
+fresh gethelpfile hr=0x00000000 bstr=NULL
+fresh gethelpcontext hr=0x00000000 ctx=0
+setguid hr=0x00000000
+setsource hr=0x00000000
+setdescription hr=0x00000000
+sethelpfile hr=0x00000000
+sethelpcontext hr=0x00000000
+set getguid hr=0x00000000 data1=11223344 data4_7=08
+set getsource hr=0x00000000 bstr="Probe.Source" len=12
+getsource copies distinct=1
+set getdescription hr=0x00000000 bstr="Probe description" len=17
+set gethelpfile hr=0x00000000 bstr="probe.chm" len=9
+set gethelpcontext hr=0x00000000 ctx=42
+setsource_null hr=0x00000000
+after null getsource hr=0x00000000 bstr=NULL
+setdescription_empty hr=0x00000000
+after empty getdescription hr=0x00000000 bstr="" len=0
+setguid_null hr=0x00000000
+set_ole hr=0x00000000 refs_before=2 refs_after=3
+get_oa hr=0x00000000 same=1
+get_ole_empty hr=0x00000001 out_null=1
+set_oa get_ole hr=0x00000000 same=1
+set_ole_reserved hr=0x80070057
+after_reserved get hr=0x00000001 out_null=1 same=0
+get_ole_reserved hr=0x80070057 untouched=0 out_null=1
+set_null hr=0x00000000 get hr=0x00000001 out_null=1
+create_oa hr=0x00000000 same_vtable=1
+release_ei -> 1
+release_cei -> 0
+== dataadvise
+create_data_advise hr=0x00000000
+qi_idataadviseholder hr=0x00000000 same=1
+enum_empty hr=0x00000000 out_null=0
+  next end hr=0x00000001 fetched=0
+advise s1 hr=0x00000000 conn=1 s1.refs=2 data.refs=1 getdata=0
+  sink1 QI other {00000008}
+advise s2 nodata hr=0x00000000 conn=2 s2.refs=2
+advise s3 primefirst:
+  sink1 QI other {00000008}
+  sink2 QI other {00000008}
+  data GetData cf=2 aspect=1 lindex=-1 tymed=16 ptd=0 -> 0x00000000
+  sink3 OnDataChange cf=2 aspect=1 lindex=-1 tymed_req=16 medium.tymed=1 hglobal=1 punk=0
+advise s3 primefirst hr=0x00000000 conn=3 getdata=1
+  sink1 QI other {00000008}
+  sink2 QI other {00000008}
+  sink3 QI other {00000008}
+advise s4 onlyonce hr=0x00000000 conn=4
+advise s5 primefirst|nodata|dataonstop:
+  sink1 QI other {00000008}
+  sink2 QI other {00000008}
+  sink3 QI other {00000008}
+  sink4 QI other {00000008}
+  sink5 OnDataChange cf=1 aspect=1 lindex=-1 tymed_req=1 medium.tymed=0 hglobal=0 punk=0
+advise s5 hr=0x00000000 conn=5 getdata=1
+advise null_sink hr=0x80070057 conn=57005
+advise null_dataobj primefirst:
+  sink1 QI other {00000008}
+  sink2 QI other {00000008}
+  sink3 QI other {00000008}
+  sink4 QI other {00000008}
+  sink5 QI other {00000008}
+advise null_dataobj hr=0x00000000 conn=6 s1.refs=3
+enum hr=0x00000000 nonnull=1
+  statdata cf=1 ptd=0 aspect=1 lindex=-1 tymed=1 advf=0x0 sink=1 conn=1
+  statdata cf=13 ptd=0 aspect=1 lindex=-1 tymed=1 advf=0x1 sink=2 conn=2
+  statdata cf=2 ptd=0 aspect=1 lindex=-1 tymed=16 advf=0x0 sink=3 conn=3
+  statdata cf=1 ptd=0 aspect=1 lindex=-1 tymed=1 advf=0x4 sink=4 conn=4
+  statdata cf=1 ptd=0 aspect=1 lindex=-1 tymed=1 advf=0x41 sink=5 conn=5
+  next end hr=0x00000001 fetched=0
+  reset hr=0x00000000
+  skip2 hr=0x00000000
+  clone hr=0x00000000
+  clone contents:
+  statdata cf=2 ptd=0 aspect=1 lindex=-1 tymed=16 advf=0x0 sink=3 conn=3
+  statdata cf=1 ptd=0 aspect=1 lindex=-1 tymed=1 advf=0x4 sink=4 conn=4
+  statdata cf=1 ptd=0 aspect=1 lindex=-1 tymed=1 advf=0x41 sink=5 conn=5
+  next end hr=0x00000001 fetched=0
+  skip99 hr=0x00000001
+  next8 hr=0x00000001 fetched=5
+  next2_nullfetched hr=0x00000000
+  enum release -> 0
+send 0:
+  data GetData cf=1 aspect=1 lindex=-1 tymed=1 ptd=0 -> 0x00000000
+  sink1 OnDataChange cf=1 aspect=1 lindex=-1 tymed_req=1 medium.tymed=1 hglobal=1 punk=0
+  sink2 OnDataChange cf=13 aspect=1 lindex=-1 tymed_req=1 medium.tymed=0 hglobal=0 punk=0
+  data GetData cf=2 aspect=1 lindex=-1 tymed=16 ptd=0 -> 0x00000000
+  sink3 OnDataChange cf=2 aspect=1 lindex=-1 tymed_req=16 medium.tymed=1 hglobal=1 punk=0
+  sink4 OnDataChange cf=1 aspect=1 lindex=-1 tymed_req=1 medium.tymed=1 hglobal=1 punk=0
+  sink5 OnDataChange cf=1 aspect=1 lindex=-1 tymed_req=1 medium.tymed=0 hglobal=0 punk=0
+send hr=0x00000000 getdata=3 s4.refs=1
+send again:
+  data GetData cf=1 aspect=1 lindex=-1 tymed=1 ptd=0 -> 0x00000000
+  sink1 OnDataChange cf=1 aspect=1 lindex=-1 tymed_req=1 medium.tymed=1 hglobal=1 punk=0
+  sink2 OnDataChange cf=13 aspect=1 lindex=-1 tymed_req=1 medium.tymed=0 hglobal=0 punk=0
+  data GetData cf=2 aspect=1 lindex=-1 tymed=16 ptd=0 -> 0x00000000
+  sink3 OnDataChange cf=2 aspect=1 lindex=-1 tymed_req=16 medium.tymed=1 hglobal=1 punk=0
+  sink5 OnDataChange cf=1 aspect=1 lindex=-1 tymed_req=1 medium.tymed=0 hglobal=0 punk=0
+send2 hr=0x00000000 getdata=5
+send reserved=1:
+  data GetData cf=1 aspect=1 lindex=-1 tymed=1 ptd=0 -> 0x00000000
+  sink1 OnDataChange cf=1 aspect=1 lindex=-1 tymed_req=1 medium.tymed=1 hglobal=1 punk=0
+  sink2 OnDataChange cf=13 aspect=1 lindex=-1 tymed_req=1 medium.tymed=0 hglobal=0 punk=0
+  data GetData cf=2 aspect=1 lindex=-1 tymed=16 ptd=0 -> 0x00000000
+  sink3 OnDataChange cf=2 aspect=1 lindex=-1 tymed_req=16 medium.tymed=1 hglobal=1 punk=0
+  sink5 OnDataChange cf=1 aspect=1 lindex=-1 tymed_req=1 medium.tymed=0 hglobal=0 punk=0
+send_reserved hr=0x00000000
+send dataonstop:
+  data GetData cf=1 aspect=1 lindex=-1 tymed=1 ptd=0 -> 0x00000000
+  sink5 OnDataChange cf=1 aspect=1 lindex=-1 tymed_req=1 medium.tymed=1 hglobal=1 punk=0
+send_dataonstop hr=0x00000000 getdata=8
+send getdata_fails:
+  data GetData cf=1 aspect=1 lindex=-1 tymed=1 ptd=0 -> 0x80040064
+  sink1 OnDataChange cf=1 aspect=1 lindex=-1 tymed_req=1 medium.tymed=0 hglobal=0 punk=0
+  sink2 OnDataChange cf=13 aspect=1 lindex=-1 tymed_req=1 medium.tymed=0 hglobal=0 punk=0
+  data GetData cf=2 aspect=1 lindex=-1 tymed=16 ptd=0 -> 0x80040064
+  sink3 OnDataChange cf=2 aspect=1 lindex=-1 tymed_req=16 medium.tymed=0 hglobal=0 punk=0
+  sink5 OnDataChange cf=1 aspect=1 lindex=-1 tymed_req=1 medium.tymed=0 hglobal=0 punk=0
+send_getdata_fails hr=0x00000000
+send null_dataobj:
+send_null_dataobj hr=0x80070057
+unadvise1 hr=0x00000000 s1.refs=1
+unadvise1_again hr=0x80040004
+unadvise0 hr=0x00000000
+unadvise999 hr=0x80040004
+  sink2 QI other {00000008}
+  sink3 QI other {00000008}
+  sink5 QI other {00000008}
+advise_after_unadvise hr=0x00000000 conn=7
+release -> 0 refs s1=1 s2=1 s3=1 s4=1 s5=1 data=1
+== oleadvise
+create_ole_advise hr=0x00000000
+qi_ioleadviseholder hr=0x00000000 same=1
+enum_empty hr=0x80004001 out_null=1
+advise s1 hr=0x00000000 conn=1 refs=2
+  sink1 QI other {00000008}
+advise s2 hr=0x00000000 conn=2
+  sink1 QI other {00000008}
+  sink2 QI other {00000008}
+advise s1_again hr=0x00000000 conn=3 refs=3
+advise null hr=0x80070057 conn=57005
+enum hr=0x80004001 nonnull=0
+sendonrename:
+  sink1 OnRename mk_is_arg=1
+  sink2 OnRename mk_is_arg=1
+  sink1 OnRename mk_is_arg=1
+sendonrename hr=0x00000000 mk.refs=1
+sendonrename null:
+sendonrename_null hr=0x80070057
+sendonsave:
+  sink1 OnSave
+  sink2 OnSave
+  sink1 OnSave
+sendonsave hr=0x00000000
+sendonclose:
+  sink1 OnClose
+  sink2 OnClose
+  sink1 OnClose
+sendonclose hr=0x00000000
+unadvise2 hr=0x00000000 s2.refs=1
+unadvise2_again hr=0x80040004
+unadvise0 hr=0x80040004
+unadvise999 hr=0x80040004
+  sink1 QI other {00000008}
+  sink1 QI other {00000008}
+advise_after_unadvise hr=0x00000000 conn=2
+sendonsave after:
+  sink1 OnSave
+  sink2 OnSave
+  sink1 OnSave
+release -> 0 s1.refs=1 s2.refs=1
+== registry
+usertype c1 form=0 hr=0x00000000 str="Probe Full Type" taskmem=1
+usertype c1 form=1 hr=0x00000000 str="Probe Full Type" taskmem=1
+usertype c1 form=2 hr=0x00000000 str="Probe Short" taskmem=1
+usertype c1 form=3 hr=0x00000000 str="Probe Full Type" taskmem=1
+usertype c1 form=4 hr=0x00000000 str="Probe Full Type" taskmem=1
+usertype c2 form=1 hr=0x80040153 out=NULL
+usertype c2 form=2 hr=0x80040153 out=NULL
+usertype c2 form=3 hr=0x00000000 str="Probe App" taskmem=1
+usertype c3 form=1 hr=0x80040153 out=NULL
+usertype c3 form=2 hr=0x80040153 out=NULL
+usertype c3 form=3 hr=0x80040153 out=NULL
+usertype unregistered form=1 hr=0x80040154 out=NULL
+usertype c4_progid form=1 hr=0x80040153 out=NULL
+usertype c4_progid form=2 hr=0x80040153 out=NULL
+usertype c4_progid form=3 hr=0x80040153 out=NULL
+c1_noverbkey enumverbs hr=0x80040180 out=NULL
+c2 enumverbs hr=0x80040180 out=NULL
+c3_emptyverbkey enumverbs hr=0x80040180 out=NULL
+unregistered enumverbs hr=0x80040154 out=NULL
+verbset 0: [0]="&Edit,0,2" [1]="&Open,0,2"
+set0 enumverbs hr=0x00000000 out=object
+  verb 0 name="&Edit" fuFlags=0x0 grfAttribs=0x2 taskmem=1
+  verb 1 name="&Open" fuFlags=0x0 grfAttribs=0x2 taskmem=1
+  next end hr=0x00000001 fetched=0
+  reset hr=0x00000000
+  skip1 hr=0x00000000
+  clone hr=0x00000000
+  clone next hr=0x00000000 verb=1
+  skip99 hr=0x00000001
+  next16 hr=0x00000001 fetched=2
+  next2_nullfetched hr=0x80070057
+  next0 hr=0x00000000 fetched=0
+  qi_ienumoleverb hr=0x00000000 same=1
+  release -> 1
+verbset 1: [0]="&Edit,0,2" [-1]="Show,0,0" [-3]="Hide,0,1"
+set1 enumverbs hr=0x00000000 out=object
+  verb -3 name="Hide" fuFlags=0x0 grfAttribs=0x1 taskmem=1
+  verb -1 name="Show" fuFlags=0x0 grfAttribs=0x0 taskmem=1
+  verb 0 name="&Edit" fuFlags=0x0 grfAttribs=0x2 taskmem=1
+  next end hr=0x00000001 fetched=0
+  reset hr=0x00000000
+  skip1 hr=0x00000000
+  clone hr=0x00000000
+  clone next hr=0x00000000 verb=-1
+  skip99 hr=0x00000001
+  next16 hr=0x00000001 fetched=3
+  next2_nullfetched hr=0x80070057
+  next0 hr=0x00000000 fetched=0
+  qi_ienumoleverb hr=0x00000000 same=1
+  release -> 1
+verbset 2: [0]="NoFlags"
+set2 enumverbs hr=0x00000000 out=object
+  verb 0 name="NoFlags" fuFlags=0x0 grfAttribs=0x2 taskmem=1
+  next end hr=0x00000001 fetched=0
+  reset hr=0x00000000
+  skip1 hr=0x00000000
+  clone hr=0x00000000
+  clone next hr=0x00000001 verb=0
+  skip99 hr=0x00000001
+  next16 hr=0x00000001 fetched=1
+  next2_nullfetched hr=0x80070057
+  next0 hr=0x00000000 fetched=0
+  qi_ienumoleverb hr=0x00000000 same=1
+  release -> 1
+verbset 3: [0]="MenuOnly,8"
+set3 enumverbs hr=0x00000000 out=object
+  verb 0 name="MenuOnly" fuFlags=0x8 grfAttribs=0x2 taskmem=1
+  next end hr=0x00000001 fetched=0
+  reset hr=0x00000000
+  skip1 hr=0x00000000
+  clone hr=0x00000000
+  clone next hr=0x00000001 verb=0
+  skip99 hr=0x00000001
+  next16 hr=0x00000001 fetched=1
+  next2_nullfetched hr=0x80070057
+  next0 hr=0x00000000 fetched=0
+  qi_ienumoleverb hr=0x00000000 same=1
+  release -> 1
+verbset 4: [0]=" Spaced , 1 , 1 "
+set4 enumverbs hr=0x00000000 out=object
+  verb 0 name=" Spaced " fuFlags=0x1 grfAttribs=0x1 taskmem=1
+  next end hr=0x00000001 fetched=0
+  reset hr=0x00000000
+  skip1 hr=0x00000000
+  clone hr=0x00000000
+  clone next hr=0x00000001 verb=0
+  skip99 hr=0x00000001
+  next16 hr=0x00000001 fetched=1
+  next2_nullfetched hr=0x80070057
+  next0 hr=0x00000000 fetched=0
+  qi_ienumoleverb hr=0x00000000 same=1
+  release -> 1
+verbset 5: [0]="Good,0,0" [abc]="NotANumber,0,0"
+set5 enumverbs hr=0x00000000 out=object
+  verb 0 name="Good" fuFlags=0x0 grfAttribs=0x0 taskmem=1
+  verb 0 name="Good" fuFlags=0x0 grfAttribs=0x0 taskmem=1
+  next end hr=0x00000001 fetched=0
+  reset hr=0x00000000
+  skip1 hr=0x00000000
+  clone hr=0x00000000
+  clone next hr=0x00000000 verb=0
+  skip99 hr=0x00000001
+  next16 hr=0x00000001 fetched=2
+  next2_nullfetched hr=0x80070057
+  next0 hr=0x00000000 fetched=0
+  qi_ienumoleverb hr=0x00000000 same=1
+  release -> 1
+verbset 6: [0]="Hex,0x10,0x3"
+set6 enumverbs hr=0x00000000 out=object
+  verb 0 name="Hex" fuFlags=0x0 grfAttribs=0x0 taskmem=1
+  next end hr=0x00000001 fetched=0
+  reset hr=0x00000000
+  skip1 hr=0x00000000
+  clone hr=0x00000000
+  clone next hr=0x00000001 verb=0
+  skip99 hr=0x00000001
+  next16 hr=0x00000001 fetched=1
+  next2_nullfetched hr=0x80070057
+  next0 hr=0x00000000 fetched=0
+  qi_ienumoleverb hr=0x00000000 same=1
+  release -> 1
+verbset 7: [0]="Comma,In,Name,0,0"
+set7 enumverbs hr=0x00000000 out=object
+  verb 0 name="Comma" fuFlags=0x0 grfAttribs=0x0 taskmem=1
+  next end hr=0x00000001 fetched=0
+  reset hr=0x00000000
+  skip1 hr=0x00000000
+  clone hr=0x00000000
+  clone next hr=0x00000001 verb=0
+  skip99 hr=0x00000001
+  next16 hr=0x00000001 fetched=1
+  next2_nullfetched hr=0x80070057
+  next0 hr=0x00000000 fetched=0
+  qi_ienumoleverb hr=0x00000000 same=1
+  release -> 1
+verbset 8: [0]="Zero,0,0" [2]="Two,0,0"
+set8 enumverbs hr=0x00000000 out=object
+  verb 0 name="Zero" fuFlags=0x0 grfAttribs=0x0 taskmem=1
+  verb 2 name="Two" fuFlags=0x0 grfAttribs=0x0 taskmem=1
+  next end hr=0x00000001 fetched=0
+  reset hr=0x00000000
+  skip1 hr=0x00000000
+  clone hr=0x00000000
+  clone next hr=0x00000000 verb=2
+  skip99 hr=0x00000001
+  next16 hr=0x00000001 fetched=2
+  next2_nullfetched hr=0x80070057
+  next0 hr=0x00000000 fetched=0
+  qi_ienumoleverb hr=0x00000000 same=1
+  release -> 1
+verbset 9: [1]="One,0,0" [0]="Zero,0,0" [10]="Ten,0,0" [2]="Two,0,0"
+set9 enumverbs hr=0x00000000 out=object
+  verb 0 name="Zero" fuFlags=0x0 grfAttribs=0x0 taskmem=1
+  verb 1 name="One" fuFlags=0x0 grfAttribs=0x0 taskmem=1
+  verb 2 name="Two" fuFlags=0x0 grfAttribs=0x0 taskmem=1
+  verb 10 name="Ten" fuFlags=0x0 grfAttribs=0x0 taskmem=1
+  next end hr=0x00000001 fetched=0
+  reset hr=0x00000000
+  skip1 hr=0x00000000
+  clone hr=0x00000000
+  clone next hr=0x00000000 verb=1
+  skip99 hr=0x00000001
+  next16 hr=0x00000001 fetched=4
+  next2_nullfetched hr=0x80070057
+  next0 hr=0x00000000 fetched=0
+  qi_ienumoleverb hr=0x00000000 same=1
+  release -> 1
+verbset 10: [0]=",0,0"
+set10 enumverbs hr=0x00000000 out=object
+  verb 0 name="" fuFlags=0x0 grfAttribs=0x0 taskmem=1
+  next end hr=0x00000001 fetched=0
+  reset hr=0x00000000
+  skip1 hr=0x00000000
+  clone hr=0x00000000
+  clone next hr=0x00000001 verb=0
+  skip99 hr=0x00000001
+  next16 hr=0x00000001 fetched=1
+  next2_nullfetched hr=0x80070057
+  next0 hr=0x00000000 fetched=0
+  qi_ienumoleverb hr=0x00000000 same=1
+  release -> 1
+verbset 11: [0]=""
+set11 enumverbs hr=0x00000000 out=object
+  verb 0 name="" fuFlags=0x0 grfAttribs=0x2 taskmem=1
+  next end hr=0x00000001 fetched=0
+  reset hr=0x00000000
+  skip1 hr=0x00000000
+  clone hr=0x00000000
+  clone next hr=0x00000001 verb=0
+  skip99 hr=0x00000001
+  next16 hr=0x00000001 fetched=1
+  next2_nullfetched hr=0x80070057
+  next0 hr=0x00000000 fetched=0
+  qi_ienumoleverb hr=0x00000000 same=1
+  release -> 1
+verbset 12: [0]="Big,4294967295,4294967295"
+set12 enumverbs hr=0x00000000 out=object
+  verb 0 name="Big" fuFlags=0x7fffffff grfAttribs=0x7fffffff taskmem=1
+  next end hr=0x00000001 fetched=0
+  reset hr=0x00000000
+  skip1 hr=0x00000000
+  clone hr=0x00000000
+  clone next hr=0x00000001 verb=0
+  skip99 hr=0x00000001
+  next16 hr=0x00000001 fetched=1
+  next2_nullfetched hr=0x80070057
+  next0 hr=0x00000000 fetched=0
+  qi_ienumoleverb hr=0x00000000 same=1
+  release -> 1
+verbset 13: [0]="Neg,-1,-2"
+set13 enumverbs hr=0x00000000 out=object
+  verb 0 name="Neg" fuFlags=0xffffffff grfAttribs=0xfffffffe taskmem=1
+  next end hr=0x00000001 fetched=0
+  reset hr=0x00000000
+  skip1 hr=0x00000000
+  clone hr=0x00000000
+  clone next hr=0x00000001 verb=0
+  skip99 hr=0x00000001
+  next16 hr=0x00000001 fetched=1
+  next2_nullfetched hr=0x80070057
+  next0 hr=0x00000000 fetched=0
+  qi_ienumoleverb hr=0x00000000 same=1
+  release -> 1
+verbset 14: [0]="Words,abc,def"
+set14 enumverbs hr=0x00000000 out=object
+  verb 0 name="Words" fuFlags=0x0 grfAttribs=0x0 taskmem=1
+  next end hr=0x00000001 fetched=0
+  reset hr=0x00000000
+  skip1 hr=0x00000000
+  clone hr=0x00000000
+  clone next hr=0x00000001 verb=0
+  skip99 hr=0x00000001
+  next16 hr=0x00000001 fetched=1
+  next2_nullfetched hr=0x80070057
+  next0 hr=0x00000000 fetched=0
+  qi_ienumoleverb hr=0x00000000 same=1
+  release -> 1
+verbset 15: [+5]="Plus,0,0" [07]="Leading,0,0"
+set15 enumverbs hr=0x00000000 out=object
+  verb 5 name="Plus" fuFlags=0x0 grfAttribs=0x0 taskmem=1
+  verb 7 name="Leading" fuFlags=0x0 grfAttribs=0x0 taskmem=1
+  next end hr=0x00000001 fetched=0
+  reset hr=0x00000000
+  skip1 hr=0x00000000
+  clone hr=0x00000000
+  clone next hr=0x00000000 verb=7
+  skip99 hr=0x00000001
+  next16 hr=0x00000001 fetched=2
+  next2_nullfetched hr=0x80070057
+  next0 hr=0x00000000 fetched=0
+  qi_ienumoleverb hr=0x00000000 same=1
+  release -> 1
+verbset value: Verb value 0="ValueVerb,0,0"
+value enumverbs hr=0x80040180 out=NULL
+verbset nodefault: Verb\0 (no default) Verb\1="After,0,0"
+nodefault enumverbs hr=0x80070002 out=NULL
+set0_reregistered enumverbs hr=0x00000000 out=object
+  verb 5 name="Added" fuFlags=0x0 grfAttribs=0x0 taskmem=1
+  next end hr=0x00000001 fetched=0
+  reset hr=0x00000000
+  skip1 hr=0x00000000
+  clone hr=0x00000000
+  clone next hr=0x00000001 verb=0
+  skip99 hr=0x00000001
+  next16 hr=0x00000001 fetched=1
+  next2_nullfetched hr=0x80070057
+  next0 hr=0x00000000 fetched=0
+  qi_ienumoleverb hr=0x00000000 same=1
+  release -> 1
+== disp
+dispgetids one hr=0x00000000 id0=100 forwarded_names=1 count=1 ids=1 refs=1
+dispgetids two hr=0x80020006 id0=100 id1=-1 count=2
+dispgetids zero hr=0x00000000 forwarded_count=0
+== done

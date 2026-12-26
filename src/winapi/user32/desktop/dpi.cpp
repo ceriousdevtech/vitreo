@@ -9,14 +9,16 @@
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/user32/desktop/dpi_policy.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 #include "ipc/hwnd_registry.hpp"
 
 #include <mutex>
+#include <vitreo/hresult.hpp>
+#include <vitreo/winapi/hresult.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // ---------------------------------------------------------------------------
 // DPI awareness.
@@ -66,8 +68,8 @@ void User32ExtManager::set_manifest_dpi_awareness_context(i64 context) {
 
 void User32ExtManager::impl_SetProcessDpiAwareness(Marshaler& m) {
     // HRESULT SetProcessDpiAwareness(PROCESS_DPI_AWARENESS value)
-    constexpr u32 E_INVALIDARG = 0x80070057u;
-    constexpr u32 E_ACCESSDENIED = 0x80070005u;
+    using hresult::E_INVALIDARG;
+    using hresult::E_ACCESSDENIED;
     const u32 value = static_cast<u32>(m.arg(0));
     if (value > 2) {
         set_last_error(error_codes::ERROR_INVALID_PARAMETER);
@@ -86,7 +88,7 @@ void User32ExtManager::impl_SetProcessDpiAwareness(Marshaler& m) {
 
 void User32ExtManager::impl_GetProcessDpiAwareness(Marshaler& m) {
     // HRESULT GetProcessDpiAwareness(HANDLE hprocess, PROCESS_DPI_AWARENESS*)
-    constexpr u32 E_INVALIDARG = 0x80070057u;
+    using hresult::E_INVALIDARG;
     const u64 process = m.arg(0);
     const GuestAddr out = m.arg_ptr(1);
     const bool self = process == 0 || process == ~0ull ||
@@ -111,7 +113,7 @@ void User32ExtManager::impl_GetProcessDpiAwareness(Marshaler& m) {
 
 void User32ExtManager::impl_GetDpiForMonitor(Marshaler& m) {
     // HRESULT GetDpiForMonitor(HMONITOR, MONITOR_DPI_TYPE, UINT* dpiX, UINT* dpiY)
-    constexpr u32 E_HANDLE = 0x80070006u;
+    using hresult::E_HANDLE;
     constexpr u32 ERROR_BAD_ARGUMENTS = 0xA0;
     constexpr u32 ERROR_INVALID_ADDRESS = 0x1E7;
     const u64 hmon = m.arg(0);
@@ -126,12 +128,12 @@ void User32ExtManager::impl_GetDpiForMonitor(Marshaler& m) {
     }
     if (type > 2) {
         set_last_error(ERROR_BAD_ARGUMENTS);
-        m.set_return(0x80070000u | ERROR_BAD_ARGUMENTS);
+        m.set_return(hresult_from_win32(ERROR_BAD_ARGUMENTS));
         return;
     }
     if (px == 0 || py == 0) {
         set_last_error(ERROR_INVALID_ADDRESS);
-        m.set_return(0x80070000u | ERROR_INVALID_ADDRESS);
+        m.set_return(hresult_from_win32(ERROR_INVALID_ADDRESS));
         return;
     }
     u32 x = 96, y = 96;
@@ -196,4 +198,4 @@ void User32ExtManager::impl_SetProcessDPIAware(Marshaler& m) {
     m.set_return(1u);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

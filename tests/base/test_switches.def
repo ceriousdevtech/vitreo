@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Switches that exist only for tests/base/test_switch_registry.cpp: one per
+// parse rule, timing, role and marker kind. The names are never read by the
+// product. Columns: include/vitreo/switch.hpp.
+
+// ---- flag rules, Default Off -------------------------------------------------
+VITREO_SWITCH(t_present, "VITREO_TEST_SW_PRESENT", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter, "test: Present")
+VITREO_SWITCH(t_non_empty, "VITREO_TEST_SW_NON_EMPTY", Flag, NonEmpty, Off,
+              FirstUse, NoMarker, User, NoEmitter, "test: NonEmpty")
+VITREO_SWITCH(t_first1, "VITREO_TEST_SW_FIRST1", Flag, First1, Off, FirstUse,
+              NoMarker, User, NoEmitter, "test: First1")
+VITREO_SWITCH(t_not_first0, "VITREO_TEST_SW_NOT_FIRST0", Flag, NotFirst0, Off,
+              FirstUse, NoMarker, User, NoEmitter, "test: NotFirst0")
+VITREO_SWITCH(t_non_empty_not_first0, "VITREO_TEST_SW_NON_EMPTY_NOT_FIRST0", Flag,
+              NonEmptyNotFirst0, Off, FirstUse, NoMarker, User, NoEmitter,
+              "test: NonEmptyNotFirst0")
+VITREO_SWITCH(t_not0_exact, "VITREO_TEST_SW_NOT0_EXACT", Flag, Not0Exact, Off,
+              FirstUse, NoMarker, User, NoEmitter, "test: Not0Exact")
+VITREO_SWITCH(t_not_str0_non_empty, "VITREO_TEST_SW_NOT_STR0_NON_EMPTY", Flag,
+              NotStr0NonEmpty, Off, FirstUse, NoMarker, User, NoEmitter,
+              "test: NotStr0NonEmpty")
+VITREO_SWITCH(t_not0_or_off, "VITREO_TEST_SW_NOT0_OR_OFF", Flag, Not0OrOff, Off,
+              FirstUse, NoMarker, User, NoEmitter, "test: Not0OrOff")
+VITREO_SWITCH(t_yes_char, "VITREO_TEST_SW_YES_CHAR", Flag, YesChar, Off, FirstUse,
+              NoMarker, User, NoEmitter, "test: YesChar")
+VITREO_SWITCH(t_pctrace, "VITREO_TEST_SW_PCTRACE", Flag, PcTraceTrue, Off,
+              FirstUse, NoMarker, User, NoEmitter, "test: PcTraceTrue")
+VITREO_SWITCH(t_exactly1, "VITREO_TEST_SW_EXACTLY1", Flag, Exactly1, Off,
+              FirstUse, NoMarker, User, NoEmitter, "test: Exactly1")
+
+// ---- flag rules, Default On --------------------------------------------------
+VITREO_SWITCH(t_non_empty_on, "VITREO_TEST_SW_NON_EMPTY_ON", Flag, NonEmpty, On,
+              FirstUse, NoMarker, User, NoEmitter, "test: NonEmpty, Default On")
+VITREO_SWITCH(t_not_first0_on, "VITREO_TEST_SW_NOT_FIRST0_ON", Flag, NotFirst0, On,
+              FirstUse, NoMarker, User, NoEmitter, "test: NotFirst0, Default On")
+VITREO_SWITCH(t_not0_exact_on, "VITREO_TEST_SW_NOT0_EXACT_ON", Flag, Not0Exact, On,
+              FirstUse, NoMarker, User, NoEmitter, "test: Not0Exact, Default On")
+VITREO_SWITCH(t_not0_or_off_on, "VITREO_TEST_SW_NOT0_OR_OFF_ON", Flag, Not0OrOff,
+              On, FirstUse, NoMarker, User, NoEmitter,
+              "test: Not0OrOff, Default On")
+VITREO_SWITCH(t_yes_char_on, "VITREO_TEST_SW_YES_CHAR_ON", Flag, YesChar, On,
+              FirstUse, NoMarker, User, NoEmitter, "test: YesChar, Default On")
+VITREO_SWITCH(t_exactly1_on, "VITREO_TEST_SW_EXACTLY1_ON", Flag, Exactly1, On,
+              FirstUse, NoMarker, User, NoEmitter, "test: Exactly1, Default On")
+
+// ---- integers ----------------------------------------------------------------
+VITREO_SWITCH(t_atoi, "VITREO_TEST_SW_ATOI", Integer, Atoi, 7, FirstUse, NoMarker,
+              User, NoEmitter, "test: Atoi")
+VITREO_SWITCH(t_u32_range, "VITREO_TEST_SW_U32", Integer,
+              U32Range(1, 64, "[switch-test]"), 8, FirstUse, NoMarker, User,
+              NoEmitter, "test: U32Range")
+VITREO_SWITCH(t_u64_base10, "VITREO_TEST_SW_U64_BASE10", Integer, U64Strtoull(10),
+              5, FirstUse, NoMarker, User, NoEmitter, "test: U64Strtoull(10)")
+VITREO_SWITCH(t_u64_base0, "VITREO_TEST_SW_U64_BASE0", Integer, U64Strtoull(0), 5,
+              FirstUse, NoMarker, User, NoEmitter, "test: U64Strtoull(0)")
+VITREO_SWITCH(t_u64_digits, "VITREO_TEST_SW_U64_DIGITS", Integer, U64Digits, 5,
+              FirstUse, NoMarker, User, NoEmitter, "test: U64Digits")
+// The two silent whole-string parses of runtime/diagnostics/hostcall_ring.cpp:
+// VITREO_HOSTCALL_DUMP_LIMIT (non-zero, any size; the site caps it) and
+// VITREO_HOSTCALL_OUT_ARG (below a small count).
+VITREO_SWITCH(t_silent_nonzero, "VITREO_TEST_SW_SILENT_NONZERO", Integer,
+              SilentRange(1, NoUpperBound), 80, FirstUse, NoMarker, User,
+              NoEmitter, "test: SilentRange without an upper bound")
+VITREO_SWITCH(t_silent_bounded, "VITREO_TEST_SW_SILENT_BOUNDED", Integer,
+              SilentRange(0, 7), 0, FirstUse, NoMarker, User, NoEmitter,
+              "test: SilentRange with both bounds")
+VITREO_SWITCH(t_u32_untagged, "VITREO_TEST_SW_U32_UNTAGGED", Integer,
+              U32Range(1, 64, nullptr), 8, FirstUse, NoMarker, User, NoEmitter,
+              "test: U32Range without a tag is silent")
+VITREO_SWITCH(t_strtol, "VITREO_TEST_SW_STRTOL", Integer, Strtol(10), 0, FirstUse,
+              NoMarker, User, NoEmitter, "test: Strtol(10)")
+
+// ---- strings -----------------------------------------------------------------
+VITREO_SWITCH(t_string, "VITREO_TEST_SW_STRING", String, String, nullptr, FirstUse,
+              NoMarker, User, NoEmitter, "test: String, no default")
+VITREO_SWITCH(t_string_default, "VITREO_TEST_SW_STRING_DEFAULT", String, String,
+              "fallback", FirstUse, NoMarker, User, NoEmitter,
+              "test: String with a default")
+
+// ---- timing, role, views -----------------------------------------------------
+VITREO_SWITCH(t_latch, "VITREO_TEST_SW_LATCH", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter, "test: shared latch")
+VITREO_SWITCH_VIEW(t_latch_first1, "VITREO_TEST_SW_LATCH", Flag, First1, Off,
+                   FirstUse, NoMarker, User, NoEmitter,
+                   "test: a second interpretation of the same name")
+VITREO_SWITCH(t_untouched, "VITREO_TEST_SW_UNTOUCHED", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "test: FirstUse is not resolved by registration")
+VITREO_SWITCH(t_static_init, "VITREO_TEST_SW_STATIC_INIT", Flag, Present, Off,
+              StaticInit, NoMarker, User, AffectsEmitter,
+              "test: StaticInit is resolved by registration")
+VITREO_SWITCH(t_every_call, "VITREO_TEST_SW_EVERY_CALL", Flag, Present, Off,
+              EveryCall, NoMarker, User, NoEmitter, "test: EveryCall flag")
+VITREO_SWITCH(t_self_set, "VITREO_TEST_SW_SELF_SET", Flag, Present, Off, EveryCall,
+              NoMarker, SelfSet, NoEmitter, "test: SelfSet never latches")
+VITREO_SWITCH(t_child_channel, "VITREO_TEST_SW_CHILD_CHANNEL", String, String,
+              nullptr, EveryCall, NoMarker, ParentToChild, NoEmitter,
+              "test: ParentToChild never latches")
+// Rows the concurrency test resolves from several threads at once.
+VITREO_SWITCH(t_race_flag, "VITREO_TEST_SW_RACE_FLAG", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter, "test: racing first reads")
+VITREO_SWITCH(t_race_integer, "VITREO_TEST_SW_RACE_INTEGER", Integer,
+              U32Range(1, 64, "[switch-race]"), 8, FirstUse, NoMarker, User,
+              NoEmitter, "test: racing first reads, one warning")
+VITREO_SWITCH(t_race_string, "VITREO_TEST_SW_RACE_STRING", String, String,
+              nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "test: racing first reads, one copy")
+VITREO_SWITCH(t_live_integer, "VITREO_TEST_SW_LIVE_INTEGER", Integer, Atoi, 3,
+              EveryCall, NoMarker, User, NoEmitter, "test: EveryCall integer")
+
+// ---- markers (the paths are replaced by temp files in the tests) -------------
+VITREO_SWITCH(t_or_marker, "VITREO_TEST_SW_OR_MARKER", Flag, Present, Off,
+              FirstUse, Or("/tmp/vitreo-test-switch-or"), User, NoEmitter,
+              "test: variable or marker file")
+VITREO_SWITCH(t_or_progname, "VITREO_TEST_SW_OR_PROGNAME", Flag, Present, Off,
+              FirstUse, OrProgname("/tmp/vitreo-test-switch-proc-%s"), User,
+              NoEmitter, "test: variable or per-process marker file")
+VITREO_SWITCH(t_on_or_marker, "VITREO_TEST_SW_ON_OR_MARKER", Flag, Not0Exact, On,
+              FirstUse, Or("/tmp/vitreo-test-switch-on-or"), User, NoEmitter,
+              "test: Default On, variable or marker file")
+VITREO_SWITCH(t_marker, "/tmp/vitreo-test-switch-exists", Marker, None, Off,
+              FirstUse, Exists, User, NoEmitter, "test: latched marker file")
+VITREO_SWITCH(t_polled, "/tmp/vitreo-test-switch-polled", PolledMarker, None, Off,
+              EveryCall, Polled(3600000), User, NoEmitter,
+              "test: polled marker file (an hour's period: only the seam re-probes)")
+VITREO_SWITCH(t_emit_every, "VITREO_TEST_SW_EMIT_EVERY", Flag, Not0Exact, Off,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "test: every-call emitter flag (frozen by freeze_emitter_environment)")
+VITREO_SWITCH(t_plain_every, "VITREO_TEST_SW_PLAIN_EVERY", Flag, Not0Exact, Off,
+              EveryCall, NoMarker, User, NoEmitter,
+              "test: every-call flag the emitter never reads")

@@ -8,13 +8,13 @@
 ///
 /// Both entries are here because a split cut across a caller and its callee.
 /// `normalize_dir_path` is defined near the top of kernel32_ext.cpp and used by
-/// the path APIs that moved to kernel32_environment.cpp.
+/// the path APIs in environment/environment_ext.cpp.
 
 #include <vitreo/common.hpp>
 
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 /// Trailing-backslash normalisation for a directory path, the form the Win32
 /// path APIs hand back. Defined in kernel32_ext.cpp.
@@ -30,4 +30,4 @@ void iocp_diag_log(const char* format, ...);
 /// Defined in kernel32_ext.cpp.
 [[nodiscard]] u32 host_logical_processor_count() noexcept;
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

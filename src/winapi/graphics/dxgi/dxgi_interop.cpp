@@ -30,7 +30,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dxgi {
 
 bool DxgiManager::is_adapter_object(GuestAddr address) const {
     ApiLock lock(*this);
@@ -187,4 +187,4 @@ u32 DxgiManager::query_object_interface(GuestAddr object_address,
     return dxgi::S_OK;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dxgi

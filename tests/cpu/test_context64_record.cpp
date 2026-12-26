@@ -113,7 +113,7 @@ TEST_F(Context64RecordTest, DebugRegistersAreZero) {
     EXPECT_EQ(q(0x78), kUntouched);
 }
 
-// SET control|float: integer fields in the record are NOT applied; MXCSR comes
+// SET control|float: integer fields in the record are not applied; MXCSR comes
 // from 0x34 (not FltSave.MxCsr); the x87 control word from FltSave.
 TEST_F(Context64RecordTest, LoadAppliesOnlySelectedGroups) {
     ASSERT_EQ(store_context64(m_memory, kRecord, m_cpu, kContext64Full), Context64Status::Ok);

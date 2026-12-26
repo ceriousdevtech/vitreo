@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file mdi.cpp
-/// @brief MDI APIs.
+/// @brief MDI default procedures: DefFrameProcW, DefMDIChildProcW,
+///        TranslateMDISysAccel.
 ///
-/// Closed cut from user32_ext.cpp — verified with plan_extraction.py.
+/// The multiple-document-interface entry points. No MDI client is implemented:
+/// the default procedures return 0 and TranslateMDISysAccel reports the
+/// message as not translated.
 
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/user32/user32_internal.hpp"
@@ -12,11 +15,11 @@
 #include "winapi/user32/messages/message_loop.hpp"
 #include "winapi/user32/messages/message_send.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "windowing/model/hwnd_manager.hpp"
@@ -44,7 +47,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // ----- MDI APIs -----
 
@@ -67,4 +70,4 @@ void User32ExtManager::impl_TranslateMDISysAccel(Marshaler& m) {
     m.set_return(0u);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

@@ -1,5 +1,6 @@
 #include "checkpoint_format.hpp"
 
+#include <vitreo/hash.hpp>
 #include <array>
 #include <cstring>
 #include <fstream>
@@ -9,18 +10,11 @@ namespace vitreo::checkpoint {
 namespace {
 
 constexpr std::array<u8, 8> kMagic{'V', 'T', 'R', 'M', 'C', 'K', 'P', 'T'};
-constexpr u64 kFnvOffset = 1469598103934665603ULL;
-constexpr u64 kFnvPrime = 1099511628211ULL;
 constexpr u64 kMaxRecords = 16ULL * 1024ULL * 1024ULL;
 constexpr u64 kMaxBlob = 64ULL * 1024ULL * 1024ULL;
 
 u64 checksum(std::span<const u8> bytes) {
-    u64 value = kFnvOffset;
-    for (u8 byte : bytes) {
-        value ^= byte;
-        value *= kFnvPrime;
-    }
-    return value;
+    return fnv1a64_bytes(bytes.data(), bytes.size(), kFnv1a64TruncatedBasis);
 }
 
 class Writer {

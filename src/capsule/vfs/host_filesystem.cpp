@@ -2,16 +2,21 @@
 /// @brief Host filesystem implementation using POSIX APIs
 
 #include "host_filesystem.hpp"
+#include "ntfs_store.hpp"
+#include "vitreo/coarse_filetime.hpp"
 
 #include "win_path.hpp"
 #include "share_access.hpp"
 #include "platform/host_volume_space.hpp"
+#include "core/base/diag_switches.hpp"
+#include "core/base/profile_switches.hpp"
 
 #include <cerrno>
 #include <optional>
 #include <chrono>
 #include <cstring>
 #include <ctime>
+#include <limits>
 #include <cstdlib>
 #include <dirent.h>
 #include <fcntl.h>
@@ -31,7 +36,7 @@ namespace vitreo::capsule {
 namespace {
 
 [[nodiscard]] bool io_stats_enabled() noexcept {
-    static const bool enabled = (std::getenv("VITREO_IO_STATS") != nullptr);
+    static const bool enabled = switches::profile::io_stats.enabled();
     return enabled;
 }
 
@@ -58,7 +63,7 @@ namespace {
     }
     std::optional<std::string> match;
     while (const dirent* entry = ::readdir(stream)) {
-        if (case_insensitive_equals(entry->d_name, name)) {
+        if (ascii_iequals(entry->d_name, name)) {
             match.emplace(entry->d_name);
             break;
         }
@@ -187,21 +192,10 @@ void maybe_print_live_io_stats() {
 // FileTime Utilities
 // =============================================================================
 
-/// Convert Unix time_t to Windows FILETIME
-/// FILETIME is 100-nanosecond intervals since January 1, 1601
-/// Unix time is seconds since January 1, 1970
-/// Difference is 11644473600 seconds
-static FileTime unix_time_to_filetime(time_t t) noexcept {
-    constexpr i64 UNIX_TO_FILETIME_OFFSET = 11644473600LL;
-    constexpr i64 FILETIME_TICKS_PER_SECOND = 10000000LL;
-    
-    return static_cast<FileTime>(
-        (static_cast<i64>(t) + UNIX_TO_FILETIME_OFFSET) * FILETIME_TICKS_PER_SECOND
-    );
-}
-
+/// The clock KUSER_SHARED_DATA.SystemTime publishes: Windows stamps a new
+/// file with that coarse system time (filetime_tick_probe).
 FileTime current_file_time() noexcept {
-    return unix_time_to_filetime(std::time(nullptr));
+    return filetime_now_tick();
 }
 
 // =============================================================================
@@ -345,7 +339,7 @@ VfsError HostFileSystem::errno_to_vfs_error_for(int err,
     if (std::filesystem::is_directory(parent, ec)) return VfsError::FileNotFound;
 
     // Not a directory. is_directory() reports an absent path by returning
-    // false *and* setting ec to no_such_file_or_directory — that is the
+    // false *and* setting ec to no_such_file_or_directory -- that is the
     // missing-parent case, and it must stay PathNotFound. Any other error
     // means the query itself failed and we cannot tell, so prefer the more
     // specific leaf-missing answer over claiming the whole path is gone.
@@ -454,24 +448,6 @@ bool apply_dos_attrs(const std::string& host_path, int fd, const struct stat& st
     return stored || (v & ~(kAttrReadOnly | kAttrArchive | kAttrNormal)) == 0;
 }
 
-FileTime timespec_to_filetime(const struct timespec& ts) {
-    constexpr i64 kOffset = 11644473600LL;
-    return static_cast<FileTime>((static_cast<i64>(ts.tv_sec) + kOffset) * 10000000LL +
-                                 ts.tv_nsec / 100);
-}
-
-struct timespec filetime_to_timespec(u64 ft) {
-    constexpr i64 kOffset = 11644473600LL * 10000000LL;
-    const i64 rel = static_cast<i64>(ft) - kOffset;
-    i64 sec = rel / 10000000LL;
-    i64 rem = rel % 10000000LL;
-    if (rem < 0) { rem += 10000000LL; sec -= 1; }
-    struct timespec ts{};
-    ts.tv_sec = static_cast<time_t>(sec);
-    ts.tv_nsec = static_cast<long>(rem * 100);
-    return ts;
-}
-
 bool host_is_readonly(const std::string& host_path, const struct stat& st) {
     if (!S_ISDIR(st.st_mode)) return (st.st_mode & S_IWUSR) == 0;
     const auto v = read_dos_attrs(host_path, -1);
@@ -481,11 +457,21 @@ bool host_is_readonly(const std::string& host_path, const struct stat& st) {
 }  // namespace
 
 FileInfo HostFileSystem::stat_to_file_info(const struct stat& st,
-                                           std::optional<u32> stored) {
+                                           std::optional<u32> stored) const {
     FileInfo info;
     info.size = static_cast<u64>(st.st_size);
     info.volume_id = static_cast<u64>(st.st_dev);
     info.file_id = static_cast<u64>(st.st_ino);
+    info.host_dev = static_cast<u64>(st.st_dev);
+    info.host_ino = static_cast<u64>(st.st_ino);
+    if (ntfs_ && static_cast<u64>(st.st_dev) == ntfs_->root_dev()) {
+        // One source of truth: the FRN the generated MFT uses
+        // (ntfs_store.hpp), and the 64-bit serial FileIdInfo reports.
+        if (auto frn = ntfs_->frn_for(info.host_dev, info.host_ino, S_ISDIR(st.st_mode))) {
+            info.file_id = *frn;
+        }
+        info.volume_id = ntfs_->serial64();
+    }
     info.link_count = static_cast<u32>(st.st_nlink);
 
     // Attribute word (Learn: File Attribute Constants). A file Windows
@@ -505,10 +491,10 @@ FileInfo HostFileSystem::stat_to_file_info(const struct stat& st,
     info.attributes = static_cast<FileAttributes>(a);
 
     // FILETIME carries 100 ns units; keep the host's sub-second part.
-    info.creation_time = timespec_to_filetime(st.st_birthtimespec);
-    info.last_access_time = timespec_to_filetime(st.st_atimespec);
-    info.last_write_time = timespec_to_filetime(st.st_mtimespec);
-    info.change_time = timespec_to_filetime(st.st_ctimespec);
+    info.creation_time = filetime_from_timespec(st.st_birthtimespec);
+    info.last_access_time = filetime_from_timespec(st.st_atimespec);
+    info.last_write_time = filetime_from_timespec(st.st_mtimespec);
+    info.change_time = filetime_from_timespec(st.st_ctimespec);
     return info;
 }
 
@@ -522,6 +508,7 @@ Result<void, VfsError> HostFileSystem::set_attributes(std::string_view path,
     if (!apply_dos_attrs(host_path, -1, st, attributes)) {
         return Result<void, VfsError>::err(VfsError::AccessDenied);
     }
+    ntfs_note_path(host_path, ntfs::usn_reason::BasicInfoChange, true);
     return Result<void, VfsError>::ok();
 }
 
@@ -541,6 +528,7 @@ Result<void, VfsError> HostFileSystem::set_handle_attributes(FileHandle handle,
     if (!apply_dos_attrs(std::string(), state->fd, st, attributes)) {
         return Result<void, VfsError>::err(VfsError::AccessDenied);
     }
+    ntfs_note_handle(*state, ntfs::usn_reason::BasicInfoChange);
     return Result<void, VfsError>::ok();
 }
 
@@ -600,6 +588,11 @@ Result<void, VfsError> HostFileSystem::set_file_times_ft(FileHandle handle,
             return Result<void, VfsError>::err(errno_to_vfs_error(errno));
         }
     }
+    if ((access && *access != 0 && *access != kSuspend) ||
+        (write && *write != 0 && *write != kSuspend) ||
+        (creation && *creation != 0 && *creation != kSuspend)) {
+        ntfs_note_handle(*state, ntfs::usn_reason::BasicInfoChange);
+    }
     return Result<void, VfsError>::ok();
 }
 
@@ -649,7 +642,7 @@ namespace {
 // kernel shares between them. flock(2) is that primitive: the lock belongs
 // to the open file description, so it follows dup()'d descriptors (a section
 // mapped over the file keeps it alive), it is released when the last
-// descriptor closes — including on SIGKILL — and it conflicts across
+// descriptor closes -- including on SIGKILL -- and it conflicts across
 // descriptions inside one process as well as between processes.
 //
 // A handle opened without delete sharing holds a shared lock; DeleteFile
@@ -662,6 +655,49 @@ void hold_no_delete_lock(int fd, ShareMode share) noexcept {
     // Best effort: a refused shared lock means a DeleteFile probe is in
     // flight on this very file, which is about to disappear anyway.
     (void)::flock(fd, LOCK_SH | LOCK_NB);
+}
+
+// For OPEN_ALWAYS and CREATE_ALWAYS, distinguish a new inode from an
+// existing file before stamping its creation time. O_EXCL makes that
+// distinction reliable if another process creates the path concurrently.
+int open_host_file(const std::string& path, int flags, bool& created) {
+    if ((flags & (O_CREAT | O_EXCL)) != O_CREAT) {
+        const int fd = ::open(path.c_str(), flags, 0644);
+        created = fd >= 0 && (flags & O_CREAT) != 0;
+        return fd;
+    }
+
+    for (;;) {
+        const int existing = ::open(path.c_str(), flags & ~O_CREAT, 0644);
+        if (existing >= 0 || errno != ENOENT) return existing;
+
+        const int fd = ::open(path.c_str(), flags | O_EXCL, 0644);
+        if (fd >= 0) {
+            created = true;
+            return fd;
+        }
+        if (errno != EEXIST) return fd;
+
+        // O_EXCL rejects a symlink even if its target is absent. Keep the
+        // host's normal symlink-following creation semantics in this case.
+        struct stat entry{};
+        if (::lstat(path.c_str(), &entry) == 0 && S_ISLNK(entry.st_mode)) {
+            return ::open(path.c_str(), flags, 0644);
+        }
+    }
+}
+
+void stamp_new_file(int fd) {
+    // filetime_tick_probe: all three times equal SystemTime at creation.
+    // ATTR_CMN_CRTIME, ATTR_CMN_MODTIME and ATTR_CMN_ACCTIME are supplied
+    // together in attribute order. Mounts that cannot set these retain
+    // the timestamps assigned by the host at creation.
+    struct attrlist attrs{};
+    attrs.bitmapcount = ATTR_BIT_MAP_COUNT;
+    attrs.commonattr = ATTR_CMN_CRTIME | ATTR_CMN_MODTIME | ATTR_CMN_ACCTIME;
+    const auto snapshot = filetime_to_timespec(current_file_time());
+    struct timespec times[] = {snapshot, snapshot, snapshot};
+    (void)::fsetattrlist(fd, &attrs, times, sizeof(times), 0);
 }
 
 bool other_handles_deny_delete(const std::string& host_path) noexcept {
@@ -690,7 +726,7 @@ Result<FileHandle, VfsError> HostFileSystem::open(
     
     // Access mode.  NOTE: has_access() is a bitwise-ANY test and ReadWrite is
     // (Read | Write), so has_access(access, ReadWrite) is true even for a
-    // read-only request — using it here would force O_RDWR and fail (EACCES)
+    // read-only request -- using it here would force O_RDWR and fail (EACCES)
     // on read-only files such as CD-ROM media.  Test the individual bits.
     const bool want_write = has_access(access, AccessMode::Write);
     const bool want_read  = has_access(access, AccessMode::Read);
@@ -721,7 +757,7 @@ Result<FileHandle, VfsError> HostFileSystem::open(
             break;
     }
     
-    // Share access (Learn: CreateFileW dwShareMode) is arbitrated BEFORE
+    // Share access (Learn: CreateFileW dwShareMode) is arbitrated before
     // the open can truncate anything: a CREATE_ALWAYS / TRUNCATE_EXISTING
     // that loses a sharing check must leave the data intact.
     const u32 share_access_bits =
@@ -748,8 +784,13 @@ Result<FileHandle, VfsError> HostFileSystem::open(
         }
     }
 
-    // Open the file
-    int fd = ::open(host_path.c_str(), flags, 0644);
+    u64 ntfs_pre_size = 0;
+    if (ntfs_ && (flags & O_TRUNC)) {
+        struct stat pre_trunc{};
+        if (::stat(host_path.c_str(), &pre_trunc) == 0) ntfs_pre_size = static_cast<u64>(pre_trunc.st_size);
+    }
+    bool created = false;
+    int fd = open_host_file(host_path, flags, created);
     if (fd < 0 && errno == EISDIR &&
         disposition == CreationDisposition::OpenExisting) {
         // A directory handle is metadata-only at the host boundary. POSIX
@@ -797,6 +838,22 @@ Result<FileHandle, VfsError> HostFileSystem::open(
         token = *t;
     }
     
+    if (created) stamp_new_file(fd);
+
+    u64 ntfs_frn = 0;
+    if (ntfs_) {
+        if (auto t = ntfs_target(host_path)) {
+            ntfs_frn = t->frn;
+            ntfs_->opened(ntfs_frn);
+            if (created) {
+                ntfs_->note(*t, ntfs::usn_reason::FileCreate, false);
+            } else if ((flags & O_TRUNC) && ntfs_pre_size > 0) {
+                ntfs_->note(*t, ntfs::usn_reason::DataTruncation, false);
+            }
+            if (created || (flags & O_TRUNC)) ntfs_remember(host_path);
+        }
+    }
+
     FileHandle handle = allocate_handle();
     
     auto state = std::make_shared<OpenFileState>();
@@ -808,6 +865,7 @@ Result<FileHandle, VfsError> HostFileSystem::open(
     state->dev = static_cast<u64>(st.st_dev);
     state->ino = static_cast<u64>(st.st_ino);
     state->share_token = token;
+    state->ntfs_frn = ntfs_frn;
     if (!state->is_directory) hold_no_delete_lock(fd, share);
 
     open_files_[handle] = std::move(state);
@@ -831,7 +889,19 @@ Result<void, VfsError> HostFileSystem::close(FileHandle handle) {
         return Result<void, VfsError>::err(VfsError::InvalidHandle);
     }
 
+    const std::lock_guard<std::shared_mutex> reads_done(state->reading);
     std::lock_guard<std::mutex> state_lock(state->mutex);
+    if (ntfs_ && state->ntfs_frn) {
+        const std::string host_path = to_host_path(state->path);
+        if (auto t = ntfs_target(host_path); t && t->frn == state->ntfs_frn) {
+            ntfs_->closed(*t);
+            ntfs_remember(host_path);
+        } else {
+            ntfs::ChangeTarget gone;
+            gone.frn = state->ntfs_frn;
+            ntfs_->closed(gone);
+        }
+    }
     if (state->fd >= 0) {
         ::close(state->fd);
         state->fd = -1;
@@ -975,6 +1045,82 @@ Result<usize, VfsError> HostFileSystem::read(FileHandle handle, std::span<u8> bu
     return Result<usize, VfsError>::ok(static_cast<usize>(bytes_read));
 }
 
+Result<usize, VfsError> HostFileSystem::read_at(FileHandle handle, u64 offset,
+                                                std::span<u8> buffer,
+                                                bool move_pointer) {
+    if (offset > static_cast<u64>(std::numeric_limits<i64>::max())) {
+        return Result<usize, VfsError>::err(VfsError::InvalidArgument);
+    }
+    std::shared_ptr<OpenFileState> state;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        state = get_open_file(handle);
+    }
+    if (!state) {
+        return Result<usize, VfsError>::err(VfsError::InvalidHandle);
+    }
+
+    const std::shared_lock<std::shared_mutex> reading(state->reading);
+    bool hold_atime = false;
+    struct timespec held_atime{};
+    {
+        std::lock_guard<std::mutex> state_lock(state->mutex);
+        if (state->fd < 0) {
+            return Result<usize, VfsError>::err(VfsError::InvalidHandle);
+        }
+        // As read(): FILE_EXECUTE is enough.
+        if (!has_access(state->access, AccessMode::Read) &&
+            !has_access(state->access, AccessMode::Execute)) {
+            return Result<usize, VfsError>::err(VfsError::AccessDenied);
+        }
+        // An adopted descriptor without positions (a pipe) has no byte @p offset.
+        if (state->native_position && ::lseek(state->fd, 0, SEEK_CUR) < 0) {
+            return Result<usize, VfsError>::err(VfsError::AccessDenied);
+        }
+        if (!range_io_allowed(state->dev, state->ino,
+                              reinterpret_cast<u64>(state.get()), offset,
+                              buffer.size(), /*write=*/false)) {
+            return Result<usize, VfsError>::err(VfsError::LockViolation);
+        }
+        hold_atime = state->hold_atime;
+        held_atime = state->held_atime;
+    }
+
+    const bool stats = io_stats_enabled();
+    auto start = std::chrono::steady_clock::time_point{};
+    if (stats) {
+        start = std::chrono::steady_clock::now();
+    }
+    const ssize_t bytes_read = ::pread(state->fd, buffer.data(), buffer.size(),
+                                       static_cast<off_t>(offset));
+    const int read_errno = errno;
+    if (stats) {
+        g_io_stats.read_calls.fetch_add(1, std::memory_order_relaxed);
+        g_io_stats.read_ns.fetch_add(
+            elapsed_ns(start, std::chrono::steady_clock::now()),
+            std::memory_order_relaxed);
+        if (bytes_read > 0) {
+            g_io_stats.read_bytes.fetch_add(static_cast<u64>(bytes_read),
+                                            std::memory_order_relaxed);
+        }
+    }
+    if (bytes_read < 0) {
+        return Result<usize, VfsError>::err(errno_to_vfs_error(read_errno));
+    }
+    if (hold_atime) {
+        const struct timespec t[2] = {held_atime, {0, UTIME_OMIT}};
+        (void)::futimens(state->fd, t);
+    }
+    if (move_pointer && (bytes_read > 0 || buffer.empty())) {
+        std::lock_guard<std::mutex> state_lock(state->mutex);
+        state->position = offset + static_cast<u64>(bytes_read);
+        if (state->native_position) {
+            (void)::lseek(state->fd, static_cast<off_t>(state->position), SEEK_SET);
+        }
+    }
+    return Result<usize, VfsError>::ok(static_cast<usize>(bytes_read));
+}
+
 Result<usize, VfsError> HostFileSystem::write(FileHandle handle, std::span<const u8> data) {
     std::shared_ptr<OpenFileState> state;
     {
@@ -1006,6 +1152,19 @@ Result<usize, VfsError> HostFileSystem::write(FileHandle handle, std::span<const
         return Result<usize, VfsError>::err(VfsError::LockViolation);
     }
 
+    if (ntfs_ && state->ntfs_frn && !data.empty() &&
+        (state->ntfs_reasons & (ntfs::usn_reason::DataExtend | ntfs::usn_reason::DataOverwrite)) !=
+            (ntfs::usn_reason::DataExtend | ntfs::usn_reason::DataOverwrite)) {
+        struct stat wst{};
+        if (::fstat(state->fd, &wst) == 0) {
+            const u64 size = static_cast<u64>(wst.st_size);
+            u32 reason = 0;
+            if (state->position < size) reason |= ntfs::usn_reason::DataOverwrite;
+            if (state->position + data.size() > size) reason |= ntfs::usn_reason::DataExtend;
+            if (reason & ~state->ntfs_reasons) ntfs_note_handle(*state, reason);
+        }
+    }
+
     const bool stats = io_stats_enabled();
     auto start = std::chrono::steady_clock::time_point{};
     if (stats) {
@@ -1023,7 +1182,7 @@ Result<usize, VfsError> HostFileSystem::write(FileHandle handle, std::span<const
                 : ::pwrite(state->fd, ptr, remaining,
                            static_cast<off_t>(state->position + total_written));
         if (bytes_written < 0) {
-            if (errno == EINTR) continue;  // Interrupted — retry
+            if (errno == EINTR) continue;  // Interrupted -- retry
             // A disk-file write that cannot complete fails (ENOSPC ->
             // ERROR_DISK_FULL); it is not reported as a short success.
             return Result<usize, VfsError>::err(errno_to_vfs_error(errno));
@@ -1134,8 +1293,15 @@ Result<void, VfsError> HostFileSystem::truncate(FileHandle handle, u64 new_size)
         return Result<void, VfsError>::err(VfsError::InvalidHandle);
     }
     
+    struct stat tst{};
+    const bool have_size = ntfs_ && state->ntfs_frn && ::fstat(state->fd, &tst) == 0;
     if (::ftruncate(state->fd, static_cast<off_t>(new_size)) < 0) {
         return Result<void, VfsError>::err(errno_to_vfs_error(errno));
+    }
+    if (have_size && static_cast<u64>(tst.st_size) != new_size) {
+        ntfs_note_handle(*state, new_size < static_cast<u64>(tst.st_size)
+                                     ? ntfs::usn_reason::DataTruncation
+                                     : ntfs::usn_reason::DataExtend);
     }
     
     return Result<void, VfsError>::ok();
@@ -1224,6 +1390,7 @@ Result<void, VfsError> HostFileSystem::set_file_times(
     if (::futimens(state->fd, times) < 0) {
         return Result<void, VfsError>::err(errno_to_vfs_error(errno));
     }
+    ntfs_note_handle(*state, ntfs::usn_reason::BasicInfoChange);
     return Result<void, VfsError>::ok();
 }
 
@@ -1243,6 +1410,25 @@ bool HostFileSystem::volume_info(VolumeInfo& info) const noexcept {
     // totals.
     platform::HostVolumeSpace space;
     if (!platform::host_volume_space(root_.c_str(), space)) {
+        return true;
+    }
+    if (ntfs_) {
+        // The generated NTFS volume (ntfs_store.hpp): its own cluster
+        // count, and free space that is what the host can still give, less
+        // nothing the volume's $Bitmap shows as used.
+        info.filesystem_flags |= 0x00400000u |  // FILE_SUPPORTS_HARD_LINKS
+                                 0x02000000u;   // FILE_SUPPORTS_USN_JOURNAL
+        const ntfs::Layout l = ntfs_->layout();
+        const u64 used = std::min(l.total_clusters, ntfs_->used_clusters());
+        const u64 free = std::min(space.available_bytes / ntfs::kClusterBytes,
+                                  l.total_clusters - used);
+        info.bytes_per_sector = 512;
+        info.sectors_per_cluster = ntfs::kClusterBytes / 512;
+        info.total_clusters = static_cast<u32>(std::min<u64>(l.total_clusters, 0xFFFFFFFFull));
+        info.free_clusters = static_cast<u32>(std::min<u64>(free, 0xFFFFFFFFull));
+        info.total_bytes = l.total_clusters * ntfs::kClusterBytes;
+        info.free_bytes = free * ntfs::kClusterBytes;
+        info.available_bytes = info.free_bytes;
         return true;
     }
     const u64 unit = space.allocation_unit;
@@ -1338,7 +1524,7 @@ Result<std::vector<DirectoryEntry>, VfsError> HostFileSystem::list_dir(std::stri
     DIR* dir = ::opendir(host_path.c_str());
     if (!dir) {
         // For enumeration the leaf *is* the directory, so its absence is a
-        // missing path, not a missing file — matching FindFirstFile, which
+        // missing path, not a missing file -- matching FindFirstFile, which
         // reports ERROR_PATH_NOT_FOUND for a directory that does not exist.
         return Result<std::vector<DirectoryEntry>, VfsError>::err(
             errno_to_vfs_error(errno)
@@ -1412,13 +1598,14 @@ Result<void, VfsError> HostFileSystem::create_dir(std::string_view path) {
         return Result<void, VfsError>::err(
             errno_to_vfs_error_for(errno, host_path));
     }
+    ntfs_note_path(host_path, ntfs::usn_reason::FileCreate, true);
 
     return Result<void, VfsError>::ok();
 }
 
 Result<void, VfsError> HostFileSystem::remove(std::string_view path) {
     std::string host_path = to_host_path(path);
-    static const bool diag = std::getenv("VITREO_FILE_DIAG") != nullptr;
+    static const bool diag = switches::diag::file_diag.enabled();
 
     // Check if it's a directory or file (lstat: unlink a symlink itself).
     struct stat st;
@@ -1461,6 +1648,8 @@ Result<void, VfsError> HostFileSystem::remove(std::string_view path) {
         return Result<void, VfsError>::err(VfsError::SharingViolation);
     }
 
+    const std::optional<ntfs::ChangeTarget> ntfs_gone =
+        ntfs_ ? ntfs_target(host_path) : std::nullopt;
     int result;
     if (S_ISDIR(st.st_mode)) {
         result = ::rmdir(host_path.c_str());
@@ -1496,6 +1685,15 @@ Result<void, VfsError> HostFileSystem::remove(std::string_view path) {
         return Result<void, VfsError>::err(mapped);
     }
 
+    if (ntfs_gone) {
+        // The last name deletes the file; another name only changes links.
+        if (!S_ISDIR(st.st_mode) && st.st_nlink > 1) {
+            ntfs_->note_close_reason(*ntfs_gone, ntfs::usn_reason::HardLinkChange);
+        } else {
+            ntfs_->note_close_reason(*ntfs_gone, ntfs::usn_reason::FileDelete);
+            ntfs_->free_record(ntfs_gone->frn & ntfs::kRecordMask);
+        }
+    }
     if (diag) {
         std::fprintf(stderr, "[vfsdiag] remove guest='%.*s' host='%s' -> ok\n",
                      static_cast<int>(path.size()), path.data(), host_path.c_str());
@@ -1539,6 +1737,8 @@ Result<void, VfsError> HostFileSystem::rename(
         }
     }
 
+    const std::optional<ntfs::ChangeTarget> ntfs_old =
+        ntfs_ ? ntfs_target(old_host_path) : std::nullopt;
     if (::rename(old_host_path.c_str(), new_host_path.c_str()) < 0) {
         const int rename_errno = errno;
         if (rename_errno == ENOENT) {
@@ -1555,6 +1755,10 @@ Result<void, VfsError> HostFileSystem::rename(
         }
         return Result<void, VfsError>::err(
             errno_to_vfs_error_for(rename_errno, old_host_path));
+    }
+    if (ntfs_old) {
+        ntfs_->note_rename_old(*ntfs_old);
+        ntfs_note_path(new_host_path, ntfs::usn_reason::RenameNewName, true);
     }
     
     return Result<void, VfsError>::ok();
@@ -1639,14 +1843,23 @@ Result<void, VfsError> HostFileSystem::rename_open(
                 restore(old_rel);
                 return Result<void, VfsError>::err(VfsError::SharingViolation);
             }
+            const std::optional<ntfs::ChangeTarget> replaced =
+                ntfs_ ? ntfs_target(new_host) : std::nullopt;
             if (::unlink(new_host.c_str()) < 0) {
                 restore(old_rel);
                 return Result<void, VfsError>::err(
                     errno_to_vfs_error_for(errno, new_host));
             }
+            if (replaced) {
+                ntfs_->note_close_reason(*replaced, new_st.st_nlink > 1
+                    ? ntfs::usn_reason::HardLinkChange : ntfs::usn_reason::FileDelete);
+                if (new_st.st_nlink <= 1) ntfs_->free_record(replaced->frn & ntfs::kRecordMask);
+            }
         }
     }
 
+    const std::optional<ntfs::ChangeTarget> ntfs_old =
+        ntfs_ ? ntfs_target(old_host) : std::nullopt;
     if (::rename(old_host.c_str(), new_host.c_str()) < 0) {
         const int rename_errno = errno;
         restore(old_rel);
@@ -1657,6 +1870,10 @@ Result<void, VfsError> HostFileSystem::rename_open(
     {
         std::lock_guard<std::mutex> sl(state->mutex);
         state->path = std::string(new_relative);
+    }
+    if (ntfs_old) {
+        ntfs_->note_rename_old(*ntfs_old);
+        ntfs_note_path(new_host, ntfs::usn_reason::RenameNewName, false);
     }
     restore(std::string(new_relative));
     return Result<void, VfsError>::ok();
@@ -1675,6 +1892,11 @@ Result<void, VfsError> HostFileSystem::create_hard_link(
         }
         return Result<void, VfsError>::err(
             errno_to_vfs_error_for(link_errno, existing_host_path));
+    }
+    if (ntfs_) {
+        if (auto t = ntfs_target(new_host_path)) {
+            ntfs_->note_close_reason(*t, ntfs::usn_reason::HardLinkChange);
+        }
     }
     return Result<void, VfsError>::ok();
 }

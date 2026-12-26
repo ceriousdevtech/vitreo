@@ -31,7 +31,7 @@ static DecodedInstruction decode(const std::initializer_list<u8>& bytes,
 // ============================================================================
 
 TEST(SseCmpDecoder, CmppsXmm0Xmm1Eq) {
-    // 0F C2 C1 00 — CMPPS xmm0, xmm1, 0 (EQ)
+    // 0F C2 C1 00 -- CMPPS xmm0, xmm1, 0 (EQ)
     auto inst = decode({0x0F, 0xC2, 0xC1, 0x00});
     EXPECT_EQ(inst.opcode, Opcode::CMPPS_XMM_XMMM128_IMM8);
     EXPECT_EQ(inst.operand_count, 3);
@@ -44,7 +44,7 @@ TEST(SseCmpDecoder, CmppsXmm0Xmm1Eq) {
 }
 
 TEST(SseCmpDecoder, CmpssXmm0Xmm1Lt) {
-    // F3 0F C2 C1 01 — CMPSS xmm0, xmm1, 1 (LT)
+    // F3 0F C2 C1 01 -- CMPSS xmm0, xmm1, 1 (LT)
     auto inst = decode({0xF3, 0x0F, 0xC2, 0xC1, 0x01});
     EXPECT_EQ(inst.opcode, Opcode::CMPSS_XMM_XMMM32_IMM8);
     EXPECT_EQ(inst.operand_count, 3);
@@ -52,21 +52,21 @@ TEST(SseCmpDecoder, CmpssXmm0Xmm1Lt) {
 }
 
 TEST(SseCmpDecoder, CmppdXmm0Xmm1Le) {
-    // 66 0F C2 C1 02 — CMPPD xmm0, xmm1, 2 (LE)
+    // 66 0F C2 C1 02 -- CMPPD xmm0, xmm1, 2 (LE)
     auto inst = decode({0x66, 0x0F, 0xC2, 0xC1, 0x02});
     EXPECT_EQ(inst.opcode, Opcode::CMPPD_XMM_XMMM128_IMM8);
     EXPECT_EQ(inst.operands[2].imm, 2);
 }
 
 TEST(SseCmpDecoder, CmpsdXmm0Xmm1Neq) {
-    // F2 0F C2 C1 04 — CMPSD xmm0, xmm1, 4 (NEQ)
+    // F2 0F C2 C1 04 -- CMPSD xmm0, xmm1, 4 (NEQ)
     auto inst = decode({0xF2, 0x0F, 0xC2, 0xC1, 0x04});
     EXPECT_EQ(inst.opcode, Opcode::CMPSD_XMM_XMMM64_IMM8);
     EXPECT_EQ(inst.operands[2].imm, 4);
 }
 
 TEST(SseCmpDecoder, PcmpeqbXmm0Xmm1) {
-    // 66 0F 74 C1 — PCMPEQB xmm0, xmm1
+    // 66 0F 74 C1 -- PCMPEQB xmm0, xmm1
     auto inst = decode({0x66, 0x0F, 0x74, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::PCMPEQB_XMM_XMMM128);
     EXPECT_EQ(inst.operand_count, 2);
@@ -77,19 +77,19 @@ TEST(SseCmpDecoder, PcmpeqbXmm0Xmm1) {
 }
 
 TEST(SseCmpDecoder, PcmpeqdXmm0Xmm1) {
-    // 66 0F 76 C1 — PCMPEQD xmm0, xmm1
+    // 66 0F 76 C1 -- PCMPEQD xmm0, xmm1
     auto inst = decode({0x66, 0x0F, 0x76, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::PCMPEQD_XMM_XMMM128);
 }
 
 TEST(SseCmpDecoder, PcmpgtbXmm0Xmm1) {
-    // 66 0F 64 C1 — PCMPGTB xmm0, xmm1
+    // 66 0F 64 C1 -- PCMPGTB xmm0, xmm1
     auto inst = decode({0x66, 0x0F, 0x64, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::PCMPGTB_XMM_XMMM128);
 }
 
 TEST(SseCmpDecoder, PcmpgtdXmm0Xmm1) {
-    // 66 0F 66 C1 — PCMPGTD xmm0, xmm1
+    // 66 0F 66 C1 -- PCMPGTD xmm0, xmm1
     auto inst = decode({0x66, 0x0F, 0x66, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::PCMPGTD_XMM_XMMM128);
 }
@@ -139,7 +139,7 @@ TEST_F(SseCmpTest, CmppsEqAllEqual) {
     m_cpu->sse.xmm[1].f32_[2] = 3.0f;
     m_cpu->sse.xmm[1].f32_[3] = 4.0f;
 
-    // 0F C2 C1 00 — CMPPS xmm0, xmm1, 0 (EQ)
+    // 0F C2 C1 00 -- CMPPS xmm0, xmm1, 0 (EQ)
     u8 code[] = { 0x0F, 0xC2, 0xC1, 0x00 };
     write_code(code, sizeof(code));
 
@@ -305,7 +305,7 @@ TEST_F(SseCmpTest, CmpssScalarPreservesUpper) {
 
     m_cpu->sse.xmm[1].f32_[0] = 5.0f;  // equal → all-ones in low element
 
-    // F3 0F C2 C1 00 — CMPSS xmm0, xmm1, 0 (EQ)
+    // F3 0F C2 C1 00 -- CMPSS xmm0, xmm1, 0 (EQ)
     u8 code[] = { 0xF3, 0x0F, 0xC2, 0xC1, 0x00 };
     write_code(code, sizeof(code));
 
@@ -326,7 +326,7 @@ TEST_F(SseCmpTest, CmppdEq) {
     m_cpu->sse.xmm[1].f64_[0] = 1.5;  // equal
     m_cpu->sse.xmm[1].f64_[1] = 9.9;  // not equal
 
-    // 66 0F C2 C1 00 — CMPPD xmm0, xmm1, 0 (EQ)
+    // 66 0F C2 C1 00 -- CMPPD xmm0, xmm1, 0 (EQ)
     u8 code[] = { 0x66, 0x0F, 0xC2, 0xC1, 0x00 };
     write_code(code, sizeof(code));
 
@@ -344,7 +344,7 @@ TEST_F(SseCmpTest, CmpsdScalarPreservesUpper) {
 
     m_cpu->sse.xmm[1].f64_[0] = 3.14;  // equal
 
-    // F2 0F C2 C1 00 — CMPSD xmm0, xmm1, 0 (EQ)
+    // F2 0F C2 C1 00 -- CMPSD xmm0, xmm1, 0 (EQ)
     u8 code[] = { 0xF2, 0x0F, 0xC2, 0xC1, 0x00 };
     write_code(code, sizeof(code));
 
@@ -368,7 +368,7 @@ TEST_F(SseCmpTest, PcmpeqbByteMask) {
     m_cpu->sse.xmm[1].u8_[0] = 0;
     m_cpu->sse.xmm[1].u8_[5] = 5;
 
-    // 66 0F 74 C1 — PCMPEQB xmm0, xmm1
+    // 66 0F 74 C1 -- PCMPEQB xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0x74, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -394,7 +394,7 @@ TEST_F(SseCmpTest, PcmpeqdDwordMask) {
     m_cpu->sse.xmm[1].u32_[2] = 300;  // equal
     m_cpu->sse.xmm[1].u32_[3] = 999;  // not equal
 
-    // 66 0F 76 C1 — PCMPEQD xmm0, xmm1
+    // 66 0F 76 C1 -- PCMPEQD xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0x76, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -425,7 +425,7 @@ TEST_F(SseCmpTest, PcmpgtbSignedByte) {
     m_cpu->sse.xmm[1].i8_[2] = 0;
     m_cpu->sse.xmm[1].i8_[3] = -128;
 
-    // 66 0F 64 C1 — PCMPGTB xmm0, xmm1
+    // 66 0F 64 C1 -- PCMPGTB xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0x64, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -450,7 +450,7 @@ TEST_F(SseCmpTest, PcmpgtdSignedDword) {
     m_cpu->sse.xmm[1].i32_[2] = 0;           // 0 > 0 → false
     m_cpu->sse.xmm[1].i32_[3] = -2147483648; // MAX > MIN → true
 
-    // 66 0F 66 C1 — PCMPGTD xmm0, xmm1
+    // 66 0F 66 C1 -- PCMPGTD xmm0, xmm1
     u8 code[] = { 0x66, 0x0F, 0x66, 0xC1 };
     write_code(code, sizeof(code));
 

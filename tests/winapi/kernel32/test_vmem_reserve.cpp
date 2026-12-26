@@ -47,6 +47,45 @@ TEST_F(VirtualMemoryTest, ReserveOnlyIsInaccessibleUntilSubrangeCommit) {
 
 // Learn: MEM_COMMIT of a reserved subrange zero-fills and makes that
 // subrange accessible. The rest of the reservation stays MEM_RESERVE.
+// VirtualAlloc (Microsoft Learn): new pages are zero-filled, while committing
+// a range that includes committed pages must preserve their contents.
+TEST(VirtualMemoryLinearTest, WritableCommitPreservesNeighboursAndRangeInvalidation) {
+    for (const GuestAddr base : {GuestAddr{0x200000}, GuestAddr{0x100200000ull}}) {
+        SCOPED_TRACE(base);
+        GuestMemory mem(/*require_execute_permission=*/true);
+        const usize limit = base + 0x200000;
+        ASSERT_TRUE(mem.enable_linear_reservation(limit));
+        ASSERT_TRUE(mem.enable_linear_hardware_protection());
+        VirtualMemoryManager manager{mem, limit - 1};
+        ASSERT_EQ(manager.virtual_alloc(base, 0x10000, MEM_RESERVE, PAGE_NOACCESS), base);
+        const GuestAddr middle = base + GUEST_PAGE_SIZE;
+        ASSERT_EQ(manager.virtual_alloc(base, GUEST_PAGE_SIZE, MEM_COMMIT, PAGE_READWRITE), base);
+        ASSERT_TRUE(mem.write_u8(base, 0x5A).is_ok());
+        ASSERT_TRUE(mem.read_u8(middle).is_err());
+        const auto generation = mem.translation_generation();
+        const auto sequence = mem.protect_sequence();
+        ASSERT_EQ(manager.virtual_alloc(middle, GUEST_PAGE_SIZE, MEM_COMMIT, PAGE_READWRITE),
+                  middle);
+        EXPECT_EQ(mem.translation_generation(), generation);
+        EXPECT_GT(mem.protect_sequence(), sequence);
+        EXPECT_EQ(mem.read_u8(middle).value(), 0u);
+        EXPECT_TRUE(mem.fetch_u8(middle).is_err());
+        ASSERT_TRUE(mem.write_u8(middle, 0xA5).is_ok());
+        ASSERT_TRUE(manager.virtual_free(middle, GUEST_PAGE_SIZE, MEM_DECOMMIT));
+        EXPECT_TRUE(mem.read_u8(middle).is_err());
+        ASSERT_EQ(manager.virtual_alloc(middle, GUEST_PAGE_SIZE, MEM_COMMIT, PAGE_READWRITE),
+                  middle);
+        EXPECT_EQ(mem.read_u8(middle).value(), 0u);
+        EXPECT_EQ(mem.read_u8(base).value(), 0x5Au);
+        ASSERT_TRUE(mem.write_u8(middle, 0x33).is_ok());
+        ASSERT_EQ(manager.virtual_alloc(middle, 2 * GUEST_PAGE_SIZE, MEM_COMMIT, PAGE_READWRITE),
+                  middle);
+        EXPECT_EQ(mem.read_u8(middle).value(), 0x33u);
+        EXPECT_EQ(mem.read_u8(middle + GUEST_PAGE_SIZE).value(), 0u);
+        EXPECT_TRUE(mem.read_u8(middle + 2 * GUEST_PAGE_SIZE).is_err());
+    }
+}
+
 TEST(VirtualMemoryLinearTest, InteriorCommitGrowsReserved64kTail) {
     GuestMemory memory;
     ASSERT_TRUE(memory.enable_linear_reservation(0x01000000));

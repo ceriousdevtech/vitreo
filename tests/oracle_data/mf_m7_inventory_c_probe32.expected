@@ -1,0 +1,445 @@
+== Environment
+probe: mf_m7_probe
+bits: 32
+os: 10.0.26200
+session: interactive
+com: MTA
+== M7 inventory C
+attr insert order: k3 k0 k7 k5 k9 k1 k6 k2 k8 k4
+attr store order (10): k7 k4 k8 k2 k6 k9 k5 k3 k1 k0
+attr store blob size -> 00000000 328
+attr store blob -> 00000000: 41 46 4d 49 0a 00 00 00 01 00 00 00 01 00 01 00 00 00 00 00 00 00 00 01 13 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 00 00 00 10 01 00 01 00 02 00 00 00 00 00 00 00 13 00 00 00 00 00 00 00 04 00 00 00 00 00 00 00 00 00 00 10 01 00 02 00 00 00 00 00 00 00 00 01 13 00 00 00 00 00 00 00 08 00 00 00 00 00 00 00 00 00 00 10 02 00 01 00 00 00 00 00 00 00 00 01 13 00 00 00 00 00 00 00 02 00 00 00 00 00 00 00 00 00 00 10 00 80 01 00 00 00 00 00 00 00 00 01 13 00 00 00 00 00 00 00 06 00 00 00 00 00 00 00 00 00 00 10 01 00 01 00 01 00 00 00 00 00 00 01 13 00 00 00 00 00 00 00 09 00 00 00 00 00 00 00 00 00 00 10 01 00 01 00 01 00 00 00 00 00 00 ff 13 00 00 00 00 00 00 00 05 00 00 00 00 00 00 00 00 00 00 10 01 00 00 80 00 00 00 00 00 00 00 01 13 00 00 00 00 00 00 00 03 00 00 00 00 00 00 00 ff ff ff 7f 01 00 01 00 00 00 00 00 00 00 00 01 13 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 90 01 00 01 00 00 00 00 00 00 00 00 01 13 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+attr after SetUINT32(k3) again order (10): k7 k4 k8 k2 k6 k9 k5 k3 k1 k0
+attr after SetUINT64(k5) type change order (10): k7 k4 k8 k2 k6 k9 k5 k3 k1 k0
+attr after DeleteItem(k0) order (9): k7 k4 k8 k2 k6 k9 k5 k3 k1
+attr after SetUINT32(k0) re-add order (10): k7 k4 k8 k2 k6 k9 k5 k3 k1 k0
+attr CopyAllItems(a -> b with k9 and MF_MT_MAJOR_TYPE) -> 00000000
+attr copy target order (10): k7 k3 k5 k9 k6 k2 k8 k4 k1 k0
+attr MFInitAttributesFromBlob -> 00000000
+attr from blob order (10): k7 k3 k5 k9 k6 k2 k8 k4 k1 k0
+attr hand blob header from store: 41 46 4d 49 03 00 00 00
+attr MFInitAttributesFromBlob(hand k8 k7 k0) -> 00000000
+attr from hand blob order (3): k7 k8 k0
+media type order (10): k7 k4 k8 k2 k6 k9 k5 k3 k1 k0
+attr MFSerializeAttributesToStream -> 00000000
+attr serialized bytes=332: 48 01 00 00 41 46 4d 49 0a 00 00 00 01 00 00 00 01 00 01 00 00 00 00 00 00 00 00 01 13 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 00 00 00 10 01 00 01 00 02 00 00 00 00 00 00 00 13 00 00 00 00 00 00 00 04 00 00 00 00 00 00 00 00 00 00 10 01 00 02 00 00 00 00 00 00 00 00 01 13 00 00 00 00 00 00 00 08 00 00 00 00 00 00 00 00 00 00 10 02 00 01 00 00 00 00 00 00 00 00 01 13 00 00 00 00 00 00 00 02 00 00 00 00 00 00 00 00 00 00 10 00 80 01 00 00 00 00 00 00 00 00 01 13 00 00 00 00 00 00 00 06 00 00 00 00 00 00 00 00 00 00 10 01 00 01 00 01 00 00 00 00 00 00 01 13 00 00 00 00 00 00 00 09 00 00 00 00 00 00 00 00 00 00 10 01 00 01 00 01 00 00 00 00 00 00 ff 15 00 00 00 00 00 00 00 37 00 00 00 00 00 00 00 00 00 00 10 01 00 00 80 00 00 00 00 00 00 00 01 13 00 00 00 00 00 00 00 21 00 00 00 00 00 00 00 ff ff ff 7f 01 00 01 00 00 00 00 00 00 00 00 01 13 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00 00 00 00 90 01 00 01 00 00 00 00 00 00 00 00 01 13 00 00 00 00 00 00 00 64 00 00 00 00 00 00 00
+attr MFDeserializeAttributesFromStream -> 00000000
+attr deserialized order (10): k7 k3 k5 k9 k6 k2 k8 k4 k1 k0
+c d3d9 CreateDevice -> 00000000
+c dxsurface A8R8G8B8 30x10 surface pitch=120
+c dxsurface A8R8G8B8 30x10 bottomup=0 create -> 00000000
+c dxsurface A8R8G8B8 30x10 bottomup=0 max=1200 contiguous=1200 Lock2D=00000000 pitch=120 Lock2DSize=00000000 pitch=120 length=1200 start=scanline0 Lock=00000000 max=1200 current=1200
+c dxsurface A8R8G8B8 30x10 bottomup=1 create -> 00000000
+c dxsurface A8R8G8B8 30x10 bottomup=1 max=1200 contiguous=1200 Lock2D=00000000 pitch=120 Lock2DSize=00000000 pitch=120 length=1200 start=scanline0 Lock=00000000 max=1200 current=1200
+c dxsurface A8R8G8B8 176x144 surface pitch=704
+c dxsurface A8R8G8B8 176x144 bottomup=0 create -> 00000000
+c dxsurface A8R8G8B8 176x144 bottomup=0 max=101376 contiguous=101376 Lock2D=00000000 pitch=704 Lock2DSize=00000000 pitch=704 length=101376 start=scanline0 Lock=00000000 max=101376 current=101376
+c dxsurface A8R8G8B8 176x144 bottomup=1 create -> 00000000
+c dxsurface A8R8G8B8 176x144 bottomup=1 max=101376 contiguous=101376 Lock2D=00000000 pitch=704 Lock2DSize=00000000 pitch=704 length=101376 start=scanline0 Lock=00000000 max=101376 current=101376
+c dxsurface X8R8G8B8 30x10 surface pitch=120
+c dxsurface X8R8G8B8 30x10 bottomup=0 create -> 00000000
+c dxsurface X8R8G8B8 30x10 bottomup=0 max=1200 contiguous=1200 Lock2D=00000000 pitch=120 Lock2DSize=00000000 pitch=120 length=1200 start=scanline0 Lock=00000000 max=1200 current=1200
+c dxsurface X8R8G8B8 30x10 bottomup=1 create -> 00000000
+c dxsurface X8R8G8B8 30x10 bottomup=1 max=1200 contiguous=1200 Lock2D=00000000 pitch=120 Lock2DSize=00000000 pitch=120 length=1200 start=scanline0 Lock=00000000 max=1200 current=1200
+c dxsurface X8R8G8B8 176x144 surface pitch=704
+c dxsurface X8R8G8B8 176x144 bottomup=0 create -> 00000000
+c dxsurface X8R8G8B8 176x144 bottomup=0 max=101376 contiguous=101376 Lock2D=00000000 pitch=704 Lock2DSize=00000000 pitch=704 length=101376 start=scanline0 Lock=00000000 max=101376 current=101376
+c dxsurface X8R8G8B8 176x144 bottomup=1 create -> 00000000
+c dxsurface X8R8G8B8 176x144 bottomup=1 max=101376 contiguous=101376 Lock2D=00000000 pitch=704 Lock2DSize=00000000 pitch=704 length=101376 start=scanline0 Lock=00000000 max=101376 current=101376
+c dxsurface R8G8B8 30x10 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface R8G8B8 176x144 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface R5G6B5 30x10 surface pitch=60
+c dxsurface R5G6B5 30x10 bottomup=0 create -> 00000000
+c dxsurface R5G6B5 30x10 bottomup=0 max=600 contiguous=600 Lock2D=00000000 pitch=60 Lock2DSize=00000000 pitch=60 length=600 start=scanline0 Lock=00000000 max=600 current=600
+c dxsurface R5G6B5 30x10 bottomup=1 create -> 00000000
+c dxsurface R5G6B5 30x10 bottomup=1 max=600 contiguous=600 Lock2D=00000000 pitch=60 Lock2DSize=00000000 pitch=60 length=600 start=scanline0 Lock=00000000 max=600 current=600
+c dxsurface R5G6B5 176x144 surface pitch=352
+c dxsurface R5G6B5 176x144 bottomup=0 create -> 00000000
+c dxsurface R5G6B5 176x144 bottomup=0 max=50688 contiguous=50688 Lock2D=00000000 pitch=352 Lock2DSize=00000000 pitch=352 length=50688 start=scanline0 Lock=00000000 max=50688 current=50688
+c dxsurface R5G6B5 176x144 bottomup=1 create -> 00000000
+c dxsurface R5G6B5 176x144 bottomup=1 max=50688 contiguous=50688 Lock2D=00000000 pitch=352 Lock2DSize=00000000 pitch=352 length=50688 start=scanline0 Lock=00000000 max=50688 current=50688
+c dxsurface X1R5G5B5 30x10 surface pitch=60
+c dxsurface X1R5G5B5 30x10 bottomup=0 create -> 00000000
+c dxsurface X1R5G5B5 30x10 bottomup=0 max=600 contiguous=600 Lock2D=00000000 pitch=60 Lock2DSize=00000000 pitch=60 length=600 start=scanline0 Lock=00000000 max=600 current=600
+c dxsurface X1R5G5B5 30x10 bottomup=1 create -> 00000000
+c dxsurface X1R5G5B5 30x10 bottomup=1 max=600 contiguous=600 Lock2D=00000000 pitch=60 Lock2DSize=00000000 pitch=60 length=600 start=scanline0 Lock=00000000 max=600 current=600
+c dxsurface X1R5G5B5 176x144 surface pitch=352
+c dxsurface X1R5G5B5 176x144 bottomup=0 create -> 00000000
+c dxsurface X1R5G5B5 176x144 bottomup=0 max=50688 contiguous=50688 Lock2D=00000000 pitch=352 Lock2DSize=00000000 pitch=352 length=50688 start=scanline0 Lock=00000000 max=50688 current=50688
+c dxsurface X1R5G5B5 176x144 bottomup=1 create -> 00000000
+c dxsurface X1R5G5B5 176x144 bottomup=1 max=50688 contiguous=50688 Lock2D=00000000 pitch=352 Lock2DSize=00000000 pitch=352 length=50688 start=scanline0 Lock=00000000 max=50688 current=50688
+c dxsurface A1R5G5B5 30x10 surface pitch=60
+c dxsurface A1R5G5B5 30x10 bottomup=0 create -> 00000000
+c dxsurface A1R5G5B5 30x10 bottomup=0 max=600 contiguous=600 Lock2D=00000000 pitch=60 Lock2DSize=00000000 pitch=60 length=600 start=scanline0 Lock=00000000 max=600 current=600
+c dxsurface A1R5G5B5 30x10 bottomup=1 create -> 00000000
+c dxsurface A1R5G5B5 30x10 bottomup=1 max=600 contiguous=600 Lock2D=00000000 pitch=60 Lock2DSize=00000000 pitch=60 length=600 start=scanline0 Lock=00000000 max=600 current=600
+c dxsurface A1R5G5B5 176x144 surface pitch=352
+c dxsurface A1R5G5B5 176x144 bottomup=0 create -> 00000000
+c dxsurface A1R5G5B5 176x144 bottomup=0 max=50688 contiguous=50688 Lock2D=00000000 pitch=352 Lock2DSize=00000000 pitch=352 length=50688 start=scanline0 Lock=00000000 max=50688 current=50688
+c dxsurface A1R5G5B5 176x144 bottomup=1 create -> 00000000
+c dxsurface A1R5G5B5 176x144 bottomup=1 max=50688 contiguous=50688 Lock2D=00000000 pitch=352 Lock2DSize=00000000 pitch=352 length=50688 start=scanline0 Lock=00000000 max=50688 current=50688
+c dxsurface A4R4G4B4 30x10 surface pitch=60
+c dxsurface A4R4G4B4 30x10 bottomup=0 create -> 00000000
+c dxsurface A4R4G4B4 30x10 bottomup=0 max=600 contiguous=600 Lock2D=00000000 pitch=60 Lock2DSize=00000000 pitch=60 length=600 start=scanline0 Lock=00000000 max=600 current=600
+c dxsurface A4R4G4B4 30x10 bottomup=1 create -> 00000000
+c dxsurface A4R4G4B4 30x10 bottomup=1 max=600 contiguous=600 Lock2D=00000000 pitch=60 Lock2DSize=00000000 pitch=60 length=600 start=scanline0 Lock=00000000 max=600 current=600
+c dxsurface A4R4G4B4 176x144 surface pitch=352
+c dxsurface A4R4G4B4 176x144 bottomup=0 create -> 00000000
+c dxsurface A4R4G4B4 176x144 bottomup=0 max=50688 contiguous=50688 Lock2D=00000000 pitch=352 Lock2DSize=00000000 pitch=352 length=50688 start=scanline0 Lock=00000000 max=50688 current=50688
+c dxsurface A4R4G4B4 176x144 bottomup=1 create -> 00000000
+c dxsurface A4R4G4B4 176x144 bottomup=1 max=50688 contiguous=50688 Lock2D=00000000 pitch=352 Lock2DSize=00000000 pitch=352 length=50688 start=scanline0 Lock=00000000 max=50688 current=50688
+c dxsurface A2R10G10B10 30x10 surface pitch=120
+c dxsurface A2R10G10B10 30x10 bottomup=0 create -> 00000000
+c dxsurface A2R10G10B10 30x10 bottomup=0 max=1200 contiguous=1200 Lock2D=00000000 pitch=120 Lock2DSize=00000000 pitch=120 length=1200 start=scanline0 Lock=00000000 max=1200 current=1200
+c dxsurface A2R10G10B10 30x10 bottomup=1 create -> 00000000
+c dxsurface A2R10G10B10 30x10 bottomup=1 max=1200 contiguous=1200 Lock2D=00000000 pitch=120 Lock2DSize=00000000 pitch=120 length=1200 start=scanline0 Lock=00000000 max=1200 current=1200
+c dxsurface A2R10G10B10 176x144 surface pitch=704
+c dxsurface A2R10G10B10 176x144 bottomup=0 create -> 00000000
+c dxsurface A2R10G10B10 176x144 bottomup=0 max=101376 contiguous=101376 Lock2D=00000000 pitch=704 Lock2DSize=00000000 pitch=704 length=101376 start=scanline0 Lock=00000000 max=101376 current=101376
+c dxsurface A2R10G10B10 176x144 bottomup=1 create -> 00000000
+c dxsurface A2R10G10B10 176x144 bottomup=1 max=101376 contiguous=101376 Lock2D=00000000 pitch=704 Lock2DSize=00000000 pitch=704 length=101376 start=scanline0 Lock=00000000 max=101376 current=101376
+c dxsurface A2B10G10R10 30x10 surface pitch=120
+c dxsurface A2B10G10R10 30x10 bottomup=0 create -> 00000000
+c dxsurface A2B10G10R10 30x10 bottomup=0 max=1200 contiguous=1200 Lock2D=00000000 pitch=120 Lock2DSize=00000000 pitch=120 length=1200 start=scanline0 Lock=00000000 max=1200 current=1200
+c dxsurface A2B10G10R10 30x10 bottomup=1 create -> 00000000
+c dxsurface A2B10G10R10 30x10 bottomup=1 max=1200 contiguous=1200 Lock2D=00000000 pitch=120 Lock2DSize=00000000 pitch=120 length=1200 start=scanline0 Lock=00000000 max=1200 current=1200
+c dxsurface A2B10G10R10 176x144 surface pitch=704
+c dxsurface A2B10G10R10 176x144 bottomup=0 create -> 00000000
+c dxsurface A2B10G10R10 176x144 bottomup=0 max=101376 contiguous=101376 Lock2D=00000000 pitch=704 Lock2DSize=00000000 pitch=704 length=101376 start=scanline0 Lock=00000000 max=101376 current=101376
+c dxsurface A2B10G10R10 176x144 bottomup=1 create -> 00000000
+c dxsurface A2B10G10R10 176x144 bottomup=1 max=101376 contiguous=101376 Lock2D=00000000 pitch=704 Lock2DSize=00000000 pitch=704 length=101376 start=scanline0 Lock=00000000 max=101376 current=101376
+c dxsurface A8B8G8R8 30x10 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface A8B8G8R8 176x144 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface X8B8G8R8 30x10 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface X8B8G8R8 176x144 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface G16R16 30x10 surface pitch=120
+c dxsurface G16R16 30x10 bottomup=0 create -> 00000000
+c dxsurface G16R16 30x10 bottomup=0 max=1200 contiguous=1200 Lock2D=00000000 pitch=120 Lock2DSize=00000000 pitch=120 length=1200 start=scanline0 Lock=00000000 max=1200 current=1200
+c dxsurface G16R16 30x10 bottomup=1 create -> 00000000
+c dxsurface G16R16 30x10 bottomup=1 max=1200 contiguous=1200 Lock2D=00000000 pitch=120 Lock2DSize=00000000 pitch=120 length=1200 start=scanline0 Lock=00000000 max=1200 current=1200
+c dxsurface G16R16 176x144 surface pitch=704
+c dxsurface G16R16 176x144 bottomup=0 create -> 00000000
+c dxsurface G16R16 176x144 bottomup=0 max=101376 contiguous=101376 Lock2D=00000000 pitch=704 Lock2DSize=00000000 pitch=704 length=101376 start=scanline0 Lock=00000000 max=101376 current=101376
+c dxsurface G16R16 176x144 bottomup=1 create -> 00000000
+c dxsurface G16R16 176x144 bottomup=1 max=101376 contiguous=101376 Lock2D=00000000 pitch=704 Lock2DSize=00000000 pitch=704 length=101376 start=scanline0 Lock=00000000 max=101376 current=101376
+c dxsurface A16B16G16R16 30x10 surface pitch=240
+c dxsurface A16B16G16R16 30x10 bottomup=0 create -> 00000000
+c dxsurface A16B16G16R16 30x10 bottomup=0 max=2400 contiguous=2400 Lock2D=00000000 pitch=240 Lock2DSize=00000000 pitch=240 length=2400 start=scanline0 Lock=00000000 max=2400 current=2400
+c dxsurface A16B16G16R16 30x10 bottomup=1 create -> 00000000
+c dxsurface A16B16G16R16 30x10 bottomup=1 max=2400 contiguous=2400 Lock2D=00000000 pitch=240 Lock2DSize=00000000 pitch=240 length=2400 start=scanline0 Lock=00000000 max=2400 current=2400
+c dxsurface A16B16G16R16 176x144 surface pitch=1408
+c dxsurface A16B16G16R16 176x144 bottomup=0 create -> 00000000
+c dxsurface A16B16G16R16 176x144 bottomup=0 max=202752 contiguous=202752 Lock2D=00000000 pitch=1408 Lock2DSize=00000000 pitch=1408 length=202752 start=scanline0 Lock=00000000 max=202752 current=202752
+c dxsurface A16B16G16R16 176x144 bottomup=1 create -> 00000000
+c dxsurface A16B16G16R16 176x144 bottomup=1 max=202752 contiguous=202752 Lock2D=00000000 pitch=1408 Lock2DSize=00000000 pitch=1408 length=202752 start=scanline0 Lock=00000000 max=202752 current=202752
+c dxsurface L8 30x10 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface L8 176x144 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface A8L8 30x10 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface A8L8 176x144 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface L16 30x10 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface L16 176x144 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface A8 30x10 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface A8 176x144 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface P8 30x10 surface pitch=32
+c dxsurface P8 30x10 bottomup=0 create -> 00000000
+c dxsurface P8 30x10 bottomup=0 max=320 contiguous=320 Lock2D=00000000 pitch=32 Lock2DSize=00000000 pitch=32 length=320 start=scanline0 Lock=00000000 max=320 current=320
+c dxsurface P8 30x10 bottomup=1 create -> 00000000
+c dxsurface P8 30x10 bottomup=1 max=320 contiguous=320 Lock2D=00000000 pitch=32 Lock2DSize=00000000 pitch=32 length=320 start=scanline0 Lock=00000000 max=320 current=320
+c dxsurface P8 176x144 surface pitch=176
+c dxsurface P8 176x144 bottomup=0 create -> 00000000
+c dxsurface P8 176x144 bottomup=0 max=25344 contiguous=25344 Lock2D=00000000 pitch=176 Lock2DSize=00000000 pitch=176 length=25344 start=scanline0 Lock=00000000 max=25344 current=25344
+c dxsurface P8 176x144 bottomup=1 create -> 00000000
+c dxsurface P8 176x144 bottomup=1 max=25344 contiguous=25344 Lock2D=00000000 pitch=176 Lock2DSize=00000000 pitch=176 length=25344 start=scanline0 Lock=00000000 max=25344 current=25344
+c dxsurface R32F 30x10 surface pitch=120
+c dxsurface R32F 30x10 bottomup=0 create -> 00000000
+c dxsurface R32F 30x10 bottomup=0 max=1200 contiguous=1200 Lock2D=00000000 pitch=120 Lock2DSize=00000000 pitch=120 length=1200 start=scanline0 Lock=00000000 max=1200 current=1200
+c dxsurface R32F 30x10 bottomup=1 create -> 00000000
+c dxsurface R32F 30x10 bottomup=1 max=1200 contiguous=1200 Lock2D=00000000 pitch=120 Lock2DSize=00000000 pitch=120 length=1200 start=scanline0 Lock=00000000 max=1200 current=1200
+c dxsurface R32F 176x144 surface pitch=704
+c dxsurface R32F 176x144 bottomup=0 create -> 00000000
+c dxsurface R32F 176x144 bottomup=0 max=101376 contiguous=101376 Lock2D=00000000 pitch=704 Lock2DSize=00000000 pitch=704 length=101376 start=scanline0 Lock=00000000 max=101376 current=101376
+c dxsurface R32F 176x144 bottomup=1 create -> 00000000
+c dxsurface R32F 176x144 bottomup=1 max=101376 contiguous=101376 Lock2D=00000000 pitch=704 Lock2DSize=00000000 pitch=704 length=101376 start=scanline0 Lock=00000000 max=101376 current=101376
+c dxsurface A32B32G32R32F 30x10 surface pitch=480
+c dxsurface A32B32G32R32F 30x10 bottomup=0 create -> 00000000
+c dxsurface A32B32G32R32F 30x10 bottomup=0 max=4800 contiguous=4800 Lock2D=00000000 pitch=480 Lock2DSize=00000000 pitch=480 length=4800 start=scanline0 Lock=00000000 max=4800 current=4800
+c dxsurface A32B32G32R32F 30x10 bottomup=1 create -> 00000000
+c dxsurface A32B32G32R32F 30x10 bottomup=1 max=4800 contiguous=4800 Lock2D=00000000 pitch=480 Lock2DSize=00000000 pitch=480 length=4800 start=scanline0 Lock=00000000 max=4800 current=4800
+c dxsurface A32B32G32R32F 176x144 surface pitch=2816
+c dxsurface A32B32G32R32F 176x144 bottomup=0 create -> 00000000
+c dxsurface A32B32G32R32F 176x144 bottomup=0 max=405504 contiguous=405504 Lock2D=00000000 pitch=2816 Lock2DSize=00000000 pitch=2816 length=405504 start=scanline0 Lock=00000000 max=405504 current=405504
+c dxsurface A32B32G32R32F 176x144 bottomup=1 create -> 00000000
+c dxsurface A32B32G32R32F 176x144 bottomup=1 max=405504 contiguous=405504 Lock2D=00000000 pitch=2816 Lock2DSize=00000000 pitch=2816 length=405504 start=scanline0 Lock=00000000 max=405504 current=405504
+c dxsurface A16B16G16R16F 30x10 surface pitch=240
+c dxsurface A16B16G16R16F 30x10 bottomup=0 create -> 00000000
+c dxsurface A16B16G16R16F 30x10 bottomup=0 max=2400 contiguous=2400 Lock2D=00000000 pitch=240 Lock2DSize=00000000 pitch=240 length=2400 start=scanline0 Lock=00000000 max=2400 current=2400
+c dxsurface A16B16G16R16F 30x10 bottomup=1 create -> 00000000
+c dxsurface A16B16G16R16F 30x10 bottomup=1 max=2400 contiguous=2400 Lock2D=00000000 pitch=240 Lock2DSize=00000000 pitch=240 length=2400 start=scanline0 Lock=00000000 max=2400 current=2400
+c dxsurface A16B16G16R16F 176x144 surface pitch=1408
+c dxsurface A16B16G16R16F 176x144 bottomup=0 create -> 00000000
+c dxsurface A16B16G16R16F 176x144 bottomup=0 max=202752 contiguous=202752 Lock2D=00000000 pitch=1408 Lock2DSize=00000000 pitch=1408 length=202752 start=scanline0 Lock=00000000 max=202752 current=202752
+c dxsurface A16B16G16R16F 176x144 bottomup=1 create -> 00000000
+c dxsurface A16B16G16R16F 176x144 bottomup=1 max=202752 contiguous=202752 Lock2D=00000000 pitch=1408 Lock2DSize=00000000 pitch=1408 length=202752 start=scanline0 Lock=00000000 max=202752 current=202752
+c dxsurface DXT1 30x10 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface DXT1 176x144 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface YUY2 30x10 surface pitch=60
+c dxsurface YUY2 30x10 bottomup=0 create -> 00000000
+c dxsurface YUY2 30x10 bottomup=0 max=600 contiguous=600 Lock2D=00000000 pitch=60 Lock2DSize=00000000 pitch=60 length=600 start=scanline0 Lock=00000000 max=600 current=600
+c dxsurface YUY2 30x10 bottomup=1 create -> 00000000
+c dxsurface YUY2 30x10 bottomup=1 max=600 contiguous=600 Lock2D=00000000 pitch=60 Lock2DSize=00000000 pitch=60 length=600 start=scanline0 Lock=00000000 max=600 current=600
+c dxsurface YUY2 176x144 surface pitch=352
+c dxsurface YUY2 176x144 bottomup=0 create -> 00000000
+c dxsurface YUY2 176x144 bottomup=0 max=50688 contiguous=50688 Lock2D=00000000 pitch=352 Lock2DSize=00000000 pitch=352 length=50688 start=scanline0 Lock=00000000 max=50688 current=50688
+c dxsurface YUY2 176x144 bottomup=1 create -> 00000000
+c dxsurface YUY2 176x144 bottomup=1 max=50688 contiguous=50688 Lock2D=00000000 pitch=352 Lock2DSize=00000000 pitch=352 length=50688 start=scanline0 Lock=00000000 max=50688 current=50688
+c dxsurface UYVY 30x10 surface pitch=60
+c dxsurface UYVY 30x10 bottomup=0 create -> 00000000
+c dxsurface UYVY 30x10 bottomup=0 max=600 contiguous=600 Lock2D=00000000 pitch=60 Lock2DSize=00000000 pitch=60 length=600 start=scanline0 Lock=00000000 max=600 current=600
+c dxsurface UYVY 30x10 bottomup=1 create -> 00000000
+c dxsurface UYVY 30x10 bottomup=1 max=600 contiguous=600 Lock2D=00000000 pitch=60 Lock2DSize=00000000 pitch=60 length=600 start=scanline0 Lock=00000000 max=600 current=600
+c dxsurface UYVY 176x144 surface pitch=352
+c dxsurface UYVY 176x144 bottomup=0 create -> 00000000
+c dxsurface UYVY 176x144 bottomup=0 max=50688 contiguous=50688 Lock2D=00000000 pitch=352 Lock2DSize=00000000 pitch=352 length=50688 start=scanline0 Lock=00000000 max=50688 current=50688
+c dxsurface UYVY 176x144 bottomup=1 create -> 00000000
+c dxsurface UYVY 176x144 bottomup=1 max=50688 contiguous=50688 Lock2D=00000000 pitch=352 Lock2DSize=00000000 pitch=352 length=50688 start=scanline0 Lock=00000000 max=50688 current=50688
+c dxsurface NV12 30x10 surface pitch=32
+c dxsurface NV12 30x10 bottomup=0 create -> 00000000
+c dxsurface NV12 30x10 bottomup=0 max=450 contiguous=450 Lock2D=00000000 pitch=32 Lock2DSize=00000000 pitch=32 length=480 start=scanline0 Lock=00000000 max=450 current=450
+c dxsurface NV12 30x10 bottomup=1 create -> c00d36b4
+c dxsurface NV12 176x144 surface pitch=176
+c dxsurface NV12 176x144 bottomup=0 create -> 00000000
+c dxsurface NV12 176x144 bottomup=0 max=38016 contiguous=38016 Lock2D=00000000 pitch=176 Lock2DSize=00000000 pitch=176 length=38016 start=scanline0 Lock=00000000 max=38016 current=38016
+c dxsurface NV12 176x144 bottomup=1 create -> c00d36b4
+c dxsurface YV12 30x10 surface pitch=32
+c dxsurface YV12 30x10 bottomup=0 create -> 00000000
+c dxsurface YV12 30x10 bottomup=0 max=450 contiguous=450 Lock2D=00000000 pitch=32 Lock2DSize=00000000 pitch=32 length=480 start=scanline0 Lock=00000000 max=450 current=450
+c dxsurface YV12 30x10 bottomup=1 create -> c00d36b4
+c dxsurface YV12 176x144 surface pitch=176
+c dxsurface YV12 176x144 bottomup=0 create -> 00000000
+c dxsurface YV12 176x144 bottomup=0 max=38016 contiguous=38016 Lock2D=00000000 pitch=176 Lock2DSize=00000000 pitch=176 length=38016 start=scanline0 Lock=00000000 max=38016 current=38016
+c dxsurface YV12 176x144 bottomup=1 create -> c00d36b4
+c dxsurface IYUV 30x10 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface IYUV 176x144 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface I420 30x10 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface I420 176x144 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface AYUV 30x10 surface pitch=120
+c dxsurface AYUV 30x10 bottomup=0 create -> 00000000
+c dxsurface AYUV 30x10 bottomup=0 max=1200 contiguous=1200 Lock2D=00000000 pitch=120 Lock2DSize=00000000 pitch=120 length=1200 start=scanline0 Lock=00000000 max=1200 current=1200
+c dxsurface AYUV 30x10 bottomup=1 create -> 00000000
+c dxsurface AYUV 30x10 bottomup=1 max=1200 contiguous=1200 Lock2D=00000000 pitch=120 Lock2DSize=00000000 pitch=120 length=1200 start=scanline0 Lock=00000000 max=1200 current=1200
+c dxsurface AYUV 176x144 surface pitch=704
+c dxsurface AYUV 176x144 bottomup=0 create -> 00000000
+c dxsurface AYUV 176x144 bottomup=0 max=101376 contiguous=101376 Lock2D=00000000 pitch=704 Lock2DSize=00000000 pitch=704 length=101376 start=scanline0 Lock=00000000 max=101376 current=101376
+c dxsurface AYUV 176x144 bottomup=1 create -> 00000000
+c dxsurface AYUV 176x144 bottomup=1 max=101376 contiguous=101376 Lock2D=00000000 pitch=704 Lock2DSize=00000000 pitch=704 length=101376 start=scanline0 Lock=00000000 max=101376 current=101376
+c dxsurface P010 30x10 surface pitch=60
+c dxsurface P010 30x10 bottomup=0 create -> 00000000
+c dxsurface P010 30x10 bottomup=0 max=900 contiguous=900 Lock2D=00000000 pitch=60 Lock2DSize=00000000 pitch=60 length=900 start=scanline0 Lock=00000000 max=900 current=900
+c dxsurface P010 30x10 bottomup=1 create -> c00d36b4
+c dxsurface P010 176x144 surface pitch=352
+c dxsurface P010 176x144 bottomup=0 create -> 00000000
+c dxsurface P010 176x144 bottomup=0 max=76032 contiguous=76032 Lock2D=00000000 pitch=352 Lock2DSize=00000000 pitch=352 length=76032 start=scanline0 Lock=00000000 max=76032 current=76032
+c dxsurface P010 176x144 bottomup=1 create -> c00d36b4
+c dxsurface NV11 30x10 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface NV11 176x144 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface IMC1 30x10 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface IMC1 176x144 CreateOffscreenPlainSurface(SYSTEMMEM) -> 8876086c
+c dxsurface edges create -> 00000000 surface refs before=1 after=2
+c dxsurface edges SetCurrentLength(max+1) -> 00000000
+c dxsurface edges current after SetCurrentLength(max+1)=8193
+c dxsurface edges SetCurrentLength(5) -> 00000000
+c dxsurface edges current after SetCurrentLength(5)=5
+c dxsurface edges GetScanline0AndPitch unlocked -> 800702cb
+c dxsurface edges Lock2D -> 00000000
+c dxsurface edges GetScanline0AndPitch locked -> 00000000 same=1 pitch=256
+c dxsurface edges Lock2D nested -> 00000000 same=1
+c dxsurface edges Lock while Lock2D held -> c00d36b2
+c dxsurface edges Unlock2D unbalanced -> 800702cb
+c dxsurface edges Lock -> 00000000 first=33
+c dxsurface edges Lock2D while Lock held -> c00d36bb
+c dxsurface edges Lock nested -> 00000000 same=1
+c dxsurface edges Unlock unbalanced -> 800702cb
+c dxsurface edges Lock2D after Lock write -> 00000000 first=44
+c dxsurface edges ContiguousCopyTo(short) -> 80070057
+c dxsurface edges ContiguousCopyTo(long) -> 00000000 first=44 tail=55
+c dxsurface edges ContiguousCopyFrom(short) -> 80070057
+c dxsurface edges ContiguousCopyFrom -> 00000000
+c dxsurface edges Lock2D after ContiguousCopyFrom -> 00000000 first=66
+c dxsurface edges Lock2DSize(Write) -> 00000000 pitch=256 length=8192 first=66
+c dxsurface edges Lock2DSize(0) -> 00000000
+c dxsurface edges Copy2DTo(2D RGB32 64x32 contiguous=8192) -> 00000000 first=66
+c dxsurface edges Copy2DTo(2D RGB32 32x32 contiguous=4096) -> 80070057
+c dxsurface edges refs after buffer release=1
+c dxsurface edges bottomup SetCurrentLength(max+1) -> 00000000
+c dxsurface edges bottomup current after SetCurrentLength(max+1)=8193
+c dxsurface edges bottomup SetCurrentLength(5) -> 00000000
+c dxsurface edges bottomup current after SetCurrentLength(5)=5
+c dxsurface edges bottomup GetScanline0AndPitch unlocked -> 800702cb
+c dxsurface edges bottomup Lock2D -> 00000000
+c dxsurface edges bottomup GetScanline0AndPitch locked -> 00000000 same=1 pitch=256
+c dxsurface edges bottomup Lock2D nested -> 00000000 same=1
+c dxsurface edges bottomup Lock while Lock2D held -> c00d36b2
+c dxsurface edges bottomup Unlock2D unbalanced -> 800702cb
+c dxsurface edges bottomup Lock -> 00000000 first=00
+c dxsurface edges bottomup Lock2D while Lock held -> c00d36bb
+c dxsurface edges bottomup Lock nested -> 00000000 same=1
+c dxsurface edges bottomup Unlock unbalanced -> 800702cb
+c dxsurface edges bottomup Lock2D after Lock write -> 00000000 first=33
+c dxsurface edges bottomup ContiguousCopyTo(short) -> 80070057
+c dxsurface edges bottomup ContiguousCopyTo(long) -> 00000000 first=44 tail=55
+c dxsurface edges bottomup ContiguousCopyFrom(short) -> 80070057
+c dxsurface edges bottomup ContiguousCopyFrom -> 00000000
+c dxsurface edges bottomup Lock2D after ContiguousCopyFrom -> 00000000 first=33
+c dxsurface edges bottomup Lock2DSize(Write) -> 00000000 pitch=256 length=8192 first=33
+c dxsurface edges bottomup Lock2DSize(0) -> 00000000
+c dxsurface edges bottomup Copy2DTo(2D RGB32 64x32 contiguous=8192) -> 00000000 first=33
+c dxsurface edges bottomup Copy2DTo(2D RGB32 32x32 contiguous=4096) -> 80070057
+c dxsurface create while app holds LockRect -> 00000000
+c dxsurface while app holds LockRect max=8192 contiguous=8192 Lock2D=8876086c pitch=0 Lock2DSize=8876086c pitch=0 length=0 start=scanline0 Lock=8876086c max=0 current=0
+c dxsurface render target (not lockable) create -> 00000000
+c dxsurface render target (not lockable) max=8192 contiguous=8192 Lock2D=8876086c pitch=0 Lock2DSize=8876086c pitch=0 length=0 start=scanline0 Lock=8876086c max=0 current=0
+c dxsurface a texture (not a surface) -> 80004002
+c dxsurface texture level 1 create -> 00000000
+c dxsurface texture level 1 (32x16) max=2048 contiguous=2048 Lock2D=00000000 pitch=128 Lock2DSize=00000000 pitch=128 length=2048 start=scanline0 Lock=00000000 max=2048 current=2048
+c WIC factory -> 00000000
+c wic 1bppIndexed 30x10 bitmap stride=4 size=40
+c wic 1bppIndexed 30x10 create -> 80070057
+c wic 2bppIndexed 30x10 bitmap stride=8 size=80
+c wic 2bppIndexed 30x10 create -> 80070057
+c wic 4bppIndexed 30x10 bitmap stride=16 size=159
+c wic 4bppIndexed 30x10 create -> 80070057
+c wic 8bppIndexed 30x10 bitmap stride=32 size=318
+c wic 8bppIndexed 30x10 create -> 80070057
+c wic BlackWhite 30x10 bitmap stride=4 size=40
+c wic BlackWhite 30x10 create -> 80070057
+c wic 2bppGray 30x10 bitmap stride=8 size=80
+c wic 2bppGray 30x10 create -> 80070057
+c wic 4bppGray 30x10 bitmap stride=16 size=159
+c wic 4bppGray 30x10 create -> 80070057
+c wic 8bppGray 30x10 bitmap stride=32 size=318
+c wic 8bppGray 30x10 create -> 00000000
+c wic 8bppGray 30x10 max=320 contiguous=320 Lock2D=00000000 pitch=32 Lock2DSize=00000000 pitch=32 length=320 start=scanline0 Lock=00000000 max=320 current=320
+c wic 8bppAlpha 30x10 bitmap stride=32 size=318
+c wic 8bppAlpha 30x10 create -> 80070057
+c wic 16bppBGR555 30x10 bitmap stride=60 size=600
+c wic 16bppBGR555 30x10 create -> 80070057
+c wic 16bppBGR565 30x10 bitmap stride=60 size=600
+c wic 16bppBGR565 30x10 create -> 80070057
+c wic 16bppBGRA5551 30x10 bitmap stride=60 size=600
+c wic 16bppBGRA5551 30x10 create -> 80070057
+c wic 16bppGray 30x10 bitmap stride=60 size=600
+c wic 16bppGray 30x10 create -> 00000000
+c wic 16bppGray 30x10 max=600 contiguous=600 Lock2D=00000000 pitch=60 Lock2DSize=00000000 pitch=60 length=600 start=scanline0 Lock=00000000 max=600 current=600
+c wic 24bppBGR 30x10 bitmap stride=92 size=918
+c wic 24bppBGR 30x10 create -> 80070057
+c wic 24bppRGB 30x10 bitmap stride=92 size=918
+c wic 24bppRGB 30x10 create -> 80070057
+c wic 32bppBGR 30x10 bitmap stride=120 size=1200
+c wic 32bppBGR 30x10 create -> 00000000
+c wic 32bppBGR 30x10 max=1200 contiguous=1200 Lock2D=00000000 pitch=120 Lock2DSize=00000000 pitch=120 length=1200 start=scanline0 Lock=00000000 max=1200 current=1200
+c wic 32bppBGRA 30x10 bitmap stride=120 size=1200
+c wic 32bppBGRA 30x10 create -> 00000000
+c wic 32bppBGRA 30x10 max=1200 contiguous=1200 Lock2D=00000000 pitch=120 Lock2DSize=00000000 pitch=120 length=1200 start=scanline0 Lock=00000000 max=1200 current=1200
+c wic 32bppPBGRA 30x10 bitmap stride=120 size=1200
+c wic 32bppPBGRA 30x10 create -> 00000000
+c wic 32bppPBGRA 30x10 max=1200 contiguous=1200 Lock2D=00000000 pitch=120 Lock2DSize=00000000 pitch=120 length=1200 start=scanline0 Lock=00000000 max=1200 current=1200
+c wic 32bppRGB 30x10 bitmap stride=120 size=1200
+c wic 32bppRGB 30x10 create -> 00000000
+c wic 32bppRGB 30x10 max=1200 contiguous=1200 Lock2D=00000000 pitch=120 Lock2DSize=00000000 pitch=120 length=1200 start=scanline0 Lock=00000000 max=1200 current=1200
+c wic 32bppRGBA 30x10 bitmap stride=120 size=1200
+c wic 32bppRGBA 30x10 create -> 00000000
+c wic 32bppRGBA 30x10 max=1200 contiguous=1200 Lock2D=00000000 pitch=120 Lock2DSize=00000000 pitch=120 length=1200 start=scanline0 Lock=00000000 max=1200 current=1200
+c wic 32bppPRGBA 30x10 bitmap stride=120 size=1200
+c wic 32bppPRGBA 30x10 create -> 80070057
+c wic 32bppGrayFloat 30x10 bitmap stride=120 size=1200
+c wic 32bppGrayFloat 30x10 create -> 80070057
+c wic 48bppRGB 30x10 bitmap stride=180 size=1800
+c wic 48bppRGB 30x10 create -> 80070057
+c wic 48bppBGR 30x10 bitmap stride=180 size=1800
+c wic 48bppBGR 30x10 create -> 80070057
+c wic 64bppRGBA 30x10 bitmap stride=240 size=2400
+c wic 64bppRGBA 30x10 create -> 00000000
+c wic 64bppRGBA 30x10 max=2400 contiguous=2400 Lock2D=00000000 pitch=240 Lock2DSize=00000000 pitch=240 length=2400 start=scanline0 Lock=00000000 max=2400 current=2400
+c wic 64bppBGRA 30x10 bitmap stride=240 size=2400
+c wic 64bppBGRA 30x10 create -> 80070057
+c wic 64bppPRGBA 30x10 bitmap stride=240 size=2400
+c wic 64bppPRGBA 30x10 create -> 80070057
+c wic 96bppRGBFloat 30x10 bitmap stride=360 size=3600
+c wic 96bppRGBFloat 30x10 create -> 80070057
+c wic 128bppRGBAFloat 30x10 bitmap stride=480 size=4800
+c wic 128bppRGBAFloat 30x10 create -> 80070057
+c wic 32bppBGR101010 30x10 bitmap stride=120 size=1200
+c wic 32bppBGR101010 30x10 create -> 80070057
+c wic 32bppRGBA1010102 30x10 bitmap stride=120 size=1200
+c wic 32bppRGBA1010102 30x10 create -> 80070057
+c wic 16bppGrayHalf 30x10 bitmap stride=60 size=600
+c wic 16bppGrayHalf 30x10 create -> 80070057
+c wic 64bppRGBAHalf 30x10 bitmap stride=240 size=2400
+c wic 64bppRGBAHalf 30x10 create -> 00000000
+c wic 64bppRGBAHalf 30x10 max=2400 contiguous=2400 Lock2D=00000000 pitch=240 Lock2DSize=00000000 pitch=240 length=2400 start=scanline0 Lock=00000000 max=2400 current=2400
+c wic 32bppCMYK 30x10 bitmap stride=120 size=1200
+c wic 32bppCMYK 30x10 create -> 80070057
+c wic 8bppY 30x10 bitmap stride=32 size=318
+c wic 8bppY 30x10 create -> 80070057
+c wic 16bppCbCr 30x10 bitmap stride=60 size=600
+c wic 16bppCbCr 30x10 create -> 80070057
+c wic edges create -> 00000000 bitmap refs before=1 after=2
+c wic edges SetCurrentLength(max+1) -> 00000000
+c wic edges current after SetCurrentLength(max+1)=8193
+c wic edges SetCurrentLength(5) -> 00000000
+c wic edges current after SetCurrentLength(5)=5
+c wic edges GetScanline0AndPitch unlocked -> 800702cb
+c wic edges Lock2D -> 00000000
+c wic edges GetScanline0AndPitch locked -> 00000000 same=1 pitch=256
+c wic edges Lock2D nested -> 00000000 same=1
+c wic edges Lock while Lock2D held -> c00d36b2
+c wic edges Unlock2D unbalanced -> 800702cb
+c wic edges Lock -> 00000000 first=33
+c wic edges Lock2D while Lock held -> c00d36bb
+c wic edges Lock nested -> 00000000 same=1
+c wic edges Unlock unbalanced -> 800702cb
+c wic edges Lock2D after Lock write -> 00000000 first=44
+c wic edges ContiguousCopyTo(short) -> 80070057
+c wic edges ContiguousCopyTo(long) -> 00000000 first=44 tail=55
+c wic edges ContiguousCopyFrom(short) -> 80070057
+c wic edges ContiguousCopyFrom -> 00000000
+c wic edges Lock2D after ContiguousCopyFrom -> 00000000 first=66
+c wic edges Lock2DSize(Write) -> 00000000 pitch=256 length=8192 first=66
+c wic edges Lock2DSize(0) -> 00000000
+c wic edges Copy2DTo(2D RGB32 64x32 contiguous=8192) -> 00000000 first=66
+c wic edges Copy2DTo(2D RGB32 32x32 contiguous=4096) -> 80070057
+c wic while app holds a write lock max=8192 contiguous=8192 Lock2D=88982f0d pitch=0 Lock2DSize=88982f0d pitch=0 length=0 start=scanline0 Lock=88982f0d max=0 current=0
+c wic edges refs after buffer release=1
+c wic from memory stride 100 create -> 00000000
+c wic from memory stride 100 max=320 contiguous=320 Lock2D=00000000 pitch=100 Lock2DSize=00000000 pitch=100 length=1000 start=scanline0 Lock=00000000 max=320 current=320
+c MFStartup -> 00000000
+c after-shutdown MFCreateAttributes(1) -> 00000000
+c after-shutdown SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1) -> 00000000
+c after-shutdown MFCreateSourceResolver -> 00000000
+c after-shutdown CreateObjectFromURL(av.mp4) -> 00000000 type=0
+c after-shutdown MFCreateSourceReaderFromMediaSource -> 00000000 set
+c after-shutdown SetCurrentMediaType(FIRST_VIDEO, MFVideoFormat_RGB32 major+subtype) -> 00000000
+c after-shutdown current video type count -> 00000000 14
+c after-shutdown current video type MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+c after-shutdown current video type MF_MT_AVG_BITRATE -> 00000000 u32=226270
+c after-shutdown current video type MF_MT_COMPRESSED -> 00000000 u32=0
+c after-shutdown current video type MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+c after-shutdown current video type MF_MT_DEFAULT_STRIDE -> 00000000 u32=704
+c after-shutdown current video type MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+c after-shutdown current video type MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+c after-shutdown current video type MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+c after-shutdown current video type MF_MT_FRAME_RATE -> 00000000 u64=30,1
+c after-shutdown current video type MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+c after-shutdown current video type MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+c after-shutdown current video type MF_MT_SAMPLE_SIZE -> 00000000 u32=101376
+c after-shutdown current video type MF_MT_INTERLACE_MODE -> 00000000 u32=2
+c after-shutdown current video type MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+c first ReadSample -> 00000000 sample=set
+c MFShutdown with the reader alive -> 00000000
+c ReadSample after MFShutdown -> 00000000 flags=0 sample=set
+c second ReadSample after MFShutdown -> 00000000 flags=0 sample=set
+c GetCurrentMediaType after MFShutdown -> 00000000
+c Flush after MFShutdown -> 00000000
+c reader Release after MFShutdown -> 00000000 0
+== End
+faults -> 00000000 0

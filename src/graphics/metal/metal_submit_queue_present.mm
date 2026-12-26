@@ -10,6 +10,9 @@
 #import <pthread.h>
 
 #include <cmath>
+#include "graphics/metal/graphics_metal_switches.hpp"
+#include "graphics/metal/metal_gpu_watch.hpp"
+#include "core/base/profile_switches.hpp"
 #include "graphics/metal/metal_submit_queue.hpp"
 #include "graphics/metal/metal_submit_queue_internal.hpp"
 #include "graphics/metal/metal_tiled.hpp"
@@ -22,6 +25,7 @@
 #include <vitreo/present_cpu.hpp>
 #include <vitreo/ab_cycle.hpp>
 #include "graphics/common/gpu_busy.hpp"
+#include "graphics/common/present_rate.hpp"
 #include "graphics/shaders/compile_profile.hpp"
 #include "graphics/shaders/minmax_reduction.hpp"
 #include "graphics/contracts/delta_record.hpp"
@@ -57,7 +61,7 @@ void MetalSubmitQueue::record_present(MetalSwapchain* swapchain,
     // 60 and we dropped three quarters of them" -- and the drawable mailbox
     // does skip a frame when CoreAnimation has not recycled one. The ratio is
     // the answer.
-    static const bool rate_on = std::getenv("VITREO_PRESENT_RATE") != nullptr;
+    static const bool rate_on = switches::profile::present_rate.enabled();
     if (rate_on) {
         // [present-cpu]: CPU per frame of the presenting thread (this one --
         // the guest's own, the render thread) and of every named guest
@@ -181,7 +185,7 @@ bool MetalSubmitQueue::present_from_list(OpList& ops) {
         auto& metal = MetalDevice::instance();
         if (metal.present_gamma_active() && metal.present_gamma_lut() != nullptr &&
             metal.present_gamma_compute_pso() != nullptr) {
-            present->swapchain->wait_while_held(
+            present->swapchain->claim_staging(
                 &staging_set.held[written_slot ^ 1u]);
             void* dest = staging_set.textures[written_slot ^ 1u]->handle();
             m_recorder->ensure_begun();
@@ -202,7 +206,7 @@ bool MetalSubmitQueue::present_from_list(OpList& ops) {
             present_src == staging ? written_slot : (written_slot ^ 1u);
         staging_set.slot = written_slot ^ 1u;
         // Ready Present still refits. INTERVAL_IMMEDIATE must not park this
-        // worker in nextDrawable — that backs up submit() via presents_inflight
+        // worker in nextDrawable -- that backs up submit() via presents_inflight
         // and turns a vsync-off load loop into a ~1.5 ms Present tax. A missed
         // drawable skips only the layer blit; draws and the staging copy already
         // ran. INTERVAL_ONE still waits. This is not Present-skip (that dropped
@@ -212,7 +216,7 @@ bool MetalSubmitQueue::present_from_list(OpList& ops) {
         // "each surface is correctly capped at the display refresh" from
         // "N surfaces are sharing one refresh between them" -- the two look
         // identical from CPU usage alone, and only the second is a pacing bug.
-        static const bool rate_on = std::getenv("VITREO_PRESENT_RATE") != nullptr;
+        static const bool rate_on = switches::profile::present_rate.enabled();
         if (rate_on) {
             static std::mutex rate_mu;
             static std::unordered_map<const MetalSwapchain*, u64> per_chain;
@@ -245,6 +249,11 @@ bool MetalSubmitQueue::present_from_list(OpList& ops) {
                 const auto gpu = recent_gpu_busy(gpu_busy_clock_s());
                 const double gpu_ms = busiest > 0.0 ? gpu.busy_ms / busiest : 0.0;
                 const auto shader_counts = compile_profile::snapshot();
+                const DisplayWaits waits = display_waits();
+                static DisplayWaits waits_before{};
+                // Metal command buffers: ~0.1 ms of kernel time each.
+                const u64 commits = gpu_watch::commits();
+                static u64 commits_before = 0;
                 std::fprintf(stderr,
                     "[present-rate] %.1f/s total over %zu chains, busiest %.1f/s "
                     "t_ms=%.1f max_gap_ms=%.2f max_gap_at_ms=%.1f "
@@ -252,7 +261,9 @@ bool MetalSubmitQueue::present_from_list(OpList& ops) {
                     "sampler_minmax=%llu static_minmax=%llu border_records=%llu "
                     "features=%u non_norm_records=%llu "
                     "pso_builds=%llu pso_hits=%llu pso_misses=%llu ab=%s "
-                    "sampler_buf_hits=%llu sampler_buf_misses=%llu\n",
+                    "sampler_buf_hits=%llu sampler_buf_misses=%llu "
+                    "display_waits=%llu display_wait_ms=%.2f replaced=%llu "
+                    "commits=%.1f/s\n",
                     static_cast<double>(total) / seconds, per_chain.size(),
                     busiest, now_ms, max_gap_ms, max_gap_at_ms, gpu_ms,
                     gpu.busy_ms, minmax_reduction_enabled() ? 1u : 0u,
@@ -266,7 +277,13 @@ bool MetalSubmitQueue::present_from_list(OpList& ops) {
                     static_cast<unsigned long long>(shader_counts.cache[compile_profile::MetalRenderMiss]),
                     diagnostics::ab_cycle_arm_name(),
                     static_cast<unsigned long long>(shader_counts.cache[compile_profile::SamplerBufferHit]),
-                    static_cast<unsigned long long>(shader_counts.cache[compile_profile::SamplerBufferMiss]));
+                    static_cast<unsigned long long>(shader_counts.cache[compile_profile::SamplerBufferMiss]),
+                    static_cast<unsigned long long>(waits.count - waits_before.count),
+                    static_cast<double>(waits.ns - waits_before.ns) / 1e6,
+                    static_cast<unsigned long long>(waits.replaced - waits_before.replaced),
+                    static_cast<double>(commits - commits_before) / seconds);
+                waits_before = waits;
+                commits_before = commits;
                 per_chain.clear();
                 if (chain_last_ms.size() > 64) chain_last_ms.clear();
                 total = 0;
@@ -303,8 +320,7 @@ bool MetalSubmitQueue::present_from_list(OpList& ops) {
         // The main-thread path keeps the blocking form: there CFRunLoop can
         // actually drive the recycle, so waiting is productive rather than
         // dead time.
-        static const bool worker_may_park =
-            std::getenv("VITREO_PRESENT_BLOCKING") != nullptr;
+        const bool worker_may_park = switches::graphics_metal::present_blocking.enabled();
         const bool on_main = pthread_main_np() != 0;
         void* drawable = (present->vsync && (on_main || worker_may_park))
             ? present->swapchain->next_drawable_blocking()
@@ -334,8 +350,9 @@ bool MetalSubmitQueue::present_from_list(OpList& ops) {
             }
             // The drawable was not waiting. Hold this staging texture and
             // blit when the acquire completes, instead of dropping the frame.
-            // Two held textures is the staging depth: a third present waits,
-            // which is display backpressure, not a missed race.
+            // Two held textures is the staging depth: a third synchronized
+            // present waits, which is display backpressure, not a missed
+            // race. An immediate one replaces the frame that waits.
             while (!present->swapchain->enqueue_layer_blit(
                 present_src, present->width, present->height,
                 present->sync_interval, &staging_set.held[image_slot])) {

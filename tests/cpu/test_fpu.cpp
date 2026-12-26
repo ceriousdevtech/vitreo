@@ -117,26 +117,26 @@ TEST(FpuDecoder, Fnop) {
 }
 
 TEST(FpuDecoder, FldSti) {
-    // D9 C0+i — FLD ST(0)
+    // D9 C0+i -- FLD ST(0)
     auto inst = decode({0xD9, 0xC0});
     EXPECT_EQ(inst.opcode, Opcode::FLD_STI);
     EXPECT_EQ(inst.operands[0].imm, 0);
 
-    // D9 C3 — FLD ST(3)
+    // D9 C3 -- FLD ST(3)
     auto inst3 = decode({0xD9, 0xC3});
     EXPECT_EQ(inst3.opcode, Opcode::FLD_STI);
     EXPECT_EQ(inst3.operands[0].imm, 3);
 }
 
 TEST(FpuDecoder, FaddSti) {
-    // D8 C1 — FADD ST(0),ST(1)
+    // D8 C1 -- FADD ST(0),ST(1)
     auto inst = decode({0xD8, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::FADD_STI);
     EXPECT_EQ(inst.operands[0].imm, 1);
 }
 
 TEST(FpuDecoder, FaddpSti) {
-    // DE C1 — FADDP ST(1),ST(0)
+    // DE C1 -- FADDP ST(1),ST(0)
     auto inst = decode({0xDE, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::FADDP_STI);
     EXPECT_EQ(inst.operands[0].imm, 1);
@@ -173,7 +173,7 @@ TEST(FpuDecoder, Fldz) {
 }
 
 TEST(FpuDecoder, FxchSti) {
-    // D9 C9 — FXCH ST(1)
+    // D9 C9 -- FXCH ST(1)
     auto inst = decode({0xD9, 0xC9});
     EXPECT_EQ(inst.opcode, Opcode::FXCH_STI);
     EXPECT_EQ(inst.operands[0].imm, 1);
@@ -203,7 +203,7 @@ TEST(FpuDecoder, FidivM32) {
 }
 
 TEST(FpuDecoder, FimulM32) {
-    // DA 4D FC — FIMUL m32int [EBP-4] (Starcraft/storm.dll illegal-insn site)
+    // DA 4D FC -- FIMUL m32int [EBP-4] (Starcraft/storm.dll illegal-insn site)
     auto inst = decode({0xDA, 0x4D, 0xFC}, DecodeMode::Mode32);
     EXPECT_EQ(inst.opcode, Opcode::FIMUL_M32);
     ASSERT_EQ(inst.operand_count, 1);
@@ -212,7 +212,7 @@ TEST(FpuDecoder, FimulM32) {
 }
 
 TEST(FpuDecoder, FiaddM16) {
-    // DE 00 — FIADD m16int [EAX]
+    // DE 00 -- FIADD m16int [EAX]
     auto inst = decode({0xDE, 0x00}, DecodeMode::Mode32);
     EXPECT_EQ(inst.opcode, Opcode::FIADD_M16);
     ASSERT_EQ(inst.operand_count, 1);
@@ -259,7 +259,7 @@ TEST_F(FpuTest, FimulM32UsesSignedIntegerWithoutPopping) {
     m_cpu->fpu.push(Float80(5.0));
     const u8 top_before = m_cpu->fpu.top();
 
-    // DA 48 08 — FIMUL dword [RAX+8]
+    // DA 48 08 -- FIMUL dword [RAX+8]
     const auto result = execute_bytes({0xDA, 0x48, 0x08});
 
     EXPECT_EQ(result, ExecResult::Continue);
@@ -273,7 +273,7 @@ TEST_F(FpuTest, FiaddM16UsesSignedInteger) {
     (void)m_memory->write_u16(data_addr, static_cast<u16>(static_cast<i16>(-4)));
     m_cpu->fpu.push(Float80(10.0));
 
-    // DE 00 — FIADD word [RAX]
+    // DE 00 -- FIADD word [RAX]
     const auto result = execute_bytes({0xDE, 0x00});
 
     EXPECT_EQ(result, ExecResult::Continue);
@@ -288,7 +288,7 @@ TEST_F(FpuTest, FicompM32ComparesAndPops) {
     m_cpu->fpu.push(Float80(3.0)); // ST(0)
     const u8 top_before = m_cpu->fpu.top();
 
-    // DA 18 — FICOMP dword [RAX]
+    // DA 18 -- FICOMP dword [RAX]
     const auto result = execute_bytes({0xDA, 0x18});
 
     EXPECT_EQ(result, ExecResult::Continue);
@@ -462,7 +462,7 @@ TEST_F(FpuTest, FcomStatusFlags) {
     m_cpu->fpu.push(Float80(5.0));
     m_cpu->fpu.push(Float80(3.0));
 
-    // FCOM ST(1): D8 D1  — compare ST(0)=3.0 with ST(1)=5.0 → ST(0) < ST(1)
+    // FCOM ST(1): D8 D1  -- compare ST(0)=3.0 with ST(1)=5.0 → ST(0) < ST(1)
     auto r = execute_bytes({0xD8, 0xD1});
     EXPECT_EQ(r, ExecResult::Continue);
     // C0=1 (less than)
@@ -1111,7 +1111,7 @@ TEST_F(FpuTest, FnstswAx) {
 TEST_F(FpuTest, Ftst) {
     m_cpu->fpu.push(Float80(5.0));
 
-    // FTST: D9 E4 — ST(0)=5.0 > 0 → C3=0,C2=0,C0=0
+    // FTST: D9 E4 -- ST(0)=5.0 > 0 → C3=0,C2=0,C0=0
     auto r = execute_bytes({0xD9, 0xE4});
     EXPECT_EQ(r, ExecResult::Continue);
     EXPECT_EQ(m_cpu->fpu.status_word & FPU_SW_C0, 0);
@@ -1168,12 +1168,12 @@ TEST_F(FpuTest, SqrtExactPowersOfFourPreserveStatusAcrossPrecisionModes) {
     EXPECT_NE(m_cpu->fpu.status_word & FPU_SW_PE, 0);
 }
 
-// 18. FLD ST(i) — duplicate
+// 18. FLD ST(i) -- duplicate
 TEST_F(FpuTest, FldSti) {
     m_cpu->fpu.push(Float80(77.0));
     // Stack: ST(0) = 77.0
 
-    // FLD ST(0): D9 C0 — pushes copy of ST(0)
+    // FLD ST(0): D9 C0 -- pushes copy of ST(0)
     auto r = execute_bytes({0xD9, 0xC0});
     EXPECT_EQ(r, ExecResult::Continue);
     EXPECT_DOUBLE_EQ(m_cpu->fpu.get_st(0).to_double(), 77.0);
@@ -1200,7 +1200,7 @@ TEST_F(FpuTest, FstStiCopiesWithoutPopping) {
     m_cpu->fpu.push(Float80(200.0));
     m_cpu->fpu.push(Float80(300.0));
 
-    // FST ST(1): DD D1 — copy ST(0) into ST(1), preserving TOP.
+    // FST ST(1): DD D1 -- copy ST(0) into ST(1), preserving TOP.
     auto r = execute_bytes({0xDD, 0xD1});
     EXPECT_EQ(r, ExecResult::Continue);
     EXPECT_DOUBLE_EQ(m_cpu->fpu.get_st(0).to_double(), 300.0);
@@ -1214,12 +1214,12 @@ TEST_F(FpuTest, FildFistpM64) {
     m_cpu->gpr.set64(static_cast<u8>(RegIndex::RBX), data_addr);
     write_i64(data_addr, 123456789LL);
 
-    // FILD m64 [RBX]: DF /5 — DF 2B
+    // FILD m64 [RBX]: DF /5 -- DF 2B
     auto r1 = execute_bytes({0xDF, 0x2B});
     EXPECT_EQ(r1, ExecResult::Continue);
     EXPECT_DOUBLE_EQ(m_cpu->fpu.get_st(0).to_double(), 123456789.0);
 
-    // FISTP m64 [RBX]: DF /7 — DF 3B
+    // FISTP m64 [RBX]: DF /7 -- DF 3B
     m_cpu->gpr.set64(static_cast<u8>(RegIndex::RBX), data_addr + 0x10);
     auto r2 = execute_bytes({0xDF, 0x3B});
     EXPECT_EQ(r2, ExecResult::Continue);

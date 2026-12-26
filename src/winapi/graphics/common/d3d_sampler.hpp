@@ -14,7 +14,7 @@
 
 #include <array>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline graphics {
 
 /// The members of a D3D11_SAMPLER_DESC / D3D12_SAMPLER_DESC.
 struct D3DSamplerFields {
@@ -57,7 +57,7 @@ inline constexpr u32 kD3DSamplerFlagNonNormalized = 0x2u;
 /// (0,0,0,1) or (1,1,1,1) is one of Metal's three colours; any other UINT
 /// border is not honoured (d3d_sampler_honoured).
 void d3d_backend_sampler(const D3DSamplerFields& fields,
-                         graphics::BackendSamplerDesc& out,
+                         ::vitreo::graphics::BackendSamplerDesc& out,
                          float* shader_lod_bias);
 
 /// True when every flag and border in @p fields can be applied. An arbitrary
@@ -75,10 +75,35 @@ void d3d_backend_sampler(const D3DSamplerFields& fields,
 /// (0,0,0,1) is one of those: Metal's opaque black gives an A8 view alpha 0.
 [[nodiscard]] bool d3d_sampler_needs_border_twin(const D3DSamplerFields& fields);
 
+/// A shader view of this DXGI format stores its alpha where Metal's border
+/// colour does not put its own: A8_UNORM, and B4G4R4A4_UNORM (stored as
+/// ABGR4). Metal substitutes its border before the view's swizzle, as D3D
+/// routes the border through Shader4ComponentMapping (measured on WARP over 20
+/// formats, d3d12_border_mapping_probe), so for every other format Metal's
+/// opaque black is D3D's (0,0,0,1).
+[[nodiscard]] constexpr bool d3d_border_alpha_misplaced(u32 dxgi_format) {
+    return dxgi_format == 65u || dxgi_format == 115u;  // dxgiformat.h
+}
+
+/// The border @p fields binds as Metal's own opaque black: its colour is
+/// (0,0,0,1), and @p misplaced_alpha is false (the draw reads no view for
+/// which d3d_border_alpha_misplaced holds).
+[[nodiscard]] bool d3d_sampler_binds_opaque_black(const D3DSamplerFields& fields,
+                                                  bool misplaced_alpha);
+
+/// d3d_sampler_needs_border_twin for a sampler that binds
+/// d3d_sampler_binds_opaque_black's border where that holds.
+[[nodiscard]] bool d3d_sampler_record_needs_border_twin(const D3DSamplerFields& fields,
+                                                        bool misplaced_alpha);
+
 /// kSamplerStateRecordWords for @p fields. @p shader_lod_bias is the value
-/// d3d_backend_sampler reported (the nudge included, when it applied).
-void d3d_write_sampler_state_record(const D3DSamplerFields& fields,
-                                    float shader_lod_bias, u32* words);
+/// d3d_backend_sampler reported (the nudge included, when it applied);
+/// @p misplaced_alpha as in d3d_sampler_binds_opaque_black. Returns the
+/// SamplerFeature bits its reader must be compiled with that this did not
+/// enable for the process (BackendDescriptorTable::set_sampler_features).
+[[nodiscard]] unsigned d3d_write_sampler_state_record(const D3DSamplerFields& fields,
+                                    float shader_lod_bias, u32* words,
+                                    bool misplaced_alpha);
 
 /// D3D12_DECODE_FILTER_REDUCTION(filter) is MINIMUM (2) or MAXIMUM (3)
 /// (d3d12.h: D3D12_FILTER_REDUCTION_TYPE_SHIFT 7, mask 3; D3D11 the same
@@ -87,4 +112,4 @@ void d3d_write_sampler_state_record(const D3DSamplerFields& fields,
     return ((filter >> 7u) & 0x3u) >= 2u;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::graphics

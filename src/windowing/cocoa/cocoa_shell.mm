@@ -16,13 +16,16 @@
 #import <QuartzCore/CAMetalLayer.h>
 #import <QuartzCore/CAShapeLayer.h>
 #import <objc/runtime.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include "windowing/cocoa/objc_helpers.h"
+#include "vitreo/case_fold.hpp"
 #include "windowing/cocoa/cocoa_bridge.hpp"
 #include "windowing/cocoa/app_icon_presentation.hpp"
 #include <cstdio>
 #include <spawn.h>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 #include <sys/wait.h>
 
@@ -64,6 +67,18 @@ extern char** environ;
 /// disabled (folders above a drive root stay enabled so the user can navigate
 /// down to it), and a choice outside is refused with an error the panel shows
 /// as its own alert, leaving the panel open.
+/// Keeps an IFileDialogCustomize radio button list mutually exclusive.
+@interface VtrRadioListTarget : NSObject
+@property(nonatomic, retain) NSArray<NSButton*>* buttons;
+- (void)picked:(NSButton*)sender;
+@end
+@implementation VtrRadioListTarget
+- (void)picked:(NSButton*)sender {
+    for (NSButton* b in self.buttons) [b setState:b == sender ? NSControlStateValueOn : NSControlStateValueOff];
+}
+- (void)dealloc { [_buttons release]; [super dealloc]; }
+@end
+
 @interface VtrCapsulePanelDelegate : NSObject <NSOpenSavePanelDelegate>
 - (instancetype)initWithRoots:(NSArray<NSString*>*)roots;
 @end
@@ -203,11 +218,17 @@ CocoaBridge::ColorDialogResult CocoaBridge::show_color_dialog(u32 initial_colorr
             addObserver:target selector:@selector(panelWillClose:)
                    name:NSWindowWillCloseNotification object:panel];
 
+        // ChooseColor is modal to its owner: give key status back to the
+        // window that had it once the panel ends.
+        NSWindow* const previous_key = [NSApp keyWindow];
         const NSModalResponse response = [NSApp runModalForWindow:panel];
 
         [[NSNotificationCenter defaultCenter] removeObserver:target];
         [panel setAccessoryView:nil];
         [panel orderOut:nil];
+        if (previous_key != nil && previous_key != panel && [previous_key isVisible]) {
+            [previous_key makeKeyAndOrderFront:nil];
+        }
         if (response == NSModalResponseOK) {
             NSColor* color = [[panel color] colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
             if (color != nil) {
@@ -357,8 +378,173 @@ CocoaBridge::ItemDialogResult CocoaBridge::show_item_dialog(
             capsule_delegate = [[VtrCapsulePanelDelegate alloc] initWithRoots:roots];
             [panel setDelegate:capsule_delegate];
         }
+        // IFileDialogCustomize: the controls go in the accessory view, in
+        // the order they were added; a visual group is a titled box around
+        // its members. What the user changes is read back below.
+        using Kind = ItemDialogRequest::ControlKind;
+        struct Presented { u32 id; Kind kind; NSView* view; std::vector<u32> item_ids; };
+        std::vector<Presented> presented;
+        NSMutableArray* keep_alive = [NSMutableArray array];
+        if (!request.controls.empty()) {
+            NSStackView* root = [NSStackView stackViewWithViews:@[]];
+            [root setOrientation:NSUserInterfaceLayoutOrientationVertical];
+            [root setAlignment:NSLayoutAttributeLeading];
+            [root setSpacing:6];
+            [root setEdgeInsets:NSEdgeInsetsMake(8, 12, 8, 12)];
+            std::unordered_map<u32, NSStackView*> groups;   // group ID + 1 -> its member stack
+            const auto label_view = [](const std::string& text) {
+                NSTextField* label = [NSTextField labelWithString:[NSString stringWithUTF8String:text.c_str()]];
+                return label;
+            };
+            const auto row = [](NSView* left, NSView* right) {
+                NSStackView* r = [NSStackView stackViewWithViews:left ? @[left, right] : @[right]];
+                [r setOrientation:NSUserInterfaceLayoutOrientationHorizontal];
+                [r setSpacing:6];
+                return r;
+            };
+            for (const auto& c : request.controls) {
+                NSStackView* into = root;
+                if (c.group != 0) {
+                    if (auto g = groups.find(c.group); g != groups.end()) into = g->second;
+                }
+                NSView* view = nil;
+                NSView* control = nil;
+                std::vector<u32> item_ids;
+                // Control labels take Win32 mnemonics: "&x" underlines x and
+                // "&&" is a literal ampersand. An edit box's text is not a label.
+                const auto strip_mnemonic = [](const std::string& text) {
+                    std::string out;
+                    for (usize i = 0; i < text.size(); ++i) {
+                        if (text[i] == '&' && i + 1 < text.size()) ++i;
+                        out.push_back(text[i]);
+                    }
+                    return out;
+                };
+                const std::string shown = c.kind == Kind::EditBox ? c.label : strip_mnemonic(c.label);
+                NSString* label = [NSString stringWithUTF8String:shown.c_str()];
+                switch (c.kind) {
+                case Kind::CheckButton: {
+                    NSButton* b = [NSButton checkboxWithTitle:label target:nil action:nil];
+                    [b setState:c.checked ? NSControlStateValueOn : NSControlStateValueOff];
+                    view = control = b;
+                    break;
+                }
+                case Kind::PushButton: {
+                    NSButton* b = [NSButton buttonWithTitle:label target:nil action:nil];
+                    view = control = b;
+                    break;
+                }
+                case Kind::ComboBox: case Kind::OpenDropDown: case Kind::Menu: {
+                    const bool menu = c.kind == Kind::Menu;
+                    NSPopUpButton* p = [[[NSPopUpButton alloc] initWithFrame:NSMakeRect(0, 0, 200, 24)
+                                                                   pullsDown:menu] autorelease];
+                    if (menu) [p addItemWithTitle:label];
+                    for (const auto& [id, text] : c.items) {
+                        [p addItemWithTitle:[NSString stringWithUTF8String:text.c_str()]];
+                        item_ids.push_back(id);
+                        if (!menu && static_cast<i64>(id) == c.selected) [p selectItemAtIndex:[p numberOfItems] - 1];
+                    }
+                    if (!menu && c.selected < 0 && c.kind == Kind::ComboBox) [p selectItemAtIndex:-1];
+                    control = p;
+                    view = (!menu && !c.label.empty()) ? row(label_view(shown), p) : p;
+                    break;
+                }
+                case Kind::RadioList: {
+                    NSStackView* list = [NSStackView stackViewWithViews:@[]];
+                    [list setOrientation:NSUserInterfaceLayoutOrientationVertical];
+                    [list setAlignment:NSLayoutAttributeLeading];
+                    VtrRadioListTarget* target = [[[VtrRadioListTarget alloc] init] autorelease];
+                    NSMutableArray<NSButton*>* buttons = [NSMutableArray array];
+                    for (const auto& [id, text] : c.items) {
+                        NSButton* r = [NSButton radioButtonWithTitle:[NSString stringWithUTF8String:strip_mnemonic(text).c_str()]
+                                                              target:target action:@selector(picked:)];
+                        [r setState:static_cast<i64>(id) == c.selected ? NSControlStateValueOn : NSControlStateValueOff];
+                        [buttons addObject:r];
+                        [list addView:r inGravity:NSStackViewGravityTop];
+                        item_ids.push_back(id);
+                    }
+                    target.buttons = buttons;
+                    [keep_alive addObject:target];
+                    control = list;
+                    view = c.label.empty() ? list : row(label_view(shown), list);
+                    break;
+                }
+                case Kind::EditBox: {
+                    NSTextField* f = [NSTextField textFieldWithString:label];
+                    [f setFrameSize:NSMakeSize(220, 22)];
+                    [[f.widthAnchor constraintGreaterThanOrEqualToConstant:200] setActive:YES];
+                    control = f;
+                    view = f;
+                    break;
+                }
+                case Kind::Separator: {
+                    NSBox* line = [[[NSBox alloc] initWithFrame:NSMakeRect(0, 0, 200, 1)] autorelease];
+                    [line setBoxType:NSBoxSeparator];
+                    view = line;
+                    break;
+                }
+                case Kind::Text:
+                    view = label_view(shown);
+                    break;
+                case Kind::VisualGroup: {
+                    NSStackView* members = [NSStackView stackViewWithViews:@[]];
+                    [members setOrientation:NSUserInterfaceLayoutOrientationVertical];
+                    [members setAlignment:NSLayoutAttributeLeading];
+                    [members setEdgeInsets:NSEdgeInsetsMake(0, 12, 0, 0)];
+                    NSStackView* box = [NSStackView stackViewWithViews:@[label_view(shown), members]];
+                    [box setOrientation:NSUserInterfaceLayoutOrientationVertical];
+                    [box setAlignment:NSLayoutAttributeLeading];
+                    groups[c.id + 1] = members;
+                    view = box;
+                    control = box;
+                    break;
+                }
+                }
+                if (view == nil) continue;
+                if (!c.enabled) {
+                    if ([control isKindOfClass:[NSControl class]]) [(NSControl*)control setEnabled:NO];
+                    for (NSView* sub in [control subviews])
+                        if ([sub isKindOfClass:[NSControl class]]) [(NSControl*)sub setEnabled:NO];
+                }
+                [into addView:view inGravity:NSStackViewGravityTop];
+                presented.push_back({c.id, c.kind, control, std::move(item_ids)});
+            }
+            [root setFrameSize:[root fittingSize]];
+            [panel setAccessoryView:root];
+            if (!request.save) [(NSOpenPanel*)panel setAccessoryViewDisclosed:YES];
+        }
         const NSModalResponse response = [panel runModal];
         [panel setDelegate:nil];
+        for (const auto& p : presented) {
+            ItemDialogResult::ControlValue value;
+            value.id = p.id;
+            switch (p.kind) {
+            case Kind::CheckButton:
+                value.checked = [(NSButton*)p.view state] == NSControlStateValueOn ? 1u : 0u;
+                break;
+            case Kind::EditBox:
+                value.text = [[(NSTextField*)p.view stringValue] UTF8String];
+                break;
+            case Kind::ComboBox: case Kind::OpenDropDown: {
+                const NSInteger index = [(NSPopUpButton*)p.view indexOfSelectedItem];
+                if (index >= 0 && static_cast<usize>(index) < p.item_ids.size())
+                    value.selected = p.item_ids[static_cast<usize>(index)];
+                break;
+            }
+            case Kind::RadioList: {
+                usize k = 0;
+                for (NSView* r in [(NSStackView*)p.view views]) {
+                    if (k < p.item_ids.size() && [(NSButton*)r state] == NSControlStateValueOn)
+                        value.selected = p.item_ids[k];
+                    ++k;
+                }
+                break;
+            }
+            default:
+                continue;
+            }
+            result.controls.push_back(std::move(value));
+        }
         if (response == NSModalResponseOK) {
             if (request.save) {
                 if (NSURL* url = [panel URL]) {
@@ -443,12 +629,64 @@ CocoaBridge::FileDialogResult CocoaBridge::show_save_file_dialog(
 // std::isalnum
 #include <cctype>
 
+namespace {
+/// The host's default browser: the app https links open with. http links
+/// (host_http_handler) and local web documents (host_open_document) both
+/// use it, so one choice serves both.
+NSURL* host_browser_app() {
+    NSURL* probe = [NSURL URLWithString:@"https://example.com"];
+    return probe == nil ? nil : [[NSWorkspace sharedWorkspace] URLForApplicationToOpenURL:probe];
+}
+
+/// Runs /usr/bin/open with @p args and returns whether it exited 0 (it
+/// returns once LaunchServices has accepted or refused the open).
+bool run_open(std::vector<std::string> args) {
+    std::vector<char*> argv;
+    std::string bin = "/usr/bin/open";
+    argv.push_back(bin.data());
+    for (auto& a : args) argv.push_back(a.data());
+    argv.push_back(nullptr);
+    pid_t pid = 0;
+    if (posix_spawn(&pid, bin.c_str(), nullptr, nullptr, argv.data(), environ) != 0) return false;
+    int status = 0;
+    if (waitpid(pid, &status, 0) != pid) return false;
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+}  // namespace
+
+bool host_open_document(const std::string& host_path, HostDocumentApp app, std::string& app_name) {
+    std::string app_path;
+    @autoreleasepool {
+        NSURL* app_url = nil;
+        if (app == HostDocumentApp::Browser) {
+            app_url = host_browser_app();
+        } else if (app == HostDocumentApp::TextEditor) {
+            app_url = [[NSWorkspace sharedWorkspace] URLForApplicationToOpenContentType:UTTypePlainText];
+        } else if (!host_path.empty()) {
+            NSURL* file = [NSURL fileURLWithPath:[NSString stringWithUTF8String:host_path.c_str()]];
+            if (file != nil) app_url = [[NSWorkspace sharedWorkspace] URLForApplicationToOpenURL:file];
+        }
+        if (app_url == nil) {
+            app_name = app == HostDocumentApp::Browser ? "default browser"
+                     : app == HostDocumentApp::TextEditor ? "default text editor" : "default app";
+            return false;
+        }
+        app_path = app_url.path.UTF8String;
+        NSString* display = [[NSFileManager defaultManager] displayNameAtPath:app_url.path];
+        app_name = display != nil ? std::string(display.UTF8String) : app_path;
+    }
+    if (host_path.empty()) return run_open({"-a", app_path});
+    return run_open({"-a", app_path, host_path});
+}
+
+bool host_open_url(const std::string& url) {
+    return !url.empty() && run_open({url});
+}
+
 HostHttpHandler host_http_handler() {
     HostHttpHandler handler;
     @autoreleasepool {
-        NSURL* probe = [NSURL URLWithString:@"https://example.com"];
-        if (probe == nil) return handler;
-        NSURL* app = [[NSWorkspace sharedWorkspace] URLForApplicationToOpenURL:probe];
+        NSURL* app = host_browser_app();
         if (app == nil) return handler;
         NSString* display = [[NSFileManager defaultManager] displayNameAtPath:app.path];
         if (display == nil || display.length == 0) return handler;
@@ -475,16 +713,7 @@ bool launch_host_http_handler(const std::string& guest_executable,
     if (handler.host_executable.empty() || handler.guest_executable.empty()) {
         return false;
     }
-    std::string wanted = guest_executable;
-    std::string reported = handler.guest_executable;
-    const auto lower = [](std::string& s) {
-        for (char& c : s) {
-            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        }
-    };
-    lower(wanted);
-    lower(reported);
-    if (wanted != reported) return false;
+    if (!ascii_iequals(guest_executable, handler.guest_executable)) return false;
 
     std::vector<std::string> stored;
     std::string cur;

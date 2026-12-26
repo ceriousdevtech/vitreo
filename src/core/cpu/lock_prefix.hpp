@@ -9,19 +9,21 @@
 #include <mutex>
 #include <thread>
 
+#include "core/base/memory_watch_switches.hpp"
+
 namespace vitreo::cpu {
 
 /// Serialization for LOCK-prefixed x86 instructions.
 ///
-/// x86 guarantees a LOCK-prefixed read-modify-write is atomic for ANY operand,
-/// including one that straddles a cache line (Intel SDM Vol. 3A, 9.1.2.2 — the
+/// x86 guarantees a LOCK-prefixed read-modify-write is atomic for any operand,
+/// including one that straddles a cache line (Intel SDM Vol. 3A, 9.1.2.2 -- the
 /// bus lock). Vitreo satisfies that in two very different ways:
 ///
 ///   * **Naturally aligned, host-mapped operands** are done with one host
-///     atomic (`std::atomic_ref`, seq_cst) — already atomic against every
+///     atomic (`std::atomic_ref`, seq_cst) -- already atomic against every
 ///     other host atomic on the same bytes, with no lock of any kind.
-///   * **Everything else** — a split lock, or an address with no direct host
-///     mapping — falls back to a non-atomic read/modify/write through
+///   * **Everything else** -- a split lock, or an address with no direct host
+///     mapping -- falls back to a non-atomic read/modify/write through
 ///     `GuestMemory`, which is several separate host accesses and therefore
 ///     needs real mutual exclusion against every other LOCK operation.
 ///
@@ -48,7 +50,7 @@ namespace vitreo::cpu {
 /// The two seq_cst fences make "both miss each other" impossible: if the
 /// reader's store is not visible to the writer, the writer's store is visible
 /// to the reader, so the reader escalates. A reader that escalates clears its
-/// flag BEFORE blocking on the mutex, so it can never deadlock the writer that
+/// flag before blocking on the mutex, so it can never deadlock the writer that
 /// is waiting for that flag.
 ///
 /// Cost on the fast path: a store to the thread's own cache line, one DMB, and
@@ -93,10 +95,10 @@ inline std::atomic<LockPrefixReaderSlot*>& lock_prefix_reader_list() noexcept {
 
 enum class LockPrefixMode : int { None = 0, Atomic = 1, Exclusive = 2 };
 
-/// Everything the guard keeps per thread, in ONE thread_local.
+/// Everything the guard keeps per thread, in one thread_local.
 ///
 /// Darwin resolves every distinct `thread_local` through a TLV descriptor call
-/// (`_tlv_get_addr`) — and it ignores `tls_model("initial-exec")`, so the only
+/// (`_tlv_get_addr`) -- and it ignores `tls_model("initial-exec")`, so the only
 /// way to pay for fewer is to HAVE fewer. Three separate thread_locals here
 /// meant three descriptor calls on every LOCK-prefixed instruction, which in a
 /// browser renderer is one of the hottest paths in the process. Folded into one
@@ -131,13 +133,13 @@ inline thread_local LockPrefixTls g_lock_prefix_tls{nullptr, 0,
 }
 
 /// `VITREO_LOCK_PREFIX_EXCLUSIVE=1` sends every LOCK-prefixed instruction down
-/// the exclusive path, restoring the pre-2026-08-30 behaviour where one
+/// the exclusive path, restoring the earlier behaviour where one
 /// process-wide mutex serialized all of them.
 ///
 /// This exists to A/B the fast path against a suspected miscompare in one run.
 /// A lost or torn guest atomic is invisible to any single-threaded test and
-/// shows up as arbitrary corruption much later — an invalid handle, a bad
-/// refcount — so when something downstream breaks after a change here, the
+/// shows up as arbitrary corruption much later -- an invalid handle, a bad
+/// refcount -- so when something downstream breaks after a change here, the
 /// cheapest discriminator is to turn the fast path off and see whether the
 /// symptom follows. Read once into a relaxed atomic; the on-path cost is one
 /// load that is Shared in every core's cache.
@@ -147,8 +149,7 @@ inline thread_local LockPrefixTls g_lock_prefix_tls{nullptr, 0,
     if (seen >= 0) [[likely]] {
         return seen != 0;
     }
-    const char* env = std::getenv("VITREO_LOCK_PREFIX_EXCLUSIVE");
-    const bool on = env != nullptr && env[0] != '\0' && env[0] != '0';
+    const bool on = switches::memory_watch::lock_prefix_exclusive.read_now();
     s_state->store(on ? 1 : 0, std::memory_order_relaxed);
     return on;
 }
@@ -157,18 +158,18 @@ inline thread_local LockPrefixTls g_lock_prefix_tls{nullptr, 0,
 ///
 /// Two ways to construct it:
 ///
-///   * `LockPrefixGuard guard(host, size)` — the operand has already been
+///   * `LockPrefixGuard guard(host, size)` -- the operand has already been
 ///     resolved. If `host` is non-null and naturally aligned for `size`, the
 ///     caller is about to use a host atomic and the guard takes the cheap
-///     reader path. Otherwise it takes the exclusive lock. Passing the SAME
+///     reader path. Otherwise it takes the exclusive lock. Passing the same
 ///     pointer and size the caller then tests is what keeps the two decisions
 ///     from ever disagreeing.
-///   * `LockPrefixGuard guard` — no operand information (the interpreter and
+///   * `LockPrefixGuard guard` -- no operand information (the interpreter and
 ///     run-loop dispatchers, which serialize a whole instruction). Always
 ///     exclusive, exactly as before.
 ///
-/// Re-entrant: a LOCK op that needs serialization itself — the split-lock
-/// fallback in `exec_cmpxchg` — cannot know whether its dispatcher already
+/// Re-entrant: a LOCK op that needs serialization itself -- the split-lock
+/// fallback in `exec_cmpxchg` -- cannot know whether its dispatcher already
 /// holds the lock, and `std::mutex` is not recursive. Only the outermost guard
 /// acquires anything. A nested guard that needs exclusivity while the
 /// outermost took the reader path escalates the whole thread to exclusive for
@@ -254,8 +255,8 @@ private:
         for (LockPrefixReaderSlot* slot =
                  lock_prefix_reader_list().load(std::memory_order_acquire);
              slot != nullptr; slot = slot->next) {
-            // Readers hold for a handful of instructions — one host atomic
-            // and some flag arithmetic — so spinning is right. A reader can
+            // Readers hold for a handful of instructions -- one host atomic
+            // and some flag arithmetic -- so spinning is right. A reader can
             // still be preempted mid-hold, and spinning out a whole quantum
             // for that would be worse than the lock this replaces, so yield
             // after a bounded spin.

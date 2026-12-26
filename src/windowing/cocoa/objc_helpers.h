@@ -13,6 +13,7 @@
 
 #import <Cocoa/Cocoa.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <objc/runtime.h>
 
 #include "windowing/cocoa/cocoa_bridge.hpp"
 
@@ -30,7 +31,7 @@
 /// Layer-backed view that blits a guest framebuffer via CGImage.
 ///
 /// Unflipped: CALayer.contents keeps SoftBitmap row 0 at the visual top.
-/// Guest coordinates stay Win32 Y-down — convert with
+/// Guest coordinates stay Win32 Y-down -- convert with
 /// vtr_win32_point_in_view at this boundary.
 /// The text view of a multiline EDIT / RichEdit. Without ES_NOHIDESEL an
 /// edit control's selection is hidden while it does not have the focus
@@ -53,6 +54,11 @@
 @property(nonatomic, assign) BOOL compositesAlpha;
 - (void)updatePixels:(const uint8_t*)rgba width:(int32_t)w height:(int32_t)h;
 @end
+
+/// A layer-hosting VtrPixelView does not draw NSView subviews. If @p child is
+/// parented under one, put the child's layer into that plate so a hosted
+/// DirectComposition/CEF surface is visible above the GDI contents.
+void vtr_graft_onto_layer_hosting_parent(NSView* child);
 
 /// Map a point in @p view to Win32 client space (origin top-left, +Y down).
 static inline NSPoint vtr_win32_point_in_view(NSView* view, NSPoint p) {
@@ -102,10 +108,21 @@ NSFont* vtr_gdi_matching_font(const std::u16string& face_name, float pt_size,
 void vtr_syslink_apply(VtrSysLinkView* view, const vitreo::windowing::syslink::Markup& markup,
                        const std::vector<vitreo::u32>& states, vitreo::u32 style);
 
+/// Deliver a choice from another process's menu bar to that process: command
+/// @p item_id of @p hwnd, or the standard @p action.
+void vtr_forward_menu_choice(pid_t pid, uint64_t birth, vitreo::windowing::HWND hwnd,
+                             uint16_t item_id, SEL action);
+
 /// Add View → Enter Full Screen (Ctrl+Cmd+F) if the menu bar lacks it.
 void vtr_ensure_enter_full_screen_menu(NSMenu* mainMenu);
 
 /// Window delegate: close button to WM_CLOSE, live resize to WM_SIZE.
+/// Delegate of a window the guest destroyed while it was entering or leaving
+/// its Space: closes it when AppKit is done (CocoaBridge::close_native_window).
+@interface VtrClosingSpaceWindow : NSObject <NSWindowDelegate>
+@property (nonatomic, assign) vitreo::windowing::CocoaBridge* bridge;
+@end
+
 @interface VtrWindowDelegate : NSObject <NSWindowDelegate> {
     NSTimer* _liveResizeTimer;
     int32_t  _lastPostedW;   // last client size posted as WM_SIZE (-1 = none yet)
@@ -147,7 +164,30 @@ void vtr_ensure_enter_full_screen_menu(NSMenu* mainMenu);
 @property (nonatomic, assign) uint32_t controlId;
 @property (nonatomic, assign) vitreo::windowing::MessageQueue* queue;
 @property (nonatomic, assign) vitreo::windowing::CocoaBridge* bridge;
+/// The button's class has CS_DBLCLKS: a second click is WM_LBUTTONDBLCLK.
+@property (nonatomic, assign) BOOL wantsDoubleClicks;
+/// Set while VtrWin32Button runs AppKit's tracking loop for a mouse click:
+/// that click reaches the guest as the button's own mouse messages, so the
+/// action it fires posts nothing.
+@property (nonatomic, assign) BOOL mouseTracking;
 - (void)buttonClicked:(id)sender;
+@end
+
+/// The NSButton behind a Win32 BUTTON (push button, check box, radio
+/// button). A mouse click is the Button class procedure's (WM_LBUTTONDOWN ..
+/// WM_LBUTTONUP: focus, BM_SETSTATE, the auto check, BN_CLICKED), so the
+/// view posts those messages and leaves the check state to the guest.
+/// The NSTextField behind a STATIC text label. simulatedBold: the label's
+/// bold font is simulated (its face has no bold), as GDI does.
+@interface VtrStaticTextField : NSTextField
+@property (nonatomic, assign) BOOL simulatedBold;
+@end
+
+@interface VtrWin32Button : NSButton
+/// The pointer moving over the button and leaving it reach the guest as
+/// the button's WM_MOUSEMOVE / WM_MOUSELEAVE (a self-drawn command link's
+/// hot state; its class procedure tracks the leave as comctl32 does).
+@property (nonatomic, assign) BOOL reportsHover;
 @end
 
 /// Posts WM_COMMAND when a native menu item is chosen.
@@ -155,25 +195,16 @@ void vtr_ensure_enter_full_screen_menu(NSMenu* mainMenu);
 @property (nonatomic, assign) vitreo::windowing::HWND targetHwnd;
 @property (nonatomic, assign) uint16_t menuItemId;
 @property (nonatomic, assign) vitreo::windowing::MessageQueue* queue;
+/// Set on the items of another process's menu bar: the choice goes there.
+@property (nonatomic, copy) void (^forward)(void);
+/// False while the target window is disabled: its menu cannot be used.
+@property (nonatomic, copy) BOOL (^available)(void);
 - (void)menuItemClicked:(id)sender;
 @end
 
-/// SysTabControl32 presentation: left-aligned tab strip matching Win32
-/// DocTab geometry. NSTabView's centered macOS tabs covered sibling editors
-/// (Scintilla) and looked wrong for guest apps that host content as siblings.
-@interface VtrTabStripView : NSView
-@property(nonatomic, assign) vitreo::windowing::CocoaBridge* bridge;
-@property(nonatomic, assign) vitreo::windowing::HWND hwnd;
-@property(nonatomic, assign) BOOL suppressNotify;
-- (void)reloadTabs;
-@end
-
-/// Retained for dialogs that still attach pages via add_container_view.
-@interface VtrTabController : NSObject
-@property(nonatomic, assign) vitreo::windowing::CocoaBridge* bridge;
-@property(nonatomic, assign) vitreo::windowing::HWND hwnd;
-@property(nonatomic, assign) BOOL suppressNotify;
-@end
+/// The closed height of a natively presented COMBOBOX: its Win32 rectangle
+/// also spans the dropped list, which the native field does not fill.
+inline constexpr CGFloat kComboBoxFieldHeight = 22.0;
 
 /// NSOutlineView data source and delegate backing SysTreeView32.
 @interface VtrTreeController : NSObject <NSOutlineViewDataSource, NSOutlineViewDelegate>
@@ -208,7 +239,12 @@ void vtr_set_menu_handlers(NSMutableArray* handlers);
 /// must not replace it.
 [[nodiscard]] bool main_bundle_declares_application_icon();
 
-/// Set the name macOS shows for this process — menu bar, Dock, Force Quit.
+/// True when an app bundle names the application, as every generated guest
+/// bundle does. Only an unbundled process is named after its first window,
+/// which can be a hidden helper, a splash screen or a dialog.
+[[nodiscard]] bool main_bundle_names_application();
+
+/// Set the name macOS shows for this process -- menu bar, Dock, Force Quit.
 void set_process_application_name(NSString* name);
 
 /// MK_* flags for the modifier keys and mouse buttons held during @p event.
@@ -227,9 +263,15 @@ void set_process_application_name(NSString* name);
 // define them, outside the namespace. Moving them is a separate change;
 // matching them is what this header is for.
 
-/// Milliseconds from a monotonic clock that keeps counting across sleep —
+/// Milliseconds from a monotonic clock that keeps counting across sleep --
 /// the behavior GetTickCount promises.
 [[nodiscard]] vitreo::u64 continuous_tick_count_ms() noexcept;
+
+/// WM_SYSKEYDOWN / WM_SYSKEYUP for F10 or a key pressed with Alt (Option)
+/// held and Ctrl not held, else WM_KEYDOWN / WM_KEYUP (Learn WM_SYSKEYDOWN;
+/// the same rule as SendInput). The Alt key itself keeps WM_KEYDOWN.
+[[nodiscard]] vitreo::u32 vtr_key_message(bool key_down, vitreo::u32 vk,
+                                          NSEventModifierFlags flags);
 
 /// Pack the LPARAM Windows sends with WM_KEYDOWN/WM_KEYUP: repeat count, scan
 /// code, extended-key flag, context code, previous state, and transition.
@@ -320,7 +362,7 @@ void vtr_run_on_main_async(dispatch_block_t block);
 /// requests cannot deadlock against the wait.
 void vtr_drain_main_work();
 
-/// As above, but gives up waiting when @p bailout_flag is set — for paths that
+/// As above, but gives up waiting when @p bailout_flag is set -- for paths that
 /// must not block indefinitely on a main thread that may itself be busy.
 void vtr_run_on_main_sync_bailout(dispatch_block_t block,
                                   const std::atomic<bool>& bailout_flag,
@@ -332,7 +374,7 @@ void vtr_run_on_main_sync_bailout(dispatch_block_t block,
 [[nodiscard]] NSString* to_nsstring(const std::wstring& ws);
 
 /// Convert NSString to guest wide text for GetWindowText / WM_GETTEXT.
-/// Must not include a UTF-32 BOM or trailing NUL — `dataUsingEncoding:`
+/// Must not include a UTF-32 BOM or trailing NUL -- `dataUsingEncoding:`
 /// UTF-32LE prepends U+FEFF, which inflates the TCHAR count by one.
 [[nodiscard]] std::wstring from_nsstring(NSString* s);
 
@@ -367,5 +409,20 @@ void vtr_run_on_main_sync_bailout(dispatch_block_t block,
 /// underline is applied as an attributed-string range after the ampersand has
 /// been stripped for display. `range` is what strip_win_accelerator reported.
 void underline_win_accelerator(NSControl* control, NSRange range);
+
+/// The Win32 window text of a native control whose displayed title differs
+/// from it: a button, group box or label shows its caption with the '&'
+/// accelerator markers stripped, but GetWindowText / WM_GETTEXT return the
+/// text exactly as set, '&' included (button_click_icon_probe:
+/// getwindowtext "&Next >", "Fi&nish && go"). Stored on the view itself.
+inline void set_win32_control_text(NSView* view, NSString* text) {
+    if (view == nil) return;
+    objc_setAssociatedObject(view, @selector(set_win32_control_text_key), text,
+                             OBJC_ASSOCIATION_COPY_NONATOMIC);
+}
+[[nodiscard]] inline NSString* win32_control_text(NSView* view) {
+    return view == nil ? nil
+                       : (NSString*)objc_getAssociatedObject(view, @selector(set_win32_control_text_key));
+}
 
 } // namespace vitreo::windowing

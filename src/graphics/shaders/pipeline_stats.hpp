@@ -430,10 +430,10 @@ static uint stats_clip(thread ClipV* v, uint count, uint distances,
 )";
 }
 
-/// The four kernels (one library).
-[[nodiscard]] inline std::string pipeline_stats_msl() {
+/// pipeline_stats_msl: the parameter block and the counter helpers.
+[[nodiscard]] inline std::string pipeline_stats_msl_prelude() {
     const auto u = [](u32 v) { return std::to_string(v) + "u"; };
-    std::string msl = R"(#include <metal_stdlib>
+    return R"(#include <metal_stdlib>
 using namespace metal;
 
 struct StatsParams {
@@ -482,7 +482,12 @@ static void stats_flag(device atomic_uint* r, uint bits)
                              memory_order_relaxed);
 }
 
-)" + stats_clip_msl() + R"(static ClipV clip_vertex(constant StatsParams& p, device const float4* records,
+)";
+}
+
+/// pipeline_stats_msl: vertex fetch and the input-assembler keys.
+[[nodiscard]] inline std::string pipeline_stats_msl_helpers() {
+    return R"(static ClipV clip_vertex(constant StatsParams& p, device const float4* records,
                          uint record)
 {
     ClipV v;
@@ -545,7 +550,13 @@ static uint primitive_key(constant StatsParams& p, device const uint* ids,
     }
 }
 
-// VSInvocations (and the other input-assembler counts) of a draw whose
+)";
+}
+
+/// pipeline_stats_msl: the vertices kernel.
+[[nodiscard]] inline std::string pipeline_stats_msl_vertices() {
+    const auto u = [](u32 v) { return std::to_string(v) + "u"; };
+    return R"(// VSInvocations (and the other input-assembler counts) of a draw whose
 // primitives a resolve assembled: one threadgroup per batch of instance 0,
 // times the instances (every instance assembles alike).
 kernel void )" + std::string(kStatsVerticesEntryPoint) + R"((
@@ -603,7 +614,13 @@ kernel void )" + std::string(kStatsVerticesEntryPoint) + R"((
     }
 }
 
-// CPrimitives of a rasterized input-assembler draw: one thread per
+)";
+}
+
+/// pipeline_stats_msl: the primitives kernel.
+[[nodiscard]] inline std::string pipeline_stats_msl_primitives() {
+    const auto u = [](u32 v) { return std::to_string(v) + "u"; };
+    return R"(// CPrimitives of a rasterized input-assembler draw: one thread per
 // primitive (every instance), clipping the vertex shader's captured
 // positions.
 kernel void )" + std::string(kStatsPrimitivesEntryPoint) + R"((
@@ -647,7 +664,13 @@ kernel void )" + std::string(kStatsPrimitivesEntryPoint) + R"((
     stats_add_simd(record, )" + u(STAT_C_PRIMITIVES) + R"(, made);
 }
 
-// A geometry-shader expansion: GSInvocations, GSPrimitives of every stream,
+)";
+}
+
+/// pipeline_stats_msl: the geometry kernel.
+[[nodiscard]] inline std::string pipeline_stats_msl_geometry() {
+    const auto u = [](u32 v) { return std::to_string(v) + "u"; };
+    return R"(// A geometry-shader expansion: GSInvocations, GSPrimitives of every stream,
 // and CInvocations / CPrimitives of the rasterized one. One thread per
 // invocation; the counter buffer holds the vertices each wrote.
 kernel void )" + std::string(kStatsGeometryEntryPoint) + R"((
@@ -696,7 +719,13 @@ kernel void )" + std::string(kStatsGeometryEntryPoint) + R"((
     stats_add_simd(record, )" + u(STAT_C_PRIMITIVES) + R"(, made);
 }
 
-// A software-tessellator batch: DSInvocations (every vertex of every output
+)";
+}
+
+/// pipeline_stats_msl: the tessellation kernel.
+[[nodiscard]] inline std::string pipeline_stats_msl_tessellation() {
+    const auto u = [](u32 v) { return std::to_string(v) + "u"; };
+    return R"(// A software-tessellator batch: DSInvocations (every vertex of every output
 // primitive; unique points for point output -- one index each), and for a
 // rasterized domain shader CInvocations / CPrimitives over its records.
 kernel void )" + std::string(kStatsTessellationEntryPoint) + R"((
@@ -733,6 +762,16 @@ kernel void )" + std::string(kStatsTessellationEntryPoint) + R"((
     stats_add_simd(record, )" + u(STAT_C_PRIMITIVES) + R"(, made);
 }
 )";
+}
+
+/// The four kernels (one library).
+[[nodiscard]] inline std::string pipeline_stats_msl() {
+    std::string msl = pipeline_stats_msl_prelude() + stats_clip_msl() +
+                      pipeline_stats_msl_helpers() +
+                      pipeline_stats_msl_vertices() +
+                      pipeline_stats_msl_primitives() +
+                      pipeline_stats_msl_geometry() +
+                      pipeline_stats_msl_tessellation();
     return msl;
 }
 

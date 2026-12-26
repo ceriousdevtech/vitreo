@@ -18,20 +18,19 @@
 #include <windowing/cocoa/cocoa_bridge.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/graphics/gdi32/gdi32.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <winapi/user32/messages/message_send.hpp>
 
 #include <initializer_list>
+#include <sstream>
+#include <map>
+#include <fstream>
 #include <string>
 
 using namespace vitreo;
 using namespace vitreo::winapi;
 using namespace vitreo::windowing;
-
-namespace vitreo::winapi {
-void impl_SendMessageW(Marshaler& m, MessageSendManager& msm);
-}
 
 namespace {
 
@@ -287,11 +286,54 @@ TEST_P(ButtonBcmTest, SplitInfoDropDownShieldAndImages) {
     EXPECT_EQ(read_int(BUF + sz), 20);
     EXPECT_EQ(send(b, BCM_SETDROPDOWNSTATE, 1, 0), 0u);
     EXPECT_EQ(send(b, BCM_SETSHIELD, 0, 1), 0u);
-    // BM_SETIMAGE returns the previous handle of that type.
+    // BM_SETIMAGE returns the previous image; a split button keeps one
+    // image whatever the type (button_image_probe64.expected "sem split").
     EXPECT_EQ(send(b, BM_SETIMAGE, 0, 0x1234), 0u);
     EXPECT_EQ(send(b, BM_SETIMAGE, 0, 0x5678), 0x1234u);
     EXPECT_EQ(send(b, BM_GETIMAGE, 0, 0), 0x5678u);
-    EXPECT_EQ(send(b, BM_GETIMAGE, 1, 0), 0u);
+    EXPECT_EQ(send(b, BM_GETIMAGE, 1, 0), 0x5678u);
+}
+
+// Replays every "sem" row of tools/oracle_probe/button_image_probe{64,32}.expected:
+// per button style, each BM_SETIMAGE's return and what BM_GETIMAGE answers
+// for IMAGE_BITMAP, IMAGE_ICON and IMAGE_CURSOR afterwards.
+TEST_P(ButtonBcmTest, SetImageAndGetImageMatchWindowsForEveryButtonType) {
+    std::ifstream in(std::string(VITREO_ORACLE_PROBE_DIR) + (x64() ? "/button_image_probe64.expected"
+                                                                     : "/button_image_probe32.expected"));
+    ASSERT_TRUE(in.good());
+    const std::map<std::string, u64> handle = {{"0", 0},       {"BM", 0x5100}, {"BM2", 0x5200},
+                                               {"IC", 0x5300}, {"IC2", 0x5400}, {"BOGUS", 0x1234}};
+    const std::map<std::string, u64> type = {{"IMAGE_BITMAP", 0}, {"IMAGE_ICON", 1}, {"IMAGE_CURSOR", 2},
+                                             {"IMAGE_ENHMETAFILE", 3}, {"4", 4}};
+    int rows = 0;
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.rfind("sem ", 0) != 0) continue;
+        std::istringstream words(line);
+        std::string sem, tag, style0;
+        words >> sem >> tag >> style0;
+        SCOPED_TRACE(tag);
+        const u32 style = static_cast<u32>(std::stoul(style0.substr(7), nullptr, 16));
+        const HWND b = button(style & 0xFFFF, L"Hello", 100, 30);
+        std::string w;
+        while (words >> w) {
+            if (w.rfind("set(", 0) == 0) {
+                // set(TYPE,HANDLE)=RESULT
+                const usize comma = w.find(','), close = w.find(")=");
+                const u64 t = type.at(w.substr(4, comma - 4));
+                const u64 h = handle.at(w.substr(comma + 1, close - comma - 1));
+                EXPECT_EQ(send(b, BM_SETIMAGE, t, h), handle.at(w.substr(close + 2))) << w;
+            } else if (w.rfind("get[b=", 0) == 0 || w.rfind("i=", 0) == 0 || w.rfind("c=", 0) == 0) {
+                // get[b=X i=Y c=Z]: one word per image type
+                const u64 t = w[0] == 'g' ? 0 : w[0] == 'i' ? 1 : 2;
+                std::string v = w.substr(w.find('=') + 1);
+                if (!v.empty() && v.back() == ']') v.pop_back();
+                EXPECT_EQ(send(b, BM_GETIMAGE, t, 0), handle.at(v)) << w;
+            }
+        }
+        ++rows;
+    }
+    EXPECT_EQ(rows, 17);
 }
 
 TEST_P(ButtonBcmTest, WithoutCommonControls6EveryBcmMessageAnswersZero) {

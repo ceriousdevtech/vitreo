@@ -8,7 +8,7 @@
 #include <filesystem>
 #include <fstream>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
 
 using namespace scm_detail;
 
@@ -114,4 +114,4 @@ void ScmManager::remove_status_file(const std::wstring& name) const {
     if (!handshake.empty()) fs::remove(handshake, ec);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::advapi32

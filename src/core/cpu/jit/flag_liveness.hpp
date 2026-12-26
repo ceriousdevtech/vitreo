@@ -12,10 +12,10 @@
 ///
 /// v2 scope:
 ///   - Full-flag writers: ADD/SUB/AND/OR/XOR/CMP/TEST, plus proven-nonzero
-///     imm / by-1 SHL/SHR/SAR (CL-count shifts stay barriers — count 0
+///     imm / by-1 SHL/SHR/SAR (CL-count shifts stay barriers -- count 0
 ///     preserves flags)
 ///   - Within a single BasicBlock
-///   - Never write FlagOp::None to "kill" — just skip the store
+///   - Never write FlagOp::None to "kill" -- just skip the store
 ///   - Last writer before a reader or block end stays live-out
 ///   - INC/DEC/ADC/SBB/BT*/ROL/ROR and *_CL shifts are barriers
 ///
@@ -40,9 +40,9 @@ inline constexpr u8 kInternalJoinJcc = 4;
 
 /// Flag effect of one instruction, as the within-block analysis classifies it.
 ///
-/// - `Neutral`   — leaves the flags alone.
-/// - `FullWriter`— redefines every arithmetic flag and never reads one.
-/// - `Barrier`   — anything else: reads flags, preserves some (INC/DEC),
+/// - `Neutral`   -- leaves the flags alone.
+/// - `FullWriter`-- redefines every arithmetic flag and never reads one.
+/// - `Barrier`   -- anything else: reads flags, preserves some (INC/DEC),
 ///                 has a runtime-dependent effect (CL-count shifts), or is
 ///                 simply unrecognised. Conservative by construction.
 ///
@@ -117,7 +117,7 @@ struct FlagLivenessScratch {
 /// omission if it would).
 ///
 /// `cross_nzcv_readers` false refuses to cross SETcc / CMOVcc (the rule
-/// before 2026-10-09); the emitter's retry uses it.
+/// before); the emitter's retry uses it.
 void compute_omit_lazy_flags(
     const BasicBlock& block, std::vector<u8>& omit,
     std::vector<StencilFlagRecovery>* recovery = nullptr,

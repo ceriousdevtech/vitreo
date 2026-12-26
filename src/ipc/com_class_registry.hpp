@@ -7,8 +7,12 @@
 #include <vitreo/common.hpp>
 
 #include <array>
+#include <chrono>
+#include <functional>
 #include <string>
 #include <string_view>
+
+#include <sys/types.h>
 
 namespace vitreo::ipc {
 
@@ -54,6 +58,44 @@ private:
                                   const ComClassId& clsid,
                                   u32 requested_context,
                                   ComClassSnapshot& result);
+
+enum class ComClassWaitResult {
+    Found,         ///< `result` holds the registration.
+    ServerExited,  ///< The server process exited first.
+    TimedOut,
+    Cancelled,     ///< The caller's cancel predicate became true.
+    Failed,        ///< No class table, or the host wait could not be set up.
+};
+
+/// One wait for a class publication. wake() may be called from any thread,
+/// before or during wait(), and makes wait() re-check its cancel predicate.
+class ComClassWait {
+public:
+    ComClassWait();
+    ~ComClassWait();
+    ComClassWait(const ComClassWait&) = delete;
+    ComClassWait& operator=(const ComClassWait&) = delete;
+
+    void wake() noexcept;
+
+    /// Block until @ref find_com_class succeeds, the server host process
+    /// @p server_pid exits, @p timeout elapses, or @p cancelled returns true
+    /// after a wake. A @p server_pid <= 0 is not watched. Call at most once.
+    [[nodiscard]] ComClassWaitResult wait(
+        const std::string& capsule_root, const ComClassId& clsid,
+        u32 requested_context, pid_t server_pid,
+        std::chrono::milliseconds timeout,
+        const std::function<bool()>& cancelled, ComClassSnapshot& result);
+
+private:
+    int m_queue{-1};
+};
+
+/// ComClassWait::wait with no cancel predicate.
+[[nodiscard]] ComClassWaitResult wait_for_com_class(
+    const std::string& capsule_root, const ComClassId& clsid,
+    u32 requested_context, pid_t server_pid,
+    std::chrono::milliseconds timeout, ComClassSnapshot& result);
 
 struct RotObjectSnapshot {
     u32 owner_pid{0};

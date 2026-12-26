@@ -3,31 +3,29 @@
 /// @file timezone.cpp
 /// @brief Time-zone and date-format APIs on Kernel32ExtManager.
 ///
-/// GetTimeZoneInformation, GetDateFormatA/W, and
-/// SystemTimeToTzSpecificLocalTime. Distinct from system/time.cpp,
-/// which owns the TimeManager GetTickCount / FILETIME surface.
-///
-/// Closed cut from kernel32_ext.cpp: nothing these functions define is used
-/// elsewhere in that file, and they use nothing file-local from elsewhere —
-/// verified in both directions with tools/architecture/plan_extraction.py
-/// before moving.
+/// GetTimeZoneInformation, GetDynamicTimeZoneInformation,
+/// GetTimeZoneInformationForYear, GetDateFormatA/W,
+/// SystemTimeToTzSpecificLocalTime and TzSpecificLocalTimeToSystemTime.
+/// Distinct from system/time.cpp, which owns the TimeManager GetTickCount /
+/// FILETIME surface.
 
+#include "winapi/kernel32/system/kuser_shared_data.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
 #include "winapi/kernel32/kernel32_ext_internal.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
 #include "winapi/kernel32/filesystem/file_search.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/synchronization/critical_section.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include <vitreo/diagnostics.hpp>
@@ -44,10 +42,12 @@
 #include "windowing/resources/resource_walker.hpp"
 
 #include "capsule/vfs/vfs.hpp"
+#include "capsule/registry/registry.hpp"
+#include "winapi/kernel32/system/time_zone_registry.hpp"
 #include "capsule/vfs/filesystem.hpp"
 #include "capsule/vfs/win_path.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <array>
 #include <atomic>
@@ -88,7 +88,7 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 namespace {
 
@@ -125,7 +125,7 @@ void write_wchar32(u16* dst, const char* utf8) {
 
 void write_systemtime_words(u16* dst, CFAbsoluteTime at, CFTimeZoneRef tz) {
     CFGregorianDate gd = CFAbsoluteTimeGetGregorianDate(at, tz);
-    // Relative form (wYear=0) is not filled here — absolute transition stamps
+    // Relative form (wYear=0) is not filled here -- absolute transition stamps
     // are enough for GetTimeZoneInformation consumers that only need Bias.
     dst[0] = 0;                                    // wYear
     dst[1] = static_cast<u16>(gd.month);           // wMonth
@@ -238,7 +238,7 @@ u32 fill_time_zone_information_from_host(u8* out172) {
 // -----------------------------------------------------------------------------
 
 }  // namespace
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::kernel32
 
 // libicucore C API (ICU4C ucal.h / uenum.h).
 extern "C" {
@@ -256,11 +256,14 @@ UCalendar* ucal_open(const char16_t* zone_id, int32_t len, const char* locale, i
 void ucal_close(UCalendar* cal);
 void ucal_setMillis(UCalendar* cal, double millis, int* status);
 int32_t ucal_get(const UCalendar* cal, int field, int* status);
+const char* ucal_getTZDataVersion(int* status);
+int32_t ucal_getTimeZoneDisplayName(const UCalendar* cal, int type, const char* locale,
+                                    char16_t* result, int32_t result_length, int* status);
 signed char ucal_getTimeZoneTransitionDate(const UCalendar* cal, int type, double* transition,
                                            int* status);
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 namespace {
 
 constexpr int kUcalGregorian = 1;
@@ -282,17 +285,6 @@ struct ZoneRules {
     u16 standard_date[8] = {};
     u16 daylight_date[8] = {};
 };
-
-[[nodiscard]] bool key_equal_ci(std::u16string_view a, std::u16string_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i) {
-        char16_t x = a[i], y = b[i];
-        if (x >= u'A' && x <= u'Z') x = static_cast<char16_t>(x - u'A' + u'a');
-        if (y >= u'A' && y <= u'Z') y = static_cast<char16_t>(y - u'A' + u'a');
-        if (x != y) return false;
-    }
-    return true;
-}
 
 /// Every Windows key CLDR maps an IANA zone to.
 [[nodiscard]] const std::vector<std::u16string>& windows_zone_keys() {
@@ -318,17 +310,21 @@ struct ZoneRules {
     return keys;
 }
 
+/// The zone of a Windows key in CLDR's own spelling.
+[[nodiscard]] std::optional<WindowsZone> zone_of_canonical_key(std::u16string_view key) {
+    char16_t iana[128] = {};
+    int status = 0;
+    const int32_t n = ucal_getTimeZoneIDForWindowsID(
+        key.data(), static_cast<int32_t>(key.size()), "001", iana, 127, &status);
+    if (status > 0 || n <= 0) return std::nullopt;
+    return WindowsZone{std::u16string(key), std::u16string(iana, static_cast<usize>(n))};
+}
+
 /// The zone for a Windows key, compared case-insensitively like Windows.
 [[nodiscard]] std::optional<WindowsZone> find_time_zone(std::u16string_view key) {
     if (key.empty()) return std::nullopt;
     for (const auto& known : windows_zone_keys()) {
-        if (!key_equal_ci(known, key)) continue;
-        char16_t iana[128] = {};
-        int status = 0;
-        const int32_t n = ucal_getTimeZoneIDForWindowsID(
-            known.data(), static_cast<int32_t>(known.size()), "001", iana, 127, &status);
-        if (status > 0 || n <= 0) return std::nullopt;
-        return WindowsZone{known, std::u16string(iana, static_cast<usize>(n))};
+        if (ascii_iequals(known, key)) return zone_of_canonical_key(known);
     }
     return std::nullopt;
 }
@@ -350,7 +346,10 @@ struct ZoneRules {
     const int32_t n = ucal_getWindowsTimeZoneID(iana.data(), static_cast<int32_t>(iana.size()),
                                                 win, 127, &status);
     if (status <= 0 && n > 0) {
-        if (auto zone = find_time_zone(std::u16string_view(win, static_cast<usize>(n)))) {
+        // ICU spells the key canonically, so it needs no search through every
+        // zone's key; that list is ~18 ms to build and each process needs its
+        // own zone before its first instruction (KUSER_SHARED_DATA).
+        if (auto zone = zone_of_canonical_key(std::u16string_view(win, static_cast<usize>(n)))) {
             return zone;
         }
     }
@@ -397,7 +396,7 @@ void occurrence_date(i64 local_seconds, u16 out[8]) {
 /// for the UTC key (0).
 [[nodiscard]] ZoneRules zone_rules(const WindowsZone& zone, u32 year) {
     ZoneRules rules;
-    rules.daylight_bias = key_equal_ci(zone.key, u"UTC") ? 0 : -60;
+    rules.daylight_bias = ascii_iequals(zone.key, u"UTC") ? 0 : -60;
     int status = 0;
     UCalendar* cal = ucal_open(zone.iana.data(), static_cast<int32_t>(zone.iana.size()), "",
                                kUcalGregorian, &status);
@@ -439,8 +438,11 @@ void occurrence_date(i64 local_seconds, u16 out[8]) {
         // A transition counts toward the year its local wall clock falls in.
         const double local = c.at + c.before;
         if (local < year_start || local >= year_end) continue;
+        // A year with a daylight break (Morocco's Ramadan in 2012-2017)
+        // is the first change to daylight time and the last back to
+        // standard time (tz_registry_probe "Dynamic DST" 2012-2017).
         if (c.after > c.before && to_daylight == nullptr) to_daylight = &c;
-        if (c.after < c.before && to_standard == nullptr) to_standard = &c;
+        if (c.after < c.before) to_standard = &c;
     }
     if (to_daylight != nullptr && to_standard != nullptr &&
         to_daylight->before == to_standard->after && to_daylight->after == to_standard->before) {
@@ -458,7 +460,7 @@ void occurrence_date(i64 local_seconds, u16 out[8]) {
 /// and the key with "Standard" read as "Daylight"; the UTC key's names are
 /// "Coordinated Universal Time" (tz_year_probe).
 void write_zone_names(u8* out172, const WindowsZone& zone) {
-    std::u16string standard = key_equal_ci(zone.key, u"UTC") ? std::u16string(u"Coordinated Universal Time")
+    std::u16string standard = ascii_iequals(zone.key, u"UTC") ? std::u16string(u"Coordinated Universal Time")
                                                                : zone.key;
     std::u16string daylight = standard;
     if (const auto at = daylight.find(u"Standard"); at != std::u16string::npos) {
@@ -562,6 +564,20 @@ u32 fill_time_zone_information(u8* out172, std::optional<WindowsZone>* zone_out 
 }
 
 }  // namespace
+
+ActiveTimeZone active_time_zone() {
+    // TIME_ZONE_INFORMATION: Bias at +0, StandardBias at +84, DaylightBias
+    // at +168 (lay_out_tzi).
+    u8 host[kTimeZoneInformationBytes];
+    const u32 id = fill_time_zone_information(host);
+    i32 bias = 0, standard = 0, daylight = 0;
+    std::memcpy(&bias, host + 0, 4);
+    std::memcpy(&standard, host + 84, 4);
+    std::memcpy(&daylight, host + 168, 4);
+    if (id == kTimeZoneIdStandard) bias += standard;
+    if (id == kTimeZoneIdDaylight) bias += daylight;
+    return {bias, id};
+}
 
 // =============================================================================
 // Time / Date
@@ -683,7 +699,7 @@ void append_number(std::string& out, u32 value, int min_digits) {
 
 /// Gregorian weekday: 0=Sunday … 6=Saturday (SYSTEMTIME / tm_wday).
 u32 gregorian_day_of_week(u32 year, u32 month, u32 day) {
-    // Sakamoto's methods — matches Windows calendar weekday for GetDateFormat.
+    // Sakamoto's methods -- matches Windows calendar weekday for GetDateFormat.
     static const u32 t[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
     u32 y = year;
     if (month < 3) --y;
@@ -807,7 +823,7 @@ void Kernel32ExtManager::get_date_format_common(Marshaler& m, bool wide) {
     }
 
     // SYSTEMTIME: wYear, wMonth, wDayOfWeek, wDay, wHour, wMinute, wSecond,
-    // wMilliseconds — all u16. NULL means "use the current local date".
+    // wMilliseconds -- all u16. NULL means "use the current local date".
     u32 year = 0, month = 0, day = 0, day_of_week = 0;
     if (date_ptr != 0) {
         const auto y = m.read_u16(date_ptr + 0);
@@ -822,7 +838,7 @@ void Kernel32ExtManager::get_date_format_common(Marshaler& m, bool wide) {
         year = y.value();
         month = mo.value();
         day = d.value();
-        (void)dw; // caller's wDayOfWeek is ignored — recompute below
+        (void)dw; // caller's wDayOfWeek is ignored -- recompute below
         if (!valid_calendar_date(year, month, day)) {
             set_last_error(error_codes::ERROR_INVALID_PARAMETER);
             m.set_return(0);
@@ -862,7 +878,7 @@ void Kernel32ExtManager::get_date_format_common(Marshaler& m, bool wide) {
     const std::string formatted =
         format_date(picture, year, month, day, day_of_week);
     // Documented return counts UTF-16 code units including the NUL (W) or
-    // ANSI bytes including NUL (A) — not UTF-8 byte length of the host string.
+    // ANSI bytes including NUL (A) -- not UTF-8 byte length of the host string.
     const int required = wide
         ? static_cast<int>(utf8_to_utf16(formatted).size() + 1)
         : static_cast<int>(formatted.size() + 1);
@@ -1106,4 +1122,206 @@ void Kernel32ExtManager::impl_TzSpecificLocalTimeToSystemTime(Marshaler& m) {
     m.set_return(1);
 }
 
-} // namespace vitreo::winapi
+
+// =============================================================================
+// The time-zone registry (HKLM ... Time Zones, Control\TimeZoneInformation)
+// =============================================================================
+
+namespace {
+
+std::wstring wide_of(std::u16string_view text) { return std::wstring(text.begin(), text.end()); }
+
+/// REG_TZI_FORMAT (Learn): Bias, StandardBias, DaylightBias, StandardDate,
+/// DaylightDate - 44 bytes.
+std::vector<u8> reg_tzi(const ZoneRules& r) {
+    std::vector<u8> out(44, 0);
+    std::memcpy(out.data() + 0, &r.bias, 4);
+    std::memcpy(out.data() + 4, &r.standard_bias, 4);
+    std::memcpy(out.data() + 8, &r.daylight_bias, 4);
+    for (u32 i = 0; i < 8; ++i) {
+        std::memcpy(out.data() + 12 + i * 2, &r.standard_date[i], 2);
+        std::memcpy(out.data() + 28 + i * 2, &r.daylight_date[i], 2);
+    }
+    return out;
+}
+
+std::vector<u8> systemtime_bytes(const u16 date[8]) {
+    std::vector<u8> out(16, 0);
+    std::memcpy(out.data(), date, 16);
+    return out;
+}
+
+/// Std / Dlt as GetTimeZoneInformation names them (write_zone_names).
+std::pair<std::wstring, std::wstring> zone_names(const WindowsZone& zone) {
+    u8 tzi[kTimeZoneInformationBytes] = {};
+    write_zone_names(tzi, zone);
+    const auto read = [&](u32 at) {
+        std::wstring s;
+        for (u32 i = 0; i < 32; ++i) {
+            const u16 c = word_at(tzi + at + i * 2);
+            if (c == 0) break;
+            s.push_back(static_cast<wchar_t>(c));
+        }
+        return s;
+    };
+    return {read(4), read(88)};
+}
+
+/// "(UTC-07:00) <CLDR standard name>"; the UTC key "(UTC) Coordinated
+/// Universal Time" (the shape Windows uses; the words come from CLDR).
+std::wstring zone_display(const WindowsZone& zone, i32 bias) {
+    if (ascii_iequals(zone.key, u"UTC")) return L"(UTC) Coordinated Universal Time";
+    const i32 east = -bias;
+    wchar_t prefix[24];
+    std::swprintf(prefix, 24, L"(UTC%lc%02d:%02d) ", east < 0 ? L'-' : L'+', std::abs(east) / 60,
+                  std::abs(east) % 60);
+    std::wstring name;
+    int status = 0;
+    UCalendar* cal = ucal_open(zone.iana.data(), static_cast<int32_t>(zone.iana.size()), "en_US",
+                               kUcalGregorian, &status);
+    if (cal != nullptr && status <= 0) {
+        char16_t buf[128] = {};
+        const int32_t n = ucal_getTimeZoneDisplayName(cal, 0 /*UCAL_STANDARD*/, "en_US", buf, 127, &status);
+        if (status <= 0 && n > 0) name = wide_of(std::u16string_view(buf, static_cast<usize>(n)));
+    }
+    if (cal != nullptr) ucal_close(cal);
+    if (name.empty()) name = wide_of(zone.key);
+    return prefix + name;
+}
+
+bool same_rules(const ZoneRules& a, const ZoneRules& b) { return reg_tzi(a) == reg_tzi(b); }
+
+/// TzVersion: Windows' value is (year << 16) | release; here the IANA
+/// database release the rules come from ("2025b" -> 2025 << 16 | 2).
+u32 tz_version() {
+    int status = 0;
+    const char* version = ucal_getTZDataVersion(&status);
+    if (version == nullptr || status > 0) return 0;
+    const u32 year = static_cast<u32>(std::atoi(version));
+    u32 release = 0;
+    for (const char* p = version; *p != '\0'; ++p)
+        if (*p >= 'a' && *p <= 'z') release = static_cast<u32>(*p - 'a' + 1);
+    return (year << 16) | release;
+}
+
+constexpr u32 kFirstRuleYear = 1970;   // the start of IANA's reliable history
+constexpr u32 kRuleYearsAhead = 60;    // scheduled changes (Morocco: to 2087)
+
+}  // namespace
+
+void delete_registry_tree(capsule::Registry& registry, capsule::RegHandle parent, const std::wstring& name) {
+    auto key = registry.open_key(parent, name, false);
+    if (key.is_err()) return;
+    if (auto children = registry.enum_keys(key.value()); children.is_ok()) {
+        for (const std::wstring& child : children.value()) delete_registry_tree(registry, key.value(), child);
+    }
+    registry.close_key(key.value());
+    (void)registry.delete_key(parent, name);
+}
+
+void publish_time_zone_registry(capsule::Registry& registry) {
+    using capsule::RegType;
+    using capsule::RegValue;
+    // Time Zones: one key per Windows key CLDR knows, rebuilt when the IANA
+    // release behind the rules changes (tz_registry_probe: Display, Std, Dlt,
+    // TZI; a "Dynamic DST" subkey with FirstEntry, LastEntry and one TZI per
+    // year for zones whose rules changed; TzVersion on the parent).
+    const u32 version = tz_version();
+    auto root = registry.open_key(capsule::HKEY_LOCAL_MACHINE,
+                                  L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Time Zones", true);
+    if (root.is_ok()) {
+        const auto stored = registry.query_value(root.value(), L"TzVersion");
+        const bool current = version != 0 && stored.is_ok() && stored.value().type == RegType::Dword &&
+                             std::get<u32>(stored.value().data) == version;
+        if (!current) {
+            const u32 this_year = current_utc_year();
+            for (const auto& key : windows_zone_keys()) {
+                const auto zone = find_time_zone(key);
+                if (!zone) continue;
+                const std::wstring name = wide_of(zone->key);
+                delete_registry_tree(registry, root.value(), name);
+                auto zkey = registry.open_key(root.value(), name, true);
+                if (zkey.is_err()) continue;
+                std::vector<ZoneRules> years;
+                for (u32 y = kFirstRuleYear; y <= this_year + kRuleYearsAhead; ++y)
+                    years.push_back(zone_rules(*zone, y));
+                const ZoneRules& standing = years[this_year - kFirstRuleYear];
+                const auto [std_name, dlt_name] = zone_names(*zone);
+                (void)registry.set_value(zkey.value(), L"Display",
+                                         RegValue{RegType::Sz, {zone_display(*zone, standing.bias)}});
+                (void)registry.set_value(zkey.value(), L"Std", RegValue{RegType::Sz, {std_name}});
+                (void)registry.set_value(zkey.value(), L"Dlt", RegValue{RegType::Sz, {dlt_name}});
+                // TZI: the rules in force now and from the last change on.
+                const ZoneRules& latest = years.back();
+                (void)registry.set_value(zkey.value(), L"TZI", RegValue{RegType::Binary, {reg_tzi(latest)}});
+                // Dynamic DST: the years whose rules differ from a neighbour's,
+                // from the year before the first change to the last change.
+                usize first = years.size(), last = 0;
+                for (usize i = 1; i < years.size(); ++i) {
+                    if (!same_rules(years[i], years[i - 1])) {
+                        first = std::min(first, i - 1);
+                        last = i;
+                    }
+                }
+                if (first < last) {
+                    auto dyn = registry.open_key(zkey.value(), L"Dynamic DST", true);
+                    if (dyn.is_ok()) {
+                        for (usize i = first; i <= last; ++i) {
+                            (void)registry.set_value(
+                                dyn.value(), std::to_wstring(kFirstRuleYear + i),
+                                RegValue{RegType::Binary, {reg_tzi(years[i])}});
+                        }
+                        (void)registry.set_value(dyn.value(), L"FirstEntry",
+                                                 RegValue{RegType::Dword, {static_cast<u32>(kFirstRuleYear + first)}});
+                        (void)registry.set_value(dyn.value(), L"LastEntry",
+                                                 RegValue{RegType::Dword, {static_cast<u32>(kFirstRuleYear + last)}});
+                        registry.close_key(dyn.value());
+                    }
+                }
+                registry.close_key(zkey.value());
+            }
+            if (version != 0)
+                (void)registry.set_value(root.value(), L"TzVersion", RegValue{RegType::Dword, {version}});
+        }
+        registry.close_key(root.value());
+    }
+
+    // SYSTEM\CurrentControlSet\Control\TimeZoneInformation: this machine's
+    // zone, rewritten at every start (tz_registry_probe: Bias, StandardName,
+    // StandardBias, StandardStart, DaylightName, DaylightBias, DaylightStart,
+    // DynamicDaylightTimeDisabled, TimeZoneKeyName, ActiveTimeBias).
+    auto info = registry.open_key(capsule::HKEY_LOCAL_MACHINE,
+                                  L"SYSTEM\\CurrentControlSet\\Control\\TimeZoneInformation", true);
+    if (info.is_err()) return;
+    u8 tzi[kTimeZoneInformationBytes];
+    std::optional<WindowsZone> zone;
+    (void)fill_time_zone_information(tzi, &zone);
+    const auto read_name = [&](u32 at) {
+        std::wstring s;
+        for (u32 i = 0; i < 32; ++i) {
+            const u16 c = word_at(tzi + at + i * 2);
+            if (c == 0) break;
+            s.push_back(static_cast<wchar_t>(c));
+        }
+        return s;
+    };
+    const auto bytes_at = [&](u32 at) { return std::vector<u8>(tzi + at, tzi + at + 16); };
+    const ActiveTimeZone active = active_time_zone();
+    const auto dword = [&](const wchar_t* n, i32 v) {
+        (void)registry.set_value(info.value(), n, RegValue{RegType::Dword, {static_cast<u32>(v)}});
+    };
+    dword(L"Bias", long_at(tzi + 0));
+    (void)registry.set_value(info.value(), L"StandardName", RegValue{RegType::Sz, {read_name(4)}});
+    dword(L"StandardBias", long_at(tzi + 84));
+    (void)registry.set_value(info.value(), L"StandardStart", RegValue{RegType::Binary, {bytes_at(68)}});
+    (void)registry.set_value(info.value(), L"DaylightName", RegValue{RegType::Sz, {read_name(88)}});
+    dword(L"DaylightBias", long_at(tzi + 168));
+    (void)registry.set_value(info.value(), L"DaylightStart", RegValue{RegType::Binary, {bytes_at(152)}});
+    dword(L"DynamicDaylightTimeDisabled", 0);
+    (void)registry.set_value(info.value(), L"TimeZoneKeyName",
+                             RegValue{RegType::Sz, {zone ? wide_of(zone->key) : std::wstring()}});
+    dword(L"ActiveTimeBias", active.bias_minutes);
+    registry.close_key(info.value());
+}
+
+} // namespace vitreo::winapi::kernel32

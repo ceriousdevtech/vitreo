@@ -7,15 +7,16 @@
 
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
-#include <winapi/kernel32/filesystem/file.hpp>
+#include <winapi/system/ntdll/io/file.hpp>
+#include <winapi/kernel32/filesystem/file_exports.hpp>
 #include <winapi/kernel32/filesystem/file_ops.hpp>
 #include <winapi/kernel32/console/console.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <capsule/vfs/vfs.hpp>
 #include <capsule/vfs/filesystem.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <winapi/core/thunk_registry.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <ipc/ipc_gate.hpp>
@@ -45,7 +46,7 @@ using namespace vitreo::winapi;
 using namespace vitreo::capsule;
 
 // =============================================================================
-// MockFileSystem — minimal IFileSystem for unit testing
+// MockFileSystem -- minimal IFileSystem for unit testing
 // =============================================================================
 
 /// In-memory mock filesystem that tracks open/close calls

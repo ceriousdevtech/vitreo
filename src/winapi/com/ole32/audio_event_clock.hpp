@@ -47,7 +47,7 @@
 #include <pthread.h>
 #endif
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 class AudioEventClock {
 public:
@@ -234,4 +234,4 @@ private:
     bool m_stop{false};
 };
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

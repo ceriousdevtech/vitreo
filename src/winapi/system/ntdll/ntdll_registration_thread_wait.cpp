@@ -6,29 +6,35 @@
 ///
 /// A contiguous slice of the table that make_ntdll_ext_exports builds
 /// (see ntdll_registration.cpp). The slice boundaries follow the table's
-/// registration order, which is load-bearing: ordinals come from the
+/// registration order, which matters: ordinals come from the
 /// running `ordinal++` counter and ModuleManager derives the service
 /// veneers from entry order. Do not reorder entries or call the parts out
 /// of order.
 
 #include "winapi/system/ntdll/ntdll_registration_parts.hpp"
+#include "winapi/core/export_table.hpp"
 #include "core/sync/ntsync.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/nt_thread_information.hpp"
 #include "winapi/system/ntdll/nt_timeout.hpp"
 #include <cstdio>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 
-using namespace ntdll;
+namespace {
 
-void append_thread_wait_exports(NtdllExtManager& mgr,
-                                DllExports& exports, u16& ordinal) {
-    // NtQueryInformationThread(HANDLE, THREADINFOCLASS, PVOID, ULONG, PULONG)
-    exports.entries.push_back(ExportEntry{
-        "NtQueryInformationThread", ordinal++,
-        [&mgr](Marshaler& m) {
+// NtQueryInformationThread(HANDLE, THREADINFOCLASS, PVOID, ULONG, PULONG)
+void ntdll_NtQueryInformationThread(Marshaler& m, NtdllExtManager& mgr) {
             if (static_cast<u32>(m.arg(1)) == kThreadHideFromDebugger) {
                 thread_hide_information(m, mgr, false);
+                return;
+            }
+            if (static_cast<u32>(m.arg(1)) == 0) {  // ThreadBasicInformation
+                ntdll::query_thread_basic_information(m, mgr);
+                return;
+            }
+            if (static_cast<u32>(m.arg(1)) == 16) {  // ThreadIsIoPending
+                ntdll::query_thread_is_io_pending(m, mgr);
                 return;
             }
             const u64 thread_handle = m.arg(0);
@@ -55,32 +61,6 @@ void append_thread_wait_exports(NtdllExtManager& mgr,
 
             if (info_ptr == 0) {
                 m.set_return(nt_status::STATUS_INVALID_PARAMETER);
-                return;
-            }
-
-            if (info_class == 0) {
-                struct ThreadBasicInformation64 {
-                    u32 exit_status;
-                    u32 reserved0;
-                    u64 teb_base_address;
-                    u64 unique_process;
-                    u64 unique_thread;
-                    u64 affinity_mask;
-                    i32 priority;
-                    i32 base_priority;
-                } info{};
-                info.unique_process = 1;
-                info.unique_thread = 1;
-                info.affinity_mask = 1;
-                write_return_length(static_cast<u32>(sizeof(info)));
-                if (info_len < sizeof(info)) {
-                    m.set_return(nt_status::STATUS_INFO_LENGTH_MISMATCH);
-                    return;
-                }
-                (void)m.memory().write_bytes(info_ptr,
-                                             reinterpret_cast<const Byte*>(&info),
-                                             sizeof(info));
-                m.set_return(nt_status::STATUS_SUCCESS);
                 return;
             }
 
@@ -118,42 +98,23 @@ void append_thread_wait_exports(NtdllExtManager& mgr,
 
             write_return_length(0);
             m.set_return(nt_status::STATUS_NOT_IMPLEMENTED);
-        },
-        20
-    });
+}
 
-    // NtClose (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "NtClose", ordinal++,
-        [&mgr](Marshaler& m) { impl_NtClose(m, mgr); },
-        4
-    });
-
-    // NtDelayExecution (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "NtDelayExecution", ordinal++,
-        [&mgr](Marshaler& m) { impl_NtDelayExecution(m, mgr); },
-        8
-    });
-
-    // NtWaitForAlertByThreadId (2 args, stdcall_bytes=8)
-    // NTSTATUS NtWaitForAlertByThreadId(PVOID Address, PLARGE_INTEGER Timeout)
-    // The Windows 8+ primitive every SRW lock, condition variable and
-    // critical section parks on: the calling thread sleeps until
-    // NtAlertThreadByThreadId names it or the timeout elapses. Not on Learn;
-    // every status is nt_alert_wait_probe.expected:
-    //   - STATUS_ALERTED (0x101) when alerted, STATUS_TIMEOUT (0x102) when
-    //     the timeout ran out first; an alert that arrived before the wait is
-    //     kept and two alerts are one (alert_self_1/_2, wait_zero_first/
-    //     _second). Address is a hint only; NULL is fine.
-    //   - Timeout is the NT convention (nt_timeout.hpp): NULL = none,
-    //     negative relative, positive ABSOLUTE system time, 0 = poll; an
-    //     unreadable pointer is STATUS_ACCESS_VIOLATION.
-    //   - Not alertable: a queued user APC neither ends the wait nor runs
-    //     (wait_with_queued_apc).
-    exports.entries.push_back(ExportEntry{
-        "NtWaitForAlertByThreadId", ordinal++,
-        [&mgr](Marshaler& m) {
+// NTSTATUS NtWaitForAlertByThreadId(PVOID Address, PLARGE_INTEGER Timeout)
+// The Windows 8+ primitive every SRW lock, condition variable and
+// critical section parks on: the calling thread sleeps until
+// NtAlertThreadByThreadId names it or the timeout elapses. Not on Learn;
+// every status is nt_alert_wait_probe.expected:
+//   - STATUS_ALERTED (0x101) when alerted, STATUS_TIMEOUT (0x102) when
+//     the timeout ran out first; an alert that arrived before the wait is
+//     kept and two alerts are one (alert_self_1/_2, wait_zero_first/
+//     _second). Address is a hint only; NULL is fine.
+//   - Timeout is the NT convention (nt_timeout.hpp): NULL = none,
+//     negative relative, positive ABSOLUTE system time, 0 = poll; an
+//     unreadable pointer is STATUS_ACCESS_VIOLATION.
+//   - Not alertable: a queued user APC neither ends the wait nor runs
+//     (wait_with_queued_apc).
+void ntdll_NtWaitForAlertByThreadId(Marshaler& m, NtdllExtManager& mgr) {
             SyncManager* sync = mgr.sync_manager();
             if (sync == nullptr) { m.set_return(nt_status::STATUS_TIMEOUT); return; }
             const auto deadline = nt_timeout::read_timeout(m.memory(), m.arg_ptr(1));
@@ -178,24 +139,18 @@ void append_thread_wait_exports(NtdllExtManager& mgr,
                     return;
                 }
             }
-        },
-        8
-    });
+}
 
-    // NtAlertThreadByThreadId (1 arg, stdcall_bytes=4)
-    // NTSTATUS NtAlertThreadByThreadId(HANDLE ThreadId)
-    // nt_alert_wait_probe.expected: STATUS_SUCCESS for a thread of this
-    // process, live or exited while a handle keeps its object
-    // (alert_exited_thread_handle_open); STATUS_INVALID_CID for 0, an
-    // unknown id, or an exited thread whose object is gone
-    // (alert_exited_thread_handle_closed). Known gaps (.docs/contracts/ntdll.md):
-    // a thread of ANOTHER process is STATUS_ACCESS_DENIED on Windows and
-    // STATUS_INVALID_CID here (no capsule-wide thread registry), and Windows
-    // ignores the low two bits of a client id while Vitreo's ids are
-    // consecutive (alert_tid_odd).
-    exports.entries.push_back(ExportEntry{
-        "NtAlertThreadByThreadId", ordinal++,
-        [&mgr](Marshaler& m) {
+// NTSTATUS NtAlertThreadByThreadId(HANDLE ThreadId)
+// nt_alert_wait_probe.expected: STATUS_SUCCESS for a thread of this process,
+// live or exited while a handle keeps its object
+// (alert_exited_thread_handle_open); STATUS_INVALID_CID for 0, an unknown id,
+// or an exited thread whose object is gone
+// (alert_exited_thread_handle_closed). Known gaps: a thread of ANOTHER
+// process is STATUS_ACCESS_DENIED on Windows and STATUS_INVALID_CID here (no
+// capsule-wide thread registry), and Windows ignores the low two bits of a
+// client id while Vitreo's ids are consecutive (alert_tid_odd).
+void ntdll_NtAlertThreadByThreadId(Marshaler& m, NtdllExtManager& mgr) {
             SyncManager* sync = mgr.sync_manager();
             if (sync == nullptr) { m.set_return(nt_status::STATUS_INVALID_PARAMETER); return; }
             const u64 cid = m.arg(0);
@@ -212,9 +167,32 @@ void append_thread_wait_exports(NtdllExtManager& mgr,
             (void)ntsync::global().set_event(
                 sync->alert_wait_object_for_thread(static_cast<u32>(cid)));
             m.set_return(nt_status::STATUS_SUCCESS);
-        },
-        4
-    });
 }
 
-} // namespace vitreo::winapi
+// The ordinals here are placeholders: append_thread_wait_exports gives
+// each appended row the next value of the running `ordinal` counter, in
+// row order, exactly as each `ordinal++` push did.
+constexpr ExportRow<NtdllExtManager> kThreadWaitExports[] = {
+    row<NtdllExtManager, ntdll_NtQueryInformationThread>("NtQueryInformationThread", 0, 20),
+    // NtClose (1 arg, stdcall_bytes=4)
+    row<NtdllExtManager, ntdll::impl_NtClose>("NtClose", 0, 4),
+    // NtDelayExecution (2 args, stdcall_bytes=8)
+    row<NtdllExtManager, ntdll::impl_NtDelayExecution>("NtDelayExecution", 0, 8),
+    // NtWaitForAlertByThreadId (2 args, stdcall_bytes=8)
+    row<NtdllExtManager, ntdll_NtWaitForAlertByThreadId>("NtWaitForAlertByThreadId", 0, 8),
+    // NtAlertThreadByThreadId (1 arg, stdcall_bytes=4)
+    row<NtdllExtManager, ntdll_NtAlertThreadByThreadId>("NtAlertThreadByThreadId", 0, 4),
+};
+
+}  // namespace
+
+void append_thread_wait_exports(NtdllExtManager& mgr,
+                                DllExports& exports, u16& ordinal) {
+    const usize first = exports.entries.size();
+    append_rows(exports, kThreadWaitExports, mgr);
+    for (usize i = first; i < exports.entries.size(); ++i) {
+        exports.entries[i].ordinal = ordinal++;
+    }
+}
+
+} // namespace vitreo::winapi::ntdll

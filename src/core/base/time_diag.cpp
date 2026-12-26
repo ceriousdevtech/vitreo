@@ -3,6 +3,8 @@
 
 #include "vitreo/time_diag.hpp"
 
+#include "core/base/core_base_switches.hpp"
+
 #include "vitreo/virtual_tsc.hpp"
 
 #include <array>
@@ -78,8 +80,8 @@ constexpr usize kMaxSites = 256;
 }
 
 /// Ticks per second of the guest-visible value each API returns. These are
-/// three different units — the millisecond APIs, the 10 MHz QPC domain and the
-/// GHz TSC — so nothing may be compared until it has been through `to_ns`.
+/// three different units -- the millisecond APIs, the 10 MHz QPC domain and the
+/// GHz TSC -- so nothing may be compared until it has been through `to_ns`.
 [[nodiscard]] u64 api_hz(TimeApi api) noexcept {
     switch (api) {
     case TimeApi::GetTickCount:
@@ -175,12 +177,10 @@ Site* find_site(DiagState& s, TimeApi api, u64 caller, u64 tid) noexcept {
 /// as a positive millisecond count.
 u64 jump_threshold_ns() noexcept {
     static const u64 threshold = [] {
-        const char* value = std::getenv("VITREO_TIME_DIAG");
-        if (value == nullptr) return kDefaultJumpNs;
-        char* end = nullptr;
-        const unsigned long long ms = std::strtoull(value, &end, 10);
-        if (end == value || ms == 0) return kDefaultJumpNs;
-        return static_cast<u64>(ms) * kNsPerMs;
+        // Absent, unparsable and 0 all read as 0 here.
+        const u64 ms = switches::core_base::time_diag.value();
+        if (ms == 0) return kDefaultJumpNs;
+        return ms * kNsPerMs;
     }();
     return threshold;
 }
@@ -192,7 +192,7 @@ bool time_diag_enabled() noexcept {
     // run which instruments anything also reports what it saw. A silent log is
     // otherwise indistinguishable from instrumentation that never executed.
     static const bool enabled = [] {
-        if (std::getenv("VITREO_TIME_DIAG") == nullptr) return false;
+        if (!switches::core_base::time_diag.is_set()) return false;
         (void)std::atexit([] { time_diag_report_summary(); });
         return true;
     }();

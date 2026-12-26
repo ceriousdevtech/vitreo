@@ -10,7 +10,7 @@
 
 #include "winapi/graphics/gdiplus/gdiplus_codec.hpp"
 
-namespace vitreo::winapi::gdip::fmt {
+namespace vitreo::winapi::inline gdip::fmt {
 
 /// The codec whose signature @p bytes carry (the decoder list's patterns).
 [[nodiscard]] std::optional<SourceFormat> sniff(std::span<const u8> bytes);

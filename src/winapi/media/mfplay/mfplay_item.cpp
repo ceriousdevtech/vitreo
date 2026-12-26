@@ -8,9 +8,7 @@
 
 #include <algorithm>
 
-namespace vitreo::winapi {
-
-using namespace mfplay;
+namespace vitreo::winapi::inline mfplay {
 
 namespace {
 
@@ -52,7 +50,7 @@ u32 MfPlayManager::item_methods(u32 slot, Marshaler& m, const ItemPtr& it) {
             const GuestAddr ppv = m.arg_ptr(2);
             if (ppv == 0) return E_POINTER;
             Guid iid;
-            if (read_guid(m, a1, iid) && (iid == IID_IUnknown || iid == IID_IMFPMediaItem)) {
+            if (read_guid(m, a1, iid) && (iid == kIID_IUnknown || iid == IID_IMFPMediaItem)) {
                 item_add_ref(it);
                 (void)m.write_ptr(ppv, it->cell);
                 return S_OK;
@@ -301,4 +299,4 @@ u32 MfPlayManager::item_methods(u32 slot, Marshaler& m, const ItemPtr& it) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::mfplay

@@ -55,6 +55,24 @@ struct KeyCtx {
     std::vector<u8> coefficient_be;
     std::vector<u8> private_exponent_be;
     std::vector<u8> raw_key;     // PLAINTEXTKEYBLOB material (unused yet)
+    /// Symmetric key parameters (CryptSetKeyParam / CryptGetKeyParam,
+    /// crypto_symmetric.cpp); filled with the provider's defaults on first
+    /// use (sym_ready).
+    bool sym_ready{false};
+    std::vector<u8> iv;            ///< KP_IV
+    std::vector<u8> salt;          ///< KP_SALT / KP_SALT_EX
+    u32 mode{0};                   ///< KP_MODE (CRYPT_MODE_*)
+    u32 mode_bits{0};              ///< KP_MODE_BITS
+    u32 padding{0};                ///< KP_PADDING
+    u32 permissions{0x3F};         ///< KP_PERMISSIONS
+    u32 effective_bits{0};         ///< KP_EFFECTIVE_KEYLEN (RC2, DES, 3DES)
+    /// The running cipher between CryptEncrypt / CryptDecrypt calls with
+    /// Final FALSE: the chaining register of a block mode, and RC4's state.
+    bool stream_active{false};
+    std::vector<u8> chain;
+    std::vector<u8> pending;       ///< decrypt: the held-back last block
+    u8 rc4_s[256]{};
+    u8 rc4_i{0}, rc4_j{0};
 };
 struct ProviderCtx {
     u32 type{0};
@@ -80,6 +98,9 @@ struct CryptState {
     std::map<u32, HashCtx> hashes;
     std::map<u32, ProviderCtx> providers;
     std::map<u32, KeyCtx> keys;
+    /// PP_CLIENT_HWND: the parent window for provider UI (the software
+    /// providers here show none).
+    u64 client_hwnd{0};
     u32 next_prov{0xCAFE0001u};
     u32 next_hash{0xBEEF0001u};
     u32 next_key{0xA11C0001u};
@@ -87,6 +108,24 @@ struct CryptState {
 
 /// The process-wide CryptoAPI state (every Crypt* export reads and writes it).
 [[nodiscard]] CryptState& crypt_state();
+
+/// A WinTrust verification-only RSA/AES provider, released with its state.
+[[nodiscard]] u32 acquire_verify_rsa_aes_provider();
+bool release_provider(u32 handle);
+
+/// CryptoAPI symmetric ciphers (crypto_symmetric.cpp): RC2 (RFC 2268, with
+/// the effective key length), RC4, DES and 3DES in CBC, ECB and 8-bit CFB,
+/// PKCS#5 padding, the key's salt appended to its key material, and the
+/// chaining state carried across non-final calls.
+[[nodiscard]] bool capi_symmetric_alg(u32 alg_id) noexcept;
+/// Fill a symmetric key's KP_* defaults on first use.
+void capi_key_defaults(KeyCtx& key);
+/// CryptEncrypt / CryptDecrypt of @p data in place for a symmetric key;
+/// 0 or the error (NTE_BAD_DATA, NTE_BAD_LEN, ERROR_INTERNAL_ERROR).
+[[nodiscard]] u32 capi_symmetric_crypt(KeyCtx& key, bool encrypt, bool final, std::vector<u8>& data);
+/// Restart the running cipher (KP_IV / KP_SALT / KP_EFFECTIVE_KEYLEN
+/// changes and the end of a Final call).
+void capi_symmetric_reset(KeyCtx& key);
 
 /// Decode a lowercase hex string; a trailing odd nibble is ignored.
 [[nodiscard]] std::vector<u8> capi_hex(std::string_view hex);

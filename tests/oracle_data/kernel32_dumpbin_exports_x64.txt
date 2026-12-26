@@ -1,0 +1,1725 @@
+
+Dump of file C:\Windows\System32\kernel32.dll
+
+File Type: DLL
+
+  Section contains the following exports for KERNEL32.dll
+
+    00000000 characteristics
+    28B50DC0 time date stamp
+        0.00 version
+           1 ordinal base
+        1698 number of functions
+        1698 number of names
+
+    ordinal hint RVA      name
+
+          1    0          AcquireSRWLockExclusive (forwarded to NTDLL.RtlAcquireSRWLockExclusive)
+          2    1          AcquireSRWLockShared (forwarded to NTDLL.RtlAcquireSRWLockShared)
+          3    2 00037D50 ActivateActCtx
+          4    3 0000E4E0 ActivateActCtxWorker
+          5    4 00058130 ActivatePackageVirtualizationContext
+          6    5 000454F0 AddAtomA
+          7    6 000380D0 AddAtomW
+          8    7 00057E50 AddConsoleAliasA
+          9    8 00057E60 AddConsoleAliasW
+         10    9          AddDllDirectory (forwarded to api-ms-win-core-libraryloader-l1-1-0.AddDllDirectory)
+         11    A 000450E0 AddIntegrityLabelToBoundaryDescriptor
+         12    B 00069F10 AddLocalAlternateComputerNameA
+         13    C 00069F70 AddLocalAlternateComputerNameW
+         14    D 0005ABA0 AddRefActCtx
+         15    E 0003C7F0 AddRefActCtxWorker
+         16    F 0005ABC0 AddResourceAttributeAce
+         17   10 00043730 AddSIDToBoundaryDescriptor
+         18   11 0005ABE0 AddScopedPolicyIDAce
+         19   12 00059300 AddSecureMemoryCacheCallback
+         20   13          AddVectoredContinueHandler (forwarded to NTDLL.RtlAddVectoredContinueHandler)
+         21   14          AddVectoredExceptionHandler (forwarded to NTDLL.RtlAddVectoredExceptionHandler)
+         22   15 000140C0 AdjustCalendarDate
+         23   16 00057A80 AllocConsole
+         24   17 00057A90 AllocConsoleWithOptions
+         25   18 0005AC20 AllocateUserPhysicalPages
+         26   19 0005AC00 AllocateUserPhysicalPagesNuma
+         27   1A          AppPolicyGetClrCompat (forwarded to kernelbase.AppPolicyGetClrCompat)
+         28   1B          AppPolicyGetCreateFileAccess (forwarded to kernelbase.AppPolicyGetCreateFileAccess)
+         29   1C          AppPolicyGetLifecycleManagement (forwarded to kernelbase.AppPolicyGetLifecycleManagement)
+         30   1D          AppPolicyGetMediaFoundationCodecLoading (forwarded to kernelbase.AppPolicyGetMediaFoundationCodecLoading)
+         31   1E          AppPolicyGetProcessTerminationMethod (forwarded to kernelbase.AppPolicyGetProcessTerminationMethod)
+         32   1F          AppPolicyGetShowDeveloperDiagnostic (forwarded to kernelbase.AppPolicyGetShowDeveloperDiagnostic)
+         33   20          AppPolicyGetThreadInitializationType (forwarded to kernelbase.AppPolicyGetThreadInitializationType)
+         34   21          AppPolicyGetWindowingModel (forwarded to kernelbase.AppPolicyGetWindowingModel)
+         35   22          AppXGetOSMaxVersionTested (forwarded to kernelbase.AppXGetOSMaxVersionTested)
+         36   23 000622B0 ApplicationRecoveryFinished
+         37   24 000622C0 ApplicationRecoveryInProgress
+         38   25 0003EF70 AreFileApisANSI
+         39   26 000545A0 AreShortNamesEnabled
+         40   27 0003EF90 AssignProcessToJobObject
+         41   28 00057AA0 AttachConsole
+         42   29 00040EF0 BackupRead
+         43   2A 00031700 BackupReadEx
+         44   2B 000555F0 BackupSeek
+         45   2C 0006C200 BackupWrite
+         46   2D 0006C390 BackupWriteEx
+         47   2E 0005ACA0 BaseCheckAppcompatCache
+         48   2F 0005AC40 BaseCheckAppcompatCacheEx
+         49   30 00044AB0 BaseCheckAppcompatCacheExWorker
+         50   31 00044AB0 BaseCheckAppcompatCacheWorker
+         51   32 00020AF0 BaseCheckElevation
+         52   33 0005ACC0 BaseCleanupAppcompatCacheSupport
+         53   34 000587A0 BaseCleanupAppcompatCacheSupportWorker
+         54   35 0005EDE0 BaseDestroyVDMEnvironment
+         55   36 0000F180 BaseDllReadWriteIniFile
+         56   37 0005ACE0 BaseDumpAppcompatCache
+         57   38 00058790 BaseDumpAppcompatCacheWorker
+         58   39 0003B8D0 BaseElevationPostProcessing
+         59   3A 0005AD00 BaseFlushAppcompatCache
+         60   3B 000790E0 BaseFlushAppcompatCacheWorker
+         61   3C 00056F90 BaseFormatObjectAttributes
+         62   3D 00069A40 BaseFormatTimeOut
+         63   3E 00043A70 BaseFreeAppCompatDataForProcessWorker
+         64   3F 00030A30 BaseGenerateAppCompatData
+         65   40 00044F80 BaseGetNamedObjectDirectory
+         66   41 0005AD20 BaseInitAppcompatCacheSupport
+         67   42 000587A0 BaseInitAppcompatCacheSupportWorker
+         68   43 00044AB0 BaseIsAppcompatInfrastructureDisabled
+         69   44 00044AB0 BaseIsAppcompatInfrastructureDisabledWorker
+         70   45 0006D900 BaseIsDosApplication
+         71   46 0006CF50 BaseMarkProcessTokenForInstallers
+         72   47 00079230 BaseQueryModuleData
+         73   48 0003C9E0 BaseReadAppCompatDataForProcessWorker
+         74   49 0000EAD0 BaseSetLastNTError
+         75   4A 0002DD90 BaseThreadInitThunk
+         76   4B 0005AD40 BaseUpdateAppcompatCache
+         77   4C 00079130 BaseUpdateAppcompatCacheWorker
+         78   4D 000543A0 BaseUpdateVDMEntry
+         79   4E 0006D150 BaseWriteErrorElevationRequiredEvent
+         80   4F 0000CB40 Basep8BitStringToDynamicUnicodeString
+         81   50 00069AF0 BasepAllocateActivationContextActivationBlock
+         82   51 00069A70 BasepAnsiStringToDynamicUnicodeString
+         83   52 00043A20 BasepAppContainerEnvironmentExtension
+         84   53 00041820 BasepAppXExtension
+         85   54 000599D0 BasepBrokerSandboxedCreateProcess
+         86   55 00021B80 BasepCheckAppCompat
+         87   56 00059AA0 BasepCheckPplSupport
+         88   57 00039330 BasepCheckWebBladeHashes
+         89   58 00033210 BasepCheckWinSaferRestrictions
+         90   59 00027090 BasepConstructSxsCreateProcessMessage
+         91   5A 00055930 BasepCopyEncryption
+         92   5B 00059AE0 BasepCreateProcessAsUserInsideSecurityEnvironment
+         93   5C 00059BD0 BasepFinishPackageActivation
+         94   5D 0003CFA0 BasepFinishPackageActivationForSxS
+         95   5E 00069C80 BasepFreeActivationContextActivationBlock
+         96   5F 00040150 BasepFreeActivationTokenInfo
+         97   60 000356A0 BasepFreeAppCompatData
+         98   61 00030000 BasepGetAppCompatData
+         99   62 000424E0 BasepGetComputerNameFromNtPath
+        100   63 00021C60 BasepGetExeArchType
+        101   64 00059BE0 BasepGetPackageActivationTokenForFilePath
+        102   65 0004E2A0 BasepGetPackageActivationTokenForFilePath2
+        103   66 00059BE0 BasepGetPackageActivationTokenForSxS
+        104   67 0004FF00 BasepGetPackageActivationTokenForSxS2
+        105   68 00061720 BasepGetPackageActivationTokenForSxS3
+        106   69 000463E0 BasepGetPackagedAppInfoForFile
+        107   6A 000791A0 BasepInitAppCompatData
+        108   6B 00038B10 BasepIsProcessAllowed
+        109   6C 0000D1A0 BasepMapModuleHandle
+        110   6D 00032BA0 BasepNotifyLoadStringResource
+        111   6E 00044170 BasepPostSuccessAppXExtension
+        112   6F 00059BF0 BasepProcessInvalidImage
+        113   70 0001CEE0 BasepQueryAppCompat
+        114   71 00053040 BasepQueryModuleChpeSettings
+        115   72 000448D0 BasepReleaseAppXContext
+        116   73 0005A320 BasepReleasePackagedAppInfo
+        117   74 000263F0 BasepReleaseSxsCreateProcessUtilityStruct
+        118   75 000624E0 BasepReportFault
+        119   76 0005A370 BasepSandboxEngineCreateProcessHooks_IsSandboxedLaunchSignaled
+        120   77 0005A3D0 BasepSandboxEngineCreateProcessHooks_SetMsixPackageSignal
+        121   78 00035710 BasepSetFileEncryptionCompression
+        122   79 0004FA20 Beep
+        123   7A 00063A30 BeginUpdateResourceA
+        124   7B 00052DC0 BeginUpdateResourceW
+        125   7C 000440C0 BindIoCompletionCallback
+        126   7D 00060460 BuildCommDCBA
+        127   7E 000604C0 BuildCommDCBAndTimeoutsA
+        128   7F 00060500 BuildCommDCBAndTimeoutsW
+        129   80 000605A0 BuildCommDCBW
+        130   81          BuildIoRingCancelRequest (forwarded to api-ms-win-core-ioring-l1-1-0.BuildIoRingCancelRequest)
+        131   82          BuildIoRingFlushFile (forwarded to api-ms-win-core-ioring-l1-1-1.BuildIoRingFlushFile)
+        132   83          BuildIoRingReadFile (forwarded to api-ms-win-core-ioring-l1-1-0.BuildIoRingReadFile)
+        133   84          BuildIoRingReadFileScatter (forwarded to api-ms-win-core-ioring-l1-1-2.BuildIoRingReadFileScatter)
+        134   85          BuildIoRingRegisterBuffers (forwarded to api-ms-win-core-ioring-l1-1-0.BuildIoRingRegisterBuffers)
+        135   86          BuildIoRingRegisterFileHandles (forwarded to api-ms-win-core-ioring-l1-1-0.BuildIoRingRegisterFileHandles)
+        136   87          BuildIoRingWriteFile (forwarded to api-ms-win-core-ioring-l1-1-1.BuildIoRingWriteFile)
+        137   88          BuildIoRingWriteFileGather (forwarded to api-ms-win-core-ioring-l1-1-2.BuildIoRingWriteFileGather)
+        138   89 0000B1D0 CallNamedPipeA
+        139   8A 00057810 CallNamedPipeW
+        140   8B 00041E70 CallbackMayRunLong
+        141   8C 00044BF0 CancelDeviceWakeupRequest
+        142   8D 000422B0 CancelIo
+        143   8E 00040130 CancelIoEx
+        144   8F 0005AD60 CancelSynchronousIo
+        145   90          CancelThreadpoolIo (forwarded to NTDLL.TpCancelAsyncIoOperation)
+        146   91 00062450 CancelTimerQueueTimer
+        147   92 00057050 CancelWaitableTimer
+        148   93          CeipIsOptedIn (forwarded to kernelbase.CeipIsOptedIn)
+        149   94 000458C0 ChangeTimerQueueTimer
+        150   95 0005AD80 CheckAllowDecryptedRemoteDestinationPolicy
+        151   96 00021A20 CheckElevation
+        152   97 00042F40 CheckElevationEnabled
+        153   98 0006DC70 CheckForReadOnlyResource
+        154   99 0005C4D0 CheckForReadOnlyResourceFilter
+        155   9A 000563D0 CheckNameLegalDOS8Dot3A
+        156   9B 00040FA0 CheckNameLegalDOS8Dot3W
+        157   9C 00045130 CheckRemoteDebuggerPresent
+        158   9D 0005ADA0 CheckTokenCapability
+        159   9E 0005ADC0 CheckTokenMembershipEx
+        160   9F 00057870 ClearCommBreak
+        161   A0 00057880 ClearCommError
+        162   A1 00073530 CloseConsoleHandle
+        163   A2 00057010 CloseHandle
+        164   A3          CloseIoRing (forwarded to api-ms-win-core-ioring-l1-1-0.CloseIoRing)
+        165   A4          ClosePackageInfo (forwarded to kernelbase.ClosePackageInfo)
+        166   A5 00044F00 ClosePrivateNamespace
+        167   A6 000587A0 CloseProfileUserMapping
+        168   A7 00057AB0 ClosePseudoConsole
+        169   A8          CloseState (forwarded to kernelbase.CloseState)
+        170   A9          CloseThreadpool (forwarded to NTDLL.TpReleasePool)
+        171   AA          CloseThreadpoolCleanupGroup (forwarded to NTDLL.TpReleaseCleanupGroup)
+        172   AB          CloseThreadpoolCleanupGroupMembers (forwarded to NTDLL.TpReleaseCleanupGroupMembers)
+        173   AC          CloseThreadpoolIo (forwarded to NTDLL.TpReleaseIoCompletion)
+        174   AD          CloseThreadpoolTimer (forwarded to NTDLL.TpReleaseTimer)
+        175   AE          CloseThreadpoolWait (forwarded to NTDLL.TpReleaseWait)
+        176   AF          CloseThreadpoolWork (forwarded to NTDLL.TpReleaseWork)
+        177   B0 00043520 CmdBatNotification
+        178   B1 0005CE40 CommConfigDialogA
+        179   B2 00054BF0 CommConfigDialogW
+        180   B3 00064140 CompareCalendarDates
+        181   B4 00057240 CompareFileTime
+        182   B5 00040A40 CompareStringA
+        183   B6 000229F0 CompareStringEx
+        184   B7 000325B0 CompareStringOrdinal
+        185   B8 00039130 CompareStringW
+        186   B9 00040F80 ConnectNamedPipe
+        187   BA 00073620 ConsoleMenuControl
+        188   BB 00046FB0 ContinueDebugEvent
+        189   BC 000641F0 ConvertCalDateTimeToSystemTime
+        190   BD 00045150 ConvertDefaultLocale
+        191   BE 000579D0 ConvertFiberToThread
+        192   BF 00044C70 ConvertNLSDayOfWeekToWin32DayOfWeek
+        193   C0 00037AC0 ConvertSystemTimeToCalDateTime
+        194   C1 000579E0 ConvertThreadToFiber
+        195   C2 000579F0 ConvertThreadToFiberEx
+        196   C3 0005ADE0 CopyContext
+        197   C4 0005AE00 CopyFile2
+        198   C5 0006DFC0 CopyFileA
+        199   C6 0006E070 CopyFileExA
+        200   C7 00045510 CopyFileExW
+        201   C8 0006E140 CopyFileTransactedA
+        202   C9 0006E210 CopyFileTransactedW
+        203   CA 000579C0 CopyFileW
+        204   CB 00058670 CopyLZFile
+        205   CC 00040A80 CreateActCtxA
+        206   CD 00044890 CreateActCtxW
+        207   CE 00024140 CreateActCtxWWorker
+        208   CF 0006DE60 CreateBoundaryDescriptorA
+        209   D0 00042D60 CreateBoundaryDescriptorW
+        210   D1 00057BE0 CreateConsoleScreenBuffer
+        211   D2 00057250 CreateDirectory2A
+        212   D3 00057260 CreateDirectory2W
+        213   D4 00057270 CreateDirectoryA
+        214   D5 0006E4F0 CreateDirectoryExA
+        215   D6 0005AE20 CreateDirectoryExW
+        216   D7 000589D0 CreateDirectoryTransactedA
+        217   D8 0006E590 CreateDirectoryTransactedW
+        218   D9 00057280 CreateDirectoryW
+        219   DA          CreateEnclave (forwarded to api-ms-win-core-enclave-l1-1-0.CreateEnclave)
+        220   DB 00057060 CreateEventA
+        221   DC 00057070 CreateEventExA
+        222   DD 00057080 CreateEventExW
+        223   DE 00057090 CreateEventW
+        224   DF 00057A00 CreateFiber
+        225   E0 00057A10 CreateFiberEx
+        226   E1 00057290 CreateFile2
+        227   E2 000572A0 CreateFile3
+        228   E3 000572B0 CreateFileA
+        229   E4 0000CA80 CreateFileMappingA
+        230   E5          CreateFileMappingFromApp (forwarded to api-ms-win-core-memory-l1-1-1.CreateFileMappingFromApp)
+        231   E6 0006E710 CreateFileMappingNumaA
+        232   E7 0005AE40 CreateFileMappingNumaW
+        233   E8 0003B2A0 CreateFileMappingW
+        234   E9 0006E2F0 CreateFileTransactedA
+        235   EA 00043F20 CreateFileTransactedW
+        236   EB 000572C0 CreateFileW
+        237   EC 0005AE60 CreateHardLinkA
+        238   ED 00061660 CreateHardLinkTransactedA
+        239   EE 00042FD0 CreateHardLinkTransactedW
+        240   EF 000465F0 CreateHardLinkW
+        241   F0 0003FA50 CreateIoCompletionPort
+        242   F1          CreateIoRing (forwarded to api-ms-win-core-ioring-l1-1-0.CreateIoRing)
+        243   F2 0006B840 CreateJobObjectA
+        244   F3 0003C5E0 CreateJobObjectW
+        245   F4 0006B8B0 CreateJobSet
+        246   F5 0000B150 CreateMailslotA
+        247   F6 0000AF90 CreateMailslotW
+        248   F7 00044A70 CreateMemoryResourceNotification
+        249   F8 000570A0 CreateMutexA
+        250   F9 000570B0 CreateMutexExA
+        251   FA 000570C0 CreateMutexExW
+        252   FB 000570D0 CreateMutexW
+        253   FC 0000C9D0 CreateNamedPipeA
+        254   FD 000422D0 CreateNamedPipeW
+        255   FE 000581D0 CreatePackageVirtualizationContext
+        256   FF 000458E0 CreatePipe
+        257  100 0006DED0 CreatePrivateNamespaceA
+        258  101 00056490 CreatePrivateNamespaceW
+        259  102 00044E70 CreateProcessA
+        260  103 0005AE80 CreateProcessAsUserA
+        261  104 0003B1E0 CreateProcessAsUserW
+        262  105 0005AF00 CreateProcessInternalA
+        263  106 0005AF80 CreateProcessInternalW
+        264  107 0003C830 CreateProcessW
+        265  108 00057AC0 CreatePseudoConsole
+        266  109 00042D10 CreateRemoteThread
+        267  10A          CreateRemoteThreadEx (forwarded to api-ms-win-core-processthreads-l1-1-0.CreateRemoteThreadEx)
+        268  10B 0000B710 CreateSemaphoreA
+        269  10C 0000B880 CreateSemaphoreExA
+        270  10D 000570E0 CreateSemaphoreExW
+        271  10E 000570F0 CreateSemaphoreW
+        272  10F 0006E9B0 CreateSymbolicLinkA
+        273  110 0006EA80 CreateSymbolicLinkTransactedA
+        274  111 000551B0 CreateSymbolicLinkTransactedW
+        275  112 0004E220 CreateSymbolicLinkW
+        276  113 00061390 CreateTapePartition
+        277  114 000325D0 CreateThread
+        278  115 00043990 CreateThreadpool
+        279  116 00042B60 CreateThreadpoolCleanupGroup
+        280  117 000544C0 CreateThreadpoolIo
+        281  118 00036F40 CreateThreadpoolTimer
+        282  119 0003E8A0 CreateThreadpoolWait
+        283  11A 00033C30 CreateThreadpoolWork
+        284  11B 00044A90 CreateTimerQueue
+        285  11C 00041B80 CreateTimerQueueTimer
+        286  11D 0004AE30 CreateToolhelp32Snapshot
+        287  11E 000603F0 CreateUmsCompletionList
+        288  11F 000603F0 CreateUmsThreadContext
+        289  120 00033080 CreateWaitableTimerA
+        290  121 00031370 CreateWaitableTimerExA
+        291  122 00057100 CreateWaitableTimerExW
+        292  123 00035DC0 CreateWaitableTimerW
+        293  124          CtrlRoutine (forwarded to kernelbase.CtrlRoutine)
+        294  125 0003B1A0 DeactivateActCtx
+        295  126 0000E390 DeactivateActCtxWorker
+        296  127 000581F0 DeactivatePackageVirtualizationContext
+        297  128 0005B020 DebugActiveProcess
+        298  129 0005B000 DebugActiveProcessStop
+        299  12A 00055000 DebugBreak
+        300  12B 000588C0 DebugBreakProcess
+        301  12C 000588F0 DebugSetProcessKillOnExit
+        302  12D          DecodePointer (forwarded to NTDLL.RtlDecodePointer)
+        303  12E          DecodeSystemPointer (forwarded to NTDLL.RtlDecodeSystemPointer)
+        304  12F 0006F770 DefineDosDeviceA
+        305  130 000572D0 DefineDosDeviceW
+        306  131 0005B040 DelayLoadFailureHook
+        307  132 00039EB0 DeleteAtom
+        308  133 00043250 DeleteBoundaryDescriptor
+        309  134          DeleteCriticalSection (forwarded to NTDLL.RtlDeleteCriticalSection)
+        310  135 00057A20 DeleteFiber
+        311  136 000572E0 DeleteFile2A
+        312  137 000572F0 DeleteFile2W
+        313  138 00057300 DeleteFileA
+        314  139 0006EB50 DeleteFileTransactedA
+        315  13A 0006EBB0 DeleteFileTransactedW
+        316  13B 00057310 DeleteFileW
+        317  13C          DeleteProcThreadAttributeList (forwarded to api-ms-win-core-processthreads-l1-1-0.DeleteProcThreadAttributeList)
+        318  13D 0005B060 DeleteSynchronizationBarrier
+        319  13E 000577C0 DeleteTimerQueue
+        320  13F 000452A0 DeleteTimerQueueEx
+        321  140 00041800 DeleteTimerQueueTimer
+        322  141 000603F0 DeleteUmsCompletionList
+        323  142 000603F0 DeleteUmsThreadContext
+        324  143 0006F820 DeleteVolumeMountPointA
+        325  144 00057320 DeleteVolumeMountPointW
+        326  145 000603F0 DequeueUmsCompletionListItems
+        327  146 00022710 DeviceIoControl
+        328  147 00041EB0 DisableThreadLibraryCalls
+        329  148 00062520 DisableThreadProfiling
+        330  149          DisassociateCurrentThreadFromCallback (forwarded to NTDLL.TpDisassociateCallback)
+        331  14A          DiscardVirtualMemory (forwarded to api-ms-win-core-memory-l1-1-2.DiscardVirtualMemory)
+        332  14B 00043420 DisconnectNamedPipe
+        333  14C 0006AC80 DnsHostnameToComputerNameA
+        334  14D 0005B080 DnsHostnameToComputerNameExW
+        335  14E 0003FB10 DnsHostnameToComputerNameW
+        336  14F 0000E2C0 DosDateTimeToFileTime
+        337  150 00070840 DosPathToSessionPathA
+        338  151 00070A30 DosPathToSessionPathW
+        339  152 00073550 DuplicateConsoleHandle
+        340  153 00056070 DuplicateEncryptionInfoFileExt
+        341  154 00057020 DuplicateHandle
+        342  155 00058210 DuplicatePackageVirtualizationContext
+        343  156 0005B0A0 EnableProcessOptionalXStateFeatures
+        344  157 00062560 EnableThreadProfiling
+        345  158          EncodePointer (forwarded to NTDLL.RtlEncodePointer)
+        346  159          EncodeSystemPointer (forwarded to NTDLL.RtlEncodeSystemPointer)
+        347  15A 00063AA0 EndUpdateResourceA
+        348  15B 00063AB0 EndUpdateResourceW
+        349  15C          EnterCriticalSection (forwarded to NTDLL.RtlEnterCriticalSection)
+        350  15D 0005B0C0 EnterSynchronizationBarrier
+        351  15E 000603F0 EnterUmsSchedulingMode
+        352  15F 00064D60 EnumCalendarInfoA
+        353  160 00064E00 EnumCalendarInfoExA
+        354  161 000440A0 EnumCalendarInfoExEx
+        355  162 0005B0E0 EnumCalendarInfoExW
+        356  163 0005B100 EnumCalendarInfoW
+        357  164 00064EA0 EnumDateFormatsA
+        358  165 00064F00 EnumDateFormatsExA
+        359  166 000471A0 EnumDateFormatsExEx
+        360  167 0005B120 EnumDateFormatsExW
+        361  168 0005B140 EnumDateFormatsW
+        362  169 00064F70 EnumLanguageGroupLocalesA
+        363  16A 0005B160 EnumLanguageGroupLocalesW
+        364  16B 00059410 EnumResourceLanguagesA
+        365  16C 0005B180 EnumResourceLanguagesExA
+        366  16D 000457C0 EnumResourceLanguagesExW
+        367  16E 00042BB0 EnumResourceLanguagesW
+        368  16F 000577E0 EnumResourceNamesA
+        369  170 0005B1A0 EnumResourceNamesExA
+        370  171 0005B1C0 EnumResourceNamesExW
+        371  172 000577F0 EnumResourceNamesW
+        372  173 00059450 EnumResourceTypesA
+        373  174 0005B1E0 EnumResourceTypesExA
+        374  175 0005B200 EnumResourceTypesExW
+        375  176 00059480 EnumResourceTypesW
+        376  177 00064FA0 EnumSystemCodePagesA
+        377  178 0005B220 EnumSystemCodePagesW
+        378  179 0004E320 EnumSystemFirmwareTables
+        379  17A 00039AB0 EnumSystemGeoID
+        380  17B 000687C0 EnumSystemGeoNames
+        381  17C 00056A30 EnumSystemLanguageGroupsA
+        382  17D 0005B240 EnumSystemLanguageGroupsW
+        383  17E 0004E300 EnumSystemLocalesA
+        384  17F 00046440 EnumSystemLocalesEx
+        385  180 0005B260 EnumSystemLocalesW
+        386  181 000565D0 EnumTimeFormatsA
+        387  182 000457E0 EnumTimeFormatsEx
+        388  183 0005B280 EnumTimeFormatsW
+        389  184 00064FC0 EnumUILanguagesA
+        390  185 0005B2A0 EnumUILanguagesW
+        391  186 0006AD80 EnumerateLocalComputerNamesA
+        392  187 0006AEA0 EnumerateLocalComputerNamesW
+        393  188 000613F0 EraseTape
+        394  189 00057890 EscapeCommFunction
+        395  18A 00060420 ExecuteUmsThread
+        396  18B 000417A0 ExitProcess
+        397  18C          ExitThread (forwarded to NTDLL.RtlExitUserThread)
+        398  18D 00054160 ExitVDM
+        399  18E 0004F7C0 ExpandEnvironmentStringsA
+        400  18F 0003C980 ExpandEnvironmentStringsW
+        401  190 00057E70 ExpungeConsoleCommandHistoryA
+        402  191 00057E80 ExpungeConsoleCommandHistoryW
+        403  192 0005B2C0 FatalAppExitA
+        404  193 0005B2E0 FatalAppExitW
+        405  194 000417A0 FatalExit
+        406  195 0000E860 FileTimeToDosDateTime
+        407  196 00057330 FileTimeToLocalFileTime
+        408  197 00057830 FileTimeToSystemTime
+        409  198 00057BF0 FillConsoleOutputAttribute
+        410  199 00057C00 FillConsoleOutputCharacterA
+        411  19A 00057C10 FillConsoleOutputCharacterW
+        412  19B 0003C5C0 FindActCtxSectionGuid
+        413  19C 0000E940 FindActCtxSectionGuidWorker
+        414  19D 00070BD0 FindActCtxSectionStringA
+        415  19E 00044DE0 FindActCtxSectionStringW
+        416  19F 0000E6B0 FindActCtxSectionStringWWorker
+        417  1A0 0003FC30 FindAtomA
+        418  1A1 00031350 FindAtomW
+        419  1A2 00057340 FindClose
+        420  1A3 00057350 FindCloseChangeNotification
+        421  1A4 00057360 FindFirstChangeNotificationA
+        422  1A5 00057370 FindFirstChangeNotificationW
+        423  1A6 00057380 FindFirstFileA
+        424  1A7 00057390 FindFirstFileExA
+        425  1A8 000573A0 FindFirstFileExW
+        426  1A9 00058AE0 FindFirstFileNameTransactedW
+        427  1AA 000573B0 FindFirstFileNameW
+        428  1AB 00058BB0 FindFirstFileTransactedA
+        429  1AC 00070C70 FindFirstFileTransactedW
+        430  1AD 000573C0 FindFirstFileW
+        431  1AE 00058C90 FindFirstStreamTransactedW
+        432  1AF          FindFirstStreamW (forwarded to api-ms-win-core-file-l1-2-2.FindFirstStreamW)
+        433  1B0 00045650 FindFirstVolumeA
+        434  1B1 0006F880 FindFirstVolumeMountPointA
+        435  1B2 0003A3D0 FindFirstVolumeMountPointW
+        436  1B3 000573D0 FindFirstVolumeW
+        437  1B4 0005B300 FindNLSString
+        438  1B5 00029150 FindNLSStringEx
+        439  1B6 000573E0 FindNextChangeNotification
+        440  1B7 000573F0 FindNextFileA
+        441  1B8 00057400 FindNextFileNameW
+        442  1B9 00057410 FindNextFileW
+        443  1BA          FindNextStreamW (forwarded to api-ms-win-core-file-l1-2-2.FindNextStreamW)
+        444  1BB 00043270 FindNextVolumeA
+        445  1BC 0006FA30 FindNextVolumeMountPointA
+        446  1BD 0006FBA0 FindNextVolumeMountPointW
+        447  1BE 00057420 FindNextVolumeW
+        448  1BF          FindPackagesByPackageFamily (forwarded to kernelbase.FindPackagesByPackageFamily)
+        449  1C0 0003E380 FindResourceA
+        450  1C1 0000CFA0 FindResourceExA
+        451  1C2 0003E360 FindResourceExW
+        452  1C3 0003B720 FindResourceW
+        453  1C4 00041B60 FindStringOrdinal
+        454  1C5 00057430 FindVolumeClose
+        455  1C6 0006FBB0 FindVolumeMountPointClose
+        456  1C7 0003FAF0 FlsAlloc
+        457  1C8 00042440 FlsFree
+        458  1C9 00012A00 FlsGetValue
+        459  1CA          FlsGetValue2 (forwarded to kernelbase.FlsGetValue2)
+        460  1CB 00037CF0 FlsSetValue
+        461  1CC 00057C20 FlushConsoleInputBuffer
+        462  1CD 00057440 FlushFileBuffers
+        463  1CE 0003B700 FlushInstructionCache
+        464  1CF          FlushProcessWriteBuffers (forwarded to NTDLL.NtFlushProcessWriteBuffers)
+        465  1D0 00040ED0 FlushViewOfFile
+        466  1D1 00051AF0 FoldStringA
+        467  1D2 00044B00 FoldStringW
+        468  1D3          FormatApplicationUserModelId (forwarded to kernelbase.FormatApplicationUserModelId)
+        469  1D4 00043900 FormatMessageA
+        470  1D5 0003E7D0 FormatMessageW
+        471  1D6 00057AD0 FreeConsole
+        472  1D7 0005B320 FreeEnvironmentStringsA
+        473  1D8 00042480 FreeEnvironmentStringsW
+        474  1D9 0003C7D0 FreeLibrary
+        475  1DA 0003EFD0 FreeLibraryAndExitThread
+        476  1DB          FreeLibraryWhenCallbackReturns (forwarded to NTDLL.TpCallbackUnloadDllOnCompletion)
+        477  1DC 0006B8E0 FreeMemoryJobObject
+        478  1DD 00044C10 FreeResource
+        479  1DE 0005B340 FreeUserPhysicalPages
+        480  1DF 00057C30 GenerateConsoleCtrlEvent
+        481  1E0 0003B180 GetACP
+        482  1E1 00038270 GetActiveProcessorCount
+        483  1E2 000381B0 GetActiveProcessorGroupCount
+        484  1E3 0005B360 GetAppContainerAce
+        485  1E4 0005B380 GetAppContainerNamedObjectPath
+        486  1E5 0005B3A0 GetApplicationRecoveryCallback
+        487  1E6 000622D0 GetApplicationRecoveryCallbackWorker
+        488  1E7 0005B3C0 GetApplicationRestartSettings
+        489  1E8 00062390 GetApplicationRestartSettingsWorker
+        490  1E9          GetApplicationUserModelId (forwarded to kernelbase.GetApplicationUserModelId)
+        491  1EA 00069E90 GetAtomNameA
+        492  1EB 0000D360 GetAtomNameW
+        493  1EC 0006DA20 GetBinaryType
+        494  1ED 0006DA20 GetBinaryTypeA
+        495  1EE 000406B0 GetBinaryTypeW
+        496  1EF 000417E0 GetCPInfo
+        497  1F0 00055500 GetCPInfoExA
+        498  1F1 00045C30 GetCPInfoExW
+        499  1F2 0004E2E0 GetCachedSigningLevel
+        500  1F3 00013360 GetCalendarDateFormat
+        501  1F4 00014F20 GetCalendarDateFormatEx
+        502  1F5 00014640 GetCalendarDaysInMonth
+        503  1F6 00064500 GetCalendarDifferenceInDays
+        504  1F7 00051F40 GetCalendarInfoA
+        505  1F8 00057840 GetCalendarInfoEx
+        506  1F9 00057850 GetCalendarInfoW
+        507  1FA 000377B0 GetCalendarMonthsInYear
+        508  1FB 000378A0 GetCalendarSupportedDateRange
+        509  1FC 000646D0 GetCalendarWeekNumber
+        510  1FD 000557F0 GetComPlusPackageInstallStatus
+        511  1FE 000578A0 GetCommConfig
+        512  1FF 000578B0 GetCommMask
+        513  200 000578C0 GetCommModemStatus
+        514  201 000578D0 GetCommProperties
+        515  202 000578E0 GetCommState
+        516  203 000578F0 GetCommTimeouts
+        517  204 000401A0 GetCommandLineA
+        518  205 00040E00 GetCommandLineW
+        519  206 0005B3E0 GetCompressedFileSizeA
+        520  207 0006EC50 GetCompressedFileSizeTransactedA
+        521  208 0006ECC0 GetCompressedFileSizeTransactedW
+        522  209 00043ED0 GetCompressedFileSizeW
+        523  20A 0003BE10 GetComputerNameA
+        524  20B 000564B0 GetComputerNameExA
+        525  20C 000439E0 GetComputerNameExW
+        526  20D 0003C020 GetComputerNameW
+        527  20E 00057E90 GetConsoleAliasA
+        528  20F 00057EA0 GetConsoleAliasExesA
+        529  210 00057EB0 GetConsoleAliasExesLengthA
+        530  211 00057EC0 GetConsoleAliasExesLengthW
+        531  212 00057ED0 GetConsoleAliasExesW
+        532  213 00057EE0 GetConsoleAliasW
+        533  214 00057EF0 GetConsoleAliasesA
+        534  215 00057F00 GetConsoleAliasesLengthA
+        535  216 00057F10 GetConsoleAliasesLengthW
+        536  217 00057F20 GetConsoleAliasesW
+        537  218 00057AE0 GetConsoleCP
+        538  219 00073D50 GetConsoleCharType
+        539  21A 00057F30 GetConsoleCommandHistoryA
+        540  21B 00057F40 GetConsoleCommandHistoryLengthA
+        541  21C 00057F50 GetConsoleCommandHistoryLengthW
+        542  21D 00057F60 GetConsoleCommandHistoryW
+        543  21E 00057C40 GetConsoleCursorInfo
+        544  21F 00073DF0 GetConsoleCursorMode
+        545  220 00057F70 GetConsoleDisplayMode
+        546  221 00074270 GetConsoleFontInfo
+        547  222 00057F80 GetConsoleFontSize
+        548  223 000736B0 GetConsoleHardwareState
+        549  224 00057F90 GetConsoleHistoryInfo
+        550  225          GetConsoleInputExeNameA (forwarded to kernelbase.GetConsoleInputExeNameA)
+        551  226          GetConsoleInputExeNameW (forwarded to kernelbase.GetConsoleInputExeNameW)
+        552  227 000735A0 GetConsoleInputWaitHandle
+        553  228 00074360 GetConsoleKeyboardLayoutNameA
+        554  229 00074380 GetConsoleKeyboardLayoutNameW
+        555  22A 00057AF0 GetConsoleMode
+        556  22B 00073E90 GetConsoleNlsMode
+        557  22C 00057C50 GetConsoleOriginalTitleA
+        558  22D 00057C60 GetConsoleOriginalTitleW
+        559  22E 00057B00 GetConsoleOutputCP
+        560  22F 00057FA0 GetConsoleProcessList
+        561  230 00057C70 GetConsoleScreenBufferInfo
+        562  231 00057C80 GetConsoleScreenBufferInfoEx
+        563  232 00057FB0 GetConsoleSelectionInfo
+        564  233 00057C90 GetConsoleTitleA
+        565  234 00057CA0 GetConsoleTitleW
+        566  235 00057FC0 GetConsoleWindow
+        567  236 00064FE0 GetCurrencyFormatA
+        568  237 0005B400 GetCurrencyFormatEx
+        569  238 0005B420 GetCurrencyFormatW
+        570  239 00042A30 GetCurrentActCtx
+        571  23A 0000DEC0 GetCurrentActCtxWorker
+        572  23B          GetCurrentApplicationUserModelId (forwarded to kernelbase.GetCurrentApplicationUserModelId)
+        573  23C 00057FD0 GetCurrentConsoleFont
+        574  23D 00057FE0 GetCurrentConsoleFontEx
+        575  23E 00045AF0 GetCurrentDirectoryA
+        576  23F 0003EAC0 GetCurrentDirectoryW
+        577  240          GetCurrentPackageFamilyName (forwarded to kernelbase.GetCurrentPackageFamilyName)
+        578  241          GetCurrentPackageFullName (forwarded to kernelbase.GetCurrentPackageFullName)
+        579  242          GetCurrentPackageId (forwarded to kernelbase.GetCurrentPackageId)
+        580  243          GetCurrentPackageInfo (forwarded to kernelbase.GetCurrentPackageInfo)
+        581  244          GetCurrentPackagePath (forwarded to kernelbase.GetCurrentPackagePath)
+        582  245 00058230 GetCurrentPackageVirtualizationContext
+        583  246 00023E40 GetCurrentProcess
+        584  247 00022BB0 GetCurrentProcessId
+        585  248          GetCurrentProcessorNumber (forwarded to NTDLL.RtlGetCurrentProcessorNumber)
+        586  249          GetCurrentProcessorNumberEx (forwarded to NTDLL.RtlGetCurrentProcessorNumberEx)
+        587  24A 000229E0 GetCurrentThread
+        588  24B 00018620 GetCurrentThreadId
+        589  24C          GetCurrentThreadStackLimits (forwarded to api-ms-win-core-processthreads-l1-1-0.GetCurrentThreadStackLimits)
+        590  24D 000603F0 GetCurrentUmsThread
+        591  24E 00054E70 GetDateFormatA
+        592  24F 000396D0 GetDateFormatAWorker
+        593  250 00043E40 GetDateFormatEx
+        594  251 000447B0 GetDateFormatW
+        595  252 00016710 GetDateFormatWWorker
+        596  253 0005CEE0 GetDefaultCommConfigA
+        597  254 00052940 GetDefaultCommConfigW
+        598  255 000440F0 GetDevicePowerState
+        599  256 00057450 GetDiskFreeSpaceA
+        600  257 00057460 GetDiskFreeSpaceExA
+        601  258 00057470 GetDiskFreeSpaceExW
+        602  259 00057480 GetDiskFreeSpaceW
+        603  25A          GetDiskSpaceInformationA (forwarded to api-ms-win-core-file-l1-2-3.GetDiskSpaceInformationA)
+        604  25B          GetDiskSpaceInformationW (forwarded to api-ms-win-core-file-l1-2-3.GetDiskSpaceInformationW)
+        605  25C 000594B0 GetDllDirectoryA
+        606  25D 0003F730 GetDllDirectoryW
+        607  25E 00057490 GetDriveTypeA
+        608  25F 000574A0 GetDriveTypeW
+        609  260 00065740 GetDurationFormat
+        610  261 0005B430 GetDurationFormatEx
+        611  262 00043B10 GetDynamicTimeZoneInformation
+        612  263 00047830 GetEnabledXStateFeatures
+        613  264 00059200 GetEncryptedFileVersionExt
+        614  265 0005B450 GetEnvironmentStrings
+        615  266 00057860 GetEnvironmentStringsA
+        616  267 00041B40 GetEnvironmentStringsW
+        617  268 0003F890 GetEnvironmentVariableA
+        618  269 0003E3A0 GetEnvironmentVariableW
+        619  26A 0005B470 GetEraNameCountedString
+        620  26B 0003B1C0 GetErrorMode
+        621  26C 000282A0 GetExitCodeProcess
+        622  26D 00037D70 GetExitCodeThread
+        623  26E 0004CF60 GetExpandedNameA
+        624  26F 0005C660 GetExpandedNameW
+        625  270 000574B0 GetFileAttributesA
+        626  271 000574C0 GetFileAttributesExA
+        627  272 000574D0 GetFileAttributesExW
+        628  273 0006ED70 GetFileAttributesTransactedA
+        629  274 0006EDE0 GetFileAttributesTransactedW
+        630  275 000574E0 GetFileAttributesW
+        631  276 00058D60 GetFileBandwidthReservation
+        632  277 000574F0 GetFileInformationByHandle
+        633  278 00038420 GetFileInformationByHandleEx
+        634  279 0005B490 GetFileInformationByName
+        635  27A 0005B4B0 GetFileMUIInfo
+        636  27B 00045010 GetFileMUIPath
+        637  27C 00057500 GetFileSize
+        638  27D 00057510 GetFileSizeEx
+        639  27E 00057520 GetFileTime
+        640  27F 00057530 GetFileType
+        641  280 00057540 GetFinalPathNameByHandleA
+        642  281 00057550 GetFinalPathNameByHandleW
+        643  282 00071180 GetFirmwareEnvironmentVariableA
+        644  283 000711A0 GetFirmwareEnvironmentVariableExA
+        645  284 0000D1F0 GetFirmwareEnvironmentVariableExW
+        646  285 0000D1D0 GetFirmwareEnvironmentVariableW
+        647  286 00042BF0 GetFirmwareType
+        648  287 00057560 GetFullPathNameA
+        649  288 000587B0 GetFullPathNameTransactedA
+        650  289 00071550 GetFullPathNameTransactedW
+        651  28A 00057570 GetFullPathNameW
+        652  28B 00013FA0 GetGeoInfoA
+        653  28C 000688F0 GetGeoInfoEx
+        654  28D 00014830 GetGeoInfoW
+        655  28E 00057030 GetHandleInformation
+        656  28F          GetIoRingInfo (forwarded to api-ms-win-core-ioring-l1-1-0.GetIoRingInfo)
+        657  290 00047D10 GetLargePageMinimum
+        658  291 00057CB0 GetLargestConsoleWindowSize
+        659  292 00018640 GetLastError
+        660  293 00037FF0 GetLocalTime
+        661  294 000424C0 GetLocaleInfoA
+        662  295 0003D910 GetLocaleInfoEx
+        663  296 0003C940 GetLocaleInfoW
+        664  297 0003F7C0 GetLogicalDriveStringsA
+        665  298 00057580 GetLogicalDriveStringsW
+        666  299 0000E250 GetLogicalDrives
+        667  29A 00043860 GetLogicalProcessorInformation
+        668  29B          GetLogicalProcessorInformationEx (forwarded to api-ms-win-core-sysinfo-l1-1-0.GetLogicalProcessorInformationEx)
+        669  29C 0000BB90 GetLongPathNameA
+        670  29D 0005F0F0 GetLongPathNameTransactedA
+        671  29E 0006DA80 GetLongPathNameTransactedW
+        672  29F 0000BDF0 GetLongPathNameW
+        673  2A0          GetMachineTypeAttributes (forwarded to api-ms-win-core-processthreads-l1-1-7.GetMachineTypeAttributes)
+        674  2A1 0000D8B0 GetMailslotInfo
+        675  2A2 000380F0 GetMaximumProcessorCount
+        676  2A3 00038210 GetMaximumProcessorGroupCount
+        677  2A4 0004E280 GetMemoryErrorHandlingCapabilities
+        678  2A5 0003FAB0 GetModuleFileNameA
+        679  2A6 0003C730 GetModuleFileNameW
+        680  2A7 0003C790 GetModuleHandleA
+        681  2A8 00041B20 GetModuleHandleExA
+        682  2A9 0003E410 GetModuleHandleExW
+        683  2AA 0003B600 GetModuleHandleW
+        684  2AB 000504D0 GetNLSVersion
+        685  2AC 00050570 GetNLSVersionEx
+        686  2AD 0005B4D0 GetNamedPipeAttribute
+        687  2AE 0006DB30 GetNamedPipeClientComputerNameA
+        688  2AF 0005B4F0 GetNamedPipeClientComputerNameW
+        689  2B0 00039BD0 GetNamedPipeClientProcessId
+        690  2B1 00045960 GetNamedPipeClientSessionId
+        691  2B2 00042D80 GetNamedPipeHandleStateA
+        692  2B3 0004EF40 GetNamedPipeHandleStateW
+        693  2B4          GetNamedPipeInfo (forwarded to api-ms-win-core-namedpipe-l1-2-1.GetNamedPipeInfo)
+        694  2B5 0003F590 GetNamedPipeServerProcessId
+        695  2B6 00045240 GetNamedPipeServerSessionId
+        696  2B7 0003FAD0 GetNativeSystemInfo
+        697  2B8 000603F0 GetNextUmsListItem
+        698  2B9 0005F1A0 GetNextVDMCommand
+        699  2BA 00059900 GetNumaAvailableMemoryNode
+        700  2BB 00071AB0 GetNumaAvailableMemoryNodeEx
+        701  2BC 00044CB0 GetNumaHighestNodeNumber
+        702  2BD 00059910 GetNumaNodeNumberFromHandle
+        703  2BE 00071B50 GetNumaNodeProcessorMask
+        704  2BF          GetNumaNodeProcessorMask2 (forwarded to api-ms-win-core-systemtopology-l1-1-2.GetNumaNodeProcessorMask2)
+        705  2C0 0005B510 GetNumaNodeProcessorMaskEx
+        706  2C1 0000CE50 GetNumaProcessorNode
+        707  2C2 0000CED0 GetNumaProcessorNodeEx
+        708  2C3 00059980 GetNumaProximityNode
+        709  2C4 0005B530 GetNumaProximityNodeEx
+        710  2C5 00050610 GetNumberFormatA
+        711  2C6 0004FF20 GetNumberFormatEx
+        712  2C7 00040A20 GetNumberFormatW
+        713  2C8 00074490 GetNumberOfConsoleFonts
+        714  2C9 00057B10 GetNumberOfConsoleInputEvents
+        715  2CA 00057FF0 GetNumberOfConsoleMouseButtons
+        716  2CB 000448B0 GetOEMCP
+        717  2CC 00033180 GetOverlappedResult
+        718  2CD          GetOverlappedResultEx (forwarded to api-ms-win-core-io-l1-1-1.GetOverlappedResultEx)
+        719  2CE          GetPackageApplicationIds (forwarded to kernelbase.GetPackageApplicationIds)
+        720  2CF          GetPackageFamilyName (forwarded to kernelbase.GetPackageFamilyName)
+        721  2D0          GetPackageFullName (forwarded to kernelbase.GetPackageFullName)
+        722  2D1          GetPackageId (forwarded to kernelbase.GetPackageId)
+        723  2D2          GetPackageInfo (forwarded to kernelbase.GetPackageInfo)
+        724  2D3          GetPackagePath (forwarded to kernelbase.GetPackagePath)
+        725  2D4          GetPackagePathByFullName (forwarded to kernelbase.GetPackagePathByFullName)
+        726  2D5          GetPackagesByPackageFamily (forwarded to kernelbase.GetPackagesByPackageFamily)
+        727  2D6 00046B30 GetPhysicallyInstalledSystemMemory
+        728  2D7 0003D8F0 GetPriorityClass
+        729  2D8 0003FEA0 GetPrivateProfileIntA
+        730  2D9 0003AEC0 GetPrivateProfileIntW
+        731  2DA 00043610 GetPrivateProfileSectionA
+        732  2DB 0006D470 GetPrivateProfileSectionNamesA
+        733  2DC 0003AE90 GetPrivateProfileSectionNamesW
+        734  2DD 0000F0B0 GetPrivateProfileSectionW
+        735  2DE 0003FF40 GetPrivateProfileStringA
+        736  2DF 0003AFC0 GetPrivateProfileStringW
+        737  2E0 0003FCD0 GetPrivateProfileStructA
+        738  2E1 0006D4A0 GetPrivateProfileStructW
+        739  2E2 00033140 GetProcAddress
+        740  2E3 0000DBD0 GetProcessAffinityMask
+        741  2E4 0005A650 GetProcessDEPPolicy
+        742  2E5          GetProcessDefaultCpuSetMasks (forwarded to api-ms-win-core-processthreads-l1-1-6.GetProcessDefaultCpuSetMasks)
+        743  2E6          GetProcessDefaultCpuSets (forwarded to api-ms-win-core-processthreads-l1-1-3.GetProcessDefaultCpuSets)
+        744  2E7 0004E260 GetProcessGroupAffinity
+        745  2E8 000438E0 GetProcessHandleCount
+        746  2E9 00023460 GetProcessHeap
+        747  2EA 0005B550 GetProcessHeaps
+        748  2EB 000353D0 GetProcessId
+        749  2EC 0003F0B0 GetProcessIdOfThread
+        750  2ED 00056FB0 GetProcessInformation
+        751  2EE 0000DA70 GetProcessIoCounters
+        752  2EF          GetProcessMitigationPolicy (forwarded to api-ms-win-core-processthreads-l1-1-1.GetProcessMitigationPolicy)
+        753  2F0 0005B570 GetProcessPreferredUILanguages
+        754  2F1 0005B590 GetProcessPriorityBoost
+        755  2F2 0005B5B0 GetProcessShutdownParameters
+        756  2F3 00038480 GetProcessTimes
+        757  2F4 00050460 GetProcessVersion
+        758  2F5 00056FF0 GetProcessWorkingSetSize
+        759  2F6 00047D50 GetProcessWorkingSetSizeEx
+        760  2F7 00058250 GetProcessesInVirtualizationContext
+        761  2F8          GetProcessorSystemCycleTime (forwarded to api-ms-win-core-sysinfo-l1-2-2.GetProcessorSystemCycleTime)
+        762  2F9 00043710 GetProductInfo
+        763  2FA 00046470 GetProfileIntA
+        764  2FB 00044A10 GetProfileIntW
+        765  2FC 0006D640 GetProfileSectionA
+        766  2FD 00046460 GetProfileSectionW
+        767  2FE 0003FE70 GetProfileStringA
+        768  2FF 0006D650 GetProfileStringW
+        769  300 0002E480 GetQueuedCompletionStatus
+        770  301 00039FB0 GetQueuedCompletionStatusEx
+        771  302 0000B930 GetShortPathNameA
+        772  303 0000B270 GetShortPathNameW
+        773  304          GetStagedPackagePathByFullName (forwarded to kernelbase.GetStagedPackagePathByFullName)
+        774  305 0003E430 GetStartupInfoA
+        775  306 0003E3C0 GetStartupInfoW
+        776  307          GetStateFolder (forwarded to kernelbase.GetStateFolder)
+        777  308 0003FA30 GetStdHandle
+        778  309 0005B5D0 GetStringScripts
+        779  30A 00045AD0 GetStringTypeA
+        780  30B 00045AD0 GetStringTypeExA
+        781  30C 00035DF0 GetStringTypeExW
+        782  30D 00038010 GetStringTypeW
+        783  30E          GetSystemAppDataKey (forwarded to kernelbase.GetSystemAppDataKey)
+        784  30F          GetSystemCpuSetInformation (forwarded to api-ms-win-core-processthreads-l1-1-3.GetSystemCpuSetInformation)
+        785  310 0005A6B0 GetSystemDEPPolicy
+        786  311 00040110 GetSystemDefaultLCID
+        787  312 0003FA10 GetSystemDefaultLangID
+        788  313 0003ECF0 GetSystemDefaultLocaleName
+        789  314 00044F40 GetSystemDefaultUILanguage
+        790  315 000438D0 GetSystemDirectoryA
+        791  316 0003F690 GetSystemDirectoryW
+        792  317 0005B5F0 GetSystemFileCacheSize
+        793  318 00044910 GetSystemFirmwareTable
+        794  319 0003D840 GetSystemInfo
+        795  31A 0000CC90 GetSystemPowerStatus
+        796  31B 00071020 GetSystemPowerStatus2
+        797  31C 00054E50 GetSystemPreferredUILanguages
+        798  31D 0005A6F0 GetSystemRegistryQuota
+        799  31E 00037750 GetSystemTime
+        800  31F 00044EE0 GetSystemTimeAdjustment
+        801  320 00030E70 GetSystemTimeAsFileTime
+        802  321 00057820 GetSystemTimePreciseAsFileTime
+        803  322 0003C920 GetSystemTimes
+        804  323 00046B90 GetSystemWindowsDirectoryA
+        805  324 00044A60 GetSystemWindowsDirectoryW
+        806  325 00057990 GetSystemWow64DirectoryA
+        807  326 000579A0 GetSystemWow64DirectoryW
+        808  327 00071BD0 GetTapeParameters
+        809  328 00061430 GetTapePosition
+        810  329 000614C0 GetTapeStatus
+        811  32A 00057590 GetTempFileNameA
+        812  32B 000575A0 GetTempFileNameW
+        813  32C 000575B0 GetTempPath2A
+        814  32D 000575C0 GetTempPath2W
+        815  32E 000575D0 GetTempPathA
+        816  32F 000575E0 GetTempPathW
+        817  330 0003C8A0 GetThreadContext
+        818  331          GetThreadDescription (forwarded to api-ms-win-core-processthreads-l1-1-3.GetThreadDescription)
+        819  332 0005B610 GetThreadEnabledXStateFeatures
+        820  333 00045220 GetThreadErrorMode
+        821  334 00044F60 GetThreadGroupAffinity
+        822  335 000423E0 GetThreadIOPendingFlag
+        823  336 00039E70 GetThreadId
+        824  337 0002FF80 GetThreadIdealProcessorEx
+        825  338 00056FC0 GetThreadInformation
+        826  339 00037C60 GetThreadLocale
+        827  33A 00044830 GetThreadPreferredUILanguages
+        828  33B 00037770 GetThreadPriority
+        829  33C 0003F990 GetThreadPriorityBoost
+        830  33D          GetThreadSelectedCpuSetMasks (forwarded to api-ms-win-core-processthreads-l1-1-6.GetThreadSelectedCpuSetMasks)
+        831  33E          GetThreadSelectedCpuSets (forwarded to api-ms-win-core-processthreads-l1-1-3.GetThreadSelectedCpuSets)
+        832  33F 00071C30 GetThreadSelectorEntry
+        833  340 00033F80 GetThreadTimes
+        834  341 00047AF0 GetThreadUILanguage
+        835  342 00018600 GetTickCount
+        836  343 00012B00 GetTickCount64
+        837  344 0005B630 GetTimeFormatA
+        838  345 00039450 GetTimeFormatAWorker
+        839  346 00044810 GetTimeFormatEx
+        840  347 00043440 GetTimeFormatW
+        841  348 00015990 GetTimeFormatWWorker
+        842  349 00041AE0 GetTimeZoneInformation
+        843  34A 0005B650 GetTimeZoneInformationForYear
+        844  34B 0005B670 GetUILanguageInfo
+        845  34C 000603F0 GetUmsCompletionListEvent
+        846  34D 000603F0 GetUmsSystemThreadInformation
+        847  34E 00013EA0 GetUserDefaultGeoName
+        848  34F 00039BB0 GetUserDefaultLCID
+        849  350 00043400 GetUserDefaultLangID
+        850  351 0003FA70 GetUserDefaultLocaleName
+        851  352 00043AD0 GetUserDefaultUILanguage
+        852  353 00013A70 GetUserGeoID
+        853  354 00045300 GetUserPreferredUILanguages
+        854  355 0005FB10 GetVDMCurrentDirectories
+        855  356 00041A60 GetVersion
+        856  357 00042460 GetVersionExA
+        857  358 0003F9B0 GetVersionExW
+        858  359 000575F0 GetVolumeInformationA
+        859  35A 00057600 GetVolumeInformationByHandleW
+        860  35B 00057610 GetVolumeInformationW
+        861  35C 0006FC30 GetVolumeNameForVolumeMountPointA
+        862  35D 00056FA0 GetVolumeNameForVolumeMountPointW
+        863  35E 0000ADF0 GetVolumePathNameA
+        864  35F 00057620 GetVolumePathNameW
+        865  360 0000C4A0 GetVolumePathNamesForVolumeNameA
+        866  361 00057630 GetVolumePathNamesForVolumeNameW
+        867  362 00044AE0 GetWindowsDirectoryA
+        868  363 000423C0 GetWindowsDirectoryW
+        869  364 0003E7B0 GetWriteWatch
+        870  365 0005B690 GetXStateFeaturesMask
+        871  366 00042420 GlobalAddAtomA
+        872  367 00069EC0 GlobalAddAtomExA
+        873  368 0003C900 GlobalAddAtomExW
+        874  369 0003C710 GlobalAddAtomW
+        875  36A 00035320 GlobalAlloc
+        876  36B 00059330 GlobalCompact
+        877  36C 00036EE0 GlobalDeleteAtom
+        878  36D 00043460 GlobalFindAtomA
+        879  36E 00037CA0 GlobalFindAtomW
+        880  36F 00059350 GlobalFix
+        881  370 00046400 GlobalFlags
+        882  371 00023410 GlobalFree
+        883  372 00069EE0 GlobalGetAtomNameA
+        884  373 0000D390 GlobalGetAtomNameW
+        885  374 0003D630 GlobalHandle
+        886  375 0003C9C0 GlobalLock
+        887  376 000353F0 GlobalMemoryStatus
+        888  377 0003B160 GlobalMemoryStatusEx
+        889  378 00044BD0 GlobalReAlloc
+        890  379 00042B20 GlobalSize
+        891  37A 0003D930 GlobalUnWire
+        892  37B 00059380 GlobalUnfix
+        893  37C 0003D930 GlobalUnlock
+        894  37D 0003C9C0 GlobalWire
+        895  37E 00043B30 Heap32First
+        896  37F 0006F670 Heap32ListFirst
+        897  380 000430A0 Heap32ListNext
+        898  381 0003B320 Heap32Next
+        899  382          HeapAlloc (forwarded to NTDLL.RtlAllocateHeap)
+        900  383 0004FBE0 HeapCompact
+        901  384 000423A0 HeapCreate
+        902  385 000431A0 HeapDestroy
+        903  386 00023E50 HeapFree
+        904  387 00046B50 HeapLock
+        905  388 00047AD0 HeapQueryInformation
+        906  389          HeapReAlloc (forwarded to NTDLL.RtlReAllocateHeap)
+        907  38A 00043A30 HeapSetInformation
+        908  38B          HeapSize (forwarded to NTDLL.RtlSizeHeap)
+        909  38C 0005B6B0 HeapSummary
+        910  38D 00050E80 HeapUnlock
+        911  38E 000417C0 HeapValidate
+        912  38F 00038030 HeapWalk
+        913  390 00045C10 IdnToAscii
+        914  391 0005B6D0 IdnToNameprepUnicode
+        915  392 0005B6F0 IdnToUnicode
+        916  393 000569B0 InitAtomTable
+        917  394          InitOnceBeginInitialize (forwarded to api-ms-win-core-synch-l1-2-0.InitOnceBeginInitialize)
+        918  395          InitOnceComplete (forwarded to api-ms-win-core-synch-l1-2-0.InitOnceComplete)
+        919  396          InitOnceExecuteOnce (forwarded to api-ms-win-core-synch-l1-2-0.InitOnceExecuteOnce)
+        920  397          InitOnceInitialize (forwarded to NTDLL.RtlRunOnceInitialize)
+        921  398          InitializeConditionVariable (forwarded to NTDLL.RtlInitializeConditionVariable)
+        922  399 00047640 InitializeContext
+        923  39A 00053560 InitializeContext2
+        924  39B          InitializeCriticalSection (forwarded to NTDLL.RtlInitializeCriticalSection)
+        925  39C 00057110 InitializeCriticalSectionAndSpinCount
+        926  39D 00057120 InitializeCriticalSectionEx
+        927  39E          InitializeEnclave (forwarded to api-ms-win-core-enclave-l1-1-0.InitializeEnclave)
+        928  39F          InitializeProcThreadAttributeList (forwarded to api-ms-win-core-processthreads-l1-1-0.InitializeProcThreadAttributeList)
+        929  3A0          InitializeSListHead (forwarded to NTDLL.RtlInitializeSListHead)
+        930  3A1          InitializeSRWLock (forwarded to NTDLL.RtlInitializeSRWLock)
+        931  3A2 0005B710 InitializeSynchronizationBarrier
+        932  3A3          InstallELAMCertificateInfo (forwarded to api-ms-win-core-sysinfo-l1-2-1.InstallELAMCertificateInfo)
+        933  3A4          InterlockedFlushSList (forwarded to NTDLL.RtlInterlockedFlushSList)
+        934  3A5          InterlockedPopEntrySList (forwarded to NTDLL.RtlInterlockedPopEntrySList)
+        935  3A6          InterlockedPushEntrySList (forwarded to NTDLL.RtlInterlockedPushEntrySList)
+        936  3A7          InterlockedPushListSList (forwarded to NTDLL.RtlInterlockedPushListSList)
+        937  3A8          InterlockedPushListSListEx (forwarded to NTDLL.RtlInterlockedPushListSListEx)
+        938  3A9 00074600 InvalidateConsoleDIBits
+        939  3AA 00040A30 IsBadCodePtr
+        940  3AB 0005A780 IsBadHugeReadPtr
+        941  3AC 0005A790 IsBadHugeWritePtr
+        942  3AD 00012A70 IsBadReadPtr
+        943  3AE 0002FFA0 IsBadStringPtrA
+        944  3AF 00036E40 IsBadStringPtrW
+        945  3B0 00037F60 IsBadWritePtr
+        946  3B1 000649B0 IsCalendarLeapDay
+        947  3B2 00064B40 IsCalendarLeapMonth
+        948  3B3 00064C60 IsCalendarLeapYear
+        949  3B4 0003C770 IsDBCSLeadByte
+        950  3B5 0003F6A0 IsDBCSLeadByteEx
+        951  3B6 0003D8A0 IsDebuggerPresent
+        952  3B7          IsEnclaveTypeSupported (forwarded to api-ms-win-core-enclave-l1-1-0.IsEnclaveTypeSupported)
+        953  3B8          IsIoRingOpSupported (forwarded to api-ms-win-core-ioring-l1-1-0.IsIoRingOpSupported)
+        954  3B9 0004E380 IsNLSDefinedString
+        955  3BA 00058550 IsNativeVhdBoot
+        956  3BB 000448F0 IsNormalizedString
+        957  3BC          IsProcessCritical (forwarded to api-ms-win-core-processthreads-l1-1-2.IsProcessCritical)
+        958  3BD 0003F9D0 IsProcessInJob
+        959  3BE 0003D8D0 IsProcessorFeaturePresent
+        960  3BF 00044CD0 IsSystemResumeAutomatic
+        961  3C0 000314B0 IsThreadAFiber
+        962  3C1          IsThreadpoolTimerSet (forwarded to NTDLL.TpIsTimerSet)
+        963  3C2          IsUserCetAvailableInEnvironment (forwarded to api-ms-win-core-sysinfo-l1-2-6.IsUserCetAvailableInEnvironment)
+        964  3C3 00015500 IsValidCalDateTime
+        965  3C4 00035300 IsValidCodePage
+        966  3C5 0005B730 IsValidLanguageGroup
+        967  3C6 00043AF0 IsValidLocale
+        968  3C7 0005B750 IsValidLocaleName
+        969  3C8 0005B770 IsValidNLSVersion
+        970  3C9          IsWow64GuestMachineSupported (forwarded to api-ms-win-core-wow64-l1-1-2.IsWow64GuestMachineSupported)
+        971  3CA 00038440 IsWow64Process
+        972  3CB          IsWow64Process2 (forwarded to api-ms-win-core-wow64-l1-1-1.IsWow64Process2)
+        973  3CC 00046420 K32EmptyWorkingSet
+        974  3CD 0005B790 K32EnumDeviceDrivers
+        975  3CE 0005B7B0 K32EnumPageFilesA
+        976  3CF 0005B7D0 K32EnumPageFilesW
+        977  3D0 000434A0 K32EnumProcessModules
+        978  3D1 00044850 K32EnumProcessModulesEx
+        979  3D2 00043E60 K32EnumProcesses
+        980  3D3 00051F00 K32GetDeviceDriverBaseNameA
+        981  3D4 00046EF0 K32GetDeviceDriverBaseNameW
+        982  3D5 000537D0 K32GetDeviceDriverFileNameA
+        983  3D6 000564D0 K32GetDeviceDriverFileNameW
+        984  3D7 0005B7F0 K32GetMappedFileNameA
+        985  3D8 0003F6E0 K32GetMappedFileNameW
+        986  3D9 00044F20 K32GetModuleBaseNameA
+        987  3DA 00043970 K32GetModuleBaseNameW
+        988  3DB 000431C0 K32GetModuleFileNameExA
+        989  3DC 0003F550 K32GetModuleFileNameExW
+        990  3DD 00042CD0 K32GetModuleInformation
+        991  3DE 000452E0 K32GetPerformanceInfo
+        992  3DF 000436F0 K32GetProcessImageFileNameA
+        993  3E0 0003FC10 K32GetProcessImageFileNameW
+        994  3E1 00039F70 K32GetProcessMemoryInfo
+        995  3E2 0005B830 K32GetWsChanges
+        996  3E3 0005B810 K32GetWsChangesEx
+        997  3E4 0005B850 K32InitializeProcessForWsWatch
+        998  3E5 00041E30 K32QueryWorkingSet
+        999  3E6 00042AC0 K32QueryWorkingSetEx
+       1000  3E7 0003B300 LCIDToLocaleName
+       1001  3E8 000449F0 LCMapStringA
+       1002  3E9 000226B0 LCMapStringEx
+       1003  3EA 00032590 LCMapStringW
+       1004  3EB 000568F0 LZClose
+       1005  3EC 0005C790 LZCloseFile
+       1006  3ED 00058680 LZCopy
+       1007  3EE 0005C870 LZCreateFileW
+       1008  3EF 00058790 LZDone
+       1009  3F0 0005C9C0 LZInit
+       1010  3F1 0005CBB0 LZOpenFileA
+       1011  3F2 0005CCA0 LZOpenFileW
+       1012  3F3 0004E960 LZRead
+       1013  3F4 0005CD60 LZSeek
+       1014  3F5 000587A0 LZStart
+       1015  3F6          LeaveCriticalSection (forwarded to NTDLL.RtlLeaveCriticalSection)
+       1016  3F7          LeaveCriticalSectionWhenCallbackReturns (forwarded to NTDLL.TpCallbackLeaveCriticalSectionOnCompletion)
+       1017  3F8 00033FD0 LoadAppInitDlls
+       1018  3F9          LoadEnclaveData (forwarded to api-ms-win-core-enclave-l1-1-0.LoadEnclaveData)
+       1019  3FA 00042C80 LoadLibraryA
+       1020  3FB 0003FA90 LoadLibraryExA
+       1021  3FC 0003C7B0 LoadLibraryExW
+       1022  3FD 0003F6C0 LoadLibraryW
+       1023  3FE 000401C0 LoadModule
+       1024  3FF 00057800 LoadPackagedLibrary
+       1025  400 0003D650 LoadResource
+       1026  401 0005B870 LoadStringBaseExW
+       1027  402 000593E0 LoadStringBaseW
+       1028  403 00037C40 LocalAlloc
+       1029  404 00059330 LocalCompact
+       1030  405 00057640 LocalFileTimeToFileTime
+       1031  406          LocalFileTimeToLocalSystemTime (forwarded to api-ms-win-core-timezone-l1-1-1.LocalFileTimeToLocalSystemTime)
+       1032  407 0005B890 LocalFlags
+       1033  408 00033F60 LocalFree
+       1034  409 0003F8D0 LocalHandle
+       1035  40A 0005B8B0 LocalLock
+       1036  40B 00044A40 LocalReAlloc
+       1037  40C 00059330 LocalShrink
+       1038  40D 00051F20 LocalSize
+       1039  40E          LocalSystemTimeToLocalFileTime (forwarded to api-ms-win-core-timezone-l1-1-1.LocalSystemTimeToLocalFileTime)
+       1040  40F 0005B8D0 LocalUnlock
+       1041  410 00038950 LocaleNameToLCID
+       1042  411 00044AC0 LocateXStateFeature
+       1043  412 00057650 LockFile
+       1044  413 00057660 LockFileEx
+       1045  414 0003F8B0 LockResource
+       1046  415          LogUnexpectedCodepath (forwarded to NTDLL.RtlLogUnexpectedCodepath)
+       1047  416 0005B8F0 MapUserPhysicalPages
+       1048  417 00062420 MapUserPhysicalPagesScatter
+       1049  418 000384C0 MapViewOfFile
+       1050  419 00040160 MapViewOfFileEx
+       1051  41A 0005B910 MapViewOfFileExNuma
+       1052  41B          MapViewOfFileFromApp (forwarded to api-ms-win-core-memory-l1-1-1.MapViewOfFileFromApp)
+       1053  41C 000328D0 Module32First
+       1054  41D 00032A30 Module32FirstW
+       1055  41E 00023860 Module32Next
+       1056  41F 000239B0 Module32NextW
+       1057  420 0006EEB0 MoveFileA
+       1058  421 0000ACF0 MoveFileExA
+       1059  422 000436D0 MoveFileExW
+       1060  423 0006EEE0 MoveFileTransactedA
+       1061  424 0006EFB0 MoveFileTransactedW
+       1062  425 0003E3E0 MoveFileW
+       1063  426 00052910 MoveFileWithProgressA
+       1064  427 0005B930 MoveFileWithProgressW
+       1065  428 000577D0 MulDiv
+       1066  429 00031490 MultiByteToWideChar
+       1067  42A 0005B950 NeedCurrentDirectoryForExePathA
+       1068  42B 0005B970 NeedCurrentDirectoryForExePathW
+       1069  42C 00057A40 NlsCheckPolicy
+       1070  42D 00057A50 NlsGetCacheUpdateCount
+       1071  42E 00057A60 NlsUpdateLocale
+       1072  42F 00057A70 NlsUpdateSystemLocale
+       1073  430 0003E880 NormalizeString
+       1074  431 0005B990 NotifyMountMgr
+       1075  432 00035E10 NotifyUILanguageChange
+       1076  433 0005A7A0 NtVdm64CreateProcessInternalW
+       1077  434 00032BD0 OOBEComplete
+       1078  435          OfferVirtualMemory (forwarded to api-ms-win-core-memory-l1-1-2.OfferVirtualMemory)
+       1079  436 000735C0 OpenConsoleW
+       1080  437 0005B9B0 OpenConsoleWStub
+       1081  438 00057130 OpenEventA
+       1082  439 00057140 OpenEventW
+       1083  43A 000410F0 OpenFile
+       1084  43B 00042B40 OpenFileById
+       1085  43C 0000C950 OpenFileMappingA
+       1086  43D 0003FBF0 OpenFileMappingW
+       1087  43E 0006B8F0 OpenJobObjectA
+       1088  43F 00045530 OpenJobObjectW
+       1089  440 0000CBC0 OpenMutexA
+       1090  441 00057150 OpenMutexW
+       1091  442          OpenPackageInfoByFullName (forwarded to kernelbase.OpenPackageInfoByFullName)
+       1092  443 0006DF50 OpenPrivateNamespaceA
+       1093  444 00042400 OpenPrivateNamespaceW
+       1094  445 00033120 OpenProcess
+       1095  446          OpenProcessToken (forwarded to api-ms-win-core-processthreads-l1-1-0.OpenProcessToken)
+       1096  447 000587A0 OpenProfileUserMapping
+       1097  448 0000C870 OpenSemaphoreA
+       1098  449 00057160 OpenSemaphoreW
+       1099  44A          OpenState (forwarded to kernelbase.OpenState)
+       1100  44B          OpenStateExplicit (forwarded to kernelbase.OpenStateExplicit)
+       1101  44C 00037C20 OpenThread
+       1102  44D          OpenThreadToken (forwarded to api-ms-win-core-processthreads-l1-1-0.OpenThreadToken)
+       1103  44E 00056870 OpenWaitableTimerA
+       1104  44F 00057170 OpenWaitableTimerW
+       1105  450 00041BC0 OutputDebugStringA
+       1106  451 0003FC50 OutputDebugStringW
+       1107  452          PackageFamilyNameFromFullName (forwarded to kernelbase.PackageFamilyNameFromFullName)
+       1108  453          PackageFamilyNameFromId (forwarded to kernelbase.PackageFamilyNameFromId)
+       1109  454          PackageFullNameFromId (forwarded to kernelbase.PackageFullNameFromId)
+       1110  455          PackageIdFromFullName (forwarded to kernelbase.PackageIdFromFullName)
+       1111  456          PackageNameAndPublisherIdFromFamilyName (forwarded to kernelbase.PackageNameAndPublisherIdFromFamilyName)
+       1112  457          ParseApplicationUserModelId (forwarded to kernelbase.ParseApplicationUserModelId)
+       1113  458 00057B20 PeekConsoleInputA
+       1114  459 00057B30 PeekConsoleInputW
+       1115  45A 00037D90 PeekNamedPipe
+       1116  45B          PopIoRingCompletion (forwarded to api-ms-win-core-ioring-l1-1-0.PopIoRingCompletion)
+       1117  45C 000331A0 PostQueuedCompletionStatus
+       1118  45D 0003F5F0 PowerClearRequest
+       1119  45E 00038C90 PowerCreateRequest
+       1120  45F 0003F010 PowerSetRequest
+       1121  460          PrefetchVirtualMemory (forwarded to api-ms-win-core-memory-l1-1-1.PrefetchVirtualMemory)
+       1122  461 000614F0 PrepareTape
+       1123  462 000447F0 PrivCopyFileExW
+       1124  463 0006F080 PrivMoveFileIdentityW
+       1125  464 000310A0 Process32First
+       1126  465 000311C0 Process32FirstW
+       1127  466 000181E0 Process32Next
+       1128  467 00018300 Process32NextW
+       1129  468 000353B0 ProcessIdToSessionId
+       1130  469 0005B9C0 PssCaptureSnapshot
+       1131  46A 0005B9E0 PssDuplicateSnapshot
+       1132  46B 0005BA00 PssFreeSnapshot
+       1133  46C 0005BA20 PssQuerySnapshot
+       1134  46D 0005BA40 PssWalkMarkerCreate
+       1135  46E 0005BA60 PssWalkMarkerFree
+       1136  46F 0005BA80 PssWalkMarkerGetPosition
+       1137  470 0005BAA0 PssWalkMarkerRewind
+       1138  471 0005BAC0 PssWalkMarkerSeek
+       1139  472 0005BAA0 PssWalkMarkerSeekToBeginning
+       1140  473 0005BAC0 PssWalkMarkerSetPosition
+       1141  474 0005BA80 PssWalkMarkerTell
+       1142  475 00045900 PssWalkSnapshot
+       1143  476 00036EC0 PulseEvent
+       1144  477 00057900 PurgeComm
+       1145  478 0005BAE0 QueryActCtxSettingsW
+       1146  479 0000DF10 QueryActCtxSettingsWWorker
+       1147  47A 000447D0 QueryActCtxW
+       1148  47B 00038970 QueryActCtxWWorker
+       1149  47C          QueryDepthSList (forwarded to NTDLL.RtlQueryDepthSList)
+       1150  47D 0000C660 QueryDosDeviceA
+       1151  47E 00057670 QueryDosDeviceW
+       1152  47F 00042CF0 QueryFullProcessImageNameA
+       1153  480 0003C9A0 QueryFullProcessImageNameW
+       1154  481 000563B0 QueryIdleProcessorCycleTime
+       1155  482 0005BB00 QueryIdleProcessorCycleTimeEx
+       1156  483 0000E0F0 QueryInformationJobObject
+       1157  484 0006B970 QueryIoRateControlInformationJobObject
+       1158  485          QueryIoRingCapabilities (forwarded to api-ms-win-core-ioring-l1-1-0.QueryIoRingCapabilities)
+       1159  486 00032BB0 QueryMemoryResourceNotification
+       1160  487 00023480 QueryPerformanceCounter
+       1161  488 000326B0 QueryPerformanceFrequency
+       1162  489 0005BB20 QueryProcessAffinityUpdateMode
+       1163  48A 00042F90 QueryProcessCycleTime
+       1164  48B          QueryProtectedPolicy (forwarded to api-ms-win-core-processthreads-l1-1-2.QueryProtectedPolicy)
+       1165  48C 00037C80 QueryThreadCycleTime
+       1166  48D 000625A0 QueryThreadProfiling
+       1167  48E 0005BB40 QueryThreadpoolStackInformation
+       1168  48F 000603F0 QueryUmsThreadInformation
+       1169  490 00032620 QueryUnbiasedInterruptTime
+       1170  491 0003B2E0 QueueUserAPC
+       1171  492          QueueUserAPC2 (forwarded to api-ms-win-core-processthreads-l1-1-5.QueueUserAPC2)
+       1172  493 00040180 QueueUserWorkItem
+       1173  494 000792D0 QuirkGetData2Worker
+       1174  495 000793A0 QuirkGetDataWorker
+       1175  496 00079450 QuirkIsEnabled2Worker
+       1176  497 0001AF80 QuirkIsEnabled3Worker
+       1177  498 00042CA0 QuirkIsEnabledForPackage2Worker
+       1178  499 0001AE90 QuirkIsEnabledForPackage3Worker
+       1179  49A 0001AEE0 QuirkIsEnabledForPackage4Worker
+       1180  49B 0001ADE0 QuirkIsEnabledForPackageWorker
+       1181  49C 000234A0 QuirkIsEnabledForProcessWorker
+       1182  49D 0001B6F0 QuirkIsEnabledWorker
+       1183  49E 0003B2C0 RaiseException
+       1184  49F          RaiseFailFastException (forwarded to kernelbase.RaiseFailFastException)
+       1185  4A0 0005A9B0 RaiseInvalid16BitExeError
+       1186  4A1 00044930 ReOpenFile
+       1187  4A2 00057B40 ReadConsoleA
+       1188  4A3 00057B50 ReadConsoleInputA
+       1189  4A4          ReadConsoleInputExA (forwarded to kernelbase.ReadConsoleInputExA)
+       1190  4A5          ReadConsoleInputExW (forwarded to kernelbase.ReadConsoleInputExW)
+       1191  4A6 00057B60 ReadConsoleInputW
+       1192  4A7 00057CC0 ReadConsoleOutputA
+       1193  4A8 00057CD0 ReadConsoleOutputAttribute
+       1194  4A9 00057CE0 ReadConsoleOutputCharacterA
+       1195  4AA 00057CF0 ReadConsoleOutputCharacterW
+       1196  4AB 00057D00 ReadConsoleOutputW
+       1197  4AC 00057B70 ReadConsoleW
+       1198  4AD 00045610 ReadDirectoryChangesExW
+       1199  4AE 0003FC70 ReadDirectoryChangesW
+       1200  4AF 00057680 ReadFile
+       1201  4B0 00057690 ReadFileEx
+       1202  4B1 000576A0 ReadFileScatter
+       1203  4B2 0003B9E0 ReadProcessMemory
+       1204  4B3 000625E0 ReadThreadProfilingData
+       1205  4B4          ReclaimVirtualMemory (forwarded to api-ms-win-core-memory-l1-1-2.ReclaimVirtualMemory)
+       1206  4B5 00044C50 RegCloseKey
+       1207  4B6 0005BB80 RegCopyTreeW
+       1208  4B7 0005BBA0 RegCreateKeyExA
+       1209  4B8 00046BA0 RegCreateKeyExW
+       1210  4B9 0005BBC0 RegDeleteKeyExA
+       1211  4BA 0005BBE0 RegDeleteKeyExW
+       1212  4BB 0005BC00 RegDeleteTreeA
+       1213  4BC 0005BC20 RegDeleteTreeW
+       1214  4BD 0005BC40 RegDeleteValueA
+       1215  4BE 0005BC60 RegDeleteValueW
+       1216  4BF 00056A50 RegDisablePredefinedCacheEx
+       1217  4C0 00043920 RegEnumKeyExA
+       1218  4C1 00044FA0 RegEnumKeyExW
+       1219  4C2 0005BC80 RegEnumValueA
+       1220  4C3 0005BCD0 RegEnumValueW
+       1221  4C4 0005BD20 RegFlushKey
+       1222  4C5 0005BD40 RegGetKeySecurity
+       1223  4C6 0005BD60 RegGetValueA
+       1224  4C7 00044DC0 RegGetValueW
+       1225  4C8 0005BD80 RegLoadKeyA
+       1226  4C9 0005BDA0 RegLoadKeyW
+       1227  4CA 0005BDC0 RegLoadMUIStringA
+       1228  4CB 00052DA0 RegLoadMUIStringW
+       1229  4CC 00050530 RegNotifyChangeKeyValue
+       1230  4CD 00045080 RegOpenCurrentUser
+       1231  4CE 00046B70 RegOpenKeyExA
+       1232  4CF 00045030 RegOpenKeyExW
+       1233  4D0 0004E2B0 RegOpenUserClassesRoot
+       1234  4D1 0005BDE0 RegQueryInfoKeyA
+       1235  4D2 00047A40 RegQueryInfoKeyW
+       1236  4D3 00046B10 RegQueryValueExA
+       1237  4D4 000450C0 RegQueryValueExW
+       1238  4D5 0005BE60 RegRestoreKeyA
+       1239  4D6 0005BE80 RegRestoreKeyW
+       1240  4D7 0005BEA0 RegSaveKeyExA
+       1241  4D8 0005BEC0 RegSaveKeyExW
+       1242  4D9 0005BEE0 RegSetKeySecurity
+       1243  4DA 0005BF00 RegSetValueExA
+       1244  4DB 00050550 RegSetValueExW
+       1245  4DC 0005BF20 RegUnLoadKeyA
+       1246  4DD 0005BF40 RegUnLoadKeyW
+       1247  4DE 00044E40 RegisterApplicationRecoveryCallback
+       1248  4DF 0004E240 RegisterApplicationRestart
+       1249  4E0 0005BF60 RegisterBadMemoryNotification
+       1250  4E1 00073F20 RegisterConsoleIME
+       1251  4E2 00073F50 RegisterConsoleOS2
+       1252  4E3 00073750 RegisterConsoleVDM
+       1253  4E4 0003D8C0 RegisterWaitForInputIdle
+       1254  4E5 000283E0 RegisterWaitForSingleObject
+       1255  4E6 000564F0 RegisterWaitForSingleObjectEx
+       1256  4E7 00055270 RegisterWaitUntilOOBECompleted
+       1257  4E8 000593B0 RegisterWowBaseHandlers
+       1258  4E9 000600B0 RegisterWowExec
+       1259  4EA 00044E20 ReleaseActCtx
+       1260  4EB 0003B9C0 ReleaseActCtxWorker
+       1261  4EC 00057180 ReleaseMutex
+       1262  4ED          ReleaseMutexWhenCallbackReturns (forwarded to NTDLL.TpCallbackReleaseMutexOnCompletion)
+       1263  4EE 00058270 ReleasePackageVirtualizationContext
+       1264  4EF 00057B80 ReleasePseudoConsole
+       1265  4F0          ReleaseSRWLockExclusive (forwarded to NTDLL.RtlReleaseSRWLockExclusive)
+       1266  4F1          ReleaseSRWLockShared (forwarded to NTDLL.RtlReleaseSRWLockShared)
+       1267  4F2 00057190 ReleaseSemaphore
+       1268  4F3          ReleaseSemaphoreWhenCallbackReturns (forwarded to NTDLL.TpCallbackReleaseSemaphoreOnCompletion)
+       1269  4F4 000576B0 RemoveDirectory2A
+       1270  4F5 000576C0 RemoveDirectory2W
+       1271  4F6 000576D0 RemoveDirectoryA
+       1272  4F7 00058A80 RemoveDirectoryTransactedA
+       1273  4F8 0006E660 RemoveDirectoryTransactedW
+       1274  4F9 000576E0 RemoveDirectoryW
+       1275  4FA          RemoveDllDirectory (forwarded to api-ms-win-core-libraryloader-l1-1-0.RemoveDllDirectory)
+       1276  4FB 0006B0B0 RemoveLocalAlternateComputerNameA
+       1277  4FC 0006B110 RemoveLocalAlternateComputerNameW
+       1278  4FD 000593C0 RemoveSecureMemoryCacheCallback
+       1279  4FE          RemoveVectoredContinueHandler (forwarded to NTDLL.RtlRemoveVectoredContinueHandler)
+       1280  4FF          RemoveVectoredExceptionHandler (forwarded to NTDLL.RtlRemoveVectoredExceptionHandler)
+       1281  500 00042AE0 ReplaceFile
+       1282  501 0006E3B0 ReplaceFileA
+       1283  502 00042AE0 ReplaceFileW
+       1284  503 0005AB10 ReplacePartitionUnit
+       1285  504 00044BF0 RequestDeviceWakeup
+       1286  505 00044BF0 RequestWakeupLatency
+       1287  506 000571A0 ResetEvent
+       1288  507 00041B00 ResetWriteWatch
+       1289  508 00057B90 ResizePseudoConsole
+       1290  509          ResolveDelayLoadedAPI (forwarded to NTDLL.LdrResolveDelayLoadedAPI)
+       1291  50A          ResolveDelayLoadsFromDll (forwarded to NTDLL.LdrResolveDelayLoadsFromDll)
+       1292  50B 00044BB0 ResolveLocaleName
+       1293  50C          RestoreLastError (forwarded to NTDLL.RtlRestoreLastWin32Error)
+       1294  50D 0003C6F0 ResumeThread
+       1295  50E 00045630 RtlAddFunctionTable
+       1296  50F 00056DD0 RtlCaptureContext
+       1297  510          RtlCaptureStackBackTrace (forwarded to NTDLL.RtlCaptureStackBackTrace)
+       1298  511 000410D0 RtlCompareMemory
+       1299  512 0005BF80 RtlCopyMemory
+       1300  513 00047D30 RtlDeleteFunctionTable
+       1301  514 00043EB0 RtlFillMemory
+       1302  515 0004FBC0 RtlInstallFunctionTableCallback
+       1303  516          RtlIsEcCode (forwarded to NTDLL.RtlIsEcCode)
+       1304  517 0003C810 RtlLookupFunctionEntry
+       1305  518 00056E00 RtlMoveMemory
+       1306  519 00037D30 RtlPcToFileHeader
+       1307  51A 0005BF90 RtlRaiseException
+       1308  51B 00050190 RtlRestoreContext
+       1309  51C 00040DE0 RtlUnwind
+       1310  51D 0003F9F0 RtlUnwindEx
+       1311  51E 00028190 RtlVirtualUnwind
+       1312  51F 0005BFB0 RtlVirtualUnwind2
+       1313  520          RtlZeroMemory (forwarded to NTDLL.RtlZeroMemory)
+       1314  521 00057D10 ScrollConsoleScreenBufferA
+       1315  522 00057D20 ScrollConsoleScreenBufferW
+       1316  523 0005C040 SearchPathA
+       1317  524 00044E00 SearchPathW
+       1318  525 0004E360 SetCachedSigningLevel
+       1319  526 000653E0 SetCalendarInfoA
+       1320  527 0005C060 SetCalendarInfoW
+       1321  528 00062250 SetComPlusPackageInstallStatus
+       1322  529 00057910 SetCommBreak
+       1323  52A 00057920 SetCommConfig
+       1324  52B 00057930 SetCommMask
+       1325  52C 00057940 SetCommState
+       1326  52D 00057950 SetCommTimeouts
+       1327  52E 0005C080 SetComputerNameA
+       1328  52F 0005C0A0 SetComputerNameEx2W
+       1329  530 0005C0C0 SetComputerNameExA
+       1330  531 0005C0E0 SetComputerNameExW
+       1331  532 0005C100 SetComputerNameW
+       1332  533 00057D30 SetConsoleActiveScreenBuffer
+       1333  534 00057D40 SetConsoleCP
+       1334  535 00057BA0 SetConsoleCtrlHandler
+       1335  536 00073830 SetConsoleCursor
+       1336  537 00057D50 SetConsoleCursorInfo
+       1337  538 00073FD0 SetConsoleCursorMode
+       1338  539 00057D60 SetConsoleCursorPosition
+       1339  53A 00058000 SetConsoleDisplayMode
+       1340  53B 00074500 SetConsoleFont
+       1341  53C 000738C0 SetConsoleHardwareState
+       1342  53D 00058010 SetConsoleHistoryInfo
+       1343  53E 00074580 SetConsoleIcon
+       1344  53F          SetConsoleInputExeNameA (forwarded to kernelbase.SetConsoleInputExeNameA)
+       1345  540          SetConsoleInputExeNameW (forwarded to kernelbase.SetConsoleInputExeNameW)
+       1346  541 00073950 SetConsoleKeyShortcuts
+       1347  542 00074070 SetConsoleLocalEUDC
+       1348  543 000587A0 SetConsoleMaximumWindowSize
+       1349  544 00073A30 SetConsoleMenuClose
+       1350  545 00057BB0 SetConsoleMode
+       1351  546 00074170 SetConsoleNlsMode
+       1352  547 00058020 SetConsoleNumberOfCommandsA
+       1353  548 00058030 SetConsoleNumberOfCommandsW
+       1354  549 000741F0 SetConsoleOS2OemFormat
+       1355  54A 00057D70 SetConsoleOutputCP
+       1356  54B 00073AB0 SetConsolePalette
+       1357  54C 00057D80 SetConsoleScreenBufferInfoEx
+       1358  54D 00057D90 SetConsoleScreenBufferSize
+       1359  54E 00057DA0 SetConsoleTextAttribute
+       1360  54F 00057DB0 SetConsoleTitleA
+       1361  550 00057DC0 SetConsoleTitleW
+       1362  551 00057DD0 SetConsoleWindowInfo
+       1363  552          SetCriticalSectionSpinCount (forwarded to NTDLL.RtlSetCriticalSectionSpinCount)
+       1364  553 00058040 SetCurrentConsoleFontEx
+       1365  554 0005C120 SetCurrentDirectoryA
+       1366  555 00043A00 SetCurrentDirectoryW
+       1367  556 0005D010 SetDefaultCommConfigA
+       1368  557 0005D0B0 SetDefaultCommConfigW
+       1369  558          SetDefaultDllDirectories (forwarded to api-ms-win-core-libraryloader-l1-1-0.SetDefaultDllDirectories)
+       1370  559 00070D50 SetDllDirectoryA
+       1371  55A 0003B920 SetDllDirectoryW
+       1372  55B 0005C140 SetDynamicTimeZoneInformation
+       1373  55C 000576F0 SetEndOfFile
+       1374  55D 00071CF0 SetEnvironmentStringsA
+       1375  55E 0005C160 SetEnvironmentStringsW
+       1376  55F 000434C0 SetEnvironmentVariableA
+       1377  560 00043840 SetEnvironmentVariableW
+       1378  561 0003C6B0 SetErrorMode
+       1379  562 000571B0 SetEvent
+       1380  563          SetEventWhenCallbackReturns (forwarded to NTDLL.TpCallbackSetEventOnCompletion)
+       1381  564 0005C180 SetFileApisToANSI
+       1382  565 0005C1A0 SetFileApisToOEM
+       1383  566 00057700 SetFileAttributesA
+       1384  567 0006F560 SetFileAttributesTransactedA
+       1385  568 0006F5C0 SetFileAttributesTransactedW
+       1386  569 00057710 SetFileAttributesW
+       1387  56A 00053410 SetFileBandwidthReservation
+       1388  56B 00038050 SetFileCompletionNotificationModes
+       1389  56C 00057720 SetFileInformationByHandle
+       1390  56D 0005C1C0 SetFileIoOverlappedRange
+       1391  56E 00057730 SetFilePointer
+       1392  56F 00057740 SetFilePointerEx
+       1393  570 00058E30 SetFileShortNameA
+       1394  571 00058E80 SetFileShortNameW
+       1395  572 00057750 SetFileTime
+       1396  573 00057760 SetFileValidData
+       1397  574 000712E0 SetFirmwareEnvironmentVariableA
+       1398  575 00071300 SetFirmwareEnvironmentVariableExA
+       1399  576 00071440 SetFirmwareEnvironmentVariableExW
+       1400  577 00071530 SetFirmwareEnvironmentVariableW
+       1401  578 00044090 SetHandleCount
+       1402  579 00057040 SetHandleInformation
+       1403  57A 00037DB0 SetInformationJobObject
+       1404  57B 0006BBD0 SetIoRateControlInformationJobObject
+       1405  57C          SetIoRingCompletionEvent (forwarded to api-ms-win-core-ioring-l1-1-0.SetIoRingCompletionEvent)
+       1406  57D          SetLastConsoleEventActive (forwarded to kernelbase.SetLastConsoleEventActive)
+       1407  57E 00028280 SetLastError
+       1408  57F 0006B260 SetLocalPrimaryComputerNameA
+       1409  580 0004D2B0 SetLocalPrimaryComputerNameW
+       1410  581 0005C1E0 SetLocalTime
+       1411  582 000654D0 SetLocaleInfoA
+       1412  583 00056A90 SetLocaleInfoW
+       1413  584 00042310 SetMailslotInfo
+       1414  585 00044BF0 SetMessageWaitingIndicator
+       1415  586 000596E0 SetNamedPipeAttribute
+       1416  587 00042A10 SetNamedPipeHandleState
+       1417  588 00042290 SetPriorityClass
+       1418  589 00043880 SetProcessAffinityMask
+       1419  58A 0005C200 SetProcessAffinityUpdateMode
+       1420  58B 0005AAD0 SetProcessDEPPolicy
+       1421  58C          SetProcessDefaultCpuSetMasks (forwarded to api-ms-win-core-processthreads-l1-1-6.SetProcessDefaultCpuSetMasks)
+       1422  58D          SetProcessDefaultCpuSets (forwarded to api-ms-win-core-processthreads-l1-1-3.SetProcessDefaultCpuSets)
+       1423  58E          SetProcessDynamicEHContinuationTargets (forwarded to api-ms-win-core-processthreads-l1-1-4.SetProcessDynamicEHContinuationTargets)
+       1424  58F          SetProcessDynamicEnforcedCetCompatibleRanges (forwarded to api-ms-win-core-processthreads-l1-1-6.SetProcessDynamicEnforcedCetCompatibleRanges)
+       1425  590 00056FD0 SetProcessInformation
+       1426  591          SetProcessMitigationPolicy (forwarded to api-ms-win-core-processthreads-l1-1-1.SetProcessMitigationPolicy)
+       1427  592 0005C220 SetProcessPreferredUILanguages
+       1428  593 0004E340 SetProcessPriorityBoost
+       1429  594 00042F20 SetProcessShutdownParameters
+       1430  595 00057000 SetProcessWorkingSetSize
+       1431  596 0005C240 SetProcessWorkingSetSizeEx
+       1432  597          SetProtectedPolicy (forwarded to api-ms-win-core-processthreads-l1-1-2.SetProtectedPolicy)
+       1433  598 00045050 SetSearchPathMode
+       1434  599 00054FE0 SetStdHandle
+       1435  59A 0005C260 SetStdHandleEx
+       1436  59B 0005C280 SetSystemFileCacheSize
+       1437  59C 00071130 SetSystemPowerState
+       1438  59D 0005C2A0 SetSystemTime
+       1439  59E 00058870 SetSystemTimeAdjustment
+       1440  59F 00061530 SetTapeParameters
+       1441  5A0 00061580 SetTapePosition
+       1442  5A1 0003F170 SetTermsrvAppInstallMode
+       1443  5A2 0000D9B0 SetThreadAffinityMask
+       1444  5A3 00044FF0 SetThreadContext
+       1445  5A4          SetThreadDescription (forwarded to api-ms-win-core-processthreads-l1-1-3.SetThreadDescription)
+       1446  5A5 0003C960 SetThreadErrorMode
+       1447  5A6 0000CE10 SetThreadExecutionState
+       1448  5A7 00043DC0 SetThreadGroupAffinity
+       1449  5A8 0003F570 SetThreadIdealProcessor
+       1450  5A9 00045940 SetThreadIdealProcessorEx
+       1451  5AA 00056FE0 SetThreadInformation
+       1452  5AB 00036F90 SetThreadLocale
+       1453  5AC 000450A0 SetThreadPreferredUILanguages
+       1454  5AD 00037730 SetThreadPriority
+       1455  5AE 0003EAE0 SetThreadPriorityBoost
+       1456  5AF          SetThreadSelectedCpuSetMasks (forwarded to api-ms-win-core-processthreads-l1-1-6.SetThreadSelectedCpuSetMasks)
+       1457  5B0          SetThreadSelectedCpuSets (forwarded to api-ms-win-core-processthreads-l1-1-3.SetThreadSelectedCpuSets)
+       1458  5B1 00041BA0 SetThreadStackGuarantee
+       1459  5B2          SetThreadToken (forwarded to api-ms-win-core-processthreads-l1-1-0.SetThreadToken)
+       1460  5B3 000449D0 SetThreadUILanguage
+       1461  5B4 0005C2C0 SetThreadpoolStackInformation
+       1462  5B5          SetThreadpoolThreadMaximum (forwarded to NTDLL.TpSetPoolMaxThreads)
+       1463  5B6 00043750 SetThreadpoolThreadMinimum
+       1464  5B7          SetThreadpoolTimer (forwarded to NTDLL.TpSetTimer)
+       1465  5B8          SetThreadpoolTimerEx (forwarded to NTDLL.TpSetTimerEx)
+       1466  5B9          SetThreadpoolWait (forwarded to NTDLL.TpSetWait)
+       1467  5BA          SetThreadpoolWaitEx (forwarded to NTDLL.TpSetWaitEx)
+       1468  5BB 0005C300 SetTimeZoneInformation
+       1469  5BC 00062480 SetTimerQueueTimer
+       1470  5BD 000603F0 SetUmsThreadInformation
+       1471  5BE 00043500 SetUnhandledExceptionFilter
+       1472  5BF 00068960 SetUserGeoID
+       1473  5C0 00068980 SetUserGeoName
+       1474  5C1 00060130 SetVDMCurrentDirectories
+       1475  5C2 00071620 SetVolumeLabelA
+       1476  5C3 000716D0 SetVolumeLabelW
+       1477  5C4 0006FFE0 SetVolumeMountPointA
+       1478  5C5 00070070 SetVolumeMountPointW
+       1479  5C6 0005C320 SetVolumeMountPointWStub
+       1480  5C7 000571C0 SetWaitableTimer
+       1481  5C8          SetWaitableTimerEx (forwarded to api-ms-win-core-synch-l1-1-0.SetWaitableTimerEx)
+       1482  5C9 00047D70 SetXStateFeaturesMask
+       1483  5CA 00057960 SetupComm
+       1484  5CB 00073B50 ShowConsoleCursor
+       1485  5CC 0003C6D0 SignalObjectAndWait
+       1486  5CD 0003C8E0 SizeofResource
+       1487  5CE 00030E50 Sleep
+       1488  5CF          SleepConditionVariableCS (forwarded to api-ms-win-core-synch-l1-2-0.SleepConditionVariableCS)
+       1489  5D0          SleepConditionVariableSRW (forwarded to api-ms-win-core-synch-l1-2-0.SleepConditionVariableSRW)
+       1490  5D1 000571D0 SleepEx
+       1491  5D2 00043E80 SortCloseHandle
+       1492  5D3 00028480 SortGetHandle
+       1493  5D4          StartThreadpoolIo (forwarded to NTDLL.TpStartAsyncIoOperation)
+       1494  5D5          SubmitIoRing (forwarded to api-ms-win-core-ioring-l1-1-0.SubmitIoRing)
+       1495  5D6          SubmitThreadpoolWork (forwarded to NTDLL.TpPostWork)
+       1496  5D7 0003E770 SuspendThread
+       1497  5D8 00057A30 SwitchToFiber
+       1498  5D9 00031080 SwitchToThread
+       1499  5DA 00037D10 SystemTimeToFileTime
+       1500  5DB 0003F5D0 SystemTimeToTzSpecificLocalTime
+       1501  5DC          SystemTimeToTzSpecificLocalTimeEx (forwarded to api-ms-win-core-timezone-l1-1-0.SystemTimeToTzSpecificLocalTimeEx)
+       1502  5DD 00040F40 TerminateJobObject
+       1503  5DE 000424A0 TerminateProcess
+       1504  5DF 000459C0 TerminateThread
+       1505  5E0 0003E750 TermsrvAppInstallMode
+       1506  5E1 000113A0 TermsrvConvertSysRootToUserDir
+       1507  5E2 00033FA0 TermsrvCreateRegEntry
+       1508  5E3 00036EA0 TermsrvDeleteKey
+       1509  5E4 00035D80 TermsrvDeleteValue
+       1510  5E5 00031320 TermsrvGetPreSetValue
+       1511  5E6 00043480 TermsrvGetWindowsDirectoryA
+       1512  5E7 00036F20 TermsrvGetWindowsDirectoryW
+       1513  5E8 00023B20 TermsrvOpenRegEntry
+       1514  5E9 00037C00 TermsrvOpenUserClasses
+       1515  5EA 00072EA0 TermsrvRestoreKey
+       1516  5EB 00039F90 TermsrvSetKeySecurity
+       1517  5EC 00032670 TermsrvSetValueKey
+       1518  5ED 000113C0 TermsrvSyncUserIniFileExt
+       1519  5EE 0000DAC0 Thread32First
+       1520  5EF 0000E3D0 Thread32Next
+       1521  5F0 0003B8B0 TlsAlloc
+       1522  5F1 0003EFF0 TlsFree
+       1523  5F2 000851E0 TlsGetValue
+       1524  5F3          TlsGetValue2 (forwarded to kernelbase.TlsGetValue2)
+       1525  5F4 00029130 TlsSetValue
+       1526  5F5 0005C530 Toolhelp32ReadProcessMemory
+       1527  5F6 00042B00 TransactNamedPipe
+       1528  5F7 00057970 TransmitCommChar
+       1529  5F8          TryAcquireSRWLockExclusive (forwarded to NTDLL.RtlTryAcquireSRWLockExclusive)
+       1530  5F9          TryAcquireSRWLockShared (forwarded to NTDLL.RtlTryAcquireSRWLockShared)
+       1531  5FA          TryEnterCriticalSection (forwarded to NTDLL.RtlTryEnterCriticalSection)
+       1532  5FB 0003D860 TrySubmitThreadpoolCallback
+       1533  5FC 00042FB0 TzSpecificLocalTimeToSystemTime
+       1534  5FD          TzSpecificLocalTimeToSystemTimeEx (forwarded to api-ms-win-core-timezone-l1-1-0.TzSpecificLocalTimeToSystemTimeEx)
+       1535  5FE 00059650 UTRegister
+       1536  5FF 00058790 UTUnRegister
+       1537  600 00060420 UmsThreadYield
+       1538  601 0005C330 UnhandledExceptionFilter
+       1539  602 00057770 UnlockFile
+       1540  603 00057780 UnlockFileEx
+       1541  604 00039000 UnmapViewOfFile
+       1542  605          UnmapViewOfFileEx (forwarded to api-ms-win-core-memory-l1-1-1.UnmapViewOfFileEx)
+       1543  606 000623A0 UnregisterApplicationRecoveryCallback
+       1544  607 00050510 UnregisterApplicationRestart
+       1545  608 0005C350 UnregisterBadMemoryNotification
+       1546  609 00073F20 UnregisterConsoleIME
+       1547  60A 0000CC40 UnregisterWait
+       1548  60B 0003AC50 UnregisterWaitEx
+       1549  60C 00071C80 UnregisterWaitUntilOOBECompleted
+       1550  60D 00015270 UpdateCalendarDayOfWeek
+       1551  60E          UpdateProcThreadAttribute (forwarded to api-ms-win-core-processthreads-l1-1-0.UpdateProcThreadAttribute)
+       1552  60F 00063D30 UpdateResourceA
+       1553  610 00063EC0 UpdateResourceW
+       1554  611 00074690 VDMConsoleOperation
+       1555  612 000603D0 VDMOperationStarted
+       1556  613 0005C370 VerLanguageNameA
+       1557  614 00043A50 VerLanguageNameW
+       1558  615          VerSetConditionMask (forwarded to NTDLL.VerSetConditionMask)
+       1559  616 00044AB0 VerifyConsoleIoHandle
+       1560  617 0005C390 VerifyScripts
+       1561  618 000355A0 VerifyVersionInfoA
+       1562  619 0002D5A0 VerifyVersionInfoW
+       1563  61A 00033160 VirtualAlloc
+       1564  61B 000433E0 VirtualAllocEx
+       1565  61C 00045280 VirtualAllocExNuma
+       1566  61D 00035DA0 VirtualFree
+       1567  61E 00045110 VirtualFreeEx
+       1568  61F 0003FCB0 VirtualLock
+       1569  620 00038460 VirtualProtect
+       1570  621 000422F0 VirtualProtectEx
+       1571  622 000384A0 VirtualQuery
+       1572  623 0003AC70 VirtualQueryEx
+       1573  624 0003C750 VirtualUnlock
+       1574  625 0003E790 WTSGetActiveConsoleSessionId
+       1575  626 00057980 WaitCommEvent
+       1576  627 00044A20 WaitForDebugEvent
+       1577  628          WaitForDebugEventEx (forwarded to api-ms-win-core-debug-l1-1-2.WaitForDebugEventEx)
+       1578  629 000571E0 WaitForMultipleObjects
+       1579  62A 000571F0 WaitForMultipleObjectsEx
+       1580  62B 00057200 WaitForSingleObject
+       1581  62C 00057210 WaitForSingleObjectEx
+       1582  62D          WaitForThreadpoolIoCallbacks (forwarded to NTDLL.TpWaitForIoCompletion)
+       1583  62E          WaitForThreadpoolTimerCallbacks (forwarded to NTDLL.TpWaitForTimer)
+       1584  62F          WaitForThreadpoolWaitCallbacks (forwarded to NTDLL.TpWaitForWait)
+       1585  630          WaitForThreadpoolWorkCallbacks (forwarded to NTDLL.TpWaitForWork)
+       1586  631 0000C8F0 WaitNamedPipeA
+       1587  632 00039E90 WaitNamedPipeW
+       1588  633          WakeAllConditionVariable (forwarded to NTDLL.RtlWakeAllConditionVariable)
+       1589  634          WakeConditionVariable (forwarded to NTDLL.RtlWakeConditionVariable)
+       1590  635 0004E2D0 WerGetFlags
+       1591  636 0004E2D0 WerGetFlagsWorker
+       1592  637 0005C3B0 WerRegisterAdditionalProcess
+       1593  638 0005C3D0 WerRegisterAppLocalDump
+       1594  639 00044C30 WerRegisterCustomMetadata
+       1595  63A 00056A70 WerRegisterExcludedMemoryBlock
+       1596  63B 0003FC90 WerRegisterFile
+       1597  63C 000623C0 WerRegisterFileWorker
+       1598  63D 00044870 WerRegisterMemoryBlock
+       1599  63E 000623D0 WerRegisterMemoryBlockWorker
+       1600  63F 00043790 WerRegisterRuntimeExceptionModule
+       1601  640 000623E0 WerRegisterRuntimeExceptionModuleWorker
+       1602  641 00047AC0 WerSetFlags
+       1603  642 00047AC0 WerSetFlagsWorker
+       1604  643 0005C3F0 WerUnregisterAdditionalProcess
+       1605  644 0005C410 WerUnregisterAppLocalDump
+       1606  645 0005C430 WerUnregisterCustomMetadata
+       1607  646 0005C450 WerUnregisterExcludedMemoryBlock
+       1608  647 00041E50 WerUnregisterFile
+       1609  648 000623F0 WerUnregisterFileWorker
+       1610  649 00044150 WerUnregisterMemoryBlock
+       1611  64A 00062400 WerUnregisterMemoryBlockWorker
+       1612  64B 000452C0 WerUnregisterRuntimeExceptionModule
+       1613  64C 00062410 WerUnregisterRuntimeExceptionModuleWorker
+       1614  64D 000761F0 WerpGetDebugger
+       1615  64E 0004BCF0 WerpInitiateRemoteRecovery
+       1616  64F 00076D20 WerpLaunchAeDebug
+       1617  650 00032BA0 WerpNotifyLoadStringResourceWorker
+       1618  651 00032BA0 WerpNotifyUseStringResourceWorker
+       1619  652 00032570 WideCharToMultiByte
+       1620  653 00070E10 WinExec
+       1621  654 000434E0 Wow64DisableWow64FsRedirection
+       1622  655 000579B0 Wow64EnableWow64FsRedirection
+       1623  656 000504F0 Wow64GetThreadContext
+       1624  657 00058960 Wow64GetThreadSelectorEntry
+       1625  658 00045920 Wow64RevertWow64FsRedirection
+       1626  659 0005C470 Wow64SetThreadContext
+       1627  65A 0005C490 Wow64SuspendThread
+       1628  65B 00057BC0 WriteConsoleA
+       1629  65C 00057DE0 WriteConsoleInputA
+       1630  65D 00073BB0 WriteConsoleInputVDMA
+       1631  65E 00073C80 WriteConsoleInputVDMW
+       1632  65F 00057DF0 WriteConsoleInputW
+       1633  660 00057E00 WriteConsoleOutputA
+       1634  661 00057E10 WriteConsoleOutputAttribute
+       1635  662 00057E20 WriteConsoleOutputCharacterA
+       1636  663 00057E30 WriteConsoleOutputCharacterW
+       1637  664 00057E40 WriteConsoleOutputW
+       1638  665 00057BD0 WriteConsoleW
+       1639  666 00057790 WriteFile
+       1640  667 000577A0 WriteFileEx
+       1641  668 000577B0 WriteFileGather
+       1642  669 0006D680 WritePrivateProfileSectionA
+       1643  66A 0006D6F0 WritePrivateProfileSectionW
+       1644  66B 000431E0 WritePrivateProfileStringA
+       1645  66C 0000D2F0 WritePrivateProfileStringW
+       1646  66D 0006D760 WritePrivateProfileStructA
+       1647  66E 00044190 WritePrivateProfileStructW
+       1648  66F 00040A60 WriteProcessMemory
+       1649  670 0006D8D0 WriteProfileSectionA
+       1650  671 0006D8E0 WriteProfileSectionW
+       1651  672 0006D8F0 WriteProfileStringA
+       1652  673 00046500 WriteProfileStringW
+       1653  674 00061600 WriteTapemark
+       1654  675 0005C4B0 ZombifyActCtx
+       1655  676 000619B0 ZombifyActCtxWorker
+       1656  677          __C_specific_handler (forwarded to NTDLL.__C_specific_handler)
+       1657  678          __chkstk (forwarded to NTDLL.__chkstk)
+       1658  679          __misaligned_access (forwarded to NTDLL.__misaligned_access)
+       1659  67A 00023010 _hread
+       1660  67B 0002B100 _hwrite
+       1661  67C 00037CC0 _lclose
+       1662  67D 00073440 _lcreat
+       1663  67E 00031450 _llseek
+       1664  67F          _local_unwind (forwarded to NTDLL._local_unwind)
+       1665  680 000734B0 _lopen
+       1666  681 00023010 _lread
+       1667  682 0002B100 _lwrite
+       1668  683 0002FF50 lstrcat
+       1669  684 0002FF50 lstrcatA
+       1670  685 000352C0 lstrcatW
+       1671  686 00040F30 lstrcmp
+       1672  687 00040F30 lstrcmpA
+       1673  688 00039C10 lstrcmpW
+       1674  689 00039C60 lstrcmpi
+       1675  68A 00039C60 lstrcmpiA
+       1676  68B 000331C0 lstrcmpiW
+       1677  68C 00032640 lstrcpy
+       1678  68D 00032640 lstrcpyA
+       1679  68E 000331E0 lstrcpyW
+       1680  68F 00044B90 lstrcpyn
+       1681  690 00044B90 lstrcpynA
+       1682  691 00043AB0 lstrcpynW
+       1683  692 00037790 lstrlen
+       1684  693 00037790 lstrlenA
+       1685  694 000314D0 lstrlenW
+       1686  695 00022A50 timeBeginPeriod
+       1687  696 00022870 timeEndPeriod
+       1688  697 0003F360 timeGetDevCaps
+       1689  698 00022610 timeGetSystemTime
+       1690  699 00022650 timeGetTime
+       1691  69A 00039C10 uaw_lstrcmpW
+       1692  69B 000331C0 uaw_lstrcmpiW
+       1693  69C 000583E0 uaw_lstrlenW
+       1694  69D 00058410 uaw_wcschr
+       1695  69E 00058440 uaw_wcscpy
+       1696  69F 00058470 uaw_wcsicmp
+       1697  6A0 00058490 uaw_wcslen
+       1698  6A1 000584C0 uaw_wcsrchr
+
+  Summary
+
+        2000 .data
+        1000 .didat
+        5000 .pdata
+       39000 .rdata
+        1000 .reloc
+        1000 .rsrc
+       86000 .text
+        1000 fothk

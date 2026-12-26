@@ -17,6 +17,15 @@ protected:
     void TearDown() override { reset_present_rate_for_testing(); }
 };
 
+TEST_F(RecentPresentsTest, NamesTheApiOfTheLatestPresent) {
+    EXPECT_EQ(recent_present_api(), PresentApi::None);
+    EXPECT_EQ(present_api_name(PresentApi::None), nullptr);
+    note_present_api(PresentApi::Direct3D12);
+    EXPECT_STREQ(present_api_name(recent_present_api()), "DirectX 12");
+    note_present_api(PresentApi::Vulkan);
+    EXPECT_STREQ(present_api_name(recent_present_api()), "Vulkan");
+}
+
 TEST_F(RecentPresentsTest, NoFramesYet) {
     const RecentPresents recent = recent_presents(present_clock_ns());
     EXPECT_EQ(recent.frames, 0u);

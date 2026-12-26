@@ -113,7 +113,7 @@ TEST_F(DxgiSwapChainContractTest, CreateSwapChainValidatesLikeWindows) {
 
 TEST_F(DxgiSwapChainContractTest, CreationSizesWindowAndFullscreenRules) {
     GuestAddr chain = 0;
-    // Width or Height 0 takes BOTH from the client area.
+    // Width or Height 0 takes both from the client area.
     Desc d;
     d.width = 0;
     ASSERT_EQ(create(d, &chain), d3d11::S_OK);
@@ -423,7 +423,7 @@ TEST_F(DxgiSwapChainContractTest, ResizeBuffersRulesAsMeasured) {
     EXPECT_EQ(call(chain, 13, {0, 64, 48, 0, 0x80}), d3d11::E_INVALIDARG);
     EXPECT_EQ(call(chain, 13, {0, 64, 48, 0, 0x80000000u}), kIC);
     EXPECT_EQ(call(chain, 13, {0, 64, 48, 0, 0x4}), d3d11::S_OK);
-    // A bitblt chain given a format it cannot use fails AFTER giving up its
+    // A bitblt chain given a format it cannot use fails after giving up its
     // buffers: the description holds the new format, GetBuffer and Present
     // are INVALID_CALL, and a later good ResizeBuffers recovers
     // (rules probe "DISCARD ResizeBuffers(R32_FLOAT)").

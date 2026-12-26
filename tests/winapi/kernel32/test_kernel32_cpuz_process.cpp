@@ -351,6 +351,41 @@ TEST_F(Kernel32CpuzTest, GetExitCodeProcessMatchesOracleForEveryHandleKind) {
     EXPECT_EQ(get_last_error(), error_codes::ERROR_ACCESS_DENIED);
 }
 
+// IsProcessCritical, measured on Windows 11 x86 = x64
+// (tests/oracle_data/is_process_critical_probe{32,64}.expected).
+TEST_F(Kernel32CpuzTest, IsProcessCriticalMatchesOracleForEveryHandleKind) {
+    constexpr GuestAddr out = DATA_BASE + 0x900;
+    const auto call = [&](Handle h) {
+        (void)memory.write_u32(out, 0xCCCCCCCCu);
+        set_last_error(0xDEAD);
+        (void)memory.write_u32(static_cast<u32>(cpu.gpr.rsp + 4), h);
+        (void)memory.write_u32(static_cast<u32>(cpu.gpr.rsp + 8), out);
+        mgr.impl_IsProcessCritical(marshaler);
+        return std::make_tuple(static_cast<u32>(cpu.gpr.rax), get_last_error(),
+                               memory.read_u32(out).value());
+    };
+    using R = std::tuple<u32, u32, u32>;
+    // self_pseudo ret=1 err=dead out=0
+    EXPECT_EQ(call(CURRENT_PROCESS_PSEUDO), (R{1u, 0xDEADu, 0u}));
+    // null_handle / bad_handle / thread_pseudo / event_handle: 0, 6, untouched
+    EXPECT_EQ(call(0), (R{0u, error_codes::ERROR_INVALID_HANDLE, 0xCCCCCCCCu}));
+    EXPECT_EQ(call(0x1234), (R{0u, error_codes::ERROR_INVALID_HANDLE, 0xCCCCCCCCu}));
+    EXPECT_EQ(call(0xFFFFFFFEu), (R{0u, error_codes::ERROR_INVALID_HANDLE, 0xCCCCCCCCu}));
+    const Handle event = sync.create_event(false, false, "");
+    EXPECT_EQ(call(event), (R{0u, error_codes::ERROR_INVALID_HANDLE, 0xCCCCCCCCu}));
+    // child_full: 1, dead, 0
+    const Handle self = sync.create_process_handle(static_cast<int>(::getpid()));
+    EXPECT_EQ(call(self), (R{1u, 0xDEADu, 0u}));
+    // self_limited (PROCESS_QUERY_LIMITED_INFORMATION): 1, dead, 0
+    const Handle limited = handles.allocate(
+        HandleType::Process, handles.get(self, HandleType::Process), 0, 0x00001000u);
+    EXPECT_EQ(call(limited), (R{1u, 0xDEADu, 0u}));
+    // child_synchronize_only: 0, ERROR_ACCESS_DENIED, untouched
+    const Handle sync_only = handles.allocate(
+        HandleType::Process, handles.get(self, HandleType::Process), 0, 0x00100000u);
+    EXPECT_EQ(call(sync_only), (R{0u, error_codes::ERROR_ACCESS_DENIED, 0xCCCCCCCCu}));
+}
+
 // CreateProcessW/A carry every UTF-16 unit (and CP_ACP byte) to the child;
 // narrowing each unit to its low byte corrupted non-ASCII arguments
 // (process_contract_probe.expected: the child sees x\u00e9\u20ac\U0001F600).
@@ -422,7 +457,7 @@ TEST_F(Kernel32CpuzTest, ReadConsoleWReadsTypedTextAndRejectsNonConsoleHandles) 
 
 // CEF launches a sandboxed child and then records when it started. Chromium
 // CHECKs the result and executes IMMEDIATE_CRASH (`int3; ud2`) on FALSE, so
-// querying a *tracked child* — not just the current process — has to succeed.
+// querying a *tracked child* -- not just the current process -- has to succeed.
 TEST_F(Kernel32CpuzTest, GetProcessTimes_TrackedChildHandleSucceeds) {
     constexpr GuestAddr creation = DATA_BASE + 0x840;
     constexpr GuestAddr exit_t   = DATA_BASE + 0x848;

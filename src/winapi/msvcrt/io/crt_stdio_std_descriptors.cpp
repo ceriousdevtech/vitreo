@@ -10,10 +10,10 @@
 #include "winapi/msvcrt/io/crt_stdio_internal.hpp"
 #include "winapi/msvcrt/io/crt_stdio_text_read.hpp"
 #include "winapi/msvcrt/memory/crt_memory.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
 #include "winapi/kernel32/console/console.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "core/memory/guest_memory.hpp"
 
 #include <algorithm>

@@ -18,7 +18,7 @@
 #include <algorithm>
 #include <cctype>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 namespace {
 

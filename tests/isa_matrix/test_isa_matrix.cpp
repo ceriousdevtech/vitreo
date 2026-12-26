@@ -6,10 +6,10 @@
 ///
 /// Two gates, separate because they fail for different reasons:
 ///
-///   * **Enumerator health** — the form enumerator must keep finding forms.
+///   * **Enumerator health** -- the form enumerator must keep finding forms.
 ///     If a decoder change made the enumerator's candidates stop decoding, the
 ///     coverage ratchet below would read 100% of nothing and pass forever.
-///   * **Coverage ratchet** — per (mnemonic, bitness), the number of natively
+///   * **Coverage ratchet** -- per (mnemonic, bitness), the number of natively
 ///     lowered forms may rise but never fall, against the committed baseline.
 ///
 /// The ratchet is the gate that catches the failure mode no behavioural test

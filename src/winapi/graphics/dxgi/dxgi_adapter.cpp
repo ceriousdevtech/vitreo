@@ -11,11 +11,15 @@
 #include "graphics/contracts/backend_device.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 #include "winapi/common/display_device_identity.hpp"
 #include "winapi/common/virtual_display_modes.hpp"
 #include "winapi/graphics/common/adapter_device_presence.hpp"
 #include "winapi/graphics/d3d10/d3d10.hpp"
 #include "winapi/graphics/common/live_diag.hpp"
+#include "vitreo/graphics_iids.hpp"
+#include "core/base/graphics_shared_switches.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -31,14 +35,12 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dxgi {
 namespace {
 
 constexpr u32 DXGI_MEMORY_SEGMENT_GROUP_LOCAL = 0;
 constexpr u32 DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL = 1;
-constexpr GuidBytes IID_IDXGIDEVICE{
-    0xFA, 0x77, 0xEC, 0x54, 0x77, 0x13, 0xE6, 0x44,
-    0x8C, 0x32, 0x88, 0xFD, 0x5F, 0x44, 0xC8, 0x4C};
+constexpr GuidBytes IID_IDXGIDEVICE = guid_to_le_bytes(kIID_IDXGIDevice);
 /// d3d10.h / d3d10_1.h (tools/audit_guid_constants.py checks both).
 constexpr GuidBytes IID_ID3D10DEVICE{
     0x0F, 0x4C, 0x7E, 0x9B, 0x2C, 0x34, 0x06, 0x41,
@@ -64,7 +66,7 @@ constexpr GuidBytes IID_ID3D10DEVICE1{
 /// VITREO_DXGI_DRIVER_VERSION="a.b.c.d" is the per-run override above it.
 [[nodiscard]] u64 dxgi_umd_driver_version() {
     namespace identity = display_device_identity;
-    if (const char* spec = std::getenv("VITREO_DXGI_DRIVER_VERSION")) {
+    if (const char* spec = switches::graphics_shared::dxgi_driver_version.read_now()) {
         if (const auto parsed = identity::parse_driver_version(spec)) {
             return *parsed;
         }
@@ -214,6 +216,21 @@ bool DxgiManager::adapter_object(GuestAddr self) const {
     return object != m_objects.end() && object->second.type == ObjectType::Adapter;
 }
 
+::vitreo::graphics::BackendVideoMemoryInfo DxgiManager::video_memory_info(u32 segment) const {
+    if (segment != DXGI_MEMORY_SEGMENT_GROUP_LOCAL) return {};
+    ::vitreo::graphics::BackendVideoMemoryInfo live{};
+    const auto* device = m_adapter_info_is_explicit
+        ? nullptr : ::vitreo::graphics::active_backend_device();
+    if (device != nullptr && device->query_video_memory(live)) {
+        // The backend budget is bounded by the working set; the dedicated
+        // pool reported in the descriptor may be smaller (half the RAM), and
+        // Budget never exceeds DedicatedVideoMemory.
+        live.budget = std::min(live.budget, m_adapter_info.dedicated_video_memory);
+        return live;
+    }
+    return {m_adapter_info.dedicated_video_memory, 0};
+}
+
 u32 DxgiManager::register_adapter3_event(Marshaler& m,
                                          std::unordered_set<u32>& cookies,
                                          u32& next_cookie) {
@@ -277,18 +294,7 @@ void DxgiManager::impl_QueryVideoMemoryInfo(Marshaler& m) {
     // SharedSystemMemory (0), is all zeros -- the layout Windows measures
     // too. The live budget is what GPU admission would still grant, never
     // more than the working set reported as dedicated.
-    u64 budget = (segment == DXGI_MEMORY_SEGMENT_GROUP_LOCAL)
-                     ? m_adapter_info.dedicated_video_memory
-                     : 0;
-    u64 usage = 0;
-    graphics::BackendVideoMemoryInfo live{};
-    const auto* device = m_adapter_info_is_explicit
-        ? nullptr : graphics::active_backend_device();
-    if (segment == DXGI_MEMORY_SEGMENT_GROUP_LOCAL && device != nullptr &&
-        device->query_video_memory(live)) {
-        budget = live.budget;
-        usage = live.current_usage;
-    }
+    const auto [budget, usage] = video_memory_info(segment);
     // AvailableForReservation is not derivable from Windows beyond
     // <= Budget; it keeps half the budget (the RTX 4080 SUPER reports about
     // 51%, dxgi_reservation_probe).
@@ -339,16 +345,7 @@ void DxgiManager::impl_SetVideoMemoryReservation(Marshaler& m) {
         return;
     }
     // The same AvailableForReservation QueryVideoMemoryInfo reports.
-    u64 budget = (segment == DXGI_MEMORY_SEGMENT_GROUP_LOCAL)
-                     ? m_adapter_info.dedicated_video_memory
-                     : 0;
-    graphics::BackendVideoMemoryInfo live{};
-    const auto* device = m_adapter_info_is_explicit
-        ? nullptr : graphics::active_backend_device();
-    if (segment == DXGI_MEMORY_SEGMENT_GROUP_LOCAL && device != nullptr &&
-        device->query_video_memory(live)) {
-        budget = live.budget;
-    }
+    const u64 budget = video_memory_info(segment).budget;
     if (reservation > budget / 2) {
         m.set_return(dxgi::E_INVALIDARG);
         return;
@@ -362,21 +359,92 @@ void DxgiManager::impl_SetVideoMemoryReservation(Marshaler& m) {
 
 void DxgiManager::impl_RegisterVideoMemoryBudgetChangeNotificationEvent(
     Marshaler& m) {
-    const u32 hr = register_adapter3_event(m, m_budget_change_cookies,
-                                           m_next_budget_change_cookie);
-    if (hr == dxgi::S_OK) {
-        dxgi_diag("RegisterVideoMemoryBudgetChangeNotificationEvent -> cookie "
-                  "issued");
-        static std::atomic_flag reported = ATOMIC_FLAG_INIT;
-        if (!reported.test_and_set(std::memory_order_relaxed)) {
-            std::fprintf(stderr,
-                         "[vitreo] UNIMPLEMENTED dxgi!IDXGIAdapter3::"
-                         "RegisterVideoMemoryBudgetChangeNotificationEvent: "
-                         "the event is not signalled when the live LOCAL "
-                         "budget changes\n");
+    const GuestAddr self = m.arg_ptr(0);
+    const GuestAddr event_handle = m.arg_ptr(1);
+    const GuestAddr cookie_out = m.arg_ptr(2);
+    m.set_return(dxgi::ERROR_INVALID_CALL);
+    if (!adapter_object(self) || event_handle == 0 || cookie_out == 0) return;
+    if (m_sync_manager == nullptr ||
+        event_handle != static_cast<Handle>(event_handle)) {
+        set_last_error(error_codes::ERROR_INVALID_HANDLE);
+        return;
+    }
+    auto owner = m_budget_notifications.find(self);
+    if (owner != m_budget_notifications.end() &&
+        std::any_of(owner->second.begin(), owner->second.end(),
+            [event_handle](const auto& pair) {
+                return pair.second.handle == event_handle;
+            })) return;
+
+    u32 error = 0;
+    auto event = m_sync_manager->reference_event_for_signal(
+        static_cast<Handle>(event_handle), error);
+    if (!event) {
+        set_last_error(error);
+        return;
+    }
+    u32 cookie = 1;
+    if (owner != m_budget_notifications.end()) {
+        while (owner->second.contains(cookie)) ++cookie;
+    }
+    if (!m_memory.is_range_writable(cookie_out, sizeof(cookie), m_is_64bit)) {
+        m.set_return(dxgi::E_INVALIDARG);
+        return;
+    }
+    if (!m_budget_worker_started) {
+        if (pthread_create(&m_budget_worker, nullptr, [](void* context) -> void* {
+                static_cast<DxgiManager*>(context)->watch_video_memory_budget();
+                return nullptr;
+            }, this) != 0) {
+            m.set_return(dxgi::E_OUTOFMEMORY);
+            return;
+        }
+        m_budget_worker_started = true;
+    }
+    // Registration publishes the current budget with an initial event, even
+    // with no D3D device and no budget change (dxgi_budget_event_probe).
+    if (m_budget_notifications.empty()) {
+        m_last_notified_budget =
+            video_memory_info(DXGI_MEMORY_SEGMENT_GROUP_LOCAL).budget;
+    }
+    if (m.write_u32(cookie_out, cookie).is_err()) {
+        m.set_return(dxgi::E_INVALIDARG);
+        return;
+    }
+    m_budget_notifications[self].emplace(
+        cookie, BudgetNotification{event_handle, std::move(event)});
+    auto& registered = m_budget_notifications.at(self).at(cookie);
+    (void)registered.event->signal_for_io();
+    m_budget_cv.notify_one();
+    dxgi_diag("RegisterVideoMemoryBudgetChangeNotificationEvent -> cookie %u",
+              cookie);
+    m.set_return(dxgi::S_OK);
+}
+
+void DxgiManager::watch_video_memory_budget() {
+    // The backend does not publish budget changes. Poll the same value
+    // exposed by QueryVideoMemoryInfo only while listeners exist, including
+    // when every guest thread is blocked on one of their events.
+    std::unique_lock lock(m_api_mutex);
+    while (!m_budget_worker_stopping) {
+        m_budget_cv.wait(lock, [this] {
+            return m_budget_worker_stopping || !m_budget_notifications.empty();
+        });
+        if (m_budget_worker_stopping) break;
+        m_budget_cv.wait_for(lock, std::chrono::milliseconds(100), [this] {
+            return m_budget_worker_stopping || m_budget_notifications.empty();
+        });
+        if (m_budget_worker_stopping || m_budget_notifications.empty()) continue;
+        ::vitreo::graphics::AutoreleaseScope pool;
+        const u64 budget = video_memory_info(DXGI_MEMORY_SEGMENT_GROUP_LOCAL).budget;
+        if (budget == m_last_notified_budget) continue;
+        m_last_notified_budget = budget;
+        for (const auto& [adapter, notifications] : m_budget_notifications) {
+            for (const auto& [cookie, notification] : notifications) {
+                (void)notification.event->signal_for_io();
+            }
         }
     }
-    m.set_return(hr);
 }
 
 void DxgiManager::impl_UnregisterVideoMemoryBudgetChangeNotification(
@@ -384,8 +452,13 @@ void DxgiManager::impl_UnregisterVideoMemoryBudgetChangeNotification(
     // Learn: void UnregisterVideoMemoryBudgetChangeNotification(DWORD).
     const GuestAddr self = m.arg_ptr(0);
     const u32 cookie = static_cast<u32>(m.arg(1));
-    if (adapter_object(self)) {
-        m_budget_change_cookies.erase(cookie);
+    auto owner = m_budget_notifications.find(self);
+    if (owner != m_budget_notifications.end()) {
+        owner->second.erase(cookie);
+        if (owner->second.empty()) {
+            m_budget_notifications.erase(owner);
+            m_budget_cv.notify_one();
+        }
     }
     m.set_return(0);
 }
@@ -456,4 +529,4 @@ void DxgiManager::impl_CheckInterfaceSupport(Marshaler& m) {
     m.set_return(dxgi::ERROR_UNSUPPORTED);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dxgi

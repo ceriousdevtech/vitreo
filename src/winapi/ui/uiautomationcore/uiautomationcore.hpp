@@ -1,10 +1,10 @@
 #pragma once
 
 /// @file uiautomationcore.hpp
-/// @brief UIAutomationCore.dll — UI Automation provider-side entry points.
+/// @brief UIAutomationCore.dll -- UI Automation provider-side entry points.
 ///
 /// Vitreo hosts no UI Automation clients (no screen reader, no assistive tech,
-/// no automation harness attached), so the honest answer to "is anyone
+/// no automation harness attached), so the correct answer to "is anyone
 /// listening?" is *no*. Every export here reports that truthfully rather than
 /// pretending a provider exists.
 ///
@@ -17,9 +17,9 @@
 #include <vitreo/common.hpp>
 #include "winapi/core/thunk_registry.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline uiautomationcore {
 
 /// Create UIAutomationCore.dll export thunks.
 DllExports create_uiautomationcore_thunks();
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::uiautomationcore

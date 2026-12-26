@@ -7,7 +7,7 @@
 
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dbghelp {
 namespace {
 
 /// Recursive-descent reader over a decorated name.
@@ -202,4 +202,4 @@ std::string msvc_undecorate(const std::string& mangled, u32 flags) {
     return out;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dbghelp

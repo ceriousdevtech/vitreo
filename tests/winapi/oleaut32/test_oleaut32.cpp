@@ -529,7 +529,7 @@ TEST_F(OleAut32Test, VariantChangeType_Unsupported) {
     for (u32 i = 2; i < 16; i++)
         (void)memory.write_u8(src_addr + i, 0);
 
-    // target VT_DISPATCH (9) — unsupported
+    // target VT_DISPATCH (9) -- unsupported
     cpu.gpr.rcx = dst_addr;
     cpu.gpr.rdx = src_addr;
     cpu.gpr.r8  = 0;
@@ -627,7 +627,7 @@ TEST_F(OleAut32Test, RegisterTypeLib_UnknownTypeLibIsRejected) {
 // =============================================================================
 
 // LoadRegTypeLib with no TypeLib registration must refuse with the documented
-// HRESULT — never invent a library. InstallShield's -5009 / 0x8002801d came
+// HRESULT -- never invent a library. InstallShield's -5009 / 0x8002801d came
 // from the previous always-fail stub even after RegisterTypeLib had written
 // HKCR\TypeLib; these tests pin both halves.
 TEST_F(OleAut32Test, LoadRegTypeLib_UnregisteredReturnsLibNotRegistered) {
@@ -928,6 +928,8 @@ TEST_F(OleAut32Test, SafeArrayOrdinals_MatchNativeWindows) {
     EXPECT_EQ(ordinal_of("LPSAFEARRAY_UserSize"), 291);
     EXPECT_EQ(ordinal_of("LPSAFEARRAY_UserFree"), 294);
     EXPECT_EQ(ordinal_of("LoadTypeLib"), 161);
+    EXPECT_EQ(ordinal_of("SetOaNoCache"), 327);
+    EXPECT_EQ(stack_of("SetOaNoCache"), 0u);
     EXPECT_EQ(ordinal_of("LoadTypeLibEx"), 183);
     EXPECT_EQ(ordinal_of("RegisterTypeLib"), 163);
     EXPECT_EQ(ordinal_of("UnRegisterTypeLib"), 186);

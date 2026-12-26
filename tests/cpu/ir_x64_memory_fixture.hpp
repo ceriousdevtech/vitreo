@@ -77,6 +77,9 @@ protected:
         EXPECT_TRUE(lowered.ok) << ir::decline_reason_name(lowered.reason);
         if (!lowered.ok) return nullptr;
         auto* native = jit->compile(block);
+        // The compile may have retired cold code; execute() would report that
+        // once as StaleCode instead of running the block.
+        (void)jit->synchronize_arena_generation();
         EXPECT_NE(native, nullptr);
         EXPECT_TRUE(jit->ir_emit_active())
             << "must execute native IR; backend declined with "
@@ -124,7 +127,7 @@ inline void append_disp32(std::vector<u8>& bytes, i64 disp) {
 
 // The whole accepted shape space, swept. Flags are the point: a narrow record
 // masks its payloads to its own width, so a lowering that published the wrong
-// width would agree on the RESULT and disagree only on CF/OF/SF/PF — which is
+// width would agree on the RESULT and disagree only on CF/OF/SF/PF -- which is
 // why every case compares materialized RFLAGS as well as all sixteen GPRs and
 // the scratch window.
 class IrEmit64NarrowAlu : public IrEmit64Memory {

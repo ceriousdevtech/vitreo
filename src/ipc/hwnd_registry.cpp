@@ -2,7 +2,10 @@
 /// @file hwnd_registry.cpp
 
 #include "ipc/hwnd_registry.hpp"
+#include "ipc/ipc_switches.hpp"
+#include "vitreo/case_fold.hpp"
 
+#include <array>
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -335,6 +338,18 @@ struct Cache {
     u64 index_epoch = 0;       // epoch the full directory index is valid for
     std::unordered_map<u32, CachedWindow> windows;
     std::vector<u32> index;    // sorted HWNDs with a present record
+    // The foreground history (runtime/hwnds/foreground) as last read, valid
+    // while `foreground_epoch == epoch` and the stamp is generation-based:
+    // every hwnd_registry_set_foreground bumps the generation after its data
+    // write, so an unchanged generation means an unchanged file.
+    u64 foreground_epoch = 0;
+    std::vector<u32> foreground;
+    // The top-level Z order and the WinEvent registrations, valid under the
+    // same rule as the foreground history.
+    u64 top_level_epoch = 0;
+    std::vector<u32> top_level;
+    u64 listener_epoch = 0;
+    std::vector<WinEventListener> listeners;
 };
 
 Cache& cache() {
@@ -424,13 +439,37 @@ void refresh_sidecars_locked(Cache& c, u32 hwnd, CachedWindow& w) {
     w.sidecar_epoch = c.epoch;
 }
 
+// Window attributes live beside the record for the same reason visibility
+// does: a geometry-only publish rewrites the record and must not clobber them.
+std::string attributes_path(u32 hwnd) {
+    const std::string path = record_path(hwnd);
+    return path.empty() ? std::string{} : path + ".attrs";
+}
+
+struct AttributesRecord {
+    u32 magic;
+    u32 style, ex_style;
+    i32 rect[4];
+    i32 normal_rect[4];
+    i32 client_x, client_y;
+    u64 hinstance;
+    u32 ctrl_id;
+    u32 class_style;
+    u64 user_data;
+    u32 class_atom;
+    u32 flags;  // bit 0 enabled, 1 minimized, 2 maximized, 3 unicode, 4 game
+};
+constexpr u32 kAttributesMagic = 0x32544157u;  // "WAT2"
+
 void remove_window_files(u32 hwnd) {
     (void)hwnd_registry_update_child_order(ChildOrderAction::Remove,hwnd,0);
+    hwnd_registry_remove_top_level(hwnd);
     std::error_code rm_ec;
     fs::remove(record_path(hwnd), rm_ec);
     fs::remove(parent_path(hwnd), rm_ec);
     fs::remove(visible_path(hwnd), rm_ec);
     fs::remove(present_host_path(hwnd), rm_ec);
+    fs::remove(attributes_path(hwnd), rm_ec);
     fs::remove(shell_properties_path(hwnd), rm_ec);
 }
 
@@ -691,17 +730,6 @@ void copy_fixed(char* dst, usize cap, std::string_view src) {
     std::memset(dst + n, 0, cap - n);
 }
 
-bool iequals_ascii(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i) {
-        char ca = a[i], cb = b[i];
-        if (ca >= 'A' && ca <= 'Z') ca = static_cast<char>(ca - 'A' + 'a');
-        if (cb >= 'A' && cb <= 'Z') cb = static_cast<char>(cb - 'A' + 'a');
-        if (ca != cb) return false;
-    }
-    return true;
-}
-
 }  // namespace
 
 void hwnd_registry_publish(u32 hwnd, i32 client_w, i32 client_h,
@@ -809,7 +837,14 @@ void hwnd_registry_set_present_host(u32 hwnd, u32 host_pid) {
 void hwnd_registry_set_visible(u32 hwnd, bool visible) {
     const std::string path = visible_path(hwnd);
     if (path.empty()) return;
-    const int fd = ::open(path.c_str(), O_RDWR | O_CREAT, 0600);
+    int fd = ::open(path.c_str(), O_RDWR | O_CREAT, 0600);
+    if (fd < 0 && errno == ENOENT) {
+        // A window's creation state is published before its record (the
+        // first window of a capsule finds no registry directory yet).
+        std::error_code ec;
+        fs::create_directories(registry_directory(), ec);
+        fd = ::open(path.c_str(), O_RDWR | O_CREAT, 0600);
+    }
     if (fd < 0) return;
     if (::flock(fd, LOCK_EX) != 0) {
         ::close(fd);
@@ -906,6 +941,117 @@ std::optional<HwndRegistryEntry> hwnd_registry_lookup(u32 hwnd) {
     return entry_from(*w);
 }
 
+void hwnd_registry_set_attributes(u32 hwnd, const HwndRegistryAttributes& a) {
+    const std::string path = attributes_path(hwnd);
+    if (path.empty()) return;
+    AttributesRecord record;
+    std::memset(&record, 0, sizeof(record));  // padding takes part in the compare
+    record = AttributesRecord{
+        kAttributesMagic, a.style, a.ex_style,
+        {a.left, a.top, a.right, a.bottom},
+        {a.normal_left, a.normal_top, a.normal_right, a.normal_bottom},
+        a.client_x, a.client_y, a.hinstance, a.ctrl_id, a.class_style,
+        a.user_data, a.class_atom,
+        (a.enabled ? 1u : 0u) | (a.minimized ? 2u : 0u) | (a.maximized ? 4u : 0u) |
+            (a.unicode ? 8u : 0u) | (a.game ? 16u : 0u),
+    };
+    // Unchanged attributes are the common case (every repaint-driven publish);
+    // skip the write so readers' caches are not invalidated for nothing.
+    {
+        const int fd = ::open(path.c_str(), O_RDONLY);
+        if (fd >= 0) {
+            AttributesRecord current{};
+            const bool same =
+                ::pread(fd, &current, sizeof(current), 0) ==
+                    static_cast<ssize_t>(sizeof(current)) &&
+                std::memcmp(&current, &record, sizeof(record)) == 0;
+            ::close(fd);
+            if (same) return;
+        }
+    }
+    const int fd = ::open(path.c_str(), O_RDWR | O_CREAT, 0600);
+    if (fd < 0) return;
+    if (::flock(fd, LOCK_EX) != 0) {
+        ::close(fd);
+        return;
+    }
+    (void)(::pwrite(fd, &record, sizeof(record), 0) ==
+               static_cast<ssize_t>(sizeof(record)) &&
+           ::ftruncate(fd, static_cast<off_t>(sizeof(record))) == 0);
+    (void)::flock(fd, LOCK_UN);
+    ::close(fd);
+}
+
+std::optional<HwndRegistryAttributes> hwnd_registry_attributes(u32 hwnd) {
+    if (!hwnd_registry_lookup(hwnd).has_value()) return std::nullopt;
+    const std::string path = attributes_path(hwnd);
+    if (path.empty()) return std::nullopt;
+    const int fd = ::open(path.c_str(), O_RDONLY);
+    if (fd < 0) return std::nullopt;
+    AttributesRecord r{};
+    const bool ok = ::pread(fd, &r, sizeof(r), 0) == static_cast<ssize_t>(sizeof(r)) &&
+                    r.magic == kAttributesMagic;
+    ::close(fd);
+    if (!ok) return std::nullopt;
+    HwndRegistryAttributes a;
+    a.style = r.style;
+    a.ex_style = r.ex_style;
+    a.left = r.rect[0]; a.top = r.rect[1]; a.right = r.rect[2]; a.bottom = r.rect[3];
+    a.normal_left = r.normal_rect[0]; a.normal_top = r.normal_rect[1];
+    a.normal_right = r.normal_rect[2]; a.normal_bottom = r.normal_rect[3];
+    a.client_x = r.client_x;
+    a.client_y = r.client_y;
+    a.hinstance = r.hinstance;
+    a.ctrl_id = r.ctrl_id;
+    a.class_style = r.class_style;
+    a.user_data = r.user_data;
+    a.class_atom = r.class_atom;
+    a.enabled = (r.flags & 1u) != 0;
+    a.minimized = (r.flags & 2u) != 0;
+    a.maximized = (r.flags & 4u) != 0;
+    a.unicode = (r.flags & 8u) != 0;
+    a.game = (r.flags & 16u) != 0;
+    return a;
+}
+
+std::optional<HwndRegistryIdentity> hwnd_registry_identity(u32 hwnd) {
+    const std::string dir = registry_directory();
+    if (dir.empty() || hwnd == 0) return std::nullopt;
+    Cache& c = cache();
+    std::lock_guard<std::mutex> lk(c.lock);
+    (void)observe_locked(c, dir);
+    const CachedWindow* w = resolve_locked(c, hwnd);
+    if (w == nullptr || !w->present) return std::nullopt;
+    const auto bounded = [](const char* text, usize capacity) {
+        return std::string(text, ::strnlen(text, capacity));
+    };
+    return HwndRegistryIdentity{
+        bounded(w->record.class_name, sizeof(w->record.class_name)),
+        bounded(w->record.title, sizeof(w->record.title))};
+}
+
+void hwnd_registry_set_title(u32 hwnd, std::string_view title) {
+    const std::string final_path = record_path(hwnd);
+    if (final_path.empty()) return;
+    HwndRecord record{};
+    if (!parse_record(final_path, record) || record.hwnd != hwnd ||
+        record.owner_host_pid != static_cast<u32>(::getpid())) {
+        return;
+    }
+    copy_fixed(record.title, sizeof(record.title), title);
+    const std::string temp_path = final_path + ".tmp";
+    {
+        std::ofstream out(temp_path, std::ios::binary | std::ios::trunc);
+        if (!out) return;
+        out.write(reinterpret_cast<const char*>(&record), sizeof(record));
+        if (!out.good()) return;
+    }
+    std::error_code ec;
+    fs::rename(temp_path, final_path, ec);
+    if (ec) return;
+    bump_generation();
+}
+
 std::optional<u32> hwnd_registry_set_parent(u32 hwnd, u32 parent_hwnd) {
     if (!hwnd_registry_lookup(hwnd).has_value()) return std::nullopt;
     const std::string path = parent_path(hwnd);
@@ -982,10 +1128,10 @@ std::optional<HwndRegistryEntry> hwnd_registry_find_window(
         const HwndRecord& record = it->second.record;
         const std::string_view rec_class{record.class_name};
         const std::string_view rec_title{record.title};
-        if (!class_name.empty() && !iequals_ascii(rec_class, class_name)) {
+        if (!class_name.empty() && !ascii_iequals(rec_class, class_name)) {
             continue;
         }
-        if (!title.empty() && !iequals_ascii(rec_title, title)) continue;
+        if (!title.empty() && !ascii_iequals(rec_title, title)) continue;
         // resolve_locked applies the liveness rule (and reaps a dead owner).
         if (const CachedWindow* w = resolve_locked(c, hwnd)) {
             return entry_from(*w);
@@ -1092,6 +1238,318 @@ bool hwnd_registry_update_child_order(ChildOrderAction action,u32 hwnd,u32 paren
 bool hwnd_registry_scene_publication_ok() {
     const auto scope=capsule_root();std::lock_guard lock(publication_health_mutex());
     return !publication_failures().contains(scope);
+}
+
+// runtime/hwnds/foreground: the windows most recently made active, newest
+// first, as u32 values. When the foreground window goes away (its process
+// exits) the next live one is the foreground window again, as Windows makes
+// another top-level window active when the active one is destroyed.
+namespace {
+constexpr usize kForegroundHistory = 16;
+}
+
+void hwnd_registry_set_foreground(u32 hwnd) {
+    const std::string dir = registry_directory();
+    if (dir.empty() || hwnd == 0) return;
+    std::error_code error;
+    fs::create_directories(dir, error);
+    if (error) return;
+    const std::string path = dir + "/foreground";
+    const int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd < 0) return;
+    if (::flock(fd, LOCK_EX) != 0) {
+        ::close(fd);
+        return;
+    }
+    std::array<u32, kForegroundHistory> history{};
+    const ssize_t got = ::pread(fd, history.data(), sizeof(history), 0);
+    const usize count = got > 0 ? static_cast<usize>(got) / sizeof(u32) : 0;
+    std::vector<u32> next{hwnd};
+    for (usize i = 0; i < count && next.size() < kForegroundHistory; ++i) {
+        if (history[i] != 0 && history[i] != hwnd) next.push_back(history[i]);
+    }
+    const auto bytes = static_cast<ssize_t>(next.size() * sizeof(u32));
+    if (::pwrite(fd, next.data(), static_cast<size_t>(bytes), 0) == bytes) {
+        (void)::ftruncate(fd, bytes);
+    }
+    (void)::flock(fd, LOCK_UN);
+    ::close(fd);
+    // After the data write, like every other writer: readers cache the
+    // history by generation (hwnd_registry_foreground).
+    (void)bump_generation();
+}
+
+namespace {
+std::vector<u32> read_foreground_history(const std::string& dir) {
+    const int fd = ::open((dir + "/foreground").c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return {};
+    std::array<u32, kForegroundHistory> history{};
+    ssize_t got = -1;
+    if (::flock(fd, LOCK_SH) == 0) {
+        got = ::pread(fd, history.data(), sizeof(history), 0);
+        (void)::flock(fd, LOCK_UN);
+    }
+    ::close(fd);
+    const usize count = got > 0 ? static_cast<usize>(got) / sizeof(u32) : 0;
+    std::vector<u32> out;
+    out.reserve(count);
+    for (usize i = 0; i < count; ++i) {
+        if (history[i] != 0) out.push_back(history[i]);
+    }
+    return out;
+}
+} // namespace
+
+// GetForegroundWindow / GetGUIThreadInfo ask this on every call (a game's
+// GameThread polls it every frame). The history file is re-read only when the
+// registry generation moved; the steady state is the cache's fstat + pread on
+// the held generation fd plus the liveness check of the window's owner, so a
+// foreground change by any process, or its owner's exit, is seen on the next
+// call. VITREO_HWND_FOREGROUND_CACHE=0 re-reads the file every call (A/B).
+std::optional<u32> hwnd_registry_foreground() {
+    const std::string dir = registry_directory();
+    if (dir.empty()) return std::nullopt;
+    if (!switches::ipc::hwnd_foreground_cache.enabled()) {
+        for (const u32 hwnd : read_foreground_history(dir)) {
+            if (hwnd_registry_lookup(hwnd).has_value()) return hwnd;
+        }
+        return std::nullopt;
+    }
+    Cache& c = cache();
+    std::lock_guard<std::mutex> lk(c.lock);
+    const u64 epoch = observe_locked(c, dir);
+    if (!c.stamp.by_generation || c.foreground_epoch != epoch) {
+        // Generation read first (observe_locked), file second: a writer that
+        // lands in between leaves newer data under the older generation, and
+        // its bump makes the next call re-read anyway.
+        c.foreground = read_foreground_history(dir);
+        c.foreground_epoch = c.stamp.by_generation ? epoch : 0;
+    }
+    for (const u32 hwnd : c.foreground) {
+        if (resolve_locked(c, hwnd) != nullptr) return hwnd;
+    }
+    return std::nullopt;
+}
+
+// runtime/hwnds/top-level-order and runtime/hwnds/win-event-hooks: arrays of
+// fixed records, rewritten in place under the file's lock. Readers cache them
+// by registry generation, which every writer moves after its data write.
+namespace {
+
+template <typename Record>
+class RecordFile {
+public:
+    RecordFile(const std::string& path, bool write) {
+        m_fd = ::open(path.c_str(), (write ? O_RDWR | O_CREAT : O_RDONLY) | O_CLOEXEC, 0600);
+        if (m_fd >= 0 && ::flock(m_fd, write ? LOCK_EX : LOCK_SH) != 0) {
+            ::close(m_fd);
+            m_fd = -1;
+        }
+    }
+    ~RecordFile() {
+        if (m_fd < 0) return;
+        (void)::flock(m_fd, LOCK_UN);
+        ::close(m_fd);
+    }
+    RecordFile(const RecordFile&) = delete;
+    RecordFile& operator=(const RecordFile&) = delete;
+
+    [[nodiscard]] bool open() const { return m_fd >= 0; }
+    [[nodiscard]] std::vector<Record> read() const {
+        struct stat st {};
+        if (m_fd < 0 || ::fstat(m_fd, &st) != 0 || st.st_size <= 0) return {};
+        std::vector<Record> records(static_cast<usize>(st.st_size) / sizeof(Record));
+        const usize bytes = records.size() * sizeof(Record);
+        const ssize_t got = ::pread(m_fd, records.data(), bytes, 0);
+        records.resize(got > 0 ? static_cast<usize>(got) / sizeof(Record) : 0);
+        return records;
+    }
+    [[nodiscard]] bool write(const std::vector<Record>& records) const {
+        const auto bytes = static_cast<ssize_t>(records.size() * sizeof(Record));
+        return ::pwrite(m_fd, records.data(), static_cast<usize>(bytes), 0) == bytes &&
+               ::ftruncate(m_fd, bytes) == 0;
+    }
+
+private:
+    int m_fd{-1};
+};
+
+struct TopLevelRecord {
+    u32 hwnd;
+    u32 topmost;
+    bool operator==(const TopLevelRecord&) const = default;
+};
+static_assert(sizeof(WinEventListener) == 6 * sizeof(u32));
+
+std::string top_level_order_path(const std::string& dir) { return dir + "/top-level-order"; }
+std::string win_event_hooks_path(const std::string& dir) { return dir + "/win-event-hooks"; }
+
+// A process that is killed between creating a window and publishing it leaves
+// an entry nobody removes. Beyond this length the list drops those.
+constexpr usize kTopLevelPruneAt = 1024;
+
+} // namespace
+
+bool hwnd_registry_place_top_level(const std::vector<u32>& moved, u32 after,
+                                   const std::vector<TopLevelBand>& bands) {
+    constexpr u32 kTop = 0, kBottom = 1;
+    const std::string dir = registry_directory();
+    if (dir.empty() || moved.empty()) return true;
+    std::error_code error;
+    fs::create_directories(dir, error);
+    if (error) return false;
+    {
+        const RecordFile<TopLevelRecord> file(top_level_order_path(dir), true);
+        if (!file.open()) return false;
+        const std::vector<TopLevelRecord> before = file.read();
+        const auto topmost = [&](u32 hwnd) {
+            return std::any_of(bands.begin(), bands.end(), [hwnd](const TopLevelBand& b) {
+                return b.hwnd == hwnd && b.topmost;
+            });
+        };
+        const auto moves = [&](u32 hwnd) {
+            return std::find(moved.begin(), moved.end(), hwnd) != moved.end();
+        };
+        std::vector<TopLevelRecord> order;
+        order.reserve(before.size() + moved.size());
+        for (TopLevelRecord record : before) {
+            if (moves(record.hwnd)) continue;
+            for (const TopLevelBand& band : bands) {
+                if (band.hwnd == record.hwnd) record.topmost = band.topmost ? 1 : 0;
+            }
+            order.push_back(record);
+        }
+        if (order.size() >= kTopLevelPruneAt) {
+            std::erase_if(order, [&](const TopLevelRecord& record) {
+                const bool mine = std::any_of(
+                    bands.begin(), bands.end(),
+                    [&](const TopLevelBand& b) { return b.hwnd == record.hwnd; });
+                return !mine && ::access(record_path(record.hwnd).c_str(), F_OK) != 0;
+            });
+        }
+        auto at = order.end();
+        if (after != kBottom) {
+            at = std::find_if(order.begin(), order.end(), [&](const TopLevelRecord& r) {
+                return after != kTop && r.hwnd == after;
+            });
+            if (at != order.end()) {
+                ++at;
+            } else if (topmost(moved.back())) {
+                at = order.begin();
+            } else {
+                at = std::find_if(order.begin(), order.end(),
+                                  [](const TopLevelRecord& r) { return r.topmost == 0; });
+            }
+        }
+        std::vector<TopLevelRecord> group;
+        for (const u32 hwnd : moved) group.push_back({hwnd, topmost(hwnd) ? 1u : 0u});
+        order.insert(at, group.begin(), group.end());
+        // A window raised while it is already on top changes nothing for
+        // anybody: do not invalidate every reader for it.
+        if (order == before) return true;
+        if (!file.write(order)) return false;
+    }
+    return bump_generation();
+}
+
+void hwnd_registry_remove_top_level(u32 hwnd) {
+    const std::string dir = registry_directory();
+    if (dir.empty() || hwnd == 0) return;
+    if (::access(top_level_order_path(dir).c_str(), F_OK) != 0) return;
+    {
+        const RecordFile<TopLevelRecord> file(top_level_order_path(dir), true);
+        if (!file.open()) return;
+        std::vector<TopLevelRecord> order = file.read();
+        if (std::erase_if(order, [hwnd](const TopLevelRecord& r) { return r.hwnd == hwnd; }) ==
+            0) {
+            return;
+        }
+        if (!file.write(order)) return;
+    }
+    (void)bump_generation();
+}
+
+std::vector<u32> hwnd_registry_top_level_order() {
+    const std::string dir = registry_directory();
+    if (dir.empty()) return {};
+    Cache& c = cache();
+    std::lock_guard<std::mutex> lk(c.lock);
+    const u64 epoch = observe_locked(c, dir);
+    if (!c.stamp.by_generation || c.top_level_epoch != epoch) {
+        c.top_level.clear();
+        for (const TopLevelRecord& r :
+             RecordFile<TopLevelRecord>(top_level_order_path(dir), false).read()) {
+            c.top_level.push_back(r.hwnd);
+        }
+        c.top_level_epoch = c.stamp.by_generation ? epoch : 0;
+    }
+    std::vector<u32> live;
+    live.reserve(c.top_level.size());
+    for (const u32 hwnd : c.top_level) {
+        if (resolve_locked(c, hwnd) != nullptr) live.push_back(hwnd);
+    }
+    return live;
+}
+
+void hwnd_registry_add_win_event_listener(const WinEventListener& listener) {
+    const std::string dir = registry_directory();
+    if (dir.empty()) return;
+    std::error_code error;
+    fs::create_directories(dir, error);
+    if (error) return;
+    {
+        const RecordFile<WinEventListener> file(win_event_hooks_path(dir), true);
+        if (!file.open()) return;
+        std::vector<WinEventListener> listeners = file.read();
+        // A killed process cannot withdraw its registrations.
+        std::erase_if(listeners, [](const WinEventListener& l) {
+            return !process_is_live(static_cast<pid_t>(l.host_pid));
+        });
+        listeners.push_back(listener);
+        if (!file.write(listeners)) return;
+    }
+    (void)bump_generation();
+}
+
+void hwnd_registry_remove_win_event_listener(u32 handle) {
+    const std::string dir = registry_directory();
+    if (dir.empty()) return;
+    if (::access(win_event_hooks_path(dir).c_str(), F_OK) != 0) return;
+    const u32 self = static_cast<u32>(::getpid());
+    {
+        const RecordFile<WinEventListener> file(win_event_hooks_path(dir), true);
+        if (!file.open()) return;
+        std::vector<WinEventListener> listeners = file.read();
+        if (std::erase_if(listeners, [&](const WinEventListener& l) {
+                return l.host_pid == self && l.handle == handle;
+            }) == 0) {
+            return;
+        }
+        if (!file.write(listeners)) return;
+    }
+    (void)bump_generation();
+}
+
+std::vector<u32> hwnd_registry_win_event_peers(u32 event, u32 process_id, u32 thread_id) {
+    const std::string dir = registry_directory();
+    if (dir.empty()) return {};
+    Cache& c = cache();
+    std::lock_guard<std::mutex> lk(c.lock);
+    const u64 epoch = observe_locked(c, dir);
+    if (!c.stamp.by_generation || c.listener_epoch != epoch) {
+        c.listeners = RecordFile<WinEventListener>(win_event_hooks_path(dir), false).read();
+        c.listener_epoch = c.stamp.by_generation ? epoch : 0;
+    }
+    const u32 self = static_cast<u32>(::getpid());
+    std::vector<u32> peers;
+    for (const WinEventListener& l : c.listeners) {
+        if (l.host_pid == self || event < l.event_min || event > l.event_max) continue;
+        if (l.process_id != 0 && l.process_id != process_id) continue;
+        if (l.thread_id != 0 && l.thread_id != thread_id) continue;
+        if (std::find(peers.begin(), peers.end(), l.host_pid) != peers.end()) continue;
+        if (process_is_live(static_cast<pid_t>(l.host_pid))) peers.push_back(l.host_pid);
+    }
+    return peers;
 }
 
 std::optional<u64> hwnd_registry_scene_generation() {

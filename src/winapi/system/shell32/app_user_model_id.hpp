@@ -24,11 +24,15 @@
 #include <vitreo/common.hpp>
 
 namespace vitreo::capsule { class Vfs; }
-namespace vitreo::winapi { class Marshaler; class ShellPathManager; }
+namespace vitreo::winapi { class Marshaler; }
+namespace vitreo::winapi::inline shell32 { class ShellPathManager; }
 
 #include <array>
 #include <optional>
 #include <string>
+#include <vector>
+
+#include "winapi/com/ole32/shell_link_format.hpp"
 
 namespace vitreo::winapi::shell {
 
@@ -99,5 +103,13 @@ struct CanonicalShellValue {
 /// Jump List usage data and the AppUserModelID / IShellLink / IShellItem
 /// forms have no Vitreo destination store: they log UNIMPLEMENTED once.
 void add_to_recent_docs(Marshaler& m, ShellPathManager& paths, capsule::Vfs& vfs);
+
+/// The Recent-folder shortcut SHAddToRecentDocs writes for @p target: an
+/// [MS-SHLLINK] link with the target's LinkTargetIDList (built from @p facts),
+/// @p working_dir, and a RelativePath from @p link_path.
+[[nodiscard]] std::vector<u8> recent_shell_link_bytes(const std::string& target,
+                                                      const std::string& working_dir,
+                                                      const ole32::shell_link::TargetFacts& facts,
+                                                      const std::string& link_path);
 
 } // namespace vitreo::winapi::shell

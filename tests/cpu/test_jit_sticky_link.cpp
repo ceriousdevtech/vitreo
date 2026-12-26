@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — sticky RET/continuation links and the byte-addressed L1
+// JIT execution tests -- sticky RET/continuation links and the byte-addressed L1
 
 #include "jit_exec_test_fixture.hpp"
 
@@ -200,7 +200,12 @@ TEST_F(JitExecTest, ByteAddressedL1KeepsCoverAndSuffixResident) {
     m_jit->set_block_cache(&cache);
     JitCompiler::enable_jit_link();
 
-    ASSERT_NE(BlockCache::l1_index(0x1000), BlockCache::l1_index(0x1002));
+    // The two starts share a set and take a way each.
+    ASSERT_EQ(BlockCache::l1_index(0x1000), BlockCache::l1_index(0x1002));
+    const auto resident = [&](GuestAddr address) {
+        const usize set = BlockCache::l1_index(address);
+        return cache.l1_view(set).tag == address || cache.l1_view(set + 1).tag == address;
+    };
 
     auto decode_at = [&](GuestAddr address, const u8* code,
                          usize length) -> BasicBlock {
@@ -264,26 +269,15 @@ TEST_F(JitExecTest, ByteAddressedL1KeepsCoverAndSuffixResident) {
     auto* alias_compiled =
         compile_publish(0x1002, image + 2, sizeof(image) - 2);
     ASSERT_NE(alias_compiled, nullptr);
-    // Cover and suffix own distinct byte-addressed L1 slots.
-    {
-        BlockCache::L1Entry* l1 = cache.l1_base();
-        ASSERT_NE(l1, nullptr);
-        BasicBlock* slot = l1[BlockCache::l1_index(0x1000)].block;
-        ASSERT_NE(slot, nullptr);
-        EXPECT_EQ(slot->start_addr, 0x1000u);
-        BasicBlock* suffix_slot = l1[BlockCache::l1_index(0x1002)].block;
-        ASSERT_NE(suffix_slot, nullptr);
-        EXPECT_EQ(suffix_slot->start_addr, 0x1002u);
-    }
+    EXPECT_TRUE(resident(0x1000));
+    EXPECT_TRUE(resident(0x1002));
     auto* pred_compiled =
         compile_publish(0x2000, pred_code, sizeof(pred_code));
     ASSERT_NE(pred_compiled, nullptr);
-    EXPECT_EQ(cache.l1_base()[BlockCache::l1_index(0x1000)].block->start_addr,
-              0x1000u);
-    // lookup(suffix) must not disturb the cover's independent slot.
+    EXPECT_TRUE(resident(0x1000));
+    // lookup(suffix) must not displace the cover.
     EXPECT_NE(cache.lookup(0x1002), nullptr);
-    EXPECT_EQ(cache.l1_base()[BlockCache::l1_index(0x1000)].block->start_addr,
-              0x1000u);
+    EXPECT_TRUE(resident(0x1000));
 
     m_cpu->init_protected_mode();
     m_cpu->gpr.set32(ESP, 0x10000);

@@ -18,8 +18,8 @@ namespace vitreo::cli {
 /// installers (App Installer and `wusa.exe`), not Windows Installer packages.
 enum class InstallerPackageAction {
     None,          ///< Not an installer package; run it as a PE.
-    Install,       ///< `.msi` — `msiexec /i`.
-    Patch,         ///< `.msp` — `msiexec /p`.
+    Install,       ///< `.msi` -- `msiexec /i`.
+    Patch,         ///< `.msp` -- `msiexec /p`.
     Unsupported,   ///< A recognized installer type this runtime does not run.
 };
 

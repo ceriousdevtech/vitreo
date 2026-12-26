@@ -566,44 +566,28 @@ TEST(NativeScrollbarTest, RendersRangeAndVisibilityWithoutScrollingGuestContent)
     bridge.destroy_window(30);
 }
 
-TEST(NativeToolbarTest, MappedButtonFaceIsTransparentAndImagePixelsRemainOpaque) {
+namespace vitreo::windowing {
+NSImage* vtr_image_from_rgba_for_tests(const std::vector<u8>& rgba, i32 cx, i32 cy);
+}
+
+TEST(NativeToolbarTest, ImageListPixelsKeepStraightAlpha) {
     using namespace vitreo;
     using namespace vitreo::windowing;
-    CocoaBridge bridge;
-    WindowData window; window.title = L"Toolbar alpha contract";
-    window.rect = {0, 0, 300, 100}; window.client_rect = window.rect;
-    ASSERT_TRUE(bridge.create_window(40, window).is_ok());
-    WindowData toolbar; toolbar.handle = 41; toolbar.parent = 40;
-    toolbar.rect = {0, 0, 300, 24}; toolbar.client_rect = toolbar.rect;
-    bridge.add_child_view(40, 41, toolbar, 0, L"ToolbarWindow32", L"");
-    // A 2x1 24-bit BMP: mapped COLOR_BTNFACE followed by an opaque red pixel.
-    std::vector<u8> bmp(62, 0);
-    auto word = [&](usize at, u16 v) { bmp[at] = v; bmp[at + 1] = v >> 8; };
-    auto dword = [&](usize at, u32 v) { word(at, v); word(at + 2, v >> 16); };
-    bmp[0] = 'B'; bmp[1] = 'M'; dword(2, 62); dword(10, 54); dword(14, 40);
-    dword(18, 2); dword(22, 1); word(26, 1); word(28, 24); dword(34, 8);
-    bmp[54] = bmp[55] = bmp[56] = 240; bmp[59] = 255;
-    const u32 bitmap = bridge.register_bitmap_bmp(bmp);
-    ASSERT_NE(bitmap, 0u); ASSERT_EQ(bridge.toolbar_add_bitmap(41, bitmap, 1), 0);
-    CocoaBridge::ToolbarButton button; button.image = 0; button.command = 1; button.state = 4;
-    ASSERT_TRUE(bridge.toolbar_insert_buttons(41, 0, {button}));
-    NSButton* nativeButton = nil;
-    for (NSWindow* native in NSApp.windows) if ([native.title isEqualToString:@"Toolbar alpha contract"])
-        for (NSView* container in native.contentView.subviews)
-            for (NSView* child in container.subviews)
-                if ([child isKindOfClass:NSButton.class] && child.tag == 1) nativeButton = (NSButton*)child;
-    ASSERT_NE(nativeButton, nil);
-    NSImageRep* representation = nativeButton.image.representations.firstObject;
+    // Toolbar / list-view / ComboBoxEx images are straight-alpha RGBA from
+    // the image list: a transparent pixel stays transparent and an opaque
+    // red one stays red (no premultiplication, no colour key guessing).
+    const std::vector<u8> rgba = {0, 0, 0, 0, 255, 0, 0, 255};
+    NSImage* image = vitreo::windowing::vtr_image_from_rgba_for_tests(rgba, 2, 1);
+    ASSERT_NE(image, nil);
+    NSImageRep* representation = image.representations.firstObject;
     ASSERT_TRUE([representation isKindOfClass:NSBitmapImageRep.class]);
     NSBitmapImageRep* pixels = (NSBitmapImageRep*)representation;
     ASSERT_EQ(pixels.pixelsWide, 2); ASSERT_EQ(pixels.pixelsHigh, 1);
-    // Inspect the stored pixel values before host display-profile conversion.
     EXPECT_EQ(pixels.bitmapData[3], 0);
     EXPECT_EQ(pixels.bitmapData[4], 255);
     EXPECT_EQ(pixels.bitmapData[5], 0);
     EXPECT_EQ(pixels.bitmapData[6], 0);
     EXPECT_EQ(pixels.bitmapData[7], 255);
-    bridge.destroy_window(40);
 }
 
 // SetWindowRgn: Learn says nothing outside the region is displayed. A shaped

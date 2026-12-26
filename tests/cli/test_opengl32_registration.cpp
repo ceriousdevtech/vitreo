@@ -10,7 +10,7 @@
 #include "core/memory/guest_memory.hpp"
 #include "runtime/process/runtime_context.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <set>
 #include <string>

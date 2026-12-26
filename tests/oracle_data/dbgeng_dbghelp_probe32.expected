@@ -1,0 +1,253 @@
+[none] RemoveInvalidModuleList -> 0 err=dead
+[session] RemoveInvalidModuleList -> 0 err=dead
+[none] ReportSymbolLoadSummary(p,L"x",buf) -> 0 err=6
+[session] ReportSymbolLoadSummary(p,L"x",buf) -> 1 err=0
+[none] SymDeleteSymbolW(p,0,L"foo",0,0) -> 0 err=6
+[session] SymDeleteSymbolW(p,0,L"foo",0,0) -> 0 err=7e
+[none] SymEnumLinesW(p,0,0,0,cb,0) -> 0 err=6
+SymEnumLinesW(p,0,0,0,NULL,0) -> 1 err=dead
+[session] SymEnumLinesW(p,0,0,0,cb,0) -> 0 err=7e
+SymEnumLinesW(p,0,0,0,NULL,0) -> 1 err=dead
+[none] SymEnumSymbolsExW(p,0,L"*",cb,0,1) -> 0 err=6
+SymEnumSymbolsExW(p,0,L"*",NULL,0,1) -> 1 err=dead
+[session] SymEnumSymbolsExW(p,0,L"*",cb,0,1) -> 0 err=13e
+SymEnumSymbolsExW(p,0,L"*",NULL,0,1) -> 1 err=dead
+[none] SymEnumSymbolsForAddrW(p,pc,cb,0) -> 0 err=6
+SymEnumSymbolsForAddrW(p,pc,NULL,0) -> 0 err=57
+[session] SymEnumSymbolsForAddrW(p,pc,cb,0) -> 0 err=7e
+SymEnumSymbolsForAddrW(p,pc,NULL,0) -> 0 err=57
+[none] SymEnumTypesByNameW(p,0,L"*",cb,0) -> 0 err=6
+SymEnumTypesByNameW(p,0,L"*",NULL,0) -> 1 err=dead
+[session] SymEnumTypesByNameW(p,0,L"*",cb,0) -> 0 err=57
+SymEnumTypesByNameW(p,0,L"*",NULL,0) -> 1 err=dead
+[none] SymFromAddrW(p,pc,&d,sym) -> 0 err=6
+  disp -> 7 err=6
+[session] SymFromAddrW(p,pc,&d,sym) -> 0 err=7e
+  disp -> 7 err=7e
+[none] SymFromIndexW(p,0,1,sym) -> 0 err=6
+[session] SymFromIndexW(p,0,1,sym) -> 0 err=7e
+[none] SymFromInlineContextW(p,pc,0,&d,sym) -> 0 err=6
+  disp -> 7 err=6
+[session] SymFromInlineContextW(p,pc,0,&d,sym) -> 0 err=7e
+  disp -> 7 err=7e
+[none] SymFromNameW(p,L"foo",sym) -> 0 err=6
+SymFromNameW(p,L"kernel32!GetTickCount",sym) -> 0 err=6
+[session] SymFromNameW(p,L"foo",sym) -> 0 err=7e
+SymFromNameW(p,L"kernel32!GetTickCount",sym) -> 0 err=7e
+[none] SymFromTokenW(p,0,1,sym) -> 0 err=6
+[session] SymFromTokenW(p,0,1,sym) -> 0 err=7e
+[none] SymGetFileLineOffsets64(p,"m","f.c",buf,16) -> ffffffff err=6
+[session] SymGetFileLineOffsets64(p,"m","f.c",buf,16) -> ffffffff err=7e
+[none] SymGetLineFromNameW64(p,0,L"f.c",1,&d,line) -> 0 err=6
+  disp -> 7 err=6
+[session] SymGetLineFromNameW64(p,0,L"f.c",1,&d,line) -> 0 err=490
+  disp -> 7 err=490
+[none] SymGetSourceFileChecksumW(p,0,L"f.c",&t,buf,64,&n) -> 0 err=6
+  type -> 7 err=6
+  written -> 7 err=6
+[session] SymGetSourceFileChecksumW(p,0,L"f.c",&t,buf,64,&n) -> 0 err=7e
+  type -> 7 err=7e
+  written -> 7 err=7e
+[none] SymGetSourceFileFromTokenByTokenNameW(p,buf2,L"SRC",0,buf,260) -> 0 err=6
+[session] SymGetSourceFileFromTokenByTokenNameW(p,buf2,L"SRC",0,buf,260) -> 0 err=1ac
+[none] SymGetSourceFileTokenByTokenNameW(p,0,L"f.c",L"SRC",0,&tok,&n) -> 0 err=6
+  token -> 7 err=6
+  size -> 7 err=6
+[session] SymGetSourceFileTokenByTokenNameW(p,0,L"f.c",L"SRC",0,&tok,&n) -> 0 err=7e
+  token -> 7 err=7e
+  size -> 7 err=7e
+[none] SymGetSourceVarFromTokenW(p,buf2,0,L"SRCSRVTRG",buf,260) -> 0 err=6
+[session] SymGetSourceVarFromTokenW(p,buf2,0,L"SRCSRVTRG",buf,260) -> 0 err=1ac
+[none] SymGetTypeFromNameW(p,0,L"int",sym) -> 0 err=6
+[session] SymGetTypeFromNameW(p,0,L"int",sym) -> 0 err=0
+[none] SymGetTypeInfoEx(p,0,params) -> 0 err=80070057
+[session] SymGetTypeInfoEx(p,0,params) -> 0 err=80070057
+[none] SymGetUnwindInfo(p,pc,buf,&n) -> 0 err=6
+  size -> 100 err=6
+SymGetUnwindInfo(p,pc,NULL,&n) -> 0 err=6
+  size -> 0 err=6
+[session] SymGetUnwindInfo(p,pc,buf,&n) -> 0 err=7e
+  size -> 100 err=7e
+SymGetUnwindInfo(p,pc,NULL,&n) -> 0 err=7e
+  size -> 0 err=7e
+[none] SymNextW(p,sym) -> 0 err=6
+[session] SymNextW(p,sym) -> 0 err=7e
+[none] SymPrevW(p,sym) -> 0 err=6
+[session] SymPrevW(p,sym) -> 0 err=7e
+[none] SymAddrIncludeInlineTrace(p,pc) -> 0 err=0
+[session] SymAddrIncludeInlineTrace(p,pc) -> 0 err=0
+[none] SymCompareInlineTrace(p,pc,0,0,pc,0) -> 0 err=0
+[session] SymCompareInlineTrace(p,pc,0,0,pc,0) -> 5 err=0
+[none] SymQueryInlineTrace(p,pc,0,0,pc,&a,&b) -> 0 err=0
+  ctx -> 7 err=0
+  index -> 7 err=0
+[session] SymQueryInlineTrace(p,pc,0,0,pc,&a,&b) -> 0 err=0
+  ctx -> ffffffff err=0
+  index -> 0 err=0
+[none] SymSetScopeFromIndex(p,0,1) -> 0 err=6
+[session] SymSetScopeFromIndex(p,0,1) -> 0 err=57
+[none] SymSetScopeFromInlineContext(p,pc,0) -> 0 err=6
+[session] SymSetScopeFromInlineContext(p,pc,0) -> 0 err=7e
+[none] SymGetDiaSession(p,0,&s) -> 0 err=80070057
+  session -> 0 err=80070057
+[session] SymGetDiaSession(p,0,&s) -> 0 err=80070057
+  session -> 0 err=80070057
+[none] SymSetDiaSession(p,0,NULL) -> 0 err=80070057
+[session] SymSetDiaSession(p,0,NULL) -> 0 err=80070057
+[none] SymSetServiceManager(p,NULL) -> 0 err=0
+[session] [none] #1102 SymEnumSourceLinesExW(p,0,0,L"f.c",0,0,0,cb,0) -> 0 err=6
+#1102 (cb NULL) -> 1 err=dead
+[session] #1102 SymEnumSourceLinesExW(p,0,0,L"f.c",0,0,0,cb,0) -> 0 err=7e
+#1102 (cb NULL) -> 1 err=dead
+[none] #1103 SymGetLineFromAddrExW64(p,pc,0,&d,line) -> 0 err=6
+  disp -> 7 err=6
+[session] #1103 SymGetLineFromAddrExW64(p,pc,0,&d,line) -> 0 err=7e
+  disp -> 7 err=7e
+[none] #1116 SymGetLineFromInlineContextExW(p,pc,0,0,0,&d,line) -> 0 err=6
+  disp -> 7 err=6
+[session] #1116 SymGetLineFromInlineContextExW(p,pc,0,0,0,&d,line) -> 0 err=7e
+  disp -> 7 err=7e
+[none] #1119 SymFindNextMatchingInlineFrame(p,pc,0,&x) -> 0 err=6
+  out -> 7 err=6
+[session] #1119 SymFindNextMatchingInlineFrame(p,pc,0,&x) -> 49690100 err=7e
+  out -> 0 err=7e
+[none] #1120 SymEnumSymbolsForXfgHashW(p,0,0,cb,0) -> 0 err=6
+#1120 (cb NULL) -> 0 err=57
+[session] #1120 SymEnumSymbolsForXfgHashW(p,0,0,cb,0) -> 0 err=7e
+#1120 (cb NULL) -> 0 err=57
+[none] StackWalk2(0,p,thread,frame,ctx,...) -> 0 err=cb
+[session] StackWalk2(0,p,thread,frame,ctx,...) -> 0 err=0
+SymMatchStringA("Hello","h*o",FALSE) -> 1 err=dead
+SymMatchStringA("Hello","h*o",TRUE) -> 0 err=dead
+SymMatchStringA("Hello","H?llo",TRUE) -> 1 err=dead
+SymMatchStringA("Hello","Hel",FALSE) -> 0 err=dead
+SymMatchStringA("a.b","a#",FALSE) -> 0 err=dead
+SymMatchStringA("aaa","a+",FALSE) -> 1 err=dead
+SymMatchStringA("abc","[a-c]bc",FALSE) -> 1 err=dead
+SymMatchStringA(NULL,"*",FALSE) -> 0 err=6
+SymMatchStringA("x",NULL,FALSE) -> 0 err=6
+SymMatchStringW(L"Hello",L"h*o",FALSE) -> 1 err=dead
+SymMatchStringW(L"Hello",L"h*o",TRUE) -> 0 err=dead
+SymMatchStringW(L"ab",L"*",TRUE) -> 1 err=dead
+SymMatchStringW(L"",L"*",TRUE) -> 1 err=dead
+SymMatchStringW(NULL,L"*",TRUE) -> 0 err=6
+UnDecorateSymbolNameW(?f@@YAHH@Z,o,256,0) -> 12 err=dead
+  "int __cdecl f(int)"
+UnDecorateSymbolNameW(?f@@YAHH@Z,o,256,0x1000) -> 1 err=dead
+  "f"
+UnDecorateSymbolNameW(plain,o,256,0) -> 5 err=dead
+  "plain"
+UnDecorateSymbolNameW(?f@@YAHH@Z,o,4,0) -> 2 err=dead
+  "in"
+UnDecorateSymbolNameW(NULL,o,256,0) -> 0 err=8
+UnDecorateSymbolNameW(x,NULL,256,0) -> 12 err=57
+UnDecorateSymbolNameW(x,o,0,0) -> 0 err=57
+SymGetHomeDirectoryW(0,o,300) -> o err=dead ""
+SymGetHomeDirectoryW(1,o,300) -> o err=dead ""
+SymGetHomeDirectoryW(2,o,300) -> o err=dead ""
+SymGetHomeDirectoryW(3,o,300) -> NULL err=57 ""
+SymGetHomeDirectoryW(0,o,4)==o -> 1 err=dead
+  ""
+SymGetHomeDirectoryW(0,NULL,300) -> 0 err=57
+opt 0: SymGetExtendedOption -> 0 err=dead
+opt 1: SymGetExtendedOption -> 0 err=dead
+opt 2: SymGetExtendedOption -> 0 err=dead
+opt 3: SymGetExtendedOption -> 0 err=dead
+opt 4: SymGetExtendedOption -> 0 err=dead
+opt 5: SymGetExtendedOption -> 0 err=dead
+opt 6: SymGetExtendedOption -> 0 err=dead
+opt 7: SymGetExtendedOption -> 0 err=dead
+SymSetExtendedOption(1,TRUE) (returns old) -> 0 err=dead
+SymGetExtendedOption(1) -> 1 err=dead
+SymSetExtendedOption(1,FALSE) -> 1 err=dead
+SymSetExtendedOption(0x1000,TRUE) -> 0 err=dead
+SymGetExtendedOption(0x1000) -> 0 err=dead
+SymGetParentWindow(&h) -> 1 err=dead
+  hwnd -> 0 err=dead
+SymSetParentWindow(0x1234) -> 1 err=dead
+SymGetParentWindow(&h) -> 1 err=dead
+  hwnd -> 1234 err=dead
+SymGetParentWindow(NULL) -> CRASH c0000005
+SymAllocDiaString(L"abc")!=0 -> 1 err=dead
+  text "abc" prefix=8
+SymFreeDiaString(s) -> 0 err=dead
+SymFreeDiaString(NULL) -> 0 err=dead
+SymAllocDiaString(L"")!=0 -> 1 err=dead
+  prefix=2
+SymRegisterSourceFileUrlListCallback(cb,&prev) -> d210ee err=dead
+  prev -> 0 err=dead
+SymRegisterSourceFileUrlListCallback(0x1234,&prev)==cb? -> 1234 err=dead
+  prev==cb -> 1 err=dead
+SymRegisterSourceFileUrlListCallback(NULL,NULL) -> 0 err=dead
+SymRegisterGetSourcePathPartCallback(cb,&prev) -> ffffffffffffffff err=1ac
+  prev -> 0 err=1ac
+SymRegisterGetSourcePathPartCallback(NULL,NULL) -> ffffffffffffffff err=dead
+dbghelp(p,NULL) -> 0 err=57
+dbghelp(p,{1,0xc}) -> 0 err=dead
+  +8 -> 77 err=dead
+dbghelp(p,{1,0xd}) -> 0 err=dead
+dbghelp(p,{2,0x228}) -> 0 err=57
+  bytes:
+  text@0x1c ""
+dbghelp(p,{3,0xc}) -> 0 err=57
+dbghelp(NULL,{1,0xc}) -> 0 err=dead
+GetSymLoadError() -> 0 err=dead
+SetSymLoadError(0x1234) -> 0 err=dead
+GetSymLoadError() -> 1234 err=dead
+SetCheckUserInterruptShared(NULL) -> 0 err=dead
+SetCheckUserInterruptShared(cb) -> 0 err=dead
+SymMatchStringA("ab","a+") -> 0
+SymMatchStringA("a","a+") -> 1
+SymMatchStringA("abc","a+c") -> 0
+SymMatchStringA("aac","a+c") -> 1
+SymMatchStringA("bc","a+c") -> 0
+SymMatchStringA("","+") -> 1
+SymMatchStringA("x","+") -> 0
+SymMatchStringA("xyz","+") -> 0
+SymMatchStringA("aaa","a#") -> 1
+SymMatchStringA("","#") -> 1
+SymMatchStringA("x","#") -> 0
+SymMatchStringA("ab","a#") -> 0
+SymMatchStringA("a+","a+") -> 0
+SymMatchStringA("a#","a#") -> 0
+SymMatchStringA("abab","(ab)+") -> 0
+UnDecorateSymbolName(x,o,1,0) -> 0 err=57 ""
+UnDecorateSymbolName(x,o,2,0) -> 0 err=57 ""
+UnDecorateSymbolName(x,o,3,0) -> 1 err=dead "i"
+UnDecorateSymbolName(x,o,4,0) -> 2 err=dead "in"
+UnDecorateSymbolName(x,o,5,0) -> 3 err=dead "int"
+UnDecorateSymbolNameW(x,o,1,0) -> 0 err=57 ""
+UnDecorateSymbolNameW(x,o,2,0) -> 0 err=57 ""
+UnDecorateSymbolNameW(x,o,3,0) -> 1 err=dead "i"
+UnDecorateSymbolNameW(x,o,4,0) -> 2 err=dead "in"
+UnDecorateSymbolNameW(x,o,5,0) -> 3 err=dead "int"
+UnDecorateSymbolName(NULL,o,64,0) -> 0 err=57
+UnDecorateSymbolName(x,NULL,64,0) -> 0 err=57
+UnDecorateSymbolNameW(L"",o,64,0) -> 4 err=dead
+UnDecorateSymbolNameW(L"?bad",o,64,0) -> 7 err=dead
+  " ?? bad"
+SymSetExtendedOption(3,TRUE) -> 0 err=dead then Get -> 1
+SymSetExtendedOption(4,TRUE) -> 0 err=dead then Get -> 0
+SymSetExtendedOption(5,TRUE) -> 0 err=dead then Get -> 0
+SymSetExtendedOption(7,TRUE) -> 0 err=dead then Get -> 0
+SymSetExtendedOption(8,TRUE) -> 0 err=dead then Get -> 0
+SymSetExtendedOption(f,TRUE) -> 0 err=dead then Get -> 0
+SymSetExtendedOption(10,TRUE) -> 0 err=dead then Get -> 0
+SymSetExtendedOption(1f,TRUE) -> 0 err=dead then Get -> 0
+SymSetExtendedOption(20,TRUE) -> 0 err=dead then Get -> 0
+SymSetExtendedOption(3f,TRUE) -> 0 err=dead then Get -> 0
+SymSetExtendedOption(40,TRUE) -> 0 err=dead then Get -> 0
+SymSetExtendedOption(ff,TRUE) -> 0 err=dead then Get -> 0
+SymSetExtendedOption(100,TRUE) -> 0 err=dead then Get -> 0
+[none] SymEnumSymbols(cb) -> 0 err=6
+[none] SymEnumSymbolsW(cb) -> 0 err=6
+[none] SymEnumTypes(cb) -> 0 err=6
+[none] SymEnumTypesW(cb) -> 0 err=6
+[none] SymEnumerateSymbols(cb) -> 0 err=6
+[none] SymEnumLines(cb) -> 0 err=6
+[session] SymEnumSymbols(cb) -> 0 err=13e
+[session] SymEnumSymbolsW(cb) -> 0 err=13e
+[session] SymEnumTypes(cb) -> 0 err=57
+[session] SymEnumTypesW(cb) -> 0 err=57
+[session] SymEnumerateSymbols(cb) -> 0 err=13e
+[session] SymEnumLines(cb) -> 0 err=7e

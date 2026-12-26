@@ -20,8 +20,8 @@
     <string>Windows applications run by Vitreo record from the microphone when they ask for audio input.</string>
     <!-- Windows has no App Transport Security: WinHTTP, WinInet and crypt32's
          root auto-update fetch plain http:// URLs, which NSURLSession refuses
-         (-1022) once this plist is embedded without an exception. User
-         decision 2026-10-27: allow arbitrary loads, as Windows does. -->
+         (-1022) once this plist is embedded without an exception. Allow
+         arbitrary loads, as Windows does. -->
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsArbitraryLoads</key>

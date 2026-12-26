@@ -4,6 +4,8 @@
 
 #include "dxgi_test_fixture.hpp"
 #include "winapi/graphics/common/adapter_device_presence.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 
 #include <array>
 #include <utility>
@@ -111,10 +113,31 @@ TEST_F(DxgiManagerTest, Adapter3QueryVideoMemoryInfoMatchesDiscreteProfile) {
     EXPECT_EQ(cpu.gpr.rax, dxgi::ERROR_INVALID_CALL);
     EXPECT_EQ(memory.read_u32(COOKIE_ADDRESS).value(), 0xDEADu);
 
-    cpu.gpr.rdx = 0x100;
+    HandleTable handles;
+    SyncManager sync(handles);
+    manager.set_sync_manager(sync);
+    DxgiManager::ApiLock budget_lock(manager);
+    const Handle budget_event = sync.create_event(true, false, "");
+    ASSERT_NE(budget_event, 0u);
+    cpu.gpr.rdx = budget_event;
     manager.impl_RegisterVideoMemoryBudgetChangeNotificationEvent(marshaler);
     ASSERT_EQ(cpu.gpr.rax, dxgi::S_OK);
     EXPECT_EQ(memory.read_u32(COOKIE_ADDRESS).value(), 1u);
+    u32 error = 0;
+    auto event = sync.reference_event_for_signal(budget_event, error);
+    ASSERT_NE(event, nullptr);
+    bool manual = false;
+    bool signaled = false;
+    ASSERT_TRUE(event->query_for_io(manual, signaled));
+    EXPECT_TRUE(manual);
+    EXPECT_TRUE(signaled);
+    ASSERT_TRUE(event->reset_for_io());
+    set_last_error(0xbeef);
+    manager.impl_RegisterVideoMemoryBudgetChangeNotificationEvent(marshaler);
+    EXPECT_EQ(cpu.gpr.rax, dxgi::ERROR_INVALID_CALL);
+    EXPECT_EQ(get_last_error(), 0xbeefu);
+    ASSERT_TRUE(event->query_for_io(manual, signaled));
+    EXPECT_FALSE(signaled);
 
     cpu.gpr.r8 = 0;
     manager.impl_RegisterVideoMemoryBudgetChangeNotificationEvent(marshaler);
@@ -374,6 +397,25 @@ TEST_F(DxgiManagerTest, Adapter3ReservationFollowsAvailableOnceADeviceExists) {
     EXPECT_EQ(reserve(1, 1), dxgi::E_INVALIDARG);
     EXPECT_EQ(current(1), 0u);
     graphics_common::reset_adapter_device_presence_for_testing();
+}
+
+// Adapter profile policy: DedicatedVideoMemory is the working set capped at
+// half the Mac's RAM, so each machine gets its own number. Values are the
+// Macs' published RAM sizes and Metal working sets.
+TEST(DxgiDiscreteProfile, DedicatedVideoMemoryIsWorkingSetCappedAtHalfTheRam) {
+    constexpr u64 GiB = 1ull << 30;
+    // 24 GB Mac, working set ~18 GB: half the RAM wins.
+    EXPECT_EQ(discrete_profile_dedicated_video_memory(18 * GiB, 24 * GiB), 12 * GiB);
+    // 16 GB Mac, working set ~10.7 GB: 8 GB.
+    EXPECT_EQ(discrete_profile_dedicated_video_memory(11 * GiB, 16 * GiB), 8 * GiB);
+    // Working set already below half the RAM: the working set stays.
+    EXPECT_EQ(discrete_profile_dedicated_video_memory(5 * GiB, 16 * GiB), 5 * GiB);
+    // 128 GB Mac, working set ~96 GB: 64 GB.
+    EXPECT_EQ(discrete_profile_dedicated_video_memory(96 * GiB, 128 * GiB), 64 * GiB);
+    // Unknown inputs leave the other one.
+    EXPECT_EQ(discrete_profile_dedicated_video_memory(0, 24 * GiB), 12 * GiB);
+    EXPECT_EQ(discrete_profile_dedicated_video_memory(18 * GiB, 0), 18 * GiB);
+    EXPECT_EQ(discrete_profile_dedicated_video_memory(0, 0), 0u);
 }
 
 }  // namespace

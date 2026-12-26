@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file oledlg.hpp
-/// @brief oledlg.dll — OLE common dialogs (oledlg.h).
+/// @brief oledlg.dll -- OLE common dialogs (oledlg.h).
 ///
 /// OleUIInsertObjectW/A run a real modal Win32 dialog (a guest HWND, so the
 /// hook, a custom template and the caller's owner all work as on Windows):
@@ -46,16 +46,13 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo::capsule {
 class Registry;
 }
 
-namespace vitreo::winapi {
-
-class Marshaler;
-
-namespace oledlg {
+namespace vitreo::winapi::inline oledlg {
 
 // oledlg.h return codes.
 inline constexpr u32 kOleUiOk = 1;
@@ -161,8 +158,6 @@ struct ListEntry {
 [[nodiscard]] std::string guid_string(const std::array<u8, 16>& guid);
 [[nodiscard]] std::optional<std::array<u8, 16>> parse_guid(std::string_view text);
 
-} // namespace oledlg
-
 class OledlgManager {
 public:
     /// Invokes a guest function (an export's thunk, the hook) with
@@ -241,4 +236,4 @@ private:
 
 [[nodiscard]] DllExports create_oledlg_thunks(OledlgManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::oledlg

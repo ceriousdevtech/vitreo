@@ -1,32 +1,31 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file psapi_k32.cpp
-/// @brief Wave 3 Group G: PSAPI K32* exports.
+/// @brief PSAPI K32* exports and process statistics.
 ///
-/// K32-prefixed process/module query stubs from the Wave 3 banner.
+/// K32EnumProcesses, K32EnumProcessModules(Ex), K32GetModuleBaseName /
+/// K32GetModuleFileNameEx / K32GetModuleInformation, K32GetProcessMemoryInfo,
+/// K32GetPerformanceInfo, the working-set and page-file queries, and
+/// K32GetProcessImageFileName.
 ///
-/// Closed cut from kernel32_ext.cpp: nothing these functions define is used
-/// elsewhere in that file, and they use nothing file-local from elsewhere —
-/// verified in both directions with tools/architecture/plan_extraction.py
-/// before moving.
+/// Also GetProcessIoCounters and QueryIdleProcessorCycleTime.
 
 #include "winapi/kernel32/kernel32_ext.hpp"
-#include "winapi/system/psapi/psapi.hpp"
 #include "winapi/kernel32/kernel32_ext_internal.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
 #include "winapi/kernel32/filesystem/file_search.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "ipc/hwnd_registry.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/synchronization/critical_section.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include <vitreo/diagnostics.hpp>
@@ -46,7 +45,7 @@
 #include "capsule/vfs/filesystem.hpp"
 #include "capsule/vfs/win_path.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <array>
 #include <atomic>
@@ -78,12 +77,16 @@
 #include <sys/file.h>
 #include <sys/resource.h>
 #include <mach/mach.h>
+#include <mach/mach_host.h>
+#include <mach/processor_info.h>
+#include <sys/mman.h>
+#include "platform/host_hardware.hpp"
 #include <mach/mach_time.h>
 #include <libproc.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 // ---- Group G: PSAPI K32* ----
 void Kernel32ExtManager::impl_K32EnumProcesses(Marshaler& m) {
@@ -133,8 +136,7 @@ void Kernel32ExtManager::impl_K32EnumProcesses(Marshaler& m) {
         (void)m.write_u32(ids + i * sizeof(u32), pids[i]);
     }
     // Learn: lpcbNeeded is "The number of bytes returned in the pProcessIds
-    // array" — not the full enumerate size. Callers retry when needed == cb
-    // (05_process_modules.md K32EnumProcesses MEDIUM).
+    // array" -- not the full enumerate size. Callers retry when needed == cb.
     if (needed != 0) {
         (void)m.write_u32(needed, to_write * static_cast<u32>(sizeof(u32)));
     }
@@ -161,11 +163,12 @@ namespace {
 constexpr u32 kProcessVmRead = 0x0010u;
 constexpr u32 kProcessQueryInformation = 0x0400u;
 constexpr u32 kProcessQueryLimitedInformation = 0x1000u;
+// winerror.h; also used by the remote-memory query implementations.
+constexpr u32 kErrorPartialCopy = 299;
 
 enum class PsapiProcess { Current, Other, Invalid, AccessDenied };
 
 [[nodiscard]] PsapiProcess classify_psapi_process(HandleTable* handles,
-                                                  const ProcessManager* processes,
                                                   u64 raw_handle,
                                                   bool needs_vm_read) {
     const Handle handle = static_cast<Handle>(raw_handle);
@@ -192,11 +195,10 @@ enum class PsapiProcess { Current, Other, Invalid, AccessDenied };
     return PsapiProcess::Other;
 }
 
-/// Fail a query whose target handle is not the current process. Only this
-/// process's loader list and counters are visible to Vitreo.
-bool fail_psapi_target(PsapiProcess kind, const char* api) {
+bool fail_psapi_handle(PsapiProcess kind) {
     switch (kind) {
     case PsapiProcess::Current:
+    case PsapiProcess::Other:
         return false;
     case PsapiProcess::Invalid:
         set_last_error(error_codes::ERROR_INVALID_HANDLE);
@@ -204,9 +206,13 @@ bool fail_psapi_target(PsapiProcess kind, const char* api) {
     case PsapiProcess::AccessDenied:
         set_last_error(error_codes::ERROR_ACCESS_DENIED);
         return true;
-    case PsapiProcess::Other:
-        break;
     }
+    return true;
+}
+
+bool fail_psapi_target(PsapiProcess kind, const char* api) {
+    if (fail_psapi_handle(kind)) return true;
+    if (kind == PsapiProcess::Current) return false;
     static std::mutex once_mutex;
     static std::unordered_map<std::string, bool> reported;
     {
@@ -215,31 +221,70 @@ bool fail_psapi_target(PsapiProcess kind, const char* api) {
             reported[api] = true;
             std::fprintf(stderr,
                          "[vitreo] UNIMPLEMENTED psapi!%s: another process's "
-                         "module list / memory counters\n", api);
+                         "memory counters\n", api);
         }
     }
     set_last_error(error_codes::ERROR_ACCESS_DENIED);
     return true;
 }
 
+[[nodiscard]] std::optional<ProcessModuleSnapshot> psapi_remote_modules(
+    HandleTable& handles, Handle handle, bool caller_is_64bit,
+    bool needs_vm_read) {
+    auto* target = static_cast<ipc::ProcessObject*>(
+        handles.get(handle, HandleType::Process));
+    if (target == nullptr) {
+        set_last_error(error_codes::ERROR_INVALID_HANDLE);
+        return std::nullopt;
+    }
+    // Windows checks target bitness before the module read. The process
+    // handle can supply that startup fact without fetching module details.
+    ipc::GuestProcessMetadata metadata;
+    if (!caller_is_64bit && target->guest_metadata(metadata) &&
+        metadata.is_64bit) {
+        set_last_error(kErrorPartialCopy);
+        return std::nullopt;
+    }
+    const u32 access = handles.get_access(handle);
+    if (needs_vm_read && access != HandleAccess::All &&
+        (access & kProcessVmRead) == 0) {
+        set_last_error(error_codes::ERROR_ACCESS_DENIED);
+        return std::nullopt;
+    }
+    auto snapshot = !target->exited.load(std::memory_order_acquire)
+        ? ipc::remote_module_snapshot(target->pid) : std::nullopt;
+    if (!snapshot || snapshot->modules.empty() ||
+        (!caller_is_64bit && snapshot->is_64bit)) {
+        set_last_error(kErrorPartialCopy);
+        return std::nullopt;
+    }
+    return snapshot;
+}
+
+[[nodiscard]] const LoadedModuleSnapshot* find_snapshot_module(
+    const ProcessModuleSnapshot& snapshot, GuestAddr module) {
+    if (snapshot.modules.empty()) return nullptr;
+    if (module == 0) return &snapshot.modules.front();
+    auto found = std::find_if(snapshot.modules.begin(), snapshot.modules.end(),
+        [module](const auto& candidate) { return candidate.base == module; });
+    return found == snapshot.modules.end() ? nullptr : &*found;
+}
+
 /// Copy @p units into a caller buffer of @p capacity elements with the
 /// measured psapi truncation rule; returns the value the API returns.
 template <typename Unit>
 u32 copy_psapi_name(Marshaler& m, GuestAddr buffer, u32 capacity,
-                    const std::vector<Unit>& units) {
+                    std::vector<Unit> units) {
     const u32 length = static_cast<u32>(units.size());
     const u32 copied = length < capacity ? length : capacity - 1;
-    for (u32 i = 0; i < copied; ++i) {
-        if constexpr (sizeof(Unit) == 2) {
-            (void)m.write_u16(buffer + i * 2, units[i]);
-        } else {
-            (void)m.write_u8(buffer + i, static_cast<u8>(units[i]));
-        }
-    }
-    if constexpr (sizeof(Unit) == 2) {
-        (void)m.write_u16(buffer + copied * 2, 0);
-    } else {
-        (void)m.write_u8(buffer + copied, 0);
+    units.resize(copied + 1);
+    units[copied] = 0;
+    if (buffer == 0 ||
+        m.memory().write_bytes(buffer, reinterpret_cast<const Byte*>(units.data()),
+                               units.size() * sizeof(Unit)).is_err()) {
+        set_last_error(sizeof(Unit) == 1 ? error_codes::ERROR_INVALID_PARAMETER
+                                        : kErrorPartialCopy);
+        return 0;
     }
     return length < capacity ? length : capacity;
 }
@@ -254,20 +299,82 @@ u32 copy_psapi_name(Marshaler& m, GuestAddr buffer, u32 capacity,
     return slash == std::string_view::npos ? path : path.substr(slash + 1);
 }
 
+u32 psapi_write_module_information(Marshaler& m, GuestAddr output,
+                                   const LoadedModuleSnapshot& info) {
+    bool ok;
+    if (m.cpu_is_64bit()) {
+        ok = m.memory().write_u64(output, info.base).is_ok() &&
+             m.memory().write_u32(output + 8, info.size).is_ok() &&
+             m.memory().write_u32(output + 12, 0).is_ok() &&
+             m.memory().write_u64(output + 16, info.entry).is_ok();
+    } else {
+        ok = m.memory().write_u32(output, static_cast<u32>(info.base)).is_ok() &&
+             m.memory().write_u32(output + 4, info.size).is_ok() &&
+             m.memory().write_u32(output + 8, static_cast<u32>(info.entry)).is_ok();
+    }
+    if (!ok) set_last_error(error_codes::ERROR_NOACCESS);
+    return ok ? 1u : 0u;
+}
+
+u32 psapi_get_module_information(Marshaler& m, const ModuleManager* modules,
+                                 u32 h_process, GuestAddr h_module,
+                                 GuestAddr output, u32 cb) {
+    // Measured (s7_psapi_probe): a cb below sizeof(MODULEINFO) is
+    // ERROR_INSUFFICIENT_BUFFER; hModule NULL means the main image.
+    const u32 required = m.cpu_is_64bit() ? 24u : 12u;
+    if (cb < required) {
+        set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    if (!output) {
+        set_last_error(error_codes::ERROR_NOACCESS);
+        return 0;
+    }
+    const ModuleInfo* info = modules
+        ? modules->get_module_info_by_handle(h_module) : nullptr;
+    if (h_process != 0xffffffffu || !info) {
+        set_last_error(error_codes::ERROR_INVALID_HANDLE);
+        return 0;
+    }
+    // MODULEINFO size and entry point are defined by the loaded PE header.
+    const u64 base = info->base_address;
+    const u32 pe_offset = m.memory().read_u32(base + 0x3c).value_or(0);
+    const u64 pe = base + pe_offset;
+    if (m.memory().read_u16(base).value_or(0) != 0x5a4d ||
+        m.memory().read_u32(pe).value_or(0) != 0x4550) {
+        set_last_error(error_codes::ERROR_BAD_EXE_FORMAT);
+        return 0;
+    }
+    const u32 size = m.memory().read_u32(pe + 24 + 56).value_or(0);
+    const u32 entry_rva = m.memory().read_u32(pe + 24 + 16).value_or(0);
+    const u64 entry = entry_rva ? base + entry_rva : 0;
+    return psapi_write_module_information(
+        m, output, LoadedModuleSnapshot{base, size, entry, {}});
+}
+
 } // namespace
 
 std::optional<std::string> Kernel32ExtManager::psapi_module_path(
-    Marshaler& m, u64 process, GuestAddr module, bool needs_vm_read,
-    const char* api) {
+    Marshaler& m, u64 process, GuestAddr module, bool needs_vm_read) {
     const PsapiProcess kind = classify_psapi_process(
-        m_handle_table, m_process_manager, process, needs_vm_read);
+        m_handle_table, process, needs_vm_read);
+    if (fail_psapi_handle(kind)) return std::nullopt;
     // The main image of another process is known from the process snapshot
     // (GetModuleFileNameEx(hProcess, NULL) is the documented way to ask).
     if (kind == PsapiProcess::Other && module == 0 && !needs_vm_read) {
         auto image = process_image_path(static_cast<Handle>(process));
         if (image) return image;
     }
-    if (fail_psapi_target(kind, api)) return std::nullopt;
+    if (kind == PsapiProcess::Other) {
+        auto snapshot = psapi_remote_modules(
+            *m_handle_table, static_cast<Handle>(process), m.cpu_is_64bit(),
+            needs_vm_read);
+        if (!snapshot) return std::nullopt;
+        const auto* info = find_snapshot_module(*snapshot, module);
+        if (info && !info->path.empty()) return info->path;
+        set_last_error(error_codes::ERROR_INVALID_HANDLE);
+        return std::nullopt;
+    }
     const std::string* path =
         m_module_manager ? m_module_manager->module_path(module) : nullptr;
     if (path == nullptr || path->empty()) {
@@ -291,9 +398,7 @@ void Kernel32ExtManager::psapi_module_base_name(Marshaler& m, bool wide) {
         m.set_return(0u);
         return;
     }
-    auto path = psapi_module_path(m, process, module, /*needs_vm_read=*/true,
-                                  wide ? "GetModuleBaseNameW"
-                                       : "GetModuleBaseNameA");
+    auto path = psapi_module_path(m, process, module, /*needs_vm_read=*/true);
     if (!path) {
         m.set_return(0u);
         return;
@@ -324,10 +429,7 @@ void Kernel32ExtManager::psapi_module_file_name(Marshaler& m, bool wide) {
         return;
     }
     // hModule NULL asks for the process image, which needs only query access.
-    auto path = psapi_module_path(m, process, module,
-                                  /*needs_vm_read=*/module != 0,
-                                  wide ? "GetModuleFileNameExW"
-                                       : "GetModuleFileNameExA");
+    auto path = psapi_module_path(m, process, module, /*needs_vm_read=*/module != 0);
     if (!path) {
         m.set_return(0u);
         return;
@@ -345,35 +447,83 @@ void Kernel32ExtManager::impl_K32GetModuleFileNameExW(Marshaler& m) {
 }
 
 void Kernel32ExtManager::impl_K32EnumProcessModules(Marshaler& m) {
+    psapi_enum_process_modules(m, 0);
+}
+
+void Kernel32ExtManager::impl_K32EnumProcessModulesEx(Marshaler& m) {
+    psapi_enum_process_modules(m, m.arg32(4));
+}
+
+void Kernel32ExtManager::psapi_enum_process_modules(Marshaler& m, u32 filter) {
     // BOOL EnumProcessModules(HANDLE hProcess, HMODULE* lphModule, DWORD cb,
     //                         LPDWORD lpcbNeeded)
     // https://learn.microsoft.com/en-us/windows/win32/api/psapi/nf-psapi-enumprocessmodules
     //
-    // The contract is load-bearing well beyond process inspection: a
+    // The contract matters well beyond process inspection: a
     // process-wide symbol search (Mono's mono_dl_lookup_symbol for one)
     // enumerates every module here and GetProcAddresses each. HMODULEs are
-    // pointer-sized. EnumProcessModulesEx shares this entry: Vitreo presents
-    // one module list per process, all of that process's own bitness, so
-    // every LIST_MODULES_* filter selects the same set.
+    // pointer-sized. The caller's bitness determines the output ABI and
+    // whether the extended filter is interpreted (psapi_remote_probe).
     const u64 process = m.arg(0);
     const GuestAddr modules_out = m.arg_ptr(1);
     const u32 cb = m.arg32(2);
     const GuestAddr needed = m.arg_ptr(3);
 
-    const PsapiProcess kind = classify_psapi_process(
-        m_handle_table, m_process_manager, process, /*needs_vm_read=*/true);
-    if (fail_psapi_target(kind, "EnumProcessModules")) {
+    const auto kind = classify_psapi_process(
+        m_handle_table, process, /*needs_vm_read=*/false);
+    if (fail_psapi_handle(kind)) {
         m.set_return(0u);
         return;
     }
-    const std::vector<GuestAddr> handles =
-        m_module_manager ? m_module_manager->get_all_module_handles()
-                         : std::vector<GuestAddr>{};
+    std::optional<ProcessModuleSnapshot> snapshot;
+    if (kind == PsapiProcess::Other) {
+        snapshot = psapi_remote_modules(
+            *m_handle_table, static_cast<Handle>(process), m.cpu_is_64bit(), true);
+    } else if (classify_psapi_process(m_handle_table, process, true) ==
+               PsapiProcess::AccessDenied) {
+        set_last_error(error_codes::ERROR_ACCESS_DENIED);
+    } else {
+        snapshot = m_module_manager ? m_module_manager->snapshot_loaded_modules()
+                                    : ProcessModuleSnapshot{m.cpu_is_64bit(), {}};
+    }
+    if (!snapshot) {
+        m.set_return(0u);
+        return;
+    }
+
+    if (m.cpu_is_64bit() && filter != 0) {
+        // psapi.h LIST_MODULES_32BIT / LIST_MODULES_64BIT are bits 0 / 1.
+        constexpr u32 list_modules_32bit = 0x01;
+        constexpr u32 list_modules_64bit = 0x02;
+        constexpr u32 list_modules_all = list_modules_32bit | list_modules_64bit;
+        filter &= list_modules_all;
+        if (filter == 0) {
+            set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+            m.set_return(0u);
+            return;
+        }
+        if (!snapshot->is_64bit && (filter & list_modules_64bit) != 0) {
+            // Vitreo's 32-bit processes have no native WoW64 loader list.
+            static std::once_flag reported;
+            std::call_once(reported, [] {
+                std::fprintf(stderr, "[vitreo] UNIMPLEMENTED psapi!EnumProcessModulesEx: "
+                             "native WoW64 modules in a 32-bit target\n");
+            });
+            set_last_error(kErrorPartialCopy);
+            m.set_return(0u);
+            return;
+        }
+        if (snapshot->is_64bit && (filter & list_modules_32bit) != 0) {
+            set_last_error(kErrorPartialCopy);
+            if ((filter & list_modules_64bit) == 0) snapshot->modules.clear();
+        }
+    }
+    const auto& modules = snapshot->modules;
     const u32 handle_size = m.cpu_is_64bit() ? 8u : 4u;
-    const u32 writable = std::min(static_cast<u32>(handles.size()),
+    const u32 writable = std::min(static_cast<u32>(modules.size()),
                                   cb / handle_size);
     for (u32 i = 0; i < writable; ++i) {
-        if (m.write_ptr(modules_out + i * handle_size, handles[i]).is_err()) {
+        if (m.write_ptr(modules_out + i * handle_size, modules[i].base).is_err()) {
             set_last_error(error_codes::ERROR_NOACCESS);
             m.set_return(0u);
             return;
@@ -381,7 +531,7 @@ void Kernel32ExtManager::impl_K32EnumProcessModules(Marshaler& m) {
     }
     // Measured: a NULL lpcbNeeded faults inside the call (ERROR_NOACCESS),
     // it is not a parameter check.
-    if (m.write_u32(needed, static_cast<u32>(handles.size() * handle_size))
+    if (m.write_u32(needed, static_cast<u32>(modules.size() * handle_size))
             .is_err()) {
         set_last_error(error_codes::ERROR_NOACCESS);
         m.set_return(0u);
@@ -396,10 +546,31 @@ void Kernel32ExtManager::impl_K32GetModuleInformation(Marshaler& m) {
     const GuestAddr module = m.arg_ptr(1);
     const GuestAddr output = m.arg_ptr(2);
     const u32 cb = m.arg32(3);
-    const PsapiProcess kind = classify_psapi_process(
-        m_handle_table, m_process_manager, process, /*needs_vm_read=*/true);
-    if (fail_psapi_target(kind, "GetModuleInformation")) {
+    const auto kind = classify_psapi_process(m_handle_table, process, true);
+    if (fail_psapi_handle(kind)) {
         m.set_return(0u);
+        return;
+    }
+    if (kind == PsapiProcess::Other) {
+        if (cb < (m.cpu_is_64bit() ? 24u : 12u) || output == 0) {
+            set_last_error(cb < (m.cpu_is_64bit() ? 24u : 12u)
+                ? error_codes::ERROR_INSUFFICIENT_BUFFER : error_codes::ERROR_NOACCESS);
+            m.set_return(0u);
+            return;
+        }
+        auto snapshot = psapi_remote_modules(
+            *m_handle_table, static_cast<Handle>(process), m.cpu_is_64bit(), true);
+        if (!snapshot) {
+            m.set_return(0u);
+            return;
+        }
+        const auto* info = find_snapshot_module(*snapshot, module);
+        if (info == nullptr) {
+            set_last_error(error_codes::ERROR_INVALID_HANDLE);
+            m.set_return(0u);
+            return;
+        }
+        m.set_return(psapi_write_module_information(m, output, *info));
         return;
     }
     m.set_return(psapi_get_module_information(
@@ -459,15 +630,15 @@ void Kernel32ExtManager::impl_K32GetProcessMemoryInfo(Marshaler& m) {
         return;
     }
     const PsapiProcess kind = classify_psapi_process(
-        m_handle_table, m_process_manager, process, /*needs_vm_read=*/false);
+        m_handle_table, process, /*needs_vm_read=*/false);
     if (fail_psapi_target(kind, "GetProcessMemoryInfo")) {
         m.set_return(0);
         return;
     }
 
-    // Resident size is the honest analogue of the Windows working set, and
+    // Resident size is the right analogue of the Windows working set, and
     // phys_footprint is what macOS itself reports as a process's memory
-    // footprint — the closest thing to Windows' commit charge. Reporting
+    // footprint -- the closest thing to Windows' commit charge. Reporting
     // virtual_size instead would be wildly misleading here, because Vitreo
     // reserves a 64 TB guest address space up front.
     u64 working_set = 0, peak_working_set = 0, footprint = 0, private_ws = 0;
@@ -552,273 +723,6 @@ void Kernel32ExtManager::impl_K32QueryWorkingSetEx(Marshaler& m) {
     if (info && cb) { for (u32 i = 0; i < cb; ++i) (void)m.write_u8(info + i, 0); }
     m.set_return(1);
 }
-void Kernel32ExtManager::impl_Module32FirstW(Marshaler& m) {
-    (void)write_next_module_entry(m, static_cast<u32>(m.arg(0)),
-                                  m.arg_ptr(1), true, true);
-}
-void Kernel32ExtManager::impl_Module32NextW(Marshaler& m) {
-    (void)write_next_module_entry(m, static_cast<u32>(m.arg(0)),
-                                  m.arg_ptr(1), true, false);
-}
-
-bool Kernel32ExtManager::write_next_module_entry(
-    Marshaler& m, u32 snapshot, GuestAddr entry, bool wide, bool first) {
-    // MODULEENTRY32 has native-width pointers and handles. On x64 the pointer
-    // fields are aligned to 8 bytes, moving the string arrays from 32 to 48.
-    constexpr u32 kMaxModuleName32 = 256;
-    constexpr u32 kMaxPath = 260;
-    const bool is_64bit = m.cpu_is_64bit();
-    const u32 expected_size = wide
-        ? (is_64bit ? 1080u : 1064u)
-        : (is_64bit ? 568u : 548u);
-
-    std::lock_guard<std::mutex> snapshots(m_toolhelp_mutex);
-    auto found = m_toolhelp_snapshots.find(snapshot);
-    if (found == m_toolhelp_snapshots.end()) {
-        set_last_error(error_codes::ERROR_INVALID_HANDLE);
-        m.set_return(0);
-        return false;
-    }
-    if (entry == 0) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        m.set_return(0);
-        return false;
-    }
-    const u32 supplied_size = m.read_u32(entry).value_or(0);
-    if (supplied_size < expected_size) {
-        set_last_error(error_codes::ERROR_BAD_LENGTH);
-        m.set_return(0);
-        return false;
-    }
-
-    auto& state = found->second;
-    if (first) state.next_module_index = 0;
-    if (state.next_module_index >= state.modules.size()) {
-        set_last_error(error_codes::ERROR_NO_MORE_FILES);
-        m.set_return(0);
-        return false;
-    }
-
-    const auto& module = state.modules[state.next_module_index++];
-    const u32 process_id = m_process_manager
-        ? m_process_manager->get_current_process_id()
-        : ipc::guest_process_id();
-    const u32 base_offset = is_64bit ? 24u : 20u;
-    const u32 size_offset = is_64bit ? 32u : 24u;
-    const u32 handle_offset = is_64bit ? 40u : 28u;
-    const u32 name_offset = is_64bit ? 48u : 32u;
-    const u32 path_offset = name_offset + kMaxModuleName32 * (wide ? 2u : 1u);
-
-    (void)m.write_u32(entry + 4, 1);             // th32ModuleID
-    (void)m.write_u32(entry + 8, process_id);    // th32ProcessID
-    (void)m.write_u32(entry + 12, 0xFFFFu);      // GlblcntUsage
-    (void)m.write_u32(entry + 16, 0xFFFFu);      // ProccntUsage
-    if (is_64bit) {
-        (void)m.write_u64(entry + base_offset, module.base_address);
-        (void)m.write_u64(entry + handle_offset, module.base_address);
-    } else {
-        (void)m.write_u32(entry + base_offset,
-                          static_cast<u32>(module.base_address));
-        (void)m.write_u32(entry + handle_offset,
-                          static_cast<u32>(module.base_address));
-    }
-    (void)m.write_u32(entry + size_offset, module.image_size);
-
-    auto write_string = [&](GuestAddr destination, u32 capacity,
-                            std::string_view value) {
-        if (wide) {
-            const auto utf16 = utf8_to_utf16(value);
-            const usize count = std::min<usize>(utf16.size(), capacity - 1);
-            for (usize i = 0; i < count; ++i) {
-                (void)m.write_u16(destination + i * 2, utf16[i]);
-            }
-            (void)m.write_u16(destination + count * 2, 0);
-        } else {
-            const usize count = std::min<usize>(value.size(), capacity - 1);
-            for (usize i = 0; i < count; ++i) {
-                (void)m.write_u8(destination + i,
-                                 static_cast<u8>(value[i]));
-            }
-            (void)m.write_u8(destination + count, 0);
-        }
-    };
-    write_string(entry + name_offset, kMaxModuleName32, module.name);
-    write_string(entry + path_offset, kMaxPath, module.path);
-
-    VITREO_TRACE(
-        "[k32ext] Module32%s -> pid=%u base=0x%llX size=%u name='%s'\n",
-        wide ? "W" : "A", process_id,
-        static_cast<unsigned long long>(module.base_address),
-        module.image_size, module.name.c_str());
-    set_last_error(error_codes::ERROR_SUCCESS);
-    m.set_return(1);
-    return true;
-}
-namespace {
-constexpr u32 kPe32MaxPath = 260;
-
-struct ProcessEntryLayout {
-    u32 required_size;
-    u32 default_heap_offset;
-    u32 module_id_offset;
-    u32 thread_count_offset;
-    u32 parent_pid_offset;
-    u32 priority_offset;
-    u32 flags_offset;
-    u32 name_offset;
-};
-
-[[nodiscard]] ProcessEntryLayout process_entry_layout(bool is_64bit,
-                                                       bool wide) {
-    if (is_64bit) {
-        // ULONG_PTR is 8-byte aligned. The structure itself is rounded to its
-        // 8-byte native alignment after the fixed-size filename array.
-        return {
-            wide ? 568u : 304u, 16u, 24u, 28u, 32u, 36u, 40u, 44u};
-    }
-    return {
-        wide ? 556u : 296u, 12u, 16u, 20u, 24u, 28u, 32u, 36u};
-}
-} // namespace
-
-void Kernel32ExtManager::write_process_entry(
-    Marshaler& m, GuestAddr entry, bool wide,
-    const ipc::ProcessSnapshotEntry& process) {
-    const ProcessEntryLayout layout =
-        process_entry_layout(m.cpu_is_64bit(), wide);
-    (void)m.write_u32(entry + 0, layout.required_size); // dwSize
-    (void)m.write_u32(entry + 4, 0);      // cntUsage (obsolete)
-    (void)m.write_u32(entry + 8, process.pid); // th32ProcessID
-    if (m.cpu_is_64bit()) {
-        (void)m.write_u64(entry + layout.default_heap_offset, 0);
-    } else {
-        (void)m.write_u32(entry + layout.default_heap_offset, 0);
-    }
-    (void)m.write_u32(entry + layout.module_id_offset, 0);
-    (void)m.write_u32(entry + layout.thread_count_offset, 1);
-    (void)m.write_u32(entry + layout.parent_pid_offset, process.parent_pid);
-    (void)m.write_u32(entry + layout.priority_offset, 8);
-    (void)m.write_u32(entry + layout.flags_offset, 0);
-
-    const usize n = std::min<usize>(process.image_name.size(), kPe32MaxPath - 1);
-    for (usize i = 0; i < n; ++i) {
-        const auto c = static_cast<u8>(process.image_name[i]);
-        if (wide) {
-            (void)m.write_u16(entry + layout.name_offset + i * 2, c);
-        } else {
-            (void)m.write_u8(entry + layout.name_offset + i, c);
-        }
-    }
-    if (wide) {
-        (void)m.write_u16(entry + layout.name_offset + n * 2, 0);
-    } else {
-        (void)m.write_u8(entry + layout.name_offset + n, 0);
-    }
-
-    VITREO_TRACE(
-        "[k32ext] Process32%s(size=%u native=%u) -> pid=%u parent=%u "
-        "exe='%s'\n",
-        wide ? "W" : "A", layout.required_size, layout.required_size,
-        process.pid, process.parent_pid, process.image_name.c_str());
-}
-
-bool Kernel32ExtManager::write_next_process_entry(
-    Marshaler& m, u32 snapshot, GuestAddr entry, bool wide, bool first) {
-    std::lock_guard<std::mutex> snapshots(m_toolhelp_mutex);
-    auto found = m_toolhelp_snapshots.find(snapshot);
-    if (entry == 0 || found == m_toolhelp_snapshots.end()) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        m.set_return(0);
-        return false;
-    }
-
-    const ProcessEntryLayout layout =
-        process_entry_layout(m.cpu_is_64bit(), wide);
-    const auto input_size = m.read_u32(entry);
-    if (input_size.is_err() || input_size.value() < layout.required_size) {
-        VITREO_TRACE(
-            "[k32ext] Process32%s rejected dwSize=%u required=%u\n",
-            wide ? "W" : "A", input_size.value_or(0),
-            layout.required_size);
-        set_last_error(error_codes::ERROR_BAD_LENGTH);
-        m.set_return(0);
-        return false;
-    }
-    VITREO_TRACE("[k32ext] Process32%s accepted dwSize=%u required=%u\n",
-                 wide ? "W" : "A", input_size.value(),
-                 layout.required_size);
-
-    auto& state = found->second;
-    if (first) state.next_index = 0;
-    if (state.next_index >= state.processes.size()) {
-        set_last_error(error_codes::ERROR_NO_MORE_FILES);
-        m.set_return(0);
-        return false;
-    }
-
-    write_process_entry(m, entry, wide, state.processes[state.next_index++]);
-    set_last_error(error_codes::ERROR_SUCCESS);
-    m.set_return(1);
-    return true;
-}
-
-bool Kernel32ExtManager::write_next_thread_entry(
-    Marshaler& m, u32 snapshot, GuestAddr entry, bool first) {
-    // BOOL Thread32First/Next(HANDLE, LPTHREADENTRY32)
-    // https://learn.microsoft.com/en-us/windows/win32/api/tlhelp32/nf-tlhelp32-thread32first
-    std::lock_guard<std::mutex> snapshots(m_toolhelp_mutex);
-    auto found = m_toolhelp_snapshots.find(snapshot);
-    if (entry == 0 || found == m_toolhelp_snapshots.end()) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        m.set_return(0);
-        return false;
-    }
-
-    auto& state = found->second;
-    if (first) state.next_thread_index = 0;
-    if (state.next_thread_index >= state.threads.size()) {
-        set_last_error(error_codes::ERROR_NO_MORE_FILES);
-        m.set_return(0);
-        return false;
-    }
-
-    const u32 tid = state.threads[state.next_thread_index++];
-    const u32 owner_pid = m_process_manager
-        ? m_process_manager->get_current_process_id()
-        : 0;
-    // THREADENTRY32: dwSize must be at least 28 on input.
-    const u32 dw_size = m.read_u32(entry).value_or(0);
-    if (dw_size < 28) {
-        set_last_error(error_codes::ERROR_BAD_LENGTH);
-        m.set_return(0);
-        return false;
-    }
-    (void)m.write_u32(entry + 0, 28);          // dwSize
-    (void)m.write_u32(entry + 4, 1);           // cntUsage
-    (void)m.write_u32(entry + 8, tid);         // th32ThreadID
-    (void)m.write_u32(entry + 12, owner_pid);  // th32OwnerProcessID
-    (void)m.write_u32(entry + 16, 8);          // tpBasePri (THREAD_PRIORITY_NORMAL)
-    (void)m.write_u32(entry + 20, 0);          // tpDeltaPri
-    (void)m.write_u32(entry + 24, 0);          // dwFlags
-    VITREO_TRACE("[k32ext] Thread32 -> tid=%u owner=%u\n", tid, owner_pid);
-    set_last_error(error_codes::ERROR_SUCCESS);
-    m.set_return(1);
-    return true;
-}
-
-void Kernel32ExtManager::impl_Process32FirstW(Marshaler& m) {
-    (void)write_next_process_entry(m, static_cast<u32>(m.arg(0)),
-                                   m.arg_ptr(1), true, true);
-}
-
-void Kernel32ExtManager::impl_Process32NextW(Marshaler& m) {
-    (void)write_next_process_entry(m, static_cast<u32>(m.arg(0)),
-                                   m.arg_ptr(1), true, false);
-}
-
-} // namespace vitreo::winapi
-
-namespace vitreo::winapi {
 
 // DWORD K32GetProcessImageFileNameA/W(HANDLE hProcess, LPTSTR lpImageFileName,
 //                                     DWORD nSize)
@@ -863,4 +767,324 @@ void Kernel32ExtManager::impl_K32GetProcessImageFileName(Marshaler& m, bool wide
     m.set_return(static_cast<u32>(length));
 }
 
-}  // namespace vitreo::winapi
+// ===========================================================================
+// API-completion slice E (tests/winapi/kernel32/oracle/m1e_kernel32_probe.c,
+// expectations in tests/oracle_data/m1e_kernel32_probe{32,64}.expected).
+// ===========================================================================
+
+u32 Kernel32ExtManager::query_process_access(u64 handle, bool needs_vm_read,
+                                             bool& other) const {
+    other = false;
+    switch (classify_psapi_process(m_handle_table, handle, needs_vm_read)) {
+    case PsapiProcess::Current: return 0;
+    case PsapiProcess::Other: other = true; return 0;
+    case PsapiProcess::Invalid: return error_codes::ERROR_INVALID_HANDLE;
+    case PsapiProcess::AccessDenied: return error_codes::ERROR_ACCESS_DENIED;
+    }
+    return error_codes::ERROR_INVALID_HANDLE;
+}
+
+void Kernel32ExtManager::impl_GetProcessIoCounters(Marshaler& m) {
+    // BOOL GetProcessIoCounters(HANDLE hProcess, PIO_COUNTERS lpIoCounters)
+    // IO_COUNTERS is six ULONGLONGs (48 bytes, both bitnesses). A
+    // PROCESS_QUERY_LIMITED_INFORMATION handle suffices; NULL, an unknown
+    // value and a thread handle are ERROR_INVALID_HANDLE (io rows).
+    const u64 process = m.arg(0);
+    const GuestAddr out = m.arg_ptr(1);
+    bool other = false;
+    if (const u32 error = query_process_access(process, false, other)) {
+        set_last_error(error);
+        m.set_return(0);
+        return;
+    }
+    if (other) {
+        static std::once_flag once;
+        std::call_once(once, [] {
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED kernel32!GetProcessIoCounters: "
+                                 "another process's I/O counters\n");
+        });
+        set_last_error(error_codes::ERROR_ACCESS_DENIED);
+        m.set_return(0);
+        return;
+    }
+    const FileManager::IoCounters c =
+        m_file_manager != nullptr ? m_file_manager->io_counters() : FileManager::IoCounters{};
+    const u64 values[6] = {c.read_operations, c.write_operations, c.other_operations,
+                           c.read_bytes, c.write_bytes, c.other_bytes};
+    for (u32 i = 0; i < 6; ++i) {
+        if (m_memory.write_u64(out + i * 8u, values[i]).is_err()) {
+            set_last_error(error_codes::ERROR_NOACCESS);
+            m.set_return(0);
+            return;
+        }
+    }
+    m.set_return(1);
+}
+
+namespace {
+
+/// Win32 PAGE_* protection -> the 5-bit memory-manager protection a
+/// PSAPI_WORKING_SET_BLOCK carries (1 READONLY, 2 EXECUTE, 3 EXECUTE_READ,
+/// 4 READWRITE, 5 WRITECOPY, 6 EXECUTE_READWRITE, 7 EXECUTE_WRITECOPY; +8
+/// NOCACHE, +0x18 WRITECOMBINE). 0 for pages that are never in the working
+/// set (no access, guard).
+u32 working_set_protection(u32 protect) {
+    if ((protect & 0x100u) != 0) return 0;  // PAGE_GUARD
+    u32 base = 0;
+    switch (protect & 0xFFu) {
+    case 0x02: base = 1; break;
+    case 0x10: base = 2; break;
+    case 0x20: base = 3; break;
+    case 0x04: base = 4; break;
+    case 0x08: base = 5; break;
+    case 0x40: base = 6; break;
+    case 0x80: base = 7; break;
+    default: return 0;
+    }
+    if ((protect & 0x400u) != 0) base |= 0x18u;       // PAGE_WRITECOMBINE
+    else if ((protect & 0x200u) != 0) base |= 0x08u;  // PAGE_NOCACHE
+    return base;
+}
+
+} // namespace
+
+void Kernel32ExtManager::impl_K32QueryWorkingSet(Marshaler& m) {
+    // BOOL QueryWorkingSet(HANDLE hProcess, PVOID pv, DWORD cb)
+    // PSAPI_WORKING_SET_INFORMATION: ULONG_PTR NumberOfEntries, then one
+    // ULONG_PTR block per resident page: Protection:5, ShareCount:3,
+    // Shared:1, Reserved:3, VirtualPage (address >> 12).
+    // Measured (qws rows): an invalid handle is ERROR_INVALID_HANDLE before
+    // anything else; a cb that cannot hold every entry is ERROR_BAD_LENGTH,
+    // with NumberOfEntries written when cb can hold it and no entry written.
+    const u64 process = m.arg(0);
+    const GuestAddr pv = m.arg_ptr(1);
+    const u32 cb = static_cast<u32>(m.arg(2));
+    const u32 ptr = m.cpu_is_64bit() ? 8u : 4u;
+    bool other = false;
+    const u32 access = query_process_access(process, true, other);
+    if (access == error_codes::ERROR_INVALID_HANDLE) {
+        set_last_error(access);
+        m.set_return(0);
+        return;
+    }
+
+    std::vector<u64> blocks;
+    if (access == 0 && !other) {
+        VirtualQueryManager vqm(m_memory, m_virtual_memory_manager, m_file_mapping_manager);
+        vqm.set_module_manager(m_module_manager);
+        const usize host_page = static_cast<usize>(::getpagesize());
+        u64 addr = 0x10000;
+        std::vector<char> residency;
+        for (int guard = 0; guard < 1 << 20; ++guard) {
+            MemoryBasicInformation info{};
+            if (vqm.virtual_query(addr, info) == 0 || info.region_size == 0) break;
+            const u64 next = info.base_address + info.region_size;
+            const u32 prot = working_set_protection(info.protect);
+            if (info.state == 0x1000u /* MEM_COMMIT */ && prot != 0) {
+                const bool file_backed = info.type == MEM_IMAGE || info.type == MEM_MAPPED;
+                const u32 base_prot = prot & 7u;
+                const bool shared = info.type == MEM_MAPPED ||
+                    (file_backed && base_prot != 4u && base_prot != 6u);
+                for (u64 page = info.base_address; page < next; page += 0x1000) {
+                    const Byte* host = m_memory.host_ptr(static_cast<GuestAddr>(page), 1);
+                    if (host == nullptr) continue;
+                    const auto hp = reinterpret_cast<uintptr_t>(host) & ~(host_page - 1);
+                    char vec = 0;
+                    if (::mincore(reinterpret_cast<caddr_t>(hp), host_page, &vec) != 0 ||
+                        (vec & MINCORE_INCORE) == 0) {
+                        continue;
+                    }
+                    u64 block = (page & ~0xFFFull) | prot;
+                    if (shared) block |= (1ull << 5) | (1ull << 8);  // ShareCount 1, Shared
+                    blocks.push_back(block);
+                }
+            }
+            if (next <= addr) break;
+            addr = next;
+        }
+        (void)residency;
+    }
+
+    const u64 need = static_cast<u64>(ptr) * (blocks.size() + 1);
+    if (cb < need || pv == 0) {
+        if (pv != 0 && cb >= ptr) {
+            if (ptr == 8) (void)m_memory.write_u64(pv, blocks.size());
+            else (void)m_memory.write_u32(pv, static_cast<u32>(blocks.size()));
+        }
+        set_last_error(error_codes::ERROR_BAD_LENGTH);
+        m.set_return(0);
+        return;
+    }
+    if (access != 0) {
+        set_last_error(access);
+        m.set_return(0);
+        return;
+    }
+    if (other) {
+        static std::once_flag once;
+        std::call_once(once, [] {
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED kernel32!K32QueryWorkingSet: "
+                                 "another process's working set\n");
+        });
+        set_last_error(error_codes::ERROR_ACCESS_DENIED);
+        m.set_return(0);
+        return;
+    }
+    bool ok = ptr == 8 ? m_memory.write_u64(pv, blocks.size()).is_ok()
+                       : m_memory.write_u32(pv, static_cast<u32>(blocks.size())).is_ok();
+    for (usize i = 0; ok && i < blocks.size(); ++i) {
+        const GuestAddr at = pv + static_cast<GuestAddr>((i + 1) * ptr);
+        ok = ptr == 8 ? m_memory.write_u64(at, blocks[i]).is_ok()
+                      : m_memory.write_u32(at, static_cast<u32>(blocks[i])).is_ok();
+    }
+    if (!ok) {
+        set_last_error(error_codes::ERROR_NOACCESS);
+        m.set_return(0);
+        return;
+    }
+    m.set_return(1);
+}
+
+void Kernel32ExtManager::impl_K32EnumPageFiles(Marshaler& m, bool wide) {
+    // BOOL EnumPageFilesW/A(PENUM_PAGE_FILE_CALLBACKW/A pCallback, LPVOID pContext)
+    // Callback: BOOL (LPVOID pContext, PENUM_PAGE_FILE_INFORMATION, LPCWSTR/LPCSTR).
+    // ENUM_PAGE_FILE_INFORMATION: DWORD cb, DWORD Reserved, SIZE_T TotalSize,
+    // TotalInUse, PeakUsage (pages); cb 0x14 x86 / 0x20 x64. Windows names
+    // its page file "C:\pagefile.sys" (pagefile rows). The backing store of
+    // this machine is the host's swap (vm.swapusage), reported in 4 KiB
+    // pages under that name; no swap configured means no callback. macOS
+    // keeps no peak, so PeakUsage is the highest use this process has seen.
+    // A callback returning FALSE stops the enumeration; the result is TRUE.
+    const GuestAddr callback = m.arg_ptr(0);
+    const u64 context = m.arg(1);
+    if (callback == 0) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0);
+        return;
+    }
+    xsw_usage swap{};
+    usize len = sizeof(swap);
+    if (::sysctlbyname("vm.swapusage", &swap, &len, nullptr, 0) != 0) {
+        set_last_error(error_codes::ERROR_NOT_ENOUGH_MEMORY);
+        m.set_return(0);
+        return;
+    }
+    if (swap.xsu_total == 0) {
+        m.set_return(1);
+        return;
+    }
+    if (!m_guest_call) {
+        set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
+        m.set_return(0);
+        return;
+    }
+    static std::atomic<u64> peak_pages{0};
+    const u64 total = swap.xsu_total / 4096u;
+    const u64 used = swap.xsu_used / 4096u;
+    u64 peak = peak_pages.load();
+    while (used > peak && !peak_pages.compare_exchange_weak(peak, used)) {}
+    peak = std::max(peak, used);
+
+    bool from_vmm = false;
+    const GuestAddr scratch = copy_file_scratch_alloc(m, from_vmm);
+    if (scratch == 0) {
+        set_last_error(error_codes::ERROR_NOT_ENOUGH_MEMORY);
+        m.set_return(0);
+        return;
+    }
+    const bool x64 = m.cpu_is_64bit();
+    const GuestAddr info = scratch;
+    const GuestAddr name = scratch + 0x40;
+    (void)m_memory.write_u32(info, x64 ? 0x20u : 0x14u);
+    (void)m_memory.write_u32(info + 4, 0);
+    const u64 fields[3] = {total, used, peak};
+    for (u32 i = 0; i < 3; ++i) {
+        if (x64) (void)m_memory.write_u64(info + 8 + i * 8, fields[i]);
+        else (void)m_memory.write_u32(info + 8 + i * 4, static_cast<u32>(fields[i]));
+    }
+    static constexpr char kName[] = "C:\\pagefile.sys";
+    for (usize i = 0; i <= sizeof(kName) - 1; ++i) {
+        const u8 c = static_cast<u8>(kName[i]);
+        if (wide) (void)m_memory.write_u16(name + i * 2, c);
+        else (void)m_memory.write_u8(name + i, c);
+    }
+    const u64 args[3] = {context, info, name};
+    (void)m_guest_call(callback, args, 3, x64);
+    copy_file_scratch_free(m, scratch, from_vmm);
+    m.set_return(1);
+}
+
+void Kernel32ExtManager::impl_QueryIdleProcessorCycleTime(Marshaler& m, bool ex) {
+    // BOOL QueryIdleProcessorCycleTime(PULONG BufferLength, PULONG64 Buffer)
+    // BOOL QueryIdleProcessorCycleTimeEx(USHORT Group, PULONG, PULONG64)
+    // One ULONG64 per processor: cycles its idle thread has run. Measured
+    // (idle rows): a NULL buffer is a successful size query; a zero length
+    // with a buffer is ERROR_INSUFFICIENT_BUFFER; any other short length is
+    // ERROR_BAD_LENGTH after filling the entries that fit; a long one
+    // succeeds; the needed size is always stored. A group other than 0 is
+    // ERROR_INVALID_PARAMETER with the length untouched.
+    // The host's per-CPU idle ticks (host_processor_info) at the reported
+    // time-stamp-counter rate give the cycle counts.
+    const u32 shift = ex ? 1u : 0u;
+    if (ex && (m.arg(0) & 0xFFFFu) != 0) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0);
+        return;
+    }
+    const GuestAddr length_ptr = m.arg_ptr(shift);
+    const GuestAddr buffer = m.arg_ptr(shift + 1);
+    const auto& hw = platform::host_hardware();
+    const u32 count = std::max<u32>(1u, static_cast<u32>(hw.cpu.processors.size()));
+    const u32 need = count * 8u;
+    auto length = m_memory.read_u32(length_ptr);
+    if (length.is_err()) {
+        set_last_error(error_codes::ERROR_NOACCESS);
+        m.set_return(0);
+        return;
+    }
+    const u32 given = length.value();
+    (void)m_memory.write_u32(length_ptr, need);
+    if (buffer == 0) {
+        m.set_return(1);
+        return;
+    }
+    if (given == 0) {
+        set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
+        m.set_return(0);
+        return;
+    }
+
+    std::vector<u64> idle(count, 0);
+    natural_t cpus = 0;
+    processor_info_array_t info = nullptr;
+    mach_msg_type_number_t info_count = 0;
+    if (host_processor_info(mach_host_self(), PROCESSOR_CPU_LOAD_INFO, &cpus, &info,
+                            &info_count) == KERN_SUCCESS) {
+        const auto* load = reinterpret_cast<const processor_cpu_load_info_data_t*>(info);
+        const long ticks_per_second = ::sysconf(_SC_CLK_TCK) > 0 ? ::sysconf(_SC_CLK_TCK) : 100;
+        const u64 hz = platform::host_max_core_hz();
+        for (u32 i = 0; i < count && i < cpus; ++i) {
+            const u64 ticks = load[i].cpu_ticks[CPU_STATE_IDLE];
+            idle[i] = static_cast<u64>(static_cast<long double>(ticks) * hz /
+                                       static_cast<long double>(ticks_per_second));
+        }
+        (void)vm_deallocate(mach_task_self(), reinterpret_cast<vm_address_t>(info),
+                            info_count * sizeof(integer_t));
+    }
+    const u32 fit = std::min(given, need) / 8u;
+    for (u32 i = 0; i < fit; ++i) {
+        if (m_memory.write_u64(buffer + i * 8u, idle[i]).is_err()) {
+            set_last_error(error_codes::ERROR_NOACCESS);
+            m.set_return(0);
+            return;
+        }
+    }
+    if (given < need) {
+        set_last_error(error_codes::ERROR_BAD_LENGTH);
+        m.set_return(0);
+        return;
+    }
+    m.set_return(1);
+}
+
+}  // namespace vitreo::winapi::kernel32

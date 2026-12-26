@@ -48,7 +48,7 @@
 #include <unistd.h>
 #include <mach/mach_time.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 u32 D3D11Manager::border_twin_mask(std::span<const GuestAddr> samplers) const {
     u32 mask = 0;
@@ -124,7 +124,7 @@ float D3D11Manager::sampler_mip_lod_bias(GuestAddr sampler_address) const {
     if (samp == nullptr) return 0.0f;
     return samp->desc.mip_lod_bias +
            (point_mip_tie_nudged(samp->desc.filter)
-                ? graphics::kPointMipTieNudge
+                ? ::vitreo::graphics::kPointMipTieNudge
                 : 0.0f);
 }
 
@@ -155,9 +155,9 @@ u32 D3D11Manager::minmax_sampler_mask(
 
 void D3D11Manager::fill_minmax_samplers(
     std::span<u32> words, std::span<const GuestAddr> samplers) const {
-    constexpr usize kBase = graphics::kMinMaxSamplerOffset / 4;
+    constexpr usize kBase = ::vitreo::graphics::kMinMaxSamplerOffset / 4;
     for (usize slot = 0; slot < samplers.size() &&
-                         slot < graphics::kMinMaxSamplerSlots &&
+                         slot < ::vitreo::graphics::kMinMaxSamplerSlots &&
                          kBase + slot * 4 + 3 < words.size();
          ++slot) {
         const SamplerState* samp = find_sampler_state(samplers[slot]);
@@ -196,19 +196,19 @@ void draw_memo_tick(const char* what, u64 hits, u64 misses) {
 }  // namespace
 
 const D3D11Manager::SrvStageSummary& D3D11Manager::srv_stage_summary(
-    u32 stage, const d3d11::SrvSlots& bound) const {
+    ImmediateScratch& scratch, u32 stage, const d3d11::SrvSlots& bound) const {
     const std::span<const GuestAddr> slots = bound;
-    if (!memo_on(d3d11::draw_memo::Part::StageMemo)) {
-        return srv_stage_summary(stage, slots);
+    if (!scratch.memo_on(d3d11::draw_memo::Part::StageMemo)) {
+        return srv_stage_summary(scratch, stage, slots);
     }
-    SrvStageSummary& s = m_srv_summary[stage];
+    SrvStageSummary& s = scratch.srv_summary[stage];
     if (s.stamped &&
         (s.stamp == bound.stamp() || d3d11::draw_memo::ignore_keys())) {
-        ++m_r4_stage_hits;
+        ++scratch.r4.stage_hits;
         if (d3d11::draw_memo::verify()) {
             const SrvStageSummary kept = s;
             s.generation = 0;  // force the recompute
-            const SrvStageSummary& fresh = srv_stage_summary(stage, slots);
+            const SrvStageSummary& fresh = srv_stage_summary(scratch, stage, slots);
             // (`bound` is not kept by the stamped rebuild below.)
             if (fresh.rgb32 != kept.rgb32 ||
                 fresh.ms1 != kept.ms1 ||
@@ -220,10 +220,10 @@ const D3D11Manager::SrvStageSummary& D3D11Manager::srv_stage_summary(
             s.stamped = true;
             s.stamp = bound.stamp();
         }
-        draw_memo_tick("stage-memo", m_r4_stage_hits, m_r4_stage_misses);
+        draw_memo_tick("stage-memo", scratch.r4.stage_hits, scratch.r4.stage_misses);
         return s;
     }
-    ++m_r4_stage_misses;
+    ++scratch.r4.stage_misses;
     // R4c: rebuilt over the used slots only (every slot past used() is
     // empty), without the content-compared memo's 1 KB key. That memo is
     // invalidated (generation 0) since `bound` is not kept.
@@ -247,19 +247,20 @@ const D3D11Manager::SrvStageSummary& D3D11Manager::srv_stage_summary(
 }
 
 const D3D11Manager::SamplerStageSummary& D3D11Manager::sampler_stage_summary(
-    u32 stage, const d3d11::SamplerSlots& bound) const {
+    ImmediateScratch& scratch, u32 stage,
+    const d3d11::SamplerSlots& bound) const {
     const std::span<const GuestAddr> slots = bound;
-    if (!memo_on(d3d11::draw_memo::Part::StageMemo)) {
-        return sampler_stage_summary(stage, slots);
+    if (!scratch.memo_on(d3d11::draw_memo::Part::StageMemo)) {
+        return sampler_stage_summary(scratch, stage, slots);
     }
-    SamplerStageSummary& s = m_sampler_summary[stage];
+    SamplerStageSummary& s = scratch.sampler_summary[stage];
     if (s.stamped &&
         (s.stamp == bound.stamp() || d3d11::draw_memo::ignore_keys())) {
-        ++m_r4_stage_hits;
+        ++scratch.r4.stage_hits;
         if (d3d11::draw_memo::verify()) {
             const SamplerStageSummary kept = s;
             s.generation = 0;
-            const SamplerStageSummary& fresh = sampler_stage_summary(stage, slots);
+            const SamplerStageSummary& fresh = sampler_stage_summary(scratch, stage, slots);
             if (fresh.bound != kept.bound ||
                 fresh.border_twins != kept.border_twins ||
                 fresh.minmax != kept.minmax || fresh.point_mip != kept.point_mip ||
@@ -277,42 +278,43 @@ const D3D11Manager::SamplerStageSummary& D3D11Manager::sampler_stage_summary(
         }
         return s;
     }
-    ++m_r4_stage_misses;
-    const SamplerStageSummary& made = sampler_stage_summary(stage, slots);
+    ++scratch.r4.stage_misses;
+    const SamplerStageSummary& made = sampler_stage_summary(scratch, stage, slots);
     s.stamped = true;
     s.stamp = bound.stamp();
     return made;
 }
 
 const D3D11Manager::ResolvedSamplers& D3D11Manager::resolved_samplers(
-    u32 stage, const d3d11::SamplerSlots& bound, bool with_native) {
-    ResolvedSamplers& r = m_resolved_samplers[stage];
+    ImmediateScratch& scratch, u32 stage, const d3d11::SamplerSlots& bound,
+    bool with_native) {
+    ResolvedSamplers& r = scratch.resolved_samplers[stage];
     const auto resolve_into = [&](ResolvedSamplers& out) {
-        out.descs.fill(graphics::BackendSamplerDesc{});
+        out.descs.fill(::vitreo::graphics::BackendSamplerDesc{});
         out.natives.fill(nullptr);
-        for (u32 i = 0; i < graphics::BACKEND_MAX_TEXTURE_SLOTS; ++i) {
+        for (u32 i = 0; i < ::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS; ++i) {
             (void)resolve_sampler(bound[i], out.descs[i], nullptr,
                                   with_native ? &out.natives[i] : nullptr);
         }
     };
     if (r.valid && r.with_native == with_native &&
         (r.stamp == bound.stamp() || d3d11::draw_memo::ignore_keys())) {
-        ++m_r4_sampler_hits;
+        ++scratch.r4.sampler_hits;
         if (d3d11::draw_memo::verify()) {
             ResolvedSamplers fresh{};
             resolve_into(fresh);
-            for (u32 i = 0; i < graphics::BACKEND_MAX_TEXTURE_SLOTS; ++i) {
-                if (!graphics::same_sampler_desc(fresh.descs[i], r.descs[i]) ||
+            for (u32 i = 0; i < ::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS; ++i) {
+                if (!::vitreo::graphics::same_sampler_desc(fresh.descs[i], r.descs[i]) ||
                     fresh.descs[i].mipmaps_enabled != r.descs[i].mipmaps_enabled ||
                     fresh.natives[i] != r.natives[i]) {
                     draw_memo_verify_failed("resolved samplers", stage);
                 }
             }
         }
-        draw_memo_tick("sampler-memo", m_r4_sampler_hits, m_r4_sampler_misses);
+        draw_memo_tick("sampler-memo", scratch.r4.sampler_hits, scratch.r4.sampler_misses);
         return r;
     }
-    ++m_r4_sampler_misses;
+    ++scratch.r4.sampler_misses;
     resolve_into(r);
     r.valid = true;
     r.with_native = with_native;
@@ -320,8 +322,8 @@ const D3D11Manager::ResolvedSamplers& D3D11Manager::resolved_samplers(
     return r;
 }
 const D3D11Manager::ResolvedSrvs& D3D11Manager::resolved_srvs(
-    u32 stage, const d3d11::SrvSlots& bound) {
-    ResolvedSrvs& r = m_resolved_srvs[stage];
+    ImmediateScratch& scratch, u32 stage, const d3d11::SrvSlots& bound) {
+    ResolvedSrvs& r = scratch.resolved_srvs[stage];
     const auto resolve_into = [&](ResolvedSrvs& out) {
         out = ResolvedSrvs{};
         for (u32 i = 0; i < ResolvedSrvs::N; ++i) {
@@ -332,10 +334,11 @@ const D3D11Manager::ResolvedSrvs& D3D11Manager::resolved_srvs(
                                     out.texture_buffers[i]);
         }
     };
+    const u64 backend_gen = texture_backend_gen();
     if (r.valid && ((r.stamp == bound.stamp() &&
-                     r.backend_gen == m_texture_backend_gen) ||
+                     r.backend_gen == backend_gen) ||
                     d3d11::draw_memo::ignore_keys())) {
-        ++m_r4_srv_hits;
+        ++scratch.r4.srv_hits;
         if (d3d11::draw_memo::verify()) {
             ResolvedSrvs fresh{};
             resolve_into(fresh);
@@ -351,34 +354,35 @@ const D3D11Manager::ResolvedSrvs& D3D11Manager::resolved_srvs(
                 }
             }
         }
-        draw_memo_tick("srv-memo", m_r4_srv_hits, m_r4_srv_misses);
+        draw_memo_tick("srv-memo", scratch.r4.srv_hits, scratch.r4.srv_misses);
         return r;
     }
-    ++m_r4_srv_misses;
+    ++scratch.r4.srv_misses;
     resolve_into(r);
     r.valid = true;
     r.stamp = bound.stamp();
-    r.backend_gen = m_texture_backend_gen;
+    r.backend_gen = backend_gen;
     return r;
 }
 const D3D11Manager::ResolvedVbs& D3D11Manager::resolved_vertex_buffers(
+    ImmediateScratch& scratch,
     const d3d11::StampedSlots<GuestAddr, d3d11::VERTEX_BUFFER_SLOTS>& bound) {
-    ResolvedVbs& r = m_resolved_vbs;
+    ResolvedVbs& r = scratch.resolved_vbs;
     const auto resolve_into = [&](ResolvedVbs& out) {
         std::fill_n(out.buffers.begin(), std::max(out.used, bound.used()),
                     nullptr);
         out.used = bound.used();
         for (usize slot = 0; slot < out.used; ++slot) {
             if (bound[slot] == 0) continue;
-            const auto found = m_buffers.find(bound[slot]);
-            if (found != m_buffers.end()) {
-                out.buffers[slot] = found->second.backend.get();
+            const auto found = m_buffers.find_live(bound[slot]);
+            if (found != nullptr) {
+                out.buffers[slot] = found->backend.get();
             }
         }
     };
     if (r.valid &&
         (r.stamp == bound.stamp() || d3d11::draw_memo::ignore_keys())) {
-        ++m_r4_vb_hits;
+        ++scratch.r4.vb_hits;
         if (d3d11::draw_memo::verify()) {
             ResolvedVbs fresh{};
             fresh.used = d3d11::VERTEX_BUFFER_SLOTS;
@@ -389,10 +393,10 @@ const D3D11Manager::ResolvedVbs& D3D11Manager::resolved_vertex_buffers(
                 }
             }
         }
-        draw_memo_tick("vb-memo", m_r4_vb_hits, m_r4_vb_misses);
+        draw_memo_tick("vb-memo", scratch.r4.vb_hits, scratch.r4.vb_misses);
         return r;
     }
-    ++m_r4_vb_misses;
+    ++scratch.r4.vb_misses;
     resolve_into(r);
     r.valid = true;
     r.stamp = bound.stamp();
@@ -401,10 +405,14 @@ const D3D11Manager::ResolvedVbs& D3D11Manager::resolved_vertex_buffers(
 // ---- end R4
 
 const D3D11Manager::SrvStageSummary& D3D11Manager::srv_stage_summary(
-    u32 stage, std::span<const GuestAddr> bound) const {
-    SrvStageSummary& s = m_srv_summary[stage];
+    ImmediateScratch& scratch, u32 stage,
+    std::span<const GuestAddr> bound) const {
+    SrvStageSummary& s = scratch.srv_summary[stage];
     const usize n = std::min<usize>(bound.size(), d3d11::SHADER_RESOURCE_SLOTS);
-    if (s.generation == m_srv_set_generation &&
+    // One acquire load: a view created or released on another thread after
+    // it bumps the generation past what this summary is stamped with.
+    const u64 generation = m_srv_set_generation.load(std::memory_order_acquire);
+    if (s.generation == generation &&
         std::equal(bound.begin(), bound.begin() + static_cast<std::ptrdiff_t>(n),
                    s.bound.begin()) &&
         std::all_of(s.bound.begin() + static_cast<std::ptrdiff_t>(n),
@@ -413,10 +421,10 @@ const D3D11Manager::SrvStageSummary& D3D11Manager::srv_stage_summary(
     }
     s = SrvStageSummary{};
     std::copy_n(bound.begin(), n, s.bound.begin());
-    s.generation = m_srv_set_generation;
+    s.generation = generation;
     s.rgb32 = rgb32_buffer_srv_mask(bound, s.rgb32_unservable);
     s.ms1 = single_sample_ms_srv_mask(bound, s.ms1_unservable);
-    static_assert(graphics::kGuardSizeSrvSlots == d3d11::SHADER_RESOURCE_SLOTS);
+    static_assert(::vitreo::graphics::kGuardSizeSrvSlots == d3d11::SHADER_RESOURCE_SLOTS);
     for (usize slot = 0; slot < n; ++slot) {
         if (bound[slot] != 0) {
             s.buffer_size_words[slot] = srv_buffer_size_words(bound[slot]);
@@ -426,10 +434,13 @@ const D3D11Manager::SrvStageSummary& D3D11Manager::srv_stage_summary(
 }
 
 const D3D11Manager::SamplerStageSummary& D3D11Manager::sampler_stage_summary(
-    u32 stage, std::span<const GuestAddr> bound) const {
-    SamplerStageSummary& s = m_sampler_summary[stage];
+    ImmediateScratch& scratch, u32 stage,
+    std::span<const GuestAddr> bound) const {
+    SamplerStageSummary& s = scratch.sampler_summary[stage];
     const usize n = std::min<usize>(bound.size(), d3d11::SAMPLER_SLOTS);
-    if (s.generation == m_sampler_set_generation &&
+    const u64 generation =
+        m_sampler_set_generation.load(std::memory_order_acquire);
+    if (s.generation == generation &&
         std::equal(bound.begin(), bound.begin() + static_cast<std::ptrdiff_t>(n),
                    s.bound.begin()) &&
         std::all_of(s.bound.begin() + static_cast<std::ptrdiff_t>(n),
@@ -438,7 +449,7 @@ const D3D11Manager::SamplerStageSummary& D3D11Manager::sampler_stage_summary(
     }
     s = SamplerStageSummary{};
     std::copy_n(bound.begin(), n, s.bound.begin());
-    s.generation = m_sampler_set_generation;
+    s.generation = generation;
     s.border_twins = border_twin_mask(bound);
     s.minmax = minmax_sampler_mask(bound);
     s.point_mip = point_mip_sampler_mask(bound);
@@ -449,11 +460,11 @@ const D3D11Manager::SamplerStageSummary& D3D11Manager::sampler_stage_summary(
             s.border_colour[slot] = border_twin_push_colour(bound[slot]);
         }
     }
-    static_assert(graphics::kMinMaxSamplerSlots == d3d11::SAMPLER_SLOTS);
-    std::array<u32, graphics::kPushBlockBytes / 4> words{};
+    static_assert(::vitreo::graphics::kMinMaxSamplerSlots == d3d11::SAMPLER_SLOTS);
+    std::array<u32, ::vitreo::graphics::kPushBlockBytes / 4> words{};
     fill_minmax_samplers(words, bound);
     for (usize slot = 0; slot < d3d11::SAMPLER_SLOTS; ++slot) {
-        std::copy_n(words.begin() + graphics::kMinMaxSamplerOffset / 4 +
+        std::copy_n(words.begin() + ::vitreo::graphics::kMinMaxSamplerOffset / 4 +
                         static_cast<std::ptrdiff_t>(slot * 4),
                     4, s.minmax_entry[slot].begin());
     }
@@ -462,15 +473,15 @@ const D3D11Manager::SamplerStageSummary& D3D11Manager::sampler_stage_summary(
 
 std::vector<u32> D3D11Manager::sampler_push_block(
     std::span<const GuestAddr> samplers) const {
-    std::vector<u32> words(graphics::kPushBlockBytes / 4, 0u);
+    std::vector<u32> words(::vitreo::graphics::kPushBlockBytes / 4, 0u);
     fill_minmax_samplers(words, samplers);
     for (usize slot = 0; slot < samplers.size() && slot < kD3D11SamplerSlotCount;
          ++slot) {
         const float bias = sampler_mip_lod_bias(samplers[slot]);
         std::memcpy(words.data() + slot, &bias, sizeof(bias));
     }
-    words[graphics::kPointMipMaskOffset / 4] = point_mip_sampler_mask(samplers);
-    words[graphics::kPointMipNudgeMaskOffset / 4] =
+    words[::vitreo::graphics::kPointMipMaskOffset / 4] = point_mip_sampler_mask(samplers);
+    words[::vitreo::graphics::kPointMipNudgeMaskOffset / 4] =
         point_mip_nudge_mask(samplers);
     return words;
 }
@@ -492,18 +503,17 @@ u32 D3D11Manager::point_mip_sampler_mask(
 }
 
 bool D3D11Manager::resolve_sampler(GuestAddr sampler_address,
-                                   graphics::BackendSamplerDesc& backend_sampler,
+                                   ::vitreo::graphics::BackendSamplerDesc& backend_sampler,
                                    float* shader_lod_bias,
-                                   const graphics::BackendSamplerState** native) {
+                                   const ::vitreo::graphics::BackendSamplerState** native) {
     const SamplerState* samp = find_sampler_state(sampler_address);
     if (samp == nullptr) {
         // ---- R3c native-state: an empty slot binds the default sampler.
         if (native != nullptr) {
-            if (!m_default_sampler_state_tried) {
-                m_default_sampler_state_tried = true;
+            std::call_once(m_default_sampler_state_once, [this] {
                 m_default_sampler_state = m_backend.create_sampler_state(
-                    graphics::BackendSamplerDesc{});
-            }
+                    ::vitreo::graphics::BackendSamplerDesc{});
+            });
             *native = m_default_sampler_state.get();
         }
         // ---- end R3c
@@ -526,6 +536,7 @@ bool D3D11Manager::resolve_sampler(GuestAddr sampler_address,
     // first draw. settle_native_states drops it if the slot's final desc is
     // not the one it was built from.
     if (native != nullptr) {
+        const std::lock_guard<std::mutex> lock(m_native_state_mutex);
         if (!samp->backend_state_tried) {
             samp->backend_state_tried = true;
             samp->backend_state = m_backend.create_sampler_state(backend_sampler);
@@ -537,8 +548,9 @@ bool D3D11Manager::resolve_sampler(GuestAddr sampler_address,
 }
 
 // ---- R3c native-state (graphics/contracts/delta_record.hpp)
-void D3D11Manager::settle_native_states(graphics::BackendDrawCall& call,
-                                        graphics::BackendNativeStates& states,
+void D3D11Manager::settle_native_states(ImmediateScratch& scratch,
+                                        ::vitreo::graphics::BackendDrawCall& call,
+                                        ::vitreo::graphics::BackendNativeStates& states,
                                         const DepthStencilState* dss,
                                         bool samplers_settled) {
     call.native_states = &states;
@@ -546,35 +558,39 @@ void D3D11Manager::settle_native_states(graphics::BackendDrawCall& call,
     // very descs the call carries, and nothing overrides an s# desc after
     // resolution, so their check is skipped (verify mode keeps it).
     for (u32 i = 0;
-         !samplers_settled && i < graphics::BACKEND_MAX_TEXTURE_SLOTS; ++i) {
+         !samplers_settled && i < ::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS; ++i) {
         if (states.samplers[i] != nullptr &&
-            !graphics::same_sampler_desc(states.samplers[i]->desc(),
+            !::vitreo::graphics::same_sampler_desc(states.samplers[i]->desc(),
                                          call.samplers[i])) {
             states.samplers[i] = nullptr;
         }
         if (states.vertex_samplers[i] != nullptr &&
-            !graphics::same_sampler_desc(states.vertex_samplers[i]->desc(),
+            !::vitreo::graphics::same_sampler_desc(states.vertex_samplers[i]->desc(),
                                          call.vertex_samplers[i])) {
             states.vertex_samplers[i] = nullptr;
         }
     }
     // The fields as they are drawn (read-only view masking, a capture draw's
     // overrides): the variant built from exactly those, or a new one.
-    const graphics::BackendDepthStencilDesc fields =
-        graphics::depth_stencil_desc_of(call);
+    const ::vitreo::graphics::BackendDepthStencilDesc fields =
+        ::vitreo::graphics::depth_stencil_desc_of(call);
     auto& variants = dss != nullptr ? dss->backend_states
-                                    : m_default_depth_stencil_states;
+                                    : scratch.default_depth_stencil_states;
     states.depth_stencil = nullptr;
-    if (m_native_depth_stencil_unsupported) return;
+    if (scratch.native_depth_stencil_unsupported) return;
+    // A depth-stencil object is shared by every context; its variants are
+    // filled on first use from any translating thread.
+    std::unique_lock<std::mutex> lock(m_native_state_mutex, std::defer_lock);
+    if (dss != nullptr) lock.lock();
     for (auto& variant : variants) {
         if (variant == nullptr) {
             variant = m_backend.create_depth_stencil_state(fields);
             // A backend without native states resolves from the fields.
-            if (variant == nullptr) m_native_depth_stencil_unsupported = true;
+            if (variant == nullptr) scratch.native_depth_stencil_unsupported = true;
             states.depth_stencil = variant.get();
             return;
         }
-        if (graphics::same_depth_stencil_desc(variant->desc(), fields)) {
+        if (::vitreo::graphics::same_depth_stencil_desc(variant->desc(), fields)) {
             states.depth_stencil = variant.get();
             return;
         }
@@ -583,4 +599,4 @@ void D3D11Manager::settle_native_states(graphics::BackendDrawCall& call,
 }
 // ---- end R3c
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

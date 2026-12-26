@@ -175,7 +175,7 @@ bool MetalBackendTexture2D::update_plane_slice(
         if (format.is_compressed) {
             const u32 block = compressed_block_bytes(m_desc.pixel_format);
             if (block == 0) return false;
-            const u32 blocks_w = (level_width + 3u) / 4u;
+            const u32 blocks_w = block_columns(m_desc.pixel_format, level_width);
             pitch = static_cast<usize>(blocks_w) * block;
         } else {
             if (format.bytes_per_pixel == 0) return false;
@@ -200,7 +200,7 @@ bool MetalBackendTexture2D::update_plane_slice(
     return blit_cpu_to_texture(queue_ptr, native_handle(),
                                mip_level, slice, data, pitch, level_width,
                                level_height, 1, 0, 0, 0,
-                               format.is_compressed);
+                               BlockHeight{compressed_block_extent(m_desc.pixel_format).height});
 }
 
 bool MetalBackendTexture2D::readback(unsigned mip_level, void* data,
@@ -239,6 +239,49 @@ bool MetalBackendTexture2D::readback_plane_slice(
     if (format.bytes_per_pixel == 0) return false;
     return blit_to_host(mip_level, slice, format.bytes_per_pixel,
                         MTLBlitOptionNone, data, row_pitch);
+}
+
+bool MetalBackendTexture2D::host_copy_region(
+    bool write, unsigned mip_level, unsigned slice, void* data, unsigned row_pitch,
+    unsigned x, unsigned y, unsigned width, unsigned height) {
+    // Only a texture whose one storage is its own CPU-visible memory: a
+    // shared mirror and a planar texture keep part of theirs elsewhere.
+    if (!valid() || !m_desc.cpu_writable || !m_texture || m_plane1 || shared_local() ||
+        m_desc.shareable || native_handle() != m_texture->handle() ||
+        slice >= m_desc.array_size) {
+        return false;
+    }
+    if (!m_texture->host_copy(write, data, row_pitch, mip_level, slice, x, y, 0, width, height)) {
+        return false;
+    }
+    if (write) m_storage_fresh = false;
+    return true;
+}
+
+bool MetalBackendTexture2D::readback_region(
+    unsigned mip_level, unsigned slice, unsigned x, unsigned y,
+    unsigned width, unsigned height, std::vector<u8>& data) {
+    const FormatInfo format = format_table(m_desc.pixel_format);
+    if (m_plane1 || m_desc.depth_stencil || format.mtl_pixel_format == 0 ||
+        format.is_compressed || format.bytes_per_pixel == 0 || width == 0 ||
+        height == 0 || mip_level >= m_desc.mip_levels) {
+        return false;
+    }
+    const unsigned level_width = std::max(1u, m_desc.width >> mip_level);
+    const unsigned level_height = std::max(1u, m_desc.height >> mip_level);
+    if (x >= level_width || y >= level_height || width > level_width - x ||
+        height > level_height - y) {
+        return false;
+    }
+    const unsigned pitch = width * format.bytes_per_pixel;
+    std::vector<u8> bytes(static_cast<usize>(pitch) * height);
+    if (!blit_to_host(mip_level, slice, format.bytes_per_pixel,
+                      MTLBlitOptionNone, bytes.data(), pitch, 0, x, y, width,
+                      height)) {
+        return false;
+    }
+    data = std::move(bytes);
+    return true;
 }
 
 bool MetalBackendTexture2D::update_depth_stencil_plane(
@@ -309,10 +352,10 @@ MetalBackendTexture2D::readback_plane_slice_async(unsigned mip_level,
     }
     const unsigned width = std::max(1u, m_desc.width >> mip_level);
     const unsigned height = std::max(1u, m_desc.height >> mip_level);
-    const u32 rows = format.is_compressed ? (height + 3u) / 4u : height;
+    const u32 rows = format.is_compressed ? block_rows(m_desc.pixel_format, height) : height;
     const usize row_bytes =
         format.is_compressed
-            ? static_cast<usize>((width + 3u) / 4u) * block
+            ? static_cast<usize>(block_columns(m_desc.pixel_format, width)) * block
             : static_cast<usize>(width) * format.bytes_per_pixel;
     const usize pitch = (row_bytes + 255u) & ~usize{255u};
     void* handle = native_handle();
@@ -367,7 +410,8 @@ bool MetalBackendTexture2D::readback_depth_stencil_plane(
 /// rows of 4x4 blocks of that many bytes, @p bytes_per_texel is unused.
 bool MetalBackendTexture2D::blit_to_host(
     unsigned mip_level, unsigned slice, usize bytes_per_texel,
-    MTLBlitOption options, void* data, unsigned row_pitch, u32 block_bytes) {
+    MTLBlitOption options, void* data, unsigned row_pitch, u32 block_bytes,
+    unsigned x, unsigned y, unsigned region_width, unsigned region_height) {
     if (!valid() || data == nullptr || mip_level >= m_desc.mip_levels ||
         slice >= m_desc.array_size) {
         return false;
@@ -377,18 +421,20 @@ bool MetalBackendTexture2D::blit_to_host(
     if (m_desc.sample_count > 1) {
         return false;
     }
-    unsigned width = m_desc.width >> mip_level;
-    unsigned height = m_desc.height >> mip_level;
-    if (width == 0) width = 1;
-    if (height == 0) height = 1;
+    const unsigned width = region_width != 0
+                               ? region_width
+                               : std::max(1u, m_desc.width >> mip_level);
+    const unsigned height = region_height != 0
+                                ? region_height
+                                : std::max(1u, m_desc.height >> mip_level);
     // The blit copies width x height texels (a compressed level smaller
     // than a block is copied whole: Metal allows a region that reaches
     // the level's edge). The host layout is in rows of texels, or rows
     // of blocks for a compressed format.
-    const unsigned rows = block_bytes != 0 ? (height + 3u) / 4u : height;
+    const unsigned rows = block_bytes != 0 ? block_rows(m_desc.pixel_format, height) : height;
     const usize row_bytes =
         block_bytes != 0
-            ? static_cast<usize>((width + 3u) / 4u) * block_bytes
+            ? static_cast<usize>(block_columns(m_desc.pixel_format, width)) * block_bytes
             : static_cast<usize>(width) * bytes_per_texel;
     if (row_pitch < row_bytes || row_pitch > SIZE_MAX / rows) {
         return false;
@@ -427,7 +473,7 @@ bool MetalBackendTexture2D::blit_to_host(
         [blit copyFromTexture:texture
                   sourceSlice:slice
                   sourceLevel:mip_level
-                 sourceOrigin:MTLOriginMake(0, 0, 0)
+                 sourceOrigin:MTLOriginMake(x, y, 0)
                    sourceSize:MTLSizeMake(width, height, 1)
                      toBuffer:readback
             destinationOffset:0
@@ -480,7 +526,7 @@ bool MetalBackendTexture2D::update_rows(unsigned mip_level, const void* data,
                           : MetalDevice::instance().command_queue_ptr();
     return blit_cpu_to_texture(queue_ptr, native_handle(),
                                mip_level, 0, data, pitch, level_width,
-                               height, 1, 0, y, 0, false);
+                               height, 1, 0, y, 0, BlockHeight{});
 }
 
 bool MetalBackendTexture2D::update_region(
@@ -529,18 +575,18 @@ bool MetalBackendTexture2D::update_plane_region(
         return false;
     }
     if (format.is_compressed &&
-        ((x % 4u) != 0 || (y % 4u) != 0 ||
-         ((width % 4u) != 0 && x + width != level_width) ||
-         ((height % 4u) != 0 && y + height != level_height))) {
+        ((x % compressed_block_extent(m_desc.pixel_format).width) != 0 || (y % compressed_block_extent(m_desc.pixel_format).height) != 0 ||
+         ((width % compressed_block_extent(m_desc.pixel_format).width) != 0 && x + width != level_width) ||
+         ((height % compressed_block_extent(m_desc.pixel_format).height) != 0 && y + height != level_height))) {
         return false;
     }
     const usize min_pitch =
         format.is_compressed
-            ? static_cast<usize>((width + 3u) / 4u) * block_bytes
+            ? static_cast<usize>(block_columns(m_desc.pixel_format, width)) * block_bytes
             : static_cast<usize>(width) * format.bytes_per_pixel;
     const usize pitch = row_pitch != 0 ? row_pitch : min_pitch;
     if (pitch < min_pitch) return false;
-    if (m_desc.cpu_writable && m_texture) {
+    if (m_desc.cpu_writable && m_texture && !format.is_compressed) {
         MetalSubmitQueue::instance().wait_encoded();
         m_texture->upload_region(data, pitch, mip_level, slice,
                                  x, y, width, height);
@@ -551,7 +597,7 @@ bool MetalBackendTexture2D::update_plane_region(
                           : MetalDevice::instance().command_queue_ptr();
     return blit_cpu_to_texture(queue_ptr, native_handle(), mip_level,
                                slice, data, pitch, width, height, 1,
-                               x, y, 0, format.is_compressed);
+                               x, y, 0, BlockHeight{compressed_block_extent(m_desc.pixel_format).height});
 }
 
 } // namespace vitreo::graphics

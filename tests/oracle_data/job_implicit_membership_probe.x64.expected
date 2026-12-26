@@ -1,0 +1,16 @@
+named-default create=1 explicit=1/0 self=outer handle=0
+unnamed-default create=1 explicit=1/0 self=outer handle=0
+noninheritable-default create=1 explicit=1/0 self=outer handle=0
+named-denied create=0 gle=5
+unnamed-denied create=0 gle=5
+allowed-default create=1 explicit=1/0 self=outer handle=0
+named-allowed create=1 explicit=0/0 self=outside handle=0
+unnamed-allowed create=1 explicit=0/0 self=outside handle=0
+named-silent create=1 explicit=0/0 self=outside handle=0
+unnamed-silent create=1 explicit=0/0 self=outside handle=0
+silent-explicit create=1 explicit=0/0 self=outside handle=0
+nested-default create=1 explicit=1/1 self=inner handle=0
+nested-explicit-stops create=1 explicit=1/0 self=outer handle=0
+nested-silent-stops create=1 explicit=1/0 self=outer handle=0
+nested-inner-denies create=1 explicit=1/1 self=inner handle=0
+nested-both-allow create=1 explicit=0/0 self=outside handle=0

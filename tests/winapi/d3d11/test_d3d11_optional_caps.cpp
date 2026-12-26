@@ -165,7 +165,7 @@ TEST_F(D3D11OptionalCapsTest, ConstantBufferWindowsBoundEveryRead) {
     context_call(68, {0, 1, PTRS, 0});
     const GuestAddr big = buffer({128 * 16, 0, 0x4, 0, 0, 0});
     const GuestAddr small = buffer({16 * 16, 0, 0x4, 0, 0, 0});
-    constexpr usize kLimit = graphics::kConstantBufferLimitOffset / 4;
+    constexpr usize kLimit = ::vitreo::graphics::kConstantBufferLimitOffset / 4;
     const auto dispatch = [&](GuestAddr cb, bool set1, u32 first, u32 num) {
         ASSERT_TRUE(memory.write_u64(PTRS + 8, cb).is_ok());
         if (set1) {
@@ -182,9 +182,9 @@ TEST_F(D3D11OptionalCapsTest, ConstantBufferWindowsBoundEveryRead) {
     };
     const auto offset = [&] {
         return backend.state
-            .last_dispatch_buffer_offsets[graphics::BACKEND_CONSTANT_BUFFER_BASE];
+            .last_dispatch_buffer_offsets[::vitreo::graphics::BACKEND_CONSTANT_BUFFER_BASE];
     };
-    constexpr u32 kKnown = graphics::kConstantBufferLimitKnown;
+    constexpr u32 kKnown = ::vitreo::graphics::kConstantBufferLimitKnown;
     dispatch(big, false, 0, 0);  // "plain 128": all 64 the shader reads
     EXPECT_EQ(limit(), kKnown | 128u);
     EXPECT_EQ(offset(), 0u);
@@ -365,14 +365,14 @@ TEST_F(D3D11OutputMergerCapsTest, ForcedSingleSampleOnAMultisampledTarget) {
     ASSERT_EQ(backend.state.draws, 1u);
     EXPECT_TRUE(backend.state.last_pass_center_sample_positions);
     EXPECT_EQ(push_word<u32>(backend.state.last_draw_fragment_constants,
-                             graphics::kRasterizerSampleCountOffset),
+                             ::vitreo::graphics::kRasterizerSampleCountOffset),
               1u);
     // Without a forced count the 4x target rasterizes its own samples.
     context_call(43, {0});
     context_call(13, {3, 0});
     EXPECT_FALSE(backend.state.last_pass_center_sample_positions);
     EXPECT_EQ(push_word<u32>(backend.state.last_draw_fragment_constants,
-                             graphics::kRasterizerSampleCountOffset),
+                             ::vitreo::graphics::kRasterizerSampleCountOffset),
               4u);
 }
 

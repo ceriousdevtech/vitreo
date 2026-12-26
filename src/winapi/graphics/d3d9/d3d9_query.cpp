@@ -14,7 +14,7 @@
 ///   TIMESTAMPDISJOINT (11), TIMESTAMPFREQ (12) and the D3D9Ex-only
 ///   MEMORYPRESSURE (19). Everything else is D3DERR_NOTAVAILABLE, for the
 ///   NULL support probe and for a real create alike. Support is per driver;
-///   Vitreo offers the types it measures honestly. VCACHE describes a
+///   Vitreo offers the types it measures. VCACHE describes a
 ///   post-transform vertex cache (D3DDEVINFO_VCACHE) and MEMORYPRESSURE a
 ///   D3D9Ex residency budget, neither of which the Metal backend exposes, so
 ///   both stay NOTAVAILABLE -- an allowed answer for every type.
@@ -39,7 +39,7 @@
 #include <algorithm>
 #include <memory>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 namespace {
 
@@ -80,7 +80,7 @@ void D3D9Manager::dispatch_device_query(Marshaler& m, usize slot,
     switch (slot) {
     case 118: { // CreateQuery
         // Learn: CreateQuery(Type, ppQuery). ppQuery may be NULL to probe
-        // support — D3D_OK when supported, D3DERR_NOTAVAILABLE when not.
+        // support -- D3D_OK when supported, D3DERR_NOTAVAILABLE when not.
         const u32 type = static_cast<u32>(m.arg(1));
         const GuestAddr out = m.arg_ptr(2);
 
@@ -354,4 +354,4 @@ void D3D9Manager::dispatch_query(Marshaler& m, usize slot, u32 self) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

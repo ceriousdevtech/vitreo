@@ -12,8 +12,8 @@
 #include <vitreo/common.hpp>
 #include <winapi/networking/httpapi/httpapi.hpp>
 #include <winapi/networking/httpapi/httpapi_internal.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/synchronization/sync.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/system/ntdll/sync/sync.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <core/cpu/state/cpu_state.hpp>

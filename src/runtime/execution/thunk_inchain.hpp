@@ -46,7 +46,7 @@
 ///                                (no call-out). With L3-K on (VITREO_L3K)
 ///                                the stub is still emitted and the L3-K
 ///                                kernel32/CRT exports are still served
-///                                in-chain ("WP-R1 off, L3 unmarked, L3-K
+///                                in-chain ("direct crossing off, L3 unmarked, L3-K
 ///                                on"); with both off no stub is emitted.
 ///   VITREO_L3K=0                 no L3-K entry is built (host_in_chain.hpp).
 /// Diagnostics that need the full path force NotServed (logged once):
@@ -61,13 +61,11 @@
 #include "core/cpu/jit/jit_context.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/memory/guest_memory.hpp"
+#include "runtime/execution/crossing_thread.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
-
-namespace vitreo::winapi {
-class ProcessManager;
-}  // namespace vitreo::winapi
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
+#include "winapi/fwd.hpp"
 
 namespace vitreo::cli {
 
@@ -100,6 +98,8 @@ struct InChainThunkEnv {
     /// (BreakOuter) for the chain loop's stop. Null (tests of the serve
     /// alone): no process to observe.
     const winapi::ProcessManager* process{nullptr};
+    /// The loop's thread. A chain's end drains its autorelease pool.
+    CrossingThread thread{};
 };
 
 /// The in-chain serve hook (cpu::jit::InChainThunkHook); @p env is an

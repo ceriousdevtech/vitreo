@@ -1,0 +1,109 @@
+b	8
+p	IsTextUnicode	1
+p	I_ScPnPGetServiceName	1
+p	InitiateSystemShutdownA	1
+p	InitiateSystemShutdownW	1
+p	InitiateSystemShutdownExA	1
+p	InitiateSystemShutdownExW	1
+p	AbortSystemShutdownA	1
+p	AbortSystemShutdownW	1
+p	InitiateShutdownA	1
+p	InitiateShutdownW	1
+p	LockServiceDatabase	1
+p	UnlockServiceDatabase	1
+p	QueryServiceLockStatusW	1
+p	QueryServiceLockStatusA	1
+p	PerfOpenQueryHandle	1
+p	PerfAddCounters	1
+p	PerfDeleteCounters	1
+p	PerfQueryCounterInfo	1
+p	PerfQueryCounterData	1
+p	PerfCloseQueryHandle	1
+p	RegSetValueW	1
+p	RegSetValueA	1
+regsetw	basic	0	5a5a
+regsetw_read	basic	0	1	c	680065006c006c006f000000
+regsetw	cb_ignored_small	0	5a5a
+regsetw_read	cb_ignored_small	0	1	c	680065006c006c006f000000
+regsetw	cb_ignored_large	0	5a5a
+regsetw_read	cb_ignored_large	0	1	6	680069000000
+regsetw	cb_zero	0	5a5a
+regsetw_read	cb_zero	0	1	a	7a00650072006f000000
+regsetw	empty_data	0	5a5a
+regsetw_read	empty_data	0	1	2	0000
+regsetw	null_sub	0	5a5a
+regsetw_read	null_sub	0	1	a	72006f006f0074000000
+regsetw	empty_sub	0	5a5a
+regsetw_read	empty_sub	0	1	c	72006f006f00740032000000
+regsetw	nested	0	5a5a
+regsetw_read	nested	0	1	a	64006500650070000000
+regsetw	type_expand	57	5a5a
+regsetw_read	type_expand	nokey
+regsetw	type_dword	57	5a5a
+regsetw_read	type_dword	nokey
+regsetw	type_binary	57	5a5a
+regsetw_read	type_binary	nokey
+regsetw	type_none	57	5a5a
+regsetw_read	type_none	nokey
+regsetw	null_data	57	5a5a
+regsetw_read	null_data	nokey
+regsetw	null_data_cb	57	5a5a
+regsetw_read	null_data_cb	nokey
+regsetw	null_hkey	6	5a5a
+regsetw	bad_hkey	6	5a5a
+regsetw	readonly_parent_existing	0	5a5a
+regsetw	readonly_parent_self	5	5a5a
+regsetw	readonly_parent_new	0	5a5a
+regsetw	overwrite_dword	0	5a5a
+regsetw_read	overwrite_dword	0	1	a	6f007600650072000000
+regseta	basic	0	5a5a
+regseta_read	basic	0	1	c	680065006c006c006f000000
+regseta	cb_ignored	0	5a5a
+regseta_read	cb_ignored	0	1	c	680065006c006c006f000000
+regseta	acp	0	5a5a
+regseta_read	acp	0	1	8	e9007400e9000000
+regseta	null_sub	0	5a5a
+regseta_read	null_sub	0	1	c	72006f006f00740041000000
+regseta	type_dword	57	5a5a
+regseta_read	type_dword	nokey
+regseta	null_data	57	5a5a
+regseta_read	null_data	nokey
+scmlock	all	1	0
+qlsw_size	all	0	7a	34
+qlsw	all	1	5a5a	28	1	0	24	.\u005cOwner
+qlsa	all	1	5a5a	28	1	0	24	.\Owner
+qlsa_size	all	0	7a	34
+scmlock	all_second	0	41f
+scmunlock	all	1	5a5a
+scmunlock	all_again	0	42f
+scmlock	lock	1	0
+qlsw_size	lock	0	5	0
+qlsw	lock	0	5	0
+qlsa	lock	0	5	0
+qlsa_size	lock	0	5	0
+scmlock	lock_second	0	41f
+scmunlock	lock	1	5a5a
+scmunlock	lock_again	0	42f
+scmlock	connect	0	5
+qlsw_size	connect	0	5	0
+qlsw	connect	0	5	0
+qlsa	connect	0	5	0
+qlsa_size	connect	0	5	0
+scmlock	query_lock	0	5
+qlsw_size	query_lock	0	7a	26
+qlsw	query_lock	1	5a5a	1a	0	0	24	""
+qlsa	query_lock	1	5a5a	1a	0	0	24	""
+qlsa_size	query_lock	0	7a	26
+scmlock	enumerate	0	5
+qlsw_size	enumerate	0	5	0
+qlsw	enumerate	0	5	0
+qlsa	enumerate	0	5	0
+qlsa_size	enumerate	0	5	0
+scmlock	null	0	6
+scmunlock	null	0	42f
+scmunlock	bogus	0	42f
+qlsw	null	0	6
+qlsw	small	0	7a	26
+qlsw	nullneed	0	1e7
+qlsw	service_handle	0	6
+scmlock	service_handle	0	6

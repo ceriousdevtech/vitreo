@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <ctime>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -49,6 +50,25 @@ TEST_F(TimerResolutionTest, ReleasingTheFinestRestoresThePrevious) {
     EXPECT_EQ(timer_resolution_effective(), 10u);
     ASSERT_TRUE(timer_resolution_release(10));
     EXPECT_EQ(timer_resolution_effective(), TIMER_PERIOD_DEFAULT);
+}
+
+// Learn (Sleep): the thread is suspended for at least the interval. A thread
+// that polled for part of it would hold a core other threads need.
+TEST_F(TimerResolutionTest, SleepingNeverEndsEarlyAndUsesAlmostNoProcessorTime) {
+    ASSERT_TRUE(timer_resolution_acquire(1));
+    const auto cpu_ms = [] {
+        timespec t{};
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+        return static_cast<double>(t.tv_sec) * 1e3 + static_cast<double>(t.tv_nsec) / 1e6;
+    };
+    const double before = cpu_ms();
+    for (int i = 0; i < 200; ++i) {
+        const auto deadline = std::chrono::steady_clock::now() + 1ms;
+        sleep_until_deadline(deadline);
+        EXPECT_GE(std::chrono::steady_clock::now(), deadline);
+    }
+    // 200 ms asleep. Polling the last half of each took about 100 ms.
+    EXPECT_LT(cpu_ms() - before, 30.0);
 }
 
 TEST_F(TimerResolutionTest, RequestsAreReferenceCounted) {

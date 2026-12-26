@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file message_send.cpp
-/// @brief PostQuitMessage/PostMessageW/SendMessageW implementation (WIN32-055)
+/// @file send_message.cpp
+/// @brief SendMessage: synchronous delivery to a window procedure.
+///
+/// MessageSendManager::send_message and deliver_sent_message -- the same-thread
+/// call into the window procedure and the hand-off of a cross-thread send to
+/// the receiving thread.
 
 #include "message_send.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/user32/user32_internal.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "windowing/model/diag_flags.hpp"
 #include <cstdlib>
@@ -16,12 +21,7 @@
 #include <vector>
 #include <pthread.h>
 
-/// @file send_message.cpp
-/// @brief send_message
-///
-/// Closed cut from message_send.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // -----------------------------------------------------------------------------
 // send_message
@@ -62,12 +62,12 @@ u64 MessageSendManager::send_message(
 
     const u32 sender = ThreadManager::get_current_thread_id_static();
     if (win && win->owner_thread_id != 0 && win->owner_thread_id != sender) {
-        std::function<void(std::function<bool()>)> host_wait;
+        windowing::MessageQueue::HostWait host_wait;
         // nextEvent before finishLaunching hangs; without a launched app the
         // MessageQueue CV is the only safe wait (SendMessage may block forever).
         if (pthread_main_np() != 0 && m_bridge.is_app_launched()) {
             host_wait = [this](std::function<bool()> ready) {
-                m_bridge.wait_events(m_queue, 16, std::move(ready));
+                return m_bridge.wait_events(m_queue, 16, std::move(ready));
             };
         }
         return m_queue.send_to_thread(sender, win->owner_thread_id,
@@ -116,6 +116,13 @@ u64 MessageSendManager::deliver_sent_message(
 
     u64 wndproc = win->wndproc;
     if (wndproc == 0) {
+        // A natively hosted control's window procedure is its class
+        // procedure (the address GetWindowLongPtr(GWLP_WNDPROC) and
+        // DispatchMessage use): the messages that need a Marshaler (EM_SETSEL
+        // from the dialog manager, WM_SETTEXT, ...) reach it there.
+        wndproc = effective_wndproc(*win);
+    }
+    if (wndproc == 0) {
         VITREO_TRACE( "[send] no wndproc -> return 0\n");
         return 0;
     }
@@ -126,4 +133,4 @@ u64 MessageSendManager::deliver_sent_message(
     return m_wndproc_callback(hwnd, msg, wParam, lParam, wndproc);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

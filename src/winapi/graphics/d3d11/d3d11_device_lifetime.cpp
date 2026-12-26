@@ -42,7 +42,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 bool D3D11Manager::is_device_interface(GuestAddr address) const {
     const auto interface = m_interfaces.find(address);
@@ -64,14 +64,19 @@ void D3D11Manager::release_device_interface_reference(GuestAddr address) {
 GuestAddr D3D11Manager::allocate_device(GuestAddr adapter,
                                         u32 feature_level,
                                         u32 creation_flags) {
-    if (!ensure_storage() ||
-        m_next_object + 0x100 > m_region_base + STORAGE_SIZE) {
+    GuestAddr owner = 0;
+    if (ensure_storage()) {
+        d3d11::LeafLock::Guard arena(m_arena_lock);
+        if (m_next_object + 0x100 <= m_region_base + STORAGE_SIZE) {
+            owner = m_next_object;
+            m_next_object += 0x100;
+        }
+    }
+    if (owner == 0) {
         if (adapter != 0) m_dxgi.release_adapter(adapter);
         return 0;
     }
 
-    const GuestAddr owner = m_next_object;
-    m_next_object += 0x100;
     const GuestAddr device_interface = owner;
     const GuestAddr context_interface = owner + 0x20;
     const GuestAddr dxgi_device_interface = owner + 0x40;
@@ -118,6 +123,7 @@ GuestAddr D3D11Manager::allocate_device(GuestAddr adapter,
     device.adapter = adapter;
     device.feature_level = feature_level;
     device.creation_flags = creation_flags;
+    device.locks = d3d11::new_device_locks(!multithread);
     m_devices.emplace(owner, std::move(device));
     m_interfaces.emplace(device_interface,
                          Interface{owner, InterfaceType::Device});
@@ -160,6 +166,111 @@ D3D11Manager::Device* D3D11Manager::find_device(
     return &device->second;
 }
 
+thread_local bool D3D11Manager::t_draw_may_release_lock = false;
+thread_local u32 D3D11Manager::t_pending_texture_layout = 0;
+thread_local u32 D3D11Manager::t_d3d10_forwarding = 0;
+thread_local GuestAddr D3D11Manager::t_releasing_caller = 0;
+thread_local GuestAddr D3D11Manager::t_diag_binding_shader = 0;
+
+std::shared_ptr<D3D11Manager::ImmediateScratch>* D3D11Manager::scratch_slot(
+    GuestAddr context) {
+    if (DeferredContext* deferred = m_deferred_contexts.find_live(context)) {
+        return &deferred->scratch;
+    }
+    if (Device* device = find_device(context)) return &device->scratch;
+    return &m_unowned_scratch;
+}
+
+D3D11Manager::ImmediateScratch& D3D11Manager::scratch_for(GuestAddr context) {
+    std::shared_ptr<ImmediateScratch>* const slot = scratch_slot(context);
+    if (!*slot) *slot = std::make_shared<ImmediateScratch>(m_backend);
+    return **slot;
+}
+
+D3D11Manager::DrawMemoCounters D3D11Manager::draw_memo_counters(
+    GuestAddr context) {
+    const std::shared_ptr<ImmediateScratch>* const slot =
+        scratch_slot(context);
+    return *slot ? (*slot)->r4 : DrawMemoCounters{};
+}
+
+void D3D11Manager::retire_scratch(
+    const std::shared_ptr<ImmediateScratch>& scratch) {
+    if (!scratch) return;
+    const DrawMemoCounters& c = scratch->r4;
+    d3d11::LeafLock::Guard retired(m_retired_scratch_lock);
+    DrawMemoCounters& r = m_retired_draw_memo;
+    r.stage_hits += c.stage_hits;       r.stage_misses += c.stage_misses;
+    r.sampler_hits += c.sampler_hits;   r.sampler_misses += c.sampler_misses;
+    r.ia_hits += c.ia_hits;             r.ia_misses += c.ia_misses;
+    r.srv_hits += c.srv_hits;           r.srv_misses += c.srv_misses;
+    r.om_hits += c.om_hits;             r.om_misses += c.om_misses;
+    r.key_hits += c.key_hits;           r.key_misses += c.key_misses;
+    r.vb_hits += c.vb_hits;             r.vb_misses += c.vb_misses;
+    const TransientBufferRing::Stats& t = scratch->transient.stats();
+    m_retired_transient_stats.created += t.created;
+    m_retired_transient_stats.reused += t.reused;
+    m_retired_transient_stats.bypassed += t.bypassed;
+    // A retired ring's idle buffers go with it: they are no longer idle.
+    m_retired_gs_mesh_draws += scratch->gs_mesh_draws;
+}
+
+template <typename F>
+void D3D11Manager::for_each_scratch(F&& f) {
+    for (const auto& [owner, device] : m_devices.snapshot()) {
+        if (device.scratch) f(*device.scratch);
+    }
+    for (const auto& entry : m_deferred_contexts.entries()) {
+        if (entry.second.scratch) f(*entry.second.scratch);
+    }
+    if (m_unowned_scratch) f(*m_unowned_scratch);
+}
+
+D3D11Manager::DrawMemoCounters D3D11Manager::draw_memo_counters() {
+    DrawMemoCounters r = [&] {
+        d3d11::LeafLock::Guard retired(m_retired_scratch_lock);
+        return m_retired_draw_memo;
+    }();
+    for_each_scratch([&r](const ImmediateScratch& scratch) {
+        const DrawMemoCounters& c = scratch.r4;
+        r.stage_hits += c.stage_hits;       r.stage_misses += c.stage_misses;
+        r.sampler_hits += c.sampler_hits;   r.sampler_misses += c.sampler_misses;
+        r.ia_hits += c.ia_hits;             r.ia_misses += c.ia_misses;
+        r.srv_hits += c.srv_hits;           r.srv_misses += c.srv_misses;
+        r.om_hits += c.om_hits;             r.om_misses += c.om_misses;
+        r.key_hits += c.key_hits;           r.key_misses += c.key_misses;
+        r.vb_hits += c.vb_hits;             r.vb_misses += c.vb_misses;
+    });
+    return r;
+}
+
+TransientBufferRing::Stats D3D11Manager::transient_ring_stats() {
+    TransientBufferRing::Stats r = [&] {
+        d3d11::LeafLock::Guard retired(m_retired_scratch_lock);
+        return m_retired_transient_stats;
+    }();
+    for_each_scratch([&r](const ImmediateScratch& scratch) {
+        const TransientBufferRing::Stats& t = scratch.transient.stats();
+        r.created += t.created;
+        r.reused += t.reused;
+        r.bypassed += t.bypassed;
+        r.idle += t.idle;
+        r.idle_bytes += t.idle_bytes;
+    });
+    return r;
+}
+
+u64 D3D11Manager::debug_gs_mesh_draws() {
+    u64 r = [&] {
+        d3d11::LeafLock::Guard retired(m_retired_scratch_lock);
+        return m_retired_gs_mesh_draws;
+    }();
+    for_each_scratch([&r](const ImmediateScratch& scratch) {
+        r += scratch.gs_mesh_draws;
+    });
+    return r;
+}
+
 namespace {
 
 /// The facets counted with, and QueryInterface'd as, the immediate context.
@@ -185,10 +296,9 @@ u32 D3D11Manager::add_ref(GuestAddr interface_address) {
         // [ctx]: GetImmediateContext on a device made without
         // ppImmediateContext takes the device count 1 -> 2; releasing the
         // context takes it back to 1; a second context reference adds none).
-        if (device->context_ref_count++ == 0) ++device->device_ref_count;
-        return device->context_ref_count;
+        return device->ref_counts.retain_context();
     }
-    return ++device->device_ref_count;
+    return device->ref_counts.retain_device();
 }
 
 u32 D3D11Manager::release(GuestAddr interface_address) {
@@ -203,31 +313,31 @@ u32 D3D11Manager::release(GuestAddr interface_address) {
 
     // A Release past zero is the application's bug; it must not take a
     // reference the runtime (or another facet) holds.
-    u32 count = 0;
-    if (is_context_facet(interface->second.type)) {
-        if (device->context_ref_count == 0) return 0;
-        count = --device->context_ref_count;
-        if (count == 0 && device->device_ref_count != 0) {
-            --device->device_ref_count;
-        }
-    } else {
-        if (device->device_ref_count == 0) return 0;
-        count = --device->device_ref_count;
-    }
+    // The context facet's 1 -> 0 drops the device reference its 0 -> 1
+    // added, in the same atomic transition.
+    const std::optional<u32> released =
+        is_context_facet(interface->second.type)
+            ? device->ref_counts.release_context()
+            : device->ref_counts.release_device();
+    if (!released) return 0;
+    const u32 count = *released;
     destroy_if_unreferenced(owner);
     return count;
 }
 
 void D3D11Manager::destroy_if_unreferenced(GuestAddr owner) {
     auto device = m_devices.find(owner);
+    // The one-shot claim: only the caller that moves {0, 0} to dying
+    // destroys the device; an AddRef after it answers 0 (dead).
     if (device == m_devices.end() ||
-        device->second.device_ref_count != 0 ||
-        device->second.context_ref_count != 0) {
+        !device->second.ref_counts.try_mark_dying()) {
         return;
     }
     const Device dead = device->second;
-    // Erases below: the context-record memo must not answer for them.
-    invalidate_context_lookups();
+    // The CS worker replays against this device's records: everything it
+    // holds runs (and its references drop) before they go.
+    cs_shutdown(dead.locks);
+    retire_scratch(dead.scratch);
     m_interfaces.erase(dead.device_interface);
     m_interfaces.erase(dead.context_interface);
     m_interfaces.erase(dead.dxgi_device_interface);
@@ -249,8 +359,6 @@ void D3D11Manager::destroy_if_unreferenced(GuestAddr owner) {
         m_active_context_state.erase(active);
         if (state != 0) release_internal(state);
     }
-    // (Again: the releases above can run guest code that calls back in.)
-    invalidate_context_lookups();
     m_context_states.erase(dead.context_interface);
     // The device's state-object pools go with it: live objects stay valid
     // but are no longer found by description, and the runtime's own default
@@ -259,18 +367,16 @@ void D3D11Manager::destroy_if_unreferenced(GuestAddr owner) {
     // can re-enter this manager, so the maps are settled first.
     std::vector<GuestAddr> unreferenced;
     const auto drop_pool = [this, owner, &unreferenced](auto& objects) {
-        for (auto it = objects.begin(); it != objects.end();) {
-            if (it->second.device_owner != owner) {
-                ++it;
-                continue;
+        for (auto& [address, object] : objects.entries()) {
+            if (object.device_owner != owner) continue;
+            {
+                const d3d11::LeafLock::Guard lock(m_state_pool_lock);
+                m_state_pool.erase(object.pool.pool_key);
             }
-            m_state_pool.erase(it->second.pool.pool_key);
-            it->second.pool = StatePoolEntry{};
-            if (it->second.ref_count == 0) {
-                unreferenced.push_back(it->first);
-                it = objects.erase(it);
-            } else {
-                ++it;
+            object.pool = StatePoolEntry{};
+            if (object.ref_count.load() == 0) {
+                unreferenced.push_back(address);
+                (void)objects.erase(address);
             }
         }
     };
@@ -278,12 +384,14 @@ void D3D11Manager::destroy_if_unreferenced(GuestAddr owner) {
     drop_pool(m_rasterizer_states);
     drop_pool(m_depth_stencil_states);
     drop_pool(m_sampler_states);
-    ++m_sampler_erase_generation;  // drop_pool may have erased samplers
-    ++m_sampler_set_generation;
-    for (auto it = m_state_pool_counts.begin();
-         it != m_state_pool_counts.end();) {
-        it = it->first.first == owner ? m_state_pool_counts.erase(it)
-                                      : std::next(it);
+    m_sampler_set_generation.fetch_add(1, std::memory_order_acq_rel);
+    {
+        const d3d11::LeafLock::Guard lock(m_state_pool_lock);
+        for (auto it = m_state_pool_counts.begin();
+             it != m_state_pool_counts.end();) {
+            it = it->first.first == owner ? m_state_pool_counts.erase(it)
+                                          : std::next(it);
+        }
     }
     for (const GuestAddr address : unreferenced) free_object(address);
     // Learn (SetPrivateDataInterface): destroying the object releases the
@@ -389,4 +497,4 @@ u32 D3D11Manager::query_interface(Marshaler& m,
     return d3d11::S_OK;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

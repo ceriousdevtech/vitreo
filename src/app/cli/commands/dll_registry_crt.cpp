@@ -4,18 +4,21 @@
 
 #include "dll_registry_internal.hpp"
 
+#include "winapi/core/export_forwards.hpp"
+
 #include "winapi/msvcrt/crt_ordinals.hpp"
 #include "winapi/msvcrt/io/crt_find.hpp"
+#include "winapi/msvcrt/io/crt_mktemp.hpp"
+#include "winapi/msvcrt/math/crt_inttypes.hpp"
+#include "winapi/msvcrt/runtime/crt_init.hpp"
 #include "winapi/msvcrt/text/crt_nls_helpers.hpp"
 #include "winapi/msvcrt/io/crt_printf.hpp"
 #include "winapi/msvcrt/memory/crt_memory.hpp"
+#include "winapi/msvcrt/runtime/crt_spawn.hpp"
+#include "winapi/msvcrt/text/crt_ctype_l.hpp"
 
-#include <algorithm>
-#include <array>
 #include <optional>
 #include <string>
-#include <string_view>
-#include <unordered_set>
 #include <vector>
 
 namespace vitreo::cli {
@@ -23,7 +26,7 @@ namespace vitreo::cli {
 /// Stamp ExportEntry::ordinal from a dumpbin /exports table. Names absent
 /// from the Windows DLL stay ordinal 0 (name-only). Invented sequential
 /// ordinals from the CRT registration tables must not survive into
-/// ucrtbase/msvcrt — by_ordinal last-wins would map every colliding slot to
+/// ucrtbase/msvcrt -- by_ordinal last-wins would map every colliding slot to
 /// the wrong export.
 // (implementation: winapi/msvcrt/crt_ordinals.cpp)
 
@@ -51,7 +54,7 @@ static winapi::DllExports make_crt_exports(
         ctx.crt_str_mgr, ctx.crt_mem_mgr, ctx.vfs));
     // _get_heap_handle has to name a heap the Heap* APIs accept; only the
     // registry sees both managers. Wire CRT malloc/free through that heap so
-    // HeapSize/HeapWalk on a malloc'd block succeed (09_crt.md).
+    // HeapSize/HeapWalk on a malloc'd block succeed.
     ctx.crt_mem_mgr.set_process_heap_provider(
         [&ctx]() { return ctx.heap_mgr.get_process_heap(); });
     ctx.crt_mem_mgr.set_win32_heap_ops({
@@ -74,6 +77,24 @@ static winapi::DllExports make_crt_exports(
     });
     ctx.crt_mem_mgr.set_process_terminator(
         [&ctx](vitreo::u32 status) { ctx.process_mgr.exit_process(status); });
+    ctx.crt_mem_mgr.set_cxx_throw_services({
+        [&ctx](GuestAddr address) -> GuestAddr {
+            const auto found = ctx.module_mgr.module_for_address(address);
+            return found.info != nullptr ? found.info->base_address : 0;
+        },
+        [&ctx]() -> GuestAddr {
+            const u32 saved_error = winapi::get_last_error();
+            const GuestAddr kernelbase = ctx.module_mgr.get_module_handle("kernelbase.dll");
+            const GuestAddr address = kernelbase != 0
+                ? ctx.module_mgr.get_proc_address(kernelbase, "RaiseException") : 0;
+            winapi::set_last_error(saved_error);
+            return address != 0 ? address : ctx.thunk_registry.get_thunk_address(
+                "kernelbase.dll", "RaiseException").value_or(0);
+        },
+    });
+    // _pgmptr / _wpgmptr hold GetModuleFileName of the process image.
+    ctx.crt_data.set_module_path_source(
+        [&ctx]() { return std::string(ctx.module_mgr.main_module_path()); });
     // _configure_narrow_argv(_crt_argv_expanded_arguments) lists directories.
     ctx.crt_data.set_directory_lister(
         [&ctx](const std::string& dir) -> std::optional<std::vector<std::string>> {
@@ -87,9 +108,19 @@ static winapi::DllExports make_crt_exports(
     ctx.crt_stdio_mgr.set_file_manager(&ctx.file_mgr);
     ctx.crt_stdio_mgr.set_thread_manager(&ctx.thread_mgr);
     ctx.crt_stdio_mgr.set_console_manager(&ctx.console_mgr);
+    // _popen runs the interpreter through the guest's kernel32, as the CRT
+    // does, and reads COMSPEC / PATH from the CRT environment.
+    ctx.crt_stdio_mgr.set_process_services({
+        [&ctx](const char* name) -> GuestAddr {
+            const GuestAddr kernel32 = ctx.module_mgr.get_module_handle("kernel32.dll");
+            return kernel32 != 0 ? ctx.module_mgr.get_proc_address(kernel32, name) : 0;
+        },
+        [&env = ctx.crt_environment_mgr](const char* name) { return env.value(name); }});
+    // This CRT's descriptor table, for the block its _spawn* passes on.
+    winapi::CrtInheritanceBlock inheritance;
     merge_exports(exports, winapi::create_crt_stdio_thunks(
         ctx.crt_stdio_mgr, ctx.vfs, ctx.crt_mem_mgr, ctx.crt_data,
-        stdio_layout));
+        stdio_layout, &inheritance));
     merge_exports(exports, winapi::create_crt_process_thunks(ctx.process_mgr, ctx.crt_data, ctx.thread_mgr, ctx.crt_mem_mgr));
     merge_exports(exports, winapi::create_crt_memory_thunks(ctx.crt_mem_mgr));
     merge_exports(exports, winapi::create_crt_environment_thunks(
@@ -99,13 +130,35 @@ static winapi::DllExports make_crt_exports(
         return env.value("TZ");
     });
     merge_exports(exports, winapi::create_crt_time_thunks(ctx.crt_time_mgr));
-    merge_exports(exports, winapi::create_crt_filesystem_thunks(ctx.vfs, ctx.crt_mem_mgr));
+    merge_exports(exports, winapi::create_crt_filesystem_thunks(
+        ctx.vfs, ctx.crt_mem_mgr, [&ctx](const std::string& dir) -> vitreo::u32 {
+            const vitreo::u32 saved = winapi::get_last_error();
+            const bool ok = ctx.k32_ext_mgr.change_current_directory(dir);
+            const vitreo::u32 e = ok ? 0u : winapi::get_last_error();
+            winapi::set_last_error(saved);
+            return e;
+        }));
+    // _mktemp family (crt_mktemp.hpp).
+    merge_exports(exports, winapi::create_crt_mktemp_thunks(ctx.vfs, ctx.crt_mem_mgr, ctx.crt_data));
     // _find* searches are FindFirstFile searches (crt_find.hpp).
     merge_exports(exports, winapi::create_crt_find_thunks(ctx.fsearch_mgr, ctx.crt_mem_mgr));
     // __crtCompareStringA / __crtLCMapStringA (crt_nls_helpers.hpp).
     merge_exports(exports, winapi::create_crt_nls_helper_thunks(ctx.locale_str_mgr));
     // printf family on the shared output processor (crt_printf.hpp).
     merge_exports(exports, winapi::create_crt_printf_thunks(ctx.crt_mem_mgr));
+    // C-locale _l character functions, _mbsicmp family, _ltow (crt_ctype_l.hpp).
+    merge_exports(exports, winapi::create_crt_ctype_l_thunks(ctx.crt_mem_mgr));
+    // _exec* / _spawn* / _cwait run the guest's own kernel32 CreateProcessW,
+    // as the CRT does (crt_spawn.hpp).
+    merge_exports(exports, winapi::create_crt_spawn_thunks(
+        ctx.crt_mem_mgr, ctx.crt_environment_mgr, ctx.vfs,
+        winapi::CrtSpawnServices{
+            [&ctx](const char* name) -> GuestAddr {
+                const GuestAddr kernel32 = ctx.module_mgr.get_module_handle("kernel32.dll");
+                return kernel32 != 0 ? ctx.module_mgr.get_proc_address(kernel32, name) : 0;
+            },
+            [&ctx]() { return ctx.env_mgr.get_all_variables_as_named(); },
+            inheritance}));
 
     // HANDLE _get_heap_handle(void)
     //
@@ -122,55 +175,13 @@ static winapi::DllExports make_crt_exports(
     return exports;
 }
 
-/// The UCRT publishes an `_o_<name>` alias for most of its exports through
-/// api-ms-win-crt-private-l1-1-0.dll. They are not separate functions: MSVC's
-/// import library redirects to them so a statically linked CRT and the DLL CRT
-/// can coexist in one process, and each behaves exactly like the export it is
-/// named after.
-///
-/// Generating them from the table means the aliases can never drift from the
-/// functions they mirror, and a guest that imports `_o_malloc` gets malloc
-/// rather than the missing-export stub -- which on x64 answers a
-/// 32-bit-shaped 0xFFFFFFFF that no caller recognises as a failure.
-static void add_ucrt_o_aliases(winapi::DllExports& exports) {
-    const std::size_t original = exports.entries.size();
-    std::unordered_set<std::string> existing;
-    existing.reserve(original * 2);
-    for (const auto& entry : exports.entries) existing.insert(entry.name);
-
-    for (std::size_t i = 0; i < original; ++i) {
-        // Aliasing an alias would produce `_o__o_malloc`, which nothing imports.
-        if (exports.entries[i].name.rfind("_o_", 0) == 0) continue;
-        std::string alias = "_o_" + exports.entries[i].name;
-        if (!existing.insert(alias).second) continue;
-        winapi::ExportEntry copy = exports.entries[i];
-        copy.name = std::move(alias);
-        // The alias is not published under the original's ordinal, so it is
-        // exported by name only.
-        copy.ordinal = 0;
-        exports.entries.push_back(std::move(copy));
-    }
-}
-
 static winapi::DllExports make_crtdll_exports(RuntimeContext& ctx) {
-    static constexpr std::array<std::string_view, 20> supported_names{
-        "_CIpow", "_ftol", "_fullpath", "_purecall", "_stricmp",
-        "_strnicmp", "_strupr", "_vsnprintf", "memmove", "qsort",
-        "setlocale", "strncmp", "strpbrk", "strstr", "strtol", "strtoul",
-        "toupper", "vsprintf", "wcslen", "wcstombs",
-    };
-
     auto available = make_crt_exports(
         ctx, winapi::crt_stdio_buffer::Layout::LegacyIobuf32);
     winapi::DllExports exports;
-    for (auto& entry : available.entries) {
-        if (std::find(supported_names.begin(), supported_names.end(), entry.name) ==
-            supported_names.end()) {
-            continue;
-        }
-        entry.ordinal = 0;
-        exports.entries.push_back(std::move(entry));
-    }
+    winapi::apply_export_forwards(exports, "crtdll.dll", available, "msvcrt.dll",
+                                  {.order = winapi::ForwardScan::Order::Entries,
+                                   .include_internal = true});
     return exports;
 }
 
@@ -197,7 +208,16 @@ void register_crt_dlls(RuntimeContext& ctx, bool guest_is_64bit) {
             // The `_o_` aliases are a UCRT contract; legacy msvcrt has none.
             winapi::DllExports ucrt = make_crt_exports(
                 ctx, winapi::crt_stdio_buffer::Layout::UcrtOpaque32);
-            add_ucrt_o_aliases(ucrt);
+            winapi::add_crt_lldiv_export(ucrt);
+            // <fenv.h> and <inttypes.h> are UCRT-only (crt_fpenv.cpp,
+            // crt_inttypes.cpp).
+            winapi::add_ucrt_fenv_exports(ucrt);
+            winapi::add_ucrt_inttypes_exports(ucrt);
+            winapi::apply_export_forwards(ucrt, "ucrtbase.dll", ucrt, "ucrtbase.dll",
+                                          {.order = winapi::ForwardScan::Order::Entries,
+                                           .include_internal = true,
+                                           .skip_present = true},
+                                          guest_is_64bit);
             winapi::apply_ucrtbase_windows_ordinals(ucrt, guest_is_64bit);
             tag_crt_flavor(ucrt, winapi::CrtDllFlavor::Ucrt);
             (void)reg.register_dll("ucrtbase.dll", std::move(ucrt));

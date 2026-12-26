@@ -14,7 +14,7 @@
 #include <array>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 /// IDirect3DDevice9 vtable slots: SetCursorProperties, SetCursorPosition,
 /// ShowCursor, GetRasterStatus, SetDialogBoxMode, SetGammaRamp and
@@ -139,7 +139,7 @@ void D3D9Manager::dispatch_device_display(Marshaler& m, usize slot,
         // user32 SetCursorPos when a callback is wired.
         state.cursor_x = static_cast<i32>(static_cast<u32>(m.arg(1)));
         state.cursor_y = static_cast<i32>(static_cast<u32>(m.arg(2)));
-        (void)m.arg(3); // D3DCURSOR_IMMEDIATE_UPDATE — deferred path N/A
+        (void)m.arg(3); // D3DCURSOR_IMMEDIATE_UPDATE -- deferred path N/A
         if (m_cursor_position_cb) {
             m_cursor_position_cb(state.cursor_x, state.cursor_y);
         }
@@ -219,4 +219,4 @@ void D3D9Manager::dispatch_device_display(Marshaler& m, usize slot,
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

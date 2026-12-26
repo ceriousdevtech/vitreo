@@ -6,11 +6,6 @@
 /// Get/SetKeyboardState, MapVirtualKey, ToUnicodeEx, GetAsyncKeyState,
 /// GetFocus, and the thread-key-state bookkeeping that message retrieval
 /// updates. Pure Win32 keyboard model; Cocoa maps host keys elsewhere.
-///
-/// Closed cut from user32_ext.cpp: nothing these functions define is used
-/// elsewhere in that file, and they use nothing file-local from elsewhere —
-/// verified in both directions with tools/architecture/plan_extraction.py
-/// before moving.
 
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/user32/windows/kbd_layout.hpp"
@@ -21,11 +16,11 @@
 #include "winapi/user32/messages/message_time.hpp"
 #include "winapi/user32/messages/message_send.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "windowing/model/hwnd_manager.hpp"
@@ -54,7 +49,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // ----- Keyboard/Input APIs -----
 
@@ -292,7 +287,7 @@ void User32ExtManager::impl_ToUnicodeEx(Marshaler& m) {
 }
 
 void User32ExtManager::impl_ToUnicode(Marshaler& m) {
-    // int ToUnicode(...) — same first six parameters as ToUnicodeEx; no HKL.
+    // int ToUnicode(...) -- same first six parameters as ToUnicodeEx; no HKL.
     to_unicode_thunk(m, "ToUnicode");
 }
 
@@ -308,25 +303,86 @@ void User32ExtManager::impl_MapVirtualKeyW(Marshaler& m) {
     m.set_return(result);
 }
 
-void User32ExtManager::impl_GetKeyNameTextW(Marshaler& m) {
-    u32 lParam = static_cast<u32>(m.arg(0));
-    GuestAddr lpString = m.arg_ptr(1);
-    i32 cchSize = static_cast<i32>(m.arg(2));
-    (void)lParam;
-    if (lpString && cchSize >= 4) {
-        (void)m.write_u16(lpString + 0, u'K');
-        (void)m.write_u16(lpString + 2, u'e');
-        (void)m.write_u16(lpString + 4, u'y');
-        (void)m.write_u16(lpString + 6, 0);
-        VITREO_TRACE("[u32ext] GetKeyNameTextW -> 3\n");
-        m.set_return(3u);
-    } else {
-        m.set_return(0u);
+namespace {
+
+/// GetKeyNameTextA/W(lParam, lpString, cchSize). Every rule below is
+/// measured (tools/oracle_probe/keyname_probe, tests/oracle_data/
+/// keyname_probe{32,64}.expected); the names come from the US layout table.
+///  - only lParam bits 16-25 matter (X rows);
+///  - a NULL buffer faults, even with cchSize 0;
+///  - cchSize < 0: 0, ERROR_NOACCESS (W) / ERROR_NOT_ENOUGH_MEMORY (A),
+///    buffer untouched;
+///  - the name is cut to cchSize - 1 units and terminated; the return is the
+///    copied length; the last error is left untouched on success;
+///  - W writes nothing when nothing is copied for an unnamed key or for
+///    cchSize 0, but writes the terminator when a named key is cut to zero;
+///    A always terminates at the returned length, cchSize 0 included;
+///  - scan codes Windows refuses set their recorded last error and return 0.
+void get_key_name_text(Marshaler& m, bool wide) {
+    const u32 lparam = static_cast<u32>(m.arg(0));
+    const GuestAddr buf = m.arg_ptr(1);
+    const i32 cch = static_cast<i32>(static_cast<u32>(m.arg(2)));
+    m.set_return(0u);
+    if (buf == 0) {
+        (void)m.raise_access_violation(true, 0);
+        return;
     }
+    if (cch < 0) {
+        set_last_error(wide ? error_codes::ERROR_NOACCESS
+                            : error_codes::ERROR_NOT_ENOUGH_MEMORY);
+        return;
+    }
+    const kbd_us::KeyNameRow* row = kbd_us::key_name(lparam);
+    if (row != nullptr && row->error != 0) set_last_error(row->error);
+    const u32 length = row != nullptr ? row->length : 0u;
+    u32 copied = 0;
+    if (length != 0 && cch > 0) {
+        copied = std::min(length, static_cast<u32>(cch) - 1u);
+    }
+    const bool terminate = wide ? (length != 0 && cch > 0) : true;
+    const u32 unit = wide ? 2u : 1u;
+    for (u32 i = 0; i < copied; ++i) {
+        const u16 ch = static_cast<u16>(row->name[i]);
+        // The US names are ASCII (the generator checks), so the ANSI form
+        // is the same units narrowed.
+        const bool ok = wide ? m.write_u16(buf + i * unit, ch).is_ok()
+                             : m.write_u8(buf + i, static_cast<u8>(ch)).is_ok();
+        if (!ok) {
+            (void)m.raise_access_violation(true, buf + i * unit);
+            return;
+        }
+    }
+    if (terminate) {
+        const bool ok = wide ? m.write_u16(buf + copied * unit, 0).is_ok()
+                             : m.write_u8(buf + copied, 0).is_ok();
+        if (!ok) {
+            (void)m.raise_access_violation(true, buf + copied * unit);
+            return;
+        }
+    }
+    VITREO_TRACE("[u32ext] GetKeyNameText%c lParam=0x%08x cch=%d -> %u\n",
+                 wide ? 'W' : 'A', lparam, cch, copied);
+    m.set_return(copied);
+}
+
+} // namespace
+
+void User32ExtManager::impl_GetKeyNameTextW(Marshaler& m) {
+    get_key_name_text(m, true);
+}
+
+void User32ExtManager::impl_GetKeyNameTextA(Marshaler& m) {
+    get_key_name_text(m, false);
 }
 
 void User32ExtManager::impl_GetAsyncKeyState(Marshaler& m) {
     u32 vKey = static_cast<u32>(m.arg(0));
+    if (const auto before = key_state_before_hook(vKey)) {
+        // Learn LowLevelKeyboardProc: the hook runs before the asynchronous
+        // state of the key is updated.
+        m.set_return(*before ? 0x8000u : 0u);
+        return;
+    }
     i16 state = m_host.get_native_async_key_state(vKey);
     // Keys SendInput / keybd_event hold down read as down.
     if (vKey < 256 && (m_injected_keys[vKey].load() & 0x80u) != 0) {
@@ -344,7 +400,7 @@ void User32ExtManager::impl_GetAsyncKeyState(Marshaler& m) {
 void User32ExtManager::impl_MapVirtualKeyExW(Marshaler& m) {
     const u32 uCode = static_cast<u32>(m.arg(0));
     const u32 uMapType = static_cast<u32>(m.arg(1));
-    (void)m.arg(2); // dwhkl — Vitreo exposes a single layout
+    (void)m.arg(2); // dwhkl -- Vitreo exposes a single layout
     u32 result = 0;
     if (!kbd_us::map_virtual_key(uCode, uMapType, result)) {
         set_last_error(error_codes::ERROR_INVALID_PARAMETER);
@@ -363,4 +419,4 @@ void User32ExtManager::impl_GetFocus(Marshaler& m) {
     m.set_return(static_cast<u32>(result));
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

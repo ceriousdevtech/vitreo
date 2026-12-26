@@ -1,0 +1,62 @@
+== x86
+tbex_empty ret=00000001 err=80070490
+tbex_empty button_size=23x22 count=0 id=77 style=40000001 bitmapflags=00000000
+tbex_empty class=ToolbarWindow32
+tbex_sizes button_size=47x36 count=0 id=78 style=40000001 bitmapflags=00000000
+tbex_bmp24 button_size=31x30 count=0 id=79 style=40000001 bitmapflags=00000000
+tbex_std ret=00000001 err=00000000
+tbex_std button_size=43x22 count=3 id=80 style=40001001 bitmapflags=00000000
+tbex_std text101 len=2 text=Ab
+tbex_std text102 len=-1
+tbex_std b0 image=6 cmd=101 state=04 style=00 string_is_ptr=0
+tbex_std r0.w>r2.w=0 r0.top=0 r0.h=22
+tbex_std imagelist=1 count=15 size=16x16
+tbex_smallstruct ret=00000001 err=80070490
+tbex_smallstruct button_size=23x22 count=1 id=81 style=40000001 bitmapflags=00000000
+tbex_zerostruct ret=00000001 err=80070490
+tbex_zerostruct button_size=23x22 count=0 id=82 style=40000001 bitmapflags=00000000
+tbex_noparent ret=00000000 err=0000057e
+list_after_imagelist size=51x30
+list r0.left=0 r1.left==r0.right=1 w0-text=39 w1-text=39 h=30 top=0 bsize.h=30 font_is_null=0
+list padding=7x6
+order0 size=40x30 r_bmp=1 r_btn=1
+order1 size=27x24 r_bmp=1 r_btn=1
+order2 size=23x22 r_bmp=0 r_btn=0
+order3 size=40x30 r_bmp=0 r_btn=1
+order4 size=27x24 r_bmp=1 r_btn=0
+order5 size=23x22 r_bmp=0 r_btn=1
+list_plain size=27x22
+tbex_case0 size=47x36
+tbex_case1 size=17x16
+tbex_case2 size=47x36
+tbex_case3 size=27x24
+tbex_case4 size=67x46
+list16 bsize=62x22 bsize-text=27 w0=66/t31 h0=22 w1=62/t27 h1=22 w2=46/t11 h2=22 w3=27/t-8 h3=22
+list24 bsize=70x30 bsize-text=35 w0=74/t39 h0=30 w1=70/t35 h1=30 w2=46/t11 h2=30 w3=35/t0 h3=30
+below bsize-text=7 bsize.h-24-texth=7 w0-text=7 w1-ad=16 h0=0
+sbw ret=00000001 err=80070490
+sbw class=msctls_statusbar32 text=Ready id=91 style=40000000 parts=1 part0len=5 part0type=0000 at_bottom=1 full_width=1
+sba ret=00000001 err=80070490
+sba text=Hi style=40000100
+sbw_nulltext ret=00000001 err=80070490
+sbw_nulltext len=0
+sbw_noparent ret=00000000 err=0000057e
+sysidx_small ret=00000001 err=00000000
+sysidx_small iIcon_nonneg=1 hIcon_untouched=0 size=16x16
+sysidx_large same_as_small=0 size=32x32
+sysidx_attr same_list=1 idx_nonneg=1
+sysidx_missing ret=00000000 err=00000003
+sysidx_missing iIcon=-858993460
+icon_small ret=00000001 err=00000000
+icon_small hIcon_nz=1 iIcon_nonneg=1 w=16
+icon_sysidx ret_is_list=1 hIcon_nz=1
+iconloc ret=00000001 err=00000000
+iconloc name_empty=1 name_untouched=0 hIcon=00000000 iIcon=0
+iconloc_dir name_empty=0 iIcon=-3 name=C:\WINDOWS\system32\imageres.dll
+icon_open ret=00000001 err=00000000
+sysidx_nullpsfi ret=00000000 err=0000dead
+sysidx_nullpsfi same_list=0
+icon_nullpsfi ret=00000000 err=0000dead
+destroy_syslist ret=00000001 err=0000dead
+after_destroy same_list=1 count_pos=1
+done

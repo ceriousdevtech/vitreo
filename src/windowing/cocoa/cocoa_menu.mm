@@ -5,7 +5,7 @@
 ///
 /// Win32 gives each top-level window its own menu, owned by that window;
 /// macOS has one menu bar owned by the application and swapped as focus
-/// moves. Every function here bridges that difference — a guest calling
+/// moves. Every function here bridges that difference -- a guest calling
 /// AppendMenu or CheckMenuItem addresses its own window's menu, and the
 /// result has to land on the single shared bar.
 ///
@@ -18,10 +18,12 @@
 #import <QuartzCore/CAShapeLayer.h>
 #import <objc/runtime.h>
 #include "windowing/cocoa/objc_helpers.h"
+#include "windowing/cocoa/cocoa_frame_limit.h"
 #include "windowing/cocoa/cocoa_perf_overlay.h"
 #include "windowing/cocoa/cocoa_bridge.hpp"
 #include "windowing/cocoa/app_icon_presentation.hpp"
 #include <string>
+#include <cstring>
 #include <vector>
 #include <cstdio>
 #include <cstdlib>
@@ -52,6 +54,7 @@ void vtr_ensure_enter_full_screen_menu(NSMenu* mainMenu) {
         [viewItem setSubmenu:viewMenu];
         [mainMenu addItem:viewItem];
     }
+    vtr_frame_limit_add_menu_item(viewMenu);
     vtr_perf_overlay_add_menu_item(viewMenu);
     for (NSMenuItem* item in [viewMenu itemArray]) {
         if ([item action] == @selector(toggleFullScreen:)) return;
@@ -123,7 +126,7 @@ void CocoaBridge::set_app_icon(const std::vector<u8>& ico_data) {
     }
 
     if (m_app_launched) {
-        // App already launched — apply immediately
+        // App already launched -- apply immediately
         std::vector<u8> data_copy = ico_data;
         vtr_run_on_main_sync(^{
             NSData* ns_data = [NSData dataWithBytes:data_copy.data()
@@ -149,95 +152,203 @@ void CocoaBridge::set_app_icon(const std::vector<u8>& ico_data) {
 }
 
 void CocoaBridge::install_menu_bar(HWND hwnd, const Win32MenuBar& menu_bar) {
-    // Save the target HWND for future AppendMenuW calls
-    m_menu_target_hwnd = hwnd;
-
-    // Merge any queued checks (from calls before first install) into pending
-    // so the block can pick them up. The actual NSMenuItem state snapshot is
-    // done inside the main-thread block below.
-    auto pending_copy = m_pending_check_states;
-    m_pending_check_states.clear();
-
-    // We need to capture the data for the block — copy the menu structure
-    Win32MenuBar menu_copy = menu_bar;
-    HWND target_hwnd = hwnd;
-    MessageQueue* queue = m_queue;
-
-    vtr_run_on_main_sync(^{
-        ensure_app_initialized();
-
-        if (!vtr_menu_handlers()) {
-            vtr_set_menu_handlers([[NSMutableArray alloc] init]);
+    if ([NSThread isMainThread]) {
+        store_menu_bar(hwnd, menu_bar);
+        return;
+    }
+    // Every change to a menu shown in the bar republishes the whole bar, and
+    // a guest that fills its menus item by item (SetMenuItemInfo for each
+    // recent file, language, ...) publishes thousands of times while it
+    // starts: rebuilding the native bar synchronously for each one held the
+    // guest's UI thread for 15-30 s before its first WM_PAINT. The bar shows
+    // only the latest state, so a pending rebuild takes the newest one.
+    bool schedule = false;
+    {
+        std::lock_guard lock(m_menu_bar_mutex);
+        m_menu_bars_pending[hwnd] = menu_bar;
+        m_menu_bar_pending_last = hwnd;
+        schedule = !m_menu_bar_scheduled;
+        m_menu_bar_scheduled = true;
+    }
+    if (!schedule) return;
+    vtr_run_on_main_async(^{
+        std::unordered_map<HWND, Win32MenuBar> latest;
+        HWND last = NULL_HWND;
+        {
+            std::lock_guard lock(m_menu_bar_mutex);
+            m_menu_bar_scheduled = false;
+            latest.swap(m_menu_bars_pending);
+            last = m_menu_bar_pending_last;
         }
+        for (auto& [window, bar] : latest) {
+            if (window != last) store_menu_bar(window, std::move(bar));
+        }
+        if (const auto it = latest.find(last); it != latest.end())
+            store_menu_bar(last, std::move(it->second));
+    });
+}
 
-        // Snapshot check states from existing NSMenuItems (on main thread)
-        std::unordered_map<u16, bool> saved_checks = pending_copy;
-        for (auto& [id, ptr] : m_menu_items_by_id) {
-            if (ptr) {
-                NSMenuItem* item = (__bridge NSMenuItem*)ptr;
-                if ([item state] == NSControlStateValueOn) {
-                    saved_checks[id] = true;
-                }
+void CocoaBridge::store_menu_bar(HWND hwnd, Win32MenuBar menu_bar) {
+    ensure_app_initialized();
+    if (menu_bar.items.empty()) {
+        m_window_menu_bars.erase(hwnd);
+        if (m_last_menu_bar_hwnd == hwnd) m_last_menu_bar_hwnd = NULL_HWND;
+        present_menu_bar();
+        return;
+    }
+    m_window_menu_bars[hwnd] = std::move(menu_bar);
+    m_last_menu_bar_hwnd = hwnd;
+    // The bar on screen has to be built again; another window's does not.
+    if (m_menu_target_hwnd.load(std::memory_order_acquire) == hwnd)
+        m_menu_target_hwnd.store(NULL_HWND, std::memory_order_release);
+    present_menu_bar();
+}
+
+HWND CocoaBridge::menu_bar_window() const {
+    const HWND active = active_hwnd();
+    HWND hwnd = active;
+    for (int depth = 0; hwnd != NULL_HWND && depth < 64; ++depth) {
+        if (m_window_menu_bars.contains(hwnd)) return hwnd;
+        const auto it = m_windows.find(hwnd);
+        if (it == m_windows.end()) break;
+        hwnd = it->second.owner;
+    }
+    // Windows leaves the main window's menu usable while a window without
+    // one is active, so it stays up here too.
+    const HWND shown = m_menu_target_hwnd.load(std::memory_order_acquire);
+    for (const HWND candidate : {shown, m_last_menu_bar_hwnd}) {
+        if (candidate == NULL_HWND || !m_window_menu_bars.contains(candidate)) continue;
+        const auto it = m_windows.find(candidate);
+        if (active == NULL_HWND || (it != m_windows.end() && it->second.visible)) return candidate;
+    }
+    return NULL_HWND;
+}
+
+void CocoaBridge::present_menu_bar() {
+    if (!m_app_initialized.load(std::memory_order_acquire) || m_peer_menu_bar_shown) return;
+    const HWND hwnd = menu_bar_window();
+    if (hwnd != NULL_HWND && hwnd == m_menu_target_hwnd.load(std::memory_order_acquire)) return;
+    const auto bar = m_window_menu_bars.find(hwnd);
+    if (bar == m_window_menu_bars.end()) {
+        // Nothing to take down: the launch menu, or the default one, is up.
+        if (m_menu_target_hwnd.load(std::memory_order_acquire) == NULL_HWND &&
+            m_menu_items_by_id.empty() && [NSApp mainMenu] != nil) return;
+        build_menu_bar(NULL_HWND, Win32MenuBar{});
+    } else {
+        build_menu_bar(hwnd, bar->second);
+    }
+    publish_menu_bar();
+}
+
+void CocoaBridge::show_peer_menu_bar(const MenuBarPeer& peer, HWND hwnd,
+                                     const Win32MenuBar& bar) {
+    build_menu_bar(hwnd, bar, &peer);
+    m_peer_menu_bar_shown = true;
+}
+
+void CocoaBridge::show_own_menu_bar() {
+    if (m_peer_menu_bar_shown) {
+        m_peer_menu_bar_shown = false;
+        const HWND hwnd = menu_bar_window();
+        const auto bar = m_window_menu_bars.find(hwnd);
+        build_menu_bar(hwnd, bar == m_window_menu_bars.end() ? Win32MenuBar{} : bar->second);
+        return;
+    }
+    present_menu_bar();
+}
+
+void CocoaBridge::perform_forwarded_menu_choice(HWND hwnd, u16 item_id, const char* action) {
+    if (action != nullptr && action[0] != '\0') {
+        // Only the actions build_menu_bar offers in another process's bar.
+        for (const SEL allowed : {@selector(cut:), @selector(copy:), @selector(paste:),
+                                  @selector(selectAll:), @selector(toggleFullScreen:)}) {
+            if (std::strcmp(sel_getName(allowed), action) == 0) {
+                [NSApp sendAction:allowed to:nil from:nil];
+                return;
             }
         }
+        return;
+    }
+    const auto it = m_menu_items_by_id.find(item_id);
+    if (hwnd != m_menu_target_hwnd.load(std::memory_order_acquire) ||
+        it == m_menu_items_by_id.end() || !it->second) return;
+    // The item itself decides (disabled window, focused text field, ...).
+    NSMenuItem* item = (NSMenuItem*)it->second;
+    if ([item isEnabled]) [NSApp sendAction:[item action] to:[item target] from:item];
+}
 
-        NSMenu* mainMenu = [[NSMenu alloc] initWithTitle:@"MainMenu"];
+/// The name in "Quit <name>": the application's, which the generated bundle
+/// carries. Only an unbundled process is named after its window.
+static NSString* menu_bar_application_name(NSString* window_title) {
+    if (main_bundle_names_application()) {
+        NSString* registered = [[NSRunningApplication currentApplication] localizedName];
+        if (registered.length) return registered;
+    }
+    return window_title.length ? window_title : [[NSProcessInfo processInfo] processName];
+}
 
-        // Derive app name from the window title
-        NSString* appName = @"";
-        auto win_it = m_windows.find(target_hwnd);
-        if (win_it != m_windows.end() && !win_it->second.title.empty()) {
-            appName = to_nsstring(win_it->second.title);
-            VITREO_TRACE( "[cocoa] install_menu_bar: using title '%ls' for app name\n",
-                         win_it->second.title.c_str());
-        } else {
-            VITREO_TRACE( "[cocoa] install_menu_bar: hwnd=0x%x not found in m_windows (size=%zu)\n",
-                         target_hwnd, m_windows.size());
-        }
+void CocoaBridge::build_menu_bar(HWND hwnd, const Win32MenuBar& menu_bar,
+                                 const MenuBarPeer* peer) {
+    // Main thread only.
+    const bool from_peer = peer != nullptr;
+    const MenuBarPeer owner = peer ? *peer : MenuBarPeer{};
+    const HWND target_hwnd = hwnd;
+    MessageQueue* queue = m_queue;
+    ensure_app_initialized();
 
-        // Add the application menu (first item — Quit, etc.)
-        {
-            NSMenuItem* appMenuItem = [[NSMenuItem alloc] initWithTitle:appName
-                                                                action:nil
-                                                         keyEquivalent:@""];
-            NSMenu* appMenu = [[NSMenu alloc] initWithTitle:appName];
-            // "Quit" with Cmd+Q
-            NSString* quitTitle = [appName length] > 0
-                ? [NSString stringWithFormat:@"Quit %@", appName]
-                : @"Quit";
-            NSMenuItem* quitItem = [[NSMenuItem alloc]
-                initWithTitle:quitTitle
-                       action:@selector(terminate:)
-                keyEquivalent:@"q"];
-            [appMenu addItem:quitItem];
-            [appMenuItem setSubmenu:appMenu];
-            [mainMenu addItem:appMenuItem];
-        }
+    for (auto& [id, item] : m_menu_items_by_id) {
+        (void)id;
+        if (item) CFRelease(item);
+    }
+    m_menu_items_by_id.clear();
 
-        // A guest-supplied menu owns its command groups. Do not infer missing
-        // groups from display labels: shortcuts can live only in ACCEL tables.
-        if (menu_copy.items.empty()) {
-            NSMenuItem* editItem = [[NSMenuItem alloc] initWithTitle:@"Edit"
-                                                              action:nil
-                                                       keyEquivalent:@""];
-            NSMenu* editMenu = [[NSMenu alloc] initWithTitle:@"Edit"];
-            [editMenu addItemWithTitle:@"Cut"
-                                action:@selector(cut:)
-                         keyEquivalent:@"x"];
-            [editMenu addItemWithTitle:@"Copy"
-                                action:@selector(copy:)
-                         keyEquivalent:@"c"];
-            [editMenu addItemWithTitle:@"Paste"
-                                action:@selector(paste:)
-                         keyEquivalent:@"v"];
-            [editMenu addItem:[NSMenuItem separatorItem]];
-            [editMenu addItemWithTitle:@"Select All"
-                                action:@selector(selectAll:)
-                         keyEquivalent:@"a"];
-            [editItem setSubmenu:editMenu];
-            [mainMenu addItem:editItem];
-        }
+    NSMenu* mainMenu = [[[NSMenu alloc] initWithTitle:@"MainMenu"] autorelease];
+    const auto window = from_peer ? m_windows.end() : m_windows.find(target_hwnd);
+    NSString* appName = menu_bar_application_name(
+        window != m_windows.end() ? to_nsstring(window->second.title) : nil);
 
+    // The application menu. Quit asks the whole application (every process
+    // under this Dock tile), whichever process shows the bar.
+    {
+        NSMenuItem* appMenuItem = [mainMenu addItemWithTitle:appName action:nil keyEquivalent:@""];
+        NSMenu* appMenu = [[[NSMenu alloc] initWithTitle:appName] autorelease];
+        [appMenu addItemWithTitle:[NSString stringWithFormat:@"Quit %@", appName]
+                           action:@selector(terminate:)
+                    keyEquivalent:@"q"];
+        [appMenuItem setSubmenu:appMenu];
+    }
+
+    // A standard action goes to the first responder, which is in the process
+    // whose bar this is.
+    const auto add_action = [&](NSMenu* menu, NSString* title, SEL action, NSString* key) {
+        NSMenuItem* item = [menu addItemWithTitle:title action:action keyEquivalent:key];
+        if (!from_peer) return item;
+        VtrMenuItemHandler* handler = [[[VtrMenuItemHandler alloc] init] autorelease];
+        // Copies: a block in a lambda would keep the lambda's references.
+        const MenuBarPeer to = owner;
+        const HWND window_hwnd = target_hwnd;
+        const SEL chosen = action;
+        handler.forward = ^{ vtr_forward_menu_choice(to.pid, to.birth, window_hwnd, 0, chosen); };
+        [item setAction:@selector(menuItemClicked:)];
+        [item setTarget:handler];
+        [item setRepresentedObject:handler];
+        return item;
+    };
+
+    // A guest-supplied menu owns its command groups. Do not infer missing
+    // groups from display labels: shortcuts can live only in ACCEL tables.
+    if (menu_bar.items.empty()) {
+        NSMenuItem* editItem = [mainMenu addItemWithTitle:@"Edit" action:nil keyEquivalent:@""];
+        NSMenu* editMenu = [[[NSMenu alloc] initWithTitle:@"Edit"] autorelease];
+        add_action(editMenu, @"Cut", @selector(cut:), @"x");
+        add_action(editMenu, @"Copy", @selector(copy:), @"c");
+        add_action(editMenu, @"Paste", @selector(paste:), @"v");
+        [editMenu addItem:[NSMenuItem separatorItem]];
+        add_action(editMenu, @"Select All", @selector(selectAll:), @"a");
+        [editItem setSubmenu:editMenu];
+    }
+
+    {
         // Preserve the complete guest menu hierarchy, including nested groups.
         auto populate = [&](auto&& self, NSMenu* native, const std::vector<Win32MenuItem>& items) -> void {
             [native setAutoenablesItems:NO];
@@ -249,6 +360,7 @@ void CocoaBridge::install_menu_bar(HWND hwnd, const Win32MenuBar& menu_bar) {
                     NSMenu* nested = [[NSMenu alloc] initWithTitle:label];
                     self(self, nested, child.children);
                     [item setSubmenu:nested];
+                    [nested release];
                 } else {
                     // An ampersand is a Windows mnemonic, not a Command shortcut.
                     // Translate explicit shortcut hints, preserving modifiers.
@@ -273,6 +385,20 @@ void CocoaBridge::install_menu_bar(HWND hwnd, const Win32MenuBar& menu_bar) {
                     handler.targetHwnd = target_hwnd;
                     handler.menuItemId = child.id;
                     handler.queue = queue;
+                    // Copies: a block in a lambda would keep the lambda's references.
+                    const MenuBarPeer to = owner;
+                    const HWND window_hwnd = target_hwnd;
+                    if (!from_peer) {
+                        CocoaBridge* self_bridge = this;
+                        handler.available = ^BOOL {
+                            const auto it = self_bridge->m_windows.find(window_hwnd);
+                            return it == self_bridge->m_windows.end() || !it->second.disabled;
+                        };
+                    }
+                    if (from_peer) {
+                        const u16 command = child.id;
+                        handler.forward = ^{ vtr_forward_menu_choice(to.pid, to.birth, window_hwnd, command, nullptr); };
+                    }
                     [item setTitle:label];
                     [item setAction:@selector(menuItemClicked:)];
                     [item setTarget:handler];
@@ -281,66 +407,91 @@ void CocoaBridge::install_menu_bar(HWND hwnd, const Win32MenuBar& menu_bar) {
                     [item setKeyEquivalentModifierMask:modifiers];
                     static char handlerKey;
                     objc_setAssociatedObject(item, &handlerKey, handler, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                    m_menu_items_by_id[child.id] = (__bridge_retained void*)item;
+                    [handler release];
+                    if (!from_peer) {
+                        if (void* old = m_menu_items_by_id[child.id]) CFRelease(old);
+                        m_menu_items_by_id[child.id] = (void*)[item retain];
+                    }
                 }
                 [item setState:child.is_checked ? NSControlStateValueOn : NSControlStateValueOff];
                 [item setEnabled:!child.is_grayed];
                 [native addItem:item];
+                [item release];
             }
         };
-        populate(populate, mainMenu, menu_copy.items);
+        populate(populate, mainMenu, menu_bar.items);
+    }
 
+    if (from_peer) {
+        NSMenu* viewMenu = [[mainMenu itemWithTitle:@"View"] submenu];
+        if (viewMenu == nil) {
+            viewMenu = [[[NSMenu alloc] initWithTitle:@"View"] autorelease];
+            [[mainMenu addItemWithTitle:@"View" action:nil keyEquivalent:@""] setSubmenu:viewMenu];
+        }
+        if (viewMenu.numberOfItems > 0) [viewMenu addItem:[NSMenuItem separatorItem]];
+        NSMenuItem* fs = add_action(viewMenu, @"Enter Full Screen", @selector(toggleFullScreen:), @"f");
+        [fs setKeyEquivalentModifierMask:NSEventModifierFlagControl | NSEventModifierFlagCommand];
+    } else {
         vtr_ensure_enter_full_screen_menu(mainMenu);
+    }
 
-        [NSApp setMainMenu:mainMenu];
+    [NSApp setMainMenu:mainMenu];
+    // Another process's bar replaces this one's, which has to be built again.
+    m_menu_target_hwnd.store(from_peer ? NULL_HWND : target_hwnd, std::memory_order_release);
 
-        // Update the process name AFTER installing the menu, so macOS picks it up
-        // for the menu bar bold text. For non-bundled executables, macOS uses
-        // NSProcessInfo.processName for the app menu bold label.
-        if ([appName length] > 0) {
-            [[NSProcessInfo processInfo] setValue:appName forKey:@"processName"];
-        }
-
-        VITREO_TRACE( "[cocoa] install_menu_bar: hwnd=0x%x, %zu top-level menus\n",
-                     target_hwnd, menu_copy.items.size());
-
-        // Restore saved check states (from previous menu build or queued calls)
-        for (auto& [id, chk] : saved_checks) {
-            if (!chk) continue;  // only need to apply ON states
-            auto it2 = m_menu_items_by_id.find(id);
-            if (it2 != m_menu_items_by_id.end() && it2->second) {
-                NSMenuItem* mi = (__bridge NSMenuItem*)it2->second;
-                [mi setState:NSControlStateValueOn];
-            }
-        }
-    });
+    // For non-bundled executables, macOS uses NSProcessInfo.processName for
+    // the bold application-menu label.
+    if (!from_peer && [appName length] > 0) {
+        [[NSProcessInfo processInfo] setValue:appName forKey:@"processName"];
+    }
+    VITREO_TRACE("[cocoa] menu bar: hwnd=0x%x peer=%d, %zu top-level menus\n",
+                 target_hwnd, static_cast<int>(owner.pid), menu_bar.items.size());
 }
 
-void CocoaBridge::check_menu_item(u16 item_id, bool checked) {
-    // If the menu bar hasn't been installed yet, queue the state for later.
-    if (m_menu_items_by_id.empty()) {
-        m_pending_check_states[item_id] = checked;
-        return;
+namespace {
+void update_items(std::vector<Win32MenuItem>& items, u16 item_id,
+                  const std::function<void(Win32MenuItem&)>& update) {
+    for (Win32MenuItem& item : items) {
+        if (item.is_popup) update_items(item.children, item_id, update);
+        else if (!item.is_separator && item.id == item_id) update(item);
+    }
+}
+}  // namespace
+
+void CocoaBridge::update_menu_item(HWND hwnd, u16 item_id,
+                                   const std::function<void(Win32MenuItem&)>& update) {
+    {
+        // A bar still waiting for its main-thread update is the newer one.
+        std::lock_guard lock(m_menu_bar_mutex);
+        if (const auto it = m_menu_bars_pending.find(hwnd); it != m_menu_bars_pending.end())
+            update_items(it->second.items, item_id, update);
     }
     vtr_run_on_main_sync(^{
-        auto it = m_menu_items_by_id.find(item_id);
-        if (it != m_menu_items_by_id.end() && it->second) {
-            NSMenuItem* item = (__bridge NSMenuItem*)it->second;
-            [item setState:checked ? NSControlStateValueOn : NSControlStateValueOff];
+        const auto bar = m_window_menu_bars.find(hwnd);
+        if (bar == m_window_menu_bars.end()) return;
+        update_items(bar->second.items, item_id, update);
+        if (m_menu_target_hwnd.load(std::memory_order_acquire) == hwnd) {
+            if (const auto it = m_menu_items_by_id.find(item_id);
+                it != m_menu_items_by_id.end() && it->second) {
+                NSMenuItem* item = (NSMenuItem*)it->second;
+                Win32MenuItem state;
+                state.is_checked = [item state] == NSControlStateValueOn;
+                state.is_grayed = ![item isEnabled];
+                update(state);
+                [item setState:state.is_checked ? NSControlStateValueOn : NSControlStateValueOff];
+                [item setEnabled:!state.is_grayed];
+            }
         }
+        publish_menu_bar();
     });
 }
 
-void CocoaBridge::enable_menu_item(u16 item_id, bool enabled) {
-    vtr_run_on_main_sync(^{
-        auto it = m_menu_items_by_id.find(item_id);
-        if (it != m_menu_items_by_id.end() && it->second) {
-            NSMenuItem* item = (__bridge NSMenuItem*)it->second;
-            [item setEnabled:enabled];
-            // Also need to disable auto-enable so macOS respects our state
-            [[item menu] setAutoenablesItems:NO];
-        }
-    });
+void CocoaBridge::check_menu_item(HWND hwnd, u16 item_id, bool checked) {
+    update_menu_item(hwnd, item_id, [checked](Win32MenuItem& item) { item.is_checked = checked; });
+}
+
+void CocoaBridge::enable_menu_item(HWND hwnd, u16 item_id, bool enabled) {
+    update_menu_item(hwnd, item_id, [enabled](Win32MenuItem& item) { item.is_grayed = !enabled; });
 }
 
 void CocoaBridge::register_popup_menu(u32 hmenu) {
@@ -355,7 +506,7 @@ void CocoaBridge::register_popup_menu(u32 hmenu) {
 void CocoaBridge::append_menu_item(u32 hmenu, u16 item_id,
                                    const std::string& text, bool is_separator) {
     std::string text_copy = text;
-    HWND target = m_menu_target_hwnd;
+    const HWND target = m_menu_target_hwnd.load(std::memory_order_acquire);
     MessageQueue* queue = m_queue;
 
     vtr_run_on_main_sync(^{

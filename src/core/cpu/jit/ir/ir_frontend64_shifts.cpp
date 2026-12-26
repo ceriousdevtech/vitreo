@@ -10,7 +10,7 @@
 /// self-contained section of `build_long_mode_insn`, which calls them in
 /// their original order (ir_frontend64.cpp).
 
-#include "ir_frontend_internal.hpp"
+#include "ir_frontend64_rm.hpp"
 
 namespace vitreo::cpu::jit::ir {
 
@@ -63,13 +63,8 @@ FamilyVerdict try_long_mode_double_shift(
             ? static_cast<u8>(insn.operands[2].imm & (bits == 64 ? 63u : 31u))
             : 0xFFu;
         const bool to_memory = dst.type == mem_type;
-        // A masked count of ZERO is declined rather than admitted as an empty
-        // lowering. Intel SDM Vol. 2 SHLD/SHRD make it "no operation" -- no
-        // flag and, unlike a zero-count plain shift, no destination write
-        // either -- so there is literally nothing to emit, and an instruction
-        // that emits nothing contributes no RIP site. A block that is only
-        // that instruction then has an empty RIP map, which the linear-fault
-        // path refuses to publish, and refuses the native entry with it.
+        // A masked count of ZERO is declined: it moves no flag and writes the
+        // destination back unchanged, which is not worth a lowering.
         if (amount < bits && amount != 0 && src.type == reg_type && src.reg < 16 &&
             ((dst.type == reg_type && dst.reg < 16) || to_memory)) {
             ValueId address = kInvalidValue;
@@ -110,11 +105,16 @@ FamilyVerdict try_long_mode_double_shift(
                     return builder.binary(Op::And, Type::I64, shr(v, n),
                                           builder.constant(Type::I64, 1));
                 };
-                // OF is a sign CHANGE of the destination, for both directions.
-                const ValueId sign_change = builder.binary(Op::Xor, Type::I64,
-                    bit64(dest64, static_cast<u8>(bits - 1)),
-                    bit64(w == Type::I64 ? result : builder.zext(Type::I64, result),
-                          static_cast<u8>(bits - 1)));
+                // OF is defined for a count of one; for every other count
+                // Intel processors give it that same count-of-1 value for the
+                // ORIGINAL operands (scalar_insn_checksum_probe --all-flags).
+                // SHLD: the destination's top two bits differ, which is what
+                // the SHL records compute. SHRD: the destination's top bit XOR
+                // bit 0 of the source (the bit a count of 1 shifts in), which
+                // is not a plain right shift's rule, so it goes through the
+                // overlay at every count.
+                const ValueId shrd_of = builder.binary(Op::Xor, Type::I64,
+                    bit64(dest64, static_cast<u8>(bits - 1)), bit64(feed64, 0));
                 if (w == Type::I64) {
                     // No 64-bit record holds a count, so CF comes through the
                     // overlay -- except at a count of one, where the `_1`
@@ -132,14 +132,9 @@ FamilyVerdict try_long_mode_double_shift(
                             : static_cast<u8>(64 - amount);
                         builder.set_flag_overlay(Op::SetCf, bit64(dest64, index),
                                                  Type::I64);
-                    } else {
-                        // `Shl64_1`'s OF is already the sign change; `Shr64_1`'s
-                        // is the original's sign, which is a plain shift's rule,
-                        // not a double shift's.
-                        if (dbl.right)
-                            builder.set_flag_overlay(Op::SetOf, sign_change,
-                                                     Type::I64);
                     }
+                    if (dbl.right)
+                        builder.set_flag_overlay(Op::SetOf, shrd_of, Type::I64);
                 } else {
                     const FlagState::FlagOp record = dbl.right
                         ? (w == Type::I16 ? FlagState::FlagOp::Shr16
@@ -149,8 +144,8 @@ FamilyVerdict try_long_mode_double_shift(
                     const FlagDef def{FlagRepr::InCpuStateRecord, NzcvKind::None,
                                       record, amount, false, false};
                     live_flags = builder.def_flags(def, original, result);
-                    if (dbl.right && amount == 1)
-                        builder.set_flag_overlay(Op::SetOf, sign_change, Type::I64);
+                    if (dbl.right)
+                        builder.set_flag_overlay(Op::SetOf, shrd_of, Type::I64);
                 }
                 if (!to_memory)
                     builder.gpr_write(reg, result);
@@ -230,9 +225,11 @@ FamilyVerdict try_long_mode_shift_rotate64(
             if (original != kInvalidValue) {
                 if (amount == 0) {
                     // A masked count of zero modifies no flag and leaves a
-                    // 64-bit destination bit for bit as it was -- there is no
-                    // zero-extension to perform at this width, so the whole
-                    // instruction is a no-op and emits nothing.
+                    // 64-bit register bit for bit as it was. Memory is still
+                    // written, with what it held: a read-only page faults
+                    // (tools/oracle_probe/shift_zero_count_write_probe.c).
+                    if (to_memory)
+                        builder.store(Type::I64, address, original, kMemFaultState);
                     return {true, DeclineReason::None};
                 }
                 const auto imm = [&](u64 v) {
@@ -295,7 +292,7 @@ FamilyVerdict try_long_mode_shift_rotate64(
                     break;
                 }
                 // The store is what can fault, so for a memory destination it
-                // happens BEFORE any flag is published: a faulting write must
+                // happens before any flag is published: a faulting write must
                 // leave the previous instruction's flags standing.
                 if (to_memory)
                     builder.store(Type::I64, address, result, kMemFaultState);
@@ -321,7 +318,7 @@ FamilyVerdict try_long_mode_shift_rotate64(
                     // CF is the last bit shifted out, and the record has no
                     // room for it, so it goes through the overlay. The overlay
                     // WRITE must follow the record -- publishing one clears the
-                    // overlays -- but the bit is computed BEFORE it: the ops
+                    // overlays -- but the bit is computed before it: the ops
                     // that extract it would otherwise sit between the flag
                     // definition and the branch that reads its residency, and
                     // an op there costs the fused `B.cond`.
@@ -352,10 +349,26 @@ FamilyVerdict try_long_mode_shift_rotate64(
                     else
                         cf_out = bit(result, 0);
                     builder.set_flag_overlay(Op::SetCf, cf_out, Type::I64);
-                    if (amount == 1) {
+                    // OF is defined for a count of one. Above that, Intel
+                    // processors leave it unchanged after ROL/ROR by an
+                    // immediate, and give RCL/RCR the count-of-1 value for the
+                    // ORIGINAL operand and incoming carry
+                    // (scalar_insn_checksum_probe --all-flags).
+                    // A MEMORY destination of ROL/ROR by an immediate above
+                    // one takes the by-CL rule from the original operand
+                    // (rotate_flags.hpp, rotate_overflow_probe).
+                    const bool memory_rotate_of = to_memory && amount > 1 &&
+                        !through_carry;
+                    if (amount == 1 || through_carry || memory_rotate_of) {
                         ValueId of_out = kInvalidValue;
-                        if (wide64 == Wide64::Rcr)
+                        if (memory_rotate_of)
+                            of_out = wide64 == Wide64::Ror
+                                ? xorv(bit(original, 63), bit(original, 0))
+                                : xorv(bit(original, 63), bit(original, 62));
+                        else if (wide64 == Wide64::Rcr)
                             of_out = xorv(bit(original, 63), carry_in);
+                        else if (wide64 == Wide64::Rcl)
+                            of_out = xorv(bit(original, 63), bit(original, 62));
                         else if (wide64 == Wide64::Ror)
                             of_out = xorv(bit(result, 63), bit(result, 62));
                         else
@@ -378,75 +391,59 @@ FamilyVerdict try_long_mode_shift_rotate64(
 FamilyVerdict try_long_mode_shift_cl(
     IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
     ValueId& live_flags) {
-    InsnVerdict verdict{false, DeclineReason::UnsupportedOpcode};
     const auto& px = insn.prefixes;
     // Shifts by CL. The count is a RUNTIME value, so `FlagDef::shift_count`
     // cannot carry it; the record takes it as a third operand instead, which
     // is the shape the publisher has always packed (it takes a count
-    // register). Intel SDM Vol. 2: the count is masked to 5 bits, and a masked
-    // count of ZERO modifies no flags at all -- a runtime decision, which the
-    // lowering makes with a runtime skip.
+    // register). Intel SDM Vol. 2: the count is masked to 5 bits, 6 for a
+    // 64-bit operand, and a masked count of ZERO modifies no flags at all --
+    // a runtime decision, which the lowering makes with a runtime skip.
     struct ShiftCl { Op op; FlagOp record; Type width; };
     ShiftCl by_cl{Op::Shl, FlagOp::None, Type::Void};
     switch (insn.opcode) {
     case Opcode::SHL_RM8_CL:  by_cl = {Op::Shl, FlagOp::Shl8,  Type::I8};  break;
     case Opcode::SHL_RM16_CL: by_cl = {Op::Shl, FlagOp::Shl16, Type::I16}; break;
     case Opcode::SHL_RM32_CL: by_cl = {Op::Shl, FlagOp::Shl32, Type::I32}; break;
+    case Opcode::SHL_RM64_CL: by_cl = {Op::Shl, FlagOp::Shl64, Type::I64}; break;
     case Opcode::SHR_RM8_CL:  by_cl = {Op::Shr, FlagOp::Shr8,  Type::I8};  break;
     case Opcode::SHR_RM16_CL: by_cl = {Op::Shr, FlagOp::Shr16, Type::I16}; break;
     case Opcode::SHR_RM32_CL: by_cl = {Op::Shr, FlagOp::Shr32, Type::I32}; break;
+    case Opcode::SHR_RM64_CL: by_cl = {Op::Shr, FlagOp::Shr64, Type::I64}; break;
     case Opcode::SAR_RM8_CL:  by_cl = {Op::Sar, FlagOp::Sar8,  Type::I8};  break;
     case Opcode::SAR_RM16_CL: by_cl = {Op::Sar, FlagOp::Sar16, Type::I16}; break;
     case Opcode::SAR_RM32_CL: by_cl = {Op::Sar, FlagOp::Sar32, Type::I32}; break;
-    default: break;
+    case Opcode::SAR_RM64_CL: by_cl = {Op::Sar, FlagOp::Sar64, Type::I64}; break;
+    default: return std::nullopt;
     }
-    if (by_cl.width != Type::Void && !px.lock && !px.rep && !px.repne &&
-        !px.vex && !px.evex && insn.operand_count >= 1) {
-        verdict.reason = DeclineReason::UnsupportedOperand;
-        const auto& dst = insn.operands[0];
-        const Type w = by_cl.width;
-        const OperandType reg_type = w == Type::I8 ? OperandType::Reg8
-                                   : w == Type::I16 ? OperandType::Reg16
-                                                    : OperandType::Reg32;
-        const OperandType mem_type = w == Type::I8 ? OperandType::Mem8
-                                   : w == Type::I16 ? OperandType::Mem16
-                                                    : OperandType::Mem32;
-        const bool to_memory = dst.type == mem_type;
-        if ((dst.type == reg_type && dst.reg < 16) || to_memory) {
-            ValueId address = kInvalidValue;
-            ValueId original = kInvalidValue;
-            GuestReg reg{0, w};
-            if (to_memory) {
-                address = build_long_mode_ea(builder, dst.mem, next_rip, px.address_size);
-                if (address != kInvalidValue)
-                    original = builder.load(w, address, kMemFaultState);
-            } else {
-                reg = GuestReg{narrow_reg_index(insn, dst), w};
-                original = builder.gpr_read(reg);
-            }
-            if (original != kInvalidValue) {
-                // CL masked to five bits, at every operand width.
-                const ValueId count = builder.binary(Op::And, Type::I8,
-                    builder.gpr_read(GuestReg{1, Type::I8}),
-                    builder.constant(Type::I8, 31));
-                const ValueId result = builder.shift_reg(by_cl.op, w, original, count);
-                const FlagDef def{FlagRepr::InCpuStateRecord, NzcvKind::None,
-                                  by_cl.record, false, false};
-                if (to_memory) {
-                    builder.store(w, address, result, kMemFaultState);
-                    live_flags = builder.def_flags_shift_reg(def, original, result,
-                                                             count, w);
-                } else {
-                    live_flags = builder.def_flags_shift_reg(def, original, result,
-                                                             count, w);
-                    builder.gpr_write(reg, result);
-                }
-                return {true, DeclineReason::None};
-            }
-        }
-        return verdict;
+    if (px.lock || px.rep || px.repne || px.vex || px.evex || insn.operand_count < 1)
+        return std::nullopt;
+    const InsnVerdict declined{false, DeclineReason::UnsupportedOperand};
+    const auto& dst = insn.operands[0];
+    const Type w = by_cl.width;
+    const bool to_memory = dst.type == mem_operand_type(w);
+    if (!to_memory && !is_gpr_operand(dst, w)) return declined;
+    ValueId address = kInvalidValue;
+    if (to_memory) {
+        address = rm_address(builder, insn, dst, w, next_rip);
+        if (address == kInvalidValue) return declined;
     }
-    return std::nullopt;
+    const ValueId original = to_memory
+        ? builder.load(w, address, kMemFaultState)
+        : builder.gpr_read(gpr_operand(insn, dst, w));
+    const ValueId count = builder.binary(Op::And, Type::I8,
+        builder.gpr_read(GuestReg{1, Type::I8}),
+        builder.constant(Type::I8, w == Type::I64 ? 63 : 31));
+    // The host's own shifts reduce the count by the width at 32 and 64 bits,
+    // so there the masked count is only the record's, and goes away with it.
+    const bool wide = w == Type::I32 || w == Type::I64;
+    const ValueId result = builder.shift_reg(
+        by_cl.op, w, original,
+        wide ? builder.gpr_read(GuestReg{1, Type::I32}) : count);
+    if (to_memory) builder.store(w, address, result, kMemFaultState);
+    live_flags = builder.def_flags_shift_reg(flag_record(by_cl.record), original, result,
+                                             count, w);
+    if (!to_memory) builder.gpr_write(gpr_operand(insn, dst, w), result);
+    return InsnVerdict{true, DeclineReason::None};
 }
 
 FamilyVerdict try_long_mode_shift_imm(
@@ -513,7 +510,7 @@ FamilyVerdict try_long_mode_shift_imm(
                 original = builder.gpr_read(reg);
             }
             if (original != kInvalidValue) {
-                // x86 masks the count to 5 bits at EVERY operand width, so a
+                // x86 masks the count to 5 bits at every operand width, so a
                 // byte shift by 9 is a real instruction -- but `Op::Shl` is
                 // defined only below its type's width, deliberately, so that
                 // the guest's masking rule lives in the lowering that knows

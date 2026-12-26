@@ -8,8 +8,8 @@
 #include <vitreo/common.hpp>
 #include <winapi/user32/messages/message_loop.hpp>
 #include <winapi/user32/messages/mouse_in_pointer.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
 
 #include <cstring>
 

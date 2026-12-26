@@ -51,6 +51,11 @@ namespace tstats {
 [[nodiscard]] inline bool measuring() noexcept {
     return translation_store_mode() != TranslationStoreMode::Off;
 }
+/// Whether something will read the *_ns totals: the Measure mode, the CSV
+/// (VITREO_LOG_DIR) or the memo statistics. Counts are kept either way; two
+/// clock reads per decode and per compile cost 4% of a first run of
+/// generated code, so they are taken only for a reader.
+[[nodiscard]] bool timing() noexcept;
 /// Monotonic ticks (mach_absolute_time) and their conversion.
 [[nodiscard]] u64 now_ticks() noexcept;
 [[nodiscard]] u64 ticks_to_ns(u64 ticks) noexcept;
@@ -73,7 +78,7 @@ enum class Event : u8 {
     VerifyMismatch,
     Produced,
     ProducedBytes,   ///< add `n` bytes
-    SkipNotImage,    ///< not clean image code (or modified pages)
+    SkipNotImage,    ///< not image code, or partly on a modified page
     SkipSeen,        ///< address already translated in this process
     SkipDelegate,
     SkipPinless,
@@ -84,6 +89,20 @@ enum class Event : u8 {
     ProducedRelocs,  ///< add the host-address relocations of a stored block
     RejectStub,      ///< a process stub the record needs cannot be published here
     SkipDuplicate,   ///< a fresh block the store already holds: not written again
+    /// JitCompiler::compile_stored: a block adopted at its cache miss without
+    /// a decode (its time is in the store/memo outcome), and an attempt that
+    /// fell back to the decode, with that attempt's time (`n` ns).
+    FastAdopt,
+    FastMiss,
+    FastMissNs,
+    /// A record from another build of the same JIT sources whose helper
+    /// addresses were mapped to this build by symbol name (and adopted).
+    XbuildReloc,
+    HitUnpacked,      ///< of Hit: code the program unpacked (StoredKey::Unpacked)
+    ProducedUnpacked, ///< of Produced
+    /// Unpacked code whose bytes are no longer the ones that were compiled.
+    SkipRewritten,
+    SkipTier0,        ///< unpacked code at tier 0 (JitCompiler::ts_passing_tier0)
     Count,
 };
 void note(Event event, u64 n = 1) noexcept;

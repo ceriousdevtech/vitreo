@@ -31,7 +31,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi::crt_printf {
+namespace vitreo::winapi::inline msvcrt::crt_printf {
 
 // corecrt_stdio_config.h (Windows SDK 10.0.26100.0).
 inline constexpr u64 kLegacyVsprintfNullTermination = 1ULL << 0;
@@ -135,9 +135,9 @@ void store_units(Marshaler& m, GuestAddr buffer, const std::vector<u16>& units,
 /// Write one NUL character at index @p index of a narrow or wide buffer.
 void store_nul(Marshaler& m, GuestAddr buffer, usize index, bool wide);
 
-} // namespace vitreo::winapi::crt_printf
+} // namespace vitreo::winapi::msvcrt::crt_printf
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 class CrtMemoryManager;
 
 namespace crt_printf {
@@ -152,4 +152,4 @@ void report_invalid(CrtMemoryManager& memory_manager, Flavor flavor, i32 error);
 /// String-target printf exports (UCRT __stdio_common_vs*printf* and the
 /// msvcrt.dll sprintf family). Registered after the other CRT tables.
 DllExports create_crt_printf_thunks(CrtMemoryManager& memory_manager);
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

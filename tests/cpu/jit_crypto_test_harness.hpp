@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// WS3 crypto JIT test harness: one instruction block run through the
-// interpreter and the JIT (delegation off) in each memory configuration, with
-// the emitted ARM64 words for code-shape assertions.
+// Crypto JIT test harness: one instruction block run through the interpreter
+// and the JIT (delegation off) in each memory configuration, with the emitted
+// ARM64 words for code-shape assertions.
 
 #pragma once
 

@@ -16,14 +16,25 @@
 /// shorter than a sleep/wake round trip), and only then sleeps.
 ///
 /// A waiting writer blocks new readers, so a stream of readers cannot starve
-/// a writer. Not recursive: a thread holding it shared must not take it
-/// again while a writer may be waiting.
+/// a writer.
+///
+/// Sleeping (after the spin budget) uses a mutex and two condition variables, not
+/// std::atomic::wait: on Darwin that is __ulock_wait/__ulock_wake on the state word, and the old
+/// notify_all-on-every-contended-unlock drove an oversubscribed wake-all storm into the kernel's
+/// ulock bucket spinlock until it timed out and panicked macOS three times. Now an unlock wakes at
+/// most one sleeping writer, and wakes the sleeping readers only when they can all actually proceed
+/// (no writer holds or waits for the lock). Not recursive: a thread holding it shared must not take
+/// it again while a writer may be waiting.
 ///
 /// Satisfies the standard SharedMutex requirements, so std::shared_lock,
 /// std::unique_lock and std::lock_guard work unchanged.
 
+#include <vitreo/wait_trace.hpp>
+
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
+#include <mutex>
 
 namespace vitreo {
 
@@ -57,8 +68,9 @@ public:
     }
     void unlock() noexcept {
         // Keep kWriterWaiting: another writer may have queued behind us.
-        m_state.fetch_and(~kWriter, std::memory_order_seq_cst);
-        wake_sleepers();
+        const std::uint32_t now =
+            m_state.fetch_and(~kWriter, std::memory_order_seq_cst) & ~kWriter;
+        wake_after_unlock(now);
     }
 
     void lock_shared() noexcept {
@@ -80,7 +92,7 @@ public:
         const std::uint32_t prev =
             m_state.fetch_sub(1, std::memory_order_seq_cst);
         // Only a writer waits for readers, and only for the count to reach 0.
-        if ((prev & kReaderMask) == 1) wake_sleepers();
+        if ((prev & kReaderMask) == 1) wake_after_unlock(prev - 1);
     }
 
 private:
@@ -102,20 +114,61 @@ private:
         }
     }
 
-    /// Sleep until m_state no longer equals @p observed. The sleeper count
-    /// and the state are both seq_cst, so either the unlocker sees the
-    /// sleeper or the sleeper sees the unlocked state.
-    void sleep_while(std::uint32_t observed) noexcept {
-        m_sleepers.fetch_add(1, std::memory_order_seq_cst);
-        if (m_state.load(std::memory_order_seq_cst) == observed) {
-            m_state.wait(observed, std::memory_order_seq_cst);
-        }
-        m_sleepers.fetch_sub(1, std::memory_order_relaxed);
+    // m_sleepers: sleeping writers in the low half, sleeping readers in the
+    // high half. Changed only under m_sleep_mu; read lock-free by unlockers.
+    static constexpr std::uint32_t kSleepWriter = 1;
+    static constexpr std::uint32_t kSleepReader = 1u << 16;
+    static constexpr std::uint32_t kSleepWriterMask = kSleepReader - 1;
+
+    static bool writer_blocked(std::uint32_t s) noexcept {
+        return (s & (kWriter | kReaderMask)) != 0;
     }
-    void wake_sleepers() noexcept {
-        if (m_sleepers.load(std::memory_order_seq_cst) != 0) {
-            m_state.notify_all();
+    static bool reader_blocked(std::uint32_t s) noexcept {
+        return (s & (kWriter | kWriterWaiting)) != 0;
+    }
+
+    /// Sleep once while the lock is still unavailable to this kind of waiter.
+    /// The sleeper count and the state are both seq_cst, and both the
+    /// sleeper's check-then-wait and the waker's notify happen under
+    /// m_sleep_mu, so either the unlocker sees the sleeper (and notifies after
+    /// it is waiting) or the sleeper sees the released state. Returns after
+    /// any wake (including spurious); the caller re-runs its acquire loop.
+    void sleep_writer() noexcept {
+        std::unique_lock<std::mutex> g(m_sleep_mu);
+        m_sleepers.fetch_add(kSleepWriter, std::memory_order_seq_cst);
+        const std::uint32_t s = m_state.load(std::memory_order_seq_cst);
+        // Keep kWriterWaiting asserted while asleep (an acquiring writer
+        // clears it) so a reader stream cannot keep a sleeping writer out.
+        if (writer_blocked(s) && (s & kWriterWaiting) != 0) {
+            m_writer_cv.wait(g);
         }
+        m_sleepers.fetch_sub(kSleepWriter, std::memory_order_relaxed);
+    }
+    void sleep_reader() noexcept {
+        std::unique_lock<std::mutex> g(m_sleep_mu);
+        m_sleepers.fetch_add(kSleepReader, std::memory_order_seq_cst);
+        if (reader_blocked(m_state.load(std::memory_order_seq_cst))) {
+            m_reader_cv.wait(g);
+        }
+        m_sleepers.fetch_sub(kSleepReader, std::memory_order_relaxed);
+    }
+
+    /// Called after an unlock left the state at @p now. Wakes one sleeping
+    /// writer if a writer could now take the lock, and every sleeping reader
+    /// if readers could (they all can share it). A woken writer that loses the
+    /// race goes back to sleep behind whoever won; that holder's unlock wakes
+    /// the next one, so no sleeping writer is stranded.
+    void wake_after_unlock(std::uint32_t now) noexcept {
+        const std::uint32_t sl = m_sleepers.load(std::memory_order_seq_cst);
+        if (sl == 0) return;
+        const bool wake_writer =
+            (sl & kSleepWriterMask) != 0 && !writer_blocked(now);
+        const bool wake_readers =
+            (sl & ~kSleepWriterMask) != 0 && !reader_blocked(now);
+        if (!wake_writer && !wake_readers) return;
+        std::lock_guard<std::mutex> g(m_sleep_mu);
+        if (wake_writer) m_writer_cv.notify_one();
+        if (wake_readers) m_reader_cv.notify_all();
     }
 
     void lock_slow() noexcept {
@@ -138,7 +191,7 @@ private:
                 pause(round++);
                 continue;
             }
-            sleep_while(s);
+            sleep_writer();
             round = 0;
         }
     }
@@ -159,13 +212,16 @@ private:
                 pause(round++);
                 continue;
             }
-            sleep_while(s);
+            sleep_reader();
             round = 0;
         }
     }
 
     std::atomic<std::uint32_t> m_state{0};
     std::atomic<std::uint32_t> m_sleepers{0};
+    std::mutex m_sleep_mu;
+    diagnostics::wait_trace::Condition<std::condition_variable> m_writer_cv{diagnostics::wait_trace::Kind::HostLock};
+    diagnostics::wait_trace::Condition<std::condition_variable> m_reader_cv{diagnostics::wait_trace::Kind::HostLock};
 };
 
 }  // namespace vitreo

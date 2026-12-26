@@ -2,7 +2,7 @@
 #include <vitreo/common.hpp>
 #include <ipc/hwnd_registry.hpp>
 #include <winapi/graphics/gdi32/gdi32.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <winapi/user32/painting/painting.hpp>
 #include <windowing/model/hwnd_manager.hpp>
 #include <windowing/model/window_types.hpp>
@@ -276,7 +276,7 @@ TEST_F(PaintingWithGdiTest, ValidateRgn_ClearsThePendingPaint) {
 }
 
 TEST_F(PaintingWithGdiTest, InvalidateRgn_UnknownRegionStillSchedulesAPaint) {
-    // A region this process never created must not silently drop the repaint —
+    // A region this process never created must not silently drop the repaint --
     // InvalidateRgn's documented return is always nonzero.
     EXPECT_TRUE(mgr.invalidate_rgn(0x100, 0xDEAD0000u, false));
     EXPECT_TRUE(mgr.needs_paint(0x100));
@@ -304,7 +304,7 @@ TEST_F(PaintingWithHwndTest, GetUpdateRect_ClampsStaleOversizedInvalidRect) {
     const auto hwnd = create_client(200, 100);
     ASSERT_NE(hwnd, windowing::NULL_HWND);
 
-    // Record an oversized dirty region, then shrink the live client — GetUpdateRect
+    // Record an oversized dirty region, then shrink the live client -- GetUpdateRect
     // must clamp to the current client, not keep the stale extents.
     Rect dirty{0, 0, 800, 600};
     ASSERT_TRUE(mgr.invalidate_rect(static_cast<u64>(hwnd), &dirty, false));
@@ -342,7 +342,7 @@ TEST_F(PaintingWithHwndTest, HiddenWindowsHaveNoUpdateRegion) {
 // ---- GetClientRect / GetWindowRect ----
 
 TEST_F(PaintingTest, GetClientRect_UnknownHwndFails) {
-    // Learn GetClientRect: invalid HWND returns FALSE — never invent 800x600.
+    // Learn GetClientRect: invalid HWND returns FALSE -- never invent 800x600.
     Rect rc{};
     EXPECT_FALSE(mgr.get_client_rect(0x100, rc));
 }
@@ -360,7 +360,7 @@ TEST_F(PaintingWithHwndTest, GetClientRect_UsesLocalClientSize) {
 }
 
 TEST_F(PaintingWithHwndTest, GetClientRect_LocalZeroClientReportsZero) {
-    // Learn: a window created at 0×0 reports {0,0,0,0} — not a coerced 1×1.
+    // Learn: a window created at 0×0 reports {0,0,0,0} -- not a coerced 1×1.
     const auto hwnd = create_client(0, 0);
     ASSERT_NE(hwnd, windowing::NULL_HWND);
 
@@ -708,4 +708,53 @@ TEST(ChildWindowBackdrop, DestinationReadingBlitSeesTheParentPixels) {
 
     EXPECT_EQ(gdi.get_pixel(child_dc, 20, 15) & 0x00FFFFFFu, kParentColor);
     EXPECT_EQ(gdi.get_pixel(child_dc, 5, 5) & 0x00FFFFFFu, 0u);
+}
+
+// ownerdraw_static_repaint_probe{32,64}.expected (Windows 11, interactive
+// desktop): InvalidateRect(parent, NULL, TRUE) leaves an update region on a
+// visible child unless the parent has WS_CLIPCHILDREN (Learn RedrawWindow:
+// children are included unless WS_CLIPCHILDREN). MFC's CDialogBar relayout
+// repaints its SS_OWNERDRAW labels this way.
+TEST_F(PaintingWithHwndTest, InvalidateIncludesChildrenUnlessClipChildren) {
+    constexpr u32 kWsChild = 0x40000000u, kWsClipChildren = 0x02000000u;
+    for (const bool clip : {false, true}) {
+        SCOPED_TRACE(clip);
+        WindowData bar{};
+        bar.parent = windowing::HWND_DESKTOP;
+        bar.style = clip ? kWsClipChildren : 0u;
+        bar.rect = {0, 100, 400, 130};
+        bar.client_rect = {0, 0, 400, 30};
+        bar.visible = true;
+        const auto parent = hwnd_mgr.create(bar);
+        WindowData label{};
+        label.parent = parent;
+        label.style = kWsChild;
+        label.rect = {8, 4, 208, 24};
+        label.client_rect = {0, 0, 200, 20};
+        label.visible = true;
+        const auto child = hwnd_mgr.create(label);
+        ASSERT_NE(child, windowing::NULL_HWND);
+
+        ASSERT_TRUE(mgr.invalidate_rect(static_cast<u64>(parent), nullptr, true));
+        mgr.invalidate_children(static_cast<u64>(parent), nullptr, true);
+        Rect update{};
+        EXPECT_EQ(mgr.get_update_rect(static_cast<u64>(child), update, false), !clip);
+        if (!clip) {
+            EXPECT_EQ(update.right, 200);
+            EXPECT_EQ(update.bottom, 20);
+        }
+        // A rectangle that misses the child leaves it alone.
+        (void)mgr.validate_rect(static_cast<u64>(child), nullptr);
+        const Rect miss{300, 0, 400, 30};
+        mgr.invalidate_children(static_cast<u64>(parent), &miss, true);
+        EXPECT_FALSE(mgr.get_update_rect(static_cast<u64>(child), update, false));
+        // A partial overlap is that part, in the child's coordinates.
+        const Rect part{0, 0, 58, 30};
+        mgr.invalidate_children(static_cast<u64>(parent), &part, true);
+        EXPECT_EQ(mgr.get_update_rect(static_cast<u64>(child), update, false), !clip);
+        if (!clip) {
+            EXPECT_EQ(update.left, 0);
+            EXPECT_EQ(update.right, 50);
+        }
+    }
 }

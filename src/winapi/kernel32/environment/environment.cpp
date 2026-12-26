@@ -1,10 +1,13 @@
 /// @file environment.cpp
 /// @brief Implementation of environment and command line APIs (WIN32-035)
 
+#include "platform/host_computer_name.hpp"
+#include "platform/host_user_name.hpp"
 #include "environment.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/core/export_table.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "core/cpu/cpuid_synth.hpp"
 #include "winapi/kernel32/system/sysinfo.hpp"
@@ -19,41 +22,26 @@
 #include <string_view>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 namespace {
 
 /// Count UTF-16 code units needed for a UTF-8 string (no trailing NUL).
-[[nodiscard]] u32 utf8_utf16_units(std::string_view utf8) noexcept {
-    u32 units = 0;
-    usize i = 0;
-    while (i < utf8.size()) {
-        const u8 b = static_cast<u8>(utf8[i]);
-        u32 cp = 0;
-        if ((b & 0x80) == 0) {
-            cp = b;
-            i += 1;
-        } else if ((b & 0xE0) == 0xC0 && i + 1 < utf8.size()) {
-            cp = ((b & 0x1F) << 6) | (static_cast<u8>(utf8[i + 1]) & 0x3F);
-            i += 2;
-        } else if ((b & 0xF0) == 0xE0 && i + 2 < utf8.size()) {
-            cp = ((b & 0x0F) << 12) |
-                 ((static_cast<u8>(utf8[i + 1]) & 0x3F) << 6) |
-                 (static_cast<u8>(utf8[i + 2]) & 0x3F);
-            i += 3;
-        } else if ((b & 0xF8) == 0xF0 && i + 3 < utf8.size()) {
-            cp = ((b & 0x07) << 18) |
-                 ((static_cast<u8>(utf8[i + 1]) & 0x3F) << 12) |
-                 ((static_cast<u8>(utf8[i + 2]) & 0x3F) << 6) |
-                 (static_cast<u8>(utf8[i + 3]) & 0x3F);
-            i += 4;
-        } else {
-            ++i;
-            continue;
-        }
-        units += (cp < 0x10000) ? 1u : 2u;
+[[nodiscard]] u32 utf8_utf16_units(std::string_view utf8) {
+    return static_cast<u32>(utf8_to_utf16_lossy(utf8).size());
+}
+
+/// Variable names match through the NLS upcase table (case_domains_probe
+/// "env": a-umlaut/A-umlaut match, micro/Mu and final sigma/Sigma do not).
+/// A name that is not well-formed UTF-8 keeps the ASCII-only key.
+[[nodiscard]] std::string variable_key(std::string_view name) {
+    if (std::all_of(name.begin(), name.end(), [](char c) { return static_cast<u8>(c) < 0x80; })) {
+        return ascii_to_upper(name);
     }
-    return units;
+    std::vector<u16> wide = utf8_to_utf16(name);
+    if (utf16_to_utf8(wide.data(), static_cast<int>(wide.size())) != name) return ascii_to_upper(name);
+    for (u16& c : wide) c = rtl_upcase(static_cast<char16_t>(c));
+    return utf16_to_utf8(wide.data(), static_cast<int>(wide.size()));
 }
 
 } // namespace
@@ -64,7 +52,7 @@ namespace {
 
 EnvironmentManager::EnvironmentManager(std::string_view command_line,
                                        GuestMemory& memory)
-    : m_command_line(command_line) {
+    : m_command_line(command_line), m_memory(&memory) {
     populate_defaults();
 
     // Map command-line slots: A at base, W at +0x8000 (no overlap; ≤32767 chars).
@@ -103,7 +91,8 @@ EnvironmentManager::EnvironmentManager(std::string_view command_line,
 
 void EnvironmentManager::set_variable(std::string_view name, std::string_view value) {
     std::lock_guard<std::mutex> lock(m_lock);
-    std::string key = uppercase_key(name);
+    sync_from_guest_locked();
+    std::string key = variable_key(name);
     auto it = m_env_vars.find(key);
     if (it == m_env_vars.end()) {
         m_env_vars.emplace(std::move(key), EnvEntry{std::string(name), std::string(value)});
@@ -112,17 +101,22 @@ void EnvironmentManager::set_variable(std::string_view name, std::string_view va
         // name spelling when an existing variable is updated).
         it->second.value = std::string(value);
     }
+    publish_moved_locked();
 }
 
 void EnvironmentManager::delete_variable(std::string_view name) {
     std::lock_guard<std::mutex> lock(m_lock);
-    std::string key = uppercase_key(name);
+    sync_from_guest_locked();
+    std::string key = variable_key(name);
     m_env_vars.erase(key);
+    // Windows rewrites the block even when the name was absent (version + 1).
+    publish_in_place_locked();
 }
 
 VResult<std::string> EnvironmentManager::get_variable(std::string_view name) const {
     std::lock_guard<std::mutex> lock(m_lock);
-    std::string key = uppercase_key(name);
+    sync_from_guest_locked();
+    std::string key = variable_key(name);
     auto it = m_env_vars.find(key);
     if (it == m_env_vars.end()) {
         return VResult<std::string>::err(Error::NotFound);
@@ -132,6 +126,7 @@ VResult<std::string> EnvironmentManager::get_variable(std::string_view name) con
 
 std::map<std::string, std::string> EnvironmentManager::get_all_variables() const {
     std::lock_guard<std::mutex> lock(m_lock);
+    sync_from_guest_locked();
     std::map<std::string, std::string> out;
     for (const auto& [key, entry] : m_env_vars) {
         out.emplace(key, entry.value);
@@ -142,6 +137,7 @@ std::map<std::string, std::string> EnvironmentManager::get_all_variables() const
 std::vector<std::pair<std::string, std::string>>
 EnvironmentManager::get_all_variables_as_named() const {
     std::lock_guard<std::mutex> lock(m_lock);
+    sync_from_guest_locked();
     std::vector<std::pair<std::string, std::string>> out;
     out.reserve(m_env_vars.size());
     for (const auto& [key, entry] : m_env_vars) {
@@ -169,6 +165,7 @@ std::string EnvironmentManager::get_command_line_w_utf8() const {
 
 std::string EnvironmentManager::build_environment_block() const {
     std::lock_guard<std::mutex> lock(m_lock);
+    sync_from_guest_locked();
     std::string block;
     for (const auto& [key, entry] : m_env_vars) {
         (void)key;
@@ -288,8 +285,13 @@ void EnvironmentManager::populate_defaults() {
     set_variable("TMP",          "C:\\Users\\Default\\AppData\\Local\\Temp");
     set_variable("LOCALAPPDATA", "C:\\Users\\Default\\AppData\\Local");
     set_variable("USERPROFILE",  "C:\\Users\\Default");
-    set_variable("USERNAME",     "Default");
-    set_variable("COMPUTERNAME", "VITREO");
+    // The Mac user's account name, as GetUserName reports it (Windows sets
+    // USERNAME from the logon account).
+    set_variable("USERNAME",     platform::host_user_name());
+    // The host's NetBIOS name, read when the process environment is built
+    // (as Windows builds it at logon); GetComputerName reads it live.
+    const std::string computer = platform::host_computer_name().netbios;
+    set_variable("COMPUTERNAME", computer);
 
     // The rest of a Windows 11 logon environment (Windows `set`, 64-bit
     // and SysWOW64 cmd.exe): system variables from Session Manager\
@@ -303,9 +305,10 @@ void EnvironmentManager::populate_defaults() {
     set_variable("APPDATA",         "C:\\Users\\Default\\AppData\\Roaming");
     set_variable("HOMEDRIVE",       "C:");
     set_variable("HOMEPATH",        "\\Users\\Default");
-    set_variable("USERDOMAIN",      "VITREO");
-    set_variable("USERDOMAIN_ROAMINGPROFILE", "VITREO");
-    set_variable("LOGONSERVER",     "\\\\VITREO");
+    // A local account: its domain and logon server are this computer.
+    set_variable("USERDOMAIN",      computer);
+    set_variable("USERDOMAIN_ROAMINGPROFILE", computer);
+    set_variable("LOGONSERVER",     "\\\\" + computer);
     set_variable("SESSIONNAME",     "Console");
     set_variable("windir",          "C:\\Windows");
     set_variable("ComSpec",         "C:\\Windows\\system32\\cmd.exe");
@@ -370,6 +373,178 @@ void EnvironmentManager::apply_process_bitness(bool is_64bit) {
         set_variable("CommonProgramFiles",
                      "C:\\Program Files (x86)\\Common Files");
     }
+}
+
+// =============================================================================
+// PEB->ProcessParameters environment
+// =============================================================================
+
+namespace {
+
+// RTL_USER_PROCESS_PARAMETERS (process_parameters_environment_probe).
+constexpr u64 kPebProcessParameters64 = 0x20;
+constexpr u64 kPebProcessParameters32 = 0x10;
+constexpr u64 kParamsEnvironment64 = 0x80;
+constexpr u64 kParamsEnvironment32 = 0x48;
+constexpr u64 kParamsEnvironmentSize64 = 0x3F0;
+constexpr u64 kParamsEnvironmentSize32 = 0x290;
+constexpr u64 kParamsEnvironmentVersion64 = 0x3F8;
+constexpr u64 kParamsEnvironmentVersion32 = 0x294;
+// The block is not at the base of its allocation (Windows: a heap block).
+constexpr u64 kBlockOffset = 0x10;
+// A block the guest built itself is read up to this many UTF-16 units.
+constexpr u64 kMaxBlockUnits = 1u << 24;
+
+u64 read_pointer(const GuestMemory& memory, GuestAddr addr, bool is_64bit) {
+    return is_64bit ? memory.read_u64(addr).value_or(0)
+                    : memory.read_u32(addr).value_or(0);
+}
+
+void write_pointer(GuestMemory& memory, GuestAddr addr, bool is_64bit, u64 value) {
+    if (is_64bit) {
+        (void)memory.write_u64(addr, value);
+    } else {
+        (void)memory.write_u32(addr, static_cast<u32>(value));
+    }
+}
+
+} // namespace
+
+void EnvironmentManager::bind_process_parameters(GuestAddr peb, bool is_64bit) {
+    std::lock_guard<std::mutex> lock(m_lock);
+    if (m_memory == nullptr || peb == 0) return;
+    const GuestAddr params = static_cast<GuestAddr>(read_pointer(
+        *m_memory, peb + (is_64bit ? kPebProcessParameters64 : kPebProcessParameters32),
+        is_64bit));
+    if (params == 0) return;
+    m_params = params;
+    m_params_64 = is_64bit;
+    // The first publication is a set like any other: EnvironmentVersion is
+    // never 0 once a process runs.
+    publish_moved_locked();
+}
+
+std::vector<u16> EnvironmentManager::encode_block_locked() const {
+    std::vector<u16> units;
+    for (const auto& [key, entry] : m_env_vars) {
+        (void)key;
+        const std::vector<u16> text =
+            utf8_to_utf16(entry.display_name + "=" + entry.value);
+        units.insert(units.end(), text.begin(), text.end());
+        units.push_back(0);
+    }
+    units.push_back(0);
+    return units;
+}
+
+void EnvironmentManager::write_block_fields_locked(GuestAddr block, u64 size,
+                                                   u64 version_delta) {
+    GuestMemory& memory = *m_memory;
+    const bool b64 = m_params_64;
+    write_pointer(memory, m_params + (b64 ? kParamsEnvironment64 : kParamsEnvironment32),
+                  b64, block);
+    write_pointer(memory,
+                  m_params + (b64 ? kParamsEnvironmentSize64 : kParamsEnvironmentSize32),
+                  b64, size);
+    const GuestAddr version_addr =
+        m_params + (b64 ? kParamsEnvironmentVersion64 : kParamsEnvironmentVersion32);
+    write_pointer(memory, version_addr, b64,
+                  read_pointer(memory, version_addr, b64) + version_delta);
+}
+
+void EnvironmentManager::publish_moved_locked() {
+    if (m_params == 0) return;
+    GuestMemory& memory = *m_memory;
+    std::vector<u16> units = encode_block_locked();
+    const u64 bytes = static_cast<u64>(units.size()) * 2;
+    constexpr u64 kPage = 0x1000;
+    const u64 region_bytes = (kBlockOffset + bytes + kPage - 1) & ~(kPage - 1);
+    constexpr GuestAddr kMin = ENV_DATA_BASE + ENV_DATA_SIZE;
+    const GuestAddr region = memory.find_free_gap(kMin, static_cast<usize>(region_bytes));
+    if (region == 0 ||
+        memory.map_region(region, static_cast<usize>(region_bytes),
+                          MemoryProtection::ReadWrite).is_err()) {
+        // Out of guest address space: keep the previous block, as
+        // RtlSetEnvironmentVariable does when its allocation fails.
+        std::fprintf(stderr, "[vitreo] environment: no guest memory for a %llu-byte block\n",
+                     static_cast<unsigned long long>(bytes));
+        return;
+    }
+    const GuestAddr block = region + kBlockOffset;
+    for (usize i = 0; i < units.size(); ++i) {
+        (void)memory.write_u16(block + i * 2, units[i]);
+    }
+    write_block_fields_locked(block, bytes, 2);
+    if (m_block_region != 0) {
+        (void)memory.unmap_region(m_block_region, static_cast<usize>(m_block_region_bytes));
+    }
+    m_block_region = region;
+    m_block_region_bytes = region_bytes;
+    m_synced_units = std::move(units);
+}
+
+void EnvironmentManager::publish_in_place_locked() {
+    if (m_params == 0) return;
+    GuestMemory& memory = *m_memory;
+    const bool b64 = m_params_64;
+    const GuestAddr block = static_cast<GuestAddr>(read_pointer(
+        memory, m_params + (b64 ? kParamsEnvironment64 : kParamsEnvironment32), b64));
+    if (block == 0) {
+        publish_moved_locked();
+        return;
+    }
+    // A delete only shrinks the block synced just before it, so it fits.
+    std::vector<u16> units = encode_block_locked();
+    for (usize i = 0; i < units.size(); ++i) {
+        (void)memory.write_u16(block + i * 2, units[i]);
+    }
+    const u64 size = read_pointer(
+        memory, m_params + (b64 ? kParamsEnvironmentSize64 : kParamsEnvironmentSize32), b64);
+    write_block_fields_locked(block, size, 1);
+    m_synced_units = std::move(units);
+}
+
+void EnvironmentManager::sync_from_guest_locked() const {
+    if (m_params == 0) return;
+    const GuestMemory& memory = *m_memory;
+    const bool b64 = m_params_64;
+    const GuestAddr block = static_cast<GuestAddr>(read_pointer(
+        memory, m_params + (b64 ? kParamsEnvironment64 : kParamsEnvironment32), b64));
+    if (block == 0) return;
+    std::vector<u16> units;
+    units.reserve(m_synced_units.size());
+    bool previous_zero = false;
+    for (u64 i = 0; i < kMaxBlockUnits; ++i) {
+        const auto unit = memory.read_u16(block + i * 2);
+        if (unit.is_err()) break;
+        units.push_back(unit.value());
+        // The block ends at the empty entry: a NUL where an entry starts.
+        if (unit.value() == 0 && (previous_zero || i == 0)) break;
+        previous_zero = unit.value() == 0;
+    }
+    if (units == m_synced_units) return;
+
+    // Rebuild from what the guest holds. A name is everything before the
+    // first '=' after its first character ("=C:=C:\dir" names "=C:"); the
+    // first entry for a name is the one lookups find.
+    std::map<std::string, EnvEntry> vars;
+    usize start = 0;
+    while (start < units.size() && units[start] != 0) {
+        usize end = start;
+        while (end < units.size() && units[end] != 0) ++end;
+        usize eq = start + 1;
+        while (eq < end && units[eq] != u'=') ++eq;
+        if (eq < end) {
+            const std::string name =
+                utf16_to_utf8(units.data() + start, static_cast<int>(eq - start));
+            const std::string value =
+                utf16_to_utf8(units.data() + eq + 1, static_cast<int>(end - eq - 1));
+            vars.emplace(variable_key(name), EnvEntry{name, value});
+        }
+        start = end + 1;
+    }
+    m_env_vars = std::move(vars);
+    m_synced_units = std::move(units);
 }
 
 // =============================================================================
@@ -583,58 +758,58 @@ void impl_FreeEnvironmentStringsW(Marshaler& m, EnvironmentManager& em) {
 // Export Table Factory
 // =============================================================================
 
+namespace {
+
+// Every environment export, in registration order (thunk addresses follow it).
+constexpr ExportRow<EnvironmentManager> kEnvironmentExports[] = {
+    row<EnvironmentManager, impl_GetCommandLineA>("GetCommandLineA", 1, 0),
+    row<EnvironmentManager, impl_GetCommandLineW>("GetCommandLineW", 2, 0),
+    row<EnvironmentManager, impl_GetEnvironmentVariableA>("GetEnvironmentVariableA", 3, 12),
+    row<EnvironmentManager, impl_GetEnvironmentVariableW>("GetEnvironmentVariableW", 4, 12),
+    row<EnvironmentManager, impl_SetEnvironmentVariableA>("SetEnvironmentVariableA", 5, 8),
+    row<EnvironmentManager, impl_SetEnvironmentVariableW>("SetEnvironmentVariableW", 6, 8),
+    row<EnvironmentManager, impl_GetEnvironmentStringsW>("GetEnvironmentStringsW", 7, 0),
+    row<EnvironmentManager, impl_GetEnvironmentStrings>("GetEnvironmentStrings", 0, 0),
+    row<EnvironmentManager, impl_FreeEnvironmentStringsA>("FreeEnvironmentStringsA", 0, 4),
+    row<EnvironmentManager, impl_FreeEnvironmentStringsW>("FreeEnvironmentStringsW", 8, 4),
+};
+
+}  // namespace
+
 DllExports make_environment_exports(EnvironmentManager& em) {
     DllExports exports;
     exports.entries.reserve(8);
-
-    exports.entries.push_back(ExportEntry{
-        "GetCommandLineA", 1,
-        [&em](Marshaler& m) { impl_GetCommandLineA(m, em); }
-    });
-    exports.entries.push_back(ExportEntry{
-        "GetCommandLineW", 2,
-        [&em](Marshaler& m) { impl_GetCommandLineW(m, em); }
-    });
-    exports.entries.push_back(ExportEntry{
-        "GetEnvironmentVariableA", 3,
-        [&em](Marshaler& m) { impl_GetEnvironmentVariableA(m, em); },
-        12
-    });
-    exports.entries.push_back(ExportEntry{
-        "GetEnvironmentVariableW", 4,
-        [&em](Marshaler& m) { impl_GetEnvironmentVariableW(m, em); },
-        12
-    });
-    exports.entries.push_back(ExportEntry{
-        "SetEnvironmentVariableA", 5,
-        [&em](Marshaler& m) { impl_SetEnvironmentVariableA(m, em); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "SetEnvironmentVariableW", 6,
-        [&em](Marshaler& m) { impl_SetEnvironmentVariableW(m, em); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "GetEnvironmentStringsW", 7,
-        [&em](Marshaler& m) { impl_GetEnvironmentStringsW(m, em); }
-    });
-    exports.entries.push_back(ExportEntry{
-        "GetEnvironmentStrings", 0,
-        [&em](Marshaler& m) { impl_GetEnvironmentStrings(m, em); }
-    });
-    exports.entries.push_back(ExportEntry{
-        "FreeEnvironmentStringsA", 0,
-        [&em](Marshaler& m) { impl_FreeEnvironmentStringsA(m, em); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "FreeEnvironmentStringsW", 8,
-        [&em](Marshaler& m) { impl_FreeEnvironmentStringsW(m, em); },
-        4
-    });
-
+    append_rows(exports, kEnvironmentExports, em);
     return exports;
 }
 
-} // namespace vitreo::winapi
+std::string expand_environment_percent_tokens(
+    std::string_view input,
+    const std::function<std::optional<std::string>(std::string_view)>& lookup) {
+    std::string expanded;
+    expanded.reserve(input.size());
+    usize i = 0;
+    while (i < input.size()) {
+        if (input[i] != '%') {
+            expanded += input[i++];
+            continue;
+        }
+        const usize end = input.find('%', i + 1);
+        if (end == std::string_view::npos || end == i + 1) {
+            expanded += '%';
+            ++i;
+            continue;
+        }
+        const auto value = lookup(input.substr(i + 1, end - i - 1));
+        if (value && !value->empty()) {
+            expanded += *value;
+        } else {
+            // Variable not found -- keep the original %VAR% text.
+            expanded.append(input.substr(i, end - i + 1));
+        }
+        i = end + 1;
+    }
+    return expanded;
+}
+
+} // namespace vitreo::winapi::kernel32

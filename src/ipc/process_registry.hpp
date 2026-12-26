@@ -48,12 +48,27 @@ private:
     std::string m_path;
 };
 
+/// Publish a child this process just created, before it has started and
+/// registered itself: Windows can open a process by ID as soon as CreateProcess
+/// returns (CREATE_SUSPENDED included), so another process given the child's
+/// ID must find it. The child's own registration replaces the record; a
+/// record that is already there is left alone.
+void publish_child_process(const std::string& capsule_root, u32 child_host_pid,
+                           const std::string& image_name, const std::string& image_path,
+                           u32 primary_thread_id, u32 guest_pid);
+
 /// Capture the live guest processes currently registered in one capsule.
 [[nodiscard]] std::vector<ProcessSnapshotEntry> list_processes(
     const std::string& capsule_root);
 
 /// Resolve a published primary TID to the host pid of its owner.
 [[nodiscard]] std::optional<u32> primary_thread_owner(u32 thread_id);
+
+/// Creation time of host process @p host_pid as a Windows FILETIME (100 ns
+/// units since 1601), from the kernel's recorded start instant, so every
+/// reader (GetProcessTimes, RM_UNIQUE_PROCESS) gets the same exact value.
+/// nullopt when the process is gone.
+[[nodiscard]] std::optional<u64> host_process_start_filetime(u32 host_pid);
 
 /// Windows client ID for a host pid, or 0 when this capsule has not
 /// published one. The current process maps through guest_process_id().

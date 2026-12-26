@@ -5,7 +5,7 @@
 
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/memory/guest_memory.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/networking/wininet/wininet.hpp"
 #include "winapi/networking/winhttp/url_components.hpp"
@@ -81,9 +81,9 @@ TEST_F(WinInetTest, SetOptionNeverAcceptsUnappliedSettingsBothModes) {
             EXPECT_EQ(get_last_error(),12010u);
             EXPECT_EQ(call(name,{session,6,0,4}),0u);
             EXPECT_EQ(get_last_error(),87u);
-            // Transport deadline remains unsupported; it must not report success.
-            EXPECT_EQ(call(name,{session,6,0x10200,4}),0u);
-            EXPECT_EQ(get_last_error(),12009u);
+            // INTERNET_OPTION_RECEIVE_TIMEOUT is applied to the transport
+            // (wininet_canon_status_probe "set session opt=6").
+            EXPECT_EQ(call(name,{session,6,0x10200,4}),1u);
         }
     }
 }

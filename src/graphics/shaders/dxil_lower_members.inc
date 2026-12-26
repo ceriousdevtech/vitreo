@@ -89,6 +89,15 @@ u32 sample_index_register_{~0u};
 /// Ops DXIL.rst defines beyond the core set dxil_lower.cpp lowers; sets
 /// @p handled when the op is one of them.
 bool emit_op_ext(u32 opcode, const DxilInstruction& inst, bool& handled);
+bool emit_calculate_lod(u32 opcode, const DxilInstruction& inst, ShaderStage st);
+bool emit_eval_attribute(u32 opcode, const DxilInstruction& inst, ShaderStage st);
+bool emit_sample_index_input(const DxilInstruction& inst, ShaderStage st);
+bool emit_attribute_at_vertex(const DxilInstruction& inst, ShaderStage st);
+bool emit_unpack4x8(const DxilInstruction& inst);
+bool emit_pack4x8(const DxilInstruction& inst);
+bool emit_annotate_handle(const DxilInstruction& inst);
+bool emit_create_handle_from_heap(const DxilInstruction& inst);
+bool emit_create_handle_from_binding(const DxilInstruction& inst);
 bool emit_sample(u32 opcode, const DxilInstruction& inst);
 /// Whether a resource op's ResRet status (member 4) is extracted.
 bool status_used(u32 result);

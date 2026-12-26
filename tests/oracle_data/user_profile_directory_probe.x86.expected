@@ -1,0 +1,13 @@
+size ok=0 error=122 count-changed=1 wrote=0 terminated=0
+size-nonzero ok=0 error=122 count-changed=1 wrote=0 terminated=0
+prefix=7fff,7fff,7fff,7fff
+zero ok=0 error=122 count-changed=1 wrote=0 terminated=0
+prefix=0000,7fff,7fff,7fff
+short ok=0 error=122 count-changed=1 wrote=1 terminated=0
+prefix=0043,003a,0000,7fff
+short3 ok=0 error=122 count-changed=1 wrote=1 terminated=0
+success ok=1 error=0 count-changed=1 wrote=1 terminated=1
+null-token ok=0 error=6 count-changed=0 wrote=0 terminated=0
+bad-token ok=0 error=6 count-changed=0 wrote=0 terminated=0
+no-query ok=0 error=6 count-changed=0 wrote=0 terminated=0
+pseudo-token ok=1 error=0 count-changed=1 wrote=1 terminated=1

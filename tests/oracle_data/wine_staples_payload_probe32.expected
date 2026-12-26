@@ -1,0 +1,185 @@
+== x86
+-- appmodel
+fam ret=00003d54 err=0000dead len=00000200
+fam_len0_null ret=00003d54 err=0000dead len=00000000
+fam_null_len ret=00000057 err=0000dead len=00000000
+aumid ret=00003d57 err=0000dead len=00000200
+aumid_len0_null ret=00003d57 err=0000dead len=00000000
+curinfo ret=00003d54 err=0000dead len=00000200 count=0000cccc
+open_missing ret=00000490 err=00000003 ref_untouched=1
+open_bad_name ret=00000057 err=00000000
+open_null ret=00000057 err=0000dead
+open_null_ref ret=00000057 err=0000dead
+close_null ret=00000057 err=0000dead
+info_null ret=00000057 err=0000dead
+find_missing ret=00000057 err=00000000 count=0000cccc buflen=0000cccc
+find_flags0 ret=00000057 err=00000000
+find_null ret=00000057 err=00000000
+f2f Microsoft.WindowsCalculator_10.0.0.0_x64__8wekyb3d8bbwe ret=00000000 err=0000dead len=0000002a s=Microsoft.WindowsCalculator_8wekyb3d8bbwe
+f2f_size Microsoft.WindowsCalculator_10.0.0.0_x64__8wekyb3d8bbwe ret=0000007a err=0000dead len=0000002a
+id Microsoft.WindowsCalculator_10.0.0.0_x64__8wekyb3d8bbwe ret=00000000 err=0000dead len=00000076 arch=00000009 ver=000a000000000000 f0=0020:Microsoft.WindowsCalculator f1=null f2=0058: f3=005a:8wekyb3d8bbwe
+id_size Microsoft.WindowsCalculator_10.0.0.0_x64__8wekyb3d8bbwe ret=0000007a err=0000dead len=00000076
+f2f Contoso.App_1.2.3.4_neutral_en-us_8wekyb3d8bbwe ret=00000000 err=0000dead len=0000001a s=Contoso.App_8wekyb3d8bbwe
+f2f_size Contoso.App_1.2.3.4_neutral_en-us_8wekyb3d8bbwe ret=0000007a err=0000dead len=0000001a
+id Contoso.App_1.2.3.4_neutral_en-us_8wekyb3d8bbwe ret=00000000 err=0000dead len=00000060 arch=0000000b ver=0001000200030004 f0=0020:Contoso.App f1=null f2=0038:en-us f3=0044:8wekyb3d8bbwe
+id_size Contoso.App_1.2.3.4_neutral_en-us_8wekyb3d8bbwe ret=0000007a err=0000dead len=00000060
+f2f A_0.0.0.0_x86__1234567890abc ret=00000057 err=0000dead len=00000200
+f2f_size A_0.0.0.0_x86__1234567890abc ret=00000057 err=0000dead len=00000000
+id A_0.0.0.0_x86__1234567890abc ret=00000057 err=0000dead len=00000400
+id_size A_0.0.0.0_x86__1234567890abc ret=00000057 err=0000dead len=00000000
+f2f no_underscores ret=00000057 err=0000dead len=00000200
+f2f_size no_underscores ret=00000057 err=0000dead len=00000000
+id no_underscores ret=00000057 err=0000dead len=00000400
+id_size no_underscores ret=00000057 err=0000dead len=00000000
+f2f  ret=00000057 err=0000dead len=00000200
+f2f_size  ret=00000057 err=0000dead len=00000000
+id  ret=00000057 err=0000dead len=00000400
+id_size  ret=00000057 err=0000dead len=00000000
+f2f_null ret=00000057 err=0000dead
+policy_process_token ret=00000000 err=0000dead model=00000002
+policy_real_token ret=00000000 err=0000dead model=00000002
+policy_null_token ret=00000057 err=0000dead model=0000cccc
+policy_bogus_token ret=d0000008 err=0000dead model=00000000
+-- kernel32
+need_plain_unset ret=00000001 err=0000dead
+need_path_unset ret=00000001 err=0000dead
+need_empty_unset ret=00000001 err=0000dead
+need_plain_set ret=00000000 err=0000dead
+need_path_set ret=00000001 err=0000dead
+need_relative_set ret=00000001 err=0000dead
+need_fwd_slash_set ret=00000000 err=0000dead
+need_empty_set ret=00000000 err=0000dead
+need_plain_set_empty ret=00000000 err=0000dead
+cwt_unnamed ok=1 err=00000000
+cwt_named ok=1 err=00000000
+cwt_named_again ok=1 err=000000b7
+cwt_flag4 ok=0 err=00000057
+cwt_high_res ok=1 err=00000000
+cwt_backslash ok=0 err=00000003
+cwt_name_is_event ok=0 err=00000006
+heaplist_first ret=00000001 err=0000dead size=00000010 pid_is_self=1 id_is_process_heap=1 flags=00000001
+heaplist_second flags=00000000 size=00000010
+heaplist_end err=00000012 more_than_one=1
+heaplist_after_end ret=00000000 err=00000012
+heaplist_small_size ret=00000000 err=00000018
+heaplist_big_size ret=00000000 err=00000018 size=00000018
+heaplist_process_snapshot ret=00000000 err=00000012
+heaplist_invalid ret=00000000 err=00000006
+heaplist_bogus ret=00000000 err=00000006
+heaplist_event ret=00000000 err=00000006
+-- powrprof
+hibernate_allowed ret=01 err=00000000
+suspend_allowed ret=01 err=00000000
+-- mpr
+getconn_c ret=000008ca err=000008ca len=00000104 buf0=cccc
+getconn_z ret=000008ca err=000008ca len=00000104 buf0=cccc
+getconn_c_lower ret=000008ca err=000008ca len=00000104 buf0=cccc
+getconn_c_no_colon ret=000004b0 err=000004b0 len=00000104 buf0=cccc
+getconn_c_root ret=000004b0 err=000004b0 len=00000104 buf0=cccc
+getconn_lpt1 ret=00000002 err=00000002 len=00000104 buf0=cccc
+getconn_lpt1_colon ret=00000002 err=00000002 len=00000104 buf0=cccc
+getconn_unc ret=000004b0 err=000004b0 len=00000104 buf0=cccc
+getconn_empty ret=000004b0 err=000004b0 len=00000104 buf0=cccc
+getconn_nonsense ret=000004b0 err=000004b0 len=00000104 buf0=cccc
+getconn_null_local ret=000001e7 err=000001e7
+getconn_len0 ret=000008ca err=000008ca
+-- ws2_32
+protocols count_positive=1
+info_lsp ret=ffffffff errno=00002726 size=00000004 val=cccccccc
+info_lsp_null ret=ffffffff errno=00002726 size=00000004
+info_lsp_short ret=ffffffff errno=00002726 size=00000004
+info_audit ret=ffffffff errno=00000078 size=00000100
+info_type7 ret=ffffffff errno=00002afb size=00000100
+info_flags1 ret=ffffffff errno=00002726
+info_bogus_guid ret=ffffffff errno=00002afb
+info_null_guid ret=ffffffff errno=0000271e
+info_null_size ret=ffffffff errno=0000271e
+-- imm32
+comp_null idx=0001 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_ctx idx=0001 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_null idx=0002 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_ctx idx=0002 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_null idx=0004 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_ctx idx=0004 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_null idx=0008 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_ctx idx=0008 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_null idx=0010 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_ctx idx=0010 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_null idx=0020 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_ctx idx=0020 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_null idx=0080 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_ctx idx=0080 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_null idx=0100 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_ctx idx=0100 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_null idx=0200 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_ctx idx=0200 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_null idx=0400 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_ctx idx=0400 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_null idx=0800 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_ctx idx=0800 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_null idx=8000 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_ctx idx=8000 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_null idx=0003 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+comp_ctx idx=0003 a_ret=00000000 a_err=0000dead w_ret=00000000 w_err=0000dead buf0=cc
+-- ImageDirectoryEntryToData
+dir_mapped entry=00 is_rva=0 null=1 size=00000000 err=0000dead
+dir_mapped entry=01 is_rva=1 null=0 size=00000440 err=0000dead
+dir_mapped entry=02 is_rva=0 null=1 size=00000000 err=0000dead
+dir_mapped entry=03 is_rva=0 null=1 size=00000000 err=0000dead
+dir_mapped entry=04 is_rva=0 null=1 size=00000000 err=0000dead
+dir_mapped entry=05 is_rva=1 null=0 size=0000044c err=0000dead
+dir_mapped entry=06 is_rva=0 null=1 size=00000000 err=0000dead
+dir_mapped entry=07 is_rva=0 null=1 size=00000000 err=0000dead
+dir_mapped entry=08 is_rva=0 null=1 size=00000000 err=0000dead
+dir_mapped entry=09 is_rva=0 null=1 size=00000000 err=0000dead
+dir_mapped entry=0a is_rva=0 null=1 size=00000000 err=0000dead
+dir_mapped entry=0b is_rva=0 null=1 size=00000000 err=0000dead
+dir_mapped entry=0c is_rva=1 null=0 size=0000008c err=0000dead
+dir_mapped entry=0d is_rva=0 null=1 size=00000000 err=0000dead
+dir_mapped entry=0e is_rva=0 null=1 size=00000000 err=0000dead
+dir_mapped entry=0f is_rva=0 null=1 size=00000000 err=0000dead
+dir_mapped entry=10 is_rva=0 null=1 size=00000000 err=0000dead
+dir_file entry=00 null=1 is_file_offset=0 is_rva_offset=0 size=00000000 err=0000dead
+dir_file entry=01 null=0 is_file_offset=1 is_rva_offset=0 size=00000440 err=0000dead
+dir_file entry=02 null=1 is_file_offset=0 is_rva_offset=0 size=00000000 err=0000dead
+dir_file entry=03 null=1 is_file_offset=0 is_rva_offset=0 size=00000000 err=0000dead
+dir_file entry=04 null=1 is_file_offset=0 is_rva_offset=0 size=00000000 err=0000dead
+dir_file entry=05 null=0 is_file_offset=1 is_rva_offset=0 size=0000044c err=0000dead
+dir_file entry=06 null=1 is_file_offset=0 is_rva_offset=0 size=00000000 err=0000dead
+dir_file entry=07 null=1 is_file_offset=0 is_rva_offset=0 size=00000000 err=0000dead
+dir_file entry=08 null=1 is_file_offset=0 is_rva_offset=0 size=00000000 err=0000dead
+dir_file entry=09 null=1 is_file_offset=0 is_rva_offset=0 size=00000000 err=0000dead
+dir_file entry=0a null=1 is_file_offset=0 is_rva_offset=0 size=00000000 err=0000dead
+dir_file entry=0b null=1 is_file_offset=0 is_rva_offset=0 size=00000000 err=0000dead
+dir_file entry=0c null=0 is_file_offset=1 is_rva_offset=0 size=0000008c err=0000dead
+dir_file entry=0d null=1 is_file_offset=0 is_rva_offset=0 size=00000000 err=0000dead
+dir_file entry=0e null=1 is_file_offset=0 is_rva_offset=0 size=00000000 err=0000dead
+dir_file entry=0f null=1 is_file_offset=0 is_rva_offset=0 size=00000000 err=0000dead
+dir_null_base null=1 size=0000cccc err=00000006
+dir_not_pe null=1 size=00000000 err=000000c1
+dir_entry100 null=1 size=00000000 err=0000dead
+-- advapi32
+open_current_user ret=00000000 err=0000dead handle=1 is_predefined=0
+open_current_user_sub_software ret=00000000 err=0000dead
+close_current_user ret=00000000 err=0000dead
+open_current_user_null ret=00000057 err=0000dead
+open_current_user_zero_access ret=00000005 err=0000dead
+loadkey_null_subkey ret=00000057 err=0000dead
+loadkey_null_file ret=00000057 err=0000dead
+unloadkey_null ret=00000057 err=0000dead
+credreada_missing ret=00000000 err=00000520
+credreada_null_target ret=00000000 err=00000057
+credreada_bad_type ret=00000000 err=00000520
+credreada_bad_flags ret=00000000 err=00000520
+credreada_null_out ret=00000000 err=00000520
+creddeletea_missing ret=00000000 err=00000520
+creddeletea_bad_type ret=00000000 err=00000520
+creddeletea_null ret=00000000 err=00000057
+lsafree_null ret=00000000 err=0000dead
+display_eventlog ret=00000001 err=0000dead len=00000011 s=Windows Event Log
+display_size ret=00000000 err=0000007a len=00000011
+display_short ret=00000000 err=0000007a len=00000011
+display_missing ret=00000000 err=00000424 len=00000100
+display_null_scm ret=00000000 err=00000006
+display_null_name ret=00000000 err=000001e7
+display_lowercase ret=00000001 err=0000dead len=00000011

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — 64-bit block lowering: ops that read or write RFLAGS
+// Vitreo JIT -- 64-bit block lowering: ops that read or write RFLAGS
 // directly. CMOVcc r64, SETcc, LAHF/SAHF, CLC/STC/CMC and CLD/STD.
 //
 // One family of compile_64bit's opcode space, split out of ops/ops64.cpp
@@ -7,9 +7,18 @@
 // compile_64bit (ops/ops64.cpp) owns the dispatch chain; see the
 // declaration in jit_compiler.hpp for the nullopt / false / true contract.
 
+#include "core/cpu/jit/core_jit_switches.hpp"
 #include "ops64_internal.hpp"
 
 namespace vitreo::cpu::jit {
+
+namespace {
+bool cmov64_inplace_enabled() {
+    static const bool on = switches::core_jit::jit_cmov64_inplace.enabled();
+    return on;
+}
+}  // namespace
+
 
 // nullopt means "not one of mine", so compile_64bit tries the next family.
 // `break` means what it meant before the split: run the end-of-block tail
@@ -23,7 +32,7 @@ std::optional<bool> JitCompiler::compile_flags64(
     switch (instr.opcode) {
 
     // ========================================================================
-    // CMOVcc r64, r/m64  — REX.W 0F 4x /r
+    // CMOVcc r64, r/m64  -- REX.W 0F 4x /r
     //
     // If cc is true, dest = src; otherwise dest is unchanged.
     // Implemented as: cond = cond_fn(cpu); new = src; dest = cond ? new : dest;
@@ -71,12 +80,28 @@ std::optional<bool> JitCompiler::compile_flags64(
         const int cmov_fac = fused_arm_cond(m_flags.incoming_nzcv, cc);
         const bool cmov_src_is_reg = is_register_operand(op1.type);
 
+        // VITREO_JIT_CMOV64_INPLACE: both registers pinned and the condition
+        // fused off live NZCV -- one CSEL into the destination pin instead of
+        // the source/destination copies around it (Intel SDM Vol. 2 CMOVcc:
+        // DEST unchanged when false, flags unaffected). RSP keeps the general
+        // path for its frame bookkeeping in emit_store_gpr64.
+        if (cmov_fac >= 0 && cmov_src_is_reg && cmov64_inplace_enabled() &&
+            op0.reg != static_cast<u8>(RegIndex::RSP)) {
+            const u8 pd = pinned_gpr64(op0.reg);
+            const u8 ps = pinned_gpr64(op1.reg);
+            if (pd != 0xFF && ps != 0xFF) {
+                emit(arm64::csel_x(pd, ps, pd, static_cast<u8>(cmov_fac)));
+                m_flags.nzcv = m_flags.incoming_nzcv;
+                break;
+            }
+        }
+
         // Load source value (r/m64) into X21 (callee-saved, survives BLR).
         //
-        // The r/m64 memory form may NOT capture the fused condition into a
+        // The r/m64 memory form may not capture the fused condition into a
         // GPR before the load: emit_x64_region_load bounds-checks with SUBS
         // (clobbering NZCV) and, on a region-cache miss, calls the read
-        // helper with X0 = JitContext* and returns its value in X0 — so a
+        // helper with X0 = JitContext* and returns its value in X0 -- so a
         // CSET taken into W0 beforehand is destroyed exactly on the slow
         // path. Hold NZCV across the load instead and select afterwards with
         // the fused condition (Intel SDM Vol. 2 CMOVcc: Flags Affected =
@@ -104,7 +129,7 @@ std::optional<bool> JitCompiler::compile_flags64(
         } else {
             emit_eval_lazy_condition(cc);   // 0/1 in W0; may BLR
             emit_load_gpr64(REG_SCRATCH2, op0.reg);
-            // CMP W0, #0 (subs WZR, W0, #0 — sets Z if cond was false)
+            // CMP W0, #0 (subs WZR, W0, #0 -- sets Z if cond was false)
             emit(arm64::cmp_w_imm(0, 0));
             // CSEL X0, X21, X2, NE → X0 = (cond != 0) ? src : old_dest
             emit(arm64::csel_x(REG_SCRATCH0, REG_CALL_TMP, REG_SCRATCH2,
@@ -123,7 +148,7 @@ std::optional<bool> JitCompiler::compile_flags64(
     // x64 copy did better.
 
     // ========================================================================
-    // SETcc RM8 — write 0 or 1 to an 8-bit register destination.
+    // SETcc RM8 -- write 0 or 1 to an 8-bit register destination.
     //
     // Only register destinations with index 0-3 (AL/CL/DL/BL) are handled
     // natively. Indices 4-7 have AH/SPL ambiguity without knowing the REX
@@ -168,7 +193,7 @@ std::optional<bool> JitCompiler::compile_flags64(
         break;
     }
 
-    // LAHF — AH = (rflags[7:0]) | 0x02 (bit 1 always 1). Valid in long mode
+    // LAHF -- AH = (rflags[7:0]) | 0x02 (bit 1 always 1). Valid in long mode
     // because CPUID.80000001H:ECX.LAHF-SAHF[0] is advertised. Intel SDM Vol. 2.
     case Opcode::LAHF: {
         emit(arm64::mov_x(0, REG_CPU_STATE));
@@ -192,7 +217,7 @@ std::optional<bool> JitCompiler::compile_flags64(
         break;
     }
 
-    // SAHF — SF,ZF,AF,PF,CF from AH bits 7,6,4,2,0. Intel SDM Vol. 2.
+    // SAHF -- SF,ZF,AF,PF,CF from AH bits 7,6,4,2,0. Intel SDM Vol. 2.
     case Opcode::SAHF: {
         emit(arm64::mov_x(0, REG_CPU_STATE));
         emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, JIT_CTX_OFF_MATERIALIZE >> 3));
@@ -212,7 +237,7 @@ std::optional<bool> JitCompiler::compile_flags64(
         break;
     }
 
-    // ---- CLC/STC/CMC — CF only. Leave a pending ALU FlagOp intact and
+    // ---- CLC/STC/CMC -- CF only. Leave a pending ALU FlagOp intact and
     // record the forced carry in cf_overlay so later Jcc/ADC can answer
     // ZF from FlagOp and CF from the overlay without a full materialize.
     case Opcode::CLC:
@@ -221,10 +246,10 @@ std::optional<bool> JitCompiler::compile_flags64(
         emit_carry_flag_control(instr.opcode);
         break;
 
-    // ---- CLD / STD — clear/set DF (bit 10) on rflags. ----
+    // ---- CLD / STD -- clear/set DF (bit 10) on rflags. ----
     // DF is a control flag, not a STATUS_FLAGS_MASK bit: lazy FlagOp
     // materialization never writes it. Touching DF must not force a
-    // materialize of a pending ADD/SUB/… — that was a top call-site on
+    // materialize of a pending ADD/SUB/… -- that was a top call-site on
     // GoogleUpdater after M5v3 made the materialize body itself cheap.
     case Opcode::CLD:
     case Opcode::STD: {

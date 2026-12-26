@@ -6,12 +6,16 @@
 #include <vitreo/common.hpp>
 #include <winapi/ui/comctl32/comctl32.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/user32/resources/resources.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <windowing/model/hwnd_manager.hpp>
+#include <winapi/ui/comctl32/property_sheet.hpp>
+#include <winapi/ui/comctl32/prsht_contract.hpp>
+#include <fstream>
+#include <map>
 
 using namespace vitreo;
 using namespace vitreo::winapi;
@@ -115,9 +119,9 @@ protected:
 // =============================================================================
 
 TEST_F(ComCtl32Test, InitCommonControlsSucceeds) {
-    // InitCommonControls is a no-op — just verify it doesn't crash
+    // InitCommonControls is a no-op -- just verify it doesn't crash
     mgr.impl_InitCommonControls(marshaler);
-    // No return value to check — void function
+    // No return value to check -- void function
     SUCCEED();
 }
 
@@ -200,33 +204,40 @@ TEST_F(ComCtl32Test, ImageListCreateReturnsHandle) {
     EXPECT_NE(cpu.gpr.rax, 0u);
 }
 
-TEST_F(ComCtl32Test, ImageListCreateReturnsStubHandle) {
+TEST_F(ComCtl32Test, ImageListCreateHandlesAreDistinct) {
     cpu.gpr.rcx = 32;
     cpu.gpr.rdx = 32;
-
     mgr.impl_ImageList_Create(marshaler);
-
-    // Currently returns fixed stub handle 0xABCD0001
-    EXPECT_EQ(cpu.gpr.rax, 0xABCD0001u);
+    const u64 first = cpu.gpr.rax;
+    mgr.impl_ImageList_Create(marshaler);
+    EXPECT_NE(first, 0u);
+    EXPECT_NE(cpu.gpr.rax, first);
 }
 
 TEST_F(ComCtl32Test, ImageListCreateWithZeroDimensions) {
-    cpu.gpr.rcx = 0;    // cx = 0
-    cpu.gpr.rdx = 0;    // cy = 0
-
+    // imagelist_probe create_cx0 / create_neg: NULL, last error untouched.
+    set_last_error(0xDEAD);
+    cpu.gpr.rcx = 0;
+    cpu.gpr.rdx = 4;
     mgr.impl_ImageList_Create(marshaler);
-
-    // Stub still returns handle (doesn't validate dimensions)
-    EXPECT_EQ(cpu.gpr.rax, 0xABCD0001u);
+    EXPECT_EQ(cpu.gpr.rax, 0u);
+    cpu.gpr.rcx = 4;
+    cpu.gpr.rdx = 0xFFFFFFFFu;  // -1
+    mgr.impl_ImageList_Create(marshaler);
+    EXPECT_EQ(cpu.gpr.rax, 0u);
+    EXPECT_EQ(get_last_error(), 0xDEADu);
 }
 
 TEST_F(ComCtl32Test, ImageListCreateWithLargeDimensions) {
     cpu.gpr.rcx = 256;
     cpu.gpr.rdx = 256;
-
     mgr.impl_ImageList_Create(marshaler);
-
-    EXPECT_EQ(cpu.gpr.rax, 0xABCD0001u);
+    const u32 himl = static_cast<u32>(cpu.gpr.rax);
+    ASSERT_NE(himl, 0u);
+    i32 cx = 0, cy = 0;
+    EXPECT_TRUE(mgr.image_list_size(himl, cx, cy));
+    EXPECT_EQ(cx, 256);
+    EXPECT_EQ(cy, 256);
 }
 
 // =============================================================================
@@ -243,11 +254,8 @@ TEST_F(ComCtl32Test, ImageListSetIconSizeUpdatesSizeAndClearsCount) {
     u32 himl = static_cast<u32>(cpu.gpr.rax);
     ASSERT_NE(himl, 0u);
 
-    cpu.gpr.rcx = himl;
-    cpu.gpr.rdx = 0; // hbmImage
-    cpu.gpr.r8 = 0;  // crMask
-    mgr.impl_ImageList_AddMasked(marshaler);
-    EXPECT_EQ(cpu.gpr.rax, 0u);
+    const std::vector<u8> rgba(16 * 16 * 4, 0x40), mask;
+    EXPECT_EQ(mgr.image_lists().add_strip(himl, 16, 16, rgba, mask, false), 0);
 
     cpu.gpr.rcx = himl;
     cpu.gpr.rdx = 32;
@@ -293,7 +301,7 @@ TEST_F(ComCtl32Test, ImageListDestroyReturnsTrue) {
     // Now destroy it
     cpu.gpr.rcx = himl;
     mgr.impl_ImageList_Destroy(marshaler);
-    EXPECT_EQ(cpu.gpr.rax, 1u); // TRUE — valid handle
+    EXPECT_EQ(cpu.gpr.rax, 1u); // TRUE -- valid handle
 }
 
 TEST_F(ComCtl32Test, ImageListDestroyWithNullHandle) {
@@ -301,7 +309,7 @@ TEST_F(ComCtl32Test, ImageListDestroyWithNullHandle) {
 
     mgr.impl_ImageList_Destroy(marshaler);
 
-    // NULL is not a valid handle — should return FALSE
+    // NULL is not a valid handle -- should return FALSE
     EXPECT_EQ(cpu.gpr.rax, 0u);
 }
 
@@ -310,7 +318,7 @@ TEST_F(ComCtl32Test, ImageListDestroyWithInvalidHandle) {
 
     mgr.impl_ImageList_Destroy(marshaler);
 
-    // Unknown handle — should return FALSE
+    // Unknown handle -- should return FALSE
     EXPECT_EQ(cpu.gpr.rax, 0u);
 }
 
@@ -318,77 +326,69 @@ TEST_F(ComCtl32Test, ImageListDestroyWithInvalidHandle) {
 // ImageList_AddMasked Tests
 // =============================================================================
 
-TEST_F(ComCtl32Test, ImageListAddMaskedReturnsIndex) {
-    // ImageList_AddMasked(himl, hbmImage, crMask)
-    cpu.gpr.rcx = 0xABCD0001;   // himl
-    cpu.gpr.rdx = 0x12340001;   // hbmImage (bitmap handle)
-    cpu.gpr.r8 = 0x00FF00FF;    // crMask (magenta)
-
+TEST_F(ComCtl32Test, ImageListAddMaskedWithoutBitmapPixelsFails) {
+    // No GDI bitmap behind the handle: -1 (Learn: -1 on failure).
+    cpu.gpr.rcx = 16; cpu.gpr.rdx = 16; cpu.gpr.r8 = 0x21; cpu.gpr.r9 = 1;
+    mgr.impl_ImageList_Create(marshaler);
+    const u64 himl = cpu.gpr.rax;
+    cpu.gpr.rcx = himl;
+    cpu.gpr.rdx = 0x12340001;
+    cpu.gpr.r8 = 0x00FF00FF;
     mgr.impl_ImageList_AddMasked(marshaler);
-
-    // Returns 0 (first image index)
-    EXPECT_EQ(cpu.gpr.rax, 0u);
+    EXPECT_EQ(cpu.gpr.rax, ~0ull);
 }
 
 TEST_F(ComCtl32Test, ImageListAddMaskedWithNullImageList) {
-    cpu.gpr.rcx = 0;            // NULL himl
+    // imagelist_probe addmasked_nulllist: -1.
+    cpu.gpr.rcx = 0;
     cpu.gpr.rdx = 0x12340001;
     cpu.gpr.r8 = 0x00FF00FF;
-
     mgr.impl_ImageList_AddMasked(marshaler);
-
-    // Current stub returns 0 regardless
-    EXPECT_EQ(cpu.gpr.rax, 0u);
+    EXPECT_EQ(cpu.gpr.rax, ~0ull);
 }
 
-TEST_F(ComCtl32Test, ImageListAddMaskedWithNullBitmap) {
-    cpu.gpr.rcx = 0xABCD0001;
-    cpu.gpr.rdx = 0;            // NULL bitmap
+TEST_F(ComCtl32Test, ImageListAddWithNullBitmap) {
+    // imagelist_probe add_nullbmp: -1.
+    cpu.gpr.rcx = 16; cpu.gpr.rdx = 16; cpu.gpr.r8 = 0x21; cpu.gpr.r9 = 1;
+    mgr.impl_ImageList_Create(marshaler);
+    const u64 himl = cpu.gpr.rax;
+    cpu.gpr.rcx = himl;
+    cpu.gpr.rdx = 0;
     cpu.gpr.r8 = 0;
-
-    mgr.impl_ImageList_AddMasked(marshaler);
-
-    // Stub returns 0 (would return -1 on real failure)
-    EXPECT_EQ(cpu.gpr.rax, 0u);
+    mgr.impl_ImageList_Add(marshaler);
+    EXPECT_EQ(cpu.gpr.rax, ~0ull);
 }
 
 TEST_F(ComCtl32Test, ImageListGetImageCountTracksAdds) {
-    // Learn: ImageList_GetImageCount returns the number of images.
-    cpu.gpr.rcx = 16; cpu.gpr.rdx = 16; cpu.gpr.r8 = 0;
+    cpu.gpr.rcx = 4; cpu.gpr.rdx = 4; cpu.gpr.r8 = 0x21;
     cpu.gpr.r9 = 1;
-    // 5th arg (cGrow) via stack for x64 — check how Create test does it
     mgr.impl_ImageList_Create(marshaler);
     const u32 himl = static_cast<u32>(cpu.gpr.rax);
     ASSERT_NE(himl, 0u);
-
     cpu.gpr.rcx = himl;
     mgr.impl_ImageList_GetImageCount(marshaler);
     EXPECT_EQ(cpu.gpr.rax, 0u);
-
-    cpu.gpr.rcx = himl;
-    cpu.gpr.rdx = 0x12340001;
-    cpu.gpr.r8 = 0x00FF00FF;
-    mgr.impl_ImageList_AddMasked(marshaler);
-    EXPECT_EQ(cpu.gpr.rax, 0u); // index of first image
-
+    // A 12x4 strip is three images (imagelist_probe count_after_strip).
+    const std::vector<u8> rgba(12 * 4 * 4, 0x80), mask;
+    EXPECT_EQ(mgr.image_lists().add_strip(himl, 12, 4, rgba, mask, false), 0);
     cpu.gpr.rcx = himl;
     mgr.impl_ImageList_GetImageCount(marshaler);
-    EXPECT_EQ(cpu.gpr.rax, 1u);
+    EXPECT_EQ(cpu.gpr.rax, 3u);
 }
 
-TEST_F(ComCtl32Test, ImageListDrawSucceedsForTrackedList) {
+TEST_F(ComCtl32Test, ImageListDrawFailsForMissingImageOrList) {
+    // imagelist_probe draw_oob / draw_nulllist: FALSE.
     cpu.gpr.rcx = 16; cpu.gpr.rdx = 16; cpu.gpr.r8 = 0; cpu.gpr.r9 = 1;
     mgr.impl_ImageList_Create(marshaler);
     const u32 himl = static_cast<u32>(cpu.gpr.rax);
-
     cpu.gpr.rcx = himl;
-    cpu.gpr.rdx = 0;       // index
-    cpu.gpr.r8 = 0x100;    // hdc
-    cpu.gpr.r9 = 0;        // x
+    cpu.gpr.rdx = 50;      // no such image
+    cpu.gpr.r8 = 0x100;
+    cpu.gpr.r9 = 0;
     mgr.impl_ImageList_Draw(marshaler);
-    EXPECT_EQ(cpu.gpr.rax, 1u);
-
-    cpu.gpr.rcx = 0; // invalid
+    EXPECT_EQ(cpu.gpr.rax, 0u);
+    cpu.gpr.rcx = 0;
+    cpu.gpr.rdx = 0;
     mgr.impl_ImageList_Draw(marshaler);
     EXPECT_EQ(cpu.gpr.rax, 0u);
 }
@@ -686,27 +686,10 @@ TEST_F(ComCtl32Test, NcDestroyDropsSubclassState) {
 TEST_F(ComCtl32Test, ImageListHandleIsNonZero) {
     cpu.gpr.rcx = 16;
     cpu.gpr.rdx = 16;
-
     mgr.impl_ImageList_Create(marshaler);
-    u64 handle = cpu.gpr.rax;
-
-    // Valid handle should be non-zero
-    EXPECT_NE(handle, 0u);
-
-    // Verify it's the expected stub handle
-    EXPECT_EQ(handle, 0xABCD0001u);
+    EXPECT_NE(cpu.gpr.rax, 0u);
 }
 
-TEST_F(ComCtl32Test, ImageListHandleHasMarkerBits) {
-    cpu.gpr.rcx = 16;
-    cpu.gpr.rdx = 16;
-
-    mgr.impl_ImageList_Create(marshaler);
-    u64 handle = cpu.gpr.rax;
-
-    // Handle should have recognizable prefix (0xABCD)
-    EXPECT_EQ((handle >> 16) & 0xFFFF, 0xABCDu);
-}
 
 // =============================================================================
 // 32-bit Calling Convention Tests (stdcall)
@@ -755,21 +738,18 @@ TEST_F(ComCtl32Test32, InitCommonControlsExReturnsTrue32) {
 }
 
 TEST_F(ComCtl32Test32, ImageListCreate32ReturnsHandle) {
-    // Stack layout for ImageList_Create(cx, cy, flags, cInitial, cGrow):
-    // [esp+4]  = cx
-    // [esp+8]  = cy
-    // [esp+12] = flags
-    // [esp+16] = cInitial
-    // [esp+20] = cGrow
+    // Stack layout for ImageList_Create(cx, cy, flags, cInitial, cGrow).
     (void)memory.write_u32(static_cast<u32>(cpu.gpr.rsp + 4), 16);     // cx
     (void)memory.write_u32(static_cast<u32>(cpu.gpr.rsp + 8), 16);     // cy
     (void)memory.write_u32(static_cast<u32>(cpu.gpr.rsp + 12), 0x21);  // flags
     (void)memory.write_u32(static_cast<u32>(cpu.gpr.rsp + 16), 10);    // cInitial
     (void)memory.write_u32(static_cast<u32>(cpu.gpr.rsp + 20), 5);     // cGrow
-
     mgr.impl_ImageList_Create(marshaler);
-
-    EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0xABCD0001u);
+    const u32 himl = static_cast<u32>(cpu.gpr.rax);
+    EXPECT_NE(himl, 0u);
+    i32 cx = 0, cy = 0;
+    EXPECT_TRUE(mgr.image_list_size(himl, cx, cy));
+    EXPECT_EQ(cx, 16);
 }
 
 TEST_F(ComCtl32Test, TrackMouseEventDelegatesGuestStructureAndReturnValue) {
@@ -807,10 +787,12 @@ TEST_F(ComCtl32Test, ScaleDownUnsupportedHasCorrectOrdinalAndX86StackSize) {
     }
 }
 
-// Learn declares four WINAPI arguments and a BOOL failure value of zero.
-// Flat-scroll state and rendering remain unsupported; neither bitness may
-// report success or change caller-owned arguments/last-error on that path.
-TEST_F(ComCtl32Test, FlatScrollPropertyUnsupportedPreservesAbiAndState) {
+// comctl32 v6 has no flat scroll bars (Learn FlatSB_SetScrollProp: "versions
+// 6.00 and higher do not support flat scroll bars"). Measured with a v6
+// manifest (tests/oracle_data/flatsb_probe_v6_{32,64}.expected): every
+// property set is FALSE with the last error untouched; the four WINAPI
+// arguments are popped by the dispatcher.
+TEST_F(ComCtl32Test, FlatScrollPropertySetIsFalseOnV6BothBitnesses) {
     auto exports = create_comctl32_thunks(mgr);
     const auto it = std::find_if(exports.entries.begin(), exports.entries.end(),
         [](const ExportEntry& e) { return e.name == "FlatSB_SetScrollProp"; });
@@ -840,10 +822,7 @@ TEST_F(ComCtl32Test, FlatScrollPropertyUnsupportedPreservesAbiAndState) {
         EXPECT_TRUE(std::equal(std::begin(arguments), std::end(arguments), after));
     }
     const std::string diagnostic = testing::internal::GetCapturedStderr();
-    const std::string prefix = "[vitreo] UNIMPLEMENTED comctl32!FlatSB_SetScrollProp:";
-    const auto first = diagnostic.find(prefix);
-    EXPECT_NE(first, std::string::npos);
-    if (first != std::string::npos) EXPECT_EQ(diagnostic.find(prefix, first + 1), std::string::npos);
+    EXPECT_EQ(diagnostic.find("UNIMPLEMENTED comctl32!FlatSB"), std::string::npos);
 }
 
 TEST_F(ComCtl32Test, FlatScrollInfoForwardsAllArgumentsAndResult) {
@@ -926,10 +905,11 @@ TEST_F(ComCtl32Test, FlatScrollFamilyForwardsExactAbi) {
     }
 }
 
-// UninitializeFlatSB on a window that was never flat-initialized is S_FALSE.
-// GetScrollProp and GetScrollPropPtr report that same uninitialized state as
-// FALSE and must not write the caller output or invent a last-error.
-TEST_F(ComCtl32Test, FlatScrollUninitAndGetPropMatchUninitializedContract) {
+// Measured on comctl32 v6 (flatsb_probe_v6_{32,64}.expected): InitializeFlatSB
+// is TRUE (an invalid window too), UninitializeFlatSB S_OK every time, and
+// FlatSB_GetScrollProp / GetScrollPropPtr FALSE with the output and the last
+// error untouched.
+TEST_F(ComCtl32Test, FlatScrollInitUninitAndGetPropMatchV6Measurement) {
     auto exports = create_comctl32_thunks(mgr);
     const auto uninit = std::find_if(exports.entries.begin(), exports.entries.end(),
         [](const ExportEntry& e) { return e.name == sdk_creation::UninitializeFlatSBName; });
@@ -949,8 +929,17 @@ TEST_F(ComCtl32Test, FlatScrollUninitAndGetPropMatchUninitializedContract) {
         cpu.gpr.rsp = STACK_BASE + 0x800;
         set_last_error(0x1234);
         uninit->handler(marshaler);
-        EXPECT_EQ(cpu.gpr.rax, 0x00000001u);
+        EXPECT_EQ(cpu.gpr.rax, 0x00000000u);
         EXPECT_EQ(get_last_error(), 0x1234u);
+        const auto init = std::find_if(exports.entries.begin(), exports.entries.end(),
+            [](const ExportEntry& e) { return e.name == sdk_creation::InitializeFlatSBName; });
+        ASSERT_NE(init, exports.entries.end());
+        cpu.gpr.rcx = 0x1234;
+        (void)memory.write_u32(cpu.gpr.rsp + 4, 0x1234);
+        set_last_error(0xabc);
+        init->handler(marshaler);
+        EXPECT_EQ(cpu.gpr.rax, 1u);
+        EXPECT_EQ(get_last_error(), 0xabcu);
 
         (void)memory.write_u32(DATA_BASE, 0xA5A5A5A5u);
         (void)memory.write_u32(DATA_BASE + 4, 0xA5A5A5A5u);
@@ -971,16 +960,14 @@ TEST_F(ComCtl32Test, FlatScrollUninitAndGetPropMatchUninitializedContract) {
         }
     }
     const std::string diagnostic = testing::internal::GetCapturedStderr();
-    const std::string prefix = "[vitreo] UNIMPLEMENTED comctl32!FlatSB_GetScrollProp:";
-    const auto first = diagnostic.find(prefix);
-    EXPECT_NE(first, std::string::npos);
-    if (first != std::string::npos) EXPECT_EQ(diagnostic.find(prefix, first + 1), std::string::npos);
+    EXPECT_EQ(diagnostic.find("UNIMPLEMENTED comctl32!FlatSB"), std::string::npos);
 }
 
-// Property sheets: no frame exists, so no page handle is handed out. Size
-// rule and untouched last error from tools/oracle_probe/
-// propsheet_theme_session_probe{,.x86}.expected (V1 page/header size is 40 on
-// x86, 72 on x64; smaller is refused before anything else).
+// Property sheets: the failure paths. Size rule and untouched last error from
+// tools/oracle_probe/propsheet_theme_session_probe{,.x86}.expected (V1
+// page/header size is 40 on x86, 72 on x64; smaller is refused before anything
+// else); a V1 header with no pages is -1 (propsheet_frame_probe H0); an unknown
+// page handle is not destroyed.
 TEST_F(ComCtl32Test, PropertySheetEntryPointsFailWithDocumentedValuesBothBitnesses) {
     DllExports exports = create_comctl32_thunks(mgr);
     auto find = [&](const char* name) -> const ExportEntry* {
@@ -1012,6 +999,7 @@ TEST_F(ComCtl32Test, PropertySheetEntryPointsFailWithDocumentedValuesBothBitness
         for (u32 size : {0u, v1 - 1, v1}) {
             ASSERT_TRUE(memory.write_u32(kStruct, size).is_ok());
             for (const char* name : pages) {
+                if (size == v1) break;  // a valid page: covered by the probe
                 const ExportEntry* e = find(name);
                 ASSERT_NE(e, nullptr) << name;
                 EXPECT_EQ(e->ordinal, 0u) << name;
@@ -1034,5 +1022,72 @@ TEST_F(ComCtl32Test, PropertySheetEntryPointsFailWithDocumentedValuesBothBitness
         }
         call(destroy, 0x1234);
         EXPECT_EQ(cpu.gpr.rax, 0u);
+    }
+}
+
+// The frame DLGTEMPLATE handed to PSCB_PRECREATE is the one Windows uses:
+// every "tmpl" line of the propsheet_frame_probe recording (property sheet A,
+// wizard C, PSH_NOCONTEXTHELP H9, PSH_WIZARDCONTEXTHELP I3).
+TEST(ComCtl32PropertySheet, FrameTemplateMatchesWindowsRecording) {
+    namespace ps = vitreo::winapi::comctl32::prsht;
+    std::string path = __FILE__;
+    path = path.substr(0, path.rfind("/winapi/comctl32/")) + "/oracle_data/propsheet_frame_probe64.expected";
+    std::ifstream in(path);
+    ASSERT_TRUE(in.good()) << path;
+    std::map<std::string, std::vector<std::string>> rec;
+    for (std::string line; std::getline(in, line);) {
+        const auto sp = line.find(' ');
+        if (sp == std::string::npos || line.compare(sp + 1, 5, "tmpl ") != 0) continue;
+        rec[line.substr(0, sp)].push_back(line.substr(sp + 1));
+    }
+    auto render = [](const std::vector<u8>& t) {
+        std::vector<std::string> out;
+        auto w16 = [&](usize o) { return static_cast<u32>(t[o] | (t[o + 1] << 8)); };
+        auto w32 = [&](usize o) { return w16(o) | (w16(o + 2) << 16); };
+        auto sz = [&](usize& o) {
+            std::string s;
+            if (w16(o) == 0xFFFF) { s = "#" + std::to_string(w16(o + 2)); o += 4; return s; }
+            while (w16(o)) { s.push_back(static_cast<char>(w16(o))); o += 2; }
+            o += 2;
+            return s;
+        };
+        char buf[256];
+        usize o = 18;
+        const u32 style = w32(0);
+        const u32 items = w16(8);
+        const std::string menu = sz(o), cls = sz(o), title = sz(o);
+        std::snprintf(buf, sizeof buf, "tmpl ex=0 style=%08x exstyle=%08x items=%u rect=%d,%d,%d,%d menu='%s' class='%s' title='%s'",
+                      style, w32(4), items, static_cast<i16>(w16(10)), static_cast<i16>(w16(12)),
+                      static_cast<i16>(w16(14)), static_cast<i16>(w16(16)), menu.c_str(), cls.c_str(), title.c_str());
+        out.emplace_back(buf);
+        const u32 pt = w16(o); o += 2;
+        const std::string face = sz(o);
+        std::snprintf(buf, sizeof buf, "tmpl font pt=%u weight=0 italic=0000 face='%s'", pt, face.c_str());
+        out.emplace_back(buf);
+        for (u32 i = 0; i < items; ++i) {
+            o = (o + 3) & ~static_cast<usize>(3);
+            const u32 ist = w32(o), iex = w32(o + 4);
+            const i16 x = static_cast<i16>(w16(o + 8)), y = static_cast<i16>(w16(o + 10)),
+                      cx = static_cast<i16>(w16(o + 12)), cy = static_cast<i16>(w16(o + 14));
+            const u32 id = w16(o + 16);
+            o += 18;
+            const std::string c = sz(o), text = sz(o);
+            o += 2 + w16(o);
+            std::snprintf(buf, sizeof buf, "tmpl item id=%u class='%s' style=%08x ex=%08x rect=%d,%d,%d,%d text='%s'",
+                          id, c.c_str(), ist, iex, x, y, cx, cy, text.c_str());
+            out.emplace_back(buf);
+        }
+        return out;
+    };
+    const std::pair<const char*, u32> cases[] = {
+        {"A", ps::PSH_PROPSHEETPAGE | ps::PSH_USECALLBACK | ps::PSH_PROPTITLE | ps::PSH_HASHELP},
+        {"C", ps::PSH_WIZARD | ps::PSH_PROPSHEETPAGE | ps::PSH_USECALLBACK},
+        {"D", ps::PSH_WIZARD97 | ps::PSH_HEADER | ps::PSH_WATERMARK},
+        {"H9", ps::PSH_PROPSHEETPAGE | ps::PSH_NOCONTEXTHELP},
+        {"I3", ps::PSH_WIZARD | ps::PSH_USEHICON | ps::PSH_WIZARDCONTEXTHELP},
+    };
+    for (const auto& [scn, flags] : cases) {
+        ASSERT_TRUE(rec.count(scn)) << scn;
+        EXPECT_EQ(render(property_sheet_frame_template(flags)), rec[scn]) << scn;
     }
 }

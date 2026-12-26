@@ -2,14 +2,13 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 //
 // Recoverable JIT fault handling.
-// See .docs/guest-base-memory-mapping.md.
 //
 // In the linear model a bad guest access is a real SIGSEGV/SIGBUS landing on a
 // PROT_NONE page inside the 4 GiB reservation. This module installs a handler
 // that recognizes such faults, converts them into a guest STATUS_ACCESS_
 // VIOLATION on the faulting CpuState (recovered from X19), and redirects the
 // thread to a shared trampoline that unwinds the JIT block frame and returns to
-// the dispatcher — the same exit software faults already take. Any fault
+// the dispatcher -- the same exit software faults already take. Any fault
 // outside every registered reservation is chained to the previously installed
 // handler (the fatal crash dumper), so genuine host bugs still abort loudly.
 //
@@ -40,20 +39,19 @@ void unregister_linear_reservation(u8* base);
 /// fault handler. Direct-linear lowering must fail closed when this is false.
 [[nodiscard]] bool linear_reservation_registered(u8* base, usize size);
 
-/// Register a JIT view (GuestMemory::enable_linear_jit_view): @p view is its
-/// alias of guest address 0 and @p window the reservation's size. The handler
-/// owns [view - kLinearJitViewGuardBytes, view + window +
-/// kLinearJitViewGuardBytes): a fault there from translated code is a lean
-/// access the hardware refused, never a host crash. Lock-free reads in the
-/// handler, like register_linear_reservation; requires the handler installed.
-[[nodiscard]] bool register_linear_jit_view(u8* view, usize window);
+/// Register the JIT view (GuestMemory::enable_linear_jit_view): the enforcing
+/// mapping of guest addresses [@p low, @p high) at those same host addresses,
+/// both powers of two. While it is registered the handler takes a refused
+/// direct access (direct_access.hpp) for what it is. False when one is
+/// registered already, or the handler is not installed.
+[[nodiscard]] bool register_linear_jit_view(GuestAddr low, GuestAddr high);
 
-/// Remove a registered JIT view before its mapping goes away.
-void unregister_linear_jit_view(u8* view);
+/// Withdraw the JIT view before its mapping goes away.
+void unregister_linear_jit_view();
 
-/// True only while exactly this JIT view is registered. Lean lowering must
-/// fail closed (keep the checked path) when this is false.
-[[nodiscard]] bool linear_jit_view_registered(u8* view, usize window);
+/// True only while exactly this JIT view is registered. Direct accesses must
+/// not be emitted (the checked path stays) when this is false.
+[[nodiscard]] bool linear_jit_view_registered(GuestAddr low, GuestAddr high);
 
 /// Install the recoverable SIGSEGV/SIGBUS handler once, chaining to whatever
 /// was installed before (the fatal crash handler). Idempotent.
@@ -72,7 +70,7 @@ public:
     [[nodiscard]] bool acquire(u8* base, usize size);
     /// Also own the registration of the reservation's JIT view. Requires a
     /// successful acquire(); released by reset() with the reservation.
-    [[nodiscard]] bool acquire_jit_view(u8* view, usize window);
+    [[nodiscard]] bool acquire_jit_view(GuestAddr low, GuestAddr high);
     void reset() noexcept;
     [[nodiscard]] explicit operator bool() const noexcept {
         return m_base != nullptr;
@@ -80,11 +78,11 @@ public:
 
 private:
     u8* m_base{nullptr};
-    u8* m_view{nullptr};
+    bool m_view{false};
 };
 
 /// Record an executable JIT arena range [lo, hi). The handler only recovers a
-/// reservation fault whose faulting PC is inside an exact registered range —
+/// reservation fault whose faulting PC is inside an exact registered range --
 /// i.e. a fault from
 /// JIT-emitted code, where X19 is a valid CpuState*. Faults from C++ code
 /// touching the reservation (loader writes, helpers) have garbage in X19 and
@@ -125,7 +123,7 @@ void set_linear_fault_test_hook_for_test(LinearFaultTestHook hook) noexcept;
 /// How to rebuild the guest's lazy flag record if a fault lands inside one
 /// guest-instruction interval.
 ///
-/// The architectural home of the flags is `CpuState::FlagState` — three stores
+/// The architectural home of the flags is `CpuState::FlagState` -- three stores
 /// (`flag_op`, `flag_src`, `flag_dst`) that a JIT block pays on every
 /// flag-defining instruction. Most of those stores are never read: the record
 /// exists so that a *fault*, a helper call or the next block can materialize
@@ -134,12 +132,11 @@ void set_linear_fault_test_hook_for_test(LinearFaultTestHook hook) noexcept;
 /// publish this descriptor instead, and the fault handler rebuilds the record
 /// from the interrupted register file.
 ///
-/// This is the mechanism `07_FLAGS_ARCHITECTURE.md` requires before a flag
-/// representation may survive a fault boundary, and the proof that
-/// `03_MILESTONES.md` M5 demands before any state store is removed.
+/// A flag representation may survive a fault boundary, and a state store may
+/// be removed, only with this mechanism.
 ///
 /// NOTE the asymmetry with NZCV. Host PSTATE carries N/Z/C/V, which is not
-/// enough to rebuild x86 EFLAGS — PF and AF have no ARM equivalent, and CF is
+/// enough to rebuild x86 EFLAGS -- PF and AF have no ARM equivalent, and CF is
 /// inverted for subtractions. So recovery reconstructs the *record*, whose
 /// operands determine every x86 flag exactly, rather than trying to translate
 /// host flag bits.
@@ -163,7 +160,7 @@ struct JitFlagRecovery {
         /// The instruction wrote its result to a guest register, so that
         /// register's pin still holds `flag_dst`. `ADD/SUB/AND/OR/XOR r,r`.
         DirectDst = 0,
-        /// The instruction discarded its result — `CMP` and `TEST` — so
+        /// The instruction discarded its result -- `CMP` and `TEST` -- so
         /// nothing holds `flag_dst`. Both x86 *inputs* survive instead
         /// (neither is written), and the handler recomputes
         /// `flag_dst = dst_field OP src` using `flag_op`. In this mode the
@@ -209,11 +206,16 @@ struct JitFlagRecovery {
     /// faulting PUSH commits nothing (Intel SDM Vol. 2 PUSH;
     /// tools/oracle_probe/stack_access_fault_probe.expected).
     i8 rsp_undo{0};
+    /// Bit n: at a fault inside this instruction XMMn's architectural value
+    /// is in host V(16+n), and CpuState may be stale -- an earlier
+    /// write-through store of it was dropped as dead (VITREO_JIT_XMM_DSE).
+    /// The handler copies those registers to CpuState before raising.
+    u16 xmm_in_v{0};
 
     [[nodiscard]] bool active() const noexcept { return flag_op != 0; }
     /// Whether the descriptor carries anything a fault path must apply.
     [[nodiscard]] bool published() const noexcept {
-        return active() || rsp_undo != 0;
+        return active() || rsp_undo != 0 || xmm_in_v != 0;
     }
 };
 
@@ -253,14 +255,28 @@ jit_pin_layout_id(const JitPinMap& pins, bool is_64bit) noexcept {
             }
         }
     }
+    // Homes of R8..R15 (JitCompiler::kStdHighPins64): 5-bit fields from bit
+    // 44, above the width bit and the two linear-mapping bits (41, 42) the
+    // compiler adds.
+    static constexpr u8 kHighHostSlots[4] = {11, 10, 7, 6};
+    for (u8 slot = 0; slot < 4; ++slot) {
+        for (u8 guest = 0; guest < 16; ++guest) {
+            if (pins.host_reg[guest] == kHighHostSlots[slot]) {
+                id |= static_cast<u64>(guest + 1) << (44 + slot * 5);
+                break;
+            }
+        }
+    }
     return id;
 }
 
 struct JitFaultMetadata {
     JitPinMap pins{kNoJitPins};
     GuestAddr guest_rip{0};
+    /// The block's first instruction.
+    GuestAddr block_rip{0};
     bool has_guest_rip{false};
-    /// Only meaningful when `has_guest_rip` — a fault in block-owned cold or
+    /// Only meaningful when `has_guest_rip` -- a fault in block-owned cold or
     /// gap code belongs to no guest instruction and so elides no record.
     JitFlagRecovery flags{};
 };
@@ -340,19 +356,9 @@ inline constexpr u32 kTsoPatchMarker = 0xAA1F03FFu;
 /// access is attributed like the site's own. JitCompiler's cold-stub emitter
 /// lays the variant out immediately before T; the handler verifies the final
 /// branch before it patches anything.
-///
-/// Under VITREO_JIT_COLD_STUB_LEGACY=1 the variant instead publishes the RIP
-/// itself (four MOVZ/MOVK and a STR) and is kTsoCrossingVariantWordsLegacy
-/// long. jit_cold_stub_legacy() is read once, so the emitter and the handler
-/// always agree on the length.
-inline constexpr u32 kTsoCrossingVariantWordsLegacy = 11;
 inline constexpr u32 kTsoCrossingVariantWordsShared = 6;
-/// VITREO_JIT_COLD_STUB_LEGACY=1, read once for the process: the per-site
-/// cold memory stubs of before the shared slow path (A/B).
-[[nodiscard]] bool jit_cold_stub_legacy() noexcept;
 [[nodiscard]] inline u32 tso_crossing_variant_words() noexcept {
-    return jit_cold_stub_legacy() ? kTsoCrossingVariantWordsLegacy
-                                  : kTsoCrossingVariantWordsShared;
+    return kTsoCrossingVariantWordsShared;
 }
 
 /// The range-by-fault linear64 guard (JitConfig::linear64_range_by_fault):
@@ -370,7 +376,7 @@ inline constexpr u32 kTsoCrossingVariantWordsShared = 6;
 inline constexpr u32 kRangeVariantWords = 5;
 
 /// A lazy cold memory slot (JitCompiler::cold_lazy_enabled). The site's
-/// check-byte branch (or a lean site's guard) targets T:
+/// check-byte branch targets T:
 ///
 ///     T:  BL lazy_entry        ; `B stub` once materialized
 ///         .word w0..w3         ; the record, never executed
@@ -378,7 +384,7 @@ inline constexpr u32 kRangeVariantWords = 5;
 /// `lazy_entry` is the block's `LDR X16, [X20, #cold_lazy_entry]; BR X16`.
 /// The materialized stub is the eager slow path, variants included and laid
 /// out as eagerly, so a materialized T's B lands where an eager check-byte
-/// branch would have (the ordinary entry, or a lean site's checked variant).
+/// branch would have.
 /// Offsets are in words:
 ///
 ///     w0  [15:0]  return label - T        [31:16] raise entry - T
@@ -397,15 +403,12 @@ struct ColdLazyRecord {
     static constexpr u32 kRestoreNzcv = 1u << 6;
     static constexpr u32 kRangeVariant = 1u << 7;
     static constexpr u32 kCrossingVariant = 1u << 8;
-    static constexpr u32 kLeanVariant = 1u << 9;
-    static constexpr u32 kLeanLocator = 1u << 10;
     static constexpr unsigned kAddrShift = 11;
     static constexpr unsigned kStoreRegShift = 16;
     static constexpr unsigned kDstShift = 21;
     static constexpr unsigned kKindShift = 26;
     static constexpr u32 kPinsLive = 1u << 29;
     static constexpr u32 kLinearBasePinned = 1u << 30;
-    static constexpr u32 kJitView = 1u << 31;
 
     [[nodiscard]] static constexpr i64 lo(u32 w) noexcept {
         return static_cast<i16>(static_cast<u16>(w));
@@ -429,8 +432,15 @@ struct ColdLazyRecord {
 /// Number of range-by-fault sites redirected to their range variant.
 [[nodiscard]] u64 range_backpatch_count() noexcept;
 
-/// Number of JIT-view lean sites (JitConfig::linear64_jit_view) redirected to
-/// their checked variant after the enforcing view refused an access.
-[[nodiscard]] u64 lean_site_patch_count() noexcept;
+/// Number of field sites (jit_memory_emit_field.cpp) redirected to their cold
+/// side.
+[[nodiscard]] u64 field_backpatch_count() noexcept;
+
+/// Number of direct accesses (direct_access.hpp) that were refused once and go
+/// to a checked variant since.
+[[nodiscard]] u64 direct_site_patch_count() noexcept;
+
+/// Host entry JitContext::direct_slow_entry holds (linear_fault_direct.cpp).
+[[nodiscard]] void* direct_slow_entry_address() noexcept;
 
 } // namespace vitreo::cpu::jit

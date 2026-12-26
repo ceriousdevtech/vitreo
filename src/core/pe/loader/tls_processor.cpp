@@ -89,14 +89,18 @@ VResult<GuestAddr> TlsProcessor::allocate_thread_tls(const TlsInfo& info) {
     const usize alloc_size = (total_size == 0) ? HOST_PAGE_SIZE
                                                : align_up<usize>(total_size, HOST_PAGE_SIZE);
 
-    const GuestAddr alloc_addr = m_next_tls_alloc;
+    const GuestAddr alloc_addr = m_memory.linear_jit_view_enabled()
+        ? m_memory.find_free_gap(m_memory.placement_floor(m_next_tls_alloc),
+                                 alloc_size, HOST_PAGE_SIZE)
+        : m_next_tls_alloc;
+    if (alloc_addr == 0) return Result<GuestAddr, Error>::err(Error::OutOfMemory);
     auto map_res = m_memory.map_region(alloc_addr, alloc_size,
                                        MemoryProtection::ReadWrite);
     if (!map_res.is_ok()) {
         return Result<GuestAddr, Error>::err(map_res.error());
     }
 
-    // Write template data (zero fill is implicit — mapped memory is zeroed)
+    // Write template data (zero fill is implicit -- mapped memory is zeroed)
     if (!info.template_data.empty()) {
         auto wr = m_memory.write_bytes(alloc_addr,
                                        info.template_data.data(),
@@ -106,7 +110,7 @@ VResult<GuestAddr> TlsProcessor::allocate_thread_tls(const TlsInfo& info) {
         }
     }
 
-    m_next_tls_alloc += alloc_size;
+    m_next_tls_alloc = alloc_addr + alloc_size;
     return Result<GuestAddr, Error>::ok(alloc_addr);
 }
 

@@ -81,7 +81,7 @@ TEST_F(NcryptThunkTest, OpenStorageProviderAndIsAlgSupported) {
     EXPECT_NE(provider, 0u);
 
     // Windows' KSP supports RSA (sspi_ncrypt_probe.expected); Vitreo's
-    // provider can create no key, so it honestly reports NTE_NOT_SUPPORTED.
+    // provider can create no key, so it reports NTE_NOT_SUPPORTED.
     write_wide(NAME_ADDR, "RSA");
     ASSERT_TRUE(memory_.write_u32(cpu_.gpr.rsp + 4, provider).is_ok());
     ASSERT_TRUE(memory_.write_u32(cpu_.gpr.rsp + 8, NAME_ADDR).is_ok());
@@ -212,15 +212,16 @@ TEST_P(NcryptContractTest, OpenStorageProvider) {
     EXPECT_EQ(call("NCryptFreeObject", {0}), NTE_INVALID_HANDLE_);
 }
 
-// is_alg_*: handle, flags and NULL-algorithm errors; no key algorithm is
-// supported by a provider that can create no key.
+// is_alg_*: handle, flags and NULL-algorithm errors and supported curves.
 TEST_P(NcryptContractTest, IsAlgSupported) {
     const u64 prov = open_ksp();
     EXPECT_EQ(call("NCryptIsAlgSupported", {0, wstr(kStr, "RSA"), 0}), NTE_INVALID_HANDLE_);
     EXPECT_EQ(call("NCryptIsAlgSupported", {prov, wstr(kStr, "RSA"), 0x1}), NTE_BAD_FLAGS_);
     EXPECT_EQ(call("NCryptIsAlgSupported", {prov, 0, 0}), 0x800706F4u);
-    for (const char* alg : {"SHA256", "MD5", "Bogus", "RSA", "ECDSA_P256"})
+    for (const char* alg : {"SHA256", "MD5", "Bogus", "RSA"})
         EXPECT_EQ(call("NCryptIsAlgSupported", {prov, wstr(kStr, alg), 0}), NTE_NOT_SUPPORTED_) << alg;
+    for (const char* alg : {"ECDSA_P256", "ECDSA_P384", "ECDSA_P521"})
+        EXPECT_EQ(call("NCryptIsAlgSupported", {prov, wstr(kStr, alg), 0}), 0u) << alg;
     EXPECT_EQ(call("NCryptFreeObject", {prov}), 0u);
 }
 
@@ -244,10 +245,42 @@ TEST_P(NcryptContractTest, KeyOperations) {
     (void)memory.write_u32(kCb, 0x5A5A);
     EXPECT_EQ(call("NCryptExportKey", {0, 0, wstr(kStr, "RSAPUBLICBLOB"), 0, 0, 0, kCb, 0}), NTE_INVALID_HANDLE_);
     EXPECT_EQ(memory.read_u32(kCb).value_or(0), 0x5A5Au);
+    // claim_nullkey (chrome_delayload_probe): NTE_INVALID_HANDLE, *pcbResult untouched.
+    (void)memory.write_u32(kCb, 0x5A5A);
+    EXPECT_EQ(call("NCryptCreateClaim", {0, 0, 1, 0, 0, 0, kCb, 0}), NTE_INVALID_HANDLE_);
+    EXPECT_EQ(memory.read_u32(kCb).value_or(0), 0x5A5Au);
     EXPECT_EQ(call("NCryptFinalizeKey", {0, 0}), NTE_INVALID_HANDLE_);
     EXPECT_EQ(call("NCryptDeleteKey", {0, 0}), NTE_INVALID_HANDLE_);
     EXPECT_EQ(call("NCryptSignHash", {0, 0, kBuf, 32, 0, 0, kCb, 0}), NTE_INVALID_HANDLE_);
     EXPECT_EQ(memory.read_u32(kCb).value_or(0), 0x5A5Au);
+    EXPECT_EQ(call("NCryptFreeObject", {prov}), 0u);
+}
+
+// enc_* / dec_* handle rows of tests/oracle_data/ncrypt_crypt_probe{32,64}
+// .expected: the key handle is checked before flags, buffers and
+// pcbResult; *pcbResult and pbOutput stay untouched. Windows x86 and x64
+// agree row for row.
+TEST_P(NcryptContractTest, EncryptDecryptValidateKeyFirst) {
+    const u64 prov = open_ksp();
+    const GuestAddr out = kBuf + 0x200;
+    for (const char* api : {"NCryptEncrypt", "NCryptDecrypt"}) {
+        struct Row { u64 key; u64 in; u32 cin; u64 out; u32 cout; u64 pcb; u32 flags; };
+        const Row rows[] = {
+            {0, kBuf, 16, out, 256, kCb, 0x2},             // enc_null_key / dec_null_key
+            {0, kBuf, 16, out, 256, kCb, 0x12345678},      // enc_null_key_badflags
+            {0, kBuf, 256, out, 256, 0, 0x2},              // dec_null_key_null_cb
+            {0, 0, 0, 0, 0, 0, 0},                         // enc_null_key_null_all
+            {prov, kBuf, 16, out, 256, kCb, 0x2},          // enc_prov_as_key / dec_prov_as_key
+        };
+        for (const Row& r : rows) {
+            (void)memory.write_u32(kCb, 0x5A5A5A5A);
+            (void)memory.write_u32(out, 0xA5A5A5A5);
+            EXPECT_EQ(call(api, {r.key, r.in, r.cin, 0, r.out, r.cout, r.pcb, r.flags}),
+                      NTE_INVALID_HANDLE_) << api;
+            EXPECT_EQ(memory.read_u32(kCb).value_or(0), 0x5A5A5A5Au) << api;
+            EXPECT_EQ(memory.read_u32(out).value_or(0), 0xA5A5A5A5u) << api;
+        }
+    }
     EXPECT_EQ(call("NCryptFreeObject", {prov}), 0u);
 }
 
@@ -278,12 +311,19 @@ TEST(NcryptExportTable, StdcallByteCounts) {
         {"NCryptImportKey", 32}, {"NCryptExportKey", 32}, {"NCryptFinalizeKey", 8},
         {"NCryptDeleteKey", 8}, {"NCryptFreeObject", 4}, {"NCryptSetProperty", 20},
         {"NCryptIsAlgSupported", 12}, {"NCryptGetProperty", 24}, {"NCryptSignHash", 32},
+        {"NCryptCreateClaim", 32}, {"NCryptEncrypt", 32}, {"NCryptDecrypt", 32},
+        {"NCryptVerifySignature", 28},
     };
     for (const auto& [name, bytes] : expected) {
         ExportEntry* e = find_export(exports, name);
         ASSERT_NE(e, nullptr) << name;
         EXPECT_EQ(e->stdcall_bytes, bytes) << name;
     }
+    // Ordinals: dumpbin /exports of System32 and SysWOW64 ncrypt.dll
+    // (Windows 11 26200) and the native ncrypt_ecdsa_lifecycle_probe.
+    EXPECT_EQ(find_export(exports, "NCryptDecrypt")->ordinal, 70u);
+    EXPECT_EQ(find_export(exports, "NCryptEncrypt")->ordinal, 75u);
+    EXPECT_EQ(find_export(exports, "NCryptVerifySignature")->ordinal, 110u);
 }
 
 } // namespace

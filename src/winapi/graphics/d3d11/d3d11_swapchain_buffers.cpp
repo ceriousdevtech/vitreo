@@ -44,13 +44,17 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 bool D3D11Manager::create_swap_chain_ring(SwapChain& swap_chain,
                                           Texture2D& back_buffer) {
     swap_chain.flip_back_buffers.clear();
     swap_chain.msaa_resolve.reset();
     swap_chain.current_back_buffer_index = 0;
+    // New storage holds no presented frame: carry the next ones forward whole.
+    swap_chain.pending_damage = SwapChain::PresentDamage{};
+    swap_chain.damage_history.clear();
+    swap_chain.sequential_rotations = 0;
     if (!back_buffer.backend) return false;
     const auto physical_desc = back_buffer.backend->desc();
     // Microsoft Learn, DXGI flip model: BufferCount is the physical buffer
@@ -94,6 +98,9 @@ bool D3D11Manager::advance_flip_back_buffer(
     const u32 effect = swap_chain.desc.swap_effect;
     if (!dxgi_ring_effect(effect) || swap_chain.desc.buffer_count < 2 ||
         !texture.backend) {
+        // No ring to carry a frame through: nothing to remember.
+        swap_chain.pending_damage = SwapChain::PresentDamage{.full = false,
+                                                             .rects = {}};
         return true;
     }
     // The ring in buffer order: buffer 0 is the guest back-buffer Texture2D,
@@ -101,15 +108,15 @@ bool D3D11Manager::advance_flip_back_buffer(
     // storage for it. Present moves every allocation one place towards
     // buffer 0 and the presented frame to the end, which is the D3D11
     // runtime's rename: GetBuffer(0) always names the buffer to draw next.
-    std::vector<std::unique_ptr<graphics::BackendTexture2D>*> ring;
+    std::vector<std::unique_ptr<::vitreo::graphics::BackendTexture2D>*> ring;
     ring.reserve(swap_chain.desc.buffer_count);
     ring.push_back(&texture.backend);
     for (u32 index = 1; index < swap_chain.desc.buffer_count; ++index) {
-        std::unique_ptr<graphics::BackendTexture2D>* slot = nullptr;
+        std::unique_ptr<::vitreo::graphics::BackendTexture2D>* slot = nullptr;
         if (index - 1 < swap_chain.index_buffers.size() &&
             swap_chain.index_buffers[index - 1] != 0) {
-            auto owned = m_textures.find(swap_chain.index_buffers[index - 1]);
-            if (owned != m_textures.end()) slot = &owned->second.backend;
+            auto owned = m_textures.find_live(swap_chain.index_buffers[index - 1]);
+            if (owned != nullptr) slot = &owned->backend;
         }
         if (slot == nullptr && index - 1 < swap_chain.flip_back_buffers.size()) {
             slot = &swap_chain.flip_back_buffers[index - 1];
@@ -127,13 +134,30 @@ bool D3D11Manager::advance_flip_back_buffer(
         wait_for_foreign_surface_reuse(next_handle);
     }
     if (dxgi_sequential_effect(effect) &&
-        !m_backend.copy_texture_2d(next.get(), texture.backend.get())) {
+        !carry_presented_frame_forward(swap_chain, *next, *texture.backend)) {
         // FLIP_SEQUENTIAL / SEQUENTIAL guarantee preservation across
         // Present. Do not rotate to stale storage if the backend cannot carry
         // the coherent frame forward. FLIP_DISCARD intentionally skips this.
         return false;
     }
+    if (dxgi_sequential_effect(effect)) {
+        // This rotation's frame is now part of the history the buffer after
+        // `next` will be brought up to date with.
+        swap_chain.damage_history.push_back(std::move(swap_chain.pending_damage));
+        const usize keep = swap_chain.desc.buffer_count - 1;
+        if (swap_chain.damage_history.size() > keep) {
+            swap_chain.damage_history.erase(
+                swap_chain.damage_history.begin(),
+                swap_chain.damage_history.end() - static_cast<long>(keep));
+        }
+        if (swap_chain.sequential_rotations < swap_chain.desc.buffer_count) {
+            ++swap_chain.sequential_rotations;
+        }
+    }
+    swap_chain.pending_damage = SwapChain::PresentDamage{.full = false,
+                                                         .rects = {}};
     auto presented = std::move(*ring[0]);
+    swap_chain.foreign_composition_frame = {};
     for (usize i = 0; i + 1 < ring.size(); ++i) {
         *ring[i] = std::move(*ring[i + 1]);
     }
@@ -146,10 +170,66 @@ bool D3D11Manager::advance_flip_back_buffer(
     return true;
 }
 
+bool D3D11Manager::carry_presented_frame_forward(
+    const SwapChain& swap_chain, ::vitreo::graphics::BackendTexture2D& next,
+    const ::vitreo::graphics::BackendTexture2D& presented) {
+    // `next` was last presented BufferCount - 1 rotations ago and is
+    // untouched since (Learn GetBuffer: buffers past zero are read-only), so
+    // it differs from the frame just presented only where those frames --
+    // the history plus this one -- changed pixels (Learn
+    // DXGI_PRESENT_PARAMETERS: an application "must not update any pixel
+    // outside of the dirty rectangles"). Copying just those leaves exactly
+    // what a whole-frame copy would. Anything unnamed copies the whole frame.
+    const u32 window = swap_chain.desc.buffer_count - 1;
+    bool partial = swap_chain.sequential_rotations >= window &&
+                   !swap_chain.pending_damage.full &&
+                   swap_chain.damage_history.size() + 1 >= window;
+    std::vector<const std::array<u32, 4>*> rects;
+    if (partial) {
+        const auto add = [&rects](const SwapChain::PresentDamage& damage) {
+            for (const auto& rect : damage.rects) rects.push_back(&rect);
+        };
+        add(swap_chain.pending_damage);
+        // The newest window - 1 history entries complete the window.
+        const usize from = swap_chain.damage_history.size() - (window - 1);
+        for (usize i = from; i < swap_chain.damage_history.size(); ++i) {
+            if (swap_chain.damage_history[i].full) {
+                partial = false;
+                break;
+            }
+            add(swap_chain.damage_history[i]);
+        }
+    }
+    // Many small rectangles cost more than one blit of the frame.
+    constexpr usize kMaxRegionCopies = 32;
+    if (partial && rects.size() <= kMaxRegionCopies) {
+        const u32 width = std::min(next.desc().width, presented.desc().width);
+        const u32 height =
+            std::min(next.desc().height, presented.desc().height);
+        bool copied = true;
+        for (const auto* rect : rects) {
+            const u32 left = std::min((*rect)[0], width);
+            const u32 top = std::min((*rect)[1], height);
+            const u32 right = std::min((*rect)[2], width);
+            const u32 bottom = std::min((*rect)[3], height);
+            if (right <= left || bottom <= top) continue;
+            if (!m_backend.copy_texture_2d_region(
+                    &next, left, top, &presented, left, top, right - left,
+                    bottom - top)) {
+                copied = false;
+                break;
+            }
+        }
+        if (copied) return true;
+        // A backend that cannot blit a region still carries the whole frame.
+    }
+    return m_backend.copy_texture_2d(&next, &presented);
+}
+
 GuestAddr D3D11Manager::swap_chain_index_buffer(GuestAddr self, u32 index) {
-    auto found = m_swap_chains.find(self);
-    if (found == m_swap_chains.end() || index == 0) return 0;
-    SwapChain& chain = found->second;
+    auto found = m_swap_chains.find_live(self);
+    if (found == nullptr || index == 0) return 0;
+    SwapChain& chain = (*found);
     if (index >= chain.desc.buffer_count ||
         index - 1 >= chain.flip_back_buffers.size()) {
         return 0;
@@ -160,35 +240,36 @@ GuestAddr D3D11Manager::swap_chain_index_buffer(GuestAddr self, u32 index) {
     if (chain.index_buffers[index - 1] != 0) {
         return chain.index_buffers[index - 1];
     }
-    auto back = m_textures.find(chain.back_buffer);
-    if (back == m_textures.end()) return 0;
+    auto back = m_textures.find_live(chain.back_buffer);
+    if (back == nullptr) return 0;
     // Buffer n is its own texture (Learn GetBuffer: read-only for n > 0),
     // backed by the ring allocation for n. The chain keeps one reference.
-    Texture2DDesc desc = back->second.desc;
+    Texture2DDesc desc = back->desc;
     const GuestAddr texture = create_texture_2d(chain.device_owner, desc,
                                                 nullptr, 0, self);
-    auto created = m_textures.find(texture);
-    if (texture == 0 || created == m_textures.end() ||
+    auto created = m_textures.find_live(texture);
+    if (texture == 0 || created == nullptr ||
         !chain.flip_back_buffers[index - 1]) {
         if (texture != 0) (void)release_texture(texture);
         return 0;
     }
-    created->second.backend = std::move(chain.flip_back_buffers[index - 1]);
-    ++m_texture_backend_gen;  // R4 srv-memo: a texture's backend replaced
-    created->second.read_only_buffer = true;
+    created->backend = std::move(chain.flip_back_buffers[index - 1]);
+    bump_texture_backend_gen();  // R4 srv-memo: a texture's backend replaced
+    created->read_only_buffer = true;
     chain.index_buffers[index - 1] = texture;
     return texture;
 }
 
 void D3D11Manager::release_swap_chain_index_buffers(SwapChain& chain) {
+    chain.foreign_composition_frame = {};
     for (usize i = 0; i < chain.index_buffers.size(); ++i) {
         const GuestAddr texture = chain.index_buffers[i];
         if (texture == 0) continue;
-        auto owned = m_textures.find(texture);
-        if (owned != m_textures.end() && owned->second.backend &&
+        auto owned = m_textures.find_live(texture);
+        if (owned != nullptr && owned->backend &&
             i < chain.flip_back_buffers.size() && !chain.flip_back_buffers[i]) {
             // Hand the allocation back to the ring before the texture goes.
-            chain.flip_back_buffers[i] = std::move(owned->second.backend);
+            chain.flip_back_buffers[i] = std::move(owned->backend);
         }
         chain.index_buffers[i] = 0;
         (void)release_texture(texture);
@@ -200,21 +281,21 @@ void D3D11Manager::unbind_texture_views(GuestAddr texture, GuestAddr context,
                                         bool render_targets_only) {
     if (texture == 0) return;
     const auto rtv_of = [&](GuestAddr view) {
-        auto found = m_render_target_views.find(view);
-        return found != m_render_target_views.end() &&
-               found->second.texture == texture;
+        auto found = m_render_target_views.find_live(view);
+        return found != nullptr &&
+               found->texture == texture;
     };
     const auto srv_of = [&](GuestAddr view) {
-        auto found = m_shader_resource_views.find(view);
-        return found != m_shader_resource_views.end() &&
-               found->second.texture == texture;
+        auto found = m_shader_resource_views.find_live(view);
+        return found != nullptr &&
+               found->texture == texture;
     };
     const auto uav_of = [&](GuestAddr view) {
-        auto found = m_unordered_access_views.find(view);
-        return found != m_unordered_access_views.end() &&
-               found->second.texture == texture;
+        auto found = m_unordered_access_views.find_live(view);
+        return found != nullptr &&
+               found->texture == texture;
     };
-    for (auto& [address, state] : m_context_states) {
+    for (auto& [address, state] : m_context_states.snapshot()) {
         if (context != 0 && address != context) continue;
         for (usize slot = 0; slot < state.render_targets.size(); ++slot) {
             const GuestAddr view = state.render_targets[slot];
@@ -258,7 +339,7 @@ bool D3D11Manager::swap_chain_buffers_referenced(const SwapChain& chain) {
     // runtime's own. So count, per buffer, the references that are neither
     // the chain's nor a view that exists only through bindings.
     std::unordered_map<GuestAddr, u32> binding_refs;
-    for (const auto& [address, state] : m_context_states) {
+    for (const auto& [address, state] : m_context_states.snapshot()) {
         (void)address;
         for (const GuestAddr view : state.render_targets) {
             if (view != 0) ++binding_refs[view];
@@ -289,26 +370,26 @@ bool D3D11Manager::swap_chain_buffers_referenced(const SwapChain& chain) {
         if (index != 0) buffers.push_back(index);
     }
     for (const GuestAddr buffer : buffers) {
-        auto texture = m_textures.find(buffer);
-        if (texture == m_textures.end()) continue;
+        auto texture = m_textures.find_live(buffer);
+        if (texture == nullptr) continue;
         u32 view_refs = 0;
-        for (const auto& [view, rtv] : m_render_target_views) {
+        for (const auto& [view, rtv] : m_render_target_views.entries()) {
             if (rtv.texture != buffer) continue;
             ++view_refs;
-            if (public_refs(view, rtv.ref_count)) return true;
+            if (public_refs(view, rtv.ref_count.load())) return true;
         }
-        for (const auto& [view, srv] : m_shader_resource_views) {
+        for (const auto& [view, srv] : m_shader_resource_views.entries()) {
             if (srv.texture != buffer) continue;
             ++view_refs;
-            if (public_refs(view, srv.ref_count)) return true;
+            if (public_refs(view, srv.ref_count.load())) return true;
         }
-        for (const auto& [view, uav] : m_unordered_access_views) {
+        for (const auto& [view, uav] : m_unordered_access_views.entries()) {
             if (uav.texture != buffer) continue;
             ++view_refs;
-            if (public_refs(view, uav.ref_count)) return true;
+            if (public_refs(view, uav.ref_count.load())) return true;
         }
         // One reference is the chain's own; the rest are views' or public.
-        if (texture->second.ref_count > 1 + view_refs) return true;
+        if (texture->ref_count.load() > 1 + view_refs) return true;
     }
     return false;
 }
@@ -316,9 +397,9 @@ bool D3D11Manager::swap_chain_buffers_referenced(const SwapChain& chain) {
 u32 D3D11Manager::resize_swap_chain_buffers(GuestAddr self, u32 count,
                                             u32 width, u32 height, u32 format,
                                             u32 flags) {
-    auto found = m_swap_chains.find(self);
-    if (found == m_swap_chains.end()) return DXGI_ERROR_INVALID_CALL;
-    SwapChain& chain = found->second;
+    auto found = m_swap_chains.find_live(self);
+    if (found == nullptr) return DXGI_ERROR_INVALID_CALL;
+    SwapChain& chain = (*found);
     const bool flip = dxgi_flip_effect(chain.desc.swap_effect);
     // Rules checked before the chain changes (measured; the description is
     // left as it was):
@@ -357,7 +438,7 @@ u32 D3D11Manager::resize_swap_chain_buffers(GuestAddr self, u32 count,
     if (width == 0 || height == 0) {
         const auto client = chain.composition
             ? std::nullopt
-            : window_client_size(chain.desc.output_window);
+            : infer_window_buffer_size(chain.desc.output_window);
         if (client) {
             width = client->first;
             height = client->second;
@@ -392,8 +473,8 @@ u32 D3D11Manager::resize_swap_chain_buffers(GuestAddr self, u32 count,
         (flip && (flags & kSwapChainFlagRestrictSharedResourceDriver) != 0)) {
         return d3d11::E_INVALIDARG;
     }
-    const graphics::PixelFormat pixel_format = backend_format(new_format);
-    if (pixel_format == graphics::PixelFormat::Unknown) {
+    const ::vitreo::graphics::PixelFormat pixel_format = backend_format(new_format);
+    if (pixel_format == ::vitreo::graphics::PixelFormat::Unknown) {
         DXGI_UNIMPLEMENTED_ONCE(
             "dxgi!IDXGISwapChain::ResizeBuffers: "
             "DXGI_FORMAT_R10G10B10_XR_BIAS_A2_UNORM back buffers -> "
@@ -406,8 +487,8 @@ u32 D3D11Manager::resize_swap_chain_buffers(GuestAddr self, u32 count,
             "16384 Metal texture limit -> E_OUTOFMEMORY");
         return d3d11::E_OUTOFMEMORY;
     }
-    auto texture = m_textures.find(chain.back_buffer);
-    if (texture == m_textures.end()) return DXGI_ERROR_INVALID_CALL;
+    auto texture = m_textures.find_live(chain.back_buffer);
+    if (texture == nullptr) return DXGI_ERROR_INVALID_CALL;
     if (chain.backend &&
         !chain.backend->resize(width, height, pixel_format,
                                chain.desc.buffer_count)) {
@@ -417,31 +498,31 @@ u32 D3D11Manager::resize_swap_chain_buffers(GuestAddr self, u32 count,
                    new_format);
         return d3d11::E_OUTOFMEMORY;
     }
-    texture->second.desc.width = width;
-    texture->second.desc.height = height;
-    texture->second.desc.format = new_format;
+    texture->desc.width = width;
+    texture->desc.height = height;
+    texture->desc.format = new_format;
     // Recreate the guest back-buffer Metal texture to match the new size.
     // Present blits this texture; leaving the old size would leave draws
     // writing a stale buffer while the drawable resized.
-    graphics::BackendTexture2DDesc backend_desc = texture->second.backend
-        ? texture->second.backend->desc()
-        : graphics::BackendTexture2DDesc{};
+    ::vitreo::graphics::BackendTexture2DDesc backend_desc = texture->backend
+        ? texture->backend->desc()
+        : ::vitreo::graphics::BackendTexture2DDesc{};
     backend_desc.width = width;
     backend_desc.height = height;
     backend_desc.pixel_format = pixel_format;
     backend_desc.render_target = true;
     backend_desc.shader_resource =
-        (texture->second.desc.bind_flags & D3D11_BIND_SHADER_RESOURCE) != 0;
+        (texture->desc.bind_flags & D3D11_BIND_SHADER_RESOURCE) != 0;
     backend_desc.unordered_access =
-        (texture->second.desc.bind_flags & D3D11_BIND_UNORDERED_ACCESS) != 0;
+        (texture->desc.bind_flags & D3D11_BIND_UNORDERED_ACCESS) != 0;
     backend_desc.cpu_writable = false;
     auto replacement = m_backend.create_texture_2d(backend_desc, nullptr, 0);
     if (!replacement || !replacement->valid()) {
         return d3d11::E_OUTOFMEMORY;
     }
-    texture->second.backend = std::move(replacement);
-    ++m_texture_backend_gen;  // R4 srv-memo: a texture's backend replaced
-    if (!create_swap_chain_ring(chain, texture->second)) {
+    texture->backend = std::move(replacement);
+    bump_texture_backend_gen();  // R4 srv-memo: a texture's backend replaced
+    if (!create_swap_chain_ring(chain, (*texture))) {
         return d3d11::E_OUTOFMEMORY;
     }
     chain.buffers_lost = false;
@@ -459,4 +540,4 @@ u32 D3D11Manager::resize_swap_chain_buffers(GuestAddr self, u32 count,
     return d3d11::S_OK;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

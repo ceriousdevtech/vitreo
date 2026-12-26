@@ -1,0 +1,14 @@
+sync valid_then_empty_null   initiated=1 error=0 completed=0 sent=00000003 recv=3:abc
+sync empty_null_then_valid   initiated=1 error=0 completed=0 sent=00000003 recv=3:abc
+sync empty_null              initiated=1 error=0 completed=0 sent=00000000 recv=0:
+sync empty_bad_pointer       initiated=1 error=0 completed=0 sent=00000000 recv=0:
+sync nonempty_null           initiated=0 error=10014 completed=0 sent=feedface recv=0:
+sync zero_count_valid_array  initiated=0 error=10022 completed=0 sent=feedface recv=0:
+sync zero_count_null_array   initiated=0 error=10022 completed=0 sent=feedface recv=0:
+ov   valid_then_empty_null   initiated=1 error=0 completed=1 sent=00000003 recv=3:abc
+ov   empty_null_then_valid   initiated=1 error=0 completed=1 sent=00000003 recv=3:abc
+ov   empty_null              initiated=1 error=0 completed=1 sent=00000000 recv=0:
+ov   empty_bad_pointer       initiated=1 error=0 completed=1 sent=00000000 recv=0:
+ov   nonempty_null           initiated=0 error=10014 completed=0 sent=feedface recv=0:
+ov   zero_count_valid_array  initiated=0 error=10022 completed=0 sent=feedface recv=0:
+ov   zero_count_null_array   initiated=0 error=10022 completed=0 sent=feedface recv=0:

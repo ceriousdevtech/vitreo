@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 //
-// WS5 Task 9 and 10 on real Metal: a geometry-shader draw on the mesh path
-// (in-pass capture + one mesh draw) gives bit-identical pixels to the
-// three-pass path, the selector keeps order-dependent output three-pass,
-// and the GPU-time gate (VITREO_WS5_BENCH=1).
+// A geometry-shader draw on the mesh path (in-pass capture + one mesh draw)
+// gives bit-identical pixels to the three-pass path, the selector keeps
+// order-dependent output three-pass, and the GPU-time gate
+// (VITREO_WS5_BENCH=1).
 
 #include <gtest/gtest.h>
 
@@ -37,11 +37,11 @@ protected:
     void TearDown() override {
         gs_mesh::force_for_test(Force::None);
         d3d11_ws6_override_for_test(std::nullopt);
-        graphics::MetalSubmitQueue::instance().drain();
+        ::vitreo::graphics::MetalSubmitQueue::instance().drain();
     }
 
     bool mesh_capable() const {
-        return graphics::MetalDevice::instance().supports_mesh_pipelines() &&
+        return ::vitreo::graphics::MetalDevice::instance().supports_mesh_pipelines() &&
                !gs_mesh::kill_switch_off();
     }
 
@@ -125,7 +125,7 @@ protected:
 
     /// The pass-through VS's input layout: float4 position, float4 colour.
     GuestAddr pass_layout() {
-        const auto container = graphics::parse_dxbc(gs5_vs_pass, sizeof(gs5_vs_pass));
+        const auto container = ::vitreo::graphics::parse_dxbc(gs5_vs_pass, sizeof(gs5_vs_pass));
         EXPECT_GE(container.input_signature.size(), 2u);
         m_semantics[0] = container.input_signature[0].semantic_name;
         m_semantics[1] = container.input_signature[1].semantic_name;
@@ -225,7 +225,7 @@ TEST_F(D3D11GsMeshMetalTest, QuadExpansionInstancedMaxBlend) {
     context_call(9, {ps, 0, 0});
     const std::array<u64, 1> rtvs{rtv};
     context_call(33, {1, put(rtvs), 0});
-    set_blend(blend_state(2, 2, 5));  // ONE, ONE, MAX
+    set_blend(blend_state(2, 2, 5));  // ONE, one, MAX
     viewport(kW, kH);
     const auto arms = both_paths([&] {
         const std::array<float, 4> clear{0, 0, 0, 0};
@@ -498,7 +498,7 @@ TEST_F(D3D11GsMeshMetalTest, PixelShaderReadsTheLayerTheGeometryShaderChose) {
     context_call(9, {ps, 0, 0});
     const std::array<u64, 1> rtvs{rtv};
     context_call(33, {1, put(rtvs), 0});
-    // ONE, ONE, MAX: the second triangle's viewport overlaps the first, and
+    // ONE, one, MAX: the second triangle's viewport overlaps the first, and
     // within a slice both write the same blue.
     set_blend(blend_state(2, 2, 5));
     const std::array<float, 12> vps{0, 0, kW, kH, 0, 1, 0, 0, kW / 2, kH / 2, 0, 1};
@@ -681,7 +681,7 @@ TEST_F(D3D11GsMeshMetalTest, DepthBiasOffsetMatches) {
     expect_same(arms, true, "depth bias 1000 on D32");
 }
 
-// WS5 x WS6: the GS input is a DYNAMIC vertex buffer renamed by
+// X zero-copy: the GS input is a DYNAMIC vertex buffer renamed by
 // Map(WRITE_DISCARD) before every draw (Learn, D3D11_MAP_WRITE_DISCARD: work
 // already queued keeps reading the previous contents). Every draw is queued
 // behind a GPU fence before any runs, so a mesh draw or in-pass capture that
@@ -689,7 +689,7 @@ TEST_F(D3D11GsMeshMetalTest, DepthBiasOffsetMatches) {
 // points N times. Run with the ring off (shadow) and on, three-pass and mesh:
 // all four arms give the same pixels and every draw's own points are lit.
 TEST_F(D3D11GsMeshMetalTest, DynamicDiscardEveryDrawWithRingAndShadow) {
-    auto& dev = graphics::MetalDevice::instance();
+    auto& dev = ::vitreo::graphics::MetalDevice::instance();
     ASSERT_TRUE(dev.supports_fences());
     const GuestAddr vs = shader(12, gs5_vs_pass, sizeof(gs5_vs_pass));
     const GuestAddr gs = shader(13, gs5_gs_quad, sizeof(gs5_gs_quad));
@@ -714,7 +714,7 @@ TEST_F(D3D11GsMeshMetalTest, DynamicDiscardEveryDrawWithRingAndShadow) {
     context_call(9, {ps, 0, 0});
     const std::array<u64, 1> rtvs{rtv};
     context_call(33, {1, put(rtvs), 0});
-    set_blend(blend_state(2, 2, 5));  // ONE, ONE, MAX: order-independent
+    set_blend(blend_state(2, 2, 5));  // ONE, one, MAX: order-independent
     viewport(kW, kH);
     // gs5_gs_quad covers [point.x, 1] x [-1, 1]. Draw d's point is at
     // x_d = -0.85 + 0.3 d with red (d + 1) / 8, so under MAX blending the
@@ -746,7 +746,7 @@ TEST_F(D3D11GsMeshMetalTest, DynamicDiscardEveryDrawWithRingAndShadow) {
         }
         if (hold) EXPECT_TRUE(hold->signal_cpu(1));
         auto texels = read_texels(tex, kW, kH, 28);
-        graphics::MetalSubmitQueue::instance().drain();
+        ::vitreo::graphics::MetalSubmitQueue::instance().drain();
         return texels;
     };
     std::vector<u32> reference;
@@ -777,14 +777,14 @@ TEST_F(D3D11GsMeshMetalTest, DynamicDiscardEveryDrawWithRingAndShadow) {
     d3d11_ws6_override_for_test(std::nullopt);
 }
 
-// ---- Task 10: the GPU-time gate (VITREO_WS5_BENCH=1) -------------------------
+// ---- the GPU-time gate (VITREO_WS5_BENCH=1) ----------------------------------
 
 TEST_F(D3D11GsMeshMetalTest, InstancedGsGpuTimeBench) {
     if (const char* on = std::getenv("VITREO_WS5_BENCH"); on == nullptr || on[0] != '1') {
-        GTEST_SKIP() << "the WS5 GPU-time gate runs with VITREO_WS5_BENCH=1";
+        GTEST_SKIP() << "the GPU-time gate runs with VITREO_WS5_BENCH=1";
     }
     if (!mesh_capable()) GTEST_SKIP() << "no mesh pipelines";
-    auto& dev = graphics::MetalDevice::instance();
+    auto& dev = ::vitreo::graphics::MetalDevice::instance();
     const GuestAddr vs = shader(12, gs5_vs_pass, sizeof(gs5_vs_pass));
     const GuestAddr gs = shader(13, gs5_gs_quad, sizeof(gs5_gs_quad));
     const GuestAddr ps = shader(15, gs5_ps_color, sizeof(gs5_ps_color));
@@ -821,7 +821,7 @@ TEST_F(D3D11GsMeshMetalTest, InstancedGsGpuTimeBench) {
         context_call(45, {1, put(rect)});
     }
     const u32 draws = 64;
-    auto& queue = graphics::MetalSubmitQueue::instance();
+    auto& queue = ::vitreo::graphics::MetalSubmitQueue::instance();
     struct Counters {
         u64 continued, restarted, reopened, folded, split;
     };
@@ -903,7 +903,7 @@ TEST_F(D3D11GsMeshMetalTest, InstancedGsGpuTimeBench) {
     }
     // The keep rule on the workload whose cost is the geometry stage; W1 is
     // reported (its blend-bound share dilutes any GS-stage change).
-    EXPECT_GE(ratios[1], 1.2) << "WS5 keep rule: the mesh path must be >= 1.2x (W1s)";
+    EXPECT_GE(ratios[1], 1.2) << "the mesh path must be >= 1.2x";
     std::printf("[ws5-bench] summary: W1 %.2fx (GS-stage %.2fx), W1s %.2fx (GS-stage %.2fx)\n",
                 ratios[0], stage_ratios[0], ratios[1], stage_ratios[1]);
 }

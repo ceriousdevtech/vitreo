@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
+#include "winapi/common/display_device_identity.hpp"
 #include "winapi/system/setupapi/setupapi_internal.hpp"
 
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <algorithm>
 #include <cstring>
 
-namespace vitreo::winapi::setupapi_internal {
+namespace vitreo::winapi::inline setupapi::setupapi_internal {
 
 namespace {
 
@@ -18,7 +19,7 @@ namespace {
     DriverEntry entry;
     entry.token = next_token();
     entry.description = name;
-    entry.hardware_id = display_hardware_id();
+    entry.hardware_id = display_device_identity::resolved_hardware_id();
     return {entry};
 }
 
@@ -87,7 +88,7 @@ void build_driver_info_list(Marshaler& m, const StatePtr& state) {
                                    "searching INF files for compatible drivers");
             return fail(m, error_codes::ERROR_NOT_SUPPORTED);
         }
-        if (ids && !name.empty() && ids->list.front() == display_hardware_id()) {
+        if (ids && !name.empty() && ids->list.front() == display_device_identity::resolved_hardware_id()) {
             drivers = vitreo_display_driver(name);
         }
         element->compat_drivers = drivers;
@@ -262,4 +263,4 @@ void get_driver_info_detail(Marshaler& m, const StatePtr& state) {
     succeed(m);
 }
 
-} // namespace vitreo::winapi::setupapi_internal
+} // namespace vitreo::winapi::setupapi::setupapi_internal

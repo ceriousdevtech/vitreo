@@ -55,13 +55,13 @@ protected:
 };
 
 // ============================================================================
-// Test 1: XORPS xmm0, xmm0 — zeros the register
+// Test 1: XORPS xmm0, xmm0 -- zeros the register
 // ============================================================================
 TEST_F(SseDataTest, XorpsSelfZerosRegister) {
     // Fill xmm0 with non-zero data
     for (int i = 0; i < 16; ++i) m_cpu->sse.xmm[0].u8_[i] = 0xFF;
 
-    // 0F 57 C0 — XORPS xmm0, xmm0
+    // 0F 57 C0 -- XORPS xmm0, xmm0
     u8 code[] = { 0x0F, 0x57, 0xC0 };
     write_code(code, sizeof(code));
 
@@ -80,7 +80,7 @@ TEST_F(SseDataTest, MovapsRegToReg) {
     for (int i = 0; i < 16; ++i) m_cpu->sse.xmm[1].u8_[i] = 0xFF;
     m_cpu->sse.xmm[0].clear();
 
-    // 0F 28 C1 — MOVAPS xmm0, xmm1
+    // 0F 28 C1 -- MOVAPS xmm0, xmm1
     u8 code[] = { 0x0F, 0x28, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -101,7 +101,7 @@ TEST_F(SseDataTest, MovupsFromUnalignedMemory) {
 
     m_cpu->gpr.set64(static_cast<u8>(RegIndex::RBX), 0x2001);
 
-    // 0F 10 03 — MOVUPS xmm0, [rbx]
+    // 0F 10 03 -- MOVUPS xmm0, [rbx]
     u8 code[] = { 0x0F, 0x10, 0x03 };
     write_code(code, sizeof(code));
 
@@ -123,7 +123,7 @@ TEST_F(SseDataTest, MovssLoadFromMemZerosHigh) {
     m_memory->write_bytes(0x2000, reinterpret_cast<const u8*>(&val), 4);
     m_cpu->gpr.set64(static_cast<u8>(RegIndex::RBX), 0x2000);
 
-    // F3 0F 10 03 — MOVSS xmm0, [rbx]
+    // F3 0F 10 03 -- MOVSS xmm0, [rbx]
     u8 code[] = { 0xF3, 0x0F, 0x10, 0x03 };
     write_code(code, sizeof(code));
 
@@ -150,7 +150,7 @@ TEST_F(SseDataTest, MovssRegToRegPreservesHigh) {
     m_cpu->sse.xmm[1].clear();
     m_cpu->sse.xmm[1].u32_[0] = 0x12345678;
 
-    // F3 0F 10 C1 — MOVSS xmm0, xmm1  (reg-to-reg)
+    // F3 0F 10 C1 -- MOVSS xmm0, xmm1  (reg-to-reg)
     u8 code[] = { 0xF3, 0x0F, 0x10, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -173,7 +173,7 @@ TEST_F(SseDataTest, MovsdLoadFromMemZerosHigh) {
     m_memory->write_bytes(0x2000, reinterpret_cast<const u8*>(&val), 8);
     m_cpu->gpr.set64(static_cast<u8>(RegIndex::RBX), 0x2000);
 
-    // F2 0F 10 03 — MOVSD xmm0, [rbx]
+    // F2 0F 10 03 -- MOVSD xmm0, [rbx]
     u8 code[] = { 0xF2, 0x0F, 0x10, 0x03 };
     write_code(code, sizeof(code));
 
@@ -196,7 +196,7 @@ TEST_F(SseDataTest, AndpsMasksCorrectly) {
     m_cpu->sse.xmm[1].u64_[0] = 0x00FF00FF00FF00FFULL;
     m_cpu->sse.xmm[1].u64_[1] = 0;
 
-    // 0F 54 C1 — ANDPS xmm0, xmm1
+    // 0F 54 C1 -- ANDPS xmm0, xmm1
     u8 code[] = { 0x0F, 0x54, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -215,7 +215,7 @@ TEST_F(SseDataTest, OrpsCombinesCorrectly) {
     m_cpu->sse.xmm[1].u64_[0] = 0x00FF00FF00FF00FFULL;
     m_cpu->sse.xmm[1].u64_[1] = 0xAAAAAAAAAAAAAAAAULL;
 
-    // 0F 56 C1 — ORPS xmm0, xmm1
+    // 0F 56 C1 -- ORPS xmm0, xmm1
     u8 code[] = { 0x0F, 0x56, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -235,7 +235,7 @@ TEST_F(SseDataTest, MovdqaAlignedLoad) {
 
     m_cpu->gpr.set64(static_cast<u8>(RegIndex::RBX), 0x2000);
 
-    // 66 0F 6F 03 — MOVDQA xmm0, [rbx]
+    // 66 0F 6F 03 -- MOVDQA xmm0, [rbx]
     u8 code[] = { 0x66, 0x0F, 0x6F, 0x03 };
     write_code(code, sizeof(code));
 
@@ -256,7 +256,7 @@ TEST_F(SseDataTest, MovdquUnalignedLoad) {
 
     m_cpu->gpr.set64(static_cast<u8>(RegIndex::RBX), 0x2003);
 
-    // F3 0F 6F 03 — MOVDQU xmm0, [rbx]
+    // F3 0F 6F 03 -- MOVDQU xmm0, [rbx]
     u8 code[] = { 0xF3, 0x0F, 0x6F, 0x03 };
     write_code(code, sizeof(code));
 
@@ -269,7 +269,7 @@ TEST_F(SseDataTest, MovdquUnalignedLoad) {
 
 // ============================================================================
 // Test 10b: LDDQU unaligned load (SSE3; Spotify/CEF renderer)
-// Intel SDM Vol. 2: F2 0F F0 /r — same architectural result as MOVDQU load.
+// Intel SDM Vol. 2: F2 0F F0 /r -- same architectural result as MOVDQU load.
 // ============================================================================
 TEST_F(SseDataTest, LddquUnalignedLoad) {
     u8 pattern[16];
@@ -278,7 +278,7 @@ TEST_F(SseDataTest, LddquUnalignedLoad) {
 
     m_cpu->gpr.set64(static_cast<u8>(RegIndex::RBX), 0x2005);
 
-    // F2 0F F0 03 — LDDQU xmm0, [rbx]
+    // F2 0F F0 03 -- LDDQU xmm0, [rbx]
     u8 code[] = { 0xF2, 0x0F, 0xF0, 0x03 };
     write_code(code, sizeof(code));
 
@@ -298,7 +298,7 @@ TEST_F(SseDataTest, MovmskpsExtractsSignBits) {
     m_cpu->sse.xmm[1].f32_[2] = -2.5f;   // sign bit set  → bit 2
     m_cpu->sse.xmm[1].f32_[3] =  0.0f;   // positive zero → bit 3 clear
 
-    // 0F 50 C1 — MOVMSKPS eax, xmm1
+    // 0F 50 C1 -- MOVMSKPS eax, xmm1
     u8 code[] = { 0x0F, 0x50, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -316,7 +316,7 @@ TEST_F(SseDataTest, LdmxcsrStmxcsrRoundTrip) {
     m_memory->write_u32(0x2000, mxcsr_val);
     m_cpu->gpr.set64(static_cast<u8>(RegIndex::RBX), 0x2000);
 
-    // 0F AE 13 — LDMXCSR [rbx]  (modrm: mod=0, reg=2, rm=3=rbx)
+    // 0F AE 13 -- LDMXCSR [rbx]  (modrm: mod=0, reg=2, rm=3=rbx)
     u8 code_ld[] = { 0x0F, 0xAE, 0x13 };
     write_code(code_ld, sizeof(code_ld));
 
@@ -327,7 +327,7 @@ TEST_F(SseDataTest, LdmxcsrStmxcsrRoundTrip) {
     m_cpu->rip = 0x1000;
     m_cpu->gpr.set64(static_cast<u8>(RegIndex::RBX), 0x2010);
 
-    // 0F AE 1B — STMXCSR [rbx]  (modrm: mod=0, reg=3, rm=3=rbx)
+    // 0F AE 1B -- STMXCSR [rbx]  (modrm: mod=0, reg=3, rm=3=rbx)
     u8 code_st[] = { 0x0F, 0xAE, 0x1B };
     write_code(code_st, sizeof(code_st));
 
@@ -397,7 +397,7 @@ TEST_F(SseDataTest, FxsaveWritesLegacyStateImageInProtectedMode) {
 // aligned, like every other legacy SSE form that is not one of the explicitly
 // unaligned spellings.
 //
-// Measured, not reasoned. These two were previously exempt in BOTH engines --
+// Measured, not reasoned. These two were previously exempt in both engines --
 // the interpreter read them through the unchecked loader and the JIT listed
 // them as exclusions -- with a comment saying they were unmeasured and asking
 // for an oracle run before changing anything. The run says they fault:
@@ -450,7 +450,7 @@ TEST_F(SseDataTest, MovlpsPartialLoad) {
     m_memory->write_u64(0x2000, mem_val);
     m_cpu->gpr.set64(static_cast<u8>(RegIndex::RBX), 0x2000);
 
-    // 0F 12 03 — MOVLPS xmm0, [rbx]
+    // 0F 12 03 -- MOVLPS xmm0, [rbx]
     u8 code[] = { 0x0F, 0x12, 0x03 };
     write_code(code, sizeof(code));
 
@@ -471,7 +471,7 @@ TEST_F(SseDataTest, MovapsUnalignedTriggersException) {
 
     m_cpu->gpr.set64(static_cast<u8>(RegIndex::RBX), 0x2001);
 
-    // 0F 28 03 — MOVAPS xmm0, [rbx]
+    // 0F 28 03 -- MOVAPS xmm0, [rbx]
     u8 code[] = { 0x0F, 0x28, 0x03 };
     write_code(code, sizeof(code));
 
@@ -487,7 +487,7 @@ TEST_F(SseDataTest, AndnpsCorrectResult) {
     m_cpu->sse.xmm[1].u64_[0] = 0xFFFFFFFFFFFFFFFFULL;
     m_cpu->sse.xmm[1].u64_[1] = 0xFFFFFFFFFFFFFFFFULL;
 
-    // 0F 55 C1 — ANDNPS xmm0, xmm1
+    // 0F 55 C1 -- ANDNPS xmm0, xmm1
     u8 code[] = { 0x0F, 0x55, 0xC1 };
     write_code(code, sizeof(code));
 
@@ -510,7 +510,7 @@ TEST_F(SseDataTest, MovhpsPartialLoad) {
     m_memory->write_u64(0x2000, mem_val);
     m_cpu->gpr.set64(static_cast<u8>(RegIndex::RBX), 0x2000);
 
-    // 0F 16 03 — MOVHPS xmm0, [rbx]
+    // 0F 16 03 -- MOVHPS xmm0, [rbx]
     u8 code[] = { 0x0F, 0x16, 0x03 };
     write_code(code, sizeof(code));
 
@@ -529,7 +529,7 @@ TEST_F(SseDataTest, MovmskpdExtractsSignBits) {
     m_cpu->sse.xmm[2].f64_[0] = -1.0;  // sign bit set → bit 0
     m_cpu->sse.xmm[2].f64_[1] = -2.0;  // sign bit set → bit 1
 
-    // 66 0F 50 C2 — MOVMSKPD eax, xmm2
+    // 66 0F 50 C2 -- MOVMSKPD eax, xmm2
     u8 code[] = { 0x66, 0x0F, 0x50, 0xC2 };
     write_code(code, sizeof(code));
 
@@ -540,7 +540,7 @@ TEST_F(SseDataTest, MovmskpdExtractsSignBits) {
 }
 
 // ============================================================================
-// MOVNTPS m128, xmm — aligned store (non-temporal hint advisory)
+// MOVNTPS m128, xmm -- aligned store (non-temporal hint advisory)
 // ============================================================================
 TEST_F(SseDataTest, MovntpsAlignedStore) {
     for (int i = 0; i < 16; ++i) {
@@ -548,7 +548,7 @@ TEST_F(SseDataTest, MovntpsAlignedStore) {
     }
     m_cpu->gpr.set64(static_cast<u8>(RegIndex::RCX), 0x2000);
 
-    // 0F 2B 01 — MOVNTPS [rcx], xmm0  (Steam/SDL login path)
+    // 0F 2B 01 -- MOVNTPS [rcx], xmm0  (Steam/SDL login path)
     u8 code[] = { 0x0F, 0x2B, 0x01 };
     write_code(code, sizeof(code));
 
@@ -574,7 +574,7 @@ TEST_F(SseDataTest, MovntpdAlignedStore) {
     m_cpu->sse.xmm[1].u64_[1] = 0x2222222222222222ULL;
     m_cpu->gpr.set64(static_cast<u8>(RegIndex::RAX), 0x2010);
 
-    // 66 0F 2B 08 — MOVNTPD [rax], xmm1
+    // 66 0F 2B 08 -- MOVNTPD [rax], xmm1
     u8 code[] = { 0x66, 0x0F, 0x2B, 0x08 };
     write_code(code, sizeof(code));
 
@@ -926,10 +926,10 @@ TEST_F(SseDataTest, JitFxsave64MatchesInterpreterImage) {
     EXPECT_EQ(m_cpu->fpu.fdp, snap.fpu.fdp);
     // FXRSTOR forces the control word's reserved bits exactly as FLDCW does:
     // bit 6 reads back set, bit 7 and bits 13-15 clear. Measured on real
-    // silicon (the `Windows` host, 2026-08-30) -- FXRSTOR of a control word
-    // 0x1234 reads back 0x1274, 0xFFFF reads back 0x1F7F, 0x0000 reads back
-    // 0x0040. So the round-trip is not the identity, and comparing against the
-    // raw snapshot asserted a control word no CPU can produce.
+    // silicon (the `Windows` host) -- FXRSTOR of a control word 0x1234 reads
+    // back 0x1274, 0xFFFF reads back 0x1F7F, 0x0000 reads back 0x0040. So the
+    // round-trip is not the identity, and comparing against the raw snapshot
+    // asserted a control word no CPU can produce.
     EXPECT_EQ(m_cpu->fpu.control_word,
               FpuState::sanitize_control_word(snap.fpu.control_word));
     EXPECT_EQ(m_cpu->sse.mxcsr, snap.sse.mxcsr);

@@ -83,7 +83,7 @@ void JitCompiler::revalidate_memory_caches() {
         m_jit_ctx.x64_read16_region2_host_base = nullptr;
         // A map/unmap/commit can invalidate any cached host pointer, and the
         // indexed table is read by emitted code with no further checks.
-        m_x64_rslots.fill(X64MemSlot{});
+        m_x64_rslots_used.clear(m_x64_rslots.data());
     } else if (protect_snapshot != m_protect_seq) {
         drain_protect_shootdowns(protect_snapshot);
     }
@@ -92,7 +92,7 @@ void JitCompiler::revalidate_memory_caches() {
     // Retract both inline-store regions whenever the guest memory layout or
     // the set of code-bearing pages changed. Either can break the invariant
     // the emitted stores depend on (writable, and free of compiled code), and
-    // neither is observable from inside JIT-emitted asm — so it is checked
+    // neither is observable from inside JIT-emitted asm -- so it is checked
     // here, once per block entry, rather than per store.
     {
         const u64 code_gen = m_memory.jit_code_generation();
@@ -113,7 +113,7 @@ void JitCompiler::revalidate_memory_caches() {
             // Emitted stores through this table perform no permission or SMC
             // check, so it must not outlive either generation it was
             // validated under.
-            m_x64_wslots.fill(X64MemSlot{});
+            m_x64_wslots_used.clear(m_x64_wslots.data());
         }
     }
 }
@@ -179,8 +179,8 @@ void JitCompiler::drain_protect_shootdowns(u64 protect_snapshot) {
                     m_jit_ctx.x64_read16_region2_host_base);
             retract(m_jit_ctx.stack_region_base, m_jit_ctx.stack_region_end,
                     m_jit_ctx.stack_region_host_base);
-            m_x64_rslots.fill(X64MemSlot{});
-            m_x64_wslots.fill(X64MemSlot{});
+            m_x64_rslots_used.clear(m_x64_rslots.data());
+            m_x64_wslots_used.clear(m_x64_wslots.data());
         } else {
             for (usize i = 0; i < n; ++i) {
                 const GuestAddr addr = events[i].addr;

@@ -29,7 +29,7 @@ TEST_F(User32ExtThunkTest, CaretBlinkTimeIsProcessWideAndMutable) {
 }
 
 TEST_F(User32ExtThunkTest, HideCaretAndShowCaretHaveStdcallOneArg) {
-    // Learn: BOOL HideCaret/ShowCaret(HWND) — x86 stdcall pops 4 bytes.
+    // Learn: BOOL HideCaret/ShowCaret(HWND) -- x86 stdcall pops 4 bytes.
     auto hide = find_export("HideCaret");
     auto show = find_export("ShowCaret");
     EXPECT_EQ(hide.stdcall_bytes, 4u);

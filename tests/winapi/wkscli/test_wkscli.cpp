@@ -5,12 +5,13 @@
 #include <vitreo/common.hpp>
 #include <winapi/networking/wkscli/wkscli.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/memory/heap.hpp>
-#include <winapi/kernel32/memory/memory.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/system/ntdll/heap/heap.hpp>
+#include <winapi/system/ntdll/vm/memory.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
+#include <platform/host_user_name.hpp>
 
 #include <algorithm>
 #include <string>
@@ -188,8 +189,10 @@ TEST_F(WksCliManagerTest, NetUserGetInfoLevelsAndErrorsMatchWindows) {
     Marshaler m(memory_);
     m.attach_cpu(cpu_);
     constexpr GuestAddr kName = MEM_BASE + 0x600;
-    const char16_t user[] = u"VitUser";
-    for (usize i = 0; i < 8; ++i) (void)memory_.write_u16(kName + i * 2, user[i]);
+    // The capsule's account: the Mac user's account name (ASCII).
+    const std::string account = vitreo::platform::host_user_name();
+    for (usize i = 0; i <= account.size(); ++i)
+        (void)memory_.write_u16(kName + i * 2, i < account.size() ? static_cast<u8>(account[i]) : 0);
     auto get = [&](GuestAddr name, u32 level) {
         cpu_.gpr.rcx = 0;
         cpu_.gpr.rdx = name;
@@ -209,7 +212,7 @@ TEST_F(WksCliManagerTest, NetUserGetInfoLevelsAndErrorsMatchWindows) {
     for (u32 level : {0u, 1u, 10u, 20u, 23u}) {
         ASSERT_EQ(get(kName, level), 0u) << level;
         const u64 buffer = memory_.read_u64(BUFFER_OUT_ADDR).value();
-        EXPECT_EQ(text(memory_.read_u64(buffer).value()), "VitUser") << level;
+        EXPECT_EQ(text(memory_.read_u64(buffer).value()), account) << level;
     }
     ASSERT_EQ(get(kName, 20), 0u);
     u64 buffer = memory_.read_u64(BUFFER_OUT_ADDR).value();
@@ -257,7 +260,7 @@ TEST_F(WksCliManagerTest, NetGetAadJoinInformationReturnsNotJoined) {
 
 TEST_F(WksCliManagerTest, ThunksContainExpectedEntries) {
     DllExports exports = create_wkscli_thunks(mgr_);
-    EXPECT_EQ(exports.entries.size(), 7u);
+    EXPECT_EQ(exports.entries.size(), 8u);
 
     const char* expected[] = {
         "NetGetJoinInformation",
@@ -267,6 +270,7 @@ TEST_F(WksCliManagerTest, ThunksContainExpectedEntries) {
         "NetFreeAadJoinInformation",
         "NetUserGetInfo",
         "NetShareEnum",
+        "NetWkstaGetInfo",
     };
     for (usize i = 0; i < 7; ++i) {
         EXPECT_EQ(exports.entries[i].name, expected[i]);
@@ -284,7 +288,7 @@ TEST_F(WksCliManagerTest, NetShareEnumReturnsEmptyList) {
     cpu_.gpr.rdx = 1;
     cpu_.gpr.r8 = kBuf;
     cpu_.gpr.r9 = 0xFFFFFFFF;
-    // Remaining args on stack for x64 shadow — Marshaler arg(4..) from stack.
+    // Remaining args on stack for x64 shadow -- Marshaler arg(4..) from stack.
     // Use the manager entry directly with written arg slots via attach:
     (void)memory_.write_u32(kBuf, 0xDEADBEEF);
     (void)memory_.write_u32(kRead, 0xDEADBEEF);
@@ -293,7 +297,7 @@ TEST_F(WksCliManagerTest, NetShareEnumReturnsEmptyList) {
     // Call through a tiny shim: put ptrs in the expected arg positions by
     // invoking the method after manually setting stack args is awkward; call
     // the manager with a local Marshaler setup that only needs arg_ptr reads
-    // for out params — use write via a dedicated path:
+    // for out params -- use write via a dedicated path:
     // Re-bind: arg0..3 in regs, push arg4..6.
     cpu_.gpr.rsp -= 0x40;
     (void)memory_.write_u64(cpu_.gpr.rsp + 0x28, kRead);

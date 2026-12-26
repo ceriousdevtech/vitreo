@@ -6,10 +6,9 @@
 #include <vitreo/common.hpp>
 
 #include <optional>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class HeapManager;
+namespace vitreo::winapi::inline ole32 {
 
 /// Shared guest allocator behind CoTaskMemAlloc/Free/Realloc and COM-style
 /// out-parameters returned by other Windows DLLs.
@@ -29,4 +28,4 @@ private:
     HeapManager& m_heap_manager;
 };
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

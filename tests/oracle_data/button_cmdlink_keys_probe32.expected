@@ -1,0 +1,553 @@
+ptr=32
+[theme]
+open=1
+cmdlink st=1 font hr=00000000 face=Segoe UI h=-16 w=0 weight=400 | color hr=00000000 d77800 | margins hr=00000000 7,7,10,10 | size hr=00000000 11,49
+cmdlink st=2 font hr=00000000 face=Segoe UI h=-16 w=0 weight=400 | color hr=00000000 e54a07 | margins hr=00000000 7,7,10,10 | size hr=00000000 11,49
+cmdlink st=3 font hr=00000000 face=Segoe UI h=-16 w=0 weight=400 | color hr=00000000 732006 | margins hr=00000000 7,7,10,10 | size hr=00000000 11,49
+cmdlink st=4 font hr=00000000 face=Segoe UI h=-16 w=0 weight=400 | color hr=00000000 9c857e | margins hr=00000000 7,7,10,10 | size hr=00000000 11,49
+cmdlink st=5 font hr=00000000 face=Segoe UI h=-16 w=0 weight=400 | color hr=00000000 d77800 | margins hr=00000000 7,7,10,10 | size hr=00000000 11,49
+cmdlink st=6 font hr=00000000 face=Segoe UI h=-16 w=0 weight=400 | color hr=00000000 d77800 | margins hr=00000000 7,7,10,10 | size hr=00000000 11,49
+glyph st=1 true hr=00000000 20,20 draw hr=00000000 20,20 margins hr=80070490 0,0,0,0
+glyph st=2 true hr=00000000 20,20 draw hr=00000000 20,20 margins hr=80070490 0,0,0,0
+glyph st=3 true hr=00000000 20,20 draw hr=00000000 20,20 margins hr=80070490 0,0,0,0
+glyph st=4 true hr=00000000 20,20 draw hr=00000000 20,20 margins hr=80070490 0,0,0,0
+glyph st=5 true hr=00000000 20,20 draw hr=00000000 20,20 margins hr=80070490 0,0,0,0
+bg st=1 hr=00000000 corner=ffffff c01=ffffff c11=ffffff top=ffffff top1=ffffff top2=ffffff left=ffffff centre=ffffff bottom=ffffff
+bg st=2 hr=00000000 corner=e5e5e5 c01=e5e5e5 c11=ffffff top=e5e5e5 top1=ffffff top2=ffffff left=e5e5e5 centre=ffffff bottom=e5e5e5
+bg st=3 hr=00000000 corner=cccccc c01=cccccc c11=e5e5e5 top=cccccc top1=e5e5e5 top2=e5e5e5 left=cccccc centre=e5e5e5 bottom=cccccc
+bg st=4 hr=00000000 corner=ffffff c01=ffffff c11=ffffff top=ffffff top1=ffffff top2=ffffff left=ffffff centre=ffffff bottom=ffffff
+bg st=5 hr=00000000 corner=bfddf5 c01=bfddf5 c11=ffffff top=bfddf5 top1=ffffff top2=ffffff left=bfddf5 centre=ffffff bottom=bfddf5
+bg st=6 hr=00000000 corner=bfddf5 c01=bfddf5 c11=ffffff top=bfddf5 top1=ffffff top2=ffffff left=bfddf5 centre=ffffff bottom=bfddf5
+msgfont face=Segoe UI h=-12 weight=400
+[code]
+code type=0 stored=0 null=2020 ret=2020 space=2020 char=2020
+code type=1 stored=1 null=2010 ret=2010 space=2010 char=2010
+code type=2 stored=2 null=2000 ret=2000 space=2000 char=2000
+code type=3 stored=3 null=2000 ret=2000 space=2000 char=2000
+code type=4 stored=4 null=2040 ret=2040 space=2040 char=2040
+code type=5 stored=5 null=2000 ret=2000 space=2000 char=2000
+code type=6 stored=6 null=2000 ret=2000 space=2000 char=2000
+code type=7 stored=7 null=0100 ret=0100 space=0100 char=0100
+code type=8 stored=0 null=2020 ret=2020 space=2020 char=2020
+code type=9 stored=9 null=2040 ret=2040 space=2040 char=2040
+code type=a stored=a null=2020 ret=2020 space=2020 char=2020
+code type=b stored=b null=2000 ret=2000 space=2000 char=2000
+code type=c stored=c null=2021 ret=2021 space=2021 char=2021
+code type=d stored=d null=2011 ret=2011 space=2011 char=2011
+code type=e stored=e null=2020 ret=2020 space=2020 char=2020
+code type=f stored=f null=2010 ret=2010 space=2010 char=2010
+[setstyle]
+setstyle from=0 -> 0:0 1:1 2:2 3:3 4:4 5:5 6:6 7:7 8:8 9:9 a:a b:b c:c d:d e:e f:f
+setstyle from=1 -> 0:0 1:1 2:2 3:3 4:4 5:5 6:6 7:7 8:8 9:9 a:a b:b c:c d:d e:e f:f
+setstyle from=c -> 0:c 1:d 2:2 3:3 4:4 5:5 6:6 7:7 8:8 9:9 a:a b:b c:c d:d e:e f:f
+setstyle from=d -> 0:c 1:d 2:2 3:3 4:4 5:5 6:6 7:7 8:8 9:9 a:a b:b c:c d:d e:e f:f
+setstyle from=e -> 0:e 1:f 2:2 3:3 4:4 5:5 6:6 7:7 8:8 9:9 a:a b:b c:c d:d e:e f:f
+setstyle from=f -> 0:e 1:f 2:2 3:3 4:4 5:5 6:6 7:7 8:8 9:9 a:a b:b c:c d:d e:e f:f
+[ideal]
+ideal t=0 n=0 shield=0 in=0 -> r=1 0,41
+ideal t=0 n=0 shield=0 in=100 -> r=1 85,62
+ideal t=0 n=0 shield=0 in=200 -> r=1 118,41
+ideal t=0 n=0 shield=0 in=300 -> r=1 118,41
+ideal t=0 n=0 shield=0 in=500 -> r=1 118,41
+ideal t=0 n=0 shield=1 in=0 -> r=1 0,41
+ideal t=0 n=0 shield=1 in=100 -> r=1 81,62
+ideal t=0 n=0 shield=1 in=200 -> r=1 114,41
+ideal t=0 n=0 shield=1 in=300 -> r=1 114,41
+ideal t=0 n=0 shield=1 in=500 -> r=1 114,41
+ideal t=0 n=1 shield=0 in=0 -> r=1 0,57
+ideal t=0 n=1 shield=0 in=100 -> r=1 85,78
+ideal t=0 n=1 shield=0 in=200 -> r=1 118,57
+ideal t=0 n=1 shield=0 in=300 -> r=1 118,57
+ideal t=0 n=1 shield=0 in=500 -> r=1 118,57
+ideal t=0 n=1 shield=1 in=0 -> r=1 0,57
+ideal t=0 n=1 shield=1 in=100 -> r=1 81,78
+ideal t=0 n=1 shield=1 in=200 -> r=1 114,57
+ideal t=0 n=1 shield=1 in=300 -> r=1 114,57
+ideal t=0 n=1 shield=1 in=500 -> r=1 114,57
+ideal t=0 n=2 shield=0 in=0 -> r=1 0,57
+ideal t=0 n=2 shield=0 in=100 -> r=1 100,78
+ideal t=0 n=2 shield=0 in=200 -> r=1 200,57
+ideal t=0 n=2 shield=0 in=300 -> r=1 300,57
+ideal t=0 n=2 shield=0 in=500 -> r=1 359,57
+ideal t=0 n=2 shield=1 in=0 -> r=1 0,57
+ideal t=0 n=2 shield=1 in=100 -> r=1 100,78
+ideal t=0 n=2 shield=1 in=200 -> r=1 200,57
+ideal t=0 n=2 shield=1 in=300 -> r=1 300,57
+ideal t=0 n=2 shield=1 in=500 -> r=1 355,57
+ideal t=0 n=3 shield=0 in=0 -> r=1 0,87
+ideal t=0 n=3 shield=0 in=100 -> r=1 92,108
+ideal t=0 n=3 shield=0 in=200 -> r=1 118,87
+ideal t=0 n=3 shield=0 in=300 -> r=1 118,87
+ideal t=0 n=3 shield=0 in=500 -> r=1 118,87
+ideal t=0 n=3 shield=1 in=0 -> r=1 0,87
+ideal t=0 n=3 shield=1 in=100 -> r=1 88,108
+ideal t=0 n=3 shield=1 in=200 -> r=1 114,87
+ideal t=0 n=3 shield=1 in=300 -> r=1 114,87
+ideal t=0 n=3 shield=1 in=500 -> r=1 114,87
+ideal t=1 n=0 shield=0 in=0 -> r=1 0,41
+ideal t=1 n=0 shield=0 in=100 -> r=1 100,62
+ideal t=1 n=0 shield=0 in=200 -> r=1 193,41
+ideal t=1 n=0 shield=0 in=300 -> r=1 193,41
+ideal t=1 n=0 shield=0 in=500 -> r=1 193,41
+ideal t=1 n=0 shield=1 in=0 -> r=1 0,41
+ideal t=1 n=0 shield=1 in=100 -> r=1 100,62
+ideal t=1 n=0 shield=1 in=200 -> r=1 189,41
+ideal t=1 n=0 shield=1 in=300 -> r=1 189,41
+ideal t=1 n=0 shield=1 in=500 -> r=1 189,41
+ideal t=1 n=1 shield=0 in=0 -> r=1 0,57
+ideal t=1 n=1 shield=0 in=100 -> r=1 100,78
+ideal t=1 n=1 shield=0 in=200 -> r=1 193,57
+ideal t=1 n=1 shield=0 in=300 -> r=1 193,57
+ideal t=1 n=1 shield=0 in=500 -> r=1 193,57
+ideal t=1 n=1 shield=1 in=0 -> r=1 0,57
+ideal t=1 n=1 shield=1 in=100 -> r=1 100,78
+ideal t=1 n=1 shield=1 in=200 -> r=1 189,57
+ideal t=1 n=1 shield=1 in=300 -> r=1 189,57
+ideal t=1 n=1 shield=1 in=500 -> r=1 189,57
+ideal t=1 n=2 shield=0 in=0 -> r=1 0,57
+ideal t=1 n=2 shield=0 in=100 -> r=1 100,78
+ideal t=1 n=2 shield=0 in=200 -> r=1 200,57
+ideal t=1 n=2 shield=0 in=300 -> r=1 300,57
+ideal t=1 n=2 shield=0 in=500 -> r=1 359,57
+ideal t=1 n=2 shield=1 in=0 -> r=1 0,57
+ideal t=1 n=2 shield=1 in=100 -> r=1 100,78
+ideal t=1 n=2 shield=1 in=200 -> r=1 200,57
+ideal t=1 n=2 shield=1 in=300 -> r=1 300,57
+ideal t=1 n=2 shield=1 in=500 -> r=1 355,57
+ideal t=1 n=3 shield=0 in=0 -> r=1 0,87
+ideal t=1 n=3 shield=0 in=100 -> r=1 100,108
+ideal t=1 n=3 shield=0 in=200 -> r=1 193,87
+ideal t=1 n=3 shield=0 in=300 -> r=1 193,87
+ideal t=1 n=3 shield=0 in=500 -> r=1 193,87
+ideal t=1 n=3 shield=1 in=0 -> r=1 0,87
+ideal t=1 n=3 shield=1 in=100 -> r=1 100,108
+ideal t=1 n=3 shield=1 in=200 -> r=1 189,87
+ideal t=1 n=3 shield=1 in=300 -> r=1 189,87
+ideal t=1 n=3 shield=1 in=500 -> r=1 189,87
+ideal t=2 n=0 shield=0 in=0 -> r=1 0,41
+ideal t=2 n=0 shield=0 in=100 -> r=1 55,41
+ideal t=2 n=0 shield=0 in=200 -> r=1 55,41
+ideal t=2 n=0 shield=0 in=300 -> r=1 55,41
+ideal t=2 n=0 shield=0 in=500 -> r=1 55,41
+ideal t=2 n=0 shield=1 in=0 -> r=1 0,41
+ideal t=2 n=0 shield=1 in=100 -> r=1 51,41
+ideal t=2 n=0 shield=1 in=200 -> r=1 51,41
+ideal t=2 n=0 shield=1 in=300 -> r=1 51,41
+ideal t=2 n=0 shield=1 in=500 -> r=1 51,41
+ideal t=2 n=1 shield=0 in=0 -> r=1 0,57
+ideal t=2 n=1 shield=0 in=100 -> r=1 75,57
+ideal t=2 n=1 shield=0 in=200 -> r=1 75,57
+ideal t=2 n=1 shield=0 in=300 -> r=1 75,57
+ideal t=2 n=1 shield=0 in=500 -> r=1 75,57
+ideal t=2 n=1 shield=1 in=0 -> r=1 0,57
+ideal t=2 n=1 shield=1 in=100 -> r=1 71,57
+ideal t=2 n=1 shield=1 in=200 -> r=1 71,57
+ideal t=2 n=1 shield=1 in=300 -> r=1 71,57
+ideal t=2 n=1 shield=1 in=500 -> r=1 71,57
+ideal t=2 n=2 shield=0 in=0 -> r=1 0,57
+ideal t=2 n=2 shield=0 in=100 -> r=1 100,57
+ideal t=2 n=2 shield=0 in=200 -> r=1 200,57
+ideal t=2 n=2 shield=0 in=300 -> r=1 300,57
+ideal t=2 n=2 shield=0 in=500 -> r=1 359,57
+ideal t=2 n=2 shield=1 in=0 -> r=1 0,57
+ideal t=2 n=2 shield=1 in=100 -> r=1 100,57
+ideal t=2 n=2 shield=1 in=200 -> r=1 200,57
+ideal t=2 n=2 shield=1 in=300 -> r=1 300,57
+ideal t=2 n=2 shield=1 in=500 -> r=1 355,57
+ideal t=2 n=3 shield=0 in=0 -> r=1 0,87
+ideal t=2 n=3 shield=0 in=100 -> r=1 92,87
+ideal t=2 n=3 shield=0 in=200 -> r=1 92,87
+ideal t=2 n=3 shield=0 in=300 -> r=1 92,87
+ideal t=2 n=3 shield=0 in=500 -> r=1 92,87
+ideal t=2 n=3 shield=1 in=0 -> r=1 0,87
+ideal t=2 n=3 shield=1 in=100 -> r=1 88,87
+ideal t=2 n=3 shield=1 in=200 -> r=1 88,87
+ideal t=2 n=3 shield=1 in=300 -> r=1 88,87
+ideal t=2 n=3 shield=1 in=500 -> r=1 88,87
+ideal t=3 n=0 shield=0 in=0 -> r=1 0,41
+ideal t=3 n=0 shield=0 in=100 -> r=1 100,41
+ideal t=3 n=0 shield=0 in=200 -> r=1 200,41
+ideal t=3 n=0 shield=0 in=300 -> r=1 300,41
+ideal t=3 n=0 shield=0 in=500 -> r=1 500,41
+ideal t=3 n=0 shield=1 in=0 -> r=1 0,41
+ideal t=3 n=0 shield=1 in=100 -> r=1 100,41
+ideal t=3 n=0 shield=1 in=200 -> r=1 200,41
+ideal t=3 n=0 shield=1 in=300 -> r=1 300,41
+ideal t=3 n=0 shield=1 in=500 -> r=1 500,41
+ideal t=3 n=1 shield=0 in=0 -> r=1 0,41
+ideal t=3 n=1 shield=0 in=100 -> r=1 100,41
+ideal t=3 n=1 shield=0 in=200 -> r=1 200,41
+ideal t=3 n=1 shield=0 in=300 -> r=1 300,41
+ideal t=3 n=1 shield=0 in=500 -> r=1 500,41
+ideal t=3 n=1 shield=1 in=0 -> r=1 0,41
+ideal t=3 n=1 shield=1 in=100 -> r=1 100,41
+ideal t=3 n=1 shield=1 in=200 -> r=1 200,41
+ideal t=3 n=1 shield=1 in=300 -> r=1 300,41
+ideal t=3 n=1 shield=1 in=500 -> r=1 500,41
+ideal t=3 n=2 shield=0 in=0 -> r=1 0,41
+ideal t=3 n=2 shield=0 in=100 -> r=1 100,41
+ideal t=3 n=2 shield=0 in=200 -> r=1 200,41
+ideal t=3 n=2 shield=0 in=300 -> r=1 300,41
+ideal t=3 n=2 shield=0 in=500 -> r=1 500,41
+ideal t=3 n=2 shield=1 in=0 -> r=1 0,41
+ideal t=3 n=2 shield=1 in=100 -> r=1 100,41
+ideal t=3 n=2 shield=1 in=200 -> r=1 200,41
+ideal t=3 n=2 shield=1 in=300 -> r=1 300,41
+ideal t=3 n=2 shield=1 in=500 -> r=1 500,41
+ideal t=3 n=3 shield=0 in=0 -> r=1 0,66
+ideal t=3 n=3 shield=0 in=100 -> r=1 100,66
+ideal t=3 n=3 shield=0 in=200 -> r=1 200,66
+ideal t=3 n=3 shield=0 in=300 -> r=1 300,66
+ideal t=3 n=3 shield=0 in=500 -> r=1 500,66
+ideal t=3 n=3 shield=1 in=0 -> r=1 0,66
+ideal t=3 n=3 shield=1 in=100 -> r=1 100,66
+ideal t=3 n=3 shield=1 in=200 -> r=1 200,66
+ideal t=3 n=3 shield=1 in=300 -> r=1 300,66
+ideal t=3 n=3 shield=1 in=500 -> r=1 500,66
+ideal t=4 n=0 shield=0 in=0 -> r=1 0,57
+ideal t=4 n=0 shield=0 in=100 -> r=1 68,57
+ideal t=4 n=0 shield=0 in=200 -> r=1 68,57
+ideal t=4 n=0 shield=0 in=300 -> r=1 68,57
+ideal t=4 n=0 shield=0 in=500 -> r=1 68,57
+ideal t=4 n=0 shield=1 in=0 -> r=1 0,57
+ideal t=4 n=0 shield=1 in=100 -> r=1 64,57
+ideal t=4 n=0 shield=1 in=200 -> r=1 64,57
+ideal t=4 n=0 shield=1 in=300 -> r=1 64,57
+ideal t=4 n=0 shield=1 in=500 -> r=1 64,57
+ideal t=4 n=1 shield=0 in=0 -> r=1 0,57
+ideal t=4 n=1 shield=0 in=100 -> r=1 75,57
+ideal t=4 n=1 shield=0 in=200 -> r=1 75,57
+ideal t=4 n=1 shield=0 in=300 -> r=1 75,57
+ideal t=4 n=1 shield=0 in=500 -> r=1 75,57
+ideal t=4 n=1 shield=1 in=0 -> r=1 0,57
+ideal t=4 n=1 shield=1 in=100 -> r=1 71,57
+ideal t=4 n=1 shield=1 in=200 -> r=1 71,57
+ideal t=4 n=1 shield=1 in=300 -> r=1 71,57
+ideal t=4 n=1 shield=1 in=500 -> r=1 71,57
+ideal t=4 n=2 shield=0 in=0 -> r=1 0,57
+ideal t=4 n=2 shield=0 in=100 -> r=1 100,57
+ideal t=4 n=2 shield=0 in=200 -> r=1 200,57
+ideal t=4 n=2 shield=0 in=300 -> r=1 300,57
+ideal t=4 n=2 shield=0 in=500 -> r=1 359,57
+ideal t=4 n=2 shield=1 in=0 -> r=1 0,57
+ideal t=4 n=2 shield=1 in=100 -> r=1 100,57
+ideal t=4 n=2 shield=1 in=200 -> r=1 200,57
+ideal t=4 n=2 shield=1 in=300 -> r=1 300,57
+ideal t=4 n=2 shield=1 in=500 -> r=1 355,57
+ideal t=4 n=3 shield=0 in=0 -> r=1 0,87
+ideal t=4 n=3 shield=0 in=100 -> r=1 92,87
+ideal t=4 n=3 shield=0 in=200 -> r=1 92,87
+ideal t=4 n=3 shield=0 in=300 -> r=1 92,87
+ideal t=4 n=3 shield=0 in=500 -> r=1 92,87
+ideal t=4 n=3 shield=1 in=0 -> r=1 0,87
+ideal t=4 n=3 shield=1 in=100 -> r=1 88,87
+ideal t=4 n=3 shield=1 in=200 -> r=1 88,87
+ideal t=4 n=3 shield=1 in=300 -> r=1 88,87
+ideal t=4 n=3 shield=1 in=500 -> r=1 88,87
+ideal def=0 font=0 n=0 in=300 -> r=1 118,41 in=0 -> r=1 0,41
+ideal def=0 font=0 n=2 in=300 -> r=1 300,57 in=0 -> r=1 0,57
+ideal def=0 font=1 n=0 in=300 -> r=1 118,41 in=0 -> r=1 0,41
+ideal def=0 font=1 n=2 in=300 -> r=1 300,57 in=0 -> r=1 0,57
+ideal def=1 font=0 n=0 in=300 -> r=1 118,41 in=0 -> r=1 0,41
+ideal def=1 font=0 n=2 in=300 -> r=1 300,57 in=0 -> r=1 0,57
+ideal def=1 font=1 n=0 in=300 -> r=1 118,41 in=0 -> r=1 0,41
+ideal def=1 font=1 n=2 in=300 -> r=1 300,57 in=0 -> r=1 0,57
+[enter]
+ step setfocus_push
+    queue KEYDOWN RETURN to=100
+    ctl 100 GETDLGCODE msg=0100 vk=RETURN -> 2020
+    ctl 100 GETDLGCODE null -> 2020
+    frame DM_GETDEFID -> 00000000
+    frame COMMAND id=1 code=0 ctl=0
+    IsDialogMessage -> 1
+    queue KEYUP RETURN to=100
+    ctl 100 KEYUP RETURN
+    ctl 100 after state=0008 style=50010000
+    IsDialogMessage -> 1
+  state setfocus_push focus=100 100:st=0008,ty=0 101:st=0000,ty=e 102:st=0000,ty=1 103:st=0000,ty=3
+ step setfocus_cmdlink
+    queue KEYDOWN RETURN to=101
+    ctl 101 GETDLGCODE msg=0100 vk=RETURN -> 2020
+    ctl 101 GETDLGCODE null -> 2020
+    frame DM_GETDEFID -> 00000000
+    frame COMMAND id=1 code=0 ctl=0
+    IsDialogMessage -> 1
+    queue KEYUP RETURN to=101
+    ctl 101 KEYUP RETURN
+    ctl 101 after state=0008 style=5001000e
+    IsDialogMessage -> 1
+  state setfocus_cmdlink focus=101 100:st=0000,ty=0 101:st=0008,ty=e 102:st=0000,ty=1 103:st=0000,ty=3
+ step setfocus_defpush
+    queue KEYDOWN RETURN to=102
+    ctl 102 GETDLGCODE msg=0100 vk=RETURN -> 2010
+    ctl 102 GETDLGCODE null -> 2010
+    frame COMMAND id=102 code=0 ctl=102
+    IsDialogMessage -> 1
+    queue KEYUP RETURN to=102
+    ctl 102 KEYUP RETURN
+    ctl 102 after state=0008 style=50010001
+    IsDialogMessage -> 1
+  state setfocus_defpush focus=102 100:st=0000,ty=0 101:st=0000,ty=e 102:st=0008,ty=1 103:st=0000,ty=3
+ step setfocus_check
+    queue KEYDOWN RETURN to=103
+    ctl 103 GETDLGCODE msg=0100 vk=RETURN -> 2000
+    ctl 103 GETDLGCODE null -> 2000
+    frame DM_GETDEFID -> 00000000
+    frame COMMAND id=1 code=0 ctl=0
+    IsDialogMessage -> 1
+    queue KEYUP RETURN to=103
+    ctl 103 KEYUP RETURN
+    ctl 103 after state=0008 style=50010003
+    IsDialogMessage -> 1
+  state setfocus_check focus=103 100:st=0000,ty=0 101:st=0000,ty=e 102:st=0000,ty=1 103:st=0008,ty=3
+ step tab_to_push
+    queue KEYDOWN TAB to=103
+    ctl 103 GETDLGCODE msg=0100 vk=TAB -> 2000
+    ctl 100 GETDLGCODE null -> 2020
+    ctl 103 KILLFOCUS
+    ctl 100 SETFOCUS
+    ctl 100 GETDLGCODE null -> 2020
+    ctl 103 GETDLGCODE null -> 2000
+    ctl 100 GETDLGCODE null -> 2020
+    ctl 101 GETDLGCODE null -> 2020
+    ctl 102 GETDLGCODE null -> 2010
+    ctl 102 BM_SETSTYLE w=0
+    ctl 103 GETDLGCODE null -> 2000
+    ctl 100 BM_SETSTYLE w=1
+    IsDialogMessage -> 1
+    queue KEYUP TAB to=103
+    ctl 103 KEYUP TAB
+    ctl 103 after state=0000 style=50010003
+    IsDialogMessage -> 1
+  state after_tab focus=100 100:st=0008,ty=1 101:st=0000,ty=e 102:st=0000,ty=0 103:st=0000,ty=3
+    queue KEYDOWN RETURN to=100
+    ctl 100 GETDLGCODE msg=0100 vk=RETURN -> 2010
+    ctl 100 GETDLGCODE null -> 2010
+    frame COMMAND id=100 code=0 ctl=100
+    IsDialogMessage -> 1
+    queue KEYUP RETURN to=100
+    ctl 100 KEYUP RETURN
+    ctl 100 after state=0008 style=50010001
+    IsDialogMessage -> 1
+  state tab_to_push focus=100 100:st=0008,ty=1 101:st=0000,ty=e 102:st=0000,ty=0 103:st=0000,ty=3
+ step tab_to_cmdlink
+    queue KEYDOWN TAB to=100
+    ctl 100 GETDLGCODE msg=0100 vk=TAB -> 2020
+    ctl 101 GETDLGCODE null -> 2020
+    ctl 100 KILLFOCUS
+    ctl 101 SETFOCUS
+    ctl 101 GETDLGCODE null -> 2020
+    ctl 100 GETDLGCODE null -> 2020
+    ctl 101 GETDLGCODE null -> 2020
+    ctl 102 GETDLGCODE null -> 2010
+    ctl 102 BM_SETSTYLE w=0
+    ctl 103 GETDLGCODE null -> 2000
+    ctl 100 GETDLGCODE null -> 2020
+    ctl 101 BM_SETSTYLE w=1
+    IsDialogMessage -> 1
+    queue KEYUP TAB to=100
+    ctl 100 KEYUP TAB
+    ctl 100 after state=0000 style=50010000
+    IsDialogMessage -> 1
+  state after_tab focus=101 100:st=0000,ty=0 101:st=0008,ty=f 102:st=0000,ty=0 103:st=0000,ty=3
+    queue KEYDOWN RETURN to=101
+    ctl 101 GETDLGCODE msg=0100 vk=RETURN -> 2010
+    ctl 101 GETDLGCODE null -> 2010
+    frame COMMAND id=101 code=0 ctl=101
+    IsDialogMessage -> 1
+    queue KEYUP RETURN to=101
+    ctl 101 KEYUP RETURN
+    ctl 101 after state=0008 style=5001000f
+    IsDialogMessage -> 1
+  state tab_to_cmdlink focus=101 100:st=0000,ty=0 101:st=0008,ty=f 102:st=0000,ty=0 103:st=0000,ty=3
+[dlgenter]
+ step dlg_setfocus_cmdlink
+  state before focus=101 100:st=0000,ty=0 101:st=0008,ty=e 1:st=0000,ty=1
+    queue KEYDOWN RETURN to=101
+    ctl 101 GETDLGCODE msg=0100 vk=RETURN -> 2020
+    ctl 101 GETDLGCODE null -> 2020
+    dlg COMMAND id=1 code=0 ctl=1
+    IsDialogMessage -> 1
+    queue KEYUP RETURN to=101
+    ctl 101 KEYUP RETURN
+    ctl 101 after state=0008 style=5001000e
+    IsDialogMessage -> 1
+  state after focus=101 100:st=0000,ty=0 101:st=0008,ty=e 1:st=0000,ty=1
+  defid=534b0001
+ step dlg_tab_to_cmdlink
+  state before focus=101 100:st=0000,ty=0 101:st=0008,ty=f 1:st=0000,ty=0
+    queue KEYDOWN RETURN to=101
+    ctl 101 GETDLGCODE msg=0100 vk=RETURN -> 2010
+    ctl 101 GETDLGCODE null -> 2010
+    dlg COMMAND id=101 code=0 ctl=101
+    IsDialogMessage -> 1
+    queue KEYUP RETURN to=101
+    ctl 101 KEYUP RETURN
+    ctl 101 after state=0008 style=5001000f
+    IsDialogMessage -> 1
+  state after focus=101 100:st=0000,ty=0 101:st=0008,ty=f 1:st=0000,ty=0
+  defid=534b0001
+[dlgedit]
+ step enter_in_edit focus=2100 defid=534b0001
+    queue KEYDOWN RETURN to=2100
+    edit GETDLGCODE msg=0100 w=0d -> 008d
+    edit got 0100 0d
+    IsDialogMessage -> 1
+    queue CHAR RETURN to=2100
+    edit GETDLGCODE msg=0102 w=0d -> 008d
+    edit got 0102 0d
+    IsDialogMessage -> 1
+    queue KEYUP RETURN to=2100
+    IsDialogMessage -> 1
+  after focus=2100
+ step alt_y_in_edit focus=2100 defid=534b0001
+    queue SYSCHAR y to=2100
+    edit GETDLGCODE msg=0106 w=79 -> 008d
+    ctl 6 GETDLGCODE null -> 2010
+    ctl 6 GETDLGCODE null -> 2010
+    ctl 6 BM_SETSTATE w=1
+    ctl 6 BM_SETSTATE w=0
+    dlg COMMAND id=6 code=0 ctl=6
+    IsDialogMessage -> 1
+  after focus=2100
+ step alt_n_in_edit focus=2100 defid=534b0001
+    queue SYSCHAR n to=2100
+    edit GETDLGCODE msg=0106 w=6e -> 008d
+    ctl 6 GETDLGCODE null -> 2010
+    ctl 7 GETDLGCODE null -> 2020
+    ctl 7 GETDLGCODE null -> 2020
+    ctl 7 BM_SETSTATE w=1
+    ctl 7 BM_SETSTATE w=0
+    dlg COMMAND id=7 code=0 ctl=7
+    IsDialogMessage -> 1
+  after focus=2100
+ step char_y_in_edit focus=2100 defid=534b0001
+    queue CHAR y to=2100
+    edit GETDLGCODE msg=0102 w=79 -> 008d
+    edit got 0102 79
+    IsDialogMessage -> 1
+  after focus=2100
+[keys]
+ step push_space
+    queue KEYDOWN SPACE to=200
+    ctl 200 KEYDOWN SPACE
+    ctl 200 BM_SETSTATE w=1
+    ctl 200 after state=002c style=50010000
+    queue CHAR SPACE to=200
+    ctl 200 CHAR SPACE
+    ctl 200 after state=002c style=50010000
+    mid state=002c
+    queue KEYUP SPACE to=200
+    ctl 200 KEYUP SPACE
+    ctl 200 BM_SETSTATE w=0
+    frame COMMAND id=200 code=0 ctl=200
+    ctl 200 after state=0008 style=50010000
+  state push_space st=0008
+ step cmdlink_space
+    queue KEYDOWN SPACE to=200
+    ctl 200 KEYDOWN SPACE
+    ctl 200 BM_SETSTATE w=1
+    ctl 200 after state=002c style=5001000e
+    queue CHAR SPACE to=200
+    ctl 200 CHAR SPACE
+    ctl 200 after state=002c style=5001000e
+    mid state=002c
+    queue KEYUP SPACE to=200
+    ctl 200 KEYUP SPACE
+    ctl 200 BM_SETSTATE w=0
+    frame COMMAND id=200 code=0 ctl=200
+    ctl 200 after state=0008 style=5001000e
+  state cmdlink_space st=0008
+ step defcmdlink_space
+    queue KEYDOWN SPACE to=200
+    ctl 200 KEYDOWN SPACE
+    ctl 200 BM_SETSTATE w=1
+    ctl 200 after state=002c style=5001000f
+    queue CHAR SPACE to=200
+    ctl 200 CHAR SPACE
+    ctl 200 after state=002c style=5001000f
+    mid state=002c
+    queue KEYUP SPACE to=200
+    ctl 200 KEYUP SPACE
+    ctl 200 BM_SETSTATE w=0
+    frame COMMAND id=200 code=0 ctl=200
+    ctl 200 after state=0008 style=5001000f
+  state defcmdlink_space st=0008
+ step check_space
+    queue KEYDOWN SPACE to=200
+    ctl 200 KEYDOWN SPACE
+    ctl 200 BM_SETSTATE w=1
+    ctl 200 after state=002c style=50010003
+    queue CHAR SPACE to=200
+    ctl 200 CHAR SPACE
+    ctl 200 after state=002c style=50010003
+    mid state=002c
+    queue KEYUP SPACE to=200
+    ctl 200 KEYUP SPACE
+    ctl 200 BM_SETSTATE w=0
+    frame COMMAND id=200 code=0 ctl=200
+    ctl 200 after state=0009 style=50010003
+  state check_space st=0009
+ step push_return
+    queue KEYDOWN RETURN to=200
+    ctl 200 KEYDOWN RETURN
+    ctl 200 after state=0008 style=50010000
+    queue CHAR RETURN to=200
+    ctl 200 CHAR RETURN
+    ctl 200 after state=0008 style=50010000
+    mid state=0008
+    queue KEYUP RETURN to=200
+    ctl 200 KEYUP RETURN
+    ctl 200 after state=0008 style=50010000
+  state push_return st=0008
+ step cmdlink_return
+    queue KEYDOWN RETURN to=200
+    ctl 200 KEYDOWN RETURN
+    ctl 200 after state=0008 style=5001000e
+    queue CHAR RETURN to=200
+    ctl 200 CHAR RETURN
+    ctl 200 after state=0008 style=5001000e
+    mid state=0008
+    queue KEYUP RETURN to=200
+    ctl 200 KEYUP RETURN
+    ctl 200 after state=0008 style=5001000e
+  state cmdlink_return st=0008
+ step defpush_return
+    queue KEYDOWN RETURN to=200
+    ctl 200 KEYDOWN RETURN
+    ctl 200 after state=0008 style=50010001
+    queue CHAR RETURN to=200
+    ctl 200 CHAR RETURN
+    ctl 200 after state=0008 style=50010001
+    mid state=0008
+    queue KEYUP RETURN to=200
+    ctl 200 KEYUP RETURN
+    ctl 200 after state=0008 style=50010001
+  state defpush_return st=0008
+[draw]
+draw cl_plain 400x41 ctlcolor=BTN state=0000
+draw cl_note1 400x58 ctlcolor=BTN state=0000
+draw cl_note3 460x92 ctlcolor=BTN state=0000
+draw cl_hot 400x58 ctlcolor=BTN state=0000
+draw cl_pushed 400x58 ctlcolor=BTN state=0004
+draw cl_focus 400x58 ctlcolor=BTN state=0008
+draw cl_disabled 400x58 ctlcolor=BTN state=0000
+draw cl_default 400x58 ctlcolor=BTN state=0000
+draw cl_shield 400x58 ctlcolor=BTN state=0000
+draw cl_short 400x30 ctlcolor=BTN state=0000
+draw cl_narrow 150x80 ctlcolor=BTN state=0000
+draw cl_amp 400x58 ctlcolor=BTN state=0000
+draw cl_newline 400x58 ctlcolor=BTN state=0000
+draw cl_font 400x58 ctlcolor=BTN state=0000
+draw cl_seg9 400x58 ctlcolor=BTN state=0000
+draw cb_off 120x17 ctlcolor=STATIC state=0000
+draw cb_on 120x17 ctlcolor=STATIC state=0001
+draw cb_on_focus 120x17 ctlcolor=STATIC state=0009
+draw cb_off_hot 120x17 ctlcolor=STATIC state=0000
+draw cb_on_pushed 120x17 ctlcolor=STATIC state=0005
+draw cb_off_disabled 120x17 ctlcolor=STATIC state=0000
+draw cb_on_disabled 120x17 ctlcolor=STATIC state=0001
+draw rb_off 120x17 ctlcolor=STATIC state=0000
+draw rb_on 120x17 ctlcolor=STATIC state=0001
+static st_regular ink_x=1..89 dark=116
+static st_bold ink_x=2..106 dark=310

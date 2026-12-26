@@ -2,25 +2,30 @@
 /// @brief Tests for rpcrt4.dll UUID APIs (32-bit stdcall).
 ///
 /// These exports previously resolved to the generic missing-export stub, which
-/// returns 0xFFFFFFFF — a *non-zero* RPC_STATUS, i.e. an error — without
+/// returns 0xFFFFFFFF -- a *non-zero* RPC_STATUS, i.e. an error -- without
 /// writing any out-parameter, and pops 0 stdcall bytes. Battle.net-Setup.exe
 /// builds its session hash from UuidCreate + UuidToStringA and its bootstrapper
 /// thread died silently when both "failed".
 
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
+#include <vitreo/com_iids.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/com/rpcrt4/rpcrt4.hpp>
+#include <winapi/system/ntdll/nt_timeout.hpp>
+#include <winapi/system/ntdll/nt_uuid_allocator.hpp>
 #include <winapi/kernel32/memory/global_local.hpp>
-#include <winapi/kernel32/memory/memory.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/module/module.hpp>
+#include <winapi/system/ntdll/vm/memory.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/system/ntdll/loader/module.hpp>
 #include <winapi/com/ole32/task_memory.hpp>
 #include <capsule/registry/registry.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
 
+#include <array>
 #include <set>
+#include <vector>
 #include <string>
 
 using namespace vitreo;
@@ -92,7 +97,7 @@ protected:
 };
 
 // -----------------------------------------------------------------------------
-// Arity — the stub's stdcall_bytes=0 silently leaked the caller's arguments.
+// Arity -- the stub's stdcall_bytes=0 silently leaked the caller's arguments.
 // -----------------------------------------------------------------------------
 
 TEST_F(Rpcrt4Test, ExportsDeclareCorrectStdcallArity) {
@@ -280,7 +285,7 @@ TEST_F(Rpcrt4Test, UuidToStringWEmitsWideCharacters) {
 }
 
 // -----------------------------------------------------------------------------
-// UuidFromStringA — inverse of UuidToStringA (ISSetup GetProcAddress probe)
+// UuidFromStringA -- inverse of UuidToStringA (ISSetup GetProcAddress probe)
 // -----------------------------------------------------------------------------
 
 TEST_F(Rpcrt4Test, UuidFromStringAParsesCanonicalAndBraced) {
@@ -362,7 +367,7 @@ TEST_F(Rpcrt4Test, UuidToFromStringRoundTrip) {
 }
 
 // -----------------------------------------------------------------------------
-// RpcStringFree — must NULL the caller's pointer (the guest re-checks it)
+// RpcStringFree -- must NULL the caller's pointer (the guest re-checks it)
 // -----------------------------------------------------------------------------
 
 TEST_F(Rpcrt4Test, RpcStringFreeANullsCallersPointer) {
@@ -394,7 +399,7 @@ TEST_F(Rpcrt4Test, RpcStringFreeARejectsNullHandle) {
 }
 
 // -----------------------------------------------------------------------------
-// Round trip — the sequence Battle.net-Setup.exe actually performs.
+// Round trip -- the sequence Battle.net-Setup.exe actually performs.
 // -----------------------------------------------------------------------------
 
 TEST_F(Rpcrt4Test, CreateFormatFreeRoundTrip) {
@@ -427,7 +432,7 @@ TEST_F(Rpcrt4Test, CreateFormatFreeRoundTrip) {
 }
 
 // -----------------------------------------------------------------------------
-// NdrDllGetClassObject — IPSFactoryBuffer from the guest CStdPSFactoryBuffer
+// NdrDllGetClassObject -- IPSFactoryBuffer from the guest CStdPSFactoryBuffer
 // -----------------------------------------------------------------------------
 
 TEST_F(Rpcrt4Test, NdrDllGetClassObjectReturnsIPSFactoryBuffer) {
@@ -493,9 +498,7 @@ TEST_F(Rpcrt4Test, NdrDllGetClassObjectClsidMismatchFails) {
     other[0] = 0x99;
     ASSERT_TRUE(memory.write_bytes(kClsid, clsid.data(), 16).is_ok());
     ASSERT_TRUE(memory.write_bytes(kOther, other.data(), 16).is_ok());
-    const std::array<u8, 16> iid_unk = {
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46};
+    const std::array<u8, 16> iid_unk = guid_to_le_bytes(kIID_IUnknown);
     ASSERT_TRUE(memory.write_bytes(kIid, iid_unk.data(), 16).is_ok());
     ASSERT_TRUE(memory.write_u32(kPpv, 0xDEAD).is_ok());
 
@@ -508,4 +511,115 @@ TEST_F(Rpcrt4Test, NdrDllGetClassObjectClsidMismatchFails) {
     call("NdrDllGetClassObject");
     EXPECT_EQ(ret(), 0x80040111u); // CLASS_E_CLASSNOTAVAILABLE
     EXPECT_EQ(memory.read_u32(kPpv).value_or(1), 0u);
+}
+
+// -----------------------------------------------------------------------------
+// UuidCreateSequential / NtAllocateUuids. Every expectation is
+// tests/oracle_data/rpc_uuid_sequential_probe.expected (x64 and x86) or
+// nt_allocate_uuids_probe.expected. Vitreo returned a random version-4 UUID
+// with RPC_S_UUID_LOCAL_ONLY, where Windows returns RPC_S_OK and a
+// time-based version-1 UUID on the machine's random node.
+// -----------------------------------------------------------------------------
+
+namespace {
+
+struct SeqUuid {
+    u64 time;      ///< 60-bit UUID timestamp (1582 epoch)
+    u32 version;
+    u32 variant;   ///< top two bits of Data4[0]
+    u32 clock_seq;
+    std::array<u8, 6> node;
+};
+
+SeqUuid decode_seq_uuid(GuestMemory& memory, GuestAddr at) {
+    SeqUuid u{};
+    const u32 d1 = memory.read_u32(at).value_or(0);
+    const u16 d2 = static_cast<u16>(memory.read_u16(at + 4).value_or(0));
+    const u16 d3 = static_cast<u16>(memory.read_u16(at + 6).value_or(0));
+    const u8 c0 = memory.read_u8(at + 8).value_or(0);
+    const u8 c1 = memory.read_u8(at + 9).value_or(0);
+    u.time = (static_cast<u64>(d3 & 0x0FFF) << 48) | (static_cast<u64>(d2) << 32) | d1;
+    u.version = d3 >> 12;
+    u.variant = c0 >> 6;
+    u.clock_seq = (static_cast<u32>(c0 & 0x3F) << 8) | c1;
+    for (u32 i = 0; i < 6; ++i) u.node[i] = memory.read_u8(at + 10 + i).value_or(0);
+    return u;
+}
+
+u64 now_uuid_time() {
+    constexpr u64 kGregorianToFiletime = 0x146BF33E42C000ULL;
+    return static_cast<u64>(vitreo::winapi::nt_timeout::system_time_100ns()) +
+           kGregorianToFiletime;
+}
+
+}  // namespace
+
+TEST_F(Rpcrt4Test, UuidCreateSequentialIsAVersionOneUuidOnTheMachineNode) {
+    constexpr GuestAddr kOut = DATA_BASE + 0x100;
+    const u64 before = now_uuid_time();
+    std::vector<SeqUuid> got;
+    for (u32 i = 0; i < 8; ++i) {
+        push_arg(0, static_cast<u32>(kOut + i * 16));
+        call("UuidCreateSequential");
+        EXPECT_EQ(ret(), 0u) << "status0=0";
+        got.push_back(decode_seq_uuid(memory, kOut + i * 16));
+    }
+    const u64 after = now_uuid_time();
+
+    EXPECT_EQ(got[0].version, 1u);
+    EXPECT_EQ(got[0].variant, 2u);
+    // time_in_window=1: the block starts one second behind the system time.
+    EXPECT_GE(got[0].time + 20'000'000ULL, before);
+    EXPECT_LE(got[0].time, after);
+    EXPECT_EQ(got[0].node[0] & 1u, 1u) << "node_multicast_bit=1";
+    for (u32 i = 1; i < 8; ++i) {
+        EXPECT_GT(got[i].time, got[i - 1].time) << "time_strictly_increasing=1";
+        EXPECT_EQ(got[i].time, got[i - 1].time + 1) << "time_step_all_one=1";
+        EXPECT_EQ(got[i].clock_seq, got[0].clock_seq) << "clock_seq_same=1";
+        EXPECT_EQ(got[i].node, got[0].node) << "node_same=1";
+        EXPECT_EQ(got[i].version, 1u);
+    }
+}
+
+TEST_F(Rpcrt4Test, UuidCreateSequentialStaysIncreasingAcrossAllocationBlocks) {
+    constexpr GuestAddr kOut = DATA_BASE + 0x100;
+    push_arg(0, static_cast<u32>(kOut));
+    call("UuidCreateSequential");
+    u64 previous = decode_seq_uuid(memory, kOut).time;
+    const auto node = decode_seq_uuid(memory, kOut).node;
+    for (u32 i = 0; i < ntdll::kUuidAllocationRange + 2; ++i) {
+        call("UuidCreateSequential");
+        ASSERT_EQ(ret(), 0u);
+        const SeqUuid u = decode_seq_uuid(memory, kOut);
+        ASSERT_GT(u.time, previous) << "call " << i;
+        ASSERT_EQ(u.node, node);
+        previous = u.time;
+    }
+}
+
+TEST_F(Rpcrt4Test, UuidCreateSequentialNullIsAnAccessViolation) {
+    push_arg(0, 0);
+    call("UuidCreateSequential");
+    // null_arg faulted code=c0000005
+    EXPECT_TRUE(cpu.pending_raise.active);
+    EXPECT_EQ(cpu.pending_raise.code, 0xC0000005u);
+}
+
+TEST(NtAllocateUuids, BlocksAreTenThousandTicksOneSecondBehindAndNeverOverlap) {
+    const i64 before = vitreo::winapi::nt_timeout::system_time_100ns();
+    const auto a = ntdll::allocate_uuids();
+    const auto b = ntdll::allocate_uuids();
+    const i64 after = vitreo::winapi::nt_timeout::system_time_100ns();
+    // range=10000, time_minus_now = -1 s. A block never overlaps the one
+    // before it, so after earlier allocations in this process it may start
+    // later than now - 1 s, but never before it and never in the future.
+    EXPECT_EQ(a.range, 10000u);
+    EXPECT_GE(static_cast<i64>(a.time) + 10'000'000, before);
+    EXPECT_LE(static_cast<i64>(a.time), after);
+    EXPECT_GE(b.time, a.time + a.range);
+    // Same sequence and seed for every caller; the seed is not a MAC.
+    EXPECT_EQ(a.sequence, b.sequence);
+    EXPECT_EQ(a.seed, b.seed);
+    EXPECT_EQ(a.seed[0] & 1u, 1u);
+    EXPECT_EQ(ntdll::kRpcNtUuidLocalOnly, 0x40020056u);
 }

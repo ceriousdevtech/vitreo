@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 /// @file cert_context.cpp
-/// @brief CERT_CONTEXT materialization and CertCreateCertificateContext.
+/// @brief CERT_CONTEXT materialization and CertCreateCertificateContext, and
+/// create_remote_cert_context, the builder other managers use for a peer certificate.
 ///
 /// Contract: https://learn.microsoft.com/en-us/windows/win32/api/wincrypt/nf-wincrypt-certcreatecertificatecontext
 /// and CERT_INFO (wincrypt.h). Measured Windows behaviour is in
@@ -20,12 +21,12 @@
 #include "winapi/system/crypt32/guest_block.hpp"
 #include "x509_parse.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
 
 #include <algorithm>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline crypt32 {
 
 namespace {
 
@@ -212,4 +213,39 @@ std::shared_ptr<Crypt32Manager::CertProperties> Crypt32Manager::element_properti
     return slot;
 }
 
-} // namespace vitreo::winapi
+GuestAddr Crypt32Manager::create_remote_cert_context(
+    Marshaler& m, std::span<const std::vector<u8>> peer_chain_der) {
+    if (peer_chain_der.empty() || peer_chain_der.front().empty()) return 0;
+
+    // Microsoft Learn (QueryContextAttributes, Schannel): the returned
+    // CERT_CONTEXT hCertStore contains the intermediate certificates, if any.
+    const u32 store_handle = cert_open_store();
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto store = m_store_certs.find(store_handle);
+        if (store == m_store_certs.end()) return 0;
+        store->second.assign(peer_chain_der.begin() + 1,
+                             peer_chain_der.end());
+    }
+
+    const GuestAddr context = create_cert_context_from_der(
+        m, peer_chain_der.front(), store_handle);
+    if (context == 0) {
+        (void)cert_close_store(store_handle, 0);
+        return 0;
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        auto entry = m_cert_contexts.find(context);
+        if (entry == m_cert_contexts.end()) {
+            m_store_certs.erase(store_handle);
+            return 0;
+        }
+        entry->second.owns_store_handle = true;
+        entry->second.originating_store_certificates.assign(
+            peer_chain_der.begin() + 1, peer_chain_der.end());
+    }
+    return context;
+}
+
+} // namespace vitreo::winapi::crypt32

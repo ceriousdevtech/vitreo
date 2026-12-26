@@ -1,10 +1,10 @@
 #pragma once
 /// @file gl_drawable.hpp
-/// @brief The GL default framebuffer of a window (Design 3): back and front
-///        BGRA8 textures, a depth/stencil texture when the pixel format has
-///        one, the open render pass GL draws are batched into (Design 1),
-///        glClear (Design 2, spec 4.2.3), the swap and presentation through a
-///        BackendSwapChain on the window's view.
+/// @brief The GL default framebuffer of a window: back and front BGRA8
+///        textures, a depth/stencil texture when the pixel format has one,
+///        the open render pass GL draws are batched into, glClear
+///        (spec 4.2.3), the swap and presentation through a BackendSwapChain
+///        on the window's view.
 ///
 /// One drawable per HWND (the pixel format is the window's, set once), shared
 /// by every context made current on a DC of that window. wglMakeCurrent
@@ -32,8 +32,8 @@
 ///   one is on other targets. pass_layout() is what a pipeline drawing into it
 ///   must match. record_draw() submits into it and counts a pending draw.
 /// - A pass ends (end_pass()) at SwapBuffers, glFlush, glFinish, a readback,
-///   a draw-buffer change, a resize, and when a context is released. Tasks 10
-///   and 11 must end it before uploading into or reading a texture the pass
+///   a draw-buffer change, a resize, and when a context is released. It
+///   must also end before uploading into or reading a texture the pass
 ///   uses (glCopyTex*, glReadPixels, glCopyPixels).
 /// - Readback: read_color / read_depth / read_stencil end the pass and copy
 ///   the whole buffer, top row first.
@@ -79,7 +79,7 @@ class GraphicsBackendDevice;
 struct BackendDrawCall;
 }  // namespace vitreo::graphics
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 /// Which colour buffers a glDrawBuffer / glReadBuffer token names (spec 4.2.1,
 /// Table 4.4). nullopt for a token that is not a buffer name.
@@ -93,14 +93,14 @@ struct GlBufferSet {
 /// native view (as D3D9 does) and calls create_swap_chain; tests inject a
 /// fake. Null: the window is not presentable (rendering still works).
 using GlSwapChainFactory =
-    std::function<std::unique_ptr<graphics::BackendSwapChain>(u64 hwnd, u32 width, u32 height)>;
+    std::function<std::unique_ptr<::vitreo::graphics::BackendSwapChain>(u64 hwnd, u32 width, u32 height)>;
 
 /// Draws a context has batched for this drawable but not yet recorded into
-/// its pass (gl_backend_draw.hpp, Design 1). The drawable records them before
-/// anything that must come after them: ending the pass (swap, flush, finish,
-/// readback, resize, draw-buffer change, release, window destruction) and a
-/// glClear. flush_into() runs under the drawable's lock; the batch was
-/// already detached, so recording into the pass from it cannot recurse.
+/// its pass (gl_backend_draw.hpp). The drawable records them before anything
+/// that must come after them: ending the pass (swap, flush, finish, readback,
+/// resize, draw-buffer change, release, window destruction) and a glClear.
+/// flush_into() runs under the drawable's lock; the batch was already
+/// detached, so recording into the pass from it cannot recurse.
 class GlPendingBatch {
 public:
     virtual void flush_into(GlDrawable& drawable) = 0;
@@ -112,8 +112,8 @@ protected:
 /// What a pipeline drawing into the open pass must match.
 struct GlPassLayout {
     u32 color_count{0};                     ///< attachments 0..color_count-1, all color_format
-    graphics::PixelFormat color_format{graphics::PixelFormat::BGRA8Unorm};
-    graphics::PixelFormat depth_format{graphics::PixelFormat::Unknown};   ///< Unknown: none
+    ::vitreo::graphics::PixelFormat color_format{::vitreo::graphics::PixelFormat::BGRA8Unorm};
+    ::vitreo::graphics::PixelFormat depth_format{::vitreo::graphics::PixelFormat::Unknown};   ///< Unknown: none
     bool has_stencil{false};
     u32 width{0};
     u32 height{0};
@@ -139,7 +139,7 @@ class GlDrawable {
 public:
     /// A drawable of @p format for @p hwnd, allocated at width x height
     /// (0 x 0 allocates nothing until ensure_size gives a size).
-    GlDrawable(graphics::GraphicsBackendDevice& device, const GlPixelFormat& format, i32 format_index,
+    GlDrawable(::vitreo::graphics::GraphicsBackendDevice& device, const GlPixelFormat& format, i32 format_index,
                u64 hwnd, u32 width, u32 height, GlSwapChainFactory factory);
     ~GlDrawable();
     GlDrawable(const GlDrawable&) = delete;
@@ -181,10 +181,10 @@ public:
     // ---- Targets ----
     /// The one colour buffer a glReadBuffer mode names (GL_FRONT, GL_LEFT,
     /// GL_FRONT_LEFT: front; GL_BACK, GL_BACK_LEFT: back), or null.
-    [[nodiscard]] graphics::BackendTexture2D* target(u32 buffer);
+    [[nodiscard]] ::vitreo::graphics::BackendTexture2D* target(u32 buffer);
     /// The colour buffers a glDrawBuffer mode names (0, 1 or 2 entries).
-    [[nodiscard]] u32 draw_targets(u32 draw_buffer, std::array<graphics::BackendTexture2D*, 2>& out);
-    [[nodiscard]] graphics::BackendTexture2D* depth_stencil();
+    [[nodiscard]] u32 draw_targets(u32 draw_buffer, std::array<::vitreo::graphics::BackendTexture2D*, 2>& out);
+    [[nodiscard]] ::vitreo::graphics::BackendTexture2D* depth_stencil();
     /// Colour channels that exist (bit 0 red .. bit 3 alpha): 0x7 for a format
     /// without alpha, whose alpha stays 1 (spec 4.3.2 reads it as 1).
     [[nodiscard]] u32 color_channels() const noexcept { return m_format.alpha_bits != 0 ? 0xFu : 0x7u; }
@@ -193,9 +193,9 @@ public:
     [[nodiscard]] GlPassLayout pass_layout(u32 draw_buffer);
     /// The pass on draw_targets(draw_buffer) and the depth/stencil buffer,
     /// opened when needed. Null when there is nothing to draw into.
-    [[nodiscard]] graphics::BackendRenderPass* open_pass(u32 draw_buffer);
+    [[nodiscard]] ::vitreo::graphics::BackendRenderPass* open_pass(u32 draw_buffer);
     /// Records @p call into the pass open_pass(draw_buffer) gives; counts it.
-    [[nodiscard]] bool record_draw(u32 draw_buffer, const graphics::BackendDrawCall& call);
+    [[nodiscard]] bool record_draw(u32 draw_buffer, const ::vitreo::graphics::BackendDrawCall& call);
     [[nodiscard]] bool pass_open() const;
     [[nodiscard]] u32 pending_draws() const;
     /// Passes open_pass has opened (diagnostics and tests).
@@ -204,7 +204,7 @@ public:
     /// first).
     void end_pass();
 
-    // ---- Pending batch (Design 1) ----
+    // ---- Pending batch ----
     /// The lock that serialises the drawable and the batch pending on it: a
     /// context appends to its batch while holding it, so a flush from another
     /// thread (a clear by another context, the window's destruction) never
@@ -267,14 +267,14 @@ private:
     void allocate_locked(u32 width, u32 height);
     void end_pass_locked();
     void flush_pending_batch_locked();
-    graphics::BackendTexture2D* target_locked(u32 buffer);
-    u32 draw_targets_locked(u32 draw_buffer, std::array<graphics::BackendTexture2D*, 2>& out);
-    graphics::BackendRenderPass* open_pass_locked(u32 draw_buffer);
+    ::vitreo::graphics::BackendTexture2D* target_locked(u32 buffer);
+    u32 draw_targets_locked(u32 draw_buffer, std::array<::vitreo::graphics::BackendTexture2D*, 2>& out);
+    ::vitreo::graphics::BackendRenderPass* open_pass_locked(u32 draw_buffer);
     /// What a present shows: the front buffer after the exchange (or the
     /// single buffer), with the size it was drawn at. GL_WIN_swap_hint
     /// rectangles were already copied into it under mutex().
     struct PresentRequest {
-        std::shared_ptr<graphics::BackendTexture2D> source;
+        std::shared_ptr<::vitreo::graphics::BackendTexture2D> source;
         u32 width{0};
         u32 height{0};
     };
@@ -287,9 +287,9 @@ private:
     void run_presents();
     void present_one(const PresentRequest& request);
     bool draw_clear_quad_locked(const GlClearParams& p, bool color, bool depth, bool stencil);
-    graphics::BackendPipeline* clear_pipeline_locked(u32 color_count, u32 write_mask);
+    ::vitreo::graphics::BackendPipeline* clear_pipeline_locked(u32 color_count, u32 write_mask);
 
-    graphics::GraphicsBackendDevice& m_device;
+    ::vitreo::graphics::GraphicsBackendDevice& m_device;
     const GlPixelFormat m_format;
     const i32 m_format_index;
     const u64 m_hwnd;
@@ -300,11 +300,11 @@ private:
     u32 m_height{0};
     /// Shared, so a present outside the lock keeps its source alive across a
     /// resize or a swap on another thread.
-    std::shared_ptr<graphics::BackendTexture2D> m_back;       ///< null for single-buffered
-    std::shared_ptr<graphics::BackendTexture2D> m_front;
-    std::unique_ptr<graphics::BackendTexture2D> m_depth_stencil;
+    std::shared_ptr<::vitreo::graphics::BackendTexture2D> m_back;       ///< null for single-buffered
+    std::shared_ptr<::vitreo::graphics::BackendTexture2D> m_front;
+    std::unique_ptr<::vitreo::graphics::BackendTexture2D> m_depth_stencil;
     /// Shared, so window_destroyed() can take it out while a present uses it.
-    std::shared_ptr<graphics::BackendSwapChain> m_swap_chain;
+    std::shared_ptr<::vitreo::graphics::BackendSwapChain> m_swap_chain;
     bool m_swap_chain_tried{false};
     bool m_window_destroyed{false};
     /// Serialises the swap-chain calls made outside mutex(); only ever
@@ -314,15 +314,15 @@ private:
     std::optional<PresentRequest> m_pending_present;
     /// The texture being presented now (outside mutex()); swap() never makes
     /// it the back buffer.
-    std::shared_ptr<graphics::BackendTexture2D> m_presenting_source;
+    std::shared_ptr<::vitreo::graphics::BackendTexture2D> m_presenting_source;
 
-    std::unique_ptr<graphics::BackendRenderPass> m_pass;
-    std::array<graphics::BackendTexture2D*, 2> m_pass_targets{};
+    std::unique_ptr<::vitreo::graphics::BackendRenderPass> m_pass;
+    std::array<::vitreo::graphics::BackendTexture2D*, 2> m_pass_targets{};
     u32 m_pass_target_count{0};
     u32 m_pending_draws{0};
     u32 m_passes_opened{0};
 
-    std::unordered_map<u32, std::unique_ptr<graphics::BackendPipeline>> m_clear_pipelines;
+    std::unordered_map<u32, std::unique_ptr<::vitreo::graphics::BackendPipeline>> m_clear_pipelines;
     /// Pending GL_WIN_swap_hint rectangles (GL window coordinates).
     std::vector<std::array<i32, 4>> m_swap_hints;
     GlPendingBatch* m_pending_batch{nullptr};

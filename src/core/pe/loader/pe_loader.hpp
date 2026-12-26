@@ -12,12 +12,11 @@
 
 #include <span>
 #include <functional>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
-
-namespace vitreo::winapi {
-class ThunkRegistry;
-}
+#include "winapi/fwd.hpp"
 
 namespace vitreo::pe {
 
@@ -84,6 +83,15 @@ public:
     void unload(const LoadedImage& image);
 
 private:
+    u64 resolve_import(const ImportCallback& extra_resolver,
+                       std::vector<std::string>& stubbed,
+                       std::string_view dll_name,
+                       std::string_view func_name,
+                       u16 ordinal);
+    std::optional<Error> resolve_image_imports(
+        const ParsedPe& pe, std::span<const u8> pe_data,
+        GuestAddr base_address, const ImportCallback& extra_resolver);
+
     GuestMemory& m_memory;
     winapi::ThunkRegistry& m_thunks;
 };

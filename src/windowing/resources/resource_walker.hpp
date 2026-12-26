@@ -124,6 +124,14 @@ struct DecodedCursor;
     const GuestMemory& memory, GuestAddr image_base, u32 rsrc_rva, u32 rsrc_size,
     const char16_t* name, u16 name_len);
 
+/// Enumerate the resource types of a module for EnumResourceTypes: the root
+/// directory's entries in directory order, which is what Windows reports
+/// (named types first, then numbered ones ascending;
+/// tools/oracle_probe/enum_resource_types_probe). Empty when the module has
+/// no resource directory.
+[[nodiscard]] std::vector<ResourceNameId> enumerate_resource_types(
+    const GuestMemory& memory, GuestAddr image_base, u32 rsrc_rva);
+
 /// Enumerate name/ID entries under a resource type for EnumResourceNames.
 /// Returns an empty vector when the type directory is missing.
 [[nodiscard]] std::vector<ResourceNameId> enumerate_resource_names(
@@ -200,7 +208,7 @@ struct DecodedCursor {
 
 /// One animated cursor: the displayed sequence, already expanded.
 ///
-/// `frames` is in STEP order, not storage order — an ANI may show a stored
+/// `frames` is in STEP order, not storage order -- an ANI may show a stored
 /// frame more than once via its `seq ` chunk, and callers should not have to
 /// know that. `delays_ms` is parallel to it.
 struct DecodedAnimatedCursor {

@@ -30,12 +30,14 @@
 /// The export inventory this produces is verified byte-for-byte by
 /// tools/architecture/check_export_inventory.sh.
 
+#include <string>
 #include "winapi/msvcrt/io/crt_stdio.hpp"
 #include "winapi/msvcrt/io/crt_stdio_registration_internal.hpp"
+#include "winapi/msvcrt/runtime/crt_data.hpp"
 
 #include <memory>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 using namespace crt_stdio_internal;
 
@@ -46,7 +48,8 @@ using namespace crt_stdio_internal;
 DllExports create_crt_stdio_thunks(CrtStdioManager& mgr, capsule::Vfs& vfs,
                                   CrtMemoryManager& memory_manager,
                                    CrtDataBlock& crt_data,
-                                   crt_stdio_buffer::Layout file_layout) {
+                                   crt_stdio_buffer::Layout file_layout,
+                                   CrtInheritanceBlock* inheritance) {
     DllExports exports;
     // Each CRT DLL's exports retain their own stream/descriptor arena. API
     // set aliases share the UCRT exports rather than creating another arena.
@@ -66,6 +69,20 @@ DllExports create_crt_stdio_thunks(CrtStdioManager& mgr, capsule::Vfs& vfs,
     add_crt_stdio_close_exports(exports, ctx);
     add_crt_stdio_transfer_exports(exports, ctx);
     add_crt_stdio_position_exports(exports, ctx);
+    // _fflush_nolock / _getc_nolock (Learn): fflush and getc without taking
+    // the stream lock. Vitreo's stream lock is the table's
+    // (crt_stdio_export_locking.cpp binds a *_nolock name like its base), so
+    // the bodies are the same.
+    for (const char* base : {"fflush", "getc"}) {
+        for (usize i = 0; i < exports.entries.size(); ++i) {
+            if (exports.entries[i].name != base) continue;
+            ExportEntry clone = exports.entries[i];
+            clone.name = std::string("_") + base + "_nolock";
+            clone.ordinal = 0;
+            exports.entries.push_back(std::move(clone));
+            break;
+        }
+    }
     add_crt_stdio_tmpfile_exports(exports, ctx);
 
     // =========================================================================
@@ -90,15 +107,42 @@ DllExports create_crt_stdio_thunks(CrtStdioManager& mgr, capsule::Vfs& vfs,
     add_crt_stdio_freopen_exports(exports, ctx);
     add_crt_stdio_getwc_exports(exports, ctx);
     add_crt_lowio_stat_exports(exports, ctx);
+    add_crt_lowio_pipe_exports(exports, ctx);
+    add_crt_stdio_popen_exports(exports, ctx);
     add_crt_lowio_chsize_exports(exports, ctx);
 
     // The scanf family runs its own input processor (crt_scanf.cpp); its
     // stream forms read through the guest getc/ungetc configured above.
     add_crt_scanf_exports(exports, mgr, memory_manager, crt_data);
+    add_crt_stdio_text_console_exports(exports, ctx);
 
     lock_crt_stdio_exports(exports, ctx, arena);
+    if (inheritance != nullptr) {
+        // ucrtbase.dll and msvcrt.dll count the block differently; the
+        // stream layout says which CRT this table is.
+        const bool ucrt = file_layout == crt_stdio_buffer::Layout::UcrtOpaque32;
+        *inheritance = [arena, &mgr, ucrt](bool x64, bool include_std) {
+            StdioArenaScope scope(*arena);
+            StdioStateLock lock;
+            stdio_adopt_inherited(mgr, x64);
+            return stdio_inheritance_block(mgr, x64, ucrt, include_std);
+        };
+    }
+    // The first legacy (msvcrt.dll) table owns the __pioinfo mirror; process
+    // start-up refreshes it once the data block exists.
+    if (file_layout == crt_stdio_buffer::Layout::LegacyIobuf32 &&
+        crt_data.ioinfo_owner() == nullptr) {
+        crt_data.set_ioinfo_owner(arena.get(), [arena, &mgr, &crt_data, &memory_manager] {
+            StdioArenaScope scope(*arena);
+            StdioStateLock lock;
+            // Process start-up: the CRT's lowio initialization takes the
+            // creator's descriptors over before the table is first read.
+            stdio_adopt_inherited(mgr, crt_data.guest_64bit());
+            stdio_sync_ioinfo(mgr, crt_data, memory_manager);
+        });
+    }
 
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

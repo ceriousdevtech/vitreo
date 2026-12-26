@@ -20,7 +20,7 @@
 /// Write access is not implemented: AVIFileOpen with OF_WRITE, OF_READWRITE
 /// or OF_CREATE fails with AVIERR_UNSUPPORTED and an UNIMPLEMENTED line;
 /// objects opened for reading answer the write methods as Windows does for a
-/// read-only file. See .docs/contracts/avifil32.md.
+/// read-only file.
 ///
 /// Threading: one mutex guards the object tables. Guest code (foreign
 /// vtables, guest codecs through msvfw32) is never called with it held.
@@ -38,15 +38,13 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo::capsule {
 class Vfs;
 }
 
-namespace vitreo::winapi {
-
-class Marshaler;
-class Msvfw32Manager;
+namespace vitreo::winapi::inline avifil32 {
 
 class Avifil32Manager {
 public:
@@ -267,4 +265,4 @@ struct Avifil32DataExport {
 };
 [[nodiscard]] const std::vector<Avifil32DataExport>& avifil32_data_exports();
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::avifil32

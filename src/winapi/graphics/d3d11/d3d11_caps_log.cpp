@@ -11,7 +11,7 @@
 #include <array>
 #include <span>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 namespace {
 
@@ -127,4 +127,4 @@ CreateDeviceLog::~CreateDeviceLog() {
             static_cast<u32>(m_marshaler.return_value())));
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d11

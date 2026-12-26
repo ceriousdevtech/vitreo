@@ -5,8 +5,8 @@
 ///
 /// The three entry points differ only in how they report progress and how
 /// they spell the result (BOOL + last error vs HRESULT). Everything Learn
-/// leaves open — callback order, chunking, what an aborted copy leaves on
-/// disk, which dwCopyFlags bits each entry point rejects — was measured by
+/// leaves open -- callback order, chunking, what an aborted copy leaves on
+/// disk, which dwCopyFlags bits each entry point rejects -- was measured by
 /// tools/oracle_probe/s4_copyfile_probe.c on Windows 11 (x86 and x64 give
 /// identical output; s4_copyfile_probe.expected).
 ///
@@ -15,19 +15,20 @@
 ///        https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-copyfile2_message
 
 #include "winapi/kernel32/kernel32_ext.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "capsule/vfs/filesystem.hpp"
+#include "vitreo/hresult.hpp"
 
 #include <atomic>
 #include <cstdio>
 #include <span>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 namespace {
 
@@ -212,10 +213,6 @@ void write_cf2_message(Marshaler& m, GuestAddr at, bool x64, Handle hs, Handle h
     default:
         break;
     }
-}
-
-constexpr u32 hresult_from_win32(u32 e) {
-    return e == 0 ? 0u : (0x80070000u | (e & 0xFFFFu));
 }
 
 } // namespace
@@ -625,4 +622,35 @@ void Kernel32ExtManager::impl_CopyFile2(Marshaler& m) {
     m.set_return(hresult_from_win32(err));
 }
 
-} // namespace vitreo::winapi
+// CopyFileA was previously unregistered entirely, which sent every ANSI caller
+// to the generic missing-export stub: that returns 0xFFFFFFFF (a non-zero, and
+// therefore TRUE-looking, BOOL) and pops zero stdcall bytes, leaking 12 bytes
+// of the caller's stack per call. Both now run the shared copy engine
+// (copy_file_engine.cpp).
+void Kernel32ExtManager::copy_file_entry(Marshaler& m, bool wide) {
+    // BOOL CopyFile(LPCTSTR lpExistingFileName, LPCTSTR lpNewFileName, BOOL bFailIfExists)
+    auto src_res = wide ? m.read_wide_string(m.arg_ptr(0))
+                        : m.read_ansi_string(m.arg_ptr(0));
+    auto dst_res = wide ? m.read_wide_string(m.arg_ptr(1))
+                        : m.read_ansi_string(m.arg_ptr(1));
+    if (src_res.is_err() || dst_res.is_err()) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0);
+        return;
+    }
+    CopyFileRequest r;
+    r.api = CopyFileApi::CopyFile;
+    r.src = src_res.value();
+    r.dst = dst_res.value();
+    r.flags = m.arg32(2) != 0 ? 0x1u /*COPY_FILE_FAIL_IF_EXISTS*/ : 0u;
+    const u32 err = run_copy_file(m, r);
+    // Success sets ERROR_SUCCESS (last_error_on_success_probe CopyFileW_new).
+    set_last_error(err);
+    m.set_return(err == 0 ? 1u : 0u);
+}
+
+void Kernel32ExtManager::impl_CopyFileA(Marshaler& m) { copy_file_entry(m, false); }
+
+void Kernel32ExtManager::impl_CopyFileW(Marshaler& m) { copy_file_entry(m, true); }
+
+} // namespace vitreo::winapi::kernel32

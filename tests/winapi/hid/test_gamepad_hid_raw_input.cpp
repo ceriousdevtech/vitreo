@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 #include "../user32/user32_ext_thunk_harness.hpp"
 #include "winapi/common/gamepad_hid_catalog.hpp"
+#include "winapi/common/device_change_hub.hpp"
 namespace {
 class RawHidHost final : public hardware::GamepadHost {
 public:
@@ -82,4 +83,40 @@ TEST_F(User32ExtThunkTest, IdleGamepadCatalogDoesNotPollNativeHostWithoutSubscri
     std::this_thread::sleep_for(std::chrono::milliseconds(32));
     EXPECT_EQ(host->queries.load(),0u);
     mgr_->set_gamepad_catalog({});
+}
+
+namespace {
+class HotPlugHidHost final : public hardware::GamepadHost {
+public:
+    std::atomic<bool> connected{false};
+    bool query_state(u32 slot,hardware::GamepadState& out) override {
+        out={};out.connected=slot==0 && connected.load();out.connection_id=1;return true;
+    }
+};
+}
+// Learn, WM_DEVICECHANGE (0x0219) / DBT_DEVNODES_CHANGED (0x0007, dbt.h): "A
+// device has been added to or removed from the system" reaches every
+// top-level window with lParam 0 and no registration, once per change.
+TEST_F(User32ExtThunkTest, ControllerHotPlugBroadcastsDevNodesChangedToTopLevelWindows) {
+    auto host=std::make_shared<HotPlugHidHost>();
+    auto catalog=std::make_shared<GamepadHidCatalog>(host);
+    auto hub=std::make_shared<DeviceChangeHub>(catalog);
+    mgr_->set_device_change_hub(hub);
+    WindowData window{};window.parent=HWND_DESKTOP;window.rect={0,0,640,480};window.client_rect=window.rect;
+    const auto hwnd=hwnd_mgr_.create(window);ASSERT_NE(hwnd,NULL_HWND);
+    MSG message{};
+    hub->rescan();
+    EXPECT_FALSE(queue_.peek(message,hwnd,0x0219,0x0219,PM::REMOVE));
+    host->connected=true;hub->rescan();
+    ASSERT_TRUE(queue_.peek(message,hwnd,0x0219,0x0219,PM::REMOVE));
+    EXPECT_EQ(message.wParam,0x0007u);EXPECT_EQ(message.lParam,0u);
+    EXPECT_FALSE(queue_.peek(message,hwnd,0x0219,0x0219,PM::REMOVE));
+    hub->rescan();
+    EXPECT_FALSE(queue_.peek(message,hwnd,0x0219,0x0219,PM::REMOVE));
+    host->connected=false;hub->rescan();
+    ASSERT_TRUE(queue_.peek(message,hwnd,0x0219,0x0219,PM::REMOVE));
+    EXPECT_EQ(message.wParam,0x0007u);EXPECT_EQ(message.lParam,0u);
+    mgr_->set_device_change_hub({});
+    host->connected=true;hub->rescan();
+    EXPECT_FALSE(queue_.peek(message,hwnd,0x0219,0x0219,PM::REMOVE));
 }

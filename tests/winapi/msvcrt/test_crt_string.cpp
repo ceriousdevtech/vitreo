@@ -13,7 +13,7 @@
 #include "winapi/msvcrt/io/crt_stdio.hpp"
 #include "winapi/msvcrt/io/crt_printf.hpp"
 #include "winapi/msvcrt/text/crt_string.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <algorithm>
 #include <array>
@@ -28,6 +28,39 @@ using namespace vitreo;
 using namespace vitreo::winapi;
 
 class CrtStringTest : public ::testing::Test {};
+
+TEST_F(CrtStringTest, IsAsciiUsesFullIntInBothAbis) {
+    GuestMemory memory;
+    capsule::Vfs vfs;
+    CrtMemoryManager allocation(memory, 0x20000000, 0x10000);
+    CrtStringManager strings;
+    const auto exports = create_crt_string_thunks(strings, allocation, vfs);
+    const auto classifier = std::find_if(exports.entries.begin(), exports.entries.end(),
+        [](const ExportEntry& entry) { return entry.name == "__isascii"; });
+    ASSERT_NE(classifier, exports.entries.end());
+    EXPECT_EQ(classifier->stdcall_bytes, 0u);
+
+    struct Case { u32 input; bool ascii; };
+    constexpr Case cases[] = {
+        {0, true}, {0x41, true}, {0x7F, true}, {0x80, false},
+        {0x100, false}, {0xFFFFFF41, false}, {0xFFFFFFFF, false},
+    };
+    for (const bool x64 : {false, true}) {
+        cpu::CpuState cpu;
+        if (x64) cpu.init_long_mode();
+        else cpu.init_protected_mode();
+        cpu.set_sp(0x20004000);
+        Marshaler marshaler(memory);
+        marshaler.attach_cpu(cpu);
+        for (const auto& [input, ascii] : cases) {
+            if (x64) cpu.gpr.rcx = 0xDEADBEEF00000000ull | input;
+            else ASSERT_TRUE(memory.write_u32(cpu.sp() + 4, input).is_ok());
+            classifier->handler(marshaler);
+            EXPECT_EQ(static_cast<u32>(cpu.gpr.rax) != 0, ascii)
+                << "x64=" << x64 << " input=" << input;
+        }
+    }
+}
 
 namespace {
 #include "../../oracle_data/crt_itoa_inputs.h"
@@ -674,7 +707,7 @@ TEST_F(CrtStringTest, UltoaWritesUnsignedDecimal) {
 }
 
 // wcstombs_s reports the byte count *including* the terminator, and refuses a
-// buffer that is too small (ERANGE) instead of truncating — unless the caller
+// buffer that is too small (ERANGE) instead of truncating -- unless the caller
 // asked for truncation with _TRUNCATE. btowc and __strncnt round out the
 // conversion set battle.net.dll imports.
 TEST_F(CrtStringTest, ConversionContractsMatchTheCrt) {

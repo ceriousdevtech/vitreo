@@ -9,19 +9,23 @@
 /// only stores and adopts translations of image code, keyed by the image's
 /// identity. This registry is its view of "image code": a range is
 /// registered when a loader has relocated and bound an image, and a page
-/// leaves it (becomes "modified") on the first executable write or
-/// protection change after that, or when the range is unmapped. Modified is
-/// sticky for the life of the mapping, so a hot-patched or self-modifying
-/// image page is never served from, or offered to, the store again.
+/// becomes "modified" on the first executable write or protection change
+/// after that, or when the range is unmapped. Modified is sticky for the life
+/// of the mapping. A clean page holds what the file and the loader put there;
+/// a modified one holds code the program unpacked or patched itself, which
+/// the store keeps apart (StoredKey::Unpacked).
 ///
-/// Registration is skipped entirely while the store is off
-/// (VITREO_TRANSLATION_STORE unset or "off"), so the hooks GuestMemory calls
-/// on writes and protection changes cost one relaxed load.
+/// Every loaded image is registered, whether or not the store is on: the
+/// decoder and the JIT's tier policy also ask it which code is a program's own
+/// and which was generated at run time, and that answer must not depend on
+/// VITREO_TRANSLATION_STORE.
 #pragma once
 
+#include "core/sync/striped_rwlock.hpp"
 #include <vitreo/types.hpp>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <shared_mutex>
 #include <span>
@@ -41,12 +45,6 @@ struct GuestImageIdentity {
 
 class GuestImageRegistry {
 public:
-    /// Whether the translation store can use the registry in this process
-    /// (VITREO_TRANSLATION_STORE set to anything but "off"/"0"). Read once.
-    [[nodiscard]] static bool enabled() noexcept;
-    /// TEST-ONLY: force enabled() on (1) or off (0); -1 = environment.
-    static void set_enabled_for_test(int value) noexcept;
-
     /// Identity of an image file: headers (the first @p size_of_headers
     /// bytes), file length and preferred base.
     [[nodiscard]] static u64 identity_from_file(std::span<const u8> file,
@@ -54,7 +52,7 @@ public:
                                                 GuestAddr preferred_base) noexcept;
 
     /// Register [base, end) as a loaded, unmodified image. A previous entry
-    /// overlapping the range is replaced. No-op unless enabled().
+    /// overlapping the range is replaced.
     void register_image(const GuestImageIdentity& image);
 
     /// Mark the pages of [addr, addr + size) modified in every image they
@@ -65,10 +63,42 @@ public:
     /// Forget every image overlapping [addr, addr + size).
     void unregister_overlapping(GuestAddr addr, usize size);
 
+    /// Process-wide listener told about every range note_modified or
+    /// unregister_overlapping is given ((0, u64 max) for "everything"), before
+    /// either returns. Set once by the JIT's shared translation images. Both
+    /// run in normal thread context (executable-write notification, release,
+    /// unmap), so the listener may take locks.
+    using ModifiedListener = void (*)(u64 lo, u64 hi) noexcept;
+    static void set_modified_listener(ModifiedListener listener) noexcept;
+
     /// The image wholly containing [addr, addr + size) when none of the
     /// range's pages is modified.
     [[nodiscard]] bool lookup_clean(GuestAddr addr, usize size,
                                     GuestImageIdentity& out) const noexcept;
+
+    /// What the pages of a range hold.
+    enum class Pages : u8 {
+        None,      ///< not wholly in one image
+        Clean,     ///< no page modified: lookup_clean
+        Modified,  ///< the first page is modified
+        Mixed,     ///< the first page is clean, a later one is not
+    };
+    /// The state of [addr, addr + size), and the image it lies in unless None.
+    /// Mixed is a state of its own because the decoder goes by the page a
+    /// block starts on.
+    [[nodiscard]] Pages pages_at(GuestAddr addr, usize size,
+                                 GuestImageIdentity& out) const noexcept;
+
+    /// Whether @p addr lies in a loaded image, its page modified or not: the
+    /// code of a program, if unpacked or patched, rather than code generated
+    /// at run time.
+    [[nodiscard]] bool contains(GuestAddr addr) const noexcept;
+
+    /// Run publish while the exact image is registered and every page selected
+    /// by the bitmap (relative to image.base) is clean. The callback must not
+    /// call back into the registry.
+    bool publish_if_clean(const GuestImageIdentity& image, std::span<const u64> pages,
+                          const std::function<void()>& publish) const;
 
     [[nodiscard]] bool empty() const noexcept {
         return m_count.load(std::memory_order_acquire) == 0;
@@ -83,11 +113,22 @@ private:
         usize words{0};
         std::atomic<bool> all_modified{false};
     };
-    mutable std::shared_mutex m_mutex;
+    /// Shared for every lookup of every thread that meets new code; exclusive
+    /// when an image is mapped or unmapped.
+    mutable StripedRwLock m_mutex;
     std::vector<std::shared_ptr<Entry>> m_images;  ///< sorted by base
     std::atomic<usize> m_count{0};
     std::atomic<GuestAddr> m_lo{~GuestAddr{0}};
     std::atomic<GuestAddr> m_hi{0};
+    /// Names the current set of images: a process-unique value replaced
+    /// whenever the set changes, so a thread can keep the image-free range it
+    /// last found (lookup_clean) without the lock.
+    std::atomic<u64> m_layout{0};
+    void mark_modified(GuestAddr addr, usize size) noexcept;
+    /// The image @p addr lies in, or null. Under the lock.
+    [[nodiscard]] const Entry* image_at_locked(GuestAddr addr) const noexcept;
+    /// This thread already found @p addr to lie between images.
+    [[nodiscard]] bool in_known_gap(GuestAddr addr) const noexcept;
     void refresh_bounds_locked() noexcept;
 };
 

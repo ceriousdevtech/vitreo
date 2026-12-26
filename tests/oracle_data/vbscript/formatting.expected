@@ -1,0 +1,47 @@
+#stdout 1896
+FormatNumber(1234567.891) -> String [1,234,567.89]
+FormatNumber(1234567.891, 0) -> String [1,234,568]
+FormatNumber(1234567.895, 2) -> String [1,234,567.90]
+FormatNumber(0.5, 0) -> String [1]
+FormatNumber(1.5, 0) -> String [2]
+FormatNumber(2.5, 0) -> String [3]
+FormatNumber(-0.25, 1) -> String [-0.3]
+FormatNumber(0.25, 2, False) -> String [.25]
+FormatNumber(0.25, 2, True) -> String [0.25]
+FormatNumber(-5, 2, , True) -> String [(5.00)]
+FormatNumber(-5, 2, , False) -> String [-5.00]
+FormatNumber(1234, 2, , , False) -> String [1234.00]
+FormatNumber(1234, 2, , , True) -> String [1,234.00]
+FormatNumber(1234, -1) -> String [1,234.00]
+FormatNumber("1234.5") -> String [1,234.50]
+FormatNumber(Null) -> error 13 Type mismatch
+FormatNumber("abc") -> error 13 Type mismatch
+FormatNumber(1E20) -> String [100,000,000,000,000,000,000.00]
+FormatNumber(1, 30) -> String [1.000000000000000000000000000000]
+FormatCurrency(1234.5) -> String [$1,234.50]
+FormatCurrency(-1234.5) -> String [($1,234.50)]
+FormatCurrency(1234.5, 0) -> String [$1,235]
+FormatCurrency(0.5, , False) -> String [$.50]
+FormatPercent(0.1234) -> String [12.34%]
+FormatPercent(0.1234, 1) -> String [12.3%]
+FormatPercent(-0.5, 0) -> String [-50%]
+FormatPercent(12) -> String [1,200.00%]
+CStr(1234567.891) -> String [1234567.891]
+CStr(0.000001) -> String [0.000001]
+CStr(1E-5) -> String [0.00001]
+CStr(123456789012345.6) -> String [123456789012346]
+CStr(1.23456789012345E+16) -> String [1.23456789012345E+16]
+CStr(-1E-300) -> String [-1E-300]
+CStr(CSng(123456.7)) -> String [123456.7]
+CStr(CSng(1234567.8)) -> String [1234568]
+CStr(CSng(12345678)) -> String [1.234568E+07]
+CStr(CSng(0.0001234)) -> String [0.0001234]
+CStr(CCur(922337203685477.5807)) -> error 6 Overflow
+CStr(CCur(-0.0001)) -> String [-0.0001]
+1.5 & "" -> String [1.5]
+100 & "" -> String [100]
+Hex(&H80000000) -> String [80000000]
+
+#stderr 0
+
+#exit 0

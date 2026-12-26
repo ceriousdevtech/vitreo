@@ -4,14 +4,10 @@
 /// @brief Layered windows, Z-order, placement, activation, and WindowFromPoint.
 ///
 /// UpdateLayeredWindow*, SetWindowRgn, SetWindowPlacement, DeferWindowPos,
-/// GetWindow/GetTopWindow, and the activation/focus helpers that keep the
-/// active HWND coherent with Cocoa's key window.
-///
-/// Closed cut from user32_ext.cpp: nothing these functions define is used
-/// elsewhere in that file, and they use nothing file-local from elsewhere —
-/// verified in both directions with tools/architecture/plan_extraction.py
-/// before moving.
+/// GetWindow/GetTopWindow, AllowSetForegroundWindow, and the activation/focus
+/// helpers that keep the active HWND coherent with Cocoa's key window.
 
+#include "winapi/user32/user32_switches.hpp"
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/user32/user32_internal.hpp"
 #include "winapi/common/display_device_identity.hpp"
@@ -19,11 +15,11 @@
 #include "winapi/user32/messages/message_loop.hpp"
 #include "winapi/user32/messages/message_send.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "windowing/model/hwnd_manager.hpp"
@@ -52,7 +48,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // ----- Window Management APIs -----
 
@@ -71,6 +67,7 @@ bool apply_update_layered_window(
     GuestAddr ppt_src,
     GuestAddr pblend,
     u32 flags,
+    const std::array<i32, 4>* dirty,
     const char* api_tag) {
     constexpr u32 ULW_ALPHA  = 0x00000002;
     constexpr u32 ULW_OPAQUE = 0x00000004;
@@ -141,11 +138,12 @@ bool apply_update_layered_window(
     // content; the system composes them onto the screen with pblend
     // (premultiplied with AC_SRC_ALPHA). Nothing of the previous update or of
     // the unpainted window survives, so transparent source pixels are holes.
-    if (std::getenv("VITREO_ULW_DIAG")) gdi_mgr->debug_report_dc_alpha(hdc_src);
+    const bool ulw_diag_on = switches::user32::ulw_diag.enabled();
+    if (ulw_diag_on) gdi_mgr->debug_report_dc_alpha(hdc_src);
     const bool opaque = (flags & ULW_OPAQUE) != 0 || (flags & ULW_ALPHA) == 0;
     const bool ok = gdi_mgr->compose_layered_window(
         hdc_win, hdc_src, src_x, src_y, width, height,
-        const_alpha, per_pixel_alpha, opaque);
+        const_alpha, per_pixel_alpha, opaque, dirty);
     if (ok) gdi_mgr->flush_window(hwnd);
     (void)gdi_mgr->release_dc(static_cast<Handle>(hwnd), hdc_win);
 
@@ -199,7 +197,8 @@ void User32ExtManager::layered_style_cleared(windowing::HWND hwnd) {
 bool User32ExtManager::update_layered_window(Marshaler& m, u32 hwnd, u32 hdc_src,
                                              GuestAddr ppt_dst, GuestAddr psize,
                                              GuestAddr ppt_src, GuestAddr pblend,
-                                             u32 flags, const char* api_tag) {
+                                             u32 flags, GuestAddr prc_dirty,
+                                             const char* api_tag) {
     // Measured (s1win_dwm_probe "-- layered"): an unknown window fails with
     // ERROR_INVALID_WINDOW_HANDLE; a window without WS_EX_LAYERED, an
     // undefined flag, or a window whose layering was set by
@@ -228,6 +227,29 @@ bool User32ExtManager::update_layered_window(Marshaler& m, u32 hwnd, u32 hdc_src
         report_layered_unimplemented(api_tag, "ULW_COLORKEY");
         set_last_error(error_codes::ERROR_NOT_SUPPORTED);
         return false;
+    }
+    // Learn UPDATELAYEREDWINDOWINFO: a non-NULL prcDirty limits the update
+    // from hdcSrc to that rectangle. One reaching outside the window's
+    // (new) size fails with ERROR_INVALID_PARAMETER: needs an oracle row.
+    std::array<i32, 4> dirty{};
+    if (prc_dirty != 0) {
+        i32 cx = win->rect.right - win->rect.left;
+        i32 cy = win->rect.bottom - win->rect.top;
+        if (psize != 0) {
+            cx = static_cast<i32>(m.read_u32(psize).value_or(static_cast<u32>(cx)));
+            cy = static_cast<i32>(m.read_u32(psize + 4).value_or(static_cast<u32>(cy)));
+        }
+        bool readable = true;
+        for (usize i = 0; i < dirty.size(); ++i) {
+            const auto v = m.read_u32(prc_dirty + static_cast<GuestAddr>(4 * i));
+            readable = readable && v.is_ok();
+            dirty[i] = static_cast<i32>(v.value_or(0));
+        }
+        if (!readable || dirty[0] < 0 || dirty[1] < 0 || dirty[2] > cx ||
+            dirty[3] > cy || dirty[2] < dirty[0] || dirty[3] < dirty[1]) {
+            set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+            return false;
+        }
     }
     {
         std::lock_guard lock(m_layered_mutex);
@@ -263,7 +285,8 @@ bool User32ExtManager::update_layered_window(Marshaler& m, u32 hwnd, u32 hdc_src
     if (hdc_src != 0) (void)m_host.set_window_per_pixel_alpha(h, true);
     return apply_update_layered_window(
         m_hwnd_mgr, m_gdi_mgr, m, hwnd, static_cast<Handle>(hdc_src), ppt_dst,
-        psize, ppt_src, pblend, flags, api_tag);
+        psize, ppt_src, pblend, flags, prc_dirty != 0 ? &dirty : nullptr,
+        api_tag);
 }
 
 void User32ExtManager::impl_UpdateLayeredWindow(Marshaler& m) {
@@ -284,7 +307,7 @@ void User32ExtManager::impl_UpdateLayeredWindow(Marshaler& m) {
     const auto flags = static_cast<u32>(m.arg32(8));
 
     const bool ok = update_layered_window(m, hwnd, hdc_src, ppt_dst, psize,
-                                          ppt_src, pblend, flags,
+                                          ppt_src, pblend, flags, 0,
                                           "UpdateLayeredWindow");
     m.set_return(ok ? 1u : 0u);
 }
@@ -294,8 +317,8 @@ void User32ExtManager::impl_UpdateLayeredWindowIndirect(Marshaler& m) {
     //     const UPDATELAYEREDWINDOWINFO *pULWInfo)
     // stdcall_bytes=8.
     //
-    // Same contract as UpdateLayeredWindow; arguments are packed in a struct.
-    // prcDirty is accepted but ignored for now (full-window update).
+    // Same contract as UpdateLayeredWindow; arguments are packed in a struct,
+    // plus prcDirty (Learn UPDATELAYEREDWINDOWINFO).
     const auto hwnd = static_cast<u32>(m.arg(0));
     const GuestAddr info = m.arg_ptr(1);
     if (hwnd == 0 || info == 0) {
@@ -312,6 +335,8 @@ void User32ExtManager::impl_UpdateLayeredWindowIndirect(Marshaler& m) {
     const GuestAddr off_ppt_src = is64 ? 40 : 20;
     const GuestAddr off_pblend = is64 ? 56 : 28;
     const GuestAddr off_flags = is64 ? 64 : 32;
+    const GuestAddr off_prc_dirty = is64 ? 72 : 36;
+    const u32 full_size = is64 ? 80u : 40u;
 
     auto cb = m.read_u32(info);
     if (cb.is_err() || cb.value() < (is64 ? 72u : 36u)) {
@@ -326,9 +351,15 @@ void User32ExtManager::impl_UpdateLayeredWindowIndirect(Marshaler& m) {
     const GuestAddr ppt_src = static_cast<GuestAddr>(m.read_ptr(info + off_ppt_src).value_or(0));
     const GuestAddr pblend = static_cast<GuestAddr>(m.read_ptr(info + off_pblend).value_or(0));
     const u32 flags = m.read_u32(info + off_flags).value_or(0);
+    // A cbSize that ends before prcDirty carries no dirty rectangle; whether
+    // Windows accepts such a size at all needs an oracle row.
+    const GuestAddr prc_dirty =
+        cb.value() >= full_size
+            ? static_cast<GuestAddr>(m.read_ptr(info + off_prc_dirty).value_or(0))
+            : 0;
 
     const bool ok = update_layered_window(m, hwnd, hdc_src, ppt_dst, psize,
-                                          ppt_src, pblend, flags,
+                                          ppt_src, pblend, flags, prc_dirty,
                                           "UpdateLayeredWindowIndirect");
     m.set_return(ok ? 1u : 0u);
 }
@@ -454,7 +485,7 @@ void User32ExtManager::impl_BringWindowToTop(Marshaler& m) {
         return;
     }
     // Learn BringWindowToTop: top of the Z order among windows of its type;
-    // a top-level window is also activated — SetWindowPos(HWND_TOP,
+    // a top-level window is also activated -- SetWindowPos(HWND_TOP,
     // SWP_NOMOVE | SWP_NOSIZE) with its WM_WINDOWPOSCHANGING/CHANGED.
     constexpr u32 kSwpNoSize = 0x0001;
     constexpr u32 kSwpNoMove = 0x0002;
@@ -485,7 +516,7 @@ std::vector<std::pair<u64,ClipRect>> User32ExtManager::window_region_snapshot() 
 }
 
 void User32ExtManager::impl_SetWindowRgn(Marshaler& m) {
-    // MS Learn: SetWindowRgn(hWnd, hRgn, bRedraw) — the system owns hRgn after
+    // MS Learn: SetWindowRgn(hWnd, hRgn, bRedraw) -- the system owns hRgn after
     // success; nothing outside the region is displayed. An empty region
     // (CreateRectRgn(0,0,0,0) on a WS_POPUP) hides the window until a later
     // region is applied.
@@ -587,6 +618,63 @@ void User32ExtManager::impl_GetWindowRgn(Marshaler& m) {
     m.set_return(r.is_empty() ? 1u : (r.rectangles.empty() ? 2u : 3u));
 }
 
+void User32ExtManager::impl_GetWindowRgnBox(Marshaler& m) {
+    // GetWindowRgnBox(HWND, LPRECT) -> region type, the box in window
+    // coordinates. Measured (window_rgn_box_probe, x86 = x64):
+    //  - not a window (bad, NULL, destroyed): ERROR, ERROR_INVALID_WINDOW_HANDLE;
+    //  - no region: ERROR, error untouched; a NULL lprc: ERROR, error
+    //    untouched. Either way the RECT is not written;
+    //  - an empty region: NULLREGION and its (0,0,0,0) box moved by minus
+    //    the window's screen origin (window at 100,200 -> -100,-200,-100,-200).
+    const auto hwnd = static_cast<u32>(m.arg(0));
+    const GuestAddr rect_ptr = m.arg_ptr(1);
+    if (hwnd == 0 || !m_hwnd_mgr.is_valid(static_cast<windowing::HWND>(hwnd))) {
+        set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
+        m.set_return(0u);
+        return;
+    }
+    ClipRect r;
+    {
+        std::lock_guard lock(m_window_state_mutex);
+        const auto it = m_window_regions.find(hwnd);
+        if (it == m_window_regions.end()) {
+            m.set_return(0u);
+            return;
+        }
+        r.left = it->second.bounds[0];
+        r.top = it->second.bounds[1];
+        r.right = it->second.bounds[2];
+        r.bottom = it->second.bounds[3];
+        r.rectangles = it->second.rects;
+    }
+    r.valid = true;
+    if (rect_ptr == 0) {
+        m.set_return(0u);
+        return;
+    }
+    i32 box[4] = {r.left, r.top, r.right, r.bottom};
+    u32 type = r.rectangles.empty() ? 2u : 3u;
+    if (r.is_empty()) {
+        Rect window{};
+        if (m_paint_mgr == nullptr || !m_paint_mgr->get_window_rect(hwnd, window)) {
+            set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
+            m.set_return(0u);
+            return;
+        }
+        box[0] = box[2] = -window.left;
+        box[1] = box[3] = -window.top;
+        type = 1u;
+    }
+    for (u32 i = 0; i < 4; ++i) {
+        if (!m.write_u32(rect_ptr + i * 4u, static_cast<u32>(box[i]))) {
+            set_last_error(error_codes::ERROR_NOACCESS);
+            m.set_return(0u);
+            return;
+        }
+    }
+    m.set_return(type);
+}
+
 void User32ExtManager::impl_SetWindowPlacement(Marshaler& m) {
     constexpr u32 kWindowPlacementSize = 44;
     constexpr u32 kKnownFlags = 0x0001u | 0x0002u | 0x0004u;
@@ -671,7 +759,9 @@ void User32ExtManager::impl_GetTopWindow(Marshaler& m) {
         parent = windowing::HWND_DESKTOP;
     }
 
-    auto children = m_hwnd_mgr.enum_children(parent);
+    // The desktop's children are every process's top-level windows.
+    auto children = parent == windowing::HWND_DESKTOP ? desktop_top_level_windows()
+                                                      : m_hwnd_mgr.enum_children(parent);
     windowing::HWND result = children.empty() ? 0u : children.front();
     VITREO_TRACE("[u32ext] GetTopWindow hwnd=0x%x -> 0x%x\n", hwnd, result);
     m.set_return(result);
@@ -695,12 +785,33 @@ void User32ExtManager::impl_GetWindow(Marshaler& m) {
     // window is ERROR_INVALID_WINDOW_HANDLE, a uCmd above GW_ENABLEDPOPUP is
     // ERROR_INVALID_GW_COMMAND (1443); every other NULL leaves the error.
     if (m_hwnd_mgr.find(hwnd) == nullptr) {
-        // Another capsule process's window is a valid HWND; its
-        // relationships live in that process, so none is reported here.
-        if (!ipc::hwnd_registry_lookup(static_cast<u32>(hwnd))) {
+        // Another capsule process's window is a valid HWND. A top-level one
+        // takes part in the desktop's sibling list like any other; its owner
+        // and children live in that process and are not published.
+        const auto remote = ipc::hwnd_registry_lookup(static_cast<u32>(hwnd));
+        if (!remote) {
             set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
+            m.set_return(0);
+            return;
         }
-        m.set_return(0);
+        if (uCmd > GW_ENABLEDPOPUP) {
+            set_last_error(1443u);  // ERROR_INVALID_GW_COMMAND
+            m.set_return(0);
+            return;
+        }
+        const bool top = remote->parent_hwnd == 0 ||
+                         remote->parent_hwnd == windowing::HWND_DESKTOP;
+        if (top && uCmd <= GW_HWNDPREV) {
+            const auto siblings = desktop_top_level_windows();
+            const auto it = std::find(siblings.begin(), siblings.end(), hwnd);
+            if (it != siblings.end()) {
+                if (uCmd == GW_HWNDFIRST) result = siblings.front();
+                else if (uCmd == GW_HWNDLAST) result = siblings.back();
+                else if (uCmd == GW_HWNDNEXT) result = it + 1 != siblings.end() ? *(it + 1) : 0u;
+                else result = it != siblings.begin() ? *(it - 1) : 0u;
+            }
+        }
+        m.set_return(result);
         return;
     }
     if (uCmd > GW_ENABLEDPOPUP) {
@@ -719,7 +830,10 @@ void User32ExtManager::impl_GetWindow(Marshaler& m) {
         if (parent == 0) {
             parent = windowing::HWND_DESKTOP;
         }
-        siblings = m_hwnd_mgr.enum_children(parent);
+        // Top-level windows are siblings of every process's top-level windows.
+        siblings = parent == windowing::HWND_DESKTOP && !wd->is_message_only
+            ? desktop_top_level_windows()
+            : m_hwnd_mgr.enum_children(parent);
         return siblings;
     };
 
@@ -735,7 +849,8 @@ void User32ExtManager::impl_GetWindow(Marshaler& m) {
         break;
     }
     case GW_CHILD: {
-        auto children = m_hwnd_mgr.enum_children(hwnd);
+        auto children = hwnd == windowing::HWND_DESKTOP ? desktop_top_level_windows()
+                                                        : m_hwnd_mgr.enum_children(hwnd);
         if (!children.empty()) {
             result = children.front();
         }
@@ -1013,6 +1128,7 @@ bool User32ExtManager::change_active_window(windowing::HWND next, u32 state,
             constexpr u32 EVENT_SYSTEM_FOREGROUND = 0x0003u;
             constexpr u32 EVENT_OBJECT_REORDER = 0x8004u;
             constexpr i32 OBJID_CLIENT = -4;
+            (void)m_hwnd_mgr.set_z_order(next, windowing::HWND_TOP);
             notify_win_event(EVENT_OBJECT_REORDER, windowing::HWND_DESKTOP, OBJID_CLIENT);
             notify_win_event(EVENT_SYSTEM_FOREGROUND, next);
         }
@@ -1053,7 +1169,21 @@ void User32ExtManager::dialog_activate_default(windowing::HWND dialog,
                                                bool activating) {
     if (activating) {
         const auto saved = m_saved_focus_by_top_level.find(dialog);
-        if (saved == m_saved_focus_by_top_level.end()) return;
+        if (saved == m_saved_focus_by_top_level.end()) {
+            // No saved control: DefWindowProc's WM_ACTIVATE focus lands on
+            // the dialog, whose DefDlgProc WM_SETFOCUS passes it to the first
+            // tab stop -- unless a control of the dialog already has it
+            // (dialog_keyboard_probe I v0_false: 101; v0_false_setfocus2: 2).
+            bool inside = false;
+            for (windowing::HWND h = m_focus_hwnd; h != windowing::NULL_HWND && h != dialog;) {
+                const windowing::WindowData* w = m_hwnd_mgr.find(h);
+                if (w == nullptr || (w->style & windowing::WS::CHILD) == 0) break;
+                if (w->parent == dialog) { inside = true; break; }
+                h = w->parent;
+            }
+            if (!inside && m_dialog_mgr) m_dialog_mgr->focus_first_control(dialog);
+            return;
+        }
         const windowing::HWND control = saved->second;
         m_saved_focus_by_top_level.erase(saved);
         if (m_hwnd_mgr.is_valid(control)) {
@@ -1240,7 +1370,11 @@ bool User32ExtManager::set_keyboard_focus(windowing::HWND hwnd,
     const auto send_focus_message = [&](windowing::HWND target,
                                         u32 message, u64 other) {
         const windowing::WindowData* target_window = m_hwnd_mgr.find(target);
-        if (m_msgsend_mgr && target_window && target_window->wndproc != 0) {
+        // Learn SetFocus: WM_KILLFOCUS and WM_SETFOCUS are SENT, to a
+        // control whose procedure is a class procedure (a list box sending
+        // LBN_SETFOCUS before SetFocus returns, listbox_selection_probe
+        // "setfocus") as to any other window.
+        if (m_msgsend_mgr && target_window) {
             // Focus is per thread input queue: a focus change never makes
             // the caller wait on another thread. The other thread's window
             // learns it lost (or gained) focus when that thread next
@@ -1258,7 +1392,7 @@ bool User32ExtManager::set_keyboard_focus(windowing::HWND hwnd,
                 return;
             }
         }
-        if (m_msgsend_mgr && target_window && target_window->wndproc != 0) {
+        if (m_msgsend_mgr && target_window) {
             (void)m_msgsend_mgr->send_message(target, message, other, 0);
         } else {
             m_queue.post(windowing::MSG{
@@ -1372,7 +1506,7 @@ bool User32ExtManager::set_native_keyboard_focus(
     // restack) while a child or owned popup already owns GetFocus. Windows
     // does not pull focus back to the owner on that hint; SetFocus(owner)
     // would send WM_KILLFOCUS and drop caret/edit focus. Become-key on the
-    // owned popup itself still SetFocus's it — that is activation of a
+    // owned popup itself still SetFocus's it -- that is activation of a
     // different top-level, which must not be swallowed or clicks go nowhere.
     if (m_focus_hwnd != windowing::NULL_HWND &&
         focus_lives_under(m_focus_hwnd)) {
@@ -1442,4 +1576,34 @@ void User32ExtManager::impl_ChildWindowFromPointEx(Marshaler& m) {
     m.set_return(result);
 }
 
-} // namespace vitreo::winapi
+void User32ExtManager::impl_AllowSetForegroundWindow(Marshaler& m) {
+    // BOOL AllowSetForegroundWindow(DWORD dwProcessId): ASFW_ANY or an
+    // existing process; anything else fails with ERROR_INVALID_PARAMETER
+    // (s2msg_input_probe allowsetfg_zero / allowsetfg_bogus_pid). The
+    // argument is a Windows client ID. The grant itself needs no
+    // bookkeeping: Vitreo does not refuse SetForegroundWindow to any guest.
+    const u32 pid = static_cast<u32>(m.arg(0));
+    constexpr u32 ASFW_ANY = 0xFFFFFFFFu;
+    bool exists = pid == ASFW_ANY || pid == 4 ||
+                  pid == ipc::guest_process_id();
+    if (!exists && pid != 0) {
+        const char* scope = std::getenv("VITREO_IPC_SCOPE");
+        if (scope != nullptr && *scope != '\0') {
+            for (const auto& process : ipc::list_processes(scope)) {
+                if (process.pid == pid) {
+                    exists = true;
+                    break;
+                }
+            }
+        }
+    }
+    if (!exists) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0);
+        return;
+    }
+    VITREO_TRACE("[user32_ext] AllowSetForegroundWindow pid=%u -> TRUE\n", pid);
+    m.set_return(1); // TRUE
+}
+
+} // namespace vitreo::winapi::user32

@@ -218,7 +218,7 @@ TEST_F(Crypt32FullTest, CreateFreeCyclesDoNotExhaustCertificateStorage) {
 }
 
 TEST_F(Crypt32FullTest, CertFreeCertificateChainIdempotent) {
-    // CertFreeCertificateChain is a no-op — must not crash on repeated calls
+    // CertFreeCertificateChain is a no-op -- must not crash on repeated calls
     m_mgr->cert_free_certificate_chain();
     m_mgr->cert_free_certificate_chain();
     m_mgr->cert_free_certificate_chain();

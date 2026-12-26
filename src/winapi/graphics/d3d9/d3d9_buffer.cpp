@@ -4,6 +4,7 @@
 ///        dispatch.
 
 #include "winapi/graphics/d3d9/d3d9_state.hpp"
+#include "winapi/graphics/d3d9/d3d9_switches.hpp"
 
 #include "core/memory/guest_memory.hpp"
 #include "winapi/core/marshaler.hpp"
@@ -13,13 +14,11 @@
 #include <cstdlib>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 namespace {
 
 [[nodiscard]] bool d3d9_buffer_diag_enabled() noexcept {
-    static const bool enabled =
-        std::getenv("VITREO_D3D9_BUFFER_DIAG") != nullptr;
-    return enabled;
+    return switches::d3d9::d3d9_buffer_diag.enabled();
 }
 
 } // namespace
@@ -46,12 +45,23 @@ void D3D9Manager::create_buffer(Marshaler& m, u32 device, bool index_buffer) {
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
+    // Learn D3DPOOL: "D3DPOOL_MANAGED is valid with IDirect3DDevice9;
+    // however, it is not valid with IDirect3DDevice9Ex."
+    if (pool == D3DPOOL_MANAGED && is_ex_device(device)) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
     if (shared_handle != 0) {
-        std::fprintf(stderr,
-                     "[d3d9] Create%sBuffer FAILED E_NOTIMPL "
-                     "(shared handle) length=%u\n",
-                     index_buffer ? "Index" : "Vertex", length);
-        m.set_return(E_NOTIMPL_D3D);
+        D3d9ShareRequest share;
+        const D3d9SharedDesc desc{index_buffer ? D3d9SharedKind::IndexBuffer
+                                               : D3d9SharedKind::VertexBuffer,
+                                  length, 1, 1, fvf_or_format, usage, pool};
+        const u32 hr = read_share_request(m, device, shared_handle, pool, desc,
+                                          share);
+        m.set_return(hr != D3D_OK ? hr
+                                  : refuse_shared_kind(index_buffer
+                                                           ? "d3d9!CreateIndexBuffer"
+                                                           : "d3d9!CreateVertexBuffer"));
         return;
     }
     if (index_buffer && fvf_or_format != D3DFMT_INDEX16 &&
@@ -71,7 +81,7 @@ void D3D9Manager::create_buffer(Marshaler& m, u32 device, bool index_buffer) {
         return;
     }
 
-    graphics::BackendBufferDesc desc{};
+    ::vitreo::graphics::BackendBufferDesc desc{};
     desc.byte_width = length;
     desc.vertex_buffer = !index_buffer;
     desc.index_buffer = index_buffer;
@@ -184,7 +194,7 @@ void D3D9Manager::dispatch_buffer(Marshaler& m, usize slot, u32 self,
         // NOOVERWRITE, so a draw that is still queued keeps reading the same
         // MTLBuffer, in a region the app has promised not to touch.
         //
-        // DISCARD is deliberately NOT exempted, though the same doc lets it
+        // DISCARD is deliberately not exempted, though the same doc lets it
         // return a fresh region without waiting -- not even with NOOVERWRITE
         // beside it, since Unlock then renames (DISCARD wins).
         // d3d9_cs_drain() here is an *encode* barrier, and draws resolve
@@ -257,18 +267,18 @@ void D3D9Manager::dispatch_buffer(Marshaler& m, usize slot, u32 self,
                 // resource" first, so work already recorded keeps the old
                 // bytes. DISCARD wins when both are given: renaming honours
                 // either promise.
-                const graphics::BufferWrite mode =
+                const ::vitreo::graphics::BufferWrite mode =
                     (buffer.lock_flags & D3DLOCK_DISCARD) != 0
-                        ? graphics::BufferWrite::Discard
+                        ? ::vitreo::graphics::BufferWrite::Discard
                     : (buffer.lock_flags & D3DLOCK_NOOVERWRITE) != 0
-                        ? graphics::BufferWrite::NoOverwrite
-                        : graphics::BufferWrite::Ordered;
+                        ? ::vitreo::graphics::BufferWrite::NoOverwrite
+                        : ::vitreo::graphics::BufferWrite::Ordered;
                 // Only NOOVERWRITE leaves the storage where it is. Any other
                 // write may rename, and the worker resolves storage when it
                 // records a draw: draws queued since Lock (on any buffer, by
                 // any thread) must be recorded first, and none may record
                 // while the rename reclaims pool slabs.
-                if (mode != graphics::BufferWrite::NoOverwrite) {
+                if (mode != ::vitreo::graphics::BufferWrite::NoOverwrite) {
                     d3d9_cs_drain();
                 }
                 if (!buffer.backend->update(buffer.lock_offset, src,
@@ -331,4 +341,4 @@ void D3D9Manager::dispatch_index_buffer(Marshaler& m, usize slot, u32 self) {
     dispatch_buffer(m, slot, self, true);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

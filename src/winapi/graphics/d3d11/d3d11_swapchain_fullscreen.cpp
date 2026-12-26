@@ -10,7 +10,7 @@
 #include "winapi/graphics/dxgi/dxgi.hpp"
 #include "winapi/graphics/dxgi/dxgi_exclusive_fullscreen.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 // =============================================================================
 // Exclusive full-screen (IDXGISwapChain::SetFullscreenState / ResizeTarget)
@@ -18,8 +18,7 @@ namespace vitreo::winapi {
 // The guest display mode goes through the owner DirectDraw and D3D9 exclusive
 // mode share (user32's virtual display mode; WindowServices::enter_exclusive)
 // and the host presents it as a macOS Space (WindowServices::host_fullscreen),
-// never as a covering window (.docs/windowing-native-presentation.md rules 3
-// and 6).
+// never as a covering window.
 // =============================================================================
 
 namespace {
@@ -41,9 +40,9 @@ dxgi::ExclusiveWindowServices exclusive_services(
 }  // namespace
 
 u32 D3D11Manager::enter_exclusive_fullscreen(GuestAddr self, GuestAddr target) {
-    auto found = m_swap_chains.find(self);
-    if (found == m_swap_chains.end()) return DXGI_ERROR_INVALID_CALL;
-    SwapChain& chain = found->second;
+    auto found = m_swap_chains.find_live(self);
+    if (found == nullptr) return DXGI_ERROR_INVALID_CALL;
+    SwapChain& chain = (*found);
     // Learn: not on a CreateSwapChainForComposition chain; a D3D11
     // FRAME_LATENCY_WAITABLE_OBJECT chain "isn't supported in full-screen
     // mode" (DXGI_SWAP_CHAIN_FLAG: "unless the render API is Direct3D 12";
@@ -66,17 +65,18 @@ u32 D3D11Manager::enter_exclusive_fullscreen(GuestAddr self, GuestAddr target) {
     const u32 result = dxgi::enter_exclusive(
         m_dxgi, exclusive_services(m_window_services), self, request, target,
         [this, self]() -> dxgi::ExclusiveState* {
-            auto it = m_swap_chains.find(self);
-            return it == m_swap_chains.end() ? nullptr : &it->second.exclusive;
+            auto it = m_swap_chains.find_live(self);
+            return it == nullptr ? nullptr : &it->exclusive;
         },
         [this](const std::function<void()>& transition) {
             DxgiManager::ApiUnlock unlocked(m_dxgi);
             transition();
         },
+        [this](GuestAddr output) { m_dxgi.release_dxgi_object(output); },
         &d3d11_diag);
     if (result == d3d11::S_OK) {
-        if (auto it = m_swap_chains.find(self); it != m_swap_chains.end()) {
-            it->second.desc.windowed = 0;
+        if (auto it = m_swap_chains.find_live(self); it != nullptr) {
+            it->desc.windowed = 0;
         }
     }
     return result;
@@ -84,36 +84,37 @@ u32 D3D11Manager::enter_exclusive_fullscreen(GuestAddr self, GuestAddr target) {
 
 void D3D11Manager::leave_exclusive_fullscreen(GuestAddr self,
                                               bool leave_host_space) {
-    auto found = m_swap_chains.find(self);
-    if (found == m_swap_chains.end()) return;
-    found->second.desc.windowed = 1;
+    auto found = m_swap_chains.find_live(self);
+    if (found == nullptr) return;
+    found->desc.windowed = 1;
     dxgi::leave_exclusive(
         m_dxgi, exclusive_services(m_window_services), self,
-        found->second.desc.output_window,
-        dxgi_flip_effect(found->second.desc.swap_effect),
+        found->desc.output_window,
+        dxgi_flip_effect(found->desc.swap_effect),
         [this, self]() -> dxgi::ExclusiveState* {
-            auto it = m_swap_chains.find(self);
-            return it == m_swap_chains.end() ? nullptr : &it->second.exclusive;
+            auto it = m_swap_chains.find_live(self);
+            return it == nullptr ? nullptr : &it->exclusive;
         },
         leave_host_space,
         [this](const std::function<void()>& transition) {
             DxgiManager::ApiUnlock unlocked(m_dxgi);
             transition();
         },
+        [this](GuestAddr output) { m_dxgi.release_dxgi_object(output); },
         &d3d11_diag);
 }
 
 u32 D3D11Manager::resize_exclusive_target(GuestAddr self, u32 width,
                                           u32 height) {
-    auto found = m_swap_chains.find(self);
-    if (found == m_swap_chains.end()) return DXGI_ERROR_INVALID_CALL;
+    auto found = m_swap_chains.find_live(self);
+    if (found == nullptr) return DXGI_ERROR_INVALID_CALL;
     return dxgi::resize_exclusive_target(
         m_dxgi, exclusive_services(m_window_services), self,
-        found->second.desc.output_window, found->second.desc.flags, width,
+        found->desc.output_window, found->desc.flags, width,
         height,
         [this, self]() -> dxgi::ExclusiveState* {
-            auto it = m_swap_chains.find(self);
-            return it == m_swap_chains.end() ? nullptr : &it->second.exclusive;
+            auto it = m_swap_chains.find_live(self);
+            return it == nullptr ? nullptr : &it->exclusive;
         },
         [this](const std::function<void()>& transition) {
             DxgiManager::ApiUnlock unlocked(m_dxgi);
@@ -123,9 +124,9 @@ u32 D3D11Manager::resize_exclusive_target(GuestAddr self, u32 width,
 }
 
 void D3D11Manager::relinquish_fullscreen_if_inactive(GuestAddr self) {
-    auto found = m_swap_chains.find(self);
-    if (found == m_swap_chains.end()) return;
-    SwapChain& chain = found->second;
+    auto found = m_swap_chains.find_live(self);
+    if (found == nullptr) return;
+    SwapChain& chain = (*found);
     const auto& active = m_window_services.application_active;
     if (!active) return;
     if (chain.exclusive.occluded_by_focus_loss && active()) {
@@ -141,11 +142,11 @@ void D3D11Manager::relinquish_fullscreen_if_inactive(GuestAddr self) {
     // not ask for ResizeBuffers.
     const bool needed = chain.exclusive.needs_resize_buffers;
     leave_exclusive_fullscreen(self, false);
-    found = m_swap_chains.find(self);
-    if (found != m_swap_chains.end()) {
-        found->second.exclusive.occluded_by_focus_loss = true;
-        found->second.exclusive.needs_resize_buffers = needed;
+    found = m_swap_chains.find_live(self);
+    if (found != nullptr) {
+        found->exclusive.occluded_by_focus_loss = true;
+        found->exclusive.needs_resize_buffers = needed;
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

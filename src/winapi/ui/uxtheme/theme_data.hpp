@@ -16,7 +16,7 @@
 #include <span>
 #include <string_view>
 
-namespace vitreo::winapi::uxtheme {
+namespace vitreo::winapi::inline uxtheme {
 
 /// GetThemePartSize(TS_DRAW) as Aero answers it.
 enum class DrawKind : u8 {

@@ -11,9 +11,9 @@
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
 #include <winapi/kernel32/kernel32_ext.hpp>
-#include <winapi/kernel32/filesystem/file.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/io/file.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
@@ -388,17 +388,34 @@ TEST_F(FinalPathRig, NtFormIsTheDrivesDeviceThenThePath) {
     EXPECT_EQ(wide_at(root_nt.size()), root_nt);
 }
 
-TEST_F(FinalPathRig, GuidFormFailsUntilVolumesHaveGuids) {
-    // Recorded gap: Windows answers file flags=1 with \\?\Volume{GUID}\...;
-    // Vitreo's volumes have no GUIDs, so it fails with Learn's
-    // no-such-volume-name error instead of a made-up one.
+TEST_F(FinalPathRig, GuidFormIsTheVolumeGuidPathThenThePath) {
+    // file flags=1 / 9: <GUID>\path, where <GUID> is the volume_guid row's
+    // GetVolumeNameForVolumeMountPointW("C:\") answer without its trailing
+    // backslash (ret 0x51 = 48 + the 0x21 of the NONE form); err=0.
+    constexpr GuestAddr kRoot = 0x40000;
+    constexpr GuestAddr kName = 0x40100;
+    for (usize i = 0; i < 4; ++i) (void)memory.write_u16(kRoot + i * 2, u"C:\\"[i]);
+    cpu::CpuState cpu;
+    cpu.init_long_mode();
+    cpu.gpr.rsp = kStack;
+    cpu.gpr.rcx = kRoot;
+    cpu.gpr.rdx = kName;
+    cpu.gpr.r8 = 50;
+    Marshaler m(memory);
+    m.attach_cpu(cpu);
+    mgr->impl_GetVolumeNameForVolumeMountPointW(m);
+    ASSERT_EQ(static_cast<u32>(cpu.gpr.rax), 1u);
+    std::u16string guid;
+    for (usize i = 0; i < 48; ++i) guid.push_back(static_cast<char16_t>(memory.read_u16(kName + i * 2).value_or(0)));
+
     const Handle f = open("C:\\Sub Dir\\MixedCase.txt");
     ASSERT_NE(f, INVALID_HANDLE);
+    const std::u16string expected = guid + kNoneFile;
     for (u32 flags : {1u, 9u}) {
         const auto r = w(f, flags);
-        EXPECT_EQ(r.ret, 0u) << flags;
-        EXPECT_EQ(r.err, error_codes::ERROR_PATH_NOT_FOUND) << flags;
-        EXPECT_EQ(touched(), 0u) << flags;
+        EXPECT_EQ(r.ret, expected.size()) << flags;
+        EXPECT_EQ(r.err, 0u) << flags;
+        EXPECT_EQ(wide_at(expected.size() + 1), expected + u'\0') << flags;
     }
 }
 

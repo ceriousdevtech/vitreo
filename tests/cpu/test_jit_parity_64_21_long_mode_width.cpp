@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048):
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048):
 // LEAVE/LOOP/JRCXZ, AND/OR r/m16, 80-bit x87 and ENTER.
 
 #include "jit_parity_64_fixture.hpp"
@@ -12,13 +12,13 @@
 // LEAVE: RSP := RBP, then pop RBP from an 8-byte slot. A 32-bit lowering zeroes
 // RSP[63:32] and RBP[63:32] and reads the wrong 4 bytes.
 TEST_F(JitParity64Test, LeaveInLongModeUsesFullWidthAndEightByteSlot) {
-    constexpr GuestAddr kFrame = 0x140006800ull;
-    map_tracked_region(0x140006000ull, 0x2000);
+    constexpr GuestAddr kFrame = 0x10140006800ull;
+    map_tracked_region(0x10140006000ull, 0x2000);
     ASSERT_TRUE(m_memory->write_u64(kFrame, 0x1122334455667788ull).is_ok());
     check_native_parity({0xC9},
         [](CpuState& cpu) {
             cpu.gpr.set64(RBP, kFrame);
-            cpu.gpr.set64(RSP, 0x140006400ull);
+            cpu.gpr.set64(RSP, 0x10140006400ull);
         },
         /*check_flags=*/false);
 }
@@ -84,12 +84,12 @@ TEST_F(JitParity64Test, Or16RegisterFormsInLongMode) {
 // A CL-count shift with a MEMORY destination computes the masked count into
 // W8, then loads the operand. In a 64-bit block emit_x64_region_load /
 // emit_guest_load16_64 use W8 as scratch on their inline path, so the CF/OF
-// computation afterwards read garbage — the result value stayed correct while
+// computation afterwards read garbage -- the result value stayed correct while
 // the flags silently steered the next branch. The 32-bit linear path never
 // touched W8, which is why this only appeared once these were routed into
 // 64-bit blocks. Operand is above 4 GB so the region path is genuinely used.
 TEST_F(JitParity64Test, Shl8ByClMemoryDestinationKeepsShiftCountForFlags) {
-    constexpr GuestAddr kHigh = 0x140006000ull;
+    constexpr GuestAddr kHigh = 0x10140006000ull;
     map_tracked_region(kHigh, 0x1000);
     ASSERT_TRUE(m_memory->write_u8(kHigh, 0x81).is_ok());
     check_native_parity({0xD2, 0x20},               // shl byte [rax], cl
@@ -100,7 +100,7 @@ TEST_F(JitParity64Test, Shl8ByClMemoryDestinationKeepsShiftCountForFlags) {
 }
 
 TEST_F(JitParity64Test, Sar16ByClMemoryDestinationKeepsShiftCountForFlags) {
-    constexpr GuestAddr kHigh = 0x140006000ull;
+    constexpr GuestAddr kHigh = 0x10140006000ull;
     map_tracked_region(kHigh, 0x1000);
     ASSERT_TRUE(m_memory->write_u16(kHigh, 0x8001).is_ok());
     check_native_parity({0x66, 0xD3, 0x38},         // sar word [rax], cl
@@ -111,7 +111,7 @@ TEST_F(JitParity64Test, Sar16ByClMemoryDestinationKeepsShiftCountForFlags) {
 }
 
 TEST_F(JitParity64Test, Shl16ByClMemoryDestinationCarryFromHighBit) {
-    constexpr GuestAddr kHigh = 0x140006000ull;
+    constexpr GuestAddr kHigh = 0x10140006000ull;
     map_tracked_region(kHigh, 0x1000);
     ASSERT_TRUE(m_memory->write_u16(kHigh, 0x4001).is_ok());
     check_native_parity({0x66, 0xD3, 0x20},         // shl word [rax], cl
@@ -122,7 +122,7 @@ TEST_F(JitParity64Test, Shl16ByClMemoryDestinationCarryFromHighBit) {
 }
 
 TEST_F(JitParity64Test, Sar8ByClMemoryDestinationKeepsShiftCountForFlags) {
-    constexpr GuestAddr kHigh = 0x140006000ull;
+    constexpr GuestAddr kHigh = 0x10140006000ull;
     map_tracked_region(kHigh, 0x1000);
     ASSERT_TRUE(m_memory->write_u8(kHigh, 0x81).is_ok());
     check_native_parity({0xD2, 0x38},               // sar byte [rax], cl
@@ -164,7 +164,7 @@ TEST_F(JitParity64Test, Shl8ByClRegisterDestinationControl) {
 // because its exponent word (0xC000) is non-zero and its mantissa is not, so a
 // clobbered or zeroed exponent register cannot pass by accident.
 TEST_F(JitParity64Test, X87FstpM80IndexedEaPreservesExponentAndSign) {
-    constexpr GuestAddr kBase = 0x140006000ull;
+    constexpr GuestAddr kBase = 0x10140006000ull;
     constexpr GuestAddr kDst  = kBase + 0x1000ull;   // = RDX + RCX*8
     map_tracked_region(kBase, 0x2000);
 
@@ -197,7 +197,7 @@ TEST_F(JitParity64Test, X87FstpM80IndexedEaPreservesExponentAndSign) {
 // zero-extended exponent word. Round-trip through a second buffer, since the
 // harness cannot observe cpu.fpu.
 TEST_F(JitParity64Test, X87FldM80IndexedEaPreservesMantissaAcrossExponentRead) {
-    constexpr GuestAddr kBase = 0x140006000ull;
+    constexpr GuestAddr kBase = 0x10140006000ull;
     constexpr GuestAddr kSrc  = kBase;
     constexpr GuestAddr kDst  = kBase + 0x1000ull;
     map_tracked_region(kBase, 0x2000);
@@ -235,12 +235,12 @@ TEST_F(JitParity64Test, X87FldM80IndexedEaPreservesMantissaAcrossExponentRead) {
 // ---------------------------------------------------------------------------
 
 TEST_F(JitParity64Test, NativeEnterLongModePushesEightByteSlot) {
-    constexpr GuestAddr stack_base = 0x140020000ull;
-    constexpr GuestAddr rsp_in     = 0x140028000ull;
-    constexpr GuestAddr rbp_in     = 0x140029000ull;
+    constexpr GuestAddr stack_base = 0x10140020000ull;
+    constexpr GuestAddr rsp_in     = 0x10140028000ull;
+    constexpr GuestAddr rbp_in     = 0x10140029000ull;
     map_tracked_region(stack_base, 0x10000);
 
-    // ENTER 0x20, 0 — C8 20 00 00
+    // ENTER 0x20, 0 -- C8 20 00 00
     check_native_parity({0xC8, 0x20, 0x00, 0x00},
         [](CpuState& cpu) {
             cpu.gpr.set64(RSP, rsp_in);
@@ -255,12 +255,12 @@ TEST_F(JitParity64Test, NativeEnterLongModePushesEightByteSlot) {
 }
 
 TEST_F(JitParity64Test, NativeEnterLongModeNestingOnePushesFrameTemp) {
-    constexpr GuestAddr stack_base = 0x140020000ull;
-    constexpr GuestAddr rsp_in     = 0x140028000ull;
-    constexpr GuestAddr rbp_in     = 0x140029000ull;
+    constexpr GuestAddr stack_base = 0x10140020000ull;
+    constexpr GuestAddr rsp_in     = 0x10140028000ull;
+    constexpr GuestAddr rbp_in     = 0x10140029000ull;
     map_tracked_region(stack_base, 0x10000);
 
-    // ENTER 0x10, 1 — C8 10 00 01
+    // ENTER 0x10, 1 -- C8 10 00 01
     check_native_parity({0xC8, 0x10, 0x00, 0x01},
         [](CpuState& cpu) {
             cpu.gpr.set64(RSP, rsp_in);
@@ -268,7 +268,7 @@ TEST_F(JitParity64Test, NativeEnterLongModeNestingOnePushesFrameTemp) {
         });
 
     // Slot 1: saved RBP. Slot 2: FrameTemp, itself a full 64-bit RSP value
-    // (rsp_in - 8) — a 32-bit FrameTemp would store 0x40027FF8.
+    // (rsp_in - 8) -- a 32-bit FrameTemp would store 0x40027FF8.
     auto saved_bp   = m_memory->read_u64(rsp_in - 8);
     auto frame_temp = m_memory->read_u64(rsp_in - 16);
     ASSERT_TRUE(saved_bp.is_ok());
@@ -278,9 +278,9 @@ TEST_F(JitParity64Test, NativeEnterLongModeNestingOnePushesFrameTemp) {
 }
 
 TEST_F(JitParity64Test, NativeEnterLongModeDisplayCopyUsesEightByteStride) {
-    constexpr GuestAddr stack_base = 0x140020000ull;
-    constexpr GuestAddr rsp_in     = 0x140028000ull;
-    constexpr GuestAddr rbp_in     = 0x140029000ull;
+    constexpr GuestAddr stack_base = 0x10140020000ull;
+    constexpr GuestAddr rsp_in     = 0x10140028000ull;
+    constexpr GuestAddr rbp_in     = 0x10140029000ull;
     map_tracked_region(stack_base, 0x10000);
 
     // The two display entries the loop must copy, at RBP-8 and RBP-16. Both
@@ -289,7 +289,7 @@ TEST_F(JitParity64Test, NativeEnterLongModeDisplayCopyUsesEightByteStride) {
     ASSERT_TRUE(m_memory->write_u64(rbp_in - 8,  0xAAAAAAAA11111111ull).is_ok());
     ASSERT_TRUE(m_memory->write_u64(rbp_in - 16, 0xBBBBBBBB22222222ull).is_ok());
 
-    // ENTER 0x08, 3 — C8 08 00 03
+    // ENTER 0x08, 3 -- C8 08 00 03
     check_native_parity({0xC8, 0x08, 0x00, 0x03},
         [](CpuState& cpu) {
             cpu.gpr.set64(RSP, rsp_in);
@@ -315,7 +315,7 @@ TEST_F(JitParity64Test, NativeEnterLongModeDisplayCopyUsesEightByteStride) {
     EXPECT_EQ(disp2.value(), 0xBBBBBBBB22222222ull);
     EXPECT_EQ(frame_temp.value(), rsp_in - 8);
 
-    // RBP must end at FrameTemp and RSP 40 bytes below entry — the register
+    // RBP must end at FrameTemp and RSP 40 bytes below entry -- the register
     // check inside check_native_parity already compares against the
     // interpreter, this pins the absolute values.
     // (Interpreter contract: exec_enter, interpreter/ops/indirect_ctrl.cpp.)

@@ -92,8 +92,8 @@
                                             SwapChainDesc& desc) const;
     [[nodiscard]] bool write_swap_chain_desc(GuestAddr address,
                                              const SwapChainDesc& desc);
-    [[nodiscard]] graphics::PixelFormat backend_format(u32 dxgi_format) const;
-    [[nodiscard]] graphics::PixelFormat backend_texture_format(
+    [[nodiscard]] ::vitreo::graphics::PixelFormat backend_format(u32 dxgi_format) const;
+    [[nodiscard]] ::vitreo::graphics::PixelFormat backend_texture_format(
         u32 dxgi_format, u32 bind_flags) const;
     /// Record a GPU -> staging copy of one source level into `destination`'s
     /// subresource `dst_sub` without waiting for it (the box: element origin
@@ -117,8 +117,39 @@
     [[nodiscard]] const char* copy_texture_region(
         Texture2D& destination, u32 dst_sub, u32 dst_x, u32 dst_y, u32 dst_z,
         Texture2D& source, u32 src_sub, const std::array<u32, 6>* box);
+    /// copy_texture_region's phases (d3d11_copy_region.cpp): the validated
+    /// subresources, box and element layout, then one copy path each.
+    struct CopyRegionPlan;
+    [[nodiscard, gnu::always_inline]] const char* copy_region_plan(
+        Texture2D& destination, u32 dst_sub, u32 dst_x, u32 dst_y, u32 dst_z,
+        Texture2D& source, u32 src_sub, const std::array<u32, 6>* box,
+        CopyRegionPlan& p);
+    [[nodiscard, gnu::always_inline]] const char*
+    copy_region_to_staging_shadow(Texture2D& destination, u32 dst_sub,
+                                  u32 dst_z, Texture2D& source, u32 src_sub,
+                                  bool src_staging, const CopyRegionPlan& p);
+    [[nodiscard, gnu::always_inline]] const char*
+    copy_region_from_staging_shadow(Texture2D& destination, u32 dst_x,
+                                    u32 dst_y, u32 dst_z, Texture2D& source,
+                                    u32 src_sub, const CopyRegionPlan& p);
+    [[nodiscard, gnu::always_inline]] const char* copy_region_gpu(
+        Texture2D& destination, u32 dst_x, u32 dst_y, u32 dst_z,
+        Texture2D& source, const CopyRegionPlan& p);
     [[nodiscard]] bool copy_texture_resource(Texture2D& destination,
                                              Texture2D& source);
+    [[nodiscard]] bool copy_texture_resource_allowed(
+        const Texture2D& destination, const Texture2D& source);
+    [[nodiscard]] bool copy_texture_resource_volume(
+        Texture2D& destination, Texture2D& source, bool destination_staging,
+        bool source_staging);
+    [[nodiscard]] bool copy_texture_resource_shared_staging(
+        Texture2D& destination, Texture2D& source, bool destination_staging);
+    [[nodiscard]] bool copy_texture_resource_to_staging(Texture2D& destination,
+                                                        Texture2D& source);
+    [[nodiscard]] bool copy_texture_resource_from_staging(
+        Texture2D& destination, Texture2D& source);
+    [[nodiscard]] bool copy_texture_resource_gpu(Texture2D& destination,
+                                                 Texture2D& source);
     /// One subresource of a packed depth+stencil texture in its guest-visible
     /// staging layout (4 or 8 bytes a texel), read from the host's two planes.
     /// The inverse of read_packed_depth_stencil: split a guest-layout packed
@@ -176,11 +207,11 @@
     /// TypeId number the names a linkage has seen, from shaders and from
     /// GetClassInstance / CreateClassInstance alike).
     void register_class_linkage(GuestAddr linkage,
-                                const graphics::DxbcContainer& container);
+                                const ::vitreo::graphics::DxbcContainer& container);
     /// Records @p bytes' interfaces on a new shader object.
     void attach_shader_linkage(ShaderLinkage& linkage,
                                const std::vector<u8>& bytes,
-                               const graphics::DxbcContainer& container);
+                               const ::vitreo::graphics::DxbcContainer& container);
     /// The *SetShader stages in ContextBindings::linked order.
     enum class LinkedStage : u8 {
         Vertex = 0, Pixel, Compute, Geometry, Hull, Domain,

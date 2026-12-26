@@ -12,7 +12,7 @@
 #include <cstring>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ddraw {
 
 using namespace ddraw_internal;
 
@@ -65,8 +65,8 @@ bool DirectDrawManager::write_device_desc(GuestAddr out, u32 device_kind) {
     }
 
     // Capability bits describe the fixed-function model d3d7_state.cpp
-    // actually translates. Anything the translation does not express — user
-    // clip-plane texgen, anisotropy, stencil — is deliberately left zero
+    // actually translates. Anything the translation does not express -- user
+    // clip-plane texgen, anisotropy, stencil -- is deliberately left zero
     // rather than advertised.
     constexpr u32 D3DDEVCAPS_FLOATTLVERTEX = 0x00000001;
     constexpr u32 D3DDEVCAPS_TLVERTEXSYSTEMMEMORY = 0x00000040;
@@ -116,7 +116,7 @@ bool DirectDrawManager::write_device_desc(GuestAddr out, u32 device_kind) {
     constexpr u32 D3DPRASTERCAPS_FOGRANGE = 0x00010000;
     // Every comparison function (NEVER..ALWAYS) and every alpha-test function.
     constexpr u32 ALL_COMPARE_CAPS = 0x000000FF;
-    // ZERO..SRCALPHASAT — the blend factors the backend contract exposes.
+    // ZERO..SRCALPHASAT -- the blend factors the backend contract exposes.
     constexpr u32 BLEND_CAPS = 0x000007FF;
     constexpr u32 D3DPSHADECAPS_COLORFLATRGB = 0x00000002;
     constexpr u32 D3DPSHADECAPS_COLORGOURAUDRGB = 0x00000008;
@@ -391,4 +391,4 @@ u32 DirectDrawManager::d3d7_evict_managed_textures(GuestAddr object) {
     return ddraw::DD_OK;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ddraw

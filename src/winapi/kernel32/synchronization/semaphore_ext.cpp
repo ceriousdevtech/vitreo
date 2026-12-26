@@ -1,30 +1,30 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file semaphore_ext.cpp
-/// @brief ReleaseSemaphore, CreateSemaphoreW, and QueueUserAPC.
+/// @brief ReleaseSemaphore, CreateSemaphoreA/W and CreateSemaphoreExA/W.
 ///
-/// CPU-Z Sync / Mutex / Semaphore banner.
-///
-/// Closed cut from kernel32_ext.cpp — verified closed with
-/// tools/architecture/plan_extraction.py before moving.
+/// The semaphore exports of Kernel32ExtManager. CreateSemaphoreEx rejects a
+/// non-zero reserved dwFlags and forwards to CreateSemaphoreA/W. Observed
+/// with CPU-Z.
 
 #include "winapi/kernel32/kernel32_ext.hpp"
-#include "winapi/kernel32/synthetic_handle_registry.hpp"
+#include "winapi/system/ntdll/object/synthetic_handle_registry.hpp"
 #include "winapi/kernel32/kernel32_ext_internal.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
 #include "winapi/kernel32/filesystem/file_search.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/synchronization/critical_section.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/kernel32/synchronization/sync_exports.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
 #include "winapi/common/object_access_constants.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include <vitreo/diagnostics.hpp>
@@ -44,7 +44,7 @@
 #include "capsule/vfs/filesystem.hpp"
 #include "capsule/vfs/win_path.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <array>
 #include <atomic>
@@ -81,11 +81,7 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 
-namespace vitreo::winapi {
-
-// =============================================================================
-// CPU-Z: Sync / Mutex / Semaphore
-// =============================================================================
+namespace vitreo::winapi::inline kernel32 {
 
 void Kernel32ExtManager::impl_ReleaseSemaphore(Marshaler& m) {
     Handle h = static_cast<Handle>(m.arg(0));
@@ -102,6 +98,34 @@ void Kernel32ExtManager::impl_ReleaseSemaphore(Marshaler& m) {
     }
     if (prev_ptr) (void)m.write_u32(prev_ptr, 0);
     m.set_return(1);
+}
+
+void Kernel32ExtManager::impl_CreateSemaphoreA(Marshaler& m) {
+    (void)m.arg_ptr(0);
+    i32 initial = static_cast<i32>(m.arg(1));
+    i32 maximum = static_cast<i32>(m.arg(2));
+    GuestAddr name_ptr = m.arg_ptr(3);
+    std::string name;
+    if (name_ptr) {
+        auto r = m.read_ansi_string(name_ptr, 260);
+        if (r.is_ok()) name = r.value();
+    }
+    if (maximum <= 0 || initial < 0 || initial > maximum) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0);
+        return;
+    }
+    if (m_sync_manager) {
+        Handle h = m_sync_manager->create_semaphore(initial, maximum, name);
+        VITREO_TRACE("[k32ext] CreateSemaphoreA(init=%d,max=%d,name='%s') -> 0x%x\n",
+                     initial, maximum, name.c_str(), h);
+        m.set_return(static_cast<u64>(h));
+        return;
+    }
+    u32 handle = 0xCE000000u + (++m_semaphore_counter);
+    synthetic_handles::note_issued(static_cast<Handle>(handle));
+    set_last_error(error_codes::ERROR_SUCCESS);
+    m.set_return(handle);
 }
 
 void Kernel32ExtManager::impl_CreateSemaphoreW(Marshaler& m) {
@@ -154,64 +178,31 @@ void Kernel32ExtManager::impl_CreateSemaphoreW(Marshaler& m) {
     m.set_return(handle);
 }
 
-void Kernel32ExtManager::impl_QueueUserAPC(Marshaler& m) {
-    // DWORD QueueUserAPC(PAPCFUNC pfnAPC, HANDLE hThread, ULONG_PTR dwData)
-    // Learn: nonzero on success; APC runs only in an alertable wait on the
-    // target thread (FIFO). Do not return success without enqueueing.
-    const GuestAddr pfn = m.arg_ptr(0);
-    const Handle thread = static_cast<Handle>(m.arg(1));
-    const u64 data = m.arg(2);
-
-    // A NULL pfnAPC is NOT rejected: Windows queues it and the target faults
-    // when it is delivered (thread_lifecycle_probe QUEUEAPC_NULL_FN ret=1).
-    if (!m_thread_manager) {
-        set_last_error(error_codes::ERROR_INVALID_HANDLE);
-        m.set_return(0);
+// CreateSemaphoreEx{W,A}(lpAttrs, lInitial, lMaximum, lpName, dwFlags,
+// dwDesiredAccess). Identical object semantics to CreateSemaphore{W,A} for the
+// first four arguments; dwFlags is reserved and must be zero (Windows fails the
+// call with ERROR_INVALID_PARAMETER otherwise). dwDesiredAccess is not enforced
+// because Vitreo handles carry no access mask -- a documented limitation, not a
+// per-call failure.
+//
+// dwFlags is the 5th argument, so on x64 it arrives in a stack home whose
+// upper dword is undefined -- it must be read 32 bits wide. See arg32().
+void Kernel32ExtManager::impl_CreateSemaphoreExW(Marshaler& m) {
+    if (m.arg32(4) != 0) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0u);
         return;
     }
-
-    // Learn QueueUserAPC: the handle needs THREAD_SET_CONTEXT.
-    if (const u32 error = m_thread_manager->thread_handle_error(
-            thread, ThreadManager::THREAD_SET_CONTEXT);
-        error != 0) {
-        set_last_error(error);
-        m.set_return(0);
-        return;
-    }
-
-    // Detect terminate-in-progress for ERROR_GEN_FAILURE (Learn).
-    if (thread != ThreadManager::get_current_thread()) {
-        GuestThread* gt = m_thread_manager->get_thread_by_handle(thread);
-        if (gt == nullptr) {
-            set_last_error(error_codes::ERROR_INVALID_HANDLE);
-            m.set_return(0);
-            return;
-        }
-        if (gt->terminated) {
-            set_last_error(error_codes::ERROR_GEN_FAILURE);
-            m.set_return(0);
-            return;
-        }
-    } else {
-        GuestThread* gt =
-            m_thread_manager->get_thread(m_thread_manager->get_current_thread_id());
-        if (gt != nullptr && gt->terminated) {
-            set_last_error(error_codes::ERROR_GEN_FAILURE);
-            m.set_return(0);
-            return;
-        }
-    }
-
-    if (!m_thread_manager->queue_user_apc(thread, pfn, data)) {
-        set_last_error(error_codes::ERROR_INVALID_HANDLE);
-        m.set_return(0);
-        return;
-    }
-
-    ipc::ipc_log("[k32ext] QueueUserAPC pfn=0x%llx thread=0x%x data=0x%llx\n",
-                 static_cast<unsigned long long>(pfn), thread,
-                 static_cast<unsigned long long>(data));
-    m.set_return(1);
+    impl_CreateSemaphoreW(m);
 }
 
-} // namespace vitreo::winapi
+void Kernel32ExtManager::impl_CreateSemaphoreExA(Marshaler& m) {
+    if (m.arg32(4) != 0) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0u);
+        return;
+    }
+    impl_CreateSemaphoreA(m);
+}
+
+} // namespace vitreo::winapi::kernel32

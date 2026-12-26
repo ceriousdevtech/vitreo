@@ -1,5 +1,7 @@
 #include "iso_filesystem.hpp"
+#include "vitreo/case_fold.hpp"
 
+#include <vitreo/hash.hpp>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -18,12 +20,6 @@ u32 read_le32(const u8* data) {
            (static_cast<u32>(data[1]) << 8) |
            (static_cast<u32>(data[2]) << 16) |
            (static_cast<u32>(data[3]) << 24);
-}
-
-std::string lowercase(std::string value) {
-    std::transform(value.begin(), value.end(), value.begin(),
-                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
-    return value;
 }
 
 void append_utf8(std::string& out, u32 code_point) {
@@ -117,7 +113,7 @@ IsoFileSystem::IsoFileSystem(std::string image_path)
 bool IsoFileSystem::initialize() {
     namespace fs = std::filesystem;
     fs::path source(image_path_);
-    std::string extension = lowercase(source.extension().string());
+    std::string extension = ascii_to_lower(source.extension().string());
 
     if (extension == ".cue") {
         std::ifstream cue(source);
@@ -131,8 +127,8 @@ bool IsoFileSystem::initialize() {
         u32 track_count = 0;
         std::string line;
         while (std::getline(cue, line)) {
-            const std::string lowered = lowercase(line);
-            const auto file_pos = lowercase(line).find("file ");
+            const std::string lowered = ascii_to_lower(line);
+            const auto file_pos = ascii_to_lower(line).find("file ");
             if (file_pos != std::string::npos && referenced_file.empty()) {
                 const auto first_quote = line.find('"', file_pos);
                 const auto second_quote = first_quote == std::string::npos
@@ -375,14 +371,8 @@ FileInfo IsoFileSystem::entry_info(const Entry& entry) const {
         (entry.directory ? FileAttributes::Directory : FileAttributes::Archive);
     // ISO entries do not expose a POSIX inode through this backend. Use the
     // normalized on-disc path as the stable per-volume identity instead.
-    constexpr u64 fnv_offset = 14695981039346656037ULL;
-    constexpr u64 fnv_prime = 1099511628211ULL;
     info.volume_id = volume_serial_;
-    info.file_id = fnv_offset;
-    for (unsigned char ch : entry.path) {
-        info.file_id ^= ch;
-        info.file_id *= fnv_prime;
-    }
+    info.file_id = fnv1a64(entry.path);
     return info;
 }
 

@@ -1,0 +1,1058 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/core/cpu/jit: vitreo::switches::core_jit.
+// Compiled into vitreo_jit_switches, the leaf target every JIT target links.
+// AffectsEmitter marks a switch that can change what the JIT emits. The
+// translation store keys on the VITREO_* environment (translation_store.cpp)
+// minus the registered rows that are NoEmitter AND never read by a JIT
+// identity source (src/core, include/vitreo, block_decoder): such a variable
+// cannot select code, so setting it keeps the store warm. A row the JIT reads
+// stays keyed whatever its column says; marking a row AffectsEmitter is
+// always safe.
+// Columns and their spellings: include/vitreo/switch.hpp. No include guard: this file is included several times with
+// different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// --- core/cpu/jit/block_cache.cpp ------------------------------------------
+// Read before main.
+VITREO_SWITCH(jit_l1_dispatch_promote, "VITREO_JIT_L1_DISPATCH_PROMOTE", Flag,
+              Not0Exact, On, StaticInit, NoMarker, User, NoEmitter,
+              "0 turns off promotion of dispatched blocks into the L1 "
+              "dispatch cache")
+VITREO_SWITCH(jit_release_decoded, "VITREO_JIT_RELEASE_DECODED", Flag,
+              Not0Exact, On, FirstUse, NoMarker, User, NoEmitter,
+              "0 keeps every block's decoded instructions instead of "
+              "releasing them")
+VITREO_SWITCH(ir_release_stats, "VITREO_IR_RELEASE_STATS", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Print the decoded-IR retention counters at exit and every 20k "
+              "releases")
+VITREO_SWITCH(jit_page_erase_find, "VITREO_JIT_PAGE_ERASE_FIND", Flag, Exactly1,
+              On, FirstUse, NoMarker, User, NoEmitter,
+              "Anything but 1 selects the old linear page-span erase")
+
+// --- core/cpu/jit/constructor_destructor.cpp -------------------------------
+// Read on every call, never latched.
+VITREO_SWITCH(no_jitcache, "VITREO_NO_JITCACHE", Flag, First1, Off, EveryCall,
+              NoMarker, User, AffectsEmitter,
+              "Disable the inline region cache in emitted memory accesses")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_linear32_checkmap, "VITREO_JIT_LINEAR32_CHECKMAP", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 keeps the multi-step linear32 store guard instead of the "
+              "check-byte map")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_native_ud2, "VITREO_JIT_NATIVE_UD2", Flag, Not0Exact, On,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "0 turns off native handling of guarded UD2")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_forward_join_state, "VITREO_JIT_FORWARD_JOIN_STATE", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 turns off register-state joins at forward branch targets")
+// On by default (721ec7a6f): an image's CALL is a host BL into a landing pad /
+// per-site stub and every RET checks the frame. Arena code takes the form of
+// VITREO_JIT_NATIVE_CALLRET_ARENA and the switches named there.
+// Read on every call, never latched.
+VITREO_SWITCH(jit_native_callret, "VITREO_JIT_NATIVE_CALLRET", Flag, Not0Exact,
+              On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 keeps guest CALL / RET on linked tails and the L1 probe "
+              "instead of host BL/RET pairs")
+// On by default with SHADOW_RET, SHADOW_RSPIDX, SHADOW_CALL_IND,
+// CALL_HEAD_PATCH, CALL_CONT_INLINE and CALL_CONT_INLINE_IND: a trace runs on
+// behind its CALLs and through small functions. A CPU-bound game, cold
+// starts of one build: 41.0 against 36.3 FPS. Without the code behind
+// the CALL in the trace a native CALL costs ~6 words more than CallRel + the
+// RET probe (sf_mix: callret +6.3%, atomics +4%). Read on every call, never
+// latched.
+VITREO_SWITCH(jit_native_callret_arena, "VITREO_JIT_NATIVE_CALLRET_ARENA",
+              Flag, Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "1 lets arena (non-image) code use the native CALL/RET chain of "
+              "VITREO_JIT_NATIVE_CALLRET and its SHADOW_* / CALL_CONT_INLINE "
+              "forms; 0 keeps it to translation images")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_native_icall, "VITREO_JIT_NATIVE_ICALL", Flag, Not0Exact,
+              On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 keeps guest CALL r/m on the plain indirect tail (no native "
+              "continuation frame) while VITREO_JIT_NATIVE_CALLRET stays on")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_shadow_ret, "VITREO_JIT_SHADOW_RET", Flag, Not0Exact, On,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "With VITREO_JIT_NATIVE_CALLRET=1: keep native CALL "
+              "continuations in a per-thread ring in JitContext instead of "
+              "host-stack frames (RET predicted by the host return stack)")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_split_cold, "VITREO_JIT_SPLIT_COLD", Flag, Not0Exact, On,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "0 places every block contiguously instead of splitting cold "
+              "paths out")
+VITREO_SWITCH(jit_hot_arena, "VITREO_JIT_HOT_ARENA", Flag, Not0Exact, On,
+              EveryCall, NoMarker, User, NoEmitter,
+              "0 places blocks that reached the promotion threshold among the "
+              "rest instead of side by side in the process's hot area")
+VITREO_SWITCH(jit_hot_align, "VITREO_JIT_HOT_ALIGN", String, String, nullptr,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Byte alignment (16..128, power of two) of a promoted block's "
+              "linked entry in the hot area; default 16")
+VITREO_SWITCH(jit_defer_tier0_split, "VITREO_JIT_DEFER_TIER0_SPLIT", Flag,
+              Not0Exact, On, FirstUse, NoMarker, User, AffectsEmitter,
+              "0 splits counted tier-0 blocks at once instead of at promotion")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_linear64_permguard, "VITREO_JIT_LINEAR64_PERMGUARD", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 drops the permission guard of direct linear64 accesses "
+              "(bisection only)")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_xmm_cache, "VITREO_JIT_XMM_CACHE", Flag, Not0Exact, On,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "0 turns off the host-register cache of guest XMM registers")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_ir_sse_sd, "VITREO_JIT_IR_SSE_SD", Flag, Not0Exact, On,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "Long-mode tier-1 IR lowers MOVSD/ADDSD/SUBSD/MULSD/CVTSI2SD "
+              "(FPCR.AH hosts only; default on, 0 declines the block as before)")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_ir_overlay_chain, "VITREO_JIT_IR_OVERLAY_CHAIN", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0: an IR CF/OF overlay write dies only at a later CF/OF-owning "
+              "flag definition, not also at a later write of the same overlay "
+              "with no flag reader, fault or exit between")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_native_cvtsi2sd, "VITREO_JIT_NATIVE_CVTSI2SD", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 keeps the C++ helper call for x64 CVTSI2SD xmm, r/m32/r/m64 "
+              "instead of SCVTF")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_xmm_dse, "VITREO_JIT_XMM_DSE", Flag, Not0Exact, On,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "0 keeps every XMM cache write-through store; on, a store "
+              "that a later full write of the same XMM in the block makes "
+              "dead is dropped (cold paths and faults restore it from the "
+              "cache register)")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_probe_poison_vregs, "VITREO_JIT_PROBE_POISON_VREGS", Flag,
+              Not0Exact, Off, EveryCall, NoMarker, User, AffectsEmitter,
+              "Poison cached vector registers at helper calls to expose stale "
+              "reads")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_range_fault, "VITREO_JIT_RANGE_FAULT", Flag, Not0Exact, On,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "0 keeps the inline linear64 range check instead of bounding by "
+              "fault")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_no_tso, "VITREO_JIT_NO_TSO", Flag, Not0Exact, Off, EveryCall,
+              NoMarker, User, AffectsEmitter,
+              "Emit plain loads and stores with no x86-TSO ordering (cost "
+              "measurement)")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_strict_tso, "VITREO_JIT_STRICT_TSO", Flag, Not0Exact, Off,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "Order guest memory accesses with DMB ISH fences")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_tso_ordered, "VITREO_JIT_TSO_ORDERED", Flag, Not0Exact, On,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "0 selects the fence TSO mode instead of ordered loads and "
+              "stores")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_tso_store_tail, "VITREO_JIT_TSO_STORE_TAIL", Flag, Not0Exact,
+              Off, EveryCall, NoMarker, User, AffectsEmitter,
+              "Restore the second fence after a store")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_tso_crossing_fault, "VITREO_JIT_TSO_CROSSING_FAULT", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 keeps the inline page-crossing check of ordered accesses "
+              "instead of the fault path")
+VITREO_SWITCH(jit_image_inline_tso, "VITREO_JIT_IMAGE_INLINE_TSO", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 restores fault-based scalar TSO crossings in signed images")
+VITREO_SWITCH(jit_tso_crossing_cold, "VITREO_JIT_TSO_CROSSING_COLD", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 keeps the fenced plain access of an inline-checked ordered "
+              "access inline, behind a B, instead of in the cold region")
+VITREO_SWITCH(jit_volatile_metadata, "VITREO_JIT_VOLATILE_METADATA", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 keeps x86-TSO acquire/release on every scalar access of a "
+              "signed image, ignoring the module's MSVC volatile metadata")
+VITREO_SWITCH(jit_image_step_delegate, "VITREO_JIT_IMAGE_STEP_DELEGATE", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 declines an image block with an interpreter delegate instead "
+              "of delegating by guest RIP (jit_interpret_step)")
+VITREO_SWITCH(jit_image_granule_guard, "VITREO_JIT_IMAGE_GRANULE_GUARD", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 keeps a signed image's scalar access on two inline tests "
+              "(host-page crossing, then 16-byte crossing) instead of one")
+VITREO_SWITCH(jit_image_range_fault, "VITREO_JIT_IMAGE_RANGE_FAULT", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 keeps the reservation bound in a signed image's granule test "
+              "instead of leaving it to the range-by-fault check-map load")
+VITREO_SWITCH(jit_image_hop_cap_tbnz, "VITREO_JIT_IMAGE_HOP_CAP_TBNZ", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 keeps a translation image's hop budget as UBFX W4 + CBNZ W4 "
+              "instead of one TBNZ W22, #12")
+VITREO_SWITCH(jit_cold_link_fallback, "VITREO_JIT_COLD_LINK_FALLBACK", Flag,
+              Not0Exact, Off, EveryCall, NoMarker, User, AffectsEmitter,
+              "1 moves arena direct-link fallbacks to cold code for all blocks, "
+              "0 disables automatic placement for generated blocks")
+// Generated code has a different default, with the same explicit overrides.
+VITREO_SWITCH_VIEW(jit_generated_cold_link_fallback, "VITREO_JIT_COLD_LINK_FALLBACK",
+                   Flag, Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+                   "Keep the dispatch fallback out of split linear generated code")
+VITREO_SWITCH(jit_hop_cap_tbnz, "VITREO_JIT_HOP_CAP_TBNZ", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "Arena code tests its hop budget with one TBNZ W22, #12 instead "
+              "of UBFX W4 + CBNZ W4 (default on, 0 restores the pair; images: "
+              "VITREO_JIT_IMAGE_HOP_CAP_TBNZ)")
+VITREO_SWITCH(jit_lazy_walk_cold, "VITREO_JIT_LAZY_WALK_COLD", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 keeps the generic lazy-flag condition walk (a compare per "
+              "record kind) inline instead of in the block's cold region")
+VITREO_SWITCH(jit_lease_bail_cold, "VITREO_JIT_LEASE_BAIL_COLD", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 keeps a span-proof block's revoked-lease exit (drop the lease, "
+              "publish state, epilogue) inline in its prologue instead of cold")
+VITREO_SWITCH(jit_image_call_link, "VITREO_JIT_IMAGE_CALL_LINK", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 leaves a translation image's CALL rel exits unlinked (an L1 "
+              "probe per call) unless VITREO_JIT_LINK_EDGES enables CallRel")
+VITREO_SWITCH(jit_l1_always_present, "VITREO_JIT_L1_ALWAYS_PRESENT", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 keeps the null-table CBZ in every L1 probe (cont-tail stubs, "
+              "RET and indirect tails); the table pointer is never null either way")
+VITREO_SWITCH(jit_dispatch_entry_frame, "VITREO_JIT_DISPATCH_ENTRY_FRAME", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 keeps the dispatcher-entry prologue (LR push, pin-load call) "
+              "in every standard-pin x64 block instead of in the dispatcher")
+VITREO_SWITCH(jit_probe_miss_cold, "VITREO_JIT_PROBE_MISS_COLD", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 keeps a linked-tail L1 probe's way-1 probe and fallback "
+              "(constant-target stubs, RET and indirect tails) inline after "
+              "its BR instead of in the cold region")
+VITREO_SWITCH(jit_image_cold_link_fallback, "VITREO_JIT_IMAGE_COLD_LINK_FALLBACK", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 keeps a translation-image block's direct-link slots in the "
+              "five-word generation form with their RIP publication and L1 "
+              "probe inline, instead of a token CBZ slot whose fallback is cold")
+VITREO_SWITCH(jit_image_split, "VITREO_JIT_IMAGE_SPLIT", Flag, Not0Exact, On,
+              FirstUse, NoMarker, User, NoEmitter,
+              "0 lays translation-image blocks out whole instead of hot parts "
+              "together and cold parts apart (separate image files)")
+VITREO_SWITCH(jit_image_tierup, "VITREO_JIT_IMAGE_TIERUP", Flag, Not0Exact, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "1: a dispatcher miss does not adopt a translation image's block "
+              "for an identity this process already found hot (tier-up "
+              "requested), so the miss compiles tier 1 instead of re-adopting "
+              "the image's uncounted tier 0 (image mapped mid-run, tier-up "
+              "withdrawal, arena reclaim)")
+VITREO_SWITCH(jit_image_count_first, "VITREO_JIT_IMAGE_COUNT_FIRST", Flag,
+              Not0Exact, Off, FirstUse, NoMarker, User, NoEmitter,
+              "1: a dispatcher miss does not adopt a translation image's "
+              "uncounted tier-0 block when a private compile would carry a "
+              "tier-up counter (IR gate open, not declined, slots left); the "
+              "miss takes the store or a compile, so the block can reach tier "
+              "1. Images still serve IR-declined, slot-exhausted and tier-1 "
+              "image blocks")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_tso_vector_nt, "VITREO_JIT_TSO_VECTOR_NT", Flag, Not0Exact,
+              Off, EveryCall, NoMarker, User, AffectsEmitter,
+              "1 drops the TSO fence before MOVNTPS/MOVNTPD/MOVNTDQ m128 "
+              "stores (x86 non-temporal stores are not store-ordered; SFENCE "
+              "orders them)")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_tso_vector_stack, "VITREO_JIT_TSO_VECTOR_STACK", Flag,
+              Not0Exact, Off, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 drops the TSO fences of 128-bit vector accesses whose address "
+              "is RSP-based (thread stack treated as private; policy probe)")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_tso_vector, "VITREO_JIT_TSO_VECTOR", Flag, Not0Exact, On,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "0 drops TSO ordering of vector loads and stores")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_tso_scalar_stack, "VITREO_JIT_TSO_SCALAR_STACK", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 makes scalar guest loads/stores whose address is RSP-based "
+              "(and PUSH/POP/CALL/RET slots in the IR tier) plain LDR/STR "
+              "(thread stack treated as private; policy, breaks x86-TSO for "
+              "stack slots shared between threads)")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_config, "VITREO_JIT_CONFIG", Flag, Present, Off, EveryCall,
+              NoMarker, User, NoEmitter,
+              "Print the resolved JIT configuration once")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_read16_diag, "VITREO_JIT_READ16_DIAG", Flag, Not0Exact, Off,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Record 16-bit guest reads for the read16 diagnostic")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_skip, "VITREO_JIT_SKIP", String, String, nullptr, EveryCall,
+              NoMarker, User, AffectsEmitter,
+              "Comma-separated block start addresses the JIT leaves to the "
+              "interpreter")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_skip_above, "VITREO_JIT_SKIP_ABOVE", String, String, nullptr,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "Hex address: blocks above it are left to the interpreter")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_skip_below, "VITREO_JIT_SKIP_BELOW", String, String, nullptr,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "Hex address: blocks below it are left to the interpreter")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_skip_range, "VITREO_JIT_SKIP_RANGE", String, String, nullptr,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "Comma-separated closed-open guest ranges the JIT leaves to the "
+              "interpreter")
+
+// --- core/cpu/jit/flag_liveness.cpp ----------------------------------------
+VITREO_SWITCH(jit_omit_liveout, "VITREO_JIT_OMIT_LIVEOUT", String, String,
+              nullptr, FirstUse, NoMarker, User, AffectsEmitter,
+              "Flag live-out omission bucket: indirect, direct, both or 1")
+VITREO_SWITCH(jit_omit_all, "VITREO_JIT_OMIT_ALL", Flag, Present, Off, FirstUse,
+              NoMarker, User, AffectsEmitter,
+              "Omit every lazy flag computation (measurement only, not a "
+              "correct configuration)")
+VITREO_SWITCH(jit_flag_liveness64, "VITREO_JIT_FLAG_LIVENESS64", Flag,
+              Not0Exact, On, FirstUse, NoMarker, User, AffectsEmitter,
+              "0 turns off full flag liveness for 64-bit blocks")
+
+// --- core/cpu/jit/hot_block_dump.cpp ---------------------------------------
+// Read on every call, never latched.
+VITREO_SWITCH(jit_dump_hot, "VITREO_JIT_DUMP_HOT", String, String, nullptr,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Path the hot-block dump is written to (%p expands to the pid)")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_dump_hot_n, "VITREO_JIT_DUMP_HOT_N", String, String, nullptr,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Number of hot blocks to dump (1..9999)")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_dump_hot_tid, "VITREO_JIT_DUMP_HOT_TID", String, String,
+              nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Only count blocks run by this thread id")
+
+// --- core/cpu/jit/instruction_compilation.cpp ------------------------------
+VITREO_SWITCH(jit_disable_fpu_ops, "VITREO_JIT_DISABLE_FPU_OPS", Flag, Present,
+              Off, FirstUse, NoMarker, User, AffectsEmitter,
+              "Delegate every x87 instruction instead of compiling it "
+              "natively")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_no_delegate, "VITREO_JIT_NO_DELEGATE", Flag, Present, Off,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "Refuse the delegate path: an instruction with no native "
+              "lowering fails the compile")
+
+// --- core/cpu/jit/ir/ir_frontend32.cpp -------------------------------------
+VITREO_SWITCH(jit_ir_narrow, "VITREO_JIT_IR_NARROW", String, String, nullptr,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "Bit mask of the narrow IR forms the frontend accepts")
+
+// --- core/cpu/jit/ir/ir_frontend_forms.cpp ---------------------------------
+VITREO_SWITCH(jit_ir_sse, "VITREO_JIT_IR_SSE", String, String, nullptr,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "Bit mask of the SSE IR forms the frontend accepts")
+
+// --- core/cpu/jit/ir/ir_frontend_stats.cpp ---------------------------------
+// Read on every call, never latched.
+VITREO_SWITCH(jit_ir_stats, "VITREO_JIT_IR_STATS", Flag, NotStr0NonEmpty, Off,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Count IR frontend acceptance; 2 also logs every block")
+// A second reading of VITREO_JIT_IR_STATS.
+VITREO_SWITCH_VIEW(jit_ir_stats_text, "VITREO_JIT_IR_STATS", String, String,
+                   nullptr, FirstUse, NoMarker, User, NoEmitter,
+                   "The value itself: exactly 2 turns on the per-block log")
+
+// --- core/cpu/jit/ir/ir_passes.cpp -----------------------------------------
+// Read on every call, never latched.
+VITREO_SWITCH(jit_ir_passes, "VITREO_JIT_IR_PASSES", String, String, nullptr,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "Bit mask of the IR passes to run")
+// Read once, at the first long-mode compile (ir_passes.cpp).
+VITREO_SWITCH(jit_pstate_all_cc, "VITREO_JIT_PSTATE_ALL_CC", Flag, Not0Exact, On,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "keep_carry_in_pstate drops an in-block CMP/SUB/ADD record whose "
+              "readers before its killer take any condition the NZCV claim "
+              "maps (CMOVcc/SETcc), not only CF (B/NB); 0 restores CF only")
+
+// --- core/cpu/jit/ir/ir_frontend64_alu.cpp -------------------------------
+// Read once, at the first long-mode IR build.
+VITREO_SWITCH(jit_ir_sbb_idiom, "VITREO_JIT_IR_SBB_IDIOM", Flag, Not0Exact, On,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "Tier 1 lowers SBB r64,r64 (same register) as NEG of CF with a "
+              "Neg64 record instead of declining the block to the stencils; "
+              "0 declines it as before")
+
+// --- isel micro-folds (lane-isel): measured as fewer retired instructions,
+// time within A/B noise; default off for the integrator to decide.
+// ir/ir_emit_snapshot.cpp, read once at the first tier-1 emission.
+VITREO_SWITCH(jit_ir_jcc_link_miss_flags, "VITREO_JIT_IR_JCC_LINK_MISS_FLAGS", Flag, Not0Exact, On,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "A tier-1 block ending in a fused Jcc whose both successors "
+              "redefine the flags before reading them (or faulting) stores "
+              "the flag record only on link misses, in the slot's cold arm, "
+              "as JMP terminators do (default on, 0 stores it inline)")
+// jit_ir_gate.cpp / ir/ir_emit_snapshot.cpp, read once.
+VITREO_SWITCH(jit_ir_link_miss_parts, "VITREO_JIT_IR_LINK_MISS_PARTS", String,
+              String, nullptr, FirstUse, NoMarker, User, AffectsEmitter,
+              "MEASUREMENT PROBE for VITREO_JIT_IR_JCC_LINK_MISS_FLAGS=1: mask of "
+              "its parts, 1 JMP takeover, 2 Jcc terminators, 4 cold-arm "
+              "publication (default 7)")
+VITREO_SWITCH(jit_shared_body, "VITREO_JIT_SHARED_BODY", Flag, Not0Exact, On,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Share identical ARM return paths at placement within one arena generation")
+VITREO_SWITCH(jit_decoded_plans, "VITREO_JIT_DECODED_PLANS", Flag, Not0Exact, On,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "Reuse decoded instruction plans before the x64 IR passes")
+VITREO_SWITCH(jit_ir_templates, "VITREO_JIT_IR_TEMPLATES", Flag, Not0Exact, On,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "Reuse verified scalar IR plans and unplaced ARM prefixes for generated traces")
+VITREO_SWITCH(jit_ir_imm_fold, "VITREO_JIT_IR_IMM_FOLD", Flag, Exactly1, Off,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "Tier 1 emits AND/OR/XOR/TEST by a constant that is an A64 "
+              "bitmask immediate in the immediate form (no MOVZ/MOVK of it)")
+VITREO_SWITCH(jit_ir_const_bitmask, "VITREO_JIT_IR_CONST_BITMASK", Flag, Exactly1, Off,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "Tier 1 materialises a constant that is an A64 bitmask immediate "
+              "as one ORR from the zero register instead of MOVZ/MOVN+MOVK")
+// ir/ir_emit_plan.cpp, read once at the first tier-1 plan.
+VITREO_SWITCH(jit_ir_csel_inplace, "VITREO_JIT_IR_CSEL_INPLACE", Flag, Exactly1,
+              Off, FirstUse, NoMarker, User, AffectsEmitter,
+              "Tier 1 computes a CMOVcc's CSEL straight into the destination "
+              "pin (commit_pin) instead of a scratch plus a MOV")
+// ops/flags64.cpp, read once at the first CMOVcc r64 compile.
+VITREO_SWITCH(jit_cmov64_inplace, "VITREO_JIT_CMOV64_INPLACE", Flag, Exactly1,
+              Off, FirstUse, NoMarker, User, AffectsEmitter,
+              "Tier 0 CMOVcc r64,r64 with both registers pinned and a fused "
+              "condition is one CSEL into the destination pin")
+// jit_flags_emit.cpp, read once at the first eligible compile.
+VITREO_SWITCH(jit_t0_imm_fold, "VITREO_JIT_T0_IMM_FOLD", Flag, Exactly1, Off,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "Tier 0 ADD/SUB/AND/OR/XOR r,imm (pinned), CMP/TEST r/m,imm "
+              "use the A64 immediate form when the lazy record is dead; a "
+              "replay of the skipped record materializes the immediate")
+
+// --- core/cpu/jit/jit_access_emit.cpp --------------------------------------
+VITREO_SWITCH(jit_esp_frame, "VITREO_JIT_ESP_FRAME", Flag, Exactly1, Off,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "Address ESP-relative frame slots through the pinned stack "
+              "register")
+
+// --- core/cpu/jit/jit_block_publish.cpp ------------------------------------
+// Read on every call, never latched.
+VITREO_SWITCH(jit_shared_adopt, "VITREO_JIT_SHARED_ADOPT", Flag, Not0Exact, On,
+              EveryCall, NoMarker, User, NoEmitter,
+              "0 turns off adoption of blocks another compiler published")
+
+// --- core/cpu/jit/jit_block_watch.cpp --------------------------------------
+// Read on every call, never latched.
+VITREO_SWITCH(count_rip, "VITREO_COUNT_RIP", String, String, nullptr, EveryCall,
+              NoMarker, User, NoEmitter,
+              "Comma-separated guest RIPs whose block entries are counted")
+VITREO_SWITCH(code_watch_sp_range, "VITREO_CODE_WATCH_SP_RANGE", String, String,
+              nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "lo-hi guest stack interval a code-watch hit must fall in")
+VITREO_SWITCH(code_watch_ring, "VITREO_CODE_WATCH_RING", Integer,
+              U64Strtoull(0), 0, FirstUse, NoMarker, User, NoEmitter,
+              "Capacity of the code-watch hit history (capped at 65536)")
+VITREO_SWITCH(code_watch_trigger, "VITREO_CODE_WATCH_TRIGGER", Integer,
+              U64Strtoull(0), 0, FirstUse, NoMarker, User, NoEmitter,
+              "Argument value at which the code-watch history is dumped")
+VITREO_SWITCH(code_watch_range, "VITREO_CODE_WATCH_RANGE", Integer,
+              U64Strtoull(0), 0, FirstUse, NoMarker, User, NoEmitter,
+              "Width of the range above the code-watch trigger value")
+VITREO_SWITCH(code_watch_max, "VITREO_CODE_WATCH_MAX", Integer, U64Strtoull(0),
+              64, FirstUse, NoMarker, User, NoEmitter,
+              "Cap on code-watch reports")
+VITREO_SWITCH(code_watch_bytes, "VITREO_CODE_WATCH_BYTES", Integer,
+              U64Strtoull(0), 0, FirstUse, NoMarker, User, NoEmitter,
+              "Guest code bytes to print with a code-watch hit (capped at "
+              "4096)")
+VITREO_SWITCH(code_watch_strings, "VITREO_CODE_WATCH_STRINGS", Flag, Present,
+              Off, FirstUse, NoMarker, User, NoEmitter,
+              "Name the strings the argument registers point at in a "
+              "code-watch hit")
+VITREO_SWITCH(code_watch_stack_words, "VITREO_CODE_WATCH_STACK_WORDS", Integer,
+              U64Strtoull(0), 8, FirstUse, NoMarker, User, NoEmitter,
+              "Stack words to print with a code-watch hit (capped at 64)")
+VITREO_SWITCH(code_watch_store_offset, "VITREO_CODE_WATCH_STORE_OFFSET",
+              Integer, U64Strtoull(0), 0, FirstUse, NoMarker, User, NoEmitter,
+              "Offset from the first argument of the store window a "
+              "code-watch hit reports")
+VITREO_SWITCH(code_watch_store_bytes, "VITREO_CODE_WATCH_STORE_BYTES", Integer,
+              U64Strtoull(0), 32, FirstUse, NoMarker, User, NoEmitter,
+              "Size of that store window (capped at 65536)")
+
+// --- core/cpu/jit/jit_code_arena.cpp ---------------------------------------
+// Read before main.
+VITREO_SWITCH(jit_arena_retire_one, "VITREO_JIT_ARENA_RETIRE_ONE", Flag,
+              Present, Off, StaticInit, NoMarker, User, NoEmitter,
+              "A soft-budget round retires only enough chunks for the next "
+              "one")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_arena_chunk_mb, "VITREO_JIT_ARENA_CHUNK_MB", String, String,
+              nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Code arena chunk size in MiB (1..512)")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_arena_mb, "VITREO_JIT_ARENA_MB", String, String, nullptr,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Code arena budget in MiB (8..8192)")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_arena_island_div, "VITREO_JIT_ARENA_ISLAND_DIV", String,
+              String, nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Island share of a chunk as a divisor (4..1024)")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_arena_soft_mb, "VITREO_JIT_ARENA_SOFT_MB", String, String,
+              nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Soft arena budget in MiB (0 means the whole budget)")
+
+// --- core/cpu/jit/jit_cold_lazy.cpp ----------------------------------------
+VITREO_SWITCH(jit_cold_lazy, "VITREO_JIT_COLD_LAZY", Flag, NonEmptyNotFirst0,
+              On, FirstUse, NoMarker, User, AffectsEmitter,
+              "0 or empty materialises cold stubs eagerly")
+
+// --- core/cpu/jit/jit_cold_residency.cpp -----------------------------------
+VITREO_SWITCH(jit_cold_residency, "VITREO_JIT_COLD_RESIDENCY", Flag, Not0Exact,
+              On, FirstUse, NoMarker, User, AffectsEmitter,
+              "0 turns off cold-path residency counting")
+VITREO_SWITCH(jit_jcc_retarget, "VITREO_JIT_JCC_RETARGET", Flag, Not0Exact, On,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "0 turns off retargeting of hot cold-path Jccs")
+// Read before main.
+VITREO_SWITCH(jit_cold_residency_stats, "VITREO_JIT_COLD_RESIDENCY_STATS", Flag,
+              Not0Exact, Off, StaticInit, NoMarker, User, NoEmitter,
+              "Print the cold-residency counters at exit")
+
+// --- core/cpu/jit/jit_compile_stats.cpp ------------------------------------
+VITREO_SWITCH(jit_memo_stats, "VITREO_JIT_MEMO_STATS", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Report compile-memo hits and misses by block class")
+VITREO_SWITCH(jit_stack_proof_stats, "VITREO_JIT_STACK_PROOF_STATS", Flag,
+              Present, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Report the stack-proof analysis counters")
+VITREO_SWITCH(jit_memo_ir_mb, "VITREO_JIT_MEMO_IR_MB", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Cap in MiB on the decoded IR the compile memo keeps (default "
+              "192)")
+// Read before main.
+VITREO_SWITCH(jit_emit_attribution, "VITREO_JIT_EMIT_ATTRIBUTION", Flag,
+              Present, Off, StaticInit, NoMarker, User, NoEmitter,
+              "Attribute emitted words to hot and cold emitter categories")
+
+// --- core/cpu/jit/jit_compiler.cpp -----------------------------------------
+// Read on every call, never latched.
+VITREO_SWITCH(jit_test_branch_reach_fatal, "VITREO_JIT_TEST_BRANCH_REACH_FATAL",
+              Flag, First1, Off, EveryCall, NoMarker, User, AffectsEmitter,
+              "Test knob: make an out-of-reach branch fatal")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_test_branch_reach_words, "VITREO_JIT_TEST_BRANCH_REACH_WORDS",
+              String, String, nullptr, EveryCall, NoMarker, User,
+              AffectsEmitter,
+              "Test knob: branch reach in words")
+VITREO_SWITCH(jit_coalesce_compiles, "VITREO_JIT_COALESCE_COMPILES", Flag,
+              Not0Exact, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Make concurrent compiles of one block wait for the first")
+VITREO_SWITCH(jit_reuse_flag_scratch, "VITREO_JIT_REUSE_FLAG_SCRATCH", Flag,
+              Not0Exact, On, FirstUse, NoMarker, User, NoEmitter,
+              "0 allocates fresh flag-liveness scratch for every block")
+VITREO_SWITCH(jit_late_memo_recheck, "VITREO_JIT_LATE_MEMO_RECHECK", Flag,
+              Not0Exact, On, FirstUse, NoMarker, User, NoEmitter,
+              "0 turns off the compile-memo recheck before backend emission")
+VITREO_SWITCH(jit_probe_poison_link_x0, "VITREO_JIT_PROBE_POISON_LINK_X0", Flag,
+              Present, Off, FirstUse, NoMarker, User, AffectsEmitter,
+              "Poison X0 at block entry to audit the direct-link contract")
+VITREO_SWITCH(jit_span_stack, "VITREO_JIT_SPAN_STACK", Flag, Not0Exact, On,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "0 turns off the span stack proof of linked guest RETs")
+VITREO_SWITCH(block_origin, "VITREO_BLOCK_ORIGIN", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Histogram compiled blocks by the megabyte of guest address "
+              "they start in")
+
+// --- core/cpu/jit/jit_coverage.cpp -----------------------------------------
+// Read on every call, never latched.
+VITREO_SWITCH(jit_coverage, "VITREO_JIT_COVERAGE", Flag, Present, Off,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "Record which guest instructions the JIT compiled and report at "
+              "exit")
+
+// --- core/cpu/jit/jit_direct_link.cpp --------------------------------------
+VITREO_SWITCH(jit_link_stats_marker, "/tmp/vitreo-jit-link-stats", Marker, None,
+              Off, FirstUse, Exists, User, NoEmitter,
+              "Sample and report direct-link statistics")
+VITREO_SWITCH(jit_link_audit, "VITREO_JIT_LINK_AUDIT", Flag, Not0Exact, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "At compiler teardown, classify every recorded direct-link site "
+              "(linked to the current translation, stale, failed closed, "
+              "unpatched) and print the counts")
+VITREO_SWITCH(jit_link_edges, "VITREO_JIT_LINK_EDGES", String, String, nullptr,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "Bit mask of the block-exit edge kinds that may be "
+              "direct-linked")
+VITREO_SWITCH(jit_link_backward, "VITREO_JIT_LINK_BACKWARD", Flag, Not0Exact,
+              On, FirstUse, NoMarker, User, AffectsEmitter,
+              "0 turns off direct links to earlier blocks")
+
+// --- core/cpu/jit/jit_execute.cpp ------------------------------------------
+VITREO_SWITCH(jit_sse_env_guard, "VITREO_JIT_SSE_ENV_GUARD", Flag, Not0Exact,
+              On, FirstUse, NoMarker, User, NoEmitter,
+              "0 turns off the installed-SSE-environment check at block entry")
+VITREO_SWITCH(jit_sse_key_short, "VITREO_JIT_SSE_KEY_SHORT", Flag, Not0Exact,
+              Off, FirstUse, NoMarker, User, AffectsEmitter,
+              "1 emits the 5-word SSE-environment entry check (the key is "
+              "never null) instead of the 6-word form with its null test")
+VITREO_SWITCH(jit_sse_key_no_entry, "VITREO_JIT_SSE_KEY_NO_ENTRY", Flag,
+              Not0Exact, Off, FirstUse, NoMarker, User, AffectsEmitter,
+              "1 (PROBE, unsafe with x87/LDMXCSR mixing): install the SSE "
+              "environment at dispatcher entry only, no block-entry key check")
+VITREO_SWITCH(jit_probe_scalar_plain, "VITREO_JIT_PROBE_SCALAR_PLAIN", Flag,
+              Not0Exact, Off, FirstUse, NoMarker, User, AffectsEmitter,
+              "CEILING PROBE ONLY (breaks x86-TSO): scalar guest loads/stores "
+              "as plain LDR/STR; guards and crossing checks dropped only "
+              "where the ordered form had them, check-map guards kept")
+VITREO_SWITCH(jit_probe_scalar_plain_side, "VITREO_JIT_PROBE_SCALAR_PLAIN_SIDE",
+              String, String, nullptr, FirstUse, NoMarker, User, AffectsEmitter,
+              "CEILING PROBE ONLY, with PROBE_SCALAR_PLAIN: 'load' or 'store' "
+              "makes only that side plain (unset: both)")
+VITREO_SWITCH(jit_probe_addr_fold, "VITREO_JIT_PROBE_ADDR_FOLD", Flag,
+              Not0Exact, Off, FirstUse, NoMarker, User, AffectsEmitter,
+              "CEILING PROBE ONLY, with PROBE_SCALAR_PLAIN: a plain access right "
+              "after ADD X17,X14,Xm uses [X14,Xm] (the ADD stays for later "
+              "reuse of X17, but leaves the load's dependency chain)")
+VITREO_SWITCH(jit_probe_no_flag_records, "VITREO_JIT_PROBE_NO_FLAG_RECORDS",
+              Flag, Not0Exact, Off, FirstUse, NoMarker, User, AffectsEmitter,
+              "CEILING PROBE ONLY (wrong flags if a record is read): emit no "
+              "lazy-flag record stores (emit_lazy_flag_store_raw)")
+VITREO_SWITCH(jit_sse_env_dirty, "VITREO_JIT_SSE_ENV_DIRTY", Flag, Not0Exact,
+              On, FirstUse, NoMarker, User, AffectsEmitter,
+              "0: the SSE block-entry check compares the installed key with "
+              "MXCSR (6 words) instead of testing the per-chain dirty word that "
+              "every in-chain FPCR/MXCSR-control change sets (2 words)")
+VITREO_SWITCH(jit_sse_env_dirty_verify, "VITREO_JIT_SSE_ENV_DIRTY_VERIFY", Flag,
+              Not0Exact, Off, FirstUse, NoMarker, User, AffectsEmitter,
+              "Debug for VITREO_JIT_SSE_ENV_DIRTY: also run the key compare and "
+              "abort when the dirty byte is clear but the environment is stale")
+
+// --- core/cpu/jit/jit_direct_link.cpp --------------------------------------
+VITREO_SWITCH(jit_link_head_patch, "VITREO_JIT_LINK_HEAD_PATCH", Flag,
+              Not0Exact, On, FirstUse, NoMarker, User, NoEmitter,
+              "Patch a forward direct link's guard head (LDR "
+              "link_generation) into the B itself: a linked edge is one word; "
+              "every fail-closed path restores the head (default on, 0 keeps "
+              "the generation compare on the linked path)")
+
+// --- core/cpu/jit/jit_finalize.cpp -----------------------------------------
+// Read before main.
+VITREO_SWITCH(jit_no_pin, "VITREO_JIT_NO_PIN", Flag, Present, Off, StaticInit,
+              NoMarker, User, AffectsEmitter,
+              "Compile without pinned guest registers")
+// Read before main.
+VITREO_SWITCH(jit_trace_opcodes, "VITREO_JIT_TRACE_OPCODES", Flag, Present, Off,
+              StaticInit, NoMarker, User, NoEmitter,
+              "Trace the opcodes of every compiled block")
+// Read before main.
+VITREO_SWITCH(disable_idioms, "VITREO_DISABLE_IDIOMS", Flag, Present, Off,
+              StaticInit, NoMarker, User, AffectsEmitter,
+              "Turn off idiom recognition in the JIT")
+// Read before main.
+VITREO_SWITCH(jit_map, "VITREO_JIT_MAP", Flag, Present, Off, StaticInit,
+              NoMarker, User, NoEmitter,
+              "Write a map line for every compiled block")
+// Read before main.
+VITREO_SWITCH(jit_map_sites, "VITREO_JIT_MAP_SITES", Flag, Present, Off,
+              StaticInit, NoMarker, User, NoEmitter,
+              "Also write a map line for every instruction site")
+// Read before main.
+VITREO_SWITCH(jit_map_sites_limit, "VITREO_JIT_MAP_SITES_LIMIT", String, String,
+              nullptr, StaticInit, NoMarker, User, NoEmitter,
+              "Cap on instruction-site map lines (default 4000000)")
+
+// --- core/cpu/jit/jit_helpers_delegate.cpp ---------------------------------
+VITREO_SWITCH(jit_fallback_hist_interval, "VITREO_JIT_FALLBACK_HIST_INTERVAL",
+              String, String, nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Delegated calls between two dumps of the fallback histogram "
+              "(default 5000000)")
+
+// --- core/cpu/jit/jit_helpers_lock_cmpxchg.cpp -----------------------------
+VITREO_SWITCH(cmpxchg32_trace_range, "VITREO_CMPXCHG32_TRACE_RANGE", String,
+              String, nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "lo:hi guest address range whose 32-bit CMPXCHG is traced")
+
+// --- core/cpu/jit/jit_helpers_memory.cpp -----------------------------------
+VITREO_SWITCH(jit_xregion_diag, "VITREO_JIT_XREGION_DIAG", Flag,
+              NonEmptyNotFirst0, Off, FirstUse, NoMarker, User, NoEmitter,
+              "Log region-cache misses of the slow memory helpers")
+
+// --- core/cpu/jit/jit_helpers_sse_histogram.hpp ----------------------------
+// Read before main.
+VITREO_SWITCH(jit_sse_hist, "VITREO_JIT_SSE_HIST", Flag, Present, Off,
+              StaticInit, NoMarker, User, NoEmitter,
+              "Histogram the SSE helper calls by opcode")
+
+// --- core/cpu/jit/jit_helpers_x87_op.cpp -----------------------------------
+// Read before main.
+VITREO_SWITCH(jit_fpu_hist, "VITREO_JIT_FPU_HIST", Flag, Present, Off,
+              StaticInit, NoMarker, User, NoEmitter,
+              "Histogram the x87 helper calls by opcode")
+
+// --- core/cpu/jit/jit_inchain_thunk.cpp ------------------------------------
+// Read on every call, never latched.
+VITREO_SWITCH(jit_inchain_thunks, "VITREO_JIT_INCHAIN_THUNKS", Flag, Not0Exact,
+              On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 turns off in-chain API thunk calls")
+
+// --- core/cpu/jit/jit_inval_stats.hpp --------------------------------------
+// Read before main.
+VITREO_SWITCH(jit_inval_stats, "VITREO_JIT_INVAL_STATS", Flag, Present, Off,
+              StaticInit, NoMarker, User, NoEmitter,
+              "Count JIT invalidations by the source of the executable write")
+
+// --- core/cpu/jit/jit_ir_gate.cpp ------------------------------------------
+VITREO_SWITCH(jit_ir, "VITREO_JIT_IR", String, String, nullptr, FirstUse,
+              NoMarker, User, AffectsEmitter,
+              "IR tier policy: which bitness compiles through the block IR")
+// A second reading of VITREO_JIT_IR.
+VITREO_SWITCH_VIEW(jit_ir_non_empty, "VITREO_JIT_IR", Flag, NonEmpty, Off,
+                   FirstUse, NoMarker, User, AffectsEmitter,
+                   "Whether VITREO_JIT_IR was given a value at all")
+VITREO_SWITCH(jit_ir_ops, "VITREO_JIT_IR_OPS", String, String, nullptr,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "Bit mask of the operation classes the IR tier accepts")
+
+// --- core/cpu/jit/jit_ir_tier.cpp ------------------------------------------
+VITREO_SWITCH(jit_ir_tier_threshold, "VITREO_JIT_IR_TIER_THRESHOLD", String,
+              String, nullptr, FirstUse, NoMarker, User, AffectsEmitter,
+              "Executions before a block is recompiled through the IR tier "
+              "(default 1: IR on first compile; e.g. 512 restores tier 0)")
+VITREO_SWITCH(jit_tier_entry_scratch, "VITREO_JIT_TIER_ENTRY_SCRATCH", Flag,
+              Not0Exact, On, FirstUse, NoMarker, User, AffectsEmitter,
+              "0 keeps the older tier-counter entry sequence")
+VITREO_SWITCH(jit_tierup_drain, "VITREO_JIT_TIERUP_DRAIN", Flag, Not0Exact,
+              On, FirstUse, NoMarker, User, AffectsEmitter,
+              "0 leaves tier-up and cold-residency requests queued until the "
+              "hop cap returns to the dispatcher, and makes a block that "
+              "finds its thread's request ring full call the tier tail on "
+              "every entry")
+VITREO_SWITCH(jit_residency_rewithdraw, "VITREO_JIT_RESIDENCY_REWITHDRAW", Flag,
+              Not0Exact, On, FirstUse, NoMarker, User, AffectsEmitter,
+              "0 lets a residency request share the tier-up's once-per-thread "
+              "withdrawal, so a block the IR declined keeps calling the "
+              "cold-counter tail on every counted piece entry")
+VITREO_SWITCH(jit_high_pins, "VITREO_JIT_HIGH_PINS", String, String, nullptr,
+              StaticInit, NoMarker, User, AffectsEmitter,
+              "Four guest registers from 8..15 (comma list) that own the x64 "
+              "high pin homes X11, X6, X7, X10 (default 8,9,10,11); the other "
+              "four live in CpuState")
+VITREO_SWITCH(jit_mixed_tier, "VITREO_JIT_MIXED_TIER", Flag, Not0Exact, On,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "0 sends an x64 trace back to the tier-0 stencils whole when one "
+              "instruction has no IR lowering or a branch skips forward "
+              "inside it, instead of cutting it into tier-1 and tier-0 "
+              "segments")
+VITREO_SWITCH(jit_tier_relayout, "VITREO_JIT_TIER_RELAYOUT", String, String,
+              nullptr, FirstUse, NoMarker, User, AffectsEmitter,
+              "N > 0: after N, 2N, 4N and 8N tier-up promotions on a thread, "
+              "withdraw every promoted or declined block at once so they "
+              "recompile in execution order (memo epoch bumps so the old "
+              "scattered code is not re-adopted)")
+VITREO_SWITCH(jit_tier_diag, "VITREO_JIT_TIER_DIAG", Flag, Not0Exact, Off,
+              StaticInit, NoMarker, User, AffectsEmitter,
+              "Count tier-tail calls, full-ring re-arms, cold-counter calls, "
+              "dispatcher drains and request age; print per-second deltas")
+
+// --- core/cpu/jit/ops/control64.cpp, core/cpu/jit/jit_ir_gate.cpp ----------
+VITREO_SWITCH(jit_cfg_dispatch, "VITREO_JIT_CFG_DISPATCH", Flag, Not0Exact,
+              On, FirstUse, NoMarker, User, AffectsEmitter,
+              "0 sends CFG-guarded indirect calls through the jmp-rax stub "
+              "instead of straight to RAX")
+// Read before main.
+VITREO_SWITCH(jit_ir_tier_stats, "VITREO_JIT_IR_TIER_STATS", Flag, Not0Exact,
+              Off, StaticInit, NoMarker, User, NoEmitter,
+              "Print the IR tier counters at exit")
+
+// --- core/cpu/jit/jit_lazy_condition.cpp -----------------------------------
+VITREO_SWITCH(jit_density_baseline, "VITREO_JIT_DENSITY_BASELINE", Flag,
+              NonEmptyNotFirst0, Off, FirstUse, NoMarker, User, AffectsEmitter,
+              "Emit the older, larger lazy-condition sequences (same-binary "
+              "A/B)")
+
+// --- core/cpu/jit/jit_memory_emit_cold_stubs.cpp ---------------------------
+// Read before main.
+VITREO_SWITCH(jit_scalar_lr_eager, "VITREO_JIT_SCALAR_LR_EAGER", Flag, Present,
+              Off, StaticInit, NoMarker, User, AffectsEmitter,
+              "Save the link register eagerly in scalar memory helpers")
+
+// --- core/cpu/jit/jit_memory_emit_process_stubs.cpp ------------------------
+// Read before main.
+VITREO_SWITCH(jit_map_helpers, "VITREO_JIT_MAP_HELPERS", Flag, Present, Off,
+              StaticInit, NoMarker, User, NoEmitter,
+              "Write a map entry for every process-lifetime memory helper")
+VITREO_SWITCH(jit_helper_page_far, "VITREO_JIT_HELPER_PAGE_FAR", Flag,
+              NonEmptyNotFirst0, Off, FirstUse, NoMarker, User, AffectsEmitter,
+              "Map the shared helper page away from the code arena")
+
+// --- core/cpu/jit/jit_stats.cpp --------------------------------------------
+// Read on every call, never latched.
+VITREO_SWITCH(jit_stats, "VITREO_JIT_STATS", String, String, nullptr, EveryCall,
+              NoMarker, User, AffectsEmitter,
+              "Collect JIT statistics and print the report at exit")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_disasm, "VITREO_JIT_DISASM", String, String, nullptr,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Guest addresses whose compiled blocks are disassembled")
+
+// --- core/cpu/jit/jit_symbol_map.cpp ---------------------------------------
+VITREO_SWITCH(jit_provenance, "VITREO_JIT_PROVENANCE", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Path prefix of the block provenance history")
+VITREO_SWITCH(jit_provenance_cap, "VITREO_JIT_PROVENANCE_CAP", String, String,
+              nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Capacity of the provenance history (1..1048576, default "
+              "262144)")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_symbol_map, "VITREO_JIT_SYMBOL_MAP", String, String, nullptr,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Path the JIT symbol map is appended to (%p expands to the pid)")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_symbol_map_rips, "VITREO_JIT_SYMBOL_MAP_RIPS", String, String,
+              nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "File listing the guest RIPs the symbol map is limited to")
+VITREO_SWITCH(jit_symbol_map_code, "VITREO_JIT_SYMBOL_MAP_CODE", Flag, Present,
+              Off, FirstUse, NoMarker, User, NoEmitter,
+              "Add the emitted words and instruction sites to the symbol map")
+
+// --- core/cpu/jit/jit_xmm_cache.cpp ----------------------------------------
+VITREO_SWITCH(jit_xmm_cache_stats, "VITREO_JIT_XMM_CACHE_STATS", Flag, Present,
+              Off, FirstUse, NoMarker, User, NoEmitter,
+              "Count XMM cache hits and misses and dump them at exit")
+
+// --- core/cpu/jit/linear_fault_patch.cpp -----------------------------------
+// Read on every call, never latched.
+VITREO_SWITCH(jit_view_patch_log, "VITREO_JIT_VIEW_PATCH_LOG", String, String,
+              nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "File the lean-guard patches of the JIT view are logged to")
+
+// --- core/cpu/jit/ops/carry_flag.cpp ---------------------------------------
+VITREO_SWITCH(jit_inline_cf_dispatch, "VITREO_JIT_INLINE_CF_DISPATCH", Flag,
+              Present, Off, FirstUse, NoMarker, User, AffectsEmitter,
+              "Emit the carry-flag capture walk inline instead of calling the "
+              "shared stub")
+
+// --- core/cpu/jit/ops/control.cpp ------------------------------------------
+VITREO_SWITCH(disable_crt_shift_inline, "VITREO_DISABLE_CRT_SHIFT_INLINE", Flag,
+              Present, Off, FirstUse, NoMarker, User, AffectsEmitter,
+              "Do not inline the CRT 64-bit shift helpers")
+VITREO_SWITCH(trace_crt_inline, "VITREO_TRACE_CRT_INLINE", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Log every inlined CRT shift helper call")
+
+// --- core/cpu/jit/ops/native_lock.cpp --------------------------------------
+VITREO_SWITCH(jit_native_lock, "VITREO_JIT_NATIVE_LOCK", Flag, NotFirst0, On,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "0 keeps every LOCK form on its helper")
+
+// --- core/cpu/jit/ops/ops64.cpp --------------------------------------------
+VITREO_SWITCH(jit_no_route64, "VITREO_JIT_NO_ROUTE64", Flag, Present, Off,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "Send every opcode compile_64bit forwards to the 32-bit "
+              "compilers back to the delegate")
+
+// --- core/cpu/jit/ops/string_ops.cpp ---------------------------------------
+VITREO_SWITCH(jit_short_rep, "VITREO_JIT_SHORT_REP", String, String, nullptr,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "Element count below which REP string ops are emitted inline "
+              "(clamped at 4095)")
+
+// --- core/cpu/jit/ops/unary64.cpp ------------------------------------------
+// Read before main.
+VITREO_SWITCH(jit_helper_capcf, "VITREO_JIT_HELPER_CAPCF", Flag, Present, Off,
+              StaticInit, NoMarker, User, AffectsEmitter,
+              "Capture CF through the helper instead of inline")
+
+// --- core/cpu/jit/stage_b1_inline_block_link.cpp ---------------------------
+VITREO_SWITCH(jit_l1_way1_fallthrough, "VITREO_JIT_L1_WAY1_FALLTHROUGH", Flag,
+              Not0Exact, On, FirstUse, NoMarker, User, AffectsEmitter,
+              "0 turns off the way-1 fallthrough of the inline L1 probe")
+VITREO_SWITCH(jit_shared_exits, "VITREO_JIT_SHARED_EXITS", Flag, NotFirst0, On,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "0 emits every block exit inline instead of through shared exit "
+              "stubs")
+VITREO_SWITCH(jit_probe_callrel_range, "VITREO_JIT_PROBE_CALLREL_RANGE", String,
+              String, nullptr, FirstUse, NoMarker, User, AffectsEmitter,
+              "lo:hi (hex) range of source blocks whose CALL rel slots may "
+              "link")
+VITREO_SWITCH(jit_tail_x0_before_slot, "VITREO_JIT_TAIL_X0_BEFORE_SLOT", Flag,
+              Present, Off, FirstUse, NoMarker, User, AffectsEmitter,
+              "Restore the older order of X0 materialisation and the link "
+              "slot")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_link_ret, "VITREO_JIT_LINK_RET", Flag, Not0Exact, On,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "0 turns off the return-stack-buffer fast path of linked RETs")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_link_indirect, "VITREO_JIT_LINK_INDIRECT", Flag, Not0Exact,
+              On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 turns off linked indirect exits")
+// Read once.
+// Off by default: on sf_mix the RET cache was flat-to-slower (2-way: callret
+// +1.6%, memops +3.3%, switch +2.5%; 1-way: callret -1.3%, memops +5.2%),
+// so RET keeps the plain L1 probe.
+VITREO_SWITCH(jit_ret_ic, "VITREO_JIT_RET_IC", Flag, Not0Exact, Off,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "1 probes the per-thread indirect-target inline cache on x64 RET "
+              "tails too (before L1, with L1 way 1 inline) instead of the plain "
+              "L1 probe with its cold way-1 arm")
+VITREO_SWITCH(jit_ind_ic, "VITREO_JIT_IND_IC", Flag, Not0Exact, On,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "0 turns off the same inline cache on x64 CALL r/m and JMP r/m "
+              "tails")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_shadow_rspidx, "VITREO_JIT_SHADOW_RSPIDX", Flag, Not0Exact,
+              On, EveryCall, NoMarker, User, AffectsEmitter,
+              "With VITREO_JIT_SHADOW_RET: the caller pushes {return RIP, "
+              "continuation} into a per-thread table indexed by guest RSP "
+              "before its BL (no landing pad); RET indexes by its own RSP")
+VITREO_SWITCH(jit_call_head_patch, "VITREO_JIT_CALL_HEAD_PATCH", Flag,
+              Not0Exact, On, FirstUse, NoMarker, User, AffectsEmitter,
+              "With VITREO_JIT_SHADOW_RSPIDX: a native CALL pushes its "
+              "shadow entry before the link guard (LDR; MOVZ; EOR; CBNZ; BL), "
+              "and a current link patches the guard head to B over it, so a "
+              "linked call executes B + BL; fail-closed paths restore the head")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_call_cont_inline, "VITREO_JIT_CALL_CONT_INLINE", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "With VITREO_JIT_SHADOW_RSPIDX: compile a native CALL's return "
+              "continuation inline right after its BL, so the callee's "
+              "predicted RET lands in it with no linked tail (guest writes to "
+              "its bytes fail it closed to the ordinary continuation)")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_call_cont_inline_ind, "VITREO_JIT_CALL_CONT_INLINE_IND", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "With VITREO_JIT_CALL_CONT_INLINE and _SHADOW_CALL_IND: CALL r/m "
+              "continuations inline after the inline-cache hop's BLR too (its "
+              "miss paths out of line)")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_callee_inline, "VITREO_JIT_CALLEE_INLINE", Flag, Not0Exact,
+              On, EveryCall, NoMarker, User, AffectsEmitter,
+              "With VITREO_JIT_CALL_CONT_INLINE: 0 keeps a CALL rel32 of a "
+              "small function a native call instead of compiling the function "
+              "into the caller's trace")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_jump_inline, "VITREO_JIT_JUMP_INLINE", Flag, Not0Exact,
+              On, EveryCall, NoMarker, User, AffectsEmitter,
+              "With VITREO_JIT_CALL_CONT_INLINE: 0 ends a trace at a JMP rel "
+              "instead of compiling its target into the trace")
+VITREO_SWITCH(jit_stack_window_shared, "VITREO_JIT_STACK_WINDOW_SHARED", Flag,
+              Not0Exact, On, FirstUse, NoMarker, User, AffectsEmitter,
+              "0: every part of a trace tests the stack window itself instead "
+              "of relying on the test of the part it falls in from")
+VITREO_SWITCH(jit_shadow_ret_clear_pop, "VITREO_JIT_SHADOW_RET_CLEAR_POP", Flag,
+              Not0Exact, Off, FirstUse, NoMarker, User, AffectsEmitter,
+              "With VITREO_JIT_SHADOW_RET: a native RET zeroes the entry it "
+              "pops instead of counting against the hop budget")
+VITREO_SWITCH(jit_shadow_pad_stack_rip, "VITREO_JIT_SHADOW_PAD_STACK_RIP", Flag,
+              Not0Exact, Off, FirstUse, NoMarker, User, AffectsEmitter,
+              "With VITREO_JIT_SHADOW_RET: the landing pad reads the return "
+              "RIP from guest [RSP] instead of the caller materializing it "
+              "in X21 (pinned RSP + pinned linear base only)")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_shadow_call_ind, "VITREO_JIT_SHADOW_CALL_IND", Flag,
+              Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
+              "With VITREO_JIT_SHADOW_RET: x64 CALL r/m inline-cache tails "
+              "push a shadow-ret entry and enter the callee with BLR, so its "
+              "RET returns natively to a continuation after the BLR")
+VITREO_SWITCH(jit_ir_ind_ic, "VITREO_JIT_IR_IND_IC", Flag, Not0Exact, On,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "1 gives tier-1 IR x64 CALL r/m / JMP r/m tails the per-site "
+              "inline cache the stencil tails use (VITREO_JIT_IND_IC)")
+VITREO_SWITCH(jit_ret_ic_1way, "VITREO_JIT_RET_IC_1WAY", Flag, Present, Off,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "Probe one inline-cache entry per site instead of two")
+// Default on: a megamorphic inline-cache site (both
+// entries valid and both wrong) paid probe + L1 + refill on nearly every
+// execution (sf_mix bigskew's 512-target dispatch, +2.3% with IR_IND_IC).
+// After 2^BITS full misses with no entry-1 hit between them (hit rate ~0)
+// the site's first probe word is patched to a B into an IC-free L1 probe
+// (emit_ind_ic_rest); arena code only. Sites with a dominant target or a
+// few dozen targets keep the cache (vcall Tick 4 targets 49% hits, switch
+// 12 targets 18% hits both lose ~19% when demoted).
+VITREO_SWITCH(jit_ind_ic_adapt, "VITREO_JIT_IND_IC_ADAPT", Flag, Not0Exact, On,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "0 keeps every inline-cache site probing; on, a site whose two "
+              "entries both miss 2^VITREO_JIT_IND_IC_ADAPT_BITS times is "
+              "patched to skip the probe and go straight to L1")
+VITREO_SWITCH(jit_ind_ic_cold, "VITREO_JIT_IND_IC_COLD", Flag, Not0Exact, On,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "0 emits an inline-cache tail's entry-1 / L1 / exit words right "
+              "after its hop instead of in the block's cold part")
+VITREO_SWITCH(jit_ind_ic_adapt_bits, "VITREO_JIT_IND_IC_ADAPT_BITS", String,
+              String, nullptr, FirstUse, NoMarker, User, AffectsEmitter,
+              "log2 of the full-miss count that demotes an inline-cache site "
+              "(1..24, default 10)")
+VITREO_SWITCH(jit_ind_ic_profile, "VITREO_JIT_IND_IC_PROFILE", String, String,
+              nullptr, FirstUse, NoMarker, User, AffectsEmitter,
+              "DIAGNOSTIC: count per-site inline-cache hits, full/cold misses "
+              "and target spread; report written at exit to this path "
+              "(- = stderr). Bakes host addresses (blocks are not stored)")
+VITREO_SWITCH(jit_cont_way1_inline, "VITREO_JIT_CONT_WAY1_INLINE", Flag,
+              Not0Exact, On, FirstUse, NoMarker, User, AffectsEmitter,
+              "0 keeps a constant-target link stub's L1 way-1 probe in the cold "
+              "region (with its cold-entry counter)")
+VITREO_SWITCH(jit_link_probe_shared, "VITREO_JIT_LINK_PROBE_SHARED", Flag,
+              NonEmptyNotFirst0, Off, FirstUse, NoMarker, User, AffectsEmitter,
+              "Share the link probe of hop tails through a stub")
+VITREO_SWITCH(jit_rsb_push_shared, "VITREO_JIT_RSB_PUSH_SHARED", Flag,
+              NonEmptyNotFirst0, Off, FirstUse, NoMarker, User, AffectsEmitter,
+              "Share the return-stack-buffer push through a stub")
+
+// --- core/cpu/jit/stencils.cpp ---------------------------------------------
+VITREO_SWITCH(jit_stencil_allowlist, "VITREO_JIT_STENCIL_ALLOWLIST", Flag,
+              Present, Off, FirstUse, NoMarker, User, AffectsEmitter,
+              "Restore the opcode allowlist in front of the stencil table")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_no_flagm, "VITREO_JIT_NO_FLAGM", Flag, Present, Off,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "Force the pre-FlagM flag lowering")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_no_lrcpc, "VITREO_JIT_NO_LRCPC", Flag, Present, Off,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "Force LDAR in place of LDAPR")
+// Read on every call, never latched.
+VITREO_SWITCH(jit_no_aes_direct, "VITREO_JIT_NO_AES_DIRECT", Flag, Present, Off,
+              EveryCall, NoMarker, User, AffectsEmitter,
+              "Send AES instructions to the helper instead of the direct "
+              "ARMv8 form")
+
+// --- core/cpu/jit/translation_store.cpp ------------------------------------
+// Read on every call, never latched.
+VITREO_SWITCH(translation_store_dir, "VITREO_TRANSLATION_STORE_DIR", String,
+              String, nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Directory of the translation store, overriding the capsule's")
+// Read on every call, never latched.
+VITREO_SWITCH(translation_store_max_mb, "VITREO_TRANSLATION_STORE_MAX_MB",
+              String, String, nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Cap of one translation store in MiB (default 4096); all stores of a "
+              "capsule together may take twice that")
+// Read on every call, never latched.
+VITREO_SWITCH(translation_store_verify, "VITREO_TRANSLATION_STORE_VERIFY",
+              String, String, nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Verify adopted translations: all, or one in N")
+// Read on every call, never latched.
+VITREO_SWITCH(translation_store_env_registry,
+              "VITREO_TRANSLATION_STORE_ENV_REGISTRY", Flag, Not0Exact, On,
+              EveryCall, NoMarker, User, NoEmitter,
+              "0 keys the translation store on every VITREO_* variable again, "
+              "registered NoEmitter switches the JIT never reads included")
+// Read on every call, never latched.
+VITREO_SWITCH(translation_store_xbuild, "VITREO_TRANSLATION_STORE_XBUILD",
+              Flag, Not0Exact, On, EveryCall, NoMarker, User, NoEmitter,
+              "0 refuses stored blocks that bake helper addresses from another "
+              "build of the same JIT sources instead of mapping the helpers by "
+              "exported symbol name")
+// Read on every call, never latched.
+VITREO_SWITCH(translation_store_compact_min,
+              "VITREO_TRANSLATION_STORE_COMPACT_MIN", Integer,
+              U32Range(2, 65536, "[tstore]"), 4, EveryCall, NoMarker, User,
+              NoEmitter,
+              "Segments that trigger a compaction of the translation store")
+// Read on every call, never latched.
+VITREO_SWITCH(translation_store_index_wait_ms,
+              "VITREO_TRANSLATION_STORE_INDEX_WAIT_MS", Integer,
+              U32Range(0, 10000, "[tstore]"), 100, EveryCall, NoMarker, User,
+              NoEmitter,
+              "Milliseconds a reader waits for the store index")

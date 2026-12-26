@@ -75,7 +75,7 @@ const std::vector<PrefixClass>& prefix_classes() {
 }
 
 /// REX bytes worth enumerating in long mode. REX.R/B are what reach R8-R15
-/// and XMM8-15 — the axis behind the single most common partial lowering on
+/// and XMM8-15 -- the axis behind the single most common partial lowering on
 /// this tree (88 `fits_ldr_*_offset` bails).
 const std::vector<uint8_t>& rex_bytes(unsigned mode) {
     static const std::vector<uint8_t> none = {0x00};
@@ -127,7 +127,7 @@ bool has_memory_operand(const DecodedInstruction& in) {
 
 /// Is the legacy prefix at `idx` architecturally INERT for this instruction?
 ///
-/// This is the filter that keeps the scoreboard honest. The decoder accepts
+/// This is the filter that keeps the scoreboard accurate. The decoder accepts
 /// `66 0F 58 C1` (ADDPS with a redundant operand-size prefix) and `67 0F B0 C1`
 /// (CMPXCHG on registers with an address-size prefix that addresses nothing).
 /// Counting those as distinct forms we owe a lowering inflates the denominator
@@ -196,9 +196,9 @@ bool vex_w_is_live(const std::vector<uint8_t>& bytes, unsigned mode) {
 /// Is a VEX-prefixed candidate a real instruction, or the decoder falling
 /// through to the legacy map?
 ///
-/// RETIRED 2026-09-11 as a filter: the decoder now performs this check itself
+/// No longer a filter: the decoder now performs this check itself
 /// (`decoder.cpp`, the VEX map-1 vector-operand test), which is where it
-/// belongs — a guest executing one of these encodings must fault, not merely
+/// belongs -- a guest executing one of these encodings must fault, not merely
 /// be excluded from a test's denominator. Kept as a belt-and-braces assertion
 /// that the enumerator never reintroduces one: if the decoder regresses, the
 /// form count rises and the enumerator-health gate notices.
@@ -206,7 +206,7 @@ bool vex_w_is_live(const std::vector<uint8_t>& bytes, unsigned mode) {
 /// Vitreo's decoder accepts `C4 E1 F8 B6 C1` and reports MOVZX r64, r/m8.
 /// There is no VEX encoding of MOVZX: VEX with map 1 opcode B6 is `#UD` on
 /// hardware (Intel SDM Vol. 2A §2.3). Left in, these phantom forms dominate
-/// the gap list — 110 "missing lowerings" for MOVZX alone, none of them real —
+/// the gap list -- 110 "missing lowerings" for MOVZX alone, none of them real --
 /// and would send work at encodings no guest can execute.
 ///
 /// The test: a VEX form is real if it operates on vector registers, or if the
@@ -230,7 +230,7 @@ bool vex_form_is_real(const std::vector<uint8_t>& bytes, unsigned mmmmm,
     }
     // Map 1 (0F) under VEX is the SSE/AVX map: every instruction it defines
     // operates on vector registers. A map-1 VEX form with no vector operand is
-    // therefore the decoder falling through to the legacy two-byte map — the
+    // therefore the decoder falling through to the legacy two-byte map -- the
     // MOVZX/MOVSX/LFS case. The VEX-encoded GPR families (BMI1, BMI2) live in
     // maps 2 and 3, which is why only map 1 is filtered here.
     (void)bytes;

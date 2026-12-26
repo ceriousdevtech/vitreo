@@ -20,13 +20,13 @@
 #include <string_view>
 #include <unordered_map>
 #include <vector>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-class Marshaler;
+namespace vitreo::winapi::inline gdip {
 class GdiplusManager;
-}
+} // namespace vitreo::winapi::gdip
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 /// GpStatus (GdiPlusTypes.h `enum Status`).
 enum class Status : u32 {

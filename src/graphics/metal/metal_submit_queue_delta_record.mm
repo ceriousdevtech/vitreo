@@ -24,6 +24,7 @@
 #include "graphics/contracts/slim_record.hpp"
 
 #include <algorithm>
+#include <span>
 #include <string>
 #include <vector>
 #include <chrono>
@@ -41,27 +42,48 @@ const CsDraw& default_draw() {
     return *empty;
 }
 
-/// Serialises DeltaDraws into a byte vector.
+/// The bytes of the DeltaDraw being written. The storage only grows and is
+/// reused draw after draw, so an entry is one capacity check and its copies
+/// rather than a vector insert per field and a push_back per pad byte.
+struct DeltaBytes {
+    std::vector<u8> store;
+    usize used{0};
+    [[nodiscard]] u8* data() noexcept { return store.data(); }
+    [[nodiscard]] const u8* data() const noexcept { return store.data(); }
+    [[nodiscard]] usize size() const noexcept { return used; }
+    void clear() noexcept { used = 0; }
+    /// Room for @p more bytes at the end; the caller advances `used`.
+    [[nodiscard]] u8* tail(usize more) {
+        if (more > store.size() - used) [[unlikely]] {
+            store.resize(std::max(used + more, store.size() * 2 + 1024));
+        }
+        return store.data() + used;
+    }
+};
+
+/// Serialises DeltaDraws into a DeltaBytes.
 struct DeltaWriter {
-    std::vector<u8>& out;
+    DeltaBytes& out;
     std::vector<void*>* retains;  ///< handles carried; null: none taken
     u16 entries{0};
 
     void raw(const void* data, usize size) {
-        const auto* bytes = static_cast<const u8*>(data);
-        out.insert(out.end(), bytes, bytes + size);
-    }
-    void pad8() {
-        while ((out.size() & 7u) != 0) out.push_back(0);
+        std::memcpy(out.tail(size), data, size);
+        out.used += size;
     }
     void entry(u16 field, u32 a, const void* payload, usize size) {
         DeltaEntry e{};
         e.field = field;
         e.bytes = static_cast<u16>((size + 7u) & ~usize{7});
         e.a = a;
-        raw(&e, sizeof(e));
-        if (size != 0) raw(payload, size);
-        pad8();
+        // Every DeltaDraw part is a multiple of 8 bytes, so the entry stays
+        // 8-aligned: its payload is zero-padded to e.bytes.
+        const usize total = sizeof(e) + e.bytes;
+        u8* const at = out.tail(total);
+        std::memcpy(at, &e, sizeof(e));
+        if (e.bytes != size) std::memset(at + total - 8u, 0, 8u);
+        if (size != 0) std::memcpy(at + sizeof(e), payload, size);
+        out.used += total;
         ++entries;
     }
     void retain(void* handle) {
@@ -82,7 +104,34 @@ struct DeltaWriter {
         // base; generation/chain validation forces a keyframe or a retry.
         if (h != previous) retain(h);
     }
+    /// The residency list's references: as handle_offset, a handle @p base
+    /// already lists is owned by this recording (a keyframe's base lists
+    /// nothing), so only the handles new to the list take one.
+    void resident(std::span<void* const> cur, std::span<void* const> base) {
+        if (retains == nullptr) return;
+        for (usize i = 0; i < cur.size(); ++i) {
+            void* const handle = cur[i];
+            if (i < base.size() && base[i] == handle) continue;
+            if (std::find(base.begin(), base.end(), handle) != base.end()) {
+                continue;
+            }
+            retain(handle);
+        }
+    }
 };
+
+/// Bit i set where @p a and @p b differ at i: one branch-free pass over a
+/// slot array, so write_delta_fields visits only the slots a draw changed.
+template <typename T, usize N>
+[[gnu::always_inline]] inline u32 diff_mask(const std::array<T, N>& a,
+                                            const std::array<T, N>& b) {
+    static_assert(N <= 32);
+    u32 mask = 0;
+    for (usize i = 0; i < N; ++i) {
+        mask |= static_cast<u32>(a[i] != b[i]) << i;
+    }
+    return mask;
+}
 
 /// The entries of @p cur that differ from @p base, which is the stream's
 /// previous draw (or default_draw() for a keyframe). Push blocks are not
@@ -115,14 +164,14 @@ void write_delta_fields(DeltaWriter& w, const CsDraw& cur, const CsDraw& base) {
     if (cur.vertex_stream_count != base.vertex_stream_count) {
         w.entry(kFStreamCount, cur.vertex_stream_count, nullptr, 0);
     }
-    for (u16 i = 0; i < 16; ++i) {
-        if (cur.vertex_buffers[i] != base.vertex_buffers[i] ||
-            cur.vertex_offsets[i] != base.vertex_offsets[i] ||
-            cur.vertex_slots[i] != base.vertex_slots[i]) {
-            w.handle_offset(static_cast<u16>(kFStream + i), cur.vertex_buffers[i],
-                            cur.vertex_offsets[i], base.vertex_buffers[i],
-                            cur.vertex_slots[i]);
-        }
+    for (u32 m = diff_mask(cur.vertex_buffers, base.vertex_buffers) |
+                 diff_mask(cur.vertex_offsets, base.vertex_offsets) |
+                 diff_mask(cur.vertex_slots, base.vertex_slots);
+         m != 0; m &= m - 1) {
+        const u16 i = static_cast<u16>(__builtin_ctz(m));
+        w.handle_offset(static_cast<u16>(kFStream + i), cur.vertex_buffers[i],
+                        cur.vertex_offsets[i], base.vertex_buffers[i],
+                        cur.vertex_slots[i]);
     }
     if (cur.index_buffer != base.index_buffer ||
         cur.index_offset != base.index_offset ||
@@ -132,28 +181,38 @@ void write_delta_fields(DeltaWriter& w, const CsDraw& cur, const CsDraw& base) {
                         (cur.index_type & 0xFFFFu) |
                             (cur.indexed ? 0x10000u : 0u));
     }
-    for (u16 i = 0; i < 16; ++i) {
-        if (cur.vs_cbuffer[i] != base.vs_cbuffer[i] ||
-            cur.vs_cbuffer_off[i] != base.vs_cbuffer_off[i]) {
+    // The slots any of the per-slot arrays changes, then each slot's entries
+    // in field order.
+    const u32 vs_cb = diff_mask(cur.vs_cbuffer, base.vs_cbuffer) |
+                      diff_mask(cur.vs_cbuffer_off, base.vs_cbuffer_off);
+    const u32 ps_cb = diff_mask(cur.ps_cbuffer, base.ps_cbuffer) |
+                      diff_mask(cur.ps_cbuffer_off, base.ps_cbuffer_off);
+    const u32 tex = diff_mask(cur.textures, base.textures);
+    const u32 samp = diff_mask(cur.samplers, base.samplers);
+    const u32 vtex = diff_mask(cur.vertex_textures, base.vertex_textures);
+    const u32 vsamp = diff_mask(cur.vertex_samplers, base.vertex_samplers);
+    for (u32 m = vs_cb | ps_cb | tex | samp | vtex | vsamp; m != 0; m &= m - 1) {
+        const u16 i = static_cast<u16>(__builtin_ctz(m));
+        const u32 bit = 1u << i;
+        if ((vs_cb & bit) != 0) {
             w.handle_offset(static_cast<u16>(kFVsCb + i), cur.vs_cbuffer[i],
                             cur.vs_cbuffer_off[i], base.vs_cbuffer[i]);
         }
-        if (cur.ps_cbuffer[i] != base.ps_cbuffer[i] ||
-            cur.ps_cbuffer_off[i] != base.ps_cbuffer_off[i]) {
+        if ((ps_cb & bit) != 0) {
             w.handle_offset(static_cast<u16>(kFPsCb + i), cur.ps_cbuffer[i],
                             cur.ps_cbuffer_off[i], base.ps_cbuffer[i]);
         }
-        if (cur.textures[i] != base.textures[i]) {
+        if ((tex & bit) != 0) {
             w.handle(static_cast<u16>(kFTex + i), cur.textures[i], true);
         }
         // Samplers live for the process (MetalPassStateCache): not owned.
-        if (cur.samplers[i] != base.samplers[i]) {
+        if ((samp & bit) != 0) {
             w.handle(static_cast<u16>(kFSamp + i), cur.samplers[i], false);
         }
-        if (cur.vertex_textures[i] != base.vertex_textures[i]) {
+        if ((vtex & bit) != 0) {
             w.handle(static_cast<u16>(kFVTex + i), cur.vertex_textures[i], true);
         }
-        if (cur.vertex_samplers[i] != base.vertex_samplers[i]) {
+        if ((vsamp & bit) != 0) {
             w.handle(static_cast<u16>(kFVSamp + i), cur.vertex_samplers[i], false);
         }
     }
@@ -188,37 +247,61 @@ void write_delta_fields(DeltaWriter& w, const CsDraw& cur, const CsDraw& base) {
             cur.depth_bias_clamp};
         w.entry(kFRaster, 0, &p, sizeof(p));
     }
-    for (u16 i = 0; i < 8; ++i) {
-        if (cur.ps_uav_buffer[i] != base.ps_uav_buffer[i] ||
-            cur.ps_uav_buffer_off[i] != base.ps_uav_buffer_off[i]) {
-            w.handle_offset(static_cast<u16>(kFUav + i), cur.ps_uav_buffer[i],
-                            cur.ps_uav_buffer_off[i], base.ps_uav_buffer[i]);
-        }
+    for (u32 m = diff_mask(cur.ps_uav_buffer, base.ps_uav_buffer) |
+                 diff_mask(cur.ps_uav_buffer_off, base.ps_uav_buffer_off);
+         m != 0; m &= m - 1) {
+        const u16 i = static_cast<u16>(__builtin_ctz(m));
+        w.handle_offset(static_cast<u16>(kFUav + i), cur.ps_uav_buffer[i],
+                        cur.ps_uav_buffer_off[i], base.ps_uav_buffer[i]);
     }
-    for (u16 i = 0; i < graphics::BACKEND_MAX_UAV_COUNTER_BINDINGS; ++i) {
-        if (cur.ps_uav_counter[i] != base.ps_uav_counter[i] ||
-            cur.ps_uav_counter_off[i] != base.ps_uav_counter_off[i]) {
-            w.handle_offset(static_cast<u16>(kFCounter + i), cur.ps_uav_counter[i],
-                            cur.ps_uav_counter_off[i], base.ps_uav_counter[i]);
-        }
+    for (u32 m = diff_mask(cur.ps_uav_counter, base.ps_uav_counter) |
+                 diff_mask(cur.ps_uav_counter_off, base.ps_uav_counter_off);
+         m != 0; m &= m - 1) {
+        const u16 i = static_cast<u16>(__builtin_ctz(m));
+        w.handle_offset(static_cast<u16>(kFCounter + i), cur.ps_uav_counter[i],
+                        cur.ps_uav_counter_off[i], base.ps_uav_counter[i]);
     }
     if (cur.ps_statistics != base.ps_statistics ||
         cur.ps_statistics_off != base.ps_statistics_off) {
         w.handle_offset(kFStats, cur.ps_statistics, cur.ps_statistics_off,
                         base.ps_statistics);
     }
-    for (u16 i = 0; i < graphics::BACKEND_MAX_DESCRIPTOR_SETS; ++i) {
-        if (cur.vs_descriptor_tables[i] != base.vs_descriptor_tables[i]) {
-            w.handle(static_cast<u16>(kFVsTable + i), cur.vs_descriptor_tables[i], true);
+    const u32 vs_set = diff_mask(cur.vs_descriptor_tables, base.vs_descriptor_tables) |
+                       diff_mask(cur.vs_descriptor_offsets, base.vs_descriptor_offsets);
+    const u32 ps_set = diff_mask(cur.ps_descriptor_tables, base.ps_descriptor_tables) |
+                       diff_mask(cur.ps_descriptor_offsets, base.ps_descriptor_offsets);
+    const u32 os_set = diff_mask(cur.os_descriptor_tables, base.os_descriptor_tables) |
+                       diff_mask(cur.os_descriptor_offsets, base.os_descriptor_offsets);
+    for (u32 m = vs_set | ps_set | os_set; m != 0; m &= m - 1) {
+        const u16 i = static_cast<u16>(__builtin_ctz(m));
+        const u32 bit = 1u << i;
+        if ((vs_set & bit) != 0) {
+            w.handle_offset(static_cast<u16>(kFVsTable + i), cur.vs_descriptor_tables[i],
+                            cur.vs_descriptor_offsets[i], base.vs_descriptor_tables[i]);
         }
-        if (cur.ps_descriptor_tables[i] != base.ps_descriptor_tables[i]) {
-            w.handle(static_cast<u16>(kFPsTable + i), cur.ps_descriptor_tables[i], true);
+        if ((ps_set & bit) != 0) {
+            w.handle_offset(static_cast<u16>(kFPsTable + i), cur.ps_descriptor_tables[i],
+                            cur.ps_descriptor_offsets[i], base.ps_descriptor_tables[i]);
+        }
+        if ((os_set & bit) != 0) {
+            w.handle_offset(static_cast<u16>(kFOsTable + i), cur.os_descriptor_tables[i],
+                            cur.os_descriptor_offsets[i], base.os_descriptor_tables[i]);
         }
     }
     if (cur.resident != base.resident) {
         w.entry(kFResident, static_cast<u32>(cur.resident.size()),
                 cur.resident.data(), cur.resident.size() * sizeof(void*));
-        for (void* r : cur.resident) w.retain(r);
+        w.resident(cur.resident, base.resident);
+    }
+    if (cur.write_ranges_known != base.write_ranges_known || cur.write_ranges != base.write_ranges) {
+        // An entry's payload length is 16 bits: more ranges than fit are
+        // recorded as not known, which counts every written buffer whole.
+        constexpr usize kMaximumRanges = 0xFFF8u / sizeof(BufferWriteRange);
+        const bool fits = cur.write_ranges.size() <= kMaximumRanges;
+        const bool known = cur.write_ranges_known && fits;
+        const usize count = fits ? cur.write_ranges.size() : 0u;
+        w.entry(kFWriteRanges, static_cast<u32>(count) | (known ? kWriteRangesKnown : 0u),
+                cur.write_ranges.data(), count * sizeof(BufferWriteRange));
     }
     const auto same_vectors = [](const auto& a, const auto& b) {
         return a.size() == b.size() &&
@@ -273,6 +356,7 @@ void begin_delta(DeltaWriter& w, const CsDraw& cur, bool keyframe) {
     params.indirect_offset = cur.indirect_offset;
     params.tess_factors = cur.tess_factors;
     params.tess_factors_offset = cur.tess_factors_offset;
+    params.patch_start = cur.patch_start;
     params.patch_count = cur.patch_count;
     params.patch_control_points = cur.patch_control_points;
     w.raw(&params, sizeof(params));
@@ -304,7 +388,7 @@ struct DeltaProducer {
     /// The interned push blocks the last draw bound.
     std::array<const u8*, 2> push{};
     std::array<u32, 2> push_size{};
-    std::vector<u8> bytes;
+    DeltaBytes bytes;
     std::vector<void*> retains;
 };
 DeltaProducer& delta_producer() {
@@ -331,9 +415,9 @@ bool MetalSubmitQueue::record_draw_delta(u64 gen, u64 pass_id) {
     DeltaProducer& p = delta_producer();
     CsDraw& cur = p.draws[p.cur];
     const CsDraw& last = p.draws[p.cur ^ 1u];
-    // ---- P0 state census (VITREO_D3D11_STATE_CENSUS=1, DIAGNOSTIC).
+    // ---- state census (VITREO_D3D11_STATE_CENSUS=1, DIAGNOSTIC).
     if (g_draw_census) [[unlikely]] census_record_draw(cur);
-    // ---- end P0 state census
+    // ---- end state census
     const auto mutation =
         static_cast<DeltaMutation>(g_delta_mutation.load(std::memory_order_relaxed));
     // A new recording starts with a keyframe: nothing in it binds anything

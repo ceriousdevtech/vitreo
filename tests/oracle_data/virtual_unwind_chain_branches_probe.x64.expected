@@ -1,0 +1,44 @@
+ntdll.dll RtlVirtualUnwind=1 RtlLookupFunctionEntry=1
+primary-body caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=1 data=1
+within-primary-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=1 data=1
+primary-to-secondary-rel32 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=1 data=1
+primary-to-secondary-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=1 data=1
+secondary-to-primary-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=1 data=1
+secondary-to-own-start-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=1 data=1
+sibling-rel32 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=1 data=1
+sibling-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=1 data=1
+primary-to-nested-rel32 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=1 data=1
+nested-to-primary-rel32 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=1 data=1
+external-epilog-start-rel32 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=0 data=0
+external-epilog-jump-rel32 caller=1 rsp-slot=6 rbx=1 rbx-slot=0 frame-slot=5 handler=0 data=0
+shared-info-epilog-start-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=0 data=0
+shared-info-epilog-jump-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=0 frame-slot=5 handler=0 data=0
+own-start-add-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=0 data=0
+own-start-jump-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=0 frame-slot=5 handler=0 data=0
+primary-start-add-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=0 data=0
+primary-start-jump-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=0 frame-slot=5 handler=0 data=0
+dynamic-lookup target=1 source-calls=0 target-calls=1 other-calls=0
+dynamic-branch caller=1 rbx=1 source-calls=0 target-calls=1 other-calls=0
+dynamic-external-tail caller=1 rbx=1 source-calls=0 target-calls=1 other-calls=0
+kernel32.dll RtlVirtualUnwind=1 RtlLookupFunctionEntry=1
+primary-body caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=1 data=1
+within-primary-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=1 data=1
+primary-to-secondary-rel32 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=1 data=1
+primary-to-secondary-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=1 data=1
+secondary-to-primary-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=1 data=1
+secondary-to-own-start-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=1 data=1
+sibling-rel32 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=1 data=1
+sibling-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=1 data=1
+primary-to-nested-rel32 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=1 data=1
+nested-to-primary-rel32 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=1 data=1
+external-epilog-start-rel32 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=0 data=0
+external-epilog-jump-rel32 caller=1 rsp-slot=6 rbx=1 rbx-slot=0 frame-slot=5 handler=0 data=0
+shared-info-epilog-start-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=0 data=0
+shared-info-epilog-jump-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=0 frame-slot=5 handler=0 data=0
+own-start-add-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=0 data=0
+own-start-jump-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=0 frame-slot=5 handler=0 data=0
+primary-start-add-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=1 frame-slot=0 handler=0 data=0
+primary-start-jump-rel8 caller=1 rsp-slot=6 rbx=1 rbx-slot=0 frame-slot=5 handler=0 data=0
+dynamic-lookup target=1 source-calls=0 target-calls=1 other-calls=0
+dynamic-branch caller=1 rbx=1 source-calls=0 target-calls=1 other-calls=0
+dynamic-external-tail caller=1 rbx=1 source-calls=0 target-calls=1 other-calls=0

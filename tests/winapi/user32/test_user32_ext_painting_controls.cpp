@@ -49,7 +49,7 @@ TEST_F(User32ExtThunkTest, CheckMenuRadioItemHasStdcallFiveArgs) {
     cpu_.gpr.rdx = 1;
     cpu_.gpr.r8 = 3;
     cpu_.gpr.r9 = 2;
-    // 5th arg (flags) is on stack in x64 after home space — set_return path
+    // 5th arg (flags) is on stack in x64 after home space -- set_return path
     // still consumes via m.arg(); zero flags is fine for the miss path.
     entry.handler(m);
     EXPECT_EQ(cpu_.gpr.rax, 0u);
@@ -557,6 +557,41 @@ TEST_F(User32ExtThunkTest, FlatScrollInfoUpdatesStandardWindowState) {
             entry->handler(m);
             EXPECT_EQ(cpu_.gpr.rax, 0u);
             EXPECT_EQ(hwnd_mgr_.find(hwnd)->scroll_bars[bar].position, 80);
+        }
+    }
+}
+
+// GetDC / GetWindowDC / GetDCEx with no GdiManager wired: there is no DC to
+// hand out, so each returns its documented failure value, NULL:
+//   https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getdc
+//   https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getwindowdc
+//   https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getdcex
+// (This replaces the old fake HDC 0xDC000001.) The screen (hWnd NULL) is used
+// so the window-validity check does not decide the result. Stdcall bytes follow
+// the winuser.h prototypes: GetDC(HWND)=4, GetWindowDC(HWND)=4,
+// GetDCEx(HWND, HRGN, DWORD)=12.
+TEST_F(User32ExtThunkTest, WindowDcExportsReturnNullWithoutGdiManager) {
+    struct Case {
+        const char* name;
+        u32 stdcall_bytes;
+    };
+    for (const Case c : {Case{"GetDC", 4u}, Case{"GetWindowDC", 4u}, Case{"GetDCEx", 12u}}) {
+        SCOPED_TRACE(c.name);
+        const auto entry = find_export(c.name);
+        ASSERT_TRUE(static_cast<bool>(entry.handler));
+        EXPECT_EQ(entry.stdcall_bytes, c.stdcall_bytes);
+        for (const bool x86 : {true, false}) {
+            SCOPED_TRACE(x86 ? "x86" : "x64");
+            cpu_.mode = x86 ? cpu::CpuMode::Protected : cpu::CpuMode::Long;
+            Marshaler m(memory_);
+            m.attach_cpu(cpu_);
+            cpu_.gpr.rcx = 0;
+            cpu_.gpr.rdx = 0;
+            cpu_.gpr.r8 = 0;
+            for (u32 i = 1; i <= 3; ++i) (void)memory_.write_u32(cpu_.gpr.rsp + 4 * i, 0);
+            cpu_.gpr.rax = 0xDC000001u;
+            entry.handler(m);
+            EXPECT_EQ(cpu_.gpr.rax, 0u);
         }
     }
 }

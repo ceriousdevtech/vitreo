@@ -9,13 +9,14 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <optional>
 
 namespace vitreo::graphics {
 
 /// A GPU-written argument block for an indirect draw or dispatch.
 ///
-/// D3D and Metal spell these blocks identically — same members, same order,
-/// same signedness — so the guest's buffer is passed through rather than read
+/// D3D and Metal spell these blocks identically -- same members, same order,
+/// same signedness -- so the guest's buffer is passed through rather than read
 /// back and repacked. Reading the counts on the CPU would defeat the API: the
 /// point is that the GPU produced them and the CPU never sees them.
 ///
@@ -52,6 +53,10 @@ struct BackendDispatchCall {
     /// Buffers bound at compute buffer indices.
     std::array<const BackendBuffer*, BACKEND_MAX_COMPUTE_BUFFERS> buffers{};
     std::array<u64, BACKEND_MAX_COMPUTE_BUFFERS> buffer_offsets{};
+    /// When provided, flat bindings consist only of buffers in this span
+    /// starting at BACKEND_UAV_COUNTER_BUFFER_BASE. All other flat bindings
+    /// are empty. Zero describes a dispatch with no flat bindings.
+    std::optional<unsigned> flat_uav_counter_span;
 
     /// Textures bound at compute texture indices.
     std::array<const BackendTexture2D*, BACKEND_MAX_COMPUTE_TEXTURES> textures{};
@@ -79,10 +84,25 @@ struct BackendDispatchCall {
     /// push-constant block (sampler LOD biases and border colours).
     const void* constants{nullptr};
     usize constants_size{0};
+    /// Nonzero byte offset of a uvec3 dispatch base in the inline block.
+    /// A shader certified for ordered workgroups executes one native group
+    /// per logical group, with this base and a resource barrier between them.
+    u32 ordered_workgroup_base_offset{0};
+    /// The frontend orders this dispatch against the dispatches around it
+    /// only through GraphicsBackendDevice::ordering_barrier (D3D12: two
+    /// dispatches with no barrier between them may overlap; a UAV,
+    /// transition or aliasing barrier, or an ExecuteCommandLists boundary,
+    /// orders them). False: ordered after every earlier dispatch (D3D11,
+    /// and a frontend's own internal kernels).
+    bool explicit_ordering{false};
+    /// With explicit_ordering: an indirect dispatch as well, whose arguments
+    /// an earlier dispatch makes visible only through a barrier (Vulkan:
+    /// VK_ACCESS_INDIRECT_COMMAND_READ_BIT). False: an indirect dispatch is
+    /// ordered after every earlier one.
+    bool indirect_ordered_by_barriers{false};
 
-    /// Descriptor tables, indexed by descriptor set. When any is non-null the
-    /// backend binds tables and ignores the flat buffers/textures/samplers
-    /// above, per the no-mixing rule.
+    /// Descriptor tables, indexed by descriptor set. D3D12 also uses the flat
+    /// buffer slots reserved for standalone UAV counters.
     std::array<const BackendDescriptorTable*, BACKEND_MAX_DESCRIPTOR_SETS>
         descriptor_tables{};
 
@@ -110,7 +130,6 @@ struct BackendNativeStates {
     const BackendDepthStencilState* depth_stencil{nullptr};
 };
 
-// ---- WS5 begin ----
 /// A draw through an object+mesh pipeline (BackendPipeline::is_mesh): the
 /// object stage launches `mesh_groups` mesh threadgroups in chunks of at most
 /// 1024 per object threadgroup (WWDC22 10162; Feature Set Tables).
@@ -176,15 +195,26 @@ struct BackendMeshDraw {
     }
     [[nodiscard]] bool active() const { return object_threadgroups != 0 || d3d12_dispatch(); }
 };
-// ---- WS5 end ----
+
+/// BackendDrawCall::stencil_reference: bits 0-7 front, 8-15 back.
+inline constexpr u32 kSeparateStencilReference = 0x80000000u;
 
 struct BackendDrawCall {
     /// Explicit frontend certificate: every indirectly reachable resource is
     /// read-only in the FINAL executable stages. Unknown/native MSL is false.
     /// Render/depth attachments remain governed by their separate bindings.
     bool indirect_resources_read_only{false};
+    /// The runtime generated indexed arguments and proved their index span
+    /// against this draw's bound index buffer. Guest arguments never set this.
+    bool indirect_index_span_proven{false};
+    /// The frontend orders this draw's buffer writes before a later draw's
+    /// indirect-argument read only through a barrier it records
+    /// (GraphicsBackendDevice::attachment_barrier / ordering_barrier), as
+    /// Vulkan requires of its applications: with none between them, the later
+    /// draw may read the records as they were. False: draws are ordered as
+    /// submitted (D3D11), and a write may reach the next draw's record.
+    bool writes_ordered_by_barriers{false};
     const BackendPipeline* pipeline{nullptr};
-    // ---- WS5 begin ----
     /// With a mesh pipeline: the mesh dispatch. Every binding the call puts
     /// in a vertex-stage field (constant buffers, textures, samplers, SRV
     /// buffers, the push block at 0) is bound on the MESH stage instead;
@@ -205,7 +235,6 @@ struct BackendDrawCall {
             kNone{};
         return mesh != nullptr ? mesh->object_descriptor_tables : kNone;
     }
-    // ---- WS5 end ----
     BackendPrimitiveTopology topology{BackendPrimitiveTopology::TriangleList};
 
     /// Slot 0 convenience alias; prefer `vertex_buffers[0]`.
@@ -218,7 +247,7 @@ struct BackendDrawCall {
         vertex_buffers{};
     std::array<u64, BACKEND_MAX_VERTEX_BUFFERS> vertex_buffer_offsets{};
     /// Each stream's stride, read only when `pipeline` was built with
-    /// BackendPipelineDesc::dynamic_vertex_strides (non-zero there).
+    /// BackendPipelineDesc::dynamic_vertex_strides.
     std::array<u32, BACKEND_MAX_VERTEX_BUFFERS> vertex_buffer_strides{};
 
     /// Vertex pulling (graphics::DxbcTranslationOptions::vertex_pulling):
@@ -234,6 +263,23 @@ struct BackendDrawCall {
     /// pipeline built from a capture vertex shader writes it.
     const BackendBuffer* vertex_capture_buffer{nullptr};
     u64 vertex_capture_buffer_offset{0};
+    /// The vertex stage of an earlier draw in this render pass wrote what
+    /// this draw's vertex stage reads (its index buffer: the D3D12 cull
+    /// index pass): a buffer barrier between the two vertex stages.
+    bool barrier_before_vertex{false};
+    /// False: the pipeline's shaders take their samplers from descriptor
+    /// tables only, and the backend need not resolve `samplers` and
+    /// `vertex_samplers`.
+    bool binds_samplers{true};
+    /// True: what the shaders reach is in the descriptor tables (both stages
+    /// have the same ones), behind the vertex-pull table, in the push
+    /// constants and in SRV-buffer slot BACKEND_VULKAN_DYNAMIC_OFFSETS_SRV_SLOT
+    /// (both stages the same). Every other buffer, texture, sampler, UAV,
+    /// counter, capture and mesh field is unset; the backend need not look.
+    /// `vertex_buffers` has no gaps, and its buffers are heaps'
+    /// (BackendHeapDesc::always_resident and stage_ordering): kept alive for
+    /// the draw, not declared to it.
+    bool resources_in_tables{false};
 
     /// Null for a non-indexed draw.
     const BackendBuffer* index_buffer{nullptr};
@@ -383,6 +429,14 @@ struct BackendDrawCall {
     /// x, y, width, height, near, far.
     std::array<float, 6> viewport{};
     bool scissor_enabled{false};
+    /// Vulkan per-face stencil compare/write masks (VkStencilOpState): with
+    /// separate_back_stencil_masks the back face uses these instead of
+    /// stencil_read_mask / stencil_write_mask. D3D never sets it. Held here,
+    /// in the padding after scissor_enabled, because the call has a size
+    /// ratchet (BackendBindingLayout.CallStructsStayWithinTheirSizeRatchet).
+    bool separate_back_stencil_masks{false};
+    u8 back_stencil_read_mask{0xFF};
+    u8 back_stencil_write_mask{0xFF};
     /// left, top, right, bottom.
     std::array<int, 4> scissor{};
     /// Viewport ARRAY, for shaders that write D3D's SV_ViewportArrayIndex.
@@ -398,8 +452,12 @@ struct BackendDrawCall {
 
     /// A patch draw through a tessellation pipeline (11.17): `patch_count`
     /// patches of `patch_control_points` control points, factors read from
-    /// `tessellation_factors` (one record per patch). The vertex counts and
-    /// buffers above are unused.
+    /// `tessellation_factors` (one record per patch), the first patch and
+    /// its record `patch_start` ([[patch_id]] counts from it). The vertex
+    /// counts and buffers above are unused. With `indirect` the counts are
+    /// read as MTLDrawPatchIndirectArguments: {patches, instances, first
+    /// patch, first instance}.
+    unsigned patch_start{0};
     const BackendBuffer* tessellation_factors{nullptr};
     unsigned patch_count{0};
     unsigned patch_control_points{0};
@@ -427,6 +485,9 @@ struct BackendDrawCall {
     bool stencil_test_enabled{false};
     u8 stencil_read_mask{0xFF};
     u8 stencil_write_mask{0xFF};
+    /// Bits 0-7: the stencil reference (both faces). With
+    /// kSeparateStencilReference set, bits 0-7 are the front face's and bits
+    /// 8-15 the back face's (Vulkan VkStencilOpState::reference per face).
     u32 stencil_reference{0};
     BackendStencilFaceDesc front_stencil{};
     BackendStencilFaceDesc back_stencil{};

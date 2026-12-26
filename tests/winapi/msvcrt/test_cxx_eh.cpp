@@ -2,8 +2,8 @@
 // Test for the MSVC C++ EH personality (`__CxxFrameHandler3`) replacement
 // in src/winapi/msvcrt/cxx_eh.cpp.
 //
-// We synthesise a minimal MSVC C++ EH layout in guest memory — FuncInfo +
-// TryBlockMap + HandlerArray + TypeDescriptor + ThrowInfo + CatchableType —
+// We synthesise a minimal MSVC C++ EH layout in guest memory -- FuncInfo +
+// TryBlockMap + HandlerArray + TypeDescriptor + ThrowInfo + CatchableType --
 // and verify that dispatch_cxx_exception_32 produces the right result for
 // the matching, type-mismatch, and out-of-try-range cases.
 
@@ -19,7 +19,7 @@ using namespace vitreo::winapi;
 
 namespace {
 
-// Layout helpers — keep all offsets in one place.
+// Layout helpers -- keep all offsets in one place.
 struct GuestLayout {
     static constexpr GuestAddr REGION_BASE   = 0x10000;
     static constexpr u32       REGION_SIZE   = 0x10000;
@@ -113,7 +113,7 @@ LayoutAddrs build_layout(GuestMemory& mem, const CxxScenario& s) {
     (void)mem.write_u32(ct + 0,  0);                            // properties
     (void)mem.write_u32(ct + 4,  base + GL::THROW_TD_OFF);      // pType
     (void)mem.write_u32(ct + 8,  0);                            // pmd.mdisp
-    (void)mem.write_u32(ct + 12, 0);                            // pmd.pdisp
+    (void)mem.write_u32(ct + 12, 0xFFFFFFFFu);                  // pmd.pdisp: no vbase
     (void)mem.write_u32(ct + 16, 0);                            // pmd.vdisp
     (void)mem.write_u32(ct + 20, 4);                            // size_or_offset
     (void)mem.write_u32(ct + 24, 0);                            // copy_function
@@ -200,7 +200,7 @@ TEST_F(CxxEhTest, MatchesExactTypeName) {
 TEST_F(CxxEhTest, EllipsisCatchMatchesAnything) {
     CxxScenario s{
         .throw_type = ".?AVBoostException@@",
-        .catch_type = "",                 // catch(...) — empty type descriptor
+        .catch_type = "",                 // catch(...) -- empty type descriptor
         .by_reference = true,
         .current_state = 0,
         .try_low = 0, .try_high = 0,
@@ -323,7 +323,7 @@ TEST_F(CxxEhTest, CatchFuncletCallbackStackAccountsForSyntheticReturn) {
     EXPECT_EQ(callback_stack.value(), saved_epilogue_sp + sizeof(u32));
 }
 
-// The synthetic return address is pushed at exactly the MSVC epilogue SP —
+// The synthetic return address is pushed at exactly the MSVC epilogue SP --
 // the dword the shared epilogue later pops into EDI. Callers that run the
 // funclet via run_guest_callback must restore this slot after the callback.
 TEST_F(CxxEhTest, CatchFuncletSentinelSlotIsEpilogueNonvolatileHome) {
@@ -356,7 +356,7 @@ TEST_F(CxxEhTest, CatchFuncletSentinelSlotIsEpilogueNonvolatileHome) {
 // catch-by-reference binds straight to it. Windows keeps it alive by running
 // the catch body on the dispatcher's stack, below the throw site; entering the
 // funclet at the catch function's own (unwound) ESP instead lets the first
-// function the catch body calls reuse those bytes — the catch parameter then
+// function the catch body calls reuse those bytes -- the catch parameter then
 // dereferences a vftable pointer some unrelated callee overwrote.
 TEST_F(CxxEhTest, CatchFuncletEntersBelowTheThrowSiteSoTheObjectSurvives) {
     constexpr u32 saved_epilogue_sp = 0x0001E000u;

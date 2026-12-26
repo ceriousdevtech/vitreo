@@ -11,18 +11,20 @@
 
 #include "winapi/user32/registration/registration_parts.hpp"
 
+#include "winapi/core/export_table.hpp"
+
 #include "ipc/hwnd_registry.hpp"
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/user32/windows/nc_metrics.hpp"
 #include "winapi/user32/windows/set_cursor_pos.hpp"
 #include "winapi/user32/messages/mouse_in_pointer.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/user32/user32_internal.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "winapi/user32/windows/kbd_layout.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 #include "winapi/user32/windows/window.hpp"
@@ -45,17 +47,11 @@
 
 #include <unordered_map>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
-void add_user32_ext_exports_pointer_display_rawinput(DllExports& exports, User32ExtManager& mgr) {
-    // ===== Additional Win32 stubs =====
-    exports.entries.push_back(ExportEntry{
-        "TrackMouseEvent", 0,
-        [&mgr](Marshaler& m) { mgr.impl_TrackMouseEvent(m); },
-        4});
-    exports.entries.push_back(ExportEntry{
-        "GetPointerInfo", 0,
-        [](Marshaler& m) {
+namespace {
+
+void user32_GetPointerInfo(Marshaler& m) {
             // The mouse is pointer id 1; its POINTER_INFO is the one recorded
             // for the calling thread's most recently retrieved pointer
             // message. Before any, and for any other id, ERROR_INVALID_PARAMETER
@@ -88,215 +84,55 @@ void add_user32_ext_exports_pointer_display_rawinput(DllExports& exports, User32
                 return;
             }
             m.set_return(1u);
-        },
-        8});
-    exports.entries.push_back(ExportEntry{
-        "EnableMouseInPointer", 0,
-        [](Marshaler& m) {
+}
+
+void user32_EnableMouseInPointer(Marshaler& m) {
             const auto result = mouse_in_pointer::enable(m.arg(0));
             if (!result.ok) set_last_error(result.error);
             m.set_return(result.ok ? 1u : 0u);
-        },
-        4});
-    exports.entries.push_back(ExportEntry{
-        "IsMouseInPointerEnabled", 0,
-        [](Marshaler& m) {
-            m.set_return(mouse_in_pointer::enabled() ? 1u : 0u);
-        },
-        0});
-    exports.entries.push_back(ExportEntry{
-        "AttachThreadInput", 0,
-        [&mgr](Marshaler& m) {
-        if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return; }
-        mgr.impl_AttachThreadInput(m); },
-        12});
-    exports.entries.push_back(ExportEntry{
-        "ClipCursor", 0,
-        // NULL frees the cursor ("ClipCursor(NULL)=1").
-        [&mgr](Marshaler& m) { mgr.impl_ClipCursor(m); },
-        4});
-    exports.entries.push_back(ExportEntry{
-        "GetClipCursor", 0,
-        // NULL: FALSE, error untouched ("GetClipCursor(NULL)=0 err=57005").
-        [&mgr](Marshaler& m) { mgr.impl_GetClipCursor(m); },
-        4});
-    // SendNotifyMessageA/W: make_message_send_exports (message_send.cpp).
-    exports.entries.push_back(ExportEntry{
-        "SetMenuItemInfoW", 0,
-        [&mgr](Marshaler& m) {
-        if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return; }
-        mgr.impl_SetMenuItemInfoW(m); },
-        16});
-    exports.entries.push_back(ExportEntry{
-        "SetMenuItemInfoA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_SetMenuItemInfoA(m); },
-        16});
-    exports.entries.push_back(ExportEntry{
-        "GetMenuStringA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetMenuStringA(m); },
-        20});
-    exports.entries.push_back(ExportEntry{
-        "RegisterDeviceNotificationW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_RegisterDeviceNotificationW(m); },
-        12});
-    exports.entries.push_back(ExportEntry{
-        "UnregisterDeviceNotification", 0,
-        [&mgr](Marshaler& m) { mgr.impl_UnregisterDeviceNotification(m); },
-        4});
-    exports.entries.push_back(ExportEntry{
-        "RegisterPowerSettingNotification", 0,
-        [&mgr](Marshaler& m) {
-            mgr.impl_RegisterPowerSettingNotification(m);
-        },
-        12});
-    exports.entries.push_back(ExportEntry{
-        "UnregisterPowerSettingNotification", 0,
-        [&mgr](Marshaler& m) {
-            mgr.impl_UnregisterPowerSettingNotification(m);
-        },
-        4});
-    exports.entries.push_back(ExportEntry{
-        "RegisterSuspendResumeNotification", 0,
-        [&mgr](Marshaler& m) { mgr.impl_RegisterSuspendResumeNotification(m); },
-        8});
-    exports.entries.push_back(ExportEntry{
-        "UnregisterSuspendResumeNotification", 0,
-        [&mgr](Marshaler& m) { mgr.impl_UnregisterSuspendResumeNotification(m); },
-        4});
-    exports.entries.push_back(ExportEntry{
-        "SetWinEventHook", 0,
-        [&mgr](Marshaler& m) { mgr.impl_SetWinEventHook(m); },
-        28});
-    exports.entries.push_back(ExportEntry{
-        "UnhookWinEvent", 0,
-        [&mgr](Marshaler& m) { mgr.impl_UnhookWinEvent(m); },
-        4});
-    exports.entries.push_back(ExportEntry{
-        "FlashWindowEx", 0,
-        [&mgr](Marshaler& m) { mgr.impl_FlashWindowEx(m); },
-        4});
-    exports.entries.push_back(ExportEntry{
-        "OpenInputDesktop", 0,
-        [&mgr](Marshaler& m) { mgr.impl_OpenInputDesktop(m); },
-        12});
-    exports.entries.push_back(ExportEntry{
-        "OpenDesktopA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_OpenDesktopA(m); },
-        16});
-    exports.entries.push_back(ExportEntry{
-        "OpenDesktopW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_OpenDesktopW(m); },
-        16});
-    exports.entries.push_back(ExportEntry{
-        "CloseDesktop", 0,
-        [&mgr](Marshaler& m) {
-        if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
-        mgr.impl_CloseDesktop(m); },
-        4});
-    exports.entries.push_back(ExportEntry{
-        "EnumDesktopWindows", 0,
-        [&mgr](Marshaler& m) { mgr.impl_EnumDesktopWindows(m); },
-        12});
-    exports.entries.push_back(ExportEntry{
-        "GetShellWindow", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetShellWindow(m); },
-        0});
-    exports.entries.push_back(ExportEntry{
-        "EnumDisplaySettingsA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_EnumDisplaySettingsA(m); },
-        12});
-    exports.entries.push_back(ExportEntry{
-        "EnumDisplaySettingsW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_EnumDisplaySettingsW(m); },
-        12});
-    exports.entries.push_back(ExportEntry{
-        "EnumDisplaySettingsExA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_EnumDisplaySettingsExA(m); },
-        16});
-    exports.entries.push_back(ExportEntry{
-        "EnumDisplaySettingsExW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_EnumDisplaySettingsExW(m); },
-        16});
-    exports.entries.push_back(ExportEntry{
-        "EnumDisplayDevicesA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_EnumDisplayDevicesA(m); },
-        16});
-    exports.entries.push_back(ExportEntry{
-        "ChangeDisplaySettingsExA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_ChangeDisplaySettingsExA(m); },
-        20});
-    exports.entries.push_back(ExportEntry{
-        // Learn (ChangeDisplaySettingsW): the two-argument form is
-        // ChangeDisplaySettingsExW with no device name and no reserved
-        // parameter. Vitreo never reprograms the display, so both report
-        // DISP_CHANGE_SUCCESSFUL; the parameter shapes differ but neither
-        // implementation reads them.
-        "ChangeDisplaySettingsW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_ChangeDisplaySettingsW(m); },
-        8});
+}
 
-    exports.entries.push_back(ExportEntry{
-        "ChangeDisplaySettingsExW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_ChangeDisplaySettingsExW(m); },
-        20});
-    exports.entries.push_back(ExportEntry{
-        "CreateIconFromResource", 0,
-        [&mgr](Marshaler& m) { mgr.impl_CreateIconFromResource(m); },
-        16});
-    exports.entries.push_back(ExportEntry{
-        "CreateIconFromResourceEx", 0,
-        [&mgr](Marshaler& m) {
-        if (m.arg(0) == 0) { m.set_return(0); return; }
-        mgr.impl_CreateIconFromResourceEx(m); },
-        28});
-    exports.entries.push_back(ExportEntry{
-        "CreateIconIndirect", 0,
-        [&mgr](Marshaler& m) { mgr.impl_CreateIconIndirect(m); },
-        4});
-    exports.entries.push_back(ExportEntry{
-        "DialogBoxIndirectParamW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DialogBoxIndirectParamW(m); },
-        20});
-    exports.entries.push_back(ExportEntry{
-        "RegisterRawInputDevices", 0,
-        [&mgr](Marshaler& m) {
+void user32_IsMouseInPointerEnabled(Marshaler& m) {
+            m.set_return(mouse_in_pointer::enabled() ? 1u : 0u);
+}
+
+void user32_AttachThreadInput(Marshaler& m, User32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return; }
-        mgr.impl_RegisterRawInputDevices(m); },
-        12});
-    exports.entries.push_back(ExportEntry{
-        "RegisterPointerDeviceNotifications", 0,
-        [&mgr](Marshaler& m) { mgr.impl_RegisterPointerDeviceNotifications(m); },
-        8});
-    exports.entries.push_back(ExportEntry{
-        "GetPointerDevices", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetPointerDevices(m); },
-        8});
-    exports.entries.push_back(ExportEntry{
-        "GetRawInputDeviceList", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetRawInputDeviceList(m); },
-        12});
-    exports.entries.push_back(ExportEntry{
-        "GetRawInputBuffer", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetRawInputBuffer(m); },
-        12});
-    exports.entries.push_back(ExportEntry{
-        "GetRawInputDeviceInfoA", 0,
-        [&mgr](Marshaler& m) {
+        mgr.impl_AttachThreadInput(m); }
+
+void user32_SetMenuItemInfoW(Marshaler& m, User32ExtManager& mgr) {
+        if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return; }
+        mgr.impl_SetMenuItemInfoW(m); }
+
+// impl_RegisterDeviceNotificationW has a defaulted `bool ansi` parameter, so
+// it is not a row shape; this calls it with the default, as the lambda did.
+void user32_RegisterDeviceNotificationW(Marshaler& m, User32ExtManager& mgr) {
+    mgr.impl_RegisterDeviceNotificationW(m);
+}
+
+void user32_CloseDesktop(Marshaler& m, User32ExtManager& mgr) {
+        if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_HANDLE); m.set_return(0); return; }
+        mgr.impl_CloseDesktop(m); }
+
+void user32_CreateIconFromResourceEx(Marshaler& m, User32ExtManager& mgr) {
+        if (m.arg(0) == 0) { m.set_return(0); return; }
+        mgr.impl_CreateIconFromResourceEx(m); }
+
+void user32_RegisterRawInputDevices(Marshaler& m, User32ExtManager& mgr) {
+        if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return; }
+        mgr.impl_RegisterRawInputDevices(m); }
+
+void user32_GetRawInputDeviceInfoA(Marshaler& m, User32ExtManager& mgr) {
             if (m.arg(3) == 0) { set_last_error(error_codes::ERROR_NOACCESS); m.set_return(0xFFFFFFFFu); return; }
             mgr.impl_GetRawInputDeviceInfoA(m);
-        },
-        16});
-    // UINT GetRegisteredRawInputDevices(PRAWINPUTDEVICE, PUINT, UINT)
-    exports.entries.push_back(ExportEntry{
-        "GetRegisteredRawInputDevices", 0,
-        [&mgr](Marshaler& m) {mgr.impl_GetRegisteredRawInputDevices(m);},
-        12});
-    // BOOL LogicalToPhysicalPoint(HWND, LPPOINT) / PhysicalToLogicalPoint:
-    // identity under Vitreo DPI (no process is scaled). Measured
-    // (physical_cursor_probe, x86 = x64): a NULL or unknown window is FALSE /
-    // ERROR_INVALID_WINDOW_HANDLE with the point untouched; a window succeeds
-    // with the last error untouched.
-    const auto point_conversion = [&mgr](Marshaler& m) {
+}
+
+// BOOL LogicalToPhysicalPoint(HWND, LPPOINT) / PhysicalToLogicalPoint:
+// identity under Vitreo DPI (no process is scaled). Measured
+// (physical_cursor_probe, x86 = x64): a NULL or unknown window is FALSE /
+// ERROR_INVALID_WINDOW_HANDLE with the point untouched; a window succeeds
+// with the last error untouched.
+void user32_point_conversion(Marshaler& m, User32ExtManager& mgr) {
         const auto hwnd = static_cast<windowing::HWND>(m.arg(0));
         const GuestAddr pt = m.arg_ptr(1);
         if (hwnd == 0 ||
@@ -311,26 +147,30 @@ void add_user32_ext_exports_pointer_display_rawinput(DllExports& exports, User32
             return;
         }
         m.set_return(1);
-    };
-    exports.entries.push_back(ExportEntry{"LogicalToPhysicalPoint", 0, point_conversion, 8});
-    exports.entries.push_back(ExportEntry{"PhysicalToLogicalPoint", 0, point_conversion, 8});
-    // BOOL SetWindowCompositionAttribute(HWND, WINDOWCOMPOSITIONATTRIBDATA*)
-    exports.entries.push_back(ExportEntry{
-        "SetWindowCompositionAttribute", 0,
-        [](Marshaler& m) {
-            static std::atomic_flag reported = ATOMIC_FLAG_INIT;
-            if (!reported.test_and_set()) {
-                std::fprintf(stderr,
-                    "[vitreo] UNIMPLEMENTED user32!SetWindowCompositionAttribute\n");
+}
+
+// BOOL SetWindowCompositionAttribute(HWND, WINDOWCOMPOSITIONATTRIBDATA*)
+// Undocumented: no attribute's effect has been measured on winoracle yet,
+// so every attribute fails loudly (named once per attribute: the
+// WINDOWCOMPOSITIONATTRIBDATA's first DWORD).
+void user32_SetWindowCompositionAttribute(Marshaler& m) {
+            const GuestAddr data = m.arg_ptr(1);
+            const u32 attrib = data != 0 ? m.read_u32(data).value_or(0xFFFFFFFFu) : 0xFFFFFFFFu;
+            static std::mutex mutex;
+            static std::set<u32> reported;
+            {
+                std::lock_guard lock(mutex);
+                if (reported.insert(attrib).second) {
+                    std::fprintf(stderr,
+                        "[vitreo] UNIMPLEMENTED user32!SetWindowCompositionAttribute: attribute %u\n", attrib);
+                }
             }
             set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
             m.set_return(0);
-        },
-        8});
-    // Pointer device APIs (Win8+): export present for GetProcAddress; body refuses.
-    exports.entries.push_back(ExportEntry{
-        "GetPointerDeviceRects", 0,
-        [](Marshaler& m) {
+}
+
+// Pointer device APIs (Win8+): export present for GetProcAddress; body refuses.
+void user32_GetPointerDeviceRects(Marshaler& m) {
             static std::atomic_flag reported = ATOMIC_FLAG_INIT;
             if (!reported.test_and_set()) {
                 std::fprintf(stderr,
@@ -338,11 +178,9 @@ void add_user32_ext_exports_pointer_display_rawinput(DllExports& exports, User32
             }
             set_last_error(error_codes::ERROR_NOT_SUPPORTED);
             m.set_return(0);
-        },
-        16});
-    exports.entries.push_back(ExportEntry{
-        "GetPointerPenInfoHistory", 0,
-        [](Marshaler& m) {
+}
+
+void user32_GetPointerPenInfoHistory(Marshaler& m) {
             static std::atomic_flag reported = ATOMIC_FLAG_INIT;
             if (!reported.test_and_set()) {
                 std::fprintf(stderr,
@@ -350,11 +188,9 @@ void add_user32_ext_exports_pointer_display_rawinput(DllExports& exports, User32
             }
             set_last_error(error_codes::ERROR_NOT_SUPPORTED);
             m.set_return(0);
-        },
-        16});
-    exports.entries.push_back(ExportEntry{
-        "GetPointerTouchInfo", 0,
-        [](Marshaler& m) {
+}
+
+void user32_GetPointerTouchInfo(Marshaler& m) {
             static std::atomic_flag reported = ATOMIC_FLAG_INIT;
             if (!reported.test_and_set()) {
                 std::fprintf(stderr,
@@ -362,11 +198,9 @@ void add_user32_ext_exports_pointer_display_rawinput(DllExports& exports, User32
             }
             set_last_error(error_codes::ERROR_NOT_SUPPORTED);
             m.set_return(0);
-        },
-        8});
-    exports.entries.push_back(ExportEntry{
-        "GetPointerTouchInfoHistory", 0,
-        [](Marshaler& m) {
+}
+
+void user32_GetPointerTouchInfoHistory(Marshaler& m) {
             static std::atomic_flag reported = ATOMIC_FLAG_INIT;
             if (!reported.test_and_set()) {
                 std::fprintf(stderr,
@@ -374,92 +208,111 @@ void add_user32_ext_exports_pointer_display_rawinput(DllExports& exports, User32
             }
             set_last_error(error_codes::ERROR_NOT_SUPPORTED);
             m.set_return(0);
-        },
-        16});
-    exports.entries.push_back(ExportEntry{
-        "GetMessageExtraInfo", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetMessageExtraInfo(m); },
-        0});
-    exports.entries.push_back(ExportEntry{
-        "SetMessageExtraInfo", 0,
-        [&mgr](Marshaler& m) { mgr.impl_SetMessageExtraInfo(m); },
-        4});
-    exports.entries.push_back(ExportEntry{
-        "GetQueueStatus", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetQueueStatus(m); },
-        4});
-    exports.entries.push_back(ExportEntry{
-        "EnumClipboardFormats", 0,
-        [&mgr](Marshaler& m) { mgr.impl_EnumClipboardFormats(m); },
-        4});
-    exports.entries.push_back(ExportEntry{
-        "GetUpdatedClipboardFormats", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetUpdatedClipboardFormats(m); },
-        12});
-    exports.entries.push_back(ExportEntry{
-        "SetGestureConfig", 0,
-        [&mgr](Marshaler& m) { mgr.impl_SetGestureConfig(m); },
-        20});
-    exports.entries.push_back(ExportEntry{
-        "GetGestureConfig", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetGestureConfig(m); },
-        24});
-    exports.entries.push_back(ExportEntry{
-        "GetClipboardData", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetClipboardData(m); },
-        4});
-    exports.entries.push_back(ExportEntry{
-        "GetClipboardFormatNameA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetClipboardFormatNameA(m); },
-        12});
-    exports.entries.push_back(ExportEntry{
-        "GetClipboardFormatNameW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetClipboardFormatNameW(m); },
-        12});
-    exports.entries.push_back(ExportEntry{
-        "GetClipboardSequenceNumber", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetClipboardSequenceNumber(m); },
-        0});
-    exports.entries.push_back(ExportEntry{
-        "SendInput", 0,
-        [&mgr](Marshaler& m) { mgr.impl_SendInput(m); },
-        12});
-    exports.entries.push_back(ExportEntry{
-        "GetCursorInfo", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetCursorInfo(m); },
-        4});
-    exports.entries.push_back(ExportEntry{
-        "IsWindowUnicode", 0,
-        [&mgr](Marshaler& m) {
+}
+
+void user32_IsWindowUnicode(Marshaler& m, User32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE); m.set_return(0); return; }
-        mgr.impl_IsWindowUnicode(m); },
-        4});
-    exports.entries.push_back(ExportEntry{
-        "GetWindowInfo", 0,
-        [&mgr](Marshaler& m) {
+        mgr.impl_IsWindowUnicode(m); }
+
+void user32_GetWindowInfo(Marshaler& m, User32ExtManager& mgr) {
         if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE); m.set_return(0); return; }
-        mgr.impl_GetWindowInfo(m); },
-        8});
-    exports.entries.push_back(ExportEntry{
-        "GetClassLongA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetClassLongA(m); },
-        8});
-    exports.entries.push_back(ExportEntry{
-        "GetClassNameA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetClassNameA(m); },
-        12});
+        mgr.impl_GetWindowInfo(m); }
+
+using Mgr = User32ExtManager;
+
+constexpr ExportRow<Mgr> kPointerDisplayRawInputExports[] = {
+    // ===== Additional Win32 stubs =====
+    row<Mgr, &Mgr::impl_TrackMouseEvent>("TrackMouseEvent", 0, 4),
+    row<Mgr, user32_GetPointerInfo>("GetPointerInfo", 0, 8),
+    row<Mgr, user32_EnableMouseInPointer>("EnableMouseInPointer", 0, 4),
+    row<Mgr, user32_IsMouseInPointerEnabled>("IsMouseInPointerEnabled", 0, 0),
+    row<Mgr, user32_AttachThreadInput>("AttachThreadInput", 0, 12),
+    // NULL frees the cursor ("ClipCursor(NULL)=1").
+    row<Mgr, &Mgr::impl_ClipCursor>("ClipCursor", 0, 4),
+    // NULL: FALSE, error untouched ("GetClipCursor(NULL)=0 err=57005").
+    row<Mgr, &Mgr::impl_GetClipCursor>("GetClipCursor", 0, 4),
+    // SendNotifyMessageA/W: make_message_send_exports (message_send.cpp).
+    row<Mgr, user32_SetMenuItemInfoW>("SetMenuItemInfoW", 0, 16),
+    row<Mgr, &Mgr::impl_SetMenuItemInfoA>("SetMenuItemInfoA", 0, 16),
+    row<Mgr, &Mgr::impl_GetMenuStringA>("GetMenuStringA", 0, 20),
+    row<Mgr, user32_RegisterDeviceNotificationW>("RegisterDeviceNotificationW", 0, 12),
+    row<Mgr, &Mgr::impl_UnregisterDeviceNotification>("UnregisterDeviceNotification", 0, 4),
+    row<Mgr, &Mgr::impl_RegisterPowerSettingNotification>("RegisterPowerSettingNotification", 0, 12),
+    row<Mgr, &Mgr::impl_UnregisterPowerSettingNotification>("UnregisterPowerSettingNotification", 0, 4),
+    row<Mgr, &Mgr::impl_RegisterSuspendResumeNotification>("RegisterSuspendResumeNotification", 0, 8),
+    row<Mgr, &Mgr::impl_UnregisterSuspendResumeNotification>("UnregisterSuspendResumeNotification", 0, 4),
+    row<Mgr, &Mgr::impl_SetWinEventHook>("SetWinEventHook", 0, 28),
+    row<Mgr, &Mgr::impl_UnhookWinEvent>("UnhookWinEvent", 0, 4),
+    row<Mgr, &Mgr::impl_FlashWindowEx>("FlashWindowEx", 0, 4),
+    row<Mgr, &Mgr::impl_OpenInputDesktop>("OpenInputDesktop", 0, 12),
+    row<Mgr, &Mgr::impl_OpenDesktopA>("OpenDesktopA", 0, 16),
+    row<Mgr, &Mgr::impl_OpenDesktopW>("OpenDesktopW", 0, 16),
+    row<Mgr, user32_CloseDesktop>("CloseDesktop", 0, 4),
+    row<Mgr, &Mgr::impl_EnumDesktopWindows>("EnumDesktopWindows", 0, 12),
+    row<Mgr, &Mgr::impl_GetShellWindow>("GetShellWindow", 0, 0),
+    row<Mgr, &Mgr::impl_EnumDisplaySettingsA>("EnumDisplaySettingsA", 0, 12),
+    row<Mgr, &Mgr::impl_EnumDisplaySettingsW>("EnumDisplaySettingsW", 0, 12),
+    row<Mgr, &Mgr::impl_EnumDisplaySettingsExA>("EnumDisplaySettingsExA", 0, 16),
+    row<Mgr, &Mgr::impl_EnumDisplaySettingsExW>("EnumDisplaySettingsExW", 0, 16),
+    row<Mgr, &Mgr::impl_EnumDisplayDevicesA>("EnumDisplayDevicesA", 0, 16),
+    row<Mgr, &Mgr::impl_ChangeDisplaySettingsExA>("ChangeDisplaySettingsExA", 0, 20),
+    // Learn (ChangeDisplaySettingsW): the two-argument form is
+    // ChangeDisplaySettingsExW with no device name and no reserved
+    // parameter. Vitreo never reprograms the display, so both report
+    // DISP_CHANGE_SUCCESSFUL; the parameter shapes differ but neither
+    // implementation reads them.
+    row<Mgr, &Mgr::impl_ChangeDisplaySettingsW>("ChangeDisplaySettingsW", 0, 8),
+
+    row<Mgr, &Mgr::impl_ChangeDisplaySettingsExW>("ChangeDisplaySettingsExW", 0, 20),
+    row<Mgr, &Mgr::impl_CreateIconFromResource>("CreateIconFromResource", 0, 16),
+    row<Mgr, user32_CreateIconFromResourceEx>("CreateIconFromResourceEx", 0, 28),
+    row<Mgr, &Mgr::impl_CreateIconIndirect>("CreateIconIndirect", 0, 4),
+    row<Mgr, &Mgr::impl_DialogBoxIndirectParamW>("DialogBoxIndirectParamW", 0, 20),
+    row<Mgr, user32_RegisterRawInputDevices>("RegisterRawInputDevices", 0, 12),
+    row<Mgr, &Mgr::impl_RegisterPointerDeviceNotifications>("RegisterPointerDeviceNotifications", 0, 8),
+    row<Mgr, &Mgr::impl_GetPointerDevices>("GetPointerDevices", 0, 8),
+    row<Mgr, &Mgr::impl_GetRawInputDeviceList>("GetRawInputDeviceList", 0, 12),
+    row<Mgr, &Mgr::impl_GetRawInputBuffer>("GetRawInputBuffer", 0, 12),
+    row<Mgr, user32_GetRawInputDeviceInfoA>("GetRawInputDeviceInfoA", 0, 16),
+    // UINT GetRegisteredRawInputDevices(PRAWINPUTDEVICE, PUINT, UINT)
+    row<Mgr, &Mgr::impl_GetRegisteredRawInputDevices>("GetRegisteredRawInputDevices", 0, 12),
+    row<Mgr, user32_point_conversion>("LogicalToPhysicalPoint", 0, 8),
+    row<Mgr, user32_point_conversion>("PhysicalToLogicalPoint", 0, 8),
+    row<Mgr, user32_SetWindowCompositionAttribute>("SetWindowCompositionAttribute", 0, 8),
+    row<Mgr, user32_GetPointerDeviceRects>("GetPointerDeviceRects", 0, 16),
+    row<Mgr, user32_GetPointerPenInfoHistory>("GetPointerPenInfoHistory", 0, 16),
+    row<Mgr, user32_GetPointerTouchInfo>("GetPointerTouchInfo", 0, 8),
+    row<Mgr, user32_GetPointerTouchInfoHistory>("GetPointerTouchInfoHistory", 0, 16),
+    row<Mgr, &Mgr::impl_GetMessageExtraInfo>("GetMessageExtraInfo", 0, 0),
+    row<Mgr, &Mgr::impl_SetMessageExtraInfo>("SetMessageExtraInfo", 0, 4),
+    row<Mgr, &Mgr::impl_GetQueueStatus>("GetQueueStatus", 0, 4),
+    row<Mgr, &Mgr::impl_EnumClipboardFormats>("EnumClipboardFormats", 0, 4),
+    row<Mgr, &Mgr::impl_CountClipboardFormats>("CountClipboardFormats", 0, 0),
+    row<Mgr, &Mgr::impl_GetUpdatedClipboardFormats>("GetUpdatedClipboardFormats", 0, 12),
+    row<Mgr, &Mgr::impl_SetGestureConfig>("SetGestureConfig", 0, 20),
+    row<Mgr, &Mgr::impl_GetGestureConfig>("GetGestureConfig", 0, 24),
+    row<Mgr, &Mgr::impl_GetClipboardData>("GetClipboardData", 0, 4),
+    row<Mgr, &Mgr::impl_GetClipboardFormatNameA>("GetClipboardFormatNameA", 0, 12),
+    row<Mgr, &Mgr::impl_GetClipboardFormatNameW>("GetClipboardFormatNameW", 0, 12),
+    row<Mgr, &Mgr::impl_GetClipboardSequenceNumber>("GetClipboardSequenceNumber", 0, 0),
+    row<Mgr, &Mgr::impl_SendInput>("SendInput", 0, 12),
+    row<Mgr, &Mgr::impl_GetCursorInfo>("GetCursorInfo", 0, 4),
+    row<Mgr, user32_IsWindowUnicode>("IsWindowUnicode", 0, 4),
+    row<Mgr, user32_GetWindowInfo>("GetWindowInfo", 0, 8),
+    row<Mgr, &Mgr::impl_GetClassLongA>("GetClassLongA", 0, 8),
+    row<Mgr, &Mgr::impl_GetClassNameA>("GetClassNameA", 0, 12),
     // Undecorated GetProcAddress("GetClassName") alias of GetClassNameA.
-    exports.entries.push_back(ExportEntry{
-        "GetClassName", 0,
-        [&mgr](Marshaler& m) { mgr.impl_GetClassNameA(m); },
-        12});
+    row<Mgr, &Mgr::impl_GetClassNameA>("GetClassName", 0, 12),
     // WINAPI / stdcall: six 32-bit args (Microsoft Learn winuser ToUnicode).
     // A 20-byte cleanup leaves 4 bytes on the stack; the next `[esp+disp]`
     // then reads the scan code (e.g. 0x26) as a BOOL* and AVs.
-    exports.entries.push_back(ExportEntry{
-        "ToUnicode", 0,
-        [&mgr](Marshaler& m) { mgr.impl_ToUnicode(m); },
-        24});
+    row<Mgr, &Mgr::impl_ToUnicode>("ToUnicode", 0, 24),
+};
+
+}  // namespace
+
+void add_user32_ext_exports_pointer_display_rawinput(DllExports& exports, User32ExtManager& mgr) {
+    append_rows(exports, kPointerDisplayRawInputExports, mgr);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

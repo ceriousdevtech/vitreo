@@ -486,20 +486,35 @@ TEST(DxbcToSpirvTest, ComputeSyncLowersEveryFlagCombination) {
             options);
         ASSERT_TRUE(compiled.valid());
         // _t is a rendezvous: threadgroup_barrier. Without _t it is a fence
-        // only (MSL 3.2 atomic_thread_fence), device-scoped for _uglobal.
+        // only (MSL 3.2 atomic_thread_fence). The UAV in this shader is
+        // group-coherent, so even _uglobal has threadgroup scope.
         std::string expected;
         if (c.control_barrier || !msl_memory_fence_available()) {
             expected = std::string("threadgroup_barrier(") + c.mem_flags + ")";
         } else {
             expected = std::string("atomic_thread_fence(") + c.mem_flags +
-                       ", memory_order_seq_cst, " +
-                       ((c.flags & 0x4000u) != 0u ? "thread_scope_device"
-                                                  : "thread_scope_threadgroup") +
-                       ");";
+                       ", memory_order_seq_cst, thread_scope_threadgroup);";
         }
         EXPECT_NE(std::string(compiled.msl_text()).find(expected),
                   std::string::npos)
             << expected << "\n" << compiled.msl_text();
+    }
+
+    if (!msl_memory_fence_available()) {
+        for (const u32 flags : {0x4000u, 0x4800u, 0x5000u, 0x5800u}) {
+            auto container = with_sync(flags);
+            // Compare the dcl_uav_typed token produced by fxc for the
+            // globallycoherent UAV in pixel_uav_shaders.h.
+            constexpr usize uav_declaration_word = 13;
+            constexpr u32 globally_coherent_uav_token = 0x0401189Cu;
+            std::memcpy(container.bytecode.data() +
+                            uav_declaration_word * sizeof(u32),
+                        &globally_coherent_uav_token, sizeof(u32));
+            const auto result = translate_dxbc_to_spirv(container);
+            EXPECT_FALSE(result.valid()) << std::hex << flags;
+            EXPECT_NE(result.failure.find("globally coherent UAVs"),
+                      std::string::npos) << result.failure;
+        }
     }
 
     // No flag, or both UAV scopes, is not a valid sync.
@@ -554,4 +569,77 @@ TEST(DxbcToSpirvTest, ComputeSyncLowersEveryFlagCombination) {
     }
     const auto barrier_in_if = translate_dxbc_to_spirv(in_if(0x1800u));
     EXPECT_TRUE(barrier_in_if.valid()) << barrier_in_if.failure;
+}
+
+TEST(DxbcToSpirvTest, OrderedWorkgroupsRequireAConvergentFence) {
+    // Use the measured SDK token forms from the group-shared fixture and
+    // the thread-group index operand from the compute signature fixtures.
+    // if_z vThreadIDInGroupFlattened.x guards the only writer.
+    constexpr std::array<u32, 2> leader{0x0200001Fu, 0x0002400Au};
+    constexpr std::array<u32, 3> shared_nonzero{0x0304001Fu, 0x0010000Au, 0};
+    constexpr u32 endif = 0x01000015u;
+    constexpr u32 ret = 0x0100003Eu;
+    constexpr u32 loop = 0x01000030u;
+    constexpr u32 break_loop = 0x01000002u;
+    constexpr u32 endloop = 0x01000016u;
+    constexpr u32 global_fence = 0x010050BEu; // sync_uglobal_g
+    const auto guarded_fence = [&](bool publish, bool early_return,
+                                   bool loop_before_fence) {
+        auto container = create_synthetic_compute_raw_tgsm_shader();
+        std::array<u32, 39> fixture{};
+        std::memcpy(fixture.data(), container.bytecode.data(), sizeof(fixture));
+        fixture[13] |= 0x10000u;  // dcl_uav_typed_glc
+        std::vector<u32> code(fixture.begin(), fixture.begin() + 17);
+        code.insert(code.end(), leader.begin(), leader.end());
+        code.insert(code.end(), fixture.begin() + 17, fixture.begin() + 24);
+        code.push_back(endif);
+        if (publish) code.push_back(fixture[24]);  // sync_g_t
+        code.insert(code.end(), fixture.begin() + 25, fixture.begin() + 32);
+        if (early_return) {
+            code.insert(code.end(), leader.begin(), leader.end());
+            code.insert(code.end(), {ret, endif});
+        }
+        if (loop_before_fence)
+            code.insert(code.end(), {loop, break_loop, endloop});
+        code.insert(code.end(), shared_nonzero.begin(), shared_nonzero.end());
+        code.insert(code.end(), {global_fence, endif});
+        code.insert(code.end(), fixture.begin() + 32, fixture.end());
+        code[1] = static_cast<u32>(code.size());
+        container.bytecode.resize(code.size() * sizeof(u32));
+        std::memcpy(container.bytecode.data(), code.data(),
+                    container.bytecode.size());
+        return container;
+    };
+
+    DxbcTranslationOptions ordered{};
+    ordered.ordered_legacy_workgroups = true;
+    const auto result = translate_dxbc_to_spirv(
+        guarded_fence(true, false, false), ordered);
+    ASSERT_TRUE(result.valid()) << result.failure;
+    EXPECT_TRUE(result.requires_ordered_workgroups);
+    EXPECT_FALSE(spirv_contains_opcode(result.spirv, /*OpMemoryBarrier=*/225));
+    MslCompileOptions flat{};
+    flat.argument_buffers = false;
+    const auto compiled = compile_spirv_to_msl(
+        result.spirv.data(), result.spirv.size(), ShaderStage::Compute, flat);
+    ASSERT_TRUE(compiled.valid()) << compiled.failure;
+    EXPECT_NE(std::string(compiled.msl_text()).find(
+        "threadgroup_barrier(mem_flags::mem_device | "
+        "mem_flags::mem_threadgroup | mem_flags::mem_texture)"),
+        std::string::npos) << compiled.msl_text();
+
+    const auto unpublished = translate_dxbc_to_spirv(
+        guarded_fence(false, false, false), ordered);
+    EXPECT_FALSE(unpublished.valid());
+    EXPECT_NE(unpublished.failure.find("all lanes reach a fence"), std::string::npos)
+        << unpublished.failure;
+    const auto early = translate_dxbc_to_spirv(
+        guarded_fence(true, true, false), ordered);
+    EXPECT_FALSE(early.valid());
+    EXPECT_NE(early.failure.find("divergent early return"), std::string::npos)
+        << early.failure;
+    const auto looping = translate_dxbc_to_spirv(
+        guarded_fence(true, false, true), ordered);
+    EXPECT_FALSE(looping.valid());
+    EXPECT_NE(looping.failure.find("loop"), std::string::npos) << looping.failure;
 }

@@ -1,0 +1,8 @@
+# msi_peruser_product_icon.ps1 on Windows 11 (winoracle), per-user install of a WiX package with ARPPRODUCTICON=ProductIcon.ico.
+# installed:
+appdata=True windir=False
+ProductIcon.ico
+ExpandString
+%APPDATA%\Microsoft\Installer\{6CECECEA-CC25-46AF-AACE-DD7EA6FB83D3}\ProductIcon.ico
+# after msiexec /x:
+appdata=False windir=False

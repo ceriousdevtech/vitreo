@@ -21,10 +21,9 @@ TEST_F(SecurityStubsTest, GetTokenInformation_ElevationType_ReturnsData) {
 
     u32 elev_type = 0;
     std::memcpy(&elev_type, data.data(), 4);
-    // TokenElevationTypeDefault: no UAC split token. Deliberate — reporting
-    // TokenElevationTypeFull makes installers (e.g. Spotify) refuse to run
-    // with an "Administrator account" warning.
-    EXPECT_EQ(elev_type, 1u);
+    // The filtered half of the capsule user's UAC split token:
+    // TokenElevationTypeLimited (nt_token_probe class 18, limited token).
+    EXPECT_EQ(elev_type, 3u);
 }
 
 TEST_F(SecurityStubsTest, GetTokenInformation_VirtualizationClasses_ReturnZero) {
@@ -37,7 +36,8 @@ TEST_F(SecurityStubsTest, GetTokenInformation_VirtualizationClasses_ReturnZero) 
     EXPECT_EQ(return_length, 4u);
     u32 allowed = 0xFFFFFFFFu;
     std::memcpy(&allowed, data.data(), 4);
-    EXPECT_EQ(allowed, 0u);
+    // A limited token allows virtualization (nt_token_probe class 23).
+    EXPECT_EQ(allowed, 1u);
 
     ASSERT_TRUE(m_stubs->get_token_information(token, 24, data, return_length));
     EXPECT_EQ(return_length, 4u);
@@ -50,7 +50,7 @@ TEST_F(SecurityStubsTest, RestrictedTokenDisablesSidsInTokenGroups) {
     Handle source = INVALID_HANDLE;
     ASSERT_TRUE(open_primary_token(*m_stubs, source));
 
-    // BUILTIN\Users S-1-5-32-545 — present in the default TokenGroups list.
+    // BUILTIN\Users S-1-5-32-545 -- present in the default TokenGroups list.
     SecurityStubs::RestrictedSid users{
         {0x01, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05,
          0x20, 0x00, 0x00, 0x00, 0x21, 0x02, 0x00, 0x00},
@@ -431,9 +431,14 @@ TEST(SecurityStubsElevationTest, ElevatedTokenGroupsIncludeAdministrators) {
         const u32 entry = kEntriesOffset + i * kSaaSize;
         u32 sid_off = 0;
         std::memcpy(&sid_off, data.data() + entry, 4);
+        u32 attributes = 0;
+        std::memcpy(&attributes, data.data() + entry + 4, 4);
+        // The limited token carries Administrators deny-only (0x10), never
+        // enabled (nt_token_probe class 2: S-1-5-32-544:10).
         if (sid_off + sizeof(kAdminSid) <= data.size() &&
             std::memcmp(data.data() + sid_off, kAdminSid,
-                        sizeof(kAdminSid)) == 0) {
+                        sizeof(kAdminSid)) == 0 &&
+            (attributes & 0x4u) != 0) {
             found_admin = true;
             break;
         }

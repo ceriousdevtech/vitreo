@@ -30,7 +30,7 @@ bool copy_bgra8_to_surface(const u8* src, u32 src_pitch, u32 width, u32 height,
 
     if (dst_bpp == 16) {
         // RGB565: 5 bits red, 6 green, 5 blue. Take the high bits of each
-        // channel — the same truncation Direct3D's own 8888→565 conversion
+        // channel -- the same truncation Direct3D's own 8888→565 conversion
         // performs, rather than rounding, so a fully saturated channel stays
         // saturated.
         if (dst_pitch < width * 2u) return false;

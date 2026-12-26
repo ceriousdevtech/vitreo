@@ -1,0 +1,8 @@
+# msi_registration_arp_flags.ps1 on Windows 11 (winoracle, 2026-11-28).
+# Rows: [command-line properties] then the Uninstall key's values.
+[] ModifyPath=MsiExec.exe /I{EA844198-B6C8-4E38-9ABA-6BA7E226E338} UninstallString=MsiExec.exe /I{EA844198-B6C8-4E38-9ABA-6BA7E226E338} DisplayIcon=False
+[ARPNOMODIFY=1] ModifyPath=MsiExec.exe /X{EA844198-B6C8-4E38-9ABA-6BA7E226E338} UninstallString=MsiExec.exe /X{EA844198-B6C8-4E38-9ABA-6BA7E226E338} DisplayIcon=False
+[ARPNOREMOVE=1] ModifyPath=<none> UninstallString=<none> DisplayIcon=False
+[ARPNOREPAIR=1] ModifyPath=MsiExec.exe /I{EA844198-B6C8-4E38-9ABA-6BA7E226E338} UninstallString=MsiExec.exe /I{EA844198-B6C8-4E38-9ABA-6BA7E226E338} DisplayIcon=False
+[ARPNOREMOVE=1 ARPNOMODIFY=1] ModifyPath=<none> UninstallString=<none> DisplayIcon=False
+[ARPNOMODIFY=1 ALLUSERS=1] ModifyPath=MsiExec.exe /X{EA844198-B6C8-4E38-9ABA-6BA7E226E338} UninstallString=MsiExec.exe /X{EA844198-B6C8-4E38-9ABA-6BA7E226E338} DisplayIcon=False

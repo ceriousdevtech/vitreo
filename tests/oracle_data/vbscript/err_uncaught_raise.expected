@@ -1,0 +1,7 @@
+#stdout 0
+
+#stderr 70
+C:\vvbsprobe\scripts\err_uncaught_raise.vbs(1, 1) Src: Custom text
+
+
+#exit 0

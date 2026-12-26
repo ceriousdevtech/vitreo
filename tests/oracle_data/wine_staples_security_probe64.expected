@@ -1,0 +1,1341 @@
+== x64 ssh
+wts_enum	1	0	count>0	24
+wts_session	current	id0	Services	4
+wts_session	other	id>0	Console	1
+wts_session	other	id>0		4
+wts_session	other	id>=65536	RDP-Tcp	6
+wts_enum_reserved1	0	57	info-null	count=0
+wts_enum_version0	0	57	info-null	count=0
+wts_enum_version2	0	57	info-null	count=0
+wts_enum_null_info	0	6f8	info-untouched	count=0
+wts_enum_null_count	0	6f8	info-null	count-untouched
+wts_logoff_missing	0	2
+wts_logoff_missing_wait	0	2
+wts_disconnect_missing	0	2
+wts_disconnect_missing_wait	0	2
+wts_send_missing	0	2	dead
+wts_send_missing_nowait	0	2	dead
+wksta_level100	0	3e5	buf-set	500	name=computer	WORKGROUP	10.0	size>0
+wksta_level101	0	3e5	buf-set	500	name=computer	WORKGROUP	10.0		size>0
+wksta_level102	0	3e5	buf-set	500	name=computer	WORKGROUP	10.0		users>0	size>0
+wksta_level0	7c	3e5	buf-null
+wksta_level1	7c	3e5	buf-null
+wksta_level99	7c	3e5	buf-null
+wksta_level103	7c	3e5	buf-null
+wksta_level502	0	3e5	buf-set	0	fa	10	258	32	3c	200	11	1800	a	1f4	a	1f4	a	3ff	0	3	14	5	e10	0	1	1	1	1	1	1	1	1	0	1	0	0	0	0
+wksta_level1013	7c	3e5	buf-null
+wksta_empty_server	0	3e5
+wksta_self_server	0	3e5
+wksta_sizes	32	40	48	140
+sdi_create	1	1	1
+sdi_delete_first	1	0
+sdi_enum0_after	1	0	is-second
+sdi_enum1_after	0	103
+sdi_delete_again	0	57
+sdi_delete_null	0	57
+sdi_delete_badcb	0	57
+sdi_delete_foreign	0	57
+sdi_delete_badset	0	6
+sdi_delete_invalidset	0	6
+sdi_delete_second	1	0
+sdi_enum0_empty	0	103
+sdi_delete_present	1	0
+sdi_present_count	one-fewer
+sdi_present_recount	device-still-there
+authz_sizes	40	32	16	24	24
+authz_rm_flags0	0	522	null
+authz_rm_flags1	1	0	set
+authz_rm_free	1	dead
+authz_rm_flags2	0	522	null
+authz_rm_flags3	0	3f0	null
+authz_rm_flags4	0	522	null
+authz_rm_flags5	1	0	set
+authz_rm_free	1	dead
+authz_rm_flags7	0	3f0	null
+authz_rm_flags8	0	57	null
+authz_rm_flags80000000	0	57	null
+authz_rm_null_out	0	57
+authz_rm_null_name	1	0
+authz_rm_free_null	0	57
+authz_ctx_token	1	dead	set
+authz_ctx_token_flags1	1	dead	set
+authz_ctx_token_flags8	1	dead	set
+authz_ctx_token_noquery	0	5	null
+authz_ctx_token_bogus	0	6	null
+authz_ctx_token_null	0	57	untouched
+authz_ctx_token_pseudo	1	dead	set
+authz_ctx_token_null_rm	0	57	untouched
+authz_ctx_token_null_out	0	57	untouched
+authz_ctx_sid_world	1	0	set
+authz_ctx_sid_world_skip	1	0	set
+authz_ctx_sid_me	1	0	set
+authz_ctx_sid_admins	1	0	set
+authz_ctx_sid_me_require_s4u	0	32	null
+authz_ctx_sid_me_privileges	1	0	set
+authz_ctx_sid_nobody	0	534	null
+authz_ctx_sid_nobody_skip	1	0	set
+authz_ctx_sid_system	1	0	set
+authz_ctx_sid_world_s4u	1	0	set
+authz_ctx_sid_flag10	1	0	set
+authz_ctx_sid_flag1	1	0	set
+authz_ctx_sid_bad	0	57	null
+authz_ctx_sid_bad_skip	0	539	null
+authz_ctx_sid_null	0	57	null
+authz_ctx_sid_null_rm	0	57	null
+authz_ctx_sid_null_out	0	57	untouched
+authz_sd0	ok
+aca_tok_a	1	0	61c2f	0	deadbeef
+aca_world_a	1	0	1	0	deadbeef
+aca_wskip_a	1	0	1	0	deadbeef
+aca_me_a	1	0	6000f	0	deadbeef
+aca_adm_a	1	0	60004	0	deadbeef
+aca_mpriv_a	1	0	6000f	0	deadbeef
+aca_sys_a	1	0	6008d	0	deadbeef
+authz_sd1	ok
+acb_tok_a	1	0	1f01ff	0	deadbeef
+acb_tok_b	1	0	1	0	deadbeef
+acb_tok_c	1	0	2	0	deadbeef
+acb_tok_d	1	0	3	0	deadbeef
+acb_tok_e	1	0	120089	0	deadbeef
+acb_tok_f	0	550	deadbeef	deadbeef	deadbeef
+acb_tok_g	1	dead	0	5	deadbeef
+acb_tok_h	1	0	1000000	0	deadbeef
+acb_tok_i	1	0	1f01ff	0	deadbeef
+acb_tok_j	1	0	40000	0	deadbeef
+acb_tok_k	1	0	80000	0	deadbeef
+acb_world_a	1	0	1f01ff	0	deadbeef
+acb_world_b	1	0	1	0	deadbeef
+acb_world_c	1	0	2	0	deadbeef
+acb_world_d	1	0	3	0	deadbeef
+acb_world_e	1	0	120089	0	deadbeef
+acb_world_f	0	550	deadbeef	deadbeef	deadbeef
+acb_world_g	1	dead	0	5	deadbeef
+acb_world_h	1	0	0	522	deadbeef
+acb_world_i	1	0	1f01ff	0	deadbeef
+acb_world_j	1	0	40000	0	deadbeef
+acb_world_k	1	0	80000	0	deadbeef
+acb_wskip_a	1	0	1f01ff	0	deadbeef
+acb_wskip_b	1	0	1	0	deadbeef
+acb_wskip_c	1	0	2	0	deadbeef
+acb_wskip_d	1	0	3	0	deadbeef
+acb_wskip_e	1	0	120089	0	deadbeef
+acb_wskip_f	0	550	deadbeef	deadbeef	deadbeef
+acb_wskip_g	1	dead	0	5	deadbeef
+acb_wskip_h	1	0	0	522	deadbeef
+acb_wskip_i	1	0	1f01ff	0	deadbeef
+acb_wskip_j	1	0	40000	0	deadbeef
+acb_wskip_k	1	0	80000	0	deadbeef
+acb_me_a	1	0	1f01ff	0	deadbeef
+acb_me_b	1	0	1	0	deadbeef
+acb_me_c	1	0	2	0	deadbeef
+acb_me_d	1	0	3	0	deadbeef
+acb_me_e	1	0	120089	0	deadbeef
+acb_me_f	0	550	deadbeef	deadbeef	deadbeef
+acb_me_g	1	dead	0	5	deadbeef
+acb_me_h	1	0	0	522	deadbeef
+acb_me_i	1	0	1f01ff	0	deadbeef
+acb_me_j	1	0	40000	0	deadbeef
+acb_me_k	1	0	80000	0	deadbeef
+acb_adm_a	1	0	60000	0	deadbeef
+acb_adm_b	1	0	0	5	deadbeef
+acb_adm_c	1	0	0	5	deadbeef
+acb_adm_d	1	0	0	5	deadbeef
+acb_adm_e	1	0	0	5	deadbeef
+acb_adm_f	0	550	deadbeef	deadbeef	deadbeef
+acb_adm_g	1	dead	0	5	deadbeef
+acb_adm_h	1	0	0	522	deadbeef
+acb_adm_i	1	0	0	5	deadbeef
+acb_adm_j	1	0	40000	0	deadbeef
+acb_adm_k	1	0	0	5	deadbeef
+acb_mpriv_a	1	0	1f01ff	0	deadbeef
+acb_mpriv_b	1	0	1	0	deadbeef
+acb_mpriv_c	1	0	2	0	deadbeef
+acb_mpriv_d	1	0	3	0	deadbeef
+acb_mpriv_e	1	0	120089	0	deadbeef
+acb_mpriv_f	0	550	deadbeef	deadbeef	deadbeef
+acb_mpriv_g	1	dead	0	5	deadbeef
+acb_mpriv_h	1	0	0	522	deadbeef
+acb_mpriv_i	1	0	1f01ff	0	deadbeef
+acb_mpriv_j	1	0	40000	0	deadbeef
+acb_mpriv_k	1	0	80000	0	deadbeef
+acb_sys_a	1	0	1f01ff	0	deadbeef
+acb_sys_b	1	0	1	0	deadbeef
+acb_sys_c	1	0	2	0	deadbeef
+acb_sys_d	1	0	3	0	deadbeef
+acb_sys_e	1	0	120089	0	deadbeef
+acb_sys_f	0	550	deadbeef	deadbeef	deadbeef
+acb_sys_g	1	dead	0	5	deadbeef
+acb_sys_h	1	0	0	522	deadbeef
+acb_sys_i	1	0	1f01ff	0	deadbeef
+acb_sys_j	1	0	40000	0	deadbeef
+acb_sys_k	1	0	80000	0	deadbeef
+authz_sd2	ok
+acc_tok_a	1	0	160089	0	deadbeef
+acc_tok_b	1	0	1	0	deadbeef
+acc_tok_c	1	0	0	5	deadbeef
+acc_tok_d	1	0	0	5	deadbeef
+acc_tok_e	1	0	120089	0	deadbeef
+acc_tok_f	0	550	deadbeef	deadbeef	deadbeef
+acc_tok_g	1	dead	0	5	deadbeef
+acc_tok_h	1	0	1000000	0	deadbeef
+acc_tok_i	1	0	0	5	deadbeef
+acc_tok_j	1	0	40000	0	deadbeef
+acc_tok_k	1	0	80000	0	deadbeef
+acc_world_a	1	0	120089	0	deadbeef
+acc_world_b	1	0	1	0	deadbeef
+acc_world_c	1	0	0	5	deadbeef
+acc_world_d	1	0	0	5	deadbeef
+acc_world_e	1	0	120089	0	deadbeef
+acc_world_f	0	550	deadbeef	deadbeef	deadbeef
+acc_world_g	1	dead	0	5	deadbeef
+acc_world_h	1	0	0	522	deadbeef
+acc_world_i	1	0	0	5	deadbeef
+acc_world_j	1	0	0	5	deadbeef
+acc_world_k	1	0	0	5	deadbeef
+acc_wskip_a	1	0	120089	0	deadbeef
+acc_wskip_b	1	0	1	0	deadbeef
+acc_wskip_c	1	0	0	5	deadbeef
+acc_wskip_d	1	0	0	5	deadbeef
+acc_wskip_e	1	0	120089	0	deadbeef
+acc_wskip_f	0	550	deadbeef	deadbeef	deadbeef
+acc_wskip_g	1	dead	0	5	deadbeef
+acc_wskip_h	1	0	0	522	deadbeef
+acc_wskip_i	1	0	0	5	deadbeef
+acc_wskip_j	1	0	0	5	deadbeef
+acc_wskip_k	1	0	0	5	deadbeef
+acc_me_a	1	0	160089	0	deadbeef
+acc_me_b	1	0	1	0	deadbeef
+acc_me_c	1	0	0	5	deadbeef
+acc_me_d	1	0	0	5	deadbeef
+acc_me_e	1	0	120089	0	deadbeef
+acc_me_f	0	550	deadbeef	deadbeef	deadbeef
+acc_me_g	1	dead	0	5	deadbeef
+acc_me_h	1	0	0	522	deadbeef
+acc_me_i	1	0	0	5	deadbeef
+acc_me_j	1	0	40000	0	deadbeef
+acc_me_k	1	0	0	5	deadbeef
+acc_adm_a	1	0	60000	0	deadbeef
+acc_adm_b	1	0	0	5	deadbeef
+acc_adm_c	1	0	0	5	deadbeef
+acc_adm_d	1	0	0	5	deadbeef
+acc_adm_e	1	0	0	5	deadbeef
+acc_adm_f	0	550	deadbeef	deadbeef	deadbeef
+acc_adm_g	1	dead	0	5	deadbeef
+acc_adm_h	1	0	0	522	deadbeef
+acc_adm_i	1	0	0	5	deadbeef
+acc_adm_j	1	0	40000	0	deadbeef
+acc_adm_k	1	0	0	5	deadbeef
+acc_mpriv_a	1	0	160089	0	deadbeef
+acc_mpriv_b	1	0	1	0	deadbeef
+acc_mpriv_c	1	0	0	5	deadbeef
+acc_mpriv_d	1	0	0	5	deadbeef
+acc_mpriv_e	1	0	120089	0	deadbeef
+acc_mpriv_f	0	550	deadbeef	deadbeef	deadbeef
+acc_mpriv_g	1	dead	0	5	deadbeef
+acc_mpriv_h	1	0	0	522	deadbeef
+acc_mpriv_i	1	0	0	5	deadbeef
+acc_mpriv_j	1	0	40000	0	deadbeef
+acc_mpriv_k	1	0	0	5	deadbeef
+acc_sys_a	1	0	160089	0	deadbeef
+acc_sys_b	1	0	1	0	deadbeef
+acc_sys_c	1	0	0	5	deadbeef
+acc_sys_d	1	0	0	5	deadbeef
+acc_sys_e	1	0	120089	0	deadbeef
+acc_sys_f	0	550	deadbeef	deadbeef	deadbeef
+acc_sys_g	1	dead	0	5	deadbeef
+acc_sys_h	1	0	0	522	deadbeef
+acc_sys_i	1	0	0	5	deadbeef
+acc_sys_j	1	0	40000	0	deadbeef
+acc_sys_k	1	0	0	5	deadbeef
+authz_sd3	ok
+acd_tok_a	1	0	60002	0	deadbeef
+acd_tok_b	1	0	0	5	deadbeef
+acd_tok_c	1	0	2	0	deadbeef
+acd_tok_d	1	0	0	5	deadbeef
+acd_tok_e	1	0	0	5	deadbeef
+acd_tok_f	0	550	deadbeef	deadbeef	deadbeef
+acd_tok_g	1	dead	0	5	deadbeef
+acd_tok_h	1	0	1000000	0	deadbeef
+acd_tok_i	1	0	0	5	deadbeef
+acd_tok_j	1	0	40000	0	deadbeef
+acd_tok_k	1	0	80000	0	deadbeef
+acd_world_a	1	0	2	0	deadbeef
+acd_world_b	1	0	0	5	deadbeef
+acd_world_c	1	0	2	0	deadbeef
+acd_world_d	1	0	0	5	deadbeef
+acd_world_e	1	0	0	5	deadbeef
+acd_world_f	0	550	deadbeef	deadbeef	deadbeef
+acd_world_g	1	dead	0	5	deadbeef
+acd_world_h	1	0	0	522	deadbeef
+acd_world_i	1	0	0	5	deadbeef
+acd_world_j	1	0	0	5	deadbeef
+acd_world_k	1	0	0	5	deadbeef
+acd_wskip_a	1	0	2	0	deadbeef
+acd_wskip_b	1	0	0	5	deadbeef
+acd_wskip_c	1	0	2	0	deadbeef
+acd_wskip_d	1	0	0	5	deadbeef
+acd_wskip_e	1	0	0	5	deadbeef
+acd_wskip_f	0	550	deadbeef	deadbeef	deadbeef
+acd_wskip_g	1	dead	0	5	deadbeef
+acd_wskip_h	1	0	0	522	deadbeef
+acd_wskip_i	1	0	0	5	deadbeef
+acd_wskip_j	1	0	0	5	deadbeef
+acd_wskip_k	1	0	0	5	deadbeef
+acd_me_a	1	0	60002	0	deadbeef
+acd_me_b	1	0	0	5	deadbeef
+acd_me_c	1	0	2	0	deadbeef
+acd_me_d	1	0	0	5	deadbeef
+acd_me_e	1	0	0	5	deadbeef
+acd_me_f	0	550	deadbeef	deadbeef	deadbeef
+acd_me_g	1	dead	0	5	deadbeef
+acd_me_h	1	0	0	522	deadbeef
+acd_me_i	1	0	0	5	deadbeef
+acd_me_j	1	0	40000	0	deadbeef
+acd_me_k	1	0	0	5	deadbeef
+acd_adm_a	1	0	60000	0	deadbeef
+acd_adm_b	1	0	0	5	deadbeef
+acd_adm_c	1	0	0	5	deadbeef
+acd_adm_d	1	0	0	5	deadbeef
+acd_adm_e	1	0	0	5	deadbeef
+acd_adm_f	0	550	deadbeef	deadbeef	deadbeef
+acd_adm_g	1	dead	0	5	deadbeef
+acd_adm_h	1	0	0	522	deadbeef
+acd_adm_i	1	0	0	5	deadbeef
+acd_adm_j	1	0	40000	0	deadbeef
+acd_adm_k	1	0	0	5	deadbeef
+acd_mpriv_a	1	0	60002	0	deadbeef
+acd_mpriv_b	1	0	0	5	deadbeef
+acd_mpriv_c	1	0	2	0	deadbeef
+acd_mpriv_d	1	0	0	5	deadbeef
+acd_mpriv_e	1	0	0	5	deadbeef
+acd_mpriv_f	0	550	deadbeef	deadbeef	deadbeef
+acd_mpriv_g	1	dead	0	5	deadbeef
+acd_mpriv_h	1	0	0	522	deadbeef
+acd_mpriv_i	1	0	0	5	deadbeef
+acd_mpriv_j	1	0	40000	0	deadbeef
+acd_mpriv_k	1	0	0	5	deadbeef
+acd_sys_a	1	0	60002	0	deadbeef
+acd_sys_b	1	0	0	5	deadbeef
+acd_sys_c	1	0	2	0	deadbeef
+acd_sys_d	1	0	0	5	deadbeef
+acd_sys_e	1	0	0	5	deadbeef
+acd_sys_f	0	550	deadbeef	deadbeef	deadbeef
+acd_sys_g	1	dead	0	5	deadbeef
+acd_sys_h	1	0	0	522	deadbeef
+acd_sys_i	1	0	0	5	deadbeef
+acd_sys_j	1	0	40000	0	deadbeef
+acd_sys_k	1	0	0	5	deadbeef
+authz_sd4	ok
+ace_tok_a	1	0	1fffff	0	deadbeef
+ace_tok_b	1	0	1	0	deadbeef
+ace_tok_c	1	0	2	0	deadbeef
+ace_tok_d	1	0	3	0	deadbeef
+ace_tok_e	1	0	120089	0	deadbeef
+ace_tok_f	0	550	deadbeef	deadbeef	deadbeef
+ace_tok_g	1	dead	0	5	deadbeef
+ace_tok_h	1	0	1000000	0	deadbeef
+ace_tok_i	1	0	1fffff	0	deadbeef
+ace_tok_j	1	0	40000	0	deadbeef
+ace_tok_k	1	0	80000	0	deadbeef
+ace_world_a	1	0	1fffff	0	deadbeef
+ace_world_b	1	0	1	0	deadbeef
+ace_world_c	1	0	2	0	deadbeef
+ace_world_d	1	0	3	0	deadbeef
+ace_world_e	1	0	120089	0	deadbeef
+ace_world_f	0	550	deadbeef	deadbeef	deadbeef
+ace_world_g	1	dead	0	5	deadbeef
+ace_world_h	1	0	0	522	deadbeef
+ace_world_i	1	0	1fffff	0	deadbeef
+ace_world_j	1	0	40000	0	deadbeef
+ace_world_k	1	0	80000	0	deadbeef
+ace_wskip_a	1	0	1fffff	0	deadbeef
+ace_wskip_b	1	0	1	0	deadbeef
+ace_wskip_c	1	0	2	0	deadbeef
+ace_wskip_d	1	0	3	0	deadbeef
+ace_wskip_e	1	0	120089	0	deadbeef
+ace_wskip_f	0	550	deadbeef	deadbeef	deadbeef
+ace_wskip_g	1	dead	0	5	deadbeef
+ace_wskip_h	1	0	0	522	deadbeef
+ace_wskip_i	1	0	1fffff	0	deadbeef
+ace_wskip_j	1	0	40000	0	deadbeef
+ace_wskip_k	1	0	80000	0	deadbeef
+ace_me_a	1	0	1fffff	0	deadbeef
+ace_me_b	1	0	1	0	deadbeef
+ace_me_c	1	0	2	0	deadbeef
+ace_me_d	1	0	3	0	deadbeef
+ace_me_e	1	0	120089	0	deadbeef
+ace_me_f	0	550	deadbeef	deadbeef	deadbeef
+ace_me_g	1	dead	0	5	deadbeef
+ace_me_h	1	0	0	522	deadbeef
+ace_me_i	1	0	1fffff	0	deadbeef
+ace_me_j	1	0	40000	0	deadbeef
+ace_me_k	1	0	80000	0	deadbeef
+ace_adm_a	1	0	1fffff	0	deadbeef
+ace_adm_b	1	0	1	0	deadbeef
+ace_adm_c	1	0	2	0	deadbeef
+ace_adm_d	1	0	3	0	deadbeef
+ace_adm_e	1	0	120089	0	deadbeef
+ace_adm_f	0	550	deadbeef	deadbeef	deadbeef
+ace_adm_g	1	dead	0	5	deadbeef
+ace_adm_h	1	0	0	522	deadbeef
+ace_adm_i	1	0	1fffff	0	deadbeef
+ace_adm_j	1	0	40000	0	deadbeef
+ace_adm_k	1	0	80000	0	deadbeef
+ace_mpriv_a	1	0	1fffff	0	deadbeef
+ace_mpriv_b	1	0	1	0	deadbeef
+ace_mpriv_c	1	0	2	0	deadbeef
+ace_mpriv_d	1	0	3	0	deadbeef
+ace_mpriv_e	1	0	120089	0	deadbeef
+ace_mpriv_f	0	550	deadbeef	deadbeef	deadbeef
+ace_mpriv_g	1	dead	0	5	deadbeef
+ace_mpriv_h	1	0	0	522	deadbeef
+ace_mpriv_i	1	0	1fffff	0	deadbeef
+ace_mpriv_j	1	0	40000	0	deadbeef
+ace_mpriv_k	1	0	80000	0	deadbeef
+ace_sys_a	1	0	1fffff	0	deadbeef
+ace_sys_b	1	0	1	0	deadbeef
+ace_sys_c	1	0	2	0	deadbeef
+ace_sys_d	1	0	3	0	deadbeef
+ace_sys_e	1	0	120089	0	deadbeef
+ace_sys_f	0	550	deadbeef	deadbeef	deadbeef
+ace_sys_g	1	dead	0	5	deadbeef
+ace_sys_h	1	0	0	522	deadbeef
+ace_sys_i	1	0	1fffff	0	deadbeef
+ace_sys_j	1	0	40000	0	deadbeef
+ace_sys_k	1	0	80000	0	deadbeef
+authz_sd5	ok
+acf_tok_a	1	0	60000	0	deadbeef
+acf_tok_b	1	0	0	5	deadbeef
+acf_tok_c	1	0	0	5	deadbeef
+acf_tok_d	1	0	0	5	deadbeef
+acf_tok_e	1	0	0	5	deadbeef
+acf_tok_f	0	550	deadbeef	deadbeef	deadbeef
+acf_tok_g	1	dead	0	5	deadbeef
+acf_tok_h	1	0	1000000	0	deadbeef
+acf_tok_i	1	0	0	5	deadbeef
+acf_tok_j	1	0	40000	0	deadbeef
+acf_tok_k	1	0	80000	0	deadbeef
+acf_world_a	1	0	0	5	deadbeef
+acf_world_b	1	0	0	5	deadbeef
+acf_world_c	1	0	0	5	deadbeef
+acf_world_d	1	0	0	5	deadbeef
+acf_world_e	1	0	0	5	deadbeef
+acf_world_f	0	550	deadbeef	deadbeef	deadbeef
+acf_world_g	1	dead	0	5	deadbeef
+acf_world_h	1	0	0	522	deadbeef
+acf_world_i	1	0	0	5	deadbeef
+acf_world_j	1	0	0	5	deadbeef
+acf_world_k	1	0	0	5	deadbeef
+acf_wskip_a	1	0	0	5	deadbeef
+acf_wskip_b	1	0	0	5	deadbeef
+acf_wskip_c	1	0	0	5	deadbeef
+acf_wskip_d	1	0	0	5	deadbeef
+acf_wskip_e	1	0	0	5	deadbeef
+acf_wskip_f	0	550	deadbeef	deadbeef	deadbeef
+acf_wskip_g	1	dead	0	5	deadbeef
+acf_wskip_h	1	0	0	522	deadbeef
+acf_wskip_i	1	0	0	5	deadbeef
+acf_wskip_j	1	0	0	5	deadbeef
+acf_wskip_k	1	0	0	5	deadbeef
+acf_me_a	1	0	60000	0	deadbeef
+acf_me_b	1	0	0	5	deadbeef
+acf_me_c	1	0	0	5	deadbeef
+acf_me_d	1	0	0	5	deadbeef
+acf_me_e	1	0	0	5	deadbeef
+acf_me_f	0	550	deadbeef	deadbeef	deadbeef
+acf_me_g	1	dead	0	5	deadbeef
+acf_me_h	1	0	0	522	deadbeef
+acf_me_i	1	0	0	5	deadbeef
+acf_me_j	1	0	40000	0	deadbeef
+acf_me_k	1	0	0	5	deadbeef
+acf_adm_a	1	0	60000	0	deadbeef
+acf_adm_b	1	0	0	5	deadbeef
+acf_adm_c	1	0	0	5	deadbeef
+acf_adm_d	1	0	0	5	deadbeef
+acf_adm_e	1	0	0	5	deadbeef
+acf_adm_f	0	550	deadbeef	deadbeef	deadbeef
+acf_adm_g	1	dead	0	5	deadbeef
+acf_adm_h	1	0	0	522	deadbeef
+acf_adm_i	1	0	0	5	deadbeef
+acf_adm_j	1	0	40000	0	deadbeef
+acf_adm_k	1	0	0	5	deadbeef
+acf_mpriv_a	1	0	60000	0	deadbeef
+acf_mpriv_b	1	0	0	5	deadbeef
+acf_mpriv_c	1	0	0	5	deadbeef
+acf_mpriv_d	1	0	0	5	deadbeef
+acf_mpriv_e	1	0	0	5	deadbeef
+acf_mpriv_f	0	550	deadbeef	deadbeef	deadbeef
+acf_mpriv_g	1	dead	0	5	deadbeef
+acf_mpriv_h	1	0	0	522	deadbeef
+acf_mpriv_i	1	0	0	5	deadbeef
+acf_mpriv_j	1	0	40000	0	deadbeef
+acf_mpriv_k	1	0	0	5	deadbeef
+acf_sys_a	1	0	60000	0	deadbeef
+acf_sys_b	1	0	0	5	deadbeef
+acf_sys_c	1	0	0	5	deadbeef
+acf_sys_d	1	0	0	5	deadbeef
+acf_sys_e	1	0	0	5	deadbeef
+acf_sys_f	0	550	deadbeef	deadbeef	deadbeef
+acf_sys_g	1	dead	0	5	deadbeef
+acf_sys_h	1	0	0	522	deadbeef
+acf_sys_i	1	0	0	5	deadbeef
+acf_sys_j	1	0	40000	0	deadbeef
+acf_sys_k	1	0	0	5	deadbeef
+authz_sd6	ok
+acg_tok_a	0	57	deadbeef	deadbeef	deadbeef
+acg_tok_b	0	57	deadbeef	deadbeef	deadbeef
+acg_tok_c	0	57	deadbeef	deadbeef	deadbeef
+acg_tok_d	0	57	deadbeef	deadbeef	deadbeef
+acg_tok_e	0	57	deadbeef	deadbeef	deadbeef
+acg_tok_f	0	57	deadbeef	deadbeef	deadbeef
+acg_tok_g	0	57	deadbeef	deadbeef	deadbeef
+acg_tok_h	0	57	deadbeef	deadbeef	deadbeef
+acg_tok_i	0	57	deadbeef	deadbeef	deadbeef
+acg_tok_j	0	57	deadbeef	deadbeef	deadbeef
+acg_tok_k	0	57	deadbeef	deadbeef	deadbeef
+acg_world_a	0	57	deadbeef	deadbeef	deadbeef
+acg_world_b	0	57	deadbeef	deadbeef	deadbeef
+acg_world_c	0	57	deadbeef	deadbeef	deadbeef
+acg_world_d	0	57	deadbeef	deadbeef	deadbeef
+acg_world_e	0	57	deadbeef	deadbeef	deadbeef
+acg_world_f	0	57	deadbeef	deadbeef	deadbeef
+acg_world_g	0	57	deadbeef	deadbeef	deadbeef
+acg_world_h	0	57	deadbeef	deadbeef	deadbeef
+acg_world_i	0	57	deadbeef	deadbeef	deadbeef
+acg_world_j	0	57	deadbeef	deadbeef	deadbeef
+acg_world_k	0	57	deadbeef	deadbeef	deadbeef
+acg_wskip_a	0	57	deadbeef	deadbeef	deadbeef
+acg_wskip_b	0	57	deadbeef	deadbeef	deadbeef
+acg_wskip_c	0	57	deadbeef	deadbeef	deadbeef
+acg_wskip_d	0	57	deadbeef	deadbeef	deadbeef
+acg_wskip_e	0	57	deadbeef	deadbeef	deadbeef
+acg_wskip_f	0	57	deadbeef	deadbeef	deadbeef
+acg_wskip_g	0	57	deadbeef	deadbeef	deadbeef
+acg_wskip_h	0	57	deadbeef	deadbeef	deadbeef
+acg_wskip_i	0	57	deadbeef	deadbeef	deadbeef
+acg_wskip_j	0	57	deadbeef	deadbeef	deadbeef
+acg_wskip_k	0	57	deadbeef	deadbeef	deadbeef
+acg_me_a	0	57	deadbeef	deadbeef	deadbeef
+acg_me_b	0	57	deadbeef	deadbeef	deadbeef
+acg_me_c	0	57	deadbeef	deadbeef	deadbeef
+acg_me_d	0	57	deadbeef	deadbeef	deadbeef
+acg_me_e	0	57	deadbeef	deadbeef	deadbeef
+acg_me_f	0	57	deadbeef	deadbeef	deadbeef
+acg_me_g	0	57	deadbeef	deadbeef	deadbeef
+acg_me_h	0	57	deadbeef	deadbeef	deadbeef
+acg_me_i	0	57	deadbeef	deadbeef	deadbeef
+acg_me_j	0	57	deadbeef	deadbeef	deadbeef
+acg_me_k	0	57	deadbeef	deadbeef	deadbeef
+acg_adm_a	0	57	deadbeef	deadbeef	deadbeef
+acg_adm_b	0	57	deadbeef	deadbeef	deadbeef
+acg_adm_c	0	57	deadbeef	deadbeef	deadbeef
+acg_adm_d	0	57	deadbeef	deadbeef	deadbeef
+acg_adm_e	0	57	deadbeef	deadbeef	deadbeef
+acg_adm_f	0	57	deadbeef	deadbeef	deadbeef
+acg_adm_g	0	57	deadbeef	deadbeef	deadbeef
+acg_adm_h	0	57	deadbeef	deadbeef	deadbeef
+acg_adm_i	0	57	deadbeef	deadbeef	deadbeef
+acg_adm_j	0	57	deadbeef	deadbeef	deadbeef
+acg_adm_k	0	57	deadbeef	deadbeef	deadbeef
+acg_mpriv_a	0	57	deadbeef	deadbeef	deadbeef
+acg_mpriv_b	0	57	deadbeef	deadbeef	deadbeef
+acg_mpriv_c	0	57	deadbeef	deadbeef	deadbeef
+acg_mpriv_d	0	57	deadbeef	deadbeef	deadbeef
+acg_mpriv_e	0	57	deadbeef	deadbeef	deadbeef
+acg_mpriv_f	0	57	deadbeef	deadbeef	deadbeef
+acg_mpriv_g	0	57	deadbeef	deadbeef	deadbeef
+acg_mpriv_h	0	57	deadbeef	deadbeef	deadbeef
+acg_mpriv_i	0	57	deadbeef	deadbeef	deadbeef
+acg_mpriv_j	0	57	deadbeef	deadbeef	deadbeef
+acg_mpriv_k	0	57	deadbeef	deadbeef	deadbeef
+acg_sys_a	0	57	deadbeef	deadbeef	deadbeef
+acg_sys_b	0	57	deadbeef	deadbeef	deadbeef
+acg_sys_c	0	57	deadbeef	deadbeef	deadbeef
+acg_sys_d	0	57	deadbeef	deadbeef	deadbeef
+acg_sys_e	0	57	deadbeef	deadbeef	deadbeef
+acg_sys_f	0	57	deadbeef	deadbeef	deadbeef
+acg_sys_g	0	57	deadbeef	deadbeef	deadbeef
+acg_sys_h	0	57	deadbeef	deadbeef	deadbeef
+acg_sys_i	0	57	deadbeef	deadbeef	deadbeef
+acg_sys_j	0	57	deadbeef	deadbeef	deadbeef
+acg_sys_k	0	57	deadbeef	deadbeef	deadbeef
+authz_sd7	ok
+ach_tok_a	1	0	1f01ff	0	deadbeef
+ach_tok_b	1	0	1	0	deadbeef
+ach_tok_c	1	0	2	0	deadbeef
+ach_tok_d	1	0	3	0	deadbeef
+ach_tok_e	1	0	120089	0	deadbeef
+ach_tok_f	0	550	deadbeef	deadbeef	deadbeef
+ach_tok_g	1	dead	0	5	deadbeef
+ach_tok_h	1	0	1000000	0	deadbeef
+ach_tok_i	1	0	1f01ff	0	deadbeef
+ach_tok_j	1	0	40000	0	deadbeef
+ach_tok_k	1	0	80000	0	deadbeef
+ach_world_a	1	0	1f01ff	0	deadbeef
+ach_world_b	1	0	1	0	deadbeef
+ach_world_c	1	0	2	0	deadbeef
+ach_world_d	1	0	3	0	deadbeef
+ach_world_e	1	0	120089	0	deadbeef
+ach_world_f	0	550	deadbeef	deadbeef	deadbeef
+ach_world_g	1	dead	0	5	deadbeef
+ach_world_h	1	0	0	522	deadbeef
+ach_world_i	1	0	1f01ff	0	deadbeef
+ach_world_j	1	0	40000	0	deadbeef
+ach_world_k	1	0	80000	0	deadbeef
+ach_wskip_a	1	0	1f01ff	0	deadbeef
+ach_wskip_b	1	0	1	0	deadbeef
+ach_wskip_c	1	0	2	0	deadbeef
+ach_wskip_d	1	0	3	0	deadbeef
+ach_wskip_e	1	0	120089	0	deadbeef
+ach_wskip_f	0	550	deadbeef	deadbeef	deadbeef
+ach_wskip_g	1	dead	0	5	deadbeef
+ach_wskip_h	1	0	0	522	deadbeef
+ach_wskip_i	1	0	1f01ff	0	deadbeef
+ach_wskip_j	1	0	40000	0	deadbeef
+ach_wskip_k	1	0	80000	0	deadbeef
+ach_me_a	1	0	1f01ff	0	deadbeef
+ach_me_b	1	0	1	0	deadbeef
+ach_me_c	1	0	2	0	deadbeef
+ach_me_d	1	0	3	0	deadbeef
+ach_me_e	1	0	120089	0	deadbeef
+ach_me_f	0	550	deadbeef	deadbeef	deadbeef
+ach_me_g	1	dead	0	5	deadbeef
+ach_me_h	1	0	0	522	deadbeef
+ach_me_i	1	0	1f01ff	0	deadbeef
+ach_me_j	1	0	40000	0	deadbeef
+ach_me_k	1	0	80000	0	deadbeef
+ach_adm_a	1	0	60000	0	deadbeef
+ach_adm_b	1	0	0	5	deadbeef
+ach_adm_c	1	0	0	5	deadbeef
+ach_adm_d	1	0	0	5	deadbeef
+ach_adm_e	1	0	0	5	deadbeef
+ach_adm_f	0	550	deadbeef	deadbeef	deadbeef
+ach_adm_g	1	dead	0	5	deadbeef
+ach_adm_h	1	0	0	522	deadbeef
+ach_adm_i	1	0	0	5	deadbeef
+ach_adm_j	1	0	40000	0	deadbeef
+ach_adm_k	1	0	0	5	deadbeef
+ach_mpriv_a	1	0	1f01ff	0	deadbeef
+ach_mpriv_b	1	0	1	0	deadbeef
+ach_mpriv_c	1	0	2	0	deadbeef
+ach_mpriv_d	1	0	3	0	deadbeef
+ach_mpriv_e	1	0	120089	0	deadbeef
+ach_mpriv_f	0	550	deadbeef	deadbeef	deadbeef
+ach_mpriv_g	1	dead	0	5	deadbeef
+ach_mpriv_h	1	0	0	522	deadbeef
+ach_mpriv_i	1	0	1f01ff	0	deadbeef
+ach_mpriv_j	1	0	40000	0	deadbeef
+ach_mpriv_k	1	0	80000	0	deadbeef
+ach_sys_a	1	0	1f01ff	0	deadbeef
+ach_sys_b	1	0	1	0	deadbeef
+ach_sys_c	1	0	2	0	deadbeef
+ach_sys_d	1	0	3	0	deadbeef
+ach_sys_e	1	0	120089	0	deadbeef
+ach_sys_f	0	550	deadbeef	deadbeef	deadbeef
+ach_sys_g	1	dead	0	5	deadbeef
+ach_sys_h	1	0	0	522	deadbeef
+ach_sys_i	1	0	1f01ff	0	deadbeef
+ach_sys_j	1	0	40000	0	deadbeef
+ach_sys_k	1	0	80000	0	deadbeef
+authz_sd8	ok
+aci_tok_a	1	0	60000	0	deadbeef
+aci_tok_b	1	0	0	5	deadbeef
+aci_tok_c	1	0	0	5	deadbeef
+aci_tok_d	1	0	0	5	deadbeef
+aci_tok_e	1	0	0	5	deadbeef
+aci_tok_f	0	550	deadbeef	deadbeef	deadbeef
+aci_tok_g	1	dead	0	5	deadbeef
+aci_tok_h	1	0	1000000	0	deadbeef
+aci_tok_i	1	0	0	5	deadbeef
+aci_tok_j	1	0	40000	0	deadbeef
+aci_tok_k	1	0	80000	0	deadbeef
+aci_world_a	1	0	60000	0	deadbeef
+aci_world_b	1	0	0	5	deadbeef
+aci_world_c	1	0	0	5	deadbeef
+aci_world_d	1	0	0	5	deadbeef
+aci_world_e	1	0	0	5	deadbeef
+aci_world_f	0	550	deadbeef	deadbeef	deadbeef
+aci_world_g	1	dead	0	5	deadbeef
+aci_world_h	1	0	0	522	deadbeef
+aci_world_i	1	0	0	5	deadbeef
+aci_world_j	1	0	40000	0	deadbeef
+aci_world_k	1	0	0	5	deadbeef
+aci_wskip_a	1	0	60000	0	deadbeef
+aci_wskip_b	1	0	0	5	deadbeef
+aci_wskip_c	1	0	0	5	deadbeef
+aci_wskip_d	1	0	0	5	deadbeef
+aci_wskip_e	1	0	0	5	deadbeef
+aci_wskip_f	0	550	deadbeef	deadbeef	deadbeef
+aci_wskip_g	1	dead	0	5	deadbeef
+aci_wskip_h	1	0	0	522	deadbeef
+aci_wskip_i	1	0	0	5	deadbeef
+aci_wskip_j	1	0	40000	0	deadbeef
+aci_wskip_k	1	0	0	5	deadbeef
+aci_me_a	1	0	60000	0	deadbeef
+aci_me_b	1	0	0	5	deadbeef
+aci_me_c	1	0	0	5	deadbeef
+aci_me_d	1	0	0	5	deadbeef
+aci_me_e	1	0	0	5	deadbeef
+aci_me_f	0	550	deadbeef	deadbeef	deadbeef
+aci_me_g	1	dead	0	5	deadbeef
+aci_me_h	1	0	0	522	deadbeef
+aci_me_i	1	0	0	5	deadbeef
+aci_me_j	1	0	40000	0	deadbeef
+aci_me_k	1	0	0	5	deadbeef
+aci_adm_a	1	0	0	5	deadbeef
+aci_adm_b	1	0	0	5	deadbeef
+aci_adm_c	1	0	0	5	deadbeef
+aci_adm_d	1	0	0	5	deadbeef
+aci_adm_e	1	0	0	5	deadbeef
+aci_adm_f	0	550	deadbeef	deadbeef	deadbeef
+aci_adm_g	1	dead	0	5	deadbeef
+aci_adm_h	1	0	0	522	deadbeef
+aci_adm_i	1	0	0	5	deadbeef
+aci_adm_j	1	0	0	5	deadbeef
+aci_adm_k	1	0	0	5	deadbeef
+aci_mpriv_a	1	0	60000	0	deadbeef
+aci_mpriv_b	1	0	0	5	deadbeef
+aci_mpriv_c	1	0	0	5	deadbeef
+aci_mpriv_d	1	0	0	5	deadbeef
+aci_mpriv_e	1	0	0	5	deadbeef
+aci_mpriv_f	0	550	deadbeef	deadbeef	deadbeef
+aci_mpriv_g	1	dead	0	5	deadbeef
+aci_mpriv_h	1	0	0	522	deadbeef
+aci_mpriv_i	1	0	0	5	deadbeef
+aci_mpriv_j	1	0	40000	0	deadbeef
+aci_mpriv_k	1	0	0	5	deadbeef
+aci_sys_a	1	0	60000	0	deadbeef
+aci_sys_b	1	0	0	5	deadbeef
+aci_sys_c	1	0	0	5	deadbeef
+aci_sys_d	1	0	0	5	deadbeef
+aci_sys_e	1	0	0	5	deadbeef
+aci_sys_f	0	550	deadbeef	deadbeef	deadbeef
+aci_sys_g	1	dead	0	5	deadbeef
+aci_sys_h	1	0	0	522	deadbeef
+aci_sys_i	1	0	0	5	deadbeef
+aci_sys_j	1	0	40000	0	deadbeef
+aci_sys_k	1	0	0	5	deadbeef
+authz_sd9	ok
+acj_tok_a	1	0	1	0	deadbeef
+acj_tok_b	1	0	1	0	deadbeef
+acj_tok_c	1	0	0	5	deadbeef
+acj_tok_d	1	0	0	5	deadbeef
+acj_tok_e	1	0	0	5	deadbeef
+acj_tok_f	0	550	deadbeef	deadbeef	deadbeef
+acj_tok_g	1	dead	0	5	deadbeef
+acj_tok_h	1	0	1000000	0	deadbeef
+acj_tok_i	1	0	0	5	deadbeef
+acj_tok_j	1	0	0	5	deadbeef
+acj_tok_k	1	0	80000	0	deadbeef
+acj_world_a	1	0	1	0	deadbeef
+acj_world_b	1	0	1	0	deadbeef
+acj_world_c	1	0	0	5	deadbeef
+acj_world_d	1	0	0	5	deadbeef
+acj_world_e	1	0	0	5	deadbeef
+acj_world_f	0	550	deadbeef	deadbeef	deadbeef
+acj_world_g	1	dead	0	5	deadbeef
+acj_world_h	1	0	0	522	deadbeef
+acj_world_i	1	0	0	5	deadbeef
+acj_world_j	1	0	0	5	deadbeef
+acj_world_k	1	0	0	5	deadbeef
+acj_wskip_a	1	0	1	0	deadbeef
+acj_wskip_b	1	0	1	0	deadbeef
+acj_wskip_c	1	0	0	5	deadbeef
+acj_wskip_d	1	0	0	5	deadbeef
+acj_wskip_e	1	0	0	5	deadbeef
+acj_wskip_f	0	550	deadbeef	deadbeef	deadbeef
+acj_wskip_g	1	dead	0	5	deadbeef
+acj_wskip_h	1	0	0	522	deadbeef
+acj_wskip_i	1	0	0	5	deadbeef
+acj_wskip_j	1	0	0	5	deadbeef
+acj_wskip_k	1	0	0	5	deadbeef
+acj_me_a	1	0	1	0	deadbeef
+acj_me_b	1	0	1	0	deadbeef
+acj_me_c	1	0	0	5	deadbeef
+acj_me_d	1	0	0	5	deadbeef
+acj_me_e	1	0	0	5	deadbeef
+acj_me_f	0	550	deadbeef	deadbeef	deadbeef
+acj_me_g	1	dead	0	5	deadbeef
+acj_me_h	1	0	0	522	deadbeef
+acj_me_i	1	0	0	5	deadbeef
+acj_me_j	1	0	0	5	deadbeef
+acj_me_k	1	0	0	5	deadbeef
+acj_adm_a	1	0	0	5	deadbeef
+acj_adm_b	1	0	0	5	deadbeef
+acj_adm_c	1	0	0	5	deadbeef
+acj_adm_d	1	0	0	5	deadbeef
+acj_adm_e	1	0	0	5	deadbeef
+acj_adm_f	0	550	deadbeef	deadbeef	deadbeef
+acj_adm_g	1	dead	0	5	deadbeef
+acj_adm_h	1	0	0	522	deadbeef
+acj_adm_i	1	0	0	5	deadbeef
+acj_adm_j	1	0	0	5	deadbeef
+acj_adm_k	1	0	0	5	deadbeef
+acj_mpriv_a	1	0	1	0	deadbeef
+acj_mpriv_b	1	0	1	0	deadbeef
+acj_mpriv_c	1	0	0	5	deadbeef
+acj_mpriv_d	1	0	0	5	deadbeef
+acj_mpriv_e	1	0	0	5	deadbeef
+acj_mpriv_f	0	550	deadbeef	deadbeef	deadbeef
+acj_mpriv_g	1	dead	0	5	deadbeef
+acj_mpriv_h	1	0	0	522	deadbeef
+acj_mpriv_i	1	0	0	5	deadbeef
+acj_mpriv_j	1	0	0	5	deadbeef
+acj_mpriv_k	1	0	0	5	deadbeef
+acj_sys_a	1	0	1	0	deadbeef
+acj_sys_b	1	0	1	0	deadbeef
+acj_sys_c	1	0	0	5	deadbeef
+acj_sys_d	1	0	0	5	deadbeef
+acj_sys_e	1	0	0	5	deadbeef
+acj_sys_f	0	550	deadbeef	deadbeef	deadbeef
+acj_sys_g	1	dead	0	5	deadbeef
+acj_sys_h	1	0	0	522	deadbeef
+acj_sys_i	1	0	0	5	deadbeef
+acj_sys_j	1	0	0	5	deadbeef
+acj_sys_k	1	0	0	5	deadbeef
+authz_sd10	ok
+ack_tok_a	1	0	60000	0	deadbeef
+ack_tok_b	1	0	0	5	deadbeef
+ack_tok_c	1	0	0	5	deadbeef
+ack_tok_d	1	0	0	5	deadbeef
+ack_tok_e	1	0	0	5	deadbeef
+ack_tok_f	0	550	deadbeef	deadbeef	deadbeef
+ack_tok_g	1	dead	0	5	deadbeef
+ack_tok_h	1	0	1000000	0	deadbeef
+ack_tok_i	1	0	0	5	deadbeef
+ack_tok_j	1	0	40000	0	deadbeef
+ack_tok_k	1	0	80000	0	deadbeef
+ack_world_a	1	0	0	5	deadbeef
+ack_world_b	1	0	0	5	deadbeef
+ack_world_c	1	0	0	5	deadbeef
+ack_world_d	1	0	0	5	deadbeef
+ack_world_e	1	0	0	5	deadbeef
+ack_world_f	0	550	deadbeef	deadbeef	deadbeef
+ack_world_g	1	dead	0	5	deadbeef
+ack_world_h	1	0	0	522	deadbeef
+ack_world_i	1	0	0	5	deadbeef
+ack_world_j	1	0	0	5	deadbeef
+ack_world_k	1	0	0	5	deadbeef
+ack_wskip_a	1	0	0	5	deadbeef
+ack_wskip_b	1	0	0	5	deadbeef
+ack_wskip_c	1	0	0	5	deadbeef
+ack_wskip_d	1	0	0	5	deadbeef
+ack_wskip_e	1	0	0	5	deadbeef
+ack_wskip_f	0	550	deadbeef	deadbeef	deadbeef
+ack_wskip_g	1	dead	0	5	deadbeef
+ack_wskip_h	1	0	0	522	deadbeef
+ack_wskip_i	1	0	0	5	deadbeef
+ack_wskip_j	1	0	0	5	deadbeef
+ack_wskip_k	1	0	0	5	deadbeef
+ack_me_a	1	0	60000	0	deadbeef
+ack_me_b	1	0	0	5	deadbeef
+ack_me_c	1	0	0	5	deadbeef
+ack_me_d	1	0	0	5	deadbeef
+ack_me_e	1	0	0	5	deadbeef
+ack_me_f	0	550	deadbeef	deadbeef	deadbeef
+ack_me_g	1	dead	0	5	deadbeef
+ack_me_h	1	0	0	522	deadbeef
+ack_me_i	1	0	0	5	deadbeef
+ack_me_j	1	0	40000	0	deadbeef
+ack_me_k	1	0	0	5	deadbeef
+ack_adm_a	1	0	60000	0	deadbeef
+ack_adm_b	1	0	0	5	deadbeef
+ack_adm_c	1	0	0	5	deadbeef
+ack_adm_d	1	0	0	5	deadbeef
+ack_adm_e	1	0	0	5	deadbeef
+ack_adm_f	0	550	deadbeef	deadbeef	deadbeef
+ack_adm_g	1	dead	0	5	deadbeef
+ack_adm_h	1	0	0	522	deadbeef
+ack_adm_i	1	0	0	5	deadbeef
+ack_adm_j	1	0	40000	0	deadbeef
+ack_adm_k	1	0	0	5	deadbeef
+ack_mpriv_a	1	0	60000	0	deadbeef
+ack_mpriv_b	1	0	0	5	deadbeef
+ack_mpriv_c	1	0	0	5	deadbeef
+ack_mpriv_d	1	0	0	5	deadbeef
+ack_mpriv_e	1	0	0	5	deadbeef
+ack_mpriv_f	0	550	deadbeef	deadbeef	deadbeef
+ack_mpriv_g	1	dead	0	5	deadbeef
+ack_mpriv_h	1	0	0	522	deadbeef
+ack_mpriv_i	1	0	0	5	deadbeef
+ack_mpriv_j	1	0	40000	0	deadbeef
+ack_mpriv_k	1	0	0	5	deadbeef
+ack_sys_a	1	0	60000	0	deadbeef
+ack_sys_b	1	0	0	5	deadbeef
+ack_sys_c	1	0	0	5	deadbeef
+ack_sys_d	1	0	0	5	deadbeef
+ack_sys_e	1	0	0	5	deadbeef
+ack_sys_f	0	550	deadbeef	deadbeef	deadbeef
+ack_sys_g	1	dead	0	5	deadbeef
+ack_sys_h	1	0	0	522	deadbeef
+ack_sys_i	1	0	0	5	deadbeef
+ack_sys_j	1	0	40000	0	deadbeef
+ack_sys_k	1	0	0	5	deadbeef
+authz_sd11	ok
+acl_tok_a	1	0	60000	0	deadbeef
+acl_tok_b	1	0	0	5	deadbeef
+acl_tok_c	1	0	0	5	deadbeef
+acl_tok_d	1	0	0	5	deadbeef
+acl_tok_e	1	0	0	5	deadbeef
+acl_tok_f	0	550	deadbeef	deadbeef	deadbeef
+acl_tok_g	1	dead	0	5	deadbeef
+acl_tok_h	1	0	1000000	0	deadbeef
+acl_tok_i	1	0	0	5	deadbeef
+acl_tok_j	1	0	40000	0	deadbeef
+acl_tok_k	1	0	80000	0	deadbeef
+acl_world_a	1	0	0	5	deadbeef
+acl_world_b	1	0	0	5	deadbeef
+acl_world_c	1	0	0	5	deadbeef
+acl_world_d	1	0	0	5	deadbeef
+acl_world_e	1	0	0	5	deadbeef
+acl_world_f	0	550	deadbeef	deadbeef	deadbeef
+acl_world_g	1	dead	0	5	deadbeef
+acl_world_h	1	0	0	522	deadbeef
+acl_world_i	1	0	0	5	deadbeef
+acl_world_j	1	0	0	5	deadbeef
+acl_world_k	1	0	0	5	deadbeef
+acl_wskip_a	1	0	0	5	deadbeef
+acl_wskip_b	1	0	0	5	deadbeef
+acl_wskip_c	1	0	0	5	deadbeef
+acl_wskip_d	1	0	0	5	deadbeef
+acl_wskip_e	1	0	0	5	deadbeef
+acl_wskip_f	0	550	deadbeef	deadbeef	deadbeef
+acl_wskip_g	1	dead	0	5	deadbeef
+acl_wskip_h	1	0	0	522	deadbeef
+acl_wskip_i	1	0	0	5	deadbeef
+acl_wskip_j	1	0	0	5	deadbeef
+acl_wskip_k	1	0	0	5	deadbeef
+acl_me_a	1	0	60000	0	deadbeef
+acl_me_b	1	0	0	5	deadbeef
+acl_me_c	1	0	0	5	deadbeef
+acl_me_d	1	0	0	5	deadbeef
+acl_me_e	1	0	0	5	deadbeef
+acl_me_f	0	550	deadbeef	deadbeef	deadbeef
+acl_me_g	1	dead	0	5	deadbeef
+acl_me_h	1	0	0	522	deadbeef
+acl_me_i	1	0	0	5	deadbeef
+acl_me_j	1	0	40000	0	deadbeef
+acl_me_k	1	0	0	5	deadbeef
+acl_adm_a	1	0	60000	0	deadbeef
+acl_adm_b	1	0	0	5	deadbeef
+acl_adm_c	1	0	0	5	deadbeef
+acl_adm_d	1	0	0	5	deadbeef
+acl_adm_e	1	0	0	5	deadbeef
+acl_adm_f	0	550	deadbeef	deadbeef	deadbeef
+acl_adm_g	1	dead	0	5	deadbeef
+acl_adm_h	1	0	0	522	deadbeef
+acl_adm_i	1	0	0	5	deadbeef
+acl_adm_j	1	0	40000	0	deadbeef
+acl_adm_k	1	0	0	5	deadbeef
+acl_mpriv_a	1	0	60000	0	deadbeef
+acl_mpriv_b	1	0	0	5	deadbeef
+acl_mpriv_c	1	0	0	5	deadbeef
+acl_mpriv_d	1	0	0	5	deadbeef
+acl_mpriv_e	1	0	0	5	deadbeef
+acl_mpriv_f	0	550	deadbeef	deadbeef	deadbeef
+acl_mpriv_g	1	dead	0	5	deadbeef
+acl_mpriv_h	1	0	0	522	deadbeef
+acl_mpriv_i	1	0	0	5	deadbeef
+acl_mpriv_j	1	0	40000	0	deadbeef
+acl_mpriv_k	1	0	0	5	deadbeef
+acl_sys_a	1	0	60000	0	deadbeef
+acl_sys_b	1	0	0	5	deadbeef
+acl_sys_c	1	0	0	5	deadbeef
+acl_sys_d	1	0	0	5	deadbeef
+acl_sys_e	1	0	0	5	deadbeef
+acl_sys_f	0	550	deadbeef	deadbeef	deadbeef
+acl_sys_g	1	dead	0	5	deadbeef
+acl_sys_h	1	0	0	522	deadbeef
+acl_sys_i	1	0	0	5	deadbeef
+acl_sys_j	1	0	40000	0	deadbeef
+acl_sys_k	1	0	0	5	deadbeef
+authz_sd12	ok
+acm_tok_a	1	0	60002	0	deadbeef
+acm_tok_b	1	0	0	5	deadbeef
+acm_tok_c	1	0	2	0	deadbeef
+acm_tok_d	1	0	0	5	deadbeef
+acm_tok_e	1	0	0	5	deadbeef
+acm_tok_f	0	550	deadbeef	deadbeef	deadbeef
+acm_tok_g	1	dead	0	5	deadbeef
+acm_tok_h	1	0	1000000	0	deadbeef
+acm_tok_i	1	0	0	5	deadbeef
+acm_tok_j	1	0	40000	0	deadbeef
+acm_tok_k	1	0	80000	0	deadbeef
+acm_world_a	1	0	2	0	deadbeef
+acm_world_b	1	0	0	5	deadbeef
+acm_world_c	1	0	2	0	deadbeef
+acm_world_d	1	0	0	5	deadbeef
+acm_world_e	1	0	0	5	deadbeef
+acm_world_f	0	550	deadbeef	deadbeef	deadbeef
+acm_world_g	1	dead	0	5	deadbeef
+acm_world_h	1	0	0	522	deadbeef
+acm_world_i	1	0	0	5	deadbeef
+acm_world_j	1	0	0	5	deadbeef
+acm_world_k	1	0	0	5	deadbeef
+acm_wskip_a	1	0	2	0	deadbeef
+acm_wskip_b	1	0	0	5	deadbeef
+acm_wskip_c	1	0	2	0	deadbeef
+acm_wskip_d	1	0	0	5	deadbeef
+acm_wskip_e	1	0	0	5	deadbeef
+acm_wskip_f	0	550	deadbeef	deadbeef	deadbeef
+acm_wskip_g	1	dead	0	5	deadbeef
+acm_wskip_h	1	0	0	522	deadbeef
+acm_wskip_i	1	0	0	5	deadbeef
+acm_wskip_j	1	0	0	5	deadbeef
+acm_wskip_k	1	0	0	5	deadbeef
+acm_me_a	1	0	60002	0	deadbeef
+acm_me_b	1	0	0	5	deadbeef
+acm_me_c	1	0	2	0	deadbeef
+acm_me_d	1	0	0	5	deadbeef
+acm_me_e	1	0	0	5	deadbeef
+acm_me_f	0	550	deadbeef	deadbeef	deadbeef
+acm_me_g	1	dead	0	5	deadbeef
+acm_me_h	1	0	0	522	deadbeef
+acm_me_i	1	0	0	5	deadbeef
+acm_me_j	1	0	40000	0	deadbeef
+acm_me_k	1	0	0	5	deadbeef
+acm_adm_a	1	0	60000	0	deadbeef
+acm_adm_b	1	0	0	5	deadbeef
+acm_adm_c	1	0	0	5	deadbeef
+acm_adm_d	1	0	0	5	deadbeef
+acm_adm_e	1	0	0	5	deadbeef
+acm_adm_f	0	550	deadbeef	deadbeef	deadbeef
+acm_adm_g	1	dead	0	5	deadbeef
+acm_adm_h	1	0	0	522	deadbeef
+acm_adm_i	1	0	0	5	deadbeef
+acm_adm_j	1	0	40000	0	deadbeef
+acm_adm_k	1	0	0	5	deadbeef
+acm_mpriv_a	1	0	60002	0	deadbeef
+acm_mpriv_b	1	0	0	5	deadbeef
+acm_mpriv_c	1	0	2	0	deadbeef
+acm_mpriv_d	1	0	0	5	deadbeef
+acm_mpriv_e	1	0	0	5	deadbeef
+acm_mpriv_f	0	550	deadbeef	deadbeef	deadbeef
+acm_mpriv_g	1	dead	0	5	deadbeef
+acm_mpriv_h	1	0	0	522	deadbeef
+acm_mpriv_i	1	0	0	5	deadbeef
+acm_mpriv_j	1	0	40000	0	deadbeef
+acm_mpriv_k	1	0	0	5	deadbeef
+acm_sys_a	1	0	60002	0	deadbeef
+acm_sys_b	1	0	0	5	deadbeef
+acm_sys_c	1	0	2	0	deadbeef
+acm_sys_d	1	0	0	5	deadbeef
+acm_sys_e	1	0	0	5	deadbeef
+acm_sys_f	0	550	deadbeef	deadbeef	deadbeef
+acm_sys_g	1	dead	0	5	deadbeef
+acm_sys_h	1	0	0	522	deadbeef
+acm_sys_i	1	0	0	5	deadbeef
+acm_sys_j	1	0	40000	0	deadbeef
+acm_sys_k	1	0	0	5	deadbeef
+authz_sd13	ok
+acn_tok_a	1	0	60001	0	deadbeef
+acn_tok_b	1	0	1	0	deadbeef
+acn_tok_c	1	0	0	5	deadbeef
+acn_tok_d	1	0	0	5	deadbeef
+acn_tok_e	1	0	0	5	deadbeef
+acn_tok_f	0	550	deadbeef	deadbeef	deadbeef
+acn_tok_g	1	dead	0	5	deadbeef
+acn_tok_h	1	0	1000000	0	deadbeef
+acn_tok_i	1	0	0	5	deadbeef
+acn_tok_j	1	0	40000	0	deadbeef
+acn_tok_k	1	0	80000	0	deadbeef
+acn_world_a	1	0	1	0	deadbeef
+acn_world_b	1	0	1	0	deadbeef
+acn_world_c	1	0	0	5	deadbeef
+acn_world_d	1	0	0	5	deadbeef
+acn_world_e	1	0	0	5	deadbeef
+acn_world_f	0	550	deadbeef	deadbeef	deadbeef
+acn_world_g	1	dead	0	5	deadbeef
+acn_world_h	1	0	0	522	deadbeef
+acn_world_i	1	0	0	5	deadbeef
+acn_world_j	1	0	0	5	deadbeef
+acn_world_k	1	0	0	5	deadbeef
+acn_wskip_a	1	0	1	0	deadbeef
+acn_wskip_b	1	0	1	0	deadbeef
+acn_wskip_c	1	0	0	5	deadbeef
+acn_wskip_d	1	0	0	5	deadbeef
+acn_wskip_e	1	0	0	5	deadbeef
+acn_wskip_f	0	550	deadbeef	deadbeef	deadbeef
+acn_wskip_g	1	dead	0	5	deadbeef
+acn_wskip_h	1	0	0	522	deadbeef
+acn_wskip_i	1	0	0	5	deadbeef
+acn_wskip_j	1	0	0	5	deadbeef
+acn_wskip_k	1	0	0	5	deadbeef
+acn_me_a	1	0	60001	0	deadbeef
+acn_me_b	1	0	1	0	deadbeef
+acn_me_c	1	0	0	5	deadbeef
+acn_me_d	1	0	0	5	deadbeef
+acn_me_e	1	0	0	5	deadbeef
+acn_me_f	0	550	deadbeef	deadbeef	deadbeef
+acn_me_g	1	dead	0	5	deadbeef
+acn_me_h	1	0	0	522	deadbeef
+acn_me_i	1	0	0	5	deadbeef
+acn_me_j	1	0	40000	0	deadbeef
+acn_me_k	1	0	0	5	deadbeef
+acn_adm_a	1	0	60000	0	deadbeef
+acn_adm_b	1	0	0	5	deadbeef
+acn_adm_c	1	0	0	5	deadbeef
+acn_adm_d	1	0	0	5	deadbeef
+acn_adm_e	1	0	0	5	deadbeef
+acn_adm_f	0	550	deadbeef	deadbeef	deadbeef
+acn_adm_g	1	dead	0	5	deadbeef
+acn_adm_h	1	0	0	522	deadbeef
+acn_adm_i	1	0	0	5	deadbeef
+acn_adm_j	1	0	40000	0	deadbeef
+acn_adm_k	1	0	0	5	deadbeef
+acn_mpriv_a	1	0	60001	0	deadbeef
+acn_mpriv_b	1	0	1	0	deadbeef
+acn_mpriv_c	1	0	0	5	deadbeef
+acn_mpriv_d	1	0	0	5	deadbeef
+acn_mpriv_e	1	0	0	5	deadbeef
+acn_mpriv_f	0	550	deadbeef	deadbeef	deadbeef
+acn_mpriv_g	1	dead	0	5	deadbeef
+acn_mpriv_h	1	0	0	522	deadbeef
+acn_mpriv_i	1	0	0	5	deadbeef
+acn_mpriv_j	1	0	40000	0	deadbeef
+acn_mpriv_k	1	0	0	5	deadbeef
+acn_sys_a	1	0	60001	0	deadbeef
+acn_sys_b	1	0	1	0	deadbeef
+acn_sys_c	1	0	0	5	deadbeef
+acn_sys_d	1	0	0	5	deadbeef
+acn_sys_e	1	0	0	5	deadbeef
+acn_sys_f	0	550	deadbeef	deadbeef	deadbeef
+acn_sys_g	1	dead	0	5	deadbeef
+acn_sys_h	1	0	0	522	deadbeef
+acn_sys_i	1	0	0	5	deadbeef
+acn_sys_j	1	0	40000	0	deadbeef
+acn_sys_k	1	0	0	5	deadbeef
+authz_sd14	ok
+aco_tok_a	1	0	60003	0	deadbeef
+aco_tok_b	1	0	1	0	deadbeef
+aco_tok_c	1	0	2	0	deadbeef
+aco_tok_d	1	0	3	0	deadbeef
+aco_tok_e	1	0	0	5	deadbeef
+aco_tok_f	0	550	deadbeef	deadbeef	deadbeef
+aco_tok_g	1	dead	0	5	deadbeef
+aco_tok_h	1	0	1000000	0	deadbeef
+aco_tok_i	1	0	0	5	deadbeef
+aco_tok_j	1	0	40000	0	deadbeef
+aco_tok_k	1	0	80000	0	deadbeef
+aco_world_a	1	0	2	0	deadbeef
+aco_world_b	1	0	0	5	deadbeef
+aco_world_c	1	0	2	0	deadbeef
+aco_world_d	1	0	0	5	deadbeef
+aco_world_e	1	0	0	5	deadbeef
+aco_world_f	0	550	deadbeef	deadbeef	deadbeef
+aco_world_g	1	dead	0	5	deadbeef
+aco_world_h	1	0	0	522	deadbeef
+aco_world_i	1	0	0	5	deadbeef
+aco_world_j	1	0	0	5	deadbeef
+aco_world_k	1	0	0	5	deadbeef
+aco_wskip_a	1	0	2	0	deadbeef
+aco_wskip_b	1	0	0	5	deadbeef
+aco_wskip_c	1	0	2	0	deadbeef
+aco_wskip_d	1	0	0	5	deadbeef
+aco_wskip_e	1	0	0	5	deadbeef
+aco_wskip_f	0	550	deadbeef	deadbeef	deadbeef
+aco_wskip_g	1	dead	0	5	deadbeef
+aco_wskip_h	1	0	0	522	deadbeef
+aco_wskip_i	1	0	0	5	deadbeef
+aco_wskip_j	1	0	0	5	deadbeef
+aco_wskip_k	1	0	0	5	deadbeef
+aco_me_a	1	0	60003	0	deadbeef
+aco_me_b	1	0	1	0	deadbeef
+aco_me_c	1	0	2	0	deadbeef
+aco_me_d	1	0	3	0	deadbeef
+aco_me_e	1	0	0	5	deadbeef
+aco_me_f	0	550	deadbeef	deadbeef	deadbeef
+aco_me_g	1	dead	0	5	deadbeef
+aco_me_h	1	0	0	522	deadbeef
+aco_me_i	1	0	0	5	deadbeef
+aco_me_j	1	0	40000	0	deadbeef
+aco_me_k	1	0	0	5	deadbeef
+aco_adm_a	1	0	60000	0	deadbeef
+aco_adm_b	1	0	0	5	deadbeef
+aco_adm_c	1	0	0	5	deadbeef
+aco_adm_d	1	0	0	5	deadbeef
+aco_adm_e	1	0	0	5	deadbeef
+aco_adm_f	0	550	deadbeef	deadbeef	deadbeef
+aco_adm_g	1	dead	0	5	deadbeef
+aco_adm_h	1	0	0	522	deadbeef
+aco_adm_i	1	0	0	5	deadbeef
+aco_adm_j	1	0	40000	0	deadbeef
+aco_adm_k	1	0	0	5	deadbeef
+aco_mpriv_a	1	0	60003	0	deadbeef
+aco_mpriv_b	1	0	1	0	deadbeef
+aco_mpriv_c	1	0	2	0	deadbeef
+aco_mpriv_d	1	0	3	0	deadbeef
+aco_mpriv_e	1	0	0	5	deadbeef
+aco_mpriv_f	0	550	deadbeef	deadbeef	deadbeef
+aco_mpriv_g	1	dead	0	5	deadbeef
+aco_mpriv_h	1	0	0	522	deadbeef
+aco_mpriv_i	1	0	0	5	deadbeef
+aco_mpriv_j	1	0	40000	0	deadbeef
+aco_mpriv_k	1	0	0	5	deadbeef
+aco_sys_a	1	0	60003	0	deadbeef
+aco_sys_b	1	0	1	0	deadbeef
+aco_sys_c	1	0	2	0	deadbeef
+aco_sys_d	1	0	3	0	deadbeef
+aco_sys_e	1	0	0	5	deadbeef
+aco_sys_f	0	550	deadbeef	deadbeef	deadbeef
+aco_sys_g	1	dead	0	5	deadbeef
+aco_sys_h	1	0	0	522	deadbeef
+aco_sys_i	1	0	0	5	deadbeef
+aco_sys_j	1	0	40000	0	deadbeef
+aco_sys_k	1	0	0	5	deadbeef
+authz_sd15	ok
+acp_tok_a	1	0	1f01ff	0	deadbeef
+acp_tok_b	1	0	1	0	deadbeef
+acp_tok_c	1	0	2	0	deadbeef
+acp_tok_j	1	0	40000	0	deadbeef
+acp_world_a	1	0	1f01ff	0	deadbeef
+acp_world_b	1	0	1	0	deadbeef
+acp_world_c	1	0	2	0	deadbeef
+acp_world_j	1	0	40000	0	deadbeef
+acp_wskip_a	1	0	1f01ff	0	deadbeef
+acp_wskip_b	1	0	1	0	deadbeef
+acp_wskip_c	1	0	2	0	deadbeef
+acp_wskip_j	1	0	40000	0	deadbeef
+acp_me_a	1	0	1f01ff	0	deadbeef
+acp_me_b	1	0	1	0	deadbeef
+acp_me_c	1	0	2	0	deadbeef
+acp_me_j	1	0	40000	0	deadbeef
+acp_adm_a	1	0	60000	0	deadbeef
+acp_adm_b	1	0	0	5	deadbeef
+acp_adm_c	1	0	0	5	deadbeef
+acp_adm_j	1	0	40000	0	deadbeef
+acp_mpriv_a	1	0	1f01ff	0	deadbeef
+acp_mpriv_b	1	0	1	0	deadbeef
+acp_mpriv_c	1	0	2	0	deadbeef
+acp_mpriv_j	1	0	40000	0	deadbeef
+acp_sys_a	1	0	1f01ff	0	deadbeef
+acp_sys_b	1	0	1	0	deadbeef
+acp_sys_c	1	0	2	0	deadbeef
+acp_sys_j	1	0	40000	0	deadbeef
+authz_sd16	ok
+acq_tok_a	1	0	1f01ff	0	deadbeef
+acq_tok_b	1	0	1	0	deadbeef
+acq_tok_c	1	0	2	0	deadbeef
+acq_tok_j	1	0	40000	0	deadbeef
+acq_world_a	1	0	1f01ff	0	deadbeef
+acq_world_b	1	0	1	0	deadbeef
+acq_world_c	1	0	2	0	deadbeef
+acq_world_j	1	0	40000	0	deadbeef
+acq_wskip_a	1	0	1f01ff	0	deadbeef
+acq_wskip_b	1	0	1	0	deadbeef
+acq_wskip_c	1	0	2	0	deadbeef
+acq_wskip_j	1	0	40000	0	deadbeef
+acq_me_a	1	0	1f01ff	0	deadbeef
+acq_me_b	1	0	1	0	deadbeef
+acq_me_c	1	0	2	0	deadbeef
+acq_me_j	1	0	40000	0	deadbeef
+acq_adm_a	1	0	60000	0	deadbeef
+acq_adm_b	1	0	0	5	deadbeef
+acq_adm_c	1	0	0	5	deadbeef
+acq_adm_j	1	0	40000	0	deadbeef
+acq_mpriv_a	1	0	1f01ff	0	deadbeef
+acq_mpriv_b	1	0	1	0	deadbeef
+acq_mpriv_c	1	0	2	0	deadbeef
+acq_mpriv_j	1	0	40000	0	deadbeef
+acq_sys_a	1	0	1f01ff	0	deadbeef
+acq_sys_b	1	0	1	0	deadbeef
+acq_sys_c	1	0	2	0	deadbeef
+acq_sys_j	1	0	40000	0	deadbeef
+authz_sd17	ok
+acr_tok_a	1	0	1f01ff	0	deadbeef
+acr_tok_b	1	0	1	0	deadbeef
+acr_tok_c	1	0	2	0	deadbeef
+acr_tok_j	1	0	40000	0	deadbeef
+acr_world_a	1	0	1f01ff	0	deadbeef
+acr_world_b	1	0	1	0	deadbeef
+acr_world_c	1	0	2	0	deadbeef
+acr_world_j	1	0	40000	0	deadbeef
+acr_wskip_a	1	0	1f01ff	0	deadbeef
+acr_wskip_b	1	0	1	0	deadbeef
+acr_wskip_c	1	0	2	0	deadbeef
+acr_wskip_j	1	0	40000	0	deadbeef
+acr_me_a	1	0	1f01ff	0	deadbeef
+acr_me_b	1	0	1	0	deadbeef
+acr_me_c	1	0	2	0	deadbeef
+acr_me_j	1	0	40000	0	deadbeef
+acr_adm_a	1	0	60000	0	deadbeef
+acr_adm_b	1	0	0	5	deadbeef
+acr_adm_c	1	0	0	5	deadbeef
+acr_adm_j	1	0	40000	0	deadbeef
+acr_mpriv_a	1	0	1f01ff	0	deadbeef
+acr_mpriv_b	1	0	1	0	deadbeef
+acr_mpriv_c	1	0	2	0	deadbeef
+acr_mpriv_j	1	0	40000	0	deadbeef
+acr_sys_a	1	0	1f01ff	0	deadbeef
+acr_sys_b	1	0	1	0	deadbeef
+acr_sys_c	1	0	2	0	deadbeef
+acr_sys_j	1	0	40000	0	deadbeef
+ac_arg_flags1_nohandle	1	0	1f01ff	0
+ac_arg_flags2	1	0	1f01ff	0
+ac_arg_flags_hi	1	0	1f01ff	0
+ac_arg_null_ctx	0	57	deadbeef	deadbeef
+ac_arg_null_sd	0	57	deadbeef	deadbeef
+ac_arg_list0	1	0	deadbeef	deadbeef
+ac_arg_list2	0	57	deadbeef	deadbeef
+ac_opt_one	1	0	3	0
+ac_opt_two	1	0	3	0
+ac_opt_sds	ok
+ac_opt_two_read1	1	0	1	0
+ac_results_handle	1	0	1f01ff	0
+ac_results_handle_value	set
+ac_cached	1	dead	1f01ff	0
+ac_free_handle	1	dead
+ac_results_nodeep	1	0	1f01ff	0
+ac_obj_sd	ok
+ac_obj_max	1	0	11	0
+ac_obj_max_1	11	0
+ac_obj_10	1	0	10	0
+ac_obj_10_1	10	0
+ac_obj_list_short	1	0	10	0
+ac_obj_list_long	0	57	deadbeef	deadbeef	deadbeef	deadbeef
+ac_obj_siblings	1	0	1	11	1	0	0	0
+ac_obj_deny_root	1	0	2	2	2	0	0	0
+ac_obj_siblings_2	1	0	0	0	0	5	5	5
+ac_obj_badlevel	0	57	deadbeef	deadbeef
+ac_self_world	1	0	1	0
+ac_self_admins	1	0	0	5
+authz_free_ctx_null	0	57
+authz_free_ctx	1	dead
+authz_rm_free_last	1	dead
+credui_null_target	57	7e	user-kept	save-kept
+credui_null_target_ui	4c7	5	user-kept	save-kept
+credui_empty_target	4c7	5	user-kept	save-kept
+credui_long_target	4c7	5	user-kept	save-kept
+credui_context	57	dead	user-kept	save-kept
+credui_bad_cbsize	57	dead	user-kept	save-kept
+credui_always_without_generic	3ec	dead	user-kept	save-kept
+credui_smartcard_and_cert	3ec	dead	user-kept	save-kept
+credui_cert_and_exclude	3ec	dead	user-kept	save-kept
+credui_username_target_generic	3ec	dead	user-kept	save-kept
+credui_persist_and_not	3ec	dead	user-kept	save-kept
+credui_undefined_flag	3ec	dead	user-kept	save-kept
+credui_flag_0x200000	3ec	dead	user-kept	save-kept
+credui_zero_user_len	57	5	user-kept	save-kept
+credui_zero_pass_len	57	5	user-kept	save-kept
+credui_huge_user_len	4c7	5	user-kept	save-kept
+credui_huge_pass_len	4c7	5	user-kept	save-kept
+credui_null_user	57	dead	user-null	save-kept
+credui_null_pass	57	dead	user-kept	save-kept
+credui_null_save_checkbox	57	dead	user-kept	save-null
+credui_password_only_and_require_cert	4c7	5	user-kept	save-kept
+credui_valid_no_desktop	4c7	5	user-kept	save-kept
+credui_valid_domain_no_desktop	4c7	5	user-kept	save-kept
+credui_store_write	0	520
+credui_stored_np	4c7	5	user-kept	save-kept
+credui_stored_np_out	u	p
+credui_stored	4c7	5	user-kept	save-kept
+credui_stored_out	u	p
+credui_stored_np_check	4c7	5	user-kept	save-kept
+credui_stored_np_check_out	u	p
+credui_stored_always	4c7	5	user-kept	save-kept
+credui_stored_always_out	u	p
+credui_stored_small_user	4c7	5	user-kept	save-kept
+credui_stored_small_user_out	u	p
+credui_stored_small_pass	4c7	5	user-kept	save-kept
+credui_stored_small_pass_out	u	p
+credui_sizes	40

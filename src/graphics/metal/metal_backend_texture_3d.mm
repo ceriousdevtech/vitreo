@@ -76,8 +76,11 @@ namespace vitreo::graphics {
         (desc.render_target ? MTLTextureUsageRenderTarget : 0) |
         (desc.unordered_access ? MTLTextureUsageShaderWrite : 0) |
         (desc.unordered_access ? MTLTextureUsageShaderRead : 0) |
-        // fill_texels writes through an unsigned-integer view.
-        (desc.unordered_access ? MTLTextureUsagePixelFormatView : 0) |
+        // fill_texels writes through an unsigned-integer view, or (typed
+        // fill, uav_needs_format_view) a view of the texture's own format.
+        (desc.unordered_access && uav_needs_format_view(format.mtl_pixel_format)
+             ? MTLTextureUsagePixelFormatView
+             : 0) |
         (desc.pixel_format_view ? MTLTextureUsagePixelFormatView : 0);
     metal_desc.storage_mode =
         (has_initial_data || desc.cpu_writable)
@@ -88,7 +91,6 @@ namespace vitreo::graphics {
         metal_desc.heap_placed = true;
         metal_desc.placement_heap = metal_heap_handle(desc.heap);
         metal_desc.heap_offset = desc.heap_offset;
-        metal_desc.storage_mode = MTLStorageModePrivate;
     }
     return true;
 }
@@ -122,8 +124,8 @@ MetalBackendTexture3D::MetalBackendTexture3D(
         usize slice_pitch = initial_slice_pitch;
         if (format.is_compressed) {
             const u32 block = compressed_block_bytes(desc.pixel_format);
-            const u32 blocks_w = (desc.width + 3u) / 4u;
-            const u32 blocks_h = (desc.height + 3u) / 4u;
+            const u32 blocks_w = block_columns(desc.pixel_format, desc.width);
+            const u32 blocks_h = block_rows(desc.pixel_format, desc.height);
             if (row_pitch == 0 && block != 0) {
                 row_pitch = static_cast<usize>(blocks_w) * block;
             }
@@ -150,6 +152,18 @@ MetalBackendTexture3D::MetalBackendTexture3D(
     }
 }
 
+bool MetalBackendTexture3D::host_copy_region(
+    bool write, unsigned mip_level, unsigned w_slice, void* data, unsigned row_pitch,
+    unsigned x, unsigned y, unsigned width, unsigned height) {
+    if (!valid() || !m_desc.cpu_writable || shared_local() ||
+        native_handle() != m_texture->handle() || mip_level >= m_desc.mip_levels ||
+        w_slice >= std::max(1u, m_desc.depth >> mip_level)) {
+        return false;
+    }
+    return m_texture->host_copy(write, data, row_pitch, mip_level, 0, x, y, w_slice, width,
+                                height);
+}
+
 bool MetalBackendTexture3D::readback_w_slice(
     unsigned mip_level, unsigned w_slice, void* data, unsigned row_pitch) {
     const FormatInfo format = format_table(m_desc.pixel_format);
@@ -168,9 +182,9 @@ bool MetalBackendTexture3D::readback_w_slice(
     const u32 d = std::max(1u, m_desc.depth >> mip_level);
     if (w_slice >= d) return false;
     const usize row = format.is_compressed
-        ? static_cast<usize>((w + 3u) / 4u) * block
+        ? static_cast<usize>(block_columns(m_desc.pixel_format, w)) * block
         : static_cast<usize>(w) * format.bytes_per_pixel;
-    const u32 rows = format.is_compressed ? (h + 3u) / 4u : h;
+    const u32 rows = format.is_compressed ? block_rows(m_desc.pixel_format, h) : h;
     if (row_pitch < row) return false;
     void* queue_ptr = m_command_queue != nullptr
                           ? m_command_queue
@@ -221,11 +235,11 @@ void MetalBackendTexture3D::zero_initialize(const FormatInfo& format) {
     if (queue_ptr == nullptr || !valid()) return;
     const auto row_of = [&](u32 w) {
         return format.is_compressed
-            ? static_cast<usize>((w + 3u) / 4u) * block
+            ? static_cast<usize>(block_columns(m_desc.pixel_format, w)) * block
             : static_cast<usize>(w) * pixel;
     };
     const auto rows_of = [&](u32 h) {
-        return static_cast<usize>(format.is_compressed ? (h + 3u) / 4u : h);
+        return static_cast<usize>(format.is_compressed ? block_rows(m_desc.pixel_format, h) : h);
     };
     const u32 w0 = m_desc.width, h0 = m_desc.height, d0 = m_desc.depth;
     @autoreleasepool {
@@ -302,8 +316,8 @@ bool MetalBackendTexture3D::update(unsigned mip_level, const void* data,
     if (format.is_compressed) {
         const u32 block = compressed_block_bytes(m_desc.pixel_format);
         if (block == 0) return false;
-        const u32 blocks_w = (level_width + 3u) / 4u;
-        const u32 blocks_h = (level_height + 3u) / 4u;
+        const u32 blocks_w = block_columns(m_desc.pixel_format, level_width);
+        const u32 blocks_h = block_rows(m_desc.pixel_format, level_height);
         if (pitch == 0) pitch = static_cast<usize>(blocks_w) * block;
         if (slice == 0) slice = pitch * blocks_h;
     } else {
@@ -321,7 +335,7 @@ bool MetalBackendTexture3D::update(unsigned mip_level, const void* data,
     return blit_cpu_to_texture(m_command_queue, m_texture->handle(),
                                mip_level, 0, data, pitch, level_width,
                                level_height, level_depth, 0, 0, slice,
-                               format.is_compressed);
+                               BlockHeight{compressed_block_extent(m_desc.pixel_format).height});
 }
 
 bool MetalBackendTexture3D::update_region(
@@ -348,16 +362,16 @@ bool MetalBackendTexture3D::update_region(
         return false;
     }
     if (format.is_compressed &&
-        ((x % 4u) != 0 || (y % 4u) != 0 ||
-         ((width % 4u) != 0 && x + width != level_width) ||
-         ((height % 4u) != 0 && y + height != level_height))) {
+        ((x % compressed_block_extent(m_desc.pixel_format).width) != 0 || (y % compressed_block_extent(m_desc.pixel_format).height) != 0 ||
+         ((width % compressed_block_extent(m_desc.pixel_format).width) != 0 && x + width != level_width) ||
+         ((height % compressed_block_extent(m_desc.pixel_format).height) != 0 && y + height != level_height))) {
         return false;
     }
     const usize min_pitch =
         format.is_compressed
-            ? static_cast<usize>((width + 3u) / 4u) * block_bytes
+            ? static_cast<usize>(block_columns(m_desc.pixel_format, width)) * block_bytes
             : static_cast<usize>(width) * format.bytes_per_pixel;
-    const usize rows = format.is_compressed ? (height + 3u) / 4u : height;
+    const usize rows = format.is_compressed ? block_rows(m_desc.pixel_format, height) : height;
     const usize pitch = row_pitch != 0 ? row_pitch : min_pitch;
     const usize slice = slice_pitch != 0 ? slice_pitch : pitch * rows;
     if (pitch < min_pitch || slice < pitch * rows) return false;
@@ -367,7 +381,7 @@ bool MetalBackendTexture3D::update_region(
         if (!blit_cpu_to_texture(
                 m_command_queue, m_texture->handle(), mip_level, 0,
                 static_cast<const u8*>(data) + plane * slice, pitch,
-                width, height, 1, x, y, 0, format.is_compressed,
+                width, height, 1, x, y, 0, BlockHeight{compressed_block_extent(m_desc.pixel_format).height},
                 z + plane)) {
             return false;
         }
@@ -399,6 +413,25 @@ bool MetalBackendTexture3D::fill_texels(
             record_fill_dispatch(true, view, texel, texel_bytes, x, y, z,
                                  width, height, depth)) {
             return true;
+        }
+        // No unsigned view (a compressible UAV, uav_needs_format_view):
+        // store channel values through a view of the texture's own format.
+        if (view == nullptr) {
+            id<MTLTexture> texture =
+                (__bridge id<MTLTexture>)m_texture->handle();
+            TypedFillValue value{};
+            if (typed_fill_value(typed_fill_format(
+                                     static_cast<u32>(texture.pixelFormat)),
+                                 texel, texel_bytes, value)) {
+                void* level = own_format_level_view(mip_level);
+                void* pipeline = MetalDevice::instance().fill_typed_pipeline(
+                    true, static_cast<unsigned>(value.kind));
+                if (level != nullptr &&
+                    record_fill_dispatch_with(pipeline, level, value.value, x,
+                                              y, z, width, height, depth)) {
+                    return true;
+                }
+            }
         }
     }
     return record_fill_blit(m_texture->handle(), texel, texel_bytes,
@@ -597,9 +630,41 @@ MetalBackendTexture3D::~MetalBackendTexture3D() {
     @autoreleasepool {
         id<MTLTexture> texture =
             (__bridge id<MTLTexture>)m_texture->handle();
+        // Metal makes a view in another format only of a texture created
+        // with PixelFormatView (a compressible UAV has none).
+        if (static_cast<MTLPixelFormat>(view_format.mtl_pixel_format) !=
+                texture.pixelFormat &&
+            (texture.usage & MTLTextureUsagePixelFormatView) == 0) {
+            return nullptr;
+        }
         id<MTLTexture> view = [texture
             newTextureViewWithPixelFormat:static_cast<MTLPixelFormat>(
                                               view_format.mtl_pixel_format)
+                              textureType:MTLTextureType3D
+                                   levels:NSMakeRange(mip, 1)
+                                   slices:NSMakeRange(0, 1)];
+        if (view == nil) return nullptr;
+        void* retained = (__bridge_retained void*)view;
+        m_fill_views.emplace(key, retained);
+        return retained;
+    }
+}
+
+/// A one-level texture3d view of `mip` in the texture's own format, cached
+/// with the fill views (key bit 31): the typed fill's target.
+[[nodiscard]] void* MetalBackendTexture3D::own_format_level_view(
+    unsigned mip) {
+    const u32 key = 0x80000000u | mip;
+    const auto found = m_fill_views.find(key);
+    if (found != m_fill_views.end()) return found->second;
+    @autoreleasepool {
+        id<MTLTexture> texture =
+            (__bridge id<MTLTexture>)m_texture->handle();
+        if (texture.mipmapLevelCount == 1 && mip == 0) {
+            return m_texture->handle();
+        }
+        id<MTLTexture> view = [texture
+            newTextureViewWithPixelFormat:texture.pixelFormat
                               textureType:MTLTextureType3D
                                    levels:NSMakeRange(mip, 1)
                                    slices:NSMakeRange(0, 1)];
@@ -628,14 +693,15 @@ std::unique_ptr<BackendTexture3D> MetalDevice::create_texture_3d(
 }
 
 bool MetalDevice::heap_texture_placement(const BackendTexture3DDesc& desc,
-                                         u64& size, u64& alignment) {
+                                         u64& size, u64& alignment,
+                                         BackendHeapStorage storage) {
     if (!available() || desc.shareable) return false;
     TextureDesc metal_desc{};
     if (!MetalBackendTexture3D::describe(desc, false, metal_desc)) return false;
     metal_desc.heap_placed = true;
     metal_desc.placement_heap = nullptr;
     return MetalTexture::placement_size_and_align(m_device, metal_desc, size,
-                                                  alignment);
+                                                  alignment, storage);
 }
 
 } // namespace vitreo::graphics

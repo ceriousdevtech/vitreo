@@ -5,6 +5,7 @@
 #include <core/cpu/jit/jit_block.hpp>
 #include <core/cpu/jit/hot_block_dump.hpp>
 #include <core/cpu/jit/jit_provenance.hpp>
+#include "core/cpu/jit/core_jit_switches.hpp"
 
 #include <atomic>
 #include <cstdio>
@@ -38,7 +39,7 @@ u64 monotonic_ns() {
 
 ProvenanceWriter* provenance() {
     static ProvenanceWriter* const writer = []() -> ProvenanceWriter* {
-        const char* path = std::getenv("VITREO_JIT_PROVENANCE");
+        const char* path = switches::core_jit::jit_provenance.c_str();
         if (path == nullptr || *path == '\0') return nullptr;
         // A process-specific new file prevents histories from distinct runs
         // being mistaken for one another. Never truncate an existing history.
@@ -51,7 +52,7 @@ ProvenanceWriter* provenance() {
         }
         std::setvbuf(file, nullptr, _IOFBF, 65536);
         u64 capacity = 262144;
-        if (const char* limit = std::getenv("VITREO_JIT_PROVENANCE_CAP")) {
+        if (const char* limit = switches::core_jit::jit_provenance_cap.c_str()) {
             char* end = nullptr;
             const auto requested = std::strtoull(limit, &end, 10);
             if (end != limit && *end == '\0' && requested > 0 && requested <= 1048576)
@@ -67,7 +68,7 @@ ProvenanceWriter* provenance() {
     const int seen = g_state.load(std::memory_order_relaxed);
     if (seen != 0) return seen == 2;
 
-    const char* path = std::getenv("VITREO_JIT_SYMBOL_MAP");
+    const char* path = switches::core_jit::jit_symbol_map.read_now();
     if (path == nullptr || path[0] == '\0') {
         g_state.store(1, std::memory_order_relaxed);
         return false;
@@ -80,7 +81,7 @@ ProvenanceWriter* provenance() {
     // inherits the variable writes its own map.
     const std::string expanded =
         hot_dump::expand_process_path(path, static_cast<u64>(::getpid()));
-    if (const char* rips = std::getenv("VITREO_JIT_SYMBOL_MAP_RIPS");
+    if (const char* rips = switches::core_jit::jit_symbol_map_rips.read_now();
         rips != nullptr && rips[0] != '\0') {
         std::FILE* list = std::fopen(rips, "re");
         if (list == nullptr) {
@@ -123,7 +124,7 @@ bool enabled() noexcept {
 
 bool wants_sites(u64 guest_addr) noexcept {
     static const bool with_code =
-        std::getenv("VITREO_JIT_SYMBOL_MAP_CODE") != nullptr;
+        switches::core_jit::jit_symbol_map_code.enabled();
     if (!enabled() || !with_code) return false;
     return g_rip_filter == nullptr || g_rip_filter->count(guest_addr) != 0;
 }
@@ -143,6 +144,19 @@ void record_provenance(const CompiledBlock& block) noexcept {
                 reinterpret_cast<uintptr_t>(block.cold_code()), block.cold_size);
         }
     }
+}
+
+void record_ir_verdict(const CompiledBlock& block, const char* verdict, u32 insn,
+                       const char* opcode) noexcept {
+    if (!enabled() || block.code == nullptr) return;
+    if (g_rip_filter != nullptr && g_rip_filter->count(block.guest_addr) == 0) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_file == nullptr) return;
+    std::fprintf(g_file, "ir %llx %s %d %s\n",
+                 static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(block.code)),
+                 verdict, static_cast<int>(insn), opcode);
 }
 
 void record(const CompiledBlock& block) noexcept {
@@ -167,7 +181,7 @@ void record(const CompiledBlock& block) noexcept {
     // a disassembly -- which cannot be taken after the fact, because the arena
     // is gone and its chunks may have been recycled.
     static const bool with_code =
-        std::getenv("VITREO_JIT_SYMBOL_MAP_CODE") != nullptr;
+        switches::core_jit::jit_symbol_map_code.enabled();
     if (with_code) {
         std::fprintf(g_file, "code %llx ",
                      static_cast<unsigned long long>(

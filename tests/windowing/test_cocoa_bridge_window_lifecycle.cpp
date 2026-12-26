@@ -3,6 +3,29 @@
 
 #include "cocoa_bridge_test_fixture.hpp"
 
+TEST(CocoaBridgeResizeWakeTest, EndingLiveResizeWakesEachGuestQueueWithoutPosting) {
+    MessageQueue queue;
+    CocoaBridge bridge;
+    bridge.set_message_queue(queue);
+    constexpr u32 primary = 1, worker = 72;
+    bridge.set_live_resize(true);
+    const auto primary_before = queue.wake_generation(primary);
+    const auto worker_before = queue.wake_generation(worker);
+    bridge.set_live_resize(true);
+    EXPECT_EQ(queue.wake_generation(primary), primary_before);
+    EXPECT_EQ(queue.wake_generation(worker), worker_before);
+
+    bridge.set_live_resize(false);
+    EXPECT_FALSE(bridge.in_live_resize());
+    EXPECT_TRUE(queue.wait_for_thread_wake(primary, primary_before, std::chrono::milliseconds(0)));
+    EXPECT_TRUE(queue.wait_for_thread_wake(worker, worker_before, std::chrono::milliseconds(0)));
+    EXPECT_TRUE(queue.empty());
+
+    const auto worker_after = queue.wake_generation(worker);
+    bridge.set_live_resize(false);
+    EXPECT_EQ(queue.wake_generation(worker), worker_after);
+}
+
 TEST_F(CocoaBridgeTest, RequestGuestQuitPostsWmClose) {
     MessageQueue queue;
     bridge.set_message_queue(queue);
@@ -10,9 +33,24 @@ TEST_F(CocoaBridgeTest, RequestGuestQuitPostsWmClose) {
     data.handle = 0x500;
     data.style = WS::OVERLAPPEDWINDOW;
     data.title = L"Quit Me";
+    data.rect = {100, 100, 500, 400};
+    data.client_rect = {0, 0, 400, 300};
+    data.visible = true;
     ASSERT_TRUE(bridge.create_window(0x500, data).is_ok());
+    // A window the guest keeps hidden (a tray icon's or an IPC endpoint's) is
+    // not the user's to close: WM_CLOSE destroys it, and with it the only way
+    // to reach an application that stays resident.
+    WindowData helper = data;
+    helper.handle = 0x501;
+    helper.title = L"Hidden helper";
+    helper.visible = false;
+    ASSERT_TRUE(bridge.create_window(0x501, helper).is_ok());
 
     bridge.request_guest_quit();
+    EXPECT_FALSE([&] {
+        MSG hidden{};
+        return queue.peek(hidden, 0x501, WM::CLOSE, WM::CLOSE, PM::REMOVE);
+    }());
 
     MSG msg{};
     ASSERT_TRUE(queue.peek(msg, 0x500, WM::CLOSE, WM::CLOSE, PM::REMOVE));
@@ -21,11 +59,18 @@ TEST_F(CocoaBridgeTest, RequestGuestQuitPostsWmClose) {
     EXPECT_FALSE(queue.quit_posted());
 }
 
-TEST_F(CocoaBridgeTest, RequestGuestQuitWithoutWindowsPostsQuit) {
+// Windows never posts WM_QUIT to a process from outside: one without a window
+// is asked to end (WM_QUERYENDSESSION / WM_ENDSESSION), after a moment in
+// which it may turn out to be between two windows or exiting already.
+TEST_F(CocoaBridgeTest, RequestGuestQuitWithoutWindowsEndsTheSession) {
     MessageQueue queue;
     bridge.set_message_queue(queue);
+    int ended = 0;
+    bridge.set_guest_session_end_handler([&] { ++ended; });
     bridge.request_guest_quit();
-    EXPECT_TRUE(queue.quit_posted());
+    EXPECT_EQ(ended, 0);
+    EXPECT_TRUE(pump_until([&] { return ended == 1; }, 5000));
+    EXPECT_FALSE(queue.quit_posted());
 }
 
 TEST_F(CocoaBridgeTest, AutomaticTerminationGuardSurvivesWindowlessInterval) {
@@ -111,6 +156,28 @@ TEST_F(CocoaBridgeTest, OffMonitorWindowIsNotPresented) {
     EXPECT_FALSE(bridge.native_window_is_visible(260));
 }
 
+TEST_F(CocoaBridgeTest, ShowingHiddenBorderlessGpuWindowRequestsSpace) {
+    const auto monitor = bridge.get_primary_monitor_info();
+    ASSERT_GT(monitor.right, monitor.left);
+    ASSERT_GT(monitor.bottom, monitor.top);
+
+    WindowData data;
+    data.handle = 0x5a1;
+    data.style = WS::POPUP;
+    data.rect = {monitor.left, monitor.top, monitor.right, monitor.bottom};
+    data.client_rect = {0, 0, monitor.right - monitor.left, monitor.bottom - monitor.top};
+    data.visible = false;
+    ASSERT_TRUE(bridge.create_window(data.handle, data).is_ok());
+    ASSERT_NE(bridge.native_presentation_view(data.handle), nullptr);
+    EXPECT_FALSE(bridge.native_window_is_resizable(data.handle));
+
+    bridge.set_visible(data.handle, true);
+    EXPECT_TRUE(bridge.native_window_is_resizable(data.handle))
+        << "requesting a native Space enables AppKit's fullscreen resize mask";
+    bridge.set_visible(data.handle, false);
+    EXPECT_FALSE(bridge.native_window_is_visible(data.handle));
+}
+
 TEST_F(CocoaBridgeTest, NativeWindowCount) {
     EXPECT_EQ(bridge.native_window_count(), 0u);
 
@@ -179,7 +246,7 @@ TEST_F(CocoaBridgeTest, NativeSendCompletionInterruptsEventWait) {
         const auto start = std::chrono::steady_clock::now();
         const auto result = queue.send_to_thread(0, 2, [] { return 42u; }, [&](std::function<bool()> ready) {
             if (!notified) { notified = true; waiting.set_value(); }
-            bridge.wait_events(queue, 500, std::move(ready));
+            return bridge.wait_events(queue, 500, std::move(ready));
         });
         receiver.join();
         EXPECT_EQ(result, 42u);
@@ -194,9 +261,132 @@ TEST_F(CocoaBridgeTest, NativeSendCompletionInterruptsEventWait) {
             std::thread receiver([&] { queue.dispatch_sent_messages(2); });
             receiver.join();
             bridge.pump_events(queue);
-            bridge.wait_events(queue, 500, std::move(ready));
+            return bridge.wait_events(queue, 500, std::move(ready));
         });
     EXPECT_EQ(result, 73u);
     EXPECT_LT(std::chrono::steady_clock::now() - start,
               std::chrono::milliseconds(200));
+}
+
+// The host wake follows the thread waiting in the run loop, not the primary
+// thread id: a post to a secondary guest thread (9) ends its native wait as
+// promptly as one to the primary (1), and well inside GetMessage's 1 s cap.
+TEST_F(CocoaBridgeTest, PostToTheHostParkedThreadInterruptsEventWait) {
+    WindowData data{};
+    data.style = WS::OVERLAPPEDWINDOW;
+    data.rect = {0, 0, 100, 100};
+    ASSERT_TRUE(bridge.create_window(0x512, data).is_ok());
+    MessageQueue queue;
+    queue.set_host_wake([&] { bridge.wake_main_runloop(); });
+    bridge.pump_events(queue);
+    for (const u32 tid : {9u, 1u}) {
+        {
+            const MessageQueue::HostParkScope park(queue, tid);
+            const u64 generation = queue.wake_generation(tid);
+            std::thread poster([&queue, tid] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(30));
+                MSG msg{};
+                msg.message = 0x0401;
+                msg.target_thread_id = tid;
+                EXPECT_TRUE(queue.post(msg));
+            });
+            const auto start = std::chrono::steady_clock::now();
+            bridge.wait_events(queue, 1000, [&queue, tid, generation] {
+                return queue.wake_generation(tid) != generation;
+            });
+            const auto elapsed = std::chrono::steady_clock::now() - start;
+            poster.join();
+            EXPECT_NE(queue.wake_generation(tid), generation) << "tid " << tid;
+            EXPECT_LT(elapsed, std::chrono::milliseconds(500)) << "tid " << tid;
+        }
+        {
+            // Posted after the generation is read, before the native wait.
+            const MessageQueue::HostParkScope park(queue, tid);
+            const u64 generation = queue.wake_generation(tid);
+            MSG msg{};
+            msg.message = 0x0402;
+            msg.target_thread_id = tid;
+            ASSERT_TRUE(queue.post(msg));
+            const auto start = std::chrono::steady_clock::now();
+            bridge.wait_events(queue, 1000, [&queue, tid, generation] {
+                return queue.wake_generation(tid) != generation;
+            });
+            EXPECT_LT(std::chrono::steady_clock::now() - start,
+                      std::chrono::milliseconds(500)) << "tid " << tid;
+        }
+        queue.clear();
+    }
+}
+
+// A worker's wait hops to the main thread. While the main thread is inside
+// its own native wait the hop is serviced there, nested in that wait's
+// native dispatch, and is refused: it returns false at once, so the
+// worker's caller (the modal dialog loop) must wait on its own wake.
+TEST_F(CocoaBridgeTest, WorkerWaitInsideTheMainThreadsWaitReportsNotWaited) {
+    WindowData data{};
+    data.style = WS::OVERLAPPEDWINDOW;
+    data.rect = {0, 0, 100, 100};
+    ASSERT_TRUE(bridge.create_window(0x514, data).is_ok());
+    MessageQueue queue;
+    queue.set_host_wake([&] { bridge.wake_main_runloop(); });
+    bridge.pump_events(queue);
+    std::atomic<bool> worker_done{false};
+    bool worker_waited = true;
+    std::chrono::steady_clock::duration worker_elapsed{};
+    std::thread worker([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        const auto start = std::chrono::steady_clock::now();
+        worker_waited = bridge.wait_events(queue, 300, [] { return false; });
+        worker_elapsed = std::chrono::steady_clock::now() - start;
+        worker_done = true;
+        MSG msg{};
+        msg.message = 0x0403;
+        msg.target_thread_id = 1;
+        EXPECT_TRUE(queue.post(msg));
+    });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (!worker_done.load() && std::chrono::steady_clock::now() < deadline) {
+        const MessageQueue::HostParkScope park(queue, 1);
+        const u64 generation = queue.wake_generation(1);
+        if (worker_done.load()) break;
+        bridge.wait_events(queue, 1000, [&queue, generation] {
+            return queue.wake_generation(1) != generation;
+        });
+    }
+    worker.join();
+    EXPECT_FALSE(worker_waited);
+    EXPECT_LT(worker_elapsed, std::chrono::milliseconds(150));
+    queue.clear();
+}
+
+// SendMessage from a secondary guest thread waiting in the run loop: the
+// reply wakes that thread's native wait.
+TEST_F(CocoaBridgeTest, SendReplyInterruptsASecondaryThreadsEventWait) {
+    WindowData data{};
+    data.style = WS::OVERLAPPEDWINDOW;
+    data.rect = {0, 0, 100, 100};
+    ASSERT_TRUE(bridge.create_window(0x513, data).is_ok());
+    MessageQueue queue;
+    queue.set_host_wake([&] { bridge.wake_main_runloop(); });
+    bridge.pump_events(queue);
+    std::promise<void> waiting;
+    auto started = waiting.get_future();
+    std::thread receiver([&] {
+        started.wait();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        queue.dispatch_sent_messages(2);
+    });
+    bool notified = false;
+    const auto start = std::chrono::steady_clock::now();
+    const auto result = queue.send_to_thread(9, 2, [] { return 42u; },
+        [&](std::function<bool()> ready) {
+            EXPECT_TRUE(queue.host_parked(9));
+            if (!notified) { notified = true; waiting.set_value(); }
+            return bridge.wait_events(queue, 1000, std::move(ready));
+        });
+    receiver.join();
+    EXPECT_EQ(result, 42u);
+    EXPECT_FALSE(queue.host_parked(9));
+    EXPECT_LT(std::chrono::steady_clock::now() - start,
+              std::chrono::milliseconds(500));
 }

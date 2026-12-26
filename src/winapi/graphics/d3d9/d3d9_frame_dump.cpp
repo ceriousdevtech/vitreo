@@ -2,6 +2,7 @@
 // Vitreo - Windows Runtime Engine for macOS
 
 #include "winapi/graphics/d3d9/d3d9_frame_dump.hpp"
+#include "winapi/graphics/d3d9/d3d9_switches.hpp"
 
 #include "graphics/contracts/backend_device.hpp"
 
@@ -13,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 namespace {
 
@@ -93,7 +94,7 @@ void d3d9_frame_dump_init() {
     static bool armed = false;
     if (armed) return;
     armed = true;
-    const char* path = std::getenv("VITREO_FRAME_DUMP");
+    const char* path = switches::d3d9::frame_dump.read_now();
     if (path == nullptr || *path == '\0') return;
     g_path = path;
     struct sigaction sa {};
@@ -110,7 +111,7 @@ bool d3d9_frame_dump_pending() noexcept {
     return g_pending.load(std::memory_order_relaxed);
 }
 
-void d3d9_frame_dump_write(graphics::BackendSwapChain& chain) {
+void d3d9_frame_dump_write(::vitreo::graphics::BackendSwapChain& chain) {
     // Clear first: a readback that fails must not retry on every frame.
     g_pending.store(false, std::memory_order_relaxed);
     if (g_path.empty()) return;
@@ -129,4 +130,4 @@ void d3d9_frame_dump_write(graphics::BackendSwapChain& chain) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

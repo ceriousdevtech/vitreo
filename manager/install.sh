@@ -50,7 +50,7 @@ if [ "${DESTINATION}" = "${HOME}/Applications/Vitreo.app" ] && [ -e "${LEGACY}" 
 fi
 
 # Launch Services caches the bundle it replaced; ask it to look at the new one
-# so the Open With entry is correct immediately. Best effort only — the
+# so the Open With entry is correct immediately. Best effort only -- the
 # association does not depend on this tool.
 [ -x "${LSREGISTER}" ] && "${LSREGISTER}" -f "${DESTINATION}" >/dev/null 2>&1 || true
 

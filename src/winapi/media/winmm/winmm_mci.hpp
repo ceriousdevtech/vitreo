@@ -31,6 +31,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo::capsule {
 class CdImage;
@@ -40,9 +41,7 @@ namespace vitreo::windowing {
 class WaveOutput;
 }
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline winmm {
 
 class MciManager {
 public:
@@ -165,4 +164,4 @@ private:
     std::vector<std::unique_ptr<Player>> m_retired;
 };
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winmm

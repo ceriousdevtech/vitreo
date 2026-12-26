@@ -9,8 +9,8 @@
 ///   ...   segment directory 15 entries of { offset, length, res08, res0c }
 ///
 /// Segments used:
-///   0  TypeInfoBase (0x64 bytes each) — per-type kind/flags/name/guid link
-///   5  GUID table (24-byte entries) — GUID + hreftype + next_hash
+///   0  TypeInfoBase (0x64 bytes each) -- per-type kind/flags/name/guid link
+///   5  GUID table (24-byte entries) -- GUID + hreftype + next_hash
 ///   7  Name table
 ///   8  String table
 ///
@@ -23,13 +23,13 @@
 #include <cstdio>
 #include <cstring>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline oleaut32 {
 
 namespace {
 
 /// 'MSFT' as it appears in the first four bytes of a little-endian image.
 constexpr u32 MSFT_SIGNATURE = 0x5446534Du;
-/// 'SLTG' — the pre-MIDL container, recognised only so it can be rejected.
+/// 'SLTG' -- the pre-MIDL container, recognised only so it can be rejected.
 constexpr u32 SLTG_SIGNATURE = 0x47544C53u;
 
 constexpr usize HEADER_SIZE     = 0x54;
@@ -814,4 +814,4 @@ std::vector<u8> extract_typelib_resource_from_pe(
     return extract_typelib_from_rsrc(pe_image, *rsrc_off, resource_id);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::oleaut32

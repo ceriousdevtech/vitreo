@@ -8,7 +8,7 @@
 ///
 /// What other areas consume:
 ///   * features (FileCost / CostFinalize): `file_rows_of_component` for file
-///     costs, and `key_file_supersedes_package` — Windows sets a component's
+///     costs, and `key_file_supersedes_package` -- Windows sets a component's
 ///     action to Null when its key file already on disk wins over the
 ///     package's copy (a higher version, or a versioned file over an
 ///     unversioned one; probe msi_files_probe: C_vdown, C_uv "Action: Null").
@@ -25,7 +25,6 @@
 /// Existing Files, Companion Files, REINSTALLMODE, SHORTFILENAMES, SourceDir,
 /// Word Count Summary, Cabinet data type, Windows Installer Error Messages)
 /// and tools/oracle_probe/msi_files_probe (Windows 11, x86 and x64).
-/// Contract notes and gaps: .docs/contracts/msi/files.md.
 
 #include <vitreo/common.hpp>
 
@@ -37,7 +36,7 @@
 
 namespace vitreo::capsule { class Vfs; }
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 class Session;
 class ActionContext;

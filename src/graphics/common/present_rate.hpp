@@ -12,7 +12,7 @@
 /// presentation telemetry of any kind.
 ///
 /// Recording is two relaxed atomics per present, which is nothing next to a
-/// full-screen blit and a submit, so it is always on rather than env-gated —
+/// full-screen blit and a submit, so it is always on rather than env-gated --
 /// a frame-rate question usually arrives after the interesting run, not
 /// before it. The report is wired into the SIGUSR1 hang dump for the same
 /// reason the input-latency table is: a GUI guest is killed and never reaches
@@ -35,8 +35,42 @@ void note_present(bool vsync) noexcept;
 /// dropped to delivered acquisitions characterises the pipeline either way.
 void note_drawable_skip() noexcept;
 
+/// The encode thread's dealings with a display that has no drawable ready:
+/// frames an immediate present replaced before they were shown, and the time
+/// it stood still for a synchronized one. Everything submitted later waits
+/// too, so this time is a stall of the whole device.
+struct DisplayWaits {
+    u64 count = 0;     ///< waits
+    u64 ns = 0;        ///< their total length
+    u64 replaced = 0;  ///< immediate frames a newer one replaced
+};
+void note_display_wait(u64 replaced, u64 waited_ns) noexcept;
+[[nodiscard]] DisplayWaits display_waits() noexcept;
+
 /// The size of the frame just presented, for the performance overlay.
 void note_present_size(u32 width, u32 height) noexcept;
+
+/// The graphics API a guest's Present call belongs to.
+enum class PresentApi : u32 {
+    None,
+    DirectDraw,
+    Direct3D8,
+    Direct3D9,
+    Direct3D10,
+    Direct3D11,
+    Direct3D12,
+    OpenGL,
+    Vulkan,
+};
+
+/// The guest asked @p api to show a frame, for the performance overlay. An
+/// API built on another one (Direct3D 8 on 9) reports itself after it.
+void note_present_api(PresentApi api) noexcept;
+
+/// The API of the latest such call, and its name ("DirectX 12"); null for
+/// None.
+[[nodiscard]] PresentApi recent_present_api() noexcept;
+[[nodiscard]] const char* present_api_name(PresentApi api) noexcept;
 
 /// The frames presented in the second before @p now_ns (present_clock_ns).
 struct RecentPresents {

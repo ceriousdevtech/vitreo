@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 #include <gtest/gtest.h>
+#include "platform/host_hardware_fixtures.hpp"
 
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "winapi/common/display_device_identity.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "hardware/contracts/bluetooth_host.hpp"
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 #include "winapi/system/hid/hid.hpp"
 #include "winapi/system/setupapi/setupapi.hpp"
 
@@ -17,6 +18,12 @@
 
 #include <algorithm>
 #include <array>
+#include "winapi/common/device_change_hub.hpp"
+
+#include <atomic>
+#include <mutex>
+#include <thread>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -210,6 +217,7 @@ TEST_F(SetupapiTest, RejectsMalformedDriverListAndInstallParamsInputs) {
 }
 
 TEST_F(SetupapiTest, ReportsWideDisplayPropertiesWithByteSizedBuffers) {
+    const test::ScopedHostHardware host{test::m4_pro_profile()};
     constexpr GuestAddr guid = 0x1100;
     constexpr GuestAddr device_info = 0x1200;
     constexpr GuestAddr property = 0x1300;
@@ -268,7 +276,8 @@ TEST_F(SetupapiTest, ReportsWideDisplayPropertiesWithByteSizedBuffers) {
     EXPECT_EQ(memory.read_u32(type).value(), 7u); // REG_MULTI_SZ
     const u32 hardware_id_bytes = memory.read_u32(required).value();
     ASSERT_GE(hardware_id_bytes, 4u);
-    EXPECT_EQ(hardware_id_bytes, 38u);
+    // PCI\VEN_106B&DEV_6040&SUBSYS_00000000&REV_00 and two terminators.
+    EXPECT_EQ(hardware_id_bytes, 92u);
     EXPECT_EQ(memory.read_u16(property + hardware_id_bytes - 4).value(), 0u);
     EXPECT_EQ(memory.read_u16(property + hardware_id_bytes - 2).value(), 0u);
 }
@@ -544,6 +553,164 @@ TEST_F(SetupapiTest, DeviceIdSizeForRootIsItsInstanceId) {
     call_cfg("CM_Get_Device_ID_Size");
     EXPECT_EQ(cpu.gpr.rax, 0x05u);
     EXPECT_EQ(memory.read_u32(len).value(), 0u);
+}
+
+namespace {
+class HotPlugHost final : public hardware::GamepadHost {
+public:
+    std::atomic<bool> connected{false};
+    std::atomic<u64> connection{1};
+    bool query_state(u32 slot, hardware::GamepadState& out) override {
+        out = {};
+        out.connected = slot == 0 && connected.load();
+        out.connection_id = connection.load();
+        return true;
+    }
+};
+} // namespace
+
+// Learn, CM_Register_Notification + cfgmgr32.h (CM_NOTIFY_FILTER,
+// CM_NOTIFY_ACTION, CM_NOTIFY_EVENT_DATA): a device interface registration is
+// called back with ARRIVAL (0) / REMOVAL (1) and the interface's class and
+// symbolic link; a device instance registration with ENUMERATED (7),
+// STARTED (8) and REMOVED (9); interfaces that already exist are not
+// announced; nothing arrives after CM_Unregister_Notification.
+TEST_F(SetupapiTest, RegisteredNotificationIsCalledWhenAControllerArrivesAndLeaves) {
+    auto host = std::make_shared<HotPlugHost>();
+    auto catalog = std::make_shared<GamepadHidCatalog>(host);
+    auto hub = std::make_shared<DeviceChangeHub>(catalog);
+    struct Seen {
+        GuestAddr callback;
+        std::array<u64, 5> args;
+        std::vector<u8> data;
+    };
+    std::mutex seen_mutex;
+    std::vector<Seen> seen;
+    std::vector<std::thread> returns;
+    std::atomic<u32> next_tid{100};
+    constexpr GuestAddr event_block = 0x4000;
+    hub->set_guest_services({
+        [&](GuestAddr callback, const std::array<u64, 5>& args) {
+            Seen call{callback, args, std::vector<u8>(static_cast<usize>(args[4]))};
+            EXPECT_TRUE(memory.read_bytes(static_cast<GuestAddr>(args[3]), call.data.data(),
+                                          call.data.size()).is_ok());
+            {
+                std::lock_guard lock(seen_mutex);
+                seen.push_back(std::move(call));
+            }
+            const u32 tid = next_tid++;
+            returns.emplace_back([hub, tid] { hub->on_thread_exit(tid); });
+            return tid;
+        },
+        [&](usize) { return event_block; },
+        [](GuestAddr) {}});
+    auto cfg = create_cfgmgr32_thunks({}, nullptr, nullptr, catalog, hub);
+    auto call_cfg = [&](const char* name) {
+        for (auto& entry : cfg.entries) {
+            if (entry.name == name) {
+                entry.handler(marshaler);
+                return;
+            }
+        }
+        FAIL() << "missing export " << name;
+    };
+    const auto hid = DeviceChangeHub::hid_interface_class();
+    constexpr GuestAddr out = 0x1900;
+    auto register_filter = [&](GuestAddr filter, u32 flags, u32 type, u32 context,
+                               GuestAddr callback) {
+        ASSERT_TRUE(memory.write_u32(filter, 416).is_ok());      // sizeof(CM_NOTIFY_FILTER)
+        ASSERT_TRUE(memory.write_u32(filter + 4, flags).is_ok());
+        ASSERT_TRUE(memory.write_u32(filter + 8, type).is_ok());
+        ASSERT_TRUE(memory.write_u32(filter + 12, 0).is_ok());
+        arg(0, filter);
+        arg(1, context);
+        arg(2, callback);
+        arg(3, out);
+        call_cfg("CM_Register_Notification");
+        ASSERT_EQ(cpu.gpr.rax, 0u);
+    };
+    // A device interface registration for the HID class.
+    constexpr GuestAddr iface_filter = 0x2000;
+    ASSERT_TRUE(memory.write_bytes(iface_filter + 16, hid.data(), hid.size()).is_ok());
+    register_filter(iface_filter, 0, 0, 0x1111, 0x9000);
+    const u32 iface_handle = memory.read_u32(out).value();
+    // One for another interface class, which must stay silent.
+    constexpr GuestAddr other_filter = 0x2400;
+    std::array<u8, 16> other{};
+    other[0] = 0x42;
+    ASSERT_TRUE(memory.write_bytes(other_filter + 16, other.data(), other.size()).is_ok());
+    register_filter(other_filter, 0, 0, 0x2222, 0x9100);
+    // And every device instance (CM_NOTIFY_FILTER_FLAG_ALL_DEVICE_INSTANCES).
+    constexpr GuestAddr instance_filter = 0x2800;
+    register_filter(instance_filter, 2, 2, 0x3333, 0x9200);
+    const u32 instance_handle = memory.read_u32(out).value();
+
+    hub->rescan();                       // nothing connected: nothing to say
+    EXPECT_TRUE(seen.empty());
+
+    host->connected = true;
+    hub->rescan();
+    ASSERT_EQ(seen.size(), 3u);
+    const std::string instance = catalog->devices().at(0).instance_id();
+    auto text_at = [](const std::vector<u8>& data, usize at) {
+        std::string text;
+        for (; at + 1 < data.size() && (data[at] != 0 || data[at + 1] != 0); at += 2) {
+            text.push_back(static_cast<char>(data[at]));
+        }
+        return text;
+    };
+    auto find = [&](GuestAddr callback, u32 action) -> const Seen* {
+        for (const auto& call : seen) {
+            if (call.callback == callback && call.args[2] == action) return &call;
+        }
+        return nullptr;
+    };
+    const Seen* arrival = find(0x9000, 0);
+    ASSERT_NE(arrival, nullptr);
+    EXPECT_EQ(arrival->args[0], iface_handle);
+    EXPECT_EQ(arrival->args[1], 0x1111u);
+    EXPECT_EQ(arrival->args[3], event_block);
+    ASSERT_GE(arrival->data.size(), 36u);              // sizeof(CM_NOTIFY_EVENT_DATA)
+    EXPECT_EQ(arrival->data[0], 0u);                   // FilterType DEVICEINTERFACE
+    EXPECT_TRUE(std::equal(hid.begin(), hid.end(), arrival->data.begin() + 8));
+    const std::string link = text_at(arrival->data, 24);
+    EXPECT_EQ(arrival->data.size(), 24 + (link.size() + 1) * 2);
+    std::string lowered = link;
+    for (char& c : lowered) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    EXPECT_EQ(lowered.rfind("\\\\?\\hid#", 0), 0u) << link;
+    EXPECT_NE(lowered.find("{4d1e55b2-f16f-11cf-88cb-001111000030}"), std::string::npos) << link;
+    const Seen* enumerated = find(0x9200, 7);
+    const Seen* started = find(0x9200, 8);
+    ASSERT_NE(enumerated, nullptr);
+    ASSERT_NE(started, nullptr);
+    EXPECT_LT(enumerated, started);                    // ENUMERATED before STARTED
+    EXPECT_EQ(started->args[0], instance_handle);
+    EXPECT_EQ(started->data[0], 2u);                   // FilterType DEVICEINSTANCE
+    EXPECT_EQ(text_at(started->data, 8), instance);
+    EXPECT_EQ(find(0x9100, 0), nullptr);
+
+    hub->rescan();                       // unchanged census: no repeat
+    EXPECT_EQ(seen.size(), 3u);
+
+    host->connected = false;
+    hub->rescan();
+    ASSERT_EQ(seen.size(), 5u);
+    const Seen* removal = find(0x9000, 1);
+    ASSERT_NE(removal, nullptr);
+    EXPECT_EQ(text_at(removal->data, 24), link);
+    const Seen* removed = find(0x9200, 9);
+    ASSERT_NE(removed, nullptr);
+    EXPECT_EQ(text_at(removed->data, 8), instance);
+
+    arg(0, iface_handle);
+    call_cfg("CM_Unregister_Notification");
+    EXPECT_EQ(cpu.gpr.rax, 0u);
+    host->connected = true;
+    hub->rescan();
+    EXPECT_EQ(seen.size(), 7u);          // only the instance registration
+    EXPECT_EQ(seen[5].callback, 0x9200u);
+    EXPECT_EQ(seen[6].callback, 0x9200u);
+    for (auto& thread : returns) thread.join();
 }
 
 TEST_F(SetupapiTest, RegisterNotificationReturnsHandleAndUnregisters) {

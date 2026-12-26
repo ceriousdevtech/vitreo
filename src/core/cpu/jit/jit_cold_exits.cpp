@@ -10,6 +10,7 @@
 #include "jit_crash_breadcrumbs.hpp"
 
 #include "jit_compiler.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 #include "jit_emit_internal.hpp"
 #include "jit_symbol_map.hpp"
 #include "jit_split_layout.hpp"
@@ -58,11 +59,9 @@ using namespace jit_detail;
 void JitCompiler::queue_mid_block_jcc_exit(int fused_arm, u8 x86_cc,
                                            u64 target) {
     ColdJccExit exit;
+    exit.block_start = m_block_start_addr;
+    exit.trace_part = m_trace_part;
     exit.target = target;
-
-    const bool try_carried = fused_arm < 0 && can_try_carried_jcc(x86_cc);
-    const int carried_arm =
-        try_carried ? fused_arm_cond(NzcvState::Sub, x86_cc, KindGuarded{}) : -1;
 
     if (fused_arm >= 0) {
         // Fused path emits nothing before the B.cond, so the publisher's
@@ -74,60 +73,32 @@ void JitCompiler::queue_mid_block_jcc_exit(int fused_arm, u8 x86_cc,
             exit.stub_src = m_incoming_stub_store.src;
             exit.stub_dst = m_incoming_stub_store.dst;
             exit.stub_wide = m_incoming_stub_store.wide;
+            exit.stub_src_imm = m_incoming_stub_store.src_imm;
+            exit.stub_imm = m_incoming_stub_store.imm;
         }
         exit.branch_pos = m_code_buf.size();
         exit.arm_cond = static_cast<u8>(fused_arm);
         exit.fused = true;
-        exit.carry = m_flags.incoming_nzcv;
         emit(0);  // B.cond taken-stub
         m_flags.nzcv = m_flags.incoming_nzcv;
         diagnostics::perf_note_jcc_emit_fused();
-    } else if (try_carried && carried_arm >= 0) {
-        // The carried and helper paths evaluate the condition before
-        // branching, clobbering the publisher's operand registers. There is
-        // nothing left for a stub to store, so pay for it here — correct on
-        // both edges, just without the hot-path saving.
-        if (m_incoming_stub_store.valid) {
-            emit_lazy_flag_store_raw(m_incoming_stub_store.op,
-                                     m_incoming_stub_store.src,
-                                     m_incoming_stub_store.dst,
-                                     m_incoming_stub_store.wide);
-            note_elided_record_republished();
-        }
-        emit(arm64::ldrb_uoff(1, REG_CPU_STATE, nzcv_kind_offset()));
-        const usize cbz_pos = m_code_buf.size();
-        emit(0);  // CBZ W1, .slow
-        exit.branch_pos = m_code_buf.size();
-        exit.arm_cond = static_cast<u8>(carried_arm);
-        exit.fused = true;
-        exit.carry = NzcvState::Carried;
-        emit(0);  // B.cond taken-stub
-        m_flags.nzcv = NzcvState::Carried;
-        const usize skip_pos = m_code_buf.size();
-        emit(0);  // B .continue
-        const usize slow = m_code_buf.size();
-        m_code_buf[cbz_pos] = arm64::cbz_w(
-            1, static_cast<i32>(slow - cbz_pos) * 4);
-        emit_eval_lazy_condition(x86_cc);
-        exit.helper_branch_pos = m_code_buf.size();
-        emit(0);  // CBNZ W0, taken-stub
-        const usize cont = m_code_buf.size();
-        m_code_buf[skip_pos] = arm64::b_imm(
-            static_cast<i32>(cont - skip_pos) * 4);
-        diagnostics::perf_note_jcc_emit_carried();
     } else {
+        // Evaluating the condition clobbers the publisher's operand registers,
+        // so a stub would have nothing left to store: pay for it here, correct
+        // on both edges, just without the hot-path saving.
         if (m_incoming_stub_store.valid) {
-            emit_lazy_flag_store_raw(m_incoming_stub_store.op,
-                                     m_incoming_stub_store.src,
-                                     m_incoming_stub_store.dst,
-                                     m_incoming_stub_store.wide);
+            emit_stub_store_replay(m_incoming_stub_store.op,
+                                   m_incoming_stub_store.src,
+                                   m_incoming_stub_store.dst,
+                                   m_incoming_stub_store.wide,
+                                   m_incoming_stub_store.src_imm,
+                                   m_incoming_stub_store.imm);
             note_elided_record_republished();
         }
         emit_eval_lazy_condition(x86_cc);
         exit.branch_pos = m_code_buf.size();
         exit.fused = false;
         diagnostics::perf_note_jcc_emit_helper();
-        exit.carry = NzcvState::None;
         emit(0);  // CBNZ W0, taken-stub
     }
     m_cold_jcc_exits.push_back(exit);
@@ -197,12 +168,10 @@ void JitCompiler::emit_flush_raise_exit_stub() {
                                      "raise NZCV restore exit"));
         }
         branches.clear();
+        emit_nzcv_tmp_save();
         emit(arm64::ldr_x_uoff(11, 31, 1));
         emit(arm64::msr_nzcv(11));
-        if (kind != 0) {
-            emit(arm64::movz_w(4, kind));
-            emit(arm64::strb_uoff(4, REG_CPU_STATE, nzcv_kind_offset()));
-        }
+        emit_nzcv_tmp_restore();
         restore_to_shared.push_back(m_code_buf.size());
         emit(0); // B .shared_raise
     }
@@ -256,7 +225,6 @@ void JitCompiler::emit_flush_raise_exit_stub() {
             return;
         }
     }
-    emit_persist_live_nzcv();
     emit(arm64::str_w_uoff(REG_LOOP_CTR, REG_CPU_STATE,
                            jit_iters_offset() >> 2));
     emit_exit_reason(JitExitReason::EpilogueRaise);  // DIAGNOSTIC
@@ -379,7 +347,7 @@ void JitCompiler::emit_flush_stack_proof_exit_stub() {
     // The mixed-page test sits before instruction zero and this stub after
     // the whole hot body, so the distance is the block's size: TBNZ's imm14
     // reaches only 8191 words, which a 192-instruction block can exceed. Out
-    // of its reach, the same word becomes CBNZ X3 (imm19), which deopts on ANY
+    // of its reach, the same word becomes CBNZ X3 (imm19), which deopts on any
     // check-byte bit instead of the mixed-protection bit alone. That is always
     // correct -- the deopt runs the whole block in the interpreter, which
     // applies exact guest permissions -- merely conservative for a stack page
@@ -393,18 +361,17 @@ void JitCompiler::emit_flush_stack_proof_exit_stub() {
     m_stack_proof_mixed_branch_pos.clear();
 
     // The proof is before the first guest instruction and is NZCV-neutral.
-    // Preserve an incoming linked predecessor's lazy flag carrier, publish
-    // the rejected instruction, and report that no JIT iteration ran.
-    emit_persist_live_nzcv();
+    // Publish the rejected instruction and report that no JIT iteration ran.
     emit(arm64::str_w_uoff(31, REG_CPU_STATE, jit_iters_offset() >> 2));
     emit_update_rip(m_block_start_addr);
-    emit_epilogue(JitExecResult::Unsupported, false);
+    emit_epilogue(JitExecResult::Unsupported);
 }
 
 void JitCompiler::defer_cold_arm(std::vector<ColdArmEntry> entries,
                                  std::function<void()> body,
-                                 bool semantic_helper) {
-    if (m_flushing_cold_arms || m_hot_end_pos != 0) {
+                                 bool semantic_helper, bool calls_helper,
+                                 bool resumes) {
+    if (!cold_arm_deferrable()) {
         // Already in the cold region: the arm stays where it is, skipped by
         // the fast path. Its helper call records its own effects.
         const usize skip = m_code_buf.size();
@@ -415,6 +382,8 @@ void JitCompiler::defer_cold_arm(std::vector<ColdArmEntry> entries,
                                          static_cast<i32>(sizeof(u32)));
         }
         body();
+        m_window.forget_path();
+        m_field.forget();
         m_code_buf[skip] = arm64::b_imm(cold_branch_disp(
             skip, m_code_buf.size(), 26, "inline cold arm skip"));
         return;
@@ -428,8 +397,11 @@ void JitCompiler::defer_cold_arm(std::vector<ColdArmEntry> entries,
     arm.current_original_vex = m_current_original_vex;
     arm.nzcv_hold_depth = m_flags.nzcv_hold_depth;
     arm.xmm_cache_live = m_xmm_cache;
+    arm.calls_helper = calls_helper;
+    arm.resumes = resumes;
     if (m_insn_pos_count != 0) arm.owner = m_insn_pos_count - 1;
     m_deferred_cold_arms.push_back(std::move(arm));
+    if (!calls_helper) return;
     m_flags.helper_blr_this_insn = true;
     if (semantic_helper) m_flags.semantic_helper_this_insn = true;
     m_esp_frame_live = false;
@@ -486,18 +458,27 @@ void JitCompiler::emit_flush_deferred_cold_arms() {
         m_flags.nzcv_hold_depth = arm.nzcv_hold_depth;
         m_const_ea.valid = false;
         m_rip_reg_pos = static_cast<usize>(-1);
+        // What the block's last instruction knew of its registers is not true
+        // of the instruction this arm belongs to.
+        m_window.forget_registers();
+        m_field.forget();
+        m_field.straight = false;
         arm.body();
         // The arm's helper call clobbered V16-V31; the fast path it resumes
         // still relies on the XMM cache entries live at the deferral.
-        emit_xmm_cache_reload(arm.xmm_cache_live);
-        const usize back = m_code_buf.size();
-        emit(arm64::b_imm(cold_branch_disp(back, arm.resume_pos, 26,
-                                           "deferred cold arm resume")));
+        if (arm.calls_helper) emit_xmm_cache_reload(arm.xmm_cache_live);
+        if (arm.resumes) {
+            const usize back = m_code_buf.size();
+            emit(arm64::b_imm(cold_branch_disp(back, arm.resume_pos, 26,
+                                               "deferred cold arm resume")));
+        }
         if (arm.owner != ~0u) {
             m_cold_arm_ranges.push_back({at, m_code_buf.size(), arm.owner});
         }
     }
     m_deferred_cold_arms.clear();
+    m_window.forget_registers();
+    m_field.forget();
     m_flushing_cold_arms = false;
     m_pins_live = saved_pins_live;
     m_linear_base_pinned = saved_linear_base;
@@ -520,6 +501,8 @@ void JitCompiler::emit_flush_cold_jcc_exits() {
         mark = m_code_buf.size();
     };
     note_cold_tail_words(P::Blocks, 1);
+    // Before any cold word or patch: it decides which stubs store XMMs.
+    xmm_dse_resolve();
     // Counter ordinals: deferred arms 0.., then memory stubs.
     m_cold_mem_ordinal_base = static_cast<u32>(m_deferred_cold_arms.size());
     if (m_residency_variant) {
@@ -552,7 +535,12 @@ void JitCompiler::emit_flush_cold_jcc_exits() {
 void JitCompiler::emit_flush_mid_jcc_exits() {
     AttrScope attr_scope(*this, EmitAttribution::ExitOther);
     for (const ColdJccExit& exit : m_cold_jcc_exits) {
-        const usize dest = m_code_buf.size();
+        const TraceLanding* const join =
+            trace_landing(exit.target, exit.branch_pos, exit.trace_part,
+                          exit.block_start);
+        const bool in_trace = join != nullptr;
+        const bool replay = exit.stub_store && !(in_trace && join->flags_dead);
+        const usize dest = in_trace && !replay ? join->code_pos : m_code_buf.size();
         const i32 off =
             cold_branch_disp(exit.branch_pos, dest, 19, "mid-block Jcc exit");
         if (exit.fused) {
@@ -561,14 +549,18 @@ void JitCompiler::emit_flush_mid_jcc_exits() {
             m_code_buf[exit.branch_pos] = arm64::cbnz_w(0, off);
         }
         emit_span_proof_lease(false);
-        if (exit.helper_branch_pos != static_cast<usize>(-1)) {
-            const i32 hoff = cold_branch_disp(exit.helper_branch_pos, dest, 19,
-                                              "mid-block Jcc helper exit");
-            m_code_buf[exit.helper_branch_pos] = arm64::cbnz_w(0, hoff);
+        if (in_trace && dest == join->code_pos) continue;
+        if (replay) {
+            emit_stub_store_replay(exit.stub_op, exit.stub_src, exit.stub_dst,
+                                   exit.stub_wide, exit.stub_src_imm,
+                                   exit.stub_imm);
         }
-        if (exit.stub_store) {
-            emit_lazy_flag_store_raw(exit.stub_op, exit.stub_src,
-                                     exit.stub_dst, exit.stub_wide);
+        if (in_trace) {
+            const usize back = m_code_buf.size();
+            emit(0);
+            m_code_buf[back] = arm64::b_imm(
+                cold_branch_disp(back, join->code_pos, 26, "mixed-tier join"));
+            continue;
         }
 
         // Every forward taken edge may be patched directly to the resolved
@@ -586,11 +578,32 @@ void JitCompiler::emit_flush_mid_jcc_exits() {
         // JitExecTest.MidBlockJccKeepsItsSlotBesideATerminalSlot.
         usize direct_gen_miss = static_cast<usize>(-1);
         if (!m_stack_entry_load_proof &&
-            exit.target > m_block_start_addr &&
+            exit.target > exit.block_start &&
             link_edge_enabled(LinkEdge::MidJcc) &&
             s_jit_link_enabled.load(std::memory_order_acquire)) {
-            if (exit.carry != NzcvState::Carried) {
-                emit_store_nzcv_kind(exit.carry);
+            // Image emission: the token slot, and the RIP publication and
+            // L1 probe below become a cold arm (emit_direct_link_slot).
+            if (image_cold_link_fallback()) {
+                std::vector<ColdArmEntry> fallback;
+                emit_image_link_slot(exit.target, /*backward_edge=*/false, fallback);
+                if (stats::report_enabled()) {
+                    stats::record_link_slot(static_cast<u32>(LinkEdge::MidJcc));
+                }
+                const u64 target = exit.target;
+                defer_cold_arm(std::move(fallback),
+                               [this, target]() {
+                                   // Deferred past the terminal tail: publish
+                                   // no link-miss flags of a later state
+                                   // (none were pending here).
+                                   const auto pending = m_link_miss_flags;
+                                   m_link_miss_flags.armed = false;
+                                   emit_update_rip(target);
+                                   emit_tail_link_or_exit(target, LinkEdge::None);
+                                   m_link_miss_flags = pending;
+                               },
+                               /*semantic_helper=*/false, /*calls_helper=*/false,
+                               /*resumes=*/false);
+                continue;
             }
             constexpr u32 gen_off =
                 static_cast<u32>(offsetof(JitContext, link_generation));
@@ -627,37 +640,11 @@ void JitCompiler::emit_flush_mid_jcc_exits() {
                                  "direct Jcc initial fallback"));
         }
         emit_update_rip(exit.target);
-        // DIAGNOSTIC: does the re-emitted deferred lazy-flag store above break
-        // the linked hop's carried-NZCV contract?
-        // A linked hop out of a MID-BLOCK Jcc must not claim live PSTATE.
-        //
-        // `exit.carry` is the compile-time NZCV view at the Jcc, and passing it
-        // here tells the successor's Jcc-first path that PSTATE still holds
-        // those flags, so it may branch on them natively instead of
-        // rematerialising from the architectural lazy-flag record. That
-        // promise does not survive this edge: the cold stub re-emits any
-        // deferred lazy-flag store, publishes the RIP and runs the L1 probe
-        // before the hop lands, and the successor then evaluates its condition
-        // against flags that are no longer the ones the Jcc produced.
-        //
-        // Mid-block Jcc exits exist only because x64 trace formation absorbs
-        // forward Jccs (VITREO_JIT_TRACES64); before traces every Jcc was
-        // terminal and this edge could not occur, which is why the contract
-        // was never reconciled. Symptom: a JavaScript engine's libm pow
-        // returned `x` for every general-path input, so `2 ** 32` evaluated
-        // to 2 and every guest that hit it died in its script parser.
-        // Guarded by
-        // JitParity64Test.MidBlockJccLinkedHopDoesNotCarryNzcv.
-        //
-        // Publishing the kind costs one store on a cold exit and lets the
-        // successor take the architectural path, which is the semantic
-        // reference. VITREO_JIT_MIDJCC_CARRY=1 restores the old behaviour for
-        // bisection; it is not a correct configuration.
-        static const bool midjcc_carry =
-            environment_flag_enabled("VITREO_JIT_MIDJCC_CARRY", false);
-        emit_tail_link_or_exit(exit.target,
-                               midjcc_carry ? exit.carry : NzcvState::None,
-                               LinkEdge::None);
+        // The successor reads its flags from the lazy record, which this stub
+        // has just completed. Host NZCV is no promise across the hop: the
+        // deferred record store, the RIP publication and the L1 probe all run
+        // before it lands (JitParity64Test.MidBlockJccLinkedHopDoesNotCarryNzcv).
+        emit_tail_link_or_exit(exit.target, LinkEdge::None);
     }
     m_cold_jcc_exits.clear();
 }

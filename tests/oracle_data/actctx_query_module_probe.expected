@@ -1,0 +1,76 @@
+# QueryActCtxW IS_HMODULE / IS_ADDRESS, ActivationContextBasicInformation.
+# winoracle-gpu (Windows 11), 2026-11-25; tools/oracle_probe/actctx_query_module/build.sh
+=== out32
+loaded own=1 p1=1 p2=1 X=1 activated=1
+attach own=own_attach p1=null p2=X
+-- X active
+hmodule own                        flags=0x00000008 ok=1 err=0 need=8 h=own_attach dwFlags=0x0
+hmodule own noaddref               flags=0x80000008 ok=1 err=0 need=8 h=own_attach dwFlags=0x0
+address own fn                     flags=0x00000010 ok=1 err=0 need=8 h=own_attach dwFlags=0x0
+address own base+1                 flags=0x00000010 ok=1 err=0 need=8 h=own_attach dwFlags=0x0
+hmodule own fn (not a base)        flags=0x00000008 ok=0 err=126 need=0 h=- dwFlags=0xcccccccc
+hmodule plain1                     flags=0x00000008 ok=1 err=0 need=8 h=null dwFlags=0x0
+hmodule plain2                     flags=0x00000008 ok=1 err=0 need=8 h=X dwFlags=0x0
+address plain2 fn                  flags=0x00000010 ok=1 err=0 need=8 h=X dwFlags=0x0
+hmodule exe                        flags=0x00000008 ok=1 err=0 need=8 h=null dwFlags=0x0
+address exe main                   flags=0x00000010 ok=1 err=0 need=8 h=null dwFlags=0x0
+hmodule kernel32                   flags=0x00000008 ok=1 err=0 need=8 h=null dwFlags=0x0
+hmodule ntdll                      flags=0x00000008 ok=1 err=0 need=8 h=null dwFlags=0x0
+address stack                      flags=0x00000010 ok=0 err=126 need=0 h=- dwFlags=0xcccccccc
+address heap                       flags=0x00000010 ok=0 err=126 need=0 h=- dwFlags=0xcccccccc
+hmodule heap                       flags=0x00000008 ok=0 err=126 need=0 h=- dwFlags=0xcccccccc
+hmodule NULL                       flags=0x00000008 ok=0 err=87 need=0 h=- dwFlags=0xcccccccc
+address NULL                       flags=0x00000010 ok=0 err=87 need=0 h=- dwFlags=0xcccccccc
+hmodule|address own                flags=0x00000018 ok=0 err=87 need=0 h=- dwFlags=0xcccccccc
+hmodule|use_active own             flags=0x0000000c ok=0 err=87 need=0 h=- dwFlags=0xcccccccc
+use_active                         flags=0x00000004 ok=1 err=0 need=8 h=X dwFlags=0x0
+handle 0                           flags=0x00000000 ok=1 err=0 need=8 h=null dwFlags=0x0
+hmodule own small                  flags=0x00000008 ok=0 err=122 need=8 (4-byte buffer)
+hmodule plain1 small               flags=0x00000008 ok=0 err=122 need=8 (4-byte buffer)
+hmodule heap small                 flags=0x00000008 ok=0 err=126 need=0 (4-byte buffer)
+-- nothing active
+hmodule own                        flags=0x00000008 ok=1 err=0 need=8 h=own_attach dwFlags=0x0
+hmodule plain1                     flags=0x00000008 ok=1 err=0 need=8 h=null dwFlags=0x0
+hmodule plain2                     flags=0x00000008 ok=1 err=0 need=8 h=X dwFlags=0x0
+hmodule exe                        flags=0x00000008 ok=1 err=0 need=8 h=null dwFlags=0x0
+use_active                         flags=0x00000004 ok=1 err=0 need=8 h=null dwFlags=0x0
+hmodule plain1 after FreeLibrary   flags=0x00000008 ok=0 err=126 need=0 h=- dwFlags=0xcccccccc
+address heap                       flags=0x00000010 ok=0 err=126 need=0 h=- dwFlags=0xcccccccc
+exit=0
+=== out64
+loaded own=1 p1=1 p2=1 X=1 activated=1
+attach own=own_attach p1=null p2=X
+-- X active
+hmodule own                        flags=0x00000008 ok=1 err=0 need=16 h=own_attach dwFlags=0x0
+hmodule own noaddref               flags=0x80000008 ok=1 err=0 need=16 h=own_attach dwFlags=0x0
+address own fn                     flags=0x00000010 ok=1 err=0 need=16 h=own_attach dwFlags=0x0
+address own base+1                 flags=0x00000010 ok=1 err=0 need=16 h=own_attach dwFlags=0x0
+hmodule own fn (not a base)        flags=0x00000008 ok=0 err=126 need=0 h=- dwFlags=0xcccccccc
+hmodule plain1                     flags=0x00000008 ok=1 err=0 need=16 h=null dwFlags=0x0
+hmodule plain2                     flags=0x00000008 ok=1 err=0 need=16 h=X dwFlags=0x0
+address plain2 fn                  flags=0x00000010 ok=1 err=0 need=16 h=X dwFlags=0x0
+hmodule exe                        flags=0x00000008 ok=1 err=0 need=16 h=null dwFlags=0x0
+address exe main                   flags=0x00000010 ok=1 err=0 need=16 h=null dwFlags=0x0
+hmodule kernel32                   flags=0x00000008 ok=1 err=0 need=16 h=null dwFlags=0x0
+hmodule ntdll                      flags=0x00000008 ok=1 err=0 need=16 h=null dwFlags=0x0
+address stack                      flags=0x00000010 ok=0 err=126 need=0 h=- dwFlags=0xcccccccc
+address heap                       flags=0x00000010 ok=0 err=126 need=0 h=- dwFlags=0xcccccccc
+hmodule heap                       flags=0x00000008 ok=0 err=126 need=0 h=- dwFlags=0xcccccccc
+hmodule NULL                       flags=0x00000008 ok=0 err=87 need=0 h=- dwFlags=0xcccccccc
+address NULL                       flags=0x00000010 ok=0 err=87 need=0 h=- dwFlags=0xcccccccc
+hmodule|address own                flags=0x00000018 ok=0 err=87 need=0 h=- dwFlags=0xcccccccc
+hmodule|use_active own             flags=0x0000000c ok=0 err=87 need=0 h=- dwFlags=0xcccccccc
+use_active                         flags=0x00000004 ok=1 err=0 need=16 h=X dwFlags=0x0
+handle 0                           flags=0x00000000 ok=1 err=0 need=16 h=null dwFlags=0x0
+hmodule own small                  flags=0x00000008 ok=0 err=122 need=16 (4-byte buffer)
+hmodule plain1 small               flags=0x00000008 ok=0 err=122 need=16 (4-byte buffer)
+hmodule heap small                 flags=0x00000008 ok=0 err=126 need=0 (4-byte buffer)
+-- nothing active
+hmodule own                        flags=0x00000008 ok=1 err=0 need=16 h=own_attach dwFlags=0x0
+hmodule plain1                     flags=0x00000008 ok=1 err=0 need=16 h=null dwFlags=0x0
+hmodule plain2                     flags=0x00000008 ok=1 err=0 need=16 h=X dwFlags=0x0
+hmodule exe                        flags=0x00000008 ok=1 err=0 need=16 h=null dwFlags=0x0
+use_active                         flags=0x00000004 ok=1 err=0 need=16 h=null dwFlags=0x0
+hmodule plain1 after FreeLibrary   flags=0x00000008 ok=0 err=126 need=0 h=- dwFlags=0xcccccccc
+address heap                       flags=0x00000010 ok=0 err=126 need=0 h=- dwFlags=0xcccccccc
+exit=0

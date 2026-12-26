@@ -6,7 +6,7 @@
 /// unwind information in the module's `.pdata`/`.xdata`, 32-bit Windows keeps a
 /// linked list of `EXCEPTION_REGISTRATION_RECORD`s on the thread stack, rooted
 /// at `fs:[0]`. Dispatching means walking that chain and calling each frame's
-/// handler, which runs as *guest code* — so every call here re-enters the
+/// handler, which runs as *guest code* -- so every call here re-enters the
 /// guest and returns with whatever state it left behind.
 ///
 /// The C++ half sits on top of the same mechanism. MSVC's `__CxxFrameHandler`
@@ -16,15 +16,11 @@
 /// the catch body with the right frame.
 
 #include <vitreo/common.hpp>
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
 class GuestMemory;
 namespace cpu { struct CpuState; }
-namespace winapi {
-class ThunkRegistry;
-class ProcessManager;
-struct CxxDispatchResult;
-} // namespace winapi
 } // namespace vitreo
 
 namespace vitreo::cli {
@@ -32,7 +28,7 @@ namespace vitreo::cli {
 /// Reject handler addresses that cannot be real code.
 ///
 /// The registration chain lives on the guest stack and is routinely corrupt or
-/// uninitialised — trap sentinels (0, 1, 0xa, 0xff) and NULL-page addresses
+/// uninitialised -- trap sentinels (0, 1, 0xa, 0xff) and NULL-page addresses
 /// show up constantly. Calling one would fault in the guest for no reason.
 [[nodiscard]] bool seh_handler_looks_valid(GuestMemory& memory, u64 handler_addr);
 
@@ -61,7 +57,7 @@ struct Seh32FrameHandlerResult {
 
 /// Apply an unwind a handler requested, moving the CPU to the target frame.
 ///
-/// A handler that unwinds does not return normally — it records where control
+/// A handler that unwinds does not return normally -- it records where control
 /// should resume. This consumes `cpu.pending_unwind` and performs the transfer.
 ///
 /// @return false when no unwind is pending, leaving @p cpu untouched.
@@ -84,7 +80,19 @@ struct Seh32FrameHandlerResult {
     GuestMemory& memory, const winapi::ThunkRegistry& thunk_registry,
     u64 handler_addr);
 
-/// Transfer control into a C++ catch handler.
+/// The guest calls the hosted C++ personality makes (unwind funclets, copy
+/// constructors, the exception object's destructor), run on @p cpu. Each call
+/// starts at @p stack_top, or at the current stack pointer when it is 0, and
+/// leaves the stack pointer, EBP and ECX as it found them.
+[[nodiscard]] winapi::CxxGuestCalls cxx_guest_calls_32(
+    cpu::CpuState& cpu, GuestMemory& memory,
+    winapi::ThunkRegistry& thunk_registry,
+    winapi::ProcessManager& process_mgr, u32 stack_top);
+
+/// Transfer control into a C++ catch handler, as the hosted personality
+/// does on Windows: build the catch object, RtlUnwind the frames below
+/// @p frame_addr, unwind the catching frame to the try block, run the catch
+/// funclet, then destroy the exception object.
 ///
 /// @param result Which catch was selected, from the FuncInfo tables.
 /// @return false when the transfer could not be set up, leaving the caller to
@@ -104,7 +112,7 @@ struct Seh32FrameHandlerResult {
 
 /// Run the process-wide vectored exception handlers for a 32-bit exception.
 ///
-/// Learn: VEH is *first-chance* — Windows calls it after the debugger and
+/// Learn: VEH is *first-chance* -- Windows calls it after the debugger and
 /// before any frame handler on the `fs:[0]` chain, and it runs whether or not
 /// the thread has a single registration record. The 64-bit dispatcher already
 /// did this; the 32-bit path did not, so on a 32-bit guest every handler
@@ -112,18 +120,19 @@ struct Seh32FrameHandlerResult {
 ///
 /// Self-contained on purpose: it builds its own EXCEPTION_RECORD, CONTEXT and
 /// EXCEPTION_POINTERS on scratch below the current stack pointer, so each of
-/// the three 32-bit dispatch sites needs only one call ahead of its chain walk.
+/// the 32-bit dispatch sites needs only one call ahead of walk_seh32_chain.
 ///
 /// @return true when a handler returned EXCEPTION_CONTINUE_EXECUTION, in which
 ///         case @p cpu has been reloaded from the (possibly handler-modified)
 ///         CONTEXT and execution must resume rather than continue the search.
+/// @p chained_record is the record's ExceptionRecord (an unwinder raise).
 [[nodiscard]] bool invoke_vectored_handlers_32(
     cpu::CpuState& cpu,
     GuestMemory& memory,
     winapi::ThunkRegistry& thunk_registry,
     winapi::ProcessManager& process_mgr,
     u32 raise_code, u32 raise_flags, u32 raise_nargs, const u32* raise_args,
-    u32 exception_address);
+    u32 exception_address, u32 chained_record = 0);
 
 /// Invoke the guest `SetUnhandledExceptionFilter` callback, if any.
 ///

@@ -5,7 +5,7 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/graphics/dwrite/font_backend.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -25,7 +25,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dwrite {
 namespace {
 
 /// Face name of a simulated font, as dwrite_gdi_interop_probe shows
@@ -54,13 +54,13 @@ std::u16string simulated_face_name(const std::u16string& base,
     if ((simulations & DWRITE_FONT_SIMULATIONS_BOLD) != 0) {
         drop([&](const std::u16string& word) {
             return std::find(std::begin(weight_words), std::end(weight_words),
-                             fold_ascii(word)) != std::end(weight_words);
+                             ascii_to_lower(word)) != std::end(weight_words);
         });
         words.push_back(u"Bold");
     }
     if ((simulations & DWRITE_FONT_SIMULATIONS_OBLIQUE) != 0) {
         drop([](const std::u16string& word) {
-            return fold_ascii(word) == u"regular";
+            return ascii_to_lower(word) == u"regular";
         });
         words.push_back(u"Oblique");
     }
@@ -431,7 +431,7 @@ void DWriteManager::impl_FaceGetFaceNames(Marshaler& m) {
 }
 
 void DWriteManager::impl_FaceGetFamilyNamesLocale(Marshaler& m) {
-    // IDWriteFontFace6::GetFamilyNames(localeNames, names) — locale ignored.
+    // IDWriteFontFace6::GetFamilyNames(localeNames, names) -- locale ignored.
     const GuestAddr self = m.arg_ptr(0);
     const GuestAddr names_out = m.arg_ptr(2);
     if (names_out == 0) {
@@ -479,21 +479,6 @@ void DWriteManager::impl_FaceGetFaceNamesLocale(Marshaler& m) {
     }
     m_objects.at(names).localized_value =
         face_display_name(face->second.font, face->second.simulations);
-    m.set_return(S_OK);
-}
-
-void DWriteManager::impl_FaceGetInformationalStrings(Marshaler& m) {
-    const GuestAddr strings_out = m.arg_ptr(2);
-    const GuestAddr exists_out = m.arg_ptr(3);
-    if (strings_out == 0 || exists_out == 0) {
-        m.set_return(E_POINTER);
-        return;
-    }
-    (void)m.write_ptr(strings_out, 0);
-    if (m.write_u32(exists_out, 0).is_err()) {
-        m.set_return(E_POINTER);
-        return;
-    }
     m.set_return(S_OK);
 }
 
@@ -554,4 +539,4 @@ void DWriteManager::impl_FaceEquals(Marshaler& m) {
             : 0u);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dwrite

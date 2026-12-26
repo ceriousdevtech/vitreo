@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): SSE.
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): SSE.
 
 #include "jit_parity_64_fixture.hpp"
 
@@ -9,7 +9,7 @@
 // ============================================================================
 
 TEST_F(JitParity64Test, MovdqaXmm) {
-    // MOVDQA XMM0, XMM1 — 66 0F 6F C1
+    // MOVDQA XMM0, XMM1 -- 66 0F 6F C1
     check_parity({0x66, 0x0F, 0x6F, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[1].u64_[0] = 0xDEADBEEFCAFEBABEull;
@@ -19,7 +19,7 @@ TEST_F(JitParity64Test, MovdqaXmm) {
 }
 
 TEST_F(JitParity64Test, PadddXmm) {
-    // PADDD XMM0, XMM1 — 66 0F FE C1
+    // PADDD XMM0, XMM1 -- 66 0F FE C1
     check_parity({0x66, 0x0F, 0xFE, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].u32_[0] = 0xFFFFFFFF;
@@ -35,7 +35,7 @@ TEST_F(JitParity64Test, PadddXmm) {
 }
 
 TEST_F(JitParity64Test, NativeMovsdRegisterPreservesUpperLane) {
-    // MOVSD XMM8,XMM9 — F2 45 0F 10 C1.
+    // MOVSD XMM8,XMM9 -- F2 45 0F 10 C1.
     check_native_parity({0xF2, 0x45, 0x0F, 0x10, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[8].u64_[0] = 0xAAAAAAAAAAAAAAAAull;
@@ -48,12 +48,12 @@ TEST_F(JitParity64Test, NativeMovsdRegisterPreservesUpperLane) {
 }
 
 TEST_F(JitParity64Test, NativeMovsdMemoryLoadUsesFullEaAndClearsUpperLane) {
-    constexpr GuestAddr data_address = 0x14000D000ull;
+    constexpr GuestAddr data_address = 0x1014000D000ull;
     ASSERT_TRUE(m_memory->map_region(data_address, 0x1000,
                                      MemoryProtection::ReadWrite));
     ASSERT_TRUE(m_memory->write_u64(data_address + 8,
                                     0x0123456789ABCDEFull).is_ok());
-    // MOVSD XMM8,[RAX+8] — F2 44 0F 10 40 08.
+    // MOVSD XMM8,[RAX+8] -- F2 44 0F 10 40 08.
     check_native_parity({0xF2, 0x44, 0x0F, 0x10, 0x40, 0x08},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, data_address);
@@ -67,7 +67,7 @@ TEST_F(JitParity64Test, NativeMovsdMemoryLoadUsesFullEaAndClearsUpperLane) {
 TEST_F(JitParity64Test, NativeMovsdMemoryStoreWritesExactlyEightBytes) {
     ASSERT_TRUE(m_memory->write_u64(0x3008, 0xAAAAAAAAAAAAAAAAull).is_ok());
     ASSERT_TRUE(m_memory->write_u64(0x3010, 0xBBBBBBBBBBBBBBBBull).is_ok());
-    // MOVSD [RAX+8],XMM9 — F2 44 0F 11 48 08.
+    // MOVSD [RAX+8],XMM9 -- F2 44 0F 11 48 08.
     check_native_parity({0xF2, 0x44, 0x0F, 0x11, 0x48, 0x08},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x3000);
@@ -79,7 +79,7 @@ TEST_F(JitParity64Test, NativeMovsdMemoryStoreWritesExactlyEightBytes) {
 }
 
 TEST_F(JitParity64Test, NativePclmulqdqRegister) {
-    // PCLMULQDQ XMM8, XMM9, 0x11 — REX.R/B verifies the upper XMM bank.
+    // PCLMULQDQ XMM8, XMM9, 0x11 -- REX.R/B verifies the upper XMM bank.
     check_native_parity({0x66, 0x45, 0x0F, 0x3A, 0x44, 0xC1, 0x11},
         [](CpuState& cpu) {
             cpu.sse.xmm[8].u64_[0] = 0x0123456789ABCDEFull;
@@ -110,7 +110,7 @@ TEST_F(JitParity64Test, NativeXorpsAndPxorRegisters) {
 }
 
 TEST_F(JitParity64Test, NativeXorpsMemoryUsesFullEa) {
-    // XORPS XMM8,[RAX+16] — 44 0F 57 40 10. The operation is a raw 128-bit
+    // XORPS XMM8,[RAX+16] -- 44 0F 57 40 10. The operation is a raw 128-bit
     // XOR and the memory source uses the complete long-mode EA.
     //
     // The displacement is 16, not 8, because legacy SSE raises #GP on a
@@ -119,7 +119,7 @@ TEST_F(JitParity64Test, NativeXorpsMemoryUsesFullEa) {
     // tools/oracle_probe/sse_align_probe.c and its recorded output. This test
     // used [RAX+8] and called it "unaligned"; it was asserting behaviour no
     // real CPU has, and it is what kept the check out of the emitter.
-    constexpr GuestAddr data_address = 0x14000B000ull;
+    constexpr GuestAddr data_address = 0x1014000B000ull;
     ASSERT_TRUE(m_memory->map_region(data_address, 0x1000,
                                      MemoryProtection::ReadWrite));
     const u64 source[2] = {
@@ -140,7 +140,7 @@ TEST_F(JitParity64Test, NativeXorpsMemoryUsesFullEa) {
 }
 
 TEST_F(JitParity64Test, NativeMovdFromUpperXmmToUpperGpr) {
-    // MOVD R9D,XMM8 — both REX.R and REX.B are active. The r32 write must
+    // MOVD R9D,XMM8 -- both REX.R and REX.B are active. The r32 write must
     // clear R9[63:32].
     check_native_parity({0x66, 0x45, 0x0F, 0x7E, 0xC1},
         [](CpuState& cpu) {
@@ -153,7 +153,7 @@ TEST_F(JitParity64Test, NativeMovdFromUpperXmmToUpperGpr) {
 }
 
 TEST_F(JitParity64Test, NativeMovdFromXmmToMemoryUsesFullEa) {
-    // MOVD [RAX],XMM8 — store exactly four low bytes through a 64-bit EA.
+    // MOVD [RAX],XMM8 -- store exactly four low bytes through a 64-bit EA.
     check_native_parity({0x66, 0x44, 0x0F, 0x7E, 0x00},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x2043);
@@ -171,7 +171,7 @@ TEST_F(JitParity64Test, NativeMovdFromXmmToMemoryUsesFullEa) {
 }
 
 TEST_F(JitParity64Test, NativeMovdToXmmClearsUpperBits) {
-    // MOVD XMM8,R9D — 66 45 0F 6E C1. Low dword from GPR; bits 127:32 cleared.
+    // MOVD XMM8,R9D -- 66 45 0F 6E C1. Low dword from GPR; bits 127:32 cleared.
     check_native_parity({0x66, 0x45, 0x0F, 0x6E, 0xC1},
         [](CpuState& cpu) {
             cpu.gpr.set64(static_cast<u8>(RegIndex::R9),
@@ -184,11 +184,11 @@ TEST_F(JitParity64Test, NativeMovdToXmmClearsUpperBits) {
 }
 
 TEST_F(JitParity64Test, NativeMovdMemoryToXmmClearsUpperBits) {
-    constexpr GuestAddr data_address = 0x140011000ull;
+    constexpr GuestAddr data_address = 0x10140011000ull;
     ASSERT_TRUE(m_memory->map_region(data_address, 0x1000,
                                      MemoryProtection::ReadWrite));
     ASSERT_TRUE(m_memory->write_u32(data_address + 4, 0x11223344u).is_ok());
-    // MOVD XMM8,[RAX+4] — 66 44 0F 6E 40 04.
+    // MOVD XMM8,[RAX+4] -- 66 44 0F 6E 40 04.
     check_native_parity({0x66, 0x44, 0x0F, 0x6E, 0x40, 0x04},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, data_address);
@@ -200,7 +200,7 @@ TEST_F(JitParity64Test, NativeMovdMemoryToXmmClearsUpperBits) {
 }
 
 TEST_F(JitParity64Test, NativeMovqXmmFromXmmClearsUpperLane) {
-    // MOVQ XMM8,XMM9 — F3 45 0F 7E C1.
+    // MOVQ XMM8,XMM9 -- F3 45 0F 7E C1.
     check_native_parity({0xF3, 0x45, 0x0F, 0x7E, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[8].u64_[0] = 0xAAAAAAAAAAAAAAAAULL;
@@ -213,12 +213,12 @@ TEST_F(JitParity64Test, NativeMovqXmmFromXmmClearsUpperLane) {
 }
 
 TEST_F(JitParity64Test, NativeMovqXmmFromMemoryClearsUpperLane) {
-    constexpr GuestAddr data_address = 0x140012000ull;
+    constexpr GuestAddr data_address = 0x10140012000ull;
     ASSERT_TRUE(m_memory->map_region(data_address, 0x1000,
                                      MemoryProtection::ReadWrite));
     ASSERT_TRUE(m_memory->write_u64(data_address + 8,
                                     0x0123456789ABCDEFULL).is_ok());
-    // MOVQ XMM8,[RAX+8] — F3 44 0F 7E 40 08.
+    // MOVQ XMM8,[RAX+8] -- F3 44 0F 7E 40 08.
     check_native_parity({0xF3, 0x44, 0x0F, 0x7E, 0x40, 0x08},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, data_address);
@@ -232,7 +232,7 @@ TEST_F(JitParity64Test, NativeMovqXmmFromMemoryClearsUpperLane) {
 TEST_F(JitParity64Test, NativeMovqMemoryFromXmmWritesExactlyEightBytes) {
     ASSERT_TRUE(m_memory->write_u64(0x3108, 0xAAAAAAAAAAAAAAAAULL).is_ok());
     ASSERT_TRUE(m_memory->write_u64(0x3110, 0xBBBBBBBBBBBBBBBBULL).is_ok());
-    // MOVQ [RAX+8],XMM9 — 66 44 0F D6 48 08.
+    // MOVQ [RAX+8],XMM9 -- 66 44 0F D6 48 08.
     check_native_parity({0x66, 0x44, 0x0F, 0xD6, 0x48, 0x08},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x3100);
@@ -250,7 +250,7 @@ TEST_F(JitParity64Test, NativeMovqMemoryFromXmmWritesExactlyEightBytes) {
 }
 
 TEST_F(JitParity64Test, NativePunpckldqMemoryInterleavesLowDwords) {
-    constexpr GuestAddr data_address = 0x140013000ull;
+    constexpr GuestAddr data_address = 0x10140013000ull;
     ASSERT_TRUE(m_memory->map_region(data_address, 0x1000,
                                      MemoryProtection::ReadWrite));
     // Memory src low qword = {0x11111111, 0x22222222}; high ignored by LDQ.
@@ -258,7 +258,7 @@ TEST_F(JitParity64Test, NativePunpckldqMemoryInterleavesLowDwords) {
                                     0x2222222211111111ULL).is_ok());
     ASSERT_TRUE(m_memory->write_u64(data_address + 8,
                                     0x4444444433333333ULL).is_ok());
-    // PUNPCKLDQ XMM8,[RAX] — 66 44 0F 62 00.
+    // PUNPCKLDQ XMM8,[RAX] -- 66 44 0F 62 00.
     check_native_parity({0x66, 0x44, 0x0F, 0x62, 0x00},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, data_address);
@@ -305,7 +305,7 @@ TEST_F(JitParity64Test, NativePshufbRegisterMaskAndZeroing) {
 }
 
 TEST_F(JitParity64Test, NativePmovmskbUpperRegistersAndBitOrder) {
-    // PMOVMSKB R9D,XMM10 — 66 45 0F D7 CA. Alternating and edge MSBs verify
+    // PMOVMSKB R9D,XMM10 -- 66 45 0F D7 CA. Alternating and edge MSBs verify
     // byte-to-mask bit order; the r32 destination must clear R9[63:32].
     check_native_parity({0x66, 0x45, 0x0F, 0xD7, 0xCA},
         [](CpuState& cpu) {

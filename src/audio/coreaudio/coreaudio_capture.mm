@@ -288,6 +288,126 @@ private:
     std::atomic<bool> m_running{false};
 };
 
+/// This process's capture devices as the HAL last described them. Each property
+/// read is a round trip to coreaudiod, and an app may ask for the devices many
+/// times a frame: DirectSoundCaptureEnumerate and GetDeviceID answer from what
+/// Windows keeps in the process. So the answer is kept here too, until the HAL
+/// says that something in it changed.
+class CaptureDeviceList {
+public:
+    struct Contents {
+        std::vector<CaptureDevice> devices;
+        /// Empty without a default input.
+        std::string default_uid;
+    };
+
+    static CaptureDeviceList& process() {
+        // Never destroyed: the HAL may still call changed() while the process
+        // ends.
+        static auto* const list = new CaptureDeviceList;
+        return *list;
+    }
+
+    [[nodiscard]] Contents read() {
+        std::lock_guard lock(m_mutex);
+        if (!m_watched || m_changes_read != s_changes.load(std::memory_order_acquire)) refresh();
+        return m_contents;
+    }
+
+private:
+    /// Watches first and reads after, so a change during the read is one more
+    /// change to the next caller.
+    void refresh() {
+        m_changes_read = s_changes.load(std::memory_order_acquire);
+        m_contents = {};
+        m_watched = watch(kAudioObjectSystemObject, kAudioHardwarePropertyDevices,
+                          kAudioObjectPropertyScopeGlobal);
+        m_watched &= watch(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultInputDevice,
+                           kAudioObjectPropertyScopeGlobal);
+        // AudioHardware.h: after a restart of the service "any state the client
+        // has, such as cached data or added listeners, must be re-established".
+        m_watched &= watch(kAudioObjectSystemObject, kAudioHardwarePropertyServiceRestarted,
+                           kAudioObjectPropertyScopeGlobal);
+        AudioObjectPropertyAddress address{kAudioHardwarePropertyDevices,
+                                           kAudioObjectPropertyScopeGlobal,
+                                           kAudioObjectPropertyElementMain};
+        UInt32 size = 0;
+        if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &address, 0, nullptr,
+                                           &size) != noErr) {
+            m_watched = false;
+            return;
+        }
+        std::vector<AudioDeviceID> ids(size / sizeof(AudioDeviceID));
+        if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, nullptr, &size,
+                                       ids.data()) != noErr) {
+            m_watched = false;
+            return;
+        }
+        ids.resize(size / sizeof(AudioDeviceID));
+        AudioDeviceID default_id = kAudioObjectUnknown;
+        (void)get_property(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultInputDevice,
+                           kAudioObjectPropertyScopeGlobal, default_id);
+        for (const AudioDeviceID id : ids) {
+            m_watched &= watch(id, kAudioDevicePropertyStreamConfiguration,
+                               kAudioDevicePropertyScopeInput);
+            const u32 channels = input_channels(id);
+            if (channels == 0) continue;
+            m_watched &= watch(id, kAudioDevicePropertyNominalSampleRate,
+                               kAudioObjectPropertyScopeGlobal);
+            m_watched &= watch(id, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal);
+            m_watched &= watch(id, kAudioDevicePropertyPreferredChannelLayout,
+                               kAudioDevicePropertyScopeInput);
+            CaptureDevice device;
+            device.uid = device_uid(id);
+            if (device.uid.empty()) continue;
+            if (id == default_id) m_contents.default_uid = device.uid;
+            CFStringRef name = nullptr;
+            if (get_property(id, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal,
+                             name) && name != nullptr) {
+                device.name = cf_to_utf16(name);
+                CFRelease(name);
+            }
+            // A device whose rate or channel count cannot be described is
+            // not offered (no value is invented for it).
+            Float64 rate = 0;
+            if (!get_property(id, kAudioDevicePropertyNominalSampleRate,
+                              kAudioObjectPropertyScopeGlobal, rate) ||
+                !(rate >= 1.0 && rate <= 4.0e9) || channels > 0xFFFFu) {
+                continue;
+            }
+            device.sample_rate = static_cast<u32>(std::lround(rate));
+            device.channels = static_cast<u16>(channels);
+            device.channel_mask = input_channel_mask(id, channels);
+            m_contents.devices.push_back(std::move(device));
+        }
+    }
+
+    /// Counts the changes of one property from here on. False when the HAL
+    /// refuses: nothing is kept then.
+    static bool watch(AudioObjectID object, AudioObjectPropertySelector selector,
+                      AudioObjectPropertyScope scope) {
+        const AudioObjectPropertyAddress address{selector, scope, kAudioObjectPropertyElementMain};
+        if (object != kAudioObjectSystemObject && !AudioObjectHasProperty(object, &address)) {
+            return true;  // nothing there to change
+        }
+        // An object that left and came back under its number has none of the
+        // listeners it had.
+        (void)AudioObjectRemovePropertyListener(object, &address, &changed, nullptr);
+        return AudioObjectAddPropertyListener(object, &address, &changed, nullptr) == noErr;
+    }
+
+    static OSStatus changed(AudioObjectID, UInt32, const AudioObjectPropertyAddress*, void*) {
+        s_changes.fetch_add(1, std::memory_order_release);
+        return noErr;
+    }
+
+    static inline std::atomic<u64> s_changes{0};
+    std::mutex m_mutex;
+    Contents m_contents;
+    u64 m_changes_read{0};
+    bool m_watched{false};
+};
+
 class CoreAudioCapture final : public IAudioCapture {
     /// The code TCC judges for this process's microphone requests.
     struct ResponsibleCode {
@@ -309,56 +429,11 @@ class CoreAudioCapture final : public IAudioCapture {
 
 public:
     std::vector<CaptureDevice> devices() override {
-        std::vector<CaptureDevice> out;
-        AudioObjectPropertyAddress address{kAudioHardwarePropertyDevices,
-                                           kAudioObjectPropertyScopeGlobal,
-                                           kAudioObjectPropertyElementMain};
-        UInt32 size = 0;
-        if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &address, 0, nullptr,
-                                           &size) != noErr) {
-            return out;
-        }
-        std::vector<AudioDeviceID> ids(size / sizeof(AudioDeviceID));
-        if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, nullptr, &size,
-                                       ids.data()) != noErr) {
-            return out;
-        }
-        for (const AudioDeviceID id : ids) {
-            const u32 channels = input_channels(id);
-            if (channels == 0) continue;
-            CaptureDevice device;
-            device.uid = device_uid(id);
-            if (device.uid.empty()) continue;
-            CFStringRef name = nullptr;
-            if (get_property(id, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal,
-                             name) && name != nullptr) {
-                device.name = cf_to_utf16(name);
-                CFRelease(name);
-            }
-            // A device whose rate or channel count cannot be described is
-            // not offered (no value is invented for it).
-            Float64 rate = 0;
-            if (!get_property(id, kAudioDevicePropertyNominalSampleRate,
-                              kAudioObjectPropertyScopeGlobal, rate) ||
-                !(rate >= 1.0 && rate <= 4.0e9) || channels > 0xFFFFu) {
-                continue;
-            }
-            device.sample_rate = static_cast<u32>(std::lround(rate));
-            device.channels = static_cast<u16>(channels);
-            device.channel_mask = input_channel_mask(id, channels);
-            out.push_back(std::move(device));
-        }
-        return out;
+        return CaptureDeviceList::process().read().devices;
     }
 
     std::string default_device() override {
-        AudioDeviceID id = kAudioObjectUnknown;
-        if (!get_property(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultInputDevice,
-                          kAudioObjectPropertyScopeGlobal, id) ||
-            id == kAudioObjectUnknown || input_channels(id) == 0) {
-            return {};
-        }
-        return device_uid(id);
+        return CaptureDeviceList::process().read().default_uid;
     }
 
     CapturePermission permission() override {

@@ -5,6 +5,7 @@
 ///        description readers and writers, and the unsupported-method fallback.
 ///        The rest of the manager lives in the d3d11_*.cpp files beside it.
 #include "winapi/graphics/d3d11/d3d11.hpp"
+#include "winapi/graphics/common/graphics_locks.hpp"
 #include "winapi/core/guest_com.hpp"
 #include "winapi/graphics/d3d11/d3d11_caps_log.hpp"
 #include "winapi/graphics/d3d11/d3d11_in_chain.hpp"
@@ -20,6 +21,7 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/graphics/dxgi/dxgi.hpp"
 #include "winapi/core/marshaler.hpp"
+#include <vitreo/hash.hpp>
 #include <vitreo/diagnostics.hpp>
 #include <vitreo/virtual_tsc.hpp>
 
@@ -44,19 +46,15 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 usize D3D11Manager::GuidHash::operator()(const GuidBytes& guid) const noexcept {
-    usize hash = 1469598103934665603ull;
-    for (const u8 byte : guid) {
-        hash ^= byte;
-        hash *= 1099511628211ull;
-    }
-    return hash;
+    return static_cast<usize>(
+        fnv1a64_bytes(guid.data(), guid.size(), kFnv1a64TruncatedBasis));
 }
 
 D3D11Manager::D3D11Manager(GuestMemory& memory, bool is_64bit,
-                           graphics::GraphicsBackendDevice& backend,
+                           ::vitreo::graphics::GraphicsBackendDevice& backend,
                            DxgiManager& dxgi_manager)
     : m_memory(memory)
     , m_is_64bit(is_64bit)
@@ -72,7 +70,7 @@ D3D11Manager::D3D11Manager(GuestMemory& memory, bool is_64bit,
         // answer the adapter's LUID).
         const u32 surface = shared_storage_of_handle(handle);
         if (surface == 0) return false;
-        for (const auto& [address, texture] : m_textures) {
+        for (const auto& [address, texture] : m_textures.entries()) {
             (void)address;
             if (texture.backend && texture.backend->shared_handle() == surface) {
                 return true;
@@ -83,9 +81,13 @@ D3D11Manager::D3D11Manager(GuestMemory& memory, bool is_64bit,
 }
 
 D3D11Manager::~D3D11Manager() {
+    // CS workers replay against this manager: each runs what it holds and
+    // stops before anything here goes (d3d11_cs_thread.cpp).
+    for (auto& entry : m_devices.snapshot()) cs_shutdown(entry.second.locks);
     m_shutting_down = true;
-    if (m_diag_transfer_log != nullptr && !m_diag_transfer_to_stderr) {
-        std::fclose(m_diag_transfer_log);
+    if (std::FILE* log = m_diag_transfer_log.load();
+        log != nullptr && !m_diag_transfer_to_stderr) {
+        std::fclose(log);
     }
     m_diag_transfer_log = nullptr;
     m_dxgi.set_shared_resource_query({});
@@ -93,13 +95,13 @@ D3D11Manager::~D3D11Manager() {
     // openings owns is abandoned for every other process (measured: a child
     // that exits owning it leaves WAIT_ABANDONED behind). Waiting for the
     // host process to be reaped would leave the other side timing out.
-    for (auto& [address, texture] : m_textures) {
+    for (auto& [address, texture] : m_textures.entries()) {
         (void)address;
         if (texture.keyed_mutex) {
             texture.keyed_mutex->opening_destroyed(texture.keyed_mutex_opening);
         }
     }
-    for (auto& [address, buffer] : m_buffers) {
+    for (auto& [address, buffer] : m_buffers.entries()) {
         (void)address;
         if (buffer.keyed_mutex) {
             buffer.keyed_mutex->opening_destroyed(buffer.keyed_mutex_opening);
@@ -110,7 +112,7 @@ D3D11Manager::~D3D11Manager() {
         m_foreign_present_cv.notify_all();
         m_foreign_present_worker = {};
     }
-    for (const auto& [address, device] : m_devices) {
+    for (const auto& [address, device] : m_devices.snapshot()) {
         (void)address;
         if (device.adapter != 0) m_dxgi.release_adapter(device.adapter);
     }
@@ -143,8 +145,23 @@ void D3D11Manager::set_pure_work_unlock_hook_for_test(
 D3D11Manager::PureWorkUnlock::PureWorkUnlock(D3D11Manager& manager,
                                              bool allowed)
     : m_manager(manager) {
+    if (!allowed) return;
+    if (graphics_locks::split_locks()) {
+        // Only a device method's own shared CS hold is given
+        // up (an Enter elsewhere may then proceed); a context call keeps
+        // its lane -- retaking the CS under it would invert the order --
+        // and an Enter keeps excluding other threads.
+        m_cs = graphics_locks::release_sole_shared_hold();
+        if (m_cs == nullptr) return;
+        device_lock_profile::suspend();
+        m_released = true;
+        if (auto* hook = g_pure_work_unlock_hook.load()) {
+            hook(g_pure_work_unlock_hook_context.load());
+        }
+        return;
+    }
     int& depth = manager.api_lock_depth();
-    if (!allowed || depth != 1) return;
+    if (depth != 1) return;
     device_lock_profile::suspend();
     depth = 0;
     manager.m_api_mutex.unlock();
@@ -156,6 +173,11 @@ D3D11Manager::PureWorkUnlock::PureWorkUnlock(D3D11Manager& manager,
 
 D3D11Manager::PureWorkUnlock::~PureWorkUnlock() {
     if (!m_released) return;
+    if (m_cs != nullptr) {
+        graphics_locks::retake_sole_shared_hold(m_cs);
+        device_lock_profile::resume();
+        return;
+    }
     device_lock_profile::lock(m_manager.m_api_mutex);
     m_manager.api_lock_depth() = 1;
     device_lock_profile::resume();
@@ -205,19 +227,19 @@ bool D3D11Manager::read_guid(GuestAddr address, GuidBytes& guid) const {
         m_memory.read_bytes(address, guid.data(), guid.size()).is_ok();
 }
 
-graphics::PixelFormat D3D11Manager::backend_format(
+::vitreo::graphics::PixelFormat D3D11Manager::backend_format(
     u32 dxgi_format) const {
-    return graphics::pixel_format_from_dxgi(dxgi_format);
+    return ::vitreo::graphics::pixel_format_from_dxgi(dxgi_format);
 }
 
-graphics::PixelFormat D3D11Manager::backend_texture_format(
+::vitreo::graphics::PixelFormat D3D11Manager::backend_texture_format(
     u32 dxgi_format, u32 bind_flags) const {
     if ((bind_flags & D3D11_BIND_DEPTH_STENCIL) != 0) {
         switch (dxgi_format) {
-        case 19: return graphics::PixelFormat::D32Float_S8Uint;
-        case 39: return graphics::PixelFormat::D32Float;
-        case 44: return graphics::PixelFormat::D24Unorm_S8Uint;
-        case 53: return graphics::PixelFormat::D16Unorm;
+        case 19: return ::vitreo::graphics::PixelFormat::D32Float_S8Uint;
+        case 39: return ::vitreo::graphics::PixelFormat::D32Float;
+        case 44: return ::vitreo::graphics::PixelFormat::D24Unorm_S8Uint;
+        case 53: return ::vitreo::graphics::PixelFormat::D16Unorm;
         default: break;
         }
     }
@@ -333,4 +355,4 @@ void D3D11Manager::unsupported(Marshaler& m, const char* interface_name,
     m.set_return(d3d11::E_NOTIMPL);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

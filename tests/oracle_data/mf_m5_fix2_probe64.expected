@@ -1,0 +1,843 @@
+== Environment
+probe: mf_m5_fix2_probe
+bits: 64
+os: 10.0.26200
+session: ssh
+com: MTA
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+== Fix2 resolver hints
+av.mp4 guest url=NULL -> c00d36c4 type=INVALID calls=9: caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER close
+av.mp4 guest url=NULL CONTENT -> 00000000 type=MEDIASOURCE calls=33: caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes) QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes) QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len
+av.mp4 guest url=x.mp4 -> 00000000 type=MEDIASOURCE calls=32: caps pos len QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes) QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes) QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len ER
+av.mp4 guest url=x.mp3 CONTENT -> 00000000 type=MEDIASOURCE calls=32: caps pos len QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes) QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes) QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len ER
+av.mp4 guest url=noext -> c00d36c4 type=INVALID calls=9: caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER close
+av.mp4 attrs(empty) url=NULL -> c00d36c4 type=INVALID calls=9: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER close
+av.mp4 attrs(empty) url=NULL CONTENT -> 00000000 type=MEDIASOURCE calls=33: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len
+av.mp4 attrs(origin=file) url=NULL -> 00000000 type=MEDIASOURCE calls=33: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len
+av.mp4 attrs(origin=x.mp4) url=NULL -> 00000000 type=MEDIASOURCE calls=33: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len
+av.mp4 attrs(origin=x.mp3) url=NULL -> c00d36c4 type=INVALID calls=21: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER len close
+av.mp4 attrs(origin=x.mp4) url=y.mp3 -> c00d36c4 type=INVALID calls=20: caps pos len QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER len close
+av.mp4 attrs(mime=video/mp4) url=NULL -> 00000000 type=MEDIASOURCE calls=33: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len
+av.mp4 attrs(mime=audio/mpeg) url=NULL -> c00d36c4 type=INVALID calls=21: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER len close
+av.mp4 file url=NULL -> 00000000 type=MEDIASOURCE calls=0: none
+av.mp4 file origin removed url=NULL -> c00d36c4 type=INVALID calls=0: none
+av.mp4 file origin removed url=NULL CONTENT -> 00000000 type=MEDIASOURCE calls=0: none
+av.mp4 file origin=x.mp4 url=NULL -> 00000000 type=MEDIASOURCE calls=0: none
+av.mp4 file origin=x.mp3 url=NULL -> c00d36c4 type=INVALID calls=0: none
+av.mp4 reader guest -> 00000000 calls=35: QI(IID_IMFMediaSource) QI(IID_IMFAttributes) caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes) QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes) QI(IID_IMFMediaEventGenerator) caps pos eos
+av.mp4 reader attrs(empty) -> 00000000 calls=35: QI(IID_IMFMediaSource) QI(IID_IMFAttributes)=ok caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator) caps pos eos
+av.mp4 reader attrs(origin=x.mp3) -> 00000000 calls=34: QI(IID_IMFMediaSource) QI(IID_IMFAttributes)=ok caps pos len QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144)
+av.mp4 reader file origin removed -> 00000000 calls=0: none
+av.mp4 reader non-seekable guest -> c00d36c4 calls=8: QI(IID_IMFMediaSource) QI(IID_IMFAttributes) caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) close
+mp3_44s.mp3 guest url=NULL -> c00d36c4 type=INVALID calls=9: caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER close
+mp3_44s.mp3 guest url=NULL CONTENT -> 00000000 type=MEDIASOURCE calls=79: caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER setpos(0) caps seek(0,0) BR(0,2048) ER setpos(0) caps seek(0,0) BR(0,4108) ER setpos(0) caps R(0,9) setpos(0) caps BR(0,16) ER
+mp3_44s.mp3 guest url=x.mp4 -> c00d36c4 type=INVALID calls=13: caps pos len QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER close
+mp3_44s.mp3 guest url=x.mp3 CONTENT -> 00000000 type=MEDIASOURCE calls=26: caps pos len QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes) pos eos BR(0,65536) len ER len len len caps QI(IID_IMFMediaEventGenerator) QI(IID_IMFAttributes) len QI({unnamed})
+mp3_44s.mp3 guest url=noext -> c00d36c4 type=INVALID calls=9: caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER close
+mp3_44s.mp3 attrs(empty) url=NULL -> c00d36c4 type=INVALID calls=9: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER close
+mp3_44s.mp3 attrs(empty) url=NULL CONTENT -> 00000000 type=MEDIASOURCE calls=79: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER setpos(0) caps seek(0,0) BR(0,2048) ER setpos(0) caps seek(0,0) BR(0,4108) ER setpos(0) caps R(0,9) setpos(0) caps BR(0,16) ER
+mp3_44s.mp3 attrs(origin=file) url=NULL -> 00000000 type=MEDIASOURCE calls=27: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER len len len caps QI(IID_IMFMediaEventGenerator) QI(IID_IMFAttributes)=ok len QI({unnamed})
+mp3_44s.mp3 attrs(origin=x.mp4) url=NULL -> c00d36c4 type=INVALID calls=14: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER close
+mp3_44s.mp3 attrs(origin=x.mp3) url=NULL -> 00000000 type=MEDIASOURCE calls=27: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER len len len caps QI(IID_IMFMediaEventGenerator) QI(IID_IMFAttributes)=ok len QI({unnamed})
+mp3_44s.mp3 attrs(origin=x.mp4) url=y.mp3 -> 00000000 type=MEDIASOURCE calls=26: caps pos len QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER len len len caps QI(IID_IMFMediaEventGenerator) QI(IID_IMFAttributes)=ok len QI({unnamed})
+mp3_44s.mp3 attrs(mime=video/mp4) url=NULL -> c00d36c4 type=INVALID calls=14: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER close
+mp3_44s.mp3 attrs(mime=audio/mpeg) url=NULL -> 00000000 type=MEDIASOURCE calls=27: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER len len len caps QI(IID_IMFMediaEventGenerator) QI(IID_IMFAttributes)=ok len QI({unnamed})
+mp3_44s.mp3 file url=NULL -> 00000000 type=MEDIASOURCE calls=0: none
+mp3_44s.mp3 file origin removed url=NULL -> c00d36c4 type=INVALID calls=0: none
+mp3_44s.mp3 file origin removed url=NULL CONTENT -> 00000000 type=MEDIASOURCE calls=0: none
+mp3_44s.mp3 file origin=x.mp4 url=NULL -> c00d36c4 type=INVALID calls=0: none
+mp3_44s.mp3 file origin=x.mp3 url=NULL -> 00000000 type=MEDIASOURCE calls=0: none
+mp3_44s.mp3 reader guest -> 00000000 calls=81: QI(IID_IMFMediaSource) QI(IID_IMFAttributes) caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER setpos(0) caps seek(0,0) BR(0,2048) ER setpos(0) caps seek(0,0) BR(0,4108) ER setpos(0) caps R(0,9) setpos(0) caps
+mp3_44s.mp3 reader attrs(empty) -> 00000000 calls=81: QI(IID_IMFMediaSource) QI(IID_IMFAttributes)=ok caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER setpos(0) caps seek(0,0) BR(0,2048) ER setpos(0) caps seek(0,0) BR(0,4108) ER setpos(0) caps R(0,9) setpos(0) caps
+mp3_44s.mp3 reader attrs(origin=x.mp3) -> 00000000 calls=28: QI(IID_IMFMediaSource) QI(IID_IMFAttributes)=ok caps pos len QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER len len len caps QI(IID_IMFMediaEventGenerator) QI(IID_IMFAttributes)=ok len QI({unnamed})
+mp3_44s.mp3 reader file origin removed -> 00000000 calls=0: none
+mp3_44s.mp3 reader non-seekable guest -> c00d36c4 calls=8: QI(IID_IMFMediaSource) QI(IID_IMFAttributes) caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) close
+pcm16.wav guest url=NULL -> c00d36c4 type=INVALID calls=9: caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER close
+pcm16.wav guest url=NULL CONTENT -> 00000000 type=MEDIASOURCE calls=33: caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,44) ER seek(0,0) caps len QI(IID_IMFAttributes) QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes) QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len
+pcm16.wav guest url=x.mp4 -> c00d36c4 type=INVALID calls=13: caps pos len QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER close
+pcm16.wav guest url=x.mp3 CONTENT -> 00000000 type=MEDIASOURCE calls=32: caps pos len QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,44) ER seek(0,0) caps len QI(IID_IMFAttributes) QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes) QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len ER
+pcm16.wav guest url=noext -> c00d36c4 type=INVALID calls=9: caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER close
+pcm16.wav attrs(empty) url=NULL -> c00d36c4 type=INVALID calls=9: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER close
+pcm16.wav attrs(empty) url=NULL CONTENT -> 00000000 type=MEDIASOURCE calls=33: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,44) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len
+pcm16.wav attrs(origin=file) url=NULL -> 00000000 type=MEDIASOURCE calls=33: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,44) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len
+pcm16.wav attrs(origin=x.mp4) url=NULL -> c00d36c4 type=INVALID calls=14: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER close
+pcm16.wav attrs(origin=x.mp3) url=NULL -> c00d36c4 type=INVALID calls=20: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER close
+pcm16.wav attrs(origin=x.mp4) url=y.mp3 -> c00d36c4 type=INVALID calls=19: caps pos len QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER close
+pcm16.wav attrs(mime=video/mp4) url=NULL -> c00d36c4 type=INVALID calls=14: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER close
+pcm16.wav attrs(mime=audio/mpeg) url=NULL -> c00d36c4 type=INVALID calls=20: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER close
+pcm16.wav file url=NULL -> 00000000 type=MEDIASOURCE calls=0: none
+pcm16.wav file origin removed url=NULL -> c00d36c4 type=INVALID calls=0: none
+pcm16.wav file origin removed url=NULL CONTENT -> 00000000 type=MEDIASOURCE calls=0: none
+pcm16.wav file origin=x.mp4 url=NULL -> c00d36c4 type=INVALID calls=0: none
+pcm16.wav file origin=x.mp3 url=NULL -> c00d36c4 type=INVALID calls=0: none
+pcm16.wav reader guest -> 00000000 calls=35: QI(IID_IMFMediaSource) QI(IID_IMFAttributes) caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,44) ER seek(0,0) caps len QI(IID_IMFAttributes) QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes) QI(IID_IMFMediaEventGenerator) caps pos eos
+pcm16.wav reader attrs(empty) -> 00000000 calls=35: QI(IID_IMFMediaSource) QI(IID_IMFAttributes)=ok caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,44) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator) caps pos eos
+pcm16.wav reader attrs(origin=x.mp3) -> 00000000 calls=34: QI(IID_IMFMediaSource) QI(IID_IMFAttributes)=ok caps pos len QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,44) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144)
+pcm16.wav reader file origin removed -> 00000000 calls=0: none
+pcm16.wav reader non-seekable guest -> c00d36c4 calls=8: QI(IID_IMFMediaSource) QI(IID_IMFAttributes) caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) close
+av_as.mp3 guest url=NULL -> c00d36c4 type=INVALID calls=9: caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER close
+av_as.mp3 guest url=NULL CONTENT -> 00000000 type=MEDIASOURCE calls=33: caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes) QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes) QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len
+av_as.mp3 guest url=x.mp4 -> 00000000 type=MEDIASOURCE calls=32: caps pos len QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes) QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes) QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len ER
+av_as.mp3 guest url=x.mp3 CONTENT -> 00000000 type=MEDIASOURCE calls=32: caps pos len QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes) QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes) QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len ER
+av_as.mp3 guest url=noext -> c00d36c4 type=INVALID calls=9: caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER close
+av_as.mp3 attrs(empty) url=NULL -> c00d36c4 type=INVALID calls=9: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER close
+av_as.mp3 attrs(empty) url=NULL CONTENT -> 00000000 type=MEDIASOURCE calls=33: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len
+av_as.mp3 attrs(origin=file) url=NULL -> c00d36c4 type=INVALID calls=21: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER len close
+av_as.mp3 attrs(origin=x.mp4) url=NULL -> 00000000 type=MEDIASOURCE calls=33: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len
+av_as.mp3 attrs(origin=x.mp3) url=NULL -> c00d36c4 type=INVALID calls=21: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER len close
+av_as.mp3 attrs(origin=x.mp4) url=y.mp3 -> c00d36c4 type=INVALID calls=20: caps pos len QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER len close
+av_as.mp3 attrs(mime=video/mp4) url=NULL -> 00000000 type=MEDIASOURCE calls=33: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len
+av_as.mp3 attrs(mime=audio/mpeg) url=NULL -> c00d36c4 type=INVALID calls=21: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER len close
+av_as.mp3 file url=NULL -> c00d36c4 type=INVALID calls=0: none
+av_as.mp3 file origin removed url=NULL -> c00d36c4 type=INVALID calls=0: none
+av_as.mp3 file origin removed url=NULL CONTENT -> 00000000 type=MEDIASOURCE calls=0: none
+av_as.mp3 file origin=x.mp4 url=NULL -> 00000000 type=MEDIASOURCE calls=0: none
+av_as.mp3 file origin=x.mp3 url=NULL -> c00d36c4 type=INVALID calls=0: none
+av_as.mp3 reader guest -> 00000000 calls=35: QI(IID_IMFMediaSource) QI(IID_IMFAttributes) caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes) QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes) QI(IID_IMFMediaEventGenerator) caps pos eos
+av_as.mp3 reader attrs(empty) -> 00000000 calls=35: QI(IID_IMFMediaSource) QI(IID_IMFAttributes)=ok caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator) caps pos eos
+av_as.mp3 reader attrs(origin=x.mp3) -> 00000000 calls=34: QI(IID_IMFMediaSource) QI(IID_IMFAttributes)=ok caps pos len QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144)
+av_as.mp3 reader file origin removed -> 00000000 calls=0: none
+av_as.mp3 reader non-seekable guest -> c00d36c4 calls=8: QI(IID_IMFMediaSource) QI(IID_IMFAttributes) caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) close
+noext guest url=NULL -> c00d36c4 type=INVALID calls=9: caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER close
+noext guest url=NULL CONTENT -> 00000000 type=MEDIASOURCE calls=33: caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes) QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes) QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len
+noext guest url=x.mp4 -> 00000000 type=MEDIASOURCE calls=32: caps pos len QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes) QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes) QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len ER
+noext guest url=x.mp3 CONTENT -> 00000000 type=MEDIASOURCE calls=32: caps pos len QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes) QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes) QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len ER
+noext guest url=noext -> c00d36c4 type=INVALID calls=9: caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER close
+noext attrs(empty) url=NULL -> c00d36c4 type=INVALID calls=9: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER close
+noext attrs(empty) url=NULL CONTENT -> 00000000 type=MEDIASOURCE calls=33: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len
+noext attrs(origin=file) url=NULL -> c00d36c4 type=INVALID calls=9: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER close
+noext attrs(origin=x.mp4) url=NULL -> 00000000 type=MEDIASOURCE calls=33: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len
+noext attrs(origin=x.mp3) url=NULL -> c00d36c4 type=INVALID calls=21: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER len close
+noext attrs(origin=x.mp4) url=y.mp3 -> c00d36c4 type=INVALID calls=20: caps pos len QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER len close
+noext attrs(mime=video/mp4) url=NULL -> 00000000 type=MEDIASOURCE calls=33: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144) len
+noext attrs(mime=audio/mpeg) url=NULL -> c00d36c4 type=INVALID calls=21: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER len close
+noext file url=NULL -> c00d36c4 type=INVALID calls=0: none
+noext file origin removed url=NULL -> c00d36c4 type=INVALID calls=0: none
+noext file origin removed url=NULL CONTENT -> 00000000 type=MEDIASOURCE calls=0: none
+noext file origin=x.mp4 url=NULL -> 00000000 type=MEDIASOURCE calls=0: none
+noext file origin=x.mp3 url=NULL -> c00d36c4 type=INVALID calls=0: none
+noext reader guest -> 00000000 calls=35: QI(IID_IMFMediaSource) QI(IID_IMFAttributes) caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes) QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes) QI(IID_IMFMediaEventGenerator) caps pos eos
+noext reader attrs(empty) -> 00000000 calls=35: QI(IID_IMFMediaSource) QI(IID_IMFAttributes)=ok caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator) caps pos eos
+noext reader attrs(origin=x.mp3) -> 00000000 calls=34: QI(IID_IMFMediaSource) QI(IID_IMFAttributes)=ok caps pos len QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator) caps pos eos BR(0,262144)
+noext reader file origin removed -> 00000000 calls=0: none
+noext reader non-seekable guest -> c00d36c4 calls=8: QI(IID_IMFMediaSource) QI(IID_IMFAttributes) caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) close
+garbage.bin guest url=NULL -> c00d36c4 type=INVALID calls=9: caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER close
+garbage.bin guest url=NULL CONTENT -> c00d36c4 type=INVALID calls=118: caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER setpos(0) caps seek(0,0) BR(0,2048) ER seek(0,0) caps len QI(IID_IMFAttributes) QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes) QI(IID_IMFMediaEventGenerator)
+garbage.bin guest url=x.mp4 -> c00d36c4 type=INVALID calls=13: caps pos len QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER close
+garbage.bin guest url=x.mp3 CONTENT -> c00d36c4 type=INVALID calls=117: caps pos len QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes) pos eos BR(0,65536) len ER len len pos eos setpos(0) caps seek(0,0) BR(0,1024) ER setpos(0) caps seek(0,0)
+garbage.bin guest url=noext -> c00d36c4 type=INVALID calls=9: caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER close
+garbage.bin attrs(empty) url=NULL -> c00d36c4 type=INVALID calls=9: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER close
+garbage.bin attrs(empty) url=NULL CONTENT -> c00d36c4 type=INVALID calls=118: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER setpos(0) caps seek(0,0) BR(0,2048) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed}) QI(IID_IMFAttributes)=ok QI(IID_IMFMediaEventGenerator)
+garbage.bin attrs(origin=file) url=NULL -> c00d36c4 type=INVALID calls=9: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER close
+garbage.bin attrs(origin=x.mp4) url=NULL -> c00d36c4 type=INVALID calls=14: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER close
+garbage.bin attrs(origin=x.mp3) url=NULL -> c00d36c4 type=INVALID calls=24: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER len len pos eos close
+garbage.bin attrs(origin=x.mp4) url=y.mp3 -> c00d36c4 type=INVALID calls=23: caps pos len QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER len len pos eos close
+garbage.bin attrs(mime=video/mp4) url=NULL -> c00d36c4 type=INVALID calls=14: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER close
+garbage.bin attrs(mime=audio/mpeg) url=NULL -> c00d36c4 type=INVALID calls=24: caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER len len pos eos close
+garbage.bin file url=NULL -> c00d36c4 type=INVALID calls=0: none
+garbage.bin file origin removed url=NULL -> c00d36c4 type=INVALID calls=0: none
+garbage.bin file origin removed url=NULL CONTENT -> c00d36c4 type=INVALID calls=0: none
+garbage.bin file origin=x.mp4 url=NULL -> c00d36c4 type=INVALID calls=0: none
+garbage.bin file origin=x.mp3 url=NULL -> c00d36c4 type=INVALID calls=0: none
+garbage.bin reader guest -> c00d36c4 calls=120: QI(IID_IMFMediaSource) QI(IID_IMFAttributes) caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER setpos(0) caps seek(0,0) BR(0,2048) ER seek(0,0) caps len QI(IID_IMFAttributes) QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed})
+garbage.bin reader attrs(empty) -> c00d36c4 calls=120: QI(IID_IMFMediaSource) QI(IID_IMFAttributes)=ok caps pos len QI(IID_IMFAttributes)=ok QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) caps seek(0,0) BR(0,1024) ER setpos(0) caps seek(0,0) BR(0,2048) ER seek(0,0) caps len QI(IID_IMFAttributes)=ok QI({unnamed}) QI({unnamed}) caps QI(IID_IMFTrustedInput) QI(IID_IMFGetService) QI({unnamed})
+garbage.bin reader attrs(origin=x.mp3) -> c00d36c4 calls=119: QI(IID_IMFMediaSource) QI(IID_IMFAttributes)=ok caps pos len QI(IID_IMFAttributes)=ok seek(0,0) BR(0,16) ER setpos(0) QI({unnamed}) caps caps QI({unnamed}) QI(IID_IMFAttributes)=ok pos eos BR(0,65536) len ER len len pos eos setpos(0) caps seek(0,0) BR(0,1024) ER setpos(0)
+garbage.bin reader file origin removed -> c00d36c4 calls=0: none
+garbage.bin reader non-seekable guest -> c00d36c4 calls=8: QI(IID_IMFMediaSource) QI(IID_IMFAttributes) caps pos len QI(IID_IMFAttributes) QI(IID_IMFAttributes) close
+== Fix2 intermediate
+mp3_44s.mp3 PCM SetCurrentMediaType -> 00000000
+mp3_44s.mp3 PCM transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_MP3 rate=44100 ch=2 bits=0 mask=- prefer=1 attrs=8
+mp3_44s.mp3 PCM transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+mp3_44s.mp3 PCM transforms=1
+mp3_44s.mp3 PCM current: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+mp3_44s.mp3 PCM 22050 2ch 16 SetCurrentMediaType -> 00000000
+mp3_44s.mp3 PCM 22050 2ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_MP3 rate=44100 ch=2 bits=0 mask=- prefer=1 attrs=8
+mp3_44s.mp3 PCM 22050 2ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 22050 2ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 22050 2ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=2 bits=16 mask=- prefer=1 attrs=9
+mp3_44s.mp3 PCM 22050 2ch 16 transforms=2
+mp3_44s.mp3 PCM 22050 2ch 16 current: MFAudioFormat_PCM rate=22050 ch=2 bits=16 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 48000 2ch 16 SetCurrentMediaType -> 00000000
+mp3_44s.mp3 PCM 48000 2ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_MP3 rate=44100 ch=2 bits=0 mask=- prefer=1 attrs=8
+mp3_44s.mp3 PCM 48000 2ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 48000 2ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 48000 2ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=9
+mp3_44s.mp3 PCM 48000 2ch 16 transforms=2
+mp3_44s.mp3 PCM 48000 2ch 16 current: MFAudioFormat_PCM rate=48000 ch=2 bits=16 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 44100 2ch 16 SetCurrentMediaType -> 00000000
+mp3_44s.mp3 PCM 44100 2ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_MP3 rate=44100 ch=2 bits=0 mask=- prefer=1 attrs=8
+mp3_44s.mp3 PCM 44100 2ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+mp3_44s.mp3 PCM 44100 2ch 16 transforms=1
+mp3_44s.mp3 PCM 44100 2ch 16 current: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+mp3_44s.mp3 PCM 44100 6ch 16 SetCurrentMediaType -> 00000000
+mp3_44s.mp3 PCM 44100 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_MP3 rate=44100 ch=2 bits=0 mask=- prefer=1 attrs=8
+mp3_44s.mp3 PCM 44100 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 44100 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 44100 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=44100 ch=6 bits=16 mask=63 prefer=- attrs=9
+mp3_44s.mp3 PCM 44100 6ch 16 transforms=2
+mp3_44s.mp3 PCM 44100 6ch 16 current: MFAudioFormat_PCM rate=44100 ch=6 bits=16 mask=63 prefer=- attrs=9
+mp3_44s.mp3 PCM 48000 6ch 16 SetCurrentMediaType -> 00000000
+mp3_44s.mp3 PCM 48000 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_MP3 rate=44100 ch=2 bits=0 mask=- prefer=1 attrs=8
+mp3_44s.mp3 PCM 48000 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 48000 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 48000 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+mp3_44s.mp3 PCM 48000 6ch 16 transforms=2
+mp3_44s.mp3 PCM 48000 6ch 16 current: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+mp3_44s.mp3 PCM 22050 6ch 16 SetCurrentMediaType -> 00000000
+mp3_44s.mp3 PCM 22050 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_MP3 rate=44100 ch=2 bits=0 mask=- prefer=1 attrs=8
+mp3_44s.mp3 PCM 22050 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 22050 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 22050 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=6 bits=16 mask=63 prefer=- attrs=9
+mp3_44s.mp3 PCM 22050 6ch 16 transforms=2
+mp3_44s.mp3 PCM 22050 6ch 16 current: MFAudioFormat_PCM rate=22050 ch=6 bits=16 mask=63 prefer=- attrs=9
+mp3_44s.mp3 PCM 22050 1ch 16 SetCurrentMediaType -> 00000000
+mp3_44s.mp3 PCM 22050 1ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_MP3 rate=44100 ch=2 bits=0 mask=- prefer=1 attrs=8
+mp3_44s.mp3 PCM 22050 1ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 22050 1ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 22050 1ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=1 bits=16 mask=- prefer=1 attrs=9
+mp3_44s.mp3 PCM 22050 1ch 16 transforms=2
+mp3_44s.mp3 PCM 22050 1ch 16 current: MFAudioFormat_PCM rate=22050 ch=1 bits=16 mask=4 prefer=- attrs=9
+mp3_44s.mp3 PCM 32000 1ch 16 SetCurrentMediaType -> 00000000
+mp3_44s.mp3 PCM 32000 1ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_MP3 rate=44100 ch=2 bits=0 mask=- prefer=1 attrs=8
+mp3_44s.mp3 PCM 32000 1ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 32000 1ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 32000 1ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=32000 ch=1 bits=16 mask=- prefer=1 attrs=9
+mp3_44s.mp3 PCM 32000 1ch 16 transforms=2
+mp3_44s.mp3 PCM 32000 1ch 16 current: MFAudioFormat_PCM rate=32000 ch=1 bits=16 mask=4 prefer=- attrs=9
+mp3_44s.mp3 PCM 0 6ch 16 SetCurrentMediaType -> 00000000
+mp3_44s.mp3 PCM 0 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_MP3 rate=44100 ch=2 bits=0 mask=- prefer=1 attrs=8
+mp3_44s.mp3 PCM 0 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 0 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 0 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=44100 ch=6 bits=16 mask=63 prefer=- attrs=9
+mp3_44s.mp3 PCM 0 6ch 16 transforms=2
+mp3_44s.mp3 PCM 0 6ch 16 current: MFAudioFormat_PCM rate=44100 ch=6 bits=16 mask=63 prefer=- attrs=9
+mp3_44s.mp3 PCM 0 1ch 16 SetCurrentMediaType -> 00000000
+mp3_44s.mp3 PCM 0 1ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_MP3 rate=44100 ch=2 bits=0 mask=- prefer=1 attrs=8
+mp3_44s.mp3 PCM 0 1ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_PCM rate=44100 ch=1 bits=16 mask=- prefer=1 attrs=9
+mp3_44s.mp3 PCM 0 1ch 16 transforms=1
+mp3_44s.mp3 PCM 0 1ch 16 current: MFAudioFormat_PCM rate=44100 ch=1 bits=16 mask=- prefer=1 attrs=9
+mp3_44s.mp3 PCM 22050 0ch 16 SetCurrentMediaType -> 00000000
+mp3_44s.mp3 PCM 22050 0ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_MP3 rate=44100 ch=2 bits=0 mask=- prefer=1 attrs=8
+mp3_44s.mp3 PCM 22050 0ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 22050 0ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 22050 0ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=2 bits=16 mask=- prefer=1 attrs=9
+mp3_44s.mp3 PCM 22050 0ch 16 transforms=2
+mp3_44s.mp3 PCM 22050 0ch 16 current: MFAudioFormat_PCM rate=22050 ch=2 bits=16 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 0 0ch 24 SetCurrentMediaType -> 00000000
+mp3_44s.mp3 PCM 0 0ch 24 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_MP3 rate=44100 ch=2 bits=0 mask=- prefer=1 attrs=8
+mp3_44s.mp3 PCM 0 0ch 24 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 0 0ch 24 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 0 0ch 24 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=44100 ch=2 bits=24 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 0 0ch 24 transforms=2
+mp3_44s.mp3 PCM 0 0ch 24 current: MFAudioFormat_PCM rate=44100 ch=2 bits=24 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 0 0ch 8 SetCurrentMediaType -> 00000000
+mp3_44s.mp3 PCM 0 0ch 8 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_MP3 rate=44100 ch=2 bits=0 mask=- prefer=1 attrs=8
+mp3_44s.mp3 PCM 0 0ch 8 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_PCM rate=44100 ch=2 bits=8 mask=- prefer=1 attrs=9
+mp3_44s.mp3 PCM 0 0ch 8 transforms=1
+mp3_44s.mp3 PCM 0 0ch 8 current: MFAudioFormat_PCM rate=44100 ch=2 bits=8 mask=- prefer=1 attrs=9
+mp3_44s.mp3 PCM 22050 2ch 8 SetCurrentMediaType -> 00000000
+mp3_44s.mp3 PCM 22050 2ch 8 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_MP3 rate=44100 ch=2 bits=0 mask=- prefer=1 attrs=8
+mp3_44s.mp3 PCM 22050 2ch 8 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 22050 2ch 8 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 22050 2ch 8 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=2 bits=8 mask=- prefer=1 attrs=9
+mp3_44s.mp3 PCM 22050 2ch 8 transforms=2
+mp3_44s.mp3 PCM 22050 2ch 8 current: MFAudioFormat_PCM rate=22050 ch=2 bits=8 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 22050 6ch 24 SetCurrentMediaType -> 00000000
+mp3_44s.mp3 PCM 22050 6ch 24 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_MP3 rate=44100 ch=2 bits=0 mask=- prefer=1 attrs=8
+mp3_44s.mp3 PCM 22050 6ch 24 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 22050 6ch 24 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 PCM 22050 6ch 24 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=6 bits=24 mask=63 prefer=- attrs=9
+mp3_44s.mp3 PCM 22050 6ch 24 transforms=2
+mp3_44s.mp3 PCM 22050 6ch 24 current: MFAudioFormat_PCM rate=22050 ch=6 bits=24 mask=63 prefer=- attrs=9
+mp3_44s.mp3 Float 22050 2ch SetCurrentMediaType -> 00000000
+mp3_44s.mp3 Float 22050 2ch transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_MP3 rate=44100 ch=2 bits=0 mask=- prefer=1 attrs=8
+mp3_44s.mp3 Float 22050 2ch transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 Float 22050 2ch transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 Float 22050 2ch transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_Float rate=22050 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 Float 22050 2ch transforms=2
+mp3_44s.mp3 Float 22050 2ch current: MFAudioFormat_Float rate=22050 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 Float 22050 6ch SetCurrentMediaType -> 00000000
+mp3_44s.mp3 Float 22050 6ch transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_MP3 rate=44100 ch=2 bits=0 mask=- prefer=1 attrs=8
+mp3_44s.mp3 Float 22050 6ch transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 Float 22050 6ch transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 Float 22050 6ch transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_Float rate=22050 ch=6 bits=32 mask=63 prefer=- attrs=9
+mp3_44s.mp3 Float 22050 6ch transforms=2
+mp3_44s.mp3 Float 22050 6ch current: MFAudioFormat_Float rate=22050 ch=6 bits=32 mask=63 prefer=- attrs=9
+mp3_44s.mp3 Float 0 6ch SetCurrentMediaType -> 00000000
+mp3_44s.mp3 Float 0 6ch transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_MP3 rate=44100 ch=2 bits=0 mask=- prefer=1 attrs=8
+mp3_44s.mp3 Float 0 6ch transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 Float 0 6ch transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=44100 ch=2 bits=32 mask=3 prefer=- attrs=9
+mp3_44s.mp3 Float 0 6ch transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_Float rate=44100 ch=6 bits=32 mask=63 prefer=- attrs=9
+mp3_44s.mp3 Float 0 6ch transforms=2
+mp3_44s.mp3 Float 0 6ch current: MFAudioFormat_Float rate=44100 ch=6 bits=32 mask=63 prefer=- attrs=9
+mp3_44s.mp3 Float 0 1ch SetCurrentMediaType -> 00000000
+mp3_44s.mp3 Float 0 1ch transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_MP3 rate=44100 ch=2 bits=0 mask=- prefer=1 attrs=8
+mp3_44s.mp3 Float 0 1ch transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=44100 ch=1 bits=32 mask=4 prefer=- attrs=9
+mp3_44s.mp3 Float 0 1ch transforms=1
+mp3_44s.mp3 Float 0 1ch current: MFAudioFormat_Float rate=44100 ch=1 bits=32 mask=4 prefer=- attrs=9
+aac_lc48.aac PCM SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=0 mask=- prefer=- attrs=9
+aac_lc48.aac PCM transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_PCM rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM transforms=1
+aac_lc48.aac PCM current: MFAudioFormat_PCM rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 22050 2ch 16 SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 22050 2ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=0 mask=- prefer=- attrs=9
+aac_lc48.aac PCM 22050 2ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 22050 2ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 22050 2ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=2 bits=16 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 22050 2ch 16 transforms=2
+aac_lc48.aac PCM 22050 2ch 16 current: MFAudioFormat_PCM rate=22050 ch=2 bits=16 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 48000 2ch 16 SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 48000 2ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=0 mask=- prefer=- attrs=9
+aac_lc48.aac PCM 48000 2ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_PCM rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 48000 2ch 16 transforms=1
+aac_lc48.aac PCM 48000 2ch 16 current: MFAudioFormat_PCM rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 44100 2ch 16 SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 44100 2ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=0 mask=- prefer=- attrs=9
+aac_lc48.aac PCM 44100 2ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 44100 2ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 44100 2ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 44100 2ch 16 transforms=2
+aac_lc48.aac PCM 44100 2ch 16 current: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 44100 6ch 16 SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 44100 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=0 mask=- prefer=- attrs=9
+aac_lc48.aac PCM 44100 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 44100 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 44100 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=44100 ch=6 bits=16 mask=63 prefer=- attrs=9
+aac_lc48.aac PCM 44100 6ch 16 transforms=2
+aac_lc48.aac PCM 44100 6ch 16 current: MFAudioFormat_PCM rate=44100 ch=6 bits=16 mask=63 prefer=1 attrs=10
+aac_lc48.aac PCM 48000 6ch 16 SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 48000 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=0 mask=- prefer=- attrs=9
+aac_lc48.aac PCM 48000 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 48000 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 48000 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+aac_lc48.aac PCM 48000 6ch 16 transforms=2
+aac_lc48.aac PCM 48000 6ch 16 current: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=1 attrs=10
+aac_lc48.aac PCM 22050 6ch 16 SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 22050 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=0 mask=- prefer=- attrs=9
+aac_lc48.aac PCM 22050 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 22050 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 22050 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=6 bits=16 mask=63 prefer=- attrs=9
+aac_lc48.aac PCM 22050 6ch 16 transforms=2
+aac_lc48.aac PCM 22050 6ch 16 current: MFAudioFormat_PCM rate=22050 ch=6 bits=16 mask=63 prefer=1 attrs=10
+aac_lc48.aac PCM 22050 1ch 16 SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 22050 1ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=0 mask=- prefer=- attrs=9
+aac_lc48.aac PCM 22050 1ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 22050 1ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 22050 1ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=1 bits=16 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 22050 1ch 16 transforms=2
+aac_lc48.aac PCM 22050 1ch 16 current: MFAudioFormat_PCM rate=22050 ch=1 bits=16 mask=4 prefer=1 attrs=10
+aac_lc48.aac PCM 32000 1ch 16 SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 32000 1ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=0 mask=- prefer=- attrs=9
+aac_lc48.aac PCM 32000 1ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 32000 1ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 32000 1ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=32000 ch=1 bits=16 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 32000 1ch 16 transforms=2
+aac_lc48.aac PCM 32000 1ch 16 current: MFAudioFormat_PCM rate=32000 ch=1 bits=16 mask=4 prefer=1 attrs=10
+aac_lc48.aac PCM 0 6ch 16 SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 0 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=0 mask=- prefer=- attrs=9
+aac_lc48.aac PCM 0 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 0 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 0 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+aac_lc48.aac PCM 0 6ch 16 transforms=2
+aac_lc48.aac PCM 0 6ch 16 current: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=1 attrs=10
+aac_lc48.aac PCM 0 1ch 16 SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 0 1ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=0 mask=- prefer=- attrs=9
+aac_lc48.aac PCM 0 1ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 0 1ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 0 1ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=48000 ch=1 bits=16 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 0 1ch 16 transforms=2
+aac_lc48.aac PCM 0 1ch 16 current: MFAudioFormat_PCM rate=48000 ch=1 bits=16 mask=4 prefer=1 attrs=10
+aac_lc48.aac PCM 22050 0ch 16 SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 22050 0ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=0 mask=- prefer=- attrs=9
+aac_lc48.aac PCM 22050 0ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 22050 0ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 22050 0ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=2 bits=16 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 22050 0ch 16 transforms=2
+aac_lc48.aac PCM 22050 0ch 16 current: MFAudioFormat_PCM rate=22050 ch=2 bits=16 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 0 0ch 24 SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 0 0ch 24 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=0 mask=- prefer=- attrs=9
+aac_lc48.aac PCM 0 0ch 24 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 0 0ch 24 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 0 0ch 24 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=48000 ch=2 bits=24 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 0 0ch 24 transforms=2
+aac_lc48.aac PCM 0 0ch 24 current: MFAudioFormat_PCM rate=48000 ch=2 bits=24 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 0 0ch 8 SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 0 0ch 8 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=0 mask=- prefer=- attrs=9
+aac_lc48.aac PCM 0 0ch 8 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 0 0ch 8 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 0 0ch 8 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=48000 ch=2 bits=8 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 0 0ch 8 transforms=2
+aac_lc48.aac PCM 0 0ch 8 current: MFAudioFormat_PCM rate=48000 ch=2 bits=8 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 22050 2ch 8 SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 22050 2ch 8 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=0 mask=- prefer=- attrs=9
+aac_lc48.aac PCM 22050 2ch 8 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 22050 2ch 8 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 22050 2ch 8 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=2 bits=8 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 22050 2ch 8 transforms=2
+aac_lc48.aac PCM 22050 2ch 8 current: MFAudioFormat_PCM rate=22050 ch=2 bits=8 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 22050 6ch 24 SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 22050 6ch 24 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=0 mask=- prefer=- attrs=9
+aac_lc48.aac PCM 22050 6ch 24 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 22050 6ch 24 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac PCM 22050 6ch 24 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=6 bits=24 mask=63 prefer=- attrs=9
+aac_lc48.aac PCM 22050 6ch 24 transforms=2
+aac_lc48.aac PCM 22050 6ch 24 current: MFAudioFormat_PCM rate=22050 ch=6 bits=24 mask=63 prefer=1 attrs=10
+aac_lc48.aac Float 22050 2ch SetCurrentMediaType -> 00000000
+aac_lc48.aac Float 22050 2ch transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=0 mask=- prefer=- attrs=9
+aac_lc48.aac Float 22050 2ch transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac Float 22050 2ch transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac Float 22050 2ch transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_Float rate=22050 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac Float 22050 2ch transforms=2
+aac_lc48.aac Float 22050 2ch current: MFAudioFormat_Float rate=22050 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac Float 22050 6ch SetCurrentMediaType -> 00000000
+aac_lc48.aac Float 22050 6ch transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=0 mask=- prefer=- attrs=9
+aac_lc48.aac Float 22050 6ch transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac Float 22050 6ch transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac Float 22050 6ch transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_Float rate=22050 ch=6 bits=32 mask=63 prefer=- attrs=9
+aac_lc48.aac Float 22050 6ch transforms=2
+aac_lc48.aac Float 22050 6ch current: MFAudioFormat_Float rate=22050 ch=6 bits=32 mask=63 prefer=1 attrs=10
+aac_lc48.aac Float 0 6ch SetCurrentMediaType -> 00000000
+aac_lc48.aac Float 0 6ch transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=0 mask=- prefer=- attrs=9
+aac_lc48.aac Float 0 6ch transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac Float 0 6ch transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac Float 0 6ch transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_Float rate=48000 ch=6 bits=32 mask=63 prefer=- attrs=9
+aac_lc48.aac Float 0 6ch transforms=2
+aac_lc48.aac Float 0 6ch current: MFAudioFormat_Float rate=48000 ch=6 bits=32 mask=63 prefer=1 attrs=10
+aac_lc48.aac Float 0 1ch SetCurrentMediaType -> 00000000
+aac_lc48.aac Float 0 1ch transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=0 mask=- prefer=- attrs=9
+aac_lc48.aac Float 0 1ch transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac Float 0 1ch transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+aac_lc48.aac Float 0 1ch transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_Float rate=48000 ch=1 bits=32 mask=4 prefer=- attrs=9
+aac_lc48.aac Float 0 1ch transforms=2
+aac_lc48.aac Float 0 1ch current: MFAudioFormat_Float rate=48000 ch=1 bits=32 mask=4 prefer=1 attrs=10
+a.m4a PCM SetCurrentMediaType -> 00000000
+a.m4a PCM transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=18
+a.m4a PCM transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_PCM rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=9
+a.m4a PCM transforms=1
+a.m4a PCM current: MFAudioFormat_PCM rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=9
+a.m4a PCM 22050 2ch 16 SetCurrentMediaType -> 00000000
+a.m4a PCM 22050 2ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=18
+a.m4a PCM 22050 2ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 22050 2ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 22050 2ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=2 bits=16 mask=- prefer=1 attrs=9
+a.m4a PCM 22050 2ch 16 transforms=2
+a.m4a PCM 22050 2ch 16 current: MFAudioFormat_PCM rate=22050 ch=2 bits=16 mask=- prefer=1 attrs=9
+a.m4a PCM 48000 2ch 16 SetCurrentMediaType -> 00000000
+a.m4a PCM 48000 2ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=18
+a.m4a PCM 48000 2ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_PCM rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=9
+a.m4a PCM 48000 2ch 16 transforms=1
+a.m4a PCM 48000 2ch 16 current: MFAudioFormat_PCM rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=9
+a.m4a PCM 44100 2ch 16 SetCurrentMediaType -> 00000000
+a.m4a PCM 44100 2ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=18
+a.m4a PCM 44100 2ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 44100 2ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 44100 2ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+a.m4a PCM 44100 2ch 16 transforms=2
+a.m4a PCM 44100 2ch 16 current: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+a.m4a PCM 44100 6ch 16 SetCurrentMediaType -> 00000000
+a.m4a PCM 44100 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=18
+a.m4a PCM 44100 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 44100 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 44100 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=44100 ch=6 bits=16 mask=63 prefer=- attrs=9
+a.m4a PCM 44100 6ch 16 transforms=2
+a.m4a PCM 44100 6ch 16 current: MFAudioFormat_PCM rate=44100 ch=6 bits=16 mask=63 prefer=1 attrs=10
+a.m4a PCM 48000 6ch 16 SetCurrentMediaType -> 00000000
+a.m4a PCM 48000 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=18
+a.m4a PCM 48000 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 48000 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 48000 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+a.m4a PCM 48000 6ch 16 transforms=2
+a.m4a PCM 48000 6ch 16 current: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=1 attrs=10
+a.m4a PCM 22050 6ch 16 SetCurrentMediaType -> 00000000
+a.m4a PCM 22050 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=18
+a.m4a PCM 22050 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 22050 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 22050 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=6 bits=16 mask=63 prefer=- attrs=9
+a.m4a PCM 22050 6ch 16 transforms=2
+a.m4a PCM 22050 6ch 16 current: MFAudioFormat_PCM rate=22050 ch=6 bits=16 mask=63 prefer=1 attrs=10
+a.m4a PCM 22050 1ch 16 SetCurrentMediaType -> 00000000
+a.m4a PCM 22050 1ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=18
+a.m4a PCM 22050 1ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 22050 1ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 22050 1ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=1 bits=16 mask=- prefer=1 attrs=9
+a.m4a PCM 22050 1ch 16 transforms=2
+a.m4a PCM 22050 1ch 16 current: MFAudioFormat_PCM rate=22050 ch=1 bits=16 mask=4 prefer=1 attrs=10
+a.m4a PCM 32000 1ch 16 SetCurrentMediaType -> 00000000
+a.m4a PCM 32000 1ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=18
+a.m4a PCM 32000 1ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 32000 1ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 32000 1ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=32000 ch=1 bits=16 mask=- prefer=1 attrs=9
+a.m4a PCM 32000 1ch 16 transforms=2
+a.m4a PCM 32000 1ch 16 current: MFAudioFormat_PCM rate=32000 ch=1 bits=16 mask=4 prefer=1 attrs=10
+a.m4a PCM 0 6ch 16 SetCurrentMediaType -> 00000000
+a.m4a PCM 0 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=18
+a.m4a PCM 0 6ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 0 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 0 6ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+a.m4a PCM 0 6ch 16 transforms=2
+a.m4a PCM 0 6ch 16 current: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=1 attrs=10
+a.m4a PCM 0 1ch 16 SetCurrentMediaType -> 00000000
+a.m4a PCM 0 1ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=18
+a.m4a PCM 0 1ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 0 1ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 0 1ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=48000 ch=1 bits=16 mask=- prefer=1 attrs=9
+a.m4a PCM 0 1ch 16 transforms=2
+a.m4a PCM 0 1ch 16 current: MFAudioFormat_PCM rate=48000 ch=1 bits=16 mask=4 prefer=1 attrs=10
+a.m4a PCM 22050 0ch 16 SetCurrentMediaType -> 00000000
+a.m4a PCM 22050 0ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=18
+a.m4a PCM 22050 0ch 16 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 22050 0ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 22050 0ch 16 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=2 bits=16 mask=- prefer=1 attrs=9
+a.m4a PCM 22050 0ch 16 transforms=2
+a.m4a PCM 22050 0ch 16 current: MFAudioFormat_PCM rate=22050 ch=2 bits=16 mask=- prefer=1 attrs=9
+a.m4a PCM 0 0ch 24 SetCurrentMediaType -> 00000000
+a.m4a PCM 0 0ch 24 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=18
+a.m4a PCM 0 0ch 24 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 0 0ch 24 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 0 0ch 24 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=48000 ch=2 bits=24 mask=- prefer=1 attrs=9
+a.m4a PCM 0 0ch 24 transforms=2
+a.m4a PCM 0 0ch 24 current: MFAudioFormat_PCM rate=48000 ch=2 bits=24 mask=- prefer=1 attrs=9
+a.m4a PCM 0 0ch 8 SetCurrentMediaType -> 00000000
+a.m4a PCM 0 0ch 8 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=18
+a.m4a PCM 0 0ch 8 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 0 0ch 8 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 0 0ch 8 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=48000 ch=2 bits=8 mask=- prefer=1 attrs=9
+a.m4a PCM 0 0ch 8 transforms=2
+a.m4a PCM 0 0ch 8 current: MFAudioFormat_PCM rate=48000 ch=2 bits=8 mask=- prefer=1 attrs=9
+a.m4a PCM 22050 2ch 8 SetCurrentMediaType -> 00000000
+a.m4a PCM 22050 2ch 8 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=18
+a.m4a PCM 22050 2ch 8 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 22050 2ch 8 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 22050 2ch 8 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=2 bits=8 mask=- prefer=1 attrs=9
+a.m4a PCM 22050 2ch 8 transforms=2
+a.m4a PCM 22050 2ch 8 current: MFAudioFormat_PCM rate=22050 ch=2 bits=8 mask=- prefer=1 attrs=9
+a.m4a PCM 22050 6ch 24 SetCurrentMediaType -> 00000000
+a.m4a PCM 22050 6ch 24 transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=18
+a.m4a PCM 22050 6ch 24 transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 22050 6ch 24 transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a PCM 22050 6ch 24 transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=6 bits=24 mask=63 prefer=- attrs=9
+a.m4a PCM 22050 6ch 24 transforms=2
+a.m4a PCM 22050 6ch 24 current: MFAudioFormat_PCM rate=22050 ch=6 bits=24 mask=63 prefer=1 attrs=10
+a.m4a Float 22050 2ch SetCurrentMediaType -> 00000000
+a.m4a Float 22050 2ch transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=18
+a.m4a Float 22050 2ch transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a Float 22050 2ch transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a Float 22050 2ch transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_Float rate=22050 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a Float 22050 2ch transforms=2
+a.m4a Float 22050 2ch current: MFAudioFormat_Float rate=22050 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a Float 22050 6ch SetCurrentMediaType -> 00000000
+a.m4a Float 22050 6ch transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=18
+a.m4a Float 22050 6ch transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a Float 22050 6ch transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a Float 22050 6ch transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_Float rate=22050 ch=6 bits=32 mask=63 prefer=- attrs=9
+a.m4a Float 22050 6ch transforms=2
+a.m4a Float 22050 6ch current: MFAudioFormat_Float rate=22050 ch=6 bits=32 mask=63 prefer=1 attrs=10
+a.m4a Float 0 6ch SetCurrentMediaType -> 00000000
+a.m4a Float 0 6ch transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=18
+a.m4a Float 0 6ch transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a Float 0 6ch transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a Float 0 6ch transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_Float rate=48000 ch=6 bits=32 mask=63 prefer=- attrs=9
+a.m4a Float 0 6ch transforms=2
+a.m4a Float 0 6ch current: MFAudioFormat_Float rate=48000 ch=6 bits=32 mask=63 prefer=1 attrs=10
+a.m4a Float 0 1ch SetCurrentMediaType -> 00000000
+a.m4a Float 0 1ch transform 0 MFT_CATEGORY_AUDIO_DECODER in: MFAudioFormat_AAC rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=18
+a.m4a Float 0 1ch transform 0 MFT_CATEGORY_AUDIO_DECODER out: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a Float 0 1ch transform 1 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_Float rate=48000 ch=2 bits=32 mask=- prefer=1 attrs=9
+a.m4a Float 0 1ch transform 1 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_Float rate=48000 ch=1 bits=32 mask=4 prefer=- attrs=9
+a.m4a Float 0 1ch transforms=2
+a.m4a Float 0 1ch current: MFAudioFormat_Float rate=48000 ch=1 bits=32 mask=4 prefer=1 attrs=10
+ext51.wav PCM SetCurrentMediaType -> 00000000
+ext51.wav PCM transforms=0
+ext51.wav PCM current: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 22050 2ch 16 SetCurrentMediaType -> 00000000
+ext51.wav PCM 22050 2ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 22050 2ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=2 bits=16 mask=- prefer=1 attrs=9
+ext51.wav PCM 22050 2ch 16 transforms=1
+ext51.wav PCM 22050 2ch 16 current: MFAudioFormat_PCM rate=22050 ch=2 bits=16 mask=3 prefer=- attrs=9
+ext51.wav PCM 48000 2ch 16 SetCurrentMediaType -> 00000000
+ext51.wav PCM 48000 2ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 48000 2ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=9
+ext51.wav PCM 48000 2ch 16 transforms=1
+ext51.wav PCM 48000 2ch 16 current: MFAudioFormat_PCM rate=48000 ch=2 bits=16 mask=3 prefer=- attrs=9
+ext51.wav PCM 44100 2ch 16 SetCurrentMediaType -> 00000000
+ext51.wav PCM 44100 2ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 44100 2ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+ext51.wav PCM 44100 2ch 16 transforms=1
+ext51.wav PCM 44100 2ch 16 current: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=3 prefer=- attrs=9
+ext51.wav PCM 44100 6ch 16 SetCurrentMediaType -> 00000000
+ext51.wav PCM 44100 6ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 44100 6ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=44100 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 44100 6ch 16 transforms=1
+ext51.wav PCM 44100 6ch 16 current: MFAudioFormat_PCM rate=44100 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 48000 6ch 16 SetCurrentMediaType -> 00000000
+ext51.wav PCM 48000 6ch 16 transforms=0
+ext51.wav PCM 48000 6ch 16 current: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 22050 6ch 16 SetCurrentMediaType -> 00000000
+ext51.wav PCM 22050 6ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 22050 6ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 22050 6ch 16 transforms=1
+ext51.wav PCM 22050 6ch 16 current: MFAudioFormat_PCM rate=22050 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 22050 1ch 16 SetCurrentMediaType -> 00000000
+ext51.wav PCM 22050 1ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 22050 1ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=1 bits=16 mask=- prefer=1 attrs=9
+ext51.wav PCM 22050 1ch 16 transforms=1
+ext51.wav PCM 22050 1ch 16 current: MFAudioFormat_PCM rate=22050 ch=1 bits=16 mask=4 prefer=- attrs=9
+ext51.wav PCM 32000 1ch 16 SetCurrentMediaType -> 00000000
+ext51.wav PCM 32000 1ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 32000 1ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=32000 ch=1 bits=16 mask=- prefer=1 attrs=9
+ext51.wav PCM 32000 1ch 16 transforms=1
+ext51.wav PCM 32000 1ch 16 current: MFAudioFormat_PCM rate=32000 ch=1 bits=16 mask=4 prefer=- attrs=9
+ext51.wav PCM 0 6ch 16 SetCurrentMediaType -> 00000000
+ext51.wav PCM 0 6ch 16 transforms=0
+ext51.wav PCM 0 6ch 16 current: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 0 1ch 16 SetCurrentMediaType -> 00000000
+ext51.wav PCM 0 1ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 0 1ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=48000 ch=1 bits=16 mask=- prefer=1 attrs=9
+ext51.wav PCM 0 1ch 16 transforms=1
+ext51.wav PCM 0 1ch 16 current: MFAudioFormat_PCM rate=48000 ch=1 bits=16 mask=4 prefer=- attrs=9
+ext51.wav PCM 22050 0ch 16 SetCurrentMediaType -> 00000000
+ext51.wav PCM 22050 0ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 22050 0ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 22050 0ch 16 transforms=1
+ext51.wav PCM 22050 0ch 16 current: MFAudioFormat_PCM rate=22050 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 0 0ch 24 SetCurrentMediaType -> 00000000
+ext51.wav PCM 0 0ch 24 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 0 0ch 24 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=48000 ch=6 bits=24 mask=63 prefer=- attrs=9
+ext51.wav PCM 0 0ch 24 transforms=1
+ext51.wav PCM 0 0ch 24 current: MFAudioFormat_PCM rate=48000 ch=6 bits=24 mask=63 prefer=- attrs=9
+ext51.wav PCM 0 0ch 8 SetCurrentMediaType -> 00000000
+ext51.wav PCM 0 0ch 8 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 0 0ch 8 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=48000 ch=6 bits=8 mask=63 prefer=- attrs=9
+ext51.wav PCM 0 0ch 8 transforms=1
+ext51.wav PCM 0 0ch 8 current: MFAudioFormat_PCM rate=48000 ch=6 bits=8 mask=63 prefer=- attrs=9
+ext51.wav PCM 22050 2ch 8 SetCurrentMediaType -> 00000000
+ext51.wav PCM 22050 2ch 8 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 22050 2ch 8 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=2 bits=8 mask=- prefer=1 attrs=9
+ext51.wav PCM 22050 2ch 8 transforms=1
+ext51.wav PCM 22050 2ch 8 current: MFAudioFormat_PCM rate=22050 ch=2 bits=8 mask=3 prefer=- attrs=9
+ext51.wav PCM 22050 6ch 24 SetCurrentMediaType -> 00000000
+ext51.wav PCM 22050 6ch 24 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav PCM 22050 6ch 24 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=6 bits=24 mask=63 prefer=- attrs=9
+ext51.wav PCM 22050 6ch 24 transforms=1
+ext51.wav PCM 22050 6ch 24 current: MFAudioFormat_PCM rate=22050 ch=6 bits=24 mask=63 prefer=- attrs=9
+ext51.wav Float 22050 2ch SetCurrentMediaType -> 00000000
+ext51.wav Float 22050 2ch transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav Float 22050 2ch transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_Float rate=22050 ch=2 bits=32 mask=3 prefer=- attrs=9
+ext51.wav Float 22050 2ch transforms=1
+ext51.wav Float 22050 2ch current: MFAudioFormat_Float rate=22050 ch=2 bits=32 mask=3 prefer=- attrs=9
+ext51.wav Float 22050 6ch SetCurrentMediaType -> 00000000
+ext51.wav Float 22050 6ch transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav Float 22050 6ch transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_Float rate=22050 ch=6 bits=32 mask=63 prefer=- attrs=9
+ext51.wav Float 22050 6ch transforms=1
+ext51.wav Float 22050 6ch current: MFAudioFormat_Float rate=22050 ch=6 bits=32 mask=63 prefer=- attrs=9
+ext51.wav Float 0 6ch SetCurrentMediaType -> 00000000
+ext51.wav Float 0 6ch transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav Float 0 6ch transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_Float rate=48000 ch=6 bits=32 mask=63 prefer=- attrs=9
+ext51.wav Float 0 6ch transforms=1
+ext51.wav Float 0 6ch current: MFAudioFormat_Float rate=48000 ch=6 bits=32 mask=63 prefer=- attrs=9
+ext51.wav Float 0 1ch SetCurrentMediaType -> 00000000
+ext51.wav Float 0 1ch transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+ext51.wav Float 0 1ch transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_Float rate=48000 ch=1 bits=32 mask=4 prefer=- attrs=9
+ext51.wav Float 0 1ch transforms=1
+ext51.wav Float 0 1ch current: MFAudioFormat_Float rate=48000 ch=1 bits=32 mask=4 prefer=- attrs=9
+pcm16.wav PCM SetCurrentMediaType -> 00000000
+pcm16.wav PCM transforms=0
+pcm16.wav PCM current: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 22050 2ch 16 SetCurrentMediaType -> 00000000
+pcm16.wav PCM 22050 2ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 22050 2ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 22050 2ch 16 transforms=1
+pcm16.wav PCM 22050 2ch 16 current: MFAudioFormat_PCM rate=22050 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 48000 2ch 16 SetCurrentMediaType -> 00000000
+pcm16.wav PCM 48000 2ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 48000 2ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 48000 2ch 16 transforms=1
+pcm16.wav PCM 48000 2ch 16 current: MFAudioFormat_PCM rate=48000 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 44100 2ch 16 SetCurrentMediaType -> 00000000
+pcm16.wav PCM 44100 2ch 16 transforms=0
+pcm16.wav PCM 44100 2ch 16 current: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 44100 6ch 16 SetCurrentMediaType -> 00000000
+pcm16.wav PCM 44100 6ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 44100 6ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=44100 ch=6 bits=16 mask=63 prefer=- attrs=9
+pcm16.wav PCM 44100 6ch 16 transforms=1
+pcm16.wav PCM 44100 6ch 16 current: MFAudioFormat_PCM rate=44100 ch=6 bits=16 mask=63 prefer=1 attrs=10
+pcm16.wav PCM 48000 6ch 16 SetCurrentMediaType -> 00000000
+pcm16.wav PCM 48000 6ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 48000 6ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=- attrs=9
+pcm16.wav PCM 48000 6ch 16 transforms=1
+pcm16.wav PCM 48000 6ch 16 current: MFAudioFormat_PCM rate=48000 ch=6 bits=16 mask=63 prefer=1 attrs=10
+pcm16.wav PCM 22050 6ch 16 SetCurrentMediaType -> 00000000
+pcm16.wav PCM 22050 6ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 22050 6ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=6 bits=16 mask=63 prefer=- attrs=9
+pcm16.wav PCM 22050 6ch 16 transforms=1
+pcm16.wav PCM 22050 6ch 16 current: MFAudioFormat_PCM rate=22050 ch=6 bits=16 mask=63 prefer=1 attrs=10
+pcm16.wav PCM 22050 1ch 16 SetCurrentMediaType -> 00000000
+pcm16.wav PCM 22050 1ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 22050 1ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=1 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 22050 1ch 16 transforms=1
+pcm16.wav PCM 22050 1ch 16 current: MFAudioFormat_PCM rate=22050 ch=1 bits=16 mask=4 prefer=1 attrs=10
+pcm16.wav PCM 32000 1ch 16 SetCurrentMediaType -> 00000000
+pcm16.wav PCM 32000 1ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 32000 1ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=32000 ch=1 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 32000 1ch 16 transforms=1
+pcm16.wav PCM 32000 1ch 16 current: MFAudioFormat_PCM rate=32000 ch=1 bits=16 mask=4 prefer=1 attrs=10
+pcm16.wav PCM 0 6ch 16 SetCurrentMediaType -> 00000000
+pcm16.wav PCM 0 6ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 0 6ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=44100 ch=6 bits=16 mask=63 prefer=- attrs=9
+pcm16.wav PCM 0 6ch 16 transforms=1
+pcm16.wav PCM 0 6ch 16 current: MFAudioFormat_PCM rate=44100 ch=6 bits=16 mask=63 prefer=1 attrs=10
+pcm16.wav PCM 0 1ch 16 SetCurrentMediaType -> 00000000
+pcm16.wav PCM 0 1ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 0 1ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=44100 ch=1 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 0 1ch 16 transforms=1
+pcm16.wav PCM 0 1ch 16 current: MFAudioFormat_PCM rate=44100 ch=1 bits=16 mask=4 prefer=1 attrs=10
+pcm16.wav PCM 22050 0ch 16 SetCurrentMediaType -> 00000000
+pcm16.wav PCM 22050 0ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 22050 0ch 16 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 22050 0ch 16 transforms=1
+pcm16.wav PCM 22050 0ch 16 current: MFAudioFormat_PCM rate=22050 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 0 0ch 24 SetCurrentMediaType -> 00000000
+pcm16.wav PCM 0 0ch 24 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 0 0ch 24 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=44100 ch=2 bits=24 mask=- prefer=1 attrs=9
+pcm16.wav PCM 0 0ch 24 transforms=1
+pcm16.wav PCM 0 0ch 24 current: MFAudioFormat_PCM rate=44100 ch=2 bits=24 mask=- prefer=1 attrs=9
+pcm16.wav PCM 0 0ch 8 SetCurrentMediaType -> 00000000
+pcm16.wav PCM 0 0ch 8 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 0 0ch 8 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=44100 ch=2 bits=8 mask=- prefer=1 attrs=9
+pcm16.wav PCM 0 0ch 8 transforms=1
+pcm16.wav PCM 0 0ch 8 current: MFAudioFormat_PCM rate=44100 ch=2 bits=8 mask=- prefer=1 attrs=9
+pcm16.wav PCM 22050 2ch 8 SetCurrentMediaType -> 00000000
+pcm16.wav PCM 22050 2ch 8 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 22050 2ch 8 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=2 bits=8 mask=- prefer=1 attrs=9
+pcm16.wav PCM 22050 2ch 8 transforms=1
+pcm16.wav PCM 22050 2ch 8 current: MFAudioFormat_PCM rate=22050 ch=2 bits=8 mask=- prefer=1 attrs=9
+pcm16.wav PCM 22050 6ch 24 SetCurrentMediaType -> 00000000
+pcm16.wav PCM 22050 6ch 24 transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav PCM 22050 6ch 24 transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_PCM rate=22050 ch=6 bits=24 mask=63 prefer=- attrs=9
+pcm16.wav PCM 22050 6ch 24 transforms=1
+pcm16.wav PCM 22050 6ch 24 current: MFAudioFormat_PCM rate=22050 ch=6 bits=24 mask=63 prefer=1 attrs=10
+pcm16.wav Float 22050 2ch SetCurrentMediaType -> 00000000
+pcm16.wav Float 22050 2ch transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav Float 22050 2ch transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_Float rate=22050 ch=2 bits=32 mask=- prefer=1 attrs=9
+pcm16.wav Float 22050 2ch transforms=1
+pcm16.wav Float 22050 2ch current: MFAudioFormat_Float rate=22050 ch=2 bits=32 mask=- prefer=1 attrs=9
+pcm16.wav Float 22050 6ch SetCurrentMediaType -> 00000000
+pcm16.wav Float 22050 6ch transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav Float 22050 6ch transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_Float rate=22050 ch=6 bits=32 mask=63 prefer=- attrs=9
+pcm16.wav Float 22050 6ch transforms=1
+pcm16.wav Float 22050 6ch current: MFAudioFormat_Float rate=22050 ch=6 bits=32 mask=63 prefer=1 attrs=10
+pcm16.wav Float 0 6ch SetCurrentMediaType -> 00000000
+pcm16.wav Float 0 6ch transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav Float 0 6ch transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_Float rate=44100 ch=6 bits=32 mask=63 prefer=- attrs=9
+pcm16.wav Float 0 6ch transforms=1
+pcm16.wav Float 0 6ch current: MFAudioFormat_Float rate=44100 ch=6 bits=32 mask=63 prefer=1 attrs=10
+pcm16.wav Float 0 1ch SetCurrentMediaType -> 00000000
+pcm16.wav Float 0 1ch transform 0 MFT_CATEGORY_AUDIO_EFFECT in: MFAudioFormat_PCM rate=44100 ch=2 bits=16 mask=- prefer=1 attrs=9
+pcm16.wav Float 0 1ch transform 0 MFT_CATEGORY_AUDIO_EFFECT out: MFAudioFormat_Float rate=44100 ch=1 bits=32 mask=4 prefer=- attrs=9
+pcm16.wav Float 0 1ch transforms=1
+pcm16.wav Float 0 1ch current: MFAudioFormat_Float rate=44100 ch=1 bits=32 mask=4 prefer=1 attrs=10
+== Fix2 decoder streaming
+H264 SetInputType(native) -> 00000000
+H264 SetOutputType(NV12 0) -> 00000000
+H264 GetOutputStreamInfo -> 00000000 flags=0x7 cbSize=50688 align=0
+H264 BEGIN_STREAMING -> 00000000
+H264 START_OF_STREAM -> 00000000
+H264 ProcessInput 0 -> 00000000
+H264 ProcessInput 1 -> 00000000
+H264 ProcessInput 2 -> 00000000
+H264 ProcessInput 3 -> 00000000
+H264 ProcessInput 4 -> 00000000
+H264 ProcessInput 5 -> 00000000
+H264 ProcessInput 6 -> 00000000
+H264 ProcessInput 7 -> 00000000
+H264 ProcessInput 8 -> 00000000
+H264 ProcessInput 9 -> 00000000
+H264 ProcessInput 10 -> 00000000
+H264 ProcessInput 11 -> 00000000
+H264 ProcessInput 12 -> 00000000
+H264 ProcessInput 13 -> 00000000
+H264 ProcessInput 14 -> 00000000
+H264 ProcessInput 15 -> 00000000
+H264 ProcessInput 16 -> 00000000
+H264 ProcessInput 17 -> 00000000
+H264 ProcessInput 18 -> 00000000
+H264 ProcessInput 19 -> 00000000
+H264 ProcessInput 20 -> 00000000
+H264 ProcessInput 21 -> 00000000
+H264 ProcessInput 22 -> 00000000
+H264 ProcessInput 23 -> 00000000
+H264 read 24 -> 00000000 flags=0x2
+H264 outputs=0 faults=0
+H264 current after output count -> 00000000 14
+H264 current after output MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+H264 current after output MF_MT_AVG_BITRATE -> 00000000 u32=226270
+H264 current after output MF_MT_COMPRESSED -> 00000000 u32=0
+H264 current after output MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+H264 current after output MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+H264 current after output MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+H264 current after output MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+H264 current after output MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+H264 current after output MF_MT_FRAME_RATE -> 00000000 u64=30,1
+H264 current after output MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+H264 current after output MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+H264 current after output MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+H264 current after output MF_MT_INTERLACE_MODE -> 00000000 u32=7
+H264 current after output MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+HEVC SetInputType(native) -> 00000000
+HEVC SetOutputType(NV12 0) -> 00000000
+HEVC GetOutputStreamInfo -> 00000000 flags=0x7 cbSize=38016 align=0
+HEVC BEGIN_STREAMING -> 00000000
+HEVC START_OF_STREAM -> 00000000
+HEVC ProcessInput 0 -> 00000000
+HEVC ProcessInput 1 -> 00000000
+HEVC ProcessInput 2 -> 00000000
+HEVC ProcessInput 3 -> 00000000
+HEVC ProcessInput 4 -> 00000000
+HEVC ProcessInput 5 -> 00000000
+HEVC ProcessInput 6 -> 00000000
+HEVC ProcessInput 7 -> 00000000
+HEVC ProcessInput 8 -> 00000000
+HEVC ProcessInput 9 -> 00000000
+HEVC ProcessInput 10 -> 00000000
+HEVC ProcessInput 11 -> 00000000
+HEVC ProcessOutput 11.0 -> c00d6d61 status=0x100
+HEVC current at stream change: MFVideoFormat_NV12 176x144 stride=176 sample=38016 attrs=13
+HEVC SetOutputType(NV12 0) -> 00000000
+HEVC current after stream change count -> 00000000 16
+HEVC current after stream change MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+HEVC current after stream change MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+HEVC current after stream change MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+HEVC current after stream change MF_MT_GEOMETRIC_APERTURE -> 00000000 blob len=16
+HEVC current after stream change MF_MT_PAN_SCAN_APERTURE -> 00000000 blob len=16
+HEVC current after stream change MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+HEVC current after stream change MF_MT_VIDEO_NOMINAL_RANGE -> 00000000 u32=2
+HEVC current after stream change MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+HEVC current after stream change MF_MT_FRAME_RATE -> 00000000 u64=30,1
+HEVC current after stream change MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+HEVC current after stream change MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+HEVC current after stream change MF_MT_MINIMUM_DISPLAY_APERTURE -> 00000000 blob len=16
+HEVC current after stream change MF_MT_ORIGINAL_4CC -> 00000000 u32=fourcc:HEVC
+HEVC current after stream change MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+HEVC current after stream change MF_MT_INTERLACE_MODE -> 00000000 u32=2
+HEVC current after stream change MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+HEVC ProcessOutput 11.1 -> 00000000 status=0x0
+HEVC outputs=1 faults=0
+HEVC current after output count -> 00000000 16
+HEVC current after output MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+HEVC current after output MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+HEVC current after output MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+HEVC current after output MF_MT_GEOMETRIC_APERTURE -> 00000000 blob len=16
+HEVC current after output MF_MT_PAN_SCAN_APERTURE -> 00000000 blob len=16
+HEVC current after output MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+HEVC current after output MF_MT_VIDEO_NOMINAL_RANGE -> 00000000 u32=2
+HEVC current after output MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+HEVC current after output MF_MT_FRAME_RATE -> 00000000 u64=30,1
+HEVC current after output MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+HEVC current after output MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+HEVC current after output MF_MT_MINIMUM_DISPLAY_APERTURE -> 00000000 blob len=16
+HEVC current after output MF_MT_ORIGINAL_4CC -> 00000000 u32=fourcc:HEVC
+HEVC current after output MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+HEVC current after output MF_MT_INTERLACE_MODE -> 00000000 u32=2
+HEVC current after output MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+== End

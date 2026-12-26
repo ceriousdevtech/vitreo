@@ -5,6 +5,7 @@
 #include "windowing/contracts/display_types.hpp"
 #include "windowing/model/window_types.hpp"
 
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -26,24 +27,6 @@ struct TreeNotify {
     u64 lparam;
     Kind kind{Kind::Selection};
 };
-
-[[nodiscard]] inline bool decode_tab_notify_lparam(
-    u64 lparam, HWND* ctrl_out,
-    bool* selection_changing_out) noexcept {
-    constexpr u64 marker_base = 0x5654525400000000ULL;
-    constexpr u64 marker_mask = 0xFFFFFFFE00000000ULL;
-    constexpr u64 changing_bit = 0x0000000100000000ULL;
-    if ((lparam & marker_mask) != marker_base) {
-        return false;
-    }
-    if (ctrl_out) {
-        *ctrl_out = static_cast<HWND>(lparam & 0xFFFFFFFFULL);
-    }
-    if (selection_changing_out) {
-        *selection_changing_out = (lparam & changing_bit) != 0;
-    }
-    return true;
-}
 
 /// Platform host operations used by Win32 control/window text and enabled-state
 /// APIs. Windows-visible state and validation remain owned by user32.
@@ -102,27 +85,11 @@ public:
     [[nodiscard]] virtual MonitorInfo get_primary_monitor_info() const = 0;
     virtual bool activate_window(HWND hwnd) = 0;
 
-    /// TrackMouseEvent: arm one-shot mouse-leave / mouse-hover notification
-    /// for `hwnd`. The host posts WM_MOUSELEAVE once the pointer is over a
-    /// different window (or none), and WM_MOUSEHOVER once it has rested
-    /// inside `hwnd` for `hover_ms`. Windows cancels a request when it fires,
-    /// so each is genuinely one-shot.
-    /// @param leave  arm TME_LEAVE
-    /// @param hover  arm TME_HOVER
-    /// @param hover_ms dwell before WM_MOUSEHOVER; 0 selects the system default
     /// SetCapture/ReleaseCapture: while a window holds capture, Win32 sends it
     /// every mouse message regardless of where the pointer is. Pass NULL_HWND
     /// to release. The HwndManager remains the authority the guest reads back
     /// through GetCapture; this is the routing mirror the event pump needs.
     virtual void set_mouse_capture(HWND hwnd) = 0;
-
-    virtual void track_mouse_event(HWND hwnd, bool leave, bool hover,
-                                   u32 hover_ms) = 0;
-    /// TrackMouseEvent(TME_CANCEL): disarm whichever requests are named.
-    virtual void cancel_mouse_tracking(HWND hwnd, bool leave, bool hover) = 0;
-    /// TrackMouseEvent(TME_QUERY): what is currently armed for `hwnd`.
-    virtual void query_mouse_tracking(HWND hwnd, bool& leave, bool& hover,
-                                      u32& hover_ms) const = 0;
 
     /// Show the tooltip control `hwnd`'s bubble at a screen point, or hide it.
     /// The text is the tool's current text; the point is where TTM_TRACKPOSITION
@@ -137,8 +104,15 @@ public:
 
     virtual void pump_events(MessageQueue& queue) = 0;
     virtual void wait_events(MessageQueue& queue, u32 timeout_ms) = 0;
+    /// Ends early once @p ready holds; it is checked after the wait's wake
+    /// interest is published, so a wake before the wait starts is kept.
+    /// False when it returned at once without waiting (live resize,
+    /// teardown, no launched app, or a native dispatch already running on
+    /// the host thread, e.g. a worker's hop serviced inside another
+    /// thread's wait); the caller must then wait some other way.
+    virtual bool wait_events(MessageQueue& queue, u32 timeout_ms,
+                             std::function<bool()> ready) = 0;
     virtual bool pop_tree_notify(TreeNotify& out) = 0;
-    [[nodiscard]] virtual i32 tab_get_item_count(HWND hwnd) const = 0;
 };
 
 } // namespace vitreo::windowing

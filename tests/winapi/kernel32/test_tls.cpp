@@ -3,13 +3,18 @@
 
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
-#include <winapi/kernel32/thread/tls.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/thread/tls.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 
+#include <array>
 #include <atomic>
+#include <fstream>
+#include <iterator>
+#include <sstream>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -29,18 +34,111 @@ protected:
 // TlsAlloc Tests
 // =============================================================================
 
-TEST_F(TlsManagerTest, TlsAllocReturnsZeroFirst) {
-    u32 idx = mgr.tls_alloc();
-    EXPECT_EQ(idx, 0u);
+// Windows starts a process with slots 0 and 16 already allocated
+// (PEB.TlsBitmapBits[0] = 0x10001), so TlsAlloc hands out 1, 2, ... and skips
+// 16. Every expectation below comes from tests/winapi/kernel32/oracle/
+// tls_reserved_slots_probe.c run on Windows 10.0.26200 (x86 and x64 agree).
+namespace {
+
+struct TlsOracle {
+    u32 bitmap0 = 0, bitmap1 = 0;
+    u32 count = 0, first = 0, last = 0;
+    std::vector<u32> never;                       // indices TlsAlloc never returned
+    std::vector<std::array<u32, 2>> refree;      // {freed, next TlsAlloc}
+    std::vector<std::array<u32, 5>> free_reserved;  // {slot, ok, error, bitmap0, next}
+};
+
+TlsOracle load_tls_oracle(int bits) {
+    TlsOracle o;
+    const std::string path = std::string(VITREO_ORACLE_PROBE_DIR) +
+                             "/tls_reserved_slots_probe" + std::to_string(bits) + ".expected";
+    std::ifstream in(path);
+    EXPECT_TRUE(in.good()) << path;
+    std::string line;
+    const auto hex = [](const std::string& t) { return static_cast<u32>(std::stoul(t, nullptr, 16)); };
+    while (std::getline(in, line)) {
+        std::vector<std::string> f;
+        std::stringstream row(line);
+        for (std::string t; std::getline(row, t, '\t');) f.push_back(t);
+        if (f.empty()) continue;
+        if (f[0] == "b") EXPECT_EQ(hex(f[1]), bits == 64 ? 8u : 4u) << path;
+        else if (f[0] == "bitmap") (hex(f[1]) == 0 ? o.bitmap0 : o.bitmap1) = hex(f[2]);
+        else if (f[0] == "alloc") {
+            o.count = hex(f[1]); o.first = hex(f[2]); o.last = hex(f[3]);
+            std::stringstream list(f[4]);
+            for (std::string t; std::getline(list, t, ',');) if (t != "-") o.never.push_back(hex(t));
+        } else if (f[0] == "refree") o.refree.push_back({hex(f[1]), hex(f[2])});
+        else if (f[0] == "freereserved")
+            o.free_reserved.push_back({hex(f[1]), hex(f[2]), hex(f[3]), hex(f[4]), hex(f[5])});
+    }
+    return o;
 }
 
-TEST_F(TlsManagerTest, TlsAllocReturnsSequentialIndices) {
-    u32 idx0 = mgr.tls_alloc();
-    u32 idx1 = mgr.tls_alloc();
-    u32 idx2 = mgr.tls_alloc();
-    EXPECT_EQ(idx0, 0u);
-    EXPECT_EQ(idx1, 1u);
-    EXPECT_EQ(idx2, 2u);
+}  // namespace
+
+TEST(TlsWindowsOracleTest, StartupReservedSlotsMatchWindowsBothAbis) {
+    for (int bits : {32, 64}) {
+        SCOPED_TRACE(bits);
+        const TlsOracle o = load_tls_oracle(bits);
+        u32 bitmap0 = 0;
+        for (u32 slot : kTlsSlotsAllocatedAtStartup) bitmap0 |= 1u << slot;
+        EXPECT_EQ(bitmap0, o.bitmap0);
+        EXPECT_EQ(o.bitmap1, 0u);
+    }
+}
+
+TEST(TlsWindowsOracleTest, AllocSequenceAndExhaustionMatchWindowsBothAbis) {
+    for (int bits : {32, 64}) {
+        SCOPED_TRACE(bits);
+        const TlsOracle o = load_tls_oracle(bits);
+        TlsManager mgr;
+        std::vector<bool> seen(TLS_TOTAL_SLOTS, false);
+        u32 count = 0, first = TLS_OUT_OF_INDEXES, last = 0, idx;
+        while ((idx = mgr.tls_alloc()) != TLS_OUT_OF_INDEXES) {
+            if (first == TLS_OUT_OF_INDEXES) first = idx;
+            last = idx; ++count; seen[idx] = true;
+        }
+        EXPECT_EQ(count, o.count);
+        EXPECT_EQ(first, o.first);
+        EXPECT_EQ(last, o.last);
+        std::vector<u32> never;
+        for (u32 i = 0; i < TLS_TOTAL_SLOTS; ++i) if (!seen[i]) never.push_back(i);
+        EXPECT_EQ(never, o.never);
+
+        // Freeing then reallocating returns the lowest free slot.
+        for (const auto& [freed, next] : o.refree) {
+            EXPECT_TRUE(mgr.tls_free(freed));
+            EXPECT_EQ(mgr.tls_alloc(), next);
+        }
+        // The startup slots are ordinary set bits: TlsFree succeeds and the
+        // next TlsAlloc hands the slot out.
+        for (const auto& row : o.free_reserved) {
+            SCOPED_TRACE(row[0]);
+            EXPECT_EQ(mgr.tls_free(row[0]), row[1] != 0);
+            EXPECT_EQ(mgr.tls_alloc(), row[4]);
+        }
+    }
+}
+
+TEST(TlsWindowsOracleTest, PebBitmapPublishesStartupSlots) {
+    // register_teb publishes the startup slots into PEB.TlsBitmapBits.
+    for (bool is64 : {false, true}) {
+        SCOPED_TRACE(is64);
+        const TlsOracle o = load_tls_oracle(is64 ? 64 : 32);
+        constexpr GuestAddr kTeb = 0x20000, kPeb = 0x30000;
+        GuestMemory memory;
+        ASSERT_TRUE(memory.map_region(kTeb, 0x2000, MemoryProtection::ReadWrite).is_ok());
+        ASSERT_TRUE(memory.map_region(kPeb, 0x1000, MemoryProtection::ReadWrite).is_ok());
+        for (GuestAddr a = kPeb; a < kPeb + 0x1000; a += 4) ASSERT_TRUE(memory.write_u32(a, 0).is_ok());
+        if (is64) ASSERT_TRUE(memory.write_u64(kTeb + 0x60, kPeb).is_ok());
+        else ASSERT_TRUE(memory.write_u32(kTeb + 0x30, kPeb).is_ok());
+        TlsManager mgr;
+        mgr.register_teb(memory, kTeb, is64);
+        const GuestAddr bits = kPeb + (is64 ? 0x80u : 0x44u);
+        EXPECT_EQ(memory.read_u32(bits).value_or(0), o.bitmap0);
+        EXPECT_EQ(memory.read_u32(bits + 4).value_or(0), o.bitmap1);
+        mgr.unregister_teb(kTeb);
+    }
 }
 
 // =============================================================================
@@ -198,8 +296,9 @@ TEST_F(TlsManagerTest, TlsFreeInvalidIndexReturnsFalse) {
 }
 
 TEST_F(TlsManagerTest, TlsFreeUnallocatedIndexReturnsFalse) {
-    // Slot 0 was never allocated
-    EXPECT_FALSE(mgr.tls_free(0));
+    // Slot 1 is the first one Windows leaves free at startup (0 and 16 are
+    // already allocated; see TlsWindowsOracleTest).
+    EXPECT_FALSE(mgr.tls_free(1));
 }
 
 // =============================================================================
@@ -240,7 +339,7 @@ TEST_F(TlsManagerTest, FlsAllocGetSetRoundTrip) {
 }
 
 TEST_F(TlsManagerTest, FlsSharesSlotSpaceWithTls) {
-    // Allocate via TLS, then via FLS — they share the same pool
+    // Allocate via TLS, then via FLS -- they share the same pool
     u32 tls_idx = mgr.tls_alloc();
     u32 fls_idx = mgr.fls_alloc();
     EXPECT_NE(tls_idx, fls_idx);
@@ -261,7 +360,9 @@ TEST_F(TlsManagerTest, FlsFreeWorks) {
 // =============================================================================
 
 TEST_F(TlsManagerTest, ExhaustAllSlotsReturnsTlsOutOfIndexes) {
-    for (u32 i = 0; i < TLS_TOTAL_SLOTS; ++i) {
+    // Two slots are allocated at startup (see TlsWindowsOracleTest).
+    const u32 available = TLS_TOTAL_SLOTS - static_cast<u32>(std::size(kTlsSlotsAllocatedAtStartup));
+    for (u32 i = 0; i < available; ++i) {
         u32 idx = mgr.tls_alloc();
         ASSERT_NE(idx, TLS_OUT_OF_INDEXES) << "Failed at slot " << i;
     }

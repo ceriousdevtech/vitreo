@@ -70,7 +70,7 @@ TEST_F(D3D9ManagerTest, StretchRectUsesHostRegionBlit) {
 
 TEST_F(D3D9ManagerTest, StretchRectNoneRequiresEqualSize) {
     // Learn: StretchRect allows D3DTEXF_NONE, POINT, or LINEAR. NONE is the
-    // copy filter — unequal source/dest rectangles are D3DERR_INVALIDCALL.
+    // copy filter -- unequal source/dest rectangles are D3DERR_INVALIDCALL.
     const auto [factory, device] = create_device();
     ASSERT_NE(device, 0u);
 
@@ -124,18 +124,18 @@ TEST_F(D3D9ManagerTest, StretchRectScalesRenderTargetsViaHostBlit) {
     EXPECT_EQ(backend_.record.last_stretch_dst_width, 8u);
     EXPECT_EQ(backend_.record.last_stretch_dst_height, 8u);
     EXPECT_EQ(backend_.record.last_stretch_filter,
-              graphics::BackendFilter::Nearest);
+              ::vitreo::graphics::BackendFilter::Nearest);
 
     EXPECT_EQ(invoke(D3D9InterfaceId::Device, 34,
                      {device, src, 0, dst, 0, 2 /* D3DTEXF_LINEAR */}),
               D3D_OK);
     EXPECT_EQ(backend_.record.texture_stretches, 2u);
     EXPECT_EQ(backend_.record.last_stretch_filter,
-              graphics::BackendFilter::Linear);
+              ::vitreo::graphics::BackendFilter::Linear);
 }
 
 TEST_F(D3D9ManagerTest, GetFrontBufferDataCopiesPresentedImage) {
-    // Learn: GetFrontBufferData — SYSTEMMEM A8R8G8B8 at desktop/screen size.
+    // Learn: GetFrontBufferData -- SYSTEMMEM A8R8G8B8 at desktop/screen size.
     // Windowed Vitreo has no distinct front buffer; readback uses the
     // presentable back buffer after Clear/Present.
     mgr_.set_display_size_resolver([](u32& width, u32& height) {

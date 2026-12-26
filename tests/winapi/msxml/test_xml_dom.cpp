@@ -12,7 +12,7 @@
 #include <winapi/com/msxml/xpath.hpp>
 
 using namespace vitreo;
-using namespace vitreo::msxml;
+using namespace vitreo::winapi::msxml;
 
 namespace {
 
@@ -143,7 +143,7 @@ TEST(MsxmlDomTest, DecodesNonAsciiUtf8Content) {
 }
 
 // ---------------------------------------------------------------------------
-// Parse errors — values captured from MSXML6 on real Windows
+// Parse errors -- values captured from MSXML6 on real Windows
 // ---------------------------------------------------------------------------
 
 namespace {

@@ -37,7 +37,7 @@ protected:
 // Tests
 // =============================================================================
 
-// 1. ParseEmptyDirectory — all-zero directory returns success with empty data
+// 1. ParseEmptyDirectory -- all-zero directory returns success with empty data
 TEST_F(TlsProcessorTest, ParseEmptyDirectory) {
     TlsDirectory dir{};
     auto res = proc->parse(0x400000, dir);
@@ -49,7 +49,7 @@ TEST_F(TlsProcessorTest, ParseEmptyDirectory) {
     EXPECT_EQ(info.zero_fill_size, 0u);
 }
 
-// 2. ParseWithTemplateData — 8 bytes of template data round-trip
+// 2. ParseWithTemplateData -- 8 bytes of template data round-trip
 TEST_F(TlsProcessorTest, ParseWithTemplateData) {
     const u8 pattern[] = {0xDE, 0xAD, 0xBE, 0xEF, 0xCA, 0xFE, 0xBA, 0xBE};
     auto wr = mem->write_bytes(0x10100, pattern, sizeof(pattern));
@@ -71,7 +71,7 @@ TEST_F(TlsProcessorTest, ParseWithTemplateData) {
     }
 }
 
-// 3. TlsIndexWrittenToMemory — index is stored at address_of_index
+// 3. TlsIndexWrittenToMemory -- index is stored at address_of_index
 TEST_F(TlsProcessorTest, TlsIndexWrittenToMemory) {
     TlsDirectory dir{};
     dir.raw_data_start     = 0x10100;
@@ -89,7 +89,7 @@ TEST_F(TlsProcessorTest, TlsIndexWrittenToMemory) {
     EXPECT_EQ(idx.value(), 0u);
 }
 
-// 4. CallbacksExtracted — two callbacks + null terminator
+// 4. CallbacksExtracted -- two callbacks + null terminator
 TEST_F(TlsProcessorTest, CallbacksExtracted) {
     const GuestAddr cb_table = 0x10300;
     ASSERT_TRUE(mem->write_u64(cb_table,      0x401000).is_ok());
@@ -115,7 +115,7 @@ TEST_F(TlsProcessorTest, CallbacksExtracted) {
     EXPECT_EQ(pending[1], 0x402000u);
 }
 
-// 5. NoCallbacks — immediate null terminator
+// 5. NoCallbacks -- immediate null terminator
 TEST_F(TlsProcessorTest, NoCallbacks) {
     const GuestAddr cb_table = 0x10300;
     ASSERT_TRUE(mem->write_u64(cb_table, 0).is_ok());
@@ -130,7 +130,7 @@ TEST_F(TlsProcessorTest, NoCallbacks) {
     EXPECT_TRUE(proc->pending_callbacks().empty());
 }
 
-// 6. TemplateCopiedCorrectly — byte-by-byte verification
+// 6. TemplateCopiedCorrectly -- byte-by-byte verification
 TEST_F(TlsProcessorTest, TemplateCopiedCorrectly) {
     constexpr usize len = 16;
     u8 data[len];
@@ -155,7 +155,7 @@ TEST_F(TlsProcessorTest, TemplateCopiedCorrectly) {
     }
 }
 
-// 7. ZeroFillRecorded — zero_fill_size propagated into TlsInfo
+// 7. ZeroFillRecorded -- zero_fill_size propagated into TlsInfo
 TEST_F(TlsProcessorTest, ZeroFillRecorded) {
     TlsDirectory dir{};
     dir.raw_data_start       = 0x10100;
@@ -172,7 +172,7 @@ TEST_F(TlsProcessorTest, ZeroFillRecorded) {
     EXPECT_EQ(res.value().zero_fill_size, 16u);
 }
 
-// 8. AllocateThreadTls — template data readable at returned address
+// 8. AllocateThreadTls -- template data readable at returned address
 TEST_F(TlsProcessorTest, AllocateThreadTls) {
     const u8 pattern[] = {0x11, 0x22, 0x33, 0x44};
     ASSERT_TRUE(mem->write_bytes(0x10100, pattern, sizeof(pattern)).is_ok());
@@ -202,7 +202,7 @@ TEST_F(TlsProcessorTest, AllocateThreadTls) {
     }
 }
 
-// 9. MultipleAllocationsIndependent — writes to one don't affect the other
+// 9. MultipleAllocationsIndependent -- writes to one don't affect the other
 TEST_F(TlsProcessorTest, MultipleAllocationsIndependent) {
     const u8 tmpl[] = {0xAA, 0xBB};
     ASSERT_TRUE(mem->write_bytes(0x10100, tmpl, sizeof(tmpl)).is_ok());
@@ -238,7 +238,7 @@ TEST_F(TlsProcessorTest, MultipleAllocationsIndependent) {
     EXPECT_EQ(b.value(), 0xAA);
 }
 
-// 10. SequentialTlsIndices — successive parses get incrementing indices
+// 10. SequentialTlsIndices -- successive parses get incrementing indices
 TEST_F(TlsProcessorTest, SequentialTlsIndices) {
     TlsDirectory dir{};
     dir.raw_data_start       = 0x10100;

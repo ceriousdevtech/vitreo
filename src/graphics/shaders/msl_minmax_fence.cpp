@@ -80,13 +80,33 @@ static void fence_sampler_feature(std::string& msl, unsigned spec_id,
         at = eol + 1;
     }
     const std::string opener = "if (" + name + " && ";
+    // A gated condition SPIRV-Cross kept as a temporary,
+    //     <ind>bool _N = <name> && <flag>;
+    // is the same gate where a branch tests it: `if (_N)`.
+    std::vector<std::string> gated_openers;
+    const std::string temp_tail = " = " + name + " && ";
+    for (const std::string& line : lines) {
+        const usize indent = line.find_first_not_of(' ');
+        if (indent == std::string::npos || line.compare(indent, 5, "bool ") != 0) continue;
+        const usize eq = line.find(temp_tail, indent + 5);
+        if (eq == std::string::npos) continue;
+        gated_openers.push_back("if (" + line.substr(indent + 5, eq - indent - 5) + ")");
+    }
+    const auto gated = [&](const std::string& line, usize indent) {
+        if (line.compare(indent, opener.size(), opener) == 0) return true;
+        for (const std::string& g : gated_openers) {
+            if (line.size() == indent + g.size() && line.compare(indent, g.size(), g) == 0) {
+                return true;
+            }
+        }
+        return false;
+    };
     std::vector<usize> fence_open;   // line index the #if goes before
     std::vector<usize> fence_close;  // line index the #endif goes after
     for (usize i = 0; i < lines.size(); ++i) {
         const std::string& line = lines[i];
         const usize indent = line.find_first_not_of(' ');
-        if (indent == std::string::npos || line.compare(indent, opener.size(), opener) != 0 ||
-            line.back() != ')') {
+        if (indent == std::string::npos || !gated(line, indent) || line.back() != ')') {
             continue;
         }
         const std::string pad(indent, ' ');
@@ -107,7 +127,8 @@ static void fence_sampler_feature(std::string& msl, unsigned spec_id,
     // top-level `}` that closes the function.
     usize gates = 0;
     for (const std::string& line : lines) {
-        if (line.find(opener) != std::string::npos) ++gates;
+        const usize indent = line.find_first_not_of(' ');
+        if (indent != std::string::npos && gated(line, indent)) ++gates;
     }
     if (fence_helpers && gates == fence_open.size()) {
         for (usize i = 0; i + 1 < lines.size(); ++i) {

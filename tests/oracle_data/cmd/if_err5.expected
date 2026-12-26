@@ -1,0 +1,6 @@
+#stdout 8
+before
+
+#stderr 0
+
+#exit 255

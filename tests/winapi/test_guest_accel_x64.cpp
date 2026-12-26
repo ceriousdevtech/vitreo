@@ -14,7 +14,7 @@
 #include <vitreo/common.hpp>
 #include <winapi/msvcrt/guest_accel.hpp>
 #include <winapi/core/thunk_registry.hpp>
-#include <winapi/kernel32/thread/tls.hpp>
+#include <winapi/system/ntdll/thread/tls.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/cpu/interpreter/interpreter.hpp>
 #include <core/cpu/jit/jit_compiler.hpp>
@@ -24,6 +24,7 @@
 
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -38,6 +39,7 @@ constexpr GuestAddr kCodeBase = 0x0000000140100000ull;
 constexpr GuestAddr kStackBase = 0x0000000140200000ull;
 constexpr GuestAddr kTebBase = 0x0000000140300000ull;
 constexpr GuestAddr kExpansion = 0x0000000140310000ull;
+constexpr GuestAddr kDataBase = 0x0000000140400000ull;
 constexpr GuestAddr kRetMagic = 0x0000000140DEAD00ull;  // never mapped
 // Where every host tail-jump lands in this harness (install resolves them to
 // the slow exports): reaching it means the fast path handed the call over.
@@ -52,8 +54,10 @@ enum class Engine { Interpreter, Jit };
 class GuestAccelX64Test : public ::testing::TestWithParam<Engine> {
 protected:
     void SetUp() override {
-        ASSERT_TRUE(memory.map_region(kCodeBase, 0x1000,
+        ASSERT_TRUE(memory.map_region(kCodeBase, 0x2000,
                                       MemoryProtection::ReadWriteExecute).is_ok());
+        ASSERT_TRUE(memory.map_region(kDataBase, 0x4000,
+                                      MemoryProtection::ReadWrite).is_ok());
         ASSERT_TRUE(memory.map_region(kStackBase, 0x2000,
                                       MemoryProtection::ReadWrite).is_ok());
         ASSERT_TRUE(memory.map_region(kTebBase, 0x2000,
@@ -134,6 +138,60 @@ protected:
         EXPECT_EQ(cpu.rip, kRetMagic) << name << " did not return";
         EXPECT_EQ(cpu.gpr.rsp, sp + 8) << name << " left the stack unbalanced";
         EXPECT_FALSE(cpu.flags.df()) << name << " left DF set";
+        return cpu;
+    }
+
+    /// Call a CRT accelerator with (RCX, RDX, R8) and run it to the sentinel,
+    /// through up to @p max_blocks blocks (the loops take many). RDI/RSI are
+    /// nonvolatile and must survive.
+    cpu::CpuState call3(const std::string& name, u64 rcx, u64 rdx, u64 r8,
+                        int max_blocks = 4096) {
+        const GuestAddr fn = entry(name);
+        EXPECT_NE(fn, 0u) << name << " was not emitted";
+        cpu::CpuState cpu;
+        cpu.init_long_mode();
+        cpu.seg.gs_desc.base = kTebBase;
+        cpu.gpr.rcx = rcx;
+        cpu.gpr.rdx = rdx;
+        cpu.gpr.r8 = r8;
+        cpu.gpr.rdi = 0x0D1D1D1D1D1D1D1Dull;
+        cpu.gpr.rsi = 0x05151515151515151ull;
+        const GuestAddr sp = kStackBase + 0x1000;
+        EXPECT_TRUE(memory.write_u64(sp, kRetMagic).is_ok());
+        cpu.gpr.rsp = sp;
+        cpu.rip = fn;
+        // One compiler, each block compiled once (a loop recompiled per
+        // iteration would trip the JIT's self-modifying-code limit).
+        cpu::jit::JitCompiler jit(memory);
+        std::map<GuestAddr, cpu::jit::CompiledBlock*> compiled_at;
+        for (int blocks = 0; blocks < max_blocks && cpu.rip != kRetMagic; ++blocks) {
+            if (GetParam() == Engine::Interpreter) {
+                cpu::Interpreter interp(cpu, memory);
+                const cpu::ExecResult r = interp.run(1);
+                EXPECT_TRUE(r == cpu::ExecResult::Continue ||
+                            r == cpu::ExecResult::Branch)
+                    << "step result " << static_cast<int>(r);
+                continue;
+            }
+            cpu::jit::CompiledBlock*& compiled = compiled_at[cpu.rip];
+            if (compiled == nullptr) {
+                cpu::jit::BasicBlock block =
+                    cli::decode_basic_block(memory, cpu.rip, /*is_64bit=*/true);
+                EXPECT_GT(block.instruction_count, 0u);
+                if (block.instruction_count == 0) break;
+                compiled = jit.compile(block);
+            }
+            EXPECT_NE(compiled, nullptr) << "JIT declined at 0x" << std::hex
+                                         << cpu.rip;
+            if (compiled == nullptr) break;
+            EXPECT_EQ(cpu::jit::test::execute_like_dispatcher(jit, *compiled, cpu),
+                      cpu::jit::JitExecResult::Continue);
+        }
+        EXPECT_EQ(cpu.rip, kRetMagic) << name << " did not return";
+        EXPECT_EQ(cpu.gpr.rsp, sp + 8) << name << " left the stack unbalanced";
+        EXPECT_FALSE(cpu.flags.df()) << name << " left DF set";
+        EXPECT_EQ(cpu.gpr.rdi, 0x0D1D1D1D1D1D1D1Dull) << name << " clobbered RDI";
+        EXPECT_EQ(cpu.gpr.rsi, 0x05151515151515151ull) << name << " clobbered RSI";
         return cpu;
     }
 
@@ -218,6 +276,92 @@ TEST_P(GuestAccelX64Test, FiniteAndIsnanReturnWhatWindowsReturns) {
         ++checked;
     }
     EXPECT_EQ(checked, 60u);
+}
+
+
+// VITREO_X64_CRT_MEM_ACCEL bodies against the C contracts (Learn memset /
+// memmove / memcpy / strcmp / strlen; Windows memcpy is memmove-safe,
+// crt_memcpy_overlap_probe), checked byte for byte against the host's own
+// std::memset / std::memmove over every size class of the code: < 4, < 8,
+// < 16, 16..32, the 32-byte loop, and REP from 512.
+const std::vector<u64> kCrtSizes = [] {
+    std::vector<u64> v;
+    for (u64 n = 0; n <= 70; ++n) v.push_back(n);
+    for (u64 n : {95u, 96u, 97u, 127u, 128u, 191u, 255u, 256u, 300u, 511u, 512u,
+                  513u, 1000u, 4096u}) v.push_back(n);
+    return v;
+}();
+
+std::vector<u8> pattern(usize n, u8 seed) {
+    std::vector<u8> v(n);
+    for (usize i = 0; i < n; ++i) v[i] = static_cast<u8>(seed + i * 37 + (i >> 3));
+    return v;
+}
+
+TEST_P(GuestAccelX64Test, MemsetMatchesTheContractAtEverySize) {
+    constexpr usize kSpan = 0x3000;
+    for (u64 n : kCrtSizes) {
+        for (u64 skew : {0u, 1u, 7u, 13u}) {
+            SCOPED_TRACE(::testing::Message() << "n=" << n << " skew=" << skew);
+            std::vector<u8> want = pattern(kSpan, static_cast<u8>(n));
+            ASSERT_TRUE(memory.write_bytes(kDataBase, want.data(), kSpan).is_ok());
+            const GuestAddr dst = kDataBase + 64 + skew;
+            const auto cpu = call3("msvcrt.dll!memset", dst, 0xFFFFFF00u | 0xA7u, n);
+            EXPECT_EQ(cpu.gpr.rax, dst);
+            std::memset(want.data() + 64 + skew, 0xA7, n);
+            std::vector<u8> got(kSpan);
+            ASSERT_TRUE(memory.read_bytes(kDataBase, got.data(), kSpan).is_ok());
+            ASSERT_EQ(got, want);
+        }
+    }
+}
+
+TEST_P(GuestAccelX64Test, MemmoveAndMemcpyMatchTheContractWithEveryOverlap) {
+    constexpr usize kSpan = 0x3000;
+    for (const char* fn : {"msvcrt.dll!memmove", "ucrtbase.dll!memcpy"}) {
+        for (u64 n : kCrtSizes) {
+            for (i64 delta : {i64{0x1800}, i64{-0x1800}, i64{1}, i64{-1}, i64{7},
+                              i64{-9}, i64{16}, i64{-16}, i64{33}, i64{-40},
+                              i64{0}}) {
+                SCOPED_TRACE(::testing::Message() << fn << " n=" << n
+                                                  << " delta=" << delta);
+                std::vector<u8> want = pattern(kSpan, static_cast<u8>(n + delta));
+                ASSERT_TRUE(memory.write_bytes(kDataBase, want.data(), kSpan).is_ok());
+                const usize src_off = delta < 0 ? 0x400 - delta + 0 : 0x400 + 3;
+                const usize dst_off = static_cast<usize>(static_cast<i64>(src_off) + delta);
+                if (dst_off + n > kSpan || src_off + n > kSpan) continue;
+                const auto cpu = call3(fn, kDataBase + dst_off, kDataBase + src_off, n);
+                EXPECT_EQ(cpu.gpr.rax, kDataBase + dst_off);
+                std::memmove(want.data() + dst_off, want.data() + src_off, n);
+                std::vector<u8> got(kSpan);
+                ASSERT_TRUE(memory.read_bytes(kDataBase, got.data(), kSpan).is_ok());
+                ASSERT_EQ(got, want);
+            }
+        }
+    }
+}
+
+TEST_P(GuestAccelX64Test, StrcmpAndStrlenMatchTheHostBodies) {
+    const auto put = [&](GuestAddr at, const std::string& s) {
+        ASSERT_TRUE(memory.write_bytes(at, reinterpret_cast<const u8*>(s.c_str()),
+                                       s.size() + 1).is_ok());
+    };
+    const std::pair<std::string, std::string> cases[] = {
+        {"", ""}, {"a", ""}, {"", "a"}, {"abc", "abc"}, {"abc", "abd"},
+        {"abd", "abc"}, {"abc", "abcd"}, {"abcd", "abc"}, {"\x80", "\x7f"},
+        {"\x7f", "\x80"}, {"same-long-prefix-0123456789-x", "same-long-prefix-0123456789-y"},
+        {std::string(300, 'q'), std::string(300, 'q')}};
+    for (const auto& [a, b] : cases) {
+        SCOPED_TRACE(::testing::Message() << "'" << a << "' vs '" << b << "'");
+        put(kDataBase, a);
+        put(kDataBase + 0x1000, b);
+        const int c = std::strcmp(a.c_str(), b.c_str());
+        const int want = c < 0 ? -1 : (c > 0 ? 1 : 0);
+        const auto cmp = call3("msvcrt.dll!strcmp", kDataBase, kDataBase + 0x1000, 0);
+        EXPECT_EQ(static_cast<i32>(static_cast<u32>(cmp.gpr.rax)), want);
+        const auto len = call3("ucrtbase.dll!strlen", kDataBase, 0, 0);
+        EXPECT_EQ(len.gpr.rax, a.size());
+    }
 }
 
 INSTANTIATE_TEST_SUITE_P(Engines, GuestAccelX64Test,

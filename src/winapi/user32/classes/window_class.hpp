@@ -4,7 +4,7 @@
 /// @brief RegisterClass*/UnregisterClass*/GetClassInfo* and the per-process
 /// class tables (WIN32-050).
 ///
-/// Microsoft Learn, "About Window Classes": a process has three class lists —
+/// Microsoft Learn, "About Window Classes": a process has three class lists --
 /// application local classes (owned by the registering module's hInstance;
 /// several modules may register the same name), application global classes
 /// (CS_GLOBALCLASS, visible to every module) and the system classes the
@@ -23,10 +23,9 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline user32 {
 
 using ATOM = u16;
 
@@ -75,11 +74,11 @@ struct WindowClassData {
     u64 hicon = 0;
     u64 hcursor = 0;
     u64 hbr_background = 0;
-    /// lpszMenuName as text (MAKEINTRESOURCE ids rendered in decimal) — the
+    /// lpszMenuName as text (MAKEINTRESOURCE ids rendered in decimal) -- the
     /// form the class-menu loader consumes.
     std::wstring menu_name;
     /// lpszMenuName exactly as registered (a guest pointer or a
-    /// MAKEINTRESOURCE value) — what GetClassInfo and GCLP_MENUNAME report.
+    /// MAKEINTRESOURCE value) -- what GetClassInfo and GCLP_MENUNAME report.
     u64 menu_name_ptr = 0;
     u64 hicon_sm = 0;
     /// RegisterClass*W registers a Unicode class, RegisterClass*A an ANSI one
@@ -146,8 +145,8 @@ public:
     ATOM register_class(const WindowClassData& data);
 
     /// UnregisterClass: the local class of @p hinstance (NULL = the
-    /// executable), else a global class of that name, else — only for a NULL
-    /// hInstance — the process's copy of a system class.
+    /// executable), else a global class of that name, else -- only for a NULL
+    /// hInstance -- the process's copy of a system class.
     bool unregister_class(std::wstring_view name, u64 hinstance,
                           ClassError& error);
     /// Unregister the newest class of that name, whatever its owner.
@@ -241,4 +240,4 @@ void get_class_info(Marshaler& m, WindowClassManager& wcm, bool ex, bool ansi);
 
 [[nodiscard]] DllExports make_window_class_exports(WindowClassManager& wcm);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

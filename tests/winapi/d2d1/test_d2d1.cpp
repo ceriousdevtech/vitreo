@@ -6,8 +6,8 @@
 #include "winapi/graphics/d2d1/d2d1.hpp"
 #include "winapi/graphics/d2d1/d2d1_contract.inc"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 #include <cstring>
 #include <gtest/gtest.h>
 using namespace vitreo;
@@ -788,7 +788,7 @@ TEST(D2D1Hardware, BackendBindingRejectsReplacementAndLateChanges) {
   using namespace d2d1_contract;
   for (bool wide : {false, true}) {
     Harness h(wide);
-    auto *backend = &graphics::MetalDevice::instance();
+    auto *backend = &::vitreo::graphics::MetalDevice::instance();
     EXPECT_TRUE(h.manager.set_backend(backend));
     EXPECT_TRUE(h.manager.set_backend(backend));
     EXPECT_FALSE(h.manager.set_backend(nullptr));
@@ -814,10 +814,10 @@ TEST(D2D1Hardware, BackendBindingRejectsReplacementAndLateChanges) {
 #include "graphics/common/hardware_solid_surface.hpp"
 TEST(D2D1Hardware,
      RealGpuSolidSurfaceProducesClearAndBlendPixelsBeforeReadbackReturns) {
-  auto &backend = graphics::MetalDevice::instance();
+  auto &backend = ::vitreo::graphics::MetalDevice::instance();
   if (!backend.available())
     GTEST_SKIP() << "Metal device unavailable";
-  auto surface = graphics::HardwareSolidSurface::create(backend);
+  auto surface = ::vitreo::graphics::HardwareSolidSurface::create(backend);
   ASSERT_NE(surface, nullptr);
   ASSERT_TRUE(surface->resize(4, 4));
   ASSERT_TRUE(surface->draw({0, 0, 4, 4}, {1, 0, 0, 1}, false, {0, 0, 4, 4}));
@@ -835,12 +835,12 @@ TEST(D2D1Hardware,
 TEST(D2D1Hardware,
      NativeHardwareTargetExecutesGpuDrawAndPublishesExactDcPixels) {
   using namespace d2d1_contract;
-  if (!graphics::MetalDevice::instance().available())
+  if (!::vitreo::graphics::MetalDevice::instance().available())
     GTEST_SKIP() << "Metal device unavailable";
   for (bool wide : {false, true}) {
     SCOPED_TRACE(wide);
     Harness h(wide);
-    ASSERT_TRUE(h.manager.set_backend(&graphics::MetalDevice::instance()));
+    ASSERT_TRUE(h.manager.set_backend(&::vitreo::graphics::MetalDevice::instance()));
     const auto factory = h.create();
     const u32 properties[] = {D2D1_RENDER_TARGET_TYPE_HARDWARE,
                               DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -931,14 +931,14 @@ TEST(D2D1Hardware,
 #include "d2d1_dc_hardware_pixels.inc"
 TEST(D2D1Hardware, HardwareAlphaOpacityAliasedDpiTransformAndClipMatchWindows) {
   using namespace d2d1_contract;
-  if (!graphics::MetalDevice::instance().available())
+  if (!::vitreo::graphics::MetalDevice::instance().available())
     GTEST_SKIP() << "Metal device unavailable";
   for (const auto &row : dc_hardware_pixels) {
     SCOPED_TRACE(::testing::Message()
                  << row.wide << " alpha=" << row.alpha << " aa=" << row.aa
                  << " variant=" << row.variant);
     Harness h(row.wide);
-    ASSERT_TRUE(h.manager.set_backend(&graphics::MetalDevice::instance()));
+    ASSERT_TRUE(h.manager.set_backend(&::vitreo::graphics::MetalDevice::instance()));
     const auto factory = h.create();
     const auto target =
         h.target(factory, row.alpha, D2D1_RENDER_TARGET_TYPE_HARDWARE);
@@ -1048,7 +1048,7 @@ TEST(D2D1Hardware, HardwareAlphaOpacityAliasedDpiTransformAndClipMatchWindows) {
 TEST(D2D1RenderTarget,
      FirstRepeatedAndReboundBatchesSeedFromCurrentDcForCpuAndGpu) {
   using namespace d2d1_contract;
-  auto &backend = graphics::MetalDevice::instance();
+  auto &backend = ::vitreo::graphics::MetalDevice::instance();
   for (const auto &row : dc_initial_cases) {
     if (row.hardware && !backend.available())
       continue;
@@ -1151,7 +1151,7 @@ TEST(D2D1RenderTarget,
 TEST(D2D1Hardware,
      DefaultSelectsAvailableGpuWhileSoftwareAndUncertifiedMinimumStayTruthful) {
   using namespace d2d1_contract;
-  auto &backend = graphics::MetalDevice::instance();
+  auto &backend = ::vitreo::graphics::MetalDevice::instance();
   if (!backend.available())
     GTEST_SKIP() << "Metal device unavailable";
   for (bool wide : {false, true}) {
@@ -1225,7 +1225,7 @@ TEST(D2D1Hardware,
 #include "d2d1_empty_batch_oracle.inc"
 TEST(D2D1RenderTarget, BindAndEmptyBatchDoNotWriteBackDibPixelsOrPadding) {
   using namespace d2d1_contract;
-  auto &backend = graphics::MetalDevice::instance();
+  auto &backend = ::vitreo::graphics::MetalDevice::instance();
   for (bool hardware : {false, true})
     for (bool wide : {false, true}) {
       if (hardware && !backend.available())
@@ -1280,7 +1280,7 @@ TEST(D2D1RenderTarget, BindAndEmptyBatchDoNotWriteBackDibPixelsOrPadding) {
 TEST(D2D1RenderTarget,
      ReadonlyBindAndEmptyBatchDoNotScheduleWindowPresentation) {
   using namespace d2d1_contract;
-  auto &backend = graphics::MetalDevice::instance();
+  auto &backend = ::vitreo::graphics::MetalDevice::instance();
   for (bool hardware : {false, true})
     for (bool wide : {false, true}) {
       if (hardware && !backend.available())
@@ -1407,7 +1407,7 @@ namespace {
 TEST(D2D1Bitmap,
      RealHardwareSamplesCopiedWicPixelsAndRetainsTextureThroughCompletion) {
   using namespace d2d1_contract;
-  auto &backend = graphics::MetalDevice::instance();
+  auto &backend = ::vitreo::graphics::MetalDevice::instance();
   if (!backend.available())
     GTEST_SKIP() << "Metal unavailable";
   for (bool wide : {false, true}) {
@@ -1558,7 +1558,7 @@ struct ArbitraryWicSource {
 } // namespace
 TEST(D2D1Bitmap, NativeWindowsCreationAndValidationMatrixBothWidths) {
   using namespace d2d1_contract;
-  auto &backend = graphics::MetalDevice::instance();
+  auto &backend = ::vitreo::graphics::MetalDevice::instance();
   if (!backend.available())
     GTEST_SKIP() << "Metal unavailable";
   const std::array<std::array<u8, 16>, 9> formats = {
@@ -1677,7 +1677,7 @@ TEST(D2D1Bitmap, NativeWindowsCreationAndValidationMatrixBothWidths) {
 }
 TEST(D2D1Bitmap, NativeWindowsSoftwareAndHardwareSamplingPixelsBothWidths) {
   using namespace d2d1_contract;
-  auto &backend = graphics::MetalDevice::instance();
+  auto &backend = ::vitreo::graphics::MetalDevice::instance();
   if (!backend.available())
     GTEST_SKIP() << "Metal unavailable";
   for (bool wide : {false, true}) {
@@ -1782,7 +1782,7 @@ namespace {
 }
 TEST(D2D1Bitmap, WindowsResourceDomainsAndDeferredErrorTagsBothWidths) {
   using namespace d2d1_contract;
-  auto &backend = graphics::MetalDevice::instance();
+  auto &backend = ::vitreo::graphics::MetalDevice::instance();
   if (!backend.available())
     GTEST_SKIP() << "Metal unavailable";
   for (const auto &c : bitmap_domains) {
@@ -1914,7 +1914,7 @@ TEST(D2D1Bitmap, A8AndBitmapMutationInterfacesFailExplicitly) {
   }
 }
 
-// SDK/Learn-only validation, per user request: no Windows comparison matrix.
+// Checked against the SDK and Learn only: no Windows comparison matrix.
 TEST(D2D1PathGeometry, RealSinkRecordsAllSegmentKindsAndRetainsFactoryBothWidths) {
  using namespace d2d1_contract;
  for(bool wide:{false,true}){
@@ -1951,7 +1951,7 @@ TEST(D2D1PathGeometry, UnbalancedFigureAndLateFillModeFailAtCloseBothWidths) {
 
 TEST(D2D1GeometryDrawing, ConcavityHolesWindingStrokeAndTransformsBothWidths) {
   using namespace d2d1_contract;
-  auto &backend = graphics::MetalDevice::instance();
+  auto &backend = ::vitreo::graphics::MetalDevice::instance();
   if (!backend.available())
     GTEST_SKIP() << "Metal required for local GPU acceptance";
   for (bool hardware : {false, true})
@@ -2258,7 +2258,7 @@ TEST(D2D1GeometryDrawing, FailuresAreDeferredWithTags) {
 
 TEST(D2D1GeometryDrawing, EllipticalArcSweepSizeRotationAndSdkTransportBothWidths) {
   using namespace d2d1_contract;
-  auto &backend=graphics::MetalDevice::instance();
+  auto &backend=::vitreo::graphics::MetalDevice::instance();
   if(!backend.available())GTEST_SKIP()<<"Metal required for arc acceptance";
   for(bool wide:{false,true})for(float rotation:{0.f,30.f})for(bool clockwise:{false,true})for(bool large:{false,true})for(bool stroke:{false,true}){
     SCOPED_TRACE(::testing::Message()<<wide<<","<<rotation<<","<<clockwise<<","<<large<<","<<stroke);
@@ -2283,7 +2283,7 @@ TEST(D2D1GeometryDrawing, EllipticalArcSweepSizeRotationAndSdkTransportBothWidth
 }
 
 TEST(D2D1GeometryDiagnostics, ReportsArcLambdaJoinVectorsAndMoveCoordinates) {
-  using namespace graphics;
+  using namespace ::vitreo::graphics;
   std::vector<PathEdge> edges;PathMathFailure failure;
   const PathElement arc[]={{PathVerb::Move,{0,0}},{PathVerb::Arc,{10,0,1,1,0}}};
   EXPECT_FALSE(path_edges(arc,false,0,{1,0,0,1,0,0},edges,&failure));
@@ -2300,7 +2300,7 @@ TEST(D2D1GeometryDiagnostics, ReportsArcLambdaJoinVectorsAndMoveCoordinates) {
 }
 
 TEST(D2D1GeometryDiagnostics, ArcRunsExactlyFromCurrentPointToItsEndpoint) {
-  using namespace graphics;
+  using namespace ::vitreo::graphics;
   std::vector<PathEdge> edges;PathMathFailure failure;
   // Rounded corner: the ellipse start angle is pi, so cos/sin reconstruction
   // of the start point lands sin(pi)*27 off (0,27). D2D1_ARC_SEGMENT starts at
@@ -2374,7 +2374,7 @@ void draw_text_layout(Harness &h, GuestAddr target, float x, float y, GuestAddr 
 TEST(D2D1Text, DrawTextLayoutPaintsGrayscaleGlyphCoverageBothWidths) {
   using namespace d2d1_contract;
   if (!dwrite::match_system_font(u"Arial", 400, 5, 0)) GTEST_SKIP() << "host has no Arial";
-  auto &backend = graphics::MetalDevice::instance();
+  auto &backend = ::vitreo::graphics::MetalDevice::instance();
   for (bool wide : {false, true})
     for (u32 type : {D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_RENDER_TARGET_TYPE_HARDWARE}) {
       if (type == D2D1_RENDER_TARGET_TYPE_HARDWARE && !backend.available()) continue;

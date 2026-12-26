@@ -5,7 +5,7 @@
 ///
 /// Composition only: maps export names to User32ExtManager handlers and records
 /// each one's stdcall byte count. No window, menu, or clipboard behavior lives
-/// here — every handler forwards to the manager, or is a small lambda belonging
+/// here -- every handler forwards to the manager, or is a small lambda belonging
 /// to the export it registers.
 ///
 /// Split out of user32_ext.cpp, which was 11,454 lines and roughly a quarter
@@ -21,7 +21,7 @@
 #include "winapi/user32/registration/registration_parts.hpp"
 #include "winapi/user32/user32_ext.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // ---------- Thunk registration ----------
 
@@ -38,8 +38,10 @@ DllExports create_user32_ext_thunks(User32ExtManager& mgr) {
     add_user32_ext_exports_caret_keyboard_layout(exports, mgr);
     add_user32_ext_exports_dpi_displayconfig(exports, mgr);
     add_user32_ext_exports_audit(exports, mgr);
+    add_user32_ext_exports_touch_pointer(exports, mgr);
+    add_user32_ext_exports_window_tasks(exports, mgr);
 
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

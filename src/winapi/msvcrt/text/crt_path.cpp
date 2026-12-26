@@ -11,13 +11,15 @@
 #include "winapi/msvcrt/text/crt_string_registration_internal.hpp"
 #include "winapi/msvcrt/memory/crt_memory.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/core/export_table.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include <array>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 namespace {
 
@@ -194,100 +196,109 @@ void crt_splitpath_s(Marshaler& m, CrtMemoryManager& mem_mgr) {
     m.set_return(0);
 }
 
+/// What _fullpath reaches: the objects its lambda captured by reference.
+struct CrtPathCtx {
+    CrtMemoryManager& mem_mgr;
+    capsule::Vfs& vfs;
+};
+
+// char* _fullpath(char* abs_path, const char* relative_path, size_t max_length)
+void crt_fullpath(Marshaler& m, CrtPathCtx& ctx) {
+    constexpr u32 EINVAL_VALUE = 22;
+    constexpr u32 ERANGE_VALUE = 34;
+
+    GuestAddr destination = m.arg_ptr(0);
+    GuestAddr source = m.arg_ptr(1);
+    usize max_length = static_cast<usize>(m.arg(2));
+    if (source == 0 || max_length == 0) {
+        (void)m.memory().write_u32(ctx.mem_mgr.errno_addr(), EINVAL_VALUE);
+        m.set_return(0);
+        return;
+    }
+
+    auto input = m.read_ansi_string(source, MAX_BULK_SIZE);
+    if (input.is_err()) {
+        (void)m.memory().write_u32(ctx.mem_mgr.errno_addr(), EINVAL_VALUE);
+        m.set_return(0);
+        return;
+    }
+    auto full = CrtStringManager::resolve_fullpath(input.value(), ctx.vfs.cwd());
+    if (!full || full->size() + 1 > max_length) {
+        (void)m.memory().write_u32(
+            ctx.mem_mgr.errno_addr(), full ? ERANGE_VALUE : EINVAL_VALUE);
+        m.set_return(0);
+        return;
+    }
+
+    if (destination == 0) {
+        destination = ctx.mem_mgr.crt_malloc(max_length);
+        if (destination == 0) {
+            (void)m.memory().write_u32(ctx.mem_mgr.errno_addr(), 12);
+            m.set_return(0);
+            return;
+        }
+    }
+    for (usize i = 0; i < full->size(); ++i) {
+        (void)m.write_u8(destination + i, static_cast<u8>((*full)[i]));
+    }
+    (void)m.write_u8(destination + full->size(), 0);
+    const std::string cwd_snapshot = ctx.vfs.cwd();
+    VITREO_TRACE("[msvcrt] _fullpath('%s', cwd='%s') -> '%s'\n",
+                 input.value().c_str(), cwd_snapshot.c_str(),
+                 full->c_str());
+    m.set_return(destination);
+}
+
+// void _splitpath(const char* path, char* drive, char* dir,
+//                 char* fname, char* ext)
+//
+// Neither _splitpath nor _makepath was registered, so both reached the
+// missing-export stub: the caller's buffers came back untouched (empty
+// strings) while the call reported success. Semantics verified against
+// Windows:
+//   "C:\Program Files\Game\bin\app.exe" -> "C:" "\Program Files\Game\bin\" "app" ".exe"
+//   "relative\x.tar.gz"                  -> ""   "relative\"                 "x.tar" ".gz"
+//   "noext"                              -> ""   ""                          "noext" ""
+// Note the extension is the LAST dot, the directory keeps its trailing
+// separator, and the drive keeps its colon.
+// The decomposition lives in split_path_bounds (shared with the _s forms).
+//
+// void _wsplitpath(const wchar_t* path, wchar_t* drive, wchar_t* dir,
+//                  wchar_t* fname, wchar_t* ext)
+//
+// Same decomposition as _splitpath, done on UTF-16 code units rather than
+// on a UTF-8 conversion: every separator it looks for ('\\', '/', ':',
+// '.') is ASCII, but the surrounding text need not be, and a round trip
+// through UTF-8 would change the unit counts the caller's buffers are
+// sized in.
+//
+// errno_t _splitpath_s(const char* path, char* drive, size_t driveN,
+//                      char* dir, size_t dirN, char* fname, size_t nameN,
+//                      char* ext, size_t extN)
+// errno_t _wsplitpath_s(<same, wchar_t>)
+// Learn _splitpath_s/_wsplitpath_s; the validation and failure-output
+// rules are documented on crt_splitpath_s.
+constexpr ExportRow<CrtMemoryManager> kSplitPathExports[] = {
+    row<CrtMemoryManager, crt_splitpath<u8>>("_splitpath", 0, 0),
+    row<CrtMemoryManager, crt_splitpath<u16>>("_wsplitpath", 0, 0),
+    row<CrtMemoryManager, crt_splitpath_s<u8>>("_splitpath_s", 0, 0),
+    row<CrtMemoryManager, crt_splitpath_s<u16>>("_wsplitpath_s", 0, 0),
+};
+
+constexpr ExportRow<CrtPathCtx> kFullPathExports[] = {
+    row<CrtPathCtx, crt_fullpath>("_fullpath", 0, 0),
+};
+
 } // namespace
 
 void add_crt_path_exports(DllExports& exports, CrtMemoryManager& mem_mgr,
                           capsule::Vfs& vfs) {
-    // void _splitpath(const char* path, char* drive, char* dir,
-    //                 char* fname, char* ext)
-    //
-    // Neither _splitpath nor _makepath was registered, so both reached the
-    // missing-export stub: the caller's buffers came back untouched (empty
-    // strings) while the call reported success. Semantics verified against
-    // Windows:
-    //   "C:\Program Files\Game\bin\app.exe" -> "C:" "\Program Files\Game\bin\" "app" ".exe"
-    //   "relative\x.tar.gz"                  -> ""   "relative\"                 "x.tar" ".gz"
-    //   "noext"                              -> ""   ""                          "noext" ""
-    // Note the extension is the LAST dot, the directory keeps its trailing
-    // separator, and the drive keeps its colon.
-    // The decomposition lives in split_path_bounds (shared with the _s forms).
-    exports.entries.push_back(
-        {"_splitpath", 0, [](Marshaler& m) { crt_splitpath<u8>(m); }});
-
-    // void _wsplitpath(const wchar_t* path, wchar_t* drive, wchar_t* dir,
-    //                  wchar_t* fname, wchar_t* ext)
-    //
-    // Same decomposition as _splitpath, done on UTF-16 code units rather than
-    // on a UTF-8 conversion: every separator it looks for ('\\', '/', ':',
-    // '.') is ASCII, but the surrounding text need not be, and a round trip
-    // through UTF-8 would change the unit counts the caller's buffers are
-    // sized in.
-    exports.entries.push_back(
-        {"_wsplitpath", 0, [](Marshaler& m) { crt_splitpath<u16>(m); }});
-
-    // errno_t _splitpath_s(const char* path, char* drive, size_t driveN,
-    //                      char* dir, size_t dirN, char* fname, size_t nameN,
-    //                      char* ext, size_t extN)
-    // errno_t _wsplitpath_s(<same, wchar_t>)
-    // Learn _splitpath_s/_wsplitpath_s; the validation and failure-output
-    // rules are documented on crt_splitpath_s.
-    exports.entries.push_back(
-        {"_splitpath_s", 0, [&mem_mgr](Marshaler& m) {
-            crt_splitpath_s<u8>(m, mem_mgr);
-        }});
-    exports.entries.push_back(
-        {"_wsplitpath_s", 0, [&mem_mgr](Marshaler& m) {
-            crt_splitpath_s<u16>(m, mem_mgr);
-        }});
-
-
-    // char* _fullpath(char* abs_path, const char* relative_path, size_t max_length)
-    exports.entries.push_back(
-        {"_fullpath", 0, [&mem_mgr, &vfs](Marshaler& m) {
-            constexpr u32 EINVAL_VALUE = 22;
-            constexpr u32 ERANGE_VALUE = 34;
-
-            GuestAddr destination = m.arg_ptr(0);
-            GuestAddr source = m.arg_ptr(1);
-            usize max_length = static_cast<usize>(m.arg(2));
-            if (source == 0 || max_length == 0) {
-                (void)m.memory().write_u32(mem_mgr.errno_addr(), EINVAL_VALUE);
-                m.set_return(0);
-                return;
-            }
-
-            auto input = m.read_ansi_string(source, MAX_BULK_SIZE);
-            if (input.is_err()) {
-                (void)m.memory().write_u32(mem_mgr.errno_addr(), EINVAL_VALUE);
-                m.set_return(0);
-                return;
-            }
-            auto full = CrtStringManager::resolve_fullpath(input.value(), vfs.cwd());
-            if (!full || full->size() + 1 > max_length) {
-                (void)m.memory().write_u32(
-                    mem_mgr.errno_addr(), full ? ERANGE_VALUE : EINVAL_VALUE);
-                m.set_return(0);
-                return;
-            }
-
-            if (destination == 0) {
-                destination = mem_mgr.crt_malloc(max_length);
-                if (destination == 0) {
-                    (void)m.memory().write_u32(mem_mgr.errno_addr(), 12);
-                    m.set_return(0);
-                    return;
-                }
-            }
-            for (usize i = 0; i < full->size(); ++i) {
-                (void)m.write_u8(destination + i, static_cast<u8>((*full)[i]));
-            }
-            (void)m.write_u8(destination + full->size(), 0);
-            const std::string cwd_snapshot = vfs.cwd();
-            VITREO_TRACE("[msvcrt] _fullpath('%s', cwd='%s') -> '%s'\n",
-                         input.value().c_str(), cwd_snapshot.c_str(),
-                         full->c_str());
-            m.set_return(destination);
-        }});
+    append_rows(exports, kSplitPathExports, mem_mgr);
+    // Owned by every entry (append_rows' shared_ptr overload); mem_mgr and
+    // vfs outlive the registry, as the old reference captures required.
+    append_rows(exports, kFullPathExports,
+                std::make_shared<CrtPathCtx>(CrtPathCtx{mem_mgr, vfs}));
 }
 
-} // namespace vitreo::winapi
+
+} // namespace vitreo::winapi::msvcrt

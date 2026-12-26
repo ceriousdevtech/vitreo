@@ -24,8 +24,8 @@ struct ImageLayoutCopy {
 /// Open (creating on first use) a read-only file whose bytes [0, image_size)
 /// are exactly the laid-out image described by @p copies over @p pe_data.
 ///
-/// The file is content-addressed (SHA-256 of the layout version, image size
-/// and @p pe_data) under the image layout cache directory, so every process
+/// The file is content-addressed (SHA-256 over the version, image size,
+/// ordered copy plan, file length and raw bytes or ordered chunk digests) under the image layout cache directory, so every process
 /// that maps the same PE maps the same file and shares its clean pages
 /// through the host page cache. Returns -1 when caching is disabled, the
 /// directory is unavailable, or any host I/O fails; the caller then lays the

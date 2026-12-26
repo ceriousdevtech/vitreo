@@ -46,6 +46,10 @@ public:
     bool readback_w_slice(unsigned mip_level, unsigned w_slice, void* data,
                           unsigned row_pitch) override;
 
+    bool host_copy_region(bool write, unsigned mip_level, unsigned w_slice, void* data,
+                          unsigned row_pitch, unsigned x, unsigned y, unsigned width,
+                          unsigned height) override;
+
     void zero_initialize(const FormatInfo& format);
 
     bool clear_render_target_slices(const std::array<float, 4>& color,
@@ -66,6 +70,10 @@ public:
                      unsigned width, unsigned height,
                      unsigned depth) override;
 
+    [[nodiscard]] u64 gpu_resource_id() const override {
+        if (!valid()) return 0;
+        @autoreleasepool { return ((__bridge id<MTLTexture>)native_handle()).gpuResourceID._impl; }
+    }
     [[nodiscard]] void* native_handle() const noexcept {
         if (m_view_handle != nullptr) return m_view_handle;
         return m_texture != nullptr ? m_texture->handle() : nullptr;
@@ -131,6 +139,7 @@ private:
         , m_view_handle(view_handle) {}
 
     [[nodiscard]] void* fill_view(unsigned mip, unsigned texel_bytes);
+    [[nodiscard]] void* own_format_level_view(unsigned mip);
 
     BackendTexture3DDesc m_desc;
     void* m_command_queue{nullptr};

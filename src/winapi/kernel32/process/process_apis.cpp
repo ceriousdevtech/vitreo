@@ -1,27 +1,31 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file process_apis.cpp
-/// @brief Process banner APIs from kernel32_ext.
+/// @brief Process affinity, session id and shutdown-parameter exports.
 ///
-/// Closed cut from kernel32_ext.cpp — verified with plan_extraction.py.
+/// Get/SetProcessAffinityMask and the affinity helpers shared with the thread
+/// exports, ProcessIdToSessionId and WTSGetActiveConsoleSessionId (every
+/// Vitreo process is in the one interactive session), and
+/// SetProcessShutdownParameters.
 
 #include "winapi/kernel32/system/processor_topology.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
+#include "winapi/kernel32/system/kuser_shared_data.hpp"
 #include "winapi/kernel32/kernel32_ext_internal.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
 #include "winapi/kernel32/filesystem/file_search.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/system/sysinfo.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/synchronization/critical_section.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include <vitreo/diagnostics.hpp>
@@ -40,7 +44,7 @@
 #include "capsule/vfs/filesystem.hpp"
 #include "capsule/vfs/win_path.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <algorithm>
 #include <array>
@@ -75,7 +79,7 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // Process
@@ -132,23 +136,31 @@ void Kernel32ExtManager::impl_GetProcessAffinityMask(Marshaler& m) {
     m.set_return(1); // TRUE
 }
 
-void Kernel32ExtManager::impl_SetProcessAffinityMask(Marshaler& m) {
-    // BOOL SetProcessAffinityMask(HANDLE hProcess, DWORD_PTR dwProcessAffinityMask)
+u64 Kernel32ExtManager::system_affinity_mask(Marshaler& m) const {
+    return affinity_mask_for_guest(m, processor_topology::processor_mask());
+}
+
+bool Kernel32ExtManager::set_process_affinity(Marshaler& m, u64 requested) {
     // "The process affinity mask cannot specify a 1 bit for a processor when
-    // the system affinity mask specifies a 0 bit for that processor" — such a
+    // the system affinity mask specifies a 0 bit for that processor" -- such a
     // request fails rather than being silently clamped, and an empty mask is
     // invalid.
-    (void)m.arg(0);
-    const u64 system_mask =
-        affinity_mask_for_guest(m, processor_topology::processor_mask());
-    const u64 requested = affinity_mask_for_guest(m, m.arg(1));
+    const u64 system_mask = system_affinity_mask(m);
+    if (requested == 0 || (requested & ~system_mask) != 0) return false;
+    m_process_affinity_mask = requested;
+    // The new process mask becomes every thread's mask.
+    if (m_thread_manager != nullptr) m_thread_manager->reset_thread_affinities();
+    return true;
+}
 
-    if (requested == 0 || (requested & ~system_mask) != 0) {
+void Kernel32ExtManager::impl_SetProcessAffinityMask(Marshaler& m) {
+    // BOOL SetProcessAffinityMask(HANDLE hProcess, DWORD_PTR dwProcessAffinityMask)
+    (void)m.arg(0);
+    if (!set_process_affinity(m, affinity_mask_for_guest(m, m.arg(1)))) {
         set_last_error(error_codes::ERROR_INVALID_PARAMETER);
         m.set_return(0); // FALSE
         return;
     }
-    m_process_affinity_mask = requested;
     m.set_return(1); // TRUE
 }
 
@@ -167,4 +179,15 @@ void Kernel32ExtManager::impl_ProcessIdToSessionId(Marshaler& m) {
     m.set_return(1); // TRUE
 }
 
-} // namespace vitreo::winapi
+
+void Kernel32ExtManager::impl_WTSGetActiveConsoleSessionId(Marshaler& m) {
+    m.set_return(kActiveConsoleSessionId);
+}
+
+void Kernel32ExtManager::impl_SetProcessShutdownParameters(Marshaler& m) {
+    (void)m.arg(0);
+    (void)m.arg(1);
+    m.set_return(1u);
+}
+
+} // namespace vitreo::winapi::kernel32

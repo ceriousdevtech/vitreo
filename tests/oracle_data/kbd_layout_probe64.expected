@@ -1,0 +1,184 @@
+ptr=8 wow64=0 table_ptr=8
+GetKeyboardLayoutName=00000409 GetKeyboardLayout=0000000004090409
+GetKeyboardLayoutList=0 first=0000000000000000
+key [SYSTEM\CurrentControlSet\Control\Keyboard Layouts\00000409] open=0
+  [Layout Display Name] type=2 size=78 = "@%SystemRoot%\system32\input.dll,-5000"
+  [Layout File] type=1 size=20 = "KBDUS.DLL"
+  [Layout Text] type=1 size=6 = "US"
+  subkeys=0
+key [SYSTEM\CurrentControlSet\Control\Keyboard Layouts] open=0
+  subkeys=218
+key [Keyboard Layout\Preload] open=0
+  [1] type=1 size=18 = "00000409"
+  subkeys=0
+key [Keyboard Layout\Substitutes] open=0
+  subkeys=0
+key [Keyboard Layout] open=0
+  subkeys=3
+LoadLibrary(system\kbdus.dll)=ok
+ export KbdLayerDescriptor=yes
+ export KbdNlsLayerDescriptor=no
+ export KbdLayerRealDllFile=no
+ export KbdLayerMultiDescriptor=no
+ export KbdLayerRealDllFileNT4=no
+ export dir name=KBDUS.dll base=1 functions=1 names=1
+  KbdLayerDescriptor @1
+KbdLayerDescriptor -> tables
+KBDTABLES ptr=8 offsets mod=0 vkw=8 dead=16 names=24 ext=32 deadnames=40 vsc=48 max=56 e0=64 e1=72 flags=80 lgmax=84 cblg=85 lig=88 type=96 subtype=100
+ fLocaleFlags=00010000 nLgMax=0 cbLgEntry=0 dwType=0 dwSubType=0 bMaxVSCtoVK=127
+ modifiers wMaxModBits=3 ModNumber=0 1 2 3 
+ vk_to_bit: 10=1 11=2 12=4
+ table 0 n=3 cb=8
+  vk=db attr=00 005b 007b 001b
+  vk=dd attr=00 005d 007d 001d
+  vk=dc attr=00 005c 007c 001c
+  vk=e2 attr=00 005c 007c 001c
+  vk=08 attr=00 0008 0008 007f
+  vk=1b attr=00 001b 001b 001b
+  vk=0d attr=00 000d 000d 000a
+  vk=20 attr=00 0020 0020 0020
+  vk=03 attr=00 0003 0003 0003
+ table 1 n=4 cb=10
+  vk=32 attr=00 0032 0040 f000 0000
+  vk=36 attr=00 0036 005e f000 001e
+  vk=bd attr=00 002d 005f f000 001f
+ table 2 n=2 cb=6
+  vk=c0 attr=00 0060 007e
+  vk=31 attr=00 0031 0021
+  vk=33 attr=00 0033 0023
+  vk=34 attr=00 0034 0024
+  vk=35 attr=00 0035 0025
+  vk=37 attr=00 0037 0026
+  vk=38 attr=00 0038 002a
+  vk=39 attr=00 0039 0028
+  vk=30 attr=00 0030 0029
+  vk=bb attr=00 003d 002b
+  vk=51 attr=01 0071 0051
+  vk=57 attr=01 0077 0057
+  vk=45 attr=01 0065 0045
+  vk=52 attr=01 0072 0052
+  vk=54 attr=01 0074 0054
+  vk=59 attr=01 0079 0059
+  vk=55 attr=01 0075 0055
+  vk=49 attr=01 0069 0049
+  vk=4f attr=01 006f 004f
+  vk=50 attr=01 0070 0050
+  vk=41 attr=01 0061 0041
+  vk=53 attr=01 0073 0053
+  vk=44 attr=01 0064 0044
+  vk=46 attr=01 0066 0046
+  vk=47 attr=01 0067 0047
+  vk=48 attr=01 0068 0048
+  vk=4a attr=01 006a 004a
+  vk=4b attr=01 006b 004b
+  vk=4c attr=01 006c 004c
+  vk=ba attr=00 003b 003a
+  vk=de attr=00 0027 0022
+  vk=5a attr=01 007a 005a
+  vk=58 attr=01 0078 0058
+  vk=43 attr=01 0063 0043
+  vk=56 attr=01 0076 0056
+  vk=42 attr=01 0062 0042
+  vk=4e attr=01 006e 004e
+  vk=4d attr=01 006d 004d
+  vk=bc attr=00 002c 003c
+  vk=be attr=00 002e 003e
+  vk=bf attr=00 002f 003f
+  vk=6e attr=00 002e 002e
+  vk=09 attr=00 0009 0009
+  vk=6b attr=00 002b 002b
+  vk=6f attr=00 002f 002f
+  vk=6a attr=00 002a 002a
+  vk=6d attr=00 002d 002d
+ table 3 n=1 cb=4
+  vk=60 attr=00 0030
+  vk=61 attr=00 0031
+  vk=62 attr=00 0032
+  vk=63 attr=00 0033
+  vk=64 attr=00 0034
+  vk=65 attr=00 0035
+  vk=66 attr=00 0036
+  vk=67 attr=00 0037
+  vk=68 attr=00 0038
+  vk=69 attr=00 0039
+ deadkeys: none
+ names:
+  01 "Esc"
+  0e "Backspace"
+  0f "Tab"
+  1c "Enter"
+  1d "Ctrl"
+  2a "Shift"
+  36 "Right Shift"
+  37 "Num *"
+  38 "Alt"
+  39 "Space"
+  3a "Caps Lock"
+  3b "F1"
+  3c "F2"
+  3d "F3"
+  3e "F4"
+  3f "F5"
+  40 "F6"
+  41 "F7"
+  42 "F8"
+  43 "F9"
+  44 "F10"
+  45 "Pause"
+  46 "Scroll Lock"
+  47 "Num 7"
+  48 "Num 8"
+  49 "Num 9"
+  4a "Num -"
+  4b "Num 4"
+  4c "Num 5"
+  4d "Num 6"
+  4e "Num +"
+  4f "Num 1"
+  50 "Num 2"
+  51 "Num 3"
+  52 "Num 0"
+  53 "Num Del"
+  54 "Sys Req"
+  57 "F11"
+  58 "F12"
+  7c "F13"
+  7d "F14"
+  7e "F15"
+  7f "F16"
+  80 "F17"
+  81 "F18"
+  82 "F19"
+  83 "F20"
+  84 "F21"
+  85 "F22"
+  86 "F23"
+  87 "F24"
+ names_ext:
+  1c "Num Enter"
+  1d "Right Ctrl"
+  35 "Num /"
+  37 "Prnt Scrn"
+  38 "Right Alt"
+  45 "Num Lock"
+  46 "Break"
+  47 "Home"
+  48 "Up"
+  49 "Page Up"
+  4b "Left"
+  4d "Right"
+  4f "End"
+  50 "Down"
+  51 "Page Down"
+  52 "Insert"
+  53 "Delete"
+  54 "<00>"
+  56 "Help"
+  5b "Left Windows"
+  5c "Right Windows"
+  5d "Application"
+ names_dead: none
+ vsc_to_vk: 00ff 001b 0031 0032 0033 0034 0035 0036 0037 0038 0039 0030 00bd 00bb 0008 0009 0051 0057 0045 0052 0054 0059 0055 0049 004f 0050 00db 00dd 000d 00a2 0041 0053 0044 0046 0047 0048 004a 004b 004c 00ba 00de 00c0 00a0 00dc 005a 0058 0043 0056 0042 004e 004d 00bc 00be 00bf 01a1 026a 00a4 0020 0014 0070 0071 0072 0073 0074 0075 0076 0077 0078 0079 0390 0291 0c24 0c26 0c21 006d 0c25 0c0c 0c27 006b 0c23 0c28 0c22 0c2d 0c2e 002c 00ff 00e2 007a 007b 000c 00ee 00f1 00ea 00f9 00f5 00f3 00ff 00ff 00fb 002f 007c 007d 007e 007f 0080 0081 0082 0083 0084 0085 0086 00ed 00ff 00e9 00ff 00c1 00ff 00ff 0087 00ff 00ff 00ff 00ff 00eb 0009 00ff 00c2
+ vsc_vk_e0: 10=01b1 19=01b0 1d=01a3 20=01ad 21=01b7 22=01b3 24=01b2 2e=01ae 30=01af 32=01ac 35=016f 37=012c 38=01a5 47=0124 48=0126 49=0121 4b=0125 4d=0127 4f=0123 50=0128 51=0122 52=012d 53=012e 5b=015b 5c=015c 5d=015d 5f=015f 65=01aa 66=01ab 67=01a8 68=01a9 69=01a7 6a=01a6 6b=01b6 6c=01b4 6d=01b5 1c=010d 46=0103
+ vsc_vk_e1: 1d=0013
+ ligatures: none

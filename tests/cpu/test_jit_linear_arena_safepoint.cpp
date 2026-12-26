@@ -124,7 +124,7 @@ TEST_F(JitLinearTest, HostCallSafepointUnchangedGenerationContinues) {
 // its own host calls too. The contract through all of it: the thread holds
 // no lease at any instant it is inside a host call, a reclaim can therefore
 // retire code while both levels are parked, and every level learns of the
-// retirement when it unparks — the outer chain must not continue into a
+// retirement when it unparks -- the outer chain must not continue into a
 // compiled pointer it cached before the nested callback ran.
 TEST_F(JitLinearTest, HostCallSafepointNestsAcrossReentrantGuestCallback) {
     using Safepoint = JitCodeArena::HostCallSafepoint;
@@ -145,7 +145,7 @@ TEST_F(JitLinearTest, HostCallSafepointNestsAcrossReentrantGuestCallback) {
 
     // The host call re-enters the guest: a nested chain takes a fresh lease.
     // It is a real acquire, not a nesting increment, because the outer lease
-    // is parked — so the nested chain's own safepoint must retract it again.
+    // is parked -- so the nested chain's own safepoint must retract it again.
     Lease nested{Lease::StableExecution{}};
     ASSERT_TRUE(static_cast<bool>(nested));
     EXPECT_TRUE(Lease::thread_holds());

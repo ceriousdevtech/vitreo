@@ -4,8 +4,17 @@
 #import <Metal/Metal.h>
 #import <IOSurface/IOSurface.h>
 #include "graphics/metal/metal_texture.hpp"
+#include "graphics/contracts/backend_memory.hpp"
 #include "graphics/metal/metal_tiled.hpp"
 #include "graphics/contracts/format_converter.hpp"
+#include "graphics/metal/metal_backend_enums.hpp"
+#include "core/base/profile_switches.hpp"
+
+#include <array>
+#include <mutex>
+#include <set>
+#include <tuple>
+#include <unordered_map>
 
 #include <algorithm>
 #include <cstdio>
@@ -17,7 +26,7 @@ namespace {
 /// Metal aborts the process from -[MTLTextureDescriptor validateWithDevice:]
 /// when a descriptor names a pixel format the device does not implement, so an
 /// unmappable guest format must be rejected before it reaches Metal. Vitreo's
-/// contract is to fail the guest's creation call honestly, not to die.
+/// contract is to fail the guest's creation call, not to die.
 ///
 /// 0 is the converters' "no Metal equivalent" result. 255
 /// (Depth24Unorm_Stencil8) is unimplemented on every Apple-family GPU; the
@@ -123,6 +132,53 @@ u32 iosurface_bytes_per_element(u32 mtl_pixel_format) noexcept {
     }
 }
 
+namespace {
+
+/// VITREO_PRESENT_RATE: one line per kind of render-target or depth texture
+/// of at least 512x512, saying whether it keeps lossless compression and,
+/// when not, why (PixelFormatView: a typeless or UAV resource; ShaderWrite:
+/// a UAV; plain contents). The GPU cost of a frame's passes follows it.
+void note_render_texture(id<MTLTexture> texture, bool placed) {
+    static const bool on = switches::profile::present_rate.enabled();
+    if (!on || texture == nil) return;
+    const MTLTextureUsage usage = texture.usage;
+    if ((usage & MTLTextureUsageRenderTarget) == 0 ||
+        texture.width * texture.height < 512u * 512u) {
+        return;
+    }
+    const bool optimized = texture.allowGPUOptimizedContents &&
+                           texture.storageMode == MTLStorageModePrivate;
+    const bool pfv = (usage & MTLTextureUsagePixelFormatView) != 0;
+    const bool write = (usage & MTLTextureUsageShaderWrite) != 0;
+    using Key = std::tuple<unsigned long, unsigned long, unsigned long, unsigned long,
+                           unsigned long, bool, bool>;
+    static std::mutex mu;
+    static std::set<Key> seen;
+    {
+        std::lock_guard<std::mutex> lock(mu);
+        if (seen.size() > 512 ||
+            !seen.insert(Key{texture.pixelFormat, texture.width, texture.height,
+                             usage, texture.sampleCount, placed, optimized})
+                 .second) {
+            return;
+        }
+    }
+    std::fprintf(stderr,
+                 "[metal-rt] %lux%lu fmt=%lu samples=%lu mips=%lu %s usage=0x%lx "
+                 "compressible=%d%s%s%s\n",
+                 static_cast<unsigned long>(texture.width),
+                 static_cast<unsigned long>(texture.height),
+                 static_cast<unsigned long>(texture.pixelFormat),
+                 static_cast<unsigned long>(texture.sampleCount),
+                 static_cast<unsigned long>(texture.mipmapLevelCount),
+                 placed ? "placed" : "committed",
+                 static_cast<unsigned long>(usage),
+                 optimized && !pfv ? 1 : 0, pfv ? " pfv" : "",
+                 write ? " shader-write" : "", optimized ? "" : " plain");
+}
+
+}  // namespace
+
 /// The Metal descriptor for @p desc, or nil when it cannot be expressed.
 /// Shared by texture creation and by the placement-heap size query
 /// (placement_size_and_align), so a texture placed in a heap is exactly the one its
@@ -151,12 +207,11 @@ static MTLTextureDescriptor* texture_descriptor_for(const TextureDesc& desc) {
         mtl_usage |= MTLTextureUsageRenderTarget;
     }
     // Learn D3D11_TEX2D_SRV: an SRV may expose a mip window smaller than
-    // the resource. Metal requires PixelFormatView to create that view.
-    if ((mtl_usage & MTLTextureUsageShaderRead) != 0 &&
-        (desc.mip_levels > 1 || desc.array_size > 1)) {
-        mtl_usage |= MTLTextureUsagePixelFormatView;
-    }
-    td.usage = mtl_usage;
+    // the resource. A view of the texture's own format (or its sRGB twin)
+    // with other levels, slices, type or swizzle needs no PixelFormatView,
+    // which would turn lossless compression off; the caller asks for it
+    // (usage) only when a view may reinterpret the format.
+    td.usage = metal_atomic_usage(td.pixelFormat, mtl_usage);
     if (desc.placement_sparse) {
         if (@available(macOS 26.0, *)) {
             td.placementSparsePageSize = MTLSparsePageSize64;
@@ -193,14 +248,7 @@ static MTLTextureDescriptor* texture_descriptor_for(const TextureDesc& desc) {
     }
     if (desc.heap_placed) {
         // A texture placed in a D3D12 heap (CreatePlacedResource) takes the
-        // heap's storage and hazard tracking -- a GPU-private placement heap
-        // is Private and tracked (MetalBackendHeap), which is also what a
-        // size query without a heap assumes. It keeps plain (uncompressed)
-        // contents: lossless compression keeps metadata outside the texture's
-        // bytes, so an aliased resource written over the same memory would
-        // leave it stale (the reason tiled textures do the same, above), and
-        // D3D12 aliasing is a contract (Learn, "Memory aliasing and data
-        // inheritance").
+        // heap's storage and hazard tracking.
         td.storageMode = MTLStorageModePrivate;
         td.hazardTrackingMode = MTLHazardTrackingModeTracked;
         if (desc.placement_heap != nullptr) {
@@ -209,23 +257,103 @@ static MTLTextureDescriptor* texture_descriptor_for(const TextureDesc& desc) {
             td.cpuCacheMode = heap.cpuCacheMode;
             td.hazardTrackingMode = heap.hazardTrackingMode;
         }
-        td.allowGPUOptimizedContents = NO;
+        // In a GPU-private heap it keeps lossless compression, as a
+        // committed texture does. D3D12 aliasing allows it (Learn, "Memory
+        // aliasing and data inheritance"): once another resource on the same
+        // memory is used, this one's contents are undefined ("Reads of
+        // invalidated resources result in undefined resource contents"), and
+        // a render target or depth stencil must first be cleared, discarded
+        // or fully copied; both rewrite every tile's data and metadata.
+        // Inheritance is defined only between textures whose "entire
+        // resource description must be identical" at the same offset (ROW_
+        // MAJOR, standard-swizzle and cross-adapter textures, the other
+        // cases, are refused at creation): an identical Metal descriptor at
+        // the same placement offset has the same layout, metadata included,
+        // because a placement texture lives entirely inside the size and
+        // alignment heapTextureSizeAndAlign gave it. A CPU-visible heap keeps
+        // plain contents for Map / WriteToSubresource.
+        // Uncompressed placed render targets doubled the bandwidth of every
+        // UE transient (RDG) target against D3D11's committed textures.
+        if (td.storageMode != MTLStorageModePrivate) {
+            td.allowGPUOptimizedContents = NO;
+        }
     }
     return td;
 }
 
+/// The answers placement_size_and_align has had. Each is a constant of the
+/// device and the description, and asking builds a descriptor object and goes
+/// through the driver, twice for each vkCreateImage. A program that
+/// streams textures creates hundreds of a few dozen shapes in one go, with
+/// its frame waiting.
+class PlacementCache {
+public:
+    using Key = std::array<u64, 9>;
+    static Key key_of(void* device, const TextureDesc& d, BackendHeapStorage storage) {
+        const auto two = [](u32 a, u32 b) { return u64{a} << 32 | b; };
+        return {reinterpret_cast<uintptr_t>(device), two(d.width, d.height),
+                two(d.depth, d.mip_levels), two(d.array_size, d.pixel_format),
+                two(d.texture_type, d.usage), two(d.storage_mode, d.sample_count),
+                two(d.channel_swizzle, static_cast<u32>(storage)),
+                two(d.render_target, d.shareable), d.placement_sparse};
+    }
+    /// False when @p key was never asked. A size of 0: Metal cannot place it.
+    bool find(const Key& key, MTLSizeAndAlign& out) {
+        std::lock_guard<std::mutex> lock(m_mu);
+        const auto it = m_known.find(key);
+        if (it == m_known.end()) return false;
+        out = it->second;
+        return true;
+    }
+    void add(const Key& key, MTLSizeAndAlign placement) {
+        std::lock_guard<std::mutex> lock(m_mu);
+        // Far more shapes than a program uses; start over rather than grow.
+        if (m_known.size() >= 16384) m_known.clear();
+        m_known[key] = placement;
+    }
+
+private:
+    struct Hash {
+        usize operator()(const Key& key) const noexcept {
+            u64 h = 0;
+            for (const u64 v : key) h = (h ^ v) * 0x9E3779B97F4A7C15ull, h ^= h >> 32;
+            return static_cast<usize>(h);
+        }
+    };
+    std::mutex m_mu;
+    std::unordered_map<Key, MTLSizeAndAlign, Hash> m_known;
+};
+
 bool MetalTexture::placement_size_and_align(void* device,
                                             const TextureDesc& desc,
-                                            u64& size, u64& alignment) {
+                                            u64& size, u64& alignment,
+                                            BackendHeapStorage storage) {
     id<MTLDevice> mtl_device = (__bridge id<MTLDevice>)device;
     if (mtl_device == nil || !desc.heap_placed ||
         !metal_pixel_format_supported(mtl_device, desc.pixel_format)) {
         return false;
     }
+    static PlacementCache cache;
+    const PlacementCache::Key key = PlacementCache::key_of(device, desc, storage);
+    MTLSizeAndAlign placement{};
+    if (cache.find(key, placement)) {
+        if (placement.size == 0) return false;
+        size = placement.size;
+        alignment = placement.align;
+        return true;
+    }
     MTLTextureDescriptor* td = texture_descriptor_for(desc);
     if (td == nil) return false;
-    const MTLSizeAndAlign placement =
-        [mtl_device heapTextureSizeAndAlignWithDescriptor:td];
+    if (storage != BackendHeapStorage::Private) {
+        td.storageMode = MTLStorageModeShared;
+        td.cpuCacheMode = storage == BackendHeapStorage::SharedWriteCombined
+                              ? MTLCPUCacheModeWriteCombined
+                              : MTLCPUCacheModeDefaultCache;
+        // What texture_descriptor_for gives a texture in such a heap.
+        td.allowGPUOptimizedContents = NO;
+    }
+    placement = [mtl_device heapTextureSizeAndAlignWithDescriptor:td];
+    cache.add(key, placement);
     if (placement.size == 0) return false;
     size = placement.size;
     alignment = placement.align;
@@ -253,6 +381,7 @@ MetalTexture::MetalTexture(void* device, const TextureDesc& desc,
         m_desc.storage_mode = static_cast<u32>(heap.storageMode);
         id<MTLTexture> placed = [heap newTextureWithDescriptor:td
                                                         offset:desc.heap_offset];
+        note_render_texture(placed, true);
         m_texture = (__bridge_retained void*)placed;
         return;
     }
@@ -360,6 +489,7 @@ MetalTexture::MetalTexture(void* device, const TextureDesc& desc,
         m_desc.shared_record.clear();
         tex = [mtl_device newTextureWithDescriptor:td];
     }
+    note_render_texture(tex, false);
     m_texture = (__bridge_retained void*)tex;
 
     VITREO_TRACE("[texture] created %ux%u fmt=%u\n",
@@ -501,7 +631,7 @@ MetalTexture::MetalTexture(void* device, void* buffer, usize offset,
 
     MTLTextureUsage mtl_usage = static_cast<MTLTextureUsage>(desc.usage);
     if (desc.render_target) mtl_usage |= MTLTextureUsageRenderTarget;
-    td.usage = mtl_usage;
+    td.usage = metal_atomic_usage(td.pixelFormat, mtl_usage);
 
     id<MTLTexture> tex = [mtl_buffer newTextureWithDescriptor:td
                                                        offset:offset
@@ -525,6 +655,27 @@ MetalTexture::~MetalTexture() {
         CFRelease(static_cast<IOSurfaceRef>(m_iosurface));
         m_iosurface = nullptr;
     }
+    if (m_plane_surface) {
+        CFRelease(static_cast<IOSurfaceRef>(m_plane_surface));
+        m_plane_surface = nullptr;
+    }
+}
+
+MetalTexture::NativeStorage MetalTexture::native_storage() const {
+    NativeStorage storage = m_native_storage.load(std::memory_order_relaxed);
+    if (storage != NativeStorage::Unknown) return storage;
+    storage = NativeStorage::Other;
+    @autoreleasepool {
+        const id<MTLTexture> native = (__bridge id<MTLTexture>)m_texture;
+        if (native != nil && [native respondsToSelector:@selector(isSparse)] && !native.isSparse &&
+            native.storageMode == MTLStorageModePrivate && native.buffer == nil && native.iosurface == nullptr) {
+            const id<MTLHeap> heap = native.heap;
+            if (heap == nil) storage = NativeStorage::Own;
+            else if (heap.type == MTLHeapTypePlacement) storage = NativeStorage::Placed;
+        }
+    }
+    m_native_storage.store(storage, std::memory_order_relaxed);
+    return storage;
 }
 
 u32 MetalTexture::shared_handle() const {
@@ -561,7 +712,9 @@ void MetalTexture::upload_rows(const void* data, usize bytes_per_row,
     if (block_bytes != 0) {
         if (row_y != 0 || row_height != h) return;
         MTLRegion region = MTLRegionMake2D(0, 0, w, h);
-        const usize row_count = static_cast<usize>((h + 3u) / 4u);
+        const usize row_count = static_cast<usize>(
+            (h + compressed_block_extent_mtl(m_desc.pixel_format).height - 1u) /
+            compressed_block_extent_mtl(m_desc.pixel_format).height);
         const usize bytes_per_image = bytes_per_row * row_count;
         [tex replaceRegion:region
                mipmapLevel:mip
@@ -580,6 +733,42 @@ void MetalTexture::upload_rows(const void* data, usize bytes_per_row,
              withBytes:data
            bytesPerRow:bytes_per_row
            bytesPerImage:bytes_per_image];
+}
+
+bool MetalTexture::host_copy(bool write, void* data, usize bytes_per_row, u32 mip,
+                             u32 slice, u32 x, u32 y, u32 z, u32 width, u32 height) {
+    id<MTLTexture> tex = (__bridge id<MTLTexture>)m_texture;
+    if (tex == nil || data == nullptr || width == 0 || height == 0 ||
+        tex.storageMode != MTLStorageModeShared || tex.sampleCount > 1 ||
+        mip >= tex.mipmapLevelCount) {
+        return false;
+    }
+    switch (tex.pixelFormat) {
+    case MTLPixelFormatDepth16Unorm:
+    case MTLPixelFormatDepth32Float:
+    case MTLPixelFormatStencil8:
+    case MTLPixelFormatDepth32Float_Stencil8: return false;
+    default: break;
+    }
+    const u32 level_width = std::max(1u, m_desc.width >> mip);
+    const u32 level_height = std::max(1u, m_desc.height >> mip);
+    if (x >= level_width || y >= level_height || width > level_width - x ||
+        height > level_height - y) {
+        return false;
+    }
+    const u32 block_height =
+        std::max(1u, compressed_block_bytes_mtl(m_desc.pixel_format) != 0
+                         ? compressed_block_extent_mtl(m_desc.pixel_format).height : 1u);
+    const usize bytes_per_image = bytes_per_row * ((height + block_height - 1u) / block_height);
+    const MTLRegion region = MTLRegionMake3D(x, y, z, width, height, 1);
+    if (write) {
+        [tex replaceRegion:region mipmapLevel:mip slice:slice withBytes:data
+               bytesPerRow:bytes_per_row bytesPerImage:bytes_per_image];
+    } else {
+        [tex getBytes:data bytesPerRow:bytes_per_row bytesPerImage:bytes_per_image
+           fromRegion:region mipmapLevel:mip slice:slice];
+    }
+    return true;
 }
 
 void MetalTexture::upload_region(const void* data, usize bytes_per_row,
@@ -625,7 +814,9 @@ void MetalTexture::upload_volume(const void* data, usize bytes_per_row,
     // Compressed volume mips are full-level only.
     const u32 block_bytes = compressed_block_bytes_mtl(m_desc.pixel_format);
     if (block_bytes != 0) {
-        const usize row_count = static_cast<usize>((h + 3u) / 4u);
+        const usize row_count = static_cast<usize>(
+            (h + compressed_block_extent_mtl(m_desc.pixel_format).height - 1u) /
+            compressed_block_extent_mtl(m_desc.pixel_format).height);
         if (bytes_per_image < bytes_per_row * row_count) return;
     } else if (bytes_per_image < bytes_per_row * h) {
         return;

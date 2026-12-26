@@ -269,10 +269,10 @@ TEST(JitLinearFaultOwnershipTest, PreciseRipMapResolvesSplitBlocksByBothRanges) 
 // The M5 flag-recovery descriptor: publication validation and round-trip.
 //
 // `JitFlagRecovery` is what lets a block skip the three CpuState stores that
-// publish a lazy flag record — the handler rebuilds the record from the
+// publish a lazy flag record -- the handler rebuilds the record from the
 // interrupted register file instead. Nothing produces a descriptor yet (the
 // emitter still publishes every record), so these tests are what keep the
-// mechanism honest until it has a caller: publication must reject anything
+// mechanism correct until it has a caller: publication must reject anything
 // the signal handler could not safely act on, because the handler's only
 // alternatives are a wrong reconstruction or an out-of-bounds read of the
 // interrupted register file.
@@ -287,7 +287,7 @@ TEST(JitFlagRecoveryTest, PublicationRejectsDescriptorsTheHandlerCannotUse) {
     };
 
     JitFlagRecovery good{};
-    good.flag_op = 1;          // FlagOp::Add8 — any nonzero, valid op
+    good.flag_op = 1;          // FlagOp::Add8 -- any nonzero, valid op
     good.src_reg = 23;
     good.dst_reg = JitFlagRecovery::kImmediate;
     good.dst_imm = 0x1234;

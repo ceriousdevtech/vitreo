@@ -289,7 +289,7 @@ protected:
                     wptr(static_cast<GuestAddr>(args[2]), f.misc);
                     return 0;
                 }
-                if (guid_eq(iid, ds::sdk::IID_IBaseFilter) || iid.Data1 == 0) {
+                if (guid_eq(iid, ds::sdk::IID_IBaseFilter) || iid.data1 == 0) {
                     wptr(static_cast<GuestAddr>(args[2]), f.addr);
                     ++f.refs;
                     return 0;
@@ -330,7 +330,7 @@ protected:
                     wptr(static_cast<GuestAddr>(args[2]), p.seek);
                     return 0;
                 }
-                if (guid_eq(iid, ds::sdk::IID_IPin) || iid.Data1 == 0) {
+                if (guid_eq(iid, ds::sdk::IID_IPin) || iid.data1 == 0) {
                     wptr(static_cast<GuestAddr>(args[2]), p.addr);
                     return 0;
                 }
@@ -420,7 +420,7 @@ protected:
         switch (slot) {
         case 1: case 2: return 1;
         case 3: (void)memory_.write_u32(a1, 0x3f); return 0;
-        case 5: return read_guid_at(a1).Data1 == ds::sdk::TIME_FORMAT_MEDIA_TIME.Data1 ? 0u : 1u;
+        case 5: return read_guid_at(a1).data1 == ds::sdk::TIME_FORMAT_MEDIA_TIME.data1 ? 0u : 1u;
         case 10: case 11: (void)memory_.write_u64(a1, kDuration); return 0;
         case 14: {
             const i64 cur = a1 != 0 ? static_cast<i64>(memory_.read_u64(a1).value_or(0)) : -1;
@@ -991,7 +991,7 @@ TEST_P(FilterGraphConnectTest, FileSourceAsyncFollowsTheStockReader) {
     EXPECT_EQ(wstr(out_ptr(Q)), u"C:\\movies\\clip.webm");
     const MediaType cur = ds::read_media_type(m, Q + 16);
     EXPECT_TRUE(guid_eq(cur.major, ds::sdk::MEDIATYPE_Stream));
-    EXPECT_EQ(cur.sub.Data1, 0u);
+    EXPECT_EQ(cur.sub.data1, 0u);
     EXPECT_TRUE(cur.fixed);
     EXPECT_EQ(cur.sample_size, 1u);
     EXPECT_TRUE(cur.format_bytes.empty());

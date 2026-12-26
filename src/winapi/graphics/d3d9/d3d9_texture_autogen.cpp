@@ -13,7 +13,7 @@
 #include <cstring>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 using namespace d3d9_resources_detail;
 
@@ -50,7 +50,7 @@ void downsample_point_3d(const u8* src, u32 src_w, u32 src_h, u32 src_d,
 }
 
 [[nodiscard]] bool upload_autogen_level_2d(
-    graphics::BackendTexture2D* backend, unsigned level, unsigned face,
+    ::vitreo::graphics::BackendTexture2D* backend, unsigned level, unsigned face,
     u32 format, u32 width, u32 height, const u8* pixels, u32 pitch,
     bool cube) {
     if (backend == nullptr || pixels == nullptr) return false;
@@ -321,4 +321,4 @@ void D3D9Manager::generate_autogen_mips(Marshaler& m, TextureState& texture,
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

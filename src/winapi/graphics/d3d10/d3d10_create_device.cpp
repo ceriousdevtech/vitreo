@@ -20,7 +20,7 @@
 #include <thread>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d10 {
 namespace {
 
 constexpr u32 kDxgiErrorSdkComponentMissing = 0x887A002Du;
@@ -38,6 +38,10 @@ constexpr u32 kD3D10KeptFlags = 0x1u | 0x8u | 0x80u;
 constexpr u32 kD3D10BgraSupport = 0x20u;
 
 } // namespace
+
+} // namespace vitreo::winapi::d3d10
+
+namespace vitreo::winapi {
 
 // -----------------------------------------------------------------------------
 // D3D10CreateDevice(1) / D3D10CreateDeviceAndSwapChain(1)
@@ -130,7 +134,7 @@ void D3D11Manager::d3d10_create_device(Marshaler& m, bool api_10_1,
                  "no reference rasterizer");
             return;
         case d3d10::DRIVER_TYPE_WARP:
-            // As D3D11CreateDevice (contract audit area 01): no WARP adapter
+            // As D3D11CreateDevice: no WARP adapter
             // exists here, so a device claiming to be one is not handed out.
             fail(kDxgiErrorUnsupported, "no WARP adapter");
             return;
@@ -211,7 +215,7 @@ void D3D11Manager::d3d10_create_device(Marshaler& m, bool api_10_1,
     d.d3d10_api_10_0 = !api_10_1;
     // A D3D10 device is thread-safe from creation (measured:
     // ID3D10Multithread::GetMultithreadProtected is TRUE).
-    d.multithread_protected = true;
+    d.locks->multithread_protected.store(true, std::memory_order_release);
 
     GuestAddr swap_chain = 0;
     u32 result = kSOk;
@@ -226,13 +230,13 @@ void D3D11Manager::d3d10_create_device(Marshaler& m, bool api_10_1,
             return;
         }
     }
-    ++d.device_ref_count;
+    (void)d.ref_counts.retain_device();
     if (m.write_ptr(device_out, d.d3d10_device_interface).is_err() ||
         (swap_chain != 0 &&
          m.write_ptr(swap_chain_out, swap_chain).is_err())) {
         (void)m.write_ptr(device_out, 0);
         if (swap_chain != 0) (void)release_swap_chain(swap_chain);
-        --d.device_ref_count;
+        (void)d.ref_counts.release_device();
         destroy_if_unreferenced(owner);
         fail(kEPointer, "output");
         return;

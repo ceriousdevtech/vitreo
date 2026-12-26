@@ -7,13 +7,13 @@
 
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <mutex>
 #include <string>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 u32 User32ExtManager::register_window_message(const std::string& name) {
     // RegisterWindowMessage and RegisterClipboardFormat share the user atom
@@ -87,4 +87,4 @@ void User32ExtManager::impl_RegisterWindowMessageA(Marshaler& m) {
     m.set_return(id);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

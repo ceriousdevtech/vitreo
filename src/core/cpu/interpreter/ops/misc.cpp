@@ -3,6 +3,7 @@
 // Miscellaneous instruction execution (LEA, NOP, INT, HLT, UD2, CPUID, RDTSC, XCHG)
 
 #include "exec_ops.hpp"
+#include "core/cpu/core_cpu_switches.hpp"
 #include "core/cpu/cpuid_synth.hpp"
 #include "helpers.hpp"
 #include <vitreo/virtual_tsc.hpp>
@@ -19,7 +20,11 @@ u64 virtual_tsc_ticks() noexcept {
     // helper come through here, so one observation covers every guest RDTSC.
     // QueryPerformanceCounter reads ::vitreo::virtual_tsc_ticks directly and is
     // instrumented at its own call sites, keeping the two APIs distinguishable.
-    const u64 tsc = ::vitreo::virtual_tsc_ticks();
+    // VITREO_RDTSC_FAST (default on): scale host ticks with one multiply
+    // instead of ns + a 128-bit divide (18.7 -> ~6 ns per read).
+    const u64 tsc = switches::core_cpu::rdtsc_fast.enabled()
+                        ? ::vitreo::virtual_tsc_ticks_fast()
+                        : ::vitreo::virtual_tsc_ticks();
     ::vitreo::time_diag_observe(::vitreo::TimeApi::Rdtsc, tsc);
     return tsc;
 }
@@ -87,7 +92,7 @@ ExecResult exec_int(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             return ExecResult::Interrupt;
         }
 
-        // INTO — Intel SDM INT n/INTO/INT3: if OF=1, interrupt 4 (like INT 4).
+        // INTO -- Intel SDM INT n/INTO/INT3: if OF=1, interrupt 4 (like INT 4).
         // RIP is not advanced before Interrupt (same as INT_IMM8).
         case Opcode::INTO: {
             ctx.cpu.materialize_lazy_flags();
@@ -253,13 +258,13 @@ ExecResult exec_misc(ExecContext& ctx, const DecodedInstruction& instr) noexcept
             ctx.exception = CpuException::InvalidOpcode;
             return ExecResult::Exception;
 
-        // SALC (D6): AL = CF ? 0xFF : 0x00. Undocumented; affects NO flags.
+        // SALC (D6): AL = CF ? 0xFF : 0x00. Undocumented; affects no flags.
         // Decoded only outside 64-bit mode, so no mode check is needed here.
         case Opcode::SALC:
             ctx.cpu.gpr.set8l(0, ctx.cpu.flags.cf() ? u8{0xFF} : u8{0x00});
             return ExecResult::Continue;
 
-        // ARPL r/m16, r16 (63 /r) — Adjust RPL Field of Segment Selector.
+        // ARPL r/m16, r16 (63 /r) -- Adjust RPL Field of Segment Selector.
         // Intel SDM Vol. 2 ARPL:
         //   IF DEST.RPL < SRC.RPL THEN ZF = 1; DEST.RPL = SRC.RPL
         //                         ELSE ZF = 0
@@ -321,6 +326,65 @@ ExecResult exec_misc(ExecContext& ctx, const DecodedInstruction& instr) noexcept
             return ExecResult::Continue;
         }
         
+        // SGDT / SIDT / SLDT / STR / SMSW (Intel SDM Vol. 2). User mode may
+        // execute them unless CR4.UMIP is set, and the virtual CPU does not
+        // advertise UMIP. What 64-bit Windows shows a user-mode caller
+        // (tools/oracle_probe/descriptor_table_insn_probe): a GDT limit of
+        // 7Fh and an IDT limit of FFFh with kernel-space bases, no LDT, the
+        // task register 40h, and CR0 = PE|MP|ET|NE|WP|AM|PG. The bases are
+        // Vitreo's own kernel-space addresses: a guest cannot read through
+        // them, as it cannot on Windows.
+        case Opcode::SGDT_M:
+        case Opcode::SIDT_M: {
+            constexpr u64 kGdtBase = 0xFFFFF80080001000ull;
+            constexpr u64 kIdtBase = 0xFFFFF80080000000ull;
+            const bool gdt = instr.opcode == Opcode::SGDT_M;
+            auto addr = calc_effective_address(ctx, instr.operands[0].mem);
+            if (!addr) {
+                ctx.exception = CpuException::GeneralProtection;
+                return ExecResult::Exception;
+            }
+            // A 16-bit limit, then the base: 8 bytes in 64-bit mode, 4
+            // otherwise.
+            const u8 base_size = ctx.cpu.is_64bit() ? 8 : 4;
+            const u64 base = gdt ? kGdtBase : kIdtBase;
+            if (!write_memory(ctx, addr.value(), gdt ? 0x7Fu : 0xFFFu, 2) ||
+                !write_memory(ctx, addr.value() + 2,
+                              base_size == 8 ? base : (base & 0xFFFFFFFFull),
+                              base_size)) {
+                ctx.exception = CpuException::PageFault;
+                return ExecResult::Exception;
+            }
+            return ExecResult::Continue;
+        }
+        case Opcode::SLDT_RM:
+        case Opcode::STR_RM:
+        case Opcode::SMSW_RM: {
+            constexpr u64 kCr0 = 0x80050033ull;
+            const u64 value = instr.opcode == Opcode::SLDT_RM ? 0
+                            : instr.opcode == Opcode::STR_RM ? 0x40 : kCr0;
+            const auto& dst = instr.operands[0];
+            if (is_mem_type(dst.type)) {
+                // The memory form stores 16 bits whatever the operand size.
+                auto addr = calc_effective_address(ctx, dst.mem);
+                if (!addr) {
+                    ctx.exception = CpuException::GeneralProtection;
+                    return ExecResult::Exception;
+                }
+                if (!write_memory(ctx, addr.value(), value & 0xFFFFu, 2)) {
+                    ctx.exception = CpuException::PageFault;
+                    return ExecResult::Exception;
+                }
+                return ExecResult::Continue;
+            }
+            // A 16-bit register keeps its upper bits; a 32-bit one is
+            // zero-extended; a 64-bit one takes the zero-extended value.
+            // SLDT and STR are selectors (16 significant bits); SMSW r32
+            // and r64 store the low 32 bits of CR0.
+            write_register(ctx, dst.type, dst.reg, value);
+            return ExecResult::Continue;
+        }
+
         default:
             ctx.exception = CpuException::InvalidOpcode;
             return ExecResult::Exception;

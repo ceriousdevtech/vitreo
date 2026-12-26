@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <map>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 namespace {
 
@@ -47,7 +47,7 @@ std::vector<MediaRange> read_media(Session& session) {
     }
 
     // The table is keyed by DiskId, not sorted by sequence, and the lookup is
-    // a range search — so sort rather than trusting the row order.
+    // a range search -- so sort rather than trusting the row order.
     std::sort(media.begin(), media.end(),
               [](const MediaRange& a, const MediaRange& b) {
                   return a.last_sequence < b.last_sequence;

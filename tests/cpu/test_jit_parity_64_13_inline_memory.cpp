@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): memory operands
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): memory operands
 // on the inline access fast path.
 
 #include "jit_parity_64_fixture.hpp"
@@ -20,7 +20,7 @@
 // ============================================================================
 
 TEST_F(JitParity64Test, NativeByteMovMemoryRoundTripThroughInlinePath) {
-    constexpr GuestAddr data_address = 0x140020000ull;
+    constexpr GuestAddr data_address = 0x10140020000ull;
     map_tracked_region(data_address, 0x1000);
     ASSERT_TRUE(m_memory->write_u8(data_address + 5, 0xC3));
     // MOV CL,[RAX+5] ; MOV [RAX+6],CL
@@ -36,7 +36,7 @@ TEST_F(JitParity64Test, NativeByteMovMemoryRoundTripThroughInlinePath) {
 }
 
 TEST_F(JitParity64Test, NativeCmp8MemoryOperandMatchesInterpreter) {
-    constexpr GuestAddr data_address = 0x140021000ull;
+    constexpr GuestAddr data_address = 0x10140021000ull;
     map_tracked_region(data_address, 0x1000);
     ASSERT_TRUE(m_memory->write_u8(data_address + 1, 0x0D));
     // The memchr('\r') shape: CMP byte ptr [RAX+1], 0x0D
@@ -45,10 +45,10 @@ TEST_F(JitParity64Test, NativeCmp8MemoryOperandMatchesInterpreter) {
 }
 
 TEST_F(JitParity64Test, NativeCmp8RegAgainstMemoryMatchesInterpreter) {
-    constexpr GuestAddr data_address = 0x140022000ull;
+    constexpr GuestAddr data_address = 0x10140022000ull;
     map_tracked_region(data_address, 0x1000);
     ASSERT_TRUE(m_memory->write_u8(data_address + 2, 0x41));
-    // CMP CL, byte ptr [RAX+2] — the LHS in W0 must survive the load.
+    // CMP CL, byte ptr [RAX+2] -- the LHS in W0 must survive the load.
     check_native_parity({0x3A, 0x48, 0x02},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, data_address);
@@ -57,11 +57,11 @@ TEST_F(JitParity64Test, NativeCmp8RegAgainstMemoryMatchesInterpreter) {
 }
 
 TEST_F(JitParity64Test, NativeSub8MemoryDestinationReadModifyWrite) {
-    constexpr GuestAddr data_address = 0x140023000ull;
+    constexpr GuestAddr data_address = 0x10140023000ull;
     map_tracked_region(data_address, 0x1000);
     ASSERT_TRUE(m_memory->write_u8(data_address + 3, 0x10));
     ASSERT_TRUE(m_memory->write_u8(data_address + 4, 0xEE));  // neighbour
-    // SUB byte ptr [RAX+3], 0x20 — borrows, and must not touch [RAX+4].
+    // SUB byte ptr [RAX+3], 0x20 -- borrows, and must not touch [RAX+4].
     check_native_parity({0x80, 0x68, 0x03, 0x20},
         [](CpuState& cpu) { cpu.gpr.set64(RAX, data_address); });
     auto neighbour = m_memory->read_u8(data_address + 4);
@@ -70,7 +70,7 @@ TEST_F(JitParity64Test, NativeSub8MemoryDestinationReadModifyWrite) {
 }
 
 TEST_F(JitParity64Test, NativeOr8MemoryDestinationReadModifyWrite) {
-    constexpr GuestAddr data_address = 0x140024000ull;
+    constexpr GuestAddr data_address = 0x10140024000ull;
     map_tracked_region(data_address, 0x1000);
     ASSERT_TRUE(m_memory->write_u8(data_address, 0x0F));
     // OR byte ptr [RAX], CL
@@ -82,7 +82,7 @@ TEST_F(JitParity64Test, NativeOr8MemoryDestinationReadModifyWrite) {
 }
 
 TEST_F(JitParity64Test, NativeTest8MemoryOperandMatchesInterpreter) {
-    constexpr GuestAddr data_address = 0x140025000ull;
+    constexpr GuestAddr data_address = 0x10140025000ull;
     map_tracked_region(data_address, 0x1000);
     ASSERT_TRUE(m_memory->write_u8(data_address, 0x80));
     // TEST byte ptr [RAX], 0x80
@@ -91,10 +91,10 @@ TEST_F(JitParity64Test, NativeTest8MemoryOperandMatchesInterpreter) {
 }
 
 TEST_F(JitParity64Test, NativeIncByteMemoryPreservesCarry) {
-    constexpr GuestAddr data_address = 0x140026000ull;
+    constexpr GuestAddr data_address = 0x10140026000ull;
     map_tracked_region(data_address, 0x1000);
     ASSERT_TRUE(m_memory->write_u8(data_address, 0xFF));
-    // INC byte ptr [RAX] — wraps to 0, and CF must survive the RMW because
+    // INC byte ptr [RAX] -- wraps to 0, and CF must survive the RMW because
     // the captured carry is held in X21 across both memory accesses.
     check_native_parity({0xFE, 0x00},
         [](CpuState& cpu) {
@@ -104,16 +104,16 @@ TEST_F(JitParity64Test, NativeIncByteMemoryPreservesCarry) {
 }
 
 TEST_F(JitParity64Test, NativeShrByteMemoryByOneMatchesInterpreter) {
-    constexpr GuestAddr data_address = 0x140027000ull;
+    constexpr GuestAddr data_address = 0x10140027000ull;
     map_tracked_region(data_address, 0x1000);
     ASSERT_TRUE(m_memory->write_u8(data_address, 0x81));
-    // SHR byte ptr [RAX], 1 — CF takes the shifted-out bit.
+    // SHR byte ptr [RAX], 1 -- CF takes the shifted-out bit.
     check_native_parity({0xD0, 0x28},
         [](CpuState& cpu) { cpu.gpr.set64(RAX, data_address); });
 }
 
 TEST_F(JitParity64Test, NativeMovsxFromMemoryMatchesInterpreter) {
-    constexpr GuestAddr data_address = 0x140028000ull;
+    constexpr GuestAddr data_address = 0x10140028000ull;
     map_tracked_region(data_address, 0x1000);
     ASSERT_TRUE(m_memory->write_u8(data_address, 0x80));
     ASSERT_TRUE(m_memory->write_u16(data_address + 2, 0x8001));
@@ -130,7 +130,7 @@ TEST_F(JitParity64Test, NativeMovsxFromMemoryMatchesInterpreter) {
 }
 
 TEST_F(JitParity64Test, NativeCmp16AndTest16MemoryMatchInterpreter) {
-    constexpr GuestAddr data_address = 0x140029000ull;
+    constexpr GuestAddr data_address = 0x10140029000ull;
     map_tracked_region(data_address, 0x1000);
     ASSERT_TRUE(m_memory->write_u16(data_address, 0x8000));
     // CMP word ptr [RAX], 0x7FFF
@@ -142,10 +142,10 @@ TEST_F(JitParity64Test, NativeCmp16AndTest16MemoryMatchInterpreter) {
 }
 
 TEST_F(JitParity64Test, NativeCmov32FromMemoryKeepsLoadedValue) {
-    constexpr GuestAddr data_address = 0x14002A000ull;
+    constexpr GuestAddr data_address = 0x1014002A000ull;
     map_tracked_region(data_address, 0x1000);
     ASSERT_TRUE(m_memory->write_u32(data_address, 0xDEADBEEFu));
-    // TEST EAX,EAX ; CMOVZ ECX,[RDX] — the loaded value lives in X21 across
+    // TEST EAX,EAX ; CMOVZ ECX,[RDX] -- the loaded value lives in X21 across
     // the condition call, so a clobber there shows up as the wrong result.
     check_native_parity({0x85, 0xC0, 0x0F, 0x44, 0x0A},
         [](CpuState& cpu) {
@@ -163,11 +163,11 @@ TEST_F(JitParity64Test, NativeCmov32FromMemoryKeepsLoadedValue) {
 }
 
 TEST_F(JitParity64Test, NativeAlu32MemoryDestinationStoresThroughInlinePath) {
-    constexpr GuestAddr data_address = 0x14002B000ull;
+    constexpr GuestAddr data_address = 0x1014002B000ull;
     map_tracked_region(data_address, 0x1000);
     ASSERT_TRUE(m_memory->write_u32(data_address, 0x0000FFFFu));
     ASSERT_TRUE(m_memory->write_u32(data_address + 4, 0xA5A5A5A5u));
-    // ADD dword ptr [RAX], ECX — must not disturb the following dword.
+    // ADD dword ptr [RAX], ECX -- must not disturb the following dword.
     check_native_parity({0x01, 0x08},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, data_address);
@@ -179,7 +179,7 @@ TEST_F(JitParity64Test, NativeAlu32MemoryDestinationStoresThroughInlinePath) {
 }
 
 TEST_F(JitParity64Test, NativeAlu32MemoryRmwCoversOrderedGranuleOffsets) {
-    constexpr GuestAddr data_address = 0x14002C000ull;
+    constexpr GuestAddr data_address = 0x1014002C000ull;
     map_tracked_region(data_address, 0x1000);
 
     // Two ADDs make the first checked access publish the R/W slot and the
@@ -214,7 +214,7 @@ TEST_F(JitParity64Test, HybridTsoScalarLoadStoreCoversAllGranuleOffsets) {
     ScopedEnvironmentVariable no_tso("VITREO_JIT_NO_TSO", "0");
     ScopedEnvironmentVariable ordered("VITREO_JIT_TSO_ORDERED", "0");
     ScopedEnvironmentVariable no_delegate("VITREO_JIT_NO_DELEGATE", "1");
-    constexpr GuestAddr data_address = 0x14002D000ull;
+    constexpr GuestAddr data_address = 0x1014002D000ull;
     constexpr u64 store_value = 0x8877665544332211ull;
     map_tracked_region(data_address, 0x1000);
 

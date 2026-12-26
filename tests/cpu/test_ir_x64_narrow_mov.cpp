@@ -118,7 +118,7 @@ TEST_F(IrEmit64NarrowMov, ImmediateAndMemoryForms) {
 TEST_F(IrEmit64NarrowMov, NarrowWriteBetweenFlagProducerAndConsumer) {
     ASSERT_TRUE(memory.map_region(kData, 0x1000, MemoryProtection::ReadWrite));
     // test rbx,rbx ; mov ch, cl ; mov [rax], ch
-    // The narrow write deliberately does NOT touch RAX: merging into the
+    // The narrow write deliberately does not touch RAX: merging into the
     // address register would move the store off the mapped page and turn a
     // flag test into a fault test.
     expect_narrow_matches_interpreter({0x48,0x85,0xDB, 0x88,0xCD, 0x88,0x28}, 3);

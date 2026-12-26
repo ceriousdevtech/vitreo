@@ -8,7 +8,7 @@
 #include <core/cpu/jit/jit_helpers.hpp>
 #include <core/cpu/jit/stencils.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/kernel32/memory/virtual_query.hpp>
 #include <array>
 
@@ -52,6 +52,39 @@ TEST_F(VirtualMemoryTest, DecommitSubrangePreservesNeighboursAndRecommitZeros) {
         mem.read_u8(static_cast<GuestAddr>(addr + 0x1000));
     ASSERT_TRUE(recommitted.is_ok());
     EXPECT_EQ(recommitted.value(), 0u);
+}
+
+// A range covering whole host pages (16 KiB) and parts of the ones at its ends,
+// whatever each page's protection: all of it reads zero once committed again,
+// and what lies next to it is untouched.
+TEST_F(VirtualMemoryTest, DecommitAcrossHostPagesZeroesEveryPageAndNoNeighbour) {
+    constexpr u64 kPage = 0x1000, kPages = 32;
+    const u64 addr = vmm.virtual_alloc(
+        0, kPages * kPage, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    ASSERT_NE(addr, 0u);
+    for (const auto [first, count] : {std::pair<u64, u64>{3, 22}, {4, 8}, {5, 2}, {1, 5}, {0, 32}}) {
+        for (u64 page = 0; page < kPages; ++page) {
+            for (const u64 at : {u64{0}, kPage - 1}) {
+                ASSERT_TRUE(mem.write_u8(static_cast<GuestAddr>(addr + page * kPage + at),
+                                         static_cast<u8>(0x40 + page)).is_ok());
+            }
+        }
+        u32 previous = 0;
+        ASSERT_TRUE(vmm.virtual_protect(addr + first * kPage, kPage, PAGE_READONLY, &previous));
+        ASSERT_TRUE(vmm.virtual_protect(addr + (first + count - 1) * kPage, kPage,
+                                        PAGE_NOACCESS, &previous));
+        ASSERT_TRUE(vmm.virtual_free(addr + first * kPage, count * kPage, MEM_DECOMMIT));
+        EXPECT_TRUE(mem.read_u8(static_cast<GuestAddr>(addr + first * kPage)).is_err());
+        ASSERT_EQ(vmm.virtual_alloc(addr + first * kPage, count * kPage, MEM_COMMIT,
+                                    PAGE_READWRITE), addr + first * kPage);
+        for (u64 page = 0; page < kPages; ++page) {
+            const bool freed = page >= first && page < first + count;
+            for (const u64 at : {u64{0}, kPage - 1}) {
+                EXPECT_EQ(mem.read_u8(static_cast<GuestAddr>(addr + page * kPage + at)).value_or(0xFF),
+                          freed ? 0u : 0x40u + page) << "range " << first << "+" << count << " page " << page;
+            }
+        }
+    }
 }
 
 TEST_F(VirtualMemoryTest, DecommitZeroSizeAtBaseCoversEntireAllocation) {

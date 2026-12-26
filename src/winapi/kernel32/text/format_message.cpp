@@ -6,10 +6,11 @@
 
 #include "winapi/kernel32/text/format_message.hpp"
 
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "winapi/kernel32/locale/locale_string.hpp"
 #include "winapi/kernel32/locale/locale_string_internal.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
@@ -17,10 +18,11 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi::format_message {
+namespace vitreo::winapi::inline kernel32::format_message {
 namespace {
 
 // winerror.h (Windows SDK 10.0.26100.0) codes error.hpp does not carry.
@@ -1222,36 +1224,60 @@ void format_message(Marshaler& m, const Environment& env, bool wide) {
     finish(m, static_cast<u32>(ansi.size()), 0);
 }
 
+namespace {
+
+/// What the FormatMessage exports reach: the managers the registration
+/// function was given (each outlives the registry).
+struct FormatMessageCtx {
+    Kernel32ExtManager& resources;
+    GlobalLocalManager& local_heap;
+    LocaleStringManager& locale;
+};
+
+void format_message_run(Marshaler& m, Kernel32ExtManager& resources,
+                        GlobalLocalManager& local_heap,
+                        LocaleStringManager& locale, bool wide) {
+    Environment env;
+    env.message_table_languages = [&resources](GuestAddr h, std::vector<u16>& out) {
+        return resources.message_table_languages(h, out);
+    };
+    env.message_table_data = [&resources](GuestAddr h, u16 lang, std::vector<u8>& out) {
+        return resources.message_table_data(h, lang, out);
+    };
+    env.system_message = [](u32 id) { return lookup_error_message(id); };
+    const bool is64 = m.cpu_is_64bit();
+    env.local_alloc = [&local_heap, is64](u64 bytes) -> GuestAddr {
+        local_heap.set_guest_64bit(is64);
+        return static_cast<GuestAddr>(local_heap.global_alloc(0 /*LMEM_FIXED*/, bytes, true));
+    };
+    env.thread_ui_language = static_cast<u16>(thread_ui_language(locale));
+    env.user_default_language = static_cast<u16>(locale.get_user_default_lang_id());
+    env.system_default_language = static_cast<u16>(locale.get_system_default_lang_id());
+    format_message(m, env, wide);
+}
+
+template <bool Wide>
+void kernel32_FormatMessage(Marshaler& m, FormatMessageCtx& c) {
+    format_message_run(m, c.resources, c.local_heap, c.locale, Wide);
+}
+
+// DWORD FormatMessageW/A(DWORD, LPCVOID, DWORD, DWORD, LPTSTR, DWORD,
+//                        va_list*): 7 arguments, stdcall_bytes = 28.
+constexpr ExportRow<FormatMessageCtx> kFormatMessageExports[] = {
+    row<FormatMessageCtx, kernel32_FormatMessage<true>>("FormatMessageW", 0, 28),
+    row<FormatMessageCtx, kernel32_FormatMessage<false>>("FormatMessageA", 0, 28),
+};
+
+}  // namespace
+
 DllExports make_format_message_exports(Kernel32ExtManager& resources,
                                        GlobalLocalManager& local_heap,
                                        LocaleStringManager& locale) {
-    auto run = [&resources, &local_heap, &locale](Marshaler& m, bool wide) {
-        Environment env;
-        env.message_table_languages = [&resources](GuestAddr h, std::vector<u16>& out) {
-            return resources.message_table_languages(h, out);
-        };
-        env.message_table_data = [&resources](GuestAddr h, u16 lang, std::vector<u8>& out) {
-            return resources.message_table_data(h, lang, out);
-        };
-        env.system_message = [](u32 id) { return lookup_error_message(id); };
-        const bool is64 = m.cpu_is_64bit();
-        env.local_alloc = [&local_heap, is64](u64 bytes) -> GuestAddr {
-            local_heap.set_guest_64bit(is64);
-            return static_cast<GuestAddr>(local_heap.global_alloc(0 /*LMEM_FIXED*/, bytes, true));
-        };
-        env.thread_ui_language = static_cast<u16>(thread_ui_language(locale));
-        env.user_default_language = static_cast<u16>(locale.get_user_default_lang_id());
-        env.system_default_language = static_cast<u16>(locale.get_system_default_lang_id());
-        format_message(m, env, wide);
-    };
     DllExports exports;
-    // DWORD FormatMessageW/A(DWORD, LPCVOID, DWORD, DWORD, LPTSTR, DWORD,
-    //                        va_list*): 7 arguments, stdcall_bytes = 28.
-    exports.entries.push_back(ExportEntry{
-        "FormatMessageW", 0, [run](Marshaler& m) { run(m, true); }, 28});
-    exports.entries.push_back(ExportEntry{
-        "FormatMessageA", 0, [run](Marshaler& m) { run(m, false); }, 28});
+    append_rows(exports, kFormatMessageExports,
+                std::make_shared<FormatMessageCtx>(
+                    FormatMessageCtx{resources, local_heap, locale}));
     return exports;
 }
 
-} // namespace vitreo::winapi::format_message
+} // namespace vitreo::winapi::kernel32::format_message

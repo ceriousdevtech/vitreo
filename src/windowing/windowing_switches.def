@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/windowing (model, messages, cocoa). No
+// include guard: this file is included several times with different
+// VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// Read at each Dock session join and each received session message, never
+// latched.
+VITREO_SWITCH(dock_session_trace, "VITREO_DOCK_SESSION_TRACE", Flag, Present,
+              Off, EveryCall, NoMarker, User, NoEmitter,
+              "Log every Dock session join and received session message")
+// Read each time a cursor image is built, never latched.
+VITREO_SWITCH(dump_cursor_dir, "VITREO_DUMP_CURSOR_DIR", String, String,
+              nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Write the first 64 cursor images as PNG files into this directory")
+VITREO_SWITCH(main_drain_off, "VITREO_MAIN_DRAIN_OFF", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Do not install the main-run-loop drain; the message loop keeps "
+              "its poll-pump path")
+VITREO_SWITCH(main_hops, "VITREO_MAIN_HOPS", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Count and time the synchronous main-thread round trips, "
+              "reported per second")
+// Read by initial_mode(), which the first overlay attach calls once; the read
+// itself is not behind a static. An empty value falls through to the saved
+// preference at the site.
+VITREO_SWITCH(perf_overlay, "VITREO_PERF_OVERLAY", String, String, nullptr,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Initial performance overlay mode, ahead of the saved preference")
+// Read by vtr_frame_limit_load(), once, at the first presentation view.
+VITREO_SWITCH(frame_rate_limit, "VITREO_FRAME_RATE_LIMIT", String, String,
+              nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Frames per second a program may present (0 = no limit), ahead "
+              "of the saved preference")
+// Read at each click-through overlay window creation, never latched.
+VITREO_SWITCH(overlay_window, "VITREO_OVERLAY_WINDOW", Flag, Not0Exact, On,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Native windows for click-through overlays; exactly 0 suppresses them")
+
+// Read on every call, never latched.
+VITREO_SWITCH(input_latency_trace, "VITREO_INPUT_LATENCY_TRACE", Flag, First1,
+              Off, EveryCall, NoMarker, User, NoEmitter,
+              "Trace every input message with its latency")
+// Read on every call, never latched.
+VITREO_SWITCH(input_latency_all, "VITREO_INPUT_LATENCY_ALL", Flag, First1, Off,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Measure every message, not only input")
+
+// --- cocoa/cocoa_display.mm ------------------------------------------------
+// Read when monitors are enumerated. Generic: every guest sees the capped
+// rate through DEVMODE, DXGI outputs/WaitForVBlank, DWM timing and WMI.
+VITREO_SWITCH(display_max_hz, "VITREO_DISPLAY_MAX_HZ", Integer,
+              U64Strtoull(0), 0, FirstUse, NoMarker, User, NoEmitter,
+              "Cap the refresh rate reported to guests (0 = the host rate); "
+              "e.g. 60 makes a 240 Hz panel look like 60 Hz to Windows "
+              "compositors, cutting their frame-clock work 4x")

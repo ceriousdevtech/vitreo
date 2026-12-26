@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — 64-bit block lowering: the quadword string ops. STOSQ,
+// Vitreo JIT -- 64-bit block lowering: the quadword string ops. STOSQ,
 // MOVSQ, CMPSQ and SCASQ.
 //
 // One family of compile_64bit's opcode space, split out of ops/ops64.cpp
@@ -22,7 +22,7 @@ std::optional<bool> JitCompiler::compile_string_ops64(
 
     switch (instr.opcode) {
 
-    // STOSQ — Intel SDM Vol. 2 STOS: store RAX to [RDI], then
+    // STOSQ -- Intel SDM Vol. 2 STOS: store RAX to [RDI], then
     // RDI += DF ? -8 : +8. AddressSize=64 → RDI/RCX, matching jit_rep_stosq.
     // REP STOSQ takes the inline short-count loop (bulk helper kept as its
     // long-count tail); a 0x67 prefix makes the pointers 32-bit, which the
@@ -47,7 +47,7 @@ std::optional<bool> JitCompiler::compile_string_ops64(
 
         u32 rf_off = cpu_rflags_offset();
         emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off >> 3));
-        emit(0x530A2863u); // UBFX W3, W3, #10, #1 — DF
+        emit(0x530A2863u); // UBFX W3, W3, #10, #1 -- DF
 
         emit_load_gpr64(REG_SCRATCH0, static_cast<u8>(RegIndex::RDI));
         usize cbz_pos = m_code_buf.size();
@@ -66,7 +66,7 @@ std::optional<bool> JitCompiler::compile_string_ops64(
         break;
     }
 
-    // MOVSQ — Intel SDM Vol. 2 MOVS: copy qword [RSI] → [RDI], then
+    // MOVSQ -- Intel SDM Vol. 2 MOVS: copy qword [RSI] → [RDI], then
     // RSI/RDI += DF ? -8 : +8. AddressSize=64 → RSI/RDI/RCX, matching
     // jit_rep_movsq. REP MOVSQ takes the inline short-count loop; see STOSQ
     // above for why the 0x67 form stays on the helper.
@@ -91,7 +91,7 @@ std::optional<bool> JitCompiler::compile_string_ops64(
 
         u32 rf_off = cpu_rflags_offset();
         emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off >> 3));
-        emit(0x530A2863u); // UBFX W3, W3, #10, #1 — DF
+        emit(0x530A2863u); // UBFX W3, W3, #10, #1 -- DF
 
         emit_load_gpr64(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
         emit_load_gpr64(REG_SCRATCH1, static_cast<u8>(RegIndex::RDI));
@@ -114,7 +114,7 @@ std::optional<bool> JitCompiler::compile_string_ops64(
         break;
     }
 
-    // CMPSQ — Intel SDM Vol. 2 CMPS: CMP qword [RSI],[RDI]; ZF early-exit
+    // CMPSQ -- Intel SDM Vol. 2 CMPS: CMP qword [RSI],[RDI]; ZF early-exit
     // for REPE/REPNE. AddressSize=64 → RSI/RDI/RCX.
     case Opcode::CMPSQ: {
         if (instr.prefixes.address_size || instr.prefixes.segment != SegReg::Default)
@@ -149,7 +149,7 @@ std::optional<bool> JitCompiler::compile_string_ops64(
 
         u32 rf_off = cpu_rflags_offset();
         emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off >> 3));
-        emit(0x530A2863u); // UBFX W3, W3, #10, #1 — DF
+        emit(0x530A2863u); // UBFX W3, W3, #10, #1 -- DF
 
         emit_load_gpr64(REG_SCRATCH0, static_cast<u8>(RegIndex::RSI));
         emit_load_gpr64(REG_SCRATCH1, static_cast<u8>(RegIndex::RDI));
@@ -172,7 +172,7 @@ std::optional<bool> JitCompiler::compile_string_ops64(
         break;
     }
 
-    // SCASQ — Intel SDM Vol. 2 SCAS: CMP RAX, [RDI]; adjust RDI ±8.
+    // SCASQ -- Intel SDM Vol. 2 SCAS: CMP RAX, [RDI]; adjust RDI ±8.
     // REPE/REPNE use the bulk helpers (AddressSize=64 → RDI/RCX).
     case Opcode::SCASQ: {
         if (instr.prefixes.address_size) return false;
@@ -205,7 +205,7 @@ std::optional<bool> JitCompiler::compile_string_ops64(
 
         u32 rf_off = cpu_rflags_offset();
         emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off >> 3));
-        emit(0x530A2863u); // UBFX W3, W3, #10, #1 — DF
+        emit(0x530A2863u); // UBFX W3, W3, #10, #1 -- DF
 
         emit_load_gpr64(REG_SCRATCH0, static_cast<u8>(RegIndex::RDI));
         usize cbz_pos = m_code_buf.size();

@@ -7,7 +7,7 @@
 /// A Direct3D 7 device renders into an IDirectDrawSurface. That surface's
 /// pixels are guest-visible: the guest may Lock() them, Blt from them, or
 /// present them. So a GPU result is not finished until it lands back in that
-/// memory in the surface's own pixel format — a texture the guest cannot read
+/// memory in the surface's own pixel format -- a texture the guest cannot read
 /// would be invisible to the game.
 
 #include <vitreo/common.hpp>

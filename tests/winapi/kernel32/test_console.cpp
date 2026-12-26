@@ -5,8 +5,8 @@
 #include <vitreo/common.hpp>
 #include <winapi/kernel32/console/console.hpp>
 #include <winapi/kernel32/process/process.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <core/memory/guest_memory.hpp>
 
@@ -142,8 +142,10 @@ TEST_F(ConsoleManagerTest, SetStdHandleRedirectsGetStdHandleLikeWindows) {
     EXPECT_FALSE(cm_->set_std_handle(static_cast<u32>(-13), 0x1234));
     EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_HANDLE);
     EXPECT_FALSE(cm_->set_std_handle(0, 0x1234));
-    // Redirection leaves the console output handle itself usable.
-    EXPECT_EQ(cm_->console_handle_role(cm_->console_output_handle(true)), 2u);
+    // Redirection leaves the console output handle itself usable; the error
+    // stream is role 3 (a child maps it to its own stderr).
+    EXPECT_EQ(cm_->console_handle_role(cm_->console_output_handle(true)), 3u);
+    EXPECT_EQ(cm_->console_handle_role(cm_->console_output_handle(false)), 2u);
 }
 
 // GetStartupInfo reports the creator's STARTUPINFO (probe: dwFlags 0x101,
@@ -317,7 +319,7 @@ TEST_F(ConsoleManagerTest, WriteConsoleWNonAscii) {
     GuestAddr buf_addr = MEM_BASE;
     GuestAddr written_addr = MEM_BASE + 256;
 
-    // U+00E9 (é) — should become 2-byte UTF-8: 0xC3 0xA9
+    // U+00E9 (é) -- should become 2-byte UTF-8: 0xC3 0xA9
     u16 wide[] = {0x00E9};
     write_guest_wide(buf_addr, wide, 1);
 
@@ -333,7 +335,7 @@ TEST_F(ConsoleManagerTest, WriteConsoleWBmpCharacter) {
     GuestAddr buf_addr = MEM_BASE;
     GuestAddr written_addr = MEM_BASE + 256;
 
-    // U+4E16 (世) — 3-byte UTF-8: E4 B8 96
+    // U+4E16 (世) -- 3-byte UTF-8: E4 B8 96
     u16 wide[] = {0x4E16};
     write_guest_wide(buf_addr, wide, 1);
 
@@ -612,7 +614,7 @@ TEST_F(ConsoleManagerTest, MultipleWritesAccumulate) {
 // =============================================================================
 // Screen buffer state
 //
-// These exist because the console used to hold NO state: the cursor APIs were
+// These exist because the console used to hold no state: the cursor APIs were
 // absent (missing-export stubs returning 0xFFFFFFFF), SetConsoleTextAttribute
 // was a no-op returning TRUE, and GetConsoleScreenBufferInfo synthesised a
 // fresh answer with a hardcoded 0,0 cursor on every call. Anything that drives
@@ -653,7 +655,7 @@ TEST_F(ConsoleManagerTest, TextAttributesRoundTrip) {
 
 TEST_F(ConsoleManagerTest, FillWrapsOntoFollowingRowsAndStopsAtTheEnd) {
     cm_->set_buffer_size(10, 3);   // 30 cells
-    // A fill is NOT clipped to its starting row: it runs on into the rows
+    // A fill is not clipped to its starting row: it runs on into the rows
     // below, which is how a console clears a region.
     EXPECT_EQ(cm_->fill_output_character(5, 0, u'x', 12), 12u)
         << "5 on row 0 + 7 into row 1";

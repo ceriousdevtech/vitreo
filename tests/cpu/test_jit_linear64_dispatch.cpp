@@ -5,7 +5,12 @@
 // landing pad and its memo. Split from test_jit_linear.cpp; shared fixtures and
 // matchers live in jit_linear_fixture.hpp.
 
+#include <string>
 #include "jit_linear_fixture.hpp"
+#include "core/cpu/jit/jit_compile_memo.hpp"
+#include "core/cpu/jit/translation_store.hpp"
+
+#include <limits>
 
 using namespace vitreo;
 using namespace vitreo::cpu;
@@ -191,7 +196,7 @@ TEST_F(JitLinear64Test, FlagsSurviveLinear64Store) {
     CompiledBlock* compiled = m_jit->compile(block);
     ASSERT_NE(compiled, nullptr);
 
-    // Run the SAME store twice: once on an unmarked page, where the inline
+    // Run the same store twice: once on an unmarked page, where the inline
     // NZCV-clean path is used, and once with a live MEM_WRITE_WATCH
     // allocation over it, which is what forces a linear64 store onto the
     // checked helper (ColdMemStub::watch_branch_pos).
@@ -247,7 +252,57 @@ TEST_F(JitLinear64Test, FlagsSurviveLinear64Store) {
     }
 }
 
+// A standard-pin x64 block's dispatcher entry (LR push, shared pin load) is
+// done by execute(), so the block starts at its linked entry; with
+// VITREO_JIT_DISPATCH_ENTRY_FRAME=0 it carries the three words itself. Both
+// run the block from the same pins and leave through the same LR frame,
+// with the guest's NZCV handed in intact.
+TEST_F(JitLinear64Test, DispatcherFramesBlocksThatStartAtTheirLinkedEntry) {
+    // mov rax,[rbx] ; adc rax,rcx  -- reads the pins, memory, and the carry.
+    const std::vector<u8> code = {0x48, 0x8B, 0x03, 0x48, 0x11, 0xC8};
+    ASSERT_TRUE(m_memory->write_bytes(kCode64, code.data(), code.size()));
+    ASSERT_TRUE(m_memory->write_u64(kData64, 40));
+    // Two compiles of one block under different switches: no memo adoption.
+    struct MemoOff {
+        bool was = JitCompileMemo::s_compiled_memo_enabled.exchange(false);
+        ~MemoOff() { JitCompileMemo::s_compiled_memo_enabled.store(was); }
+    } memo_off;
+    for (const bool framed : {true, false}) {
+        SCOPED_TRACE(framed);
+        ScopedEnvironmentFlag frame("VITREO_JIT_DISPATCH_ENTRY_FRAME", framed ? "1" : "0");
+        JitCompiler jit(*m_memory);
+        CompiledBlock* compiled = jit.compile(build64(code));
+        ASSERT_NE(compiled, nullptr);
+        const auto* words = static_cast<const u32*>(compiled->code);
+        if (framed) {
+            EXPECT_EQ(compiled->link_code_offset, 0u);
+            EXPECT_NE(words[0], 0xF81F0FFEu) << "the block still pushes its LR";
+        } else {
+            EXPECT_EQ(compiled->link_code_offset, 3 * sizeof(u32));
+            EXPECT_EQ(words[0], 0xF81F0FFEu);
+        }
+        for (const bool carry : {false, true}) {
+            auto cpu = cpu64(kData64);
+            cpu.gpr.set64(1, 1);  // RCX
+            cpu.flags.set_cf(carry);
+            ASSERT_EQ(test::execute_like_dispatcher(jit, *compiled, cpu),
+                      JitExecResult::Continue);
+            EXPECT_EQ(cpu.gpr.get64(0), carry ? 42u : 41u);
+            EXPECT_EQ(cpu.gpr.get64(3), kData64);
+            EXPECT_EQ(cpu.rip, kCode64 + code.size());
+        }
+    }
+}
+
+// A block a native CALL can enter -- translation-image code -- keeps its
+// dispatcher framing (it starts at its linked entry) and carries its landing
+// pad as a cold arm: check the native floor, push one continuation frame
+// {X30, -, guest return RIP, JitContext tag}, then B to the linked entry.
 TEST_F(JitLinear64Test, NativeCallLandingPadPushesOneFrameThenJoinsLinkEntry) {
+    if (const char* v = std::getenv("VITREO_JIT_SHADOW_RET"); v != nullptr && std::string(v) != "0") {
+        GTEST_SKIP() << "shape test for the host-stack landing pad (VITREO_JIT_SHADOW_RET forced)";
+    }
+    ScopedEnvironmentFlag host_stack_form("VITREO_JIT_SHADOW_RET", "0");
     ScopedEnvironmentFlag native_callret(
         "VITREO_JIT_NATIVE_CALLRET", "1");
     const std::vector<u8> code = {
@@ -255,47 +310,47 @@ TEST_F(JitLinear64Test, NativeCallLandingPadPushesOneFrameThenJoinsLinkEntry) {
     };
     ASSERT_TRUE(m_memory->write_bytes(kCode64, code.data(), code.size()));
     BasicBlock block = build64(code);
-    JitCompiler enabled_jit(*m_memory);
-    enabled_jit.set_block_cache(m_cache.get());
-    CompiledBlock* compiled = enabled_jit.compile(block);
-    ASSERT_NE(compiled, nullptr);
-    ASSERT_FALSE(compiled->requires_protection_lease);
-    ASSERT_NE(compiled->link_entry(), nullptr);
-    ASSERT_NE(compiled->call_entry(), nullptr);
-
-    const auto* call = static_cast<const u8*>(compiled->call_entry());
-    const auto* words = reinterpret_cast<const u32*>(call);
-    // The dispatcher prologue branches over the pad, which pushes no frame
-    // for an entry the dispatcher made.
-    EXPECT_EQ(words[-1], arm64::b_imm(6 * sizeof(u32)));
-    EXPECT_EQ(words[0], arm64::ldr_x_uoff(3, REG_JIT_CTX,
-                                          JIT_CTX_OFF_NATIVE_SP_FLOOR >> 3));
-    EXPECT_EQ(words[1], arm64::sub_x_sp_reg(3, 3));
-    EXPECT_EQ(words[2], arm64::tbnz(3, 63, 3 * sizeof(u32)))
+    JitCompiler builder(*m_memory);
+    StoredEmission em;
+    ASSERT_TRUE(builder.compile_for_image(block, em)) << builder.m_image_decline;
+    ASSERT_NE(em.call_entry_pos, std::numeric_limits<u32>::max());
+    const usize pad = em.call_entry_pos;
+    ASSERT_LT(pad + 5, em.words.size());
+    if (em.hot_end_pos != 0) {
+        EXPECT_GE(pad, em.hot_end_pos) << "the landing pad is cold";
+    }
+    const auto& w = em.words;
+    EXPECT_EQ(w[pad + 0], arm64::ldr_x_uoff(3, REG_JIT_CTX,
+                                            JIT_CTX_OFF_NATIVE_SP_FLOOR >> 3));
+    EXPECT_EQ(w[pad + 1], arm64::sub_x_sp_reg(3, 3));
+    EXPECT_EQ(w[pad + 2], arm64::tbnz(3, 63, 3 * sizeof(u32)))
         << "below the floor the pad must enter without a frame";
-    EXPECT_EQ(words[3], 0xA9BE7FFEu)  // STP X30,XZR,[SP,#-32]!
+    EXPECT_EQ(w[pad + 3], 0xA9BE7FFEu)  // STP X30,XZR,[SP,#-32]!
         << "the frame keeps [SP+8] free for the block NZCV spill slot";
-    EXPECT_EQ(words[4], arm64::stp_x_off(
-                            REG_CALL_TMP, REG_JIT_CTX, 31,
-                            kNativeCallGuestRipOffset / sizeof(u64)))
+    EXPECT_EQ(w[pad + 4], arm64::stp_x_off(
+                              REG_CALL_TMP, REG_JIT_CTX, 31,
+                              kNativeCallGuestRipOffset / sizeof(u64)))
         << "guest return RIP and the JitContext tag, for the RET check";
-    EXPECT_EQ(call + 5 * sizeof(u32), compiled->link_entry())
-        << "the pad falls straight into the linked entry";
+    const u32 b = w[pad + 5];
+    ASSERT_EQ(b & 0xFC000000u, 0x14000000u) << "the pad ends in B";
+    const i64 imm26 = static_cast<i64>(static_cast<i32>(b << 6) >> 6);
+    EXPECT_EQ(static_cast<i64>(pad + 5) + imm26, static_cast<i64>(em.link_entry_pos))
+        << "the pad joins the linked entry";
 }
 
-// A hardware fault two native calls deep: the continuation frames sit between
-// SP and the dispatcher LR frame, and only the fault handler's restore of
-// JitContext::native_sp_base lets the shared trampoline pop the right frame.
-// Getting it wrong returns into translated code or crashes the host.
-TEST_F(JitLinear64Test, FaultUnderNativeCallFramesReturnsToTheDispatcher) {
+// A hardware fault two arena calls deep with native CALL/RET on: arena code
+// pushes no continuation frames (native CALL/RET is translation images
+// only), so the fault returns to the dispatcher exactly as the plain CALL
+// chain does, every round. (Replaces the arena-native
+// FaultUnderNativeCallFramesReturnsToTheDispatcher; frames discarded on a
+// fault are TranslationStoreTest.ImageNativeFramesGoWithAChainThatLeavesMidCall.)
+TEST_F(JitLinear64Test, ArenaFaultTwoCallsDeepReturnsToTheDispatcherWithoutFrames) {
+    ScopedEnvironmentFlag arena_chain_off("VITREO_JIT_NATIVE_CALLRET_ARENA", "0");
     ScopedEnvironmentFlag native_callret("VITREO_JIT_NATIVE_CALLRET", "1");
     struct LinkOn {
         LinkOn() { JitCompiler::enable_jit_link(); }
         ~LinkOn() { JitCompiler::disable_jit_link(); }
     } link_on;
-    if (!JitCompiler::link_edge_enabled(JitCompiler::LinkEdge::CallRel)) {
-        GTEST_SKIP() << "CALL rel direct links are disabled";
-    }
     JitCompiler jit(*m_memory);
     jit.set_block_cache(m_cache.get());
 
@@ -308,6 +363,7 @@ TEST_F(JitLinear64Test, FaultUnderNativeCallFramesReturnsToTheDispatcher) {
         CompiledBlock* compiled = jit.compile(*cached);
         EXPECT_NE(compiled, nullptr);
         jit.publish_compiled_block(*cached, *compiled);
+        EXPECT_EQ(cached->compiled_call_code, nullptr) << "arena block with a landing pad";
         return compiled;
     };
     // +0x200: mov rax,[rbx] (rbx unmapped) ; ret
@@ -335,10 +391,12 @@ TEST_F(JitLinear64Test, FaultUnderNativeCallFramesReturnsToTheDispatcher) {
     }
 }
 
-TEST_F(JitLinear64Test, NativeCallLandingPadDefaultsOffAndMemoSeparatesGate) {
+TEST_F(JitLinear64Test, NativeCallLandingPadGateOffAndMemoSeparatesGate) {
+    ScopedEnvironmentFlag arena_chain_off("VITREO_JIT_NATIVE_CALLRET_ARENA", "0");
     ScopedCompileMemoIsolation memo_isolation;
+    ScopedEnvironmentFlag host_stack_form("VITREO_JIT_SHADOW_RET", "0");
     ScopedEnvironmentFlag native_callret(
-        "VITREO_JIT_NATIVE_CALLRET", nullptr);
+        "VITREO_JIT_NATIVE_CALLRET", "0");
     const std::vector<u8> code = {
         0x48, 0x01, 0xC8, // add rax,rcx
     };
@@ -349,7 +407,7 @@ TEST_F(JitLinear64Test, NativeCallLandingPadDefaultsOffAndMemoSeparatesGate) {
     JitCompiler disabled_jit(*m_memory);
     CompiledBlock* disabled = disabled_jit.compile(block);
     ASSERT_NE(disabled, nullptr);
-    EXPECT_EQ(disabled->call_code_offset, disabled->code_size);
+    EXPECT_EQ(disabled->call_code_offset, std::numeric_limits<u32>::max());
     EXPECT_EQ(disabled->call_entry(), nullptr);
     void* disabled_code = disabled->code;
 
@@ -360,13 +418,21 @@ TEST_F(JitLinear64Test, NativeCallLandingPadDefaultsOffAndMemoSeparatesGate) {
     ASSERT_NE(enabled, nullptr);
     EXPECT_NE(enabled->code, disabled_code)
         << "native CALL/RET feature state shared a compile-memo entry";
-    EXPECT_NE(enabled->call_entry(), nullptr);
+    // Native CALL/RET is translation images only (native_callret_block):
+    // an arena block carries no landing pad whatever VITREO_JIT_LINK_EDGES.
+    EXPECT_EQ(enabled->call_entry(), nullptr)
+        << "an arena block no native CALL can enter carries no pad";
 }
 
-TEST_F(JitLinear64Test, NativeCallEntryMemoRoundTripPreservesPublishedOffset) {
+// Memo reuse of an arena block with native CALL/RET on: the shared record
+// carries no landing pad either (call_code_offset is the no-pad sentinel), and
+// the reusing compiler serves the same code. (Replaces the arena-native
+// NativeCallEntryMemoRoundTripPreservesPublishedOffset; an image block's pad
+// survives adoption in TranslationStoreTest.ImageNativeCallRetRoundTrips.)
+TEST_F(JitLinear64Test, ArenaMemoReuseCarriesNoLandingPad) {
+    ScopedEnvironmentFlag arena_chain_off("VITREO_JIT_NATIVE_CALLRET_ARENA", "0");
     ScopedCompileMemoIsolation memo_isolation;
-    ScopedEnvironmentFlag native_callret(
-        "VITREO_JIT_NATIVE_CALLRET", "1");
+    ScopedEnvironmentFlag native_callret("VITREO_JIT_NATIVE_CALLRET", "1");
     const std::vector<u8> code = {
         0x48, 0x01, 0xC8, // add rax,rcx
     };
@@ -378,20 +444,203 @@ TEST_F(JitLinear64Test, NativeCallEntryMemoRoundTripPreservesPublishedOffset) {
     JitCompiler publisher(*m_memory);
     CompiledBlock* first = publisher.compile(block);
     ASSERT_NE(first, nullptr);
-    ASSERT_LT(first->call_code_offset, first->code_size);
-    ASSERT_NE(first->call_entry(), nullptr);
+    EXPECT_EQ(first->call_entry(), nullptr);
+    EXPECT_EQ(first->call_code_offset, std::numeric_limits<u32>::max());
     void* memo_code = first->code;
-    const u32 memo_call_offset = first->call_code_offset;
 
     JitCompiler consumer(*m_memory);
     CompiledBlock* reused = consumer.compile(block);
     ASSERT_NE(reused, nullptr);
     EXPECT_EQ(reused->code, memo_code)
         << "second compiler did not exercise the shared memo record";
-    EXPECT_EQ(reused->call_code_offset, memo_call_offset);
-    EXPECT_EQ(reused->call_entry(),
-              static_cast<u8*>(memo_code) + memo_call_offset)
-        << "memo reuse lost the published native CALL landing pad";
+    EXPECT_EQ(reused->call_entry(), nullptr);
+    EXPECT_EQ(reused->call_code_offset, std::numeric_limits<u32>::max());
 }
 
+// Tier-up and cold-residency counters end a chain when they run out, by design.
+struct CountersOff {
+    CountersOff() {
+        JitCompiler::set_ir_tier_threshold_for_test(
+            static_cast<int>(JitCompiler::kMaxIrTierThreshold));
+        JitCompiler::set_cold_residency_for_test(0);
+    }
+    ~CountersOff() {
+        JitCompiler::set_ir_tier_threshold_for_test(-1);
+        JitCompiler::set_cold_residency_for_test(-1);
+    }
+};
+
 }  // namespace
+
+// VITREO_JIT_SHADOW_RSPIDX: the caller pushes {return RIP, BL + 4} into the
+// guest-RSP indexed table before its BL (no landing pad: the call entry is the
+// linked entry); a RET reads the entry for the slot it popped, clears it on a
+// match and returns natively. Because entries are keyed by stack slot, a frame
+// skipped by a longjmp/unwind does not desynchronise the outer return.
+TEST_F(JitLinear64Test, ShadowRspIdxRoundTripAndSkippedFrame) {
+    CountersOff counters_off;
+    ScopedEnvironmentFlag native_callret("VITREO_JIT_NATIVE_CALLRET", "1");
+    ScopedEnvironmentFlag arena("VITREO_JIT_NATIVE_CALLRET_ARENA", "1");
+    ScopedEnvironmentFlag shadow("VITREO_JIT_SHADOW_RET", "1");
+    ScopedEnvironmentFlag rspidx("VITREO_JIT_SHADOW_RSPIDX", "1");
+    struct LinkOn {
+        LinkOn() { JitCompiler::enable_jit_link(); }
+        ~LinkOn() { JitCompiler::disable_jit_link(); }
+    } link_on;
+    if (!JitCompiler::link_edge_enabled(JitCompiler::LinkEdge::CallRel)) {
+        GTEST_SKIP() << "CALL rel direct links are disabled";
+    }
+    JitCompiler jit(*m_memory);
+    jit.set_block_cache(m_cache.get());
+    auto publish = [&](GuestAddr address, std::vector<u8> code) {
+        EXPECT_TRUE(m_memory->write_bytes(address, code.data(), code.size()));
+        BasicBlock block = build64(code);
+        block.start_addr = address;
+        BasicBlock* cached = m_cache->insert(std::move(block));
+        EXPECT_NE(cached, nullptr);
+        CompiledBlock* compiled = jit.compile(*cached);
+        EXPECT_NE(compiled, nullptr);
+        jit.publish_compiled_block(*cached, *compiled);
+        EXPECT_EQ(compiled->call_entry(), compiled->link_entry())
+            << "RSPIDX emits no landing pad";
+        return compiled;
+    };
+    // Balanced: outer -> mid -> inner, both returns native.
+    publish(kCode64 + 0x200, {0xB8, 0x07, 0x00, 0x00, 0x00, 0xC3});  // mov eax,7; ret
+    publish(kCode64 + 0x105, {0xB8, 0x99, 0x00, 0x00, 0x00, 0xC3});  // mov eax,0x99; ret
+    publish(kCode64 + 0x100, {0xE8, 0xFB, 0x00, 0x00, 0x00});        // call +0x200
+    publish(kCode64 + 0x005, {0x48, 0x89, 0xC2});                    // mov rdx,rax
+    CompiledBlock* outer =
+        publish(kCode64, {0xE8, 0xFB, 0x00, 0x00, 0x00});            // call +0x100
+    const u64 stack = kData64 + 0x2000;
+    for (int round = 0; round < 3; ++round) {
+        SCOPED_TRACE(round);
+        jit.invalidate_return_predictors_for_test();
+        CpuState cpu = cpu64(0);
+        cpu.gpr.rsp = stack;
+        EXPECT_EQ(test::execute_like_dispatcher(jit, *outer, cpu),
+                  JitExecResult::Continue);
+        EXPECT_EQ(cpu.gpr.rax, 0x99u);
+        EXPECT_EQ(cpu.gpr.rdx, 0x99u);
+        EXPECT_EQ(cpu.gpr.rsp, stack);
+        EXPECT_EQ(cpu.rip, kCode64 + 0x008);
+        EXPECT_EQ(jit.shadow_tab_live_entries_for_test(), 0u)
+            << "both returns consumed their CALL's entry";
+    }
+    // CompiledBlock pointers from compile() do not survive later compiles:
+    // publish the second set only after the first one has run.
+    // Skipped frame: inner2 drops mid2's return address and returns straight
+    // to outer2's return site.
+    publish(kCode64 + 0x300, {0xB8, 0x07, 0x00, 0x00, 0x00,          // mov eax,7
+                              0x48, 0x83, 0xC4, 0x08, 0xC3});        // add rsp,8; ret
+    publish(kCode64 + 0x505, {0xB8, 0x99, 0x00, 0x00, 0x00, 0xC3});  // skipped
+    publish(kCode64 + 0x500, {0xE8, 0xFB, 0xFD, 0xFF, 0xFF});        // call +0x300
+    publish(kCode64 + 0x405, {0x48, 0x89, 0xC2});                    // mov rdx,rax
+    CompiledBlock* outer2 =
+        publish(kCode64 + 0x400, {0xE8, 0xFB, 0x00, 0x00, 0x00});    // call +0x500
+    for (int round = 0; round < 3; ++round) {
+        SCOPED_TRACE(round);
+        jit.invalidate_return_predictors_for_test();
+        CpuState cpu = cpu64(0);
+        cpu.gpr.rsp = stack;
+        EXPECT_EQ(test::execute_like_dispatcher(jit, *outer2, cpu),
+                  JitExecResult::Continue);
+        EXPECT_EQ(cpu.gpr.rax, 7u);
+        EXPECT_EQ(cpu.gpr.rdx, 7u);
+        EXPECT_EQ(cpu.gpr.rsp, stack);
+        EXPECT_EQ(cpu.rip, kCode64 + 0x408);
+        // outer2's entry was consumed by the (native) outer return; only the
+        // skipped mid2 frame's entry is left, keyed by its own slot.
+        EXPECT_EQ(jit.shadow_tab_live_entries_for_test(), 1u);
+        EXPECT_EQ(jit.shadow_tab_entry_for_test(stack - 8).first,
+                  kCode64 + 0x505);
+        jit.invalidate_return_predictors_for_test();
+        EXPECT_EQ(jit.shadow_tab_live_entries_for_test(), 0u);
+    }
+    // Every slot of the table, both ends included: the entry a CALL leaves is
+    // where C++ looks for it, and no other one is written.
+    for (u64 slot = 0; slot < kShadowTabEntries; ++slot) {
+        CpuState cpu = cpu64(0);
+        cpu.gpr.rsp = stack + slot * 8;
+        ASSERT_EQ(test::execute_like_dispatcher(jit, *outer2, cpu), JitExecResult::Continue);
+        ASSERT_EQ(cpu.gpr.rsp, stack + slot * 8);
+        ASSERT_EQ(cpu.gpr.rdx, 7u);
+        ASSERT_EQ(jit.shadow_tab_live_entries_for_test(), 1u) << "slot " << slot;
+        ASSERT_EQ(jit.shadow_tab_entry_for_test(cpu.gpr.rsp - 8).first, kCode64 + 0x505);
+        jit.invalidate_return_predictors_for_test();
+    }
+    // A return address the callee replaced is no match: RET goes there, and the
+    // CALL's entry stays.
+    publish(kCode64 + 0x800, {0xC7, 0x04, 0x24, 0x40, 0x09, 0x40, 0x00, 0xC3});  // mov dword [rsp],..; ret
+    CompiledBlock* patched = publish(kCode64 + 0x700, {0xE8, 0xFB, 0x00, 0x00, 0x00});  // call +0x800
+    CpuState cpu = cpu64(0);
+    cpu.gpr.rsp = stack;
+    EXPECT_EQ(test::execute_like_dispatcher(jit, *patched, cpu), JitExecResult::Continue);
+    EXPECT_EQ(cpu.gpr.rsp, stack);
+    EXPECT_EQ(cpu.rip, ((kCode64 + 0x705) & ~u64{0xFFFFFFFF}) | 0x400940u);
+    EXPECT_EQ(jit.shadow_tab_entry_for_test(stack).first, kCode64 + 0x705);
+}
+
+// A backward CALL counts against the hop budget, because it can close a cycle.
+// The budget comes before its link guard, so a current link patches the guard
+// away exactly as it does for a forward CALL; a loop of such calls that is
+// longer than the budget still leaves the chain and finishes.
+TEST_F(JitLinear64Test, BackwardCallLinksPastItsGuardAndKeepsTheHopBudget) {
+    CountersOff counters_off;
+    ScopedEnvironmentFlag native_callret("VITREO_JIT_NATIVE_CALLRET", "1");
+    ScopedEnvironmentFlag arena("VITREO_JIT_NATIVE_CALLRET_ARENA", "1");
+    ScopedEnvironmentFlag shadow("VITREO_JIT_SHADOW_RET", "1");
+    ScopedEnvironmentFlag rspidx("VITREO_JIT_SHADOW_RSPIDX", "1");
+    struct LinkOn {
+        LinkOn() { JitCompiler::enable_jit_link(); }
+        ~LinkOn() { JitCompiler::disable_jit_link(); }
+    } link_on;
+    if (!JitCompiler::link_edge_enabled(JitCompiler::LinkEdge::CallRel) ||
+        !JitCompiler::backward_link_enabled() || std::getenv("VITREO_JIT_CALL_HEAD_PATCH")) {
+        GTEST_SKIP() << "needs patched backward CALL direct links";
+    }
+    JitCompiler jit(*m_memory);
+    jit.set_block_cache(m_cache.get());
+    std::vector<BasicBlock*> blocks;
+    auto publish = [&](GuestAddr address, std::vector<u8> code) {
+        EXPECT_TRUE(m_memory->write_bytes(address, code.data(), code.size()));
+        BasicBlock block = build64(code);
+        block.start_addr = address;
+        BasicBlock* cached = m_cache->insert(std::move(block));
+        CompiledBlock* compiled = jit.compile(*cached);
+        ASSERT_NE(compiled, nullptr);
+        jit.publish_compiled_block(*cached, *compiled);
+        blocks.push_back(cached);
+    };
+    publish(kCode64 + 0x200, {0x48, 0xFF, 0xC3, 0xC3});               // inc rbx; ret
+    publish(kCode64 + 0x905, {0xFF, 0xC9, 0x75, 0xF7});               // dec ecx; jnz 0x900
+    publish(kCode64 + 0x900, {0xE8, 0xFB, 0xF8, 0xFF, 0xFF});         // call 0x200
+    const u64 stack = kData64 + 0x2000;
+    constexpr u32 kCalls = 3 * JitCompiler::kMaxLinkedHops;
+    CpuState cpu = cpu64(0);
+    cpu.rip = kCode64 + 0x900;
+    cpu.gpr.rsp = stack;
+    cpu.gpr.rbx = 0;
+    cpu.gpr.rcx = kCalls;
+    u32 entries = 0;
+    // Nothing is published at 0x909, so the finished loop leaves the chain there.
+    for (; cpu.rip != kCode64 + 0x909 && entries < kCalls; ++entries) {
+        BasicBlock* next = m_cache->lookup(cpu.rip);
+        ASSERT_NE(next, nullptr) << std::hex << cpu.rip;
+        CompiledBlock code = compiled_from_cache(*next);
+        ASSERT_EQ(test::execute_like_dispatcher(jit, code, cpu), JitExecResult::Continue);
+    }
+    EXPECT_EQ(cpu.gpr.rsp, stack);
+    EXPECT_EQ(cpu.gpr.rbx, kCalls);
+    EXPECT_EQ(static_cast<u32>(cpu.gpr.rcx), 0u);
+    EXPECT_GT(entries, 3u) << "the budget must end a chain of backward calls";
+    EXPECT_LT(entries, 200u) << "the calls did not link";
+    const CompiledBlock call = compiled_from_cache(*blocks.back());
+    const u32* const words = reinterpret_cast<const u32*>(call.code);
+    bool patched = false;
+    for (usize i = 0; i + 4 < call.code_size / sizeof(u32); ++i) {
+        patched |= words[i] == arm64::b_imm(16) && (words[i + 1] & 0xFFE0001Fu) == 0x52800003u &&
+                   (words[i + 4] & 0xFC000000u) == 0x94000000u;
+    }
+    EXPECT_TRUE(patched) << "the linked CALL still runs its generation guard";
+}

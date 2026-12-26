@@ -18,14 +18,20 @@
 
 #pragma once
 
+#include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
 
+#include <atomic>
+#include <cstdio>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 
 /// True when @p name is an ntdll system service (an NtXxx or ZwXxx export
 /// with a service stub), false for every other ntdll export.
@@ -35,6 +41,40 @@ namespace vitreo::winapi {
     if (!name.starts_with("Nt")) return false;
     return name != "NtGetTickCount" && name != "NtCurrentTeb" &&
            !name.starts_with("Ntdll");
+}
+
+/// Publish every Windows 11 system service ntdll does not implement yet, so
+/// the export table holds one stub per service, contiguous and in service
+/// order like Windows' (zwsort/knowndll checks: 490 Zw* exports whose address
+/// rank equals their number). Without the full set, a guest that numbers
+/// services by Zw* rank (SysWhispers2, protectors reading \KnownDlls\ntdll)
+/// gets the wrong number for every service after the first gap. A call to
+/// one of these fails with STATUS_NOT_IMPLEMENTED and one UNIMPLEMENTED
+/// line; its 32-bit stub pops the bytes Windows' WoW64 stub pops
+/// (ntdll_wow64_service_args_probe). Call before add_ntdll_service_twins.
+inline void add_unimplemented_ntdll_services(DllExports& exports) {
+    static constexpr std::pair<std::string_view, u16> kServices[] = {
+#include "winapi/system/ntdll/ntdll_service_stack_bytes.inc"
+    };
+    std::unordered_set<std::string> present;
+    for (const auto& entry : exports.entries) {
+        if (entry.name.starts_with("Zw")) present.insert("Nt" + entry.name.substr(2));
+        else present.insert(entry.name);
+    }
+    for (const auto& [name, stack_bytes] : kServices) {
+        if (present.contains(std::string(name))) continue;
+        auto reported = std::make_shared<std::atomic<bool>>(false);
+        exports.entries.push_back(ExportEntry{
+            std::string(name), 0,
+            [name, reported](Marshaler& m) {
+                if (!reported->exchange(true)) {
+                    std::fprintf(stderr, "[vitreo] UNIMPLEMENTED ntdll!%.*s\n",
+                                 static_cast<int>(name.size()), name.data());
+                }
+                m.set_return(0xC0000002u);  // STATUS_NOT_IMPLEMENTED
+            },
+            stack_bytes});
+    }
 }
 
 /// Publish the missing half of every system service's Nt/Zw pair: the twin
@@ -65,4 +105,4 @@ inline void add_ntdll_service_twins(DllExports& exports) {
     for (auto& twin : twins) exports.entries.push_back(std::move(twin));
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::ntdll

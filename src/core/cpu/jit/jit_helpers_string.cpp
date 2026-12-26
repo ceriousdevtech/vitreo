@@ -11,7 +11,7 @@
 /// What that buys in speed it costs in care about guest memory. Each helper has
 /// to cope with a range crossing a page the host cannot address contiguously,
 /// and has to leave the direction flag, the counter and both pointers exactly
-/// where the interpreter would have — a fast path that diverges is worse than
+/// where the interpreter would have -- a fast path that diverges is worse than
 /// no fast path.
 ///
 /// Split out of jit_helpers.cpp. Closed in both directions, checked with
@@ -39,7 +39,7 @@ namespace {
 // that touches an unmapped or unreadable page takes #PF on THAT element. The
 // architectural contract has two halves and the helpers honoured neither:
 //
-//   * the fault must be reported — Windows turns it into
+//   * the fault must be reported -- Windows turns it into
 //     STATUS_ACCESS_VIOLATION, and a handler (or a probe loop deliberately
 //     walking off a mapping) is entitled to see it. Returning quietly is a
 //     fake success: the guest continues as though the whole walk completed;
@@ -47,7 +47,7 @@ namespace {
 //     instruction is restartable at the faulting element.
 //
 // Mirrors jit_lock_raise_av (jit_helpers_lock_internal.hpp), which took the
-// same silent-return bug in the LOCK RMW helpers. Only CpuState is needed —
+// same silent-return bug in the LOCK RMW helpers. Only CpuState is needed --
 // pending_raise is drained by emit_exit_if_pending_raise at the call site.
 void raise_string_av(CpuState* cpu, u64 addr, bool is_write) noexcept {
     if (cpu == nullptr || cpu->pending_raise.active) return;
@@ -125,7 +125,7 @@ bool addr32_wraps(u64 addr, usize total) {
 
 // Probe source first. host_ptr rejects a span that crosses a protection run
 // even when the host mapping is contiguous; probe_access accepts that range.
-// Do not host_ptr_mut the dest until the source is usable — otherwise
+// Do not host_ptr_mut the dest until the source is usable -- otherwise
 // GetWriteWatch is marked for a copy that then falls back to a scalar loop.
 bool try_bulk_forward_movs(GuestMemory* mem, RepMovsState& s, u8 elem) {
     if (s.count == 0) {
@@ -228,7 +228,7 @@ void scalar_forward_or_back_movs(CpuState* cpu, GuestMemory* mem,
             // Commit the elements already moved so the instruction restarts at
             // the faulting one, then report the fault. The old comment claimed
             // this "matched #GP stopping the string op"; stopping is only half
-            // of it — an unmapped page is #PF and the guest must see
+            // of it -- an unmapped page is #PF and the guest must see
             // STATUS_ACCESS_VIOLATION, not a short copy that looks complete.
             const bool read_failed =
                 !mem->probe_access(static_cast<GuestAddr>(s.src), elem)
@@ -377,7 +377,7 @@ extern "C" void jit_rep_stosd(CpuState* cpu, GuestMemory* mem) {
     constexpr u8 RCX = static_cast<u8>(RegIndex::RCX);
     constexpr u8 RAX = static_cast<u8>(RegIndex::RAX);
 
-    // DF is outside STATUS_FLAGS_MASK — never written by FlagOp materialize.
+    // DF is outside STATUS_FLAGS_MASK -- never written by FlagOp materialize.
     bool df = (cpu->flags.rflags >> 10) & 1;
     i64 step = df ? -4 : 4;
     const bool wide = cpu->is_64bit();
@@ -521,7 +521,7 @@ extern "C" void jit_rep_stosb(CpuState* cpu, GuestMemory* mem) {
     constexpr u8 RCX = static_cast<u8>(RegIndex::RCX);
     constexpr u8 RAX = static_cast<u8>(RegIndex::RAX);
 
-    // DF is outside STATUS_FLAGS_MASK — never written by FlagOp materialize.
+    // DF is outside STATUS_FLAGS_MASK -- never written by FlagOp materialize.
     bool df = (cpu->flags.rflags >> 10) & 1;
 
     u64 count = cpu->gpr.get64(RCX);
@@ -569,7 +569,7 @@ extern "C" void jit_rep_stosw(CpuState* cpu, GuestMemory* mem) {
     constexpr u8 RCX = static_cast<u8>(RegIndex::RCX);
     constexpr u8 RAX = static_cast<u8>(RegIndex::RAX);
 
-    // DF is outside STATUS_FLAGS_MASK — never written by FlagOp materialize.
+    // DF is outside STATUS_FLAGS_MASK -- never written by FlagOp materialize.
     bool df = (cpu->flags.rflags >> 10) & 1;
 
     u64 count = cpu->gpr.get64(RCX);
@@ -903,7 +903,7 @@ void run_rep_scas(CpuState* cpu, GuestMemory* mem, u8 elem, bool repe) {
 // Intel SDM Vol. 2: PDEP scatters the low bits of SRC into the bit positions
 // selected by MASK; PEXT gathers the SRC bits at those positions down into the
 // low bits of the result. ARM64 has no equivalent of either, so a call is the
-// right lowering — an open-coded 64-iteration loop in generated code would be
+// right lowering -- an open-coded 64-iteration loop in generated code would be
 // both larger and slower. Neither instruction affects EFLAGS.
 //
 // The 32-bit forms reach these with zero-extended operands and keep the low 32

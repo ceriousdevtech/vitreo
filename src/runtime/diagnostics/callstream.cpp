@@ -4,6 +4,7 @@
 /// @brief See callstream.hpp.
 
 #include "runtime/diagnostics/callstream.hpp"
+#include "runtime/diagnostics/runtime_diagnostics_switches.hpp"
 
 #include "core/memory/guest_memory.hpp"
 #include "core/cpu/state/cpu_state.hpp"
@@ -42,7 +43,7 @@ std::FILE* stream() {
     Recorder& r = rec();
     if (!r.tried) {
         r.tried = true;
-        if (const char* path = std::getenv("VITREO_CALLSTREAM");
+        if (const char* path = switches::runtime_diagnostics::callstream.read_now();
             path != nullptr && path[0] != '\0') {
             // One file PER PROCESS. Every guest process in the tree inherits
             // the same VITREO_CALLSTREAM, and they all used to open that one
@@ -171,11 +172,7 @@ std::atomic<int> g_callstream_state{-1};
 }  // namespace detail
 
 bool callstream_keep_fastpath() noexcept {
-    static const bool keep = [] {
-        const char* e = std::getenv("VITREO_CALLSTREAM_KEEP_FASTPATH");
-        return e != nullptr && e[0] == '1';
-    }();
-    return keep;
+    return switches::runtime_diagnostics::callstream_keep_fastpath.enabled();
 }
 
 void callstream_set_image_range(u64 base, u64 size) noexcept {

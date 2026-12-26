@@ -1,0 +1,22 @@
+#stdout 140
+cd=1
+md=1
+rd=0
+del=0
+delsyn=1
+ren=1
+move=1
+copy=1
+type=1
+dir=1
+pushd=1
+popd=0
+set=1
+setsyn=1
+seta=1073750993
+setp=1
+call=1
+
+#stderr 0
+
+#exit 0

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// PCLMULQDQ on ARMv8 PMULL JIT contract tests (WS3)
+// PCLMULQDQ on ARMv8 PMULL JIT contract tests
 //
 // Register and memory forms in every memory configuration, checked against a
 // test-local shift-xor carry-less multiply (Intel SDM Vol. 2 PCLMULQDQ

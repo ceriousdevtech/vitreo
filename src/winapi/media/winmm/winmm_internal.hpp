@@ -26,7 +26,7 @@
 #include <string_view>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline winmm {
 
 /// One-time `[vitreo] UNIMPLEMENTED winmm!<api>: <case>` report.
 #define WINMM_UNIMPLEMENTED(api_case)                                       \
@@ -202,7 +202,7 @@ void winmm_diag(const char* format, ...);
 /// MM error text (winmm_errors.cpp).
 void error_text(Marshaler& m, bool wide, bool midi);
 
-/// MIDI and mixer with no device (winmm_midi_mixer.cpp).
+/// MIDI and mixer with no device (winmm_midi.cpp, winmm_mixer.cpp).
 void no_device_caps(Marshaler& m);
 void midi_out_get_dev_caps(Marshaler& m, bool wide);
 void midi_open(Marshaler& m, bool output, u32 id);
@@ -245,4 +245,4 @@ struct WinmmManager::WaveStream {
     std::chrono::steady_clock::time_point diag_first_write{};
 };
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winmm

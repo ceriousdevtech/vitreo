@@ -26,7 +26,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 namespace {
 
@@ -554,7 +554,7 @@ bool read_roi(Marshaler& m, GuestAddr roi, i32 w, i32 h, i32& x0, i32& y0, i32& 
 
 void register_codec_effects(GdiplusManager& mgr, HandlerMap& map) {
     // GdipCreateEffect(const GUID guid, CGpEffect** effect): the GUID is
-    // passed by value — four stack dwords on x86, a pointer on x64.
+    // passed by value -- four stack dwords on x86, a pointer on x64.
     map["GdipCreateEffect"] = [&mgr](Marshaler& m) {
         Guid g{};
         GuestAddr out;

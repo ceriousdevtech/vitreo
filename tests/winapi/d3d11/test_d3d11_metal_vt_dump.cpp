@@ -51,12 +51,12 @@ std::string fresh_directory(const char* tag) {
 
 }  // namespace
 
-// The dump opens its transfer log FIRST, before any image (2026-10-20: the
-// log was opened last, and in all three game dumps every image after the
-// second 9288^2 pool -- and the log -- failed to open, the error unrecorded).
-// Images are at most 4096 on a side, a failed one names its error, and the
-// trace lines follow the readback loop event by event in the documented
-// "[d3d11-xfer] frame=<n> <event> ..." format.
+// The dump opens its transfer log FIRST, before any image (the log was opened
+// last, and in all three game dumps every image after the second 9288^2 pool
+// -- and the log -- failed to open, the error unrecorded). Images are at most
+// 4096 on a side, a failed one names its error, and the trace lines follow
+// the readback loop event by event in the documented "[d3d11-xfer] frame=<n>
+// <event> ..." format.
 TEST_F(VtFeedbackTest, DumpOpensTheTransferLogFirstAndTracesTheReadbackLoop) {
     const std::string dir = fresh_directory("vitreo-vtfb-dump");
     // A target, a 9288^2 SRV|UAV pool, an R16_UINT page table with mips.
@@ -162,7 +162,7 @@ TEST_F(VtFeedbackTest, DumpOpensTheTransferLogFirstAndTracesTheReadbackLoop) {
 
     // A log that cannot be opened (its name taken by a directory) goes to
     // stderr, and stats.txt says why.
-    D3D11Manager other{memory, true, graphics::MetalDevice::instance(), dxgi};
+    D3D11Manager other{memory, true, ::vitreo::graphics::MetalDevice::instance(), dxgi};
     const std::string blocked = fresh_directory("vitreo-vtfb-dump-blocked");
     std::filesystem::create_directories(blocked + "/transfers.txt");
     ::testing::internal::CaptureStderr();

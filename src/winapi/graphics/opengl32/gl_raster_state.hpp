@@ -22,7 +22,7 @@
 #include <array>
 #include <optional>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 struct GlState;
 struct GlPassLayout;
@@ -32,33 +32,33 @@ class GlDrawable;
 struct GlRasterState {
     // ---- Pipeline (pipeline_key) ----
     bool blend{false};
-    graphics::BackendBlendFactor source{graphics::BackendBlendFactor::One};
-    graphics::BackendBlendFactor destination{graphics::BackendBlendFactor::Zero};
+    ::vitreo::graphics::BackendBlendFactor source{::vitreo::graphics::BackendBlendFactor::One};
+    ::vitreo::graphics::BackendBlendFactor destination{::vitreo::graphics::BackendBlendFactor::Zero};
     u32 color_write_mask{0xF};   ///< bit 0 red .. bit 3 alpha
 
     // ---- Draw call ----
-    graphics::BackendDepthStencilDesc depth_stencil{};
+    ::vitreo::graphics::BackendDepthStencilDesc depth_stencil{};
     u32 stencil_reference{0};
-    graphics::BackendCullMode cull{graphics::BackendCullMode::None};
+    ::vitreo::graphics::BackendCullMode cull{::vitreo::graphics::BackendCullMode::None};
     bool front_counter_clockwise{false};
     bool scissor{false};
     std::array<int, 4> scissor_rect{};   ///< target left, top, right, bottom
 
     [[nodiscard]] u64 pipeline_key() const noexcept;
-    void apply(graphics::BackendPipelineDesc& desc, u32 color_count) const;
-    void apply(graphics::BackendDrawCall& call) const;
+    void apply(::vitreo::graphics::BackendPipelineDesc& desc, u32 color_count) const;
+    void apply(::vitreo::graphics::BackendDrawCall& call) const;
     [[nodiscard]] bool operator==(const GlRasterState& o) const noexcept;
 };
 
 /// Table 4.1 (source) / Table 4.2 (destination): the backend factor of a
 /// glBlendFunc token, nullopt for a token not valid on that side.
-[[nodiscard]] std::optional<graphics::BackendBlendFactor> gl_blend_factor(u32 factor, bool source) noexcept;
+[[nodiscard]] std::optional<::vitreo::graphics::BackendBlendFactor> gl_blend_factor(u32 factor, bool source) noexcept;
 /// glDepthFunc / glStencilFunc / glAlphaFunc tokens (spec 4.1.3-4.1.5).
-[[nodiscard]] graphics::BackendCompare gl_compare(u32 func) noexcept;
+[[nodiscard]] ::vitreo::graphics::BackendCompare gl_compare(u32 func) noexcept;
 /// glStencilOp tokens (spec 4.1.4): INCR / DECR clamp.
-[[nodiscard]] graphics::BackendStencilOperation gl_stencil_op(u32 op) noexcept;
+[[nodiscard]] ::vitreo::graphics::BackendStencilOperation gl_stencil_op(u32 op) noexcept;
 /// glLogicOp token (Table 4.5) as the generator's logic op.
-[[nodiscard]] graphics::FFLogicOp gl_logic_op(u32 op) noexcept;
+[[nodiscard]] ::vitreo::graphics::FFLogicOp gl_logic_op(u32 op) noexcept;
 /// The backend winding of a GL front face (see the file comment).
 [[nodiscard]] bool gl_front_counter_clockwise(u32 front_face) noexcept;
 
@@ -67,7 +67,7 @@ struct GlRasterState {
 /// one step, 1 / 65535. D32Float (the 24-bit formats' attachment): 2^-24,
 /// the spacing of adjacent floats in [0.5, 1), the widest in [0, 1]. 0 for
 /// no depth buffer.
-[[nodiscard]] double gl_depth_resolution(graphics::PixelFormat depth_format) noexcept;
+[[nodiscard]] double gl_depth_resolution(::vitreo::graphics::PixelFormat depth_format) noexcept;
 
 /// Fills @p out from @p s for a draw into @p layout on @p drawable (the
 /// scissor box is mapped to target coordinates by it). @p channels is the

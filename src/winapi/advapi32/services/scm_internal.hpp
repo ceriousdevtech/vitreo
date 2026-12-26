@@ -19,7 +19,8 @@
 #include "winapi/advapi32/services/scm.hpp"
 
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -30,7 +31,7 @@
 #include <system_error>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
 
 namespace scm_detail {
 
@@ -83,13 +84,6 @@ inline std::optional<std::wstring> decode_utf16_hex(std::string_view encoded) {
         decoded.push_back(static_cast<wchar_t>(unit));
     }
     return decoded;
-}
-
-inline std::wstring to_lower(std::wstring s) {
-    std::transform(s.begin(), s.end(), s.begin(), [](wchar_t c) {
-        return (c >= L'A' && c <= L'Z') ? static_cast<wchar_t>(c + 32) : c;
-    });
-    return s;
 }
 
 /// Read a guest string, wide or ANSI. Returns nullopt for a NULL pointer so
@@ -205,4 +199,4 @@ void register_scm_status_control_exports(ScmManager& scm, DllExports& exports);
 void register_scm_config_exports(ScmManager& scm, DllExports& exports);
 void register_scm_service_side_exports(ScmManager& scm, DllExports& exports);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::advapi32

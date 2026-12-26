@@ -9,10 +9,13 @@
 
 #include "winapi/core/thunk_registry.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
-/// Build the PathCch export set. Stateless: these APIs are pure string
-/// algebra over caller-owned guest buffers.
-[[nodiscard]] DllExports make_pathcch_exports();
+class GlobalLocalManager;
 
-} // namespace vitreo::winapi
+/// Build the PathCch export set. PathAllocCanonicalize / PathAllocCombine
+/// return LocalAlloc buffers from @p local; the rest is pure string algebra
+/// over caller-owned guest buffers.
+[[nodiscard]] DllExports make_pathcch_exports(GlobalLocalManager* local = nullptr);
+
+} // namespace vitreo::winapi::kernel32

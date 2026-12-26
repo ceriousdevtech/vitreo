@@ -19,7 +19,7 @@ struct CapsuleScanner {
         return CapsuleSnapshot(capsules: capsules, apps: apps)
     }
 
-    /// Which capsules exist and are usable — nothing else.
+    /// Which capsules exist and are usable -- nothing else.
     ///
     /// `scan` walks every file in every capsule to size it and to find
     /// installed apps, which on a machine with installed games costs seconds of

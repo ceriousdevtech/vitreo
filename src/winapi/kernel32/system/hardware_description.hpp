@@ -12,11 +12,11 @@ namespace vitreo::capsule {
 class Registry;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 /// Replaces HARDWARE\DESCRIPTION\System\CentralProcessor (one key per
 /// logical processor) and System\BIOS (the SMBIOS identity), and sets the
 /// System key's Identifier and SystemBiosVersion.
 void publish_hardware_description(capsule::Registry& registry);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

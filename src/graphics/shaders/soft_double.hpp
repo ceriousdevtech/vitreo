@@ -14,7 +14,7 @@
 ///
 /// Semantics -- D3D11.3 3.1.4 (IEEE-754, round to nearest even, denormals
 /// honoured on input and output) with the choices the spec leaves open taken
-/// as MEASURED on WARP (tools/oracle_probe/d3d11_doubles_probe.expected):
+/// as measured on WARP (tools/oracle_probe/d3d11_doubles_probe.expected):
 ///   - a NaN operand returns that NaN quieted (bit 51 set), the first NaN in
 ///     source order; an invalid operation (inf-inf, 0*inf, 0/0, inf/inf)
 ///     returns 0xFFF8000000000000. dfma evaluates the product's NaN rules

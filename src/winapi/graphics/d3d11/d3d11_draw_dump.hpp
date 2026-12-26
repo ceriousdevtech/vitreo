@@ -35,7 +35,7 @@
 #include <string>
 #include <string_view>
 
-namespace vitreo::winapi::d3d11 {
+namespace vitreo::winapi::inline d3d11 {
 
 inline constexpr u32 kDefaultDrawDumpMax = 16;
 
@@ -54,7 +54,7 @@ struct DrawDumpConfig {
 /// it (ASCII case-insensitive), or SemanticName followed by SemanticIndex
 /// ("TEXCOORD3" for TEXCOORD, index 3).
 [[nodiscard]] bool signature_names_semantic(
-    std::span<const graphics::DxbcSignatureElement> signature,
+    std::span<const ::vitreo::graphics::DxbcSignatureElement> signature,
     std::string_view semantic);
 
 /// The dump budget: draws taken since the marker's generation @p generation

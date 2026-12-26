@@ -313,7 +313,7 @@ std::map<u32, u32> DxbcTranslator::scan_raw_tgsm() const {
 
 std::set<u32> DxbcTranslator::scan_raw_uavs() const {
     // Windows SDK opcode 157 is dcl_uav_raw u#. Learn (RWByteAddressBuffer):
-    // a raw buffer has no element type and no format — it is addressed by byte
+    // a raw buffer has no element type and no format -- it is addressed by byte
     // offset and read or written as 32-bit words, which is exactly a storage
     // buffer of words. The writable twin of dcl_resource_raw.
     DxbcDecoder scan(m_container.bytecode.data(), m_container.bytecode.size());
@@ -502,7 +502,7 @@ DxbcTranslator::scan_structured_tgsm() const {
     // Windows SDK opcode 160 is dcl_tgsm_structured g#, structByteStride,
     // structCount. Groupshared memory has no element type either way, so a
     // structured declaration describes exactly the same word array a raw one
-    // does — only the address arithmetic at the use site differs.
+    // does -- only the address arithmetic at the use site differs.
     DxbcDecoder scan(m_container.bytecode.data(), m_container.bytecode.size());
     std::map<u32, std::pair<u32, u32>> declarations;
     if (!scan.has_tokens(2)) return declarations;

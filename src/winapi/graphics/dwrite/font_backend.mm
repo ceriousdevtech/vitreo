@@ -8,8 +8,11 @@
 #include <cmath>
 #include <fstream>
 #include <limits>
+#include <optional>
+#include <string_view>
+#include <utility>
 
-namespace vitreo::winapi::dwrite {
+namespace vitreo::winapi::inline dwrite {
 namespace {
 
 std::u16string copy_cf_string(CFStringRef value) {
@@ -65,6 +68,79 @@ CTFontRef apply_traits(
     return matched;
 }
 
+/// DWRITE_FONT_AXIS_TAG (first character in the low byte) <-> the
+/// big-endian four-character code CoreText's variation dictionary uses.
+std::uint32_t swap_tag(std::uint32_t tag) {
+    return ((tag & 0xffu) << 24) | ((tag & 0xff00u) << 8) | ((tag & 0xff0000u) >> 8) | ((tag & 0xff000000u) >> 24);
+}
+
+/// @p base at the variation instance @p values (consumes @p base).
+CTFontRef apply_variations(CTFontRef base, const std::vector<std::pair<std::uint32_t, float>>& values) {
+    if (base == nullptr || values.empty()) return base;
+    CFMutableDictionaryRef variation = CFDictionaryCreateMutable(
+        kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    for (const auto& [tag, value] : values) {
+        const std::int32_t key_value = static_cast<std::int32_t>(swap_tag(tag));
+        const double number = value;
+        CFNumberRef key = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &key_value);
+        CFNumberRef val = CFNumberCreate(kCFAllocatorDefault, kCFNumberDoubleType, &number);
+        CFDictionarySetValue(variation, key, val);
+        CFRelease(key);
+        CFRelease(val);
+    }
+    const void* keys[]{kCTFontVariationAttribute};
+    const void* vals[]{variation};
+    CFDictionaryRef attributes = CFDictionaryCreate(
+        kCFAllocatorDefault, keys, vals, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    CFRelease(variation);
+    CTFontDescriptorRef descriptor = CTFontDescriptorCreateWithAttributes(attributes);
+    CFRelease(attributes);
+    CTFontRef varied = CTFontCreateCopyWithAttributes(base, CTFontGetSize(base), nullptr, descriptor);
+    CFRelease(descriptor);
+    if (varied == nullptr) return base;
+    CFRelease(base);
+    return varied;
+}
+
+std::uint16_t table_u16(CFDataRef table, CFIndex at) {
+    if (table == nullptr || at + 2 > CFDataGetLength(table)) return 0;
+    const UInt8* p = CFDataGetBytePtr(table) + at;
+    return static_cast<std::uint16_t>((p[0] << 8) | p[1]);
+}
+
+std::vector<FontAxis> axes_of(CTFontRef font) {
+    std::vector<FontAxis> axes;
+    if (font == nullptr) return axes;
+    constexpr CTFontTableTag FVAR_TABLE = 0x66766172u;  // 'fvar'
+    CFDataRef fvar = CTFontCopyTable(font, FVAR_TABLE, kCTFontTableOptionNoOptions);
+    if (fvar == nullptr) return axes;
+    const CFIndex length = CFDataGetLength(fvar);
+    const UInt8* bytes = CFDataGetBytePtr(fvar);
+    const auto u32_at = [&](CFIndex at) -> std::uint32_t {
+        return at + 4 <= length ? (static_cast<std::uint32_t>(bytes[at]) << 24) | (bytes[at + 1] << 16) |
+                                      (bytes[at + 2] << 8) | bytes[at + 3]
+                                : 0;
+    };
+    const auto fixed_at = [&](CFIndex at) { return static_cast<float>(static_cast<std::int32_t>(u32_at(at))) / 65536.0f; };
+    const CFIndex array = table_u16(fvar, 4);
+    const std::uint16_t count = table_u16(fvar, 8);
+    const std::uint16_t size = table_u16(fvar, 10);
+    for (std::uint16_t i = 0; i < count && size >= 20; ++i) {
+        const CFIndex at = array + static_cast<CFIndex>(i) * size;
+        if (at + 20 > length) break;
+        FontAxis axis;
+        axis.tag = swap_tag(u32_at(at));
+        axis.minimum = fixed_at(at + 4);
+        axis.default_value = fixed_at(at + 8);
+        axis.maximum = fixed_at(at + 12);
+        axis.hidden = (table_u16(fvar, at + 16) & 1u) != 0;
+        axis.name_id = table_u16(fvar, at + 18);
+        axes.push_back(axis);
+    }
+    CFRelease(fvar);
+    return axes;
+}
+
 template <typename T>
 T clamp_metric(CGFloat value) {
     const double rounded = std::round(static_cast<double>(value));
@@ -73,9 +149,13 @@ T clamp_metric(CGFloat value) {
     return static_cast<T>(std::clamp(rounded, low, high));
 }
 
+/// Who names the face. CoreText parses the font's whole name table for each
+/// name it is asked for, several milliseconds on the host UI font.
+enum class FaceNames { FromFont, FromCaller };
+
 MatchedFont describe_font(
     CTFontRef font, bool system_ui_font = false,
-    std::uint32_t face_index = 0) {
+    std::uint32_t face_index = 0, FaceNames names = FaceNames::FromFont) {
     const CTFontSymbolicTraits actual_traits = CTFontGetSymbolicTraits(font);
     MatchedFont result{};
     result.system_ui_font = system_ui_font;
@@ -88,14 +168,42 @@ MatchedFont describe_font(
         : 5u;
     result.style =
         (actual_traits & kCTFontItalicTrait) != 0 ? 2u : 0u;
-    if (CFStringRef family_name = CTFontCopyFamilyName(font)) {
-        result.family_name = copy_cf_string(family_name);
-        CFRelease(family_name);
+    // DWRITE_FONT_WEIGHT / DWRITE_FONT_STRETCH come from OS/2 usWeightClass
+    // and usWidthClass (Learn "DWRITE_FONT_WEIGHT"; the measured Windows
+    // families in tests/oracle_data/font_matching.x64.expected list 300, 350,
+    // 600 and 900 faces that the bold trait alone cannot tell apart), and an
+    // upright face flagged OBLIQUE in fsSelection is DWRITE_FONT_STYLE_OBLIQUE.
+    if (CFDataRef os2 = CTFontCopyTable(font, kCTFontTableOS2, kCTFontTableOptionNoOptions)) {
+        const std::uint16_t weight_class = table_u16(os2, 4);
+        const std::uint16_t width_class = table_u16(os2, 6);
+        const std::uint16_t selection = table_u16(os2, 62);
+        if (weight_class >= 1 && weight_class <= 1000) result.weight = weight_class;
+        if (width_class >= 1 && width_class <= 9) result.stretch = width_class;
+        if (result.style == 0 && (selection & 0x200u) != 0) result.style = 1;
+        CFRelease(os2);
     }
-    if (CFStringRef face_name =
-            CTFontCopyName(font, kCTFontSubFamilyNameKey)) {
-        result.face_name = copy_cf_string(face_name);
-        CFRelease(face_name);
+    // A variable instance reports its own weight axis value.
+    if (CFDictionaryRef variation = CTFontCopyVariation(font)) {
+        const std::int32_t wght = 0x77676874;  // 'wght'
+        CFNumberRef key = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &wght);
+        if (auto value = static_cast<CFNumberRef>(CFDictionaryGetValue(variation, key))) {
+            double weight = 0;
+            if (CFNumberGetValue(value, kCFNumberDoubleType, &weight) && weight >= 1 && weight <= 1000)
+                result.weight = static_cast<std::uint32_t>(std::lround(weight));
+        }
+        CFRelease(key);
+        CFRelease(variation);
+    }
+    if (names == FaceNames::FromFont) {
+        if (CFStringRef family_name = CTFontCopyFamilyName(font)) {
+            result.family_name = copy_cf_string(family_name);
+            CFRelease(family_name);
+        }
+        if (CFStringRef face_name =
+                CTFontCopyName(font, kCTFontSubFamilyNameKey)) {
+            result.face_name = copy_cf_string(face_name);
+            CFRelease(face_name);
+        }
     }
     if (CFStringRef postscript_name = CTFontCopyPostScriptName(font)) {
         result.postscript_name = copy_cf_string(postscript_name);
@@ -171,26 +279,31 @@ MatchedFont describe_font(
 
 CTFontRef create_font(const MatchedFont& matched) {
     if (matched.native_face) {
-        return CTFontCreateCopyWithAttributes(
-            static_cast<CTFontRef>(matched.native_face.get()),
-            1000.0, nullptr, nullptr);
+        return apply_variations(
+            CTFontCreateCopyWithAttributes(
+                static_cast<CTFontRef>(matched.native_face.get()),
+                1000.0, nullptr, nullptr),
+            matched.axis_values);
     }
     CTFontRef font = nullptr;
     if (matched.system_ui_font) {
-        font = CTFontCreateUIFontForLanguage(
-            kCTFontUIFontSystem, 1000.0, nullptr);
+        // The UI font picks its italic file through the trait; the weight is
+        // the instance's axis value when it has one.
+        font = apply_traits(
+            CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, 1000.0, nullptr),
+            matched.axis_values.empty() ? matched.weight : 400u, matched.stretch, matched.style);
     } else if (!matched.postscript_name.empty() &&
                matched.postscript_name.front() != u'.') {
+        // The PostScript name is the face itself: no traits on top.
         font = create_font(matched.postscript_name);
     } else {
         // Dot-prefixed CoreText names (for example the system UI font's
         // private PostScript name) are not stable creation names. Reopening
         // one with CTFontCreateWithName can silently substitute a different
         // face, making DirectWrite metrics and glyph indices disagree.
-        font = create_font(matched.family_name);
+        font = apply_traits(create_font(matched.family_name), matched.weight, matched.stretch, matched.style);
     }
-    return apply_traits(
-        font, matched.weight, matched.stretch, matched.style);
+    return apply_variations(font, matched.axis_values);
 }
 
 bool font_maps_scalar(
@@ -232,7 +345,27 @@ bool is_windows_ui_family(const std::u16string& family) {
     return true;
 }
 
+bool equals_folded(const std::u16string& a, std::u16string_view b) {
+    if (a.size() != b.size()) return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        char16_t x = a[i], y = b[i];
+        if (x >= u'A' && x <= u'Z') x = static_cast<char16_t>(x + 32);
+        if (y >= u'A' && y <= u'Z') y = static_cast<char16_t>(y + 32);
+        if (x != y) return false;
+    }
+    return true;
+}
+
 } // namespace
+
+std::optional<std::uint32_t> windows_ui_weight_family(const std::u16string& family) {
+    static constexpr std::pair<std::u16string_view, std::uint32_t> kFamilies[] = {
+        {u"Segoe UI Light", 300}, {u"Segoe UI Semilight", 350}, {u"Segoe UI Semibold", 600}, {u"Segoe UI Black", 900},
+    };
+    for (const auto& [name, weight] : kFamilies)
+        if (equals_folded(family, name)) return weight;
+    return std::nullopt;
+}
 
 CTFontRef create_native_font(const MatchedFont& font) { return create_font(font); }
 
@@ -265,6 +398,82 @@ std::vector<std::u16string> enumerate_system_font_families() {
     return families;
 }
 
+namespace {
+
+/// The faces Windows' Segoe UI family lists (Regular plus Light 300,
+/// Semilight 350, Semibold 600, Bold 700 and Black 900, each with an italic:
+/// tests/oracle_data/font_matching.x64.expected), as instances of the host
+/// UI font: its variable upright and italic files at those wght values, at
+/// the text optical size, answering under the requested family name. The
+/// instance is carried in axis_values, so a face reopened from its file
+/// (GetFiles, then CreateFontFace and IDWriteFontResource::CreateFontFace
+/// with the face's axis values) is the same instance.
+std::vector<MatchedFont> build_windows_ui_faces() {
+    struct Face { std::uint32_t weight; const char16_t* upright; const char16_t* italic; };
+    static constexpr Face kFaces[] = {
+        {300, u"Light", u"Light Italic"},       {350, u"Semilight", u"Semilight Italic"},
+        {400, u"Regular", u"Italic"},           {600, u"Semibold", u"Semibold Italic"},
+        {700, u"Bold", u"Bold Italic"},         {900, u"Black", u"Black Italic"},
+    };
+    constexpr std::uint32_t WGHT = 0x74686777u;  // DWRITE_MAKE_FONT_AXIS_TAG('w','g','h','t')
+    constexpr std::uint32_t OPSZ = 0x7a73706fu;  // 'opsz'
+    constexpr float kTextOpticalSize = 17.0f;
+    std::vector<MatchedFont> out;
+    for (const Face& face : kFaces) {
+        for (int italic = 0; italic <= 1; ++italic) {
+            CTFontRef base = apply_traits(
+                CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, 1000.0, nullptr), 400, 5, italic ? 2u : 0u);
+            if (base == nullptr) continue;
+            std::vector<std::pair<std::uint32_t, float>> values;
+            for (const FontAxis& axis : axes_of(base)) {
+                if (axis.tag == WGHT)
+                    values.emplace_back(WGHT, std::clamp(static_cast<float>(face.weight), axis.minimum, axis.maximum));
+                else if (axis.tag == OPSZ)
+                    values.emplace_back(OPSZ, std::clamp(kTextOpticalSize, axis.minimum, axis.maximum));
+            }
+            CTFontRef instance = apply_variations(base, values);
+            MatchedFont matched = describe_font(instance, true, 0, FaceNames::FromCaller);
+            CFRelease(instance);
+            matched.face_name = italic ? face.italic : face.upright;
+            matched.weight = face.weight;
+            matched.stretch = 5;
+            matched.style = italic ? 2u : 0u;
+            matched.axis_values = std::move(values);
+            out.push_back(std::move(matched));
+        }
+    }
+    return out;
+}
+
+/// Those faces under the name @p family. The host UI font is part of the
+/// system, so its instances are worked out once per process.
+std::vector<MatchedFont> windows_ui_family_fonts(const std::u16string& family) {
+    static const std::vector<MatchedFont> faces = build_windows_ui_faces();
+    std::vector<MatchedFont> named = faces;
+    for (MatchedFont& face : named) face.family_name = family;
+    return named;
+}
+
+/// The face of @p faces DirectWrite's GetFirstMatchingFont picks: the
+/// nearest weight, a tie going to the heavier face (measured), preferring
+/// the requested style.
+std::optional<MatchedFont> nearest_face(const std::vector<MatchedFont>& faces, std::uint32_t weight,
+                                        std::uint32_t stretch, std::uint32_t style) {
+    const MatchedFont* best = nullptr;
+    auto score = [&](const MatchedFont& f) {
+        const std::int64_t w = std::llabs(static_cast<std::int64_t>(f.weight) - weight);
+        const std::int64_t st = std::llabs(static_cast<std::int64_t>(f.stretch) - stretch);
+        const std::int64_t sy = f.style == style ? 0 : (style != 0 && f.style != 0) ? 1 : 2;
+        return sy * 100000000 + st * 100000 + w * 2 + (f.weight > weight ? 0 : 1);
+    };
+    for (const auto& f : faces)
+        if (best == nullptr || score(f) < score(*best)) best = &f;
+    if (best == nullptr) return std::nullopt;
+    return *best;
+}
+
+}  // namespace
+
 std::optional<MatchedFont> match_system_font(
     const std::u16string& family,
     std::uint32_t weight,
@@ -272,17 +481,19 @@ std::optional<MatchedFont> match_system_font(
     std::uint32_t style) {
     if (family.empty()) return std::nullopt;
     if (is_windows_ui_family(family) &&
-        enumerate_system_family_fonts(family).empty()) {
-        // Substitute the host UI font, but answer under the requested family
-        // name: a guest that asked for this family must not be told it got a
-        // different one. system_ui_font also keeps reopening stable, since the
-        // host UI font's PostScript name is dot-prefixed and not a reliable
-        // creation name.
-        auto substitute = match_system_ui_font(weight, stretch, style);
-        if (substitute) {
-            substitute->family_name = family;
-            return substitute;
-        }
+        enumerate_installed_family_fonts(family).empty()) {
+        // Substitute the host UI font's instances, answering under the
+        // requested family name: a guest that asked for this family must not
+        // be told it got a different one.
+        if (auto face = nearest_face(windows_ui_family_fonts(family), weight, stretch, style)) return face;
+    }
+    // GDI names each non-RIBBI Segoe UI weight as a family of its own
+    // ("Segoe UI Semibold" and so on; tests/oracle_data/font_matching.x64.expected:
+    // DirectWrite does not know these names, GDI does). They are the same
+    // instances at a fixed weight.
+    if (const auto fixed = windows_ui_weight_family(family);
+        fixed && enumerate_installed_family_fonts(family).empty()) {
+        if (auto face = nearest_face(windows_ui_family_fonts(family), *fixed, stretch, style)) return face;
     }
     CTFontRef matched = apply_traits(
         create_font(family), weight, stretch, style);
@@ -307,6 +518,13 @@ std::optional<MatchedFont> match_system_ui_font(
 }
 
 std::vector<MatchedFont> enumerate_system_family_fonts(
+    const std::u16string& family) {
+    auto installed = enumerate_installed_family_fonts(family);
+    if (installed.empty() && is_windows_ui_family(family)) return windows_ui_family_fonts(family);
+    return installed;
+}
+
+std::vector<MatchedFont> enumerate_installed_family_fonts(
     const std::u16string& family) {
     std::vector<MatchedFont> result;
     if (family.empty()) return result;
@@ -692,6 +910,45 @@ std::optional<RasterizedGlyphRun> rasterize_glyph_run(
     return result;
 }
 
+std::optional<RasterizedGlyphRun> rasterize_glyph_run_cleartype(
+    const GlyphRunRasterParams& params) {
+    // Coverage at three samples per pixel horizontally: the same run under
+    // a transform that scales device x by 3.
+    GlyphRunRasterParams sub = params;
+    sub.transform[0] *= 3.0f;  // m11
+    sub.transform[2] *= 3.0f;  // m21
+    sub.transform[4] *= 3.0f;  // dx
+    auto coverage = rasterize_glyph_run(sub, true);
+    if (!coverage) return std::nullopt;
+    RasterizedGlyphRun result{};
+    const std::int64_t sub_left = coverage->left, sub_right = coverage->right;
+    const std::int64_t height = static_cast<std::int64_t>(coverage->bottom) - coverage->top;
+    if (sub_right <= sub_left || height <= 0) return result;
+    const auto floor_div = [](std::int64_t a, std::int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
+    const std::int64_t left = floor_div(sub_left - 1, 3);
+    const std::int64_t right = floor_div(sub_right + 1 + 2, 3);
+    const std::int64_t width = right - left;
+    const std::int64_t sub_width = sub_right - sub_left;
+    result.left = static_cast<std::int32_t>(left);
+    result.right = static_cast<std::int32_t>(right);
+    result.top = coverage->top;
+    result.bottom = coverage->bottom;
+    result.alpha.assign(static_cast<std::size_t>(width * 3 * height), 0);
+    const auto sample = [&](std::int64_t row, std::int64_t subpixel) -> int {
+        const std::int64_t x = subpixel - sub_left;
+        if (x < 0 || x >= sub_width) return 0;
+        return coverage->alpha[static_cast<std::size_t>(row * sub_width + x)];
+    };
+    for (std::int64_t row = 0; row < height; ++row) {
+        for (std::int64_t i = 0; i < width * 3; ++i) {
+            const std::int64_t subpixel = left * 3 + i;
+            const int sum = sample(row, subpixel - 1) + sample(row, subpixel) + sample(row, subpixel + 1);
+            result.alpha[static_cast<std::size_t>(row * width * 3 + i)] = static_cast<std::uint8_t>((sum * 2 + 3) / 6);
+        }
+    }
+    return result;
+}
+
 namespace {
 
 struct PathApplyState {
@@ -704,7 +961,7 @@ struct PathApplyState {
     OutlinePoint map(CGPoint point) const {
         // CoreText glyph paths are Y-up. Emit +Y-down sink coordinates so
         // ascenders are negative Y (above the baseline) in the geometry the
-        // guest records — matching the orientation CreateGlyphRunAnalysis
+        // guest records -- matching the orientation CreateGlyphRunAnalysis
         // alpha textures use after the DWrite→device conversion.
         return {
             static_cast<float>(point.x) + origin_x,
@@ -851,6 +1108,13 @@ std::optional<GlyphRunOutline> glyph_run_outline(
     return outline;
 }
 
+std::vector<FontAxis> font_axes(const MatchedFont& font) {
+    CTFontRef native_font = create_font(font);
+    auto axes = axes_of(native_font);
+    if (native_font != nullptr) CFRelease(native_font);
+    return axes;
+}
+
 std::optional<std::vector<std::uint8_t>> font_table(
     const MatchedFont& font, std::uint32_t open_type_tag) {
     CTFontRef native_font = create_font(font);
@@ -922,7 +1186,7 @@ std::vector<MatchedFont> fonts_from_data(
     }
     // No-copy: `owned_data` is retained in every MatchedFont::source_data
     // below precisely so the bytes outlive the CTFont, so CoreText can borrow
-    // them. Copying here doubled peak memory for the whole blob — 2 x 188 MB
+    // them. Copying here doubled peak memory for the whole blob -- 2 x 188 MB
     // live simultaneously on a large custom collection. kCFAllocatorNull
     // leaves ownership with the shared_ptr.
     CFDataRef font_data = CFDataCreateWithBytesNoCopy(
@@ -932,7 +1196,18 @@ std::vector<MatchedFont> fonts_from_data(
     CFArrayRef descriptors = CTFontManagerCreateFontDescriptorsFromData(font_data);
     CFRelease(font_data);
     if (descriptors == nullptr) return result;
-    const CFIndex count = CFArrayGetCount(descriptors);
+    // CoreText lists a variable font's named instances as descriptors of
+    // their own; the file holds one face (a collection: its numFonts).
+    // DirectWrite counts faces, and a face of a variable font is its default
+    // instance until axis values are given.
+    const auto& bytes = *owned_data;
+    const bool collection = bytes.size() >= 12 && bytes[0] == 't' && bytes[1] == 't' && bytes[2] == 'c' && bytes[3] == 'f';
+    CFIndex count = CFArrayGetCount(descriptors);
+    bool default_instance = false;
+    if (!collection && count > 1) {
+        count = 1;
+        default_instance = true;
+    }
     result.reserve(static_cast<std::size_t>(count));
     for (CFIndex index = 0; index < count; ++index) {
         auto descriptor = static_cast<CTFontDescriptorRef>(
@@ -940,8 +1215,19 @@ std::vector<MatchedFont> fonts_from_data(
         CTFontRef font = CTFontCreateWithFontDescriptor(
             descriptor, 1000.0, nullptr);
         if (font == nullptr) continue;
+        std::vector<std::pair<std::uint32_t, float>> defaults;
+        if (default_instance) {
+            for (const FontAxis& axis : axes_of(font)) defaults.emplace_back(axis.tag, axis.default_value);
+            if (!defaults.empty()) {
+                CTFontRef reset = apply_variations(
+                    static_cast<CTFontRef>(CFRetain(font)), defaults);
+                CFRelease(font);
+                font = reset;
+            }
+        }
         MatchedFont matched = describe_font(
             font, false, static_cast<std::uint32_t>(index));
+        matched.axis_values = std::move(defaults);
         // A custom collection's file identity is owned by its loader. Do not
         // leak a CoreText URL that may have been inferred while parsing data.
         matched.source_path.clear();

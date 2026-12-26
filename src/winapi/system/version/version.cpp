@@ -2,12 +2,14 @@
 /// @brief Implementation of version.dll APIs (WIN32-087)
 
 #include "version.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "capsule/vfs/vfs.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/common/synthetic_version_resource.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -21,7 +23,7 @@
 #include <string_view>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline version {
 
 #include "winapi/system/version/ver_language.generated.inc"
 namespace {
@@ -351,19 +353,6 @@ struct VersionBlock {
     };
 }
 
-[[nodiscard]] bool ascii_iequals(
-    std::string_view left, std::string_view right) {
-    return left.size() == right.size() &&
-           std::equal(
-               left.begin(), left.end(), right.begin(),
-               [](char lhs, char rhs) {
-                   return std::tolower(
-                              static_cast<unsigned char>(lhs)) ==
-                          std::tolower(
-                              static_cast<unsigned char>(rhs));
-               });
-}
-
 [[nodiscard]] std::vector<std::string_view> split_query_path(
     std::string_view path) {
     std::vector<std::string_view> segments;
@@ -409,7 +398,7 @@ struct VersionBlock {
         normalized.begin(), normalized.end(), normalized.begin(),
         [](unsigned char character) {
             if (character == '/') return '\\';
-            return static_cast<char>(std::tolower(character));
+            return ascii_lower(static_cast<char>(character));
         });
     return normalized;
 }
@@ -650,10 +639,7 @@ std::vector<u8> VersionManager::read_version_resource(
         // The version strings are the file's (InternalName, OriginalFilename),
         // not the query's spelling: the file a built-in is served as carries
         // the name the thunk registry gives it, which is lowercase.
-        std::transform(base.begin(), base.end(), base.begin(),
-                       [](unsigned char c) {
-                           return static_cast<char>(std::tolower(c));
-                       });
+        base = ascii_to_lower(base);
         error = error_codes::ERROR_SUCCESS;
         return make_synthetic_system_version_resource(base);
     }
@@ -722,7 +708,7 @@ bool VersionManager::get_file_version_info_ex(u32 /*flags*/,
                                                const std::string& filename,
                                                u32 /*handle*/, u32 len,
                                                void* data) const {
-    // Delegate to the normal path — the flags don't matter for our stub.
+    // Delegate to the normal path -- the flags don't matter for our stub.
     return get_file_version_info(filename, 0, len, data);
 }
 
@@ -1139,61 +1125,7 @@ static void impl_VerInstallFileA(Marshaler& m, VersionManager& mgr) {
     m.set_return(result);
 }
 
-// =============================================================================
-// Export Table Factory
-// =============================================================================
-
-DllExports create_version_thunks(VersionManager& mgr) {
-    DllExports exports;
-    exports.entries.reserve(9);
-
-    // GetFileVersionInfoSizeW (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "GetFileVersionInfoSizeW", 8,
-        [&mgr](Marshaler& m) { impl_GetFileVersionInfoSizeW(m, mgr); },
-        8
-    });
-    // GetFileVersionInfoSizeA (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "GetFileVersionInfoSizeA", 5,
-        [&mgr](Marshaler& m) { impl_GetFileVersionInfoSizeA(m, mgr); },
-        8
-    });
-    // GetFileVersionInfoW (4 args, stdcall_bytes=16)
-    exports.entries.push_back(ExportEntry{
-        "GetFileVersionInfoW", 9,
-        [&mgr](Marshaler& m) { impl_GetFileVersionInfoW(m, mgr); },
-        16
-    });
-    // GetFileVersionInfoA (4 args, stdcall_bytes=16)
-    exports.entries.push_back(ExportEntry{
-        "GetFileVersionInfoA", 1,
-        [&mgr](Marshaler& m) { impl_GetFileVersionInfoA(m, mgr); },
-        16
-    });
-    // GetFileVersionInfoExW (5 args, stdcall_bytes=20)
-    exports.entries.push_back(ExportEntry{
-        "GetFileVersionInfoExW", 4,
-        [&mgr](Marshaler& m) { impl_GetFileVersionInfoExW(m, mgr); },
-        20
-    });
-    // VerQueryValueW (4 args, stdcall_bytes=16)
-    exports.entries.push_back(ExportEntry{
-        "VerQueryValueW", 17,
-        [&mgr](Marshaler& m) { impl_VerQueryValueW(m, mgr); },
-        16
-    });
-    // VerQueryValueA (4 args, stdcall_bytes=16)
-    exports.entries.push_back(ExportEntry{
-        "VerQueryValueA", 16,
-        [&mgr](Marshaler& m) { impl_VerQueryValueA(m, mgr); },
-        16
-    });
-
-    // GetFileVersionInfoSizeExW (3 args: flags, filename, handle)
-    exports.entries.push_back(ExportEntry{
-        "GetFileVersionInfoSizeExW", 7,
-        [&mgr](Marshaler& m) {
+static void version_GetFileVersionInfoSizeExW(Marshaler& m, VersionManager& mgr) {
             (void)m.arg(0); // flags (ignored)
             GuestAddr filename_addr = m.arg_ptr(1);
             GuestAddr handle_addr   = m.arg_ptr(2);
@@ -1203,23 +1135,47 @@ DllExports create_version_thunks(VersionManager& mgr) {
             if (handle_addr) (void)m.write_u32(handle_addr, handle);
             if (size == 0) set_last_error(mgr.last_error());
             m.set_return(static_cast<u64>(size));
-        },
-        12
-    });
+}
 
+static void version_VerLanguageNameW(Marshaler& m) { ver_language_name(m, true); }
+static void version_VerLanguageNameA(Marshaler& m) { ver_language_name(m, false); }
+
+// =============================================================================
+// Export Table Factory
+// =============================================================================
+
+namespace {
+constexpr ExportRow<VersionManager> kVersionExports[] = {
+    // GetFileVersionInfoSizeW (2 args, stdcall_bytes=8)
+    row<VersionManager, impl_GetFileVersionInfoSizeW>("GetFileVersionInfoSizeW", 8, 8),
+    // GetFileVersionInfoSizeA (2 args, stdcall_bytes=8)
+    row<VersionManager, impl_GetFileVersionInfoSizeA>("GetFileVersionInfoSizeA", 5, 8),
+    // GetFileVersionInfoW (4 args, stdcall_bytes=16)
+    row<VersionManager, impl_GetFileVersionInfoW>("GetFileVersionInfoW", 9, 16),
+    // GetFileVersionInfoA (4 args, stdcall_bytes=16)
+    row<VersionManager, impl_GetFileVersionInfoA>("GetFileVersionInfoA", 1, 16),
+    // GetFileVersionInfoExW (5 args, stdcall_bytes=20)
+    row<VersionManager, impl_GetFileVersionInfoExW>("GetFileVersionInfoExW", 4, 20),
+    // VerQueryValueW (4 args, stdcall_bytes=16)
+    row<VersionManager, impl_VerQueryValueW>("VerQueryValueW", 17, 16),
+    // VerQueryValueA (4 args, stdcall_bytes=16)
+    row<VersionManager, impl_VerQueryValueA>("VerQueryValueA", 16, 16),
+    // GetFileVersionInfoSizeExW (3 args: flags, filename, handle)
+    row<VersionManager, version_GetFileVersionInfoSizeExW>("GetFileVersionInfoSizeExW", 7, 12),
     // VerInstallFileA (8 args, stdcall_bytes=32)
-    exports.entries.push_back(ExportEntry{
-        "VerInstallFileA", 12,
-        [&mgr](Marshaler& m) { impl_VerInstallFileA(m, mgr); },
-        32
-    });
+    row<VersionManager, impl_VerInstallFileA>("VerInstallFileA", 12, 32),
+    row<VersionManager, version_VerLanguageNameW>("VerLanguageNameW", 15, 12),
+    row<VersionManager, version_VerLanguageNameA>("VerLanguageNameA", 14, 12),
+};
+}  // namespace
 
-    exports.entries.push_back(ExportEntry{
-        "VerLanguageNameW", 15, [](Marshaler& m) { ver_language_name(m, true); }, 12});
-    exports.entries.push_back(ExportEntry{
-        "VerLanguageNameA", 14, [](Marshaler& m) { ver_language_name(m, false); }, 12});
+DllExports create_version_thunks(VersionManager& mgr) {
+    DllExports exports;
+    exports.entries.reserve(9);
+
+    append_rows(exports, kVersionExports, mgr);
 
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::version

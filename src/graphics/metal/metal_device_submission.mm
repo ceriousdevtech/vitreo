@@ -9,6 +9,7 @@
 #include "metal_device.hpp"
 #include "graphics/common/diagnostic_path.hpp"
 #include "graphics/metal/metal_buffer.hpp"
+#include "graphics/metal/metal_backend_buffer.hpp"
 #include "graphics/metal/metal_swapchain.hpp"
 #include "graphics/metal/metal_submit_queue.hpp"
 #include "graphics/metal/metal_tiled.hpp"
@@ -57,8 +58,9 @@ namespace {
 /// guest-facing identity and the state machine around it.
 class MetalBackendCommandList final : public BackendCommandList {
 public:
-    MetalBackendCommandList()
-        : m_id(MetalSubmitQueue::instance().create_command_list()) {}
+    MetalBackendCommandList() {
+        m_id = MetalSubmitQueue::instance().create_command_list(&m_access);
+    }
 
     ~MetalBackendCommandList() override {
         if (m_id != 0) MetalSubmitQueue::instance().destroy_command_list(m_id);
@@ -68,7 +70,7 @@ public:
 
     [[nodiscard]] bool begin_capture() override {
         if (m_id == 0 || m_closed) return false;
-        return MetalSubmitQueue::instance().begin_capture(m_id);
+        return MetalSubmitQueue::instance().begin_capture(m_id, m_access);
     }
 
     [[nodiscard]] bool end_capture() override {
@@ -98,7 +100,49 @@ public:
 
     [[nodiscard]] usize operation_count() const noexcept override {
         if (m_id == 0) return 0;
-        return MetalSubmitQueue::instance().command_list_size(m_id);
+        return MetalSubmitQueue::instance().command_list_size(m_id, m_access);
+    }
+
+    [[nodiscard]] bool move_tail(usize tail, usize before) override {
+        if (m_id == 0 || m_closed) return false;
+        return MetalSubmitQueue::instance().move_command_list_tail(m_id, m_access, tail, before);
+    }
+
+    [[nodiscard]] bool begin_relocated_capture() override {
+        if (m_id == 0 || m_closed) return false;
+        return MetalSubmitQueue::instance().begin_relocated_capture(m_id, m_access);
+    }
+    [[nodiscard]] bool repeat_relocated_draw(usize begin, usize end) override {
+        if (m_id == 0 || m_closed) return false;
+        return MetalSubmitQueue::instance().repeat_relocated_draw(m_id, m_access,
+                                                                  begin, end);
+    }
+    [[nodiscard]] bool extend_relocated_indirect_draw(usize begin, usize end,
+                                                      u32 stride) override {
+        if (m_id == 0 || m_closed || stride == 0) return false;
+        return MetalSubmitQueue::instance().repeat_relocated_draw(
+            m_id, m_access, begin, end, stride);
+    }
+    [[nodiscard]] const char* relocated_capture_failure()
+        const noexcept override {
+        return MetalSubmitQueue::relocated_capture_failure();
+    }
+    [[nodiscard]] usize relocated_capture_draws() const noexcept override {
+        return MetalSubmitQueue::relocated_capture_draws();
+    }
+    [[nodiscard]] usize relocation_count() const noexcept override {
+        if (m_id == 0) return 0;
+        return MetalSubmitQueue::instance().command_list_relocations(m_id);
+    }
+    void reserve_relocated(usize operations, usize relocations) override {
+        if (m_id == 0 || m_closed) return;
+        MetalSubmitQueue::instance().reserve_command_list(m_id, m_access,
+                                                          operations, relocations);
+    }
+    [[nodiscard]] bool rollback(usize operations) override {
+        if (m_id == 0) return false;
+        return MetalSubmitQueue::instance().rollback_command_list(m_id,
+                                                                  operations);
     }
 
     [[nodiscard]] MetalSubmitQueue::CommandListId id() const noexcept {
@@ -106,6 +150,7 @@ public:
     }
 
 private:
+    MetalSubmitQueue::CommandListAccess m_access;
     MetalSubmitQueue::CommandListId m_id{0};
     bool m_closed{false};
 };
@@ -187,7 +232,38 @@ public:
         }
     }
 
+    [[nodiscard]] bool notify_at(u64 value,
+                                 std::function<void()> fn) const override {
+        if (m_event == nullptr || !fn) return false;
+        @autoreleasepool {
+            id<MTLSharedEvent> event = (__bridge id<MTLSharedEvent>)m_event;
+            // The block owns its copy of the callback, and captures neither
+            // the event nor this fence: a notification that never fires is
+            // released with the event without keeping either alive.
+            const std::function<void()> callback = std::move(fn);
+            [event notifyListener:(__bridge MTLSharedEventListener*)
+                                      fence_listener()
+                          atValue:value
+                            block:^(id<MTLSharedEvent>, uint64_t) {
+                              callback();
+                            }];
+        }
+        return true;
+    }
+
 private:
+    /// One listener, on its own serial queue, for every fence of the process.
+    /// Retained for the process lifetime: a block may fire during teardown.
+    [[nodiscard]] static void* fence_listener() {
+        static void* const listener = [] {
+            dispatch_queue_t queue = dispatch_queue_create(
+                "dev.vitreo.fence-notify", DISPATCH_QUEUE_SERIAL);
+            return (__bridge_retained void*)[[MTLSharedEventListener alloc]
+                initWithDispatchQueue:queue];
+        }();
+        return listener;
+    }
+
     void* m_event{nullptr};
 };
 
@@ -212,6 +288,45 @@ bool MetalDevice::submit_command_list(BackendCommandList* list) {
     if (!list->is_closed()) return false;
     auto* metal = static_cast<MetalBackendCommandList*>(list);
     return MetalSubmitQueue::instance().submit_command_list(metal->id());
+}
+
+bool MetalDevice::submit_command_list_once(BackendCommandList* list) {
+    if (!available() || list == nullptr || !list->valid()) return false;
+    if (!list->is_closed()) return false;
+    auto* metal = static_cast<MetalBackendCommandList*>(list);
+    return MetalSubmitQueue::instance().submit_command_list(metal->id(), /*once=*/true);
+}
+
+void* MetalDevice::buffer_storage_for_test(const BackendBuffer& buffer) {
+    return static_cast<const MetalBackendBuffer&>(buffer).native_handle();
+}
+
+u64 MetalDevice::buffer_storage_gen_for_test(const BackendBuffer& buffer) {
+    return static_cast<const MetalBackendBuffer&>(buffer)
+        .storage_gen_for_test();
+}
+
+void MetalDevice::note_buffer_bind_for_test(const BackendBuffer& buffer) {
+    static_cast<const MetalBackendBuffer&>(buffer).note_gpu_bind();
+}
+
+bool MetalDevice::supports_relocated_capture() const noexcept {
+    return available();
+}
+
+bool MetalDevice::can_splice_command_list() const noexcept {
+    return available() && !MetalSubmitQueue::thread_capturing();
+}
+
+bool MetalDevice::splice_command_list(BackendCommandList* list, usize begin,
+                                      usize end) {
+    if (!available() || list == nullptr || !list->valid() ||
+        !list->is_closed()) {
+        return false;
+    }
+    auto* metal = static_cast<MetalBackendCommandList*>(list);
+    return MetalSubmitQueue::instance().splice_captured(metal->id(), begin,
+                                                        end);
 }
 
 bool MetalDevice::supports_fences() const noexcept { return available(); }
@@ -255,6 +370,9 @@ public:
         : m_generation(generation) {}
     bool wait() override {
         return MetalSubmitQueue::instance().wait_for_generation(m_generation);
+    }
+    bool ready() const override {
+        return MetalSubmitQueue::instance().completed_generation() >= m_generation;
     }
 
 private:

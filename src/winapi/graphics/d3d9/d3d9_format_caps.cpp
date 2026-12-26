@@ -12,11 +12,11 @@
 /// offers (R8G8B8, X4R4G4B4, A8B8G8R8, X8B8G8R8, P8, A8P8, CxV8U8), for plain
 /// textures and offscreen surfaces only. Formats the driver offers that
 /// Vitreo cannot create yet (INTZ, NULL, ATI1, ATI2, A2R10G10B10, YUY2/UYVY
-/// surfaces) answer D3DERR_NOTAVAILABLE; see .docs/contracts/d3d9.md.
+/// surfaces) answer D3DERR_NOTAVAILABLE.
 
 #include "winapi/graphics/d3d9/d3d9_state.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 namespace {
 
@@ -129,4 +129,4 @@ u32 d3d9_check_format_usage(u32 format, u32 resource_type, u32 usage) {
     return D3D_OK;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

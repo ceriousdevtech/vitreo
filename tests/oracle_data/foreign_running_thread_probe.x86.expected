@@ -1,0 +1,13 @@
+helper opened=1
+helper exitcode_running=1 code=0
+helper getctx_running=1 gle=0 ip_nonzero=1
+helper suspend_running=0 gle=0
+helper getctx_suspended=1 ip_nonzero=1
+helper setctx_suspended=1
+helper suspend2=1
+helper resume1=2
+helper resume2=1
+helper resume_extra=0
+helper exitcode_noaccess=0 gle=0
+helper exitcode_after=1 code=0
+parent child_exit=7

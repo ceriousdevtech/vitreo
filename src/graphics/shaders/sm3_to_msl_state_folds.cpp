@@ -104,7 +104,7 @@ std::string apply_sm3_alpha_test(std::string msl, u32 cmp_func) {
     case 1: // NEVER
         condition = "true";
         break;
-    case 2: // LESS — discard when a >= ref
+    case 2: // LESS -- discard when a >= ref
         condition = "out.color.a >= cb.alpha_test.x";
         break;
     case 3: // EQUAL

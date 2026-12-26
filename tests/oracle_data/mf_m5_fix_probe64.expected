@@ -1,0 +1,760 @@
+== Environment
+probe: mf_m5_fix_probe
+bits: 64
+os: 10.0.26200
+session: ssh
+com: MTA
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+== Fix byte stream refs
+av.mp4 resolve url=NULL -> c00d36c4 type=2 ref=1 closed=1
+av.mp4 reader -> 00000000 ref=3 closed=0
+av.mp4 reader read -> 00000000 stream=0 flags=0 ts=0 dur=213333 len=6 bufs=1
+av.mp4 reader after read ref=3
+av.mp4 reader after release ref=1 closed=1
+av.mp4 non-seekable resolve url=NULL -> c00d36c4 type=2 ref=1 closed=1
+av.mp4 non-seekable resolve url=file -> c00d36ee type=2 ref=2 closed=1
+frag.mp4 resolve url=NULL -> c00d36c4 type=2 ref=2 closed=1
+frag.mp4 reader -> 00000000 ref=3 closed=0
+frag.mp4 reader read -> 00000000 stream=0 flags=0 ts=0 dur=213333 len=6 bufs=1
+frag.mp4 reader after read ref=3
+frag.mp4 reader after release ref=1 closed=1
+frag.mp4 non-seekable resolve url=NULL -> c00d36c4 type=2 ref=1 closed=1
+frag.mp4 non-seekable resolve url=file -> c00d36ee type=2 ref=1 closed=1
+aac_lc48.aac resolve url=NULL -> c00d36c4 type=2 ref=2 closed=1
+aac_lc48.aac reader -> 00000000 ref=3 closed=0
+aac_lc48.aac reader read -> 00000000 stream=0 flags=0 ts=0 dur=9813318 len=3437 bufs=1
+aac_lc48.aac reader after read ref=3
+aac_lc48.aac reader after release ref=1 closed=1
+aac_lc48.aac non-seekable resolve url=NULL -> c00d36c4 type=2 ref=1 closed=1
+aac_lc48.aac non-seekable resolve url=file -> c00d36ee type=2 ref=1 closed=1
+mp3_44s.mp3 resolve url=NULL -> c00d36c4 type=2 ref=2 closed=1
+mp3_44s.mp3 reader -> 00000000 ref=4 closed=0
+mp3_44s.mp3 reader read -> 00000000 stream=0 flags=0 ts=0 dur=4963256 len=7941 bufs=1
+mp3_44s.mp3 reader after read ref=4
+mp3_44s.mp3 reader after release ref=1 closed=1
+mp3_44s.mp3 non-seekable resolve url=NULL -> c00d36c4 type=2 ref=1 closed=1
+mp3_44s.mp3 non-seekable resolve url=file -> c00d36ee type=2 ref=1 closed=1
+pcm16.wav resolve url=NULL -> c00d36c4 type=2 ref=1 closed=1
+pcm16.wav reader -> 00000000 ref=3 closed=0
+pcm16.wav reader read -> 00000000 stream=0 flags=0 ts=0 dur=1000000 len=17640 bufs=1
+pcm16.wav reader after read ref=3
+pcm16.wav reader after release ref=1 closed=1
+pcm16.wav non-seekable resolve url=NULL -> c00d36c4 type=2 ref=1 closed=1
+pcm16.wav non-seekable resolve url=file -> c00d36ee type=2 ref=1 closed=1
+== Fix AAC multi-frame
+reader -> 00000000
+native -> 00000000 MFAudioFormat_AAC rate=48000 ch=2 bits=0 block=1 attrs=9
+native type count -> 00000000 9
+native type MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=3504
+native type MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=1
+native type MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=2
+native type MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+native type MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+native type MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION -> 00000000 u32=254
+native type MF_MT_USER_DATA -> 00000000 blob len=14
+native type MF_MT_AAC_PAYLOAD_TYPE -> 00000000 u32=1
+native type MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_AAC
+native samples=2
+AAC Float cbSize SetInputType -> 00000000
+AAC Float cbSize SetOutputType(available 0) -> 00000000 MFAudioFormat_Float rate=48000 ch=2 bits=32 block=8 attrs=9
+AAC Float cbSize GetOutputStreamInfo -> 00000000 flags=0x1 cbSize=49152 align=0
+AAC Float cbSize in 0 (len=3437 time=0 dur=9813318) -> 00000000
+AAC Float cbSize out 0 -> 00000000 status=0x1000000 time=0 dur=213333 len=8192
+AAC Float cbSize out 1 -> 00000000 status=0x1000000 time=213333 dur=213333 len=8192
+AAC Float cbSize out 2 -> 00000000 status=0x1000000 time=426666 dur=213333 len=8192
+AAC Float cbSize out 3 -> 00000000 status=0x1000000 time=639999 dur=213333 len=8192
+AAC Float cbSize out 4 -> 00000000 status=0x1000000 time=853332 dur=213333 len=8192
+AAC Float cbSize out 5 -> 00000000 status=0x1000000 time=1066665 dur=213333 len=8192
+AAC Float cbSize out 6 -> 00000000 status=0x1000000 time=1279998 dur=213333 len=8192
+AAC Float cbSize out 7 -> 00000000 status=0x1000000 time=1493331 dur=213333 len=8192
+AAC Float cbSize out 8 -> 00000000 status=0x1000000 time=1706664 dur=213333 len=8192
+AAC Float cbSize out 9 -> 00000000 status=0x1000000 time=1919997 dur=213333 len=8192
+AAC Float cbSize out 10 -> 00000000 status=0x1000000 time=2133330 dur=213333 len=8192
+AAC Float cbSize out 11 -> 00000000 status=0x1000000 time=2346663 dur=213333 len=8192
+AAC Float cbSize out 12 -> 00000000 status=0x1000000 time=2559996 dur=213333 len=8192
+AAC Float cbSize out 13 -> 00000000 status=0x1000000 time=2773329 dur=213333 len=8192
+AAC Float cbSize out 14 -> 00000000 status=0x1000000 time=2986662 dur=213333 len=8192
+AAC Float cbSize out 15 -> 00000000 status=0x1000000 time=3199995 dur=213333 len=8192
+AAC Float cbSize out 16 -> 00000000 status=0x1000000 time=3413328 dur=213333 len=8192
+AAC Float cbSize out 17 -> 00000000 status=0x1000000 time=3626661 dur=213333 len=8192
+AAC Float cbSize out 18 -> 00000000 status=0x1000000 time=3839994 dur=213333 len=8192
+AAC Float cbSize out 19 -> 00000000 status=0x1000000 time=4053327 dur=213333 len=8192
+AAC Float cbSize out 20 -> 00000000 status=0x1000000 time=4266660 dur=213333 len=8192
+AAC Float cbSize out 21 -> 00000000 status=0x1000000 time=4479993 dur=213333 len=8192
+AAC Float cbSize out 22 -> 00000000 status=0x1000000 time=4693326 dur=213333 len=8192
+AAC Float cbSize out 23 -> 00000000 status=0x1000000 time=4906659 dur=213333 len=8192
+AAC Float cbSize out 24 -> 00000000 status=0x1000000 time=5119992 dur=213333 len=8192
+AAC Float cbSize out 25 -> 00000000 status=0x1000000 time=5333325 dur=213333 len=8192
+AAC Float cbSize out 26 -> 00000000 status=0x1000000 time=5546658 dur=213333 len=8192
+AAC Float cbSize out 27 -> 00000000 status=0x1000000 time=5759991 dur=213333 len=8192
+AAC Float cbSize out 28 -> 00000000 status=0x1000000 time=5973324 dur=213333 len=8192
+AAC Float cbSize out 29 -> 00000000 status=0x1000000 time=6186657 dur=213333 len=8192
+AAC Float cbSize out 30 -> 00000000 status=0x1000000 time=6399990 dur=213333 len=8192
+AAC Float cbSize out 31 -> 00000000 status=0x1000000 time=6613323 dur=213333 len=8192
+AAC Float cbSize out 32 -> 00000000 status=0x1000000 time=6826656 dur=213333 len=8192
+AAC Float cbSize out 33 -> 00000000 status=0x1000000 time=7039989 dur=213333 len=8192
+AAC Float cbSize out 34 -> 00000000 status=0x1000000 time=7253322 dur=213333 len=8192
+AAC Float cbSize out 35 -> 00000000 status=0x1000000 time=7466655 dur=213333 len=8192
+AAC Float cbSize out 36 -> 00000000 status=0x1000000 time=7679988 dur=213333 len=8192
+AAC Float cbSize out 37 -> 00000000 status=0x1000000 time=7893321 dur=213333 len=8192
+AAC Float cbSize out 38 -> 00000000 status=0x1000000 time=8106654 dur=213333 len=8192
+AAC Float cbSize out 39 -> 00000000 status=0x1000000 time=8319987 dur=213333 len=8192
+AAC Float cbSize out 40 -> 00000000 status=0x1000000 time=8533320 dur=213333 len=8192
+AAC Float cbSize out 41 -> 00000000 status=0x1000000 time=8746653 dur=213333 len=8192
+AAC Float cbSize out 42 -> 00000000 status=0x1000000 time=8959986 dur=213333 len=8192
+AAC Float cbSize out 43 -> 00000000 status=0x1000000 time=9173319 dur=213333 len=8192
+AAC Float cbSize out 44 -> 00000000 status=0x1000000 time=9386652 dur=213333 len=8192
+AAC Float cbSize out -> c00d6d72 status=0x0
+AAC Float cbSize in 1 (len=1055 time=9813318 dur=2986662) -> 00000000
+AAC Float cbSize out 45 -> 00000000 status=0x1000000 time=9599985 dur=213333 len=8192
+AAC Float cbSize out 46 -> 00000000 status=0x1000000 time=9813318 dur=213333 len=8192
+AAC Float cbSize out 47 -> 00000000 status=0x1000000 time=10026651 dur=213333 len=8192
+AAC Float cbSize out 48 -> 00000000 status=0x1000000 time=10239984 dur=213333 len=8192
+AAC Float cbSize out 49 -> 00000000 status=0x1000000 time=10453317 dur=213333 len=8192
+AAC Float cbSize out 50 -> 00000000 status=0x1000000 time=10666650 dur=213333 len=8192
+AAC Float cbSize out 51 -> 00000000 status=0x1000000 time=10879983 dur=213333 len=8192
+AAC Float cbSize out 52 -> 00000000 status=0x1000000 time=11093316 dur=213333 len=8192
+AAC Float cbSize out 53 -> 00000000 status=0x1000000 time=11306649 dur=213333 len=8192
+AAC Float cbSize out 54 -> 00000000 status=0x1000000 time=11519982 dur=213333 len=8192
+AAC Float cbSize out 55 -> 00000000 status=0x1000000 time=11733315 dur=213333 len=8192
+AAC Float cbSize out 56 -> 00000000 status=0x1000000 time=11946648 dur=213333 len=8192
+AAC Float cbSize out 57 -> 00000000 status=0x1000000 time=12159981 dur=213333 len=8192
+AAC Float cbSize out 58 -> 00000000 status=0x1000000 time=12373314 dur=213333 len=8192
+AAC Float cbSize out -> c00d6d72 status=0x0
+AAC Float cbSize COMMAND_DRAIN -> 00000000
+AAC Float cbSize out 59 -> 00000000 status=0x0 time=12586647 dur=213333 len=8192
+AAC Float cbSize out -> c00d6d72 status=0x300
+AAC Float cbSize: outputs=60 bytes=491520
+AAC Float 1MiB SetInputType -> 00000000
+AAC Float 1MiB SetOutputType(available 0) -> 00000000 MFAudioFormat_Float rate=48000 ch=2 bits=32 block=8 attrs=9
+AAC Float 1MiB GetOutputStreamInfo -> 00000000 flags=0x1 cbSize=49152 align=0
+AAC Float 1MiB in 0 (len=3437 time=0 dur=9813318) -> 00000000
+AAC Float 1MiB out 0 -> 00000000 status=0x0 time=0 dur=9599985 len=368640
+AAC Float 1MiB out -> c00d6d72 status=0x0
+AAC Float 1MiB in 1 (len=1055 time=9813318 dur=2986662) -> 00000000
+AAC Float 1MiB out 1 -> 00000000 status=0x0 time=9599985 dur=2986662 len=114688
+AAC Float 1MiB out -> c00d6d72 status=0x0
+AAC Float 1MiB COMMAND_DRAIN -> 00000000
+AAC Float 1MiB out 2 -> 00000000 status=0x0 time=12586647 dur=213333 len=8192
+AAC Float 1MiB out -> c00d6d72 status=0x300
+AAC Float 1MiB: outputs=3 bytes=491520
+AAC PCM cbSize SetInputType -> 00000000
+AAC PCM cbSize SetOutputType(available 1) -> 00000000 MFAudioFormat_PCM rate=48000 ch=2 bits=16 block=4 attrs=9
+AAC PCM cbSize GetOutputStreamInfo -> 00000000 flags=0x1 cbSize=49152 align=0
+AAC PCM cbSize in 0 (len=3437 time=0 dur=9813318) -> 00000000
+AAC PCM cbSize out 0 -> 00000000 status=0x1000000 time=0 dur=213333 len=4096
+AAC PCM cbSize out 1 -> 00000000 status=0x1000000 time=213333 dur=213333 len=4096
+AAC PCM cbSize out 2 -> 00000000 status=0x1000000 time=426666 dur=213333 len=4096
+AAC PCM cbSize out 3 -> 00000000 status=0x1000000 time=639999 dur=213333 len=4096
+AAC PCM cbSize out 4 -> 00000000 status=0x1000000 time=853332 dur=213333 len=4096
+AAC PCM cbSize out 5 -> 00000000 status=0x1000000 time=1066665 dur=213333 len=4096
+AAC PCM cbSize out 6 -> 00000000 status=0x1000000 time=1279998 dur=213333 len=4096
+AAC PCM cbSize out 7 -> 00000000 status=0x1000000 time=1493331 dur=213333 len=4096
+AAC PCM cbSize out 8 -> 00000000 status=0x1000000 time=1706664 dur=213333 len=4096
+AAC PCM cbSize out 9 -> 00000000 status=0x1000000 time=1919997 dur=213333 len=4096
+AAC PCM cbSize out 10 -> 00000000 status=0x1000000 time=2133330 dur=213333 len=4096
+AAC PCM cbSize out 11 -> 00000000 status=0x1000000 time=2346663 dur=213333 len=4096
+AAC PCM cbSize out 12 -> 00000000 status=0x1000000 time=2559996 dur=213333 len=4096
+AAC PCM cbSize out 13 -> 00000000 status=0x1000000 time=2773329 dur=213333 len=4096
+AAC PCM cbSize out 14 -> 00000000 status=0x1000000 time=2986662 dur=213333 len=4096
+AAC PCM cbSize out 15 -> 00000000 status=0x1000000 time=3199995 dur=213333 len=4096
+AAC PCM cbSize out 16 -> 00000000 status=0x1000000 time=3413328 dur=213333 len=4096
+AAC PCM cbSize out 17 -> 00000000 status=0x1000000 time=3626661 dur=213333 len=4096
+AAC PCM cbSize out 18 -> 00000000 status=0x1000000 time=3839994 dur=213333 len=4096
+AAC PCM cbSize out 19 -> 00000000 status=0x1000000 time=4053327 dur=213333 len=4096
+AAC PCM cbSize out 20 -> 00000000 status=0x1000000 time=4266660 dur=213333 len=4096
+AAC PCM cbSize out 21 -> 00000000 status=0x1000000 time=4479993 dur=213333 len=4096
+AAC PCM cbSize out 22 -> 00000000 status=0x1000000 time=4693326 dur=213333 len=4096
+AAC PCM cbSize out 23 -> 00000000 status=0x1000000 time=4906659 dur=213333 len=4096
+AAC PCM cbSize out 24 -> 00000000 status=0x1000000 time=5119992 dur=213333 len=4096
+AAC PCM cbSize out 25 -> 00000000 status=0x1000000 time=5333325 dur=213333 len=4096
+AAC PCM cbSize out 26 -> 00000000 status=0x1000000 time=5546658 dur=213333 len=4096
+AAC PCM cbSize out 27 -> 00000000 status=0x1000000 time=5759991 dur=213333 len=4096
+AAC PCM cbSize out 28 -> 00000000 status=0x1000000 time=5973324 dur=213333 len=4096
+AAC PCM cbSize out 29 -> 00000000 status=0x1000000 time=6186657 dur=213333 len=4096
+AAC PCM cbSize out 30 -> 00000000 status=0x1000000 time=6399990 dur=213333 len=4096
+AAC PCM cbSize out 31 -> 00000000 status=0x1000000 time=6613323 dur=213333 len=4096
+AAC PCM cbSize out 32 -> 00000000 status=0x1000000 time=6826656 dur=213333 len=4096
+AAC PCM cbSize out 33 -> 00000000 status=0x1000000 time=7039989 dur=213333 len=4096
+AAC PCM cbSize out 34 -> 00000000 status=0x1000000 time=7253322 dur=213333 len=4096
+AAC PCM cbSize out 35 -> 00000000 status=0x1000000 time=7466655 dur=213333 len=4096
+AAC PCM cbSize out 36 -> 00000000 status=0x1000000 time=7679988 dur=213333 len=4096
+AAC PCM cbSize out 37 -> 00000000 status=0x1000000 time=7893321 dur=213333 len=4096
+AAC PCM cbSize out 38 -> 00000000 status=0x1000000 time=8106654 dur=213333 len=4096
+AAC PCM cbSize out 39 -> 00000000 status=0x1000000 time=8319987 dur=213333 len=4096
+AAC PCM cbSize out 40 -> 00000000 status=0x1000000 time=8533320 dur=213333 len=4096
+AAC PCM cbSize out 41 -> 00000000 status=0x1000000 time=8746653 dur=213333 len=4096
+AAC PCM cbSize out 42 -> 00000000 status=0x1000000 time=8959986 dur=213333 len=4096
+AAC PCM cbSize out 43 -> 00000000 status=0x1000000 time=9173319 dur=213333 len=4096
+AAC PCM cbSize out 44 -> 00000000 status=0x1000000 time=9386652 dur=213333 len=4096
+AAC PCM cbSize out -> c00d6d72 status=0x0
+AAC PCM cbSize in 1 (len=1055 time=9813318 dur=2986662) -> 00000000
+AAC PCM cbSize out 45 -> 00000000 status=0x1000000 time=9599985 dur=213333 len=4096
+AAC PCM cbSize out 46 -> 00000000 status=0x1000000 time=9813318 dur=213333 len=4096
+AAC PCM cbSize out 47 -> 00000000 status=0x1000000 time=10026651 dur=213333 len=4096
+AAC PCM cbSize out 48 -> 00000000 status=0x1000000 time=10239984 dur=213333 len=4096
+AAC PCM cbSize out 49 -> 00000000 status=0x1000000 time=10453317 dur=213333 len=4096
+AAC PCM cbSize out 50 -> 00000000 status=0x1000000 time=10666650 dur=213333 len=4096
+AAC PCM cbSize out 51 -> 00000000 status=0x1000000 time=10879983 dur=213333 len=4096
+AAC PCM cbSize out 52 -> 00000000 status=0x1000000 time=11093316 dur=213333 len=4096
+AAC PCM cbSize out 53 -> 00000000 status=0x1000000 time=11306649 dur=213333 len=4096
+AAC PCM cbSize out 54 -> 00000000 status=0x1000000 time=11519982 dur=213333 len=4096
+AAC PCM cbSize out 55 -> 00000000 status=0x1000000 time=11733315 dur=213333 len=4096
+AAC PCM cbSize out 56 -> 00000000 status=0x1000000 time=11946648 dur=213333 len=4096
+AAC PCM cbSize out 57 -> 00000000 status=0x1000000 time=12159981 dur=213333 len=4096
+AAC PCM cbSize out 58 -> 00000000 status=0x1000000 time=12373314 dur=213333 len=4096
+AAC PCM cbSize out -> c00d6d72 status=0x0
+AAC PCM cbSize COMMAND_DRAIN -> 00000000
+AAC PCM cbSize out 59 -> 00000000 status=0x0 time=12586647 dur=213333 len=4096
+AAC PCM cbSize out -> c00d6d72 status=0x300
+AAC PCM cbSize: outputs=60 bytes=245760
+AAC PCM 1MiB SetInputType -> 00000000
+AAC PCM 1MiB SetOutputType(available 1) -> 00000000 MFAudioFormat_PCM rate=48000 ch=2 bits=16 block=4 attrs=9
+AAC PCM 1MiB GetOutputStreamInfo -> 00000000 flags=0x1 cbSize=49152 align=0
+AAC PCM 1MiB in 0 (len=3437 time=0 dur=9813318) -> 00000000
+AAC PCM 1MiB out 0 -> 00000000 status=0x0 time=0 dur=9599985 len=184320
+AAC PCM 1MiB out -> c00d6d72 status=0x0
+AAC PCM 1MiB in 1 (len=1055 time=9813318 dur=2986662) -> 00000000
+AAC PCM 1MiB out 1 -> 00000000 status=0x0 time=9599985 dur=2986662 len=57344
+AAC PCM 1MiB out -> c00d6d72 status=0x0
+AAC PCM 1MiB COMMAND_DRAIN -> 00000000
+AAC PCM 1MiB out 2 -> 00000000 status=0x0 time=12586647 dur=213333 len=4096
+AAC PCM 1MiB out -> c00d6d72 status=0x300
+AAC PCM 1MiB: outputs=3 bytes=245760
+== Fix type keys
+aac_lc48.aac Float SetCurrentMediaType -> 00000000
+aac_lc48.aac Float current count -> 00000000 9
+aac_lc48.aac Float current MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=384000
+aac_lc48.aac Float current MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=8
+aac_lc48.aac Float current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=2
+aac_lc48.aac Float current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+aac_lc48.aac Float current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+aac_lc48.aac Float current MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+aac_lc48.aac Float current MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+aac_lc48.aac Float current MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=32
+aac_lc48.aac Float current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_Float
+aac_lc48.aac PCM SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM current count -> 00000000 9
+aac_lc48.aac PCM current MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=192000
+aac_lc48.aac PCM current MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=4
+aac_lc48.aac PCM current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=2
+aac_lc48.aac PCM current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+aac_lc48.aac PCM current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+aac_lc48.aac PCM current MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+aac_lc48.aac PCM current MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+aac_lc48.aac PCM current MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=16
+aac_lc48.aac PCM current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_PCM
+aac_lc48.aac PCM 44100 mono 16 SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 44100 mono 16 current count -> 00000000 10
+aac_lc48.aac PCM 44100 mono 16 current MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=88200
+aac_lc48.aac PCM 44100 mono 16 current MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=2
+aac_lc48.aac PCM 44100 mono 16 current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=1
+aac_lc48.aac PCM 44100 mono 16 current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+aac_lc48.aac PCM 44100 mono 16 current MF_MT_AUDIO_CHANNEL_MASK -> 00000000 u32=4
+aac_lc48.aac PCM 44100 mono 16 current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=44100
+aac_lc48.aac PCM 44100 mono 16 current MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+aac_lc48.aac PCM 44100 mono 16 current MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+aac_lc48.aac PCM 44100 mono 16 current MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=16
+aac_lc48.aac PCM 44100 mono 16 current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_PCM
+aac_lc48.aac Float 48000 stereo SetCurrentMediaType -> 00000000
+aac_lc48.aac Float 48000 stereo current count -> 00000000 9
+aac_lc48.aac Float 48000 stereo current MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=384000
+aac_lc48.aac Float 48000 stereo current MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=8
+aac_lc48.aac Float 48000 stereo current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=2
+aac_lc48.aac Float 48000 stereo current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+aac_lc48.aac Float 48000 stereo current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+aac_lc48.aac Float 48000 stereo current MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+aac_lc48.aac Float 48000 stereo current MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+aac_lc48.aac Float 48000 stereo current MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=32
+aac_lc48.aac Float 48000 stereo current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_Float
+aac_lc48.aac PCM 22050 6ch SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 22050 6ch current count -> 00000000 10
+aac_lc48.aac PCM 22050 6ch current MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=264600
+aac_lc48.aac PCM 22050 6ch current MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=12
+aac_lc48.aac PCM 22050 6ch current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=6
+aac_lc48.aac PCM 22050 6ch current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+aac_lc48.aac PCM 22050 6ch current MF_MT_AUDIO_CHANNEL_MASK -> 00000000 u32=63
+aac_lc48.aac PCM 22050 6ch current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=22050
+aac_lc48.aac PCM 22050 6ch current MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+aac_lc48.aac PCM 22050 6ch current MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+aac_lc48.aac PCM 22050 6ch current MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=16
+aac_lc48.aac PCM 22050 6ch current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_PCM
+pcm16.wav Float SetCurrentMediaType -> 00000000
+pcm16.wav Float current count -> 00000000 9
+pcm16.wav Float current MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=352800
+pcm16.wav Float current MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=8
+pcm16.wav Float current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=2
+pcm16.wav Float current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+pcm16.wav Float current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=44100
+pcm16.wav Float current MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+pcm16.wav Float current MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+pcm16.wav Float current MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=32
+pcm16.wav Float current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_Float
+pcm16.wav PCM SetCurrentMediaType -> 00000000
+pcm16.wav PCM current count -> 00000000 9
+pcm16.wav PCM current MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=176400
+pcm16.wav PCM current MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=4
+pcm16.wav PCM current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=2
+pcm16.wav PCM current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+pcm16.wav PCM current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=44100
+pcm16.wav PCM current MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+pcm16.wav PCM current MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+pcm16.wav PCM current MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=16
+pcm16.wav PCM current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_PCM
+pcm16.wav PCM 44100 mono 16 SetCurrentMediaType -> 00000000
+pcm16.wav PCM 44100 mono 16 current count -> 00000000 10
+pcm16.wav PCM 44100 mono 16 current MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=88200
+pcm16.wav PCM 44100 mono 16 current MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=2
+pcm16.wav PCM 44100 mono 16 current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=1
+pcm16.wav PCM 44100 mono 16 current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+pcm16.wav PCM 44100 mono 16 current MF_MT_AUDIO_CHANNEL_MASK -> 00000000 u32=4
+pcm16.wav PCM 44100 mono 16 current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=44100
+pcm16.wav PCM 44100 mono 16 current MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+pcm16.wav PCM 44100 mono 16 current MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+pcm16.wav PCM 44100 mono 16 current MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=16
+pcm16.wav PCM 44100 mono 16 current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_PCM
+pcm16.wav Float 48000 stereo SetCurrentMediaType -> 00000000
+pcm16.wav Float 48000 stereo current count -> 00000000 9
+pcm16.wav Float 48000 stereo current MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=384000
+pcm16.wav Float 48000 stereo current MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=8
+pcm16.wav Float 48000 stereo current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=2
+pcm16.wav Float 48000 stereo current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+pcm16.wav Float 48000 stereo current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+pcm16.wav Float 48000 stereo current MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+pcm16.wav Float 48000 stereo current MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+pcm16.wav Float 48000 stereo current MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=32
+pcm16.wav Float 48000 stereo current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_Float
+pcm16.wav PCM 22050 6ch SetCurrentMediaType -> 00000000
+pcm16.wav PCM 22050 6ch current count -> 00000000 10
+pcm16.wav PCM 22050 6ch current MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=264600
+pcm16.wav PCM 22050 6ch current MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=12
+pcm16.wav PCM 22050 6ch current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=6
+pcm16.wav PCM 22050 6ch current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+pcm16.wav PCM 22050 6ch current MF_MT_AUDIO_CHANNEL_MASK -> 00000000 u32=63
+pcm16.wav PCM 22050 6ch current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=22050
+pcm16.wav PCM 22050 6ch current MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+pcm16.wav PCM 22050 6ch current MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+pcm16.wav PCM 22050 6ch current MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=16
+pcm16.wav PCM 22050 6ch current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_PCM
+ext51.wav Float SetCurrentMediaType -> 00000000
+ext51.wav Float current count -> 00000000 9
+ext51.wav Float current MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=1152000
+ext51.wav Float current MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=24
+ext51.wav Float current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=6
+ext51.wav Float current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+ext51.wav Float current MF_MT_AUDIO_CHANNEL_MASK -> 00000000 u32=63
+ext51.wav Float current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+ext51.wav Float current MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+ext51.wav Float current MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=32
+ext51.wav Float current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_Float
+ext51.wav PCM SetCurrentMediaType -> 00000000
+ext51.wav PCM current count -> 00000000 9
+ext51.wav PCM current MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=576000
+ext51.wav PCM current MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=12
+ext51.wav PCM current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=6
+ext51.wav PCM current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+ext51.wav PCM current MF_MT_AUDIO_CHANNEL_MASK -> 00000000 u32=63
+ext51.wav PCM current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+ext51.wav PCM current MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+ext51.wav PCM current MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=16
+ext51.wav PCM current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_PCM
+ext51.wav PCM 44100 mono 16 SetCurrentMediaType -> 00000000
+ext51.wav PCM 44100 mono 16 current count -> 00000000 9
+ext51.wav PCM 44100 mono 16 current MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=88200
+ext51.wav PCM 44100 mono 16 current MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=2
+ext51.wav PCM 44100 mono 16 current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=1
+ext51.wav PCM 44100 mono 16 current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+ext51.wav PCM 44100 mono 16 current MF_MT_AUDIO_CHANNEL_MASK -> 00000000 u32=4
+ext51.wav PCM 44100 mono 16 current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=44100
+ext51.wav PCM 44100 mono 16 current MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+ext51.wav PCM 44100 mono 16 current MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=16
+ext51.wav PCM 44100 mono 16 current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_PCM
+ext51.wav Float 48000 stereo SetCurrentMediaType -> 00000000
+ext51.wav Float 48000 stereo current count -> 00000000 9
+ext51.wav Float 48000 stereo current MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=384000
+ext51.wav Float 48000 stereo current MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=8
+ext51.wav Float 48000 stereo current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=2
+ext51.wav Float 48000 stereo current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+ext51.wav Float 48000 stereo current MF_MT_AUDIO_CHANNEL_MASK -> 00000000 u32=3
+ext51.wav Float 48000 stereo current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+ext51.wav Float 48000 stereo current MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+ext51.wav Float 48000 stereo current MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=32
+ext51.wav Float 48000 stereo current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_Float
+ext51.wav PCM 22050 6ch SetCurrentMediaType -> 00000000
+ext51.wav PCM 22050 6ch current count -> 00000000 9
+ext51.wav PCM 22050 6ch current MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=264600
+ext51.wav PCM 22050 6ch current MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=12
+ext51.wav PCM 22050 6ch current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=6
+ext51.wav PCM 22050 6ch current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+ext51.wav PCM 22050 6ch current MF_MT_AUDIO_CHANNEL_MASK -> 00000000 u32=63
+ext51.wav PCM 22050 6ch current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=22050
+ext51.wav PCM 22050 6ch current MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+ext51.wav PCM 22050 6ch current MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=16
+ext51.wav PCM 22050 6ch current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_PCM
+mp3_44s.mp3 Float SetCurrentMediaType -> 00000000
+mp3_44s.mp3 Float current count -> 00000000 9
+mp3_44s.mp3 Float current MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=352800
+mp3_44s.mp3 Float current MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=8
+mp3_44s.mp3 Float current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=2
+mp3_44s.mp3 Float current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+mp3_44s.mp3 Float current MF_MT_AUDIO_CHANNEL_MASK -> 00000000 u32=3
+mp3_44s.mp3 Float current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=44100
+mp3_44s.mp3 Float current MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+mp3_44s.mp3 Float current MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=32
+mp3_44s.mp3 Float current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_Float
+mp3_44s.mp3 PCM SetCurrentMediaType -> 00000000
+mp3_44s.mp3 PCM current count -> 00000000 9
+mp3_44s.mp3 PCM current MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=176400
+mp3_44s.mp3 PCM current MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=4
+mp3_44s.mp3 PCM current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=2
+mp3_44s.mp3 PCM current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+mp3_44s.mp3 PCM current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=44100
+mp3_44s.mp3 PCM current MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+mp3_44s.mp3 PCM current MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+mp3_44s.mp3 PCM current MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=16
+mp3_44s.mp3 PCM current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_PCM
+mp3_44s.mp3 PCM 44100 mono 16 SetCurrentMediaType -> 00000000
+mp3_44s.mp3 PCM 44100 mono 16 current count -> 00000000 9
+mp3_44s.mp3 PCM 44100 mono 16 current MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=88200
+mp3_44s.mp3 PCM 44100 mono 16 current MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=2
+mp3_44s.mp3 PCM 44100 mono 16 current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=1
+mp3_44s.mp3 PCM 44100 mono 16 current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+mp3_44s.mp3 PCM 44100 mono 16 current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=44100
+mp3_44s.mp3 PCM 44100 mono 16 current MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+mp3_44s.mp3 PCM 44100 mono 16 current MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+mp3_44s.mp3 PCM 44100 mono 16 current MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=16
+mp3_44s.mp3 PCM 44100 mono 16 current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_PCM
+mp3_44s.mp3 Float 48000 stereo SetCurrentMediaType -> 00000000
+mp3_44s.mp3 Float 48000 stereo current count -> 00000000 9
+mp3_44s.mp3 Float 48000 stereo current MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=384000
+mp3_44s.mp3 Float 48000 stereo current MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=8
+mp3_44s.mp3 Float 48000 stereo current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=2
+mp3_44s.mp3 Float 48000 stereo current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+mp3_44s.mp3 Float 48000 stereo current MF_MT_AUDIO_CHANNEL_MASK -> 00000000 u32=3
+mp3_44s.mp3 Float 48000 stereo current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+mp3_44s.mp3 Float 48000 stereo current MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+mp3_44s.mp3 Float 48000 stereo current MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=32
+mp3_44s.mp3 Float 48000 stereo current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_Float
+mp3_44s.mp3 PCM 22050 6ch SetCurrentMediaType -> 00000000
+mp3_44s.mp3 PCM 22050 6ch current count -> 00000000 9
+mp3_44s.mp3 PCM 22050 6ch current MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=264600
+mp3_44s.mp3 PCM 22050 6ch current MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=12
+mp3_44s.mp3 PCM 22050 6ch current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=6
+mp3_44s.mp3 PCM 22050 6ch current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+mp3_44s.mp3 PCM 22050 6ch current MF_MT_AUDIO_CHANNEL_MASK -> 00000000 u32=63
+mp3_44s.mp3 PCM 22050 6ch current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=22050
+mp3_44s.mp3 PCM 22050 6ch current MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+mp3_44s.mp3 PCM 22050 6ch current MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=16
+mp3_44s.mp3 PCM 22050 6ch current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_PCM
+av.mp4 SetCurrentMediaType(NV12) -> 00000000
+av.mp4 NV12 current before reads count -> 00000000 14
+av.mp4 NV12 current before reads MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+av.mp4 NV12 current before reads MF_MT_AVG_BITRATE -> 00000000 u32=226270
+av.mp4 NV12 current before reads MF_MT_COMPRESSED -> 00000000 u32=0
+av.mp4 NV12 current before reads MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+av.mp4 NV12 current before reads MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+av.mp4 NV12 current before reads MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+av.mp4 NV12 current before reads MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+av.mp4 NV12 current before reads MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+av.mp4 NV12 current before reads MF_MT_FRAME_RATE -> 00000000 u64=30,1
+av.mp4 NV12 current before reads MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+av.mp4 NV12 current before reads MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+av.mp4 NV12 current before reads MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+av.mp4 NV12 current before reads MF_MT_INTERLACE_MODE -> 00000000 u32=7
+av.mp4 NV12 current before reads MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+av.mp4 NV12 read 0 -> 00000000 flags=0x20 len=41472 bufs=1
+av.mp4 buffer 0 current=41472 max=41472
+av.mp4 2D GetContiguousLength -> 00000000 41472
+av.mp4 2D Lock2D -> 00000000 pitch=192
+av.mp4 first sample attrs count -> 00000000 9
+av.mp4 first sample attrs {19124e7c-ad4b-465f-bb18-20186287b6af} -> 00000000 blob len=0
+av.mp4 first sample attrs MFSampleExtension_ForwardedDecodeUnits -> 00000000 unknown
+av.mp4 first sample attrs MFSampleExtension_DecodeTimestamp -> 00000000 u64=0,7666666
+av.mp4 first sample attrs MFSampleExtension_AccumulatedNonRefPicPercent -> 00000000 u32=0
+av.mp4 first sample attrs MFSampleExtension_Token -> 00000000 unknown
+av.mp4 first sample attrs MFSampleExtension_CleanPoint -> 00000000 u32=1
+av.mp4 first sample attrs MFSampleExtension_Discontinuity -> 00000000 u32=1
+av.mp4 first sample attrs MFSampleExtension_Interlaced -> 00000000 u32=0
+av.mp4 first sample attrs MFSampleExtension_FrameCorruption -> 00000000 u32=0
+av.mp4 NV12 read 1 -> 00000000 flags=0x0 len=41472 bufs=1
+av.mp4 NV12 read 2 -> 00000000 flags=0x0 len=41472 bufs=1
+av.mp4 NV12 read 3 -> 00000000 flags=0x0 len=41472 bufs=1
+av.mp4 NV12 current after reads count -> 00000000 18
+av.mp4 NV12 current after reads MF_MT_FRAME_SIZE -> 00000000 u64=192,144
+av.mp4 NV12 current after reads MF_MT_AVG_BITRATE -> 00000000 u32=226270
+av.mp4 NV12 current after reads MF_MT_COMPRESSED -> 00000000 u32=0
+av.mp4 NV12 current after reads MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+av.mp4 NV12 current after reads MF_MT_DEFAULT_STRIDE -> 00000000 u32=192
+av.mp4 NV12 current after reads MF_MT_GEOMETRIC_APERTURE -> 00000000 blob len=16
+av.mp4 NV12 current after reads MF_MT_PAN_SCAN_APERTURE -> 00000000 blob len=16
+av.mp4 NV12 current after reads MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+av.mp4 NV12 current after reads MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+av.mp4 NV12 current after reads MF_MT_VIDEO_NOMINAL_RANGE -> 00000000 u32=2
+av.mp4 NV12 current after reads MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+av.mp4 NV12 current after reads MF_MT_FRAME_RATE -> 00000000 u64=30,1
+av.mp4 NV12 current after reads MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+av.mp4 NV12 current after reads MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+av.mp4 NV12 current after reads MF_MT_MINIMUM_DISPLAY_APERTURE -> 00000000 blob len=16
+av.mp4 NV12 current after reads MF_MT_SAMPLE_SIZE -> 00000000 u32=41472
+av.mp4 NV12 current after reads MF_MT_INTERLACE_MODE -> 00000000 u32=7
+av.mp4 NV12 current after reads MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+frag.mp4 SetCurrentMediaType(NV12) -> 00000000
+frag.mp4 NV12 current before reads count -> 00000000 14
+frag.mp4 NV12 current before reads MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+frag.mp4 NV12 current before reads MF_MT_AVG_BITRATE -> 00000000 u32=93528
+frag.mp4 NV12 current before reads MF_MT_COMPRESSED -> 00000000 u32=0
+frag.mp4 NV12 current before reads MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+frag.mp4 NV12 current before reads MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+frag.mp4 NV12 current before reads MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+frag.mp4 NV12 current before reads MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+frag.mp4 NV12 current before reads MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+frag.mp4 NV12 current before reads MF_MT_FRAME_RATE -> 00000000 u64=30,1
+frag.mp4 NV12 current before reads MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+frag.mp4 NV12 current before reads MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+frag.mp4 NV12 current before reads MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+frag.mp4 NV12 current before reads MF_MT_INTERLACE_MODE -> 00000000 u32=7
+frag.mp4 NV12 current before reads MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+frag.mp4 NV12 read 0 -> 00000000 flags=0x20 len=41472 bufs=1
+frag.mp4 buffer 0 current=41472 max=41472
+frag.mp4 2D GetContiguousLength -> 00000000 41472
+frag.mp4 2D Lock2D -> 00000000 pitch=192
+frag.mp4 first sample attrs count -> 00000000 9
+frag.mp4 first sample attrs {19124e7c-ad4b-465f-bb18-20186287b6af} -> 00000000 blob len=0
+frag.mp4 first sample attrs MFSampleExtension_ForwardedDecodeUnits -> 00000000 unknown
+frag.mp4 first sample attrs MFSampleExtension_DecodeTimestamp -> 00000000 u64=0,7666666
+frag.mp4 first sample attrs MFSampleExtension_AccumulatedNonRefPicPercent -> 00000000 u32=0
+frag.mp4 first sample attrs MFSampleExtension_Token -> 00000000 unknown
+frag.mp4 first sample attrs MFSampleExtension_CleanPoint -> 00000000 u32=1
+frag.mp4 first sample attrs MFSampleExtension_Discontinuity -> 00000000 u32=1
+frag.mp4 first sample attrs MFSampleExtension_Interlaced -> 00000000 u32=0
+frag.mp4 first sample attrs MFSampleExtension_FrameCorruption -> 00000000 u32=0
+frag.mp4 NV12 read 1 -> 00000000 flags=0x0 len=41472 bufs=1
+frag.mp4 NV12 read 2 -> 00000000 flags=0x0 len=41472 bufs=1
+frag.mp4 NV12 read 3 -> 00000000 flags=0x0 len=41472 bufs=1
+frag.mp4 NV12 current after reads count -> 00000000 18
+frag.mp4 NV12 current after reads MF_MT_FRAME_SIZE -> 00000000 u64=192,144
+frag.mp4 NV12 current after reads MF_MT_AVG_BITRATE -> 00000000 u32=93528
+frag.mp4 NV12 current after reads MF_MT_COMPRESSED -> 00000000 u32=0
+frag.mp4 NV12 current after reads MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+frag.mp4 NV12 current after reads MF_MT_DEFAULT_STRIDE -> 00000000 u32=192
+frag.mp4 NV12 current after reads MF_MT_GEOMETRIC_APERTURE -> 00000000 blob len=16
+frag.mp4 NV12 current after reads MF_MT_PAN_SCAN_APERTURE -> 00000000 blob len=16
+frag.mp4 NV12 current after reads MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+frag.mp4 NV12 current after reads MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+frag.mp4 NV12 current after reads MF_MT_VIDEO_NOMINAL_RANGE -> 00000000 u32=2
+frag.mp4 NV12 current after reads MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+frag.mp4 NV12 current after reads MF_MT_FRAME_RATE -> 00000000 u64=30,1
+frag.mp4 NV12 current after reads MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+frag.mp4 NV12 current after reads MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+frag.mp4 NV12 current after reads MF_MT_MINIMUM_DISPLAY_APERTURE -> 00000000 blob len=16
+frag.mp4 NV12 current after reads MF_MT_SAMPLE_SIZE -> 00000000 u32=41472
+frag.mp4 NV12 current after reads MF_MT_INTERLACE_MODE -> 00000000 u32=7
+frag.mp4 NV12 current after reads MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+avc3.mp4 SetCurrentMediaType(NV12) -> 00000000
+avc3.mp4 NV12 current before reads count -> 00000000 14
+avc3.mp4 NV12 current before reads MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+avc3.mp4 NV12 current before reads MF_MT_AVG_BITRATE -> 00000000 u32=226730
+avc3.mp4 NV12 current before reads MF_MT_COMPRESSED -> 00000000 u32=0
+avc3.mp4 NV12 current before reads MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+avc3.mp4 NV12 current before reads MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+avc3.mp4 NV12 current before reads MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+avc3.mp4 NV12 current before reads MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+avc3.mp4 NV12 current before reads MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+avc3.mp4 NV12 current before reads MF_MT_FRAME_RATE -> 00000000 u64=30,1
+avc3.mp4 NV12 current before reads MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+avc3.mp4 NV12 current before reads MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+avc3.mp4 NV12 current before reads MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+avc3.mp4 NV12 current before reads MF_MT_INTERLACE_MODE -> 00000000 u32=7
+avc3.mp4 NV12 current before reads MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+avc3.mp4 NV12 read 0 -> 00000000 flags=0x20 len=41472 bufs=1
+avc3.mp4 buffer 0 current=41472 max=41472
+avc3.mp4 2D GetContiguousLength -> 00000000 41472
+avc3.mp4 2D Lock2D -> 00000000 pitch=192
+avc3.mp4 first sample attrs count -> 00000000 9
+avc3.mp4 first sample attrs {19124e7c-ad4b-465f-bb18-20186287b6af} -> 00000000 blob len=0
+avc3.mp4 first sample attrs MFSampleExtension_ForwardedDecodeUnits -> 00000000 unknown
+avc3.mp4 first sample attrs MFSampleExtension_DecodeTimestamp -> 00000000 u64=0,7666666
+avc3.mp4 first sample attrs MFSampleExtension_AccumulatedNonRefPicPercent -> 00000000 u32=0
+avc3.mp4 first sample attrs MFSampleExtension_Token -> 00000000 unknown
+avc3.mp4 first sample attrs MFSampleExtension_CleanPoint -> 00000000 u32=1
+avc3.mp4 first sample attrs MFSampleExtension_Discontinuity -> 00000000 u32=1
+avc3.mp4 first sample attrs MFSampleExtension_Interlaced -> 00000000 u32=0
+avc3.mp4 first sample attrs MFSampleExtension_FrameCorruption -> 00000000 u32=0
+avc3.mp4 NV12 read 1 -> 00000000 flags=0x0 len=41472 bufs=1
+avc3.mp4 NV12 read 2 -> 00000000 flags=0x0 len=41472 bufs=1
+avc3.mp4 NV12 read 3 -> 00000000 flags=0x0 len=41472 bufs=1
+avc3.mp4 NV12 current after reads count -> 00000000 18
+avc3.mp4 NV12 current after reads MF_MT_FRAME_SIZE -> 00000000 u64=192,144
+avc3.mp4 NV12 current after reads MF_MT_AVG_BITRATE -> 00000000 u32=226730
+avc3.mp4 NV12 current after reads MF_MT_COMPRESSED -> 00000000 u32=0
+avc3.mp4 NV12 current after reads MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+avc3.mp4 NV12 current after reads MF_MT_DEFAULT_STRIDE -> 00000000 u32=192
+avc3.mp4 NV12 current after reads MF_MT_GEOMETRIC_APERTURE -> 00000000 blob len=16
+avc3.mp4 NV12 current after reads MF_MT_PAN_SCAN_APERTURE -> 00000000 blob len=16
+avc3.mp4 NV12 current after reads MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+avc3.mp4 NV12 current after reads MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+avc3.mp4 NV12 current after reads MF_MT_VIDEO_NOMINAL_RANGE -> 00000000 u32=2
+avc3.mp4 NV12 current after reads MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+avc3.mp4 NV12 current after reads MF_MT_FRAME_RATE -> 00000000 u64=30,1
+avc3.mp4 NV12 current after reads MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+avc3.mp4 NV12 current after reads MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+avc3.mp4 NV12 current after reads MF_MT_MINIMUM_DISPLAY_APERTURE -> 00000000 blob len=16
+avc3.mp4 NV12 current after reads MF_MT_SAMPLE_SIZE -> 00000000 u32=41472
+avc3.mp4 NV12 current after reads MF_MT_INTERLACE_MODE -> 00000000 u32=7
+avc3.mp4 NV12 current after reads MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+hevc.mp4 SetCurrentMediaType(NV12) -> 00000000
+hevc.mp4 NV12 current before reads count -> 00000000 13
+hevc.mp4 NV12 current before reads MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+hevc.mp4 NV12 current before reads MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+hevc.mp4 NV12 current before reads MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+hevc.mp4 NV12 current before reads MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+hevc.mp4 NV12 current before reads MF_MT_VIDEO_NOMINAL_RANGE -> 00000000 u32=2
+hevc.mp4 NV12 current before reads MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+hevc.mp4 NV12 current before reads MF_MT_FRAME_RATE -> 00000000 u64=30,1
+hevc.mp4 NV12 current before reads MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+hevc.mp4 NV12 current before reads MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+hevc.mp4 NV12 current before reads MF_MT_ORIGINAL_4CC -> 00000000 u32=fourcc:HEVC
+hevc.mp4 NV12 current before reads MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+hevc.mp4 NV12 current before reads MF_MT_INTERLACE_MODE -> 00000000 u32=2
+hevc.mp4 NV12 current before reads MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+hevc.mp4 NV12 read 0 -> 00000000 flags=0x20 len=41472 bufs=1
+hevc.mp4 buffer 0 current=41472 max=41472
+hevc.mp4 2D GetContiguousLength -> 00000000 38016
+hevc.mp4 2D Lock2D -> 00000000 pitch=192
+hevc.mp4 first sample attrs count -> 00000000 4
+hevc.mp4 first sample attrs {19124e7c-ad4b-465f-bb18-20186287b6af} -> 00000000 blob len=4
+hevc.mp4 first sample attrs MFSampleExtension_ForwardedDecodeUnits -> 00000000 unknown
+hevc.mp4 first sample attrs MFSampleExtension_Token -> 00000000 unknown
+hevc.mp4 first sample attrs MFSampleExtension_Interlaced -> 00000000 u32=0
+hevc.mp4 NV12 read 1 -> 00000000 flags=0x0 len=41472 bufs=1
+hevc.mp4 NV12 read 2 -> 00000000 flags=0x0 len=41472 bufs=1
+hevc.mp4 NV12 read 3 -> 00000000 flags=0x0 len=41472 bufs=1
+hevc.mp4 NV12 current after reads count -> 00000000 16
+hevc.mp4 NV12 current after reads MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+hevc.mp4 NV12 current after reads MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+hevc.mp4 NV12 current after reads MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+hevc.mp4 NV12 current after reads MF_MT_GEOMETRIC_APERTURE -> 00000000 blob len=16
+hevc.mp4 NV12 current after reads MF_MT_PAN_SCAN_APERTURE -> 00000000 blob len=16
+hevc.mp4 NV12 current after reads MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+hevc.mp4 NV12 current after reads MF_MT_VIDEO_NOMINAL_RANGE -> 00000000 u32=2
+hevc.mp4 NV12 current after reads MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+hevc.mp4 NV12 current after reads MF_MT_FRAME_RATE -> 00000000 u64=30,1
+hevc.mp4 NV12 current after reads MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+hevc.mp4 NV12 current after reads MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+hevc.mp4 NV12 current after reads MF_MT_MINIMUM_DISPLAY_APERTURE -> 00000000 blob len=16
+hevc.mp4 NV12 current after reads MF_MT_ORIGINAL_4CC -> 00000000 u32=fourcc:HEVC
+hevc.mp4 NV12 current after reads MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+hevc.mp4 NV12 current after reads MF_MT_INTERLACE_MODE -> 00000000 u32=2
+hevc.mp4 NV12 current after reads MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+== Fix reader buffers
+aac_lc48.aac Float SetCurrentMediaType -> 00000000
+aac_lc48.aac Float read 0 -> 00000000 ts=0 dur=8746653 len=335872 max=376840 bufs=1
+aac_lc48.aac Float read 1 -> 00000000 ts=8746653 dur=853332 len=32768 max=376840 bufs=1
+aac_lc48.aac Float read 2 -> 00000000 ts=9599985 dur=2986662 len=114688 max=376840 bufs=1
+aac_lc48.aac Float read 3 -> 00000000 ts=12586647 dur=213333 len=8192 max=376840 bufs=1
+aac_lc48.aac Float read 4 -> 00000000 flags=0x2
+aac_lc48.aac PCM SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM read 0 -> 00000000 ts=0 dur=7466655 len=143360 max=188420 bufs=1
+aac_lc48.aac PCM read 1 -> 00000000 ts=7466655 dur=2133330 len=40960 max=188420 bufs=1
+aac_lc48.aac PCM read 2 -> 00000000 ts=9599985 dur=2986662 len=57344 max=188420 bufs=1
+aac_lc48.aac PCM read 3 -> 00000000 ts=12586647 dur=213333 len=4096 max=188420 bufs=1
+aac_lc48.aac PCM read 4 -> 00000000 flags=0x2
+aac_lc48.aac PCM 44100 mono 16 SetCurrentMediaType -> 00000000
+aac_lc48.aac PCM 44100 mono 16 read 0 -> 00000000 ts=0 dur=8739683 len=77084 max=77154 bufs=1
+aac_lc48.aac PCM 44100 mono 16 read 1 -> 00000000 ts=8739669 dur=853288 len=7526 max=77154 bufs=1
+aac_lc48.aac PCM 44100 mono 16 read 2 -> 00000000 ts=9592956 dur=2986621 len=26342 max=26354 bufs=1
+aac_lc48.aac PCM 44100 mono 16 read 3 -> 00000000 ts=12579572 dur=213379 len=1882 max=77154 bufs=1
+aac_lc48.aac PCM 44100 mono 16 read 4 -> 00000000 ts=12792951 dur=7029 len=62 max=77154 bufs=1
+aac_lc48.aac PCM 44100 mono 16 read 5 -> 00000000 flags=0x2
+mp3_44s.mp3 Float SetCurrentMediaType -> 00000000
+mp3_44s.mp3 Float read 0 -> 00000000 ts=0 dur=4843537 len=170880 max=175112 bufs=1
+mp3_44s.mp3 Float read 1 -> 00000000 ts=4963256 dur=4963265 len=175104 max=175112 bufs=1
+mp3_44s.mp3 Float read 2 -> 00000000 ts=9926512 dur=522449 len=18432 max=175112 bufs=1
+mp3_44s.mp3 Float read 3 -> 00000000 flags=0x2
+pcm16.wav Float SetCurrentMediaType -> 00000000
+pcm16.wav Float read 0 -> 00000000 ts=0 dur=1000000 len=35280 max=35304 bufs=1
+pcm16.wav Float read 1 -> 00000000 ts=1000000 dur=1000000 len=35280 max=35304 bufs=1
+pcm16.wav Float read 2 -> 00000000 ts=2000000 dur=1000000 len=35280 max=35304 bufs=1
+pcm16.wav Float read 3 -> 00000000 ts=3000000 dur=1000000 len=35280 max=35304 bufs=1
+pcm16.wav Float read 4 -> 00000000 ts=4000000 dur=1000000 len=35280 max=35304 bufs=1
+pcm16.wav Float read 5 -> 00000000 flags=0x2
+a.m4a Float SetCurrentMediaType -> 00000000
+a.m4a Float read 0 -> 00000000 ts=0 dur=213333 len=8192 max=49152 bufs=1
+a.m4a Float read 1 -> 00000000 ts=213333 dur=213333 len=8192 max=49152 bufs=1
+a.m4a Float read 2 -> 00000000 ts=426666 dur=213333 len=8192 max=49152 bufs=1
+a.m4a Float read 3 -> 00000000 ts=640000 dur=213333 len=8192 max=49152 bufs=1
+a.m4a Float read 4 -> 00000000 ts=853333 dur=213333 len=8192 max=49152 bufs=1
+a.m4a Float read 5 -> 00000000 ts=1066666 dur=213333 len=8192 max=49152 bufs=1
+a.m4a PCM 44100 mono 16 SetCurrentMediaType -> 00000000
+a.m4a PCM 44100 mono 16 read 0 -> 00000000 ts=0 dur=206349 len=1820 max=1890 bufs=1
+a.m4a PCM 44100 mono 16 read 1 -> 00000000 ts=206349 dur=213379 len=1882 max=1890 bufs=1
+a.m4a PCM 44100 mono 16 read 2 -> 00000000 ts=419728 dur=213379 len=1882 max=1890 bufs=1
+a.m4a PCM 44100 mono 16 read 3 -> 00000000 ts=633108 dur=213152 len=1880 max=1890 bufs=1
+a.m4a PCM 44100 mono 16 read 4 -> 00000000 ts=846260 dur=213379 len=1882 max=1890 bufs=1
+a.m4a PCM 44100 mono 16 read 5 -> 00000000 ts=1059639 dur=213379 len=1882 max=1890 bufs=1
+== Fix decoder keys
+H264 SetInputType(native) -> 00000000
+H264 SetOutputType(NV12) -> 00000000
+H264 current before output count -> 00000000 14
+H264 current before output MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+H264 current before output MF_MT_AVG_BITRATE -> 00000000 u32=226270
+H264 current before output MF_MT_COMPRESSED -> 00000000 u32=0
+H264 current before output MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+H264 current before output MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+H264 current before output MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+H264 current before output MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+H264 current before output MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+H264 current before output MF_MT_FRAME_RATE -> 00000000 u64=30,1
+H264 current before output MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+H264 current before output MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+H264 current before output MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+H264 current before output MF_MT_INTERLACE_MODE -> 00000000 u32=7
+H264 current before output MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+H264 outputs=0
+H264 current after output count -> 00000000 14
+H264 current after output MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+H264 current after output MF_MT_AVG_BITRATE -> 00000000 u32=226270
+H264 current after output MF_MT_COMPRESSED -> 00000000 u32=0
+H264 current after output MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+H264 current after output MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+H264 current after output MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+H264 current after output MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+H264 current after output MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+H264 current after output MF_MT_FRAME_RATE -> 00000000 u64=30,1
+H264 current after output MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+H264 current after output MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+H264 current after output MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+H264 current after output MF_MT_INTERLACE_MODE -> 00000000 u32=7
+H264 current after output MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+HEVC SetInputType(native) -> 00000000
+HEVC SetOutputType(NV12) -> 00000000
+HEVC current before output count -> 00000000 13
+HEVC current before output MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+HEVC current before output MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+HEVC current before output MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+HEVC current before output MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+HEVC current before output MF_MT_VIDEO_NOMINAL_RANGE -> 00000000 u32=2
+HEVC current before output MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+HEVC current before output MF_MT_FRAME_RATE -> 00000000 u64=30,1
+HEVC current before output MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+HEVC current before output MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+HEVC current before output MF_MT_ORIGINAL_4CC -> 00000000 u32=fourcc:HEVC
+HEVC current before output MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+HEVC current before output MF_MT_INTERLACE_MODE -> 00000000 u32=2
+HEVC current before output MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+HEVC outputs=0
+HEVC current after output count -> 00000000 13
+HEVC current after output MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+HEVC current after output MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+HEVC current after output MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+HEVC current after output MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+HEVC current after output MF_MT_VIDEO_NOMINAL_RANGE -> 00000000 u32=2
+HEVC current after output MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+HEVC current after output MF_MT_FRAME_RATE -> 00000000 u64=30,1
+HEVC current after output MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+HEVC current after output MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+HEVC current after output MF_MT_ORIGINAL_4CC -> 00000000 u32=fourcc:HEVC
+HEVC current after output MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+HEVC current after output MF_MT_INTERLACE_MODE -> 00000000 u32=2
+HEVC current after output MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+== End

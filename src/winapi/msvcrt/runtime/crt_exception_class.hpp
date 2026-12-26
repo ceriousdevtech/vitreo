@@ -6,7 +6,7 @@
 
 namespace vitreo { class GuestMemory; }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 class CrtMemoryManager;
 
@@ -25,4 +25,4 @@ void add_crt_exception_class_exports(DllExports& exports, CrtMemoryManager& mgr)
 /// The vftable published last (0 before publish_crt_exception_vftable).
 [[nodiscard]] GuestAddr crt_exception_vftable() noexcept;
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

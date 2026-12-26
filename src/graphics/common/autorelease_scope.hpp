@@ -37,4 +37,35 @@ private:
     void* m_context;
 };
 
+/// One pool shared by a run of short calls. Pushing and popping a pool costs
+/// more than many calls' own work, and what such a call autoreleases is only
+/// memory: it may as well be released a few calls later. drain() at the end
+/// of the run and at the latest after kCalls calls. Pools opened by the calls
+/// themselves, and by guest code they run, nest inside this one.
+class AutoreleaseBatch {
+public:
+    static constexpr unsigned kCalls = 64;
+
+    AutoreleaseBatch() noexcept = default;
+    ~AutoreleaseBatch() { drain(); }
+    AutoreleaseBatch(const AutoreleaseBatch&) = delete;
+    AutoreleaseBatch& operator=(const AutoreleaseBatch&) = delete;
+
+    void before_call() noexcept {
+        if (m_calls++ == 0) m_context = objc_autoreleasePoolPush();
+    }
+    void after_call() {
+        if (m_calls >= kCalls) drain();
+    }
+    void drain() {
+        if (m_calls == 0) return;
+        m_calls = 0;
+        objc_autoreleasePoolPop(m_context);
+    }
+
+private:
+    void* m_context{nullptr};
+    unsigned m_calls{0};
+};
+
 }  // namespace vitreo::graphics

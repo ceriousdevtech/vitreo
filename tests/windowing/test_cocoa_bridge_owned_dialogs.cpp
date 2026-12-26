@@ -182,8 +182,7 @@ TEST_F(CocoaBridgeTest, OwnedDialogEmbedsInFamilyPresentationWindow) {
     EXPECT_TRUE(bridge.native_window_is_visible(288));
 }
 
-// A modal DialogBox carries its own WS_CAPTION. Rule 1 / "Modal Win32
-// dialogs" of .docs/windowing-native-presentation.md: it is a top-level window
+// A modal DialogBox carries its own WS_CAPTION: it is a top-level window
 // with native chrome, not a chromeless wizard page the family host paints in
 // place. Embedding it drops the title bar and buries its controls in the
 // NSWindow that DialogBox has just disabled for the owner.

@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
+/// @file classic_shell_namespace_com_interfaces.cpp
+/// @brief shell32.dll classic shell namespace objects.
+///
+/// SHGetDesktopFolder and SHGetMalloc with their IShellFolder, IEnumIDList and
+/// IMalloc objects, and the PIDL helpers they use.
+
 #include "shell_paths.hpp"
 #include "winapi/system/shell32/shell_paths_internal.hpp"
 #include "winapi/common/elevation.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/process/process.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/com/ole32/task_memory.hpp"
@@ -24,14 +30,7 @@
 #include <unistd.h>
 #include <sys/wait.h>
 
-extern char** environ;
-
-/// @file classic_shell_namespace_com_interfaces.cpp
-/// @brief Classic shell namespace COM interfaces
-///
-/// Closed cut from shell_paths.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline shell32 {
 
 // =============================================================================
 // Classic shell namespace COM interfaces
@@ -231,6 +230,62 @@ void ShellPathManager::sh_get_desktop_folder(Marshaler& m) {
     VITREO_TRACE("[shell32] SHGetDesktopFolder: iface=0x%llx refs=%u\n",
                  static_cast<unsigned long long>(m_desktop_folder),
                  m_shell_folders[m_desktop_folder].refs);
+    m.set_return(kSOk);
+}
+
+// HRESULT SHBindToParent(PCIDLIST_ABSOLUTE pidl, REFIID riid, void** ppv,
+//                        PCUITEMID_CHILD* ppidlLast) (Learn). Measured
+// (gimp_misc_probe, x86 = x64): *ppv and *ppidlLast are cleared first; a
+// NULL pidl is E_INVALIDARG; the desktop (empty) pidl binds to the desktop
+// folder with *ppidlLast = pidl itself; otherwise the folder holding the
+// last item, *ppidlLast pointing at that item inside pidl; an interface the
+// folder does not have is E_FAIL with *ppv NULL.
+void ShellPathManager::sh_bind_to_parent(Marshaler& m) {
+    const GuestAddr pidl = m.arg_ptr(0), iid = m.arg_ptr(1), ppv = m.arg_ptr(2), last_out = m.arg_ptr(3);
+    if (ppv != 0) (void)m.write_ptr(ppv, 0);
+    if (last_out != 0) (void)m.write_ptr(last_out, 0);
+    if (pidl == 0 || ppv == 0) { m.set_return(hr::E_INVALIDARG); return; }
+    // Walk the items: the last one, and how many bytes precede it.
+    GuestAddr at = pidl, last = pidl;
+    for (u32 guard = 0; guard < 65536; ++guard) {
+        const u16 cb = m.read_u16(at).value_or(0);
+        if (cb == 0) break;
+        last = at;
+        at += cb;
+    }
+    GuestAddr folder = 0;
+    {
+        std::lock_guard lock(m_shell_allocation_mutex);
+        if (last == pidl) {
+            if (m_desktop_folder == 0) m_desktop_folder = create_shell_folder("", m.cpu_is_64bit());
+            folder = m_desktop_folder;
+            if (folder != 0) ++m_shell_folders[folder].refs;
+        } else {
+            // The parent is the items before the last one.
+            const u32 parent_size = static_cast<u32>(last - pidl);
+            const GuestAddr parent = m_task_memory.allocate(parent_size + 2);
+            if (parent == 0) { m.set_return(kEOutOfMemory); return; }
+            std::vector<Byte> bytes(parent_size);
+            (void)m_memory.read_bytes(pidl, bytes.data(), bytes.size());
+            (void)m_memory.write_bytes(parent, bytes.data(), bytes.size());
+            (void)m_memory.write_u16(parent + parent_size, 0);
+            std::string path;
+            const bool known = pidl_path(parent, path);
+            m_task_memory.free(parent);
+            if (!known) { m.set_return(hr::E_INVALIDARG); return; }
+            folder = create_shell_folder(path, m.cpu_is_64bit());
+        }
+    }
+    if (folder == 0) { m.set_return(kEOutOfMemory); return; }
+    if (!shell_iid_matches(m, iid, 0) && !shell_iid_matches(m, iid, 0x000214E6)) {
+        std::lock_guard lock(m_shell_allocation_mutex);
+        auto it = m_shell_folders.find(folder);
+        if (it != m_shell_folders.end() && it->second.refs > 0) --it->second.refs;
+        m.set_return(0x80004005u);  // E_FAIL ("SHBindToParent badiid")
+        return;
+    }
+    (void)m.write_ptr(ppv, folder);
+    if (last_out != 0) (void)m.write_ptr(last_out, last);
     m.set_return(kSOk);
 }
 
@@ -538,235 +593,4 @@ void ShellPathManager::shell_malloc_did_alloc(Marshaler& m) {
 }
 void ShellPathManager::shell_malloc_heap_minimize(Marshaler& m) { (void)m.arg(0); m.set_return(0); }
 
-/// Guest path -> host path for anything handed to NSWorkspace.
-///
-/// Returns empty when the path cannot be resolved, which callers must treat as
-/// SE_ERR_FNF rather than pretending success -- an "Open Directory" button
-/// that reports success and does nothing is strictly worse than one that
-/// fails, because nothing upstream ever learns.
-std::string ShellPathManager::host_path_for_shell(const std::string& guest_path) {
-    if (guest_path.empty()) return {};
-    // Already a host path (a POSIX absolute path): pass it through.
-    if (guest_path[0] == '/') return guest_path;
-    auto resolved = m_vfs.resolve_host_path(guest_path);
-    if (resolved.is_ok() && !resolved.value().empty()) {
-        return std::move(resolved.value());
-    }
-    return {};
-}
-
-u64 ShellPathManager::shell_execute(const std::string& operation,
-                                    const std::string& file,
-                                    const std::string& parameters,
-                                    const std::string& directory,
-                                    i32 show_cmd,
-                                    u32* process_handle,
-                                    const std::string& class_name) {
-    VITREO_TRACE("[shell32] ShellExecuteW: op='%s' file='%s' params='%s' dir='%s' show=%d\n",
-                 operation.c_str(), file.c_str(), parameters.c_str(),
-                 directory.c_str(), show_cmd);
-    std::fprintf(stderr,
-                 "[vitreo] ShellExecute op='%s' file='%s' params='%s'\n",
-                 operation.c_str(), file.c_str(), parameters.c_str());
-
-    // Every failure reports the Win32 reason through the last error and the
-    // matching SE_ERR_* in hInstApp (shell_paths_probe see_missing*: gle=2,
-    // hInstApp=2 for a missing file or directory).
-    auto fail = [](u32 win32_error, u64 se_err) -> u64 {
-        set_last_error(win32_error);
-        return se_err;
-    };
-    constexpr u64 SE_ERR_FNF = 2, SE_ERR_ACCESSDENIED = 5, SE_ERR_OOM = 8,
-                  SE_ERR_NOASSOC = 31;
-    if (file.empty()) {
-        return fail(error_codes::ERROR_FILE_NOT_FOUND, SE_ERR_FNF);
-    }
-    if (process_handle != nullptr) {
-        *process_handle = 0;
-    }
-
-    // Normalise operation to lowercase for comparison
-    std::string op = operation;
-    std::transform(op.begin(), op.end(), op.begin(),
-                   [](unsigned char c) { return std::tolower(c); });
-
-    // --- URLs: http://, https://, mailto: → delegate to NSWorkspace ---
-    if (file.rfind("http://", 0) == 0 ||
-        file.rfind("https://", 0) == 0 ||
-        file.rfind("mailto:", 0) == 0 ||
-        file.rfind("steam://", 0) == 0) {
-        if (!op.empty() && op != "open") {
-            return fail(1155u /*ERROR_NO_ASSOCIATION*/, SE_ERR_NOASSOC);
-        }
-        bool ok = m_bridge.shell_open(file);
-        VITREO_TRACE("[shell32] ShellExecuteW: opened URL -> %s\n", ok ? "success" : "failed");
-        return ok ? 42u : fail(error_codes::ERROR_FILE_NOT_FOUND, SE_ERR_FNF);
-    }
-
-    // --- "explore" / "find" on a directory path ---
-    //
-    // This used to log "(no-op in emulator)" and return 42 (success). An app
-    // whose "Open Directory" button does nothing at all, while every error
-    // path it can see reports success, is the result -- measured on Cerious
-    // AASM, whose Open Directory buttons are exactly this call.
-    //
-    // Explore/find mean "show me this folder", which is what Finder does when
-    // handed a directory, so both map onto the same open.
-    if (op == "explore" || op == "find") {
-        const std::string host = host_path_for_shell(file);
-        if (host.empty()) {
-            VITREO_TRACE("[shell32] ShellExecuteW: explore '%s' -> no host path\n",
-                         file.c_str());
-            return fail(error_codes::ERROR_FILE_NOT_FOUND, SE_ERR_FNF);
-        }
-        const bool ok = m_bridge.shell_open(host);
-        VITREO_TRACE("[shell32] ShellExecuteW: explore '%s' -> host '%s' %s\n",
-                     file.c_str(), host.c_str(), ok ? "ok" : "FAILED");
-        return ok ? 42u : fail(error_codes::ERROR_FILE_NOT_FOUND, SE_ERR_FNF);
-    }
-
-    // --- "open" (or default) on a file ---
-    // Check for Windows executable extensions — we can't launch those natively
-    auto has_ext = [&](const char* ext) {
-        if (file.size() < std::strlen(ext)) return false;
-        std::string tail = file.substr(file.size() - std::strlen(ext));
-        std::transform(tail.begin(), tail.end(), tail.begin(),
-                       [](unsigned char c) { return std::tolower(c); });
-        return tail == ext;
-    };
-
-    // SEE_MASK_CLASSNAME: lpClass names the file type instead of the
-    // extension (".exe" or a ProgID such as "exefile").
-    std::string cls = class_name;
-    std::transform(cls.begin(), cls.end(), cls.begin(),
-                   [](unsigned char c) { return std::tolower(c); });
-    const bool class_given = !cls.empty();
-    const bool class_is_program =
-        cls == ".exe" || cls == ".bat" || cls == ".cmd" || cls == ".com" ||
-        cls == "exefile" || cls == "batfile" || cls == "cmdfile" || cls == "comfile";
-    if (class_given ? class_is_program
-                    : (has_ext(".exe") || has_ext(".bat") || has_ext(".cmd") ||
-                       has_ext(".com"))) {
-        // The http association names the host's default browser. That exe is
-        // not in the capsule; launching it runs the same host app.
-        if ((op.empty() || op == "open") &&
-            vitreo::windowing::launch_host_http_handler(file, parameters)) {
-            return 42u;
-        }
-        // The exe class registers open (the default) and runas; any other
-        // verb has no command (ERROR_NO_ASSOCIATION / SE_ERR_NOASSOC).
-        if (!op.empty() && op != "open" && op != "runas") {
-            return fail(1155u /*ERROR_NO_ASSOCIATION*/, SE_ERR_NOASSOC);
-        }
-        auto host_path_res = m_vfs.resolve_host_path(file);
-        std::string launch_path;
-        if (host_path_res.is_ok()) {
-            launch_path = std::move(host_path_res.value());
-        } else {
-            auto info = m_vfs.stat(file);
-            if (info.is_err() || capsule::has_attribute(
-                    info.value().attributes, capsule::FileAttributes::Directory)) {
-                VITREO_TRACE("[shell32] ShellExecuteW: resolve_path failed for '%s'\n", file.c_str());
-                return fail(error_codes::ERROR_FILE_NOT_FOUND, SE_ERR_FNF);
-            }
-            // The run pipeline can load a drive-qualified executable directly
-            // from a non-host-backed filesystem such as a mounted ISO image.
-            launch_path = file;
-        }
-
-        if (!m_executable_launcher) {
-            VITREO_TRACE("[shell32] ShellExecuteW: no executable launcher for '%s'\n",
-                         file.c_str());
-            return fail(error_codes::ERROR_ACCESS_DENIED, SE_ERR_ACCESSDENIED);
-        }
-
-        u32 launched_process = 0;
-        u32 launch_error = error_codes::ERROR_ACCESS_DENIED;
-        const bool request_elevation = op == "runas";
-        if (!m_executable_launcher(
-                file, parameters, directory, show_cmd, request_elevation,
-                launched_process, launch_error)) {
-            VITREO_TRACE(
-                "[shell32] ShellExecuteW: child launch failed for '%s' "
-                "runas=%d error=%u\n",
-                file.c_str(), request_elevation ? 1 : 0, launch_error);
-            std::fprintf(stderr,
-                         "[vitreo] ShellExecute launch failed file='%s' error=%u\n",
-                         file.c_str(), launch_error);
-            // hInstApp mirrors the reason (SE_ERR_* equal the Win32 codes
-            // for file/path not found; a cancelled or refused elevation is
-            // SE_ERR_ACCESSDENIED).
-            u64 se = SE_ERR_ACCESSDENIED;
-            if (launch_error == error_codes::ERROR_FILE_NOT_FOUND) se = SE_ERR_FNF;
-            else if (launch_error == error_codes::ERROR_PATH_NOT_FOUND) se = 3;
-            else if (launch_error == error_codes::ERROR_NOT_ENOUGH_MEMORY) se = SE_ERR_OOM;
-            else if (launch_error == 11u /*ERROR_BAD_FORMAT*/) se = 11;
-            return fail(launch_error, se);
-        }
-        if (process_handle != nullptr) {
-            *process_handle = launched_process;
-        }
-        VITREO_TRACE("[shell32] ShellExecuteW: launched child '%s' hProc=0x%x\n",
-                     launch_path.c_str(), launched_process);
-        std::fprintf(stderr,
-                     "[vitreo] ShellExecute launched '%s' hProc=0x%x\n",
-                     file.c_str(), launched_process);
-        return 42u; // success
-    }
-
-    // Everything else -- a directory, a document, an image -- goes to
-    // NSWorkspace. It must be a HOST path: NSWorkspace has no notion of a C:
-    // drive, and handing it a guest path silently opened nothing.
-    // Only the default open verb has a host equivalent (NSWorkspace opens a
-    // document in its default app); edit / print / properties / openas have
-    // no registered command here.
-    if (!op.empty() && op != "open") {
-        std::fprintf(stderr,
-            "[vitreo] UNIMPLEMENTED shell32!ShellExecuteEx: verb '%s' on a document\n",
-            op.c_str());
-        return fail(1155u /*ERROR_NO_ASSOCIATION*/, SE_ERR_NOASSOC);
-    }
-    const std::string host = host_path_for_shell(file);
-    if (host.empty() || (file[0] != '/' && m_vfs.stat(file).is_err())) {
-        VITREO_TRACE("[shell32] ShellExecuteW: '%s' -> no host path\n",
-                     file.c_str());
-        return fail(error_codes::ERROR_FILE_NOT_FOUND, SE_ERR_FNF);
-    }
-    bool ok = m_bridge.shell_open(host);
-    VITREO_TRACE("[shell32] ShellExecuteW: shell_open('%s' -> '%s') -> %s\n",
-                 file.c_str(), host.c_str(), ok ? "success" : "failed");
-    return ok ? 42u : fail(1155u /*ERROR_NO_ASSOCIATION*/, SE_ERR_NOASSOC);
-}
-
-std::string ShellPathManager::expand_environment(const std::string& text) const {
-    std::string out;
-    usize i = 0;
-    while (i < text.size()) {
-        const usize open = text.find('%', i);
-        if (open == std::string::npos) { out += text.substr(i); break; }
-        const usize close = text.find('%', open + 1);
-        if (close == std::string::npos) { out += text.substr(i); break; }
-        out += text.substr(i, open - i);
-        const std::string name = text.substr(open + 1, close - open - 1);
-        std::optional<std::string> value;
-        if (!name.empty() && m_environment_lookup) value = m_environment_lookup(name);
-        if (value) {
-            out += *value;
-            i = close + 1;
-        } else {
-            out += '%';          // not a variable: keep it and rescan from
-            i = open + 1;        // the second '%'
-        }
-    }
-    return out;
-}
-
-u32 ShellPathManager::is_user_an_admin() const {
-    const bool elevated =
-        m_elevation != nullptr && m_elevation->is_elevated();
-    VITREO_TRACE("[shell32] IsUserAnAdmin (ordinal 680): returning %s\n",
-                 elevated ? "TRUE" : "FALSE");
-    return elevated ? 1u : 0u;
-}
-
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::shell32

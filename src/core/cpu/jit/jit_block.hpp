@@ -19,6 +19,7 @@
 #include <core/cpu/jit/block_cache.hpp>
 #include <core/cpu/decode/decoder.hpp>
 #include <core/cpu/jit/jit_stats.hpp>
+#include "core/base/runtime_shared_switches.hpp"
 
 #include <atomic>
 #include <array>
@@ -35,13 +36,13 @@ namespace vitreo::cpu::jit {
 /// protection is hardware-enforced. Explicit 1 permits the software-guarded
 /// diagnostic path; explicit 0 disables both.
 [[nodiscard]] inline bool linear64_reservation_requested() noexcept {
-    return environment_flag_enabled("VITREO_JIT_LINEAR64", true);
+    return switches::runtime_shared::jit_linear64.read_now();
 }
 
 [[nodiscard]] inline bool linear64_fast_path_requested(
     bool hardware_protected) noexcept {
     const bool explicit_setting =
-        std::getenv("VITREO_JIT_LINEAR64") != nullptr;
+        switches::runtime_shared::jit_linear64_explicit.read_now();
     return linear64_reservation_requested() &&
            (explicit_setting || hardware_protected);
 }
@@ -49,9 +50,9 @@ namespace vitreo::cpu::jit {
 /// Result of JIT block execution
 enum class JitExecResult : u8 {
     Continue,       // Block ended normally, fetch next block at cpu.rip
-    ThunkCall,      // RIP is in thunk region — return to dispatcher
+    ThunkCall,      // RIP is in thunk region -- return to dispatcher
     Halt,           // HLT instruction
-    Unsupported,    // Hit an instruction we can't JIT — fall back
+    Unsupported,    // Hit an instruction we can't JIT -- fall back
     StaleCode,      // Arena rollover gate closed before this block could execute
 };
 
@@ -66,7 +67,7 @@ enum class JitExecResult : u8 {
 /// which the report cross-tabulates with the returned `JitExecResult`
 /// instead of guessing a label.
 ///
-/// The stores are emitted ONLY when `jit_exit_stats_enabled()` (see
+/// The stores are emitted only when `jit_exit_stats_enabled()` (see
 /// stage_b1_inline_block_link.cpp) is true for the process, so a run without
 /// VITREO_PERF_WINDOW / VITREO_JIT_EXIT_STATS generates byte-identical code
 /// to before this diagnostic existed.
@@ -161,10 +162,13 @@ struct CompiledBlock {
     // The exact decoded-instruction array whose element addresses this
     // block's interpreter-delegate stencils baked into the arena. Non-null
     // only for delegate-bearing blocks. Held so the array outlives every
-    // thread that can still enter this code — including a thread that got
+    // thread that can still enter this code -- including a thread that got
     // here through the process-wide compile memo and never decoded the
     // block itself. Empty for fully native blocks.
     std::shared_ptr<const DecodedInsns::Storage> delegate_insns;
+    // Optional packed same-generation displacement and literals. Only valid with link_entry() in
+    // X30. Never serialized, and never needed to execute the private entry.
+    u64 shared_entry{0};
 
     [[nodiscard]] const u8* cold_code() const noexcept {
         return cold_size != 0 ? static_cast<const u8*>(code) + cold_offset
@@ -179,11 +183,20 @@ struct CompiledBlock {
                    : nullptr;
     }
 
+    /// The native guest-CALL landing pad. call_code_offset is a logical
+    /// offset into the emission: past the hot part (code_size) of a block
+    /// placed split it names the same word of the cold part.
     [[nodiscard]] void* call_entry() const noexcept {
-        return code && !requires_protection_lease &&
-                       call_code_offset < code_size &&
-                       call_code_offset % sizeof(u32) == 0
-                   ? static_cast<u8*>(code) + call_code_offset
+        if (code == nullptr || requires_protection_lease ||
+            call_code_offset % sizeof(u32) != 0) {
+            return nullptr;
+        }
+        if (call_code_offset < code_size) {
+            return static_cast<u8*>(code) + call_code_offset;
+        }
+        const u32 cold = call_code_offset - code_size;
+        return cold_size != 0 && cold < cold_size
+                   ? static_cast<u8*>(code) + cold_offset + cold
                    : nullptr;
     }
 };
@@ -219,14 +232,14 @@ void reset_shared_table_smc_purges() noexcept;
 /// block_cache.cpp; declared here because publish_compiled() is the one point
 /// every compile path funnels through, and the L1 slot caches
 /// compiled_link_code BY VALUE.
-void l1_note_published(BasicBlock& block) noexcept;
+void l1_note_published(BasicBlock& block, u64 shared_entry = 0) noexcept;
 
 inline void publish_compiled(BasicBlock& block,
                              const CompiledBlock& compiled) noexcept {
     // A delegate-bearing block's stencils hold raw pointers into one specific
     // decoded array. When this code came from the process-wide compile memo,
     // that array belongs to whichever thread first compiled the block, not to
-    // this cache entry's own decode — which is an equal-valued but distinct
+    // this cache entry's own decode -- which is an equal-valued but distinct
     // allocation. Adopt the array the code actually points at, so the cache
     // entry's lifetime keeps the baked pointers valid (and so the two threads
     // stop holding two copies of the same IR).
@@ -268,9 +281,9 @@ inline void publish_compiled(BasicBlock& block,
         block.instructions.reset();
     }
 
-    // The L1 slot caches compiled_link_code/compiled_pin_layout by value, so
-    // it must be refreshed here — the one point every compile path reaches.
-    l1_note_published(block);
+    // The L1 slot caches both code pointers by value, so
+    // it must be refreshed here -- the one point every compile path reaches.
+    l1_note_published(block, compiled.shared_entry);
 }
 
 /// Reconstruct the executable record stored compactly in a BlockCache entry.
@@ -302,7 +315,14 @@ inline void publish_compiled(BasicBlock& block,
             compiled.link_code_offset = static_cast<u32>(link - code);
         }
     }
-    compiled.call_code_offset = compiled.code_size;
+    // No landing pad: the u32 sentinel (an offset of code_size would name
+    // the first word of a split block's cold part). The cache entry keeps no
+    // cold extent, so only a pad inside the hot part is reconstructed; a
+    // dispatcher-framed block's cold pad fails closed here (its call sites
+    // stay on their fallback) rather than trusting an unchecked pointer.
+    // A translation image's CALL sites are linked by its builder and do
+    // not depend on this; arena CALL sites exist only with CallRel edges.
+    compiled.call_code_offset = std::numeric_limits<u32>::max();
     if (block.compiled_code != nullptr && block.compiled_call_code != nullptr) {
         const auto code = reinterpret_cast<uintptr_t>(block.compiled_code);
         const auto call = reinterpret_cast<uintptr_t>(block.compiled_call_code);
@@ -339,5 +359,27 @@ constexpr u32 X64_SLOT_INDEX_BITS = 8;
     return static_cast<u32>((addr >> X64_SLOT_GRANULE_SHIFT) &
                             (X64_SLOT_COUNT - 1));
 }
+
+/// Which entries of one table were filled since it was last emptied. The
+/// tables are emptied at dispatcher entries (every one of them while a
+/// MEM_WRITE_WATCH region exists), usually with few entries or none filled:
+/// clearing 8 KiB each time was most of what an entry cost.
+class X64SlotUse {
+public:
+    void mark(u32 index) noexcept { m_used[index / 64] |= u64{1} << (index % 64); }
+
+    /// Empty the filled entries of @p slots, the table this one describes.
+    void clear(X64MemSlot* slots) noexcept {
+        for (u32 word = 0; word < X64_SLOT_COUNT / 64; ++word) {
+            for (u64 used = m_used[word]; used != 0; used &= used - 1) {
+                slots[word * 64 + static_cast<u32>(__builtin_ctzll(used))] = X64MemSlot{};
+            }
+            m_used[word] = 0;
+        }
+    }
+
+private:
+    u64 m_used[X64_SLOT_COUNT / 64]{};
+};
 
 } // namespace vitreo::cpu::jit

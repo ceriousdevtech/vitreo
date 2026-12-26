@@ -1,0 +1,128 @@
+== x86
+metrics cxscreen=2560 cyscreen=1298 logpixelsx=96 cxframe=8 cyframe=8 cycaption=23 cxborder=1 cyborder=1 cxpad=0
+== top client-minus-window=8,31 client=404x281 window=420x320 style=14cf0000 ex=00000108
+top GetDC hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=8,31 | SYSRGN ret=1 err=deadbeef box-client=0,0,404,281 box-window=8,31,412,312
+top GetDC+SetViewportOrgEx(7,9) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=8,31 | SYSRGN ret=1 err=deadbeef box-client=0,0,404,281 box-window=8,31,412,312
+top GetDC+SetWindowOrgEx(3,4) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=8,31 | SYSRGN ret=1 err=deadbeef box-client=0,0,404,281 box-window=8,31,412,312
+top GetDC+SetMapMode(MM_LOMETRIC) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=8,31 | SYSRGN ret=1 err=deadbeef box-client=0,0,404,281 box-window=8,31,412,312
+top CreateCompatibleDC(GetDC) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org=0,0 | SYSRGN ret=1 err=deadbeef box=0,0,1,1
+top CreateCompatibleDC(GetDC)+bitmap hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org=0,0 | SYSRGN ret=1 err=deadbeef box=0,0,32,32
+top GetWindowDC hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-8,-31 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=-8,-31,412,289 box-window=0,0,420,320
+top GetWindowDC+SetViewportOrgEx(7,9) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-8,-31 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=-8,-31,412,289 box-window=0,0,420,320
+top GetDCEx(DCX_WINDOW) hdc_nonnull=0 GetDCOrgEx ret=0 err=deadbeef pt=5555,5555 | SYSRGN ret=-1 err=deadbeef
+top GetDCEx(DCX_WINDOW) returned_null=1 err=deadbeef
+top GetDCEx(DCX_WINDOW|DCX_CACHE) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-8,-31 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=-8,-31,412,289 box-window=0,0,420,320
+top GetDCEx(DCX_CACHE|DCX_CLIPSIBLINGS) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=8,31 | SYSRGN ret=1 err=deadbeef box-client=0,0,404,281 box-window=8,31,412,312
+top GetDCEx(DCX_PARENTCLIP|DCX_CACHE) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=8,31 | SYSRGN ret=1 err=deadbeef box-client=0,0,404,281 box-window=8,31,412,312
+top BeginPaint hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=8,31 | SYSRGN ret=1 err=deadbeef box-client=0,0,404,281 box-window=8,31,412,312
+== childA client-minus-window=0,0 client=200x150 window=200x150 style=50000000 ex=00000000
+childA GetDC hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,200,150 box-window=0,0,200,150
+childA GetDC+SetViewportOrgEx(7,9) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,200,150 box-window=0,0,200,150
+childA GetDC+SetWindowOrgEx(3,4) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,200,150 box-window=0,0,200,150
+childA GetDC+SetMapMode(MM_LOMETRIC) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,200,150 box-window=0,0,200,150
+childA CreateCompatibleDC(GetDC) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org=0,0 | SYSRGN ret=1 err=deadbeef box=0,0,1,1
+childA CreateCompatibleDC(GetDC)+bitmap hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org=0,0 | SYSRGN ret=1 err=deadbeef box=0,0,32,32
+childA GetWindowDC hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,200,150 box-window=0,0,200,150
+childA GetWindowDC+SetViewportOrgEx(7,9) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,200,150 box-window=0,0,200,150
+childA GetDCEx(DCX_WINDOW) hdc_nonnull=0 GetDCOrgEx ret=0 err=deadbeef pt=5555,5555 | SYSRGN ret=-1 err=deadbeef
+childA GetDCEx(DCX_WINDOW) returned_null=1 err=deadbeef
+childA GetDCEx(DCX_WINDOW|DCX_CACHE) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,200,150 box-window=0,0,200,150
+childA GetDCEx(DCX_CACHE|DCX_CLIPSIBLINGS) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,200,150 box-window=0,0,200,150
+childA GetDCEx(DCX_PARENTCLIP|DCX_CACHE) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=-10,-20,394,261 box-window=-10,-20,394,261
+childA BeginPaint hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,200,150 box-window=0,0,200,150
+== childB_border client-minus-window=1,1 client=148x118 window=150x120 style=50800000 ex=00000000
+childB_border GetDC hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=1,1 | SYSRGN ret=1 err=deadbeef box-client=0,0,148,118 box-window=1,1,149,119
+childB_border GetWindowDC hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-1,-1 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=-1,-1,149,119 box-window=0,0,150,120
+childB_border GetDCEx(DCX_WINDOW) hdc_nonnull=0 GetDCOrgEx ret=0 err=deadbeef pt=5555,5555 | SYSRGN ret=-1 err=deadbeef
+childB_border GetDCEx(DCX_WINDOW) returned_null=1 err=deadbeef
+childB_border GetDCEx(DCX_WINDOW|DCX_CACHE) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-1,-1 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=-1,-1,149,119 box-window=0,0,150,120
+childB_border GetDCEx(DCX_CACHE|DCX_CLIPSIBLINGS) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=1,1 | SYSRGN ret=1 err=deadbeef box-client=0,0,148,118 box-window=1,1,149,119
+childB_border GetDCEx(DCX_PARENTCLIP|DCX_CACHE) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=1,1 | SYSRGN ret=1 err=deadbeef box-client=-221,-21,183,260 box-window=-220,-20,184,261
+childB_border BeginPaint hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=1,1 | SYSRGN ret=1 err=deadbeef box-client=0,0,148,118 box-window=1,1,149,119
+== childE_clientedge client-minus-window=2,2 client=146x56 window=150x60 style=50000000 ex=00000200
+childE_clientedge GetDC hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=2,2 | SYSRGN ret=1 err=deadbeef box-client=0,0,146,56 box-window=2,2,148,58
+childE_clientedge GetWindowDC hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-2,-2 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=-2,-2,148,58 box-window=0,0,150,60
+childE_clientedge GetDCEx(DCX_WINDOW) hdc_nonnull=0 GetDCOrgEx ret=0 err=deadbeef pt=5555,5555 | SYSRGN ret=-1 err=deadbeef
+childE_clientedge GetDCEx(DCX_WINDOW) returned_null=1 err=deadbeef
+childE_clientedge GetDCEx(DCX_WINDOW|DCX_CACHE) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-2,-2 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=-2,-2,148,58 box-window=0,0,150,60
+childE_clientedge GetDCEx(DCX_CACHE|DCX_CLIPSIBLINGS) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=2,2 | SYSRGN ret=1 err=deadbeef box-client=0,0,146,56 box-window=2,2,148,58
+childE_clientedge GetDCEx(DCX_PARENTCLIP|DCX_CACHE) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=2,2 | SYSRGN ret=1 err=deadbeef box-client=-222,-152,182,129 box-window=-220,-150,184,131
+childE_clientedge BeginPaint hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=2,2 | SYSRGN ret=1 err=deadbeef box-client=0,0,146,56 box-window=2,2,148,58
+== grandchild_border client-minus-window=1,1 client=58x38 window=60x40 style=50800000 ex=00000000
+grandchild_border GetDC hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=1,1 | SYSRGN ret=1 err=deadbeef box-client=0,0,58,38 box-window=1,1,59,39
+grandchild_border GetDC+SetViewportOrgEx(7,9) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=1,1 | SYSRGN ret=1 err=deadbeef box-client=0,0,58,38 box-window=1,1,59,39
+grandchild_border GetDC+SetWindowOrgEx(3,4) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=1,1 | SYSRGN ret=1 err=deadbeef box-client=0,0,58,38 box-window=1,1,59,39
+grandchild_border GetDC+SetMapMode(MM_LOMETRIC) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=1,1 | SYSRGN ret=1 err=deadbeef box-client=0,0,58,38 box-window=1,1,59,39
+grandchild_border CreateCompatibleDC(GetDC) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org=0,0 | SYSRGN ret=1 err=deadbeef box=0,0,1,1
+grandchild_border CreateCompatibleDC(GetDC)+bitmap hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org=0,0 | SYSRGN ret=1 err=deadbeef box=0,0,32,32
+grandchild_border GetWindowDC hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-1,-1 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=-1,-1,59,39 box-window=0,0,60,40
+grandchild_border GetWindowDC+SetViewportOrgEx(7,9) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-1,-1 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=-1,-1,59,39 box-window=0,0,60,40
+grandchild_border GetDCEx(DCX_WINDOW) hdc_nonnull=0 GetDCOrgEx ret=0 err=deadbeef pt=5555,5555 | SYSRGN ret=-1 err=deadbeef
+grandchild_border GetDCEx(DCX_WINDOW) returned_null=1 err=deadbeef
+grandchild_border GetDCEx(DCX_WINDOW|DCX_CACHE) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-1,-1 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=-1,-1,59,39 box-window=0,0,60,40
+grandchild_border GetDCEx(DCX_CACHE|DCX_CLIPSIBLINGS) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=1,1 | SYSRGN ret=1 err=deadbeef box-client=0,0,58,38 box-window=1,1,59,39
+grandchild_border GetDCEx(DCX_PARENTCLIP|DCX_CACHE) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=1,1 | SYSRGN ret=1 err=deadbeef box-client=-6,-8,142,110 box-window=-5,-7,143,111
+grandchild_border BeginPaint hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=1,1 | SYSRGN ret=1 err=deadbeef box-client=0,0,58,38 box-window=1,1,59,39
+== child_parentdc client-minus-window=0,0 client=100x50 window=100x50 style=50000000 ex=00000000
+child_parentdc GetDC hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=-30,-180,374,101 box-window=-30,-180,374,101
+child_parentdc GetWindowDC hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,100,50 box-window=0,0,100,50
+child_parentdc GetDCEx(DCX_WINDOW) hdc_nonnull=0 GetDCOrgEx ret=0 err=deadbeef pt=5555,5555 | SYSRGN ret=-1 err=deadbeef
+child_parentdc GetDCEx(DCX_WINDOW) returned_null=1 err=deadbeef
+child_parentdc GetDCEx(DCX_WINDOW|DCX_CACHE) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,100,50 box-window=0,0,100,50
+child_parentdc GetDCEx(DCX_CACHE|DCX_CLIPSIBLINGS) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,100,50 box-window=0,0,100,50
+child_parentdc GetDCEx(DCX_PARENTCLIP|DCX_CACHE) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=-30,-180,374,101 box-window=-30,-180,374,101
+child_parentdc BeginPaint hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=-30,-180,374,101 box-window=-30,-180,374,101
+== child_owndc client-minus-window=0,0 client=60x50 window=60x50 style=50000000 ex=00000000
+child_owndc GetDC hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,60,50 box-window=0,0,60,50
+child_owndc GetDC+SetViewportOrgEx(7,9) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,60,50 box-window=0,0,60,50
+child_owndc GetDC+SetWindowOrgEx(3,4) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,60,50 box-window=0,0,60,50
+child_owndc GetDC+SetMapMode(MM_LOMETRIC) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,60,50 box-window=0,0,60,50
+child_owndc CreateCompatibleDC(GetDC) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org=0,0 | SYSRGN ret=1 err=deadbeef box=0,0,1,1
+child_owndc CreateCompatibleDC(GetDC)+bitmap hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org=0,0 | SYSRGN ret=1 err=deadbeef box=0,0,32,32
+child_owndc GetWindowDC hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,60,50 box-window=0,0,60,50
+child_owndc GetWindowDC+SetViewportOrgEx(7,9) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,60,50 box-window=0,0,60,50
+child_owndc GetDCEx(DCX_WINDOW) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,60,50 box-window=0,0,60,50
+child_owndc GetDCEx(DCX_WINDOW) returned_null=0 err=deadbeef
+child_owndc GetDCEx(DCX_WINDOW|DCX_CACHE) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,60,50 box-window=0,0,60,50
+child_owndc GetDCEx(DCX_CACHE|DCX_CLIPSIBLINGS) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,60,50 box-window=0,0,60,50
+child_owndc GetDCEx(DCX_PARENTCLIP|DCX_CACHE) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=-140,-180,264,101 box-window=-140,-180,264,101
+child_owndc BeginPaint hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=0,0 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=0,0,60,50 box-window=0,0,60,50
+== rtl_top client-minus-window=312,31 client=304x181 window=320x220 style=14cf0000 ex=00400108
+rtl_top GetDC hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-304,0 org-window=8,31 | SYSRGN ret=1 err=deadbeef box-client=-304,0,0,181 box-window=8,31,312,212
+rtl_top GetDC+SetViewportOrgEx(7,9) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-304,0 org-window=8,31 | SYSRGN ret=1 err=deadbeef box-client=-304,0,0,181 box-window=8,31,312,212
+rtl_top GetDC+SetWindowOrgEx(3,4) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-304,0 org-window=8,31 | SYSRGN ret=1 err=deadbeef box-client=-304,0,0,181 box-window=8,31,312,212
+rtl_top GetDC+SetMapMode(MM_LOMETRIC) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-304,0 org-window=8,31 | SYSRGN ret=1 err=deadbeef box-client=-304,0,0,181 box-window=8,31,312,212
+rtl_top CreateCompatibleDC(GetDC) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org=0,0 | SYSRGN ret=1 err=deadbeef box=0,0,1,1
+rtl_top CreateCompatibleDC(GetDC)+bitmap hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org=0,0 | SYSRGN ret=1 err=deadbeef box=0,0,32,32
+rtl_top GetWindowDC hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-312,-31 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=-312,-31,8,189 box-window=0,0,320,220
+rtl_top GetWindowDC+SetViewportOrgEx(7,9) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-312,-31 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=-312,-31,8,189 box-window=0,0,320,220
+rtl_top GetDCEx(DCX_WINDOW) hdc_nonnull=0 GetDCOrgEx ret=0 err=deadbeef pt=5555,5555 | SYSRGN ret=-1 err=deadbeef
+rtl_top GetDCEx(DCX_WINDOW) returned_null=1 err=deadbeef
+rtl_top GetDCEx(DCX_WINDOW|DCX_CACHE) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-312,-31 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=-312,-31,8,189 box-window=0,0,320,220
+rtl_top GetDCEx(DCX_CACHE|DCX_CLIPSIBLINGS) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-304,0 org-window=8,31 | SYSRGN ret=1 err=deadbeef box-client=-304,0,0,181 box-window=8,31,312,212
+rtl_top GetDCEx(DCX_PARENTCLIP|DCX_CACHE) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-304,0 org-window=8,31 | SYSRGN ret=1 err=deadbeef box-client=-304,0,0,181 box-window=8,31,312,212
+rtl_top BeginPaint hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-304,0 org-window=8,31 | SYSRGN ret=1 err=deadbeef box-client=-304,0,0,181 box-window=8,31,312,212
+== rtl_child client-minus-window=119,1 client=118x78 window=120x80 style=50800000 ex=00400000
+rtl_child GetDC hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-118,0 org-window=1,1 | SYSRGN ret=1 err=deadbeef box-client=-118,0,0,78 box-window=1,1,119,79
+rtl_child GetWindowDC hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-119,-1 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=-119,-1,1,79 box-window=0,0,120,80
+rtl_child GetDCEx(DCX_WINDOW) hdc_nonnull=0 GetDCOrgEx ret=0 err=deadbeef pt=5555,5555 | SYSRGN ret=-1 err=deadbeef
+rtl_child GetDCEx(DCX_WINDOW) returned_null=1 err=deadbeef
+rtl_child GetDCEx(DCX_WINDOW|DCX_CACHE) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-119,-1 org-window=0,0 | SYSRGN ret=1 err=deadbeef box-client=-119,-1,1,79 box-window=0,0,120,80
+rtl_child GetDCEx(DCX_CACHE|DCX_CLIPSIBLINGS) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-118,0 org-window=1,1 | SYSRGN ret=1 err=deadbeef box-client=-118,0,0,78 box-window=1,1,119,79
+rtl_child GetDCEx(DCX_PARENTCLIP|DCX_CACHE) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-118,0 org-window=1,1 | SYSRGN ret=1 err=deadbeef box-client=-293,-21,11,160 box-window=-174,-20,130,161
+rtl_child BeginPaint hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org-client=-118,0 org-window=1,1 | SYSRGN ret=1 err=deadbeef box-client=-118,0,0,78 box-window=1,1,119,79
+rtl_child window-minus-parentwindow left=182 right=18 clientorg-minus-parentclientorg=-11,21
+== screen and memory DCs
+GetDC(NULL) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org=0,0 | SYSRGN ret=1 err=deadbeef box=0,0,2560,1298
+GetWindowDC(NULL) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org=0,0 | SYSRGN ret=1 err=deadbeef box=0,0,2560,1298
+CreateDCW(DISPLAY) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org=0,0 | SYSRGN ret=1 err=deadbeef box=0,0,2560,1298
+CreateDCW(DISPLAY)+SetViewportOrgEx(7,9) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org=0,0 | SYSRGN ret=1 err=deadbeef box=0,0,2560,1298
+CreateCompatibleDC(NULL) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org=0,0 | SYSRGN ret=1 err=deadbeef box=0,0,1,1
+CreateCompatibleDC(NULL)+bitmap hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org=0,0 | SYSRGN ret=1 err=deadbeef box=0,0,16,16
+CreateCompatibleDC(NULL)+SetViewportOrgEx(7,9) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org=0,0 | SYSRGN ret=1 err=deadbeef box=0,0,1,1
+CreateCompatibleDC(GetWindowDC(top)) hdc_nonnull=1 GetDCOrgEx ret=1 err=deadbeef org=0,0 | SYSRGN ret=1 err=deadbeef box=0,0,1,1
+== invalid
+hdc=NULL hdc_nonnull=0 GetDCOrgEx ret=0 err=deadbeef pt=5555,5555 | SYSRGN ret=-1 err=deadbeef
+hdc=deleted-memdc hdc_nonnull=1 GetDCOrgEx ret=0 err=deadbeef pt=5555,5555 | SYSRGN ret=-1 err=deadbeef
+hdc=0x12345678 hdc_nonnull=1 GetDCOrgEx ret=0 err=deadbeef pt=5555,5555 | SYSRGN ret=-1 err=deadbeef
+hdc=released-cache-dc(childA) hdc_nonnull=1 GetDCOrgEx ret=0 err=deadbeef pt=5555,5555 | SYSRGN ret=-1 err=deadbeef

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — direct-link patching and its invalidation
+// JIT execution tests -- direct-link patching and its invalidation
 
 #include "jit_exec_test_fixture.hpp"
 
@@ -177,6 +177,12 @@ TEST_F(JitExecTest, DirectPatchedTakenJccBypassesL1AndInvalidatesByGeneration) {
     EXPECT_EQ(cache.hash_hits(), hash_before);
     EXPECT_EQ(cache.total_misses(), misses_before);
 
+    // The records of live links stay: the write below finds this one.
+    const usize records = JitCompiler::link_records_for_test();
+    EXPECT_GE(records, 1u);
+    JitCompiler::drop_dead_link_records();
+    EXPECT_GE(JitCompiler::link_records_for_test(), 1u);
+
     // Rewriting the target invalidates its cache entry and bumps the global
     // link generation.  The stale embedded host pointer must not be entered;
     // the source falls through to the generic publisher at guest RIP 0x2000.
@@ -195,6 +201,11 @@ TEST_F(JitExecTest, DirectPatchedTakenJccBypassesL1AndInvalidatesByGeneration) {
     EXPECT_EQ(m_cpu->rip, 0x2000u);
     EXPECT_EQ(cache.lookup(0x2000), nullptr);
     m_jit->set_block_cache(nullptr);
+
+    // Those of retired code go.
+    (void)JitCodeArena::retire_arena_chunks(JitCodeArena::arena_chunk_count(), /*force=*/true);
+    JitCompiler::drop_dead_link_records();
+    EXPECT_EQ(JitCompiler::link_records_for_test(), 0u);
 }
 
 TEST_F(JitExecTest, EvictedDirectTargetWriteInvalidatesIncomingPatch) {
@@ -349,15 +360,30 @@ BasicBlock decode_block32(GuestMemory& memory, GuestAddr address,
 
 /// The generation word of every direct-link slot in `cb` whose B currently
 /// reaches `entry`, i.e. every slot patched into that target.
+/// LINK_HEAD_PATCH shape: B <entry>; MOVZ W3, #gen; EOR; CBNZ; B <entry>.
+[[maybe_unused]] bool head_patched_slot(const u32* g) {
+    const auto b_target = [](const u32* at) -> uintptr_t {
+        if ((*at & 0xFC000000u) != 0x14000000u) return 0;
+        const i32 imm26 = static_cast<i32>(*at << 6) >> 6;
+        return reinterpret_cast<uintptr_t>(at) +
+               static_cast<intptr_t>(imm26) * 4;
+    };
+    const u32 movz_w3 = arm64::movz_w(3, 0);
+    if ((g[1] & 0xFFE0001Fu) != movz_w3) return false;
+    const uintptr_t head = b_target(g);
+    return head != 0 && head == b_target(g + 4);
+}
+
 std::vector<const u32*> slots_patched_into(const CompiledBlock& cb,
                                            uintptr_t entry) {
     const u32 load_gen = arm64::ldr_w_uoff(
         17, REG_JIT_CTX, offsetof(JitContext, link_generation) >> 2);
     std::vector<const u32*> out;
     for (const WordRange& range : block_word_ranges(cb)) {
-        for (const u32* g = std::find(range.begin, range.end, load_gen);
-             g != range.end; g = std::find(g + 1, range.end, load_gen)) {
-            if (range.end - g < 5) continue;
+        for (const u32* g = range.begin; range.end - g >= 5; ++g) {
+            // VITREO_JIT_LINK_HEAD_PATCH (default on): a current forward
+            // slot's LDR head is patched to the same B as its slot word.
+            if (*g != load_gen && !head_patched_slot(g)) continue;
             const u32 b = g[4];
             if ((b & 0xFC000000u) != 0x14000000u) continue;
             const i32 imm26 = static_cast<i32>(b << 6) >> 6;
@@ -469,7 +495,7 @@ TEST_F(JitExecTest, UnrelatedCodeWriteKeepsDirectLinkPatched) {
 
 // The writer's observer unlinks before GuestMemory publishes the write, so a
 // thread that has not consumed the write yet can still hold the stale
-// translation and patch an edge into it AFTER the unlink. That patch must
+// translation and patch an edge into it after the unlink. That patch must
 // fail its own site closed.
 TEST_F(JitExecTest, PatchIntoTranslationUnlinkedSinceLastSyncFailsClosed) {
     LinkScope link_scope;
@@ -521,5 +547,345 @@ TEST_F(JitExecTest, PatchIntoTranslationUnlinkedSinceLastSyncFailsClosed) {
     m_jit->publish_compiled_block(*cached_target, *target_compiled);
     EXPECT_FALSE(slots_patched_into(source_cb, entry).empty())
         << "a sync did not re-admit the edge";
+    m_jit->set_block_cache(nullptr);
+}
+
+// A source re-adopted by the same thread (same code, same chunk generation)
+// has the same edges: recording them again must not grow the target's site
+// list, and its already patched edge stays patched.
+TEST_F(JitExecTest, ReAdoptedSourceRecordsItsSitesOnce) {
+    LinkScope link_scope;
+    BlockCache cache;
+    m_jit->set_block_cache(&cache);
+    ASSERT_TRUE(m_memory->protect_region(0x1000, 0x5000,
+                                         MemoryProtection::ReadWriteExecute));
+    auto target = decode_block32(*m_memory, 0x2000, kTargetCode,
+                                 sizeof(kTargetCode));
+    BasicBlock* cached_target = cache.insert(target);
+    ASSERT_NE(cached_target, nullptr);
+    CompiledBlock* target_compiled = m_jit->compile(*cached_target);
+    ASSERT_NE(target_compiled, nullptr);
+    m_jit->publish_compiled_block(*cached_target, *target_compiled);
+    const uintptr_t entry =
+        reinterpret_cast<uintptr_t>(target_compiled->link_entry());
+
+    auto source = decode_block32(*m_memory, 0x1000, kSourceCode,
+                                 sizeof(kSourceCode));
+    BasicBlock* cached_source = cache.insert(source);
+    ASSERT_NE(cached_source, nullptr);
+    CompiledBlock* source_compiled = m_jit->compile(*cached_source);
+    ASSERT_NE(source_compiled, nullptr);
+    const CompiledBlock source_cb = *source_compiled;
+    m_jit->publish_compiled_block(*cached_source, *source_compiled);
+    const std::vector<const u32*> patched = slots_patched_into(source_cb, entry);
+    ASSERT_FALSE(patched.empty()) << "a source published after its target was not linked";
+    const usize sites = m_jit->direct_patch_site_count_for_test(0x2000);
+    ASSERT_GT(sites, 0u);
+
+    for (int i = 0; i < 20; ++i) m_jit->link_adopted_block(*cached_source);
+    EXPECT_EQ(m_jit->direct_patch_site_count_for_test(0x2000), sites)
+        << "re-adopting the same source recorded its sites again";
+    const u32 gen = JitCompiler::link_generation_for_test();
+    for (const u32* g : patched) {
+        EXPECT_EQ(*g, arm64::movz_w(3, static_cast<u16>(gen)));
+    }
+    m_jit->set_block_cache(nullptr);
+}
+
+// Many sources published after one shared target (V8 baseline code calling
+// the same builtin): each source's own slot is linked even though the
+// target's site list holds every other caller, and each is recorded once.
+TEST_F(JitExecTest, ManySourcesPublishedAfterTheirTargetEachLinkTheirOwnSlot) {
+    struct MemoScope {
+        MemoScope() {
+            JitCompileMemo::clear_compile_memo();
+            JitCompileMemo::enable_compile_memo();
+            JitCompiler::set_shared_adoption_for_test(1);
+        }
+        ~MemoScope() {
+            JitCompiler::set_shared_adoption_for_test(-1);
+            JitCompileMemo::disable_compile_memo();
+            JitCompileMemo::clear_compile_memo();
+        }
+    } memo_scope;
+    LinkScope link_scope;
+    BlockCache cache;
+    m_jit->set_block_cache(&cache);
+    ASSERT_TRUE(m_memory->protect_region(0x1000, 0x5000,
+                                         MemoryProtection::ReadWriteExecute));
+    auto target = decode_block32(*m_memory, 0x2000, kTargetCode,
+                                 sizeof(kTargetCode));
+    BasicBlock* cached_target = cache.insert(target);
+    ASSERT_NE(cached_target, nullptr);
+    CompiledBlock* target_compiled = m_jit->compile(*cached_target);
+    ASSERT_NE(target_compiled, nullptr);
+    m_jit->publish_compiled_block(*cached_target, *target_compiled);
+    const uintptr_t entry =
+        reinterpret_cast<uintptr_t>(target_compiled->link_entry());
+
+    constexpr int kSources = 200;
+    std::vector<CompiledBlock> sources;
+    for (int i = 0; i < kSources; ++i) {
+        const GuestAddr at = 0x1000 + static_cast<GuestAddr>(i) * 0x10;
+        // CMP EAX,0 ; JNZ 0x2000 ; INC ECX
+        const i32 disp = static_cast<i32>(0x2000) - static_cast<i32>(at + 9);
+        u8 code[10] = {0x83, 0xF8, 0x00, 0x0F, 0x85, 0, 0, 0, 0, 0x41};
+        std::memcpy(code + 5, &disp, sizeof(disp));
+        auto block = decode_block32(*m_memory, at, code, sizeof(code));
+        BasicBlock* cached = cache.insert(block);
+        ASSERT_NE(cached, nullptr);
+        CompiledBlock* compiled = m_jit->compile(*cached);
+        ASSERT_NE(compiled, nullptr);
+        sources.push_back(*compiled);
+        m_jit->publish_compiled_block(*cached, *compiled);
+    }
+    for (int i = 0; i < kSources; ++i) {
+        EXPECT_FALSE(slots_patched_into(sources[i], entry).empty())
+            << "source " << i << " was not linked to the shared target";
+    }
+    EXPECT_EQ(m_jit->direct_patch_site_count_for_test(0x2000),
+              static_cast<usize>(kSources));
+
+    // A generation bump fails every slot closed. Re-adopting one caller links
+    // that caller's own slot again, the first recorded as well as the last,
+    // and none of the others.
+    JitCompiler::bump_link_generation_for_test();
+    const u16 gen = static_cast<u16>(JitCompiler::link_generation_for_test());
+    const auto linked = [&](int i) {
+        for (const u32* g : slots_patched_into(sources[i], entry)) {
+            if (*g == arm64::movz_w(3, gen)) return true;
+        }
+        return false;
+    };
+    ASSERT_FALSE(linked(0));
+    for (const int i : {0, kSources - 1}) {
+        const GuestAddr at = 0x1000 + static_cast<GuestAddr>(i) * 0x10;
+        // As after an eviction: the memo restores the block and its edges.
+        ASSERT_TRUE(cache.invalidate(at));
+        BasicBlock adopted;
+        ASSERT_TRUE(m_jit->try_adopt_shared_block(at, false, adopted));
+        ASSERT_EQ(adopted.compiled_code, sources[i].code);
+        BasicBlock* again = cache.insert(std::move(adopted));
+        ASSERT_NE(again, nullptr);
+        m_jit->link_adopted_block(*again);
+        EXPECT_TRUE(linked(i)) << "re-adopted source " << i << " stayed unlinked";
+    }
+    EXPECT_FALSE(linked(1));
+    EXPECT_EQ(m_jit->direct_patch_site_count_for_test(0x2000),
+              static_cast<usize>(kSources));
+    m_jit->set_block_cache(nullptr);
+}
+
+// A target translated again and again (a tier-up, a program that rewrites its
+// code) sends every caller's slot to the new code, and each such patch files a
+// record: the ones it replaces must go as fast as they come, or a popular
+// function's page would hold a record for every caller and every translation.
+TEST_F(JitExecTest, RecordsOfReplacedLinksDoNotPileUp) {
+    LinkScope link_scope;
+    BlockCache cache;
+    m_jit->set_block_cache(&cache);
+    ASSERT_TRUE(m_memory->protect_region(0x1000, 0x5000,
+                                         MemoryProtection::ReadWriteExecute));
+    constexpr int kSources = 200;
+    std::vector<CompiledBlock> sources;
+    for (int i = 0; i < kSources; ++i) {
+        const GuestAddr at = 0x1000 + static_cast<GuestAddr>(i) * 0x10;
+        // CMP EAX,0 ; JNZ 0x2000 ; INC ECX
+        const i32 disp = static_cast<i32>(0x2000) - static_cast<i32>(at + 9);
+        u8 code[10] = {0x83, 0xF8, 0x00, 0x0F, 0x85, 0, 0, 0, 0, 0x41};
+        std::memcpy(code + 5, &disp, sizeof(disp));
+        BasicBlock* cached = cache.insert(decode_block32(*m_memory, at, code, sizeof(code)));
+        ASSERT_NE(cached, nullptr);
+        CompiledBlock* compiled = m_jit->compile(*cached);
+        ASSERT_NE(compiled, nullptr);
+        sources.push_back(*compiled);
+        m_jit->publish_compiled_block(*cached, *compiled);
+    }
+    JitCompiler::drop_dead_link_records();
+    const usize before = JitCompiler::link_records_for_test();
+
+    // One more and the block counts as rewritten too often to translate.
+    constexpr int kTranslations = JitCompileMemo::kChurnRecompileLimit - 1;
+    const BasicBlock decoded =
+        decode_block32(*m_memory, 0x2000, kTargetCode, sizeof(kTargetCode));
+    for (int round = 0; round < kTranslations; ++round) {
+        // Its callers' slots fail closed before a target is replaced; their
+        // records stay filed.
+        JitCompiler::bump_link_generation_for_test();
+        // Publishing gives the decode away: each translation starts from its own.
+        BasicBlock* target = cache.insert(BasicBlock(decoded));
+        ASSERT_NE(target, nullptr);
+        CompiledBlock* compiled = m_jit->compile(*target);
+        ASSERT_NE(compiled, nullptr);
+        const uintptr_t entry = reinterpret_cast<uintptr_t>(compiled->link_entry());
+        m_jit->publish_compiled_block(*target, *compiled);
+        for (int i = 0; i < kSources; ++i) {
+            ASSERT_FALSE(slots_patched_into(sources[i], entry).empty())
+                << "source " << i << " after translation " << round;
+        }
+    }
+    const usize filed = JitCompiler::link_records_for_test() - before;
+    EXPECT_GE(filed, static_cast<usize>(kSources));
+    EXPECT_LT(filed, static_cast<usize>(3 * kSources))
+        << "of " << kSources * kTranslations << " filed";
+    m_jit->set_block_cache(nullptr);
+}
+
+// A thread that patched an edge and then slept through more executable writes
+// than the history ring holds: every lost write was purged by its writer, so
+// the process-wide link generation stays put, but the edge this thread
+// patched since its last sync may lead into a translation a lost write made
+// stale after its writer's unlink. The sync replays the unlink for every
+// target this thread linked to since then: that edge fails closed.
+TEST_F(JitExecTest, LostPurgedHistoryUnlinksOnlyTargetsPatchedSinceSync) {
+    LinkScope link_scope;
+    BlockCache cache;
+    m_jit->set_block_cache(&cache);
+    ASSERT_TRUE(m_memory->protect_region(0x1000, 0x5000,
+                                         MemoryProtection::ReadWriteExecute));
+
+    auto source = decode_block32(*m_memory, 0x1000, kSourceCode,
+                                 sizeof(kSourceCode));
+    BasicBlock* cached_source = cache.insert(source);
+    ASSERT_NE(cached_source, nullptr);
+    CompiledBlock* source_compiled = m_jit->compile(*cached_source);
+    ASSERT_NE(source_compiled, nullptr);
+    CompiledBlock source_cb = *source_compiled;
+    m_jit->publish_compiled_block(*cached_source, *source_compiled);
+
+    auto target = decode_block32(*m_memory, 0x2000, kTargetCode,
+                                 sizeof(kTargetCode));
+    BasicBlock* cached_target = cache.insert(target);
+    ASSERT_NE(cached_target, nullptr);
+    CompiledBlock* target_compiled = m_jit->compile(*cached_target);
+    ASSERT_NE(target_compiled, nullptr);
+    const uintptr_t entry =
+        reinterpret_cast<uintptr_t>(target_compiled->link_entry());
+    m_jit->publish_compiled_block(*cached_target, *target_compiled);
+    const std::vector<const u32*> patched = slots_patched_into(source_cb, entry);
+    ASSERT_FALSE(patched.empty()) << "target publication patched no slot";
+    const u32 generation_before = JitCompiler::link_generation_for_test();
+    for (const u32* g : patched) {
+        ASSERT_EQ(*g, arm64::movz_w(3, static_cast<u16>(generation_before)));
+    }
+
+    std::thread writer([&] {
+        m_memory->set_thread_executable_write_observer(
+            [](GuestAddr, usize, u64) { return true; });
+        // Too wide to follow page by page: sleeping past it loses history.
+        m_memory->notify_executable_write(0x40000000ull, usize{64} << 20);
+        for (int i = 0; i < 5000; ++i) {
+            m_memory->notify_executable_write(
+                0x40000000ull + static_cast<GuestAddr>(i) * 0x1000, 16);
+        }
+        m_memory->clear_thread_executable_write_observer();
+    });
+    writer.join();
+
+    EXPECT_TRUE(m_jit->synchronize_executable_writes());
+    EXPECT_EQ(cache.size(), 0u);
+    EXPECT_EQ(JitCompiler::link_generation_for_test(), generation_before)
+        << "writer-purged lost history failed every link in the process closed";
+    for (const u32* g : patched) {
+        EXPECT_EQ(*g, arm64::movz_w(3, 0))
+            << "an edge this thread patched since its last sync survived lost history";
+    }
+    m_jit->set_block_cache(nullptr);
+}
+
+// The same loss after a sync that found nothing new: no write was on its way
+// when the edge was filed, so no lost write can have missed it, and the edge
+// stays. Unlinking it as well meant that one thread losing the history cut
+// every edge it had linked since the last write, however long ago.
+TEST_F(JitExecTest, LostPurgedHistoryKeepsTargetsPatchedBeforeAnIdleSync) {
+    LinkScope link_scope;
+    BlockCache cache;
+    m_jit->set_block_cache(&cache);
+    ASSERT_TRUE(m_memory->protect_region(0x1000, 0x5000,
+                                         MemoryProtection::ReadWriteExecute));
+    const auto publish = [&](GuestAddr at, const u8* code, usize size) {
+        BasicBlock* cached = cache.insert(decode_block32(*m_memory, at, code, size));
+        CompiledBlock* compiled = m_jit->compile(*cached);
+        m_jit->publish_compiled_block(*cached, *compiled);
+        return *compiled;
+    };
+    const CompiledBlock source = publish(0x1000, kSourceCode, sizeof(kSourceCode));
+    const CompiledBlock target = publish(0x2000, kTargetCode, sizeof(kTargetCode));
+    const auto patched = slots_patched_into(
+        source, reinterpret_cast<uintptr_t>(target.link_entry()));
+    ASSERT_FALSE(patched.empty());
+    EXPECT_FALSE(m_jit->synchronize_executable_writes());
+
+    std::thread([&] {
+        m_memory->set_thread_executable_write_observer(
+            [](GuestAddr, usize, u64) { return true; });
+        // Too wide to follow page by page: sleeping past it loses history.
+        m_memory->notify_executable_write(0x40000000ull, usize{64} << 20);
+        for (int i = 0; i < 5000; ++i) {
+            m_memory->notify_executable_write(
+                0x40000000ull + static_cast<GuestAddr>(i) * 0x1000, 16);
+        }
+        m_memory->clear_thread_executable_write_observer();
+    }).join();
+
+    EXPECT_TRUE(m_jit->synchronize_executable_writes());
+    EXPECT_EQ(cache.size(), 0u);
+    const u16 gen = static_cast<u16>(JitCompiler::link_generation_for_test());
+    for (const u32* g : patched) EXPECT_EQ(*g, arm64::movz_w(3, gen));
+    m_jit->set_block_cache(nullptr);
+}
+
+// A writer has unlinked the edges into its target but not published the write
+// yet. This thread syncs for another write, links an edge into the stale
+// translation it still holds, and syncs again: nothing new, yet the edge must
+// not be forgotten, because the write is still on its way.
+TEST_F(JitExecTest, EdgePatchedWhileAWriteIsOnItsWayIsUnlinkedWhenItArrives) {
+    LinkScope link_scope;
+    BlockCache cache;
+    m_jit->set_block_cache(&cache);
+    ASSERT_TRUE(m_memory->protect_region(0x1000, 0x5000,
+                                         MemoryProtection::ReadWriteExecute));
+    BasicBlock* source = cache.insert(
+        decode_block32(*m_memory, 0x1000, kSourceCode, sizeof(kSourceCode)));
+    CompiledBlock* compiled = m_jit->compile(*source);
+    ASSERT_NE(compiled, nullptr);
+    const CompiledBlock source_cb = *compiled;
+    m_jit->publish_compiled_block(*source, *compiled);
+    BasicBlock* target = cache.insert(
+        decode_block32(*m_memory, 0x2000, kTargetCode, sizeof(kTargetCode)));
+    CompiledBlock* target_cb = m_jit->compile(*target);
+    ASSERT_NE(target_cb, nullptr);
+    const uintptr_t entry = reinterpret_cast<uintptr_t>(target_cb->link_entry());
+
+    std::atomic<int> stage{0};
+    std::thread writer([&] {
+        m_memory->set_thread_executable_write_observer(
+            [&](GuestAddr, usize, u64) {
+                JitCompiler::unlink_direct_links_for_test(0x2003, 1);
+                stage.store(1);
+                while (stage.load() != 2) std::this_thread::yield();
+                return true;
+            });
+        m_memory->notify_executable_write(0x2003, 1);
+        m_memory->clear_thread_executable_write_observer();
+    });
+    while (stage.load() != 1) std::this_thread::yield();
+    std::thread([&] {
+        m_memory->set_thread_executable_write_observer(
+            [](GuestAddr, usize, u64) { return true; });
+        m_memory->notify_executable_write(0x40000000ull, 16);
+        m_memory->clear_thread_executable_write_observer();
+    }).join();
+    EXPECT_TRUE(m_jit->synchronize_executable_writes());
+    m_jit->publish_compiled_block(*target, *target_cb);
+    const auto patched = slots_patched_into(source_cb, entry);
+    EXPECT_FALSE(patched.empty());
+    EXPECT_FALSE(m_jit->synchronize_executable_writes());
+    stage.store(2);
+    writer.join();
+    EXPECT_TRUE(m_jit->synchronize_executable_writes());
+    for (const u32* g : patched) {
+        EXPECT_EQ(*g, arm64::movz_w(3, 0)) << "an edge into rewritten code survived";
+    }
     m_jit->set_block_cache(nullptr);
 }

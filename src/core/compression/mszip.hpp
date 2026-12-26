@@ -6,13 +6,13 @@
 ///
 /// MSZIP is the compression [MS-CAB] §2.5 defines for `tcompTYPE_MSZIP`: each
 /// CFDATA block carries the two-byte signature `CK` followed by one complete
-/// raw DEFLATE stream (RFC 1951 — no zlib wrapper, no Adler checksum), and
+/// raw DEFLATE stream (RFC 1951 -- no zlib wrapper, no Adler checksum), and
 /// decodes to at most 32768 bytes.
 ///
 /// The landmine this API exists to make unavoidable: **the DEFLATE stream in
 /// block N may reference the output of block N-1**. Each block is a *separate*
-/// DEFLATE stream — its own final block, its own Huffman trees, its own bit
-/// alignment — but the 32 KB LZ77 history window carries across the boundary,
+/// DEFLATE stream -- its own final block, its own Huffman trees, its own bit
+/// alignment -- but the 32 KB LZ77 history window carries across the boundary,
 /// exactly as if the previous block's output had been loaded as a preset
 /// dictionary. Inflating each block independently does not fail: it produces
 /// correct bytes until the first cross-block match and then quietly emits
@@ -50,7 +50,7 @@ public:
                                                     std::vector<u8>& out);
 
 private:
-    /// The previous block's output, capped at kBlockSize — the preset
+    /// The previous block's output, capped at kBlockSize -- the preset
     /// dictionary for the next block.
     std::vector<u8> history_;
 };

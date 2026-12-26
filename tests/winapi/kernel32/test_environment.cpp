@@ -1,6 +1,8 @@
 /// @file test_environment.cpp
 /// @brief Tests for EnvironmentManager (WIN32-035)
 
+#include "platform/host_computer_name.hpp"
+#include "platform/host_user_name.hpp"
 #include <gtest/gtest.h>
 #include <winapi/kernel32/system/sysinfo.hpp>
 #include <string>
@@ -9,7 +11,7 @@
 #include <core/cpu/state/cpu_state.hpp>
 #include <capsule/vfs/vfs.hpp>
 #include <winapi/kernel32/environment/environment.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/kernel32/kernel32_ext.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <core/memory/guest_memory.hpp>
@@ -36,6 +38,22 @@ TEST_F(EnvironmentManagerTest, PopulateDefaultsAddsPATH) {
     auto result = em_.get_variable("PATH");
     ASSERT_TRUE(result.is_ok());
     EXPECT_FALSE(result.value().empty());
+}
+
+// case_domains_probe{32,64}.expected "env" column: u00e4_u00c4 and
+// u03c3_u03a3 match, u00b5_u039c, u03c2_u03a3 and u00df_SS do not.
+TEST_F(EnvironmentManagerTest, NamesMatchThroughTheNlsUpcaseTable) {
+    em_.set_variable("\xC3\xA4x", "1");          // U+00E4 x
+    em_.set_variable("\xCF\x83x", "2");          // U+03C3 x
+    em_.set_variable("\xC2\xB5x", "3");          // U+00B5 x
+    em_.set_variable("\xCF\x82x", "4");          // U+03C2 x
+    em_.set_variable("\xC3\x9Fx", "5");          // U+00DF x
+    ASSERT_TRUE(em_.get_variable("\xC3\x84X").is_ok());   // U+00C4 X
+    EXPECT_EQ(em_.get_variable("\xC3\x84X").value(), "1");
+    ASSERT_TRUE(em_.get_variable("\xCE\xA3X").is_ok());   // U+03A3 X
+    EXPECT_EQ(em_.get_variable("\xCE\xA3X").value(), "2");
+    EXPECT_TRUE(em_.get_variable("\xCE\x9CX").is_err());  // U+039C X
+    EXPECT_TRUE(em_.get_variable("SSX").is_err());
 }
 
 TEST_F(EnvironmentManagerTest, PopulateDefaultsAddsTEMP) {
@@ -116,10 +134,25 @@ TEST_F(EnvironmentManagerTest, Wow64ViewOverridesInheritedArchitectureAndProgram
     EXPECT_EQ(em_.get_variable("ProgramFiles").value(), "C:\\Program Files");
 }
 
+// COMPUTERNAME is the NetBIOS name (computer_name_probe "env COMPUTERNAME:
+// netbios"); a local account's USERDOMAIN and LOGONSERVER name the same
+// computer. The NetBIOS name is the host's (platform/host_computer_name).
 TEST_F(EnvironmentManagerTest, PopulateDefaultsAddsCOMPUTERNAME) {
+    const std::string netbios = platform::host_computer_name().netbios;
     auto result = em_.get_variable("COMPUTERNAME");
     ASSERT_TRUE(result.is_ok());
-    EXPECT_EQ(result.value(), "VITREO");
+    EXPECT_EQ(result.value(), netbios);
+    EXPECT_EQ(em_.get_variable("USERDOMAIN").value(), netbios);
+    EXPECT_EQ(em_.get_variable("USERDOMAIN_ROAMINGPROFILE").value(), netbios);
+    EXPECT_EQ(em_.get_variable("LOGONSERVER").value(), "\\\\" + netbios);
+}
+
+// USERNAME is the logon account's name, the one GetUserName reports: the Mac
+// user's account name (platform/host_user_name).
+TEST_F(EnvironmentManagerTest, PopulateDefaultsAddsUSERNAME) {
+    auto result = em_.get_variable("USERNAME");
+    ASSERT_TRUE(result.is_ok());
+    EXPECT_EQ(result.value(), platform::host_user_name());
 }
 
 TEST_F(EnvironmentManagerTest, PopulateDefaultsAddsAtLeast5Variables) {

@@ -5,10 +5,9 @@
 /// advertises or removes) and the registration actions that write it.
 ///
 /// Layout (measured on Windows 11 by tools/oracle_probe/msi_registration_run.ps1
-/// with the package msi_registration_build.ps1 authors; recorded in
-/// msi_registration_*.expected and .docs/contracts/msi/registration.md).
-/// <P> is the packed product code, <C> a packed component code, <U> the packed
-/// upgrade code, <SID> "S-1-5-18" for a per-machine instance or the user's SID.
+/// with the package msi_registration_build.ps1 authors). <P> is the packed
+/// product code, <C> a packed component code, <U> the packed upgrade code, <SID>
+/// "S-1-5-18" for a per-machine instance or the user's SID.
 ///
 ///   advertised root (per context):
 ///     machine         HKLM\SOFTWARE\Classes\Installer
@@ -43,9 +42,9 @@
 #include <vector>
 
 namespace vitreo::capsule { class Registry; }
-namespace vitreo::winapi { class MsiManager; }
+namespace vitreo::winapi::inline msi { class MsiManager; }
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 class Session;
 
@@ -201,6 +200,7 @@ public:
         std::string media_package_path;  ///< "" when not set
         std::string disk_prompt;         ///< "" when not set
         std::string product_icon;        ///< "" when the product has no ARPPRODUCTICON
+        bool product_icon_expand{false};  ///< REG_EXPAND_SZ (per-user: "%APPDATA%\...")
     };
     /// PublishProduct: Products\<P> (+ SourceList) and the upgrade-code mappings.
     void publish_product(const ProductInstance& instance, const Publication& publication);

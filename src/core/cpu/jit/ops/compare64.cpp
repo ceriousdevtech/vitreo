@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — 64-bit block lowering: compares. CMP/TEST r/m64 and
+// Vitreo JIT -- 64-bit block lowering: compares. CMP/TEST r/m64 and
 // CMP/TEST r/m32 (flags only, nothing stored).
 //
 // One family of compile_64bit's opcode space, split out of ops/ops64.cpp
@@ -12,7 +12,7 @@
 namespace vitreo::cpu::jit {
 
 // ============================================================================
-// CMP / TEST template — 64-bit (compute but don't store)
+// CMP / TEST template -- 64-bit (compute but don't store)
 // ============================================================================
 // `alu_emit` computes X0 = lhs_reg OP rhs_reg. A compare writes no guest
 // register, so a pinned register operand is read in place instead of being
@@ -37,7 +37,7 @@ namespace vitreo::cpu::jit {
             emit_compute_ea64(REG_SCRATCH2, op0.mem, next_rip);               \
             emit_guest_load64(REG_SCRATCH0, REG_SCRATCH2);                    \
             if (src_is_imm) {                                                 \
-                emit_mov_imm64(REG_SCRATCH1, sx_imm64(op1));                  \
+                /* immediate placed below (VITREO_JIT_T0_IMM_FOLD) */           \
             } else {                                                          \
                 const u8 rhs_pin = pinned_gpr64(op1.reg);                     \
                 if (rhs_pin != 0xFF) rhs_reg = rhs_pin;                       \
@@ -48,15 +48,20 @@ namespace vitreo::cpu::jit {
             if (lhs_pin != 0xFF) lhs_reg = lhs_pin;                           \
             else emit_load_gpr64(REG_SCRATCH0, op0.reg);                      \
             if (src_is_imm) {                                                 \
-                emit_mov_imm64(REG_SCRATCH1, sx_imm64(op1));                  \
+                /* immediate placed below (VITREO_JIT_T0_IMM_FOLD) */           \
             } else {                                                          \
                 const u8 rhs_pin = pinned_gpr64(op1.reg);                     \
                 if (rhs_pin != 0xFF) rhs_reg = rhs_pin;                       \
                 else emit_load_gpr64(REG_SCRATCH1, op1.reg);                  \
             }                                                                 \
         }                                                                     \
-        alu_emit;                                                             \
-        emit_set_lazy_flags64(flag_op, rhs_reg, REG_SCRATCH0);                \
+        if (!(src_is_imm &&                                                   \
+              t0_try_imm_form(flag_op, REG_SCRATCH0, lhs_reg,                 \
+                              static_cast<u64>(sx_imm64(op1)), true))) {      \
+            if (src_is_imm) emit_mov_imm64(REG_SCRATCH1, sx_imm64(op1));      \
+            alu_emit;                                                         \
+            emit_set_lazy_flags64(flag_op, rhs_reg, REG_SCRATCH0);            \
+        }                                                                     \
     } while (0)
 
 // nullopt means "not one of mine", so compile_64bit tries the next family.
@@ -70,7 +75,7 @@ std::optional<bool> JitCompiler::compile_compare64(
 
     switch (instr.opcode) {
 
-    // CMP/TEST never store, so a memory operand is only ever read — and that
+    // CMP/TEST never store, so a memory operand is only ever read -- and that
     // read happens before the ALU op, leaving NZCV valid for a following Jcc.
     case Opcode::CMP_RM64_R64:
     case Opcode::CMP_R64_RM64:
@@ -94,7 +99,7 @@ std::optional<bool> JitCompiler::compile_compare64(
         break;
     }
 
-    // CMP 32-bit — same as SUB but no store.
+    // CMP 32-bit -- same as SUB but no store.
     case Opcode::CMP_RM32_R32:
     case Opcode::CMP_R32_RM32:
     case Opcode::CMP_RM32_IMM32:
@@ -132,6 +137,12 @@ std::optional<bool> JitCompiler::compile_compare64(
             const u8 pin = pinned_gpr32(op0.reg);
             if (pin != 0xFF) lhs_reg = pin;
             else emit_load_gpr32(REG_SCRATCH0, op0.reg);
+        }
+        if (is_imm(op1) &&
+            t0_try_imm_form(CpuState::FlagOp::Sub32, REG_SCRATCH0, lhs_reg,
+                            static_cast<u32>(op1.imm), false)) {
+            m_flags.nzcv = NzcvState::Sub;
+            break;
         }
         if (is_imm(op1)) {
             emit_mov_imm32(REG_SCRATCH1, static_cast<u32>(op1.imm));
@@ -204,6 +215,12 @@ std::optional<bool> JitCompiler::compile_compare64(
             const u8 pin = pinned_gpr32(op0.reg);
             if (pin != 0xFF) lhs_reg = pin;
             else emit_load_gpr32(REG_SCRATCH0, op0.reg);
+        }
+        if (is_imm(op1) &&
+            t0_try_imm_form(CpuState::FlagOp::And32, REG_SCRATCH0, lhs_reg,
+                            static_cast<u32>(op1.imm), false)) {
+            m_flags.nzcv = NzcvState::And;
+            break;
         }
         if (is_imm(op1)) {
             emit_mov_imm32(REG_SCRATCH1, static_cast<u32>(op1.imm));

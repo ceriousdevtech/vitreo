@@ -13,7 +13,7 @@
 #include <cstring>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 using namespace d3d9_resources_detail;
 
@@ -152,6 +152,69 @@ void write_volume_desc(std::array<u32, 7>& desc,
 }
 
 } // namespace
+
+void D3D9Manager::update_volume_texture(Marshaler& m, u32 device, u32 src_obj,
+                                        u32 dst_obj) {
+    // Learn, IDirect3DDevice9::UpdateTexture: the source is in
+    // D3DPOOL_SYSTEMMEM and the destination in D3DPOOL_DEFAULT, both of the
+    // same type, format and size; every level the two share is copied.
+    ComObject* src_entry = find(src_obj, D3D9InterfaceId::VolumeTexture);
+    ComObject* dst_entry = find(dst_obj, D3D9InterfaceId::VolumeTexture);
+    if (src_entry == nullptr || dst_entry == nullptr || !src_entry->texture ||
+        !dst_entry->texture) {
+        m.set_return(D3DERR_INVALIDCALL);   // a volume paired with another type
+        return;
+    }
+    TextureState& src = *src_entry->texture;
+    TextureState& dst = *dst_entry->texture;
+    if (src.pool != D3DPOOL_SYSTEMMEM || dst.pool != D3DPOOL_DEFAULT ||
+        src.format != dst.format || src.width != dst.width ||
+        src.height != dst.height || src.depth != dst.depth) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    const auto level_volume = [&](TextureState& texture, u32 texture_obj,
+                                  u32 level) -> VolumeState* {
+        if (level >= texture.levels || level >= texture.level_surfaces.size()) {
+            return nullptr;
+        }
+        if (texture.level_surfaces[level] == 0) {
+            const u32 volume = create_volume_object(
+                device, std::max(1u, texture.width >> level),
+                std::max(1u, texture.height >> level),
+                std::max(1u, texture.depth >> level), texture.format, texture.usage,
+                texture.pool, texture_obj, level);
+            if (volume == 0) return nullptr;
+            texture.level_surfaces[level] = volume;
+        }
+        ComObject* entry = find(texture.level_surfaces[level], D3D9InterfaceId::Volume);
+        return entry != nullptr && entry->volume ? entry->volume.get() : nullptr;
+    };
+    const u32 levels = std::min(src.levels, dst.levels);
+    for (u32 level = 0; level < levels; ++level) {
+        VolumeState* from = level_volume(src, src_obj, level);
+        VolumeState* to = level_volume(dst, dst_obj, level);
+        if (from == nullptr || to == nullptr || from->pixels == 0 || to->pixels == 0 ||
+            from->pixel_bytes != to->pixel_bytes) {
+            m.set_return(D3DERR_INVALIDCALL);
+            return;
+        }
+        std::vector<u8> voxels(from->pixel_bytes);
+        if (m.memory().read_bytes(from->pixels, voxels.data(), voxels.size()).is_err() ||
+            m.memory().write_bytes(to->pixels, voxels.data(), voxels.size()).is_err()) {
+            m.set_return(D3DERR_INVALIDCALL);
+            return;
+        }
+        // The destination is not locked: upload as an unlock with no flags.
+        VolumeState upload = *to;
+        upload.lock_flags = 0;
+        if (!upload_volume_unlock(m, dst, upload)) {
+            m.set_return(D3DERR_INVALIDCALL);
+            return;
+        }
+    }
+    m.set_return(D3D_OK);
+}
 
 void D3D9Manager::dispatch_volume_texture(Marshaler& m, usize slot, u32 self) {
     if (dispatch_unknown(m, slot, self, D3D9InterfaceId::VolumeTexture)) {
@@ -466,4 +529,4 @@ void D3D9Manager::dispatch_volume(Marshaler& m, usize slot, u32 self) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

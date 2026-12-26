@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — Native ARM64 codegen for the hot MMX opcodes.
+// Vitreo JIT -- Native ARM64 codegen for the hot MMX opcodes.
 //
 // These opcodes dominate x86-64 decompression (an LZMA-style range decoder:
 // MOVD load, PMULUDQ multiply, PSRLQ shift, extract). Measured against a
@@ -10,7 +10,7 @@
 // MMX semantics do not depend on operand-size (no REX effect): MMn is always
 // the low 64 bits of the x87 register st[n]. The one subtlety is that writing
 // an MM register also sets st[n]'s exponent/sign halfword to 0xFFFF (the "MMX
-// in use" tag) — see FpuState::set_mm. emit_store_mm replicates both writes so
+// in use" tag) -- see FpuState::set_mm. emit_store_mm replicates both writes so
 // x87/MMX tag state matches the interpreter exactly.
 //
 // Memory operands use 64-bit-safe addressing (emit_compute_ea64 + the u64
@@ -139,15 +139,15 @@ void JitCompiler::emit_store_mm(u8 src_arm_reg, u8 mm_reg) {
         emit_guest_store64(17, REG_SCRATCH4);                                 \
     } while (0)
 
-bool JitCompiler::compile_mmx(const DecodedInstruction& instr,
-                              u64 instr_rip, u64 next_rip,
-                              bool is_last) {
+// MOVQ/MOVD transfers between MM, r32 and memory.
+bool JitCompiler::compile_mmx_moves(const DecodedInstruction& instr,
+                                    [[maybe_unused]] u64 instr_rip,
+                                    [[maybe_unused]] u64 next_rip) {
     const auto& op0 = instr.operands[0];
     const auto& op1 = instr.operands[1];
 
     switch (instr.opcode) {
-
-    // ---- MOVQ mm, mm/m64 — 64-bit move into MM ----
+    // ---- MOVQ mm, mm/m64 -- 64-bit move into MM ----
     case Opcode::MOVQ_MM_MMM64: {
         if (!is_mmreg(op0)) return false;
         if (is_mmreg(op1)) {
@@ -161,7 +161,7 @@ bool JitCompiler::compile_mmx(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- MOVQ mm/m64, mm — 64-bit move out of MM ----
+    // ---- MOVQ mm/m64, mm -- 64-bit move out of MM ----
     case Opcode::MOVQ_MMM64_MM: {
         if (!is_mmreg(op1)) return false;
         emit_load_mm(REG_SCRATCH0, op1.reg);
@@ -175,7 +175,7 @@ bool JitCompiler::compile_mmx(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- MOVD mm, r/m32 — load dword, zero-extend into MM ----
+    // ---- MOVD mm, r/m32 -- load dword, zero-extend into MM ----
     case Opcode::MOVD_MM_RM32: {
         if (!is_mmreg(op0)) return false;
         if (is_gpr32(op1)) {
@@ -189,7 +189,7 @@ bool JitCompiler::compile_mmx(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- MOVD r/m32, mm — store low dword of MM ----
+    // ---- MOVD r/m32, mm -- store low dword of MM ----
     case Opcode::MOVD_RM32_MM: {
         if (!is_mmreg(op1)) return false;
         emit_load_mm(REG_SCRATCH0, op1.reg);         // X0 = mm; low 32 = W0
@@ -203,7 +203,21 @@ bool JitCompiler::compile_mmx(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- PMULUDQ mm, mm/m64 — (u32)dst * (u32)src -> 64-bit MM ----
+    default:
+        return false;
+    }
+    return true;
+}
+
+// PMULUDQ and the 64-bit immediate shifts PSRLQ/PSLLQ.
+bool JitCompiler::compile_mmx_pmuludq_shiftq_imm(const DecodedInstruction& instr,
+                                                 [[maybe_unused]] u64 instr_rip,
+                                                 [[maybe_unused]] u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+    const auto& op1 = instr.operands[1];
+
+    switch (instr.opcode) {
+    // ---- PMULUDQ mm, mm/m64 -- (u32)dst * (u32)src -> 64-bit MM ----
     case Opcode::PMULUDQ_MM_MMM64: {
         if (!is_mmreg(op0)) return false;
         if (is_mmreg(op1)) {
@@ -223,7 +237,7 @@ bool JitCompiler::compile_mmx(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- PSRLQ mm, imm8 / PSLLQ mm, imm8 — 64-bit logical shift by imm ----
+    // ---- PSRLQ mm, imm8 / PSLLQ mm, imm8 -- 64-bit logical shift by imm ----
     case Opcode::PSRLQ_MM_IMM8:
     case Opcode::PSLLQ_MM_IMM8: {
         if (!is_mmreg(op0)) return false;
@@ -242,6 +256,12 @@ bool JitCompiler::compile_mmx(const DecodedInstruction& instr,
         emit_store_mm(REG_SCRATCH0, op0.reg);
         break;
     }
+
+    default:
+        return false;
+    }
+    return true;
+}
 
     // ---- Packed MMX integer ops (Intel SDM Vol. 2). MM is the low 64 bits
     // of st[n]; emit_store_mm writes mantissa and exponent_sign = 0xFFFF. ----
@@ -270,6 +290,14 @@ bool JitCompiler::compile_mmx(const DecodedInstruction& instr,
         emit_store_mm(REG_SCRATCH0, op0.reg);                                 \
     } while (0)
 
+// Packed add/sub/mul, logic, compares, unpacks and PACKUSWB.
+bool JitCompiler::compile_mmx_arith_logic_pack(const DecodedInstruction& instr,
+                                               [[maybe_unused]] u64 instr_rip,
+                                               [[maybe_unused]] u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+    const auto& op1 = instr.operands[1];
+
+    switch (instr.opcode) {
     case Opcode::PADDB_MM_MMM64:
         MMX_NEON_BINOP(arm64::add_v(0, 0, 1, arm64::VS_B));
         break;
@@ -391,6 +419,20 @@ bool JitCompiler::compile_mmx(const DecodedInstruction& instr,
         break;
     }
 
+    default:
+        return false;
+    }
+    return true;
+}
+
+// Word/dword shifts by an immediate count.
+bool JitCompiler::compile_mmx_shift_imm_wd(const DecodedInstruction& instr,
+                                           [[maybe_unused]] u64 instr_rip,
+                                           [[maybe_unused]] u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+    const auto& op1 = instr.operands[1];
+
+    switch (instr.opcode) {
     case Opcode::PSRLW_MM_IMM8:
     case Opcode::PSRAW_MM_IMM8:
     case Opcode::PSLLW_MM_IMM8: {
@@ -464,6 +506,20 @@ bool JitCompiler::compile_mmx(const DecodedInstruction& instr,
         break;
     }
 
+    default:
+        return false;
+    }
+    return true;
+}
+
+// Shifts whose count is an MM register or m64.
+bool JitCompiler::compile_mmx_shift_by_mm(const DecodedInstruction& instr,
+                                          [[maybe_unused]] u64 instr_rip,
+                                          [[maybe_unused]] u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+    const auto& op1 = instr.operands[1];
+
+    switch (instr.opcode) {
     case Opcode::PSLLQ_MM_MMM64:
     case Opcode::PSRLQ_MM_MMM64: {
         // Count is the full 64-bit source; count > 63 yields 0 (not ARM mask).
@@ -516,6 +572,20 @@ bool JitCompiler::compile_mmx(const DecodedInstruction& instr,
         break;
     }
 
+    default:
+        return false;
+    }
+    return true;
+}
+
+// Min/max, saturating add/sub, average, PSUBQ, high multiplies, PSADBW, PACKSS*, PMADDWD.
+bool JitCompiler::compile_mmx_minmax_sat_mul(const DecodedInstruction& instr,
+                                             [[maybe_unused]] u64 instr_rip,
+                                             [[maybe_unused]] u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+    const auto& op1 = instr.operands[1];
+
+    switch (instr.opcode) {
     case Opcode::PMAXSW_MM_MMM64:
         MMX_NEON_BINOP(arm64::smax_v(0, 0, 1, arm64::VS_H));
         break;
@@ -604,7 +674,7 @@ bool JitCompiler::compile_mmx(const DecodedInstruction& instr,
 
     case Opcode::PACKSSDW_MM_MMM64: {
         // Signed dwords → signed saturated words; dest in low two, src in high.
-        // SQXTN Vd.4H, Vn.4S — Intel SDM Vol. 2 PACKSSDW.
+        // SQXTN Vd.4H, Vn.4S -- Intel SDM Vol. 2 PACKSSDW.
         MMX_LOAD_DST_SRC();
         emit(arm64::fmov_d_from_x(0, REG_SCRATCH0));
         emit(arm64::fmov_d_from_x(1, REG_SCRATCH1));
@@ -640,6 +710,20 @@ bool JitCompiler::compile_mmx(const DecodedInstruction& instr,
         break;
     }
 
+    default:
+        return false;
+    }
+    return true;
+}
+
+// PSHUFW, PMOVMSKB, PINSRW, PEXTRW, PSHUFB.
+bool JitCompiler::compile_mmx_shuffle_insert(const DecodedInstruction& instr,
+                                             [[maybe_unused]] u64 instr_rip,
+                                             [[maybe_unused]] u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+    const auto& op1 = instr.operands[1];
+
+    switch (instr.opcode) {
     case Opcode::PSHUFW_MM_MMM64_IMM8: {
         // DEST word i := SRC word imm8[2i+1:2i]. Intel SDM Vol. 2 PSHUFW.
         if (!is_mmreg(op0)) return false;
@@ -727,6 +811,20 @@ bool JitCompiler::compile_mmx(const DecodedInstruction& instr,
         break;
     }
 
+    default:
+        return false;
+    }
+    return true;
+}
+
+// SSSE3 MMX forms: horizontal add/sub, PABS, PSIGN, PMADDUBSW, PMULHRSW, PALIGNR.
+bool JitCompiler::compile_mmx_ssse3(const DecodedInstruction& instr,
+                                    [[maybe_unused]] u64 instr_rip,
+                                    [[maybe_unused]] u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+    const auto& op1 = instr.operands[1];
+
+    switch (instr.opcode) {
     case Opcode::PHADDW_MM_MMM64: {
         // Q=0 ADDP.4H: [d0+d1, d2+d3, s0+s1, s2+s3]. Q=1 would pull zeros.
         MMX_LOAD_DST_SRC();
@@ -888,9 +986,23 @@ bool JitCompiler::compile_mmx(const DecodedInstruction& instr,
         break;
     }
 
+    default:
+        return false;
+    }
+    return true;
+}
+
 #undef MMX_NEON_BINOP
 #undef MMX_LOAD_DST_SRC
 
+// MASKMOVQ byte-masked store to DS:[EDI]/[RDI].
+bool JitCompiler::compile_mmx_maskmovq(const DecodedInstruction& instr,
+                                       [[maybe_unused]] u64 instr_rip,
+                                       [[maybe_unused]] u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+    const auto& op1 = instr.operands[1];
+
+    switch (instr.opcode) {
     // Intel SDM Vol. 2 MASKMOVQ: store mm1 bytes to DS:[EDI]/[RDI] where the
     // MSB of the corresponding mm2 byte is 1. EDI/RDI is not incremented.
     // write_mm / emit_store_mm still runs so the dest enters MMX state even
@@ -936,10 +1048,127 @@ bool JitCompiler::compile_mmx(const DecodedInstruction& instr,
     default:
         return false;
     }
+    return true;
+}
+
+bool JitCompiler::compile_mmx(const DecodedInstruction& instr,
+                              u64 instr_rip, u64 next_rip,
+                              bool is_last) {
+    switch (instr.opcode) {
+    case Opcode::MOVQ_MM_MMM64:
+    case Opcode::MOVQ_MMM64_MM:
+    case Opcode::MOVD_MM_RM32:
+    case Opcode::MOVD_RM32_MM:
+        if (!compile_mmx_moves(instr, instr_rip, next_rip)) return false;
+        break;
+    case Opcode::PMULUDQ_MM_MMM64:
+    case Opcode::PSRLQ_MM_IMM8:
+    case Opcode::PSLLQ_MM_IMM8:
+        if (!compile_mmx_pmuludq_shiftq_imm(instr, instr_rip, next_rip)) return false;
+        break;
+    case Opcode::PADDB_MM_MMM64:
+    case Opcode::PADDW_MM_MMM64:
+    case Opcode::PADDD_MM_MMM64:
+    case Opcode::PADDQ_MM_MMM64:
+    case Opcode::PSUBB_MM_MMM64:
+    case Opcode::PSUBW_MM_MMM64:
+    case Opcode::PSUBD_MM_MMM64:
+    case Opcode::PMULLW_MM_MMM64:
+    case Opcode::PAND_MM_MMM64:
+    case Opcode::PANDN_MM_MMM64:
+    case Opcode::POR_MM_MMM64:
+    case Opcode::PXOR_MM_MMM64:
+    case Opcode::PCMPEQB_MM_MMM64:
+    case Opcode::PCMPEQW_MM_MMM64:
+    case Opcode::PCMPEQD_MM_MMM64:
+    case Opcode::PCMPGTB_MM_MMM64:
+    case Opcode::PCMPGTW_MM_MMM64:
+    case Opcode::PCMPGTD_MM_MMM64:
+    case Opcode::PUNPCKLBW_MM_MMM64:
+    case Opcode::PUNPCKLWD_MM_MMM64:
+    case Opcode::PUNPCKLDQ_MM_MMM64:
+    case Opcode::PUNPCKHBW_MM_MMM64:
+    case Opcode::PUNPCKHWD_MM_MMM64:
+    case Opcode::PUNPCKHDQ_MM_MMM64:
+    case Opcode::PUNPCKHQDQ_MM_MMM64:
+    case Opcode::PACKUSWB_MM_MMM64:
+        if (!compile_mmx_arith_logic_pack(instr, instr_rip, next_rip)) return false;
+        break;
+    case Opcode::PSRLW_MM_IMM8:
+    case Opcode::PSRAW_MM_IMM8:
+    case Opcode::PSLLW_MM_IMM8:
+    case Opcode::PSRLD_MM_IMM8:
+    case Opcode::PSRAD_MM_IMM8:
+    case Opcode::PSLLD_MM_IMM8:
+        if (!compile_mmx_shift_imm_wd(instr, instr_rip, next_rip)) return false;
+        break;
+    case Opcode::PSLLQ_MM_MMM64:
+    case Opcode::PSRLQ_MM_MMM64:
+    case Opcode::PSRLW_MM_MMM64:
+    case Opcode::PSRAW_MM_MMM64:
+    case Opcode::PSLLW_MM_MMM64:
+    case Opcode::PSRLD_MM_MMM64:
+    case Opcode::PSRAD_MM_MMM64:
+    case Opcode::PSLLD_MM_MMM64:
+        if (!compile_mmx_shift_by_mm(instr, instr_rip, next_rip)) return false;
+        break;
+    case Opcode::PMAXSW_MM_MMM64:
+    case Opcode::PMINSW_MM_MMM64:
+    case Opcode::PADDUSB_MM_MMM64:
+    case Opcode::PADDUSW_MM_MMM64:
+    case Opcode::PSUBUSB_MM_MMM64:
+    case Opcode::PSUBUSW_MM_MMM64:
+    case Opcode::PADDSB_MM_MMM64:
+    case Opcode::PADDSW_MM_MMM64:
+    case Opcode::PSUBSB_MM_MMM64:
+    case Opcode::PSUBSW_MM_MMM64:
+    case Opcode::PMINUB_MM_MMM64:
+    case Opcode::PMAXUB_MM_MMM64:
+    case Opcode::PAVGB_MM_MMM64:
+    case Opcode::PAVGW_MM_MMM64:
+    case Opcode::PSUBQ_MM_MMM64:
+    case Opcode::PMULHW_MM_MMM64:
+    case Opcode::PMULHUW_MM_MMM64:
+    case Opcode::PSADBW_MM_MMM64:
+    case Opcode::PACKSSDW_MM_MMM64:
+    case Opcode::PACKSSWB_MM_MMM64:
+    case Opcode::PMADDWD_MM_MMM64:
+        if (!compile_mmx_minmax_sat_mul(instr, instr_rip, next_rip)) return false;
+        break;
+    case Opcode::PSHUFW_MM_MMM64_IMM8:
+    case Opcode::PMOVMSKB_R32_MM:
+    case Opcode::PINSRW_MM_R32M16_IMM8:
+    case Opcode::PEXTRW_R32_MM_IMM8:
+    case Opcode::PSHUFB_MM_MMM64:
+        if (!compile_mmx_shuffle_insert(instr, instr_rip, next_rip)) return false;
+        break;
+    case Opcode::PHADDW_MM_MMM64:
+    case Opcode::PHADDD_MM_MMM64:
+    case Opcode::PHADDSW_MM_MMM64:
+    case Opcode::PHSUBW_MM_MMM64:
+    case Opcode::PHSUBD_MM_MMM64:
+    case Opcode::PHSUBSW_MM_MMM64:
+    case Opcode::PABSB_MM_MMM64:
+    case Opcode::PABSW_MM_MMM64:
+    case Opcode::PABSD_MM_MMM64:
+    case Opcode::PSIGNB_MM_MMM64:
+    case Opcode::PSIGNW_MM_MMM64:
+    case Opcode::PSIGND_MM_MMM64:
+    case Opcode::PMADDUBSW_MM_MMM64:
+    case Opcode::PMULHRSW_MM_MMM64:
+    case Opcode::PALIGNR_MM_MMM64_IMM8:
+        if (!compile_mmx_ssse3(instr, instr_rip, next_rip)) return false;
+        break;
+    case Opcode::MASKMOVQ_MM_MM:
+        if (!compile_mmx_maskmovq(instr, instr_rip, next_rip)) return false;
+        break;
+    default:
+        return false;
+    }
 
     // Every MMX instruction here enters MMX state (tag word all-Valid, TOP 0).
     // Single exit: all the successful cases break out of the switch to reach
-    // this point. This MUST precede the is_last tail below -- that tail emits
+    // this point. This must precede the is_last tail below -- that tail emits
     // the block epilogue, so anything after it is unreachable code.
     emit_mmx_enter();
 

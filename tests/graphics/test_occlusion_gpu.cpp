@@ -355,6 +355,47 @@ TEST(OcclusionGpu, CountsSamplesThatPassAcrossPassesAndCommandBuffers) {
     EXPECT_EQ(unused->samples(), 0u) << "\"empty bracket\" = 0";
 }
 
+// GpuOcclusionCounter::retire_completed: storage a pass captured into a
+// command list counted into is reused once the owner retires the counter
+// (every captured pass has completed); without that it is given up for good,
+// and never joins the retirement queue every slot acquisition scans.
+TEST(OcclusionGpu, RetiredCapturedCountersFreeTheirStorageAndOthersStayOutOfTheScan) {
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal device";
+    Scene s = scene(device, 1, false);
+    ASSERT_TRUE(s.pso && s.pso->valid() && s.target);
+    ASSERT_TRUE(device.wait_idle());
+    const auto before = MetalDevice::visibility_slots_for_test();
+    constexpr u32 kCounters = 64;
+    std::vector<std::shared_ptr<GpuOcclusionCounter>> counters;
+    auto list = device.create_command_list();
+    ASSERT_NE(list, nullptr);
+    {
+        BackendCommandListCapture capture(list.get());
+        ASSERT_TRUE(capture.active());
+        for (u32 i = 0; i < kCounters; ++i) {
+            counters.push_back(device.create_occlusion_counter());
+            ASSERT_NE(counters.back(), nullptr);
+            draw(device, s, counters.back().get(), 1.0f);
+        }
+    }
+    ASSERT_TRUE(list->close());
+    ASSERT_TRUE(device.submit_command_list(list.get()));
+    ASSERT_TRUE(device.wait_idle());
+    for (u32 i = 0; i < kCounters; ++i) {
+        EXPECT_EQ(counters[i]->samples(), 4096u) << "counter " << i;
+        if (i % 2 == 0) counters[i]->retire_completed();
+    }
+    counters.clear();
+    const auto after = MetalDevice::visibility_slots_for_test();
+    EXPECT_EQ(after.abandoned - before.abandoned, kCounters / 2) << "the unretired half is given up";
+    // Earlier tests may have left slots in the retirement queue, which any
+    // acquisition drains: count the slots held outside it.
+    EXPECT_LE(after.retiring, before.retiring) << "none of them waits in the retirement queue";
+    const auto held = [](const MetalDevice::VisibilitySlotsForTest& c) { return c.total - c.free - c.retiring; };
+    EXPECT_EQ(held(after) - held(before), kCounters / 2) << "the retired half is free again";
+}
+
 TEST(OcclusionGpu, CountsSamplesNotPixelsAndWithoutAttachments) {
     auto& device = MetalDevice::instance();
     if (!device.available()) GTEST_SKIP() << "no Metal device";
@@ -444,7 +485,7 @@ TEST(OcclusionGpu, CountsOnlySamplesThatPassTheDepthTest) {
 }
 
 // [occlusion] "full, stencil func NEVER" = 0: 20.4.6 counts samples that
-// pass the depth AND stencil tests. The ALWAYS line shows the same pass
+// pass the depth AND stencil tests. The always line shows the same pass
 // counts once the stencil test lets the samples through.
 TEST(OcclusionGpu, CountsOnlySamplesThatPassTheStencilTest) {
     auto& device = MetalDevice::instance();
@@ -540,7 +581,7 @@ TEST(OcclusionGpu, CounterTakesTheGenerationItsPassWasRecordedIn) {
     ASSERT_TRUE(source && destination && hold && hold->valid());
     ASSERT_TRUE(device.wait_idle());
 
-    // 1. Submitted just BEFORE the BeginPass: the pass is in the next
+    // 1. Submitted just before the BeginPass: the pass is in the next
     //    generation, which the other thread also holds on the fence.
     OtherThreadSubmit before{&device, source.get(), destination.get(),
                              hold.get(), 1, false};
@@ -589,7 +630,7 @@ TEST(OcclusionGpu, CounterTakesTheGenerationItsPassWasRecordedIn) {
         << "the probe was given the released counter's slot while the "
            "released counter's pass was still to run";
 
-    // 3. Submitted just AFTER the BeginPass, before the draw: the BeginPass
+    // 3. Submitted just after the BeginPass, before the draw: the BeginPass
     //    goes to the GPU in the other thread's list and the draw in the next
     //    one. The counter takes the draw's generation -- later than the
     //    pass's, never earlier -- which is submitted (the draw is in it), so
@@ -742,7 +783,7 @@ TEST(OcclusionGpu, DrawsSplitFromTheirPassByAnotherThreadsSubmitsAreRenderedAndC
     }
 }
 
-// 256 OCCLUSION brackets interleaved inside ONE depth-only encoder: every
+// 256 OCCLUSION brackets interleaved inside one depth-only encoder: every
 // counted pass after the first continues the encoder of the pass before it
 // (RenderPassMergeTest's mechanism -- same attachments, nothing cleared,
 // nothing written to memory -- with every slot in one visibility buffer),

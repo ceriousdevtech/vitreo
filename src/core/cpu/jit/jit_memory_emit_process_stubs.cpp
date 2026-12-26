@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 #include "jit_compiler.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 #include "jit_emit_internal.hpp"
 #include "jit_symbol_map.hpp"
 #include "ir/jit_ir.hpp"
@@ -25,6 +26,7 @@
 #include "idiom_detector.hpp"
 #include "linear_fault.hpp"
 #include "hot_block_dump.hpp"
+#include "guard_cf_dispatch.hpp"
 #include "../../memory/jit_region_registry.hpp"
 #include "../../memory/mem_watch.hpp"
 #include "core/memory/write_watch_traps.hpp"
@@ -48,14 +50,9 @@
 
 namespace vitreo::cpu::jit {
 
-// Moved here with its only caller when the memory lowering was split out of
-// jit_compiler.cpp; nothing left behind reads it.
-const bool g_env_no_single_page_load =
-    std::getenv("VITREO_JIT_NO_SINGLE_PAGE_LOAD") != nullptr;
-
 namespace {
 const bool g_env_mem_helper_map =
-    std::getenv("VITREO_JIT_MAP_HELPERS") != nullptr;
+    switches::core_jit::jit_map_helpers.enabled();
 }  // namespace
 
 // Immutable process-lifetime bodies have no unique guest RIP. Record their
@@ -102,21 +99,15 @@ void* g_capture_cf_stub = nullptr;
 void* g_process_continue_exit = nullptr;
 void* g_link_probe[4]{};
 void* g_rsb_push = nullptr;
-void* g_dispatch_tail[10]{};
+void* g_dispatch_tail[8]{};
 void* g_linear64_hot_mem_wide[4]{};
-// The same helpers emitted under JitConfig::linear64_jit_view, whose X15 is
-// the JIT view: their check-map probe reloads the map from JitContext.
-void* g_linear64_hot_mem_wide_view[4]{};
 
 // Apple cores mispredict BLR/BR targets gigabytes from the branch: a hot
 // trampoline into a helper page mapped wherever mmap chose cost call_ret
 // ~170 cycles per CALL/RET pair. Use the arena's stub page below chunk 0.
 // VITREO_JIT_HELPER_PAGE_FAR=1 restores the separate mapping.
 [[nodiscard]] bool helper_page_near_arena() noexcept {
-    static const bool on = [] {
-        const char* v = std::getenv("VITREO_JIT_HELPER_PAGE_FAR");
-        return v == nullptr || v[0] == '\0' || v[0] == '0';
-    }();
+    static const bool on = !switches::core_jit::jit_helper_page_far.enabled();
     return on;
 }
 }  // namespace
@@ -171,8 +162,7 @@ namespace {
             entry.first.pins == key.pins &&
             entry.first.is_64 == key.is_64 &&
             entry.first.tso == key.tso &&
-            entry.first.linear_reload == key.linear_reload &&
-            entry.first.jit_view == key.jit_view) {
+            entry.first.linear_reload == key.linear_reload) {
             return entry.second;
         }
     }
@@ -185,7 +175,7 @@ namespace {
 // another compiled (try_adopt_shared_block) and enters code through direct
 // links another thread patched into shared code -- and it reaches the
 // process-wide stubs above through the RUNNING thread's JitContext (LDR X16,
-// [X20, #slot]; BLR/BR X16). So a stub must be in EVERY context before code
+// [X20, #slot]; BLR/BR X16). So a stub must be in every context before code
 // that loads it can run anywhere: its publisher fills every registered
 // context, under the mutex, before that code is finalized, and a context
 // registered later is filled at registration. A context that missed one ran
@@ -195,7 +185,6 @@ namespace {
 struct LiveJitContext {
     JitContext* ctx;
     bool linear64;
-    bool jit_view;
     u8 tso;
 };
 
@@ -232,6 +221,10 @@ void fill_jit_context_locked(const LiveJitContext& live) {
     if (ctx.rsb_push == nullptr) {
         __atomic_store_n(&ctx.rsb_push, g_rsb_push, __ATOMIC_RELEASE);
     }
+    if (ctx.guard_cf_dispatch_stub == 0) {
+        __atomic_store_n(&ctx.guard_cf_dispatch_stub, guard_cf_dispatch_stub(),
+                         __ATOMIC_RELEASE);
+    }
     // Before the tier tail: a bound tier site loads this base on every entry,
     // and binding requires the tail.
     if (ctx.tier_counters == nullptr) {
@@ -258,18 +251,15 @@ void fill_jit_context_locked(const LiveJitContext& live) {
                 1,
                 live.tso,
                 1,
-                static_cast<u8>(live.jit_view ? 1 : 0),
             };
             __atomic_store_n(&ctx.linear64_cold_mem[slot],
                              lookup_scalar_mem_helper(key), __ATOMIC_RELEASE);
         }
     }
-    void* const* const hot_wide =
-        live.jit_view ? g_linear64_hot_mem_wide_view : g_linear64_hot_mem_wide;
     for (u32 slot = 0; slot < 4; ++slot) {
         if (ctx.linear64_hot_mem_wide[slot] == nullptr) {
-            __atomic_store_n(&ctx.linear64_hot_mem_wide[slot], hot_wide[slot],
-                             __ATOMIC_RELEASE);
+            __atomic_store_n(&ctx.linear64_hot_mem_wide[slot],
+                             g_linear64_hot_mem_wide[slot], __ATOMIC_RELEASE);
         }
     }
 }
@@ -283,10 +273,17 @@ void fill_live_jit_contexts_locked() {
     }
 }
 
+void set_guard_cf_dispatch_stub(u64 guest_addr) noexcept {
+    std::lock_guard<std::mutex> lock(g_scalar_mem_helper_mu());
+    detail::g_guard_cf_dispatch_stub.store(guest_addr, std::memory_order_release);
+    fill_live_jit_contexts_locked();
+    // Contexts that sync at dispatcher entry instead pick it up there.
+    g_mem_helper_generation.fetch_add(1, std::memory_order_release);
+}
+
 void JitCompiler::register_live_jit_context() {
     std::lock_guard<std::mutex> lock(g_scalar_mem_helper_mu());
     const LiveJitContext live{&m_jit_ctx, m_cfg.linear64,
-                              m_cfg.linear64_jit_view,
                               static_cast<u8>(m_cfg.tso_mode)};
     live_jit_contexts().push_back(live);
     fill_jit_context_locked(live);
@@ -313,7 +310,6 @@ void JitCompiler::sync_process_wide_stubs() {
     std::lock_guard<std::mutex> lock(g_scalar_mem_helper_mu());
     m_mem_helper_generation = g_mem_helper_generation.load(std::memory_order_relaxed);
     fill_jit_context_locked(LiveJitContext{&m_jit_ctx, m_cfg.linear64,
-                                           m_cfg.linear64_jit_view,
                                            static_cast<u8>(m_cfg.tso_mode)});
 }
 
@@ -324,9 +320,7 @@ void* JitCompiler::materialize_linear64_hot_helper(bool is_store, int width) {
     assert(width == 16 || width == 32);
     const u32 slot = linear64_hot_wide_slot(is_store, width);
     ts_note_stub(1u << (stored_stub::kHotWideShift + linear64_hot_wide_slot(is_store, width)));
-    void** const global = m_cfg.linear64_jit_view
-                              ? g_linear64_hot_mem_wide_view
-                              : g_linear64_hot_mem_wide;
+    void** const global = g_linear64_hot_mem_wide;
     void** const published = m_jit_ctx.linear64_hot_mem_wide;
     std::lock_guard<std::mutex> lock(g_scalar_mem_helper_mu());
     if (global[slot] != nullptr) {
@@ -353,7 +347,7 @@ void* JitCompiler::materialize_linear64_hot_helper(bool is_store, int width) {
     emit(0);
     usize host_page_cross_pos = static_cast<usize>(-1);
     usize mixed_page_pos = static_cast<usize>(-1);
-    if (width > 1 && !g_env_no_single_page_load) {
+    if (width > 1) {
         emit(arm64::eor_x(8, ea, last_arm));
         emit(arm64::ubfx_x(8, 8, static_cast<u8>(kLinearHostPageShift), 1));
         host_page_cross_pos = m_code_buf.size();
@@ -363,7 +357,7 @@ void* JitCompiler::materialize_linear64_hot_helper(bool is_store, int width) {
         emit(arm64::ubfx_x(4, last_arm,
                            static_cast<u8>(kLinearHostPageShift),
                            index_width));
-        emit(arm64::ldrb_reg(3, emit_linear64_check_map_base(3), 4));
+        emit(arm64::ldrb_reg(3, REG_LINEAR64_CHECK_MAP, 4));
         mixed_page_pos = m_code_buf.size();
         emit(0);
     } else {
@@ -391,11 +385,7 @@ void* JitCompiler::materialize_linear64_hot_helper(bool is_store, int width) {
         const char* v = std::getenv("VITREO_JIT_SUBPAGE_STUB");
         return v == nullptr || v[0] != '0';
     }();
-    // Under VITREO_JIT_NO_SINGLE_PAGE_LOAD a wide access may straddle a host
-    // page and X3 is the OR of both endpoints' bytes: no single sub-page byte
-    // decides it, so it keeps the helper.
-    const bool single_host_page = width == 1 || !g_env_no_single_page_load;
-    if (subpage_enabled && single_host_page &&
+    if (subpage_enabled &&
         mixed_page_pos != static_cast<usize>(-1)) {
         subpage = m_code_buf.size();
         const auto fail_cbnz_w = [&](u8 reg) {
@@ -606,18 +596,29 @@ void* JitCompiler::materialize_capture_cf_stub() {
     branch_to(arm64::EQ, kAdd8);
     // Keep the C++ fallback behind the native arms, with the caller-saved
     // pins and X14/X15 kept on the host stack (16-byte aligned throughout).
-    emit(arm64::sub_x_imm(31, 31, 48));
+    // X10/X11 with them: X11 is R8's home in an x64 block (kStdHighPins64),
+    // and this stub serves every block, so it keeps the host values rather
+    // than going through a pin map it does not have.
+    emit(arm64::sub_x_imm(31, 31, 64));
     emit(arm64::stp_x_off(29, 30, 31, 0));
     emit(arm64::stp_x_off(12, 13, 31, 2));
     emit(arm64::stp_x_off(14, 15, 31, 4));
+    emit(arm64::stp_x_off(10, 11, 31, 6));
     emit(arm64::mov_x(0, REG_CPU_STATE));
     emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, JIT_CTX_OFF_CAPTURE_CF >> 3));
     emit(0xD63F0200u);  // BLR X16
     emit(arm64::mov_w(REG_CALL_TMP, 0));
+    emit(arm64::ldp_x_off(10, 11, 31, 6));
     emit(arm64::ldp_x_off(14, 15, 31, 4));
+    // The linear base comes back as it was: a stack window revoked meanwhile
+    // has its poison in the window's copy (core/memory/stack_window.hpp). In
+    // this order, for one that is revoked from here on finds X14 itself.
+    emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, JIT_CTX_OFF_WINDOW_BASE >> 3));
+    emit(arm64::ubfx_x(16, 16, StackWindow::kPoisonBit, 1));
+    emit(arm64::orr_x_lsl(14, 14, 16, StackWindow::kPoisonBit));
     emit(arm64::ldp_x_off(12, 13, 31, 2));
     emit(arm64::ldp_x_off(29, 30, 31, 0));
-    emit(arm64::add_x_imm(31, 31, 48));
+    emit(arm64::add_x_imm(31, 31, 64));
     emit(arm64::ret());
     // Intel SDM Vol. 2 ADD/SUB: CF is unsigned carry/borrow at the
     // operand width. Narrow loads discard unrelated upper record bits.
@@ -675,10 +676,12 @@ void* JitCompiler::materialize_process_raise_exit() {
     // Pins are written at the site so this body is safe for any host
     // register assignment. The Mach trampoline is not
     // involved: this is a software pending-raise exit.
-    emit_persist_live_nzcv();
+    emit_exit_reason(JitExitReason::EpilogueRaise);
+    // The ordinary epilogue of a site that has stored its pins enters here
+    // (JitContext::continue_exit).
+    const usize continue_at = m_code_buf.size();
     emit(arm64::str_w_uoff(REG_LOOP_CTR, REG_CPU_STATE,
                            jit_iters_offset() >> 2));
-    emit_exit_reason(JitExitReason::EpilogueRaise);
     // Process-wide, so it cannot depend on one compiler's configuration:
     // always discard native guest-CALL frames. execute() publishes the base
     // on every entry, so with no frames this restores SP to itself.
@@ -705,10 +708,7 @@ void* JitCompiler::materialize_process_raise_exit() {
     record_mem_helper(dest, words, "process-raise-and-continue-exit", 0);
     g_process_raise_exit = dest;
     m_jit_ctx.raise_exit = dest;
-    // Last five words are the native-frame discard (LDR X17 / MOV SP) and
-    // LDR X30 / MOVZ W0,Continue / RET — the ordinary fallthrough epilogue
-    // after the site has already stored pins.
-    g_process_continue_exit = static_cast<u8*>(dest) + (words.size() - 5) * 4;
+    g_process_continue_exit = static_cast<u8*>(dest) + continue_at * 4;
     m_jit_ctx.continue_exit = g_process_continue_exit;
     g_mem_helper_generation.fetch_add(1, std::memory_order_release);
     fill_live_jit_contexts_locked();
@@ -767,12 +767,6 @@ void* JitCompiler::materialize_rsb_push() {
 
 namespace {
 std::atomic<int> g_shared_exit_stubs_override{-1};
-
-// VITREO_JIT_<name>_LEGACY: unset, empty or 0 keeps the shared stub.
-[[nodiscard]] bool shared_stub_env(const char* name) noexcept {
-    const char* v = std::getenv(name);
-    return v == nullptr || v[0] == '\0' || v[0] == '0';
-}
 }  // namespace
 
 int shared_exit_stubs_override() noexcept {
@@ -784,21 +778,21 @@ void JitCompiler::set_shared_exit_stubs_for_test(int value) noexcept {
 }
 
 bool JitCompiler::shared_dispatch_tail_enabled() noexcept {
-    static const bool on = shared_stub_env("VITREO_JIT_DISPATCH_TAIL_LEGACY");
-    const int forced = shared_exit_stubs_override();
-    return forced >= 0 ? forced != 0 : on;
+    return shared_exit_stubs_override() != 0;
 }
 
 bool JitCompiler::shared_prologue_enabled() noexcept {
-    static const bool on = shared_stub_env("VITREO_JIT_PROLOGUE_LEGACY");
-    const int forced = shared_exit_stubs_override();
-    return forced >= 0 ? forced != 0 : on;
+    return shared_exit_stubs_override() != 0;
+}
+
+bool JitCompiler::dispatch_entry_frame_enabled() noexcept {
+    return switches::core_jit::jit_dispatch_entry_frame.read_now();
 }
 
 bool JitCompiler::std_pin_block() const noexcept {
     if (!m_block_is_64bit || !m_cfg.linear64 || !m_pins_live) return false;
     for (u8 x = 0; x < 16; ++x) {
-        if (m_pin_arm[x] != (x < 8 ? kStdPins64[x] : u8{0xFF})) return false;
+        if (m_pin_arm[x] != (x < 8 ? kStdPins64[x] : kStdHighPins64[x - 8])) return false;
     }
     return true;
 }
@@ -819,7 +813,7 @@ void* JitCompiler::materialize_dispatch_tail(u8 kind) {
         return nullptr;
     }
     // Publish the hop-cap destination before taking the helper mutex.
-    if ((kind == kApiCrossingCheckMap || kind == kApiCrossingJitView) &&
+    if (kind == kApiCrossing &&
         materialize_dispatch_tail(kTailContinueLive) == nullptr) {
         return nullptr;
     }
@@ -833,31 +827,29 @@ void* JitCompiler::materialize_dispatch_tail(u8 kind) {
     saved.swap(m_code_buf);
     if (kind == kTailApiTest) {
         emit_api_test_body();
-    } else if (kind == kApiCrossingCheckMap || kind == kApiCrossingJitView) {
-        emit_api_crossing_body(0, true, kind == kApiCrossingJitView);
+    } else if (kind == kApiCrossing) {
+        emit_api_crossing_body(0, true);
     } else if (kind == kColdCounter) {
         emit_cold_counter_tail_body();
     } else if (kind == kTierCounter) {
         emit_tier_counter_tail_body();
-    } else if (kind == kEntryCheckMap || kind == kEntryJitView) {
+    } else if (kind == kEntryCheckMap) {
         for (u8 i = 0; i < 8; i += 2) {
             emit(arm64::ldp_x_off(kStdPins64[i], kStdPins64[i + 1],
                                   REG_CPU_STATE, i));
         }
+        emit_std_high_pins(/*store=*/false);
         emit(arm64::ldr_x_uoff(REG_LINEAR_BASE, REG_JIT_CTX,
-                               JIT_CTX_OFF_LINEAR_BASE >> 3));
+                               JIT_CTX_OFF_WINDOW_BASE >> 3));
         emit(arm64::ldr_x_uoff(REG_LINEAR64_CHECK_MAP, REG_JIT_CTX,
-                               (kind == kEntryJitView
-                                    ? JIT_CTX_OFF_JIT_VIEW_BASE
-                                    : JIT_CTX_OFF_LINEAR_CHECK_MAP) >> 3));
+                               JIT_CTX_OFF_LINEAR_CHECK_MAP >> 3));
         emit(arm64::ret());
     } else {
-    if (kind == kTailContinueLive) emit_persist_live_nzcv();
-    if (kind == kTailContinueSpilled) emit_persist_spilled_nzcv();
     for (u8 i = 0; i < 8; i += 2) {
         emit(arm64::stp_x_off(kStdPins64[i], kStdPins64[i + 1],
                               REG_CPU_STATE, i));
     }
+    emit_std_high_pins(/*store=*/true);
     if (kind == kTailRaise) {
         emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, JIT_CTX_OFF_RAISE_EXIT >> 3));
         emit(0xD61F0200u);  // BR X16
@@ -877,8 +869,8 @@ void* JitCompiler::materialize_dispatch_tail(u8 kind) {
     static constexpr const char* kNames[] = {
         "dispatch-tail-continue-live", "dispatch-tail-continue-spilled",
         "dispatch-tail-raise", "dispatch-tail-api-test",
-        "entry-check-map", "entry-jit-view", "cold-entry-counter",
-        "ir-tier-counter", "api-crossing-check-map", "api-crossing-jit-view"};
+        "entry-check-map", "cold-entry-counter", "ir-tier-counter",
+        "api-crossing"};
     static_assert(std::size(kNames) == kDispatchTails);
     record_mem_helper(dest, words, kNames[kind], 0);
     g_dispatch_tail[kind] = dest;

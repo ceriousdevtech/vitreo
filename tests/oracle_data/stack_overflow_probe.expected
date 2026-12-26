@@ -17,10 +17,3 @@ rsp-limit   0x0000000000002d40      ~0x2d40..0x2f80: the fault arrives ~16 KiB a
 rsp-deall   0x0000000000003d40
 hndlr-deall 0x00000000000032f0      the handler RUNS, on ~12 KiB of recovery stack
 base-deall  0x0000000000040000      the 256 KiB reservation CreateThread asked for
-#
-# Vitreo before the fix (2026-09-22): code 0xc0000005 at 0x1f0 BELOW the stack
-# allocation, "callback stack not writable" -- the handler could not run at
-# all, the thread died silently, and main printed "no exception observed".
-# After: every field above matches except base-deall = 0x400000, because
-# Vitreo gives every x64 thread a 4 MiB stack and ignores CreateThread's
-# dwStackSize (a separate, still-open gap).

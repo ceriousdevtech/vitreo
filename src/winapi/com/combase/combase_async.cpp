@@ -5,7 +5,7 @@
 #include "winapi/com/combase/combase.hpp"
 #include "winapi/com/combase/combase_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline combase {
 
 // ---------------------------------------------------------------------------
 // Completed IAsyncOperation / IAsyncInfo.
@@ -189,4 +189,4 @@ void CombaseManager::impl_AsyncInfoClose(Marshaler& m) {
     m.set_return(S_OK);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::combase

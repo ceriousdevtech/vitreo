@@ -65,7 +65,7 @@ protected:
             interface_thunks_[index] = thunks;
             mgr_.set_interface_thunks(iface, std::move(thunks));
         }
-        std::copy_n(interface_thunks_[0].begin(), D3D9_METHOD_COUNT,
+        std::copy_n(interface_thunks_[0].begin(), method_thunks_.size(),
                     method_thunks_.begin());
         exports_ = create_d3d9_thunks(mgr_);
     }

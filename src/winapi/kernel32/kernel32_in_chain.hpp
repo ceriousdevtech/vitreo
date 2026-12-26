@@ -16,9 +16,9 @@
 /// EnterCriticalSection's documented EXCEPTION_POSSIBLE_DEADLOCK is such a
 /// raise, and a wait cut short by ExitProcess (no ownership) is such an
 /// exit. Not named here, and
-/// never in-chain: anything that can run guest code (SleepEx and the other
-/// alertable waits deliver APCs), anything that may raise by contract
-/// (HeapAlloc with HEAP_GENERATE_EXCEPTIONS), and every export that ends the
+/// never in-chain: anything that can run guest code (SleepEx,
+/// WaitForSingleObjectEx and the other alertable waits deliver APCs),
+/// anything that may raise by contract (HeapAlloc with HEAP_GENERATE_EXCEPTIONS), and every export that ends the
 /// thread or process (ends_thread_or_process, enforced by register_dll).
 ///
 /// The rules apply to kernel32.dll (and the kernelbase.dll copies collected
@@ -30,7 +30,7 @@
 #include <span>
 #include <string_view>
 
-namespace vitreo::winapi::kernel32 {
+namespace vitreo::winapi::inline kernel32 {
 
 /// One export's class and the contract it rests on.
 struct InChainRule {

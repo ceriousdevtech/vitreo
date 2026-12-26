@@ -4,7 +4,7 @@
 ///        ConvertSecurityDescriptorToStringSecurityDescriptor, ConvertStringSidToSid.
 ///
 /// The corpus tests replay tools/oracle_probe/advapi_sddl_probe.expected
-/// (x64) and .x86.expected (x86) — Windows' own output for the same calls —
+/// (x64) and .x86.expected (x86) -- Windows' own output for the same calls --
 /// through the exported thunks at the matching bitness. Nothing here is
 /// derived from Vitreo.
 
@@ -15,11 +15,11 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/heap.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/heap/heap.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 #include "advapi_thunk_harness.hpp"
 
 #include <cstdlib>

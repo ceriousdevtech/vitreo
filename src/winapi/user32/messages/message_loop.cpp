@@ -1,18 +1,24 @@
 /// @file message_loop.cpp
 /// @brief GetMessageW/PeekMessageW/DispatchMessageW/TranslateMessage (WIN32-053)
 
+#include "winapi/user32/windows/gui_thread.hpp"
+#include "winapi/user32/user32_switches.hpp"
+#include "core/base/diag_switches.hpp"
 #include "ipc/startup_message.hpp"
 #include "message_loop.hpp"
 #include "winapi/user32/messages/ansi_char_message.hpp"
+#include "winapi/user32/messages/message_park_audit.hpp"
 #include "winapi/user32/messages/message_time.hpp"
+#include "winapi/user32/messages/mouse_hit_routing.hpp"
 #include "winapi/user32/painting/painting.hpp"
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/user32/user32_internal.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "core/memory/guest_memory.hpp"
 #include <cstdlib>
 #include "windowing/messages/input_latency.hpp"
@@ -22,10 +28,10 @@
 #include <thread>    // this_thread::sleep_for
 #include <pthread.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 static void trace_input_message(const char* api, const windowing::MSG& msg) {
-    // VITREO_INPUT_LATENCY: the queue half — how long this message sat between
+    // VITREO_INPUT_LATENCY: the queue half -- how long this message sat between
     // MessageQueue::post_impl and the guest asking for it. Buffered and
     // summarised at exit rather than one unbuffered stderr line per message:
     // a mouse-move flood written that way slows the guest enough to hide the
@@ -64,44 +70,19 @@ static inline bool message_loop_diag_enabled() noexcept {
 // Helpers
 // =============================================================================
 
-/// Fill MSG.pt with the cursor position in screen (desktop) coordinates.
-/// In real Win32 the OS fills this at message-generation time; mouse messages
-/// (WM_MOUSEFIRST..WM_MOUSELAST) carry client coordinates in lParam, so we
-/// translate to desktop coordinates using the HWND's origin (same basis that
-/// MapWindowPoints uses).
-static void fill_msg_cursor_pt(windowing::HwndManager& mgr,
-                               User32ExtManager* user32_ext,
-                               windowing::MSG& msg) {
+/// MSG.pt, and so GetMessagePos, of a mouse message (tools/oracle_probe/
+/// ncinput_probe.c "pt" cases, x86 == x64). Hardware input keeps the screen
+/// cursor point its producer recorded. A posted WM_MOUSEFIRST..WM_MOUSELAST
+/// message takes its lParam unchanged as the point, client coordinates and
+/// child windows included.
+static void fill_msg_cursor_pt(windowing::MSG& msg) {
     constexpr u32 WM_MOUSEFIRST = 0x200;
-    constexpr u32 WM_MOUSELAST  = 0x20d;
-    if (msg.message == 0x020a || msg.message == 0x020e) {
-        // Wheel lParam is already in screen coordinates, including negatives.
-        msg.pt = {static_cast<i16>(msg.lParam & 0xffff),
-                  static_cast<i16>((msg.lParam >> 16) & 0xffff)};
+    constexpr u32 WM_MOUSELAST  = 0x20e;
+    if (msg.hardware_input || msg.message < WM_MOUSEFIRST || msg.message > WM_MOUSELAST) {
         return;
     }
-    if (msg.message < WM_MOUSEFIRST || msg.message > WM_MOUSELAST) return;
-
-    // Extract client coords from lParam (signed 16-bit each)
-    i32 clientX = static_cast<i16>(msg.lParam & 0xFFFF);
-    i32 clientY = static_cast<i16>((msg.lParam >> 16) & 0xFFFF);
-
-    // Walk the HWND parent chain to compute the origin in desktop space
-    windowing::Point origin{0, 0};
-    if (user32_ext == nullptr ||
-        !user32_ext->is_virtual_fullscreen_window(msg.hwnd)) {
-        windowing::HWND cur = msg.hwnd;
-        while (cur != windowing::HWND_DESKTOP && cur != windowing::NULL_HWND) {
-            const auto* w = mgr.find(cur);
-            if (!w) break;
-            origin.x += w->rect.left;
-            origin.y += w->rect.top;
-            cur = w->parent;
-        }
-    }
-
-    msg.pt.x = clientX + origin.x;
-    msg.pt.y = clientY + origin.y;
+    msg.pt = {static_cast<i16>(msg.lParam & 0xffff),
+              static_cast<i16>((msg.lParam >> 16) & 0xffff)};
 }
 
 // =============================================================================
@@ -138,7 +119,7 @@ thread_local bool MessageLoopManager::m_sent_ended_peek = false;
 bool MessageLoopManager::synthesized_passes_filter(
     windowing::HWND msg_hwnd, u32 message, windowing::HWND filter_hwnd,
     u32 min, u32 max) noexcept {
-    // (HWND)-1 asks for thread messages only — messages posted with a null
+    // (HWND)-1 asks for thread messages only -- messages posted with a null
     // window. A synthesized window message is never one of those.
     if (filter_hwnd == static_cast<windowing::HWND>(-1)) return false;
     if (filter_hwnd != 0 && filter_hwnd != msg_hwnd) return false;
@@ -154,10 +135,33 @@ bool MessageLoopManager::retrieve_queued(windowing::MSG& msg, u32 tid,
                                          windowing::HWND filter_hwnd, u32 min,
                                          u32 max, u32 remove_flags) {
     const bool removed = (remove_flags & windowing::PM::REMOVE) != 0;
+    windowing::MessageQueue::ResolveCursorInput resolve;
+    windowing::MSG cursor{};
+    bool cursor_dropped = false;
+    if (m_user32_ext_mgr != nullptr &&
+        filter_hwnd != static_cast<windowing::HWND>(-1) &&
+        (filter_hwnd != 0 || min != 0 || max != 0)) {
+        resolve = [&](windowing::MSG& candidate) {
+            using Queue = windowing::MessageQueue;
+            const u32 alternate = mouse_hit_routing::nonclient_message(candidate.message);
+            const bool client_matches = Queue::filter_matches(0, candidate.message, 0, min, max);
+            if (!client_matches &&
+                (alternate == 0 || !Queue::filter_matches(0, alternate, 0, min, max))) {
+                return false;
+            }
+            fill_msg_cursor_pt(candidate);
+            cursor = {};
+            cursor_dropped = !m_user32_ext_mgr->route_cursor_input(candidate, removed, &cursor);
+            return cursor_dropped ||
+                   Queue::filter_matches(candidate.hwnd, candidate.message, filter_hwnd,
+                                         min, max, &m_hwnd_mgr);
+        };
+    }
     for (;;) {
         bool sent_ran = false;
+        windowing::MSG queued{};
         if (!m_queue.peek_for_thread(msg, tid, m_hwnd_mgr, filter_hwnd, min,
-                                     max, remove_flags, &sent_ran)) {
+                                     max, remove_flags, &sent_ran, resolve, &queued)) {
             // Under PM_QS_* a call that ran sent messages returns FALSE
             // without looking further (not even at WM_PAINT).
             if (sent_ran && (remove_flags >> windowing::PM::QS_SHIFT) != 0) {
@@ -165,13 +169,23 @@ bool MessageLoopManager::retrieve_queued(windowing::MSG& msg, u32 tid,
             }
             return false;
         }
-        fill_msg_cursor_pt(m_hwnd_mgr, m_user32_ext_mgr, msg);
+        fill_msg_cursor_pt(msg);
+        // A PM_NOREMOVE peek hit-tests (it must see the WM_NC* form) but
+        // leaves WM_SETCURSOR to the call that removes the message.
+        bool discard = false;
+        if (queued.cursor_hwnd != windowing::NULL_HWND && resolve) {
+            m_user32_ext_mgr->send_routed_cursor(cursor);
+            discard = cursor_dropped;
+        } else if (msg.cursor_hwnd != windowing::NULL_HWND && m_user32_ext_mgr != nullptr) {
+            discard = !m_user32_ext_mgr->route_cursor_input(msg, removed);
+        }
         // WH_KEYBOARD / WH_MOUSE see hardware input first; a nonzero return
         // discards it and retrieval moves on (Learn KeyboardProc/MouseProc).
-        if (msg.hardware_input && m_user32_ext_mgr != nullptr &&
-            m_user32_ext_mgr->dispatch_input_hooks(msg, removed)) {
+        discard = discard || (msg.hardware_input && m_user32_ext_mgr != nullptr &&
+                              m_user32_ext_mgr->dispatch_input_hooks(msg, removed));
+        if (discard) {
             if (!removed) {
-                (void)m_queue.remove_exact(msg.hwnd, msg.message, msg.lParam);
+                (void)m_queue.remove_exact(queued.hwnd, queued.message, queued.lParam);
             }
             continue;
         }
@@ -233,9 +247,12 @@ bool MessageLoopManager::get_message(
     windowing::MSG& msg,
     windowing::HWND filter_hwnd,
     u32 min,
-    u32 max
+    u32 max,
+    std::chrono::steady_clock::time_point deadline,
+    windowing::HWND required_capture
 ) {
     const u32 current_tid = ThreadManager::get_current_thread_id_static();
+    note_input_idle(current_tid, IdleEvent::QueueCall);
     if (m_user32_ext_mgr) {
         m_user32_ext_mgr->drain_pending_native_resizes(current_tid);
         m_user32_ext_mgr->drain_pending_win_events(current_tid);
@@ -284,12 +301,18 @@ bool MessageLoopManager::get_message(
     // that lands in between ends the wait instead of being lost.
     constexpr u32 kSafetyCapMs = 1000;   // bound on a wake source missed above
     constexpr u32 kPollPumpMs = 16;      // AppKit pump cadence without the drain
-    constexpr u32 kLiveResizeMs = 16;    // live-resize end posts nothing
     const bool host_main = pthread_main_np() != 0;
     bool pumped = false;
     auto last_pump = std::chrono::steady_clock::time_point{};
+    MessageParkAudit park_audit(
+        "GetMessage", kSafetyCapMs,
+        {m_queue, m_hwnd_mgr, m_paint_mgr, m_user32_ext_mgr}, current_tid,
+        ~missed_wake_bit(MissedWakeSource::WaitedHandle));
 
     for (;;) {
+        const windowing::MessageQueue::HostParkScope host_park(
+            m_queue, current_tid, host_main && m_bridge.is_app_launched());
+        const u64 generation = m_queue.wake_generation(current_tid);
         if (m_user32_ext_mgr) {
             m_user32_ext_mgr->drain_pending_native_resizes(current_tid);
             m_user32_ext_mgr->drain_pending_win_events(current_tid);
@@ -300,7 +323,10 @@ bool MessageLoopManager::get_message(
             msg.target_thread_id = current_tid;
             return false;
         }
-        const u64 generation = m_queue.wake_generation(current_tid);
+        if (required_capture != windowing::NULL_HWND && m_hwnd_mgr.get_capture() != required_capture) {
+            msg = {};
+            return false;
+        }
 
         if (retrieve_queued(msg, current_tid, filter_hwnd, min, max,
                             windowing::PM::REMOVE)) {
@@ -312,6 +338,10 @@ bool MessageLoopManager::get_message(
             }
             trace_input_message("GetMessage", msg);
             return true;
+        }
+        if (required_capture != windowing::NULL_HWND && m_hwnd_mgr.get_capture() != required_capture) {
+            msg = {};
+            return false;
         }
 
         // Deliver a pending SysTreeView32 user-click selection as a synthesized
@@ -332,7 +362,8 @@ bool MessageLoopManager::get_message(
                 // this with the marshaled NMTREEVIEW pointer.
                 msg.lParam  = 0xFFFFFFFFFFFFFFFFull;
                 finish_retrieved_message(msg);
-                if (std::getenv("VITREO_WIN_DIAG"))
+                static const bool win_diag_on = std::getenv("VITREO_WIN_DIAG") != nullptr;
+                if (win_diag_on)
                     fprintf(stderr, "[nav] get_message drained -> WM_NOTIFY parent=0x%x ctrl_id=%u hItem=%llu\n",
                             tn.parent, tn.ctrl_id, (unsigned long long)tn.h_item);
                 return true;
@@ -355,18 +386,19 @@ bool MessageLoopManager::get_message(
             m_bridge.pump_events(m_queue);
             pumped = true;
             last_pump = now;
-            continue;
+            if (m_queue.wake_generation(current_tid) != generation) continue;
         }
 
+        if (m_user32_ext_mgr != nullptr && m_user32_ext_mgr->poll_mouse_tracking(current_tid)) {
+            continue;
+        }
         if (retrieve_synthesized(msg, current_tid, filter_hwnd, min, max,
                                  windowing::PM::REMOVE)) {
             return true;
         }
 
         u32 wait_ms = kSafetyCapMs;
-        if (live_resize) {
-            wait_ms = kLiveResizeMs;
-        } else if (app && !drain_active) {
+        if (app && !drain_active && !live_resize) {
             wait_ms = kPollPumpMs;
         }
         if (m_user32_ext_mgr &&
@@ -376,7 +408,23 @@ bool MessageLoopManager::get_message(
                                                                 filter_hwnd);
             if (due < wait_ms) wait_ms = due;
         }
+        if (m_user32_ext_mgr != nullptr) {
+            wait_ms = std::min(wait_ms, m_user32_ext_mgr->mouse_tracking_wait_ms(current_tid));
+        }
+        if (deadline != std::chrono::steady_clock::time_point::max()) {
+            if (deadline <= now) {
+                msg = {};
+                return false;
+            }
+            const auto deadline_ms =
+                std::chrono::ceil<std::chrono::milliseconds>(deadline - now).count();
+            if (deadline_ms < wait_ms) wait_ms = static_cast<u32>(deadline_ms);
+        }
         if (wait_ms == 0) continue;
+        // A callback drained above can queue another notification. Recheck
+        // the sources before parking on the generation sampled before it ran.
+        if (m_queue.wake_generation(current_tid) != generation) continue;
+        note_input_idle(current_tid, IdleEvent::BlockingWait);
 
         // WH_FOREGROUNDIDLE: the foreground thread is about to go idle.
         if (m_user32_ext_mgr != nullptr) {
@@ -387,14 +435,24 @@ bool MessageLoopManager::get_message(
             }
         }
 
+        park_audit.before_park(wait_ms);
         if (host_main && app) {
             // A guest on the AppKit thread must keep the run loop running:
             // park in nextEvent (posts and signals post a wake event).
-            m_bridge.wait_events(m_queue, wait_ms);
-            continue;
+            if (m_bridge.wait_events(m_queue, wait_ms, [this, current_tid, generation] {
+                    return m_queue.wake_generation(current_tid) != generation;
+                })) {
+                park_audit.after_park();
+                continue;
+            }
+            // Refused inside a nested native dispatch: wait on the thread's
+            // wake below, a pump slice at a time, so each turn's wait_events
+            // still runs main-thread work other threads queued.
+            if (wait_ms > kPollPumpMs) wait_ms = kPollPumpMs;
         }
         (void)m_queue.wait_for_thread_wake(current_tid, generation,
                                            std::chrono::milliseconds(wait_ms));
+        park_audit.after_park();
     }
 }
 
@@ -410,6 +468,7 @@ bool MessageLoopManager::peek_message(
     u32 remove_flags
 ) {
     const u32 current_tid = ThreadManager::get_current_thread_id_static();
+    note_input_idle(current_tid, IdleEvent::PeekCall);
     m_sent_ended_peek = false;
     if (m_user32_ext_mgr) {
         m_user32_ext_mgr->drain_pending_native_resizes(current_tid);
@@ -417,6 +476,8 @@ bool MessageLoopManager::peek_message(
     }
 
     // Fast path: check queue before a main-thread roundtrip via pump_events.
+    const bool selective = filter_hwnd != 0 || min != 0 || max != 0;
+    const u64 generation = selective ? m_queue.wake_generation(current_tid) : 0;
     bool got = retrieve_queued(msg, current_tid, filter_hwnd, min, max,
                                remove_flags);
     if (got) {
@@ -426,7 +487,7 @@ bool MessageLoopManager::peek_message(
 
     // During live resize the main thread is inside the AppKit tracking
     // loop.  A sync roundtrip via pump_events would block the tracking loop
-    // and starve windowDidResize callbacks.  Skip it — the delegate posts
+    // and starve windowDidResize callbacks.  Skip it -- the delegate posts
     // WM_SIZE + WM_PAINT directly into the queue.
     if (!m_bridge.in_live_resize()) {
         // Some apps spin on PeekMessage() while waiting on other work. Pumping
@@ -446,8 +507,7 @@ bool MessageLoopManager::peek_message(
         // once they stop.
         constexpr auto kIdlePumpInterval = std::chrono::milliseconds(16);
         constexpr auto kActivePumpInterval = std::chrono::milliseconds(1);
-        static const bool adaptive =
-            std::getenv("VITREO_PEEK_PUMP_FLAT") == nullptr;
+        const bool adaptive = !switches::user32::peek_pump_flat.enabled();
         const auto pump_interval = (adaptive && m_peek_pump_productive)
                                        ? kActivePumpInterval
                                        : kIdlePumpInterval;
@@ -455,8 +515,10 @@ bool MessageLoopManager::peek_message(
         if (now - m_peek_last_pump >= pump_interval) {
             m_bridge.pump_events(m_queue);
             m_peek_last_pump = now;
-            got = retrieve_queued(msg, current_tid, filter_hwnd, min, max,
-                                  remove_flags);
+            if (!selective || m_queue.wake_generation(current_tid) != generation) {
+                got = retrieve_queued(msg, current_tid, filter_hwnd, min, max,
+                                      remove_flags);
+            }
             m_peek_pump_productive = got;
             if (got) {
                 if ((remove_flags & windowing::PM::REMOVE) != 0) trace_input_message("PeekMessage", msg);
@@ -469,8 +531,16 @@ bool MessageLoopManager::peek_message(
         m_sent_ended_peek = false;
         return false;
     }
-    return retrieve_synthesized(msg, current_tid, filter_hwnd, min, max,
-                                remove_flags);
+    if (m_user32_ext_mgr != nullptr && m_user32_ext_mgr->poll_mouse_tracking(current_tid) &&
+        retrieve_queued(msg, current_tid, filter_hwnd, min, max, remove_flags)) {
+        return true;
+    }
+    if (retrieve_synthesized(msg, current_tid, filter_hwnd, min, max,
+                             remove_flags)) {
+        return true;
+    }
+    note_input_idle(current_tid, IdleEvent::EmptyPeek);
+    return false;
 }
 
 // -----------------------------------------------------------------------------
@@ -481,8 +551,8 @@ u64 MessageLoopManager::dispatch_message(const windowing::MSG& msg) {
     // VITREO_INPUT_LATENCY: charge the guest wndproc for this message. RAII so
     // the early returns below (no window, no wndproc) are still accounted, and
     // so the pairing thread-local set at Peek/GetMessage time is always
-    // consumed. note_dispatch_begin returns 0 — and note_dispatch_end then
-    // does nothing — unless the probe is on and this is an input message.
+    // consumed. note_dispatch_begin returns 0 -- and note_dispatch_end then
+    // does nothing -- unless the probe is on and this is an input message.
     struct DispatchInputTimer {
         const windowing::MSG& msg;
         u64 begin_ns;
@@ -494,7 +564,7 @@ u64 MessageLoopManager::dispatch_message(const windowing::MSG& msg) {
     m_last_wndproc = 0;
 
     // Always-on: detect WM_SIZE dispatched from queue (should no longer happen
-    // after sync fixes — if it does, it's a stale post we missed)
+    // after sync fixes -- if it does, it's a stale post we missed)
     if (msg.message == windowing::WM::SIZE) {
         if (message_loop_diag_enabled()) {
             std::fprintf(stderr,
@@ -543,7 +613,8 @@ u64 MessageLoopManager::dispatch_message(const windowing::MSG& msg) {
 
     // Look up the HWND to get its wndproc
     const windowing::WindowData* win = m_hwnd_mgr.find(msg.hwnd);
-    if (std::getenv("VITREO_WIN_DIAG")) {
+    static const bool win_diag_on = std::getenv("VITREO_WIN_DIAG") != nullptr;
+    if (win_diag_on) {
         static u64 s_disp = 0;
         if (s_disp < 80 || (s_disp % 1000) == 0 || msg.message == 0x004E)
             fprintf(stderr, "[disp#%llu] msg=0x%x hwnd=0x%x wParam=0x%llx lParam=0x%llx wndproc=0x%llx\n",
@@ -569,7 +640,7 @@ u64 MessageLoopManager::dispatch_message(const windowing::MSG& msg) {
 
     if (wndproc == 0 || !m_wndproc_callback) {
         VITREO_TRACE("[msgloop] dispatch_message: cannot dispatch (no wndproc or callback)\n");
-        // Native control (no guest wndproc) — it's painted by Cocoa, so the guest
+        // Native control (no guest wndproc) -- it's painted by Cocoa, so the guest
         // can never service its WM_PAINT. Validate it here so find_window_needing_paint
         // stops re-emitting WM_PAINT for it forever (otherwise a native LISTBOX/EDIT/
         // etc. pegs the message loop with an infinite WM_PAINT storm).
@@ -724,7 +795,8 @@ static GuestAddr marshal_tree_notify(Marshaler& m, const windowing::CocoaBridge:
         ? TVE_EXPAND
         : (tn.kind == windowing::CocoaBridge::TreeNotify::Kind::Collapsing ? TVE_COLLAPSE : 0u);
     for (u32 i = 0; i < 160; i += 8) (void)m.write_u64(nm + i, 0);
-    if (std::getenv("VITREO_WIN_DIAG"))
+    static const bool win_diag_on = std::getenv("VITREO_WIN_DIAG") != nullptr;
+    if (win_diag_on)
         fprintf(stderr, "[nav] marshal NMTREEVIEW@0x%llx hwndFrom=0x%x "
                 "idFrom=%u code=0x%x is64=%d\n",
                 static_cast<unsigned long long>(nm), tn.ctrl, tn.ctrl_id,
@@ -751,48 +823,6 @@ static GuestAddr marshal_tree_notify(Marshaler& m, const windowing::CocoaBridge:
     return nm;
 }
 
-static GuestAddr marshal_tab_notify(
-    Marshaler& m, u64 marker, u64 control_id) {
-    windowing::HWND control = windowing::NULL_HWND;
-    bool selection_changing = false;
-    if (!windowing::CocoaBridge::decode_tab_notify_lparam(
-            marker, &control, &selection_changing)) {
-        return 0;
-    }
-
-    static GuestAddr scratch = 0;
-    if (scratch == 0 || !m.memory().is_mapped(scratch, 24)) {
-        scratch = m.memory().find_free_gap(
-            static_cast<GuestAddr>(0x3E001000), 4096);
-        if (scratch == 0 ||
-            m.memory().map_region(
-                scratch, 4096, MemoryProtection::ReadWrite).is_err()) {
-            scratch = 0;
-            return 0;
-        }
-    }
-
-    constexpr u32 TCN_SELCHANGE = 0xFFFFFDD9u;
-    constexpr u32 TCN_SELCHANGING = 0xFFFFFDD8u;
-    for (u32 offset = 0; offset < 24; offset += 8) {
-        (void)m.write_u64(scratch + offset, 0);
-    }
-    if (m.cpu_is_64bit()) {
-        (void)m.write_u64(scratch + 0, static_cast<u64>(control));
-        (void)m.write_u64(scratch + 8, control_id);
-        (void)m.write_u32(
-            scratch + 16,
-            selection_changing ? TCN_SELCHANGING : TCN_SELCHANGE);
-    } else {
-        (void)m.write_u32(scratch + 0, static_cast<u32>(control));
-        (void)m.write_u32(scratch + 4, static_cast<u32>(control_id));
-        (void)m.write_u32(
-            scratch + 8,
-            selection_changing ? TCN_SELCHANGING : TCN_SELCHANGE);
-    }
-    return scratch;
-}
-
 void MessageLoopManager::dispatch_get_message_hook(
     GuestAddr msg_ptr, u32 remove_flags) {
     if (m_user32_ext_mgr) {
@@ -801,6 +831,7 @@ void MessageLoopManager::dispatch_get_message_hook(
 }
 
 void impl_GetMessageW(Marshaler& m, MessageLoopManager& mlm, bool ansi) {
+    mark_gui_thread(ThreadManager::get_current_thread_id_static());  // IsGUIThread
     ipc::notify_startup_message();
     GuestAddr msg_ptr = m.arg_ptr(0);
     auto filter_hwnd  = static_cast<windowing::HWND>(m.arg(1));
@@ -821,6 +852,7 @@ void impl_GetMessageW(Marshaler& m, MessageLoopManager& mlm, bool ansi) {
         return;
     }
 
+    mlm.flush_native_controls(m);
     windowing::MSG msg{};
     bool result = mlm.get_message(msg, filter_hwnd, filter_min, filter_max);
 
@@ -844,7 +876,7 @@ void impl_GetMessageW(Marshaler& m, MessageLoopManager& mlm, bool ansi) {
 
     VITREO_TRACE( "[msgloop] GetMessage returned msg=0x%x hwnd=0x%x\n",
                  msg.message, msg.hwnd);
-    static const bool msg_pump_diag = (std::getenv("VITREO_MSG_PUMP_DIAG") != nullptr);
+    static const bool msg_pump_diag = switches::diag::msg_pump_diag.enabled();
     if (msg_pump_diag) {
         std::fprintf(stderr,
                      "[msgpump-diag] GetMessage tid=%u -> %s hwnd=0x%x msg=0x%x\n",
@@ -865,15 +897,6 @@ void impl_GetMessageW(Marshaler& m, MessageLoopManager& mlm, bool ansi) {
             msg.lParam = 0;
         }
     }
-    if (result && msg.message == windowing::WM::NOTIFY) {
-        windowing::HWND tab_control = windowing::NULL_HWND;
-        bool selection_changing = false;
-        if (windowing::CocoaBridge::decode_tab_notify_lparam(
-                msg.lParam, &tab_control, &selection_changing)) {
-            msg.lParam = static_cast<u64>(
-                marshal_tab_notify(m, msg.lParam, msg.wParam));
-        }
-    }
 
     // Write MSG struct to guest memory (bitness-aware layout). GetMessageA
     // returns character messages in the ANSI code page (ansi_char_message).
@@ -888,6 +911,7 @@ void impl_GetMessageW(Marshaler& m, MessageLoopManager& mlm, bool ansi) {
 }
 
 void impl_PeekMessageW(Marshaler& m, MessageLoopManager& mlm, bool ansi) {
+    mark_gui_thread(ThreadManager::get_current_thread_id_static());  // IsGUIThread
     GuestAddr msg_ptr = m.arg_ptr(0);
     if (msg_ptr == 0) {
         // s2msg_queue_probe peek_null_msg: FALSE / ERROR_NOACCESS.
@@ -909,6 +933,7 @@ void impl_PeekMessageW(Marshaler& m, MessageLoopManager& mlm, bool ansi) {
         return;
     }
 
+    mlm.flush_native_controls(m);
     windowing::MSG msg{};
     bool result = mlm.peek_message(msg, filter_hwnd, filter_min,
                                     filter_max, remove_flags);
@@ -916,7 +941,7 @@ void impl_PeekMessageW(Marshaler& m, MessageLoopManager& mlm, bool ansi) {
     // a guest routine that spins on PeekMessage without making progress
     // (VITREO_TRACE), plus the VITREO_MSG_PUMP_DIAG rate limit. Counted only
     // while one of them is on.
-    static const bool msg_pump_diag = (std::getenv("VITREO_MSG_PUMP_DIAG") != nullptr);
+    static const bool msg_pump_diag = switches::diag::msg_pump_diag.enabled();
     static std::atomic<u64> s_peek_calls{0};
     u64 peek_calls = 0;  // this call's 1-based ordinal
     if (::vitreo::detail::g_trace_enabled || msg_pump_diag) {
@@ -953,15 +978,6 @@ void impl_PeekMessageW(Marshaler& m, MessageLoopManager& mlm, bool ansi) {
     }
 
     if (result) {
-        if (msg.message == windowing::WM::NOTIFY) {
-            windowing::HWND tab_control = windowing::NULL_HWND;
-            bool selection_changing = false;
-            if (windowing::CocoaBridge::decode_tab_notify_lparam(
-                    msg.lParam, &tab_control, &selection_changing)) {
-                msg.lParam = static_cast<u64>(
-                    marshal_tab_notify(m, msg.lParam, msg.wParam));
-            }
-        }
         // PeekMessageA returns character messages in the ANSI code page,
         // PM_NOREMOVE included; the queued message keeps its Unicode form.
         if (ansi && ansi_char_message::is_char_message(msg.message)) {
@@ -1026,54 +1042,40 @@ void impl_TranslateMessage(Marshaler& m, MessageLoopManager& mlm) {
 // Export Registration
 // =============================================================================
 
+namespace {
+
+// impl_GetMessageW/PeekMessageW/DispatchMessageW take a third (ansi)
+// parameter, so each export calls them through a function of its own.
+void user32_GetMessageW(Marshaler& m, MessageLoopManager& mlm) { impl_GetMessageW(m, mlm); }
+
+void user32_GetMessageA(Marshaler& m, MessageLoopManager& mlm) { impl_GetMessageW(m, mlm, /*ansi=*/true); }
+
+void user32_PeekMessageW(Marshaler& m, MessageLoopManager& mlm) { impl_PeekMessageW(m, mlm); }
+
+void user32_PeekMessageA(Marshaler& m, MessageLoopManager& mlm) { impl_PeekMessageW(m, mlm, /*ansi=*/true); }
+
+void user32_DispatchMessageW(Marshaler& m, MessageLoopManager& mlm) { impl_DispatchMessageW(m, mlm); }
+
+void user32_DispatchMessageA(Marshaler& m, MessageLoopManager& mlm) { impl_DispatchMessageW(m, mlm, /*ansi=*/true); }
+
+constexpr ExportRow<MessageLoopManager> kMessageLoopExports[] = {
+    row<MessageLoopManager, user32_GetMessageW>("GetMessageW", 1, 16),
+    row<MessageLoopManager, user32_GetMessageA>("GetMessageA", 0, 16),
+    row<MessageLoopManager, user32_PeekMessageW>("PeekMessageW", 2, 20),
+    row<MessageLoopManager, user32_PeekMessageA>("PeekMessageA", 0, 20),
+    row<MessageLoopManager, user32_DispatchMessageW>("DispatchMessageW", 3, 4),
+    row<MessageLoopManager, user32_DispatchMessageA>("DispatchMessageA", 0, 4),
+    row<MessageLoopManager, impl_TranslateMessage>("TranslateMessage", 4, 4),
+    row<MessageLoopManager, impl_MsgWaitForMultipleObjects>("MsgWaitForMultipleObjects", 5, 20),
+    row<MessageLoopManager, impl_MsgWaitForMultipleObjectsEx>("MsgWaitForMultipleObjectsEx", 0, 20),
+};
+
+} // namespace
+
 DllExports make_message_loop_exports(MessageLoopManager& mlm) {
     DllExports exports;
-    exports.entries.push_back(ExportEntry{
-        "GetMessageW", 1,
-        [&mlm](Marshaler& m) { impl_GetMessageW(m, mlm); },
-        16
-    });
-    exports.entries.push_back(ExportEntry{
-        "GetMessageA", 0,
-        [&mlm](Marshaler& m) { impl_GetMessageW(m, mlm, /*ansi=*/true); },
-        16
-    });
-    exports.entries.push_back(ExportEntry{
-        "PeekMessageW", 2,
-        [&mlm](Marshaler& m) { impl_PeekMessageW(m, mlm); },
-        20
-    });
-    exports.entries.push_back(ExportEntry{
-        "PeekMessageA", 0,
-        [&mlm](Marshaler& m) { impl_PeekMessageW(m, mlm, /*ansi=*/true); },
-        20
-    });
-    exports.entries.push_back(ExportEntry{
-        "DispatchMessageW", 3,
-        [&mlm](Marshaler& m) { impl_DispatchMessageW(m, mlm); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "DispatchMessageA", 0,
-        [&mlm](Marshaler& m) { impl_DispatchMessageW(m, mlm, /*ansi=*/true); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "TranslateMessage", 4,
-        [&mlm](Marshaler& m) { impl_TranslateMessage(m, mlm); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "MsgWaitForMultipleObjects", 5,
-        [&mlm](Marshaler& m) { impl_MsgWaitForMultipleObjects(m, mlm); },
-        20
-    });
-    exports.entries.push_back(ExportEntry{
-        "MsgWaitForMultipleObjectsEx", 0,
-        [&mlm](Marshaler& m) { impl_MsgWaitForMultipleObjectsEx(m, mlm); },
-        20
-    });
+    append_rows(exports, kMessageLoopExports, mlm);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

@@ -1,0 +1,14 @@
+#stdout 92
+child [x]
+el=4
+child2 running
+from_child=[yes]
+chained
+el=6
+child [y]
+el=4
+chained
+
+#stderr 0
+
+#exit 6

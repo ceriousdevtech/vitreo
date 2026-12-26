@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/winapi/user32. No include guard: this file is
+// included several times with different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// Read on every MessageBox / TaskDialog call, never latched: tests set and
+// unset it around single calls.
+VITREO_SWITCH(messagebox_auto, "VITREO_MESSAGEBOX_AUTO", Flag, NotStr0NonEmpty,
+              Off, EveryCall, NoMarker, User, NoEmitter,
+              "Answer MessageBox and TaskDialog with the default button "
+              "without showing a Cocoa modal (headless bring-up)")
+// The site computes the opposite: the adaptive PeekMessage pump interval is
+// used when this is absent.
+VITREO_SWITCH(peek_pump_flat, "VITREO_PEEK_PUMP_FLAT", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Pump Cocoa events from PeekMessage at a flat 60 Hz instead of "
+              "1 ms while pumps keep producing messages")
+VITREO_SWITCH(postmsg_diag, "VITREO_POSTMSG_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log PostMessage calls and the thread each message is queued to")
+VITREO_SWITCH(ulw_diag, "VITREO_ULW_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Report the source DC's alpha on every UpdateLayeredWindow")

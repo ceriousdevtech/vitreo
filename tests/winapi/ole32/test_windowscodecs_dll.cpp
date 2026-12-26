@@ -7,6 +7,7 @@
 /// and the loud failures.
 
 #include <gtest/gtest.h>
+#include "vitreo/com_iids.hpp"
 
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
@@ -146,8 +147,7 @@ const LibExport kImportLib[] = {
 constexpr Guid kClsidFactory{0xCACAF262u, 0x9370u, 0x4615u, {0xA1, 0x3B, 0x9F, 0x55, 0x39, 0xDA, 0x4C, 0x0A}};
 constexpr Guid kClsidFactory2{0x317D06E8u, 0x5F24u, 0x433Du, {0xBD, 0xF7, 0x79, 0xCE, 0x68, 0xD8, 0xAB, 0xC2}};
 constexpr Guid kClsidBmpDecoder{0x6B462062u, 0x7CBFu, 0x400Du, {0x9F, 0xDB, 0x81, 0x3D, 0xD1, 0x0F, 0x27, 0x78}};
-constexpr Guid kIidUnknown{0, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
-constexpr Guid kIidClassFactory{1, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+constexpr Guid kIidUnknown = kIID_IUnknown;
 constexpr Guid kIidImagingFactory{0xEC5EC8A9u, 0xC395u, 0x4314u, {0x9C, 0x77, 0x54, 0xD7, 0xA9, 0x35, 0xFF, 0x70}};
 constexpr Guid kIidBitmapSource{0x00000120u, 0xA8F2u, 0x4877u, {0xBA, 0x0A, 0xFD, 0x2B, 0x66, 0x45, 0xFB, 0x94}};
 
@@ -245,7 +245,7 @@ TEST_P(WindowsCodecsDll, ExportsEveryImportLibFunctionWithItsStdcallFrame) {
 
 TEST_P(WindowsCodecsDll, DllGetClassObjectServesTheImagingFactoryClasses) {
     const GuestAddr clsid = DATA, iid = DATA + 0x20, iid2 = DATA + 0x40;
-    put_guid(iid, kIidClassFactory);
+    put_guid(iid, kIID_IClassFactory);
     for (const Guid& c : {kClsidFactory, kClsidFactory2}) {
         put_guid(clsid, c);
         put_ptr(OUT, 0xBAD);

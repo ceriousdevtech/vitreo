@@ -22,11 +22,10 @@
 ///    index order in the 4bpp table is measured behaviour (which index means
 ///    which colour: tools/oracle_probe/s3gdi_info_probe "nearest4").
 ///  - Learn does not name the 4 extra default colours or the rest of the 8bpp
-///    mix. Vitreo defines them (.docs/contracts/gdi32.md § GetDIBits colour
-///    tables): the extras complete an even grey ramp 0x40..0xE0 in 0x20 steps
-///    with VGA Gray (0x80) and Silver (0xC0); the 236 middle entries are the
-///    6x6x6 colour cube (levels 0, 51, ..., 255) followed by 20 greys
-///    round(255 * k / 21), k = 1..20.
+///    mix. Vitreo defines them: the extras complete an even grey ramp
+///    0x40..0xE0 in 0x20 steps with VGA Gray (0x80) and Silver (0xC0); the
+///    236 middle entries are the 6x6x6 colour cube (levels 0, 51, ..., 255)
+///    followed by 20 greys round(255 * k / 21), k = 1..20.
 ///
 /// Layout of the 8bpp table: the 20 static colours occupy the first and last
 /// ten entries (GetSystemPaletteEntries reserves the same slots). The index

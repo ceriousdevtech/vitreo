@@ -1,10 +1,10 @@
 #pragma once
 /// @file msi.hpp
-/// @brief MSI.dll — Windows Installer client API.
+/// @brief MSI.dll -- Windows Installer client API.
 ///
 /// MsiManager is the msi.dll instance state shared by the engine areas; the
 /// records, databases, views and summary information live in its
-/// HandleTable (msi_database.hpp).
+/// MsiHandleTable (msi_database.hpp).
 
 #include <vitreo/common.hpp>
 #include "winapi/core/thunk_registry.hpp"
@@ -20,14 +20,13 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo { namespace capsule { class Vfs; } }
 
 namespace vitreo::capsule { class Registry; }
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline msi {
 
 /// Windows Installer error codes used by this module. These are the standard
 /// system error values, not MSI-private ones.
@@ -92,7 +91,7 @@ public:
     // ---- Shared state for the engine areas (msi_<area>.cpp) ----
     /// Every MSIHANDLE (msi_core.hpp). The legacy maps below predate it and
     /// are migrated into it by the database area.
-    [[nodiscard]] msi::HandleTable& handles() noexcept { return m_handles; }
+    [[nodiscard]] msi::MsiHandleTable& handles() noexcept { return m_handles; }
     [[nodiscard]] capsule::Vfs* vfs() const noexcept { return m_vfs; }
     [[nodiscard]] capsule::Registry* registry() const noexcept { return m_registry; }
     [[nodiscard]] const std::wstring& user_sid() const noexcept { return m_user_sid; }
@@ -155,7 +154,7 @@ public:
     void impl_MsiGetProductInfoW(Marshaler& m);
 
 private:
-    msi::HandleTable m_handles;
+    msi::MsiHandleTable m_handles;
     msi::MachineState m_machine_state;
     bool m_machine_state_set = false;
     msi::UiHost* m_ui_host = nullptr;
@@ -213,4 +212,4 @@ private:
 /// on x86 and x64) and x86 cleanup bytes, wired to @p mgr.
 DllExports create_msi_thunks(MsiManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msi

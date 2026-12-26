@@ -26,7 +26,7 @@ TEST_F(D3D9ManagerTest, PreTransformedVerticesDrawWithAScreenSpaceShader) {
     const auto& desc = backend_.record.last_pipeline_desc;
     ASSERT_EQ(desc.vertex_attributes.size(), 2u);
     EXPECT_EQ(desc.vertex_attributes[0].format,
-              graphics::BackendVertexFormat::Float4);
+              ::vitreo::graphics::BackendVertexFormat::Float4);
     EXPECT_EQ(desc.vertex_attributes[1].offset, 16u);
     EXPECT_EQ(desc.vertex_stride, 20u);
 
@@ -92,7 +92,7 @@ TEST_F(D3D9ManagerTest, FixedFunctionPointSizeFvfFeedsTheRasterizer) {
     const auto& desc = backend_.record.last_pipeline_desc;
     ASSERT_EQ(desc.vertex_attributes.size(), 3u);
     EXPECT_EQ(desc.vertex_attributes[1].format,
-              graphics::BackendVertexFormat::Float1);
+              ::vitreo::graphics::BackendVertexFormat::Float1);
     EXPECT_EQ(desc.vertex_attributes[1].offset, 12u);
     EXPECT_EQ(desc.vertex_attributes[2].offset, 16u);
     EXPECT_EQ(desc.vertex_stride, 20u);
@@ -191,7 +191,7 @@ TEST_F(D3D9ManagerTest, FixedFunctionXyzb1BlendsWorldZeroAndWorldOne) {
     const auto& desc = backend_.record.last_pipeline_desc;
     ASSERT_EQ(desc.vertex_attributes.size(), 3u);
     EXPECT_EQ(desc.vertex_attributes[1].format,
-              graphics::BackendVertexFormat::Float1);
+              ::vitreo::graphics::BackendVertexFormat::Float1);
     EXPECT_EQ(desc.vertex_attributes[1].offset, 12u);
     EXPECT_EQ(desc.vertex_attributes[2].offset, 16u);
     EXPECT_EQ(desc.vertex_stride, 20u);
@@ -243,7 +243,7 @@ TEST_F(D3D9ManagerTest, FixedFunctionXyzb3UsesThreeExplicitWeights) {
     const auto& desc = backend_.record.last_pipeline_desc;
     ASSERT_EQ(desc.vertex_attributes.size(), 3u);
     EXPECT_EQ(desc.vertex_attributes[1].format,
-              graphics::BackendVertexFormat::Float3);
+              ::vitreo::graphics::BackendVertexFormat::Float3);
     EXPECT_EQ(desc.vertex_attributes[1].offset, 12u);
     EXPECT_EQ(desc.vertex_attributes[2].offset, 24u);
     EXPECT_EQ(desc.vertex_stride, 28u);
@@ -269,15 +269,15 @@ TEST_F(D3D9ManagerTest, FixedFunctionXyzb2AndXyzb4LayoutsAreAccepted) {
     struct Case {
         u32 fvf;
         u32 requested_weights;
-        graphics::BackendVertexFormat format;
+        ::vitreo::graphics::BackendVertexFormat format;
         u32 color_offset;
         u32 stride;
     };
     const Case cases[] = {
-        {0x008u | 0x040u, 2u, graphics::BackendVertexFormat::Float2, 20u, 24u},
+        {0x008u | 0x040u, 2u, ::vitreo::graphics::BackendVertexFormat::Float2, 20u, 24u},
         // XYZB4 carries four beta floats, but D3DVBF_3WEIGHTS consumes the
         // first three and derives WORLD3's weight as 1-(b0+b1+b2).
-        {0x00Cu | 0x040u, 3u, graphics::BackendVertexFormat::Float4, 28u, 32u},
+        {0x00Cu | 0x040u, 3u, ::vitreo::graphics::BackendVertexFormat::Float4, 28u, 32u},
     };
     for (const Case& test : cases) {
         (void)bind_triangle_stream(device, test.fvf);
@@ -328,10 +328,10 @@ TEST_F(D3D9ManagerTest, FixedFunctionIndexedBlendUsesUbyte4PaletteIndices) {
     const auto& desc = backend_.record.last_pipeline_desc;
     ASSERT_EQ(desc.vertex_attributes.size(), 4u);
     EXPECT_EQ(desc.vertex_attributes[1].format,
-              graphics::BackendVertexFormat::Float1);
+              ::vitreo::graphics::BackendVertexFormat::Float1);
     EXPECT_EQ(desc.vertex_attributes[1].offset, 12u);
     EXPECT_EQ(desc.vertex_attributes[2].format,
-              graphics::BackendVertexFormat::UByte4);
+              ::vitreo::graphics::BackendVertexFormat::UByte4);
     EXPECT_EQ(desc.vertex_attributes[2].offset, 16u);
     EXPECT_EQ(desc.vertex_attributes[3].offset, 20u);
     EXPECT_EQ(desc.vertex_stride, 24u);
@@ -371,7 +371,7 @@ TEST_F(D3D9ManagerTest, FixedFunctionIndexedZeroWeightsUsesOnePaletteIndex) {
     const auto& desc = backend_.record.last_pipeline_desc;
     ASSERT_EQ(desc.vertex_attributes.size(), 3u);
     EXPECT_EQ(desc.vertex_attributes[1].format,
-              graphics::BackendVertexFormat::UByte4);
+              ::vitreo::graphics::BackendVertexFormat::UByte4);
     EXPECT_EQ(desc.vertex_attributes[1].offset, 12u);
     EXPECT_EQ(desc.vertex_attributes[2].offset, 16u);
     EXPECT_EQ(desc.vertex_stride, 20u);

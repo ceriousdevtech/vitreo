@@ -1,0 +1,36 @@
+#stdout 410
+start
+sub 0=[:sub] 1=[one] 2=["two three"] ~2=[two three] all=[one "two three"]
+back el=0
+ret el=5
+ret0 el=5
+skipped
+skip2
+case-insens
+skip4
+skip5
+in nest
+in nest2
+nest back
+after nest
+called echo x
+[val]
+v2=[val]
+args [b] [a b c d]
+inblock
+lwa ["x y"] f=[C:\vcmdprobe\scripts\call_goto.bat]
+el=2
+el=1
+el=1
+el=1
+el=1
+[C:\vcmdprobe\scripts\call_goto.bat]
+zero [:zero] [call_goto.bat]
+
+#stderr 225
+The system cannot find the batch label specified - missing_label
+The system cannot find the batch label specified - eof
+'nosuchzz_cmd' is not recognized as an internal or external command,
+operable program or batch file.
+
+#exit 0

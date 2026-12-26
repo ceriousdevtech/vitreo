@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// WS2: interpreter / JIT(off) / JIT(on) differential for every recognised
-// loop shape, including faults, page crossings, overlap, DF, TSO mode and
-// Tier 1. JIT(on) vs JIT(off) must be identical (registers, flags incl. AF,
-// XMM, memory, exception record); both must match the interpreter.
+// Interpreter / JIT(off) / JIT(on) differential for every recognised loop
+// shape, including faults, page crossings, overlap, DF, TSO mode and Tier 1.
+// JIT(on) vs JIT(off) must be identical (registers, flags incl. AF, XMM,
+// memory, exception record); both must match the interpreter.
 
 #include "test_jit_loop_idiom_fixture.hpp"
 
@@ -246,6 +246,34 @@ TEST(LoopIdiomDiff, CopyOverlap) {
         diff3(kC1, false, default_data, [](CpuState& c) {
             c.gpr.set32(ESI, SRC); c.gpr.set32(EDI, SRC); c.gpr.set32(ECX, 500);
         });
+    }
+}
+
+// A software-pipelined downward vector copy: each iteration STORES the XMM
+// value loaded by the previous one, steps down, then LOADS the next. With the
+// source within one element below the destination, a bulk copy that treats it
+// as "dst[i] = src[i]" moves the data by an element (and, with a destination
+// 8 bytes off 16, by half an element). Sequential semantics are the contract.
+// movups [rcx],xmm0; sub rcx,16; movups xmm0,[rcx+rdx]; dec r9; jnz top
+constexpr u8 kPipelinedDownCopy[] = {0x0F, 0x11, 0x01, 0x48, 0x83, 0xE9, 0x10,
+                                     0x0F, 0x10, 0x04, 0x11, 0x49, 0xFF, 0xC9,
+                                     0x75, 0xF0};
+
+TEST(LoopIdiomDiff, PipelinedDownwardVectorCopyKeepsSequentialOrder) {
+    for (const i64 delta : {i64{-0x10}, i64{-0x8}, i64{-0x20}, i64{0x10}}) {
+        for (const u64 misalign : {u64{0}, u64{8}}) {
+            for (u64 n = 1; n <= 8; ++n) {
+                SCOPED_TRACE(testing::Message() << "delta=" << delta << " misalign="
+                                                << misalign << " n=" << n);
+                diff3(kPipelinedDownCopy, true, default_data, [=](CpuState& c) {
+                    const u64 top = SRC + 0x200 + misalign;
+                    c.gpr.set64(ECX, top);
+                    c.gpr.set64(EDX, static_cast<u64>(delta));
+                    c.gpr.set64(9, n);
+                    set_xmm(c, 0, 0xC0);  // the value the prologue loaded
+                });
+            }
+        }
     }
 }
 
@@ -693,7 +721,7 @@ TEST(LoopIdiomDiff, SseScanLoadMaySpanPastTerminator) {
     // 16-byte elements from 0x2F008: the last one straddles into 0x30000.
     // Only JIT(on) vs JIT(off) is compared: the existing JIT already leaves
     // XMM1 different from the interpreter on this straddling MOVDQU fault
-    // (pre-existing; owned by the interpreter / JIT ops, not WS2).
+    // (pre-existing; owned by the interpreter / JIT ops, not the loop idioms).
     const CpuSetup cpu = [](CpuState& c) {
         c.gpr.set64(EAX, 0x2F008);
         for (u8 i = 0; i < 16; ++i) c.sse.xmm[0].u8_[i] = 0;
@@ -717,11 +745,10 @@ TEST(LoopIdiomDiff, FillFromXmmValueAtEntry) {
 }
 
 // ---------------------------------------------------------------------------
-// Carried NZCV. A predecessor block (CMP) leaves its flags live in host NZCV
-// and records nzcv_kind; the loop block is then entered with those flags
-// carried. INC/DEC leave CF unchanged (Intel SDM Vol. 2 INC, DEC), so the
-// CF the F1 loop exits with is the CMP's: it must survive the success path
-// (MSR NZCV + emit_persist_live_nzcv + re-dispatch) and the decline path.
+// Incoming flags. A predecessor block (CMP) leaves its flag record and the
+// loop block is entered with it. INC/DEC leave CF unchanged (Intel SDM
+// Vol. 2 INC, DEC), so the CF the F1 loop exits with is the CMP's: it must
+// survive the success path (re-dispatch) and the decline path.
 
 TEST(LoopIdiomDiff, CarriedNzcvSurvivesBulkAndDecline) {
     // cmp eax, ebx ; then F1 at kCodeBase + 2.

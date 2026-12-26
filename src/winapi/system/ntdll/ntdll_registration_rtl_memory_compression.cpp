@@ -6,19 +6,18 @@
 ///
 /// A contiguous slice of the table that make_ntdll_ext_exports builds
 /// (see ntdll_registration.cpp). The slice boundaries follow the table's
-/// registration order, which is load-bearing: ordinals come from the
+/// registration order, which matters: ordinals come from the
 /// running `ordinal++` counter and ModuleManager derives the service
 /// veneers from entry order. Do not reorder entries or call the parts out
 /// of order.
 
 #include "winapi/system/ntdll/ntdll_registration_parts.hpp"
+#include "winapi/core/export_table.hpp"
 #include <algorithm>
 #include <cstring>
 #include <vector>
 
-namespace vitreo::winapi {
-
-using namespace ntdll;
+namespace vitreo::winapi::inline ntdll {
 
 // kernel32 exports RtlZeroMemory (and on x64 RtlMoveMemory) itself and
 // forwards the rest to these, so they are shared (ntdll_ext.hpp).
@@ -62,13 +61,10 @@ void impl_RtlMoveMemory(Marshaler& m) {
     m.set_return(0);
 }
 
-void append_rtl_memory_compression_exports(NtdllExtManager& /*mgr*/,
-                                           DllExports& exports, u16& ordinal) {
-    // RtlCopyMemory (3 args, stdcall_bytes=12)
-    // void RtlCopyMemory(VOID* dest, const VOID* src, SIZE_T length)
-    exports.entries.push_back(ExportEntry{
-        "RtlCopyMemory", ordinal++,
-        [](Marshaler& m) {
+namespace {
+
+// void RtlCopyMemory(VOID* dest, const VOID* src, SIZE_T length)
+void ntdll_RtlCopyMemory(Marshaler& m) {
             GuestAddr dest = m.arg_ptr(0);
             GuestAddr src  = m.arg_ptr(1);
             usize len = static_cast<usize>(m.arg(2));
@@ -85,31 +81,10 @@ void append_rtl_memory_compression_exports(NtdllExtManager& /*mgr*/,
                 }
             }
             m.set_return(0); // void return, STATUS_SUCCESS
-        },
-        12
-    });
+}
 
-    // RtlZeroMemory (2 args, stdcall_bytes=8)
-    // void RtlZeroMemory(VOID* dest, SIZE_T length)
-    exports.entries.push_back(ExportEntry{
-        "RtlZeroMemory", ordinal++,
-        impl_RtlZeroMemory,
-        8
-    });
-
-    // RtlMoveMemory (3 args, stdcall_bytes=12)
-    // void RtlMoveMemory(VOID* dest, const VOID* src, SIZE_T length)
-    exports.entries.push_back(ExportEntry{
-        "RtlMoveMemory", ordinal++,
-        impl_RtlMoveMemory,
-        12
-    });
-
-    // RtlFillMemory (3 args, stdcall_bytes=12)
-    // void RtlFillMemory(VOID* dest, SIZE_T length, UCHAR fill)
-    exports.entries.push_back(ExportEntry{
-        "RtlFillMemory", ordinal++,
-        [](Marshaler& m) {
+// void RtlFillMemory(VOID* dest, SIZE_T length, UCHAR fill)
+void ntdll_RtlFillMemory(Marshaler& m) {
             GuestAddr dest = m.arg_ptr(0);
             usize len = static_cast<usize>(m.arg(1));
             u8 fill = static_cast<u8>(m.arg(2) & 0xFF);
@@ -131,32 +106,30 @@ void append_rtl_memory_compression_exports(NtdllExtManager& /*mgr*/,
                 }
             }
             m.set_return(0);
-        },
-        12
-    });
+}
 
-    // ------------------------------------------------------------------
-    // RTL compression API
-    //
-    // NTSTATUS values (subset):
-    //   STATUS_SUCCESS                = 0x00000000
-    //   STATUS_INVALID_PARAMETER      = 0xC000000D
-    //   STATUS_UNSUPPORTED_COMPRESSION = 0xC000025F
-    //
-    // COMPRESSION_FORMAT_NONE   = 0
-    // COMPRESSION_FORMAT_LZNT1  = 2
-    // COMPRESSION_FORMAT_XPRESS = 3
-    // COMPRESSION_FORMAT_XPRESS_HUFF = 4
-    //
-    // PE loaders and .NET runtimes resolve these at startup; missing
-    // exports turn into hard IAT failures.  We register the full surface,
-    // implement COMPRESSION_FORMAT_NONE (raw memcpy) for completeness,
-    // and return STATUS_UNSUPPORTED_COMPRESSION for the LZ-based formats
-    // until a caller is observed to need them.
-    // TODO(rtl-compress): implement an LZNT1 decoder when a caller hits it.
-    // ------------------------------------------------------------------
+// ------------------------------------------------------------------
+// RTL compression API
+//
+// NTSTATUS values (subset):
+//   STATUS_SUCCESS                = 0x00000000
+//   STATUS_INVALID_PARAMETER      = 0xC000000D
+//   STATUS_UNSUPPORTED_COMPRESSION = 0xC000025F
+//
+// COMPRESSION_FORMAT_NONE   = 0
+// COMPRESSION_FORMAT_LZNT1  = 2
+// COMPRESSION_FORMAT_XPRESS = 3
+// COMPRESSION_FORMAT_XPRESS_HUFF = 4
+//
+// PE loaders and .NET runtimes resolve these at startup; missing
+// exports turn into hard IAT failures.  We register the full surface,
+// implement COMPRESSION_FORMAT_NONE (raw memcpy) for completeness,
+// and return STATUS_UNSUPPORTED_COMPRESSION for the LZ-based formats
+// until a caller is observed to need them.
+// TODO(rtl-compress): implement an LZNT1 decoder when a caller hits it.
+// ------------------------------------------------------------------
 
-    auto rtl_decompress_impl = [](Marshaler& m, bool /*has_workspace*/) {
+void ntdll_rtl_decompress_impl(Marshaler& m, bool /*has_workspace*/) {
         u16 format = static_cast<u16>(m.arg(0) & 0x000F);
         (void)m.arg_ptr(1); (void)m.arg(2); (void)m.arg_ptr(3); (void)m.arg(4); (void)m.arg_ptr(5);
 
@@ -168,12 +141,9 @@ void append_rtl_memory_compression_exports(NtdllExtManager& /*mgr*/,
 
         // STATUS_UNSUPPORTED_COMPRESSION until LZNT1/XPRESS decoders are implemented.
         m.set_return(static_cast<u64>(0xC000025Fu));
-    };
+}
 
-    // RtlGetCompressionWorkSpaceSize (3 args, stdcall_bytes=12)
-    exports.entries.push_back(ExportEntry{
-        "RtlGetCompressionWorkSpaceSize", ordinal++,
-        [](Marshaler& m) {
+void ntdll_RtlGetCompressionWorkSpaceSize(Marshaler& m) {
             u16 format = static_cast<u16>(m.arg(0) & 0x000F);
             GuestAddr ws_size_ptr = m.arg_ptr(1);
             GuestAddr frag_ws_ptr = m.arg_ptr(2);
@@ -191,28 +161,13 @@ void append_rtl_memory_compression_exports(NtdllExtManager& /*mgr*/,
                 status = 0xC000025Fu; // STATUS_UNSUPPORTED_COMPRESSION
             }
             m.set_return(static_cast<u64>(status));
-        },
-        12
-    });
+}
 
-    // RtlDecompressBuffer (6 args, stdcall_bytes=24)
-    exports.entries.push_back(ExportEntry{
-        "RtlDecompressBuffer", ordinal++,
-        [rtl_decompress_impl](Marshaler& m) { rtl_decompress_impl(m, false); },
-        24
-    });
+void ntdll_RtlDecompressBuffer(Marshaler& m) { ntdll_rtl_decompress_impl(m, false); }
 
-    // RtlDecompressBufferEx (7 args, stdcall_bytes=28)
-    exports.entries.push_back(ExportEntry{
-        "RtlDecompressBufferEx", ordinal++,
-        [rtl_decompress_impl](Marshaler& m) { rtl_decompress_impl(m, true); },
-        28
-    });
+void ntdll_RtlDecompressBufferEx(Marshaler& m) { ntdll_rtl_decompress_impl(m, true); }
 
-    // RtlCompressBuffer (8 args, stdcall_bytes=32)
-    exports.entries.push_back(ExportEntry{
-        "RtlCompressBuffer", ordinal++,
-        [](Marshaler& m) {
+void ntdll_RtlCompressBuffer(Marshaler& m) {
             u16 format = static_cast<u16>(m.arg(0) & 0x000F);
             GuestAddr uncomp_buf = m.arg_ptr(1);
             u32 uncomp_size = static_cast<u32>(m.arg(2));
@@ -252,9 +207,41 @@ void append_rtl_memory_compression_exports(NtdllExtManager& /*mgr*/,
                 (void)m.write_u32(final_comp_ptr, bytes_written);
             }
             m.set_return(static_cast<u64>(status));
-        },
-        32
-    });
 }
 
-} // namespace vitreo::winapi
+// The ordinals here are placeholders: append_rtl_memory_compression_exports
+// gives each appended row the next value of the running `ordinal` counter,
+// in row order, exactly as each `ordinal++` push did.
+constexpr ExportRow<void> kRtlMemoryCompressionExports[] = {
+    // RtlCopyMemory (3 args, stdcall_bytes=12)
+    row<void, ntdll_RtlCopyMemory>("RtlCopyMemory", 0, 12),
+    // RtlZeroMemory (2 args, stdcall_bytes=8)
+    // void RtlZeroMemory(VOID* dest, SIZE_T length)
+    row<void, impl_RtlZeroMemory>("RtlZeroMemory", 0, 8),
+    // RtlMoveMemory (3 args, stdcall_bytes=12)
+    // void RtlMoveMemory(VOID* dest, const VOID* src, SIZE_T length)
+    row<void, impl_RtlMoveMemory>("RtlMoveMemory", 0, 12),
+    // RtlFillMemory (3 args, stdcall_bytes=12)
+    row<void, ntdll_RtlFillMemory>("RtlFillMemory", 0, 12),
+    // RtlGetCompressionWorkSpaceSize (3 args, stdcall_bytes=12)
+    row<void, ntdll_RtlGetCompressionWorkSpaceSize>("RtlGetCompressionWorkSpaceSize", 0, 12),
+    // RtlDecompressBuffer (6 args, stdcall_bytes=24)
+    row<void, ntdll_RtlDecompressBuffer>("RtlDecompressBuffer", 0, 24),
+    // RtlDecompressBufferEx (7 args, stdcall_bytes=28)
+    row<void, ntdll_RtlDecompressBufferEx>("RtlDecompressBufferEx", 0, 28),
+    // RtlCompressBuffer (8 args, stdcall_bytes=32)
+    row<void, ntdll_RtlCompressBuffer>("RtlCompressBuffer", 0, 32),
+};
+
+}  // namespace
+
+void append_rtl_memory_compression_exports(NtdllExtManager& /*mgr*/,
+                                           DllExports& exports, u16& ordinal) {
+    const usize first = exports.entries.size();
+    append_rows(exports, kRtlMemoryCompressionExports);
+    for (usize i = first; i < exports.entries.size(); ++i) {
+        exports.entries[i].ordinal = ordinal++;
+    }
+}
+
+} // namespace vitreo::winapi::ntdll

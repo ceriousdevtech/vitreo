@@ -55,13 +55,13 @@ TEST_F(D3D11MetalTest, ColourLutBakeThroughAGeometryShaderFillsEveryWSlice) {
     bind_bake(vs, gs, ps, rtv);
     context_call(17, {0});  // IASetInputLayout(NULL): no vertex input
     const u64 skips = d3d11_skip_events();
-    const auto encoded = graphics::MetalDevice::instance().draw_encode_counts();
+    const auto encoded = ::vitreo::graphics::MetalDevice::instance().draw_encode_counts();
     context_call(21, {4, kSide, 0, 0});  // DrawInstanced(4, 32, 0, 0)
     context_call(33, {0, 0, 0});         // unbind the RTV
     expect_lut(volume);
     EXPECT_EQ(d3d11_skip_events(), skips)
         << "a skip / REJECT / failed line was counted for the bake";
-    EXPECT_EQ(graphics::MetalDevice::instance().draw_encode_counts().dropped,
+    EXPECT_EQ(::vitreo::graphics::MetalDevice::instance().draw_encode_counts().dropped,
               encoded.dropped);
 }
 
@@ -195,11 +195,10 @@ TEST_F(D3D11MetalTest, StencilRefPixelShaderWritesTheStencilBuffer) {
     ASSERT_EQ(memory.read_u32(options2).value(), 1u)
         << "PSSpecifiedStencilRefSupported";
     // UnifiedMemoryArchitecture: 0 on the real Apple-silicon device too (the
-    // discrete-class adapter profile, .docs/contracts/dxgi.md); the host fact
-    // stays on the backend.
+    // discrete-class adapter profile); the host fact stays on the backend.
     EXPECT_EQ(memory.read_u32(options2 + 28).value(), 0u)
         << "UnifiedMemoryArchitecture, host unified="
-        << graphics::MetalDevice::instance().has_unified_memory();
+        << ::vitreo::graphics::MetalDevice::instance().has_unified_memory();
 
     const GuestAddr vs =
         shader(12, sref_vs_fullscreen, sizeof(sref_vs_fullscreen));
@@ -238,7 +237,7 @@ TEST_F(D3D11MetalTest, StencilRefPixelShaderWritesTheStencilBuffer) {
     const GuestAddr dsv = memory.read_u64(out).value();
 
     // D3D11_DEPTH_STENCIL_DESC: depth off; stencil on, masks 0xFF, front and
-    // back { KEEP (1), KEEP (1), REPLACE (3), ALWAYS (8) }.
+    // back { KEEP (1), KEEP (1), REPLACE (3), always (8) }.
     const std::array<u32, 13> dss_desc{0, 0, 2, 1, 0x0000FFFFu,
                                        1, 1, 3, 8, 1, 1, 3, 8};
     out = out_slot();

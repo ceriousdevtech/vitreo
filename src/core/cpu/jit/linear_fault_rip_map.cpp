@@ -30,6 +30,7 @@
 #include <mutex>
 #include <new>
 #include <pthread.h>
+#include <vector>
 #include <sys/mman.h>
 #include <libkern/OSCacheControl.h>
 #include <unistd.h>
@@ -46,7 +47,7 @@ namespace {
 // allocation. Nodes are unlinked and freed only after the arena admission gate
 // is closed and every execution/compile lease has drained.
 //
-// Storage is ONE allocation per block: the header, then `site_count`
+// Storage is one allocation per block: the header, then `site_count`
 // interval records, then `flag_count` flag-recovery entries for only the
 // sites that elided a flag store. The public JitRipSite carries a 24-byte
 // JitFlagRecovery on every site, active on few; copying it verbatim cost
@@ -55,25 +56,14 @@ namespace {
 //
 // The records themselves are compact too, because this table is held for
 // every translation in the arena for the process lifetime:
-//  - a site is 8 bytes (16-bit host offsets, a 32-bit guest RIP delta from
-//    the block's first site) whenever the block fits -- every real block
-//    does; the 16-byte wide form (`JitRipBlock::wide`) is kept for a block
-//    longer than 64 KiB of native code or one whose RIPs span 4 GiB;
+//  - a site is what changed since the one before it (put_rip_site): three
+//    bytes for nearly every one. They are only ever read in order, by a
+//    fault, so nothing needs to index them;
 //  - a flag entry is an 8-byte head plus one u64 per immediate it actually
 //    carries (`RipFlagHead::imm_mask`), instead of a 32-byte entry holding
 //    two u64 immediates whether or not the operand was an immediate.
-// MEASURED in tests/cpu/test_jit_memory_footprint.cpp on a 10-instruction
+// Measured in tests/cpu/test_jit_memory_footprint.cpp on a 10-instruction
 // block with 3 elided flag stores: 320 -> 176 bytes.
-struct CompactRipSite {
-    u32 host_begin;
-    u32 host_end;
-    GuestAddr guest_rip;
-};
-struct NarrowRipSite {
-    u16 host_begin;
-    u16 host_end;
-    u32 rip_delta;          ///< guest_rip - JitRipBlock::base_rip
-};
 struct RipFlagHead {
     u16 site;               ///< index into the site array
     u8 flag_op;
@@ -85,12 +75,40 @@ struct RipFlagHead {
     /// descriptor's rsp_undo as a 6-bit two's-complement value.
     u8 imm_mask;
 };
-static_assert(sizeof(RipFlagHead) == 8 && sizeof(NarrowRipSite) == 8,
-              "compact RIP records are 8-byte units");
+static_assert(sizeof(RipFlagHead) == 8);
+
+/// A number in as few bytes as it needs, seven bits each, low ones first.
+[[nodiscard]] inline usize put_number(u8* out, u64 value) noexcept {
+    usize n = 0;
+    for (; value >= 0x80; value >>= 7) out[n++] = static_cast<u8>(value | 0x80);
+    out[n++] = static_cast<u8>(value);
+    return n;
+}
+[[nodiscard]] inline u64 take_number(const u8*& at) noexcept {
+    u64 value = 0;
+    for (unsigned shift = 0;; shift += 7) {
+        const u8 byte = *at++;
+        value |= u64{byte & 0x7Fu} << shift;
+        if (byte < 0x80 || shift == 63) return value;
+    }
+}
+/// The longest a site can be: two 32-bit numbers and a 64-bit one.
+constexpr usize kMaxRipSiteBytes = 5 + 5 + 10;
+/// A site after one that ended at host offset @p end with guest RIP @p rip:
+/// the gap to it, its length, and the signed step of the RIP.
+[[nodiscard]] inline usize put_rip_site(u8* out, u32 end, GuestAddr rip,
+                                        u32 host_begin, u32 host_end,
+                                        GuestAddr guest_rip) noexcept {
+    const i64 step = static_cast<i64>(guest_rip - rip);
+    usize n = put_number(out, host_begin - end);
+    n += put_number(out + n, host_end - host_begin);
+    n += put_number(out + n, static_cast<u64>(step) << 1 ^ static_cast<u64>(step >> 63));
+    return n;
+}
 struct JitRipBlock {
     uintptr_t lo{0};
     JitRipBlock* next{nullptr};
-    GuestAddr base_rip{0};      ///< narrow sites add their delta to this
+    GuestAddr base_rip{0};      ///< the first site's
     u32 code_size{0};
     u16 site_count{0};
     u16 flag_count{0};
@@ -99,8 +117,7 @@ struct JitRipBlock {
     /// Both fit 16 bits because a split block lies inside one 32 KiB window.
     u16 cold_offset{0};
     u16 cold_size{0};           ///< 0: the block is one range
-    bool wide{false};           ///< sites are CompactRipSite, not Narrow
-    u8 pad_[3]{};
+    u32 site_bytes{0};          ///< of the sites; the flag entries follow
 
     /// End of everything the block owns (its cold range, if any).
     [[nodiscard]] uintptr_t hi() const noexcept {
@@ -118,33 +135,36 @@ struct JitRipBlock {
     [[nodiscard]] u8* payload() noexcept {
         return reinterpret_cast<u8*>(this) + sizeof(JitRipBlock);
     }
-    [[nodiscard]] usize site_bytes() const noexcept {
-        return static_cast<usize>(site_count) *
-               (wide ? sizeof(CompactRipSite) : sizeof(NarrowRipSite));
-    }
     [[nodiscard]] const u8* flag_entries() const noexcept {
-        return payload() + site_bytes();
+        return payload() + site_bytes;
     }
-    [[nodiscard]] u8* flag_entries() noexcept { return payload() + site_bytes(); }
+    [[nodiscard]] u8* flag_entries() noexcept { return payload() + site_bytes; }
 
-    /// Host interval and guest RIP of site @p i in either layout.
-    void site(u32 i, u32& host_begin, u32& host_end,
-              GuestAddr& guest_rip) const noexcept {
-        if (wide) {
-            const auto* s = reinterpret_cast<const CompactRipSite*>(payload()) + i;
-            host_begin = s->host_begin;
-            host_end = s->host_end;
-            guest_rip = s->guest_rip;
-        } else {
-            const auto* s = reinterpret_cast<const NarrowRipSite*>(payload()) + i;
-            host_begin = s->host_begin;
-            host_end = s->host_end;
-            guest_rip = base_rip + s->rip_delta;
-        }
-    }
 };
 static_assert(sizeof(JitRipBlock) == 56, "RIP block header is 56 bytes");
-static_assert(sizeof(JitRipBlock) % 8 == 0, "site array must start aligned");
+/// The sites of a block, in order.
+class RipSites {
+public:
+    explicit RipSites(const JitRipBlock& block) noexcept
+        : guest_rip(block.base_rip), m_at(block.payload()), m_left(block.site_count) {}
+    /// Moves to the next site; false past the last one.
+    [[nodiscard]] bool next() noexcept {
+        if (m_left == 0) return false;
+        --m_left;
+        host_begin = host_end + static_cast<u32>(take_number(m_at));
+        host_end = host_begin + static_cast<u32>(take_number(m_at));
+        const u64 step = take_number(m_at);
+        guest_rip += step >> 1 ^ (u64{0} - (step & 1));
+        return true;
+    }
+    u32 host_begin{0};
+    u32 host_end{0};
+    GuestAddr guest_rip;
+
+private:
+    const u8* m_at;
+    u32 m_left;
+};
 static_assert(std::is_trivially_destructible_v<JitRipBlock>,
               "retire frees the raw allocation without a destructor");
 
@@ -165,10 +185,14 @@ static_assert(std::is_trivially_destructible_v<JitRipBlock>,
     // Sign-extend the 6-bit field in bits 7:2.
     return static_cast<i8>(static_cast<i8>(imm_mask & 0xFCu) >> 2);
 }
-[[nodiscard]] inline usize rip_flag_entry_bytes(u8 imm_mask) noexcept {
+/// RipFlagHead::mode bit 7: one more u64 follows the immediates, holding
+/// JitFlagRecovery::xmm_in_v. Every real Mode fits bits 6:0.
+constexpr u8 kRipModeXmmPayload = 0x80;
+[[nodiscard]] inline usize rip_flag_entry_bytes(u8 imm_mask, u8 mode) noexcept {
     return sizeof(RipFlagHead) +
            sizeof(u64) * (static_cast<usize>(imm_mask & 1u) +
-                          static_cast<usize>((imm_mask >> 1) & 1u));
+                          static_cast<usize>((imm_mask >> 1) & 1u) +
+                          static_cast<usize>((mode & kRipModeXmmPayload) != 0));
 }
 inline u64 load_u64_unaligned(const u8* p) noexcept {
     u64 v;
@@ -195,7 +219,7 @@ static_assert(std::atomic<JitRipBlock*>::is_always_lock_free,
 /// Most granules any published block extends past its start granule. It only
 /// grows, and it is stored (release) before the node is linked.
 std::atomic<uintptr_t> g_jit_rip_max_span{0};
-std::mutex g_jit_rip_blocks_mutex;
+JitLeafLock g_jit_rip_blocks_mutex;
 
 [[nodiscard]] inline std::atomic<JitRipBlock*>& rip_bucket(
     uintptr_t granule) noexcept {
@@ -208,7 +232,7 @@ std::mutex g_jit_rip_blocks_mutex;
 /// as a raw byte so the fault interface does not depend on CpuState's headers,
 /// so this is the one place the two representations are tied together.
 constexpr u8 kMaxFlagOpByte =
-    static_cast<u8>(CpuState::FlagOp::Ror64_1);
+    static_cast<u8>(CpuState::FlagOp::Mul64);
 
 bool publish_jit_rip_block(uintptr_t code, u32 code_size,
                            const JitRipSite* sites, u32 site_count,
@@ -250,6 +274,9 @@ bool publish_jit_rip_block(uintptr_t code, u32 code_size,
         if (site.flags.rsp_undo < -32 || site.flags.rsp_undo > 31) {
             return reject("rsp undo out of range");
         }
+        if ((site.flags.xmm_in_v & 0x8000u) != 0) {
+            return reject("xmm register map");
+        }
         if (site.flags.active()) {
             if (site.flags.flag_op > kMaxFlagOpByte) return reject("flag opcode");
             if (site.flags.width != 32 && site.flags.width != 64) return reject("flag width");
@@ -270,7 +297,7 @@ bool publish_jit_rip_block(uintptr_t code, u32 code_size,
                 }
             }
             // RecomputeDst asks the handler to redo the x86 operation. Only
-            // the ten ops it implements may be published in that mode —
+            // the ten ops it implements may be published in that mode --
             // otherwise the handler would reach its default and silently
             // decline to reconstruct, leaving the guest whatever flags the
             // elided store did not write.
@@ -315,14 +342,18 @@ bool publish_jit_rip_block(uintptr_t code, u32 code_size,
     if (site_count > std::numeric_limits<u16>::max()) {
         return reject("too many sites");
     }
-    // Narrow layout whenever every host offset fits 16 bits and every guest
-    // RIP is within 4 GiB above the first site's.
-    const GuestAddr base_rip = sites[0].guest_rip;
-    bool wide = code_size > std::numeric_limits<u16>::max();
-    for (u32 i = 0; i < site_count && !wide; ++i) {
-        const GuestAddr rip = sites[i].guest_rip;
-        if (rip < base_rip || rip - base_rip > std::numeric_limits<u32>::max()) {
-            wide = true;
+    static thread_local std::vector<u8> packed;
+    packed.resize(site_count * kMaxRipSiteBytes);
+    usize site_bytes = 0;
+    {
+        u32 end = 0;
+        GuestAddr rip = sites[0].guest_rip;
+        for (u32 i = 0; i < site_count; ++i) {
+            site_bytes += put_rip_site(packed.data() + site_bytes, end, rip,
+                                       sites[i].host_begin, sites[i].host_end,
+                                       sites[i].guest_rip);
+            end = sites[i].host_end;
+            rip = sites[i].guest_rip;
         }
     }
     u32 flag_count = 0;
@@ -330,46 +361,34 @@ bool publish_jit_rip_block(uintptr_t code, u32 code_size,
     for (u32 i = 0; i < site_count; ++i) {
         if (!sites[i].flags.published()) continue;
         ++flag_count;
-        flag_bytes += rip_flag_entry_bytes(rip_flag_imm_mask(sites[i].flags));
+        flag_bytes += rip_flag_entry_bytes(
+            rip_flag_imm_mask(sites[i].flags),
+            sites[i].flags.xmm_in_v != 0 ? kRipModeXmmPayload : u8{0});
     }
-    const usize site_bytes =
-        static_cast<usize>(site_count) *
-        (wide ? sizeof(CompactRipSite) : sizeof(NarrowRipSite));
     void* raw = ::operator new(sizeof(JitRipBlock) + site_bytes + flag_bytes,
                                std::nothrow);
     if (raw == nullptr) return reject("allocation failure");
     auto* block = new (raw) JitRipBlock{};
     block->lo = code;
     block->code_size = code_size;
-    block->base_rip = base_rip;
+    block->base_rip = sites[0].guest_rip;
     block->site_count = static_cast<u16>(site_count);
     block->flag_count = static_cast<u16>(flag_count);
     block->pins = pins;
-    block->wide = wide;
+    block->site_bytes = static_cast<u32>(site_bytes);
     block->cold_offset = static_cast<u16>(cold_offset);
     block->cold_size = static_cast<u16>(cold_size);
-    if (wide) {
-        auto* compact = reinterpret_cast<CompactRipSite*>(block->payload());
-        for (u32 i = 0; i < site_count; ++i) {
-            compact[i] = CompactRipSite{sites[i].host_begin, sites[i].host_end,
-                                        sites[i].guest_rip};
-        }
-    } else {
-        auto* narrow = reinterpret_cast<NarrowRipSite*>(block->payload());
-        for (u32 i = 0; i < site_count; ++i) {
-            narrow[i] = NarrowRipSite{
-                static_cast<u16>(sites[i].host_begin),
-                static_cast<u16>(sites[i].host_end),
-                static_cast<u32>(sites[i].guest_rip - base_rip)};
-        }
-    }
+    std::memcpy(block->payload(), packed.data(), site_bytes);
     u8* cursor = block->flag_entries();
     for (u32 i = 0; i < site_count; ++i) {
         const JitFlagRecovery& flags = sites[i].flags;
         if (!flags.published()) continue;
         const u8 imm_mask = rip_flag_imm_mask(flags);
+        const bool xmm = flags.xmm_in_v != 0;
         RipFlagHead head{static_cast<u16>(i), flags.flag_op, flags.src_reg,
-                         flags.dst_reg, flags.width, flags.mode,
+                         flags.dst_reg, flags.width,
+                         static_cast<u8>(flags.mode |
+                                         (xmm ? kRipModeXmmPayload : u8{0})),
                          static_cast<u8>(imm_mask | rip_undo_bits(flags.rsp_undo))};
         std::memcpy(cursor, &head, sizeof(head));
         cursor += sizeof(head);
@@ -381,11 +400,15 @@ bool publish_jit_rip_block(uintptr_t code, u32 code_size,
             store_u64_unaligned(cursor, flags.dst_imm);
             cursor += sizeof(u64);
         }
+        if (xmm) {
+            store_u64_unaligned(cursor, flags.xmm_in_v);
+            cursor += sizeof(u64);
+        }
     }
 
     const uintptr_t first = block->lo >> kRipGranuleShift;
     const uintptr_t span = ((block->hi() - 1) >> kRipGranuleShift) - first;
-    std::lock_guard<std::mutex> lock(g_jit_rip_blocks_mutex);
+    std::lock_guard<JitLeafLock> lock(g_jit_rip_blocks_mutex);
     if (span > g_jit_rip_max_span.load(std::memory_order_relaxed)) {
         g_jit_rip_max_span.store(span, std::memory_order_release);
     }
@@ -408,12 +431,11 @@ bool jit_fault_metadata_for_pc(uintptr_t host_pc,
             out.has_guest_rip = false;
             out.flags = JitFlagRecovery{};
             const u32 offset = static_cast<u32>(host_pc - block->lo);
-            for (u32 i = 0; i < block->site_count; ++i) {
-                u32 host_begin, host_end;
-                GuestAddr guest_rip;
-                block->site(i, host_begin, host_end, guest_rip);
-                if (offset >= host_begin && offset < host_end) {
-                    out.guest_rip = guest_rip;
+            out.block_rip = block->base_rip;
+            RipSites site(*block);
+            for (u32 i = 0; site.next(); ++i) {
+                if (offset >= site.host_begin && offset < site.host_end) {
+                    out.guest_rip = site.guest_rip;
                     out.has_guest_rip = true;
                     // Entries are in site order and variable-length; walk
                     // them until the site index passes ours.
@@ -428,7 +450,8 @@ bool jit_fault_metadata_for_pc(uintptr_t host_pc,
                             out.flags.src_reg = head.src_reg;
                             out.flags.dst_reg = head.dst_reg;
                             out.flags.width = head.width;
-                            out.flags.mode = head.mode;
+                            out.flags.mode = static_cast<u8>(
+                                head.mode & ~kRipModeXmmPayload);
                             out.flags.rsp_undo = rip_undo_from_head(head.imm_mask);
                             if (head.imm_mask & 1u) {
                                 out.flags.src_imm = load_u64_unaligned(imm);
@@ -436,14 +459,19 @@ bool jit_fault_metadata_for_pc(uintptr_t host_pc,
                             }
                             if (head.imm_mask & 2u) {
                                 out.flags.dst_imm = load_u64_unaligned(imm);
+                                imm += sizeof(u64);
+                            }
+                            if (head.mode & kRipModeXmmPayload) {
+                                out.flags.xmm_in_v = static_cast<u16>(
+                                    load_u64_unaligned(imm));
                             }
                             break;
                         }
-                        cursor += rip_flag_entry_bytes(head.imm_mask);
+                        cursor += rip_flag_entry_bytes(head.imm_mask, head.mode);
                     }
                     return true;
                 }
-                if (offset < host_begin) break;
+                if (offset < site.host_begin) break;
             }
             return true;
         }
@@ -547,20 +575,23 @@ bool jit_flag_recovery_for_guest_rip(uintptr_t block_pc, GuestAddr guest_rip,
             // flag entry names its site; scan them in order and stop at the
             // first whose site carries this RIP.
             const u8* cursor = block->flag_entries();
+            RipSites site(*block);
+            u32 seen = 0;
             for (u32 k = 0; k < block->flag_count; ++k) {
                 RipFlagHead head;
                 std::memcpy(&head, cursor, sizeof(head));
-                u32 host_begin, host_end;
-                GuestAddr site_rip;
-                block->site(head.site, host_begin, host_end, site_rip);
-                if (site_rip == guest_rip) {
+                while (seen <= head.site && site.next()) ++seen;
+                if (site.guest_rip == guest_rip) {
                     const u8* imm = cursor + sizeof(head);
                     out.has_guest_rip = true;
                     out.flags.flag_op = head.flag_op;
                     out.flags.src_reg = head.src_reg;
                     out.flags.dst_reg = head.dst_reg;
                     out.flags.width = head.width;
-                    out.flags.mode = head.mode;
+                    // By RIP there is no PC, so no xmm_in_v: that map is
+                    // only true at the PCs of the interval itself.
+                    out.flags.mode = static_cast<u8>(
+                        head.mode & ~kRipModeXmmPayload);
                     out.flags.rsp_undo = rip_undo_from_head(head.imm_mask);
                     if (head.imm_mask & 1u) {
                         out.flags.src_imm = load_u64_unaligned(imm);
@@ -571,7 +602,7 @@ bool jit_flag_recovery_for_guest_rip(uintptr_t block_pc, GuestAddr guest_rip,
                     }
                     return true;
                 }
-                cursor += rip_flag_entry_bytes(head.imm_mask);
+                cursor += rip_flag_entry_bytes(head.imm_mask, head.mode);
             }
             return true;
         }
@@ -581,7 +612,7 @@ bool jit_flag_recovery_for_guest_rip(uintptr_t block_pc, GuestAddr guest_rip,
 
 void retire_jit_rip_range(uintptr_t lo, uintptr_t hi) noexcept {
     if (lo >= hi) return;
-    std::lock_guard<std::mutex> lock(g_jit_rip_blocks_mutex);
+    std::lock_guard<JitLeafLock> lock(g_jit_rip_blocks_mutex);
     // A block wholly inside [lo, hi) starts in one of these granules. Past
     // kRipBucketCount granules every bucket is visited exactly once.
     const uintptr_t first = lo >> kRipGranuleShift;

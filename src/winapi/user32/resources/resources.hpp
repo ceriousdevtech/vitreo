@@ -13,13 +13,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-
-namespace vitreo::winapi {
-
-class Marshaler;
-class ModuleManager;
-
-} // namespace vitreo::winapi
+#include "winapi/fwd.hpp"
 
 namespace vitreo { class GuestMemory; }
 namespace vitreo::windowing {
@@ -27,7 +21,7 @@ class CocoaBridge;
 class HwndManager;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // MessageBox types
 namespace mb {
@@ -337,4 +331,4 @@ private:
 
 DllExports create_resource_thunks(ResourceManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

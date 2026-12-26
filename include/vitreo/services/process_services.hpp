@@ -6,10 +6,13 @@
 
 #include <vitreo/types.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 class ProcessManager;
+} // namespace vitreo::winapi::kernel32
+
+namespace vitreo::winapi::inline ntdll {
 class ThreadManager;
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ntdll
 
 namespace vitreo {
 

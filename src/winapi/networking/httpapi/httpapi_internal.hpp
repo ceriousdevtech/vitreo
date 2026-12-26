@@ -6,6 +6,7 @@
 ///        sessions, URL groups, request queues, connections and requests.
 
 #include "httpapi.hpp"
+#include "winapi/system/ntdll/io/thread_io_pending.hpp"
 
 #include <array>
 #include <atomic>
@@ -22,7 +23,7 @@
 
 #include <sys/socket.h>
 
-namespace vitreo::winapi::httpapi {
+namespace vitreo::winapi::inline httpapi {
 
 // ---------------------------------------------------------------------------
 // http.h / winerror.h / ntstatus.h values (Windows SDK 10.0.26100.0)
@@ -274,6 +275,8 @@ struct Waiter {
     GuestAddr overlapped = 0;   // 0: a synchronous caller blocked on State::cv
     bool is_64bit = true;
     u32 thread_id = 0;
+    /// GetThreadIOPendingFlag: thread_id has I/O pending until delivered.
+    IoPendingToken pending_mark;
     // Result for a synchronous caller.
     bool done = false;
     u32 error = 0;
@@ -368,7 +371,7 @@ struct Completion {
 
 } // namespace vitreo::winapi::httpapi
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline httpapi {
 
 struct HttpApiManager::State {
     HandleTable* handles = nullptr;
@@ -431,4 +434,4 @@ struct HttpApiManager::State {
     void finish_connection(const std::shared_ptr<httpapi::Connection>& conn);
 };
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::httpapi

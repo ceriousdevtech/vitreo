@@ -11,15 +11,18 @@
 /// action pages, "Obtaining Context Information for Deferred Execution Custom
 /// Actions", "Restricted Public Properties", ALLUSERS, the session function
 /// pages), MsiQuery.h/Msi.h, and tools/oracle_probe/msi_engine_session_probe.c
-/// (msi_engine32/64.expected). See .docs/contracts/msi/engine.md.
+/// (msi_engine32/64.expected).
 
+#include "platform/host_computer_name.hpp"
+#include "platform/host_user_name.hpp"
 #include "winapi/system/msi/msi_core.hpp"
 #include "winapi/system/msi/msi.hpp"
 #include "winapi/system/msi/msi_engine.hpp"
+#include "winapi/system/msi/msi_features.hpp"
 #include "winapi/system/msi/msi_customaction.hpp"
 #include "winapi/system/msi/msi_ui.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "capsule/registry/registry.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "core/pe/os_version.hpp"
@@ -31,7 +34,7 @@
 #include <cstring>
 #include <ctime>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 namespace {
 
@@ -295,8 +298,8 @@ MachineState default_machine_state(capsule::Registry* registry, const std::wstri
     // The capsule identity and layout: kernel32 EnvironmentManager defaults
     // (COMPUTERNAME, USERNAME, USERPROFILE, TEMP, ProgramData) and the
     // shell32 known-folder expansion (C:\Users\Default profile).
-    m.computer_name = "VITREO";
-    m.logon_user = "Default";
+    m.computer_name = platform::host_computer_name().netbios;
+    m.logon_user = platform::host_user_name();
     m.user_sid = std::string(user_sid.begin(), user_sid.end());
     m.admin_user = true;   // capsule guests run with administrator rights
     m.elevated = true;
@@ -1036,6 +1039,34 @@ u32 action_install_validate(ActionContext& ctx) {
     // Learn InstallValidate: volumes with costs must have the space; with too
     // little, PROMPTROLLBACKCOST decides (P prompt, D disable rollback, F fail).
     Session& s = ctx.session();
+    // A verbose log lists each feature's and component's installed, request
+    // and action states as InstallValidate starts (Windows /l*v logs,
+    // tools/oracle_probe/msi_uninstall_audacity.expected).
+    if (Engine* e = s.engine()) {
+        auto name = [](i32 st) -> const char* {
+            switch (st) {
+                case install_state::kAbsent: return "Absent";
+                case install_state::kLocal: return "Local";
+                case install_state::kSource: return "Source";
+                case install_state::kAdvertised: return "Advertise";
+                case install_state::kBroken: return "Broken";
+                default: return "Null";
+            }
+        };
+        FeatureModel& fm = feature_model(s);
+        auto line = [&](const char* kind, const std::string& n, i32 in, i32 rq, i32 ac) {
+            e->log(kLogVerbose, std::string(kind) + ": " + n + "; Installed: " + name(in) + ";   Request: " +
+                                    name(rq) + ";   Action: " + name(ac));
+        };
+        for (const std::string& n : fm.feature_order) {
+            const FeatureInfo& f = fm.features[n];
+            line("Feature", n, f.installed, f.request, f.action);
+        }
+        for (const std::string& n : fm.component_order) {
+            const ComponentInfo& c = fm.components[n];
+            line("Component", n, c.installed, c.request, c.action);
+        }
+    }
     s.set_property("CostingComplete", "1");
     if (s.property("OutOfDiskSpace") != "1") return kErrSuccess;
     const std::string mode = s.property("PROMPTROLLBACKCOST");
@@ -1237,7 +1268,7 @@ void register_engine_actions(ActionRegistry& r) {
 // implementation; A strings are CP_ACP and A counts are in bytes.
 // ---------------------------------------------------------------------------
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 namespace {
 

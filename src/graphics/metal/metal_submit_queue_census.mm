@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file metal_submit_queue_census.mm
-/// @brief P0 state census, backend half (VITREO_D3D11_STATE_CENSUS=1;
+/// @brief state census, backend half (VITREO_D3D11_STATE_CENSUS=1;
 ///        DIAGNOSTIC).
 
 #import <Metal/Metal.h>
@@ -19,9 +19,11 @@
 #include "graphics/metal/metal_swapchain.hpp"
 #include "graphics/metal/metal_texture.hpp"
 
+#include <vitreo/hash.hpp>
 #include <vitreo/present_cpu.hpp>
 #include "graphics/contracts/delta_record.hpp"
 #include "graphics/contracts/slim_record.hpp"
+#include "core/base/graphics_shared_switches.hpp"
 
 #include <algorithm>
 #include <string>
@@ -34,16 +36,14 @@
 
 namespace vitreo::graphics {
 
-// ---- P0 state census, backend half (VITREO_D3D11_STATE_CENSUS=1).
-// DIAGNOSTIC (Track R round 3 design §6.1): per recorded draw, the handles
-// the CsDraw retains (release_draw's fields) and which CsDraw fields differ
-// from the previous draw recorded on the same thread -- what a delta record
-// would carry. Reads the draw, changes nothing. `[r3-census] backend` every
-// 2^16 draws per recording thread.
-const bool g_draw_census = [] {
-    const char* v = std::getenv("VITREO_D3D11_STATE_CENSUS");
-    return v != nullptr && v[0] != '\0' && !(v[0] == '0' && v[1] == '\0');
-}();
+// ---- state census, backend half (VITREO_D3D11_STATE_CENSUS=1).
+// Diagnostic: per recorded draw, the handles the CsDraw retains
+// (release_draw's fields) and which CsDraw fields differ from the previous
+// draw recorded on the same thread -- what a delta record would carry. Reads
+// the draw, changes nothing. `[r3-census] backend` every 2^16 draws per
+// recording thread.
+const bool g_draw_census =
+    switches::graphics_shared::d3d11_state_census.enabled();
 
 namespace {
 /// The delta-record field classes the census counts.
@@ -105,9 +105,7 @@ struct DrawCensus {
 };
 
 u64 census_hash(const u8* bytes, usize size) {
-    u64 h = 0xcbf29ce484222325ull;
-    for (usize i = 0; i < size; ++i) h = (h ^ bytes[i]) * 0x100000001b3ull;
-    return h ^ size;
+    return fnv1a64_bytes(bytes, size) ^ size;
 }
 
 template <class A>
@@ -258,6 +256,6 @@ void census_note_seen(std::vector<void*>& seen, void* object) {
     c.samplers_seen.clear();
     c.dss_seen.clear();
 }
-// ---- end P0 state census
+// ---- end state census
 
 } // namespace vitreo::graphics

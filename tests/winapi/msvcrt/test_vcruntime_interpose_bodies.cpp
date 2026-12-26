@@ -415,7 +415,7 @@ TEST_F(VcrtBodies, WrapFaultsNotCaps) {
 }
 
 // ---------------------------------------------------------------------------
-// Task 2: internal class-A host entries and the raise path
+// Internal class-A host entries and the raise path
 // ---------------------------------------------------------------------------
 
 TEST(VcrtBodiesEntries, InternalVcrtExportsAreHiddenAndClassA) {

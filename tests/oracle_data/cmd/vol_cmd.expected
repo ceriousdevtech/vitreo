@@ -1,0 +1,19 @@
+#stdout 306
+ Volume in drive C has no label.
+ Volume Serial Number is EA02-58D9
+el=0
+ Volume in drive C has no label.
+ Volume Serial Number is EA02-58D9
+el=0
+
+el=1
+ Volume in drive C has no label.
+ Volume Serial Number is EA02-58D9
+ Volume in drive C has no label.
+ Volume Serial Number is EA02-58D9
+el=0
+
+#stderr 44
+The system cannot find the path specified.
+
+#exit 0

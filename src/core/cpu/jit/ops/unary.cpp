@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — INC, DEC, NEG and NOT at 8, 16 and 32 bits; the
+// Vitreo JIT -- INC, DEC, NEG and not at 8, 16 and 32 bits; the
 //              32-bit-path twin of ops/unary64.cpp.
 //
 // One family of compile_arithmetic's lowerings, split out of
@@ -21,7 +21,7 @@
 namespace vitreo::cpu::jit {
 
 // ============================================================================
-// Unary RMW macro — shared by INC/DEC/NEG/NOT
+// Unary RMW macro -- shared by INC/DEC/NEG/NOT
 // ============================================================================
 #define EMIT_UNARY_RMW(op_emit, flag_op, result_reg)                          \
     do {                                                                       \
@@ -37,8 +37,8 @@ namespace vitreo::cpu::jit {
         }                                                                      \
         emit(arm64::mov_w(REG_SCRATCH1, REG_SCRATCH0));                        \
         op_emit;                                                               \
-        emit_set_lazy_flags(flag_op, REG_SCRATCH1, result_reg);                \
         if (is_mem) {                                                          \
+            emit_hold_lazy_operands(REG_SCRATCH1, result_reg, false);          \
             m_flags.hold_nzcv = true;                                                \
             if (!try_esp_disp_store32(result_reg, op0.mem)) {                   \
                 if (mem_addr == 0xFF)                                          \
@@ -46,7 +46,9 @@ namespace vitreo::cpu::jit {
                 emit_guest_store32(result_reg, mem_addr);                      \
             }                                                                  \
             m_flags.hold_nzcv = false;                                               \
+            emit_set_held_lazy_flags(flag_op, false);                          \
         } else {                                                               \
+            emit_set_lazy_flags(flag_op, REG_SCRATCH1, result_reg);            \
             emit_store_gpr32(result_reg, op0.reg);                             \
         }                                                                      \
     } while (0)
@@ -77,9 +79,9 @@ namespace vitreo::cpu::jit {
         }                                                                      \
         emit(arm64::mov_w(REG_SCRATCH1, REG_SCRATCH0));                        \
         op_emit;                                                               \
-        emit_set_lazy_flags_preserve_cf(                                       \
-            flag_op, REG_SCRATCH1, result_reg, REG_CALL_TMP);                  \
         if (is_mem) {                                                          \
+            emit_hold_lazy_operands_with_cf(                                  \
+                REG_SCRATCH1, result_reg, REG_CALL_TMP);                      \
             m_flags.hold_nzcv = true;                                                \
             if (!try_esp_disp_store32(result_reg, op0.mem)) {                   \
                 if (mem_addr == 0xFF)                                          \
@@ -87,7 +89,10 @@ namespace vitreo::cpu::jit {
                 emit_guest_store32(result_reg, mem_addr);                      \
             }                                                                  \
             m_flags.hold_nzcv = false;                                               \
+            emit_set_held_lazy_flags(flag_op, false);                         \
         } else {                                                               \
+            emit_set_lazy_flags_preserve_cf(                                  \
+                flag_op, REG_SCRATCH1, result_reg, REG_CALL_TMP);             \
             emit_store_gpr32(result_reg, op0.reg);                             \
         }                                                                      \
     } while (0)
@@ -121,13 +126,16 @@ std::optional<bool> JitCompiler::compile_unary(
             emit_mov_imm32(REG_SCRATCH3, 1);
             emit(arm64::sub_w(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH3));
         }
-        emit_set_lazy_flags_preserve_cf(
-            increment ? CpuState::FlagOp::Inc8 : CpuState::FlagOp::Dec8,
-            REG_SCRATCH1, REG_SCRATCH0, REG_CALL_TMP);
+        const auto flag_op = increment ? CpuState::FlagOp::Inc8 : CpuState::FlagOp::Dec8;
         if (is_mem) {
+            emit_hold_lazy_operands_with_cf(
+                REG_SCRATCH1, REG_SCRATCH0, REG_CALL_TMP);
             emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
             emit_guest_store8(REG_SCRATCH0, REG_SCRATCH2);
+            emit_set_held_lazy_flags(flag_op, false);
         } else {
+            emit_set_lazy_flags_preserve_cf(
+                flag_op, REG_SCRATCH1, REG_SCRATCH0, REG_CALL_TMP);
             emit_store_gpr8(REG_SCRATCH0, op0.reg,
                             instr.prefixes.has_rex());
         }
@@ -152,13 +160,16 @@ std::optional<bool> JitCompiler::compile_unary(
             emit_mov_imm32(REG_SCRATCH3, 1);
             emit(arm64::sub_w(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH3));
         }
-        emit_set_lazy_flags_preserve_cf(
-            increment ? CpuState::FlagOp::Inc16 : CpuState::FlagOp::Dec16,
-            REG_SCRATCH1, REG_SCRATCH0, REG_CALL_TMP);
+        const auto flag_op = increment ? CpuState::FlagOp::Inc16 : CpuState::FlagOp::Dec16;
         if (is_mem) {
+            emit_hold_lazy_operands_with_cf(
+                REG_SCRATCH1, REG_SCRATCH0, REG_CALL_TMP);
             emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
             emit_guest_store16(REG_SCRATCH0, REG_SCRATCH2);
+            emit_set_held_lazy_flags(flag_op, false);
         } else {
+            emit_set_lazy_flags_preserve_cf(
+                flag_op, REG_SCRATCH1, REG_SCRATCH0, REG_CALL_TMP);
             emit_store_gpr16(REG_SCRATCH0, op0.reg);
         }
         break;
@@ -195,12 +206,14 @@ std::optional<bool> JitCompiler::compile_unary(
             emit_load_gpr32(REG_SCRATCH0, op0.reg);
         }
         emit(arm64::sub_w(REG_SCRATCH1, 31, REG_SCRATCH0));
-        emit_set_lazy_flags(CpuState::FlagOp::Neg32,
-                            REG_SCRATCH0, REG_SCRATCH1);
         if (is_mem) {
+            emit_hold_lazy_operands(REG_SCRATCH0, REG_SCRATCH1, false);
             emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
             emit_guest_store32(REG_SCRATCH1, REG_SCRATCH2);
+            emit_set_held_lazy_flags(CpuState::FlagOp::Neg32, false);
         } else {
+            emit_set_lazy_flags(CpuState::FlagOp::Neg32,
+                                REG_SCRATCH0, REG_SCRATCH1);
             emit_store_gpr32(REG_SCRATCH1, op0.reg);
         }
         break;
@@ -217,12 +230,14 @@ std::optional<bool> JitCompiler::compile_unary(
         // W1 = 0 - W0; low 8 bits hold the 8-bit negation.
         emit(arm64::sub_w(REG_SCRATCH1, 31, REG_SCRATCH0));
         // Lazy Sub8 with a=0 implied (a = dst + src mod 256).
-        emit_set_lazy_flags(CpuState::FlagOp::Sub8,
-                            REG_SCRATCH0, REG_SCRATCH1);
         if (is_mem) {
+            emit_hold_lazy_operands(REG_SCRATCH0, REG_SCRATCH1, false);
             emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
             emit_guest_store8(REG_SCRATCH1, REG_SCRATCH2);
+            emit_set_held_lazy_flags(CpuState::FlagOp::Sub8, false);
         } else {
+            emit_set_lazy_flags(CpuState::FlagOp::Sub8,
+                                REG_SCRATCH0, REG_SCRATCH1);
             emit_store_gpr8(REG_SCRATCH1, op0.reg, instr.prefixes.has_rex());
         }
         break;
@@ -239,12 +254,14 @@ std::optional<bool> JitCompiler::compile_unary(
         // W1 = 0 - W0; low 16 bits hold the 16-bit negation.
         emit(arm64::sub_w(REG_SCRATCH1, 31, REG_SCRATCH0));
         // Lazy Sub16 with a=0 implied (a = dst + src mod 65536).
-        emit_set_lazy_flags(CpuState::FlagOp::Sub16,
-                            REG_SCRATCH0, REG_SCRATCH1);
         if (is_mem) {
+            emit_hold_lazy_operands(REG_SCRATCH0, REG_SCRATCH1, false);
             emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
             emit_guest_store16(REG_SCRATCH1, REG_SCRATCH2);
+            emit_set_held_lazy_flags(CpuState::FlagOp::Sub16, false);
         } else {
+            emit_set_lazy_flags(CpuState::FlagOp::Sub16,
+                                REG_SCRATCH0, REG_SCRATCH1);
             emit_store_gpr16(REG_SCRATCH1, op0.reg);
         }
         break;
@@ -267,6 +284,26 @@ std::optional<bool> JitCompiler::compile_unary(
             emit_guest_store8(REG_SCRATCH0, REG_SCRATCH2);
         } else {
             emit_store_gpr8(REG_SCRATCH0, op0.reg, instr.prefixes.has_rex());
+        }
+        break;
+    }
+
+    case Opcode::NOT_RM16: {
+        // Intel SDM Vol. 2A, NOT: invert every bit, no status flag changes.
+        // A 16-bit register write keeps bits 63:16 of the GPR.
+        const bool is_mem = !is_register_operand(op0.type);
+        if (is_mem) {
+            emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
+            emit_guest_load16(REG_SCRATCH0, REG_SCRATCH2);
+        } else {
+            emit_load_gpr16(REG_SCRATCH0, op0.reg);
+        }
+        emit(arm64::mvn_w(REG_SCRATCH0, REG_SCRATCH0));
+        if (is_mem) {
+            emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
+            emit_guest_store16(REG_SCRATCH0, REG_SCRATCH2);
+        } else {
+            emit_store_gpr16(REG_SCRATCH0, op0.reg);
         }
         break;
     }

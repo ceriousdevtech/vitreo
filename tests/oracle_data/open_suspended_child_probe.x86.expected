@@ -1,0 +1,6 @@
+child created suspended
+open access=1fffff handle=1 gle=0 pid_matches=1
+open access=43a handle=1 gle=0 pid_matches=1
+open access=1000 handle=1 gle=0 pid_matches=1
+open access=100000 handle=1 gle=0 pid_matches=0
+done

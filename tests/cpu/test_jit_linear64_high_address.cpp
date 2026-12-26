@@ -196,7 +196,7 @@ TEST_F(JitLinear64Test, Movups128StoreAbove4GiBMatchesInterpreter) {
     std::vector<u32> emitted(compiled->code_size / 4);
     std::memcpy(emitted.data(), compiled->code, compiled->code_size);
     EXPECT_TRUE(std::any_of(emitted.begin(), emitted.end(), [](u32 w) {
-        return is_linear_q_access(w, true);
+        return w == arm64::stlr_x(8, 17);  // one half of it (vector_store_order)
     })) << "128-bit linear64 store was not lowered inline";
 
     const GuestAddr dst = kData64 + 0x60;
@@ -425,3 +425,101 @@ TEST_F(JitLinear64Test, ScalarLoadWidthsAbove4GiBMatchX64MovSemantics) {
 }
 
 }  // namespace
+
+// The default (non-view) 256-bit store checks the host page's check byte
+// inline: a page holding a translation sends the store to its cold stub,
+// whose validated 32-byte write invalidates that translation.
+TEST_F(JitLinear64Test, Vex256StoreToCodePageInvalidatesOnTheDefaultPath) {
+    const std::vector<u8> victim = {0xB8, 0x11, 0x22, 0x33, 0x44, 0xC3};
+    ASSERT_TRUE(m_memory->write_bytes(kCode64, victim.data(), victim.size()));
+    BasicBlock vblock = build64(victim);
+    ASSERT_NE(m_jit->compile(vblock), nullptr);
+    m_cache->insert(vblock);
+    ASSERT_EQ(m_cache->size(), 1u);
+
+    const std::vector<u8> code = {0xC5, 0xFE, 0x7F, 0x03};  // vmovdqu [rbx],ymm0
+    const GuestAddr store_site = kCode64 + 0x2000;
+    ASSERT_TRUE(m_memory->write_bytes(store_site, code.data(), code.size()));
+    BasicBlock sblock = build64(code);
+    sblock.start_addr = store_site;
+    CompiledBlock* store = m_jit->compile(sblock);
+    ASSERT_NE(store, nullptr);
+    CpuState cpu = cpu64(kCode64);
+    cpu.rip = store_site;
+    for (int i = 0; i < 16; ++i) {
+        cpu.sse.xmm[0].u8_[i] = 0x90;
+        cpu.avx.ymm_high[0].u8_[i] = 0x90;
+    }
+    (void)m_jit->execute(*store, cpu);
+    EXPECT_FALSE(cpu.pending_raise.active);
+    EXPECT_EQ(m_memory->read_u64(kCode64 + 24).value_or(0), 0x9090909090909090ull);
+    EXPECT_EQ(m_cache->size(), 0u)
+        << "a 256-bit store over a translation skipped invalidation";
+}
+
+// A 256-bit store whose last bytes fall in a no-access page faults as a
+// write at the guest instruction and performs none of itself (one 32-byte
+// store, not two halves).
+TEST_F(JitLinear64Test, Vex256StoreCrossingIntoNoAccessWritesNothingOnTheDefaultPath) {
+    ASSERT_TRUE(m_memory->map_region(kData64 + 0x4000, 0x4000,
+                                     MemoryProtection::None));
+    ASSERT_TRUE(m_memory->write_u64(kData64 + 0x4000 - 16, 0x0102030405060708ull));
+    ASSERT_TRUE(m_memory->write_u64(kData64 + 0x4000 - 8, 0x1112131415161718ull));
+    const std::vector<u8> code = {0xC5, 0xFE, 0x7F, 0x03};  // vmovdqu [rbx],ymm0
+    ASSERT_TRUE(m_memory->write_bytes(kCode64, code.data(), code.size()));
+    CompiledBlock* compiled = m_jit->compile(build64(code));
+    ASSERT_NE(compiled, nullptr);
+    CpuState cpu = cpu64(kData64 + 0x4000 - 16);
+    for (int i = 0; i < 16; ++i) {
+        cpu.sse.xmm[0].u8_[i] = 0xEE;
+        cpu.avx.ymm_high[0].u8_[i] = 0xEE;
+    }
+    EXPECT_EQ(m_jit->execute(*compiled, cpu), JitExecResult::Continue);
+    ASSERT_TRUE(cpu.pending_raise.active);
+    EXPECT_EQ(cpu.pending_raise.code, 0xC0000005u);
+    EXPECT_EQ(cpu.pending_raise.args[0], 1u) << "a write";
+    EXPECT_EQ(cpu.rip, kCode64);
+    EXPECT_EQ(m_memory->read_u64(kData64 + 0x4000 - 16).value_or(0),
+              0x0102030405060708ull) << "the faulting 32-byte store wrote its first piece";
+    EXPECT_EQ(m_memory->read_u64(kData64 + 0x4000 - 8).value_or(0),
+              0x1112131415161718ull);
+}
+
+// A single compiled access has to observe protection changes at execution
+// time. Both halves are in one host page, but span two guest pages.
+TEST_F(JitLinear64Test, Vex256RechecksBothSubpagesAfterProtectionChanges) {
+    const std::vector<u8> code = {
+        0xC5, 0xFE, 0x6F, 0x0A,  // vmovdqu ymm1,[rdx]
+        0xC5, 0xFE, 0x7F, 0x09,  // vmovdqu [rcx],ymm1
+    };
+    ASSERT_TRUE(m_memory->write_bytes(kCode64, code.data(), code.size()));
+    auto* compiled = m_jit->compile(build64(code));
+    ASSERT_NE(compiled, nullptr);
+    constexpr GuestAddr src = kData64 + 0x2000;
+    constexpr GuestAddr dst = kData64 + 0x1000 - 16;
+    std::array<u8, 32> bytes{}, out{};
+    for (usize i = 0; i < bytes.size(); ++i) bytes[i] = static_cast<u8>(i + 1);
+    ASSERT_TRUE(m_memory->write_bytes(src, bytes.data(), bytes.size()));
+    ASSERT_TRUE(m_memory->write_bytes(dst, out.data(), out.size()));
+    for (GuestAddr denied : {kData64, kData64 + 0x1000}) {
+        ASSERT_TRUE(m_memory->protect_region(denied, 0x1000, MemoryProtection::Read));
+        CpuState cpu = cpu64(src);
+        cpu.gpr.rdx = src;
+        cpu.gpr.rcx = dst;
+        EXPECT_EQ(test::execute_like_dispatcher(*m_jit, *compiled, cpu), JitExecResult::Continue);
+        ASSERT_TRUE(cpu.pending_raise.active);
+        EXPECT_EQ(cpu.pending_raise.args[0], 1u);
+        EXPECT_EQ(cpu.rip, kCode64 + 4);
+        ASSERT_TRUE(m_memory->read_bytes(dst, out.data(), out.size()).is_ok());
+        EXPECT_EQ(out, (std::array<u8, 32>{}));
+        ASSERT_TRUE(m_memory->protect_region(denied, 0x1000, MemoryProtection::ReadWrite));
+    }
+    ASSERT_TRUE(m_memory->protect_region(kData64 + 0x3000, 0x1000, MemoryProtection::None));
+    CpuState cpu = cpu64(src);
+    cpu.gpr.rdx = src;
+    cpu.gpr.rcx = dst;
+    EXPECT_EQ(test::execute_like_dispatcher(*m_jit, *compiled, cpu), JitExecResult::Continue);
+    ASSERT_FALSE(cpu.pending_raise.active);
+    ASSERT_TRUE(m_memory->read_bytes(dst, out.data(), out.size()).is_ok());
+    EXPECT_EQ(out, bytes);
+}

@@ -95,7 +95,7 @@ TEST_F(SyncTest, WakeConditionVariableWakesWaiter) {
 
     ThreadManager::set_current_thread_id(1);
     // Take the CRITICAL_SECTION before waking, exactly as
-    // SleepConditionVariableCSWaitsForWake does. `sleeping` is set BEFORE the
+    // SleepConditionVariableCSWaitsForWake does. `sleeping` is set before the
     // waiter enters SleepConditionVariableCS, so on its own it only means
     // "about to wait". Waking in that gap is a no-op on Windows
     // (WakeConditionVariable releases nobody when no thread is waiting), and
@@ -268,7 +268,7 @@ TEST_F(SyncTest, ReleaseMutexWithoutAcquireFails) {
 
 TEST_F(SyncTest, CreateMutexInitialOwnerLocksIt) {
     Handle h = m_mgr->create_mutex(true, "owned");
-    // Mutex should already be locked — release should succeed
+    // Mutex should already be locked -- release should succeed
     EXPECT_TRUE(m_mgr->release_mutex(h));
 }
 
@@ -279,7 +279,7 @@ TEST_F(SyncTest, CreatedMutexHandleSupportsInfiniteWaitAndRelease) {
 }
 
 // AcquireSRWLockShared used to be implemented by taking the lock EXCLUSIVELY.
-// That is semantically sound — exclusive is stronger than shared — and it is
+// That is semantically sound -- exclusive is stronger than shared -- and it is
 // why no existing test caught it: every functional assertion still held while
 // every reader serialised against every other reader. On a live Battle.net UI
 // process that was 64% of all non-parked time blocked in
@@ -311,7 +311,7 @@ TEST_F(SyncTest, SharedSrwLockHoldersRunConcurrently) {
                    !peak.compare_exchange_weak(seen, now,
                                                std::memory_order_relaxed)) {
             }
-            // Wait for every reader to be inside — impossible if shared
+            // Wait for every reader to be inside -- impossible if shared
             // acquisition excludes other readers.
             const auto deadline =
                 std::chrono::steady_clock::now() + std::chrono::seconds(5);

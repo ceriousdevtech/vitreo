@@ -5,8 +5,11 @@
 /// @brief CAMetalLayer-based swapchain for window presentation
 
 #include <vitreo/common.hpp>
+#include <vitreo/wait_trace.hpp>
+#include "graphics/metal/metal_direct_display.hpp"
 #include <atomic>
 #include <condition_variable>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -51,7 +54,7 @@ public:
     /// main thread this must not block inside nextDrawable: D3D9 Present runs
     /// on the AppKit thread, and a 1s drawable wait starves the guest load.
     /// Main-thread callers start acquire on a side queue. Learn D3DPRESENT:
-    /// INTERVAL_IMMEDIATE must not wait for refresh — drain pending sources
+    /// INTERVAL_IMMEDIATE must not wait for refresh -- drain pending sources
     /// and skip the frame (nullptr) if no drawable is ready. INTERVAL_ONE
     /// may wait up to one refresh for the recycle.
     void* next_drawable();
@@ -68,9 +71,13 @@ public:
     /// Returns false when two blits are already waiting: the caller waits
     /// (`wait_for_blit_slot`) and retries. The encode worker does not park
     /// inside nextDrawable.
+    /// A waiting frame of an immediate present (interval 0) is replaced by
+    /// the newer frame, so such presents never wait for the display.
     bool enqueue_layer_blit(void* src, u32 width, u32 height, u32 sync_interval,
                             u8* held);
-    void wait_while_held(u8* held);
+    /// Make the texture @p held stands for writable for a newer frame:
+    /// waiting immediate frames give way, a synchronized one is waited for.
+    void claim_staging(u8* held);
     void wait_for_blit_slot();
 
     /// Off-guest present thread: block in `nextDrawable` until CA has one.
@@ -94,6 +101,18 @@ public:
     void set_hdr10_metadata(const std::vector<u8>& hdr10);
     /// Colour of the host view area the image does not cover.
     void set_background_color(float r, float g, float b, float a);
+
+    /// A windowed blit present: the drawable becomes @p src_width x
+    /// @p src_height and the layer covers the client rectangle
+    /// (@p x, @p y, @p width, @p height) of a client area of
+    /// @p client_width x @p client_height mapped onto the host view's
+    /// bounds. The host plate turns transparent so the view outside the
+    /// rectangle shows what lies beneath it. Applied on the main thread
+    /// before returning when it changed.
+    void set_placement(u32 src_width, u32 src_height, i32 x, i32 y, u32 width,
+                       u32 height, u32 client_width, u32 client_height);
+    /// Back to the whole drawable aspect-fitted into the view.
+    void clear_placement();
 
     /// Resize the drawable surface.
     void resize(u32 width, u32 height);
@@ -122,8 +141,13 @@ private:
         u8* held{nullptr};
     };
     std::vector<LayerBlit> m_blits;
+    /// Take the waiting immediate frames out of m_blits (m_drawable_mu held);
+    /// the caller releases them without the lock.
+    [[nodiscard]] std::vector<LayerBlit> take_immediate_blits_locked();
+    static void release_blits(const std::vector<LayerBlit>& blits);
     std::mutex m_drawable_mu;
-    std::condition_variable m_drawable_cv;
+    diagnostics::wait_trace::Condition<std::condition_variable> m_drawable_cv{
+        diagnostics::wait_trace::Kind::Drawable};
     bool m_acquire_in_flight = false;
     /// Set (under m_drawable_mu) when the destructor starts: no acquire is
     /// enqueued after it, so the destructor's drain of m_acquire_queue
@@ -134,13 +158,43 @@ private:
     u32 m_height = 0;
     u32 m_pixel_format = 80;
     bool m_composition_mode = false;
+    /// set_placement state (main-thread geometry reads it).
+    struct Placement {
+        bool active{false};
+        u32 src_width{0};
+        u32 src_height{0};
+        i32 x{0};
+        i32 y{0};
+        u32 width{0};
+        u32 height{0};
+        u32 client_width{0};
+        u32 client_height{0};
+        bool operator==(const Placement&) const = default;
+    };
+    Placement m_placement;
+    std::mutex m_placement_mu;
+    [[nodiscard]] Placement placement() {
+        std::lock_guard<std::mutex> lock(m_placement_mu);
+        return m_placement;
+    }
     std::atomic<bool> m_layer_frame_ready{false};
     std::atomic<bool> m_layer_refit_queued{false};
     std::atomic<u32> m_fitted_guest_w{0};
     std::atomic<u32> m_fitted_guest_h{0};
     std::atomic<u64> m_last_async_refit_ns{0};
+    /// The swapchain an asynchronous layer refit runs against: the
+    /// destructor clears it, under its mutex, so a refit still queued on the
+    /// main queue when the swapchain is destroyed does nothing.
+    struct RefitTarget {
+        std::mutex mutex;
+        MetalSwapchain* swapchain{nullptr};
+    };
+    std::shared_ptr<RefitTarget> m_refit_target{std::make_shared<RefitTarget>()};
 
     void apply_layer_frame_on_main();
+    void apply_layer_frame_on_main_impl();
+    /// What direct-to-display cleared above this layer (main thread).
+    DirectDisplayTree m_direct_display;
     void note_acquired_drawable(void* drawable);
     void pump_blits();
     void commit_layer_blit(void* drawable, LayerBlit blit);

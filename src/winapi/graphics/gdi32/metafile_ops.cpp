@@ -19,7 +19,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 namespace {
 u32 le32(const std::vector<u8>& b, usize o) {
@@ -108,4 +108,4 @@ i32 GdiManager::enum_enh_metafile(Handle hdc, Handle emf, GuestAddr proc, u64 da
     return result;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::gdi32

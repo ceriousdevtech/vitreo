@@ -7,7 +7,7 @@
 
 #include <array>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 namespace {
 
 // Depth/stencil combinations the backend can create. 24-bit depth is the
@@ -29,7 +29,7 @@ std::vector<GlPixelFormat> build_formats() {
             for (const DepthStencil ds : kDepthStencils) {
                 GlPixelFormat f{};
                 // A double-buffered format's SwapBuffers exchanges back and
-                // front (Design 3; gl_drawable.cpp), which PFD_SWAP_EXCHANGE
+                // front (gl_drawable.cpp), which PFD_SWAP_EXCHANGE
                 // states: the back buffer then holds the old front.
                 f.flags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_SUPPORT_COMPOSITION |
                           (db ? PFD_DOUBLEBUFFER | PFD_SWAP_EXCHANGE : 0u);
@@ -148,9 +148,9 @@ GlFramebufferConfig gl_framebuffer_config(const GlPixelFormat& f) {
 }
 
 GlBackendTargets gl_backend_targets(const GlPixelFormat& f) {
-    GlBackendTargets t{graphics::PixelFormat::BGRA8Unorm, graphics::PixelFormat::Unknown};
-    if (f.depth_bits == 16) t.depth_stencil = graphics::PixelFormat::D16Unorm;
-    else if (f.depth_bits == 24) t.depth_stencil = graphics::PixelFormat::D32Float_S8Uint;
+    GlBackendTargets t{::vitreo::graphics::PixelFormat::BGRA8Unorm, ::vitreo::graphics::PixelFormat::Unknown};
+    if (f.depth_bits == 16) t.depth_stencil = ::vitreo::graphics::PixelFormat::D16Unorm;
+    else if (f.depth_bits == 24) t.depth_stencil = ::vitreo::graphics::PixelFormat::D32Float_S8Uint;
     return t;
 }
 

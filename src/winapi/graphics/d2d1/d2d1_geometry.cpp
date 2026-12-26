@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <set>
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d2d1 {
 using namespace d2d1_contract;
 namespace {
 u32 geometry_gap(const char* method){static std::mutex mutex;static std::set<std::string> reported;std::lock_guard lock(mutex);if(reported.insert(method).second)std::fprintf(stderr,"[vitreo] UNIMPLEMENTED d2d1.dll!%s: geometric operation unavailable\n",method);return E_NOTIMPL;}
@@ -59,4 +59,4 @@ void D2DManager::geometry_method(Marshaler& m,usize slot,bool sink){
  if(!size){state->latch(geometry_gap(sink_methods[slot].name));return;}
  for(u32 i=0;i<count;++i){std::vector<u8> bytes(size);if(!read_data(m,m.arg_ptr(1)+usize(i)*size,bytes.data(),size)){state->latch(E_POINTER);return;}state->commands.push_back({slot,state->flags,std::move(bytes)});++state->segments;}
 }
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d2d1

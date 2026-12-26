@@ -8,7 +8,7 @@
 
 #include <vitreo/common.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 /// iswxdigit as Windows answers it: ASCII hex digits plus their FULLWIDTH forms.
 [[nodiscard]] bool win_iswxdigit(u32 c) noexcept;
@@ -17,4 +17,4 @@ namespace vitreo::winapi {
 /// character; iswctype(c, desc) is a bitwise AND against these.
 [[nodiscard]] u32 win_wctype_bits(u32 c) noexcept;
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

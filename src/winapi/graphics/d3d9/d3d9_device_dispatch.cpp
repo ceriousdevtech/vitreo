@@ -16,11 +16,149 @@
 
 #include <array>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 // =============================================================================
 // IDirect3DDevice9 dispatch
 // =============================================================================
+
+namespace {
+
+void device_not_implemented(Marshaler& m, const D3D9MethodDesc* methods,
+                            usize slot, const char* contract) {
+    VITREO_TRACE("[d3d9] IDirect3DDevice9::%s -> E_NOTIMPL (%s)\n",
+                 methods[slot].name, contract);
+    m.set_return(E_NOTIMPL_D3D);
+}
+
+} // namespace
+
+// GetDirect3D
+[[gnu::always_inline]] void D3D9Manager::device_get_direct3d(Marshaler& m,
+                                                             DeviceState& state) {
+    const GuestAddr out = m.arg_ptr(1);
+    if (out == 0) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    (void)add_ref(state.parent_d3d9);
+    if (m.write_ptr(out, state.parent_d3d9).is_err()) {
+        (void)release(state.parent_d3d9);
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    m.set_return(D3D_OK);
+}
+
+// GetDeviceCaps
+[[gnu::always_inline]] void D3D9Manager::device_get_device_caps(Marshaler& m,
+                                                                DeviceState& state) {
+    const GuestAddr out = m.arg_ptr(1);
+    if (out == 0) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    std::array<u8, D3DCAPS9_SIZE> caps{};
+    fill_d3d9_device_caps(caps, state.device_type, state.adapter);
+    if (m.memory().write_bytes(out, caps.data(), caps.size()).is_err()) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    m.set_return(D3D_OK);
+}
+
+// GetDisplayMode
+[[gnu::always_inline]] void D3D9Manager::device_get_display_mode(Marshaler& m) {
+    const u32 swap_chain = static_cast<u32>(m.arg(1));
+    const GuestAddr out = m.arg_ptr(2);
+    std::array<u32, 4> mode{};
+    if (swap_chain != 0 || out == 0 || !current_display_mode(mode) ||
+        m.memory().write_bytes(
+            out, reinterpret_cast<const Byte*>(mode.data()),
+            sizeof(mode)).is_err()) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    m.set_return(D3D_OK);
+}
+
+// GetCreationParameters
+[[gnu::always_inline]] void D3D9Manager::device_get_creation_parameters(
+    Marshaler& m, DeviceState& state) {
+    const GuestAddr out = m.arg_ptr(1);
+    if (out == 0) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    // x86: four DWORDs; x64: the HWND widens to eight bytes at 8 and
+    // BehaviorFlags moves to 16.
+    const bool x64 = m.cpu_is_64bit();
+    if (m.write_u32(out, state.adapter).is_err() ||
+        m.write_u32(out + 4, state.device_type).is_err() ||
+        m.write_ptr(out + 8, state.focus_window).is_err() ||
+        m.write_u32(out + (x64 ? 16 : 12), state.behavior_flags).is_err() ||
+        (x64 && m.write_u32(out + 20, 0).is_err())) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    m.set_return(D3D_OK);
+}
+
+// ValidateDevice
+[[gnu::always_inline]] void D3D9Manager::device_validate_device(
+    Marshaler& m, usize slot, DeviceState& state, const D3D9MethodDesc* methods) {
+    // Learn: IDirect3DDevice9::ValidateDevice -- validates that the current
+    // device state can be rendered; on success writes the number of
+    // passes needed (multipass fallbacks). Vitreo has no multipass path,
+    // so accepted state reports 1 pass. Refuse only combinations the draw
+    // path already cannot express.
+    const GuestAddr out = m.arg_ptr(1);
+    if (out == 0) {
+        m.set_return(D3DERR_INVALIDCALL);
+        return;
+    }
+    if (state.lost) {
+        m.set_return(D3DERR_DEVICELOST);
+        return;
+    }
+    // SetNPatchMode(0) disables; any other segment count enables N-patches,
+    // which have no DrawPrimitiveTessellated* implementation.
+    if (state.npatch_mode != f32_bits(0.0f)) {
+        device_not_implemented(m, methods, slot,
+                               "N-patch / higher-order tessellation has no draw "
+                               "path");
+        return;
+    }
+    const auto bound_shader_ready = [&](u32 handle,
+                                        D3D9InterfaceId id) -> u32 {
+        if (handle == 0) return D3D_OK;
+        ComObject* shader_entry = find(handle, id);
+        if (shader_entry == nullptr || !shader_entry->shader) {
+            return D3DERR_INVALIDCALL;
+        }
+        // Create*Shader refuses untranslated bytecode; mirror Draw's
+        // requirement that a bound programmable stage has usable MSL.
+        if (!shader_entry->shader->translated.ok ||
+            shader_entry->shader->translated.msl.empty()) {
+            return E_NOTIMPL_D3D;
+        }
+        return D3D_OK;
+    };
+    const u32 vs_status = bound_shader_ready(
+        state.vertex_shader, D3D9InterfaceId::VertexShader);
+    if (vs_status != D3D_OK) {
+        m.set_return(vs_status);
+        return;
+    }
+    const u32 ps_status = bound_shader_ready(
+        state.pixel_shader, D3D9InterfaceId::PixelShader);
+    if (ps_status != D3D_OK) {
+        m.set_return(ps_status);
+        return;
+    }
+    (void)m.write_u32(out, 1);
+    m.set_return(D3D_OK);
+}
 
 void D3D9Manager::dispatch_device(Marshaler& m, usize slot, u32 self) {
     usize method_count = 0;
@@ -37,14 +175,14 @@ void D3D9Manager::dispatch_device(Marshaler& m, usize slot, u32 self) {
     DeviceState& state = *entry->device_state;
 
     const auto not_implemented = [&](const char* contract) {
-        VITREO_TRACE("[d3d9] IDirect3DDevice9::%s -> E_NOTIMPL (%s)\n",
-                     methods[slot].name, contract);
-        m.set_return(E_NOTIMPL_D3D);
+        device_not_implemented(m, methods, slot, contract);
     };
 
     switch (slot) {
     case 3: // TestCooperativeLevel
-        m.set_return(state.lost ? D3DERR_DEVICENOTRESET : D3D_OK);
+        // Learn IDirect3DDevice9Ex::CheckDeviceState: TestCooperativeLevel
+        // "always returns S_OK in Direct3D 9Ex applications".
+        m.set_return(!state.ex && state.lost ? D3DERR_DEVICENOTRESET : D3D_OK);
         return;
 
     case 4: // GetAvailableTextureMem
@@ -63,73 +201,21 @@ void D3D9Manager::dispatch_device(Marshaler& m, usize slot, u32 self) {
         m.set_return(D3D_OK);
         return;
 
-    case 6: { // GetDirect3D
-        const GuestAddr out = m.arg_ptr(1);
-        if (out == 0) {
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        (void)add_ref(state.parent_d3d9);
-        if (m.write_ptr(out, state.parent_d3d9).is_err()) {
-            (void)release(state.parent_d3d9);
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        m.set_return(D3D_OK);
+    case 6: // GetDirect3D
+        device_get_direct3d(m, state);
         return;
-    }
 
-    case 7: { // GetDeviceCaps
-        const GuestAddr out = m.arg_ptr(1);
-        if (out == 0) {
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        std::array<u8, D3DCAPS9_SIZE> caps{};
-        fill_d3d9_device_caps(caps, state.device_type, state.adapter);
-        if (m.memory().write_bytes(out, caps.data(), caps.size()).is_err()) {
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        m.set_return(D3D_OK);
+    case 7: // GetDeviceCaps
+        device_get_device_caps(m, state);
         return;
-    }
 
-    case 8: { // GetDisplayMode
-        const u32 swap_chain = static_cast<u32>(m.arg(1));
-        const GuestAddr out = m.arg_ptr(2);
-        std::array<u32, 4> mode{};
-        if (swap_chain != 0 || out == 0 || !current_display_mode(mode) ||
-            m.memory().write_bytes(
-                out, reinterpret_cast<const Byte*>(mode.data()),
-                sizeof(mode)).is_err()) {
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        m.set_return(D3D_OK);
+    case 8: // GetDisplayMode
+        device_get_display_mode(m);
         return;
-    }
 
-    case 9: { // GetCreationParameters
-        const GuestAddr out = m.arg_ptr(1);
-        if (out == 0) {
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        // x86: four DWORDs; x64: the HWND widens to eight bytes at 8 and
-        // BehaviorFlags moves to 16.
-        const bool x64 = m.cpu_is_64bit();
-        if (m.write_u32(out, state.adapter).is_err() ||
-            m.write_u32(out + 4, state.device_type).is_err() ||
-            m.write_ptr(out + 8, state.focus_window).is_err() ||
-            m.write_u32(out + (x64 ? 16 : 12), state.behavior_flags).is_err() ||
-            (x64 && m.write_u32(out + 20, 0).is_err())) {
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        m.set_return(D3D_OK);
+    case 9: // GetCreationParameters
+        device_get_creation_parameters(m, state);
         return;
-    }
 
     case 10:
     case 11:
@@ -266,63 +352,19 @@ void D3D9Manager::dispatch_device(Marshaler& m, usize slot, u32 self) {
         dispatch_device_query(m, slot, self);
         return;
 
-    case 70: { // ValidateDevice
-        // Learn: IDirect3DDevice9::ValidateDevice — validates that the current
-        // device state can be rendered; on success writes the number of
-        // passes needed (multipass fallbacks). Vitreo has no multipass path,
-        // so accepted state reports 1 pass. Refuse only combinations the draw
-        // path already cannot express.
-        const GuestAddr out = m.arg_ptr(1);
-        if (out == 0) {
-            m.set_return(D3DERR_INVALIDCALL);
-            return;
-        }
-        if (state.lost) {
-            m.set_return(D3DERR_DEVICELOST);
-            return;
-        }
-        // SetNPatchMode(0) disables; any other segment count enables N-patches,
-        // which have no DrawPrimitiveTessellated* implementation.
-        if (state.npatch_mode != f32_bits(0.0f)) {
-            not_implemented("N-patch / higher-order tessellation has no draw "
-                            "path");
-            return;
-        }
-        const auto bound_shader_ready = [&](u32 handle,
-                                            D3D9InterfaceId id) -> u32 {
-            if (handle == 0) return D3D_OK;
-            ComObject* shader_entry = find(handle, id);
-            if (shader_entry == nullptr || !shader_entry->shader) {
-                return D3DERR_INVALIDCALL;
-            }
-            // Create*Shader refuses untranslated bytecode; mirror Draw's
-            // requirement that a bound programmable stage has usable MSL.
-            if (!shader_entry->shader->translated.ok ||
-                shader_entry->shader->translated.msl.empty()) {
-                return E_NOTIMPL_D3D;
-            }
-            return D3D_OK;
-        };
-        const u32 vs_status = bound_shader_ready(
-            state.vertex_shader, D3D9InterfaceId::VertexShader);
-        if (vs_status != D3D_OK) {
-            m.set_return(vs_status);
-            return;
-        }
-        const u32 ps_status = bound_shader_ready(
-            state.pixel_shader, D3D9InterfaceId::PixelShader);
-        if (ps_status != D3D_OK) {
-            m.set_return(ps_status);
-            return;
-        }
-        (void)m.write_u32(out, 1);
-        m.set_return(D3D_OK);
+    case 70: // ValidateDevice
+        device_validate_device(m, slot, state, methods);
         return;
-    }
 
     case 115: not_implemented("no higher-order patch tessellation"); return;
     case 116: not_implemented("no higher-order patch tessellation"); return;
     case 117: not_implemented("no higher-order patch tessellation"); return;
+
+    case 119: case 120: case 121: case 122: case 123: case 124: case 125:
+    case 126: case 127: case 128: case 129: case 130: case 131: case 132:
+    case 133:
+        dispatch_device_ex(m, slot, self, state);
+        return;
 
     default:
         not_implemented("unhandled vtable slot");
@@ -330,4 +372,4 @@ void D3D9Manager::dispatch_device(Marshaler& m, usize slot, u32 self) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

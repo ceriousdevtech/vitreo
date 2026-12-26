@@ -1,0 +1,8 @@
+#stdout 7
+start
+
+#stderr 106
+C:\vvbsprobe\scripts\err_uncaught_in_func.vbs(2, 3) Microsoft VBScript runtime error: Division by zero
+
+
+#exit 0

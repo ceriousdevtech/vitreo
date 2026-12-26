@@ -60,7 +60,7 @@ public:
     [[nodiscard]] bool event_is_signaled() const;
     /// Event only: true for a manual-reset (notification) event.
     [[nodiscard]] bool event_manual_reset() const;
-    bool release_mutex(std::uint32_t tid);
+    bool release_mutex(std::uint32_t tid, std::int32_t* previous_count = nullptr);
     /// Mark a mutex owned by the current process/thread as abandoned. The next
     /// successful waiter acquires ownership and receives WAIT_ABANDONED.
     bool abandon_mutex(std::uint32_t tid);
@@ -74,7 +74,7 @@ public:
     [[nodiscard]] SyncConsumeResult try_consume(std::uint32_t tid);
     /// Undo a consume (for WaitForMultipleObjects wait-all partial rollback).
     void undo_consume(std::uint32_t tid, bool was_abandoned = false);
-    /// The object's wake generation. Read it BEFORE try_consume, then hand it
+    /// The object's wake generation. Read it before try_consume, then hand it
     /// to park_until_changed: a signal landing in between bumps it and the
     /// park returns at once. Per-caller, never stored in the object: several
     /// threads wait on one object and must not overwrite each other's
@@ -83,6 +83,23 @@ public:
     /// Sleep until the wake generation differs from @p seen or @p max_ns
     /// elapses. Spurious returns are fine; the caller re-probes.
     void park_until_changed(std::uint32_t seen, std::uint64_t max_ns) noexcept;
+    /// What a recording of waits (vitreo/wait_trace.hpp) calls this object;
+    /// tells it the name while one runs.
+    [[nodiscard]] std::uint64_t trace_key() const noexcept;
+
+    /// Non-consuming: whether try_consume(@p tid) would succeed now.
+    [[nodiscard]] bool would_satisfy(std::uint32_t tid) const;
+    /// Mutex only: held by another host process. That owner's death makes
+    /// the mutex acquirable (abandoned) without any process signalling it.
+    [[nodiscard]] bool held_by_other_process() const noexcept;
+
+    /// Register a WakeSlot of this process in the object's waiter table:
+    /// every later state change bumps and wakes it. Once this returns, a
+    /// re-probe of the object cannot miss a change the table scan missed.
+    /// Returns the table index, or -1 when the table is full (the waiter
+    /// then has no wake and must re-probe on its own).
+    [[nodiscard]] int add_waiter(std::uint32_t wake_offset) noexcept;
+    void remove_waiter(int index, std::uint32_t wake_offset) noexcept;
 
 private:
     SharedSyncObject() = default;
@@ -93,9 +110,46 @@ private:
     std::shared_ptr<SharedMemory> m_shm;
     void*    m_map{nullptr};
     usize    m_map_len{0};
+    std::string m_name;
     SyncKind m_kind{SyncKind::Event};
     static void wake_shared(ControlBlock* c) noexcept;
     bool     m_was_created{false};
+};
+
+/// One thread's park word for one wait that spans object backends.
+///
+/// macOS has no multi-address wait, so a wait on process-local ntsync objects
+/// and SharedSyncObjects together parks on a word of its own: a 32-bit slot
+/// in this process's wake page, a shm page named after the pid. ntsync bumps
+/// and wakes it through its pointer (Manager::watch); a SharedSyncObject's
+/// signaller, in any process, finds (pid, offset) in the object's waiter
+/// table and bumps and wakes it through its own mapping of the page. Every
+/// wake is a SHARED address wake, so all of them reach the one park.
+class WakeSlot {
+public:
+    /// Claims a free word of the page. When the page cannot be created or
+    /// every word is in use, the slot falls back to a private word that only
+    /// this process can wake: in_page() is false and it cannot be registered
+    /// with a SharedSyncObject.
+    WakeSlot();
+    ~WakeSlot();
+    WakeSlot(const WakeSlot&) = delete;
+    WakeSlot& operator=(const WakeSlot&) = delete;
+
+    [[nodiscard]] bool in_page() const noexcept { return m_word != &m_private; }
+    [[nodiscard]] std::atomic<std::uint32_t>* word() noexcept { return m_word; }
+    /// Byte offset of the word in this process's wake page (in_page() only).
+    [[nodiscard]] std::uint32_t offset() const noexcept { return m_offset; }
+    [[nodiscard]] std::uint32_t load() const noexcept;
+    /// Sleep while the word equals @p seen, for at most @p max_ns when it is
+    /// nonzero. Spurious returns are fine; the caller re-probes.
+    /// @p object: the trace_key of what the wait is for.
+    void park(std::uint32_t seen, std::uint64_t max_ns, std::uint64_t object = 0) const noexcept;
+
+private:
+    std::atomic<std::uint32_t> m_private{0};
+    std::atomic<std::uint32_t>* m_word{&m_private};
+    std::uint32_t m_offset{0};
 };
 
 /// Block until @p count objects are satisfied (wait_all) or any one is

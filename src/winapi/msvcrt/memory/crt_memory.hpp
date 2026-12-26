@@ -12,8 +12,9 @@
 #include <mutex>
 #include <unordered_map>
 #include <vector>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 /// Which CRT DLL's export is running on this thread. The export tables are
 /// built from one implementation, but msvcrt.dll and the UCRT differ where a
@@ -42,8 +43,6 @@ private:
     }
     CrtDllFlavor m_previous;
 };
-
-class Marshaler;
 
 /// Manages CRT heap allocation (segmented monotonic arenas in guest memory),
 /// errno storage, and miscellaneous runtime stubs (exception handling,
@@ -115,6 +114,12 @@ public:
     /// VITREO_CRT_HEAP_REUSE=1 enables the free-list path for measurement.
     void crt_free(GuestAddr ptr);
 
+    /// _expand's resize without moving: @p ptr when the block now holds
+    /// @p size bytes in place, 0 when it cannot (HeapReAlloc with
+    /// HEAP_REALLOC_IN_PLACE_ONLY on the process heap; the private arena
+    /// can only shrink in place).
+    [[nodiscard]] GuestAddr crt_expand(GuestAddr ptr, usize size);
+
     // ---- errno ----
 
     /// Guest address of the CALLING guest thread's errno (u32).
@@ -122,7 +127,7 @@ public:
     /// UCRT errno.h: `#define errno (*_errno())`, and C11 7.5p2 gives errno
     /// thread storage duration; the UCRT keeps it in its per-thread data
     /// block. One process-wide slot let two threads clobber each other's
-    /// errno (09_crt.md cross-cutting finding). Each guest thread gets its own
+    /// errno. Each guest thread gets its own
     /// 8-byte {errno, _doserrno} block on first use, keyed by guest tid; code
     /// with no guest thread (tid 0, unit tests) uses the initial block.
     [[nodiscard]] GuestAddr errno_addr();
@@ -134,6 +139,8 @@ public:
     [[nodiscard]] GuestAddr doserrno_addr() { return errno_addr() + 4; }
 
     /// `errno = value` for the calling guest thread.
+    /// The guest memory the CRT's cells live in.
+    [[nodiscard]] GuestMemory& guest_memory() noexcept { return m_memory; }
     void set_errno(u32 value) { (void)m_memory.write_u32(errno_addr(), value); }
     /// `_doserrno = value` for the calling guest thread.
     void set_doserrno(u32 value) {
@@ -159,6 +166,17 @@ public:
         return m_guest_caller ? m_guest_caller(function, args, count) : 0;
     }
 
+    struct CxxThrowServices {
+        std::function<GuestAddr(GuestAddr)> image_base;
+        std::function<GuestAddr()> raise_address;
+    };
+    void set_cxx_throw_services(CxxThrowServices services) {
+        m_cxx_throw_services = std::move(services);
+    }
+    [[nodiscard]] const CxxThrowServices& cxx_throw_services() const {
+        return m_cxx_throw_services;
+    }
+
     /// Terminates the process with the given exit status (ProcessManager
     /// exit_process). Injected by the DLL registry.
     void set_process_terminator(std::function<void(u32)> fn) {
@@ -182,7 +200,7 @@ public:
     GuestAddr exchange_thread_invalid_parameter_handler(GuestAddr handler);
     [[nodiscard]] GuestAddr thread_invalid_parameter_handler();
 
-    /// UCRT `_invalid_parameter(NULL, NULL, NULL, 0, 0)` — what every CRT
+    /// UCRT `_invalid_parameter(NULL, NULL, NULL, 0, 0)` -- what every CRT
     /// function does on a parameter-validation failure (Learn "Parameter
     /// validation", invalid-parameter-functions): calls the calling thread's
     /// handler if one is set, else the process-wide handler, and RETURNS true
@@ -194,7 +212,7 @@ public:
     /// not fatal: this returns true and the caller reports its error.
     bool invalid_parameter();
 
-    /// `_invoke_watson`: __fastfail(FAST_FAIL_INVALID_ARG) — terminates.
+    /// `_invoke_watson`: __fastfail(FAST_FAIL_INVALID_ARG) -- terminates.
     void invoke_watson();
 
     /// _set_new_handler / _query_new_handler (process-wide _PNH).
@@ -210,7 +228,7 @@ public:
     /// Store a callback address; return 0 on failure.
     [[nodiscard]] GuestAddr register_onexit(GuestAddr func);
 
-    /// DLL variant — same semantics for our stub.
+    /// DLL variant -- same semantics for our stub.
     [[nodiscard]] GuestAddr register_dllonexit(GuestAddr func,
                                                GuestAddr begin,
                                                GuestAddr end);
@@ -295,7 +313,7 @@ private:
     ///
     /// crt_free() used to do nothing at all: the arenas were monotonic, so a
     /// guest that allocated and freed in a loop grew the heap forever. That is
-    /// worth gigabytes — tools/stress `sc_alloc` holds a live set under 2 MB by
+    /// worth gigabytes -- tools/stress `sc_alloc` holds a live set under 2 MB by
     /// construction and reached 6.2 GB resident, the worst row in the corpus by
     /// raw ratio.
     ///
@@ -334,6 +352,7 @@ private:
     GuestVoidCallback m_void_callback;
     GuestCompareCallback m_compare_callback;
     GuestSehFilterCallback m_seh_filter_callback;
+    CxxThrowServices m_cxx_throw_services;
 };
 
 /// Register all memory / exception / misc thunks for msvcrt.dll
@@ -347,4 +366,4 @@ DllExports create_msvcp80_thunks(CrtMemoryManager& mgr);
 /// layout); appended by create_crt_memory_thunks.
 void add_crt_aligned_exports(DllExports& exports, CrtMemoryManager& mm);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

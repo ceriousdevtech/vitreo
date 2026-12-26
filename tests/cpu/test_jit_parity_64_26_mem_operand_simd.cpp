@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): IMUL, CVT, VEX
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): IMUL, CVT, VEX
 // shift and VPERM memory operands.
 
 #include "jit_parity_64_fixture.hpp"
@@ -75,7 +75,7 @@ TEST_F(JitParity64Test, ImulR32Mem2OperandOverflows) {
 // These arms used to `return false` when m_block_is_64bit, so every
 // `cvtdq2ps/cvtps2dq/cvttps2dq xmm, [mem]` in an x64 guest was interpreted:
 // 24.5M + 17.6M + 2.4M delegated instructions in the Steam renderer (14.5% of
-// all delegation). MXCSR is compared too — CVTDQ2PS raises PE on an inexact
+// all delegation). MXCSR is compared too -- CVTDQ2PS raises PE on an inexact
 // result, and CVT(T)PS2DQ has its own indefinite-value behaviour.
 // ============================================================================
 
@@ -94,7 +94,7 @@ void seed_cvt_mem(GuestMemory& mem, CpuState& cpu, const u32 (&lanes)[4]) {
 
 }  // namespace
 
-// 66 0F 5B /r — cvtps2dq xmm1, [rax]
+// 66 0F 5B /r -- cvtps2dq xmm1, [rax]
 TEST_F(JitParity64Test, Cvtps2dqMemoryInLongMode) {
     map_tracked_region(0x40000, 0x1000);
     const u32 lanes[4] = {0x3F800000u, 0xC0490FDBu, 0x4B000000u, 0x00000000u};
@@ -105,7 +105,7 @@ TEST_F(JitParity64Test, Cvtps2dqMemoryInLongMode) {
                         /*check_flags=*/false, /*check_xmm=*/true);
 }
 
-// F3 0F 5B /r — cvttps2dq xmm1, [rax]  (truncating)
+// F3 0F 5B /r -- cvttps2dq xmm1, [rax]  (truncating)
 TEST_F(JitParity64Test, Cvttps2dqMemoryInLongMode) {
     map_tracked_region(0x40000, 0x1000);
     const u32 lanes[4] = {0x3FC00000u, 0xBFC00000u, 0x7F800000u, 0xFF800000u};
@@ -116,7 +116,7 @@ TEST_F(JitParity64Test, Cvttps2dqMemoryInLongMode) {
                         false, true);
 }
 
-// 0F 5B /r — cvtdq2ps xmm1, [rax]
+// 0F 5B /r -- cvtdq2ps xmm1, [rax]
 TEST_F(JitParity64Test, Cvtdq2psMemoryInLongMode) {
     map_tracked_region(0x40000, 0x1000);
     const u32 lanes[4] = {1u, 0xFFFFFFFFu, 0x00FFFFFFu, 0x7FFFFFFFu};
@@ -152,7 +152,7 @@ TEST_F(JitParity64Test, Cvtdq2psMemoryIndexedInLongMode) {
         false, true);
 }
 
-// 66 0F 38 04 /r — pmaddubsw xmm1, [rax]. Its memory arm was 32-bit-only for
+// 66 0F 38 04 /r -- pmaddubsw xmm1, [rax]. Its memory arm was 32-bit-only for
 // the same reason the conversions above were; the EA is parked in X21 so the
 // second qword's address survives emit_guest_load64's clobber of X4.
 TEST_F(JitParity64Test, PmaddubswMemoryInLongMode) {
@@ -178,7 +178,7 @@ TEST_F(JitParity64Test, PmaddubswMemoryInLongMode) {
 // outright, sending every one to the interpreter -- 23.3% of all delegated
 // instructions in the Steam client renderer. The source must survive (it is a
 // different register from the destination), the 128-bit form must zero
-// YMM[255:128], and the 256-bit form must shift BOTH lanes by the same imm8.
+// YMM[255:128], and the 256-bit form must shift both lanes by the same imm8.
 // ============================================================================
 
 namespace {
@@ -194,43 +194,43 @@ void seed_vex_shift(CpuState& cpu) {
 
 }  // namespace
 
-// VEX.128.66.0F 71 /2 ib — vpsrlw xmm1, xmm2, 3   (C5 F1 71 D2 03)
+// VEX.128.66.0F 71 /2 ib -- vpsrlw xmm1, xmm2, 3   (C5 F1 71 D2 03)
 TEST_F(JitParity64Test, Vex128VpsrlwImmZeroesYmmHigh) {
     check_native_parity({0xC5, 0xF1, 0x71, 0xD2, 0x03}, seed_vex_shift,
                         false, true);
 }
 
-// VEX.256.66.0F 71 /2 ib — vpsrlw ymm1, ymm2, 3   (C5 F5 71 D2 03)
+// VEX.256.66.0F 71 /2 ib -- vpsrlw ymm1, ymm2, 3   (C5 F5 71 D2 03)
 TEST_F(JitParity64Test, Vex256VpsrlwImmBothLanes) {
     check_native_parity({0xC5, 0xF5, 0x71, 0xD2, 0x03}, seed_vex_shift,
                         false, true);
 }
 
-// VEX.256.66.0F 72 /6 ib — vpslld ymm1, ymm2, 5
+// VEX.256.66.0F 72 /6 ib -- vpslld ymm1, ymm2, 5
 TEST_F(JitParity64Test, Vex256VpslldImmBothLanes) {
     check_native_parity({0xC5, 0xF5, 0x72, 0xF2, 0x05}, seed_vex_shift,
                         false, true);
 }
 
-// VEX.256.66.0F 72 /2 ib — vpsrld ymm1, ymm2, 9
+// VEX.256.66.0F 72 /2 ib -- vpsrld ymm1, ymm2, 9
 TEST_F(JitParity64Test, Vex256VpsrldImmBothLanes) {
     check_native_parity({0xC5, 0xF5, 0x72, 0xD2, 0x09}, seed_vex_shift,
                         false, true);
 }
 
-// VEX.256.66.0F 72 /4 ib — vpsrad ymm1, ymm2, 7   (arithmetic: sign matters)
+// VEX.256.66.0F 72 /4 ib -- vpsrad ymm1, ymm2, 7   (arithmetic: sign matters)
 TEST_F(JitParity64Test, Vex256VpsradImmBothLanes) {
     check_native_parity({0xC5, 0xF5, 0x72, 0xE2, 0x07}, seed_vex_shift,
                         false, true);
 }
 
-// VEX.256.66.0F 71 /6 ib — vpsllw ymm1, ymm2, 1
+// VEX.256.66.0F 71 /6 ib -- vpsllw ymm1, ymm2, 1
 TEST_F(JitParity64Test, Vex256VpsllwImmBothLanes) {
     check_native_parity({0xC5, 0xF5, 0x71, 0xF2, 0x01}, seed_vex_shift,
                         false, true);
 }
 
-// VEX.256.66.0F 73 /2 ib — vpsrlq ymm1, ymm2, 17
+// VEX.256.66.0F 73 /2 ib -- vpsrlq ymm1, ymm2, 17
 TEST_F(JitParity64Test, Vex256VpsrlqImmBothLanes) {
     check_native_parity({0xC5, 0xF5, 0x73, 0xD2, 0x11}, seed_vex_shift,
                         false, true);
@@ -275,7 +275,7 @@ TEST_F(JitParity64Test, Vex128VpsrlwImmZeroCount) {
 // ============================================================================
 
 namespace {
-constexpr GuestAddr kVpermSource = 0x140008000ull;
+constexpr GuestAddr kVpermSource = 0x10140008000ull;
 
 void seed_vperm_indices(CpuState& cpu, u8 reg) {
     static constexpr u32 kIndex[8] = {7, 0, 5, 2, 4, 1, 6, 3};
@@ -296,7 +296,7 @@ TEST_F(JitParity64Test, VpermpsYmmMemoryCrossLaneAboveFourGig) {
     map_tracked_region(kVpermSource, 0x1000);
     write_vperm_source(*m_memory, kVpermSource);
 
-    // vpermps ymm1, ymm2, [rax] — VEX.256.66.0F38.W0 16 /r
+    // vpermps ymm1, ymm2, [rax] -- VEX.256.66.0F38.W0 16 /r
     check_native_parity({0xC4, 0xE2, 0x6D, 0x16, 0x08},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, kVpermSource);

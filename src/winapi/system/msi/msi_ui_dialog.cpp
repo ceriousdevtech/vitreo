@@ -5,13 +5,14 @@
 /// templates, and the Win32 window each control is created as (msi_ui.hpp).
 
 #include "winapi/system/msi/msi_ui.hpp"
+#include "vitreo/case_fold.hpp"
 #include "winapi/system/msi/msi_package.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <algorithm>
 #include <cstdlib>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 namespace {
 
@@ -42,19 +43,11 @@ std::u16string to_u16(const std::string& utf8) {
     return out;
 }
 
-bool iequals(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i) {
-        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
-    }
-    return true;
-}
-
 // Win32 window styles (WinUser.h / CommCtrl.h / RichEdit.h). Each control's
 // combination is the one Windows 11 creates (msi_ui_layout*.expected).
 constexpr u32 WS_CHILD = 0x40000000, WS_VISIBLE = 0x10000000, WS_DISABLED = 0x08000000,
               WS_CLIPSIBLINGS = 0x04000000, WS_CLIPCHILDREN = 0x02000000, WS_CAPTION = 0x00C00000,
-              WS_BORDER = 0x00800000, WS_SYSMENU = 0x00080000, WS_MINIMIZEBOX = 0x00020000,
+              WS_BORDER = 0x00800000, WS_SYSMENU = 0x00080000, WS_MINIMIZEBOX = 0x00020000, WS_POPUP = 0x80000000,
               WS_GROUP = 0x00020000, WS_TABSTOP = 0x00010000;
 constexpr u32 WS_EX_TRANSPARENT = 0x00000020, WS_EX_WINDOWEDGE = 0x00000100, WS_EX_CLIENTEDGE = 0x00000200,
               WS_EX_CONTROLPARENT = 0x00010000, WS_EX_STATICEDGE = 0x00020000, WS_EX_APPWINDOW = 0x00040000;
@@ -112,7 +105,7 @@ StyledText split_styled_text(const std::string& cell_text, const std::map<std::s
                 continue;
             }
             // "A negative or non-numeric value will generate an error"
-            // (Learn ComboBox control) — only a group that looks like a
+            // (Learn ComboBox control) -- only a group that looks like a
             // limit: a sign or digits followed by something else.
             if (inner[0] == '-' || (inner[0] >= '0' && inner[0] <= '9')) {
                 out.bad_limit = true;
@@ -349,8 +342,9 @@ std::optional<DialogModel> load_dialog(Package& package, const std::string& name
     return m;
 }
 
-std::vector<ControlEventRow> select_control_events(
-    const std::vector<ControlEventRow>& rows, const std::function<std::optional<bool>(const std::string&)>& eval) {
+void publish_control_events(const std::vector<ControlEventRow>& rows,
+                            const std::function<std::optional<bool>(const std::string&)>& eval,
+                            const std::function<bool(const ControlEventRow&)>& run) {
     std::vector<ControlEventRow> sorted = rows;
     std::stable_sort(sorted.begin(), sorted.end(), [](const ControlEventRow& a, const ControlEventRow& b) {
         return a.ordering.value_or(0) < b.ordering.value_or(0);
@@ -358,44 +352,36 @@ std::vector<ControlEventRow> select_control_events(
     auto blank = [](const std::string& c) {
         return std::all_of(c.begin(), c.end(), [](char ch) { return ch == ' ' || ch == '\t'; });
     };
-    std::vector<ControlEventRow> chosen;
+    auto is_dialog = [](const ControlEventRow& r) { return r.event == "NewDialog" || r.event == "SpawnDialog"; };
+    std::optional<ControlEventRow> dialog;
+    bool any_true = false;
     for (const ControlEventRow& r : sorted) {
         if (blank(r.condition)) continue;
-        if (eval(r.condition).value_or(false)) chosen.push_back(r);
+        if (!eval(r.condition).value_or(false)) continue;
+        any_true = true;
+        if (is_dialog(r)) {
+            dialog = r;  // the largest Ordering found true wins
+            continue;
+        }
+        if (!run(r)) return;
     }
-    if (chosen.empty()) {
+    if (!any_true) {
         // "If none of the Condition fields ... evaluate to True, the installer
         // triggers the one event having a blank Condition field, and if more
         // than one ... the one with the largest value in the Ordering field."
         const ControlEventRow* best = nullptr;
         for (const ControlEventRow& r : sorted)
             if (blank(r.condition) && (best == nullptr || r.ordering.value_or(0) >= best->ordering.value_or(0))) best = &r;
-        if (best != nullptr) chosen.push_back(*best);
+        if (best == nullptr) return;
+        if (is_dialog(*best)) dialog = *best;
+        else if (!run(*best)) return;
     }
-    // At most one NewDialog / SpawnDialog: the selected one with the largest Ordering.
-    const ControlEventRow* last_dialog = nullptr;
-    for (const ControlEventRow& r : chosen)
-        if (r.event == "NewDialog" || r.event == "SpawnDialog") last_dialog = &r;
-    if (last_dialog != nullptr) {
-        const ControlEventRow keep = *last_dialog;
-        std::vector<ControlEventRow> filtered;
-        for (const ControlEventRow& r : chosen) {
-            if (r.event == "NewDialog" || r.event == "SpawnDialog") {
-                if (r.event == keep.event && r.argument == keep.argument && r.ordering == keep.ordering &&
-                    r.condition == keep.condition)
-                    filtered.push_back(r);
-                continue;
-            }
-            filtered.push_back(r);
-        }
-        chosen = std::move(filtered);
-    }
-    return chosen;
+    if (dialog) (void)run(*dialog);
 }
 
 // ---- Window layout ---------------------------------------------------------------------
 
-DialogWindowSpec dialog_window_spec(const DialogRow& row, const UnitScale& scale) {
+DialogWindowSpec dialog_window_spec(const DialogRow& row, const UnitScale& scale, bool spawned) {
     DialogWindowSpec s;
     s.no_close = row.cancel.empty();
     s.class_name = s.no_close ? u"MsiDialogNoCloseClass" : u"MsiDialogCloseClass";
@@ -403,6 +389,10 @@ DialogWindowSpec dialog_window_spec(const DialogRow& row, const UnitScale& scale
     s.style = WS_CLIPSIBLINGS | WS_CAPTION | WS_SYSMENU;
     if (row.attributes & sdk::msidbDialogAttributesMinimize) s.style |= WS_MINIMIZEBOX;
     s.ex_style = WS_EX_APPWINDOW | WS_EX_WINDOWEDGE;
+    if (spawned) {
+        s.style = WS_POPUP | WS_CLIPSIBLINGS | WS_CAPTION | WS_SYSMENU;
+        s.ex_style = WS_EX_WINDOWEDGE;
+    }
     s.client_w = scale.px(row.width);
     s.client_h = scale.px(row.height);
     s.hcenter = std::clamp(row.hcenter, 0, 100);
@@ -421,86 +411,86 @@ std::optional<WindowSpec> control_window_spec(const ControlRow& row, const UnitS
     if (a & sdk::msidbControlAttributesVisible) style |= WS_VISIBLE;
     if (!(a & sdk::msidbControlAttributesEnabled)) style |= WS_DISABLED;
     u32 ex = (a & sdk::msidbControlAttributesSunken) ? WS_EX_CLIENTEDGE : 0;
-    if (iequals(type, "PushButton")) {
+    if (ascii_iequals(type, "PushButton")) {
         s.class_name = u"Button";
         style |= WS_TABSTOP | WS_GROUP | BS_MULTILINE;
         if (is_default) style |= BS_DEFPUSHBUTTON;
         if (a & sdk::msidbControlAttributesBitmap) style |= BS_BITMAP;
         else if (a & sdk::msidbControlAttributesIcon) style |= BS_ICON;
-    } else if (iequals(type, "Text")) {
+    } else if (ascii_iequals(type, "Text")) {
         s.class_name = u"Static";
         style |= WS_GROUP;
         if (a & sdk::msidbControlAttributesNoPrefix) style |= SS_NOPREFIX;
         if (a & sdk::msidbControlAttributesNoWrap) style |= SS_LEFTNOWORDWRAP | SS_ENDELLIPSIS;
         if (a & sdk::msidbControlAttributesTransparent) ex |= WS_EX_TRANSPARENT;
-    } else if (iequals(type, "Edit") || iequals(type, "PathEdit")) {
+    } else if (ascii_iequals(type, "Edit") || ascii_iequals(type, "PathEdit")) {
         style |= WS_BORDER | WS_TABSTOP | WS_GROUP | ES_AUTOHSCROLL;
-        if (iequals(type, "Edit") && (a & sdk::msidbControlAttributesPasswordInput)) {
+        if (ascii_iequals(type, "Edit") && (a & sdk::msidbControlAttributesPasswordInput)) {
             s.class_name = u"Edit";
             style |= ES_PASSWORD;
         } else {
             s.class_name = u"RichEdit20W";
             style |= ES_UPPERCASE;  // measured on every RichEdit field (0x88 / 0xcc)
-            if (iequals(type, "Edit") && (a & sdk::msidbControlAttributesMultiline)) style |= ES_MULTILINE | ES_AUTOVSCROLL;
+            if (ascii_iequals(type, "Edit") && (a & sdk::msidbControlAttributesMultiline)) style |= ES_MULTILINE | ES_AUTOVSCROLL;
         }
-    } else if (iequals(type, "MaskedEdit")) {
+    } else if (ascii_iequals(type, "MaskedEdit")) {
         // A container; its segment windows are laid out by the dialog
         // (mask_segment_specs) because they depend on the font's metrics.
         s.class_name = u"Static";
         style |= WS_GROUP;
         ex |= WS_EX_CONTROLPARENT;
-    } else if (iequals(type, "CheckBox")) {
+    } else if (ascii_iequals(type, "CheckBox")) {
         s.class_name = u"Button";
         style |= WS_TABSTOP | WS_GROUP | BS_MULTILINE | BS_CHECKBOX;
         if (a & sdk::msidbControlAttributesPushLike) style |= BS_PUSHLIKE;
         if (a & sdk::msidbControlAttributesBitmap) style |= BS_BITMAP;
         else if (a & sdk::msidbControlAttributesIcon) style |= BS_ICON;
-    } else if (iequals(type, "RadioButtonGroup")) {
+    } else if (ascii_iequals(type, "RadioButtonGroup")) {
         s.class_name = u"Button";
         style |= WS_CLIPCHILDREN | WS_GROUP | ((a & sdk::msidbControlAttributesHasBorder) ? BS_GROUPBOX : BS_OWNERDRAW);
         ex |= WS_EX_CONTROLPARENT;
-    } else if (iequals(type, "ComboBox")) {
+    } else if (ascii_iequals(type, "ComboBox")) {
         s.class_name = u"ComboBox";
         ex &= ~WS_EX_CLIENTEDGE;  // probe: Sunken combo boxes have no client edge
         style |= WS_TABSTOP | WS_GROUP | CBS_AUTOHSCROLL | CBS_HASSTRINGS;
         if (!(a & sdk::msidbControlAttributesSorted)) style |= CBS_SORT;
         style |= (a & sdk::msidbControlAttributesComboList) ? CBS_DROPDOWNLIST : CBS_DROPDOWN;
-    } else if (iequals(type, "ListBox")) {
+    } else if (ascii_iequals(type, "ListBox")) {
         s.class_name = u"ListBox";
         style |= WS_BORDER | WS_TABSTOP | WS_GROUP | LBS_NOTIFY;
         if (!(a & sdk::msidbControlAttributesSorted)) style |= LBS_SORT;
-    } else if (iequals(type, "ListView")) {
+    } else if (ascii_iequals(type, "ListView")) {
         s.class_name = u"SysListView32";
         // Probe: 0x5093405d (LVS_REPORT|SINGLESEL|SHOWSELALWAYS|SORTASCENDING|
         // SHAREIMAGELISTS|NOCOLUMNHEADER, WS_HSCROLL, WS_BORDER).
         style |= WS_BORDER | 0x00100000 | WS_TABSTOP | WS_GROUP | 0x404D;
         if (!(a & sdk::msidbControlAttributesSorted)) style |= 0x10;
-    } else if (iequals(type, "DirectoryCombo") || iequals(type, "VolumeSelectCombo")) {
+    } else if (ascii_iequals(type, "DirectoryCombo") || ascii_iequals(type, "VolumeSelectCombo")) {
         s.class_name = u"ComboBox";
         ex &= ~WS_EX_CLIENTEDGE;
         style |= WS_TABSTOP | WS_GROUP | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_SORT | CBS_HASSTRINGS;
-    } else if (iequals(type, "DirectoryList")) {
+    } else if (ascii_iequals(type, "DirectoryList")) {
         s.class_name = u"SysListView32";
         style |= WS_BORDER | WS_TABSTOP | WS_GROUP | 0x035F;
-    } else if (iequals(type, "VolumeCostList")) {
+    } else if (ascii_iequals(type, "VolumeCostList")) {
         s.class_name = u"SysListView32";
         style |= WS_BORDER | WS_TABSTOP | WS_GROUP | 0x0141;
-    } else if (iequals(type, "SelectionTree")) {
+    } else if (ascii_iequals(type, "SelectionTree")) {
         s.class_name = u"SysTreeView32";
         // TVS_HASBUTTONS|HASLINES|LINESATROOT|DISABLEDRAGDROP|SHOWSELALWAYS (0x37).
         style |= WS_BORDER | WS_TABSTOP | WS_GROUP | 0x37;
-    } else if (iequals(type, "ProgressBar")) {
+    } else if (ascii_iequals(type, "ProgressBar")) {
         s.class_name = u"msctls_progress32";
         style |= WS_GROUP;
-    } else if (iequals(type, "Bitmap")) {
+    } else if (ascii_iequals(type, "Bitmap")) {
         s.class_name = u"Static";
         style |= WS_GROUP | SS_BITMAP | SS_CENTERIMAGE;
         s.has_font = false;
-    } else if (iequals(type, "Icon")) {
+    } else if (ascii_iequals(type, "Icon")) {
         s.class_name = u"Static";
         style |= WS_GROUP | SS_ICON | SS_CENTERIMAGE;
         s.has_font = false;
-    } else if (iequals(type, "Line")) {
+    } else if (ascii_iequals(type, "Line")) {
         s.class_name = u"Static";
         style |= WS_GROUP | SS_ETCHEDHORZ | SS_SUNKEN;
         ex = WS_EX_STATICEDGE;
@@ -509,17 +499,17 @@ std::optional<WindowSpec> control_window_spec(const ControlRow& row, const UnitS
         s.rect.h = 2;
         s.rect.w = std::max(0, s.rect.w - 2);
         s.has_font = false;
-    } else if (iequals(type, "GroupBox")) {
+    } else if (ascii_iequals(type, "GroupBox")) {
         s.class_name = u"Button";
         style |= WS_GROUP | BS_GROUPBOX;
-    } else if (iequals(type, "ScrollableText")) {
+    } else if (ascii_iequals(type, "ScrollableText")) {
         s.class_name = u"RichEdit20W";
         style |= WS_TABSTOP | WS_GROUP | ES_READONLY | ES_AUTOVSCROLL | ES_MULTILINE | ES_UPPERCASE;
         s.has_font = false;
-    } else if (iequals(type, "Hyperlink")) {
+    } else if (ascii_iequals(type, "Hyperlink")) {
         s.class_name = u"SysLink";
         style |= WS_TABSTOP | WS_GROUP;
-    } else if (iequals(type, "Billboard")) {
+    } else if (ascii_iequals(type, "Billboard")) {
         return std::nullopt;  // "This control has no window of its own."
     } else {
         return std::nullopt;  // not a control type Windows Installer defines
@@ -528,6 +518,62 @@ std::optional<WindowSpec> control_window_spec(const ControlRow& row, const UnitS
     s.ex_style = ex;
     s.control_type = type;
     return s;
+}
+
+BinaryPictureKind binary_picture_kind(const std::vector<u8>& b) {
+    const auto starts = [&](std::initializer_list<u8> sig) {
+        if (b.size() < sig.size()) return false;
+        usize i = 0;
+        for (u8 v : sig)
+            if (b[i++] != v) return false;
+        return true;
+    };
+    if (starts({'B', 'M'}) || starts({0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A}) || starts({0xFF, 0xD8, 0xFF}) ||
+        starts({'G', 'I', 'F', '8', '7', 'a'}) || starts({'G', 'I', 'F', '8', '9', 'a'}) || starts({'I', 'I', 0x2A, 0x00}) ||
+        starts({'M', 'M', 0x00, 0x2A}) || starts({0x00, 0x00, 0x01, 0x00})) {
+        return BinaryPictureKind::Decodable;
+    }
+    // HD Photo / JPEG XR ("II\xBC") and DDS ("DDS "): WIC decoders Vitreo has no codec for.
+    if (starts({'I', 'I', 0xBC}) || starts({'D', 'D', 'S', ' '})) return BinaryPictureKind::Unsupported;
+    return BinaryPictureKind::NotAnImage;
+}
+
+std::vector<u8> compose_control_picture(const std::vector<u8>& bgra, u32 sw, u32 sh, u32 dw, u32 dh, u32 background) {
+    std::vector<u8> out(static_cast<usize>(dw) * dh * 4, 0);
+    if (sw == 0 || sh == 0 || bgra.size() < static_cast<usize>(sw) * sh * 4) return out;
+    const double bg[3] = {static_cast<double>((background >> 16) & 0xFF), static_cast<double>((background >> 8) & 0xFF),
+                          static_cast<double>(background & 0xFF)};  // B, G, R of a COLORREF 0x00BBGGRR
+    // Premultiplied source: B, G, R scaled by alpha, then alpha (0..1).
+    std::vector<double> pm(static_cast<usize>(sw) * sh * 4);
+    for (usize i = 0; i < static_cast<usize>(sw) * sh; ++i) {
+        const double a = bgra[i * 4 + 3] / 255.0;
+        for (int k = 0; k < 3; ++k) pm[i * 4 + k] = bgra[i * 4 + k] * a;
+        pm[i * 4 + 3] = a;
+    }
+    for (u32 y = 0; y < dh; ++y) {
+        const double sy = static_cast<double>(y) * sh / dh;
+        const u32 y0 = std::min(static_cast<u32>(sy), sh - 1), y1 = std::min(y0 + 1, sh - 1);
+        const double fy = sy - y0;
+        for (u32 x = 0; x < dw; ++x) {
+            const double sx = static_cast<double>(x) * sw / dw;
+            const u32 x0 = std::min(static_cast<u32>(sx), sw - 1), x1 = std::min(x0 + 1, sw - 1);
+            const double fx = sx - x0;
+            const auto at = [&](u32 px, u32 py, int k) { return pm[(static_cast<usize>(py) * sw + px) * 4 + k]; };
+            double v[4];
+            for (int k = 0; k < 4; ++k) {
+                const double top = at(x0, y0, k) * (1 - fx) + at(x1, y0, k) * fx;
+                const double bot = at(x0, y1, k) * (1 - fx) + at(x1, y1, k) * fx;
+                v[k] = top * (1 - fy) + bot * fy;
+            }
+            u8* o = &out[(static_cast<usize>(y) * dw + x) * 4];
+            for (int k = 0; k < 3; ++k) {
+                const double c = v[k] + bg[k] * (1 - v[3]);
+                o[k] = static_cast<u8>(std::clamp(c + 0.5, 0.0, 255.0));
+            }
+            o[3] = 255;
+        }
+    }
+    return out;
 }
 
 }  // namespace vitreo::winapi::msi

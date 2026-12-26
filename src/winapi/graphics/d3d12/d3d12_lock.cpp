@@ -4,13 +4,13 @@
 /// @brief FrontendRwLock (d3d12_lock.hpp).
 
 #include "winapi/graphics/d3d12/d3d12_lock.hpp"
+#include "winapi/graphics/d3d12/d3d12_switches.hpp"
 
 #include <array>
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 namespace {
 
 /// One thread's hold of one lock. A thread holds few frontend locks at once
@@ -49,6 +49,10 @@ Hold& claim_hold(const FrontendRwLock* lock) {
 }
 
 }  // namespace
+
+FrontendRwLock::FrontendRwLock()
+    : FrontendRwLock(std::chrono::milliseconds(
+          switches::d3d12::d3d12_recording_drain.enabled() ? 1 : 0)) {}
 
 bool FrontendRwLock::drained() const {
     for (const Slot& slot : m_slots) {
@@ -104,7 +108,18 @@ bool FrontendRwLock::acquire_exclusive() {
     m_writer.store(true, std::memory_order_seq_cst);
     if (!drained()) {
         waited = true;
+        const bool admit_recording = m_recording_drain_window.count() > 0;
+        if (admit_recording) {
+            m_recording_window.store(true, std::memory_order_seq_cst);
+            notify_readers();
+        }
         std::unique_lock<std::mutex> lock(m_drain_mutex);
+        if (admit_recording) {
+            m_drain_cv.wait_for(lock, m_recording_drain_window, [this] { return drained(); });
+            // The writer still owns its reservation. A recorder that saw
+            // admission open has already announced itself in a reader slot.
+            m_recording_window.store(false, std::memory_order_seq_cst);
+        }
         while (!drained()) {
             m_drain_cv.wait_for(lock, std::chrono::milliseconds(1));
         }
@@ -200,6 +215,22 @@ FrontendRwLock::Mode FrontendRwLock::release_if_outermost() {
 bool FrontendRwLock::reacquire(Mode mode) {
     if (mode == Mode::None) return false;
     return lock(mode);
+}
+
+FrontendRwLock::Suspended FrontendRwLock::suspend() {
+    Hold* hold = find_hold(this);
+    if (hold == nullptr || hold->depth == 0) return {};
+    const Suspended held{hold->mode, hold->depth};
+    hold->depth = 1;
+    unlock();
+    return held;
+}
+
+bool FrontendRwLock::resume(Suspended held) {
+    if (held.mode == Mode::None || held.depth == 0) return false;
+    const bool waited = lock(held.mode);
+    claim_hold(this).depth = held.depth;
+    return waited;
 }
 
 }  // namespace vitreo::winapi::d3d12

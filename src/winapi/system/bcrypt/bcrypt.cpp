@@ -3,9 +3,15 @@
 /// @brief Implementation of bcrypt.dll API stubs
 
 #include "bcrypt.hpp"
+#include "bcrypt_common.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 
+#include <algorithm>
 #include <cctype>
+#include <utility>
+#include <memory>
+#include <cstdio>
 #include <atomic>
 #include <cstdlib>    // arc4random_buf
 #include <optional>
@@ -14,7 +20,7 @@
 #include <vector>
 #include <unordered_set>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline bcrypt {
 
 static constexpr u32 STATUS_SUCCESS           = 0;
 static constexpr u32 STATUS_NOT_FOUND         = 0xC0000225;
@@ -38,6 +44,10 @@ u32 BcryptManager::digest_length(AlgType alg) {
         case AlgType::MD5:    return CC_MD5_DIGEST_LENGTH;    // 16
         case AlgType::AES:
         case AlgType::RNG:
+        case AlgType::ECDH:
+        case AlgType::ECDSA:
+        case AlgType::DH:
+        case AlgType::RSA:
             return 0;
     }
     return 0;
@@ -60,7 +70,10 @@ BcryptManager::lookup_alg(u32 handle) const {
     case 0x91: return AlgorithmContext{AlgType::MD5, true};
     case 0xa1: return AlgorithmContext{AlgType::SHA1, true};
     case 0xb1: return AlgorithmContext{AlgType::SHA256, true};
-    default: return std::nullopt;
+    case 0x281: return AlgorithmContext{AlgType::DH, false};  // BCRYPT_DH_ALG_HANDLE
+    default:
+        if (auto rsa = rsa_pseudo_alg(handle)) return rsa;
+        return ecc_pseudo_alg(handle);
     }
 }
 
@@ -149,6 +162,23 @@ u32 BcryptManager::bcrypt_open_algorithm_provider(Marshaler& m,
     if (!alg_name.is_ok())
         return STATUS_INVALID_PARAMETER;
 
+    {
+        // ECC providers (bcrypt_ecc.cpp) compare the UTF-16 name exactly.
+        bool ok = true;
+        std::u16string wide;
+        for (usize i = 0; i < 64; ++i) {
+            auto c = m.memory().read_u16(psz_alg_id + 2 * i);
+            if (c.is_err()) { ok = false; break; }
+            if (c.value() == 0) break;
+            wide.push_back(static_cast<char16_t>(c.value()));
+        }
+        if (ok) {
+            if (auto rc = ecc_open_algorithm_provider(m, ph_algorithm, wide, flags)) return *rc;
+            if (auto rc = dh_open_algorithm_provider(m, ph_algorithm, wide, flags)) return *rc;
+            if (auto rc = rsa_open_algorithm_provider(m, ph_algorithm, wide, flags)) return *rc;
+        }
+    }
+
     AlgType alg;
     const auto& name = alg_name.value();
     if (name == "SHA256")       alg = AlgType::SHA256;
@@ -196,6 +226,12 @@ u32 BcryptManager::bcrypt_get_property(Marshaler& m, u32 h_object,
                                          GuestAddr pcb_result, u32 flags) {
     // CNG handles are shared across threads (Learn); serialise the maps.
     std::lock_guard<std::recursive_mutex> lock(mutex_);
+    if (auto rc = dh_get_property(m, h_object, psz_property, pb_output, cb_output, pcb_result, flags))
+        return *rc;
+    if (auto rc = ecc_get_property(m, h_object, psz_property, pb_output, cb_output, pcb_result, flags))
+        return *rc;
+    if (auto rc = rsa_get_property(m, h_object, psz_property, pb_output, cb_output, pcb_result, flags))
+        return *rc;
     if (!psz_property)
         return STATUS_INVALID_PARAMETER;
 
@@ -203,6 +239,27 @@ u32 BcryptManager::bcrypt_get_property(Marshaler& m, u32 h_object,
     if (!prop_name.is_ok())
         return STATUS_INVALID_PARAMETER;
 
+    if (prop_name.value() == BCRYPT_KEY_LENGTHS) {
+        if (flags || !pcb_result) return STATUS_INVALID_PARAMETER;
+        const auto algorithm = lookup_alg(h_object);
+        const bool aes_pseudo = h_object == BCRYPT_AES_CBC_ALG_HANDLE ||
+                                h_object == BCRYPT_AES_ECB_ALG_HANDLE;
+        if (!algorithm && !aes_pseudo) {
+            if (key_contexts_.contains(h_object) || hash_contexts_.contains(h_object))
+                return STATUS_NOT_SUPPORTED;
+            return STATUS_INVALID_HANDLE;
+        }
+        if (algorithm && algorithm->alg != AlgType::AES) return STATUS_NOT_SUPPORTED;
+
+        // Windows primitive provider reports the inclusive range in bits.
+        constexpr u32 lengths[] = {128, 256, 64};
+        constexpr u32 bytes = sizeof(lengths);
+        if (m.memory().write_u32(pcb_result, bytes).is_err()) return STATUS_INVALID_PARAMETER;
+        if (!pb_output) return STATUS_SUCCESS;
+        if (cb_output < bytes) return STATUS_BUFFER_TOO_SMALL;
+        return m.memory().write_bytes(pb_output, reinterpret_cast<const u8*>(lengths), bytes).is_ok()
+            ? STATUS_SUCCESS : STATUS_INVALID_PARAMETER;
+    }
     if (prop_name.value() == BCRYPT_CHAINING_MODE) {
         if (flags || !pcb_result) return STATUS_INVALID_PARAMETER;
         auto key = key_contexts_.find(h_object);
@@ -210,7 +267,9 @@ u32 BcryptManager::bcrypt_get_property(Marshaler& m, u32 h_object,
         if (key == key_contexts_.end() && (!algorithm || algorithm->alg != AlgType::AES))
             return STATUS_INVALID_HANDLE;
         const auto mode = key != key_contexts_.end() ? key->second.chaining_mode : algorithm->chaining_mode;
-        const auto value = mode == ChainingMode::Cbc ? BCRYPT_CHAIN_MODE_CBC : BCRYPT_CHAIN_MODE_ECB;
+        const auto value = mode == ChainingMode::Cbc ? BCRYPT_CHAIN_MODE_CBC
+                         : mode == ChainingMode::Cfb ? BCRYPT_CHAIN_MODE_CFB
+                                                     : BCRYPT_CHAIN_MODE_ECB;
         const u32 bytes = static_cast<u32>((value.size() + 1) * sizeof(u16));
         if (m.memory().write_u32(pcb_result, bytes).is_err()) return STATUS_INVALID_PARAMETER;
         if (!pb_output) return STATUS_SUCCESS;
@@ -218,10 +277,36 @@ u32 BcryptManager::bcrypt_get_property(Marshaler& m, u32 h_object,
         return m.write_wide_string(pb_output, std::string(value)).is_ok()
             ? STATUS_SUCCESS : STATUS_INVALID_PARAMETER;
     }
+    if (auto key = key_contexts_.find(h_object); key != key_contexts_.end()) {
+        const KeyContext& kc = key->second;
+        const auto u32_value = [&](u32 v) {
+            return bcrypt_common::put_property(m, bcrypt_common::le32(v), pb_output, cb_output,
+                                               pcb_result, STATUS_INVALID_PARAMETER,
+                                               STATUS_BUFFER_TOO_SMALL);
+        };
+        if (flags) return STATUS_INVALID_PARAMETER;
+        const std::string& name = prop_name.value();
+        if (name == "KeyLength" || name == "KeyStrength")
+            return u32_value(static_cast<u32>(kc.key_data.size() * 8));
+        if (name == "BlockLength") return u32_value(16);
+        if (name == "MessageBlockLength" && kc.chaining_mode == ChainingMode::Cfb)
+            return u32_value(kc.message_block);
+        if (name == "IV" && kc.chaining_mode != ChainingMode::Ecb)
+            return bcrypt_common::put_property(m, std::vector<u8>(kc.iv.begin(), kc.iv.end()),
+                                               pb_output, cb_output, pcb_result,
+                                               STATUS_INVALID_PARAMETER, STATUS_BUFFER_TOO_SMALL);
+        bcrypt_common::report_unimplemented("BCryptGetProperty", "AES key property " + name);
+        return STATUS_NOT_SUPPORTED;
+    }
     if (!is_valid_alg_handle(h_object))
         return STATUS_INVALID_HANDLE;
 
     AlgType alg = alg_from_handle(h_object);
+
+    // Tag lengths exist only for the authenticated modes, which this
+    // provider refuses in BCryptSetProperty.
+    if (prop_name.value() == "AuthTagLength" && alg == AlgType::AES)
+        return STATUS_NOT_SUPPORTED;
 
     if (prop_name.value() == "HashDigestLength") {
         if (alg == AlgType::AES || alg == AlgType::RNG)
@@ -272,9 +357,12 @@ u32 BcryptManager::bcrypt_get_property(Marshaler& m, u32 h_object,
 // snapshot semantics measured in bcrypt_set_property_probe{32,64}.expected.
 u32 BcryptManager::bcrypt_set_property(Marshaler& m, u32 h_object,
                                         GuestAddr psz_property,
-                                        GuestAddr pb_input, u32 /*cb_input*/,
+                                        GuestAddr pb_input, u32 cb_input,
                                         u32 flags) {
     std::lock_guard<std::recursive_mutex> lock(mutex_);
+    if (auto rc = dh_set_property(m, h_object, psz_property, pb_input, cb_input, flags)) return *rc;
+    if (auto rc = ecc_set_property(m, h_object, psz_property, pb_input, cb_input, flags)) return *rc;
+    if (auto rc = rsa_set_property(m, h_object, psz_property, pb_input, cb_input, flags)) return *rc;
     if (flags || !psz_property || !pb_input) return STATUS_INVALID_PARAMETER;
     const auto property = m.read_wide_string(psz_property);
     if (property.is_err()) return STATUS_INVALID_PARAMETER;
@@ -296,8 +384,21 @@ u32 BcryptManager::bcrypt_set_property(Marshaler& m, u32 h_object,
         return STATUS_NOT_SUPPORTED;
     };
     if (property.value() != BCRYPT_CHAINING_MODE) {
-        // The currently issued AES keys have two additional writable
-        // properties. Do not silently accept them without their side effects.
+        if (key != key_contexts_.end() && property.value() == "IV" &&
+            key->second.chaining_mode != ChainingMode::Ecb) {
+            if (cb_input != 16) return STATUS_INVALID_PARAMETER;
+            return m.memory().read_bytes(pb_input, reinterpret_cast<Byte*>(key->second.iv.data()), 16).is_ok()
+                ? STATUS_SUCCESS : STATUS_INVALID_PARAMETER;
+        }
+        if (key != key_contexts_.end() && property.value() == "MessageBlockLength" &&
+            key->second.chaining_mode == ChainingMode::Cfb) {
+            u32 v = 0;
+            if (cb_input != 4 || m.memory().read_bytes(pb_input, reinterpret_cast<Byte*>(&v), 4).is_err())
+                return STATUS_INVALID_PARAMETER;
+            if (v != 1 && v != 16) return STATUS_INVALID_PARAMETER;
+            key->second.message_block = v;
+            return STATUS_SUCCESS;
+        }
         if (property.value() == "IV" || property.value() == "MessageBlockLength")
             return unsupported(property.value().c_str());
         // Custom and read-only properties are not supported by this provider.
@@ -311,8 +412,8 @@ u32 BcryptManager::bcrypt_set_property(Marshaler& m, u32 h_object,
     ChainingMode mode;
     if (value.value() == BCRYPT_CHAIN_MODE_CBC) mode = ChainingMode::Cbc;
     else if (value.value() == BCRYPT_CHAIN_MODE_ECB) mode = ChainingMode::Ecb;
-    else if (value.value() == BCRYPT_CHAIN_MODE_CFB ||
-             value.value() == BCRYPT_CHAIN_MODE_CCM ||
+    else if (value.value() == BCRYPT_CHAIN_MODE_CFB) mode = ChainingMode::Cfb;
+    else if (value.value() == BCRYPT_CHAIN_MODE_CCM ||
              value.value() == BCRYPT_CHAIN_MODE_GCM)
         return unsupported(value.value().c_str());
     else return STATUS_INVALID_PARAMETER;
@@ -391,72 +492,60 @@ u32 BcryptManager::bcrypt_hash(Marshaler& m, u64 h_algorithm,
     return STATUS_SUCCESS;
 }
 
+bool BcryptManager::init_hash(HashContext& hc) {
+    if (hc.is_hmac) {
+        CCHmacAlgorithm cc_alg;
+        switch (hc.alg) {
+            case AlgType::SHA256: cc_alg = kCCHmacAlgSHA256; break;
+            case AlgType::SHA1:   cc_alg = kCCHmacAlgSHA1;   break;
+            case AlgType::MD5:    cc_alg = kCCHmacAlgMD5;    break;
+            default:              return false;
+        }
+        auto& ctx = hc.ctx.emplace<CCHmacContext>();
+        CCHmacInit(&ctx, cc_alg, hc.secret.data(), hc.secret.size());
+        return true;
+    }
+    switch (hc.alg) {
+        case AlgType::SHA256: CC_SHA256_Init(&hc.ctx.emplace<CC_SHA256_CTX>()); return true;
+        case AlgType::SHA1:   CC_SHA1_Init(&hc.ctx.emplace<CC_SHA1_CTX>());     return true;
+        case AlgType::MD5:    CC_MD5_Init(&hc.ctx.emplace<CC_MD5_CTX>());       return true;
+        case AlgType::AES:
+        case AlgType::RNG:
+        case AlgType::ECDH:
+        case AlgType::ECDSA:
+        case AlgType::DH:
+            return false;
+    }
+    return false;
+}
+
 u32 BcryptManager::bcrypt_create_hash(Marshaler& m, u32 h_algorithm,
                                         GuestAddr ph_hash,
                                         GuestAddr /*pb_hash_object*/,
                                         u32 /*cb_hash_object*/,
                                         GuestAddr pb_secret, u32 cb_secret,
-                                        u32 /*flags*/) {
+                                        u32 flags) {
     // CNG handles are shared across threads (Learn); serialise the maps.
     std::lock_guard<std::recursive_mutex> lock(mutex_);
+    constexpr u32 BCRYPT_HASH_REUSABLE_FLAG = 0x00000020;
     if (!is_valid_alg_handle(h_algorithm))
         return STATUS_INVALID_HANDLE;
-    if (!ph_hash)
+    if (!ph_hash || (flags & ~BCRYPT_HASH_REUSABLE_FLAG) != 0)
         return STATUS_INVALID_PARAMETER;
 
-    AlgType alg = alg_from_handle(h_algorithm);
-
-    // Check if this algorithm handle was opened with HMAC flag
-    bool hmac = false;
-    hmac = lookup_alg(h_algorithm)->is_hmac;
+    if (alg_from_handle(h_algorithm) == AlgType::RSA)
+        return STATUS_NOT_SUPPORTED;  // bcrypt_rsa_probe alg.createhash
 
     HashContext hc;
-    hc.alg = alg;
-    hc.is_hmac = hmac;
-
-    if (hmac) {
-        // Read the HMAC key from guest memory
-        std::vector<u8> key;
-        if (pb_secret != 0 && cb_secret > 0) {
-            key.resize(cb_secret);
-            auto r = m.memory().read_bytes(pb_secret,
-                         reinterpret_cast<Byte*>(key.data()), cb_secret);
-            if (!r.is_ok())
-                return STATUS_INVALID_PARAMETER;
-        }
-
-        CCHmacAlgorithm cc_alg;
-        switch (alg) {
-            case AlgType::SHA256: cc_alg = kCCHmacAlgSHA256; break;
-            case AlgType::SHA1:   cc_alg = kCCHmacAlgSHA1;   break;
-            case AlgType::MD5:    cc_alg = kCCHmacAlgMD5;    break;
-            default:              return STATUS_NOT_FOUND;
-        }
-
-        auto& ctx = hc.ctx.emplace<CCHmacContext>();
-        CCHmacInit(&ctx, cc_alg, key.data(), key.size());
-    } else {
-    switch (alg) {
-        case AlgType::SHA256: {
-            auto& ctx = hc.ctx.emplace<CC_SHA256_CTX>();
-            CC_SHA256_Init(&ctx);
-            break;
-        }
-        case AlgType::SHA1: {
-            auto& ctx = hc.ctx.emplace<CC_SHA1_CTX>();
-            CC_SHA1_Init(&ctx);
-            break;
-        }
-        case AlgType::MD5: {
-            auto& ctx = hc.ctx.emplace<CC_MD5_CTX>();
-            CC_MD5_Init(&ctx);
-            break;
-        }
-        case AlgType::AES:
-        case AlgType::RNG:
-            return STATUS_NOT_FOUND;
+    hc.alg = alg_from_handle(h_algorithm);
+    hc.is_hmac = lookup_alg(h_algorithm)->is_hmac;
+    hc.reusable = (flags & BCRYPT_HASH_REUSABLE_FLAG) != 0;
+    if (hc.is_hmac && pb_secret != 0 && cb_secret > 0) {
+        hc.secret.resize(cb_secret);
+        if (m.memory().read_bytes(pb_secret, reinterpret_cast<Byte*>(hc.secret.data()), cb_secret).is_err())
+            return STATUS_INVALID_PARAMETER;
     }
-    }
+    if (!init_hash(hc)) return STATUS_NOT_FOUND;
 
     u32 handle = next_hash_handle_++;
     hash_contexts_.emplace(handle, std::move(hc));
@@ -470,7 +559,7 @@ u32 BcryptManager::bcrypt_hash_data(Marshaler& m, u32 h_hash,
     // CNG handles are shared across threads (Learn); serialise the maps.
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     auto it = hash_contexts_.find(h_hash);
-    if (it == hash_contexts_.end())
+    if (it == hash_contexts_.end() || it->second.finished)
         return STATUS_INVALID_HANDLE;
 
     if (!pb_input || cb_input == 0)
@@ -497,6 +586,9 @@ u32 BcryptManager::bcrypt_hash_data(Marshaler& m, u32 h_hash,
             break;
         case AlgType::AES:
         case AlgType::RNG:
+        case AlgType::ECDH:
+        case AlgType::ECDSA:
+        case AlgType::DH:
             return STATUS_INVALID_HANDLE;
     }
     }
@@ -509,12 +601,13 @@ u32 BcryptManager::bcrypt_finish_hash(Marshaler& m, u32 h_hash,
     // CNG handles are shared across threads (Learn); serialise the maps.
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     auto it = hash_contexts_.find(h_hash);
-    if (it == hash_contexts_.end())
+    if (it == hash_contexts_.end() || it->second.finished)
         return STATUS_INVALID_HANDLE;
 
     auto& hc = it->second;
     u32 expected = digest_length(hc.alg);
-    if (!pb_output || cb_output < expected)
+    // Learn BCryptFinishHash: cbOutput "must match the size of the hash".
+    if (!pb_output || cb_output != expected)
         return STATUS_INVALID_PARAMETER;
 
     std::vector<u8> digest(expected);
@@ -533,9 +626,18 @@ u32 BcryptManager::bcrypt_finish_hash(Marshaler& m, u32 h_hash,
             break;
         case AlgType::AES:
         case AlgType::RNG:
+        case AlgType::ECDH:
+        case AlgType::ECDSA:
+        case AlgType::DH:
             return STATUS_INVALID_HANDLE;
     }
     }
+
+    // A reusable object restarts with its original secret; any other object
+    // refuses further HashData/FinishHash with STATUS_INVALID_HANDLE
+    // (bcrypt_cipher_probe.expected finish2/finish-twice/data-after-finish).
+    if (hc.reusable) (void)init_hash(hc);
+    else hc.finished = true;
 
     (void)m.memory().write_bytes(pb_output,
                                  reinterpret_cast<const Byte*>(digest.data()), expected);
@@ -549,6 +651,24 @@ u32 BcryptManager::bcrypt_destroy_hash(u32 h_hash) {
     if (it == hash_contexts_.end())
         return STATUS_INVALID_HANDLE;
     hash_contexts_.erase(it);
+    return STATUS_SUCCESS;
+}
+
+// Learn BCryptDuplicateHash: the copy carries the full state, including the
+// reusable flag; dwFlags is reserved.
+u32 BcryptManager::bcrypt_duplicate_hash(Marshaler& m, u32 h_hash, GuestAddr ph_new_hash,
+                                         GuestAddr /*pb_hash_object*/, u32 /*cb_hash_object*/,
+                                         u32 flags) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    auto it = hash_contexts_.find(h_hash);
+    if (it == hash_contexts_.end() || it->second.finished) return STATUS_INVALID_HANDLE;
+    if (!ph_new_hash || flags != 0) return STATUS_INVALID_PARAMETER;
+    const u32 handle = next_hash_handle_++;
+    hash_contexts_.emplace(handle, it->second);
+    if (m.write_ptr(ph_new_hash, handle).is_err()) {
+        hash_contexts_.erase(handle);
+        return STATUS_INVALID_PARAMETER;
+    }
     return STATUS_SUCCESS;
 }
 
@@ -566,6 +686,11 @@ u32 BcryptManager::bcrypt_generate_symmetric_key(Marshaler& m, u32 h_algorithm,
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!is_valid_alg_handle(h_algorithm))
         return STATUS_INVALID_HANDLE;
+    if (alg_from_handle(h_algorithm) == AlgType::ECDH ||
+        alg_from_handle(h_algorithm) == AlgType::ECDSA ||
+        alg_from_handle(h_algorithm) == AlgType::DH ||
+        alg_from_handle(h_algorithm) == AlgType::RSA)
+        return STATUS_NOT_SUPPORTED;  // bcrypt_ecdh/dh/rsa_probe *.gensymmetric
     if (alg_from_handle(h_algorithm) != AlgType::AES)
         return STATUS_INVALID_PARAMETER;
     if (!ph_key || !pb_secret || cb_secret == 0)
@@ -590,176 +715,196 @@ u32 BcryptManager::bcrypt_generate_symmetric_key(Marshaler& m, u32 h_algorithm,
     return STATUS_SUCCESS;
 }
 
-u32 BcryptManager::bcrypt_encrypt(Marshaler& m, u32 h_key,
-                                    GuestAddr pb_input, u32 cb_input,
-                                    GuestAddr /*pb_padding_info*/,
-                                    GuestAddr pb_iv, u32 cb_iv,
-                                    GuestAddr pb_output, u32 cb_output,
-                                    GuestAddr pcb_result, u32 flags) {
+namespace {
+
+constexpr u32 STATUS_DATA_ERROR = 0xC000003Eu;
+constexpr u32 BCRYPT_BLOCK_PADDING = 0x00000001u;
+
+/// One AES block transform in a fixed direction.
+class AesBlock {
+public:
+    AesBlock(const std::vector<u8>& key, bool encrypt) {
+        ok_ = CCCryptorCreate(encrypt ? kCCEncrypt : kCCDecrypt, kCCAlgorithmAES, kCCOptionECBMode,
+                              key.data(), key.size(), nullptr, &ref_) == kCCSuccess;
+    }
+    ~AesBlock() { if (ref_) CCCryptorRelease(ref_); }
+    AesBlock(const AesBlock&) = delete;
+    AesBlock& operator=(const AesBlock&) = delete;
+    [[nodiscard]] bool ok() const { return ok_; }
+    void run(const u8* in, u8* out) {
+        size_t moved = 0;
+        (void)CCCryptorUpdate(ref_, in, 16, out, 16, &moved);
+    }
+
+private:
+    CCCryptorRef ref_ = nullptr;
+    bool ok_ = false;
+};
+
+}  // namespace
+
+// Learn BCryptEncrypt/BCryptDecrypt for symmetric keys. Every value below is
+// measured in tools/oracle_probe/bcrypt_cipher_probe.expected (x86 and x64
+// identical): CBC and CFB chain from pbIV when given, else from the key's
+// register; a successful call leaves both at the final chaining value, while
+// size queries and failures move neither.
+u32 BcryptManager::aes_crypt(Marshaler& m, bool encrypt, u32 h_key, GuestAddr pb_input,
+                             u32 cb_input, GuestAddr /*pb_padding_info*/, GuestAddr pb_iv,
+                             u32 cb_iv, GuestAddr pb_output, u32 cb_output,
+                             GuestAddr pcb_result, u32 flags) {
     // CNG handles are shared across threads (Learn); serialise the maps.
     std::lock_guard<std::recursive_mutex> lock(mutex_);
     auto it = key_contexts_.find(h_key);
     if (it == key_contexts_.end()) return STATUS_INVALID_HANDLE;
+    KeyContext& key = it->second;
+    const ChainingMode mode = key.chaining_mode;
+    const bool pad = (flags & BCRYPT_BLOCK_PADDING) != 0;
+    const auto put_result = [&](u32 value) {
+        return pcb_result != 0 && m.memory().write_u32(pcb_result, value).is_ok();
+    };
 
-    // BCRYPT_BLOCK_PADDING = 0x00000001
-    CCOptions opts = (flags & 0x1) ? kCCOptionPKCS7Padding : 0;
-    const bool cbc = it->second.chaining_mode == ChainingMode::Cbc;
-    if (!cbc) opts |= kCCOptionECBMode;
-    // Windows rejects an IV pointer in ECB mode, but reports the required
-    // output length first; measured for both APIs and both guest bitnesses.
-    if (!cbc && pb_iv) {
-        const u32 required = (flags & 1) ? (cb_input / 16 + 1) * 16 : cb_input;
-        if (!pcb_result || m.memory().write_u32(pcb_result, required).is_err())
-            return STATUS_INVALID_PARAMETER;
+    // ECB rejects an IV pointer, after reporting the output length.
+    if (mode == ChainingMode::Ecb && pb_iv) {
+        const u32 required = encrypt && pad ? (cb_input / 16 + 1) * 16 : cb_input;
+        if (!put_result(required)) return STATUS_INVALID_PARAMETER;
         return cb_iv == 16 ? STATUS_INVALID_PARAMETER : STATUS_INVALID_BUFFER_SIZE;
     }
-
-    // Read IV if provided
-    std::vector<u8> iv_buf;
-    if (cbc && pb_iv && cb_iv > 0) {
-        iv_buf.resize(cb_iv);
-        auto r = m.memory().read_bytes(pb_iv, reinterpret_cast<Byte*>(iv_buf.data()), cb_iv);
-        if (!r.is_ok()) return STATUS_INVALID_PARAMETER;
+    if (pb_iv && cb_iv != 16) return STATUS_INVALID_BUFFER_SIZE;
+    if (pcb_result == 0) return STATUS_INVALID_PARAMETER;
+    if (mode == ChainingMode::Cfb && pad) {
+        bcrypt_common::report_unimplemented(encrypt ? "BCryptEncrypt" : "BCryptDecrypt",
+                                            "BCRYPT_BLOCK_PADDING with ChainingModeCFB");
+        return STATUS_NOT_SUPPORTED;
     }
 
-    // If output buffer is NULL, just return required size
-    size_t needed = cb_input;
-    if (opts & kCCOptionPKCS7Padding) {
-        needed = ((cb_input / 16) + 1) * 16; // PKCS7 always pads at least 1 byte
+    const u32 unit = mode == ChainingMode::Cfb ? key.message_block : 16;
+    if (!(encrypt && pad) && cb_input % unit != 0) {
+        (void)put_result(cb_input);
+        return STATUS_INVALID_BUFFER_SIZE;
     }
-    if (pcb_result && (!pb_output || cb_output == 0)) {
-        (void)m.memory().write_u32(pcb_result, static_cast<u32>(needed));
-        return STATUS_SUCCESS;
-    }
-
-    // Read plaintext
-    std::vector<u8> input(cb_input);
-    if (cb_input > 0) {
-        auto r = m.memory().read_bytes(pb_input, reinterpret_cast<Byte*>(input.data()), cb_input);
-        if (!r.is_ok()) return STATUS_INVALID_PARAMETER;
+    const u32 needed = encrypt && pad ? (cb_input / 16 + 1) * 16 : cb_input;
+    if (pb_output == 0) return put_result(needed) ? STATUS_SUCCESS : STATUS_INVALID_PARAMETER;
+    if (!(!encrypt && pad) && cb_output < needed) {
+        (void)put_result(needed);
+        return STATUS_BUFFER_TOO_SMALL;
     }
 
-    std::vector<u8> output(cb_output);
-    size_t out_moved = 0;
+    std::array<u8, 16> reg = key.iv;
+    if (pb_iv && m.memory().read_bytes(pb_iv, reinterpret_cast<Byte*>(reg.data()), 16).is_err())
+        return STATUS_INVALID_PARAMETER;
+    std::vector<u8> in(cb_input);
+    if (cb_input != 0 &&
+        m.memory().read_bytes(pb_input, reinterpret_cast<Byte*>(in.data()), cb_input).is_err())
+        return STATUS_INVALID_PARAMETER;
+    if (encrypt && pad) in.resize(needed, static_cast<u8>(needed - cb_input));
 
-    CCCryptorStatus status = CCCrypt(
-        kCCEncrypt, kCCAlgorithmAES,
-        opts,
-        it->second.key_data.data(), it->second.key_data.size(),
-        iv_buf.empty() ? nullptr : iv_buf.data(),
-        input.data(), cb_input,
-        output.data(), cb_output,
-        &out_moved);
-
-    if (status != kCCSuccess) {
-        VITREO_TRACE("[bcrypt] BCryptEncrypt: CCCrypt failed status=%d\n", status);
-        return (status == kCCBufferTooSmall) ? STATUS_BUFFER_TOO_SMALL
-                                             : STATUS_UNSUCCESSFUL;
+    // CFB only ever runs the forward transform.
+    const bool forward = encrypt || mode == ChainingMode::Cfb;
+    AesBlock aes(key.key_data, forward);
+    if (!aes.ok()) return STATUS_UNSUCCESSFUL;
+    std::vector<u8> out(in.size());
+    u8 tmp[16];
+    switch (mode) {
+    case ChainingMode::Ecb:
+        for (usize i = 0; i < in.size(); i += 16) aes.run(&in[i], &out[i]);
+        break;
+    case ChainingMode::Cbc:
+        for (usize i = 0; i < in.size(); i += 16) {
+            if (encrypt) {
+                for (int b = 0; b < 16; ++b) tmp[b] = in[i + b] ^ reg[b];
+                aes.run(tmp, &out[i]);
+                std::copy_n(&out[i], 16, reg.begin());
+            } else {
+                aes.run(&in[i], tmp);
+                for (int b = 0; b < 16; ++b) out[i + b] = tmp[b] ^ reg[b];
+                std::copy_n(&in[i], 16, reg.begin());
+            }
+        }
+        break;
+    case ChainingMode::Cfb:
+        if (unit == 16) {
+            for (usize i = 0; i < in.size(); i += 16) {
+                aes.run(reg.data(), tmp);
+                for (int b = 0; b < 16; ++b) out[i + b] = in[i + b] ^ tmp[b];
+                std::copy_n(encrypt ? &out[i] : &in[i], 16, reg.begin());
+            }
+        } else {
+            for (usize i = 0; i < in.size(); ++i) {
+                aes.run(reg.data(), tmp);
+                out[i] = in[i] ^ tmp[0];
+                std::move(reg.begin() + 1, reg.end(), reg.begin());
+                reg[15] = encrypt ? out[i] : in[i];
+            }
+        }
+        break;
     }
 
-    (void)m.memory().write_bytes(pb_output,
-                                  reinterpret_cast<const Byte*>(output.data()),
-                                  static_cast<u32>(out_moved));
-    if (pcb_result)
-        (void)m.memory().write_u32(pcb_result, static_cast<u32>(out_moved));
-
-    // Update IV in guest memory (CBC mode chaining)
-    if (cbc && pb_iv && cb_iv >= 16 && out_moved >= 16) {
-        (void)m.memory().write_bytes(pb_iv,
-                                      reinterpret_cast<const Byte*>(output.data() + out_moved - 16), 16);
+    u32 status = STATUS_SUCCESS;
+    u32 result = static_cast<u32>(out.size());
+    usize copy = out.size();
+    if (!encrypt && pad && cb_input != 0) {
+        // The reported length is cbInput minus the last byte even when that
+        // byte is not valid padding (pad 0 reports cbInput).
+        const u8 p = out.back();
+        if (p == 0) {
+            status = STATUS_DATA_ERROR;
+            copy = 0;
+        } else if (p > 16) {
+            status = STATUS_DATA_ERROR;
+            result = cb_input - p;
+            copy = cb_input - 1;
+        } else {
+            result = cb_input - p;
+            copy = result;
+            for (usize i = out.size() - p; i < out.size(); ++i)
+                if (out[i] != p) status = STATUS_DATA_ERROR;
+        }
+        if (status == STATUS_SUCCESS && cb_output < result) {
+            (void)put_result(result);
+            return STATUS_BUFFER_TOO_SMALL;
+        }
+        copy = std::min<usize>(copy, cb_output);
     }
 
-    VITREO_TRACE("[bcrypt] BCryptEncrypt: %u -> %zu bytes\n", cb_input, out_moved);
+    if (copy != 0 && m.memory().write_bytes(pb_output, reinterpret_cast<const Byte*>(out.data()), copy).is_err())
+        return STATUS_INVALID_PARAMETER;
+    if (!put_result(result)) return STATUS_INVALID_PARAMETER;
+    if (status != STATUS_SUCCESS) return status;
+    if (mode != ChainingMode::Ecb) {
+        key.iv = reg;
+        if (pb_iv) (void)m.memory().write_bytes(pb_iv, reinterpret_cast<const Byte*>(reg.data()), 16);
+    }
     return STATUS_SUCCESS;
 }
 
-u32 BcryptManager::bcrypt_decrypt(Marshaler& m, u32 h_key,
-                                    GuestAddr pb_input, u32 cb_input,
-                                    GuestAddr /*pb_padding_info*/,
-                                    GuestAddr pb_iv, u32 cb_iv,
-                                    GuestAddr pb_output, u32 cb_output,
-                                    GuestAddr pcb_result, u32 flags) {
-    // CNG handles are shared across threads (Learn); serialise the maps.
-    std::lock_guard<std::recursive_mutex> lock(mutex_);
-    auto it = key_contexts_.find(h_key);
-    if (it == key_contexts_.end()) return STATUS_INVALID_HANDLE;
+u32 BcryptManager::bcrypt_encrypt(Marshaler& m, u32 h_key, GuestAddr pb_input, u32 cb_input,
+                                  GuestAddr pb_padding_info, GuestAddr pb_iv, u32 cb_iv,
+                                  GuestAddr pb_output, u32 cb_output, GuestAddr pcb_result,
+                                  u32 flags) {
+    if (auto rc = rsa_crypt(m, true, h_key, pb_input, cb_input, pb_padding_info, pb_output, cb_output,
+                            pcb_result, flags))
+        return *rc;
+    return aes_crypt(m, true, h_key, pb_input, cb_input, pb_padding_info, pb_iv, cb_iv,
+                     pb_output, cb_output, pcb_result, flags);
+}
 
-    CCOptions opts = (flags & 0x1) ? kCCOptionPKCS7Padding : 0;
-    const bool cbc = it->second.chaining_mode == ChainingMode::Cbc;
-    if (!cbc) opts |= kCCOptionECBMode;
-    if (!cbc && pb_iv) {
-        if (!pcb_result || m.memory().write_u32(pcb_result, cb_input).is_err())
-            return STATUS_INVALID_PARAMETER;
-        return cb_iv == 16 ? STATUS_INVALID_PARAMETER : STATUS_INVALID_BUFFER_SIZE;
-    }
-
-    std::vector<u8> iv_buf;
-    if (cbc && pb_iv && cb_iv > 0) {
-        iv_buf.resize(cb_iv);
-        auto r = m.memory().read_bytes(pb_iv, reinterpret_cast<Byte*>(iv_buf.data()), cb_iv);
-        if (!r.is_ok()) return STATUS_INVALID_PARAMETER;
-    }
-
-    // Size query
-    if (pcb_result && (!pb_output || cb_output == 0)) {
-        (void)m.memory().write_u32(pcb_result, cb_input); // max possible
-        return STATUS_SUCCESS;
-    }
-
-    // Save IV for chaining before decrypt overwrites it
-    std::vector<u8> next_iv;
-    if (cbc && pb_iv && cb_iv >= 16 && cb_input >= 16) {
-        next_iv.resize(16);
-        auto r = m.memory().read_bytes(pb_input + cb_input - 16,
-                                        reinterpret_cast<Byte*>(next_iv.data()), 16);
-        if (!r.is_ok()) return STATUS_INVALID_PARAMETER;
-    }
-
-    std::vector<u8> input(cb_input);
-    if (cb_input > 0) {
-        auto r = m.memory().read_bytes(pb_input, reinterpret_cast<Byte*>(input.data()), cb_input);
-        if (!r.is_ok()) return STATUS_INVALID_PARAMETER;
-    }
-
-    std::vector<u8> output(cb_output);
-    size_t out_moved = 0;
-
-    CCCryptorStatus status = CCCrypt(
-        kCCDecrypt, kCCAlgorithmAES,
-        opts,
-        it->second.key_data.data(), it->second.key_data.size(),
-        iv_buf.empty() ? nullptr : iv_buf.data(),
-        input.data(), cb_input,
-        output.data(), cb_output,
-        &out_moved);
-
-    if (status != kCCSuccess) {
-        VITREO_TRACE("[bcrypt] BCryptDecrypt: CCCrypt failed status=%d\n", status);
-        // kCCDecodeError indicates bad padding; kCCBufferTooSmall = buffer too small
-        if (status == kCCDecodeError) return STATUS_UNSUCCESSFUL; // STATUS_DATA_ERROR equivalent
-        if (status == kCCBufferTooSmall) return STATUS_BUFFER_TOO_SMALL;
-        return STATUS_UNSUCCESSFUL;
-    }
-
-    (void)m.memory().write_bytes(pb_output,
-                                  reinterpret_cast<const Byte*>(output.data()),
-                                  static_cast<u32>(out_moved));
-    if (pcb_result)
-        (void)m.memory().write_u32(pcb_result, static_cast<u32>(out_moved));
-
-    // Update IV in guest memory
-    if (cbc && pb_iv && !next_iv.empty()) {
-        (void)m.memory().write_bytes(pb_iv,
-                                      reinterpret_cast<const Byte*>(next_iv.data()), 16);
-    }
-
-    VITREO_TRACE("[bcrypt] BCryptDecrypt: %u -> %zu bytes\n", cb_input, out_moved);
-    return STATUS_SUCCESS;
+u32 BcryptManager::bcrypt_decrypt(Marshaler& m, u32 h_key, GuestAddr pb_input, u32 cb_input,
+                                  GuestAddr pb_padding_info, GuestAddr pb_iv, u32 cb_iv,
+                                  GuestAddr pb_output, u32 cb_output, GuestAddr pcb_result,
+                                  u32 flags) {
+    if (auto rc = rsa_crypt(m, false, h_key, pb_input, cb_input, pb_padding_info, pb_output, cb_output,
+                            pcb_result, flags))
+        return *rc;
+    return aes_crypt(m, false, h_key, pb_input, cb_input, pb_padding_info, pb_iv, cb_iv,
+                     pb_output, cb_output, pcb_result, flags);
 }
 
 u32 BcryptManager::bcrypt_destroy_key(u32 h_key) {
     // CNG handles are shared across threads (Learn); serialise the maps.
     std::lock_guard<std::recursive_mutex> lock(mutex_);
+    if (ecc_keys_.erase(h_key) != 0) return STATUS_SUCCESS;
+    if (dh_keys_.erase(h_key) != 0) return STATUS_SUCCESS;
+    if (rsa_keys_.erase(h_key) != 0) return STATUS_SUCCESS;
     auto it = key_contexts_.find(h_key);
     if (it == key_contexts_.end()) return STATUS_INVALID_HANDLE;
     key_contexts_.erase(it);
@@ -787,7 +932,7 @@ static void impl_BCryptGenRandom(Marshaler& m, BcryptManager& mgr) {
     m.set_return(rc);
 }
 
-// BOOL ProcessPrng(PBYTE pbData, SIZE_T cbData) — exported by
+// BOOL ProcessPrng(PBYTE pbData, SIZE_T cbData) -- exported by
 // bcryptprimitives.dll. This is the user-mode system PRNG. Callers resolve
 // it via LoadLibraryW+GetProcAddress and call it during early allocator
 // init. It must exist: if the export is missing, an RNG bootstrap that holds
@@ -884,6 +1029,11 @@ static void impl_BCryptDestroyHash(Marshaler& m, BcryptManager& mgr) {
     m.set_return(rc);
 }
 
+static void impl_BCryptDuplicateHash(Marshaler& m, BcryptManager& mgr) {
+    m.set_return(mgr.bcrypt_duplicate_hash(m, bcrypt_handle_arg(m.arg(0)), m.arg_ptr(1),
+        m.arg_ptr(2), static_cast<u32>(m.arg(3)), static_cast<u32>(m.arg(4))));
+}
+
 static void impl_BCryptGenerateSymmetricKey(Marshaler& m, BcryptManager& mgr) {
     u32 rc = mgr.bcrypt_generate_symmetric_key(
         m,
@@ -934,93 +1084,103 @@ static void impl_BCryptDestroyKey(Marshaler& m, BcryptManager& mgr) {
     m.set_return(rc);
 }
 
+// NTSTATUS BCryptGetFipsAlgorithmMode(BOOLEAN* pfEnabled): FIPS mode is
+// the FipsAlgorithmPolicy policy, off on a default install.
+static void bcrypt_BCryptGetFipsAlgorithmMode(Marshaler& m) {
+    const GuestAddr out = m.arg_ptr(0);
+    if (out == 0 || m.write_u8(out, 0).is_err()) {
+        m.set_return(STATUS_INVALID_PARAMETER);
+        return;
+    }
+    m.set_return(STATUS_SUCCESS);
+}
+
+// VOID BCryptFreeBuffer(PVOID): frees what the Enum*/Query* functions
+// allocate. None of those is implemented, so only NULL can arrive.
+static void bcrypt_BCryptFreeBuffer(Marshaler& m) {
+    if (m.arg_ptr(0) != 0) {
+        static std::atomic<bool> reported{false};
+        if (!reported.exchange(true))
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED bcrypt.dll!BCryptFreeBuffer: a buffer bcrypt did not allocate\n");
+    }
+}
+
 // =============================================================================
 // Export Table Factory
 // =============================================================================
+
+namespace {
+
+constexpr ExportRow<BcryptManager> kBcryptCoreExports[] = {
+    row<BcryptManager, impl_BCryptGenRandom>("BCryptGenRandom", 0, 16),
+    // bcryptprimitives.dll!ProcessPrng -- system PRNG, resolved by
+    // LoadLibraryW+GetProcAddress during allocator init.
+    row<BcryptManager, impl_ProcessPrng>("ProcessPrng", 0, 8),
+    row<BcryptManager, impl_BCryptOpenAlgorithmProvider>("BCryptOpenAlgorithmProvider", 0, 16),
+    row<BcryptManager, impl_BCryptCloseAlgorithmProvider>("BCryptCloseAlgorithmProvider", 0, 8),
+    row<BcryptManager, impl_BCryptGetProperty>("BCryptGetProperty", 0, 24),
+    row<BcryptManager, impl_BCryptSetProperty>("BCryptSetProperty", 0, 20),
+    row<BcryptManager, impl_BCryptHash>(BCRYPT_HASH_EXPORT_NAME, 0, BCRYPT_HASH_STDCALL_BYTES),
+    row<BcryptManager, impl_BCryptCreateHash>("BCryptCreateHash", 0, 28),
+    row<BcryptManager, impl_BCryptHashData>("BCryptHashData", 0, 16),
+    row<BcryptManager, impl_BCryptFinishHash>("BCryptFinishHash", 0, 16),
+    row<BcryptManager, impl_BCryptDestroyHash>("BCryptDestroyHash", 0, 4),
+    row<BcryptManager, impl_BCryptDuplicateHash>("BCryptDuplicateHash", 0, 20),
+    row<BcryptManager, impl_BCryptGenerateSymmetricKey>("BCryptGenerateSymmetricKey", 0, 28),  // 7 args
+    row<BcryptManager, impl_BCryptEncrypt>("BCryptEncrypt", 0, 40),  // 10 args
+    row<BcryptManager, impl_BCryptDecrypt>("BCryptDecrypt", 0, 40),  // 10 args
+    row<BcryptManager, impl_BCryptDestroyKey>("BCryptDestroyKey", 0, 4),
+};
+
+constexpr ExportRow<void> kBcryptFipsAndBufferExports[] = {
+    row<void, bcrypt_BCryptGetFipsAlgorithmMode>("BCryptGetFipsAlgorithmMode", 0, 4),
+    row<void, bcrypt_BCryptFreeBuffer>("BCryptFreeBuffer", 0, 4),
+};
+
+}  // namespace
 
 DllExports create_bcrypt_thunks(BcryptManager& mgr) {
     DllExports exports;
     exports.entries.reserve(12);
 
-    exports.entries.push_back(ExportEntry{
-        "BCryptGenRandom", 0,
-        [&mgr](Marshaler& m) { impl_BCryptGenRandom(m, mgr); },
-        16
-    });
-    // bcryptprimitives.dll!ProcessPrng — system PRNG, resolved by
-    // LoadLibraryW+GetProcAddress during allocator init.
-    exports.entries.push_back(ExportEntry{
-        "ProcessPrng", 0,
-        [&mgr](Marshaler& m) { impl_ProcessPrng(m, mgr); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "BCryptOpenAlgorithmProvider", 0,
-        [&mgr](Marshaler& m) { impl_BCryptOpenAlgorithmProvider(m, mgr); },
-        16
-    });
-    exports.entries.push_back(ExportEntry{
-        "BCryptCloseAlgorithmProvider", 0,
-        [&mgr](Marshaler& m) { impl_BCryptCloseAlgorithmProvider(m, mgr); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "BCryptGetProperty", 0,
-        [&mgr](Marshaler& m) { impl_BCryptGetProperty(m, mgr); },
-        24
-    });
-    exports.entries.push_back(ExportEntry{
-        "BCryptSetProperty", 0,
-        [&mgr](Marshaler& m) { impl_BCryptSetProperty(m, mgr); },
-        20
-    });
-    exports.entries.push_back(ExportEntry{
-        BCRYPT_HASH_EXPORT_NAME, 0,
-        [&mgr](Marshaler& m) { impl_BCryptHash(m, mgr); },
-        BCRYPT_HASH_STDCALL_BYTES
-    });
-    exports.entries.push_back(ExportEntry{
-        "BCryptCreateHash", 0,
-        [&mgr](Marshaler& m) { impl_BCryptCreateHash(m, mgr); },
-        28
-    });
-    exports.entries.push_back(ExportEntry{
-        "BCryptHashData", 0,
-        [&mgr](Marshaler& m) { impl_BCryptHashData(m, mgr); },
-        16
-    });
-    exports.entries.push_back(ExportEntry{
-        "BCryptFinishHash", 0,
-        [&mgr](Marshaler& m) { impl_BCryptFinishHash(m, mgr); },
-        16
-    });
-    exports.entries.push_back(ExportEntry{
-        "BCryptDestroyHash", 0,
-        [&mgr](Marshaler& m) { impl_BCryptDestroyHash(m, mgr); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "BCryptGenerateSymmetricKey", 0,
-        [&mgr](Marshaler& m) { impl_BCryptGenerateSymmetricKey(m, mgr); },
-        28 // 7 args
-    });
-    exports.entries.push_back(ExportEntry{
-        "BCryptEncrypt", 0,
-        [&mgr](Marshaler& m) { impl_BCryptEncrypt(m, mgr); },
-        40 // 10 args
-    });
-    exports.entries.push_back(ExportEntry{
-        "BCryptDecrypt", 0,
-        [&mgr](Marshaler& m) { impl_BCryptDecrypt(m, mgr); },
-        40 // 10 args
-    });
-    exports.entries.push_back(ExportEntry{
-        "BCryptDestroyKey", 0,
-        [&mgr](Marshaler& m) { impl_BCryptDestroyKey(m, mgr); },
-        4
-    });
+    append_rows(exports, kBcryptCoreExports, mgr);
 
+    // The rest of bcrypt.dll's Windows 11 exports (System32 bcrypt.dll export
+    // table; x86 stack bytes from each function's RET in SysWOW64
+    // bcrypt.dll, matching bcrypt.h). Without them a guest that resolves its
+    // imports itself (VMProtect) stops at the first missing name.
+    add_bcrypt_ecc_exports(exports, mgr);
+    append_rows(exports, kBcryptFipsAndBufferExports);
+    static constexpr std::pair<const char*, u16> kNotImplemented[] = {
+        {"BCryptAddContextFunction", 20}, {"BCryptAddContextFunctionProvider", 24},
+        {"BCryptConfigureContext", 12}, {"BCryptConfigureContextFunction", 20},
+        {"BCryptCreateContext", 12}, {"BCryptCreateMultiHash", 32},
+        {"BCryptDecapsulate", 28}, {"BCryptDeleteContext", 8},
+        {"BCryptDeriveKeyCapi", 20}, {"BCryptDeriveKeyPBKDF2", 40},
+        {"BCryptDuplicateKey", 20},
+        {"BCryptEncapsulate", 32}, {"BCryptEnumAlgorithms", 16},
+        {"BCryptEnumContextFunctionProviders", 24}, {"BCryptEnumContextFunctions", 20},
+        {"BCryptEnumContexts", 12}, {"BCryptEnumProviders", 16},
+        {"BCryptEnumRegisteredProviders", 8},
+        {"BCryptKeyDerivation", 24}, {"BCryptProcessMultiOperations", 20},
+        {"BCryptQueryContextConfiguration", 16}, {"BCryptQueryContextFunctionConfiguration", 24},
+        {"BCryptQueryContextFunctionProperty", 28}, {"BCryptQueryProviderRegistration", 20},
+        {"BCryptRegisterConfigChangeNotify", 4}, {"BCryptRegisterProvider", 12},
+        {"BCryptRemoveContextFunction", 16}, {"BCryptRemoveContextFunctionProvider", 20},
+        {"BCryptResolveProviders", 32},
+        {"BCryptSetAuditingInterface", 4}, {"BCryptSetContextFunctionProperty", 28},
+        {"BCryptUnregisterConfigChangeNotify", 4}, {"BCryptUnregisterProvider", 4},
+    };
+    for (const auto& [name, bytes] : kNotImplemented) {
+        auto reported = std::make_shared<std::atomic<bool>>(false);
+        exports.entries.push_back(ExportEntry{name, 0,
+            [name, reported](Marshaler& m) {
+                if (!reported->exchange(true))
+                    std::fprintf(stderr, "[vitreo] UNIMPLEMENTED bcrypt.dll!%s\n", name);
+                m.set_return(0xC0000002u);  // STATUS_NOT_IMPLEMENTED
+            }, bytes});
+    }
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::bcrypt

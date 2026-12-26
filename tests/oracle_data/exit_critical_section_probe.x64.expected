@@ -1,0 +1,24 @@
+case=free wait=00000000 exit=13572468
+exit-call
+before-enter
+after-enter
+detach-tail
+case=recursive wait=00000000 exit=13572468
+exit-call
+before-enter
+after-enter
+detach-tail
+case=held-try wait=00000000 exit=13572468
+exit-call
+peer-not-signaled
+before-enter
+try-refused
+detach-tail
+case=held-rtl wait=00000000 exit=13572468
+exit-call
+peer-not-signaled
+before-enter
+case=held-win32 wait=00000000 exit=13572468
+exit-call
+peer-not-signaled
+before-enter

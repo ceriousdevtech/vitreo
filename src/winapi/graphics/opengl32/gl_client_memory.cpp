@@ -10,7 +10,7 @@
 #include <limits>
 #include <new>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 bool gl_client_range_accessible(const GuestMemory& memory, GuestAddr addr, usize size, MemoryProtection access) {
     if (size == 0) return true;

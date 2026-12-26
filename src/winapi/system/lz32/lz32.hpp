@@ -11,7 +11,7 @@
 
 namespace vitreo { namespace capsule { class Vfs; } }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline lz32 {
 
 namespace lz_errors {
 constexpr i32 BADINHANDLE = -1;
@@ -62,4 +62,4 @@ private:
 
 DllExports create_lz32_thunks(Lz32Manager& manager);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::lz32

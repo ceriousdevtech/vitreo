@@ -1,0 +1,37 @@
+#stdout 592
+3.14 n Double
+20 -1 Boolean
+11
+6
+42
+execute local 6
+7 0
+Object 5
+hello called
+hello called
+3
+1
+w
+with new 5
+a
+b
+multi
+2
+eval syntax: 1002 Syntax error Microsoft VBScript compilation error
+execute syntax: 1002 Syntax error
+getref missing: 5 Invalid procedure call or argument
+const assign: 501 Illegal assignment 3.14
+VBScript 10 8
+Long
+ s
+-1 -1 -1 -1 -1 0
+-2147221504 -2 -1 0 0 3 2 0
+0 255 65280 65535 16711680 16711935 16776960 16777215
+0 1 2 3 4 5 16 32 48 64 0 256 512 768 0 4096
+1 2 3 4 5 6 7
+0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 17 8192
+197121 16777215 255
+
+#stderr 0
+
+#exit 0

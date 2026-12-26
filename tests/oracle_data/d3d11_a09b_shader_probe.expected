@@ -693,26 +693,3 @@ counter_dec(7)[0] 0x00000006 0x00000005 0x00000000 0x00000000
   hs_tri_int tf=(nan,1,1,0) inside=(1,0): covered=0 sum(u)=0.00 sum(v)=0.00
 
 done
-#
-# Verdicts (winoracle WARP, FL 11_1; x86 build identical) vs Vitreo build of 2026-09-27 23:22 (FL 11_0 returned):
-# same:  cs_ld_tex, cs_ld_buf, cs_sample_d, cs_sample_c_lz, cs_gather*, cs_raw, cs_structured, cs_atomic_*,
-#        append/consume/counters (except the CopyStructureCount ordering line), cs_sync, cs_gsm32k, cs_sv, cs_tg_*,
-#        PS SV_Position/SV_PrimitiveID/SV_IsFrontFace, ps_persample_pos, SV_Coverage in/out, discard, helper lanes,
-#        VS layer/viewport index, gs_maxvc, gs_instance, tessellation bent-patch rows for integer partitioning.
-# WRONG: SV_VertexID includes StartVertexLocation/BaseVertexLocation (spec 8.16: Draw* starts at 0, indexed = index value);
-#        resinfo_uint mip out of range returns 1 1 0 4 (spec 22.4.14: 0 0 0 mips);
-#        sample_l / sample_d / sample_c_lz ignore sampler MipLODBias (22.4.18 "MIPLODBIAS ... honored", 22.4.20);
-#        point mip at LOD exactly x.5 picks floor instead of floor(LOD+0.5) (7.18.10);
-#        deriv_rt?_coarse is per-pixel (22.5.2: one pair per 2x2 stamp);
-#        sample-frequency SV_Position without `sample` is at the sample, not the pixel centre;
-#        oDepth not clamped to viewport [MinDepth,MaxDepth] (17.10);
-#        GS strip odd triangle streamed (v1,v0,v2) instead of (v0,v2,v1);
-#        CopyStructureCount recorded before a rebind with a new initial count reads the new count (7, expected 9);
-#        PS declaring oStencilRef accepted on a device reporting PSSpecifiedStencilRefSupported=0 (WARP 11_0: E_INVALIDARG);
-#        pow2 partitioning covers 15391 px vs 15228.
-# MISSING (shader creation E_FAIL, logged): resinfo float/rcpFloat, resinfo TextureCubeArray / MS / UAV, bufinfo (121),
-#        sampleinfo (111), samplepos (110), lod (108), eval_snapped (203), eval_sample_index (204), eval_centroid;
-#        CreateGeometryShaderWithStreamOutput with multiple streams or DS bytecode (E_NOTIMPL); isoline domain and
-#        point/line tessellator output (E_NOTIMPL); GS after DS and indirect draws through GS/SO/tessellation draw nothing.
-# Cross-area: x64 CreateTexture1D with initial data for subresource > 0 fails (E_FAIL; x86 fine); NULL-desc views of
-#        structured buffers refused; standard 4x MSAA pattern refused; stencil REPLACE control reads back 00.

@@ -79,7 +79,7 @@ TEST_F(JitParityTest, AddRm8Imm8FlagsParity) {
     });
 }
 
-// Intel SDM Vol. 2A ADD 00 /r: ADD r/m8, r8 — store into r/m8 (reg or mem).
+// Intel SDM Vol. 2A ADD 00 /r: ADD r/m8, r8 -- store into r/m8 (reg or mem).
 TEST_F(JitParityTest, AddRm8R8RegParity) {
     // 00 D8 => ADD AL, BL  (r/m8=AL, r8=BL)
     check_parity({0x00, 0xD8}, [](CpuState& cpu) {
@@ -100,7 +100,7 @@ TEST_F(JitParityTest, AddRm8R8MemParity) {
 }
 
 TEST_F(JitParityTest, XorRm8R8HighByteParity) {
-    // 30 E3 => XOR BL, AH  (r/m8=BL, r8=AH) — exercises high-byte GPR access
+    // 30 E3 => XOR BL, AH  (r/m8=BL, r8=AH) -- exercises high-byte GPR access
     check_parity({0x30, 0xE3}, [](CpuState& cpu) {
         cpu.gpr.set32(EAX, 0xAA00);
         cpu.gpr.set32(EBX, 0x55);
@@ -176,13 +176,13 @@ TEST_F(JitParityTest, MovzxFromHighByteReg) {
 TEST_F(JitParityTest, MovEbpMemLoad) {
     u32 val = 0x11223344;
     m_memory->write_bytes(0x5000, reinterpret_cast<const u8*>(&val), 4);
-    // MOV EAX, [EBP-4]  — 8B 45 FC
+    // MOV EAX, [EBP-4]  -- 8B 45 FC
     check_parity({0x8B, 0x45, 0xFC},
         [](CpuState& cpu) { cpu.gpr.set32(EBP, 0x5004); });
 }
 
 TEST_F(JitParityTest, MovEbpMemStore) {
-    // MOV [EBP-4], EAX  — 89 45 FC
+    // MOV [EBP-4], EAX  -- 89 45 FC
     check_parity({0x89, 0x45, 0xFC},
         [](CpuState& cpu) {
             cpu.gpr.set32(EBP, 0x5004);
@@ -201,7 +201,7 @@ TEST_F(JitParityTest, MovzxR32R8) {
 }
 
 TEST_F(JitParityTest, MovzxR16R8) {
-    // 66 0F B6 C3 => MOVZX AX, BL — preserves EAX[31:16]
+    // 66 0F B6 C3 => MOVZX AX, BL -- preserves EAX[31:16]
     check_parity({0x66, 0x0F, 0xB6, 0xC3},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0xABCD0000);
@@ -217,7 +217,7 @@ TEST_F(JitParityTest, MovsxR32R8) {
 }
 
 TEST_F(JitParityTest, MovsxR16R8) {
-    // 66 0F BE C3 => MOVSX AX, BL — preserves EAX[31:16]
+    // 66 0F BE C3 => MOVSX AX, BL -- preserves EAX[31:16]
     check_parity({0x66, 0x0F, 0xBE, 0xC3},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0xABCD0000);
@@ -251,14 +251,14 @@ TEST_F(JitParityTest, Cwde) {
 }
 
 TEST_F(JitParityTest, MovzxR32R16) {
-    // MOVZX EAX, BX — 0F B7 C3
+    // MOVZX EAX, BX -- 0F B7 C3
     check_parity({0x0F, 0xB7, 0xC3},
         [](CpuState& cpu) { cpu.gpr.set32(EBX, 0xFFFF8000); },
         false);
 }
 
 TEST_F(JitParityTest, MovsxR32R16) {
-    // MOVSX EAX, BX — 0F BF C3
+    // MOVSX EAX, BX -- 0F BF C3
     check_parity({0x0F, 0xBF, 0xC3},
         [](CpuState& cpu) { cpu.gpr.set32(EBX, 0x00008000); },
         false);

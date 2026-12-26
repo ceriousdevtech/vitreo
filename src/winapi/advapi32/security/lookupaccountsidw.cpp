@@ -3,26 +3,23 @@
 /// @file lookupaccountsidw.cpp
 /// @brief LookupAccountSidW / LookupAccountNameW
 ///
-/// Closed cut from security.cpp — verified with plan_extraction.py.
+/// Maps between SIDs and account/domain names for the local system; a system
+/// name that is not the local machine does not resolve.
 
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/advapi32/security/security_internal.hpp"
+#include "vitreo/case_fold.hpp"
 
-#include <cwctype>
 #include <string>
 #include <string_view>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
 
 namespace {
 
 bool equals_ignore_case(std::wstring_view lhs, std::wstring_view rhs) {
-    if (lhs.size() != rhs.size()) return false;
-    for (usize i = 0; i < lhs.size(); ++i) {
-        if (std::towlower(lhs[i]) != std::towlower(rhs[i])) return false;
-    }
-    return true;
+    return ascii_iequals(lhs, rhs);
 }
 
 bool local_lookup_system(std::wstring_view system) {
@@ -31,7 +28,7 @@ bool local_lookup_system(std::wstring_view system) {
         system.remove_prefix(1);
     }
     return system.empty() || equals_ignore_case(system, L".") ||
-           equals_ignore_case(system, L"VITREO") ||
+           equals_ignore_case(system, SecurityStubs::domain_name()) ||
            equals_ignore_case(system, L"BUILTIN") ||
            equals_ignore_case(system, L"NT AUTHORITY");
 }
@@ -70,4 +67,4 @@ bool SecurityStubs::lookup_account_name_w(
     return account_from_sid(sid_out, name, domain_out, use_out);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::advapi32

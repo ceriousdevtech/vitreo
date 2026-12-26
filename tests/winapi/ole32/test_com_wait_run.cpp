@@ -10,7 +10,7 @@
 /// test scripts, so every outcome Windows maps can be driven exactly.
 
 #include "com_test_common.hpp"
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 
 #include <deque>
 #include <initializer_list>

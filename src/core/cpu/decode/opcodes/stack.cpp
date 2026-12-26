@@ -261,14 +261,12 @@ DecodeError decode_group5(DecodeContext& ctx) noexcept {
             out.add_operand(rm);
             return DecodeError::Success;
 
-        case 3: { // CALL far m16:16/32/64 — Intel SDM Vol. 2 CALL. Memory only.
+        case 3: { // CALL far m16:16/32/64 -- Intel SDM Vol. 2 CALL. Memory only.
             if (!is_memory_operand(rm.type)) {
                 return DecodeError::InvalidOpcode;
             }
-            if (mode == DecodeMode::Mode64) {
-                // Default m16:64; 66H → m16:16. REX.W keeps m16:64.
-                out.opcode = (prefix.operand_size && !is_64bit_operand)
-                    ? Opcode::CALL_M16_16 : Opcode::CALL_M16_64;
+            if (mode == DecodeMode::Mode64 && prefix.rex_w()) {
+                out.opcode = Opcode::CALL_M16_64;
             } else if (op_size == 2) {
                 out.opcode = Opcode::CALL_M16_16;
             } else {
@@ -296,13 +294,12 @@ DecodeError decode_group5(DecodeContext& ctx) noexcept {
             out.add_operand(rm);
             return DecodeError::Success;
 
-        case 5: { // JMP far m16:16/32/64 — Intel SDM Vol. 2 JMP. Memory only.
+        case 5: { // JMP far m16:16/32/64 -- Intel SDM Vol. 2 JMP. Memory only.
             if (!is_memory_operand(rm.type)) {
                 return DecodeError::InvalidOpcode;
             }
-            if (mode == DecodeMode::Mode64) {
-                out.opcode = (prefix.operand_size && !is_64bit_operand)
-                    ? Opcode::JMP_M16_16 : Opcode::JMP_M16_64;
+            if (mode == DecodeMode::Mode64 && prefix.rex_w()) {
+                out.opcode = Opcode::JMP_M16_64;
             } else if (op_size == 2) {
                 out.opcode = Opcode::JMP_M16_16;
             } else {

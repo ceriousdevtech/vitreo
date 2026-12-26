@@ -1,0 +1,105 @@
+# shell_noassoc_probe x64 over SSH (no interactive desktop: the Open With picker cannot start). Recorded 2026-11-28 on winoracle (Windows 10.0.26200.9974), elevated OpenSSH session, user owner.
+# ownui=1: Windows showed its error box (#32770 titled with the path); the probe dismissed it, after which the call reported ERROR_CANCELLED (1223).
+ptr=8
+hkcr_vtqz rc=2
+assoc_vtqz_command hr=0x00000000 out=[C:\WINDOWS\system32\OpenWith.exe "%1"]
+assoc_vtqz_executable hr=0x00000000 out=[C:\WINDOWS\system32\OpenWith.exe]
+find_vtqz ret=31 result=[]
+[se]
+seW_null ret=5 gle=2147500065 ui=0 ownui=0 blocked=0
+seW_open ret=5 gle=2147500065 ui=0 ownui=0 blocked=0
+seW_edit ret=31 gle=1155 ui=0 ownui=0 blocked=0
+seW_print ret=31 gle=1155 ui=0 ownui=0 blocked=0
+seW_zzverb ret=31 gle=1155 ui=0 ownui=0 blocked=0
+seW_openas ret=5 gle=2147500065 ui=0 ownui=0 blocked=0
+seW_empty ret=5 gle=2147500065 ui=0 ownui=0 blocked=0
+seA_null ret=5 gle=2147500065 ui=0 ownui=0 blocked=0
+seA_open ret=5 gle=2147500065 ui=0 ownui=0 blocked=0
+seA_edit ret=31 gle=1155 ui=0 ownui=0 blocked=0
+seA_zzverb ret=31 gle=1155 ui=0 ownui=0 blocked=0
+[see]
+seeW_null ok=0 gle=1223 inst=5 hproc=null ui=0 ownui=1 blocked=0
+# seeW_null ownclass=[#32770:%TEMP%\vitreo_noassoc\README.vtqz]
+seeW_null_noui ok=0 gle=2147500065 inst=5 hproc=null ui=0 ownui=0 blocked=0
+seeW_null_noasync ok=0 gle=1223 inst=5 hproc=null ui=0 ownui=1 blocked=0
+# seeW_null_noasync ownclass=[#32770:%TEMP%\vitreo_noassoc\README.vtqz]
+seeW_null_noui_noasync ok=0 gle=2147500065 inst=5 hproc=null ui=0 ownui=0 blocked=0
+seeW_null_nocp ok=0 gle=1223 inst=5 hproc=null ui=0 ownui=1 blocked=0
+# seeW_null_nocp ownclass=[#32770:%TEMP%\vitreo_noassoc\README.vtqz]
+seeW_null_noui_nocp ok=0 gle=2147500065 inst=5 hproc=null ui=0 ownui=0 blocked=0
+seeW_null_idlist ok=0 gle=1223 inst=5 hproc=null ui=0 ownui=1 blocked=0
+# seeW_null_idlist ownclass=[#32770:%TEMP%\vitreo_noassoc\README.vtqz]
+seeW_null_idlist_noui ok=0 gle=2147500065 inst=5 hproc=null ui=0 ownui=0 blocked=0
+seeW_null_asyncok ok=1 gle=2147483658 inst=42 hproc=null ui=0 ownui=1 blocked=0
+# seeW_null_asyncok ownclass=[#32770:%TEMP%\vitreo_noassoc\README.vtqz]
+seeW_null_asyncok_noui ok=1 gle=2147483658 inst=42 hproc=null ui=0 ownui=0 blocked=0
+seeW_edit_asyncok_noui ok=1 gle=2147483658 inst=42 hproc=null ui=0 ownui=0 blocked=0
+seeW_open ok=0 gle=1223 inst=5 hproc=null ui=0 ownui=1 blocked=0
+# seeW_open ownclass=[#32770:%TEMP%\vitreo_noassoc\README.vtqz]
+seeW_open_noui ok=0 gle=2147500065 inst=5 hproc=null ui=0 ownui=0 blocked=0
+seeW_edit ok=0 gle=1223 inst=31 hproc=null ui=0 ownui=1 blocked=0
+# seeW_edit ownclass=[#32770:%TEMP%\vitreo_noassoc\README.vtqz]
+seeW_edit_noui ok=0 gle=1155 inst=31 hproc=null ui=0 ownui=0 blocked=0
+seeW_print_noui ok=0 gle=1155 inst=31 hproc=null ui=0 ownui=0 blocked=0
+seeW_zzverb ok=0 gle=1223 inst=31 hproc=null ui=0 ownui=1 blocked=0
+# seeW_zzverb ownclass=[#32770:%TEMP%\vitreo_noassoc\README.vtqz]
+seeW_zzverb_noui ok=0 gle=1155 inst=31 hproc=null ui=0 ownui=0 blocked=0
+seeW_openas ok=0 gle=1223 inst=5 hproc=null ui=0 ownui=1 blocked=0
+# seeW_openas ownclass=[#32770:%TEMP%\vitreo_noassoc\README.vtqz]
+seeW_openas_noui ok=0 gle=2147500065 inst=5 hproc=null ui=0 ownui=0 blocked=0
+seeW_class_ext ok=0 gle=1223 inst=5 hproc=null ui=0 ownui=1 blocked=0
+# seeW_class_ext ownclass=[#32770:%TEMP%\vitreo_noassoc\README.vtqz]
+seeW_class_ext_noui ok=0 gle=2147500065 inst=5 hproc=null ui=0 ownui=0 blocked=0
+seeW_class_other_noui ok=0 gle=2147500065 inst=5 hproc=null ui=0 ownui=0 blocked=0
+seeW_class_progid_noui ok=0 gle=1155 inst=31 hproc=null ui=0 ownui=0 blocked=0
+seeA_null ok=0 gle=1223 inst=5 hproc=null ui=0 ownui=1 blocked=0
+# seeA_null ownclass=[#32770:%TEMP%\vitreo_noassoc\README.vtqz]
+seeA_null_noui ok=0 gle=2147500065 inst=5 hproc=null ui=0 ownui=0 blocked=0
+seeA_open_noui ok=0 gle=2147500065 inst=5 hproc=null ui=0 ownui=0 blocked=0
+seeA_edit_noui ok=0 gle=1155 inst=31 hproc=null ui=0 ownui=0 blocked=0
+seeA_null_nocp ok=0 gle=1223 inst=5 hproc=null ui=0 ownui=1 blocked=0
+# seeA_null_nocp ownclass=[#32770:%TEMP%\vitreo_noassoc\README.vtqz]
+[scheme]
+seW_scheme_null ret=5 gle=2147500065 ui=0 ownui=0 blocked=0
+seW_scheme_edit ret=31 gle=1155 ui=0 ownui=0 blocked=0
+seeW_scheme_null_noui ok=0 gle=2147500065 inst=5 hproc=null ui=0 ownui=0 blocked=0
+seeW_scheme_edit_noui ok=0 gle=1155 inst=31 hproc=null ui=0 ownui=0 blocked=0
+[txt]
+hkcr_txt_default type=1 value=[txtfilelegacy]
+hkcr_txt_content_type type=1 value=[text/plain]
+hkcr_txt_perceived type=1 value=[text]
+hkcr_txt_openwithprogids values=[AppX4ztfk9wxr86nxmzzq47px0nh0e58b8fw(0)]
+hkcr_txt_subkeys keys=[OpenWithProgids PersistentHandler]
+hkcr_txt_shellnew rc=2
+hkcr_txt_shellnew_values rc=2
+hkcr_txtfile_default rc=2
+hkcr_txtfile_shell rc=2
+hkcr_txtfile_open rc=2
+hkcr_txtfile_print rc=2
+hkcr_txtfile_printto rc=2
+hkcr_txtfile_icon rc=2
+hklm_txt_default type=1 value=[txtfilelegacy]
+hkcu_txt_userchoice type=1 value=[AppX4ztfk9wxr86nxmzzq47px0nh0e58b8fw]
+assoc_txt_progid hr=0x00000000 out=[AppX4ztfk9wxr86nxmzzq47px0nh0e58b8fw]
+assoc_txt_command hr=0x00000000 out=["C:\Program Files\WindowsApps\Microsoft.WindowsNotepad_11.2609.11.0_x64__8wekyb3d8bbwe\Notepad\Notepad.exe"]
+assoc_txt_executable hr=0x00000000 out=[C:\Program Files\WindowsApps\Microsoft.WindowsNotepad_11.2609.11.0_x64__8wekyb3d8bbwe\Notepad\Notepad.exe]
+assoc_txt_friendlydoc hr=0x00000000 out=[Text Document]
+assoc_txt_friendlyapp hr=0x00000000 out=[Notepad]
+assoc_txt_appid hr=0x00000000 out=[Microsoft.WindowsNotepad_8wekyb3d8bbwe!App]
+assoc_txt_delegate hr=0x00000000 out=[{BFEC0C93-0B7D-4F2C-B09C-AFFFC4BDAE78}]
+assoc_txt_contenttype hr=0x00000000 out=[text/plain]
+assoc_txtfile_command hr=0x80070483 out=[]
+hkcr_txtfilelegacy_default rc=2
+hkcr_txtfilelegacy_keys keys=[shell]
+hkcr_txtfilelegacy_shell keys=[printto]
+hkcr_txtfilelegacy_open rc=2
+hkcr_txtfilelegacy_print rc=2
+hkcr_txtfilelegacy_printto type=2 value=[%SystemRoot%\system32\notepad.exe /pt "%1" "%2" "%3" "%4"]
+hkcr_txtfilelegacy_icon rc=2
+hkcr_txtfilelegacy_values values=[]
+hkcr_sfa_text_shell keys=[edit open]
+hkcr_app_notepad_open type=2 value=[%SystemRoot%\system32\NOTEPAD.EXE %1]
+assoc_txtfilelegacy_command hr=0x80070483 out=[]
+assoc_txt_print_command hr=0x00000000 out=["C:\Program Files\WindowsApps\Microsoft.WindowsNotepad_11.2609.11.0_x64__8wekyb3d8bbwe\Notepad\Notepad.exe" /p %1]
+assoc_txt_edit_command hr=0x00000000 out=["C:\Program Files\WindowsApps\Microsoft.WindowsNotepad_11.2609.11.0_x64__8wekyb3d8bbwe\Notepad\Notepad.exe" %1]
+done

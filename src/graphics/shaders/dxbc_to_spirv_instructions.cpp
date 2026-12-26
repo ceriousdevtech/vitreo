@@ -12,6 +12,9 @@ namespace vitreo::graphics::dxbc_spirv_detail {
 // top-level `ret` or @p end_token (a DWORD index into the bytecode). A hull
 // shader translates each phase this way, into its own function.
 bool DxbcTranslator::translate_instructions(usize end_token) {
+    m_descriptor_index_residues.clear();
+    m_descriptor_bounds.clear();
+    m_descriptor_bound_branches.clear();
     m_stopped_at_ret = false;
     while (m_decoder.has_tokens(1) && m_decoder.position() < end_token) {
         u32 opcode_token = m_decoder.read_token();
@@ -28,6 +31,7 @@ bool DxbcTranslator::translate_instructions(usize end_token) {
         }
 
         if (opcode == Sm4Opcode::RET) {
+            if (m_options.heap_window.enabled) update_descriptor_bound_flow(opcode);
             // The program's final `ret` ends translation; the function's
             // OpReturn is emitted once, after the loop.
             if (m_if_stack.empty() && m_loop_stack.empty() &&
@@ -44,7 +48,7 @@ bool DxbcTranslator::translate_instructions(usize end_token) {
                 continue;
             }
             // A `ret` inside structured control flow is an early-out, and
-            // instructions follow it — stopping here abandoned the rest of the
+            // instructions follow it -- stopping here abandoned the rest of the
             // program and left the if/loop stacks unbalanced ("IF: missing
             // ENDIF"). Terminate this block with OpReturn and open a fresh
             // block so the enclosing ENDIF/ENDLOOP still has somewhere to
@@ -57,7 +61,7 @@ bool DxbcTranslator::translate_instructions(usize end_token) {
         }
 
         // CUSTOMDATA (53): length is the next DWORD (full block size), not
-        // OpcodeToken0[30:24] — Microsoft D3D10 Tokenized Program Format.
+        // OpcodeToken0[30:24] -- Microsoft D3D10 Tokenized Program Format.
         if (static_cast<u32>(opcode) == 53u) {
             if (!m_decoder.has_tokens(1)) {
                 return fail("CUSTOMDATA truncated");
@@ -164,6 +168,25 @@ bool DxbcTranslator::begin_pending_switch_body(Sm4Opcode opcode) {
 bool DxbcTranslator::translate_instruction(u32 opcode_token,
                                            u32 sample_controls) {
     Sm4Opcode opcode = m_decoder.decode_opcode(opcode_token);
+    const bool leaves_block = [&] {
+        switch (opcode) {
+        case Sm4Opcode::CALL: case Sm4Opcode::CALLC:
+        case Sm4Opcode::SWITCH: case Sm4Opcode::CASE: case Sm4Opcode::DEFAULT:
+        case Sm4Opcode::ENDSWITCH: case Sm4Opcode::LOOP: case Sm4Opcode::ENDLOOP:
+        case Sm4Opcode::BREAK: case Sm4Opcode::BREAKC:
+        case Sm4Opcode::CONTINUE: case Sm4Opcode::CONTINUEC:
+        case Sm4Opcode::IF: case Sm4Opcode::ELSE: case Sm4Opcode::ENDIF:
+        case Sm4Opcode::RET: case Sm4Opcode::RETC:
+            return true;
+        default:
+            return false;
+        }
+    }();
+    if (leaves_block) {
+        m_descriptor_index_residues.clear();
+    }
+    if (m_options.heap_window.enabled && (leaves_block || opcode == Sm4Opcode::INTERFACE_CALL))
+        update_descriptor_bound_flow(opcode);
 
     // Learn: OpcodeToken0 bit 13 is the SATURATE instruction modifier. It is
     // reserved-zero on integer instructions, so recording it unconditionally
@@ -214,7 +237,7 @@ bool DxbcTranslator::translate_instruction(u32 opcode_token,
                 index);
             sampler_records.push_back(operand.index0);
         }
-        const bool track_slot =
+        const bool track_slot = range->heap_window_uint_alias ||
             (cls == DxbcRegisterClass::ShaderResource &&
              (m_srv_view_size_var != 0 || m_srv_null_var != 0 ||
               m_srv_typed_bias_var != 0 || m_options.tiled_status.enabled)) ||
@@ -239,6 +262,13 @@ bool DxbcTranslator::translate_instruction(u32 opcode_token,
                 m_builder.emit_capability(
                     SpvCapability::StorageBufferArrayNonUniformIndexing);
                 m_builder.emit_decorate(slot, SpvDecoration::NonUniform);
+            }
+            // These per-instruction side-buffer slots share range IDs
+            // across resource classes. An overwritten slot cannot prove
+            // either descriptor's heap access on this instruction.
+            if (m_view_size_index.contains(operand.index0)) {
+                if (!m_literal_direct_heap_ranges.empty()) m_unproven_direct_heap_access = true;
+                if (m_options.heap_window.enabled) m_unproven_table_heap_access = true;
             }
             m_view_size_index[operand.index0] = slot;
             sampler_records.push_back(operand.index0);
@@ -280,8 +310,20 @@ bool DxbcTranslator::translate_instruction(u32 opcode_token,
             }
         }
     }
+    Sm4Operand bound_dst;
+    DescriptorBoundLanes bounds{};
+    if (m_options.heap_window.enabled && !m_saturate_destination)
+        bounds = descriptor_instruction_bounds(opcode, bound_dst);
     const bool translated = translate_gated_operation(
         opcode_token, opcode, sample_controls);
+    if (translated && std::any_of(bounds.begin(), bounds.end(),
+                                  [](const auto& bound) { return bound.has_value(); })) {
+        auto& lanes = m_descriptor_bounds[bound_dst.index0];
+        for (u32 lane = 0; lane < bounds.size(); ++lane) {
+            if (bounds[lane]) lanes[lane] = bounds[lane];
+        }
+    }
+    if (leaves_block) m_descriptor_index_residues.clear();
     if (!translated && !m_tiled.error.empty()) (void)fail(m_tiled.error);
     for (auto it = element_bindings.rbegin(); it != element_bindings.rend();
          ++it) {

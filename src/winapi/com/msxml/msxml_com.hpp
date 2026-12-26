@@ -3,7 +3,7 @@
 /// @file msxml_com.hpp
 /// @brief Guest-visible MSXML COM objects over the host DOM.
 ///
-/// Projects vitreo::msxml::Document / Node into the IXMLDOM* interfaces.
+/// Projects vitreo::winapi::msxml::Document / Node into the IXMLDOM* interfaces.
 /// Every vtable and per-slot stdcall byte count is derived from the Windows
 /// SDK's msxml.h, so slot order is contractual and must not be reordered.
 ///
@@ -38,7 +38,7 @@
 
 namespace vitreo::capsule { class Vfs; }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msxml {
 
 /// The interfaces this component hands out. The value doubles as the index into
 /// the vtable descriptor table.
@@ -227,4 +227,4 @@ private:
 /// Register msxml3.dll / msxml6.dll exports and the per-slot vtable thunks.
 void register_msxml_thunks(DllExports& exports, MsxmlManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msxml

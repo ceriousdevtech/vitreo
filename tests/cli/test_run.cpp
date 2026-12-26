@@ -4,6 +4,8 @@
 #include <gtest/gtest.h>
 #include "app/cli/commands/run.hpp"
 #include "app/cli/commands/import_setup.hpp"
+#include "app/cli/commands/window_scene_capture.hpp"
+#include "ipc/process_registry.hpp"
 #include "app/cli/commands/command.hpp"
 #include "app/cli/parser/arg_parser.hpp"
 #include "app/cli/commands/dll_registry.hpp"
@@ -17,8 +19,28 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <vector>
+
+#if defined(VITREO_ARCH_ARM64)
+#include "core/cpu/jit/core_jit_switches.hpp"
+#include "core/cpu/jit/jit_compiler.hpp"
+#include "core/cpu/jit/jit_host_helpers.hpp"
+#include "core/cpu/jit/translation_image.hpp"
+#include "core/cpu/jit/translation_image_journal.hpp"
+#include "core/cpu/jit/translation_store.hpp"
+#include "runtime/execution/block_decoder.hpp"
+#include "runtime/execution/translation_image_runtime.hpp"
+#include <chrono>
+#include <future>
+#include <thread>
+#include <fcntl.h>
+#include <csignal>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 using namespace vitreo;
 using namespace vitreo::cli;
@@ -63,7 +85,7 @@ protected:
     /// STATUS_PRIVILEGED_INSTRUCTION, so a user-mode HLT terminates the
     /// process with an unhandled exception -- it is not a clean halt. Vitreo
     /// implements that contract (interpreter/ops/misc.cpp), which left every
-    /// test here asserting the opposite. RET is the honest way for a minimal
+    /// test here asserting the opposite. RET is the right way for a minimal
     /// PE to say "ran and exited". See PrivilegedHltRaisesGeneralProtection
     /// for the HLT contract itself.
     static std::vector<u8> build_minimal_pe() {
@@ -172,7 +194,7 @@ protected:
         write32(sect_offset + 36, 0x60000020);
 
         // ----- .text section data -----
-        pe[text_file_off] = 0xC3; // RET — return to the loader sentinel
+        pe[text_file_off] = 0xC3; // RET -- return to the loader sentinel
 
         return pe;
     }
@@ -232,7 +254,7 @@ protected:
         // The success terminator was HLT, which is ring-0: it now raises
         // STATUS_PRIVILEGED_INSTRUCTION (see build_minimal_pe), so the "pass"
         // path was killing the process. Returning exits through the loader's
-        // sentinel return address instead — and EAX must be zeroed first,
+        // sentinel return address instead -- and EAX must be zeroed first,
         // because the entry point's return value IS the process exit code and
         // RAX still holds the TLS array pointer this test just loaded.
         // UD2 remains the failure path; both JNE displacements are recomputed
@@ -269,6 +291,9 @@ protected:
         return pe;
     }
 
+#if defined(VITREO_ARCH_ARM64)
+    void check_large_image(bool late_index);
+#endif
     fs::path test_dir_;
 };
 
@@ -415,6 +440,297 @@ TEST(RunCommandBasicTest, ExecuteWithNoPositionalArgsFails) {
     EXPECT_FALSE(result.message.empty());
 }
 
+#if defined(VITREO_ARCH_ARM64)
+struct TranslationStoreScope {
+    std::optional<std::string> prior;
+    ~TranslationStoreScope() {
+        // The workers borrow guest memory and the thunk registry.
+        stop_translation_image_workers();
+        cpu::jit::timage::reset_for_test();
+        cpu::jit::TranslationStore::set_index_delay_for_test(0);
+        cpu::jit::TranslationStore::reset_for_test();
+        if (prior) ::setenv("VITREO_TRANSLATION_STORE_DIR", prior->c_str(), 1);
+        else ::unsetenv("VITREO_TRANSLATION_STORE_DIR");
+    }
+};
+
+TEST_F(RunCommandTest, LargeTranslationImageKeepsOrderAcrossDirtyPages) {
+    check_large_image(false);
+}
+
+TEST_F(RunCommandTest, TranslationImageRetriesWhenIndexIsLate) {
+    check_large_image(true);
+}
+
+void RunCommandTest::check_large_image(bool late_index) {
+    using namespace std::chrono_literals;
+    using cpu::jit::TranslationStore;
+    namespace timage = cpu::jit::timage;
+
+    stop_translation_image_workers();
+    TranslationStore::reset_for_test();
+    vitreo::GuestMemory memory;
+    winapi::ThunkRegistry thunks(0x800000);
+    const char* prior = std::getenv("VITREO_TRANSLATION_STORE_DIR");
+    TranslationStoreScope store_scope{prior ? std::optional<std::string>(prior) : std::nullopt};
+    ASSERT_EQ(::setenv("VITREO_TRANSLATION_STORE_DIR", test_dir_.c_str(), 1), 0);
+    ASSERT_TRUE(TranslationStore::active());
+
+    // Seed only the address index. The image worker must decode the actual
+    // guest memory, skip the changed page, and preserve order across ranges.
+    constexpr GuestAddr base = 0x400000;
+    constexpr usize page = usize{1} << GuestImageRegistry::kPageShift;
+    constexpr usize size = 3 * page + 7;
+    const u8 ret = build_minimal_pe()[0x200];
+    const std::vector<u8> bytes(size, ret);
+    ASSERT_TRUE(memory.map_region(base, 4 * page, MemoryProtection::ReadWriteExecute).is_ok());
+    ASSERT_TRUE(memory.write_bytes(base, bytes.data(), bytes.size()));
+    memory.images().register_image({base, base + 4 * page, 1, base});
+    memory.images().note_modified(base + page, 1);
+    TranslationStore::wait_index_for_test();
+    cpu::jit::StoredKey key{};
+    key.guest_size = 1;
+    key.shape = key.shape_bits(1, true);
+    key.flags = key.CompleteShape | key.Is64;
+    for (usize i = 0; i < size; ++i) {
+        key.start_addr = base + i;
+        TranslationStore::offer(key, &ret, {});
+    }
+    TranslationStore::flush();
+    TranslationStore::reset_for_test();
+    // Delay publication beyond the normal activation wait. An early miss
+    // must remain queued until the ordinary build window.
+    if (late_index) TranslationStore::set_index_delay_for_test(500);
+    ASSERT_TRUE(TranslationStore::active());
+    if (!late_index) TranslationStore::wait_index_for_test();
+    std::vector<u64> addresses;
+    ASSERT_EQ(TranslationStore::addresses_in(base, base + size, true, addresses),
+              late_index ? 0u : size);
+    translation_image_on_miss(memory, thunks, base, true);
+    const auto deadline = std::chrono::steady_clock::now() + 8s;
+    while (!timage::image_for_identity(1, base, true) &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(5ms);
+    }
+    stop_translation_image_workers();
+    const auto* image = timage::image_for_identity(1, base, true);
+    ASSERT_NE(image, nullptr);
+    ASSERT_EQ(image->header.count, size - page);
+    for (usize i = 0; i < size - page; ++i) {
+        ASSERT_EQ(image->entries[i].guest_addr, base + i + (i >= page ? page : 0));
+    }
+}
+
+// A build cut short left some blocks in the journal: the next one takes those
+// whose guest bytes still match and compiles the rest.
+TEST_F(RunCommandTest, TranslationImageBuildResumes) {
+    using namespace std::chrono_literals;
+    using cpu::jit::JitCompiler;
+    using cpu::jit::TranslationStore;
+    namespace timage = cpu::jit::timage;
+
+    stop_translation_image_workers();
+    TranslationStore::reset_for_test();
+    vitreo::GuestMemory memory;
+    winapi::ThunkRegistry thunks(0x800000);
+    const char* prior = std::getenv("VITREO_TRANSLATION_STORE_DIR");
+    TranslationStoreScope store_scope{prior ? std::optional<std::string>(prior) : std::nullopt};
+    ASSERT_EQ(::setenv("VITREO_TRANSLATION_STORE_DIR", test_dir_.c_str(), 1), 0);
+    ASSERT_TRUE(TranslationStore::active());
+
+    constexpr GuestAddr base = 0x400000;
+    constexpr usize indexed = 9000;   // above the size that keeps a journal
+    constexpr usize mapped = 0x10000;
+    const u8 ret = build_minimal_pe()[0x200];
+    const std::vector<u8> bytes(mapped, ret);
+    ASSERT_TRUE(memory.map_region(base, mapped, MemoryProtection::ReadWriteExecute).is_ok());
+    ASSERT_TRUE(memory.write_bytes(base, bytes.data(), bytes.size()));
+    memory.images().register_image({base, base + mapped, 1, base});
+    TranslationStore::wait_index_for_test();
+    cpu::jit::StoredKey key{};
+    key.guest_size = 1;
+    key.shape = key.shape_bits(1, true);
+    key.flags = key.CompleteShape | key.Is64;
+    for (usize i = 0; i < indexed; ++i) {
+        key.start_addr = base + i;
+        TranslationStore::offer(key, &ret, {});
+    }
+    TranslationStore::flush();
+    TranslationStore::reset_for_test();
+    ASSERT_TRUE(TranslationStore::active());
+    TranslationStore::wait_index_for_test();
+
+    // The interrupted build: three finished blocks, marked by an instruction
+    // count no compile gives, one of them from bytes that have changed since.
+    JitCompiler compiler(memory);
+    compiler.set_thunk_region(thunks.thunk_base(), thunks.thunk_region_end());
+    timage::TableHeader identity{};
+    identity.is_64bit = 1;
+    identity.image_base = base;
+    identity.image_id = 1;
+    identity.image_size = mapped;
+    identity.thunk_lo = thunks.thunk_base();
+    identity.thunk_hi = thunks.thunk_region_end();
+    compiler.image_identity(true, identity.cfg_hash, identity.pin_layout, identity.ir_policy,
+                            identity.flags);
+    std::vector<JitCompiler::ImageBlockInput> finished(3);
+    for (usize i = 0; i < finished.size(); ++i) {
+        const auto block = decode_basic_block(memory, base + 100 * i, true);
+        ASSERT_EQ(block.byte_length, 1u);
+        ASSERT_TRUE(compiler.compile_for_image(block, finished[i].emission));
+        finished[i].addr = base + 100 * i;
+        finished[i].guest_bytes = {ret};
+        finished[i].emission.native_insns = 777;
+    }
+    finished[2].guest_bytes = {static_cast<u8>(ret ^ 1)};
+    char name[96];
+    std::snprintf(name, sizeof name, "/ti-%016llx-%016llx-64%s-t%u%s.tci", 1ull,
+                  static_cast<unsigned long long>(base),
+                  switches::core_jit::jit_image_inline_tso.read_now() ? "-ordered" : "",
+                  timage::kTableVersion, JitCompiler::image_split_enabled() ? "" : "-whole");
+    const std::string path = TranslationStore::directory() + name;
+    const std::string journal = path + ".journal";
+    const u8* mac_key = TranslationStore::mac_key_for_images();
+    ASSERT_NE(mac_key, nullptr);
+    timage::ImageJournal::open(journal, mac_key, identity)->append(finished);
+
+    translation_image_on_miss(memory, thunks, base, true);
+    const auto deadline = std::chrono::steady_clock::now() + 10s;
+    while (!timage::image_for_identity(1, base, true) &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(5ms);
+    }
+    stop_translation_image_workers();
+    const auto* image = timage::image_for_identity(1, base, true);
+    ASSERT_NE(image, nullptr);
+    ASSERT_EQ(image->header.count, indexed);
+    EXPECT_NE(::access(journal.c_str(), F_OK), 0);
+    const auto native_insns = [&](usize i) {
+        const auto* e = image->find(base + i);
+        cpu::jit::StoredEmission meta;
+        EXPECT_NE(e, nullptr);
+        EXPECT_TRUE(e && cpu::jit::decode_stored_emission(image->tables.data() + e->meta_offset,
+                                                          e->meta_len, meta));
+        return meta.native_insns;
+    };
+    EXPECT_EQ(native_insns(0), 777u);
+    EXPECT_EQ(native_insns(100), 777u);
+    EXPECT_NE(native_insns(200), 777u);
+    EXPECT_NE(native_insns(1), 777u);
+}
+
+TEST_F(RunCommandTest, TranslationImageLoadDoesNotParkGuestDispatch) {
+    using namespace std::chrono_literals;
+    using cpu::jit::TranslationStore;
+    namespace timage = cpu::jit::timage;
+
+    stop_translation_image_workers();
+    TranslationStore::reset_for_test();
+    vitreo::GuestMemory memory;
+    winapi::ThunkRegistry thunks(0x800000);
+    const char* prior = std::getenv("VITREO_TRANSLATION_STORE_DIR");
+    TranslationStoreScope store_scope{prior ? std::optional<std::string>(prior) : std::nullopt};
+    ASSERT_EQ(::setenv("VITREO_TRANSLATION_STORE_DIR", test_dir_.c_str(), 1), 0);
+    ASSERT_TRUE(TranslationStore::active());
+
+    constexpr GuestAddr blocked_base = 0x400000;
+    constexpr GuestAddr ready_base = 0x500000;
+    constexpr GuestAddr stale_base = 0x600000;
+    constexpr GuestAddr late_base = 0x700000;
+    constexpr usize page = usize{1} << GuestImageRegistry::kPageShift;
+    const auto path_for = [](u64 id, GuestAddr base, bool is_64bit) {
+        char name[96];
+        const char* suffix = switches::core_jit::jit_image_inline_tso.read_now()
+            ? "-ordered" : "";
+        std::snprintf(name, sizeof(name), "/ti-%016llx-%016llx-%d%s-t%u%s.tci",
+                      static_cast<unsigned long long>(id),
+                      static_cast<unsigned long long>(base), is_64bit ? 64 : 32, suffix,
+                      timage::kTableVersion,
+                      cpu::jit::JitCompiler::image_split_enabled() ? "" : "-whole");
+        return TranslationStore::directory() + name;
+    };
+    memory.images().register_image({blocked_base, blocked_base + page, 1, blocked_base});
+    memory.images().register_image({ready_base, ready_base + 2 * page, 2, ready_base});
+    memory.images().register_image({stale_base, stale_base + 2 * page, 3, stale_base});
+    memory.images().register_image({late_base, late_base + 2 * page, 4, late_base});
+    const auto blocked_path = path_for(1, blocked_base, false);
+    ASSERT_EQ(::mkfifo(blocked_path.c_str(), 0600), 0);
+
+    std::string error;
+    const auto write_image = [&](u64 id, GuestAddr base, GuestAddr block_start,
+                                 u32 guest_size, bool is_64bit) {
+        timage::TableHeader table{};
+        table.helper_list_hash = cpu::jit::host_helper_list_hash();
+        table.count = 1;
+        table.image_base = base;
+        table.image_id = id;
+        table.image_size = 2 * page;
+        table.is_64bit = is_64bit;
+        timage::BlockEntry block{};
+        block.guest_addr = block_start;
+        block.guest_size = guest_size;
+        block.code_size = sizeof(u32);
+        block.guest_bytes_offset = sizeof(table) + sizeof(block);
+        std::vector<u8> tables(block.guest_bytes_offset + block.guest_size);
+        std::memcpy(tables.data(), &table, sizeof(table));
+        std::memcpy(tables.data() + sizeof(table), &block, sizeof(block));
+        // This fixture checks publication only. The block is never executed.
+        const std::vector<u8> code(block.code_size);
+        return timage::write_image(path_for(id, base, is_64bit), code, tables,
+                                   TranslationStore::mac_key_for_images(), error);
+    };
+    ASSERT_TRUE(write_image(2, ready_base, ready_base, 1, false)) << error;
+    ASSERT_TRUE(write_image(3, stale_base, stale_base + page - 1, 2, true)) << error;
+
+    auto dispatch = std::async(std::launch::async, [&] {
+        translation_image_on_miss(memory, thunks, blocked_base, false);
+    });
+    const auto dispatch_state = dispatch.wait_for(1s);
+    EXPECT_EQ(dispatch_state, std::future_status::ready);
+    const u64 epoch = timage::image_map_epoch();
+    if (dispatch_state == std::future_status::ready) {
+        // Queue behind the blocked loader. A changed page intersecting a
+        // cross-page block must reject that image. An unrelated page is OK.
+        translation_image_on_miss(memory, thunks, stale_base, true);
+        translation_image_on_miss(memory, thunks, late_base, false);
+        memory.images().note_modified(stale_base + page, 1);
+        memory.images().note_modified(ready_base + page, 1);
+        for (int i = 0; i < 8; ++i) {
+            translation_image_on_miss(memory, thunks, ready_base, false);
+        }
+    }
+    // Open both ends to release the image loader, including a second open
+    // after the initial header read fails on this deliberately invalid file.
+    const int pipe = ::open(blocked_path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+    ASSERT_GE(pipe, 0);
+    dispatch.get();
+    const auto deadline = std::chrono::steady_clock::now() + 3s;
+    while (timage::image_for_identity(2, ready_base, false) == nullptr &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(1ms);
+    }
+    // Publication of ready_base proves the loader already checked late_base.
+    // Give the waiting builder a signed image published by a sibling.
+    EXPECT_NE(timage::image_for_identity(2, ready_base, false), nullptr);
+    EXPECT_EQ(timage::image_for_identity(4, late_base, false), nullptr);
+    EXPECT_TRUE(write_image(4, late_base, late_base, 1, false)) << error;
+    const auto adoption_deadline = std::chrono::steady_clock::now() + 5s;
+    while (timage::image_for_identity(4, late_base, false) == nullptr &&
+           std::chrono::steady_clock::now() < adoption_deadline) {
+        std::this_thread::sleep_for(1ms);
+    }
+    stop_translation_image_workers();
+    ::close(pipe);
+    EXPECT_EQ(timage::image_for_identity(1, blocked_base, false), nullptr);
+    EXPECT_EQ(timage::image_for_identity(3, stale_base, true), nullptr);
+    EXPECT_NE(timage::image_for_identity(2, ready_base, false), nullptr);
+    EXPECT_NE(timage::image_for_identity(4, late_base, false), nullptr);
+    EXPECT_EQ(timage::image_map_epoch(), epoch + 2);
+    memory.images().note_modified(ready_base, 1);
+    EXPECT_EQ(timage::image_for_identity(2, ready_base, false), nullptr);
+}
+#endif
+
 TEST_F(RunCommandTest, ExecuteWithNonexistentFileFails) {
     RunCommand cmd;
     ParsedArgs args;
@@ -440,7 +756,7 @@ TEST_F(RunCommandTest, ExecuteDispatchesParsedArgs) {
     args.positional_args.push_back(path);
     args.verbose = false;
     auto result = cmd.execute(args);
-    // Should succeed — the PE executes its entry RET and exits
+    // Should succeed -- the PE executes its entry RET and exits
     EXPECT_EQ(result.exit_code, 0);
 }
 
@@ -589,6 +905,49 @@ TEST_F(RunCommandTest, MinimalPeReportsInstructionCount) {
     EXPECT_GE(result.instructions_executed, 1u);
 }
 
+TEST_F(RunCommandTest, HomeUnsetUsesOneCapsuleForLoadingAndProcessRegistration) {
+    struct HostEnvironment {
+        fs::path cwd = fs::current_path();
+        std::optional<std::string> home = saved("HOME");
+        std::optional<std::string> ipc_scope = saved("VITREO_IPC_SCOPE");
+
+        static std::optional<std::string> saved(const char* name) {
+            if (const char* value = std::getenv(name)) return std::string(value);
+            return std::nullopt;
+        }
+        static void restore(const char* name, const std::optional<std::string>& value) {
+            if (value) (void)setenv(name, value->c_str(), 1);
+            else (void)unsetenv(name);
+        }
+        ~HostEnvironment() {
+            std::error_code ec;
+            fs::current_path(cwd, ec);
+            restore("HOME", home);
+            restore("VITREO_IPC_SCOPE", ipc_scope);
+        }
+    } restore_host;
+
+    const std::string capsule = test_dir_.filename().string();
+    const fs::path relative_root = fs::path(".vitreo/capsules") / capsule;
+    const fs::path root = test_dir_ / relative_root;
+    fs::create_directories(root / "drives/c");
+    write_temp_file((relative_root / "drives/c/capsule-root.exe").string(),
+                    build_minimal_pe());
+    fs::current_path(test_dir_);
+    ASSERT_EQ(unsetenv("HOME"), 0);
+
+    RunConfig config;
+    config.capsule_name = capsule;
+    config.pe_path = "C:\\capsule-root.exe";
+    const auto result = execute_pe(config);
+    ASSERT_TRUE(result.success) << result.error_message;
+    const char* scope = std::getenv("VITREO_IPC_SCOPE");
+    ASSERT_NE(scope, nullptr);
+    EXPECT_TRUE(fs::path(scope).is_absolute());
+    EXPECT_TRUE(fs::equivalent(scope, root));
+    EXPECT_TRUE(fs::is_directory(root / "runtime/processes"));
+}
+
 TEST_F(RunCommandTest, X64MainImageTlsPreservesMsvcThreadEpoch) {
     const auto path = write_temp_file(
         "tls_epoch.exe", build_minimal_pe_with_tls_epoch());
@@ -620,7 +979,7 @@ TEST_F(RunCommandTest, MinimalPeWithMaxInstructions) {
 // Intel SDM Vol. 2, HLT: "If the LOCK prefix is used ... #UD. If CPL > 0,
 // #GP(0)." Vitreo runs Windows user-mode code only, so the guest is always at
 // CPL > 0. Windows surfaces that #GP as STATUS_PRIVILEGED_INSTRUCTION and, with
-// no handler, terminates the process — it must NOT look like a clean exit.
+// no handler, terminates the process -- it must not look like a clean exit.
 TEST_F(RunCommandTest, UserModeHltFaultsInsteadOfHaltingCleanly) {
     auto pe_data = build_minimal_pe();
     // Entry point becomes HLT instead of RET.
@@ -692,4 +1051,43 @@ TEST(KernelBaseSurfaceTest, SharedExportsUseTheImplementationKernel32Binds) {
         EXPECT_EQ(memory.read_u16(utc + 8).value_or(0), 17u) << dll;   // wHour
         EXPECT_EQ(memory.read_u16(utc + 10).value_or(0), 34u) << dll;  // wMinute
     }
+}
+
+// CreateProcess publishes the child before it runs. Until it does run it has
+// no endpoint and no window, so a visible-region capture in the creator
+// (ShowWindow, SelectClipRgn) must neither wait for its startup nor report the
+// desktop as unknown.
+TEST(WindowSceneCapture, PeerThatHasNotStartedIsNotWaitedFor) {
+    using namespace vitreo;
+    char tmpl[] = "/tmp/vitreo_scene_XXXXXX";
+    const std::string root = ::mkdtemp(tmpl);
+    const char* const old = std::getenv("VITREO_IPC_SCOPE");
+    const std::optional<std::string> saved = old ? std::optional<std::string>(old) : std::nullopt;
+    ASSERT_EQ(::setenv("VITREO_IPC_SCOPE", root.c_str(), 1), 0);
+    const pid_t child = ::fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        for (;;) ::pause();
+    }
+    {
+        vitreo::GuestMemory memory;
+        cli::RuntimeContext ctx{memory, "scene.exe", "default", true, false,
+                                false, nullptr, false, std::string{}, {}, nullptr};
+        ipc::ProcessRegistration self(root, "scene.exe");
+        const auto alone = cli::capture_system_region_scene(ctx);
+        EXPECT_TRUE(alone.snapshot_complete);
+        ipc::publish_child_process(root, static_cast<u32>(child), "child.exe", "", 0x7f04, 0x7f00);
+        ASSERT_EQ(ipc::list_processes(root).size(), 2u);
+        const auto start = std::chrono::steady_clock::now();
+        const auto scene = cli::capture_system_region_scene(ctx);
+        EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+        EXPECT_TRUE(scene.has_snapshot);
+        EXPECT_TRUE(scene.snapshot_complete);
+        EXPECT_EQ(scene.window_geometry.size(), alone.window_geometry.size());
+    }
+    (void)::kill(child, SIGKILL);
+    (void)::waitpid(child, nullptr, 0);
+    if (saved) (void)::setenv("VITREO_IPC_SCOPE", saved->c_str(), 1);
+    else (void)::unsetenv("VITREO_IPC_SCOPE");
+    std::filesystem::remove_all(root);
 }

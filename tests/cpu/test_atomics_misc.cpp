@@ -74,7 +74,7 @@ protected:
 // ----------------------------------------------------------------------------
 
 TEST(AtomicsMiscDecode, CmpxchgEcxEax) {
-    // 0F B1 C8 — CMPXCHG EAX, ECX  (r/m=EAX, r=ECX)
+    // 0F B1 C8 -- CMPXCHG EAX, ECX  (r/m=EAX, r=ECX)
     auto inst = decode({0x0F, 0xB1, 0xC8});
     EXPECT_EQ(inst.opcode, Opcode::CMPXCHG_RM32_R32);
     EXPECT_EQ(inst.operand_count, 2);
@@ -85,7 +85,7 @@ TEST(AtomicsMiscDecode, CmpxchgEcxEax) {
 }
 
 TEST(AtomicsMiscDecode, CmpxchgRm8) {
-    // 0F B0 CB — CMPXCHG BL, CL  (r/m=BL, r=CL)
+    // 0F B0 CB -- CMPXCHG BL, CL  (r/m=BL, r=CL)
     auto inst = decode({0x0F, 0xB0, 0xCB});
     EXPECT_EQ(inst.opcode, Opcode::CMPXCHG_RM8_R8);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg8);
@@ -95,13 +95,13 @@ TEST(AtomicsMiscDecode, CmpxchgRm8) {
 }
 
 TEST(AtomicsMiscDecode, Cmpxchg64) {
-    // 48 0F B1 C8 — CMPXCHG RAX, RCX
+    // 48 0F B1 C8 -- CMPXCHG RAX, RCX
     auto inst = decode({0x48, 0x0F, 0xB1, 0xC8});
     EXPECT_EQ(inst.opcode, Opcode::CMPXCHG_RM64_R64);
 }
 
 TEST(AtomicsMiscDecode, CmpxchgWithLock) {
-    // F0 0F B1 08 — LOCK CMPXCHG [EAX], ECX. The destination must be MEMORY:
+    // F0 0F B1 08 -- LOCK CMPXCHG [EAX], ECX. The destination must be MEMORY:
     // Intel SDM Vol. 2, LOCK enumerates the instructions the prefix is legal
     // on "and only to those forms where the destination operand is a memory
     // operand".
@@ -111,7 +111,7 @@ TEST(AtomicsMiscDecode, CmpxchgWithLock) {
 }
 
 TEST(AtomicsMiscDecode, LockOnRegisterDestinationIsInvalid) {
-    // F0 0F B1 C8 — LOCK CMPXCHG EAX, ECX. ModRM C8 is mod=11, so the
+    // F0 0F B1 C8 -- LOCK CMPXCHG EAX, ECX. ModRM C8 is mod=11, so the
     // destination is a register and hardware raises #UD. This used to decode
     // happily; the assertion is the architectural behaviour, not the old
     // leniency.
@@ -128,7 +128,7 @@ TEST(AtomicsMiscDecode, LockOnRegisterDestinationIsInvalid) {
 // ----------------------------------------------------------------------------
 
 TEST(AtomicsMiscDecode, XaddEaxEcx) {
-    // 0F C1 C8 — XADD EAX, ECX  (r/m=EAX, r=ECX)
+    // 0F C1 C8 -- XADD EAX, ECX  (r/m=EAX, r=ECX)
     auto inst = decode({0x0F, 0xC1, 0xC8});
     EXPECT_EQ(inst.opcode, Opcode::XADD_RM32_R32);
     EXPECT_EQ(inst.operand_count, 2);
@@ -139,13 +139,13 @@ TEST(AtomicsMiscDecode, XaddEaxEcx) {
 }
 
 TEST(AtomicsMiscDecode, XaddRm8) {
-    // 0F C0 CB — XADD BL, CL
+    // 0F C0 CB -- XADD BL, CL
     auto inst = decode({0x0F, 0xC0, 0xCB});
     EXPECT_EQ(inst.opcode, Opcode::XADD_RM8_R8);
 }
 
 TEST(AtomicsMiscDecode, Xadd64) {
-    // 48 0F C1 C8 — XADD RAX, RCX
+    // 48 0F C1 C8 -- XADD RAX, RCX
     auto inst = decode({0x48, 0x0F, 0xC1, 0xC8});
     EXPECT_EQ(inst.opcode, Opcode::XADD_RM64_R64);
 }
@@ -155,7 +155,7 @@ TEST(AtomicsMiscDecode, Xadd64) {
 // ----------------------------------------------------------------------------
 
 TEST(AtomicsMiscDecode, XchgRm32R32) {
-    // 87 C1 — XCHG ECX, EAX  (r/m=ECX, r=EAX)
+    // 87 C1 -- XCHG ECX, EAX  (r/m=ECX, r=EAX)
     auto inst = decode({0x87, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::XCHG_RM32_R32);
     EXPECT_EQ(inst.operand_count, 2);
@@ -166,13 +166,13 @@ TEST(AtomicsMiscDecode, XchgRm32R32) {
 }
 
 TEST(AtomicsMiscDecode, XchgRm8R8) {
-    // 86 CB — XCHG BL, CL
+    // 86 CB -- XCHG BL, CL
     auto inst = decode({0x86, 0xCB});
     EXPECT_EQ(inst.opcode, Opcode::XCHG_RM8_R8);
 }
 
 TEST(AtomicsMiscDecode, XchgRm64R64) {
-    // 48 87 C1 — XCHG RCX, RAX
+    // 48 87 C1 -- XCHG RCX, RAX
     auto inst = decode({0x48, 0x87, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::XCHG_RM64_R64);
 }
@@ -182,7 +182,7 @@ TEST(AtomicsMiscDecode, XchgRm64R64) {
 // ----------------------------------------------------------------------------
 
 TEST(AtomicsMiscDecode, MovsxdRaxEcx) {
-    // 48 63 C1 — MOVSXD RAX, ECX
+    // 48 63 C1 -- MOVSXD RAX, ECX
     auto inst = decode({0x48, 0x63, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::MOVSXD_R64_RM32);
     EXPECT_EQ(inst.operand_count, 2);
@@ -236,7 +236,7 @@ TEST(AtomicsMiscDecode, DecodeSahf) {
 // ============================================================================
 
 // ----------------------------------------------------------------------------
-// CMPXCHG exec — match (accumulator == r/m → reg → r/m)
+// CMPXCHG exec -- match (accumulator == r/m → reg → r/m)
 // ----------------------------------------------------------------------------
 
 TEST_F(AtomicsMiscTest, CmpxchgMatch) {
@@ -389,7 +389,7 @@ TEST_F(AtomicsMiscTest, LockCmpxchg16bUnalignedRaisesGp) {
 }
 
 // ----------------------------------------------------------------------------
-// CMPXCHG exec — mismatch (accumulator != r/m → r/m → accumulator)
+// CMPXCHG exec -- mismatch (accumulator != r/m → r/m → accumulator)
 // ----------------------------------------------------------------------------
 
 TEST_F(AtomicsMiscTest, CmpxchgMismatch) {
@@ -453,7 +453,7 @@ TEST_F(AtomicsMiscTest, XaddResultZero) {
 // ----------------------------------------------------------------------------
 
 TEST_F(AtomicsMiscTest, XchgRmR) {
-    // 87 C1 — XCHG ECX, EAX  (r/m=ECX, r=EAX)
+    // 87 C1 -- XCHG ECX, EAX  (r/m=ECX, r=EAX)
     m_cpu->gpr.set32(RAX, 0xAAAA);
     m_cpu->gpr.set32(RCX, 0xBBBB);
 
@@ -466,11 +466,11 @@ TEST_F(AtomicsMiscTest, XchgRmR) {
 }
 
 // ----------------------------------------------------------------------------
-// MOVSXD exec — sign-extension of negative value
+// MOVSXD exec -- sign-extension of negative value
 // ----------------------------------------------------------------------------
 
 TEST_F(AtomicsMiscTest, MovsxdNegative) {
-    // 48 63 C1 — MOVSXD RAX, ECX
+    // 48 63 C1 -- MOVSXD RAX, ECX
     // ECX = 0xFFFFFFFF (-1 as i32) → RAX should be 0xFFFFFFFFFFFFFFFF
     m_cpu->gpr.set32(RCX, 0xFFFFFFFF);
     m_cpu->gpr.set64(RAX, 0);
@@ -483,7 +483,7 @@ TEST_F(AtomicsMiscTest, MovsxdNegative) {
 }
 
 TEST_F(AtomicsMiscTest, MovsxdPositive) {
-    // 48 63 C1 — MOVSXD RAX, ECX
+    // 48 63 C1 -- MOVSXD RAX, ECX
     // ECX = 0x7FFFFFFF → RAX should be 0x000000007FFFFFFF
     m_cpu->gpr.set32(RCX, 0x7FFFFFFF);
     m_cpu->gpr.set64(RAX, 0xDEAD);
@@ -606,11 +606,11 @@ TEST_F(AtomicsMiscTest, StdSetsDF) {
 }
 
 // ----------------------------------------------------------------------------
-// LAHF — flags → AH
+// LAHF -- flags → AH
 // ----------------------------------------------------------------------------
 
 TEST_F(AtomicsMiscTest, LahfLoadsFlags) {
-    // Set specific flags: SF=1, ZF=1, CF=1 — low byte of rflags
+    // Set specific flags: SF=1, ZF=1, CF=1 -- low byte of rflags
     m_cpu->flags.set_sf(true);   // bit 7
     m_cpu->flags.set_zf(true);   // bit 6
     m_cpu->flags.set_af(false);  // bit 4
@@ -631,7 +631,7 @@ TEST_F(AtomicsMiscTest, LahfLoadsFlags) {
 }
 
 // ----------------------------------------------------------------------------
-// SAHF — AH → flags
+// SAHF -- AH → flags
 // ----------------------------------------------------------------------------
 
 TEST_F(AtomicsMiscTest, SahfSetsFlags) {
@@ -703,7 +703,7 @@ TEST_F(AtomicsMiscTest, LahfSahfRoundTrip) {
     m_cpu->flags.set_pf(true);
     m_cpu->flags.set_cf(false);
 
-    // Execute SAHF — should restore from AH
+    // Execute SAHF -- should restore from AH
     EXPECT_EQ(interp.step(), ExecResult::Continue);
     u64 restored_low = m_cpu->flags.rflags & 0xD5;
     EXPECT_EQ(restored_low, original_low);

@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file time_diag.hpp
-/// @brief VITREO_TIME_DIAG — guest-clock continuity and cross-domain drift.
+/// @brief VITREO_TIME_DIAG -- guest-clock continuity and cross-domain drift.
 ///
 /// A guest that drives a simulation from elapsed time needs every clock Vitreo
 /// exposes to advance together. Vitreo answers the Win32 timing APIs from two
@@ -13,11 +13,11 @@
 ///
 /// This records two independent classes of defect:
 ///
-///   1. Per-call-site and per-thread discontinuity — a clock running backwards,
+///   1. Per-call-site and per-thread discontinuity -- a clock running backwards,
 ///      wrapping, or jumping forward by an implausible interval. A guest that
 ///      computes `now - previous` and scales a decay rate by the result turns
 ///      one such jump into an enormous simulation step.
-///   2. Cross-domain drift — the millisecond domain and the 1 GHz domain
+///   2. Cross-domain drift -- the millisecond domain and the 1 GHz domain
 ///      disagreeing about how much time has passed. This is the failure the
 ///      virtual TSC exists to prevent (host mach ticks are 24 MHz on Apple
 ///      Silicon, so mixing raw domains inflates elapsed time ~40x), and the one
@@ -64,7 +64,7 @@ inline void time_diag_observe(TimeApi api, u64 raw_value,
 }
 
 /// Write the per-call-site summary to stderr. Called at guest exit so a run
-/// that produced no anomaly still reports what it observed — an empty log
+/// that produced no anomaly still reports what it observed -- an empty log
 /// otherwise cannot be distinguished from instrumentation that never ran.
 void time_diag_report_summary() noexcept;
 

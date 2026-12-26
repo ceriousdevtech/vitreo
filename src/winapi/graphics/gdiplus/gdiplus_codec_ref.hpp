@@ -12,7 +12,7 @@
 
 #include <memory>
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 struct CodecState;
 

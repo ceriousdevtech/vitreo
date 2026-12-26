@@ -451,4 +451,211 @@ TEST(TebSetupTest, X86LdrEntryMatchesWindowsContract) {
     run_ldr_entry_contract(false, 0);
 }
 
+// BaseNameHashValue folds through RtlUpcaseUnicodeChar, which leaves U+00B5
+// unchanged (rtl_strings_probe.expected has no "up" run covering 00b5), so
+// "\xB5.dll" hashes X65599 over {00B5, '.', 'D', 'L', 'L'} = 0x8420DF4B.
+void run_micro_sign_base_name_hash(bool is_64bit) {
+    GuestMemory memory;
+    cpu::CpuState cpu;
+    if (is_64bit) cpu.init_long_mode(); else cpu.init_protected_mode();
+    const u64 exe = is_64bit ? 0x140000000ull : 0x00400000ull;
+    const u64 micro = is_64bit ? 0x183000000ull : 0x13000000ull;
+    map_fake_image(memory, exe, is_64bit, FakeImage{1, 1, false, 0});
+    map_fake_image(memory, micro, is_64bit, FakeImage{2, 2, false, 0});
+
+    pe::TebConfig config;
+    config.stack_base = is_64bit ? 0x0000000200000000ull : 0x70000000ull;
+    config.stack_bottom = config.stack_base - 0x100000;
+    config.image_base = exe;
+    config.is_64bit = is_64bit;
+    config.image_path = "C:\\Apps\\Launcher.exe";
+    pe::TebModuleInfo exe_module{exe, config.image_path};
+    exe_module.is_executable = true;
+    config.loaded_modules = {exe_module};
+    const auto result = pe::setup_teb(memory, cpu, config);
+    ASSERT_TRUE(result.is_ok());
+    const GuestAddr peb = result.value().peb_address;
+    const GuestAddr ldr = read_ptr(memory, is_64bit, peb + (is_64bit ? 0x18 : 0x0C));
+
+    pe::TebModuleInfo micro_module{micro, "C:\\Apps\\\xB5.dll"};
+    micro_module.dynamic_load = true;
+    ASSERT_TRUE(pe::append_peb_loader_module(memory, peb, is_64bit, micro_module));
+    const EntryOffsets& o = is_64bit ? kOffsets64 : kOffsets32;
+    const GuestAddr entry = find_entry(memory, is_64bit, ldr, micro);
+    ASSERT_NE(entry, 0u);
+    EXPECT_EQ(memory.read_u32(entry + o.base_name_hash).value(), 0x8420DF4Bu);
+    const GuestAddr bucket = ldr + o.hash_table + (0x8420DF4Bu & 31) * o.hash_head_size;
+    bool in_bucket = false;
+    for (GuestAddr link = read_ptr(memory, is_64bit, bucket); link != bucket;
+         link = read_ptr(memory, is_64bit, link)) {
+        in_bucket |= link == entry + o.hash_links;
+    }
+    EXPECT_TRUE(in_bucket);
+}
+
+TEST(TebSetupTest, X64BaseNameHashKeepsMicroSign) { run_micro_sign_base_name_hash(true); }
+TEST(TebSetupTest, X86BaseNameHashKeepsMicroSign) { run_micro_sign_base_name_hash(false); }
+
 } // namespace
+
+// Fields Windows initializes in every TEB and in the PEB, as measured by
+// tools/oracle_probe/teb_peb_pointer_shape_probe (.expected / .values.expected
+// on Windows 11) at the public x64 / x86 layouts.
+namespace {
+void check_windows_teb_peb_fields(bool x64) {
+    GuestMemory memory;
+    cpu::CpuState cpu;
+    if (x64) cpu.init_long_mode(); else cpu.init_protected_mode();
+    pe::TebConfig config;
+    config.stack_base = x64 ? 0x0000000200000000ull : 0x70000000ull;
+    config.stack_bottom = config.stack_base - 0x100000;
+    config.image_base = x64 ? 0x0000000140000000ull : 0x00400000ull;
+    config.process_id = 41;
+    config.thread_id = 73;
+    config.is_64bit = x64;
+    config.number_of_processors = 6;
+    const auto result = pe::setup_teb(memory, cpu, config);
+    ASSERT_TRUE(result.is_ok());
+    const GuestAddr teb = result.value().teb_address;
+    const GuestAddr peb = result.value().peb_address;
+    auto ptr = [&](GuestAddr a) -> u64 {
+        return x64 ? memory.read_u64(a).value() : memory.read_u32(a).value();
+    };
+
+    // TEB
+    EXPECT_EQ(ptr(teb + (x64 ? 0x20 : 0x10)), 0x1E00u);           // NtTib.Version
+    const GuestAddr stack = teb + (x64 ? 0x290 : 0x184);           // _ActivationStack
+    EXPECT_EQ(ptr(teb + (x64 ? 0x2C8 : 0x1A8)), stack);           // ...StackPointer
+    const u32 ps = x64 ? 8 : 4;
+    EXPECT_EQ(ptr(stack), 0u);                                      // ActiveFrame
+    EXPECT_EQ(ptr(stack + ps), stack + ps);                         // FrameListCache
+    EXPECT_EQ(ptr(stack + 2 * ps), stack + ps);
+    EXPECT_EQ(memory.read_u32(stack + 3 * ps).value(), 2u);         // Flags
+    EXPECT_EQ(memory.read_u32(stack + 3 * ps + 4).value(), 1u);     // NextCookie
+    EXPECT_EQ(memory.read_u32(teb + (x64 ? 0x2E8 : 0x1D0)).value(), 0xFFFEu);
+    // CurrentLocale (teb_peb_pointer_shape_probe values, both bitnesses).
+    EXPECT_EQ(memory.read_u32(teb + (x64 ? 0x108 : 0xC4)).value(), 0x409u);
+    EXPECT_EQ(ptr(teb + (x64 ? 0x7D8 : 0x6B4)), 41u);               // RealClientId
+    EXPECT_EQ(ptr(teb + (x64 ? 0x7E0 : 0x6B8)), 73u);
+    const GuestAddr sus = teb + (x64 ? 0x1258 : 0xBF8);             // StaticUnicodeString
+    EXPECT_EQ(memory.read_u16(sus).value(), 0u);
+    EXPECT_EQ(memory.read_u16(sus + 2).value(), 0x20Au);
+    EXPECT_EQ(ptr(sus + (x64 ? 8 : 4)), teb + (x64 ? 0x1268 : 0xC00));
+    EXPECT_EQ(memory.read_u16(teb + (x64 ? 0x17EE : 0xFCA)).value(),
+              x64 ? 0x0420u : 0x0620u);
+
+    // PEB
+    EXPECT_EQ(ptr(peb + (x64 ? 0x08 : 0x04)), x64 ? ~u64{0} : 0xFFFFFFFFull);  // Mutant
+    const GuestAddr bitmap = ptr(peb + (x64 ? 0x78 : 0x40));        // TlsBitmap
+    ASSERT_NE(bitmap, 0u);
+    EXPECT_EQ(memory.read_u32(bitmap).value(), 64u);
+    EXPECT_EQ(ptr(bitmap + ps), peb + (x64 ? 0x80 : 0x44));
+    const GuestAddr ebitmap = ptr(peb + (x64 ? 0x238 : 0x150));     // TlsExpansionBitmap
+    ASSERT_NE(ebitmap, 0u);
+    EXPECT_EQ(memory.read_u32(ebitmap).value(), 1024u);
+    EXPECT_EQ(ptr(ebitmap + ps), peb + (x64 ? 0x240 : 0x154));
+    EXPECT_EQ(memory.read_u64(peb + (x64 ? 0xC0 : 0x70)).value(), 0xFFFFE86D079B8000ull);
+    EXPECT_EQ(ptr(peb + (x64 ? 0xC8 : 0x78)), 0x100000u);
+    EXPECT_EQ(ptr(peb + (x64 ? 0xD0 : 0x7C)), 0x2000u);
+    EXPECT_EQ(ptr(peb + (x64 ? 0xD8 : 0x80)), 0x10000u);
+    EXPECT_EQ(ptr(peb + (x64 ? 0xE0 : 0x84)), 0x1000u);
+    EXPECT_EQ(ptr(peb + (x64 ? 0x138 : 0xC0)), 0x3Fu);              // affinity, 6 CPUs
+    const GuestAddr csd = peb + (x64 ? 0x2E8 : 0x1F0);              // CSDVersion
+    EXPECT_EQ(memory.read_u16(csd).value(), 0u);
+    EXPECT_EQ(memory.read_u16(csd + 2).value(), 2u);
+    EXPECT_EQ(memory.read_u16(ptr(csd + ps)).value(), 0u);
+    const GuestAddr tpp = peb + (x64 ? 0x390 : 0x254);              // TppWorkerpList
+    EXPECT_EQ(ptr(tpp), tpp);
+    EXPECT_EQ(ptr(tpp + ps), tpp);
+    // ProcessParameters no longer overlaps the PEB.
+    const GuestAddr params = ptr(peb + (x64 ? 0x20 : 0x10));
+    EXPECT_GE(params, peb + (x64 ? 0x7D0 : 0x480));
+}
+} // namespace
+
+TEST(TebSetupTest, X64TebPebFieldsMatchWindows) { check_windows_teb_peb_fields(true); }
+TEST(TebSetupTest, X86TebPebFieldsMatchWindows) { check_windows_teb_peb_fields(false); }
+
+// What CreateProcess leaves in RTL_USER_PROCESS_PARAMETERS and the PEB
+// (tests/oracle_data/process_startup_state_probe64.expected / 32).
+namespace {
+std::u16string read_unicode_string(GuestMemory& memory, GuestAddr field, bool x64,
+                                   u16* maximum = nullptr) {
+    const u16 length = memory.read_u16(field).value();
+    if (maximum != nullptr) *maximum = memory.read_u16(field + 2).value();
+    const GuestAddr buffer = x64 ? memory.read_u64(field + 8).value()
+                                 : memory.read_u32(field + 4).value();
+    std::u16string text;
+    for (u16 i = 0; i < length; i += 2) {
+        text.push_back(static_cast<char16_t>(memory.read_u16(buffer + i).value()));
+    }
+    return text;
+}
+
+void check_startup_parameters(bool x64, bool with_startup_info) {
+    GuestMemory memory;
+    cpu::CpuState cpu;
+    if (x64) cpu.init_long_mode(); else cpu.init_protected_mode();
+    pe::TebConfig config;
+    config.stack_base = x64 ? 0x0000000200000000ull : 0x70000000ull;
+    config.stack_bottom = config.stack_base - 0x100000;
+    config.image_base = x64 ? 0x00007FF612340000ull : 0x00400000ull;
+    config.is_64bit = x64;
+    config.image_path = "C:\\Games\\Probe\\probe.exe";
+    config.desktop_info = "Winsta0\\Default";
+    config.session_id = 1;
+    config.image_relocated = x64;
+    config.app_manifest_present = with_startup_info;
+    if (with_startup_info) {
+        config.window_title = "My Title";
+        const u32 values[9] = {11, 22, 333, 444, 90, 30, 0x1F, 0x1F, 7};
+        for (int i = 0; i < 9; ++i) config.startup_values[i] = values[i];
+    }
+    const auto result = pe::setup_teb(memory, cpu, config);
+    ASSERT_TRUE(result.is_ok());
+    const GuestAddr peb = result.value().peb_address;
+    const GuestAddr params = x64 ? memory.read_u64(peb + 0x20).value()
+                                 : memory.read_u32(peb + 0x10).value();
+    ASSERT_NE(params, 0u);
+
+    // NORMALIZED | IMAGE_KEY_MISSING, plus APP_MANIFEST_PRESENT.
+    EXPECT_EQ(memory.read_u32(params + 8).value(), with_startup_info ? 0x6001u : 0x4001u);
+    u16 maximum = 0;
+    const std::u16string directory =
+        read_unicode_string(memory, params + (x64 ? 0x38 : 0x24), x64, &maximum);
+    EXPECT_EQ(directory, u"C:\\Games\\Probe\\");
+    EXPECT_EQ(maximum, 520u);
+    EXPECT_EQ(read_unicode_string(memory, params + (x64 ? 0x60 : 0x38), x64),
+              u"C:\\Games\\Probe\\probe.exe");
+    const std::u16string title =
+        read_unicode_string(memory, params + (x64 ? 0xB0 : 0x70), x64, &maximum);
+    EXPECT_EQ(title, with_startup_info ? std::u16string(u"My Title")
+                                       : std::u16string(u"C:\\Games\\Probe\\probe.exe"));
+    EXPECT_EQ(maximum, title.size() * 2 + 2);
+    const std::u16string desktop =
+        read_unicode_string(memory, params + (x64 ? 0xC0 : 0x78), x64, &maximum);
+    EXPECT_EQ(desktop, u"Winsta0\\Default");
+    EXPECT_EQ(maximum, 32u);
+    const GuestAddr shell = params + (x64 ? 0xD0 : 0x80);
+    EXPECT_EQ(memory.read_u16(shell).value(), 0u);
+    EXPECT_EQ(memory.read_u16(shell + 2).value(), 2u);
+    const GuestAddr starting_x = params + (x64 ? 0x88 : 0x4C);
+    const u32 expected[9] = {11, 22, 333, 444, 90, 30, 0x1F, 0x1F, 7};
+    for (u32 i = 0; i < 9; ++i) {
+        EXPECT_EQ(memory.read_u32(starting_x + i * 4).value(),
+                  with_startup_info ? expected[i] : 0u) << i;
+    }
+    EXPECT_EQ(memory.read_u32(peb + (x64 ? 0x2C0 : 0x1D4)).value(), 1u);  // SessionId
+    // BitField IsImageDynamicallyRelocated.
+    EXPECT_EQ(memory.read_u8(peb + 3).value() & 0x04, x64 ? 0x04 : 0x00);
+}
+}  // namespace
+
+TEST(TebSetupTest, X64StartupParametersMatchWindows) {
+    check_startup_parameters(true, false);
+    check_startup_parameters(true, true);
+}
+TEST(TebSetupTest, X86StartupParametersMatchWindows) {
+    check_startup_parameters(false, false);
+    check_startup_parameters(false, true);
+}

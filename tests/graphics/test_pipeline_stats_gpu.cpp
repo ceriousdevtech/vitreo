@@ -24,6 +24,7 @@
 
 #include <array>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -231,6 +232,27 @@ TEST(PipelineStatsGpu, PixelInvocationsCountQuadsOnASingleSampleTarget) {
                             quad(-1, -1, 1, 1), 1),
               4224u)
         << "PS discards every pixel: still invoked";
+}
+
+TEST(PipelineStatsGpu, InfiniteClipXDiscardsOnlyTheAffectedPrimitive) {
+    if (!device().available()) GTEST_SKIP() << "no Metal device";
+    // The first triangle is the one-pixel control from the WARP probe above.
+    // A second triangle with an infinite tip must contribute no invocations.
+    const float infinity = std::numeric_limits<float>::infinity();
+    for (const float x : {infinity, -infinity}) {
+        const std::vector<float> vertices{
+            nx(10.2f), ny(10.2f), 0.5f, 1,
+            nx(11.2f), ny(10.2f), 0.5f, 1,
+            nx(10.2f), ny(11.2f), 0.5f, 1,
+            x, 0.25f, 0.5f, 1,
+            -0.5f, -0.75f, 0.5f, 1,
+            -0.5f, 0.75f, 0.5f, 1,
+        };
+        EXPECT_EQ(draw_counting(pstats::g_ps_plain, sizeof(pstats::g_ps_plain),
+                                vertices, 1),
+                  4u)
+            << "clip-space X: " << x;
+    }
 }
 
 // On a 4x target Vitreo counts each covered pixel once (a memory-writing

@@ -5,13 +5,13 @@
 /// @brief Tier 1 emitted ARM64 must agree with the interpreter, exactly.
 ///
 /// The interpreter is the semantic oracle, so every case here runs the same
-/// guest bytes twice — once interpreted, once through Tier 1 emitted code —
+/// guest bytes twice -- once interpreted, once through Tier 1 emitted code --
 /// and compares the full architectural result: all eight GPRs **and the
 /// materialized RFLAGS**.
 ///
 /// Comparing flags is the point, not a bonus. Tier 1 publishes a lazy
 /// `FlagState` record whose two payload words mean different things per
-/// operation, and the operand order is wrong only for ASYMMETRIC operands —
+/// operation, and the operand order is wrong only for ASYMMETRIC operands --
 /// `flag_dst - flag_src` reconstructs the original destination for Add32, so
 /// swapping them still produces correct flags whenever the two operands are
 /// equal. Every case below therefore uses distinct, asymmetric, sign-crossing
@@ -23,9 +23,9 @@
 /// encodings would pass a wrong lowering that happened to encode neatly.
 ///
 /// **They only run with the Tier 1 gate on**, and skip otherwise.
-/// `JitCompiler::ir_policy()` caches its parse in a `static const` by design —
+/// `JitCompiler::ir_policy()` caches its parse in a `static const` by design --
 /// a gate that could change mid-process would let an IR-compiled block link to
-/// a stencil block emitted under a different pin ABI — so the enabled arm is
+/// a stencil block emitted under a different pin ABI -- so the enabled arm is
 /// only reachable in a process started with `VITREO_JIT_IR` set. The ctest
 /// entry `vitreo_cpu_tests_ir_gate_on` is that process. A skip here therefore
 /// means "wrong arm", not "nothing to check".
@@ -93,8 +93,8 @@ TEST(IrEmit, Lea) {
     expect_tier1_matches_interpreter({0x8D, 0x04, 0x8A});        // lea eax,[edx+ecx*4]
 }
 
-// A sequence, so a value that outlived its guest instruction — or a scratch
-// register reused across one — would show up as a wrong later result.
+// A sequence, so a value that outlived its guest instruction -- or a scratch
+// register reused across one -- would show up as a wrong later result.
 TEST(IrEmit, MultiInstructionSequence) {
     REQUIRE_IR_GATE();
     expect_tier1_matches_interpreter({
@@ -118,12 +118,12 @@ TEST(IrEmit, LastFlagWriterWins) {
 }
 
 // A block Tier 1 cannot express must still execute correctly, via Tier 0.
-// This runs in BOTH arms on purpose: with the gate on it proves the fallback,
+// This runs in both arms on purpose: with the gate on it proves the fallback,
 // with the gate off it is simply Tier 0 checked against the interpreter.
 TEST(IrEmit, DeclinedBlockStillMatchesInterpreterViaTierZero) {
     GuestMemory memory;
     ASSERT_TRUE(memory.map_region(0x1000, 0x10000, MemoryProtection::ReadWrite));
-    // `shl eax, cl` — a RUNTIME count, which Tier 1 declines because a count
+    // `shl eax, cl` -- a RUNTIME count, which Tier 1 declines because a count
     // of zero modifies no flags. `shl eax, 4` used to serve here and no longer
     // declines, which is the point of keeping this test pinned to something
     // Tier 1 genuinely cannot express.
@@ -158,7 +158,7 @@ TEST(IrEmit, DeclinedBlockStillMatchesInterpreterViaTierZero) {
 }
 
 // Measurement, not just correctness: the flag-demand pass has to actually
-// remove stores, and the emitted size is the only honest way to say so. This
+// remove stores, and the emitted size is the only correct way to say so. This
 // prints the block's emitted word count and asserts the pass's own counter, so
 // running the suite under `VITREO_JIT_IR_PASSES=0` and diffing the printed
 // number is a one-command A/B.
@@ -234,10 +234,10 @@ TEST(IrEmit, AluResultIsComputedStraightIntoTheDestinationPin) {
     EXPECT_FALSE(has_scratch_roundtrip) << "no scratch->pin copy should remain";
 }
 
-// ...and the case that must NOT take it. `neg eax` publishes `Neg32`, whose
+// ...and the case that must not take it. `neg eax` publishes `Neg32`, whose
 // materialization reconstructs flags from the ORIGINAL EAX. Computing the
 // result into X23 would destroy that original before the flag record reads it
-// — the same wrong-flags bug as before, reintroduced by an optimization rather
+// -- the same wrong-flags bug as before, reintroduced by an optimization rather
 // than by an ordering. The correctness of this is already covered by
 // `NegDefinesFlagsFromTheOriginal`; this asserts the MECHANISM, so a future
 // change to the guard fails here loudly instead of silently reopening the bug.
@@ -294,14 +294,14 @@ TEST(IrEmit, MixedMemoryAndAluBlock) {
 
 // THE fault test, and the reason the IR carries `guest_rip` on every op.
 // A store through an unmapped address must raise a guest access violation
-// attributed to the STORE, not to the instruction before it — a fault at the
+// attributed to the STORE, not to the instruction before it -- a fault at the
 // wrong RIP is an SEH handler resuming in the wrong place.
 TEST(IrEmit, FaultingStoreReportsTheFaultingInstructionsRip) {
     REQUIRE_IR_GATE();
     GuestMemory memory;
     ASSERT_TRUE(memory.map_region(0x1000, 0x10000, MemoryProtection::ReadWrite));
 
-    // add eax,ecx     at 0x1000 (2 bytes) -- so the fault is NOT at block entry
+    // add eax,ecx     at 0x1000 (2 bytes) -- so the fault is not at block entry
     // mov [edx],eax   at 0x1002           -- EDX points at nothing
     const std::vector<u8> code = {0x01, 0xC8, 0x89, 0x02};
     ASSERT_TRUE(memory.write_bytes(kCode, code.data(), code.size()));

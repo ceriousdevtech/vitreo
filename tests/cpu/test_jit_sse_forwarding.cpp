@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — SSE write-through V0 forwarding
+// JIT execution tests -- SSE write-through V0 forwarding
 
 #include "jit_exec_test_fixture.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 
 namespace {
 
@@ -81,12 +82,17 @@ TEST_F(JitExecTest, X64AdjacentAddpsForwardsWriteThroughV0) {
               1u + arm_reloads)
         << "two ADDPS instructions need one initial hot load (plus one cold-arm "
            "reload each when gated); more means the adjacent result was lost";
+    // VITREO_JIT_XMM_DSE (default on) drops the first store: the second
+    // ADDPS rewrites all of XMM0 with nothing between that can observe it.
+    const usize stores =
+        vitreo::switches::core_jit::jit_xmm_dse.read_now() ? 1u : 2u;
     EXPECT_EQ(count_word_any_rt(
                   *compiled, vitreo::cpu::jit::arm64::str_q_uoff(
                                  0, vitreo::cpu::jit::REG_CPU_STATE,
                                  xmm0_off >> 4)),
-              2u)
-        << "forwarding must keep every architectural XMM store";
+              stores)
+        << "forwarding must keep every architectural XMM store DSE does not "
+           "prove dead";
 }
 
 TEST_F(JitExecTest, X64AdjacentAddpsSpecialValuesMatchInterpreter) {

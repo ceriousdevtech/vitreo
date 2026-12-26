@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/ipc (process handles, sessions, named objects).
+// No include guard: this file is included several times with different
+// VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// Read on every child exit, never latched.
+VITREO_SWITCH(dump_on_child_exit, "VITREO_DUMP_ON_CHILD_EXIT", Flag, Present,
+              Off, EveryCall, NoMarker, User, NoEmitter,
+              "Dump this process's hostcall ring when a child process exits")
+// Read on every child exit, never latched. The site keeps its own bound: a
+// value above 500 is ignored and the delay stays 100 ms.
+VITREO_SWITCH(process_exit_signal_delay_ms,
+              "VITREO_PROCESS_EXIT_SIGNAL_DELAY_MS", Integer, U64Digits, 100,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Milliseconds between a child's exit and its process handle "
+              "becoming signaled (0..500; default 100)")
+// Read at the first foreground query, then latched (A/B).
+VITREO_SWITCH(hwnd_foreground_cache, "VITREO_HWND_FOREGROUND_CACHE", Flag,
+              NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Cache the capsule's foreground-window history by registry generation; "
+              "0 re-reads runtime/hwnds/foreground on every GetForegroundWindow/"
+              "GetGUIThreadInfo (A/B)")

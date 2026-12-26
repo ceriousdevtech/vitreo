@@ -13,15 +13,17 @@
 #include "com_core.hpp"
 #include "ole_guid_internal.hpp"
 #include "winapi/core/marshaler.hpp"
+#include <vitreo/winapi/hresult.hpp>
+#include <vitreo/com_iids.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 namespace {
 
 // HRESULTs used by more than one of the com_*.cpp files.
-constexpr u32 E_NOINTERFACE = 0x80004002;
-constexpr u32 E_OUTOFMEMORY = 0x8007000E;
-constexpr u32 E_FAIL = 0x80004005;
+using hresult::E_NOINTERFACE;
+using hresult::E_OUTOFMEMORY;
+using hresult::E_FAIL;
 constexpr u32 RPC_E_SERVERFAULT = 0x80010105;
 constexpr u32 CO_E_NOTINITIALIZED = 0x800401F0u;
 constexpr u32 kEOutOfMemory = 0x8007000Eu;
@@ -30,8 +32,7 @@ constexpr u32 kEOutOfMemory = 0x8007000Eu;
 constexpr Guid CLSID_SHELLLINK{0x00021401u, 0x0000u, 0x0000u, {0xC0,0x00,0x00,0x00,0x00,0x00,0x00,0x46}};
 constexpr Guid IID_INETWORKLISTMANAGER{
     0xDCB00000u, 0x570Fu, 0x4A9Bu, {0x8D, 0x69, 0x19, 0x9F, 0xDB, 0xA5, 0x72, 0x3B}};
-constexpr Guid IID_IDISPATCH{
-    0x00020400u, 0x0000u, 0x0000u, {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+constexpr Guid IID_IDISPATCH = kIID_IDispatch;
 constexpr Guid IID_ICONNECTIONPOINTCONTAINER{
     0xB196B284u, 0xBAB4u, 0x101Au, {0xB6, 0x9C, 0x00, 0xAA, 0x00, 0x34, 0x1D, 0x07}};
 constexpr Guid IID_IGLOBALOPTIONS{0x0000015Bu, 0x0000u, 0x0000u, {0xC0,0x00,0x00,0x00,0x00,0x00,0x00,0x46}};
@@ -39,7 +40,7 @@ constexpr Guid IID_ISHELLLINKA{0x000214EEu, 0x0000u, 0x0000u, {0xC0,0x00,0x00,0x
 constexpr Guid IID_ISHELLLINKW{0x000214F9u, 0x0000u, 0x0000u, {0xC0,0x00,0x00,0x00,0x00,0x00,0x00,0x46}};
 constexpr Guid IID_IPERSISTFILE{0x0000010Bu, 0x0000u, 0x0000u, {0xC0,0x00,0x00,0x00,0x00,0x00,0x00,0x46}};
 
-// NLM_CONNECTIVITY — Microsoft Learn netlistmgr.h
+// NLM_CONNECTIVITY -- Microsoft Learn netlistmgr.h
 constexpr u32 NLM_CONNECTIVITY_IPV4_SUBNET = 0x10;
 constexpr u32 NLM_CONNECTIVITY_IPV4_LOCALNETWORK = 0x20;
 constexpr u32 NLM_CONNECTIVITY_IPV4_INTERNET = 0x40;
@@ -72,4 +73,4 @@ constexpr u16 VARIANT_TRUE_VALUE = 0xFFFFu;
 
 } // namespace
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

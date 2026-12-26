@@ -42,6 +42,16 @@ struct BackendRenderPassDesc {
     /// (first + index), and an index outside the view renders the first.
     std::array<unsigned, BACKEND_MAX_RENDER_TARGETS> color_depth_planes{};
     bool preserve_color_contents{false};
+    /// Attachments whose contents are undefined where this pass begins, in
+    /// every layer the pass attaches (Vulkan VK_ATTACHMENT_LOAD_OP_DONT_CARE
+    /// over the whole attachment): bit i for color attachment i, and the two
+    /// depth-stencil planes. Keeping the contents is one of the defined
+    /// outcomes, so a backend may do nothing; a tile GPU skips the load.
+    /// What the pass itself draws is kept however it is encoded, and a clear
+    /// of the same attachment wins.
+    u8 color_contents_undefined{0};
+    bool depth_contents_undefined{false};
+    bool stencil_contents_undefined{false};
 
     /// Optional depth/stencil attachment. If null, depth test/write have no
     /// effect. Can be used alongside color targets or standalone (depth-only).
@@ -86,6 +96,12 @@ public:
     [[nodiscard]] virtual bool valid() const noexcept = 0;
     [[nodiscard]] virtual bool draw(const BackendDrawCall& call) = 0;
     [[nodiscard]] virtual bool end() = 0;
+    /// After end(): takes the next draw as part of an equal pass, one that
+    /// keeps the attachments' contents, begun right here. False when this pass
+    /// cannot stand for that one (it counts occlusion, or something other than
+    /// its draws has been recorded since): the caller creates a new pass.
+    /// Nothing may be recorded between resume() and the draw.
+    [[nodiscard]] virtual bool resume() { return false; }
 };
 
 } // namespace vitreo::graphics

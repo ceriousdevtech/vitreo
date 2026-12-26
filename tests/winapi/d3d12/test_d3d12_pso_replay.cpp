@@ -24,7 +24,7 @@ using namespace pso_replay;
 class D3D12PsoReplayTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        if (!graphics::MetalDevice::instance().available()) GTEST_SKIP() << "no Metal device";
+        if (!::vitreo::graphics::MetalDevice::instance().available()) GTEST_SKIP() << "no Metal device";
         std::string error;
         replayer = std::make_unique<Replayer>(error);
         if (!d3d12_enabled()) GTEST_SKIP() << "the D3D12 gate is off";
@@ -144,7 +144,7 @@ protected:
         FrontendLock lock(frontend);
         const PipelineState* pso = frontend.find<PipelineState>(address, Kind::PipelineState);
         if (pso == nullptr) return {};
-        return pso->vs.msl + "|" + pso->ps.msl + "|" + pso->cs.msl;
+        return pso->vs.msl.str() + "|" + pso->ps.msl.str() + "|" + pso->cs.msl.str();
     }
 
     std::unique_ptr<Replayer> replayer;

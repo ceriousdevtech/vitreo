@@ -5,10 +5,10 @@
 ///
 /// What other areas consume (all keyed by the install Session):
 ///   * component action / request / installed state (INSTALLSTATE_* of Msi.h),
-///     its resolved directory, KeyPath, 64-bit flag and attributes — the
+///     its resolved directory, KeyPath, 64-bit flag and attributes -- the
 ///     files, search, registration and custom-action areas decide what to do
 ///     for a component from `ComponentInfo::action` alone;
-///   * feature installed / request / action states — publication (registration
+///   * feature installed / request / action states -- publication (registration
 ///     area), SelectionTree and AddLocal/Remove control events (ui area);
 ///   * resolved target and source directory paths (`target_path`,
 ///     `source_path`), and `set_target_path` (MsiSetTargetPath, the
@@ -53,7 +53,7 @@
 /// Preselected, TARGETDIR, ROOTDRIVE, SourceDir properties; the Msi*Feature*,
 /// Msi*Component*, Msi*Path, MsiSetInstallLevel, MsiVerifyDiskSpace,
 /// MsiEnumComponentCosts functions) and tools/oracle_probe/msi_features_*
-/// (measured on Windows 11). Contract notes: .docs/contracts/msi/features.md.
+/// (measured on Windows 11).
 
 #include <vitreo/common.hpp>
 
@@ -64,7 +64,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 class Session;
 class ActionContext;

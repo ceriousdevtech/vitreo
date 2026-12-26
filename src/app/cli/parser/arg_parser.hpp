@@ -52,6 +52,7 @@ struct ParsedArgs {
     std::optional<std::string> conpty_handles;
     std::optional<std::string> inherited_sync;   // --inherited-sync <descriptors>
     std::optional<std::string> inherited_mappings; // --inherited-mappings <descriptors>
+    std::optional<std::string> inherited_jobs;
     /// Internal UTF-16LE hexadecimal StartService argument, repeated once per
     /// argument. These become ServiceMain argv[1..], never process argv.
     std::vector<std::string> guest_service_arguments_utf16;

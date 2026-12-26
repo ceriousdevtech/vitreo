@@ -20,8 +20,8 @@
 
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/system/ntdll/ntdll.hpp"
 #include "winapi/system/ntdll/ntdll_ext.hpp"
 #include "winapi/system/ntdll/ntdll_internal.hpp"
@@ -31,7 +31,7 @@
 #include <memory>
 #include <optional>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 
 // =============================================================================
 // Ordered table parts
@@ -50,7 +50,8 @@ void append_rtl_memory_compression_exports(NtdllExtManager& mgr,
 void append_file_exports(NtdllExtManager& mgr,
                          DllExports& exports, u16& ordinal);
 void append_rtl_unwind_version_exports(NtdllExtManager& mgr,
-                                       DllExports& exports, u16& ordinal);
+                                       DllExports& exports, u16& ordinal,
+                                       bool guest_is_64bit);
 void append_native_services_exports(NtdllExtManager& mgr,
                                     DllExports& exports, u16& ordinal);
 void append_thread_control_exports(NtdllExtManager& mgr,
@@ -59,6 +60,25 @@ void append_key_object_exports(NtdllExtManager& mgr,
                                DllExports& exports, u16& ordinal);
 void append_debug_slist_thread_start_exports(NtdllExtManager& mgr,
                                              DllExports& exports, u16& ordinal);
+/// The Rtl counted-string family (rtl_strings.cpp, rtl_string_conversions.cpp),
+/// name-only (ordinal 0) entries appended at the very end of the table by
+/// append_debug_slist_thread_start_exports.
+void append_rtl_string_exports(NtdllExtManager& mgr, DllExports& exports);
+/// NtOpenProcessToken(Ex) / NtOpenThreadToken(Ex) at the running ordinal
+/// (ntdll_registration_tokens.cpp).
+void add_token_open_service(NtdllExtManager& mgr, DllExports& exports,
+                            u16& ordinal, const char* name, u16 stdcall_bytes);
+/// NtOpenDirectoryObject / NtQueryDirectoryObject / NtOpenSymbolicLinkObject /
+/// NtQuerySymbolicLinkObject at the running ordinal (nt_object_namespace.cpp).
+void add_namespace_open_service(NtdllExtManager& mgr, DllExports& exports, u16& ordinal,
+                                const char* name, u16 stdcall_bytes);
+/// NtCreateDirectoryObject(Ex) and NtCreateSymbolicLinkObject, name-only.
+void append_namespace_service_exports(NtdllExtManager& mgr, DllExports& exports);
+/// The Rtl security-descriptor / ACL / SID and address-wait routines
+/// (rtl_security.cpp), name-only.
+void append_rtl_security_exports(NtdllExtManager& mgr, DllExports& exports);
+/// The other NT token services, name-only after every ordinal.
+void append_token_service_exports(NtdllExtManager& mgr, DllExports& exports);
 
 // =============================================================================
 // Helpers shared by more than one part
@@ -78,7 +98,11 @@ inline void thread_hide_information(Marshaler& m, NtdllExtManager& mgr, bool set
     auto* handles = mgr.handle_table();
     if (handles && handle != ThreadManager::get_current_thread()) {
         const auto type = handles->get_type(handle);
-        if (type != HandleType::Invalid && type != HandleType::Thread) {
+        // The process pseudo-handle is an object of the wrong type, not a
+        // missing one (nt_debug_services_probe "setthread hide
+        // process_handle").
+        if (handle == 0xFFFFFFFFu ||
+            (type != HandleType::Invalid && type != HandleType::Thread)) {
             m.set_return(nt_status::STATUS_OBJECT_TYPE_MISMATCH);
             return;
         }
@@ -111,7 +135,7 @@ inline void thread_hide_information(Marshaler& m, NtdllExtManager& mgr, bool set
 // A Windows sandbox resolves and hot-patches this native-service
 // surface before a suspended target runs.  Publishing the real Windows
 // export names is distinct from claiming the operations work: unsupported
-// calls fail honestly with STATUS_NOT_IMPLEMENTED and clear an output
+// calls fail with STATUS_NOT_IMPLEMENTED and clear an output
 // handle where the NT contract defines one.  Their service-shaped x64 EAT
 // veneers are materialized by ModuleManager just like implemented Nt*
 // exports, which lets the broker validate and install its interceptions.
@@ -150,4 +174,4 @@ inline void add_unsupported_service(
     });
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ntdll

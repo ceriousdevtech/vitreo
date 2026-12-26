@@ -1,5 +1,5 @@
 /// @file test_enum_process_modules.cpp
-/// @brief kernel32!K32EnumProcessModules — the process-wide module list.
+/// @brief kernel32!K32EnumProcessModules -- the process-wide module list.
 ///
 /// Contract (Microsoft Learn, psapi.h / EnumProcessModules):
 ///   BOOL EnumProcessModules(HANDLE hProcess, HMODULE* lphModule, DWORD cb,
@@ -25,7 +25,7 @@
 #include "core/memory/guest_memory.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
 
@@ -140,7 +140,17 @@ TEST(EnumProcessModulesTest, ProcessWideSymbolSearchFindsKernel32Export) {
             static_cast<GuestAddr>(env.memory.read_u64(kBuffer + off).value());
         resolved = env.modules.get_proc_address(handle, "SetThreadErrorMode");
     }
-    EXPECT_EQ(resolved,
+    // As on Windows the export lies in kernel32's own image (its jump
+    // veneer), which forwards to the host implementation's thunk.
+    ASSERT_NE(resolved, 0u);
+    const auto owner = env.modules.module_for_address(resolved);
+    ASSERT_NE(owner.info, nullptr);
+    EXPECT_EQ(owner.info->base_address, ModuleManager::KERNEL32_BASE);
+    ASSERT_EQ(env.memory.read_u8(resolved).value(), 0x48u);  // jmp [rip+rel32]
+    ASSERT_EQ(env.memory.read_u8(resolved + 1).value(), 0xFFu);
+    ASSERT_EQ(env.memory.read_u8(resolved + 2).value(), 0x25u);
+    const i32 rel = static_cast<i32>(env.memory.read_u32(resolved + 3).value());
+    EXPECT_EQ(env.memory.read_u64(resolved + 7 + rel).value(),
               env.registry.get_thunk_address("kernel32.dll",
                                              "SetThreadErrorMode").value());
 }

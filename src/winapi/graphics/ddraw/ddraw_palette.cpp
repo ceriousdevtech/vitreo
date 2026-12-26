@@ -13,7 +13,7 @@
 #include <memory>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ddraw {
 
 using namespace ddraw_internal;
 
@@ -30,13 +30,13 @@ u32 DirectDrawManager::create_palette(GuestAddr object, u32 flags,
     }
     if (!ensure_storage()) return 0x8007000Eu;
 
-    std::array<graphics::PaletteEntry, graphics::IndexedColorTable::ENTRY_COUNT> colors{};
+    std::array<::vitreo::graphics::PaletteEntry, ::vitreo::graphics::IndexedColorTable::ENTRY_COUNT> colors{};
     if (m_memory->read_bytes(entries, reinterpret_cast<Byte*>(colors.data()),
                              sizeof(colors)).is_err()) {
         return ddraw::E_INVALIDARG;
     }
-    auto table = std::make_shared<graphics::IndexedColorTable>();
-    if (!table->set_entries(0, graphics::IndexedColorTable::ENTRY_COUNT,
+    auto table = std::make_shared<::vitreo::graphics::IndexedColorTable>();
+    if (!table->set_entries(0, ::vitreo::graphics::IndexedColorTable::ENTRY_COUNT,
                             colors.data())) {
         return ddraw::E_INVALIDARG;
     }
@@ -66,7 +66,7 @@ u32 DirectDrawManager::palette_query_interface(GuestAddr palette, GuestAddr iid,
     }
     constexpr Guid iid_palette{
         0x6C14DB84u, 0xA733, 0x11CE, {0xA5, 0x21, 0, 0x20, 0xAF, 0x0B, 0xE5, 0x60}};
-    if (!guid_equal(requested, IID_IUNKNOWN) && !guid_equal(requested, iid_palette)) {
+    if (!guid_equal(requested, kIID_IUnknown) && !guid_equal(requested, iid_palette)) {
         return ddraw::E_NOINTERFACE;
     }
     (void)m_memory->write_u32(output, static_cast<u32>(palette));
@@ -101,7 +101,7 @@ u32 DirectDrawManager::palette_get_entries(GuestAddr palette, u32 flags,
                                             GuestAddr entries) {
     PaletteObject* state = find_palette(palette);
     if (!state) return ddraw::DDERR_INVALIDOBJECT;
-    const graphics::PaletteEntry* colors = state->colors->entries(start, count);
+    const ::vitreo::graphics::PaletteEntry* colors = state->colors->entries(start, count);
     if (flags != 0 || entries == 0 || !colors ||
         m_memory->write_bytes(entries, reinterpret_cast<const Byte*>(colors),
                               count * sizeof(*colors)).is_err()) {
@@ -115,17 +115,17 @@ u32 DirectDrawManager::palette_set_entries(GuestAddr palette, u32 flags,
                                             GuestAddr entries) {
     PaletteObject* state = find_palette(palette);
     if (!state) return ddraw::DDERR_INVALIDOBJECT;
-    if (flags != 0 || entries == 0 || count > graphics::IndexedColorTable::ENTRY_COUNT) {
+    if (flags != 0 || entries == 0 || count > ::vitreo::graphics::IndexedColorTable::ENTRY_COUNT) {
         return ddraw::E_INVALIDARG;
     }
-    std::array<graphics::PaletteEntry, graphics::IndexedColorTable::ENTRY_COUNT> colors{};
+    std::array<::vitreo::graphics::PaletteEntry, ::vitreo::graphics::IndexedColorTable::ENTRY_COUNT> colors{};
     if (m_memory->read_bytes(entries, reinterpret_cast<Byte*>(colors.data()),
                              count * sizeof(colors[0])).is_err() ||
         !state->colors->set_entries(start, count, colors.data())) {
         return ddraw::E_INVALIDARG;
     }
     u32 dd_nonblack = 0;
-    for (u32 i = 0; i < count && i < graphics::IndexedColorTable::ENTRY_COUNT; ++i)
+    for (u32 i = 0; i < count && i < ::vitreo::graphics::IndexedColorTable::ENTRY_COUNT; ++i)
         dd_nonblack += (colors[i].red || colors[i].green || colors[i].blue) ? 1 : 0;
     VITREO_TRACE("[ddraw] Palette::SetEntries palette=0x%llx start=%u count=%u nonblack=%u\n",
                  static_cast<unsigned long long>(palette), start, count, dd_nonblack);
@@ -137,4 +137,4 @@ u32 DirectDrawManager::palette_set_entries(GuestAddr palette, u32 flags,
     return ddraw::DD_OK;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ddraw

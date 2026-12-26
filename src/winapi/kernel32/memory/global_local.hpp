@@ -8,14 +8,13 @@
 
 #include <vitreo/common.hpp>
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/memory/heap.hpp"
+#include "winapi/system/ntdll/heap/heap.hpp"
 
 #include <mutex>
 #include <unordered_map>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // Memory Flags (winbase.h / minwinbase.h, SDK 10.0.26100.0)
@@ -52,6 +51,8 @@ class GlobalLocalManager {
 public:
     /// @param heap_mgr  HeapManager that owns the process heap.
     explicit GlobalLocalManager(HeapManager& heap_mgr);
+    /// The heaps' owner (Toolhelp's heap list reads it).
+    [[nodiscard]] HeapManager& heap_manager() noexcept { return m_heap; }
     ~GlobalLocalManager();
 
     /// Pointer size of the guest (moveable slot layout). Thunks set it from
@@ -61,14 +62,14 @@ public:
     // GlobalAlloc / LocalAlloc (@p local selects the Local flag vocabulary)
     [[nodiscard]] u64 global_alloc(u32 flags, u64 size, bool local = false);
 
-    // GlobalFree / LocalFree — returns 0 on success, handle on failure
+    // GlobalFree / LocalFree -- returns 0 on success, handle on failure
     u64 global_free(u64 handle);
 
     // GlobalReAlloc / LocalReAlloc
     [[nodiscard]] u64 global_realloc(u64 handle, u64 new_size, u32 flags,
                                      bool local = false);
 
-    // GlobalLock — returns pointer
+    // GlobalLock -- returns pointer
     [[nodiscard]] u64 global_lock(u64 handle);
 
     // GlobalUnlock (last error follows the measured Windows rules)
@@ -109,4 +110,4 @@ private:
 
 DllExports create_global_local_thunks(GlobalLocalManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

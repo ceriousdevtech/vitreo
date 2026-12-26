@@ -103,7 +103,7 @@ bool range_already_claimed(mach_vm_address_t lo, mach_vm_address_t hi) {
             mach_task_self(), &addr, &sz, &depth,
             reinterpret_cast<vm_region_recurse_info_t>(&info), &count);
         if (kr != KERN_SUCCESS || sz == 0) return false;
-        if (addr > cursor) return false;   // gap — not ours
+        if (addr > cursor) return false;   // gap -- not ours
         if (info.protection != VM_PROT_NONE) return false;
         // PROT_NONE is not enough: malloc zones plant guard pages that look
         // identical until you check the tag. Only our own tag is a claim.

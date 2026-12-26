@@ -375,37 +375,13 @@ ResourceEntry find_first_resource(
     };
 }
 
-std::vector<ResourceNameId> enumerate_resource_names(
-    const GuestMemory& memory,
-    GuestAddr image_base,
-    u32 rsrc_rva,
-    u32 rsrc_size,
-    u16 type_id,
-    bool type_is_string,
-    const char16_t* type_name,
-    u16 type_name_len
-) {
-    (void)rsrc_size;
+namespace {
+
+/// The entries of the resource directory at @p name_dir_offset, in order.
+std::vector<ResourceNameId> directory_entries(const GuestMemory& memory,
+                                              GuestAddr rsrc_base,
+                                              u32 name_dir_offset) {
     std::vector<ResourceNameId> names;
-    if (rsrc_rva == 0) {
-        return names;
-    }
-
-    GuestAddr rsrc_base = image_base + rsrc_rva;
-    u32 type_offset = 0;
-    if (type_is_string) {
-        if (type_name == nullptr || type_name_len == 0) {
-            return names;
-        }
-        type_offset = find_entry_by_name(memory, rsrc_base, 0, type_name, type_name_len);
-    } else {
-        type_offset = find_entry_by_id(memory, rsrc_base, 0, type_id);
-    }
-    if (type_offset == 0 || !(type_offset & 0x80000000)) {
-        return names;
-    }
-
-    const u32 name_dir_offset = type_offset & 0x7FFFFFFF;
     ResDir dir;
     if (!read_at(memory, rsrc_base, name_dir_offset, dir)) {
         return names;
@@ -456,6 +432,47 @@ std::vector<ResourceNameId> enumerate_resource_names(
         names.push_back(std::move(item));
     }
     return names;
+}
+
+}  // namespace
+
+std::vector<ResourceNameId> enumerate_resource_types(
+    const GuestMemory& memory, GuestAddr image_base, u32 rsrc_rva) {
+    if (rsrc_rva == 0) return {};
+    return directory_entries(memory, image_base + rsrc_rva, 0);
+}
+
+std::vector<ResourceNameId> enumerate_resource_names(
+    const GuestMemory& memory,
+    GuestAddr image_base,
+    u32 rsrc_rva,
+    u32 rsrc_size,
+    u16 type_id,
+    bool type_is_string,
+    const char16_t* type_name,
+    u16 type_name_len
+) {
+    (void)rsrc_size;
+    std::vector<ResourceNameId> names;
+    if (rsrc_rva == 0) {
+        return names;
+    }
+
+    GuestAddr rsrc_base = image_base + rsrc_rva;
+    u32 type_offset = 0;
+    if (type_is_string) {
+        if (type_name == nullptr || type_name_len == 0) {
+            return names;
+        }
+        type_offset = find_entry_by_name(memory, rsrc_base, 0, type_name, type_name_len);
+    } else {
+        type_offset = find_entry_by_id(memory, rsrc_base, 0, type_id);
+    }
+    if (type_offset == 0 || !(type_offset & 0x80000000)) {
+        return names;
+    }
+
+    return directory_entries(memory, rsrc_base, type_offset & 0x7FFFFFFF);
 }
 
 ResourceLanguageEnum enumerate_resource_languages(
@@ -579,7 +596,7 @@ ResourceEntry find_resource_by_string_name(
 }
 
 // =============================================================================
-// Icon extraction — assemble a .ICO file from RT_GROUP_ICON + RT_ICON
+// Icon extraction -- assemble a .ICO file from RT_GROUP_ICON + RT_ICON
 // =============================================================================
 
 #pragma pack(push, 1)
@@ -603,7 +620,7 @@ struct GrpIconDirEntry {
     u16 id;           // ordinal of the RT_ICON resource
 };
 
-/// ICO file directory entry (16 bytes — same as GrpIconDirEntry but with
+/// ICO file directory entry (16 bytes -- same as GrpIconDirEntry but with
 /// a 4-byte file offset instead of a 2-byte resource ID)
 struct IcoDirEntry {
     u8  width;
@@ -775,7 +792,7 @@ std::vector<u8> extract_icon_by_group_id(
 }
 
 // =============================================================================
-// Cursor decode — RT_CURSOR DIB and CreateCursor AND/XOR masks
+// Cursor decode -- RT_CURSOR DIB and CreateCursor AND/XOR masks
 // =============================================================================
 
 namespace {

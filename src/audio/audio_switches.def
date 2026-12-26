@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/audio (CoreAudio renderer and capture, ffmpeg player).
+// No include guard: this file is included several times with different VITREO_SWITCH
+// definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+VITREO_SWITCH(coreaudio_dump, "VITREO_COREAUDIO_DUMP", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Append every buffer the CoreAudio renderer enqueues to this file")

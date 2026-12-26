@@ -1,0 +1,1171 @@
+== Environment
+probe: mf_m4_dxgi_probe
+bits: 64
+os: 10.0.26200
+session: ssh
+com: MTA
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+== D3D11 device
+D3D11CreateDevice(HARDWARE, VIDEO_SUPPORT|BGRA_SUPPORT) -> 00000000
+driver: hardware+video
+feature level: D3D_FEATURE_LEVEL_11_0
+== Manager refs
+fresh device refcount -> 00000000 1
+ResetDevice(d1) -> 00000000
+d1 refcount after ResetDevice -> 00000000 2
+ResetDevice(d1) again -> 00000000
+d1 refcount after second ResetDevice -> 00000000 2
+d1 refcount through ID3D10Multithread -> 00000000 3
+d1 refcount with an open handle -> 00000000 2
+d1 refcount while locked (one out ref) -> 00000000 3
+ResetDevice(d2) -> 00000000
+d1 refcount after ResetDevice(d2) -> 00000000 1
+d2 refcount after ResetDevice(d2) -> 00000000 2
+manager final Release -> 00000000 0
+d2 refcount after manager release -> 00000000 1
+token across 3 managers -> 00000000 same
+token after all managers released -> 00000000 same
+== Manager lock and device lock
+LockDevice(a) main thread -> 00000000
+other thread ID3D10Multithread Enter while LockDevice held -> 00000000 returns
+UnlockDevice(a) -> 00000000
+LockDevice(a, IMFAttributes) -> 80004002
+other thread LockDevice(b, FALSE) after failed lock -> 00000000
+UnlockDevice(a) after failed lock -> 80070057
+LockDevice(a, NULL out) -> 80004003
+other thread LockDevice(b) after NULL-out lock -> 00000000
+UnlockDevice(a) after NULL-out lock -> 80070057
+LockDevice(a) before close -> 00000000
+CloseDeviceHandle(a) while locked -> 00000000
+LockDevice(a) after close -> 80070006
+other thread LockDevice(b) after locked handle closed -> 00000000
+LockDevice(a2) main thread -> 00000000
+other thread UnlockDevice(a2) -> 00000000
+other thread LockDevice(b) after foreign unlock -> 00000000
+UnlockDevice(a2) main thread -> 80070057
+== Manager mode
+mode of a manager without a device -> 80041000 unchanged
+mode of a non-manager IUnknown -> 80004002 unchanged
+mode with NULL mode -> 80041000
+mode of NULL manager -> 80070057
+== DXGI buffer more
+MFCreateDXGISurfaceBuffer(riid=IID_ID3D11Texture2D) -> 00000000
+MFCreateDXGISurfaceBuffer(riid=IID_ID3D11Resource) -> 80070057
+MFCreateDXGISurfaceBuffer(riid=IID_IUnknown) -> 80070057
+MFCreateDXGISurfaceBuffer(riid={cafcb56c-6ac3-4889-bf47-9e23bbd260ec}) -> 80070057
+MFCreateDXGISurfaceBuffer(riid=IID_IMFAttributes) -> 80070057
+bgra array 4 MFCreateDXGISurfaceBuffer(sub=100) -> 00000000
+bgra array 4 sub=100 Lock2D -> 00000000
+CreateTexture2D NV12 200x144 -> 00000000
+nv12 200x144 GetMaxLength=43200 contig=43200 Lock2D -> 00000000 pitch=256
+CreateTexture2D NV12 176x146 -> 00000000
+nv12 176x146 GetMaxLength=38544 contig=38544 Lock2D -> 00000000 pitch=256
+GetScanline0AndPitch unlocked -> 800702cb
+GetScanline0AndPitch while Lock2D held -> 00000000 same_scan0=1 pitch=256
+IsContiguousFormat -> 00000000 0
+GetContiguousLength -> 00000000 38016
+ContiguousCopyTo(short buffer 38015) -> 80070057
+ContiguousCopyTo(exact 38016) barcode -> 00000000 77
+ContiguousCopyFrom(short 38015) -> 80070057
+ContiguousCopyFrom(38016) then texture barcode -> 00000000 88
+Copy2DTo(MFCreate2DMediaBuffer NV12) barcode -> 00000000 88
+Lock2D for Lock interplay -> 00000000
+Lock while Lock2D held -> c00d36b2 same_pointer=0
+Unlock2D after interplay -> 00000000
+Lock for Lock2D interplay -> 00000000
+Lock2D while Lock held -> c00d36bb same_pointer=0
+Unlock after interplay -> 00000000
+nested Lock2D 1 -> 00000000
+nested Lock2D 2 -> 00000000
+nested Lock2D same scan0: 1
+nested Unlock2D 1 -> 00000000
+nested Unlock2D 2 -> 00000000
+nested Unlock2D 3 unbalanced -> 800702cb
+Unlock unbalanced -> 800702cb
+Lock2DSize(ReadWrite) sees 66, write 44 then texture barcode -> 00000000 44
+Lock2DSize(Write) sees before writing -> 00000000 other
+SetCurrentLength(38017) above max -> 00000000
+SetCurrentLength(100) below max -> 00000000
+GetCurrentLength after SetCurrentLength(100) -> 00000000 100
+Lock after SetCurrentLength(100) -> 00000000 max=38016 cur=38016
+texture refcount without buffer=2 with buffer=2
+texture refcount after buffer release=1
+bgra bottom-up Lock row 0 lands in texture row: last
+bgra bottom-up Lock2D -> 00000000 pitch=256
+== DXGI buffer P010
+CreateTexture2D P010 176x144 SHADER_RESOURCE -> 00000000
+p010 MFCreateDXGISurfaceBuffer -> 00000000
+p010 GetMaxLength -> 00000000 76032
+p010 GetCurrentLength -> 00000000 0
+p010 Lock2D -> 00000000 pitch=384 contig=76032 iscontig=0
+p010 Lock2D write barcode 201 then texture barcode -> 00000000 201
+p010 Lock2DSize(Read) write 33 then texture barcode -> 00000000 201 len=82944
+p010 Lock2DSize(Write) write 34 then texture barcode -> 00000000 34
+p010 Lock (1D) max=76032 cur=76032 write 55 at pitch 352 then texture barcode -> 00000000 55
+p010 bottom-up MFCreateDXGISurfaceBuffer -> c00d36b4
+== DXGI buffer storage
+buffer 1 SetUnknown(key) -> 00000000
+buffer 2 GetUnknown(key) -> c00d36d5 absent
+buffer 2 SetUnknown(key) -> 00000000
+texture GetPrivateData(key) size -> 887a0002 0
+attributes refcount held -> 00000000 3
+attributes refcount after buffer 1 release -> 00000000 2
+attributes refcount after buffer 2 release -> 00000000 1
+== Allocator more
+[NV12 1920x1080] InitializeSampleAllocatorEx -> 00000000
+[NV12 1920x1080] sample: buffers=1 max=3110400 2d=1 dxgi=1 sub=0 tracked=1
+[NV12 1920x1080] texture: 1920x1080 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=0 misc=0 cpu=0
+[P010 176x144] InitializeSampleAllocatorEx -> 00000000
+[P010 176x144] sample: buffers=1 max=76032 2d=1 dxgi=1 sub=0 tracked=1
+[P010 176x144] texture: 176x144 fmt=DXGI_FORMAT_P010 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=0 misc=0 cpu=0
+[RGB32 64x64] InitializeSampleAllocatorEx -> 00000000
+[RGB32 64x64] sample: buffers=1 max=16384 2d=1 dxgi=1 sub=0 tracked=1
+[RGB32 64x64] texture: 64x64 fmt=DXGI_FORMAT_B8G8R8X8_UNORM array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_RENDER_TARGET misc=0 cpu=0
+[YV12 176x144] InitializeSampleAllocatorEx -> 80070057
+[ALLOW_DYNAMIC_YUV_TEXTURE=1] InitializeSampleAllocatorEx -> 00000000
+[ALLOW_DYNAMIC_YUV_TEXTURE=1] sample: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[ALLOW_DYNAMIC_YUV_TEXTURE=1] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=0 misc=0 cpu=0
+[HW_PROTECTED=1] InitializeSampleAllocatorEx -> 00000000
+[HW_PROTECTED=1] sample: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[HW_PROTECTED=1] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=0 misc=D3D11_RESOURCE_MISC_HW_PROTECTED cpu=0
+[ALLOCATE_DISPLAYABLE_RESOURCES=1] InitializeSampleAllocatorEx -> 00000000
+[ALLOCATE_DISPLAYABLE_RESOURCES=1] sample: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[ALLOCATE_DISPLAYABLE_RESOURCES=1] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=0 misc=D3D11_RESOURCE_MISC_SHARED|D3D11_RESOURCE_MISC_SHARED_NTHANDLE|0x300000 cpu=0
+[BINDFLAGS=SHADER_RESOURCE] InitializeSampleAllocatorEx -> 00000000
+[BINDFLAGS=SHADER_RESOURCE] sample: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[BINDFLAGS=SHADER_RESOURCE] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_SHADER_RESOURCE misc=0 cpu=0
+[BINDFLAGS=DECODER|SHADER_RESOURCE] InitializeSampleAllocatorEx -> 00000000
+[BINDFLAGS=DECODER|SHADER_RESOURCE] sample: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[BINDFLAGS=DECODER|SHADER_RESOURCE] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_DECODER misc=0 cpu=0
+[USAGE=DYNAMIC] InitializeSampleAllocatorEx -> 00000000
+[USAGE=DYNAMIC] sample: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[USAGE=DYNAMIC] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=0 misc=0 cpu=0
+[USAGE=IMMUTABLE] InitializeSampleAllocatorEx -> 80070057
+[SHARED=0] InitializeSampleAllocatorEx -> 00000000
+[SHARED=0] sample: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[SHARED=0] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=0 misc=0 cpu=0
+[AWARE=1] InitializeSampleAllocatorEx -> 00000000
+[AWARE=1] sample: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[AWARE=1] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=0 misc=0 cpu=0
+[BINDFLAGS as string] InitializeSampleAllocatorEx -> 00000000
+[BINDFLAGS as string] sample: buffers=1 max=38016 2d=1 dxgi=1 sub=0 tracked=1
+[BINDFLAGS as string] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=0 misc=0 cpu=0
+[SHARED and SHARED_WITHOUT_MUTEX] InitializeSampleAllocatorEx -> 80070057
+[bps2] AllocateSample -> 00000000
+[bps2] buffer textures: distinct
+[bps2] AllocateSample while the only sample is still referenced -> c00d4a3e
+[bps2] AllocateSample after release -> 00000000
+[bps2] recycled sample identity -> 00000000 same
+[bps2] recycled texture identity -> 00000000 same
+manager refcount before=1 after SetDirectXManager=2
+manager refcount after init=2
+SetDirectXManager(NULL) with an outstanding sample -> 00000000
+manager refcount after SetDirectXManager(NULL)=1
+AllocateSample after SetDirectXManager(NULL) -> c00d36b6
+InitializeSampleAllocatorEx(0, 0) after SetDirectXManager(NULL) -> 00000000
+d3d InitializeSampleAllocatorEx(0, 0) -> 00000000
+d3d AllocateSample after (0, 0) -> 00000000
+d3d InitializeSampleAllocatorEx(1, 1, NULL type) -> 80004003
+AllocateSample(NULL) -> 80004003
+manager refcount before allocator release=2
+manager refcount after allocator release=1
+== Allocator notify ex
+InitializeSampleAllocatorEx(1, 3) -> 00000000
+SetCallback(notify ex) -> 00000000
+after 3 allocations (initial 1): free=0
+after release 1: free=1 notify_release=1 prune=0 thread=different
+after release 2: free=2 notify_release=2 prune=0
+UninitializeSampleAllocator with 1 outstanding -> 00000000
+after uninit: notify_release=2 prune=0
+GetFreeSampleCount after uninit -> 00000000 0
+after last release: notify_release=2 prune=0
+re-init InitializeSampleAllocatorEx(1, 2) -> 00000000
+after re-init release: notify_release=3 prune=0
+notify refcount held -> 00000000 2
+allocator final Release -> 00000000 0
+notify refcount after allocator release -> 00000000 1
+== Format maps
+MFMapDX9FormatToDXGIFormat(21): 87
+MFMapDX9FormatToDXGIFormat(22): 88
+MFMapDX9FormatToDXGIFormat(32): 28
+MFMapDX9FormatToDXGIFormat(33): 0
+MFMapDX9FormatToDXGIFormat(31): 24
+MFMapDX9FormatToDXGIFormat(35): 0
+MFMapDX9FormatToDXGIFormat(113): 10
+MFMapDX9FormatToDXGIFormat(116): 2
+MFMapDX9FormatToDXGIFormat(23): 0
+MFMapDX9FormatToDXGIFormat(25): 0
+MFMapDX9FormatToDXGIFormat(28): 65
+MFMapDX9FormatToDXGIFormat(41): 113
+MFMapDX9FormatToDXGIFormat(50): 61
+MFMapDX9FormatToDXGIFormat(NV12): 103
+MFMapDX9FormatToDXGIFormat(YUY2): 107
+MFMapDX9FormatToDXGIFormat(UYVY): 0
+MFMapDX9FormatToDXGIFormat(AYUV): 100
+MFMapDX9FormatToDXGIFormat(I420): 0
+MFMapDX9FormatToDXGIFormat(YV12): 0
+MFMapDX9FormatToDXGIFormat(NV11): 110
+MFMapDX9FormatToDXGIFormat(P010): 104
+MFMapDX9FormatToDXGIFormat(P016): 105
+MFMapDX9FormatToDXGIFormat(P210): 0
+MFMapDX9FormatToDXGIFormat(P216): 0
+MFMapDX9FormatToDXGIFormat(Y210): 108
+MFMapDX9FormatToDXGIFormat(Y216): 109
+MFMapDX9FormatToDXGIFormat(Y410): 101
+MFMapDX9FormatToDXGIFormat(Y416): 102
+MFMapDX9FormatToDXGIFormat(AI44): 111
+MFMapDX9FormatToDXGIFormat(IA44): 112
+MFMapDX9FormatToDXGIFormat(420O): 106
+MFMapDX9FormatToDXGIFormat(ABCD): 0
+MFMapDX9FormatToDXGIFormat(0): 0
+MFMapDX9FormatToDXGIFormat(4294967295): 0
+MFMapDX9FormatToDXGIFormat sweep(21): 87
+MFMapDX9FormatToDXGIFormat sweep(22): 88
+MFMapDX9FormatToDXGIFormat sweep(28): 65
+MFMapDX9FormatToDXGIFormat sweep(31): 24
+MFMapDX9FormatToDXGIFormat sweep(32): 28
+MFMapDX9FormatToDXGIFormat sweep(34): 35
+MFMapDX9FormatToDXGIFormat sweep(36): 11
+MFMapDX9FormatToDXGIFormat sweep(40): 114
+MFMapDX9FormatToDXGIFormat sweep(41): 113
+MFMapDX9FormatToDXGIFormat sweep(50): 61
+MFMapDX9FormatToDXGIFormat sweep(60): 51
+MFMapDX9FormatToDXGIFormat sweep(63): 31
+MFMapDX9FormatToDXGIFormat sweep(64): 37
+MFMapDX9FormatToDXGIFormat sweep(70): 55
+MFMapDX9FormatToDXGIFormat sweep(75): 45
+MFMapDX9FormatToDXGIFormat sweep(80): 56
+MFMapDX9FormatToDXGIFormat sweep(81): 56
+MFMapDX9FormatToDXGIFormat sweep(82): 40
+MFMapDX9FormatToDXGIFormat sweep(102): 42
+MFMapDX9FormatToDXGIFormat sweep(110): 13
+MFMapDX9FormatToDXGIFormat sweep(111): 54
+MFMapDX9FormatToDXGIFormat sweep(112): 34
+MFMapDX9FormatToDXGIFormat sweep(113): 10
+MFMapDX9FormatToDXGIFormat sweep(114): 41
+MFMapDX9FormatToDXGIFormat sweep(115): 16
+MFMapDX9FormatToDXGIFormat sweep(116): 2
+MFMapDX9FormatToDXGIFormat(DXT1): 71
+MFMapDX9FormatToDXGIFormat(DXT2): 74
+MFMapDX9FormatToDXGIFormat(DXT3): 0
+MFMapDX9FormatToDXGIFormat(DXT4): 77
+MFMapDX9FormatToDXGIFormat(DXT5): 0
+MFMapDX9FormatToDXGIFormat(ATI1): 0
+MFMapDX9FormatToDXGIFormat(ATI2): 0
+MFMapDX9FormatToDXGIFormat(BC4U): 0
+MFMapDX9FormatToDXGIFormat(BC5U): 0
+MFMapDX9FormatToDXGIFormat(MET1): 0
+MFMapDX9FormatToDXGIFormat(YVYU): 0
+MFMapDX9FormatToDXGIFormat(IYUV): 0
+MFMapDX9FormatToDXGIFormat(YUV2): 0
+MFMapDX9FormatToDXGIFormat(IMC1): 0
+MFMapDX9FormatToDXGIFormat(Y41P): 0
+MFMapDX9FormatToDXGIFormat(v210): 0
+MFMapDX9FormatToDXGIFormat(v410): 0
+MFMapDX9FormatToDXGIFormat(RGBG): 0
+MFMapDX9FormatToDXGIFormat(GRGB): 0
+MFMapDX9FormatToDXGIFormat(NV21): 0
+MFMapDXGIFormatToDX9Format(2): 116
+MFMapDXGIFormatToDX9Format(10): 113
+MFMapDXGIFormatToDX9Format(11): 36
+MFMapDXGIFormatToDX9Format(13): 110
+MFMapDXGIFormatToDX9Format(16): 115
+MFMapDXGIFormatToDX9Format(24): 31
+MFMapDXGIFormatToDX9Format(28): 32
+MFMapDXGIFormatToDX9Format(29): 21
+MFMapDXGIFormatToDX9Format(31): 63
+MFMapDXGIFormatToDX9Format(34): 112
+MFMapDXGIFormatToDX9Format(35): 34
+MFMapDXGIFormatToDX9Format(37): 64
+MFMapDXGIFormatToDX9Format(40): 82
+MFMapDXGIFormatToDX9Format(41): 114
+MFMapDXGIFormatToDX9Format(42): 102
+MFMapDXGIFormatToDX9Format(45): 75
+MFMapDXGIFormatToDX9Format(51): 60
+MFMapDXGIFormatToDX9Format(54): 111
+MFMapDXGIFormatToDX9Format(55): 70
+MFMapDXGIFormatToDX9Format(56): 81
+MFMapDXGIFormatToDX9Format(61): 50
+MFMapDXGIFormatToDX9Format(65): 28
+MFMapDXGIFormatToDX9Format(71): DXT1
+MFMapDXGIFormatToDX9Format(72): DXT1
+MFMapDXGIFormatToDX9Format(74): DXT2
+MFMapDXGIFormatToDX9Format(75): DXT2
+MFMapDXGIFormatToDX9Format(77): DXT4
+MFMapDXGIFormatToDX9Format(78): DXT4
+MFMapDXGIFormatToDX9Format(87): 21
+MFMapDXGIFormatToDX9Format(88): 22
+MFMapDXGIFormatToDX9Format(91): 21
+MFMapDXGIFormatToDX9Format(93): 22
+MFMapDXGIFormatToDX9Format(100): AYUV
+MFMapDXGIFormatToDX9Format(101): Y410
+MFMapDXGIFormatToDX9Format(102): Y416
+MFMapDXGIFormatToDX9Format(103): NV12
+MFMapDXGIFormatToDX9Format(104): P010
+MFMapDXGIFormatToDX9Format(105): P016
+MFMapDXGIFormatToDX9Format(106): 420O
+MFMapDXGIFormatToDX9Format(107): YUY2
+MFMapDXGIFormatToDX9Format(108): Y210
+MFMapDXGIFormatToDX9Format(109): Y216
+MFMapDXGIFormatToDX9Format(110): NV11
+MFMapDXGIFormatToDX9Format(111): AI44
+MFMapDXGIFormatToDX9Format(112): IA44
+MFMapDXGIFormatToDX9Format(113): 41
+MFMapDXGIFormatToDX9Format(114): 40
+MFMapDXGIFormatToDX9Format(0xFFFFFFFF): 0
+MFMapDXGIFormatToDX9Format nonzero count 0..132 printed above
+== D3D video
+video device: present
+decoder profile count -> 00000000 27
+H264 h264_a SET_D3D_MANAGER(dxgi manager) -> 00000000
+H264 h264_a manager refcount before=1 after=2
+H264 h264_a configure -> 00000000
+H264 h264_a output types -> c00d36b9 count=5 [NV12,YV12,IYUV,I420,YUY2]
+H264 h264_a GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_a GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=50688 align=0
+H264 h264_a with MFVideoFormat_NV12 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_a with MFVideoFormat_NV12 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=50688 align=0
+H264 h264_a with MFVideoFormat_YV12 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_a with MFVideoFormat_YV12 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=50688 align=0
+H264 h264_a with MFVideoFormat_IYUV GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_a with MFVideoFormat_IYUV GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=50688 align=0
+H264 h264_a with MFVideoFormat_I420 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_a with MFVideoFormat_I420 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=50688 align=0
+H264 h264_a with MFVideoFormat_YUY2 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_a with MFVideoFormat_YUY2 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=50688 align=0
+H264 h264_a stream change after 0 outputs; SetOutputType -> 00000000
+H264 h264_a drain texture: 192x144 fmt=DXGI_FORMAT_NV12 array=23 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_a drain output 0: buffers=1 dxgi=1 sub=0 barcode=0
+H264 h264_a drain output 1: buffers=1 dxgi=1 sub=3 barcode=1
+H264 h264_a drain output 2: buffers=1 dxgi=1 sub=2 barcode=2
+H264 h264_a drain output 3: buffers=1 dxgi=1 sub=4 barcode=3
+H264 h264_a drain output 4: buffers=1 dxgi=1 sub=1 barcode=4
+H264 h264_a drain output 5: buffers=1 dxgi=1 sub=7 barcode=5
+H264 h264_a drain output 6: buffers=1 dxgi=1 sub=6 barcode=6
+H264 h264_a drain output 7: buffers=1 dxgi=1 sub=8 barcode=7
+H264 h264_a drain output 8: buffers=1 dxgi=1 sub=5 barcode=8
+H264 h264_a drain output 9: buffers=1 dxgi=1 sub=10 barcode=9
+H264 h264_a drain output 10: buffers=1 dxgi=1 sub=9 barcode=10
+H264 h264_a drain output 11: buffers=1 dxgi=1 sub=11 barcode=11
+H264 h264_a drain output 12: buffers=1 dxgi=1 sub=12 barcode=12
+H264 h264_a drain output 13: buffers=1 dxgi=1 sub=14 barcode=13
+H264 h264_a drain output 14: buffers=1 dxgi=1 sub=13 barcode=14
+H264 h264_a drain output 15: buffers=1 dxgi=1 sub=16 barcode=15
+H264 h264_a drain output 16: buffers=1 dxgi=1 sub=15 barcode=16
+H264 h264_a drain output 17: buffers=1 dxgi=1 sub=18 barcode=17
+H264 h264_a drain output 18: buffers=1 dxgi=1 sub=17 barcode=18
+H264 h264_a drain output 19: buffers=1 dxgi=1 sub=20 barcode=19
+H264 h264_a drain output 20: buffers=1 dxgi=1 sub=19 barcode=20
+H264 h264_a drain output 21: buffers=1 dxgi=1 sub=22 barcode=21
+H264 h264_a drain output 22: buffers=1 dxgi=1 sub=21 barcode=22
+H264 h264_a drain output 23: buffers=1 dxgi=1 sub=0 barcode=23
+H264 h264_a outputs=24 distinct_textures=1 subs=[0,3,2,4,1,7,6,8,5,10,9,11,12,14,13,16,15,18,17,20,19,22,21,0]
+H264 h264_a ProcessOutput with a client sample -> c00d6d72 sample=client
+H264 h264_a NOTIFY_START_OF_STREAM after flush -> 00000000
+H264 h264_a hold drain texture: 192x144 fmt=DXGI_FORMAT_NV12 array=23 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_a hold drain output 0: buffers=1 dxgi=1 sub=3 barcode=0
+H264 h264_a hold drain output 1: buffers=1 dxgi=1 sub=1 barcode=1
+H264 h264_a hold drain output 2: buffers=1 dxgi=1 sub=4 barcode=2
+H264 h264_a hold drain output 3: buffers=1 dxgi=1 sub=7 barcode=3
+H264 h264_a hold drain output 4: buffers=1 dxgi=1 sub=2 barcode=4
+H264 h264_a hold drain output 5: buffers=1 dxgi=1 sub=5 barcode=5
+H264 h264_a hold drain output 6: buffers=1 dxgi=1 sub=8 barcode=6
+H264 h264_a hold drain output 7: buffers=1 dxgi=1 sub=10 barcode=7
+H264 h264_a hold drain output 8: buffers=1 dxgi=1 sub=6 barcode=8
+H264 h264_a hold drain output 9: buffers=1 dxgi=1 sub=11 barcode=9
+H264 h264_a hold drain output 10: buffers=1 dxgi=1 sub=9 barcode=10
+H264 h264_a hold drain output 11: buffers=1 dxgi=1 sub=12 barcode=11
+H264 h264_a hold drain ProcessOutput after 12 outputs: blocks
+H264 h264_a hold drain after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_a hold drain output 12: buffers=1 dxgi=1 sub=14 barcode=12
+H264 h264_a hold drain output 13: buffers=1 dxgi=1 sub=16 barcode=13
+H264 h264_a hold drain output 14: buffers=1 dxgi=1 sub=13 barcode=14
+H264 h264_a hold drain output 15: buffers=1 dxgi=1 sub=18 barcode=15
+H264 h264_a hold drain output 16: buffers=1 dxgi=1 sub=15 barcode=16
+H264 h264_a hold drain output 17: buffers=1 dxgi=1 sub=20 barcode=17
+H264 h264_a hold drain output 18: buffers=1 dxgi=1 sub=17 barcode=18
+H264 h264_a hold drain output 19: buffers=1 dxgi=1 sub=22 barcode=19
+H264 h264_a hold drain output 20: buffers=1 dxgi=1 sub=19 barcode=20
+H264 h264_a hold drain output 21: buffers=1 dxgi=1 sub=0 barcode=21
+H264 h264_a hold drain output 22: buffers=1 dxgi=1 sub=21 barcode=22
+H264 h264_a hold drain output 23: buffers=1 dxgi=1 sub=3 barcode=23
+H264 h264_a hold outputs=24 distinct_textures=1 subs=[3,1,4,7,2,5,8,10,6,11,9,12,14,16,13,18,15,20,17,22,19,0,21,3]
+H264 h264_a hold min=0 drain texture: 192x144 fmt=DXGI_FORMAT_NV12 array=23 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_a hold min=0 drain output 0: buffers=1 dxgi=1 sub=1 barcode=0
+H264 h264_a hold min=0 drain output 1: buffers=1 dxgi=1 sub=2 barcode=1
+H264 h264_a hold min=0 drain output 2: buffers=1 dxgi=1 sub=7 barcode=2
+H264 h264_a hold min=0 drain output 3: buffers=1 dxgi=1 sub=5 barcode=3
+H264 h264_a hold min=0 drain output 4: buffers=1 dxgi=1 sub=4 barcode=4
+H264 h264_a hold min=0 drain output 5: buffers=1 dxgi=1 sub=6 barcode=5
+H264 h264_a hold min=0 drain output 6: buffers=1 dxgi=1 sub=10 barcode=6
+H264 h264_a hold min=0 drain output 7: buffers=1 dxgi=1 sub=11 barcode=7
+H264 h264_a hold min=0 drain output 8: buffers=1 dxgi=1 sub=8 barcode=8
+H264 h264_a hold min=0 drain output 9: buffers=1 dxgi=1 sub=12 barcode=9
+H264 h264_a hold min=0 drain output 10: buffers=1 dxgi=1 sub=9 barcode=10
+H264 h264_a hold min=0 drain output 11: buffers=1 dxgi=1 sub=14 barcode=11
+H264 h264_a hold min=0 drain ProcessOutput after 12 outputs: blocks
+H264 h264_a hold min=0 drain after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_a hold min=0 drain output 12: buffers=1 dxgi=1 sub=16 barcode=12
+H264 h264_a hold min=0 drain output 13: buffers=1 dxgi=1 sub=18 barcode=13
+H264 h264_a hold min=0 drain output 14: buffers=1 dxgi=1 sub=13 barcode=14
+H264 h264_a hold min=0 drain output 15: buffers=1 dxgi=1 sub=20 barcode=15
+H264 h264_a hold min=0 drain output 16: buffers=1 dxgi=1 sub=15 barcode=16
+H264 h264_a hold min=0 drain output 17: buffers=1 dxgi=1 sub=22 barcode=17
+H264 h264_a hold min=0 drain output 18: buffers=1 dxgi=1 sub=17 barcode=18
+H264 h264_a hold min=0 drain output 19: buffers=1 dxgi=1 sub=0 barcode=19
+H264 h264_a hold min=0 drain output 20: buffers=1 dxgi=1 sub=19 barcode=20
+H264 h264_a hold min=0 drain output 21: buffers=1 dxgi=1 sub=3 barcode=21
+H264 h264_a hold min=0 drain output 22: buffers=1 dxgi=1 sub=21 barcode=22
+H264 h264_a hold min=0 drain output 23: buffers=1 dxgi=1 sub=1 barcode=23
+H264 h264_a hold min=0 outputs=24 distinct_textures=1 subs=[1,2,7,5,4,6,10,11,8,12,9,14,16,18,13,20,15,22,17,0,19,3,21,1]
+H264 h264_a hold min=4 drain texture: 192x144 fmt=DXGI_FORMAT_NV12 array=23 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_a hold min=4 drain output 0: buffers=1 dxgi=1 sub=2 barcode=0
+H264 h264_a hold min=4 drain output 1: buffers=1 dxgi=1 sub=4 barcode=1
+H264 h264_a hold min=4 drain output 2: buffers=1 dxgi=1 sub=5 barcode=2
+H264 h264_a hold min=4 drain output 3: buffers=1 dxgi=1 sub=6 barcode=3
+H264 h264_a hold min=4 drain output 4: buffers=1 dxgi=1 sub=7 barcode=4
+H264 h264_a hold min=4 drain output 5: buffers=1 dxgi=1 sub=8 barcode=5
+H264 h264_a hold min=4 drain output 6: buffers=1 dxgi=1 sub=11 barcode=6
+H264 h264_a hold min=4 drain output 7: buffers=1 dxgi=1 sub=12 barcode=7
+H264 h264_a hold min=4 drain output 8: buffers=1 dxgi=1 sub=10 barcode=8
+H264 h264_a hold min=4 drain output 9: buffers=1 dxgi=1 sub=14 barcode=9
+H264 h264_a hold min=4 drain output 10: buffers=1 dxgi=1 sub=9 barcode=10
+H264 h264_a hold min=4 drain output 11: buffers=1 dxgi=1 sub=16 barcode=11
+H264 h264_a hold min=4 drain ProcessOutput after 12 outputs: blocks
+H264 h264_a hold min=4 drain after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_a hold min=4 drain output 12: buffers=1 dxgi=1 sub=13 barcode=12
+H264 h264_a hold min=4 drain output 13: buffers=1 dxgi=1 sub=20 barcode=13
+H264 h264_a hold min=4 drain output 14: buffers=1 dxgi=1 sub=18 barcode=14
+H264 h264_a hold min=4 drain output 15: buffers=1 dxgi=1 sub=22 barcode=15
+H264 h264_a hold min=4 drain output 16: buffers=1 dxgi=1 sub=15 barcode=16
+H264 h264_a hold min=4 drain output 17: buffers=1 dxgi=1 sub=0 barcode=17
+H264 h264_a hold min=4 drain output 18: buffers=1 dxgi=1 sub=17 barcode=18
+H264 h264_a hold min=4 drain output 19: buffers=1 dxgi=1 sub=3 barcode=19
+H264 h264_a hold min=4 drain output 20: buffers=1 dxgi=1 sub=19 barcode=20
+H264 h264_a hold min=4 drain output 21: buffers=1 dxgi=1 sub=1 barcode=21
+H264 h264_a hold min=4 drain output 22: buffers=1 dxgi=1 sub=21 barcode=22
+H264 h264_a hold min=4 drain output 23: buffers=1 dxgi=1 sub=2 barcode=23
+H264 h264_a hold min=4 outputs=24 distinct_textures=1 subs=[2,4,5,6,7,8,11,12,10,14,9,16,13,20,18,22,15,0,17,3,19,1,21,2]
+H264 h264_a hold min=16 drain texture: 192x144 fmt=DXGI_FORMAT_NV12 array=23 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_a hold min=16 drain output 0: buffers=1 dxgi=1 sub=4 barcode=0
+H264 h264_a hold min=16 drain output 1: buffers=1 dxgi=1 sub=7 barcode=1
+H264 h264_a hold min=16 drain output 2: buffers=1 dxgi=1 sub=6 barcode=2
+H264 h264_a hold min=16 drain output 3: buffers=1 dxgi=1 sub=8 barcode=3
+H264 h264_a hold min=16 drain output 4: buffers=1 dxgi=1 sub=5 barcode=4
+H264 h264_a hold min=16 drain output 5: buffers=1 dxgi=1 sub=10 barcode=5
+H264 h264_a hold min=16 drain output 6: buffers=1 dxgi=1 sub=12 barcode=6
+H264 h264_a hold min=16 drain output 7: buffers=1 dxgi=1 sub=14 barcode=7
+H264 h264_a hold min=16 drain output 8: buffers=1 dxgi=1 sub=11 barcode=8
+H264 h264_a hold min=16 drain output 9: buffers=1 dxgi=1 sub=16 barcode=9
+H264 h264_a hold min=16 drain output 10: buffers=1 dxgi=1 sub=9 barcode=10
+H264 h264_a hold min=16 drain output 11: buffers=1 dxgi=1 sub=13 barcode=11
+H264 h264_a hold min=16 drain ProcessOutput after 12 outputs: blocks
+H264 h264_a hold min=16 drain after one release the blocked ProcessOutput returns -> 00000000 1
+H264 h264_a hold min=16 drain output 12: buffers=1 dxgi=1 sub=20 barcode=12
+H264 h264_a hold min=16 drain output 13: buffers=1 dxgi=1 sub=22 barcode=13
+H264 h264_a hold min=16 drain output 14: buffers=1 dxgi=1 sub=18 barcode=14
+H264 h264_a hold min=16 drain output 15: buffers=1 dxgi=1 sub=0 barcode=15
+H264 h264_a hold min=16 drain output 16: buffers=1 dxgi=1 sub=15 barcode=16
+H264 h264_a hold min=16 drain output 17: buffers=1 dxgi=1 sub=3 barcode=17
+H264 h264_a hold min=16 drain output 18: buffers=1 dxgi=1 sub=17 barcode=18
+H264 h264_a hold min=16 drain output 19: buffers=1 dxgi=1 sub=1 barcode=19
+H264 h264_a hold min=16 drain output 20: buffers=1 dxgi=1 sub=19 barcode=20
+H264 h264_a hold min=16 drain output 21: buffers=1 dxgi=1 sub=2 barcode=21
+H264 h264_a hold min=16 drain output 22: buffers=1 dxgi=1 sub=21 barcode=22
+H264 h264_a hold min=16 drain output 23: buffers=1 dxgi=1 sub=4 barcode=23
+H264 h264_a hold min=16 outputs=24 distinct_textures=1 subs=[4,7,6,8,5,10,12,14,11,16,9,13,20,22,18,0,15,3,17,1,19,2,21,4]
+H264 h264_a [stream BINDFLAGS=SHADER_RESOURCE] attribute store -> 00000000
+H264 h264_a [stream BINDFLAGS=SHADER_RESOURCE] stream change after 0 outputs; SetOutputType -> 00000000
+H264 h264_a [stream BINDFLAGS=SHADER_RESOURCE] texture: 192x144 fmt=DXGI_FORMAT_NV12 array=23 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_a [stream BINDFLAGS=SHADER_RESOURCE] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+H264 h264_a [stream BINDFLAGS=SHADER_RESOURCE] output 1: buffers=1 dxgi=1 sub=3 barcode=1
+H264 h264_a [stream BINDFLAGS=SHADER_RESOURCE] output 2: buffers=1 dxgi=1 sub=2 barcode=2
+H264 h264_a [stream BINDFLAGS=SHADER_RESOURCE] output 3: buffers=1 dxgi=1 sub=4 barcode=3
+H264 h264_a [stream BINDFLAGS=SHADER_RESOURCE] output 4: buffers=1 dxgi=1 sub=1 barcode=4
+H264 h264_a [stream BINDFLAGS=SHADER_RESOURCE] output 5: buffers=1 dxgi=1 sub=7 barcode=5
+H264 h264_a [stream BINDFLAGS=SHADER_RESOURCE] output 6: buffers=1 dxgi=1 sub=6 barcode=6
+H264 h264_a [stream BINDFLAGS=SHADER_RESOURCE] output 7: buffers=1 dxgi=1 sub=5 barcode=8
+H264 h264_a [stream BINDFLAGS=SHADER_RESOURCE] outputs=8 distinct_textures=1 subs=[0,3,2,4,1,7,6,5]
+H264 h264_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] attribute store -> 00000000
+H264 h264_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] stream change after 0 outputs; SetOutputType -> 00000000
+H264 h264_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] texture: 192x144 fmt=DXGI_FORMAT_NV12 array=23 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+H264 h264_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 1: buffers=1 dxgi=1 sub=3 barcode=1
+H264 h264_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 2: buffers=1 dxgi=1 sub=2 barcode=2
+H264 h264_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 3: buffers=1 dxgi=1 sub=4 barcode=3
+H264 h264_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 4: buffers=1 dxgi=1 sub=1 barcode=4
+H264 h264_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 5: buffers=1 dxgi=1 sub=7 barcode=5
+H264 h264_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 6: buffers=1 dxgi=1 sub=6 barcode=6
+H264 h264_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 7: buffers=1 dxgi=1 sub=5 barcode=8
+H264 h264_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] outputs=8 distinct_textures=1 subs=[0,3,2,4,1,7,6,5]
+H264 h264_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] attribute store -> 00000000
+H264 h264_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] stream change after 0 outputs; SetOutputType -> 00000000
+H264 h264_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] texture: 192x144 fmt=DXGI_FORMAT_NV12 array=23 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+H264 h264_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 1: buffers=1 dxgi=1 sub=3 barcode=1
+H264 h264_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 2: buffers=1 dxgi=1 sub=2 barcode=2
+H264 h264_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 3: buffers=1 dxgi=1 sub=4 barcode=3
+H264 h264_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 4: buffers=1 dxgi=1 sub=1 barcode=4
+H264 h264_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 5: buffers=1 dxgi=1 sub=7 barcode=5
+H264 h264_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 6: buffers=1 dxgi=1 sub=6 barcode=6
+H264 h264_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 7: buffers=1 dxgi=1 sub=5 barcode=8
+H264 h264_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] outputs=8 distinct_textures=1 subs=[0,3,2,4,1,7,6,5]
+H264 h264_a [stream USAGE=STAGING] attribute store -> 00000000
+H264 h264_a [stream USAGE=STAGING] stream change after 0 outputs; SetOutputType -> 00000000
+H264 h264_a [stream USAGE=STAGING] texture: 192x144 fmt=DXGI_FORMAT_NV12 array=23 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_a [stream USAGE=STAGING] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+H264 h264_a [stream USAGE=STAGING] output 1: buffers=1 dxgi=1 sub=3 barcode=1
+H264 h264_a [stream USAGE=STAGING] output 2: buffers=1 dxgi=1 sub=2 barcode=2
+H264 h264_a [stream USAGE=STAGING] output 3: buffers=1 dxgi=1 sub=4 barcode=3
+H264 h264_a [stream USAGE=STAGING] output 4: buffers=1 dxgi=1 sub=1 barcode=4
+H264 h264_a [stream USAGE=STAGING] output 5: buffers=1 dxgi=1 sub=7 barcode=5
+H264 h264_a [stream USAGE=STAGING] output 6: buffers=1 dxgi=1 sub=6 barcode=6
+H264 h264_a [stream USAGE=STAGING] output 7: buffers=1 dxgi=1 sub=5 barcode=8
+H264 h264_a [stream USAGE=STAGING] outputs=8 distinct_textures=1 subs=[0,3,2,4,1,7,6,5]
+H264 h264_a [stream SHARED=1] attribute store -> 00000000
+H264 h264_a [stream SHARED=1] stream change after 0 outputs; SetOutputType -> 00000000
+H264 h264_a [stream SHARED=1] texture: 192x144 fmt=DXGI_FORMAT_NV12 array=23 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX cpu=0
+H264 h264_a [stream SHARED=1] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+H264 h264_a [stream SHARED=1] output 1: buffers=1 dxgi=1 sub=3 barcode=0
+H264 h264_a [stream SHARED=1] output 2: buffers=1 dxgi=1 sub=2 barcode=0
+H264 h264_a [stream SHARED=1] output 3: buffers=1 dxgi=1 sub=4 barcode=0
+H264 h264_a [stream SHARED=1] output 4: buffers=1 dxgi=1 sub=1 barcode=0
+H264 h264_a [stream SHARED=1] output 5: buffers=1 dxgi=1 sub=7 barcode=0
+H264 h264_a [stream SHARED=1] output 6: buffers=1 dxgi=1 sub=6 barcode=0
+H264 h264_a [stream SHARED=1] output 7: buffers=1 dxgi=1 sub=5 barcode=0
+H264 h264_a [stream SHARED=1] outputs=8 distinct_textures=1 subs=[0,3,2,4,1,7,6,5]
+H264 h264_a [stream SHARED_WITHOUT_MUTEX=1] attribute store -> 00000000
+H264 h264_a [stream SHARED_WITHOUT_MUTEX=1] stream change after 0 outputs; SetOutputType -> 00000000
+H264 h264_a [stream SHARED_WITHOUT_MUTEX=1] texture: 192x144 fmt=DXGI_FORMAT_NV12 array=23 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=D3D11_RESOURCE_MISC_SHARED cpu=0
+H264 h264_a [stream SHARED_WITHOUT_MUTEX=1] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+H264 h264_a [stream SHARED_WITHOUT_MUTEX=1] output 1: buffers=1 dxgi=1 sub=3 barcode=1
+H264 h264_a [stream SHARED_WITHOUT_MUTEX=1] output 2: buffers=1 dxgi=1 sub=2 barcode=2
+H264 h264_a [stream SHARED_WITHOUT_MUTEX=1] output 3: buffers=1 dxgi=1 sub=4 barcode=3
+H264 h264_a [stream SHARED_WITHOUT_MUTEX=1] output 4: buffers=1 dxgi=1 sub=1 barcode=4
+H264 h264_a [stream SHARED_WITHOUT_MUTEX=1] output 5: buffers=1 dxgi=1 sub=7 barcode=5
+H264 h264_a [stream SHARED_WITHOUT_MUTEX=1] output 6: buffers=1 dxgi=1 sub=6 barcode=6
+H264 h264_a [stream SHARED_WITHOUT_MUTEX=1] output 7: buffers=1 dxgi=1 sub=5 barcode=8
+H264 h264_a [stream SHARED_WITHOUT_MUTEX=1] outputs=8 distinct_textures=1 subs=[0,3,2,4,1,7,6,5]
+H264 h264_a before reset stream change after 0 outputs; SetOutputType -> 00000000
+H264 h264_a before reset texture: 192x144 fmt=DXGI_FORMAT_NV12 array=23 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_a before reset output 0: buffers=1 dxgi=1 sub=0 barcode=0
+H264 h264_a before reset output 1: buffers=1 dxgi=1 sub=3 barcode=1
+H264 h264_a before reset output 2: buffers=1 dxgi=1 sub=2 barcode=2
+H264 h264_a before reset output 3: buffers=1 dxgi=1 sub=4 barcode=3
+H264 h264_a before reset output 4: buffers=1 dxgi=1 sub=1 barcode=4
+H264 h264_a before reset output 5: buffers=1 dxgi=1 sub=7 barcode=5
+H264 h264_a before reset output 6: buffers=1 dxgi=1 sub=6 barcode=6
+H264 h264_a before reset output 7: buffers=1 dxgi=1 sub=5 barcode=8
+H264 h264_a before reset outputs=8 distinct_textures=1 subs=[0,3,2,4,1,7,6,5]
+H264 h264_a ResetDevice(dev2) mid-stream -> 00000000
+H264 h264_a ProcessOutput after ResetDevice -> c00d6d72
+H264 h264_a GetVideoService(ID3D11VideoDevice) -> 00000000
+H264 h264_a before clear outputs=0 distinct_textures=0 subs=[]
+H264 h264_a SET_D3D_MANAGER(0) mid-stream -> 00000000
+H264 h264_a after clear GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_a after clear GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE size=55296 align=0
+H264 h264_a after clear ProcessOutput(NULL sample) -> 80070102 sample=null
+H264 h264_a after clear: ProcessOutput still blocked; MFT left alive
+H264 h264_a manager final Release -> 00000000 0
+H264 h264_a child process exit 00000000
+H264 h264_1080 SET_D3D_MANAGER(dxgi manager) -> 00000000
+H264 h264_1080 manager refcount before=1 after=2
+H264 h264_1080 configure -> 00000000
+H264 h264_1080 output types -> c00d36b9 count=5 [NV12,YV12,IYUV,I420,YUY2]
+H264 h264_1080 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_1080 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=4147200 align=0
+H264 h264_1080 with MFVideoFormat_NV12 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_1080 with MFVideoFormat_NV12 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=4147200 align=0
+H264 h264_1080 with MFVideoFormat_YV12 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_1080 with MFVideoFormat_YV12 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=4147200 align=0
+H264 h264_1080 with MFVideoFormat_IYUV GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_1080 with MFVideoFormat_IYUV GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=4147200 align=0
+H264 h264_1080 with MFVideoFormat_I420 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_1080 with MFVideoFormat_I420 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=4147200 align=0
+H264 h264_1080 with MFVideoFormat_YUY2 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_1080 with MFVideoFormat_YUY2 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=4147200 align=0
+H264 h264_1080 drain stream change after 0 outputs; SetOutputType -> 00000000
+H264 h264_1080 drain texture: 1920x1088 fmt=DXGI_FORMAT_NV12 array=11 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_1080 drain output 0: buffers=1 dxgi=1 sub=0 barcode=0
+H264 h264_1080 drain output 1: buffers=1 dxgi=1 sub=1 barcode=1
+H264 h264_1080 drain output 2: buffers=1 dxgi=1 sub=2 barcode=2
+H264 h264_1080 drain output 3: buffers=1 dxgi=1 sub=3 barcode=3
+H264 h264_1080 outputs=4 distinct_textures=1 subs=[0,1,2,3]
+H264 h264_1080 ProcessOutput with a client sample -> c00d6d72 sample=client
+H264 h264_1080 NOTIFY_START_OF_STREAM after flush -> 00000000
+H264 h264_1080 hold drain texture: 1920x1088 fmt=DXGI_FORMAT_NV12 array=11 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_1080 hold drain output 0: buffers=1 dxgi=1 sub=4 barcode=0
+H264 h264_1080 hold drain output 1: buffers=1 dxgi=1 sub=5 barcode=1
+H264 h264_1080 hold drain output 2: buffers=1 dxgi=1 sub=6 barcode=2
+H264 h264_1080 hold drain output 3: buffers=1 dxgi=1 sub=7 barcode=3
+H264 h264_1080 hold outputs=4 distinct_textures=1 subs=[4,5,6,7]
+H264 h264_1080 hold min=0 drain texture: 1920x1088 fmt=DXGI_FORMAT_NV12 array=11 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_1080 hold min=0 drain output 0: buffers=1 dxgi=1 sub=8 barcode=0
+H264 h264_1080 hold min=0 drain output 1: buffers=1 dxgi=1 sub=9 barcode=1
+H264 h264_1080 hold min=0 drain output 2: buffers=1 dxgi=1 sub=10 barcode=2
+H264 h264_1080 hold min=0 drain output 3: buffers=1 dxgi=1 sub=0 barcode=3
+H264 h264_1080 hold min=0 outputs=4 distinct_textures=1 subs=[8,9,10,0]
+H264 h264_1080 hold min=4 drain texture: 1920x1088 fmt=DXGI_FORMAT_NV12 array=11 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_1080 hold min=4 drain output 0: buffers=1 dxgi=1 sub=1 barcode=0
+H264 h264_1080 hold min=4 drain output 1: buffers=1 dxgi=1 sub=2 barcode=1
+H264 h264_1080 hold min=4 drain output 2: buffers=1 dxgi=1 sub=3 barcode=2
+H264 h264_1080 hold min=4 drain output 3: buffers=1 dxgi=1 sub=4 barcode=3
+H264 h264_1080 hold min=4 outputs=4 distinct_textures=1 subs=[1,2,3,4]
+H264 h264_1080 hold min=16 drain texture: 1920x1088 fmt=DXGI_FORMAT_NV12 array=11 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_1080 hold min=16 drain output 0: buffers=1 dxgi=1 sub=5 barcode=0
+H264 h264_1080 hold min=16 drain output 1: buffers=1 dxgi=1 sub=6 barcode=1
+H264 h264_1080 hold min=16 drain output 2: buffers=1 dxgi=1 sub=7 barcode=2
+H264 h264_1080 hold min=16 drain output 3: buffers=1 dxgi=1 sub=9 barcode=3
+H264 h264_1080 hold min=16 outputs=4 distinct_textures=1 subs=[5,6,7,9]
+H264 h264_1080 [stream BINDFLAGS=SHADER_RESOURCE] attribute store -> 00000000
+H264 h264_1080 [stream BINDFLAGS=SHADER_RESOURCE] stream change after 0 outputs; SetOutputType -> 00000000
+H264 h264_1080 [stream BINDFLAGS=SHADER_RESOURCE] texture: 1920x1088 fmt=DXGI_FORMAT_NV12 array=11 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_1080 [stream BINDFLAGS=SHADER_RESOURCE] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+H264 h264_1080 [stream BINDFLAGS=SHADER_RESOURCE] output 1: buffers=1 dxgi=1 sub=1 barcode=1
+H264 h264_1080 [stream BINDFLAGS=SHADER_RESOURCE] output 2: buffers=1 dxgi=1 sub=2 barcode=2
+H264 h264_1080 [stream BINDFLAGS=SHADER_RESOURCE] output 3: buffers=1 dxgi=1 sub=3 barcode=3
+H264 h264_1080 [stream BINDFLAGS=SHADER_RESOURCE] outputs=4 distinct_textures=1 subs=[0,1,2,3]
+H264 h264_1080 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] attribute store -> 00000000
+H264 h264_1080 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] stream change after 0 outputs; SetOutputType -> 00000000
+H264 h264_1080 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] texture: 1920x1088 fmt=DXGI_FORMAT_NV12 array=11 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_1080 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+H264 h264_1080 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 1: buffers=1 dxgi=1 sub=1 barcode=1
+H264 h264_1080 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 2: buffers=1 dxgi=1 sub=2 barcode=2
+H264 h264_1080 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 3: buffers=1 dxgi=1 sub=3 barcode=3
+H264 h264_1080 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] outputs=4 distinct_textures=1 subs=[0,1,2,3]
+H264 h264_1080 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] attribute store -> 00000000
+H264 h264_1080 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] stream change after 0 outputs; SetOutputType -> 00000000
+H264 h264_1080 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] texture: 1920x1088 fmt=DXGI_FORMAT_NV12 array=11 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_1080 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+H264 h264_1080 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 1: buffers=1 dxgi=1 sub=1 barcode=1
+H264 h264_1080 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 2: buffers=1 dxgi=1 sub=2 barcode=2
+H264 h264_1080 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 3: buffers=1 dxgi=1 sub=3 barcode=3
+H264 h264_1080 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] outputs=4 distinct_textures=1 subs=[0,1,2,3]
+H264 h264_1080 [stream USAGE=STAGING] attribute store -> 00000000
+H264 h264_1080 [stream USAGE=STAGING] stream change after 0 outputs; SetOutputType -> 00000000
+H264 h264_1080 [stream USAGE=STAGING] texture: 1920x1088 fmt=DXGI_FORMAT_NV12 array=11 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_1080 [stream USAGE=STAGING] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+H264 h264_1080 [stream USAGE=STAGING] output 1: buffers=1 dxgi=1 sub=1 barcode=1
+H264 h264_1080 [stream USAGE=STAGING] output 2: buffers=1 dxgi=1 sub=2 barcode=2
+H264 h264_1080 [stream USAGE=STAGING] output 3: buffers=1 dxgi=1 sub=3 barcode=3
+H264 h264_1080 [stream USAGE=STAGING] outputs=4 distinct_textures=1 subs=[0,1,2,3]
+H264 h264_1080 [stream SHARED=1] attribute store -> 00000000
+H264 h264_1080 [stream SHARED=1] stream change after 0 outputs; SetOutputType -> 00000000
+H264 h264_1080 [stream SHARED=1] texture: 1920x1088 fmt=DXGI_FORMAT_NV12 array=11 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX cpu=0
+H264 h264_1080 [stream SHARED=1] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+H264 h264_1080 [stream SHARED=1] output 1: buffers=1 dxgi=1 sub=1 barcode=0
+H264 h264_1080 [stream SHARED=1] output 2: buffers=1 dxgi=1 sub=2 barcode=0
+H264 h264_1080 [stream SHARED=1] output 3: buffers=1 dxgi=1 sub=3 barcode=0
+H264 h264_1080 [stream SHARED=1] outputs=4 distinct_textures=1 subs=[0,1,2,3]
+H264 h264_1080 [stream SHARED_WITHOUT_MUTEX=1] attribute store -> 00000000
+H264 h264_1080 [stream SHARED_WITHOUT_MUTEX=1] stream change after 0 outputs; SetOutputType -> 00000000
+H264 h264_1080 [stream SHARED_WITHOUT_MUTEX=1] texture: 1920x1088 fmt=DXGI_FORMAT_NV12 array=11 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=D3D11_RESOURCE_MISC_SHARED cpu=0
+H264 h264_1080 [stream SHARED_WITHOUT_MUTEX=1] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+H264 h264_1080 [stream SHARED_WITHOUT_MUTEX=1] output 1: buffers=1 dxgi=1 sub=1 barcode=1
+H264 h264_1080 [stream SHARED_WITHOUT_MUTEX=1] output 2: buffers=1 dxgi=1 sub=2 barcode=2
+H264 h264_1080 [stream SHARED_WITHOUT_MUTEX=1] output 3: buffers=1 dxgi=1 sub=3 barcode=3
+H264 h264_1080 [stream SHARED_WITHOUT_MUTEX=1] outputs=4 distinct_textures=1 subs=[0,1,2,3]
+H264 h264_1080 before reset stream change after 0 outputs; SetOutputType -> 00000000
+H264 h264_1080 before reset texture: 1920x1088 fmt=DXGI_FORMAT_NV12 array=11 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+H264 h264_1080 before reset output 0: buffers=1 dxgi=1 sub=0 barcode=0
+H264 h264_1080 before reset output 1: buffers=1 dxgi=1 sub=1 barcode=1
+H264 h264_1080 before reset output 2: buffers=1 dxgi=1 sub=2 barcode=2
+H264 h264_1080 before reset output 3: buffers=1 dxgi=1 sub=3 barcode=3
+H264 h264_1080 before reset outputs=4 distinct_textures=1 subs=[0,1,2,3]
+H264 h264_1080 ResetDevice(dev2) mid-stream -> 00000000
+H264 h264_1080 ProcessOutput after ResetDevice -> 00000000
+H264 h264_1080 GetVideoService(ID3D11VideoDevice) -> 00000000
+H264 h264_1080 before clear outputs=0 distinct_textures=0 subs=[]
+H264 h264_1080 SET_D3D_MANAGER(0) mid-stream -> 00000000
+H264 h264_1080 after clear GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE size=4096 lookahead=0 align=0
+H264 h264_1080 after clear GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE size=4177920 align=0
+H264 h264_1080 after clear ProcessOutput(NULL sample) -> 80070102 sample=null
+H264 h264_1080 after clear: ProcessOutput still blocked; MFT left alive
+H264 h264_1080 manager final Release -> 00000000 0
+H264 h264_1080 child process exit 00000000
+HEVC hevc_a SET_D3D_MANAGER(dxgi manager) -> 00000000
+HEVC hevc_a manager refcount before=1 after=2
+HEVC hevc_a configure -> 00000000
+HEVC hevc_a output types -> c00d36b9 count=1 [NV12]
+HEVC hevc_a GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER size=38016 lookahead=0 align=0
+HEVC hevc_a GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=38016 align=0
+HEVC hevc_a with MFVideoFormat_NV12 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER size=38016 lookahead=0 align=0
+HEVC hevc_a with MFVideoFormat_NV12 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=38016 align=0
+HEVC hevc_a stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_a texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_a output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_a output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_a output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_a output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_a output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_a output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_a output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_a output 7: buffers=1 dxgi=1 sub=0 barcode=7
+HEVC hevc_a output 8: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_a output 9: buffers=1 dxgi=1 sub=0 barcode=9
+HEVC hevc_a output 10: buffers=1 dxgi=1 sub=0 barcode=10
+HEVC hevc_a output 11: buffers=1 dxgi=1 sub=0 barcode=11
+HEVC hevc_a output 12: buffers=1 dxgi=1 sub=0 barcode=12
+HEVC hevc_a output 13: buffers=1 dxgi=1 sub=0 barcode=13
+HEVC hevc_a output 14: buffers=1 dxgi=1 sub=0 barcode=14
+HEVC hevc_a output 15: buffers=1 dxgi=1 sub=0 barcode=15
+HEVC hevc_a output 16: buffers=1 dxgi=1 sub=0 barcode=16
+HEVC hevc_a output 17: buffers=1 dxgi=1 sub=0 barcode=17
+HEVC hevc_a output 18: buffers=1 dxgi=1 sub=0 barcode=18
+HEVC hevc_a output 19: buffers=1 dxgi=1 sub=0 barcode=19
+HEVC hevc_a drain output 20: buffers=1 dxgi=1 sub=0 barcode=20
+HEVC hevc_a drain output 21: buffers=1 dxgi=1 sub=0 barcode=21
+HEVC hevc_a drain output 22: buffers=1 dxgi=1 sub=0 barcode=22
+HEVC hevc_a drain output 23: buffers=1 dxgi=1 sub=0 barcode=23
+HEVC hevc_a outputs=24 distinct_textures=6 subs=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+HEVC hevc_a ProcessOutput with a client sample -> 80070057 sample=client
+HEVC hevc_a NOTIFY_START_OF_STREAM after flush -> 00000000
+HEVC hevc_a hold texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_a hold output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_a hold output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_a hold output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_a hold output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_a hold output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_a hold output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_a hold output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_a hold output 7: buffers=1 dxgi=1 sub=0 barcode=7
+HEVC hevc_a hold output 8: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_a hold output 9: buffers=1 dxgi=1 sub=0 barcode=9
+HEVC hevc_a hold output 10: buffers=1 dxgi=1 sub=0 barcode=10
+HEVC hevc_a hold ProcessOutput after 11 outputs: blocks
+HEVC hevc_a hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold output 11: buffers=1 dxgi=1 sub=0 barcode=11
+HEVC hevc_a hold ProcessOutput after 12 outputs: blocks
+HEVC hevc_a hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold output 12: buffers=1 dxgi=1 sub=0 barcode=12
+HEVC hevc_a hold ProcessOutput after 13 outputs: blocks
+HEVC hevc_a hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold output 13: buffers=1 dxgi=1 sub=0 barcode=13
+HEVC hevc_a hold ProcessOutput after 14 outputs: blocks
+HEVC hevc_a hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold output 14: buffers=1 dxgi=1 sub=0 barcode=14
+HEVC hevc_a hold ProcessOutput after 15 outputs: blocks
+HEVC hevc_a hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold output 15: buffers=1 dxgi=1 sub=0 barcode=15
+HEVC hevc_a hold ProcessOutput after 16 outputs: blocks
+HEVC hevc_a hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold output 16: buffers=1 dxgi=1 sub=0 barcode=16
+HEVC hevc_a hold ProcessOutput after 17 outputs: blocks
+HEVC hevc_a hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold output 17: buffers=1 dxgi=1 sub=0 barcode=17
+HEVC hevc_a hold ProcessOutput after 18 outputs: blocks
+HEVC hevc_a hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold output 18: buffers=1 dxgi=1 sub=0 barcode=18
+HEVC hevc_a hold ProcessOutput after 19 outputs: blocks
+HEVC hevc_a hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold output 19: buffers=1 dxgi=1 sub=0 barcode=19
+HEVC hevc_a hold ProcessOutput after 20 outputs: blocks
+HEVC hevc_a hold after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold drain output 20: buffers=1 dxgi=1 sub=0 barcode=20
+HEVC hevc_a hold drain ProcessOutput after 21 outputs: blocks
+HEVC hevc_a hold drain after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold drain output 21: buffers=1 dxgi=1 sub=0 barcode=21
+HEVC hevc_a hold drain ProcessOutput after 22 outputs: blocks
+HEVC hevc_a hold drain after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold drain output 22: buffers=1 dxgi=1 sub=0 barcode=22
+HEVC hevc_a hold drain output 23: buffers=1 dxgi=1 sub=0 barcode=23
+HEVC hevc_a hold outputs=24 distinct_textures=13 subs=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+HEVC hevc_a hold min=0 texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_a hold min=0 output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_a hold min=0 output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_a hold min=0 output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_a hold min=0 output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_a hold min=0 output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_a hold min=0 output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_a hold min=0 output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_a hold min=0 output 7: buffers=1 dxgi=1 sub=0 barcode=7
+HEVC hevc_a hold min=0 output 8: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_a hold min=0 output 9: buffers=1 dxgi=1 sub=0 barcode=9
+HEVC hevc_a hold min=0 output 10: buffers=1 dxgi=1 sub=0 barcode=10
+HEVC hevc_a hold min=0 ProcessOutput after 11 outputs: blocks
+HEVC hevc_a hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=0 output 11: buffers=1 dxgi=1 sub=0 barcode=11
+HEVC hevc_a hold min=0 ProcessOutput after 12 outputs: blocks
+HEVC hevc_a hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=0 output 12: buffers=1 dxgi=1 sub=0 barcode=12
+HEVC hevc_a hold min=0 ProcessOutput after 13 outputs: blocks
+HEVC hevc_a hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=0 output 13: buffers=1 dxgi=1 sub=0 barcode=13
+HEVC hevc_a hold min=0 ProcessOutput after 14 outputs: blocks
+HEVC hevc_a hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=0 output 14: buffers=1 dxgi=1 sub=0 barcode=14
+HEVC hevc_a hold min=0 ProcessOutput after 15 outputs: blocks
+HEVC hevc_a hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=0 output 15: buffers=1 dxgi=1 sub=0 barcode=15
+HEVC hevc_a hold min=0 ProcessOutput after 16 outputs: blocks
+HEVC hevc_a hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=0 output 16: buffers=1 dxgi=1 sub=0 barcode=16
+HEVC hevc_a hold min=0 ProcessOutput after 17 outputs: blocks
+HEVC hevc_a hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=0 output 17: buffers=1 dxgi=1 sub=0 barcode=17
+HEVC hevc_a hold min=0 ProcessOutput after 18 outputs: blocks
+HEVC hevc_a hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=0 output 18: buffers=1 dxgi=1 sub=0 barcode=18
+HEVC hevc_a hold min=0 ProcessOutput after 19 outputs: blocks
+HEVC hevc_a hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=0 output 19: buffers=1 dxgi=1 sub=0 barcode=19
+HEVC hevc_a hold min=0 ProcessOutput after 20 outputs: blocks
+HEVC hevc_a hold min=0 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=0 drain output 20: buffers=1 dxgi=1 sub=0 barcode=20
+HEVC hevc_a hold min=0 drain ProcessOutput after 21 outputs: blocks
+HEVC hevc_a hold min=0 drain after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=0 drain output 21: buffers=1 dxgi=1 sub=0 barcode=21
+HEVC hevc_a hold min=0 drain ProcessOutput after 22 outputs: blocks
+HEVC hevc_a hold min=0 drain after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=0 drain output 22: buffers=1 dxgi=1 sub=0 barcode=22
+HEVC hevc_a hold min=0 drain output 23: buffers=1 dxgi=1 sub=0 barcode=23
+HEVC hevc_a hold min=0 outputs=24 distinct_textures=13 subs=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+HEVC hevc_a hold min=4 texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_a hold min=4 output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_a hold min=4 output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_a hold min=4 output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_a hold min=4 output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_a hold min=4 output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_a hold min=4 output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_a hold min=4 output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_a hold min=4 output 7: buffers=1 dxgi=1 sub=0 barcode=7
+HEVC hevc_a hold min=4 output 8: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_a hold min=4 output 9: buffers=1 dxgi=1 sub=0 barcode=9
+HEVC hevc_a hold min=4 output 10: buffers=1 dxgi=1 sub=0 barcode=10
+HEVC hevc_a hold min=4 ProcessOutput after 11 outputs: blocks
+HEVC hevc_a hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=4 output 11: buffers=1 dxgi=1 sub=0 barcode=11
+HEVC hevc_a hold min=4 ProcessOutput after 12 outputs: blocks
+HEVC hevc_a hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=4 output 12: buffers=1 dxgi=1 sub=0 barcode=12
+HEVC hevc_a hold min=4 ProcessOutput after 13 outputs: blocks
+HEVC hevc_a hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=4 output 13: buffers=1 dxgi=1 sub=0 barcode=13
+HEVC hevc_a hold min=4 ProcessOutput after 14 outputs: blocks
+HEVC hevc_a hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=4 output 14: buffers=1 dxgi=1 sub=0 barcode=14
+HEVC hevc_a hold min=4 ProcessOutput after 15 outputs: blocks
+HEVC hevc_a hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=4 output 15: buffers=1 dxgi=1 sub=0 barcode=15
+HEVC hevc_a hold min=4 ProcessOutput after 16 outputs: blocks
+HEVC hevc_a hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=4 output 16: buffers=1 dxgi=1 sub=0 barcode=16
+HEVC hevc_a hold min=4 ProcessOutput after 17 outputs: blocks
+HEVC hevc_a hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=4 output 17: buffers=1 dxgi=1 sub=0 barcode=17
+HEVC hevc_a hold min=4 ProcessOutput after 18 outputs: blocks
+HEVC hevc_a hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=4 output 18: buffers=1 dxgi=1 sub=0 barcode=18
+HEVC hevc_a hold min=4 ProcessOutput after 19 outputs: blocks
+HEVC hevc_a hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=4 output 19: buffers=1 dxgi=1 sub=0 barcode=19
+HEVC hevc_a hold min=4 ProcessOutput after 20 outputs: blocks
+HEVC hevc_a hold min=4 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=4 drain output 20: buffers=1 dxgi=1 sub=0 barcode=20
+HEVC hevc_a hold min=4 drain ProcessOutput after 21 outputs: blocks
+HEVC hevc_a hold min=4 drain after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=4 drain output 21: buffers=1 dxgi=1 sub=0 barcode=21
+HEVC hevc_a hold min=4 drain ProcessOutput after 22 outputs: blocks
+HEVC hevc_a hold min=4 drain after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=4 drain output 22: buffers=1 dxgi=1 sub=0 barcode=22
+HEVC hevc_a hold min=4 drain output 23: buffers=1 dxgi=1 sub=0 barcode=23
+HEVC hevc_a hold min=4 outputs=24 distinct_textures=13 subs=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+HEVC hevc_a hold min=16 texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_a hold min=16 output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_a hold min=16 output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_a hold min=16 output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_a hold min=16 output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_a hold min=16 output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_a hold min=16 output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_a hold min=16 output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_a hold min=16 output 7: buffers=1 dxgi=1 sub=0 barcode=7
+HEVC hevc_a hold min=16 output 8: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_a hold min=16 output 9: buffers=1 dxgi=1 sub=0 barcode=9
+HEVC hevc_a hold min=16 output 10: buffers=1 dxgi=1 sub=0 barcode=10
+HEVC hevc_a hold min=16 ProcessOutput after 11 outputs: blocks
+HEVC hevc_a hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=16 output 11: buffers=1 dxgi=1 sub=0 barcode=11
+HEVC hevc_a hold min=16 ProcessOutput after 12 outputs: blocks
+HEVC hevc_a hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=16 output 12: buffers=1 dxgi=1 sub=0 barcode=12
+HEVC hevc_a hold min=16 ProcessOutput after 13 outputs: blocks
+HEVC hevc_a hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=16 output 13: buffers=1 dxgi=1 sub=0 barcode=13
+HEVC hevc_a hold min=16 ProcessOutput after 14 outputs: blocks
+HEVC hevc_a hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=16 output 14: buffers=1 dxgi=1 sub=0 barcode=14
+HEVC hevc_a hold min=16 ProcessOutput after 15 outputs: blocks
+HEVC hevc_a hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=16 output 15: buffers=1 dxgi=1 sub=0 barcode=15
+HEVC hevc_a hold min=16 ProcessOutput after 16 outputs: blocks
+HEVC hevc_a hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=16 output 16: buffers=1 dxgi=1 sub=0 barcode=16
+HEVC hevc_a hold min=16 ProcessOutput after 17 outputs: blocks
+HEVC hevc_a hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=16 output 17: buffers=1 dxgi=1 sub=0 barcode=17
+HEVC hevc_a hold min=16 ProcessOutput after 18 outputs: blocks
+HEVC hevc_a hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=16 output 18: buffers=1 dxgi=1 sub=0 barcode=18
+HEVC hevc_a hold min=16 ProcessOutput after 19 outputs: blocks
+HEVC hevc_a hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=16 output 19: buffers=1 dxgi=1 sub=0 barcode=19
+HEVC hevc_a hold min=16 ProcessOutput after 20 outputs: blocks
+HEVC hevc_a hold min=16 after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=16 drain output 20: buffers=1 dxgi=1 sub=0 barcode=20
+HEVC hevc_a hold min=16 drain ProcessOutput after 21 outputs: blocks
+HEVC hevc_a hold min=16 drain after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=16 drain output 21: buffers=1 dxgi=1 sub=0 barcode=21
+HEVC hevc_a hold min=16 drain ProcessOutput after 22 outputs: blocks
+HEVC hevc_a hold min=16 drain after one release the blocked ProcessOutput returns -> 00000000 1
+HEVC hevc_a hold min=16 drain output 22: buffers=1 dxgi=1 sub=0 barcode=22
+HEVC hevc_a hold min=16 drain output 23: buffers=1 dxgi=1 sub=0 barcode=23
+HEVC hevc_a hold min=16 outputs=24 distinct_textures=13 subs=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+HEVC hevc_a [stream BINDFLAGS=SHADER_RESOURCE] attribute store -> 00000000
+HEVC hevc_a [stream BINDFLAGS=SHADER_RESOURCE] stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_a [stream BINDFLAGS=SHADER_RESOURCE] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_a [stream BINDFLAGS=SHADER_RESOURCE] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_a [stream BINDFLAGS=SHADER_RESOURCE] output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_a [stream BINDFLAGS=SHADER_RESOURCE] output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_a [stream BINDFLAGS=SHADER_RESOURCE] output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_a [stream BINDFLAGS=SHADER_RESOURCE] output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_a [stream BINDFLAGS=SHADER_RESOURCE] output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_a [stream BINDFLAGS=SHADER_RESOURCE] output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_a [stream BINDFLAGS=SHADER_RESOURCE] output 7: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_a [stream BINDFLAGS=SHADER_RESOURCE] outputs=8 distinct_textures=6 subs=[0,0,0,0,0,0,0,0]
+HEVC hevc_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] attribute store -> 00000000
+HEVC hevc_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 7: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_a [stream BINDFLAGS=DECODER|SHADER_RESOURCE] outputs=8 distinct_textures=6 subs=[0,0,0,0,0,0,0,0]
+HEVC hevc_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] attribute store -> 00000000
+HEVC hevc_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 7: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_a [mft BINDFLAGS=DECODER|SHADER_RESOURCE] outputs=8 distinct_textures=6 subs=[0,0,0,0,0,0,0,0]
+HEVC hevc_a [stream USAGE=STAGING] attribute store -> 00000000
+HEVC hevc_a [stream USAGE=STAGING] stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_a [stream USAGE=STAGING] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_a [stream USAGE=STAGING] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_a [stream USAGE=STAGING] output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_a [stream USAGE=STAGING] output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_a [stream USAGE=STAGING] output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_a [stream USAGE=STAGING] output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_a [stream USAGE=STAGING] output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_a [stream USAGE=STAGING] output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_a [stream USAGE=STAGING] output 7: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_a [stream USAGE=STAGING] outputs=8 distinct_textures=6 subs=[0,0,0,0,0,0,0,0]
+HEVC hevc_a [stream SHARED=1] attribute store -> 00000000
+HEVC hevc_a [stream SHARED=1] stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_a [stream SHARED=1] outputs=0 distinct_textures=0 subs=[]
+HEVC hevc_a [stream SHARED_WITHOUT_MUTEX=1] attribute store -> 00000000
+HEVC hevc_a [stream SHARED_WITHOUT_MUTEX=1] stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_a [stream SHARED_WITHOUT_MUTEX=1] texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=D3D11_RESOURCE_MISC_SHARED cpu=0
+HEVC hevc_a [stream SHARED_WITHOUT_MUTEX=1] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_a [stream SHARED_WITHOUT_MUTEX=1] output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_a [stream SHARED_WITHOUT_MUTEX=1] output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_a [stream SHARED_WITHOUT_MUTEX=1] output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_a [stream SHARED_WITHOUT_MUTEX=1] output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_a [stream SHARED_WITHOUT_MUTEX=1] output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_a [stream SHARED_WITHOUT_MUTEX=1] output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_a [stream SHARED_WITHOUT_MUTEX=1] output 7: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_a [stream SHARED_WITHOUT_MUTEX=1] outputs=8 distinct_textures=6 subs=[0,0,0,0,0,0,0,0]
+HEVC hevc_a before reset stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_a before reset texture: 176x144 fmt=DXGI_FORMAT_NV12 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_a before reset output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_a before reset output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_a before reset output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_a before reset output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_a before reset output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_a before reset output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_a before reset output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_a before reset output 7: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_a before reset outputs=8 distinct_textures=6 subs=[0,0,0,0,0,0,0,0]
+HEVC hevc_a ResetDevice(dev2) mid-stream -> 00000000
+HEVC hevc_a ProcessOutput after ResetDevice -> 00000000
+HEVC hevc_a GetVideoService(ID3D11VideoDevice) -> 00000000
+HEVC hevc_a before clear ProcessOutput after 0 outputs: blocks
+HEVC hevc_a before clear ProcessOutput stays blocked; codec run ends here
+HEVC hevc_a child process exit 00005354
+HEVC hevc_main10 SET_D3D_MANAGER(dxgi manager) -> 00000000
+HEVC hevc_main10 manager refcount before=1 after=2
+HEVC output MFVideoFormat_P010 not offered before the stream (c00d36b9); first offered type -> 00000000
+HEVC hevc_main10 configure -> 00000000
+HEVC hevc_main10 output types -> c00d36b9 count=1 [NV12]
+HEVC hevc_main10 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER size=38016 lookahead=0 align=0
+HEVC hevc_main10 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=38016 align=0
+HEVC hevc_main10 with MFVideoFormat_NV12 GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER size=38016 lookahead=0 align=0
+HEVC hevc_main10 with MFVideoFormat_NV12 GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES|MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_OUTPUT_STREAM_PROVIDES_SAMPLES size=38016 align=0
+HEVC hevc_main10 stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_main10 texture: 176x144 fmt=DXGI_FORMAT_P010 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_main10 output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_main10 output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_main10 output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_main10 output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_main10 output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_main10 output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_main10 output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_main10 output 7: buffers=1 dxgi=1 sub=0 barcode=7
+HEVC hevc_main10 drain output 8: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_main10 drain output 9: buffers=1 dxgi=1 sub=0 barcode=9
+HEVC hevc_main10 drain output 10: buffers=1 dxgi=1 sub=0 barcode=10
+HEVC hevc_main10 drain output 11: buffers=1 dxgi=1 sub=0 barcode=11
+HEVC hevc_main10 outputs=12 distinct_textures=6 subs=[0,0,0,0,0,0,0,0,0,0,0,0]
+HEVC hevc_main10 ProcessOutput with a client sample -> 80070057 sample=client
+HEVC hevc_main10 NOTIFY_START_OF_STREAM after flush -> 00000000
+HEVC hevc_main10 hold texture: 176x144 fmt=DXGI_FORMAT_P010 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_main10 hold output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_main10 hold output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_main10 hold output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_main10 hold output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_main10 hold output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_main10 hold output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_main10 hold output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_main10 hold output 7: buffers=1 dxgi=1 sub=0 barcode=7
+HEVC hevc_main10 hold drain output 8: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_main10 hold drain output 9: buffers=1 dxgi=1 sub=0 barcode=9
+HEVC hevc_main10 hold drain output 10: buffers=1 dxgi=1 sub=0 barcode=10
+HEVC hevc_main10 hold drain output 11: buffers=1 dxgi=1 sub=0 barcode=11
+HEVC hevc_main10 hold outputs=12 distinct_textures=12 subs=[0,0,0,0,0,0,0,0,0,0,0,0]
+HEVC hevc_main10 hold min=0 texture: 176x144 fmt=DXGI_FORMAT_P010 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_main10 hold min=0 output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_main10 hold min=0 output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_main10 hold min=0 output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_main10 hold min=0 output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_main10 hold min=0 output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_main10 hold min=0 output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_main10 hold min=0 output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_main10 hold min=0 output 7: buffers=1 dxgi=1 sub=0 barcode=7
+HEVC hevc_main10 hold min=0 drain output 8: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_main10 hold min=0 drain output 9: buffers=1 dxgi=1 sub=0 barcode=9
+HEVC hevc_main10 hold min=0 drain output 10: buffers=1 dxgi=1 sub=0 barcode=10
+HEVC hevc_main10 hold min=0 drain output 11: buffers=1 dxgi=1 sub=0 barcode=11
+HEVC hevc_main10 hold min=0 outputs=12 distinct_textures=12 subs=[0,0,0,0,0,0,0,0,0,0,0,0]
+HEVC hevc_main10 hold min=4 texture: 176x144 fmt=DXGI_FORMAT_P010 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_main10 hold min=4 output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_main10 hold min=4 output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_main10 hold min=4 output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_main10 hold min=4 output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_main10 hold min=4 output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_main10 hold min=4 output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_main10 hold min=4 output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_main10 hold min=4 output 7: buffers=1 dxgi=1 sub=0 barcode=7
+HEVC hevc_main10 hold min=4 drain output 8: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_main10 hold min=4 drain output 9: buffers=1 dxgi=1 sub=0 barcode=9
+HEVC hevc_main10 hold min=4 drain output 10: buffers=1 dxgi=1 sub=0 barcode=10
+HEVC hevc_main10 hold min=4 drain output 11: buffers=1 dxgi=1 sub=0 barcode=11
+HEVC hevc_main10 hold min=4 outputs=12 distinct_textures=12 subs=[0,0,0,0,0,0,0,0,0,0,0,0]
+HEVC hevc_main10 hold min=16 texture: 176x144 fmt=DXGI_FORMAT_P010 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_main10 hold min=16 output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_main10 hold min=16 output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_main10 hold min=16 output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_main10 hold min=16 output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_main10 hold min=16 output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_main10 hold min=16 output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_main10 hold min=16 output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_main10 hold min=16 output 7: buffers=1 dxgi=1 sub=0 barcode=7
+HEVC hevc_main10 hold min=16 drain output 8: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_main10 hold min=16 drain output 9: buffers=1 dxgi=1 sub=0 barcode=9
+HEVC hevc_main10 hold min=16 drain output 10: buffers=1 dxgi=1 sub=0 barcode=10
+HEVC hevc_main10 hold min=16 drain output 11: buffers=1 dxgi=1 sub=0 barcode=11
+HEVC hevc_main10 hold min=16 outputs=12 distinct_textures=12 subs=[0,0,0,0,0,0,0,0,0,0,0,0]
+HEVC hevc_main10 [stream BINDFLAGS=SHADER_RESOURCE] attribute store -> 00000000
+HEVC output MFVideoFormat_P010 not offered before the stream (c00d36b9); first offered type -> 00000000
+HEVC hevc_main10 [stream BINDFLAGS=SHADER_RESOURCE] stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_main10 [stream BINDFLAGS=SHADER_RESOURCE] texture: 176x144 fmt=DXGI_FORMAT_P010 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_main10 [stream BINDFLAGS=SHADER_RESOURCE] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_main10 [stream BINDFLAGS=SHADER_RESOURCE] output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_main10 [stream BINDFLAGS=SHADER_RESOURCE] output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_main10 [stream BINDFLAGS=SHADER_RESOURCE] output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_main10 [stream BINDFLAGS=SHADER_RESOURCE] output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_main10 [stream BINDFLAGS=SHADER_RESOURCE] output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_main10 [stream BINDFLAGS=SHADER_RESOURCE] output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_main10 [stream BINDFLAGS=SHADER_RESOURCE] output 7: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_main10 [stream BINDFLAGS=SHADER_RESOURCE] outputs=8 distinct_textures=6 subs=[0,0,0,0,0,0,0,0]
+HEVC hevc_main10 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] attribute store -> 00000000
+HEVC output MFVideoFormat_P010 not offered before the stream (c00d36b9); first offered type -> 00000000
+HEVC hevc_main10 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_main10 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] texture: 176x144 fmt=DXGI_FORMAT_P010 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_main10 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_main10 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_main10 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_main10 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_main10 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_main10 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_main10 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_main10 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] output 7: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_main10 [stream BINDFLAGS=DECODER|SHADER_RESOURCE] outputs=8 distinct_textures=6 subs=[0,0,0,0,0,0,0,0]
+HEVC hevc_main10 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] attribute store -> 00000000
+HEVC output MFVideoFormat_P010 not offered before the stream (c00d36b9); first offered type -> 00000000
+HEVC hevc_main10 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_main10 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] texture: 176x144 fmt=DXGI_FORMAT_P010 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_main10 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_main10 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_main10 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_main10 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_main10 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_main10 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_main10 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_main10 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] output 7: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_main10 [mft BINDFLAGS=DECODER|SHADER_RESOURCE] outputs=8 distinct_textures=6 subs=[0,0,0,0,0,0,0,0]
+HEVC hevc_main10 [stream USAGE=STAGING] attribute store -> 00000000
+HEVC output MFVideoFormat_P010 not offered before the stream (c00d36b9); first offered type -> 00000000
+HEVC hevc_main10 [stream USAGE=STAGING] stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_main10 [stream USAGE=STAGING] texture: 176x144 fmt=DXGI_FORMAT_P010 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_main10 [stream USAGE=STAGING] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_main10 [stream USAGE=STAGING] output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_main10 [stream USAGE=STAGING] output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_main10 [stream USAGE=STAGING] output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_main10 [stream USAGE=STAGING] output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_main10 [stream USAGE=STAGING] output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_main10 [stream USAGE=STAGING] output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_main10 [stream USAGE=STAGING] output 7: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_main10 [stream USAGE=STAGING] outputs=8 distinct_textures=6 subs=[0,0,0,0,0,0,0,0]
+HEVC hevc_main10 [stream SHARED=1] attribute store -> 00000000
+HEVC output MFVideoFormat_P010 not offered before the stream (c00d36b9); first offered type -> 00000000
+HEVC hevc_main10 [stream SHARED=1] stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_main10 [stream SHARED=1] outputs=0 distinct_textures=0 subs=[]
+HEVC hevc_main10 [stream SHARED_WITHOUT_MUTEX=1] attribute store -> 00000000
+HEVC output MFVideoFormat_P010 not offered before the stream (c00d36b9); first offered type -> 00000000
+HEVC hevc_main10 [stream SHARED_WITHOUT_MUTEX=1] stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_main10 [stream SHARED_WITHOUT_MUTEX=1] texture: 176x144 fmt=DXGI_FORMAT_P010 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=D3D11_RESOURCE_MISC_SHARED cpu=0
+HEVC hevc_main10 [stream SHARED_WITHOUT_MUTEX=1] output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_main10 [stream SHARED_WITHOUT_MUTEX=1] output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_main10 [stream SHARED_WITHOUT_MUTEX=1] output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_main10 [stream SHARED_WITHOUT_MUTEX=1] output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_main10 [stream SHARED_WITHOUT_MUTEX=1] output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_main10 [stream SHARED_WITHOUT_MUTEX=1] output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_main10 [stream SHARED_WITHOUT_MUTEX=1] output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_main10 [stream SHARED_WITHOUT_MUTEX=1] output 7: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_main10 [stream SHARED_WITHOUT_MUTEX=1] outputs=8 distinct_textures=6 subs=[0,0,0,0,0,0,0,0]
+HEVC output MFVideoFormat_P010 not offered before the stream (c00d36b9); first offered type -> 00000000
+HEVC hevc_main10 before reset stream change after 0 outputs; SetOutputType -> 00000000
+HEVC hevc_main10 before reset texture: 176x144 fmt=DXGI_FORMAT_P010 array=1 mips=1 usage=D3D11_USAGE_DEFAULT bind=D3D11_BIND_DECODER misc=0 cpu=0
+HEVC hevc_main10 before reset output 0: buffers=1 dxgi=1 sub=0 barcode=0
+HEVC hevc_main10 before reset output 1: buffers=1 dxgi=1 sub=0 barcode=1
+HEVC hevc_main10 before reset output 2: buffers=1 dxgi=1 sub=0 barcode=2
+HEVC hevc_main10 before reset output 3: buffers=1 dxgi=1 sub=0 barcode=3
+HEVC hevc_main10 before reset output 4: buffers=1 dxgi=1 sub=0 barcode=4
+HEVC hevc_main10 before reset output 5: buffers=1 dxgi=1 sub=0 barcode=5
+HEVC hevc_main10 before reset output 6: buffers=1 dxgi=1 sub=0 barcode=6
+HEVC hevc_main10 before reset output 7: buffers=1 dxgi=1 sub=0 barcode=8
+HEVC hevc_main10 before reset outputs=8 distinct_textures=6 subs=[0,0,0,0,0,0,0,0]
+HEVC hevc_main10 ResetDevice(dev2) mid-stream -> 00000000
+HEVC hevc_main10 ProcessOutput after ResetDevice -> c00d6d72
+HEVC hevc_main10 GetVideoService(ID3D11VideoDevice) -> 00000000
+HEVC hevc_main10 before clear ProcessOutput after 0 outputs: blocks
+HEVC hevc_main10 before clear ProcessOutput stays blocked; codec run ends here
+HEVC hevc_main10 child process exit 00005354

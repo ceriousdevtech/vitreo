@@ -222,8 +222,10 @@ TEST_P(Msi_customaction_Test, AsyncExe) {
     EXPECT_EQ(process.waited, 1);
 }
 
-// No Active Scripting engine: script actions fail loudly (1720), and the
-// Continue bit turns that into success as for any action failure.
+// A process without script services (this fake has none): a VBScript action
+// fails with 2738 ("Could not access VBScript run time"), JScript with 2739
+// (Vitreo has no JScript engine); Continue turns either into success. The
+// script path itself is tested end to end in test_msi_remote.cpp.
 TEST_P(Msi_customaction_Test, ScriptActionsFailLoudly) {
     EXPECT_EQ(run("CaVbs", 38, "", "Function F: F = 1: End Function"), 1603u);
     EXPECT_EQ(run("CaJs", 37 + 64, "", "function f() { return 1; }"), 0u);

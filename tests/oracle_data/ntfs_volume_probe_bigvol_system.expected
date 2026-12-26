@@ -1,0 +1,53 @@
+probe bits=64 mode=bigvol
+open_volume ok=1 gle=0
+== bigvol C
+bps=512 spc=8 total_sectors_nonzero=1 mft_lcn=786432 mftmirr_lcn=2 cpr=0xf6 cpi=0x01
+total_clusters_ge_2^28=1 mft2_lcn=2 zone_start_ge_mft=1 total_reserved_nonneg=1
+record 0: STANDARD_INFORMATION(r 72) FILE_NAME(r 74) DATA(nr size=2416967680) BITMAP(nr size=299008)
+record 2: STANDARD_INFORMATION(r 72) FILE_NAME(r 82) DATA(nr size=67108864)
+record 6: STANDARD_INFORMATION(r 72) FILE_NAME(r 80) DATA(nr size=61013312) DATA:$SRAT(r 68)
+record 8: STANDARD_INFORMATION(r 72) FILE_NAME(r 82) DATA(r 0) DATA:$Bad(nr size=1999284203520)
+record 9: STANDARD_INFORMATION(r 72) ATTRIBUTE_LIST(nr size=424) FILE_NAME(r 80) INDEX_ROOT:$SDH(r 112) INDEX_ROOT:$SII(r 152)
+record 10: STANDARD_INFORMATION(r 72) FILE_NAME(r 80) DATA(nr size=131072) DATA:$Info(r 32)
+record 11: STANDARD_INFORMATION(r 72) FILE_NAME(r 80) INDEX_ROOT:$I30(r 656)
+named 'Program Files' seq_nonzero=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=2 attr_ofs=56 flags=0x3 used=744 alloc=1024 base=0000000000000000 next_attr=12 rec_no=1103
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x1 maxver=0 ver=0 class=0 owner=0 sec=271 quota=0 usn_nonzero=1 times_eq=0,0,0
+  attr FILE_NAME(0x30) len=112 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=8 value_len=82 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x10000001 reparse=0 nlen=8 ns=2 name=PROGRA~1
+  attr FILE_NAME(0x30) len=120 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=7 value_len=92 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x10000001 reparse=0 nlen=13 ns=1 name=Program Files
+  attr OBJECT_ID(0x40) len=40 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=9 value_len=16 value_ofs=24 indexed=0
+  attr INDEX_ROOT(0x90) len=88 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=11 name=$I30 value_len=56 value_ofs=32 indexed=0
+  attr INDEX_ALLOCATION(0xa0) len=80 nonres=1 name_len=4 name_ofs=64 flags=0x0 id=4 name=$I30 lowvcn=0 highvcn=4 mp_ofs=72 cu=0 alloc=20480 size=20480 init=20480 runs=1 [vcn0 lcn11986 x5]
+  attr BITMAP(0xb0) len=40 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=5 name=$I30 value_len=8 value_ofs=32 indexed=0
+    bytes=1f00000000000000
+  attr LOGGED_UTILITY_STREAM(0x100) len=104 nonres=0 name_len=9 name_ofs=24 flags=0x0 id=10 name=$TXF_DATA value_len=56 value_ofs=48 indexed=0
+  end_marker_at=736
+named 'Windows' seq_nonzero=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x3 used=616 alloc=1024 base=0000000000000000 next_attr=10 rec_no=3612
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x0 maxver=0 ver=0 class=0 owner=0 sec=271 quota=0 usn_nonzero=1 times_eq=0,0,0
+  attr FILE_NAME(0x30) len=104 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=6 value_len=80 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x10000000 reparse=0 nlen=7 ns=0 name=Windows
+  attr OBJECT_ID(0x40) len=40 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=8 value_len=16 value_ofs=24 indexed=0
+  attr INDEX_ROOT(0x90) len=88 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=9 name=$I30 value_len=56 value_ofs=32 indexed=0
+  attr INDEX_ALLOCATION(0xa0) len=80 nonres=1 name_len=4 name_ofs=64 flags=0x0 id=3 name=$I30 lowvcn=0 highvcn=5 mp_ofs=72 cu=0 alloc=24576 size=24576 init=24576 runs=1 [vcn0 lcn22241 x6]
+  attr BITMAP(0xb0) len=40 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=4 name=$I30 value_len=8 value_ofs=32 indexed=0
+    bytes=3f00000000000000
+  attr LOGGED_UTILITY_STREAM(0x100) len=104 nonres=0 name_len=9 name_ofs=24 flags=0x0 id=7 name=$TXF_DATA value_len=56 value_ofs=48 indexed=0
+  end_marker_at=608
+named 'Users' seq_nonzero=1
+  sig=FILE usa_ofs=48 usa_count=3 lsn_nonzero=1 seq=1 links=1 attr_ofs=56 flags=0x3 used=576 alloc=1024 base=0000000000000000 next_attr=8 rec_no=3555
+  attr STANDARD_INFORMATION(0x10) len=96 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=0 value_len=72 value_ofs=24 indexed=0
+    si attrs=0x1 maxver=0 ver=0 class=0 owner=0 sec=530 quota=0 usn_nonzero=1 times_eq=0,0,0
+  attr FILE_NAME(0x30) len=104 nonres=0 name_len=0 name_ofs=0 flags=0x0 id=6 value_len=76 value_ofs=24 indexed=1
+    fn parent=0005000000000005 alloc=0 size=0 flags=0x10000001 reparse=0 nlen=5 ns=0 name=Users
+  attr INDEX_ROOT(0x90) len=88 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=5 name=$I30 value_len=56 value_ofs=32 indexed=0
+  attr INDEX_ALLOCATION(0xa0) len=80 nonres=1 name_len=4 name_ofs=64 flags=0x0 id=3 name=$I30 lowvcn=0 highvcn=0 mp_ofs=72 cu=0 alloc=4096 size=4096 init=4096 runs=1 [vcn0 lcn3682229 x1]
+  attr BITMAP(0xb0) len=40 nonres=0 name_len=4 name_ofs=24 flags=0x0 id=4 name=$I30 value_len=8 value_ofs=32 indexed=0
+    bytes=0100000000000000
+  attr LOGGED_UTILITY_STREAM(0x100) len=104 nonres=0 name_len=9 name_ofs=24 flags=0x0 id=7 name=$TXF_DATA value_len=56 value_ofs=48 indexed=0
+  end_marker_at=568
+lock_system_volume ok=0 gle=5

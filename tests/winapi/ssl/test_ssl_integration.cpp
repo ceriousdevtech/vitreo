@@ -118,7 +118,7 @@ protected:
 };
 
 // =============================================================================
-// 1. BCryptGenRandom — entropy smoke tests
+// 1. BCryptGenRandom -- entropy smoke tests
 // =============================================================================
 
 // Steam calls: BCryptGenRandom(NULL, buf, 32, BCRYPT_USE_SYSTEM_PREFERRED_RNG)
@@ -197,7 +197,7 @@ TEST_F(SslIntegrationTest, BCryptGenRandom_SmallBuffer_Works) {
 }
 
 // =============================================================================
-// 2. Steam cert-chain sequence — verifies what happens during SSL_CTX_new
+// 2. Steam cert-chain sequence -- verifies what happens during SSL_CTX_new
 // =============================================================================
 //
 // When Steam's embedded OpenSSL builds its certificate store it calls:
@@ -378,7 +378,7 @@ TEST_F(SslIntegrationTest, FullSteamSslPreClientHelloSequence) {
 }
 
 // =============================================================================
-// 4. Live TLS handshake tests (DISABLED_ — require network access)
+// 4. Live TLS handshake tests (DISABLED_ -- require network access)
 //
 // These tests make a real connection to an HTTPS server and complete a TLS
 // handshake using macOS SecureTransport, proving the underlying socket
@@ -529,7 +529,7 @@ TEST(SslLiveTest, DISABLED_TlsHandshakeReceivesHttpResponse) {
         CFRelease(ctx);
     }
     ::close(fd);
-    // errSSLClosedGraceful (-9805): server sent TLS close_notify — normal for Connection: close
+    // errSSLClosedGraceful (-9805): server sent TLS close_notify -- normal for Connection: close
     EXPECT_TRUE(st == noErr || st == errSSLClosedGraceful)
         << "TLS handshake or HTTP read failed: OSStatus=" << st;
 }

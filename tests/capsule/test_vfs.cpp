@@ -13,6 +13,8 @@
 #include <future>
 #include <string>
 #include <system_error>
+#include <thread>
+#include <vector>
 #include <unistd.h>
 #include <sys/wait.h>
 
@@ -21,6 +23,7 @@
 #include "capsule/vfs/host_filesystem.hpp"
 #include "capsule/vfs/directory.hpp"
 #include "capsule/vfs/win32_full_path.hpp"
+#include "vitreo/filetime.hpp"
 
 using namespace vitreo;
 using namespace vitreo::capsule;
@@ -130,7 +133,7 @@ TEST_F(VfsTest, DuplicatedFilesShareReadWriteSeekAndInheritedPositions) {
 }
 
 namespace {
-struct EnumerationGate {
+struct FileOperationGate {
     std::promise<void> entered;
     std::promise<void> release;
     std::atomic<bool> destroyed{false};
@@ -139,7 +142,7 @@ struct EnumerationGate {
 class PausedEnumerationFileSystem : public HostFileSystem {
 public:
     PausedEnumerationFileSystem(std::string root,
-                               std::shared_ptr<EnumerationGate> gate)
+                               std::shared_ptr<FileOperationGate> gate)
         : HostFileSystem(std::move(root)), gate_(std::move(gate)) {}
     ~PausedEnumerationFileSystem() override { gate_->destroyed = true; }
 
@@ -150,14 +153,61 @@ public:
         return HostFileSystem::list_dir(path);
     }
 private:
-    std::shared_ptr<EnumerationGate> gate_;
+    std::shared_ptr<FileOperationGate> gate_;
+};
+
+class PausedFlushFileSystem : public HostFileSystem {
+public:
+    PausedFlushFileSystem(std::string root, std::shared_ptr<FileOperationGate> gate)
+        : HostFileSystem(std::move(root)), gate_(std::move(gate)) {}
+    ~PausedFlushFileSystem() override { gate_->destroyed = true; }
+
+    Result<void, VfsError> flush(FileHandle handle) override {
+        gate_->entered.set_value();
+        gate_->release.get_future().wait();
+        return HostFileSystem::flush(handle);
+    }
+
+private:
+    std::shared_ptr<FileOperationGate> gate_;
 };
 } // namespace
+
+TEST_F(VfsTest, FlushAllowsUnrelatedIoAndRetainsOriginalMount) {
+    using namespace std::chrono_literals;
+    Vfs vfs;
+    auto gate = std::make_shared<FileOperationGate>();
+    auto entered = gate->entered.get_future();
+    ASSERT_TRUE(vfs.mount_drive('C',
+        std::make_unique<PausedFlushFileSystem>(test_root_, gate)).is_ok());
+    auto file = vfs.open("C:\\test.txt", AccessMode::ReadWrite, ShareMode::All,
+                         CreationDisposition::OpenExisting);
+    ASSERT_TRUE(file.is_ok());
+    auto flushing = std::async(std::launch::async, [&] { return vfs.flush(file.value()); });
+    if (entered.wait_for(2s) != std::future_status::ready) {
+        gate->release.set_value();
+        flushing.wait();
+        FAIL() << "Flush did not start";
+    }
+    auto unrelated = std::async(std::launch::async, [&] {
+        EXPECT_TRUE(vfs.stat("C:\\subdir\\nested.txt").is_ok());
+        EXPECT_TRUE(vfs.unmount_drive('C').is_ok());
+        EXPECT_FALSE(gate->destroyed.load());
+        EXPECT_TRUE(vfs.mount_drive('C',
+            std::make_unique<HostFileSystem>(test_root_ + "/subdir")).is_ok());
+    });
+    const auto progressed = unrelated.wait_for(2s);
+    gate->release.set_value();
+    unrelated.get();
+    EXPECT_TRUE(flushing.get().is_ok());
+    EXPECT_EQ(progressed, std::future_status::ready);
+    EXPECT_TRUE(gate->destroyed.load());
+}
 
 TEST_F(VfsTest, EnumerationAllowsFileIoAndRetainsUnmountedFilesystem) {
     using namespace std::chrono_literals;
     Vfs vfs;
-    auto gate = std::make_shared<EnumerationGate>();
+    auto gate = std::make_shared<FileOperationGate>();
     auto entered = gate->entered.get_future();
     ASSERT_TRUE(vfs.mount_drive('C',
         std::make_unique<PausedEnumerationFileSystem>(test_root_, gate)).is_ok());
@@ -354,6 +404,44 @@ TEST_F(VfsTest, GeneratedFileLookupFollowsTheWow64View) {
     EXPECT_EQ(first_byte("C:\\Windows\\SysWOW64\\prog.exe"), 0x32);
     Vfs::set_thread_redirection_disabled(false);
     EXPECT_TRUE(vfs.is_generated_file("C:\\Windows\\System32\\prog.exe"));
+}
+
+TEST_F(VfsTest, ExactGeneratedLookupUsesOnlyMatchingListedLeaf) {
+    std::filesystem::create_directories(test_root_ + "/Windows/System32");
+    Vfs vfs;
+    ASSERT_TRUE(vfs.mount_drive(
+        'C', std::make_unique<HostFileSystem>(test_root_)).is_ok());
+    auto bytes = std::make_shared<const std::vector<u8>>(42, 0);
+    int listings = 0;
+    vfs.set_generated_file_lookup(
+        [&](std::string_view path, std::string& leaf) {
+            leaf = path.ends_with("ONE.DLL") ? "One.dll" : "wrong.dll";
+            return bytes;
+        },
+        [&](std::string_view) {
+            ++listings;
+            return std::vector<std::pair<std::string, u64>>{
+                {"One.dll", bytes->size()}, {"Two.dll", bytes->size()}};
+        });
+    const std::string dir = "C:\\Windows\\System32";
+    auto check = [&](const char* requested, const char* expected) {
+        auto file = vfs.open(dir + "\\" + requested, AccessMode::Read,
+                             ShareMode::Read, CreationDisposition::OpenExisting);
+        ASSERT_TRUE(file.is_ok());
+        auto path = vfs.final_path_for_handle(file.value());
+        ASSERT_TRUE(path.is_ok());
+        EXPECT_EQ(path.value(), dir + "\\" + expected);
+        EXPECT_TRUE(vfs.close(file.value()).is_ok());
+    };
+    check("ONE.DLL", "One.dll");
+    EXPECT_EQ(listings, 0);
+    check("TWO.DLL", "Two.dll");
+    EXPECT_EQ(listings, 1);
+    auto entries = vfs.list_dir(dir);
+    ASSERT_TRUE(entries.is_ok());
+    EXPECT_EQ(listings, 2);
+    ASSERT_EQ(entries.value().size(), 2u);
+    for (const auto& entry : entries.value()) EXPECT_EQ(entry.info.size, bytes->size());
 }
 
 TEST_F(VfsTest, GeneratedFileSourceServesFilesTheMountLacksOnDemand) {
@@ -959,6 +1047,126 @@ TEST_F(VfsTest, ReadAdvancesPositionAndInterleavesWithSeek) {
     (void)vfs.close(handle);
 }
 
+// Learn, "Synchronization and File Position"; files_core_probe
+// sync_ReadFile_overlapped*, async_ReadFile_*.
+TEST_F(VfsTest, ReadAtReadsAtItsOffsetAndMovesThePointerWhenAsked) {
+    Vfs vfs;
+    ASSERT_TRUE(vfs.mount_drive('C', std::make_unique<HostFileSystem>(test_root_)).is_ok());
+    const auto opened = vfs.open("C:\\test.txt", AccessMode::Read, ShareMode::All,
+                                 CreationDisposition::OpenExisting);
+    ASSERT_TRUE(opened.is_ok());
+    FileHandle handle = opened.value();
+    const auto pointer = [&] { return vfs.seek(handle, 0, SeekOrigin::Current).value(); };
+    const auto read_at = [&](u64 offset, usize count, bool move) {
+        std::array<u8, 16> buffer{};
+        const auto got = vfs.read_at(handle, offset, std::span<u8>(buffer.data(), count), move);
+        return got.is_ok() ? std::string(buffer.begin(), buffer.begin() + got.value())
+                           : std::string("failed");
+    };
+    const auto check = [&] {
+        ASSERT_TRUE(vfs.seek(handle, 2, SeekOrigin::Begin).is_ok());
+        EXPECT_EQ(read_at(7, 3, false), "VFS");
+        EXPECT_EQ(pointer(), 2u);
+        EXPECT_EQ(read_at(7, 16, true), "VFS!");  // up to the end of the file
+        EXPECT_EQ(pointer(), 11u);
+        EXPECT_EQ(read_at(0, 5, true), "Hello");
+        EXPECT_EQ(pointer(), 5u);
+        for (const u64 beyond : {u64{11}, u64{12}, u64{1} << 40}) {
+            EXPECT_EQ(read_at(beyond, 4, true), "") << beyond;
+            EXPECT_EQ(pointer(), 5u) << beyond;
+        }
+        EXPECT_EQ(read_at(9, 0, true), "");  // a read of no bytes still sets it
+        EXPECT_EQ(pointer(), 9u);
+        EXPECT_EQ(vfs.read_at(handle, u64{1} << 63, {}, true).error(), VfsError::InvalidArgument);
+    };
+    check();
+    {
+        SCOPED_TRACE("a descriptor that shares its position");
+        const auto fd = vfs.duplicate_native_fd(handle);
+        ASSERT_TRUE(fd.is_ok());
+        check();
+        EXPECT_EQ(::lseek(fd.value(), 0, SEEK_CUR), 9);
+        ::close(fd.value());
+    }
+    ASSERT_TRUE(vfs.close(handle).is_ok());
+    EXPECT_EQ(vfs.read_at(handle, 0, {}, false).error(), VfsError::InvalidHandle);
+    const auto writer = vfs.open("C:\\test.txt", AccessMode::Write, ShareMode::All,
+                                 CreationDisposition::OpenExisting);
+    ASSERT_TRUE(writer.is_ok());
+    std::array<u8, 4> bytes{};
+    EXPECT_EQ(vfs.read_at(writer.value(), 0, bytes, false).error(), VfsError::AccessDenied);
+    EXPECT_TRUE(vfs.close(writer.value()).is_ok());
+}
+
+TEST_F(VfsTest, ReadsOfOneFileRunBesideEachOtherAndItsClose) {
+    constexpr u32 kBlock = 4096;
+    constexpr u32 kBlocks = 64;
+    {
+        std::ofstream file(test_root_ + "/blocks.bin", std::ios::binary);
+        for (u32 b = 0; b < kBlocks; ++b) file << std::string(kBlock, static_cast<char>(b + 1));
+    }
+    Vfs vfs;
+    ASSERT_TRUE(vfs.mount_drive('C', std::make_unique<HostFileSystem>(test_root_)).is_ok());
+    const auto opened = vfs.open("C:\\blocks.bin", AccessMode::Read, ShareMode::All,
+                                 CreationDisposition::OpenExisting);
+    ASSERT_TRUE(opened.is_ok());
+    std::atomic<u32> wrong{0};
+    std::atomic<u32> reads{0};
+    std::vector<std::thread> threads;
+    for (u32 t = 0; t < 6; ++t) {
+        threads.emplace_back([&, t] {
+            std::vector<u8> buffer(kBlock);
+            for (u32 i = 0; i < 100000; ++i) {
+                const u32 block = (i * 7 + t * 11) % kBlocks;
+                const auto got = vfs.read_at(opened.value(), u64{block} * kBlock, buffer, (t & 1) != 0);
+                if (got.is_err()) {  // closed
+                    wrong += got.error() != VfsError::InvalidHandle;
+                    return;
+                }
+                wrong += got.value() != kBlock || buffer.front() != block + 1 ||
+                         buffer.back() != block + 1;
+                ++reads;
+            }
+        });
+    }
+    while (reads.load() < 5000 && wrong.load() == 0) std::this_thread::yield();
+    EXPECT_TRUE(vfs.close(opened.value()).is_ok());
+    for (auto& thread : threads) thread.join();
+    EXPECT_EQ(wrong.load(), 0u);
+}
+
+TEST_F(VfsTest, ADiskReadKeepsNoOtherCallWaiting) {
+    Vfs vfs;
+    ASSERT_TRUE(vfs.mount_drive('C', std::make_unique<HostFileSystem>(test_root_)).is_ok());
+    // An empty pipe stands for a disk that takes its time.
+    int ends[2];
+    ASSERT_EQ(::pipe(ends), 0);
+    const auto slow = vfs.adopt_native_fd(ends[0], AccessMode::Read, ShareMode::All, "slow");
+    ASSERT_TRUE(slow.is_ok());
+    std::atomic<bool> started{false};
+    std::thread reader([&] {
+        u8 byte = 0;
+        started = true;
+        EXPECT_EQ(vfs.read(slow.value(), std::span<u8>(&byte, 1)).value(), 1u);
+    });
+    while (!started) std::this_thread::yield();
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    auto others = std::async(std::launch::async, [&] {
+        const auto file = vfs.open("C:\\test.txt", AccessMode::Read, ShareMode::All,
+                                   CreationDisposition::OpenExisting);
+        std::array<u8, 5> bytes{};
+        const bool read = vfs.read_at(file.value(), 0, bytes, false).is_ok() &&
+                          vfs.read(file.value(), bytes).is_ok();
+        return read && vfs.stat("C:\\test.txt").is_ok() && vfs.close(file.value()).is_ok();
+    });
+    EXPECT_EQ(others.wait_for(std::chrono::seconds(2)), std::future_status::ready);
+    ASSERT_EQ(::write(ends[1], "x", 1), 1);
+    reader.join();
+    EXPECT_TRUE(others.get());
+    EXPECT_TRUE(vfs.close(slow.value()).is_ok());
+    ::close(ends[1]);
+}
+
 TEST_F(VfsTest, CloseInvalidHandle) {
     Vfs vfs;
     ASSERT_TRUE(vfs.mount_drive('C', std::make_unique<HostFileSystem>(test_root_)).is_ok());
@@ -1018,7 +1226,7 @@ TEST_F(VfsTest, StatNonExistent) {
     
     auto result = vfs.stat("C:\\nonexistent");
     EXPECT_TRUE(result.is_err());
-    // Parent (the drive root) exists — missing leaf, not a missing path.
+    // Parent (the drive root) exists -- missing leaf, not a missing path.
     EXPECT_EQ(result.error(), VfsError::FileNotFound);
 }
 
@@ -1210,6 +1418,78 @@ TEST(FileTimeTest, CurrentFileTime) {
     EXPECT_GE(time2, time1);
 }
 
+// filetime_tick_probe: a new file's times equal the coarse system time that
+// KUSER_SHARED_DATA.SystemTime publishes. Outside a guest runtime, the VFS
+// uses the same coarse period to derive its time from the host clock.
+constexpr u64 kClockTick100ns = 156250;
+
+TEST(FileTimeTest, CurrentFileTimeIsTheKuserSystemTimeClock) {
+    const u64 before = filetime_now_system_clock();
+    const u64 now = current_file_time();
+    const u64 after = filetime_now_system_clock();
+    EXPECT_GE(now + kClockTick100ns, before);
+    EXPECT_LE(now, after + kClockTick100ns);
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    EXPECT_NE(current_file_time(), now);
+}
+
+TEST_F(VfsTest, NewFilesTakeTheSystemTimeAndDifferTenMillisecondsApart) {
+    Vfs vfs;
+    ASSERT_TRUE(vfs.mount_drive(
+        'C', std::make_unique<HostFileSystem>(test_root_)).is_ok());
+    std::array<FileInfo, 2> info{};
+    for (usize i = 0; i < info.size(); ++i) {
+        if (i != 0) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        const std::string path = "C:\\tick" + std::to_string(i) + ".dat";
+        const u64 before = current_file_time();
+        auto opened = vfs.open(path, AccessMode::ReadWrite, ShareMode::All,
+                               CreationDisposition::CreateNew);
+        const u64 after = current_file_time();
+        ASSERT_TRUE(opened.is_ok());
+        (void)vfs.close(opened.value());
+        auto stat = vfs.stat(path);
+        ASSERT_TRUE(stat.is_ok());
+        info[i] = stat.value();
+        EXPECT_GE(info[i].creation_time, before);
+        EXPECT_LE(info[i].creation_time, after);
+        EXPECT_EQ(info[i].last_write_time, info[i].creation_time);
+        EXPECT_EQ(info[i].last_access_time, info[i].creation_time);
+    }
+    EXPECT_NE(info[0].creation_time, info[1].creation_time);
+}
+
+TEST_F(VfsTest, AlwaysDispositionsStampOnlyNewFiles) {
+    Vfs vfs;
+    ASSERT_TRUE(vfs.mount_drive(
+        'C', std::make_unique<HostFileSystem>(test_root_)).is_ok());
+    for (auto disposition : {CreationDisposition::CreateAlways,
+                             CreationDisposition::OpenAlways}) {
+        const std::string path = "C:\\always" +
+            std::to_string(static_cast<unsigned>(disposition)) + ".dat";
+        const u64 before = current_file_time();
+        auto first = vfs.open(path, AccessMode::ReadWrite, ShareMode::All,
+                              disposition);
+        const u64 after = current_file_time();
+        ASSERT_TRUE(first.is_ok());
+        auto initial = vfs.stat_handle(first.value());
+        ASSERT_TRUE(initial.is_ok());
+        (void)vfs.close(first.value());
+        EXPECT_GE(initial.value().creation_time, before);
+        EXPECT_LE(initial.value().creation_time, after);
+        EXPECT_EQ(initial.value().last_write_time, initial.value().creation_time);
+        EXPECT_EQ(initial.value().last_access_time, initial.value().creation_time);
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        auto second = vfs.open(path, AccessMode::ReadWrite, ShareMode::All,
+                               disposition);
+        ASSERT_TRUE(second.is_ok());
+        auto reopened = vfs.stat_handle(second.value());
+        ASSERT_TRUE(reopened.is_ok());
+        (void)vfs.close(second.value());
+        EXPECT_EQ(reopened.value().creation_time, initial.value().creation_time);
+    }
+}
+
 // =============================================================================
 // VfsError Tests
 // =============================================================================
@@ -1252,7 +1532,7 @@ TEST(FileAttributesTest, BitwiseOr) {
 // POSIX collapses both cases into ENOENT, but Windows reports
 // ERROR_FILE_NOT_FOUND (2) when only the final component is absent and
 // ERROR_PATH_NOT_FOUND (3) when a directory along the way is absent.
-// Applications branch on the difference — the StarCraft: Brood War installer
+// Applications branch on the difference -- the StarCraft: Brood War installer
 // treats a missing file as "nothing to back up" but a missing path as fatal,
 // and aborted with "Error 3: The system cannot find the path specified" when
 // Vitreo reported PathNotFound for an absent map file in an existing folder.

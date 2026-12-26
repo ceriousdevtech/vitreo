@@ -4,7 +4,7 @@
 /// @brief Timeline fences: the value, and the ordering.
 ///
 /// `GpuCompletion` waits for one submission. A timeline is a monotonic 64-bit
-/// counter that work signals and that other work waits on by value — what
+/// counter that work signals and that other work waits on by value -- what
 /// `ID3D11Device5::CreateFence`, every `ID3D12Fence`, and cross-process resource
 /// handoff all need.
 ///
@@ -19,7 +19,11 @@
 #include "graphics/metal/metal_device.hpp"
 
 #include <array>
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <memory>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -97,9 +101,54 @@ TEST(TimelineFence, WaitingOnAValueNothingWillSignalTimesOut) {
     EXPECT_FALSE(fence->wait_cpu(1, 50000000ull));  // 50 ms
 }
 
+// notify_at is what a blocking D3D fence wait parks on, with no timeout: it
+// must fire for a value already reached, and for a later one only once the
+// timeline gets there. The state the callbacks touch is shared, because a
+// notification may run after the registering scope is gone.
+TEST(TimelineFence, NotifyAtFiresForAReachedValueAndOnlyOnceReached) {
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal device";
+    if (!device.supports_fences()) GTEST_SKIP() << "no timeline fences";
+
+    auto fence = device.create_fence(4);
+    ASSERT_NE(fence, nullptr);
+    struct Fired {
+        std::mutex mutex;
+        std::condition_variable changed;
+        std::vector<vitreo::u64> values;
+    };
+    const auto fired = std::make_shared<Fired>();
+    const auto record = [fired](vitreo::u64 tag) {
+        return [fired, tag] {
+            std::lock_guard<std::mutex> lock(fired->mutex);
+            fired->values.push_back(tag);
+            fired->changed.notify_all();
+        };
+    };
+    constexpr auto kWatchdog = std::chrono::seconds(30);
+    ASSERT_TRUE(fence->notify_at(4, record(4)));
+    ASSERT_TRUE(fence->notify_at(9, record(9)));
+    {
+        std::unique_lock<std::mutex> lock(fired->mutex);
+        ASSERT_TRUE(fired->changed.wait_for(
+            lock, kWatchdog, [&] { return !fired->values.empty(); }))
+            << "an already-reached value never notified";
+        EXPECT_EQ(fired->values, std::vector<vitreo::u64>{4});
+    }
+    ASSERT_TRUE(fence->signal_cpu(8));
+    ASSERT_TRUE(fence->signal_cpu(9));
+    {
+        std::unique_lock<std::mutex> lock(fired->mutex);
+        ASSERT_TRUE(fired->changed.wait_for(
+            lock, kWatchdog, [&] { return fired->values.size() == 2; }))
+            << "reaching 9 never notified";
+        EXPECT_EQ(fired->values, (std::vector<vitreo::u64>{4, 9}));
+    }
+}
+
 // The test that distinguishes a real fence from a counter. The signal is
-// recorded AFTER a dispatch, so it may only be observable once that dispatch has
-// actually run — which the written texels prove independently.
+// recorded after a dispatch, so it may only be observable once that dispatch has
+// actually run -- which the written texels prove independently.
 TEST(TimelineFence, GpuSignalIsOrderedAfterTheWorkRecordedBeforeIt) {
     auto& device = MetalDevice::instance();
     if (!device.available()) GTEST_SKIP() << "no Metal device";

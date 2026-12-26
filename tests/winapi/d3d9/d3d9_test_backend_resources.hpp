@@ -6,12 +6,14 @@
 
 #include <vitreo/common.hpp>
 #include <graphics/contracts/backend_device.hpp>
+#include <graphics/contracts/backend_swap_chain.hpp>
 
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -21,6 +23,22 @@ namespace vitreo::winapi::d3d9_test {
 /// these tests is that a D3D9 call produced the real backend side effect, not
 /// merely a success HRESULT.
 struct BackendRecord {
+    /// Shareable textures (BackendTexture2DDesc::shareable) by storage id:
+    /// the creator's description, metadata included. open_shared_resource
+    /// hands out a texture with the same description.
+    std::map<u64, ::vitreo::graphics::BackendTexture2DDesc> shared_textures;
+    /// BackendSwapChain::present_texture_placed calls (D3D9 windowed blits).
+    /// Swap chains expose a colour target texture (off by default: the
+    /// D3D9 transfer tests rely on swap chains without one).
+    bool swap_chain_color_targets{false};
+    u32 placed_presents{0};
+    u32 placement_clears{0};
+    ::vitreo::graphics::BackendSwapChain::PresentRegion last_present_region{};
+    ::vitreo::graphics::BackendSwapChain::PresentPlacement last_present_placement{};
+    const ::vitreo::graphics::BackendTexture2D* last_present_source{nullptr};
+    const void* last_present_view{nullptr};
+    u64 next_shared_id{0};
+    bool share_supported{true};
     /// Queries: TestGpuTimestamp readiness, the clock behind it, how many
     /// samples each draw of a counted pass adds, refusals, counted passes.
     std::atomic<bool> timestamps_ready{true};
@@ -44,11 +62,11 @@ struct BackendRecord {
     unsigned standalone_passes{0};
     unsigned last_swapchain_color_target_count{0};
     bool last_standalone_had_depth{false};
-    graphics::PixelFormat last_standalone_depth_format{graphics::PixelFormat::Unknown};
+    ::vitreo::graphics::PixelFormat last_standalone_depth_format{::vitreo::graphics::PixelFormat::Unknown};
     bool last_standalone_cleared_depth{false};
     unsigned last_standalone_color_slice{0};
-    graphics::BackendPipelineDesc last_pipeline_desc{};
-    std::vector<graphics::BackendDrawCall> draw_calls;
+    ::vitreo::graphics::BackendPipelineDesc last_pipeline_desc{};
+    std::vector<::vitreo::graphics::BackendDrawCall> draw_calls;
     std::vector<const void*> draw_vertex_constant_pointers;
     std::vector<const void*> draw_fragment_constant_pointers;
     /// Copies of each draw's constants: the pointers in `draw_calls` are only
@@ -58,12 +76,12 @@ struct BackendRecord {
     /// Set to make the next create_pipeline fail.
     bool fail_pipeline{false};
     std::array<float, 4> last_clear{};
-    graphics::BackendSwapChainDesc last_swap_chain_desc{};
-    graphics::BackendTexture2DDesc last_texture_desc{};
-    graphics::BackendTexture3DDesc last_texture_3d_desc{};
+    ::vitreo::graphics::BackendSwapChainDesc last_swap_chain_desc{};
+    ::vitreo::graphics::BackendTexture2DDesc last_texture_desc{};
+    ::vitreo::graphics::BackendTexture3DDesc last_texture_3d_desc{};
     std::vector<u8> last_buffer_update;
     usize last_buffer_update_offset{0};
-    graphics::BufferWrite last_buffer_update_mode{};
+    ::vitreo::graphics::BufferWrite last_buffer_update_mode{};
     /// Draws the command-stream worker has finished, and how many had when
     /// the last buffer update reached the backend. A draw waits
     /// draw_delay_ms first, standing in for a worker that is still
@@ -106,20 +124,20 @@ struct BackendRecord {
     unsigned last_stretch_src_height{0};
     unsigned last_stretch_src_slice{0};
     unsigned last_stretch_dst_slice{0};
-    graphics::BackendFilter last_stretch_filter{
-        graphics::BackendFilter::Nearest};
+    ::vitreo::graphics::BackendFilter last_stretch_filter{
+        ::vitreo::graphics::BackendFilter::Nearest};
 };
 
-class TestBackendBuffer final : public graphics::BackendBuffer {
+class TestBackendBuffer final : public ::vitreo::graphics::BackendBuffer {
 public:
-    TestBackendBuffer(graphics::BackendBufferDesc desc, BackendRecord& record)
+    TestBackendBuffer(::vitreo::graphics::BackendBufferDesc desc, BackendRecord& record)
         : m_desc(desc), m_record(record) {}
     bool valid() const noexcept override { return true; }
-    const graphics::BackendBufferDesc& desc() const noexcept override {
+    const ::vitreo::graphics::BackendBufferDesc& desc() const noexcept override {
         return m_desc;
     }
     bool update(usize offset, const void* data, usize length,
-                graphics::BufferWrite mode) override {
+                ::vitreo::graphics::BufferWrite mode) override {
         if (offset + length > m_desc.byte_width) return false;
         ++m_record.buffer_updates;
         m_record.last_buffer_update_offset = offset;
@@ -132,17 +150,21 @@ public:
     }
 
 private:
-    graphics::BackendBufferDesc m_desc;
+    ::vitreo::graphics::BackendBufferDesc m_desc;
     BackendRecord& m_record;
 };
 
-class TestBackendTexture final : public graphics::BackendTexture2D {
+class TestBackendTexture final : public ::vitreo::graphics::BackendTexture2D {
 public:
-    TestBackendTexture(graphics::BackendTexture2DDesc desc,
-                       BackendRecord& record)
-        : m_desc(desc), m_record(record) {}
+    TestBackendTexture(::vitreo::graphics::BackendTexture2DDesc desc,
+                       BackendRecord& record, u64 shared_id = 0)
+        : m_desc(desc), m_record(record), m_shared_id(shared_id) {}
+    u64 shared_handle() const noexcept override { return m_shared_id; }
+    const std::vector<u8>& shared_metadata() const noexcept override {
+        return m_desc.shared_metadata;
+    }
     bool valid() const noexcept override { return true; }
-    const graphics::BackendTexture2DDesc& desc() const noexcept override {
+    const ::vitreo::graphics::BackendTexture2DDesc& desc() const noexcept override {
         return m_desc;
     }
     bool clear_render_target(const std::array<float, 4>& color) override {
@@ -182,14 +204,14 @@ public:
         m_record.last_texture_update_slice = 0;
         unsigned level_height = m_desc.height >> mip_level;
         if (level_height == 0) level_height = 1;
-        if (graphics::format_table(m_desc.pixel_format).is_compressed)
+        if (::vitreo::graphics::format_table(m_desc.pixel_format).is_compressed)
             level_height = (level_height + 3u) / 4u;
         const auto* bytes = static_cast<const u8*>(data);
         m_record.last_texture_update.assign(
             bytes, bytes + static_cast<usize>(row_pitch) * level_height);
         // Retain level-0 BGRA for GetRenderTargetData contract tests.
         if (mip_level == 0 &&
-            m_desc.pixel_format == graphics::PixelFormat::BGRA8Unorm) {
+            m_desc.pixel_format == ::vitreo::graphics::PixelFormat::BGRA8Unorm) {
             m_pixels.assign(bytes,
                             bytes + static_cast<usize>(row_pitch) * level_height);
             m_row_pitch = row_pitch;
@@ -207,7 +229,7 @@ public:
     bool readback(unsigned mip_level, void* data,
                   unsigned row_pitch) override {
         if (data == nullptr || mip_level != 0 || row_pitch < m_desc.width * 4u ||
-            m_desc.pixel_format != graphics::PixelFormat::BGRA8Unorm) {
+            m_desc.pixel_format != ::vitreo::graphics::PixelFormat::BGRA8Unorm) {
             return false;
         }
         auto* out = static_cast<u8*>(data);
@@ -246,21 +268,22 @@ public:
     }
 
 private:
-    graphics::BackendTexture2DDesc m_desc;
+    ::vitreo::graphics::BackendTexture2DDesc m_desc;
     BackendRecord& m_record;
     std::array<float, 4> m_clear{};
     bool m_has_clear{false};
     std::vector<u8> m_pixels;
     unsigned m_row_pitch{0};
+    u64 m_shared_id{0};
 };
 
-class TestBackendTexture3D final : public graphics::BackendTexture3D {
+class TestBackendTexture3D final : public ::vitreo::graphics::BackendTexture3D {
 public:
-    TestBackendTexture3D(graphics::BackendTexture3DDesc desc,
+    TestBackendTexture3D(::vitreo::graphics::BackendTexture3DDesc desc,
                          BackendRecord& record)
         : m_desc(desc), m_record(record) {}
     bool valid() const noexcept override { return true; }
-    const graphics::BackendTexture3DDesc& desc() const noexcept override {
+    const ::vitreo::graphics::BackendTexture3DDesc& desc() const noexcept override {
         return m_desc;
     }
     bool update(unsigned mip_level, const void* data, unsigned row_pitch,
@@ -282,21 +305,21 @@ public:
     }
 
 private:
-    graphics::BackendTexture3DDesc m_desc;
+    ::vitreo::graphics::BackendTexture3DDesc m_desc;
     BackendRecord& m_record;
 };
 
-class TestBackendPipeline final : public graphics::BackendPipeline {
+class TestBackendPipeline final : public ::vitreo::graphics::BackendPipeline {
 public:
-    explicit TestBackendPipeline(graphics::BackendPipelineDesc desc)
+    explicit TestBackendPipeline(::vitreo::graphics::BackendPipelineDesc desc)
         : m_desc(std::move(desc)) {}
     bool valid() const noexcept override { return true; }
-    const graphics::BackendPipelineDesc& desc() const noexcept {
+    const ::vitreo::graphics::BackendPipelineDesc& desc() const noexcept {
         return m_desc;
     }
 
 private:
-    graphics::BackendPipelineDesc m_desc;
+    ::vitreo::graphics::BackendPipelineDesc m_desc;
 };
 
 } // namespace vitreo::winapi::d3d9_test

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): forms that used
-// to delegate (2026-09-26 sweep).
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): forms that used
+// to delegate.
 
 #include "jit_parity_64_fixture.hpp"
 
 // ============================================================================
-// Satisfactory (UE5) delegation sweep, 2026-09-26.
+// Satisfactory (UE5) delegation sweep.
 //
 // Every form below used to delegate to the interpreter. Each test runs the
 // JIT with VITREO_JIT_NO_DELEGATE=1 (check_native_parity) so a regression

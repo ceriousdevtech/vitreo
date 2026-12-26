@@ -5,6 +5,7 @@
 /// @brief ARM64 code stencil lookup for copy-and-patch JIT (CPU-040)
 
 #include "stencils.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 #include <sys/sysctl.h>
 #include <cstdio>
 #include <cstdlib>
@@ -21,20 +22,8 @@ namespace vitreo::cpu::jit {
 
 namespace {
 
-// Opcodes that have JIT support (Phase 1: core ALU/memory/branch)
-bool is_jitable(Opcode op) noexcept {
-    // Full x87 range + EMMS / FFREE / FBLD / FBSTP: compile_fpu owns these.
-    {
-        const auto u = static_cast<u32>(op);
-        if ((u >= static_cast<u32>(Opcode::FNCLEX) &&
-             u <= static_cast<u32>(Opcode::FDIVR_M64)) ||
-            op == Opcode::EMMS ||
-            op == Opcode::FFREE_STI ||
-            op == Opcode::FBLD_M80 ||
-            op == Opcode::FBSTP_M80) {
-            return true;
-        }
-    }
+// MOV / 32-bit ALU / CMP / TEST and the 64-bit GPR ops.
+bool is_jitable_core_gpr(Opcode op) noexcept {
     switch (op) {
     // MOV reg, reg / reg, imm / reg, mem / mem, reg
     case Opcode::MOV_R32_IMM32:
@@ -203,7 +192,15 @@ bool is_jitable(Opcode op) noexcept {
     case Opcode::CMOVNO_R64_RM64:
     case Opcode::CMOVP_R64_RM64:
     case Opcode::CMOVNP_R64_RM64:
+        return true;
+    default:
+        return false;
+    }
+}
 
+// 16-bit / 8-bit ALU, shifts and rotates, INC/DEC .. PUSH/POP, Jcc/JMP/CALL.
+bool is_jitable_legacy_alu_and_control(Opcode op) noexcept {
+    switch (op) {
     // CMP 16-bit
     case Opcode::CMP_RM16_R16:
     case Opcode::CMP_R16_RM16:
@@ -331,7 +328,7 @@ bool is_jitable(Opcode op) noexcept {
     case Opcode::ROL_RM32_1:
     // ROL (CL)
     case Opcode::ROL_RM32_CL:
-    // RCL / RCR (IMM8 / 1 / CL) — r/m8, r/m16, r/m32
+    // RCL / RCR (IMM8 / 1 / CL) -- r/m8, r/m16, r/m32
     case Opcode::RCL_RM8_IMM8:
     case Opcode::RCL_RM8_1:
     case Opcode::RCL_RM8_CL:
@@ -362,6 +359,7 @@ bool is_jitable(Opcode op) noexcept {
     case Opcode::NEG_RM16:
     case Opcode::NEG_RM32:
     case Opcode::NOT_RM8:
+    case Opcode::NOT_RM16:
     case Opcode::NOT_RM32:
     // LEA
     case Opcode::LEA_R32_M:
@@ -385,6 +383,7 @@ bool is_jitable(Opcode op) noexcept {
     case Opcode::IMUL_R32_RM32_IMM32:
     case Opcode::IMUL_R32_RM32_IMM8:
     // ADC / SBB
+    case Opcode::ADC_EAX_IMM32:
     case Opcode::ADC_RM32_R32:
     case Opcode::ADC_R32_RM32:
     case Opcode::ADC_RM32_IMM32:
@@ -442,7 +441,7 @@ bool is_jitable(Opcode op) noexcept {
     case Opcode::CALL_REL32:
     case Opcode::RET_NEAR:
     case Opcode::RET_NEAR_IMM16:
-    // Far JMP / CALL — Intel SDM Vol. 2, same-privilege user-mode
+    // Far JMP / CALL -- Intel SDM Vol. 2, same-privilege user-mode
     case Opcode::JMP_PTR16_16:
     case Opcode::JMP_PTR16_32:
     case Opcode::JMP_M16_16:
@@ -468,6 +467,15 @@ bool is_jitable(Opcode op) noexcept {
     case Opcode::MOVNTI_M64_R64:
     case Opcode::LDMXCSR_M32:
     case Opcode::STMXCSR_M32:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// LEAVE/ENTER .. SETcc, XCHG/XADD, BT/BSF/POPCNT, CMOVcc.
+bool is_jitable_misc_gpr(Opcode op) noexcept {
+    switch (op) {
     // LEAVE / ENTER / CDQ / CWD / CBW / CWDE / XCHG
     case Opcode::LEAVE:
     case Opcode::ENTER:
@@ -537,7 +545,7 @@ bool is_jitable(Opcode op) noexcept {
     case Opcode::XADD_RM16_R16:
     case Opcode::XADD_RM8_R8:
     case Opcode::XADD_RM64_R64:
-    // XLAT — AL := [DS:(E/R)BX + AL]
+    // XLAT -- AL := [DS:(E/R)BX + AL]
     case Opcode::XLAT:
     // 8-bit ALU
     case Opcode::ADD_RM8_IMM8:
@@ -607,6 +615,15 @@ bool is_jitable(Opcode op) noexcept {
     case Opcode::TZCNT_R32_RM32:
     case Opcode::LZCNT_R64_RM64:
     case Opcode::TZCNT_R64_RM64:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// BMI1 / BMI2 data and flag ops.
+bool is_jitable_bmi(Opcode op) noexcept {
+    switch (op) {
     // BMI2 flag-neutral data ops. ARM64's register shifts take the count from
     // the low 5 (W) / 6 (X) bits of Rm, which is exactly x86's masking for
     // SHLX/SHRX/SARX -- no explicit AND needed.
@@ -806,6 +823,15 @@ bool is_jitable(Opcode op) noexcept {
     case Opcode::SHRD_RM32_R32_CL:
     case Opcode::SHLD_RM16_R16_CL:
     case Opcode::SHRD_RM16_R16_CL:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// SSE/SSE2 data movement, bitwise, FP and integer arithmetic.
+bool is_jitable_sse_core(Opcode op) noexcept {
+    switch (op) {
     // SSE data movement
     case Opcode::MOVAPS_XMM_XMMM128:
     case Opcode::MOVAPD_XMM_XMMM128:
@@ -985,6 +1011,15 @@ bool is_jitable(Opcode op) noexcept {
     case Opcode::PSRLQ_XMM_XMMM128:
     case Opcode::PSRAW_XMM_XMMM128:
     case Opcode::PSRAD_XMM_XMMM128:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// SSE shuffles, AES/CRC/CLMUL/SHA, native migrations.
+bool is_jitable_sse_extended(Opcode op) noexcept {
+    switch (op) {
     // SSE shuffle/unpack
     case Opcode::PSHUFD_XMM_XMMM128_IMM8:
     case Opcode::PSHUFLW_XMM_XMMM128_IMM8:
@@ -1122,7 +1157,16 @@ bool is_jitable(Opcode op) noexcept {
     case Opcode::COMISD_XMM_XMMM64:
     case Opcode::UCOMISD_XMM_XMMM64:
     case Opcode::PTEST_XMM_XMMM128:
-    // MMX — all compile_mmx native cases (PE32 needs has_stencil so the
+        return true;
+    default:
+        return false;
+    }
+}
+
+// MMX and the SSE converts / high-quad moves.
+bool is_jitable_mmx_and_sse_converts(Opcode op) noexcept {
+    switch (op) {
+    // MMX -- all compile_mmx native cases (PE32 needs has_stencil so the
     // early compile_mmx path inside has_native is taken; the no-stencil
     // fallback still exists, but whitelist keeps coverage + 64-bit consistent).
     case Opcode::MOVQ_MM_MMM64:
@@ -1236,6 +1280,29 @@ bool is_jitable(Opcode op) noexcept {
     }
 }
 
+// Opcodes that have JIT support (Phase 1: core ALU/memory/branch)
+bool is_jitable(Opcode op) noexcept {
+    // Full x87 range + EMMS / FFREE / FBLD / FBSTP: compile_fpu owns these.
+    {
+        const auto u = static_cast<u32>(op);
+        if ((u >= static_cast<u32>(Opcode::FNCLEX) &&
+             u <= static_cast<u32>(Opcode::FDIVR_M64)) ||
+            op == Opcode::EMMS ||
+            op == Opcode::FFREE_STI ||
+            op == Opcode::FBLD_M80 ||
+            op == Opcode::FBSTP_M80) {
+            return true;
+        }
+    }
+    return is_jitable_core_gpr(op)
+        || is_jitable_legacy_alu_and_control(op)
+        || is_jitable_misc_gpr(op)
+        || is_jitable_bmi(op)
+        || is_jitable_sse_core(op)
+        || is_jitable_sse_extended(op)
+        || is_jitable_mmx_and_sse_converts(op);
+}
+
 } // anonymous namespace
 
 const Stencil* get_stencil(Opcode /*opcode*/) noexcept {
@@ -1257,10 +1324,10 @@ bool has_stencil(Opcode opcode) noexcept {
     // is open and the compilers are authoritative.
     //
     // `is_jitable` is kept, unused by the gate, only as the bisection switch
-    // VITREO_JIT_STENCIL_ALLOWLIST=1 restores — so a regression suspected here
+    // VITREO_JIT_STENCIL_ALLOWLIST=1 restores -- so a regression suspected here
     // can be confirmed in one run rather than by reverting.
     static const bool allowlist =
-        (std::getenv("VITREO_JIT_STENCIL_ALLOWLIST") != nullptr);
+        switches::core_jit::jit_stencil_allowlist.enabled();
     if (allowlist) return is_jitable(opcode);
     return true;
 }
@@ -1272,10 +1339,10 @@ bool has_stencil(Opcode opcode) noexcept {
 
 bool host_supports_flagm() noexcept {
     // VITREO_JIT_NO_FLAGM=1 forces the pre-FlagM lowering. The env check is
-    // deliberately NOT cached: the parity tests flip it inside a single
+    // deliberately not cached: the parity tests flip it inside a single
     // shared-process suite to cover both lowerings on the same machine, and
     // an opt-out nothing can exercise is an opt-out that is wrong.
-    if (std::getenv("VITREO_JIT_NO_FLAGM") != nullptr) return false;
+    if (switches::core_jit::jit_no_flagm.read_now()) return false;
     static const bool s_supported = [] {
         int value = 0;
         size_t size = sizeof(value);
@@ -1298,7 +1365,7 @@ bool host_supports_lrcpc() noexcept {
     // tests can cover both acquire lowerings on the same machine. Uncached
     // for the same reason as the FlagM gate: an opt-out nothing can exercise
     // is an opt-out that is wrong.
-    if (std::getenv("VITREO_JIT_NO_LRCPC") != nullptr) return false;
+    if (switches::core_jit::jit_no_lrcpc.read_now()) return false;
     static const bool s_supported = [] {
         int value = 0;
         size_t size = sizeof(value);
@@ -1322,7 +1389,7 @@ bool host_supports_aes() noexcept {
     // mismatch can be bisected against the interpreter's own reference path.
     // Uncached for the same reason as the FlagM gate: an opt-out nothing can
     // exercise is an opt-out that is wrong.
-    if (std::getenv("VITREO_JIT_NO_AES_DIRECT") != nullptr) return false;
+    if (switches::core_jit::jit_no_aes_direct.read_now()) return false;
     static const bool s_supported = [] {
         int value = 0;
         size_t size = sizeof(value);

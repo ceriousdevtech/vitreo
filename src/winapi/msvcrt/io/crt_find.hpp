@@ -5,11 +5,11 @@
 
 #include <vitreo/common.hpp>
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 class CrtMemoryManager;
-class FileSearchManager;
 
 /// Register msvcrt's _find* / _wfind* exports (plain, i64 and 64 forms) and
 /// the UCRT's 32 / 32i64 / 64i32 / 64 forms over kernel32's file search, so a
@@ -17,4 +17,4 @@ class FileSearchManager;
 DllExports create_crt_find_thunks(FileSearchManager& search,
                                   CrtMemoryManager& memory_manager);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

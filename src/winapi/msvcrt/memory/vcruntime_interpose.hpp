@@ -10,8 +10,7 @@
 ///  * The checked bulk primitives (`move_bytes`, `fill_bytes`, ...) implement
 ///    the Windows contracts of memcpy/memmove/memset/memcmp/memchr and the
 ///    str/wcs scans over guest memory, including the exception record a
-///    fault produces (see the contract table in
-///    host-offload plan WS1). They back the
+///    fault produces. They back the
 ///    msvcrt/ucrtbase exports and the internal `__vitreo_vcrt_*` entries.
 ///
 ///  * The interposer: `ModuleManager::get_proc_address` hands every by-name
@@ -21,11 +20,11 @@
 ///    measured size crossover and to the host body at or above it.
 ///    `VITREO_WS1=0` turns the interposer off (the EAT address is returned).
 ///
-/// Guest-visible deltas (WS1 plan): GetProcAddress / import binding of the
-/// five sized exports of VCRUNTIME140.dll return a stub address outside the
-/// module image (a manual EAT walk still finds the real body); on x64 each
-/// such image gets one RX page of stubs within +-2 GiB of it (mapped where
-/// a VirtualAlloc would have been free). GetProcAddress BY ORDINAL is not
+/// Guest-visible deltas (plan): GetProcAddress / import binding of the five
+/// sized exports of VCRUNTIME140.dll return a stub address outside the module
+/// image (a manual EAT walk still finds the real body); on x64 each such
+/// image gets one RX page of stubs within +-2 GiB of it (mapped where a
+/// VirtualAlloc would have been free). GetProcAddress BY ORDINAL is not
 /// interposed (ModuleManager::get_proc_address_by_ordinal) and returns the
 /// module's own body. A fault raised by a host memcpy/memmove/memset body
 /// reports ExceptionAddress = an internal resume entry in the thunk region
@@ -37,13 +36,9 @@
 #include <optional>
 #include <string_view>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo { class GuestMemory; }
-
-namespace vitreo::winapi {
-class Marshaler;
-class ThunkRegistry;
-}
 
 namespace vitreo::winapi::vcrt {
 

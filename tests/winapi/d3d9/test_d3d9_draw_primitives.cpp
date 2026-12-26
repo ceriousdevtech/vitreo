@@ -137,7 +137,7 @@ TEST_F(D3D9ManagerTest, DrawIndexedPrimitiveUsesTheBoundIndexBuffer) {
               D3D_OK);
 
     ASSERT_EQ(backend_.record.draws, 1u);
-    const graphics::BackendDrawCall& call = backend_.record.draw_calls.front();
+    const ::vitreo::graphics::BackendDrawCall& call = backend_.record.draw_calls.front();
     EXPECT_NE(call.index_buffer, nullptr);
     EXPECT_FALSE(call.index_32bit);
     EXPECT_EQ(call.index_count, 3u);
@@ -182,7 +182,7 @@ TEST_F(D3D9ManagerTest, DrawRejectsAStrideThatContradictsTheFvf) {
 }
 
 TEST_F(D3D9ManagerTest, DrawPrimitiveTriangleFanExpandsToIndexedTriangleList) {
-    // Learn: D3DPT_TRIANGLEFAN — Metal has no fan topology, so the draw path
+    // Learn: D3DPT_TRIANGLEFAN -- Metal has no fan topology, so the draw path
     // rewrites (v0,v1,v2), (v0,v2,v3), … into a temporary index buffer and
     // submits as an indexed triangle list. Device index state is restored.
     const auto [factory, device] = create_device();
@@ -217,8 +217,8 @@ TEST_F(D3D9ManagerTest, DrawPrimitiveTriangleFanExpandsToIndexedTriangleList) {
               D3D_OK);
 
     ASSERT_EQ(backend_.record.draws, 1u);
-    const graphics::BackendDrawCall& call = backend_.record.draw_calls.front();
-    EXPECT_EQ(call.topology, graphics::BackendPrimitiveTopology::TriangleList);
+    const ::vitreo::graphics::BackendDrawCall& call = backend_.record.draw_calls.front();
+    EXPECT_EQ(call.topology, ::vitreo::graphics::BackendPrimitiveTopology::TriangleList);
     EXPECT_NE(call.index_buffer, nullptr);
     EXPECT_FALSE(call.index_32bit);
     EXPECT_EQ(call.index_count, 6u);
@@ -270,8 +270,8 @@ TEST_F(D3D9ManagerTest, DrawIndexedPrimitiveTriangleFanExpandsSourceIndices) {
               D3D_OK);
 
     ASSERT_EQ(backend_.record.draws, 1u);
-    const graphics::BackendDrawCall& call = backend_.record.draw_calls.front();
-    EXPECT_EQ(call.topology, graphics::BackendPrimitiveTopology::TriangleList);
+    const ::vitreo::graphics::BackendDrawCall& call = backend_.record.draw_calls.front();
+    EXPECT_EQ(call.topology, ::vitreo::graphics::BackendPrimitiveTopology::TriangleList);
     EXPECT_NE(call.index_buffer, nullptr);
     EXPECT_FALSE(call.index_32bit);
     EXPECT_EQ(call.index_count, 6u);

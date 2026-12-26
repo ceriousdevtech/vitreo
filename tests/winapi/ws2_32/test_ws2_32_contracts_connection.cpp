@@ -7,6 +7,8 @@
 
 #include "ws2_32_contract_fixture.hpp"
 
+#include <netinet/tcp.h>
+
 using namespace vitreo;
 using namespace vitreo::winapi;
 
@@ -112,7 +114,7 @@ TEST_P(Ws2ContractTest, ShutdownDirectionsReportWsaeShutdown) {
     EXPECT_EQ(wsa_error(), 10058u);
 }
 
-// ws2_core_probe connect_nb_refused: rc=-1 err=10035 — nonblocking connect
+// ws2_core_probe connect_nb_refused: rc=-1 err=10035 -- nonblocking connect
     // returns WSAEWOULDBLOCK immediately (no host poll wait).
 TEST_P(Ws2ContractTest, ConnectNonblockingReturnsWouldBlockImmediately) {
     startup();
@@ -469,6 +471,72 @@ TEST_P(Ws2ContractTest, AddressSharingRulesMatchOracle) {
         EXPECT_EQ(wsa_error(), 10048u);
         for (u64 s : {s1, s2, s3, s4, s5}) (void)call("closesocket", {s});
     }
+}
+
+// Some servers never answer a connection request with the options macOS puts in
+// it (ws2_connect_fallback.hpp). The repeats of an unanswered request go out
+// without options; the connection then completes as usual, and the socket may
+// use options again. A full listen queue on this host stands in for the server.
+TEST_P(Ws2ContractTest, UnansweredConnectRequestIsRepeatedWithoutTcpOptions) {
+    startup();
+    const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in name{};
+    name.sin_len = sizeof(name);
+    name.sin_family = AF_INET;
+    name.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t length = sizeof(name);
+    ASSERT_EQ(::bind(listener, reinterpret_cast<sockaddr*>(&name), length), 0);
+    ASSERT_EQ(::getsockname(listener, reinterpret_cast<sockaddr*>(&name), &length), 0);
+    ASSERT_EQ(::listen(listener, 1), 0);
+    const auto options_left_out = [&](u64 s) {
+        int value = 0;
+        socklen_t size = sizeof(value);
+        EXPECT_EQ(::getsockopt(mgr_.get_native_fd(static_cast<u32>(s)), IPPROTO_TCP, TCP_NOOPT,
+                               &value, &size), 0);
+        return value != 0;
+    };
+    const auto connected_within = [&](u64 s, int ms) {
+        pollfd p{mgr_.get_native_fd(static_cast<u32>(s)), POLLOUT, 0};
+        return ::poll(&p, 1, ms) == 1;
+    };
+    loop4(kData, ntohs(name.sin_port));
+    (void)mem_.write_u32(kData + 0x100, 1);
+    std::vector<u64> answered;
+    u64 unanswered = 0;
+    while (unanswered == 0 && answered.size() < 16) {
+        const u64 s = call("socket", {2, 1, 6});
+        ASSERT_EQ(call("ioctlsocket", {s, 0x8004667E, kData + 0x100}), 0u);
+        (void)call("connect", {s, kData, 16});
+        if (connected_within(s, 200)) answered.push_back(s);
+        else unanswered = s;
+    }
+    ASSERT_NE(unanswered, 0u);
+    ASSERT_FALSE(answered.empty());
+    EXPECT_FALSE(options_left_out(unanswered));  // the first request is the host's own
+    std::this_thread::sleep_for(ConnectFallback::kPatience);
+    EXPECT_TRUE(options_left_out(unanswered));
+    for (u64 s : answered) EXPECT_FALSE(options_left_out(s));
+
+    for (usize i = 0; i < answered.size(); ++i) ::close(::accept(listener, nullptr, nullptr));
+    EXPECT_TRUE(connected_within(unanswered, 5000));
+    (void)mem_.write_u32(kData + 0x40, 0xCCCCCCCC);
+    (void)mem_.write_u32(kData + 0x44, 4);
+    EXPECT_EQ(call("getsockopt", {unanswered, 0xFFFF, 0x1007, kData + 0x40, kData + 0x44}), 0u);
+    EXPECT_EQ(mem_.read_u32(kData + 0x40).value(), 0u);  // SO_ERROR
+    std::this_thread::sleep_for(3 * ConnectFallback::kLookAgain);
+    EXPECT_FALSE(options_left_out(unanswered));
+
+    // Closing a socket whose request is still unanswered is safe.
+    for (int i = 0; i < 4; ++i) {
+        const u64 s = call("socket", {2, 1, 6});
+        ASSERT_EQ(call("ioctlsocket", {s, 0x8004667E, kData + 0x100}), 0u);
+        (void)call("connect", {s, kData, 16});
+        EXPECT_EQ(call("closesocket", {s}), 0u);
+    }
+    std::this_thread::sleep_for(ConnectFallback::kPatience + ConnectFallback::kLookAgain);
+    for (u64 s : answered) (void)call("closesocket", {s});
+    (void)call("closesocket", {unanswered});
+    ::close(listener);
 }
 
 }  // namespace

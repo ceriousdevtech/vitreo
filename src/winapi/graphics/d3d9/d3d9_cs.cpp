@@ -6,6 +6,7 @@
 
 #include <cstdlib>
 #include "winapi/graphics/d3d9/d3d9_cs.hpp"
+#include "core/base/profile_switches.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <pthread.h>
@@ -13,8 +14,9 @@
 #include <chrono>
 #include <cstdio>
 #include <utility>
+#include "core/base/status_log.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 namespace {
 // VITREO_LONG_WAITS (see winapi log_long_wait): host-side blocks over the
@@ -22,9 +24,8 @@ namespace {
 inline void log_long_host_wait(const char* what,
                                std::chrono::steady_clock::time_point t0) {
     static const long long threshold_ns = [] {
-        const char* e = std::getenv("VITREO_LONG_WAITS");
-        if (e == nullptr) return -1LL;
-        const long ms = std::strtol(e, nullptr, 10);
+        if (!switches::profile::long_waits.is_present()) return -1LL;
+        const long ms = static_cast<long>(switches::profile::long_waits.value_i64());
         return static_cast<long long>(ms > 1 ? ms : 20) * 1000000LL;
     }();
     if (threshold_ns < 0) return;
@@ -47,7 +48,7 @@ D3d9SubmitQueue& D3d9SubmitQueue::instance() {
 
 D3d9SubmitQueue::D3d9SubmitQueue() {
     m_thread = std::thread([this] { thread_main(); });
-    std::fprintf(stderr, "[d3d9] command stream started\n");
+    VITREO_LOG("[d3d9] command stream started\n");
 }
 
 D3d9SubmitQueue::~D3d9SubmitQueue() {
@@ -133,7 +134,7 @@ void D3d9SubmitQueue::clear_pipeline_cache() {
     m_pipelines.clear();
 }
 
-graphics::BackendPipeline* D3d9SubmitQueue::cached_pipeline(u64 key) {
+::vitreo::graphics::BackendPipeline* D3d9SubmitQueue::cached_pipeline(u64 key) {
     std::lock_guard<std::mutex> lock(m_mu);
     const auto found = m_pipelines.find(key);
     if (found == m_pipelines.end()) {
@@ -143,7 +144,7 @@ graphics::BackendPipeline* D3d9SubmitQueue::cached_pipeline(u64 key) {
 }
 
 void D3d9SubmitQueue::store_pipeline(
-    u64 key, std::unique_ptr<graphics::BackendPipeline> pipeline) {
+    u64 key, std::unique_ptr<::vitreo::graphics::BackendPipeline> pipeline) {
     std::lock_guard<std::mutex> lock(m_mu);
     m_pipelines[key] = std::move(pipeline);
 }
@@ -221,7 +222,7 @@ void D3D9Manager::execute_recorded_clear(D3d9ClearSnapshot& snap) {
         for (const auto& r : snap.rects) {
             if ((snap.flags & D3DCLEAR_TARGET) != 0) {
                 for (size_t slot = 0; slot < snap.rt_colors.size(); ++slot) {
-                    graphics::BackendTexture2D* target = snap.rt_colors[slot];
+                    ::vitreo::graphics::BackendTexture2D* target = snap.rt_colors[slot];
                     if (target == nullptr || snap.color_texel_bytes[slot] == 0) continue;
                     (void)target->fill_texels(snap.color_texels[slot].data(),
                                               snap.color_texel_bytes[slot],
@@ -244,7 +245,7 @@ void D3D9Manager::execute_recorded_clear(D3d9ClearSnapshot& snap) {
         }
         return;
     }
-    if ((snap.flags & D3DCLEAR_ZBUFFER) != 0 && snap.to_back_buffer &&
+    if ((snap.flags & D3DCLEAR_ZBUFFER) != 0 && snap.swap_chain_depth &&
         snap.swap_chain != nullptr) {
         (void)snap.swap_chain->clear_depth(snap.depth);
     }
@@ -255,7 +256,7 @@ void D3D9Manager::execute_recorded_clear(D3d9ClearSnapshot& snap) {
             }
         }
         for (size_t slot = 0; slot < snap.rt_colors.size(); ++slot) {
-            graphics::BackendTexture2D* target = snap.rt_colors[slot];
+            ::vitreo::graphics::BackendTexture2D* target = snap.rt_colors[slot];
             if (target == nullptr) continue;
             const unsigned slice = snap.rt_color_slices[slot];
             if (target->desc().cube || target->desc().array_size > 1) {
@@ -283,4 +284,4 @@ void D3D9Manager::execute_recorded_color_fill(D3d9ColorFillSnapshot& snap) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

@@ -11,14 +11,11 @@
 #include "runtime/execution/guest_run_loop.hpp"
 
 #include <vitreo/result.hpp>
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
 class GuestMemory;
 namespace cpu { struct CpuState; }
-namespace winapi {
-class ThunkRegistry;
-class ProcessManager;
-}
 }
 
 namespace vitreo::cli {
@@ -47,6 +44,19 @@ namespace vitreo::cli {
     const RunConfig& config,
     EventPumpCallback event_pump);
 
+/// The run_guest_callback level a native run belongs to, and what became of
+/// an exception raised in it.
+struct Native32CallbackLevel {
+    /// The level's index (run_guest_callback); -1: none.
+    int level = -1;
+    /// Top of the callback's own frame: guest code running above it is in a
+    /// caller's frame (leave_if_resumed_in_caller32); 0: not checked.
+    u64 frame_top = 0;
+    /// Out: an exception nothing took, which ends the process.
+    bool unhandled = false;
+    u32 unhandled_code = 0;
+};
+
 /// Run native 32-bit code until RIP hits @p sentinel (or the process exits).
 /// Used by run_guest_callback after the callback frame is already on the stack.
 ///
@@ -63,6 +73,7 @@ bool native32_run_until_sentinel(
     u32 seh_abandon_esp_min,
     u64 func_addr,
     u64* result_eax,
-    bool* completed_normally);
+    bool* completed_normally,
+    Native32CallbackLevel& callback);
 
 } // namespace vitreo::cli

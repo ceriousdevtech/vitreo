@@ -221,7 +221,7 @@ FamilyVerdict try_long_mode_lea(
     IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip) {
     InsnVerdict verdict{false, DeclineReason::UnsupportedOpcode};
     const auto& px = insn.prefixes;
-    // LEA at all three long-mode widths. It performs NO access -- the address
+    // LEA at all three long-mode widths. It performs no access -- the address
     // is the result -- so it carries no fault state and touches no flag.
     // The operand-size prefix selects how much of the address is kept, which
     // is the whole difference between the three forms: 64 keeps it all, 32
@@ -305,7 +305,7 @@ FamilyVerdict try_long_mode_mov_narrow(
     const auto& px = insn.prefixes;
     // Narrow MOV. A register destination is a PARTIAL write: the emitter
     // merges the field and leaves the rest of the architectural register
-    // alone (Intel SDM Vol. 1 3.4.1.1 — only a 32-bit write zero-extends).
+    // alone (Intel SDM Vol. 1 3.4.1.1 -- only a 32-bit write zero-extends).
     Type narrow_width = Type::Void;
     switch (insn.opcode) {
     case Opcode::MOV_RM8_R8: case Opcode::MOV_R8_RM8:

@@ -1,0 +1,8 @@
+ptr=8
+gqs_then_waitmessage mark_status=00400040 mark_peeked=0 ran_before=0 ran_after_mark=0 wait_ret=1 wait_ms_lt_1500=0 wndproc_in_wait=1 sender_released_in_wait=1
+peek_qs_post_then_waitmessage mark_status=00000000 mark_peeked=0 ran_before=0 ran_after_mark=0 wait_ret=1 wait_ms_lt_1500=1 wndproc_in_wait=0 sender_released_in_wait=0
+gqs_then_msgwait_allinput mark_status=00400040 mark_peeked=0 ran_before=0 ran_after_mark=0 wait_ret=0 wait_ms_lt_1500=0 wndproc_in_wait=0 sender_released_in_wait=0
+gqs_then_msgwait_sendonly mark_status=00400040 mark_peeked=0 ran_before=0 ran_after_mark=0 wait_ret=258 wait_ms_lt_1500=0 wndproc_in_wait=0 sender_released_in_wait=0
+peek_qs_post_then_msgwait_allinput mark_status=00000000 mark_peeked=0 ran_before=0 ran_after_mark=0 wait_ret=0 wait_ms_lt_1500=1 wndproc_in_wait=0 sender_released_in_wait=0
+late_send_into_waitmessage mark_status=00000000 mark_peeked=0 ran_before=0 ran_after_mark=0 wait_ret=1 wait_ms_lt_1500=1 wndproc_in_wait=0 sender_released_in_wait=0
+late_send_into_msgwait_allinput mark_status=00000000 mark_peeked=0 ran_before=0 ran_after_mark=0 wait_ret=0 wait_ms_lt_1500=1 wndproc_in_wait=0 sender_released_in_wait=0

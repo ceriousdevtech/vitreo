@@ -5,8 +5,8 @@
 ///
 /// shell32's Shell_NotifyIcon keeps the Win32 contract (identity, versions,
 /// callback messages); the Cocoa bridge presents each icon as a menu-bar
-/// status item (.docs/windowing-native-presentation.md §4) and reports input
-/// on it. These are the types that cross that boundary.
+/// status item and reports input on it. These are the types that cross that
+/// boundary.
 
 #include <vitreo/common.hpp>
 

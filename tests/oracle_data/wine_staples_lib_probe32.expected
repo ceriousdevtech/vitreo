@@ -1,0 +1,318 @@
+== x86
+-- extcreateregion
+two ok=1 err=0000dead type=3 rgn=2 bound=0,0,30,10:[0,0,10,10][20,0,30,10]
+stack ok=1 err=0000dead type=3 rgn=2 bound=0,0,15,25:[0,0,10,20][5,20,15,25]
+overlap ok=1 err=0000dead type=3 rgn=3 bound=0,0,30,30:[0,0,20,10][0,10,30,20][10,20,30,30]
+unordered ok=1 err=0000dead type=3 rgn=2 bound=0,0,30,10:[0,0,10,10][20,0,30,10]
+inverted ok=1 err=0000dead type=2 rgn=1 bound=0,0,10,10:[0,0,10,10]
+empty_rect ok=1 err=0000dead type=1 rgn=0 bound=0,0,0,0:
+zero_rects ok=1 err=0000dead type=1 rgn=0 bound=0,0,0,0:
+bytes_short ok=0 err=0000dead
+bytes_header_only ok=0 err=0000dead
+bytes_long ok=1 err=0000dead type=3 rgn=2 bound=0,0,30,10:[0,0,10,10][20,0,30,10]
+bytes_less_than_header ok=0 err=00000057
+bytes_zero ok=0 err=00000057
+dwsize_28 ok=0 err=0000dead
+dwsize_40 ok=0 err=0000dead
+itype_0 ok=1 err=0000dead type=3 rgn=2 bound=0,0,30,10:[0,0,10,10][20,0,30,10]
+itype_2 ok=1 err=0000dead type=3 rgn=2 bound=0,0,30,10:[0,0,10,10][20,0,30,10]
+nrgnsize_0 ok=1 err=0000dead type=3 rgn=2 bound=0,0,30,10:[0,0,10,10][20,0,30,10]
+nrgnsize_big ok=1 err=0000dead type=3 rgn=2 bound=0,0,30,10:[0,0,10,10][20,0,30,10]
+bound_small ok=1 err=0000dead type=3 rgn=2 bound=0,0,30,10:[0,0,10,10][20,0,30,10]
+coord_27bit ok=1 err=0000dead type=2 rgn=1 bound=-67108864,0,67108863,10:[-67108864,0,67108863,10]
+coord_28bit ok=1 err=0000dead type=2 rgn=1 bound=-134217728,0,10,10:[-134217728,0,10,10]
+null_data ok=0 err=00000057
+xform_identity ok=1 err=0000dead type=3 rgn=2 bound=0,0,30,10:[0,0,10,10][20,0,30,10]
+xform_translate ok=1 err=0000dead type=3 rgn=2 bound=6,-3,36,7:[6,-3,16,7][26,-3,36,7]
+xform_scale ok=1 err=0000dead type=3 rgn=2 bound=1,1,61,31:[1,1,21,31][41,1,61,31]
+xform_frac ok=1 err=0000dead type=3 rgn=2 bound=0,0,45,5:[0,0,15,5][30,0,45,5]
+xform_mirror ok=1 err=0000dead type=3 rgn=2 bound=-30,0,0,10:[-30,0,-20,10][-10,0,0,10]
+xform_rot90 ok=1 err=0000dead type=3 rgn=2 bound=-10,0,0,30:[-10,0,0,10][-10,20,0,30]
+xform_rot45 ok=1 err=0000dead type=3 rgn=26 bound=-7,1,21,28:[-1,1,1,2][-2,2,2,3][-3,3,3,4][-4,4,4,5][-5,5,5,6][-6,6,6,7][-7,7,7,8][-6,8,6,9][-5,9,5,10][-4,10,4,11][-3,11,3,12][-2,12,2,13][-1,13,1,14][13,15,15,16][12,16,16,17][11,17,17,18][10,18,18,19][9,19,19,20][8,20,20,21][7,21,21,22][8,22,20,23][9,23,19,24][10,24,18,25][11,25,17,26][12,26,16,27][13,27,15,28]
+xform_shear ok=1 err=0000dead type=3 rgn=18 bound=0,1,30,25:[0,1,2,2][0,2,4,3][0,3,6,4][0,4,8,5][0,5,10,11][2,11,10,12][20,11,22,12][4,12,10,13][20,12,24,13][6,13,10,14][20,13,26,14][8,14,10,15][20,14,28,15][20,15,30,21][22,21,30,22][24,22,30,23][26,23,30,24][28,24,30,25]
+xform_zero ok=1 err=0000dead type=1 rgn=0 bound=0,0,0,0:
+xform_dx_h0 ok=1 err=0000dead type=3 rgn=2 bound=1,1,31,11:[1,1,11,11][21,1,31,11]
+xform_dx_h1 ok=1 err=0000dead type=3 rgn=2 bound=-1,-1,29,9:[-1,-1,9,9][19,-1,29,9]
+xform_dx_h2 ok=1 err=0000dead type=3 rgn=2 bound=2,2,32,12:[2,2,12,12][22,2,32,12]
+xform_dx_h3 ok=1 err=0000dead type=3 rgn=2 bound=3,3,33,13:[3,3,13,13][23,3,33,13]
+xform_dx_h4 ok=1 err=0000dead type=3 rgn=2 bound=-2,-2,28,8:[-2,-2,8,8][18,-2,28,8]
+xform_dx_h5 ok=1 err=0000dead type=3 rgn=2 bound=0,0,30,10:[0,0,10,10][20,0,30,10]
+xform_dx_h6 ok=1 err=0000dead type=3 rgn=2 bound=1,1,31,11:[1,1,11,11][21,1,31,11]
+xform_dx_h7 ok=1 err=0000dead type=3 rgn=2 bound=-1,-1,29,9:[-1,-1,9,9][19,-1,29,9]
+xform_quarter ok=1 err=0000dead type=3 rgn=2 bound=0,0,8,3:[0,0,3,3][5,0,8,3]
+xform_tiny ok=1 err=0000dead type=2 rgn=1 bound=0,0,2,1:[0,0,2,1]
+xform_rot45_small ok=1 err=0000dead type=3 rgn=5 bound=-3,1,3,6:[-1,1,1,2][-2,2,2,3][-3,3,3,4][-2,4,2,5][-1,5,1,6]
+xform_shear_small ok=1 err=0000dead type=3 rgn=3 bound=0,1,4,6:[0,1,2,2][0,2,4,5][2,5,4,6]
+roundtrip need=688 got=688
+roundtrip_equal ok=1 equal=1 err=0000dead
+-- rop2
+get_mem_default ret=0000000d err=0000dead
+get_screen_default ret=0000000d err=0000dead
+set_xor ret=0000000d err=0000dead
+get_after_xor ret=00000007 err=0000dead
+set_0 ret=00000007 err=0000dead
+get_after_0 ret=00000000 err=0000dead
+set_17 ret=00000000 err=0000dead
+get_after_17 ret=00000011 err=0000dead
+set_neg1 ret=00000011 err=0000dead
+set_1 ret=000000ff err=0000dead
+set_16 ret=00000001 err=0000dead
+get_after_16 ret=00000010 err=0000dead
+set_0x10d ret=00000010 err=0000dead
+get_after_0x10d ret=0000000d err=0000dead
+get_null ret=00000000 err=0000dead
+get_bad ret=00000000 err=0000dead
+set_null ret=00000000 err=00000006
+set_bad ret=00000000 err=00000006
+get_after_restoredc ret=0000000d err=0000dead
+get_region_handle ret=00000000 err=0000dead
+get_deleted_dc ret=00000000 err=0000dead
+-- metafile
+close_null ret=00000000 err=00000006
+close_screen ret=00000000 err=00000006
+closeenh_screen ret=00000000 err=00000006
+close_memdc ret=00000000 err=00000006
+get_memdc_after_close ret=0000000d err=0000dead
+close_bad ret=00000000 err=00000006
+closeenh_null ret=00000000 err=00000006
+create_mem_metafile ok=1 err=0000dead
+metadc_getrop2 ret=00000000 err=0000dead
+metadc_setrop2 ret=00000001 err=0000dead
+metadc_getrop2_after ret=00000000 err=0000dead
+metadc_closeenh ret=00000000 err=00000006
+close_metadc ok=1 err=0000dead
+close_metadc_again ret=00000000 err=00000006
+metafile_bits size=34
+create_enh ok=1 err=0000dead
+enhdc_closemeta ret=00000000 err=00000006
+enh_close ok=1
+-- coloradjustluma
+luma c=00000000 scale=0 -> 00000000 00000000 00000000 00000000 00000000 00000000 00000000 000c0c0c 00191919 00535353 007f7f7f 00ffffff 00ffffff
+luma c=00000000 scale=1 -> 00000000 00000000 00000000 00000000 00000000 00000000 00000000 000c0c0c 00191919 00555555 007f7f7f 00000000 007f7f7f
+luma c=00ffffff scale=0 -> 00000000 00000000 007f7f7f 00e5e5e5 00ffffff 00ffffff 00ffffff 00ffffff 00ffffff 00ffffff 00ffffff 00ffffff 00ffffff
+luma c=00ffffff scale=1 -> 00808080 00000000 007f7f7f 00e5e5e5 00fdfdfd 00ffffff 00ffffff 00ffffff 00ffffff 00ffffff 00ffffff 00000000 00000000
+luma c=00808080 scale=0 -> 00000000 00000000 00000000 00666666 007f7f7f 00808080 007f7f7f 008c8c8c 00999999 00d3d3d3 00ffffff 00ffffff 00ffffff
+luma c=00808080 scale=1 -> 00c0c0c0 00000000 003f3f3f 00727272 007e7e7e 00808080 007f7f7f 00858585 008c8c8c 00aaaaaa 00bfbfbf 00000000 003f3f3f
+luma c=000000ff scale=0 -> 00000000 00000000 00000000 000000cc 000000ff 000000ff 000000ff 001a1aff 003333ff 00a8a8ff 00ffffff 00ffffff 00ffffff
+luma c=000000ff scale=1 -> 00a4a4ff 00000000 00000080 000000e6 000000fd 000000ff 000000ff 000d0dff 001a1aff 005555ff 008080ff 000101ff 007070ff
+luma c=0000ff00 scale=0 -> 00000000 00000000 00000000 0000cc00 0000ff00 0000ff00 0000ff00 001aff1a 0033ff33 00a8ffa8 00ffffff 00ffffff 00ffffff
+luma c=0000ff00 scale=1 -> 00a4ffa4 00000000 00008000 0000e600 0000fd00 0000ff00 0000ff00 000dff0d 001aff1a 0055ff55 0080ff80 0001ff01 0070ff70
+luma c=00ff0000 scale=0 -> 00000000 00000000 00000000 00cc0000 00ff0000 00ff0000 00ff0000 00ff1a1a 00ff3333 00ffa8a8 00ffffff 00ffffff 00ffffff
+luma c=00ff0000 scale=1 -> 00ffa4a4 00000000 00800000 00e60000 00fd0000 00ff0000 00ff0000 00ff0d0d 00ff1a1a 00ff5555 00ff8080 00ff0101 00ff7070
+luma c=00123456 scale=0 -> 00000000 00000000 00000000 000a1b2c 00123456 00123456 00123456 0016416b 001b4e81 003a88d6 0083b4e4 00ffffff 00ffffff
+luma c=00123456 scale=1 -> 000d70d1 00000000 00091a2b 00102f4e 00123354 00123456 00123456 00153e66 001a4877 002977c5 00589adc 000101ff 00985612
+luma c=007f3f1f scale=0 -> 00000000 00000000 00000000 00552b15 007e3e1f 007f3f1f 007e3e1f 00934824 00a85228 00db8e6a 00ecc4b0 00ffffff 00ffffff
+luma c=007f3f1f scale=1 -> 006ada59 00000000 00401f0f 0071371c 007c3e1f 007f3f1f 007e3e1f 008c4522 009a4b25 00d17041 00dc9572 00ff0101 00115b7d
+luma c=00c0c0c0 scale=0 -> 00000000 00000000 00404040 00a6a6a6 00c0c0c0 00c0c0c0 00c0c0c0 00cdcdcd 00d9d9d9 00ffffff 00ffffff 00ffffff 00ffffff
+luma c=00c0c0c0 scale=1 -> 00a0a0a0 00000000 005f5f5f 00acacac 00bfbfbf 00c0c0c0 00c0c0c0 00c3c3c3 00c6c6c6 00d4d4d4 00e0e0e0 00000000 001f1f1f
+luma c=01ff0000 scale=0 -> 00000000 00000000 00000000 00cc0000 00ff0000 01ff0000 00ff0000 00ff1a1a 00ff3333 00ffa8a8 00ffffff 00ffffff 00ffffff
+luma c=01ff0000 scale=1 -> 00ffa4a4 00000000 00800000 00e60000 00fd0000 01ff0000 00ff0000 00ff0d0d 00ff1a1a 00ff5555 00ff8080 00ff0101 00ff7070
+luma c=ff102030 scale=0 -> 00000000 00000000 00000000 0003060a 00102030 ff102030 00102030 00162d43 001d3956 003974ae 00709fcf 00ffffff 00ffffff
+luma c=ff102030 scale=1 -> 00037900 00000000 00071018 000e1d2c 000f1f2f ff102030 00102030 00152b40 001b3652 00356a9f 00588fc7 000101ff 00976026
+luma c=000a0b0c scale=0 -> 00000000 00000000 00000000 00000000 000a0b0c 000a0b0c 000a0b0c 0015171a 00212427 00565f67 00808a95 00ffffff 00ffffff
+luma c=000a0b0c scale=1 -> 004983bd 00000000 00050505 00090a0b 00090a0b 000a0b0c 000a0b0c 00141618 00202326 00535b64 00798591 00000000 00756a5d
+luma c=00f0f0f0 scale=0 -> 00000000 00000000 00707070 00d6d6d6 00f0f0f0 00f0f0f0 00f0f0f0 00fcfcfc 00ffffff 00ffffff 00ffffff 00ffffff 00ffffff
+luma c=00f0f0f0 scale=1 -> 00878787 00000000 00787878 00d7d7d7 00efefef 00f0f0f0 00f0f0f0 00f0f0f0 00f1f1f1 00f4f4f4 00f7f7f7 00000000 00070707
+luma_scale2 008c8c8c
+-- strcmplogicalw
+logical 0 2string | 3string -> -1
+logical 1 3string | 20string -> -1
+logical 2 20string | st2ring -> -1
+logical 3 st2ring | st3ring -> -1
+logical 4 st3ring | st20ring -> -1
+logical 5 st20ring | string2 -> -1
+logical 6 string2 | string3 -> -1
+logical 7 string3 | string20 -> -1
+logical 8 abc | ABC -> 0
+logical 9 abc | abd -> -1
+logical 10 a | ab -> -1
+logical 11  |  -> 0
+logical 12  | a -> -1
+logical 13 a |  -> 1
+logical 14 file10 | file9 -> 1
+logical 15 file010 | file10 -> -1
+logical 16 file10 | file010 -> 1
+logical 17 file001 | file1 -> -1
+logical 18 file0 | file00 -> 1
+logical 19 a01b | a1b -> -1
+logical 20 a1b | a01b -> 1
+logical 21 a1 | a01 -> 1
+logical 22 x00 | x0 -> -1
+logical 23 1 | a -> -1
+logical 24 a | 1 -> 1
+logical 25 _a | a -> -1
+logical 26 a_ | a -> 1
+logical 27 -1 | 1 -> 1
+logical 28  1 | 1 -> -1
+logical 29 1  | 1 -> 1
+logical 30 a.b | a-b -> -1
+logical 31 a b | ab -> -1
+logical 32 ab | a b -> 1
+logical 33 a1.5 | a1.10 -> -1
+logical 34 1.5 | 1.10 -> -1
+logical 35 99999999999999999999 | 100000000000000000000 -> 1
+logical 36 18446744073709551616 | 18446744073709551615 -> 1
+logical 37 4294967296 | 4294967295 -> 1
+logical 38 a12345678901234567890b | a12345678901234567891b -> -1
+logical 39 ? | e -> 1
+logical 40 e | ? -> -1
+logical 41 ? | f -> -1
+logical 42 ? | ? -> 0
+logical 43 Z | a -> 1
+logical 44 z | A -> 1
+logical 45 ? | 1 -> 1
+logical 46 ? | ? -> 1
+logical 47 ? | 1 -> 1
+logical 48 ? | ? -> 1
+logical 49 ? | 2 -> 1
+logical 50 a2 | a? -> -1
+logical 51 ab | a?b -> 0
+logical 52 co-op | coop -> 1
+logical 53 coop | co-op -> -1
+logical 54 a'b | ab -> 1
+logical 55 New Folder (2) | New Folder (10) -> -1
+logical 56 New Folder (10) | New Folder -> 1
+logical 57 IMG_0001 | IMG_001 -> -1
+logical 58 v1.2.10 | v1.2.9 -> 1
+logical 59 ? | ? -> -1
+logical 60 ? | a -> 1
+logical 61 a | ? -> -1
+logical_null_a -2
+logical_a_null -2
+logical_null_null -2
+-- shstrdupw
+dup_hello hr=00000000 err=0000dead out=hello bytes=1
+dup_empty hr=00000000 nonnull=1 first=0
+dup_null hr=80070057 err=0000dead out_null=1 out_untouched=0
+dupa hr=00000000 out=abc? e9=233
+dupa_null hr=80070057 out_null=1
+-- shreggetusvaluew
+hklm_create ret=0
+dw_hkcu ret=0 err=0000dead type=00000004 cb=4 data=05000000cccccccccccccccc
+dw_ignore_hkcu ret=0 err=0000dead type=00000004 cb=4 data=07000000cccccccccccccccc
+only_lm ret=0 err=0000dead type=00000004 cb=4 data=09000000cccccccccccccccc
+sz ret=0 err=0000dead type=00000001 cb=12 data=680065006c006c006f000000
+default_value ret=0 err=0000dead type=00000001 cb=8 data=6400650066000000cccccccc
+empty_value_name ret=0 err=0000dead type=00000001 cb=8 data=6400650066000000cccccccc
+exp ret=0 err=0000dead type=00000001 cb=22 data=43003a005c00570049004e00
+bin ret=0 err=0000dead type=00000003 cb=3 data=010203cccccccccccccccccc
+sz_small ret=2 err=0000dead type=00000000 cb=4 data=cccccccccccccccccccccccc
+sz_size_query ret=0 err=0000dead type=00000001 cb=14
+sz_size_query_nonzero ret=0 err=0000dead type=00000001 cb=14
+no_type ret=0 err=0000dead cb=4 data=05000000cccccccccccccccc
+no_cb_no_data ret=0 err=0000dead type=00000004
+missing ret=2 err=0000dead type=00000000 cb=64 data=cccccccccccccccccccccccc
+missing_default ret=0 err=0000dead type=00000004 cb=4 data=42000000cccccccccccccccc
+missing_default_small ret=2 err=0000dead type=00000000 cb=2 data=cccccccccccccccccccccccc
+missing_default_nodata ret=2 err=0000dead type=00000000 cb=0
+missing_default_size0 ret=2 err=0000dead type=00000000 cb=64 data=cccccccccccccccccccccccc
+missing_default_ptr_null ret=2 err=0000dead type=00000000 cb=64 data=cccccccccccccccccccccccc
+missing_key ret=2 err=0000dead type=00000000 cb=64 data=cccccccccccccccccccccccc
+missing_key_default ret=0 err=0000dead type=00000001 cb=6 data=7a007a000000cccccccccccc
+present_with_default ret=0 err=0000dead type=00000004 cb=4 data=05000000cccccccccccccccc
+small_with_default ret=2 err=0000dead type=00000000 cb=4 data=cccccccccccccccccccccccc
+lm_system ret=0 err=0000dead type=00000001 cb=22 data=570069006e0064006f007700
+-- shcreatestreamonfileex
+create_rw_new hr=00000000 err=00000000 out=stream stat=00000000 size=0 mode=00001002 stype=2 name=new.txt name_is_full=0 noname_null=1 stat_bad_flag=00000000 write=00000000 wrote=3 seek=00000000 pos=0 read=00000001 readn=3 seek_neg=80070083 seek_end100=00000000 pos_end100=103 seek_bad_origin=80070057 seek_null_out=00000000 setsize=00000000 commit=00000000 revert=80004001 lock=00000000 unlock=00000000 clone=80004001 qi_ipersist=80004002 release=0 attrs=00000020 fsize=2
+create_rw_existing hr=00000000 err=000000b7 out=stream stat=00000000 size=0 mode=00001002 stype=2 name=new.txt name_is_full=0 noname_null=1 stat_bad_flag=00000000 write=00000000 wrote=3 seek=00000000 pos=0 read=00000001 readn=3 seek_neg=80070083 seek_end100=00000000 pos_end100=103 seek_bad_origin=80070057 seek_null_out=00000000 setsize=00000000 commit=00000000 revert=80004001 lock=00000000 unlock=00000000 clone=80004001 qi_ipersist=80004002 release=0 attrs=00000020 fsize=2
+failifthere_read_existing hr=00000000 err=00000000 out=stream stat=00000000 size=2 mode=00000000 stype=2 name=new.txt name_is_full=0 noname_null=1 stat_bad_flag=00000000 write=80030005 wrote=0 seek=00000000 pos=0 read=00000001 readn=2 seek_neg=80070083 seek_end100=00000000 pos_end100=102 seek_bad_origin=80070057 seek_null_out=00000000 setsize=00000000 commit=00000000 revert=80004001 lock=00000000 unlock=00000000 clone=80004001 qi_ipersist=80004002 release=0 attrs=00000020 fsize=2
+failifthere_create_existing hr=80070050 err=00000050 out=null
+failifthere_create_missing hr=00000000 err=00000000 out=stream stat=00000000 size=0 mode=00000002 stype=2 name=made.txt name_is_full=0 noname_null=1 stat_bad_flag=00000000 write=00000000 wrote=3 seek=00000000 pos=0 read=00000001 readn=3 seek_neg=80070083 seek_end100=00000000 pos_end100=103 seek_bad_origin=80070057 seek_null_out=00000000 setsize=00000000 commit=00000000 revert=80004001 lock=00000000 unlock=00000000 clone=80004001 qi_ipersist=80004002 release=0 attrs=00000020 fsize=2
+failifthere_open_missing hr=80070002 err=00000002 out=null
+write_mode_existing hr=00000000 err=00000000 out=stream stat=00000000 size=2 mode=00000001 stype=2 name=new.txt name_is_full=0 noname_null=1 stat_bad_flag=00000000 write=00000000 wrote=3 seek=00000000 pos=0 read=00000001 readn=0 seek_neg=80070083 seek_end100=00000000 pos_end100=103 seek_bad_origin=80070057 seek_null_out=00000000 setsize=00000000 commit=00000000 revert=80004001 lock=00000000 unlock=00000000 clone=80004001 qi_ipersist=80004002 release=0 attrs=00000020 fsize=2
+read_share_deny_write hr=00000000 err=00000000 out=stream stat=00000000 size=2 mode=00000020 stype=2 name=new.txt name_is_full=0 noname_null=1 stat_bad_flag=00000000 write=80030005 wrote=0 seek=00000000 pos=0 read=00000001 readn=2 seek_neg=80070083 seek_end100=00000000 pos_end100=102 seek_bad_origin=80070057 seek_null_out=00000000 setsize=00000000 commit=00000000 revert=80004001 lock=00000000 unlock=00000000 clone=80004001 qi_ipersist=80004002 release=0 attrs=00000020 fsize=2
+share_exclusive hr=00000000 err=00000000 out=stream stat=00000000 size=2 mode=00000012 stype=2 name=new.txt name_is_full=0 noname_null=1 stat_bad_flag=00000000 write=00000000 wrote=3 seek=00000000 pos=0 read=00000001 readn=3 seek_neg=80070083 seek_end100=00000000 pos_end100=103 seek_bad_origin=80070057 seek_null_out=00000000 setsize=00000000 commit=00000000 revert=80004001 lock=00000000 unlock=00000000 clone=80004001 qi_ipersist=80004002 release=0 attrs=00000020 fsize=2
+create_hidden hr=00000000 err=00000000 out=stream stat=00000000 size=0 mode=00001001 stype=2 name=hidden.txt name_is_full=0 noname_null=1 stat_bad_flag=00000000 write=00000000 wrote=3 seek=00000000 pos=0 read=00000001 readn=0 seek_neg=80070083 seek_end100=00000000 pos_end100=103 seek_bad_origin=80070057 seek_null_out=00000000 setsize=00000000 commit=00000000 revert=80004001 lock=00000000 unlock=00000000 clone=80004001 qi_ipersist=80004002 release=0 attrs=00000022 fsize=2
+attrs_on_open_existing hr=00000000 err=00000000 out=stream stat=00000000 size=2 mode=00000000 stype=2 name=new.txt name_is_full=0 noname_null=1 stat_bad_flag=00000000 write=80030005 wrote=0 seek=00000000 pos=0 read=00000001 readn=2 seek_neg=80070083 seek_end100=00000000 pos_end100=102 seek_bad_origin=80070057 seek_null_out=00000000 setsize=00000000 commit=00000000 revert=80004001 lock=00000000 unlock=00000000 clone=80004001 qi_ipersist=80004002 release=0 attrs=00000020 fsize=2
+readonly_file_write hr=80070005 err=00000005 out=null
+readonly_file_read hr=00000000 err=00000000 out=stream stat=00000000 size=0 mode=00000000 stype=2 name=ro.txt name_is_full=0 noname_null=1 stat_bad_flag=00000000 write=80030005 wrote=0 seek=00000000 pos=0 read=00000001 readn=0 seek_neg=80070083 seek_end100=00000000 pos_end100=100 seek_bad_origin=80070057 seek_null_out=00000000 setsize=00000000 commit=00000000 revert=80004001 lock=00000000 unlock=00000000 clone=80004001 qi_ipersist=80004002 release=0 attrs=00000021 fsize=0
+directory hr=80070003 err=00000003 out=null
+transacted hr=80070057 err=0000dead out=null
+convert hr=00000000 err=00000000 out=stream stat=00000000 size=2 mode=00020001 stype=2 name=new.txt name_is_full=0 noname_null=1 stat_bad_flag=00000000 write=00000000 wrote=3 seek=00000000 pos=0 read=00000001 readn=0 seek_neg=80070083 seek_end100=00000000 pos_end100=103 seek_bad_origin=80070057 seek_null_out=00000000 setsize=00000000 commit=00000000 revert=80004001 lock=00000000 unlock=00000000 clone=80004001 qi_ipersist=80004002 release=0 attrs=00000020 fsize=2
+deleteonrelease hr=00000000 err=00000000 out=stream stat=00000000 size=2 mode=04000000 stype=2 name=new.txt name_is_full=0 noname_null=1 stat_bad_flag=00000000 write=80030005 wrote=0 seek=00000000 pos=0 read=00000001 readn=2 seek_neg=80070083 seek_end100=00000000 pos_end100=102 seek_bad_origin=80070057 seek_null_out=00000000 setsize=00000000 commit=00000000 revert=80004001 lock=00000000 unlock=00000000 clone=80004001 qi_ipersist=80004002 release=0 attrs=00000020 fsize=2
+direct_swmr hr=00000000 err=00000000 out=stream stat=00000000 size=2 mode=00400000 stype=2 name=new.txt name_is_full=0 noname_null=1 stat_bad_flag=00000000 write=80030005 wrote=0 seek=00000000 pos=0 read=00000001 readn=2 seek_neg=80070083 seek_end100=00000000 pos_end100=102 seek_bad_origin=80070057 seek_null_out=00000000 setsize=00000000 commit=00000000 revert=80004001 lock=00000000 unlock=00000000 clone=80004001 qi_ipersist=80004002 release=0 attrs=00000020 fsize=2
+simple hr=00000000 err=00000000 out=stream stat=00000000 size=2 mode=08000000 stype=2 name=new.txt name_is_full=0 noname_null=1 stat_bad_flag=00000000 write=80030005 wrote=0 seek=00000000 pos=0 read=00000001 readn=2 seek_neg=80070083 seek_end100=00000000 pos_end100=102 seek_bad_origin=80070057 seek_null_out=00000000 setsize=00000000 commit=00000000 revert=80004001 lock=00000000 unlock=00000000 clone=80004001 qi_ipersist=80004002 release=0 attrs=00000020 fsize=2
+nocache hr=00000000 err=00000000 out=stream stat=00000000 size=2 mode=00080000 stype=2 name=new.txt name_is_full=0 noname_null=1 stat_bad_flag=00000000 write=80030005 wrote=0 seek=00000000 pos=0 read=00000001 readn=2 seek_neg=80070083 seek_end100=00000000 pos_end100=102 seek_bad_origin=80070057 seek_null_out=00000000 setsize=00000000 commit=00000000 revert=80004001 lock=00000000 unlock=00000000 clone=80004001 qi_ipersist=80004002 release=0 attrs=00000020 fsize=2
+mode_rw_bits3 hr=80070057 err=0000dead out=null
+mode_share_bits hr=00000000 err=00000000 out=stream stat=00000000 size=2 mode=00000050 stype=2 name=new.txt name_is_full=0 noname_null=1 stat_bad_flag=00000000 write=80030005 wrote=0 seek=00000000 pos=0 read=00000001 readn=2 seek_neg=80070083 seek_end100=00000000 pos_end100=102 seek_bad_origin=80070057 seek_null_out=00000000 setsize=00000000 commit=00000000 revert=80004001 lock=00000000 unlock=00000000 clone=80004001 qi_ipersist=80004002 release=0 attrs=00000020 fsize=2
+create_failifthere_both hr=00000000 err=000000b7 out=stream stat=00000000 size=0 mode=00001000 stype=2 name=new.txt name_is_full=0 noname_null=1 stat_bad_flag=00000000 write=80030005 wrote=0 seek=00000000 pos=0 read=00000001 readn=0 seek_neg=80070083 seek_end100=00000000 pos_end100=100 seek_bad_origin=80070057 seek_null_out=00000000 setsize=00000000 commit=00000000 revert=80004001 lock=00000000 unlock=00000000 clone=80004001 qi_ipersist=80004002 release=0 attrs=00000020 fsize=0
+null_path hr=80070057 err=0000dead out=untouched
+template hr=00000000 err=00000000 out=stream stat=00000000 size=0 mode=00000000 stype=2 name=new.txt name_is_full=0 noname_null=1 stat_bad_flag=00000000 write=80030005 wrote=0 seek=00000000 pos=0 read=00000001 readn=0 seek_neg=80070083 seek_end100=00000000 pos_end100=100 seek_bad_origin=80070057 seek_null_out=00000000 setsize=00000000 commit=00000000 revert=80004001 lock=00000000 unlock=00000000 clone=80004001 qi_ipersist=80004002 release=0 attrs=00000020 fsize=0
+bad_dir hr=80070003 err=00000003 out=null
+null_out hr=80070057 err=0000dead
+-- extracticon
+metrics cxicon=32 cxsmicon=16
+dll_count ret=small value=4 err=00000000
+dll_0 ret=icon err=00003b02 w=32 h=32 px=ff0000ff
+dll_1 ret=icon err=00003b02 w=32 h=32 px=ff00ff00
+dll_2 ret=icon err=00003b02 w=32 h=32 px=ff0000ff
+dll_3 ret=icon err=00003b02 w=32 h=32 px=ff1e140a
+dll_4 ret=null err=00000000
+dll_id5 ret=icon err=00003b02 w=32 h=32 px=ff0000ff
+dll_id7 ret=icon err=00003b02 w=32 h=32 px=ff1e140a
+dll_id2 ret=null err=00000000
+dll_id1 ret=small value=4 err=00000000
+ico_count ret=1 err=00000000
+ico_0 ret=icon err=00000000 w=32 h=32 px=ff00ff00
+ico_1 ret=null err=00000000
+ico_id3 ret=icon err=00000000 w=32 h=32 px=ff00ff00
+text_0 ret=null err=00000000
+text_count ret=null err=00000000
+missing_0 ret=null err=00000002
+missing_count ret=null err=00000002
+empty_path ret=null err=00000057
+relative_dll ret=icon err=00003b02 w=32 h=32 px=ff0000ff
+bmp_0 ret=icon err=00000006 w=32 h=32 px=00000000
+null_path ret=null err=00000057
+null_hinst ret=icon err=00003b02
+-- extracticonex
+ex_count ret=4 err=00000000
+ex_count_with_arrays ret=4 err=00000000 L0=null S0=null L1=null S1=null L2=null S2=null L3=null S3=null
+ex_all ret=4 err=00003b02 L0=icon w=32 h=32 px=ff0000ff S0=icon w=16 h=16 px=ff0000ff L1=icon w=32 h=32 px=ff00ff00 S1=icon w=16 h=16 px=ffff0000 L2=icon w=32 h=32 px=ff0000ff S2=icon w=16 h=16 px=ff0000ff L3=icon w=32 h=32 px=ff1e140a S3=icon w=16 h=16 px=ff3c3228
+ex_from1 ret=3 err=00000006 L0=icon w=32 h=32 px=ff00ff00 S0=icon w=16 h=16 px=ffff0000 L1=icon w=32 h=32 px=ff0000ff S1=icon w=16 h=16 px=ff0000ff L2=icon w=32 h=32 px=ff1e140a S2=icon w=16 h=16 px=ff3c3228 L3=null S3=null
+ex_large_only ret=2 err=00003b02 L0=icon w=32 h=32 px=ff0000ff L1=icon w=16 h=16 px=ff0000ff L2=untouched L3=untouched
+ex_small_only ret=2 err=00003b02 S0=icon w=16 h=16 px=ff0000ff S1=icon w=16 h=16 px=ff0000ff S2=untouched S3=untouched
+ex_n0 ret=-1 err=0000dead L0=untouched S0=untouched L1=untouched S1=untouched L2=untouched S2=untouched L3=untouched S3=untouched
+ex_none ret=4 err=00000000
+ex_beyond ret=2 err=00003b02 L0=icon w=32 h=32 px=ff1e140a S0=icon w=16 h=16 px=ff3c3228 L1=icon w=16 h=16 px=ff3c3228 S1=icon w=16 h=16 px=ff3c3228 L2=untouched S2=untouched L3=untouched S3=untouched
+ex_id5 ret=2 err=00003b02 L0=icon w=32 h=32 px=ff0000ff S0=icon w=16 h=16 px=ff0000ff L1=icon w=16 h=16 px=ff0000ff S1=icon w=16 h=16 px=ff0000ff L2=untouched S2=untouched L3=untouched S3=untouched
+ex_id2 ret=0 err=00000000 L0=null S0=null L1=null S1=null L2=untouched S2=untouched L3=untouched S3=untouched
+ex_ico ret=1 err=00000000 L0=icon w=32 h=32 px=ff00ff00 S0=icon w=16 h=16 px=ffff0000 L1=icon w=16 h=16 px=ffff0000 S1=icon w=16 h=16 px=ffff0000 L2=untouched S2=untouched L3=untouched S3=untouched
+ex_ico_count ret=1 err=00000000
+ex_text ret=0 err=00000000 L0=null S0=null L1=null S1=null L2=untouched S2=untouched L3=untouched S3=untouched
+ex_text_count ret=0 err=00000000
+ex_missing ret=-1 err=00000002 L0=null S0=null L1=null S1=null L2=untouched S2=untouched L3=untouched S3=untouched
+ex_missing_count ret=0 err=00000002
+exa_all ret=2 err=00003b02
+exa_count ret=4
+xia_1 ret=icon w=32 h=32 px=ff00ff00
+-- shgetfolderlocation
+desktop hr=00000000 err=00000002 pidl=set size=2 haspath=1 same_as_folderpath=1
+personal hr=00000000 err=00000002 pidl=set size=60 haspath=1 same_as_folderpath=1
+appdata hr=00000000 err=000000ea pidl=set size=419 haspath=1 same_as_folderpath=1
+windows hr=00000000 err=00000057 pidl=set size=133 haspath=1 same_as_folderpath=1
+system hr=00000000 err=00000057 pidl=set size=223 haspath=1 same_as_folderpath=1
+program_files hr=00000000 err=00000002 pidl=set size=199 haspath=1 same_as_folderpath=1
+drives hr=00000000 err=00000000 pidl=set size=22 haspath=0 same_as_folderpath=0
+controls hr=00000000 err=00000000 pidl=set size=34 haspath=0 same_as_folderpath=0
+network hr=00000000 err=00000000 pidl=set size=22 haspath=0 same_as_folderpath=0
+bitbucket hr=00000000 err=00000000 pidl=set size=22 haspath=0 same_as_folderpath=0
+desktopdirectory hr=00000000 err=00000002 pidl=set size=373 haspath=1 same_as_folderpath=1
+cdburn hr=00000000 err=000000ea pidl=set size=787 haspath=1 same_as_folderpath=1
+invalid_7f hr=80070057 err=0000dead pidl=null
+invalid_ff hr=80070057 err=0000dead pidl=null
+invalid_neg hr=80070057 err=0000dead pidl=null
+flag_create hr=00000000 err=000000b7 pidl=set size=419 haspath=1 same_as_folderpath=1
+flag_dontverify hr=00000000 err=000003f0 pidl=set size=419 haspath=1 same_as_folderpath=1
+dwflags_1 hr=00000000 err=000003f0 pidl=set size=419 haspath=1 same_as_folderpath=1
+dwflags_ff hr=00000000 err=000003f0 pidl=set size=419 haspath=1 same_as_folderpath=1
+token_minus1 hr=00000000 err=00000002 pidl=set size=345 haspath=1 same_as_folderpath=0
+token_bad hr=80070006 err=00000000 pidl=null
+null_out hr=80070057 err=0000dead
+null_out_invalid hr=80070057 err=0000dead
+common_appdata hr=00000000 err=00000057 pidl=set size=143 haspath=1 same_as_folderpath=1
+fonts hr=00000000 err=00000002 pidl=set size=239 haspath=1 same_as_folderpath=1
+templates hr=00000000 err=000000ea pidl=set size=689 haspath=1 same_as_folderpath=1
+printers hr=00000000 err=00000000 pidl=set size=52 haspath=0 same_as_folderpath=0
+internet hr=00000000 err=00000000 pidl=set size=22 haspath=0 same_as_folderpath=0
+-- done

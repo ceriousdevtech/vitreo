@@ -4,10 +4,14 @@
 /// @brief Credential Manager store (see credentials.hpp).
 
 #include "winapi/advapi32/security/credentials.hpp"
+#include "vitreo/filetime.hpp"
 
 #include "winapi/advapi32/security/security.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/core/guest_text.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -26,7 +30,7 @@
 #include <sys/sysctl.h>
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
 
 namespace {
 
@@ -275,24 +279,7 @@ auto with_lists(Fn&& fn) {
     return result;
 }
 
-std::optional<std::u16string> read_wstr(Marshaler& m, GuestAddr p) {
-    if (p == 0) return std::nullopt;
-    std::u16string s;
-    for (GuestAddr a = p; s.size() <= 32768; a += 2) {
-        auto ch = m.read_u16(a);
-        if (ch.is_err()) return std::nullopt;
-        if (ch.value() == 0) return s;
-        s.push_back(static_cast<char16_t>(ch.value()));
-    }
-    return std::nullopt;
-}
-
-u64 now_filetime() {
-    const auto since_epoch = std::chrono::system_clock::now().time_since_epoch();
-    const u64 ticks = static_cast<u64>(
-        std::chrono::duration_cast<std::chrono::nanoseconds>(since_epoch).count() / 100);
-    return ticks + 116444736000000000ull;
-}
+constexpr guest_text::U16zLimits kCredentialText{32768, guest_text::OnFault::Fail, guest_text::OnCap::Fail};
 
 /// CREDENTIALW / CREDENTIAL_ATTRIBUTEW layouts (wincred.h).
 struct Layout {
@@ -304,7 +291,18 @@ Layout layout(bool is64) {
     return {4, 8, 12, 16, 24, 28, 32, 36, 40, 44, 48, 52, 16};
 }
 
-void cred_write(Marshaler& m) {
+/// A credential string: UTF-16 for the W forms, the ANSI code page for the
+/// A forms (Learn CREDENTIALA: the same structure with LPSTR members; the
+/// CredentialBlob is bytes and is not converted).
+std::optional<std::u16string> read_cred_text(Marshaler& m, GuestAddr at, bool wide) {
+    if (wide) return guest_text::read_u16z(m.memory(), at, kCredentialText);
+    if (at == 0) return std::nullopt;
+    auto s = m.read_ansi_string(at, kCredentialText.max_units);
+    if (s.is_err()) return std::nullopt;
+    return acp_to_utf16(s.value());
+}
+
+void cred_write(Marshaler& m, bool wide) {
     const GuestAddr cred = m.arg_ptr(0);
     const u32 flags = m.arg32(1);
     const Layout L = layout(m.cpu_is_64bit());
@@ -332,7 +330,7 @@ void cred_write(Marshaler& m) {
     if (c.type == 0 || c.type >= CRED_TYPE_MAXIMUM) {
         return fail(error_codes::ERROR_INVALID_PARAMETER);
     }
-    auto target = read_wstr(m, target_p);
+    auto target = read_cred_text(m, target_p, wide);
     if (!target || !valid_target(*target, c.type)) {
         return fail(error_codes::ERROR_INVALID_PARAMETER);
     }
@@ -343,19 +341,19 @@ void cred_write(Marshaler& m) {
     if (blob_size > CRED_MAX_CREDENTIAL_BLOB_SIZE) return fail(RPC_X_BAD_STUB_DATA);
     if (attr_count > CRED_MAX_ATTRIBUTES) return fail(error_codes::ERROR_INVALID_PARAMETER);
     if (comment_p != 0) {
-        auto s = read_wstr(m, comment_p);
+        auto s = read_cred_text(m, comment_p, wide);
         if (!s) return fail(error_codes::ERROR_INVALID_PARAMETER);
         c.comment = *s;
         c.has_comment = true;
     }
     if (alias_p != 0) {
-        auto s = read_wstr(m, alias_p);
+        auto s = read_cred_text(m, alias_p, wide);
         if (!s) return fail(error_codes::ERROR_INVALID_PARAMETER);
         c.alias = *s;
         c.has_alias = true;
     }
     if (user_p != 0) {
-        auto s = read_wstr(m, user_p);
+        auto s = read_cred_text(m, user_p, wide);
         if (!s) return fail(error_codes::ERROR_INVALID_PARAMETER);
         c.user = *s;
         c.has_user = !s->empty();
@@ -372,7 +370,7 @@ void cred_write(Marshaler& m) {
     for (u32 i = 0; i < attr_count; ++i) {
         const GuestAddr a = attrs_p + i * L.attr_size;
         Attribute at;
-        auto kw = read_wstr(m, static_cast<GuestAddr>(m.read_ptr(a).value_or(0)));
+        auto kw = read_cred_text(m, static_cast<GuestAddr>(m.read_ptr(a).value_or(0)), wide);
         if (!kw || kw->empty() || kw->size() > 256) {
             return fail(error_codes::ERROR_INVALID_PARAMETER);
         }
@@ -389,7 +387,7 @@ void cred_write(Marshaler& m) {
         }
         c.attributes.push_back(std::move(at));
     }
-    c.last_written = now_filetime();
+    c.last_written = filetime_now_system_clock();
     const bool preserve = (flags & CRED_PRESERVE_CREDENTIAL_BLOB) != 0;
 
     const auto [error, written] = with_lists(
@@ -419,13 +417,13 @@ void cred_write(Marshaler& m) {
     m.set_return(1);
 }
 
-void cred_read(Marshaler& m, SecurityStubs& stubs) {
+void cred_read(Marshaler& m, SecurityStubs& stubs, bool wide) {
     const GuestAddr target_p = m.arg_ptr(0);
     const u32 type = m.arg32(1);
     const u32 flags = m.arg32(2);
     const GuestAddr out = m.arg_ptr(3);
     auto fail = [&](u32 error) { set_last_error(error); m.set_return(0); };
-    auto target = read_wstr(m, target_p);
+    auto target = read_cred_text(m, target_p, wide);
     if (!target || out == 0 || type == 0 || type >= CRED_TYPE_MAXIMUM ||
         !valid_target(*target, type)) {
         return fail(error_codes::ERROR_INVALID_PARAMETER);
@@ -458,6 +456,13 @@ void cred_read(Marshaler& m, SecurityStubs& stubs) {
     std::vector<std::pair<u32, u32>> fixups; // {field offset, relative target}
     auto align = [&](u32 a) { while (image.size() % a) image.push_back(0); };
     auto add_str = [&](const std::u16string& s) -> u32 {
+        if (!wide) {
+            const std::string a = utf16_to_acp(s);
+            const u32 at = static_cast<u32>(image.size());
+            image.insert(image.end(), a.begin(), a.end());
+            image.push_back(0);
+            return at;
+        }
         align(2);
         const u32 at = static_cast<u32>(image.size());
         const auto* p = reinterpret_cast<const u8*>(s.data());
@@ -508,11 +513,11 @@ void cred_read(Marshaler& m, SecurityStubs& stubs) {
     m.set_return(1);
 }
 
-void cred_delete(Marshaler& m) {
+void cred_delete(Marshaler& m, bool wide) {
     const GuestAddr target_p = m.arg_ptr(0);
     const u32 type = m.arg32(1);
     (void)m.arg32(2); // Flags: reserved
-    auto target = read_wstr(m, target_p);
+    auto target = read_cred_text(m, target_p, wide);
     if (!target || type == 0 || type >= CRED_TYPE_MAXIMUM || !valid_target(*target, type)) {
         set_last_error(error_codes::ERROR_INVALID_PARAMETER);
         m.set_return(0);
@@ -542,27 +547,61 @@ void cred_delete(Marshaler& m) {
 
 } // namespace
 
+bool generic_credential_exists(const std::u16string& target) {
+    constexpr u32 kGeneric = 1;  // CRED_TYPE_GENERIC
+    return with_lists([&](std::vector<Credential>& session, std::vector<Credential>& persistent)
+                          -> std::pair<bool, bool> {
+        for (auto* list : {&session, &persistent}) {
+            for (const auto& e : *list) {
+                if (e.type == kGeneric && same_target(e.target, target)) return {true, false};
+            }
+        }
+        return {false, false};
+    }).first;
+}
+
 void set_credential_store_root(std::string root) {
     std::lock_guard lock(store().mutex);
     store().root = std::move(root);
 }
 
-void add_credential_exports(DllExports& exports, SecurityStubs& stubs) {
-    // BOOL CredWriteW(PCREDENTIALW Credential, DWORD Flags) — 8 bytes.
-    exports.entries.push_back({"CredWriteW", 0, [](Marshaler& m) { cred_write(m); }, 8});
-    // BOOL CredReadW(LPCWSTR TargetName, DWORD Type, DWORD Flags,
-    //                PCREDENTIALW* Credential) — 16 bytes.
-    exports.entries.push_back({"CredReadW", 0,
-        [&stubs](Marshaler& m) { cred_read(m, stubs); }, 16});
-    // BOOL CredDeleteW(LPCWSTR TargetName, DWORD Type, DWORD Flags) — 12 bytes.
-    exports.entries.push_back({"CredDeleteW", 0, [](Marshaler& m) { cred_delete(m); }, 12});
-    // VOID CredFree(PVOID Buffer) — 4 bytes; NULL is allowed (probe).
-    exports.entries.push_back({"CredFree", 0,
-        [&stubs](Marshaler& m) {
-            const GuestAddr p = m.arg_ptr(0);
-            if (p != 0) stubs.free_local_memory(p);
-            m.set_return(0);
-        }, 4});
+namespace {
+
+void cred_write_w(Marshaler& m) { cred_write(m, true); }
+void cred_write_a(Marshaler& m) { cred_write(m, false); }
+void cred_read_w(Marshaler& m, SecurityStubs& stubs) { cred_read(m, stubs, true); }
+void cred_read_a(Marshaler& m, SecurityStubs& stubs) { cred_read(m, stubs, false); }
+void cred_delete_w(Marshaler& m) { cred_delete(m, true); }
+void cred_delete_a(Marshaler& m) { cred_delete(m, false); }
+
+// VOID CredFree(PVOID Buffer) -- 4 bytes; NULL is allowed (probe).
+void advapi32_CredFree(Marshaler& m, SecurityStubs& stubs) {
+    const GuestAddr p = m.arg_ptr(0);
+    if (p != 0) stubs.free_local_memory(p);
+    m.set_return(0);
 }
 
-} // namespace vitreo::winapi
+constexpr ExportRow<SecurityStubs> kCredentialExports[] = {
+    // BOOL CredWriteW(PCREDENTIALW Credential, DWORD Flags) -- 8 bytes.
+    row<SecurityStubs, cred_write_w>("CredWriteW", 0, 8),
+    // BOOL CredReadW(LPCWSTR TargetName, DWORD Type, DWORD Flags,
+    //                PCREDENTIALW* Credential) -- 16 bytes.
+    row<SecurityStubs, cred_read_w>("CredReadW", 0, 16),
+    // BOOL CredDeleteW(LPCWSTR TargetName, DWORD Type, DWORD Flags) -- 12 bytes.
+    row<SecurityStubs, cred_delete_w>("CredDeleteW", 0, 12),
+    row<SecurityStubs, advapi32_CredFree>("CredFree", 0, 4),
+    // CredWriteA / CredReadA / CredDeleteA: the same store and validation
+    // with CREDENTIALA's ANSI strings (Learn; CredReadA returns a
+    // CREDENTIALA block, freed with CredFree).
+    row<SecurityStubs, cred_write_a>("CredWriteA", 0, 8),
+    row<SecurityStubs, cred_read_a>("CredReadA", 0, 16),
+    row<SecurityStubs, cred_delete_a>("CredDeleteA", 0, 12),
+};
+
+}  // namespace
+
+void add_credential_exports(DllExports& exports, SecurityStubs& stubs) {
+    append_rows(exports, kCredentialExports, stubs);
+}
+
+} // namespace vitreo::winapi::advapi32

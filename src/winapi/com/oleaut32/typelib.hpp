@@ -12,7 +12,7 @@
 /// `ITypeLib::GetTypeInfoOfGuid` additionally needs the GUID table's
 /// `hreftype` links into the TypeInfoBase segment. Vitreo parses that much so
 /// a GUID lookup can hand back an `ITypeInfo`; methods that would need decoded
-/// function/variable descriptions still fail honestly.
+/// function/variable descriptions still fail.
 
 #include <vitreo/common.hpp>
 #include "winapi/common/guid_text.hpp"
@@ -24,7 +24,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline oleaut32 {
 
 /// A GUID exactly as it is stored on disk and passed across the Win32 ABI:
 /// 16 raw bytes, Data1/Data2/Data3 little-endian.
@@ -106,7 +106,7 @@ struct FuncSummary {
     u16         retval_vt{0};
     /// Per-parameter VARTYPEs in IDL order (size == c_params). For `[out]` /
     /// `[retval]` pointer params this is the pointed-to type after one
-    /// `VT_PTR` peel — same convention as `retval_vt`. Used by
+    /// `VT_PTR` peel -- same convention as `retval_vt`. Used by
     /// `ITypeInfo::Invoke` to coerce DISPPARAMS args before the vtable call.
     std::vector<u16> param_vts;
     std::vector<TypeDescription> param_descriptions;
@@ -179,7 +179,7 @@ struct TypeInfoSummary {
 /// Why a byte range could not be read as a type library. Each value maps to a
 /// distinct Windows-visible outcome, so callers never have to guess.
 enum class TypeLibParseError {
-    NotTypeLib,      ///< No MSFT signature — not a type library at all.
+    NotTypeLib,      ///< No MSFT signature -- not a type library at all.
     UnsupportedFormat, ///< Recognised container, unsupported variant (e.g. SLTG).
     Truncated,       ///< MSFT signature present but the structure runs off the end.
 };
@@ -217,4 +217,4 @@ struct TypeLibParseResult {
 /// Name of the parse failure, for logs.
 [[nodiscard]] const char* typelib_parse_error_name(TypeLibParseError error) noexcept;
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::oleaut32

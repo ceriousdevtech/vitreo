@@ -10,7 +10,7 @@
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
 #include <core/memory/guest_memory.hpp>
-#include <winapi/kernel32/synchronization/srw_word.hpp>
+#include <winapi/system/ntdll/sync/srw_word.hpp>
 
 #include <atomic>
 #include <cstdio>

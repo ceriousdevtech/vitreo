@@ -50,6 +50,40 @@ public:
 
     [[nodiscard]] usize position() const noexcept override { return m_pos; }
 
+    /// Go on @p n bytes further. The next read checks that address.
+    [[nodiscard]] bool skip(usize n) noexcept { m_pos += n; return true; }
+
+    // Decoding records displacements, not resolved targets. Match the mode
+    // and every consumed byte in this fetch-checked snapshot before reuse.
+    // A shorter window may refill m_buf, so delegate without saving a pointer.
+    [[nodiscard]] DecodeError decode_cached(DecodeMode mode, DecodedInstruction& out) noexcept {
+        struct Entry {
+            u8 bytes[kMaxInsn];
+            DecodeMode mode;
+            DecodedInstruction instr;
+        };
+        static thread_local Entry table[256]{};
+        const u64 addr = m_start + m_pos;
+        if (!in_window(addr) || m_len - (addr - m_buf_base) < kMaxInsn)
+            return decode_instruction(*this, mode, out);
+        const u8* p = m_buf + (addr - m_buf_base);
+        auto& e = table[(p[0] ^ (p[1] * 31u) ^ (p[2] * 17u)) & 255];
+        if (e.instr.length && e.mode == mode && !std::memcmp(p, e.bytes, e.instr.length)) {
+            m_pos += e.instr.length;
+            out = e.instr;
+            return DecodeError::Success;
+        }
+        const auto before = m_pos;
+        const auto result = decode_instruction(*this, mode, out);
+        if (result == DecodeError::Success && out.length && out.length <= kMaxInsn &&
+            m_pos - before == out.length) {
+            e.mode = mode;
+            e.instr = out;
+            std::memcpy(e.bytes, p, out.length);
+        }
+        return result;
+    }
+
 private:
     [[nodiscard]] bool in_window(u64 abs) const noexcept {
         return m_len != 0 && abs >= m_buf_base && abs < m_buf_base + m_len;
@@ -61,13 +95,11 @@ private:
         usize page_left = 0x1000u - static_cast<usize>(abs & 0xFFFu);
         usize n = page_left < m_window ? page_left : m_window;
         if (n < kMaxInsn) n = kMaxInsn;
-        const Byte* p = m_memory.fetch_ptr(static_cast<GuestAddr>(abs), n);
-        if (p == nullptr && n > kMaxInsn) {
+        if (!m_memory.fetch_bytes(static_cast<GuestAddr>(abs), m_buf, n)) {
+            if (n == kMaxInsn) return;
             n = kMaxInsn;
-            p = m_memory.fetch_ptr(static_cast<GuestAddr>(abs), n);
+            if (!m_memory.fetch_bytes(static_cast<GuestAddr>(abs), m_buf, n)) return;
         }
-        if (p == nullptr) return;
-        std::memcpy(m_buf, p, n);
         m_len = n;
     }
 

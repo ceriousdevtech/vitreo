@@ -1,0 +1,11 @@
+invalid ok=0 gle=6 returned=43981 total=0 active=99 limited=0 times=0/0
+no-query ok=0 gle=5 returned=43981 total=0 active=99 limited=0 times=0/0
+empty ok=1 gle=57005 returned=48 total=0 active=0 limited=0 times=0/0
+short ok=0 gle=24 returned=43981 total=0 active=99 limited=0 times=0/0
+zero ok=0 gle=24 returned=43981 total=0 active=99 limited=0 times=0/0
+null-buffer ok=0 gle=998 returned=43981 total=0 active=99 limited=0 times=0/0
+child-suspended ok=1 gle=57005 returned=48 total=1 active=1 limited=0
+child-exited ok=1 gle=57005 returned=48 total=1 active=0 limited=0 times=1/1
+child-closed ok=1 gle=57005 returned=48 total=1 active=0 limited=0 times=1/1
+peer-after-exit status=0
+implicit-member ok=1 gle=57005 returned=48 total=2 active=1 limited=0 times=1/1

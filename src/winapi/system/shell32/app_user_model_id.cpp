@@ -2,14 +2,16 @@
 /// @file app_user_model_id.cpp
 
 #include "winapi/system/shell32/app_user_model_id.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include "ipc/hwnd_registry.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/system/shell32/shell_paths.hpp"
 #include "winapi/system/shell32/shell_paths_internal.hpp"
 #include "winapi/com/ole32/com_core_internal.hpp"
+#include "winapi/com/ole32/shell_link_format.hpp"
 #include "capsule/vfs/vfs.hpp"
 
 #include <atomic>
@@ -180,12 +182,6 @@ void report_unimplemented_once(std::atomic_flag& flag, const char* what) {
     }
 }
 
-std::string lower_ascii(std::string text) {
-    for (char& c : text) {
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    }
-    return text;
-}
 
 bool is_absolute_path(const std::string& path) {
     return (path.size() >= 3 && path[1] == ':' && (path[2] == '\\' || path[2] == '/')) ||
@@ -226,36 +222,6 @@ bool ensure_directory(capsule::Vfs& vfs, const std::string& dir) {
     return vfs.stat(dir).is_ok();
 }
 
-/// A Shell Link ([MS-SHLLINK] 2.1 header, then Unicode StringData) naming
-/// `target`, in the same form IShellLink's IPersistFile::Save writes.
-std::vector<u8> shell_link_bytes(const std::string& target, const std::string& working_dir,
-                                 u32 attributes) {
-    std::vector<u8> out;
-    auto u16le = [&](u16 v) { out.push_back(static_cast<u8>(v)); out.push_back(static_cast<u8>(v >> 8)); };
-    auto u32le = [&](u32 v) { for (u32 s = 0; s < 32; s += 8) out.push_back(static_cast<u8>(v >> s)); };
-    auto string_data = [&](const std::string& text) {
-        const std::vector<u16> wide = utf8_to_utf16(text);
-        u16le(static_cast<u16>(std::min<usize>(wide.size(), 0xFFFF)));
-        for (usize i = 0; i < wide.size() && i < 0xFFFF; ++i) u16le(wide[i]);
-    };
-    constexpr u32 kHasRelativePath = 0x00000008u, kHasWorkingDir = 0x00000010u,
-                  kIsUnicode = 0x00000080u;
-    u32le(0x4Cu);                                       // HeaderSize
-    const auto* clsid = reinterpret_cast<const u8*>(&CLSID_SHELLLINK);
-    out.insert(out.end(), clsid, clsid + sizeof(CLSID_SHELLLINK));
-    u32le(kIsUnicode | kHasRelativePath | (working_dir.empty() ? 0u : kHasWorkingDir));
-    u32le(attributes);                                  // FileAttributes
-    for (int i = 0; i < 6; ++i) u32le(0);               // Creation/Access/WriteTime
-    u32le(0);                                           // FileSize
-    u32le(0);                                           // IconIndex
-    u32le(1);                                           // ShowCommand SW_SHOWNORMAL
-    u16le(0); u16le(0); u32le(0); u32le(0);             // HotKey, Reserved1-3
-    string_data(target);
-    if (!working_dir.empty()) string_data(working_dir);
-    u32le(0);                                           // TerminalBlock
-    return out;
-}
-
 bool write_file(capsule::Vfs& vfs, const std::string& path, const std::vector<u8>& bytes) {
     auto h = vfs.open(path, capsule::AccessMode::Write, capsule::ShareMode::Read,
                       capsule::CreationDisposition::CreateAlways);
@@ -266,6 +232,28 @@ bool write_file(capsule::Vfs& vfs, const std::string& path, const std::vector<u8
 }
 
 } // namespace
+
+std::vector<u8> recent_shell_link_bytes(const std::string& target, const std::string& working_dir,
+                                        const ole32::shell_link::TargetFacts& facts,
+                                        const std::string& link_path) {
+    // The same [MS-SHLLINK] writer IShellLink's IPersistFile::Save uses, so
+    // the link carries the LinkTargetIDList GetPath reads (Windows ignores
+    // RelativePath for GetPath).
+    ole32::shell_link::LinkData data;
+    data.target = target;
+    data.facts = facts;
+    data.working_dir = working_dir;
+    std::string unresolved;
+    std::vector<u8> bytes = ole32::shell_link::write_link(data, link_path, unresolved);
+    if (!unresolved.empty()) {
+        static std::atomic_flag reported = ATOMIC_FLAG_INIT;
+        if (!reported.test_and_set()) {
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED shell32!SHAddToRecentDocs: %s\n",
+                         unresolved.c_str());
+        }
+    }
+    return bytes;
+}
 
 void add_to_recent_docs(Marshaler& m, ShellPathManager& paths, capsule::Vfs& vfs) {
     static std::atomic_flag jump_list_reported = ATOMIC_FLAG_INIT;
@@ -284,7 +272,7 @@ void add_to_recent_docs(Marshaler& m, ShellPathManager& paths, capsule::Vfs& vfs
         auto listing = vfs.list_dir(recent);
         if (listing.is_err()) return;
         for (const auto& entry : listing.value()) {
-            const std::string name = lower_ascii(entry.name);
+            const std::string name = ascii_to_lower(entry.name);
             if (name.size() > 4 && name.compare(name.size() - 4, 4, ".lnk") == 0) {
                 (void)vfs.remove(recent + "\\" + entry.name);
             }
@@ -332,9 +320,9 @@ void add_to_recent_docs(Marshaler& m, ShellPathManager& paths, capsule::Vfs& vfs
     }
 
     // Filters (recent_exe, recent_in_temp).
-    const std::string lowered = lower_ascii(path);
+    const std::string lowered = ascii_to_lower(path);
     if (lowered.size() > 4 && lowered.compare(lowered.size() - 4, 4, ".exe") == 0) return;
-    std::string temp = lower_ascii(paths.expand_environment("%TEMP%"));
+    std::string temp = ascii_to_lower(paths.expand_environment("%TEMP%"));
     while (!temp.empty() && temp.back() == '\\') temp.pop_back();
     if (!temp.empty() && temp != "%temp%" && lowered.rfind(temp + "\\", 0) == 0) return;
 
@@ -342,19 +330,32 @@ void add_to_recent_docs(Marshaler& m, ShellPathManager& paths, capsule::Vfs& vfs
     std::string parent, leaf;
     split_path(path, parent, leaf);
     if (leaf.empty()) return;
-    constexpr u32 kAttrDirectory = 0x10u;
-    u32 attributes = 0;
-    if (auto info = vfs.stat(path); info.is_ok()) {
-        attributes = static_cast<u32>(info.value().attributes);
-    }
-    (void)write_file(vfs, recent + "\\" + leaf + ".lnk",
-                     shell_link_bytes(path, parent, attributes));
+    auto facts_of = [&vfs](const std::string& p, bool directory) {
+        ole32::shell_link::TargetFacts f;
+        if (auto info = vfs.stat(p); info.is_ok()) {
+            f.exists = true;
+            f.attributes = static_cast<u32>(info.value().attributes);
+            f.directory = (f.attributes & 0x10u) != 0;
+            f.creation_time = info.value().creation_time;
+            f.access_time = info.value().last_access_time;
+            f.write_time = info.value().last_write_time;
+            f.size = info.value().size;
+        } else if (directory) {
+            f.attributes = 0x10u;
+            f.directory = true;
+        }
+        return f;
+    };
+    const std::string item_link = recent + "\\" + leaf + ".lnk";
+    (void)write_file(vfs, item_link,
+                     recent_shell_link_bytes(path, parent, facts_of(path, false), item_link));
     // The folder holding the item (recent_dir_link), unless it is a root.
     std::string grand, folder_leaf;
     split_path(parent, grand, folder_leaf);
     if (!folder_leaf.empty() && !(parent.size() <= 3 && parent.size() >= 2 && parent[1] == ':')) {
-        (void)write_file(vfs, recent + "\\" + folder_leaf + ".lnk",
-                         shell_link_bytes(parent, grand, kAttrDirectory));
+        const std::string folder_link = recent + "\\" + folder_leaf + ".lnk";
+        (void)write_file(vfs, folder_link,
+                         recent_shell_link_bytes(parent, grand, facts_of(parent, true), folder_link));
     }
 }
 

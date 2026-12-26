@@ -1,0 +1,236 @@
+bitness	32
+iph_settable	0
+adjust_fdiv	0
+argc_load	0	1
+argv_load_null	1	1
+initenv_load_null	0	1	1
+acmdln	1	1	1
+getmainargs	0	3	1	1	1	1	0
+argv	0	"msp32.exe"
+argv	1	"a"
+argv	2	"b c"
+argv_terminator_null	1
+iob	1
+iob_entry	0	101	0
+iob_entry	1	2	1
+iob_entry	2	2	2
+tz_alias	1	1	1	1	-1	-1
+tz_load	1	28800	"PST"	"PDT"
+tz_tzset	1	25200	"Mountain Standard Time"	"Mountain Daylight Time"
+tz_est5edt	69	18000	"EST"	"EDT"
+tz_jst9	0	-32400	"JST"	""
+sys_nerr	43	-1	-1
+sys_errlist	0	"No error"
+sys_errlist	1	"Operation not permitted"
+sys_errlist	2	"No such file or directory"
+sys_errlist	3	"No such process"
+sys_errlist	4	"Interrupted function call"
+sys_errlist	5	"Input/output error"
+sys_errlist	6	"No such device or address"
+sys_errlist	7	"Arg list too long"
+sys_errlist	8	"Exec format error"
+sys_errlist	9	"Bad file descriptor"
+sys_errlist	10	"No child processes"
+sys_errlist	11	"Resource temporarily unavailable"
+sys_errlist	12	"Not enough space"
+sys_errlist	13	"Permission denied"
+sys_errlist	14	"Bad address"
+sys_errlist	15	"Unknown error"
+sys_errlist	16	"Resource device"
+sys_errlist	17	"File exists"
+sys_errlist	18	"Improper link"
+sys_errlist	19	"No such device"
+sys_errlist	20	"Not a directory"
+sys_errlist	21	"Is a directory"
+sys_errlist	22	"Invalid argument"
+sys_errlist	23	"Too many open files in system"
+sys_errlist	24	"Too many open files"
+sys_errlist	25	"Inappropriate I/O control operation"
+sys_errlist	26	"Unknown error"
+sys_errlist	27	"File too large"
+sys_errlist	28	"No space left on device"
+sys_errlist	29	"Invalid seek"
+sys_errlist	30	"Read-only file system"
+sys_errlist	31	"Too many links"
+sys_errlist	32	"Broken pipe"
+sys_errlist	33	"Domain error"
+sys_errlist	34	"Result too large"
+sys_errlist	35	"Unknown error"
+sys_errlist	36	"Resource deadlock avoided"
+sys_errlist	37	"Unknown error"
+sys_errlist	38	"Filename too long"
+sys_errlist	39	"No locks available"
+sys_errlist	40	"Function not implemented"
+sys_errlist	41	"Directory not empty"
+sys_errlist	42	"Illegal byte sequence"
+sys_errlist	43	"Unknown error"
+swab	7	badcfexx	1234	0
+swab	6	badcfexx	1234	0
+swab	1	xxxxxxxx	1234	0
+swab	0	xxxxxxxx	1234	0
+swab	-1	xxxxxxxx	22	0
+swab_null_src	22	0
+swab_null_dst	22	0
+getmaxstdio	512
+setmaxstdio	19	512	-1	22	0
+setmaxstdio	20	20	20	1234	0
+setmaxstdio	21	21	21	1234	0
+setmaxstdio	512	512	512	1234	0
+setmaxstdio	2048	2048	2048	1234	0
+setmaxstdio	2049	2048	-1	22	0
+setmaxstdio	8192	2048	-1	22	0
+setmaxstdio	8193	2048	-1	22	0
+setmaxstdio	-1	2048	-1	22	0
+setmaxstdio	512	512	512	1234	0
+commit	-1	-1	9	0
+commit	3	-1	9	0
+commit	9999	-1	9	0
+commit	2048	-1	9	0
+commit	2147483647	-1	9	0
+commit_open_fd	3
+commit_file	0	1234	0
+commit_closed	-1	9	0
+pipe_null	-1	22	0
+pipe	0	3	4	0	0	0
+pipe_inherit	0	1	1
+pipe_write	0	5	1234	0
+pipe_raw	0	4000	610d0a621a63	6	1234	0
+pipe_read	0	610a62	3	1234	0
+pipe_eof	0	0	1234	0
+pipe	4000	3	4	0	0	0
+pipe_inherit	4000	1	1
+pipe_write	4000	5	1234	0
+pipe_raw	4000	4000	610d0a621a63	6	1234	0
+pipe_read	4000	610a62	3	1234	0
+pipe_eof	4000	0	1234	0
+pipe	8000	3	4	0	0	0
+pipe_inherit	8000	1	1
+pipe_write	8000	5	1234	0
+pipe_raw	8000	8000	610a621a63	5	1234	0
+pipe_read	8000	610a62	3	1234	0
+pipe_eof	8000	0	1234	0
+pipe	8080	3	4	0	0	0
+pipe_inherit	8080	0	0
+pipe_write	8080	5	1234	0
+pipe_raw	8080	8000	610a621a63	5	1234	0
+pipe_read	8080	610a62	3	1234	0
+pipe_eof	8080	0	1234	0
+pipe	80	3	4	0	0	0
+pipe_inherit	80	0	0
+pipe_write	80	5	1234	0
+pipe_raw	80	4000	610d0a621a63	6	1234	0
+pipe_read	80	610a62	3	1234	0
+pipe_eof	80	0	1234	0
+pipe	c000	-1	-1	-1	22	0
+pipe	1	-1	-1	-1	22	0
+pipe	20000	-1	-1	-1	22	0
+pipe	10000	-1	-1	-1	22	0
+pipe_psize0	0	0	0
+tmpnam_null	"\sj28."	1234
+tmpnam_null2	"\sj28.1"	1	1234
+tmpnam_buf	"\sj28.2"	1	1234
+tmpnam_exists	0
+cwd	C:\Users\Public\msp
+L_tmpnam_probe	7
+tmpnam_pid32	j28
+tmpnam_seq	3	"\sj28.3"
+tmpnam_seq	4	"\sj28.4"
+tmpnam_seq	5	"\sj28.5"
+tmpnam_seq	6	"\sj28.6"
+tmpnam_seq	7	"\sj28.7"
+tmpnam_seq	8	"\sj28.8"
+tmpnam_seq	9	"\sj28.9"
+tmpnam_seq	10	"\sj28.a"
+tmpnam_seq	11	"\sj28.b"
+tmpnam_seq	12	"\sj28.c"
+tmpnam_seq	13	"\sj28.d"
+tmpnam_seq	14	"\sj28.e"
+tmpnam_seq	15	"\sj28.f"
+tmpnam_seq	16	"\sj28.g"
+tmpnam_seq	17	"\sj28.h"
+tmpnam_seq	18	"\sj28.i"
+tmpnam_seq	19	"\sj28.j"
+tmpnam_seq	20	"\sj28.k"
+tmpnam_seq	21	"\sj28.l"
+tmpnam_seq	22	"\sj28.m"
+tmpnam_seq	23	"\sj28.n"
+tmpnam_seq	24	"\sj28.o"
+tmpnam_seq	25	"\sj28.p"
+tmpnam_seq	26	"\sj28.q"
+tmpnam_seq	27	"\sj28.r"
+tmpnam_seq	28	"\sj28.s"
+tmpnam_seq	29	"\sj28.t"
+tmpnam_seq	30	"\sj28.u"
+tmpnam_seq	31	"\sj28.v"
+tmpnam_seq	32	"\sj28.10"
+tmpnam_seq	33	"\sj28.11"
+tmpnam_seq	34	"\sj28.12"
+tmpnam_seq	35	"\sj28.13"
+tmpnam_seq	36	"\sj28.14"
+tmpnam_seq	37	"\sj28.15"
+tmpnam_seq	38	"\sj28.16"
+tmpnam_seq	39	"\sj28.17"
+lfind_hit	1	2	4	1234	0
+lfind_miss	-1	4	4	1234	0
+lfind_zero	0	1234	0
+lfind_null_key	0	22	0
+lfind_null_base	0	22	0
+lfind_null_num	0	22	0
+lfind_null_cmp	0	22	0
+lfind_width0	-1	22	0
+lfind_zero_null_base	0	1234	0
+wstat_file	020000000000b6810100000000000000020000000500000000ab9041008c8647f0bb9a3bcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc	0	1234	0
+stat_file	020000000000b681010000000000cccc020000000500000000ab9041008c8647f0bb9a3bcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc	0	1234	0
+wstat_readonly	02000000000024810100000000000000020000000500000000ab9041008c8647f0bb9a3bcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc	0	1234	0
+wstat_dir_mode	ff41	0	1234	0
+wstat_dir_slash	0	1234	0
+wstat_root_mode	ff41	0	1234	0
+wstat_missing	cccccccccccccccc	-1	2	0
+wstat_wildcard	-1	2	0
+wstat_empty	-1	2	0
+wstat_null_path	-1	22	0
+wstat_null_buf	-1	22	0
+system_null	1	1234	0
+system_exit3	3	1234	0
+system_exit300	300	1234	0
+system_exit_neg2	-2	1234	0
+system_empty	0	1234	0
+popen	echo_r	1	0	0
+popen_read	echo_r	68690a
+pclose	echo_r	0	1234	0
+popen	echo_rb	1	0	0
+popen_read	echo_rb	68690d0a
+pclose	echo_rb	0	1234	0
+popen	echo_rt	1	0	0
+popen_read	echo_rt	68690a
+pclose	echo_rt	0	1234	0
+popen	space_r	1	0	0
+popen_read	space_r	68690a
+pclose	space_r	0	1234	0
+popen	exit5_r	1	0	0
+popen_read	exit5_r	
+pclose	exit5_r	5	1234	0
+popen	more_w	1	0	0
+pclose	more_w	0	1234	0
+popen	null_cmd	0	22	0
+popen	null_mode	0	22	0
+popen	mode_q	0	22	0
+popen	mode_rw	0	22	0
+popen	mode_rx	0	22	0
+popen	mode_empty	0	22	0
+pclose_null	-1	22	0
+pclose_not_popen	-1	9	0
+badcomspec_system_null	0	2	0
+badcomspec_system_exit3	3	1234	0
+popen	badcomspec_echo_r	0	0	0
+nointerp_system_null	0	2	0
+nointerp_system_exit3	-1	2	0
+popen	nointerp_echo_r	0	0	0
+nocomspec_system_null	0	1234	0
+nocomspec_system_exit3	-1	2	0
+popen	nocomspec_echo_r	0	0	0
+nocomspec_path_system_null	0	1234	0
+nocomspec_path_system_exit4	4	1234	0
+popen	nocomspec_path_echo_r	1	0	0
+popen_read	nocomspec_path_echo_r	68690a
+pclose	nocomspec_path_echo_r	0	1234	0

@@ -12,7 +12,7 @@
 #include <array>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 using namespace d3d9_resources_detail;
 
@@ -276,4 +276,4 @@ void D3D9Manager::dispatch_cube_texture(Marshaler& m, usize slot, u32 self) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

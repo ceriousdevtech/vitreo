@@ -1,26 +1,19 @@
 #pragma once
 
+#include <vitreo/case_fold.hpp>
 #include <vitreo/common.hpp>
 #include <algorithm>
 #include <cctype>
 #include <string>
 #include <string_view>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline shlwapi {
 
 /// @brief Path manipulation utilities for SHLWAPI functions.
 ///
 /// These are extracted from the thunk implementation to allow direct testing.
 class ShlwapiPathUtils {
 public:
-    /// @brief Convert ch to lowercase if ASCII uppercase.
-    static u16 tolower_ascii_u16(u16 ch) {
-        if (ch >= 'A' && ch <= 'Z') {
-            return static_cast<u16>(ch - 'A' + 'a');
-        }
-        return ch;
-    }
-
     /// @brief Check if character is a path separator.
     static bool is_path_sep(char c) {
         return c == '\\' || c == '/';
@@ -151,8 +144,8 @@ public:
         for (size_t start = 0; start <= hay.size() - needle.size(); ++start) {
             bool match = true;
             for (size_t j = 0; j < needle.size(); ++j) {
-                wchar_t h = static_cast<wchar_t>(tolower_ascii_u16(static_cast<u16>(hay[start + j])));
-                wchar_t n = static_cast<wchar_t>(tolower_ascii_u16(static_cast<u16>(needle[j])));
+                wchar_t h = static_cast<wchar_t>(ascii_lower(static_cast<u16>(hay[start + j])));
+                wchar_t n = static_cast<wchar_t>(ascii_lower(static_cast<u16>(needle[j])));
                 if (h != n) {
                     match = false;
                     break;
@@ -166,4 +159,4 @@ public:
     }
 };
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::shlwapi

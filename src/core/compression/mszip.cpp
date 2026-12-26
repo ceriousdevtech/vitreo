@@ -20,7 +20,7 @@ constexpr u32 kEndOfBlock = 256;
 
 /// RFC 1951 §3.2.7: the code-length alphabet is transmitted in this order, not
 /// in symbol order. Reading it in symbol order builds a valid-looking but
-/// wrong tree, so this permutation is load-bearing.
+/// wrong tree, so this permutation matters.
 constexpr std::array<u8, kCodeLengthSymbols> kCodeLengthOrder = {
     16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15
 };
@@ -104,7 +104,7 @@ private:
 };
 
 /// LSB-first bit reader. DEFLATE fills bits from the least significant end of
-/// each byte, the opposite of LZX — a reader borrowed from the LZX decoder
+/// each byte, the opposite of LZX -- a reader borrowed from the LZX decoder
 /// decodes every Huffman code backwards.
 class BitReader {
 public:

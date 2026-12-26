@@ -4,9 +4,12 @@
 
 #include "dll_registry_internal.hpp"
 
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/system/dbghelp/dbghelp.hpp"
+#include "winapi/user32/windows/kbd_layout_dll.hpp"
+#include "winapi/system/atlthunk/atlthunk.hpp"
+#include "winapi/system/xmllite/xmllite.hpp"
 #include "winapi/system/userenv/profile_environment.hpp"
 
 #include <algorithm>
@@ -20,7 +23,9 @@
 
 namespace vitreo::cli {
 
-void register_trust_profile_tpm_dlls(RuntimeContext& ctx) {
+namespace {
+
+void register_trust_diagnostics_and_profile_dlls(RuntimeContext& ctx) {
     auto& reg = ctx.thunk_registry;
 
     // -- wintrust.dll --
@@ -28,7 +33,7 @@ void register_trust_profile_tpm_dlls(RuntimeContext& ctx) {
         winapi::DllExports wt;
         wt.entries.push_back({"WinVerifyTrust", 0,
             [&mgr = ctx.crypt32_mgr](winapi::Marshaler& m){
-                m.set_return(mgr.win_verify_trust(m)); }, 12});
+                m.set_return(winapi::win_verify_trust_traced(mgr, m)); }, 12});
         wt.entries.push_back({"WTHelperGetProvCertFromChain", 0,
             [&mgr = ctx.crypt32_mgr](winapi::Marshaler& m){
                 m.set_return(mgr.wt_helper_get_prov_cert_from_chain(m)); }, 8});
@@ -38,30 +43,20 @@ void register_trust_profile_tpm_dlls(RuntimeContext& ctx) {
         wt.entries.push_back({"WTHelperProvDataFromStateData", 0,
             [&mgr = ctx.crypt32_mgr](winapi::Marshaler& m){
                 m.set_return(mgr.wt_helper_prov_data_from_state_data(m)); }, 4});
+        // Catalog administrator contexts and SIP file hashes (crypt32
+        // catalog_admin.cpp); stdcall sizes from the SDK's x86 Wintrust.lib.
         wt.entries.push_back({"CryptCATAdminAcquireContext", 0,
-            [](winapi::Marshaler& m){
-                vitreo::GuestAddr cat = m.arg_ptr(0);
-                (void)m.arg(1); (void)m.arg(2);
-                if (cat) (void)m.write_u32(cat, 0x434C0001u);
-                m.set_return(1);
-            }, 12});
+            [&mgr = ctx.crypt32_mgr](winapi::Marshaler& m){
+                m.set_return(mgr.cat_admin_acquire_context(m, false)); }, 12});
+        wt.entries.push_back({"CryptCATAdminAcquireContext2", 0,
+            [&mgr = ctx.crypt32_mgr](winapi::Marshaler& m){
+                m.set_return(mgr.cat_admin_acquire_context(m, true)); }, 20});
         wt.entries.push_back({"CryptCATAdminCalcHashFromFileHandle", 0,
-            [](winapi::Marshaler& m){
-                (void)m.arg(0);
-                vitreo::GuestAddr sz = m.arg_ptr(1);
-                vitreo::GuestAddr h = m.arg_ptr(2);
-                (void)m.arg(3);
-                if (sz) {
-                    uint32_t cap = m.read_u32(sz).value_or(0);
-                    (void)m.write_u32(sz, 20);
-                    if (cap >= 20 && h) {
-                        for (uint32_t i = 0; i < 20; ++i) (void)m.write_u8(h + i, 0);
-                        m.set_return(1);
-                        return;
-                    }
-                }
-                m.set_return(0);
-            }, 16});
+            [&mgr = ctx.crypt32_mgr](winapi::Marshaler& m){
+                m.set_return(mgr.cat_admin_calc_hash_from_file_handle(m, false)); }, 16});
+        wt.entries.push_back({"CryptCATAdminCalcHashFromFileHandle2", 0,
+            [&mgr = ctx.crypt32_mgr](winapi::Marshaler& m){
+                m.set_return(mgr.cat_admin_calc_hash_from_file_handle(m, true)); }, 20});
         wt.entries.push_back({"CryptCATAdminEnumCatalogFromHash", 0,
             [](winapi::Marshaler& m){
                 for (uint32_t i = 0; i < 5; ++i) (void)m.arg(i);
@@ -70,7 +65,8 @@ void register_trust_profile_tpm_dlls(RuntimeContext& ctx) {
         wt.entries.push_back({"CryptCATAdminReleaseCatalogContext", 0,
             [](winapi::Marshaler& m){ (void)m.arg(0); (void)m.arg(1); (void)m.arg(2); m.set_return(1); }, 12});
         wt.entries.push_back({"CryptCATAdminReleaseContext", 0,
-            [](winapi::Marshaler& m){ (void)m.arg(0); (void)m.arg(1); m.set_return(1); }, 8});
+            [&mgr = ctx.crypt32_mgr](winapi::Marshaler& m){
+                m.set_return(mgr.cat_admin_release_context(m)); }, 8});
         wt.entries.push_back({"CryptCATCatalogInfoFromContext", 0,
             [](winapi::Marshaler& m){ (void)m.arg(0); (void)m.arg(1); (void)m.arg(2); m.set_return(0); }, 12});
         (void)reg.register_dll("wintrust.dll", std::move(wt));
@@ -79,11 +75,20 @@ void register_trust_profile_tpm_dlls(RuntimeContext& ctx) {
     // -- dbghelp.dll (no symbol info available) --
     (void)reg.register_dll("dbghelp.dll", winapi::create_dbghelp_thunks());
 
+    // -- kbdus.dll: the US keyboard-layout DLL KBDUS.DLL (KbdLayerDescriptor) --
+    (void)reg.register_dll("kbdus.dll", winapi::kbd_dll::create_kbdus_thunks());
+
     // -- dbgcore.dll (minidump entry points; dbghelp forwards to these) --
     // Present since Windows 8.1, so a crash reporter that finds dbghelp will
     // go looking for this too. Without it LoadLibrary fails outright, which a
     // reporter treats as "no debug support" and abandons.
     (void)reg.register_dll("dbgcore.dll", winapi::create_dbgcore_thunks());
+
+    // -- atlthunk.dll (Windows 8+: ATL's window thunks, code apart from data) --
+    (void)reg.register_dll("atlthunk.dll", winapi::create_atlthunk_thunks());
+
+    // -- XmlLite.dll (IXmlReader / IXmlWriter over the host engines) --
+    (void)reg.register_dll("xmllite.dll", winapi::xmllite::create_xmllite_thunks(reg));
 
     // -- userenv.dll (no per-user profile services on macOS) --
     {
@@ -180,11 +185,8 @@ void register_trust_profile_tpm_dlls(RuntimeContext& ctx) {
                 m.set_return(0x80004001u);
             }, 8});
         ue.entries.push_back({"GetUserProfileDirectoryW", 0,
-            [](winapi::Marshaler& m){
-                (void)m.arg(0); (void)m.arg(1);
-                GuestAddr psz = m.arg_ptr(2);
-                if (psz) (void)m.write_u32(psz, 1);
-                m.set_return(0);
+            [&security = ctx.sec_stubs](winapi::Marshaler& m){
+                winapi::impl_GetUserProfileDirectoryW(m, security);
             }, 12});
         ue.entries.push_back({"LoadUserProfileW", 0,
             [](winapi::Marshaler& m){ (void)m.arg(0); (void)m.arg(1); m.set_return(0); }, 8});
@@ -252,7 +254,7 @@ void register_trust_profile_tpm_dlls(RuntimeContext& ctx) {
             [](winapi::Marshaler& m){ (void)m.arg(0); m.set_return(1); }, 4});
         ue.entries.push_back({"RefreshPolicyEx", 0,
             [](winapi::Marshaler& m){ (void)m.arg(0); (void)m.arg(1); m.set_return(1); }, 8});
-        // BOOL GetProfileType(DWORD* pdwFlags) — local non-roaming profile.
+        // BOOL GetProfileType(DWORD* pdwFlags) -- local non-roaming profile.
         ue.entries.push_back({"GetProfileType", 0,
             [](winapi::Marshaler& m){
                 GuestAddr flags = m.arg_ptr(0);
@@ -266,6 +268,10 @@ void register_trust_profile_tpm_dlls(RuntimeContext& ctx) {
             }, 4});
         (void)reg.register_dll("userenv.dll", std::move(ue));
     }
+}
+
+void register_device_management_and_tpm_dlls(RuntimeContext& ctx) {
+    auto& reg = ctx.thunk_registry;
 
     // -- MDMRegistration.dll --
     // Capsule has no MDM enrollment. Probe APIs succeed with "not registered"
@@ -282,7 +288,7 @@ void register_trust_profile_tpm_dlls(RuntimeContext& ctx) {
                     m.set_return(0x80070057u); // E_INVALIDARG
                     return;
                 }
-                (void)m.write_u32(out, 0); // FALSE — not enrolled
+                (void)m.write_u32(out, 0); // FALSE -- not enrolled
                 m.set_return(0); // ERROR_SUCCESS / S_OK
             }, 12});
         // HRESULT IsManagementRegistrationAllowed(BOOL*)
@@ -293,16 +299,16 @@ void register_trust_profile_tpm_dlls(RuntimeContext& ctx) {
                     m.set_return(0x80070057u);
                     return;
                 }
-                (void)m.write_u32(out, 0); // FALSE — no enrollment path
+                (void)m.write_u32(out, 0); // FALSE -- no enrollment path
                 m.set_return(0);
             }, 4});
-        // HRESULT RegisterDeviceWithManagement(...) — not configured.
+        // HRESULT RegisterDeviceWithManagement(...) -- not configured.
         mdm.entries.push_back({"RegisterDeviceWithManagement", 0,
             [](winapi::Marshaler& m){
                 for (uint32_t i = 0; i < 3; ++i) (void)m.arg(i);
                 m.set_return(0x80180031u); // MENROLL_E_MDM_NOT_CONFIGURED
             }, 12});
-        // HRESULT UnregisterDeviceWithManagement(LPCWSTR) — nothing enrolled.
+        // HRESULT UnregisterDeviceWithManagement(LPCWSTR) -- nothing enrolled.
         mdm.entries.push_back({"UnregisterDeviceWithManagement", 0,
             [](winapi::Marshaler& m){
                 (void)m.arg_ptr(0);
@@ -341,7 +347,7 @@ void register_trust_profile_tpm_dlls(RuntimeContext& ctx) {
         // The remaining documented tbs.h entry points must exist as exports:
         // callers reach them through the delay-load helper, and a missing
         // procedure raises VcppException 0xC06D007F (ERROR_PROC_NOT_FOUND)
-        // rather than letting the caller observe an honest TBS_RESULT.
+        // rather than letting the caller observe a real TBS_RESULT.
         // Because Tbsi_Context_Create never hands out a context on a machine
         // with no TPM, every context-taking entry point reports
         // TBS_E_INVALID_CONTEXT, and the context-free ones report
@@ -387,7 +393,7 @@ void register_trust_profile_tpm_dlls(RuntimeContext& ctx) {
                 m.set_return(TBS_E_INVALID_CONTEXT);
             }, 12});
         // TBS_RESULT Tbsi_Get_TCG_Log_Ex(UINT32 logType, PBYTE pbOutput,
-        //     PUINT32 pcbOutput) — no context handle, so the honest answer is
+        //     PUINT32 pcbOutput) -- no context handle, so the correct answer is
         // that the machine has no TPM to have produced a boot log.
         tbs.entries.push_back({"Tbsi_Get_TCG_Log_Ex", 0,
             [](winapi::Marshaler& m){
@@ -447,6 +453,13 @@ void register_trust_profile_tpm_dlls(RuntimeContext& ctx) {
     // library binds D3D12CreateDevice (#101) and D3D12GetDebugInterface
     // (#102). A guest's delay-load of those ordinals then raised
     // 0xC06D007F (delay-load procedure not found) and killed the process.
+}
+
+} // namespace
+
+void register_trust_profile_tpm_dlls(RuntimeContext& ctx) {
+    register_trust_diagnostics_and_profile_dlls(ctx);
+    register_device_management_and_tpm_dlls(ctx);
 }
 
 } // namespace vitreo::cli

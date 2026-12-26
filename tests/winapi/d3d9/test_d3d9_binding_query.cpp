@@ -159,7 +159,7 @@ TEST_F(D3D9ManagerTest, VertexShaderTexldlBindsTextureToVertexBackendStage) {
     EXPECT_NE(call.vertex_textures[0], nullptr);
     EXPECT_EQ(call.textures[0], nullptr);
     EXPECT_EQ(call.vertex_samplers[0].min_filter,
-              graphics::BackendFilter::Linear);
+              ::vitreo::graphics::BackendFilter::Linear);
 }
 
 TEST_F(D3D9ManagerTest, StreamSourceRequiresAStrideExactlyWhenABufferIsSet) {

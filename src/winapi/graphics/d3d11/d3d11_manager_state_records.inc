@@ -50,12 +50,9 @@
         STATE_FAMILY_SAMPLER = 3,
     };
 
-    struct BlendState {
+    struct BlendState : d3d11::RecordHeader {
         GuestAddr interface_address{0};
         GuestAddr device_owner{0};
-        u32 ref_count{1};
-        /// The references the application holds (see retain_object).
-        u32 public_refs{1};
         BlendStateDesc desc{};
         PrivateDataStore private_data;
         StatePoolEntry pool;
@@ -76,12 +73,9 @@
         u32 conservative_raster{0};
     };
 
-    struct RasterizerState {
+    struct RasterizerState : d3d11::RecordHeader {
         GuestAddr interface_address{0};
         GuestAddr device_owner{0};
-        u32 ref_count{1};
-        /// The references the application holds (see retain_object).
-        u32 public_refs{1};
         RasterizerStateDesc desc{};
         PrivateDataStore private_data;
         StatePoolEntry pool;
@@ -106,12 +100,9 @@
         u32 back_stencil_func{0};
     };
 
-    struct DepthStencilState {
+    struct DepthStencilState : d3d11::RecordHeader {
         GuestAddr interface_address{0};
         GuestAddr device_owner{0};
-        u32 ref_count{1};
-        /// The references the application holds (see retain_object).
-        u32 public_refs{1};
         DepthStencilStateDesc desc{};
         PrivateDataStore private_data;
         StatePoolEntry pool;
@@ -119,7 +110,7 @@
         /// The backend states a draw through this object resolved to, one
         /// per distinct set of draw fields (read-only DSV masking makes up
         /// to four), built on first use (native_depth_stencil_state).
-        mutable std::array<std::shared_ptr<graphics::BackendDepthStencilState>,
+        mutable std::array<std::shared_ptr<::vitreo::graphics::BackendDepthStencilState>,
                            4>
             backend_states{};
         // ---- end R3c
@@ -138,12 +129,9 @@
         float max_lod{3.402823466e+38f}; // FLT_MAX
     };
 
-    struct SamplerState {
+    struct SamplerState : d3d11::RecordHeader {
         GuestAddr interface_address{0};
         GuestAddr device_owner{0};
-        u32 ref_count{1};
-        /// The references the application holds (see retain_object).
-        u32 public_refs{1};
         SamplerStateDesc desc{};
         PrivateDataStore private_data;
         StatePoolEntry pool;
@@ -151,7 +139,7 @@
         /// The backend sampler built from what resolve_sampler makes of
         /// desc, on the object's first draw; null until then or when the
         /// backend has none.
-        mutable std::shared_ptr<graphics::BackendSamplerState> backend_state;
+        mutable std::shared_ptr<::vitreo::graphics::BackendSamplerState> backend_state;
         mutable bool backend_state_tried{false};
         // ---- end R3c
     };
@@ -307,17 +295,45 @@
         u32 predicate_value{0};
     };
 
+    /// The subresources one binding covers. `resource` 0 overlaps nothing.
+    struct BoundSubresources {
+        GuestAddr resource{0};
+        u32 first_mip{0};
+        u32 mip_count{0};
+        u32 first_slice{0};
+        u32 slice_count{0};
+        /// kPlaneDepthOrColour and/or kPlaneStencil.
+        u32 planes{0};
+    };
+
     /// A context: its bindings, plus what belongs to the context itself and
     /// survives ClearState, SwapDeviceContextState and ExecuteCommandList.
     struct ContextState : ContextBindings {
-        std::unordered_map<u64, std::unique_ptr<graphics::BackendPipeline>>
+        /// bound_output_overlaps' memo: the subresources the bound render
+        /// targets and depth-stencil view write, keyed by the stamps of
+        /// those bindings. Equal stamps mean the same views are bound
+        /// (d3d11_draw_memo.hpp), a view's description is fixed for its
+        /// life, and a bound view cannot die (the binding holds a
+        /// reference), so a hit is exact. Every *SetShaderResources /
+        /// IASetVertexBuffers / IASetIndexBuffer binding checks against
+        /// these outputs, and resolving them per checked view was ~6% of
+        /// the recording thread.
+        struct OutputCoverMemo {
+            bool valid{false};
+            u64 rt_stamp{0};
+            u64 dsv_stamp{0};
+            u32 count{0};
+            std::array<BoundSubresources, 9> cover{};
+        };
+        mutable OutputCoverMemo output_cover{};
+        std::unordered_map<u64, std::unique_ptr<::vitreo::graphics::BackendPipeline>>
             pipelines;
         /// Descriptor tables mirroring the bindings above, for shaders whose
         /// register spaces exceed the backend's flat capacity. Indexed by
         /// [stage][descriptor set], created on first use: a title that never
         /// binds past the flat capacity never allocates one.
-        std::array<std::array<std::unique_ptr<graphics::BackendDescriptorTable>,
-                              graphics::BACKEND_MAX_DESCRIPTOR_SETS>,
+        std::array<std::array<std::unique_ptr<::vitreo::graphics::BackendDescriptorTable>,
+                              ::vitreo::graphics::BACKEND_MAX_DESCRIPTOR_SETS>,
                    static_cast<usize>(d3d11::StageBindings::Count)>
             descriptor_tables{};
         /// Last sync_descriptor_tables publication for this stage. Texture
@@ -333,6 +349,8 @@
             u32 border_twins{0};
             u32 srv_slots{0};
             u32 sampler_slots{0};
+            decltype(d3d11::ShaderBindingLayout::srv_flat) srv_flat{};
+            decltype(d3d11::ShaderBindingLayout::srv_arrayed) srv_arrayed{};
             /// Bit i set: t# i is a buffer or typed-buffer view.
             std::array<u64, (d3d11::SHADER_RESOURCE_SLOTS + 63) / 64>
                 srv_buffers{};
@@ -354,9 +372,9 @@
         /// The open occlusion interval: the GPU counter draws count into
         /// until the next Begin or End of an occlusion-type query here.
         /// Null until a draw needs it.
-        std::shared_ptr<graphics::GpuOcclusionCounter> occlusion_interval;
+        std::shared_ptr<::vitreo::graphics::GpuOcclusionCounter> occlusion_interval;
         /// The open PIPELINE_STATISTICS interval: the GPU record
         /// (graphics::STATS_RECORD_WORDS) the counting shaders and kernels
         /// add to until the next Begin or End of a statistics query here.
-        std::shared_ptr<graphics::BackendBuffer> statistics_interval;
+        std::shared_ptr<::vitreo::graphics::BackendBuffer> statistics_interval;
     };

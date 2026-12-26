@@ -11,8 +11,8 @@
 /// does not have that property: every phase moves live emission logic, and a
 /// behavioural test that passes tells you only that the corpus did not happen
 /// to hit what you broke. The available stronger evidence is that the JIT is
-/// deterministic — the same decoded block, the same configuration, the same
-/// ARM64 — so a phase that emits identical code cannot have changed behavior.
+/// deterministic -- the same decoded block, the same configuration, the same
+/// ARM64 -- so a phase that emits identical code cannot have changed behavior.
 ///
 /// ## Why the emitted words need normalizing first
 ///
@@ -20,7 +20,7 @@
 /// `emit_mov_imm64(16, (uintptr_t)&helper)` followed by `BLR X16`. Those
 /// addresses move whenever the binary is relinked, which every phase of the
 /// split does. A raw hash of the code would therefore fail on the first commit
-/// and teach everyone to regenerate the baseline — the exact habit that makes a
+/// and teach everyone to regenerate the baseline -- the exact habit that makes a
 /// gate worthless.
 ///
 /// So a `MOVZ`/`MOVK` run targeting X16 is reconstructed into the 64-bit value
@@ -33,13 +33,13 @@
 /// It is also wrong in a way worth recording: two helper addresses have the
 /// same number of nonzero halfwords almost always, so `MOVZ/MOVK` sequences
 /// for two *different* helpers normalize identically. Swapping
-/// `jit_fpu_apply_rounding` for `jit_sse_apply_rounding` — a real behavior
-/// change, at any of 49 sites — would have produced a byte-identical
+/// `jit_fpu_apply_rounding` for `jit_sse_apply_rounding` -- a real behavior
+/// change, at any of 49 sites -- would have produced a byte-identical
 /// fingerprint. Resolving the symbol keeps the gate build-independent without
 /// giving that up.
 ///
-/// Helper calls made through `JitContext` — `LDR X16,[X20,#off]; BLR X16`,
-/// which is most of them — need no masking at all: the address is fetched at
+/// Helper calls made through `JitContext` -- `LDR X16,[X20,#off]; BLR X16`,
+/// which is most of them -- need no masking at all: the address is fetched at
 /// run time and the emitted offset is a compile-time constant.
 ///
 /// ## Delegate-bearing blocks are hashed on structure only
@@ -55,13 +55,13 @@
 /// emitted word count rather than its bytes, and the row is marked `D` to make
 /// that visible in the baseline. The coverage that is lost is a stencil call,
 /// which is the part of emission this gate does not touch; the coverage that
-/// is kept — `native_insns` — is what catches an instruction silently starting
+/// is kept -- `native_insns` -- is what catches an instruction silently starting
 /// or stopping being delegated, which is the regression that actually matters.
 ///
 /// This was found, not assumed: `movzx64_mem` hashed differently on every run
 /// of the same binary.
 ///
-/// ## What is NOT covered
+/// ## What is not covered
 ///
 /// Blocks are compiled standalone and never linked, so no cross-block branch
 /// targets are baked. Block linking has its own tests; this gate is about what
@@ -240,7 +240,7 @@ const std::vector<Snippet>& corpus() {
         {"lock_add_mem",    false, {0xF0,0x01,0x05,0x00,0x00,0x60,0x00}},
 
         // ---- x87 and SSE: the paths that bake a host helper address ----
-        // These are what makes the X16 normalization load-bearing; if it were
+        // These are what makes the X16 normalization important; if it were
         // wrong, these entries would be the ones that churn.
         {"fld_fstp_m32",    false, {0xD9,0x05,0x00,0x00,0x60,0x00,
                                     0xD9,0x1D,0x04,0x00,0x60,0x00}},
@@ -498,7 +498,7 @@ TEST(JitEmissionGoldenNormalize, ResolvesCallTargetsToSymbolNames) {
     // does not move on relink, and two different helpers get different names.
     // The two helpers are the real case: ops/fpu.cpp picks between them at one
     // emit site, and swapping them is a behavior change that must be visible.
-    // (Deliberately not memcpy/memmove — on macOS both alias
+    // (Deliberately not memcpy/memmove -- on macOS both alias
     // _platform_memmove, so that pair proves nothing.)
     const u64 fpu = reinterpret_cast<u64>(&jit_fpu_apply_rounding);
     const u64 sse = reinterpret_cast<u64>(&jit_sse_apply_rounding);

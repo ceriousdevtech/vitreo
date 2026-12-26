@@ -28,6 +28,7 @@
 #include "../../memory/mem_watch.hpp"
 #include "core/memory/write_watch_traps.hpp"
 #include "core/math/host_fenv.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 #include "core/base/perf_window.hpp"
 #include "core/cpu/decode/opcodes.hpp"  // inlinable perf_window_active_fast()
 #include <vitreo/diagnostics.hpp>
@@ -64,7 +65,7 @@ void JitCompiler::emit_tso_barrier() {
 }
 
 void JitCompiler::emit_tso_store_tail_barrier() {
-    // A 32-bit guest store used to be fenced on BOTH sides. Only the leading
+    // A 32-bit guest store used to be fenced on both sides. Only the leading
     // fence carries x86-TSO:
     //
     //   load  -> [LDR, DMB]        store -> [DMB, STR]
@@ -105,7 +106,7 @@ void JitCompiler::emit_tso_store_tail_barrier() {
 // is not the same thing as the DMB in Fence mode -- a full barrier orders
 // everything in both directions.
 //
-// These forms have NO offset addressing mode: the operand is [Xn] only. The
+// These forms have no offset addressing mode: the operand is [Xn] only. The
 // caller must therefore materialize the complete host address into a single
 // X register first, which is what emit_linear_addr_x is for.
 
@@ -114,7 +115,56 @@ bool JitCompiler::tso_ordered() const noexcept {
 }
 
 
+namespace {
+// VITREO_JIT_PROBE_SCALAR_PLAIN(_SIDE): which scalar sides the ceiling probe
+// makes plain. Bit 0 loads, bit 1 stores.
+unsigned probe_plain_sides() noexcept {
+    static const unsigned sides = [] {
+        if (!switches::core_jit::jit_probe_scalar_plain.enabled()) return 0u;
+        const char* side = switches::core_jit::jit_probe_scalar_plain_side.c_str();
+        if (side != nullptr && std::strcmp(side, "load") == 0) return 1u;
+        if (side != nullptr && std::strcmp(side, "store") == 0) return 2u;
+        return 3u;
+    }();
+    return sides;
+}
+}  // namespace
+
+// CEILING PROBES (VITREO_JIT_PROBE_SCALAR_PLAIN / _ADDR_FOLD): the plain form
+// of an ordered access; with ADDR_FOLD, [X14,Xm] when the previous word built
+// X17 = X14 + Xm. Never default: breaks x86-TSO.
+bool JitCompiler::emit_probe_plain_access(bool is_load, u8 rt, u8 addr_x, int width) {
+    if ((probe_plain_sides() & (is_load ? 1u : 2u)) == 0 && !scalar_stack_plain())
+        return false;
+    static const bool fold = switches::core_jit::jit_probe_addr_fold.enabled();
+    u8 index = 0xFF;
+    if (fold && addr_x == 17 && !m_code_buf.empty()) {
+        const u32 w = m_code_buf.back();
+        if ((w & 0xFFE0FFFFu) == (0x8B000000u | (u32{REG_LINEAR_BASE} << 5) | 17u)) {
+            index = static_cast<u8>((w >> 16) & 31u);
+        }
+    }
+    if (index != 0xFF) {
+        const u8 n = REG_LINEAR_BASE;
+        switch (width) {
+            case 1: emit(is_load ? arm64::ldrb_reg(rt, n, index) : arm64::strb_reg(rt, n, index)); break;
+            case 2: emit(is_load ? arm64::ldrh_reg(rt, n, index) : arm64::strh_reg(rt, n, index)); break;
+            case 8: emit(is_load ? arm64::ldr_x_reg(rt, n, index) : arm64::str_x_reg(rt, n, index)); break;
+            default: emit(is_load ? arm64::ldr_w_reg(rt, n, index) : arm64::str_w_reg(rt, n, index)); break;
+        }
+        return true;
+    }
+    switch (width) {
+        case 1: emit(is_load ? arm64::ldrb_uoff(rt, addr_x, 0) : arm64::strb_uoff(rt, addr_x, 0)); break;
+        case 2: emit(is_load ? arm64::ldrh_uoff(rt, addr_x, 0) : arm64::strh_uoff(rt, addr_x, 0)); break;
+        case 8: emit(is_load ? arm64::ldr_x_uoff(rt, addr_x, 0) : arm64::str_x_uoff(rt, addr_x, 0)); break;
+        default: emit(is_load ? arm64::ldr_w_uoff(rt, addr_x, 0) : arm64::str_w_uoff(rt, addr_x, 0)); break;
+    }
+    return true;
+}
+
 void JitCompiler::emit_acquire_load(u8 dst, u8 addr_x, int width) {
+    if (emit_probe_plain_access(true, dst, addr_x, width)) return;
     const bool rcpc = m_cfg.tso_use_ldapr;
     switch (width) {
         case 1:
@@ -137,12 +187,42 @@ void JitCompiler::emit_acquire_load(u8 dst, u8 addr_x, int width) {
 }
 
 void JitCompiler::emit_release_store(u8 src, u8 addr_x, int width) {
+    if (emit_probe_plain_access(false, src, addr_x, width)) return;
     switch (width) {
         case 1: emit(arm64::stlr_b(src, addr_x)); return;
         case 2: emit(arm64::stlr_h(src, addr_x)); return;
         case 8: emit(arm64::stlr_x(src, addr_x)); return;
         default: emit(arm64::stlr_w(src, addr_x)); return;
     }
+}
+
+void JitCompiler::defer_tso_crossing_arm(usize crossing_pos, bool image_guard,
+                                         u8 scratch_x,
+                                         std::function<void()> fenced_plain) {
+    // An inline-checked ordered access crosses a 16-byte granule only when
+    // it is misaligned across one, so the fenced plain access that case runs
+    // goes to the block's cold region. Inline, it sat in the fast path's
+    // cache lines behind a B that every same-granule access took. The arm is
+    // the access instruction's second precise-RIP interval: its plain access
+    // can fault exactly as the ordered one would have.
+    std::vector<ColdArmEntry> entries;
+    entries.push_back({crossing_pos, [this, crossing_pos, image_guard,
+                                      scratch_x](i32 disp) {
+        const usize to = crossing_pos + static_cast<usize>(disp / 4);
+        const i32 d = cold_branch_disp(crossing_pos, to, image_guard ? 14 : 19,
+                                       "TSO crossing arm");
+        return image_guard ? arm64::tbnz(scratch_x, 4, d)
+                           : arm64::b_cond(arm64::HI, d);
+    }});
+    defer_cold_arm(std::move(entries),
+                   [this, crossing_pos, body = std::move(fenced_plain)]() {
+        const usize start = m_code_buf.size();
+        body();
+        u32 owner = 0;
+        if (owning_insn(crossing_pos, owner)) {
+            m_lean_variant_ranges.push_back({start, m_code_buf.size(), owner});
+        }
+    }, /*semantic_helper=*/false, /*calls_helper=*/false);
 }
 
 void JitCompiler::emit_x64_tso_load(u8 dst, u8 addr_x, u8 scratch_x,
@@ -155,7 +235,8 @@ void JitCompiler::emit_x64_tso_load(u8 dst, u8 addr_x, u8 scratch_x,
             default: emit(arm64::ldr_w_uoff(dst, addr_x, 0)); return;
         }
     };
-    if (m_cfg.tso_mode == TsoMode::Off) {
+    const bool probe_plain = (probe_plain_sides() & 1u) != 0 || scalar_stack_plain();
+    if (m_cfg.tso_mode == TsoMode::Off || probe_plain) {
         emit_plain();
         return;
     }
@@ -164,20 +245,43 @@ void JitCompiler::emit_x64_tso_load(u8 dst, u8 addr_x, u8 scratch_x,
         return;
     }
 
-    if (!m_cfg.tso_fault_patch) {
-        emit(arm64::ubfx_x(scratch_x, addr_x, 0, 4));
-        emit(arm64::cmp_x_imm(scratch_x, static_cast<u32>(16 - width)));
+    const bool image_guard =
+        image_emit_thread() && switches::core_jit::jit_image_inline_tso.read_now();
+    if (!m_cfg.tso_fault_patch || image_guard) {
+        // Toggling address bit 4 between the first and last byte denotes a
+        // 16-byte crossing. The test preserves live guest NZCV.
+        if (image_guard) {
+            emit(arm64::add_x_imm(scratch_x, addr_x, static_cast<u32>(width - 1)));
+            emit(arm64::eor_x(scratch_x, scratch_x, addr_x));
+        } else {
+            emit(arm64::ubfx_x(scratch_x, addr_x, 0, 4));
+            emit(arm64::cmp_x_imm(scratch_x, static_cast<u32>(16 - width)));
+        }
         const usize crossing_pos = m_code_buf.size();
         emit(0);
         emit_acquire_load(dst, addr_x, width);
+        if (switches::core_jit::jit_tso_crossing_cold.read_now()) {
+            defer_tso_crossing_arm(crossing_pos, image_guard, scratch_x,
+                                   [this, dst, addr_x, width]() {
+                switch (width) {
+                    case 2: emit(arm64::ldrh_uoff(dst, addr_x, 0)); break;
+                    case 8: emit(arm64::ldr_x_uoff(dst, addr_x, 0)); break;
+                    default: emit(arm64::ldr_w_uoff(dst, addr_x, 0)); break;
+                }
+                emit(0xD5033BBFu);
+            });
+            return;
+        }
         const usize done_branch = m_code_buf.size();
         emit(0);
         const usize crossing = m_code_buf.size();
         emit_plain();
         emit(0xD5033BBFu);
         const usize done = m_code_buf.size();
-        m_code_buf[crossing_pos] = arm64::b_cond(
-            arm64::HI, static_cast<i32>(crossing - crossing_pos) * 4);
+        const i32 displacement = static_cast<i32>(crossing - crossing_pos) * 4;
+        m_code_buf[crossing_pos] = image_guard
+            ? arm64::tbnz(scratch_x, 4, displacement)
+            : arm64::b_cond(arm64::HI, displacement);
         m_code_buf[done_branch] = arm64::b_imm(
             static_cast<i32>(done - done_branch) * 4);
         return;
@@ -200,7 +304,8 @@ void JitCompiler::emit_x64_tso_store(u8 src, u8 addr_x, u8 scratch_x,
             default: emit(arm64::str_w_uoff(src, addr_x, 0)); return;
         }
     };
-    if (m_cfg.tso_mode == TsoMode::Off) {
+    const bool probe_plain = (probe_plain_sides() & 2u) != 0 || scalar_stack_plain();
+    if (m_cfg.tso_mode == TsoMode::Off || probe_plain) {
         emit_plain();
         return;
     }
@@ -209,20 +314,41 @@ void JitCompiler::emit_x64_tso_store(u8 src, u8 addr_x, u8 scratch_x,
         return;
     }
 
-    if (!m_cfg.tso_fault_patch) {
-        emit(arm64::ubfx_x(scratch_x, addr_x, 0, 4));
-        emit(arm64::cmp_x_imm(scratch_x, static_cast<u32>(16 - width)));
+    const bool image_guard =
+        image_emit_thread() && switches::core_jit::jit_image_inline_tso.read_now();
+    if (!m_cfg.tso_fault_patch || image_guard) {
+        if (image_guard) {
+            emit(arm64::add_x_imm(scratch_x, addr_x, static_cast<u32>(width - 1)));
+            emit(arm64::eor_x(scratch_x, scratch_x, addr_x));
+        } else {
+            emit(arm64::ubfx_x(scratch_x, addr_x, 0, 4));
+            emit(arm64::cmp_x_imm(scratch_x, static_cast<u32>(16 - width)));
+        }
         const usize crossing_pos = m_code_buf.size();
         emit(0);
         emit_release_store(src, addr_x, width);
+        if (switches::core_jit::jit_tso_crossing_cold.read_now()) {
+            defer_tso_crossing_arm(crossing_pos, image_guard, scratch_x,
+                                   [this, src, addr_x, width]() {
+                emit(0xD5033BBFu);
+                switch (width) {
+                    case 2: emit(arm64::strh_uoff(src, addr_x, 0)); break;
+                    case 8: emit(arm64::str_x_uoff(src, addr_x, 0)); break;
+                    default: emit(arm64::str_w_uoff(src, addr_x, 0)); break;
+                }
+            });
+            return;
+        }
         const usize done_branch = m_code_buf.size();
         emit(0);
         const usize crossing = m_code_buf.size();
         emit(0xD5033BBFu);
         emit_plain();
         const usize done = m_code_buf.size();
-        m_code_buf[crossing_pos] = arm64::b_cond(
-            arm64::HI, static_cast<i32>(crossing - crossing_pos) * 4);
+        const i32 displacement = static_cast<i32>(crossing - crossing_pos) * 4;
+        m_code_buf[crossing_pos] = image_guard
+            ? arm64::tbnz(scratch_x, 4, displacement)
+            : arm64::b_cond(arm64::HI, displacement);
         m_code_buf[done_branch] = arm64::b_imm(
             static_cast<i32>(done - done_branch) * 4);
         return;
@@ -263,6 +389,20 @@ void JitCompiler::emit_region_inline_load(u8 dst, u8 base_x, u8 off_w,
 }
 
 
+// VITREO_JIT_TSO_SCALAR_STACK=0 (policy, default ordered): a scalar guest
+// access whose address is the thread's own stack -- an RSP-based operand
+// (ea_is_stack) or PUSH/POP/CALL/RET's implicit slot in the IR tier -- is a
+// plain LDR/STR instead of LDAPR/STLR. The same assumption as
+// VITREO_JIT_TSO_VECTOR_STACK: no other thread observes this thread's stack
+// slots concurrently without synchronisation of its own. It is not x86-TSO
+// for a guest that publishes through a stack slot to a spinning reader.
+// Linear64 must check the full span before a plain access because it
+// cannot rely on an ordered instruction's alignment fault.
+bool JitCompiler::scalar_stack_plain() const noexcept {
+    return m_last_ea_stack && !m_cfg.tso_scalar_stack &&
+           m_cfg.tso_mode != TsoMode::Off;
+}
+
 bool JitCompiler::tso_vector() const noexcept {
     // Deliberately NOT gated on tso_ordered(). 128-bit accesses have no
     // ordered form at any width, so a fence is the only lowering they ever
@@ -279,9 +419,9 @@ void JitCompiler::emit_vector_tso_fence() {
     // ISH. VITREO_JIT_TSO_VECTOR=0 is an explicit performance/bisection
     // relaxation; the default preserves x86 TSO.
     //
-    // Ordering, not atomicity: x86 does not guarantee that a 16-byte MOVDQA
-    // is a single atomic access either, so splitting is not the concern --
-    // reordering is.
+    // Ordering only. The 16-byte atomicity an aligned MOVDQA has on a
+    // processor with AVX comes from the single LDR/STR Q itself (FEAT_LSE2;
+    // see emit_linear64_vec128_checked), never from this fence.
     if (tso_vector()) emit(0xD5033BBFu);
 }
 
@@ -296,23 +436,15 @@ void JitCompiler::emit_mark_write_watch(u8 addr_wreg, u32 last_byte) {
     emit(arm64::movz_w(5, 1));
     emit(arm64::strb_uxtw(5, REG_SCRATCH3, 4));
     if (last_byte != 0) {
-        emit(arm64::add_w_imm(6, addr_wreg, last_byte));
-        emit(arm64::lsr_w_imm(6, 6, 12));
-        emit(arm64::strb_uxtw(5, REG_SCRATCH3, 6));
+        emit(arm64::add_w_imm(4, addr_wreg, last_byte));
+        emit(arm64::lsr_w_imm(4, 4, 12));
+        emit(arm64::strb_uxtw(5, REG_SCRATCH3, 4));
     }
     m_code_buf[watch_cbz] = arm64::cbz_x(
         REG_SCRATCH3,
         static_cast<i32>(m_code_buf.size() - watch_cbz) * 4);
 }
 
-
-bool JitCompiler::linear32_store_probe_halfword() noexcept {
-    // Default OFF: exact dual-index probe (no neighbour false positives).
-    // Opt in for the conservative LDRH A/B only.
-    static const bool on =
-        environment_flag_enabled("VITREO_JIT_STORE_PROBE_HALFWORD", false);
-    return on;
-}
 
 bool JitCompiler::linear32_store_is_nzcv_clean() const noexcept {
     return !m_block_is_64bit && m_cfg.linear_jit && m_cfg.linear32_check_map &&
@@ -447,10 +579,7 @@ u8 JitCompiler::emit_addr32(u8 scratch, const MemoryOperand& mem, u64 rip_val,
 /// The knob stays so a later pin/X15 fix can be A/B'd without another
 /// compiler patch.
 [[nodiscard]] static bool esp_frame_enabled() noexcept {
-    static const bool on = [] {
-        const char* v = std::getenv("VITREO_JIT_ESP_FRAME");
-        return v != nullptr && v[0] == '1' && v[1] == '\0';
-    }();
+    static const bool on = switches::core_jit::jit_esp_frame.enabled();
     return on;
 }
 
@@ -474,7 +603,7 @@ bool JitCompiler::try_esp_disp_load32(u8 dst_arm_reg, const MemoryOperand& mem) 
     m_esp_frame_live = true;
     // Under Ordered, emit_tso_barrier() is a no-op (strict_tso=false). A plain
     // LDR [X15,#disp] then left stack locals unordered while the matching
-    // store path already used STLR — classic spin-flag asymmetry. Fold the
+    // store path already used STLR -- classic spin-flag asymmetry. Fold the
     // host address and use the same fault-patchable LDAPR site as other
     // Ordered 32-bit loads.
     if (tso_ordered()) {

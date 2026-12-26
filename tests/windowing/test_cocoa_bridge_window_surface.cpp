@@ -134,7 +134,7 @@ TEST_F(CocoaBridgeTest, GdiFlushWithZeroAlphaStaysOpaqueForHitTesting) {
         pixels[i + 3] = 0; // GDI-typical unused alpha
     }
     bridge.update_window_pixels(263, pixels.data(), 64, 64);
-    // kCGImageAlphaNoneSkipLast — RGB is shown, A is ignored for hit-testing.
+    // kCGImageAlphaNoneSkipLast -- RGB is shown, A is ignored for hit-testing.
     EXPECT_EQ(bridge.native_pixel_contents_alpha_info(263), 5);
     EXPECT_FALSE(bridge.native_window_ignores_mouse_events(263));
     EXPECT_TRUE(bridge.native_content_hits_point(263, 32, 32));

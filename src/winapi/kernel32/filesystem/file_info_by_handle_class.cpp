@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file file_ops.cpp
-/// @brief Extended file and system operation stubs for kernel32 (7-Zip installer)
+/// @file file_info_by_handle_class.cpp
+/// @brief GetFileInformationByHandleEx / SetFileInformationByHandle.
+///
+/// FileOpsManager's FILE_INFO_BY_HANDLE_CLASS readers and setters, including
+/// the directory-enumeration classes.
 
+#include <array>
+#include "capsule/vfs/share_access.hpp"
+#include "vitreo/filetime.hpp"
 #include "winapi/kernel32/filesystem/file_ops.hpp"
-#include "winapi/kernel32/module/module.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
 #include "winapi/kernel32/filesystem/short_name_83.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/advapi32/registry/registry.hpp"
 #include "capsule/vfs/path_encoding.hpp"
 #include "capsule/vfs/win32_full_path.hpp"
@@ -24,12 +30,7 @@
 #include <string>
 #include <vector>
 
-/// @file file_info_by_handle_class.cpp
-/// @brief FILE_INFO_BY_HANDLE_CLASS thunks
-///
-/// Closed cut from file_ops.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // FILE_INFO_BY_HANDLE_CLASS thunks
@@ -181,6 +182,386 @@ void encode_directory_entry(std::vector<Byte>& buffer,
     }
 }
 
+// --- GetFileInformationByHandleEx phases -------------------------------------
+// Runs per guest API call, so the common-path phases below are forced inline
+// into their single caller; the directory-listing rebuild (cache miss) is not.
+
+// FileNameInfo: FILE_NAME_INFO for the handle.
+[[gnu::always_inline]] inline void
+get_file_name_info(Marshaler& m, GuestMemory& memory, FileManager& files,
+                   Handle hFile, GuestAddr info_ptr, u32 buf_size) {
+    // Learn (FILE_NAME_INFO): the path relative to the volume root
+    // (no drive letter), e.g. `\oracle\fil\m\h.txt`. Named pipes keep
+    // their earlier spelling; every other open file uses the CreateFile
+    // path (files_meta_probe FileNameInfo / _dir / _root).
+    std::optional<std::string> name_utf8 =
+        files.named_pipe_file_name(hFile);
+    if (!name_utf8.has_value()) {
+        std::string full = files.path_for_handle(hFile);
+        if (full.empty()) {
+            set_last_error(error_codes::ERROR_INVALID_HANDLE);
+            m.set_return(0u);
+            return;
+        }
+        // Strip "X:" -- root `C:\` becomes `\`.
+        if (full.size() >= 2 && full[1] == ':') {
+            full.erase(0, 2);
+        }
+        if (full.empty() || full[0] != '\\') {
+            full.insert(full.begin(), '\\');
+        }
+        // Trailing separators other than a lone `\` are dropped so a
+        // directory handle opened as `C:\oracle\fil\m\` matches the
+        // path without the final slash.
+        while (full.size() > 1 && (full.back() == '\\' || full.back() == '/')) {
+            full.pop_back();
+        }
+        name_utf8 = std::move(full);
+    }
+    const std::vector<u16> wide_name = utf8_to_utf16(*name_utf8);
+    const u32 name_bytes =
+        static_cast<u32>(wide_name.size() * sizeof(u16));
+
+    // Tiny buffers (< sizeof(DWORD)) fail ERROR_BAD_LENGTH without
+    // writing anything (FileNameInfo_tiny). Larger but short buffers
+    // write FileNameLength and fail ERROR_MORE_DATA (FileNameInfo_small).
+    if (buf_size < sizeof(u32)) {
+        set_last_error(error_codes::ERROR_BAD_LENGTH);
+        m.set_return(0u);
+        return;
+    }
+    (void)memory.write_u32(info_ptr, name_bytes);
+    if (buf_size < sizeof(u32) + name_bytes) {
+        set_last_error(error_codes::ERROR_MORE_DATA);
+        m.set_return(0u);
+        return;
+    }
+    if (!wide_name.empty()) {
+        const auto write = memory.write_bytes(
+            info_ptr + sizeof(u32),
+            reinterpret_cast<const Byte*>(wide_name.data()),
+            name_bytes);
+        if (write.is_err()) {
+            set_last_error(error_codes::ERROR_NOACCESS);
+            m.set_return(0u);
+            return;
+        }
+    }
+    VITREO_TRACE(
+        "[file_ops] GetFileInformationByHandleEx("
+        "h=0x%llx, FileNameInfo) \"%s\" -> TRUE\n",
+        static_cast<unsigned long long>(hFile),
+        name_utf8->c_str());
+    m.set_return(1u);
+}
+
+// Directory classes, fresh listing: NTFS-style "." and ".." entries ahead of
+// the listing unless the handle names a volume root.
+void prepend_dot_entries(capsule::Vfs& vfs, FileManager* file_manager,
+                         Handle hFile, capsule::FileHandle vfs_h,
+                         std::vector<capsule::DirectoryEntry>& entries) {
+    // NTFS directory handles enumerate "." and ".." first except on a
+    // volume root (files_meta_probe FileFullDirectoryRestartInfo).
+    std::string dir_path =
+        file_manager ? file_manager->path_for_handle(hFile)
+                     : std::string{};
+    const bool is_volume_root =
+        dir_path.size() == 3 && dir_path[1] == ':' &&
+        (dir_path[2] == '\\' || dir_path[2] == '/');
+    if (!is_volume_root) {
+        capsule::DirectoryEntry dot;
+        capsule::DirectoryEntry dotdot;
+        dot.name = ".";
+        dotdot.name = "..";
+        auto self = vfs.stat_handle(vfs_h);
+        if (self.is_ok()) {
+            dot.info = self.value();
+            dot.info.attributes =
+                dot.info.attributes | capsule::FileAttributes::Directory;
+        } else {
+            dot.info.attributes = capsule::FileAttributes::Directory;
+        }
+        // Parent times/attrs when available; otherwise reuse self.
+        dotdot.info = dot.info;
+        if (dir_path.size() > 3) {
+            std::string parent = dir_path;
+            while (!parent.empty() &&
+                   (parent.back() == '\\' || parent.back() == '/')) {
+                parent.pop_back();
+            }
+            const auto slash = parent.find_last_of("\\/");
+            if (slash != std::string::npos) {
+                parent.resize(slash == 2 && parent[1] == ':' ? 3
+                                                            : slash);
+                auto parent_info = vfs.stat(parent);
+                if (parent_info.is_ok()) {
+                    dotdot.info = parent_info.value();
+                    dotdot.info.attributes =
+                        dotdot.info.attributes |
+                        capsule::FileAttributes::Directory;
+                }
+            }
+        }
+        entries.insert(entries.begin(), std::move(dotdot));
+        entries.insert(entries.begin(), std::move(dot));
+    }
+}
+
+// Directory classes: pick the entries from @p next_index on that fit in
+// @p buf_size; returns the index after the last one picked.
+[[gnu::always_inline]] inline usize
+select_directory_entries(const std::vector<capsule::DirectoryEntry>& entries,
+                         usize next_index, usize header_size, u32 buf_size,
+                         std::vector<EncodedDirectoryEntry>& selected) {
+    while (next_index < entries.size()) {
+        EncodedDirectoryEntry encoded;
+        encoded.entry = &entries[next_index];
+        encoded.name = utf8_to_utf16(encoded.entry->name);
+        encoded.short_name =
+            short_name_83::generate(encoded.entry->name);
+        encoded.raw_size =
+            header_size + encoded.name.size() * sizeof(u16);
+        encoded.offset = selected.empty()
+            ? 0
+            : align_up(selected.back().offset +
+                           selected.back().raw_size,
+                       static_cast<usize>(8));
+
+        if (encoded.offset + encoded.raw_size >
+            static_cast<usize>(buf_size)) {
+            break;
+        }
+        selected.push_back(std::move(encoded));
+        ++next_index;
+    }
+    return next_index;
+}
+
+// Directory classes: lay the selected entries out with their NextEntryOffset
+// chain.
+[[gnu::always_inline]] inline std::vector<Byte>
+encode_directory_entries(const std::vector<EncodedDirectoryEntry>& selected,
+                         u32 info_class) {
+    const usize used_size =
+        selected.back().offset + selected.back().raw_size;
+    std::vector<Byte> output(used_size, 0);
+    for (usize index = 0; index < selected.size(); ++index) {
+        const u32 next_offset = index + 1 < selected.size()
+            ? static_cast<u32>(selected[index + 1].offset -
+                               selected[index].offset)
+            : 0u;
+        encode_directory_entry(output, selected[index], info_class,
+                               next_offset);
+    }
+    return output;
+}
+
+// FileBasicInfo.
+[[gnu::always_inline]] inline void
+get_file_basic_info(Marshaler& m, GuestMemory& memory, Handle hFile,
+                    GuestAddr info_ptr, u32 buf_size,
+                    const capsule::FileInfo& info) {
+    // FILE_BASIC_INFO: { LARGE_INTEGER CreationTime, LastAccessTime,
+    //   LastWriteTime, ChangeTime; DWORD FileAttributes; } = 40 bytes
+    if (buf_size < 40) {
+        set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
+        m.set_return(0u);
+        return;
+    }
+    write_filetime(memory, info_ptr +  0, info.creation_time);
+    write_filetime(memory, info_ptr +  8, info.last_access_time);
+    write_filetime(memory, info_ptr + 16, info.last_write_time);
+    write_filetime(memory, info_ptr + 24, info.change_time); // ChangeTime
+    (void)memory.write_u32(info_ptr + 32, to_win32_attrs(info.attributes));
+    (void)memory.write_u32(info_ptr + 36, 0u); // padding
+    VITREO_TRACE("[file_ops] GetFileInformationByHandleEx(h=0x%llx, FileBasicInfo)"
+                 " size=%llu attrs=0x%x -> TRUE\n",
+                 static_cast<unsigned long long>(hFile),
+                 static_cast<unsigned long long>(info.size),
+                 to_win32_attrs(info.attributes));
+    m.set_return(1u);
+}
+
+// FileStandardInfo.
+[[gnu::always_inline]] inline void
+get_file_standard_info(Marshaler& m, GuestMemory& memory, FileManager& files,
+                       Handle hFile, GuestAddr info_ptr, u32 buf_size,
+                       const capsule::FileInfo& info) {
+    // FILE_STANDARD_INFO: { LARGE_INTEGER AllocationSize, EndOfFile;
+    //   DWORD NumberOfLinks; BOOLEAN DeletePending, Directory; } = 24 bytes
+    if (buf_size < 24) {
+        set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
+        m.set_return(0u);
+        return;
+    }
+    // AllocationSize: round up to nearest 4 KiB, like NTFS clusters
+    u64 alloc = (info.size + 4095u) & ~static_cast<u64>(4095u);
+    (void)memory.write_u32(info_ptr +  0, static_cast<u32>(alloc & 0xFFFFFFFFu));
+    (void)memory.write_u32(info_ptr +  4, static_cast<u32>(alloc >> 32));
+    (void)memory.write_u32(info_ptr +  8, static_cast<u32>(info.size & 0xFFFFFFFFu));
+    (void)memory.write_u32(info_ptr + 12, static_cast<u32>(info.size >> 32));
+    (void)memory.write_u32(info_ptr + 16, info.link_count); // NumberOfLinks
+    const bool is_dir = capsule::has_attribute(
+        info.attributes, capsule::FileAttributes::Directory);
+    const std::string path = files.path_for_handle(hFile);
+    const bool delete_pending =
+        !path.empty() && files.is_delete_pending(path);
+    (void)memory.write_u8(info_ptr + 20, delete_pending ? 1u : 0u);
+    (void)memory.write_u8(info_ptr + 21, is_dir ? 1u : 0u);   // Directory
+    (void)memory.write_u8(info_ptr + 22, 0u);                 // padding
+    (void)memory.write_u8(info_ptr + 23, 0u);                 // padding
+    VITREO_TRACE("[file_ops] GetFileInformationByHandleEx(h=0x%llx, FileStandardInfo)"
+                 " size=%llu links=%u delete_pending=%d dir=%d -> TRUE\n",
+                 static_cast<unsigned long long>(hFile),
+                 static_cast<unsigned long long>(info.size),
+                 info.link_count,
+                 delete_pending ? 1 : 0,
+                 is_dir ? 1 : 0);
+    m.set_return(1u);
+}
+
+// FileAttributeTagInfo.
+[[gnu::always_inline]] inline void
+get_file_attribute_tag_info(Marshaler& m, GuestMemory& memory,
+                            GuestAddr info_ptr, u32 buf_size,
+                            const capsule::FileInfo& info) {
+    // FILE_ATTRIBUTE_TAG_INFO: { DWORD FileAttributes; DWORD ReparseTag; } = 8
+    if (buf_size < 8) {
+        set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
+        m.set_return(0u);
+        return;
+    }
+    (void)memory.write_u32(info_ptr + 0, to_win32_attrs(info.attributes));
+    (void)memory.write_u32(info_ptr + 4, 0u); // ReparseTag
+    m.set_return(1u);
+}
+
+// FileStreamInfo.
+[[gnu::always_inline]] inline void
+get_file_stream_info(Marshaler& m, GuestMemory& memory, GuestAddr info_ptr,
+                     u32 buf_size, const capsule::FileInfo& info) {
+    // FILE_STREAM_INFO: NextEntryOffset, StreamNameLength, StreamSize,
+    // StreamAllocationSize, StreamName[]. Local files report the
+    // unnamed ::$DATA stream (files_meta_probe FileStreamInfo).
+    static constexpr u16 kDataStream[] = {
+        u':', u':', u'$', u'D', u'A', u'T', u'A'};
+    constexpr u32 kNameBytes =
+        static_cast<u32>(sizeof(kDataStream));
+    constexpr u32 kHeader = 4u + 4u + 8u + 8u;
+    const u32 need = kHeader + kNameBytes;
+    if (buf_size < need) {
+        set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
+        m.set_return(0u);
+        return;
+    }
+    u64 alloc = (info.size + 4095u) & ~static_cast<u64>(4095u);
+    (void)memory.write_u32(info_ptr + 0, 0u); // NextEntryOffset
+    (void)memory.write_u32(info_ptr + 4, kNameBytes);
+    (void)memory.write_u32(
+        info_ptr + 8, static_cast<u32>(info.size & 0xFFFFFFFFu));
+    (void)memory.write_u32(
+        info_ptr + 12, static_cast<u32>(info.size >> 32));
+    (void)memory.write_u32(
+        info_ptr + 16, static_cast<u32>(alloc & 0xFFFFFFFFu));
+    (void)memory.write_u32(
+        info_ptr + 20, static_cast<u32>(alloc >> 32));
+    for (u32 i = 0; i < kNameBytes / 2u; ++i) {
+        (void)memory.write_u16(
+            info_ptr + kHeader + i * 2u, kDataStream[i]);
+    }
+    m.set_return(1u);
+}
+
+// FileCompressionInfo.
+[[gnu::always_inline]] inline void
+get_file_compression_info(Marshaler& m, GuestMemory& memory,
+                          GuestAddr info_ptr, u32 buf_size,
+                          const capsule::FileInfo& info) {
+    // FILE_COMPRESSION_INFO / FILE_COMPRESSION_INFORMATION = 16 bytes.
+    // Uncompressed local files: format NONE, size = EndOfFile.
+    if (buf_size < 16) {
+        set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
+        m.set_return(0u);
+        return;
+    }
+    (void)memory.write_u32(
+        info_ptr + 0, static_cast<u32>(info.size & 0xFFFFFFFFu));
+    (void)memory.write_u32(
+        info_ptr + 4, static_cast<u32>(info.size >> 32));
+    (void)memory.write_u16(info_ptr + 8, 0u); // COMPRESSION_FORMAT_NONE
+    (void)memory.write_u8(info_ptr + 10, 0u);
+    (void)memory.write_u8(info_ptr + 11, 0u);
+    (void)memory.write_u8(info_ptr + 12, 0u);
+    (void)memory.write_u8(info_ptr + 13, 0u);
+    (void)memory.write_u8(info_ptr + 14, 0u);
+    (void)memory.write_u8(info_ptr + 15, 0u);
+    m.set_return(1u);
+}
+
+// FileStorageInfo.
+[[gnu::always_inline]] inline void
+get_file_storage_info(Marshaler& m, GuestMemory& memory, GuestAddr info_ptr,
+                      u32 buf_size) {
+    // FILE_STORAGE_INFO = 7 * ULONG. LogicalBytesPerSector must be
+    // nonzero (files_meta_probe FileStorageInfo).
+    if (buf_size < 28) {
+        set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
+        m.set_return(0u);
+        return;
+    }
+    constexpr u32 kSector = 512u;
+    (void)memory.write_u32(info_ptr + 0, kSector);
+    (void)memory.write_u32(info_ptr + 4, kSector);
+    (void)memory.write_u32(info_ptr + 8, kSector);
+    (void)memory.write_u32(info_ptr + 12, kSector);
+    (void)memory.write_u32(info_ptr + 16, 0u); // Flags
+    (void)memory.write_u32(info_ptr + 20, 0u);
+    (void)memory.write_u32(info_ptr + 24, 0u);
+    m.set_return(1u);
+}
+
+// FileAlignmentInfo.
+[[gnu::always_inline]] inline void
+get_file_alignment_info(Marshaler& m, GuestMemory& memory, GuestAddr info_ptr,
+                        u32 buf_size) {
+    // FILE_ALIGNMENT_INFO: AlignmentRequirement. Buffered local
+    // files are byte-aligned (0); probe checks value < 512.
+    if (buf_size < 4) {
+        set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
+        m.set_return(0u);
+        return;
+    }
+    (void)memory.write_u32(info_ptr, 0u);
+    m.set_return(1u);
+}
+
+// FileIdInfo.
+[[gnu::always_inline]] inline void
+get_file_id_info(Marshaler& m, GuestMemory& memory, GuestAddr info_ptr,
+                 u32 buf_size, const capsule::FileInfo& info) {
+    // FILE_ID_INFO: ULONGLONG VolumeSerialNumber; FILE_ID_128 FileId.
+    // Serial low dword matches GetVolumeInformationW / BHFI;
+    // Identifier[0..3] matches BHFI.nFileIndexLow (files_meta_probe).
+    if (buf_size < 24) {
+        set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
+        m.set_return(0u);
+        return;
+    }
+    const u64 serial = info.volume_id;
+    (void)memory.write_u32(
+        info_ptr + 0, static_cast<u32>(serial & 0xFFFFFFFFu));
+    (void)memory.write_u32(
+        info_ptr + 4, static_cast<u32>(serial >> 32));
+    // FILE_ID_128: low 64 bits = file_id (LE), high 64 zero.
+    (void)memory.write_u32(
+        info_ptr + 8, static_cast<u32>(info.file_id & 0xFFFFFFFFu));
+    (void)memory.write_u32(
+        info_ptr + 12, static_cast<u32>(info.file_id >> 32));
+    (void)memory.write_u32(info_ptr + 16, 0u);
+    (void)memory.write_u32(info_ptr + 20, 0u);
+    m.set_return(1u);
+}
+
 } // namespace
 
 void FileOpsManager::impl_GetFileInformationByHandleEx(Marshaler& m) {
@@ -198,70 +579,55 @@ void FileOpsManager::impl_GetFileInformationByHandleEx(Marshaler& m) {
         return;
     }
 
-    if (info_class == FileNameInfo) {
-        // Learn (FILE_NAME_INFO): the path relative to the volume root
-        // (no drive letter), e.g. `\oracle\fil\m\h.txt`. Named pipes keep
-        // their earlier spelling; every other open file uses the CreateFile
-        // path (files_meta_probe FileNameInfo / _dir / _root).
-        std::optional<std::string> name_utf8 =
-            m_file_manager->named_pipe_file_name(hFile);
-        if (!name_utf8.has_value()) {
-            std::string full = m_file_manager->path_for_handle(hFile);
-            if (full.empty()) {
-                set_last_error(error_codes::ERROR_INVALID_HANDLE);
-                m.set_return(0u);
-                return;
-            }
-            // Strip "X:" — root `C:\` becomes `\`.
-            if (full.size() >= 2 && full[1] == ':') {
-                full.erase(0, 2);
-            }
-            if (full.empty() || full[0] != '\\') {
-                full.insert(full.begin(), '\\');
-            }
-            // Trailing separators other than a lone `\` are dropped so a
-            // directory handle opened as `C:\oracle\fil\m\` matches the
-            // path without the final slash.
-            while (full.size() > 1 && (full.back() == '\\' || full.back() == '/')) {
-                full.pop_back();
-            }
-            name_utf8 = std::move(full);
+    // Devices (std_handle_probe, x86 = x64):
+    //  - a console: every class ERROR_INVALID_FUNCTION;
+    //  - the NUL device: FileStandardInfo all zero but one link, every other
+    //    class measured (Basic, Name) ERROR_INVALID_PARAMETER;
+    //  - an anonymous pipe: FileStandardInfo AllocationSize 0x2000, one
+    //    link, DeletePending; FileBasicInfo zero times, FILE_ATTRIBUTE_NORMAL;
+    //  FileNameInfo an empty name. Other classes on NUL / pipes are not
+    //  measured and fail ERROR_INVALID_PARAMETER.
+    if (const auto device = m_file_manager->info_device(hFile);
+        device != FileManager::InfoDevice::NotDevice) {
+        auto fail = [&m](u32 e) { set_last_error(e); m.set_return(0u); };
+        if (device == FileManager::InfoDevice::Console) {
+            return fail(error_codes::ERROR_INVALID_FUNCTION);
         }
-        const std::vector<u16> wide_name = utf8_to_utf16(*name_utf8);
-        const u32 name_bytes =
-            static_cast<u32>(wide_name.size() * sizeof(u16));
+        const bool pipe = device == FileManager::InfoDevice::Pipe;
+        if (info_class == FileStandardInfo) {
+            if (buf_size < 24) return fail(error_codes::ERROR_INSUFFICIENT_BUFFER);
+            std::array<Byte, 24> b{};
+            if (pipe) b[1] = 0x20;              // AllocationSize 0x2000
+            b[16] = 1;                          // NumberOfLinks
+            b[20] = pipe ? 1 : 0;               // DeletePending
+            if (m_memory.write_bytes(info_ptr, b.data(), b.size()).is_err()) {
+                return fail(error_codes::ERROR_NOACCESS);
+            }
+            m.set_return(1u);
+            return;
+        }
+        if (pipe && info_class == FileBasicInfo) {
+            if (buf_size < 40) return fail(error_codes::ERROR_INSUFFICIENT_BUFFER);
+            std::array<Byte, 40> b{};
+            b[32] = 0x80;                       // FILE_ATTRIBUTE_NORMAL
+            if (m_memory.write_bytes(info_ptr, b.data(), b.size()).is_err()) {
+                return fail(error_codes::ERROR_NOACCESS);
+            }
+            m.set_return(1u);
+            return;
+        }
+        if (pipe && info_class == FileNameInfo) {
+            if (buf_size < sizeof(u32)) return fail(error_codes::ERROR_BAD_LENGTH);
+            (void)m_memory.write_u32(info_ptr, 0u);
+            m.set_return(1u);
+            return;
+        }
+        return fail(error_codes::ERROR_INVALID_PARAMETER);
+    }
 
-        // Tiny buffers (< sizeof(DWORD)) fail ERROR_BAD_LENGTH without
-        // writing anything (FileNameInfo_tiny). Larger but short buffers
-        // write FileNameLength and fail ERROR_MORE_DATA (FileNameInfo_small).
-        if (buf_size < sizeof(u32)) {
-            set_last_error(error_codes::ERROR_BAD_LENGTH);
-            m.set_return(0u);
-            return;
-        }
-        (void)m_memory.write_u32(info_ptr, name_bytes);
-        if (buf_size < sizeof(u32) + name_bytes) {
-            set_last_error(error_codes::ERROR_MORE_DATA);
-            m.set_return(0u);
-            return;
-        }
-        if (!wide_name.empty()) {
-            const auto write = m_memory.write_bytes(
-                info_ptr + sizeof(u32),
-                reinterpret_cast<const Byte*>(wide_name.data()),
-                name_bytes);
-            if (write.is_err()) {
-                set_last_error(error_codes::ERROR_NOACCESS);
-                m.set_return(0u);
-                return;
-            }
-        }
-        VITREO_TRACE(
-            "[file_ops] GetFileInformationByHandleEx("
-            "h=0x%llx, FileNameInfo) \"%s\" -> TRUE\n",
-            static_cast<unsigned long long>(hFile),
-            name_utf8->c_str());
-        m.set_return(1u);
+    if (info_class == FileNameInfo) {
+        get_file_name_info(m, m_memory, *m_file_manager, hFile, info_ptr,
+                           buf_size);
         return;
     }
 
@@ -295,51 +661,7 @@ void FileOpsManager::impl_GetFileInformationByHandleEx(Marshaler& m) {
                 return;
             }
             auto entries = std::move(listing.value());
-            // NTFS directory handles enumerate "." and ".." first except on a
-            // volume root (files_meta_probe FileFullDirectoryRestartInfo).
-            std::string dir_path =
-                m_file_manager ? m_file_manager->path_for_handle(hFile)
-                               : std::string{};
-            const bool is_volume_root =
-                dir_path.size() == 3 && dir_path[1] == ':' &&
-                (dir_path[2] == '\\' || dir_path[2] == '/');
-            if (!is_volume_root) {
-                capsule::DirectoryEntry dot;
-                capsule::DirectoryEntry dotdot;
-                dot.name = ".";
-                dotdot.name = "..";
-                auto self = m_vfs.stat_handle(vfs_h);
-                if (self.is_ok()) {
-                    dot.info = self.value();
-                    dot.info.attributes =
-                        dot.info.attributes | capsule::FileAttributes::Directory;
-                } else {
-                    dot.info.attributes = capsule::FileAttributes::Directory;
-                }
-                // Parent times/attrs when available; otherwise reuse self.
-                dotdot.info = dot.info;
-                if (dir_path.size() > 3) {
-                    std::string parent = dir_path;
-                    while (!parent.empty() &&
-                           (parent.back() == '\\' || parent.back() == '/')) {
-                        parent.pop_back();
-                    }
-                    const auto slash = parent.find_last_of("\\/");
-                    if (slash != std::string::npos) {
-                        parent.resize(slash == 2 && parent[1] == ':' ? 3
-                                                                    : slash);
-                        auto parent_info = m_vfs.stat(parent);
-                        if (parent_info.is_ok()) {
-                            dotdot.info = parent_info.value();
-                            dotdot.info.attributes =
-                                dotdot.info.attributes |
-                                capsule::FileAttributes::Directory;
-                        }
-                    }
-                }
-                entries.insert(entries.begin(), std::move(dotdot));
-                entries.insert(entries.begin(), std::move(dot));
-            }
+            prepend_dot_entries(m_vfs, m_file_manager, hFile, vfs_h, entries);
             auto state = std::make_shared<DirectoryEnumerationState>();
             state->entries = std::move(entries);
             state_it = m_directory_enumerations
@@ -355,28 +677,8 @@ void FileOpsManager::impl_GetFileInformationByHandleEx(Marshaler& m) {
         }
 
         std::vector<EncodedDirectoryEntry> selected;
-        usize next_index = state.next_index;
-        while (next_index < state.entries.size()) {
-            EncodedDirectoryEntry encoded;
-            encoded.entry = &state.entries[next_index];
-            encoded.name = utf8_to_utf16(encoded.entry->name);
-            encoded.short_name =
-                short_name_83::generate(encoded.entry->name);
-            encoded.raw_size =
-                header_size + encoded.name.size() * sizeof(u16);
-            encoded.offset = selected.empty()
-                ? 0
-                : align_up(selected.back().offset +
-                               selected.back().raw_size,
-                           static_cast<usize>(8));
-
-            if (encoded.offset + encoded.raw_size >
-                static_cast<usize>(buf_size)) {
-                break;
-            }
-            selected.push_back(std::move(encoded));
-            ++next_index;
-        }
+        const usize next_index = select_directory_entries(
+            state.entries, state.next_index, header_size, buf_size, selected);
 
         if (selected.empty()) {
             set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
@@ -384,17 +686,8 @@ void FileOpsManager::impl_GetFileInformationByHandleEx(Marshaler& m) {
             return;
         }
 
-        const usize used_size =
-            selected.back().offset + selected.back().raw_size;
-        std::vector<Byte> output(used_size, 0);
-        for (usize index = 0; index < selected.size(); ++index) {
-            const u32 next_offset = index + 1 < selected.size()
-                ? static_cast<u32>(selected[index + 1].offset -
-                                   selected[index].offset)
-                : 0u;
-            encode_directory_entry(output, selected[index], info_class,
-                                   next_offset);
-        }
+        const std::vector<Byte> output =
+            encode_directory_entries(selected, info_class);
 
         if (m_memory.write_bytes(info_ptr, output.data(), output.size())
                 .is_err()) {
@@ -426,184 +719,32 @@ void FileOpsManager::impl_GetFileInformationByHandleEx(Marshaler& m) {
     const capsule::FileInfo& info = info_res.value();
 
     switch (info_class) {
-        case FileBasicInfo: {
-            // FILE_BASIC_INFO: { LARGE_INTEGER CreationTime, LastAccessTime,
-            //   LastWriteTime, ChangeTime; DWORD FileAttributes; } = 40 bytes
-            if (buf_size < 40) {
-                set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
-                m.set_return(0u);
-                return;
-            }
-            write_filetime(m_memory, info_ptr +  0, info.creation_time);
-            write_filetime(m_memory, info_ptr +  8, info.last_access_time);
-            write_filetime(m_memory, info_ptr + 16, info.last_write_time);
-            write_filetime(m_memory, info_ptr + 24, info.change_time); // ChangeTime
-            (void)m_memory.write_u32(info_ptr + 32, to_win32_attrs(info.attributes));
-            (void)m_memory.write_u32(info_ptr + 36, 0u); // padding
-            VITREO_TRACE("[file_ops] GetFileInformationByHandleEx(h=0x%llx, FileBasicInfo)"
-                         " size=%llu attrs=0x%x -> TRUE\n",
-                         static_cast<unsigned long long>(hFile),
-                         static_cast<unsigned long long>(info.size),
-                         to_win32_attrs(info.attributes));
-            m.set_return(1u);
+        case FileBasicInfo:
+            get_file_basic_info(m, m_memory, hFile, info_ptr, buf_size, info);
             return;
-        }
-        case FileStandardInfo: {
-            // FILE_STANDARD_INFO: { LARGE_INTEGER AllocationSize, EndOfFile;
-            //   DWORD NumberOfLinks; BOOLEAN DeletePending, Directory; } = 24 bytes
-            if (buf_size < 24) {
-                set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
-                m.set_return(0u);
-                return;
-            }
-            // AllocationSize: round up to nearest 4 KiB, like NTFS clusters
-            u64 alloc = (info.size + 4095u) & ~static_cast<u64>(4095u);
-            (void)m_memory.write_u32(info_ptr +  0, static_cast<u32>(alloc & 0xFFFFFFFFu));
-            (void)m_memory.write_u32(info_ptr +  4, static_cast<u32>(alloc >> 32));
-            (void)m_memory.write_u32(info_ptr +  8, static_cast<u32>(info.size & 0xFFFFFFFFu));
-            (void)m_memory.write_u32(info_ptr + 12, static_cast<u32>(info.size >> 32));
-            (void)m_memory.write_u32(info_ptr + 16, info.link_count); // NumberOfLinks
-            const bool is_dir = capsule::has_attribute(
-                info.attributes, capsule::FileAttributes::Directory);
-            const std::string path = m_file_manager->path_for_handle(hFile);
-            const bool delete_pending =
-                !path.empty() && m_file_manager->is_delete_pending(path);
-            (void)m_memory.write_u8(info_ptr + 20, delete_pending ? 1u : 0u);
-            (void)m_memory.write_u8(info_ptr + 21, is_dir ? 1u : 0u);   // Directory
-            (void)m_memory.write_u8(info_ptr + 22, 0u);                 // padding
-            (void)m_memory.write_u8(info_ptr + 23, 0u);                 // padding
-            VITREO_TRACE("[file_ops] GetFileInformationByHandleEx(h=0x%llx, FileStandardInfo)"
-                         " size=%llu links=%u delete_pending=%d dir=%d -> TRUE\n",
-                         static_cast<unsigned long long>(hFile),
-                         static_cast<unsigned long long>(info.size),
-                         info.link_count,
-                         delete_pending ? 1 : 0,
-                         is_dir ? 1 : 0);
-            m.set_return(1u);
+        case FileStandardInfo:
+            get_file_standard_info(m, m_memory, *m_file_manager, hFile,
+                                   info_ptr, buf_size, info);
             return;
-        }
-        case FileAttributeTagInfo: {
-            // FILE_ATTRIBUTE_TAG_INFO: { DWORD FileAttributes; DWORD ReparseTag; } = 8
-            if (buf_size < 8) {
-                set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
-                m.set_return(0u);
-                return;
-            }
-            (void)m_memory.write_u32(info_ptr + 0, to_win32_attrs(info.attributes));
-            (void)m_memory.write_u32(info_ptr + 4, 0u); // ReparseTag
-            m.set_return(1u);
+        case FileAttributeTagInfo:
+            get_file_attribute_tag_info(m, m_memory, info_ptr, buf_size,
+                                        info);
             return;
-        }
-        case FileStreamInfo: {
-            // FILE_STREAM_INFO: NextEntryOffset, StreamNameLength, StreamSize,
-            // StreamAllocationSize, StreamName[]. Local files report the
-            // unnamed ::$DATA stream (files_meta_probe FileStreamInfo).
-            static constexpr u16 kDataStream[] = {
-                u':', u':', u'$', u'D', u'A', u'T', u'A'};
-            constexpr u32 kNameBytes =
-                static_cast<u32>(sizeof(kDataStream));
-            constexpr u32 kHeader = 4u + 4u + 8u + 8u;
-            const u32 need = kHeader + kNameBytes;
-            if (buf_size < need) {
-                set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
-                m.set_return(0u);
-                return;
-            }
-            u64 alloc = (info.size + 4095u) & ~static_cast<u64>(4095u);
-            (void)m_memory.write_u32(info_ptr + 0, 0u); // NextEntryOffset
-            (void)m_memory.write_u32(info_ptr + 4, kNameBytes);
-            (void)m_memory.write_u32(
-                info_ptr + 8, static_cast<u32>(info.size & 0xFFFFFFFFu));
-            (void)m_memory.write_u32(
-                info_ptr + 12, static_cast<u32>(info.size >> 32));
-            (void)m_memory.write_u32(
-                info_ptr + 16, static_cast<u32>(alloc & 0xFFFFFFFFu));
-            (void)m_memory.write_u32(
-                info_ptr + 20, static_cast<u32>(alloc >> 32));
-            for (u32 i = 0; i < kNameBytes / 2u; ++i) {
-                (void)m_memory.write_u16(
-                    info_ptr + kHeader + i * 2u, kDataStream[i]);
-            }
-            m.set_return(1u);
+        case FileStreamInfo:
+            get_file_stream_info(m, m_memory, info_ptr, buf_size, info);
             return;
-        }
-        case FileCompressionInfo: {
-            // FILE_COMPRESSION_INFO / FILE_COMPRESSION_INFORMATION = 16 bytes.
-            // Uncompressed local files: format NONE, size = EndOfFile.
-            if (buf_size < 16) {
-                set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
-                m.set_return(0u);
-                return;
-            }
-            (void)m_memory.write_u32(
-                info_ptr + 0, static_cast<u32>(info.size & 0xFFFFFFFFu));
-            (void)m_memory.write_u32(
-                info_ptr + 4, static_cast<u32>(info.size >> 32));
-            (void)m_memory.write_u16(info_ptr + 8, 0u); // COMPRESSION_FORMAT_NONE
-            (void)m_memory.write_u8(info_ptr + 10, 0u);
-            (void)m_memory.write_u8(info_ptr + 11, 0u);
-            (void)m_memory.write_u8(info_ptr + 12, 0u);
-            (void)m_memory.write_u8(info_ptr + 13, 0u);
-            (void)m_memory.write_u8(info_ptr + 14, 0u);
-            (void)m_memory.write_u8(info_ptr + 15, 0u);
-            m.set_return(1u);
+        case FileCompressionInfo:
+            get_file_compression_info(m, m_memory, info_ptr, buf_size, info);
             return;
-        }
-        case FileStorageInfo: {
-            // FILE_STORAGE_INFO = 7 * ULONG. LogicalBytesPerSector must be
-            // nonzero (files_meta_probe FileStorageInfo).
-            if (buf_size < 28) {
-                set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
-                m.set_return(0u);
-                return;
-            }
-            constexpr u32 kSector = 512u;
-            (void)m_memory.write_u32(info_ptr + 0, kSector);
-            (void)m_memory.write_u32(info_ptr + 4, kSector);
-            (void)m_memory.write_u32(info_ptr + 8, kSector);
-            (void)m_memory.write_u32(info_ptr + 12, kSector);
-            (void)m_memory.write_u32(info_ptr + 16, 0u); // Flags
-            (void)m_memory.write_u32(info_ptr + 20, 0u);
-            (void)m_memory.write_u32(info_ptr + 24, 0u);
-            m.set_return(1u);
+        case FileStorageInfo:
+            get_file_storage_info(m, m_memory, info_ptr, buf_size);
             return;
-        }
-        case FileAlignmentInfo: {
-            // FILE_ALIGNMENT_INFO: AlignmentRequirement. Buffered local
-            // files are byte-aligned (0); probe checks value < 512.
-            if (buf_size < 4) {
-                set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
-                m.set_return(0u);
-                return;
-            }
-            (void)m_memory.write_u32(info_ptr, 0u);
-            m.set_return(1u);
+        case FileAlignmentInfo:
+            get_file_alignment_info(m, m_memory, info_ptr, buf_size);
             return;
-        }
-        case FileIdInfo: {
-            // FILE_ID_INFO: ULONGLONG VolumeSerialNumber; FILE_ID_128 FileId.
-            // Serial low dword matches GetVolumeInformationW / BHFI;
-            // Identifier[0..3] matches BHFI.nFileIndexLow (files_meta_probe).
-            if (buf_size < 24) {
-                set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
-                m.set_return(0u);
-                return;
-            }
-            const u64 serial = info.volume_id;
-            (void)m_memory.write_u32(
-                info_ptr + 0, static_cast<u32>(serial & 0xFFFFFFFFu));
-            (void)m_memory.write_u32(
-                info_ptr + 4, static_cast<u32>(serial >> 32));
-            // FILE_ID_128: low 64 bits = file_id (LE), high 64 zero.
-            (void)m_memory.write_u32(
-                info_ptr + 8, static_cast<u32>(info.file_id & 0xFFFFFFFFu));
-            (void)m_memory.write_u32(
-                info_ptr + 12, static_cast<u32>(info.file_id >> 32));
-            (void)m_memory.write_u32(info_ptr + 16, 0u);
-            (void)m_memory.write_u32(info_ptr + 20, 0u);
-            m.set_return(1u);
+        case FileIdInfo:
+            get_file_id_info(m, m_memory, info_ptr, buf_size, info);
             return;
-        }
         default:
             // FileRemoteProtocolInfo (13) and unknown classes fail
             // ERROR_INVALID_PARAMETER on local files (files_meta_probe).
@@ -656,7 +797,7 @@ void FileOpsManager::impl_SetFileInformationByHandle(Marshaler& m) {
                 m.set_return(0u);
                 return;
             }
-            constexpr u64 EPOCH_OFFSET = 116444736000000000ULL;
+            constexpr u64 EPOCH_OFFSET = kFiletimeUnixEpochTicks;
             auto ft_to_unix = [&](u64 ft) -> i64 {
                 if (ft == 0 || ft == 0xFFFFFFFFFFFFFFFFULL) return -1;
                 if (ft < EPOCH_OFFSET) return 0;
@@ -703,7 +844,7 @@ void FileOpsManager::impl_SetFileInformationByHandle(Marshaler& m) {
         }
         case FileAllocationInfo: {
             // FILE_ALLOCATION_INFO: { LARGE_INTEGER AllocationSize; } = 8
-            // Allocation hint only — no truncation. Accept silently.
+            // Allocation hint only -- no truncation. Accept silently.
             (void)buf_size;
             VITREO_TRACE("[file_ops] SetFileInformationByHandle(FileAllocationInfo) -> TRUE\n");
             m.set_return(1u);
@@ -732,7 +873,7 @@ void FileOpsManager::impl_SetFileInformationByHandle(Marshaler& m) {
             // FILE_RENAME_INFO (winbase.h): union { BOOLEAN ReplaceIfExists;
             // DWORD Flags; } at 0, HANDLE RootDirectory, DWORD FileNameLength
             // (bytes), WCHAR FileName[]. x64: root at 8, length at 16, name at
-            // 20. x86: root at 4, length at 8, name at 12 — reading the x64
+            // 20. x86: root at 4, length at 8, name at 12 -- reading the x64
             // layout on x86 turned every 32-bit handle rename into garbage.
             // FileRenameInfoEx uses the same layout; bit 0 is REPLACE_IF_EXISTS.
             const bool x64 = m.cpu_is_64bit();
@@ -833,7 +974,7 @@ void FileOpsManager::impl_SetFileInformationByHandle(Marshaler& m) {
         default:
             // Rename/path info would require resolving the new path from the
             // FILE_RENAME_INFO struct (unaligned wide string). Not yet
-            // implemented — return FALSE so the caller falls back to a path-
+            // implemented -- return FALSE so the caller falls back to a path-
             // based MoveFileExW path instead of believing the rename succeeded.
             VITREO_TRACE("[file_ops] SetFileInformationByHandle(h=0x%llx, class=%u)"
                          " -> FALSE (class not implemented)\n",
@@ -844,405 +985,4 @@ void FileOpsManager::impl_SetFileInformationByHandle(Marshaler& m) {
     }
 }
 
-/// MOVEFILE_DELAY_UNTIL_REBOOT (Learn MoveFileEx; layout measured by
-/// tools/oracle_probe/movefile_delay_probe.c on Windows 11): appends to the
-/// REG_MULTI_SZ HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager
-/// \\PendingFileRenameOperations the pair
-///   "*1\\??\\<full source>" ("*2" when the source does not exist) and
-///   "" (delete) or "*1\\??\\<full target>" ("*1!\\??\\..." with
-///   MOVEFILE_REPLACE_EXISTING).
-/// Paths are made full like GetFullPathName. The call succeeds without
-/// touching the files; the last error becomes 0 except for a delete of a
-/// source that does not exist, which leaves it alone (measured).
-bool FileOpsManager::record_pending_rename(const std::string& src_utf8, const std::string* dst_utf8, bool replace) {
-    if (m_registry == nullptr) {
-        set_last_error(error_codes::ERROR_ACCESS_DENIED);
-        return false;
-    }
-    const std::string cwd = m_vfs.cwd();
-    const auto src_full = capsule::win32_full_path(src_utf8, cwd);
-    std::optional<capsule::Win32FullPath> dst_full;
-    if (dst_utf8 != nullptr) dst_full = capsule::win32_full_path(*dst_utf8, cwd);
-    if (!src_full || (dst_utf8 != nullptr && !dst_full)) {
-        set_last_error(error_codes::ERROR_INVALID_NAME);
-        return false;
-    }
-    const bool src_exists = m_vfs.stat(src_full->path).is_ok();
-    std::vector<u16> added;
-    auto append = [&](std::string_view text) {
-        const auto w = utf8_to_utf16(text);
-        added.insert(added.end(), w.begin(), w.end());
-    };
-    append(src_exists ? "*1\\??\\" : "*2\\??\\");
-    append(src_full->path);
-    added.push_back(0);
-    if (dst_full) {
-        append(replace ? "*1!\\??\\" : "*1\\??\\");
-        append(dst_full->path);
-    }
-    added.push_back(0);
-
-    constexpr u64 kHkeyLocalMachine = 0x80000002;
-    constexpr u32 kRegMultiSz = 7;
-    const std::wstring key_path = L"SYSTEM\\CurrentControlSet\\Control\\Session Manager";
-    const std::wstring value_name = L"PendingFileRenameOperations";
-    u64 key = 0;
-    u32 disposition = 0;
-    if (const u32 rc = m_registry->reg_create_key_ex_w(kHkeyLocalMachine, key_path, &key, &disposition); rc != 0) {
-        set_last_error(rc);
-        return false;
-    }
-    // The existing strings, without the list's final empty string.
-    std::vector<u16> value;
-    u32 type = 0, size = 0;
-    if (m_registry->reg_query_value_ex_w(key, value_name, &type, nullptr, &size) == 0 && size >= 2 &&
-        type == kRegMultiSz) {
-        std::vector<u8> bytes(size);
-        if (m_registry->reg_query_value_ex_w(key, value_name, &type, bytes.data(), &size) == 0) {
-            for (u32 i = 0; i + 1 < size; i += 2) value.push_back(static_cast<u16>(bytes[i] | (bytes[i + 1] << 8)));
-            // Drop the list's terminating empty string only.
-            if (value.size() >= 2 && value.back() == 0 && value[value.size() - 2] == 0) value.pop_back();
-            if (value.size() == 1 && value[0] == 0) value.clear();
-        }
-    }
-    value.insert(value.end(), added.begin(), added.end());
-    value.push_back(0);
-    std::vector<u8> out;
-    out.reserve(value.size() * 2);
-    for (const u16 c : value) { out.push_back(static_cast<u8>(c)); out.push_back(static_cast<u8>(c >> 8)); }
-    const u32 rc = m_registry->reg_set_value_ex_w(key, value_name, kRegMultiSz, out.data(), static_cast<u32>(out.size()));
-    (void)m_registry->reg_close_key(key);
-    if (rc != 0) {
-        set_last_error(rc);
-        return false;
-    }
-    if (dst_full || src_exists) set_last_error(0);
-    return true;
-}
-
-void FileOpsManager::impl_MoveFileExW(Marshaler& m) {
-    move_file_ex_common(m, true, static_cast<u32>(m.arg(2)));
-}
-
-// MoveFileExA is the same contract with ANSI names (s4_movefile_probe a_*:
-// NULL names are ERROR_PATH_NOT_FOUND, REPLACE_EXISTING and COPY_ALLOWED are
-// honoured, unknown flag bits are ignored). It used to be a separate,
-// flag-blind implementation that always refused an existing destination.
-void FileOpsManager::impl_MoveFileExA(Marshaler& m) {
-    move_file_ex_common(m, false, static_cast<u32>(m.arg(2)));
-}
-
-// MoveFileWithProgress is MoveFileEx plus an optional CopyProgressRoutine
-// (Learn MoveFileWithProgressW). A NULL routine is that move. A non-NULL
-// routine is a different measured callback sequence (CopyFileEx's is not
-// this one); fail it instead of pretending the move finished.
-void FileOpsManager::impl_MoveFileWithProgressW(Marshaler& m) {
-    move_file_with_progress(m, true);
-}
-void FileOpsManager::impl_MoveFileWithProgressA(Marshaler& m) {
-    move_file_with_progress(m, false);
-}
-
-namespace {
-
-// LPPROGRESS_ROUTINE, same register layout as CopyFileEx
-// (copy_file_engine.cpp). CALLBACK_STREAM_SWITCH is 1, CHUNK_FINISHED is 0.
-// PROGRESS_CANCEL and PROGRESS_STOP are 1 and 2.
-u32 move_progress(const FileOpsManager::GuestCall& call, Marshaler& m,
-                  GuestAddr routine, GuestAddr data, u64 size, u64 done,
-                  u32 reason) {
-    if (!call || routine == 0) return 0;
-    const bool is64 = m.cpu_is_64bit();
-    if (is64) {
-        const u64 args[9] = {size, done, size, done, 1, reason, 0, 0,
-                             static_cast<u64>(data)};
-        return static_cast<u32>(call(routine, args, 9, true));
-    }
-    const u64 args[13] = {
-        size & 0xFFFFFFFFu, size >> 32,
-        done & 0xFFFFFFFFu, done >> 32,
-        size & 0xFFFFFFFFu, size >> 32,
-        done & 0xFFFFFFFFu, done >> 32,
-        1, reason, 0, 0, static_cast<u64>(data) & 0xFFFFFFFFu};
-    return static_cast<u32>(call(routine, args, 13, false));
-}
-
-bool progress_aborted(u32 act) { return act == 1 || act == 2; }
-
-}  // namespace
-
-void FileOpsManager::move_file_with_progress(Marshaler& m, bool wide) {
-    const GuestAddr routine = m.arg_ptr(2);
-    const GuestAddr data = m.arg_ptr(3);
-    const u32 flags = static_cast<u32>(m.arg(4));
-    if (routine == 0) {
-        move_file_ex_common(m, wide, flags);
-        return;
-    }
-    if (!m_guest_call) {
-        static std::atomic<bool> logged{false};
-        if (!logged.exchange(true)) {
-            std::fprintf(stderr,
-                "[vitreo] UNIMPLEMENTED kernel32!MoveFileWithProgress%s: "
-                "progress callback\n",
-                wide ? "W" : "A");
-        }
-        set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
-        m.set_return(0);
-        return;
-    }
-
-    u64 size = 0;
-    const GuestAddr src_ptr = m.arg_ptr(0);
-    if (src_ptr != 0) {
-        auto src_res = wide ? m.read_wide_string(src_ptr)
-                            : m.read_ansi_string(src_ptr);
-        if (src_res.is_ok() && !src_res.value().empty()) {
-            const std::string utf8 = wide ? src_res.value()
-                                          : capsule::ansi_to_utf8(src_res.value());
-            auto info = m_vfs.stat(utf8);
-            if (info.is_ok()) size = info.value().size;
-        }
-    }
-    // One stream notification before the rename. CANCEL/STOP abort with the
-    // source left in place (Learn MoveFileWithProgressW).
-    const u32 started = move_progress(m_guest_call, m, routine, data, size, 0, 1);
-    if (progress_aborted(started)) {
-        set_last_error(error_codes::ERROR_REQUEST_ABORTED);
-        m.set_return(0);
-        return;
-    }
-    move_file_ex_common(m, wide, flags);
-    const bool quiet = started == 3;
-    u64 moved = 0;
-    if (auto* cpu = m.cpu()) moved = cpu->gpr.rax;
-    if (!quiet && moved != 0) {
-        (void)move_progress(m_guest_call, m, routine, data, size, size, 0);
-    }
-}
-
-void FileOpsManager::move_file_ex_common(Marshaler& m, bool wide, u32 flags) {
-    // BOOL MoveFileEx(LPCTSTR lpExistingFileName, LPCTSTR lpNewFileName, DWORD dwFlags)
-    // Contract from Learn + files_ns_probe MoveFileExW_* + s4_movefile_probe.
-    const GuestAddr src_ptr = m.arg_ptr(0);
-    const GuestAddr dst_ptr = m.arg_ptr(1);
-    constexpr u32 kReplaceExisting = 0x1;
-    constexpr u32 kCopyAllowed = 0x2;
-    constexpr u32 kDelayUntilReboot = 0x4;
-
-    // NULL source (with or without dest) -> ERROR_PATH_NOT_FOUND.
-    if (src_ptr == 0) {
-        set_last_error(error_codes::ERROR_PATH_NOT_FOUND);
-        m.set_return(0);
-        return;
-    }
-
-    // COPY_ALLOWED | DELAY_UNTIL_REBOOT is an invalid combination.
-    if ((flags & kCopyAllowed) != 0 && (flags & kDelayUntilReboot) != 0) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        m.set_return(0);
-        return;
-    }
-
-    auto src_res = wide ? m.read_wide_string(src_ptr) : m.read_ansi_string(src_ptr);
-    // An empty name is ERROR_PATH_NOT_FOUND like a NULL one (w_empty_empty).
-    if (src_res.is_err() || src_res.value().empty()) {
-        set_last_error(error_codes::ERROR_PATH_NOT_FOUND);
-        m.set_return(0);
-        return;
-    }
-
-    // Learn MOVEFILE_DELAY_UNTIL_REBOOT: the operation is recorded in
-    // PendingFileRenameOperations and nothing moves now. A NULL new name is
-    // a delete at restart (movefile_delay_probe).
-    if ((flags & kDelayUntilReboot) != 0 && dst_ptr == 0) {
-        const std::string src_utf8 = wide ? src_res.value() : capsule::ansi_to_utf8(src_res.value());
-        m.set_return(record_pending_rename(src_utf8, nullptr, false) ? 1u : 0u);
-        return;
-    }
-
-    // NULL destination without DELAY is not a delete — Windows fails
-    // ERROR_PATH_NOT_FOUND and leaves the source alone.
-    if (dst_ptr == 0) {
-        set_last_error(error_codes::ERROR_PATH_NOT_FOUND);
-        VITREO_TRACE("[file_ops] MoveFileExW(%s, NULL, 0x%x) -> FALSE "
-                     "(PATH_NOT_FOUND)\n",
-                     src_res.value().c_str(), flags);
-        m.set_return(0);
-        return;
-    }
-
-    auto dst_res = wide ? m.read_wide_string(dst_ptr) : m.read_ansi_string(dst_ptr);
-    if (dst_res.is_err() || dst_res.value().empty()) {
-        set_last_error(error_codes::ERROR_PATH_NOT_FOUND);
-        m.set_return(0);
-        return;
-    }
-
-    // DELAY with a destination records the rename for the restart.
-    if ((flags & kDelayUntilReboot) != 0) {
-        const std::string src_utf8 = wide ? src_res.value() : capsule::ansi_to_utf8(src_res.value());
-        const std::string dst_utf8 = wide ? dst_res.value() : capsule::ansi_to_utf8(dst_res.value());
-        m.set_return(record_pending_rename(src_utf8, &dst_utf8, (flags & kReplaceExisting) != 0) ? 1u : 0u);
-        return;
-    }
-
-    const std::string& src = src_res.value();
-    const std::string& dst = dst_res.value();
-
-    auto dst_info = m_vfs.stat(dst);
-    // A destination that names the source itself — the same path, or a
-    // case-only rename on a case-insensitive volume — is a rename, not a
-    // replace: Windows succeeds with or without REPLACE_EXISTING and keeps
-    // the file (s4_movefile_probe a_case_only_replace / a_same_path_*).
-    // Treating it as an existing destination removed the source.
-    if (dst_info.is_ok()) {
-        if (auto src_same = m_vfs.stat(src); src_same.is_ok() &&
-            src_same.value().file_id != 0 &&
-            src_same.value().file_id == dst_info.value().file_id &&
-            src_same.value().volume_id == dst_info.value().volume_id) {
-            dst_info = Result<capsule::FileInfo, capsule::VfsError>::err(
-                capsule::VfsError::FileNotFound);
-        }
-    }
-    if (dst_info.is_ok()) {
-        const bool dst_dir = capsule::has_attribute(
-            dst_info.value().attributes, capsule::FileAttributes::Directory);
-        const bool dst_ro = capsule::has_attribute(
-            dst_info.value().attributes, capsule::FileAttributes::ReadOnly);
-        if ((flags & kReplaceExisting) == 0) {
-            set_last_error(error_codes::ERROR_ALREADY_EXISTS);
-            m.set_return(0);
-            return;
-        }
-        // REPLACE_EXISTING onto a directory or a read-only file fails
-        // ACCESS_DENIED and leaves the destination (files_ns_probe
-        // MoveFileExW_replace_onto_dir / _replace_readonly_dest /
-        // _dir_replace_existing_dir).
-        if (dst_dir || dst_ro) {
-            set_last_error(error_codes::ERROR_ACCESS_DENIED);
-            m.set_return(0);
-            return;
-        }
-        // Remove the destination file, then rename. If the source is
-        // missing, the remove must NOT have already happened — check
-        // source first.
-        auto src_info = m_vfs.stat(src);
-        if (src_info.is_err()) {
-            set_last_error(vfs_error_to_win32(src_info.error()));
-            m.set_return(0);
-            return;
-        }
-        auto rem = m_vfs.remove(dst);
-        if (rem.is_err()) {
-            set_last_error(vfs_error_to_win32(rem.error()));
-            m.set_return(0);
-            return;
-        }
-    }
-
-    auto r = m_vfs.rename(src, dst);
-    bool ok = r.is_ok();
-    if (!ok) {
-        using capsule::VfsError;
-        auto err = r.error();
-        if (err == VfsError::PathAlreadyExists) {
-            set_last_error(error_codes::ERROR_ALREADY_EXISTS);
-        } else if (err == VfsError::FileNotFound) {
-            set_last_error(error_codes::ERROR_FILE_NOT_FOUND);
-        } else if (err == VfsError::PathNotFound) {
-            set_last_error(error_codes::ERROR_PATH_NOT_FOUND);
-        } else if (err == VfsError::NotSupported ||
-                   err == VfsError::NotSameDevice) {
-            // Learn: without COPY_ALLOWED -> ERROR_NOT_SAME_DEVICE; with it,
-            // simulate the move via CopyFile + DeleteFile.
-            if ((flags & kCopyAllowed) == 0) {
-                set_last_error(error_codes::ERROR_NOT_SAME_DEVICE);
-            } else {
-                auto src_info = m_vfs.stat(src);
-                if (src_info.is_err()) {
-                    set_last_error(vfs_error_to_win32(src_info.error()));
-                } else if (capsule::has_attribute(
-                               src_info.value().attributes,
-                               capsule::FileAttributes::Directory)) {
-                    // Directory cross-volume copy is a different API family.
-                    set_last_error(error_codes::ERROR_ACCESS_DENIED);
-                } else {
-                    auto src_h = m_vfs.open(
-                        src, capsule::AccessMode::Read,
-                        capsule::ShareMode::Read,
-                        capsule::CreationDisposition::OpenExisting);
-                    if (src_h.is_err()) {
-                        set_last_error(vfs_error_to_win32(src_h.error()));
-                    } else {
-                        std::vector<u8> buf(64 * 1024);
-                        std::vector<u8> contents;
-                        bool read_ok = true;
-                        for (;;) {
-                            auto nr = m_vfs.read(
-                                src_h.value(), std::span<u8>(buf));
-                            if (nr.is_err()) {
-                                read_ok = false;
-                                set_last_error(vfs_error_to_win32(nr.error()));
-                                break;
-                            }
-                            if (nr.value() == 0) break;
-                            contents.insert(
-                                contents.end(), buf.begin(),
-                                buf.begin() +
-                                    static_cast<std::ptrdiff_t>(nr.value()));
-                        }
-                        (void)m_vfs.close(src_h.value());
-                        if (read_ok) {
-                            auto dst_h = m_vfs.open(
-                                dst, capsule::AccessMode::Write,
-                                capsule::ShareMode::None,
-                                capsule::CreationDisposition::CreateAlways);
-                            if (dst_h.is_err()) {
-                                set_last_error(
-                                    vfs_error_to_win32(dst_h.error()));
-                            } else {
-                                bool write_ok = true;
-                                if (!contents.empty()) {
-                                    auto nw = m_vfs.write(
-                                        dst_h.value(),
-                                        std::span<const u8>(contents));
-                                    if (nw.is_err() ||
-                                        nw.value() != contents.size()) {
-                                        write_ok = false;
-                                    }
-                                }
-                                (void)m_vfs.close(dst_h.value());
-                                if (!write_ok) {
-                                    (void)m_vfs.remove(dst);
-                                    set_last_error(
-                                        error_codes::ERROR_ACCESS_DENIED);
-                                } else {
-                                    u32 attrs = static_cast<u32>(
-                                        src_info.value().attributes);
-                                    attrs |= static_cast<u32>(
-                                        capsule::FileAttributes::Archive);
-                                    (void)m_vfs.set_attributes(dst, attrs);
-                                    auto rem = m_vfs.remove(src);
-                                    if (rem.is_err()) {
-                                        set_last_error(
-                                            vfs_error_to_win32(rem.error()));
-                                    } else {
-                                        ok = true;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            set_last_error(vfs_error_to_win32(err));
-        }
-    }
-    VITREO_TRACE("[file_ops] MoveFileExW(%s, %s, 0x%x) -> %s\n",
-                 src.c_str(), dst.c_str(), flags, ok ? "TRUE" : "FALSE");
-    m.set_return(ok ? 1 : 0);
-}
-
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

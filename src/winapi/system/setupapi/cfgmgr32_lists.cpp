@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <variant>
 
-namespace vitreo::winapi::setupapi_internal {
+namespace vitreo::winapi::inline setupapi::setupapi_internal {
 
 namespace {
 
@@ -52,7 +52,7 @@ constexpr u32 CM_GET_DEVICE_INTERFACE_LIST_BITS = 0x00000001;
             const std::string_view id = node.instance_id;
             const std::string prefix = slashes == 0 ? first_component(id)
                                                     : std::string(id.substr(0, id.rfind('\\')));
-            if (iequal(prefix, *filter)) ids.push_back(node.instance_id);
+            if (ascii_iequals(prefix, *filter)) ids.push_back(node.instance_id);
         }
         return ids;
     }
@@ -67,7 +67,7 @@ constexpr u32 CM_GET_DEVICE_INTERFACE_LIST_BITS = 0x00000001;
             return CR_NO_SUCH_VALUE;
         }
         for (const auto& other : nodes) {
-            if (iequal(other.parent, node->instance_id)) ids.push_back(other.instance_id);
+            if (ascii_iequals(other.parent, node->instance_id)) ids.push_back(other.instance_id);
         }
         if (ids.empty()) return CR_NO_SUCH_VALUE;
         return ids;
@@ -115,7 +115,7 @@ void write_multi_sz(Marshaler& m, GuestAddr buffer, u32 length_chars,
                                                       const std::optional<std::string>& device) {
     std::vector<std::string> paths;
     for (const auto& node : nodes) {
-        if (device && !iequal(node.instance_id, *device)) continue;
+        if (device && !ascii_iequals(node.instance_id, *device)) continue;
         for (const Guid& g : node.interfaces) {
             if (g == guid) paths.push_back(interface_path(node.instance_id, g, false));
         }
@@ -193,4 +193,4 @@ void cm_get_interface_list(Marshaler& m, const CfgPtr& state, bool wide) {
     write_multi_sz(m, buffer, length, interface_list(state->nodes(), *guid, device), wide);
 }
 
-} // namespace vitreo::winapi::setupapi_internal
+} // namespace vitreo::winapi::setupapi::setupapi_internal

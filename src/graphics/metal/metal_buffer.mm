@@ -5,6 +5,7 @@
 #import <Metal/Metal.h>
 #include "graphics/metal/metal_buffer.hpp"
 #include "graphics/metal/metal_submit_queue.hpp"
+#include <vitreo/common.hpp>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -54,7 +55,7 @@ constexpr usize kMiB = 1024u * 1024u;
 constexpr usize kDiscardSlabBytes = 16u * kMiB;
 /// The pool's bound. Live renaming memory is the DISCARD traffic of the
 /// work the GPU has not retired. A Present waits until the Present two
-/// frames back has retired (MetalSubmitQueue::kPresentLatency), so about
+/// frames back has retired (the frame latency, present_pacing.hpp), so about
 /// three frames are in flight; 256 MiB holds ~60-80 MiB of renames per frame
 /// across them (measured: the menu peaks at 32 MiB with no
 /// waits). The old ring could reach 3 x 32 x 16 MiB = 1.5 GiB of shared
@@ -102,10 +103,6 @@ constexpr u64 kTagMargin = 1;
 
 /// Test seam (metal_discard_pool_fail_allocations_for_test).
 std::atomic<bool> g_fail_allocations{false};
-
-[[nodiscard]] usize align_up(usize value, usize align) {
-    return (value + align - 1u) & ~(align - 1u);
-}
 
 /// Raise @p gen to at least @p value. seq_cst: see DiscardPool's reclaim
 /// handshake.
@@ -208,10 +205,11 @@ public:
     /// refuses the slab, every slab record is in use, this thread is
     /// capturing a command list, or the queue has shut down; the caller then
     /// waits for its own storage.
-    [[nodiscard]] bool allocate(void* device, usize bytes, DiscardSlice& out) {
+    [[nodiscard]] bool allocate(void* device, usize bytes, DiscardSlice& out,
+                                usize alignment = kDiscardAlign) {
         if (device == nullptr || bytes == 0) return false;
         if (g_fail_allocations.load(std::memory_order_relaxed)) return false;
-        const usize need = align_up(bytes, kDiscardAlign);
+        const usize need = align_up<usize>(bytes, kDiscardAlign);
         const bool oversize = need > kOversizeRename;
         auto& queue = MetalSubmitQueue::instance();
         std::unique_lock<std::mutex> lock(m_mu);
@@ -220,7 +218,7 @@ public:
             const u64 tag = queue.recording_generation() + kTagMargin;
             // 1. The slab being filled.
             if (!oversize && m_current != kNoSlab &&
-                take(m_current, need, tag, out)) {
+                take(m_current, need, tag, out, alignment)) {
                 return true;
             }
             // 2. A slab every reader of which has retired, that fits this
@@ -240,7 +238,7 @@ public:
                         release(i);
                     }
                 }
-                const usize capacity = align_up(need, kMiB);
+                const usize capacity = align_up<usize>(need, kMiB);
                 if (m_oversize_bytes == 0 ||
                     m_oversize_bytes + capacity <= kOversizeMaxBytes) {
                     const u32 entry = free_entry();
@@ -490,9 +488,9 @@ private:
     }
 
     [[nodiscard]] bool take(u32 index, usize need, u64 tag,
-                            DiscardSlice& out) {
+                            DiscardSlice& out, usize alignment = kDiscardAlign) {
         DiscardSlab& slab = m_slabs[index];
-        const usize start = align_up(slab.used, kDiscardAlign);
+        const usize start = round_up_to_multiple(slab.used, alignment);
         if (start > slab.capacity || need > slab.capacity - start) {
             return false;
         }
@@ -681,6 +679,47 @@ void MetalBuffer::note_gpu_bind_once(u64 gen) const {
     m_bind_mark_gen.store(gen, std::memory_order_release);
 }
 
+namespace {
+/// Below this a CPU copy of a buffer's other bytes costs less than queueing
+/// a GPU copy and its bookkeeping.
+constexpr usize kPrologueCopyMinBytes = 16u * 1024u;
+}  // namespace
+
+bool MetalBuffer::build_pending() const {
+    return m_build_gen != 0 &&
+           m_build_gen > MetalSubmitQueue::instance().completed_generation();
+}
+
+void MetalBuffer::finish_build() {
+    if (!build_pending()) return;
+    auto& queue = MetalSubmitQueue::instance();
+    (void)queue.submit();
+    (void)queue.wait_for_generation(m_build_gen);
+}
+
+void MetalBuffer::note_storage_read_at(u64 gen) const {
+    if (published() == m_owned) {
+        if (gen > m_owned_gen.load(std::memory_order_relaxed)) {
+            m_owned_gen.store(gen, std::memory_order_relaxed);
+        }
+    } else if (gen > m_slice_gen.load(std::memory_order_relaxed)) {
+        m_slice_gen.store(gen, std::memory_order_relaxed);
+        DiscardPool::instance().note_read(m_slice_slab, gen);
+    }
+}
+
+bool MetalBuffer::write_via_prologue(const void* data, usize offset, usize length) {
+    DiscardSlice staging{};
+    if (!DiscardPool::instance().allocate(m_device, length, staging)) return false;
+    std::memcpy(staging.cpu, data, length);
+    const u64 gen = MetalSubmitQueue::instance().record_prologue_copy(
+        staging.buffer, published(), length, staging.offset,
+        m_offset.load(std::memory_order_relaxed) + offset);
+    if (gen == 0) return false;
+    if (gen > m_build_gen) m_build_gen = gen;
+    return true;
+}
+
 void MetalBuffer::move_to_owned(bool rewrite_all, bool carry_bind) {
     // A bind that tagged the slice before asking for the handle (the
     // argument-table and buffer<->texture blit paths do) is recording work
@@ -691,6 +730,9 @@ void MetalBuffer::move_to_owned(bool rewrite_all, bool carry_bind) {
         slice_gen > m_owned_gen.load(std::memory_order_relaxed)) {
         m_owned_gen.store(slice_gen, std::memory_order_relaxed);
     }
+    // The slice cannot be the source: its slab may already have been
+    // reclaimed and handed to another buffer. A prologue copy into it may
+    // still be owed, though; the mirror holds what it would have written.
     if (!rewrite_all) {
         // Pool storage may already belong to another buffer: the CPU mirror
         // (always present while a slice is published) is the contents.
@@ -703,6 +745,7 @@ void MetalBuffer::move_to_owned(bool rewrite_all, bool carry_bind) {
     m_pin_recording.store(0, std::memory_order_relaxed);
     m_slice_gen.store(0, std::memory_order_relaxed);
     publish(m_owned, m_owned_offset);
+    m_build_gen = 0;
 }
 
 void MetalBuffer::settle_slice(u64 done, bool may_move, bool rewrite_all,
@@ -773,8 +816,9 @@ void* MetalBuffer::handle() {
 }
 
 MetalBuffer::MetalBuffer(void* device, usize size, BufferUsage usage,
-                         const void* initial_data)
-    : m_device(device), m_size(size), m_usage(usage)
+                         const void* initial_data, usize discard_alignment)
+    : m_device(device), m_size(size), m_usage(usage),
+      m_discard_alignment(std::max(kDiscardAlign, discard_alignment))
 {
     // A small constant buffer takes a slot of a shared slab rather than an
     // MTLBuffer of its own (MetalConstantBufferPool). A slot may have held
@@ -839,6 +883,7 @@ bool MetalBuffer::retarget_window(void* external, usize offset) {
     m_pin_recording.store(0, std::memory_order_relaxed);
     m_bind_mark_gen.store(0, std::memory_order_relaxed);
     m_gpu_write_gen = 0;
+    m_build_gen = 0;
     m_shadow.clear();
     publish(m_owned, m_owned_offset);
     return true;
@@ -898,6 +943,7 @@ void* MetalBuffer::map() {
     // the bytes stay this buffer's while the caller reads them now.
     id<MTLBuffer> buf = (__bridge id<MTLBuffer>)handle_locked();
     if (buf == nil || [buf contents] == nullptr) return nullptr;
+    finish_build();  // the bytes a prologue copy still writes
     return static_cast<u8*>([buf contents]) +
            m_offset.load(std::memory_order_relaxed);
 }
@@ -913,7 +959,9 @@ bool MetalBuffer::rename_storage(bool whole) {
     if (m_shadow.empty()) {
         // No mirror yet, so the owned storage is published (a slice is only
         // taken with one) and no GPU write into it is pending (update()
-        // orders those): its bytes are the contents.
+        // orders those): its bytes are the contents, once any prologue copy
+        // into it has run.
+        finish_build();
         id<MTLBuffer> source = (__bridge id<MTLBuffer>)published();
         if (source == nil || [source contents] == nullptr) return false;
         m_shadow.resize(m_size);
@@ -925,10 +973,24 @@ bool MetalBuffer::rename_storage(bool whole) {
         }
     }
     DiscardSlice slice{};
-    if (!DiscardPool::instance().allocate(m_device, m_size, slice)) {
+    if (!DiscardPool::instance().allocate(m_device, m_size, slice,
+                                           m_discard_alignment)) {
         return false;
     }
-    if (!whole) std::memcpy(slice.cpu, m_shadow.data(), m_size);
+    u64 built = 0;
+    if (!whole && m_size >= kPrologueCopyMinBytes) {
+        // The published storage holds the current contents at the start of
+        // the list being recorded: nothing writes it from here on (this
+        // rename moves writes to the slice), and earlier prologue copies
+        // into it run before this one. So the GPU can build the new version
+        // there, before any pass, instead of the CPU copying the whole
+        // mirror for every small ordered write.
+        built = MetalSubmitQueue::instance().record_prologue_copy(
+            published(), slice.buffer, m_size,
+            m_offset.load(std::memory_order_relaxed), slice.offset);
+        if (built != 0) note_storage_read_at(built);
+    }
+    if (!whole && built == 0) std::memcpy(slice.cpu, m_shadow.data(), m_size);
     m_slice_slab = slice.slab;
     m_slice_epoch = slice.epoch;
     m_slice_resets = slice.resets;
@@ -936,6 +998,7 @@ bool MetalBuffer::rename_storage(bool whole) {
     // take() tagged the slab past the recording it ran in, as a pin would.
     m_pin_recording.store(slice.recording, std::memory_order_relaxed);
     publish(slice.buffer, slice.offset);
+    m_build_gen = built;
     return true;
 }
 
@@ -1004,6 +1067,12 @@ void MetalBuffer::cpu_update(const void* data, usize offset, usize length,
                         published() == m_owned);
         }
     }
+    // A prologue copy still writes the published storage: this write goes
+    // after it, through the prologue too.
+    if (build_pending()) {
+        if (write_via_prologue(data, offset, length)) return;
+        finish_build();
+    }
     id<MTLBuffer> buf = (__bridge id<MTLBuffer>)published();
     if (buf == nil || [buf contents] == nullptr) return;
     std::memcpy(static_cast<u8*>([buf contents]) +
@@ -1032,6 +1101,9 @@ void MetalBuffer::note_gpu_write_locked() {
     m_shadow.clear();
     note_gpu_bind();
     m_gpu_write_gen = MetalSubmitQueue::instance().recording_generation();
+    // Queued GPU work now defines the contents and orders every CPU write
+    // (m_gpu_write_gen); a pending prologue copy runs before all of it.
+    m_build_gen = 0;
 }
 
 void MetalBuffer::note_gpu_write() {
@@ -1089,6 +1161,16 @@ void MetalBuffer::update(const void* data, usize offset, usize length,
     // Shared storage is read by other processes' GPUs as well: a CPU write
     // in place, or a rename, would bypass the order they synchronize on.
     if (m_pinned || m_gpu_write_gen > done || (m_gpu_written && in_use)) {
+        ordered_update(data, offset, length);
+        return;
+    }
+    // An ordered write of part of a buffer large enough to need an oversize
+    // renaming slab: a new version would hold a whole copy of the buffer per
+    // write, and a renderer scattering small updates into one exhausts the
+    // oversize bound within a frame, after which every write waits for the
+    // GPU. Queue just the written bytes instead, in stream order.
+    if (mode == BufferWrite::Ordered && in_use && m_size > kOversizeRename &&
+        !(offset == 0 && length == m_size)) {
         ordered_update(data, offset, length);
         return;
     }

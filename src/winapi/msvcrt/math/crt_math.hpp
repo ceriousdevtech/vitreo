@@ -8,10 +8,10 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
-class Marshaler;
 class CrtMemoryManager;
 
 /// msvcrt math function implementations
@@ -59,7 +59,7 @@ public:
     [[nodiscard]] static f32 crt_floorf(f32 x);
     [[nodiscard]] static f32 crt_ceilf(f32 x);
 
-    /// `__setusermatherr` — previous handler (0 = default / none).
+    /// `__setusermatherr` -- previous handler (0 = default / none).
     GuestAddr exchange_user_matherr(GuestAddr handler) noexcept {
         return std::exchange(m_user_matherr, handler);
     }
@@ -82,4 +82,7 @@ private:
 
 DllExports create_crt_math_thunks(CrtMathManager& mgr, CrtMemoryManager& mem);
 
-} // namespace vitreo::winapi
+/// lldiv (ucrtbase.dll only; msvcrt.dll has none: crt_misc_gimp_probe).
+void add_crt_lldiv_export(DllExports& exports);
+
+} // namespace vitreo::winapi::msvcrt

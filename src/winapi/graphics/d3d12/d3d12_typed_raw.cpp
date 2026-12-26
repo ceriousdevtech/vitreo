@@ -13,17 +13,17 @@
 #include "winapi/graphics/d3d12/d3d12_constants.hpp"
 #include "graphics/shaders/dxbc_to_spirv.hpp"
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 namespace {
 
-using graphics::TypedRawKind;
-using graphics::typed_raw_channel;
+using ::vitreo::graphics::TypedRawKind;
+using ::vitreo::graphics::typed_raw_channel;
 
 struct Layout {
     u32 element_bytes{0};
     std::array<u32, 4> channels{};  ///< R, G, B, A
-    bool shared_exponent{false};
+    u32 flags{0};
 };
 
 /// DXGI_FORMAT_A4B4G4R4_UNORM (Learn DXGI_FORMAT: 191, added in the
@@ -34,6 +34,10 @@ constexpr u32 kDxgiFormatA4B4G4R4Unorm = 191u;
 /// @p count components of @p width bits each, R first, all of @p kind.
 Layout uniform(u32 count, u32 width, TypedRawKind kind) {
     Layout layout{count * width / 8u, {}};
+    if (width == 32 &&
+        (kind == TypedRawKind::Float || kind == TypedRawKind::Uint || kind == TypedRawKind::Sint)) {
+        layout.flags = ::vitreo::graphics::kTypedRawRegisterBits;
+    }
     for (u32 c = 0; c < count; ++c) {
         layout.channels[c] = typed_raw_channel(c * width, width, kind);
     }
@@ -134,7 +138,7 @@ bool layout_of(u32 format, Layout& out) {
                      {typed_raw_channel(0, 9, K::Float),
                       typed_raw_channel(9, 9, K::Float),
                       typed_raw_channel(18, 9, K::Float), 0},
-                     true};
+                     ::vitreo::graphics::kTypedRawSharedExponent};
         return true;
     default:
         return false;
@@ -153,10 +157,12 @@ u32 typed_raw_element_bytes(u32 dxgi_format) {
 }
 
 bool typed_raw_layout(u32 dxgi_format, u64 device_address, u32 num_elements,
-                      u32 component_mapping, std::array<u32, 7>& words) {
+                      u32 component_mapping, std::array<u32, 7>& words,
+                      u32 known_element_bytes) {
     Layout layout;
     if (!layout_of(dxgi_format, layout) ||
-        typed_raw_element_bytes(dxgi_format) == 0) {
+        (known_element_bytes != 0 ? known_element_bytes != layout.element_bytes
+                                  : typed_raw_element_bytes(dxgi_format) == 0)) {
         return false;
     }
     words = {static_cast<u32>(device_address),
@@ -165,9 +171,7 @@ bool typed_raw_layout(u32 dxgi_format, u64 device_address, u32 num_elements,
              layout.element_bytes,
              layout.channels[0] | (layout.channels[1] << 16),
              layout.channels[2] | (layout.channels[3] << 16),
-             (component_mapping & 0x1FFFu) |
-                 (layout.shared_exponent ? graphics::kTypedRawSharedExponent
-                                         : 0u)};
+             (component_mapping & 0x1FFFu) | layout.flags};
     return true;
 }
 

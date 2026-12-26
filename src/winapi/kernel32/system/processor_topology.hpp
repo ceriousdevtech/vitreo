@@ -13,10 +13,9 @@
 
 #include <optional>
 #include <vector>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline kernel32 {
 
 namespace processor_topology {
 
@@ -89,4 +88,4 @@ struct Topology {
 
 } // namespace processor_topology
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

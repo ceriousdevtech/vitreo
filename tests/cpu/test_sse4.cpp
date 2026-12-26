@@ -108,7 +108,7 @@ TEST_F(Sse4Test, PmovzxbwBasic) {
 
 // PMOVZXDQ with a 64-bit memory operand whose 8 bytes end exactly at the tail
 // of the mapped region (next page unmapped). The instruction reads only m64, so
-// it must NOT fault — regression for the blanket 16-byte read_pack over-read
+// it must not fault -- regression for the blanket 16-byte read_pack over-read
 // that AV'd on libcef's RIP-relative GHASH constant (Steam webhelper).
 TEST_F(Sse4Test, PmovzxdqM64AtMappedTailDoesNotOverread) {
     CpuState cpu;
@@ -295,7 +295,7 @@ TEST_F(Sse4Test, Crc32R64Rm8ZeroExtends) {
 }
 
 // ============================================================================
-// PCMPISTRI — equal-each byte comparison
+// PCMPISTRI -- equal-each byte comparison
 // ============================================================================
 
 TEST_F(Sse4Test, PcmpistrtEqualEach) {
@@ -722,7 +722,7 @@ TEST_F(Sse4JitParityTest, PcmpestriMemUsesEaxLengthNotEa) {
 }
 
 TEST_F(Sse4JitParityTest, PcmpistrmRegMatchesInterpreter) {
-    // PCMPISTRM XMM1, XMM2, 0x08 — mask is written to XMM0, not dest.
+    // PCMPISTRM XMM1, XMM2, 0x08 -- mask is written to XMM0, not dest.
     const std::vector<u8> code{0x66, 0x0F, 0x3A, 0x62, 0xCA, 0x08};
     for (bool bits64 : {false, true}) {
         SCOPED_TRACE(bits64 ? "64" : "32");
@@ -741,7 +741,7 @@ TEST_F(Sse4JitParityTest, PcmpistrmRegMatchesInterpreter) {
 }
 
 TEST_F(Sse4JitParityTest, PhminposuwRegMatchesInterpreter) {
-    // PHMINPOSUW XMM0, XMM1 — min unsigned word is lane 4, not lane 0.
+    // PHMINPOSUW XMM0, XMM1 -- min unsigned word is lane 4, not lane 0.
     const std::vector<u8> code{0x66, 0x0F, 0x38, 0x41, 0xC1};
     for (bool bits64 : {false, true}) {
         SCOPED_TRACE(bits64 ? "64" : "32");
@@ -797,7 +797,7 @@ TEST_F(Sse4JitParityTest, MovntdqaMemMatchesInterpreter) {
 }
 
 TEST_F(Sse4JitParityTest, DppsRegMatchesInterpreter) {
-    // DPPS XMM0, XMM1, 0xF1 — all products, broadcast to lane 0 only.
+    // DPPS XMM0, XMM1, 0xF1 -- all products, broadcast to lane 0 only.
     const std::vector<u8> code{0x66, 0x0F, 0x3A, 0x40, 0xC1, 0xF1};
     const float a[4] = {1.0f, 2.0f, 3.0f, 4.0f};
     const float b[4] = {5.0f, 6.0f, 7.0f, 8.0f};
@@ -825,7 +825,7 @@ TEST_F(Sse4JitParityTest, DppsRegMatchesInterpreter) {
 }
 
 TEST_F(Sse4JitParityTest, DppdRegMatchesInterpreter) {
-    // DPPD XMM0, XMM1, 0x31 — both products, broadcast to low qword only.
+    // DPPD XMM0, XMM1, 0x31 -- both products, broadcast to low qword only.
     const std::vector<u8> code{0x66, 0x0F, 0x3A, 0x41, 0xC1, 0x31};
     const double a[2] = {1.0, 2.0};
     const double b[2] = {3.0, 4.0};
@@ -849,7 +849,7 @@ TEST_F(Sse4JitParityTest, DppdRegMatchesInterpreter) {
 }
 
 TEST_F(Sse4JitParityTest, MpsadbwRegMatchesInterpreter) {
-    // MPSADBW XMM0, XMM1, 0 — src/dst offsets 0, eight 4-byte SADs.
+    // MPSADBW XMM0, XMM1, 0 -- src/dst offsets 0, eight 4-byte SADs.
     const std::vector<u8> code{0x66, 0x0F, 0x3A, 0x42, 0xC1, 0x00};
     for (bool bits64 : {false, true}) {
         SCOPED_TRACE(bits64 ? "64" : "32");

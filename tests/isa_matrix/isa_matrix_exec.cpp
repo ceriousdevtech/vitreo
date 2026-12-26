@@ -178,7 +178,7 @@ bool solve_address(const FormCase& fc, State& st, std::int64_t ea_offset = 0) {
 
 /// RFLAGS bits the Intel SDM leaves UNDEFINED for this instruction.
 ///
-/// A difference in one of these is not a correctness bug in either engine —
+/// A difference in one of these is not a correctness bug in either engine --
 /// hardware itself does not promise a value. It is still worth seeing (two
 /// Vitreo engines disagreeing makes a guest's behaviour depend on whether a
 /// block was hot), so the sweep counts it separately rather than masking it
@@ -399,13 +399,13 @@ ExecResult exec_form(const FormCase& fc, unsigned seed) {
         r.parity_diff = oc::compare(jit, interp, strict);
         if (r.parity_diff.empty() && undef != 0) {
             // Everything the SDM defines matches. Anything left is a flag
-            // neither engine owes a value for — recorded, not failed.
+            // neither engine owes a value for -- recorded, not failed.
             r.undefined_flag_diff = oc::compare(jit, interp, opts);
         }
     }
 
     // The hardware column costs one oracle subprocess per case (~22 ms), which
-    // is ~45 minutes over the whole matrix — far too slow for a per-commit
+    // is ~45 minutes over the whole matrix -- far too slow for a per-commit
     // gate, and the parity column alone sweeps the ISA in ~19 s. So hardware
     // is opt-in and the test reports whether it actually ran, rather than
     // quietly sampling and presenting the result as full coverage.
@@ -423,7 +423,7 @@ ExecResult exec_form(const FormCase& fc, unsigned seed) {
                 // and ST() for that reason, settled on real silicon (see
                 // oracle_contract.hpp), but FSW is compared on its own path,
                 // so FSW.TOP still reports every MMX instruction as a
-                // divergence — 68 on PACKSSDW alone.
+                // divergence -- 68 on PACKSSDW alone.
                 //
                 // Mask TOP for the HARDWARE column only. The parity column
                 // keeps comparing it, because there both sides are Vitreo and

@@ -16,6 +16,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <memory>
+#include <set>
 #include <thread>
 
 #include <libkern/OSCacheControl.h>
@@ -89,9 +91,6 @@ protected:
     static void TearDownTestSuite() { unsetenv("VITREO_JIT_LINEAR64"); }
 
     void SetUp() override {
-        if (jit_cold_stub_legacy()) {
-            GTEST_SKIP() << "legacy per-site cold stubs have no lazy form";
-        }
         JitCompiler::set_cold_lazy_for_test(1);
         // These tests take slow paths on a mixed page to exercise
         // materialization itself; the mixed-page eager policy has its own.
@@ -99,13 +98,8 @@ protected:
         m_memory = std::make_unique<GuestMemory>();
         ASSERT_TRUE(m_memory->enable_linear_reservation(kReservation64));
         ASSERT_TRUE(m_memory->enable_linear_hardware_protection());
-        if (use_view()) ASSERT_TRUE(m_memory->enable_linear_jit_view());
         ASSERT_TRUE(register_linear_reservation(m_memory->linear_base(),
                                                 kReservation64));
-        if (use_view()) {
-            ASSERT_TRUE(register_linear_jit_view(
-                m_memory->linear_jit_view_base(), kReservation64));
-        }
         ASSERT_TRUE(m_memory->map_region(kCode64, kCodeSize,
                                          MemoryProtection::ReadWrite));
         ASSERT_TRUE(m_memory->map_region(kMixed, 0x8000,
@@ -127,6 +121,11 @@ protected:
         m_code_at = kCode64;
     }
 
+    void register_clean_code() {
+        m_memory->images().register_image(
+            GuestImageIdentity{kCode64, kCode64 + kCodeSize, 0x725ull, kCode64});
+    }
+
     void TearDown() override {
         set_cold_lazy_force_side_exit_for_test(false);
         set_cold_lazy_force_island_full_for_test(false);
@@ -135,14 +134,9 @@ protected:
         JitCompiler::set_cold_lazy_for_test(-1);
         m_jit.reset();
         if (m_memory) {
-            if (use_view()) {
-                unregister_linear_jit_view(m_memory->linear_jit_view_base());
-            }
             unregister_linear_reservation(m_memory->linear_base());
         }
     }
-
-    virtual bool use_view() const { return false; }
 
     BasicBlock build64(const std::vector<u8>& code, GuestAddr at) {
         BasicBlock b;
@@ -344,6 +338,29 @@ TEST_F(JitColdLazyTest, FirstTakeMatchesInterpreterForReadsWritesCrossingsAndFau
                 static_cast<unsigned long long>(s.materialized_bytes));
 }
 
+TEST_F(JitColdLazyTest, RelocatedSitesReturnAndRaiseAtTheirOwnInstruction) {
+    // Install two stubs in one block. The same address can fault on just
+    // the second load, or both, depending on which guest page it touches.
+    const auto& byte = forms().front();
+    const auto& wide = forms()[3];
+    std::vector<u8> code = byte.code;
+    code.insert(code.end(), wide.code.begin(), wide.code.end());
+    const GuestAddr rip = place(code);
+    BasicBlock block = build64(code, rip);
+    ASSERT_EQ(block.instruction_count, 2u);
+    CompiledBlock* compiled = m_jit->compile(block);
+    ASSERT_NE(compiled, nullptr);
+    reset_cold_lazy_stats();
+    for (GuestAddr at : {kMixed + 0x100, kMixed + 0xFFC, kMixed + 0x1010,
+                         kMixed + 0x108}) {
+        const Reference ref = interpret(rip, at, 2);
+        CpuState cpu = initial(rip, at);
+        expect_matches(ref, cpu, test::execute_like_dispatcher(*m_jit, *compiled, cpu));
+        EXPECT_EQ(cold_lazy_stats().materialized, 2u);
+        EXPECT_EQ(cold_lazy_stats().side_exits, 0u);
+    }
+}
+
 // The slow path of a site that is not the block's first instruction, with
 // the flags of the instruction before it live: the stub's NZCV spill and
 // the raise entry's restore must leave exactly the interpreter's flags.
@@ -437,15 +454,15 @@ TEST_F(JitColdLazyTest, ConcurrentFirstTakeMaterializesOnce) {
 }
 
 // A take that cannot materialize (island full or chunk retired; forced here)
-// leaves at the instruction and the instruction is interpreted: the result
-// is the interpreter's, the slot stays pending, and nothing is materialized.
-// r9 Satisfactory (2026-10-20): a guest AV at a valid address, raised by the
-// fault handler at a tier-1 crossing-by-fault site whose word was already
-// `B variant` when the handler read it. Several threads take the same
-// fresh site's alignment fault together; the first one's retry patches the
-// site while another is still inside its handler, which must see a patched
-// site and re-run it, never raise. Fresh blocks every round, plain host page,
-// an 8-byte access crossing a 16-byte granule, loads and stores.
+// leaves at the instruction and the instruction is interpreted: the result is
+// the interpreter's, the slot stays pending, and nothing is materialized. r9
+// Satisfactory: a guest AV at a valid address, raised by the fault handler at
+// a tier-1 crossing-by-fault site whose word was already `B variant` when the
+// handler read it. Several threads take the same fresh site's alignment fault
+// together; the first one's retry patches the site while another is still
+// inside its handler, which must see a patched site and re-run it, never
+// raise. Fresh blocks every round, plain host page, an 8-byte access crossing
+// a 16-byte granule, loads and stores.
 namespace race_seam {
 // The window of the r9 race, made deterministic: between this thread's
 // alignment fault at a crossing site and its handler reading the word at the
@@ -597,6 +614,159 @@ TEST_F(JitColdLazyTest, SideExitWhenMaterializationFailsMatchesInterpreter) {
     EXPECT_EQ(s.side_exits, expected_exits);
 }
 
+// The slow path stores the XMM registers whose newest value is only in a host
+// register before it does anything else. A take that cannot materialize runs
+// no slow path: the exit has to store them, or the interpreter continues with
+// the values the block started from.
+TEST_F(JitColdLazyTest, SideExitKeepsXmmValuesHeldInHostRegisters) {
+    // Only the optimizing tier holds guest XMM values in host registers.
+    JitCompiler::set_ir_tier_threshold_for_test(0);
+    struct Restore {
+        ~Restore() { JitCompiler::set_ir_tier_threshold_for_test(-1); }
+    } restore_threshold;
+    for (const bool island_full : {false, true}) {
+        set_cold_lazy_force_side_exit_for_test(!island_full);
+        set_cold_lazy_force_island_full_for_test(island_full);
+        for (const Form& f : forms()) {
+            for (const GuestAddr at : {kMixed + 0x110, kMixed + 0x1020}) {
+                SCOPED_TRACE(::testing::Message()
+                             << "island full=" << island_full << " width=" << f.width
+                             << " store=" << f.store << " at=0x" << std::hex << at);
+                std::vector<u8> code = {0x0F, 0x57, 0xF6,         // xorps xmm6,xmm6
+                                        0x66, 0x44, 0x0F, 0x6F, 0xF1,  // movdqa xmm14,xmm1
+                                        0x66, 0x0F, 0xEF, 0xC1};  // pxor xmm0,xmm1
+                code.insert(code.end(), f.code.begin(), f.code.end());
+                const GuestAddr rip = place(code);
+                reset_cold_lazy_stats();
+                CompiledBlock* compiled = m_jit->compile(build64(code, rip));
+                ASSERT_NE(compiled, nullptr);
+                ASSERT_TRUE(m_jit->ir_emit_active());
+                const auto setup = [](CpuState& c) {
+                    for (u32 x = 0; x < 16; ++x) {
+                        c.sse.xmm[x].u64_[0] = 0xAAAAAAAAAAAAAAAAull ^ x;
+                        c.sse.xmm[x].u64_[1] = 0xBBBBBBBBBBBBBBBBull ^ (u64{x} << 32);
+                    }
+                };
+                const Reference ref = interpret(rip, at, 4, setup);
+                const std::vector<u8> mem = snapshot();
+                CpuState cpu = initial(rip, at);
+                setup(cpu);
+                expect_matches(ref, cpu,
+                               test::execute_like_dispatcher(*m_jit, *compiled, cpu));
+                restore(mem);
+                EXPECT_EQ(cold_lazy_stats().side_exits, 1u);
+                for (u32 x = 0; x < 16; ++x) {
+                    EXPECT_EQ(cpu.sse.xmm[x].u64_[0], ref.cpu.sse.xmm[x].u64_[0]) << "xmm" << x;
+                    EXPECT_EQ(cpu.sse.xmm[x].u64_[1], ref.cpu.sse.xmm[x].u64_[1]) << "xmm" << x;
+                }
+            }
+        }
+    }
+}
+
+// The island of a chunk full of code that runs often does not hold all of its
+// stubs. Further ones go to a neighbouring chunk; the site must then survive
+// that chunk's retirement, after which its next take builds a new stub.
+TEST_F(JitColdLazyTest, AFullIslandPlacesStubsInANeighbourUntilItRetires) {
+    const std::vector<GuestAddr> addresses = {
+        kMixed + 0x100,   // ordinary, mixed host page
+        kMixed + 0x1010,  // denied
+        kMixed + 0xFFF,   // crossing into the denied page
+        kPlain - 1,       // crossing into the next host page
+    };
+    struct Site {
+        CompiledBlock block;
+        GuestAddr rip;
+        GuestAddr at;
+        Reference ref;
+    };
+    std::vector<Site> sites;
+    for (const int threshold : {0, 1 << 30}) {
+        JitCompiler::set_ir_tier_threshold_for_test(threshold);
+        for (const Form& f : forms()) {
+            for (const GuestAddr at : addresses) {
+                const GuestAddr rip = place(f.code);
+                CompiledBlock* compiled = m_jit->compile(build64(f.code, rip));
+                ASSERT_NE(compiled, nullptr);
+                sites.push_back({*compiled, rip, at, interpret(rip, at, 1)});
+            }
+        }
+    }
+    JitCompiler::set_ir_tier_threshold_for_test(-1);
+    // Two more live chunks nearby, each owned by a compiler of its own.
+    std::vector<std::unique_ptr<JitCompiler>> neighbours;
+    for (int i = 0; i < 2; ++i) {
+        neighbours.push_back(std::make_unique<JitCompiler>(*m_memory));
+        const std::vector<u8> code = {0x48, 0x8B, 0x03};  // mov rax,[rbx]
+        ASSERT_NE(neighbours.back()->compile(build64(code, place(code))), nullptr);
+    }
+    const void* const home = sites.front().block.code;
+    const u64 generation = sites.front().block.arena_generation;
+    for (usize bytes = 0x10000; bytes >= 16; bytes /= 2) {
+        while (JitCodeArena::alloc_far_branch(home, generation, bytes) != nullptr) {
+        }
+    }
+
+    const auto run_all = [&](const char* when) {
+        for (Site& site : sites) {
+            SCOPED_TRACE(::testing::Message() << when << " rip=0x" << std::hex
+                                              << site.rip << " at=0x" << site.at);
+            for (int run = 0; run < 3; ++run) {
+                const std::vector<u8> mem = snapshot();
+                CpuState cpu = initial(site.rip, site.at);
+                expect_matches(site.ref, cpu,
+                               test::execute_like_dispatcher(*m_jit, site.block, cpu));
+                restore(mem);
+            }
+        }
+    };
+    // The other chunks the blocks at home branch into.
+    const auto stub_chunks = [&] {
+        std::set<const u32*> found;
+        for (const Site& site : sites) {
+            const auto scan = [&](const u8* from, usize size) {
+                const auto* w = reinterpret_cast<const u32*>(from);
+                for (usize i = 0; i < size / 4; ++i) {
+                    if ((w[i] & 0xFC000000u) != 0x14000000u) continue;
+                    const u32* to = w + i + (static_cast<i32>(w[i] << 6) >> 6);
+                    if (JitCodeArena::same_chunk(to, home)) continue;
+                    bool known = false;
+                    for (const u32* k : found) known |= JitCodeArena::same_chunk(k, to);
+                    if (!known) found.insert(to);
+                }
+            };
+            const auto* code = static_cast<const u8*>(site.block.code);
+            scan(code, site.block.code_size);
+            if (site.block.cold_size != 0) {
+                scan(code + site.block.cold_offset, site.block.cold_size);
+            }
+        }
+        return found;
+    };
+
+    ASSERT_TRUE(stub_chunks().empty());
+    reset_cold_lazy_stats();
+    run_all("in a neighbour");
+    ColdLazyStats s = cold_lazy_stats();
+    EXPECT_GT(s.materialized, 0u);
+    EXPECT_EQ(s.side_exits, 0u);
+    const std::set<const u32*> first = stub_chunks();
+    ASSERT_EQ(first.size(), 1u);
+
+    ASSERT_TRUE(JitCodeArena::retire_arena_chunk_containing(*first.begin()));
+    EXPECT_TRUE(stub_chunks().empty()) << "a site still branches into a retired chunk";
+    const u64 before = s.materialized;
+    run_all("after the neighbour retired");
+    s = cold_lazy_stats();
+    EXPECT_EQ(s.materialized, 2 * before);
+    EXPECT_EQ(s.side_exits, 0u);
+    const std::set<const u32*> second = stub_chunks();
+    ASSERT_EQ(second.size(), 1u);
+    EXPECT_FALSE(JitCodeArena::same_chunk(*second.begin(), *first.begin()));
+    // Later tests must not be handed the chunk filled here.
+    EXPECT_TRUE(JitCodeArena::retire_arena_chunk_containing(home));
+}
+
 // A live chunk whose far-branch island cannot take a stub will not take it on
 // any later attempt either. The failed take side-exits once (exactly the
 // interpreter's result), the block is withdrawn at the next dispatch, and its
@@ -607,6 +777,9 @@ TEST_F(JitColdLazyTest, AStubThatCannotMaterializeRecompilesItsBlockEagerly) {
     const std::vector<u8> code = {0x48, 0x8B, 0x03};  // mov rax,[rbx]
     const GuestAddr at = kMixed + 0x140;               // mixed host page: slow
     const GuestAddr rip = place(code);
+    // Even a clean image must be withdrawn when installation fails.
+    set_cold_lazy_mixed_eager_for_test(true);
+    register_clean_code();
     BasicBlock* entry = m_cache->insert(build64(code, rip));
     ASSERT_NE(entry, nullptr);
     CompiledBlock* lazy = m_jit->compile(*entry);
@@ -647,12 +820,65 @@ TEST_F(JitColdLazyTest, AStubThatCannotMaterializeRecompilesItsBlockEagerly) {
     EXPECT_EQ(s.side_exits, 1u) << "the eager block side-exited";
 }
 
+// A successfully patched image slot remains the block's slow path. The same
+// instructions must still check the permissions of each subsequent address.
+TEST_F(JitColdLazyTest, CleanImageKeepsMixedPageStubAcrossDispatches) {
+    set_cold_lazy_mixed_eager_for_test(true);
+    std::vector<GuestAddr> sites;
+    for (const Form& f : forms()) sites.push_back(place(f.code));
+    register_clean_code();
+    for (usize i = 0; i < sites.size(); ++i) {
+        const Form& f = forms()[i];
+        SCOPED_TRACE(::testing::Message() << "form " << i);
+        const GuestAddr rip = sites[i];
+        BasicBlock* entry = m_cache->insert(build64(f.code, rip));
+        ASSERT_NE(entry, nullptr);
+        CompiledBlock* cb = m_jit->compile(*entry);
+        ASSERT_NE(cb, nullptr);
+        CompiledBlock first = *cb;
+        m_jit->publish_compiled_block(*entry, *cb);
+        reset_cold_lazy_stats();
+        const auto withdrawals = cold_lazy_stats().eager_withdrawn;
+        const GuestAddr addresses[] = {
+            kMixed + 0x140, kMixed + 0x1010, kMixed + 0x2010,
+            kMixed + 0x1000 - static_cast<GuestAddr>(f.width / 2),
+            // A range miss can reuse the slot installed by a mixed access.
+            // It must fault before indexing either map and allow reentry.
+            kPlain + 0x100, kOutside, kMixed + 0x140};
+        const auto check_access = [&](GuestAddr at) {
+            const Reference ref = interpret(rip, at, 1);
+            const auto before = snapshot();
+            CpuState cpu = initial(rip, at);
+            expect_matches(ref, cpu, test::execute_like_dispatcher(*m_jit, first, cpu));
+            restore(before);
+            m_jit->service_cold_residency();
+            ASSERT_EQ(entry->compiled_code, first.code);
+        };
+        for (GuestAddr at : addresses) ASSERT_NO_FATAL_FAILURE(check_access(at));
+        // Change protection at the very address that installed the stub.
+        for (auto protection : {MemoryProtection::None, MemoryProtection::ReadWrite}) {
+            ASSERT_TRUE(m_memory->protect_region(kMixed, 0x1000, protection));
+            ASSERT_NO_FATAL_FAILURE(check_access(addresses[0]));
+        }
+        EXPECT_FALSE(cold_eager_requested_for(rip, entry->byte_length));
+        EXPECT_EQ(cold_lazy_stats().eager_withdrawn, withdrawals);
+        EXPECT_EQ(cold_lazy_stats().side_exits, 0u);
+        EXPECT_GT(cold_lazy_stats().materialized, 0u);
+    }
+}
+
 // A first take that is an ordinary access to a mixed host page keeps coming
 // back (the data stays on that page). The take itself is served natively by
 // the materialized stub, and the block is recompiled at the next dispatch
 // with its slow paths eager and adjacent rather than in the far island.
 TEST_F(JitColdLazyTest, AMixedPageFirstTakeRecompilesItsBlockEagerly) {
     set_cold_lazy_mixed_eager_for_test(true);
+    // IR on first compile: the block is past its tier decision, so no later
+    // compile is coming to carry the eager layout.
+    JitCompiler::set_ir_tier_threshold_for_test(0);
+    struct Restore {
+        ~Restore() { JitCompiler::set_ir_tier_threshold_for_test(-1); }
+    } restore_threshold;
     const std::vector<u8> code = {0x48, 0x8B, 0x03};  // mov rax,[rbx]
     const GuestAddr at = kMixed + 0x140;               // readable, mixed page
     const GuestAddr rip = place(code);
@@ -687,6 +913,97 @@ TEST_F(JitColdLazyTest, AMixedPageFirstTakeRecompilesItsBlockEagerly) {
     s = cold_lazy_stats();
     EXPECT_EQ(s.materialized, 1u) << "the eager block materialized a stub";
     EXPECT_EQ(s.side_exits, 0u);
+}
+
+// The same take in a block still counting entries towards its tier decision
+// recompiles nothing: the stub serves it, the translation stays published and
+// shareable, and the eager layout arrives with the compile a hot block gets
+// anyway. A block that never runs hot never pays for one.
+TEST_F(JitColdLazyTest, AMixedPageTakeInACountedBlockWaitsForItsTierDecision) {
+    set_cold_lazy_mixed_eager_for_test(true);
+    JitCompiler::set_ir_tier_threshold_for_test(512);
+    struct Restore {
+        ~Restore() { JitCompiler::set_ir_tier_threshold_for_test(-1); }
+    } restore_threshold;
+    const std::vector<u8> code = {0x48, 0x8B, 0x03};  // mov rax,[rbx]
+    const GuestAddr at = kMixed + 0x140;               // readable, mixed page
+    const GuestAddr rip = place(code);
+    BasicBlock* entry = m_cache->insert(build64(code, rip));
+    ASSERT_NE(entry, nullptr);
+    CompiledBlock* lazy = m_jit->compile(*entry);
+    ASSERT_NE(lazy, nullptr);
+    ASSERT_TRUE(m_jit->last_compile_was_tier0());
+    CompiledBlock first = *lazy;
+    m_jit->publish_compiled_block(*entry, *lazy);
+    const void* const published = entry->compiled_code;
+    const Reference ref = interpret(rip, at, 1);
+    reset_cold_lazy_stats();
+    const ColdLazyStats before = cold_lazy_stats();
+    const auto run_once = [&](CompiledBlock& cb) {
+        const std::vector<u8> mem = snapshot();
+        CpuState cpu = initial(rip, at);
+        expect_matches(ref, cpu, test::execute_like_dispatcher(*m_jit, cb, cpu));
+        restore(mem);
+    };
+    for (int run = 0; run < 3; ++run) run_once(first);
+    ColdLazyStats s = cold_lazy_stats();
+    EXPECT_EQ(s.materialized, 1u);
+    EXPECT_EQ(s.side_exits, 0u);
+    EXPECT_EQ(s.mixed_eager - before.mixed_eager, 1u);
+    EXPECT_EQ(s.mixed_deferred - before.mixed_deferred, 1u);
+    EXPECT_FALSE(cold_eager_requested_for(rip, entry->byte_length))
+        << "a deferred take must not refuse the lazy translation to others";
+    m_jit->service_cold_residency();
+    EXPECT_EQ(entry->compiled_code, published) << "the counted block was withdrawn";
+    EXPECT_EQ(s.eager_withdrawn, before.eager_withdrawn);
+
+    // The compile a hot block gets (here: IR first) lays the slow path out
+    // eagerly, so its takes materialize nothing.
+    JitCompiler::set_ir_tier_threshold_for_test(0);
+    BasicBlock again = build64(code, rip);
+    CompiledBlock* eager = m_jit->compile(again);
+    ASSERT_NE(eager, nullptr);
+    EXPECT_NE(eager->code, first.code) << "the lazy translation was reused";
+    CompiledBlock second = *eager;
+    for (int run = 0; run < 3; ++run) run_once(second);
+    s = cold_lazy_stats();
+    EXPECT_EQ(s.materialized, 1u) << "the eager recompile materialized a stub";
+    EXPECT_EQ(s.side_exits, 0u);
+}
+
+// R8 lives in a caller-saved host register (JitCompiler::kStdHighPins64) that
+// is also the NZCV transfer temporary. A value written to it before a slow
+// memory access, with guest flags live across the access, must reach the
+// instructions after it on the first take (the lazy trampoline) and on every
+// later one (the materialized stub), exactly as the interpreter has it.
+TEST_F(JitColdLazyTest, AHighPinAndLiveFlagsSurviveTheSlowPath) {
+    const std::vector<u8> code = {
+        0x49, 0xC7, 0xC0, 0x44, 0x33, 0x22, 0x11,  // mov r8, 0x11223344
+        0x4D, 0x39, 0xC0,                          // cmp r8, r8      (ZF live)
+        0x48, 0x8B, 0x03,                          // mov rax,[rbx]   (slow)
+        0x49, 0x0F, 0x44, 0xC8,                    // cmove rcx, r8
+        0x49, 0x83, 0xC0, 0x01,                    // add r8, 1
+        0x4C, 0x89, 0xC2,                          // mov rdx, r8
+    };
+    const GuestAddr at = kMixed + 0x140;
+    const GuestAddr rip = place(code);
+    BasicBlock* entry = m_cache->insert(build64(code, rip));
+    ASSERT_NE(entry, nullptr);
+    CompiledBlock* cb = m_jit->compile(*entry);
+    ASSERT_NE(cb, nullptr);
+    CompiledBlock first = *cb;
+    m_jit->publish_compiled_block(*entry, *cb);
+    const Reference ref = interpret(rip, at, static_cast<u32>(6));
+    for (int run = 0; run < 3; ++run) {
+        const std::vector<u8> mem = snapshot();
+        CpuState cpu = initial(rip, at);
+        cpu.gpr.set64(8, 0xDEADBEEFCAFEF00Dull);
+        expect_matches(ref, cpu, test::execute_like_dispatcher(*m_jit, first, cpu));
+        EXPECT_EQ(cpu.gpr.get64(8), 0x11223345ull);
+        EXPECT_EQ(cpu.gpr.get64(1), 0x11223344ull);
+        EXPECT_EQ(cpu.gpr.get64(2), 0x11223345ull);
+        restore(mem);
+    }
 }
 
 // A block with one materialized and one pending site: retiring its chunk
@@ -770,55 +1087,6 @@ TEST_F(JitColdLazyTest, RetiringABlockRetiresItsMaterializedStubs) {
                    test::execute_like_dispatcher(*m_jit, *recompiled, cpu2));
     restore(mem);
     EXPECT_EQ(cold_lazy_stats().materialized, 2u);
-}
-
-// On the JIT view a scalar site is lean (linear_fault.hpp): its guard goes
-// to the variant V, and the view refusing an access makes the handler patch
-// the guard to `B V`. Lazily, V is the slot: the patched guard enters it,
-// and the materialized stub begins with V, whose own check-byte branch
-// must be complete. Every form, against the interpreter, twice.
-class JitColdLazyViewTest : public JitColdLazyTest {
-protected:
-    static void SetUpTestSuite() {
-        setenv("VITREO_JIT_VIEW", "1", 1);
-        JitColdLazyTest::SetUpTestSuite();
-    }
-    static void TearDownTestSuite() {
-        unsetenv("VITREO_JIT_VIEW");
-        JitColdLazyTest::TearDownTestSuite();
-    }
-    bool use_view() const override { return true; }
-};
-
-TEST_F(JitColdLazyViewTest, LeanSitesMaterializeTheirVariantOnFirstTake) {
-    reset_cold_lazy_stats();
-    for (const Form& f : forms()) {
-        for (const GuestAddr at : {kMixed + 0x180, kMixed + 0x1030,
-                                   kMixed + 0x2030,
-                                   kMixed + 0x1000 - 4}) {
-            if (f.width == 1 && at == kMixed + 0x1000 - 4) continue;
-            SCOPED_TRACE(::testing::Message()
-                         << "width=" << f.width << " store=" << f.store
-                         << " at=0x" << std::hex << at);
-            const GuestAddr rip = place(f.code);
-            BasicBlock block = build64(f.code, rip);
-            CompiledBlock* compiled = m_jit->compile(block);
-            ASSERT_NE(compiled, nullptr);
-            const Reference ref = interpret(rip, at, 1);
-            for (int run = 0; run < 2; ++run) {
-                const std::vector<u8> mem = snapshot();
-                CpuState cpu = initial(rip, at);
-                const JitExecResult r =
-                    test::execute_like_dispatcher(*m_jit, *compiled, cpu);
-                expect_matches(ref, cpu, r);
-                restore(mem);
-            }
-        }
-    }
-    const ColdLazyStats s = cold_lazy_stats();
-    EXPECT_GT(s.materialized, 0u);
-    EXPECT_EQ(s.side_exits, 0u);
-    EXPECT_GT(lean_site_patch_count(), 0u);
 }
 
 // Slow-path-heavy kernel: one block of 16 loads and stores, every one in a

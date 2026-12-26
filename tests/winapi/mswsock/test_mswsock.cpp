@@ -18,7 +18,7 @@ TEST(MswsockTest, ThunksContainAcceptExExports) {
     MswsockManager mgr;
     Ws2Manager ws2;
     DllExports exports = create_mswsock_thunks(mgr, ws2);
-    EXPECT_EQ(exports.entries.size(), 3u);
+    EXPECT_EQ(exports.entries.size(), 4u);  // + TransmitFile
 
     auto has = [&](const char* name) {
         return std::any_of(exports.entries.begin(), exports.entries.end(),
@@ -27,6 +27,7 @@ TEST(MswsockTest, ThunksContainAcceptExExports) {
     EXPECT_TRUE(has("GetSocketErrorMessageW"));
     EXPECT_TRUE(has("AcceptEx"));
     EXPECT_TRUE(has("GetAcceptExSockaddrs"));
+    EXPECT_TRUE(has("TransmitFile"));
 }
 
 TEST(MswsockTest, ThunkGetSocketErrorMessageW) {

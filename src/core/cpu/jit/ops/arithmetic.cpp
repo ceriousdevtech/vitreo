@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — Arithmetic opcodes (ADD, SUB, AND, OR, XOR, CMP, TEST,
+// Vitreo JIT -- Arithmetic opcodes (ADD, SUB, AND, OR, XOR, CMP, TEST,
 //              INC, DEC, NEG, NOT, ADC, SBB, 8/16/32-bit variants)
 //
 // compile_arithmetic was one 1,627-line switch. Its ALU families now live
@@ -25,7 +25,7 @@ bool JitCompiler::compile_arithmetic(const DecodedInstruction& instr,
 
     switch (instr.opcode) {
 
-    // ---- BSWAP r32 — byte-reverse GPR low 32 bits, zero-extend to 64.
+    // ---- BSWAP r32 -- byte-reverse GPR low 32 bits, zero-extend to 64.
     // No flag effects. Exactly ARM64 REV (32-bit form).
     case Opcode::BSWAP_R32: {
         emit_load_gpr32(REG_SCRATCH0, op0.reg);
@@ -34,7 +34,7 @@ bool JitCompiler::compile_arithmetic(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- BSWAP r64 — byte-reverse whole 64-bit GPR. No flag effects.
+    // ---- BSWAP r64 -- byte-reverse whole 64-bit GPR. No flag effects.
     case Opcode::BSWAP_R64: {
         // Pin-aware: a 64-bit block holds the low eight GPRs in ARM registers,
         // so a direct CpuState round trip would read a stale slot and be
@@ -45,7 +45,7 @@ bool JitCompiler::compile_arithmetic(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- CLC/STC/CMC — CF only. Leave a pending ALU FlagOp intact and
+    // ---- CLC/STC/CMC -- CF only. Leave a pending ALU FlagOp intact and
     // record the forced carry in cf_overlay so later Jcc/ADC can answer
     // ZF from FlagOp and CF from the overlay without a full materialize.
     case Opcode::CLC:
@@ -54,10 +54,10 @@ bool JitCompiler::compile_arithmetic(const DecodedInstruction& instr,
         emit_carry_flag_control(instr.opcode);
         break;
 
-    // ---- CLD / STD — clear/set DF (bit 10) on rflags. ----
+    // ---- CLD / STD -- clear/set DF (bit 10) on rflags. ----
     // DF is a control flag, not a STATUS_FLAGS_MASK bit: lazy FlagOp
     // materialization never writes it. Touching DF must not force a
-    // materialize of a pending ADD/SUB/… — it was a measured top materialize
+    // materialize of a pending ADD/SUB/… -- it was a measured top materialize
     // call site once M5v3 made the materialize body itself cheap.
     case Opcode::CLD:
     case Opcode::STD: {
@@ -73,15 +73,15 @@ bool JitCompiler::compile_arithmetic(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- LAHF — AH = (rflags[7:0]) | 0x02 (bit 1 always 1).
+    // ---- LAHF -- AH = (rflags[7:0]) | 0x02 (bit 1 always 1).
     case Opcode::LAHF: {
         // LAHF only READS flags, so it cannot discard the lazy record the way
-        // a full-flag writer can — rflags must be authoritative first. But the
+        // a full-flag writer can -- rflags must be authoritative first. But the
         // helper is a no-op whenever nothing is pending, and an unconditional
         // BLR (with its pin spill/reload) dominated this instruction. Test the
         // lazy state inline instead: flag_op == None with both overlays clear
         // is exactly the state in which materialize_lazy_flags does nothing
-        // (nzcv_kind is deliberately not tested — the helper does not consume
+        // (nzcv_kind is deliberately not tested -- the helper does not consume
         // it either, so it cannot distinguish the two paths).
         static_assert(offsetof(CpuState, of_overlay) ==
                       offsetof(CpuState, cf_overlay) + 1);
@@ -118,14 +118,14 @@ bool JitCompiler::compile_arithmetic(const DecodedInstruction& instr,
         break;
     }
 
-    // ---- SAHF — SF,ZF,AF,PF,CF from AH bits 7,6,4,2,0.
+    // ---- SAHF -- SF,ZF,AF,PF,CF from AH bits 7,6,4,2,0.
     case Opcode::SAHF: {
         // SAHF is a PARTIAL flag writer: it sets SF/ZF/AF/PF/CF and leaves OF
         // alone (Intel SDM Vol. 2). A pending lazy FlagOp therefore cannot be
-        // discarded the way COMISS discards it — the op still owns OF, and a
+        // discarded the way COMISS discards it -- the op still owns OF, and a
         // later materialize would re-derive the five bits SAHF just wrote.
         // The pending record has to be frozen into rflags first; only the
-        // *unconditional* helper call is avoidable — see LAHF above for the
+        // *unconditional* helper call is avoidable -- see LAHF above for the
         // inline lazy-state test.
         //
         // The skipped BLR is also what used to flush the register pins, and
@@ -180,7 +180,7 @@ bool JitCompiler::compile_arithmetic(const DecodedInstruction& instr,
 
     if (is_last) {
         emit_update_rip(next_rip);
-        emit_tail_link_or_exit(next_rip, m_flags.nzcv);
+        emit_tail_link_or_exit(next_rip);
     }
     return true;
 }

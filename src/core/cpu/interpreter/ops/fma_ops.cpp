@@ -4,9 +4,9 @@
 
 #include "exec_ops.hpp"
 #include "helpers.hpp"
+#include "core/cpu/sse_float_semantics.hpp"
 #include <cstring>
 #include <cmath>
-#include <type_traits>
 
 #include "core/math/host_fenv.hpp"
 
@@ -68,32 +68,19 @@ Result<double, Error> read_f64_src(ExecContext& ctx, const Operand& op) noexcept
 // * An invalid operation with no NaN input (inf * 0) yields the x86 default
 //   "QNaN floating-point indefinite", whose sign bit is SET; ARM's default NaN
 //   has it clear.
+// * With a NaN input the only exception is Invalid, for an SNaN among the three:
+//   neither a denormal nor inf * 0 beside the NaN signals. The class tests read
+//   the bits, since a host compare signals a denormal of its own
+//   (tools/oracle_probe/fma_exception_flags_probe).
 template <typename F>
 F x86_fma(F a, F b, F c, bool negate_product, bool negate_addend) noexcept {
-    using Bits = std::conditional_t<sizeof(F) == 4, u32, u64>;
-    Bits kQuiet{}, kIndefinite{};
-    if constexpr (sizeof(F) == 4) {
-        kQuiet = 0x00400000u;
-        kIndefinite = 0xFFC00000u;
-    } else {
-        kQuiet = 0x0008000000000000ull;
-        kIndefinite = 0xFFF8000000000000ull;
+    if (sse_is_nan(a) || sse_is_nan(b) || sse_is_nan(c)) {
+        sse_signal_snan(a, b);
+        sse_signal_snan(c, c);
+        return sse_quieten(sse_is_nan(a) ? a : sse_is_nan(b) ? b : c);
     }
-    auto quiet = [&](F v) {
-        Bits bits;
-        std::memcpy(&bits, &v, sizeof(v));
-        bits |= kQuiet;
-        std::memcpy(&v, &bits, sizeof(v));
-        return v;
-    };
-    if (std::isnan(a)) return quiet(a);
-    if (std::isnan(b)) return quiet(b);
-    if (std::isnan(c)) return quiet(c);
-    F r = std::fma(negate_product ? -a : a, b, negate_addend ? -c : c);
-    if (std::isnan(r)) {
-        std::memcpy(&r, &kIndefinite, sizeof(r));
-    }
-    return r;
+    const F r = std::fma(negate_product ? -a : a, b, negate_addend ? -c : c);
+    return sse_is_nan(r) ? sse_indefinite_qnan<F>() : r;
 }
 
 // FMA operation types
@@ -375,7 +362,7 @@ ExecResult exec_fmsubadd_pd(ExecContext& ctx, const DecodedInstruction& instr,
 } // anonymous namespace
 
 ExecResult exec_fma_ops(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
-    // FMA is SSE-class arithmetic, so MXCSR.RC governs it — the same contract
+    // FMA is SSE-class arithmetic, so MXCSR.RC governs it -- the same contract
     // exec_sse_arith installs for ADDSD/DIVSS/etc. This file never did, so
     // every FMA inherited whichever rounding mode was installed last, which
     // after any x87 instruction is FCW.RC. Two independent consequences:

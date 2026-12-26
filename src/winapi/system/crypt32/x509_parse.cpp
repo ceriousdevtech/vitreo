@@ -3,6 +3,7 @@
 /// @brief Minimal DER X.509 certificate / SAN parsing (clean-room).
 
 #include "x509_parse.hpp"
+#include "vitreo/filetime.hpp"
 
 #include <algorithm>
 #include <array>
@@ -259,7 +260,7 @@ bool asn1_time_to_filetime(u8 tag, std::span<const u8> body, u64& filetime) {
     tm.tm_isdst = 0;
     const time_t unix_time = timegm(&tm);
     if (unix_time == static_cast<time_t>(-1)) return false;
-    filetime = (static_cast<u64>(unix_time) + 11644473600ULL) * 10000000ULL;
+    filetime = filetime_from_unix_seconds(unix_time);
     return true;
 }
 
@@ -733,6 +734,43 @@ u32 certificate_decode_error(std::span<const u8> der) {
     }
     // Anything left after the last optional field is not part of TBSCertificate.
     return t.empty() ? 0u : kCryptEAsn1Corrupt;
+}
+
+u32 decode_indirect_data(std::span<const u8> encoded, IndirectData& out) {
+    out = {};
+    const auto field = [](Cursor& cursor, u8 tag, std::span<const u8>& content) -> u32 {
+        return cursor.empty() ? kCryptEAsn1Eod : required(cursor, tag, content);
+    };
+    const auto optional_value = [](Cursor& cursor, std::span<const u8>& value) -> u32 {
+        if (cursor.empty()) return 0;
+        const u8* begin = cursor.p;
+        u8 tag = 0;
+        std::span<const u8> content;
+        if (!read_tag_len(cursor, tag, content)) return kCryptEAsn1Eod;
+        value = {begin, static_cast<usize>(cursor.p - begin)};
+        return 0;
+    };
+    Cursor cursor{encoded.data(), encoded.data() + encoded.size()};
+    std::span<const u8> sequence;
+    if (const u32 error = field(cursor, 0x30, sequence)) return error;
+    Cursor root{sequence.data(), sequence.data() + sequence.size()};
+    std::span<const u8> attribute;
+    if (const u32 error = field(root, 0x30, attribute)) return error;
+    Cursor data{attribute.data(), attribute.data() + attribute.size()};
+    std::span<const u8> oid;
+    if (const u32 error = field(data, 0x06, oid)) return error;
+    out.attribute_oid = oid_to_string(oid);
+    if (const u32 error = optional_value(data, out.attribute_value)) return error;
+    std::span<const u8> digest_info;
+    if (const u32 error = field(root, 0x30, digest_info)) return error;
+    Cursor info{digest_info.data(), digest_info.data() + digest_info.size()};
+    std::span<const u8> algorithm;
+    if (const u32 error = field(info, 0x30, algorithm)) return error;
+    Cursor alg{algorithm.data(), algorithm.data() + algorithm.size()};
+    if (const u32 error = field(alg, 0x06, oid)) return error;
+    out.digest_oid = oid_to_string(oid);
+    if (const u32 error = optional_value(alg, out.digest_parameters)) return error;
+    return field(info, 0x04, out.digest);
 }
 
 u32 decode_enhanced_key_usage(std::span<const u8> encoded,

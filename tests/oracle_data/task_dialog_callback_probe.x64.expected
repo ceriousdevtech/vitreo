@@ -1,0 +1,16 @@
+hicon-loaded=1
+run=cross-thread
+constructed window=1 visible=0
+created window=1 button=0 visible=0
+button=1 count=1
+button=2 count=2
+destroyed same-hwnd=1
+result=00000000 button=2 radio=-778 verification=0 same-thread=1 ref-data=1 ticks=0 constructed=1 created=1 destroyed=1 gone=1 veto-alive=1
+run=timer
+constructed window=1 visible=0
+created window=1 button=0 visible=0
+timer-first positive=1 lparam-zero=1
+timer-second positive=1 lparam-zero=1
+button=1 count=1
+destroyed same-hwnd=1
+result=00000000 button=1 radio=-778 verification=0 same-thread=1 ref-data=1 ticks=2 constructed=1 created=1 destroyed=1 gone=1 veto-alive=0

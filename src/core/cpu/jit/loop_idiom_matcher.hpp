@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
 //
-// WS2 loop-idiom matcher. Pure: reads decoded instructions only (opcode,
-// operand shape, register data flow). No byte tables, no hashes, no guest
-// addresses other than the block's own start.
+// Loop-idiom matcher. Pure: reads decoded instructions only (opcode, operand
+// shape, register data flow). No byte tables, no hashes, no guest addresses
+// other than the block's own start.
 
 #pragma once
 
@@ -51,6 +51,10 @@ struct MatchResult {
     std::optional<LoopIdiomMatch> match;
     RejectReason reason{RejectReason::None};
 };
+
+/// Cheap rejection before the compiler asks for a full match. A true result
+/// only identifies a possible back edge, with all other checks still pending.
+[[nodiscard]] bool has_self_loop_tail(const BasicBlock& block) noexcept;
 
 [[nodiscard]] MatchResult match_loop_idiom(const BasicBlock& block,
                                            const MatchConfig& cfg) noexcept;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// WS2: closed-form trip solver vs brute force.
+// Closed-form trip solver vs brute force.
 
 #include <gtest/gtest.h>
 

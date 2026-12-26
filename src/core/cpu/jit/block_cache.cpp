@@ -1,16 +1,21 @@
 /// @file block_cache.cpp
 /// @brief JIT basic block cache implementation (CPU-035)
 
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
 #include <sys/mman.h>
+#include "platform/host_bulk_mapping.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include "core/cpu/jit/block_cache.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 #include "core/memory/guest_memory.hpp"
 
 #include <vitreo/diagnostics.hpp>
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <mutex>
 #include <unordered_set>
@@ -20,10 +25,8 @@ namespace vitreo::cpu::jit {
 
 namespace {
 constexpr GuestAddr kPageMask = ~static_cast<GuestAddr>(0xFFFu);
-const bool g_l1_dispatch_promote = [] {
-    const char* value = std::getenv("VITREO_JIT_L1_DISPATCH_PROMOTE");
-    return !(value != nullptr && value[0] == '0' && value[1] == '\0');
-}();
+const bool g_l1_dispatch_promote =
+    switches::core_jit::jit_l1_dispatch_promote.enabled();
 
 // ---- Decoded-IR retention policy counters (see block_cache.hpp) ----
 std::atomic<u64> g_ir_releases{0};
@@ -74,10 +77,8 @@ bool release_decoded_enabled() noexcept {
     // decides whether the arena holds `&instructions[i]`, and every reader
     // that can meet a released block either re-decodes or single-steps.
     // VITREO_JIT_RELEASE_DECODED=0 restores unconditional retention for A/B.
-    static const bool enabled = [] {
-        const char* e = std::getenv("VITREO_JIT_RELEASE_DECODED");
-        return !(e != nullptr && e[0] == '0' && e[1] == '\0');
-    }();
+    static const bool enabled =
+        switches::core_jit::jit_release_decoded.enabled();
     return enabled;
 }
 
@@ -120,7 +121,7 @@ void ir_release_stats_dump() noexcept {
 /// 20k releases. Kept here rather than in the perf window so the policy is
 /// measurable without touching a file another change owns.
 bool ir_release_stats_enabled() noexcept {
-    static const bool on = std::getenv("VITREO_IR_RELEASE_STATS") != nullptr;
+    static const bool on = switches::core_jit::ir_release_stats.enabled();
     return on;
 }
 
@@ -147,7 +148,7 @@ bool release_block_decoded(BasicBlock& block, bool has_baked_pointers) noexcept 
         // array, and the cache entry is one of its owners: try_patch_direct_link
         // also republishes it out of the cache entry when a later block links
         // to this one (jit_compiler.cpp, `retained_target_insns`), so the
-        // handle is load-bearing even though the compiled record holds a
+        // handle matters even though the compiled record holds a
         // reference of its own.
         g_ir_retained_delegate.fetch_add(1, std::memory_order_relaxed);
         return false;
@@ -172,22 +173,15 @@ bool release_block_decoded(BasicBlock& block, bool has_baked_pointers) noexcept 
 }
 
 namespace {
-std::atomic<int> g_reentry_legacy{-1};
+std::atomic<bool> g_reentry_legacy{false};
 }  // namespace
 
 bool reentry_legacy() noexcept {
-    int v = g_reentry_legacy.load(std::memory_order_relaxed);
-    if (v < 0) {
-        const char* e = std::getenv("VITREO_JIT_REENTRY_LEGACY");
-        v = (e != nullptr && e[0] == '1' && e[1] == '\0') ? 1 : 0;
-        g_reentry_legacy.store(v, std::memory_order_relaxed);
-    }
-    return v != 0;
+    return g_reentry_legacy.load(std::memory_order_relaxed);
 }
 
 void set_reentry_legacy_for_test(int policy) noexcept {
-    g_reentry_legacy.store(policy < 0 ? -1 : (policy != 0 ? 1 : 0),
-                           std::memory_order_relaxed);
+    g_reentry_legacy.store(policy > 0, std::memory_order_relaxed);
 }
 
 NodeRecycler::~NodeRecycler() {
@@ -242,14 +236,10 @@ void BlockCache::PageMapUnmap::operator()(u8* p) const noexcept {
 
 namespace {
 void* map_zero_pages(usize bytes) {
-    void* p = ::mmap(nullptr, bytes, PROT_READ | PROT_WRITE,
-                     MAP_PRIVATE | MAP_ANON, -1, 0);
+    void* p = ::mmap(::vitreo::platform::host_bulk_mapping_hint(), bytes,
+                     PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (p == MAP_FAILED) return nullptr;
     return p;
-}
-
-BlockCache::L1Entry* map_l1_table(usize bytes) {
-    return static_cast<BlockCache::L1Entry*>(map_zero_pages(bytes));
 }
 
 /// Zero a whole anonymous mapping and return its physical pages to the system.
@@ -266,9 +256,65 @@ void reset_zero_pages(void* base, usize bytes) noexcept {
 }
 }  // namespace
 
+void BlockCache::shape_l1(u32 bits) noexcept {
+    constexpr usize kWindow = kL1Size * sizeof(L1Entry);
+    auto* const base = reinterpret_cast<u8*>(m_l1.get());
+    const usize bytes = (usize{1} << bits) * sizeof(L1Entry);
+    // One object, mapped again and again across the window. It is the task's
+    // own (LEDGER_TAGGED), so its pages count once however often they are
+    // mapped; pages shared by mach_vm_remap count once per mapping.
+    mach_port_t object = MACH_PORT_NULL;
+    if (bytes < kWindow) {
+        memory_object_size_t size = bytes;
+        if (mach_make_memory_entry_64(mach_task_self(), &size, 0,
+                                      MAP_MEM_NAMED_CREATE | MAP_MEM_LEDGER_TAGGED |
+                                          VM_PROT_READ | VM_PROT_WRITE,
+                                      &object, MACH_PORT_NULL) != KERN_SUCCESS) {
+            object = MACH_PORT_NULL;
+        }
+    }
+    bool mapped = object != MACH_PORT_NULL;
+    for (usize at = 0; mapped && at < kWindow; at += bytes) {
+        mach_vm_address_t view = reinterpret_cast<mach_vm_address_t>(base + at);
+        mapped = mach_vm_map(mach_task_self(), &view, bytes, 0,
+                             VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, object, 0,
+                             /*copy=*/FALSE, VM_PROT_READ | VM_PROT_WRITE,
+                             VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_NONE) == KERN_SUCCESS;
+    }
+    if (object != MACH_PORT_NULL) (void)mach_port_deallocate(mach_task_self(), object);
+    if (!mapped) {
+        // Every page of its own: the table at its widest.
+        reset_zero_pages(base, kWindow);
+        bits = kL1IndexBits;
+    }
+    m_l1_bits = bits;
+}
+
+void BlockCache::widen_l1() {
+    const usize entries = l1_entries();
+    std::vector<L1Entry> old(m_l1.get(), m_l1.get() + entries);
+    shape_l1(m_l1_bits + 1);
+    // Two old sets never meet in the new table, so each entry keeps its way.
+    for (usize i = 0; i < entries; ++i) {
+        if (old[i].tag != 0) m_l1[l1_index(old[i].tag) + i % kL1Ways] = old[i];
+    }
+}
+
+void BlockCache::note_l1_miss() {
+    if (++m_l1_misses % kL1WidenMisses != 0 || m_l1_bits == kL1IndexBits) return;
+    const auto now = std::chrono::steady_clock::now();
+    if (now - m_l1_misses_since < kL1WidenWithin) widen_l1();
+    m_l1_misses_since = now;
+}
+
+BlockCache::L1Entry* BlockCache::empty_l1() noexcept {
+    alignas(64) static L1Entry table[kL1Size];
+    return table;
+}
+
 BlockCache::BlockCache(usize max_blocks)
     : m_max_blocks(max_blocks)
-    , m_l1(map_l1_table(kL1Size * sizeof(L1Entry)))
+    , m_l1(static_cast<L1Entry*>(map_zero_pages(kL1Size * sizeof(L1Entry))))
     , m_code_page_map(static_cast<u8*>(map_zero_pages(kGuestPageCount)))
     , m_code_chunk_pages(std::make_unique<u32[]>(kChunkCount)) {
     // Every lookup path indexes the L1 unconditionally, so a cache without
@@ -281,6 +327,7 @@ BlockCache::BlockCache(usize max_blocks)
                      kL1Size * sizeof(L1Entry));
         std::abort();
     }
+    shape_l1(kL1MinBits);
     register_cache(this);
 }
 
@@ -298,11 +345,10 @@ void BlockCache::bind_guest_memory(GuestMemory* memory) {
         }
     }
     m_guest_memory = memory;
-    if (m_guest_memory) {
-        for (const auto& [page, entry] : m_code_pages) {
-            (void)entry;
-            m_guest_memory->retain_jit_code_page(page);
-        }
+    for (auto& [page, entry] : m_code_pages) {
+        // Which lines the blocks cover is not kept per page: all of them.
+        entry.lines = m_guest_memory
+            ? m_guest_memory->retain_jit_code_page(page, ~u64{0}) : nullptr;
     }
 }
 
@@ -379,7 +425,7 @@ void BlockCache::clear_l1_block(usize idx, const BasicBlock* block) noexcept {
     if (way != static_cast<usize>(-1)) clear_l1(way);
 }
 
-void BlockCache::store_l1(usize idx, BasicBlock* block) noexcept {
+void BlockCache::store_l1(usize idx, BasicBlock* block, u64 shared_entry) noexcept {
     if (block == nullptr) {
         m_l1[idx] = L1Entry{};
         return;
@@ -404,12 +450,12 @@ void BlockCache::store_l1(usize idx, BasicBlock* block) noexcept {
     // emitted probe. A null entry pointer needs no such help: the probe
     // already tests it (CBZ) and falls back.
     //
-    // The invariant that actually matters is the other direction — a slot
+    // The invariant that actually matters is the other direction -- a slot
     // must never hold a RETIRED entry pointer, because the emitted tail
     // would branch straight into an unmapped arena segment. That is what
     // refresh_l1() at the arena-retire site guarantees.
     e.link_code = block->compiled_link_code;
-    e.pin_layout = block->compiled_pin_layout;
+    e.shared_entry = e.link_code ? shared_entry : 0;
     e.block = block;
     e.tag = block->start_addr;
 }
@@ -419,37 +465,42 @@ void BlockCache::clear_l1(usize idx) noexcept {
 }
 
 void BlockCache::sync_l1_payload(usize idx, BasicBlock* block) noexcept {
-    // A slot is installed on the first lookup, which happens BEFORE the block
+    // A slot is installed on the first lookup, which happens before the block
     // is compiled, so its cached entry pointer starts null. The C++ L1 hit
     // path returns without re-installing, so without this the slot would keep
     // its null pointer for the block's whole life and the emitted probe would
-    // miss forever — the entire fast path silently dead. Refresh whenever the
+    // miss forever -- the entire fast path silently dead. Refresh whenever the
     // copies have drifted; the compare keeps a hot dispatcher lookup from
     // dirtying the line on every hit.
-    usize way = l1_way_of(idx, block);
+    const usize way = l1_way_of(idx, block);
     if (way == static_cast<usize>(-1)) {
         store_l1(idx, block);
         return;
     }
+    sync_l1_hit(idx, way, *block);
+}
+
+void BlockCache::sync_l1_hit(usize idx, usize way, const BasicBlock& block) noexcept {
     if (g_l1_dispatch_promote && way != idx) {
         // Promote only at dispatcher hits, not on every native linked hop.
         std::swap(m_l1[idx], m_l1[way]);
         way = idx;
     }
     L1Entry& e = m_l1[way];
-    if (e.link_code != block->compiled_link_code ||
-        e.pin_layout != block->compiled_pin_layout || e.tag != block->start_addr) {
-        e.link_code = block->compiled_link_code;
-        e.pin_layout = block->compiled_pin_layout;
-        e.tag = block->start_addr;
+    if (e.link_code != block.compiled_link_code ||
+        e.tag != block.start_addr) {
+        e.link_code = block.compiled_link_code;
+        e.shared_entry = 0;
+        e.tag = block.start_addr;
     }
 }
 
-void BlockCache::refresh_l1(const BasicBlock* block) noexcept {
+void BlockCache::refresh_l1(const BasicBlock* block, u64 shared_entry) noexcept {
     if (block == nullptr) return;
+    if (block->compiled_link_code == nullptr) ++m_l1_withdrawals;
     const usize idx = l1_index(block->start_addr);
     if (l1_way_of(idx, block) != static_cast<usize>(-1)) {
-        store_l1(idx, const_cast<BasicBlock*>(block));
+        store_l1(idx, const_cast<BasicBlock*>(block), shared_entry);
     }
 }
 
@@ -457,31 +508,7 @@ void BlockCache::install_l1(BasicBlock* block) noexcept {
     if (block == nullptr) {
         return;
     }
-    const usize idx = l1_index(block->start_addr);
-    if (block->byte_length != 0) {
-        const GuestAddr block_end =
-            block->start_addr + static_cast<GuestAddr>(block->byte_length);
-        for (u32 w = 0; w < kL1Ways; ++w) {
-            BasicBlock* cur = m_l1[idx + w].block;
-            if (cur == nullptr || cur == block || cur->byte_length == 0) continue;
-            const GuestAddr cur_end =
-                cur->start_addr + static_cast<GuestAddr>(cur->byte_length);
-            // Resident cover owns this set: incoming is a mid-block / suffix
-            // start that shares the set (TEST;Jcc vs Jcc-first).
-            if (cur->start_addr < block->start_addr &&
-                block->start_addr < cur_end) {
-                return;
-            }
-            // Incoming is the longer cover — displace the suffix resident.
-            if (block->start_addr < cur->start_addr &&
-                cur->start_addr < block_end) {
-                clear_l1(idx + w);
-                sync_l1_payload(idx, block);
-                return;
-            }
-        }
-    }
-    sync_l1_payload(idx, block);
+    sync_l1_payload(l1_index(block->start_addr), block);
 }
 
 void BlockCache::remember_hit(BasicBlock* block) noexcept {
@@ -505,7 +532,7 @@ BasicBlock* BlockCache::lookup(GuestAddr addr) {
         BasicBlock* fast = m_l1[way].block;
         ++m_hits;
         ++m_l1_hits;
-        sync_l1_payload(idx, fast);
+        sync_l1_hit(idx, way, *fast);
         remember_hit(fast);
         return fast;
     }
@@ -520,6 +547,7 @@ BasicBlock* BlockCache::lookup(GuestAddr addr) {
     // Promote to MRU and update L1
     m_lru.splice(m_lru.begin(), m_lru, it->second);
     BasicBlock* block = &(*it->second);
+    note_l1_miss();
     install_l1(block);
     ++m_hits;
     ++m_hash_hits;
@@ -544,7 +572,7 @@ BasicBlock* BlockCache::lookup_fast(GuestAddr addr) {
         BasicBlock* fast = m_l1[way].block;
         ++m_hits;
         ++m_l1_hits;
-        sync_l1_payload(idx, fast);
+        sync_l1_hit(idx, way, *fast);
         remember_hit(fast);
         return fast;
     }
@@ -557,6 +585,7 @@ BasicBlock* BlockCache::lookup_fast(GuestAddr addr) {
         if (sticky && sticky->start_addr == addr) {
             ++m_hits;
             sticky->cache_referenced = true;
+            note_l1_miss();
             install_l1(sticky);
             m_last_hit = sticky;
             return sticky;
@@ -570,6 +599,7 @@ BasicBlock* BlockCache::lookup_fast(GuestAddr addr) {
     }
 
     BasicBlock* block = &(*it->second);
+    note_l1_miss();
     install_l1(block);
     ++m_hits;
     ++m_hash_hits;
@@ -648,6 +678,7 @@ BasicBlock* BlockCache::insert(BasicBlock block) {
         add_code_pages(m_lru.front());
         BasicBlock* cached = &m_lru.front();
         cached->cache_owner = this;
+        if (m_map.size() * 8 > l1_entries() * 3 && m_l1_bits < kL1IndexBits) widen_l1();
         install_l1(cached);
         remember_hit(cached);
         cached->cache_referenced = false;
@@ -686,9 +717,9 @@ BasicBlock* BlockCache::insert(BasicBlock block) {
     return cached;
 }
 
-void l1_note_published(BasicBlock& block) noexcept {
+void l1_note_published(BasicBlock& block, u64 shared_entry) noexcept {
     if (block.cache_owner != nullptr) {
-        block.cache_owner->refresh_l1(&block);
+        block.cache_owner->refresh_l1(&block, shared_entry);
     }
 }
 
@@ -732,7 +763,8 @@ void BlockCache::collect_containing(GuestAddr rip,
 
 usize BlockCache::invalidate_range(GuestAddr start, usize length,
                                    std::vector<GuestAddr>* removed_out,
-                                   std::vector<GuestAddr>* compiled_removed_out) {
+                                   std::vector<GuestAddr>* compiled_removed_out,
+                                   const std::function<bool(const BasicBlock&)>* keep) {
     if (length == 0) {
         return 0;
     }
@@ -740,23 +772,8 @@ usize BlockCache::invalidate_range(GuestAddr start, usize length,
     const GuestAddr first_page = start & kPageMask;
     const GuestAddr last_page = (range_end - 1) & kPageMask;
 
-    // Gather candidate block starts from the page index (deduped). Avoids
-    // walking the entire LRU on every SMC write — critical once the cache is
-    // full during a long installer file copy.
-    std::unordered_set<GuestAddr> candidates;
-    for (GuestAddr page = first_page;; page += 0x1000) {
-        auto pit = m_code_pages.find(page);
-        if (pit != m_code_pages.end()) {
-            candidates.insert(pit->second.starts.begin(),
-                              pit->second.starts.end());
-        }
-        if (page == last_page) {
-            break;
-        }
-    }
-
     usize removed = 0;
-    for (GuestAddr block_start : candidates) {
+    auto visit = [&](GuestAddr block_start) {
         auto mit = m_map.find(block_start);
         if (mit == m_map.end()) {
             auto saved = m_hotness_map.find(block_start);
@@ -767,13 +784,16 @@ usize BlockCache::invalidate_range(GuestAddr start, usize length,
                     forget_hotness(block_start);
                 }
             }
-            continue;
+            return;
         }
         auto list_it = mit->second;
         const GuestAddr block_end =
             block_start + static_cast<GuestAddr>(list_it->byte_length);
         if (!(block_start < range_end && block_end > start)) {
-            continue;
+            return;
+        }
+        if (keep != nullptr && (*keep)(*list_it)) {
+            return;
         }
 
         clear_l1_block(l1_index(block_start), &(*list_it));
@@ -788,6 +808,39 @@ usize BlockCache::invalidate_range(GuestAddr start, usize length,
             removed_out->push_back(block_start);
         }
         ++removed;
+    };
+
+    // A page already indexes unique starts. Snapshot before visiting, since
+    // removal mutates the page vector and can even erase the page.
+    if (first_page == last_page) {
+        auto pit = m_code_pages.find(first_page);
+        if (pit == m_code_pages.end()) return 0;
+        const auto& starts = pit->second.starts;
+        GuestAddr local[32];
+        const usize count = starts.size();
+        if (count <= std::size(local)) {
+            std::copy(starts.begin(), starts.end(), local);
+            for (usize i = 0; i < count; ++i) visit(local[i]);
+        } else {
+            const auto snapshot = starts;
+            for (GuestAddr addr : snapshot) visit(addr);
+        }
+    } else {
+        // Gather candidate block starts from the page index (deduped). Avoids
+        // walking the entire LRU on every SMC write -- critical once the cache is
+        // full during a long installer file copy.
+        std::unordered_set<GuestAddr> candidates;
+        for (GuestAddr page = first_page;; page += 0x1000) {
+            auto pit = m_code_pages.find(page);
+            if (pit != m_code_pages.end()) {
+                candidates.insert(pit->second.starts.begin(),
+                                  pit->second.starts.end());
+            }
+            if (page == last_page) {
+                break;
+            }
+        }
+        for (GuestAddr addr : candidates) visit(addr);
     }
 
     m_invalidations += removed;
@@ -844,7 +897,7 @@ usize BlockCache::drop_compiled_if(
     // `publish_compiled` releases the decoded array for a fully-native block
     // (its generated code no longer refers to it) while leaving
     // instruction_count set, so dropping that block's code here would make it
-    // recompilable with a null array — a host null dereference on the next
+    // recompilable with a null array -- a host null dereference on the next
     // execution. Such an entry has to go, so the next execution re-decodes.
     std::vector<GuestAddr> undecodable;
     for (BasicBlock& block : m_lru) {
@@ -889,9 +942,9 @@ void BlockCache::clear() {
             m_guest_memory->release_jit_code_page(page);
         }
     }
-    // Re-map rather than fill: a 16 MB table would otherwise be made
+    // Re-map rather than fill: a wide table would otherwise be made
     // resident and dirty by the clear itself.
-    reset_zero_pages(m_l1.get(), kL1Size * sizeof(L1Entry));
+    shape_l1(m_l1_bits);
     m_last_hit = nullptr;
     std::fill_n(m_sticky, kStickySize, nullptr);
     m_lru.clear();
@@ -905,7 +958,7 @@ void BlockCache::clear() {
         std::memset(m_code_chunk_pages.get(), 0, kChunkCount * sizeof(u32));
     }
     // The span may only shrink here, which cannot invalidate a published
-    // write-region — but bump anyway so consumers re-validate rather than
+    // write-region -- but bump anyway so consumers re-validate rather than
     // trusting a span that no longer describes the same cache contents.
     m_code_span_low = ~GuestAddr{0};
     m_code_span_high = 0;
@@ -1005,8 +1058,13 @@ void BlockCache::add_code_pages(const BasicBlock& block) {
     const GuestAddr last = block.start_addr + block.byte_length - 1;
     for (GuestAddr page = block.start_addr & kPageMask;; page += 0x1000) {
         CodePage& entry = m_code_pages[page];
-        if (entry.refs++ == 0 && m_guest_memory) {
-            m_guest_memory->retain_jit_code_page(page);
+        const u64 lines =
+            GuestMemory::jit_code_line_mask(page, block.start_addr, last + 1);
+        if (entry.refs++ == 0) {
+            entry.lines = m_guest_memory
+                ? m_guest_memory->retain_jit_code_page(page, lines) : nullptr;
+        } else if (entry.lines != nullptr) {
+            m_guest_memory->add_jit_code_lines(page, lines, *entry.lines);
         }
         // insert() is the only caller, and it has already dropped any
         // resident block or hotness span with this start, so the start is
@@ -1041,10 +1099,8 @@ void BlockCache::remove_code_pages(const BasicBlock& block) {
     // The old path remains selectable for same-binary measurements. Every
     // start is unique: insert removes an existing block/history before adding
     // its new span, and add_code_pages rejects duplicate page membership.
-    static const bool find_erase = [] {
-        const char* value = std::getenv("VITREO_JIT_PAGE_ERASE_FIND");
-        return value == nullptr || std::strcmp(value, "1") == 0;
-    }();
+    static const bool find_erase =
+        switches::core_jit::jit_page_erase_find.enabled();
     if (block.byte_length == 0) return;
     const bool legacy = reentry_legacy();
     const GuestAddr last = block.start_addr + block.byte_length - 1;

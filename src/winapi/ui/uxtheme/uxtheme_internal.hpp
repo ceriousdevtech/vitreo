@@ -9,31 +9,31 @@
 #include "winapi/ui/uxtheme/theme_render.hpp"
 
 #include "winapi/core/marshaler.hpp"
+#include "winapi/core/guest_text.hpp"
 
 #include <map>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <vitreo/hresult.hpp>
+#include <vitreo/winapi/hresult.hpp>
 
-namespace vitreo::winapi::uxtheme {
+namespace vitreo::winapi::inline uxtheme {
 
-inline constexpr u32 S_OK = 0x00000000u;
-inline constexpr u32 S_FALSE = 0x00000001u;
-inline constexpr u32 E_NOTIMPL = 0x80004001u;
-inline constexpr u32 E_POINTER = 0x80004003u;
-inline constexpr u32 E_FAIL = 0x80004005u;
-inline constexpr u32 E_UNEXPECTED = 0x8000FFFFu;
-inline constexpr u32 E_HANDLE = 0x80070006u;
-inline constexpr u32 E_INVALIDARG = 0x80070057u;
+using hresult::S_OK;
+using hresult::S_FALSE;
+using hresult::E_NOTIMPL;
+using hresult::E_POINTER;
+using hresult::E_FAIL;
+using hresult::E_UNEXPECTED;
+using hresult::E_HANDLE;
+using hresult::E_INVALIDARG;
 inline constexpr u32 E_PROP_ID_UNSUPPORTED = 0x80070490u;
 inline constexpr u32 HR_INSUFFICIENT_BUFFER = 0x8007007Au;
 inline constexpr u32 HR_INVALID_WINDOW_HANDLE = 0x80070578u;
 inline constexpr u32 ERROR_INVALID_PARAMETER = 87;
 inline constexpr u32 ERROR_INVALID_WINDOW_HANDLE = 1400;
-
-/// HRESULT_FROM_WIN32.
-[[nodiscard]] inline u32 hresult_from_win32(u32 e) { return e == 0 ? 0 : ((e & 0xFFFFu) | 0x80070000u); }
 
 /// One open theme: a measured class (with sub-app) and its appearance.
 struct ThemeObject {
@@ -85,8 +85,9 @@ private:
 
 // --- guest memory -------------------------------------------------------
 
-/// A NUL-terminated UTF-16 string at @p addr (at most @p max units).
-[[nodiscard]] std::optional<std::u16string> read_wide(Marshaler& m, GuestAddr addr, usize max = 0x8000);
+/// A NUL-terminated UTF-16 argument: at most 0x8000 units, unreadable fails.
+inline constexpr guest_text::U16zLimits kThemeText{0x8000, guest_text::OnFault::Fail,
+                                                  guest_text::OnCap::Truncate};
 /// Write @p s into a @p cch-unit buffer. Truncates (still terminated) when
 /// it does not fit; returns false when it was truncated.
 bool write_wide(Marshaler& m, GuestAddr addr, u32 cch, std::u16string_view s);

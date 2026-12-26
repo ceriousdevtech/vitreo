@@ -1,0 +1,7 @@
+#stdout 0
+
+#stderr 106
+C:\vvbsprobe\scripts\err_uncaught_indent.vbs(2, 9) Microsoft VBScript runtime error: Overflow: 'CByte'
+
+
+#exit 0

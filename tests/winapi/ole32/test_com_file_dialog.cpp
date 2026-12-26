@@ -158,9 +158,12 @@ TEST_F(FileDialogTest, OpenDialogVtableAndDefaultsMatchWindows) {
     EXPECT_EQ(call("Vitreo_FileDialog_Unadvise", {dialog, 12345}), E_INVALIDARG_HR);
     EXPECT_EQ(call("Vitreo_FileDialog_Close", {dialog, 0}), 0u);
     EXPECT_EQ(call("Vitreo_FileDialog_ClearClientData", {dialog}), E_FAIL_HR);
+    // IFileDialogCustomize is a tear-off sharing the dialog's reference
+    // count (file_dialog_customize_probe "release customize=1").
     write_guid(QI_IID_ADDR, IID_IFILEDIALOGCUSTOMIZE);
-    EXPECT_EQ(call("Vitreo_FileDialog_QueryInterface", {dialog, QI_IID_ADDR, QI_OUT_ADDR}),
-              E_NOINTERFACE_HR);
+    EXPECT_EQ(call("Vitreo_FileDialog_QueryInterface", {dialog, QI_IID_ADDR, QI_OUT_ADDR}), 0u);
+    EXPECT_NE(read_u32(QI_OUT_ADDR), dialog);
+    EXPECT_EQ(call("Vitreo_FileDialogCustomize_Release", {read_u32(QI_OUT_ADDR)}), 1u);
     write_guid(QI_IID_ADDR, IID_IFILEDIALOG);
     EXPECT_EQ(call("Vitreo_FileDialog_QueryInterface", {dialog, QI_IID_ADDR, QI_OUT_ADDR}), 0u);
     EXPECT_EQ(read_u32(QI_OUT_ADDR), dialog);
@@ -240,3 +243,97 @@ TEST_F(FileDialogTest, ParsingNameErrorsAndThisPc) {
     EXPECT_EQ(call("Vitreo_ShellItem_GetAttributes", {this_pc, 0x40000000u, OUT_ADDR + 8}), 1u);
     EXPECT_EQ(read_u32(OUT_ADDR + 8), 0u);
 }
+
+// IFileDialogCustomize outside Show: file_dialog_customize_probe{32,64}.expected
+// (open and save, x86 and x64 measured alike).
+TEST_F(FileDialogTest, CustomizeControlsMatchWindows) {
+    constexpr u32 E_NOTIMPL_HR = 0x80004001u;
+    const u32 dialog = create(CLSID_FILESAVEDIALOG, IID_IFILEDIALOG);
+    ASSERT_NE(dialog, 0u);
+    write_guid(QI_IID_ADDR, IID_IFILEDIALOGCUSTOMIZE);
+    ASSERT_EQ(call("Vitreo_FileDialog_QueryInterface", {dialog, QI_IID_ADDR, QI_OUT_ADDR}), 0u);
+    const u32 c = read_u32(QI_OUT_ADDR);
+    // The tear-off answers the dialog's interfaces with the dialog.
+    write_guid(QI_IID_ADDR, IID_IFILEDIALOG);
+    ASSERT_EQ(call("Vitreo_FileDialogCustomize_QueryInterface", {c, QI_IID_ADDR, QI_OUT_ADDR}), 0u);
+    EXPECT_EQ(read_u32(QI_OUT_ADDR), dialog);
+    (void)call("Vitreo_FileDialog_Release", {dialog});
+    const GuestAddr value = OUT_ADDR + 8;
+    const auto u = [&](const char* m, std::vector<u32> args) { args.insert(args.begin(), c); return call(m, args); };
+    const auto get = [&](const char* m, u32 id) { (void)memory_.write_u32(value, 7); const u32 hr = u(m, {id, value}); return std::pair{hr, read_u32(value)}; };
+
+    write_wide(TEXT_ADDR, "Check");
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_AddCheckButton", {10, TEXT_ADDR, 1}), 0u);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_AddCheckButton", {10, TEXT_ADDR, 0}), E_UNEXPECTED_HR);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_AddPushButton", {10, TEXT_ADDR}), E_UNEXPECTED_HR);
+    EXPECT_EQ(get("Vitreo_FileDialogCustomize_GetCheckButtonState", 10), (std::pair{0u, 1u}));
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_SetCheckButtonState", {10, 2}), 0u);
+    EXPECT_EQ(get("Vitreo_FileDialogCustomize_GetCheckButtonState", 10), (std::pair{0u, 2u}));
+    EXPECT_EQ(get("Vitreo_FileDialogCustomize_GetCheckButtonState", 99), (std::pair{E_INVALIDARG_HR, 7u}));
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_GetCheckButtonState", {10, 0}), E_INVALIDARG_HR);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_AddCheckButton", {11, 0, 0}), E_INVALIDARG_HR);
+
+    write_wide(TEXT_ADDR, "hello");
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_AddEditBox", {20, TEXT_ADDR}), 0u);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_GetEditBoxText", {20, value}), 0u);
+    EXPECT_EQ(read_wide(read_u32(value)), "hello");
+    write_wide(TEXT_ADDR, "world");
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_SetEditBoxText", {20, TEXT_ADDR}), 0u);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_GetEditBoxText", {20, value}), 0u);
+    EXPECT_EQ(read_wide(read_u32(value)), "world");
+    EXPECT_EQ(get("Vitreo_FileDialogCustomize_GetEditBoxText", 10), (std::pair{E_NOTIMPL_HR, 7u}));
+    EXPECT_EQ(get("Vitreo_FileDialogCustomize_GetEditBoxText", 99), (std::pair{E_INVALIDARG_HR, 7u}));
+    EXPECT_EQ(get("Vitreo_FileDialogCustomize_GetCheckButtonState", 20), (std::pair{E_NOTIMPL_HR, 7u}));
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_SetEditBoxText", {10, TEXT_ADDR}), E_NOTIMPL_HR);
+
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_AddComboBox", {30}), 0u);
+    EXPECT_EQ(get("Vitreo_FileDialogCustomize_GetSelectedControlItem", 30), (std::pair{E_FAIL_HR, 7u}));
+    write_wide(TEXT_ADDR, "one");
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_AddControlItem", {30, 1, TEXT_ADDR}), 0u);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_AddControlItem", {30, 2, TEXT_ADDR}), 0u);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_AddControlItem", {30, 2, TEXT_ADDR}), E_INVALIDARG_HR);
+    EXPECT_EQ(get("Vitreo_FileDialogCustomize_GetSelectedControlItem", 30), (std::pair{E_FAIL_HR, 7u}));
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_SetSelectedControlItem", {30, 2}), 0u);
+    EXPECT_EQ(get("Vitreo_FileDialogCustomize_GetSelectedControlItem", 30), (std::pair{0u, 2u}));
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_SetSelectedControlItem", {30, 9}), E_INVALIDARG_HR);
+    (void)memory_.write_u32(value, 77);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_GetControlItemState", {30, 1, value}), 0u);
+    EXPECT_EQ(read_u32(value), 3u);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_SetControlItemText", {30, 1, TEXT_ADDR}), E_NOTIMPL_HR);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_RemoveControlItem", {30, 2}), 0u);
+    EXPECT_EQ(get("Vitreo_FileDialogCustomize_GetSelectedControlItem", 30), (std::pair{E_FAIL_HR, 7u}));
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_RemoveControlItem", {30, 9}), E_INVALIDARG_HR);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_RemoveAllControlItems", {30}), E_NOTIMPL_HR);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_AddControlItem", {10, 1, TEXT_ADDR}), E_NOINTERFACE_HR);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_AddControlItem", {99, 1, TEXT_ADDR}), E_INVALIDARG_HR);
+
+    write_wide(TEXT_ADDR, "Menu");
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_AddMenu", {50, TEXT_ADDR}), 0u);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_AddControlItem", {50, 1, TEXT_ADDR}), 0u);
+    EXPECT_EQ(get("Vitreo_FileDialogCustomize_GetSelectedControlItem", 50), (std::pair{E_NOTIMPL_HR, 7u}));
+    EXPECT_EQ(get("Vitreo_FileDialogCustomize_GetControlState", 10), (std::pair{0u, 3u}));
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_SetControlState", {10, 7}), 0u);
+    EXPECT_EQ(get("Vitreo_FileDialogCustomize_GetControlState", 10), (std::pair{0u, 3u}));
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_SetControlState", {10, 1}), 0u);
+    EXPECT_EQ(get("Vitreo_FileDialogCustomize_GetControlState", 10), (std::pair{0u, 1u}));
+    EXPECT_EQ(get("Vitreo_FileDialogCustomize_GetControlState", 99), (std::pair{E_INVALIDARG_HR, 7u}));
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_SetControlLabel", {99, TEXT_ADDR}), E_INVALIDARG_HR);
+
+    write_wide(TEXT_ADDR, "Group");
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_StartVisualGroup", {90, TEXT_ADDR}), 0u);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_StartVisualGroup", {92, TEXT_ADDR}), E_UNEXPECTED_HR);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_EndVisualGroup", {}), 0u);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_EndVisualGroup", {}), E_UNEXPECTED_HR);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_MakeProminent", {10}), 0u);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_MakeProminent", {20}), E_UNEXPECTED_HR);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_MakeProminent", {90}), E_UNEXPECTED_HR);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_EnableOpenDropDown", {100}), 0u);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_EnableOpenDropDown", {101}), E_UNEXPECTED_HR);
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_AddControlItem", {100, 1, TEXT_ADDR}), 0u);
+    EXPECT_EQ(get("Vitreo_FileDialogCustomize_GetSelectedControlItem", 100), (std::pair{0u, 1u}));
+    // One reference from CoCreateInstance, one from the customize QI: the
+    // shared count reaches 0 on the second release, whichever pointer.
+    EXPECT_EQ(u("Vitreo_FileDialogCustomize_Release", {}), 1u);
+    EXPECT_EQ(call("Vitreo_FileDialog_Release", {dialog}), 0u);
+}
+

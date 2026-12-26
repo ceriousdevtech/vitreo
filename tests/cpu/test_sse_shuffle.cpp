@@ -29,7 +29,7 @@ static DecodedInstruction decode(const std::initializer_list<u8>& bytes,
 // ============================================================================
 
 TEST(SseShuffleDecoder, ShufpsXmm0Xmm1Imm) {
-    // 0F C6 C1 1B — SHUFPS xmm0, xmm1, 0x1B
+    // 0F C6 C1 1B -- SHUFPS xmm0, xmm1, 0x1B
     auto inst = decode({0x0F, 0xC6, 0xC1, 0x1B});
     EXPECT_EQ(inst.opcode, Opcode::SHUFPS_XMM_XMMM128_IMM8);
     EXPECT_EQ(inst.operand_count, 3);
@@ -42,7 +42,7 @@ TEST(SseShuffleDecoder, ShufpsXmm0Xmm1Imm) {
 }
 
 TEST(SseShuffleDecoder, ShufpdXmm0Xmm1Imm) {
-    // 66 0F C6 C1 01 — SHUFPD xmm0, xmm1, 0x01
+    // 66 0F C6 C1 01 -- SHUFPD xmm0, xmm1, 0x01
     auto inst = decode({0x66, 0x0F, 0xC6, 0xC1, 0x01});
     EXPECT_EQ(inst.opcode, Opcode::SHUFPD_XMM_XMMM128_IMM8);
     EXPECT_EQ(inst.operand_count, 3);
@@ -50,39 +50,39 @@ TEST(SseShuffleDecoder, ShufpdXmm0Xmm1Imm) {
 }
 
 TEST(SseShuffleDecoder, PshufdXmm0Xmm1Imm) {
-    // 66 0F 70 C1 E4 — PSHUFD xmm0, xmm1, 0xE4
+    // 66 0F 70 C1 E4 -- PSHUFD xmm0, xmm1, 0xE4
     auto inst = decode({0x66, 0x0F, 0x70, 0xC1, 0xE4});
     EXPECT_EQ(inst.opcode, Opcode::PSHUFD_XMM_XMMM128_IMM8);
     EXPECT_EQ(inst.operands[2].imm, 0xE4);
 }
 
 TEST(SseShuffleDecoder, PshuflwXmm0Xmm1Imm) {
-    // F2 0F 70 C1 E4 — PSHUFLW xmm0, xmm1, 0xE4
+    // F2 0F 70 C1 E4 -- PSHUFLW xmm0, xmm1, 0xE4
     auto inst = decode({0xF2, 0x0F, 0x70, 0xC1, 0xE4});
     EXPECT_EQ(inst.opcode, Opcode::PSHUFLW_XMM_XMMM128_IMM8);
 }
 
 TEST(SseShuffleDecoder, PshufhwXmm0Xmm1Imm) {
-    // F3 0F 70 C1 E4 — PSHUFHW xmm0, xmm1, 0xE4
+    // F3 0F 70 C1 E4 -- PSHUFHW xmm0, xmm1, 0xE4
     auto inst = decode({0xF3, 0x0F, 0x70, 0xC1, 0xE4});
     EXPECT_EQ(inst.opcode, Opcode::PSHUFHW_XMM_XMMM128_IMM8);
 }
 
 TEST(SseShuffleDecoder, UnpcklpsXmm0Xmm1) {
-    // 0F 14 C1 — UNPCKLPS xmm0, xmm1
+    // 0F 14 C1 -- UNPCKLPS xmm0, xmm1
     auto inst = decode({0x0F, 0x14, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::UNPCKLPS_XMM_XMMM128);
     EXPECT_EQ(inst.operand_count, 2);
 }
 
 TEST(SseShuffleDecoder, UnpckhpdXmm0Xmm1) {
-    // 66 0F 15 C1 — UNPCKHPD xmm0, xmm1
+    // 66 0F 15 C1 -- UNPCKHPD xmm0, xmm1
     auto inst = decode({0x66, 0x0F, 0x15, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::UNPCKHPD_XMM_XMMM128);
 }
 
 TEST(SseShuffleDecoder, PunpcklbwXmm0Xmm1) {
-    // 66 0F 60 C1 — PUNPCKLBW xmm0, xmm1
+    // 66 0F 60 C1 -- PUNPCKLBW xmm0, xmm1
     auto inst = decode({0x66, 0x0F, 0x60, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::PUNPCKLBW_XMM_XMMM128);
     EXPECT_EQ(inst.operand_count, 2);

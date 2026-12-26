@@ -5,7 +5,7 @@
 ///
 /// The x86 LOCK prefix promises the read-modify-write is atomic with respect to
 /// every other core. A JIT that emits load, modify, store loses that, so each
-/// helper here performs the operation through a host atomic instead — which is
+/// helper here performs the operation through a host atomic instead -- which is
 /// why the LOCK forms are separate helpers rather than a flag on the ordinary
 /// ones.
 ///
@@ -67,6 +67,8 @@ void diagnose_suspicious_inc32(CpuState* cpu, u64 addr, u32 previous) {
 
 extern "C" void jit_atomic_xchg32(CpuState* cpu, GuestMemory* mem,
                                     u64 addr, u32 reg_idx) {
+    if (jit_exchange_rewrites_code(cpu, mem, addr, 4)) return;
+    const ExchangeBesideCode report(mem, addr, 4);
     // A locked RMW is a store. The host-pointer fast path below writes
     // straight through the mapping and never reaches GuestMemory, so
     // nothing else marks the page. Record it up front and
@@ -109,7 +111,7 @@ extern "C" void jit_lock_or32(CpuState* cpu, GuestMemory* mem, u64 addr,
     // can free an object that is still live, whereas an extra dirty
     // page only costs it a rescan. Over-report, never under-report.
     write_watch::record_store(static_cast<GuestAddr>(addr), 4);
-    // Intel SDM Vol. 2: LOCK OR — atomic RMW; ZF/SF/PF from result, CF/OF cleared.
+    // Intel SDM Vol. 2: LOCK OR -- atomic RMW; ZF/SF/PF from result, CF/OF cleared.
     Byte* host = mem->host_ptr_store(addr, sizeof(u32));
     LockPrefixGuard guard(host, sizeof(u32));
     u32 previous = 0;
@@ -148,7 +150,7 @@ extern "C" void jit_lock_and32(CpuState* cpu, GuestMemory* mem, u64 addr,
     // can free an object that is still live, whereas an extra dirty
     // page only costs it a rescan. Over-report, never under-report.
     write_watch::record_store(static_cast<GuestAddr>(addr), 4);
-    // Intel SDM Vol. 2: LOCK AND — atomic RMW; ZF/SF/PF from result, CF/OF cleared.
+    // Intel SDM Vol. 2: LOCK AND -- atomic RMW; ZF/SF/PF from result, CF/OF cleared.
     Byte* host = mem->host_ptr_store(addr, sizeof(u32));
     LockPrefixGuard guard(host, sizeof(u32));
     u32 previous = 0;
@@ -187,7 +189,7 @@ extern "C" void jit_lock_xor32(CpuState* cpu, GuestMemory* mem, u64 addr,
     // can free an object that is still live, whereas an extra dirty
     // page only costs it a rescan. Over-report, never under-report.
     write_watch::record_store(static_cast<GuestAddr>(addr), 4);
-    // Intel SDM Vol. 2: LOCK XOR — atomic RMW; ZF/SF/PF from result, CF/OF cleared.
+    // Intel SDM Vol. 2: LOCK XOR -- atomic RMW; ZF/SF/PF from result, CF/OF cleared.
     Byte* host = mem->host_ptr_store(addr, sizeof(u32));
     LockPrefixGuard guard(host, sizeof(u32));
     u32 previous = 0;
@@ -260,7 +262,7 @@ extern "C" void jit_lock_neg32(CpuState* cpu, GuestMemory* mem, u64 addr) {
     write_watch::record_store(static_cast<GuestAddr>(addr), 4);
     // Intel SDM Vol. 2 NEG: two's complement; flags from 0 − DEST, and CF is
     // set exactly when the source was nonzero. update_flags_sub is a template,
-    // so passing u32 operands selects the 32-bit SF/OF/AF widths — do not
+    // so passing u32 operands selects the 32-bit SF/OF/AF widths -- do not
     // widen these to u64 or SF and OF come from bit 63 of a zero-extended value.
     Byte* host = mem->host_ptr_store(addr, sizeof(u32));
     LockPrefixGuard guard(host, sizeof(u32));
@@ -307,7 +309,7 @@ extern "C" void jit_lock_add32(CpuState* cpu, GuestMemory* mem, u64 addr,
     // can free an object that is still live, whereas an extra dirty
     // page only costs it a rescan. Over-report, never under-report.
     write_watch::record_store(static_cast<GuestAddr>(addr), 4);
-    // Intel SDM Vol. 2: LOCK ADD — atomic RMW with full arithmetic flags.
+    // Intel SDM Vol. 2: LOCK ADD -- atomic RMW with full arithmetic flags.
     Byte* host = mem->host_ptr_store(addr, sizeof(u32));
     LockPrefixGuard guard(host, sizeof(u32));
     u32 previous = 0;
@@ -345,7 +347,7 @@ extern "C" void jit_lock_sub32(CpuState* cpu, GuestMemory* mem, u64 addr,
     // can free an object that is still live, whereas an extra dirty
     // page only costs it a rescan. Over-report, never under-report.
     write_watch::record_store(static_cast<GuestAddr>(addr), 4);
-    // Intel SDM Vol. 2: LOCK SUB — atomic RMW with full arithmetic flags.
+    // Intel SDM Vol. 2: LOCK SUB -- atomic RMW with full arithmetic flags.
     Byte* host = mem->host_ptr_store(addr, sizeof(u32));
     LockPrefixGuard guard(host, sizeof(u32));
     u32 previous = 0;
@@ -394,14 +396,14 @@ extern "C" void jit_lock_inc32(CpuState* cpu, GuestMemory* mem, u64 addr) {
         const u32 val = result.value();
         const u32 incremented = val + 1u;
         diagnose_suspicious_inc32(cpu, addr, val);
-        cpu->materialize_lazy_flags();
-        const bool saved_cf = cpu->flags.cf();
-        cpu->flags.update_flags_add(val, 1u, incremented);
-        cpu->flags.set_cf(saved_cf);
         if (mem->write_u32(addr, incremented).is_err()) {
             jit_lock_raise_av(cpu, addr, true);
             return;
         }
+        cpu->materialize_lazy_flags();
+        const bool saved_cf = cpu->flags.cf();
+        cpu->flags.update_flags_add(val, 1u, incremented);
+        cpu->flags.set_cf(saved_cf);
         cpu->set_flag_op(CpuState::FlagOp::None);
         return;
     }
@@ -436,14 +438,14 @@ extern "C" void jit_lock_dec32(CpuState* cpu, GuestMemory* mem, u64 addr) {
         }
         const u32 val = result.value();
         const u32 decremented = val - 1u;
-        cpu->materialize_lazy_flags();
-        const bool saved_cf = cpu->flags.cf();
-        cpu->flags.update_flags_sub(val, 1u, decremented);
-        cpu->flags.set_cf(saved_cf);
         if (mem->write_u32(addr, decremented).is_err()) {
             jit_lock_raise_av(cpu, addr, true);
             return;
         }
+        cpu->materialize_lazy_flags();
+        const bool saved_cf = cpu->flags.cf();
+        cpu->flags.update_flags_sub(val, 1u, decremented);
+        cpu->flags.set_cf(saved_cf);
         cpu->set_flag_op(CpuState::FlagOp::None);
         return;
     }

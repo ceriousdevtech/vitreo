@@ -28,7 +28,7 @@
 #include <string>
 #include <string_view>
 
-namespace vitreo::winapi::live_diag {
+namespace vitreo::winapi::inline graphics::live_diag {
 
 /// A diagnostic enabled by the existence of a file. present() is cheap enough
 /// to call per draw.
@@ -148,4 +148,4 @@ void log(std::string_view text);
 
 }  // namespace caps
 
-}  // namespace vitreo::winapi::live_diag
+}  // namespace vitreo::winapi::graphics::live_diag

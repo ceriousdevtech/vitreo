@@ -62,7 +62,10 @@ struct IaResolveParams {
     /// The cut value: 0 the format's maximum (D3D11), 1 none, 2 0xFFFF,
     /// 3 0xFFFFFFFF (D3D12_INDEX_BUFFER_STRIP_CUT_VALUE + 1; ia_cut_mode).
     u32 cut_mode{0};
-    u32 pad[3]{};
+    /// 1: write only instance 0's ids; vitreo_ia_replicate (dispatched
+    /// after, over many threadgroups) writes the rest. 0: all of them here.
+    u32 split_instances{0};
+    u32 pad[2]{};
 };
 static_assert(sizeof(IaResolveParams) == 48);
 
@@ -90,7 +93,11 @@ inline constexpr u32 IA_RESOLVED_OVERFLOW = 4;             ///< 1: dropped
 inline constexpr u32 IA_RESOLVED_VERTICES = 5;             ///< total keys used
 /// The capture draw's argument block (4 or 5 words, D3D = Metal layout).
 inline constexpr u32 IA_RESOLVED_CAPTURE_ARGS = 8;
-inline constexpr u32 IA_RESOLVED_WORDS = 16;
+/// A non-indexed draw of every resolved primitive's vertices, one instance
+/// (D3D12_DRAW_ARGUMENTS: primitives x vertices per primitive, 1, 0, 0):
+/// a pass that draws the assembled primitives through the ids buffer.
+inline constexpr u32 IA_RESOLVED_PASS_ARGS = 16;
+inline constexpr u32 IA_RESOLVED_WORDS = 20;
 
 inline constexpr unsigned IA_RESOLVE_ARGS_INDEX = 1;
 inline constexpr unsigned IA_RESOLVE_INDICES_INDEX = 2;
@@ -180,11 +187,13 @@ inline constexpr u32 CAPTURE_HEADER_BYTES = 16;
         out[IA_RESOLVED_CAPTURE_ARGS + w] = args[w];
     }
     out[IA_RESOLVED_CAPTURE_ARGS + 1] = instances;
+    out[IA_RESOLVED_PASS_ARGS] = primitives * instances * vpp;
+    out[IA_RESOLVED_PASS_ARGS + 1] = 1u;
     return out;
 }
 
 [[nodiscard]] inline std::string ia_resolve_msl() {
-    char source[12288];
+    char source[16384];
     std::snprintf(source, sizeof(source), R"(#include <metal_stdlib>
 using namespace metal;
 
@@ -198,7 +207,8 @@ struct IaResolveParams {
     uint record_capacity;
     uint primitive_capacity;
     uint cut_mode;
-    uint pad0, pad1, pad2;
+    uint split_instances;
+    uint pad1, pad2;
 };
 
 static uint ia_index(constant IaResolveParams& p, device const uint* ib,
@@ -246,7 +256,39 @@ kernel void %s(
     uint t [[thread_index_in_threadgroup]])
 {
     threadgroup uint shared[4];
+    threadgroup atomic_uint list_max;
+    threadgroup atomic_uint list_any;
     const uint vpp = max(p.vertices_per_primitive, 1u);
+    // An indexed list without cuts: primitive i is indexes i * vpp up to
+    // i * vpp + vpp - 1, independent of every other, so all threads read
+    // and write their own; only the largest index is combined. Strips and
+    // cuts depend on every index before them and stay serial below.
+    const bool parallel_list =
+        p.indexed != 0u && p.assembly == 0u && p.cut_mode == 1u;
+    if (parallel_list) {
+        if (t == 0u) {
+            atomic_store_explicit(&list_max, 0u, memory_order_relaxed);
+            atomic_store_explicit(&list_any, 0u, memory_order_relaxed);
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        const uint count = args[0];
+        const uint start = args[2];
+        const uint listed = count / vpp * vpp;
+        const uint limit = p.primitive_capacity * vpp;
+        uint local_max = 0u;
+        bool local_any = false;
+        for (uint i = t; i < count; i += %uu) {
+            const uint v = ia_index(p, ib, start + i);
+            local_max = max(local_max, v);
+            local_any = true;
+            if (i < listed && i < limit) ids[i] = v;
+        }
+        if (local_any) {
+            atomic_fetch_max_explicit(&list_max, local_max, memory_order_relaxed);
+            atomic_store_explicit(&list_any, 1u, memory_order_relaxed);
+        }
+        threadgroup_barrier(mem_flags::mem_device | mem_flags::mem_threadgroup);
+    }
     if (t == 0u) {
         const uint count = args[0];
         uint instances = args[1];
@@ -258,6 +300,11 @@ kernel void %s(
                 : p.assembly == 1u ? (count >= vpp ? count - (vpp - 1u) : 0u)
                                    : count / vpp;
             stride = count;
+        } else if (parallel_list) {
+            primitives = count / vpp;
+            stride = atomic_load_explicit(&list_any, memory_order_relaxed) != 0u
+                ? atomic_load_explicit(&list_max, memory_order_relaxed) + 1u
+                : 0u;
         } else {
             // Serial: cuts and strip restarts depend on every index before.
             // IaResolveParams::cut_mode: 0 the format's maximum, 1 none.
@@ -347,6 +394,10 @@ kernel void %s(
             out[%u + w] = (w < 4u || p.indexed != 0u) ? args[w] : 0u;
         }
         out[%u + 1u] = instances;
+        out[%u] = primitives * instances * vpp;
+        out[%u + 1u] = 1u;
+        out[%u + 2u] = 0u;
+        out[%u + 3u] = 0u;
         capture[0] = stride;
         capture[1] = p.record_capacity;
     }
@@ -355,8 +406,10 @@ kernel void %s(
     const uint stride = shared[1];
     const uint instances = shared[2];
     const uint total = primitives * instances;
+    // split_instances: instance 0 only; vitreo_ia_replicate writes the rest.
+    const uint written = p.split_instances != 0u ? min(total, primitives) : total;
     if (p.indexed == 0u) {
-        for (uint q = t; q < total; q += %uu) {
+        for (uint q = t; q < written; q += %uu) {
             const uint j = q / primitives;
             const uint i = q - j * primitives;
             for (uint k = 0u; k < vpp; ++k) {
@@ -373,7 +426,7 @@ kernel void %s(
         }
     } else {
         // Instances past the first repeat the first one's keys, shifted.
-        for (uint q = primitives + t; q < total; q += %uu) {
+        for (uint q = primitives + t; q < written; q += %uu) {
             const uint j = q / primitives;
             const uint i = q - j * primitives;
             for (uint k = 0u; k < vpp; ++k) {
@@ -386,11 +439,53 @@ kernel void %s(
                   kIaResolveEntryPoint, IA_RESOLVE_ARGS_INDEX,
                   IA_RESOLVE_INDICES_INDEX, IA_RESOLVE_IDS_INDEX,
                   IA_RESOLVE_OUT_INDEX, IA_RESOLVE_CAPTURE_INDEX,
-                  IA_RESOLVED_PRIMITIVES, IA_RESOLVED_PRIMITIVES_PER_INSTANCE,
+                  IA_RESOLVE_THREADS, IA_RESOLVED_PRIMITIVES, IA_RESOLVED_PRIMITIVES_PER_INSTANCE,
                   IA_RESOLVED_KEY_STRIDE, IA_RESOLVED_INSTANCES,
                   IA_RESOLVED_OVERFLOW, IA_RESOLVED_VERTICES,
                   IA_RESOLVED_CAPTURE_ARGS, IA_RESOLVED_CAPTURE_ARGS,
+                  IA_RESOLVED_PASS_ARGS, IA_RESOLVED_PASS_ARGS,
+                  IA_RESOLVED_PASS_ARGS, IA_RESOLVED_PASS_ARGS,
                   IA_RESOLVE_THREADS, IA_RESOLVE_THREADS);
+    return source;
+}
+
+/// vitreo_ia_replicate: after a vitreo_ia_resolve run with split_instances,
+/// the ids of every instance past the first, over as many threadgroups as
+/// are dispatched: instance j's are instance 0's plus j x the key stride
+/// (what the resolve's own loop writes, one threadgroup at a time).
+inline constexpr const char* kIaReplicateEntryPoint = "vitreo_ia_replicate";
+inline constexpr unsigned IA_REPLICATE_IDS_INDEX = 1;
+inline constexpr unsigned IA_REPLICATE_OUT_INDEX = 2;
+
+[[nodiscard]] inline std::string ia_replicate_msl() {
+    char source[2048];
+    std::snprintf(source, sizeof(source), R"(#include <metal_stdlib>
+using namespace metal;
+
+kernel void %s(
+    constant uint& vpp_in [[buffer(0)]],
+    device uint* ids [[buffer(%u)]],
+    device const uint* out [[buffer(%u)]],
+    uint gid [[thread_position_in_grid]],
+    uint threads [[threads_per_grid]])
+{
+    const uint vpp = max(vpp_in, 1u);
+    const uint primitives = out[%u];
+    const uint stride = out[%u];
+    const uint instances = out[%u];
+    const uint total = primitives * instances;
+    for (uint q = primitives + gid; q < total; q += threads) {
+        const uint j = q / primitives;
+        const uint i = q - j * primitives;
+        for (uint k = 0u; k < vpp; ++k) {
+            ids[q * vpp + k] = j * stride + ids[i * vpp + k];
+        }
+    }
+}
+)",
+                  kIaReplicateEntryPoint, IA_REPLICATE_IDS_INDEX, IA_REPLICATE_OUT_INDEX,
+                  IA_RESOLVED_PRIMITIVES_PER_INSTANCE, IA_RESOLVED_KEY_STRIDE,
+                  IA_RESOLVED_INSTANCES);
     return source;
 }
 

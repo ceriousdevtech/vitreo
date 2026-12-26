@@ -269,3 +269,55 @@ TEST_F(DWriteManagerTest, ReleasingFontFaceInvalidatesUnreleasedTables) {
     EXPECT_EQ(cpu.gpr.rax, 0u);
     EXPECT_FALSE(memory.is_mapped(table_data));
 }
+
+// A UINT32 argument owns only the low half of its x64 register or stack slot;
+// the caller leaves the upper half as it was. OBS (Qt 6) passed glyph counts
+// with stale upper halves, read as 64-bit they failed E_INVALIDARG, and every
+// string they measured drew with zero advances.
+TEST_F(DWriteManagerTest, Uint32CountsIgnoreTheUpperHalfOfTheirSlot) {
+    const GuestAddr face = create_font_face();
+    ASSERT_NE(face, 0u);
+    constexpr GuestAddr CODEPOINT = DATA_BASE + 0x500;
+    constexpr GuestAddr GLYPH = DATA_BASE + 0x510;
+    constexpr GuestAddr METRICS = DATA_BASE + 0x520;
+    constexpr u64 kStale = 0x0000006100000000ull;
+    ASSERT_TRUE(memory.write_u32(CODEPOINT, 'h').is_ok());
+
+    Marshaler marshaler(memory);
+    marshaler.attach_cpu(cpu);
+    cpu.gpr.rcx = face;
+    cpu.gpr.rdx = CODEPOINT;
+    cpu.gpr.r8 = kStale | 1;
+    cpu.gpr.r9 = GLYPH;
+    manager.impl_FaceGetGlyphIndices(marshaler);
+    ASSERT_EQ(cpu.gpr.rax, 0u);
+    ASSERT_NE(memory.read_u16(GLYPH).value_or(0), 0u);
+
+    cpu.gpr.rcx = face;
+    cpu.gpr.rdx = GLYPH;
+    cpu.gpr.r8 = kStale | 1;
+    cpu.gpr.r9 = METRICS;
+    ASSERT_TRUE(memory.write_u64(cpu.gpr.rsp + 0x28, kStale).is_ok());  // isSideways FALSE
+    manager.impl_FaceGetDesignGlyphMetrics(marshaler);
+    ASSERT_EQ(cpu.gpr.rax, 0u);
+    EXPECT_GT(memory.read_u32(METRICS + 4).value_or(0), 0u);
+
+    u32 one = 0;
+    const float em = 13.0f;
+    std::memcpy(&one, &em, sizeof(one));
+    cpu.gpr.rcx = face;
+    cpu.sse.xmm[1].u32_[0] = one;
+    const float ppd = 1.0f;
+    std::memcpy(&one, &ppd, sizeof(one));
+    cpu.sse.xmm[2].u32_[0] = one;
+    cpu.gpr.r9 = 0;
+    ASSERT_TRUE(memory.write_u64(cpu.gpr.rsp + 0x28, kStale).is_ok());      // useGdiNatural
+    ASSERT_TRUE(memory.write_u64(cpu.gpr.rsp + 0x30, GLYPH).is_ok());
+    ASSERT_TRUE(memory.write_u64(cpu.gpr.rsp + 0x38, kStale | 1).is_ok());  // glyphCount
+    ASSERT_TRUE(memory.write_u64(cpu.gpr.rsp + 0x40, METRICS).is_ok());
+    ASSERT_TRUE(memory.write_u64(cpu.gpr.rsp + 0x48, kStale).is_ok());      // isSideways
+    ASSERT_TRUE(memory.write_u32(METRICS + 4, 0).is_ok());
+    manager.impl_FaceGetGdiCompatibleGlyphMetrics(marshaler);
+    ASSERT_EQ(cpu.gpr.rax, 0u);
+    EXPECT_GT(memory.read_u32(METRICS + 4).value_or(0), 0u);
+}

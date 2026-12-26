@@ -355,7 +355,7 @@ void pack_ff_fragment_uniforms(const FFPipelineState& state,
         append_bytes(out, padding.data(), sizeof(padding));
     }
 
-    // D3DTS_TEXTURE0..n — packed whenever any stage sets
+    // D3DTS_TEXTURE0..n -- packed whenever any stage sets
     // TEXTURETRANSFORMFLAGS so the constant-buffer layout matches both
     // pure-FF and hybrid FF fragment shaders.
     bool need_tex_matrices = false;

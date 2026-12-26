@@ -7,7 +7,7 @@
 #include "capsule/vfs/vfs.hpp"
 #include <algorithm>
 #include <cstring>
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/process/winexec_contract.inc"
 #include "winapi/advapi32/security/file_execute_access.hpp"
 #include "winapi/advapi32/security/security.hpp"

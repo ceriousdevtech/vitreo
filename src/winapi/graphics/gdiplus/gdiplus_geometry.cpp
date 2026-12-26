@@ -6,8 +6,8 @@
 /// GraphicsPathIterator pages, and every status, default and cursor rule
 /// Learn leaves open measured on Windows 11 with
 /// tools/oracle_probe/gdiplus_geometry_probe.c (.x64.expected /
-/// .x86.expected); quoted names are its cases. The geometry itself lives
-/// in gdiplus_geometry_math.cpp. Notes: .docs/contracts/gdiplus/geometry.md.
+/// .x86.expected); quoted names are its cases. The geometry itself lives in
+/// gdiplus_geometry_math.cpp.
 
 #include "winapi/graphics/gdiplus/gdiplus_geometry.hpp"
 #include "winapi/graphics/gdiplus/gdiplus.hpp"
@@ -18,7 +18,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 namespace {
 
@@ -179,13 +179,11 @@ bool iter_next_marker(GpPathIterator& it, i32& s, i32& e) {
 
 }  // namespace
 
-void register_geometry(GdiplusManager& mgr, HandlerMap& map) {
+namespace {
+
+void register_matrix_handlers(GdiplusManager& mgr, HandlerMap& map) {
     auto& objs = mgr.objects();
-    auto path_at = [&objs](Marshaler& m, usize i) { return objs.get<GpPath>(handle_arg(m, i)); };
     auto matrix_at = [&objs](Marshaler& m, usize i) { return objs.get<GpMatrix>(handle_arg(m, i)); };
-    auto iter_at = [&objs](Marshaler& m, usize i) {
-        return objs.get<GpPathIterator>(handle_arg(m, i));
-    };
 
     // ================================================================ Matrix
 
@@ -354,6 +352,12 @@ void register_geometry(GdiplusManager& mgr, HandlerMap& map) {
                                a->m.m22 == b->m.m22 && a->m.dx == b->m.dx && a->m.dy == b->m.dy);
         return Status::Ok;
     });
+}
+
+void register_path_lifetime_and_accessors(GdiplusManager& mgr, HandlerMap& map) {
+    auto& objs = mgr.objects();
+    auto path_at = [&objs](Marshaler& m, usize i) { return objs.get<GpPath>(handle_arg(m, i)); };
+    auto matrix_at = [&objs](Marshaler& m, usize i) { return objs.get<GpMatrix>(handle_arg(m, i)); };
 
     // ================================================================= Path
 
@@ -544,6 +548,11 @@ void register_geometry(GdiplusManager& mgr, HandlerMap& map) {
         }
         return Status::Ok;
     });
+}
+
+void register_path_construction(GdiplusManager& mgr, HandlerMap& map) {
+    auto& objs = mgr.objects();
+    auto path_at = [&objs](Marshaler& m, usize i) { return objs.get<GpPath>(handle_arg(m, i)); };
 
     // ---- AddPath* ----
     auto add_lines = [path_at](Marshaler& m, std::vector<PointF> pts) {
@@ -753,6 +762,12 @@ void register_geometry(GdiplusManager& mgr, HandlerMap& map) {
         p->new_figure = (p->types.back() & PathPointTypeCloseSubpath) != 0;
         return Status::Ok;
     });
+}
+
+void register_path_transform_and_hit_tests(GdiplusManager& mgr, HandlerMap& map) {
+    auto& objs = mgr.objects();
+    auto path_at = [&objs](Marshaler& m, usize i) { return objs.get<GpPath>(handle_arg(m, i)); };
+    auto matrix_at = [&objs](Marshaler& m, usize i) { return objs.get<GpMatrix>(handle_arg(m, i)); };
 
     // ---- Flatten / widen / outline / warp ----
     auto optional_matrix = [matrix_at](Marshaler& m, usize i, const Affine*& out, bool& bad) {
@@ -916,6 +931,14 @@ void register_geometry(GdiplusManager& mgr, HandlerMap& map) {
     reg(map, "GdipIsOutlineVisiblePathPointI", [outline_visible](Marshaler& m) {
         return outline_visible(m, {iarg_f(m, 1), iarg_f(m, 2)});
     });
+}
+
+void register_path_iterator(GdiplusManager& mgr, HandlerMap& map) {
+    auto& objs = mgr.objects();
+    auto path_at = [&objs](Marshaler& m, usize i) { return objs.get<GpPath>(handle_arg(m, i)); };
+    auto iter_at = [&objs](Marshaler& m, usize i) {
+        return objs.get<GpPathIterator>(handle_arg(m, i));
+    };
 
     // ========================================================= PathIterator
 
@@ -1120,6 +1143,16 @@ void register_geometry(GdiplusManager& mgr, HandlerMap& map) {
         write_i32(m, rc, e - s + 1);
         return Status::Ok;
     });
+}
+
+} // namespace
+
+void register_geometry(GdiplusManager& mgr, HandlerMap& map) {
+    register_matrix_handlers(mgr, map);
+    register_path_lifetime_and_accessors(mgr, map);
+    register_path_construction(mgr, map);
+    register_path_transform_and_hit_tests(mgr, map);
+    register_path_iterator(mgr, map);
 }
 
 }  // namespace vitreo::winapi::gdip

@@ -1,0 +1,3 @@
+export module=ucrtbase.dll image=ucrtbase.dll _tell=1933 _telli64=1934
+export module=msvcrt.dll image=msvcrt.dll _tell=949 _telli64=950
+export module=api-ms-win-crt-stdio-l1-1-0.dll image=ucrtbase.dll _tell=1933 _telli64=1934

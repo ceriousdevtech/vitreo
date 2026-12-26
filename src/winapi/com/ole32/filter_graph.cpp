@@ -8,11 +8,11 @@
 #include "filter_graph.hpp"
 #include "filter_graph_internal.hpp"
 #include "winapi/com/ole32/dshow_host.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 
 #include <mutex>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 std::optional<ComCoreManager::FilterGraphInterfaceBinding>
 ComCoreManager::filter_graph_binding(GuestAddr iface) const {
@@ -101,6 +101,13 @@ u32 ComCoreManager::filter_graph_query_interface(Marshaler& m) {
     }
 
     const auto binding = filter_graph_binding(this_ptr);
+    // An aggregated graph's interfaces answer through the controlling
+    // unknown (measured: iface_qi_delegates).
+    if (binding.has_value() && st->outer != 0 &&
+        binding->kind != FilterGraphInterfaceKind::OutputPin &&
+        binding->kind != FilterGraphInterfaceKind::MediaSample) {
+        return guest_query_interface(m, st->outer, riid_ptr, ppv_ptr);
+    }
     if (binding.has_value()) {
         const auto kind = binding->kind;
         // The pin and the sample count their own references (their
@@ -125,14 +132,20 @@ u32 ComCoreManager::filter_graph_query_interface(Marshaler& m) {
         }
     }
 
-    const GuestAddr out = resolve_filter_graph_iface(*st, iid_r.value());
+    GuestAddr out = resolve_filter_graph_iface(*st, iid_r.value());
+    bool addref_graph = true;
+    if (out == 0) out = resolve_filter_graph_ext(m, *st, iid_r.value(), addref_graph);
+    if (out != 0 && !addref_graph) {
+        (void)m.write_ptr(ppv_ptr, out);
+        return com::S_OK;
+    }
     if (out == 0) {
         const Guid& iid = iid_r.value();
-        graph_diag("qi miss iid=%08x-%04x-%04x\n", iid.Data1, iid.Data2,
-                   iid.Data3);
+        graph_diag("qi miss iid=%08x-%04x-%04x\n", iid.data1, iid.data2,
+                   iid.data3);
         std::fprintf(stderr,
                      "[ole32] FilterGraph QI E_NOINTERFACE iid=%08x-%04x-%04x\n",
-                     iid.Data1, iid.Data2, iid.Data3);
+                     iid.data1, iid.data2, iid.data3);
         return E_NOINTERFACE;
     }
 
@@ -148,6 +161,12 @@ u32 ComCoreManager::filter_graph_add_ref(Marshaler& m) {
         return 1;
     }
     const auto binding = filter_graph_binding(this_ptr);
+    if (binding.has_value() && st->outer != 0 &&
+        binding->kind != FilterGraphInterfaceKind::OutputPin &&
+        binding->kind != FilterGraphInterfaceKind::MediaSample) {
+        const u64 args[1] = {st->outer};
+        return guest_vtable_call(m, st->outer, 1, args, 1);
+    }
     if (binding.has_value()) {
         if (binding->kind == FilterGraphInterfaceKind::OutputPin) {
             return std::atomic_ref<u32>(st->output_pin_refs).fetch_add(1) + 1;
@@ -241,6 +260,10 @@ u32 ComCoreManager::filter_graph_release(Marshaler& m) {
     if (kind == FilterGraphInterfaceKind::MediaSample) {
         return release_count(st->sample_refs);
     }
+    if (st->outer != 0) {
+        const u64 args[1] = {st->outer};
+        return guest_vtable_call(m, st->outer, 2, args, 1);
+    }
 
     return release_filter_graph_ref(m, sid);
 }
@@ -304,6 +327,7 @@ u32 ComCoreManager::release_filter_graph_ref(Marshaler& m, u32 sid) {
             st.clock = 0;
         }
         release_guest_filters(m, st);
+        destroy_filter_graph_ext(m, st);
         erase_filter_graph(sid, st);
     }
     return rc;
@@ -353,4 +377,4 @@ u32 filter_graph_basic_audio_put_balance(ComCoreManager& mgr, Marshaler& m) {
     return mgr.filter_graph_basic_audio_put_balance(m);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

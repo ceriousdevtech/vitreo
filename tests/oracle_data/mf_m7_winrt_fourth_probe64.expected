@@ -1,0 +1,114 @@
+== M7 winrt fourth
+bits: 64
+container put "Asf" -> 00000000 key {430f6f6e-b6bf-4fc1-a0bd-9ee46eee2afb} get 00000000 "ASF" size 2
+container put "Avi" -> 00000000 key {7edfe8af-402f-4d76-a33c-619fd157d0f1} get 00000000 "AVI" size 2
+container put "Mpeg2" -> 00000000 key {bfc2dbf9-7bb4-4f8f-afde-e112c44ba882} get 00000000 "MPEG2" size 2
+container put "Mp3" -> 00000000 key {e438b912-83f1-4de6-9e3a-9ffbc6dd24d1} get 00000000 "MP3" size 2
+container put "Mpeg4" -> 00000000 key {dc6cd05d-b9d0-40ef-bd35-fa622c1ab28a} get 00000000 "MPEG4" size 2
+container put "Wave" -> 00000000 key {64c3453c-0f26-4741-be63-87bdf8bb935b} get 00000000 "WAVE" size 2
+container put "AacAdts" -> 00000000 key {132fd27d-0f02-43de-a301-38fbbbb3834e} get 00000000 "AACADTS" size 2
+container put "Flac" -> 00000000 key {31344aa3-05a9-42b5-901b-8e9d4257f75e} get 00000000 "FLAC" size 2
+container put "MPEG4" -> 00000000 key {dc6cd05d-b9d0-40ef-bd35-fa622c1ab28a} get 00000000 "MPEG4" size 2
+container put "mpeg4" -> 00000000 key {dc6cd05d-b9d0-40ef-bd35-fa622c1ab28a} get 00000000 "MPEG4" size 2
+container put "Pgs" -> 80070057 key - get 00000000 "" size 1
+container put "Srt" -> 80070057 key - get 00000000 "" size 1
+container put "Ssa" -> 80070057 key - get 00000000 "" size 1
+container put "VobSub" -> 80070057 key - get 00000000 "" size 1
+container put "" -> 00000000 key - get 00000000 "" size 1
+container put "NV12" -> 80070057 key - get 00000000 "" size 1
+timed put "Asf" -> 80070057 key - get 00000000 "" size 1
+timed put "Avi" -> 80070057 key - get 00000000 "" size 1
+timed put "Mpeg2" -> 80070057 key - get 00000000 "" size 1
+timed put "Mp3" -> 80070057 key - get 00000000 "" size 1
+timed put "Mpeg4" -> 80070057 key - get 00000000 "" size 1
+timed put "Wave" -> 80070057 key - get 00000000 "" size 1
+timed put "AacAdts" -> 80070057 key - get 00000000 "" size 1
+timed put "Flac" -> 80070057 key - get 00000000 "" size 1
+timed put "MPEG4" -> 80070057 key - get 00000000 "" size 1
+timed put "mpeg4" -> 80070057 key - get 00000000 "" size 1
+timed put "Pgs" -> 00000000 key {71f40e4a-1278-4442-b30d-39dd1d7722bc} get 00000000 "PGS" size 2
+timed put "Srt" -> 00000000 key {5e467f2e-77ca-4ca5-8391-d142ed4b76c8} get 00000000 "SRT" size 2
+timed put "Ssa" -> 00000000 key {57176a1b-1a9e-4eea-abef-c61760198ac4} get 00000000 "SSA" size 2
+timed put "VobSub" -> 00000000 key {6b8e40f4-8d2c-4ced-ad91-5960e45b4433} get 00000000 "VobSub" size 2
+timed put "" -> 00000000 key - get 00000000 "" size 1
+timed put "NV12" -> 80070057 key - get 00000000 "" size 1
+video fresh 00000000 ""
+video u32 value 00000000 "Unknown"
+video string value 00000000 "Unknown"
+video unknown guid 00000000 "{7A1C0760-4444-4D4D-0102-030405060708}"
+video NV12 guid 00000000 "NV12"
+video PCM guid 00000000 "{00000001-0000-0010-8000-00AA00389B71}"
+video MPEG4 container guid 00000000 "{DC6CD05D-B9D0-40EF-BD35-FA622C1AB28A}"
+video put guid string -> 00000000 00000000 "{3231564E-0000-0010-8000-00AA00389B71}"
+video flag then PCM guid 00000000 "{00000001-0000-0010-8000-00AA00389B71}"
+video flag then u32 00000000 "Unknown"
+video flag then absent 00000000 ""
+audio fresh 00000000 ""
+audio u32 value 00000000 "Unknown"
+audio string value 00000000 "Unknown"
+audio unknown guid 00000000 "{7A1C0760-4444-4D4D-0102-030405060708}"
+audio NV12 guid 00000000 "{3231564E-0000-0010-8000-00AA00389B71}"
+audio PCM guid 00000000 "PCM"
+audio MPEG4 container guid 00000000 "{DC6CD05D-B9D0-40EF-BD35-FA622C1AB28A}"
+audio put guid string -> 00000000 00000000 "{3231564E-0000-0010-8000-00AA00389B71}"
+audio flag then PCM guid 00000000 "{00000001-0000-0010-8000-00AA00389B71}"
+audio flag then u32 00000000 "Unknown"
+audio flag then absent 00000000 ""
+image fresh 00000000 ""
+image u32 value 00000000 "Unknown"
+image string value 00000000 "Unknown"
+image unknown guid 00000000 "Unknown"
+image NV12 guid 00000000 "NV12"
+image PCM guid 00000000 "Unknown"
+image MPEG4 container guid 00000000 "Unknown"
+image put guid string -> 00000000 00000000 "NV12"
+image flag then PCM guid 00000000 "Unknown"
+image flag then u32 00000000 "Unknown"
+image flag then absent 00000000 ""
+container fresh 00000000 ""
+container u32 value 00000000 "Unknown"
+container string value 00000000 "Unknown"
+container unknown guid 00000000 "Unknown"
+container NV12 guid 00000000 "Unknown"
+container PCM guid 00000000 "Unknown"
+container MPEG4 container guid 00000000 "MPEG4"
+container put guid string -> 00000000 00000000 "Unknown"
+container flag then PCM guid 00000000 "Unknown"
+container flag then u32 00000000 "Unknown"
+container flag then absent 00000000 ""
+timed fresh 00000000 ""
+timed u32 value 00000000 "Unknown"
+timed string value 00000000 "Unknown"
+timed unknown guid 00000000 "{7A1C0760-4444-4D4D-0102-030405060708}"
+timed NV12 guid 00000000 "{3231564E-0000-0010-8000-00AA00389B71}"
+timed PCM guid 00000000 "{00000001-0000-0010-8000-00AA00389B71}"
+timed MPEG4 container guid 00000000 "{DC6CD05D-B9D0-40EF-BD35-FA622C1AB28A}"
+timed put guid string -> 00000000 00000000 "{3231564E-0000-0010-8000-00AA00389B71}"
+timed flag then PCM guid 00000000 "{00000001-0000-0010-8000-00AA00389B71}"
+timed flag then u32 00000000 "Unknown"
+timed flag then absent 00000000 ""
+video double 5.5 Bitrate 8002000a 0 Width 00000000 0 Height 00000000 0 FrameRate 00000000 00000000 0 00000000 0 put_Numerator 00000000 ProfileId 8002000a 0 Stereo 8002000a 77 Spherical 8002000a 0 UserData 80028ca0 0 null
+video double 5.5 put_Width -> 00000000 then Height 00000000 0
+audio double 5.5 Bitrate 8002000a 77 SampleRate 8002000a 0 BitsPerSample 8002000a 0 IsSpatial 8002000a 77
+image double 5.5 Width 00000000 0 Height 00000000 0
+video string Bitrate 80028ca0 0 Width 00000000 0 Height 00000000 0 FrameRate 00000000 00000000 0 00000000 0 put_Numerator 00000000 ProfileId 80028ca0 0 Stereo 80028ca0 77 Spherical 80028ca0 0 UserData 80028ca0 0 null
+video string put_Width -> 00000000 then Height 00000000 0
+audio string Bitrate 80028ca0 77 SampleRate 80028ca0 0 BitsPerSample 80028ca0 0 IsSpatial 80028ca0 77
+image string Width 00000000 0 Height 00000000 0
+video int32 -7 Bitrate 8002000a 0 Width 00000000 0 Height 00000000 0 FrameRate 00000000 00000000 0 00000000 0 put_Numerator 00000000 ProfileId 00000000 -7 Stereo 8002000a 77 Spherical 8002000a 0 UserData 80028ca0 0 null
+video int32 -7 put_Width -> 00000000 then Height 00000000 0
+audio int32 -7 Bitrate 8002000a 77 SampleRate 8002000a 0 BitsPerSample 8002000a 0 IsSpatial 8002000a 77
+image int32 -7 Width 00000000 0 Height 00000000 0
+video u64 3:4 Bitrate 8002000a 0 Width 00000000 3 Height 00000000 4 FrameRate 00000000 00000000 3 00000000 4 put_Numerator 00000000 ProfileId 8002000a 0 Stereo 8002000a 77 Spherical 8002000a 0 UserData 80028ca0 0 null
+video u64 3:4 put_Width -> 00000000 then Height 00000000 4
+audio u64 3:4 Bitrate 8002000a 77 SampleRate 8002000a 0 BitsPerSample 8002000a 0 IsSpatial 8002000a 77
+image u64 3:4 Width 00000000 3 Height 00000000 4
+video u32 9 Bitrate 00000000 9 Width 00000000 0 Height 00000000 9 FrameRate 00000000 00000000 0 00000000 9 put_Numerator 00000000 ProfileId 00000000 9 Stereo 00000000 0 Spherical 00000000 1 UserData 80028ca0 0 null
+video u32 9 put_Width -> 00000000 then Height 00000000 9
+audio u32 9 Bitrate 00000000 72 SampleRate 00000000 9 BitsPerSample 00000000 9 IsSpatial 00000000 1
+image u32 9 Width 00000000 0 Height 00000000 9
+audio put_Bitrate 15 -> bytes 1 get 8
+audio put_Bitrate 16 -> bytes 2 get 16
+audio put_Bitrate 4294967295 -> bytes 536870911 get 4294967288
+audio bytes 0x40000000 -> Bitrate 00000000 0
+== end fourth

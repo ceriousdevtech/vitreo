@@ -1,0 +1,76 @@
+bits	20
+layout	14	4	8	c	10
+controls	1	2	5	6	7	8	9	a	b	c	d	e	f	10	11	12	13	14	15
+signer-types	1	2	3	4
+chain-layout	c	10	c	10	4
+errors	8009100c	80091004	8009100e	80091008	80091007	80091002	80090006	80070057
+export CryptMsgControl	4b8
+fixture signed
+verify	1	0
+verify-flags1	1	0
+verify-flags-all	1	0
+wrong-signer	0	8009100e
+verify-no-key	0	80091002
+verify-hash	0	80091004
+unknown0	0	8009100c
+unknown3	0	8009100c
+unknown4	0	8009100c
+unknown-max	0	8009100c
+ex-cert	1	0
+ex-flags-all	1	0
+ex-provider	1	0
+ex-bad-index	0	80091008
+ex-size-zero	1	0
+ex-size-short	1	0
+ex-size-long	1	0
+ex-key	1	0
+ex-empty-key	0	80091002
+ex-null-signer	0	80090006
+ex-unknown-signer-type	0	80070057
+ex-chain	1	0
+fixture badsig
+verify	0	c000a000
+verify-flags1	0	c000a000
+verify-flags-all	0	c000a000
+wrong-signer	0	8009100e
+verify-no-key	0	80091002
+verify-hash	0	80091004
+unknown0	0	8009100c
+unknown3	0	8009100c
+unknown4	0	8009100c
+unknown-max	0	8009100c
+ex-cert	0	c000a000
+ex-flags-all	0	c000a000
+ex-provider	0	c000a000
+ex-bad-index	0	80091008
+ex-size-zero	0	c000a000
+ex-size-short	0	c000a000
+ex-size-long	0	c000a000
+ex-key	0	c000a000
+ex-empty-key	0	80091002
+ex-null-signer	0	80090006
+ex-unknown-signer-type	0	80070057
+ex-chain	0	c000a000
+fixture badmd
+verify	0	80091007
+verify-flags1	0	80091007
+verify-flags-all	0	80091007
+wrong-signer	0	8009100e
+verify-no-key	0	80091007
+verify-hash	0	80091004
+unknown0	0	8009100c
+unknown3	0	8009100c
+unknown4	0	8009100c
+unknown-max	0	8009100c
+ex-cert	0	80091007
+ex-flags-all	0	80091007
+ex-provider	0	80091007
+ex-bad-index	0	80091008
+ex-size-zero	0	80091007
+ex-size-short	0	80091007
+ex-size-long	0	80091007
+ex-key	0	80091007
+ex-empty-key	0	80091007
+ex-null-signer	0	80091007
+ex-unknown-signer-type	0	80091007
+ex-chain	0	80091007

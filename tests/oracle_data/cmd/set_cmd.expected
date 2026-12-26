@@ -1,0 +1,47 @@
+#stdout 409
+zzq1=1
+zzq2=2
+el=0
+el=1
+zzq3=three
+zzq4="quoted"
+zzq5 = spaced
+zzq2=2
+zzq3=three
+zzq4="quoted"
+zzq5 = spaced
+el=1
+zzq6=a^&b
+zzq7=a&b
+zzq8=quote"in
+zzqA=x
+zzqB=a;b
+zzqC=trailing   
+[trailing   ]
+zzqD=x
+zzqE==eq
+zzqF=b=c
+el=1
+zzq2=2
+zzq3=three
+zzq4="quoted"
+zzq5 = spaced
+zzq6=a^&b
+zzq7=a&b
+zzq8=quote"in
+zzqA=x
+zzqB=a;b
+zzqC=trailing   
+zzqD=x
+zzqE==eq
+zzqF=b=c
+el=3
+el=1
+
+#stderr 161
+Environment variable zzqnone not defined
+The syntax of the command is incorrect.
+Environment variable zzq9 not defined
+Environment variable zzq9 not defined
+
+#exit 0

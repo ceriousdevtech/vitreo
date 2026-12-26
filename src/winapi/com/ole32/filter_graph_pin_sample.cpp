@@ -9,7 +9,7 @@
 #include <array>
 #include <string_view>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 GuestAddr ComCoreManager::ensure_graph_output_pin(Marshaler& m,
                                                   FilterGraphState& st) {
@@ -310,4 +310,4 @@ u32 ComCoreManager::filter_graph_media_sample(Marshaler& m, u32 op) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

@@ -4,10 +4,10 @@
 #include "test_vmem_fixture.hpp"
 #include <capsule/vfs/vfs.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <winapi/kernel32/kernel32_ext.hpp>
-#include <winapi/kernel32/memory/file_mapping.hpp>
+#include <winapi/system/ntdll/vm/file_mapping.hpp>
 #include <winapi/kernel32/memory/virtual_query.hpp>
 #include <algorithm>
 #include <cstring>

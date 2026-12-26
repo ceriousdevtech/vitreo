@@ -10,8 +10,9 @@
 #include <vitreo/common.hpp>
 
 #include <unordered_map>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 /// Font metrics kept per HFONT.
 ///
@@ -25,7 +26,7 @@ namespace vitreo::winapi {
 
 // Ternary raster operation codes. The low byte is an index and the middle two
 // bytes encode the boolean expression itself, which is why these are not
-// sequential — a guest may pass any of the 256 defined ROPs, and these six are
+// sequential -- a guest may pass any of the 256 defined ROPs, and these six are
 // the ones with a fast path.
 inline constexpr u32 SRCCOPY     = 0x00CC0020;  // D = S
 inline constexpr u32 SRCPAINT    = 0x00EE0086;  // D = D | S
@@ -33,8 +34,6 @@ inline constexpr u32 SRCAND      = 0x008800C6;  // D = D & S
 inline constexpr u32 SRCINVERT   = 0x00660046;  // D = D ^ S
 inline constexpr u32 NOTSRCCOPY  = 0x00330008;  // D = ~S
 inline constexpr u32 MERGEPAINT  = 0x00BB0226;  // D = ~S | D
-
-class Marshaler;
 
 /// Exports that answer from the DC's selected font itself rather than from the
 /// DC's pixels. Each returns the value the export returns, GDI_ERROR included.
@@ -108,4 +107,4 @@ void create_polygon_rgn(GdiManager& mgr, Marshaler& m, bool poly);
 
 } // namespace gdi_geometry_exports
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::gdi32

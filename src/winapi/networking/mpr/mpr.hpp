@@ -5,8 +5,8 @@
 
 #include "winapi/core/thunk_registry.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline mpr {
 
 DllExports create_mpr_thunks();
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::mpr

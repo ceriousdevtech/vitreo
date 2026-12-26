@@ -6,12 +6,14 @@
 #include <gtest/gtest.h>
 
 #include <vitreo/common.hpp>
+#include <vitreo/com_iids.hpp>
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
 #include "winapi/media/mfplat/mf_attributes.hpp"
 #include "winapi/media/mfplat/mfplat.hpp"
+#include "winapi/media/media_iids.hpp"
 
 #include <cstring>
 #include <map>
@@ -61,10 +63,8 @@ constexpr MfGuid K_UNK = guid(0x7a1c0007, 0x1111, 0x4a4a, 0x9b, 0x9b, 1, 2, 3, 4
 constexpr MfGuid K_NONE = guid(0x7a1c00ff, 0x1111, 0x4a4a, 0x9b, 0x9b, 1, 2, 3, 4, 5, 0xff);
 constexpr MfGuid V_GUID = guid(0x5e5e5e5e, 0x2222, 0x4b4b, 0x8c, 0x8c, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff);
 // SDK IIDs and attribute GUIDs.
-constexpr MfGuid IID_IUnknown_G = guid(0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46);
-constexpr MfGuid IID_IMFAttributes_G = guid(0x2cd2d921, 0xc447, 0x44a7, 0xa1, 0x3c, 0x4a, 0xda, 0xbf, 0xc2, 0x47, 0xe3);
+constexpr MfGuid IID_IUnknown_G = kIID_IUnknown;
 constexpr MfGuid IID_IMFMediaType_G = guid(0x44ae0fa8, 0xea31, 0x4109, 0x8d, 0x2e, 0x4c, 0xae, 0x49, 0x97, 0xc5, 0x55);
-constexpr MfGuid IID_IMFSample_G = guid(0xc40a00f2, 0xb93a, 0x4d80, 0xae, 0x8c, 0x5a, 0x1c, 0x63, 0x4f, 0x58, 0xe4);
 constexpr MfGuid MF_MT_MAJOR_TYPE = guid(0x48eba18e, 0xf8c9, 0x4687, 0xbf, 0x11, 0x0a, 0x74, 0xc9, 0xf9, 0x6a, 0x8f);
 constexpr MfGuid MF_MT_SUBTYPE = guid(0xf7e34c9a, 0x42e8, 0x4714, 0xb7, 0x4b, 0xcb, 0x29, 0xd7, 0x2c, 0x35, 0xe5);
 constexpr MfGuid MF_MT_ALL_SAMPLES_INDEPENDENT = guid(0xc9173739, 0x5e56, 0x461c, 0xb7, 0x13, 0x46, 0xfb, 0x99, 0x5c, 0xb9, 0x5f);
@@ -397,7 +397,7 @@ TEST_F(MfplatTest64, AttributesSettersGettersAndTypesMatchWindows) {
 
     // IUnknown: GetUnknown queries the guest object; E_NOINTERFACE passes through.
     const GuestAddr iid_unk = put_guid(DATA + 0x400, IID_IUnknown_G);
-    const GuestAddr iid_attr = put_guid(DATA + 0x410, IID_IMFAttributes_G);
+    const GuestAddr iid_attr = put_guid(DATA + 0x410, kIID_IMFAttributes);
     fill(out, 8, 0xCC);
     EXPECT_EQ(attr(a, GetUnknown, {k_unk, iid_unk, out}), S_OK_HR);
     EXPECT_EQ(rd_ptr(out), FAKE_UNK);
@@ -524,7 +524,7 @@ TEST_F(MfplatTest64, AttributesSettersGettersAndTypesMatchWindows) {
     ASSERT_NE(c, 0u);
     EXPECT_EQ(attr(c, SetUINT32, {k_u32, 42}), S_OK_HR);
     EXPECT_EQ(attr(c, SetString, {k_str, hello}), S_OK_HR);
-    const u32 expected_a_vs_c[5] = {0, 1, 0, 1, 1};   // OUR, THEIR, ALL, INTERSECTION, SMALLER
+    const u32 expected_a_vs_c[5] = {0, 1, 0, 1, 1};   // OUR, THEIR, all, INTERSECTION, SMALLER
     const u32 expected_c_vs_a[5] = {1, 0, 0, 1, 1};
     for (u32 t = 0; t < 5; ++t) {
         fill(out, 4, 0xCC);
@@ -635,14 +635,14 @@ TEST_F(MfplatTest64, MediaTypeIsEqualFlagsMatchWindows) {
     EXPECT_EQ(mt(t, GetRepresentation, {DATA + 0x90, out}), MF_E_UNSUPPORTED_REPRESENTATION_HR);
     EXPECT_EQ(rd_ptr(out), 0xCCCCCCCCCCCCCCCCull);   // measured: untouched
     fill(out, 8, 0xCC);
-    EXPECT_EQ(mt(t, QueryInterface, {put_guid(DATA + 0x300, IID_IMFAttributes_G), out}), S_OK_HR);
+    EXPECT_EQ(mt(t, QueryInterface, {put_guid(DATA + 0x300, kIID_IMFAttributes), out}), S_OK_HR);
     EXPECT_EQ(rd_ptr(out), t);
     EXPECT_EQ(mt(t, Release), 1u);
     EXPECT_EQ(mt(t, QueryInterface, {put_guid(DATA + 0x310, IID_IMFMediaType_G), out}), S_OK_HR);
     EXPECT_EQ(rd_ptr(out), t);
     EXPECT_EQ(mt(t, Release), 1u);
     fill(out, 8, 0xCC);
-    EXPECT_EQ(mt(t, QueryInterface, {put_guid(DATA + 0x320, IID_IMFSample_G), out}), E_NOINTERFACE_HR);
+    EXPECT_EQ(mt(t, QueryInterface, {put_guid(DATA + 0x320, kIID_IMFSample), out}), E_NOINTERFACE_HR);
     EXPECT_EQ(rd_ptr(out), 0u);
     EXPECT_EQ(mt(t, Release), 0u);
     EXPECT_EQ(mt(u, Release), 0u);

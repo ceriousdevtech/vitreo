@@ -1,7 +1,10 @@
+#include "winapi/user32/user32_switches.hpp"
 #include "resources.hpp"
 #include "windowing/model/diag_flags.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "core/base/diag_switches.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/user32/user32_internal.hpp"
 #include "winapi/user32/messages/user32_case.hpp"
@@ -10,8 +13,10 @@
 #include "windowing/model/message_box_layout.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 #include "ipc/hwnd_registry.hpp"
+#include "winapi/kernel32/memory/remote_memory.hpp"
+#include <unistd.h>
 #include "core/memory/guest_memory.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -20,7 +25,7 @@
 #include <algorithm>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 namespace {
 
@@ -97,9 +102,7 @@ i32 ResourceManager::message_box(windowing::HWND owner,
     i32 result = 0;
     // Headless / automated bring-up: answer the default button without a
     // Cocoa modal. Caption/text are already logged by the MessageBox thunks.
-    if (const char* auto_mb = std::getenv("VITREO_MESSAGEBOX_AUTO");
-        auto_mb != nullptr && auto_mb[0] != '\0' &&
-        std::strcmp(auto_mb, "0") != 0) {
+    if (switches::user32::messagebox_auto.read_now()) {
         result = default_button();
         std::fprintf(stderr,
                      "[msgbox] VITREO_MESSAGEBOX_AUTO -> %d ([%s] '%s')\n",
@@ -141,9 +144,7 @@ i32 ResourceManager::task_dialog(
                         : 0)]
             .id;
 
-    if (const char* auto_mb = std::getenv("VITREO_MESSAGEBOX_AUTO");
-        auto_mb != nullptr && auto_mb[0] != '\0' &&
-        std::strcmp(auto_mb, "0") != 0) {
+    if (switches::user32::messagebox_auto.read_now()) {
         std::fprintf(stderr,
                      "[msgbox] VITREO_MESSAGEBOX_AUTO -> %d ([%s] '%s')\n",
                      fallback, title.c_str(), instruction.c_str());
@@ -203,7 +204,7 @@ u32 ResourceManager::load_cursor(GuestAddr instance, u32 cursor_id) {
         static_cast<u16>(cursor_id));
     if (decoded.rgba.empty()) {
         // LoadCursor(hInstance, MAKEINTRESOURCE(id)) loads from the module
-        // only. A missing RT_GROUP_CURSOR is NULL — not a stock fallback.
+        // only. A missing RT_GROUP_CURSOR is NULL -- not a stock fallback.
         // Returning IDC_ARROW makes WM_SETCURSOR call SetCursor(arrow) on
         // every mouse move and undoes SetCursor(NULL).
         return 0;
@@ -835,8 +836,15 @@ u32 ResourceManager::get_desktop_window() const {
 }
 
 u32 ResourceManager::get_foreground_window() const {
+    // Learn, GetForegroundWindow: the window the user is working with, which
+    // may belong to another process. This process's own active window when it
+    // has one; otherwise the capsule's foreground window, whichever process
+    // made it active (a game started by a launcher asks before its own window
+    // exists, and on Windows gets the launcher's).
     if (m_cocoa_bridge != nullptr) {
-        return m_cocoa_bridge->active_hwnd();
+        if (const u32 own = m_cocoa_bridge->active_hwnd(); own != 0) return own;
+        if (const auto other = ipc::hwnd_registry_foreground()) return *other;
+        return 0;
     }
     return windowing::HWND_DESKTOP;
 }
@@ -851,6 +859,20 @@ bool ResourceManager::window_exists(u32 hwnd) const {
 }
 
 i32 ResourceManager::set_foreground_window(u32 hwnd) const {
+    // Learn: SetForegroundWindow takes any top-level window of the desktop.
+    // A window another Vitreo process owns is activated by that process.
+    if (m_hwnd_mgr != nullptr && !m_hwnd_mgr->is_valid(static_cast<windowing::HWND>(hwnd))) {
+        const auto remote = ipc::hwnd_registry_lookup(hwnd);
+        if (remote && remote->owner_host_pid != 0 &&
+            remote->owner_host_pid != static_cast<u32>(::getpid())) {
+            bool result = false;
+            if (ipc::remote_set_foreground_window(
+                    static_cast<pid_t>(remote->owner_host_pid), hwnd, result)) {
+                return result ? 1 : 0;
+            }
+            return 0;
+        }
+    }
     if (m_cocoa_bridge == nullptr) {
         return 1;
     }
@@ -867,404 +889,342 @@ i32 ResourceManager::set_foreground_window(u32 hwnd) const {
 
 namespace {
 
-// IsDialogMessage(hDlg, lpMsg). Vitreo has no dialog keyboard interface
-// (WM_GETDLGCODE, Tab/arrow traversal over WS_TABSTOP/WS_GROUP, Enter to the
-// default push button, Esc to IDCANCEL, mnemonics -- GetNextDlgTabItem is a
-// stub too), so nothing is processed: FALSE, and the caller translates and
-// dispatches the message itself, which is what Learn prescribes for a
-// message the dialog manager does not take. Keyboard messages are the ones
-// Windows would have processed, so they are reported once.
-void is_dialog_message_unprocessed(Marshaler& m) {
-    const GuestAddr msg = m.arg_ptr(1);
-    if (msg != 0) {
-        const u32 message = m.memory()
-                                .read_u32(msg + (m.cpu_is_64bit() ? 8u : 4u))
-                                .value_or(0);
-        if (message >= 0x0100 && message <= 0x0109) {  // WM_KEYFIRST..WM_UNICHAR
-            static std::atomic<bool> logged{false};
-            if (!logged.exchange(true)) {
-                std::fprintf(stderr,
-                    "[vitreo] UNIMPLEMENTED user32!IsDialogMessage: dialog "
-                    "keyboard navigation (Tab, arrows, Enter, Esc, mnemonics) "
-                    "is not processed\n");
-            }
-        }
+// MessageBoxW (4 args, stdcall_bytes=16)
+void user32_MessageBoxW(Marshaler& m, ResourceManager& mgr) {
+    const auto owner =
+        static_cast<windowing::HWND>(m.arg(0));
+    // Learn: NULL lpText → empty; NULL lpCaption → "Error".
+    std::string text;
+    if (m.arg_ptr(1) != 0) {
+        auto text_res = m.read_wide_string(m.arg_ptr(1));
+        text = text_res.is_ok() ? text_res.value() : "";
     }
+    std::string caption = "Error";
+    if (m.arg_ptr(2) != 0) {
+        auto caption_res = m.read_wide_string(m.arg_ptr(2));
+        caption = caption_res.is_ok() ? caption_res.value() : "Error";
+    }
+    u32 type = static_cast<u32>(m.arg(3));
+    // Always log: a modal MessageBox with VITREO_TRACE off looks like a
+    // silent hang (mach_msg in NSAlert). Caption/text are the diagnosis.
+    std::fprintf(stderr,
+                 "[msgbox] MessageBoxW: [%s] '%s' type=0x%x "
+                 "owner=0x%x caller=0x%llx\n",
+                 caption.c_str(), text.c_str(), type,
+                 static_cast<unsigned>(owner),
+                 static_cast<unsigned long long>(
+                     m.guest_return_address()));
+    i32 result = mgr.message_box(owner, caption, text, type);
+    m.set_return(static_cast<u64>(result));
+}
+
+// MessageBoxA (4 args, stdcall_bytes=16)
+void user32_MessageBoxA(Marshaler& m, ResourceManager& mgr) {
+    const auto owner =
+        static_cast<windowing::HWND>(m.arg(0));
+    std::string text;
+    if (m.arg_ptr(1) != 0) {
+        auto text_res = m.read_ansi_string(m.arg_ptr(1));
+        text = text_res.is_ok() ? text_res.value() : "";
+    }
+    std::string caption = "Error";
+    if (m.arg_ptr(2) != 0) {
+        auto caption_res = m.read_ansi_string(m.arg_ptr(2));
+        caption = caption_res.is_ok() ? caption_res.value() : "Error";
+    }
+    u32 type = static_cast<u32>(m.arg(3));
+    std::fprintf(stderr,
+                 "[msgbox] MessageBoxA: [%s] '%s' type=0x%x owner=0x%x\n",
+                 caption.c_str(), text.c_str(), type,
+                 static_cast<unsigned>(owner));
+    i32 result = mgr.message_box(owner, caption, text, type);
+    m.set_return(static_cast<u64>(result));
+}
+
+// MessageBoxExW (5 args, stdcall_bytes=20). Microsoft documents that
+// MessageBoxEx and MessageBox currently have identical behavior; the
+// language ID selects localized system button labels.
+void user32_MessageBoxExW(Marshaler& m, ResourceManager& mgr) {
+    const auto owner =
+        static_cast<windowing::HWND>(m.arg(0));
+    std::string text;
+    if (m.arg_ptr(1) != 0) {
+        auto text_res = m.read_wide_string(m.arg_ptr(1));
+        text = text_res.is_ok() ? text_res.value() : "";
+    }
+    std::string caption = "Error";
+    if (m.arg_ptr(2) != 0) {
+        auto caption_res = m.read_wide_string(m.arg_ptr(2));
+        caption = caption_res.is_ok() ? caption_res.value() : "Error";
+    }
+    const u32 type = static_cast<u32>(m.arg(3));
+    const u16 language = static_cast<u16>(m.arg(4));
+    std::fprintf(stderr,
+                 "[msgbox] MessageBoxExW: [%s] '%s' type=0x%x"
+                 " language=0x%x owner=0x%x\n",
+                 caption.c_str(), text.c_str(), type, language,
+                 static_cast<unsigned>(owner));
+    const i32 result = mgr.message_box(owner, caption, text, type);
+    m.set_return(static_cast<u64>(result));
+}
+
+// LoadCursorW/A, LoadIconW/A (hInstance, lpName): pointer-sized
+// arguments; a name is MAKEINTRESOURCE or a string. Failures carry
+// ERROR_RESOURCE_TYPE/NAME_NOT_FOUND (s3gdi_usermisc_probe).
+void user32_load_named(Marshaler& m, ResourceManager& mgr, bool cursor, bool wide) {
+    const GuestAddr instance = m.arg_ptr(0);
+    const GuestAddr name = m.arg_ptr(1);
+    u32 handle = 0;
+    if (name != 0 && name < 0x10000) {
+        handle = cursor ? mgr.load_cursor(instance, static_cast<u32>(name))
+                        : mgr.load_icon(instance, static_cast<u32>(name));
+    } else if (name != 0) {
+        std::u16string text;
+        for (u32 i = 0; i < 256; ++i) {
+            u32 unit = 0;
+            if (wide) {
+                const auto r = m.read_u16(name + i * 2);
+                if (r.is_err()) break;
+                unit = r.value();
+            } else {
+                const auto r = m.read_u8(name + i);
+                if (r.is_err()) break;
+                unit = r.value();
+            }
+            if (unit == 0) break;
+            // Resource names compare upper-cased (Learn: FindResource).
+            if (unit >= 'a' && unit <= 'z') unit -= 32;
+            text.push_back(static_cast<char16_t>(unit));
+        }
+        handle = cursor ? mgr.load_cursor_named(instance, text) : mgr.load_icon_named(instance, text);
+    }
+    if (handle == 0) set_last_error(mgr.resource_miss_error(instance, !cursor));
+    if (cursor && windowing::diag::input_diag()) {
+        std::fprintf(stderr, "[input] LoadCursor instance=0x%llx name=0x%llx -> 0x%x\n",
+                     static_cast<unsigned long long>(instance), static_cast<unsigned long long>(name), handle);
+    }
+    m.set_return(handle);
+}
+
+void user32_LoadCursorW(Marshaler& m, ResourceManager& mgr) { user32_load_named(m, mgr, true, true); }
+void user32_LoadCursorA(Marshaler& m, ResourceManager& mgr) { user32_load_named(m, mgr, true, false); }
+
+// LoadCursorFromFileA/W (1 arg, stdcall_bytes=4). Learn: loads a cursor
+// from a .cur or .ani file and returns NULL on failure. Vitreo has no
+// .cur/.ani decoder, so the correct answer is NULL with
+// ERROR_FILE_NOT_FOUND -- a caller is required to cope, and SimCity 4 does.
+//
+// Registering it at all is what matters most here: the generic
+// missing-export stub pops 0 stdcall bytes, so an unimplemented entry left
+// this call's 4 argument bytes on the guest stack and the caller
+// eventually returned through a corrupted frame.
+void user32_LoadCursorFromFile(Marshaler& m) {
+    set_last_error(error_codes::ERROR_FILE_NOT_FOUND);
+    m.set_return(0u);
+}
+
+void user32_LoadIconW(Marshaler& m, ResourceManager& mgr) { user32_load_named(m, mgr, false, true); }
+void user32_LoadIconA(Marshaler& m, ResourceManager& mgr) { user32_load_named(m, mgr, false, false); }
+
+// LoadStringW (4 args, stdcall_bytes=16)
+void user32_LoadStringW(Marshaler& m, ResourceManager& mgr) {
+    // HINSTANCE is pointer-sized (AS_DATAFILE handles live in the
+    // high arena -- truncating to u32 loses the mapping base).
+    GuestAddr instance = m.arg_ptr(0);
+    u32 id = static_cast<u32>(m.arg(1));
+    GuestAddr buf = m.arg_ptr(2);
+    u32 cch_max = static_cast<u32>(m.arg(3));
+    m.set_return(static_cast<u64>(
+        mgr.load_string(instance, id, buf, cch_max, m.cpu_is_64bit())));
+}
+
+// GetDesktopWindow (0 args, stdcall_bytes=0)
+void user32_GetDesktopWindow(Marshaler& m, ResourceManager& mgr) {
+    m.set_return(mgr.get_desktop_window());
+}
+
+// GetForegroundWindow (0 args, stdcall_bytes=0)
+void user32_GetForegroundWindow(Marshaler& m, ResourceManager& mgr) {
+    const u32 hwnd = mgr.get_foreground_window();
+    static u32 last_reported = 0xFFFFFFFFu;
+    static const bool focus_diag_on = switches::diag::focus_diag.enabled();
+    if (hwnd != last_reported && focus_diag_on) {
+        last_reported = hwnd;
+        std::fprintf(stderr, "[focus] GetForegroundWindow -> 0x%x\n",
+                     hwnd);
+    }
+    m.set_return(hwnd);
+}
+
+// SetForegroundWindow (1 arg, stdcall_bytes=4)
+void user32_SetForegroundWindow(Marshaler& m, ResourceManager& mgr) {
+    // NULL or an invalid window: 0 / ERROR_INVALID_WINDOW_HANDLE
+    // (s2msg_input_probe setforeground_null / _invalid).
+    u32 hwnd = static_cast<u32>(m.arg(0));
+    if (hwnd == 0 || !mgr.window_exists(hwnd)) {
+        set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
+        m.set_return(0);
+        return;
+    }
+    m.set_return(static_cast<u64>(mgr.set_foreground_window(hwnd)));
+}
+
+// CharUpperW/CharLowerW(LPWSTR lpsz): Learn -- a value whose high-order
+// bits are zero (IS_INTRESOURCE: the whole pointer on x64) is one
+// character and the mapped character comes back; otherwise the
+// NUL-terminated string is mapped in place and the pointer returned.
+// The mapping is USER's measured table (user32_case.hpp).
+void user32_case_w(Marshaler& m, u16 (*map)(u16)) {
+    const u64 arg = m.cpu_is_64bit() ? m.arg(0) : static_cast<u32>(m.arg(0));
+    if (arg <= 0xFFFFu) {
+        m.set_return(map(static_cast<u16>(arg)));
+        return;
+    }
+    const GuestAddr ptr = static_cast<GuestAddr>(arg);
+    for (GuestAddr p = ptr;; p += 2) {
+        auto unit = m.read_u16(p);
+        if (!unit.is_ok() || unit.value() == 0) break;
+        const u16 mapped = map(unit.value());
+        if (mapped != unit.value()) (void)m.write_u16(p, mapped);
+    }
+    m.set_return(arg);
+}
+
+// CharUpperA/CharLowerA: the same in the ANSI code page (the 1252 table).
+void user32_case_a(Marshaler& m, u8 (*map)(u8)) {
+    const u64 arg = m.cpu_is_64bit() ? m.arg(0) : static_cast<u32>(m.arg(0));
+    if (arg <= 0xFFFFu) {
+        m.set_return(map(static_cast<u8>(arg)));
+        return;
+    }
+    const GuestAddr ptr = static_cast<GuestAddr>(arg);
+    for (GuestAddr p = ptr;; ++p) {
+        auto byte = m.read_u8(p);
+        if (!byte.is_ok() || byte.value() == 0) break;
+        const u8 mapped = map(byte.value());
+        if (mapped != byte.value()) (void)m.write_u8(p, mapped);
+    }
+    m.set_return(arg);
+}
+
+// Char*BuffW/A(lpsz, cchLength): exactly cchLength units, NULs included;
+// returns cchLength (s2msg_input_probe charlowerbuffw_ret=5, _zero=0).
+void user32_buff_w(Marshaler& m, u16 (*map)(u16)) {
+    const GuestAddr p = m.arg_ptr(0);
+    const u32 cch = static_cast<u32>(m.arg(1));
+    for (u32 i = 0; i < cch; ++i) {
+        auto unit = m.read_u16(p + static_cast<GuestAddr>(i) * 2);
+        if (!unit.is_ok()) break;
+        const u16 mapped = map(unit.value());
+        if (mapped != unit.value()) (void)m.write_u16(p + static_cast<GuestAddr>(i) * 2, mapped);
+    }
+    m.set_return(cch);
+}
+
+void user32_buff_a(Marshaler& m, u8 (*map)(u8)) {
+    const GuestAddr p = m.arg_ptr(0);
+    const u32 cch = static_cast<u32>(m.arg(1));
+    for (u32 i = 0; i < cch; ++i) {
+        auto byte = m.read_u8(p + i);
+        if (!byte.is_ok()) break;
+        const u8 mapped = map(byte.value());
+        if (mapped != byte.value()) (void)m.write_u8(p + i, mapped);
+    }
+    m.set_return(cch);
+}
+
+void user32_CharLowerW(Marshaler& m) { user32_case_w(m, &user32_case::lower); }
+void user32_CharUpperW(Marshaler& m) { user32_case_w(m, &user32_case::upper); }
+void user32_CharLowerA(Marshaler& m) { user32_case_a(m, &user32_case::lower_ansi); }
+void user32_CharUpperA(Marshaler& m) { user32_case_a(m, &user32_case::upper_ansi); }
+void user32_CharUpperBuffA(Marshaler& m) { user32_buff_a(m, &user32_case::upper_ansi); }
+void user32_CharLowerBuffA(Marshaler& m) { user32_buff_a(m, &user32_case::lower_ansi); }
+void user32_CharUpperBuffW(Marshaler& m) { user32_buff_w(m, &user32_case::upper); }
+void user32_CharLowerBuffW(Marshaler& m) { user32_buff_w(m, &user32_case::lower); }
+
+// IsCharAlpha / IsCharAlphaNumeric / IsCharUpper / IsCharLower, A and W.
+// Learn: "determined by the semantics of the language selected by the
+// user". Windows answers from the GetStringTypeW CT_CTYPE1 table -- alpha
+// is C1_ALPHA, alphanumeric C1_ALPHA|C1_DIGIT, upper C1_UPPER, lower
+// C1_LOWER -- and the A forms first convert the byte through CP_ACP
+// (u32_char_dde_probe: ischarw == ctype1 at 48 code points, ischara ==
+// acpc1 for all 256 bytes). Only the low WCHAR / CHAR of the argument is
+// used (ischaralphaw_hiword, ischaralphaa_hibyte); TRUE is 1 and the last
+// error is untouched.
+void user32_IsCharAlphaA(Marshaler& m) { m.set_return(user32_char_class_a(m.arg(0), kIsCharAlpha)); }
+void user32_IsCharAlphaNumericA(Marshaler& m) { m.set_return(user32_char_class_a(m.arg(0), kIsCharAlphaNumeric)); }
+void user32_IsCharUpperA(Marshaler& m) { m.set_return(user32_char_class_a(m.arg(0), kIsCharUpper)); }
+void user32_IsCharLowerA(Marshaler& m) { m.set_return(user32_char_class_a(m.arg(0), kIsCharLower)); }
+void user32_IsCharAlphaW(Marshaler& m) { m.set_return(user32_char_class_w(m.arg(0), kIsCharAlpha)); }
+void user32_IsCharAlphaNumericW(Marshaler& m) { m.set_return(user32_char_class_w(m.arg(0), kIsCharAlphaNumeric)); }
+void user32_IsCharUpperW(Marshaler& m) { m.set_return(user32_char_class_w(m.arg(0), kIsCharUpper)); }
+
+void user32_ExitWindowsEx(Marshaler& m) {
+    // BOOL ExitWindowsEx(UINT uFlags, DWORD dwReason). Learn: shutting
+    // down or restarting needs SE_SHUTDOWN_NAME; EWX_LOGOFF ends every
+    // process of the logon session. A guest may neither power off nor
+    // log off the Mac, and ending the capsule's session is not
+    // implemented, so the request fails where it is made instead of
+    // reporting a shutdown that never happens.
+    constexpr u32 kShutdownActions = 0x1u | 0x2u | 0x8u;  // SHUTDOWN|REBOOT|POWEROFF
+    const u32 flags = m.arg32(0);
+    (void)m.arg32(1);
+    static std::atomic_flag reported = ATOMIC_FLAG_INIT;
+    if (!reported.test_and_set()) {
+        std::fprintf(stderr,
+                     "[vitreo] UNIMPLEMENTED user32!ExitWindowsEx: flags 0x%x "
+                     "(no guest-initiated logoff or host shutdown)\n", flags);
+    }
+    set_last_error((flags & kShutdownActions) != 0
+                       ? 1314u   // ERROR_PRIVILEGE_NOT_HELD
+                       : error_codes::ERROR_NOT_SUPPORTED);
     m.set_return(0);
 }
+
+constexpr ExportRow<ResourceManager> kResourceExports[] = {
+    row<ResourceManager, user32_MessageBoxW>("MessageBoxW", 1, 16),
+    row<ResourceManager, user32_MessageBoxA>("MessageBoxA", 2, 16),
+    row<ResourceManager, user32_MessageBoxExW>("MessageBoxExW", 0, 20),
+    row<ResourceManager, user32_LoadCursorW>("LoadCursorW", 3, 8),
+    row<ResourceManager, user32_LoadCursorA>("LoadCursorA", 4, 8),
+    row<ResourceManager, user32_LoadCursorFromFile>("LoadCursorFromFileA", 0, 4),
+    row<ResourceManager, user32_LoadCursorFromFile>("LoadCursorFromFileW", 0, 4),
+    row<ResourceManager, user32_LoadIconW>("LoadIconW", 5, 8),
+    row<ResourceManager, user32_LoadIconA>("LoadIconA", 6, 8),
+    row<ResourceManager, user32_LoadStringW>("LoadStringW", 7, 16),
+    row<ResourceManager, user32_GetDesktopWindow>("GetDesktopWindow", 8, 0),
+    row<ResourceManager, user32_GetForegroundWindow>("GetForegroundWindow", 9, 0),
+    row<ResourceManager, user32_SetForegroundWindow>("SetForegroundWindow", 10, 4),
+    row<ResourceManager, user32_CharLowerW>("CharLowerW", 11, 4),
+    row<ResourceManager, user32_CharUpperW>("CharUpperW", 12, 4),
+    row<ResourceManager, user32_CharLowerA>("CharLowerA", 0, 4),
+    row<ResourceManager, user32_CharUpperA>("CharUpperA", 0, 4),
+    row<ResourceManager, user32_CharUpperBuffA>("CharUpperBuffA", 0, 8),
+    row<ResourceManager, user32_CharLowerBuffA>("CharLowerBuffA", 0, 8),
+    row<ResourceManager, user32_CharUpperBuffW>("CharUpperBuffW", 0, 8),
+    row<ResourceManager, user32_CharLowerBuffW>("CharLowerBuffW", 0, 8),
+    row<ResourceManager, user32_IsCharAlphaA>("IsCharAlphaA", 0, 4),
+    row<ResourceManager, user32_IsCharAlphaNumericA>("IsCharAlphaNumericA", 0, 4),
+    row<ResourceManager, user32_IsCharUpperA>("IsCharUpperA", 0, 4),
+    row<ResourceManager, user32_IsCharLowerA>("IsCharLowerA", 0, 4),
+    row<ResourceManager, user32_IsCharAlphaW>("IsCharAlphaW", 0, 4),
+    row<ResourceManager, user32_IsCharAlphaNumericW>("IsCharAlphaNumericW", 0, 4),
+    row<ResourceManager, user32_IsCharUpperW>("IsCharUpperW", 0, 4),
+    row<ResourceManager, user32_ExitWindowsEx>("ExitWindowsEx", 13, 8),
+    // NOTE: GetDlgItemTextW, GetWindowTextW, SetWindowTextW, and SetDlgItemTextW
+    // are now in dialog.cpp since they need CocoaBridge access for native control updates
+
+    // IsDialogMessage / IsDialogMessageA / IsDialogMessageW: the dialog
+    // manager (dialogs/dialog_keyboard.cpp).
+};
 
 } // namespace
 
 DllExports create_resource_thunks(ResourceManager& mgr) {
     DllExports exports;
     exports.entries.reserve(20);
-
-    // MessageBoxW (4 args, stdcall_bytes=16)
-    exports.entries.push_back(ExportEntry{
-        "MessageBoxW", 1,
-        [&mgr](Marshaler& m) {
-            const auto owner =
-                static_cast<windowing::HWND>(m.arg(0));
-            // Learn: NULL lpText → empty; NULL lpCaption → "Error".
-            std::string text;
-            if (m.arg_ptr(1) != 0) {
-                auto text_res = m.read_wide_string(m.arg_ptr(1));
-                text = text_res.is_ok() ? text_res.value() : "";
-            }
-            std::string caption = "Error";
-            if (m.arg_ptr(2) != 0) {
-                auto caption_res = m.read_wide_string(m.arg_ptr(2));
-                caption = caption_res.is_ok() ? caption_res.value() : "Error";
-            }
-            u32 type = static_cast<u32>(m.arg(3));
-            // Always log: a modal MessageBox with VITREO_TRACE off looks like a
-            // silent hang (mach_msg in NSAlert). Caption/text are the diagnosis.
-            std::fprintf(stderr,
-                         "[msgbox] MessageBoxW: [%s] '%s' type=0x%x "
-                         "owner=0x%x caller=0x%llx\n",
-                         caption.c_str(), text.c_str(), type,
-                         static_cast<unsigned>(owner),
-                         static_cast<unsigned long long>(
-                             m.guest_return_address()));
-            i32 result = mgr.message_box(owner, caption, text, type);
-            m.set_return(static_cast<u64>(result));
-        },
-        16
-    });
-    // MessageBoxA (4 args, stdcall_bytes=16)
-    exports.entries.push_back(ExportEntry{
-        "MessageBoxA", 2,
-        [&mgr](Marshaler& m) {
-            const auto owner =
-                static_cast<windowing::HWND>(m.arg(0));
-            std::string text;
-            if (m.arg_ptr(1) != 0) {
-                auto text_res = m.read_ansi_string(m.arg_ptr(1));
-                text = text_res.is_ok() ? text_res.value() : "";
-            }
-            std::string caption = "Error";
-            if (m.arg_ptr(2) != 0) {
-                auto caption_res = m.read_ansi_string(m.arg_ptr(2));
-                caption = caption_res.is_ok() ? caption_res.value() : "Error";
-            }
-            u32 type = static_cast<u32>(m.arg(3));
-            std::fprintf(stderr,
-                         "[msgbox] MessageBoxA: [%s] '%s' type=0x%x owner=0x%x\n",
-                         caption.c_str(), text.c_str(), type,
-                         static_cast<unsigned>(owner));
-            i32 result = mgr.message_box(owner, caption, text, type);
-            m.set_return(static_cast<u64>(result));
-        },
-        16
-    });
-    // MessageBoxExW (5 args, stdcall_bytes=20). Microsoft documents that
-    // MessageBoxEx and MessageBox currently have identical behavior; the
-    // language ID selects localized system button labels.
-    exports.entries.push_back(ExportEntry{
-        "MessageBoxExW", 0,
-        [&mgr](Marshaler& m) {
-            const auto owner =
-                static_cast<windowing::HWND>(m.arg(0));
-            std::string text;
-            if (m.arg_ptr(1) != 0) {
-                auto text_res = m.read_wide_string(m.arg_ptr(1));
-                text = text_res.is_ok() ? text_res.value() : "";
-            }
-            std::string caption = "Error";
-            if (m.arg_ptr(2) != 0) {
-                auto caption_res = m.read_wide_string(m.arg_ptr(2));
-                caption = caption_res.is_ok() ? caption_res.value() : "Error";
-            }
-            const u32 type = static_cast<u32>(m.arg(3));
-            const u16 language = static_cast<u16>(m.arg(4));
-            std::fprintf(stderr,
-                         "[msgbox] MessageBoxExW: [%s] '%s' type=0x%x"
-                         " language=0x%x owner=0x%x\n",
-                         caption.c_str(), text.c_str(), type, language,
-                         static_cast<unsigned>(owner));
-            const i32 result = mgr.message_box(owner, caption, text, type);
-            m.set_return(static_cast<u64>(result));
-        },
-        20
-    });
-    // LoadCursorW/A, LoadIconW/A (hInstance, lpName): pointer-sized
-    // arguments; a name is MAKEINTRESOURCE or a string. Failures carry
-    // ERROR_RESOURCE_TYPE/NAME_NOT_FOUND (s3gdi_usermisc_probe).
-    const auto load_named = [&mgr](Marshaler& m, bool cursor, bool wide) {
-        const GuestAddr instance = m.arg_ptr(0);
-        const GuestAddr name = m.arg_ptr(1);
-        u32 handle = 0;
-        if (name != 0 && name < 0x10000) {
-            handle = cursor ? mgr.load_cursor(instance, static_cast<u32>(name))
-                            : mgr.load_icon(instance, static_cast<u32>(name));
-        } else if (name != 0) {
-            std::u16string text;
-            for (u32 i = 0; i < 256; ++i) {
-                u32 unit = 0;
-                if (wide) {
-                    const auto r = m.read_u16(name + i * 2);
-                    if (r.is_err()) break;
-                    unit = r.value();
-                } else {
-                    const auto r = m.read_u8(name + i);
-                    if (r.is_err()) break;
-                    unit = r.value();
-                }
-                if (unit == 0) break;
-                // Resource names compare upper-cased (Learn: FindResource).
-                if (unit >= 'a' && unit <= 'z') unit -= 32;
-                text.push_back(static_cast<char16_t>(unit));
-            }
-            handle = cursor ? mgr.load_cursor_named(instance, text) : mgr.load_icon_named(instance, text);
-        }
-        if (handle == 0) set_last_error(mgr.resource_miss_error(instance, !cursor));
-        if (cursor && windowing::diag::input_diag()) {
-            std::fprintf(stderr, "[input] LoadCursor instance=0x%llx name=0x%llx -> 0x%x\n",
-                         static_cast<unsigned long long>(instance), static_cast<unsigned long long>(name), handle);
-        }
-        m.set_return(handle);
-    };
-    exports.entries.push_back(ExportEntry{"LoadCursorW", 3, [load_named](Marshaler& m) { load_named(m, true, true); }, 8});
-    exports.entries.push_back(ExportEntry{"LoadCursorA", 4, [load_named](Marshaler& m) { load_named(m, true, false); }, 8});
-    // LoadCursorFromFileA/W (1 arg, stdcall_bytes=4). Learn: loads a cursor
-    // from a .cur or .ani file and returns NULL on failure. Vitreo has no
-    // .cur/.ani decoder, so the honest answer is NULL with
-    // ERROR_FILE_NOT_FOUND -- a caller is required to cope, and SimCity 4 does.
-    //
-    // Registering it at all is what matters most here: the generic
-    // missing-export stub pops 0 stdcall bytes, so an unimplemented entry left
-    // this call's 4 argument bytes on the guest stack and the caller
-    // eventually returned through a corrupted frame.
-    const auto load_cursor_from_file = [](Marshaler& m) {
-        set_last_error(error_codes::ERROR_FILE_NOT_FOUND);
-        m.set_return(0u);
-    };
-    exports.entries.push_back(ExportEntry{
-        "LoadCursorFromFileA", 0, load_cursor_from_file, 4
-    });
-    exports.entries.push_back(ExportEntry{
-        "LoadCursorFromFileW", 0, load_cursor_from_file, 4
-    });
-    exports.entries.push_back(ExportEntry{"LoadIconW", 5, [load_named](Marshaler& m) { load_named(m, false, true); }, 8});
-    exports.entries.push_back(ExportEntry{"LoadIconA", 6, [load_named](Marshaler& m) { load_named(m, false, false); }, 8});
-    // LoadStringW (4 args, stdcall_bytes=16)
-    exports.entries.push_back(ExportEntry{
-        "LoadStringW", 7,
-        [&mgr](Marshaler& m) {
-            // HINSTANCE is pointer-sized (AS_DATAFILE handles live in the
-            // high arena — truncating to u32 loses the mapping base).
-            GuestAddr instance = m.arg_ptr(0);
-            u32 id = static_cast<u32>(m.arg(1));
-            GuestAddr buf = m.arg_ptr(2);
-            u32 cch_max = static_cast<u32>(m.arg(3));
-            m.set_return(static_cast<u64>(
-                mgr.load_string(instance, id, buf, cch_max, m.cpu_is_64bit())));
-        },
-        16
-    });
-    // GetDesktopWindow (0 args, stdcall_bytes=0)
-    exports.entries.push_back(ExportEntry{
-        "GetDesktopWindow", 8,
-        [&mgr](Marshaler& m) {
-            m.set_return(mgr.get_desktop_window());
-        },
-        0
-    });
-    // GetForegroundWindow (0 args, stdcall_bytes=0)
-    exports.entries.push_back(ExportEntry{
-        "GetForegroundWindow", 9,
-        [&mgr](Marshaler& m) {
-            const u32 hwnd = mgr.get_foreground_window();
-            static u32 last_reported = 0xFFFFFFFFu;
-            if (hwnd != last_reported && std::getenv("VITREO_FOCUS_DIAG")) {
-                last_reported = hwnd;
-                std::fprintf(stderr, "[focus] GetForegroundWindow -> 0x%x\n",
-                             hwnd);
-            }
-            m.set_return(hwnd);
-        },
-        0
-    });
-    // SetForegroundWindow (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "SetForegroundWindow", 10,
-        [&mgr](Marshaler& m) {
-            // NULL or an invalid window: 0 / ERROR_INVALID_WINDOW_HANDLE
-            // (s2msg_input_probe setforeground_null / _invalid).
-            u32 hwnd = static_cast<u32>(m.arg(0));
-            if (hwnd == 0 || !mgr.window_exists(hwnd)) {
-                set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
-                m.set_return(0);
-                return;
-            }
-            m.set_return(static_cast<u64>(mgr.set_foreground_window(hwnd)));
-        },
-        4
-    });
-
-    // CharUpperW/CharLowerW(LPWSTR lpsz): Learn -- a value whose high-order
-    // bits are zero (IS_INTRESOURCE: the whole pointer on x64) is one
-    // character and the mapped character comes back; otherwise the
-    // NUL-terminated string is mapped in place and the pointer returned.
-    // The mapping is USER's measured table (user32_case.hpp).
-    const auto case_w = [](Marshaler& m, u16 (*map)(u16)) {
-        const u64 arg = m.cpu_is_64bit() ? m.arg(0) : static_cast<u32>(m.arg(0));
-        if (arg <= 0xFFFFu) {
-            m.set_return(map(static_cast<u16>(arg)));
-            return;
-        }
-        const GuestAddr ptr = static_cast<GuestAddr>(arg);
-        for (GuestAddr p = ptr;; p += 2) {
-            auto unit = m.read_u16(p);
-            if (!unit.is_ok() || unit.value() == 0) break;
-            const u16 mapped = map(unit.value());
-            if (mapped != unit.value()) (void)m.write_u16(p, mapped);
-        }
-        m.set_return(arg);
-    };
-    // CharUpperA/CharLowerA: the same in the ANSI code page (the 1252 table).
-    const auto case_a = [](Marshaler& m, u8 (*map)(u8)) {
-        const u64 arg = m.cpu_is_64bit() ? m.arg(0) : static_cast<u32>(m.arg(0));
-        if (arg <= 0xFFFFu) {
-            m.set_return(map(static_cast<u8>(arg)));
-            return;
-        }
-        const GuestAddr ptr = static_cast<GuestAddr>(arg);
-        for (GuestAddr p = ptr;; ++p) {
-            auto byte = m.read_u8(p);
-            if (!byte.is_ok() || byte.value() == 0) break;
-            const u8 mapped = map(byte.value());
-            if (mapped != byte.value()) (void)m.write_u8(p, mapped);
-        }
-        m.set_return(arg);
-    };
-    // Char*BuffW/A(lpsz, cchLength): exactly cchLength units, NULs included;
-    // returns cchLength (s2msg_input_probe charlowerbuffw_ret=5, _zero=0).
-    const auto buff_w = [](Marshaler& m, u16 (*map)(u16)) {
-        const GuestAddr p = m.arg_ptr(0);
-        const u32 cch = static_cast<u32>(m.arg(1));
-        for (u32 i = 0; i < cch; ++i) {
-            auto unit = m.read_u16(p + static_cast<GuestAddr>(i) * 2);
-            if (!unit.is_ok()) break;
-            const u16 mapped = map(unit.value());
-            if (mapped != unit.value()) (void)m.write_u16(p + static_cast<GuestAddr>(i) * 2, mapped);
-        }
-        m.set_return(cch);
-    };
-    const auto buff_a = [](Marshaler& m, u8 (*map)(u8)) {
-        const GuestAddr p = m.arg_ptr(0);
-        const u32 cch = static_cast<u32>(m.arg(1));
-        for (u32 i = 0; i < cch; ++i) {
-            auto byte = m.read_u8(p + i);
-            if (!byte.is_ok()) break;
-            const u8 mapped = map(byte.value());
-            if (mapped != byte.value()) (void)m.write_u8(p + i, mapped);
-        }
-        m.set_return(cch);
-    };
-    exports.entries.push_back(ExportEntry{
-        "CharLowerW", 11,
-        [case_w](Marshaler& m) { case_w(m, &user32_case::lower); }, 4});
-    exports.entries.push_back(ExportEntry{
-        "CharUpperW", 12,
-        [case_w](Marshaler& m) { case_w(m, &user32_case::upper); }, 4});
-    exports.entries.push_back(ExportEntry{
-        "CharLowerA", 0,
-        [case_a](Marshaler& m) { case_a(m, &user32_case::lower_ansi); }, 4});
-    exports.entries.push_back(ExportEntry{
-        "CharUpperA", 0,
-        [case_a](Marshaler& m) { case_a(m, &user32_case::upper_ansi); }, 4});
-    exports.entries.push_back(ExportEntry{
-        "CharUpperBuffA", 0,
-        [buff_a](Marshaler& m) { buff_a(m, &user32_case::upper_ansi); }, 8});
-    exports.entries.push_back(ExportEntry{
-        "CharLowerBuffA", 0,
-        [buff_a](Marshaler& m) { buff_a(m, &user32_case::lower_ansi); }, 8});
-    exports.entries.push_back(ExportEntry{
-        "CharUpperBuffW", 0,
-        [buff_w](Marshaler& m) { buff_w(m, &user32_case::upper); }, 8});
-    exports.entries.push_back(ExportEntry{
-        "CharLowerBuffW", 0,
-        [buff_w](Marshaler& m) { buff_w(m, &user32_case::lower); }, 8});
-
-    // IsCharAlpha / IsCharAlphaNumeric / IsCharUpper / IsCharLower, A and W.
-    // Learn: "determined by the semantics of the language selected by the
-    // user". Windows answers from the GetStringTypeW CT_CTYPE1 table -- alpha
-    // is C1_ALPHA, alphanumeric C1_ALPHA|C1_DIGIT, upper C1_UPPER, lower
-    // C1_LOWER -- and the A forms first convert the byte through CP_ACP
-    // (u32_char_dde_probe: ischarw == ctype1 at 48 code points, ischara ==
-    // acpc1 for all 256 bytes). Only the low WCHAR / CHAR of the argument is
-    // used (ischaralphaw_hiword, ischaralphaa_hibyte); TRUE is 1 and the last
-    // error is untouched.
-    exports.entries.push_back(ExportEntry{
-        "IsCharAlphaA", 0,
-        [](Marshaler& m) { m.set_return(user32_char_class_a(m.arg(0), kIsCharAlpha)); }, 4});
-    exports.entries.push_back(ExportEntry{
-        "IsCharAlphaNumericA", 0,
-        [](Marshaler& m) { m.set_return(user32_char_class_a(m.arg(0), kIsCharAlphaNumeric)); }, 4});
-    exports.entries.push_back(ExportEntry{
-        "IsCharUpperA", 0,
-        [](Marshaler& m) { m.set_return(user32_char_class_a(m.arg(0), kIsCharUpper)); }, 4});
-    exports.entries.push_back(ExportEntry{
-        "IsCharLowerA", 0,
-        [](Marshaler& m) { m.set_return(user32_char_class_a(m.arg(0), kIsCharLower)); }, 4});
-    exports.entries.push_back(ExportEntry{
-        "IsCharAlphaW", 0,
-        [](Marshaler& m) { m.set_return(user32_char_class_w(m.arg(0), kIsCharAlpha)); }, 4});
-    exports.entries.push_back(ExportEntry{
-        "IsCharAlphaNumericW", 0,
-        [](Marshaler& m) { m.set_return(user32_char_class_w(m.arg(0), kIsCharAlphaNumeric)); }, 4});
-    exports.entries.push_back(ExportEntry{
-        "IsCharUpperW", 0,
-        [](Marshaler& m) { m.set_return(user32_char_class_w(m.arg(0), kIsCharUpper)); }, 4});
-    exports.entries.push_back(ExportEntry{
-        "ExitWindowsEx", 13,
-        [](Marshaler& m) {
-            // BOOL ExitWindowsEx(UINT uFlags, DWORD dwReason). Learn: shutting
-            // down or restarting needs SE_SHUTDOWN_NAME; EWX_LOGOFF ends every
-            // process of the logon session. A guest may neither power off nor
-            // log off the Mac, and ending the capsule's session is not
-            // implemented, so the request fails where it is made instead of
-            // reporting a shutdown that never happens.
-            constexpr u32 kShutdownActions = 0x1u | 0x2u | 0x8u;  // SHUTDOWN|REBOOT|POWEROFF
-            const u32 flags = m.arg32(0);
-            (void)m.arg32(1);
-            static std::atomic_flag reported = ATOMIC_FLAG_INIT;
-            if (!reported.test_and_set()) {
-                std::fprintf(stderr,
-                             "[vitreo] UNIMPLEMENTED user32!ExitWindowsEx: flags 0x%x "
-                             "(no guest-initiated logoff or host shutdown)\n", flags);
-            }
-            set_last_error((flags & kShutdownActions) != 0
-                               ? 1314u   // ERROR_PRIVILEGE_NOT_HELD
-                               : error_codes::ERROR_NOT_SUPPORTED);
-            m.set_return(0);
-        },
-        8
-    });
-    // NOTE: GetDlgItemTextW, GetWindowTextW, SetWindowTextW, and SetDlgItemTextW
-    // are now in dialog.cpp since they need CocoaBridge access for native control updates
-
-    // IsDialogMessageA/W (2 args, stdcall_bytes=8).
-    //
-    // The implemented subset does not yet perform dialog keyboard navigation,
-    // so it must report every message as unprocessed.  Returning TRUE for a
-    // non-keyboard message would tell the caller not to dispatch it, even
-    // though IsDialogMessage had performed none of the translation or dispatch
-    // required by that return value.
-    exports.entries.push_back(ExportEntry{
-        "IsDialogMessageW", 18,
-        [](Marshaler& m) { is_dialog_message_unprocessed(m); },
-        8
-    });
-
-    exports.entries.push_back(ExportEntry{
-        "IsDialogMessageA", 0,
-        [](Marshaler& m) { is_dialog_message_unprocessed(m); },
-        8
-    });
-
+    append_rows(exports, kResourceExports, mgr);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

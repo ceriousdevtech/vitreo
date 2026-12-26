@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // @file d3d11_manager_statistics_stream_out.inc
 // @brief D3D11Manager class body, part 15 of 17: PIPELINE_STATISTICS, stream
-//   output, the reference-count model, the context memo and compute dispatch.
+//   output, the reference-count model and compute dispatch.
 //
 // A fragment of the D3D11Manager definition in d3d11.hpp, which
 // includes it inside the class, in this order; not a standalone header.
@@ -16,25 +16,44 @@
     /// draw-relative), and vitreo_stats_primitives then clips the captured
     /// positions into `record` (CPrimitives).
     struct StatisticsDraw {
-        std::shared_ptr<graphics::BackendBuffer> record;
-        std::shared_ptr<graphics::BackendBuffer> capture;
-        std::shared_ptr<graphics::BackendBuffer> ids;
-        std::shared_ptr<graphics::BackendBuffer> resolved;
-        graphics::StatsKernelParams clip{};
+        std::shared_ptr<::vitreo::graphics::BackendBuffer> record;
+        std::shared_ptr<::vitreo::graphics::BackendBuffer> capture;
+        std::shared_ptr<::vitreo::graphics::BackendBuffer> ids;
+        std::shared_ptr<::vitreo::graphics::BackendBuffer> resolved;
+        ::vitreo::graphics::StatsKernelParams clip{};
         bool active{false};
     };
     void count_pipeline_draw(
         GuestAddr context, bool indexed, u32 count, u32 start_location,
         i32 base_vertex, u32 instance_count,
-        const graphics::BackendBuffer* indirect_arguments,
+        const ::vitreo::graphics::BackendBuffer* indirect_arguments,
         u32 indirect_offset, StatisticsDraw& plan);
+    // count_pipeline_draw's steps (d3d11_query.cpp).
+    struct StatisticsDrawFacts;
+    void assemble_statistics_draw_on_cpu(
+        const ContextState& state, StatisticsDrawFacts& f);
+    void accumulate_draw_statistics(
+        const ContextState& state, const StatisticsDrawFacts& f);
+    void plan_cpu_assembled_statistics(
+        const StatisticsDrawFacts& f, const VertexShader* capturing,
+        u32 record_vec4s, ::vitreo::graphics::BackendBufferDesc& storage,
+        ::vitreo::graphics::StatsKernelParams& clip,
+        const std::shared_ptr<::vitreo::graphics::BackendBuffer>& record,
+        StatisticsDraw& plan);
+    void plan_gpu_assembled_statistics(
+        ImmediateScratch& scratch, const ContextState& state,
+        const StatisticsDrawFacts& f, const VertexShader* capturing,
+        u32 record_vec4s, ::vitreo::graphics::BackendBufferDesc& storage,
+        ::vitreo::graphics::StatsKernelParams& clip,
+        const std::shared_ptr<::vitreo::graphics::BackendBuffer>& record,
+        StatisticsDraw& plan);
     /// Whether a PIPELINE_STATISTICS query is building on @p context.
     [[nodiscard]] bool pipeline_statistics_building(GuestAddr context) const;
     /// The open statistics interval's GPU record on @p context (opened and
     /// handed to every statistics query building there), or null when none
     /// is building; a record that could not be allocated marks the GPU
     /// counters unmeasured.
-    [[nodiscard]] std::shared_ptr<graphics::BackendBuffer>
+    [[nodiscard]] std::shared_ptr<::vitreo::graphics::BackendBuffer>
     statistics_record_for_draw(GuestAddr context);
     /// The work just recorded on @p context wrote the open statistics
     /// interval's record: every statistics query building there is final
@@ -47,7 +66,7 @@
     /// report (GraphicsBackendDevice::draw_encode_counts).
     void note_draw_encode_counts();
     /// The submission generation the work this thread just recorded went
-    /// into (GraphicsBackendDevice::last_recorded_generation), read AFTER
+    /// into (GraphicsBackendDevice::last_recorded_generation), read after
     /// recording it: a recording_generation() read before can name a
     /// recording another thread submits before the work joins it, and a
     /// count read one generation early. recording_generation() when this
@@ -60,7 +79,7 @@
                                     const char* why);
     /// vitreo_stats_* (graphics/shaders/pipeline_stats.hpp), built on first
     /// use; null when the backend cannot build it.
-    [[nodiscard]] graphics::BackendComputePipeline* statistics_kernel(
+    [[nodiscard]] ::vitreo::graphics::BackendComputePipeline* statistics_kernel(
         const char* entry_point);
     /// Dispatch vitreo_stats_primitives for a draw count_pipeline_draw
     /// planned, once the draw is recorded.
@@ -70,17 +89,17 @@
     /// (vitreo_stats_geometry).
     void count_geometry_statistics(GuestAddr context, GeometryShader& gs,
                                    u32 invocations,
-                                   graphics::BackendBuffer* counter,
-                                   graphics::BackendBuffer* expanded,
+                                   ::vitreo::graphics::BackendBuffer* counter,
+                                   ::vitreo::graphics::BackendBuffer* expanded,
                                    bool rasterized);
     /// A software-tessellator batch's DSInvocations and, rasterized, its
     /// CInvocations / CPrimitives (vitreo_stats_tessellation).
     void count_tessellation_statistics(GuestAddr context,
                                        const DomainShader& ds, u32 vpp,
                                        u32 index_capacity,
-                                       graphics::BackendBuffer* block,
-                                       graphics::BackendBuffer* indices,
-                                       graphics::BackendBuffer* records,
+                                       ::vitreo::graphics::BackendBuffer* block,
+                                       ::vitreo::graphics::BackendBuffer* indices,
+                                       ::vitreo::graphics::BackendBuffer* records,
                                        bool rasterized);
     /// D3D11.3 15.2: rasterization is disabled when the pixel shader is
     /// NULL and DepthEnable and StencilEnable are both FALSE.
@@ -92,7 +111,7 @@
     /// an indirect one.
     void count_pipeline_dispatch(
         GuestAddr context, u64 groups, u64 threads_per_group,
-        const graphics::BackendBuffer* indirect_arguments,
+        const ::vitreo::graphics::BackendBuffer* indirect_arguments,
         u32 indirect_offset);
     /// Whether @p query's data is final: its End point and the GPU work its
     /// bracket counted have completed.
@@ -105,7 +124,10 @@
     /// Rehashing tens of KB of source twice per draw cost the RHI thread
     /// more than the pipeline lookup it keyed.
     [[nodiscard]] u64 msl_hash(const std::string& msl, bool shader_owned);
-    void forget_msl_hashes() noexcept { m_msl_hashes.clear(); }
+    void forget_msl_hashes() noexcept {
+        const d3d11::LeafLock::Guard lock(m_msl_hashes_lock);
+        m_msl_hashes.clear();
+    }
     static constexpr u64 kGpuUseUntracked = ~u64{0};
     /// Record that the GPU work this thread just recorded reads or writes
     /// @p buffer. Its generation is the one the work joined
@@ -138,39 +160,42 @@
         GuestAddr context, bool indexed, const IndirectDraw& indirect);
     /// The GPU-side filled size of an SO-capable buffer (Buffer::so_filled),
     /// created zeroed on first use. Null when it cannot be allocated.
-    [[nodiscard]] graphics::BackendBuffer* stream_out_filled_word(
+    [[nodiscard]] ::vitreo::graphics::BackendBuffer* stream_out_filled_word(
         Buffer& buffer);
     /// The accounting / repack / DrawAuto pipelines, built on first use.
     [[nodiscard]] bool ensure_stream_out_pipelines();
+    /// The IA-resolve kernel, built on first use (null when the backend
+    /// made none; retried then).
+    [[nodiscard]] ::vitreo::graphics::BackendComputePipeline* ia_resolve_kernel();
     /// A zeroed stats record for one streaming draw, or the shared scratch
     /// record when no stream-output query is building on @p context.
-    [[nodiscard]] std::shared_ptr<graphics::BackendBuffer>
+    [[nodiscard]] std::shared_ptr<::vitreo::graphics::BackendBuffer>
     stream_out_stats_record(GuestAddr context);
     /// One stream's share of a streaming draw: its declaration entries
     /// (resolved to record slots), where the vertices come from, and how many
     /// primitives there are -- CPU-known, or a GPU word.
     struct StreamOutPass {
         u32 stream{0};
-        std::vector<graphics::StreamOutRepackEntry> entries;
+        std::vector<::vitreo::graphics::StreamOutRepackEntry> entries;
         std::array<u32, 4> strides{};
         /// Slots this stream's declaration writes.
         u32 slot_mask{0};
-        graphics::BackendBuffer* records{nullptr};
+        ::vitreo::graphics::BackendBuffer* records{nullptr};
         u32 records_offset{0};
         u32 record_vec4s{0};
-        graphics::StreamOutIndexMode index_mode{
-            graphics::StreamOutIndexMode::None};
+        ::vitreo::graphics::StreamOutIndexMode index_mode{
+            ::vitreo::graphics::StreamOutIndexMode::None};
         u32 first{0};
         i32 base_vertex{0};
         bool strip{false};
-        graphics::BackendBuffer* indices{nullptr};
+        ::vitreo::graphics::BackendBuffer* indices{nullptr};
         u32 indices_offset{0};
         u32 vertices_per_primitive{1};
         /// count_mode 0: `primitives`. 1 / 2: the word at `count` +
         /// `count_offset` holds primitives / vertices (SoPrepareParams).
         u32 primitives{0};
         u32 count_mode{0};
-        const graphics::BackendBuffer* count{nullptr};
+        const ::vitreo::graphics::BackendBuffer* count{nullptr};
         u32 count_offset{0};
         /// Threads the repack is dispatched with: the most vertices the pass
         /// can write (it stops at what the accounting allows).
@@ -180,7 +205,7 @@
     /// False when the GPU work could not be recorded.
     [[nodiscard]] bool stream_out_pass(
         GuestAddr context, const StreamOutPass& pass,
-        const std::shared_ptr<graphics::BackendBuffer>& stats);
+        const std::shared_ptr<::vitreo::graphics::BackendBuffer>& stats);
     /// Stream output of one geometry-program expansion (11.29): what pass B
     /// wrote to each stream, in D3D's order (vitreo_so_compact), through
     /// the same accounting and repack as a vertex shader's.
@@ -197,7 +222,7 @@
         /// Invocations: CPU-known, or the most there can be when
         /// `invocation_count` (a GPU word) holds the real number.
         u64 invocations{0};
-        const graphics::BackendBuffer* invocation_count{nullptr};
+        const ::vitreo::graphics::BackendBuffer* invocation_count{nullptr};
         u32 invocation_count_offset{0};
         /// Invocation slots per stream region of the expansion (the
         /// counter's per-stream stride).
@@ -205,11 +230,30 @@
     };
     void stream_out_geometry_expansion(
         GuestAddr context, const GeometryStreamOutput& so,
-        graphics::BackendBuffer* expanded, graphics::BackendBuffer* counter,
-        const std::shared_ptr<graphics::BackendBuffer>& stats);
+        ::vitreo::graphics::BackendBuffer* expanded, ::vitreo::graphics::BackendBuffer* counter,
+        const std::shared_ptr<::vitreo::graphics::BackendBuffer>& stats);
     /// ID3D11Device::CreateGeometryShaderWithStreamOutput (device slot 14).
     void create_geometry_shader_with_stream_output(Marshaler& m,
                                                    GuestAddr self);
+    /// A D3D11_SO_DECLARATION_ENTRY array validated against the shader's
+    /// output signature, per output slot.
+    struct StreamOutDeclaration {
+        std::vector<StreamOutDeclEntry> entries;
+        std::array<u32, 4> slot_dwords{};
+        std::array<bool, 4> slot_used{};
+        std::array<u32, 4> stream_slots{};
+        u32 highest_slot{0};
+    };
+    /// CreateGeometryShaderWithStreamOutput's declaration and stride
+    /// checks: nullptr when valid, else why the call is E_INVALIDARG.
+    [[nodiscard]] const char* parse_stream_out_declaration(
+        GuestAddr decl, u32 num_entries,
+        const ::vitreo::graphics::DxbcContainer& container, u32 declared_streams,
+        StreamOutDeclaration& parsed);
+    [[nodiscard]] const char* read_stream_out_strides(
+        GuestAddr strides_addr, u32 num_strides,
+        const StreamOutDeclaration& declaration,
+        std::array<u32, 4>& strides);
     /// Context slots 23 GSSetShader, 37 SOSetTargets, 93 SOGetTargets and
     /// 38 DrawAuto. GSGetShader (82) is in the shared getter arm.
     void context_gs_set_shader(Marshaler& m, GuestAddr self);
@@ -225,7 +269,7 @@
     ///    runtime's own (a view on its resource, a context binding, an
     ///    active context state, a predicate, a recording) -- and the object
     ///    is destroyed when it reaches 0;
-    ///  - while `public_refs` > 0 the object holds ONE reference on its
+    ///  - while `public_refs` > 0 the object holds one reference on its
     ///    parent: the device, or for a swap chain's buffer the swap chain.
     /// Measured (d3d11_a12_refmodel_probe): a bound VB whose last app
     /// reference is released returns 0 and drops the device count, IAGet
@@ -253,36 +297,13 @@
     /// record of its `self` (the Buffer and SRV methods look it up first).
     /// An address names at most one live object (allocate_object), so this is
     /// the record visit_child would have found, and @p release_kind is the
-    /// release_* release_internal would have picked (WP-R1 C4).
+    /// release_* release_internal would have picked.
     template <typename T>
     [[nodiscard]] u32 retain_child(T& object);
     template <typename T>
     [[nodiscard]] u32 release_child(GuestAddr address, T& object,
                                     u32 (D3D11Manager::*release_kind)(GuestAddr));
 
-    /// WP-R1 (com_direct): the records the last ID3D11DeviceContext call
-    /// resolved -- interface -> device, context state, deferred? -- reused by
-    /// the next call on the same interface while m_context_lookup_generation
-    /// is unchanged. Read and written under the device lock, like every map
-    /// it caches.
-    struct ContextMemo {
-        GuestAddr self{0};
-        u64 generation{0};
-        Device* device{nullptr};
-        ContextState* state{nullptr};
-        bool deferred{false};
-    };
-    ContextMemo m_context_memo{};
-    /// Moves whenever a lookup the memo caches could answer differently, or
-    /// a record it points at could go away (invalidate_context_lookups). The
-    /// lookups read only m_interfaces, m_devices, m_context_states and
-    /// m_deferred_contexts, and an unordered_map node never moves, so the
-    /// events are: every erase from those four maps, every insert into
-    /// m_deferred_contexts, and the recycling of any object address
-    /// (free_object). Inserts elsewhere add new keys only, and assignments
-    /// into an existing node keep the node.
-    u64 m_context_lookup_generation{1};
-    void invalidate_context_lookups() noexcept { ++m_context_lookup_generation; }
     /// QueryInterface of an SRV or its IDXGISurface facet.
     [[nodiscard]] u32 srv_query_interface(Marshaler& m, GuestAddr view);
     /// IDXGISurface methods of a buffer's and of an SRV's surface facet.
@@ -300,21 +321,24 @@
                             std::span<const GuestAddr> samplers,
                             std::span<const GuestAddr> unordered_access_views,
                             const d3d11::ShaderBindingLayout& layout,
-                            graphics::BackendDispatchCall& call);
+                            ::vitreo::graphics::BackendDispatchCall& call);
     /// Fill @p counters with the hidden counter of the view bound at each u#
     /// @p layout's shader moves. False when one of those views has none.
     bool bind_uav_counters(
         std::span<const GuestAddr> unordered_access_views,
         const d3d11::ShaderBindingLayout& layout,
-        std::span<const graphics::BackendBuffer*,
-                  graphics::BACKEND_MAX_UAV_COUNTER_BINDINGS> counters);
+        std::span<const ::vitreo::graphics::BackendBuffer*,
+                  ::vitreo::graphics::BACKEND_MAX_UAV_COUNTER_BINDINGS> counters);
     /// As execute_draw: a non-zero @p indirect_args supplies the threadgroup
     /// counts and the three group_count_* arguments are ignored.
     /// A draw or dispatch reached the backend on @p context. On the immediate
     /// context, once at least a minimum chunk of work has been recorded and
     /// the backend says the GPU is running dry, submit it now rather than at
     /// Present (see GraphicsBackendDevice::wants_early_submit).
-    void note_immediate_gpu_work(GuestAddr context);
+    void note_immediate_gpu_work(GuestAddr context, u32 work = 1);
+    /// One draw or dispatch of @p context, whose scratch the caller has: the
+    /// count is checked before anything is looked up.
+    void note_immediate_gpu_work(GuestAddr context, ImmediateScratch& scratch);
     void execute_dispatch(GuestAddr context, u32 group_count_x,
                           u32 group_count_y, u32 group_count_z,
                           GuestAddr indirect_args = 0,
@@ -330,6 +354,6 @@
     /// or 12) that does not fit in the buffer at @p offset (measured on WARP,
     /// tools/oracle_probe/d3d11_indirect_args_bounds_probe.expected). Null
     /// when the call is dropped.
-    [[nodiscard]] const graphics::BackendBuffer* resolve_indirect_args(
+    [[nodiscard]] const ::vitreo::graphics::BackendBuffer* resolve_indirect_args(
         GuestAddr buffer_interface, u32 offset, const char* api,
         u32 block_bytes);

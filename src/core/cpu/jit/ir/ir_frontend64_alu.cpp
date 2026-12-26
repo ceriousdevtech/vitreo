@@ -2,8 +2,8 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 
 /// @file ir_frontend64_alu.cpp
-/// @brief Long-mode integer ALU families: narrow INC/DEC/NEG/NOT, ADC/SBB,
-///        CMPXCHG, XCHG/XADD and 8/16-bit ADD..TEST
+/// @brief Long-mode integer ALU families: narrow INC/DEC/NEG/NOT, ADC/SBB
+///        and 8/16-bit ADD..TEST
 ///
 /// Split out of ir_frontend.cpp by pure code motion; each function is one
 /// self-contained section of `build_long_mode_insn`, which calls them in
@@ -11,7 +11,16 @@
 
 #include "ir_frontend_internal.hpp"
 
+#include "core/cpu/jit/core_jit_switches.hpp"
+
 namespace vitreo::cpu::jit::ir {
+
+namespace {
+bool sbb_idiom_enabled() {
+    static const bool on = switches::core_jit::jit_ir_sbb_idiom.enabled();
+    return on;
+}
+}  // namespace
 
 FamilyVerdict try_long_mode_narrow_unary(
     IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
@@ -132,7 +141,7 @@ FamilyVerdict try_long_mode_carry_alu(
     // Narrow ALU. Same shapes as the full-width forms, at I8/I16, with the
     // matching narrow lazy-flag record. The materializer masks both payloads
     // to the record's width, so the lowering may leave the bits above the
-    // field undefined — the merge and the store take only `width` bits too.
+    // field undefined -- the merge and the store take only `width` bits too.
      // ADC / SBB. These READ the carry and then define every flag from the
     // three-way sum, so the record has to carry the carry-in as well as the
     // source: `flag_src = (cf_in << 32) | src`, packed, which is why both
@@ -141,6 +150,30 @@ FamilyVerdict try_long_mode_carry_alu(
     // 64-bit ADC/SBB is absent and cannot be added in this format: a 64-bit
     // source already fills the payload word, leaving nowhere for the carry-in.
     // `Adc64`/`Sbb64` do not exist for exactly that reason.
+    // SBB r64,r64 naming one register twice: the compilers' all-ones mask
+    // of CF. dst - dst - CF is -CF, and every flag equals NEG's of CF taken
+    // as a 64-bit value (Intel SDM Vol. 2: CF = CF in, OF = 0, ZF/SF/PF of
+    // -CF, AF = the borrow out of bit 3 = CF in), so it publishes a Neg64
+    // record whose source is CF and needs no carry-in payload -- the reason
+    // the general 64-bit ADC/SBB below cannot be expressed. Without this the
+    // whole block declined to the stencils' ~45-word eager-RFLAGS SBB.
+    if (sbb_idiom_enabled() &&
+        (insn.opcode == Opcode::SBB_RM64_R64 || insn.opcode == Opcode::SBB_R64_RM64) &&
+        !px.lock && !px.rep && !px.repne && !px.vex && !px.evex &&
+        insn.operand_count == 2 &&
+        insn.operands[0].type == OperandType::Reg64 &&
+        insn.operands[1].type == OperandType::Reg64 &&
+        insn.operands[0].reg == insn.operands[1].reg && insn.operands[0].reg < 16) {
+        const GuestReg reg{insn.operands[0].reg, Type::I64};
+        const ValueId cf = builder.eval_cc(require_flags(builder, live_flags), 0x2);
+        const ValueId source = builder.zext(Type::I64, cf);
+        const ValueId result = builder.unary(Op::Neg, Type::I64, source);
+        const FlagDef def{FlagRepr::InCpuStateRecord, NzcvKind::None,
+                          FlagOp::Neg64, false, false};
+        live_flags = builder.def_flags(def, source, result);
+        builder.gpr_write(reg, result);
+        return InsnVerdict{true, DeclineReason::None};
+    }
     struct CarryAlu { bool subtract; FlagOp record; Type width; };
     CarryAlu carry_alu{false, FlagOp::None, Type::Void};
     switch (insn.opcode) {
@@ -244,157 +277,6 @@ FamilyVerdict try_long_mode_carry_alu(
                                                    builder.zext(Type::I64, result));
                     builder.gpr_write(reg, result);
                 }
-                return {true, DeclineReason::None};
-            }
-        }
-        return verdict;
-    }
-    return std::nullopt;
-}
-
-FamilyVerdict try_long_mode_cmpxchg(
-    IrBuilder& builder, const DecodedInstruction& insn, ValueId& live_flags) {
-    InsnVerdict verdict{false, DeclineReason::UnsupportedOpcode};
-    const auto& px = insn.prefixes;
-    // CMPXCHG at the narrow widths, register destination.
-    //
-    // Its conditional write is not control flow: both arms are values, so
-    // `Select` picks between them. The flags are an ordinary SUB record --
-    // `accumulator - DEST`, measured on silicon (see
-    // tools/oracle_probe/cmpxchg_flag_probe.c) -- and that record's ZF is the
-    // equality the instruction is specified to report, so nothing overrides it.
-    //
-    // Register destination only: Intel SDM Vol. 2 CMPXCHG writes DEST on BOTH
-    // paths, which for memory means a store on the not-equal path too, and the
-    // reference additionally probes write permission before doing anything.
-    // That is a memory contract, not an arithmetic one.
-    Type cmpx = Type::Void;
-    switch (insn.opcode) {
-    case Opcode::CMPXCHG_RM8_R8:   cmpx = Type::I8;  break;
-    case Opcode::CMPXCHG_RM16_R16: cmpx = Type::I16; break;
-    default: break;
-    }
-    if (cmpx != Type::Void && !px.lock && !px.rep && !px.repne &&
-        !px.vex && !px.evex && insn.operand_count >= 2) {
-        verdict.reason = DeclineReason::UnsupportedOperand;
-        const auto& dst = insn.operands[0];
-        const auto& src = insn.operands[1];
-        const Type w = cmpx;
-        const OperandType reg_type = w == Type::I8 ? OperandType::Reg8
-                                                   : OperandType::Reg16;
-        if (dst.type == reg_type && dst.reg < 16 &&
-            src.type == reg_type && src.reg < 16) {
-            const GuestReg dest_reg{narrow_reg_index(insn, dst), w};
-            const GuestReg src_reg{narrow_reg_index(insn, src), w};
-            const GuestReg acc_reg{0, w};
-            const ValueId temp = builder.gpr_read(dest_reg);
-            const ValueId acc = builder.gpr_read(acc_reg);
-            const ValueId source = builder.gpr_read(src_reg);
-            const ValueId result = builder.binary(Op::Sub, w, acc, temp);
-            const FlagState::FlagOp record = w == Type::I8
-                ? FlagState::FlagOp::Sub8 : FlagState::FlagOp::Sub16;
-            const FlagDef def{FlagRepr::InCpuStateRecord, NzcvKind::None,
-                              record, 0, false, false};
-            live_flags = builder.def_flags(def, temp, result);
-            // `Select` is not lowerable below 16 bits, and the difference is
-            // the equality test either way, so both arms widen to I64.
-            const ValueId differs = builder.zext(Type::I64, result);
-            const auto pick = [&](ValueId unequal, ValueId equal) {
-                return builder.trunc(w, builder.select(Type::I64, differs,
-                                                       builder.zext(Type::I64, unequal),
-                                                       builder.zext(Type::I64, equal)));
-            };
-            // The accumulator is written FIRST and the destination LAST, which
-            // is the reference's order and is observable: `cmpxchg al, cl`
-            // names the accumulator as its destination, and on the equal path
-            // the answer is the SOURCE, not the accumulator's old value.
-            builder.gpr_write(acc_reg, pick(temp, acc));
-            builder.gpr_write(dest_reg, pick(temp, source));
-            return {true, DeclineReason::None};
-        }
-        return verdict;
-    }
-    return std::nullopt;
-}
-
-FamilyVerdict try_long_mode_xchg_xadd(
-    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
-    ValueId& live_flags) {
-    InsnVerdict verdict{false, DeclineReason::UnsupportedOpcode};
-    const auto& px = insn.prefixes;
-    // XCHG and XADD at the narrow widths.
-    //
-    // Neither is unconditionally atomic. XCHG is, but ONLY with a memory
-    // operand -- Intel SDM Vol. 2 XCHG: "the processor's locking protocol is
-    // automatically implemented ... regardless of the presence or absence of
-    // the LOCK prefix" -- so the register forms are an ordinary swap and the
-    // memory form is left to the tier that owns the lock protocol. XADD locks
-    // only when the prefix says so, and a LOCK-prefixed instruction already
-    // declines above, so what reaches here is a plain read-modify-write.
-    struct Swap { bool add; Type width; };
-    Swap swap{false, Type::Void};
-    switch (insn.opcode) {
-    case Opcode::XCHG_AX_R16:    swap = {false, Type::I16}; break;
-    case Opcode::XCHG_RM8_R8:    swap = {false, Type::I8};  break;
-    case Opcode::XCHG_RM16_R16:  swap = {false, Type::I16}; break;
-    case Opcode::XADD_RM8_R8:    swap = {true,  Type::I8};  break;
-    case Opcode::XADD_RM16_R16:  swap = {true,  Type::I16}; break;
-    default: break;
-    }
-    if (swap.width != Type::Void && !px.lock && !px.rep && !px.repne &&
-        !px.vex && !px.evex && insn.operand_count >= 2) {
-        verdict.reason = DeclineReason::UnsupportedOperand;
-        const auto& dst = insn.operands[0];
-        const auto& src = insn.operands[1];
-        const Type w = swap.width;
-        const OperandType reg_type = w == Type::I8 ? OperandType::Reg8
-                                                   : OperandType::Reg16;
-        const OperandType mem_type = w == Type::I8 ? OperandType::Mem8
-                                                   : OperandType::Mem16;
-        // Register destinations only, for both. XCHG's memory form is
-        // implicitly locked. XADD's is not, but the reference publishes its
-        // FLAGS and writes its register operand BEFORE storing, so a faulting
-        // store leaves both behind -- which contradicts the fault invariant
-        // every other memory form here is built on (a faulting write commits
-        // nothing). Reproducing one or the other needs an oracle, so the
-        // memory form waits for it.
-        (void)mem_type;
-        constexpr bool to_memory = false;
-        if (src.type == reg_type && src.reg < 16 &&
-            ((dst.type == reg_type && dst.reg < 16) || to_memory)) {
-            const GuestReg source_reg{narrow_reg_index(insn, src), w};
-            ValueId address = kInvalidValue;
-            ValueId original = kInvalidValue;
-            GuestReg reg{0, w};
-            if (to_memory) {
-                address = build_long_mode_ea(builder, dst.mem, next_rip, px.address_size);
-                if (address != kInvalidValue)
-                    original = builder.load(w, address, kMemFaultState);
-            } else {
-                reg = GuestReg{narrow_reg_index(insn, dst), w};
-                original = builder.gpr_read(reg);
-            }
-            if (original != kInvalidValue) {
-                const ValueId source = builder.gpr_read(source_reg);
-                if (!swap.add) {
-                    // Both reads happen before either write, so a register
-                    // exchanged with itself is still a no-op.
-                    builder.gpr_write(reg, source);
-                    builder.gpr_write(source_reg, original);
-                    return {true, DeclineReason::None};
-                }
-                const ValueId sum = builder.binary(Op::Add, w, original, source);
-                const FlagState::FlagOp record = w == Type::I8
-                    ? FlagState::FlagOp::Add8 : FlagState::FlagOp::Add16;
-                const FlagDef def{FlagRepr::InCpuStateRecord, NzcvKind::None,
-                                  record, 0, false, false};
-                // The register operand receives the destination's OLD value
-                // and is written FIRST, exactly as the reference orders it.
-                // The order is observable: `xadd cl, cl` names one register
-                // twice, and whichever write lands last is what survives.
-                builder.gpr_write(source_reg, original);
-                builder.gpr_write(reg, sum);
-                live_flags = builder.def_flags(def, source, sum);
                 return {true, DeclineReason::None};
             }
         }

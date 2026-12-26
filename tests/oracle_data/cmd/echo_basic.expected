@@ -1,0 +1,44 @@
+#stdout 423
+hello world
+
+
+slash
+colon
+semi
+comma
+eq
+plus
+br
+br
+bs
+dot
+  leading spaces
+trailing spaces   
+tab	x
+"quoted & stuff | <> ^"
+a&b
+a|b>c<d
+caret^
+end caret continued
+50%
+%
+ECHO is off.
+
+C:\vcmdprobe\work\echo_basic>echo
+ECHO is on.
+
+C:\vcmdprobe\work\echo_basic>echo OFF 
+ECHO is off.
+off and more
+at at
+spaced at
+errorlevel 0
+;,=	 x
+Upper
+Mixed
+"unterminated quote & echo not run
+after
+
+#stderr 0
+
+#exit 0

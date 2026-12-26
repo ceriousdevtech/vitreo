@@ -30,11 +30,11 @@
 #include <string_view>
 #include <vector>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 struct Record;
 }
 
-namespace vitreo::winapi::msi::sql {
+namespace vitreo::winapi::inline msi::sql {
 
 /// What MsiGetLastErrorRecord reports for a failed statement: field 1 the
 /// internal error number, field 2 the database name (filled by the caller),

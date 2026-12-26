@@ -1,9 +1,9 @@
 #pragma once
 /// @file msi_service.hpp
 /// @brief The Windows Installer client/service split (Learn "Windows
-/// Installer Service", "Installation Context", "Custom Action Security",
-/// MsiInstallProduct, MsiSetInternalUI, MsiSetExternalUI(Record),
-/// MsiEnableLog; .docs/contracts/msi/process.md).
+/// Installer Service"; "Installation Context"; "Custom Action Security";
+/// MsiInstallProduct; MsiSetInternalUI; MsiSetExternalUI(Record);
+/// MsiEnableLog).
 ///
 /// A client (msiexec.exe /i, or any process calling MsiInstallProduct,
 /// MsiConfigureProduct(Ex), MsiReinstallProduct, ...) opens the package,
@@ -27,9 +27,9 @@
 #include <optional>
 #include <string>
 
-namespace vitreo::winapi { class MsiManager; }
+namespace vitreo::winapi::inline msi { class MsiManager; }
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 class Package;
 

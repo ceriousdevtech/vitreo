@@ -6,7 +6,7 @@
 
 #include "jit_parity_fixture.hpp"
 
-// ---- ROL r/m32, 1 (D1 /0) — the implicit-count rotate that dominates one of
+// ---- ROL r/m32, 1 (D1 /0) -- the implicit-count rotate that dominates one of
 // Steam's decompression checksum loops. OF is defined for a 1-bit rotate
 // (OF = MSB(result) XOR CF), so flags must match the interpreter exactly. ----
 
@@ -29,14 +29,14 @@ TEST_F(JitParityTest, RolRm32By1_BothTopBitsSet) {
 }
 
 TEST_F(JitParityTest, RolRm32By1_Memory) {
-    // ROL dword [EAX], 1 — D1 00. Exercises the memory operand path.
+    // ROL dword [EAX], 1 -- D1 00. Exercises the memory operand path.
     check_parity({0xD1, 0x00},
         [](CpuState& c) {
             c.gpr.set32(EAX, 0x2000u);
         });
 }
 
-// ---- RCL / RCR r/m32 — rotate through CF (Intel SDM Vol. 2). ----
+// ---- RCL / RCR r/m32 -- rotate through CF (Intel SDM Vol. 2). ----
 
 TEST_F(JitParityTest, RclRm32By1_InjectsCarry) {
     // RCL EAX, 1 (D1 /2): CF=1 into bit0; MSB out to CF.
@@ -118,7 +118,7 @@ TEST_F(JitParityTest, RcrRm32Cl) {
         });
 }
 
-// ---- RCL / RCR r/m8 — rotate through CF (9-bit; count%9). ----
+// ---- RCL / RCR r/m8 -- rotate through CF (9-bit; count%9). ----
 
 TEST_F(JitParityTest, RclRm8By1_InjectsCarry) {
     // RCL AL, 1 (D0 /2)
@@ -184,7 +184,7 @@ TEST_F(JitParityTest, RcrRm8Cl) {
         });
 }
 
-// ---- RCL / RCR r/m16 — rotate through CF (17-bit; count%17). ----
+// ---- RCL / RCR r/m16 -- rotate through CF (17-bit; count%17). ----
 
 TEST_F(JitParityTest, RclRm16By1_InjectsCarry) {
     // RCL AX, 1 (66 D1 /2)
@@ -312,4 +312,39 @@ TEST_F(JitParityTest, RorRm8Cl) {
             c.gpr.set32(EAX, 0x87u);
             c.gpr.set32(ECX, 3);
         });
+}
+
+// ---- ROL / ROR of a MEMORY operand by an immediate above one: OF is written
+// from the original operand (rotate_flags.hpp) -- see the 64-bit twin
+// RotateMemoryByImmediateWritesOfFromTheOriginal. ----
+TEST_F(JitParityTest, RotateMemoryByImmediateWritesOf) {
+    struct Case { std::vector<u8> code; u32 value; };
+    const Case cases[] = {
+        {{0xC0, 0x08, 0x03}, 0x00000081u},        // ror byte [eax], 3: OF 0
+        {{0xC0, 0x08, 0x03}, 0x00000080u},        // ror byte [eax], 3: OF 1
+        {{0xC0, 0x00, 0x05}, 0x00000040u},        // rol byte [eax], 5: OF 1
+        {{0x66, 0xC1, 0x08, 0x09}, 0x00008001u},  // ror word [eax], 9
+        {{0x66, 0xC1, 0x00, 0x10}, 0x00004000u},  // rol word [eax], 16
+        {{0xC1, 0x08, 0x07}, 0x80000000u},        // ror dword [eax], 7
+        {{0xC1, 0x00, 0x1F}, 0xC0000000u},        // rol dword [eax], 31
+    };
+    for (const Case& c : cases) {
+        for (const bool of_before : {false, true}) {
+            ASSERT_TRUE(m_memory->write_bytes(
+                0x2000, reinterpret_cast<const u8*>(&c.value), 4));
+            check_parity(c.code.data(), c.code.size(),
+                [&](CpuState& s) {
+                    s.gpr.set32(EAX, 0x2000u);
+                    s.flags.set_of(of_before);
+                });
+        }
+    }
+}
+
+// NOT r/m16 (66 F7 /2): native, no flag changes (Intel SDM Vol. 2A NOT).
+TEST_F(JitParityTest, NotRm16IsNative) {
+    check_native_parity({0x66, 0xF7, 0xD1},
+        [](CpuState& c) { c.gpr.set32(ECX, 0xCAFE1234u); c.flags.set_cf(true); });
+    check_native_parity({0x66, 0xF7, 0x10},
+        [](CpuState& c) { c.gpr.set32(EAX, 0x2000u); });
 }

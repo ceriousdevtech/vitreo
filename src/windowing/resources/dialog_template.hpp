@@ -113,8 +113,10 @@ struct DialogTemplate {
     /// Menu: ordinal or string (empty = no menu)
     std::wstring menu;
 
-    /// Window class: ordinal or string (empty = default #32770)
+    /// Window class: a string (empty = default #32770) or, in the ordinal
+    /// form (0xFFFF, n), the ordinal in window_class_ordinal.
     std::wstring window_class;
+    u16 window_class_ordinal = 0;
 
     /// Dialog title
     std::wstring title;
@@ -143,12 +145,21 @@ struct DialogTemplate {
 /// Default base units (6/13) match 8pt MS Shell Dlg / Tahoma at 96 DPI.
 /// (tmAveCharWidth=6, tmHeight=13 for Tahoma 8pt.)
 /// @return Pixel value
+/// Learn MapDialogRect: MulDiv(dlu, base, 4 or 8), which rounds half away
+/// from zero (measured, dialog_small_size_probe: 183 x 12 DLU with base
+/// units 6 x 13 is 275 x 20 px, not the truncated 274 x 19).
+[[nodiscard]] inline i32 dlu_mul_div(i32 dlu, i32 base, i32 div) noexcept {
+    const i64 product = static_cast<i64>(dlu) * base;
+    const i64 half = div / 2;
+    return static_cast<i32>(product >= 0 ? (product + half) / div : -((-product + half) / div));
+}
+
 [[nodiscard]] inline i32 dlu_to_px_x(i16 dlu, i32 base_x = 6) noexcept {
-    return (dlu * base_x) / 4;
+    return dlu_mul_div(dlu, base_x, 4);
 }
 
 [[nodiscard]] inline i32 dlu_to_px_y(i16 dlu, i32 base_y = 13) noexcept {
-    return (dlu * base_y) / 8;
+    return dlu_mul_div(dlu, base_y, 8);
 }
 
 /// Compute DLU base units from a dialog template font size (in points).

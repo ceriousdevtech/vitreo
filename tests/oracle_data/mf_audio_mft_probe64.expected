@@ -1,0 +1,933 @@
+== Environment
+probe: mf_audio_mft_probe
+bits: 64
+os: 10.0.26200
+session: ssh
+com: MTA
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+== Enumeration audio
+audio MFTEnumEx(MFAudioFormat_AAC, 0) -> 00000000 count=1 [CLSID_MSAACDecMFT]
+audio MFTEnumEx(MFAudioFormat_AAC, MFT_ENUM_FLAG_SYNCMFT) -> 00000000 count=1 [CLSID_MSAACDecMFT]
+audio MFTEnumEx(MFAudioFormat_AAC, MFT_ENUM_FLAG_ASYNCMFT) -> 00000000 count=0 []
+audio MFTEnumEx(MFAudioFormat_AAC, MFT_ENUM_FLAG_HARDWARE) -> 00000000 count=0 []
+audio MFTEnumEx(MFAudioFormat_AAC, MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_ASYNCMFT|MFT_ENUM_FLAG_HARDWARE|MFT_ENUM_FLAG_FIELDOFUSE|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=1 [CLSID_MSAACDecMFT]
+audio MFTEnumEx(MFAudioFormat_AAC, MFT_ENUM_FLAG_SORTANDFILTER) -> 00000000 count=1 [CLSID_MSAACDecMFT]
+audio MFAudioFormat_AAC act 0 clsid -> 00000000 CLSID_MSAACDecMFT
+audio MFAudioFormat_AAC act 0 MF_TRANSFORM_FLAGS_Attribute -> 00000000 MFT_ENUM_FLAG_SYNCMFT
+audio MFAudioFormat_AAC act 0 MFT_CODEC_MERIT_Attribute -> c00d36e6 0
+audio MFAudioFormat_AAC act 0 MFT_FRIENDLY_NAME_Attribute present -> 00000000
+audio MFAudioFormat_AAC act 0 MFT_ENUM_HARDWARE_URL_Attribute present -> c00d36e6
+audio MFAudioFormat_AAC act 0 MFT_INPUT_TYPES_Attributes count -> 00000000 3
+audio MFAudioFormat_AAC act 0 in 0: MFMediaType_Audio MFAudioFormat_AAC
+audio MFAudioFormat_AAC act 0 in 1: MFMediaType_Audio base-tag-255
+audio MFAudioFormat_AAC act 0 in 2: MFMediaType_Audio MFAudioFormat_ADTS
+audio MFAudioFormat_AAC act 0 MFT_OUTPUT_TYPES_Attributes count -> 00000000 2
+audio MFAudioFormat_AAC act 0 out 0: MFMediaType_Audio MFAudioFormat_Float
+audio MFAudioFormat_AAC act 0 out 1: MFMediaType_Audio MFAudioFormat_PCM
+audio MFAudioFormat_AAC act 0 attrs count -> 00000000 6
+audio MFAudioFormat_AAC act 0 attrs MFT_FRIENDLY_NAME_Attribute -> 00000000 str len=31
+audio MFAudioFormat_AAC act 0 attrs MFT_INPUT_TYPES_Attributes -> 00000000 blob len=96
+audio MFAudioFormat_AAC act 0 attrs MFT_TRANSFORM_CLSID_Attribute -> 00000000 guid=CLSID_MSAACDecMFT
+audio MFAudioFormat_AAC act 0 attrs MFT_OUTPUT_TYPES_Attributes -> 00000000 blob len=64
+audio MFAudioFormat_AAC act 0 attrs MF_TRANSFORM_FLAGS_Attribute -> 00000000 u32=1
+audio MFAudioFormat_AAC act 0 attrs MF_TRANSFORM_CATEGORY_Attribute -> 00000000 guid=MFT_CATEGORY_AUDIO_DECODER
+audio MFTEnumEx(MFAudioFormat_AAC, MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_SORTANDFILTER) -> 00000000 count=1 [CLSID_MSAACDecMFT]
+audio MFTEnumEx(MFAudioFormat_AAC, MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_ASYNCMFT|MFT_ENUM_FLAG_HARDWARE|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=1 [CLSID_MSAACDecMFT]
+audio MFTEnumEx(MFAudioFormat_AAC, MFT_ENUM_FLAG_SORTANDFILTER_APPROVED_ONLY) -> 00000000 count=1 [CLSID_MSAACDecMFT]
+audio MFTEnumEx(MFAudioFormat_AAC, MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=1 [CLSID_MSAACDecMFT]
+audio MFTEnumEx(MFAudioFormat_ADTS, 0) -> 00000000 count=1 [CLSID_MSAACDecMFT]
+audio MFTEnumEx(MFAudioFormat_ADTS, MFT_ENUM_FLAG_SYNCMFT) -> 00000000 count=1 [CLSID_MSAACDecMFT]
+audio MFTEnumEx(MFAudioFormat_ADTS, MFT_ENUM_FLAG_ASYNCMFT) -> 00000000 count=0 []
+audio MFTEnumEx(MFAudioFormat_ADTS, MFT_ENUM_FLAG_HARDWARE) -> 00000000 count=0 []
+audio MFTEnumEx(MFAudioFormat_ADTS, MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_ASYNCMFT|MFT_ENUM_FLAG_HARDWARE|MFT_ENUM_FLAG_FIELDOFUSE|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=1 [CLSID_MSAACDecMFT]
+audio MFTEnumEx(MFAudioFormat_ADTS, MFT_ENUM_FLAG_SORTANDFILTER) -> 00000000 count=1 [CLSID_MSAACDecMFT]
+audio MFTEnumEx(MFAudioFormat_ADTS, MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_SORTANDFILTER) -> 00000000 count=1 [CLSID_MSAACDecMFT]
+audio MFTEnumEx(MFAudioFormat_ADTS, MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_ASYNCMFT|MFT_ENUM_FLAG_HARDWARE|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=1 [CLSID_MSAACDecMFT]
+audio MFTEnumEx(MFAudioFormat_ADTS, MFT_ENUM_FLAG_SORTANDFILTER_APPROVED_ONLY) -> 00000000 count=1 [CLSID_MSAACDecMFT]
+audio MFTEnumEx(MFAudioFormat_ADTS, MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=1 [CLSID_MSAACDecMFT]
+audio MFTEnumEx(MFAudioFormat_MP3, 0) -> 00000000 count=1 [CLSID_CMP3DecMediaObject]
+audio MFTEnumEx(MFAudioFormat_MP3, MFT_ENUM_FLAG_SYNCMFT) -> 00000000 count=1 [CLSID_CMP3DecMediaObject]
+audio MFTEnumEx(MFAudioFormat_MP3, MFT_ENUM_FLAG_ASYNCMFT) -> 00000000 count=0 []
+audio MFTEnumEx(MFAudioFormat_MP3, MFT_ENUM_FLAG_HARDWARE) -> 00000000 count=0 []
+audio MFTEnumEx(MFAudioFormat_MP3, MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_ASYNCMFT|MFT_ENUM_FLAG_HARDWARE|MFT_ENUM_FLAG_FIELDOFUSE|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=1 [CLSID_CMP3DecMediaObject]
+audio MFTEnumEx(MFAudioFormat_MP3, MFT_ENUM_FLAG_SORTANDFILTER) -> 00000000 count=1 [CLSID_CMP3DecMediaObject]
+audio MFAudioFormat_MP3 act 0 clsid -> 00000000 CLSID_CMP3DecMediaObject
+audio MFAudioFormat_MP3 act 0 MF_TRANSFORM_FLAGS_Attribute -> 00000000 MFT_ENUM_FLAG_SYNCMFT
+audio MFAudioFormat_MP3 act 0 MFT_CODEC_MERIT_Attribute -> c00d36e6 0
+audio MFAudioFormat_MP3 act 0 MFT_FRIENDLY_NAME_Attribute present -> 00000000
+audio MFAudioFormat_MP3 act 0 MFT_ENUM_HARDWARE_URL_Attribute present -> c00d36e6
+audio MFAudioFormat_MP3 act 0 MFT_INPUT_TYPES_Attributes count -> 00000000 1
+audio MFAudioFormat_MP3 act 0 in 0: MFMediaType_Audio MFAudioFormat_MP3
+audio MFAudioFormat_MP3 act 0 MFT_OUTPUT_TYPES_Attributes count -> 00000000 1
+audio MFAudioFormat_MP3 act 0 out 0: MFMediaType_Audio MFAudioFormat_PCM
+audio MFAudioFormat_MP3 act 0 attrs count -> 00000000 6
+audio MFAudioFormat_MP3 act 0 attrs MFT_FRIENDLY_NAME_Attribute -> 00000000 str len=15
+audio MFAudioFormat_MP3 act 0 attrs MFT_INPUT_TYPES_Attributes -> 00000000 blob len=32
+audio MFAudioFormat_MP3 act 0 attrs MFT_TRANSFORM_CLSID_Attribute -> 00000000 guid=CLSID_CMP3DecMediaObject
+audio MFAudioFormat_MP3 act 0 attrs MFT_OUTPUT_TYPES_Attributes -> 00000000 blob len=32
+audio MFAudioFormat_MP3 act 0 attrs MF_TRANSFORM_FLAGS_Attribute -> 00000000 u32=1
+audio MFAudioFormat_MP3 act 0 attrs MF_TRANSFORM_CATEGORY_Attribute -> 00000000 guid=MFT_CATEGORY_AUDIO_DECODER
+audio MFTEnumEx(MFAudioFormat_MP3, MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_SORTANDFILTER) -> 00000000 count=1 [CLSID_CMP3DecMediaObject]
+audio MFTEnumEx(MFAudioFormat_MP3, MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_ASYNCMFT|MFT_ENUM_FLAG_HARDWARE|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=1 [CLSID_CMP3DecMediaObject]
+audio MFTEnumEx(MFAudioFormat_MP3, MFT_ENUM_FLAG_SORTANDFILTER_APPROVED_ONLY) -> 00000000 count=1 [CLSID_CMP3DecMediaObject]
+audio MFTEnumEx(MFAudioFormat_MP3, MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=1 [CLSID_CMP3DecMediaObject]
+audio MFTEnumEx(MFVideoFormat_D16, 0) -> 00000000 count=1 [CLSID_CMSMPEGAudDecMFT]
+audio MFTEnumEx(MFVideoFormat_D16, MFT_ENUM_FLAG_SYNCMFT) -> 00000000 count=1 [CLSID_CMSMPEGAudDecMFT]
+audio MFTEnumEx(MFVideoFormat_D16, MFT_ENUM_FLAG_ASYNCMFT) -> 00000000 count=0 []
+audio MFTEnumEx(MFVideoFormat_D16, MFT_ENUM_FLAG_HARDWARE) -> 00000000 count=0 []
+audio MFTEnumEx(MFVideoFormat_D16, MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_ASYNCMFT|MFT_ENUM_FLAG_HARDWARE|MFT_ENUM_FLAG_FIELDOFUSE|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=1 [CLSID_CMSMPEGAudDecMFT]
+audio MFTEnumEx(MFVideoFormat_D16, MFT_ENUM_FLAG_SORTANDFILTER) -> 00000000 count=1 [CLSID_CMSMPEGAudDecMFT]
+audio MFTEnumEx(MFVideoFormat_D16, MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_SORTANDFILTER) -> 00000000 count=1 [CLSID_CMSMPEGAudDecMFT]
+audio MFTEnumEx(MFVideoFormat_D16, MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_ASYNCMFT|MFT_ENUM_FLAG_HARDWARE|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=1 [CLSID_CMSMPEGAudDecMFT]
+audio MFTEnumEx(MFVideoFormat_D16, MFT_ENUM_FLAG_SORTANDFILTER_APPROVED_ONLY) -> 00000000 count=1 [CLSID_CMSMPEGAudDecMFT]
+audio MFTEnumEx(MFVideoFormat_D16, MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=1 [CLSID_CMSMPEGAudDecMFT]
+AAC decoder clsid -> 00000000 CLSID_MSAACDecMFT
+MP3 decoder clsid -> 00000000 CLSID_CMP3DecMediaObject
+== AAC identity
+AAC CoCreateInstance(clsid, IMFTransform) -> 00000000
+AAC ActivateObject -> 00000000
+AAC ActivateObject twice -> 00000000 same
+AAC DetachObject -> 80004001
+AAC ShutdownObject -> 00000000
+AAC ActivateObject after ShutdownObject -> 00000000 other
+AAC QI IID_IMFTransform -> 00000000
+AAC QI IID_ICodecAPI -> 80004002
+AAC QI IID_IMFQualityAdvise -> 80004002
+AAC QI IID_IMFQualityAdvise2 -> 80004002
+AAC QI IID_IMFRealTimeClient -> 80004002
+AAC QI IID_IMFRealTimeClientEx -> 80004002
+AAC QI IID_IMFMediaEventGenerator -> 80004002
+AAC QI IID_IMFShutdown -> 80004002
+AAC QI IID_IMFGetService -> 80004002
+AAC QI IID_IMFAttributes -> 00000000
+AAC QI IID_IMediaObject -> 80004002
+AAC QI IID_IPropertyStore -> 80004002
+AAC QI IID_IMFVideoSampleAllocatorNotify -> 80004002
+AAC GetStreamLimits -> 00000000 in=1..1 out=1..1
+AAC GetStreamCount -> 00000000 in=1 out=1
+AAC GetStreamIDs -> 80004001
+AAC AddInputStreams(1) -> 80004001
+AAC DeleteInputStream(0) -> 80004001
+AAC GetInputStreamAttributes(0) count -> 80004001 0
+AAC GetOutputStreamAttributes(0) count -> 80004001 0
+AAC GetAttributes -> 00000000
+AAC attrs count -> 00000000 3
+AAC attrs CODECAPI_AVDecAudioDualMono -> 00000000 u32=0
+AAC attrs MFT_SUPPORT_DYNAMIC_FORMAT_CHANGE -> 00000000 u32=0
+AAC attrs CODECAPI_AVDecAudioDualMonoReproMode -> 00000000 u32=1
+AAC attr MF_SA_D3D_AWARE -> 00000000 absent(c00d36e6)
+AAC attr MF_SA_D3D11_AWARE -> 00000000 absent(c00d36e6)
+AAC attr MFT_SUPPORT_DYNAMIC_FORMAT_CHANGE -> 00000000 u32=0
+AAC attr MF_TRANSFORM_ASYNC -> 00000000 absent(c00d36e6)
+AAC attr MF_TRANSFORM_ASYNC_UNLOCK -> 00000000 absent(c00d36e6)
+AAC attr MFT_DECODER_EXPOSE_OUTPUT_TYPES_IN_NATIVE_ORDER -> 00000000 absent(c00d36e6)
+AAC attr MF_LOW_LATENCY -> 00000000 absent(c00d36e6)
+AAC attr MF_SA_MINIMUM_OUTPUT_SAMPLE_COUNT -> 00000000 absent(c00d36e6)
+AAC attr MF_SA_MINIMUM_OUTPUT_SAMPLE_COUNT_PROGRESSIVE -> 00000000 absent(c00d36e6)
+AAC attr MFT_CODEC_MERIT_Attribute -> 00000000 absent(c00d36e6)
+AAC attr MF_SA_REQUIRED_SAMPLE_COUNT -> 00000000 absent(c00d36e6)
+AAC attr MF_SA_REQUIRED_SAMPLE_COUNT_PROGRESSIVE -> 00000000 absent(c00d36e6)
+AAC attr MFT_DECODER_FINAL_VIDEO_RESOLUTION_HINT -> 00000000 absent(c00d36e6)
+AAC attr MF_SA_D3D11_BINDFLAGS -> 00000000 absent(c00d36e6)
+AAC attr MF_SA_D3D11_USAGE -> 00000000 absent(c00d36e6)
+AAC attr MFT_ENUM_HARDWARE_URL_Attribute -> 00000000 absent(c00d36e6)
+AAC attr MF_VIDEO_MAX_MB_PER_SEC -> 00000000 absent(c00d36e6)
+== AAC types
+AAC input types -> c00d36b9 count=5 [AAC,base-tag-255,AAC,AAC,ADTS]
+AAC in 0 count -> 00000000 11
+AAC in 0 MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=1152000
+AAC in 0 MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=24
+AAC in 0 MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=6
+AAC in 0 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+AAC in 0 MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+AAC in 0 MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION -> 00000000 u32=0
+AAC in 0 MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+AAC in 0 MF_MT_USER_DATA -> 00000000 blob len=12
+AAC in 0 MF_MT_AAC_PAYLOAD_TYPE -> 00000000 u32=0
+AAC in 0 MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=32
+AAC in 0 MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_AAC
+AAC in 1 count -> 00000000 8
+AAC in 1 MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=1152000
+AAC in 1 MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=24
+AAC in 1 MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=6
+AAC in 1 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+AAC in 1 MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+AAC in 1 MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+AAC in 1 MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=32
+AAC in 1 MF_MT_SUBTYPE -> 00000000 guid=base-tag-255
+AAC in 2 count -> 00000000 11
+AAC in 2 MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=1152000
+AAC in 2 MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=24
+AAC in 2 MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=6
+AAC in 2 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+AAC in 2 MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+AAC in 2 MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION -> 00000000 u32=0
+AAC in 2 MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+AAC in 2 MF_MT_USER_DATA -> 00000000 blob len=12
+AAC in 2 MF_MT_AAC_PAYLOAD_TYPE -> 00000000 u32=1
+AAC in 2 MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=32
+AAC in 2 MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_AAC
+AAC in 3 count -> 00000000 11
+AAC in 3 MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=1152000
+AAC in 3 MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=24
+AAC in 3 MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=6
+AAC in 3 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+AAC in 3 MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+AAC in 3 MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION -> 00000000 u32=0
+AAC in 3 MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+AAC in 3 MF_MT_USER_DATA -> 00000000 blob len=12
+AAC in 3 MF_MT_AAC_PAYLOAD_TYPE -> 00000000 u32=3
+AAC in 3 MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=32
+AAC in 3 MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_AAC
+AAC in 4 count -> 00000000 8
+AAC in 4 MF_MT_AUDIO_AVG_BYTES_PER_SECOND -> 00000000 u32=1152000
+AAC in 4 MF_MT_AUDIO_BLOCK_ALIGNMENT -> 00000000 u32=24
+AAC in 4 MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=6
+AAC in 4 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+AAC in 4 MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+AAC in 4 MF_MT_AUDIO_PREFER_WAVEFORMATEX -> 00000000 u32=1
+AAC in 4 MF_MT_AUDIO_BITS_PER_SAMPLE -> 00000000 u32=32
+AAC in 4 MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_ADTS
+AAC input available 5 -> c00d36b9
+AAC SetInputType TEST_ONLY payload 0 -> 00000000
+AAC SetInputType TEST_ONLY payload 1 -> 00000000
+AAC SetInputType TEST_ONLY payload 2 -> c00d36b4
+AAC SetInputType TEST_ONLY payload 3 -> 00000000
+AAC SetInputType TEST_ONLY no user data -> c00d36b4
+AAC SetInputType TEST_ONLY user data + ASC -> 00000000
+AAC SetInputType TEST_ONLY user data header only -> 00000000
+AAC SetInputType TEST_ONLY ASC with escape sample-rate index -> c00d36b4
+AAC SetInputType TEST_ONLY profile 0xFE -> 00000000
+AAC SetInputType TEST_ONLY channels 1 (no user data) -> c00d36b4
+AAC SetInputType TEST_ONLY channels 2 (no user data) -> c00d36b4
+AAC SetInputType TEST_ONLY channels 6 (no user data) -> c00d36b4
+AAC SetInputType TEST_ONLY channels 8 (no user data) -> c00d36b4
+AAC SetInputType TEST_ONLY rate 8000 (no user data) -> c00d36b4
+AAC SetInputType TEST_ONLY rate 44100 (no user data) -> c00d36b4
+AAC SetInputType TEST_ONLY rate 48000 (no user data) -> c00d36b4
+AAC SetInputType TEST_ONLY rate 96000 (no user data) -> c00d36b4
+AAC SetInputType TEST_ONLY rate 7350 (no user data) -> c00d36b4
+AAC SetInputType TEST_ONLY MFAudioFormat_ADTS -> 00000000
+AAC SetInputType raw 48k/2 + ASC -> 00000000
+AAC after input out 0 -> 00000000 Float rate=48000 ch=2 bits=32 block=8 avg=384000 mask=0x0 indep=1 prefer_wfx=1
+AAC after input out 1 -> 00000000 PCM rate=48000 ch=2 bits=16 block=4 avg=192000 mask=0x0 indep=1 prefer_wfx=1
+AAC after input output available 2 -> c00d36b9
+AAC SetOutputType listed 0 Float -> 00000000
+AAC SetOutputType listed 0 with rate 44100 -> c00d36b4
+AAC SetOutputType listed 0 with 1 channel -> c00d36b4
+AAC SetOutputType listed 0 as PCM24 -> c00d36b4
+AAC SetOutputType listed 1 PCM -> 00000000
+AAC SetOutputType listed 1 with rate 44100 -> c00d36b4
+AAC SetOutputType listed 1 with 1 channel -> c00d36b4
+AAC SetOutputType listed 1 as PCM24 -> c00d36b4
+AAC input current count -> 00000000 7
+AAC input current MF_MT_AUDIO_NUM_CHANNELS -> 00000000 u32=2
+AAC input current MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+AAC input current MF_MT_AUDIO_SAMPLES_PER_SECOND -> 00000000 u32=48000
+AAC input current MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION -> 00000000 u32=41
+AAC input current MF_MT_USER_DATA -> 00000000 blob len=14
+AAC input current MF_MT_AAC_PAYLOAD_TYPE -> 00000000 u32=0
+AAC input current MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_AAC
+== AAC state machine
+AAC unconfigured GetInputStatus -> c00d6d60 0
+AAC unconfigured GetOutputStatus -> c00d6d60 0
+AAC unconfigured GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_INPUT_STREAM_HOLDS_BUFFERS size=0 lookahead=0 align=0
+AAC unconfigured GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES size=49152 align=0
+AAC unconfigured ProcessInput AU 0 -> c00d6d60
+AAC unconfigured ProcessOutput (NULL sample) -> c00d6d60
+AAC unconfigured SetOutputBounds(0, 1000000) -> 80004001
+AAC input-only GetInputStatus -> 00000000 MFT_INPUT_STATUS_ACCEPT_DATA
+AAC input-only GetOutputStatus -> c00d6d60 0
+AAC input-only GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_INPUT_STREAM_HOLDS_BUFFERS size=0 lookahead=0 align=0
+AAC input-only GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES size=49152 align=0
+AAC input-only ProcessInput AU 0 -> 00000000
+AAC input-only ProcessOutput (NULL sample) -> c00d6d60
+AAC input-only SetOutputBounds(0, 1000000) -> 80004001
+AAC configured GetInputStatus -> 00000000 MFT_INPUT_STATUS_ACCEPT_DATA
+AAC configured GetOutputStatus -> 00000000 0
+AAC configured GetInputStreamInfo -> 00000000 latency=0 flags=MFT_INPUT_STREAM_WHOLE_SAMPLES|MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER|MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE|MFT_INPUT_STREAM_HOLDS_BUFFERS size=0 lookahead=0 align=0
+AAC configured GetOutputStreamInfo -> 00000000 flags=MFT_OUTPUT_STREAM_WHOLE_SAMPLES size=49152 align=0
+AAC configured ProcessInput AU 0 -> 00000000
+AAC configured ProcessOutput (NULL sample) -> 80070057
+AAC configured SetOutputBounds(0, 1000000) -> 80004001
+AAC args ProcessOutput count 0 -> 80070057
+AAC args ProcessOutput count 2 -> 80070057
+AAC args ProcessOutput sample with no buffers -> c00d6d72
+AAC args ProcessInput NULL sample -> 80070057
+AAC args ProcessInput sample with no buffers -> 00000000
+== AAC messages
+AAC unconfigured ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0) -> 00000000
+AAC unconfigured ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0) -> 00000000
+AAC unconfigured ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0) -> 00000000
+AAC unconfigured ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0) -> 00000000
+AAC unconfigured ProcessMessage(MFT_MESSAGE_NOTIFY_RELEASE_RESOURCES, 0) -> 00000000
+AAC unconfigured ProcessMessage(MFT_MESSAGE_NOTIFY_REACQUIRE_RESOURCES, 0) -> 00000000
+AAC unconfigured ProcessMessage(MFT_MESSAGE_NOTIFY_EVENT, event) -> 00000000
+AAC unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0) -> 00000000
+AAC unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0) -> 00000000
+AAC unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 5) -> 00000000
+AAC unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_MARKER, 0) -> 00000000
+AAC unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_MARKER, 5) -> 00000000
+AAC unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_TICK, 0) -> 00000000
+AAC unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_TICK, 5) -> 00000000
+AAC unconfigured ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, 0) -> 00000000
+AAC unconfigured ProcessMessage(MFT_MESSAGE_DROP_SAMPLES, 0) -> 00000000
+AAC unconfigured ProcessMessage(MFT_MESSAGE_DROP_SAMPLES, 5) -> 00000000
+AAC unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_SET_OUTPUT_STREAM_STATE, 0) -> 00000000
+AAC unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_SET_OUTPUT_STREAM_STATE, 5) -> 00000000
+AAC unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH_OUTPUT_STREAM, 0) -> 00000000
+AAC unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH_OUTPUT_STREAM, 5) -> 00000000
+AAC unconfigured ProcessMessage(undefined 0x7FFF, 0) -> 00000000
+AAC unconfigured ProcessMessage(undefined 0x7FFF, 5) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_NOTIFY_RELEASE_RESOURCES, 0) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_NOTIFY_REACQUIRE_RESOURCES, 0) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_NOTIFY_EVENT, event) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 5) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_COMMAND_MARKER, 0) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_COMMAND_MARKER, 5) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_COMMAND_TICK, 0) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_COMMAND_TICK, 5) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, 0) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_DROP_SAMPLES, 0) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_DROP_SAMPLES, 5) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_COMMAND_SET_OUTPUT_STREAM_STATE, 0) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_COMMAND_SET_OUTPUT_STREAM_STATE, 5) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH_OUTPUT_STREAM, 0) -> 00000000
+AAC input-only ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH_OUTPUT_STREAM, 5) -> 00000000
+AAC input-only ProcessMessage(undefined 0x7FFF, 0) -> 00000000
+AAC input-only ProcessMessage(undefined 0x7FFF, 5) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_NOTIFY_RELEASE_RESOURCES, 0) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_NOTIFY_REACQUIRE_RESOURCES, 0) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_NOTIFY_EVENT, event) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 5) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_COMMAND_MARKER, 0) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_COMMAND_MARKER, 5) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_COMMAND_TICK, 0) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_COMMAND_TICK, 5) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, 0) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_DROP_SAMPLES, 0) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_DROP_SAMPLES, 5) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_COMMAND_SET_OUTPUT_STREAM_STATE, 0) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_COMMAND_SET_OUTPUT_STREAM_STATE, 5) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH_OUTPUT_STREAM, 0) -> 00000000
+AAC configured ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH_OUTPUT_STREAM, 5) -> 00000000
+AAC configured ProcessMessage(undefined 0x7FFF, 0) -> 00000000
+AAC configured ProcessMessage(undefined 0x7FFF, 5) -> 00000000
+== AAC streaming
+AAC aac_lc48 configure -> 00000000
+AAC aac_lc48: aus=60 first_notaccepting=-1
+AAC aac_lc48 drain end -> c00d6d72
+AAC aac_lc48: expected frames aus*fpp=61440
+AAC aac_lc48 out 0 -> 00000000 status=0 time=0 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 1 -> 00000000 status=0 time=213333 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 2 -> 00000000 status=0 time=426666 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 3 -> 00000000 status=0 time=640000 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 4 -> 00000000 status=0 time=853333 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 5 -> 00000000 status=0 time=1066666 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 6 -> 00000000 status=0 time=1280000 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 7 -> 00000000 status=0 time=1493333 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 8 -> 00000000 status=0 time=1706666 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 9 -> 00000000 status=0 time=1920000 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 10 -> 00000000 status=0 time=2133333 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 11 -> 00000000 status=0 time=2346666 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 12 -> 00000000 status=0 time=2560000 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 13 -> 00000000 status=0 time=2773333 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 14 -> 00000000 status=0 time=2986666 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 15 -> 00000000 status=0 time=3200000 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 16 -> 00000000 status=0 time=3413333 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 17 -> 00000000 status=0 time=3626666 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 18 -> 00000000 status=0 time=3840000 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 19 -> 00000000 status=0 time=4053333 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 20 -> 00000000 status=0 time=4266666 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 21 -> 00000000 status=0 time=4480000 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 22 -> 00000000 status=0 time=4693333 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 23 -> 00000000 status=0 time=4906666 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 24 -> 00000000 status=0 time=5120000 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 25 -> 00000000 status=0 time=5333333 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 26 -> 00000000 status=0 time=5546666 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 27 -> 00000000 status=0 time=5760000 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 28 -> 00000000 status=0 time=5973333 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 29 -> 00000000 status=0 time=6186666 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 30 -> 00000000 status=0 time=6400000 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 31 -> 00000000 status=0 time=6613333 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 32 -> 00000000 status=0 time=6826666 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 33 -> 00000000 status=0 time=7040000 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 34 -> 00000000 status=0 time=7253333 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 35 -> 00000000 status=0 time=7466666 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 36 -> 00000000 status=0 time=7680000 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 37 -> 00000000 status=0 time=7893333 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 38 -> 00000000 status=0 time=8106666 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 39 -> 00000000 status=0 time=8320000 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 40 -> 00000000 status=0 time=8533333 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 41 -> 00000000 status=0 time=8746666 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 42 -> 00000000 status=0 time=8960000 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 43 -> 00000000 status=0 time=9173333 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 44 -> 00000000 status=0 time=9386666 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 45 -> 00000000 status=0 time=9600000 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 46 -> 00000000 status=0 time=9813333 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 47 -> 00000000 status=0 time=10026666 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 48 -> 00000000 status=0 time=10240000 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 49 -> 00000000 status=0 time=10453333 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 50 -> 00000000 status=0 time=10666666 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 51 -> 00000000 status=0 time=10880000 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 52 -> 00000000 status=0 time=11093333 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 53 -> 00000000 status=0 time=11306666 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 54 -> 00000000 status=0 time=11520000 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 55 -> 00000000 status=0 time=11733333 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 56 -> 00000000 status=0 time=11946666 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 57 -> 00000000 status=0 time=12160000 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 58 -> 00000000 status=0 time=12373333 dur=213333 disc=- frames=1024
+AAC aac_lc48 out 59 -> 00000000 status=0 time=12586666 dur=213333 disc=- frames=1024
+AAC aac_lc48: outputs=60 frames=61440 first_time=0 incomplete=0
+AAC aac_lc48: output current rate=48000 ch=2
+AAC aac_lc44m configure -> 00000000
+AAC aac_lc44m: aus=30 first_notaccepting=-1
+AAC aac_lc44m drain end -> c00d6d72
+AAC aac_lc44m: expected frames aus*fpp=30720
+AAC aac_lc44m out 0 -> 00000000 status=0 time=0 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 1 -> 00000000 status=0 time=232199 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 2 -> 00000000 status=0 time=464399 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 3 -> 00000000 status=0 time=696598 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 4 -> 00000000 status=0 time=928798 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 5 -> 00000000 status=0 time=1160997 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 6 -> 00000000 status=0 time=1393197 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 7 -> 00000000 status=0 time=1625396 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 8 -> 00000000 status=0 time=1857596 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 9 -> 00000000 status=0 time=2089795 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 10 -> 00000000 status=0 time=2321995 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 11 -> 00000000 status=0 time=2554195 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 12 -> 00000000 status=0 time=2786394 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 13 -> 00000000 status=0 time=3018594 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 14 -> 00000000 status=0 time=3250793 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 15 -> 00000000 status=0 time=3482993 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 16 -> 00000000 status=0 time=3715192 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 17 -> 00000000 status=0 time=3947392 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 18 -> 00000000 status=0 time=4179591 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 19 -> 00000000 status=0 time=4411791 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 20 -> 00000000 status=0 time=4643990 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 21 -> 00000000 status=0 time=4876190 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 22 -> 00000000 status=0 time=5108390 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 23 -> 00000000 status=0 time=5340589 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 24 -> 00000000 status=0 time=5572789 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 25 -> 00000000 status=0 time=5804988 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 26 -> 00000000 status=0 time=6037188 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 27 -> 00000000 status=0 time=6269387 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 28 -> 00000000 status=0 time=6501587 dur=232200 disc=- frames=1024
+AAC aac_lc44m out 29 -> 00000000 status=0 time=6733787 dur=232200 disc=- frames=1024
+AAC aac_lc44m: outputs=30 frames=30720 first_time=0 incomplete=0
+AAC aac_lc44m: output current rate=44100 ch=1
+AAC aac_he48 configure -> 00000000
+AAC aac_he48: aus=30 first_notaccepting=-1
+AAC aac_he48 drain end -> c00d6d72
+AAC aac_he48: expected frames aus*fpp=61440
+AAC aac_he48 out 0 -> 00000000 status=0 time=0 dur=426667 disc=- frames=2048
+AAC aac_he48 out 1 -> 00000000 status=0 time=426666 dur=426667 disc=- frames=2048
+AAC aac_he48 out 2 -> 00000000 status=0 time=853333 dur=426667 disc=- frames=2048
+AAC aac_he48 out 3 -> 00000000 status=0 time=1280000 dur=426667 disc=- frames=2048
+AAC aac_he48 out 4 -> 00000000 status=0 time=1706666 dur=426667 disc=- frames=2048
+AAC aac_he48 out 5 -> 00000000 status=0 time=2133333 dur=426667 disc=- frames=2048
+AAC aac_he48 out 6 -> 00000000 status=0 time=2560000 dur=426667 disc=- frames=2048
+AAC aac_he48 out 7 -> 00000000 status=0 time=2986666 dur=426667 disc=- frames=2048
+AAC aac_he48 out 8 -> 00000000 status=0 time=3413333 dur=426667 disc=- frames=2048
+AAC aac_he48 out 9 -> 00000000 status=0 time=3840000 dur=426667 disc=- frames=2048
+AAC aac_he48 out 10 -> 00000000 status=0 time=4266666 dur=426667 disc=- frames=2048
+AAC aac_he48 out 11 -> 00000000 status=0 time=4693333 dur=426667 disc=- frames=2048
+AAC aac_he48 out 12 -> 00000000 status=0 time=5120000 dur=426667 disc=- frames=2048
+AAC aac_he48 out 13 -> 00000000 status=0 time=5546666 dur=426667 disc=- frames=2048
+AAC aac_he48 out 14 -> 00000000 status=0 time=5973333 dur=426667 disc=- frames=2048
+AAC aac_he48 out 15 -> 00000000 status=0 time=6400000 dur=426667 disc=- frames=2048
+AAC aac_he48 out 16 -> 00000000 status=0 time=6826666 dur=426667 disc=- frames=2048
+AAC aac_he48 out 17 -> 00000000 status=0 time=7253333 dur=426667 disc=- frames=2048
+AAC aac_he48 out 18 -> 00000000 status=0 time=7680000 dur=426667 disc=- frames=2048
+AAC aac_he48 out 19 -> 00000000 status=0 time=8106666 dur=426667 disc=- frames=2048
+AAC aac_he48 out 20 -> 00000000 status=0 time=8533333 dur=426667 disc=- frames=2048
+AAC aac_he48 out 21 -> 00000000 status=0 time=8960000 dur=426667 disc=- frames=2048
+AAC aac_he48 out 22 -> 00000000 status=0 time=9386666 dur=426667 disc=- frames=2048
+AAC aac_he48 out 23 -> 00000000 status=0 time=9813333 dur=426667 disc=- frames=2048
+AAC aac_he48 out 24 -> 00000000 status=0 time=10240000 dur=426667 disc=- frames=2048
+AAC aac_he48 out 25 -> 00000000 status=0 time=10666666 dur=426667 disc=- frames=2048
+AAC aac_he48 out 26 -> 00000000 status=0 time=11093333 dur=426667 disc=- frames=2048
+AAC aac_he48 out 27 -> 00000000 status=0 time=11520000 dur=426667 disc=- frames=2048
+AAC aac_he48 out 28 -> 00000000 status=0 time=11946666 dur=426667 disc=- frames=2048
+AAC aac_he48 out 29 -> 00000000 status=0 time=12373333 dur=426667 disc=- frames=2048
+AAC aac_he48: outputs=30 frames=61440 first_time=0 incomplete=0
+AAC aac_he48: output current rate=48000 ch=2
+AAC aac_lc48.adts configure -> 00000000
+AAC aac_lc48.adts: aus=60 first_notaccepting=-1
+AAC aac_lc48.adts drain end -> c00d6d72
+AAC aac_lc48.adts: expected frames aus*fpp=61440
+AAC aac_lc48.adts out 0 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=0 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 1 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=213333 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 2 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=426667 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 3 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=640000 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 4 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=853333 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 5 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=1066667 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 6 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=1280000 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 7 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=1493333 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 8 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=1706667 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 9 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=1920000 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 10 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=2133333 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 11 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=2346667 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 12 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=2560000 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 13 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=2773333 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 14 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=2986667 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 15 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=3200000 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 16 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=3413333 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 17 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=3626667 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 18 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=3840000 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 19 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=4053333 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 20 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=4266667 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 21 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=4480000 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 22 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=4693333 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 23 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=4906667 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 24 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=5120000 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 25 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=5333333 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 26 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=5546667 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 27 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=5760000 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 28 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=5973333 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 29 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=6186667 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 30 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=6400000 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 31 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=6613333 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 32 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=6826667 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 33 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=7040000 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 34 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=7253333 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 35 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=7466667 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 36 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=7680000 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 37 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=7893333 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 38 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=8106667 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 39 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=8320000 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 40 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=8533333 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 41 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=8746667 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 42 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=8960000 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 43 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=9173333 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 44 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=9386667 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 45 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=9600000 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 46 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=9813333 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 47 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=10026667 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 48 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=10240000 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 49 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=10453333 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 50 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=10666667 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 51 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=10880000 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 52 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=11093333 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 53 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=11306667 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 54 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=11520000 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 55 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=11733333 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 56 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=11946667 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 57 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=12160000 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 58 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=12373333 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts out 59 -> 00000000 status=0 time=12586666 dur=213333 disc=- frames=1024
+AAC aac_lc48.adts: outputs=60 frames=61440 first_time=0 incomplete=59
+AAC aac_lc48.adts: output current rate=48000 ch=2
+== AAC drain flush
+AAC COMMAND_DRAIN mid-stream -> 00000000
+AAC ProcessInput while draining -> 00000000
+AAC drain pull end -> c00d6d72
+AAC drain out 0 -> 00000000 status=0 time=0 dur=213333 disc=- frames=1024
+AAC drain out 1 -> 00000000 status=0 time=213333 dur=213333 disc=- frames=1024
+AAC drain out 2 -> 00000000 status=0 time=426666 dur=213333 disc=- frames=1024
+AAC drain out 3 -> 00000000 status=0 time=640000 dur=213333 disc=- frames=1024
+AAC drain out 4 -> 00000000 status=0 time=853333 dur=213333 disc=- frames=1024
+AAC drain out 5 -> 00000000 status=0 time=1066666 dur=213333 disc=- frames=1024
+AAC drain out 6 -> 00000000 status=0 time=1280000 dur=213333 disc=- frames=1024
+AAC drain out 7 -> 00000000 status=0 time=1493333 dur=213333 disc=- frames=1024
+AAC drain out 8 -> 00000000 status=0 time=1706666 dur=213333 disc=- frames=1024
+AAC after drain: outputs=9 frames=9216 first_time=0 incomplete=0
+AAC flush out 0 -> 00000000 status=0 time=0 dur=213333 disc=- frames=1024
+AAC flush out 1 -> 00000000 status=0 time=213333 dur=213333 disc=- frames=1024
+AAC flush out 2 -> 00000000 status=0 time=426666 dur=213333 disc=- frames=1024
+AAC flush out 3 -> 00000000 status=0 time=640000 dur=213333 disc=- frames=1024
+AAC flush out 4 -> 00000000 status=0 time=853333 dur=213333 disc=- frames=1024
+AAC flush out 5 -> 00000000 status=0 time=1066666 dur=213333 disc=- frames=1024
+AAC flush out 6 -> 00000000 status=0 time=1280000 dur=213333 disc=- frames=1024
+AAC before flush: outputs=7 frames=7168 first_time=0 incomplete=0
+AAC COMMAND_FLUSH mid-stream -> 00000000
+AAC ProcessOutput right after flush -> c00d6d72
+AAC right after flush: outputs=0 frames=0 first_time=-1 incomplete=0
+AAC post-flush discontinuity out 0 -> 00000000 status=0 time=3413333 dur=213333 disc=- frames=1024
+AAC post-flush discontinuity out 1 -> 00000000 status=0 time=3626666 dur=213333 disc=1 frames=1024
+AAC post-flush discontinuity out 2 -> 00000000 status=0 time=3840000 dur=213333 disc=- frames=1024
+AAC post-flush discontinuity out 3 -> 00000000 status=0 time=4053333 dur=213333 disc=- frames=1024
+AAC post-flush discontinuity out 4 -> 00000000 status=0 time=4266666 dur=213333 disc=- frames=1024
+AAC post-flush discontinuity out 5 -> 00000000 status=0 time=4480000 dur=213333 disc=- frames=1024
+AAC post-flush discontinuity out 6 -> 00000000 status=0 time=4693333 dur=213333 disc=- frames=1024
+AAC post-flush discontinuity out 7 -> 00000000 status=0 time=4906666 dur=213333 disc=- frames=1024
+AAC post-flush discontinuity: outputs=8 frames=8192 first_time=3413333 incomplete=0
+AAC eos out 0 -> 00000000 status=0 time=0 dur=213333 disc=- frames=1024
+AAC eos out 1 -> 00000000 status=0 time=213333 dur=213333 disc=- frames=1024
+AAC eos out 2 -> 00000000 status=0 time=426666 dur=213333 disc=- frames=1024
+AAC eos out 3 -> 00000000 status=0 time=640000 dur=213333 disc=- frames=1024
+AAC eos out 4 -> 00000000 status=0 time=853333 dur=213333 disc=- frames=1024
+AAC before END_OF_STREAM: outputs=5 frames=5120 first_time=0 incomplete=0
+AAC NOTIFY_END_OF_STREAM without drain -> 00000000
+AAC ProcessOutput after END_OF_STREAM -> c00d6d72
+AAC after END_OF_STREAM: outputs=0 frames=0 first_time=-1 incomplete=0
+AAC NOTIFY_END_STREAMING -> 00000000
+AAC ProcessInput after END_STREAMING -> 00000000
+== MP3 identity
+MP3 CoCreateInstance(clsid, IMFTransform) -> 00000000
+MP3 ActivateObject -> 00000000
+MP3 ActivateObject twice -> 00000000 same
+MP3 DetachObject -> 80004001
+MP3 ShutdownObject -> 00000000
+MP3 ActivateObject after ShutdownObject -> 00000000 other
+MP3 QI IID_IMFTransform -> 00000000
+MP3 QI IID_ICodecAPI -> 80004002
+MP3 QI IID_IMFQualityAdvise -> 80004002
+MP3 QI IID_IMFQualityAdvise2 -> 80004002
+MP3 QI IID_IMFRealTimeClient -> 80004002
+MP3 QI IID_IMFRealTimeClientEx -> 80004002
+MP3 QI IID_IMFMediaEventGenerator -> 80004002
+MP3 QI IID_IMFShutdown -> 80004002
+MP3 QI IID_IMFGetService -> 80004002
+MP3 QI IID_IMFAttributes -> 80004002
+MP3 QI IID_IMediaObject -> 00000000
+MP3 QI IID_IPropertyStore -> 00000000
+MP3 QI IID_IMFVideoSampleAllocatorNotify -> 80004002
+MP3 GetStreamLimits -> 00000000 in=1..1 out=1..1
+MP3 GetStreamCount -> 00000000 in=1 out=1
+MP3 GetStreamIDs -> 80004001
+MP3 AddInputStreams(1) -> 80004001
+MP3 DeleteInputStream(0) -> 80004001
+MP3 GetInputStreamAttributes(0) count -> 80004001 0
+MP3 GetOutputStreamAttributes(0) count -> 80004001 0
+MP3 GetAttributes -> 80004001
+== MP3 types
+MP3 input types -> c00d36b9 count=1 [MP3]
+MP3 in 0 count -> 00000000 3
+MP3 in 0 MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Audio
+MP3 in 0 MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+MP3 in 0 MF_MT_SUBTYPE -> 00000000 guid=MFAudioFormat_MP3
+MP3 input available 1 -> c00d36b9
+MP3 SetInputType TEST_ONLY 44100/2 -> 00000000
+MP3 SetInputType TEST_ONLY 48000/2 -> 00000000
+MP3 SetInputType TEST_ONLY 32000/1 -> 00000000
+MP3 SetInputType TEST_ONLY 22050/1 -> 00000000
+MP3 SetInputType TEST_ONLY 24000/2 -> 00000000
+MP3 SetInputType TEST_ONLY 16000/1 -> 00000000
+MP3 SetInputType TEST_ONLY 8000/1 -> 00000000
+MP3 SetInputType TEST_ONLY 96000/2 -> 00000000
+MP3 SetInputType TEST_ONLY 44100/2 with MPEGLAYER3WAVEFORMAT user data -> 00000000
+MP3 SetInputType TEST_ONLY MFAudioFormat_MPEG -> c00d36b4
+MP3 SetInputType 44100/2 -> 00000000
+MP3 after input out 0 -> 00000000 Float rate=44100 ch=2 bits=32 block=8 avg=352800 mask=0x3 indep=1 prefer_wfx=0
+MP3 after input out 1 -> 00000000 PCM rate=44100 ch=2 bits=16 block=4 avg=176400 mask=0x0 indep=1 prefer_wfx=1
+MP3 after input out 2 -> 00000000 PCM rate=44100 ch=2 bits=8 block=2 avg=88200 mask=0x0 indep=1 prefer_wfx=1
+MP3 after input out 3 -> 00000000 Float rate=44100 ch=1 bits=32 block=4 avg=176400 mask=0x4 indep=1 prefer_wfx=0
+MP3 after input out 4 -> 00000000 PCM rate=44100 ch=1 bits=16 block=2 avg=88200 mask=0x0 indep=1 prefer_wfx=1
+MP3 after input out 5 -> 00000000 PCM rate=44100 ch=1 bits=8 block=1 avg=44100 mask=0x0 indep=1 prefer_wfx=1
+MP3 after input output available 6 -> c00d36b9
+MP3 SetInputType 22050/1 -> 00000000
+MP3 after 22050/1 input out 0 -> 00000000 Float rate=22050 ch=1 bits=32 block=4 avg=88200 mask=0x4 indep=1 prefer_wfx=0
+MP3 after 22050/1 input out 1 -> 00000000 PCM rate=22050 ch=1 bits=16 block=2 avg=44100 mask=0x0 indep=1 prefer_wfx=1
+MP3 after 22050/1 input out 2 -> 00000000 PCM rate=22050 ch=1 bits=8 block=1 avg=22050 mask=0x0 indep=1 prefer_wfx=1
+MP3 after 22050/1 input output available 3 -> c00d36b9
+== MP3 state machine
+MP3 unconfigured GetInputStatus -> 00000000 MFT_INPUT_STATUS_ACCEPT_DATA
+MP3 unconfigured GetOutputStatus -> 80004001 0
+MP3 unconfigured GetInputStreamInfo -> c00d6d60
+MP3 unconfigured GetOutputStreamInfo -> c00d6d60
+MP3 unconfigured ProcessInput AU 0 -> 00000000
+MP3 unconfigured ProcessOutput (NULL sample) -> c00d6d72
+MP3 unconfigured SetOutputBounds(0, 1000000) -> 80004001
+MP3 input-only GetInputStatus -> 00000000 MFT_INPUT_STATUS_ACCEPT_DATA
+MP3 input-only GetOutputStatus -> 80004001 0
+MP3 input-only GetInputStreamInfo -> c00d6d60
+MP3 input-only GetOutputStreamInfo -> c00d6d60
+MP3 input-only ProcessInput AU 0 -> 00000000
+MP3 input-only ProcessOutput (NULL sample) -> c00d6d72
+MP3 input-only SetOutputBounds(0, 1000000) -> 80004001
+MP3 configured GetInputStatus -> 00000000 MFT_INPUT_STATUS_ACCEPT_DATA
+MP3 configured GetOutputStatus -> 80004001 0
+MP3 configured GetInputStreamInfo -> 00000000 latency=0 flags=0 size=0 lookahead=0 align=1
+MP3 configured GetOutputStreamInfo -> 00000000 flags=0 size=9216 align=1
+MP3 configured ProcessInput AU 0 -> 00000000
+MP3 configured ProcessOutput (NULL sample) -> c00d6d72
+MP3 configured SetOutputBounds(0, 1000000) -> 80004001
+MP3 args ProcessOutput count 0 -> 80070057
+MP3 args ProcessOutput count 2 -> 80070057
+MP3 args ProcessOutput sample with no buffers: exception c0000005
+MP3 args ProcessInput NULL sample -> 80004003
+MP3 args ProcessInput sample with no buffers -> 8000ffff
+== MP3 messages
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0) -> 00000000
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0) -> 00000000
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0) -> 00000000
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0) -> 00000000
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_NOTIFY_RELEASE_RESOURCES, 0) -> 00000000
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_NOTIFY_REACQUIRE_RESOURCES, 0) -> 00000000
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_NOTIFY_EVENT, event) -> 00000000
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0) -> 00000000
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0) -> 00000000
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 5) -> 00000000
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_MARKER, 0) -> 00000000
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_MARKER, 5) -> 00000000
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_TICK, 0) -> 00000000
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_TICK, 5) -> 00000000
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, 0) -> 00000000
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_DROP_SAMPLES, 0) -> 00000000
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_DROP_SAMPLES, 5) -> 00000000
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_SET_OUTPUT_STREAM_STATE, 0) -> 00000000
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_SET_OUTPUT_STREAM_STATE, 5) -> 00000000
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH_OUTPUT_STREAM, 0) -> 00000000
+MP3 unconfigured ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH_OUTPUT_STREAM, 5) -> 00000000
+MP3 unconfigured ProcessMessage(undefined 0x7FFF, 0) -> 00000000
+MP3 unconfigured ProcessMessage(undefined 0x7FFF, 5) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_NOTIFY_RELEASE_RESOURCES, 0) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_NOTIFY_REACQUIRE_RESOURCES, 0) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_NOTIFY_EVENT, event) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 5) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_COMMAND_MARKER, 0) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_COMMAND_MARKER, 5) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_COMMAND_TICK, 0) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_COMMAND_TICK, 5) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, 0) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_DROP_SAMPLES, 0) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_DROP_SAMPLES, 5) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_COMMAND_SET_OUTPUT_STREAM_STATE, 0) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_COMMAND_SET_OUTPUT_STREAM_STATE, 5) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH_OUTPUT_STREAM, 0) -> 00000000
+MP3 input-only ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH_OUTPUT_STREAM, 5) -> 00000000
+MP3 input-only ProcessMessage(undefined 0x7FFF, 0) -> 00000000
+MP3 input-only ProcessMessage(undefined 0x7FFF, 5) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_NOTIFY_RELEASE_RESOURCES, 0) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_NOTIFY_REACQUIRE_RESOURCES, 0) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_NOTIFY_EVENT, event) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 5) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_COMMAND_MARKER, 0) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_COMMAND_MARKER, 5) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_COMMAND_TICK, 0) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_COMMAND_TICK, 5) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, 0) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_DROP_SAMPLES, 0) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_DROP_SAMPLES, 5) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_COMMAND_SET_OUTPUT_STREAM_STATE, 0) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_COMMAND_SET_OUTPUT_STREAM_STATE, 5) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH_OUTPUT_STREAM, 0) -> 00000000
+MP3 configured ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH_OUTPUT_STREAM, 5) -> 00000000
+MP3 configured ProcessMessage(undefined 0x7FFF, 0) -> 00000000
+MP3 configured ProcessMessage(undefined 0x7FFF, 5) -> 00000000
+== MP3 streaming
+MP3 mp3_44s configure -> 00000000
+MP3 mp3_44s: aus=40 first_notaccepting=-1
+MP3 mp3_44s drain end -> c00d6d72
+MP3 mp3_44s: expected frames aus*fpp=46080
+MP3 mp3_44s out 0 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=261224 dur=141497 disc=- frames=624
+MP3 mp3_44s out 1 -> 00000000 status=0 time=402721 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 2 -> 00000000 status=0 time=522448 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 3 -> 00000000 status=0 time=783673 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 4 -> 00000000 status=0 time=1044897 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 5 -> 00000000 status=0 time=1306122 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 6 -> 00000000 status=0 time=1567346 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 7 -> 00000000 status=0 time=1828571 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 8 -> 00000000 status=0 time=2089795 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 9 -> 00000000 status=0 time=2351020 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 10 -> 00000000 status=0 time=2612244 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 11 -> 00000000 status=0 time=2873469 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 12 -> 00000000 status=0 time=3134693 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 13 -> 00000000 status=0 time=3395918 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 14 -> 00000000 status=0 time=3657142 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 15 -> 00000000 status=0 time=3918367 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 16 -> 00000000 status=0 time=4179591 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 17 -> 00000000 status=0 time=4440816 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 18 -> 00000000 status=0 time=4702040 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 19 -> 00000000 status=0 time=4963265 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 20 -> 00000000 status=0 time=5224489 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 21 -> 00000000 status=0 time=5485714 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 22 -> 00000000 status=0 time=5746938 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 23 -> 00000000 status=0 time=6008163 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 24 -> 00000000 status=0 time=6269387 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 25 -> 00000000 status=0 time=6530612 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 26 -> 00000000 status=0 time=6791836 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 27 -> 00000000 status=0 time=7053061 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 28 -> 00000000 status=0 time=7314285 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 29 -> 00000000 status=0 time=7575510 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 30 -> 00000000 status=0 time=7836734 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 31 -> 00000000 status=0 time=8097959 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 32 -> 00000000 status=0 time=8359183 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 33 -> 00000000 status=0 time=8620408 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 34 -> 00000000 status=0 time=8881632 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 35 -> 00000000 status=0 time=9142857 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 36 -> 00000000 status=0 time=9404081 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 37 -> 00000000 status=0 time=9665306 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 38 -> 00000000 status=0 time=9926530 dur=261224 disc=- frames=1152
+MP3 mp3_44s out 39 -> 00000000 status=0 time=10187755 dur=261224 disc=- frames=1152
+MP3 mp3_44s: outputs=40 frames=45552 first_time=261224 incomplete=1
+MP3 mp3_44s: output current rate=44100 ch=2
+MP3 mp3_44s split 200 out 0 -> 00000000 status=0 time=261224 dur=141497 disc=- frames=624
+MP3 mp3_44s split 200 out 1 -> 00000000 status=0 time=402721 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 2 -> 00000000 status=0 time=522448 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 3 -> 00000000 status=0 time=783673 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 4 -> 00000000 status=0 time=1044897 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 5 -> 00000000 status=0 time=1306122 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 6 -> 00000000 status=0 time=1567346 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 7 -> 00000000 status=0 time=1828571 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 8 -> 00000000 status=0 time=2089795 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 9 -> 00000000 status=0 time=2351020 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 10 -> 00000000 status=0 time=2612244 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 11 -> 00000000 status=0 time=2873469 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 12 -> 00000000 status=0 time=3134693 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 13 -> 00000000 status=0 time=3395918 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 14 -> 00000000 status=0 time=3657142 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 15 -> 00000000 status=0 time=3918367 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 16 -> 00000000 status=0 time=4179591 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 17 -> 00000000 status=0 time=4440816 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 18 -> 00000000 status=0 time=4702040 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 19 -> 00000000 status=0 time=4963265 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 20 -> 00000000 status=0 time=5224489 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 21 -> 00000000 status=0 time=5485714 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 22 -> 00000000 status=0 time=5746938 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 23 -> 00000000 status=0 time=6008163 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 24 -> 00000000 status=0 time=6269387 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 25 -> 00000000 status=0 time=6530612 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 26 -> 00000000 status=0 time=6791836 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 27 -> 00000000 status=0 time=7053061 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 28 -> 00000000 status=0 time=7314285 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 29 -> 00000000 status=0 time=7575510 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 30 -> 00000000 status=0 time=7836734 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 31 -> 00000000 status=0 time=8097959 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 32 -> 00000000 status=0 time=8359183 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 33 -> 00000000 status=0 time=8620408 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 34 -> 00000000 status=0 time=8881632 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 35 -> 00000000 status=0 time=9142857 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 36 -> 00000000 status=0 time=9404081 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 37 -> 00000000 status=0 time=9665306 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 38 -> 00000000 status=0 time=9926530 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200 out 39 -> 00000000 status=0 time=10187755 dur=261224 disc=- frames=1152
+MP3 mp3_44s split 200: outputs=40 frames=45552 first_time=261224 incomplete=0
+MP3 mp3_44s 4 frames per sample out 0 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=0 dur=141497 disc=- frames=624
+MP3 mp3_44s 4 frames per sample out 1 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=141497 dur=261224 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 2 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=402721 dur=261225 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 3 -> 00000000 status=0 time=663946 dur=261224 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 4 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=1044897 dur=261224 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 5 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=1306121 dur=261225 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 6 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=1567346 dur=261224 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 7 -> 00000000 status=0 time=1828570 dur=261225 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 8 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=2089795 dur=261224 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 9 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=2351019 dur=261225 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 10 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=2612244 dur=261224 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 11 -> 00000000 status=0 time=2873468 dur=261225 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 12 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=3134693 dur=261224 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 13 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=3395917 dur=261225 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 14 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=3657142 dur=261224 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 15 -> 00000000 status=0 time=3918366 dur=261225 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 16 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=4179591 dur=261224 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 17 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=4440815 dur=261225 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 18 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=4702040 dur=261224 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 19 -> 00000000 status=0 time=4963264 dur=261225 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 20 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=5224489 dur=261224 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 21 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=5485713 dur=261225 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 22 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=5746938 dur=261224 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 23 -> 00000000 status=0 time=6008162 dur=261225 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 24 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=6269387 dur=261224 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 25 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=6530611 dur=261225 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 26 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=6791836 dur=261224 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 27 -> 00000000 status=0 time=7053060 dur=261225 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 28 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=7314285 dur=261224 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 29 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=7575509 dur=261225 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 30 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=7836734 dur=261224 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 31 -> 00000000 status=0 time=8097958 dur=261225 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 32 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=8359183 dur=261224 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 33 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=8620407 dur=261225 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 34 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=8881632 dur=261224 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 35 -> 00000000 status=0 time=9142856 dur=261225 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 36 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=9404081 dur=261224 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 37 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=9665305 dur=261225 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 38 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=9926530 dur=261224 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample out 39 -> 00000000 status=0 time=10187754 dur=261225 disc=- frames=1152
+MP3 mp3_44s 4 frames per sample: outputs=40 frames=45552 first_time=0 incomplete=30
+MP3 mp3_22m configure -> 00000000
+MP3 mp3_22m: aus=20 first_notaccepting=-1
+MP3 mp3_22m drain end -> c00d6d72
+MP3 mp3_22m: expected frames aus*fpp=11520
+MP3 mp3_22m out 0 -> 00000000 status=0 time=261224 dur=282993 disc=- frames=624
+MP3 mp3_22m out 1 -> 00000000 status=0 time=522448 dur=261224 disc=- frames=576
+MP3 mp3_22m out 2 -> 00000000 status=0 time=783673 dur=261224 disc=- frames=576
+MP3 mp3_22m out 3 -> 00000000 status=0 time=1044897 dur=261224 disc=- frames=576
+MP3 mp3_22m out 4 -> 00000000 status=0 time=1306122 dur=261224 disc=- frames=576
+MP3 mp3_22m out 5 -> 00000000 status=0 time=1567346 dur=261224 disc=- frames=576
+MP3 mp3_22m out 6 -> 00000000 status=0 time=1828571 dur=261224 disc=- frames=576
+MP3 mp3_22m out 7 -> 00000000 status=0 time=2089795 dur=261224 disc=- frames=576
+MP3 mp3_22m out 8 -> 00000000 status=0 time=2351020 dur=261224 disc=- frames=576
+MP3 mp3_22m out 9 -> 00000000 status=0 time=2612244 dur=261224 disc=- frames=576
+MP3 mp3_22m out 10 -> 00000000 status=0 time=2873469 dur=261224 disc=- frames=576
+MP3 mp3_22m out 11 -> 00000000 status=0 time=3134693 dur=261224 disc=- frames=576
+MP3 mp3_22m out 12 -> 00000000 status=0 time=3395918 dur=261224 disc=- frames=576
+MP3 mp3_22m out 13 -> 00000000 status=0 time=3657142 dur=261224 disc=- frames=576
+MP3 mp3_22m out 14 -> 00000000 status=0 time=3918367 dur=261224 disc=- frames=576
+MP3 mp3_22m out 15 -> 00000000 status=0 time=4179591 dur=261224 disc=- frames=576
+MP3 mp3_22m out 16 -> 00000000 status=0 time=4440816 dur=261224 disc=- frames=576
+MP3 mp3_22m out 17 -> 00000000 status=0 time=4702040 dur=261224 disc=- frames=576
+MP3 mp3_22m out 18 -> 00000000 status=0 time=4963265 dur=261224 disc=- frames=576
+MP3 mp3_22m: outputs=19 frames=10992 first_time=261224 incomplete=0
+MP3 mp3_22m: output current rate=22050 ch=1
+== MP3 drain flush
+MP3 COMMAND_DRAIN mid-stream -> 00000000
+MP3 ProcessInput while draining -> 00000000
+MP3 drain pull end -> c00d6d72
+MP3 drain out 0 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=261224 dur=141497 disc=- frames=624
+MP3 drain out 1 -> 00000000 status=0 time=402721 dur=261224 disc=- frames=1152
+MP3 drain out 2 -> 00000000 status=0 time=522448 dur=261224 disc=- frames=1152
+MP3 drain out 3 -> 00000000 status=0 time=783673 dur=261224 disc=- frames=1152
+MP3 drain out 4 -> 00000000 status=0 time=1044897 dur=261224 disc=- frames=1152
+MP3 drain out 5 -> 00000000 status=0 time=1306122 dur=261224 disc=- frames=1152
+MP3 drain out 6 -> 00000000 status=0 time=1567346 dur=261224 disc=- frames=1152
+MP3 drain out 7 -> 00000000 status=0 time=1828571 dur=261224 disc=- frames=1152
+MP3 drain out 8 -> 00000000 status=0 time=2089795 dur=261224 disc=- frames=1152
+MP3 after drain: outputs=9 frames=9840 first_time=261224 incomplete=1
+MP3 flush out 0 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=261224 dur=141497 disc=- frames=624
+MP3 flush out 1 -> 00000000 status=0 time=402721 dur=261224 disc=- frames=1152
+MP3 flush out 2 -> 00000000 status=0 time=522448 dur=261224 disc=- frames=1152
+MP3 flush out 3 -> 00000000 status=0 time=783673 dur=261224 disc=- frames=1152
+MP3 flush out 4 -> 00000000 status=0 time=1044897 dur=261224 disc=- frames=1152
+MP3 flush out 5 -> 00000000 status=0 time=1306122 dur=261224 disc=- frames=1152
+MP3 flush out 6 -> 00000000 status=0 time=1567346 dur=261224 disc=- frames=1152
+MP3 flush out 7 -> 00000000 status=0 time=1828571 dur=261224 disc=- frames=1152
+MP3 before flush: outputs=8 frames=8688 first_time=261224 incomplete=1
+MP3 COMMAND_FLUSH mid-stream -> 00000000
+MP3 ProcessOutput right after flush -> c00d6d72
+MP3 right after flush: outputs=0 frames=0 first_time=-1 incomplete=0
+MP3 post-flush discontinuity out 0 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=4440816 dur=141497 disc=- frames=624
+MP3 post-flush discontinuity out 1 -> 00000000 status=0 time=4582313 dur=261224 disc=- frames=1152
+MP3 post-flush discontinuity out 2 -> 00000000 status=0 time=4702040 dur=261224 disc=- frames=1152
+MP3 post-flush discontinuity out 3 -> 00000000 status=0 time=4963265 dur=261224 disc=- frames=1152
+MP3 post-flush discontinuity out 4 -> 00000000 status=0 time=5224489 dur=261224 disc=- frames=1152
+MP3 post-flush discontinuity out 5 -> 00000000 status=0 time=5485714 dur=261224 disc=- frames=1152
+MP3 post-flush discontinuity out 6 -> 00000000 status=0 time=5746938 dur=261224 disc=- frames=1152
+MP3 post-flush discontinuity out 7 -> 00000000 status=0 time=6008163 dur=261224 disc=- frames=1152
+MP3 post-flush discontinuity: outputs=8 frames=8688 first_time=4440816 incomplete=1
+MP3 eos out 0 -> 00000000 status=MFT_OUTPUT_DATA_BUFFER_INCOMPLETE time=261224 dur=141497 disc=- frames=624
+MP3 eos out 1 -> 00000000 status=0 time=402721 dur=261224 disc=- frames=1152
+MP3 eos out 2 -> 00000000 status=0 time=522448 dur=261224 disc=- frames=1152
+MP3 eos out 3 -> 00000000 status=0 time=783673 dur=261224 disc=- frames=1152
+MP3 eos out 4 -> 00000000 status=0 time=1044897 dur=261224 disc=- frames=1152
+MP3 eos out 5 -> 00000000 status=0 time=1306122 dur=261224 disc=- frames=1152
+MP3 before END_OF_STREAM: outputs=6 frames=6384 first_time=261224 incomplete=1
+MP3 NOTIFY_END_OF_STREAM without drain -> 00000000
+MP3 ProcessOutput after END_OF_STREAM -> c00d6d72
+MP3 after END_OF_STREAM: outputs=0 frames=0 first_time=-1 incomplete=0
+MP3 NOTIFY_END_STREAMING -> 00000000
+MP3 ProcessInput after END_STREAMING -> 00000000

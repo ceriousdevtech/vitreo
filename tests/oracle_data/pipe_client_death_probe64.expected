@@ -1,0 +1,176 @@
+== x64
+pending_event_byte accept=1
+pending_event_byte read_arm r=0 gle=997 n=0
+pending_event_byte event wait=0 r=0 gle=109 n=0
+pending_event_byte internal status=c000014b high=0
+pending_event_byte peek r=0 gle=109 avail=43690 left=43690
+pending_event_byte read0 r=0 gle=109 n=0 data=
+pending_event_byte read1 r=0 gle=109 n=0 data=
+pending_event_byte read2 r=0 gle=109 n=0 data=
+pending_event_byte write r=0 gle=232 n=0
+pending_event_byte wait_handle=258
+pending_event_byte connect_without_disconnect r=0 gle=232 n=0
+pending_event_byte disconnect r=1 gle=57005 n=0
+pending_event_byte peek_after_disconnect r=0 gle=230 n=0
+pending_event_byte read_after_disconnect r=0 gle=233 n=0
+pending_event_byte write_after_disconnect r=0 gle=233 n=0
+pending_event_byte reconnect_arm r=0 gle=997 n=0
+pending_event_byte reconnect_done wait=0 r=1 gle=0
+pending_event_byte reconnect_read r=1 n=4 data=next
+pending_port_byte accept=1
+pending_port_byte read_arm r=0 gle=997 n=0
+pending_port_byte packet r=0 gle=109 bytes=0 key=55 ov_match=1
+pending_port_byte internal status=c000014b high=0
+pending_port_byte peek r=0 gle=109 avail=43690 left=43690
+pending_port_byte read0 r=0 gle=109 n=0 data=
+pending_port_byte read1 r=0 gle=109 n=0 data=
+pending_port_byte read2 r=0 gle=109 n=0 data=
+pending_port_byte write r=0 gle=232 n=0
+pending_port_byte wait_handle=258
+pending_port_byte connect_without_disconnect r=0 gle=232 n=0
+pending_port_byte disconnect r=1 gle=57005 n=0
+pending_port_byte peek_after_disconnect r=0 gle=230 n=0
+pending_port_byte read_after_disconnect r=0 gle=233 n=0
+pending_port_byte write_after_disconnect r=0 gle=233 n=0
+pending_port_byte reconnect_arm r=0 gle=997 n=0
+pending_port_byte reconnect_done wait=0 r=1 gle=0
+pending_port_byte reconnect_read r=1 n=4 data=next
+sync_byte connect r=1 gle=57005 n=0
+sync_byte blocked_read thread_wait=0 r=0 gle=109 n=0
+sync_byte peek r=0 gle=109 avail=43690 left=43690
+sync_byte read0 r=0 gle=109 n=0 data=
+sync_byte read1 r=0 gle=109 n=0 data=
+sync_byte read2 r=0 gle=109 n=0 data=
+sync_byte write r=0 gle=232 n=0
+sync_byte wait_handle=258
+sync_byte connect_without_disconnect r=0 gle=232 n=0
+sync_byte disconnect r=1 gle=57005 n=0
+sync_byte peek_after_disconnect r=0 gle=230 n=0
+sync_byte read_after_disconnect r=0 gle=233 n=0
+sync_byte write_after_disconnect r=0 gle=233 n=0
+sync_byte reconnect_sync r=1 gle=57005 n=0
+sync_byte reconnect_read r=1 n=4 data=next
+leftover_sync_byte peek_listening r=0 gle=230 avail=43690
+leftover_sync_byte write_listening r=0 gle=536 n=0
+leftover_sync_byte connect r=1 gle=57005 n=0
+leftover_sync_byte peek_buf3 r=1 gle=57005 got=3 avail=5 left=4294967293 data=hel
+leftover_sync_byte peek_buf16 r=1 gle=57005 got=5 avail=5 left=4294967291 data=hello
+leftover_sync_byte peek r=1 gle=57005 avail=5 left=0
+leftover_sync_byte read0 r=1 gle=57005 n=3 data=hel
+leftover_sync_byte read1 r=1 gle=57005 n=2 data=lo
+leftover_sync_byte read2 r=0 gle=109 n=0 data=
+leftover_sync_byte write r=0 gle=232 n=0
+leftover_sync_byte wait_handle=258
+leftover_sync_byte connect_without_disconnect r=0 gle=232 n=0
+leftover_sync_byte disconnect r=1 gle=57005 n=0
+leftover_sync_byte peek_after_disconnect r=0 gle=230 n=0
+leftover_sync_byte read_after_disconnect r=0 gle=233 n=0
+leftover_sync_byte write_after_disconnect r=0 gle=233 n=0
+leftover_sync_byte reconnect_sync r=1 gle=57005 n=0
+leftover_sync_byte reconnect_read r=1 n=4 data=next
+leftover_ov_byte peek_listening r=0 gle=230 avail=43690
+leftover_ov_byte accept=1
+leftover_ov_byte peek_buf3 r=1 gle=57005 got=3 avail=5 left=4294967293 data=hel
+leftover_ov_byte peek_buf16 r=1 gle=57005 got=5 avail=5 left=4294967291 data=hello
+leftover_ov_byte peek r=1 gle=57005 avail=5 left=0
+leftover_ov_byte read0 r=1 gle=57005 n=3 data=hel
+leftover_ov_byte read1 r=1 gle=57005 n=2 data=lo
+leftover_ov_byte read2 r=0 gle=109 n=0 data=
+leftover_ov_byte write r=0 gle=232 n=0
+leftover_ov_byte wait_handle=258
+leftover_ov_byte connect_without_disconnect r=0 gle=232 n=0
+leftover_ov_byte disconnect r=1 gle=57005 n=0
+leftover_ov_byte peek_after_disconnect r=0 gle=230 n=0
+leftover_ov_byte read_after_disconnect r=0 gle=233 n=0
+leftover_ov_byte write_after_disconnect r=0 gle=233 n=0
+leftover_ov_byte reconnect_arm r=0 gle=997 n=0
+leftover_ov_byte reconnect_done wait=0 r=1 gle=0
+leftover_ov_byte reconnect_read r=1 n=4 data=next
+pending_event_message accept=1
+pending_event_message read_arm r=0 gle=997 n=0
+pending_event_message event wait=0 r=0 gle=109 n=0
+pending_event_message internal status=c000014b high=0
+pending_event_message peek r=0 gle=109 avail=43690 left=43690
+pending_event_message read0 r=0 gle=109 n=0 data=
+pending_event_message read1 r=0 gle=109 n=0 data=
+pending_event_message read2 r=0 gle=109 n=0 data=
+pending_event_message write r=0 gle=232 n=0
+pending_event_message wait_handle=258
+pending_event_message connect_without_disconnect r=0 gle=232 n=0
+pending_event_message disconnect r=1 gle=57005 n=0
+pending_event_message peek_after_disconnect r=0 gle=230 n=0
+pending_event_message read_after_disconnect r=0 gle=233 n=0
+pending_event_message write_after_disconnect r=0 gle=233 n=0
+pending_event_message reconnect_arm r=0 gle=997 n=0
+pending_event_message reconnect_done wait=0 r=1 gle=0
+pending_event_message reconnect_read r=1 n=4 data=next
+pending_port_message accept=1
+pending_port_message read_arm r=0 gle=997 n=0
+pending_port_message packet r=0 gle=109 bytes=0 key=55 ov_match=1
+pending_port_message internal status=c000014b high=0
+pending_port_message peek r=0 gle=109 avail=43690 left=43690
+pending_port_message read0 r=0 gle=109 n=0 data=
+pending_port_message read1 r=0 gle=109 n=0 data=
+pending_port_message read2 r=0 gle=109 n=0 data=
+pending_port_message write r=0 gle=232 n=0
+pending_port_message wait_handle=258
+pending_port_message connect_without_disconnect r=0 gle=232 n=0
+pending_port_message disconnect r=1 gle=57005 n=0
+pending_port_message peek_after_disconnect r=0 gle=230 n=0
+pending_port_message read_after_disconnect r=0 gle=233 n=0
+pending_port_message write_after_disconnect r=0 gle=233 n=0
+pending_port_message reconnect_arm r=0 gle=997 n=0
+pending_port_message reconnect_done wait=0 r=1 gle=0
+pending_port_message reconnect_read r=1 n=4 data=next
+sync_message connect r=1 gle=57005 n=0
+sync_message blocked_read thread_wait=0 r=0 gle=109 n=0
+sync_message peek r=0 gle=109 avail=43690 left=43690
+sync_message read0 r=0 gle=109 n=0 data=
+sync_message read1 r=0 gle=109 n=0 data=
+sync_message read2 r=0 gle=109 n=0 data=
+sync_message write r=0 gle=232 n=0
+sync_message wait_handle=258
+sync_message connect_without_disconnect r=0 gle=232 n=0
+sync_message disconnect r=1 gle=57005 n=0
+sync_message peek_after_disconnect r=0 gle=230 n=0
+sync_message read_after_disconnect r=0 gle=233 n=0
+sync_message write_after_disconnect r=0 gle=233 n=0
+sync_message reconnect_sync r=1 gle=57005 n=0
+sync_message reconnect_read r=1 n=4 data=next
+leftover_sync_message peek_listening r=0 gle=230 avail=43690
+leftover_sync_message write_listening r=0 gle=536 n=0
+leftover_sync_message connect r=1 gle=57005 n=0
+leftover_sync_message peek_buf3 r=1 gle=57005 got=3 avail=5 left=2 data=hel
+leftover_sync_message peek_buf16 r=1 gle=57005 got=5 avail=5 left=0 data=hello
+leftover_sync_message peek r=1 gle=57005 avail=5 left=5
+leftover_sync_message read0 r=0 gle=234 n=3 data=hel
+leftover_sync_message read1 r=1 gle=57005 n=2 data=lo
+leftover_sync_message read2 r=0 gle=109 n=0 data=
+leftover_sync_message write r=0 gle=232 n=0
+leftover_sync_message wait_handle=258
+leftover_sync_message connect_without_disconnect r=0 gle=232 n=0
+leftover_sync_message disconnect r=1 gle=57005 n=0
+leftover_sync_message peek_after_disconnect r=0 gle=230 n=0
+leftover_sync_message read_after_disconnect r=0 gle=233 n=0
+leftover_sync_message write_after_disconnect r=0 gle=233 n=0
+leftover_sync_message reconnect_sync r=1 gle=57005 n=0
+leftover_sync_message reconnect_read r=1 n=4 data=next
+leftover_ov_message peek_listening r=0 gle=230 avail=43690
+leftover_ov_message accept=1
+leftover_ov_message peek_buf3 r=1 gle=57005 got=3 avail=5 left=2 data=hel
+leftover_ov_message peek_buf16 r=1 gle=57005 got=5 avail=5 left=0 data=hello
+leftover_ov_message peek r=1 gle=57005 avail=5 left=5
+leftover_ov_message read0 r=0 gle=234 n=0 data=
+leftover_ov_message read1 r=1 gle=57005 n=2 data=lo
+leftover_ov_message read2 r=0 gle=109 n=0 data=
+leftover_ov_message write r=0 gle=232 n=0
+leftover_ov_message wait_handle=258
+leftover_ov_message connect_without_disconnect r=0 gle=232 n=0
+leftover_ov_message disconnect r=1 gle=57005 n=0
+leftover_ov_message peek_after_disconnect r=0 gle=230 n=0
+leftover_ov_message read_after_disconnect r=0 gle=233 n=0
+leftover_ov_message write_after_disconnect r=0 gle=233 n=0
+leftover_ov_message reconnect_arm r=0 gle=997 n=0
+leftover_ov_message reconnect_done wait=0 r=1 gle=0
+leftover_ov_message reconnect_read r=1 n=4 data=next
+done

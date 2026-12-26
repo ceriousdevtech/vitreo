@@ -106,7 +106,7 @@ TEST_P(D3D11TypedBufferReaderTest, MapDiscardBetweenDrawsInOnePass) {
     const GuestAddr view = srv(data, kR32Float, kSection, kSection);
     bind_reader();
     read_view(view);
-    auto& queue = graphics::MetalSubmitQueue::instance();
+    auto& queue = ::vitreo::graphics::MetalSubmitQueue::instance();
     const u64 folded = queue.passes_folded();
     const u64 skips = d3d11_skip_events();
 

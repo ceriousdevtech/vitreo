@@ -28,7 +28,7 @@
 #include "winapi/graphics/opengl32/gl_context.hpp"
 #include "winapi/graphics/opengl32/gl_exports.hpp"
 #include "winapi/graphics/opengl32/opengl32.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 using namespace vitreo;
 using namespace vitreo::winapi;
@@ -365,7 +365,7 @@ TEST_P(GlContextStateTest, InitialStateMatchesSpecAndOracle) {
     EXPECT_EQ(gl.err(), GL_INVALID_ENUM);
     EXPECT_EQ(gl.memory.read_u32(GlExportHarness::OUT).value(), 0x5A5A5A5Au);
 
-    // glGetString: Design 10's strings, stable pointers, NULL + INVALID_ENUM
+    // glGetString: the strings, stable pointers, NULL + INVALID_ENUM
     // for other names (glgetstring-invalid-0x1234, -zero, -0x1F04). The
     // extensions are GDI Generic's (glgetstring-GL_EXTENSIONS), implemented.
     const std::pair<u32, const char*> kStrings[] = {
@@ -385,10 +385,10 @@ TEST_P(GlContextStateTest, InitialStateMatchesSpecAndOracle) {
     }
 }
 
-// Ledger row 10 (Task 3): a float in an x64 stack slot (argument 4 and up)
-// read back. glMapGrid2f(un, u1, u2, vn, v1, v2): v1 and v2 are arguments 4
-// and 5, so on x64 they come from the stack, not XMM4/5 (spec 5.1: the grid
-// domains and segment counts are queryable as given).
+// Ledger row 10: a float in an x64 stack slot (argument 4 and up) read back.
+// glMapGrid2f(un, u1, u2, vn, v1, v2): v1 and v2 are arguments 4 and 5, so on
+// x64 they come from the stack, not XMM4/5 (spec 5.1: the grid domains and
+// segment counts are queryable as given).
 TEST_P(GlContextStateTest, MapGrid2fReadsFloatsFromX64StackSlots) {
     gl.call("glMapGrid2f", {I{10}, F{0.25f}, F{0.75f}, I{20}, F{0.125f}, F{0.875f}});
     EXPECT_EQ(gl.err(), 0u);
@@ -415,7 +415,7 @@ TEST_P(GlContextStateTest, ErrorFlagIsStickyUntilRead) {
     EXPECT_EQ(gl.err(), GL_INVALID_VALUE);
     // err-geterror-in-glBegin: in-begin=0x0502 in-begin-again=0x0502
     // after-glEnd=0x0502 then=0.
-    ctx.begin_mode = GL_TRIANGLES;   // glBegin is Task 7
+    ctx.begin_mode = GL_TRIANGLES;
     EXPECT_EQ(gl.err(), GL_INVALID_OPERATION);
     EXPECT_EQ(gl.err(), GL_INVALID_OPERATION);
     ctx.begin_mode = kGlOutsideBeginEnd;
@@ -655,11 +655,11 @@ TEST_P(GlContextStateTest, InvalidValuesRecordInvalidValue) {
         EXPECT_EQ(gl.err(), GL_INVALID_OPERATION) << mode;
     }
     // glAccum: no accumulation buffer in a Vitreo format -> INVALID_OPERATION
-    // (spec 4.2.4; Design 11).
+    // (spec 4.2.4).
     CurrentContext no_accum(GlFramebufferConfig{});
     gl.call("glAccum", {I{GL_LOAD}, F{1}});
     EXPECT_EQ(gl.err(), GL_INVALID_OPERATION);
-    // glRenderMode(GL_SELECT/GL_FEEDBACK) is Phase 2: 0 and INVALID_OPERATION.
+    // glRenderMode(GL_SELECT/GL_FEEDBACK) is not implemented: 0 and INVALID_OPERATION.
     EXPECT_EQ(gl.call("glRenderMode", {I{GL_SELECT}}), 0u);
     EXPECT_EQ(gl.err(), GL_INVALID_OPERATION);
     EXPECT_EQ(gl.geti(GL_RENDER_MODE, 1)[0], static_cast<i32>(GL_RENDER));
@@ -915,7 +915,7 @@ TEST_P(GlContextStateTest, PixelAndArrayStateCommandsFollowTheSpec) {
     EXPECT_EQ(gl.err(), 0u);
 }
 
-// ---- PushPopRestoresEachGroupExactly (Review Focus 3) ------------------------------
+// ---- PushPopRestoresEachGroupExactly -----------------------------------------------
 
 /// One snapshot item: a queryable value and the attribute groups the spec's
 /// "Attribute" column names for it (0 = "-": no group).
@@ -943,7 +943,7 @@ std::vector<Item> server_items() {
         add(p, GL_CURRENT_BIT);
     for (u32 p : {GL_CURRENT_RASTER_POSITION, GL_CURRENT_RASTER_DISTANCE, GL_CURRENT_RASTER_COLOR,
                   GL_CURRENT_RASTER_INDEX, GL_CURRENT_RASTER_TEXTURE_COORDS, GL_CURRENT_RASTER_POSITION_VALID})
-        add(p, GL_CURRENT_BIT, false);   // set by glRasterPos (Task 11)
+        add(p, GL_CURRENT_BIT, false);   // set by glRasterPos
     // Table 6.7: matrices "-", viewport, transform.
     for (u32 p : {GL_MODELVIEW_MATRIX, GL_PROJECTION_MATRIX, GL_TEXTURE_MATRIX}) add(p, 0);
     add(GL_VIEWPORT, GL_VIEWPORT_BIT);
@@ -995,7 +995,7 @@ std::vector<Item> server_items() {
                          EXPECT_TRUE(cmd::GetPolygonStipple(c, rows));
                          return std::vector<double>(rows.begin(), rows.end());
                      }});
-    // Table 6.11-6.12 (texture); bindings need glBindTexture (Task 10).
+    // Table 6.11-6.12 (texture); bindings need glBindTexture.
     add(GL_TEXTURE_BINDING_1D, GL_TEXTURE_BIT, false);
     add(GL_TEXTURE_BINDING_2D, GL_TEXTURE_BIT, false);
     for (u32 target : {GL_TEXTURE_1D, GL_TEXTURE_2D}) {
@@ -1418,7 +1418,7 @@ TEST_P(GlContextStateTest, EveryExportIsRegisteredWithItsHandler) {
         for (const Row& row : rows) found = found || name == row.name;
         EXPECT_TRUE(found) << name;
     }
-    // Every GL 1.1 command has its handler (Task 12 implemented the last, the
+    // Every GL 1.1 command has its handler (the last were the
     // display-list commands); no GL export is a placeholder any more.
     u32 gl_rows = 0;
 #define GL11_EXPORT(name, ordinal, bytes, ret, kinds) \

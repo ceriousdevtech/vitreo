@@ -10,6 +10,8 @@
 #import <pthread.h>
 
 #include <cmath>
+#include "graphics/metal/graphics_metal_switches.hpp"
+#include "core/base/graphics_shared_switches.hpp"
 #include "graphics/common/frame_profile.hpp"
 #include "graphics/metal/metal_submit_queue.hpp"
 #include "graphics/metal/metal_submit_queue_internal.hpp"
@@ -45,17 +47,14 @@ std::atomic<int> g_pass_merge_for_test{0};
 bool pass_merge_enabled() {
     const int pinned = g_pass_merge_for_test.load(std::memory_order_relaxed);
     if (pinned != 0) return pinned == 1;
-    static const bool on = [] {
-        const char* text = std::getenv("VITREO_METAL_PASS_MERGE");
-        return text == nullptr || text[0] != '0';
-    }();
+    const bool on = switches::graphics_metal::metal_pass_merge.enabled();
     return on;
 }
 
 /// VITREO_GPU_WATCH_SPLIT=1: every pass (and dispatch) ends its command
 /// buffer, so a stuck buffer names one pass's draws. No pass merges then.
 bool gpu_watch_split() {
-    static const bool split = std::getenv("VITREO_GPU_WATCH_SPLIT") != nullptr;
+    const bool split = switches::graphics_metal::gpu_watch_split.enabled();
     return split;
 }
 
@@ -148,6 +147,14 @@ bool MetalSubmitQueue::descriptors_continue(const CsBeginPass& open,
         open.resolve != nullptr) {
         return false;
     }
+    // A discard marker is not a pass. A pass a discard reached loads that
+    // attachment DontCare, and the pass before it may have dropped the
+    // store of that view (plan_store_elision): continuing would lose both.
+    if (next.discard_only || open.discard_only ||
+        next.color_load_discard_mask != 0 || next.depth_load_discard ||
+        next.stencil_load_discard) {
+        return false;
+    }
     if (next.color_count != open.color_count) return false;
     for (u32 i = 0; i < next.color_count && i < next.colors.size(); ++i) {
         if (next.colors[i] != open.colors[i]) return false;
@@ -165,6 +172,8 @@ bool MetalSubmitQueue::descriptors_continue(const CsBeginPass& open,
     }
     // The visibility buffer is part of the descriptor; the offset is encoder
     // state, set per pass below.
+    // A depth-free encoder has no depth view (plan_depth_free).
+    if (next.depth_free != open.depth_free) return false;
     return next.render_target_array_length ==
                open.render_target_array_length &&
            next.default_width == open.default_width &&
@@ -184,6 +193,11 @@ const char* MetalSubmitQueue::pass_break_reason(const CsBeginPass& next) const {
     if (next.clear_color || next.color_clear_mask != 0 || next.clear_depth ||
         next.clear_stencil) {
         return "next-clears";
+    }
+    if (next.discard_only || open.discard_only) return "discard-marker";
+    if (next.color_load_discard_mask != 0 || next.depth_load_discard ||
+        next.stencil_load_discard) {
+        return "next-load-discards";
     }
     if (next.resolve != nullptr || open.resolve != nullptr) return "resolve";
     if (next.color_count != open.color_count) return "color-count";
@@ -211,6 +225,7 @@ const char* MetalSubmitQueue::pass_break_reason(const CsBeginPass& next) const {
         return "attachmentless-extent";
     }
     if (next.center_samples != open.center_samples) return "center-samples";
+    if (next.depth_free != open.depth_free) return "depth-free";
     if (next.visibility_buffer != open.visibility_buffer) {
         return (next.visibility_buffer == nullptr) !=
                        (open.visibility_buffer == nullptr)
@@ -266,7 +281,7 @@ const char* MetalSubmitQueue::attachment_read_label(const CsDraw& draw) const {
     for (void* texture : draw.vertex_textures) {
         if (const int k = classify(texture)) return kLabels[1][k];
     }
-    for (void* resource : draw.resident) {
+    for (void* resource : draw.residency()) {
         if (resource == nullptr ||
             !object_is_texture(resource)) {
             continue;
@@ -293,11 +308,20 @@ void MetalSubmitQueue::note_pass_break(const Op& op) {
         return;
     case OpKind::EndPass:
     case OpKind::DebugMarker:
+    // Ends the pass only when its group already has other encoders; then
+    // the BeginPass after it reports the break.
+    case OpKind::OrderingBarrier:
+    // Keeps an open render pass (MetalCommandRecorder::stage_barrier).
+    case OpKind::StageBarrier:
     // A DrawRun is never recorded under this diagnostic (delta_record.hpp).
     case OpKind::DrawRun:
         return;
     case OpKind::BeginPass:
-        if (!op.begin || can_continue_pass(*op.begin)) return;
+        // A discard marker is never encoded: it ends nothing.
+        if (!op.begin || op.begin->discard_only ||
+            can_continue_pass(*op.begin)) {
+            return;
+        }
         reason = pass_break_reason(*op.begin);
         break;
     case OpKind::Resolve: reason = "op:Resolve"; break;
@@ -311,17 +335,29 @@ void MetalSubmitQueue::note_pass_break(const Op& op) {
     case OpKind::Present: reason = "op:Present"; break;
     case OpKind::SignalFence: reason = "op:SignalFence"; break;
     case OpKind::WaitFence: reason = "op:WaitFence"; break;
-    case OpKind::Timestamp: reason = "op:Timestamp"; break;
+    case OpKind::Timestamp:
+        // Sampled at an encoder end (metal_timestamp_samples.hpp): it ends
+        // nothing, except the rare one that cannot bind.
+        if (timestamp_samples::active()) return;
+        reason = "op:Timestamp";
+        break;
     case OpKind::TileMapping: reason = "op:TileMapping"; break;
     case OpKind::TiledBarrier: reason = "op:TiledBarrier"; break;
     case OpKind::Encode: reason = "op:Encode"; break;
-    case OpKind::AttachmentBarrier: reason = "op:AttachmentBarrier"; break;
+    // Counted where it is resolved (encode_op_attachment_barrier): most are
+    // kept inside the pass, and a closing one names why.
+    case OpKind::AttachmentBarrier: return;
     case OpKind::Exit: reason = "op:Exit"; break;
     }
     if (reason == nullptr) return;
-    frame_profile::note_break(reason);
+    note_pass_break_reason(reason, true);
+}
+
+void MetalSubmitQueue::note_pass_break_reason(const char* reason, bool ended) {
+    if (m_open_pass == 0) return;
+    if (ended) frame_profile::note_break(reason);
     static const bool pass_break_diag =
-        std::getenv("VITREO_METAL_PASS_BREAK_DIAG") != nullptr;
+        switches::graphics_shared::metal_pass_break_diag.enabled();
     if (!pass_break_diag) return;
     static std::vector<std::pair<const char*, u64>> counts;
     // The same reasons, for the breaks of a pass with four or more colour
@@ -384,10 +420,7 @@ bool MetalSubmitQueue::draw_needs_own_encoder(const CsDraw& draw) const {
     // (m_open_stencil_dirty) and colour (m_open_color_dirty). A sample then reads the same texels the
     // attachment holds. After a write, the tile and the texture disagree,
     // and the sample needs the store a new encoder performs.
-    static const bool memo_enabled = [] {
-        const char* text = std::getenv("VITREO_METAL_ATTACHMENT_MEMO");
-        return text == nullptr || text[0] != '0';
-    }();
+    const bool memo_enabled = switches::graphics_metal::metal_attachment_memo.enabled();
     const bool memo = memo_enabled &&
         !diagnostics::ab_cycle_off("metal-attachment-memo");
     const u8 dirty = static_cast<u8>((m_open_color_dirty ? 1u : 0u) |
@@ -397,11 +430,14 @@ bool MetalSubmitQueue::draw_needs_own_encoder(const CsDraw& draw) const {
         clear_attachment_memo();
         m_attachment_memo_dirty = dirty;
     }
+    // Roots from this thread's memo (HandleRootMemo): the same few textures
+    // come back draw after draw.
+    HandleRootMemo& roots = encode_root_memo();
     void* const depth = m_open_begin != nullptr ? m_open_begin->depth : nullptr;
-    void* const depth_root = depth != nullptr ? texture_root(depth) : nullptr;
+    void* const depth_root = roots.root_of(depth);
     const auto attached = [&](void* texture) {
         if (texture == nullptr) return false;
-        void* const root = texture_root(texture);
+        void* const root = roots.root_of(texture);
         if (depth != nullptr && (texture == depth || root == depth_root)) {
             // The plane this view reads: a stencil view reads the stencil
             // plane, every other view of a depth(-stencil) texture the depth
@@ -417,20 +453,22 @@ bool MetalSubmitQueue::draw_needs_own_encoder(const CsDraw& draw) const {
         }
         return false;
     };
-    for (usize i = 0; i < graphics::BACKEND_UAV_TEXTURE_BASE &&
-                      i < draw.textures.size();
-         ++i) {
-        if (attached(draw.textures[i])) return true;
-    }
-    for (void* texture : draw.vertex_textures) {
-        if (attached(texture)) return true;
+    if (!draw.resources_in_tables) {
+        for (usize i = 0; i < graphics::BACKEND_UAV_TEXTURE_BASE &&
+                          i < draw.textures.size();
+             ++i) {
+            if (attached(draw.textures[i])) return true;
+        }
+        for (void* texture : draw.vertex_textures) {
+            if (attached(texture)) return true;
+        }
     }
     // What a descriptor table reaches, which is where a table-mode shader's
     // t# textures are. The list also holds buffers, which have no parent.
-    for (void* resource : draw.resident) {
+    for (void* resource : draw.residency()) {
         if (resource == nullptr) continue;
         if (memo && m_attachment_memo.contains(resource)) continue;
-        if (object_is_texture(resource) && attached(resource)) return true;
+        if (roots.root_of(resource) != nullptr && attached(resource)) return true;
         // Bound retained memory even for a long-lived encoder. Uncached
         // resources still take the complete check above on every draw.
         if (memo && m_attachment_memo.size() < 4096u &&
@@ -447,25 +485,23 @@ bool MetalSubmitQueue::fold_draw_needs_split_locked(const CsDraw& draw) const {
     // split hands that decision back to it. A UAV write does not split.
     const CsBeginPass* const open = m_fold.begin;
     void* const depth = open != nullptr ? open->depth : nullptr;
-    // What this fold has already found to be no attachment of it. A folded
-    // pass draws from the same few textures draw after draw, and finding a
-    // texture's root is an associated-object lookup: per bound slot per draw
-    // that was 2% of a D3D11 title's render thread. The answers hold for one
-    // fold (its attachments), one colour-dirty state and one submission
-    // generation (an object named here stays alive until its draw is
-    // encoded, so its address cannot be reused meanwhile).
+    // A folded pass draws from the same few textures draw after draw, and an
+    // uncached root is an associated-object lookup: per bound slot per draw
+    // that was 2% of a D3D11 title's render thread, and with a per-fold cache
+    // that reset almost every draw, 7.5% of a D3D12 title's replay. Roots do
+    // not depend on the fold, so the memo outlives folds; its entries hold
+    // their handles, so it is released once a frame.
     const u64 gen = m_submit_gen_published.load(std::memory_order_acquire);
-    if (m_fold_clear_pass != m_fold.pass_id || m_fold_clear_gen != gen ||
-        m_fold_clear_dirty != m_fold.color_dirty) {
-        m_fold_clear.clear();
-        m_fold_clear_pass = m_fold.pass_id;
-        m_fold_clear_gen = gen;
-        m_fold_clear_dirty = m_fold.color_dirty;
-        m_fold_clear_depth_root = depth != nullptr ? texture_root(depth) : nullptr;
+    if (m_fold_roots_present != m_present_count ||
+        gen - m_fold_roots_gen >= kFoldRootsLists) {
+        m_fold_roots.flush();
+        m_fold_roots_present = m_present_count;
+        m_fold_roots_gen = gen;
     }
-    void* const depth_root = m_fold_clear_depth_root;
-    const auto attached = [&](void* texture) {
-        void* const root = texture_root(texture);
+    HandleRootMemo& roots = m_fold_roots;
+    void* const depth_root = roots.root_of(depth);
+    // Whether a texture whose root is @p root samples an attachment.
+    const auto attached = [&](void* texture, void* root) {
         if (depth != nullptr && (texture == depth || root == depth_root)) {
             return true;
         }
@@ -477,13 +513,8 @@ bool MetalSubmitQueue::fold_draw_needs_split_locked(const CsDraw& draw) const {
         }
         return false;
     };
-    // True when @p texture samples an attachment; a texture that does not is
-    // remembered, so the next draw of the fold skips it.
     const auto splits = [&](void* texture) {
-        if (texture == nullptr || m_fold_clear.count(texture) != 0) return false;
-        if (attached(texture)) return true;
-        m_fold_clear.insert(texture);
-        return false;
+        return texture != nullptr && attached(texture, roots.root_of(texture));
     };
     for (usize i = 0; i < graphics::BACKEND_UAV_TEXTURE_BASE &&
                       i < draw.textures.size();
@@ -493,10 +524,12 @@ bool MetalSubmitQueue::fold_draw_needs_split_locked(const CsDraw& draw) const {
     for (void* texture : draw.vertex_textures) {
         if (splits(texture)) return true;
     }
-    for (void* resource : draw.resident) {
-        if (resource == nullptr || m_fold_clear.count(resource) != 0) continue;
-        if (object_is_texture(resource) && attached(resource)) return true;
-        m_fold_clear.insert(resource);
+    // What a descriptor table reaches; the list also holds buffers, which
+    // have no root.
+    for (void* resource : draw.residency()) {
+        if (resource == nullptr) continue;
+        void* const root = roots.root_of(resource);
+        if (root != nullptr && attached(resource, root)) return true;
     }
     return false;
 }

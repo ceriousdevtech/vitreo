@@ -6,9 +6,11 @@
 #import <Metal/Metal.h>
 #import <IOSurface/IOSurface.h>
 #import <QuartzCore/CAMetalLayer.h>
+#include "graphics/metal/graphics_metal_switches.hpp"
 #include "metal_device.hpp"
 #include "graphics/shaders/compile_profile.hpp"
 #include "graphics/common/diagnostic_path.hpp"
+#include "graphics/common/frame_profile.hpp"
 #include "graphics/metal/metal_buffer.hpp"
 #include "graphics/metal/metal_swapchain.hpp"
 #include "graphics/metal/metal_submit_queue.hpp"
@@ -78,35 +80,15 @@ public:
             }
 
             NSError* error = nil;
-            const u64 library_t0 = compile_profile::now_ns();
-            compile_profile::begin(compile_profile::MetalLibrary);
-            id<MTLLibrary> library = [mtl_device
-                newLibraryWithSource:metal_shader_source(desc.compute_shader_msl,
-                                                     desc.compute_entry_point)
-                             options:metal_compile_options(desc.math_mode,
-                                                           false)
-                               error:&error];
-            compile_profile::end(compile_profile::MetalLibrary,
-                                 compile_profile::now_ns() - library_t0);
-            if (library == nil) {
-                const char* text = error != nil
-                                       ? [[error localizedDescription] UTF8String]
-                                       : "unknown error";
-                std::fprintf(stderr,
-                             "[metal] compute shader compilation failed: %s\n",
-                             text);
-                last_pipeline_failure() =
-                    std::string("Metal compute shader compilation failed: ") + text;
-                return;
-            }
-            id<MTLFunction> function =
-                [library newFunctionWithName:metal_entry_name(desc.compute_entry_point)];
+            std::string failure;
+            id<MTLFunction> function = metal_cached_shader_function(
+                mtl_device, desc.compute_shader_msl, desc.compute_entry_point,
+                desc.math_mode, false, true, failure);
             if (function == nil) {
-                std::fprintf(stderr,
-                             "[metal] compute entry point '%s' not found\n",
-                             desc.compute_entry_point.c_str());
-                last_pipeline_failure() = "Metal compute entry point '" +
-                                          desc.compute_entry_point + "' not found";
+                std::fprintf(stderr, "[metal] compute shader compilation failed: %s\n",
+                             failure.c_str());
+                last_pipeline_failure() =
+                    "Metal compute shader compilation failed: " + failure;
                 return;
             }
 
@@ -139,11 +121,11 @@ public:
             m_state = (__bridge_retained void*)state;
             if ((source_features & ~compiled_features) != 0) {
                 BackendComputePipelineDesc kept = desc;
-                kept.compute_shader_msl.clear();
+                kept.compute_shader_msl = std::string();  // frees the buffer
                 auto source = intern_msl_source(desc.compute_shader_msl);
                 m_sampler_features = std::make_unique<SamplerFeatureRebuild>(
                     source_features, compiled_features, [device, kept = std::move(kept), source]() mutable -> void* {
-                        kept.compute_shader_msl = *source;
+                        kept.compute_shader_msl = source->str();
                         MetalBackendComputePipeline fresh(device, kept);
                         return fresh.m_state.exchange(nullptr);
                     });
@@ -157,8 +139,9 @@ public:
 
     bool valid() const noexcept override { return m_state.load() != nullptr; }
     /// Rebuilt with the MIN/MAX reduction first when that was compiled out.
-    void* state() const noexcept {
-        return m_sampler_features ? m_sampler_features->current(m_state) : m_state.load(std::memory_order_acquire);
+    /// @p features: SamplerFeature bits the draw's own sampler tables ask for.
+    void* state(unsigned features = 0) const noexcept {
+        return m_sampler_features ? m_sampler_features->current(m_state, enabled_sampler_features() | features) : m_state.load(std::memory_order_acquire);
     }
 
 private:
@@ -177,10 +160,19 @@ std::unique_ptr<BackendComputePipeline> MetalDevice::create_compute_pipeline(
 }
 
 bool MetalDevice::dispatch(const BackendDispatchCall& call) {
+    const bool profiling = frame_profile::enabled();
+    const frame_profile::Scope assemble(frame_profile::Time::DispatchAssemble, profiling);
     if (!available()) return false;
     const auto* pipeline =
         static_cast<const MetalBackendComputePipeline*>(call.pipeline);
     if (pipeline == nullptr || !pipeline->valid()) return false;
+    const u32 base_offset = call.ordered_workgroup_base_offset;
+    if (base_offset != 0 &&
+        (call.indirect.active() || call.constants == nullptr ||
+         base_offset % 16 != 0 || base_offset > call.constants_size ||
+         call.constants_size - base_offset < 4 * sizeof(u32))) {
+        return false;
+    }
     // A GPU-sourced dispatch has no CPU-side counts to validate: zero is a legal
     // value for the GPU to have written, and Metal treats a zero count as a
     // no-op dispatch. Only a direct dispatch is rejected for a zero count.
@@ -209,7 +201,10 @@ bool MetalDevice::dispatch(const BackendDispatchCall& call) {
     }
 
     CsCompute compute{};
-    compute.pipeline = pipeline->state();
+    compute.pipeline = pipeline->state(sampler_features_of(call.descriptor_tables));
+    compute.ordered_workgroup_base_offset = base_offset;
+    compute.explicit_order = call.explicit_ordering && base_offset == 0 &&
+                             (indirect_handle == nullptr || call.indirect_ordered_by_barriers);
     if (compute.pipeline == nullptr) return false;
     compute.gx = call.group_count_x;
     compute.gy = call.group_count_y;
@@ -224,50 +219,91 @@ bool MetalDevice::dispatch(const BackendDispatchCall& call) {
         retain_cs_handle(indirect_handle);
         compute.indirect_offset = indirect_offset;
     }
-    if (!publish_descriptor_tables(call.descriptor_tables,
-                                  compute.descriptor_tables,
-                                  compute.resident, 0,
-                                  BACKEND_DESCRIPTOR_SET_UAV,
-                                  &compute.resident_logs)) {
-        return false;
+    {
+        const frame_profile::Scope publish(frame_profile::Time::DispatchPublish, profiling);
+        const bool publish_one_lock =
+            switches::graphics_metal::metal_compute_publish_one_lock.enabled();
+        const bool fuse_resident_retain =
+            switches::graphics_metal::metal_fuse_compute_resident_retain.enabled();
+        if (!publish_descriptor_tables(call.descriptor_tables,
+                                      compute.descriptor_tables, compute.descriptor_offsets,
+                                      compute.resident, 0,
+                                      BACKEND_DESCRIPTOR_SET_UAV,
+                                      &compute.resident_logs,
+                                      DescriptorTableWrites::ReadOnly, publish_one_lock,
+                                      profiling, fuse_resident_retain)) {
+            return false;
+        }
+        compute.resident_read_count = static_cast<u32>(compute.resident.size());
+        // Sets some shader writes through (BackendDescriptorTableDesc::
+        // shader_writes), then the u# set.
+        if (!publish_descriptor_tables(call.descriptor_tables, compute.descriptor_tables, compute.descriptor_offsets,
+                                      compute.resident, 0, BACKEND_DESCRIPTOR_SET_UAV,
+                                      &compute.resident_logs, DescriptorTableWrites::Written,
+                                      publish_one_lock, profiling, fuse_resident_retain)) {
+            return false;
+        }
+        if (!publish_descriptor_tables(call.descriptor_tables,
+                                      compute.descriptor_tables, compute.descriptor_offsets, compute.resident,
+                                      BACKEND_DESCRIPTOR_SET_UAV,
+                                      BACKEND_MAX_DESCRIPTOR_SETS,
+                                      &compute.resident_logs, DescriptorTableWrites::Any,
+                                      publish_one_lock, profiling, fuse_resident_retain)) return false;
+        const bool read_usage = switches::graphics_metal::metal_compute_read_usage.enabled();
+        // Persistent logs declare usage incrementally on the encoder. Preserve
+        // that existing path conservatively: a flat read declaration must never
+        // downgrade an overlapping log resource whose writable usage is retained.
+        if (!read_usage || !compute.resident_logs.empty() ||
+            diagnostics::ab_cycle_off("metal-compute-read-usage")) {
+            compute.resident_read_count = 0;
+        }
     }
-    compute.resident_read_count = static_cast<u32>(compute.resident.size());
-    if (!publish_descriptor_tables(call.descriptor_tables,
-                                  compute.descriptor_tables, compute.resident,
-                                  BACKEND_DESCRIPTOR_SET_UAV,
-                                  BACKEND_MAX_DESCRIPTOR_SETS,
-                                  &compute.resident_logs)) return false;
-    static const bool read_usage = [] {
-        const char* text = std::getenv("VITREO_METAL_COMPUTE_READ_USAGE");
-        return text == nullptr || text[0] != '0';
-    }();
-    // Persistent logs declare usage incrementally on the encoder. Preserve
-    // that existing path conservatively: a flat read declaration must never
-    // downgrade an overlapping log resource whose writable usage is retained.
-    if (!read_usage || !compute.resident_logs.empty() ||
-        diagnostics::ab_cycle_off("metal-compute-read-usage")) {
-        compute.resident_read_count = 0;
+
+    const auto bind_buffer = [&](unsigned i) {
+        if (call.buffers[i] == nullptr || !call.buffers[i]->valid()) return;
+        const auto* metal_buf =
+            static_cast<const MetalBackendBuffer*>(call.buffers[i]);
+        void* buffer_handle = metal_buf->native_handle();
+        if (buffer_handle == nullptr) return;
+        usize buffer_off = 0;
+        if (!metal_buffer_offset(call.buffer_offsets[i], metal_buf->native_offset(),
+                                 buffer_off)) {
+            return;
+        }
+        compute.buffers[i] = buffer_handle;
+        compute.buffer_off[i] = buffer_off;
+        metal_buf->note_gpu_bind();
+    };
+    const auto record = [&](std::optional<unsigned> counter_span) {
+        if (call.constants != nullptr && call.constants_size != 0) {
+            const auto* bytes = static_cast<const u8*>(call.constants);
+            compute.constants.assign(bytes, bytes + call.constants_size);
+        }
+        const frame_profile::Scope queue_record(frame_profile::Time::DispatchRecord, profiling);
+        MetalSubmitQueue::instance().record_compute(std::move(compute), counter_span);
+    };
+    if (call.flat_uav_counter_span &&
+        *call.flat_uav_counter_span <= BACKEND_MAX_UAV_COUNTER_BINDINGS &&
+        switches::graphics_metal::metal_compact_compute_dispatch.enabled() &&
+        !MetalSubmitQueue::instance().immediate_on_this_thread()) {
+        // A buffer may settle renamed storage during native_handle().
+        // Keep its pool when resolving a nonempty counter span.
+        if (*call.flat_uav_counter_span != 0) {
+            @autoreleasepool {
+                for (unsigned k = 0; k < *call.flat_uav_counter_span; ++k) {
+                    bind_buffer(BACKEND_UAV_COUNTER_BUFFER_BASE + k);
+                }
+                record(call.flat_uav_counter_span);
+            }
+        } else {
+            record(call.flat_uav_counter_span);
+        }
+        return true;
     }
 
     @autoreleasepool {
         MetalPassStateCache cache(m_device);
-        for (unsigned i = 0; i < BACKEND_MAX_COMPUTE_BUFFERS; ++i) {
-            if (call.buffers[i] == nullptr || !call.buffers[i]->valid()) {
-                continue;
-            }
-            const auto* metal_buf =
-                static_cast<const MetalBackendBuffer*>(call.buffers[i]);
-            void* buffer_handle = metal_buf->native_handle();
-            if (buffer_handle == nullptr) continue;
-            usize buffer_off = 0;
-            if (!metal_buffer_offset(call.buffer_offsets[i],
-                                     metal_buf->native_offset(), buffer_off)) {
-                continue;
-            }
-            compute.buffers[i] = buffer_handle;
-            compute.buffer_off[i] = buffer_off;
-            metal_buf->note_gpu_bind();
-        }
+        for (unsigned i = 0; i < BACKEND_MAX_COMPUTE_BUFFERS; ++i) bind_buffer(i);
         for (unsigned i = 0; i < BACKEND_MAX_COMPUTE_TEXTURES; ++i) {
             if (call.textures_3d[i] != nullptr && call.textures_3d[i]->valid()) {
                 // A volume binds whole: Metal cannot view a W-slice window of
@@ -317,11 +353,7 @@ bool MetalDevice::dispatch(const BackendDispatchCall& call) {
             compute.samplers[BACKEND_BORDER_TWIN_SAMPLER_BASE + i] =
                 cache.sampler_state(border_twin(call.samplers[i]));
         }
-        if (call.constants != nullptr && call.constants_size != 0) {
-            const auto* bytes = static_cast<const u8*>(call.constants);
-            compute.constants.assign(bytes, bytes + call.constants_size);
-        }
-        MetalSubmitQueue::instance().record_compute(std::move(compute));
+        record(std::nullopt);
     }
     return true;
 }

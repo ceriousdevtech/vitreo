@@ -7,27 +7,29 @@
 ///  https://learn.microsoft.com/en-us/windows/win32/api/wincrypt/nf-wincrypt-certgetnamestringw
 ///  wincrypt.h CERT_COMPARE_* / CERT_FIND_* values.
 /// Measured Windows behaviour, x86 and x64: tools/oracle_probe/crypt_find_probe.c
-/// (+ .expected / .x86.expected) — every find type over a memory store
+/// (+ .expected / .x86.expected) -- every find type over a memory store
 /// (newest certificate first), and every name type for subject and issuer
 /// including truncation, "not found" (empty string, count 1,
 /// CRYPT_E_NOT_FOUND) and the last error on success (0; untouched when the
 /// friendly name comes from the property).
 
 #include "crypt32.hpp"
+#include "vitreo/case_fold.hpp"
 #include "winapi/system/crypt32/crypt32_internal.hpp"
 #include "winapi/system/crypt32/guest_block.hpp"
 #include "x509_parse.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "ipc/ipc_gate.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <memory>
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline crypt32 {
 
 namespace {
 
@@ -35,26 +37,7 @@ constexpr u32 kCryptENotFound = 0x80092004u;
 constexpr u32 kCertInfoIssuerFlag = 4;
 
 std::u16string utf8_to_utf16(std::string_view text) {
-    std::u16string out;
-    for (usize i = 0; i < text.size();) {
-        const u8 c = static_cast<u8>(text[i]);
-        u32 cp = c;
-        usize n = 1;
-        if (c >= 0xf0) { cp = c & 0x07; n = 4; }
-        else if (c >= 0xe0) { cp = c & 0x0f; n = 3; }
-        else if (c >= 0xc0) { cp = c & 0x1f; n = 2; }
-        if (i + n > text.size()) { cp = 0xfffd; n = 1; }
-        else for (usize k = 1; k < n; ++k) cp = (cp << 6) | (static_cast<u8>(text[i + k]) & 0x3f);
-        if (cp >= 0x10000) {
-            cp -= 0x10000;
-            out.push_back(static_cast<char16_t>(0xd800 + (cp >> 10)));
-            out.push_back(static_cast<char16_t>(0xdc00 + (cp & 0x3ff)));
-        } else {
-            out.push_back(static_cast<char16_t>(cp));
-        }
-        i += n;
-    }
-    return out;
+    return utf8_to_utf16_lossy(text);
 }
 
 std::u16string ascii_to_utf16(std::span<const u8> text) {
@@ -300,27 +283,36 @@ u32 Crypt32Manager::cert_get_name_string(Marshaler& m, bool wide) {
     return count;
 }
 
-// PCCERT_CONTEXT CertFindCertificateInStore(HCERTSTORE hCertStore,
-//     DWORD dwCertEncodingType, DWORD dwFindFlags, DWORD dwFindType,
-//     const void* pvFindPara, PCCERT_CONTEXT pPrevCertContext)
-GuestAddr Crypt32Manager::cert_find_certificate_in_query_store(Marshaler& m) {
-    std::vector<GuestAddr> released_allocations;
-    auto free_released = [this, &released_allocations](void*) {
-        for (GuestAddr allocation : released_allocations) free_guest(allocation);
-    };
-    std::unique_ptr<void, decltype(free_released)> release_guard(
-        reinterpret_cast<void*>(1), free_released);
-    constexpr const char* kApi = "crypt32!CertFindCertificateInStore";
-    const u32 store_handle = static_cast<u32>(m.arg(0));
-    const u32 find_flags = m.arg32(2);
-    const u32 find_type = m.arg32(3);
-    const GuestAddr find = m.arg_ptr(4);
-    const GuestAddr previous = m.arg_ptr(5);
-    const bool is64 = m.cpu_is_64bit();
-    const u32 ps = is64 ? 8u : 4u;
-    const u32 compare = find_type >> 16;
-    const bool issuer_field = (find_type & 0xffff) == kCertInfoIssuerFlag;
+namespace {
 
+enum class CertFindMode : u8 { Any, Hash, Name, Property, PublicKey, NameString, KeySpec, Usage,
+                              IssuerSerial, IssuerOf, Existing, CertIdKey, PrivateKey, None };
+
+// CertFindCertificateInStore's decoded pvFindPara.
+struct CertFindQuery {
+    std::vector<u8> want;                  // hash / name / key / der
+    std::vector<u8> want_serial;           // little-endian
+    std::string want_oid;
+    std::u16string want_text;
+    std::vector<std::string> want_usage;
+    u32 want_dword = 0;
+    u32 prop_for_hash = 0;
+    CertFindMode mode = CertFindMode::None;
+};
+
+struct FlatEntry {
+    std::vector<u8> der;
+    std::string record;
+    u32 source_store{0};
+    std::shared_ptr<Crypt32Manager::CertProperties> props;
+};
+
+// Decode pvFindPara for the find type's comparison (`compare`) into `q`.
+// False when the call fails (the last error is set).
+[[gnu::always_inline]] inline bool decode_find_para(Marshaler& m, u32 find_flags,
+                                                    GuestAddr find, bool is64, u32 ps,
+                                                    u32 compare, const char* kApi,
+                                                    CertFindQuery& q) {
     auto read_bytes = [&](GuestAddr ptr, u32 size) -> std::vector<u8> {
         std::vector<u8> bytes(size);
         if (size != 0 && (ptr == 0 || size > 0x100000u ||
@@ -339,16 +331,15 @@ GuestAddr Crypt32Manager::cert_find_certificate_in_query_store(Marshaler& m) {
     };
 
     // --- decode pvFindPara ---------------------------------------------------
-    std::vector<u8> want;                  // hash / name / key / der
-    std::vector<u8> want_serial;           // little-endian
-    std::string want_oid;
-    std::u16string want_text;
-    std::vector<std::string> want_usage;
-    u32 want_dword = 0;
-    u32 prop_for_hash = 0;
-    enum class Mode : u8 { Any, Hash, Name, Property, PublicKey, NameString, KeySpec, Usage,
-                           IssuerSerial, IssuerOf, Existing, CertIdKey, PrivateKey, None };
-    Mode mode = Mode::None;
+    using Mode = CertFindMode;
+    std::vector<u8>& want = q.want;
+    std::vector<u8>& want_serial = q.want_serial;
+    std::string& want_oid = q.want_oid;
+    std::u16string& want_text = q.want_text;
+    std::vector<std::string>& want_usage = q.want_usage;
+    u32& want_dword = q.want_dword;
+    u32& prop_for_hash = q.prop_for_hash;
+    Mode& mode = q.mode;
     const crypt32::CertLayout l(is64);
     switch (compare) {
     case 0: mode = Mode::Any; break;
@@ -388,7 +379,7 @@ GuestAddr Crypt32Manager::cert_find_certificate_in_query_store(Marshaler& m) {
         if ((find_flags & kValidUsage) != 0) {
             crypt32::report_unimplemented(kApi, "CERT_FIND_VALID_ENHKEY_USAGE_FLAG");
             set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
-            return 0;
+            return false;
         }
         const u32 count = m.read_u32(find).value_or(0);
         const GuestAddr array = static_cast<GuestAddr>(m.read_ptr(find + ps).value_or(0));
@@ -445,19 +436,136 @@ GuestAddr Crypt32Manager::cert_find_certificate_in_query_store(Marshaler& m) {
     case 3: case 17: case 19:
         crypt32::report_unimplemented(kApi, "CERT_FIND_*_ATTR / CROSS_CERT_DIST_POINTS / SUBJECT_INFO_ACCESS");
         set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
-        return 0;
+        return false;
     default:
         mode = Mode::None;                       // no certificate matches an unknown type
         break;
     }
+    return true;
+}
+
+// Whether one store element matches the decoded query.
+[[gnu::always_inline]] inline bool cert_find_matches(const FlatEntry& entry,
+                                                     const CertFindQuery& q,
+                                                     bool issuer_field, u32 find_flags) {
+    using Mode = CertFindMode;
+    const std::vector<u8>& want = q.want;
+    const std::vector<u8>& want_serial = q.want_serial;
+    const std::string& want_oid = q.want_oid;
+    const std::u16string& want_text = q.want_text;
+    const std::vector<std::string>& want_usage = q.want_usage;
+    const u32 want_dword = q.want_dword;
+    const u32 prop_for_hash = q.prop_for_hash;
+    const Mode mode = q.mode;
+    if (mode == Mode::Any) return true;
+    if (mode == Mode::None) return false;
+    auto parsed = x509::parse_certificate(entry.der);
+    if (!parsed) return false;
+    switch (mode) {
+    case Mode::Hash: {
+        if (entry.props) {
+            auto stored = entry.props->blobs.find(prop_for_hash);
+            if (stored != entry.props->blobs.end()) return stored->second == want;
+        }
+        auto value = crypt32::compute_certificate_property(prop_for_hash, entry.der, *parsed);
+        return value && *value == want;
+    }
+    case Mode::Name:
+        return (issuer_field ? parsed->issuer_der : parsed->subject_der) == want;
+    case Mode::Property:
+        if (entry.props) {
+            if (entry.props->blobs.contains(want_dword)) return true;
+            if (want_dword == 2 && entry.props->key_prov_info) return true;
+            if ((want_dword == 5 || want_dword == 6) && entry.props->key_context_spec) return true;
+        }
+        return crypt32::compute_certificate_property(want_dword, entry.der, *parsed).has_value();
+    case Mode::PublicKey:
+        return parsed->spki.algorithm.oid == want_oid && parsed->spki.key == want;
+    case Mode::NameString: {
+        const std::string text = x509::format_distinguished_name(
+            issuer_field ? parsed->issuer_der : parsed->subject_der,
+            1u /* CERT_SIMPLE_NAME_STR */ | 0x10000000u /* CERT_NAME_STR_NO_QUOTING_FLAG */);
+        std::u16string hay = utf8_to_utf16(text);
+        std::u16string needle = want_text;
+        return ascii_to_lower(hay).find(ascii_to_lower(needle)) != std::u16string::npos;
+    }
+    case Mode::KeySpec: {
+        if (!entry.props) return false;
+        if (entry.props->key_context_spec) return *entry.props->key_context_spec == want_dword;
+        return entry.props->key_prov_info && entry.props->key_prov_info->key_spec == want_dword;
+    }
+    case Mode::PrivateKey:
+        return entry.props && (entry.props->key_prov_info || entry.props->key_context_spec);
+    case Mode::Usage: {
+        constexpr u32 kOptional = 0x1, kExtOnly = 0x2, kPropOnly = 0x4, kNone = 0x8, kOr = 0x10;
+        std::optional<std::vector<std::string>> ext;
+        if ((find_flags & kPropOnly) == 0) {
+            if (const auto* e = find_extension(*parsed, "2.5.29.37")) {
+                std::vector<std::string> oids;
+                if (x509::decode_enhanced_key_usage(e->value, oids) == 0) ext = oids;
+            }
+        }
+        std::optional<std::vector<std::string>> prop;
+        if ((find_flags & kExtOnly) == 0 && entry.props) {
+            auto p = entry.props->blobs.find(9);
+            std::vector<std::string> oids;
+            if (p != entry.props->blobs.end() && x509::decode_enhanced_key_usage(p->second, oids) == 0) {
+                prop = oids;
+            }
+        }
+        std::optional<std::vector<std::string>> usage = ext ? ext : prop;
+        if (ext && prop) {
+            std::vector<std::string> both;
+            for (const auto& o : *ext) if (std::find(prop->begin(), prop->end(), o) != prop->end()) both.push_back(o);
+            usage = both;
+        }
+        if ((find_flags & kNone) != 0) return !usage.has_value();
+        if (!usage) return (find_flags & kOptional) != 0;
+        if (want_usage.empty()) return true;
+        auto has = [&](const std::string& o) { return std::find(usage->begin(), usage->end(), o) != usage->end(); };
+        return (find_flags & kOr) != 0 ? std::any_of(want_usage.begin(), want_usage.end(), has)
+                                       : std::all_of(want_usage.begin(), want_usage.end(), has);
+    }
+    case Mode::IssuerSerial:
+        return parsed->issuer_der == want && same_serial(parsed->serial, want_serial);
+    case Mode::IssuerOf:
+        return !want.empty() && parsed->subject_der == want;
+    case Mode::Existing:
+        return entry.der == want;
+    default:
+        return false;
+    }
+}
+
+} // namespace
+
+// PCCERT_CONTEXT CertFindCertificateInStore(HCERTSTORE hCertStore,
+//     DWORD dwCertEncodingType, DWORD dwFindFlags, DWORD dwFindType,
+//     const void* pvFindPara, PCCERT_CONTEXT pPrevCertContext)
+GuestAddr Crypt32Manager::cert_find_certificate_in_query_store(Marshaler& m) {
+    std::vector<GuestAddr> released_allocations;
+    auto free_released = [this, &released_allocations](void*) {
+        for (GuestAddr allocation : released_allocations) free_guest(allocation);
+    };
+    std::unique_ptr<void, decltype(free_released)> release_guard(
+        reinterpret_cast<void*>(1), free_released);
+    constexpr const char* kApi = "crypt32!CertFindCertificateInStore";
+    const u32 store_handle = static_cast<u32>(m.arg(0));
+    const u32 find_flags = m.arg32(2);
+    const u32 find_type = m.arg32(3);
+    const GuestAddr find = m.arg_ptr(4);
+    const GuestAddr previous = m.arg_ptr(5);
+    const bool is64 = m.cpu_is_64bit();
+    const u32 ps = is64 ? 8u : 4u;
+    const u32 compare = find_type >> 16;
+    const bool issuer_field = (find_type & 0xffff) == kCertInfoIssuerFlag;
+
+    CertFindQuery query;
+    if (!decode_find_para(m, find_flags, find, is64, ps, compare, kApi, query)) {
+        return 0;
+    }
 
     // --- the store's elements, in enumeration order ---------------------------
-    struct FlatEntry {
-        std::vector<u8> der;
-        std::string record;
-        u32 source_store{0};
-        std::shared_ptr<CertProperties> props;
-    };
     std::vector<FlatEntry> flat;
     usize start = 0;
     {
@@ -516,93 +624,8 @@ GuestAddr Crypt32Manager::cert_find_certificate_in_query_store(Marshaler& m) {
         }
     }
 
-    auto matches = [&](const FlatEntry& entry) -> bool {
-        if (mode == Mode::Any) return true;
-        if (mode == Mode::None) return false;
-        auto parsed = x509::parse_certificate(entry.der);
-        if (!parsed) return false;
-        switch (mode) {
-        case Mode::Hash: {
-            if (entry.props) {
-                auto stored = entry.props->blobs.find(prop_for_hash);
-                if (stored != entry.props->blobs.end()) return stored->second == want;
-            }
-            auto value = crypt32::compute_certificate_property(prop_for_hash, entry.der, *parsed);
-            return value && *value == want;
-        }
-        case Mode::Name:
-            return (issuer_field ? parsed->issuer_der : parsed->subject_der) == want;
-        case Mode::Property:
-            if (entry.props) {
-                if (entry.props->blobs.contains(want_dword)) return true;
-                if (want_dword == 2 && entry.props->key_prov_info) return true;
-                if ((want_dword == 5 || want_dword == 6) && entry.props->key_context_spec) return true;
-            }
-            return crypt32::compute_certificate_property(want_dword, entry.der, *parsed).has_value();
-        case Mode::PublicKey:
-            return parsed->spki.algorithm.oid == want_oid && parsed->spki.key == want;
-        case Mode::NameString: {
-            const std::string text = x509::format_distinguished_name(
-                issuer_field ? parsed->issuer_der : parsed->subject_der,
-                1u /* CERT_SIMPLE_NAME_STR */ | 0x10000000u /* CERT_NAME_STR_NO_QUOTING_FLAG */);
-            std::u16string hay = utf8_to_utf16(text);
-            std::u16string needle = want_text;
-            auto fold = [](std::u16string s) {
-                for (char16_t& c : s) if (c < 0x80) c = static_cast<char16_t>(std::tolower(c));
-                return s;
-            };
-            return fold(hay).find(fold(needle)) != std::u16string::npos;
-        }
-        case Mode::KeySpec: {
-            if (!entry.props) return false;
-            if (entry.props->key_context_spec) return *entry.props->key_context_spec == want_dword;
-            return entry.props->key_prov_info && entry.props->key_prov_info->key_spec == want_dword;
-        }
-        case Mode::PrivateKey:
-            return entry.props && (entry.props->key_prov_info || entry.props->key_context_spec);
-        case Mode::Usage: {
-            constexpr u32 kOptional = 0x1, kExtOnly = 0x2, kPropOnly = 0x4, kNone = 0x8, kOr = 0x10;
-            std::optional<std::vector<std::string>> ext;
-            if ((find_flags & kPropOnly) == 0) {
-                if (const auto* e = find_extension(*parsed, "2.5.29.37")) {
-                    std::vector<std::string> oids;
-                    if (x509::decode_enhanced_key_usage(e->value, oids) == 0) ext = oids;
-                }
-            }
-            std::optional<std::vector<std::string>> prop;
-            if ((find_flags & kExtOnly) == 0 && entry.props) {
-                auto p = entry.props->blobs.find(9);
-                std::vector<std::string> oids;
-                if (p != entry.props->blobs.end() && x509::decode_enhanced_key_usage(p->second, oids) == 0) {
-                    prop = oids;
-                }
-            }
-            std::optional<std::vector<std::string>> usage = ext ? ext : prop;
-            if (ext && prop) {
-                std::vector<std::string> both;
-                for (const auto& o : *ext) if (std::find(prop->begin(), prop->end(), o) != prop->end()) both.push_back(o);
-                usage = both;
-            }
-            if ((find_flags & kNone) != 0) return !usage.has_value();
-            if (!usage) return (find_flags & kOptional) != 0;
-            if (want_usage.empty()) return true;
-            auto has = [&](const std::string& o) { return std::find(usage->begin(), usage->end(), o) != usage->end(); };
-            return (find_flags & kOr) != 0 ? std::any_of(want_usage.begin(), want_usage.end(), has)
-                                           : std::all_of(want_usage.begin(), want_usage.end(), has);
-        }
-        case Mode::IssuerSerial:
-            return parsed->issuer_der == want && same_serial(parsed->serial, want_serial);
-        case Mode::IssuerOf:
-            return !want.empty() && parsed->subject_der == want;
-        case Mode::Existing:
-            return entry.der == want;
-        default:
-            return false;
-        }
-    };
-
     for (usize index = start; index < flat.size(); ++index) {
-        if (!matches(flat[index])) continue;
+        if (!cert_find_matches(flat[index], query, issuer_field, find_flags)) continue;
         const GuestAddr context = create_cert_context_from_der(
             m, flat[index].der, store_handle, 0x00000001u, flat[index].record, index);
         if (context == 0) {
@@ -620,4 +643,4 @@ GuestAddr Crypt32Manager::cert_find_certificate_in_query_store(Marshaler& m) {
     return 0;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::crypt32

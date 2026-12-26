@@ -12,7 +12,7 @@
 #include <windowing/model/hwnd_manager.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/ui/uxtheme/uxtheme.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 
 using namespace vitreo;
 using namespace vitreo::windowing;
@@ -118,7 +118,7 @@ TEST_F(UxThemeTest, RejectsUnknownAttributeAndBadOptions) {
 } // namespace
 
 // Expected values: tools/oracle_probe/propsheet_theme_session_probe.expected
-// (x64) and .x86.expected — identical in both bitnesses.
+// (x64) and .x86.expected -- identical in both bitnesses.
 TEST_F(UxThemeTest, ThemeFontAndTransitionDurationMeasuredFailuresBothBitnesses) {
     auto find = [this](const char* name) -> const ExportEntry* {
         for (const auto& e : exports.entries) {

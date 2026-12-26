@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace vitreo::winapi::avifil32 {
+namespace vitreo::winapi::inline avifil32 {
 
 namespace {
 

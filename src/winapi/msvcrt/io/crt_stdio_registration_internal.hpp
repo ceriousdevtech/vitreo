@@ -14,7 +14,9 @@
 
 #include "winapi/msvcrt/io/crt_stdio_internal.hpp"
 
-namespace vitreo::winapi {
+#include <optional>
+
+namespace vitreo::winapi::inline msvcrt {
 class CrtDataBlock;
 }
 
@@ -38,16 +40,25 @@ i32 stdio_alloc_fd(CrtStdioManager& mgr);
 /// Rebind a reused standard descriptor 0-2 to its new low-io entry.
 void stdio_bind_reused_standard(CrtStdioManager& mgr, i32 fd);
 
-/// A zeroed guest FILE object, or 0.
-u32 stdio_allocate_stream_object(CrtMemoryManager& memory_manager, Marshaler& m);
+/// A zeroed guest stream object, or 0. For the legacy layout it is a VC CRT
+/// _FILEX whose stream lock (the CRITICAL_SECTION after FILE) is initialized.
+GuestAddr stdio_allocate_stream_object(CrtMemoryManager& memory_manager, Marshaler& m,
+                                 crt_stdio_buffer::Layout layout);
+
+/// Whether one more FILE stream fits under the arena's _setmaxstdio limit
+/// (the three standard streams always occupy the first slots).
+bool stdio_stream_slot_available();
+
+/// Number of FILE streams open in the arena, the three standard ones included.
+i32 stdio_open_stream_count();
 
 /// Give a binary stream its guest-visible buffer and publish the marker.
 void stdio_initialize_guest_binary_buffer(CrtMemoryManager& memory_manager, Marshaler& m,
-                                          u32 stream, VfsFile& file);
+                                          GuestAddr stream, VfsFile& file);
 
 /// Give a freshly opened stream a real descriptor; returns it, or -1.
 i32 stdio_bind_stream_descriptor(capsule::Vfs& vfs, CrtMemoryManager& memory_manager,
-                                 CrtStdioManager& mgr, Marshaler& m, u32 stream,
+                                 CrtStdioManager& mgr, Marshaler& m, GuestAddr stream,
                                  VfsFile& file);
 
 /// 0-2 when @p stream is stdin/stdout/stderr of either CRT flavor, else -1.
@@ -80,6 +91,25 @@ constexpr i32 O_TEXT_VALUE   = 0x4000;
 constexpr i32 O_BINARY_VALUE = 0x8000;
 constexpr i32 O_WTEXT_VALUE  = 0x10000;
 constexpr i32 O_U16TEXT_VALUE = 0x20000;
+
+// CRT <share.h> flags, used by low-io and stream opening alike.
+constexpr i32 SH_DENYRW = 0x10;
+constexpr i32 SH_DENYWR = 0x20;
+constexpr i32 SH_DENYRD = 0x30;
+constexpr i32 SH_DENYNO = 0x40;
+constexpr i32 SH_SECURE = 0x80;
+
+inline std::optional<capsule::ShareMode> crt_open_share(i32 flag, capsule::AccessMode access) {
+    using capsule::ShareMode;
+    switch (flag) {
+    case SH_DENYRW: return ShareMode::None;
+    case SH_DENYWR: return ShareMode::Read;
+    case SH_DENYRD: return ShareMode::Write;
+    case SH_DENYNO: return ShareMode::ReadWrite;
+    case SH_SECURE: return access == capsule::AccessMode::Read ? ShareMode::Read : ShareMode::None;
+    default: return std::nullopt;
+    }
+}
 constexpr i32 O_U8TEXT_VALUE  = 0x40000;
 
 constexpr u32 EBADF_VALUE   = 9;
@@ -153,11 +183,57 @@ void add_crt_stdio_freopen_exports(DllExports& exports, const StdioContext& ctx)
 /// getwc and putwc.
 void add_crt_stdio_getwc_exports(DllExports& exports, const StdioContext& ctx);
 
-/// _fstat and _stat.
+/// _fstat.
 void add_crt_lowio_stat_exports(DllExports& exports, const StdioContext& ctx);
+
+/// Mirror the arena's descriptor table into msvcrt's `__pioinfo` arrays
+/// (crt_data.hpp PIOINFO_OFFSET): osfhnd and osfile of every descriptor,
+/// allocating arrays as descriptors reach them (crt_stdio_ioinfo.cpp).
+void stdio_sync_ioinfo(CrtStdioManager& mgr, CrtDataBlock& crt_data,
+                       CrtMemoryManager& memory_manager);
+
+/// One descriptor slot as the CRT's table holds it: the HANDLE (osfhnd)
+/// and the osfile flag byte. nullopt for a closed slot. A descriptor from
+/// _open gets its HANDLE here, inheritable unless _O_NOINHERIT.
+struct LowioSlot {
+    u64 handle;
+    u8 osfile;
+};
+std::optional<LowioSlot> stdio_lowio_slot(CrtStdioManager& mgr, i32 fd);
+
+/// The HANDLE behind @p entry, made on first request (inheritable unless
+/// _O_NOINHERIT); 0 when there is none.
+Handle stdio_descriptor_handle(FileManager* files, LowIoFd& entry);
+
+/// The STARTUPINFO.lpReserved2 block _spawn* hands the child: int count,
+/// count osfile bytes, count pointer-width HANDLEs (x86 4, x64 8).
+/// @p ucrt selects ucrtbase's count rule over msvcrt's; without
+/// @p include_std (_P_DETACH) descriptors 0-2 are passed as closed. nullopt
+/// when the table is too large for a 16-bit cbReserved2 (ENOMEM).
+std::optional<std::vector<u8>> stdio_inheritance_block(CrtStdioManager& mgr, bool x64,
+                                                       bool ucrt, bool include_std);
+
+/// Take over the creator's block (GetStartupInfo lpReserved2) once per
+/// arena, as the CRT's lowio initialization does.
+void stdio_adopt_inherited(CrtStdioManager& mgr, bool x64);
+
+/// Whether export @p name can open, close or re-mode a descriptor.
+bool stdio_export_changes_descriptors(std::string_view name);
+
+/// _pipe, _commit, _getmaxstdio and _setmaxstdio (crt_lowio_pipe_registration.cpp).
+void add_crt_lowio_pipe_exports(DllExports& exports, const StdioContext& ctx);
+
+/// _popen, _wpopen and _pclose.
+void add_crt_stdio_popen_exports(DllExports& exports, const StdioContext& ctx);
 
 /// _chsize.
 void add_crt_lowio_chsize_exports(DllExports& exports, const StdioContext& ctx);
+
+/// getchar / getwchar / putc / putwchar / fputws / fgetws / _putws / perror /
+/// _wperror, the _getch console-input family, _chsize_s, _futime* and _utime*
+/// (crt_stdio_text_console_registration.cpp). Reuses the fputc / fputwc
+/// handlers registered before it.
+void add_crt_stdio_text_console_exports(DllExports& exports, const StdioContext& ctx);
 
 /// Wrap every registered entry in the stdio lock domain.
 void lock_crt_stdio_exports(DllExports& exports, const StdioContext& ctx,

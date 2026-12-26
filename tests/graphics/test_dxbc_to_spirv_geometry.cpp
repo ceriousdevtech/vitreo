@@ -129,7 +129,7 @@ TEST(DxbcToSpirvTest, CapturesVertexOutputsForTheGeometryExpansion) {
     // The record is keyed by VertexIndex, which Metal spells [[vertex_id]].
     EXPECT_TRUE(spirv_contains_builtin(result.spirv, /*VertexIndex=*/42u));
 
-    // It must declare NO stage outputs, not even position. Metal refuses a
+    // It must declare no stage outputs, not even position. Metal refuses a
     // rasterization-disabled vertex function whose return type is not void,
     // and SPIRV-Cross only emits void when the entry point has no Output
     // variables. Pass A discards its primitives by design: rasterising them
@@ -154,11 +154,11 @@ TEST(DxbcToSpirvTest, CapturesVertexOutputsForTheGeometryExpansion) {
     EXPECT_NE(msl.find("vitreo_gs_in"), std::string::npos) << msl;
     EXPECT_NE(msl.find("vertex void"), std::string::npos) << msl;
 
-    // ...and at an index NO vertex buffer can occupy. Pass A is a real draw on
+    // ...and at an index no vertex buffer can occupy. Pass A is a real draw on
     // purpose -- hardware vertex fetch reads the guest's vertex buffers, bound
     // at BACKEND_VERTEX_BUFFER_BASE onward in this same stage. The compute
     // expansion window starts at that very index, which is safe for the compute
-    // pass (no input-assembler streams there) and NOT for this one. Checking
+    // pass (no input-assembler streams there) and not for this one. Checking
     // only that the name appears could not see the two share an index.
     const auto capture_at = msl.find("vitreo_gs_in [[buffer(");
     ASSERT_NE(capture_at, std::string::npos) << msl;
@@ -178,7 +178,6 @@ TEST(DxbcToSpirvTest, CapturesVertexOutputsForTheGeometryExpansion) {
 TEST(DxbcToSpirvTest, LowersAPointGeometryShaderToComputeExpansion) {
     // Metal has no geometry stage, so the emulation runs the GS as compute:
     // one thread per input primitive, appending output vertices to a buffer.
-    // See .docs/design-geometry-shader-emulation.md.
     DxbcTranslationOptions options{};
     options.emulate_geometry_with_compute = true;
     const auto result =

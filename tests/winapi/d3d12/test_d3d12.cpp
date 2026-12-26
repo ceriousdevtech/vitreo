@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file test_d3d12.cpp
-/// @brief d3d12.dll — the object model, memory, descriptors and submission,
+/// @brief d3d12.dll -- the object model, memory, descriptors and submission,
 /// driven through the guest-visible vtables on x64 and x86.
 ///
 /// Expected values come from Learn or from Windows measurements
@@ -9,15 +9,18 @@
 /// implementation.
 
 #include "winapi/graphics/d3d12/d3d12.hpp"
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 #include "winapi/graphics/d3d12/d3d12_internal.hpp"
 #include "winapi/graphics/d3d12/d3d12_root_signature.hpp"
+#include "winapi/graphics/d3d12/d3d12_switches.hpp"
 #include "winapi/graphics/dcomp/dcomp.hpp"
 #include "winapi/graphics/d3d11/d3d11.hpp"
 #include "winapi/graphics/dxgi/dxgi.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/core/com_direct.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "graphics/contracts/backend_device.hpp"
+#include "vitreo/graphics_iids.hpp"
 #include "graphics/shaders/dxbc_parser.hpp"
 #include "graphics/shaders/gs_passthrough.hpp"
 #include "graphics/shaders/pipeline_stats.hpp"
@@ -26,6 +29,7 @@
 #include "../../oracle_data/tess_ds_cull_shader.h"
 #include "../../graphics/uav_counter_shaders.h"
 #include "../../oracle_data/d3d12_sm51/d3d12_sm51_shaders.h"
+#include "../../oracle_data/d3d12_binding/d3d12_binding_big.h"
 
 #include <gtest/gtest.h>
 
@@ -34,6 +38,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <initializer_list>
+#include <functional>
 #include <future>
 #include <cstring>
 #include <map>
@@ -49,14 +54,17 @@ namespace vitreo::winapi {
 namespace {
 
 using namespace d3d12;
+using d3d12::DXGI_ERROR_INVALID_CALL;
+using d3d12::DXGI_ERROR_MORE_DATA;
+using d3d12::DXGI_ERROR_NOT_FOUND;
 
 // =============================================================================
 // A backend with host memory for heaps and recorders for everything else
 // =============================================================================
 
-class FakeBackend final : public graphics::GraphicsBackendDevice {
+class FakeBackend final : public ::vitreo::graphics::GraphicsBackendDevice {
 public:
-    class FakeBuffer final : public graphics::BackendBuffer {
+    class FakeBuffer final : public ::vitreo::graphics::BackendBuffer {
     public:
         // Page-aligned, as a CPU-visible backend heap's host memory is: the
         // frontend maps it into the guest.
@@ -70,12 +78,12 @@ public:
         }
         void mark_tiled(bool tiled) { m_desc.tiled = tiled; }
         [[nodiscard]] bool valid() const noexcept override { return true; }
-        [[nodiscard]] const graphics::BackendBufferDesc& desc()
+        [[nodiscard]] const ::vitreo::graphics::BackendBufferDesc& desc()
             const noexcept override {
             return m_desc;
         }
         [[nodiscard]] bool update(usize offset, const void* data, usize length,
-                                  graphics::BufferWrite) override {
+                                  ::vitreo::graphics::BufferWrite) override {
             if (offset + length > m_size) return false;
             std::memcpy(m_storage.get() + offset, data, length);
             return true;
@@ -83,45 +91,53 @@ public:
         [[nodiscard]] u8* bytes() { return m_storage.get(); }
 
     private:
-        graphics::BackendBufferDesc m_desc{};
+        ::vitreo::graphics::BackendBufferDesc m_desc{};
         std::unique_ptr<u8, decltype(&std::free)> m_storage;
         usize m_size{0};
     };
 
-    class FakeHeap final : public graphics::BackendHeap {
+    class FakeHeap final : public ::vitreo::graphics::BackendHeap {
     public:
-        FakeHeap(u64 size, bool cpu) : m_buffer(static_cast<usize>(size)) {
+        FakeHeap(u64 size, bool cpu, std::atomic<u32>* fills = nullptr)
+            : m_buffer(static_cast<usize>(size)), m_fills(fills) {
             m_size = size;
             m_cpu = cpu;
+        }
+        void zero_fill() override {
+            if (m_fills != nullptr) m_fills->fetch_add(1);
         }
         [[nodiscard]] bool valid() const noexcept override { return true; }
         [[nodiscard]] u64 size() const noexcept override { return m_size; }
         [[nodiscard]] void* host_pointer() const noexcept override {
             return m_cpu ? const_cast<FakeBuffer&>(m_buffer).bytes() : nullptr;
         }
-        [[nodiscard]] graphics::BackendBuffer* buffer() noexcept override {
+        [[nodiscard]] ::vitreo::graphics::BackendBuffer* buffer() noexcept override {
             return &m_buffer;
         }
 
     private:
         FakeBuffer m_buffer;
+        std::atomic<u32>* m_fills{nullptr};
         u64 m_size{0};
         bool m_cpu{false};
     };
+    /// Heaps whose creator owes the fill, and the fills it recorded.
+    std::atomic<u32> heaps_owed_a_fill{0};
+    std::atomic<u32> heap_fills{0};
 
     struct TextureUpload {
-        graphics::BackendTexture2D* texture{nullptr};
+        ::vitreo::graphics::BackendTexture2D* texture{nullptr};
         std::vector<u8> bytes;
         unsigned pitch{0};
     };
     std::vector<TextureUpload> texture_uploads;
 
-    class FakeTexture final : public graphics::BackendTexture2D {
+    class FakeTexture final : public ::vitreo::graphics::BackendTexture2D {
     public:
-        FakeTexture(FakeBackend& owner, const graphics::BackendTexture2DDesc& desc)
+        FakeTexture(FakeBackend& owner, const ::vitreo::graphics::BackendTexture2DDesc& desc)
             : m_owner(owner), m_desc(desc) {}
         [[nodiscard]] bool valid() const noexcept override { return true; }
-        [[nodiscard]] const graphics::BackendTexture2DDesc& desc()
+        [[nodiscard]] const ::vitreo::graphics::BackendTexture2DDesc& desc()
             const noexcept override {
             return m_desc;
         }
@@ -185,10 +201,10 @@ public:
 
     private:
         FakeBackend& m_owner;
-        graphics::BackendTexture2DDesc m_desc;
+        ::vitreo::graphics::BackendTexture2DDesc m_desc;
     };
 
-    class FakeFence final : public graphics::BackendFence {
+    class FakeFence final : public ::vitreo::graphics::BackendFence {
     public:
         FakeFence(FakeBackend& owner, u64 initial)
             : m_owner(owner), m_value(initial) {}
@@ -197,7 +213,9 @@ public:
         [[nodiscard]] bool signal(u64 value) override {
             m_owner.stream.push_back("signal " + std::to_string(value));
             // The fake "GPU" runs in stream order at once.
+            if (m_owner.gpu_behind) return true;
             m_value = value;
+            notify_reached();
             return true;
         }
         [[nodiscard]] bool wait_gpu(u64 value) override {
@@ -206,15 +224,38 @@ public:
         }
         [[nodiscard]] bool signal_cpu(u64 value) override {
             m_value = value;
+            notify_reached();
             return true;
         }
         [[nodiscard]] bool wait_cpu(u64 value, u64) override {
             return m_value >= value;
         }
+        [[nodiscard]] bool notify_at(
+            u64 value, std::function<void()> fn) const override {
+            if (!fn) return false;
+            if (m_value >= value) {
+                fn();
+            } else {
+                m_notifications.emplace_back(value, std::move(fn));
+            }
+            return true;
+        }
 
     private:
+        void notify_reached() {
+            std::vector<std::function<void()>> due;
+            std::erase_if(m_notifications, [&](auto& entry) {
+                if (entry.first > m_value) return false;
+                due.push_back(std::move(entry.second));
+                return true;
+            });
+            for (auto& fn : due) fn();
+        }
+
         FakeBackend& m_owner;
         u64 m_value{0};
+        mutable std::vector<std::pair<u64, std::function<void()>>>
+            m_notifications;
     };
 
     explicit FakeBackend(bool tiled = false) : m_tiled(tiled) {}
@@ -223,12 +264,12 @@ public:
         bool texture{false};
         bool has_pool{false};
         bool self_aliased{false};
-        std::vector<graphics::BackendTileMapping> mappings;
+        std::vector<::vitreo::graphics::BackendTileMapping> mappings;
     };
     std::vector<TileCall> tile_calls;
     /// CopyTiles of a 2D tile: the linear box handed to the backend.
     struct TextureTileCopy {
-        graphics::BackendTexture2D* texture{nullptr};
+        ::vitreo::graphics::BackendTexture2D* texture{nullptr};
         unsigned level{0};
         unsigned slice{0};
         unsigned x{0};
@@ -251,8 +292,8 @@ public:
     [[nodiscard]] void* native_command_queue() const noexcept override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendBuffer> create_buffer(
-        const graphics::BackendBufferDesc& desc, const void*) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendBuffer> create_buffer(
+        const ::vitreo::graphics::BackendBufferDesc& desc, const void*) override {
         // A 64 GiB reserved buffer is E_OUTOFMEMORY on Windows (a02). The
         // fake stands in for a backend that cannot address one.
         if (desc.tiled && desc.byte_width >= (1ull << 36)) return nullptr;
@@ -261,20 +302,20 @@ public:
         buffer->mark_tiled(desc.tiled);
         return buffer;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendTexture2D>
-    create_texture_2d(const graphics::BackendTexture2DDesc& desc, const void*,
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendTexture2D>
+    create_texture_2d(const ::vitreo::graphics::BackendTexture2DDesc& desc, const void*,
                       unsigned) override {
         auto texture = std::make_unique<FakeTexture>(*this, desc);
         textures.push_back(texture.get());
         return texture;
     }
     /// A presenter that records what it shows into the stream.
-    class FakeSwapChain final : public graphics::BackendSwapChain {
+    class FakeSwapChain final : public ::vitreo::graphics::BackendSwapChain {
     public:
-        FakeSwapChain(FakeBackend& owner, const graphics::BackendSwapChainDesc& d)
+        FakeSwapChain(FakeBackend& owner, const ::vitreo::graphics::BackendSwapChainDesc& d)
             : m_owner(owner), m_desc(d) {}
         [[nodiscard]] bool valid() const noexcept override { return true; }
-        [[nodiscard]] const graphics::BackendSwapChainDesc& desc()
+        [[nodiscard]] const ::vitreo::graphics::BackendSwapChainDesc& desc()
             const noexcept override {
             return m_desc;
         }
@@ -283,7 +324,7 @@ public:
             return true;
         }
         [[nodiscard]] bool present(unsigned, unsigned) override { return true; }
-        [[nodiscard]] bool present_texture(graphics::BackendTexture2D* source,
+        [[nodiscard]] bool present_texture(::vitreo::graphics::BackendTexture2D* source,
                                            unsigned, unsigned flags) override {
             // The backend contract (MetalSwapChain::present_texture): the
             // frontend consumes the DXGI_PRESENT flags; a present with any
@@ -297,31 +338,39 @@ public:
                 std::to_string(source->desc().height));
             return true;
         }
+        [[nodiscard]] bool present_texture_region(
+            ::vitreo::graphics::BackendTexture2D*, const PresentRegion& region,
+            unsigned, unsigned flags) override {
+            if (flags != 0) return false;
+            m_owner.stream.push_back("present region " + std::to_string(region.width) + "x" +
+                                     std::to_string(region.height));
+            return true;
+        }
         [[nodiscard]] bool configure_composition_layer(
-            const graphics::BackendCompositionLayerDesc& desc) override {
+            const ::vitreo::graphics::BackendCompositionLayerDesc& desc) override {
             m_owner.composition_layers.push_back(desc);
             return true;
         }
         [[nodiscard]] bool resize(unsigned width, unsigned height,
-                                  graphics::PixelFormat, unsigned) override {
+                                  ::vitreo::graphics::PixelFormat, unsigned) override {
             m_desc.width = width;
             m_desc.height = height;
             return true;
         }
-        [[nodiscard]] std::unique_ptr<graphics::BackendRenderPass>
+        [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendRenderPass>
         begin_render_pass(bool, bool, float,
-                          const std::array<graphics::BackendTexture2D*,
-                                           graphics::BACKEND_MAX_RENDER_TARGETS>&)
+                          const std::array<::vitreo::graphics::BackendTexture2D*,
+                                           ::vitreo::graphics::BACKEND_MAX_RENDER_TARGETS>&)
             override {
             return nullptr;
         }
 
     private:
         FakeBackend& m_owner;
-        graphics::BackendSwapChainDesc m_desc;
+        ::vitreo::graphics::BackendSwapChainDesc m_desc;
     };
-    [[nodiscard]] std::unique_ptr<graphics::BackendSwapChain> create_swap_chain(
-        const graphics::BackendSwapChainDesc& desc) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendSwapChain> create_swap_chain(
+        const ::vitreo::graphics::BackendSwapChainDesc& desc) override {
         ++swap_chain_creations;
         last_swap_chain = desc;
         return std::make_unique<FakeSwapChain>(*this, desc);
@@ -336,12 +385,14 @@ public:
         bool capture{false};
         bool indexed{false};
         bool indirect{false};
+        const ::vitreo::graphics::BackendBuffer* index_buffer{nullptr};
+        u64 index_offset{0};
         bool srv0{false};
         bool srv1{false};
-        const graphics::BackendBuffer* uav_counter{nullptr};
+        const ::vitreo::graphics::BackendBuffer* uav_counter{nullptr};
         unsigned uav_counter_offset{0};
-        graphics::BackendPrimitiveTopology topology{
-            graphics::BackendPrimitiveTopology::TriangleList};
+        ::vitreo::graphics::BackendPrimitiveTopology topology{
+            ::vitreo::graphics::BackendPrimitiveTopology::TriangleList};
     };
     struct DispatchNote {
         u32 groups{0};
@@ -352,7 +403,7 @@ public:
         bool cbv_table{false};
         bool srv_table{false};
         bool sampler_table{false};
-        const graphics::BackendBuffer* uav_counter{nullptr};
+        const ::vitreo::graphics::BackendBuffer* uav_counter{nullptr};
         unsigned uav_counter_offset{0};
         /// The kernel's entry point, and StatsKernelParams::flags when the
         /// constants are a StatsKernelParams.
@@ -362,37 +413,37 @@ public:
     std::vector<DrawNote> draws;
     std::vector<DispatchNote> dispatches;
     struct RtClear {
-        graphics::BackendTexture2D* texture{nullptr};
+        ::vitreo::graphics::BackendTexture2D* texture{nullptr};
         std::array<float, 4> color{};
     };
     struct DsClear {
-        graphics::BackendTexture2D* texture{nullptr};
+        ::vitreo::graphics::BackendTexture2D* texture{nullptr};
         float depth{0};
         u8 stencil{0};
         bool depth_on{false};
         bool stencil_on{false};
     };
     /// Textures CreateCommittedResource handed the frontend, in order.
-    std::vector<graphics::BackendTexture2D*> textures;
+    std::vector<::vitreo::graphics::BackendTexture2D*> textures;
     std::vector<RtClear> rt_clears;
     std::vector<DsClear> ds_clears;
-    std::vector<graphics::BackendRenderPassDesc> passes;
+    std::vector<::vitreo::graphics::BackendRenderPassDesc> passes;
 
-    class FakePipeline final : public graphics::BackendPipeline {
+    class FakePipeline final : public ::vitreo::graphics::BackendPipeline {
     public:
         [[nodiscard]] bool valid() const noexcept override { return true; }
     };
-    class FakeCompute final : public graphics::BackendComputePipeline {
+    class FakeCompute final : public ::vitreo::graphics::BackendComputePipeline {
     public:
         explicit FakeCompute(std::string entry) : entry(std::move(entry)) {}
         [[nodiscard]] bool valid() const noexcept override { return true; }
         std::string entry;
     };
-    class FakePass final : public graphics::BackendRenderPass {
+    class FakePass final : public ::vitreo::graphics::BackendRenderPass {
     public:
         explicit FakePass(FakeBackend& owner) : m_owner(owner) {}
         [[nodiscard]] bool valid() const noexcept override { return true; }
-        [[nodiscard]] bool draw(const graphics::BackendDrawCall& call) override {
+        [[nodiscard]] bool draw(const ::vitreo::graphics::BackendDrawCall& call) override {
             DrawNote note{};
             note.vertex_count = call.vertex_count;
             note.index_count = call.index_count;
@@ -400,14 +451,16 @@ public:
             note.first_instance = call.first_instance;
             if (call.vertex_constants != nullptr &&
                 call.vertex_constants_size >=
-                    graphics::kInstanceIdBiasOffset + 4u) {
+                    ::vitreo::graphics::kInstanceIdBiasOffset + 4u) {
                 std::memcpy(&note.instance_bias,
                             static_cast<const u8*>(call.vertex_constants) +
-                                graphics::kInstanceIdBiasOffset,
+                                ::vitreo::graphics::kInstanceIdBiasOffset,
                             4);
             }
             note.capture = call.vertex_capture_buffer != nullptr;
             note.indexed = call.index_buffer != nullptr;
+            note.index_buffer = call.index_buffer;
+            note.index_offset = call.index_buffer_offset;
             note.indirect = call.indirect.active();
             note.srv0 = call.vertex_srv_buffers[0] != nullptr;
             note.srv1 = call.vertex_srv_buffers[1] != nullptr;
@@ -423,27 +476,27 @@ public:
         FakeBackend& m_owner;
     };
 
-    [[nodiscard]] std::unique_ptr<graphics::BackendPipeline> create_pipeline(
-        const graphics::BackendPipelineDesc& desc) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendPipeline> create_pipeline(
+        const ::vitreo::graphics::BackendPipelineDesc& desc) override {
         pipeline_descs.push_back(desc);
         return std::make_unique<FakePipeline>();
     }
-    std::vector<graphics::BackendPipelineDesc> pipeline_descs;
-    [[nodiscard]] std::unique_ptr<graphics::BackendComputePipeline>
+    std::vector<::vitreo::graphics::BackendPipelineDesc> pipeline_descs;
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendComputePipeline>
     create_compute_pipeline(
-        const graphics::BackendComputePipelineDesc& desc) override {
+        const ::vitreo::graphics::BackendComputePipelineDesc& desc) override {
         return std::make_unique<FakeCompute>(desc.compute_entry_point);
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendRenderPass>
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendRenderPass>
     create_render_pass_standalone(
-        const graphics::BackendRenderPassDesc& desc) override {
+        const ::vitreo::graphics::BackendRenderPassDesc& desc) override {
         passes.push_back(desc);
         return std::make_unique<FakePass>(*this);
     }
-    [[nodiscard]] bool dispatch(const graphics::BackendDispatchCall& call) override {
+    [[nodiscard]] bool dispatch(const ::vitreo::graphics::BackendDispatchCall& call) override {
         DispatchNote note{};
         note.groups = call.group_count_x;
-        constexpr unsigned base = graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
+        constexpr unsigned base = ::vitreo::graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
         note.in0 = call.buffers[base + 0] != nullptr;
         note.out1 = call.buffers[base + 1] != nullptr;
         note.counter2 = call.buffers[base + 2] != nullptr;
@@ -451,22 +504,22 @@ public:
         note.cbv_table = call.descriptor_tables[0] != nullptr;
         note.srv_table = call.descriptor_tables[1] != nullptr;
         note.sampler_table = call.descriptor_tables[2] != nullptr;
-        constexpr unsigned counter = graphics::BACKEND_UAV_COUNTER_BUFFER_BASE;
+        constexpr unsigned counter = ::vitreo::graphics::BACKEND_UAV_COUNTER_BUFFER_BASE;
         note.uav_counter = call.buffers[counter];
         note.uav_counter_offset = call.buffer_offsets[counter];
         if (call.pipeline != nullptr) {
             note.entry = static_cast<const FakeCompute*>(call.pipeline)->entry;
         }
         if (call.constants != nullptr &&
-            call.constants_size == sizeof(graphics::StatsKernelParams)) {
-            graphics::StatsKernelParams params{};
+            call.constants_size == sizeof(::vitreo::graphics::StatsKernelParams)) {
+            ::vitreo::graphics::StatsKernelParams params{};
             std::memcpy(&params, call.constants, sizeof(params));
             note.stats_flags = params.flags;
         }
         dispatches.push_back(note);
         return true;
     }
-    class FakeTable final : public graphics::BackendDescriptorTable {
+    class FakeTable final : public ::vitreo::graphics::BackendDescriptorTable {
     public:
         explicit FakeTable(unsigned slots) : m_slots(slots) {}
         [[nodiscard]] bool valid() const noexcept override { return true; }
@@ -474,24 +527,24 @@ public:
             return m_slots;
         }
         [[nodiscard]] bool set_texture(
-            unsigned, const graphics::BackendTexture2D*,
-            const graphics::BackendTextureViewDesc&) override {
+            unsigned, const ::vitreo::graphics::BackendTexture2D*,
+            const ::vitreo::graphics::BackendTextureViewDesc&) override {
             return true;
         }
         [[nodiscard]] bool set_texture_3d(
-            unsigned, const graphics::BackendTexture3D*) override {
+            unsigned, const ::vitreo::graphics::BackendTexture3D*) override {
             return true;
         }
-        [[nodiscard]] bool set_buffer(unsigned, const graphics::BackendBuffer*,
-                                      u64) override {
-            return true;
+        [[nodiscard]] bool set_buffer(unsigned, const ::vitreo::graphics::BackendBuffer*,
+                                      u64, u64* installed_address = nullptr) override {
+            return installed_address == nullptr;
         }
         [[nodiscard]] bool set_texture_buffer(
-            unsigned, const graphics::BackendTextureBuffer*) override {
+            unsigned, const ::vitreo::graphics::BackendTextureBuffer*) override {
             return true;
         }
         [[nodiscard]] bool set_sampler(
-            unsigned, const graphics::BackendSamplerDesc&) override {
+            unsigned, const ::vitreo::graphics::BackendSamplerDesc&) override {
             return true;
         }
         void clear_slot(unsigned) override {}
@@ -499,40 +552,44 @@ public:
     private:
         unsigned m_slots;
     };
-    [[nodiscard]] std::unique_ptr<graphics::BackendDescriptorTable>
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendDescriptorTable>
     create_descriptor_table(
-        const graphics::BackendDescriptorTableDesc& desc) override {
+        const ::vitreo::graphics::BackendDescriptorTableDesc& desc) override {
+        if (desc.persistent && desc.explicit_ordering && before_descriptor_table_create) {
+            before_descriptor_table_create();
+        }
         return std::make_unique<FakeTable>(desc.slot_count);
     }
-    [[nodiscard]] bool copy_buffer(graphics::BackendBuffer*,
-                                   const graphics::BackendBuffer*) override {
+    std::function<void()> before_descriptor_table_create;
+    [[nodiscard]] bool copy_buffer(::vitreo::graphics::BackendBuffer*,
+                                   const ::vitreo::graphics::BackendBuffer*) override {
         return false;
     }
     /// Successful region copies allowed before the next one fails.
     /// Negative: never fail.
     int buffer_copies_before_failure{-1};
 
-    [[nodiscard]] bool copy_buffer_region(graphics::BackendBuffer* dst,
+    [[nodiscard]] bool copy_buffer_region(::vitreo::graphics::BackendBuffer* dst,
                                           u64 dst_offset,
-                                          const graphics::BackendBuffer* src,
+                                          const ::vitreo::graphics::BackendBuffer* src,
                                           u64 src_offset, u64 bytes) override {
         if (buffer_copies_before_failure == 0) return false;
         if (buffer_copies_before_failure > 0) --buffer_copies_before_failure;
         stream.push_back("copy " + std::to_string(bytes));
         auto* d = static_cast<FakeBuffer*>(dst);
-        auto* s = static_cast<FakeBuffer*>(const_cast<graphics::BackendBuffer*>(
+        auto* s = static_cast<FakeBuffer*>(const_cast<::vitreo::graphics::BackendBuffer*>(
             src));
         std::memcpy(d->bytes() + dst_offset, s->bytes() + src_offset,
                     static_cast<usize>(bytes));
         return true;
     }
     [[nodiscard]] bool copy_texture_2d(
-        graphics::BackendTexture2D* dst,
-        const graphics::BackendTexture2D* src) override {
+        ::vitreo::graphics::BackendTexture2D* dst,
+        const ::vitreo::graphics::BackendTexture2D* src) override {
         // The suspend/resume local copy. Pixel tests read the stored clear.
         auto* d = static_cast<FakeTexture*>(dst);
         auto* s = static_cast<FakeTexture*>(
-            const_cast<graphics::BackendTexture2D*>(src));
+            const_cast<::vitreo::graphics::BackendTexture2D*>(src));
         if (d == nullptr || s == nullptr) return false;
         d->color = s->color;
         d->has_color = s->has_color;
@@ -542,10 +599,32 @@ public:
         d->has_stencil = s->has_stencil;
         return true;
     }
-    [[nodiscard]] bool generate_mips(graphics::BackendTexture2D*) override {
+    [[nodiscard]] bool generate_mips(::vitreo::graphics::BackendTexture2D*) override {
         return false;
     }
     void flush() override { ++flushes; }
+    struct PollableCompletion final : ::vitreo::graphics::GpuCompletion {
+        std::atomic<bool> done{false};
+        bool ready() const override { return done; }
+        /// Blocks until finish() for a backend with blocking_presents.
+        bool wait() override {
+            if (blocking) done.wait(false);
+            return done;
+        }
+        void finish() {
+            done = true;
+            done.notify_all();
+        }
+        bool blocking{false};
+    };
+    std::shared_ptr<::vitreo::graphics::GpuCompletion> flush_pollable_completion() override {
+        if (!pollable_presents) return nullptr;
+        flush();
+        auto point = std::make_shared<PollableCompletion>();
+        point->blocking = blocking_presents;
+        present_points.push_back(point);
+        return point;
+    }
     /// Copies land in the destination before this returns, so a read-back
     /// wait has already completed. The default wait refuses a backend with
     /// no completion object; that would hide every GPU-written argument.
@@ -561,17 +640,17 @@ public:
         return m_tiled;
     }
     [[nodiscard]] bool tiled_texture_tile_shape(
-        graphics::PixelFormat format, unsigned samples, unsigned& width,
+        ::vitreo::graphics::PixelFormat format, unsigned samples, unsigned& width,
         unsigned& height) const override {
         // The same standard shapes d3d11::standard_tile_shape compares the
         // backend against (caps), from the storage format's element size.
         width = 0;
         height = 0;
         if (!m_tiled || (samples != 1 && samples != 4)) return false;
-        const graphics::FormatInfo info = graphics::format_table(format);
+        const ::vitreo::graphics::FormatInfo info = ::vitreo::graphics::format_table(format);
         if (info.is_compressed) {
             if (samples != 1) return false;
-            const u32 block = graphics::compressed_block_bytes(format);
+            const u32 block = ::vitreo::graphics::compressed_block_bytes(format);
             if (block == 8) {
                 width = 512;
                 height = 256;
@@ -601,7 +680,7 @@ public:
         }
         return false;
     }
-    class FakeTilePool final : public graphics::BackendTilePool {
+    class FakeTilePool final : public ::vitreo::graphics::BackendTilePool {
     public:
         [[nodiscard]] bool reference(u64 tile) override {
             if (tile >= size) return false;
@@ -618,14 +697,14 @@ public:
         std::map<u64, u32> refs;
     };
 
-    [[nodiscard]] std::unique_ptr<graphics::BackendTilePool> create_tile_pool()
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendTilePool> create_tile_pool()
         override {
         if (!m_tiled) return nullptr;
         return std::make_unique<FakeTilePool>();
     }
     [[nodiscard]] bool tiled_texture_layout(
-        const graphics::BackendTexture2D* texture,
-        graphics::BackendTiledLayout& layout) override {
+        const ::vitreo::graphics::BackendTexture2D* texture,
+        ::vitreo::graphics::BackendTiledLayout& layout) override {
         if (!m_tiled || texture == nullptr || !texture->desc().tiled) return false;
         unsigned w = 0;
         unsigned h = 0;
@@ -656,8 +735,8 @@ public:
         return true;
     }
     [[nodiscard]] bool update_tile_mappings(
-        graphics::BackendTexture2D* texture, graphics::BackendTilePool* pool,
-        const graphics::BackendTileMapping* mappings, usize count,
+        ::vitreo::graphics::BackendTexture2D* texture, ::vitreo::graphics::BackendTilePool* pool,
+        const ::vitreo::graphics::BackendTileMapping* mappings, usize count,
         bool self_aliased) override {
         if (texture == nullptr || !texture->valid() || !texture->desc().tiled) {
             return false;
@@ -666,8 +745,8 @@ public:
         return true;
     }
     [[nodiscard]] bool update_tile_mappings(
-        graphics::BackendBuffer* buffer, graphics::BackendTilePool* pool,
-        const graphics::BackendTileMapping* mappings, usize count,
+        ::vitreo::graphics::BackendBuffer* buffer, ::vitreo::graphics::BackendTilePool* pool,
+        const ::vitreo::graphics::BackendTileMapping* mappings, usize count,
         bool self_aliased) override {
         if (buffer == nullptr || !buffer->valid() || !buffer->desc().tiled) {
             return false;
@@ -675,13 +754,23 @@ public:
         record_tiles(false, pool, mappings, count, self_aliased);
         return true;
     }
-    void attachment_barrier(graphics::BackendTexture2D* = nullptr) override {
+    /// The GPU has run nothing of the stream yet: signals stay pending, and the
+    /// stream shows where all later work waits for all earlier work.
+    bool gpu_behind{false};
+    void stage_barrier(u32 before, u32 after) override {
+        stage_orders.emplace_back(before, after);
+        if (gpu_behind && before == kStagesAll && after == kStagesAll) {
+            stream.push_back("full barrier");
+        }
+    }
+    std::vector<std::pair<u32, u32>> stage_orders;
+    void attachment_barrier(::vitreo::graphics::BackendTexture2D* = nullptr) override {
         stream.push_back("attachment barrier");
     }
     [[nodiscard]] bool copy_texture_buffer_region(
-        graphics::BackendTexture2D* texture, unsigned level, unsigned slice,
+        ::vitreo::graphics::BackendTexture2D* texture, unsigned level, unsigned slice,
         unsigned x, unsigned y, unsigned width, unsigned height,
-        graphics::BackendBuffer* buffer, u64 offset, u64 row_pitch,
+        ::vitreo::graphics::BackendBuffer* buffer, u64 offset, u64 row_pitch,
         bool to_texture) override {
         if (texture == nullptr || buffer == nullptr || !texture->valid() ||
             !buffer->valid() || width == 0 || height == 0 || row_pitch == 0) {
@@ -704,21 +793,23 @@ public:
     [[nodiscard]] bool supports_fences() const noexcept override {
         return true;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendFence> create_fence(
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendFence> create_fence(
         u64 initial) override {
         return std::make_unique<FakeFence>(*this, initial);
     }
     [[nodiscard]] bool supports_placement_heaps() const noexcept override {
         return true;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendHeap> create_heap(
-        const graphics::BackendHeapDesc& desc) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendHeap> create_heap(
+        const ::vitreo::graphics::BackendHeapDesc& desc) override {
         ++heaps;
-        return std::make_unique<FakeHeap>(desc.size, desc.cpu_visible);
+        if (desc.caller_zero_fills) heaps_owed_a_fill.fetch_add(1);
+        return std::make_unique<FakeHeap>(desc.size, desc.cpu_visible,
+                                          desc.caller_zero_fills ? &heap_fills : nullptr);
     }
     [[nodiscard]] bool heap_texture_placement(
-        const graphics::BackendTexture2DDesc& desc, u64& size,
-        u64& alignment) override {
+        const ::vitreo::graphics::BackendTexture2DDesc& desc, u64& size,
+        u64& alignment, ::vitreo::graphics::BackendHeapStorage) override {
         size = static_cast<u64>(desc.width) * desc.height * 4u;
         alignment = 4096;
         return true;
@@ -726,14 +817,17 @@ public:
 
     std::vector<std::string> stream;
     unsigned flushes{0};
+    bool pollable_presents{false};
+    bool blocking_presents{false};
+    std::vector<std::shared_ptr<PollableCompletion>> present_points;
     unsigned heaps{0};
     unsigned swap_chain_creations{0};
-    graphics::BackendSwapChainDesc last_swap_chain{};
-    std::vector<graphics::BackendCompositionLayerDesc> composition_layers;
+    ::vitreo::graphics::BackendSwapChainDesc last_swap_chain{};
+    std::vector<::vitreo::graphics::BackendCompositionLayerDesc> composition_layers;
 
 private:
-    void record_tiles(bool texture, graphics::BackendTilePool* pool,
-                      const graphics::BackendTileMapping* mappings, usize count,
+    void record_tiles(bool texture, ::vitreo::graphics::BackendTilePool* pool,
+                      const ::vitreo::graphics::BackendTileMapping* mappings, usize count,
                       bool self_aliased) {
         TileCall call{};
         call.texture = texture;
@@ -818,12 +912,19 @@ public:
     /// Call export @p name; the result as the guest sees it (EAX on x86, or
     /// EDX:EAX with @p wide_return).
     u64 call(const std::string& name, const std::vector<Arg>& args,
-             bool wide_return = false) {
+             bool wide_return = false, bool drain = true) {
         const auto found = by_name.find(name);
         EXPECT_NE(found, by_name.end()) << name;
         if (found == by_name.end()) return ~0ull;
-        return invoke(found->second->handler, args, wide_return,
-                      found->second->stdcall_bytes, name);
+        const u64 result = invoke([entry = found->second](Marshaler& m) {
+                                      call_export(*entry, m);
+                                  }, args, wide_return,
+                                  found->second->stdcall_bytes, name);
+        // These tests read the backend's stream right after a call, as if
+        // every submission had already replayed: wait for the submission
+        // thread (ExecuteCommandLists only submits).
+        if (drain && manager) manager->frontend().drain_submissions();
+        return result;
     }
 
     /// Call a DXGI entry point the runtime routes to this manager (a
@@ -879,7 +980,7 @@ public:
 
     /// Slot @p slot of the COM object at @p object, through its vtable.
     u64 com(GuestAddr object, usize slot, std::vector<Arg> args,
-            bool wide_return = false) {
+            bool wide_return = false, bool drain = true) {
         const u64 vtable = read_ptr(object);
         EXPECT_NE(vtable, 0u) << "object 0x" << std::hex << object;
         const u64 thunk = read_ptr(vtable + slot * ptr_size());
@@ -887,11 +988,11 @@ public:
         EXPECT_NE(name, by_thunk.end()) << "vtable slot " << slot;
         if (name == by_thunk.end()) return ~0ull;
         args.insert(args.begin(), Arg{object});
-        return call(name->second, args, wide_return);
+        return call(name->second, args, wide_return, drain);
     }
 
-    GuestAddr iid(const GuidBytes& value) {
-        EXPECT_TRUE(memory.write_bytes(kIid, value.data(), value.size()).is_ok());
+    GuestAddr iid(const Guid& value) {
+        EXPECT_TRUE(memory.write_bytes(kIid, reinterpret_cast<const Byte*>(&value), sizeof(value)).is_ok());
         return kIid;
     }
 
@@ -1049,7 +1150,54 @@ TEST(D3D12Exports, ByValueHandlesCountTheirSize) {
                   [GraphicsCommandListSlot::ClearUnorderedAccessViewUint],
               32u);
     // D3D12_CPU_DESCRIPTOR_HANDLE { SIZE_T ptr } is four bytes on x86.
-    EXPECT_EQ(DEVICE_STDCALL_BYTES[DeviceSlot::CreateSampler], 12u);
+    EXPECT_EQ(d3d12::DEVICE_STDCALL_BYTES[DeviceSlot::CreateSampler], 12u);
+}
+
+TEST_P(D3D12Test, RecordingExportsRegisterTheirOriginalDirectBody) {
+    struct DirectGate {
+        DirectGate() { com_direct::force_for_test(com_direct::Force::On); }
+        ~DirectGate() { com_direct::force_for_test(com_direct::Force::None); }
+    } gate;
+    ThunkRegistry registry{0x73000000};
+    ASSERT_TRUE(registry.register_dll("d3d12.dll", create_d3d12_thunks(*h->manager)).is_ok());
+    const auto& row = INTERFACE_TABLES[table_for(Kind::CommandList)];
+    for (usize slot = 0; slot < row.method_count; ++slot) {
+        const auto address = registry.get_thunk_address(
+            "d3d12.dll", d3d12_method_export_name(row.export_name, slot));
+        ASSERT_TRUE(address.is_ok());
+        const auto* direct = registry.direct_thunk(address.value() + ThunkRegistry::STUB_SIZE);
+        if (slot < GraphicsCommandListSlot::Close) {
+            EXPECT_EQ(direct, nullptr);
+        } else {
+            ASSERT_NE(direct, nullptr) << slot;
+            EXPECT_EQ(direct->handler.context, h->manager.get());
+            EXPECT_EQ(direct->handler.slot, slot);
+            EXPECT_EQ(direct->stdcall_bytes, row.stdcall_bytes[slot]);
+        }
+    }
+    const GuestAddr dev = h->device();
+    const GuestAddr allocator = h->allocator(dev);
+    GuestAddr list = 0;
+    ASSERT_EQ(h->try_list(dev, allocator, list), S_OK);
+    const auto invoke_direct = [&](usize slot, std::vector<Harness::Arg> args) {
+        const auto address = registry.get_thunk_address(
+            "d3d12.dll", d3d12_method_export_name(row.export_name, slot));
+        const auto* direct = registry.direct_thunk(address.value() + ThunkRegistry::STUB_SIZE);
+        args.insert(args.begin(), Harness::Arg{list});
+        return h->invoke([&](Marshaler& m) {
+            direct->handler.fn(direct->handler.context, m, direct->handler.slot);
+        }, args, false, direct->stdcall_bytes, row.export_name);
+    };
+    (void)invoke_direct(GraphicsCommandListSlot::IASetPrimitiveTopology,
+                        {{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST}});
+    const auto* object = h->manager->frontend().find<CommandList>(list, Kind::CommandList);
+    ASSERT_NE(object, nullptr);
+    ASSERT_EQ(object->recording->commands.size(), 1u);
+    const auto* topology = std::get_if<cmd::SetTopology>(&object->recording->commands[0]);
+    ASSERT_NE(topology, nullptr);
+    EXPECT_EQ(topology->topology, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    EXPECT_EQ(invoke_direct(GraphicsCommandListSlot::Close, {}), S_OK);
+    EXPECT_EQ(invoke_direct(GraphicsCommandListSlot::Close, {}), E_FAIL);
 }
 
 TEST(D3D12Gate, DeviceCreationIsAvailableByDefault) {
@@ -1121,8 +1269,8 @@ TEST_P(D3D12Test, SetNameIsTheWideDebugNamePrivateData) {
         ASSERT_TRUE(h->memory.write_u16(name + i * 2, i < 3 ? 'a' + i : 0).is_ok());
     }
     EXPECT_EQ(h->com(queue, 6, {{name}}), S_OK);
-    ASSERT_TRUE(h->memory.write_bytes(kDesc, WKPDID_D3DDEBUGOBJECTNAMEW.data(),
-                                      16).is_ok());
+    ASSERT_TRUE(h->memory.write_bytes(kDesc, reinterpret_cast<const Byte*>(&WKPDID_D3DDEBUGOBJECTNAMEW),
+                                      sizeof(WKPDID_D3DDEBUGOBJECTNAMEW)).is_ok());
     h->w32(kOut2, 0);
     // setname_private hr=0 size=8 ("abc" and its terminator, UTF-16).
     EXPECT_EQ(h->com(queue, 3, {{kDesc}, {kOut2}, {0}}), S_OK);
@@ -1411,6 +1559,223 @@ TEST_P(D3D12Test, PlacedResourcesLieInsideTheirHeap) {
     EXPECT_EQ(place(1u << 20), E_INVALIDARG);         // placed_past_end
 }
 
+TEST_P(D3D12Test, PlacedTexturePublishesWhileReplayIsBlocked) {
+    if (!switches::d3d12::d3d12_shared_placed_textures.enabled()) {
+        GTEST_SKIP() << "requires shared placed texture creation";
+    }
+    using namespace std::chrono_literals;
+    const GuestAddr dev = h->device();
+    const auto& hd = layout::D3D12_HEAP_DESC[GetParam()];
+    for (u32 i = 0; i < hd.size; i += 4) h->w32(kDesc + i, 0);
+    h->w64(kDesc + hd.SizeInBytes, 1u << 20);
+    h->w32(kDesc + hd.Properties_Type, D3D12_HEAP_TYPE_DEFAULT);
+    ASSERT_EQ(h->com(dev, DeviceSlot::CreateHeap,
+                     {{kDesc}, {h->iid(IID_ID3D12HEAP)}, {kOut}}), S_OK);
+    const GuestAddr heap = h->read_ptr(kOut);
+    const auto& rd = layout::D3D12_RESOURCE_DESC[GetParam()];
+    constexpr GuestAddr desc1 = kDesc + 0x100;
+    const auto write_desc = [&](GuestAddr address, const auto& layout) {
+        for (u32 i = 0; i < layout.size; i += 4) h->w32(address + i, 0);
+        h->w32(address + layout.Dimension, D3D12_RESOURCE_DIMENSION_TEXTURE2D);
+        h->w64(address + layout.Width, 64);
+        h->w32(address + layout.Height, 32);
+        EXPECT_TRUE(h->memory.write_u16(address + layout.DepthOrArraySize, 1).is_ok());
+        EXPECT_TRUE(h->memory.write_u16(address + layout.MipLevels, 1).is_ok());
+        h->w32(address + layout.Format, DXGI_FORMAT_R8G8B8A8_UNORM);
+        h->w32(address + layout.SampleDesc_Count, 1);
+    };
+    write_desc(kDesc, rd);
+    write_desc(desc1, layout::D3D12_RESOURCE_DESC1[GetParam()]);
+    auto& frontend = h->manager->frontend();
+    std::promise<void> entered, release;
+    auto gate = release.get_future();
+    frontend.submit_async([&] {
+        entered.set_value();
+        gate.wait();
+    });
+    entered.get_future().wait();
+
+    const auto place = [&](usize slot, u64 offset, const Guid& iid, GuestAddr out) {
+        if (slot == DeviceSlot::CreatePlacedResource2) {
+            return h->com(dev, slot,
+                          {{heap}, Harness::wide(offset), {desc1}, {D3D12_BARRIER_LAYOUT_COMMON},
+                           {0}, {0}, {0}, {h->iid(iid)}, {out}}, false, false);
+        }
+        const GuestAddr desc = slot == DeviceSlot::CreatePlacedResource1 ? desc1 : kDesc;
+        return h->com(dev, slot,
+                      {{heap}, Harness::wide(offset), {desc}, {D3D12_RESOURCE_STATE_COMMON},
+                       {0}, {h->iid(iid)}, {out}}, false, false);
+    };
+    auto create = std::async(std::launch::async, [&] {
+        constexpr std::array<usize, 3> slots{DeviceSlot::CreatePlacedResource,
+                                            DeviceSlot::CreatePlacedResource1,
+                                            DeviceSlot::CreatePlacedResource2};
+        std::array<GuestAddr, slots.size()> textures{};
+        for (usize i = 0; i < slots.size(); ++i) {
+            const usize slot = slots[i];
+            SCOPED_TRACE(slot);
+            const u64 offset = i * D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
+            h->write_ptr(kOut, 1);
+            EXPECT_EQ(place(slot, offset, IID_ID3D12HEAP, kOut), E_NOINTERFACE);
+            EXPECT_EQ(h->read_ptr(kOut), 0u);
+            // The placed creator's observed null-output behavior (a02 probe).
+            EXPECT_EQ(place(slot, offset, IID_ID3D12RESOURCE, 0), E_UNEXPECTED);
+            EXPECT_EQ(place(slot, offset, IID_ID3D12RESOURCE, 0x100), E_POINTER);
+            h->write_ptr(kOut, 1);
+            EXPECT_EQ(place(slot, 1ull << 32, IID_ID3D12RESOURCE, kOut), E_INVALIDARG);
+            EXPECT_EQ(h->read_ptr(kOut), 0u);
+            const auto result = place(slot, offset, IID_ID3D12RESOURCE, kOut);
+            EXPECT_EQ(result, S_OK);
+            if (result != S_OK) continue;
+            const GuestAddr texture = h->read_ptr(kOut);
+            EXPECT_NE(texture, 0u);
+            if (texture == 0) continue;
+            textures[i] = texture;
+            EXPECT_EQ(h->com(texture, ResourceSlot::GetDesc, {{kDesc2}}, false, false), kDesc2);
+            EXPECT_EQ(h->r64(kDesc2 + rd.Width), 64u);
+            EXPECT_EQ(h->r32(kDesc2 + rd.Height), 32u);
+            EXPECT_EQ(h->r32(kDesc2 + rd.Format), DXGI_FORMAT_R8G8B8A8_UNORM);
+            EXPECT_EQ(h->com(texture, ResourceSlot::AddRef, {}, false, false), 2u);
+            EXPECT_EQ(h->com(texture, ResourceSlot::Release, {}, false, false), 1u);
+        }
+        return textures;
+    });
+    const bool overlapped = create.wait_for(2s) == std::future_status::ready;
+    release.set_value();
+    const auto textures = create.get();
+    frontend.drain_submissions();
+    EXPECT_TRUE(overlapped);
+    for (const GuestAddr texture : textures) {
+        EXPECT_NE(texture, 0u);
+        if (texture != 0) EXPECT_EQ(h->com(texture, ResourceSlot::Release, {}), 0u);
+    }
+    EXPECT_EQ(h->com(heap, HeapSlot::Release, {}), 0u);
+    EXPECT_EQ(h->com(dev, DeviceSlot::Release, {}), 0u);
+}
+
+// Learn (ID3D12Device): the device is free-threaded, and creating a heap or a
+// resource orders nothing against the work already submitted. Both return
+// while a replay is held, their GPU virtual addresses resolve at once, and the
+// zero fill of the new memory waits its turn behind the submitted work.
+TEST_P(D3D12Test, HeapsAndResourcesAreMadeWhileReplayIsBlocked) {
+    using namespace std::chrono_literals;
+    const GuestAddr dev = h->device();
+    const auto& hd = layout::D3D12_HEAP_DESC[GetParam()];
+    const auto& hp = layout::D3D12_HEAP_PROPERTIES[GetParam()];
+    const auto& rd = layout::D3D12_RESOURCE_DESC[GetParam()];
+    constexpr GuestAddr heap_desc = kDesc;
+    constexpr GuestAddr props = kDesc + 0x100;
+    constexpr GuestAddr buffer_desc = kDesc2;
+    constexpr GuestAddr texture_desc = kDesc2 + 0x100;
+    for (u32 i = 0; i < hd.size; i += 4) h->w32(heap_desc + i, 0);
+    h->w64(heap_desc + hd.SizeInBytes, 1u << 20);
+    h->w32(heap_desc + hd.Properties_Type, D3D12_HEAP_TYPE_DEFAULT);
+    h->w32(heap_desc + hd.Flags, D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS);
+    for (u32 i = 0; i < hp.size; i += 4) h->w32(props + i, 0);
+    h->w32(props + hp.Type, D3D12_HEAP_TYPE_DEFAULT);
+    const auto write_desc = [&](GuestAddr at, bool buffer) {
+        for (u32 i = 0; i < rd.size; i += 4) h->w32(at + i, 0);
+        h->w32(at + rd.Dimension, buffer ? D3D12_RESOURCE_DIMENSION_BUFFER
+                                         : D3D12_RESOURCE_DIMENSION_TEXTURE2D);
+        h->w64(at + rd.Width, buffer ? 4096 : 64);
+        h->w32(at + rd.Height, buffer ? 1 : 32);
+        EXPECT_TRUE(h->memory.write_u16(at + rd.DepthOrArraySize, 1).is_ok());
+        EXPECT_TRUE(h->memory.write_u16(at + rd.MipLevels, 1).is_ok());
+        h->w32(at + rd.Format, buffer ? 0u : u32{DXGI_FORMAT_R8G8B8A8_UNORM});
+        h->w32(at + rd.SampleDesc_Count, 1);
+        h->w32(at + rd.Layout, buffer ? D3D12_TEXTURE_LAYOUT_ROW_MAJOR
+                                      : D3D12_TEXTURE_LAYOUT_UNKNOWN);
+    };
+    write_desc(buffer_desc, true);
+    write_desc(texture_desc, false);
+    auto& frontend = h->manager->frontend();
+    if (!frontend.async_submit()) GTEST_SKIP() << "requires the submission thread";
+    const u32 owed = h->backend.heaps_owed_a_fill.load();
+    const u32 filled = h->backend.heap_fills.load();
+    std::promise<void> entered, release;
+    auto gate = release.get_future();
+    frontend.submit_async([&] {
+        entered.set_value();
+        gate.wait();
+    });
+    entered.get_future().wait();
+
+    struct Made {
+        GuestAddr heap{0}, placed{0}, committed{0}, texture{0};
+    };
+    auto create = std::async(std::launch::async, [&] {
+        const auto call = [&](usize slot, std::vector<Harness::Arg> args) -> GuestAddr {
+            h->write_ptr(kOut, 1);
+            const u64 hr = h->com(dev, slot, std::move(args), false, false);
+            EXPECT_EQ(hr, S_OK) << "slot " << slot;
+            return hr == S_OK ? h->read_ptr(kOut) : 0;
+        };
+        const auto committed = [&](GuestAddr desc) {
+            return call(DeviceSlot::CreateCommittedResource,
+                        {{props}, {0}, {desc}, {D3D12_RESOURCE_STATE_COMMON}, {0},
+                         {h->iid(IID_ID3D12RESOURCE)}, {kOut}});
+        };
+        Made made;
+        made.heap = call(DeviceSlot::CreateHeap, {{heap_desc}, {h->iid(IID_ID3D12HEAP)}, {kOut}});
+        if (made.heap == 0) return made;
+        made.placed = call(DeviceSlot::CreatePlacedResource,
+                           {{made.heap}, Harness::wide(65536), {buffer_desc},
+                            {D3D12_RESOURCE_STATE_COMMON}, {0}, {h->iid(IID_ID3D12RESOURCE)},
+                            {kOut}});
+        made.committed = committed(buffer_desc);
+        made.texture = committed(texture_desc);
+        return made;
+    });
+    const bool overlapped = create.wait_for(2s) == std::future_status::ready;
+    if (overlapped) {
+        // Only the two buffer memories owe a fill, and neither has run.
+        EXPECT_EQ(h->backend.heaps_owed_a_fill.load() - owed, 2u);
+        EXPECT_EQ(h->backend.heap_fills.load(), filled);
+    }
+    release.set_value();
+    const Made made = create.get();
+    EXPECT_TRUE(overlapped);
+    ASSERT_NE(made.heap, 0u);
+    ASSERT_NE(made.placed, 0u);
+    ASSERT_NE(made.committed, 0u);
+    ASSERT_NE(made.texture, 0u);
+    // Before and after an exclusive call merges the staged objects.
+    const u64 placed_va =
+        h->com(made.placed, ResourceSlot::GetGPUVirtualAddress, {}, true, false);
+    const u64 committed_va =
+        h->com(made.committed, ResourceSlot::GetGPUVirtualAddress, {}, true, false);
+    EXPECT_NE(placed_va, 0u);
+    EXPECT_NE(committed_va, 0u);
+    for (const bool merged : {false, true}) {
+        SCOPED_TRACE(merged);
+        EXPECT_EQ(frontend.m_has_staged_objects.load(), !merged);
+        {
+            FrontendLock shared(frontend, FrontendRwLock::Mode::Shared);
+            for (const u64 va : {placed_va, committed_va}) {
+                ::vitreo::graphics::BackendBuffer* buffer = nullptr;
+                u64 offset = 0;
+                EXPECT_TRUE(frontend.resolve_va(va + 16, 4080, buffer, offset));
+                EXPECT_NE(buffer, nullptr);
+                EXPECT_EQ(offset, (va == placed_va ? 65536u : 0u) + 16u);
+                EXPECT_EQ(frontend.buffer_words_from_va(va + 16), 1020u);
+            }
+        }
+        if (!merged) FrontendLock exclusive(frontend);
+    }
+    frontend.drain_submissions();
+    EXPECT_EQ(h->backend.heap_fills.load() - filled, 2u);
+    for (const GuestAddr object : {made.placed, made.committed, made.texture, made.heap}) {
+        EXPECT_EQ(h->com(object, ResourceSlot::Release, {}), 0u);
+    }
+    {
+        FrontendLock exclusive(frontend);
+        ::vitreo::graphics::BackendBuffer* buffer = nullptr;
+        u64 offset = 0;
+        EXPECT_FALSE(frontend.resolve_va(committed_va, 4, buffer, offset));
+    }
+    EXPECT_EQ(h->com(dev, DeviceSlot::Release, {}), 0u);
+}
+
 // =============================================================================
 // Fences and queues
 // =============================================================================
@@ -1450,7 +1815,44 @@ TEST_P(D3D12Test, CrossQueueWaitHoldsWorkUntilTheSignalIsSubmitted) {
                      {{fence}, Harness::wide(5)}),
               S_OK);
     EXPECT_EQ(h->backend.stream,
-              (std::vector<std::string>{"signal 5", "wait 5", "signal 6"}));
+              (std::vector<std::string>{"signal 5", "signal 6"}));
+}
+
+// Every guest queue records into the one backend stream. A Wait whose signal is
+// ahead of it there needs no event: a full barrier orders the work behind it,
+// and none is needed once the fence is there. A CPU Signal that lowers the
+// fence takes its place in the stream away.
+TEST_P(D3D12Test, AQueueWaitOnASignalInTheStreamIsABarrier) {
+    if (!switches::d3d12::d3d12_stage_barriers.enabled()) {
+        GTEST_SKIP() << "requires VITREO_D3D12_STAGE_BARRIERS=1";
+    }
+    const GuestAddr dev = h->device();
+    const GuestAddr direct = h->queue(dev);
+    const GuestAddr copy = h->queue(dev, D3D12_COMMAND_LIST_TYPE_COPY);
+    const GuestAddr fence = h->fence(dev, 0);
+    const GuestAddr other = h->fence(dev, 0);
+    const auto queue_op = [&](GuestAddr queue, u32 slot, GuestAddr on, u64 value) {
+        EXPECT_EQ(h->com(queue, slot, {{on}, Harness::wide(value)}), S_OK);
+    };
+    h->backend.gpu_behind = true;
+    queue_op(copy, CommandQueueSlot::Signal, fence, 5);
+    queue_op(direct, CommandQueueSlot::Wait, fence, 4);
+    queue_op(direct, CommandQueueSlot::Signal, other, 1);
+    EXPECT_EQ(h->backend.stream,
+              (std::vector<std::string>{"signal 5", "full barrier", "signal 1"}));
+    h->backend.stream.clear();
+    EXPECT_EQ(h->com(fence, FenceSlot::Signal, {Harness::wide(6)}), S_OK);
+    queue_op(direct, CommandQueueSlot::Wait, fence, 5);
+    EXPECT_TRUE(h->backend.stream.empty()) << "the fence is past the value";
+    // Set by the CPU alone, the value is in no stream: an event wait.
+    queue_op(direct, CommandQueueSlot::Wait, fence, 6);
+    EXPECT_EQ(h->backend.stream, (std::vector<std::string>{"wait 6"}));
+    h->backend.stream.clear();
+    EXPECT_EQ(h->com(fence, FenceSlot::Signal, {Harness::wide(1)}), S_OK);
+    queue_op(direct, CommandQueueSlot::Wait, fence, 5);
+    queue_op(direct, CommandQueueSlot::Signal, other, 2);
+    EXPECT_TRUE(std::ranges::find(h->backend.stream, "full barrier") == h->backend.stream.end())
+        << "5 is not in the stream of the lowered fence";
 }
 
 TEST_P(D3D12Test, QueueSignalsPropagateAcrossAllLiveQueues) {
@@ -1591,6 +1993,102 @@ TEST(D3D12EnhancedBarrierRule, EndsAttachmentWritesLikeALegacyTransition) {
         barrier(D3D12_BARRIER_ACCESS_COMMON, SRV, L_RT, L_SRV, PS), GLOBAL));
 }
 
+// Learn (D3D12_RESOURCE_STATES) and DirectX-Specs Enhanced Barriers ("Barrier
+// Sync"): the pipeline stages each state and each sync scope names. The
+// vertex side may run as dispatches and copies may draw, so each is both.
+TEST(D3D12StageOrder, StatesAndSyncScopesNameTheirStages) {
+    using B = ::vitreo::graphics::GraphicsBackendDevice;
+    constexpr u32 V = B::kStageVertex, F = B::kStageFragment, C = B::kStageCompute;
+    EXPECT_EQ(stages_of_state(D3D12_RESOURCE_STATE_COMMON), V | F | C);
+    EXPECT_EQ(stages_of_state(D3D12_RESOURCE_STATE_UNORDERED_ACCESS), V | F | C);
+    EXPECT_EQ(stages_of_state(D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER), V | F | C);
+    EXPECT_EQ(stages_of_state(D3D12_RESOURCE_STATE_STREAM_OUT), V | F | C);
+    EXPECT_EQ(stages_of_state(D3D12_RESOURCE_STATE_RENDER_TARGET), F);
+    EXPECT_EQ(stages_of_state(D3D12_RESOURCE_STATE_DEPTH_WRITE), F);
+    EXPECT_EQ(stages_of_state(D3D12_RESOURCE_STATE_DEPTH_READ |
+                              D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE), F);
+    EXPECT_EQ(stages_of_state(D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE), V | C);
+    EXPECT_EQ(stages_of_state(D3D12_RESOURCE_STATE_INDEX_BUFFER), V | C);
+    EXPECT_EQ(stages_of_state(D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT), V | C);
+    EXPECT_EQ(stages_of_state(D3D12_RESOURCE_STATE_COPY_DEST), F | C);
+    EXPECT_EQ(stages_of_state(D3D12_RESOURCE_STATE_RESOLVE_SOURCE), F | C);
+    EXPECT_EQ(stages_of_state(D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE), V | F | C);
+
+    EXPECT_EQ(stages_of_sync(D3D12_BARRIER_SYNC_NONE), 0u);
+    EXPECT_EQ(stages_of_sync(D3D12_BARRIER_SYNC_ALL), V | F | C);
+    EXPECT_EQ(stages_of_sync(D3D12_BARRIER_SYNC_DRAW), V | F | C);
+    EXPECT_EQ(stages_of_sync(D3D12_BARRIER_SYNC_ALL_SHADING), V | F | C);
+    EXPECT_EQ(stages_of_sync(D3D12_BARRIER_SYNC_SPLIT), V | F | C);
+    EXPECT_EQ(stages_of_sync(D3D12_BARRIER_SYNC_RAYTRACING), V | F | C);
+    EXPECT_EQ(stages_of_sync(D3D12_BARRIER_SYNC_PIXEL_SHADING), F);
+    EXPECT_EQ(stages_of_sync(D3D12_BARRIER_SYNC_DEPTH_STENCIL |
+                             D3D12_BARRIER_SYNC_RENDER_TARGET), F);
+    EXPECT_EQ(stages_of_sync(D3D12_BARRIER_SYNC_VERTEX_SHADING), V | C);
+    EXPECT_EQ(stages_of_sync(D3D12_BARRIER_SYNC_NON_PIXEL_SHADING), V | C);
+    EXPECT_EQ(stages_of_sync(D3D12_BARRIER_SYNC_EXECUTE_INDIRECT), V | C);
+    EXPECT_EQ(stages_of_sync(D3D12_BARRIER_SYNC_COMPUTE_SHADING), C);
+    EXPECT_EQ(stages_of_sync(D3D12_BARRIER_SYNC_COPY), F | C);
+    EXPECT_EQ(stages_of_sync(D3D12_BARRIER_SYNC_CLEAR_UNORDERED_ACCESS_VIEW), F | C);
+}
+
+// What the barriers of a list that reaches no UAV from a graphics stage and
+// reads no texture before the pixel shader leave out: the stages only such
+// draws have. Buffers keep the vertex side (index, vertex and pulled data).
+TEST(D3D12StageOrder, CommonStagesLeaveOutRareGraphicsUses) {
+    using B = ::vitreo::graphics::GraphicsBackendDevice;
+    constexpr u32 V = B::kStageVertex, F = B::kStageFragment, C = B::kStageCompute;
+    constexpr u32 PIXEL = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    constexpr u32 OTHER = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    EXPECT_EQ(common_stages_of_state(D3D12_RESOURCE_STATE_UNORDERED_ACCESS, true), C);
+    EXPECT_EQ(common_stages_of_state(D3D12_RESOURCE_STATE_UNORDERED_ACCESS, false), C);
+    EXPECT_EQ(common_stages_of_state(OTHER, true), C);
+    EXPECT_EQ(common_stages_of_state(PIXEL | OTHER, true), F | C);
+    EXPECT_EQ(common_stages_of_state(OTHER, false), V | C);
+    EXPECT_EQ(common_stages_of_state(PIXEL | OTHER, false), V | F | C);
+    EXPECT_EQ(common_stages_of_state(D3D12_RESOURCE_STATE_COMMON, true), V | F | C);
+    EXPECT_EQ(common_stages_of_state(D3D12_RESOURCE_STATE_RENDER_TARGET, true), F);
+    EXPECT_EQ(common_stages_of_state(D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, false), V | C);
+
+    PipelineState pso;
+    EXPECT_FALSE(pipeline_reads_vertex_textures(pso));
+    EXPECT_FALSE(pipeline_writes_from_graphics(pso));
+    ::vitreo::graphics::DxbcBindingDeclaration view;
+    view.opcode = 88;     // dcl_resource
+    view.dimension = 1;   // buffer
+    pso.vs.declarations.push_back(view);
+    view.dimension = 3;   // texture2d
+    pso.ps.declarations.push_back(view);
+    EXPECT_FALSE(pipeline_reads_vertex_textures(pso));
+    pso.tessellation.domain_stage.declarations.push_back(view);
+    EXPECT_TRUE(pipeline_reads_vertex_textures(pso));
+    EXPECT_FALSE(pipeline_writes_from_graphics(pso));
+    view.register_class = ::vitreo::graphics::DxbcRegisterClass::UnorderedAccess;
+    pso.ps.declarations.push_back(view);
+    EXPECT_TRUE(pipeline_writes_from_graphics(pso));
+}
+
+// The barriers of one call are one order per first scope: each names only its
+// own stages, and stages with the same second scope share a stage_barrier.
+// Later barriers chain through earlier ones, so vertex consumers go first.
+TEST(D3D12StageOrder, OneCallKeepsEachFirstScopesOwnConsumers) {
+    using B = ::vitreo::graphics::GraphicsBackendDevice;
+    constexpr u32 V = B::kStageVertex, F = B::kStageFragment, C = B::kStageCompute;
+    using Orders = std::vector<std::pair<u32, u32>>;
+    FakeBackend backend;
+    StageOrder order;
+    order.record(backend);
+    EXPECT_TRUE(backend.stage_orders.empty());
+    order.add(F, F);
+    order.add(C, V | C);
+    order.record(backend);
+    EXPECT_EQ(backend.stage_orders, (Orders{{C, V | C}, {F, F}}));
+    backend.stage_orders.clear();
+    order.add(F, V | C);
+    order.add(V | C, V | F | C);
+    order.record(backend);
+    EXPECT_EQ(backend.stage_orders, (Orders{{V | F | C, V | F | C}}));
+}
+
 // ID3D12GraphicsCommandList7::Barrier reaches the backend's
 // attachment_barrier as ResourceBarrier's transition out of RENDER_TARGET
 // does: a texture rendered and then read through a heap window (which the
@@ -1663,6 +2161,66 @@ TEST_P(D3D12Test, EnhancedBarrierOutOfRenderTargetEndsTheAttachmentPass) {
                   D3D12_BARRIER_LAYOUT_SHADER_RESOURCE,
                   D3D12_BARRIER_LAYOUT_RENDER_TARGET),
               0);
+}
+
+// A submission follows the buffers and simultaneous-access textures earlier
+// ones wrote (dispatches and copies), and a render target that becomes a
+// shader resource holds back the stages that read it, not the vertex stage of
+// a list whose vertex shaders read no texture.
+TEST_P(D3D12Test, TransitionsReachTheBackendAsStageOrders) {
+    using B = ::vitreo::graphics::GraphicsBackendDevice;
+    constexpr u32 V = B::kStageVertex, F = B::kStageFragment, C = B::kStageCompute;
+    const bool x64 = GetParam();
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    const auto& hp = layout::D3D12_HEAP_PROPERTIES[x64];
+    const auto& rd = layout::D3D12_RESOURCE_DESC[x64];
+    for (u32 i = 0; i < hp.size; i += 4) h->w32(kDesc + i, 0);
+    for (u32 i = 0; i < rd.size; i += 4) h->w32(kDesc2 + i, 0);
+    h->w32(kDesc + hp.Type, D3D12_HEAP_TYPE_DEFAULT);
+    h->w32(kDesc2 + rd.Dimension, D3D12_RESOURCE_DIMENSION_TEXTURE2D);
+    h->w64(kDesc2 + rd.Width, 4);
+    h->w32(kDesc2 + rd.Height, 4);
+    ASSERT_TRUE(h->memory.write_u16(kDesc2 + rd.DepthOrArraySize, 1).is_ok());
+    ASSERT_TRUE(h->memory.write_u16(kDesc2 + rd.MipLevels, 1).is_ok());
+    h->w32(kDesc2 + rd.Format, DXGI_FORMAT_R8G8B8A8_UNORM);
+    h->w32(kDesc2 + rd.SampleDesc_Count, 1);
+    h->w32(kDesc2 + rd.Flags, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+    ASSERT_EQ(h->com(dev, DeviceSlot::CreateCommittedResource,
+                     {{kDesc}, {0}, {kDesc2}, {D3D12_RESOURCE_STATE_RENDER_TARGET},
+                      {0}, {h->iid(IID_ID3D12RESOURCE)}, {kOut}}),
+              S_OK);
+    const GuestAddr target = h->read_ptr(kOut);
+    const auto& b = layout::D3D12_RESOURCE_BARRIER[x64];
+    const auto run = [&](u32 before, u32 after, u32 flags) {
+        const GuestAddr alloc = h->allocator(dev);
+        GuestAddr list = 0;
+        EXPECT_EQ(h->try_list(dev, alloc, list), S_OK);
+        for (u32 i = 0; i < b.size; i += 4) h->w32(kArray + i, 0);
+        h->w32(kArray + b.Type, D3D12_RESOURCE_BARRIER_TYPE_TRANSITION);
+        h->w32(kArray + b.Flags, flags);
+        h->write_ptr(kArray + b.Transition_pResource, target);
+        h->w32(kArray + b.Transition_Subresource, 0xFFFFFFFFu);
+        h->w32(kArray + b.Transition_StateBefore, before);
+        h->w32(kArray + b.Transition_StateAfter, after);
+        (void)h->com(list, GraphicsCommandListSlot::ResourceBarrier, {{1}, {kArray}});
+        EXPECT_EQ(h->com(list, GraphicsCommandListSlot::Close, {}), S_OK);
+        h->backend.stage_orders.clear();
+        h->write_ptr(kArray + 0x100, list);
+        (void)h->com(queue, CommandQueueSlot::ExecuteCommandLists, {{1}, {kArray + 0x100}});
+        return h->backend.stage_orders;
+    };
+    using Orders = std::vector<std::pair<u32, u32>>;
+    const std::pair<u32, u32> written{C, V | F | C}, read{V | F, F | C};
+    constexpr u32 RT = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    constexpr u32 SRV = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE |
+                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    EXPECT_EQ(run(RT, SRV, D3D12_RESOURCE_BARRIER_FLAG_NONE), (Orders{written, read, {F, F | C}}));
+    EXPECT_EQ(run(SRV, RT, D3D12_RESOURCE_BARRIER_FLAG_NONE), (Orders{written, read, {F | C, F}}));
+    // Learn, "Split barriers": the begin half promises nothing is accessed
+    // until the end half, which orders for both.
+    EXPECT_EQ(run(RT, SRV, D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY), (Orders{written, read}));
+    EXPECT_EQ(run(RT, SRV, D3D12_RESOURCE_BARRIER_FLAG_END_ONLY), (Orders{written, read, {F, F | C}}));
 }
 
 // Learn D3D12_RESOURCE_ALIASING_BARRIER: either or both resources may be
@@ -1798,7 +2356,7 @@ TEST_P(D3D12Test, EnhancedBarriersFollowTheMeasuredRuntimeRules) {
     EXPECT_EQ(buffer_close(DIRECT, {S_COPY, D3D12_BARRIER_SYNC_SPLIT | S_CS, A_CD,
                                     A_UAV, uav, 0, ALL}),
               E_INVALIDARG);
-    // A copy list has COPY and ALL syncs and copy accesses only.
+    // A copy list has COPY and all syncs and copy accesses only.
     EXPECT_EQ(buffer_close(COPY, {S_COPY, S_COPY, A_CD,
                                   D3D12_BARRIER_ACCESS_COPY_SOURCE, uav, 0, ALL}),
               S_OK);
@@ -1919,9 +2477,9 @@ TEST_P(D3D12Test, SharedFenceHandleOpensANewObjectOnTheSameTimeline) {
 // d3d12_a01d_dred_tools_probe (WARP and NVIDIA agree).
 TEST_P(D3D12Test, ConfigurationObjectsAnswerAsMeasured) {
     constexpr GuestAddr kClsid = kData + 0x300;
-    const auto get_interface = [&](const GuidBytes& clsid, const GuidBytes& iid,
+    const auto get_interface = [&](const Guid& clsid, const Guid& iid,
                                    GuestAddr out) {
-        EXPECT_TRUE(h->memory.write_bytes(kClsid, clsid.data(), 16).is_ok());
+        EXPECT_TRUE(h->memory.write_bytes(kClsid, reinterpret_cast<const Byte*>(&clsid), sizeof(clsid)).is_ok());
         return h->call("D3D12GetInterface", {{kClsid}, {h->iid(iid)}, {out}});
     };
     // ID3D12SDKConfiguration1: a new object per call.
@@ -1957,8 +2515,8 @@ TEST_P(D3D12Test, ConfigurationObjectsAnswerAsMeasured) {
     EXPECT_EQ(h->com(factory, DeviceFactorySlot::GetFlags, {}), 7u);
     EXPECT_EQ(h->com(factory, DeviceFactorySlot::SetFlags, {{0}}), S_OK);
     h->write_ptr(kOut2, 0x1234);
-    EXPECT_TRUE(h->memory.write_bytes(kClsid, CLSID_D3D12DEVICEFACTORY.data(),
-                                      16).is_ok());
+    EXPECT_TRUE(h->memory.write_bytes(kClsid, reinterpret_cast<const Byte*>(&CLSID_D3D12DEVICEFACTORY),
+                                      sizeof(CLSID_D3D12DEVICEFACTORY)).is_ok());
     EXPECT_EQ(h->com(factory, DeviceFactorySlot::GetConfigurationInterface,
                      {{kClsid}, {h->iid(IID_ID3D12DEVICEFACTORY)}, {kOut2}}),
               E_NOINTERFACE);
@@ -1988,7 +2546,7 @@ TEST_P(D3D12Test, ConfigurationObjectsAnswerAsMeasured) {
     EXPECT_EQ(h->r32(kDesc + cd.SDKVersion), 616u);
     // QI(IUnknown) through the tear-off is the device's identity.
     ASSERT_EQ(h->com(dev_config, DeviceConfigurationSlot::QueryInterface,
-                     {{h->iid(IID_IUNKNOWN)}, {kOut2}}),
+                     {{h->iid(kIID_IUnknown)}, {kOut2}}),
               S_OK);
     EXPECT_EQ(h->read_ptr(kOut2), dev);
     (void)h->com(dev, DeviceSlot::Release, {});
@@ -2248,6 +2806,51 @@ TEST_P(D3D12Test, SwapChainOnAQueueServesItsBuffersAsResources) {
 
 // a08 present: the index walks the ring; TEST moves nothing; a present held
 // behind a queue wait is shown after the work that releases it.
+TEST_P(D3D12Test, SubmissionPrefixDoesNotWaitForLaterWork) {
+    auto& frontend = h->manager->frontend();
+    std::promise<void> release_first;
+    auto first_gate = release_first.get_future().share();
+    std::promise<void> release_tail;
+    auto tail_gate = release_tail.get_future().share();
+    std::promise<void> tail_started;
+    auto started = tail_started.get_future();
+    std::promise<void> first_started;
+    auto first_running = first_started.get_future();
+    frontend.submit_async([&] {
+        first_started.set_value();
+        first_gate.wait();
+    });
+    first_running.wait();
+    auto prefix = std::async(std::launch::async, [&] {
+        frontend.drain_submission_prefix();
+    });
+    // The blocked first operation gives us a deterministic insertion
+    // point before the later work is allowed to join the FIFO.
+    bool inserted = false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < deadline) {
+        {
+            std::lock_guard<std::mutex> lock(frontend.m_submit_mutex);
+            inserted = !frontend.m_submit_ops.empty();
+        }
+        if (inserted) break;
+        std::this_thread::yield();
+    }
+    frontend.submit_async([&] {
+        tail_started.set_value();
+        tail_gate.wait();
+    });
+    release_first.set_value();
+    const bool tail_running = started.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+    const bool prefix_done = prefix.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+    release_tail.set_value();
+    frontend.drain_submissions();
+    prefix.get();
+    EXPECT_TRUE(inserted);
+    EXPECT_TRUE(tail_running);
+    EXPECT_TRUE(prefix_done);
+}
+
 TEST_P(D3D12Test, PresentRotatesTheBackBufferInQueueOrder) {
     attach_window(*h);
     const GuestAddr dev = h->device();
@@ -2284,12 +2887,213 @@ TEST_P(D3D12Test, PresentRotatesTheBackBufferInQueueOrder) {
                      {{fence}, Harness::wide(5)}),
               S_OK);
     EXPECT_EQ(h->backend.stream,
-              (std::vector<std::string>{"present 64x48", "signal 5", "wait 5",
-                                        "present 64x48"}));
+              (std::vector<std::string>{"present 64x48", "signal 5", "present 64x48"}));
     ASSERT_EQ(h->com(chain, SwapChainSlot::GetLastPresentCount, {{kOut2}}),
               S_OK);
     EXPECT_EQ(h->r32(kOut2), 2u);
     EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
+}
+
+TEST_P(D3D12Test, AsyncPresentAdvancesWhileEarlierReplayIsBlocked) {
+    if (!switches::d3d12::d3d12_present_async.enabled() ||
+        !switches::d3d12::d3d12_async_submit.enabled()) {
+        GTEST_SKIP() << "requires VITREO_D3D12_PRESENT_ASYNC=1 and async submission";
+    }
+    using namespace std::chrono_literals;
+    attach_window(*h);
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    write_chain_desc(*h, 64, 48, 2, 0x800 /* ALLOW_TEARING */);
+    GuestAddr chain = 0;
+    ASSERT_EQ(create_chain(*h, queue, chain), S_OK);
+    // The first Present initializes the presenter and leaves GPU work in
+    // flight. A two-buffer chain can accept its next frame before that ends.
+    h->backend.pollable_presents = true;
+    ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}), S_OK);
+    ASSERT_EQ(h->com(chain, SwapChainSlot::GetCurrentBackBufferIndex, {}), 1u);
+    const GuestAddr allocator = h->allocator(dev);
+    GuestAddr upload = 0, intermediate = 0, readback = 0;
+    GuestAddr producer = 0, consumer = 0;
+    ASSERT_EQ(h->buffer(dev, D3D12_HEAP_TYPE_UPLOAD, 256,
+                        D3D12_RESOURCE_STATE_GENERIC_READ, upload), S_OK);
+    ASSERT_EQ(h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT, 256,
+                        D3D12_RESOURCE_STATE_COMMON, intermediate), S_OK);
+    ASSERT_EQ(h->buffer(dev, D3D12_HEAP_TYPE_READBACK, 256,
+                        D3D12_RESOURCE_STATE_COPY_DEST, readback), S_OK);
+    ASSERT_EQ(h->com(upload, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+    h->w32(h->read_ptr(kOut2), 0x8264C0DEu);
+    ASSERT_EQ(h->try_list(dev, allocator, producer), S_OK);
+    (void)h->com(producer, GraphicsCommandListSlot::CopyBufferRegion,
+                 {{intermediate}, Harness::wide(16), {upload}, Harness::wide(0), Harness::wide(4)});
+    ASSERT_EQ(h->com(producer, GraphicsCommandListSlot::Close, {}), S_OK);
+    ASSERT_EQ(h->try_list(dev, allocator, consumer), S_OK);
+    (void)h->com(consumer, GraphicsCommandListSlot::CopyBufferRegion,
+                 {{readback}, Harness::wide(0), {intermediate}, Harness::wide(16), Harness::wide(4)});
+    ASSERT_EQ(h->com(consumer, GraphicsCommandListSlot::Close, {}), S_OK);
+    auto& frontend = h->manager->frontend();
+    h->backend.stream.clear();
+    std::promise<void> entered, release;
+    auto gate = release.get_future();
+    frontend.submit_async([&] {
+        entered.set_value();
+        gate.wait();
+        h->backend.stream.push_back("earlier work");
+    });
+    entered.get_future().wait();
+    h->write_ptr(kArray, producer);
+    (void)h->com(queue, CommandQueueSlot::ExecuteCommandLists, {{1}, {kArray}}, false, false);
+    auto present = std::async(std::launch::async, [&] {
+        const auto result = h->com(chain, SwapChainSlot::Present, {{0}, {0x200 /* ALLOW_TEARING */}},
+                                   false, false);
+        const auto index = h->com(chain, SwapChainSlot::GetCurrentBackBufferIndex, {},
+                                  false, false);
+        return std::pair{result, index};
+    });
+    const bool advanced = present.wait_for(2s) == std::future_status::ready;
+    release.set_value();
+    const auto [result, index] = present.get();
+    h->write_ptr(kArray, consumer);
+    (void)h->com(queue, CommandQueueSlot::ExecuteCommandLists, {{1}, {kArray}}, false, false);
+    frontend.drain_submissions();
+    EXPECT_TRUE(advanced);
+    EXPECT_EQ(result, S_OK);
+    EXPECT_EQ(index, 0u);
+    EXPECT_EQ(h->backend.stream,
+              (std::vector<std::string>{"earlier work", "copy 4", "present 64x48", "copy 4"}));
+    ASSERT_EQ(h->com(readback, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+    EXPECT_EQ(h->r32(h->read_ptr(kOut2)), 0x8264C0DEu);
+    EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
+}
+
+// Learn (IDXGIDevice1::SetMaximumFrameLatency, IDXGISwapChain::Present): a
+// Present returns at once, whatever its SyncInterval, until three frames are
+// queued; the next one blocks. Blocked, it holds up no other thread's call.
+TEST_P(D3D12Test, VsyncPresentsQueueThreeFramesAndBlockAlone) {
+    if (!switches::d3d12::d3d12_present_async.enabled() ||
+        !switches::d3d12::d3d12_async_submit.enabled()) {
+        GTEST_SKIP() << "requires asynchronous Present";
+    }
+    using namespace std::chrono_literals;
+    attach_window(*h);
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    write_chain_desc(*h, 64, 48, 2);
+    GuestAddr chain = 0;
+    ASSERT_EQ(create_chain(*h, queue, chain), S_OK);
+    // The first Present creates the presenter (present()).
+    ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{1}, {0}}), S_OK);
+    h->backend.stream.clear();
+    auto& frontend = h->manager->frontend();
+    std::promise<void> entered, release;
+    auto gate = release.get_future();
+    frontend.submit_async([&] {
+        entered.set_value();
+        gate.wait();
+    });
+    entered.get_future().wait();
+    const auto present = [&] {
+        return std::async(std::launch::async, [&] {
+            return h->com(chain, SwapChainSlot::Present, {{1}, {0}}, false, false);
+        });
+    };
+    std::vector<std::future<u64>> queued;
+    bool advanced = true;
+    for (int frame = 0; frame < 3 && advanced; ++frame) {
+        queued.push_back(present());
+        advanced = queued.back().wait_for(2s) == std::future_status::ready;
+    }
+    auto fourth = present();
+    const bool blocked = fourth.wait_for(50ms) == std::future_status::timeout;
+    auto query = std::async(std::launch::async, [&] {
+        return h->com(chain, SwapChainSlot::GetCurrentBackBufferIndex, {}, false, false);
+    });
+    const bool others_run = query.wait_for(500ms) == std::future_status::ready;
+    release.set_value();
+    for (auto& frame : queued) EXPECT_EQ(frame.get(), S_OK);
+    EXPECT_EQ(fourth.get(), S_OK);
+    frontend.drain_submissions();
+    EXPECT_TRUE(advanced);
+    EXPECT_TRUE(blocked);
+    EXPECT_TRUE(others_run);
+    // The first Present and three more of a two-buffer ring.
+    EXPECT_EQ(query.get(), 0u);
+    EXPECT_EQ(h->backend.stream, (std::vector<std::string>(4, "present 64x48")));
+    EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
+}
+
+TEST_P(D3D12Test, AsyncPresentWaitsInItsGuestQueueOrder) {
+    if (!switches::d3d12::d3d12_present_async.enabled() ||
+        !switches::d3d12::d3d12_async_submit.enabled()) {
+        GTEST_SKIP() << "requires VITREO_D3D12_PRESENT_ASYNC=1 and async submission";
+    }
+    attach_window(*h);
+    const GuestAddr dev = h->device();
+    const GuestAddr direct = h->queue(dev);
+    const GuestAddr copy = h->queue(dev, D3D12_COMMAND_LIST_TYPE_COPY);
+    const GuestAddr fence = h->fence(dev, 0);
+    write_chain_desc(*h, 64, 48, 2);
+    GuestAddr chain = 0;
+    ASSERT_EQ(create_chain(*h, direct, chain), S_OK);
+    ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}), S_OK);
+    h->backend.stream.clear();
+    ASSERT_EQ(h->com(direct, CommandQueueSlot::Wait, {{fence}, Harness::wide(5)}), S_OK);
+    ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}), S_OK);
+    EXPECT_EQ(h->com(chain, SwapChainSlot::GetCurrentBackBufferIndex, {}), 0u);
+    EXPECT_TRUE(h->backend.stream.empty());
+    ASSERT_EQ(h->com(copy, CommandQueueSlot::Signal, {{fence}, Harness::wide(5)}), S_OK);
+    EXPECT_EQ(h->backend.stream,
+              (std::vector<std::string>{"signal 5", "present 64x48"}));
+    // A further Present after the held frame retires can be admitted again.
+    ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}, false, false), S_OK);
+    // Final Release drains the accepted host frame and retains the original
+    // COM count visible to the guest.
+    EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
+    EXPECT_EQ(h->backend.stream,
+              (std::vector<std::string>{"signal 5", "present 64x48", "present 64x48"}));
+}
+
+TEST_P(D3D12Test, AsyncPresentKeepsSourceStateUntilHandoff) {
+    if (!switches::d3d12::d3d12_present_async.enabled() ||
+        !switches::d3d12::d3d12_async_submit.enabled()) {
+        GTEST_SKIP() << "requires asynchronous Present";
+    }
+    using namespace std::chrono_literals;
+    attach_window(*h);
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    write_chain_desc(*h, 64, 48, 2);
+    GuestAddr chain = 0;
+    ASSERT_EQ(create_chain(*h, queue, chain), S_OK);
+    ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}), S_OK);
+    h->backend.stream.clear();
+    auto& frontend = h->manager->frontend();
+    std::promise<void> entered, release;
+    auto gate = release.get_future();
+    frontend.submit_async([&] {
+        entered.set_value();
+        gate.wait();
+    });
+    entered.get_future().wait();
+    auto present = std::async(std::launch::async, [&] {
+        return h->com(chain, SwapChainSlot::Present, {{0}, {0}}, false, false);
+    });
+    const bool accepted = present.wait_for(2s) == std::future_status::ready;
+    if (!accepted) {
+        release.set_value();
+        (void)present.get();
+        FAIL() << "Present waited for earlier replay";
+    }
+    const auto result = present.get();
+    auto setter = std::async(std::launch::async, [&] {
+        return h->com(chain, SwapChainSlot::SetSourceSize, {{32}, {24}}, false, false);
+    });
+    EXPECT_EQ(setter.wait_for(20ms), std::future_status::timeout);
+    release.set_value();
+    EXPECT_EQ(result, S_OK);
+    EXPECT_EQ(setter.get(), S_OK);
+    ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}), S_OK);
+    EXPECT_EQ(h->backend.stream,
+              (std::vector<std::string>{"present 64x48", "present region 32x24"}));
 }
 
 // =============================================================================
@@ -2400,6 +3204,345 @@ std::pair<u32, u32> windowed_fields(Harness& h, GuestAddr chain) {
 
 constexpr u32 kWaitableTearing = 0x840;  // FRAME_LATENCY_WAITABLE | ALLOW_TEARING
 constexpr GuestAddr kModeDesc = kData + 0x1300;
+
+// Learn (IDXGISwapChain2::GetFrameLatencyWaitableObject): a chain created
+// with FRAME_LATENCY_WAITABLE_OBJECT paces itself on that object; Present
+// queues the frame and does not wait for the work submitted before it. UE4's
+// D3D12 chain (FRAME_LATENCY_WAITABLE_OBJECT | ALLOW_MODE_SWITCH, max latency
+// 1, exclusive full-screen) presents from its RHI thread every frame: a
+// Present that waited for the replay backlog held that thread each frame.
+// Windowed and in foreground exclusive full-screen, the Present returns
+// S_OK while an earlier replay is blocked, and the frame is shown after it
+// (SyncInterval 0: vsync off, the UE default this covers).
+void expect_waitable_present_does_not_wait(Harness& h, GuestAddr dev, GuestAddr queue,
+                                           GuestAddr chain) {
+    using namespace std::chrono_literals;
+    h.backend.pollable_presents = true;
+    ASSERT_EQ(h.com(chain, SwapChainSlot::Present, {{0}, {0}}), S_OK);
+    const GuestAddr allocator = h.allocator(dev);
+    GuestAddr upload = 0, target = 0, list = 0;
+    ASSERT_EQ(h.buffer(dev, D3D12_HEAP_TYPE_UPLOAD, 256,
+                       D3D12_RESOURCE_STATE_GENERIC_READ, upload), S_OK);
+    ASSERT_EQ(h.buffer(dev, D3D12_HEAP_TYPE_DEFAULT, 256,
+                       D3D12_RESOURCE_STATE_COMMON, target), S_OK);
+    ASSERT_EQ(h.try_list(dev, allocator, list), S_OK);
+    (void)h.com(list, GraphicsCommandListSlot::CopyBufferRegion,
+                {{target}, Harness::wide(0), {upload}, Harness::wide(0), Harness::wide(4)});
+    ASSERT_EQ(h.com(list, GraphicsCommandListSlot::Close, {}), S_OK);
+    auto& frontend = h.manager->frontend();
+    h.backend.stream.clear();
+    std::promise<void> entered, release;
+    auto gate = release.get_future();
+    frontend.submit_async([&] {
+        entered.set_value();
+        gate.wait();
+        h.backend.stream.push_back("earlier work");
+    });
+    entered.get_future().wait();
+    h.write_ptr(kArray, list);
+    (void)h.com(queue, CommandQueueSlot::ExecuteCommandLists, {{1}, {kArray}}, false, false);
+    auto present = std::async(std::launch::async, [&] {
+        return h.com(chain, SwapChainSlot::Present, {{0}, {0}}, false, false);
+    });
+    const bool returned = present.wait_for(2s) == std::future_status::ready;
+    release.set_value();
+    const auto result = present.get();
+    frontend.drain_submissions();
+    EXPECT_TRUE(returned) << "Present waited for the replay backlog";
+    EXPECT_EQ(result, S_OK);
+    ASSERT_EQ(h.backend.stream.size(), 3u);
+    EXPECT_EQ(h.backend.stream[0], "earlier work");
+    EXPECT_EQ(h.backend.stream[1], "copy 4");
+    EXPECT_EQ(h.backend.stream[2].rfind("present ", 0), 0u) << "shown after its work";
+    // SyncInterval 1 on a waitable chain queues too (the application paces
+    // on the object): still S_OK, shown.
+    const usize shown = h.backend.stream.size();
+    EXPECT_EQ(h.com(chain, SwapChainSlot::Present, {{1}, {0}}), S_OK);
+    frontend.drain_submissions();
+    EXPECT_GT(h.backend.stream.size(), shown);
+}
+
+// Holds the submission worker until release(): what it runs after this stays
+// queued, as behind a long replay.
+struct WorkerGate {
+    std::promise<void> entered, released;
+    explicit WorkerGate(Harness& h) {
+        auto gate = released.get_future().share();
+        h.manager->frontend().submit_async([this, gate, &h] {
+            entered.set_value();
+            gate.wait();
+            h.backend.stream.push_back("earlier work");
+        });
+        entered.get_future().wait();
+    }
+    void release() { released.set_value(); }
+};
+
+usize presents_shown(const FakeBackend& backend) {
+    return static_cast<usize>(std::count_if(
+        backend.stream.begin(), backend.stream.end(),
+        [](const std::string& line) { return line.rfind("present ", 0) == 0; }));
+}
+
+// Learn (IDXGISwapChain2::GetFrameLatencyWaitableObject): on a
+// FRAME_LATENCY_WAITABLE_OBJECT chain Present queues the frame and returns,
+// for any SyncInterval; the application paces on the object. A Present made
+// while an earlier one is still queued behind a long replay queues behind it
+// (refused, it took present()'s full drain: the in-game RHI thread waited for
+// the replay every frame). Each frame is shown in order, after the work
+// queued before it, and the back-buffer index advances at each call.
+TEST_P(D3D12Test, WaitableChainQueuesPresentsBehindAPendingOne) {
+    using namespace std::chrono_literals;
+    if (!switches::d3d12::d3d12_present_async.enabled() ||
+        !switches::d3d12::d3d12_async_submit.enabled()) {
+        GTEST_SKIP() << "requires VITREO_D3D12_PRESENT_ASYNC=1 and async submission";
+    }
+    attach_window(*h);
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    write_chain_desc(*h, 64, 48, 3, 0x42 /* FRAME_LATENCY_WAITABLE | ALLOW_MODE_SWITCH */);
+    GuestAddr chain = 0;
+    ASSERT_EQ(create_chain(*h, queue, chain), S_OK);
+    h->backend.pollable_presents = true;
+    auto& frontend = h->manager->frontend();
+    // The first Present creates the chain's host layer (present()).
+    ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}), S_OK);
+    frontend.drain_submissions();
+    h->backend.stream.clear();
+    WorkerGate gate(*h);
+    auto presents = std::async(std::launch::async, [&] {
+        return std::array<u64, 3>{
+            h->com(chain, SwapChainSlot::Present, {{0}, {0}}, false, false),
+            h->com(chain, SwapChainSlot::Present, {{0}, {0}}, false, false),
+            h->com(chain, SwapChainSlot::Present, {{1}, {0}}, false, false)};
+    });
+    const bool returned = presents.wait_for(2s) == std::future_status::ready;
+    const u64 index_while_queued =
+        returned ? h->com(chain, SwapChainSlot::GetCurrentBackBufferIndex, {}, false, false) : ~0ull;
+    gate.release();
+    const auto results = presents.get();
+    frontend.drain_submissions();
+    EXPECT_TRUE(returned) << "a Present waited behind a queued one";
+    for (const u64 hr : results) EXPECT_EQ(hr, S_OK);
+    EXPECT_EQ(index_while_queued, 1u) << "four Presents advance a 3-buffer ring to 1";
+    ASSERT_FALSE(h->backend.stream.empty());
+    EXPECT_EQ(h->backend.stream.front(), "earlier work") << "each frame shows after earlier work";
+    EXPECT_EQ(presents_shown(h->backend), 3u);
+    EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
+}
+
+// IDXGIDevice1::SetMaximumFrameLatency (Learn): a chain WITHOUT the waitable
+// object keeps DXGI's blocking Present. A frame counts until its GPU work is
+// done, not only until the host has shown it: the fourth waits for the first.
+TEST_P(D3D12Test, ChainWithoutWaitableKeepsItsBlockingPresent) {
+    using namespace std::chrono_literals;
+    if (!switches::d3d12::d3d12_present_async.enabled() ||
+        !switches::d3d12::d3d12_async_submit.enabled()) {
+        GTEST_SKIP() << "requires VITREO_D3D12_PRESENT_ASYNC=1 and async submission";
+    }
+    attach_window(*h);
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    write_chain_desc(*h, 64, 48, 3, 0x2 /* ALLOW_MODE_SWITCH, no waitable object */);
+    GuestAddr chain = 0;
+    ASSERT_EQ(create_chain(*h, queue, chain), S_OK);
+    auto& frontend = h->manager->frontend();
+    // The first Present creates the chain's host layer (present()).
+    ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}), S_OK);
+    frontend.drain_submissions();
+    h->backend.stream.clear();
+    h->backend.pollable_presents = true;
+    h->backend.blocking_presents = true;
+    for (int frame = 0; frame < 3; ++frame) {
+        auto queued = std::async(std::launch::async, [&] {
+            return h->com(chain, SwapChainSlot::Present, {{frame % 2 ? 1u : 0u}, {0}}, false,
+                          false);
+        });
+        ASSERT_EQ(queued.wait_for(2s), std::future_status::ready) << "frame " << frame;
+        EXPECT_EQ(queued.get(), S_OK);
+    }
+    frontend.drain_submissions();
+    ASSERT_EQ(presents_shown(h->backend), 3u);
+    ASSERT_EQ(h->backend.present_points.size(), 3u);
+    auto fourth = std::async(std::launch::async, [&] {
+        return h->com(chain, SwapChainSlot::Present, {{0}, {0}}, false, false);
+    });
+    EXPECT_EQ(fourth.wait_for(100ms), std::future_status::timeout)
+        << "three shown frames the GPU has not finished fill the queue";
+    h->backend.present_points.front()->finish();
+    EXPECT_EQ(fourth.wait_for(700ms), std::future_status::ready);
+    EXPECT_EQ(fourth.get(), S_OK);
+    frontend.drain_submissions();
+    EXPECT_EQ(presents_shown(h->backend), 4u);
+    for (const auto& point : h->backend.present_points) point->finish();
+    EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
+}
+
+// Learn (IDXGISwapChain::ResizeBuffers): the buffers change, so every
+// Present already queued is shown first; ResizeBuffers returns after them.
+TEST_P(D3D12Test, ResizeBuffersWaitsForQueuedPresents) {
+    using namespace std::chrono_literals;
+    if (!switches::d3d12::d3d12_present_async.enabled() ||
+        !switches::d3d12::d3d12_async_submit.enabled()) {
+        GTEST_SKIP() << "requires VITREO_D3D12_PRESENT_ASYNC=1 and async submission";
+    }
+    attach_window(*h);
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    write_chain_desc(*h, 64, 48, 3, 0x42);
+    GuestAddr chain = 0;
+    ASSERT_EQ(create_chain(*h, queue, chain), S_OK);
+    h->backend.pollable_presents = true;
+    // The first Present creates the chain's host layer (present()).
+    ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}), S_OK);
+    h->manager->frontend().drain_submissions();
+    h->backend.stream.clear();
+    WorkerGate gate(*h);
+    ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}, false, false), S_OK);
+    ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}, false, false), S_OK);
+    std::atomic<usize> shown_at_return{~usize{0}};
+    auto resize = std::async(std::launch::async, [&] {
+        const u64 hr = h->com(chain, SwapChainSlot::ResizeBuffers,
+                              {{0}, {0}, {0}, {0}, {0x42}}, false, false);
+        shown_at_return = presents_shown(h->backend);
+        return hr;
+    });
+    EXPECT_EQ(resize.wait_for(300ms), std::future_status::timeout)
+        << "ResizeBuffers ran before the queued Presents";
+    gate.release();
+    EXPECT_EQ(resize.get(), S_OK);
+    EXPECT_EQ(shown_at_return.load(), 2u) << "both queued frames were shown first";
+    EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
+}
+
+// Learn (IDXGISwapChain::GetBuffer, IUnknown::AddRef): GetBuffer hands out
+// the buffer with one more reference, and counting is thread-safe. A UE RHI
+// thread asks for its back buffer every frame while the submission thread
+// replays under a shared frontend hold; the call must not wait for that
+// replay (exclusive, it did: 6.5 ms a frame in game). The failures keep
+// their answers (index past the count: INVALID_CALL, nothing written).
+// Learn: QueryInterface is callable from any thread, and what it answers here
+// (a list's own interfaces, a resource's creation-time heap) never changes.
+// None of these may wait for the frame being replayed.
+TEST_P(D3D12Test, InterfaceAndHeapQueriesDoNotWaitForASharedReplayHold) {
+    using namespace std::chrono_literals;
+    const GuestAddr dev = h->device();
+    const GuestAddr allocator = h->allocator(dev);
+    GuestAddr list = 0;
+    ASSERT_EQ(h->try_list(dev, allocator, list), S_OK);
+    GuestAddr buffer = 0;
+    ASSERT_EQ(h->buffer(dev, D3D12_HEAP_TYPE_UPLOAD, 256,
+                        D3D12_RESOURCE_STATE_GENERIC_READ, buffer), S_OK);
+    const u32 list_refs = h->com(list, 1, {});
+    const u32 device_refs = h->com(dev, 1, {});
+    std::promise<void> holding;
+    std::promise<void> release;
+    auto replay = std::async(std::launch::async, [&] {
+        const FrontendLock shared(h->manager->frontend(), FrontendRwLock::Mode::Shared);
+        holding.set_value();
+        release.get_future().wait();
+    });
+    holding.get_future().wait();
+    auto render = std::async(std::launch::async, [&] {
+        h->write_ptr(kOut, 0);
+        EXPECT_EQ(h->com(list, 0, {{h->iid(IID_ID3D12GRAPHICSCOMMANDLIST)}, {kOut}}, false, false), S_OK);
+        EXPECT_EQ(h->read_ptr(kOut), list);
+        h->write_ptr(kOut, 0x1234);
+        EXPECT_EQ(h->com(list, 0, {{h->iid(IID_ID3D12RESOURCE)}, {kOut}}, false, false), E_NOINTERFACE);
+        EXPECT_EQ(h->read_ptr(kOut), 0u) << "a refused interface answers NULL";
+        EXPECT_EQ(h->com(list, 7, {{h->iid(IID_ID3D12DEVICE)}, {kOut}}, false, false), S_OK);
+        EXPECT_EQ(h->read_ptr(kOut), dev);
+        EXPECT_EQ(h->com(buffer, ResourceSlot::GetHeapProperties, {{kOut}, {kOut2}}, false, false), S_OK);
+        EXPECT_EQ(h->r32(kOut), D3D12_HEAP_TYPE_UPLOAD);
+    });
+    const bool prompt = render.wait_for(2s) == std::future_status::ready;
+    release.set_value();
+    replay.get();
+    render.get();
+    EXPECT_TRUE(prompt) << "a query waited for the shared replay hold";
+    EXPECT_EQ(h->com(list, 1, {}), list_refs + 2) << "QueryInterface added one reference";
+    EXPECT_EQ(h->com(dev, 1, {}), device_refs + 2) << "GetDevice added one reference";
+    EXPECT_EQ(h->com(list, 0, {{h->iid(IID_ID3D12GRAPHICSCOMMANDLIST)}, {0}}), E_POINTER);
+}
+
+TEST_P(D3D12Test, GetBufferDoesNotWaitForASharedReplayHold) {
+    using namespace std::chrono_literals;
+    attach_window(*h);
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    write_chain_desc(*h, 64, 48, 3, 0x42 /* FRAME_LATENCY_WAITABLE | ALLOW_MODE_SWITCH */);
+    GuestAddr chain = 0;
+    ASSERT_EQ(create_chain(*h, queue, chain), S_OK);
+    ASSERT_EQ(h->com(chain, SwapChainSlot::GetBuffer,
+                     {{1}, {h->iid(IID_ID3D12RESOURCE)}, {kOut}}),
+              S_OK);
+    const GuestAddr buffer = h->read_ptr(kOut);
+    ASSERT_NE(buffer, 0u);
+    EXPECT_EQ(h->com(buffer, 2, {}), 1u);  // Release: the chain's own reference stays
+    std::promise<void> holding;
+    std::promise<void> release;
+    auto replay = std::async(std::launch::async, [&] {
+        const FrontendLock shared(h->manager->frontend(), FrontendRwLock::Mode::Shared);
+        holding.set_value();
+        release.get_future().wait();
+    });
+    holding.get_future().wait();
+    auto rhi = std::async(std::launch::async, [&] {
+        h->write_ptr(kOut, 0);
+        const u32 hr = h->com(chain, SwapChainSlot::GetBuffer,
+                              {{1}, {h->iid(IID_ID3D12RESOURCE)}, {kOut}}, false, false);
+        return std::make_pair(hr, h->read_ptr(kOut));
+    });
+    const bool prompt = rhi.wait_for(2s) == std::future_status::ready;
+    release.set_value();
+    replay.get();
+    const auto [hr, answer] = rhi.get();
+    EXPECT_TRUE(prompt) << "GetBuffer waited for the shared replay hold";
+    EXPECT_EQ(hr, S_OK);
+    EXPECT_EQ(answer, buffer);
+    EXPECT_EQ(h->com(buffer, 1, {}), 3u) << "GetBuffer added one reference";
+    EXPECT_EQ(h->com(buffer, 2, {}), 2u);
+    EXPECT_EQ(h->com(buffer, 2, {}), 1u);
+    h->write_ptr(kOut, 0x1234);
+    EXPECT_EQ(h->com(chain, SwapChainSlot::GetBuffer,
+                     {{3}, {h->iid(IID_ID3D12RESOURCE)}, {kOut}}),
+              DXGI_ERROR_INVALID_CALL);
+    EXPECT_EQ(h->read_ptr(kOut), 0u);
+    EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
+}
+
+TEST_P(D3D12Test, WaitableChainPresentDoesNotWaitForTheBacklog) {
+    if (!switches::d3d12::d3d12_present_async.enabled() ||
+        !switches::d3d12::d3d12_async_submit.enabled()) {
+        GTEST_SKIP() << "requires VITREO_D3D12_PRESENT_ASYNC=1 and async submission";
+    }
+    attach_window(*h);
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    write_chain_desc(*h, 64, 48, 3, 0x42 /* FRAME_LATENCY_WAITABLE | ALLOW_MODE_SWITCH */);
+    GuestAddr chain = 0;
+    ASSERT_EQ(create_chain(*h, queue, chain), S_OK);
+    expect_waitable_present_does_not_wait(*h, dev, queue, chain);
+    EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
+}
+
+TEST_P(D3D12Test, WaitableFullscreenPresentDoesNotWaitForTheBacklog) {
+    if (!switches::d3d12::d3d12_present_async.enabled() ||
+        !switches::d3d12::d3d12_async_submit.enabled()) {
+        GTEST_SKIP() << "requires VITREO_D3D12_PRESENT_ASYNC=1 and async submission";
+    }
+    FullscreenWorld w;
+    attach_fullscreen_window(*h, w);
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    write_chain_desc(*h, 2560, 1440, 3, 0x42);
+    GuestAddr chain = 0;
+    ASSERT_EQ(create_chain(*h, queue, chain), S_OK);
+    ASSERT_EQ(h->com(chain, SwapChainSlot::SetFullscreenState, {{1}, {0}}), S_OK);
+    ASSERT_EQ(h->com(chain, SwapChainSlot::ResizeBuffers, {{0}, {0}, {0}, {0}, {0x42}}), S_OK);
+    expect_waitable_present_does_not_wait(*h, dev, queue, chain);
+    EXPECT_EQ(h->com(chain, SwapChainSlot::SetFullscreenState, {{0}, {0}}), S_OK);
+}
 
 // a73 m12_* / rules12 / present12, the UE swap chain (FLIP_DISCARD x3,
 // FRAME_LATENCY_WAITABLE_OBJECT | ALLOW_TEARING): FALSE on a windowed chain is
@@ -2583,6 +3726,183 @@ TEST_P(D3D12Test, FullscreenRefusalsTargetsAndFocusLossAsMeasured) {
     h->manager->set_presentation_services({});
 }
 
+// The last Release of a full-screen chain gives back its output and its
+// restrict-to output. Their last reference releases what the guest set on
+// them with SetPrivateDataInterface (Learn: "the object releases the
+// interface when it is destroyed"), in guest code, which may call into D3D12
+// from any thread: it runs after the frontend lock is given up, in the order
+// the chain gave the outputs back, before the chain's Release returns.
+TEST_P(D3D12Test, ChainReleaseRunsDxgiInterfaceReleasesOutsideTheFrontendLock) {
+    FullscreenWorld w;
+    attach_fullscreen_window(*h, w);
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    const GuestAddr adapter = w.dxgi->create_default_adapter();
+    const GuestAddr restrict_to =
+        w.dxgi->create_containing_output(adapter, 0, 0, 10, 10);
+    const GuestAddr target =
+        w.dxgi->create_containing_output(adapter, 0, 0, 10, 10);
+    w.dxgi->release_adapter(adapter);
+    ASSERT_NE(restrict_to, 0u);
+    ASSERT_NE(target, 0u);
+
+    // Two guest IUnknowns sharing a {QueryInterface, AddRef, Release} vtable.
+    constexpr GuestAddr kUnknowns = kData + 0x1500;
+    constexpr GuestAddr kVtable = kData + 0x1540;
+    constexpr GuestAddr kName = kData + 0x1580;
+    constexpr GuestAddr kAddRef = 0x6E000010;
+    constexpr GuestAddr kRelease = 0x6E000020;
+    h->write_ptr(kVtable, 0x6E000000);
+    h->write_ptr(kVtable + h->ptr_size(), kAddRef);
+    h->write_ptr(kVtable + 2 * h->ptr_size(), kRelease);
+    const GuestAddr restrict_unknown = kUnknowns;
+    const GuestAddr target_unknown = kUnknowns + 0x20;
+    h->write_ptr(restrict_unknown, kVtable);
+    h->write_ptr(target_unknown, kVtable);
+    for (u32 i = 0; i < 16; i += 4) h->w32(kName + i, 0x5EED0000u + i);
+
+    std::map<GuestAddr, u32> refs{{restrict_unknown, 0}, {target_unknown, 0}};
+    std::vector<GuestAddr> released;
+    std::vector<u32> depth_in_release;
+    std::vector<bool> other_thread_locked;
+    // Joined after the chain's Release: one still waiting for the lock
+    // needs that Release to end first.
+    std::vector<std::future<void>> lockers;
+    w.dxgi->set_guest_function_caller(
+        [&](GuestAddr function, const u64* args, usize count) -> u64 {
+            if (count == 0) return 0;
+            const GuestAddr self = static_cast<GuestAddr>(args[0]);
+            if (function == kAddRef) return ++refs[self];
+            if (function != kRelease) return 0;
+            released.push_back(self);
+            depth_in_release.push_back(h->manager->frontend().lock_depth());
+            lockers.push_back(std::async(std::launch::async, [&] {
+                const FrontendLock lock(h->manager->frontend());
+            }));
+            other_thread_locked.push_back(
+                lockers.back().wait_for(std::chrono::seconds(5)) ==
+                std::future_status::ready);
+            return --refs[self];
+        });
+    const auto set_interface = [&](GuestAddr output, GuestAddr unknown) {
+        return h->invoke(
+            [&](Marshaler& m) { w.dxgi->impl_SetPrivateDataInterface(m); },
+            {{output}, {kName}, {unknown}}, false, 0, "");
+    };
+    ASSERT_EQ(set_interface(restrict_to, restrict_unknown), S_OK);
+    ASSERT_EQ(set_interface(target, target_unknown), S_OK);
+
+    write_chain_desc(*h, 2560, 1440, 3);
+    h->write_ptr(kOut, 0);
+    ASSERT_EQ(h->call_manager(&D3D12Manager::impl_CreateSwapChainForHwnd,
+                              {{0}, {queue}, {kHwnd}, {kChainDesc}, {0},
+                               {restrict_to}, {kOut}}),
+              S_OK);
+    const GuestAddr chain = h->read_ptr(kOut);
+    ASSERT_NE(chain, 0u);
+    ASSERT_EQ(h->com(chain, SwapChainSlot::SetFullscreenState, {{1}, {target}}),
+              S_OK);
+    w.dxgi->release_dxgi_object(restrict_to);
+    w.dxgi->release_dxgi_object(target);
+    EXPECT_TRUE(released.empty()) << "the chain still holds both outputs";
+
+    EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
+    EXPECT_EQ(released,
+              (std::vector<GuestAddr>{target_unknown, restrict_unknown}));
+    EXPECT_EQ(depth_in_release, (std::vector<u32>{0, 0}))
+        << "guest code ran under the frontend lock";
+    EXPECT_EQ(other_thread_locked, (std::vector<bool>{true, true}))
+        << "another thread could not take the frontend lock";
+    for (auto& locker : lockers) locker.get();
+    EXPECT_EQ(refs[restrict_unknown], 0u);
+    EXPECT_EQ(refs[target_unknown], 0u);
+    EXPECT_FALSE(w.dxgi->is_output_object(restrict_to));
+    EXPECT_FALSE(w.dxgi->is_output_object(target));
+    w.dxgi->set_guest_function_caller(nullptr);
+    h->manager->set_presentation_services({});
+}
+
+TEST_P(D3D12Test, SwapChainOutputLookupsAndReplacementAllowFrontendReentry) {
+    FullscreenWorld w;
+    attach_fullscreen_window(*h, w);
+    const GuestAddr queue = h->queue(h->device());
+    write_chain_desc(*h, 2560, 1440, 3);
+    GuestAddr chain = 0;
+    ASSERT_EQ(create_chain(*h, queue, chain), S_OK);
+
+    std::vector<std::future<void>> lockers;
+    const auto another_thread_can_take_frontend = [&] {
+        EXPECT_EQ(h->manager->frontend().lock_depth(), 0u);
+        EXPECT_EQ(w.dxgi->api_lock_depth(), 0);
+        lockers.push_back(std::async(std::launch::async, [&] {
+            const FrontendLock lock(h->manager->frontend());
+        }));
+        EXPECT_EQ(lockers.back().wait_for(std::chrono::milliseconds(500)),
+                  std::future_status::ready);
+    };
+    unsigned lookups = 0;
+    w.dxgi->set_output_resolver([&] {
+        ++lookups;
+        another_thread_can_take_frontend();
+        return std::vector<dxgi::OutputInfo>{{
+            .device_name = "\\\\.\\DISPLAY1",
+            .right = 2560, .bottom = 1440, .monitor = 0xD0001,
+        }};
+    });
+
+    // A windowed chain resolves its containing output. A null target also
+    // resolves a display when the chain enters full screen.
+    ASSERT_EQ(h->com(chain, SwapChainSlot::GetContainingOutput, {{kOut}}), S_OK);
+    const GuestAddr target = h->read_ptr(kOut);
+    ASSERT_NE(target, 0u);
+    ASSERT_EQ(h->com(chain, SwapChainSlot::SetFullscreenState, {{1}, {0}}), S_OK);
+    EXPECT_GT(lookups, 1u);
+    const auto [fullscreen, original] = fullscreen_state(*h, chain);
+    ASSERT_EQ(fullscreen, 1u);
+    ASSERT_NE(original, 0u);
+    ASSERT_NE(original, target);
+
+    constexpr GuestAddr kUnknown = kData + 0x1500;
+    constexpr GuestAddr kVtable = kData + 0x1540;
+    constexpr GuestAddr kName = kData + 0x1580;
+    constexpr GuestAddr kAddRef = 0x6E000010;
+    constexpr GuestAddr kRelease = 0x6E000020;
+    h->write_ptr(kUnknown, kVtable);
+    h->write_ptr(kVtable + h->ptr_size(), kAddRef);
+    h->write_ptr(kVtable + 2 * h->ptr_size(), kRelease);
+    for (u32 i = 0; i < 16; i += 4) h->w32(kName + i, 0x5EED0000u + i);
+
+    unsigned releases = 0;
+    w.dxgi->set_guest_function_caller(
+        [&](GuestAddr function, const u64*, usize) -> u64 {
+            if (function == kAddRef) return 1;
+            if (function != kRelease) return 0;
+            ++releases;
+            another_thread_can_take_frontend();
+            EXPECT_EQ(fullscreen_state(*h, chain),
+                      (std::pair<u32, u64>{1, target}));
+            w.dxgi->release_dxgi_object(target);
+            return 0;
+        });
+    ASSERT_EQ(h->invoke(
+                  [&](Marshaler& m) { w.dxgi->impl_SetPrivateDataInterface(m); },
+                  {{original}, {kName}, {kUnknown}}, false, 0, ""),
+              S_OK);
+    w.dxgi->release_dxgi_object(original);
+    // The new object identifies the same display. DXGI replaces the
+    // returned interface without another display transition.
+    EXPECT_EQ(h->com(chain, SwapChainSlot::SetFullscreenState, {{1}, {target}}),
+              S_OK);
+    EXPECT_EQ(releases, 1u);
+    EXPECT_EQ(w.enters.size(), 1u);
+    EXPECT_FALSE(w.dxgi->is_output_object(original));
+    for (auto& locker : lockers) locker.get();
+    w.dxgi->set_guest_function_caller(nullptr);
+    w.dxgi->release_dxgi_object(target);
+    EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
+    h->manager->set_presentation_services({});
+}
+
 // a73 rules12: Windowed=FALSE creation (CreateSwapChainForHwnd with a
 // DXGI_SWAP_CHAIN_FULLSCREEN_DESC) is S_OK and full-screen when the window
 // has the focus, DXGI_STATUS_OCCLUDED and windowed when it has not (WARP, a
@@ -2642,6 +3962,72 @@ TEST_P(D3D12Test, WindowedFalseCreationAndReentryDuringTheTransition) {
     h->manager->set_presentation_services({});
 }
 
+TEST_P(D3D12Test, WindowedResizeTargetAllowsTheWindowThreadToQueryFullscreen) {
+    const bool is_64bit = GetParam();
+    DxgiManager dxgi(h->memory, is_64bit);
+    GuestAddr chain = 0;
+    constexpr GuestAddr kWindowStack = kData + 0x20000;
+    constexpr GuestAddr kFullscreenResult = kWindowStack + 0x100;
+    h->w32(kFullscreenResult, 7);
+    const auto* get_fullscreen = h->by_name.at(
+        d3d12_method_export_name("SwapChain", SwapChainSlot::GetFullscreenState));
+    std::future<u32> reentry;
+    D3D12Manager::PresentationServices services;
+    services.dxgi = &dxgi;
+    services.client_size = [](u64 hwnd) -> std::optional<std::pair<u32, u32>> {
+        if (hwnd != kHwnd) return std::nullopt;
+        return std::pair<u32, u32>{640, 480};
+    };
+    services.resize_client = [&](u64 hwnd, u32 width, u32 height) {
+        EXPECT_EQ(hwnd, kHwnd);
+        EXPECT_EQ(width, 1280u);
+        EXPECT_EQ(height, 720u);
+        EXPECT_EQ(dxgi.api_lock_depth(), 0);
+        EXPECT_EQ(h->manager->frontend().lock_depth(), 0u);
+        // A synchronous resize message enters the same chain on the window
+        // thread. Use a separate guest CPU and stack for that COM call.
+        reentry = std::async(std::launch::async, [&] {
+            cpu::CpuState window;
+            window.mode = is_64bit ? cpu::CpuMode::Long : cpu::CpuMode::Protected;
+            window.gpr.rsp = kWindowStack;
+            if (is_64bit) {
+                window.gpr.rcx = chain;
+                window.gpr.rdx = kFullscreenResult;
+                window.gpr.r8 = 0;
+            } else {
+                h->w32(kWindowStack + 4, static_cast<u32>(chain));
+                h->w32(kWindowStack + 8, static_cast<u32>(kFullscreenResult));
+                h->w32(kWindowStack + 12, 0);
+            }
+            Marshaler m(h->memory);
+            m.attach_cpu(window);
+            get_fullscreen->handler(m);
+            return static_cast<u32>(window.gpr.rax);
+        });
+        // On regression, let ResizeTarget return and release its locks
+        // before joining, so the failing test does not hang.
+        EXPECT_EQ(reentry.wait_for(std::chrono::seconds(2)),
+                  std::future_status::ready);
+        return true;
+    };
+    h->manager->set_presentation_services(std::move(services));
+    const GuestAddr queue = h->queue(h->device());
+    write_chain_desc(*h, 640, 480, 2);
+    ASSERT_EQ(create_chain(*h, queue, chain), S_OK);
+    ASSERT_NE(chain, 0u);
+    h->w32(kModeDesc + 0, 1280);
+    h->w32(kModeDesc + 4, 720);
+    EXPECT_EQ(h->com(chain, SwapChainSlot::ResizeTarget, {{kModeDesc}}), S_OK);
+    ASSERT_TRUE(reentry.valid());
+    EXPECT_EQ(reentry.get(), S_OK);
+    EXPECT_EQ(h->r32(kFullscreenResult), 0u);
+    ASSERT_EQ(h->com(chain, SwapChainSlot::GetDesc1, {{kDesc}}), S_OK);
+    EXPECT_EQ(h->r32(kDesc + 0), 640u);
+    EXPECT_EQ(h->r32(kDesc + 4), 480u);
+    EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
+    h->manager->set_presentation_services({});
+}
+
 // The DXGI_PRESENT flags stay in the frontend: ALLOW_TEARING (a tearing
 // chain, SyncInterval 0), DO_NOT_WAIT and RESTART frames reach the window
 // like any other. The presenter refuses flags (BackendSwapChain contract);
@@ -2663,6 +4049,30 @@ TEST_P(D3D12Test, PresentFlagsStayInTheFrontend) {
     EXPECT_EQ(h->backend.stream,
               (std::vector<std::string>{"present 64x48", "present 64x48",
                                         "present 64x48"}));
+    EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
+}
+
+TEST_P(D3D12Test, DoNotWaitPollsOnlyAcceptedFrameCompletions) {
+    if (!switches::d3d12::d3d12_present_poll_completion.enabled()) GTEST_SKIP();
+    attach_window(*h);
+    h->backend.pollable_presents = true;
+    const GuestAddr queue = h->queue(h->device());
+    write_chain_desc(*h, 64, 48, 2);
+    GuestAddr chain = 0;
+    ASSERT_EQ(create_chain(*h, queue, chain), S_OK);
+    for (unsigned frame = 0; frame < 3; ++frame) {
+        ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {8}}), S_OK);
+    }
+    ASSERT_EQ(h->backend.present_points.size(), 3u);
+    const u64 back_buffer = h->com(chain, SwapChainSlot::GetCurrentBackBufferIndex, {});
+    EXPECT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {8}}), DXGI_ERROR_WAS_STILL_DRAWING);
+    EXPECT_EQ(h->backend.present_points.size(), 3u);
+    EXPECT_EQ(h->com(chain, SwapChainSlot::GetCurrentBackBufferIndex, {}), back_buffer);
+    EXPECT_EQ(h->backend.stream.size(), 3u);
+    h->backend.present_points.front()->done = true;
+    EXPECT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {8}}), S_OK);
+    EXPECT_EQ(h->backend.present_points.size(), 4u);
+    EXPECT_EQ(h->backend.stream.size(), 4u);
     EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
 }
 
@@ -3250,9 +4660,7 @@ TEST_P(D3D12Test, CompositionSurfaceBeginDrawPublishesTheUpdate) {
     // d2d1_1.h ID2D1DeviceContext.
     const u8 surface_iid[16] = {0x53, 0x49, 0x8A, 0xBB, 0x99, 0x2C, 0x5A, 0x4F,
                                 0x96, 0xF5, 0x48, 0x19, 0x02, 0x7F, 0xA3, 0xAC};
-    const u8 dxgi_surface_iid[16] = {
-        0x6C, 0xB5, 0xFC, 0xCA, 0xC3, 0x6A, 0x89, 0x48,
-        0xBF, 0x47, 0x9E, 0x23, 0xBB, 0xD2, 0x60, 0xEC};
+    const auto dxgi_surface_iid = guid_to_le_bytes(kIID_IDXGISurface);
     const u8 dxgi_surface1_iid[16] = {
         0x92, 0x30, 0xE6, 0x4A, 0x27, 0x63, 0x1B, 0x4C,
         0x80, 0xAE, 0xBF, 0xE1, 0x2E, 0xA3, 0x2B, 0x86};
@@ -3285,7 +4693,7 @@ TEST_P(D3D12Test, CompositionSurfaceBeginDrawPublishesTheUpdate) {
     constexpr GuestAddr kD2dIid = kData + 0x1420;
     constexpr GuestAddr kUnknownIid = kData + 0x1440;
     constexpr GuestAddr kSurfaceIid = kData + 0x1460;
-    write_iid(kDxgiIid, dxgi_surface_iid);
+    write_iid(kDxgiIid, dxgi_surface_iid.data());
     write_iid(kD2dIid, d2d_context_iid);
     write_iid(kUnknownIid, unknown_iid);
     write_iid(kSurfaceIid, surface_iid);
@@ -4304,7 +5712,7 @@ TEST_P(D3D12TiledTest, UpdateAndCopyTileMappingsUseTheTilePool) {
     EXPECT_FALSE(h->backend.tile_calls[0].has_pool);
     ASSERT_EQ(h->backend.tile_calls[0].mappings.size(), 2u);
     EXPECT_EQ(h->backend.tile_calls[0].mappings[0].pool_tile,
-              graphics::BACKEND_TILE_UNMAPPED);
+              ::vitreo::graphics::BACKEND_TILE_UNMAPPED);
 
     // A bad flag and a non-reserved resource change nothing.
     const usize before = h->backend.tile_calls.size();
@@ -4571,7 +5979,7 @@ TEST_P(D3D12TiledTest, PackedTailIsReportedAndMapped) {
         EXPECT_EQ(tile.packed, i == 5) << i;
         if (i < 5) EXPECT_EQ(tile.level, i == 4 ? 1u : 0u) << i;
         EXPECT_EQ(h->backend.tile_calls[0].mappings[i].pool_tile,
-                  graphics::BACKEND_TILE_UNMAPPED);
+                  ::vitreo::graphics::BACKEND_TILE_UNMAPPED);
     }
     // Seven would run past the resource.
     write_run(7);
@@ -4912,7 +6320,7 @@ std::vector<u8> dxbc_stage(const std::vector<u32>& tokens,
         blob.insert(blob.end(), chunk.second.begin(), chunk.second.end());
     }
     u8 hash[16]{};
-    graphics::dxbc_container_checksum(blob.data(), at, hash);
+    ::vitreo::graphics::dxbc_container_checksum(blob.data(), at, hash);
     std::memcpy(blob.data() + 4, hash, sizeof(hash));
     return blob;
 }
@@ -5071,7 +6479,7 @@ TEST_P(D3D12Test, GeometryShaderDrawsThroughTheLoweredPasses) {
     EXPECT_TRUE(h->backend.draws[0].capture);
     EXPECT_EQ(h->backend.draws[0].vertex_count, 4u);
     EXPECT_EQ(h->backend.draws[0].topology,
-              graphics::BackendPrimitiveTopology::PointList);
+              ::vitreo::graphics::BackendPrimitiveTopology::PointList);
     ASSERT_EQ(h->backend.dispatches.size(), 1u);
     EXPECT_EQ(h->backend.dispatches[0].groups, 4u);
     EXPECT_TRUE(h->backend.dispatches[0].in0);
@@ -5083,18 +6491,18 @@ TEST_P(D3D12Test, GeometryShaderDrawsThroughTheLoweredPasses) {
     EXPECT_TRUE(h->backend.draws[1].srv1);
     EXPECT_EQ(h->backend.draws[1].vertex_count, 4u);
     EXPECT_EQ(h->backend.draws[1].topology,
-              graphics::BackendPrimitiveTopology::PointList);
+              ::vitreo::graphics::BackendPrimitiveTopology::PointList);
     // The pass-through pipeline declares the class of what it draws: Metal
     // refuses a vertex function that writes [[render_target_array_index]]
     // (every pass-through does) when inputPrimitiveTopology is unspecified.
     const auto passthrough = std::find_if(
         h->backend.pipeline_descs.begin(), h->backend.pipeline_descs.end(),
-        [](const graphics::BackendPipelineDesc& desc) {
-            return desc.vertex_entry_point == graphics::kGsPassthroughEntryPoint;
+        [](const ::vitreo::graphics::BackendPipelineDesc& desc) {
+            return desc.vertex_entry_point == ::vitreo::graphics::kGsPassthroughEntryPoint;
         });
     ASSERT_NE(passthrough, h->backend.pipeline_descs.end());
     EXPECT_EQ(passthrough->input_primitive_class,
-              graphics::BackendPrimitiveClass::Point);
+              ::vitreo::graphics::BackendPrimitiveClass::Point);
 }
 
 void prepare_point_gs_draw(Harness& h, GuestAddr list, GuestAddr pso,
@@ -5148,17 +6556,17 @@ TEST_P(D3D12Test, GeometryShaderCaptureKeepsEachInstancesId) {
     h->write_ptr(kArray, list);
     (void)h->com(queue, CommandQueueSlot::ExecuteCommandLists, {{1}, {kArray}});
 
-    // Every instance is captured by one GPU-assembled draw (its argument
-    // block {2, 3, 0, 5} read by the resolve kernel, which keys the records
-    // draw-relative and leaves SV_InstanceID to the key), expanded by one
-    // dispatch and drawn by one pass-through: not three of each.
+    // Every instance is captured by one draw (records keyed draw-relative,
+    // SV_InstanceID left to the key), expanded by one dispatch and drawn by
+    // one pass-through: not three of each. The CPU knows this draw's counts,
+    // so no kernel resolves them and no copy carries them.
     ASSERT_EQ(h->backend.draws.size(), 2u);
     EXPECT_TRUE(h->backend.draws[0].capture);
-    EXPECT_TRUE(h->backend.draws[0].indirect);
+    EXPECT_FALSE(h->backend.draws[0].indirect);
     EXPECT_FALSE(h->backend.draws[0].indexed);
     EXPECT_FALSE(h->backend.draws[1].capture);
-    ASSERT_EQ(h->backend.dispatches.size(), 2u);
-    EXPECT_EQ(h->backend.dispatches[0].entry, "vitreo_ia_resolve");
+    ASSERT_EQ(h->backend.dispatches.size(), 1u);
+    EXPECT_NE(h->backend.dispatches[0].entry, "vitreo_ia_resolve");
 }
 
 /// Learn (DrawIndexedInstanced): StartIndexLocation is the first index read
@@ -5214,14 +6622,102 @@ void expect_lowered_points(const FakeBackend& backend, u32 points) {
     EXPECT_EQ(backend.draws[0].index_count, points);
     EXPECT_EQ(backend.draws[0].vertex_count, 0u);
     EXPECT_EQ(backend.draws[0].topology,
-              graphics::BackendPrimitiveTopology::PointList);
+              ::vitreo::graphics::BackendPrimitiveTopology::PointList);
     ASSERT_EQ(backend.dispatches.size(), 1u);
     EXPECT_EQ(backend.dispatches[0].groups, points);
     EXPECT_FALSE(backend.draws[1].capture);
     EXPECT_FALSE(backend.draws[1].indexed);
     EXPECT_EQ(backend.draws[1].vertex_count, points);
     EXPECT_EQ(backend.draws[1].topology,
-              graphics::BackendPrimitiveTopology::PointList);
+              ::vitreo::graphics::BackendPrimitiveTopology::PointList);
+}
+
+// Learn (D3D12_INDEX_BUFFER_VIEW): BufferLocation is a GPU VA inside a
+// buffer; the draw reads that buffer from that byte. An engine draws many
+// meshes from one pooled buffer at a new offset each draw: within one list,
+// each draw binds its own offset, a second buffer binds that buffer, and a
+// buffer released and replaced between lists binds the new one (VAs are
+// never reused; the replay's range memo is per memory).
+TEST_P(D3D12Test, IndexBufferOffsetChangeBetweenDrawsWithSameResource) {
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    const GuestAddr root = make_root(*h, dev, 0);
+    prime_gfx(*h, root, D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT);
+    const auto& l = layout::D3D12_GRAPHICS_PIPELINE_STATE_DESC[GetParam()];
+    put_shader(*h, kData + 0x2000, point_vertex_shader(), l.VS, l.VS_pShaderBytecode,
+               l.VS_BytecodeLength);
+    ASSERT_EQ(h->com(dev, DeviceSlot::CreateGraphicsPipelineState,
+                     {{kDesc}, {h->iid(IID_ID3D12PIPELINESTATE)}, {kOut}}),
+              S_OK);
+    const GuestAddr pso = h->read_ptr(kOut);
+    GuestAddr pool = 0, other = 0;
+    ASSERT_EQ(h->buffer(dev, D3D12_HEAP_TYPE_UPLOAD, 4096,
+                        D3D12_RESOURCE_STATE_GENERIC_READ, pool), S_OK);
+    ASSERT_EQ(h->buffer(dev, D3D12_HEAP_TYPE_UPLOAD, 4096,
+                        D3D12_RESOURCE_STATE_GENERIC_READ, other), S_OK);
+    const auto& ib = layout::D3D12_INDEX_BUFFER_VIEW[GetParam()];
+    const GuestAddr view = kData + 0x1700;
+    const auto draw_from = [&](GuestAddr list, GuestAddr resource, u64 offset) {
+        const u64 va = h->com(resource, ResourceSlot::GetGPUVirtualAddress, {}, true);
+        h->w64(view + ib.BufferLocation, va + offset);
+        h->w32(view + ib.SizeInBytes, 64);
+        h->w32(view + ib.Format, DXGI_FORMAT_R16_UINT);
+        (void)h->com(list, GraphicsCommandListSlot::IASetIndexBuffer, {{view}});
+        (void)h->com(list, GraphicsCommandListSlot::DrawIndexedInstanced,
+                     {{3}, {1}, {0}, {0}, {0}});
+    };
+    const auto record = [&](auto&& body) {
+        const GuestAddr alloc = h->allocator(dev);
+        GuestAddr list = 0;
+        EXPECT_EQ(h->try_list(dev, alloc, list), S_OK);
+        (void)h->com(list, GraphicsCommandListSlot::SetPipelineState, {{pso}});
+        (void)h->com(list, GraphicsCommandListSlot::SetGraphicsRootSignature, {{root}});
+        (void)h->com(list, GraphicsCommandListSlot::IASetPrimitiveTopology,
+                     {{D3D_PRIMITIVE_TOPOLOGY_POINTLIST}});
+        body(list);
+        EXPECT_EQ(h->com(list, GraphicsCommandListSlot::Close, {}), S_OK);
+        h->write_ptr(kArray, list);
+        (void)h->com(queue, CommandQueueSlot::ExecuteCommandLists, {{1}, {kArray}});
+    };
+    h->backend.draws.clear();
+    record([&](GuestAddr list) {
+        draw_from(list, pool, 0);
+        draw_from(list, pool, 256);
+        draw_from(list, pool, 1024);
+        draw_from(list, other, 512);
+        draw_from(list, pool, 2048);
+    });
+    ASSERT_EQ(h->backend.draws.size(), 5u);
+    const auto* pool_buffer = h->backend.draws[0].index_buffer;
+    ASSERT_NE(pool_buffer, nullptr);
+    const u64 base = h->backend.draws[0].index_offset;
+    EXPECT_EQ(h->backend.draws[1].index_buffer, pool_buffer);
+    EXPECT_EQ(h->backend.draws[1].index_offset, base + 256);
+    EXPECT_EQ(h->backend.draws[2].index_buffer, pool_buffer);
+    EXPECT_EQ(h->backend.draws[2].index_offset, base + 1024);
+    ASSERT_NE(h->backend.draws[3].index_buffer, nullptr);
+    EXPECT_NE(h->backend.draws[3].index_buffer, pool_buffer);
+    const auto* other_buffer = h->backend.draws[3].index_buffer;
+    EXPECT_EQ(h->backend.draws[4].index_buffer, pool_buffer);
+    EXPECT_EQ(h->backend.draws[4].index_offset, base + 2048);
+    // Released (no list references it any more) and replaced.
+    EXPECT_EQ(h->com(pool, 2, {}), 0u);
+    GuestAddr replacement = 0;
+    ASSERT_EQ(h->buffer(dev, D3D12_HEAP_TYPE_UPLOAD, 4096,
+                        D3D12_RESOURCE_STATE_GENERIC_READ, replacement), S_OK);
+    h->backend.draws.clear();
+    record([&](GuestAddr list) {
+        draw_from(list, replacement, 0);
+        draw_from(list, replacement, 128);
+        draw_from(list, other, 512);
+    });
+    ASSERT_EQ(h->backend.draws.size(), 3u);
+    const auto* replacement_buffer = h->backend.draws[0].index_buffer;
+    ASSERT_NE(replacement_buffer, nullptr);
+    EXPECT_NE(replacement_buffer, other_buffer);
+    EXPECT_EQ(h->backend.draws[1].index_buffer, replacement_buffer);
+    EXPECT_EQ(h->backend.draws[1].index_offset, h->backend.draws[0].index_offset + 128);
+    EXPECT_EQ(h->backend.draws[2].index_buffer, other_buffer);
 }
 
 // Learn (DrawIndexedInstanced / D3D12_INDEX_BUFFER_VIEW): the indexes are
@@ -5300,7 +6796,11 @@ TEST_P(D3D12Test, GeometryShaderDrawReadsGpuOnlyIndexBuffer) {
     EXPECT_TRUE(h->backend.draws[0].indexed);
     EXPECT_TRUE(h->backend.draws[0].indirect);
     EXPECT_FALSE(h->backend.draws[1].capture);
-    EXPECT_EQ(h->backend.dispatches.size(), 2u);
+    // The resolve, vitreo_ia_replicate (every instance past the first), the
+    // expansion.
+    ASSERT_EQ(h->backend.dispatches.size(), 3u);
+    EXPECT_EQ(h->backend.dispatches[0].entry, "vitreo_ia_resolve");
+    EXPECT_EQ(h->backend.dispatches[1].entry, "vitreo_ia_replicate");
     // The list's upload copy, then only GPU-timeline copies of the resolved
     // counts (4 bytes): no read-back of the 6 index bytes.
     ASSERT_FALSE(h->backend.stream.empty());
@@ -5515,11 +7015,11 @@ TEST_P(D3D12Test, IndirectTessellatedDrawCountsHsInvocationsOnTheGpu) {
 
     u32 vertex_counts = 0;
     for (const auto& dispatch : h->backend.dispatches) {
-        if (dispatch.entry != graphics::kStatsVerticesEntryPoint) continue;
+        if (dispatch.entry != ::vitreo::graphics::kStatsVerticesEntryPoint) continue;
         ++vertex_counts;
-        EXPECT_NE(dispatch.stats_flags & graphics::STATS_FLAG_ADD_HS_INVOCATIONS,
+        EXPECT_NE(dispatch.stats_flags & ::vitreo::graphics::STATS_FLAG_ADD_HS_INVOCATIONS,
                   0u);
-        EXPECT_NE(dispatch.stats_flags & graphics::STATS_FLAG_ADD_IA_PRIMITIVES,
+        EXPECT_NE(dispatch.stats_flags & ::vitreo::graphics::STATS_FLAG_ADD_IA_PRIMITIVES,
                   0u);
     }
     EXPECT_EQ(vertex_counts, 1u);
@@ -5653,9 +7153,9 @@ TEST_P(D3D12Test, RenderPassRecordsClearsAndBindsAtTier0) {
         DXGI_FORMAT_D24_UNORM_S8_UINT, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL,
         D3D12_RESOURCE_STATE_DEPTH_WRITE);
     ASSERT_GE(h->backend.textures.size(), 4u);
-    graphics::BackendTexture2D* color0 = h->backend.textures[0];
-    graphics::BackendTexture2D* color1 = h->backend.textures[1];
-    graphics::BackendTexture2D* depth32 = h->backend.textures[2];
+    ::vitreo::graphics::BackendTexture2D* color0 = h->backend.textures[0];
+    ::vitreo::graphics::BackendTexture2D* color1 = h->backend.textures[1];
+    ::vitreo::graphics::BackendTexture2D* depth32 = h->backend.textures[2];
 
     const auto heap = [&](u32 type, u32 count) {
         const auto& l = layout::D3D12_DESCRIPTOR_HEAP_DESC[is64];
@@ -5764,9 +7264,9 @@ TEST_P(D3D12Test, RenderPassRecordsClearsAndBindsAtTier0) {
         (void)h->com(list, GraphicsCommandListSlot::DrawInstanced,
                      {{4}, {1}, {0}, {0}});
     };
-    const auto has_pass = [&](graphics::BackendTexture2D* c0,
-                              graphics::BackendTexture2D* c1,
-                              graphics::BackendTexture2D* depth) {
+    const auto has_pass = [&](::vitreo::graphics::BackendTexture2D* c0,
+                              ::vitreo::graphics::BackendTexture2D* c1,
+                              ::vitreo::graphics::BackendTexture2D* depth) {
         for (const auto& pass : h->backend.passes) {
             if (pass.color_targets[0] == c0 && pass.color_targets[1] == c1 &&
                 pass.depth_stencil_target == depth) {
@@ -5775,7 +7275,7 @@ TEST_P(D3D12Test, RenderPassRecordsClearsAndBindsAtTier0) {
         }
         return false;
     };
-    const auto color_clears = [&](graphics::BackendTexture2D* tex) {
+    const auto color_clears = [&](::vitreo::graphics::BackendTexture2D* tex) {
         std::vector<std::array<float, 4>> out;
         for (const auto& clear : h->backend.rt_clears) {
             if (clear.texture == tex) out.push_back(clear.color);
@@ -6069,14 +7569,14 @@ TEST_P(D3D12Test, RenderPassSuspendResumeKeepsTheLocalRenderTarget) {
     const auto close = [&](GuestAddr list) {
         ASSERT_EQ(h->com(list, GraphicsCommandListSlot::Close, {}), S_OK);
     };
-    const auto passes_of = [&](graphics::BackendTexture2D* tex) {
+    const auto passes_of = [&](::vitreo::graphics::BackendTexture2D* tex) {
         u32 n = 0;
         for (const auto& pass : h->backend.passes) {
             if (pass.color_targets[0] == tex) ++n;
         }
         return n;
     };
-    const auto clears_of = [&](graphics::BackendTexture2D* tex) {
+    const auto clears_of = [&](::vitreo::graphics::BackendTexture2D* tex) {
         std::vector<std::array<float, 4>> out;
         for (const auto& clear : h->backend.rt_clears) {
             if (clear.texture == tex) out.push_back(clear.color);
@@ -6491,6 +7991,151 @@ TEST_P(D3D12Test, StateObjectsAndLifetimeTrackersAnswerAsMeasured) {
               E_INVALIDARG);
 }
 
+TEST_P(D3D12Test, HeapWindowCreationDoesNotBlockDescriptorPublication) {
+    const GuestAddr dev = h->device();
+    RootSignatureDesc rs;
+    RootParameter table;
+    table.parameter_type = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    table.shader_visibility = D3D12_SHADER_VISIBILITY_ALL;
+    RootDescriptorRange range;
+    range.range_type = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
+    range.num_descriptors = 1;
+    range.base_shader_register = 0;
+    table.ranges.push_back(range);
+    rs.parameters.push_back(table);
+    RootParameter srv_table;
+    srv_table.parameter_type = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    RootDescriptorRange srv;
+    srv.range_type = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    srv.num_descriptors = ~u32{0};
+    srv_table.ranges.push_back(srv);
+    rs.parameters.push_back(srv_table);
+    std::vector<u8> blob;
+    std::string error;
+    ASSERT_EQ(serialize_root_signature(rs, ROOT_SIGNATURE_VERSION_1_0, blob,
+                                       error),
+              S_OK)
+        << error;
+    const GuestAddr blob_at = kData + 0x10000;
+    ASSERT_TRUE(h->memory.write_bytes(blob_at, blob.data(), blob.size()).is_ok());
+    ASSERT_EQ(h->com(dev, DeviceSlot::CreateRootSignature,
+                     {{0}, {blob_at}, {blob.size()},
+                      {h->iid(IID_ID3D12ROOTSIGNATURE)}, {kOut}}),
+              S_OK);
+    const GuestAddr root = h->read_ptr(kOut);
+    const GuestAddr shader = kData + 0x11000;
+    ASSERT_TRUE(h->memory
+                    .write_bytes(shader, binding_cs_big,
+                                 sizeof(binding_cs_big))
+                    .is_ok());
+    const auto& cl = layout::D3D12_COMPUTE_PIPELINE_STATE_DESC[GetParam()];
+    for (u32 i = 0; i < cl.size; i += 4) h->w32(kDesc + i, 0);
+    h->write_ptr(kDesc + cl.pRootSignature, root);
+    h->write_ptr(kDesc + cl.CS_pShaderBytecode, shader);
+    h->write_ptr(kDesc + cl.CS_BytecodeLength, sizeof(binding_cs_big));
+    ASSERT_EQ(h->com(dev, DeviceSlot::CreateComputePipelineState,
+                     {{kDesc}, {h->iid(IID_ID3D12PIPELINESTATE)}, {kOut}}),
+              S_OK);
+    const GuestAddr pso = h->read_ptr(kOut);
+
+    const auto& hd = layout::D3D12_DESCRIPTOR_HEAP_DESC[GetParam()];
+    h->w32(kDesc + hd.Type, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    h->w32(kDesc + hd.NumDescriptors, 65536);
+    h->w32(kDesc + hd.Flags, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE);
+    h->w32(kDesc + hd.NodeMask, 0);
+    ASSERT_EQ(h->com(dev, DeviceSlot::CreateDescriptorHeap,
+                     {{kDesc}, {h->iid(IID_ID3D12DESCRIPTORHEAP)}, {kOut}}),
+              S_OK);
+    const GuestAddr heap = h->read_ptr(kOut);
+    h->w64(kOut2, 0);
+    ASSERT_EQ(h->com(heap, DescriptorHeapSlot::GetCPUDescriptorHandleForHeapStart,
+                     {{kOut2}}),
+              GetParam() ? kOut2 : static_cast<u32>(kOut2));
+    const u64 cpu = h->read_ptr(kOut2);
+    h->w64(kOut2, 0);
+    ASSERT_EQ(h->com(heap, DescriptorHeapSlot::GetGPUDescriptorHandleForHeapStart,
+                     {{kOut2}}),
+              GetParam() ? kOut2 : static_cast<u32>(kOut2));
+    const u64 gpu = h->r64(kOut2);
+
+    GuestAddr data = 0;
+    GuestAddr counter = 0;
+    ASSERT_EQ(h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT, 256,
+                        D3D12_RESOURCE_STATE_UNORDERED_ACCESS, data,
+                        D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS),
+              S_OK);
+    ASSERT_EQ(h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT, 8192,
+                        D3D12_RESOURCE_STATE_UNORDERED_ACCESS, counter,
+                        D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS),
+              S_OK);
+    const auto& ul = layout::D3D12_UNORDERED_ACCESS_VIEW_DESC[GetParam()];
+    const auto write_uav = [&](GuestAddr counter_resource, u64 counter_offset) {
+        for (u32 i = 0; i < ul.size; i += 4) h->w32(kDesc + i, 0);
+        h->w32(kDesc + ul.Format, DXGI_FORMAT_UNKNOWN);
+        h->w32(kDesc + ul.ViewDimension, D3D12_UAV_DIMENSION_BUFFER);
+        h->w64(kDesc + ul.Buffer_FirstElement, 0);
+        h->w32(kDesc + ul.Buffer_NumElements, 4);
+        h->w32(kDesc + ul.Buffer_StructureByteStride, 8);
+        h->w64(kDesc + ul.Buffer_CounterOffsetInBytes, counter_offset);
+        h->w32(kDesc + ul.Buffer_Flags, 0);
+        (void)h->com(dev, DeviceSlot::CreateUnorderedAccessView,
+                     {{data}, {counter_resource}, {kDesc}, {cpu}});
+    };
+    const GuestAddr queue = h->queue(dev);
+    const auto dispatch_once = [&]() {
+        const GuestAddr alloc = h->allocator(dev);
+        GuestAddr list = 0;
+        EXPECT_EQ(h->try_list(dev, alloc, list), S_OK);
+        if (list == 0) return;
+        (void)h->com(list, GraphicsCommandListSlot::SetPipelineState, {{pso}});
+        (void)h->com(list, GraphicsCommandListSlot::SetComputeRootSignature,
+                     {{root}});
+        h->write_ptr(kArray, heap);
+        (void)h->com(list, GraphicsCommandListSlot::SetDescriptorHeaps,
+                     {{1}, {kArray}});
+        (void)h->com(list, GraphicsCommandListSlot::SetComputeRootDescriptorTable,
+                     {{0}, Harness::wide(gpu)});
+        (void)h->com(list, GraphicsCommandListSlot::SetComputeRootDescriptorTable,
+                     {{1}, Harness::wide(gpu)});
+        (void)h->com(list, GraphicsCommandListSlot::Dispatch, {{1}, {1}, {1}});
+        EXPECT_EQ(h->com(list, GraphicsCommandListSlot::Close, {}), S_OK);
+        h->write_ptr(kArray, list);
+        (void)h->com(queue, CommandQueueSlot::ExecuteCommandLists,
+                     {{1}, {kArray}});
+    };
+
+    write_uav(counter, 0);
+    auto* object = h->manager->frontend().find<DescriptorHeap>(heap, Kind::DescriptorHeap);
+    ASSERT_NE(object, nullptr);
+    // Write a disjoint slot while replay allocates its unpublished mirror.
+    // The first publication must seed from this latest null descriptor.
+    object->write(object->records.data() + 1, object->records[0]);
+    const Descriptor latest{};
+    std::future<void> writer;
+    bool published_during_allocation = false;
+    unsigned allocations = 0;
+    h->backend.before_descriptor_table_create = [&] {
+        if (++allocations != 1) return;
+        writer = std::async(std::launch::async, [&] {
+            object->write(object->records.data() + 1, latest);
+        });
+        published_during_allocation =
+            writer.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+    };
+    dispatch_once();
+    h->backend.before_descriptor_table_create = {};
+    if (writer.valid()) writer.get();
+    ASSERT_NE(allocations, 0u);
+    EXPECT_TRUE(published_during_allocation);
+    ASSERT_NE(object->window, nullptr);
+    EXPECT_EQ(object->records[1].type, DescriptorType::None);
+    EXPECT_EQ(object->window->dirty_position[1], 0u);
+    namespace gfx = ::vitreo::graphics;
+    EXPECT_EQ(object->window->side_words[gfx::kDescriptorHeapWindowSideWords +
+                                          gfx::kDescriptorHeapWindowNullWord],
+              gfx::kDescriptorHeapWindowNullBit);
+}
+
 TEST_P(D3D12Test, ComputeShaderUavCounterUsesTheDescriptorsCounterResource) {
     const GuestAddr dev = h->device();
     RootSignatureDesc rs;
@@ -6610,6 +8255,83 @@ TEST_P(D3D12Test, ComputeShaderUavCounterUsesTheDescriptorsCounterResource) {
     EXPECT_EQ(h->backend.dispatches[0].uav_counter_offset, 4096u);
 }
 
+// Windows oracle d3d12_a51_indirect_ranges_probe.expected (both ABIs): the
+// final packed record, not its trailing stride padding, must fit the logical
+// resource. MaxCommandCount=0 reads no arguments but still validates count.
+TEST_P(D3D12Test, IndirectArgumentRangesMatchWindowsCloseValidation) {
+    const GuestAddr dev = h->device();
+    const auto& sig = layout::D3D12_COMMAND_SIGNATURE_DESC[GetParam()];
+    const auto& arg = layout::D3D12_INDIRECT_ARGUMENT_DESC[GetParam()];
+    const GuestAddr arg_at = kData + 0x5000;
+    const GuestAddr sig_at = kData + 0x5100;
+    for (u32 i = 0; i < arg.size; i += 4) h->w32(arg_at + i, 0);
+    h->w32(arg_at + arg.Type, D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED);
+    for (u32 i = 0; i < sig.size; i += 4) h->w32(sig_at + i, 0);
+    h->w32(sig_at + sig.ByteStride, 32);
+    h->w32(sig_at + sig.NumArgumentDescs, 1);
+    h->write_ptr(sig_at + sig.pArgumentDescs, arg_at);
+    ASSERT_EQ(h->com(dev, DeviceSlot::CreateCommandSignature,
+                     {{sig_at}, {0}, {h->iid(IID_ID3D12COMMANDSIGNATURE)}, {kOut}}),
+              S_OK);
+    const GuestAddr signature = h->read_ptr(kOut);
+    GuestAddr args = 0, count = 0;
+    ASSERT_EQ(h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT, 64,
+                        D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT, args), S_OK);
+    ASSERT_EQ(h->buffer(dev, D3D12_HEAP_TYPE_UPLOAD, 4,
+                        D3D12_RESOURCE_STATE_GENERIC_READ, count), S_OK);
+    ASSERT_EQ(h->com(count, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+    h->w32(h->read_ptr(kOut2), 0);
+
+    const auto& hd = layout::D3D12_HEAP_DESC[GetParam()];
+    for (u32 i = 0; i < hd.size; i += 4) h->w32(kDesc + i, 0);
+    h->w64(kDesc + hd.SizeInBytes, 3u * 65536u);
+    h->w32(kDesc + hd.Properties_Type, D3D12_HEAP_TYPE_DEFAULT);
+    h->w32(kDesc + hd.Flags, D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS);
+    ASSERT_EQ(h->com(dev, DeviceSlot::CreateHeap,
+                     {{kDesc}, {h->iid(IID_ID3D12HEAP)}, {kOut}}), S_OK);
+    const GuestAddr heap = h->read_ptr(kOut);
+    const auto& rd = layout::D3D12_RESOURCE_DESC[GetParam()];
+    for (u32 i = 0; i < rd.size; i += 4) h->w32(kDesc2 + i, 0);
+    h->w32(kDesc2 + rd.Dimension, D3D12_RESOURCE_DIMENSION_BUFFER);
+    h->w64(kDesc2 + rd.Width, 64);
+    h->w32(kDesc2 + rd.Height, 1);
+    ASSERT_TRUE(h->memory.write_u16(kDesc2 + rd.DepthOrArraySize, 1).is_ok());
+    ASSERT_TRUE(h->memory.write_u16(kDesc2 + rd.MipLevels, 1).is_ok());
+    h->w32(kDesc2 + rd.SampleDesc_Count, 1);
+    h->w32(kDesc2 + rd.Layout, D3D12_TEXTURE_LAYOUT_ROW_MAJOR);
+    ASSERT_EQ(h->com(dev, DeviceSlot::CreatePlacedResource,
+                     {{heap}, Harness::wide(65536), {kDesc2},
+                      {D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT}, {0},
+                      {h->iid(IID_ID3D12RESOURCE)}, {kOut}}), S_OK);
+    const GuestAddr placed = h->read_ptr(kOut);
+    struct Case { u32 max_count; u64 offset; bool counted; u64 count_offset; u64 hr; };
+    constexpr Case cases[] = {
+        {2, 0, false, 0, S_OK}, {2, 12, false, 0, S_OK},
+        {2, 16, false, 0, E_INVALIDARG}, {1, 64, false, 0, E_INVALIDARG},
+        {0, 64, false, 0, S_OK}, {0, 68, false, 0, S_OK},
+        {0, 1, false, 0, E_INVALIDARG},
+        {1, ~u64{3}, false, 0, E_INVALIDARG},
+        {~u32{0}, 0, false, 0, E_INVALIDARG},
+        {2, 0, true, 0, S_OK}, {3, 0, true, 0, E_INVALIDARG},
+        {1, 0, true, 4, E_INVALIDARG}, {0, 0, true, 4, E_INVALIDARG},
+    };
+    for (const GuestAddr resource : {args, placed}) {
+        for (const auto& c : cases) {
+            SCOPED_TRACE(::testing::Message() << "placed=" << (resource == placed)
+                << " max=" << c.max_count << " offset=" << c.offset
+                << " counted=" << c.counted << " count_offset=" << c.count_offset);
+            const GuestAddr alloc = h->allocator(dev);
+            GuestAddr list = 0;
+            ASSERT_EQ(h->try_list(dev, alloc, list), S_OK);
+            (void)h->com(list, GraphicsCommandListSlot::ExecuteIndirect,
+                         {{signature}, {c.max_count}, {resource},
+                          Harness::wide(c.offset), {c.counted ? count : 0},
+                          Harness::wide(c.count_offset)});
+            EXPECT_EQ(h->com(list, GraphicsCommandListSlot::Close, {}), c.hr);
+        }
+    }
+}
+
 // Learn (D3D12_DRAW_ARGUMENTS): VertexCountPerInstance, InstanceCount,
 // StartVertexLocation, StartInstanceLocation. A bare ExecuteIndirect leaves
 // those words in the argument buffer, and the lowered geometry draw
@@ -6680,9 +8402,11 @@ TEST_P(D3D12Test, IndirectGeometryDrawReadsTheArgumentBuffer) {
     EXPECT_TRUE(h->backend.draws[0].capture);
     EXPECT_TRUE(h->backend.draws[0].indirect);
     EXPECT_FALSE(h->backend.draws[1].capture);
-    ASSERT_EQ(h->backend.dispatches.size(), 2u);
+    // The resolve (one threadgroup), vitreo_ia_replicate, the expansion.
+    ASSERT_EQ(h->backend.dispatches.size(), 3u);
     EXPECT_EQ(h->backend.dispatches[0].groups, 1u);
-    EXPECT_GT(h->backend.dispatches[1].groups, 5u);
+    EXPECT_EQ(h->backend.dispatches[1].entry, "vitreo_ia_replicate");
+    EXPECT_GT(h->backend.dispatches[2].groups, 5u);
     EXPECT_EQ(d3d12::g_replay_cpu_waits.load(), waits_before)
         << "the indirect geometry draw waited for the GPU";
 }
@@ -6897,10 +8621,8 @@ TEST_P(D3D12Test, CompositionVirtualSurfaceScrollMovesTheRealizedRectangle) {
     // dcomp.h IDCompositionVirtualSurface.
     const u8 virtual_iid[16] = {0x51, 0x1C, 0x47, 0xAE, 0x53, 0x5F, 0x24, 0x4A,
                                 0x8D, 0x3E, 0xD0, 0xC3, 0x9C, 0x30, 0xB3, 0xF0};
-    const u8 dxgi_surface_iid[16] = {
-        0x6C, 0xB5, 0xFC, 0xCA, 0xC3, 0x6A, 0x89, 0x48,
-        0xBF, 0x47, 0x9E, 0x23, 0xBB, 0xD2, 0x60, 0xEC};
-    ASSERT_TRUE(h->memory.write_bytes(kDxgiIid, dxgi_surface_iid, 16).is_ok());
+    const auto dxgi_surface_iid = guid_to_le_bytes(kIID_IDXGISurface);
+    ASSERT_TRUE(h->memory.write_bytes(kDxgiIid, dxgi_surface_iid.data(), 16).is_ok());
     ASSERT_TRUE(h->memory.write_bytes(kSurfaceIid, surface_iid, 16).is_ok());
     ASSERT_TRUE(h->memory.write_bytes(kVirtualIid, virtual_iid, 16).is_ok());
 
@@ -7414,12 +9136,10 @@ TEST_P(D3D12Test, CompositionVirtualSurfaceTrimLeavesTheHoleUndrawn) {
     constexpr GuestAddr kMapped = kData + 0x3220;
     const u8 desktop_iid[16] = {0xFE, 0x33, 0x46, 0x5F, 0x08, 0x1E, 0xB8, 0x4C,
                                 0x8C, 0x75, 0xCE, 0x24, 0x33, 0x3F, 0x56, 0x02};
-    const u8 dxgi_surface_iid[16] = {
-        0x6C, 0xB5, 0xFC, 0xCA, 0xC3, 0x6A, 0x89, 0x48,
-        0xBF, 0x47, 0x9E, 0x23, 0xBB, 0xD2, 0x60, 0xEC};
+    const auto dxgi_surface_iid = guid_to_le_bytes(kIID_IDXGISurface);
     ASSERT_TRUE(h->memory.write_bytes(kDcompIid, desktop_iid, 16).is_ok());
     constexpr GuestAddr kDxgiIid = kData + 0x3280;
-    ASSERT_TRUE(h->memory.write_bytes(kDxgiIid, dxgi_surface_iid, 16).is_ok());
+    ASSERT_TRUE(h->memory.write_bytes(kDxgiIid, dxgi_surface_iid.data(), 16).is_ok());
 
     auto dcall = [&](auto&& fn, std::vector<Harness::Arg> args,
                      float xmm1 = 0.0f) {

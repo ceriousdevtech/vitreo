@@ -1,23 +1,17 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 #pragma once
 /// @file d3d11_test_guids.hpp
-/// @brief IIDs the D3D11 tests hand to QueryInterface (a plain POD GUID).
+/// @brief IIDs the D3D11 tests hand to QueryInterface.
 
 #include "d3d11_test_common.hpp"
 
+#include <vitreo/graphics_iids.hpp>
+
 namespace vitreo::winapi::d3d11_test {
 
-struct Guid {
-    u32 data1;
-    u16 data2;
-    u16 data3;
-    u8 data4[8];
-};
-static_assert(sizeof(Guid) == 16);
+using Guid = vitreo::Guid;
 
-constexpr Guid IID_IDXGIDEVICE{
-    0x54EC77FAu, 0x1377u, 0x44E6u,
-    {0x8C, 0x32, 0x88, 0xFD, 0x5F, 0x44, 0xC8, 0x4C}};
+constexpr Guid IID_IDXGIDEVICE = kIID_IDXGIDevice;
 constexpr Guid IID_IDXGIFACTORY1{
     0x770AAE78u, 0xF26Fu, 0x4DBAu,
     {0xA8, 0x29, 0x25, 0x3C, 0x83, 0xD1, 0xB3, 0x87}};

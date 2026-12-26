@@ -245,6 +245,27 @@ TEST_P(WriteWatchSpan, BulkStoreTracksInteriorSlotsAndOnlyTouchedPages) {
 INSTANTIATE_TEST_SUITE_P(AddressWidths, WriteWatchSpan,
     ::testing::Values(u64{0x18000000}, u64{0x118000000}));
 
+// Stores are first compared with the span all regions lie in: its edges count
+// as inside.
+TEST(WriteWatchEdges, FirstAndLastByteOfTheRegionsAreRecordedAndNeighboursAreNot) {
+    constexpr u64 page = write_watch::kGuestPage;
+    const u64 low = 0x118000000, high = low + 6 * page;
+    u8 dirty[2] = {}, armed[2] = {};
+    write_watch::register_region(low, 2 * page, &dirty[0], &armed[0], false);
+    write_watch::register_region(high, 2 * page, &dirty[1], &armed[1], false);
+    write_watch::record_store(low - 8, 8);
+    write_watch::record_store(high + 2 * page, 8);
+    write_watch::record_store(low + 3 * page, 8);
+    EXPECT_EQ(dirty[0], 0);
+    EXPECT_EQ(dirty[1], 0);
+    write_watch::record_store(low - 7, 8);
+    write_watch::record_store(high + 2 * page - 1, 8);
+    EXPECT_EQ(dirty[0], 1);
+    EXPECT_EQ(dirty[1], 2);
+    write_watch::unregister_region(low);
+    write_watch::unregister_region(high);
+}
+
 TEST_F(WriteWatchHardware, BulkStoreUnprotectsEveryOverlappedSlot) {
     constexpr u64 page = write_watch::kGuestPage;
     auto* mapping = static_cast<u8*>(::mmap(nullptr, 8 * page,

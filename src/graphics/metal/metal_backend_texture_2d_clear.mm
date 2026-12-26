@@ -56,7 +56,7 @@ bool MetalBackendTexture2D::clear_render_target(
     const std::array<float, 4>& color) {
     if (m_plane1 && !m_plane1->clear_render_target(color)) return false;
     if (!valid() || !m_desc.render_target) return false;
-    // Clear every mip — sampling an uninitialised higher level reads
+    // Clear every mip -- sampling an uninitialised higher level reads
     // as neon green on Apple GPUs (a 64² render-target mip chain).
     for (unsigned level = 0; level < m_desc.mip_levels; ++level) {
         if (!clear_render_target_level(color, level)) return false;
@@ -154,6 +154,42 @@ bool MetalBackendTexture2D::clear_depth_stencil_aspects(
     return true;
 }
 
+void MetalBackendTexture2D::discard_subresource(unsigned mip_level,
+                                                unsigned array_slice,
+                                                bool depth, bool stencil) {
+    // A load action matters only for an attachment. A planar texture keeps
+    // its contents (also a defined outcome).
+    if (!valid() || mip_level >= m_desc.mip_levels ||
+        array_slice >= m_desc.array_size || m_plane1 != nullptr) {
+        return;
+    }
+    CsBeginPass begin{};
+    begin.discard_only = true;
+    begin.render_target_array_length = 1;
+    if (m_desc.render_target && !m_desc.depth_stencil) {
+        begin.colors[0] = native_handle();
+        begin.color_count = 1;
+        begin.color_levels[0] = mip_level;
+        begin.color_slices[0] = array_slice;
+    } else if (m_desc.depth_stencil) {
+        const FormatInfo format = format_table(m_desc.pixel_format);
+        const bool has_stencil = format.mtl_pixel_format == 255 ||  // Depth24Unorm_Stencil8
+                                 format.mtl_pixel_format == 260;    // Depth32Float_Stencil8
+        stencil = stencil && has_stencil;
+        if (!depth && !stencil) return;
+        begin.depth = m_texture->handle();
+        begin.depth_level = mip_level;
+        begin.depth_slice = array_slice;
+        begin.stencil = has_stencil;
+        begin.depth_load_discard = depth;
+        begin.stencil_load_discard = stencil;
+    } else {
+        return;
+    }
+    const u64 pass_id = MetalSubmitQueue::instance().record_begin_pass(begin);
+    MetalSubmitQueue::instance().record_end_pass(pass_id);
+}
+
 bool MetalBackendTexture2D::fill_depth_stencil(
     bool stencil_plane, float depth, u8 stencil, unsigned mip_level,
     unsigned first_array_slice, unsigned array_size, unsigned x, unsigned y,
@@ -244,14 +280,42 @@ bool MetalBackendTexture2D::fill_texels(
         view.mip_levels = 1;
         view.first_array_slice = 0;
         view.array_size = m_desc.array_size;
-        void* handle = view.pixel_format == PixelFormat::Unknown
-                           ? nullptr
-                           : native_shader_handle(view, true);
-        if (handle != nullptr &&
-            record_fill_dispatch(false, handle, texel, texel_bytes, x, y,
-                                 first_array_slice, width, height,
-                                 array_size)) {
-            return true;
+        id<MTLTexture> texture = (__bridge id<MTLTexture>)native_handle();
+        const bool uint_view =
+            view.pixel_format != PixelFormat::Unknown && texture != nil &&
+            ((texture.usage & MTLTextureUsagePixelFormatView) != 0 ||
+             static_cast<MTLPixelFormat>(
+                 format_table(view.pixel_format).mtl_pixel_format) ==
+                 texture.pixelFormat);
+        if (uint_view) {
+            void* handle = native_shader_handle(view, true);
+            if (handle != nullptr &&
+                record_fill_dispatch(false, handle, texel, texel_bytes, x, y,
+                                     first_array_slice, width, height,
+                                     array_size)) {
+                return true;
+            }
+        } else if (texture != nil &&
+                   m_desc.channel_swizzle ==
+                       BackendTexture2DDesc::ChannelSwizzle::Identity) {
+            // A compressible UAV (uav_needs_format_view): the channel values
+            // whose store in the texture's own format gives these bits,
+            // through a same-format view (no PixelFormatView needed).
+            TypedFillValue value{};
+            if (typed_fill_value(typed_fill_format(
+                                     static_cast<u32>(texture.pixelFormat)),
+                                 texel, texel_bytes, value)) {
+                view.pixel_format = PixelFormat::Unknown;  // own format
+                void* handle = native_shader_handle(view, true);
+                void* pipeline = MetalDevice::instance().fill_typed_pipeline(
+                    false, static_cast<unsigned>(value.kind));
+                if (handle != nullptr &&
+                    record_fill_dispatch_with(pipeline, handle, value.value,
+                                              x, y, first_array_slice, width,
+                                              height, array_size)) {
+                    return true;
+                }
+            }
         }
     }
     // Any other texture: blit a buffer of the texel into each slice.

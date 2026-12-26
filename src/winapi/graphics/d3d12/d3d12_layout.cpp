@@ -3,14 +3,16 @@
 
 #include "core/memory/guest_memory.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/graphics/common/dxgi_format_traits.hpp"
 #include "winapi/graphics/d3d11/d3d11_internal.hpp"
 
+#include <vitreo/common.hpp>
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <limits>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 namespace {
 
@@ -128,6 +130,12 @@ constexpr std::array<FormatLayout, 192> make_format_table() {
 }
 
 constexpr std::array<FormatLayout, 192> kFormats = make_format_table();
+static_assert([] {
+    for (u32 format = 0; format < kFormats.size(); ++format) {
+        if (kFormats[format].planes != dxgi_plane_count(format)) return false;
+    }
+    return true;
+}(), "Footprint plane layouts must agree with the measured FORMAT_INFO counts");
 
 const FormatLayout* format_layout(u32 format) {
     if (format >= kFormats.size() || kFormats[format].planes == 0) return nullptr;
@@ -135,10 +143,6 @@ const FormatLayout* format_layout(u32 format) {
 }
 
 bool is_sampler_feedback(u32 format) { return format == 189 || format == 190; }
-
-u64 align_up(u64 value, u64 alignment) {
-    return (value + alignment - 1) / alignment * alignment;
-}
 
 /// A mip's extent. MipLevels may exceed the full chain (measured: 65535 on a
 /// 64x32 texture is accepted), and the runtime's shifts then wrap the way
@@ -509,8 +513,7 @@ u32 resolved_mip_levels(const ResourceDesc& desc) noexcept {
 }
 
 u32 format_plane_count(u32 dxgi_format) noexcept {
-    const FormatLayout* fl = format_layout(dxgi_format);
-    return fl == nullptr ? 0u : fl->planes;
+    return dxgi_plane_count(dxgi_format);
 }
 
 u64 subresource_count(const ResourceDesc& desc) noexcept {
@@ -567,7 +570,7 @@ bool copyable_footprints(const ResourceDesc& desc, u32 first, u32 num, u64 base_
             f.width = static_cast<u32>(desc.width);
             f.height = 1;
             f.depth = 1;
-            f.row_pitch = static_cast<u32>(align_up(desc.width, TEXTURE_DATA_PITCH_ALIGNMENT));
+            f.row_pitch = static_cast<u32>(round_up_to_multiple<u64>(desc.width, TEXTURE_DATA_PITCH_ALIGNMENT));
             f.num_rows = 1;
             f.row_size = desc.width;
             if (each) each(0, f);
@@ -608,13 +611,13 @@ bool copyable_footprints(const ResourceDesc& desc, u32 first, u32 num, u64 base_
                           : 1u;
         Footprint f;
         f.format = p.format;
-        f.width = static_cast<u32>(align_up(std::max(1u, w), p.block_w));
-        f.height = static_cast<u32>(align_up(std::max(1u, h), p.block_h));
+        f.width = static_cast<u32>(round_up_to_multiple<u64>(std::max(1u, w), p.block_w));
+        f.height = static_cast<u32>(round_up_to_multiple<u64>(std::max(1u, h), p.block_h));
         f.depth = d;
         f.row_size = static_cast<u64>(f.width / p.block_w) * p.bytes;
-        f.row_pitch = static_cast<u32>(align_up(f.row_size, pitch_alignment));
+        f.row_pitch = static_cast<u32>(round_up_to_multiple<u64>(f.row_size, pitch_alignment));
         f.num_rows = f.height / p.block_h;
-        if (i != 0) relative = static_cast<u32>(align_up(last_end, TEXTURE_DATA_PLACEMENT_ALIGNMENT));
+        if (i != 0) relative = static_cast<u32>(round_up_to_multiple<u64>(last_end, TEXTURE_DATA_PLACEMENT_ALIGNMENT));
         f.offset = base_offset + relative;
         const u64 size =
             (static_cast<u64>(f.num_rows) * f.depth - 1) * f.row_pitch + f.row_size;
@@ -677,7 +680,7 @@ u64 texture_placement_size(u64 backend_size, u64 backend_alignment, u64 alignmen
     if (alignment == 0) return 0;
     const u64 slack = backend_alignment > alignment ? backend_alignment - alignment : 0;
     if (backend_size > ~u64{0} - slack - alignment) return 0;
-    return align_up(backend_size + slack, alignment);
+    return round_up_to_multiple<u64>(backend_size + slack, alignment);
 }
 
 u64 placed_backend_offset(u64 heap_offset, u64 backend_alignment) noexcept {
@@ -710,8 +713,6 @@ bool castable_formats_ok(const ResourceDesc& desc, const CastableFormats& castab
                          const LayoutCaps& caps) {
     return castable_ok(desc, castable, caps);
 }
-
-namespace {
 
 bool texture_allocation(const ResourceDesc& desc, const LayoutCaps& caps, u64& size,
                         u64& alignment) {
@@ -752,11 +753,9 @@ bool texture_allocation(const ResourceDesc& desc, const LayoutCaps& caps, u64& s
         },
         total);
     if (!ok) sum = 0;
-    size = align_up(std::max<u64>(sum * std::max(1u, desc.sample_count), 1), alignment);
+    size = round_up_to_multiple<u64>(std::max<u64>(sum * std::max(1u, desc.sample_count), 1), alignment);
     return true;
 }
-
-}  // namespace
 
 AllocationInfo resource_allocation_info(u32 visible_mask, const std::vector<ResourceDesc>& descs,
                                         const std::vector<CastableFormats>& castable,
@@ -781,20 +780,20 @@ AllocationInfo resource_allocation_info(u32 visible_mask, const std::vector<Reso
             // every adapter.
             size = desc.width > caps.max_buffer_width
                        ? BUFFER_TOO_LARGE_SIZE
-                       : align_up(desc.width, DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT);
+                       : round_up_to_multiple<u64>(desc.width, DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT);
         } else if (!texture_allocation(desc, caps, size, alignment)) {
             return invalid;
         }
         // Learn: "the C++ algorithm for calculating a structure size and
         // alignment" -- each member at its alignment, the whole padded to the
         // largest.
-        const u64 offset = align_up(running, alignment);
+        const u64 offset = round_up_to_multiple<u64>(running, alignment);
         entries[i] = {offset, alignment, size};
         running = offset + size;
         max_alignment = std::max(max_alignment, alignment);
     }
     if (per_resource != nullptr) *per_resource = std::move(entries);
-    return {align_up(running, max_alignment), max_alignment};
+    return {round_up_to_multiple<u64>(running, max_alignment), max_alignment};
 }
 
 void guest_get_resource_allocation_info(GuestMemory& memory, const LayoutCaps& caps,

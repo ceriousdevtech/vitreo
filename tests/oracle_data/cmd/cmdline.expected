@@ -1,0 +1,56 @@
+#stdout 373
+plain
+a 
+b
+t.bat [arg1 "arg 2"]
+t.bat [s]
+t.bat [q]
+  spaced
+nospace
+glued
+upper
+[1]
+[!x!]
+[2]
+[%~dp0]
+
+quiet
+dq
+""
+"a" "b"
+"a" "b"
+"a" "b"
+el=0
+kept 
+el=0
+kept2 
+el=3
+usize=10
+asize=6
+u2size=2
+ho %cmdcmdline:~-20%
+[cmd  /c echo [%cmdcmdline%]]
+x
+y
+f
+t
+/c inner
+quoted switch"
+caret
+el=0
+blk
+blk2
+zz_child=[]
+%undefined_zz%
+50%%
+
+#stderr 330
+The syntax of the command is incorrect.
+'"echo"' is not recognized as an internal or external command,
+operable program or batch file.
+'""echo""' is not recognized as an internal or external command,
+operable program or batch file.
+'/c' is not recognized as an internal or external command,
+operable program or batch file.
+
+#exit 0

@@ -2,14 +2,13 @@
 // Vitreo - x86_64 native backend: guest entry and exit stubs
 //
 // Three shared, thread-independent stubs. Thread-independent because every
-// slot they touch is reached as fs:[offset], and the FS carrier holds the running
+// slot they touch is reached through GS, whose base is the running
 // thread's own TEB -- so one copy of this code serves every guest thread.
 //
 // Offsets MUST match core/cpu/x64/native64_layout.hpp. X64Native64Test
 // .LayoutMatchesStubs checks the pairing.
 //
-// Nothing here may call libc: these run on an FS-carrier guest thread, where
-// the host's TLS pointer no longer exists.
+// Host libc is unavailable while GS points to a guest TEB.
 
 #define N64_RAX      0x1E00
 #define N64_RCX      0x1E08
@@ -32,42 +31,94 @@
 #define N64_HOSTRSP  0x1E90
 #define N64_REASON   0x1E98
 #define N64_FXSAVE   0x1C00
-#define N64_REPAIR_RDI 0x1EC8
-#define N64_REPAIR_RIP 0x1ED0
 
 #define EXIT_SENTINEL 0
 #define EXIT_THUNK    1
 #define EXIT_FAULT    2
 
+// Host-owned phase values shared with Native64Phase.
+#define PHASE_HOST     0
+#define PHASE_BOUNDARY 1
+#define PHASE_GUEST    2
+
+// SysV has RSP % 16 == 8 on entry. Allocate 512 aligned FXSAVE bytes,
+// then room for the original FS selector and the phase-word pointer.
+#define INLINE_HOST_FS    512
+#define INLINE_PHASE_WORD 520
+#define HOST_GS_BASE      528
+#define HOST_GS_SELF      536
+#define HOST_RESULT       544
+#define INLINE_FRAME_SIZE 552
+
+// XNU machdep_call_table64[3] updates the current thread's user GS base.
+#define SET_TSD_BASE 0x03000003
+#define EXIT_SETUP_FAILED 3
+
 .text
 
-// ---------------------------------------------------------------------------
-// uint64_t native64_enter(uint16_t fs_selector)   [%di] -> reason in %rax
-//
-// Called from C++ on a guest thread. Reloads the FS TEB carrier, parks the host frame,
-// loads the guest register file from the TEB block, and jumps to the guest.
-//
-// **The selector must be reloaded on every entry.** A GS base that came from
-// an LDT descriptor does not survive a kernel transition: the kernel restores
-// the standard selectors, so GS comes back as the null selector with base 0.
-// It is not restored for us and there is no notification. compat32 has the
-// same constraint and answers it the same way -- it calls set_fs_selector()
-// once per run() rather than once per thread.
-//
-// Getting this wrong is silent and looks like a guest bug: with GS null the
-// loads below read low memory instead of the TEB, the whole register file
-// comes back zero, and the jump goes to address 0.
-//
-// Control comes back through _native64_collect or _native64_sentinel, both of
-// which reload N64_HOSTRSP and `ret` -- so from the caller's point of view
-// this is an ordinary call that returns once the guest stops.
-// ---------------------------------------------------------------------------
 .globl _native64_enter
 .p2align 4
 _native64_enter:
-    // TEB carrier first: every access below depends on it.
-    movw    %di, %fs
+    xorq    %rdx, %rdx
+    jmp     Lnative64_boundary
 
+// (guest TEB, host GS base, optional phase word)
+// Signals are masked before entry. No host C++ can observe the guest's
+// selector, direction flag or FP state, including after a Mach fault exit.
+.globl _native64_enter_inline
+.p2align 4
+_native64_enter_inline:
+Lnative64_boundary:
+    subq    $INLINE_FRAME_SIZE, %rsp
+    fxsave64 (%rsp)
+    movw    %fs, INLINE_HOST_FS(%rsp)
+    movq    %rdx, INLINE_PHASE_WORD(%rsp)
+    movq    %rsi, HOST_GS_BASE(%rsp)
+    movq    %gs:0, %rax
+    movq    %rax, HOST_GS_SELF(%rsp)
+    testq   %rdx, %rdx
+    jz      Lnative64_switch
+    movl    $PHASE_BOUNDARY, (%rdx)
+Lnative64_switch:
+    movq    %rdi, %r8
+    movl    $SET_TSD_BASE, %eax
+    syscall
+    cmpq    %r8, %gs:0x30
+    jne     Lnative64_setup_failed
+    xorl    %eax, %eax
+    movw    %ax, %fs
+    movq    %r8, %rdi
+    movq    INLINE_PHASE_WORD(%rsp), %rsi
+    callq   Lnative64_enter_frame
+    jmp     Lnative64_restore
+Lnative64_setup_failed:
+    movl    $EXIT_SETUP_FAILED, %eax
+Lnative64_restore:
+    movq    %rax, HOST_RESULT(%rsp)
+    movq    HOST_GS_BASE(%rsp), %rdi
+    movl    $SET_TSD_BASE, %eax
+    syscall
+    movq    HOST_GS_SELF(%rsp), %rax
+    cmpq    %rax, %gs:0
+    jne     Lnative64_restore_failed
+    movw    INLINE_HOST_FS(%rsp), %fs
+    cld
+    fxrstor64 (%rsp)
+    movq    INLINE_PHASE_WORD(%rsp), %r11
+    testq   %r11, %r11
+    jz      Lnative64_return
+    movl    $PHASE_HOST, (%r11)
+Lnative64_return:
+    movq    HOST_RESULT(%rsp), %rax
+    addq    $INLINE_FRAME_SIZE, %rsp
+    retq
+Lnative64_restore_failed:
+    // A C++ return with the wrong GS would corrupt host TLS.
+    ud2
+
+// ---------------------------------------------------------------------------
+// The shared boundary has installed the guest GS base.
+Lnative64_enter_frame:
     // Preserve the host's callee-saved registers on the host stack. The guest
     // owns all sixteen while it runs, so nothing may be left live in one.
     pushq   %rbp
@@ -77,23 +128,15 @@ _native64_enter:
     pushq   %r14
     pushq   %r15
 
-    // Resolve the TEB once through the architectural self pointer. If GS was
-    // cleared, offset 0x30 is in the unmapped null page and the Mach bridge
-    // repairs it. Once cached, a later preemption cannot redirect any of this
-    // boundary's transfer accesses into mapped low memory.
-    .globl _native64_enter_fs_probe
-_native64_enter_fs_probe:
-    movq    %fs:0x30, %r11
-    testq   %r11, %r11
-    jz      _native64_enter_fs_trap
-    cmpq    %r11, 0x30(%r11)
-    jne     _native64_enter_fs_trap
-    .globl _native64_enter_fs_probe_end
-_native64_enter_fs_probe_end:
+    movq    %rdi, %r11
 
     // Park the host stack pointer where every exit path can find it.
     movq    %rsp, N64_HOSTRSP(%r11)
+    testq   %rsi, %rsi
+    jz      Lnative64_load_guest
+    movl    $PHASE_GUEST, (%rsi)
 
+Lnative64_load_guest:
     // Load the guest register file. RAX last: it carries the jump target.
     movq    N64_FLAGS(%r11), %rax
     pushq   %rax
@@ -125,14 +168,10 @@ _native64_enter_fs_probe_end:
     movq    N64_R11(%r11), %r11
     retq
 
-.globl _native64_enter_fs_trap
-_native64_enter_fs_trap:
-    ud2
-
 // ---------------------------------------------------------------------------
 // _native64_collect -- guest called an imported API.
 //
-// Reached by the guest-side thunk stub `call *%fs:N64_COLLECT`, so the top of
+// Reached by the guest-side thunk stub `call *%gs:N64_COLLECT`, so the top of
 // the guest stack holds the address just past that stub, which is the slot's
 // dispatch gateway and therefore the thunk's identity.
 //
@@ -144,23 +183,15 @@ _native64_enter_fs_trap:
 .globl _native64_collect
 .p2align 4
 _native64_collect:
-    // Preserve R11 and the guest flags, then validate and cache the TEB base.
+    // Preserve R11 and the guest flags, then load the TEB base.
     pushq   %r11
     pushfq
-    .globl _native64_collect_fs_probe
-_native64_collect_fs_probe:
-    movq    %fs:0x30, %r11
-    testq   %r11, %r11
-    jz      _native64_collect_fs_trap
-    cmpq    %r11, 0x30(%r11)
-    jne     _native64_collect_fs_trap
-    .globl _native64_collect_fs_probe_end
-_native64_collect_fs_probe_end:
+    movq    %gs:0x30, %r11
     movq    %rax, N64_RAX(%r11)
     movq    8(%rsp), %rax
     movq    %rax, N64_R11(%r11)
 
-    // The validation changed flags, so publish the copy saved before it.
+    // Publish the flags saved at the boundary.
     popq    %rax
     movq    %rax, N64_FLAGS(%r11)
 
@@ -177,10 +208,6 @@ _native64_collect_fs_probe_end:
 
     jmp     _native64_capture_rest
 
-.globl _native64_collect_fs_trap
-_native64_collect_fs_trap:
-    ud2
-
 // ---------------------------------------------------------------------------
 // _native64_sentinel -- guest returned to the address pushed as its return.
 //
@@ -191,15 +218,7 @@ _native64_collect_fs_trap:
 _native64_sentinel:
     pushq   %r11
     pushfq
-    .globl _native64_sentinel_fs_probe
-_native64_sentinel_fs_probe:
-    movq    %fs:0x30, %r11
-    testq   %r11, %r11
-    jz      _native64_sentinel_fs_trap
-    cmpq    %r11, 0x30(%r11)
-    jne     _native64_sentinel_fs_trap
-    .globl _native64_sentinel_fs_probe_end
-_native64_sentinel_fs_probe_end:
+    movq    %gs:0x30, %r11
     movq    %rax, N64_RAX(%r11)
     movq    8(%rsp), %rax
     movq    %rax, N64_R11(%r11)
@@ -224,10 +243,6 @@ _native64_sentinel_fs_probe_end:
     // spelled out so it cannot depend on layout.
     jmp     _native64_capture_rest
 
-.globl _native64_sentinel_fs_trap
-_native64_sentinel_fs_trap:
-    ud2
-
 // ---------------------------------------------------------------------------
 // _native64_process_sentinel -- the return address of a thread's outermost
 // frame (the process-return sentinel). Same capture as _native64_sentinel; a
@@ -246,16 +261,12 @@ _native64_process_sentinel:
 // detail into the transfer block, so nothing is captured here; this only
 // unwinds to the host frame.
 //
-// GS must be reloaded first. An exception can reset the segment registers, and
-// every access below is GS-relative -- the bridge passes the selector in %di.
-// ---------------------------------------------------------------------------
+// The Mach bridge passes the registered TEB in RDI.
 .globl _native64_fault_return
 .p2align 4
 _native64_fault_return:
-    movw    %di, %fs
-    movq    %fs:0x30, %r11
-    movq    $EXIT_FAULT, %rax
-    movq    %rax, N64_REASON(%r11)
+    movq    %rdi, %r11
+    movq    $EXIT_FAULT, N64_REASON(%r11)
 
     // Reason in RAX for the caller, as the shared tail does.
     movq    $EXIT_FAULT, %rax
@@ -267,25 +278,6 @@ _native64_fault_return:
     popq    %rbx
     popq    %rbp
     retq
-
-// ---------------------------------------------------------------------------
-// _native64_fs_repair -- resume a native64 thread whose FS carrier was cleared.
-//
-// The Mach bridge parks the interrupted RIP and RDI in the registered TEB,
-// puts the LDT selector in RDI, and redirects here. Loading GS in the thread
-// itself is required: thread_set_state accepts a selector but macOS does not
-// reload its hidden descriptor base. MOV does. Neither MOV nor JMP changes
-// flags, and RDI is restored before returning to the interrupted instruction,
-// so the guest observes no state change.
-// ---------------------------------------------------------------------------
-.globl _native64_fs_repair
-.p2align 4
-_native64_fs_repair:
-    movw    %di, %fs
-    movq    %fs:0x30, %rdi
-    movq    N64_REPAIR_RIP(%rdi), %rdi
-    xchgq   %rdi, %fs:N64_REPAIR_RDI
-    jmpq    *%fs:N64_REPAIR_RIP
 
 // ---------------------------------------------------------------------------
 // Shared tail: save the registers both exits treat identically, restore the
@@ -310,11 +302,6 @@ _native64_capture_rest:
     movq    %r14, N64_R14(%r11)
     movq    %r15, N64_R15(%r11)
 
-    // Hand the exit reason back in RAX. C++ running on a guest thread must
-    // never read it through GS: an LDT selector does not survive a kernel
-    // transition, so a GS-relative load in ordinary compiled code faults at a
-    // small absolute address the moment one happens. Inside a stub GS is
-    // known-good, because entry reloaded it and nothing here traps.
     movq    N64_REASON(%r11), %rax
 
     // Back onto the host stack, then unwind exactly what _native64_enter

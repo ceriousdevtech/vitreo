@@ -15,6 +15,7 @@
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
 #include "winapi/media/mfplay/mfplay.hpp"
+#include <vitreo/com_iids.hpp>
 
 #include <algorithm>
 #include <cstring>
@@ -53,9 +54,9 @@ constexpr u16 VT_EMPTY = 0, VT_UI4 = 19, VT_I8 = 20, VT_UI8 = 21, VT_CLSID = 72;
 constexpr u32 F_ONE = 0x3f800000u;   // 1.0f
 constexpr u32 F_MINUS7 = 0xc0e00000u; // -7.0f, the probe's untouched marker
 
-struct G { u32 a; u16 b, c; u8 d[8]; };
+using G = vitreo::Guid;
 // mfplay.h / unknwn.h / mfidl.h / mfapi.h
-constexpr G IID_IUnknown_G{0, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+constexpr G IID_IUnknown_G = kIID_IUnknown;
 constexpr G IID_IMFPMediaPlayer_G{0xA714590A, 0x58AF, 0x430a, {0x85, 0xBF, 0x44, 0xF5, 0xEC, 0x83, 0x8D, 0x85}};
 constexpr G IID_IMFPMediaItem_G{0x90EB3E6B, 0xECBF, 0x45cc, {0xB1, 0xDA, 0xC6, 0xFE, 0x3E, 0xA7, 0x0D, 0x57}};
 constexpr G IID_IMFPMediaPlayerCallback_G{0x766C8FFB, 0x5FDB, 0x4fea, {0xA2, 0x8D, 0xB9, 0x12, 0x99, 0x6F, 0x51, 0xBD}};
@@ -1186,8 +1187,7 @@ BOTH(UnimplementedPathsFailWithDocumentedCodes) {
     EXPECT_EQ(F.events[0].hr, MF_E_TOPO_UNSUPPORTED_HR);
     EXPECT_EQ(F.player(p, P_GetMediaItem, {F.OUT}), MF_E_NOT_FOUND_HR);
     // QueryInterface(IPropertyStore): not offered.
-    const G IID_IPropertyStore_G{0x886d8eeb, 0x8cf2, 0x4446, {0x8d, 0x02, 0xcd, 0xba, 0x1d, 0xbd, 0xcf, 0x99}};
-    F.put_guid(F.GUIDBUF, IID_IPropertyStore_G);
+    F.put_guid(F.GUIDBUF, kIID_IPropertyStore);
     EXPECT_EQ(F.player(p, P_QueryInterface, {F.GUIDBUF, F.OUT}), E_NOINTERFACE_HR);
     EXPECT_EQ(F.call("MFPCreateMediaPlayerEx", {0, 0, 0, 0, 0, 0, 0}), E_NOTIMPL_HR);
     EXPECT_EQ(F.player(p, P_Shutdown), S_OK_HR);

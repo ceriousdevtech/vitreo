@@ -37,7 +37,7 @@
 #include <signal.h>
 #include <mach/mach_time.h>
 
-// Declared in windowing/cocoa/objc_helpers.h — must stay out of the
+// Declared in windowing/cocoa/objc_helpers.h -- must stay out of the
 // anonymous namespace above, which would give them internal linkage.
 
 bool main_bundle_declares_application_icon() {
@@ -61,6 +61,10 @@ bool main_bundle_declares_application_icon() {
            [(NSDictionary*)icons count] != 0;
 }
 
+bool main_bundle_names_application() {
+    return [[NSBundle mainBundle] bundleIdentifier] != nil;
+}
+
 void set_process_application_name(NSString* name) {
     if (!name || [name length] == 0) return;
 
@@ -80,7 +84,7 @@ void set_process_application_name(NSString* name) {
 }
 
 // Shared with the cocoa_*.mm translation units through
-// windowing/cocoa/objc_helpers.h, so it must have external linkage —
+// windowing/cocoa/objc_helpers.h, so it must have external linkage --
 // it cannot live in the anonymous namespace above.
 vitreo::u64 continuous_tick_count_ms() noexcept {
     static const mach_timebase_info_data_t timebase = [] {
@@ -93,7 +97,7 @@ vitreo::u64 continuous_tick_count_ms() noexcept {
 }
 
 // =============================================================================
-// VtrAppActivationObserver — Cmd-Tab / deactivate exclusive fullscreen host
+// VtrAppActivationObserver -- Cmd-Tab / deactivate exclusive fullscreen host
 // =============================================================================
 
 @interface VtrAppActivationObserver : NSObject <NSApplicationDelegate>
@@ -103,11 +107,18 @@ vitreo::u64 continuous_tick_count_ms() noexcept {
 @implementation VtrAppActivationObserver
 - (void)appDidResignActive:(NSNotification*)notification {
     (void)notification;
-    if (_bridge) _bridge->on_app_did_resign_active();
+    if (!_bridge) return;
+    if (_bridge->menu_bar_handoff_active()) {
+        _bridge->finish_lent_activation();
+        return;
+    }
+    _bridge->on_app_did_resign_active();
 }
 - (void)appDidBecomeActive:(NSNotification*)notification {
     (void)notification;
-    if (_bridge) _bridge->on_app_did_become_active();
+    if (!_bridge || _bridge->return_lent_activation()) return;
+    _bridge->on_app_did_become_active();
+    _bridge->claim_menu_bar();
 }
 - (BOOL)applicationShouldHandleReopen:(NSApplication*)sender
                     hasVisibleWindows:(BOOL)flag {
@@ -123,8 +134,8 @@ vitreo::u64 continuous_tick_count_ms() noexcept {
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)sender {
     (void)sender;
     // [NSApp terminate:] would exit(0) the host without ExitProcess/WM_QUIT.
-    // Dock Quit / Cmd+Q still have to reach the guest: post WM_CLOSE and
-    // cancel host termination until begin_shutdown() (guest ExitProcess).
+    // Dock Quit / Cmd+Q ask the guest instead (request_guest_quit); host
+    // termination is cancelled until begin_shutdown() (guest ExitProcess).
     if (_bridge && _bridge->shutting_down()) {
         return NSTerminateNow;
     }
@@ -142,12 +153,22 @@ vitreo::u64 continuous_tick_count_ms() noexcept {
 
 namespace vitreo::windowing {
 
+void vtr_install_key_inject_modal_timer();  // cocoa_event_pump.mm
+
 // =============================================================================
 // NSApplication Bootstrap
 // =============================================================================
 
 void CocoaBridge::ensure_app_initialized() {
-    if (m_app_initialized) return;
+    if (m_app_initialized.load(std::memory_order_acquire)) return;
+    // NSApplication, NSProcessInfo and the main bundle's info dictionary are
+    // main-thread-only, and the main thread drains the main queue and reads
+    // this flag concurrently. Theme, tray and control-glyph paths reach here
+    // from guest threads.
+    if (![NSThread isMainThread]) {
+        vtr_run_on_main_sync(^{ ensure_app_initialized(); });
+        return;
+    }
 
     VITREO_TRACE( "[cocoa] Initializing NSApplication...\n");
 
@@ -180,11 +201,12 @@ void CocoaBridge::ensure_app_initialized() {
     }
 
     [NSApplication sharedApplication];
+    vtr_install_key_inject_modal_timer();
     // Activation policy and finishLaunching are deferred to finish_app_launch()
     // so the guest name, menu, and icon are ready before the Dock tile appears.
     VITREO_TRACE( "[cocoa] NSApplication pre-initialized (activation + launch deferred)\n");
 
-    m_app_initialized = true;
+    m_app_initialized.store(true, std::memory_order_release);
 }
 
 void CocoaBridge::finish_app_launch(const std::wstring& title) {
@@ -192,10 +214,9 @@ void CocoaBridge::finish_app_launch(const std::wstring& title) {
     m_app_launched = true;
 
     // The generated app bundle supplies the stable executable-derived Dock
-    // identity. The first guest window title is still useful for the initial
-    // application menu.
+    // identity, and the application menu carries the same name.
     NSString* name = nil;
-    if (!title.empty()) {
+    if (!title.empty() && !main_bundle_names_application()) {
         name = [[NSString alloc] initWithBytes:title.data()
                                         length:title.size() * sizeof(wchar_t)
                                       encoding:NSUTF32LittleEndianStringEncoding];
@@ -324,7 +345,7 @@ void CocoaBridge::finish_app_launch(const std::wstring& title) {
     VITREO_TRACE( "[cocoa] NSApplication finishLaunching complete\n");
 
     // Exclusive fullscreen sits above the menu bar. Without these observers it
-    // stays there after Cmd-Tab and blocks every other app — not how macOS
+    // stays there after Cmd-Tab and blocks every other app -- not how macOS
     // fullscreen/exclusive games behave.
     if (!m_app_activation_observer) {
         VtrAppActivationObserver* obs = [[VtrAppActivationObserver alloc] init];
@@ -381,6 +402,11 @@ CocoaBridge::~CocoaBridge() {
         m_cursor_clip_cocoa_active = false;
         m_cursor_clip_point_requested = false;
         (void)release_cursor_clip_point_lock();
+    });
+    vtr_run_on_main_sync(^{ cancel_guest_quit(); });
+    vtr_run_on_main_sync(^{
+        for (void* closer : m_closing_space_windows) ((VtrClosingSpaceWindow*)closer).bridge = nullptr;
+        m_closing_space_windows.clear();
     });
     stop_dock_session();
     // Frontends may already be destroyed. Tear down native monitors without
@@ -462,20 +488,7 @@ void CocoaBridge::begin_shutdown() noexcept {
 void CocoaBridge::request_guest_quit() {
     vtr_run_on_main_sync(^{
         broadcast_dock_session_quit();
-        if (!m_queue) return;
-        bool posted_close = false;
-        for (const auto& [hwnd, state] : m_windows) {
-            if (!state.ns_window) continue;
-            if (state.guest_style & WS::CHILD) continue;
-            MSG msg{};
-            msg.hwnd = hwnd;
-            msg.message = WM::CLOSE;
-            m_queue->post(msg);
-            posted_close = true;
-        }
-        if (!posted_close) {
-            m_queue->post_quit(0);
-        }
+        if (m_queue) start_guest_quit();
     });
 }
 

@@ -4,7 +4,7 @@
 ///
 /// `RunConfig` and `RunResult` describe a guest launch and its outcome, so
 /// they belong to the execution runtime rather than to the command-line front
-/// end that happens to build one — the CLI is one caller, and a supervised
+/// end that happens to build one -- the CLI is one caller, and a supervised
 /// child worker is another.
 ///
 /// Kept under their existing names deliberately: renaming them is a mechanical
@@ -72,6 +72,7 @@ struct RunConfig {
     std::string conpty_handles;
     std::string inherited_sync;
     std::string inherited_mappings;
+    std::string inherited_jobs;
     /// Internal UTF-16LE hexadecimal StartService arguments. The service
     /// dispatcher marshals these into ServiceMain argv after argv[0].
     std::vector<std::string> guest_service_arguments_utf16;

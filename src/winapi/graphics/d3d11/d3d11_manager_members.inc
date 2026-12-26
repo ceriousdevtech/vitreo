@@ -9,10 +9,7 @@
 
     GuestMemory& m_memory;
     bool m_is_64bit;
-    graphics::GraphicsBackendDevice& m_backend;
-    /// gs-ring: the geometry emulation's per-draw buffers
-    /// (d3d11_transient_ring.hpp), under the device lock like every draw.
-    TransientBufferRing m_transient{m_backend};
+    ::vitreo::graphics::GraphicsBackendDevice& m_backend;
     DxgiManager& m_dxgi;
     MethodThunks m_method_thunks{};
     GuestAddr m_region_base{0};
@@ -20,7 +17,8 @@
     /// Object storage grows in chunks, so this is not m_region_base +
     /// STORAGE_SIZE once the first chunk fills.
     GuestAddr m_region_end{0};
-    bool m_storage_ready{false};
+    std::atomic<bool> m_storage_ready{false};
+    std::mutex m_storage_mutex;
     GuestAddr m_device_vtable{0};
     GuestAddr m_context_vtable{0};
     GuestAddr m_dxgi_device_vtable{0};
@@ -53,6 +51,9 @@
     GuestAddr m_depth_stencil_state_vtable{0};
     GuestAddr m_sampler_state_vtable{0};
     GuestAddr m_video_context_vtable{0};
+    /// The object arena (m_next_object, m_region_end, the free list and set)
+    /// is one leaf section: objects are created and freed on any thread.
+    d3d11::LeafLock m_arena_lock;
     GuestAddr m_next_object{0};
     std::vector<GuestAddr> m_free_objects;
     /// Exactly the addresses in m_free_objects, so free_object's "already
@@ -68,12 +69,17 @@
     /// object the guest can never free. One map lets a single helper, called
     /// from the one free_object hook, cover every record type.
     bool m_shutting_down{false};
+    /// Its own leaf lock (child SetPrivateDataInterface runs on any thread);
+    /// the guest Release of an interface taken out of it runs after the lock.
+    d3d11::LeafLock m_private_data_interfaces_lock;
     std::unordered_map<GuestAddr,
                        std::unordered_map<GuidBytes, PrivateInterface, GuidHash>>
         m_private_data_interfaces;
     GuestFunctionCaller m_guest_call;
     std::function<bool(GuestAddr)> m_is_d3d12_device;
-    GuestAddr m_next_map_hint{0x64000000ull};
+    /// Where the next mapping's guest window is looked for: a hint only,
+    /// moved by Maps of every context (atomic).
+    std::atomic<GuestAddr> m_next_map_hint{0x64000000ull};
     PresentationViewResolver m_presentation_view_resolver;
     PresentationViewResolver m_foreign_surface_view_resolver;
     ForeignWindowResolver m_foreign_window_resolver;
@@ -90,7 +96,8 @@
         u32 src_y{0};
         /// The originating guest's Present SyncInterval, carried to the owner.
         u32 sync_interval{1};
-        std::shared_ptr<graphics::GpuCompletion> completion;
+        std::shared_ptr<::vitreo::graphics::GpuCompletion> completion;
+        std::shared_ptr<void> retained_storage;
     };
     std::mutex m_foreign_present_mutex;
     /// Learn ("Introduction to a device in Direct3D 11", "Threading
@@ -105,22 +112,22 @@
     // DXGI calls this frontend, and this frontend retains DXGI objects.
     // Sharing the owner lock avoids a DXGI <-> D3D11 lock inversion.
     std::recursive_mutex& m_api_mutex;
-    /// Set by a guest Draw* entry just before it calls execute_draw, which
-    /// takes it at once: that outermost draw alone may give the lock up
-    /// around a pipeline compile (draw_compile_may_release_lock). Nested
-    /// emulation draws find it clear.
-    bool m_draw_may_release_lock{false};
     std::condition_variable m_foreign_present_cv;
     std::unordered_map<u64, PendingForeignSurface> m_pending_foreign_surfaces;
-    std::unordered_set<u64> m_foreign_surfaces_in_flight;
+    std::unordered_map<u64, unsigned> m_foreign_surfaces_in_flight;
     std::jthread m_foreign_present_worker;
     std::unordered_map<u64, ExternalWindowSurface> m_external_surfaces;
-    std::unordered_map<GuestAddr, Device> m_devices;
+    /// Registries: read by every entry on every thread, written at device /
+    /// context / facet creation and destruction (RegistryMap).
+    d3d11::RegistryMap<GuestAddr, Device> m_devices;
     /// Backend answers format_caps_context() reads; queried once.
     mutable std::optional<d3d11::FormatCapsContext> m_format_caps_base;
     mutable std::once_flag m_format_caps_once;
-    std::unordered_map<GuestAddr, Interface> m_interfaces;
-    std::unordered_map<GuestAddr, Buffer> m_buffers;
+    /// The gate (set_media_decoder_caps): NV12 / P010 decoder output.
+    std::atomic<bool> m_media_decoder_caps{false};
+    d3d11::RegistryMap<GuestAddr, Interface> m_interfaces;
+    d3d11::ObjectMap<Buffer> m_buffers{m_object_table,
+        d3d11::ObjectKind::Buffer};
     /// Diagnostic only: what the last buffer destroyed at each object slot
     /// was, and who dropped its final reference (guest return address; 0 is
     /// an internal release such as an unbind). Object slots are reused LIFO,
@@ -131,155 +138,139 @@
         GuestAddr final_release_caller{0};
         GuestAddr create_caller{0};
     };
+    /// Both under the diagnostics leaf lock (buffers are created and
+    /// released on any thread).
+    d3d11::LeafLock m_buffer_diag_lock;
     std::unordered_map<GuestAddr, BufferTombstone> m_buffer_tombstones;
     std::unordered_map<GuestAddr, GuestAddr> m_buffer_create_callers;
-    /// Guest caller of the ID3D11Buffer::Release being executed, else 0.
-    GuestAddr m_releasing_caller{0};
-    std::unordered_map<GuestAddr, Texture2D> m_textures;
-    std::unordered_map<GuestAddr, ShaderResourceView>
-        m_shader_resource_views;
-    std::unordered_map<GuestAddr, UnorderedAccessView>
-        m_unordered_access_views;
-    std::unordered_map<GuestAddr, RenderTargetView> m_render_target_views;
-    std::unordered_map<GuestAddr, DepthStencilView> m_depth_stencil_views;
-    std::unordered_map<GuestAddr, Query> m_queries;
-    std::unordered_map<GuestAddr, Fence> m_fences;
-    std::unordered_map<GuestAddr, CommandList> m_command_lists;
-    std::unordered_map<GuestAddr, ClassLinkage> m_class_linkages;
-    std::unordered_map<GuestAddr, ClassInstance> m_class_instances;
+    /// Guest caller of the ID3D11Buffer::Release this thread is executing,
+    /// else 0.
+    static thread_local GuestAddr t_releasing_caller;
+    d3d11::ObjectMap<Texture2D> m_textures{m_object_table,
+        d3d11::ObjectKind::Texture};
+    d3d11::ObjectMap<ShaderResourceView> m_shader_resource_views{m_object_table,
+        d3d11::ObjectKind::ShaderResourceView};
+    d3d11::ObjectMap<UnorderedAccessView> m_unordered_access_views{m_object_table,
+        d3d11::ObjectKind::UnorderedAccessView};
+    d3d11::ObjectMap<RenderTargetView> m_render_target_views{m_object_table,
+        d3d11::ObjectKind::RenderTargetView};
+    d3d11::ObjectMap<DepthStencilView> m_depth_stencil_views{m_object_table,
+        d3d11::ObjectKind::DepthStencilView};
+    d3d11::ObjectMap<Query> m_queries{m_object_table,
+        d3d11::ObjectKind::Query};
+    d3d11::ObjectMap<Fence> m_fences{m_object_table,
+        d3d11::ObjectKind::Fence};
+    d3d11::ObjectMap<CommandList> m_command_lists{m_object_table,
+        d3d11::ObjectKind::CommandList};
+    d3d11::ObjectMap<ClassLinkage> m_class_linkages{m_object_table,
+        d3d11::ObjectKind::ClassLinkage};
+    d3d11::ObjectMap<ClassInstance> m_class_instances{m_object_table,
+        d3d11::ObjectKind::ClassInstance};
     GuestAddr m_class_linkage_vtable{0};
     GuestAddr m_class_instance_vtable{0};
     GuestAddr m_multithread_vtable{0};
-    std::unordered_map<GuestAddr, SwapChain> m_swap_chains;
-    std::unordered_map<GuestAddr, VertexShader> m_vertex_shaders;
+    d3d11::ObjectMap<SwapChain> m_swap_chains{m_object_table,
+        d3d11::ObjectKind::SwapChain};
+    d3d11::ObjectMap<VertexShader> m_vertex_shaders{m_object_table,
+        d3d11::ObjectKind::VertexShader};
+    /// Written at shader creation (any thread), read at draw: its own leaf
+    /// lock.
+    mutable d3d11::LeafLock m_msl_hashes_lock;
     std::unordered_map<const std::string*, u64> m_msl_hashes;
-    std::unordered_map<GuestAddr, PixelShader> m_pixel_shaders;
-    std::unordered_map<GuestAddr, ComputeShader> m_compute_shaders;
+    d3d11::ObjectMap<PixelShader> m_pixel_shaders{m_object_table,
+        d3d11::ObjectKind::PixelShader};
+    d3d11::ObjectMap<ComputeShader> m_compute_shaders{m_object_table,
+        d3d11::ObjectKind::ComputeShader};
     /// The compute shader whose Dispatch is binding its stage right now (0 for
     /// the GS/HS lowerings that share bind_compute_stage). Diagnostic only:
     /// names a volume UAV's writer for the render-target dump.
-    GuestAddr m_diag_binding_shader{0};
-    std::unordered_map<GuestAddr, GeometryShader> m_geometry_shaders;
-    std::unordered_map<GuestAddr, HullShader> m_hull_shaders;
-    std::unordered_map<GuestAddr, DomainShader> m_domain_shaders;
+    /// Per thread: set and read within one Dispatch.
+    static thread_local GuestAddr t_diag_binding_shader;
+    d3d11::ObjectMap<GeometryShader> m_geometry_shaders{m_object_table,
+        d3d11::ObjectKind::GeometryShader};
+    d3d11::ObjectMap<HullShader> m_hull_shaders{m_object_table,
+        d3d11::ObjectKind::HullShader};
+    d3d11::ObjectMap<DomainShader> m_domain_shaders{m_object_table,
+        d3d11::ObjectKind::DomainShader};
     u32 m_device_removed_cookie{0};
-    /// ID3D11Device3::CreateTexture2D1 / CreateTexture3D1 hand their
-    /// D3D11_TEXTURE_LAYOUT to the base creators' body (device methods 5 and
-    /// 6) through this, which the body takes (and resets) on entry.
-    u32 m_pending_texture_layout{0};
     /// ID3DDeviceContextState objects, and which one each context's live
     /// bindings belong to (0 until the first SwapDeviceContextState).
-    struct DeviceContextStateObject {
+    struct DeviceContextStateObject : d3d11::RecordHeader {
         GuestAddr interface_address{0};
         GuestAddr device_owner{0};
-        u32 ref_count{1};
-        /// The references the application holds (see retain_object).
-        u32 public_refs{1};
         u32 feature_level{0};
         /// EmulatedInterface was ID3D10Device or ID3D10Device1.
         bool d3d10{false};
-        /// The bindings this state holds while it is NOT the context's.
+        /// The bindings this state holds while it is not the context's.
         ContextState stored{};
         PrivateDataStore private_data;
     };
-    std::unordered_map<GuestAddr, DeviceContextStateObject>
-        m_device_context_states;
-    std::unordered_map<GuestAddr, GuestAddr> m_active_context_state;
-    /// Stream-out machinery, created on first use.
-    std::unique_ptr<graphics::BackendTexture2D> m_stream_out_target;
-    /// Zeros bound to an input slot the input layout reads but the guest left
-    /// unbound: D3D11.3 8.19.2 treats it as a buffer of size 0, every fetch
-    /// out of bounds, which returns 0 (plus the missing-component defaults).
-    std::unique_ptr<graphics::BackendBuffer> m_zero_vertex_buffer;
-    std::unique_ptr<graphics::BackendComputePipeline> m_stream_out_repack;
-    std::unique_ptr<graphics::BackendComputePipeline> m_stream_out_prepare;
-    std::unique_ptr<graphics::BackendComputePipeline> m_stream_out_compact;
-    std::unique_ptr<graphics::BackendComputePipeline> m_stream_out_drawauto;
-    /// Stats record for streaming draws no query is watching.
-    std::shared_ptr<graphics::BackendBuffer> m_stream_out_scratch_stats;
-    /// Indirect draws through the emulations: the resolve kernel, the
-    /// capture capacity (records) it is sized for -- raised when a draw
-    /// overflowed it -- and the resolves whose overflow flag is unread.
-    std::unique_ptr<graphics::BackendComputePipeline> m_ia_resolve;
-    /// PIPELINE_STATISTICS kernels, by entry point (pipeline_stats.hpp).
-    std::map<std::string, std::unique_ptr<graphics::BackendComputePipeline>>
+    d3d11::ObjectMap<DeviceContextStateObject> m_device_context_states{m_object_table,
+        d3d11::ObjectKind::DeviceContextState};
+    d3d11::RegistryMap<GuestAddr, GuestAddr> m_active_context_state;
+    /// The lazily built device-independent kernels: each is built once under
+    /// its own mutex, then read lock-free (BuiltinKernel). Stream-out
+    /// machinery:
+    BuiltinKernel m_stream_out_repack;
+    BuiltinKernel m_stream_out_prepare;
+    BuiltinKernel m_stream_out_compact;
+    BuiltinKernel m_stream_out_drawauto;
+    /// Indirect draws through the emulations: the resolve kernel (the
+    /// capacity and the unread resolves are per context, ImmediateScratch).
+    BuiltinKernel m_ia_resolve;
+    /// PIPELINE_STATISTICS kernels, by entry point (pipeline_stats.hpp),
+    /// under their own leaf lock; an entry is never erased, so the pointer
+    /// handed out stays valid.
+    std::mutex m_stats_kernels_mu;
+    std::map<std::string, std::unique_ptr<::vitreo::graphics::BackendComputePipeline>>
         m_stats_kernels;
     /// The software tessellator's passes.
-    std::unique_ptr<graphics::BackendComputePipeline> m_tess_patch;
-    std::unique_ptr<graphics::BackendComputePipeline> m_tess_scan;
-    /// Its batch scratch, which only the GPU writes: kept between draws.
-    struct TessScratch {
-        std::shared_ptr<graphics::BackendBuffer> counts;
-        std::shared_ptr<graphics::BackendBuffer> points;
-        std::shared_ptr<graphics::BackendBuffer> indices;
-        std::shared_ptr<graphics::BackendBuffer> records;
-    };
-    TessScratch m_tess_scratch;
-    u32 m_indirect_record_capacity{1u << 14};
-    struct IndirectFeedback {
-        std::shared_ptr<graphics::BackendBuffer> resolved;
-        u64 generation{0};
-        u32 record_capacity{0};
-    };
-    std::vector<IndirectFeedback> m_indirect_feedback;
-    std::unordered_map<GuestAddr, InputLayout> m_input_layouts;
-    std::unordered_map<GuestAddr, BlendState> m_blend_states;
-    std::unordered_map<GuestAddr, RasterizerState> m_rasterizer_states;
-    std::unordered_map<GuestAddr, DepthStencilState> m_depth_stencil_states;
-    std::unordered_map<GuestAddr, SamplerState> m_sampler_states;
-    /// Lookup memos for the per-draw binding walk: execute_draw resolves every
-    /// bound s# and t# several times (masks, push words, backend bindings), a
-    /// hash-map find each. Direct-mapped by address. An entry is valid while
-    /// its map's erase generation is unchanged: unordered_map nodes never
-    /// move, so a value pointer lives until that element is erased. Guarded,
-    /// like the maps, by the device lock.
-    struct SamplerMemoEntry {
-        GuestAddr address{0};
-        u64 generation{0};
-        const SamplerState* state{nullptr};
-    };
-    struct ShaderResourceViewMemoEntry {
-        GuestAddr address{0};
-        u64 generation{0};
-        const ShaderResourceView* view{nullptr};
-    };
-    static constexpr usize kLookupMemoEntries = 256;
-    mutable std::array<SamplerMemoEntry, kLookupMemoEntries> m_sampler_memo{};
-    mutable std::array<ShaderResourceViewMemoEntry, kLookupMemoEntries>
-        m_srv_memo{};
-    /// Bumped by every erase from m_sampler_states / m_shader_resource_views.
-    /// Start at 1 so a default memo entry (generation 0) never matches.
-    u64 m_sampler_erase_generation{1};
+    BuiltinKernel m_tess_patch;
+    BuiltinKernel m_tess_scan;
+    d3d11::ObjectMap<InputLayout> m_input_layouts{m_object_table,
+        d3d11::ObjectKind::InputLayout};
+    d3d11::ObjectMap<BlendState> m_blend_states{m_object_table,
+        d3d11::ObjectKind::BlendState};
+    d3d11::ObjectMap<RasterizerState> m_rasterizer_states{m_object_table,
+        d3d11::ObjectKind::RasterizerState};
+    d3d11::ObjectMap<DepthStencilState> m_depth_stencil_states{m_object_table,
+        d3d11::ObjectKind::DepthStencilState};
+    d3d11::ObjectMap<SamplerState> m_sampler_states{m_object_table,
+        d3d11::ObjectKind::SamplerState};
     /// Bumped by every insert into or erase from m_sampler_states; keys
-    /// m_sampler_summary (an erased sampler's address can be reused).
-    u64 m_sampler_set_generation{1};
-    /// Draws and dispatches recorded on the immediate context since the last
-    /// early submit (note_immediate_gpu_work).
-    u32 m_work_since_submit{0};
-    mutable std::array<SamplerStageSummary, 2> m_sampler_summary{};
-    /// Bumped by every insert into or erase from m_shader_resource_views;
-    /// keys m_srv_summary (a released view's address can be reused).
-    u64 m_srv_set_generation{1};
-    mutable std::array<SrvStageSummary, 2> m_srv_summary{};
-    u64 m_srv_erase_generation{1};
-    /// State-object deduplication: canonical description key (family,
-    /// device, description bytes) -> the live object, and the number of
-    /// unique objects each (device, family) holds.
+    /// the content-compared sampler summary (an erased sampler's address
+    /// can be reused). Atomic: a sampler created or released on any thread
+    /// moves it, and a draw reads it (acquire) at the summary check.
+    std::atomic<u64> m_sampler_set_generation{1};
+    /// The same for m_shader_resource_views and the SRV summaries and
+    /// descriptor-table caches.
+    std::atomic<u64> m_srv_set_generation{1};
+    /// State-object deduplication: canonical description key (family, device,
+    /// description bytes) -> the live object, and the number of unique
+    /// objects each (device, family) holds. Both under their own leaf lock
+    /// (state objects are created and released on any thread). The lookup ->
+    /// create -> insert sequence of acquire_* is not one section yet: D1d
+    /// makes the dedupe hit a try_retain inside it.
+    mutable d3d11::LeafLock m_state_pool_lock;
     std::unordered_map<std::string, GuestAddr> m_state_pool;
     std::map<std::pair<GuestAddr, u8>, u32> m_state_pool_counts;
-    std::unordered_map<GuestAddr, ContextState> m_context_states;
+    /// Each context's bindings; a ContextState body belongs to its context
+    /// (C4), only the registry is shared.
+    d3d11::RegistryMap<GuestAddr, ContextState> m_context_states;
     /// Deferred contexts by interface address, and each one's annotation
     /// facet -> the context.
-    std::unordered_map<GuestAddr, DeferredContext> m_deferred_contexts;
-    std::unordered_map<GuestAddr, GuestAddr> m_deferred_annotations;
+    d3d11::ObjectMap<DeferredContext> m_deferred_contexts{m_object_table,
+        d3d11::ObjectKind::DeferredContext};
+    d3d11::RegistryMap<GuestAddr, GuestAddr> m_deferred_annotations;
     /// Released 64 KiB recording chunks, reused before mapping new ones: a
-    /// deferred context typically finishes a list every frame.
+    /// deferred context typically finishes a list every frame. Under its
+    /// own leaf lock: deferred contexts on several threads pop and push
+    /// (Learn, *Immediate and Deferred Rendering*).
+    d3d11::LeafLock m_arena_pool_lock;
     std::vector<GuestAddr> m_arena_pool;
-    // WS6 begin
     /// Zero-copy storage of DYNAMIC and STAGING buffers
     /// (d3d11_buffer_ring.hpp): created on the first such CreateBuffer.
     /// Every lease holds it too, so it outlives the buffers using it.
     std::shared_ptr<D3D11BufferRing> m_buffer_ring;
-    /// WS6 tests read the ring through D3D11Ws6TestPeer.
+    /// Tests read the ring through D3D11Ws6TestPeer.
     friend struct D3D11Ws6TestPeer;
-    // WS6 end

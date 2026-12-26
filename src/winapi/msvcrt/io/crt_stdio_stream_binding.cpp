@@ -11,8 +11,9 @@
 #include "winapi/msvcrt/memory/crt_memory.hpp"
 #include "winapi/msvcrt/runtime/crt_data.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
 #include "winapi/kernel32/console/console.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
 #include "core/memory/guest_memory.hpp"
 
 #include <cstdio>
@@ -43,10 +44,7 @@ void stdio_bind_reused_standard(CrtStdioManager& mgr, i32 fd) {
     if (fd < 0 || fd > 2) return;
     LowIoFd& entry = stdio_arena().descriptors.at(fd);
     FileManager* files = mgr.file_manager();
-    if (entry.os_handle == 0 && files != nullptr) {
-        entry.os_handle = files->adopt_vfs_handle(
-            entry.handle, entry.path, entry.win32_access, entry.owns_handle);
-    }
+    if (files != nullptr) (void)stdio_descriptor_handle(files, entry);
     StdDescriptor& desc = std_descriptor(mgr, fd);
     desc.kind = StdKind::Kernel;
     desc.handle = entry.os_handle;
@@ -61,10 +59,19 @@ void stdio_bind_reused_standard(CrtStdioManager& mgr, i32 fd) {
         (void)console->set_std_handle(STD_INPUT_HANDLE - static_cast<u32>(fd), entry.os_handle);
 }
 
-u32 stdio_allocate_stream_object(CrtMemoryManager& memory_manager, Marshaler& m) {
-    const GuestAddr stream =
-        memory_manager.crt_malloc(CrtDataBlock::ACRT_FILE_SIZE);
-    if (stream == 0 || stream > 0xFFFFFFFFULL) return 0;
+i32 stdio_open_stream_count() {
+    return static_cast<i32>(stdio_arena().files.size()) + 3;
+}
+
+bool stdio_stream_slot_available() {
+    return stdio_open_stream_count() < stdio_arena().max_streams;
+}
+
+GuestAddr stdio_allocate_stream_object(CrtMemoryManager& memory_manager, Marshaler& m,
+                                 crt_stdio_buffer::Layout layout) {
+    using namespace crt_stdio_buffer;
+    const GuestAddr stream = memory_manager.crt_malloc(kStreamObjectBytes);
+    if (stream == 0) return 0;
     // crt_malloc recycles freed guest blocks (VITREO_CRT_HEAP_REUSE is on
     // by default), so this object inherits whatever its previous occupant
     // left behind. The x64 MSVC STL reads the ptr/base cells exposed by
@@ -72,37 +79,55 @@ u32 stdio_allocate_stream_object(CrtMemoryManager& memory_manager, Marshaler& m)
     // into *ptr whenever the count cell is positive; a stale function
     // pointer and a stale count there put Ark's filebuf memcpy into
     // .text. Every cell must start in the unbuffered (zero) state.
-    for (u64 off = 0; off < CrtDataBlock::ACRT_FILE_SIZE; off += 8) {
+    for (u64 off = 0; off < kStreamObjectBytes; off += 8) {
         if (m.write_u64(stream + off, 0).is_err()) return 0;
     }
-    return static_cast<u32>(stream);
+    if (is_legacy(layout)) {
+        // _FILEX: the stream lock right after the public FILE, in the state
+        // InitializeCriticalSectionAndSpinCount(lock, _CRT_SPINCOUNT) leaves
+        // (crt_filex_lock_probe: DebugInfo -1, LockCount -1, SpinCount 0xFA0).
+        // A zeroed lock reads as held (LockCount bit 0 clear), so guest
+        // EnterCriticalSection on it would wait forever.
+        const bool is_64bit = m.cpu_is_64bit();
+        const CsLayout& cs = is_64bit ? cs_layout_64 : cs_layout_32;
+        const GuestAddr lock = stream + filex_lock_offset(is_64bit);
+        const u32 spin = CriticalSectionManager::stored_spin_word(kFilexLockSpinCount, 0);
+        const bool ok = is_64bit
+            ? m.write_u64(lock + cs.off_debug_info, ~u64{0}).is_ok() &&
+              m.write_u64(lock + cs.off_spin_count, spin).is_ok()
+            : m.write_u32(lock + cs.off_debug_info, 0xFFFFFFFFu).is_ok() &&
+              m.write_u32(lock + cs.off_spin_count, spin).is_ok();
+        if (!ok || m.write_u32(lock + cs.off_lock_count, cs_layout::UNLOCKED).is_err()) {
+            memory_manager.crt_free(stream);
+            return 0;
+        }
+    }
+    return stream;
 }
 
 void stdio_initialize_guest_binary_buffer(CrtMemoryManager& memory_manager, Marshaler& m,
-                                          u32 stream, VfsFile& file) {
+                                          GuestAddr stream, VfsFile& file) {
     using namespace crt_stdio_buffer;
     if (file.text_mode) return;
     const GuestAddr buffer =
         memory_manager.crt_malloc(kDefaultBufferBytes);
-    if (buffer == 0 || buffer > 0xFFFFFFFFULL) return;
+    if (buffer == 0) return;
 
     file.guest_memory = &m.memory();
     file.guest_stream = stream;
-    file.guest_buffer = static_cast<u32>(buffer);
+    file.guest_buffer = buffer;
     const auto public_cells = cells(file.layout);
-    // The opaque UCRT cells are pointer-wide slots (0x00/0x08/0x10);
-    // the legacy _iobuf packs _cnt/_flag right after 4-byte pointers.
-    if (file.layout == Layout::UcrtOpaque32) {
+    if (wide_pointers(file.layout)) {
         (void)m.write_u64(stream + public_cells.ptr, file.guest_buffer);
         (void)m.write_u64(stream + public_cells.base, file.guest_buffer);
     } else {
-        (void)m.write_u32(stream + public_cells.ptr, file.guest_buffer);
-        (void)m.write_u32(stream + public_cells.base, file.guest_buffer);
+        (void)m.write_u32(stream + public_cells.ptr, static_cast<u32>(file.guest_buffer));
+        (void)m.write_u32(stream + public_cells.base, static_cast<u32>(file.guest_buffer));
     }
     (void)m.write_u32(stream + public_cells.count, 0);
     (void)m.write_u32(stream + kCapacity,
                       static_cast<u32>(kDefaultBufferBytes));
-    if (file.layout == Layout::LegacyIobuf32) {
+    if (is_legacy(file.layout)) {
         (void)m.write_u32(stream + public_cells.buffer_size,
                           static_cast<u32>(kDefaultBufferBytes));
     }
@@ -118,7 +143,7 @@ void stdio_initialize_guest_binary_buffer(CrtMemoryManager& memory_manager, Mars
 // Give a freshly opened stream a real descriptor and publish it in the
 // legacy FILE layout.
 //
-// `fileno(f)` is a *macro* in both the MSVC and MinGW headers — it expands
+// `fileno(f)` is a *macro* in both the MSVC and MinGW headers -- it expands
 // to `((f)->_file)` and reads the struct directly, so no thunk is involved
 // and Vitreo cannot intercept it. The CRT arena hands back zeroed memory,
 // which made every fopen'd stream report descriptor 0, i.e. stdin. A guest
@@ -128,7 +153,7 @@ void stdio_initialize_guest_binary_buffer(CrtMemoryManager& memory_manager, Mars
 //   struct _iobuf { char* _ptr; int _cnt; char* _base; int _flag;
 //                   int _file; int _charbuf; int _bufsiz; char* _tmpfname; }
 i32 stdio_bind_stream_descriptor(capsule::Vfs& vfs, CrtMemoryManager& memory_manager,
-                                 CrtStdioManager& mgr, Marshaler& m, u32 stream,
+                                 CrtStdioManager& mgr, Marshaler& m, GuestAddr stream,
                                  VfsFile& file) {
     constexpr u32 IOREAD  = 0x0001;
     constexpr u32 IOWRT   = 0x0002;
@@ -150,25 +175,13 @@ i32 stdio_bind_stream_descriptor(capsule::Vfs& vfs, CrtMemoryManager& memory_man
     stdio_arena().descriptors[fd] = entry;
     stdio_bind_reused_standard(mgr, fd);
 
-    if (file.layout ==
-        crt_stdio_buffer::Layout::LegacyIobuf32) {
+    if (crt_stdio_buffer::is_legacy(file.layout)) {
         // feof/ferror are _flag macros in the headers such images use.
         file.status_memory = &m.memory();
-        if (m.cpu_is_64bit()) {
-            // x64 struct _iobuf: _flag at +24, _file at +28.
-            (void)m.write_u32(stream + CrtDataBlock::LEGACY64_FLAG_OFFSET,
-                              IOREAD | IOWRT);
-            file.status_flag = stream + CrtDataBlock::LEGACY64_FLAG_OFFSET;
-            (void)m.write_u32(stream + CrtDataBlock::LEGACY64_FILE_OFFSET,
-                              static_cast<u32>(fd));
-        } else {
-            const auto public_cells = crt_stdio_buffer::cells(file.layout);
-            (void)m.write_u32(
-                stream + public_cells.flag, IOREAD | IOWRT);
-            file.status_flag = stream + public_cells.flag;
-            (void)m.write_u32(
-                stream + public_cells.file, static_cast<u32>(fd));
-        }
+        const auto public_cells = crt_stdio_buffer::cells(file.layout);
+        (void)m.write_u32(stream + public_cells.flag, IOREAD | IOWRT);
+        file.status_flag = stream + public_cells.flag;
+        (void)m.write_u32(stream + public_cells.file, static_cast<u32>(fd));
     }
     return fd;
 }

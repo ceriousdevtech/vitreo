@@ -95,35 +95,29 @@ void JitCompiler::emit_guest_load16_64(u8 dst_arm_reg, u8 addr_arm_reg) {
                             JIT_CTX_OFF_X64_READ16_REGION2_HOST >> 3));
     emit(arm64::add_x(17, 3, 4));
     emit_x64_tso_load(dst_arm_reg, 17, 8, 2);
-    const usize cache2_done_pos = m_code_buf.size();
-    emit(0);
 
-    const usize slow_pos = m_code_buf.size();
-    // The cache probes reuse X3/X4, which may also be the caller's address
-    // register. X9 has held the full effective address since entry.
-    emit(arm64::mov_x(1, 9));
-    emit(arm64::mov_x(0, REG_JIT_CTX));
-    emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, JIT_CTX_OFF_READ16 >> 3));
-    emit_helper_blr();
-    emit_exit_if_pending_raise();
-    if (dst_arm_reg != 0)
-        emit(arm64::mov_w(dst_arm_reg, 0));
-    if (m_cfg.tso_mode != TsoMode::Off)
-        emit(0xD5033BBFu);  // DMB ISH — acquire helper fallback
+    // A miss of both entries leaves through the block's cold tail, which
+    // publishes this instruction's RIP and keeps every register but the
+    // destination, as for the other widths.
+    ColdMemStub stub;
+    stub.below_branch_pos = below_cache2_pos;
+    stub.above_branch_pos = above_cache2_pos;
+    stub.return_pos = m_code_buf.size();
+    stub.helper_off = JIT_CTX_OFF_READ16;
+    stub.width = 2;
+    stub.dst_arm = dst_arm_reg;
+    stub.restore_nzcv_on_raise = m_flags.nzcv_hold_depth != 0;
+    stub.nzcv_kind_on_raise = nzcv_kind_byte(
+        m_flags.nzcv != NzcvState::None ? m_flags.nzcv : m_flags.incoming_nzcv);
+    push_cold_mem_stub(stub);
+    m_esp_frame_live = false;
 
-    const usize done_pos = m_code_buf.size();
     m_code_buf[below_cache_pos] = arm64::b_cond(
         arm64::CC, static_cast<i32>(cache2_pos - below_cache_pos) * 4);
     m_code_buf[above_cache_pos] = arm64::b_cond(
         arm64::CS, static_cast<i32>(cache2_pos - above_cache_pos) * 4);
     m_code_buf[cache_done_pos] = arm64::b_imm(
-        static_cast<i32>(done_pos - cache_done_pos) * 4);
-    m_code_buf[below_cache2_pos] = arm64::b_cond(
-        arm64::CC, static_cast<i32>(slow_pos - below_cache2_pos) * 4);
-    m_code_buf[above_cache2_pos] = arm64::b_cond(
-        arm64::CS, static_cast<i32>(slow_pos - above_cache2_pos) * 4);
-    m_code_buf[cache2_done_pos] = arm64::b_imm(
-        static_cast<i32>(done_pos - cache2_done_pos) * 4);
+        static_cast<i32>(stub.return_pos - cache_done_pos) * 4);
 }
 // The x64 store region validates the whole 64-bit address, so these no longer
 // need to split low-32 addresses out to the legacy 32-bit fast path.
@@ -162,6 +156,8 @@ void JitCompiler::emit_linear64_load(u8 dst_arm_reg, u8 addr_arm_reg,
     // miss those. None of the eight leaves calls another, so this cannot double
     // count.
     diagnostics::perf_add_linear_mem_emit(true);
+    if (emit_direct_access(dst_arm_reg, addr_arm_reg, width, /*store=*/false)) return;
+    if (emit_stack_window_access(dst_arm_reg, addr_arm_reg, width, /*store=*/false)) return;
 
     const u32 helper_off = (width == 1) ? JIT_CTX_OFF_READ8
                          : (width == 2) ? JIT_CTX_OFF_READ16
@@ -182,22 +178,14 @@ void JitCompiler::emit_linear64_load(u8 dst_arm_reg, u8 addr_arm_reg,
         bool saved;
         ~SpillScope() { flag = saved; }
     } spill_scope{m_flags.stub_spill_nzcv, m_flags.stub_spill_nzcv};
-    // Only for a claim made inside this block: a linked predecessor's carried
-    // NZCV alone (pred_nzcv_live) would put the save in nearly every load
-    // stub, so that claim is given up across the load instead, as before.
-    // VITREO_JIT_NO_LOAD_NZCV_CLAIM=1 restores the old rule (a load ends
-    // every claim) on one switch, for bisecting.
-    static const bool no_load_claim =
-        std::getenv("VITREO_JIT_NO_LOAD_NZCV_CLAIM") != nullptr;
-    const bool in_block_claim = !no_load_claim &&
-                                (m_flags.hold_nzcv ||
-                                 m_flags.nzcv != NzcvState::None ||
-                                 m_flags.incoming_nzcv != NzcvState::None);
+    const bool in_block_claim = m_flags.hold_nzcv ||
+                                m_flags.nzcv != NzcvState::None ||
+                                m_flags.incoming_nzcv != NzcvState::None;
     m_flags.stub_spill_nzcv = spill_scope.saved || in_block_claim;
     if (!m_flags.stub_spill_nzcv) m_flags.load_clobbered_nzcv = true;
 
-    if (!access_proven && m_cfg.linear64_hw_protect &&
-        !g_env_no_single_page_load) {
+    if (!access_proven && m_cfg.linear64_hw_protect) {
+        if (emit_field_access(dst_arm_reg, addr_arm_reg, width, /*store=*/false)) return;
         emit_linear64_load_checked(dst_arm_reg, addr_arm_reg, width,
                                    helper_off);
         return;
@@ -215,7 +203,7 @@ void JitCompiler::emit_linear64_load(u8 dst_arm_reg, u8 addr_arm_reg,
     const u8 last_arm = (width > 1) ? 17 : ea;
     const usize overflow_pos = static_cast<usize>(-1);
     if (width > 1 && !access_proven) {
-        // ORR of first and last address, then one shift, tests BOTH ends
+        // ORR of first and last address, then one shift, tests both ends
         // against the reservation in a single branch and needs no carry check:
         // an EA within `width` of 2^64 wraps `last` down, but its own high bits
         // are set, so the OR still rejects it. Plain ADD/ORR/LSR also leave
@@ -238,35 +226,10 @@ void JitCompiler::emit_linear64_load(u8 dst_arm_reg, u8 addr_arm_reg,
     usize protection_generation_pos = static_cast<usize>(-1);
     usize permission_below_pos = static_cast<usize>(-1);
     usize permission_above_pos = static_cast<usize>(-1);
-    usize mixed_page_pos = static_cast<usize>(-1);
-    usize host_page_cross_pos = static_cast<usize>(-1);
-    // A load only has to ask about protection, so it tests the byte only when
-    // hardware enforcement is what states that protection.
-    if (m_cfg.linear64_hw_protect && !access_proven) {
-        if (width > 1 && !g_env_no_single_page_load) {
-            // Scalar widths cannot skip a 16 KiB host page. Route the rare
-            // crossing to the checked helper, then the hot path needs only
-            // the last (and therefore sole) page's mixed-protection byte.
-            emit(arm64::eor_x(8, ea, last_arm));
-            // TBNZ's imm14 reach is too short for widened blocks with many
-            // cold stubs. Extract the crossing bit without touching NZCV,
-            // then use CBNZ's imm19 displacement to reach the helper.
-            emit(arm64::ubfx_x(8, 8,
-                               static_cast<u8>(kLinearHostPageShift), 1));
-            host_page_cross_pos = m_code_buf.size();
-            emit(0);  // CBNZ X8,cold
-            const u8 index_width = static_cast<u8>(
-                m_cfg.linear64_address_bits - kLinearHostPageShift);
-            emit(arm64::ubfx_x(4, last_arm,
-                               static_cast<u8>(kLinearHostPageShift),
-                               index_width));
-            emit(arm64::ldrb_reg(3, emit_linear64_check_map_base(3), 4));
-            mixed_page_pos = m_code_buf.size();
-            emit(0);
-        } else {
-            emit_linear64_check_page_test(ea, last_arm, width, mixed_page_pos);
-        }
-    }
+    // A checked (hardware-protected, unproven) load left through
+    // emit_linear64_load_checked above, so neither test is emitted here.
+    const usize mixed_page_pos = static_cast<usize>(-1);
+    const usize host_page_cross_pos = static_cast<usize>(-1);
     emit_linear64_permission_guard(false, last_arm, protection_generation_pos,
                                    permission_below_pos, permission_above_pos);
 
@@ -306,6 +269,8 @@ void JitCompiler::emit_linear64_store(u8 src_arm_reg, u8 addr_arm_reg,
                                       int width) {
     AttrScope attr_scope(*this, EmitAttribution::MemFast);
     diagnostics::perf_add_linear_mem_emit(true);
+    if (emit_direct_access(src_arm_reg, addr_arm_reg, width, /*store=*/true)) return;
+    if (emit_stack_window_access(src_arm_reg, addr_arm_reg, width, /*store=*/true)) return;
 
     const u32 helper_off = (width == 1) ? JIT_CTX_OFF_WRITE8
                          : (width == 2) ? JIT_CTX_OFF_WRITE16
@@ -314,6 +279,7 @@ void JitCompiler::emit_linear64_store(u8 src_arm_reg, u8 addr_arm_reg,
 
     // Intel SDM Vol. 2 MOV DEST := SRC: the store writes the computed EA.
     if (m_cfg.linear64_hw_protect) {
+        if (emit_field_access(src_arm_reg, addr_arm_reg, width, /*store=*/true)) return;
         emit_linear64_store_checked(src_arm_reg, addr_arm_reg, width,
                                     helper_off);
         return;
@@ -322,21 +288,21 @@ void JitCompiler::emit_linear64_store(u8 src_arm_reg, u8 addr_arm_reg,
     // Preserve both operands across the guards and into the cold helper.
     // This is a parallel copy to X10:value/X9:address.  The common case needs
     // two moves; only the X9 <- X10 / X10 <- X9 cycle needs X17.
-    u8 store_arm = 10;
+    u8 store_arm = kStoreValueAbi;
     u8 last_arm = 17;
-    if (addr_arm_reg != 10) {
-        if (src_arm_reg != 10) emit(arm64::mov_x(10, src_arm_reg));
+    if (addr_arm_reg != kStoreValueAbi) {
+        if (src_arm_reg != kStoreValueAbi) emit(arm64::mov_x(kStoreValueAbi, src_arm_reg));
         if (addr_arm_reg != 9) emit(arm64::mov_x(9, addr_arm_reg));
     } else if (src_arm_reg != 9) {
         emit(arm64::mov_x(9, addr_arm_reg));
-        if (src_arm_reg != 10) emit(arm64::mov_x(10, src_arm_reg));
+        if (src_arm_reg != kStoreValueAbi) emit(arm64::mov_x(kStoreValueAbi, src_arm_reg));
     } else {
         // Preserve the value in X17 and reuse the old address register X10
         // for the last-byte bound.  The cold stub marshals from store_arm.
         emit(arm64::mov_x(17, src_arm_reg));
         emit(arm64::mov_x(9, addr_arm_reg));
         store_arm = 17;
-        last_arm = (width > 1) ? 10 : 9;
+        last_arm = (width > 1) ? kStoreValueAbi : 9;
     }
 
     // Validate both ends against the reservation in one branch. ORR of the
@@ -424,8 +390,8 @@ void JitCompiler::emit_x64_region_load(u8 dst_arm_reg, u8 addr_arm_reg,
     // paired slot-header load below.
     const auto emit_upper_bound_check = [&] {
         if (width > 1) {
-            emit(arm64::add_x_imm(10, 9, static_cast<u32>(width - 1)));
-            emit(arm64::subs_x(31, 10, 8));
+            emit(arm64::add_x_imm(16, 9, static_cast<u32>(width - 1)));
+            emit(arm64::subs_x(31, 16, 8));
         } else {
             emit(arm64::subs_x(31, 9, 8));
         }
@@ -487,15 +453,15 @@ void JitCompiler::emit_x64_region_store(u8 src_arm_reg, u8 addr_arm_reg,
     // Marshal the address/value pair without paying for a temporary on the
     // common path. Only X9 -> X10 with the address already in X10 is a true
     // register swap; every other pairing can be ordered in two moves.
-    if (src_arm_reg == 9 && addr_arm_reg == 10) {
+    if (src_arm_reg == 9 && addr_arm_reg == kStoreValueAbi) {
         emit(arm64::mov_x(17, src_arm_reg));
         emit(arm64::mov_x(9, addr_arm_reg));
-        emit(arm64::mov_x(10, 17));
-    } else if (addr_arm_reg == 10) {
+        emit(arm64::mov_x(kStoreValueAbi, 17));
+    } else if (addr_arm_reg == kStoreValueAbi) {
         emit(arm64::mov_x(9, addr_arm_reg));
-        emit(arm64::mov_x(10, src_arm_reg));
+        emit(arm64::mov_x(kStoreValueAbi, src_arm_reg));
     } else {
-        emit(arm64::mov_x(10, src_arm_reg));
+        emit(arm64::mov_x(kStoreValueAbi, src_arm_reg));
         emit(arm64::mov_x(9, addr_arm_reg));
     }
 
@@ -519,7 +485,7 @@ void JitCompiler::emit_x64_region_store(u8 src_arm_reg, u8 addr_arm_reg,
     emit(0);
     emit(arm64::ldr_x_uoff(3, 3, 2));   // X3 = slot.host
     emit(arm64::add_x(8, 3, 4));
-    emit_x64_tso_store(10, 8, 17, width);
+    emit_x64_tso_store(kStoreValueAbi, 8, 17, width);
 
     // Fast path falls through; slow path goes to the tail. The store value is
     // live in X10 across the probe and stays live into the cold block, which

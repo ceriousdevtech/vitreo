@@ -1,0 +1,650 @@
+== x64
+== dns layout
+  sizeof DNS_RECORDW=88
+  off DNS_RECORDW.pNext=0
+  off DNS_RECORDW.pName=8
+  off DNS_RECORDW.wType=16
+  off DNS_RECORDW.wDataLength=18
+  off DNS_RECORDW.Flags=20
+  off DNS_RECORDW.dwTtl=24
+  off DNS_RECORDW.dwReserved=28
+  off DNS_RECORDW.Data=32
+  sizeof DNS_MX_DATAW=16
+  sizeof DNS_SRV_DATAW=16
+  sizeof DNS_SOA_DATAW=40
+  sizeof DNS_TXT_DATAW=16
+  sizeof DNS_PTR_DATAW=8
+  sizeof DNS_NULL_DATA=8
+  off DNS_TXT_DATAW.pStringArray=8
+  off DNS_SRV_DATAW.wPriority=8
+  off DNS_SOA_DATAW.dwSerialNo=16
+  off DNS_MX_DATAW.wPreference=8
+  sizeof DNS_QUERY_REQUEST=64
+  off DNS_QUERY_REQUEST.QueryName=8
+  off DNS_QUERY_REQUEST.QueryType=16
+  off DNS_QUERY_REQUEST.QueryOptions=24
+  off DNS_QUERY_REQUEST.pDnsServerList=32
+  off DNS_QUERY_REQUEST.InterfaceIndex=40
+  off DNS_QUERY_REQUEST.pQueryCompletionCallback=48
+  off DNS_QUERY_REQUEST.pQueryContext=56
+  sizeof DNS_QUERY_RESULT=32
+  off DNS_QUERY_RESULT.QueryStatus=4
+  off DNS_QUERY_RESULT.QueryOptions=8
+  off DNS_QUERY_RESULT.pQueryRecords=16
+  off DNS_QUERY_RESULT.Reserved=24
+  sizeof DNS_QUERY_CANCEL=32
+  sizeof DNS_HEADER=12
+== DnsWriteQuestionToBuffer_W
+wq name="www.example.com" type=00000001 rd=1 in=512 ok=0 err=0000dead size=1472
+wq name="www.example.com" type=0000001c rd=0 in=512 ok=0 err=0000dead size=1472
+wq name="www.example.com." type=0000000f rd=1 in=512 ok=0 err=0000dead size=1472
+wq name="WWW.Example.COM" type=00000010 rd=1 in=512 ok=0 err=0000dead size=1472
+wq name="a" type=00000021 rd=7 in=512 ok=0 err=0000dead size=1472
+wq name="." type=00000002 rd=1 in=512 ok=0 err=0000dead size=1472
+wq name="" type=00000001 rd=1 in=512 ok=0 err=0000dead size=1472
+wq name="a..b" type=00000001 rd=1 in=512 ok=0 err=0000dead size=1472
+wq name="0123456789012345678901234567890123456789012345678901234567890123.x" type=00000001 rd=1 in=512 ok=0 err=0000dead size=1472
+wq name="b\u00fccher.example" type=00000001 rd=1 in=512 ok=0 err=0000dead size=1472
+wq name="www.example.com" type=00000001 rd=1 in=1472 ok=1 err=0000dead size=33
+  msg [33]
+    43 21 01 00 00 01 00 00 00 00 00 00 03 77 77 77
+    07 65 78 61 6d 70 6c 65 03 63 6f 6d 00 00 01 00
+    01
+wq name="www.example.com" type=00000001 rd=0 in=1471 ok=0 err=0000dead size=1472
+wq name="www.example.com" type=0000001c rd=0 in=4096 ok=1 err=0000dead size=33
+  msg [33]
+    be ef 00 00 00 01 00 00 00 00 00 00 03 77 77 77
+    07 65 78 61 6d 70 6c 65 03 63 6f 6d 00 00 1c 00
+    01
+wq name="www.example.com." type=0000000f rd=1 in=4096 ok=1 err=0000dead size=33
+  msg [33]
+    00 01 01 00 00 01 00 00 00 00 00 00 03 77 77 77
+    07 65 78 61 6d 70 6c 65 03 63 6f 6d 00 00 0f 00
+    01
+wq name="WWW.Example.COM" type=00000010 rd=1 in=4096 ok=1 err=0000dead size=33
+  msg [33]
+    00 02 01 00 00 01 00 00 00 00 00 00 03 57 57 57
+    07 45 78 61 6d 70 6c 65 03 43 4f 4d 00 00 10 00
+    01
+wq name="a" type=00000021 rd=7 in=4096 ok=1 err=0000dead size=19
+  msg [19]
+    00 03 01 00 00 01 00 00 00 00 00 00 01 61 00 00
+    21 00 01
+wq name="." type=00000002 rd=1 in=4096 ok=1 err=0000dead size=17
+  msg [17]
+    00 04 01 00 00 01 00 00 00 00 00 00 00 00 02 00
+    01
+wq name="" type=00000001 rd=1 in=4096 ok=1 err=00000057 size=17
+  msg [17]
+    00 05 01 00 00 01 00 00 00 00 00 00 00 00 01 00
+    01
+wq name="a..b" type=00000001 rd=1 in=4096 ok=0 err=0000dead size=4096
+  partial [64]
+    00 00 00 00 00 00 00 00 00 00 00 00 01 61 cc cc
+    cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc
+    cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc
+    cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc cc
+wq name="0123456789012345678901234567890123456789012345678901234567890123.x" type=00000001 rd=1 in=4096 ok=0 err=0000dead size=4096
+  partial [64]
+    00 00 00 00 00 00 00 00 00 00 00 00 cc 30 31 32
+    33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38
+    39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34
+    35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+wq name="012345678901234567890123456789012345678901234567890123456789012.x" type=00000001 rd=1 in=4096 ok=1 err=0000dead size=83
+  msg [83]
+    00 07 01 00 00 01 00 00 00 00 00 00 3f 30 31 32
+    33 34 35 36 37 38 39 30 31 32 33 34 35 36 37 38
+    39 30 31 32 33 34 35 36 37 38 39 30 31 32 33 34
+    35 36 37 38 39 30 31 32 33 34 35 36 37 38 39 30
+    31 32 33 34 35 36 37 38 39 30 31 32 01 78 00 00
+    01 00 01
+wq name="b\u00fccher.example" type=00000001 rd=1 in=4096 ok=1 err=0000dead size=33
+  msg [33]
+    00 08 01 00 00 01 00 00 00 00 00 00 07 62 c3 bc
+    63 68 65 72 07 65 78 61 6d 70 6c 65 00 00 01 00
+    01
+wq name="x y.example" type=00000001 rd=1 in=4096 ok=1 err=0000dead size=29
+  msg [29]
+    00 0d 01 00 00 01 00 00 00 00 00 00 03 78 20 79
+    07 65 78 61 6d 70 6c 65 00 00 01 00 01
+wq name="_sip._tcp.example.com" type=00000021 rd=1 in=4096 ok=1 err=0000dead size=39
+  msg [39]
+    00 0e 01 00 00 01 00 00 00 00 00 00 04 5f 73 69
+    70 04 5f 74 63 70 07 65 78 61 6d 70 6c 65 03 63
+    6f 6d 00 00 21 00 01
+wq name="www.example.com" type=00000000 rd=1 in=4096 ok=1 err=0000dead size=33
+  msg [33]
+    00 0f 01 00 00 01 00 00 00 00 00 00 03 77 77 77
+    07 65 78 61 6d 70 6c 65 03 63 6f 6d 00 00 00 00
+    01
+wq name="www.example.com" type=0000ffff rd=1 in=4096 ok=1 err=0000dead size=33
+  msg [33]
+    00 10 01 00 00 01 00 00 00 00 00 00 03 77 77 77
+    07 65 78 61 6d 70 6c 65 03 63 6f 6d 00 ff ff 00
+    01
+wq name="www.example.com" type=00000001 rd=1 in=33 ok=0 err=0000dead size=1472
+wq name="www.example.com" type=00000001 rd=1 in=32 ok=0 err=0000dead size=1472
+wq name="www.example.com" type=00000001 rd=1 in=12 ok=0 err=0000dead size=1472
+wq name="www.example.com" type=00000001 rd=1 in=0 ok=0 err=0000dead size=1472
+wq name="x y.example" type=00000001 rd=1 in=512 ok=0 err=0000dead size=1472
+wq name="_sip._tcp.example.com" type=00000021 rd=1 in=512 ok=0 err=0000dead size=1472
+wq name="www.example.com" type=00000000 rd=1 in=512 ok=0 err=0000dead size=1472
+wq name="www.example.com" type=0000ffff rd=1 in=512 ok=0 err=0000dead size=1472
+wq null-buffer size=512 ok=0 err=0000dead size=1472
+== DnsExtractRecordsFromMessage
+extract full-flipped W st=00000000 err=00000057 rec=set
+  rec type=0005 len=36 flags=00002009 section=1 charset=1 ttl=302 reserved=00000001 name="test.example" host="alias.example"
+  rec type=0001 len=4 flags=00002009 section=1 charset=1 ttl=300 reserved=00000001 name="test.example" a=1.2.3.4
+  rec type=001c len=16 flags=00002009 section=1 charset=1 ttl=301 reserved=00000001 name="test.example" aaaa [16]
+    20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 01
+  rec type=000f len=42 flags=00002009 section=1 charset=1 ttl=303 reserved=00000001 name="test.example" exch="mail.example" pref=10 pad=00000000
+  rec type=0010 len=32 flags=00002009 section=1 charset=1 ttl=304 reserved=00000001 name="test.example" count=3 s="hello" s="" s="world"
+  rec type=0021 len=40 flags=00002009 section=1 charset=1 ttl=305 reserved=00000001 name="_sip._tcp.example" target="sip.example" prio=1 weight=2 port=5060 pad=00000000
+  rec type=000c len=32 flags=00002009 section=1 charset=1 ttl=306 reserved=00000001 name="4.3.2.1.in-addr.arpa" host="ptr.example"
+  rec type=0002 len=30 flags=00002009 section=1 charset=1 ttl=307 reserved=00000001 name="test.example" host="ns.example"
+  rec type=0006 len=90 flags=00002009 section=1 charset=1 ttl=308 reserved=00000001 name="example" primary="ns.example" admin="admin.example" serial=1 refresh=2 retry=3 expire=4 defttl=5
+  rec type=1234 len=3 flags=00012009 section=1 charset=1 ttl=309 reserved=00000001 name="test.example" data [3]
+    61 62 63
+  rec type=0002 len=32 flags=0000200a section=2 charset=1 ttl=400 reserved=00000001 name="example" host="ns1.example"
+  rec type=0001 len=4 flags=0000200b section=3 charset=1 ttl=500 reserved=00000001 name="ns1.example" a=5.6.7.8
+  rec type=0029 len=4 flags=0000200b section=3 charset=1 ttl=0 reserved=00001000 name="." data [4]
+    00 00 00 00
+  records=13
+extract full-flipped UTF8 st=00000000 err=0000dead rec=set
+  rec type=0005 len=22 flags=00002011 section=1 charset=2 ttl=302 reserved=00000001 name="test.example" host="alias.example"
+  rec type=0001 len=4 flags=00002011 section=1 charset=2 ttl=300 reserved=00000001 name="test.example" a=1.2.3.4
+  rec type=001c len=16 flags=00002011 section=1 charset=2 ttl=301 reserved=00000001 name="test.example" aaaa [16]
+    20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 01
+  rec type=000f len=29 flags=00002011 section=1 charset=2 ttl=303 reserved=00000001 name="test.example" exch="mail.example" pref=10 pad=00000000
+  rec type=0010 len=32 flags=00002011 section=1 charset=2 ttl=304 reserved=00000001 name="test.example" count=3 s="hello" s="" s="world"
+  rec type=0021 len=28 flags=00002011 section=1 charset=2 ttl=305 reserved=00000001 name="_sip._tcp.example" target="sip.example" prio=1 weight=2 port=5060 pad=00000000
+  rec type=000c len=20 flags=00002011 section=1 charset=2 ttl=306 reserved=00000001 name="4.3.2.1.in-addr.arpa" host="ptr.example"
+  rec type=0002 len=19 flags=00002011 section=1 charset=2 ttl=307 reserved=00000001 name="test.example" host="ns.example"
+  rec type=0006 len=65 flags=00002011 section=1 charset=2 ttl=308 reserved=00000001 name="example" primary="ns.example" admin="admin.example" serial=1 refresh=2 retry=3 expire=4 defttl=5
+  rec type=1234 len=3 flags=00012011 section=1 charset=2 ttl=309 reserved=00000001 name="test.example" data [3]
+    61 62 63
+  rec type=0002 len=20 flags=00002012 section=2 charset=2 ttl=400 reserved=00000001 name="example" host="ns1.example"
+  rec type=0001 len=4 flags=00002013 section=3 charset=2 ttl=500 reserved=00000001 name="ns1.example" a=5.6.7.8
+  rec type=0029 len=4 flags=00002013 section=3 charset=2 ttl=0 reserved=00001000 name="." data [4]
+    00 00 00 00
+  records=13
+extract full-network-order W st=0000251e err=0000dead rec=null
+extract nxdomain-flipped W st=0000232b err=0000dead rec=null
+extract servfail-flipped W st=0000232a err=0000dead rec=null
+extract refused-flipped W st=0000232d err=0000dead rec=null
+extract noanswers-flipped W st=0000251e err=0000dead rec=null
+extract truncated-by-1 W st=0000251e err=00000057 rec=set
+  rec type=0001 len=4 flags=00002009 section=1 charset=1 ttl=300 reserved=00000001 name="test.example" a=1.2.3.4
+  rec type=001c len=16 flags=00002009 section=1 charset=1 ttl=301 reserved=00000001 name="test.example" aaaa [16]
+    20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 01
+  rec type=000f len=42 flags=00002009 section=1 charset=1 ttl=303 reserved=00000001 name="test.example" exch="mail.example" pref=10 pad=00000000
+  rec type=0010 len=32 flags=00002009 section=1 charset=1 ttl=304 reserved=00000001 name="test.example" count=3 s="hello" s="" s="world"
+  rec type=0021 len=40 flags=00002009 section=1 charset=1 ttl=305 reserved=00000001 name="_sip._tcp.example" target="sip.example" prio=1 weight=2 port=5060 pad=00000000
+  rec type=000c len=32 flags=00002009 section=1 charset=1 ttl=306 reserved=00000001 name="4.3.2.1.in-addr.arpa" host="ptr.example"
+  rec type=0002 len=30 flags=00002009 section=1 charset=1 ttl=307 reserved=00000001 name="test.example" host="ns.example"
+  rec type=0006 len=90 flags=00002009 section=1 charset=1 ttl=308 reserved=00000001 name="example" primary="ns.example" admin="admin.example" serial=1 refresh=2 retry=3 expire=4 defttl=5
+  rec type=1234 len=3 flags=00012009 section=1 charset=1 ttl=309 reserved=00000001 name="test.example" data [3]
+    61 62 63
+  rec type=0002 len=32 flags=0000200a section=2 charset=1 ttl=400 reserved=00000001 name="example" host="ns1.example"
+  records=10
+extract truncated-by-30 W st=0000251e err=00000057 rec=set
+  rec type=0001 len=4 flags=00002009 section=1 charset=1 ttl=300 reserved=00000001 name="test.example" a=1.2.3.4
+  rec type=001c len=16 flags=00002009 section=1 charset=1 ttl=301 reserved=00000001 name="test.example" aaaa [16]
+    20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 01
+  rec type=000f len=42 flags=00002009 section=1 charset=1 ttl=303 reserved=00000001 name="test.example" exch="mail.example" pref=10 pad=00000000
+  rec type=0010 len=32 flags=00002009 section=1 charset=1 ttl=304 reserved=00000001 name="test.example" count=3 s="hello" s="" s="world"
+  rec type=0021 len=40 flags=00002009 section=1 charset=1 ttl=305 reserved=00000001 name="_sip._tcp.example" target="sip.example" prio=1 weight=2 port=5060 pad=00000000
+  rec type=000c len=32 flags=00002009 section=1 charset=1 ttl=306 reserved=00000001 name="4.3.2.1.in-addr.arpa" host="ptr.example"
+  rec type=0002 len=30 flags=00002009 section=1 charset=1 ttl=307 reserved=00000001 name="test.example" host="ns.example"
+  rec type=0006 len=90 flags=00002009 section=1 charset=1 ttl=308 reserved=00000001 name="example" primary="ns.example" admin="admin.example" serial=1 refresh=2 retry=3 expire=4 defttl=5
+  rec type=1234 len=3 flags=00012009 section=1 charset=1 ttl=309 reserved=00000001 name="test.example" data [3]
+    61 62 63
+  rec type=0002 len=32 flags=0000200a section=2 charset=1 ttl=400 reserved=00000001 name="example" host="ns1.example"
+  records=10
+extract extra-bytes W st=00000000 err=00000057 rec=set
+  rec type=0005 len=36 flags=00002009 section=1 charset=1 ttl=302 reserved=00000001 name="test.example" host="alias.example"
+  rec type=0001 len=4 flags=00002009 section=1 charset=1 ttl=300 reserved=00000001 name="test.example" a=1.2.3.4
+  rec type=001c len=16 flags=00002009 section=1 charset=1 ttl=301 reserved=00000001 name="test.example" aaaa [16]
+    20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 01
+  rec type=000f len=42 flags=00002009 section=1 charset=1 ttl=303 reserved=00000001 name="test.example" exch="mail.example" pref=10 pad=00000000
+  rec type=0010 len=32 flags=00002009 section=1 charset=1 ttl=304 reserved=00000001 name="test.example" count=3 s="hello" s="" s="world"
+  rec type=0021 len=40 flags=00002009 section=1 charset=1 ttl=305 reserved=00000001 name="_sip._tcp.example" target="sip.example" prio=1 weight=2 port=5060 pad=00000000
+  rec type=000c len=32 flags=00002009 section=1 charset=1 ttl=306 reserved=00000001 name="4.3.2.1.in-addr.arpa" host="ptr.example"
+  rec type=0002 len=30 flags=00002009 section=1 charset=1 ttl=307 reserved=00000001 name="test.example" host="ns.example"
+  rec type=0006 len=90 flags=00002009 section=1 charset=1 ttl=308 reserved=00000001 name="example" primary="ns.example" admin="admin.example" serial=1 refresh=2 retry=3 expire=4 defttl=5
+  rec type=1234 len=3 flags=00012009 section=1 charset=1 ttl=309 reserved=00000001 name="test.example" data [3]
+    61 62 63
+  rec type=0002 len=32 flags=0000200a section=2 charset=1 ttl=400 reserved=00000001 name="example" host="ns1.example"
+  rec type=0001 len=4 flags=0000200b section=3 charset=1 ttl=500 reserved=00000001 name="ns1.example" a=5.6.7.8
+  rec type=0029 len=4 flags=0000200b section=3 charset=1 ttl=0 reserved=00001000 name="." data [4]
+    00 00 00 00
+  records=13
+extract header-only W st=00000057 err=0000dead rec=untouched
+extract len11 st=00000057 rec=untouched
+extract len0 st=00000057 rec=untouched
+extract ptr-loop st=0000251e rec=null
+extract a-rdlen3 st=0000000d rec=null
+extract txt-overrun st=00000000 rec=set
+  rec type=0010 len=16 flags=00002009 section=1 charset=1 ttl=1 reserved=00000001 name="x.example" count=1 s=""
+  records=1
+extract two-same-owner st=00000000 same_name_ptr=0 second_name="x.example"
+  rec type=0001 len=4 flags=00002009 section=1 charset=1 ttl=1 reserved=00000001 name="x.example" a=1.2.3.4
+  rec type=0001 len=4 flags=00002009 section=1 charset=1 ttl=1 reserved=00000001 name="x.example" a=5.6.7.8
+  records=2
+extract ordering st=00000000
+  rec type=0005 len=28 flags=00002009 section=1 charset=1 ttl=2 reserved=00000001 name="x.example" host="y.example"
+  rec type=0005 len=28 flags=00002009 section=1 charset=1 ttl=7 reserved=00000001 name="y.example" host="w.example"
+  rec type=0001 len=4 flags=00002009 section=1 charset=1 ttl=1 reserved=00000001 name="x.example" a=1.1.1.1
+  rec type=0001 len=4 flags=00002009 section=1 charset=1 ttl=3 reserved=00000001 name="x.example" a=2.2.2.2
+  rec type=0010 len=16 flags=00002009 section=1 charset=1 ttl=5 reserved=00000001 name="x.example" count=1 s="hi"
+  rec type=0001 len=4 flags=00002009 section=1 charset=1 ttl=6 reserved=00000001 name="z.example" a=3.3.3.3
+  records=6
+extract null-only st=00000000 rec=null
+extract type=13 st=00000000 rec=set
+  rec type=000d len=32 flags=00002009 section=1 charset=1 ttl=9 reserved=00000001 name="x.example" data [32]
+    03 00 00 00 00 00 00 00 90 90 37 e7 01 02 00 00
+    94 90 37 e7 01 02 00 00 9c 90 37 e7 01 02 00 00
+  records=1
+extract type=14 st=0000000d rec=null
+extract type=17 st=0000000d rec=null
+extract type=18 st=0000000d rec=null
+extract type=25 st=00000000 rec=set
+  rec type=0019 len=16 flags=00002009 section=1 charset=1 ttl=9 reserved=00000001 name="x.example" data [16]
+    02 01 03 04 08 00 00 00 05 06 07 08 09 0a 0b 0c
+  records=1
+extract type=24 st=0000000d rec=null
+extract type=30 st=00000000 rec=null
+extract type=34 st=00000000 rec=set
+  rec type=0022 len=12 flags=00002009 section=1 charset=1 ttl=9 reserved=00000001 name="x.example" data [12]
+    01 02 03 04 05 06 07 08 09 0a 0b 0c
+  records=1
+extract type=35 st=0000000d rec=null
+extract type=39 st=0000000d rec=null
+extract type=43 st=00000000 rec=set
+  rec type=002b len=16 flags=00002009 section=1 charset=1 ttl=9 reserved=00000001 name="x.example" data [16]
+    02 01 03 04 08 00 00 00 05 06 07 08 09 0a 0b 0c
+  records=1
+extract type=46 st=0000000d rec=null
+extract type=47 st=0000000d rec=null
+extract type=48 st=00000000 rec=set
+  rec type=0030 len=16 flags=00002009 section=1 charset=1 ttl=9 reserved=00000001 name="x.example" data [16]
+    02 01 03 04 08 00 00 00 05 06 07 08 09 0a 0b 0c
+  records=1
+extract type=52 st=00000000 rec=set
+  rec type=0034 len=18 flags=00002009 section=1 charset=1 ttl=9 reserved=00000001 name="x.example" data [18]
+    01 02 03 00 09 00 00 00 00 04 05 06 07 08 09 0a
+    0b 0c
+  records=1
+extract type=64 st=0000000d rec=null
+extract type=65 st=0000000d rec=null
+extract type=99 st=00000000 rec=set
+  rec type=0063 len=12 flags=00012009 section=1 charset=1 ttl=9 reserved=00000001 name="x.example" data [12]
+    01 02 03 04 05 06 07 08 09 0a 0b 0c
+  records=1
+extract type=250 st=0000000d rec=null
+extract type=255 st=00000000 rec=set
+  rec type=00ff len=12 flags=00012009 section=1 charset=1 ttl=9 reserved=00000001 name="x.example" data [12]
+    01 02 03 04 05 06 07 08 09 0a 0b 0c
+  records=1
+extract type=257 st=00000000 rec=set
+  rec type=0101 len=12 flags=00012009 section=1 charset=1 ttl=9 reserved=00000001 name="x.example" data [12]
+    01 02 03 04 05 06 07 08 09 0a 0b 0c
+  records=1
+== DnsQuery_A
+qa name="localhost" type=00000001 opts=00000000 st=00000000 err=00000000 rec=set
+  rec type=0001 len=4 flags=00002018 charset=3 section=0 name="localhost" a=127.0.0.1
+qa name="localhost" type=0000001c opts=00000000 st=00000000 err=00000000 rec=set
+  rec type=001c len=16 flags=00002018 charset=3 section=0 name="localhost" aaaa [16]
+    00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01
+qa name="127.0.0.1" type=00000001 opts=00000000 st=00000000 err=0000dead rec=set
+  rec type=0001 len=4 flags=00002018 charset=3 section=0 name="127.0.0.1" a=127.0.0.1
+qa name="1.2.3.4" type=00000001 opts=00000000 st=00000000 err=0000dead rec=set
+  rec type=0001 len=4 flags=00002018 charset=3 section=0 name="1.2.3.4" a=1.2.3.4
+qa name="::1" type=0000001c opts=00000000 st=00000000 err=0000dead rec=set
+  rec type=001c len=16 flags=00002018 charset=3 section=0 name="::1" aaaa [16]
+    00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01
+qa name="nonexistent-host-name.invalid" type=00000001 opts=00000000 st=0000251d err=00000000 rec=null
+qa name="nonexistent-host-name.invalid" type=00000001 opts=00000040 st=0000251d err=00000000 rec=null
+qa name="example.com" type=00000001 opts=00000000 st=00000000 err=00000000 rec=set
+  rec type=0001 len=4 flags=00002019 charset=3 section=1 name="example.com"
+  rec type=0001 len=4 flags=00000019 charset=3 section=1 name="example.com"
+qa name="example.com" type=00000001 opts=00000008 st=00000000 err=00000000 rec=set
+  rec type=0001 len=4 flags=00002019 charset=3 section=1 name="example.com"
+  rec type=0001 len=4 flags=00000019 charset=3 section=1 name="example.com"
+qa name="example.com" type=00000001 opts=00000010 st=00000000 err=00000000 rec=set
+  rec type=0001 len=4 flags=00002019 charset=3 section=1 name="example.com"
+  rec type=0001 len=4 flags=00000019 charset=3 section=1 name="example.com"
+qa name="example.com" type=00000001 opts=00000100 st=00000000 err=00000000 rec=set
+  rec type=0001 len=4 flags=00002019 charset=3 section=1 name="example.com"
+  rec type=0001 len=4 flags=00000019 charset=3 section=1 name="example.com"
+qa name="example.com" type=00000001 opts=00000200 st=00000000 err=00000000 rec=set
+  rec type=0001 len=4 flags=00002019 charset=3 section=1 name="example.com"
+  rec type=0001 len=4 flags=00000019 charset=3 section=1 name="example.com"
+qa name="example.com" type=0000000f opts=00000000 st=00000000 err=00000000 rec=set
+  rec type=000f len=16 flags=00003019 charset=3 section=1 name="example.com"
+qa name="example.com" type=00000006 opts=00000000 st=00000000 err=00000000 rec=set
+  rec type=0006 len=40 flags=00003019 charset=3 section=1 name="example.com"
+qa name="example.com" type=00000002 opts=00000000 st=00000000 err=00000000 rec=set
+  rec type=0002 len=8 flags=00003019 charset=3 section=1 name="example.com"
+  rec type=0002 len=8 flags=00001019 charset=3 section=1 name="example.com"
+qa name="example.com" type=00000010 opts=00000000 st=00000000 err=00000000 rec=set
+  rec type=0010 len=24 flags=00003019 charset=3 section=1 name="example.com"
+  rec type=0010 len=24 flags=00001019 charset=3 section=1 name="example.com"
+qa name="example.com" type=00001234 opts=00000000 st=0000251d err=00000000 rec=null
+qa name="www.example.com" type=00000005 opts=00000000 st=0000251d err=00000000 rec=null
+qa name="_xmpp-server._tcp.jabber.org" type=00000021 opts=00000000 st=00000000 err=00000000 rec=set
+  rec type=0021 len=16 flags=00003019 charset=3 section=1 name="_xmpp-server._tcp.jabber.org"
+qa name="8.8.8.8.in-addr.arpa" type=0000000c opts=00000000 st=00000000 err=00000000 rec=set
+  rec type=000c len=8 flags=00003019 charset=3 section=1 name="8.8.8.8.in-addr.arpa"
+qa name="" type=00000001 opts=00000000 st=00000000 err=00000000 rec=set
+  rec type=0001 len=4 flags=00002018 charset=3 section=0 name="Tiny11"
+qa name="a..b" type=00000001 opts=00000000 st=0000007b err=0000dead rec=null
+qa name="example.com" type=00000001 opts=80000000 st=00000000 err=00000000 rec=set
+  rec type=0001 len=4 flags=00002019 charset=3 section=1 name="example.com"
+  rec type=0001 len=4 flags=00000019 charset=3 section=1 name="example.com"
+qa null-name st=00000057 err=0000dead
+qa null-results st=00000000 err=00000000
+qa extra-nonnull st=00000000
+qa reserved-nonnull st=00000000 reserved=null
+qa own-hostname st=00000000 rec=set first_type=0001 flags=00002018 name_is_host=1
+qw localhost st=00000000 flags=00002008 name="localhost" ttl=1200
+== DnsQueryEx
+qex sync-localhost-A st=00000000 err=00000000 res.status=00000000 res.options=00000000 records=set cb_before_return=0
+  rec type=0001 len=4 flags=00002008 name="localhost"
+  n>0=1
+qex sync-example-A st=00000000 err=00000000 res.status=00000000 res.options=00000000 records=set cb_before_return=0
+  rec type=0001 len=4 flags=00002009 name="example.com"
+  rec type=0001 len=4 flags=00000009 name="example.com"
+  n>0=1
+qex sync-nxdomain st=0000251d err=00000000 res.status=0000251d res.options=00000000 records=null cb_before_return=0
+qex sync-null-name st=00000057 err=0000dead res.status=00000000 res.options=00000000 records=null cb_before_return=0
+qex sync-ip-literal st=00000000 err=0000dead res.status=00000000 res.options=00000000 records=set cb_before_return=0
+  rec type=0001 len=4 flags=00002008 name="127.0.0.1"
+  n>0=1
+qex sync-ip6-literal st=00000000 err=0000dead res.status=00000000 res.options=00000000 records=set cb_before_return=0
+  rec type=001c len=16 flags=00002008 name="::1"
+  n>0=1
+qex sync-example-AAAA st=00000000 err=00000000 res.status=00000000 res.options=00000000 records=set cb_before_return=0
+  rec type=001c len=16 flags=00002009 name="example.com"
+  rec type=001c len=16 flags=00000009 name="example.com"
+  n>0=1
+qex sync-example-MX st=00000000 err=00000000 res.status=00000000 res.options=00000000 records=set cb_before_return=0
+  rec type=000f len=16 flags=00003009 name="example.com"
+  n>0=1
+qex sync-reqver0 st=00000057 err=0000dead res.status=00000000 res.options=00000000 records=null cb_before_return=0
+qex sync-reqver2 st=00000000 err=00000000 res.status=00000000 res.options=00000000 records=set cb_before_return=0
+  rec type=0001 len=4 flags=00002008 name="localhost"
+  n>0=1
+qex sync-reqver3 st=00000057 err=0000dead res.status=00000000 res.options=00000000 records=null cb_before_return=0
+qex sync-resver0 st=00000057 err=0000dead res.status=00000000 res.options=00000000 records=null cb_before_return=0
+qex sync-resver2 st=00000057 err=0000dead res.status=00000000 res.options=00000000 records=null cb_before_return=0
+qex sync-empty-name st=00000000 err=00000000 res.status=00000000 res.options=00000000 records=set cb_before_return=0
+  rec type=0001 len=4 flags=00002008 name="Tiny11"
+  n>0=1
+qex sync-options-dual-addr st=00000000 err=00000000 res.status=00000000 res.options=00004000 records=set cb_before_return=0
+  rec type=001c len=16 flags=00002008 name="localhost"
+  rec type=001c len=16 flags=00002008 name="localhost"
+  n>0=1
+qex async-localhost-A st=00000000 err=00000000 res.status=00000000 res.options=00000000 records=set cb_before_return=0 cancel_written=0
+  rec type=0001 len=4 flags=00002008 name="localhost"
+  n>0=1
+qex async-ip-literal st=00000000 err=0000dead res.status=00000000 res.options=00000000 records=set cb_before_return=0 cancel_written=0
+  rec type=0001 len=4 flags=00002008 name="127.0.0.1"
+  n>0=1
+qex async-example-A st=00002522 err=00000000 res.status=00000000 res.options=00000008 records=null cb_before_return=0 cancel_written=1
+  completion wait=00000102 calls=0 other_thread=1 ctx_ok=0 res_is_ours=0 status=00000000 res.status=00000000 records=null
+qex async-example-MX st=00002522 err=00000000 res.status=00000000 res.options=00000008 records=null cb_before_return=0 cancel_written=1
+  completion wait=00000102 calls=0 other_thread=1 ctx_ok=0 res_is_ours=0 status=00000000 res.status=00000000 records=null
+qex async-nxdomain st=00002522 err=00000000 res.status=00000000 res.options=00000008 records=null cb_before_return=0 cancel_written=1
+  completion wait=00000102 calls=0 other_thread=1 ctx_ok=0 res_is_ours=0 status=00000000 res.status=00000000 records=null
+qex async-cancel st=00002522 err=00000000 res.status=00000000 res.options=00000008 records=null cb_before_return=0 cancel_written=1
+  DnsCancelQuery st=00000000 err=0000dead
+  DnsCancelQuery again st=00000000
+  completion wait=00000000 calls=1 other_thread=0 ctx_ok=1 res_is_ours=1 status=000004c7 res.status=000004c7 records=null
+qex null-request st=00000057 err=0000dead
+qex null-result st=00000057 err=0000dead
+cancel zeroed st=00000057 err=0000dead
+== iphlp layout
+  sizeof MIB_UDPROW=8
+  sizeof MIB_UDPTABLE=12
+  off MIB_UDPTABLE.table=4
+  sizeof MIB_UDPROW_OWNER_PID=12
+  sizeof MIB_UDPTABLE_OWNER_PID=16
+  off MIB_UDPTABLE_OWNER_PID.table=4
+  sizeof MIB_UDPROW_OWNER_MODULE=160
+  sizeof MIB_UDPTABLE_OWNER_MODULE=168
+  off MIB_UDPTABLE_OWNER_MODULE.table=8
+  off MIB_UDPROW_OWNER_MODULE.liCreateTimestamp=16
+  off MIB_UDPROW_OWNER_MODULE.OwningModuleInfo=32
+  sizeof MIB_UDP6ROW=24
+  sizeof MIB_UDP6TABLE=28
+  off MIB_UDP6TABLE.table=4
+  off MIB_UDP6ROW.dwLocalScopeId=16
+  off MIB_UDP6ROW.dwLocalPort=20
+  sizeof MIB_UDP6ROW_OWNER_PID=28
+  sizeof MIB_UDP6TABLE_OWNER_PID=32
+  off MIB_UDP6TABLE_OWNER_PID.table=4
+  off MIB_UDP6ROW_OWNER_PID.dwLocalScopeId=16
+  off MIB_UDP6ROW_OWNER_PID.dwLocalPort=20
+  off MIB_UDP6ROW_OWNER_PID.dwOwningPid=24
+  sizeof MIB_UDP6ROW_OWNER_MODULE=176
+  sizeof MIB_UDP6TABLE_OWNER_MODULE=184
+  sizeof MIB_IPINTERFACE_ROW=168
+  sizeof MIB_IPINTERFACE_TABLE=176
+  off MIB_IPINTERFACE_TABLE.Table=8
+  off MIB_IPINTERFACE_ROW.InterfaceLuid=8
+  off MIB_IPINTERFACE_ROW.InterfaceIndex=16
+  off MIB_IPINTERFACE_ROW.MaxReassemblySize=20
+  off MIB_IPINTERFACE_ROW.InterfaceIdentifier=24
+  off MIB_IPINTERFACE_ROW.MinRouterAdvertisementInterval=32
+  off MIB_IPINTERFACE_ROW.MaxRouterAdvertisementInterval=36
+  off MIB_IPINTERFACE_ROW.AdvertisingEnabled=40
+  off MIB_IPINTERFACE_ROW.AdvertiseDefaultRoute=48
+  off MIB_IPINTERFACE_ROW.RouterDiscoveryBehavior=52
+  off MIB_IPINTERFACE_ROW.DadTransmits=56
+  off MIB_IPINTERFACE_ROW.BaseReachableTime=60
+  off MIB_IPINTERFACE_ROW.RetransmitTime=64
+  off MIB_IPINTERFACE_ROW.PathMtuDiscoveryTimeout=68
+  off MIB_IPINTERFACE_ROW.LinkLocalAddressBehavior=72
+  off MIB_IPINTERFACE_ROW.LinkLocalAddressTimeout=76
+  off MIB_IPINTERFACE_ROW.ZoneIndices=80
+  off MIB_IPINTERFACE_ROW.SitePrefixLength=144
+  off MIB_IPINTERFACE_ROW.Metric=148
+  off MIB_IPINTERFACE_ROW.NlMtu=152
+  off MIB_IPINTERFACE_ROW.Connected=156
+  off MIB_IPINTERFACE_ROW.SupportsWakeUpPatterns=157
+  off MIB_IPINTERFACE_ROW.SupportsNeighborDiscovery=158
+  off MIB_IPINTERFACE_ROW.SupportsRouterDiscovery=159
+  off MIB_IPINTERFACE_ROW.ReachableTime=160
+  off MIB_IPINTERFACE_ROW.TransmitOffload=164
+  off MIB_IPINTERFACE_ROW.ReceiveOffload=165
+  off MIB_IPINTERFACE_ROW.DisableDefaultRoutes=166
+  sizeof MIB_UNICASTIPADDRESS_ROW=80
+  off MIB_UNICASTIPADDRESS_ROW.InterfaceLuid=32
+  off MIB_UNICASTIPADDRESS_ROW.InterfaceIndex=40
+  off MIB_UNICASTIPADDRESS_ROW.PrefixOrigin=44
+  off MIB_UNICASTIPADDRESS_ROW.CreationTimeStamp=72
+== GetExtendedUdpTable
+udp size af=2 class=0 ret=0000007a err=00000000 size_nonzero=1
+  get ret=00000000 err=00000000 entries_nonzero=1 stride=8 rem=8 size_eq_need=0
+  sorted=1 port_hi16=0000
+udp size af=2 class=1 ret=0000007a err=00000000 size_nonzero=1
+  get ret=00000000 err=00000000 entries_nonzero=1 stride=12 rem=8 size_eq_need=0
+  sorted=1 port_hi16=0000
+udp size af=2 class=2 ret=0000007a err=00000000 size_nonzero=1
+  get ret=00000000 err=00000000 entries_nonzero=1 stride=160 rem=4 size_eq_need=0
+udp size af=2 class=3 ret=00000057 err=0000dead size_nonzero=0
+udp size af=23 class=0 ret=0000007a err=00000000 size_nonzero=1
+  get ret=00000000 err=00000000 entries_nonzero=1 stride=24 rem=8 size_eq_need=0
+udp size af=23 class=1 ret=0000007a err=00000000 size_nonzero=1
+  get ret=00000000 err=00000000 entries_nonzero=1 stride=28 rem=8 size_eq_need=0
+udp size af=23 class=2 ret=0000007a err=00000000 size_nonzero=1
+  get ret=00000000 err=00000000 entries_nonzero=1 stride=176 rem=4 size_eq_need=0
+udp size af=23 class=3 ret=00000057 err=0000dead size_nonzero=0
+udp size af=0 class=0 ret=00000057 err=0000dead size_nonzero=0
+udp size af=0 class=1 ret=00000057 err=0000dead size_nonzero=0
+udp size af=0 class=2 ret=00000057 err=0000dead size_nonzero=0
+udp size af=0 class=3 ret=00000057 err=0000dead size_nonzero=0
+udp size af=99 class=0 ret=00000057 err=0000dead size_nonzero=0
+udp size af=99 class=1 ret=00000057 err=0000dead size_nonzero=0
+udp size af=99 class=2 ret=00000057 err=0000dead size_nonzero=0
+udp size af=99 class=3 ret=00000057 err=0000dead size_nonzero=0
+udp own-socket pid_ok=1
+udp null-size ret=00000057 err=0000dead
+udp reserved-1 ret=0000007a size_nonzero=1
+udp small-buffer ret=0000007a size_nonzero=1 first=000000cc
+udp class4 ret=00000057 size=0
+== GetBestInterfaceEx
+bie v4 127.0.0.1 ret=00000000 err=00000000 idx_nonzero=1 same_as_GetBestInterface=1
+bie v4 8.8.8.8 ret=00000000 err=00000000 idx_nonzero=1 same_as_GetBestInterface=1
+bie v4 0.0.0.0 ret=00000000 err=00000000 idx_nonzero=1 same_as_GetBestInterface=1
+bie v4 255.255.255.255 ret=00000000 err=00000000 idx_nonzero=1 same_as_GetBestInterface=1
+bie v4 224.0.0.1 ret=00000000 err=00000000 idx_nonzero=0 same_as_GetBestInterface=1
+bie v4 169.254.1.1 ret=00000000 err=00000000 idx_nonzero=0 same_as_GetBestInterface=1
+bie v6 ::1 ret=00000000 err=00000000 idx_nonzero=1 idx_untouched=0
+bie v6 2001:4860:4860::8888 ret=000004cf err=00000000 idx_nonzero=0 idx_untouched=1
+bie v6 fe80::1 ret=00000000 err=00000000 idx_nonzero=1 idx_untouched=0
+bie v6 :: ret=00000490 err=00000000 idx_nonzero=0 idx_untouched=1
+bie v6 ff02::1 ret=00000000 err=00000000 idx_nonzero=0 idx_untouched=0
+bie af99 ret=00000057 idx_untouched=1
+bie af0 ret=00000057 idx_untouched=1
+bie null-dest ret=00000057 err=0000dead idx_untouched=1
+bie null-out ret=00000057 err=0000dead
+== GetIpInterfaceTable
+ipif af=0 ret=00000000 err=00000000 table=set
+  entries_nonzero=1 v4_nonzero=1 v6_nonzero=1 ordered_family_index=1
+  loopback fam=2 idx=1 luid=00000000 maxreasm=0 ifid=00000000 minra=200 maxra=600 adv=0 fwd=0 whs=0 whr=0 autometric=1 nud=0 managed=1 otherstateful=1 advdefault=0 rdisc=2 dad=0 basereach=30000 retrans=1000 pmtu=600000 llbehavior=1 lltimeout=6500 zones=1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1, siteprefix=64 metric=75 mtu_is_max=1 mtu=4294967295 connected=1 wake=0 nd=0 rd=0 reach_nonzero=1 txoff=0000001c rxoff=0000001c nodefault=0
+  loopback fam=23 idx=1 luid=00000000 maxreasm=0 ifid=00000000 minra=200 maxra=600 adv=0 fwd=0 whs=0 whr=0 autometric=1 nud=0 managed=0 otherstateful=0 advdefault=0 rdisc=1 dad=0 basereach=30000 retrans=1000 pmtu=600000 llbehavior=2 lltimeout=0 zones=1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1, siteprefix=64 metric=75 mtu_is_max=1 mtu=4294967295 connected=1 wake=0 nd=0 rd=0 reach_nonzero=1 txoff=0000003c rxoff=0000001c nodefault=0
+  ethernet fam=2 minra=200 maxra=600 adv=0 fwd=0 whs=0 whr=0 autometric=1 nud=1 managed=1 otherstateful=1 rdisc=2 dad=3 basereach=30000 retrans=1000 pmtu=600000 llbehavior=1 lltimeout=6500 zone0=9 zone1_is_idx=1 zone2_is_idx=1 zone5=1 zone8=1 zone14=0 siteprefix=64 metric_nonzero=1 mtu=1500 wake=0 nd=1 rd=1 txoff=00000003 rxoff=0000001f nodefault=0
+ipif af=2 ret=00000000 err=00000000 table=set
+  entries_nonzero=1 v4_nonzero=1 v6_nonzero=0 ordered_family_index=1
+  loopback fam=2 idx=1 luid=00000000 maxreasm=0 ifid=00000000 minra=200 maxra=600 adv=0 fwd=0 whs=0 whr=0 autometric=1 nud=0 managed=1 otherstateful=1 advdefault=0 rdisc=2 dad=0 basereach=30000 retrans=1000 pmtu=600000 llbehavior=1 lltimeout=6500 zones=1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1, siteprefix=64 metric=75 mtu_is_max=1 mtu=4294967295 connected=1 wake=0 nd=0 rd=0 reach_nonzero=1 txoff=0000001c rxoff=0000001c nodefault=0
+  ethernet fam=2 minra=200 maxra=600 adv=0 fwd=0 whs=0 whr=0 autometric=1 nud=1 managed=1 otherstateful=1 rdisc=2 dad=3 basereach=30000 retrans=1000 pmtu=600000 llbehavior=1 lltimeout=6500 zone0=9 zone1_is_idx=1 zone2_is_idx=1 zone5=1 zone8=1 zone14=0 siteprefix=64 metric_nonzero=1 mtu=1500 wake=0 nd=1 rd=1 txoff=00000003 rxoff=0000001f nodefault=0
+ipif af=23 ret=00000000 err=00000000 table=set
+  entries_nonzero=1 v4_nonzero=0 v6_nonzero=1 ordered_family_index=1
+  loopback fam=23 idx=1 luid=00000000 maxreasm=0 ifid=00000000 minra=200 maxra=600 adv=0 fwd=0 whs=0 whr=0 autometric=1 nud=0 managed=0 otherstateful=0 advdefault=0 rdisc=1 dad=0 basereach=30000 retrans=1000 pmtu=600000 llbehavior=2 lltimeout=0 zones=1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1, siteprefix=64 metric=75 mtu_is_max=1 mtu=4294967295 connected=1 wake=0 nd=0 rd=0 reach_nonzero=1 txoff=0000003c rxoff=0000001c nodefault=0
+  ethernet fam=23 minra=200 maxra=600 adv=0 fwd=0 whs=0 whr=0 autometric=1 nud=1 managed=0 otherstateful=0 rdisc=1 dad=1 basereach=30000 retrans=1000 pmtu=600000 llbehavior=2 lltimeout=0 zone0=9 zone1_is_idx=1 zone2_is_idx=1 zone5=1 zone8=1 zone14=0 siteprefix=64 metric_nonzero=1 mtu=1500 wake=0 nd=1 rd=1 txoff=00000000 rxoff=0000001c nodefault=0
+ipif af=99 ret=00000057 err=00000000 table=untouched
+ipif null-table ret=00000057 err=00000000
+== NotifyUnicastIpAddressChange
+nuac af=0 init=0 ret=00000000 err=00000000 handle=set calls_at_return=0 calls_later=0 type=-1 row_null=-1 same_thread=-1
+  cancel ret=00000000 err=0000dead
+nuac af=0 init=1 ret=00000000 err=00000000 handle=set calls_at_return=2 calls_later=2 type=3 row_null=1 same_thread=1
+  cancel ret=00000000 err=0000dead
+nuac af=2 init=0 ret=00000000 err=00000000 handle=set calls_at_return=0 calls_later=0 type=-1 row_null=-1 same_thread=-1
+  cancel ret=00000000 err=0000dead
+nuac af=2 init=1 ret=00000000 err=00000000 handle=set calls_at_return=1 calls_later=1 type=3 row_null=1 same_thread=1
+  cancel ret=00000000 err=0000dead
+nuac af=23 init=0 ret=00000000 err=00000000 handle=set calls_at_return=0 calls_later=0 type=-1 row_null=-1 same_thread=-1
+  cancel ret=00000000 err=0000dead
+nuac af=23 init=1 ret=00000000 err=00000000 handle=set calls_at_return=1 calls_later=1 type=3 row_null=1 same_thread=1
+  cancel ret=00000000 err=0000dead
+nuac af=99 init=0 ret=00000057 err=0000dead handle=null calls_at_return=0 calls_later=0 type=-1 row_null=-1 same_thread=-1
+nuac af=99 init=1 ret=00000057 err=0000dead handle=null calls_at_return=0 calls_later=0 type=-1 row_null=-1 same_thread=-1
+nuac null-callback ret=00000000 handle=set
+== InternetGetConnectedStateExW
+gcsw full ret=1 err=00000000 flags=00000012 name="LAN Connection"
+gcsw len3 ret=1 err=00000000 flags=00000012 name=004c,0041,0000,cccc
+gcsw len1 ret=1 err=00000000 flags=00000012 name0=0000 name1=cccc
+gcsw len0 ret=1 err=00000000 flags=00000012 name0=0000
+gcsw null-name ret=1 err=00000000 flags=00000012
+gcsw null-flags ret=1 err=00000000
+gcsw reserved1 ret=0 err=00000057 flags=00000000
+gcsa full ret=1 err=00000000 flags=00000012 name="LAN Connection"
+gcsa len3 ret=1 flags=00000012 bytes=4c,41,00,cc
+gcs ret=1 err=00000000 flags=00000012
+== WinHttpWebSocketClose
+wsc null-handle ret=00000006 err=0000dead
+wsc session-handle ret=00002ef2 err=0000dead
+wsc normal-1000 ws=set ret=00000000 err=00000000 server_saw=1000 reason="" slow=0
+  query ret=00000000 status=1000 rlen=0
+  close-again ret=00000000 err=0000dead
+  send-after ret=000010dd
+  shutdown-after ret=000010dd
+wsc 1000-with-reason ws=set ret=00000000 err=00000000 server_saw=1000 reason="done" slow=0
+  query ret=00000000 status=1000 rlen=0
+  close-again ret=00000000 err=0000dead
+  send-after ret=000010dd
+  shutdown-after ret=000010dd
+wsc 1001 ws=set ret=00000000 err=00000000 server_saw=1001 reason="" slow=0
+  query ret=00000000 status=1001 rlen=0
+  close-again ret=00000000 err=0000dead
+  send-after ret=000010dd
+  shutdown-after ret=000010dd
+wsc server-replies-1001 ws=set ret=00000000 err=00000000 server_saw=1000 reason="" slow=0
+  query ret=00000000 status=1001 rlen=4
+  close-again ret=00000000 err=0000dead
+  send-after ret=000010dd
+  shutdown-after ret=000010dd
+wsc 1005-no-status ws=set ret=00000000 err=00000000 server_saw=0 reason="" slow=0
+  query ret=00000000 status=34816 rlen=0
+  close-again ret=00000000 err=0000dead
+  send-after ret=000010dd
+  shutdown-after ret=000010dd
+wsc 1005-with-reason ws=set ret=00000057 err=0000dead server_saw=-1 reason="" slow=0
+  query ret=000010dd status=57005 rlen=-1
+  close-again ret=00000000 err=00000000
+  send-after ret=000010dd
+  shutdown-after ret=000010dd
+wsc 999-invalid ws=set ret=00000057 err=0000dead server_saw=-1 reason="" slow=0
+  query ret=000010dd status=57005 rlen=-1
+  close-again ret=00000000 err=00000000
+  send-after ret=000010dd
+  shutdown-after ret=000010dd
+wsc 1004 ws=set ret=00000057 err=0000dead server_saw=-1 reason="" slow=0
+  query ret=000010dd status=57005 rlen=-1
+  close-again ret=00000000 err=00000000
+  send-after ret=000010dd
+  shutdown-after ret=000010dd
+wsc 1006 ws=set ret=00000057 err=0000dead server_saw=-1 reason="" slow=0
+  query ret=000010dd status=57005 rlen=-1
+  close-again ret=00000000 err=00000000
+  send-after ret=000010dd
+  shutdown-after ret=000010dd
+wsc 1015 ws=set ret=00000057 err=0000dead server_saw=-1 reason="" slow=0
+  query ret=000010dd status=57005 rlen=-1
+  close-again ret=00000000 err=00000000
+  send-after ret=000010dd
+  shutdown-after ret=000010dd
+wsc 2999 ws=set ret=00000057 err=0000dead server_saw=-1 reason="" slow=0
+  query ret=000010dd status=57005 rlen=-1
+  close-again ret=00000000 err=00000000
+  send-after ret=000010dd
+  shutdown-after ret=000010dd
+wsc 3000 ws=set ret=00000000 err=00000000 server_saw=3000 reason="" slow=0
+  query ret=00000000 status=3000 rlen=0
+  close-again ret=00000000 err=0000dead
+  send-after ret=000010dd
+  shutdown-after ret=000010dd
+wsc 4999 ws=set ret=00000000 err=00000000 server_saw=4999 reason="" slow=0
+  query ret=00000000 status=4999 rlen=0
+  close-again ret=00000000 err=0000dead
+  send-after ret=000010dd
+  shutdown-after ret=000010dd
+wsc 5000 ws=set ret=00000000 err=00000000 server_saw=5000 reason="" slow=0
+  query ret=00000000 status=5000 rlen=0
+  close-again ret=00000000 err=0000dead
+  send-after ret=000010dd
+  shutdown-after ret=000010dd
+wsc reason-123 ws=set ret=00000000 err=00000000 server_saw=1000 reason="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" slow=0
+  query ret=00000000 status=1000 rlen=0
+  close-again ret=00000000 err=0000dead
+  send-after ret=000010dd
+  shutdown-after ret=000010dd
+wsc reason-124 ws=set ret=00000057 err=0000dead server_saw=-1 reason="" slow=0
+  query ret=000010dd status=57005 rlen=-1
+  close-again ret=00000000 err=00000000
+  send-after ret=000010dd
+  shutdown-after ret=000010dd
+wsc null-reason-len4 ws=set ret=00000057 err=0000dead server_saw=-1 reason="" slow=0
+  query ret=000010dd status=57005 rlen=-1
+  close-again ret=00000000 err=00000000
+  send-after ret=000010dd
+  shutdown-after ret=000010dd
+wsc tcp-close-no-frame ws=set ret=00002efe err=0000dead server_saw=-1 reason="" slow=0
+  query ret=000010dd status=57005 rlen=-1
+  close-again ret=00002efe err=0000dead
+  send-after ret=00002efe
+  shutdown-after ret=00002efe
+wsc after-shutdown shutdown ret=00000000 close ret=00000000 err=0000dead
+== done

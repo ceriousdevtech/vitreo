@@ -19,7 +19,7 @@
 namespace vitreo::graphics {
 
 bool record_backend_draw(const BackendDrawCall& call, bool has_depth,
-                         MetalPassStateCache& cache, u64 pass_id);
+                         MetalPassStateCache& cache, u64 pass_id, bool resumed = false);
 
 /// Occlusion counting for passes outside metal_backend_render_pass.mm, where
 /// the counter type lives: point @p begin at @p counter's visibility slot
@@ -45,7 +45,7 @@ public:
         : m_cache(device) {
         // Record-only: T1 already ended the previous pass (or handed it
         // to the D3D9 worker). The Metal worker serializes encode; do
-        // not GPU-wait here — wait_encoded() parks until GPU complete.
+        // not GPU-wait here -- wait_encoded() parks until GPU complete.
         CsBeginPass begin{};
         begin.colors[0] = color_texture;
         begin.color_count = color_texture != nullptr ? 1 : 0;

@@ -153,7 +153,8 @@ int CocoaBridge::show_task_dialog(
 
 int CocoaBridge::show_message_box(const std::string& caption,
                                   const std::string& text,
-                                  unsigned int type) {
+                                  unsigned int type,
+                                  unsigned int timeout_ms) {
     // Win32 button-set and return-code constants (see winuser.h).
     constexpr int IDOK = message_box::IDOK, IDCANCEL = message_box::IDCANCEL;
 
@@ -244,7 +245,22 @@ int CocoaBridge::show_message_box(const std::string& caption,
             }
 
             [NSApp activateIgnoringOtherApps:YES];
+            // A timed box (WTSSendMessage Timeout) ends its own modal
+            // session: the timer fires inside the alert's modal run loop.
+            __block bool timed_out = false;
+            NSTimer* timer = nil;
+            if (timeout_ms != 0) {
+                timer = [NSTimer timerWithTimeInterval:timeout_ms / 1000.0
+                                               repeats:NO
+                                                 block:^(NSTimer*) {
+                    timed_out = true;
+                    [NSApp abortModal];
+                }];
+                [[NSRunLoop currentRunLoop] addTimer:timer
+                                             forMode:NSModalPanelRunLoopMode];
+            }
             const NSModalResponse response = [alert runModal];
+            [timer invalidate];
 
             if (fs) [fs setLevel:saved_level];
             if (was_hidden) {
@@ -253,6 +269,7 @@ int CocoaBridge::show_message_box(const std::string& caption,
 
             const NSInteger idx = response - NSAlertFirstButtonReturn;
             result = (idx >= 0 && idx < count) ? ids[idx] : ids[0];
+            if (timed_out) result = 32000;  // IDTIMEOUT
         }
     });
 

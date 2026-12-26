@@ -10,9 +10,12 @@
 #include <string>
 #include <string_view>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
-void append_filter_graph_thunks(DllExports& exports, ComCoreManager& mgr) {
+namespace {
+
+/// IUnknown and IGraphBuilder / IFilterGraph slots (plus the host DirectShow objects).
+void append_graph_builder_thunks(DllExports& exports, ComCoreManager& mgr) {
     // Host DirectShow objects (File Source, DirectSound Renderer, allocator,
     // clock): internal thunks for every interface slot.
     mgr.dshow_host().append_thunks(exports);
@@ -99,7 +102,10 @@ void append_filter_graph_thunks(DllExports& exports, ComCoreManager& mgr) {
     exports.entries.push_back(ExportEntry{
         "Vitreo_FilterGraph_ShouldOperationContinue", 0,
         [](Marshaler& m) { m.set_return(com::S_OK); }, 4});
+}
 
+/// IDispatch stubs and IMediaControl.
+void append_media_control_thunks(DllExports& exports, ComCoreManager& mgr) {
     // IDispatch stubs shared by IMediaControl / IBasicAudio / IMediaEvent.
     exports.entries.push_back(ExportEntry{
         "Vitreo_FilterGraph_Dispatch_GetTypeInfoCount", 0,
@@ -181,7 +187,10 @@ void append_filter_graph_thunks(DllExports& exports, ComCoreManager& mgr) {
     exports.entries.push_back(ExportEntry{
         "Vitreo_FilterGraph_MediaControl_StopWhenReady", 0,
         [](Marshaler& m) { m.set_return(com::S_OK); }, 4});
+}
 
+/// IBasicAudio and IMediaEvent / IMediaEventEx / IMediaEventSink.
+void append_audio_and_event_thunks(DllExports& exports, ComCoreManager& mgr) {
     exports.entries.push_back(ExportEntry{
         "Vitreo_FilterGraph_BasicAudio_get_Balance", 0,
         [&mgr](Marshaler& m) {
@@ -262,7 +271,10 @@ void append_filter_graph_thunks(DllExports& exports, ComCoreManager& mgr) {
             m.set_return(mgr.filter_graph_media_event_sink_notify(m));
         },
         16});
+}
 
+/// IMediaSeeking handlers for the host-decode graphs.
+void append_media_seeking_thunks(DllExports& exports, ComCoreManager& mgr) {
     exports.entries.push_back(ExportEntry{
         "Vitreo_FilterGraph_MediaSeeking_GetCapabilities", 0,
         [](Marshaler& m) {
@@ -427,7 +439,10 @@ void append_filter_graph_thunks(DllExports& exports, ComCoreManager& mgr) {
             m.set_return(com::S_OK);
         },
         8});
+}
 
+/// Wrap every IMediaSeeking handler so a filter-built graph goes to its renderers.
+void route_media_seeking_to_renderers(DllExports& exports, ComCoreManager& mgr) {
     // On a graph built from its filters every IMediaSeeking method goes to
     // the renderers (filter_graph_seeking.cpp); the handlers above serve the
     // host-decode graphs.
@@ -455,7 +470,10 @@ void append_filter_graph_thunks(DllExports& exports, ComCoreManager& mgr) {
             }
         }
     }
+}
 
+/// Table-driven interfaces and the graph's internal guest thread bodies.
+void append_method_table_thunks(DllExports& exports, ComCoreManager& mgr) {
     for (u32 i = 0; i < kVideoWindowMethodNames.size(); ++i) {
         const u32 method = i;
         exports.entries.push_back(ExportEntry{
@@ -536,4 +554,16 @@ void append_filter_graph_thunks(DllExports& exports, ComCoreManager& mgr) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace
+
+void append_filter_graph_thunks(DllExports& exports, ComCoreManager& mgr) {
+    append_filter_graph_ext_thunks(exports, mgr);
+    append_graph_builder_thunks(exports, mgr);
+    append_media_control_thunks(exports, mgr);
+    append_audio_and_event_thunks(exports, mgr);
+    append_media_seeking_thunks(exports, mgr);
+    route_media_seeking_to_renderers(exports, mgr);
+    append_method_table_thunks(exports, mgr);
+}
+
+} // namespace vitreo::winapi::ole32

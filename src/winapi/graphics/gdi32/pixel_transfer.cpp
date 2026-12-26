@@ -21,14 +21,14 @@
 #include "winapi/graphics/gdi32/gdi_vimage.hpp"
 
 #include "core/memory/guest_memory.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "windowing/cocoa/cocoa_bridge.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 namespace {
 
@@ -67,7 +67,7 @@ void copy_indices(const u8* src, u8* dst, u16 bpp, i32 count) {
     }
 }
 
-/// WS7: the vImage kernel for a whole-surface conversion, or None.
+/// The vImage kernel for a whole-surface conversion, or None.
 [[nodiscard]] gdi::accel::Kernel accel_kernel(gdi::accel::Op op, gdi::accel::Site site,
                                               const gdi::PixelFormat& format, i64 pixels,
                                               bool bottom_up = false) noexcept {
@@ -225,7 +225,7 @@ void GdiManager::quantize_ddb_rows(SoftBitmap& bmp, i32 y0, i32 y1) const {
     y0 = std::max(y0, 0);
     y1 = std::min(y1, bmp.height);
     if (y1 > y0) {
-        // WS7: a 24bpp round trip only clears the fourth byte.
+        // A 24bpp round trip only clears the fourth byte.
         if (const auto kernel = accel_kernel(gdi::accel::Op::Quantize, gdi::accel::Site::DdbBits,
                                              format, static_cast<i64>(bmp.width) * (y1 - y0));
             kernel != gdi::accel::Kernel::None &&
@@ -557,7 +557,7 @@ i32 GdiManager::get_dib_bits(Handle hdc, Handle hbm, u32 start_scan, u32 scan_li
 
     if (is_dib) sync_dib_from_guest(hbm);
     const i32 copy_w = std::min(dib_w, bw);
-    // WS7: the scan lines that land in the bitmap form one contiguous run of
+    // The scan lines that land in the bitmap form one contiguous run of
     // bitmap rows y0..y1; encode it in one call straight into the guest
     // buffer, after zeroing the band as the row loop does.
     if (!raw_indices) {
@@ -649,9 +649,9 @@ i32 GdiManager::set_dib_bits(Handle hdc, Handle hbm, u32 start_scan, u32 scan_li
     const bool keeps_fourth_byte = hdr.bpp == 32 && hdr.compression == gdi::kBiRgb;
     const u32 stride = hdr.stride();
     const i32 copy_w = std::min(dib_w, bmp->width);
-    // WS7: decode the contiguous band of bitmap rows straight from the guest
-    // buffer. A monochrome bitmap's background match and DIB_PAL_COLORS
-    // stay on the row loop.
+    // Decode the contiguous band of bitmap rows straight from the guest
+    // buffer. A monochrome bitmap's background match and DIB_PAL_COLORS stay
+    // on the row loop.
     bool decoded = false;
     if (bmp->bpp != 1 && usage == gdi::kDibRgbColors && copy_w > 0) {
         const BandRows band = band_rows(hdr.top_down(), dib_h, start_scan, lines, bmp->height);
@@ -858,4 +858,4 @@ Handle GdiManager::create_dib_pattern_brush(GuestAddr packed_dib, u32 usage) {
     return brush;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::gdi32

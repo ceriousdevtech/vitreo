@@ -19,6 +19,10 @@ inline constexpr u32 kOsMajorVersion = 10;
 inline constexpr u32 kOsMinorVersion = 0;
 inline constexpr u32 kOsBuildNumber = 19041;
 inline constexpr u32 kOsPlatformId = 2;  // VER_PLATFORM_WIN32_NT
+// The update build revision: the fourth number of "10.0.19041.1", which the
+// synthetic system modules carry in their version resources and the
+// CurrentVersion registry key publishes as UBR (REG_DWORD).
+inline constexpr u32 kOsBuildRevision = 1;
 // OSVERSIONINFOEX extras of a Windows client: no service pack,
 // VER_SUITE_SINGLEUSERTS, VER_NT_WORKSTATION (verify_version_info_probe:
 // real_sp=0.0 real_suite=0x100 real_product=1).

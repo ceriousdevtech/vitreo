@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 #include "winapi/graphics/dwrite/dwrite.hpp"
+#include "winapi/graphics/dwrite/dwrite_switches.hpp"
 #include "winapi/graphics/dwrite/dwrite_text_internal.hpp"
 
 #include "capsule/vfs/vfs.hpp"
+#include "winapi/common/guid_text.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "winapi/graphics/dwrite/font_backend.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -25,8 +27,10 @@
 #include <string_view>
 #include <unistd.h>
 #include <utility>
+#include <vitreo/com_iids.hpp>
+#include <vitreo/guid.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dwrite {
 namespace dwrite_internal {
 
 void dwrite_diag_printf(const char* format, ...) {
@@ -38,8 +42,7 @@ void dwrite_diag_printf(const char* format, ...) {
 }
 
 bool dwrite_diag_enabled() {
-    static const bool on = std::getenv("VITREO_DWRITE_DIAG") != nullptr;
-    return on;
+    return switches::dwrite::dwrite_diag.enabled();
 }
 
 } // namespace dwrite_internal
@@ -48,16 +51,9 @@ namespace {
 
 constexpr u32 DWRITE_FACTORY_TYPE_ISOLATED = 1;
 
-struct Guid {
-    u32 data1;
-    u16 data2;
-    u16 data3;
-    u8 data4[8];
-};
+using Guid = vitreo::Guid;
 static_assert(sizeof(Guid) == 16);
 
-constexpr Guid IID_IUNKNOWN{
-    0x00000000u, 0x0000u, 0x0000u, {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 constexpr Guid IID_IDWRITE_FACTORY{
     0xB859EE5Au, 0xD838u, 0x4B5Bu, {0xA2, 0xE8, 0x1A, 0xDC, 0x7D, 0x93, 0xDB, 0x48}};
 constexpr Guid IID_IDWRITE_FACTORY1{
@@ -116,6 +112,9 @@ constexpr Guid IID_IDWRITE_TEXT_ANALYZER{
     0xB7E6163Eu, 0x7F46u, 0x43B4u, {0x84, 0xB3, 0xE4, 0xE6, 0x24, 0x9C, 0x36, 0x5D}};
 constexpr Guid IID_IDWRITE_GDI_INTEROP{
     0x1EDD9491u, 0x9853u, 0x4299u, {0x89, 0x8F, 0x64, 0x32, 0x98, 0x3B, 0x6F, 0x3A}};
+// dwrite_3.h: IDWriteFontResource {1F803A76-6871-48E8-987F-B975551C50F2}.
+constexpr Guid IID_IDWRITE_FONT_RESOURCE{
+    0x1F803A76u, 0x6871u, 0x48E8u, {0x98, 0x7F, 0xB9, 0x75, 0x55, 0x1C, 0x50, 0xF2}};
 constexpr Guid IID_IDWRITE_GLYPH_RUN_ANALYSIS{
     0x7D97DBF7u, 0xE085u, 0x42D4u, {0x81, 0xE3, 0x6A, 0x88, 0x3B, 0xDE, 0xD1, 0x18}};
 
@@ -132,13 +131,7 @@ std::string format_iid(GuestMemory& memory, GuestAddr address) {
             .is_err()) {
         return "<unreadable>";
     }
-    char buf[64];
-    std::snprintf(buf, sizeof(buf),
-                  "%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x",
-                  g.data1, g.data2, g.data3, g.data4[0], g.data4[1],
-                  g.data4[2], g.data4[3], g.data4[4], g.data4[5], g.data4[6],
-                  g.data4[7]);
-    return buf;
+    return format_guid_text(g, GuidTextForm::PlainLower);
 }
 
 } // namespace
@@ -147,16 +140,14 @@ DWriteManager::DWriteManager(
     GuestMemory& memory, bool is_64bit, capsule::Vfs* vfs,
     GdiManager* gdi)
     : m_memory(memory), m_is_64bit(is_64bit), m_vfs(vfs), m_gdi(gdi) {
-    const char* reuse = std::getenv("VITREO_DWRITE_FONT_REUSE");
-    m_font_reuse = reuse == nullptr || std::strcmp(reuse, "0") != 0;
+    m_font_reuse = switches::dwrite::dwrite_font_reuse.read_now();
 }
 
 void DWriteManager::set_method_thunks(MethodThunks thunks) {
     m_method_thunks = std::move(thunks);
 }
 
-void DWriteManager::invoke_serialized(
-    const ApiHandler& handler, Marshaler& m) {
+void DWriteManager::invoke_serialized(HostCall handler, Marshaler& m) {
     std::lock_guard lock(m_api_mutex);
     handler(m);
 }
@@ -252,7 +243,7 @@ bool DWriteManager::iid_is_supported(GuestAddr iid_address, ObjectType type) con
         m_memory.read_bytes(iid_address, reinterpret_cast<Byte*>(&iid), sizeof(iid)).is_err()) {
         return false;
     }
-    if (guid_equal(iid, IID_IUNKNOWN)) return true;
+    if (guid_equal(iid, kIID_IUnknown)) return true;
     const auto is = [&](const std::array<u8, 16>& bytes) {
         return std::memcmp(&iid, bytes.data(), bytes.size()) == 0;
     };
@@ -306,6 +297,9 @@ bool DWriteManager::iid_is_supported(GuestAddr iid_address, ObjectType type) con
     }
     if (type == ObjectType::GdiInterop) {
         return guid_equal(iid, IID_IDWRITE_GDI_INTEROP);
+    }
+    if (type == ObjectType::FontResource) {
+        return guid_equal(iid, IID_IDWRITE_FONT_RESOURCE);
     }
     if (type == ObjectType::GlyphRunAnalysis) {
         return guid_equal(iid, IID_IDWRITE_GLYPH_RUN_ANALYSIS);
@@ -577,6 +571,7 @@ void DWriteManager::impl_NotImpl(Marshaler& m, u32 argument_count) {
                 case ObjectType::GlyphRunAnalysis:
                     type_name = "GlyphRunAnalysis";
                     break;
+                case ObjectType::FontResource: type_name = "FontResource"; break;
                 }
             }
             // Name remaining hot DWrite gaps that share the generic not-impl
@@ -602,4 +597,4 @@ void DWriteManager::impl_ReturnZero(Marshaler& m) {
     m.set_return(0);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dwrite

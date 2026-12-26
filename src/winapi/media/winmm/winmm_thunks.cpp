@@ -4,14 +4,16 @@
 /// Split out of winmm.cpp.
 
 #include "winapi/media/winmm/winmm_internal.hpp"
+#include "winapi/core/export_table.hpp"
 #include "graphics/common/perf_diag.hpp"
 #include "winapi/common/timer_resolution.hpp"
+#include "core/base/diag_switches.hpp"
 #include <cstdio>
 #include <cstdlib>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline winmm {
 
-// timeGetTime — returns milliseconds since system start
+// timeGetTime -- returns milliseconds since system start
 static void impl_timeGetTime(Marshaler& m) {
     // Counted because a guest that drives its simulation from this clock will
     // poll it far more often than it renders; the call rate relative to the
@@ -20,132 +22,67 @@ static void impl_timeGetTime(Marshaler& m) {
     m.set_return(time_get_time());
 }
 
-DllExports create_winmm_thunks(WinmmManager& mgr) {
-    DllExports exports;
+namespace {
 
-    // ---- PlaySound ---------------------------------------------------------
-    exports.entries.push_back(ExportEntry{"PlaySoundW", 0, [&mgr](Marshaler& m) { mgr.impl_PlaySoundW(m); }, 12});
-    exports.entries.push_back(ExportEntry{"PlaySoundA", 0, [&mgr](Marshaler& m) { mgr.impl_PlaySoundA(m); }, 12});
-    // Undecorated PlaySound is the ANSI entry point (winmm.lib PlaySound@12).
-    exports.entries.push_back(ExportEntry{"PlaySound", 0, [&mgr](Marshaler& m) { mgr.impl_PlaySoundA(m); }, 12});
-    exports.entries.push_back(ExportEntry{"sndPlaySoundA", 0, [&mgr](Marshaler& m) { mgr.impl_sndPlaySoundA(m); }, 8});
-    exports.entries.push_back(ExportEntry{"sndPlaySoundW", 0, [&mgr](Marshaler& m) { mgr.impl_sndPlaySoundW(m); }, 8});
+// ---- mmio --------------------------------------------------------------
+void winmm_mmioOpenA(Marshaler& m, WinmmManager& mgr) { mgr.impl_mmioOpen(m, false); }
+void winmm_mmioOpenW(Marshaler& m, WinmmManager& mgr) { mgr.impl_mmioOpen(m, true); }
+void winmm_mmioStringToFOURCCA(Marshaler& m, WinmmManager& mgr) { mgr.impl_mmioStringToFOURCC(m, false); }
+void winmm_mmioStringToFOURCCW(Marshaler& m, WinmmManager& mgr) { mgr.impl_mmioStringToFOURCC(m, true); }
+void winmm_mmioInstallIOProcA(Marshaler& m, WinmmManager& mgr) { mgr.impl_mmioInstallIOProc(m, false); }
+void winmm_mmioInstallIOProcW(Marshaler& m, WinmmManager& mgr) { mgr.impl_mmioInstallIOProc(m, true); }
+void winmm_mmioRenameA(Marshaler& m, WinmmManager& mgr) { mgr.impl_mmioRename(m, false); }
+void winmm_mmioRenameW(Marshaler& m, WinmmManager& mgr) { mgr.impl_mmioRename(m, true); }
+void winmm_MmioDosIOProc(Marshaler& m, WinmmManager& mgr) { mgr.impl_mmioBuiltinIOProc(m, false); }
+void winmm_MmioMemIOProc(Marshaler& m, WinmmManager& mgr) { mgr.impl_mmioBuiltinIOProc(m, true); }
 
-    // timeGetTime — 0 args, returns DWORD ms
-    exports.entries.push_back(ExportEntry{"timeGetTime", 0, impl_timeGetTime, 0});
-
-    // ---- mmio --------------------------------------------------------------
-    // stdcall byte counts: libwinmm.a (i686) _mmioXxx@N.
-    exports.entries.push_back(ExportEntry{"mmioOpenA", 0, [&mgr](Marshaler& m) { mgr.impl_mmioOpen(m, false); }, 12});
-    exports.entries.push_back(ExportEntry{"mmioOpenW", 0, [&mgr](Marshaler& m) { mgr.impl_mmioOpen(m, true); }, 12});
-    exports.entries.push_back(ExportEntry{"mmioClose", 0, [&mgr](Marshaler& m) { mgr.impl_mmioClose(m); }, 8});
-    exports.entries.push_back(ExportEntry{"mmioRead", 0, [&mgr](Marshaler& m) { mgr.impl_mmioRead(m); }, 12});
-    exports.entries.push_back(ExportEntry{"mmioWrite", 0, [&mgr](Marshaler& m) { mgr.impl_mmioWrite(m); }, 12});
-    exports.entries.push_back(ExportEntry{"mmioSeek", 0, [&mgr](Marshaler& m) { mgr.impl_mmioSeek(m); }, 12});
-    exports.entries.push_back(ExportEntry{"mmioGetInfo", 0, [&mgr](Marshaler& m) { mgr.impl_mmioGetInfo(m); }, 12});
-    exports.entries.push_back(ExportEntry{"mmioSetInfo", 0, [&mgr](Marshaler& m) { mgr.impl_mmioSetInfo(m); }, 12});
-    exports.entries.push_back(ExportEntry{"mmioSetBuffer", 0, [&mgr](Marshaler& m) { mgr.impl_mmioSetBuffer(m); }, 16});
-    exports.entries.push_back(ExportEntry{"mmioFlush", 0, [&mgr](Marshaler& m) { mgr.impl_mmioFlush(m); }, 8});
-    exports.entries.push_back(ExportEntry{"mmioAdvance", 0, [&mgr](Marshaler& m) { mgr.impl_mmioAdvance(m); }, 12});
-    exports.entries.push_back(ExportEntry{"mmioSendMessage", 0, [&mgr](Marshaler& m) { mgr.impl_mmioSendMessage(m); }, 16});
-    exports.entries.push_back(ExportEntry{"mmioDescend", 0, [&mgr](Marshaler& m) { mgr.impl_mmioDescend(m); }, 16});
-    exports.entries.push_back(ExportEntry{"mmioAscend", 0, [&mgr](Marshaler& m) { mgr.impl_mmioAscend(m); }, 12});
-    exports.entries.push_back(ExportEntry{"mmioCreateChunk", 0, [&mgr](Marshaler& m) { mgr.impl_mmioCreateChunk(m); }, 12});
-    exports.entries.push_back(ExportEntry{"mmioStringToFOURCCA", 0, [&mgr](Marshaler& m) { mgr.impl_mmioStringToFOURCC(m, false); }, 8});
-    exports.entries.push_back(ExportEntry{"mmioStringToFOURCCW", 0, [&mgr](Marshaler& m) { mgr.impl_mmioStringToFOURCC(m, true); }, 8});
-    exports.entries.push_back(ExportEntry{"mmioInstallIOProcA", 0, [&mgr](Marshaler& m) { mgr.impl_mmioInstallIOProc(m, false); }, 12});
-    exports.entries.push_back(ExportEntry{"mmioInstallIOProcW", 0, [&mgr](Marshaler& m) { mgr.impl_mmioInstallIOProc(m, true); }, 12});
-    exports.entries.push_back(ExportEntry{"mmioRenameA", 0, [&mgr](Marshaler& m) { mgr.impl_mmioRename(m, false); }, 16});
-    exports.entries.push_back(ExportEntry{"mmioRenameW", 0, [&mgr](Marshaler& m) { mgr.impl_mmioRename(m, true); }, 16});
-    // The built-in DOS and MEM MMIOPROCs. Windows does not export them; the
-    // guest reaches them through MMIOINFO.pIOProc or MMIO_FINDPROC.
-    {
-        ExportEntry dos{std::string(kMmioDosIOProcExport), 0, [&mgr](Marshaler& m) { mgr.impl_mmioBuiltinIOProc(m, false); }, 16};
-        dos.internal = true;
-        exports.entries.push_back(std::move(dos));
-        ExportEntry mem{std::string(kMmioMemIOProcExport), 0, [&mgr](Marshaler& m) { mgr.impl_mmioBuiltinIOProc(m, true); }, 16};
-        mem.internal = true;
-        exports.entries.push_back(std::move(mem));
-    }
-
-    // ---- aux: no auxiliary audio device ------------------------------------
-    // winmm_mmio_probe aux_*: Windows 11 reports no aux device. A zero-size
-    // caps request succeeds untouched before anything else is checked
-    // (aux_capsa_null_cb0), a NULL output is MMSYSERR_INVALPARAM, and every
-    // device id, AUX_MAPPER included, is MMSYSERR_BADDEVICEID.
-    exports.entries.push_back(ExportEntry{"auxGetNumDevs", 0, [](Marshaler& m) { m.set_return(0u); }, 0});
-    for (const char* name : {"auxGetDevCapsA", "auxGetDevCapsW"}) {
-        exports.entries.push_back(ExportEntry{name, 0, [](Marshaler& m) {
+// ---- aux: no auxiliary audio device ------------------------------------
+void winmm_auxGetNumDevs(Marshaler& m) { m.set_return(0u); }
+// auxGetDevCapsA / auxGetDevCapsW
+void winmm_auxGetDevCaps(Marshaler& m) {
             (void)m.arg(0);  // UINT_PTR uDeviceID
             const GuestAddr caps = m.arg_ptr(1);
             const u32 size = m.arg32(2);
             if (size == 0) { m.set_return(MMSYSERR_NOERROR); return; }
             m.set_return(caps == 0 ? MMSYSERR_INVALPARAM : MMSYSERR_BADDEVICEID);
-        }, 12});
-    }
-    exports.entries.push_back(ExportEntry{"auxGetVolume", 0, [](Marshaler& m) {
+}
+void winmm_auxGetVolume(Marshaler& m) {
         (void)m.arg32(0);
         m.set_return(m.arg_ptr(1) == 0 ? MMSYSERR_INVALPARAM : MMSYSERR_BADDEVICEID);
-    }, 8});
-    exports.entries.push_back(ExportEntry{"auxSetVolume", 0, [](Marshaler& m) {
+}
+void winmm_auxSetVolume(Marshaler& m) {
         (void)m.arg32(0);
         (void)m.arg32(1);
         m.set_return(MMSYSERR_BADDEVICEID);
-    }, 8});
-    exports.entries.push_back(ExportEntry{"auxOutMessage", 0, [](Marshaler& m) {
+}
+void winmm_auxOutMessage(Marshaler& m) {
         (void)m.arg32(0);
         m.set_return(MMSYSERR_BADDEVICEID);
-    }, 16});
+}
 
-    // ---- waveOut -----------------------------------------------------------
-    exports.entries.push_back(ExportEntry{"waveOutGetNumDevs", 0, [&mgr](Marshaler& m) { mgr.impl_waveOutGetNumDevs(m); }, 0});
-    exports.entries.push_back(ExportEntry{"waveOutGetDevCapsA", 0, [&mgr](Marshaler& m) { mgr.impl_waveOutGetDevCapsA(m); }, 12});
-    exports.entries.push_back(ExportEntry{"waveOutGetDevCapsW", 0, [&mgr](Marshaler& m) { mgr.impl_waveOutGetDevCapsW(m); }, 12});
-    exports.entries.push_back(ExportEntry{"waveOutOpen", 0, [&mgr](Marshaler& m) { mgr.impl_waveOutOpen(m); }, 24});
-    exports.entries.push_back(ExportEntry{"waveOutClose", 0, [&mgr](Marshaler& m) { mgr.impl_waveOutClose(m); }, 4});
-    exports.entries.push_back(ExportEntry{"waveOutPrepareHeader", 0, [&mgr](Marshaler& m) { mgr.impl_waveOutPrepareHeader(m); }, 12});
-    exports.entries.push_back(ExportEntry{"waveOutUnprepareHeader", 0, [&mgr](Marshaler& m) { mgr.impl_waveOutUnprepareHeader(m); }, 12});
-    exports.entries.push_back(ExportEntry{"waveOutWrite", 0, [&mgr](Marshaler& m) { mgr.impl_waveOutWrite(m); }, 12});
-    exports.entries.push_back(ExportEntry{"waveOutReset", 0, [&mgr](Marshaler& m) { mgr.impl_waveOutReset(m); }, 4});
-    exports.entries.push_back(ExportEntry{"waveOutPause", 0, [&mgr](Marshaler& m) { mgr.impl_waveOutPause(m); }, 4});
-    exports.entries.push_back(ExportEntry{"waveOutRestart", 0, [&mgr](Marshaler& m) { mgr.impl_waveOutRestart(m); }, 4});
-    exports.entries.push_back(ExportEntry{"waveOutGetPosition", 0, [&mgr](Marshaler& m) { mgr.impl_waveOutGetPosition(m); }, 12});
-    exports.entries.push_back(ExportEntry{"waveOutGetID", 0, [&mgr](Marshaler& m) { mgr.impl_waveOutGetID(m); }, 8});
-    exports.entries.push_back(ExportEntry{"waveOutMessage", 0, [&mgr](Marshaler& m) { mgr.impl_waveOutMessage(m); }, 16});
-    exports.entries.push_back(ExportEntry{"waveOutSetVolume", 0, [&mgr](Marshaler& m) { mgr.impl_waveOutSetVolume(m); }, 8});
-    exports.entries.push_back(ExportEntry{"waveOutGetVolume", 0, [&mgr](Marshaler& m) { mgr.impl_waveOutGetVolume(m); }, 8});
-    exports.entries.push_back(ExportEntry{"waveOutBreakLoop", 0, [&mgr](Marshaler& m) { mgr.impl_waveOutBreakLoop(m); }, 4});
-    for (const char* name : {"waveOutGetPitch", "waveOutSetPitch",
-                             "waveOutGetPlaybackRate", "waveOutSetPlaybackRate"}) {
-        exports.entries.push_back(ExportEntry{name, 0, [&mgr](Marshaler& m) { mgr.impl_waveOutUnsupportedControl(m); }, 8});
-    }
-    exports.entries.push_back(ExportEntry{"waveOutGetErrorTextA", 0, [](Marshaler& m) { error_text(m, false, false); }, 12});
-    exports.entries.push_back(ExportEntry{"waveOutGetErrorTextW", 0, [](Marshaler& m) { error_text(m, true, false); }, 12});
+// ---- waveOut -----------------------------------------------------------
+void winmm_waveOutGetErrorTextA(Marshaler& m) { error_text(m, false, false); }
+void winmm_waveOutGetErrorTextW(Marshaler& m) { error_text(m, true, false); }
 
-    // ---- MCI (winmm_mci.hpp) -----------------------------------------------
-    MciManager& mci = mgr.mci();
-    exports.entries.push_back(ExportEntry{"mciSendCommandA", 0, [&mci](Marshaler& m) { mci.impl_mciSendCommand(m, false); }, 16});
-    exports.entries.push_back(ExportEntry{"mciSendCommandW", 0, [&mci](Marshaler& m) { mci.impl_mciSendCommand(m, true); }, 16});
-    exports.entries.push_back(ExportEntry{"mciSendStringA", 0, [&mci](Marshaler& m) { mci.impl_mciSendString(m, false); }, 16});
-    exports.entries.push_back(ExportEntry{"mciSendStringW", 0, [&mci](Marshaler& m) { mci.impl_mciSendString(m, true); }, 16});
-    exports.entries.push_back(ExportEntry{"mciGetErrorStringA", 0, [&mci](Marshaler& m) { mci.impl_mciGetErrorString(m, false); }, 12});
-    exports.entries.push_back(ExportEntry{"mciGetErrorStringW", 0, [&mci](Marshaler& m) { mci.impl_mciGetErrorString(m, true); }, 12});
-    exports.entries.push_back(ExportEntry{"mciGetDeviceIDA", 0, [&mci](Marshaler& m) { mci.impl_mciGetDeviceID(m, false); }, 4});
-    exports.entries.push_back(ExportEntry{"mciGetDeviceIDW", 0, [&mci](Marshaler& m) { mci.impl_mciGetDeviceID(m, true); }, 4});
-    exports.entries.push_back(ExportEntry{"mciGetDeviceIDFromElementIDA", 0, [&mci](Marshaler& m) { mci.impl_mciGetDeviceIDFromElementID(m, false); }, 8});
-    exports.entries.push_back(ExportEntry{"mciGetDeviceIDFromElementIDW", 0, [&mci](Marshaler& m) { mci.impl_mciGetDeviceIDFromElementID(m, true); }, 8});
-    exports.entries.push_back(ExportEntry{"mciExecute", 0, [&mci](Marshaler& m) { mci.impl_mciExecute(m); }, 4});
-    exports.entries.push_back(ExportEntry{"mciGetCreatorTask", 0, [&mci](Marshaler& m) { mci.impl_mciGetCreatorTask(m); }, 4});
-    exports.entries.push_back(ExportEntry{"mciGetYieldProc", 0, [&mci](Marshaler& m) { mci.impl_mciGetYieldProc(m); }, 8});
-    exports.entries.push_back(ExportEntry{"mciSetYieldProc", 0, [&mci](Marshaler& m) { mci.impl_mciSetYieldProc(m); }, 12});
+// ---- MCI (winmm_mci.hpp) -----------------------------------------------
+void winmm_mciSendCommandA(Marshaler& m, MciManager& mci) { mci.impl_mciSendCommand(m, false); }
+void winmm_mciSendCommandW(Marshaler& m, MciManager& mci) { mci.impl_mciSendCommand(m, true); }
+void winmm_mciSendStringA(Marshaler& m, MciManager& mci) { mci.impl_mciSendString(m, false); }
+void winmm_mciSendStringW(Marshaler& m, MciManager& mci) { mci.impl_mciSendString(m, true); }
+void winmm_mciGetErrorStringA(Marshaler& m, MciManager& mci) { mci.impl_mciGetErrorString(m, false); }
+void winmm_mciGetErrorStringW(Marshaler& m, MciManager& mci) { mci.impl_mciGetErrorString(m, true); }
+void winmm_mciGetDeviceIDA(Marshaler& m, MciManager& mci) { mci.impl_mciGetDeviceID(m, false); }
+void winmm_mciGetDeviceIDW(Marshaler& m, MciManager& mci) { mci.impl_mciGetDeviceID(m, true); }
+void winmm_mciGetDeviceIDFromElementIDA(Marshaler& m, MciManager& mci) { mci.impl_mciGetDeviceIDFromElementID(m, false); }
+void winmm_mciGetDeviceIDFromElementIDW(Marshaler& m, MciManager& mci) { mci.impl_mciGetDeviceIDFromElementID(m, true); }
 
-    // timeBeginPeriod(uPeriod) -> TIMERR_NOERROR / TIMERR_NOCANDO
-    //
-    // Reference-counted process-wide, matching Windows: the effective
-    // resolution is the smallest period any caller holds, and a period outside
-    // the range timeGetDevCaps advertises is rejected rather than accepted and
-    // ignored. Sleep and the kernel32 wait paths read the effective value.
-    exports.entries.push_back({"timeBeginPeriod", 0, [](Marshaler& m) {
+// timeBeginPeriod(uPeriod) -> TIMERR_NOERROR / TIMERR_NOCANDO
+//
+// Reference-counted process-wide, matching Windows: the effective
+// resolution is the smallest period any caller holds, and a period outside
+// the range timeGetDevCaps advertises is rejected rather than accepted and
+// ignored. Sleep and the kernel32 wait paths read the effective value.
+void winmm_timeBeginPeriod(Marshaler& m) {
         const u32 period = static_cast<u32>(m.arg(0));
         perf::count(perf::Counter::mm_begin_period);
         const bool accepted = timer_resolution_acquire(period);
@@ -153,10 +90,10 @@ DllExports create_winmm_thunks(WinmmManager& mgr) {
                      period, accepted ? "TIMERR_NOERROR" : "TIMERR_NOCANDO",
                      timer_resolution_effective());
         m.set_return(accepted ? TIMERR_NOERROR : TIMERR_NOCANDO);
-    }, 4});
+}
 
-    // timeEndPeriod(uPeriod) -> TIMERR_NOERROR / TIMERR_NOCANDO
-    exports.entries.push_back({"timeEndPeriod", 0, [](Marshaler& m) {
+// timeEndPeriod(uPeriod) -> TIMERR_NOERROR / TIMERR_NOCANDO
+void winmm_timeEndPeriod(Marshaler& m) {
         const u32 period = static_cast<u32>(m.arg(0));
         perf::count(perf::Counter::mm_end_period);
         const bool released = timer_resolution_release(period);
@@ -164,10 +101,10 @@ DllExports create_winmm_thunks(WinmmManager& mgr) {
                      period, released ? "TIMERR_NOERROR" : "TIMERR_NOCANDO",
                      timer_resolution_effective());
         m.set_return(released ? TIMERR_NOERROR : TIMERR_NOCANDO);
-    }, 4});
+}
 
-    // timeSetEvent(uDelay, uResolution, lpTimeProc, dwUser, fuEvent) -> timer id
-    exports.entries.push_back({"timeSetEvent", 0, [&mgr](Marshaler& m) {
+// timeSetEvent(uDelay, uResolution, lpTimeProc, dwUser, fuEvent) -> timer id
+void winmm_timeSetEvent(Marshaler& m, WinmmManager& mgr) {
         const u32 delay = static_cast<u32>(m.arg(0));
         const u32 res = static_cast<u32>(m.arg(1));
         const auto proc = m.arg_ptr(2);
@@ -177,7 +114,7 @@ DllExports create_winmm_thunks(WinmmManager& mgr) {
         const u32 id = mgr.timer_create(delay, res, proc, user, flags);
         perf::count(perf::Counter::mm_timer_set);
         static const bool mm_timer_diag =
-            std::getenv("VITREO_MM_TIMER_DIAG") != nullptr;
+            switches::diag::mm_timer_diag.enabled();
         if (mm_timer_diag) {
             std::fprintf(stderr,
                          "[mm-timer-diag] create delay=%u resolution=%u "
@@ -194,10 +131,10 @@ DllExports create_winmm_thunks(WinmmManager& mgr) {
                      (flags & 0x30) == 0x20 ? "EVENT_PULSE" : "FUNCTION",
                      (flags & 0x1) ? 1 : 0, id);
         m.set_return(id);
-    }, 20});
+}
 
-    // timeKillEvent(uTimerID) -> TIMERR_NOERROR / MMSYSERR_INVALPARAM
-    exports.entries.push_back({"timeKillEvent", 0, [&mgr](Marshaler& m) {
+// timeKillEvent(uTimerID) -> TIMERR_NOERROR / MMSYSERR_INVALPARAM
+void winmm_timeKillEvent(Marshaler& m, WinmmManager& mgr) {
         const u32 id = static_cast<u32>(m.arg(0));
         const bool killed = mgr.timer_destroy(id);
         perf::count(perf::Counter::mm_timer_kill);
@@ -206,10 +143,10 @@ DllExports create_winmm_thunks(WinmmManager& mgr) {
         VITREO_TRACE("[winmm] timeKillEvent id=%u -> %s\n", id,
                      killed ? "TIMERR_NOERROR" : "TIMERR_NOCANDO");
         m.set_return(killed ? TIMERR_NOERROR : TIMERR_NOCANDO);
-    }, 4});
+}
 
-    // timeGetDevCaps(ptc, cbtc) -> TIMERR_NOERROR with the supported period range
-    exports.entries.push_back({"timeGetDevCaps", 0, [](Marshaler& m) {
+// timeGetDevCaps(ptc, cbtc) -> TIMERR_NOERROR with the supported period range
+void winmm_timeGetDevCaps(Marshaler& m) {
         const auto caps = m.arg_ptr(0);
         const u32 size = static_cast<u32>(m.arg(1));
         // TIMECAPS { UINT wPeriodMin; UINT wPeriodMax; }
@@ -222,114 +159,47 @@ DllExports create_winmm_thunks(WinmmManager& mgr) {
         (void)m.write_u32(caps, 1);            // wPeriodMin: 1 ms
         (void)m.write_u32(caps + 4, 1000000);  // wPeriodMax: Windows' documented max
         m.set_return(TIMERR_NOERROR);
-    }, 8});
+}
 
-    // ---- waveIn: the host capture devices (WinmmManager::impl_waveIn*) ------
-    exports.entries.push_back(ExportEntry{"waveInGetNumDevs", 0,
-        [&mgr](Marshaler& m) { mgr.impl_waveInGetNumDevs(m); }, 0});
-    exports.entries.push_back(ExportEntry{"waveInGetDevCapsA", 0,
-        [&mgr](Marshaler& m) { mgr.impl_waveInGetDevCaps(m, false); }, 12});
-    exports.entries.push_back(ExportEntry{"waveInGetDevCapsW", 0,
-        [&mgr](Marshaler& m) { mgr.impl_waveInGetDevCaps(m, true); }, 12});
-    exports.entries.push_back(ExportEntry{"waveInOpen", 0,
-        [&mgr](Marshaler& m) { mgr.impl_waveInOpen(m); }, 24});
-    exports.entries.push_back(ExportEntry{"waveInClose", 0,
-        [&mgr](Marshaler& m) { mgr.impl_waveInClose(m); }, 4});
-    exports.entries.push_back(ExportEntry{"waveInPrepareHeader", 0,
-        [&mgr](Marshaler& m) { mgr.impl_waveInPrepareHeader(m); }, 12});
-    exports.entries.push_back(ExportEntry{"waveInUnprepareHeader", 0,
-        [&mgr](Marshaler& m) { mgr.impl_waveInUnprepareHeader(m); }, 12});
-    exports.entries.push_back(ExportEntry{"waveInAddBuffer", 0,
-        [&mgr](Marshaler& m) { mgr.impl_waveInAddBuffer(m); }, 12});
-    exports.entries.push_back(ExportEntry{"waveInStart", 0,
-        [&mgr](Marshaler& m) { mgr.impl_waveInStart(m); }, 4});
-    exports.entries.push_back(ExportEntry{"waveInStop", 0,
-        [&mgr](Marshaler& m) { mgr.impl_waveInStop(m); }, 4});
-    exports.entries.push_back(ExportEntry{"waveInReset", 0,
-        [&mgr](Marshaler& m) { mgr.impl_waveInReset(m); }, 4});
-    exports.entries.push_back(ExportEntry{"waveInGetPosition", 0,
-        [&mgr](Marshaler& m) { mgr.impl_waveInGetPosition(m); }, 12});
-    exports.entries.push_back(ExportEntry{"waveInGetID", 0,
-        [&mgr](Marshaler& m) { mgr.impl_waveInGetID(m); }, 8});
-    exports.entries.push_back(ExportEntry{"waveInMessage", 0,
-        [&mgr](Marshaler& m) { mgr.impl_waveInMessage(m); }, 16});
-    exports.entries.push_back(ExportEntry{"waveInGetErrorTextA", 0,
-        [](Marshaler& m) { error_text(m, false, false); }, 12});
-    exports.entries.push_back(ExportEntry{"waveInGetErrorTextW", 0,
-        [](Marshaler& m) { error_text(m, true, false); }, 12});
+// ---- waveIn: the host capture devices (WinmmManager::impl_waveIn*) ------
+void winmm_waveInGetDevCapsA(Marshaler& m, WinmmManager& mgr) { mgr.impl_waveInGetDevCaps(m, false); }
+void winmm_waveInGetDevCapsW(Marshaler& m, WinmmManager& mgr) { mgr.impl_waveInGetDevCaps(m, true); }
+void winmm_waveInGetErrorTextA(Marshaler& m) { error_text(m, false, false); }
+void winmm_waveInGetErrorTextW(Marshaler& m) { error_text(m, true, false); }
 
-    // ---- MIDI: no port; midiOut has only the MIDI mapper --------------------
-    exports.entries.push_back(ExportEntry{"midiOutGetNumDevs", 0,
-        [](Marshaler& m) { m.set_return(0u); }, 0});
-    exports.entries.push_back(ExportEntry{"midiInGetNumDevs", 0,
-        [](Marshaler& m) { m.set_return(0u); }, 0});
-    exports.entries.push_back(ExportEntry{"midiOutGetDevCapsA", 0,
-        [](Marshaler& m) { midi_out_get_dev_caps(m, false); }, 12});
-    exports.entries.push_back(ExportEntry{"midiOutGetDevCapsW", 0,
-        [](Marshaler& m) { midi_out_get_dev_caps(m, true); }, 12});
-    for (const char* name : {"midiInGetDevCapsA", "midiInGetDevCapsW"}) {
-        exports.entries.push_back(ExportEntry{name, 0, no_device_caps, 12});
-    }
-    exports.entries.push_back(ExportEntry{"midiOutOpen", 0,
-        [](Marshaler& m) { midi_open(m, true, m.arg32(1)); }, 20});
-    exports.entries.push_back(ExportEntry{"midiInOpen", 0,
-        [](Marshaler& m) { midi_open(m, false, m.arg32(1)); }, 20});
-    // midiStreamOpen(LPHMIDISTRM, LPUINT puDeviceID, DWORD cMidi, ...).
-    exports.entries.push_back(ExportEntry{"midiStreamOpen", 0,
-        [](Marshaler& m) {
+// ---- MIDI: no port; midiOut has only the MIDI mapper --------------------
+void winmm_midiOutGetNumDevs(Marshaler& m) { m.set_return(0u); }
+void winmm_midiInGetNumDevs(Marshaler& m) { m.set_return(0u); }
+void winmm_midiOutGetDevCapsA(Marshaler& m) { midi_out_get_dev_caps(m, false); }
+void winmm_midiOutGetDevCapsW(Marshaler& m) { midi_out_get_dev_caps(m, true); }
+void winmm_midiOutOpen(Marshaler& m) { midi_open(m, true, m.arg32(1)); }
+void winmm_midiInOpen(Marshaler& m) { midi_open(m, false, m.arg32(1)); }
+// midiStreamOpen(LPHMIDISTRM, LPUINT puDeviceID, DWORD cMidi, ...).
+void winmm_midiStreamOpen(Marshaler& m) {
             const GuestAddr id_ptr = m.arg_ptr(1);
             if (id_ptr == 0) {
                 m.set_return(MMSYSERR_INVALPARAM);
                 return;
             }
             midi_open(m, true, m.read_u32(id_ptr).value_or(0));
-        }, 24});
-    // Every MIDI handle is invalid: no open ever succeeds (mo_close_bad,
-    // mo_short_bad, mo_reset_bad, mi_close_bad).
-    for (const auto& [name, bytes] : std::initializer_list<std::pair<const char*, u16>>{
-             {"midiOutClose", 4}, {"midiOutReset", 4}, {"midiOutShortMsg", 8},
-             {"midiOutLongMsg", 12}, {"midiOutPrepareHeader", 12},
-             {"midiOutUnprepareHeader", 12}, {"midiOutGetID", 8},
-             {"midiOutCachePatches", 16}, {"midiOutCacheDrumPatches", 16},
-             {"midiInClose", 4}, {"midiInReset", 4}, {"midiInStart", 4},
-             {"midiInStop", 4}, {"midiInAddBuffer", 12},
-             {"midiInPrepareHeader", 12}, {"midiInUnprepareHeader", 12},
-             {"midiInGetID", 8}, {"midiStreamClose", 4},
-             {"midiStreamOut", 12}, {"midiStreamPause", 4},
-             {"midiStreamRestart", 4}, {"midiStreamStop", 4},
-             {"midiStreamPosition", 12}, {"midiStreamProperty", 12},
-             {"midiConnect", 12}, {"midiDisconnect", 12}}) {
-        exports.entries.push_back(ExportEntry{name, 0,
-            [](Marshaler& m) { m.set_return(MMSYSERR_INVALHANDLE); }, bytes});
-    }
-    // midiOutMessage / midiInMessage / midiOutGetVolume / midiOutSetVolume
-    // take a handle or a device id; neither exists.
-    for (const auto& [name, bytes] : std::initializer_list<std::pair<const char*, u16>>{
-             {"midiOutMessage", 16}, {"midiInMessage", 16},
-             {"midiOutGetVolume", 8}, {"midiOutSetVolume", 8}}) {
-        exports.entries.push_back(ExportEntry{name, 0,
-            [](Marshaler& m) { m.set_return(MMSYSERR_BADDEVICEID); }, bytes});
-    }
-    exports.entries.push_back(ExportEntry{"midiOutGetErrorTextA", 0,
-        [](Marshaler& m) { error_text(m, false, true); }, 12});
-    exports.entries.push_back(ExportEntry{"midiOutGetErrorTextW", 0,
-        [](Marshaler& m) { error_text(m, true, true); }, 12});
-    exports.entries.push_back(ExportEntry{"midiInGetErrorTextA", 0,
-        [](Marshaler& m) { error_text(m, false, true); }, 12});
-    exports.entries.push_back(ExportEntry{"midiInGetErrorTextW", 0,
-        [](Marshaler& m) { error_text(m, true, true); }, 12});
+}
+// Every MIDI handle is invalid: no open ever succeeds (mo_close_bad,
+// mo_short_bad, mo_reset_bad, mi_close_bad).
+void winmm_midiInvalidHandle(Marshaler& m) { m.set_return(MMSYSERR_INVALHANDLE); }
+// midiOutMessage / midiInMessage / midiOutGetVolume / midiOutSetVolume
+// take a handle or a device id; neither exists.
+void winmm_midiBadDeviceId(Marshaler& m) { m.set_return(MMSYSERR_BADDEVICEID); }
+void winmm_midiOutGetErrorTextA(Marshaler& m) { error_text(m, false, true); }
+void winmm_midiOutGetErrorTextW(Marshaler& m) { error_text(m, true, true); }
+void winmm_midiInGetErrorTextA(Marshaler& m) { error_text(m, false, true); }
+void winmm_midiInGetErrorTextW(Marshaler& m) { error_text(m, true, true); }
 
-    // ---- Mixer: no mixer device ---------------------------------------------
-    exports.entries.push_back(ExportEntry{"mixerGetNumDevs", 0,
-        [](Marshaler& m) { m.set_return(0u); }, 0});
-    exports.entries.push_back(ExportEntry{"mixerOpen", 0,
-        [&mgr](Marshaler& m) { mgr.impl_mixerOpen(m); }, 20});
-    exports.entries.push_back(ExportEntry{"mixerClose", 0,
-        [](Marshaler& m) { m.set_return(MMSYSERR_INVALHANDLE); }, 4});
-    // mixerGetID(HMIXEROBJ, UINT* puMxId, DWORD fdwId): *puMxId = -1 on
-    // every failure (mx_getid_badh / badid / badflag id=ffffffff).
-    exports.entries.push_back(ExportEntry{"mixerGetID", 0,
-        [&mgr](Marshaler& m) {
+// ---- Mixer: no mixer device ---------------------------------------------
+void winmm_mixerGetNumDevs(Marshaler& m) { m.set_return(0u); }
+void winmm_mixerClose(Marshaler& m) { m.set_return(MMSYSERR_INVALHANDLE); }
+// mixerGetID(HMIXEROBJ, UINT* puMxId, DWORD fdwId): *puMxId = -1 on
+// every failure (mx_getid_badh / badid / badflag id=ffffffff).
+void winmm_mixerGetID(Marshaler& m, WinmmManager& mgr) {
             const u64 object = m.arg(0);
             const GuestAddr id = m.arg_ptr(1);
             const u32 flags = m.arg32(2);
@@ -343,46 +213,34 @@ DllExports create_winmm_thunks(WinmmManager& mgr) {
                 return;
             }
             m.set_return(mgr.mixer_object_status(object, flags));
-        }, 12});
-    for (const char* name : {"mixerGetDevCapsA", "mixerGetDevCapsW"}) {
-        exports.entries.push_back(ExportEntry{name, 0, no_device_caps, 12});
-    }
-    exports.entries.push_back(ExportEntry{"mixerGetLineInfoA", 0,
-        [&mgr](Marshaler& m) { mixer_get_line_info(mgr, m, false); }, 12});
-    exports.entries.push_back(ExportEntry{"mixerGetLineInfoW", 0,
-        [&mgr](Marshaler& m) { mixer_get_line_info(mgr, m, true); }, 12});
-    exports.entries.push_back(ExportEntry{"mixerGetLineControlsA", 0,
-        [&mgr](Marshaler& m) { mixer_get_line_controls(mgr, m, false); }, 12});
-    exports.entries.push_back(ExportEntry{"mixerGetLineControlsW", 0,
-        [&mgr](Marshaler& m) { mixer_get_line_controls(mgr, m, true); }, 12});
-    exports.entries.push_back(ExportEntry{"mixerGetControlDetailsA", 0,
-        [&mgr](Marshaler& m) { mixer_control_details(mgr, m, false, false); }, 12});
-    exports.entries.push_back(ExportEntry{"mixerGetControlDetailsW", 0,
-        [&mgr](Marshaler& m) { mixer_control_details(mgr, m, true, false); }, 12});
-    exports.entries.push_back(ExportEntry{"mixerSetControlDetails", 0,
-        [&mgr](Marshaler& m) { mixer_control_details(mgr, m, false, true); }, 12});
-    // mixerMessage(HMIXER, UINT, DWORD_PTR, DWORD_PTR): an unknown handle is
-    // taken as a mixer id, and there is none (x_mx_msg_badh r=2).
-    exports.entries.push_back(ExportEntry{"mixerMessage", 0,
-        [](Marshaler& m) { m.set_return(MMSYSERR_BADDEVICEID); }, 16});
+}
+void winmm_mixerGetLineInfoA(Marshaler& m, WinmmManager& mgr) { mixer_get_line_info(mgr, m, false); }
+void winmm_mixerGetLineInfoW(Marshaler& m, WinmmManager& mgr) { mixer_get_line_info(mgr, m, true); }
+void winmm_mixerGetLineControlsA(Marshaler& m, WinmmManager& mgr) { mixer_get_line_controls(mgr, m, false); }
+void winmm_mixerGetLineControlsW(Marshaler& m, WinmmManager& mgr) { mixer_get_line_controls(mgr, m, true); }
+void winmm_mixerGetControlDetailsA(Marshaler& m, WinmmManager& mgr) { mixer_control_details(mgr, m, false, false); }
+void winmm_mixerGetControlDetailsW(Marshaler& m, WinmmManager& mgr) { mixer_control_details(mgr, m, true, false); }
+void winmm_mixerSetControlDetails(Marshaler& m, WinmmManager& mgr) { mixer_control_details(mgr, m, false, true); }
+// mixerMessage(HMIXER, UINT, DWORD_PTR, DWORD_PTR): an unknown handle is
+// taken as a mixer id, and there is none (x_mx_msg_badh r=2).
+void winmm_mixerMessage(Marshaler& m) { m.set_return(MMSYSERR_BADDEVICEID); }
 
-    // ---- Joystick -----------------------------------------------------------
-    //
-    // Vitreo has no joystick backend, so the honest report is zero devices.
-    // A guest that sees joyGetNumDevs() == 0 stops there; inventing a device
-    // and then failing joyGetPosEx would leave it polling a phantom stick.
+// ---- Joystick -----------------------------------------------------------
+//
+// Vitreo has no joystick backend, so the correct report is zero devices.
+// A guest that sees joyGetNumDevs() == 0 stops there; inventing a device
+// and then failing joyGetPosEx would leave it polling a phantom stick.
 
-    // UINT joyGetNumDevs(void)
-    exports.entries.push_back(ExportEntry{ "joyGetNumDevs", 0,
-        [](Marshaler& m) {
+// UINT joyGetNumDevs(void)
+void winmm_joyGetNumDevs(Marshaler& m) {
             static const bool diag = std::getenv("VITREO_INPUT_DIAG") != nullptr;
             static thread_local unsigned count = 0;
             if (diag && count++ < 8) std::fprintf(stderr, "[joystick] joyGetNumDevs -> 0\n");
             m.set_return(0u);
-        }, 0 });
+}
 
-    // MMRESULT joyGetDevCapsA/W(UINT_PTR uJoyID, LPJOYCAPS pjc, UINT cbjc)
-    const auto joy_get_dev_caps = [](Marshaler& m) {
+// MMRESULT joyGetDevCapsA/W(UINT_PTR uJoyID, LPJOYCAPS pjc, UINT cbjc)
+void winmm_joyGetDevCaps(Marshaler& m) {
         static const bool diag = std::getenv("VITREO_INPUT_DIAG") != nullptr;
         static thread_local unsigned count = 0;
         if (diag && count++ < 8)
@@ -392,66 +250,271 @@ DllExports create_winmm_thunks(WinmmManager& mgr) {
         (void)m.arg(1);
         (void)m.arg(2);
         m.set_return(MMSYSERR_NODRIVER);
-    };
-    exports.entries.push_back(ExportEntry{ "joyGetDevCapsA", 0,
-        joy_get_dev_caps, 12 });
-    exports.entries.push_back(ExportEntry{ "joyGetDevCapsW", 0,
-        joy_get_dev_caps, 12 });
+}
 
-    // MMRESULT joyGetPos(UINT uJoyID, LPJOYINFO pji)
-    exports.entries.push_back(ExportEntry{ "joyGetPos", 0,
-        [](Marshaler& m) {
+// MMRESULT joyGetPos(UINT uJoyID, LPJOYINFO pji)
+void winmm_joyGetPos(Marshaler& m) {
             (void)m.arg(0); (void)m.arg(1);
             m.set_return(MMSYSERR_NODRIVER);
-        }, 8 });
+}
 
-    // MMRESULT joyGetPosEx(UINT uJoyID, LPJOYINFOEX pji)
-    exports.entries.push_back(ExportEntry{ "joyGetPosEx", 0,
-        [](Marshaler& m) {
+// MMRESULT joyGetPosEx(UINT uJoyID, LPJOYINFOEX pji)
+void winmm_joyGetPosEx(Marshaler& m) {
             (void)m.arg(0);
             (void)m.arg(1);
             m.set_return(MMSYSERR_NODRIVER);
-        }, 8 });
+}
 
-    // MMRESULT joyGetThreshold / joySetThreshold / joySetCapture / joyReleaseCapture
-    exports.entries.push_back(ExportEntry{ "joyGetThreshold", 0,
-        [](Marshaler& m) {
+// MMRESULT joyGetThreshold / joySetThreshold / joySetCapture / joyReleaseCapture
+void winmm_joyGetThreshold(Marshaler& m) {
             (void)m.arg(0); (void)m.arg(1);
             m.set_return(MMSYSERR_NODRIVER);
-        }, 8 });
-    exports.entries.push_back(ExportEntry{ "joySetThreshold", 0,
-        [](Marshaler& m) {
+}
+void winmm_joySetThreshold(Marshaler& m) {
             (void)m.arg(0); (void)m.arg(1);
             m.set_return(MMSYSERR_NODRIVER);
-        }, 8 });
-    exports.entries.push_back(ExportEntry{ "joyReleaseCapture", 0,
-        [](Marshaler& m) {
+}
+void winmm_joyReleaseCapture(Marshaler& m) {
             (void)m.arg(0);
             m.set_return(MMSYSERR_NODRIVER);
-        }, 4 });
+}
 
-    // ---- Error text ---------------------------------------------------------
-    // BOOL mciGetErrorStringA(MCIERROR mcierr, LPSTR pszText, UINT cchText)
-    //
-    // Vitreo implements no MCI commands, so every MCI error code the guest can
-    // be holding is one Vitreo never produced. Returning FALSE is what Windows
-    // does for an unrecognized code.
-    exports.entries.push_back(ExportEntry{ "mciGetErrorStringA", 0,
-        [](Marshaler& m) {
+// ---- Error text ---------------------------------------------------------
+// BOOL mciGetErrorStringA(MCIERROR mcierr, LPSTR pszText, UINT cchText)
+//
+// Vitreo implements no MCI commands, so every MCI error code the guest can
+// be holding is one Vitreo never produced. Returning FALSE is what Windows
+// does for an unrecognized code.
+void winmm_mciGetErrorStringA_none(Marshaler& m) {
             (void)m.arg(0);
             const GuestAddr text = m.arg_ptr(1);
             if (text != 0 && m.arg(2) != 0) (void)m.write_u8(text, 0);
             m.set_return(0u);
-        }, 12 });
-    exports.entries.push_back(ExportEntry{ "mciGetErrorStringW", 0,
-        [](Marshaler& m) {
+}
+void winmm_mciGetErrorStringW_none(Marshaler& m) {
             (void)m.arg(0);
             const GuestAddr text = m.arg_ptr(1);
             if (text != 0 && m.arg(2) != 0) (void)m.write_u16(text, 0);
             m.set_return(0u);
-        }, 12 });
+}
+
+// ---- Tables, in registration order ------------------------------------
+
+// PlaySound through waveOut (context: the WinmmManager).
+constexpr ExportRow<WinmmManager> kWinmmHeadExports[] = {
+    // ---- PlaySound ---------------------------------------------------------
+    row<WinmmManager, &WinmmManager::impl_PlaySoundW>("PlaySoundW", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_PlaySoundA>("PlaySoundA", 0, 12),
+    // Undecorated PlaySound is the ANSI entry point (winmm.lib PlaySound@12).
+    row<WinmmManager, &WinmmManager::impl_PlaySoundA>("PlaySound", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_sndPlaySoundA>("sndPlaySoundA", 0, 8),
+    row<WinmmManager, &WinmmManager::impl_sndPlaySoundW>("sndPlaySoundW", 0, 8),
+
+    // timeGetTime -- 0 args, returns DWORD ms
+    row<WinmmManager, impl_timeGetTime>("timeGetTime", 0, 0),
+
+    // ---- mmio --------------------------------------------------------------
+    // stdcall byte counts: libwinmm.a (i686) _mmioXxx@N.
+    row<WinmmManager, winmm_mmioOpenA>("mmioOpenA", 0, 12),
+    row<WinmmManager, winmm_mmioOpenW>("mmioOpenW", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_mmioClose>("mmioClose", 0, 8),
+    row<WinmmManager, &WinmmManager::impl_mmioRead>("mmioRead", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_mmioWrite>("mmioWrite", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_mmioSeek>("mmioSeek", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_mmioGetInfo>("mmioGetInfo", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_mmioSetInfo>("mmioSetInfo", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_mmioSetBuffer>("mmioSetBuffer", 0, 16),
+    row<WinmmManager, &WinmmManager::impl_mmioFlush>("mmioFlush", 0, 8),
+    row<WinmmManager, &WinmmManager::impl_mmioAdvance>("mmioAdvance", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_mmioSendMessage>("mmioSendMessage", 0, 16),
+    row<WinmmManager, &WinmmManager::impl_mmioDescend>("mmioDescend", 0, 16),
+    row<WinmmManager, &WinmmManager::impl_mmioAscend>("mmioAscend", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_mmioCreateChunk>("mmioCreateChunk", 0, 12),
+    row<WinmmManager, winmm_mmioStringToFOURCCA>("mmioStringToFOURCCA", 0, 8),
+    row<WinmmManager, winmm_mmioStringToFOURCCW>("mmioStringToFOURCCW", 0, 8),
+    row<WinmmManager, winmm_mmioInstallIOProcA>("mmioInstallIOProcA", 0, 12),
+    row<WinmmManager, winmm_mmioInstallIOProcW>("mmioInstallIOProcW", 0, 12),
+    row<WinmmManager, winmm_mmioRenameA>("mmioRenameA", 0, 16),
+    row<WinmmManager, winmm_mmioRenameW>("mmioRenameW", 0, 16),
+    // The built-in DOS and MEM MMIOPROCs. Windows does not export them; the
+    // guest reaches them through MMIOINFO.pIOProc or MMIO_FINDPROC.
+    internal_row<WinmmManager, winmm_MmioDosIOProc>(kMmioDosIOProcExport, 0, 16),
+    internal_row<WinmmManager, winmm_MmioMemIOProc>(kMmioMemIOProcExport, 0, 16),
+
+    // ---- aux: no auxiliary audio device ------------------------------------
+    // winmm_mmio_probe aux_*: Windows 11 reports no aux device. A zero-size
+    // caps request succeeds untouched before anything else is checked
+    // (aux_capsa_null_cb0), a NULL output is MMSYSERR_INVALPARAM, and every
+    // device id, AUX_MAPPER included, is MMSYSERR_BADDEVICEID.
+    row<WinmmManager, winmm_auxGetNumDevs>("auxGetNumDevs", 0, 0),
+    row<WinmmManager, winmm_auxGetDevCaps>("auxGetDevCapsA", 0, 12),
+    row<WinmmManager, winmm_auxGetDevCaps>("auxGetDevCapsW", 0, 12),
+    row<WinmmManager, winmm_auxGetVolume>("auxGetVolume", 0, 8),
+    row<WinmmManager, winmm_auxSetVolume>("auxSetVolume", 0, 8),
+    row<WinmmManager, winmm_auxOutMessage>("auxOutMessage", 0, 16),
+
+    // ---- waveOut -----------------------------------------------------------
+    row<WinmmManager, &WinmmManager::impl_waveOutGetNumDevs>("waveOutGetNumDevs", 0, 0),
+    row<WinmmManager, &WinmmManager::impl_waveOutGetDevCapsA>("waveOutGetDevCapsA", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_waveOutGetDevCapsW>("waveOutGetDevCapsW", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_waveOutOpen>("waveOutOpen", 0, 24),
+    row<WinmmManager, &WinmmManager::impl_waveOutClose>("waveOutClose", 0, 4),
+    row<WinmmManager, &WinmmManager::impl_waveOutPrepareHeader>("waveOutPrepareHeader", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_waveOutUnprepareHeader>("waveOutUnprepareHeader", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_waveOutWrite>("waveOutWrite", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_waveOutReset>("waveOutReset", 0, 4),
+    row<WinmmManager, &WinmmManager::impl_waveOutPause>("waveOutPause", 0, 4),
+    row<WinmmManager, &WinmmManager::impl_waveOutRestart>("waveOutRestart", 0, 4),
+    row<WinmmManager, &WinmmManager::impl_waveOutGetPosition>("waveOutGetPosition", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_waveOutGetID>("waveOutGetID", 0, 8),
+    row<WinmmManager, &WinmmManager::impl_waveOutMessage>("waveOutMessage", 0, 16),
+    row<WinmmManager, &WinmmManager::impl_waveOutSetVolume>("waveOutSetVolume", 0, 8),
+    row<WinmmManager, &WinmmManager::impl_waveOutGetVolume>("waveOutGetVolume", 0, 8),
+    row<WinmmManager, &WinmmManager::impl_waveOutBreakLoop>("waveOutBreakLoop", 0, 4),
+    row<WinmmManager, &WinmmManager::impl_waveOutUnsupportedControl>("waveOutGetPitch", 0, 8),
+    row<WinmmManager, &WinmmManager::impl_waveOutUnsupportedControl>("waveOutSetPitch", 0, 8),
+    row<WinmmManager, &WinmmManager::impl_waveOutUnsupportedControl>("waveOutGetPlaybackRate", 0, 8),
+    row<WinmmManager, &WinmmManager::impl_waveOutUnsupportedControl>("waveOutSetPlaybackRate", 0, 8),
+    row<WinmmManager, winmm_waveOutGetErrorTextA>("waveOutGetErrorTextA", 0, 12),
+    row<WinmmManager, winmm_waveOutGetErrorTextW>("waveOutGetErrorTextW", 0, 12),
+};
+
+// ---- MCI (winmm_mci.hpp): context mgr.mci() ------------------------------
+constexpr ExportRow<MciManager> kWinmmMciExports[] = {
+    row<MciManager, winmm_mciSendCommandA>("mciSendCommandA", 0, 16),
+    row<MciManager, winmm_mciSendCommandW>("mciSendCommandW", 0, 16),
+    row<MciManager, winmm_mciSendStringA>("mciSendStringA", 0, 16),
+    row<MciManager, winmm_mciSendStringW>("mciSendStringW", 0, 16),
+    row<MciManager, winmm_mciGetErrorStringA>("mciGetErrorStringA", 0, 12),
+    row<MciManager, winmm_mciGetErrorStringW>("mciGetErrorStringW", 0, 12),
+    row<MciManager, winmm_mciGetDeviceIDA>("mciGetDeviceIDA", 0, 4),
+    row<MciManager, winmm_mciGetDeviceIDW>("mciGetDeviceIDW", 0, 4),
+    row<MciManager, winmm_mciGetDeviceIDFromElementIDA>("mciGetDeviceIDFromElementIDA", 0, 8),
+    row<MciManager, winmm_mciGetDeviceIDFromElementIDW>("mciGetDeviceIDFromElementIDW", 0, 8),
+    row<MciManager, &MciManager::impl_mciExecute>("mciExecute", 0, 4),
+    row<MciManager, &MciManager::impl_mciGetCreatorTask>("mciGetCreatorTask", 0, 4),
+    row<MciManager, &MciManager::impl_mciGetYieldProc>("mciGetYieldProc", 0, 8),
+    row<MciManager, &MciManager::impl_mciSetYieldProc>("mciSetYieldProc", 0, 12),
+};
+
+// timers through the trailing mciGetErrorString pair (context: the WinmmManager).
+constexpr ExportRow<WinmmManager> kWinmmTailExports[] = {
+    row<WinmmManager, winmm_timeBeginPeriod>("timeBeginPeriod", 0, 4),
+    row<WinmmManager, winmm_timeEndPeriod>("timeEndPeriod", 0, 4),
+    row<WinmmManager, winmm_timeSetEvent>("timeSetEvent", 0, 20),
+    row<WinmmManager, winmm_timeKillEvent>("timeKillEvent", 0, 4),
+    row<WinmmManager, winmm_timeGetDevCaps>("timeGetDevCaps", 0, 8),
+
+    // ---- waveIn: the host capture devices (WinmmManager::impl_waveIn*) ------
+    row<WinmmManager, &WinmmManager::impl_waveInGetNumDevs>("waveInGetNumDevs", 0, 0),
+    row<WinmmManager, winmm_waveInGetDevCapsA>("waveInGetDevCapsA", 0, 12),
+    row<WinmmManager, winmm_waveInGetDevCapsW>("waveInGetDevCapsW", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_waveInOpen>("waveInOpen", 0, 24),
+    row<WinmmManager, &WinmmManager::impl_waveInClose>("waveInClose", 0, 4),
+    row<WinmmManager, &WinmmManager::impl_waveInPrepareHeader>("waveInPrepareHeader", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_waveInUnprepareHeader>("waveInUnprepareHeader", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_waveInAddBuffer>("waveInAddBuffer", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_waveInStart>("waveInStart", 0, 4),
+    row<WinmmManager, &WinmmManager::impl_waveInStop>("waveInStop", 0, 4),
+    row<WinmmManager, &WinmmManager::impl_waveInReset>("waveInReset", 0, 4),
+    row<WinmmManager, &WinmmManager::impl_waveInGetPosition>("waveInGetPosition", 0, 12),
+    row<WinmmManager, &WinmmManager::impl_waveInGetID>("waveInGetID", 0, 8),
+    row<WinmmManager, &WinmmManager::impl_waveInMessage>("waveInMessage", 0, 16),
+    row<WinmmManager, winmm_waveInGetErrorTextA>("waveInGetErrorTextA", 0, 12),
+    row<WinmmManager, winmm_waveInGetErrorTextW>("waveInGetErrorTextW", 0, 12),
+
+    // ---- MIDI: no port; midiOut has only the MIDI mapper --------------------
+    row<WinmmManager, winmm_midiOutGetNumDevs>("midiOutGetNumDevs", 0, 0),
+    row<WinmmManager, winmm_midiInGetNumDevs>("midiInGetNumDevs", 0, 0),
+    row<WinmmManager, winmm_midiOutGetDevCapsA>("midiOutGetDevCapsA", 0, 12),
+    row<WinmmManager, winmm_midiOutGetDevCapsW>("midiOutGetDevCapsW", 0, 12),
+    row<WinmmManager, no_device_caps>("midiInGetDevCapsA", 0, 12),
+    row<WinmmManager, no_device_caps>("midiInGetDevCapsW", 0, 12),
+    row<WinmmManager, winmm_midiOutOpen>("midiOutOpen", 0, 20),
+    row<WinmmManager, winmm_midiInOpen>("midiInOpen", 0, 20),
+    row<WinmmManager, winmm_midiStreamOpen>("midiStreamOpen", 0, 24),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiOutClose", 0, 4),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiOutReset", 0, 4),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiOutShortMsg", 0, 8),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiOutLongMsg", 0, 12),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiOutPrepareHeader", 0, 12),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiOutUnprepareHeader", 0, 12),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiOutGetID", 0, 8),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiOutCachePatches", 0, 16),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiOutCacheDrumPatches", 0, 16),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiInClose", 0, 4),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiInReset", 0, 4),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiInStart", 0, 4),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiInStop", 0, 4),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiInAddBuffer", 0, 12),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiInPrepareHeader", 0, 12),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiInUnprepareHeader", 0, 12),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiInGetID", 0, 8),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiStreamClose", 0, 4),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiStreamOut", 0, 12),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiStreamPause", 0, 4),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiStreamRestart", 0, 4),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiStreamStop", 0, 4),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiStreamPosition", 0, 12),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiStreamProperty", 0, 12),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiConnect", 0, 12),
+    row<WinmmManager, winmm_midiInvalidHandle>("midiDisconnect", 0, 12),
+    row<WinmmManager, winmm_midiBadDeviceId>("midiOutMessage", 0, 16),
+    row<WinmmManager, winmm_midiBadDeviceId>("midiInMessage", 0, 16),
+    row<WinmmManager, winmm_midiBadDeviceId>("midiOutGetVolume", 0, 8),
+    row<WinmmManager, winmm_midiBadDeviceId>("midiOutSetVolume", 0, 8),
+    row<WinmmManager, winmm_midiOutGetErrorTextA>("midiOutGetErrorTextA", 0, 12),
+    row<WinmmManager, winmm_midiOutGetErrorTextW>("midiOutGetErrorTextW", 0, 12),
+    row<WinmmManager, winmm_midiInGetErrorTextA>("midiInGetErrorTextA", 0, 12),
+    row<WinmmManager, winmm_midiInGetErrorTextW>("midiInGetErrorTextW", 0, 12),
+
+    // ---- Mixer: no mixer device ---------------------------------------------
+    row<WinmmManager, winmm_mixerGetNumDevs>("mixerGetNumDevs", 0, 0),
+    row<WinmmManager, &WinmmManager::impl_mixerOpen>("mixerOpen", 0, 20),
+    row<WinmmManager, winmm_mixerClose>("mixerClose", 0, 4),
+    row<WinmmManager, winmm_mixerGetID>("mixerGetID", 0, 12),
+    row<WinmmManager, no_device_caps>("mixerGetDevCapsA", 0, 12),
+    row<WinmmManager, no_device_caps>("mixerGetDevCapsW", 0, 12),
+    row<WinmmManager, winmm_mixerGetLineInfoA>("mixerGetLineInfoA", 0, 12),
+    row<WinmmManager, winmm_mixerGetLineInfoW>("mixerGetLineInfoW", 0, 12),
+    row<WinmmManager, winmm_mixerGetLineControlsA>("mixerGetLineControlsA", 0, 12),
+    row<WinmmManager, winmm_mixerGetLineControlsW>("mixerGetLineControlsW", 0, 12),
+    row<WinmmManager, winmm_mixerGetControlDetailsA>("mixerGetControlDetailsA", 0, 12),
+    row<WinmmManager, winmm_mixerGetControlDetailsW>("mixerGetControlDetailsW", 0, 12),
+    row<WinmmManager, winmm_mixerSetControlDetails>("mixerSetControlDetails", 0, 12),
+    row<WinmmManager, winmm_mixerMessage>("mixerMessage", 0, 16),
+
+    // ---- Joystick -----------------------------------------------------------
+    row<WinmmManager, winmm_joyGetNumDevs>("joyGetNumDevs", 0, 0),
+    row<WinmmManager, winmm_joyGetDevCaps>("joyGetDevCapsA", 0, 12),
+    row<WinmmManager, winmm_joyGetDevCaps>("joyGetDevCapsW", 0, 12),
+    row<WinmmManager, winmm_joyGetPos>("joyGetPos", 0, 8),
+    row<WinmmManager, winmm_joyGetPosEx>("joyGetPosEx", 0, 8),
+    row<WinmmManager, winmm_joyGetThreshold>("joyGetThreshold", 0, 8),
+    row<WinmmManager, winmm_joySetThreshold>("joySetThreshold", 0, 8),
+    row<WinmmManager, winmm_joyReleaseCapture>("joyReleaseCapture", 0, 4),
+
+    // ---- Error text ---------------------------------------------------------
+    // Registered after the MciManager rows of the same names, so these take
+    // the names; the earlier rows keep their slots.
+    row<WinmmManager, winmm_mciGetErrorStringA_none>("mciGetErrorStringA", 0, 12),
+    row<WinmmManager, winmm_mciGetErrorStringW_none>("mciGetErrorStringW", 0, 12),
+};
+
+}  // namespace
+
+DllExports create_winmm_thunks(WinmmManager& mgr) {
+    DllExports exports;
+
+    append_rows(exports, kWinmmHeadExports, mgr);
+
+    // ---- MCI (winmm_mci.hpp) -----------------------------------------------
+    MciManager& mci = mgr.mci();
+    append_rows(exports, kWinmmMciExports, mci);
+
+    append_rows(exports, kWinmmTailExports, mgr);
 
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winmm

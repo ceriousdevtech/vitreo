@@ -4,9 +4,8 @@
 ///
 /// Guest-visible GetWindowRect / GetClientRect / WM_SIZE stay Win32. This
 /// type only decides how AppKit hosts the HWND. Classify from WS_*/WS_EX_*
-/// and the flags below — never from executable or vendor identity.
+/// and the flags below -- never from executable or vendor identity.
 ///
-/// Policy: .docs/windowing-native-presentation.md
 
 #include "windowing/model/window_types.hpp"
 

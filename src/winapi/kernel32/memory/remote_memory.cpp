@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 /// @file remote_memory.cpp
 
+#include "winapi/system/ntdll/io/thread_io_pending.hpp"
 #include "winapi/kernel32/memory/remote_memory.hpp"
-#include "winapi/kernel32/shared_resource_handle.hpp"
+#include "winapi/kernel32/kernel32_ext.hpp"
+#include "winapi/system/ntdll/object/shared_resource_handle.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "ipc/process_handle.hpp"
 #include "core/memory/guest_memory.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
-#include "winapi/kernel32/handle.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 
 #include <algorithm>
@@ -23,6 +25,7 @@
 #include <vector>
 
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -100,7 +103,72 @@ enum class Operation : u32 {
     // handle closes). A single kKillOnCloseRelease byte before the close
     // means the job no longer kills on close and the peer keeps running.
     JobKillOnCloseLink = 26,
+    ModuleSnapshot = 27,
+    // The primary thread's suspend count, which lives here (the process that
+    // owns the thread) so every process holding a handle to it -- its
+    // creator, OpenThread, DuplicateHandle -- sees one count, as on Windows.
+    // argument1: 0 query, 1 SuspendThread, 2 ResumeThread. value: the
+    // previous count in bits 0-31; bit 32 set on failure with the reason in
+    // bits 33-34 (1 MAXIMUM_SUSPEND_COUNT, 2 the thread already runs).
+    PrimarySuspendCount = 28,
+    // GetThreadIOPendingFlag on a thread of this process: argument1 is the
+    // guest thread id; value is its count of outstanding I/O requests
+    // (thread_io_pending.hpp), which only this process knows.
+    ThreadIoPending = 29,
+    WatchSharedJob = 30,
+    // SetForegroundWindow on a window the peer owns (Learn: any top-level
+    // window of the desktop): argument1 = hwnd; value = its BOOL result.
+    SetForegroundWindow = 31,
+    // A WinEvent for the peer's SetWinEventHook registrations: argument1 =
+    // event, argument2 = hwnd, address = idObject << 32 | idChild, size =
+    // thread ID << 32 | time, reserved = process ID.
+    WinEvent = 32,
 };
+
+bool returns_snapshot(Operation operation) {
+    return operation == Operation::WindowSceneSnapshot ||
+           operation == Operation::ModuleSnapshot;
+}
+
+constexpr u32 kPostedMessageHasPoint = 1;
+static_assert(sizeof(PostedMessagePoint) == 8);
+
+bool posts_message(Operation operation) noexcept {
+    return operation == Operation::PostWindowMessage ||
+           operation == Operation::PostThreadMessage;
+}
+
+// The frame and its fields use fixed widths, independent of guest bitness.
+struct ModuleSnapshotRecord {
+    u64 base;
+    u64 entry;
+    u32 size;
+    u32 path_size;
+};
+static_assert(sizeof(ModuleSnapshotRecord) == 24);
+
+std::optional<std::vector<Byte>> encode_module_snapshot(
+    const winapi::ProcessModuleSnapshot& snapshot, usize capacity) {
+    const u32 bitness = snapshot.is_64bit ? 64u : 32u;
+    if (capacity < sizeof(bitness)) return std::nullopt;
+    std::vector<Byte> bytes(sizeof(bitness));
+    std::memcpy(bytes.data(), &bitness, sizeof(bitness));
+    for (const auto& module : snapshot.modules) {
+        const usize remaining = capacity - bytes.size();
+        if (remaining < sizeof(ModuleSnapshotRecord) ||
+            module.path.size() > remaining - sizeof(ModuleSnapshotRecord)) {
+            return std::nullopt;
+        }
+        const ModuleSnapshotRecord record{
+            module.base, module.entry, module.size, static_cast<u32>(module.path.size())};
+        const usize start = bytes.size();
+        bytes.resize(start + sizeof(record) + module.path.size());
+        std::memcpy(bytes.data() + start, &record, sizeof(record));
+        std::memcpy(bytes.data() + start + sizeof(record), module.path.data(),
+                    module.path.size());
+    }
+    return bytes;
+}
 
 /// Sent on a JobKillOnCloseLink connection before the owner closes it when
 /// the job stopped killing on close (the limit was cleared).
@@ -237,6 +305,18 @@ bool receive_fd(int sock, int& out_fd) {
     return false;
 }
 
+/// The pause before connection attempt @p attempt + 1; false once ~30 s of
+/// patience is spent. A launched child normally publishes its endpoint within
+/// a fraction of a second and its creator is blocked in CreateProcess until
+/// then, so the first second looks every millisecond.
+bool wait_for_endpoint(u32 attempt) {
+    constexpr u32 kEager = 1000;
+    constexpr u32 kPatient = 2900;
+    if (attempt >= kEager + kPatient) return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(attempt < kEager ? 1 : 10));
+    return true;
+}
+
 int connect_once(pid_t pid) {
     const std::string path = socket_path(pid);
     const int fd = own_socket(::socket(AF_UNIX, SOCK_STREAM, 0));
@@ -261,7 +341,7 @@ int connect_to(pid_t pid) {
     // A CREATE_SUSPENDED worker materializes its static PE/module address
     // space before publishing this endpoint. Large vendor DLLs can make that
     // loader phase noticeably slower than native CreateProcess.
-    for (u32 attempt = 0; attempt < 3000; ++attempt) {
+    for (u32 attempt = 0;; ++attempt) {
         const int fd = own_socket(::socket(AF_UNIX, SOCK_STREAM, 0));
         if (fd < 0) return -1;
         sockaddr_un address{};
@@ -278,9 +358,14 @@ int connect_to(pid_t pid) {
         const int error = errno;
         ::close(fd);
         if (error != ENOENT && error != ECONNREFUSED) return -1;
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        // A host process that no longer exists will never publish its
+        // endpoint: waiting out the 30 s of patience meant for a loading
+        // CREATE_SUSPENDED child stalled every caller that names a dead
+        // peer (a stale HWND-registry owner made each GDI system-region
+        // capture take 30 s per dead process).
+        if (::kill(pid, 0) != 0 && errno == ESRCH) return -1;
+        if (!wait_for_endpoint(attempt)) return -1;
     }
-    return -1;
 }
 
 bool transact(pid_t pid, Operation operation, GuestAddr address,
@@ -291,7 +376,7 @@ bool transact(pid_t pid, Operation operation, GuestAddr address,
     const bool returns_bytes =
         operation == Operation::Read || operation == Operation::VirtualQuery ||
         operation == Operation::ExportHandle ||
-        operation == Operation::WindowSceneSnapshot;
+        returns_snapshot(operation);
     const bool sends_bytes =
         operation == Operation::Write ||
         operation == Operation::ImportHandle ||
@@ -312,7 +397,7 @@ bool transact(pid_t pid, Operation operation, GuestAddr address,
          operation == Operation::ImportHandle ||
          operation == Operation::VirtualQuery ||
          operation == Operation::ExportHandle ||
-         operation == Operation::WindowSceneSnapshot ||
+         returns_snapshot(operation) ||
          operation == Operation::PresentWindowPixels ||
          operation == Operation::CallGuest ||
          operation == Operation::MarshalComInterface) &&
@@ -325,13 +410,14 @@ bool transact(pid_t pid, Operation operation, GuestAddr address,
         kMagic, kVersion, static_cast<u32>(operation), argument1,
         address, size, argument2, reserved};
     bool ok = send_all(fd, &request, sizeof(request));
-    if (ok && sends_bytes && !input.empty()) {
+    const bool sends_post_point = posts_message(operation) && reserved == kPostedMessageHasPoint;
+    if (ok && (sends_bytes || sends_post_point) && !input.empty()) {
         ok = send_all(fd, input.data(), input.size());
     }
     Response response{};
     if (ok) ok = receive_all(fd, &response, sizeof(response));
     const bool snapshot_response_valid =
-        operation != Operation::WindowSceneSnapshot ||
+        !returns_snapshot(operation) ||
         (response.success == 1 && response.reserved == 0 &&
          response.value == 0 && response.transferred <= size &&
          response.transferred <= kMaxTransfer);
@@ -366,12 +452,13 @@ RemoteMemoryServer::RemoteMemoryServer(
     winapi::SyncManager* sync_manager,
     winapi::FileMappingManager* file_mapping_manager,
     winapi::HandleTable* handle_table,
-    winapi::FileManager* file_manager)
+    winapi::FileManager* file_manager,
+    winapi::Kernel32ExtManager* kernel32_ext)
     : m_memory(memory),
       m_virtual_memory(virtual_memory),
       m_sync_manager(sync_manager),
       m_file_mapping_manager(file_mapping_manager),
-      m_handle_table(handle_table),
+      m_handle_table(handle_table), m_kernel32_ext(kernel32_ext),
       m_file_manager(file_manager) {}
 
 RemoteMemoryServer::~RemoteMemoryServer() {
@@ -435,6 +522,7 @@ bool RemoteMemoryServer::start(bool initially_suspended) {
     }
     m_initially_suspended = initially_suspended;
     m_resumed = !initially_suspended;
+    m_suspend_count = initially_suspended ? 1u : 0u;
     m_thread = std::thread([this] { serve(); });
     ipc_log("remote GuestMemory server ready path='%s' suspended=%d",
             m_path.c_str(), initially_suspended ? 1 : 0);
@@ -449,6 +537,762 @@ void RemoteMemoryServer::wait_for_initial_resume() {
     ipc_log("primary thread resumed");
 }
 
+namespace {
+
+// serve() runs once per cross-process RPC (ReadProcessMemory, SendMessage,
+// window present, ...). Its phases below keep internal linkage; the ones on
+// the common request path are force-inlined back into the accept loop.
+
+[[gnu::always_inline]] inline bool request_exceeds_size_limit(
+    Operation operation, const Request& request) {
+    const u64 size_limit =
+        (operation == Operation::PresentWindowPixels)
+            ? kMaxPresentTransfer
+            : kMaxTransfer;
+    return (operation == Operation::Read ||
+            operation == Operation::Write ||
+            operation == Operation::ImportHandle ||
+            operation == Operation::ExportHandle ||
+            returns_snapshot(operation) ||
+            operation == Operation::VirtualQuery ||
+            operation == Operation::PresentWindowPixels ||
+            operation == Operation::CallGuest ||
+            operation == Operation::MarshalComInterface ||
+            operation == Operation::SendWindowMessage) &&
+           request.size > size_limit;
+}
+
+[[gnu::always_inline]] inline void serve_send_window_message(
+    int client, const Request& request,
+    const WindowSendMessageHandler& window_send_message) {
+    // The send blocks on the receiving guest thread (up to its
+    // timeout); run it off the accept loop so other RPCs -- including
+    // ones the receiver makes back to this process -- still flow.
+    std::vector<Byte> in(static_cast<usize>(request.size));
+    bool got = request.size >= sizeof(SendHeader) &&
+               receive_all(client, in.data(), in.size());
+    std::thread([handler = &window_send_message, client, request, got,
+                 in = std::move(in)] {
+        u64 lresult = 0;
+        std::vector<Byte> out;
+        auto status = RemoteSendStatus::TargetGone;
+        bool handled = false;
+        if (got && *handler) {
+            SendHeader h{};
+            std::memcpy(&h, in.data(), sizeof(h));
+            status = (*handler)(
+                request.argument1, request.argument2, h.wparam,
+                h.lparam, h.flags, h.timeout_ms,
+                std::span<const Byte>(in).subspan(sizeof(SendHeader)),
+                h.out_capacity, lresult, out);
+            handled = true;
+            if (out.size() > h.out_capacity) out.resize(h.out_capacity);
+        }
+        const Response response{
+            kMagic, kVersion, handled ? 1u : 0u,
+            static_cast<u32>(status),
+            handled ? static_cast<u64>(out.size()) : 0u, lresult};
+        if (send_all(client, &response, sizeof(response)) && handled &&
+            !out.empty()) {
+            (void)send_all(client, out.data(), out.size());
+        }
+        ::close(client);
+    }).detach();
+}
+
+void serve_job_kill_on_close_link(int client) {
+    const Response response{kMagic, kVersion, 1u, 0u, 0u, 0u};
+    if (!send_all(client, &response, sizeof(response))) {
+        ::close(client);
+        return;
+    }
+    suppress_sigpipe(client);
+    std::thread([client] {
+        char byte = 0;
+        ssize_t got = 0;
+        do {
+            got = ::read(client, &byte, 1);
+        } while (got < 0 && errno == EINTR);
+        ::close(client);
+        if (got == 1 && byte == kKillOnCloseRelease) {
+            ipc_log("job kill-on-close link released pid=%d",
+                    static_cast<int>(::getpid()));
+            return;
+        }
+        // The owner is gone, and with it the job's last handle.
+        // TerminateProcess semantics: no guest code runs, no unwind.
+        std::fprintf(stderr,
+                     "[process] job owner closed its last handle to a "
+                     "JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE job; member "
+                     "pid=%d terminates with exit code 0\n",
+                     static_cast<int>(::getpid()));
+        std::fflush(nullptr);
+        ::_exit(0);
+    }).detach();
+}
+
+/// Sizes the payload buffer and receives the bytes the request carries;
+/// returns the updated request status.
+[[gnu::always_inline]] inline bool receive_request_bytes(
+    int client, Operation operation, const Request& request, bool ok,
+    std::vector<Byte>& bytes) {
+    if (operation == Operation::Read || operation == Operation::Write ||
+        operation == Operation::ImportHandle ||
+        operation == Operation::ExportHandle ||
+        operation == Operation::VirtualQuery ||
+        operation == Operation::PresentWindowPixels ||
+        operation == Operation::CallGuest ||
+        operation == Operation::MarshalComInterface) {
+        bytes.resize(static_cast<usize>(request.size));
+    }
+    if (ok && (operation == Operation::Write ||
+               operation == Operation::ImportHandle ||
+               operation == Operation::PresentWindowPixels ||
+               operation == Operation::CallGuest ||
+               operation == Operation::MarshalComInterface) &&
+        !bytes.empty()) {
+        ok = receive_all(client, bytes.data(), bytes.size());
+    }
+    return ok;
+}
+
+[[gnu::always_inline]] inline bool serve_read(
+    GuestMemory& memory, const Request& request, std::vector<Byte>& bytes,
+    u64& response_transferred) {
+    const bool ok = memory.read_bytes(
+        request.address, bytes.data(), bytes.size()).is_ok();
+    if (ok) response_transferred = request.size;
+    return ok;
+}
+
+[[gnu::always_inline]] inline bool serve_write(
+    GuestMemory& memory, const Request& request, std::vector<Byte>& bytes,
+    u64& response_transferred) {
+    const bool ok = memory.write_bytes(
+        request.address, bytes.data(), bytes.size()).is_ok();
+    if (ok) response_transferred = request.size;
+    return ok;
+}
+
+void serve_resume(std::mutex& resume_mutex, bool& resumed,
+                  u32& suspend_count, std::condition_variable& resume_cv) {
+    {
+        std::lock_guard lock(resume_mutex);
+        resumed = true;
+        suspend_count = 0;
+    }
+    resume_cv.notify_all();
+}
+
+[[gnu::always_inline]] inline void serve_primary_suspend_count(
+    const Request& request, std::mutex& resume_mutex, bool& resumed,
+    u32& suspend_count, u32& running_suspend_count,
+    const std::function<bool(bool)>& primary_running_suspend,
+    std::condition_variable& resume_cv, u64& response_value) {
+    constexpr u32 kMaximumSuspendCount = 127;  // MAXIMUM_SUSPEND_COUNT
+    bool released = false;
+    {
+        std::lock_guard lock(resume_mutex);
+        if (request.argument1 == 1 && resumed) {
+            // The thread runs: park it here (SuspendThread blocks
+            // until the target stops, as on Windows).
+            if (running_suspend_count >= kMaximumSuspendCount) {
+                response_value = (1ull << 32) | (1ull << 33);
+            } else if (running_suspend_count == 0 &&
+                       (!primary_running_suspend ||
+                        !primary_running_suspend(true))) {
+                // Parked once, on the first suspend; deeper
+                // suspends only count.
+                response_value = (1ull << 32) | (2ull << 33);
+            } else {
+                response_value = running_suspend_count++;
+            }
+        } else if (request.argument1 == 2 && resumed) {
+            response_value = running_suspend_count;
+            if (running_suspend_count > 0 && --running_suspend_count == 0 &&
+                primary_running_suspend) {
+                (void)primary_running_suspend(false);
+            }
+        } else if (request.argument1 == 1) {
+            if (suspend_count >= kMaximumSuspendCount) {
+                response_value = (1ull << 32) | (1ull << 33);
+            } else {
+                response_value = suspend_count++;
+            }
+        } else if (request.argument1 == 2) {
+            response_value = resumed ? 0 : suspend_count;
+            if (!resumed && suspend_count > 0 && --suspend_count == 0) {
+                resumed = true;
+                released = true;
+            }
+        } else {
+            response_value = resumed ? running_suspend_count : suspend_count;
+        }
+    }
+    if (released) resume_cv.notify_all();
+}
+
+[[gnu::always_inline]] inline bool serve_virtual_alloc(
+    winapi::VirtualMemoryManager& virtual_memory, const Request& request,
+    u64& response_value) {
+    response_value = virtual_memory.virtual_alloc(
+        request.address, request.size,
+        request.argument1, request.argument2);
+    return response_value != 0;
+}
+
+[[gnu::always_inline]] inline bool serve_virtual_free(
+    winapi::VirtualMemoryManager& virtual_memory, const Request& request) {
+    return virtual_memory.virtual_free(
+        request.address, request.size, request.argument1);
+}
+
+[[gnu::always_inline]] inline bool serve_virtual_protect(
+    winapi::VirtualMemoryManager& virtual_memory, const Request& request,
+    u64& response_value) {
+    u32 old_protect = 0;
+    const bool ok = virtual_memory.virtual_protect(
+        request.address, request.size,
+        request.argument1, &old_protect);
+    response_value = old_protect;
+    return ok;
+}
+
+[[gnu::always_inline]] inline bool serve_virtual_query(
+    GuestMemory& memory, winapi::VirtualMemoryManager& virtual_memory,
+    const Request& request, std::vector<Byte>& bytes,
+    u64& response_transferred) {
+    bool ok = bytes.size() == sizeof(RemoteMemoryBasicInformation);
+    if (ok) {
+        winapi::VirtualQueryManager manager(
+            memory, &virtual_memory);
+        winapi::MemoryBasicInformation queried{};
+        const u64 maximum_address =
+            static_cast<u64>(request.argument1) |
+            (static_cast<u64>(request.argument2) << 32);
+        ok = manager.virtual_query(
+                 request.address, queried, maximum_address) != 0;
+        if (ok) {
+            const RemoteMemoryBasicInformation result{
+                queried.base_address,
+                queried.allocation_base,
+                queried.region_size,
+                queried.allocation_protect,
+                queried.state,
+                queried.protect,
+                queried.type,
+            };
+            std::memcpy(bytes.data(), &result, sizeof(result));
+            response_transferred = sizeof(result);
+        }
+    }
+    return ok;
+}
+
+/// "R,<access>,<flags>,<pid>" -- Process by host pid.
+[[gnu::always_inline]] inline u32 import_process_handle(
+    std::string_view descriptor, winapi::HandleTable& handle_table) {
+    u32 handle = 0;
+    std::array<std::string_view, 4> fields{};
+    usize field_start = 2;
+    bool parsed = true;
+    for (usize index = 1; index < fields.size(); ++index) {
+        const usize comma = descriptor.find(',', field_start);
+        if (index + 1 == fields.size()) {
+            if (comma != std::string_view::npos) {
+                parsed = false;
+                break;
+            }
+            fields[index] = descriptor.substr(field_start);
+        } else {
+            if (comma == std::string_view::npos) {
+                parsed = false;
+                break;
+            }
+            fields[index] =
+                descriptor.substr(field_start, comma - field_start);
+            field_start = comma + 1;
+        }
+    }
+    u32 access = 0;
+    u32 flags = 0;
+    long long pid_value = 0;
+    if (parsed) {
+        const auto access_end = std::from_chars(
+            fields[1].data(),
+            fields[1].data() + fields[1].size(), access);
+        const auto flags_end = std::from_chars(
+            fields[2].data(),
+            fields[2].data() + fields[2].size(), flags);
+        const auto pid_end = std::from_chars(
+            fields[3].data(),
+            fields[3].data() + fields[3].size(), pid_value);
+        parsed = access_end.ec == std::errc{} &&
+                 access_end.ptr ==
+                     fields[1].data() + fields[1].size() &&
+                 flags_end.ec == std::errc{} &&
+                 flags_end.ptr ==
+                     fields[2].data() + fields[2].size() &&
+                 pid_end.ec == std::errc{} &&
+                 pid_end.ptr ==
+                     fields[3].data() + fields[3].size() &&
+                 pid_value > 0;
+    }
+    if (parsed) {
+        ipc::ProcessObject* process =
+            ipc::track_process(static_cast<pid_t>(pid_value));
+        if (process != nullptr) {
+            handle = handle_table.allocate(
+                winapi::HandleType::Process, process, flags,
+                access);
+        }
+    }
+    return handle;
+}
+
+[[gnu::always_inline]] inline bool serve_import_handle(
+    int client, winapi::SyncManager* sync_manager,
+    winapi::FileMappingManager* file_mapping_manager,
+    winapi::HandleTable* handle_table, winapi::FileManager* file_manager,
+    winapi::Kernel32ExtManager* kernel32_ext,
+    const std::vector<Byte>& bytes, u64& response_value) {
+    bool ok = true;
+    const std::string_view descriptor(
+        reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    u32 handle = 0;
+    if (descriptor.starts_with("S,") && sync_manager != nullptr) {
+        handle = sync_manager->import_transferred_handle(descriptor);
+    } else if (descriptor.starts_with("M,") &&
+               file_mapping_manager != nullptr) {
+        handle =
+            file_mapping_manager->import_transferred_handle(descriptor);
+    } else if (descriptor.starts_with("R,") &&
+               handle_table != nullptr) {
+        handle = import_process_handle(descriptor, *handle_table);
+    } else if (descriptor.starts_with("D,") &&
+               handle_table != nullptr) {
+        // A DXGI shared-resource NT handle.
+        handle = winapi::import_shared_resource_transfer(
+            *handle_table, descriptor);
+    } else if (descriptor.starts_with("J,") && kernel32_ext != nullptr) {
+        handle = kernel32_ext->import_job_transfer_descriptor(descriptor);
+    } else if (descriptor.starts_with("P,") ||
+               descriptor.starts_with("F,")) {
+        int transferred_fd = -1;
+        ok = receive_fd(client, transferred_fd);
+        if (ok && file_manager != nullptr) {
+            handle = file_manager->import_transferred_handle(
+                descriptor, transferred_fd);
+        } else {
+            if (transferred_fd >= 0) ::close(transferred_fd);
+            ok = false;
+        }
+    }
+    response_value = handle;
+    return ok && handle != 0;
+}
+
+[[gnu::always_inline]] inline bool serve_snapshot(
+    Operation operation, const Request& request,
+    const ModuleSnapshotHandler& module_snapshot,
+    std::mutex& window_scene_snapshot_mutex,
+    const WindowSceneSnapshotHandler& window_scene_snapshot,
+    std::vector<Byte>& bytes, u64& response_transferred) {
+    // Validate before fetching local state; do not allocate from an
+    // untrusted request length or invoke the handler on bad frames.
+    bool ok = request.address == 0 && request.argument1 == 0 &&
+              request.argument2 == 0 && request.reserved == 0 &&
+              request.size <= kMaxTransfer;
+    std::optional<std::vector<Byte>> snapshot;
+    if (ok) {
+        if (operation == Operation::ModuleSnapshot) {
+            if (module_snapshot) {
+                snapshot = encode_module_snapshot(
+                    module_snapshot(), static_cast<usize>(request.size));
+            }
+        } else {
+            WindowSceneSnapshotHandler handler;
+            {
+                std::lock_guard lock(window_scene_snapshot_mutex);
+                handler = window_scene_snapshot;
+            }
+            if (handler) snapshot = handler();
+        }
+    }
+    ok = ok && snapshot.has_value() && snapshot->size() <= request.size;
+    if (ok) {
+        bytes = std::move(*snapshot);
+        response_transferred = static_cast<u64>(bytes.size());
+    }
+    return ok;
+}
+
+[[gnu::always_inline]] inline bool serve_export_handle(
+    winapi::HandleTable* handle_table, winapi::SyncManager* sync_manager,
+    winapi::FileMappingManager* file_mapping_manager,
+    winapi::FileManager* file_manager, winapi::Kernel32ExtManager* kernel32_ext,
+    const Request& request,
+    std::vector<Byte>& bytes, u64& response_transferred,
+    int& export_pipe_fd) {
+    bool ok = true;
+    constexpr u32 DUPLICATE_CLOSE_SOURCE = 0x00000001;
+    constexpr u32 DUPLICATE_SAME_ACCESS = 0x00000002;
+    const auto source = static_cast<winapi::Handle>(request.address);
+    const bool same_access =
+        (request.argument2 & DUPLICATE_SAME_ACCESS) != 0;
+    const bool close_source =
+        (request.argument2 & DUPLICATE_CLOSE_SOURCE) != 0;
+    const u32 access = same_access
+        ? (handle_table != nullptr
+               ? handle_table->get_access(source)
+               : winapi::HandleAccess::All)
+        : request.argument1;
+    std::optional<std::string> descriptor;
+    int pipe_fd = -1;
+    if (handle_table != nullptr &&
+        handle_table->get_type(source) ==
+            winapi::HandleType::Process) {
+        auto* process = static_cast<ipc::ProcessObject*>(
+            handle_table->get(source, winapi::HandleType::Process));
+        if (process != nullptr) {
+            descriptor =
+                "R," + std::to_string(access) + ",0," +
+                std::to_string(
+                    static_cast<long long>(process->pid));
+        }
+    }
+    if (!descriptor && handle_table != nullptr &&
+        handle_table->get_type(source) ==
+            winapi::HandleType::SharedResource) {
+        descriptor = winapi::prepare_shared_resource_transfer(
+            *handle_table, source, access, /*inherit=*/false);
+    }
+    if (!descriptor && handle_table != nullptr && kernel32_ext != nullptr &&
+        handle_table->get_type(source) == winapi::HandleType::Job) {
+        descriptor = kernel32_ext->prepare_job_transfer_descriptor(source, access, false);
+    }
+    if (!descriptor && sync_manager != nullptr) {
+        descriptor = sync_manager->prepare_transferred_handle(
+            source, access, /*inheritable=*/false);
+    }
+    if (!descriptor && file_mapping_manager != nullptr) {
+        descriptor =
+            file_mapping_manager->prepare_transferred_handle(
+                source, access, /*inheritable=*/false);
+    }
+    if (!descriptor && file_manager != nullptr) {
+        descriptor = file_manager->prepare_transferred_handle(
+            source, access, /*inheritable=*/false, pipe_fd);
+    }
+    if (!descriptor || descriptor->size() > bytes.size()) {
+        if (pipe_fd >= 0) ::close(pipe_fd);
+        ok = false;
+    } else {
+        std::memcpy(bytes.data(), descriptor->data(),
+                    descriptor->size());
+        response_transferred = descriptor->size();
+        export_pipe_fd = pipe_fd;
+        // Do not honor close_source here. Closing the last section
+        // handle before the peer imports drops SharedMemory lifetime
+        // refs and unlinks POSIX shm (especially when the sender never
+        // MapViewOfFile'd). Callers apply DUPLICATE_CLOSE_SOURCE via
+        // remote_close_handle after a successful local import.
+        (void)close_source;
+    }
+    return ok;
+}
+
+[[gnu::always_inline]] inline bool serve_close_handle(
+    winapi::HandleTable* handle_table, const Request& request) {
+    bool ok = true;
+    const auto handle =
+        static_cast<winapi::Handle>(request.address);
+    if (handle_table == nullptr || handle == 0) {
+        ok = false;
+    } else {
+        ok = handle_table->close(handle);
+    }
+    return ok;
+}
+
+[[gnu::always_inline]] inline bool serve_present_window_pixels(
+    const WindowPresentHandler& window_present, const Request& request,
+    const std::vector<Byte>& bytes, u64& response_transferred) {
+    const auto hwnd = request.argument1;
+    const i32 width = static_cast<i32>(request.address & 0xffffffffu);
+    const i32 height =
+        static_cast<i32>((request.address >> 32) & 0xffffffffu);
+    const u64 expected =
+        (width > 0 && height > 0)
+            ? static_cast<u64>(width) * static_cast<u64>(height) * 4ull
+            : 0ull;
+    const bool ok = window_present && width > 0 && height > 0 &&
+         expected == request.size &&
+         bytes.size() == static_cast<usize>(expected) &&
+         window_present(hwnd, std::span<const Byte>(bytes), width,
+                        height);
+    if (ok) response_transferred = request.size;
+    VITREO_TRACE(
+        "[ipc] PresentWindowPixels hwnd=0x%x %dx%d bytes=%llu -> %s\n",
+        hwnd, width, height,
+        static_cast<unsigned long long>(request.size),
+        ok ? "ok" : "FAIL");
+    return ok;
+}
+
+[[gnu::always_inline]] inline bool serve_present_window_surface(
+    const WindowSurfacePresentHandler& window_surface_present,
+    const Request& request) {
+    const u32 hwnd = request.argument1;
+    const u64 shared_handle = request.address;
+    const i32 width = static_cast<i32>(request.size & 0xffffffffu);
+    const i32 height =
+        static_cast<i32>((request.size >> 32) & 0xffffffffu);
+    // Microsoft Learn, IDXGISwapChain::Present: SyncInterval 0
+    // presents immediately, 1-4 waits that many vertical blanks.
+    // Anything else is invalid, so clamp rather than trust a peer.
+    const u32 sync_interval =
+        request.argument2 <= 4u ? request.argument2 : 1u;
+    const u32 src_x = request.reserved & 0xFFFFu;
+    const u32 src_y = (request.reserved >> 16) & 0xFFFFu;
+    // A zero rectangle clears a fully clipped visual without hiding its HWND.
+    const bool empty = width == 0 && height == 0 && src_x == 0 && src_y == 0;
+    const bool ok = hwnd != 0 && shared_handle != 0 &&
+         ((width > 0 && height > 0) || empty) &&
+         window_surface_present &&
+         window_surface_present(
+             hwnd, shared_handle, width, height, sync_interval,
+             src_x, src_y);
+    VITREO_TRACE(
+        "[ipc] PresentWindowSurface hwnd=0x%x handle=0x%llx "
+        "%dx%d -> %s\n",
+        hwnd, static_cast<unsigned long long>(shared_handle),
+        width, height, ok ? "ok" : "FAIL");
+    return ok;
+}
+
+[[gnu::always_inline]] inline bool serve_refresh_window_pixels(
+    const WindowRefreshHandler& window_refresh, const Request& request) {
+    const u32 hwnd = request.argument1;
+    const bool ok = hwnd != 0 && window_refresh && window_refresh(hwnd);
+    VITREO_TRACE(
+        "[ipc] RefreshWindowPixels hwnd=0x%x -> %s\n", hwnd,
+        ok ? "ok" : "FAIL");
+    return ok;
+}
+
+[[gnu::always_inline]] inline bool serve_set_window_pos(
+    const WindowSetWindowPosHandler& window_set_window_pos,
+    const Request& request) {
+    const u32 hwnd = request.argument1;
+    const u32 insert_after =
+        static_cast<u32>(request.address & 0xffffffffu);
+    const i32 x = static_cast<i32>(
+        (request.address >> 32) & 0xffffffffu);
+    const i32 y = static_cast<i32>(request.size & 0xffffffffu);
+    const i32 cx = static_cast<i32>(
+        (request.size >> 32) & 0xffffffffu);
+    const i32 cy = static_cast<i32>(request.reserved);
+    const u32 flags = request.argument2;
+    const bool ok = hwnd != 0 && window_set_window_pos &&
+         window_set_window_pos(hwnd, insert_after, x, y, cx, cy,
+                               flags);
+    VITREO_TRACE(
+        "[ipc] SetWindowPos hwnd=0x%x after=0x%x "
+        "(%d,%d %dx%d) flags=0x%x -> %s\n",
+        hwnd, insert_after, x, y, cx, cy, flags,
+        ok ? "ok" : "FAIL");
+    return ok;
+}
+
+[[gnu::always_inline]] inline bool serve_show_window(
+    const WindowShowHandler& window_show, const Request& request,
+    u64& response_value) {
+    const u32 hwnd = request.argument1;
+    const i32 cmd = static_cast<i32>(request.argument2);
+    const auto shown = hwnd != 0 && window_show ? window_show(hwnd, cmd)
+                                                : std::nullopt;
+    const bool ok = shown.has_value();
+    if (ok) response_value = *shown;
+    VITREO_TRACE("[ipc] ShowWindow hwnd=0x%x cmd=%d -> %s 0x%llx\n", hwnd, cmd,
+                 ok ? "ok" : "FAIL", static_cast<unsigned long long>(response_value));
+    return ok;
+}
+
+[[gnu::always_inline]] inline bool serve_set_foreground_window(
+    const WindowSetForegroundHandler& set_foreground, const Request& request,
+    u64& response_value) {
+    const u32 hwnd = request.argument1;
+    const auto done = hwnd != 0 && set_foreground ? set_foreground(hwnd)
+                                                  : std::nullopt;
+    if (done) response_value = *done ? 1 : 0;
+    VITREO_TRACE("[ipc] SetForegroundWindow hwnd=0x%x -> %s %d\n", hwnd,
+                 done ? "ok" : "FAIL", done && *done ? 1 : 0);
+    return done.has_value();
+}
+
+[[gnu::always_inline]] inline void serve_primary_thread_context(
+    std::mutex& resume_mutex, const bool& resumed_state,
+    const PrimaryContextHandler& primary_context, const Request& request,
+    u64& response_value) {
+    constexpr u32 STATUS_INVALID_HANDLE = 0xC0000008u;
+    bool resumed = false;
+    {
+        std::lock_guard lock(resume_mutex);
+        resumed = resumed_state;
+    }
+    // The handler serves the held start state and, once the thread
+    // runs, its live (or parked) register file.
+    (void)resumed;
+    response_value = primary_context
+        ? primary_context(request.argument1 != 0, request.address,
+                          request.argument2 != 0)
+        : STATUS_INVALID_HANDLE;
+}
+
+[[gnu::always_inline]] inline bool serve_set_parent(
+    const WindowSetParentHandler& window_set_parent, const Request& request) {
+    const u32 child = request.argument1;
+    const u32 parent = request.argument2;
+    const bool ok = child != 0 && window_set_parent &&
+         window_set_parent(child, parent);
+    VITREO_TRACE("[ipc] SetParent child=0x%x parent=0x%x -> %s\n",
+                 child, parent, ok ? "ok" : "FAIL");
+    return ok;
+}
+
+[[gnu::always_inline]] inline bool serve_hit_test_window(
+    const WindowHitTestHandler& window_hit_test, const Request& request,
+    u64& response_value) {
+    const u32 hwnd = request.argument1;
+    const i32 screen_x = static_cast<i32>(
+        static_cast<i16>(request.address & 0xffffu));
+    const i32 screen_y = static_cast<i32>(
+        static_cast<i16>((request.address >> 16) & 0xffffu));
+    const bool ok = hwnd != 0 && window_hit_test;
+    if (ok) {
+        response_value = static_cast<u64>(static_cast<u32>(
+            window_hit_test(hwnd, screen_x, screen_y)));
+    }
+    VITREO_TRACE("[ipc] HitTestWindow hwnd=0x%x (%d,%d) -> %llu %s\n",
+                 hwnd, screen_x, screen_y,
+                 static_cast<unsigned long long>(response_value),
+                 ok ? "ok" : "FAIL");
+    return ok;
+}
+
+[[gnu::always_inline]] inline bool serve_post_thread_message(
+    const ThreadMessageHandler& thread_message, const Request& request,
+    std::optional<PostedMessagePoint> cursor) {
+    const u32 message = request.argument1;
+    const bool ok = thread_message &&
+         thread_message(message, request.address, request.size, cursor);
+    ipc_log(
+        "received PostThreadMessage msg=0x%x wParam=0x%llx "
+        "lParam=0x%llx result=%d",
+        message, static_cast<unsigned long long>(request.address),
+        static_cast<unsigned long long>(request.size), ok ? 1 : 0);
+    VITREO_TRACE(
+        "[ipc] PostThreadMessage msg=0x%x wParam=0x%llx "
+        "lParam=0x%llx -> %s\n",
+        message, static_cast<unsigned long long>(request.address),
+        static_cast<unsigned long long>(request.size),
+        ok ? "ok" : "FAIL");
+    return ok;
+}
+
+[[gnu::always_inline]] inline bool serve_post_window_message(
+    const WindowPostMessageHandler& window_post_message,
+    const Request& request, std::optional<PostedMessagePoint> cursor) {
+    const bool ok = request.argument1 != 0 && window_post_message &&
+         window_post_message(request.argument1, request.argument2,
+                             request.address, request.size, cursor);
+    VITREO_TRACE(
+        "[ipc] PostWindowMessage hwnd=0x%x msg=0x%x wParam=0x%llx "
+        "lParam=0x%llx -> %s\n",
+        request.argument1, request.argument2,
+        static_cast<unsigned long long>(request.address),
+        static_cast<unsigned long long>(request.size),
+        ok ? "ok" : "FAIL");
+    return ok;
+}
+
+[[gnu::always_inline]] inline bool serve_win_event(
+    const WinEventHandler& win_event, const Request& request) {
+    if (!win_event) return false;
+    win_event(RemoteWinEvent{
+        request.argument1, request.argument2,
+        static_cast<i32>(request.address >> 32), static_cast<i32>(request.address),
+        request.reserved, static_cast<u32>(request.size >> 32),
+        static_cast<u32>(request.size)});
+    return true;
+}
+
+[[gnu::always_inline]] inline bool serve_call_guest(
+    const GuestCallHandler& guest_call, const Request& request,
+    const std::vector<Byte>& bytes, u64& response_value) {
+    const u32 argument_count = request.argument1;
+    bool ok = guest_call && request.address != 0 &&
+         argument_count <= kMaxGuestCallArguments &&
+         request.size ==
+             static_cast<u64>(argument_count) * sizeof(u64) &&
+         bytes.size() == static_cast<usize>(request.size);
+    if (ok) {
+        std::vector<u64> arguments(argument_count);
+        if (!bytes.empty()) {
+            std::memcpy(arguments.data(), bytes.data(), bytes.size());
+        }
+        const auto result = guest_call(
+            request.address, std::span<const u64>(arguments),
+            request.argument2 != 0);
+        ok = result.has_value();
+        if (ok) response_value = *result;
+    }
+    return ok;
+}
+
+[[gnu::always_inline]] inline bool serve_marshal_com_interface(
+    const ComInterfaceMarshalHandler& com_interface_marshal,
+    const Request& request, const std::vector<Byte>& bytes,
+    u64& response_value) {
+    bool ok = com_interface_marshal && request.argument1 != 0 &&
+         request.address != 0 &&
+         (request.argument2 == 4 || request.argument2 == 8) &&
+         bytes.size() == 16;
+    if (ok) {
+        response_value = com_interface_marshal(
+            request.argument1, request.address, request.argument2,
+            std::span<const Byte>(bytes));
+        ok = response_value != 0;
+    }
+    return ok;
+}
+
+[[gnu::always_inline]] inline void send_reply(
+    int client, Operation operation, bool ok, u64 response_value,
+    u64 response_transferred, const std::vector<Byte>& bytes,
+    int export_pipe_fd) {
+    const Response response{
+        kMagic, kVersion, ok ? 1u : 0u, 0,
+        ok ? response_transferred : 0u,
+        response_value};
+    (void)send_all(client, &response, sizeof(response));
+    if (ok && response_transferred > 0 &&
+        (operation == Operation::Read ||
+         operation == Operation::VirtualQuery ||
+         operation == Operation::ExportHandle ||
+         returns_snapshot(operation))) {
+        (void)send_all(client, bytes.data(),
+                       static_cast<usize>(response_transferred));
+    }
+    if (export_pipe_fd >= 0) {
+        if (ok) (void)send_fd(client, export_pipe_fd);
+        ::close(export_pipe_fd);
+    }
+}
+
+} // namespace
+
 void RemoteMemoryServer::serve() {
     for (;;) {
         const int client = own_socket(::accept(m_listener, nullptr, nullptr));
@@ -461,535 +1305,152 @@ void RemoteMemoryServer::serve() {
                   request.magic == kMagic && request.version == kVersion;
         const auto operation = static_cast<Operation>(request.operation);
         if (ok) {
-            const u64 size_limit =
-                (operation == Operation::PresentWindowPixels)
-                    ? kMaxPresentTransfer
-                    : kMaxTransfer;
-            if ((operation == Operation::Read ||
-                 operation == Operation::Write ||
-                 operation == Operation::ImportHandle ||
-                 operation == Operation::ExportHandle ||
-                 operation == Operation::WindowSceneSnapshot ||
-                 operation == Operation::VirtualQuery ||
-                 operation == Operation::PresentWindowPixels ||
-                 operation == Operation::CallGuest ||
-                 operation == Operation::MarshalComInterface ||
-                 operation == Operation::SendWindowMessage) &&
-                request.size > size_limit) {
+            if (request_exceeds_size_limit(operation, request)) {
                 ok = false;
             }
         }
         if (ok && operation == Operation::SendWindowMessage) {
-            // The send blocks on the receiving guest thread (up to its
-            // timeout); run it off the accept loop so other RPCs -- including
-            // ones the receiver makes back to this process -- still flow.
-            std::vector<Byte> in(static_cast<usize>(request.size));
-            bool got = request.size >= sizeof(SendHeader) &&
-                       receive_all(client, in.data(), in.size());
-            std::thread([this, client, request, got, in = std::move(in)] {
-                u64 lresult = 0;
-                std::vector<Byte> out;
-                auto status = RemoteSendStatus::TargetGone;
-                bool handled = false;
-                if (got && m_window_send_message) {
-                    SendHeader h{};
-                    std::memcpy(&h, in.data(), sizeof(h));
-                    status = m_window_send_message(
-                        request.argument1, request.argument2, h.wparam,
-                        h.lparam, h.flags, h.timeout_ms,
-                        std::span<const Byte>(in).subspan(sizeof(SendHeader)),
-                        h.out_capacity, lresult, out);
-                    handled = true;
-                    if (out.size() > h.out_capacity) out.resize(h.out_capacity);
-                }
-                const Response response{
-                    kMagic, kVersion, handled ? 1u : 0u,
-                    static_cast<u32>(status),
-                    handled ? static_cast<u64>(out.size()) : 0u, lresult};
-                if (send_all(client, &response, sizeof(response)) && handled &&
-                    !out.empty()) {
-                    (void)send_all(client, out.data(), out.size());
-                }
-                ::close(client);
-            }).detach();
+            serve_send_window_message(client, request, m_window_send_message);
             continue;
         }
         if (ok && operation == Operation::JobKillOnCloseLink) {
-            const Response response{kMagic, kVersion, 1u, 0u, 0u, 0u};
-            if (!send_all(client, &response, sizeof(response))) {
-                ::close(client);
-                continue;
-            }
-            suppress_sigpipe(client);
-            std::thread([client] {
-                char byte = 0;
-                ssize_t got = 0;
-                do {
-                    got = ::read(client, &byte, 1);
-                } while (got < 0 && errno == EINTR);
-                ::close(client);
-                if (got == 1 && byte == kKillOnCloseRelease) {
-                    ipc_log("job kill-on-close link released pid=%d",
-                            static_cast<int>(::getpid()));
-                    return;
-                }
-                // The owner is gone, and with it the job's last handle.
-                // TerminateProcess semantics: no guest code runs, no unwind.
-                std::fprintf(stderr,
-                             "[process] job owner closed its last handle to a "
-                             "JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE job; member "
-                             "pid=%d terminates with exit code 0\n",
-                             static_cast<int>(::getpid()));
-                std::fflush(nullptr);
-                ::_exit(0);
-            }).detach();
+            serve_job_kill_on_close_link(client);
             continue;
         }
         std::vector<Byte> bytes;
-        if (operation == Operation::Read || operation == Operation::Write ||
-            operation == Operation::ImportHandle ||
-            operation == Operation::ExportHandle ||
-            operation == Operation::VirtualQuery ||
-            operation == Operation::PresentWindowPixels ||
-            operation == Operation::CallGuest ||
-            operation == Operation::MarshalComInterface) {
-            bytes.resize(static_cast<usize>(request.size));
-        }
-        if (ok && (operation == Operation::Write ||
-                   operation == Operation::ImportHandle ||
-                   operation == Operation::PresentWindowPixels ||
-                   operation == Operation::CallGuest ||
-                   operation == Operation::MarshalComInterface) &&
-            !bytes.empty()) {
-            ok = receive_all(client, bytes.data(), bytes.size());
+        ok = receive_request_bytes(client, operation, request, ok, bytes);
+        std::optional<PostedMessagePoint> posted_cursor;
+        if (ok && posts_message(operation) && request.reserved != 0) {
+            auto& point = posted_cursor.emplace();
+            ok = request.reserved == kPostedMessageHasPoint &&
+                 receive_all(client, &point, sizeof(point));
         }
 
         u64 response_value = 0;
         u64 response_transferred = 0;
         int export_pipe_fd = -1;
-        if (ok && operation == Operation::Read) {
-            ok = m_memory.read_bytes(
-                request.address, bytes.data(), bytes.size()).is_ok();
-            if (ok) response_transferred = request.size;
-        } else if (ok && operation == Operation::Write) {
-            ok = m_memory.write_bytes(
-                request.address, bytes.data(), bytes.size()).is_ok();
-            if (ok) response_transferred = request.size;
-        } else if (ok && operation == Operation::Resume) {
-            {
-                std::lock_guard lock(m_resume_mutex);
-                m_resumed = true;
-            }
-            m_resume_cv.notify_all();
-        } else if (ok && operation == Operation::VirtualAlloc) {
-            response_value = m_virtual_memory.virtual_alloc(
-                request.address, request.size,
-                request.argument1, request.argument2);
-            ok = response_value != 0;
-        } else if (ok && operation == Operation::VirtualFree) {
-            ok = m_virtual_memory.virtual_free(
-                request.address, request.size, request.argument1);
-        } else if (ok && operation == Operation::VirtualProtect) {
-            u32 old_protect = 0;
-            ok = m_virtual_memory.virtual_protect(
-                request.address, request.size,
-                request.argument1, &old_protect);
-            response_value = old_protect;
-        } else if (ok && operation == Operation::VirtualQuery) {
-            ok = bytes.size() == sizeof(RemoteMemoryBasicInformation);
-            if (ok) {
-                winapi::VirtualQueryManager manager(
-                    m_memory, &m_virtual_memory);
-                winapi::MemoryBasicInformation queried{};
-                const u64 maximum_address =
-                    static_cast<u64>(request.argument1) |
-                    (static_cast<u64>(request.argument2) << 32);
-                ok = manager.virtual_query(
-                         request.address, queried, maximum_address) != 0;
-                if (ok) {
-                    const RemoteMemoryBasicInformation result{
-                        queried.base_address,
-                        queried.allocation_base,
-                        queried.region_size,
-                        queried.allocation_protect,
-                        queried.state,
-                        queried.protect,
-                        queried.type,
-                    };
-                    std::memcpy(bytes.data(), &result, sizeof(result));
-                    response_transferred = sizeof(result);
-                }
-            }
-        } else if (ok && operation == Operation::ImportHandle) {
-            const std::string_view descriptor(
-                reinterpret_cast<const char*>(bytes.data()), bytes.size());
-            u32 handle = 0;
-            if (descriptor.starts_with("S,") && m_sync_manager != nullptr) {
-                handle = m_sync_manager->import_transferred_handle(descriptor);
-            } else if (descriptor.starts_with("M,") &&
-                       m_file_mapping_manager != nullptr) {
-                handle =
-                    m_file_mapping_manager->import_transferred_handle(descriptor);
-            } else if (descriptor.starts_with("R,") &&
-                       m_handle_table != nullptr) {
-                // "R,<access>,<flags>,<pid>" — Process by host pid.
-                std::array<std::string_view, 4> fields{};
-                usize field_start = 2;
-                bool parsed = true;
-                for (usize index = 1; index < fields.size(); ++index) {
-                    const usize comma = descriptor.find(',', field_start);
-                    if (index + 1 == fields.size()) {
-                        if (comma != std::string_view::npos) {
-                            parsed = false;
-                            break;
-                        }
-                        fields[index] = descriptor.substr(field_start);
-                    } else {
-                        if (comma == std::string_view::npos) {
-                            parsed = false;
-                            break;
-                        }
-                        fields[index] =
-                            descriptor.substr(field_start, comma - field_start);
-                        field_start = comma + 1;
-                    }
-                }
-                u32 access = 0;
-                u32 flags = 0;
-                long long pid_value = 0;
-                if (parsed) {
-                    const auto access_end = std::from_chars(
-                        fields[1].data(),
-                        fields[1].data() + fields[1].size(), access);
-                    const auto flags_end = std::from_chars(
-                        fields[2].data(),
-                        fields[2].data() + fields[2].size(), flags);
-                    const auto pid_end = std::from_chars(
-                        fields[3].data(),
-                        fields[3].data() + fields[3].size(), pid_value);
-                    parsed = access_end.ec == std::errc{} &&
-                             access_end.ptr ==
-                                 fields[1].data() + fields[1].size() &&
-                             flags_end.ec == std::errc{} &&
-                             flags_end.ptr ==
-                                 fields[2].data() + fields[2].size() &&
-                             pid_end.ec == std::errc{} &&
-                             pid_end.ptr ==
-                                 fields[3].data() + fields[3].size() &&
-                             pid_value > 0;
-                }
-                if (parsed) {
-                    ipc::ProcessObject* process =
-                        ipc::track_process(static_cast<pid_t>(pid_value));
-                    if (process != nullptr) {
-                        handle = m_handle_table->allocate(
-                            winapi::HandleType::Process, process, flags,
-                            access);
-                    }
-                }
-            } else if (descriptor.starts_with("D,") &&
-                       m_handle_table != nullptr) {
-                // A DXGI shared-resource NT handle.
-                handle = winapi::import_shared_resource_transfer(
-                    *m_handle_table, descriptor);
-            } else if (descriptor.starts_with("P,") ||
-                       descriptor.starts_with("F,")) {
-                int transferred_fd = -1;
-                ok = receive_fd(client, transferred_fd);
-                if (ok && m_file_manager != nullptr) {
-                    handle = m_file_manager->import_transferred_handle(
-                        descriptor, transferred_fd);
-                } else {
-                    if (transferred_fd >= 0) ::close(transferred_fd);
-                    ok = false;
-                }
-            }
-            response_value = handle;
-            ok = ok && handle != 0;
-        } else if (ok && operation == Operation::WindowSceneSnapshot) {
-            // Validate before fetching local state; do not allocate from an
-            // untrusted request length or invoke the handler on bad frames.
-            ok = request.address == 0 && request.argument1 == 0 &&
-                 request.argument2 == 0 && request.reserved == 0 &&
-                 request.size <= kMaxTransfer;
-            WindowSceneSnapshotHandler handler;
-            if (ok) {
-                std::lock_guard lock(m_window_scene_snapshot_mutex);
-                handler = m_window_scene_snapshot;
-            }
-            ok = ok && static_cast<bool>(handler);
-            if (ok) {
-                auto snapshot = handler(); // no server lock held; no GUI/guest dispatch
-                ok = snapshot.has_value() && snapshot->size() <= request.size &&
-                     snapshot->size() <= kMaxTransfer;
-                if (ok) {
-                    bytes = std::move(*snapshot);
-                    response_transferred = static_cast<u64>(bytes.size());
-                }
-            }
-        } else if (ok && operation == Operation::ExportHandle) {
-            constexpr u32 DUPLICATE_CLOSE_SOURCE = 0x00000001;
-            constexpr u32 DUPLICATE_SAME_ACCESS = 0x00000002;
-            const auto source = static_cast<winapi::Handle>(request.address);
-            const bool same_access =
-                (request.argument2 & DUPLICATE_SAME_ACCESS) != 0;
-            const bool close_source =
-                (request.argument2 & DUPLICATE_CLOSE_SOURCE) != 0;
-            const u32 access = same_access
-                ? (m_handle_table != nullptr
-                       ? m_handle_table->get_access(source)
-                       : winapi::HandleAccess::All)
-                : request.argument1;
-            std::optional<std::string> descriptor;
-            int pipe_fd = -1;
-            if (m_handle_table != nullptr &&
-                m_handle_table->get_type(source) ==
-                    winapi::HandleType::Process) {
-                auto* process = static_cast<ipc::ProcessObject*>(
-                    m_handle_table->get(source, winapi::HandleType::Process));
-                if (process != nullptr) {
-                    descriptor =
-                        "R," + std::to_string(access) + ",0," +
-                        std::to_string(
-                            static_cast<long long>(process->pid));
-                }
-            }
-            if (!descriptor && m_handle_table != nullptr &&
-                m_handle_table->get_type(source) ==
-                    winapi::HandleType::SharedResource) {
-                descriptor = winapi::prepare_shared_resource_transfer(
-                    *m_handle_table, source, access, /*inherit=*/false);
-            }
-            if (!descriptor && m_sync_manager != nullptr) {
-                descriptor = m_sync_manager->prepare_transferred_handle(
-                    source, access, /*inheritable=*/false);
-            }
-            if (!descriptor && m_file_mapping_manager != nullptr) {
-                descriptor =
-                    m_file_mapping_manager->prepare_transferred_handle(
-                        source, access, /*inheritable=*/false);
-            }
-            if (!descriptor && m_file_manager != nullptr) {
-                descriptor = m_file_manager->prepare_transferred_handle(
-                    source, access, /*inheritable=*/false, pipe_fd);
-            }
-            if (!descriptor || descriptor->size() > bytes.size()) {
-                if (pipe_fd >= 0) ::close(pipe_fd);
+        if (ok) {
+            switch (operation) {
+            case Operation::Read:
+                ok = serve_read(m_memory, request, bytes, response_transferred);
+                break;
+            case Operation::Write:
+                ok = serve_write(m_memory, request, bytes, response_transferred);
+                break;
+            case Operation::Resume:
+                serve_resume(m_resume_mutex, m_resumed, m_suspend_count,
+                             m_resume_cv);
+                break;
+            case Operation::ThreadIoPending:
+                response_value = winapi::io_pending_count(request.argument1);
+                break;
+            case Operation::WatchSharedJob:
+                ok = m_kernel32_ext != nullptr &&
+                     m_kernel32_ext->watch_shared_job_member(request.address);
+                break;
+            case Operation::PrimarySuspendCount:
+                serve_primary_suspend_count(
+                    request, m_resume_mutex, m_resumed, m_suspend_count,
+                    m_running_suspend_count, m_primary_running_suspend,
+                    m_resume_cv, response_value);
+                break;
+            case Operation::VirtualAlloc:
+                ok = serve_virtual_alloc(m_virtual_memory, request,
+                                         response_value);
+                break;
+            case Operation::VirtualFree:
+                ok = serve_virtual_free(m_virtual_memory, request);
+                break;
+            case Operation::VirtualProtect:
+                ok = serve_virtual_protect(m_virtual_memory, request,
+                                           response_value);
+                break;
+            case Operation::VirtualQuery:
+                ok = serve_virtual_query(m_memory, m_virtual_memory, request,
+                                         bytes, response_transferred);
+                break;
+            case Operation::ImportHandle:
+                ok = serve_import_handle(
+                    client, m_sync_manager, m_file_mapping_manager,
+                    m_handle_table, m_file_manager, m_kernel32_ext, bytes, response_value);
+                break;
+            case Operation::WindowSceneSnapshot:
+            case Operation::ModuleSnapshot:
+                ok = serve_snapshot(
+                    operation, request, m_module_snapshot,
+                    m_window_scene_snapshot_mutex, m_window_scene_snapshot,
+                    bytes, response_transferred);
+                break;
+            case Operation::ExportHandle:
+                ok = serve_export_handle(
+                    m_handle_table, m_sync_manager, m_file_mapping_manager,
+                    m_file_manager, m_kernel32_ext, request, bytes, response_transferred,
+                    export_pipe_fd);
+                break;
+            case Operation::CloseHandle:
+                ok = serve_close_handle(m_handle_table, request);
+                break;
+            case Operation::PresentWindowPixels:
+                ok = serve_present_window_pixels(m_window_present, request,
+                                                 bytes, response_transferred);
+                break;
+            case Operation::PresentWindowSurface:
+                ok = serve_present_window_surface(m_window_surface_present,
+                                                  request);
+                break;
+            case Operation::RefreshWindowPixels:
+                ok = serve_refresh_window_pixels(m_window_refresh, request);
+                break;
+            case Operation::SetWindowPos:
+                ok = serve_set_window_pos(m_window_set_window_pos, request);
+                break;
+            case Operation::ShowWindow:
+                ok = serve_show_window(m_window_show, request, response_value);
+                break;
+            case Operation::SetForegroundWindow:
+                ok = serve_set_foreground_window(m_window_set_foreground, request,
+                                                 response_value);
+                break;
+            case Operation::PrimaryThreadContext:
+                serve_primary_thread_context(m_resume_mutex, m_resumed,
+                                             m_primary_context, request,
+                                             response_value);
+                break;
+            case Operation::SetParent:
+                ok = serve_set_parent(m_window_set_parent, request);
+                break;
+            case Operation::HitTestWindow:
+                ok = serve_hit_test_window(m_window_hit_test, request,
+                                           response_value);
+                break;
+            case Operation::PostThreadMessage:
+                ok = serve_post_thread_message(m_thread_message, request, posted_cursor);
+                break;
+            case Operation::PostWindowMessage:
+                ok = serve_post_window_message(m_window_post_message, request, posted_cursor);
+                break;
+            case Operation::WinEvent:
+                ok = serve_win_event(m_win_event, request);
+                break;
+            case Operation::CallGuest:
+                ok = serve_call_guest(m_guest_call, request, bytes,
+                                      response_value);
+                break;
+            case Operation::MarshalComInterface:
+                ok = serve_marshal_com_interface(m_com_interface_marshal,
+                                                 request, bytes,
+                                                 response_value);
+                break;
+            case Operation::Shutdown:
+                break;
+            default:
                 ok = false;
-            } else {
-                std::memcpy(bytes.data(), descriptor->data(),
-                            descriptor->size());
-                response_transferred = descriptor->size();
-                export_pipe_fd = pipe_fd;
-                // Do not honor close_source here. Closing the last section
-                // handle before the peer imports drops SharedMemory lifetime
-                // refs and unlinks POSIX shm (especially when the sender never
-                // MapViewOfFile'd). Callers apply DUPLICATE_CLOSE_SOURCE via
-                // remote_close_handle after a successful local import.
-                (void)close_source;
+                break;
             }
-        } else if (ok && operation == Operation::CloseHandle) {
-            const auto handle =
-                static_cast<winapi::Handle>(request.address);
-            if (m_handle_table == nullptr || handle == 0) {
-                ok = false;
-            } else {
-                ok = m_handle_table->close(handle);
-            }
-        } else if (ok && operation == Operation::PresentWindowPixels) {
-            const auto hwnd = request.argument1;
-            const i32 width = static_cast<i32>(request.address & 0xffffffffu);
-            const i32 height =
-                static_cast<i32>((request.address >> 32) & 0xffffffffu);
-            const u64 expected =
-                (width > 0 && height > 0)
-                    ? static_cast<u64>(width) * static_cast<u64>(height) * 4ull
-                    : 0ull;
-            ok = m_window_present && width > 0 && height > 0 &&
-                 expected == request.size &&
-                 bytes.size() == static_cast<usize>(expected) &&
-                 m_window_present(hwnd, std::span<const Byte>(bytes), width,
-                                  height);
-            if (ok) response_transferred = request.size;
-            VITREO_TRACE(
-                "[ipc] PresentWindowPixels hwnd=0x%x %dx%d bytes=%llu -> %s\n",
-                hwnd, width, height,
-                static_cast<unsigned long long>(request.size),
-                ok ? "ok" : "FAIL");
-        } else if (ok && operation == Operation::PresentWindowSurface) {
-            const u32 hwnd = request.argument1;
-            const u64 shared_handle = request.address;
-            const i32 width = static_cast<i32>(request.size & 0xffffffffu);
-            const i32 height =
-                static_cast<i32>((request.size >> 32) & 0xffffffffu);
-            // Microsoft Learn, IDXGISwapChain::Present: SyncInterval 0
-            // presents immediately, 1-4 waits that many vertical blanks.
-            // Anything else is invalid, so clamp rather than trust a peer.
-            const u32 sync_interval =
-                request.argument2 <= 4u ? request.argument2 : 1u;
-            const u32 src_x = request.reserved & 0xFFFFu;
-            const u32 src_y = (request.reserved >> 16) & 0xFFFFu;
-            ok = hwnd != 0 && shared_handle != 0 && width > 0 && height > 0 &&
-                 m_window_surface_present &&
-                 m_window_surface_present(
-                     hwnd, shared_handle, width, height, sync_interval,
-                     src_x, src_y);
-            VITREO_TRACE(
-                "[ipc] PresentWindowSurface hwnd=0x%x handle=0x%llx "
-                "%dx%d -> %s\n",
-                hwnd, static_cast<unsigned long long>(shared_handle),
-                width, height, ok ? "ok" : "FAIL");
-        } else if (ok && operation == Operation::RefreshWindowPixels) {
-            const u32 hwnd = request.argument1;
-            ok = hwnd != 0 && m_window_refresh && m_window_refresh(hwnd);
-            VITREO_TRACE(
-                "[ipc] RefreshWindowPixels hwnd=0x%x -> %s\n", hwnd,
-                ok ? "ok" : "FAIL");
-        } else if (ok && operation == Operation::SetWindowPos) {
-            const u32 hwnd = request.argument1;
-            const u32 insert_after =
-                static_cast<u32>(request.address & 0xffffffffu);
-            const i32 x = static_cast<i32>(
-                (request.address >> 32) & 0xffffffffu);
-            const i32 y = static_cast<i32>(request.size & 0xffffffffu);
-            const i32 cx = static_cast<i32>(
-                (request.size >> 32) & 0xffffffffu);
-            const i32 cy = static_cast<i32>(request.reserved);
-            const u32 flags = request.argument2;
-            ok = hwnd != 0 && m_window_set_window_pos &&
-                 m_window_set_window_pos(hwnd, insert_after, x, y, cx, cy,
-                                         flags);
-            VITREO_TRACE(
-                "[ipc] SetWindowPos hwnd=0x%x after=0x%x "
-                "(%d,%d %dx%d) flags=0x%x -> %s\n",
-                hwnd, insert_after, x, y, cx, cy, flags,
-                ok ? "ok" : "FAIL");
-        } else if (ok && operation == Operation::ShowWindow) {
-            const u32 hwnd = request.argument1;
-            const i32 cmd = static_cast<i32>(request.argument2);
-            const auto shown = hwnd != 0 && m_window_show ? m_window_show(hwnd, cmd)
-                                                          : std::nullopt;
-            ok = shown.has_value();
-            if (ok) response_value = *shown;
-            VITREO_TRACE("[ipc] ShowWindow hwnd=0x%x cmd=%d -> %s 0x%llx\n", hwnd, cmd,
-                         ok ? "ok" : "FAIL", static_cast<unsigned long long>(response_value));
-        } else if (ok && operation == Operation::PrimaryThreadContext) {
-            constexpr u32 STATUS_INVALID_HANDLE = 0xC0000008u;
-            bool resumed = false;
-            {
-                std::lock_guard lock(m_resume_mutex);
-                resumed = m_resumed;
-            }
-            // Only the suspended start state is reachable here; once resumed
-            // the primary thread is this process's own to suspend and query.
-            response_value = (!resumed && m_primary_context)
-                ? m_primary_context(request.argument1 != 0, request.address,
-                                    request.argument2 != 0)
-                : STATUS_INVALID_HANDLE;
-            if (resumed) {
-                std::fprintf(stderr,
-                             "[vitreo] UNIMPLEMENTED kernel32!%sThreadContext: "
-                             "another process's primary thread after ResumeThread\n",
-                             request.argument1 != 0 ? "Set" : "Get");
-            }
-        } else if (ok && operation == Operation::SetParent) {
-            const u32 child = request.argument1;
-            const u32 parent = request.argument2;
-            ok = child != 0 && m_window_set_parent &&
-                 m_window_set_parent(child, parent);
-            VITREO_TRACE("[ipc] SetParent child=0x%x parent=0x%x -> %s\n",
-                         child, parent, ok ? "ok" : "FAIL");
-        } else if (ok && operation == Operation::HitTestWindow) {
-            const u32 hwnd = request.argument1;
-            const i32 screen_x = static_cast<i32>(
-                static_cast<i16>(request.address & 0xffffu));
-            const i32 screen_y = static_cast<i32>(
-                static_cast<i16>((request.address >> 16) & 0xffffu));
-            ok = hwnd != 0 && m_window_hit_test;
-            if (ok) {
-                response_value = static_cast<u64>(static_cast<u32>(
-                    m_window_hit_test(hwnd, screen_x, screen_y)));
-            }
-            VITREO_TRACE("[ipc] HitTestWindow hwnd=0x%x (%d,%d) -> %llu %s\n",
-                         hwnd, screen_x, screen_y,
-                         static_cast<unsigned long long>(response_value),
-                         ok ? "ok" : "FAIL");
-        } else if (ok && operation == Operation::PostThreadMessage) {
-            const u32 message = request.argument1;
-            ok = m_thread_message &&
-                 m_thread_message(message, request.address, request.size);
-            ipc_log(
-                "received PostThreadMessage msg=0x%x wParam=0x%llx "
-                "lParam=0x%llx result=%d",
-                message, static_cast<unsigned long long>(request.address),
-                static_cast<unsigned long long>(request.size), ok ? 1 : 0);
-            VITREO_TRACE(
-                "[ipc] PostThreadMessage msg=0x%x wParam=0x%llx "
-                "lParam=0x%llx -> %s\n",
-                message, static_cast<unsigned long long>(request.address),
-                static_cast<unsigned long long>(request.size),
-                ok ? "ok" : "FAIL");
-        } else if (ok && operation == Operation::PostWindowMessage) {
-            ok = request.argument1 != 0 && m_window_post_message &&
-                 m_window_post_message(request.argument1, request.argument2,
-                                       request.address, request.size);
-            VITREO_TRACE(
-                "[ipc] PostWindowMessage hwnd=0x%x msg=0x%x wParam=0x%llx "
-                "lParam=0x%llx -> %s\n",
-                request.argument1, request.argument2,
-                static_cast<unsigned long long>(request.address),
-                static_cast<unsigned long long>(request.size),
-                ok ? "ok" : "FAIL");
-        } else if (ok && operation == Operation::CallGuest) {
-            const u32 argument_count = request.argument1;
-            ok = m_guest_call && request.address != 0 &&
-                 argument_count <= kMaxGuestCallArguments &&
-                 request.size ==
-                     static_cast<u64>(argument_count) * sizeof(u64) &&
-                 bytes.size() == static_cast<usize>(request.size);
-            if (ok) {
-                std::vector<u64> arguments(argument_count);
-                if (!bytes.empty()) {
-                    std::memcpy(arguments.data(), bytes.data(), bytes.size());
-                }
-                const auto result = m_guest_call(
-                    request.address, std::span<const u64>(arguments),
-                    request.argument2 != 0);
-                ok = result.has_value();
-                if (ok) response_value = *result;
-            }
-        } else if (ok && operation == Operation::MarshalComInterface) {
-            ok = m_com_interface_marshal && request.argument1 != 0 &&
-                 request.address != 0 &&
-                 (request.argument2 == 4 || request.argument2 == 8) &&
-                 bytes.size() == 16;
-            if (ok) {
-                response_value = m_com_interface_marshal(
-                    request.argument1, request.address, request.argument2,
-                    std::span<const Byte>(bytes));
-                ok = response_value != 0;
-            }
-        } else if (ok && operation != Operation::Shutdown) {
-            ok = false;
         }
 
-        const Response response{
-            kMagic, kVersion, ok ? 1u : 0u, 0,
-            ok ? response_transferred : 0u,
-            response_value};
-        (void)send_all(client, &response, sizeof(response));
-        if (ok && response_transferred > 0 &&
-            (operation == Operation::Read ||
-             operation == Operation::VirtualQuery ||
-             operation == Operation::ExportHandle ||
-             operation == Operation::WindowSceneSnapshot)) {
-            (void)send_all(client, bytes.data(),
-                           static_cast<usize>(response_transferred));
-        }
-        if (export_pipe_fd >= 0) {
-            if (ok) (void)send_fd(client, export_pipe_fd);
-            ::close(export_pipe_fd);
-        }
+        send_reply(client, operation, ok, response_value,
+                   response_transferred, bytes, export_pipe_fd);
         ::close(client);
         if (operation == Operation::Shutdown) return;
     }
@@ -1003,6 +1464,34 @@ std::optional<std::vector<Byte>> remote_window_scene_snapshot(pid_t owner_pid) {
                   {}, bytes, nullptr, &transferred)) return std::nullopt;
     bytes.resize(static_cast<usize>(transferred));
     return bytes;
+}
+
+std::optional<winapi::ProcessModuleSnapshot> remote_module_snapshot(pid_t owner_pid) {
+    if (owner_pid <= 0) return std::nullopt;
+    std::vector<Byte> bytes(static_cast<usize>(kMaxTransfer));
+    u64 transferred = 0;
+    if (!transact(owner_pid, Operation::ModuleSnapshot, 0, 0, 0, 0,
+                  {}, bytes, nullptr, &transferred) || transferred < sizeof(u32)) {
+        return std::nullopt;
+    }
+    u32 bitness = 0;
+    std::memcpy(&bitness, bytes.data(), sizeof(bitness));
+    if (bitness != 32 && bitness != 64) return std::nullopt;
+    winapi::ProcessModuleSnapshot snapshot{bitness == 64, {}};
+    usize cursor = sizeof(bitness);
+    while (cursor < transferred) {
+        ModuleSnapshotRecord record{};
+        if (transferred - cursor < sizeof(record)) return std::nullopt;
+        std::memcpy(&record, bytes.data() + cursor, sizeof(record));
+        cursor += sizeof(record);
+        if (record.path_size > transferred - cursor) return std::nullopt;
+        snapshot.modules.push_back(winapi::LoadedModuleSnapshot{
+            record.base, record.size, record.entry,
+            std::string(reinterpret_cast<const char*>(bytes.data() + cursor),
+                        record.path_size)});
+        cursor += record.path_size;
+    }
+    return snapshot;
 }
 
 bool remote_read_process_memory(
@@ -1060,6 +1549,28 @@ bool remote_resume_primary_thread(pid_t pid) {
     return transact(pid, Operation::Resume, 0, 0, 0, 0, {}, {});
 }
 
+std::optional<u32> remote_thread_io_pending(pid_t pid, u32 thread_id) {
+    if (pid <= 0) return std::nullopt;
+    u64 value = 0;
+    if (!transact(pid, Operation::ThreadIoPending, 0, 0, thread_id, 0, {}, {}, &value)) {
+        return std::nullopt;
+    }
+    return static_cast<u32>(value);
+}
+
+std::optional<u64> remote_primary_suspend_count(pid_t pid, u32 action) {
+    if (pid <= 0) return std::nullopt;
+    u64 value = 0;
+    if (!transact(pid, Operation::PrimarySuspendCount, 0, 0, action, 0, {}, {}, &value)) {
+        return std::nullopt;
+    }
+    return value;
+}
+
+bool remote_watch_shared_job(pid_t member_pid, u64 job_identity) {
+    return transact(member_pid, Operation::WatchSharedJob, job_identity, 0, 0, 0, {}, {});
+}
+
 int remote_link_job_kill_on_close(pid_t member_pid,
                                   const std::function<bool()>& still_wanted) {
     if (member_pid <= 0 || member_pid == ::getpid()) return -1;
@@ -1067,14 +1578,13 @@ int remote_link_job_kill_on_close(pid_t member_pid,
     // endpoint only after loading), but give up as soon as the caller no
     // longer needs the link: the member exited or the job is gone.
     int fd = -1;
-    for (u32 attempt = 0; attempt < 3000 && fd < 0; ++attempt) {
+    for (u32 attempt = 0; fd < 0; ++attempt) {
         if (still_wanted && !still_wanted()) return -1;
         fd = connect_once(member_pid);
         if (fd >= 0) break;
         if (errno != ENOENT && errno != ECONNREFUSED) return -1;
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        if (!wait_for_endpoint(attempt)) return -1;
     }
-    if (fd < 0) return -1;
     // Only this process may hold the link: a launched child inheriting it
     // would keep the member alive past this process's death.
     (void)::fcntl(fd, F_SETFD, ::fcntl(fd, F_GETFD) | FD_CLOEXEC);
@@ -1259,8 +1769,10 @@ bool remote_present_window_pixels(
 bool remote_present_window_surface(
     pid_t owner_host_pid, u32 hwnd, u64 shared_handle, i32 width, i32 height,
     u32 sync_interval, u32 src_x, u32 src_y) {
+    const bool empty = width == 0 && height == 0 && src_x == 0 && src_y == 0;
     if (owner_host_pid <= 0 || hwnd == 0 || shared_handle == 0 ||
-        width <= 0 || height <= 0 || src_x > 0xFFFFu || src_y > 0xFFFFu) {
+        (!empty && (width <= 0 || height <= 0)) ||
+        src_x > 0xFFFFu || src_y > 0xFFFFu) {
         return false;
     }
     const u64 dims = static_cast<u64>(static_cast<u32>(width)) |
@@ -1305,6 +1817,17 @@ bool remote_show_window(pid_t owner_host_pid, u32 hwnd, i32 cmd, u64& result) {
         return false;
     }
     result = value;
+    return true;
+}
+
+bool remote_set_foreground_window(pid_t owner_host_pid, u32 hwnd, bool& result) {
+    if (owner_host_pid <= 0 || hwnd == 0) return false;
+    u64 value = 0;
+    if (!transact(owner_host_pid, Operation::SetForegroundWindow, 0, 0, hwnd, 0, {}, {},
+                  &value)) {
+        return false;
+    }
+    result = value != 0;
     return true;
 }
 
@@ -1375,18 +1898,38 @@ bool remote_send_message(pid_t owner_host_pid, u32 hwnd, u32 message,
     return true;
 }
 
+static bool post_peer_message(pid_t owner, Operation operation, u32 argument1,
+                              u32 argument2, u64 wparam, u64 lparam,
+                              std::optional<PostedMessagePoint> cursor) {
+    const auto bytes = cursor
+        ? std::span<const Byte>{reinterpret_cast<const Byte*>(&*cursor), sizeof(*cursor)}
+        : std::span<const Byte>{};
+    // The fixed-sized trailer leaves lParam and the legacy request layout intact.
+    return transact(owner, operation, wparam, lparam, argument1, argument2, bytes, {},
+                    nullptr, nullptr, cursor ? kPostedMessageHasPoint : 0u);
+}
+
 bool remote_post_message(pid_t owner_host_pid, u32 hwnd, u32 message,
-                         u64 wparam, u64 lparam) {
+                         u64 wparam, u64 lparam, std::optional<PostedMessagePoint> cursor) {
     if (owner_host_pid <= 0 || hwnd == 0) return false;
-    return transact(owner_host_pid, Operation::PostWindowMessage, wparam,
-                    lparam, hwnd, message, {}, {});
+    return post_peer_message(owner_host_pid, Operation::PostWindowMessage,
+                             hwnd, message, wparam, lparam, cursor);
+}
+
+bool remote_win_event(pid_t pid, const RemoteWinEvent& event) {
+    if (pid <= 0) return false;
+    const auto pack = [](u32 high, u32 low) { return static_cast<u64>(high) << 32 | low; };
+    return transact(pid, Operation::WinEvent,
+                    pack(static_cast<u32>(event.object_id), static_cast<u32>(event.child_id)),
+                    pack(event.thread_id, event.time), event.event, event.hwnd, {}, {},
+                    nullptr, nullptr, event.process_id);
 }
 
 bool remote_post_thread_message(pid_t owner_host_pid, u32 message, u64 wparam,
-                                u64 lparam) {
+                                u64 lparam, std::optional<PostedMessagePoint> cursor) {
     if (owner_host_pid <= 0) return false;
-    return transact(owner_host_pid, Operation::PostThreadMessage, wparam,
-                    lparam, message, 0, {}, {});
+    return post_peer_message(owner_host_pid, Operation::PostThreadMessage,
+                             message, 0, wparam, lparam, cursor);
 }
 
 } // namespace vitreo::ipc

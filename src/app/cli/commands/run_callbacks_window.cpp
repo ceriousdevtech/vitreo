@@ -16,8 +16,7 @@ namespace vitreo::cli {
 
 void install_window_message_callbacks(
     cpu::CpuState& cpu, GuestMemory& memory, RuntimeContext& ctx,
-    bool is_64bit, u64 peb_address, u64 pe_tls_data_start,
-    u32 pe_tls_data_size) {
+    bool is_64bit, u64 peb_address) {
     ctx.winhttp_mgr.set_status_callback_invoker(
         [&cpu, &memory, &ctx, is_64bit](GuestAddr procedure, u32 handle,
                                        u64 context, u32 status,
@@ -35,8 +34,7 @@ void install_window_message_callbacks(
     // the WinHTTP service thread; like the winmm service threads it gets its
     // own guest thread context and runs WINHTTP_STATUS_CALLBACK there.
     ctx.winhttp_mgr.set_async_callback_invoker(
-        [&memory, &ctx, is_64bit, peb_address, pe_tls_data_start,
-         pe_tls_data_size](GuestAddr procedure, u32 handle, u64 context,
+        [&memory, &ctx, is_64bit, peb_address](GuestAddr procedure, u32 handle, u64 context,
                            u32 status, GuestAddr status_information,
                            u32 status_information_length) {
             constexpr u32 WINHTTP_SERVICE_TID = 0xF0000004u;
@@ -50,8 +48,6 @@ void install_window_message_callbacks(
                 GuestThreadContextParams params{};
                 params.is_64bit = is_64bit;
                 params.peb_address = peb_address;
-                params.pe_tls_data_start = pe_tls_data_start;
-                params.pe_tls_data_size = pe_tls_data_size;
                 gtc = create_guest_thread_context(memory, ctx, params,
                                                   WINHTTP_SERVICE_TID);
             }
@@ -75,6 +71,32 @@ void install_window_message_callbacks(
     );
 
     ctx.msgsend_mgr.set_gdi_manager(&ctx.gdi_mgr);
+    ctx.msgloop_mgr.set_native_control_flush([&ctx](winapi::Marshaler& m) { ctx.msgsend_mgr.flush_listviews(m); });
+    ctx.cocoa_bridge.set_listview_event_wake([&ctx](windowing::HWND hwnd) {
+        // Wake the list view's thread so its next GetMessage applies the input.
+        ctx.cocoa_bridge.post_window_message(hwnd, 0 /*WM_NULL*/, 0, 0);
+    });
+    {
+        winapi::MessageSendManager::ImageListServices services;
+        auto& store = ctx.comctl32_mgr.image_lists();
+        services.create = [&store](i32 cx, i32 cy, u32 flags) { return store.create(cx, cy, flags, 4, 4); };
+        services.add_rgba = [&store](u32 himl, i32 w, i32 h, const std::vector<u8>& rgba,
+                                     const std::vector<u8>& mask) {
+            return store.add_strip(himl, w, h, rgba, mask, false);
+        };
+        services.add_bitmap = [&ctx](u32 himl, u32 hbm, u32 mask) {
+            return ctx.comctl32_mgr.image_list_add_bitmap(himl, hbm, mask);
+        };
+        services.size = [&store](u32 himl, i32& cx, i32& cy) { return store.icon_size(himl, cx, cy); };
+        services.count = [&store](u32 himl) { return store.count(himl); };
+        services.display_rgba = [&store](u32 himl, i32 i, std::vector<u8>& rgba, i32& cx, i32& cy) {
+            return store.display_rgba(himl, i, rgba, cx, cy);
+        };
+        services.generation = [&store](u32 himl) { return store.generation(himl); };
+        ctx.msgsend_mgr.set_image_list_services(std::move(services));
+    }
+    ctx.comctl32_mgr.set_toolbar_exact_button_size(
+        [&ctx](windowing::HWND hwnd, i32 cx, i32 cy) { ctx.msgsend_mgr.toolbar_set_exact_button_size(hwnd, cx, cy); });
     ctx.msgsend_mgr.set_image_list_size_query([&ctx](u64 himl, i32& cx, i32& cy) {
         return ctx.comctl32_mgr.image_list_size(himl, cx, cy);
     });
@@ -91,6 +113,20 @@ void install_window_message_callbacks(
         w = planes->width;
         h = planes->height;
         rgba = winapi::icon_display_rgba(*planes);
+        return rgba.size() == static_cast<usize>(w) * h * 4u;
+    });
+
+    ctx.msgsend_mgr.set_bitmap_rgba_query([&ctx](u64 bitmap, u32& w, u32& h, std::vector<u8>& rgba) {
+        winapi::GdiManager::BitmapRgbaCopy copy;
+        if (!ctx.gdi_mgr.copy_bitmap_rgba(static_cast<winapi::Handle>(bitmap), copy)) return false;
+        if (copy.width <= 0 || copy.height <= 0) return false;
+        w = static_cast<u32>(copy.width);
+        h = static_cast<u32>(copy.height);
+        rgba = std::move(copy.rgba);
+        // Only a 32bpp DIB section carries alpha; a device bitmap's fourth
+        // byte is unused by GDI, so its pixels are opaque.
+        if (!copy.from_dib || copy.bpp != 32)
+            for (usize i = 3; i < rgba.size(); i += 4) rgba[i] = 0xFF;
         return rgba.size() == static_cast<usize>(w) * h * 4u;
     });
 
@@ -132,6 +168,11 @@ void install_window_message_callbacks(
     ctx.dxgi_mgr.set_guest_function_caller(guest_com_caller);
     ctx.d3d11_mgr.set_guest_function_caller(guest_com_caller);
     ctx.d3d12_mgr.set_guest_function_caller(guest_com_caller);
+    // urlmon calls the guest's IBindStatusCallback (URLDownloadToFile).
+    ctx.urlmon_mgr.set_guest_function_caller(guest_com_caller);
+    // CryptMsgUpdate streams decoded content to the guest's
+    // PFN_CMSG_STREAM_OUTPUT.
+    ctx.crypt32_mgr.set_guest_function_caller(guest_com_caller);
     // RtlLookupFunctionEntry called by the guest runs the
     // GET_RUNTIME_FUNCTION_CALLBACK of a covering RtlInstallFunctionTableCallback.
     ctx.module_mgr.set_runtime_function_callback_runner(
@@ -156,8 +197,8 @@ void install_window_message_callbacks(
                 win != nullptr && win->is_dialog && win->dlgproc != 0 &&
                 dlgproc == win->dlgproc) {
                 ctx.dwp_mgr.set_is_64bit(is_64bit);
-                return ctx.dwp_mgr.dialog_procedure(hwnd, msg, wParam, lParam,
-                                                    static_cast<GuestAddr>(dlgproc));
+                return ctx.dwp_mgr.predefined_dialog_procedure(hwnd, msg, wParam, lParam,
+                                                               static_cast<GuestAddr>(dlgproc));
             }
             cpu::CpuState& callback_cpu = active_guest_cpu_or(cpu);
             // DLGPROC signature: INT_PTR CALLBACK DlgProc(HWND, UINT, WPARAM, LPARAM)
@@ -171,6 +212,18 @@ void install_window_message_callbacks(
                                       ctx.process_mgr, dlgproc, args, 4, is_64bit);
         }
     );
+
+    // Set/GetWindowText(Length) send WM_SETTEXT / WM_GETTEXT / WM_GETTEXTLENGTH
+    // through the SendMessage export.
+    ctx.dialog_mgr.set_guest_call(
+        [&cpu, &memory, &ctx](GuestAddr func_addr, const u64* args,
+                              usize arg_count, bool is_mod_64bit) -> u64 {
+            cpu::CpuState& callback_cpu = active_guest_cpu_or(cpu);
+            return run_guest_callback(callback_cpu, memory, ctx.thunk_registry,
+                                      ctx.process_mgr, func_addr, args,
+                                      arg_count, is_mod_64bit, nullptr);
+        },
+        &ctx.thunk_registry);
 
     // Release any active modal dialog when the guest queues a chain-load via
     // ShellExecute/CreateProcess. Our chain-load model serializes processes

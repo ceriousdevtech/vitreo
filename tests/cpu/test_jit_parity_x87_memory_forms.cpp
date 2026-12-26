@@ -198,7 +198,7 @@ TEST_F(JitX87MemoryFormParityTest, LoadStoreM64CoversEveryBinary64Class) {
 // destination can take. This is the case the old PC-based guard got wrong: it
 // let PC = 53 through to a lowering that TRUNCATED the significand, when
 // FpuState::store_m64 rounds it under RC and raises PE. FILD m64 deposits up
-// to 64 significant bits at ANY precision control, so PC never implied what
+// to 64 significant bits at any precision control, so PC never implied what
 // the guard assumed.
 TEST_F(JitX87MemoryFormParityTest, InexactStoreRoundsUnderRcAndRaisesPe) {
     const i64 ints[] = {

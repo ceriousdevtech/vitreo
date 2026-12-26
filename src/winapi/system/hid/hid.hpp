@@ -20,14 +20,12 @@
 
 #include "winapi/core/guest_com.hpp"
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/fwd.hpp"
 
 namespace vitreo::hardware { class BluetoothHost; }
+namespace vitreo::winapi { class HandleTable; }
 
-namespace vitreo::winapi {
-
-class HandleTable;
-class FileManager;
-class GlobalLocalManager;
+namespace vitreo::winapi::inline hid {
 
 /// @p handles is the process handle table used to tell an open handle from
 /// a stale one.
@@ -52,4 +50,4 @@ class GlobalLocalManager;
                                                 HandleTable* handles,
                                                 GuestFunctionCaller caller);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::hid

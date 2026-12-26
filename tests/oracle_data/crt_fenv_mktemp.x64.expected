@@ -1,0 +1,366 @@
+probe=crt_fenv_mktemp arch=amd64
+exports fegetround=1 fesetround=1 fegetenv=1 fesetenv=1 feclearexcept=1 feholdexcept=1 fetestexcept=1 fegetexceptflag=1 fesetexceptflag=1 feraiseexcept=0 feupdateenv=0
+initial.controlfp=0x0008001f statusfp=0x00000000
+initial.hw mxcsr=0x00001f80
+fegetround.initial=0x0
+fegetenv.initial ret=0 ctl=0x3f00003f stat=0x00000000
+fesetround.0x0 ret=0 fegetround=0x0
+fesetround.0x0.controlfp=0x0008001f statusfp=0x00000000
+fesetround.0x0.hw mxcsr=0x00001f80
+fesetround.0x0.env ctl=0x3f00003f stat=0x00000000
+fesetround.0x100 ret=0 fegetround=0x100
+fesetround.0x100.controlfp=0x0008011f statusfp=0x00000000
+fesetround.0x100.hw mxcsr=0x00003f80
+fesetround.0x100.env ctl=0x7f00013f stat=0x00000000
+fesetround.0x200 ret=0 fegetround=0x200
+fesetround.0x200.controlfp=0x0008021f statusfp=0x00000000
+fesetround.0x200.hw mxcsr=0x00005f80
+fesetround.0x200.env ctl=0xbf00023f stat=0x00000000
+fesetround.0x300 ret=0 fegetround=0x300
+fesetround.0x300.controlfp=0x0008031f statusfp=0x00000000
+fesetround.0x300.hw mxcsr=0x00007f80
+fesetround.0x300.env ctl=0xff00033f stat=0x00000000
+fesetround.0x400 ret=1 fegetround=0x0
+fesetround.0x400.controlfp=0x0008001f statusfp=0x00000000
+fesetround.0x400.hw mxcsr=0x00001f80
+fesetround.0x400.env ctl=0x3f00003f stat=0x00000000
+fesetround.0xff ret=1 fegetround=0x0
+fesetround.0xff.controlfp=0x0008001f statusfp=0x00000000
+fesetround.0xff.hw mxcsr=0x00001f80
+fesetround.0xff.env ctl=0x3f00003f stat=0x00000000
+fesetround.0xffffffff ret=1 fegetround=0x0
+fesetround.0xffffffff.controlfp=0x0008001f statusfp=0x00000000
+fesetround.0xffffffff.hw mxcsr=0x00001f80
+fesetround.0xffffffff.env ctl=0x3f00003f stat=0x00000000
+fesetround.0x301 ret=1 fegetround=0x0
+fesetround.0x301.controlfp=0x0008001f statusfp=0x00000000
+fesetround.0x301.hw mxcsr=0x00001f80
+fesetround.0x301.env ctl=0x3f00003f stat=0x00000000
+controlfp.0x00000000/0x0008001f.controlfp=0x00080000 statusfp=0x00000000
+controlfp.0x00000000/0x0008001f.hw mxcsr=0x00000100
+controlfp.0x00000000/0x0008001f.env ret=0 ctl=0x20000020 stat=0x00000000 round=0x0
+controlfp.0x00000000/0x0008001f.fesetenv_back ret=0
+controlfp.0x00000000/0x0008001f.controlfp=0x00080000 statusfp=0x00000000
+controlfp.0x00000000/0x0008001f.hw mxcsr=0x00000100
+controlfp.0x00000001/0x0008001f.controlfp=0x00080001 statusfp=0x00000000
+controlfp.0x00000001/0x0008001f.hw mxcsr=0x00001100
+controlfp.0x00000001/0x0008001f.env ret=0 ctl=0x21000021 stat=0x00000000 round=0x0
+controlfp.0x00000001/0x0008001f.fesetenv_back ret=0
+controlfp.0x00000001/0x0008001f.controlfp=0x00080001 statusfp=0x00000000
+controlfp.0x00000001/0x0008001f.hw mxcsr=0x00001100
+controlfp.0x00000010/0x0008001f.controlfp=0x00080010 statusfp=0x00000000
+controlfp.0x00000010/0x0008001f.hw mxcsr=0x00000180
+controlfp.0x00000010/0x0008001f.env ret=0 ctl=0x30000030 stat=0x00000000 round=0x0
+controlfp.0x00000010/0x0008001f.fesetenv_back ret=0
+controlfp.0x00000010/0x0008001f.controlfp=0x00080010 statusfp=0x00000000
+controlfp.0x00000010/0x0008001f.hw mxcsr=0x00000180
+controlfp.0x00080000/0x0008001f.controlfp=0x00080000 statusfp=0x00000000
+controlfp.0x00080000/0x0008001f.hw mxcsr=0x00000100
+controlfp.0x00080000/0x0008001f.env ret=0 ctl=0x20000020 stat=0x00000000 round=0x0
+controlfp.0x00080000/0x0008001f.fesetenv_back ret=0
+controlfp.0x00080000/0x0008001f.controlfp=0x00080000 statusfp=0x00000000
+controlfp.0x00080000/0x0008001f.hw mxcsr=0x00000100
+controlfp.0x0000001f/0x0008001f.controlfp=0x0008001f statusfp=0x00000000
+controlfp.0x0000001f/0x0008001f.hw mxcsr=0x00001f80
+controlfp.0x0000001f/0x0008001f.env ret=0 ctl=0x3f00003f stat=0x00000000 round=0x0
+controlfp.0x0000001f/0x0008001f.fesetenv_back ret=0
+controlfp.0x0000001f/0x0008001f.controlfp=0x0008001f statusfp=0x00000000
+controlfp.0x0000001f/0x0008001f.hw mxcsr=0x00001f80
+controlfp.0x00000100/0x00000300.controlfp=0x0008011f statusfp=0x00000000
+controlfp.0x00000100/0x00000300.hw mxcsr=0x00003f80
+controlfp.0x00000100/0x00000300.env ret=0 ctl=0x7f00013f stat=0x00000000 round=0x100
+controlfp.0x00000100/0x00000300.fesetenv_back ret=0
+controlfp.0x00000100/0x00000300.controlfp=0x0008011f statusfp=0x00000000
+controlfp.0x00000100/0x00000300.hw mxcsr=0x00003f80
+controlfp.0x00000200/0x00000300.controlfp=0x0008021f statusfp=0x00000000
+controlfp.0x00000200/0x00000300.hw mxcsr=0x00005f80
+controlfp.0x00000200/0x00000300.env ret=0 ctl=0xbf00023f stat=0x00000000 round=0x200
+controlfp.0x00000200/0x00000300.fesetenv_back ret=0
+controlfp.0x00000200/0x00000300.controlfp=0x0008021f statusfp=0x00000000
+controlfp.0x00000200/0x00000300.hw mxcsr=0x00005f80
+controlfp.0x00000300/0x00000300.controlfp=0x0008031f statusfp=0x00000000
+controlfp.0x00000300/0x00000300.hw mxcsr=0x00007f80
+controlfp.0x00000300/0x00000300.env ret=0 ctl=0xff00033f stat=0x00000000 round=0x300
+controlfp.0x00000300/0x00000300.fesetenv_back ret=0
+controlfp.0x00000300/0x00000300.controlfp=0x0008031f statusfp=0x00000000
+controlfp.0x00000300/0x00000300.hw mxcsr=0x00007f80
+controlfp.0x00010000/0x00030000.controlfp=0x0008001f statusfp=0x00000000
+controlfp.0x00010000/0x00030000.hw mxcsr=0x00001f80
+controlfp.0x00010000/0x00030000.env ret=0 ctl=0x3f00003f stat=0x00000000 round=0x0
+controlfp.0x00010000/0x00030000.fesetenv_back ret=0
+controlfp.0x00010000/0x00030000.controlfp=0x0008001f statusfp=0x00000000
+controlfp.0x00010000/0x00030000.hw mxcsr=0x00001f80
+controlfp.0x00020000/0x00030000.controlfp=0x0008001f statusfp=0x00000000
+controlfp.0x00020000/0x00030000.hw mxcsr=0x00001f80
+controlfp.0x00020000/0x00030000.env ret=0 ctl=0x3f00003f stat=0x00000000 round=0x0
+controlfp.0x00020000/0x00030000.fesetenv_back ret=0
+controlfp.0x00020000/0x00030000.controlfp=0x0008001f statusfp=0x00000000
+controlfp.0x00020000/0x00030000.hw mxcsr=0x00001f80
+controlfp.0x00030000/0x00030000.controlfp=0x0008001f statusfp=0x00000000
+controlfp.0x00030000/0x00030000.hw mxcsr=0x00001f80
+controlfp.0x00030000/0x00030000.env ret=0 ctl=0x3f00003f stat=0x00000000 round=0x0
+controlfp.0x00030000/0x00030000.fesetenv_back ret=0
+controlfp.0x00030000/0x00030000.controlfp=0x0008001f statusfp=0x00000000
+controlfp.0x00030000/0x00030000.hw mxcsr=0x00001f80
+controlfp.0x01000000/0x03000000.controlfp=0x0108001f statusfp=0x00000000
+controlfp.0x01000000/0x03000000.hw mxcsr=0x00009fc0
+controlfp.0x01000000/0x03000000.env ret=0 ctl=0x3f00043f stat=0x00000000 round=0x0
+controlfp.0x01000000/0x03000000.fesetenv_back ret=0
+controlfp.0x01000000/0x03000000.controlfp=0x0108001f statusfp=0x00000000
+controlfp.0x01000000/0x03000000.hw mxcsr=0x00009fc0
+controlfp.0x02000000/0x03000000.controlfp=0x0208001f statusfp=0x00000000
+controlfp.0x02000000/0x03000000.hw mxcsr=0x00001fc0
+controlfp.0x02000000/0x03000000.env ret=0 ctl=0x3f00083f stat=0x00000000 round=0x0
+controlfp.0x02000000/0x03000000.fesetenv_back ret=0
+controlfp.0x02000000/0x03000000.controlfp=0x0208001f statusfp=0x00000000
+controlfp.0x02000000/0x03000000.hw mxcsr=0x00001fc0
+controlfp.0x03000000/0x03000000.controlfp=0x0308001f statusfp=0x00000000
+controlfp.0x03000000/0x03000000.hw mxcsr=0x00009f80
+controlfp.0x03000000/0x03000000.env ret=0 ctl=0x3f000c3f stat=0x00000000 round=0x0
+controlfp.0x03000000/0x03000000.fesetenv_back ret=0
+controlfp.0x03000000/0x03000000.controlfp=0x0308001f statusfp=0x00000000
+controlfp.0x03000000/0x03000000.hw mxcsr=0x00009f80
+raise.0x01.controlfp=0x0008001f statusfp=0x00000001
+raise.0x01.hw mxcsr=0x00001fa0
+raise.0x01 fetestexcept_all=0x1 fetestexcept_self=0x1 env.ctl=0x3f00003f env.stat=0x01000001 fegetexceptflag ret=0 flag=0x1000001
+raise.0x01 fegetexceptflag_inexact_only ret=0 flag=0x1000001
+raise.0x01 feclearexcept ret=0 fetestexcept_after=0x0
+raise.0x01.controlfp=0x0008001f statusfp=0x00000000
+raise.0x01.hw mxcsr=0x00001f80
+raise.0x02.controlfp=0x0008001f statusfp=0x00000003
+raise.0x02.hw mxcsr=0x00001fb0
+raise.0x02 fetestexcept_all=0x3 fetestexcept_self=0x2 env.ctl=0x3f00003f env.stat=0x03000003 fegetexceptflag ret=0 flag=0x3000003
+raise.0x02 fegetexceptflag_inexact_only ret=0 flag=0x1000001
+raise.0x02 feclearexcept ret=0 fetestexcept_after=0x1
+raise.0x02.controlfp=0x0008001f statusfp=0x00000001
+raise.0x02.hw mxcsr=0x00001fa0
+raise.0x04.controlfp=0x0008001f statusfp=0x00000005
+raise.0x04.hw mxcsr=0x00001fa8
+raise.0x04 fetestexcept_all=0x5 fetestexcept_self=0x4 env.ctl=0x3f00003f env.stat=0x05000005 fegetexceptflag ret=0 flag=0x5000005
+raise.0x04 fegetexceptflag_inexact_only ret=0 flag=0x1000001
+raise.0x04 feclearexcept ret=0 fetestexcept_after=0x1
+raise.0x04.controlfp=0x0008001f statusfp=0x00000001
+raise.0x04.hw mxcsr=0x00001fa0
+raise.0x08.controlfp=0x0008001f statusfp=0x00000008
+raise.0x08.hw mxcsr=0x00001f84
+raise.0x08 fetestexcept_all=0x8 fetestexcept_self=0x8 env.ctl=0x3f00003f env.stat=0x08000008 fegetexceptflag ret=0 flag=0x8000008
+raise.0x08 fegetexceptflag_inexact_only ret=0 flag=0x0
+raise.0x08 feclearexcept ret=0 fetestexcept_after=0x0
+raise.0x08.controlfp=0x0008001f statusfp=0x00000000
+raise.0x08.hw mxcsr=0x00001f80
+raise.0x10.controlfp=0x0008001f statusfp=0x00000010
+raise.0x10.hw mxcsr=0x00001f81
+raise.0x10 fetestexcept_all=0x10 fetestexcept_self=0x10 env.ctl=0x3f00003f env.stat=0x10000010 fegetexceptflag ret=0 flag=0x10000010
+raise.0x10 fegetexceptflag_inexact_only ret=0 flag=0x0
+raise.0x10 feclearexcept ret=0 fetestexcept_after=0x0
+raise.0x10.controlfp=0x0008001f statusfp=0x00000000
+raise.0x10.hw mxcsr=0x00001f80
+raise.all fetestexcept=0x1f fetestexcept(0x20)=0x0 fetestexcept(-1)=0x1f
+feclearexcept(0x20) ret=0 feclearexcept(-1) ret=0 after=0x1f
+after_clear_all.controlfp=0x0008001f statusfp=0x00000000
+after_clear_all.hw mxcsr=0x00001f80
+fesetexceptflag.0x1 ret=1 fetestexcept=0x0
+fesetexceptflag.0x1.controlfp=0x0008001f statusfp=0x00000000
+fesetexceptflag.0x1.hw mxcsr=0x00001f80
+fesetexceptflag.0x1.only_divbyzero ret=0 fetestexcept=0x0
+fesetexceptflag.0x10 ret=1 fetestexcept=0x0
+fesetexceptflag.0x10.controlfp=0x0008001f statusfp=0x00000000
+fesetexceptflag.0x10.hw mxcsr=0x00001f80
+fesetexceptflag.0x10.only_divbyzero ret=0 fetestexcept=0x0
+fesetexceptflag.0x1f ret=1 fetestexcept=0x0
+fesetexceptflag.0x1f.controlfp=0x0008001f statusfp=0x00000000
+fesetexceptflag.0x1f.hw mxcsr=0x00001f80
+fesetexceptflag.0x1f.only_divbyzero ret=1 fetestexcept=0x0
+fesetexceptflag.0x3f ret=1 fetestexcept=0x0
+fesetexceptflag.0x3f.controlfp=0x0008001f statusfp=0x00000000
+fesetexceptflag.0x3f.hw mxcsr=0x00001f80
+fesetexceptflag.0x3f.only_divbyzero ret=1 fetestexcept=0x0
+fesetexceptflag.0xffffffff ret=0 fetestexcept=0x1f
+fesetexceptflag.0xffffffff.controlfp=0x0008001f statusfp=0x0000001f
+fesetexceptflag.0xffffffff.hw mxcsr=0x00001fbd
+fesetexceptflag.0xffffffff.only_divbyzero ret=0 fetestexcept=0x8
+fesetexceptflag.clear_invalid ret=0 fetestexcept=0x10
+hold.before.controlfp=0x00080200 statusfp=0x00000000
+hold.before.hw mxcsr=0x00004100
+feholdexcept ret=1 ctl=0xa0000220 stat=0x00000000
+hold.after.controlfp=0x00080200 statusfp=0x00000000
+hold.after.hw mxcsr=0x00004100
+fesetenv.held ret=0
+fesetenv.held.controlfp=0x00080200 statusfp=0x00000000
+fesetenv.held.hw mxcsr=0x00004100
+fesetenv.0x3f00003f_0x00000000 ret=0 round=0x0 test=0x0
+fesetenv.0x3f00003f_0x00000000.controlfp=0x0008001f statusfp=0x00000000
+fesetenv.0x3f00003f_0x00000000.hw mxcsr=0x00001f80
+fesetenv.0x3f00003f_0x00000000.readback ctl=0x3f00003f stat=0x00000000
+fesetenv.0x00000000_0x00000000 ret=0 round=0x0 test=0x0
+fesetenv.0x00000000_0x00000000.controlfp=0x00000000 statusfp=0x00000000
+fesetenv.0x00000000_0x00000000.hw mxcsr=0x00000000
+fesetenv.0x00000000_0x00000000.readback ctl=0x00000000 stat=0x00000000
+fesetenv.0x0000003f_0x00000000 ret=1 round=0x0 test=0x0
+fesetenv.0x0000003f_0x00000000.controlfp=0x00000000 statusfp=0x00000000
+fesetenv.0x0000003f_0x00000000.hw mxcsr=0x00000000
+fesetenv.0x0000003f_0x00000000.readback ctl=0x00000000 stat=0x00000000
+fesetenv.0x3f00003f_0x0000001f ret=1 round=0x0 test=0x0
+fesetenv.0x3f00003f_0x0000001f.controlfp=0x0008001f statusfp=0x00000000
+fesetenv.0x3f00003f_0x0000001f.hw mxcsr=0x00001f80
+fesetenv.0x3f00003f_0x0000001f.readback ctl=0x3f00003f stat=0x00000000
+fesetenv.0x3f3f103f_0x001f001f ret=1 round=0x0 test=0x0
+fesetenv.0x3f3f103f_0x001f001f.controlfp=0x0008001f statusfp=0x00000000
+fesetenv.0x3f3f103f_0x001f001f.hw mxcsr=0x00001f80
+fesetenv.0x3f3f103f_0x001f001f.readback ctl=0x3f00003f stat=0x00000000
+fesetenv.0xffffffff_0xffffffff ret=1 round=0x300 test=0x1f
+fesetenv.0xffffffff_0xffffffff.controlfp=0x0308031f statusfp=0x0008001f
+fesetenv.0xffffffff_0xffffffff.hw mxcsr=0x0000ffbf
+fesetenv.0xffffffff_0xffffffff.readback ctl=0xff000f3f stat=0x3f00003f
+fesetenv.0x00000300_0x00000000 ret=1 round=0x0 test=0x0
+fesetenv.0x00000300_0x00000000.controlfp=0x00000000 statusfp=0x00000000
+fesetenv.0x00000300_0x00000000.hw mxcsr=0x00000000
+fesetenv.0x00000300_0x00000000.readback ctl=0x00000000 stat=0x00000000
+fesetenv.0x00000c00_0x00000000 ret=0 round=0x0 test=0x0
+fesetenv.0x00000c00_0x00000000.controlfp=0x03000000 statusfp=0x00000000
+fesetenv.0x00000c00_0x00000000.hw mxcsr=0x00008000
+fesetenv.0x00000c00_0x00000000.readback ctl=0x00000c00 stat=0x00000000
+fesetenv.0x0c000000_0x00000000 ret=1 round=0x0 test=0x0
+fesetenv.0x0c000000_0x00000000.controlfp=0x0000000c statusfp=0x00000000
+fesetenv.0x0c000000_0x00000000.hw mxcsr=0x00000600
+fesetenv.0x0c000000_0x00000000.readback ctl=0x0c00000c stat=0x00000000
+seq.fesetexceptflag.A_inexact_clear_inv_inex ret=0 test=0x0 stat=0x00000000
+seq.fesetexceptflag.B_invalid_clear_inv ret=0 test=0x0 stat=0x00000000
+seq.fesetexceptflag.C_inexact_set_inv ret=0 test=0x11 stat=0x11000011
+seq.fesetexceptflag.D_inexact_set_inv_mask_both ret=0 test=0x10 stat=0x10000010
+seq.fesetexceptflag.E_none_set_low_only ret=1 test=0x0 stat=0x00000000
+seq.fesetexceptflag.F_none_set_sse_only ret=0 test=0x10 stat=0x10000010
+seq.fesetexceptflag.G_none_set_x87_only ret=0 test=0x0 stat=0x00000000
+seq.feclearexcept(0x20) ret=0 test=0x1f
+seq.feclearexcept(-1) ret=0 test=0x0
+seq.feclearexcept(0) ret=0 test=0x1f
+seq.feholdexcept.default ret=0 saved=0x1f00001f/0x00000000 test=0x0 now=0x1f00001f/0x00000000
+seq.feholdexcept.default.controlfp=0x0000001f statusfp=0x00000000
+seq.feholdexcept.default.hw mxcsr=0x00001e80
+seq.feholdexcept.default_inexact ret=0 saved=0x1f00001f/0x01000001 test=0x0 now=0x1f00001f/0x00000000
+seq.feholdexcept.default_inexact.controlfp=0x0000001f statusfp=0x00000000
+seq.feholdexcept.default_inexact.hw mxcsr=0x00001e80
+seq.feholdexcept.default_all_flags ret=0 saved=0x1f00001f/0x1f00001f test=0x0 now=0x1f00001f/0x00000000
+seq.feholdexcept.default_all_flags.controlfp=0x0000001f statusfp=0x00000000
+seq.feholdexcept.default_all_flags.hw mxcsr=0x00001e80
+seq.feholdexcept.unmask_overflow ret=1 saved=0x1b00001b/0x00000000 test=0x0 now=0x1b00001b/0x00000000
+seq.feholdexcept.unmask_overflow.controlfp=0x0000001b statusfp=0x00000000
+seq.feholdexcept.unmask_overflow.hw mxcsr=0x00001a80
+seq.feholdexcept.round_up ret=0 saved=0x9f00021f/0x00000000 test=0x0 now=0x9f00021f/0x00000000
+seq.feholdexcept.round_up.controlfp=0x0000021f statusfp=0x00000000
+seq.feholdexcept.round_up.hw mxcsr=0x00005e80
+exports imaxabs=1 imaxdiv=1
+imaxdiv(7,2)=3,1
+imaxdiv(-7,2)=-3,-1
+imaxdiv(7,-2)=-3,1
+imaxdiv(-7,-2)=3,-1
+imaxdiv(9223372036854775807,3)=3074457345618258602,1
+imaxdiv(-9223372036854775808,7)=-1317624576693539401,-1
+imaxabs(-5)=5 imaxabs(5)=5 imaxabs(min)=-9223372036854775808
+ucrtbase.dll exports _mktemp=1 _wmktemp=1 _mktemp_s=1 _wmktemp_s=1 set_iph=1
+ucrtbase.dll ids tid_mod100000=25088 pid_mod100000=19328
+ucrtbase.dll _mktemp("mtXXXXXX") ret=buf buf="mta25088" errno=1234 iph=0
+ucrtbase.dll _wmktemp("mtXXXXXX") ret=buf buf="mta25088" errno=1234 iph=0
+ucrtbase.dll _mktemp("mtXXXXX") ret=NULL buf="" errno=22 iph=1
+ucrtbase.dll _wmktemp("mtXXXXX") ret=NULL buf="" errno=22 iph=1
+ucrtbase.dll _mktemp("mtXXXXXXX") ret=buf buf="mtXa25088" errno=1234 iph=0
+ucrtbase.dll _wmktemp("mtXXXXXXX") ret=buf buf="mtXa25088" errno=1234 iph=0
+ucrtbase.dll _mktemp("XXXXXX") ret=buf buf="a25088" errno=1234 iph=0
+ucrtbase.dll _wmktemp("XXXXXX") ret=buf buf="a25088" errno=1234 iph=0
+ucrtbase.dll _mktemp("XXXXX") ret=NULL buf="" errno=22 iph=1
+ucrtbase.dll _wmktemp("XXXXX") ret=NULL buf="" errno=22 iph=1
+ucrtbase.dll _mktemp("") ret=NULL buf="" errno=22 iph=1
+ucrtbase.dll _wmktemp("") ret=NULL buf="" errno=22 iph=1
+ucrtbase.dll _mktemp("ab") ret=NULL buf="" errno=22 iph=1
+ucrtbase.dll _wmktemp("ab") ret=NULL buf="" errno=22 iph=1
+ucrtbase.dll _mktemp("mtXXXaXX") ret=NULL buf="" errno=22 iph=1
+ucrtbase.dll _wmktemp("mtXXXaXX") ret=NULL buf="" errno=22 iph=1
+ucrtbase.dll _mktemp("mtxxxxxx") ret=NULL buf="" errno=22 iph=1
+ucrtbase.dll _wmktemp("mtxxxxxx") ret=NULL buf="" errno=22 iph=1
+ucrtbase.dll _mktemp(NULL) ret=NULL errno=22 iph=1
+ucrtbase.dll existing=0 _mktemp ret=buf buf="<stem><letter><digits>" errno=1234 iph=0
+ucrtbase.dll existing=0 letter=a
+ucrtbase.dll existing=0 _mktemp_s ret=0 letter=a buflen=8 errno=1234
+ucrtbase.dll existing=1 _mktemp ret=buf buf="<stem><letter><digits>" errno=1234 iph=0
+ucrtbase.dll existing=1 letter=b
+ucrtbase.dll existing=1 _mktemp_s ret=0 letter=b buflen=8 errno=1234
+ucrtbase.dll existing=2 _mktemp ret=buf buf="<stem><letter><digits>" errno=1234 iph=0
+ucrtbase.dll existing=2 letter=c
+ucrtbase.dll existing=2 _mktemp_s ret=0 letter=c buflen=8 errno=1234
+ucrtbase.dll existing=25 _mktemp ret=buf buf="<stem><letter><digits>" errno=1234 iph=0
+ucrtbase.dll existing=25 letter=z
+ucrtbase.dll existing=25 _mktemp_s ret=0 letter=z buflen=8 errno=1234
+ucrtbase.dll existing=26 _mktemp ret=NULL buf="" errno=17 iph=0
+ucrtbase.dll existing=26 _mktemp_s ret=17 letter=0 buflen=0 errno=17
+ucrtbase.dll existing_dir _mktemp ret=buf letter=b
+ucrtbase.dll _mktemp_s("mtXXXXXX",64) ret=0 errno=1234 iph=0 buf=mtLDDDDD0###
+ucrtbase.dll _wmktemp_s("mtXXXXXX",64) ret=0 errno=1234 iph=0 buf=mtLDDDDD0###
+ucrtbase.dll _mktemp_s("mtXXXXXX",9) ret=0 errno=1234 iph=0 buf=mtLDDDDD0###
+ucrtbase.dll _wmktemp_s("mtXXXXXX",9) ret=0 errno=1234 iph=0 buf=mtLDDDDD0###
+ucrtbase.dll _mktemp_s("mtXXXXXX",8) ret=22 errno=22 iph=1 buf=0tXXXXXX0###
+ucrtbase.dll _wmktemp_s("mtXXXXXX",8) ret=22 errno=22 iph=1 buf=0tXXXXXX0###
+ucrtbase.dll _mktemp_s("mtXXXXXX",0) ret=22 errno=22 iph=1 buf=mtXXXXXX0###
+ucrtbase.dll _wmktemp_s("mtXXXXXX",0) ret=22 errno=22 iph=1 buf=mtXXXXXX0###
+ucrtbase.dll _mktemp_s("mtXXXXX",64) ret=22 errno=22 iph=1 buf=0t2DDDD0####
+ucrtbase.dll _wmktemp_s("mtXXXXX",64) ret=22 errno=22 iph=1 buf=0t2DDDD0####
+ucrtbase.dll _mktemp_s("XXXXXX",7) ret=0 errno=1234 iph=0 buf=a25DDD0#####
+ucrtbase.dll _wmktemp_s("XXXXXX",7) ret=0 errno=1234 iph=0 buf=a25DDD0#####
+ucrtbase.dll _mktemp_s("mtXXXXXX",64,NULL) ret=22 errno=22 iph=1 buf=mtXXXXXX0###
+ucrtbase.dll _wmktemp_s("mtXXXXXX",64,NULL) ret=22 errno=22 iph=1 buf=mtXXXXXX0###
+ucrtbase.dll _mktemp_s("mtXXXXXX",3) ret=22 errno=22 iph=1 buf=0tXXXXXX0###
+ucrtbase.dll _wmktemp_s("mtXXXXXX",3) ret=22 errno=22 iph=1 buf=0tXXXXXX0###
+ucrtbase.dll digits=25088 tid=match pid=no
+msvcrt.dll exports _mktemp=1 _wmktemp=1 _mktemp_s=1 _wmktemp_s=1 set_iph=0
+msvcrt.dll ids tid_mod100000=25088 pid_mod100000=19328
+msvcrt.dll _mktemp("mtXXXXXX") ret=buf buf="mta25088" errno=1234 iph=0
+msvcrt.dll _wmktemp("mtXXXXXX") ret=buf buf="mta25088" errno=1234 iph=0
+msvcrt.dll _mktemp("mtXXXXX") ret=NULL buf="mt25088" errno=22 iph=0
+msvcrt.dll _wmktemp("mtXXXXX") ret=NULL buf="mt25088" errno=22 iph=0
+msvcrt.dll _mktemp("mtXXXXXXX") ret=buf buf="mtXa25088" errno=1234 iph=0
+msvcrt.dll _wmktemp("mtXXXXXXX") ret=buf buf="mtXa25088" errno=1234 iph=0
+msvcrt.dll _mktemp("XXXXXX") ret=buf buf="a25088" errno=1234 iph=0
+msvcrt.dll _wmktemp("XXXXXX") ret=buf buf="a25088" errno=1234 iph=0
+msvcrt.dll _mktemp("XXXXX") ret=NULL buf="XXXXX" errno=22 iph=0
+msvcrt.dll _wmktemp("XXXXX") ret=NULL buf="XXXXX" errno=22 iph=0
+msvcrt.dll _mktemp("") ret=NULL buf="" errno=22 iph=0
+msvcrt.dll _wmktemp("") ret=NULL buf="" errno=22 iph=0
+msvcrt.dll _mktemp("ab") ret=NULL buf="ab" errno=22 iph=0
+msvcrt.dll _wmktemp("ab") ret=NULL buf="ab" errno=22 iph=0
+msvcrt.dll _mktemp("mtXXXaXX") ret=NULL buf="mtXXXa88" errno=22 iph=0
+msvcrt.dll _wmktemp("mtXXXaXX") ret=NULL buf="mtXXXa88" errno=22 iph=0
+msvcrt.dll _mktemp("mtxxxxxx") ret=NULL buf="mtxxxxxx" errno=22 iph=0
+msvcrt.dll _wmktemp("mtxxxxxx") ret=NULL buf="mtxxxxxx" errno=22 iph=0
+msvcrt.dll _mktemp(NULL) ret=NULL errno=22 iph=0
+msvcrt.dll existing=0 _mktemp ret=buf buf="<stem><letter><digits>" errno=1234 iph=0
+msvcrt.dll existing=0 letter=a
+msvcrt.dll existing=0 _mktemp_s ret=0 letter=a buflen=8 errno=1234
+msvcrt.dll existing=1 _mktemp ret=buf buf="<stem><letter><digits>" errno=1234 iph=0
+msvcrt.dll existing=1 letter=b
+msvcrt.dll existing=1 _mktemp_s ret=0 letter=b buflen=8 errno=1234
+msvcrt.dll existing=2 _mktemp ret=buf buf="<stem><letter><digits>" errno=1234 iph=0
+msvcrt.dll existing=2 letter=c
+msvcrt.dll existing=2 _mktemp_s ret=0 letter=c buflen=8 errno=1234
+msvcrt.dll existing=25 _mktemp ret=buf buf="<stem><letter><digits>" errno=1234 iph=0
+msvcrt.dll existing=25 letter=z
+msvcrt.dll existing=25 _mktemp_s ret=0 letter=z buflen=8 errno=1234
+msvcrt.dll existing=26 _mktemp ret=NULL buf="mtz25088" errno=17 iph=0
+msvcrt.dll existing=26 _mktemp_s ret=17 letter=0 buflen=0 errno=17
+msvcrt.dll existing_dir _mktemp ret=buf letter=b
+msvcrt.dll _mktemp_s("mtXXXXXX",64) ret=0 errno=1234 iph=0 buf=mtLDDDDD0###
+msvcrt.dll _wmktemp_s("mtXXXXXX",64) ret=0 errno=1234 iph=0 buf=mtLDDDDD0###
+msvcrt.dll _mktemp_s("mtXXXXXX",9) ret=0 errno=1234 iph=0 buf=mtLDDDDD0###
+msvcrt.dll _wmktemp_s("mtXXXXXX",9) ret=0 errno=1234 iph=0 buf=mtLDDDDD0###
+msvcrt.dll _mktemp_s("mtXXXXXX",8) ret=22 errno=22 iph=0 buf=0tXXXXXX0###
+msvcrt.dll _wmktemp_s("mtXXXXXX",8) ret=22 errno=22 iph=0 buf=0tXXXXXX0###
+msvcrt.dll _mktemp_s("mtXXXXXX",0) ret=22 errno=22 iph=0 buf=mtXXXXXX0###
+msvcrt.dll _wmktemp_s("mtXXXXXX",0) ret=22 errno=22 iph=0 buf=mtXXXXXX0###
+msvcrt.dll _mktemp_s("mtXXXXX",64) ret=22 errno=22 iph=0 buf=0t2DDDD0####
+msvcrt.dll _wmktemp_s("mtXXXXX",64) ret=22 errno=22 iph=0 buf=0t2DDDD0####
+msvcrt.dll _mktemp_s("XXXXXX",7) ret=0 errno=1234 iph=0 buf=a25DDD0#####
+msvcrt.dll _wmktemp_s("XXXXXX",7) ret=0 errno=1234 iph=0 buf=a25DDD0#####
+msvcrt.dll _mktemp_s("mtXXXXXX",64,NULL) ret=22 errno=22 iph=0 buf=mtXXXXXX0###
+msvcrt.dll _wmktemp_s("mtXXXXXX",64,NULL) ret=22 errno=22 iph=0 buf=mtXXXXXX0###
+msvcrt.dll _mktemp_s("mtXXXXXX",3) ret=22 errno=22 iph=0 buf=0tXXXXXX0###
+msvcrt.dll _wmktemp_s("mtXXXXXX",3) ret=22 errno=22 iph=0 buf=0tXXXXXX0###
+msvcrt.dll digits=25088 tid=match pid=no
+thread digits_match_own_tid=1

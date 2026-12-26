@@ -2,19 +2,16 @@
 
 #include "winapi/system/setupapi/inf_file.hpp"
 
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
 
-namespace vitreo::winapi::setupapi_inf {
+namespace vitreo::winapi::inline setupapi::setupapi_inf {
 
 namespace {
-
-[[nodiscard]] char lower(char c) noexcept {
-    return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-}
 
 [[nodiscard]] bool is_blank(char c) noexcept {
     return c == ' ' || c == '\t' || c == '\r' || c == '\x1a';
@@ -78,9 +75,7 @@ void split_line(std::string_view content, InfLine& out) {
 }  // namespace
 
 bool iequals(std::string_view a, std::string_view b) noexcept {
-    return a.size() == b.size() &&
-           std::equal(a.begin(), a.end(), b.begin(),
-                      [](char x, char y) { return lower(x) == lower(y); });
+    return ascii_iequals(a, b);
 }
 
 Result<InfFile, InfParseError> InfFile::parse(
@@ -292,4 +287,4 @@ std::vector<std::pair<std::string, std::string>> InfFile::version_pairs() const 
     return pairs;
 }
 
-}  // namespace vitreo::winapi::setupapi_inf
+}  // namespace vitreo::winapi::setupapi::setupapi_inf

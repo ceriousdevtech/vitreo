@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/winapi/graphics/d3d9. No include guard: this
+// file is included several times with different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// Read on every GetAdapterIdentifier, never latched.
+VITREO_SWITCH(d3d9_adapter_desc, "VITREO_D3D9_ADAPTER_DESC", String, String, nullptr,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Adapter description D3D9 reports, over the configured identity")
+VITREO_SWITCH(d3d9_adapter_id, "VITREO_D3D9_ADAPTER_ID", String, String, nullptr,
+              EveryCall, NoMarker, User, NoEmitter,
+              "PCI vendor:device pair D3D9 reports, over the configured identity")
+VITREO_SWITCH(d3d9_buffer_diag, "VITREO_D3D9_BUFFER_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log vertex and index buffer creation, locks and unlocks")
+VITREO_SWITCH(d3d9_clear_diag, "VITREO_D3D9_CLEAR_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log IDirect3DDevice9::Clear calls")
+VITREO_SWITCH(d3d9_coverage, "VITREO_D3D9_COVERAGE", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Count calls per D3D9 interface slot and report them at exit")
+VITREO_SWITCH(d3d9_decl_audit, "VITREO_D3D9_DECL_AUDIT", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Report vertex declarations that read past their stream stride")
+VITREO_SWITCH(d3d9_draw_diag, "VITREO_D3D9_DRAW_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log draw calls and the small surfaces described around them")
+VITREO_SWITCH(d3d9_dump_upload, "VITREO_D3D9_DUMP_UPLOAD", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Directory for PPM dumps of texture uploads (with VITREO_D3D9_UPLOAD_CONTENT)")
+VITREO_SWITCH(d3d9_layout_log, "VITREO_D3D9_LAYOUT_LOG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log every distinct vertex shader and vertex layout pair once")
+VITREO_SWITCH(d3d9_lock_diag, "VITREO_D3D9_LOCK_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log texture and surface lock and unlock calls")
+VITREO_SWITCH(d3d9_sequence_diag, "VITREO_D3D9_SEQUENCE_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log the order of device calls around scene and present")
+// Read once per shader object creation, never latched.
+VITREO_SWITCH(d3d9_shader_dump, "VITREO_D3D9_SHADER_DUMP", String, String, nullptr,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Directory for the translated MSL of every created shader")
+VITREO_SWITCH(d3d9_state_coverage, "VITREO_D3D9_STATE_COVERAGE", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Record the render, sampler and stage states and declarations a guest uses")
+VITREO_SWITCH(d3d9_stateblock_diag, "VITREO_D3D9_STATEBLOCK_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log state block capture and apply")
+VITREO_SWITCH(d3d9_stride_diag, "VITREO_D3D9_STRIDE_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log streams whose SetStreamSource stride differs from the declaration")
+VITREO_SWITCH(d3d9_texture_lifetime_diag, "VITREO_D3D9_TEXTURE_LIFETIME_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log texture creation, reference counts and destruction")
+VITREO_SWITCH(d3d9_unthrottled, "VITREO_D3D9_UNTHROTTLED", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Honour D3DPRESENT_INTERVAL_IMMEDIATE instead of presenting at interval one")
+VITREO_SWITCH(d3d9_upload_content, "VITREO_D3D9_UPLOAD_CONTENT", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log a content summary of each texture upload")
+VITREO_SWITCH(d3d9_xfer_log, "VITREO_D3D9_XFER_LOG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log surface and texture transfers and off-screen clears; dump read-backs")
+// d3d9_frame_dump_init reads it once behind its own armed guard and keeps
+// the environment's pointer, so the row is not latched.
+VITREO_SWITCH(frame_dump, "VITREO_FRAME_DUMP", String, String, nullptr,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Path the D3D9 back buffer is written to on SIGUSR2")
+VITREO_SWITCH(graphics_perf_diag, "VITREO_GRAPHICS_PERF_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log slow D3D9 resource calls and present timings")

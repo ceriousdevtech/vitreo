@@ -26,8 +26,8 @@
 // same way the inline 128-bit paths do. ARM64 has no 128-bit acquire/release
 // form, so the ordering is a fence, and since the call site cannot tell a
 // load form from a store form it takes both positions: fence before (release
-// — nothing sinks past a store the helper performs) and fence after (acquire
-// — nothing hoists above a load it performed). Register-operand forms touch
+// -- nothing sinks past a store the helper performs) and fence after (acquire
+// -- nothing hoists above a load it performed). Register-operand forms touch
 // no guest memory and merely pay the fence; emit_vector_tso_fence() is a
 // no-op unless vector ordering is on, so that costs nothing by default.
 //
@@ -59,14 +59,14 @@
 // The same contract for the SSE helpers reached through an absolute function
 // pointer rather than the jit_ctx sse_op slot (jit_round_op, jit_pcmpxstrx,
 // jit_sse41_op, jit_fxsave_fxrstor). Each has a memory-operand form that
-// reads or writes guest memory, and — exactly as above — the call site cannot
+// reads or writes guest memory, and -- exactly as above -- the call site cannot
 // tell a load form from a store form, so the fence takes both positions.
 //
 // The trailing fence sits before the caller's emit_exit_if_pending_raise() on
 // purpose: a helper that raised still performed its guest accesses, and the
 // fence has to be on that path too, not only on the fall-through.
 //
-// This does NOT wrap jit_require_align16. That helper takes the address by
+// This does not wrap jit_require_align16. That helper takes the address by
 // value, checks alignment and may raise; it touches no guest memory, so
 // fencing it would order nothing.
 #define EMIT_SSE_MEM_HELPER_CALL(FN) \

@@ -7,10 +7,13 @@
 #import <IOSurface/IOSurface.h>
 #import <QuartzCore/CAMetalLayer.h>
 #include "metal_device.hpp"
+#include "graphics/metal/metal_internal_pipeline.hpp"
+#include "graphics/metal/graphics_metal_switches.hpp"
 #include "graphics/common/diagnostic_path.hpp"
 #include "graphics/metal/metal_buffer.hpp"
 #include "graphics/metal/metal_swapchain.hpp"
 #include "graphics/metal/metal_submit_queue.hpp"
+#include "graphics/metal/metal_residency.hpp"
 #include "graphics/metal/metal_tiled.hpp"
 #include "graphics/metal/metal_gpu_profile.hpp"
 #include "graphics/contracts/delta_record.hpp"
@@ -53,11 +56,53 @@ namespace vitreo::graphics {
 
 namespace {
 
-/// A D3D12 heap (BackendHeap). A GPU-private heap is an MTLHeap of type
-/// placement, tracked, so every texture placed in it and its whole-heap buffer
-/// alias the same memory and Metal orders work across them. A CPU-visible heap
-/// is page-aligned host memory Metal wraps without a copy, which the frontend
-/// maps into the guest once: the guest's writes are the GPU's reads.
+bool record_byte_copy(id<MTLDevice> device, void* src, u64 src_offset,
+                      void* dst, u64 dst_offset, u64 bytes) {
+    static std::once_flag compile;
+    static id<MTLComputePipelineState> pipeline;
+    std::call_once(compile, [&] {
+        NSError* error = nil;
+        static constexpr auto source_code = R"MSL(
+#include <metal_stdlib>
+using namespace metal;
+struct Copy { ulong source; ulong destination; ulong bytes; ulong stride; };
+kernel void copy_bytes(constant Copy& args [[buffer(0)]],
+                       const device uchar* source [[buffer(1)]],
+                       device uchar* destination [[buffer(2)]],
+                       uint index [[thread_position_in_grid]]) {
+    for (ulong byte = index; byte < args.bytes; byte += args.stride)
+        destination[args.destination + byte] = source[args.source + byte];
+}
+)MSL";
+        id<MTLLibrary> library = [device newLibraryWithSource:[NSString stringWithUTF8String:source_code]
+                                                      options:nil error:&error];
+        id<MTLFunction> function = [library newFunctionWithName:@"copy_bytes"];
+        if (function) pipeline = new_internal_compute_pipeline(device, function, &error);
+        if (!pipeline) {
+            std::fprintf(stderr, "[metal] byte buffer copy compilation failed: %s\n",
+                         error ? error.localizedDescription.UTF8String : "missing function");
+        }
+    });
+    if (!pipeline) return false;
+
+    CsCompute copy{};
+    copy.pipeline = (__bridge void*)pipeline;
+    copy.buffers[1] = src;
+    copy.buffers[2] = dst;
+    copy.tx = 64;
+    copy.gx = static_cast<u32>(std::min<u64>(1 + (bytes - 1) / copy.tx, 65535));
+    copy.gy = copy.gz = 1;
+    const u64 args[] = {src_offset, dst_offset, bytes, u64{copy.gx} * copy.tx};
+    copy.constants.resize(sizeof(args));
+    std::memcpy(copy.constants.data(), args, sizeof(args));
+    MetalSubmitQueue::instance().record_compute(std::move(copy));
+    return true;
+}
+
+/// A texture-capable heap uses an MTLHeap of type placement, so textures and
+/// the whole-heap buffer alias the same memory. Shared placement heaps expose
+/// that buffer's contents to the guest. CPU-visible buffer-only heaps wrap
+/// page-aligned host memory without copying it.
 class MetalBackendHeap final : public BackendHeap {
 public:
     MetalBackendHeap(void* device, void* command_queue,
@@ -103,7 +148,7 @@ public:
             }
             return;
         }
-        if (desc.cpu_visible) {
+        if (desc.cpu_visible && desc.buffers_only) {
             // 64 KiB: a multiple of every host page size, and D3D12's own
             // placement alignment, so every placed window stays page-aligned.
             constexpr u64 kGranule = 64u * 1024u;
@@ -120,7 +165,10 @@ public:
             id<MTLBuffer> buffer = [mtl_device
                 newBufferWithBytesNoCopy:reinterpret_cast<void*>(address)
                                   length:static_cast<NSUInteger>(bytes)
-                                 options:MTLResourceStorageModeShared
+                                 options:MTLResourceStorageModeShared |
+                                         (desc.gpu_read_only
+                                              ? MTLResourceHazardTrackingModeUntracked
+                                              : MTLResourceHazardTrackingModeDefault)
                              deallocator:^(void* pointer, NSUInteger length) {
                                  (void)vm_deallocate(
                                      mach_task_self(),
@@ -141,8 +189,43 @@ public:
             }
             return;
         }
+        const MTLStorageMode storage = desc.cpu_visible ? MTLStorageModeShared
+                                                       : MTLStorageModePrivate;
+        const MTLCPUCacheMode cache = desc.cpu_visible && desc.write_combined
+            ? MTLCPUCacheModeWriteCombined
+            : MTLCPUCacheModeDefaultCache;
+        // An explicitly ordered heap (D3D12): every encoder that touches it
+        // waits on the fences of the encoders before the frontend's last
+        // barrier (MetalCommandRecorder::ordering_encoder_began), on the one
+        // device queue, so Metal's own tracking of the whole-heap buffer only
+        // adds dependencies between encoders D3D12 lets overlap. Within an
+        // encoder Metal never tracked anyway. Only a buffers-only heap: a
+        // texture placed in a heap takes the heap's mode whatever its
+        // descriptor asks (measured, macOS 26), and a render target must stay
+        // tracked -- D3D12 orders render-target and depth writes between
+        // draws with no barrier, across the encoders a pass is split into.
+        static const bool untracked_switch =
+            switches::graphics_metal::metal_untracked_heaps.enabled();
+        // A stage-ordered heap (Vulkan) is untracked whatever it holds: Metal
+        // tracks a heap as one resource, so every pass using any image in it
+        // waited for the one before, and no two stages ever overlapped.
+        // MetalCommandRecorder::stage_barrier orders it, and chains the
+        // fragment stages of successive render encoders, which is the order a
+        // pass split across encoders needs.
+        const bool stages = untracked_switch && desc.stage_ordering;
+        const bool untracked = stages || (untracked_switch && desc.explicit_ordering &&
+                                          desc.buffers_only);
+        constexpr u32 kAllStages = GraphicsBackendDevice::kStagesAll;
+        // From here on every encoder carries the fences later barriers name.
+        if (stages) MetalSubmitQueue::instance().record_stage_barrier(kAllStages, kAllStages);
         const MTLResourceOptions options =
-            MTLResourceStorageModePrivate | MTLResourceHazardTrackingModeTracked;
+            (desc.cpu_visible ? MTLResourceStorageModeShared
+                              : MTLResourceStorageModePrivate) |
+            (cache == MTLCPUCacheModeWriteCombined
+                 ? MTLResourceCPUCacheModeWriteCombined
+                 : MTLResourceCPUCacheModeDefaultCache) |
+            (untracked ? MTLResourceHazardTrackingModeUntracked
+                       : MTLResourceHazardTrackingModeTracked);
         id<MTLHeap> heap = nil;
         id<MTLBuffer> buffer = nil;
         if (desc.buffers_only) {
@@ -154,8 +237,11 @@ public:
                                                      options:options];
             MTLHeapDescriptor* heap_desc = [[MTLHeapDescriptor alloc] init];
             heap_desc.type = MTLHeapTypePlacement;
-            heap_desc.storageMode = MTLStorageModePrivate;
-            heap_desc.hazardTrackingMode = MTLHazardTrackingModeTracked;
+            heap_desc.storageMode = storage;
+            heap_desc.cpuCacheMode = cache;
+            heap_desc.hazardTrackingMode = untracked
+                                               ? MTLHazardTrackingModeUntracked
+                                               : MTLHazardTrackingModeTracked;
             heap_desc.size = std::max<NSUInteger>(whole.size, desc.size);
             heap = [mtl_device newHeapWithDescriptor:heap_desc];
             if (heap == nil) return;
@@ -170,7 +256,29 @@ public:
         // anything recorded against the heap afterwards.
         id<MTLCommandQueue> queue =
             (__bridge id<MTLCommandQueue>)command_queue;
-        if (queue != nil) {
+        if (desc.cpu_visible) {
+            m_host = buffer.contents;
+            if (m_host == nullptr ||
+                reinterpret_cast<uintptr_t>(m_host) % vm_page_size != 0) {
+                m_host = nullptr;
+                return;
+            }
+            std::memset(m_host, 0, static_cast<usize>(desc.size));
+        } else if (untracked) {
+            // Untracked: no command buffer committed apart would be waited
+            // for, and waiting here cost ~85 us a committed buffer (UE frame
+            // bench, streaming thread). Recorded on the submit stream
+            // between two ordering barriers instead: the first turns fences
+            // on (the fill's encoder then updates one, whatever ops other
+            // threads append around it), the second makes every later
+            // encoder wait for it.
+            if (desc.caller_zero_fills) {
+                m_owes_zero_fill = true;
+                m_owed_stages = stages;
+            } else {
+                record_zero_fill((__bridge void*)buffer, stages);
+            }
+        } else if (queue != nil) {
             @autoreleasepool {
                 id<MTLCommandBuffer> commands = [queue commandBuffer];
                 id<MTLBlitCommandEncoder> blit =
@@ -186,24 +294,67 @@ public:
         if (heap != nil) m_heap = (__bridge_retained void*)heap;
         m_buffer = std::make_unique<MetalBackendBuffer>(
             device, (__bridge void*)buffer, buffer_desc);
-        if (!m_buffer->valid()) m_buffer.reset();
+        if (!m_buffer->valid()) {
+            m_buffer.reset();
+            m_host = nullptr;
+        }
     }
 
     ~MetalBackendHeap() override {
+        if (m_resident != nullptr) {
+            // Leaves the set once the work committed so far has completed.
+            MetalResidency::instance().change(m_resident, nullptr);
+            CFRelease(m_resident);
+        }
         m_buffer.reset();
         if (m_heap != nullptr) CFRelease(m_heap);
+    }
+
+    /// BackendHeapDesc::always_resident.
+    void make_resident() {
+        if (m_resident != nullptr || !valid()) return;
+        void* const buffer = m_buffer->native_handle();
+        if (buffer == nullptr) return;
+        m_resident = const_cast<void*>(CFRetain(buffer));
+        MetalResidency::instance().change(nullptr, m_resident);
     }
 
     bool valid() const noexcept override { return m_buffer != nullptr; }
     u64 size() const noexcept override { return m_size; }
     void* host_pointer() const noexcept override { return m_host; }
     BackendBuffer* buffer() noexcept override { return m_buffer.get(); }
-    /// The id<MTLHeap> textures are placed in; null for a CPU-visible heap.
+    void zero_fill() override {
+        if (!m_owes_zero_fill || !valid()) return;
+        m_owes_zero_fill = false;
+        record_zero_fill(m_buffer->native_handle(), m_owed_stages);
+    }
+    /// The id<MTLHeap> textures are placed in; null for a buffer-only heap.
     [[nodiscard]] void* native_heap() const noexcept { return m_heap; }
 
 private:
+    /// Untracked: no command buffer committed apart would be waited for, so
+    /// the fill is recorded on the submit stream between two barriers.
+    void record_zero_fill(void* buffer, bool stages) const {
+        auto& stream = MetalSubmitQueue::instance();
+        const usize bytes = static_cast<usize>(m_size);
+        if (stages) {
+            stream.record_fill_buffer(buffer, 0, bytes, 0);
+            stream.record_stage_barrier(GraphicsBackendDevice::kStagesAll,
+                                        GraphicsBackendDevice::kStagesAll);
+        } else {
+            stream.record_ordering_barrier();
+            stream.record_fill_buffer(buffer, 0, bytes, 0);
+            stream.record_ordering_barrier();
+        }
+    }
+
+    /// BackendHeapDesc::caller_zero_fills: zero_fill() is still to come.
+    bool m_owes_zero_fill{false};
+    bool m_owed_stages{false};
     u64 m_size{0};
     void* m_heap{nullptr};
+    /// The retained buffer whose allocation the residency set holds for us.
+    void* m_resident{nullptr};
     void* m_host{nullptr};
     std::unique_ptr<MetalBackendBuffer> m_buffer;
 };
@@ -288,7 +439,8 @@ std::unique_ptr<BackendBuffer> MetalDevice::create_buffer(
         return nullptr;
     }
     auto buffer = std::make_unique<MetalBackendBuffer>(
-        m_device, desc, initial_data);
+        m_device, desc, initial_data, desc.shader_resource || desc.unordered_access
+            ? typed_buffer_offset_alignment() : 1);
     if (!buffer->valid()) return nullptr;
     return buffer;
 }
@@ -307,6 +459,7 @@ std::unique_ptr<BackendHeap> MetalDevice::create_heap(
     auto heap = std::make_unique<MetalBackendHeap>(m_device, m_command_queue,
                                                    desc);
     if (!heap->valid()) return nullptr;
+    if (desc.always_resident) heap->make_resident();
     return heap;
 }
 
@@ -393,12 +546,15 @@ bool MetalDevice::copy_buffer_region(BackendBuffer* dst, u64 dst_offset,
     // Without this the buffer is updated in place instead of renamed, and a
     // copy recorded now would land in a buffer the GPU is still reading.
     metal_src->note_gpu_bind();
-    // A buffer renamed by a DISCARD lives at native_offset() inside a shared
-    // slab, like every draw and dispatch binding accounts for.
-    MetalSubmitQueue::instance().record_copy_buffer(
-        src_handle, dst_handle, static_cast<usize>(bytes),
-        static_cast<usize>(src_offset) + metal_src->native_offset(),
-        static_cast<usize>(dst_offset) + metal_dst->native_offset());
+    src_offset += metal_src->native_offset();
+    dst_offset += metal_dst->native_offset();
+    if (dst_handle == src_handle && dst_offset < src_offset + bytes &&
+        src_offset < dst_offset + bytes) return false;
+    if ((src_offset | dst_offset | bytes) % 4 != 0) {
+        return record_byte_copy((__bridge id<MTLDevice>)m_device, src_handle, src_offset,
+                                dst_handle, dst_offset, bytes);
+    }
+    MetalSubmitQueue::instance().record_copy_buffer(src_handle, dst_handle, bytes, src_offset, dst_offset);
     return true;
 }
 

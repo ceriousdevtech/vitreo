@@ -217,7 +217,7 @@ TEST_F(D3D9ManagerTest, ProcessVerticesProgrammableSetpAndPredication) {
         94u | (1u << 16) | (3u << 24), DST_MASK | reg(19) | 0u,
         0x80000000u | reg(2) | 1u | SWZ_XYZW,
         0x80000000u | reg(2) | 0u | SWZ_XYZW,
-        // (p0) mov oT0, c3 — skipped
+        // (p0) mov oT0, c3 -- skipped
         1u | PRED_BIT | (2u << 24), DST_MASK | reg(6) | 0u,
         0x80000000u | reg(2) | 3u | SWZ_XYZW,
         0x80000000u | reg(19) | 0u | SWZ_XYZW,

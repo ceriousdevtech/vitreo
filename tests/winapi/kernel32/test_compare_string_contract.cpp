@@ -3,8 +3,8 @@
 #include <gtest/gtest.h>
 #include "winapi/kernel32/locale/locale_string.hpp"
 #include "winapi/kernel32/locale/locale_string_internal.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include "../../oracle_data/compare_locale.generated.inc"

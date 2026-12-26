@@ -4,8 +4,11 @@
 /// @brief Windows loader processing for PE load-configuration data.
 
 #include "core/pe/loader/load_config.hpp"
+#include "core/cpu/jit/guard_cf_dispatch.hpp"
 
+#include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <vector>
 
 namespace vitreo::pe {
@@ -35,8 +38,8 @@ u32 make_security_cookie<u32>() {
 }
 
 // XP-era /GS images carry a 16-bit preset cookie (high word zero, e.g.
-// 0x0000BB40) and their __security_check_cookie fast-fails ANY cookie whose
-// high word is nonzero — the zero byte is the deliberate guard against
+// 0x0000BB40) and their __security_check_cookie fast-fails any cookie whose
+// high word is nonzero -- the zero byte is the deliberate guard against
 // string-based overwrites. The Windows loader keeps that shape: a
 // replacement cookie for such an image is masked to 16 bits.
 [[nodiscard]] u32 make_security_cookie16() {
@@ -156,7 +159,7 @@ bool initialize_load_config_security_cookie(GuestMemory& memory,
     }
     // The Windows loader replaces the preset cookie only when it is the
     // compiler default or has a zero high word (the XP-era 16-bit shape); an
-    // image with any other preset keeps it — its own CRT init owns it. A
+    // image with any other preset keeps it -- its own CRT init owns it. A
     // 16-bit preset gets a 16-bit replacement so the image's high-word-zero
     // check keeps passing.
     const auto preset = memory.read_u32(address.value());
@@ -173,12 +176,13 @@ bool initialize_load_config_security_cookie(GuestMemory& memory,
                         : make_security_cookie<u32>());
 }
 
-GuardCfStubs install_guard_cf_stubs(GuestMemory& memory) {
+GuardCfStubs install_guard_cf_stubs(GuestMemory& memory,
+                                    GuestAddr preferred_base) {
     // Immediately above the 32-bit CRT accelerator arena (0x7D200000), so the
     // synthetic-code arenas stay one block at the top of the 2 GB user window.
-    // find_free_gap keeps a 64-bit guest — whose layout has no fixed constants
-    // here — off anything already mapped.
-    constexpr GuestAddr STUB_MIN_BASE = 0x7D201000;
+    // find_free_gap keeps a 64-bit guest -- whose layout has no fixed constants
+    // here -- off anything already mapped.
+    const GuestAddr STUB_MIN_BASE = preferred_base;
     constexpr usize STUB_PAGE_SIZE = 0x1000;
     constexpr usize DISPATCH_OFFSET = 16;
 
@@ -216,6 +220,9 @@ GuardCfStubs install_guard_cf_stubs(GuestMemory& memory) {
 
     cached.check = base;
     cached.dispatch = base + DISPATCH_OFFSET;
+    // The JIT transfers a guarded call that lands on this `jmp rax` straight
+    // to RAX (core/cpu/jit/guard_cf_dispatch.hpp).
+    cpu::jit::set_guard_cf_dispatch_stub(cached.dispatch);
     return cached;
 }
 
@@ -281,6 +288,29 @@ bool initialize_load_config_guard_cf(GuestMemory& memory,
     return dispatch_variable.value() == 0 ||
            write_load_config_value(memory, dispatch_variable.value(),
                                    static_cast<u32>(dispatch_target));
+}
+
+void register_load_config_volatile_metadata(GuestMemory& memory, const ParsedPe& pe,
+                                            GuestAddr image_base, u32 image_size) {
+    if (!pe.is_64bit || pe.num_data_directories <= DIR_LOAD_CONFIG) return;
+    const auto& directory = pe.data_directories[DIR_LOAD_CONFIG];
+    if (directory.VirtualAddress == 0 || directory.Size < sizeof(u32)) return;
+    VolatileMetadataModule module;
+    std::string why;
+    if (!parse_volatile_metadata(memory, image_base, image_size, directory.VirtualAddress,
+                                 directory.Size, module, why)) {
+        // Absent metadata is the common case (and full TSO is its contract);
+        // only a present but unusable record is worth a line.
+        if (why != "no load config" && why != "no volatile metadata" &&
+            why != "load config predates VolatileMetadataPointer") {
+            std::fprintf(stderr,
+                         "[loader] volatile metadata of image 0x%llx ignored (%s): full "
+                         "x86-TSO ordering\n",
+                         static_cast<unsigned long long>(image_base), why.c_str());
+        }
+        return;
+    }
+    memory.volatile_metadata().register_module(std::move(module));
 }
 
 } // namespace vitreo::pe

@@ -1,0 +1,13 @@
+helper openprocess=1 gle=0
+helper openthread=1 gle=0
+helper threadid_matches=1 processid_matches=1
+helper suspend=1 gle=0
+helper resume=2
+helper getcontext=1 ip_nonzero=1
+helper setcontext=1
+helper suspend_again=1
+helper resume_again=2
+helper suspend_noaccess=-1 gle=5
+helper openthread_bad=0 gle=87
+parent resume=1
+parent child_wait=0 exit=7

@@ -13,9 +13,16 @@ TEST_F(Crypt32FullTest, CryptQueryObjectUsesWindowsArgumentLayout) {
 
     constexpr GuestAddr output_base = 0x12000;
     GuestAddr stack = m_cpu.sp();
-    for (u32 i = 0; i < 5; ++i) {
-        ASSERT_TRUE(m_memory.write_u32(stack + 4 + i * 4, 0).is_ok());
-    }
+    // A malformed binary BLOB reaches the decoder and clears the outputs;
+    // invalid arguments instead leave them untouched on Windows.
+    constexpr GuestAddr blob = 0x11000, data = 0x11100;
+    ASSERT_TRUE(m_memory.write_u32(blob, 2).is_ok());
+    ASSERT_TRUE(m_memory.write_u32(blob + 4, data).is_ok());
+    ASSERT_TRUE(m_memory.write_u8(data, 0x30).is_ok());
+    ASSERT_TRUE(m_memory.write_u8(data + 1, 0).is_ok());
+    const u32 args[] = {2, blob, 0x100, 2, 0};
+    for (u32 i = 0; i < 5; ++i)
+        ASSERT_TRUE(m_memory.write_u32(stack + 4 + i * 4, args[i]).is_ok());
     for (u32 i = 0; i < 6; ++i) {
         GuestAddr output = output_base + i * 4;
         ASSERT_TRUE(m_memory.write_u32(output, 0xA5A50000u + i).is_ok());
@@ -56,7 +63,7 @@ TEST_F(Crypt32FullTest, WinTrustExportsUseProviderStateImplementation) {
     EXPECT_EQ(cert->stdcall_bytes, 8u);
 
     // A VERIFY request with valid x86 WINTRUST_DATA/WINTRUST_FILE_INFO
-    // layouts but no VFS-backed file must fail honestly. The obsolete export
+    // layouts but no VFS-backed file must fail. The obsolete export
     // lambda returned success for every request and could never create the
     // provider state consumed by the WTHelper functions.
     constexpr GuestAddr trust_data = 0x12000;

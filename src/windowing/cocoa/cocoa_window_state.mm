@@ -69,6 +69,9 @@ void CocoaBridge::set_visible(HWND hwnd, bool visible) {
                 adopt_extra_family_dialog(hwnd);
             } else if (it->second.ns_window) {
                 sync_native_window_visibility(it->second);
+                // The GPU surface may have been attached while the guest
+                // window was hidden and thus ineligible for a Space.
+                sync_borderless_fullscreen(hwnd);
                 if (visible && std::getenv("VITREO_LOG_PRESENT_VIEW")) {
                     NSWindow* window = reinterpret_cast<NSWindow*>(it->second.ns_window);
                     for (const auto& [surface_hwnd, surface_view] : m_presentation_views) {

@@ -65,7 +65,7 @@
 #include <thread>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d10 {
 namespace {
 
 /// ID3D10Device vtable slots that are immediate-context methods, and so are
@@ -151,6 +151,10 @@ constexpr std::array<WellKnownCounter, 18> kWellKnownCounters{{
 constexpr u32 kCounterDeviceDependent0 = 0x40000000u;
 
 } // namespace
+
+} // namespace vitreo::winapi::d3d10
+
+namespace vitreo::winapi {
 
 // -----------------------------------------------------------------------------
 // ID3D10Device1

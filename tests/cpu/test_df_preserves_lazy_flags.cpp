@@ -291,7 +291,7 @@ TEST(DfPreservesLazyFlagsTest, JitAddClcJbMatchesInterpreter) {
 
     const std::array<std::array<u32, 2>, 3> cases = {{
         {{1, 2}},              // 3, CF from ADD clear
-        {{0xFFFFFFFFu, 1}},    // 0, CF from ADD set — CLC must hide it
+        {{0xFFFFFFFFu, 1}},    // 0, CF from ADD set -- CLC must hide it
         {{0, 0}},              // 0, CF clear
     }};
 
@@ -460,7 +460,7 @@ TEST(DfPreservesLazyFlagsTest, Jit64AddClcJbMatchesInterpreter) {
 
     const std::array<std::array<u32, 2>, 3> cases = {{
         {{1, 2}},              // 3, CF from ADD clear
-        {{0xFFFFFFFFu, 1}},    // 0, CF from ADD set — CLC must hide it
+        {{0xFFFFFFFFu, 1}},    // 0, CF from ADD set -- CLC must hide it
         {{0, 0}},              // 0, CF clear
     }};
 
@@ -552,7 +552,7 @@ TEST(DfPreservesLazyFlagsTest, Jit64AddCmcJbMatchesInterpreter) {
 
 // The overlay-ordering bug was not specific to ADD. Any full-flag writer that
 // leaves a lazy FlagOp live, followed by a CF-only writer, followed by a
-// CF-reading Jcc, hits it — the Jcc walk matched the FlagOp and recomputed CF
+// CF-reading Jcc, hits it -- the Jcc walk matched the FlagOp and recomputed CF
 // from the ALU op instead of honoring the overlay. These two lock in the
 // sibling shapes that had no coverage when the ADD cases were written.
 
@@ -663,7 +663,7 @@ TEST(DfPreservesLazyFlagsTest, InterpreterRor1LeavesAdd32Pending) {
 }
 
 TEST(DfPreservesLazyFlagsTest, JitAddRorLeavesAdd32Pending) {
-    // ADD eax, ecx; ROR eax, 1 — ROR must not retire the ADD FlagOp.
+    // ADD eax, ecx; ROR eax, 1 -- ROR must not retire the ADD FlagOp.
     const u8 code[] = {0x01, 0xC8, 0xD1, 0xC8};
     GuestMemory memory;
     ASSERT_TRUE(memory.map_region(0x1000, 0x10000, MemoryProtection::ReadWrite));

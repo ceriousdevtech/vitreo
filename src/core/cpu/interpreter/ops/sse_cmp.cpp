@@ -29,7 +29,6 @@ static Result<f32, Error> read_ss(ExecContext& ctx, const Operand& op) noexcept 
     auto val = read_memory_av(ctx, addr.value(), 4);
     if (!val) {
         ctx.exception = CpuException::PageFault;
-        ctx.exception_addr = addr.value();
         return Result<f32, Error>::err(val.error());
     }
     f32 f;
@@ -48,7 +47,6 @@ static Result<f64, Error> read_sd(ExecContext& ctx, const Operand& op) noexcept 
     auto val = read_memory_av(ctx, addr.value(), 8);
     if (!val) {
         ctx.exception = CpuException::PageFault;
-        ctx.exception_addr = addr.value();
         return Result<f64, Error>::err(val.error());
     }
     f64 d;
@@ -84,7 +82,6 @@ static Result<XmmReg, Error> read_ps(ExecContext& ctx, const Operand& op,
     auto r = read_bytes_av(ctx, addr.value(), reinterpret_cast<Byte*>(&tmp), 16);
     if (!r) {
         ctx.exception = CpuException::PageFault;
-        ctx.exception_addr = addr.value();
         return Result<XmmReg, Error>::err(r.error());
     }
     return Result<XmmReg, Error>::ok(tmp);
@@ -122,10 +119,17 @@ static Result<XmmReg, Error> read_pd(ExecContext& ctx, const Operand& op,
 /// (sse_raise_invalid).
 template <typename F>
 [[nodiscard]] static bool cmp_predicate(F a, F b, u8 pred) noexcept {
-    const bool unord = std::isnan(a) || std::isnan(b);
+    const bool unord = sse_is_nan(a) || sse_is_nan(b);
     if (sse_is_snan(a) || sse_is_snan(b) ||
         (unord && kSseCmpSignalsOnQnan[pred & 31])) {
         sse_raise_invalid();
+    }
+    if (!unord) {
+        // A denormal operand signals under every predicate, ORD and UNORD
+        // included, unless a NaN is there to pre-empt it. Measured on silicon:
+        // tools/oracle_probe/sse_compare_flags_probe.c.
+        const volatile bool compared = a == b;
+        (void)compared;
     }
     switch (pred & 15) {
         case 0:  return !unord && (a == b);        // EQ_OQ / EQ_OS

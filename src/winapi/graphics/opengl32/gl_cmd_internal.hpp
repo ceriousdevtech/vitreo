@@ -8,7 +8,7 @@
 #include <cmath>
 #include <optional>
 
-namespace vitreo::winapi::gl::detail {
+namespace vitreo::winapi::inline gl::detail {
 
 [[nodiscard]] inline float clamp01(double v) noexcept {
     return static_cast<float>(std::clamp(v, 0.0, 1.0));

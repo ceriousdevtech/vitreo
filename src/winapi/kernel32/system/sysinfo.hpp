@@ -1,4 +1,6 @@
 #pragma once
+#include <functional>
+#include <optional>
 
 /// @file sysinfo.hpp
 /// @brief System information APIs (WIN32-064)
@@ -7,13 +9,12 @@
 #include "winapi/core/thunk_registry.hpp"
 
 #include <string>
+#include "winapi/fwd.hpp"
 
 namespace vitreo::capsule { class Vfs; }
 namespace vitreo { class GuestMemory; }
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline kernel32 {
 
 /// Number of active logical processors the guest is told the machine has.
 /// Single source of truth: GetSystemInfo, GetProcessAffinityMask and the NT
@@ -21,7 +22,7 @@ class Marshaler;
 /// worker pool from one and its scheduling from another runs inconsistently.
 [[nodiscard]] u32 host_active_processor_count();
 
-/// Bit vector of those processors — bit N set means processor N is configured
+/// Bit vector of those processors -- bit N set means processor N is configured
 /// into the system. This is the system affinity mask Windows reports.
 [[nodiscard]] u64 host_active_processor_mask();
 
@@ -42,6 +43,15 @@ struct SystemInfo {
     u16 processor_revision{0x3C03};
 };
 
+class SysInfoManager;
+
+/// GetSystemInfo's answer for a process of the given bitness: a 32-bit
+/// (WOW64) process sees an x86 processor and its own address ceiling. One
+/// function serves GetSystemInfo and NtQuerySystemInformation
+/// (SystemBasicInformation / SystemProcessorInformation), so they agree.
+[[nodiscard]] SystemInfo process_view_system_info(const SysInfoManager& mgr,
+                                                  bool is_64bit_process);
+
 // =============================================================================
 // OSVERSIONINFOW (simplified)
 // =============================================================================
@@ -51,7 +61,7 @@ struct OsVersionInfo {
     u32 minor_version{0};
     u32 build_number{19041};
     u32 platform_id{2};  // VER_PLATFORM_WIN32_NT
-    // szCSDVersion is 128 wchar_t (256 bytes) — all zeros for no SP
+    // szCSDVersion is 128 wchar_t (256 bytes) -- all zeros for no SP
 };
 
 // =============================================================================
@@ -71,7 +81,7 @@ namespace pf {
     constexpr u32 PF_VIRT_FIRMWARE_ENABLED = 21;
     constexpr u32 PF_RDWRFSGSBASE_AVAILABLE = 22;
     constexpr u32 PF_FASTFAIL_AVAILABLE = 23;  // _fastfail / INT 0x29
-    // winnt.h (SDK 10.0.26100.0) — the x86/x64 features derived from CPUID.
+    // winnt.h (SDK 10.0.26100.0) -- the x86/x64 features derived from CPUID.
     constexpr u32 PF_FLOATING_POINT_PRECISION_ERRATA = 0;
     constexpr u32 PF_FLOATING_POINT_EMULATED = 1;
     constexpr u32 PF_3DNOW_INSTRUCTIONS_AVAILABLE = 7;
@@ -147,52 +157,53 @@ public:
     [[nodiscard]] u64 query_unbiased_interrupt_time_precise() const;
 
     /// Is processor feature present, for a guest in @p long_mode (x64) or
-    /// 32-bit mode — the virtual CPUID differs between the two.
+    /// 32-bit mode -- the virtual CPUID differs between the two.
     [[nodiscard]] bool is_processor_feature_present(u32 feature,
                                                     bool long_mode = true) const;
 
-    /// Get computer name
-    [[nodiscard]] const std::string& get_computer_name() const noexcept;
+    /// The NetBIOS computer name (GetComputerName), read from the host on
+    /// every call (platform/host_computer_name.hpp).
+    [[nodiscard]] std::string get_computer_name() const;
 
-    /// Set computer name (truncated to MAX_COMPUTERNAME_LENGTH)
-    void set_computer_name(std::string name);
+    /// The DNS host name (GetComputerNameEx(ComputerNameDnsHostname),
+    /// gethostname), case kept, read from the host on every call.
+    [[nodiscard]] std::string get_dns_host_name() const;
 
-    /// GetComputerNameA — writes ANSI name to guest buffer
+    /// GetComputerNameA -- writes ANSI name to guest buffer
     bool get_computer_name_a(GuestAddr buffer, GuestAddr size_ptr, Marshaler& m) const;
 
-    /// GetComputerNameW — writes wide name to guest buffer
+    /// GetComputerNameW -- writes wide name to guest buffer
     bool get_computer_name_w(GuestAddr buffer, GuestAddr size_ptr, Marshaler& m) const;
 
-    /// GlobalMemoryStatusEx — fill MEMORYSTATUSEX struct
+    /// GlobalMemoryStatusEx -- fill MEMORYSTATUSEX struct
     bool global_memory_status_ex(GuestAddr buffer, Marshaler& m) const;
 
-    /// GetNativeSystemInfo — like GetSystemInfo but with real CPU count
+    /// GetNativeSystemInfo -- like GetSystemInfo but with real CPU count
     void get_native_system_info(GuestAddr info_ptr, Marshaler& m) const;
 
-    /// GetDiskFreeSpaceExW — query disk space
+    /// GetDiskFreeSpaceExW -- query disk space
     bool get_disk_free_space_ex_w(const std::string& dir, GuestAddr free_caller,
                                   GuestAddr total_bytes, GuestAddr total_free,
                                   Marshaler& m) const;
 
-    /// GetVolumeInformationW — query volume info
+    /// GetVolumeInformationW -- query volume info
     bool get_volume_information_w(GuestAddr root, GuestAddr vol_name_buf, u32 vol_name_size,
                                   GuestAddr serial, GuestAddr max_comp_len,
                                   GuestAddr flags, GuestAddr fs_name_buf, u32 fs_name_size,
                                   Marshaler& m) const;
 
-    /// GetDriveTypeW — return drive type for path
+    /// GetDriveTypeW -- return drive type for path
     [[nodiscard]] u32 get_drive_type_w(const std::string& path) const;
 
-    /// GetLogicalDrives — return bitmask of available drives
+    /// GetLogicalDrives -- return bitmask of available drives
     [[nodiscard]] u32 get_logical_drives() const;
 
-    /// GetLogicalDriveStringsW — write drive strings to buffer
+    /// GetLogicalDriveStringsW -- write drive strings to buffer
     [[nodiscard]] u32 get_logical_drive_strings_w(u32 buf_len, GuestAddr buffer, Marshaler& m) const;
 
 private:
     SystemInfo m_info{};
     const GuestMemory* m_memory{nullptr};
-    std::string m_computer_name{"VITREO"};
     capsule::Vfs* m_vfs{nullptr};
     bool m_windows_10_compatible{false};
     bool m_windows_81_compatible{false};
@@ -201,4 +212,17 @@ private:
 /// Register sysinfo thunks
 DllExports create_sysinfo_thunks(SysInfoManager& mgr);
 
-} // namespace vitreo::winapi
+/// GetComputerNameExW (@p wide) / GetComputerNameExA: the whole contract
+/// for every COMPUTER_NAME_FORMAT, sets the return value and last error.
+void get_computer_name_ex(Marshaler& m, u32 name_type, GuestAddr buffer,
+                          GuestAddr size_ptr, bool wide);
+
+/// Whether the process @p handle names is a 32-bit (WOW64) process, for
+/// IsWow64Process / IsWow64Process2 on a handle that is not the caller's own.
+/// Returns nullopt and sets @p error (ERROR_INVALID_HANDLE / ERROR_ACCESS_DENIED)
+/// when the handle cannot be queried. Installed by the runtime.
+using ProcessWow64Resolver =
+    std::function<std::optional<bool>(u64 handle, bool caller_64bit, u32& error)>;
+void set_process_wow64_resolver(ProcessWow64Resolver resolver);
+
+} // namespace vitreo::winapi::kernel32

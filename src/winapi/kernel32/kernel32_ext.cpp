@@ -1,3 +1,5 @@
+#include "core/pe/loader/cor_image.hpp"
+#include "core/pe/mapper/image_placement.hpp"
 #include "winapi/kernel32/synchronization/io_event_contract.generated.hpp"
 // SPDX-License-Identifier: LGPL-2.1-only
 
@@ -8,25 +10,27 @@
 #include "winapi/kernel32/kernel32_ext.hpp"
 #include "core/sync/ntsync.hpp"
 #include "winapi/kernel32/kernel32_ext_internal.hpp"
+#include "winapi/kernel32/kernel32_switches.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
 #include "winapi/kernel32/filesystem/file_search.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/synchronization/critical_section.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/common/thread_description_contract.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include <vitreo/diagnostics.hpp>
 #include "winapi/system/ntdll/ntdll_ext.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "ipc/process_registry.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "ipc/hwnd_registry.hpp"
 #include "ipc/process_handle.hpp"
@@ -42,7 +46,7 @@
 #include "capsule/vfs/filesystem.hpp"
 #include "capsule/vfs/win_path.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <cstdio>
 #include <cstdarg>
@@ -73,7 +77,7 @@
 #include <unistd.h>
 
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 void Kernel32ExtManager::set_file_manager(FileManager* mgr) {
     if (m_file_manager != nullptr && m_file_manager != mgr) {
@@ -202,10 +206,20 @@ std::optional<ipc::GuestProcessMetadata> guest_process_metadata(
     if (!input) return std::nullopt;
     auto parsed = pe::parse_pe(bytes);
     if (parsed.is_err()) return std::nullopt;
+    // Where the child's loader will put the image: a relocatable 64-bit
+    // executable is moved to its ASLR base (pe::aslr_main_image_base, a
+    // function of the file alone, so the parent can name it before the
+    // child has mapped anything); an IL-only image is not moved.
+    GuestAddr image_base = parsed.value().image_base;
+    if (!pe::is_il_only(pe::read_cor_image(bytes))) {
+        if (const GuestAddr moved = pe::aslr_main_image_base(parsed.value()); moved != 0) {
+            image_base = moved;
+        }
+    }
     return ipc::GuestProcessMetadata{
         parsed.value().is_64bit,
-        pe::PRIMARY_PEB_ADDRESS,
-        parsed.value().image_base,
+        pe::primary_teb_address(parsed.value()) + pe::PRIMARY_PEB_OFFSET,
+        image_base,
         true,
     };
 }
@@ -223,11 +237,8 @@ struct IocpDiagConfig {
 const IocpDiagConfig& iocp_diag_config() {
     static const IocpDiagConfig config = [] {
         IocpDiagConfig result;
-        const char* enabled = std::getenv("VITREO_IOCP_DIAG");
-        result.enabled =
-            enabled != nullptr && enabled[0] != '\0' && enabled[0] != '0';
-        auto parse = [](const char* name) -> std::optional<u64> {
-            const char* value = std::getenv(name);
+        result.enabled = switches::kernel32::iocp_diag.enabled();
+        auto parse = [](const char* value) -> std::optional<u64> {
             if (value == nullptr || value[0] == '\0') return std::nullopt;
             char* end = nullptr;
             const unsigned long long parsed = std::strtoull(value, &end, 0);
@@ -235,11 +246,11 @@ const IocpDiagConfig& iocp_diag_config() {
                 ? std::optional<u64>{static_cast<u64>(parsed)}
                 : std::nullopt;
         };
-        if (auto pid = parse("VITREO_IOCP_DIAG_PID")) {
+        if (auto pid = parse(switches::kernel32::iocp_diag_pid.c_str())) {
             result.pid = static_cast<u32>(*pid);
         }
-        result.object_id = parse("VITREO_IOCP_DIAG_OBJECT");
-        result.overlapped = parse("VITREO_IOCP_DIAG_OV");
+        result.object_id = parse(switches::kernel32::iocp_diag_object.c_str());
+        result.overlapped = parse(switches::kernel32::iocp_diag_ov.c_str());
         return result;
     }();
     return config;
@@ -281,7 +292,7 @@ u64 iocp_diag_elapsed_us() {
 
 } // namespace
 
-// Out of the anonymous namespace so filesystem/file_io_ext.cpp can trace
+// Out of the anonymous namespace so filesystem/io_completion_port.cpp can trace
 // through the same locked, timestamped stderr channel; declared in
 // kernel32_ext_internal.hpp.
 void iocp_diag_log(const char* format, ...) {
@@ -308,7 +319,7 @@ void iocp_diag_log(const char* format, ...) {
     (void)::write(::fileno(stderr), line.data(), length + 1);
 }
 
-// Out of the anonymous namespace because kernel32_environment.cpp's path APIs
+// Out of the anonymous namespace because environment_ext.cpp's path APIs
 // call it; declared in kernel32_ext_internal.hpp.
 std::string normalize_dir_path(std::string path) {
     for (char& c : path) {
@@ -426,7 +437,7 @@ void Kernel32ExtManager::record_overlapped_trace(
             m_file_mapping_manager->dump_ipcz_router_link_state_candidates(
                 "GuestCallbackObserved");
         }
-        if (std::getenv("VITREO_IOCP_DIAG_DUMP_PING_CALLBACK") != nullptr) {
+        if (switches::kernel32::iocp_diag_dump_ping_callback.read_now()) {
             vitreo::diagnostics::dump_hostcalls("iocp-ping-callback-observed");
         }
     }
@@ -575,6 +586,12 @@ void Kernel32ExtManager::dump_stuck_overlapped_traces() {
 }
 
 Kernel32ExtManager::~Kernel32ExtManager() {
+    m_shutdown.store(true, std::memory_order_release);
+    // Closing a directory watch drains its host callbacks and completes
+    // pending requests through this manager. Do that while the completion
+    // registry and its mutex are still alive.
+    m_directory_changes.reset();
+
     // HID completions capture this manager; join them before any callback
     // routing state is destroyed, even outside RuntimeContext shutdown.
     if(m_file_manager) {
@@ -591,6 +608,10 @@ Kernel32ExtManager::~Kernel32ExtManager() {
             (void)handle;
             if (job) job->watch_cancel->store(true, std::memory_order_release);
         }
+        for (const auto& [identity, job] : m_live_shared_jobs) {
+            (void)identity;
+            job->watch_cancel->store(true, std::memory_order_release);
+        }
     }
     ntsync::global().notify_waiters();
     std::vector<JobWatcher> watchers;
@@ -605,25 +626,26 @@ Kernel32ExtManager::~Kernel32ExtManager() {
 
 void Kernel32ExtManager::begin_shutdown() {
     dump_stuck_overlapped_traces();
+    record_current_job_usage();
     m_shutdown.store(true, std::memory_order_release);
     stop_all_change_notification_watches();
 
-    // The process's handles all close as it exits, so every job it owns loses
-    // its last handle: JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE members end now
-    // (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE members end now, so a child in
-    // that job does not outlive the process; a released worker would
-    // otherwise keep running).
+    // Close this process's job handles. Shared jobs can still have handles
+    // in other processes, which the shared reference transition decides.
     {
         std::vector<std::shared_ptr<JobState>> jobs;
+        std::vector<Handle> shared_handles;
         {
             std::lock_guard lock(m_job_mutex);
             for (const auto& [handle, job] : m_jobs) {
-                (void)handle;
-                if (job && std::find(jobs.begin(), jobs.end(), job) == jobs.end()) {
+                if (job && job->shared) {
+                    shared_handles.push_back(handle);
+                } else if (job && std::find(jobs.begin(), jobs.end(), job) == jobs.end()) {
                     jobs.push_back(job);
                 }
             }
         }
+        for (Handle handle : shared_handles) (void)on_job_handle_close(handle);
         for (const auto& job : jobs) {
             if (job_kills_on_close(*job)) {
                 terminate_job_members(job, 0, /*include_self=*/false);
@@ -644,6 +666,25 @@ void Kernel32ExtManager::begin_shutdown() {
     }
     for (const auto& state : registered_waits) {
         state->cancelled.store(true, std::memory_order_release);
+        state->cv.notify_all();
+    }
+
+    // Timer-queue timer threads park on their own condition variable -- an
+    // expired one-shot with no deadline, a far DueTime or Period until it --
+    // and ThreadManager::join_host_threads joins them at exit. Wake each one
+    // so it sees m_shutdown; under its mutex, so a thread between its
+    // m_shutdown check and the wait cannot miss the notify.
+    std::vector<std::shared_ptr<TimerQueueTimerState>> timers;
+    {
+        std::lock_guard lock(m_timer_queue_mutex);
+        timers.reserve(m_timer_queue_timers.size());
+        for (auto& [handle, state] : m_timer_queue_timers) {
+            (void)handle;
+            timers.push_back(state);
+        }
+    }
+    for (const auto& state : timers) {
+        std::lock_guard lock(state->mutex);
         state->cv.notify_all();
     }
     if (m_sync_manager) m_sync_manager->notify_waiters();
@@ -691,7 +732,8 @@ int Kernel32ExtManager::launch_guest_worker(
     std::vector<std::string> extra_env,
     std::vector<std::string> guest_environment,
     bool detached,
-    const std::string& pseudo_console_handles) {
+    const std::string& pseudo_console_handles,
+    const std::string& inherited_jobs) {
     if (m_child_process_restricted) {
         VITREO_TRACE(
             "[process] launch rejected by inherited child-process policy\n");
@@ -723,6 +765,7 @@ int Kernel32ExtManager::launch_guest_worker(
     spec.pseudo_console_handles = pseudo_console_handles;
     spec.inherited_sync = inherited_sync;
     spec.inherited_mappings = inherited_mappings;
+    spec.inherited_jobs = inherited_jobs;
     spec.elevation_credential = elevation_credential;
     if (elevation_credential.empty() && m_elevation != nullptr) {
         if (m_elevation->origin() ==
@@ -775,6 +818,7 @@ int Kernel32ExtManager::launch_guest_worker(
         m_foreground_may_grant && m_foreground_may_grant();
     extra_env.emplace_back(foreground_grant ? "VITREO_FOREGROUND_GRANT=1"
                                             : "VITREO_FOREGROUND_GRANT=0");
+    const std::vector<std::string> extra_env_copy = extra_env;
     spec.extra_env = std::move(extra_env);
     spec.guest_environment = std::move(guest_environment);
     spec.detached = detached;
@@ -788,6 +832,22 @@ int Kernel32ExtManager::launch_guest_worker(
     const pid_t child = m_process_session->launch_worker(spec);
     if (child > 0 && foreground_grant && m_foreground_granted) {
         m_foreground_granted(static_cast<int>(child));
+    }
+    if (child > 0 && guest_pid != 0) {
+        // Openable by its ID from any process as soon as CreateProcess
+        // returns, before the worker has started its guest.
+        u32 primary_tid = 0;
+        for (const auto& entry : extra_env_copy) {
+            constexpr std::string_view key = "VITREO_PRIMARY_THREAD_ID=";
+            if (entry.starts_with(key)) {
+                primary_tid = static_cast<u32>(std::strtoul(entry.c_str() + key.size(), nullptr, 10));
+            }
+        }
+        const usize slash = absolute_image.find_last_of("\\/");
+        ipc::publish_child_process(
+            m_capsule_root, static_cast<u32>(child),
+            slash == std::string::npos ? absolute_image : absolute_image.substr(slash + 1),
+            absolute_image, primary_tid, guest_pid);
     }
     if (child > 0) {
         if (auto* process = ipc::track_process(child)) {
@@ -1060,4 +1120,4 @@ void Kernel32ExtManager::impl_GetThreadDescription(Marshaler& m) {
     m.set_return(NT_SUCCESS_HR);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

@@ -5,7 +5,7 @@
 //
 // Intel SDM Vol. 2 VMASKMOV: "elements with the mask bit clear are not
 // accessed and do not signal a fault". Guests rely on this to walk the tail of
-// an array where the next element would cross into an unmapped page — the
+// an array where the next element would cross into an unmapped page -- the
 // canonical vectorised-loop epilogue.
 //
 // The oracle harness cannot test this: its scratch page is fully mapped and
@@ -84,7 +84,7 @@ protected:
     std::unique_ptr<GuestMemory> m_memory;
 };
 
-// VPMASKMOVD xmm0, xmm1, [rax] — C4 E2 71 8C 00.
+// VPMASKMOVD xmm0, xmm1, [rax] -- C4 E2 71 8C 00.
 // RAX is placed so that elements 2 and 3 land on the unmapped page. With their
 // mask bits clear, the instruction must complete and zero them.
 TEST_F(MaskMovFaultTest, LoadDoesNotFaultOnMaskedOutElementsPastMapping) {
@@ -123,7 +123,7 @@ TEST_F(MaskMovFaultTest, LoadDoesNotFaultOnMaskedOutElementsPastMapping) {
     }
 }
 
-// VPMASKMOVD [rax], xmm1, xmm0 — C4 E2 71 8E 00. Masked-out elements must not
+// VPMASKMOVD [rax], xmm1, xmm0 -- C4 E2 71 8E 00. Masked-out elements must not
 // be written, so the unmapped page is never touched.
 TEST_F(MaskMovFaultTest, StoreDoesNotFaultOnMaskedOutElementsPastMapping) {
     const std::vector<u8> code{0xC4, 0xE2, 0x71, 0x8E, 0x00};
@@ -183,7 +183,7 @@ TEST_F(MaskMovFaultTest, ZeroMaskTouchesNothingAtAll) {
 
 // Gathers carry the same contract: an element whose mask bit is clear is not
 // accessed, so an index pointing into unmapped memory must be harmless.
-// VPGATHERDD xmm0, [rax + xmm1*4], xmm2 — C4 E2 69 90 04 88.
+// VPGATHERDD xmm0, [rax + xmm1*4], xmm2 -- C4 E2 69 90 04 88.
 TEST_F(MaskMovFaultTest, GatherDoesNotFaultOnMaskedOutElements) {
     const std::vector<u8> code{0xC4, 0xE2, 0x69, 0x90, 0x04, 0x88};
     const u64 base = kDataPage;

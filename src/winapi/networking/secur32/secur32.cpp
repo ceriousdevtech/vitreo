@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 /// @file secur32.cpp
-/// @brief Secur32/Security.dll SSPI — real Schannel over Secure Transport.
+/// @brief Secur32/Security.dll SSPI -- real Schannel over Secure Transport.
 ///
 /// libcurl's schannel backend drives TLS through this package: it owns the TCP
 /// socket via
@@ -18,16 +18,20 @@
 ///
 /// Every status, attribute mask and buffer layout below is measured on
 /// Windows 11 (tools/oracle_probe/sspi_secur32_probe.c and
-/// sspi_schannel_stream_probe.c, x86 and x64) unless a Learn page is cited.
+/// sspi_schannel_stream_probe.c, sspi_schannel_renegotiate_probe.c, x86 and
+/// x64) unless a Learn page is cited.
 
 #include "secur32.hpp"
 #include "schannel_tls.hpp"
 #include "winapi/networking/sspicli/sspicli.hpp"
+#include "winapi/networking/networking_switches.hpp"
+#include "winapi/networking/net_recorder.hpp"
 #include "winapi/system/crypt32/crypt32.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/module/module.hpp"
-#include "winapi/kernel32/memory/heap.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
+#include "winapi/system/ntdll/heap/heap.hpp"
 #include "ipc/ipc_gate.hpp"
 
 #include <cctype>
@@ -35,7 +39,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline secur32 {
 
 namespace {
 
@@ -43,6 +47,7 @@ namespace {
 constexpr u64 SEC_E_OK                   = 0x00000000ULL;
 constexpr u64 SEC_I_CONTINUE_NEEDED      = 0x00090312ULL;
 constexpr u64 SEC_I_CONTEXT_EXPIRED      = 0x00090317ULL;
+constexpr u64 SEC_I_RENEGOTIATE          = 0x00090321ULL;
 constexpr u64 SEC_E_INSUFFICIENT_MEMORY  = 0x80090300ULL;
 constexpr u64 SEC_E_INVALID_HANDLE       = 0x80090301ULL;
 constexpr u64 SEC_E_UNSUPPORTED_FUNCTION = 0x80090302ULL;
@@ -52,6 +57,7 @@ constexpr u64 SEC_E_INVALID_TOKEN        = 0x80090308ULL;
 constexpr u64 SEC_E_QOP_NOT_SUPPORTED    = 0x8009030AULL;
 constexpr u64 SEC_E_UNKNOWN_CREDENTIALS  = 0x8009030DULL;
 constexpr u64 SEC_E_NO_CREDENTIALS       = 0x8009030EULL;
+constexpr u64 SEC_E_CONTEXT_EXPIRED      = 0x80090317ULL;
 constexpr u64 SEC_E_INCOMPLETE_MESSAGE   = 0x80090318ULL;
 constexpr u64 SEC_E_BUFFER_TOO_SMALL     = 0x80090321ULL;
 constexpr u64 SEC_E_WRONG_PRINCIPAL      = 0x80090322ULL;
@@ -369,7 +375,7 @@ void acquire_credentials_handle(Marshaler& m) {
     };
 
     // Neither INBOUND nor OUTBOUND, or INBOUND without SCHANNEL_CRED, has no
-    // credential to hand out (measured for 0, INBOUND, BOTH, DEFAULT).
+    // credential to hand out (measured for 0, INBOUND, both, DEFAULT).
     if ((use & (SECPKG_CRED_INBOUND | SECPKG_CRED_OUTBOUND)) == 0 ||
         ((use & SECPKG_CRED_INBOUND) != 0 && auth == 0)) {
         fail(SEC_E_NO_CREDENTIALS);
@@ -620,6 +626,17 @@ void initialize_security_context(Marshaler& m, Secur32Manager& mgr) {
         return;
     }
 
+    // Schannel starts a new handshake when a finished context comes back
+    // (renegotiate probe, client_asks). Secure Transport only answers a
+    // server's request for one.
+    if (sess->complete() && !sess->renegotiation_requested()) {
+        sspi_unimplemented_once(std::string("secur32!InitializeSecurityContext") +
+                                (Wide ? "W" : "A") + ": new handshake started by the client");
+        finish_attr(sess->peer_not_after_filetime());
+        m.set_return(SEC_E_UNSUPPORTED_FUNCTION);
+        return;
+    }
+
     // 7. Gather the server token, if any.
     std::vector<u8> in;
     SecBufferView in_tok{};
@@ -630,7 +647,8 @@ void initialize_security_context(Marshaler& m, Secur32Manager& mgr) {
         in = read_guest(m, in_tok.pv, in_tok.cb);
     }
 
-    if (std::getenv("VITREO_SSPI_DIAG")) {
+    const bool sspi_diag_on = switches::networking::sspi_diag.enabled();
+    if (sspi_diag_on) {
         auto dump = [&](const char* tag, GuestAddr desc) {
             if (!desc) { VITREO_TRACE("[secur32]   %s=null\n", tag); return; }
             SecBufferDescView d = read_desc(m, desc);
@@ -863,6 +881,9 @@ void encrypt_message(Marshaler& m) {
 // both turned into SECBUFFER_MISSING{needed}; close_notify ->
 // SEC_I_CONTEXT_EXPIRED; bad record -> SEC_E_DECRYPT_FAILURE. Buffers are
 // untouched on every failure. pfQOP is never written.
+// A server's HelloRequest -> SEC_I_RENEGOTIATE with the layout of an empty
+// record, except that EXTRA is the whole input when more follows it; until the
+// new handshake is done every call is SEC_E_CONTEXT_EXPIRED (renegotiate probe).
 void decrypt_message(Marshaler& m) {
     // (0)phContext (1)pMessage (2)MessageSeqNo (3)pfQOP
     const u32 ctx_id = read_handle_id(m, m.arg_ptr(0));
@@ -913,6 +934,11 @@ void decrypt_message(Marshaler& m) {
         m.set_return(SEC_E_DECRYPT_FAILURE);
         return;
     }
+    if (step == schannel::TlsSession::DecStep::Expired) {
+        m.set_return(SEC_E_CONTEXT_EXPIRED);
+        return;
+    }
+    const bool renegotiate = step == schannel::TlsSession::DecStep::Renegotiate;
     if (step == schannel::TlsSession::DecStep::Closed) {
         VITREO_TRACE("[secur32] DecryptMessage ctx=0x%x close_notify\n", ctx_id);
         m.set_return(SEC_I_CONTEXT_EXPIRED);
@@ -934,6 +960,7 @@ void decrypt_message(Marshaler& m) {
     b2.type = SECBUFFER_STREAM_TRAILER; b2.pv = data.pv + header + plen;  b2.cb = total - header - plen;
     if (leftover > 0) {
         b3.type = SECBUFFER_EXTRA; b3.pv = data.pv + static_cast<GuestAddr>(consumed); b3.cb = leftover;
+        if (renegotiate) { b3.pv = data.pv; b3.cb = total; }
     } else {
         b3.type = SECBUFFER_EMPTY; b3.pv = 0; b3.cb = 0;
     }
@@ -943,13 +970,14 @@ void decrypt_message(Marshaler& m) {
                  ctx_id, cipher.size(), consumed, plain.size());
     ipc::ipc_log("DecryptMessage ctx=0x%x cipher=%zu plaintext=%zu",
                  ctx_id, cipher.size(), plain.size());
-    if (std::getenv("VITREO_SSPI_DIAG") && !plain.empty()) {
+    const bool sspi_diag_on = switches::networking::sspi_diag.enabled();
+    if (sspi_diag_on && !plain.empty()) {
         const size_t cap = plain.size() < 2048 ? plain.size() : 2048;
         std::string head(reinterpret_cast<const char*>(plain.data()), cap);
         for (char& c : head) if (c == '\r' || c == '\n') c = ' ';
         VITREO_TRACE("[secur32]   plaintext[0:%zu]=\"%s\"\n", cap, head.c_str());
     }
-    m.set_return(SEC_E_OK);
+    m.set_return(renegotiate ? SEC_I_RENEGOTIATE : SEC_E_OK);
 }
 
 // Build (once per character width) the guest SecurityFunctionTable of thunk
@@ -1024,65 +1052,35 @@ void init_security_interface(Marshaler& m, Secur32Manager& mgr) {
     m.set_return(table);
 }
 
-} // namespace
-
-DllExports create_secur32_thunks(Secur32Manager& mgr) {
-    DllExports exports;
-    exports.entries.reserve(40);
-    Secur32Manager* pmgr = &mgr;
-
-    exports.entries.push_back(ExportEntry{"AcquireCredentialsHandleA", 0,
-        [](Marshaler& m) { acquire_credentials_handle<false>(m); }, 36});
-    exports.entries.push_back(ExportEntry{"AcquireCredentialsHandleW", 0,
-        [](Marshaler& m) { acquire_credentials_handle<true>(m); }, 36});
-
-    exports.entries.push_back(ExportEntry{"InitializeSecurityContextA", 0,
-        [pmgr](Marshaler& m) { initialize_security_context<false>(m, *pmgr); }, 48});
-    exports.entries.push_back(ExportEntry{"InitializeSecurityContextW", 0,
-        [pmgr](Marshaler& m) { initialize_security_context<true>(m, *pmgr); }, 48});
-
-    exports.entries.push_back(ExportEntry{"QueryContextAttributesA", 0,
-        [&mgr](Marshaler& m) { query_context_attributes(m, mgr); }, 12});
-    exports.entries.push_back(ExportEntry{"QueryContextAttributesW", 0,
-        [&mgr](Marshaler& m) { query_context_attributes(m, mgr); }, 12});
-
-    exports.entries.push_back(ExportEntry{"EncryptMessage", 0,
-        [](Marshaler& m) { encrypt_message(m); }, 16});
-    exports.entries.push_back(ExportEntry{"DecryptMessage", 0,
-        [](Marshaler& m) { decrypt_message(m); }, 16});
-
-    // A zeroed CtxtHandle is accepted (SEC_E_OK); an unknown or already
-    // deleted one is SEC_E_INVALID_HANDLE.
-    exports.entries.push_back(ExportEntry{"DeleteSecurityContext", 0,
-        [](Marshaler& m) {
+// A zeroed CtxtHandle is accepted (SEC_E_OK); an unknown or already
+// deleted one is SEC_E_INVALID_HANDLE.
+void secur32_DeleteSecurityContext(Marshaler& m) {
             const GuestAddr h = m.arg_ptr(0);
             if (h == 0) { m.set_return(SEC_E_INVALID_HANDLE); return; }
             if (handle_is_zero(m, h)) { m.set_return(SEC_E_OK); return; }
             m.set_return(schannel::free_context(read_handle_id(m, h)) ? SEC_E_OK
                                                                       : SEC_E_INVALID_HANDLE);
-        }, 4});
-    // Zeroed, unknown and already freed CredHandles are SEC_E_INVALID_HANDLE.
-    exports.entries.push_back(ExportEntry{"FreeCredentialsHandle", 0,
-        [](Marshaler& m) {
+}
+
+// Zeroed, unknown and already freed CredHandles are SEC_E_INVALID_HANDLE.
+void secur32_FreeCredentialsHandle(Marshaler& m) {
             const GuestAddr h = m.arg_ptr(0);
             const u32 id = read_handle_id(m, h);
             m.set_return(id != 0 && schannel::free_credential(id) ? SEC_E_OK
                                                                   : SEC_E_INVALID_HANDLE);
-        }, 4});
+}
 
-    exports.entries.push_back(ExportEntry{"FreeContextBuffer", 0,
-        [pmgr](Marshaler& m) {
+void secur32_FreeContextBuffer(Marshaler& m, Secur32Manager& mgr) {
             GuestAddr p = m.arg_ptr(0);
-            HeapManager* heap = pmgr->heap_manager();
+            HeapManager* heap = mgr.heap_manager();
             if (p && heap) (void)heap->heap_free(heap->get_process_heap(), 0, p);
             m.set_return(SEC_E_OK);
-        }, 4});
+}
 
-    // SECURITY_STATUS CompleteAuthToken(PCtxtHandle, PSecBufferDesc)
-    // https://learn.microsoft.com/en-us/windows/win32/api/sspi/nf-sspi-completeauthtoken
-    // Schannel does not revise tokens after transport updates.
-    exports.entries.push_back(ExportEntry{"CompleteAuthToken", 0,
-        [](Marshaler& m) {
+// SECURITY_STATUS CompleteAuthToken(PCtxtHandle, PSecBufferDesc)
+// https://learn.microsoft.com/en-us/windows/win32/api/sspi/nf-sspi-completeauthtoken
+// Schannel does not revise tokens after transport updates.
+void secur32_CompleteAuthToken(Marshaler& m) {
             const u32 id = read_handle_id(m, m.arg_ptr(0));
             (void)m.arg_ptr(1);
             if (id == 0 || schannel::get_context(id) == nullptr) {
@@ -1090,10 +1088,9 @@ DllExports create_secur32_thunks(Secur32Manager& mgr) {
                 return;
             }
             m.set_return(SEC_E_UNSUPPORTED_FUNCTION);
-        }, 8});
+}
 
-    exports.entries.push_back(ExportEntry{"ApplyControlToken", 0,
-        [](Marshaler& m) {
+void secur32_ApplyControlToken(Marshaler& m) {
             u32 ctx_id = read_handle_id(m, m.arg_ptr(0));
             GuestAddr pInput = m.arg_ptr(1);
             schannel::TlsSession* sess = schannel::get_context(ctx_id);
@@ -1115,39 +1112,76 @@ DllExports create_secur32_thunks(Secur32Manager& mgr) {
             VITREO_TRACE("[secur32] ApplyControlToken ctx=0x%x SCHANNEL_SHUTDOWN -> OK\n",
                          ctx_id);
             m.set_return(SEC_E_OK);
-        }, 8});
+}
 
-    // Server-side Schannel is not implemented: inbound credentials are
-    // accepted by AcquireCredentialsHandle (as on Windows) and fail here.
-    exports.entries.push_back(ExportEntry{"AcceptSecurityContext", 0,
-        [](Marshaler& m) {
+// Server-side Schannel is not implemented: inbound credentials are
+// accepted by AcquireCredentialsHandle (as on Windows) and fail here.
+void secur32_AcceptSecurityContext(Marshaler& m) {
             sspi_unimplemented_once("secur32!AcceptSecurityContext: server-side Schannel");
             unsupported(m, 9);
-        }, 36});
-    exports.entries.push_back(ExportEntry{"SetContextAttributesA", 0,
-        [](Marshaler& m) { unsupported(m, 4); }, 16});
-    exports.entries.push_back(ExportEntry{"SetContextAttributesW", 0,
-        [](Marshaler& m) { unsupported(m, 4); }, 16});
+}
 
-    exports.entries.push_back(ExportEntry{"InitSecurityInterfaceA", 0,
-        [pmgr](Marshaler& m) { init_security_interface<false>(m, *pmgr); }, 0});
-    exports.entries.push_back(ExportEntry{"InitSecurityInterfaceW", 0,
-        [pmgr](Marshaler& m) { init_security_interface<true>(m, *pmgr); }, 0});
+void secur32_SetContextAttributesA(Marshaler& m) { unsupported(m, 4); }
+void secur32_SetContextAttributesW(Marshaler& m) { unsupported(m, 4); }
 
-    exports.entries.push_back(ExportEntry{"QuerySecurityPackageInfoA", 0,
-        [pmgr](Marshaler& m) { query_security_package_info<false>(m, *pmgr); }, 8});
-    exports.entries.push_back(ExportEntry{"QuerySecurityPackageInfoW", 0,
-        [pmgr](Marshaler& m) { query_security_package_info<true>(m, *pmgr); }, 8});
-    exports.entries.push_back(ExportEntry{"EnumerateSecurityPackagesA", 0,
-        [pmgr](Marshaler& m) { enumerate_security_packages<false>(m, *pmgr); }, 8});
-    exports.entries.push_back(ExportEntry{"EnumerateSecurityPackagesW", 0,
-        [pmgr](Marshaler& m) { enumerate_security_packages<true>(m, *pmgr); }, 8});
+// Registration order is thunk order: keep these rows in this order.
+constexpr ExportRow<Secur32Manager> kSecur32Exports[] = {
+    row<Secur32Manager, acquire_credentials_handle<false>>("AcquireCredentialsHandleA", 0, 36),
+    row<Secur32Manager, acquire_credentials_handle<true>>("AcquireCredentialsHandleW", 0, 36),
+
+    row<Secur32Manager, initialize_security_context<false>>("InitializeSecurityContextA", 0, 48),
+    row<Secur32Manager, initialize_security_context<true>>("InitializeSecurityContextW", 0, 48),
+
+    row<Secur32Manager, query_context_attributes>("QueryContextAttributesA", 0, 12),
+    row<Secur32Manager, query_context_attributes>("QueryContextAttributesW", 0, 12),
+
+    row<Secur32Manager, encrypt_message>("EncryptMessage", 0, 16),
+    row<Secur32Manager, decrypt_message>("DecryptMessage", 0, 16),
+
+    row<Secur32Manager, secur32_DeleteSecurityContext>("DeleteSecurityContext", 0, 4),
+    row<Secur32Manager, secur32_FreeCredentialsHandle>("FreeCredentialsHandle", 0, 4),
+
+    row<Secur32Manager, secur32_FreeContextBuffer>("FreeContextBuffer", 0, 4),
+
+    row<Secur32Manager, secur32_CompleteAuthToken>("CompleteAuthToken", 0, 8),
+
+    row<Secur32Manager, secur32_ApplyControlToken>("ApplyControlToken", 0, 8),
+
+    row<Secur32Manager, secur32_AcceptSecurityContext>("AcceptSecurityContext", 0, 36),
+    row<Secur32Manager, secur32_SetContextAttributesA>("SetContextAttributesA", 0, 16),
+    row<Secur32Manager, secur32_SetContextAttributesW>("SetContextAttributesW", 0, 16),
+
+    row<Secur32Manager, init_security_interface<false>>("InitSecurityInterfaceA", 0, 0),
+    row<Secur32Manager, init_security_interface<true>>("InitSecurityInterfaceW", 0, 0),
+
+    row<Secur32Manager, query_security_package_info<false>>("QuerySecurityPackageInfoA", 0, 8),
+    row<Secur32Manager, query_security_package_info<true>>("QuerySecurityPackageInfoW", 0, 8),
+    row<Secur32Manager, enumerate_security_packages<false>>("EnumerateSecurityPackagesA", 0, 8),
+    row<Secur32Manager, enumerate_security_packages<true>>("EnumerateSecurityPackagesW", 0, 8),
+};
+
+} // namespace
+
+/// What the return value of an export means, for the network call recorder.
+static networking::NetResult secur32_result(std::string_view name) {
+    using enum networking::NetResult;
+    if (name.starts_with("InitSecurityInterface")) return None;
+    if (name.starts_with("GetUserNameEx") || name.starts_with("GetComputerObjectName")) return Bool;
+    return Security;
+}
+
+DllExports create_secur32_thunks(Secur32Manager& mgr) {
+    DllExports exports;
+    exports.entries.reserve(40);
+
+    append_rows(exports, kSecur32Exports, mgr);
 
     // GetUserNameExA/W and the Lsa* exports forward to sspicli.dll on Windows.
     append_sspicli_forwarded_exports(exports);
     append_secur32_computer_object_name_exports(exports);
 
+    networking::record_calls(exports, "secur32", &secur32_result);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::secur32

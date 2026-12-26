@@ -14,15 +14,12 @@
 #include <cstdlib>
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 static inline bool message_send_diag_logs_enabled() noexcept {
     static const bool enabled = (std::getenv("VITREO_ENABLE_DIAG_LOGS") != nullptr);
     return enabled;
 }
-
-// message_send.cpp
-std::wstring message_send_utf8_to_wstring(const std::string& s);
 
 // send_message_peer.cpp
 bool send_to_peer(Marshaler& m, bool ansi, u32 owner_pid,
@@ -35,10 +32,6 @@ bool send_message_to_peer_window(Marshaler& m, MessageSendManager& msm,
 // send_message_timeout.cpp
 void impl_SendMessageTimeoutA(Marshaler& m, MessageSendManager& msm);
 
-// control_treeview.cpp
-bool try_handle_treeview(Marshaler& m, MessageSendManager& msm,
-                         windowing::HWND hwnd, u32 msg, u64 wParam, u64 lParam);
-
 // control_combolist.cpp
 bool try_handle_combolist(Marshaler& m, MessageSendManager& msm,
                           windowing::HWND hwnd, u32 msg, u64 wParam, u64 lParam,
@@ -48,22 +41,12 @@ bool try_handle_combolist(Marshaler& m, MessageSendManager& msm,
 bool try_handle_toolbar(Marshaler& m, MessageSendManager& msm,
                         windowing::HWND hwnd, u32 msg, u64 wParam, u64 lParam);
 bool try_handle_statusbar(Marshaler& m, MessageSendManager& msm,
-                          windowing::HWND hwnd, u32 msg, u64 wParam, u64 lParam);
+                          windowing::HWND hwnd, u32 msg, u64 wParam, u64 lParam, bool ansi);
 
-// control_richedit.cpp
-bool try_handle_richedit_settextex(Marshaler& m, MessageSendManager& msm,
-                                   windowing::HWND hwnd, u32 msg,
-                                   u64 wParam, u64 lParam);
-bool try_handle_richedit_streamin(Marshaler& m, MessageSendManager& msm,
-                                  windowing::HWND hwnd, u32 msg,
-                                  u64 wParam, u64 lParam,
-                                  bool force_native = false);
+// control_richedit.cpp (EM_SETSEL on a native EDIT view)
 bool try_handle_edit_setsel(Marshaler& m, MessageSendManager& msm,
                             windowing::HWND hwnd, u32 msg,
                             u64 wParam, u64 lParam);
-bool try_handle_richedit_scrollpos(Marshaler& m, MessageSendManager& msm,
-                                   windowing::HWND hwnd, u32 msg,
-                                   u64 wParam, u64 lParam);
 
 // ComboBox/ListBox message codes shared by control_combolist.cpp and the
 // inline ANSI switch in send_message_thunks.cpp.
@@ -95,4 +78,4 @@ constexpr u32 LB_SETITEMDATA    = 0x019A;
 constexpr i32 CB_ERR = -1;
 constexpr i32 CB_OKAY = 0;
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

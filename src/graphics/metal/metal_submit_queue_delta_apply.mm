@@ -18,6 +18,7 @@
 #include "graphics/metal/metal_swapchain.hpp"
 #include "graphics/metal/metal_texture.hpp"
 
+#include <vitreo/hash.hpp>
 #include <vitreo/present_cpu.hpp>
 #include "graphics/contracts/delta_record.hpp"
 #include "graphics/contracts/slim_record.hpp"
@@ -34,14 +35,18 @@
 namespace vitreo::graphics {
 
 void reset_draw(CsDraw& draw) {
+    draw.repetitions = 1;
     static_cast<CsDrawState&>(draw) = CsDrawState{};
     draw.vs_const.clear();
     draw.ps_const.clear();
     draw.viewports.clear();
     draw.scissors.clear();
     draw.resident.clear();
+    draw.shared_resident.reset();
     draw.resident_read_count = 0;
     draw.resident_logs.clear();
+    draw.write_ranges.clear();
+    draw.write_ranges_known = false;
 }
 
 /// Apply one DeltaDraw at @p record to @p state. False when it is not a
@@ -66,6 +71,7 @@ bool apply_delta(const u8* record, CsDraw& state, bool& valid) {
     state.indirect_offset = static_cast<usize>(params->indirect_offset);
     state.tess_factors = params->tess_factors;
     state.tess_factors_offset = static_cast<usize>(params->tess_factors_offset);
+    state.patch_start = params->patch_start;
     state.patch_count = params->patch_count;
     state.patch_control_points = params->patch_control_points;
     const u8* p = record + sizeof(DeltaHead) + sizeof(DeltaParams);
@@ -90,6 +96,13 @@ bool apply_delta(const u8* record, CsDraw& state, bool& valid) {
             state.indirect_resources_read_only = e.a != 0;
         } else if (f == kFResidentReadCount) {
             state.resident_read_count = e.a;
+        } else if (f == kFWriteRanges) {
+            const u32 count = e.a & ~kWriteRangesKnown;
+            state.write_ranges.resize(count);
+            if (count != 0) {
+                std::memcpy(state.write_ranges.data(), payload, count * sizeof(BufferWriteRange));
+            }
+            state.write_ranges_known = (e.a & kWriteRangesKnown) != 0;
         } else if (f == kFPipeline) {
             state.pipeline = h();
         } else if (f == kFDepth) {
@@ -170,9 +183,17 @@ bool apply_delta(const u8* record, CsDraw& state, bool& valid) {
             state.ps_statistics = v.h;
             state.ps_statistics_off = static_cast<usize>(v.off);
         } else if (f >= kFVsTable && f < kFPsTable) {
-            state.vs_descriptor_tables[f - kFVsTable] = h();
-        } else if (f >= kFPsTable && f < kFResident) {
-            state.ps_descriptor_tables[f - kFPsTable] = h();
+            const HandleOffset v = ho();
+            state.vs_descriptor_tables[f - kFVsTable] = v.h;
+            state.vs_descriptor_offsets[f - kFVsTable] = static_cast<usize>(v.off);
+        } else if (f >= kFPsTable && f < kFOsTable) {
+            const HandleOffset v = ho();
+            state.ps_descriptor_tables[f - kFPsTable] = v.h;
+            state.ps_descriptor_offsets[f - kFPsTable] = static_cast<usize>(v.off);
+        } else if (f >= kFOsTable && f < kFResident) {
+            const HandleOffset v = ho();
+            state.os_descriptor_tables[f - kFOsTable] = v.h;
+            state.os_descriptor_offsets[f - kFOsTable] = static_cast<usize>(v.off);
         } else if (f == kFResident) {
             state.resident.resize(e.a);
             if (e.a != 0) {
@@ -205,11 +226,8 @@ bool apply_delta(const u8* record, CsDraw& state, bool& valid) {
 }
 
 u64 cs_draw_state_hash(const CsDraw& d) {
-    u64 h = 0xcbf29ce484222325ull;
-    const auto mix = [&h](const void* data, usize size) {
-        const auto* bytes = static_cast<const u8*>(data);
-        for (usize i = 0; i < size; ++i) h = (h ^ bytes[i]) * 0x100000001b3ull;
-    };
+    u64 h = kFnv1a64OffsetBasis;
+    const auto mix = [&h](const void* data, usize size) { h = fnv1a64_bytes(data, size, h); };
     const auto v = [&mix](const auto& value) { mix(&value, sizeof(value)); };
     const auto flag = [&mix](bool b) {
         const u8 x = b ? 1u : 0u;
@@ -282,6 +300,7 @@ u64 cs_draw_state_hash(const CsDraw& d) {
     v(d.indirect_offset);
     v(d.tess_factors);
     v(d.tess_factors_offset);
+    v(d.patch_start);
     v(d.patch_count);
     v(d.patch_control_points);
     v(d.ps_uav_buffer);
@@ -292,10 +311,19 @@ u64 cs_draw_state_hash(const CsDraw& d) {
     v(d.ps_statistics_off);
     v(d.vs_descriptor_tables);
     v(d.ps_descriptor_tables);
+    v(d.os_descriptor_tables);
+    v(d.vs_descriptor_offsets);
+    v(d.ps_descriptor_offsets);
+    v(d.os_descriptor_offsets);
     v(d.resident_read_count);
-    v(d.resident.size());
-    if (!d.resident.empty()) {
-        mix(d.resident.data(), d.resident.size() * sizeof(void*));
+    v(d.residency().size());
+    if (!d.residency().empty()) {
+        mix(d.residency().data(), d.residency().size() * sizeof(void*));
+    }
+    flag(d.write_ranges_known);
+    v(d.write_ranges.size());
+    if (!d.write_ranges.empty()) {
+        mix(d.write_ranges.data(), d.write_ranges.size() * sizeof(BufferWriteRange));
     }
     return h;
 }

@@ -28,6 +28,11 @@
 
 namespace vitreo::graphics::dxbc_spirv_detail {
 
+/// The bitmask names input registers constant within one instance.
+[[nodiscard]] bool vertex_cull_distances_constant_per_instance(
+    const DxbcContainer& container, u32 instance_inputs);
+
+
 /// The ids the tiled-status helpers need from the module that calls them
 /// (DxbcTranslator fills it from its own types; another front end -- DXIL --
 /// supplies its equivalents).
@@ -102,6 +107,7 @@ public:
                    const DxbcTranslationOptions& options)
         : m_container(container),
           m_options(options),
+          m_safe_math(math_contract_of(container).requires_safe_math()),
           m_decoder(container.bytecode.data(), container.bytecode.size()) {
         m_immediate_constants = decode_immediate_constant_buffer(
             container.bytecode, &m_immediate_constants_failure, &m_readonly_indexable_words);
@@ -171,9 +177,79 @@ private:
 
     bool emit_header();
     bool emit_types();
+    // The steps of emit_types, in call order (dxbc_to_spirv_types.cpp).
+    void emit_scalar_vector_types();
+    void emit_push_constant_block_types();
+    void emit_basic_pointer_types();
+    void emit_image_types();
+    void emit_sampled_image_types();
+    void emit_image_pointer_types();
+    void emit_function_type_and_constants();
     bool emit_variables();
+    // The steps of emit_variables, in call order (dxbc_to_spirv_signature.cpp).
+    // A `bool` step that takes one signature element returns false after
+    // fail(); the helpers it calls return true when they declared the
+    // element and the caller has nothing left to do for it.
+    struct SignatureOutputState;
+    void declare_coverage_inputs();
+    void declare_push_block_for_interface();
+    void declare_compute_builtin_inputs();
+    bool declare_signature_input(
+        const DxbcSignatureElement& input,
+        const std::map<u32, u32>& input_interpolation);
+    bool declare_generated_id_input(const DxbcSignatureElement& input);
+    bool declare_private_vertex_input(const DxbcSignatureElement& input,
+                                      u32 value_type);
+    bool decorate_signature_input(
+        const DxbcSignatureElement& input, u32 var_id, u32 value_type,
+        bool fragment_position, bool geometry_position,
+        const std::map<u32, u32>& input_interpolation);
+    bool declare_primitive_split_input(const DxbcSignatureElement& input,
+                                       u32 var_id, u32 value_type);
+    void resolve_frag_coord_sampling(
+        const std::map<u32, u32>& input_interpolation);
+    bool declare_signature_outputs(SignatureOutputState& state);
+    bool declare_signature_output(const DxbcSignatureElement& output,
+                                  SignatureOutputState& state);
+    bool declare_fragment_builtin_output(const DxbcSignatureElement& output);
+    void declare_state_sample_mask_output();
+    void declare_line_coverage_inputs();
+    bool declare_rasterizer_builtin_outputs(SignatureOutputState& state);
     bool emit_resource_variables();
+    // The steps of emit_resource_variables, in call order
+    // (dxbc_to_spirv_resources.cpp). The four emit_* declare one variable.
+    u32 emit_buffer_srv_variable(u32 slot, const char* suffix);
+    bool emit_typed_buffer_srv(u32 slot, u32 return_type);
+    bool emit_texture(u32 slot, SpvDim dimension, bool arrayed,
+                      u32 return_type, bool multisampled = false);
+    bool emit_cbuffer(const DxbcResourceBinding& rb, u32 nvec);
+    bool declare_buffer_srvs();
+    bool declare_constant_buffers(const std::map<u32, u32>& declared_cbuffers);
+    bool declare_reflected_textures_and_samplers();
+    bool declare_token_textures(
+        const std::map<u32, u32>& declared_textures,
+        const std::map<u32, u32>& declared_return_tokens);
+    bool declare_token_samplers(const std::set<u32>& declared_samplers);
+    void rebind_descriptor_table_lists();
+    bool declare_sampler_state_buffer();
+    void declare_border_twin_samplers();
+    bool declare_typed_uavs(
+        const std::map<u32, std::pair<u32, u32>>& declared_uavs);
+    bool declare_buffer_uavs();
+    void decorate_coherent_uavs(const std::map<u32, u32>& uav_declarations);
+    bool declare_uav_counters();
+    bool declare_tgsm_variables(const std::map<u32, u32>& declared_tgsm);
+    void declare_logic_op_inputs();
+    bool declare_view_size_buffers();
+    bool declare_constant_buffer_limits();
+    void declare_null_descriptor_flags();
+    void declare_typed_buffer_bias_buffers();
     bool emit_function();
+    std::vector<u32> collect_entry_interface();
+    bool emit_entry_execution_modes();
+    void emit_unpacked_vertex_input_stores();
+    void emit_uav_leader_prologue();
+    void emit_primitive_split_input_stores();
     u32 declare_expansion_buffer(u32 element_type, u32 stride,
                                  const char* name, u32 binding,
                                  bool read_only);
@@ -181,6 +257,12 @@ private:
     bool emit_vertex_capture_declarations();
     bool emit_vertex_capture_epilogue();
     bool emit_geometry_input_prologue();
+    // The steps of emit_geometry_input_prologue, in call order
+    // (dxbc_to_spirv_geometry.cpp). emit_geometry_input_fill returns false
+    // after fail().
+    void emit_hull_prologue_controls();
+    void emit_geometry_prologue_controls();
+    bool emit_geometry_input_fill();
     bool emit_geometry_vertex(bool cut_after, u32 stream);
     void emit_geometry_cut();
     bool translate_instruction(u32 opcode_token, u32 sample_controls);
@@ -190,6 +272,7 @@ private:
                                    u32 sample_controls);
     bool scan_geometry_declarations();
     bool scan_compute_declarations();
+    [[nodiscard]] const char* prove_ordered_workgroups() const;
     bool begin_pending_switch_body(Sm4Opcode opcode);
     bool scan_subroutine_labels();
     bool translate_subroutine(u32 label);
@@ -317,6 +400,42 @@ private:
     [[nodiscard]] u32 make_vec4_imm(float x, float y, float z, float w);
     [[nodiscard]] u32 make_uvec4_imm(u32 x, u32 y, u32 z, u32 w);
     [[nodiscard]] bool load_vec4(const Sm4Operand& src, u32& out_id);
+    // load_vec4's per-operand-type steps (dxbc_to_spirv_operands.cpp): each
+    // writes the unswizzled register value to `loaded`.
+    [[nodiscard]] bool load_indexable_temp_operand(const Sm4Operand& src,
+                                                   u32& loaded);
+    [[nodiscard]] bool load_output_control_point_operand(const Sm4Operand& src,
+                                                         u32& loaded);
+    [[nodiscard]] bool load_input_patch_constant_operand(const Sm4Operand& src,
+                                                         u32& loaded);
+    [[nodiscard]] bool load_input_domain_point_operand(u32& loaded);
+    [[nodiscard]] bool load_hull_phase_id_operand(const Sm4Operand& src,
+                                                  u32& loaded);
+    [[nodiscard]] bool load_arrayed_input(const Sm4Operand& src,
+                                          const u32& input_var,
+                                          const u32& input_pointer_type,
+                                          u32 input_value_type, u32& loaded);
+    void load_unarrayed_input(u32 input_register, const u32& input_var,
+                              u32 input_value_type, u32& loaded);
+    /// Sets `complete` when it wrote the final swizzled value to `out_id`.
+    [[nodiscard]] bool load_input_operand(const Sm4Operand& src, u32& loaded,
+                                          u32& out_id, bool& complete);
+    [[nodiscard]] bool load_relative_constant_buffer_operand(
+        const Sm4Operand& src, u32& loaded);
+    [[nodiscard]] bool load_constant_buffer_operand(const Sm4Operand& src,
+                                                    u32& loaded);
+    [[nodiscard]] bool load_immediate_constant_buffer_operand(
+        const Sm4Operand& src, u32& loaded);
+    [[nodiscard]] bool load_output_operand(const Sm4Operand& src, u32& loaded);
+    [[nodiscard]] bool load_thread_id_operand(u32& loaded);
+    [[nodiscard]] bool load_thread_group_operand(const Sm4Operand& src,
+                                                 u32& loaded);
+    [[nodiscard]] bool load_primitive_or_gs_instance_operand(
+        const Sm4Operand& src, u32& loaded);
+    void load_raster_coverage_operand(u32& loaded);
+    [[nodiscard]] bool load_inner_coverage_operand(u32& loaded);
+    [[nodiscard]] bool load_coverage_mask_operand(u32& loaded);
+    [[nodiscard]] bool load_group_index_operand(u32& loaded);
     [[nodiscard]] bool load_vec4_modified(const Sm4Operand& src, u32& out_id);
     [[nodiscard]] bool store_vec4(const Sm4Operand& dst, u32 value_id);
     [[nodiscard]] bool indexable_temp_pointer(const Sm4Operand& operand,
@@ -372,6 +491,9 @@ private:
         u32 twin_sampler_id{0};
     };
     [[nodiscard]] u32 emit_minmax_sample(const MinMaxSample& sample);
+    /// emit_minmax_sample's phases and the ids they share (defined in
+    /// dxbc_to_spirv_minmax_sample.cpp).
+    struct MinMaxEmitter;
     /// A descriptor-table reduction (filter_id .. bias_id and sampler_id
     /// set) as a call of an out-of-line helper, one per shape: see
     /// dxbc_to_spirv_minmax_sample.cpp. @p image_type is a.image's type.
@@ -445,6 +567,12 @@ private:
     /// Whether this translation guards the raw/structured buffer operand
     /// `type` (t#/u# only; g# is bounded by its declaration).
     [[nodiscard]] bool guards_buffer(Sm4OperandType type) const;
+    /// guards_buffer, and not bound through a root descriptor
+    /// (DxbcTranslationOptions::root_descriptors).
+    [[nodiscard]] bool guards_buffer(const Sm4Operand& operand) const;
+    /// Whether register @p key (the operand's index0) of @p cls is a single
+    /// register the root signature binds as a root descriptor.
+    [[nodiscard]] bool root_descriptor_bound(DxbcRegisterClass cls, u32 key) const;
     /// A Texture3D u# bound over a W-slice window (kGuardSizeSrvSlots +
     /// slot of the size table, kVolumeUavWindowSizeShift): @p coordinate's z
     /// moved by FirstWSlice, with @p outside a bool that is true for a z at
@@ -514,6 +642,7 @@ private:
     /// Opens the split when this translation can see a raw view at that
     /// slot; the code after it is the raw branch.
     [[nodiscard]] TypedRawSplit typed_raw_begin(bool uav, u32 slot);
+    [[nodiscard]] TypedRawSplit begin_typed_view_split(u32 condition);
     /// Ends the raw branch (with @p raw_value, 0 for none) and opens the
     /// texture branch.
     void typed_raw_else(TypedRawSplit& split, u32 raw_value);
@@ -546,6 +675,32 @@ private:
     /// is an rvalue in the MSL emission).
     [[nodiscard]] u32 typed_raw_pointer(bool uav, u32 slot, u32 byte_lo,
                                         u32 byte_hi);
+    /// typed_raw_pointer from the view address words @p lo / @p hi.
+    [[nodiscard]] u32 typed_raw_pointer_at(u32 lo, u32 hi, u32 byte_lo,
+                                           u32 byte_hi, u32 vector_pointer_type = 0);
+    /// The format conversion of a raw typed load / store, one out-of-line
+    /// function each per translation (see dxbc_to_spirv_typed_raw.cpp),
+    /// named on first use and emitted by emit_typed_raw_helpers after every
+    /// caller.
+    /// The side buffer holding t#/u# @p slot's entry and the word index of
+    /// its word 0 (the direct table or the heap window's side buffer, the
+    /// same word offsets either way); false when the translation has none.
+    [[nodiscard]] bool typed_raw_entry(bool uav, u32 slot, u32& variable,
+                                       u32& base);
+    /// One load / store helper per side-buffer variable, which reads the
+    /// entry's words from `base` itself.
+    [[nodiscard]] u32 typed_raw_load_function(u32 variable);
+    [[nodiscard]] u32 typed_raw_store_function(u32 variable);
+    /// An SRV's Shader4ComponentMapping applied to a loaded value.
+    [[nodiscard]] u32 typed_raw_srv_mapping_function();
+    std::vector<std::pair<u32, u32>> m_typed_raw_load_fns;   // variable, fn
+    std::vector<std::pair<u32, u32>> m_typed_raw_store_fns;  // variable, fn
+    u32 m_typed_raw_srv_mapping_fn{0};
+    bool emit_typed_raw_helpers();
+    void emit_typed_raw_load_helper(u32 variable, u32 function, usize index);
+    void emit_typed_raw_store_helper(u32 variable, u32 function, usize index);
+    void emit_typed_raw_srv_mapping_helper();
+
     u32 m_type_ptr_physical_uint{0};
     u32 m_type_add_carry{0};
     /// The element bias in a typed_buffer_entry (kTypedBufferBiasMask); 0
@@ -560,9 +715,32 @@ private:
     /// The element count of a typed buffer view bound as @p image: the
     /// texture's width less @p bias (an id, or 0 for none) -- NumElements.
     [[nodiscard]] u32 typed_buffer_count(u32 image, u32 bias);
+    [[nodiscard]] bool legacy_atomic_uav(u32 slot) const noexcept {
+        return slot < kGuardSizeUavSlots &&
+               ((m_result.legacy_uint_uavs | m_result.legacy_sint_uavs)
+                & (1u << slot)) != 0;
+    }
+    [[nodiscard]] u32 legacy_atomic_uav_load(u32 slot, u32 var, u32 element);
     /// `word` < the bound view's size in words, or true when the frontend
     /// left the size 0 (unknown). Returns a bool id.
     [[nodiscard]] u32 buffer_word_in_bounds(bool uav, u32 slot, u32 word);
+    /// The bound view's size in words as buffer_word_in_bounds compares it:
+    /// 0xFFFFFFFF where that test is always true. A uint id.
+    [[nodiscard]] u32 buffer_word_limit(bool uav, u32 slot);
+    /// load_guarded_word_span's crossing case for a module-scope buffer: one
+    /// out-of-line function per (buffer, word count) of
+    /// `(base word, limit) -> uvec4`, each word guarded as
+    /// guarded_buffer_word_load guards it.
+    [[nodiscard]] u32 guarded_span_function(u32 variable, u32 pointer_type,
+                                            u32 count);
+    bool emit_guarded_span_helpers();
+    struct GuardedSpanHelper {
+        u32 variable{0};
+        u32 pointer_type{0};
+        u32 count{0};
+        u32 function{0};
+    };
+    std::vector<GuardedSpanHelper> m_guarded_span_helpers;
     /// Load one word through `pointer_type` from the Block member array,
     /// 0 when `in_bounds` is false (and the address is clamped to 0 so the
     /// backend never dereferences past the buffer).
@@ -593,6 +771,7 @@ private:
     [[nodiscard]] std::vector<u32> scan_uav_counters() const;
     /// The u# operands of every atomic_* / imm_atomic_* (not alloc / consume).
     [[nodiscard]] std::set<u32> scan_uav_atomics() const;
+    [[nodiscard]] u32 declare_uav_word_array(u32 slot, std::string name);
     /// Every dcl_uav_typed / dcl_uav_raw / dcl_uav_structured: u# slot -> the
     /// declaration's OpcodeToken0, whose bit 16 is the `_glc` flag.
     [[nodiscard]] std::map<u32, u32> scan_uav_declaration_tokens() const;
@@ -620,6 +799,8 @@ private:
 
     const DxbcContainer& m_container;
     const DxbcTranslationOptions& m_options;
+    /// The MSL is compiled MTLMathModeSafe (DxbcMathContract).
+    const bool m_safe_math;
     DxbcDecoder m_decoder;
     DxbcToSpirvResult m_result;
     SpirvBuilder m_builder;
@@ -783,6 +964,13 @@ private:
     [[nodiscard]] bool emit_vertex_pull_prologue();
     /// One pulled element's four lanes as uint bits.
     [[nodiscard]] u32 vertex_pull_element(const VertexPullElement& element);
+    /// vertex_pull_element: declare the physical-pointer and add-carry types.
+    void vertex_pull_ensure_types();
+    /// vertex_pull_element: the element's fetch index (vertex or instance).
+    [[nodiscard]] u32 vertex_pull_fetch_index(const VertexPullElement& element);
+    /// vertex_pull_element: whether the element lies wholly inside the view.
+    [[nodiscard]] u32 vertex_pull_inside(const VertexPullElement& element,
+                                         u32 rel_small, u32 rel_lo, u32 size);
     std::map<u32, u32> m_input_pointer_types;
     /// Vertex-stage system values that SPIR-V models as a scalar builtin
     /// rather than a location-bound varying (SV_VertexID, SV_InstanceID):
@@ -804,6 +992,11 @@ private:
         /// (DxbcTranslationOptions::line_quad_primitive_divisor).
         u32 divisor{0};
     };
+    // load_input_operand's scalar-builtin step (dxbc_to_spirv_operands.cpp);
+    // declared here, where ScalarBuiltin is complete.
+    void load_input_scalar_builtins(const Sm4Operand& src, u32 input_register,
+                                    const std::vector<ScalarBuiltin>& builtins,
+                                    u32& out_id);
     std::map<u32, std::vector<ScalarBuiltin>> m_input_scalar_builtins;
     std::map<u32, u32> m_output_vars;
     std::map<u32, u32> m_output_value_types;
@@ -822,6 +1015,17 @@ private:
     /// Reuse only a dominating load; descriptor-array indices remain part
     /// of the key and no load is hoisted out of its original branch.
     std::map<std::pair<u32, u32>, std::vector<DominatingValue>> m_view_size_values;
+    /// Sampler-state record vectors (uvec4), by (record index id, vector),
+    /// reused where a load dominates: the records are runtime-owned and
+    /// immutable for the draw, like the view limits above.
+    std::map<std::pair<u32, u32>, std::vector<DominatingValue>> m_sampler_record_vectors;
+    u32 m_type_ptr_storage_buffer_uvec4{0};
+    /// Vector @p vec of sampler-state record @p record, loaded once where
+    /// it dominates.
+    [[nodiscard]] u32 sampler_record_vector(u32 record, u32 vec);
+    /// The records of every single (non-array) sampler, loaded in main's
+    /// entry block so each sample reads their words from those loads.
+    void emit_sampler_record_preloads();
     std::map<u32, u32> m_cbuffer_sizes;   // CB slot -> vec4 count
     std::vector<std::array<float, 4>> m_immediate_constants;
     std::string m_immediate_constants_failure;
@@ -863,6 +1067,16 @@ private:
     std::set<u32> m_uav_1d;
     /// Resource return type of a typed UAV: 3 = SINT, 4 = UINT, 5 = FLOAT.
     std::map<u32, u32> m_uav_return_types;
+    std::set<u32> m_uav_atomic_slots;
+    [[nodiscard]] static bool is_float_uav_return(u32 return_type) {
+        return return_type == 1u || return_type == 2u || return_type == 5u;
+    }
+    [[nodiscard]] bool uses_uint_uav_view(u32 slot, u32 return_type) const {
+        return m_options.typed_uav_uint_views && is_float_uav_return(return_type) &&
+               m_uav_atomic_slots.contains(slot);
+    }
+    bool m_has_globally_coherent_uav{false};
+    u32 m_legacy_globally_coherent_uavs{0};
     /// Float typed UAVs declared as uint images for their atomics
     /// (DxbcTranslationOptions::typed_uav_uint_views): loads return the
     /// texel's bits as x and (0, 0, 1.0) in yzw.
@@ -921,7 +1135,7 @@ private:
     std::map<u32, u32> m_typed_buffer_srv_vars;
     std::map<u32, u32> m_typed_buffer_srv_return_types;
     /// ByteAddressBuffer SRVs (`dcl_resource_raw`). Byte-addressed and read as
-    /// 32-bit words with no format at all, so — unlike a typed buffer — a
+    /// 32-bit words with no format at all, so -- unlike a typed buffer -- a
     /// storage buffer of words is the exact model: slot -> variable id.
     std::map<u32, u32> m_raw_srv_vars;
     /// Acceleration structures (t# range ID -> variable), ray queries and
@@ -955,6 +1169,9 @@ private:
         DxbcResolvedBinding resolved;
         /// A 5.1 range of more than one register: a descriptor array.
         bool is_array{false};
+        bool heap_window_uint_alias{false};
+        u32 uint_alias_variable{0};
+        u32 uint_alias_pointer_type{0};
         u32 variable{0};
         /// The pointer type of one descriptor -- the variable's own type for
         /// a single register, its element's for an array.
@@ -1001,10 +1218,8 @@ private:
     /// The window buffer residency buffer (heap_window.residency_binding),
     /// declared on first use.
     u32 m_heap_window_residency_var{0};
-    /// The declared length of every window array: twice
-    /// kDescriptorHeapWindowLength when the shader may read the auxiliary
-    /// region (kDescriptorHeapWindowAuxBinding: tiled status or a UAV
-    /// counter), so all of them alias the argument buffer at one length.
+    /// Common length of every window array, including any auxiliary and
+    /// uint alias regions the shader may read.
     [[nodiscard]] u32 heap_window_length();
     i32 m_heap_window_length{-1};
     /// The heap's descriptor count `limit` (params word 0). 0 after fail().
@@ -1017,6 +1232,11 @@ private:
     [[nodiscard]] u32 declare_heap_window_aux(u32 binding, u32 element_type,
                                               SpvStorageClass storage,
                                               const std::string& name);
+    [[nodiscard]] u32 declare_heap_window_overlay(u32 binding, u32 element_type,
+                                                  SpvStorageClass storage,
+                                                  const std::string& name);
+    [[nodiscard]] u32 heap_window_uint_alias_pointer(const Sm4Operand& operand,
+                                                    const ResourceRange& range);
     /// u# keys whose counter is a heap window's auxiliary counter array.
     std::set<u32> m_window_counter_slots;
     /// The range is a heap window (its run is in heap_window.descriptor_set).
@@ -1029,6 +1249,47 @@ private:
     /// @p range that covers @p element maps it to, or the sentinel slot
     /// `limit` (DxbcTranslationOptions::heap_window). 0 after fail().
     [[nodiscard]] u32 heap_window_slot(const ResourceRange& range, u32 element);
+    [[nodiscard]] u32 heap_window_slot_uncached(const ResourceRange& range, u32 element);
+    /// heap_window_slot's results by (window array variable, element id),
+    /// reused where one dominates: the heap's parameters are immutable for
+    /// the draw.
+    std::map<std::pair<u32, u32>, std::vector<DominatingValue>> m_heap_window_slots;
+    std::set<u32> m_literal_direct_heap_ranges;
+    bool m_unproven_direct_heap_access{false};
+    void finalize_direct_heap_indices();
+    struct TableHeapUses {
+        std::vector<u32> offsets;
+        bool dynamic{false};
+        u8 residues{0};
+        u32 largest_literal{0};
+        bool unknown_bound{false};
+        std::optional<HeapWindowUpperBound> upper_bound;
+    };
+    using DescriptorBound = HeapWindowUpperBound;
+    using DescriptorBoundLanes = std::array<std::optional<DescriptorBound>, 4>;
+    using DescriptorBounds = std::map<u32, DescriptorBoundLanes>;
+    DescriptorBounds m_descriptor_bounds;
+    struct DescriptorBoundBranch {
+        DescriptorBounds entry;
+        std::optional<DescriptorBounds> then_arm;
+    };
+    std::vector<DescriptorBoundBranch> m_descriptor_bound_branches;
+    void update_descriptor_bound_flow(Sm4Opcode opcode);
+    void forget_descriptor_bounds(const Sm4Operand& dst);
+    [[nodiscard]] DescriptorBoundLanes descriptor_instruction_bounds(
+        Sm4Opcode opcode, Sm4Operand& destination);
+    [[nodiscard]] std::optional<DescriptorBound> descriptor_offset_bound(
+        const Sm4Operand& operand, u32 lower) const;
+    /// Low two bits of ordinary temp components within a guest basic block.
+    /// An absent register or a full component mask permits every value.
+    std::map<u32, std::array<u8, 4>> m_descriptor_index_residues;
+    void forget_descriptor_index_residues(const Sm4Operand& dst);
+    void note_descriptor_index_imad(const Sm4Operand& dst, const Sm4Operand& a,
+                                    const Sm4Operand& b, const Sm4Operand& c);
+    [[nodiscard]] u8 descriptor_index_residues(const Sm4Operand& operand, u32 lower) const;
+    std::map<u32, TableHeapUses> m_table_heap_uses;
+    bool m_unproven_table_heap_access{false};
+    void finalize_table_heap_offsets();
     /// Word @p word of heap slot @p slot's side record. 0 after fail().
     [[nodiscard]] u32 heap_window_side_word(u32 slot, u32 word);
     /// The range @p range_id of the t# or u# class is a heap window.
@@ -1041,6 +1302,18 @@ private:
     }
     /// One word of s# `sampler`'s record (sampler_state_buffer).
     [[nodiscard]] u32 sampler_state_word(const Sm4Operand& sampler, u32 word);
+    /// `gate && (flags & bit) != 0` (a bool id; no gate when @p gate is 0),
+    /// reused where one dominates.
+    [[nodiscard]] u32 sampler_flag(u32 flags, u32 bit, u32 gate);
+    /// The masked flags word of record @p record (sampler_state_word's
+    /// kSamplerStateFlagsWord), reused where one dominates.
+    [[nodiscard]] u32 sampler_flags_word(u32 record);
+    std::map<std::tuple<u32, u32, u32>, std::vector<DominatingValue>> m_sampler_derived;
+    /// The sampler-state record index of s# @p sampler (a uint id).
+    [[nodiscard]] u32 sampler_record_index(const Sm4Operand& sampler);
+    /// A literal operand's 32-bit value (the component a scalar read
+    /// takes); false for anything but an unmodified immediate.
+    [[nodiscard]] static bool immediate_uint(const Sm4Operand& operand, u32& value);
     /// The bound view's size in 32-bit words (view_size_buffer). 0 after
     /// fail(). `range_id` is the operand's index0.
     [[nodiscard]] u32 view_size_words(bool uav, u32 range_id);
@@ -1052,7 +1325,7 @@ private:
     [[nodiscard]] u32 descriptor_slot_index(bool uav, u32 range_id);
     /// True when the descriptor is null (null_descriptors). 0 when this
     /// translation has no flag buffer for the class.
-    [[nodiscard]] u32 descriptor_is_null(bool uav, u32 range_id);
+    [[nodiscard]] u32 descriptor_is_null(bool uav, u32 range_id, bool uint_alias = false);
     u32 m_sampler_biases{0};
     u32 m_dispatch_thread_id{0};
     u32 m_group_id{0};
@@ -1223,8 +1496,7 @@ private:
     /// dcl_stream m0..m3 (bit n); stream 0 alone when none is declared.
     u32 m_gs_stream_mask{0};
     /// Pass A: the vertex shader writes its outputs into the expansion input
-    /// buffer as well as to the rasteriser. See
-    /// .docs/design-geometry-shader-emulation.md.
+    /// buffer as well as to the rasteriser.
     [[nodiscard]] bool vs_capture() const {
         return m_container.stage == ShaderStage::Vertex &&
                m_options.capture_vertex_outputs_to_buffer;
@@ -1249,18 +1521,35 @@ private:
     bool m_emitted_early_return{false};
     /// True when this geometry shader is being lowered to a compute shader
     /// that expands primitives into a buffer (Metal has no geometry stage).
-    /// See .docs/design-geometry-shader-emulation.md. Asked by every site that
-    /// would otherwise emit a geometry-stage construct, so the mode cannot be
-    /// honoured in one place and missed in another.
+    /// Asked by every site that would otherwise emit a geometry-stage
+    /// construct, so the mode cannot be honoured in one place and missed in
+    /// another.
     [[nodiscard]] bool gs_as_compute() const {
         return m_container.stage == ShaderStage::Geometry &&
                m_options.emulate_geometry_with_compute;
     }
     /// A hull shader lowered to a per-patch compute kernel, and a domain
-    /// shader lowered to a TessellationEvaluation module fed by its buffers
-    /// (.docs/design-tessellation-emulation.md).
-    // ---- WS5 begin ----
-    /// A geometry shader lowered for a mesh pipeline (WS5 D2).
+    /// shader lowered to a TessellationEvaluation module fed by its buffers.
+    /// A vertex shader that culls its own primitives
+    /// (DxbcTranslationOptions::vertex_cull_corner_vertices): the translated
+    /// program is a function `main` runs once per corner, with the corner's
+    /// vertex index and base vertex in Private variables that stand in for
+    /// the VertexIndex / BaseVertex builtins.
+    [[nodiscard]] bool vs_corner() const {
+        return m_container.stage == ShaderStage::Vertex &&
+               m_options.vertex_cull_corner_vertices != 0;
+    }
+    bool emit_vertex_corner_main(u32 body);
+    bool emit_vertex_instance_cull_epilogue();
+    [[nodiscard]] u32 vertex_cull_distance_out(u32 bits);
+    [[nodiscard]] u32 culled_vertex_position();
+    void emit_culled_vertex_position(u32 culled);
+    [[nodiscard]] u32 corner_private_builtin(SpvBuiltIn builtin);
+    u32 m_corner_vertex_var{0};       ///< Private: VertexIndex of the corner
+    u32 m_corner_base_vertex_var{0};  ///< Private: BaseVertex of the draw
+    u32 m_corner_instance_var{0};     ///< Private: InstanceIndex of the corner
+    u32 m_cull_original_start_var{0}; ///< Private: Original StartInstanceLocation
+    /// A geometry shader lowered for a mesh pipeline.
     [[nodiscard]] bool gs_as_mesh() const {
         return gs_as_compute() && m_options.emulate_geometry_with_mesh;
     }
@@ -1270,7 +1559,6 @@ private:
     u32 m_gs_mesh_local_var{0};       ///< Private: index in the threadgroup
     u32 m_gs_mesh_invocation_var{0};  ///< Private: invocation from main
     u32 m_gs_mesh_threads{0};         ///< K
-    // ---- WS5 end ----
     [[nodiscard]] bool hs_as_compute() const {
         return m_container.stage == ShaderStage::Hull &&
                m_options.emulate_tessellation;
@@ -1440,6 +1728,16 @@ private:
     }
     void declare_raster_emulation_inputs();
     bool emit_raster_emulation_prologue();
+    /// emit_raster_emulation_prologue's steps (dxbc_to_spirv_raster.cpp):
+    /// the state they share, and one function per step.
+    struct RasterPrologue;
+    void emit_raster_edge_buffer_loads(RasterPrologue& rp);
+    void load_raster_primitive_and_pixel(RasterPrologue& rp);
+    void emit_raster_aliased_line_coverage(RasterPrologue& rp);
+    void emit_raster_target_independent_coverage(RasterPrologue& rp);
+    void emit_raster_conservative_coverage(RasterPrologue& rp);
+    void emit_raster_centroid_inputs();
+    void emit_raster_demote_uncovered(u32 covered);
     /// The forced pattern's offset of sample @p index (an int id), in
     /// pixels from the centre, as MSL interpolate_at_offset takes it.
     [[nodiscard]] u32 raster_sample_offset(u32 index);
@@ -1485,24 +1783,180 @@ private:
                                            u32 sample_controls);
     [[nodiscard]] bool translate_flow_control_operation(
         u32 opcode_token, Sm4Opcode opcode, u32 sample_controls);
+    // One per opcode group of translate_flow_control_operation.
+    [[nodiscard]] bool translate_flow_geometry_stream(Sm4Opcode opcode);
+    [[nodiscard]] bool translate_flow_call(u32 opcode_token,
+                                           u32 sample_controls);
+    [[nodiscard]] bool translate_flow_callc(u32 opcode_token,
+                                            u32 sample_controls);
+    [[nodiscard]] bool translate_flow_switch(u32 opcode_token,
+                                             u32 sample_controls);
+    [[nodiscard]] bool translate_flow_case(u32 opcode_token,
+                                           u32 sample_controls);
+    [[nodiscard]] bool translate_flow_default(u32 opcode_token,
+                                              u32 sample_controls);
+    [[nodiscard]] bool translate_flow_endswitch(u32 opcode_token,
+                                                u32 sample_controls);
+    [[nodiscard]] bool translate_flow_loop(u32 opcode_token,
+                                           u32 sample_controls);
+    [[nodiscard]] bool translate_flow_endloop(u32 opcode_token,
+                                              u32 sample_controls);
+    [[nodiscard]] bool translate_flow_loop_control(
+        u32 opcode_token, Sm4Opcode opcode, u32 sample_controls);
+    [[nodiscard]] bool translate_flow_conditional_loop_control(
+        u32 opcode_token, Sm4Opcode opcode, u32 sample_controls);
+    [[nodiscard]] bool translate_flow_if(u32 opcode_token,
+                                         u32 sample_controls);
+    [[nodiscard]] bool translate_flow_else();
+    [[nodiscard]] bool translate_flow_endif();
+    [[nodiscard]] bool translate_flow_retc(u32 opcode_token,
+                                           u32 sample_controls);
+    [[nodiscard]] bool translate_flow_discard(u32 opcode_token);
     [[nodiscard]] bool translate_integer_operation(
         u32 opcode_token, Sm4Opcode opcode, u32 sample_controls);
+    [[nodiscard]] bool translate_integer_iadd();
+    [[nodiscard]] bool translate_integer_ineg();
+    [[nodiscard]] bool translate_integer_udiv();
+    [[nodiscard]] bool translate_integer_uaddc_usubb(Sm4Opcode opcode);
+    [[nodiscard]] bool translate_integer_imad();
+    [[nodiscard]] bool translate_integer_imul();
+    [[nodiscard]] bool translate_integer_umad();
+    [[nodiscard]] bool translate_integer_msad();
+    [[nodiscard]] bool translate_integer_imin_imax(Sm4Opcode opcode);
+    [[nodiscard]] bool translate_integer_umul();
+    [[nodiscard]] bool translate_integer_umin_umax(Sm4Opcode opcode);
     [[nodiscard]] bool translate_bitwise_operation(
         u32 opcode_token, Sm4Opcode opcode, u32 sample_controls);
+    // translate_bitwise_operation's per-opcode steps.
+    [[nodiscard]] bool translate_bitwise_ushr();
+    [[nodiscard]] bool translate_bitwise_ishr_ishl(Sm4Opcode opcode);
+    [[nodiscard]] bool translate_bitwise_bit_scan_count(Sm4Opcode opcode);
+    [[nodiscard]] bool translate_bitwise_bfe(Sm4Opcode opcode);
+    [[nodiscard]] bool translate_bitwise_bfi();
+    [[nodiscard]] bool translate_bitwise_bfrev();
+    [[nodiscard]] bool translate_bitwise_logic(Sm4Opcode opcode);
+    [[nodiscard]] bool translate_bitwise_not();
     [[nodiscard]] bool translate_float_operation(
         u32 opcode_token, Sm4Opcode opcode, u32 sample_controls);
+    // translate_float_operation's per-opcode steps.
+    [[nodiscard]] bool translate_float_mov();
+    [[nodiscard]] bool translate_float_add();
+    [[nodiscard]] bool translate_float_mul();
+    [[nodiscard]] bool translate_float_div();
+    [[nodiscard]] bool translate_float_rcp();
+    [[nodiscard]] bool translate_float_rsq();
+    [[nodiscard]] bool translate_float_sqrt();
+    [[nodiscard]] bool translate_float_round(Sm4Opcode opcode);
+    [[nodiscard]] bool translate_float_exp_log(Sm4Opcode opcode);
+    [[nodiscard]] bool translate_float_deriv(Sm4Opcode opcode);
+    [[nodiscard]] bool translate_float_sincos();
+    [[nodiscard]] bool translate_float_dot(Sm4Opcode opcode);
+    [[nodiscard]] bool translate_float_mad();
+    [[nodiscard]] bool translate_float_max();
+    [[nodiscard]] bool translate_float_min();
+    [[nodiscard]] bool translate_float_frc();
     [[nodiscard]] bool translate_compare_convert_operation(
         u32 opcode_token, Sm4Opcode opcode, u32 sample_controls);
+    // translate_compare_convert_operation's per-opcode steps.
+    [[nodiscard]] bool translate_half_float_conversion(Sm4Opcode opcode);
+    [[nodiscard]] bool translate_float_not_equal(Sm4Opcode opcode);
+    [[nodiscard]] bool translate_integer_compare(Sm4Opcode opcode);
+    [[nodiscard]] bool translate_ordered_float_compare(Sm4Opcode opcode);
+    [[nodiscard]] bool translate_ftoi();
+    [[nodiscard]] bool translate_ftou();
+    [[nodiscard]] bool translate_itof();
+    [[nodiscard]] bool translate_utof();
+    [[nodiscard]] bool translate_movc();
+    [[nodiscard]] bool translate_swapc();
     [[nodiscard]] bool translate_resource_query_operation(
         u32 opcode_token, Sm4Opcode opcode, u32 sample_controls);
+    // translate_resource_query_operation's per-opcode steps.
+    [[nodiscard]] bool translate_resinfo(u32 opcode_token, u32 sample_controls);
+    [[nodiscard]] bool translate_bufinfo();
+    [[nodiscard]] bool translate_sample_info_or_pos(u32 opcode_token,
+                                                    Sm4Opcode opcode);
+    [[nodiscard]] bool translate_lod();
+    [[nodiscard]] bool translate_eval(Sm4Opcode opcode);
     [[nodiscard]] bool translate_typed_resource_operation(
         u32 opcode_token, Sm4Opcode opcode, u32 sample_controls);
+    // translate_typed_resource_operation's per-opcode steps
+    // (dxbc_to_spirv_op_typed.cpp).
+    [[nodiscard]] bool translate_ld(u32 sample_controls);
+    [[nodiscard]] bool translate_ld_typed_buffer(const Sm4Operand& dst,
+                                                 const Sm4Operand& address,
+                                                 const Sm4Operand& resource,
+                                                 u32 buffer_var);
+    [[nodiscard]] bool translate_ld_ms(u32 sample_controls);
+    [[nodiscard]] bool translate_ld_uav_typed(u32 opcode_token,
+                                              u32 sample_controls);
+    [[nodiscard]] bool translate_store_uav_typed(u32 opcode_token,
+                                                 u32 sample_controls);
     [[nodiscard]] bool translate_buffer_operation(
         u32 opcode_token, Sm4Opcode opcode, u32 sample_controls);
+    // translate_buffer_operation's per-opcode steps.
+    [[nodiscard]] bool translate_store_raw();
+    [[nodiscard]] bool translate_ld_raw();
+    [[nodiscard]] bool translate_sync(u32 opcode_token);
+    [[nodiscard]] bool translate_ld_structured();
+    [[nodiscard]] bool translate_store_structured();
     [[nodiscard]] bool translate_atomic_operation(
         u32 opcode_token, Sm4Opcode opcode, u32 sample_controls);
+    /// translate_atomic_operation's steps (dxbc_to_spirv_op_atomic.cpp):
+    /// the counter forms, then the memory forms in the order they run.
+    /// AtomicOpState carries what one memory step hands the next.
+    [[nodiscard]] bool translate_atomic_counter(Sm4Opcode opcode);
+    [[nodiscard]] bool translate_atomic_memory(Sm4Opcode opcode);
+    struct AtomicOpState;
+    [[nodiscard]] bool atomic_decode_operands(AtomicOpState& s,
+                                              Sm4Opcode opcode);
+    [[nodiscard]] bool atomic_resolve_target(AtomicOpState& s,
+                                             Sm4Opcode opcode);
+    [[nodiscard]] bool atomic_load_operands(AtomicOpState& s,
+                                            Sm4Opcode opcode);
+    void atomic_typed_pointer(AtomicOpState& s);
+    void atomic_word_pointer(AtomicOpState& s);
+    void atomic_emit_guarded(AtomicOpState& s, Sm4Opcode opcode);
     [[nodiscard]] bool translate_sample_operation(
         u32 opcode_token, Sm4Opcode opcode, u32 sample_controls);
+    /// translate_sample_operation's steps, in the order it runs them
+    /// (dxbc_to_spirv_op_sample.cpp). SampleOpState carries what one step
+    /// hands the next.
+    struct SampleOpState;
+    [[nodiscard]] bool sample_op_decode_operands(SampleOpState& s);
+    [[nodiscard]] bool sample_op_immediate_offset(SampleOpState& s,
+                                                  u32 sample_controls);
+    [[nodiscard]] bool sample_op_dynamic_offset(SampleOpState& s,
+                                                u32 sample_controls);
+    [[nodiscard]] bool sample_op_resolve_image(SampleOpState& s);
+    [[nodiscard]] bool sample_op_programmable_offset(SampleOpState& s);
+    [[nodiscard]] bool sample_op_reference_and_lod(SampleOpState& s);
+    void sample_op_sampler_lod_bias(SampleOpState& s);
+    [[nodiscard]] bool sample_op_gradients(SampleOpState& s);
+    [[nodiscard]] bool sample_op_dynamic_state(SampleOpState& s);
+    void sample_op_border_twin(SampleOpState& s);
+    [[nodiscard]] bool sample_op_push_minmax(SampleOpState& s, bool& handled);
+    [[nodiscard]] u32 sample_op_blend_border(u32 lo, u32 hi, u32 border);
+    [[nodiscard]] u32 sample_op_border_float_to_texel(SampleOpState& s,
+                                                      u32 blended);
+    [[nodiscard]] u32 sample_op_load_twin_image(SampleOpState& s);
+    template <typename Yes, typename No>
+    [[nodiscard]] u32 sample_op_choose_vec4(SampleOpState& s, u32 cond,
+                                            Yes&& yes, No&& no);
+    template <typename BlendWithTwin>
+    [[nodiscard]] u32 sample_op_with_dynamic_border(
+        SampleOpState& s, u32 plain, BlendWithTwin&& blend_with_twin);
+    [[nodiscard]] u32 sample_op_emit_gather_compare(SampleOpState& s,
+                                                    u32 sampled_image);
+    [[nodiscard]] u32 sample_op_emit_gather(SampleOpState& s,
+                                            u32 sampled_image);
+    [[nodiscard]] u32 sample_op_emit_comparison(SampleOpState& s,
+                                                u32 sampled_image);
+    [[nodiscard]] u32 sample_op_emit_sample(SampleOpState& s,
+                                            u32 sampled_image);
+    [[nodiscard]] u32 sample_op_emit_ordinary(SampleOpState& s);
+    [[nodiscard]] u32 sample_op_emit_reduced(SampleOpState& s,
+                                             bool with_border);
+    [[nodiscard]] bool sample_op_tiled_status(SampleOpState& s);
     /// oStencilRef: FragStencilRefEXT.
     u32 m_stencil_output{0};
     /// SV_ClipDistance components in clip-array order, {register, component},

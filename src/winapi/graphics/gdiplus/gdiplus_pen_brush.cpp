@@ -3,10 +3,9 @@
 /// @brief GDI+ area: brushes (solid, hatch, texture, linear and path
 /// gradients) and the brush fill (see gdiplus_pen_brush.hpp).
 ///
-/// Every value below that Learn does not state comes from the winoracle
-/// probe tools/oracle_probe/gdiplus_brush_probe.c; the probe row is named
-/// where a rule is not obvious. Contract notes and deviations:
-/// .docs/contracts/gdiplus/pen_brush.md.
+/// Every value below that Learn does not state comes from the winoracle probe
+/// tools/oracle_probe/gdiplus_brush_probe.c; the probe row is named where a
+/// rule is not obvious.
 
 #include "winapi/graphics/gdiplus/gdiplus_pen_brush.hpp"
 #include "winapi/graphics/gdiplus/gdiplus.hpp"
@@ -22,7 +21,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 namespace {
 
@@ -1229,7 +1228,9 @@ Status make_path_gradient(GdiplusManager& mgr, Marshaler& m, std::vector<PointF>
 
 }  // namespace
 
-void register_pen_brush(GdiplusManager& mgr, HandlerMap& map) {
+namespace {
+
+void register_solid_and_texture_brushes(GdiplusManager& mgr, HandlerMap& map) {
     auto& objs = mgr.objects();
 
     // ---- Brush --------------------------------------------------------------
@@ -1370,7 +1371,9 @@ void register_pen_brush(GdiplusManager& mgr, HandlerMap& map) {
     def_transforms(mgr, map, BrushTypeTextureFill, "GdipGetTextureTransform", "GdipSetTextureTransform",
                    "GdipResetTextureTransform", "GdipMultiplyTextureTransform", "GdipTranslateTextureTransform",
                    "GdipScaleTextureTransform", "GdipRotateTextureTransform");
+}
 
+void register_linear_gradient_brushes(GdiplusManager& mgr, HandlerMap& map) {
     // ---- LinearGradientBrush ------------------------------------------------------
     def(map, "GdipCreateLineBrush", [&mgr](Marshaler& m) {
         const GuestAddr a = m.arg_ptr(0), b = m.arg_ptr(1);
@@ -1483,7 +1486,9 @@ void register_pen_brush(GdiplusManager& mgr, HandlerMap& map) {
     def_transforms(mgr, map, BrushTypeLinearGradient, "GdipGetLineTransform", "GdipSetLineTransform",
                    "GdipResetLineTransform", "GdipMultiplyLineTransform", "GdipTranslateLineTransform",
                    "GdipScaleLineTransform", "GdipRotateLineTransform");
+}
 
+void register_path_gradient_brushes(GdiplusManager& mgr, HandlerMap& map) {
     // ---- PathGradientBrush ------------------------------------------------------
     // NULL points: OutOfMemory for the REAL form, InvalidParameter for the
     // INT form (probe "pg null pts st=3", "pgI ... null st=2").
@@ -1694,6 +1699,14 @@ void register_pen_brush(GdiplusManager& mgr, HandlerMap& map) {
                    "GdipResetPathGradientTransform", "GdipMultiplyPathGradientTransform",
                    "GdipTranslatePathGradientTransform", "GdipScalePathGradientTransform",
                    "GdipRotatePathGradientTransform");
+}
+
+} // namespace
+
+void register_pen_brush(GdiplusManager& mgr, HandlerMap& map) {
+    register_solid_and_texture_brushes(mgr, map);
+    register_linear_gradient_brushes(mgr, map);
+    register_path_gradient_brushes(mgr, map);
 }
 
 }  // namespace vitreo::winapi::gdip

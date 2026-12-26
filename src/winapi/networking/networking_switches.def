@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/winapi/networking (ws2_32, winhttp, secur32, iphlpapi, ...).
+// No include guard: this file is included several times with different VITREO_SWITCH
+// definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// Read on every connect, never latched: tests set and unset it between calls.
+VITREO_SWITCH(connect_wait_ms, "VITREO_CONNECT_WAIT_MS", Integer, U64Digits, 0,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Milliseconds a non-blocking connect waits for completion before "
+              "returning (0: do not wait)")
+// ws2_perf_enabled() also accepts VITREO_IO_STATS (shared, still raw) and the
+// net_stats_marker row below.
+VITREO_SWITCH(net_stats, "VITREO_NET_STATS", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Count socket calls and append the totals to "
+              "/tmp/vitreo_netstats.log")
+VITREO_SWITCH(recv_sha1, "VITREO_RECV_SHA1", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Keep a running SHA-1 of every socket's received bytes and log "
+              "it at close")
+VITREO_SWITCH(recv_verify, "VITREO_RECV_VERIFY", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Read each recv back from guest memory and compare it to the "
+              "host buffer")
+VITREO_SWITCH(sspi_diag, "VITREO_SSPI_DIAG", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Trace SSPI buffer descriptors and the head of decrypted "
+              "plaintext")
+// The table is on unless the value is exactly "0".
+VITREO_SWITCH(tcptable, "VITREO_TCPTABLE", Flag, Not0Exact, On, FirstUse,
+              NoMarker, User, NoEmitter,
+              "0 restores the old GetExtendedTcpTable stub "
+              "(ERROR_NOT_SUPPORTED)")
+VITREO_SWITCH(tls_dump, "VITREO_TLS_DUMP", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Dump the TLS records the guest sends and receives on a socket")
+// The site applies std::atoi and its own 1..65535 check to the text.
+VITREO_SWITCH(tls_redirect_port, "VITREO_TLS_REDIRECT_PORT", String, String,
+              nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "Redirect every IPv4 port-443 connect to 127.0.0.1:<port> "
+              "(tls_intercept_server diagnostic)")
+VITREO_SWITCH(tls_ring, "VITREO_TLS_RING", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Dump the TLS trace ring when the guest sends a terminal "
+              "handshake record, without enabling whole-process tracing")
+VITREO_SWITCH(winhttp_diag, "VITREO_WINHTTP_DIAG", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Log the first 512 WinHTTP operations to stderr")
+VITREO_SWITCH(ws2_connect_diag, "VITREO_WS2_CONNECT_DIAG", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Log every connect with its address, native result and "
+              "Windows error")
+VITREO_SWITCH(wsa_event_diag, "VITREO_WSA_EVENT_DIAG", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Trace WSAEventSelect and WSAWaitForMultipleEvents")
+VITREO_SWITCH(http_log_marker, "/tmp/vitreo-http-log", Marker, None, Off,
+              FirstUse, Exists, User, NoEmitter,
+              "Write each WinHTTP exchange to /tmp/vitreo-http-log.d/<pid>.txt")
+VITREO_SWITCH(net_stats_marker, "/tmp/vitreo-net-stats", Marker, None, Off,
+              FirstUse, Exists, User, NoEmitter,
+              "Enable the socket counters and the per-pid UDP census for a "
+              "store-launched guest that does not inherit the environment")
+VITREO_SWITCH(net_record_marker, "/tmp/vitreo-net-record", Marker, None, Off,
+              FirstUse, Exists, User, NoEmitter,
+              "Record every socket, lookup, HTTP, TLS and adapter call (numbers "
+              "and address classes only) to /tmp/vitreo-net-record.d/<pid>.txt")

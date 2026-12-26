@@ -19,7 +19,7 @@
 ///    passes untouched.
 
 #include <vitreo/common.hpp>
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 
 namespace vitreo::winapi::ansi_char_message {
 

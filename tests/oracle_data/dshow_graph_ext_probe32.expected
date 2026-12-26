@@ -1,0 +1,265 @@
+-- aggregation
+agg_non_iunknown hr=0x80004002 ppv_null=1
+agg_iunknown hr=0x00000000 outer_refs=1 qi=0 addref=0 release=0
+inner_qi_gb hr=0x00000000 outer_addref_delta=1 same_as_inner=0
+iface_qi_delegates hr=0x00000000 outer_qi_delta=1
+iface_release outer_release_delta=1 ret=2
+inner_qi_iunknown hr=0x00000000 same=1
+inner_release1=1
+inner_release2=0
+== graph nothread=0
+mf_getclassid hr=0x00000000
+mf_clsid={E436EBB3-524F-11CE-9F53-0020AF0BA770}
+mf_getstate hr=0x00000000 state=0
+mf_getstate_null hr=0x80004003
+mf_getsync_initial hr=0x00000000 null=1
+mf_after_default hr=0x00000000 get=0x00000000 nonnull=1
+mf_setsync_null hr=0x00000000 get=0x00000001 null=1
+mf_setsync_sys hr=0x00000000 get=0x00000000 same=1
+mf_pause hr=0x00000000 state_hr=0x00000000 state=1
+mf_run hr=0x00000000 state_hr=0x00000000 state=2
+mf_stop hr=0x00000000 state_hr=0x00000000 state=0
+fg2_reconnectex_null hr=0x80004003
+fg2_renderex_null hr=0x80004003
+fg2_renderex_badflag hr=0x80070057
+fg2_renderex_reserved hr=0x80070057
+fg3_setsyncex_null hr=0x00000000
+fg3_setsyncex_sys hr=0x80004003
+bv2_aspect hr=0x80004002 x=7 y=7
+vfs_canstep0 hr=0x00000001
+vfs_canstep1 hr=0x00000001
+vfs_step1 hr=0x8004028e
+vfs_step0 hr=0x8004028e
+vfs_cancel hr=0x00000000
+ows_getsite_initial hr=0x80004002 null=0
+ows_setsite hr=0x00000000 plain_refs=1
+ows_getsite hr=0x00000000 same=1 plain_refs=2
+ows_getsite_other_iid hr=0x80004002 null=1
+ows_setsite_null hr=0x00000000 plain_refs=1
+gst_findup_null FAULT
+gst_sync_true hr=0x00000000
+gst_sync_false hr=0x00000000
+gst_latency hr=0x80004005
+op_query hr=0x80004002 total=0 current=0
+op_abort hr=0x80004002
+stats_count hr=0x00000000 count=0
+stats_getindex_nocreate hr=0x80070490 idx=7
+stats_getindex_create hr=0x00000000 idx=0
+stats_add hr=0x00000000
+stats_byindex hr=0x00000000 name=vitreo count=2 last=4 avg=3 sd=1.41421 min=2 max=4
+stats_byname hr=0x00000000 idx=0 count=2
+stats_count2 hr=0x00000000 count=1
+stats_byindex_bad hr=0x80070057
+stats_reset hr=0x00000000
+stats_count3 hr=0x00000000 count=1
+stats_after_reset hr=0x00000000 count=0
+stats_typeinfocount hr=0x00000000 n=1
+fc_start_null hr=0x80040226
+fc_pause_null hr=0x80040225
+fc_stop_null hr=0x00000000
+fc_remove_null hr=0x80004003
+gc_starttime hr=0x80040227 t=0
+gc_getflags_null hr=0x80004003
+gc_setflags_null hr=0x80004003
+gc_enumcache hr=0x00000000 nonnull=1
+gc_enumcache_next hr=0x00000001 n=0
+gc_remove_cache_null hr=0x80004003
+gc_reconnect_null hr=0x80070057
+gc_reconfigure_null FAULT
+gc_pushthrough_null FAULT
+gc_removeex_null hr=0x80004003
+gv versions v0=0 after_add=1 after_remove=2 add=0x00000000 rm=0x00000000 null=0x80004003
+gc_addcache_in_graph hr=0x00000000
+gc_getflags hr=0x8004025f flags=7
+gc_setflags hr=0x8004025f get=0x8004025f flags=7
+gc_setflags_bad hr=0x80070057
+gc_addcache_out hr=0x00000001
+gc_addcache_twice hr=0x00000001
+gc_enumcache2_next hr=0x00000000 n=1 same=1
+gc_removecache hr=0x00000000
+gc_removecache_again hr=0x00000001
+gc_removeex hr=0x00000000
+ps_getclassid hr=0x00000000
+ps_clsid={E436EBB3-524F-11CE-9F53-0020AF0BA770}
+ps_isdirty hr=0x00000000
+ps_sizemax hr=0x00000000 size=44
+ps_save hr=0x00000000 bytes=90
+ps_save_bytes=30003000300033000d000a00460049004c0054004500520053000d000a0043004f004e004e0045004300540049004f004e0053000d000a0043004c004f0043004b0020003000200030003000300030000d000a0045004e004400
+ps_isdirty_after_save hr=0x00000001
+qc_stream hr=0x00000000
+qc_presentation hr=0x00000000
+sp_query_unregistered hr=0x80004002 null=1
+rsp_register hr=0x00000000 refs=2
+rsp_register_twice hr=0x80004005 refs=2
+sp_query hr=0x00000000 same=1 refs=3
+sp_query_other_iid hr=0x80004002 null=1
+rsp_unregister hr=0x00000000 refs=1
+rsp_unregister_again hr=0x00000000
+sp_query_after_unregister hr=0x80004002
+rm_register hr=0x80004001 token=-7
+rm_register_again hr=0x80004001 token=-7
+rm_registergroup hr=0x80004001 token=-7
+rm_setfocus hr=0x00000000
+rm_releasefocus hr=0x00000000
+marshal_class_inproc hr=0x00000000
+marshal_clsid_inproc={0000033A-0000-0000-C000-000000000046}
+marshal_class_local hr=0x00000000
+marshal_clsid_local={00000359-0000-0000-C000-000000000046}
+marshal_size_inproc hr=0x00000000 size=28
+rm_request hr=0x80070057
+rm_notifyacquire hr=0x8000ffff
+rm_notifyrelease hr=0x80070057
+rm_cancel hr=0x80070057
+fg3_setsyncex_filter_not_in_graph hr=0x00000000
+fg3_setsyncex_null_null_filter hr=0x80070057
+fg3_setsyncex_sys_null_filter hr=0x80004003
+fg3_setsyncex_sys_sys_filter hr=0x00000000
+fg3_filter_clock hr=0x00000000 same=1
+fg3_graph_clock hr=0x00000000 same=1 null=0
+fc_stop_src hr=0x00000000
+fc_start_src_stopped hr=0x80040226
+mc_pause_with_src hr=0x00000000
+fc_pause_src_paused hr=0x00000000
+fc_start_src_paused hr=0x80040226
+mc_run_with_src hr=0x00000000
+fc_start_src_running hr=0x00000000
+fc_pause_src_running hr=0x80040225
+fc_start_null_running hr=0x80004003
+fc_start_src_end_self hr=0x00000000
+gc_starttime_running_hr hr=0x00000000
+mc_stop_with_src hr=0x00000000
+fc_remove_src hr=0x00000000
+fc_after_remove filters=0
+stats_byname_missing hr=0x00000000
+stats_add_bad_index hr=0x80070057
+stats_single hr=0x00000000 count=1 last=5 avg=5 sd=0 min=5 max=5
+stats_reset_values hr=0x00000000 count=0 last=0 avg=0 sd=0 min=0 max=0
+final_release=0
+== graph nothread=1
+mf_getclassid hr=0x00000000
+mf_clsid={E436EBB3-524F-11CE-9F53-0020AF0BA770}
+mf_getstate hr=0x00000000 state=0
+mf_getstate_null hr=0x80004003
+mf_getsync_initial hr=0x00000000 null=1
+mf_after_default hr=0x00000000 get=0x00000000 nonnull=1
+mf_setsync_null hr=0x00000000 get=0x00000001 null=1
+mf_setsync_sys hr=0x00000000 get=0x00000000 same=1
+mf_pause hr=0x00000000 state_hr=0x00000000 state=1
+mf_run hr=0x00000000 state_hr=0x00000000 state=2
+mf_stop hr=0x00000000 state_hr=0x00000000 state=0
+fg2_reconnectex_null hr=0x80004003
+fg2_renderex_null hr=0x80004003
+fg2_renderex_badflag hr=0x80070057
+fg2_renderex_reserved hr=0x80070057
+fg3_setsyncex_null hr=0x00000000
+fg3_setsyncex_sys hr=0x80004003
+bv2_aspect hr=0x80004002 x=7 y=7
+vfs_canstep0 hr=0x00000001
+vfs_canstep1 hr=0x00000001
+vfs_step1 hr=0x8004028e
+vfs_step0 hr=0x8004028e
+vfs_cancel hr=0x00000000
+ows_getsite_initial hr=0x80004002 null=0
+ows_setsite hr=0x00000000 plain_refs=1
+ows_getsite hr=0x00000000 same=1 plain_refs=2
+ows_getsite_other_iid hr=0x80004002 null=1
+ows_setsite_null hr=0x00000000 plain_refs=1
+gst_findup_null FAULT
+gst_sync_true hr=0x00000000
+gst_sync_false hr=0x00000000
+gst_latency hr=0x80004005
+op_query hr=0x80004002 total=0 current=0
+op_abort hr=0x80004002
+stats_count hr=0x00000000 count=3
+stats_getindex_nocreate hr=0x00000000 idx=0
+stats_getindex_create hr=0x00000000 idx=0
+stats_add hr=0x00000000
+stats_byindex hr=0x00000000 name=vitreo count=2 last=4 avg=3 sd=1.41421 min=2 max=4
+stats_byname hr=0x00000000 idx=0 count=2
+stats_count2 hr=0x00000000 count=3
+stats_byindex_bad hr=0x80070057
+stats_reset hr=0x00000000
+stats_count3 hr=0x00000000 count=3
+stats_after_reset hr=0x00000000 count=0
+stats_typeinfocount hr=0x00000000 n=1
+fc_start_null hr=0x80040226
+fc_pause_null hr=0x80040225
+fc_stop_null hr=0x00000000
+fc_remove_null hr=0x80004003
+gc_starttime hr=0x80040227 t=0
+gc_getflags_null hr=0x80004003
+gc_setflags_null hr=0x80004003
+gc_enumcache hr=0x00000000 nonnull=1
+gc_enumcache_next hr=0x00000001 n=0
+gc_remove_cache_null hr=0x80004003
+gc_reconnect_null hr=0x80070057
+gc_reconfigure_null FAULT
+gc_pushthrough_null FAULT
+gc_removeex_null hr=0x80004003
+gv versions v0=0 after_add=1 after_remove=2 add=0x00000000 rm=0x00000000 null=0x80004003
+gc_addcache_in_graph hr=0x00000000
+gc_getflags hr=0x8004025f flags=7
+gc_setflags hr=0x8004025f get=0x8004025f flags=7
+gc_setflags_bad hr=0x80070057
+gc_addcache_out hr=0x00000001
+gc_addcache_twice hr=0x00000001
+gc_enumcache2_next hr=0x00000000 n=1 same=1
+gc_removecache hr=0x00000000
+gc_removecache_again hr=0x00000001
+gc_removeex hr=0x00000000
+ps_getclassid hr=0x00000000
+ps_clsid={E436EBB3-524F-11CE-9F53-0020AF0BA770}
+ps_isdirty hr=0x00000000
+ps_sizemax hr=0x00000000 size=44
+ps_save hr=0x00000000 bytes=90
+ps_save_bytes=30003000300033000d000a00460049004c0054004500520053000d000a0043004f004e004e0045004300540049004f004e0053000d000a0043004c004f0043004b0020003000200030003000300030000d000a0045004e004400
+ps_isdirty_after_save hr=0x00000001
+qc_stream hr=0x00000000
+qc_presentation hr=0x00000000
+sp_query_unregistered hr=0x80004002 null=1
+rsp_register hr=0x00000000 refs=2
+rsp_register_twice hr=0x80004005 refs=2
+sp_query hr=0x00000000 same=1 refs=3
+sp_query_other_iid hr=0x80004002 null=1
+rsp_unregister hr=0x00000000 refs=1
+rsp_unregister_again hr=0x00000000
+sp_query_after_unregister hr=0x80004002
+rm_register hr=0x80004001 token=-7
+rm_register_again hr=0x80004001 token=-7
+rm_registergroup hr=0x80004001 token=-7
+rm_setfocus hr=0x00000000
+rm_releasefocus hr=0x00000000
+marshal_class_inproc hr=0x00000000
+marshal_clsid_inproc={0000033A-0000-0000-C000-000000000046}
+marshal_class_local hr=0x00000000
+marshal_clsid_local={00000359-0000-0000-C000-000000000046}
+marshal_size_inproc hr=0x00000000 size=28
+rm_request hr=0x80070057
+rm_notifyacquire hr=0x8000ffff
+rm_notifyrelease hr=0x80070057
+rm_cancel hr=0x80070057
+fg3_setsyncex_filter_not_in_graph hr=0x00000000
+fg3_setsyncex_null_null_filter hr=0x80070057
+fg3_setsyncex_sys_null_filter hr=0x80004003
+fg3_setsyncex_sys_sys_filter hr=0x00000000
+fg3_filter_clock hr=0x00000000 same=1
+fg3_graph_clock hr=0x00000000 same=1 null=0
+fc_stop_src hr=0x00000000
+fc_start_src_stopped hr=0x80040226
+mc_pause_with_src hr=0x00000000
+fc_pause_src_paused hr=0x00000000
+fc_start_src_paused hr=0x80040226
+mc_run_with_src hr=0x00000000
+fc_start_src_running hr=0x00000000
+fc_pause_src_running hr=0x80040225
+fc_start_null_running hr=0x80004003
+fc_start_src_end_self hr=0x00000000
+gc_starttime_running_hr hr=0x00000000
+mc_stop_with_src hr=0x00000000
+fc_remove_src hr=0x00000000
+fc_after_remove filters=0
+stats_byname_missing hr=0x00000000
+stats_add_bad_index hr=0x80070057
+stats_single hr=0x00000000 count=1 last=5 avg=5 sd=0 min=5 max=5
+stats_reset_values hr=0x00000000 count=0 last=0 avg=0 sd=0 min=0 max=0
+final_release=0

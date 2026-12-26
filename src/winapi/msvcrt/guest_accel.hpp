@@ -9,7 +9,7 @@
 ///
 /// Every imported function costs a guest->host transition: a compatibility-mode
 /// exit on native32, a JIT->host call otherwise. That is the right trade for an
-/// API that does real work. It is the wrong trade for `memset` — measured at
+/// API that does real work. It is the wrong trade for `memset` -- measured at
 /// **9.5 million calls in two minutes on one thread** of one load, where
 /// the transition costs far more than the handful of instructions it guards.
 /// See the profile in docs and `VITREO_NATIVE32_PROFILE`.
@@ -32,14 +32,14 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "winapi/fwd.hpp"
+#include "winapi/core/host_code_layout.hpp"
 
 namespace vitreo {
 class GuestMemory;
 }
 
-namespace vitreo::winapi {
-
-class ThunkRegistry;
+namespace vitreo::winapi::inline msvcrt {
 
 /// Guest address of the accelerator code arena (x86 guests). Sits directly
 /// above the thunk arena so the whole synthetic block stays contiguous at the
@@ -108,14 +108,15 @@ usize install_guest_crt_accelerators(GuestMemory& memory,
 // 860k calls/s to these exports, each a ~50-90 ns round trip for a few
 // instructions of work (tools/stress/sc_apicall: 43-62x native).
 
-/// Offset of the x64 accelerator arena above the thunk base: inside the thunk
-/// region's own 4 GiB stride (x64_high_arena.hpp), past every thunk slot.
-constexpr GuestAddr X64_ACCEL_OFFSET = 0x10000000;
-constexpr usize X64_ACCEL_SIZE = 0x10000;
+/// Offset of the x64 accelerator arena above the thunk base: directly past
+/// the thunk slab, inside kernelbase's image (host_code_layout.hpp), so the
+/// code an accelerated export runs is image code as on Windows.
+constexpr GuestAddr X64_ACCEL_OFFSET = kX64AccelOffset;
+constexpr usize X64_ACCEL_SIZE = kX64AccelSize;
 
 /// The tail of the x64 arena (from X64_ACCEL_RESUME_OFFSET) holds the
 /// vcruntime140 interposer's fault-resume record; the accelerator blob must
-/// end below it. The x64 size-branch stubs do NOT live here: the arena sits
+/// end below it. The x64 size-branch stubs do not live here: the arena sits
 /// in the high thunk stride, out of rel32 reach of an image, so each
 /// vcruntime140 image gets its own stub page within +-2 GiB
 /// (vcruntime_interpose.cpp), slots of X64_ACCEL_STUB_SLOT bytes.
@@ -147,4 +148,4 @@ constexpr usize X64_ACCEL_STUB_SLOT = 64;
 usize install_guest_x64_accelerators(GuestMemory& memory,
                                      ThunkRegistry& registry) noexcept;
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

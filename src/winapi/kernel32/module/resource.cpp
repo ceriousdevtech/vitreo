@@ -1,25 +1,28 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file resource.cpp
-/// @brief Resource enumeration and loading APIs.
+/// @brief Resource lookup and loading APIs.
 ///
-/// Closed cut from kernel32_ext.cpp — verified with plan_extraction.py.
+/// FindResourceA/W, FindResourceExA, LoadResource, LockResource, SizeofResource
+/// and LoadStringW, and the message-table accessors (message_table_languages /
+/// message_table_data).
 
 #include "winapi/kernel32/kernel32_ext.hpp"
 #include "winapi/kernel32/kernel32_ext_internal.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
 #include "winapi/kernel32/filesystem/file_search.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/error/nt_status_to_dos.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/synchronization/critical_section.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include <vitreo/diagnostics.hpp>
@@ -38,7 +41,9 @@
 #include "capsule/vfs/filesystem.hpp"
 #include "capsule/vfs/win_path.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
+#include "winapi/system/ntdll/ldr_resource.hpp"
 
 #include <algorithm>
 #include <array>
@@ -73,296 +78,159 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // Resource
 // =============================================================================
 
+// FindResource / FindResourceEx / LoadResource / SizeofResource /
+// LockResource. An HRSRC is the address of the IMAGE_RESOURCE_DATA_ENTRY in
+// the module's in-memory resource directory; LoadResource and SizeofResource
+// read that entry. Contract: Learn (FindResourceW, FindResourceExW,
+// LoadResource, SizeofResource, LockResource) and
+// tests/oracle_data/resource_api_probe{,.x86}.expected, identical for x86 and
+// x64. The directory walk and the entry-range rule are ntdll's
+// (ldr_resource.hpp), the layer kernel32 sits on in Windows.
+
+namespace {
+
+/// The Win32 error for a resource-walk status (RtlNtStatusToDosError).
+u32 resource_error(u32 status) {
+    return rtl_nt_status_to_dos_error(status);
+}
+
+/// A FindResource type or name argument (Learn FindResourceW lpName / lpType):
+/// MAKEINTRESOURCE, "#<decimal>" ("png/#105"), or a name the walk compares
+/// upper-cased ("png(lower)/105", "named(lower)").
+ldr::ResourceKey resource_key(std::u16string text) {
+    ldr::ResourceKey key;
+    if (text.size() > 1 && text[0] == u'#') {
+        u32 value = 0;
+        bool digits = true;
+        for (usize i = 1; i < text.size() && digits; ++i) {
+            digits = text[i] >= u'0' && text[i] <= u'9';
+            value = value * 10u + static_cast<u32>(text[i] - u'0');
+            digits = digits && value <= 0xFFFFu;
+        }
+        if (digits) {
+            key.id = static_cast<u16>(value);
+            return key;
+        }
+    }
+    for (char16_t& unit : text) {
+        if (unit >= u'a' && unit <= u'z') {
+            unit = static_cast<char16_t>(unit - (u'a' - u'A'));
+        } else if (unit >= 0x80u) {
+            static std::once_flag once;
+            std::call_once(once, [] {
+                std::fprintf(stderr,
+                             "[vitreo] UNIMPLEMENTED kernel32!FindResource: upper-casing "
+                             "of non-ASCII resource names (compared as given)\n");
+            });
+        }
+    }
+    key.named = true;
+    key.name = std::move(text);
+    return key;
+}
+
+std::optional<ldr::ResourceKey> wide_key(Marshaler& m, GuestAddr value) {
+    if ((value >> 16) == 0) {
+        ldr::ResourceKey key;
+        key.id = static_cast<u16>(value);
+        return key;
+    }
+    std::u16string text;
+    for (u32 i = 0; i < 0x8000u; ++i) {
+        const auto unit = m.memory().read_u16(value + i * 2u);
+        if (unit.is_err()) return std::nullopt;
+        if (unit.value() == 0) break;
+        text.push_back(static_cast<char16_t>(unit.value()));
+    }
+    return resource_key(std::move(text));
+}
+
+std::optional<ldr::ResourceKey> ansi_key(Marshaler& m, GuestAddr value) {
+    if ((value >> 16) == 0) {
+        ldr::ResourceKey key;
+        key.id = static_cast<u16>(value);
+        return key;
+    }
+    std::vector<u8> bytes;
+    for (u32 i = 0; i < 0x10000u; ++i) {
+        const auto byte = m.memory().read_u8(value + i);
+        if (byte.is_err()) return std::nullopt;
+        if (byte.value() == 0) break;
+        bytes.push_back(byte.value());
+    }
+    std::u16string text(bytes.size(), u'\0');
+    if (!bytes.empty()) {
+        const auto r = codepage::multi_byte_to_wide(
+            codepage::kCpAcp, 0, bytes.data(), bytes.size(),
+            reinterpret_cast<u16*>(text.data()), text.size());
+        text.resize(r.ok() ? r.count : 0);
+    }
+    return resource_key(std::move(text));
+}
+
+}  // namespace
+
+std::optional<ldr::ResourceSection> Kernel32ExtManager::resource_module(GuestAddr hModule) {
+    // Learn: a NULL hModule is the module used to create the current process
+    // ("rcdata/1 null-module").
+    const GuestAddr module = hModule != 0 ? hModule : m_rsrc_image_base;
+    if (auto section = ldr::resource_section(m_memory, m_module_manager, module)) {
+        return section;
+    }
+    // The main image as the PE loader recorded it, for a process whose
+    // headers are not mapped.
+    if (module == m_rsrc_image_base && m_rsrc_rva != 0) {
+        const GuestAddr root = m_rsrc_image_base + m_rsrc_rva;
+        return ldr::ResourceSection{m_rsrc_image_base, root, m_rsrc_size, root + m_rsrc_size};
+    }
+    return std::nullopt;
+}
+
+GuestAddr Kernel32ExtManager::find_resource(Marshaler& m, GuestAddr hModule,
+                                            GuestAddr lpName, GuestAddr lpType,
+                                            u16 language, bool wide) {
+    const auto section = resource_module(hModule);
+    if (!section) {
+        set_last_error(error_codes::ERROR_RESOURCE_DATA_NOT_FOUND);  // "find not-image"
+        return 0;
+    }
+    const auto type = wide ? wide_key(m, lpType) : ansi_key(m, lpType);
+    const auto name = wide ? wide_key(m, lpName) : ansi_key(m, lpName);
+    if (!type || !name) {
+        set_last_error(error_codes::ERROR_NOACCESS);
+        return 0;
+    }
+    GuestAddr entry = 0;
+    const u32 status = ldr::find_data_entry(m_memory, *section, *type, *name, language, entry);
+    if (status != ldr::kStatusSuccess) {
+        set_last_error(resource_error(status));
+        return 0;
+    }
+    return entry;
+}
+
 void Kernel32ExtManager::impl_FindResourceA(Marshaler& m) {
-    // HRSRC FindResourceA(HMODULE hModule, LPCSTR lpName, LPCSTR lpType)
-    m.set_return(find_resource_ansi(m, m.arg_ptr(0), m.arg_ptr(1), m.arg_ptr(2)));
+    // HRSRC FindResourceA(HMODULE hModule, LPCSTR lpName, LPCSTR lpType):
+    // FindResourceEx with the neutral language ("rcdata/2(de only)").
+    m.set_return(find_resource(m, m.arg_ptr(0), m.arg_ptr(1), m.arg_ptr(2), 0, false));
 }
 
 void Kernel32ExtManager::impl_FindResourceExA(Marshaler& m) {
     // HRSRC FindResourceExA(HMODULE hModule, LPCSTR lpType, LPCSTR lpName,
-    //                       WORD wLanguage)
-    // Note the argument order differs from FindResourceA: type precedes name.
-    // wLanguage is a real preference: modules can ship many localized copies of
-    // the same resource id, and the walker's fallback order (exact -> primary
-    // language -> neutral -> first entry) only lands on the right one when the
-    // caller's LANGID is actually threaded through. wLanguage 0 means
-    // LANG_NEUTRAL, which keeps the historical 0x0409 default.
-    const GuestAddr hModule = m.arg_ptr(0);
-    const GuestAddr lpType  = m.arg_ptr(1);
-    const GuestAddr lpName  = m.arg_ptr(2);
-    const u32 wLanguage = static_cast<u32>(m.arg(3));
-    VITREO_TRACE("[k32ext] FindResourceExA(hModule=0x%llx, lang=0x%04X)\n",
-                 static_cast<unsigned long long>(hModule), wLanguage);
-    m.set_return(find_resource_ansi(
-        m, hModule, lpName, lpType,
-        wLanguage != 0 ? static_cast<u16>(wLanguage) : static_cast<u16>(0x0409)));
-}
-
-u32 Kernel32ExtManager::find_resource_ansi(Marshaler& m, GuestAddr hModule,
-                                           GuestAddr lpName, GuestAddr lpType,
-                                           u16 language) {
-    // For MAKEINTRESOURCE values, high bits above 16 are zero (IS_INTRESOURCE).
-
-    // Resolve the resource directory for the requested module. NULL or the exe
-    // HINSTANCE means the main image; any other HMODULE is a loaded DLL that
-    // wants its OWN resources, resolved through the loader by base address.
-    GuestAddr module_base = m_rsrc_image_base;
-    u32 rsrc_rva  = m_rsrc_rva;
-    u32 rsrc_size = m_rsrc_size;
-    if (hModule != 0 && hModule != m_rsrc_image_base) {
-        u32 rva = 0;
-        u32 size = 0;
-        GuestAddr untagged = hModule;
-        if (m_module_manager &&
-            m_module_manager->resource_directory_for_base(hModule, rva, size,
-                                                         &untagged)) {
-            module_base = untagged;
-            rsrc_rva    = rva;
-            rsrc_size   = size;
-        } else {
-            VITREO_TRACE(
-                "[k32ext] FindResource: unknown/resourceless hModule=0x%llx\n",
-                static_cast<unsigned long long>(hModule));
-            set_last_error(error_codes::ERROR_RESOURCE_TYPE_NOT_FOUND);
-            return 0;
-        }
-    }
-
-    if (rsrc_rva == 0 || rsrc_size == 0) {
-        VITREO_TRACE( "[k32ext] FindResourceA: no resource directory info\n");
-        return 0;
-    }
-
-    // Either the type or the name may be an integer ID (IS_INTRESOURCE: high
-    // 16 bits zero) or a pointer to a string, so all four combinations are
-    // valid. Resource strings compare case-insensitively, so both are
-    // upper-cased to UTF-16 for the directory walk.
-    auto read_ansi_resource_string =
-        [&m](GuestAddr value, std::u16string& out) -> bool {
-        auto r = m.read_ansi_string(value);
-        if (r.is_err()) return false;
-        const std::string ansi = r.value();
-        out.reserve(ansi.size());
-        for (char c : ansi) {
-            out.push_back(static_cast<char16_t>(
-                static_cast<unsigned char>(c >= 'a' && c <= 'z' ? c - 32 : c)));
-        }
-        return true;
-    };
-
-    u16 type_id = 0;
-    bool type_is_string = false;
-    std::u16string type_str;
-    if ((lpType >> 16) == 0) {
-        type_id = static_cast<u16>(lpType);
-    } else {
-        if (!read_ansi_resource_string(lpType, type_str)) {
-            VITREO_TRACE(
-                "[k32ext] FindResourceA: failed to read string type at 0x%llx\n",
-                static_cast<unsigned long long>(lpType));
-            set_last_error(error_codes::ERROR_RESOURCE_TYPE_NOT_FOUND);
-            return 0;
-        }
-        type_is_string = true;
-    }
-
-    u16 name_id = 0;
-    bool name_is_string = false;
-    std::u16string name_str;
-    if ((lpName >> 16) == 0) {
-        name_id = static_cast<u16>(lpName);
-    } else {
-        if (!read_ansi_resource_string(lpName, name_str)) {
-            VITREO_TRACE(
-                "[k32ext] FindResourceA: failed to read string name at 0x%llx\n",
-                static_cast<unsigned long long>(lpName));
-            set_last_error(error_codes::ERROR_RESOURCE_NAME_NOT_FOUND);
-            return 0;
-        }
-        name_is_string = true;
-    }
-
-    windowing::ResourceEntry entry;
-    if (type_is_string && name_is_string) {
-        entry = windowing::find_resource_by_named_type_and_name(
-            m_memory, module_base, rsrc_rva, rsrc_size,
-            type_str.c_str(), static_cast<u16>(type_str.size()),
-            name_str.c_str(), static_cast<u16>(name_str.size()));
-    } else if (type_is_string) {
-        entry = windowing::find_resource_by_named_type(
-            m_memory, module_base, rsrc_rva, rsrc_size,
-            type_str.c_str(), static_cast<u16>(type_str.size()), name_id);
-    } else if (name_is_string) {
-        entry = windowing::find_resource_by_string_name(
-            m_memory, module_base, rsrc_rva, rsrc_size,
-            type_id, name_str.c_str(), static_cast<u16>(name_str.size()));
-    } else {
-        entry = windowing::find_resource(m_memory, module_base, rsrc_rva, rsrc_size,
-                                         type_id, name_id, language);
-    }
-    if (!entry.data || entry.size == 0) {
-        VITREO_TRACE("[k32ext] FindResourceA: type=%u/%s name=%u/%s NOT FOUND\n",
-                     type_id, type_is_string ? "<string>" : "-",
-                     name_id, name_is_string ? "<string>" : "-");
-        set_last_error(type_is_string ? error_codes::ERROR_RESOURCE_TYPE_NOT_FOUND
-                                      : error_codes::ERROR_RESOURCE_NAME_NOT_FOUND);
-        return 0;
-    }
-
-    // Use the guest address computed directly by the resource walker
-    GuestAddr guest_data_addr = entry.guest_addr;
-
-    u32 handle = 0;
-    {
-        std::lock_guard<std::mutex> resources(m_resource_mutex);
-        handle = m_next_hrsrc++;
-        m_resource_handles[handle] = ResourceInfo{guest_data_addr, entry.size};
-    }
-
-    VITREO_TRACE( "[k32ext] FindResourceA: type=%u id=%u => hrsrc=0x%08X (addr=0x%08X, size=%u)\n",
-                 type_id, name_id, handle, static_cast<unsigned>(guest_data_addr), entry.size);
-    return handle;
-}
-
-u32 Kernel32ExtManager::find_resource_wide(Marshaler& m, GuestAddr hModule,
-                                           GuestAddr lpName, GuestAddr lpType,
-                                           u16 language) {
-    GuestAddr module_base = m_rsrc_image_base;
-    u32 rsrc_rva  = m_rsrc_rva;
-    u32 rsrc_size = m_rsrc_size;
-    if (hModule != 0 && hModule != m_rsrc_image_base) {
-        u32 module_rva = 0;
-        u32 module_size = 0;
-        GuestAddr untagged = hModule;
-        if (m_module_manager &&
-            m_module_manager->resource_directory_for_base(hModule, module_rva,
-                                                         module_size, &untagged)) {
-            module_base = untagged;
-            rsrc_rva = module_rva;
-            rsrc_size = module_size;
-        } else {
-            VITREO_TRACE(
-                "[k32ext] FindResourceW: unknown/resourceless "
-                "hModule=0x%llx\n",
-                static_cast<unsigned long long>(hModule));
-            set_last_error(error_codes::ERROR_RESOURCE_TYPE_NOT_FOUND);
-            return 0;
-        }
-    }
-
-    if (rsrc_rva == 0 || rsrc_size == 0) {
-        VITREO_TRACE( "[k32ext] FindResourceW: no resource directory info\n");
-        set_last_error(error_codes::ERROR_RESOURCE_TYPE_NOT_FOUND);
-        return 0;
-    }
-
-    // Both the type and the name may be integer IDs or UTF-16 strings.
-    // Resource strings compare case-insensitively.
-    auto read_wide_resource_string =
-        [&m](GuestAddr value, std::u16string& out) -> bool {
-        auto r = m.read_wide_string(value);
-        if (r.is_err()) return false;
-        const std::string utf8 = r.value();
-        out.reserve(utf8.size());
-        for (char c : utf8) {
-            out.push_back(static_cast<char16_t>(
-                static_cast<unsigned char>(c >= 'a' && c <= 'z' ? c - 32 : c)));
-        }
-        return true;
-    };
-
-    u16 type_id = 0;
-    bool type_is_string = false;
-    std::u16string type_str;
-    if ((lpType >> 16) == 0) {
-        type_id = static_cast<u16>(lpType);
-    } else {
-        if (!read_wide_resource_string(lpType, type_str)) {
-            VITREO_TRACE(
-                "[k32ext] FindResourceW: failed to read string type at 0x%llx\n",
-                static_cast<unsigned long long>(lpType));
-            set_last_error(error_codes::ERROR_RESOURCE_TYPE_NOT_FOUND);
-            return 0;
-        }
-        type_is_string = true;
-    }
-
-    u16 name_id = 0;
-    bool name_is_string = false;
-    std::u16string name_str;
-    if ((lpName >> 16) == 0) {
-        name_id = static_cast<u16>(lpName);
-    } else {
-        if (!read_wide_resource_string(lpName, name_str)) {
-            VITREO_TRACE(
-                "[k32ext] FindResourceW: failed to read string name at 0x%llx\n",
-                static_cast<unsigned long long>(lpName));
-            set_last_error(error_codes::ERROR_RESOURCE_NAME_NOT_FOUND);
-            return 0;
-        }
-        name_is_string = true;
-    }
-
-    windowing::ResourceEntry entry;
-    if (type_is_string && name_is_string) {
-        entry = windowing::find_resource_by_named_type_and_name(
-            m_memory, module_base, rsrc_rva, rsrc_size,
-            type_str.c_str(), static_cast<u16>(type_str.size()),
-            name_str.c_str(), static_cast<u16>(name_str.size()));
-    } else if (type_is_string) {
-        entry = windowing::find_resource_by_named_type(
-            m_memory, module_base, rsrc_rva, rsrc_size,
-            type_str.c_str(), static_cast<u16>(type_str.size()), name_id);
-    } else if (name_is_string) {
-        entry = windowing::find_resource_by_string_name(
-            m_memory, module_base, rsrc_rva, rsrc_size,
-            type_id, name_str.c_str(), static_cast<u16>(name_str.size()));
-    } else {
-        entry = windowing::find_resource(m_memory, module_base, rsrc_rva, rsrc_size,
-                                         type_id, name_id, language);
-    }
-    if ((!entry.data || entry.size == 0) && !type_is_string && !name_is_string &&
-        type_id == windowing::RT::STRING) {
-        // Compatibility: some apps pass a string-table entry id directly to
-        // FindResource instead of the Win32 block id (16 strings per block).
-        const u16 block_id = static_cast<u16>((name_id / 16u) + 1u);
-        auto block_entry = windowing::find_resource(m_memory, module_base, rsrc_rva, rsrc_size,
-                                                    type_id, block_id, language);
-        if (block_entry.data && block_entry.size > 0) {
-            VITREO_TRACE("[k32ext] FindResourceW: RT_STRING id=%u remapped to block=%u\n",
-                         name_id, block_id);
-            entry = block_entry;
-        }
-    }
-    if (!entry.data || entry.size == 0) {
-        VITREO_TRACE( "[k32ext] FindResourceW: type=%u id=%u NOT FOUND\n", type_id, name_id);
-        set_last_error(type_is_string ? error_codes::ERROR_RESOURCE_TYPE_NOT_FOUND
-                                      : error_codes::ERROR_RESOURCE_NAME_NOT_FOUND);
-        return 0;
-    }
-
-    GuestAddr guest_data_addr = entry.guest_addr;
-    u32 handle = 0;
-    {
-        std::lock_guard<std::mutex> resources(m_resource_mutex);
-        handle = m_next_hrsrc++;
-        m_resource_handles[handle] = ResourceInfo{guest_data_addr, entry.size};
-    }
-
-    VITREO_TRACE( "[k32ext] FindResourceW: type=%u id=%u => hrsrc=0x%08X (addr=0x%08X, size=%u)\n",
-                 type_id, name_id, handle, static_cast<unsigned>(guest_data_addr), entry.size);
-    return handle;
+    //                       WORD wLanguage): type precedes name.
+    m.set_return(find_resource(m, m.arg_ptr(0), m.arg_ptr(2), m.arg_ptr(1),
+                               static_cast<u16>(m.arg(3)), false));
 }
 
 void Kernel32ExtManager::impl_FindResourceW(Marshaler& m) {
     // HRSRC FindResourceW(HMODULE hModule, LPCWSTR lpName, LPCWSTR lpType)
-    m.set_return(find_resource_wide(m, m.arg_ptr(0), m.arg_ptr(1), m.arg_ptr(2)));
+    m.set_return(find_resource(m, m.arg_ptr(0), m.arg_ptr(1), m.arg_ptr(2), 0, true));
 }
 
 void Kernel32ExtManager::impl_LoadStringW(Marshaler& m) {
@@ -512,86 +380,47 @@ bool Kernel32ExtManager::message_table_data(GuestAddr hmodule, u16 language,
         .is_ok();
 }
 
-void Kernel32ExtManager::impl_LoadResource(Marshaler& m) {
-    // HGLOBAL LoadResource(HMODULE hModule, HRSRC hResInfo)
-    // Win32 exposes the mapped resource address as HGLOBAL. LockResource is
-    // effectively an identity operation on that value, and legacy installers
-    // commonly dereference the LoadResource result directly.
-    // GuestAddr must stay pointer-width: truncating a resource above 4 GiB
-    // (a resource above 4 GiB, at ImageBase+RVA) yields a useless 32-bit pointer.
-    (void)m.arg(0); // hModule (ignored)
-    const u32 hrsrc = static_cast<u32>(m.arg(1));
-
-    std::lock_guard<std::mutex> resources(m_resource_mutex);
-    auto it = m_resource_handles.find(hrsrc);
-    if (it == m_resource_handles.end()) {
-        VITREO_TRACE( "[k32ext] LoadResource: unknown hrsrc=0x%08X => NULL\n", hrsrc);
-        m.set_return(0);
-        return;
+bool Kernel32ExtManager::access_resource(GuestAddr hModule, GuestAddr hResInfo,
+                                         GuestAddr& data, u32& size) {
+    if (hResInfo == 0) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);  // "load null", "sizeof null"
+        return false;
     }
+    const auto section = resource_module(hModule);
+    if (!section) {
+        set_last_error(error_codes::ERROR_RESOURCE_DATA_NOT_FOUND);
+        return false;
+    }
+    // "synthetic load", "real load other-module": an entry outside the
+    // module's mapping is ERROR_BAD_EXE_FORMAT.
+    const u32 status = ldr::access_resource(m_memory, *section, hResInfo, data, size);
+    if (status != ldr::kStatusSuccess) {
+        set_last_error(resource_error(status));
+        return false;
+    }
+    return true;
+}
 
-    const GuestAddr address = it->second.guest_addr;
-    VITREO_TRACE(
-        "[k32ext] LoadResource: hrsrc=0x%08X => 0x%llx\n",
-        hrsrc, static_cast<unsigned long long>(address));
-    m.set_return(address);
+void Kernel32ExtManager::impl_LoadResource(Marshaler& m) {
+    // HGLOBAL LoadResource(HMODULE hModule, HRSRC hResInfo): the resource's
+    // address in the mapping.
+    GuestAddr data = 0;
+    u32 size = 0;
+    m.set_return(access_resource(m.arg_ptr(0), m.arg_ptr(1), data, size) ? data : 0);
 }
 
 void Kernel32ExtManager::impl_LockResource(Marshaler& m) {
-    // LPVOID LockResource(HGLOBAL hResData)
-    // Returns a pointer to the first byte of the resource data.
-    const GuestAddr hglobal = m.arg_ptr(0);
-
-    std::lock_guard<std::mutex> resources(m_resource_mutex);
-    // Synthetic HRSRC handles are small integers (IS_INTRESOURCE-shaped).
-    if ((hglobal >> 16) == 0) {
-        const u32 hrsrc = static_cast<u32>(hglobal);
-        auto it = m_resource_handles.find(hrsrc);
-        if (it != m_resource_handles.end()) {
-            const GuestAddr address = it->second.guest_addr;
-            VITREO_TRACE(
-                "[k32ext] LockResource: legacy hrsrc=0x%08X => 0x%llx\n",
-                hrsrc, static_cast<unsigned long long>(address));
-            m.set_return(address);
-            return;
-        }
-    }
-
-    const auto loaded = std::find_if(
-        m_resource_handles.begin(), m_resource_handles.end(),
-        [hglobal](const auto& entry) {
-            return entry.second.guest_addr == hglobal;
-        });
-    if (loaded != m_resource_handles.end()) {
-        VITREO_TRACE(
-            "[k32ext] LockResource: hglobal=0x%llx => 0x%llx\n",
-            static_cast<unsigned long long>(hglobal),
-            static_cast<unsigned long long>(hglobal));
-        m.set_return(hglobal);
-        return;
-    }
-
-    VITREO_TRACE(
-        "[k32ext] LockResource: unknown handle=0x%llx => NULL\n",
-        static_cast<unsigned long long>(hglobal));
-    m.set_return(0);
+    // LPVOID LockResource(HGLOBAL hResData): the address LoadResource gave,
+    // unchanged; NULL stays NULL with the last error untouched ("lock null").
+    m.set_return(m.arg_ptr(0));
 }
 
 void Kernel32ExtManager::impl_SizeofResource(Marshaler& m) {
-    // DWORD SizeofResource(HMODULE hModule, HRSRC hResInfo)
-    (void)m.arg(0); // hModule
-    const u32 hrsrc = static_cast<u32>(m.arg(1));
-
-    std::lock_guard<std::mutex> resources(m_resource_mutex);
-    auto it = m_resource_handles.find(hrsrc);
-    if (it == m_resource_handles.end()) {
-        VITREO_TRACE( "[k32ext] SizeofResource: unknown hrsrc=0x%08X => 0\n", hrsrc);
-        m.set_return(0);
-        return;
-    }
-
-    VITREO_TRACE( "[k32ext] SizeofResource: hrsrc=0x%08X => %u\n", hrsrc, it->second.size);
-    m.set_return(it->second.size);
+    // DWORD SizeofResource(HMODULE hModule, HRSRC hResInfo): the data
+    // entry's Size, 0 on failure.
+    GuestAddr data = 0;
+    u32 size = 0;
+    m.set_return(access_resource(m.arg_ptr(0), m.arg_ptr(1), data, size) ? size : 0u);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

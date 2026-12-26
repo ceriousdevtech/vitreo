@@ -347,7 +347,7 @@ TEST_F(JitSse2NativeTest, MemoryFormRetainsCheckedHelperFallback) {
 }
 
 TEST_F(JitSse2NativeTest, ShufpsMemMatchesInterpreter) {
-    // 0F C6 02 1B — SHUFPS xmm0, [edx], 0x1B (dump 0x509753 / 0xc2b53f family)
+    // 0F C6 02 1B -- SHUFPS xmm0, [edx], 0x1B (dump 0x509753 / 0xc2b53f family)
     const std::vector<u8> code{0x0F, 0xC6, 0x02, 0x1B};
     const CpuState initial = initial_cpu();
     ASSERT_TRUE(m_memory->write_bytes(
@@ -370,7 +370,7 @@ TEST_F(JitSse2NativeTest, ShufpsDumpImmediatesMatchWithoutHelper) {
 }
 
 TEST_F(JitSse2NativeTest, PslldXmmRegMatchesInterpreterWithoutHelper) {
-    // 66 0F F2 C1 — PSLLD xmm0, xmm1. Count in low qword of src.
+    // 66 0F F2 C1 -- PSLLD xmm0, xmm1. Count in low qword of src.
     const std::vector<u8> code{0x66, 0x0F, 0xF2, 0xC1};
     auto run_count = [&](u64 count) {
         EXPECT_TRUE(m_memory->write_bytes(kCode, code.data(), code.size()));

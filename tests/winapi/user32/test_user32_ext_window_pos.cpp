@@ -2,6 +2,7 @@
 /// @brief SetWindowPos/MoveWindow contracts: WM_WINDOWPOSCHANGING/CHANGED, WM_GETMINMAXINFO,
 ///        WM_NCCALCSIZE, z-order, WM_SIZE/WM_MOVE notification suppression.
 
+#include <thread>
 #include "user32_ext_thunk_harness.hpp"
 
 // =============================================================================
@@ -174,6 +175,54 @@ TEST_F(User32ExtThunkTest, SetWindowPosHonorsWindowPosChangingGeometry) {
     EXPECT_EQ(changed->rect.bottom, 540);
     EXPECT_EQ(changed->client_rect.width(), 640);
     EXPECT_EQ(changed->client_rect.height(), 480);
+}
+
+TEST_F(User32ExtThunkTest, PlacementsOnTwoThreadsKeepTheirOwnWindowPos) {
+    // The WINDOWPOS a window procedure edits is on the calling thread's stack
+    // on Windows. While one thread's WM_WINDOWPOSCHANGING is being handled,
+    // another thread's whole SetWindowPos must not change it.
+    WindowData wd{};
+    wd.parent = HWND_DESKTOP;
+    wd.style = WS::POPUP;
+    wd.rect = windowing::Rect{0, 0, 10, 10};
+    wd.client_rect = windowing::Rect{0, 0, 10, 10};
+    wd.wndproc = 0x401000;
+    const HWND first = hwnd_mgr_.create(wd);
+    const HWND second = hwnd_mgr_.create(wd);
+
+    mgr_->set_windowpos_scratch(0x3000, 4 * ThreadBlock::kBlockSize);
+    MessageSendManager message_send(hwnd_mgr_, queue_, bridge_);
+    message_send.set_wndproc_callback(
+        [&](HWND target, u32 message, u64, u64 lparam, u64) -> u64 {
+            if (message != WM::WINDOWPOSCHANGING && message != WM::WINDOWPOSCHANGED) return 0;
+            EXPECT_EQ(memory_.read_u32(lparam).value_or(0), static_cast<u32>(target));
+            if (target == first && message == WM::WINDOWPOSCHANGING) {
+                std::thread([&] {
+                    EXPECT_TRUE(mgr_->apply_set_window_pos(second, HWND_TOP, 5, 6, 7, 8, 0x14, true));
+                }).join();
+                EXPECT_EQ(memory_.read_u32(lparam).value_or(0), static_cast<u32>(first));
+            }
+            return 0;
+        });
+    mgr_->set_message_send_manager(&message_send);
+
+    // SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE
+    EXPECT_TRUE(mgr_->apply_set_window_pos(first, HWND_TOP, 0, 0, 640, 480, 0x16, true));
+    EXPECT_EQ(hwnd_mgr_.find(first)->rect.width(), 640);
+    EXPECT_EQ(hwnd_mgr_.find(first)->rect.height(), 480);
+    EXPECT_EQ(hwnd_mgr_.find(second)->rect.width(), 7);
+    EXPECT_EQ(hwnd_mgr_.find(second)->rect.height(), 8);
+    mgr_->set_message_send_manager(nullptr);
+}
+
+TEST(ThreadScratchTest, SlotsAreDistinctWhileThreadsLiveAndReusedAfter) {
+    const u32 mine = user_scratch_slot();
+    u32 other = mine, later = mine;
+    std::thread([&] { other = user_scratch_slot(); }).join();
+    std::thread([&] { later = user_scratch_slot(); }).join();
+    EXPECT_NE(other, mine);
+    EXPECT_EQ(later, other);
+    EXPECT_EQ(user_scratch_slot(), mine);
 }
 
 TEST_F(User32ExtThunkTest, DefaultWindowProcEnforcesGetMinMaxInfoConstraint) {
@@ -587,4 +636,64 @@ TEST_F(User32ExtThunkTest, SetWindowPosShowWindowInvalidatesVisibleChildren) {
     EXPECT_TRUE(paint.needs_paint(hwnd_panel));
     EXPECT_FALSE(paint.needs_paint(hwnd_hidden));
     mgr_->set_painting_manager(nullptr);
+}
+
+// Learn (SetWindowPos, SWP_ASYNCWINDOWPOS): when the caller and the window's
+// owner are on different input queues the request is posted to the owner and
+// the call returns at once; the owner applies it (and receives the
+// WM_WINDOWPOS* messages) the next time it retrieves messages, not while it
+// services sent messages. A render thread
+// resizing a window owned by a thread that waits on it must not deadlock.
+TEST_F(User32ExtThunkTest, AsyncWindowPosIsPostedToTheOwnerThread) {
+    constexpr u32 caller = 41, owner = 57;
+    constexpr u32 swp_async = 0x4000, swp_nozorder = 0x0004, swp_nomove = 0x0002;
+    ThreadManager::set_current_thread_id(caller);
+    WindowData wd{};
+    wd.parent = HWND_DESKTOP;
+    wd.style = WS::POPUP;
+    wd.rect = windowing::Rect{0, 0, 100, 80};
+    wd.client_rect = windowing::Rect{0, 0, 100, 80};
+    wd.wndproc = 0x401000;
+    wd.owner_thread_id = owner;
+    const HWND hwnd = hwnd_mgr_.create(wd);
+    MessageSendManager message_send(hwnd_mgr_, queue_, bridge_);
+    std::vector<std::pair<u32, u32>> messages;  // (message, thread)
+    message_send.set_wndproc_callback([&](HWND, u32 message, u64, u64, u64) -> u64 {
+        messages.emplace_back(message, ThreadManager::get_current_thread_id_static());
+        return 0;
+    });
+    mgr_->set_message_send_manager(&message_send);
+
+    cpu_.mode = cpu::CpuMode::Long;
+    cpu_.gpr.rcx = hwnd;
+    cpu_.gpr.rdx = HWND_TOP;
+    cpu_.gpr.r8 = 0;
+    cpu_.gpr.r9 = 0;
+    set_fastcall_arg4_6(1280, 720, swp_async | swp_nozorder | swp_nomove);
+    Marshaler marshaler(memory_);
+    marshaler.attach_cpu(cpu_);
+    find_export("SetWindowPos").handler(marshaler);
+    // Returned without the owner pumping: nothing applied yet.
+    EXPECT_EQ(cpu_.gpr.rax, 1u);
+    EXPECT_TRUE(messages.empty());
+    EXPECT_EQ(hwnd_mgr_.find(hwnd)->rect.right, 100);
+
+    // Servicing sent messages (what the owner does inside its own
+    // SendMessage wait) does not run it; retrieving messages does.
+    std::thread receiver([&] {
+        ThreadManager::set_current_thread_id(owner);
+        EXPECT_FALSE(queue_.dispatch_sent_messages(owner));
+        EXPECT_TRUE(messages.empty());
+        EXPECT_EQ(hwnd_mgr_.find(hwnd)->rect.right, 100);
+        MSG msg{};
+        (void)queue_.peek_for_thread(msg, owner, hwnd_mgr_, NULL_HWND, 0, 0, PM::REMOVE);
+    });
+    receiver.join();
+    ThreadManager::set_current_thread_id(caller);
+    EXPECT_EQ(hwnd_mgr_.find(hwnd)->rect.right - hwnd_mgr_.find(hwnd)->rect.left, 1280);
+    EXPECT_EQ(hwnd_mgr_.find(hwnd)->rect.bottom - hwnd_mgr_.find(hwnd)->rect.top, 720);
+    ASSERT_FALSE(messages.empty());
+    EXPECT_EQ(messages.front().first, WM::WINDOWPOSCHANGING);
+    for (const auto& [message, thread] : messages) EXPECT_EQ(thread, owner) << message;
+    mgr_->set_message_send_manager(nullptr);
 }

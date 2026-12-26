@@ -44,7 +44,7 @@ enum class Opcode : u16 {
     MOV_MOFFS64_RAX,       // REX.W A3
     MOV_RM16_SREG,         // 8C /r  (MOV r/m16, Sreg)
     MOV_SREG_RM16,         // 8E /r  (MOV Sreg, r/m16)
-    XLAT,                   // D7 — AL := byte at DS:[(E/R)BX + AL]
+    XLAT,                   // D7 -- AL := byte at DS:[(E/R)BX + AL]
     
     // MOVZX/MOVSX
     MOVZX_R16_RM8,
@@ -793,7 +793,7 @@ enum class Opcode : u16 {
     FLD1,
     FLDZ,
     
-    // FPU Arithmetic (register) — D8 forms: op ST(0), ST(i) → ST(0)
+    // FPU Arithmetic (register) -- D8 forms: op ST(0), ST(i) → ST(0)
     FADD_STI,
     FADDP_STI,
     FSUB_STI,
@@ -856,7 +856,7 @@ enum class Opcode : u16 {
     FCOMIP_STI,
     FUCOMI_STI,
     FUCOMIP_STI,
-    // FCMOV — EFLAGS-conditional ST(0) ← ST(i)
+    // FCMOV -- EFLAGS-conditional ST(0) ← ST(i)
     FCMOVB_STI,    // CF=1
     FCMOVE_STI,    // ZF=1
     FCMOVBE_STI,   // CF=1 | ZF=1
@@ -970,7 +970,7 @@ enum class Opcode : u16 {
     MOVNTPS_M128_XMM, MOVNTPD_M128_XMM,
     MOVDQA_XMM_XMMM128, MOVDQA_XMMM128_XMM,
     MOVDQU_XMM_XMMM128, MOVDQU_XMMM128_XMM,
-    LDDQU_XMM_M128,  // SSE3 F2 0F F0 /r — unaligned 128-bit load (mem only)
+    LDDQU_XMM_M128,  // SSE3 F2 0F F0 /r -- unaligned 128-bit load (mem only)
     MOVSS_XMM_XMMM32, MOVSS_XMMM32_XMM,
     MOVSD_XMM_XMMM64, MOVSD_XMMM64_XMM,
     MOVLPS_XMM_M64, MOVLPS_M64_XMM,
@@ -990,48 +990,48 @@ enum class Opcode : u16 {
     // MMX instructions (CPU-045).
     // ========================================================================
     // Data movement
-    MOVQ_MM_MMM64,         // 0F 6F /r — MOVQ mm, mm/m64
-    MOVQ_MMM64_MM,         // 0F 7F /r — MOVQ mm/m64, mm
-    MOVD_MM_RM32,          // 0F 6E /r — MOVD mm, r/m32
-    MOVD_RM32_MM,          // 0F 7E /r — MOVD r/m32, mm
+    MOVQ_MM_MMM64,         // 0F 6F /r -- MOVQ mm, mm/m64
+    MOVQ_MMM64_MM,         // 0F 7F /r -- MOVQ mm/m64, mm
+    MOVD_MM_RM32,          // 0F 6E /r -- MOVD mm, r/m32
+    MOVD_RM32_MM,          // 0F 7E /r -- MOVD r/m32, mm
     // Packed arithmetic
-    PADDW_MM_MMM64,        // 0F FD /r — PADDW mm, mm/m64
-    PADDD_MM_MMM64,        // 0F FE /r — PADDD mm, mm/m64
-    PACKUSWB_MM_MMM64,     // 0F 67 /r — PACKUSWB mm, mm/m64
-    PSRLD_MM_IMM8,         // 0F 72 /2 ib — PSRLD mm, imm8
-    PSRAD_MM_IMM8,         // 0F 72 /4 ib — PSRAD mm, imm8
-    PSLLD_MM_IMM8,         // 0F 72 /6 ib — PSLLD mm, imm8
-    PADDQ_MM_MMM64,        // 0F D4 /r — PADDQ mm, mm/m64
-    PMULUDQ_MM_MMM64,     // 0F F4 /r — PMULUDQ mm, mm/m64
-    PAND_MM_MMM64,         // 0F DB /r — PAND mm, mm/m64
-    PANDN_MM_MMM64,        // 0F DF /r — PANDN mm, mm/m64
-    POR_MM_MMM64,          // 0F EB /r — POR mm, mm/m64
-    PXOR_MM_MMM64,         // 0F EF /r — PXOR mm, mm/m64
+    PADDW_MM_MMM64,        // 0F FD /r -- PADDW mm, mm/m64
+    PADDD_MM_MMM64,        // 0F FE /r -- PADDD mm, mm/m64
+    PACKUSWB_MM_MMM64,     // 0F 67 /r -- PACKUSWB mm, mm/m64
+    PSRLD_MM_IMM8,         // 0F 72 /2 ib -- PSRLD mm, imm8
+    PSRAD_MM_IMM8,         // 0F 72 /4 ib -- PSRAD mm, imm8
+    PSLLD_MM_IMM8,         // 0F 72 /6 ib -- PSLLD mm, imm8
+    PADDQ_MM_MMM64,        // 0F D4 /r -- PADDQ mm, mm/m64
+    PMULUDQ_MM_MMM64,     // 0F F4 /r -- PMULUDQ mm, mm/m64
+    PAND_MM_MMM64,         // 0F DB /r -- PAND mm, mm/m64
+    PANDN_MM_MMM64,        // 0F DF /r -- PANDN mm, mm/m64
+    POR_MM_MMM64,          // 0F EB /r -- POR mm, mm/m64
+    PXOR_MM_MMM64,         // 0F EF /r -- PXOR mm, mm/m64
     // Packed compare-equal
-    PCMPEQB_MM_MMM64,      // 0F 74 /r — PCMPEQB mm, mm/m64
-    PCMPEQW_MM_MMM64,      // 0F 75 /r — PCMPEQW mm, mm/m64
-    PCMPEQD_MM_MMM64,      // 0F 76 /r — PCMPEQD mm, mm/m64
-    PCMPGTB_MM_MMM64,      // 0F 64 /r — PCMPGTB mm, mm/m64
-    PCMPGTW_MM_MMM64,      // 0F 65 /r — PCMPGTW mm, mm/m64
-    PCMPGTD_MM_MMM64,      // 0F 66 /r — PCMPGTD mm, mm/m64
+    PCMPEQB_MM_MMM64,      // 0F 74 /r -- PCMPEQB mm, mm/m64
+    PCMPEQW_MM_MMM64,      // 0F 75 /r -- PCMPEQW mm, mm/m64
+    PCMPEQD_MM_MMM64,      // 0F 76 /r -- PCMPEQD mm, mm/m64
+    PCMPGTB_MM_MMM64,      // 0F 64 /r -- PCMPGTB mm, mm/m64
+    PCMPGTW_MM_MMM64,      // 0F 65 /r -- PCMPGTW mm, mm/m64
+    PCMPGTD_MM_MMM64,      // 0F 66 /r -- PCMPGTD mm, mm/m64
     // Packed shifts by immediate
-    PSLLQ_MM_IMM8,         // 0F 73 /6 ib — PSLLQ mm, imm8
-    PSRLQ_MM_IMM8,         // 0F 73 /2 ib — PSRLQ mm, imm8
+    PSLLQ_MM_IMM8,         // 0F 73 /6 ib -- PSLLQ mm, imm8
+    PSRLQ_MM_IMM8,         // 0F 73 /2 ib -- PSRLQ mm, imm8
     // Packed shifts by register
-    PSLLQ_MM_MMM64,        // 0F F3 /r — PSLLQ mm, mm/m64
-    PSRLQ_MM_MMM64,        // 0F D3 /r — PSRLQ mm, mm/m64
+    PSLLQ_MM_MMM64,        // 0F F3 /r -- PSLLQ mm, mm/m64
+    PSRLQ_MM_MMM64,        // 0F D3 /r -- PSRLQ mm, mm/m64
     // Unpack
-    PUNPCKLBW_MM_MMM64,    // 0F 60 /r — PUNPCKLBW mm, mm/m64
-    PUNPCKLWD_MM_MMM64,    // 0F 61 /r — PUNPCKLWD mm, mm/m64
-    PUNPCKLDQ_MM_MMM64,    // 0F 62 /r — PUNPCKLDQ mm, mm/m64
-    PUNPCKHBW_MM_MMM64,    // 0F 68 /r — PUNPCKHBW mm, mm/m64
-    PUNPCKHWD_MM_MMM64,    // 0F 69 /r — PUNPCKHWD mm, mm/m64
-    PUNPCKHDQ_MM_MMM64,    // 0F 6A /r — PUNPCKHDQ mm, mm/m64
-    PUNPCKHQDQ_MM_MMM64,   // 0F 6D /r — PUNPCKHQDQ mm, mm/m64
-    PSUBW_MM_MMM64,        // 0F F9 /r — PSUBW mm, mm/m64
-    PACKSSDW_MM_MMM64,     // 0F 6B /r — PACKSSDW mm, mm/m64
-    PMINSW_MM_MMM64,       // 0F EA /r — PMINSW mm, mm/m64
-    PMAXSW_MM_MMM64,       // 0F EE /r — PMAXSW mm, mm/m64
+    PUNPCKLBW_MM_MMM64,    // 0F 60 /r -- PUNPCKLBW mm, mm/m64
+    PUNPCKLWD_MM_MMM64,    // 0F 61 /r -- PUNPCKLWD mm, mm/m64
+    PUNPCKLDQ_MM_MMM64,    // 0F 62 /r -- PUNPCKLDQ mm, mm/m64
+    PUNPCKHBW_MM_MMM64,    // 0F 68 /r -- PUNPCKHBW mm, mm/m64
+    PUNPCKHWD_MM_MMM64,    // 0F 69 /r -- PUNPCKHWD mm, mm/m64
+    PUNPCKHDQ_MM_MMM64,    // 0F 6A /r -- PUNPCKHDQ mm, mm/m64
+    PUNPCKHQDQ_MM_MMM64,   // 0F 6D /r -- PUNPCKHQDQ mm, mm/m64
+    PSUBW_MM_MMM64,        // 0F F9 /r -- PSUBW mm, mm/m64
+    PACKSSDW_MM_MMM64,     // 0F 6B /r -- PACKSSDW mm, mm/m64
+    PMINSW_MM_MMM64,       // 0F EA /r -- PMINSW mm, mm/m64
+    PMAXSW_MM_MMM64,       // 0F EE /r -- PMAXSW mm, mm/m64
     // Remaining NP 0F MMX / SSE-on-MMX forms. These must land on MM0-7
     // (Intel SDM Vol. 2); the XMM8-15 alias is not architectural MMX state.
     PADDB_MM_MMM64,        // 0F FC /r
@@ -1074,7 +1074,7 @@ enum class Opcode : u16 {
     MOVNTDQ_M128_XMM,      // 66 0F E7 /r
     MOVQ2DQ_XMM_MM,        // F3 0F D6 /r
     MOVDQ2Q_MM_XMM,        // F2 0F D6 /r
-    // SSSE3 on MMX (NP 0F 38 / 0F 3A — no 66 prefix)
+    // SSSE3 on MMX (NP 0F 38 / 0F 3A -- no 66 prefix)
     PSHUFB_MM_MMM64,       // 0F 38 00 /r
     PHADDW_MM_MMM64,       // 0F 38 01 /r
     PHADDD_MM_MMM64,       // 0F 38 02 /r
@@ -1237,7 +1237,7 @@ enum class Opcode : u16 {
     AESDEC_XMM_XMMM128,      // 66 0F 38 DE
     AESDECLAST_XMM_XMMM128,  // 66 0F 38 DF
     AESIMC_XMM_XMMM128,      // 66 0F 38 DB
-    // SHA (0F 38) — note: no 66 prefix
+    // SHA (0F 38) -- note: no 66 prefix
     SHA1NEXTE_XMM_XMMM128,   // 0F 38 C8
     SHA1MSG1_XMM_XMMM128,    // 0F 38 C9
     SHA1MSG2_XMM_XMMM128,    // 0F 38 CA
@@ -1280,7 +1280,7 @@ enum class Opcode : u16 {
     // ========================================================================
     // Legacy decimal / bounds / far-pointer (32-bit user-mode ISA)
     // ========================================================================
-    DAA,                    // 27 — #UD in 64-bit
+    DAA,                    // 27 -- #UD in 64-bit
     DAS,                    // 2F
     AAA,                    // 37
     AAS,                    // 3F
@@ -1316,6 +1316,13 @@ enum class Opcode : u16 {
     XRSTOR_M,               // 0F AE /5 mem
     XSAVEOPT_M,             // 0F AE /6 mem
     XGETBV,                 // 0F 01 D0
+
+    // Descriptor-table and machine-status stores (unprivileged without UMIP)
+    SGDT_M,                 // 0F 01 /0 mem
+    SIDT_M,                 // 0F 01 /1 mem
+    SMSW_RM,                // 0F 01 /4 r16/r32/r64 or m16
+    SLDT_RM,                // 0F 00 /0 r16/r32/r64 or m16
+    STR_RM,                 // 0F 00 /1 r16/r32/r64 or m16
 
     // AVX zeroing
     VZEROUPPER,             // VEX.128 0F 77
@@ -1394,13 +1401,13 @@ enum class Opcode : u16 {
     VPERMPD_YMM_YMMM256_IMM8,
     VPBLENDD_XMM_XMM_XMMM128_IMM8,
     VPBLENDD_YMM_YMM_YMMM256_IMM8,
-    // VEX.66.0F3A.W0 4C /r /is4 — mask in imm8[7:4] (Intel SDM Vol. 2 VPBLENDVB)
+    // VEX.66.0F3A.W0 4C /r /is4 -- mask in imm8[7:4] (Intel SDM Vol. 2 VPBLENDVB)
     VPBLENDVB_XMM_XMM_XMMM128_XMM,
     VPBLENDVB_YMM_YMM_YMMM256_YMM,
-    // VEX.66.0F3A.W0 4A /r /is4 — mask in imm8[7:4] (Intel SDM Vol. 2 VBLENDVPS)
+    // VEX.66.0F3A.W0 4A /r /is4 -- mask in imm8[7:4] (Intel SDM Vol. 2 VBLENDVPS)
     VBLENDVPS_XMM_XMM_XMMM128_XMM,
     VBLENDVPS_YMM_YMM_YMMM256_YMM,
-    // VEX.66.0F3A.W0 4B /r /is4 — mask in imm8[7:4] (Intel SDM Vol. 2 VBLENDVPD)
+    // VEX.66.0F3A.W0 4B /r /is4 -- mask in imm8[7:4] (Intel SDM Vol. 2 VBLENDVPD)
     VBLENDVPD_XMM_XMM_XMMM128_XMM,
     VBLENDVPD_YMM_YMM_YMMM256_YMM,
     VPSLLVD_XMM_XMM_XMMM128,
@@ -1417,7 +1424,7 @@ enum class Opcode : u16 {
     VGATHERDPS_YMM_VM32Y_YMM,
     VPGATHERDD_XMM_VM32X_XMM,
     VPGATHERDD_YMM_VM32Y_YMM,
-    // VEX.66.0F38.W0/W1 8C/8E — VPMASKMOVD/Q load/store (Intel SDM Vol. 2)
+    // VEX.66.0F38.W0/W1 8C/8E -- VPMASKMOVD/Q load/store (Intel SDM Vol. 2)
     VPMASKMOVD_LOAD,
     VPMASKMOVD_STORE,
     VPMASKMOVQ_LOAD,
@@ -1432,7 +1439,7 @@ enum class Opcode : u16 {
     // VEX.66.0F38 0D /r (variable) and VEX.66.0F3A 05 /r ib (immediate).
     VPERMILPD_VAR,
     VPERMILPD_IMM,
-    // VEX.66.0F38 0E /r, 0F /r — write ZF/CF from element sign bits.
+    // VEX.66.0F38 0E /r, 0F /r -- write ZF/CF from element sign bits.
     VTESTPS,
     VTESTPD,
     // VEX.66.0F38 2C/2E /r (PS load/store), 2D/2F /r (PD load/store).
@@ -1445,12 +1452,12 @@ enum class Opcode : u16 {
     // AVX2 gathers beyond the W0 dword-index forms above. Three distinct
     // index/element shapes; the float and integer members of each pair move
     // identical bits, so they share an execution path.
-    VGATHERQPS,     // VEX.66.0F38.W0 93 /r — qword indices, dword elements
-    VPGATHERQD,     // VEX.66.0F38.W0 91 /r — same shape as VGATHERQPS
-    VGATHERDPD,     // VEX.66.0F38.W1 92 /r — dword indices, qword elements
-    VPGATHERDQ,     // VEX.66.0F38.W1 90 /r — same shape as VGATHERDPD
-    VGATHERQPD,     // VEX.66.0F38.W1 93 /r — qword indices, qword elements
-    VPGATHERQQ,     // VEX.66.0F38.W1 91 /r — same shape as VGATHERQPD
+    VGATHERQPS,     // VEX.66.0F38.W0 93 /r -- qword indices, dword elements
+    VPGATHERQD,     // VEX.66.0F38.W0 91 /r -- same shape as VGATHERQPS
+    VGATHERDPD,     // VEX.66.0F38.W1 92 /r -- dword indices, qword elements
+    VPGATHERDQ,     // VEX.66.0F38.W1 90 /r -- same shape as VGATHERDPD
+    VGATHERQPD,     // VEX.66.0F38.W1 93 /r -- qword indices, qword elements
+    VPGATHERQQ,     // VEX.66.0F38.W1 91 /r -- same shape as VGATHERQPD
 
     // FMA3 (L bit selects 128 vs 256)
     VFMADD132PS_XMM_XMM_XMMM128,
@@ -1539,10 +1546,10 @@ enum class Opcode : u16 {
     //
     // These entries are appended rather than filed with their families for a
     // reason that no longer binds: the numeric value of an `Opcode` used to be
-    // persisted by an on-disk IR store (removed 2026-10-11), and a mid-enum
-    // insertion would have reinterpreted its stale entries. Entries may be
-    // filed with their families again. These are left in place because moving
-    // them is a renumbering with no benefit.
+    // persisted by an on-disk IR store (removed), and a mid-enum insertion
+    // would have reinterpreted its stale entries. Entries may be filed with
+    // their families again. These are left in place because moving them is a
+    // renumbering with no benefit.
 
     // 63 /r in 16/32-bit mode. The same byte is MOVSXD in 64-bit mode only
     // (Intel SDM Vol. 2: ARPL is "N.E." in 64-bit; MOVSXD is 64-bit only).
@@ -1590,10 +1597,10 @@ constexpr usize opcode_count() { return static_cast<usize>(Opcode::_COUNT); }
 
 /// True when this instruction is scalar or otherwise 128-bit-only, so a VEX
 /// encoding with L=1 is reserved and must raise #UD (Intel SDM Vol. 2A
-/// §2.3.6.1 — "VEX.L must be 0, otherwise instructions will #UD").
+/// §2.3.6.1 -- "VEX.L must be 0, otherwise instructions will #UD").
 ///
 /// This is ISA knowledge about an opcode, so it lives beside the opcode enum
-/// and is consulted by BOTH the decoder (which rejects the encoding) and the
+/// and is consulted by both the decoder (which rejects the encoding) and the
 /// interpreter's AVX bridge (which used to own the only copy). Keeping one
 /// definition matters: while the decoder did not check, a 256-bit `VCOMISS`
 /// decoded happily, the interpreter raised #UD at execution, and the ISA

@@ -11,36 +11,31 @@
 #include "winapi/core/thunk_registry.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <map>
+#include <optional>
 #include <utility>
 #include <vector>
 #include <string>
 #include <string_view>
+#include "winapi/fwd.hpp"
+#include "vitreo/case_fold.hpp"
 
 namespace vitreo {
 class GuestMemory;
 }
 
-namespace vitreo::winapi {
-
-// Forward declaration
-class Marshaler;
-
-// =============================================================================
-// Case-Insensitive Key Helper
-// =============================================================================
-
-/// Convert a string to uppercase for case-insensitive environment variable keys
-[[nodiscard]] inline std::string uppercase_key(std::string_view key) {
-    std::string result(key);
-    std::transform(result.begin(), result.end(), result.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-    return result;
-}
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // Environment Manager
 // =============================================================================
+
+/// ExpandEnvironmentStrings' %NAME% rule: a defined, non-empty NAME is
+/// replaced; an undefined one, and a lone '%', are kept literally.
+[[nodiscard]] std::string expand_environment_percent_tokens(
+    std::string_view input,
+    const std::function<std::optional<std::string>(std::string_view)>& lookup);
 
 /// Manages environment variables and the command line for a guest process
 ///
@@ -156,8 +151,44 @@ public:
     /// bitness is known and after any inherited block has been applied.
     void apply_process_bitness(bool is_64bit);
 
+    // -------------------------------------------------------------------------
+    // PEB->ProcessParameters environment
+    // -------------------------------------------------------------------------
+
+    /// Publish the environment as the process's own block: the UTF-16
+    /// "NAME=VALUE\0...\0" block that RTL_USER_PROCESS_PARAMETERS.Environment
+    /// (x64 +0x80, x86 +0x48) points at, with EnvironmentSize (x64 +0x3F0,
+    /// x86 +0x290) and EnvironmentVersion (x64 +0x3F8, x86 +0x294). From then
+    /// on that guest block is the store (process_parameters_environment_probe):
+    /// queries read it, so a write into it is seen; a set moves it to a new
+    /// allocation (EnvironmentSize = its bytes, version + 2); a delete
+    /// rewrites it in place (EnvironmentSize kept, version + 1).
+    /// Call once the PEB and its ProcessParameters exist.
+    void bind_process_parameters(GuestAddr peb, bool is_64bit);
+
 private:
+    /// Re-read the published block into m_env_vars when the guest changed it.
+    void sync_from_guest_locked() const;
+    /// UTF-16 units of the block for m_env_vars, final terminator included.
+    [[nodiscard]] std::vector<u16> encode_block_locked() const;
+    /// A set: write the block to a fresh allocation, repoint Environment,
+    /// EnvironmentSize = its bytes, version + 2, release the old allocation.
+    void publish_moved_locked();
+    /// A delete: rewrite the block where it is; EnvironmentSize is kept.
+    void publish_in_place_locked();
+    void write_block_fields_locked(GuestAddr block, u64 size, u64 version_delta);
+
     std::string m_command_line;
+    GuestMemory* m_memory{nullptr};
+    /// RTL_USER_PROCESS_PARAMETERS address; 0 until bind_process_parameters.
+    GuestAddr m_params{0};
+    bool m_params_64{true};
+    /// The allocation holding the block Vitreo last published (the block
+    /// sits inside it, not at its base, as a heap block does on Windows).
+    GuestAddr m_block_region{0};
+    u64 m_block_region_bytes{0};
+    /// The block content m_env_vars was last built from or published as.
+    mutable std::vector<u16> m_synced_units;
     GuestAddr m_cmdline_a_addr{0};
     GuestAddr m_cmdline_w_addr{0};
     u16 m_cmdline_w_bytes{0};
@@ -169,7 +200,7 @@ private:
         std::string display_name;
         std::string value;
     };
-    std::map<std::string, EnvEntry> m_env_vars;
+    mutable std::map<std::string, EnvEntry> m_env_vars;
 
     /// Live GetEnvironmentStrings(A/W) snapshots. Each call allocates a fresh
     /// guest block; FreeEnvironmentStrings* releases the matching pointer.
@@ -203,4 +234,4 @@ void impl_FreeEnvironmentStringsW(Marshaler& m, EnvironmentManager& em);
 /// The returned ApiHandlers capture @p em by reference.
 [[nodiscard]] DllExports make_environment_exports(EnvironmentManager& em);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

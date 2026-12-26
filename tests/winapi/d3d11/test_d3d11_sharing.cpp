@@ -514,7 +514,7 @@ TEST_F(D3D11SharingTest, ForeignPresentHandsOverOnlyBgraSurfaces) {
 
 
 /// A GPU completion the test finishes by hand.
-class ManualCompletion final : public graphics::GpuCompletion {
+class ManualCompletion final : public ::vitreo::graphics::GpuCompletion {
 public:
     bool wait() override {
         std::unique_lock lock(m_mutex);

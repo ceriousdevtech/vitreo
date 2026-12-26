@@ -4,6 +4,7 @@
 /// @brief S7 audit contracts measured by tools/oracle_probe/s7_ole_probe.expected.
 
 #include "com_test_common.hpp"
+#include "vitreo/com_iids.hpp"
 #include "com_test_memory_stream_fixture.hpp"
 
 // =============================================================================
@@ -170,7 +171,7 @@ TEST_F(MemoryStreamTest, S7CoCreateInstanceNeedsAnApartmentAndReportsUnregistere
     constexpr GuestAddr out = DATA_BASE + 0x80;
     constexpr Guid kUnregistered{0x5E7C0000u, 0x1234u, 0x4ABCu,
                                  {0x80, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77}};
-    constexpr Guid kIUnknown{0, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
+    constexpr Guid kIUnknown = kIID_IUnknown;
     ASSERT_TRUE(marshaler.write_struct<Guid>(clsid, kUnregistered).is_ok());
     ASSERT_TRUE(marshaler.write_struct<Guid>(iid, kIUnknown).is_ok());
     ASSERT_TRUE(memory.write_u32(out, 0x1111u).is_ok());

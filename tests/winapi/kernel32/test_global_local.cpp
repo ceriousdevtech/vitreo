@@ -4,9 +4,9 @@
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
 #include <winapi/kernel32/memory/global_local.hpp>
-#include <winapi/kernel32/memory/memory.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/vm/memory.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <core/memory/guest_memory.hpp>
 
 #include <atomic>
@@ -43,7 +43,7 @@ TEST_F(GlobalLocalTest, GlobalAlloc_Fixed_ReturnsNonNull) {
 TEST_F(GlobalLocalTest, GlobalAlloc_GPTR_ReturnsZeroedMemory) {
     u64 h = mgr.global_alloc(GPTR, 128);
     ASSERT_NE(h, 0u);
-    // GPTR = GMEM_FIXED | GMEM_ZEROINIT — handle IS the guest pointer
+    // GPTR = GMEM_FIXED | GMEM_ZEROINIT -- handle IS the guest pointer
     u8 buf[128];
     auto rd = mem.read_bytes(static_cast<GuestAddr>(h), buf, 128);
     ASSERT_FALSE(rd.is_err());
@@ -87,9 +87,9 @@ TEST_F(GlobalLocalTest, GlobalUnlock_DecrementsLockCount) {
 
     mgr.global_lock(h);
     mgr.global_lock(h);
-    // Two locks — unlock should return true (still locked)
+    // Two locks -- unlock should return true (still locked)
     EXPECT_TRUE(mgr.global_unlock(h));
-    // Second unlock brings count to 0 — returns false
+    // Second unlock brings count to 0 -- returns false
     EXPECT_FALSE(mgr.global_unlock(h));
 
     mgr.global_free(h);
@@ -203,7 +203,7 @@ TEST_F(GlobalLocalTest, ZeroSizeAllocation_Succeeds) {
 }
 
 TEST_F(GlobalLocalTest, GlobalFree_NullHandle_Succeeds) {
-    // Freeing NULL is a no-op — returns 0 (success)
+    // Freeing NULL is a no-op -- returns 0 (success)
     EXPECT_EQ(mgr.global_free(0), 0u);
 }
 

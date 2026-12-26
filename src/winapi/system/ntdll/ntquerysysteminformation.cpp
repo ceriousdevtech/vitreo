@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file ntdll_ext.cpp
-/// @brief ntdll.dll extended function stubs (WIN32-086)
+/// @file ntquerysysteminformation.cpp
+/// @brief NtdllExtManager::query_system_info: the NtQuerySystemInformation
+///        classes answered by NtdllExtManager, starting with
+///        SystemBasicInformation.
 
 #include "winapi/system/ntdll/ntdll_ext.hpp"
 #include "winapi/system/ntdll/ntdll_internal.hpp"
 #include "winapi/system/ntdll/ntdll.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
-#include "winapi/kernel32/module/module.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/common/write_sha1_debug.hpp"
 #include "capsule/vfs/filesystem.hpp"
 
@@ -24,12 +26,7 @@
 #include <unistd.h>
 #include <sys/time.h>
 
-/// @file ntquerysysteminformation.cpp
-/// @brief NtQuerySystemInformation
-///
-/// Closed cut from ntdll_ext.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 
 // =============================================================================
 // NtQuerySystemInformation
@@ -103,4 +100,4 @@ u32 NtdllExtManager::query_system_info(u32 info_class, void* buffer,
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ntdll

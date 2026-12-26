@@ -12,6 +12,8 @@
 #include "jit_helpers.hpp"
 #include "flag_liveness.hpp"
 #include "jit_coverage.hpp"
+#include "core/base/diag_switches.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 #include "../interpreter/interpreter.hpp"
 #include "../interpreter/ops/exec_ops.hpp"
 #include "../seh/seh32.hpp"
@@ -27,7 +29,25 @@
 #include <utility>
 #include <vector>
 
+#include <unistd.h>
+
 namespace vitreo::cpu::jit {
+
+namespace {
+/// The [jit-fallback-hist] switch: VITREO_JIT_FALLBACK_HIST, or -- because a
+/// store- or launcher-started guest does not reliably inherit the
+/// environment -- the marker file /tmp/vitreo-jit-fallback-hist-<host process
+/// name> existing when the process starts. Read once.
+const bool g_fallback_hist_on = [] {
+    if (vitreo::detail::g_fallback_hist) return true;
+    const char* name = ::getprogname();
+    if (name == nullptr || name[0] == '\0') return false;
+    char marker[256];
+    std::snprintf(marker, sizeof(marker), "/tmp/vitreo-jit-fallback-hist-%s",
+                  name);
+    return ::access(marker, F_OK) == 0;
+}();
+}  // namespace
 
 // Shared post-execution result handling for both delegate entry points
 // (jit_interpret_step and jit_interpret_decoded). Surfaces guest-visible
@@ -43,7 +63,7 @@ static void jit_delegate_apply_result(
         // decode-fail logger never covers this path, so surface the precise
         // rip + decoded opcode here to pinpoint unimplemented instructions.
         static const bool s_trace_delegate_exc =
-            (std::getenv("VITREO_TRACE_DELEGATE_EXC") != nullptr);
+            switches::diag::trace_delegate_exc.enabled();
         // Every delegated exception needs this attribution, not only #UD: a
         // memory or stack fault raised here is reported to the run loop with
         // the block's RIP, so the guest RIP in the fatal report can name an
@@ -135,13 +155,51 @@ static void jit_delegate_apply_result(
 
 namespace {
 
+// Self-modifying code through a delegated store (Intel SDM Vol. 3A 11.6): the
+// processor runs the bytes a store just wrote, including the instruction
+// right after the storing one. A native JIT store leaves its block for that
+// case (jit_store_rewrites_running_code). A delegated instruction's store goes
+// through GuestMemory, which retires the overlapping translations -- but the
+// block that called the delegate would still run the rest of its compiled,
+// now stale, code. So when the instruction wrote executable memory on this
+// thread AND that write retired translated code (the executable generation
+// is published only then, code aliases already resolved), the block leaves
+// at the next instruction. Leaving is always correct; it costs one dispatch
+// on the rare store that rewrites translated code.
+struct CodeWriteWatch {
+    u64 thread_writes;
+    u64 generation;
+};
+
+CodeWriteWatch watch_code_writes(const GuestMemory& mem) noexcept {
+    return {GuestMemory::thread_executable_write_mark().count,
+            mem.executable_generation()};
+}
+
+void leave_block_if_code_was_rewritten(CpuState* cpu, const GuestMemory& mem,
+                                       const CodeWriteWatch& before) noexcept {
+    if (cpu->pending_raise.active) return;
+    if (GuestMemory::thread_executable_write_mark().count ==
+        before.thread_writes) {
+        return;
+    }
+    if (mem.executable_generation() == before.generation) return;
+    auto& pending = cpu->pending_raise;
+    pending.active = true;
+    pending.from_helper = true;
+    pending.code = CpuState::kPendingResumeAfterCodeWrite;
+    pending.flags = 0;
+    pending.num_args = 0;
+}
+
 void record_jit_delegate_fallback(Opcode opcode, u64 instr_rip) {
-    static const bool enabled = vitreo::detail::g_fallback_hist;
+    static const bool enabled = g_fallback_hist_on;
     if (!enabled) return;
 
     static const uint64_t dump_interval = [] {
         constexpr uint64_t kDefaultInterval = 5'000'000;
-        const char* value = std::getenv("VITREO_JIT_FALLBACK_HIST_INTERVAL");
+        const char* value =
+            switches::core_jit::jit_fallback_hist_interval.c_str();
         if (!value || *value == '\0') return kDefaultInterval;
         char* end = nullptr;
         const auto parsed = std::strtoull(value, &end, 10);
@@ -203,7 +261,7 @@ void record_jit_delegate_fallback(Opcode opcode, u64 instr_rip) {
 // The JIT bakes a stable pointer to the block's own DecodedInstruction (owned
 // by the block cache and freed together with the compiled code) plus the
 // instruction rip, so this path skips the fetch+decode that jit_interpret_step
-// repeats on every execution — the dominant cost in the x64 extraction sample
+// repeats on every execution -- the dominant cost in the x64 extraction sample
 // profile. Semantics are otherwise identical to jit_interpret_step.
 extern "C" void jit_interpret_decoded(CpuState* cpu, GuestMemory* mem,
                                        const ::vitreo::cpu::DecodedInstruction* instr,
@@ -211,13 +269,11 @@ extern "C" void jit_interpret_decoded(CpuState* cpu, GuestMemory* mem,
     // Computing RFLAGS for an instruction that redefines every flag and reads
     // none is pure waste -- and it is the common case, because a delegated
     // ALU op is exactly that shape. Drop the pending lazy op instead.
-    static const bool no_discard =
-        (std::getenv("VITREO_JIT_NO_FLAG_DISCARD") != nullptr);
     const bool pending_flags = cpu->flag_op != CpuState::FlagOp::None ||
                                cpu->cf_overlay != 0 || cpu->of_overlay != 0;
     // Consecutive delegated SIMD instructions leave RFLAGS authoritative.
     // Do not repeat opcode-name/flag-liveness classification in that case.
-    if (!no_discard && pending_flags &&
+    if (pending_flags &&
         ::vitreo::cpu::jit::pending_flags_dead_across(*instr)) {
         cpu->discard_lazy_flags();
     } else {
@@ -228,8 +284,10 @@ extern "C" void jit_interpret_decoded(CpuState* cpu, GuestMemory* mem,
     diagnostics::perf_add_fallback_insns(1);
     record_jit_delegate_fallback(instr->opcode, instr_rip);
     ::vitreo::cpu::Interpreter interp(*cpu, *mem);
+    const CodeWriteWatch code_writes = watch_code_writes(*mem);
     auto step_result = interp.execute_predecoded(*instr);
     jit_delegate_apply_result(cpu, step_result, interp.context());
+    leave_block_if_code_was_rewritten(cpu, *mem, code_writes);
     // Interpreter writes flags directly; flag_op is already None.
 }
 
@@ -248,7 +306,7 @@ extern "C" void jit_interpret_step(CpuState* cpu, GuestMemory* mem,
     diagnostics::perf_add_fallback_insns(1);
     ::vitreo::cpu::Interpreter interp(*cpu, *mem);
 
-    if (vitreo::detail::g_fallback_hist) {
+    if (g_fallback_hist_on) {
         // The legacy delegate has no pre-decoded instruction, so decode only
         // for the optional diagnostic histogram.
         struct MemRd final : ::vitreo::cpu::ByteReader {
@@ -271,8 +329,10 @@ extern "C" void jit_interpret_step(CpuState* cpu, GuestMemory* mem,
         record_jit_delegate_fallback(op, instr_rip);
     }
 
+    const CodeWriteWatch code_writes = watch_code_writes(*mem);
     auto step_result = interp.step();
     jit_delegate_apply_result(cpu, step_result, interp.context());
+    leave_block_if_code_was_rewritten(cpu, *mem, code_writes);
     // Interpreter writes flags directly; flag_op is already None.
 }
 

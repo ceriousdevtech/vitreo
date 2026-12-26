@@ -12,9 +12,14 @@
 
 #include <gtest/gtest.h>
 
+#include <sys/stat.h>
+#include <sys/time.h>
 #include <unistd.h>
 
+#include <ctime>
+
 #include <filesystem>
+#include <string>
 #include <fstream>
 
 namespace vitreo::graphics {
@@ -87,6 +92,61 @@ TEST_F(TranslationCacheTest, DamagedEntryIsAMissAndIsRemoved) {
     }
     EXPECT_FALSE(cache.lookup(key, out));
     EXPECT_FALSE(fs::exists(file));
+}
+
+// Entries are stored LZ4-compressed (a translation is text that shrinks
+// severalfold) and round-trip; an incompressible one is stored as is.
+TEST_F(TranslationCacheTest, EntriesAreStoredCompressed) {
+    TranslationCache& cache = TranslationCache::instance();
+    std::string text;
+    for (int i = 0; i < 4000; ++i) text += "float4 v" + std::to_string(i % 37) + " = in.p;\n";
+    const std::vector<u8> msl(text.begin(), text.end());
+    const auto key = TranslationKey(TranslationKind::SpirvToMsl).text("msl").finish();
+    cache.store(key, msl);
+    fs::path file;
+    for (const auto& e : fs::recursive_directory_iterator(root)) {
+        if (e.is_regular_file()) file = e.path();
+    }
+    ASSERT_FALSE(file.empty());
+    EXPECT_LT(fs::file_size(file), msl.size() / 3);
+    std::vector<u8> out;
+    ASSERT_TRUE(cache.lookup(key, out));
+    EXPECT_EQ(out, msl);
+    std::vector<u8> noise(4096);
+    u32 x = 0x12345678u;
+    for (u8& b : noise) {
+        x = x * 1664525u + 1013904223u;
+        b = static_cast<u8>(x >> 24);
+    }
+    const auto noisy = TranslationKey(TranslationKind::SpirvToMsl).text("noise").finish();
+    cache.store(noisy, noise);
+    ASSERT_TRUE(cache.lookup(noisy, out));
+    EXPECT_EQ(out, noise);
+    const auto empty = TranslationKey(TranslationKind::SpirvToMsl).text("empty").finish();
+    cache.store(empty, {});
+    ASSERT_TRUE(cache.lookup(empty, out));
+    EXPECT_TRUE(out.empty());
+}
+
+// A hit marks an entry used: pruning drops the least recently used first,
+// so an entry read now outlives one only written long ago.
+TEST_F(TranslationCacheTest, HitRefreshesAnEntryOlderThanTenMinutes) {
+    TranslationCache& cache = TranslationCache::instance();
+    const auto key = TranslationKey(TranslationKind::SpirvToMsl).text("used").finish();
+    cache.store(key, bytes("in use"));
+    fs::path file;
+    for (const auto& e : fs::recursive_directory_iterator(root)) {
+        if (e.is_regular_file()) file = e.path();
+    }
+    ASSERT_FALSE(file.empty());
+    const time_t hour_ago = ::time(nullptr) - 3600;
+    struct timeval times[2] = {{hour_ago, 0}, {hour_ago, 0}};
+    ASSERT_EQ(::utimes(file.c_str(), times), 0);
+    std::vector<u8> out;
+    ASSERT_TRUE(cache.lookup(key, out));
+    struct stat st {};
+    ASSERT_EQ(::stat(file.c_str(), &st), 0);
+    EXPECT_GT(st.st_mtimespec.tv_sec, hour_ago + 1800);
 }
 
 TEST_F(TranslationCacheTest, OffMeansNoEntries) {

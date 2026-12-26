@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo — macOS management app for the Vitreo Windows runtime engine
+// Vitreo -- macOS management app for the Vitreo Windows runtime engine
 
 import AppKit
 import Combine
@@ -18,7 +18,9 @@ final class VitreoAppDelegate: NSObject, NSApplicationDelegate {
     let broker = MacOpenEventBroker()
 
     private let chooser = ExternalLaunchWindowPresenter()
+    private let runtimeOffer = RuntimeOfferWindowPresenter()
     private var chooserObserver: AnyCancellable?
+    private var runtimeOfferObserver: AnyCancellable?
     private var errorObserver: AnyCancellable?
     private var launchedToOpenFiles = false
     private var didFinishLaunching = false
@@ -28,7 +30,7 @@ final class VitreoAppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         // Launch Services delivers this before `applicationDidFinishLaunching`
         // on a cold open, which is the only point early enough to stop SwiftUI's
-        // window — and the capsule scan its appearance triggers — from starting.
+        // window -- and the capsule scan its appearance triggers -- from starting.
         if !didFinishLaunching {
             launchedToOpenFiles = true
             service.isLauncherMode = true
@@ -63,6 +65,18 @@ final class VitreoAppDelegate: NSObject, NSApplicationDelegate {
                         request, capsuleName: capsule, remember: remember)
                 },
                 onCancel: { coordinator.cancel(request) })
+        }
+
+        // ContentView shows the missing-runtime offer as a sheet; with no
+        // Manager window (a program opened from Finder) it gets its own.
+        runtimeOfferObserver = service.$runtimeOffer.sink { [weak self] offer in
+            guard let self else { return }
+            guard let offer else {
+                self.runtimeOffer.dismiss()
+                return
+            }
+            guard !self.hasVisibleManagerWindow else { return }
+            self.runtimeOffer.present(offer, service: self.service)
         }
 
         // ContentView owns the in-window alert, but a Finder open runs with no
@@ -106,8 +120,8 @@ final class VitreoAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Opening an `.exe` is a request to run that program, not to manage
-    /// capsules. Vitreo has to start to receive the event — it is the Launch
-    /// Services handler — but it behaves like a launcher: no window, no Dock
+    /// capsules. Vitreo has to start to receive the event -- it is the Launch
+    /// Services handler -- but it behaves like a launcher: no window, no Dock
     /// icon, no menu bar, and it exits once the program it was asked to open is
     /// on its own.
     private func enterLauncherMode() {
@@ -132,6 +146,8 @@ final class VitreoAppDelegate: NSObject, NSApplicationDelegate {
         service.isLauncherMode = false
         idleTimer?.invalidate()
         idleTimer = nil
+        // The Manager window takes the offer over as its sheet.
+        runtimeOffer.dismiss()
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
         // The window is about to appear with state nothing has scanned yet.
@@ -145,8 +161,10 @@ final class VitreoAppDelegate: NSObject, NSApplicationDelegate {
         guard isLauncherMode, !hasVisibleManagerWindow,
               !service.hasSupervisedProcesses,
               !service.externalLaunches.hasPendingWork,
+              // An offer on screen, or an install it started, is work.
+              service.runtimeOffer == nil,
               !NSApplication.shared.windows.contains(where: {
-                  $0.isVisible && ExternalLaunchWindowPresenter.isChooserWindow($0)
+                  $0.isVisible && Self.isStandaloneWindow($0)
               })
         else { return }
         idleTimer?.invalidate()
@@ -156,8 +174,14 @@ final class VitreoAppDelegate: NSObject, NSApplicationDelegate {
 
     private var hasVisibleManagerWindow: Bool {
         NSApplication.shared.windows.contains {
-            $0.isVisible && !ExternalLaunchWindowPresenter.isChooserWindow($0)
+            $0.isVisible && !Self.isStandaloneWindow($0)
         }
+    }
+
+    /// A prompt shown in its own window while the Manager window is closed.
+    private static func isStandaloneWindow(_ window: NSWindow) -> Bool {
+        ExternalLaunchWindowPresenter.isChooserWindow(window)
+            || RuntimeOfferWindowPresenter.isOfferWindow(window)
     }
 
     private func reportWithoutWindow(_ message: String) {
@@ -176,7 +200,7 @@ final class VitreoAppDelegate: NSObject, NSApplicationDelegate {
 
     private func closeManagerWindows() {
         for window in NSApplication.shared.windows
-        where !ExternalLaunchWindowPresenter.isChooserWindow(window) {
+        where !Self.isStandaloneWindow(window) {
             window.close()
         }
     }

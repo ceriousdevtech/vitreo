@@ -1,12 +1,18 @@
 /// @file address_notification.cpp
-/// @brief NotifyAddrChange / CancelIPChangeNotify over the host route socket.
+/// @brief NotifyAddrChange / NotifyRouteChange / CancelIPChangeNotify over the host route socket.
 
 #include "iphlpapi_internal.hpp"
 #include "iphlpapi_state.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline iphlpapi {
 
-void IphlpapiManager::impl_NotifyAddrChange(Marshaler& m) {
+// DWORD NotifyAddrChange / NotifyRouteChange(PHANDLE Handle, LPOVERLAPPED)
+void IphlpapiManager::impl_NotifyAddrChange(Marshaler& m) { notify_ipv4_change(m, false); }
+// iphlp_legacy_probe route_change, route_cancel, route_null_handle: as
+// NotifyAddrChange, for a change of the IPv4 route table.
+void IphlpapiManager::impl_NotifyRouteChange(Marshaler& m) { notify_ipv4_change(m, true); }
+
+void IphlpapiManager::notify_ipv4_change(Marshaler& m, bool routes) {
     auto& state = *m_notifications;
     const GuestAddr out = m.arg_ptr(0), ov = m.arg_ptr(1);
     const bool wide = m.cpu_is_64bit();
@@ -39,10 +45,7 @@ void IphlpapiManager::impl_NotifyAddrChange(Marshaler& m) {
     // Do not deliver a change predating this registration.
     const auto current = NotificationState::snapshot();
     if (!current) { m.set_return(ERROR_NOT_SUPPORTED); return; }
-    if (*current != state.addresses) {
-        for (auto& previous : state.pending) state.finish(previous, 0);
-        state.pending.clear();
-    }
+    if (*current != state.addresses) state.complete(false);
     state.addresses = *current;
     if (!state.handle) {
         state.handle = state.handles->allocate(HandleType::NetworkNotification,
@@ -74,6 +77,8 @@ void IphlpapiManager::impl_NotifyAddrChange(Marshaler& m) {
         request = std::make_shared<NotificationState::Pending>();
         request->overlapped = ov;
         request->wide = wide;
+        request->routes = routes;
+        request->pending_mark = io_pending_for_current_thread();
         state.pending.push_back(request);
     }
     if (asynchronous) {
@@ -103,4 +108,4 @@ void IphlpapiManager::impl_CancelIPChangeNotify(Marshaler& m) {
     m.set_return(found ? 1 : 0);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::iphlpapi

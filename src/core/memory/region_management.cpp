@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file guest_memory.cpp
-/// @brief Implementation of GuestMemory
+/// @file region_management.cpp
+/// @brief GuestMemory: the region table behind VirtualAlloc-style operations
+///
+/// Maps, file-backs, unmaps, commits, decommits, protects and queries guest
+/// regions, with per-page protection and commit ranges. Also holds TLB and
+/// translation-generation invalidation and the linear-proof lease that
+/// writers take before changing a mapping.
 
 #include "guest_memory.hpp"
 #include "mem_watch.hpp"
+#include "host_reservation_internal.hpp"
 
 #include <vitreo/common.hpp>
 
@@ -21,11 +27,6 @@
 #include <cerrno>
 #include <thread>
 #include <pthread.h>
-
-/// @file region_management.cpp
-/// @brief Region Management
-///
-/// Closed cut from guest_memory.cpp — verified with plan_extraction.py.
 
 namespace vitreo {
 
@@ -73,20 +74,49 @@ void GuestMemory::exit_linear_proof_lease() noexcept {
     linear_proof_lease_shard().readers.fetch_sub(1, std::memory_order_release);
 }
 
-void GuestMemory::begin_linear_proof_write() noexcept {
-    // One writer at a time; a second waits for the first to finish.
-    u32 expected = 0;
-    while (!m_linear_proof_writer.compare_exchange_weak(
-               expected, 1u, std::memory_order_seq_cst,
-               std::memory_order_relaxed)) {
-        expected = 0;
-        std::this_thread::yield();
-    }
-    // New leases now fail; wait out the ones already entered.
-    for (auto& shard : m_linear_proof_lease_shards) {
-        while (shard.readers.load(std::memory_order_seq_cst) != 0) {
+u64* GuestMemory::linear_proof_lease_counter() noexcept {
+    static_assert(sizeof(std::atomic<u64>) == sizeof(u64) &&
+                  std::atomic<u64>::is_always_lock_free);
+    return reinterpret_cast<u64*>(&linear_proof_lease_shard().readers);
+}
+
+const u32* GuestMemory::linear_proof_writer_word() const noexcept {
+    static_assert(sizeof(std::atomic<u32>) == sizeof(u32) &&
+                  std::atomic<u32>::is_always_lock_free);
+    return reinterpret_cast<const u32*>(&m_linear_proof_writer);
+}
+
+namespace {
+/// Waits until @p done. Spins first: a lease lasts well under a microsecond,
+/// while a yield on a busy machine gives the core away for a time slice, with
+/// every other thread's memory access held up behind this writer. About 5 us
+/// of `isb` on an M4, then yields (the holder may have lost its core).
+template <typename Done>
+void wait_for_lease(Done&& done) noexcept {
+    for (u32 i = 0; !done(); ++i) {
+        if (i < 192) {
+#if defined(__aarch64__)
+            __asm__ __volatile__("isb" ::: "memory");
+#endif
+        } else {
             std::this_thread::yield();
         }
+    }
+}
+}  // namespace
+
+void GuestMemory::begin_linear_proof_write() noexcept {
+    // One writer at a time; a second waits for the first to finish.
+    wait_for_lease([&] {
+        u32 expected = 0;
+        return m_linear_proof_writer.compare_exchange_weak(
+            expected, 1u, std::memory_order_seq_cst, std::memory_order_relaxed);
+    });
+    // New leases now fail; wait out the ones already entered.
+    for (auto& shard : m_linear_proof_lease_shards) {
+        wait_for_lease([&] {
+            return shard.readers.load(std::memory_order_seq_cst) == 0;
+        });
     }
 }
 
@@ -130,6 +160,14 @@ VoidResult GuestMemory::map_region(
             return VoidResult::err(Error::AlreadyExists);
         }
     }
+    // With the JIT view a direct access goes to the host address the guest
+    // names, so guest memory in a hole of the view would be the host's; and
+    // a window confined to its size takes nothing above it.
+    // (Identity mapping refuses its holes in identity_prepare_span.)
+    if (!is_identity() &&
+        overlaps_reserved_hole(guest_addr, aligned_size)) {
+        return VoidResult::err(Error::AlreadyExists);
+    }
 
     publish_protect_shootdown(guest_addr, aligned_size, prot);
     
@@ -137,7 +175,7 @@ VoidResult GuestMemory::map_region(
     // PROT_NONE host ranges. Their backing ownership remains distinct in the
     // committed interval map: a reservation may be discarded cheaply, while a
     // committed no-access page must retain contents across VirtualProtect.
-    // Avoiding a ReadWrite memset for reservations is load-bearing for x64
+    // Avoiding a ReadWrite memset for reservations matters for x64
     // apps that reserve multi-gigabyte pools and commit them lazily.
     const bool reserve_only =
         !committed || prot == MemoryProtection::None;
@@ -177,17 +215,19 @@ VoidResult GuestMemory::map_region(
         // Set the requested protection (if different from ReadWrite).
         if (prot != MemoryProtection::ReadWrite) {
             if (is_identity()) {
-                // Native execution consumes these pages as code. Apply the
-                // real host protection, including PROT_EXEC for RX.
-                auto prot_result = region_result.value().set_protection(prot);
-                if (prot_result.is_err()) {
-                    return VoidResult::err(prot_result.error());
+                // The native CPU executes directly from this mapping. Apply
+                // the same identity permissions as commit/protect, including
+                // Execute on a writable page.
+                if (!identity_prepare_span(guest_addr, aligned_size, prot,
+                                           /*existing_guest_region=*/true)) {
+                    return VoidResult::err(Error::AccessDenied);
                 }
+                region_result.value().set_protection_flag_only(prot);
             } else if (linear_backs(guest_addr, aligned_size)) {
                 // Linear model: host pages are 16 KiB, so sub-page protection
                 // can't be represented and a downgrade to RO/RX would EINVAL or
                 // wrongly de-protect a RW neighbour sharing the host page. Keep
-                // every committed page RW (over-permissive — guest code is
+                // every committed page RW (over-permissive -- guest code is
                 // never host-executed, and the linear store path's code-span
                 // check still drives SMC) and only record the requested flag
                 // for VirtualQuery. Unmapped/reserved pages stay PROT_NONE.
@@ -201,6 +241,13 @@ VoidResult GuestMemory::map_region(
         }
     }
     
+    // Scattered but starting inside the window: its in-window part must never
+    // be reached through the reservation (linear_backs). Last before the
+    // insertion, so no failure above can leave a hole without its region.
+    if (!linear_hole_add_locked(guest_addr, aligned_size)) {
+        return VoidResult::err(Error::OutOfMemory);
+    }
+
     // Store the mapping
     const usize requested = aligned_size;  // Store the requested size before rounding to host page
     MappedRegion mapped{
@@ -227,7 +274,8 @@ VoidResult GuestMemory::map_region(
 }
 
 VoidResult GuestMemory::map_region_backed(GuestAddr guest_addr, usize size,
-                                          void* host_ptr, MemoryProtection prot) {
+                                          void* host_ptr, MemoryProtection prot,
+                                          bool committed) {
     LinearProofWriteGuard proof_write{*this};
     std::unique_lock lk(m_regions_mutex);
     cleanup_zombies();
@@ -257,6 +305,14 @@ VoidResult GuestMemory::map_region_backed(GuestAddr guest_addr, usize size,
             return VoidResult::err(Error::AlreadyExists);
         }
     }
+    // With the JIT view a direct access goes to the host address the guest
+    // names, so guest memory in a hole of the view would be the host's; and
+    // a window confined to its size takes nothing above it.
+    // (Identity mapping refuses its holes in identity_prepare_span.)
+    if (!is_identity() &&
+        overlaps_reserved_hole(guest_addr, aligned_size)) {
+        return VoidResult::err(Error::AlreadyExists);
+    }
 
     publish_protect_shootdown(guest_addr, aligned_size, prot);
 
@@ -281,7 +337,7 @@ VoidResult GuestMemory::map_region_backed(GuestAddr guest_addr, usize size,
         } else if (guest_addr > m_linear_size ||
                    aligned_size > m_linear_size - guest_addr) {
             return VoidResult::err(Error::InvalidArgument);
-        } else if (!linear_extension_materialize(guest_addr, aligned_size)) {
+        } else if (!linear_materialize(guest_addr, aligned_size)) {
             return VoidResult::err(Error::OutOfMemory);
         }
         mach_vm_address_t expected =
@@ -320,8 +376,17 @@ VoidResult GuestMemory::map_region_backed(GuestAddr guest_addr, usize size,
             }
             return VoidResult::err(Error::OutOfMemory);
         }
+        if (m_linear_identity &&
+            !identity_host_protect(guest_addr, aligned_size, prot)) {
+            // The remap carries the source mapping's protection; the guest
+            // reaches these pages directly, so the view's own protection
+            // (PROT_NONE for reserved SEC_RESERVE pages, read-only for a
+            // FILE_MAP_READ view) has to be applied here.
+            (void)identity_restore_span(guest_addr, aligned_size);
+            return VoidResult::err(Error::AccessDenied);
+        }
         backing = linear_host(guest_addr);
-        if (m_linear_jit_view != nullptr) {
+        if (linear_jit_view_enabled()) {
             // The reservation now maps the shared pages; point the JIT view at
             // them too (the reconcile below sets its protection).
             const usize hp = usize{1} << kLinearHostPageShift;
@@ -331,10 +396,13 @@ VoidResult GuestMemory::map_region_backed(GuestAddr guest_addr, usize size,
             std::lock_guard view_lock(m_jit_view_mutex);
             linear_jit_view_realias_locked(lo, hi);
         }
+    } else if (!linear_hole_add_locked(guest_addr, aligned_size)) {
+        // Borrowed out of the window but starting inside it: a window hole.
+        return VoidResult::err(Error::OutOfMemory);
     }
 
     // Wrap the externally-owned buffer WITHOUT taking ownership. Do NOT zero
-    // (shared memory may already contain a peer's data) and do NOT mprotect
+    // (shared memory may already contain a peer's data) and do not mprotect
     // (the caller's mmap already set host-page protection).
     MemoryRegion region = MemoryRegion::borrow(backing, aligned_size, prot);
     MappedRegion mapped{
@@ -342,13 +410,17 @@ VoidResult GuestMemory::map_region_backed(GuestAddr guest_addr, usize size,
         aligned_size,
         std::move(region),
         {{0, prot}},
-        {{0, true}},
+        {{0, committed}},
     };
     total_size_ += mapped.requested_size;
     regions_.emplace(guest_addr, std::move(mapped));
     // The remap gave us our own VM entry onto the shared pages, so mprotect
-    // here narrows only this view — the peer keeps its own protection.
-    if (linear_backs(guest_addr, aligned_size) && m_linear_hw_protect) {
+    // here narrows only this view -- the peer keeps its own protection.
+    // Uncommitted pages are denied in every linear mode (software-checked
+    // 32-bit included), exactly as an ordinary reservation is; the shared
+    // pages are only protected, never dropped.
+    if (linear_backs(guest_addr, aligned_size) &&
+        (m_linear_hw_protect || !committed)) {
         linear_reconcile_host_pages(guest_addr, aligned_size,
                                     /*discard_unowned=*/false);
     }
@@ -398,7 +470,7 @@ bool GuestMemory::back_region_with_file(GuestAddr guest_addr, usize size,
                          errno);
         }
     }
-    if (m_linear_jit_view != nullptr) {
+    if (linear_jit_view_enabled()) {
         std::lock_guard view_lock(m_jit_view_mutex);
         linear_jit_view_realias_locked(static_cast<usize>(guest_addr),
                                        static_cast<usize>(guest_addr) + size);
@@ -409,7 +481,23 @@ bool GuestMemory::back_region_with_file(GuestAddr guest_addr, usize size,
     return ok;
 }
 
+namespace {
+// Declared before a region operation's lock so it runs after the lock is
+// released: the hook reaches into JIT bookkeeping. Armed only once the
+// operation is known to succeed.
+struct RangeReleasedNotify {
+    GuestMemory* self;
+    GuestAddr addr;
+    usize size;
+    bool armed{false};
+    ~RangeReleasedNotify() {
+        if (armed) self->notify_range_released(addr, size);
+    }
+};
+}  // namespace
+
 VoidResult GuestMemory::unmap_region(GuestAddr guest_addr, usize size) {
+    RangeReleasedNotify released{this, guest_addr, size};
     LinearProofWriteGuard proof_write{*this};
     std::unique_lock lk(m_regions_mutex);
     // For simplicity, we require exact match on the start address
@@ -427,7 +515,9 @@ VoidResult GuestMemory::unmap_region(GuestAddr guest_addr, usize size) {
                  static_cast<unsigned long long>(guest_addr),
                  static_cast<unsigned long long>(size));
     publish_protect_shootdown(guest_addr, size, MemoryProtection::None);
+    released.armed = true;
     m_images.unregister_overlapping(guest_addr, it->second.requested_size);
+    m_volatile.unregister_overlapping(guest_addr, it->second.requested_size);
 
     total_size_ -= it->second.requested_size;
 
@@ -444,7 +534,7 @@ VoidResult GuestMemory::unmap_region(GuestAddr guest_addr, usize size) {
     }
 
     // Linear model: the region borrows the reservation, so its dtor won't free
-    // anything. Decommit the sub-range back to PROT_NONE — this both releases
+    // anything. Decommit the sub-range back to PROT_NONE -- this both releases
     // the physical pages and restores the reservation placeholder so the guest
     // address can be re-mapped later. (A subsequent access faults, matching an
     // unmapped page.) The requested (guest-facing) size is what was committed.
@@ -478,6 +568,7 @@ VoidResult GuestMemory::unmap_region(GuestAddr guest_addr, usize size) {
     m_zombie_regions.push_back({cur_gen, std::move(it->second.region)});
 
     regions_.erase(it);
+    linear_hole_remove_locked(guest_addr);
     lower_fit_floors(guest_addr);
     invalidate_tlb();
     cleanup_zombies();
@@ -612,7 +703,7 @@ VoidResult GuestMemory::protect_region(GuestAddr guest_addr, usize size, MemoryP
     // therefore hygiene against a future re-patch, and against any future
     // change that publishes blocks at exactly these sled addresses.
     //
-    // Declared BEFORE the lock so it runs after ~unique_lock and
+    // Declared before the lock so it runs after ~unique_lock and
     // ~LinearProofWriteGuard: the observer reaches into the JIT block cache
     // and must never be entered while m_regions_mutex is held. Armed up front
     // rather than per success path -- a notify after a *failed* protect costs
@@ -623,12 +714,17 @@ VoidResult GuestMemory::protect_region(GuestAddr guest_addr, usize size, MemoryP
         GuestAddr addr;
         usize size;
         bool armed;
+        bool revokes_execute{false};
         ~ExecutableTransitionNotify() {
-            if (armed) self->notify_executable_write(addr, size);
+            if (armed) {
+                // Execute permission belongs to the view, not its backing.
+                self->publish_executable_change(addr, size, !revokes_execute);
+            }
         }
     } exec_notify{this, guest_addr, size,
                   size != 0 && has_flag(prot, MemoryProtection::Execute)};
     m_images.note_modified(guest_addr, size);
+    m_volatile.note_modified(guest_addr, size);
 
     LinearProofWriteGuard proof_write{*this};
     std::unique_lock lk(m_regions_mutex);
@@ -644,6 +740,20 @@ VoidResult GuestMemory::protect_region(GuestAddr guest_addr, usize size, MemoryP
         return VoidResult::err(Error::InvalidArgument);
     }
 
+    // Revoking execute permission also retires cached blocks, even though
+    // their bytes did not change.
+    if (m_require_execute_permission && !exec_notify.armed) {
+        const usize end = offset + size;
+        for (usize cursor = offset; cursor < end;) {
+            const ProtectionSpan span = protection_span(*mapped, cursor);
+            if (has_flag(span.protection, MemoryProtection::Execute)) {
+                exec_notify.armed = true;
+                exec_notify.revokes_execute = true;
+                break;
+            }
+            cursor = span.end;
+        }
+    }
     publish_protect_shootdown(guest_addr, size, prot);
 
     if (is_identity()) {
@@ -651,6 +761,7 @@ VoidResult GuestMemory::protect_region(GuestAddr guest_addr, usize size, MemoryP
             return VoidResult::err(Error::AccessDenied);
         }
         set_protection_range(*mapped, offset, size, prot);
+        if (m_require_execute_permission) invalidate_tlb();
         return VoidResult::ok();
     }
 
@@ -666,10 +777,11 @@ VoidResult GuestMemory::protect_region(GuestAddr guest_addr, usize size, MemoryP
         // updating only its logical permissions leaves it unusable.
         linear_reconcile_host_pages(guest_addr, size,
                                     /*discard_unowned=*/false);
-        invalidate_tlb(false);
+        invalidate_tlb(m_require_execute_permission);
         return VoidResult::ok();
     }
 
+    if (m_require_execute_permission) invalidate_tlb();
     const MemoryProtection host_protection =
         has_committed_span(*mapped)
             ? MemoryProtection::ReadWrite
@@ -722,8 +834,22 @@ VoidResult GuestMemory::commit_region(
     return result;
 }
 
+std::pair<GuestAddr, GuestAddr> GuestMemory::decommit_zeroes(
+    GuestAddr guest_addr, usize size) const noexcept {
+    if (is_identity() || !linear_backs(guest_addr, size)) {
+        return {guest_addr, guest_addr};
+    }
+    const GuestAddr mask = static_cast<GuestAddr>(vitreo::host_page_size() - 1);
+    const GuestAddr first = (guest_addr + mask) & ~mask;
+    const GuestAddr last = (guest_addr + static_cast<GuestAddr>(size)) & ~mask;
+    if (last <= first) return {guest_addr, guest_addr};
+    return {first, last};
+}
+
 VoidResult GuestMemory::decommit_region(GuestAddr guest_addr, usize size) {
+    RangeReleasedNotify released{this, guest_addr, size};
     m_images.note_modified(guest_addr, size);
+    m_volatile.note_modified(guest_addr, size);
     LinearProofWriteGuard proof_write{*this};
     std::unique_lock lk(m_regions_mutex);
     MappedRegion* mapped = find_region(guest_addr);
@@ -738,6 +864,7 @@ VoidResult GuestMemory::decommit_region(GuestAddr guest_addr, usize size) {
 
     publish_protect_shootdown(
         guest_addr, size, MemoryProtection::None);
+    released.armed = true;
 
     if (is_identity()) {
         if (!identity_host_protect(guest_addr, size, MemoryProtection::None)) {

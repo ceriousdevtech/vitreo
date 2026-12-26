@@ -30,7 +30,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dxgi {
 namespace {
 
 constexpr u32 DXGI_MODE_ROTATION_IDENTITY = 1;
@@ -60,7 +60,7 @@ void DxgiManager::impl_EnumOutputs(Marshaler& m) {
     if (index >= outputs.size()) {
         dxgi_diag("IDXGIAdapter::EnumOutputs(%u) -> DXGI_ERROR_NOT_FOUND",
                   index);
-        m.set_return(dxgi::ERROR_NOT_FOUND);
+        m.set_return(dxgi::DXGI_ERROR_NOT_FOUND);
         return;
     }
     const GuestAddr output = create_output(self, outputs[index]);
@@ -177,4 +177,4 @@ bool DxgiManager::write_mode_desc(
            m.write_u32(address + 24, 0).is_ok();
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dxgi

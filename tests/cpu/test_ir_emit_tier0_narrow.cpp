@@ -19,7 +19,7 @@ using namespace vitreo::cpu::jit::test::ir_emit;
 // wrong high/low byte register does, and Tier 1 is default-off so the code
 // that produced it was Tier 0's.
 //
-// These run on BOTH tiers deliberately — no REQUIRE_IR_GATE — so the default
+// These run on both tiers deliberately -- no REQUIRE_IR_GATE -- so the default
 // suite covers the stencil path. Every existing narrow test asserts
 // `ir_emit_active()` and therefore says nothing about Tier 0.
 namespace {

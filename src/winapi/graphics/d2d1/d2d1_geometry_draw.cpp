@@ -8,7 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <set>
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d2d1 {
 using namespace d2d1_contract;
 namespace {
 void gap(const char *what) {
@@ -21,9 +21,9 @@ void gap(const char *what) {
         "[vitreo] UNIMPLEMENTED d2d1.dll!ID2D1RenderTarget::Geometry: %s\n",
         what);
 }
-void math_gap(const graphics::PathMathFailure &f, bool stroke) {
+void math_gap(const ::vitreo::graphics::PathMathFailure &f, bool stroke) {
   static std::mutex mutex;
-  static std::set<std::pair<graphics::PathFailureReason, bool>> once;
+  static std::set<std::pair<::vitreo::graphics::PathFailureReason, bool>> once;
   std::lock_guard lock(mutex);
   if (!once.insert({f.reason, stroke}).second)
     return;
@@ -31,8 +31,8 @@ void math_gap(const graphics::PathMathFailure &f, bool stroke) {
       stderr,
       "[vitreo] UNIMPLEMENTED d2d1.dll!ID2D1RenderTarget::%s: path-math=%s",
       stroke ? "DrawGeometry" : "FillGeometry",
-      graphics::path_failure_name(f.reason));
-  using R = graphics::PathFailureReason;
+      ::vitreo::graphics::path_failure_name(f.reason));
+  using R = ::vitreo::graphics::PathFailureReason;
   const char *const arc_names[] = {"start_x",   "start_y", "end_x",    "end_y",
                                    "rx",        "ry",      "rotation", "lambda",
                                    "clockwise", "large"};
@@ -103,7 +103,7 @@ void D2DManager::draw_geometry(Marshaler &m, Resource &resource, bool stroke) {
     t.latch(E_NOTIMPL);
     return;
   }
-  std::vector<graphics::PathElement> elements;
+  std::vector<::vitreo::graphics::PathElement> elements;
   bool include = false;
   for (const auto &command : state->commands) {
     if (command.method == sink_SetSegmentFlags) {
@@ -114,18 +114,18 @@ void D2DManager::draw_geometry(Marshaler &m, Resource &resource, bool stroke) {
       }
       continue;
     }
-    graphics::PathElement element{};
+    ::vitreo::graphics::PathElement element{};
     if (command.method == sink_BeginFigure) {
       include = stroke || command.flags == D2D1_FIGURE_BEGIN_FILLED;
       if (!include)
         continue;
-      element.verb = graphics::PathVerb::Move;
+      element.verb = ::vitreo::graphics::PathVerb::Move;
     } else if (command.method == sink_EndFigure) {
       if (!include)
         continue;
       if (stroke && command.flags != D2D1_FIGURE_END_CLOSED)
         continue;
-      element.verb = graphics::PathVerb::Close;
+      element.verb = ::vitreo::graphics::PathVerb::Close;
     } else {
       if (!include)
         continue;
@@ -155,7 +155,7 @@ void D2DManager::draw_geometry(Marshaler &m, Resource &resource, bool stroke) {
           t.latch(E_NOTIMPL);
           return;
         }
-        element.verb = graphics::PathVerb::Arc;
+        element.verb = ::vitreo::graphics::PathVerb::Arc;
         element.clockwise = sweep == D2D1_SWEEP_DIRECTION_CLOCKWISE;
         element.large_arc = large == D2D1_ARC_SIZE_LARGE;
         std::memcpy(element.points.data(),
@@ -172,13 +172,13 @@ void D2DManager::draw_geometry(Marshaler &m, Resource &resource, bool stroke) {
         continue;
       }
       if (command.method == sink_AddLine || command.method == sink_AddLines)
-        element.verb = graphics::PathVerb::Line;
+        element.verb = ::vitreo::graphics::PathVerb::Line;
       else if (command.method == sink_AddBezier ||
                command.method == sink_AddBeziers)
-        element.verb = graphics::PathVerb::Cubic;
+        element.verb = ::vitreo::graphics::PathVerb::Cubic;
       else if (command.method == sink_AddQuadraticBezier ||
                command.method == sink_AddQuadraticBeziers)
-        element.verb = graphics::PathVerb::Quadratic;
+        element.verb = ::vitreo::graphics::PathVerb::Quadratic;
       else {
         gap("unknown retained segment");
         t.latch(E_NOTIMPL);
@@ -200,9 +200,9 @@ void D2DManager::draw_geometry(Marshaler &m, Resource &resource, bool stroke) {
     transform[i] *= t.dpi_x / dip_screen_dpi;
   for (usize i : {usize(1), usize(3), usize(5)})
     transform[i] *= t.dpi_y / dip_screen_dpi;
-  std::vector<graphics::PathEdge> edges;
-  graphics::PathMathFailure failure;
-  if (!graphics::path_edges(elements, stroke, width, transform, edges,
+  std::vector<::vitreo::graphics::PathEdge> edges;
+  ::vitreo::graphics::PathMathFailure failure;
+  if (!::vitreo::graphics::path_edges(elements, stroke, width, transform, edges,
                             &failure)) {
     math_gap(failure, stroke);
     t.latch(E_NOTIMPL);
@@ -232,7 +232,7 @@ void D2DManager::draw_geometry(Marshaler &m, Resource &resource, bool stroke) {
   fill_device_edges(t, edges, premultiplied, alternate, aa);
 }
 
-void D2DManager::fill_device_edges(Target &t, const std::vector<graphics::PathEdge> &edges,
+void D2DManager::fill_device_edges(Target &t, const std::vector<::vitreo::graphics::PathEdge> &edges,
                                    const std::array<float, 4> &premultiplied,
                                    bool alternate, bool aa) {
   const float alpha = premultiplied[3];
@@ -259,7 +259,7 @@ void D2DManager::fill_device_edges(Target &t, const std::vector<graphics::PathEd
   for (i32 y = clip[1]; y < clip[3]; ++y)
     for (i32 x = clip[0]; x < clip[2]; ++x) {
       const float coverage =
-          graphics::path_coverage(edges, float(x), float(y), alternate, aa);
+          ::vitreo::graphics::path_coverage(edges, float(x), float(y), alternate, aa);
       if (coverage == 0)
         continue;
       auto *pixel = t.pixels.get() + (usize(y) * t.width + x) * 4;
@@ -270,4 +270,4 @@ void D2DManager::fill_device_edges(Target &t, const std::vector<graphics::PathEd
     }
   t.dirty = true;
 }
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d2d1

@@ -217,7 +217,19 @@ TEST_F(Seh32Test, WriteContext) {
     // ContextFlags
     auto cf = m_memory.read_u32(ctx_addr + CTX32_FLAGS);
     ASSERT_TRUE(cf.is_ok());
-    EXPECT_EQ(cf.value(), CONTEXT_FULL_32);
+    // Every group but CONTEXT_XSTATE: x86_exception_context_probe.expected
+    // records 0x1007F, of which Vitreo does not build the XSTATE area.
+    EXPECT_EQ(cf.value(), 0x0001003Fu);
+    // The WoW64 selectors and the default x87 control word of the same
+    // recording ("segments: cs=0023 ds=002b es=002b fs=0053 gs=002b ss=002b",
+    // "float: cw=037f").
+    EXPECT_EQ(m_memory.read_u32(ctx_addr + CTX32_SEGCS).value_or(0), 0x23u);
+    EXPECT_EQ(m_memory.read_u32(ctx_addr + CTX32_SEGSS).value_or(0), 0x2Bu);
+    EXPECT_EQ(m_memory.read_u32(ctx_addr + CTX32_SEGDS).value_or(0), 0x2Bu);
+    EXPECT_EQ(m_memory.read_u32(ctx_addr + CTX32_SEGES).value_or(0), 0x2Bu);
+    EXPECT_EQ(m_memory.read_u32(ctx_addr + CTX32_SEGFS).value_or(0), 0x53u);
+    EXPECT_EQ(m_memory.read_u32(ctx_addr + CTX32_SEGGS).value_or(0), 0x2Bu);
+    EXPECT_EQ(m_memory.read_u32(ctx_addr + 0x1C).value_or(0) & 0xFFFFu, 0x037Fu);
 
     // EAX
     auto eax = m_memory.read_u32(ctx_addr + CTX32_EAX);
@@ -390,7 +402,7 @@ TEST_F(Seh32Test, ReadSehHandler_Chain) {
 }
 
 // ---------------------------------------------------------------------------
-// Test 10: Round-trip — write context, mutate CPU, read context back
+// Test 10: Round-trip -- write context, mutate CPU, read context back
 // ---------------------------------------------------------------------------
 TEST_F(Seh32Test, ContextRoundTrip) {
     constexpr u32 ctx_addr = 0x10000;
@@ -463,7 +475,7 @@ TEST_F(Seh32Test, NestedExecutionFrame_NextIsEstablisher) {
     EXPECT_EQ(nested.previous_head, establisher);
 
     // During handler execution FS:[0] names the nested record, and
-    // Nested.Next is the establisher — the recovery idiom used by Petite etc.
+    // Nested.Next is the establisher -- the recovery idiom used by Petite etc.
     auto head = read_seh_chain_head(m_memory, m_cpu);
     ASSERT_TRUE(head.is_ok());
     EXPECT_EQ(head.value(), nested_addr);

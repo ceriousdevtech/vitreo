@@ -11,7 +11,7 @@
 #include "winapi/system/msi/msi_engine.hpp"
 #include "winapi/system/msi/msi_package.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "capsule/vfs/vfs.hpp"
 
@@ -19,7 +19,7 @@
 #include <atomic>
 #include <unordered_map>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 namespace {
 

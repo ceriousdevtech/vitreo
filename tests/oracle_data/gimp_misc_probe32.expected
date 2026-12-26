@@ -1,0 +1,192 @@
+ptr=4
+mui plain -> 13 need=2748 gle=13 
+  query -> 13 need=2748
+  small4 -> 13 need=2748 buf0=5a5a
+  trunc4 -> 13 buf=5a5a 5a5a
+mui expand -> 13 need=2748 gle=13 
+  query -> 13 need=2748
+  small4 -> 13 need=2748 buf0=5a5a
+  trunc4 -> 13 buf=5a5a 5a5a
+mui multi -> 13 need=2748 gle=2748 
+  query -> 13 need=2748
+  small4 -> 13 need=2748 buf0=5a5a
+  trunc4 -> 13 buf=5a5a 5a5a
+mui dword -> 13 need=2748 gle=2748 
+  query -> 13 need=2748
+  small4 -> 13 need=2748 buf0=5a5a
+  trunc4 -> 13 buf=5a5a 5a5a
+mui empty -> 13 need=2748 gle=13 
+  query -> 13 need=2748
+  small4 -> 13 need=2748 buf0=5a5a
+  trunc4 -> 13 buf=5a5a 5a5a
+mui ind_shell -> 2 need=2748 gle=2 
+  query -> 2 need=2748
+  small4 -> 2 need=2748 buf0=5a5a
+  trunc4 -> 2 buf=5a5a 5a5a
+mui ind_full -> 0 need=28 gle=0 [Control Panel]
+  query -> 234 need=28
+  small4 -> 234 need=28 buf0=5a5a
+  trunc4 -> 0 buf=0043 0000
+mui ind_noid -> 13 need=2748 gle=13 
+  query -> 13 need=2748
+  small4 -> 13 need=2748 buf0=5a5a
+  trunc4 -> 13 buf=5a5a 5a5a
+mui ind_posid -> 13 need=2748 gle=13 
+  query -> 13 need=2748
+  small4 -> 13 need=2748 buf0=5a5a
+  trunc4 -> 13 buf=5a5a 5a5a
+mui ind_badid -> 2 need=2748 gle=2 
+  query -> 2 need=2748
+  small4 -> 2 need=2748 buf0=5a5a
+  trunc4 -> 2 buf=5a5a 5a5a
+mui ind_nofile -> 2 need=2748 gle=2 
+  query -> 2 need=2748
+  small4 -> 2 need=2748 buf0=5a5a
+  trunc4 -> 2 buf=5a5a 5a5a
+mui ind_comment -> 2 need=2748 gle=2 
+  query -> 2 need=2748
+  small4 -> 2 need=2748 buf0=5a5a
+  trunc4 -> 2 buf=5a5a 5a5a
+mui ind_tz -> 2 need=2748 gle=2 
+  query -> 2 need=2748
+  small4 -> 2 need=2748 buf0=5a5a
+  trunc4 -> 2 buf=5a5a 5a5a
+mui missing -> 2 need=2748 gle=2748 
+  query -> 2 need=2748
+  small4 -> 2 need=2748 buf0=5a5a
+  trunc4 -> 2 buf=5a5a 5a5a
+mui (null) -> 2 need=2748 gle=2748 
+  query -> 2 need=2748
+  small4 -> 2 need=2748 buf0=5a5a
+  trunc4 -> 2 buf=5a5a 5a5a
+mui odd size -> 87
+mui trunc+pcb -> 87
+mui badflag -> 87
+mui nullbuf size -> 87
+mui badkey -> 6
+mui nullkey -> 87
+mui dir -> 0 need=28 [Control Panel]
+mui dir nofile -> 2
+mui null value name (default) -> 2
+shlis 0 -> 00000000 [plain text]
+  small -> 00000000 [pla\u0000]
+shlis 1 -> 00000000 [Control Panel]
+  small -> 80004005 [\u0000\u5a5a\u5a5a\u5a5a]
+shlis 2 -> 00000000 [Control Panel]
+  small -> 80004005 [\u0000\u5a5a\u5a5a\u5a5a]
+shlis 3 -> 80004005 buf0=0000
+  small -> 80004005 [\u0000\u5a5a\u5a5a\u5a5a]
+shlis 4 -> 80004005 buf0=0000
+  small -> 80004005 [\u0000\u5a5a\u5a5a\u5a5a]
+shlis 5 -> 80004005 buf0=0000
+  small -> 80004005 [\u0000\u5a5a\u5a5a\u5a5a]
+shlis 6 -> 80004005 buf0=0000
+  small -> 80004005 [\u0000\u5a5a\u5a5a\u5a5a]
+shlis 7 -> 80004005 buf0=0000
+  small -> 80004005 [\u0000\u5a5a\u5a5a\u5a5a]
+shlis 8 -> 00000000 []
+  small -> 00000000 [\u0000\u5a5a\u5a5a\u5a5a]
+shlis 9 -> 00000000 [Control Panel]
+  small -> 80004005 [\u0000\u5a5a\u5a5a\u5a5a]
+shlis 10 -> 80070057 buf0=5a5a
+  small -> 80070057 [\u5a5a\u5a5a\u5a5a\u5a5a]
+shlis null src -> 80070057
+shlis zero cch -> 00000000
+shlis reserved -> 00000000
+ResetDCW screen null -> same=0 null=1 gle=2748
+ResetDCW screen dm -> same=0 null=1 gle=2748
+ResetDCW mem dm -> same=0 null=1 gle=2748
+ResetDCW null -> null=1 gle=6
+ResetDCW bad -> null=1 gle=2748
+CountClipboardFormats -> 0 gle=2748
+CountClipboardFormats empty(open) -> 0 gle=2748
+CountClipboardFormats unicode(open) -> 1 gle=2748
+CountClipboardFormats unicode(closed) -> 4 gle=2748
+  formats: 13 16 1 7
+GetJobW null -> 0 need=2748 gle=6
+GetJobW bad -> 0 need=2748 gle=6
+ILCombine -> equal=1 size=223
+ILCombine null1 -> nonnull=1 size=92 lastsize=92
+ILCombine null2 -> nonnull=1 same=1
+ILCombine nullnull -> nonnull=0
+SHBindToParent -> 00000000 parent=1 child_is_last=1
+  child name=System32
+SHBindToParent nolast -> 00000000
+SHBindToParent null -> 80070057 parent=00000000 child=00000000
+SHBindToParent desktop -> 00000000 parent=1 child_is_pidl=1 childsize=2
+SHBindToParent badiid -> 80004005 out_null=1
+SHCreateShellItemArrayFromIDLists -> 00000000 count=2
+  item1=C:\Windows\System32
+SHCreateShellItemArrayFromIDLists zero -> 80070057 out=00000000
+SHCreateShellItemArrayFromIDLists nulllist -> 80070057 out=00000000
+SHCreateShellItemArrayFromIDLists nullpidl -> 8007000e out=00000000
+PAGESETUPDLGW size=84 flags_off=16 hinst_off=60 hook_off=68 paint_off=72
+PageSetupDlgW badsize -> 0 err=1
+PageSetupDlgW null -> 0 err=2
+PageSetupDlgW nohook -> 0 err=b
+PageSetupDlgW nopainthook -> 0 err=b
+PageSetupDlgW notemplate -> 0 err=3
+PageSetupDlgW retdef+devmode -> 0 err=1003
+PageSetupDlgW retdef -> 1 err=0 devmode=1 devnames=1 paper=8500,11000 margin=1000,1000,1000,1000
+  route cb row_null=1 type=3
+  route cb row_null=1 type=3
+NotifyRouteChange2 unspec -> 0 handle=set calls=2
+  cancel -> 0
+NotifyRouteChange2 inet noinit -> 0 handle=set
+NotifyRouteChange2 family99 -> 87 handle=NULL
+NotifyRouteChange2 nullcb noinit -> 0 handle=set
+WcsGetDefaultColorProfileSize user -> 0 size=2748 gle=87
+WcsGetDefaultColorProfile user -> 0 gle=87 
+WcsGetDefaultColorProfile system -> 0 gle=87 
+WcsGetDefaultColorProfile small -> 0 gle=87
+WcsGetDefaultColorProfile nullbuf -> 0 gle=87
+WcsGetDefaultColorProfile dmp -> 0 gle=87 
+WcsGetDefaultColorProfile perceptual -> 0 gle=87
+WcsGetDefaultColorProfile device -> 0 gle=2
+wcsdef scope=0 type=0 sub=5 -> size 0 need=2748 gle=2 / get 0 gle=2 
+wcsdef scope=1 type=0 sub=5 -> size 0 need=2748 gle=2 / get 0 gle=2 
+wcsdef scope=2 type=0 sub=5 -> size 0 need=2748 gle=2 / get 0 gle=2 
+wcsdef scope=0 type=0 sub=6 -> size 0 need=2748 gle=2 / get 0 gle=2 
+wcsdef scope=1 type=0 sub=6 -> size 0 need=2748 gle=2 / get 0 gle=2 
+wcsdef scope=2 type=0 sub=6 -> size 0 need=2748 gle=2 / get 0 gle=2 
+wcsdef scope=0 type=1 sub=5 -> size 0 need=2748 gle=2 / get 0 gle=2 
+wcsdef scope=1 type=1 sub=5 -> size 0 need=2748 gle=2 / get 0 gle=2 
+wcsdef scope=2 type=1 sub=5 -> size 0 need=2748 gle=2 / get 0 gle=2 
+wcsdef scope=0 type=1 sub=6 -> size 0 need=2748 gle=2 / get 0 gle=2 
+wcsdef scope=1 type=1 sub=6 -> size 0 need=2748 gle=2 / get 0 gle=2 
+wcsdef scope=2 type=1 sub=6 -> size 0 need=2748 gle=2 / get 0 gle=2 
+wcsdef scope=0 type=2 sub=0 -> size 1 need=18 gle=0 / get 1 gle=0 D65.camp
+wcsdef scope=1 type=2 sub=0 -> size 1 need=18 gle=0 / get 1 gle=0 D65.camp
+wcsdef scope=2 type=2 sub=0 -> size 0 need=2748 gle=2 / get 0 gle=2 
+wcsdef scope=0 type=2 sub=4 -> size 1 need=18 gle=0 / get 1 gle=0 D65.camp
+wcsdef scope=1 type=2 sub=4 -> size 1 need=18 gle=0 / get 1 gle=0 D65.camp
+wcsdef scope=2 type=2 sub=4 -> size 0 need=2748 gle=2 / get 0 gle=2 
+wcsdef scope=0 type=2 sub=5 -> size 1 need=18 gle=0 / get 1 gle=0 D65.camp
+wcsdef scope=1 type=2 sub=5 -> size 1 need=18 gle=0 / get 1 gle=0 D65.camp
+wcsdef scope=2 type=2 sub=5 -> size 0 need=2748 gle=2 / get 0 gle=2 
+wcsdef scope=0 type=2 sub=6 -> size 1 need=18 gle=0 / get 1 gle=0 D65.camp
+wcsdef scope=1 type=2 sub=6 -> size 1 need=18 gle=0 / get 1 gle=0 D65.camp
+wcsdef scope=2 type=2 sub=6 -> size 0 need=2748 gle=2 / get 0 gle=2 
+wcsdef scope=0 type=2 sub=7 -> size 1 need=18 gle=0 / get 1 gle=0 D65.camp
+wcsdef scope=1 type=2 sub=7 -> size 1 need=18 gle=0 / get 1 gle=0 D65.camp
+wcsdef scope=2 type=2 sub=7 -> size 0 need=2748 gle=2 / get 0 gle=2 
+wcsdef scope=0 type=2 sub=99 -> size 1 need=18 gle=0 / get 1 gle=0 D65.camp
+wcsdef scope=1 type=2 sub=99 -> size 1 need=18 gle=0 / get 1 gle=0 D65.camp
+wcsdef scope=2 type=2 sub=99 -> size 0 need=2748 gle=2 / get 0 gle=2 
+wcsdef scope=0 type=3 sub=0 -> size 1 need=22 gle=0 / get 1 gle=0 Photo.gmmp
+wcsdef scope=1 type=3 sub=0 -> size 1 need=22 gle=0 / get 1 gle=0 Photo.gmmp
+wcsdef scope=2 type=3 sub=0 -> size 0 need=2748 gle=2 / get 0 gle=2 
+WcsGetUsePerUserProfiles monitor -> 1 per_user=0 gle=2
+WcsGetUsePerUserProfiles null -> 0 per_user=7 gle=87
+WcsGetUsePerUserProfiles nullout -> 0 gle=87
+GetStandardColorSpaceProfileW 73524742 -> 1 sz=138 gle=2748 C:\WINDOWS\system32\spool\drivers\color\sRGB Color Space Profile.icm
+GetStandardColorSpaceProfileW 57696e20 -> 1 sz=138 gle=2748 C:\WINDOWS\system32\spool\drivers\color\sRGB Color Space Profile.icm
+GetStandardColorSpaceProfileW 12345678 -> 0 sz=520 gle=2 
+GetStandardColorSpaceProfileW small -> 0 sz=138 gle=122
+GetStandardColorSpaceProfileW query -> 0 sz=138 gle=122
+GetStandardColorSpaceProfileW machine -> 0 gle=50
+GetColorProfileFromHandle query -> 0 size=3144 gle=122
+GetColorProfileFromHandle small -> 0 size=3144 gle=122
+GetColorProfileFromHandle full -> 1 size=3144 gle=2748 head=00000c48 sig=acsp
+GetColorProfileFromHandle null -> 0 gle=87
+GetColorProfileFromHandle nullsize -> 0 gle=87

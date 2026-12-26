@@ -11,7 +11,7 @@
 
 #include <cstdlib>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 namespace {
 bool raw_input_diag() {
@@ -20,4 +20,4 @@ bool raw_input_diag() {
 }
 } // namespace
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

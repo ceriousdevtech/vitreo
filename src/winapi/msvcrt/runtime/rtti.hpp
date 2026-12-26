@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 #pragma once
 
+#include "winapi/fwd.hpp"
+
 /// @file rtti.hpp
 /// @brief MSVC run-time type information helpers (`__RTDynamicCast` family).
 ///
@@ -13,9 +15,7 @@
 /// guest reads as a *successful* cast to a non-dereferenceable pointer, so a
 /// failed `dynamic_cast` becomes a wild store instead of a NULL check.
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline msvcrt {
 
 /// `void* __RTDynamicCast(void* inptr, LONG VfDelta, void* SrcType,
 ///                        void* TargetType, BOOL isReference)` (cdecl).
@@ -23,16 +23,16 @@ class Marshaler;
 /// `inptr` belongs to, or NULL when the cast fails or is ambiguous.
 void rt_dynamic_cast(Marshaler& m);
 
-/// `void* __RTtypeid(void* inptr)` (cdecl) — the `TypeDescriptor*` of the
+/// `void* __RTtypeid(void* inptr)` (cdecl) -- the `TypeDescriptor*` of the
 /// complete object's dynamic type.
 void rt_typeid(Marshaler& m);
 
-/// `void* __RTCastToVoid(void* inptr)` (cdecl) — `dynamic_cast<void*>`, i.e.
+/// `void* __RTCastToVoid(void* inptr)` (cdecl) -- `dynamic_cast<void*>`, i.e.
 /// the address of the complete object.
 void rt_cast_to_void(Marshaler& m);
 
-/// `void* __AdjustPointer(void* ptr, const PMD& pmd)` (cdecl) — apply a
+/// `void* __AdjustPointer(void* ptr, const PMD& pmd)` (cdecl) -- apply a
 /// member-pointer displacement (member / vbtable / vbase-offset triple).
 void adjust_pointer_export(Marshaler& m);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

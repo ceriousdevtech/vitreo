@@ -199,7 +199,7 @@ bool draw_frame_control(GdiManager& gdi, Handle hdc, Rect& rc, u32 type, u32 sta
         (void)draw_edge(gdi, hdc, inner, (state & DFCS_PUSHED) ? EDGE_SUNKEN : EDGE_RAISED, flags);
         return inner;
     };
-    // Checkbox and radio glyphs are the host's own (AppKit) controls, so an
+    // Checkbox and radio glyphs are drawn by the host (draw_button_glyph), so an
     // owner-drawn check list looks like the native checkboxes beside it. The
     // classic drawing below remains for a host without a renderer.
     auto host_glyph = [&](bool radio) {

@@ -3,20 +3,25 @@
 
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
-#include <winapi/kernel32/handle.hpp>
-#include <winapi/kernel32/synthetic_handle_registry.hpp>
-#include <winapi/kernel32/shared_resource_handle.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
+#include <winapi/kernel32/handle_exports.hpp>
+#include <winapi/system/ntdll/object/synthetic_handle_registry.hpp>
+#include <winapi/system/ntdll/object/shared_resource_handle.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include "runtime/execution/inherited_handles.hpp"
 #include <winapi/core/marshaler.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <core/memory/memory_region.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 
+#include <array>
+#include <atomic>
 #include <cctype>
 #include <memory>
 #include <string>
+#include <thread>
 #include <unistd.h>
+#include <vector>
 
 using namespace vitreo;
 using namespace vitreo::winapi;
@@ -517,7 +522,7 @@ TEST_F(CloseHandleTest, IssuedSyntheticFaceClosesOnce) {
 }
 
 // =============================================================================
-// DXGI shared-resource NT handles (winapi/kernel32/shared_resource_handle.hpp)
+// DXGI shared-resource NT handles (winapi/system/ntdll/object/shared_resource_handle.hpp)
 // =============================================================================
 
 // Learn IDXGIResource1::CreateSharedHandle: the handle is an NT handle usable
@@ -595,4 +600,117 @@ TEST(SharedResourceHandleTest, TransferCarriesTheObjectAndItsName) {
               shared_resource_object(source, first).get());
     EXPECT_EQ(source.get_access(dup), 0x10000000u);
     set_shared_resource_retainer({});
+}
+
+// =============================================================================
+// Lookups that take no lock
+// =============================================================================
+
+TEST_F(HandleTableTest, LookupReadsOneEntryWhole) {
+    int object = 0;
+    const Handle h = table.allocate(HandleType::Event, &object, 1u, 0x1F0003u);
+    HandleEntry entry = table.lookup(h);
+    EXPECT_EQ(entry.type, HandleType::Event);
+    EXPECT_EQ(entry.object, &object);
+    EXPECT_EQ(entry.flags, 1u);
+    EXPECT_EQ(entry.access, 0x1F0003u);
+    ASSERT_TRUE(table.set_flags(h, 3u, 2u));
+    EXPECT_EQ(table.lookup(h).flags, 2u);
+    EXPECT_EQ(table.get_flags(h), 2u);
+    // Protected from close now: it stays open, and lookups still find it.
+    EXPECT_FALSE(table.close(h));
+    EXPECT_EQ(table.lookup(h).object, &object);
+    ASSERT_TRUE(table.set_flags(h, 3u, 0u));
+    ASSERT_TRUE(table.close(h));
+    EXPECT_FALSE(table.lookup(h).is_valid());
+    EXPECT_EQ(table.get_type(h), HandleType::Invalid);
+    EXPECT_EQ(table.get_access(h), 0u);
+    EXPECT_EQ(table.get(h), nullptr);
+    EXPECT_FALSE(table.lookup(NULL_HANDLE).is_valid());
+    EXPECT_FALSE(table.lookup(INVALID_HANDLE).is_valid());
+}
+
+TEST_F(HandleTableTest, HandlesFarApartNeverAnswerForEachOther) {
+    // Whatever the lookup's index is made of, handles a power of two apart
+    // are the ones it could mix up; any of them may be closed first.
+    constexpr std::array<Handle, 5> kHandles = {
+        0x40, 0x40 + 0x8000, 0x40 + 0x10000, 0x40 + 0x100000, 0x40 + 0x1000000};
+    std::array<int, kHandles.size()> objects{};
+    for (usize closed_first = 0; closed_first < kHandles.size(); ++closed_first) {
+        HandleTable t;
+        for (usize i = 0; i < kHandles.size(); ++i) {
+            ASSERT_TRUE(t.allocate_at(kHandles[i], HandleType::Event, &objects[i],
+                                      0, 0x100u + static_cast<u32>(i)));
+        }
+        std::array<bool, kHandles.size()> open;
+        open.fill(true);
+        const auto check = [&] {
+            for (int pass = 0; pass < 2; ++pass) {
+                for (usize i = 0; i < kHandles.size(); ++i) {
+                    EXPECT_EQ(t.get(kHandles[i]), open[i] ? &objects[i] : nullptr);
+                    EXPECT_EQ(t.get_access(kHandles[i]), open[i] ? 0x100u + i : 0u);
+                    EXPECT_EQ(t.get_type(kHandles[i]),
+                              open[i] ? HandleType::Event : HandleType::Invalid);
+                }
+            }
+        };
+        check();
+        for (usize k = 0; k < kHandles.size(); ++k) {
+            const usize i = (closed_first + k) % kHandles.size();
+            ASSERT_TRUE(t.close(kHandles[i]));
+            open[i] = false;
+            check();
+        }
+    }
+}
+
+TEST_F(HandleTableTest, ConcurrentLookupsNeverSeeHalfAnEntry) {
+    // Two threads open and close handles that share an index and a value;
+    // every lookup must find one whole entry or none.
+    constexpr Handle kFirst = 0x80, kSecond = 0x80 + 0x8000;
+    // The access says which kind an entry is; the rest must agree with it.
+    struct Kind { HandleType type; u32 flags; };
+    static constexpr std::array<Kind, 3> kKinds{{{HandleType::Event, 0},
+                                                 {HandleType::Mutex, 1},
+                                                 {HandleType::Semaphore, 0}}};
+    std::array<int, 3> objects{};
+    std::atomic<bool> stop{false};
+    std::atomic<u32> torn{0}, found{0}, refused{0};
+    std::vector<std::thread> threads;
+    for (const Handle h : {kFirst, kSecond}) {
+        threads.emplace_back([&, h] {
+            for (u32 i = 0; i < 60'000; ++i) {
+                const usize k = i % 3;
+                if (!table.allocate_at(h, kKinds[k].type, &objects[k],
+                                       kKinds[k].flags, static_cast<u32>(k) + 1) ||
+                    !table.close(h)) {
+                    ++refused;
+                }
+            }
+        });
+    }
+    for (int t = 0; t < 3; ++t) {
+        threads.emplace_back([&, t] {
+            const Handle h = t == 0 ? kFirst : kSecond;
+            while (!stop.load(std::memory_order_relaxed)) {
+                const HandleEntry e = table.lookup(h);
+                if (!e.is_valid()) continue;
+                ++found;
+                const usize k = e.access - 1u;
+                if (k >= 3 || e.type != kKinds[k].type || e.object != &objects[k] ||
+                    e.flags != kKinds[k].flags) {
+                    ++torn;
+                }
+            }
+        });
+    }
+    threads[0].join();
+    threads[1].join();
+    stop = true;
+    for (usize t = 2; t < threads.size(); ++t) threads[t].join();
+    EXPECT_EQ(refused.load(), 0u);
+    EXPECT_EQ(torn.load(), 0u);
+    EXPECT_GT(found.load(), 0u);
+    EXPECT_FALSE(table.lookup(kFirst).is_valid());
+    EXPECT_FALSE(table.lookup(kSecond).is_valid());
 }

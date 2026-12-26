@@ -34,8 +34,9 @@
 
 #include "capsule/registry/registry.hpp"
 
+#include <vitreo/case_fold.hpp>
+
 #include <algorithm>
-#include <cwctype>
 #include <initializer_list>
 
 namespace vitreo::capsule {
@@ -43,11 +44,7 @@ namespace vitreo::capsule {
 namespace {
 
 bool ieq(std::wstring_view a, std::wstring_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i) {
-        if (std::towlower(a[i]) != std::towlower(b[i])) return false;
-    }
-    return true;
+    return ordinal_iequals(a, b);
 }
 
 constexpr std::wstring_view kWow = L"WOW6432Node";
@@ -288,9 +285,7 @@ std::wstring Registry::path_string(const Path& path) {
         if (!out.empty()) out.push_back(L'\\');
         out += part;
     }
-    std::transform(out.begin(), out.end(), out.begin(),
-                   [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
-    return out;
+    return ordinal_lower_key(out);
 }
 
 void Registry::forget_handles_to(RegNode* node) {

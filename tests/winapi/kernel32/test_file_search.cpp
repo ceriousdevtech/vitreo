@@ -9,7 +9,7 @@
 #include <core/memory/guest_memory.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/kernel32/filesystem/file_search.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/kernel32/kernel32_ext.hpp>
 
 #include <atomic>
@@ -30,7 +30,7 @@ using namespace vitreo::capsule;
 using namespace vitreo::winapi;
 
 // =============================================================================
-// Test Fixture — creates a temp directory with known files
+// Test Fixture -- creates a temp directory with known files
 // =============================================================================
 
 class FileSearchTest : public ::testing::Test {
@@ -80,7 +80,7 @@ protected:
 };
 
 // =============================================================================
-// 0. Concurrent searches — FindFirstFile/FindNextFile/FindClose are ordinary
+// 0. Concurrent searches -- FindFirstFile/FindNextFile/FindClose are ordinary
 //    thread-safe Win32 APIs. Several threads driving their own search handles
 //    at once must each see a complete, correct enumeration; an unguarded
 //    handle table corrupts on concurrent insert/erase instead.
@@ -151,7 +151,7 @@ TEST_F(FileSearchTest, FindFirstFile_TxtPattern_FindsOnlyTxt) {
 }
 
 // =============================================================================
-// 3. FindFirstFile — no match returns 0 and sets FILE_NOT_FOUND
+// 3. FindFirstFile -- no match returns 0 and sets FILE_NOT_FOUND
 // =============================================================================
 
 TEST_F(FileSearchTest, FindFirstFile_NoMatch_ReturnsZero) {
@@ -331,6 +331,28 @@ TEST_F(FileSearchTest, FindFirstFile_CaseInsensitive) {
     u64 handle = mgr.find_first_file(tmp_dir + "/ALPHA.TXT", data);
     ASSERT_NE(handle, 0u);
     EXPECT_EQ(data.file_name, "alpha.txt");
+    mgr.find_close(handle);
+}
+
+// Names fold through RtlUpcaseUnicodeChar: files_meta_probe exact_unicode
+// ("CAFÉ.TXT" finds "café.txt"); rtl_strings_probe has no "up" run for
+// U+00B5, so "µ*" matches "µx" but not "\u039Cx".
+TEST_F(FileSearchTest, FindFirstFile_FoldsThroughRtlUpcaseTable) {
+    std::ofstream(tmp_dir + "/caf\xC3\xA9.txt") << "cafe";
+    std::ofstream(tmp_dir + "/\xC2\xB5x") << "micro";
+    std::ofstream(tmp_dir + "/\xCE\x9Cx") << "mu";
+
+    FindData data{};
+    u64 handle = mgr.find_first_file(tmp_dir + "/CAF\xC3\x89.TXT", data);
+    ASSERT_NE(handle, 0u);
+    EXPECT_EQ(data.file_name, "caf\xC3\xA9.txt");
+    mgr.find_close(handle);
+
+    handle = mgr.find_first_file(tmp_dir + "/\xC2\xB5*", data);
+    ASSERT_NE(handle, 0u);
+    EXPECT_EQ(data.file_name, "\xC2\xB5x");
+    EXPECT_FALSE(mgr.find_next_file(handle, data));
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_NO_MORE_FILES);
     mgr.find_close(handle);
 }
 

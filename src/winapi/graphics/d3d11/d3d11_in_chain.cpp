@@ -17,7 +17,7 @@
 
 #include <array>
 
-namespace vitreo::winapi::d3d11 {
+namespace vitreo::winapi::inline d3d11 {
 
 namespace {
 
@@ -67,7 +67,7 @@ constexpr std::string_view kQuery =
     "buffer (Learn), so it may block on that submission -- as Flush does; "
     "runs no guest code";
 constexpr std::string_view kMap =
-    "kept off the in-chain path by program decision (L3 review, 2026-10-12), "
+    "kept off the in-chain path by choice, "
     "not by its contract: Map returns to its caller and runs no guest code, "
     "though it waits for the GPU unless D3D11_MAP_FLAG_DO_NOT_WAIT is given "
     "(Learn ID3D11DeviceContext::Map)";

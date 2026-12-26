@@ -7,12 +7,14 @@
 #include <vitreo/common.hpp>
 #include <vitreo/diagnostics.hpp>
 
+#include "winapi/kernel32/kernel32_switches.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 struct FileOpStat {
     std::atomic<u64> count{0};
@@ -28,8 +30,7 @@ struct FileProfileTable {
     std::chrono::steady_clock::time_point start;
 
     FileProfileTable() {
-        const char* e = std::getenv("VITREO_PROFILE_FILES");
-        enabled = (e && e[0] && e[0] != '0');
+        enabled = switches::kernel32::profile_files.enabled();
         start = std::chrono::steady_clock::now();
     }
     ~FileProfileTable() {
@@ -75,4 +76,4 @@ inline void file_profile_record(FileOpStat& stat, diagnostics::PerfFsKind kind,
     diagnostics::perf_add_fs(kind, ns, bytes);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

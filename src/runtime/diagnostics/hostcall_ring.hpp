@@ -2,8 +2,8 @@
 /// @file hostcall_ring.hpp
 /// @brief Ring buffer of recent guest→host API calls, for post-mortem dumps.
 ///
-/// When a guest dies somewhere unhelpful — a spin, an access violation, an
-/// abrupt exit — the useful question is what it was doing just before. This
+/// When a guest dies somewhere unhelpful -- a spin, an access violation, an
+/// abrupt exit -- the useful question is what it was doing just before. This
 /// records the last N hostcalls with caller module and RVA, arguments, return
 /// values, and `GetLastError` on either side, so a crash can be read backwards.
 ///
@@ -11,17 +11,18 @@
 /// `hostcall_record()` is the only entry point that costs anything when it is.
 ///
 /// The dump itself is published to layers below the CLI through
-/// `vitreo::diagnostics::set_hostcall_dump` — the CPU, the WinAPI thunks, and
+/// `vitreo::diagnostics::set_hostcall_dump` -- the CPU, the WinAPI thunks, and
 /// IPC all notice conditions worth dumping but cannot link the runtime that
 /// owns this ring.
 
 #include <vitreo/common.hpp>
+#include <cstddef>
 #include <string_view>
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
 class GuestMemory;
 namespace cpu { struct CpuState; }
-namespace winapi { class ThunkRegistry; class ModuleManager; }
 } // namespace vitreo
 
 namespace vitreo::cli {
@@ -33,8 +34,8 @@ namespace vitreo::cli {
 
 /// One recorded hostcall.
 ///
-/// Callers fill this in two stages around the call — `hostcall_fill_pre`
-/// before, `hostcall_fill_post` after — then hand it to `hostcall_record`.
+/// Callers fill this in two stages around the call -- `hostcall_fill_pre`
+/// before, `hostcall_fill_post` after -- then hand it to `hostcall_record`.
 /// It is a value type so the caller can keep it on the stack across a call
 /// that may not return.
 struct HostcallEntry {
@@ -81,6 +82,16 @@ void hostcall_capture_completion_outputs(HostcallEntry& e, GuestMemory& memory);
 void hostcall_fill_pre(HostcallEntry& e, const cpu::CpuState& cpu,
                        GuestMemory& memory, const winapi::ThunkRegistry& registry,
                        winapi::ModuleManager* modules);
+
+/// Capture the pre-call half of a raw SYSCALL / WoW64-gate service. Such a
+/// call crosses no API thunk, so `hostcall_fill_pre` cannot name it from RIP;
+/// the caller passes the service name, the return RIP the guest resumes at,
+/// and the arguments the service entered with. The entry is named
+/// "syscall:<name>" so a dump separates it from thunked API calls.
+void hostcall_fill_native_service(HostcallEntry& e, const cpu::CpuState& cpu,
+                                  GuestMemory& memory, std::string_view name,
+                                  u64 return_rip, const u64* args,
+                                  size_t arg_count);
 
 /// Capture the post-call half: return value and resulting `GetLastError`.
 void hostcall_fill_post(HostcallEntry& e, const cpu::CpuState& cpu,

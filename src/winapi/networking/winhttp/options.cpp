@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-/// @file winhttp.cpp
-/// @brief winhttp.dll — WinHTTP implementation with NSURLSession delegation
+/// @file options.cpp
+/// @brief winhttp.dll option and timeout exports.
 ///
-/// Implements WinHTTP API surface with real HTTP transport via NSURLSession.
-/// Connection and request state is tracked so the multi-step WinHTTP flow
-/// (Open → Connect → OpenRequest → SendRequest → ReceiveResponse → ReadData)
-/// results in an actual HTTP request on macOS.
+/// WinHttpSetOption, WinHttpQueryOption and WinHttpSetTimeouts over the session,
+/// connection and request state of WinHttpManager.
 
 #include "winhttp.hpp"
 #include "http_bridge.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -20,12 +18,7 @@
 #include <string>
 #include <thread>
 
-/// @file options.cpp
-/// @brief Options
-///
-/// Closed cut from winhttp.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline winhttp {
 
 #include "http_auth_constants.inc"
 
@@ -57,6 +50,16 @@ static const char* winhttp_option_name(u32 opt) {
     }
 }
 
+static int timeout_option_index(u32 option) {
+    switch (option) {
+    case http_contract::WINHTTP_OPTION_RESOLVE_TIMEOUT:  return 0;
+    case http_contract::WINHTTP_OPTION_CONNECT_TIMEOUT:  return 1;
+    case http_contract::WINHTTP_OPTION_SEND_TIMEOUT:     return 2;
+    case http_contract::WINHTTP_OPTION_RECEIVE_TIMEOUT:  return 3;
+    default: return -1;
+    }
+}
+
 void WinHttpManager::win_http_set_option(Marshaler& m) {
     // BOOL WinHttpSetOption(HINTERNET hInternet, DWORD dwOption,
     //     LPVOID lpBuffer, DWORD dwBufferLength)
@@ -74,21 +77,67 @@ void WinHttpManager::win_http_set_option(Marshaler& m) {
     Object* object = raw > 0xFFFFFFFFull ? nullptr : live_object(handle);
     if (!object) return fail(error_codes::ERROR_INVALID_HANDLE);
 
-    if ((option == http_contract::WINHTTP_OPTION_RESOLVE_TIMEOUT ||
-         option == WINHTTP_OPTION_CONNECT_TIMEOUT || option == WINHTTP_OPTION_SEND_TIMEOUT ||
-         option == WINHTTP_OPTION_RECEIVE_TIMEOUT)) {
-        // Avoid the former process-wide option bag: it did not affect DNS,
-        // connection or send timing and leaked values across requests.
-        static std::atomic_flag warned = ATOMIC_FLAG_INIT;
-        if (!warned.test_and_set()) std::fprintf(stderr,
-            "[vitreo] UNIMPLEMENTED winhttp!WinHttpSetOption: timeout phase option; use WinHttpSetTimeouts\n");
-        return fail(http_contract::ERROR_WINHTTP_INTERNAL_ERROR);
+    if (const int index = timeout_option_index(option); index >= 0) {
+        // Native timeout_option_probe checks DWORD size before handle kind.
+        if (!buf_addr || buf_len == 0) return fail(error_codes::ERROR_INVALID_PARAMETER);
+        if (buf_len != sizeof(u32)) return fail(error_codes::ERROR_INSUFFICIENT_BUFFER);
+        Timeouts* timeouts = nullptr;
+        if (object->kind == Kind::Session) timeouts = &m_sessions.at(handle).timeouts;
+        if (object->kind == Kind::Request) timeouts = &m_requests.at(handle).timeouts;
+        if (!timeouts) return fail(http_contract::ERROR_WINHTTP_INCORRECT_HANDLE_TYPE);
+        const auto value = m.read_u32(buf_addr);
+        if (!value.is_ok()) return fail(error_codes::ERROR_INVALID_PARAMETER);
+        timeouts->requested[index] = value.value();
+        set_last_error(0);
+        m.set_return(1);
+        return;
     }
 
     if (option == WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET) {
         if (object->kind != Kind::Request) return fail(http_contract::ERROR_WINHTTP_INCORRECT_HANDLE_TYPE);
         if (buf_addr != 0 || buf_len != 0) return fail(error_codes::ERROR_INVALID_PARAMETER);
         m_requests[handle].websocket_upgrade = true;
+        set_last_error(0);
+        m.set_return(1);
+        return;
+    }
+
+    if (option == http_contract::WINHTTP_OPTION_REDIRECT_POLICY ||
+        option == http_contract::WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS ||
+        option == WINHTTP_OPTION_DISABLE_FEATURE) {
+        // Measured (http_request_probe policy-set-*, max-set-zero,
+        // disable-set-*): the redirect policy and limit belong to a session
+        // (inherited by requests opened later) or a request, the feature
+        // switches to a request only; another handle fails with
+        // INCORRECT_HANDLE_TYPE; the DWORD must be exactly 4 bytes (122
+        // otherwise); a policy above always fails with 87; unknown
+        // DISABLE_FEATURE bits are accepted.
+        const bool feature = option == WINHTTP_OPTION_DISABLE_FEATURE;
+        if (feature ? object->kind != Kind::Request
+                    : (object->kind != Kind::Session && object->kind != Kind::Request))
+            return fail(http_contract::ERROR_WINHTTP_INCORRECT_HANDLE_TYPE);
+        if (buf_addr == 0) return fail(error_codes::ERROR_INVALID_PARAMETER);
+        if (buf_len != 4) return fail(error_codes::ERROR_INSUFFICIENT_BUFFER);
+        const u32 value = m.read_u32(buf_addr).value_or(0);
+        if (option == http_contract::WINHTTP_OPTION_REDIRECT_POLICY &&
+            value > http_contract::WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS)
+            return fail(error_codes::ERROR_INVALID_PARAMETER);
+        if (feature) {
+            if ((value & http_contract::WINHTTP_DISABLE_KEEP_ALIVE) != 0) {
+                static std::atomic_flag warned = ATOMIC_FLAG_INIT;
+                if (!warned.test_and_set()) std::fprintf(stderr,
+                    "[vitreo] UNIMPLEMENTED winhttp!WinHttpSetOption: WINHTTP_DISABLE_KEEP_ALIVE\n");
+            }
+            m_requests[handle].disabled_features |= value;
+        } else if (object->kind == Kind::Session) {
+            auto& session = m_sessions[handle];
+            (option == http_contract::WINHTTP_OPTION_REDIRECT_POLICY ? session.redirect_policy
+                                                                     : session.max_redirects) = value;
+        } else {
+            auto& request = m_requests[handle];
+            (option == http_contract::WINHTTP_OPTION_REDIRECT_POLICY ? request.redirect_policy
+                                                                     : request.max_redirects) = value;
+        }
         set_last_error(0);
         m.set_return(1);
         return;
@@ -156,19 +205,9 @@ void WinHttpManager::win_http_query_option(Marshaler& m) {
         data_size = pointer;
     } else if (option == WINHTTP_OPTION_URL && object->kind == Kind::Request) {
         // The request URL, with the port only when it is not the scheme
-        // default (http_request_probe url-*).
-        const auto& ri = m_requests[handle];
-        const auto conn = m_connections.find(ri.conn_handle);
-        std::string url;
-        if (conn != m_connections.end()) {
-            const u16 default_port = static_cast<u16>(ri.tls ? http_contract::INTERNET_DEFAULT_HTTPS_PORT
-                                                             : http_contract::INTERNET_DEFAULT_HTTP_PORT);
-            const u16 port = conn->second.port == 0 ? default_port : conn->second.port;
-            url = std::string(ri.tls ? "https" : "http") + "://" + conn->second.server;
-            if (port != default_port) url += ":" + std::to_string(port);
-            if (ri.path.empty() || ri.path[0] != '/') url += "/";
-            url += ri.path;
-        }
+        // default (http_request_probe url-*); after an automatic redirect,
+        // the target (wire redirect-* url).
+        const std::string url = request_url(m_requests[handle]);
         std::u16string wide;
         for (unsigned char c : url) wide.push_back(c);
         default_buf.resize((wide.size() + 1) * 2, 0);
@@ -176,18 +215,47 @@ void WinHttpManager::win_http_query_option(Marshaler& m) {
         data_ptr = default_buf.data();
         data_size = static_cast<u32>(default_buf.size());
     }
-    const ReceiveTimeout* timeout = nullptr;
-    if (auto request = m_requests.find(handle); request != m_requests.end())
-        timeout = &request->second.receive_timeout;
-    else if (auto session = m_sessions.find(handle); session != m_sessions.end())
-        timeout = &session->second.receive_timeout;
-    if (timeout && timeout->unbounded_transport && (option == http_contract::WINHTTP_OPTION_RESOLVE_TIMEOUT ||
-        option == WINHTTP_OPTION_CONNECT_TIMEOUT || option == WINHTTP_OPTION_SEND_TIMEOUT ||
-        option == WINHTTP_OPTION_RECEIVE_TIMEOUT)) {
-        const unsigned index = option == http_contract::WINHTTP_OPTION_RESOLVE_TIMEOUT ? 0
-            : option == WINHTTP_OPTION_CONNECT_TIMEOUT ? 1
-            : option == WINHTTP_OPTION_SEND_TIMEOUT ? 2 : 3;
-        const u32 value = timeout->requested[index];
+    if (option == http_contract::WINHTTP_OPTION_REDIRECT_POLICY ||
+        option == http_contract::WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS) {
+        // Session or request (measured policy-*-default, max-*-default,
+        // policy-connect -> INCORRECT_HANDLE_TYPE).
+        u32 value = 0;
+        const bool policy = option == http_contract::WINHTTP_OPTION_REDIRECT_POLICY;
+        if (object->kind == Kind::Session) {
+            const auto& session = m_sessions[handle];
+            value = policy ? session.redirect_policy : session.max_redirects;
+        } else if (object->kind == Kind::Request) {
+            const auto& request = m_requests[handle];
+            value = policy ? request.redirect_policy : request.max_redirects;
+        } else {
+            set_last_error(http_contract::ERROR_WINHTTP_INCORRECT_HANDLE_TYPE);
+            m.set_return(0);
+            return;
+        }
+        default_buf.resize(sizeof(value));
+        std::memcpy(default_buf.data(), &value, sizeof(value));
+        data_ptr = default_buf.data();
+        data_size = sizeof(value);
+    } else if (option == WINHTTP_OPTION_DISABLE_FEATURE) {
+        // Set-only (measured disable-feature-query -> 87).
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0);
+        return;
+    }
+    if (const int index = timeout_option_index(option); index >= 0) {
+        const Timeouts* timeouts = nullptr;
+        if (object->kind == Kind::Request) timeouts = &m_requests.at(handle).timeouts;
+        if (object->kind == Kind::Session) timeouts = &m_sessions.at(handle).timeouts;
+        if (object->kind == Kind::Connection) {
+            const auto session = m_sessions.find(object->parent);
+            if (session != m_sessions.end()) timeouts = &session->second.timeouts;
+        }
+        if (!timeouts) {
+            set_last_error(http_contract::ERROR_WINHTTP_INCORRECT_HANDLE_TYPE);
+            m.set_return(0);
+            return;
+        }
+        const u32 value = timeouts->requested[index];
         default_buf.resize(sizeof(value));
         std::memcpy(default_buf.data(), &value, sizeof(value));
         data_ptr = default_buf.data();
@@ -205,9 +273,6 @@ void WinHttpManager::win_http_query_option(Marshaler& m) {
         u32 default_u32 = 0;
         bool has_default = true;
         switch (option) {
-        case WINHTTP_OPTION_CONNECT_TIMEOUT:  default_u32 = 60000; break;
-        case WINHTTP_OPTION_SEND_TIMEOUT:     default_u32 = 30000; break;
-        case WINHTTP_OPTION_RECEIVE_TIMEOUT:  default_u32 = 30000; break;
         case WINHTTP_OPTION_SECURITY_FLAGS:   default_u32 = 0;     break;
         default:
             has_default = false;
@@ -296,27 +361,11 @@ void WinHttpManager::win_http_set_timeouts(Marshaler& m) {
             return;
         }
     }
-    if (values[0] > 0 || values[1] > 0 || values[2] > 0 || values[3] > 0) {
-        static std::atomic_flag warned = ATOMIC_FLAG_INIT;
-        if (!warned.test_and_set()) std::fprintf(stderr,
-            "[vitreo] UNIMPLEMENTED winhttp!WinHttpSetTimeouts: finite deadlines require DNS/connect/send/receive phase boundaries\n");
-        set_last_error(http_contract::ERROR_WINHTTP_INTERNAL_ERROR /* ERROR_WINHTTP_INTERNAL_ERROR */);
-        m.set_return(0);
-        return;
-    }
-    ReceiveTimeout timeout{true, values[3] <= 0 ? -1 : values[3]};
+    Timeouts& timeouts = request != m_requests.end() ? request->second.timeouts : session->second.timeouts;
     for (unsigned index = 0; index < 4; ++index)
-        timeout.requested[index] = static_cast<u32>(values[index]);
-    if (request != m_requests.end() && request->second.sent &&
-        !request->second.receive_timeout.unbounded_transport) {
-        set_last_error(http_contract::ERROR_WINHTTP_INCORRECT_HANDLE_STATE /* ERROR_WINHTTP_INCORRECT_HANDLE_STATE */);
-        m.set_return(0);
-        return;
-    }
-    if (request != m_requests.end()) request->second.receive_timeout = timeout;
-    else session->second.receive_timeout = timeout;
+        timeouts.requested[index] = static_cast<u32>(values[index]);
     set_last_error(0);
     m.set_return(1);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winhttp

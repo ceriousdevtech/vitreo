@@ -2,10 +2,11 @@
 #pragma once
 
 /// @file winhttp.hpp
-/// @brief winhttp.dll — WinHTTP API with NSURLSession delegation
+/// @brief winhttp.dll -- WinHTTP API over the HTTP/1.1 transport
 ///
-/// Implements the WinHTTP surface area with actual HTTP transport via
-/// NSURLSession. Session/connection/request handles track state so that
+/// Implements the WinHTTP surface area with actual HTTP transport
+/// (http_bridge.hpp HttpStream; WebSocket upgrades use NSURLSession).
+/// Session/connection/request handles track state so that
 /// the WinHttpConnect → WinHttpOpenRequest → WinHttpSendRequest flow
 /// results in a real HTTP request on macOS.
 ///
@@ -29,14 +30,14 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
 class GuestMemory;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline winhttp {
 
-class Marshaler;
 class WinHttpContractTestAccessor;
 
 class WinHttpManager {
@@ -65,6 +66,8 @@ public:
     void win_http_websocket_send(Marshaler& m);
     void win_http_websocket_receive(Marshaler& m);
     void win_http_websocket_shutdown(Marshaler& m);
+    void win_http_websocket_close(Marshaler& m);
+    void win_http_websocket_query_close_status(Marshaler& m);
 
     // Options
     void win_http_set_option(Marshaler& m);
@@ -85,8 +88,9 @@ public:
     void win_http_get_proxy_result(Marshaler& m);
     void win_http_free_proxy_result(Marshaler& m);
 
-    // Credentials
+    // Credentials (auth.cpp)
     void win_http_set_credentials(Marshaler& m);
+    void win_http_query_auth_schemes(Marshaler& m);
 
     // Misc
     void win_http_add_request_headers(Marshaler& m);
@@ -153,18 +157,24 @@ private:
         u64 context = 0;
     };
 
-    struct ReceiveTimeout {
-        // Phase-independent deadlines require another transport boundary.
-        // This mode is used only when resolve/connect/send are all infinite.
-        bool unbounded_transport = false;
-        int milliseconds = 30000;
+    struct Timeouts {
         u32 requested[4] = {0, 60000, 30000, 30000};
+
+        int64_t milliseconds(unsigned phase) const {
+            const u32 value = requested[phase];
+            return value == 0 || value == UINT32_MAX ? -1 : static_cast<int64_t>(value);
+        }
     };
 
     struct SessionInfo {
-        ReceiveTimeout receive_timeout;
+        Timeouts timeouts;
         bool async = false;
         std::string agent;  ///< pszAgentW: the User-Agent request header
+        /// WINHTTP_OPTION_REDIRECT_POLICY / MAX_HTTP_AUTOMATIC_REDIRECTS
+        /// given to requests opened afterwards (http_request_probe
+        /// policy-inherited); defaults DISALLOW_HTTPS_TO_HTTP and 10.
+        u32 redirect_policy = 1;
+        u32 max_redirects = 10;
     };
 
     struct ConnInfo {
@@ -173,22 +183,44 @@ private:
     };
 
     struct RequestInfo {
-        ReceiveTimeout receive_timeout;
+        Timeouts timeouts;
         u32 conn_handle = 0;
         std::string method;
         std::string path;
         std::string agent;
         /// Request headers in insertion order (name, value).
         std::vector<std::pair<std::string, std::string>> headers;
-        // Request-scoped authentication, never inherited by another request.
+        // Request-scoped credentials (WinHttpSetCredentials), never
+        // inherited by another request and used by the next send only
+        // (winhttp_auth_schemes_probe cred-once-*). server_scheme is the
+        // pending server scheme (0 = none); authorization is its Basic
+        // header value. Proxy credentials only reach a proxy, and no request
+        // is sent through one, so they are kept and never written.
         std::string authorization;
+        u32 server_scheme = 0;
+        u32 proxy_scheme = 0;
+        std::string proxy_authorization;
         bool tls = false;
+
+        // Redirect handling (WINHTTP_OPTION_REDIRECT_POLICY,
+        // WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS, WINHTTP_OPTION_DISABLE_FEATURE).
+        u32 redirect_policy = 1;
+        u32 max_redirects = 10;
+        u32 disabled_features = 0;
+        u32 redirects = 0;         ///< automatic redirects followed by this send
+        bool redirected = false;   ///< the current request follows a redirect
+        std::string url;           ///< the redirect target; empty = the opened URL
+        std::vector<u8> body;      ///< the optional data, resent by 307/308
 
         // After send
         bool sent = false;
         bool websocket_upgrade = false;
         int  status_code = 0;
-        std::unordered_map<std::string, std::string> response_headers;
+        http_wire::ResponseHead response;  ///< final response head, as received
+        std::string sent_line;             ///< request line of the request on the wire
+        /// WinHTTP's request header list once sent: the added headers, then
+        /// User-Agent, Connection and Content-Length (raw-request order).
+        std::vector<std::pair<std::string, std::string>> sent_headers;
 
         // Request body streaming (dwTotalLength > dwOptionalLength).
         u64 total_length = 0;
@@ -202,6 +234,10 @@ private:
     struct WebSocketInfo {
         std::shared_ptr<WebSocketStream> stream;
         bool send_closed = false;
+        bool closed = false;         ///< WinHttpWebSocketClose completed
+        bool failed = false;         ///< the connection broke (12030 from now on)
+        u16 close_status = 0;        ///< the peer's close frame
+        std::vector<u8> close_reason;
     };
 
     struct ResolverInfo {
@@ -273,6 +309,16 @@ private:
     /// True when @p request belongs to a WINHTTP_FLAG_ASYNC session.
     /// Caller holds m_mutex.
     [[nodiscard]] bool request_is_async(const RequestInfo& request) const;
+    /// The request's URL (the redirect target once one was followed).
+    /// Caller holds m_mutex.
+    [[nodiscard]] std::string request_url(const RequestInfo& request) const;
+    /// Complete ri.sent_headers, order the wire header list and start the
+    /// transport. Caller holds m_mutex. Returns the WinHTTP error or 0.
+    u32 start_transport(u32 handle, RequestInfo& ri, u64 streamed_total);
+    /// After a response head: follow an automatic redirect (starting the
+    /// next request) when the request's policy allows. Caller holds m_mutex.
+    /// Returns 0 with @p followed set, or the WinHTTP error.
+    u32 follow_redirect(u32 handle, RequestInfo& ri, bool& followed);
     /// Deliver @p status for @p handle from the WinHTTP service thread, after
     /// the API that started the operation has returned. A handle closed in
     /// the meantime gets no completion (HANDLE_CLOSING was its last).
@@ -299,4 +345,4 @@ private:
 /// Create winhttp.dll export thunks
 DllExports create_winhttp_thunks(WinHttpManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winhttp

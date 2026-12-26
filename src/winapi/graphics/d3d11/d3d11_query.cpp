@@ -84,6 +84,7 @@
 /// counters, rather than a number.
 
 #include "winapi/graphics/d3d11/d3d11.hpp"
+#include "winapi/graphics/d3d11/d3d11_switches.hpp"
 #include "winapi/graphics/d3d11/d3d11_internal.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/shaders/stream_out_repack.hpp"
@@ -100,7 +101,7 @@
 #include <string>
 #include <unordered_map>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 namespace {
 
@@ -125,9 +126,7 @@ struct QueryWaitDiag {
 };
 
 [[nodiscard]] bool query_wait_diag_enabled() {
-    static const bool on =
-        std::getenv("VITREO_D3D11_QUERY_WAIT_DIAG") != nullptr;
-    return on;
+    return switches::d3d11::d3d11_query_wait_diag.enabled();
 }
 
 void note_query_poll(GuestAddr query, u32 type, bool ready) {
@@ -266,7 +265,7 @@ template <typename QueryT>
     std::array<u64, 4> needed_per{};
     std::array<u64, 4> written_per{};
     for (const auto& record : query.so_stats) {
-        std::array<u32, graphics::SO_STATS_WORDS> words{};
+        std::array<u32, ::vitreo::graphics::SO_STATS_WORDS> words{};
         if (!record || !record->read(0, words.data(), sizeof(words))) {
             return false;
         }
@@ -318,16 +317,16 @@ template <typename QueryT>
     }
 }
 
-[[nodiscard]] graphics::PrimitiveAssembly primitive_assembly(u32 assembly) {
-    return assembly == 2   ? graphics::PrimitiveAssembly::StripAdjacency
-           : assembly == 1 ? graphics::PrimitiveAssembly::Strip
-                           : graphics::PrimitiveAssembly::List;
+[[nodiscard]] ::vitreo::graphics::PrimitiveAssembly primitive_assembly(u32 assembly) {
+    return assembly == 2   ? ::vitreo::graphics::PrimitiveAssembly::StripAdjacency
+           : assembly == 1 ? ::vitreo::graphics::PrimitiveAssembly::Strip
+                           : ::vitreo::graphics::PrimitiveAssembly::List;
 }
 
 /// Which of an input-assembler primitive's vertices the rasterizer draws
 /// (vitreo_stats_primitives' raster_pick): an adjacency primitive's own
 /// vertices are 1,2 of a line's four and 0,2,4 of a triangle's six.
-void set_raster_pick(u32 topology, graphics::StatsKernelParams& params) {
+void set_raster_pick(u32 topology, ::vitreo::graphics::StatsKernelParams& params) {
     switch (ia_vertices_per_primitive(topology)) {
     case 1: params.raster_pick = 0; params.raster_vertices = 1; break;
     case 2: params.raster_pick = 0x0100u; params.raster_vertices = 2; break;
@@ -337,8 +336,8 @@ void set_raster_pick(u32 topology, graphics::StatsKernelParams& params) {
     }
 }
 
-void set_clip_layout(const graphics::StatsClipLayout& layout,
-                     graphics::StatsKernelParams& params) {
+void set_clip_layout(const ::vitreo::graphics::StatsClipLayout& layout,
+                     ::vitreo::graphics::StatsKernelParams& params) {
     params.position_slot = layout.position_slot;
     params.distances = layout.distances;
     for (u32 k = 0; k < layout.distances && k < 8; ++k) {
@@ -385,6 +384,10 @@ void D3D11Manager::stop_counting(Query& query) {
     query.building_context = 0;
 }
 
+bool D3D11Manager::query_counts_work(u32 type) noexcept {
+    return counts_work(type);
+}
+
 void D3D11Manager::query_begin(GuestAddr context, GuestAddr async) {
     auto& state = m_context_states[context];
     // Learn (SetPredication): "While the predicate is set for predication,
@@ -394,13 +397,13 @@ void D3D11Manager::query_begin(GuestAddr context, GuestAddr async) {
                    "set for predication -> dropped");
         return;
     }
-    const auto found = m_queries.find(async);
+    const auto found = m_queries.find_live(async);
     const auto owner = m_interfaces.find(context);
-    if (found == m_queries.end() || owner == m_interfaces.end() ||
-        found->second.device_owner != owner->second.owner) {
+    if (found == nullptr || owner == m_interfaces.end() ||
+        found->device_owner != owner->second.owner) {
         return;
     }
-    Query& query = found->second;
+    Query& query = (*found);
     if (begin_is_ignored(query.query_type)) return;
     // D3D11.3 20.3.4: "A second D3DISSUE_BEGIN will result in the range
     // being reset" -- measured: Begin; full; Begin; half; End = half.
@@ -426,13 +429,13 @@ void D3D11Manager::query_end(GuestAddr context, GuestAddr async) {
                    "set for predication -> dropped");
         return;
     }
-    const auto found = m_queries.find(async);
+    const auto found = m_queries.find_live(async);
     const auto owner = m_interfaces.find(context);
-    if (found == m_queries.end() || owner == m_interfaces.end() ||
-        found->second.device_owner != owner->second.owner) {
+    if (found == nullptr || owner == m_interfaces.end() ||
+        found->device_owner != owner->second.owner) {
         return;
     }
-    Query& query = found->second;
+    Query& query = (*found);
     const u32 type = query.query_type;
     if (!begin_is_ignored(type)) {
         if (query.state == Query::State::Building) {
@@ -472,8 +475,8 @@ void D3D11Manager::query_end(GuestAddr context, GuestAddr async) {
         // recorded in the command stream here.
         // VITREO_D3D11_HOST_TIMESTAMPS=1: host clock at End, no command
         // buffer split (bisection knob while a GPU hang is isolated).
-        static const bool host_timestamps =
-            std::getenv("VITREO_D3D11_HOST_TIMESTAMPS") != nullptr;
+        const bool host_timestamps =
+            switches::d3d11::d3d11_host_timestamps.enabled();
         query.gpu_point =
             host_timestamps ? nullptr : m_backend.record_timestamp();
         if (!query.gpu_point) {
@@ -536,16 +539,16 @@ bool D3D11Manager::query_needs_flush(const Query& query) {
 
 u32 D3D11Manager::query_get_data(GuestAddr context, GuestAddr async,
                                  GuestAddr data, u32 data_size, u32 flags) {
-    const auto found = m_queries.find(async);
+    const auto found = m_queries.find_live(async);
     const auto owner = m_interfaces.find(context);
-    if (found == m_queries.end() || owner == m_interfaces.end() ||
-        found->second.device_owner != owner->second.owner) {
+    if (found == nullptr || owner == m_interfaces.end() ||
+        found->device_owner != owner->second.owner) {
         d3d11_diag("ID3D11DeviceContext::GetData query=0x%llx -> "
                    "E_INVALIDARG",
                    static_cast<unsigned long long>(async));
         return d3d11::E_INVALIDARG;
     }
-    Query& query = found->second;
+    Query& query = (*found);
     const u32 type = query.query_type;
     // Arguments are checked before the state (measured on a never-issued
     // query: bad flags, a wrong size and (NULL, size) are E_INVALIDARG, not
@@ -604,17 +607,17 @@ u32 D3D11Manager::query_get_data(GuestAddr context, GuestAddr async,
         query.pending_arguments.clear();
         // And the GPU-counted records of the intervals the bracket spans.
         for (const auto& record : query.statistics_records) {
-            std::array<u32, graphics::STATS_RECORD_WORDS> words{};
+            std::array<u32, ::vitreo::graphics::STATS_RECORD_WORDS> words{};
             if (!record || !record->read(0, words.data(), sizeof(words))) {
                 query.pipeline_unmeasured |= kStatisticsAllBits;
                 continue;
             }
-            for (u32 c = 0; c < graphics::STATS_COUNTERS; ++c) {
+            for (u32 c = 0; c < ::vitreo::graphics::STATS_COUNTERS; ++c) {
                 query.pipeline[c] +=
-                    graphics::stats_record_value(words.data(), c);
+                    ::vitreo::graphics::stats_record_value(words.data(), c);
             }
             query.pipeline_unmeasured |=
-                words[graphics::STATS_FLAGS_WORD] & kStatisticsAllBits;
+                words[::vitreo::graphics::STATS_FLAGS_WORD] & kStatisticsAllBits;
         }
         query.statistics_records.clear();
         if (query.pipeline_unmeasured != 0) {
@@ -705,16 +708,16 @@ u32 D3D11Manager::query_get_data(GuestAddr context, GuestAddr async,
 // Counting draws and dispatches
 // -----------------------------------------------------------------------------
 
-graphics::GpuOcclusionCounter* D3D11Manager::occlusion_counter_for_draw(
+::vitreo::graphics::GpuOcclusionCounter* D3D11Manager::occlusion_counter_for_draw(
     GuestAddr context) {
     auto found = m_context_states.find(context);
     if (found == m_context_states.end()) return nullptr;
     auto& state = found->second;
     bool any = false;
     for (const GuestAddr address : state.counting_queries) {
-        const auto query = m_queries.find(address);
-        any |= query != m_queries.end() &&
-               is_occlusion_type(query->second.query_type);
+        const auto query = m_queries.find_live(address);
+        any |= query != nullptr &&
+               is_occlusion_type(query->query_type);
     }
     if (!any) return nullptr;
     const bool opened = !state.occlusion_interval;
@@ -728,37 +731,37 @@ graphics::GpuOcclusionCounter* D3D11Manager::occlusion_counter_for_draw(
     // early, with a count the GPU has not written.
     const bool tracked = m_backend.recording_generation() != 0;
     for (const GuestAddr address : state.counting_queries) {
-        const auto query = m_queries.find(address);
-        if (query == m_queries.end() ||
-            !is_occlusion_type(query->second.query_type)) {
+        const auto query = m_queries.find_live(address);
+        if (query == nullptr ||
+            !is_occlusion_type(query->query_type)) {
             continue;
         }
         if (!state.occlusion_interval) {
-            query->second.occlusion_unmeasured = true;
+            query->occlusion_unmeasured = true;
             continue;
         }
         if (opened) {
-            query->second.occlusion_intervals.push_back(
+            query->occlusion_intervals.push_back(
                 state.occlusion_interval);
         }
-        if (!tracked) note_work(query->second, 0);
+        if (!tracked) note_work((*query), 0);
     }
     return state.occlusion_interval.get();
 }
 
-graphics::StatsClipLayout stats_clip_layout(
-    const std::vector<graphics::DxbcSignatureElement>& outputs,
+::vitreo::graphics::StatsClipLayout stats_clip_layout(
+    const std::vector<::vitreo::graphics::DxbcSignatureElement>& outputs,
     const std::vector<u32>& record_registers, u32 stream) {
-    return graphics::stats_clip_layout_of(outputs, record_registers, stream);
+    return ::vitreo::graphics::stats_clip_layout_of(outputs, record_registers, stream);
 }
 
 bool D3D11Manager::pipeline_statistics_building(GuestAddr context) const {
     const auto found = m_context_states.find(context);
     if (found == m_context_states.end()) return false;
     for (const GuestAddr address : found->second.counting_queries) {
-        const auto query = m_queries.find(address);
-        if (query != m_queries.end() &&
-            query->second.query_type == D3D11_QUERY_PIPELINE_STATISTICS) {
+        const auto query = m_queries.find_live(address);
+        if (query != nullptr &&
+            query->query_type == D3D11_QUERY_PIPELINE_STATISTICS) {
             return true;
         }
     }
@@ -770,27 +773,27 @@ void D3D11Manager::mark_statistics_unmeasured(GuestAddr context, u32 bits,
     const auto found = m_context_states.find(context);
     if (found == m_context_states.end() || bits == 0) return;
     for (const GuestAddr address : found->second.counting_queries) {
-        const auto query = m_queries.find(address);
-        if (query != m_queries.end() &&
-            query->second.query_type == D3D11_QUERY_PIPELINE_STATISTICS) {
-            query->second.pipeline_unmeasured |= bits;
+        const auto query = m_queries.find_live(address);
+        if (query != nullptr &&
+            query->query_type == D3D11_QUERY_PIPELINE_STATISTICS) {
+            query->pipeline_unmeasured |= bits;
         }
     }
     d3d11_unimplemented_once("GetData",
                              std::string("PIPELINE_STATISTICS: ") + why);
 }
 
-std::shared_ptr<graphics::BackendBuffer>
+std::shared_ptr<::vitreo::graphics::BackendBuffer>
 D3D11Manager::statistics_record_for_draw(GuestAddr context) {
     if (!pipeline_statistics_building(context)) return nullptr;
     auto& state = m_context_states[context];
     const bool opened = !state.statistics_interval;
     if (opened) {
-        graphics::BackendBufferDesc desc{};
+        ::vitreo::graphics::BackendBufferDesc desc{};
         desc.shader_resource = true;
         desc.unordered_access = true;
-        desc.byte_width = graphics::STATS_RECORD_WORDS * sizeof(u32);
-        const std::array<u32, graphics::STATS_RECORD_WORDS> zeros{};
+        desc.byte_width = ::vitreo::graphics::STATS_RECORD_WORDS * sizeof(u32);
+        const std::array<u32, ::vitreo::graphics::STATS_RECORD_WORDS> zeros{};
         state.statistics_interval = m_backend.create_buffer(desc, zeros.data());
         if (state.statistics_interval && !state.statistics_interval->valid()) {
             state.statistics_interval.reset();
@@ -804,16 +807,16 @@ D3D11Manager::statistics_record_for_draw(GuestAddr context) {
     }
     const u64 generation = m_backend.recording_generation();
     for (const GuestAddr address : state.counting_queries) {
-        const auto query = m_queries.find(address);
-        if (query == m_queries.end() ||
-            query->second.query_type != D3D11_QUERY_PIPELINE_STATISTICS) {
+        const auto query = m_queries.find_live(address);
+        if (query == nullptr ||
+            query->query_type != D3D11_QUERY_PIPELINE_STATISTICS) {
             continue;
         }
         if (opened) {
-            query->second.statistics_records.push_back(
+            query->statistics_records.push_back(
                 state.statistics_interval);
         }
-        note_work(query->second, generation);
+        note_work((*query), generation);
     }
     return state.statistics_interval;
 }
@@ -829,14 +832,19 @@ D3D11Manager::statistics_record_for_draw(GuestAddr context) {
 /// once -- is not lost for want of the marker. Changes nothing; with the
 /// switch off it is never called.
 void D3D11Manager::note_draw_encode_counts() {
+    // Called for every draw on every recording thread: a shared mutex and a
+    // clock read per draw were ~5% of deferred recording. A report is due
+    // only every 5 s, so look at the clock once per 1024 draws per thread.
+    static thread_local u32 tick = 0;
+    if ((++tick & 1023u) != 1u) return;
     static std::mutex mu;
-    static graphics::BackendDrawEncodeCounts reported{};
+    static ::vitreo::graphics::BackendDrawEncodeCounts reported{};
     static bool primed = false;
     static auto last = std::chrono::steady_clock::now();
     std::lock_guard<std::mutex> lk(mu);
     const auto now = std::chrono::steady_clock::now();
     if (primed && now - last < std::chrono::seconds(5)) return;
-    const graphics::BackendDrawEncodeCounts counts =
+    const ::vitreo::graphics::BackendDrawEncodeCounts counts =
         m_backend.draw_encode_counts();
     const char* const since = primed ? "" : " (since process start)";
     const u64 reopened = counts.reopened - reported.reopened;
@@ -875,20 +883,21 @@ void D3D11Manager::note_statistics_recorded(GuestAddr context) {
     }
     const u64 generation = recorded_work_generation();
     for (const GuestAddr address : found->second.counting_queries) {
-        const auto query = m_queries.find(address);
-        if (query != m_queries.end() &&
-            query->second.query_type == D3D11_QUERY_PIPELINE_STATISTICS) {
-            note_work(query->second, generation);
+        const auto query = m_queries.find_live(address);
+        if (query != nullptr &&
+            query->query_type == D3D11_QUERY_PIPELINE_STATISTICS) {
+            note_work((*query), generation);
         }
     }
 }
 
-graphics::BackendComputePipeline* D3D11Manager::statistics_kernel(
+::vitreo::graphics::BackendComputePipeline* D3D11Manager::statistics_kernel(
     const char* entry_point) {
+    const std::lock_guard<std::mutex> lock(m_stats_kernels_mu);
     auto& slot = m_stats_kernels[entry_point];
     if (!slot) {
-        static const std::string msl = graphics::pipeline_stats_msl();
-        graphics::BackendComputePipelineDesc desc{};
+        static const std::string msl = ::vitreo::graphics::pipeline_stats_msl();
+        ::vitreo::graphics::BackendComputePipelineDesc desc{};
         desc.compute_shader_msl = msl;
         desc.compute_entry_point = entry_point;
         desc.cache_key = std::hash<std::string>{}(msl) ^
@@ -904,10 +913,10 @@ bool D3D11Manager::rasterization_disabled(const ContextState& state) const {
     bool depth = true;
     bool stencil = false;
     if (state.depth_stencil_state != 0) {
-        const auto dss = m_depth_stencil_states.find(state.depth_stencil_state);
-        if (dss != m_depth_stencil_states.end()) {
-            depth = dss->second.desc.depth_enable != 0;
-            stencil = dss->second.desc.stencil_enable != 0;
+        const auto dss = m_depth_stencil_states.find_live(state.depth_stencil_state);
+        if (dss != nullptr) {
+            depth = dss->desc.depth_enable != 0;
+            stencil = dss->desc.stencil_enable != 0;
         }
     }
     return !depth && !stencil;
@@ -915,47 +924,49 @@ bool D3D11Manager::rasterization_disabled(const ContextState& state) const {
 
 bool D3D11Manager::depth_clip_enabled(const ContextState& state) const {
     if (state.rasterizer_state == 0) return true;  // default DepthClipEnable
-    const auto rs = m_rasterizer_states.find(state.rasterizer_state);
-    return rs == m_rasterizer_states.end() ||
-           rs->second.desc.depth_clip_enable != 0;
+    const auto rs = m_rasterizer_states.find_live(state.rasterizer_state);
+    return rs == nullptr ||
+           rs->desc.depth_clip_enable != 0;
 }
 
-void D3D11Manager::count_pipeline_draw(
-    GuestAddr context, bool indexed, u32 count, u32 start_location,
-    i32 base_vertex, u32 instance_count,
-    const graphics::BackendBuffer* indirect_arguments, u32 indirect_offset,
-    StatisticsDraw& plan) {
-    plan = StatisticsDraw{};
-    if (!pipeline_statistics_building(context)) return;
-    auto& state = m_context_states[context];
-    if (state.vertex_shader == 0) return;
-    const u32 topology = state.primitive_topology;
-    const u32 vpp = ia_vertices_per_primitive(topology);
-    if (vpp == 0) return;  // nothing is drawn (Windows draws nothing)
-    const u32 assembly = ia_assembly(topology);
-    const bool tessellated = state.hull_shader != 0 && state.domain_shader != 0;
-    const GeometryShader* gs = nullptr;
-    if (state.geometry_shader != 0) {
-        const auto found = m_geometry_shaders.find(state.geometry_shader);
-        if (found != m_geometry_shaders.end()) gs = &found->second;
-    }
-    const bool geometry_program = gs != nullptr && gs->program;
-    // The input assembler's primitives reach the clipper directly without a
-    // geometry or tessellation stage -- and are rasterized unless 15.2
-    // disables it or a stream-output object rasterizes no stream.
-    const bool rasterized_directly =
-        !tessellated && !geometry_program && !rasterization_disabled(state) &&
-        (gs == nullptr || gs->rasterized_stream == 0);
-    const bool indirect = indirect_arguments != nullptr;
-
-    // The CPU's share: what a direct draw decides by itself -- from its own
-    // vertices, or from the index buffer's CPU copy when that is true to the
-    // GPU's. Anything else is assembled on the GPU below.
-    bool assembled_on_cpu = false;
-    u64 primitives = 0;
-    u64 shaded = 0;
-    u32 stride = 0;
+struct D3D11Manager::StatisticsDrawFacts {
+    GuestAddr context;
+    bool indexed;
+    u32 count;
+    u32 start_location;
+    i32 base_vertex;
+    u32 instance_count;
+    const ::vitreo::graphics::BackendBuffer* indirect_arguments;
+    u32 indirect_offset;
+    u32 topology;
+    u32 vpp;
+    u32 assembly;
+    bool tessellated;
+    bool rasterized_directly;
+    bool indirect;
+    // The CPU's share (assemble_statistics_draw_on_cpu).
+    bool assembled_on_cpu{false};
+    u64 primitives{0};
+    u64 shaded{0};
+    u32 stride{0};
     std::vector<u32> keys;
+    u64 instances{0};
+};
+
+[[gnu::always_inline]] void D3D11Manager::assemble_statistics_draw_on_cpu(
+    const ContextState& state, StatisticsDrawFacts& f) {
+    const bool indexed = f.indexed;
+    const u32 count = f.count;
+    const u32 start_location = f.start_location;
+    const u32 topology = f.topology;
+    const u32 vpp = f.vpp;
+    const u32 assembly = f.assembly;
+    const bool indirect = f.indirect;
+    bool& assembled_on_cpu = f.assembled_on_cpu;
+    u64& primitives = f.primitives;
+    u64& shaded = f.shaded;
+    u32& stride = f.stride;
+    std::vector<u32>& keys = f.keys;
     if (!indirect) {
         if (!indexed) {
             bool known = true;
@@ -963,12 +974,12 @@ void D3D11Manager::count_pipeline_draw(
             if (assembly == 2) {
                 std::vector<u32> vertices(count);
                 for (u32 i = 0; i < count; ++i) vertices[i] = i;
-                keys = graphics::assemble_primitive_vertices(
+                keys = ::vitreo::graphics::assemble_primitive_vertices(
                     vertices, false, 0, 0, vpp, primitive_assembly(assembly));
-                shaded = graphics::stats_vertex_invocations(keys, vpp);
+                shaded = ::vitreo::graphics::stats_vertex_invocations(keys, vpp);
                 keys.clear();
             } else {
-                shaded = graphics::stats_vertex_invocations_non_indexed(
+                shaded = ::vitreo::graphics::stats_vertex_invocations_non_indexed(
                     primitives, vpp, assembly == 1);
             }
             stride = count;
@@ -977,16 +988,16 @@ void D3D11Manager::count_pipeline_draw(
             // The index range's CPU copy, when it is true to the GPU's: not
             // while a GPU write is newer, and never for a buffer the GPU can
             // write itself (as execute_draw's index rewrite).
-            const auto ib = m_buffers.find(state.index_buffer);
+            const auto ib = m_buffers.find_live(state.index_buffer);
             const bool wide = state.index_buffer_format == 42;  // R32_UINT
             const u32 index_size = wide ? 4u : 2u;
             constexpr u32 kGpuWritableBinds = D3D11_BIND_STREAM_OUTPUT |
                                               D3D11_BIND_UNORDERED_ACCESS;
             const u64 first =
                 state.index_buffer_offset / index_size + start_location;
-            if (ib != m_buffers.end() && !ib->second.gpu_newer &&
-                (ib->second.desc.bind_flags & kGpuWritableBinds) == 0 &&
-                (first + count) * index_size <= ib->second.shadow.size()) {
+            if (ib != nullptr && !ib->gpu_newer &&
+                (ib->desc.bind_flags & kGpuWritableBinds) == 0 &&
+                (first + count) * index_size <= ib->shadow.size()) {
                 std::vector<u32> indices(count);
                 u32 max_index = 0;
                 const u32 cut = wide ? 0xFFFFFFFFu : 0xFFFFu;
@@ -994,7 +1005,7 @@ void D3D11Manager::count_pipeline_draw(
                 for (u32 i = 0; i < count; ++i) {
                     u32 value = 0;
                     std::memcpy(&value,
-                                ib->second.shadow.data() +
+                                ib->shadow.data() +
                                     (first + i) * index_size,
                                 index_size);
                     indices[i] = value;
@@ -1003,23 +1014,34 @@ void D3D11Manager::count_pipeline_draw(
                         any = true;
                     }
                 }
-                keys = graphics::assemble_primitive_vertices(
+                keys = ::vitreo::graphics::assemble_primitive_vertices(
                     indices, true, cut, 0, vpp, primitive_assembly(assembly));
                 primitives = keys.size() / vpp;
-                shaded = graphics::stats_vertex_invocations(keys, vpp);
+                shaded = ::vitreo::graphics::stats_vertex_invocations(keys, vpp);
                 stride = any ? max_index + 1u : 0u;
                 assembled_on_cpu = true;
             }
         }
     }
-    const u64 instances = indirect ? 0u : instance_count;
+}
+
+[[gnu::always_inline]] void D3D11Manager::accumulate_draw_statistics(
+    const ContextState& state, const StatisticsDrawFacts& f) {
+    const u32 count = f.count;
+    const bool tessellated = f.tessellated;
+    const bool rasterized_directly = f.rasterized_directly;
+    const bool indirect = f.indirect;
+    const bool assembled_on_cpu = f.assembled_on_cpu;
+    const u64 primitives = f.primitives;
+    const u64 shaded = f.shaded;
+    const u64 instances = f.instances;
     for (const GuestAddr address : state.counting_queries) {
-        const auto query = m_queries.find(address);
-        if (query == m_queries.end() ||
-            query->second.query_type != D3D11_QUERY_PIPELINE_STATISTICS) {
+        const auto query = m_queries.find_live(address);
+        if (query == nullptr ||
+            query->query_type != D3D11_QUERY_PIPELINE_STATISTICS) {
             continue;
         }
-        auto& stats = query->second.pipeline;
+        auto& stats = query->pipeline;
         const auto add = [&](PipelineStatistic statistic, u64 value) {
             stats[static_cast<usize>(statistic)] += value;
         };
@@ -1036,105 +1058,103 @@ void D3D11Manager::count_pipeline_draw(
             add(PipelineStatistic::CInvocations, primitives * instances);
         }
     }
+}
 
-    const bool needs_record = !assembled_on_cpu || rasterized_directly;
-    if (!needs_record) return;
-    const auto record = statistics_record_for_draw(context);
-    if (!record) return;
-
-    // The rasterized draw's capture: its vertex shader's outputs, keyed
-    // draw-relative (SV_VertexID's value + instance x stride).
-    const VertexShader* capturing = nullptr;
-    if (rasterized_directly) {
-        const auto vs = m_vertex_shaders.find(state.vertex_shader);
-        if (vs != m_vertex_shaders.end() && ensure_vertex_capture(vs->second) &&
-            vs->second.stats_clip.valid) {
-            capturing = &vs->second;
-        } else {
-            mark_statistics_unmeasured(
-                context, pipeline_statistic_bit(PipelineStatistic::CPrimitives),
-                "CPrimitives of a vertex shader whose outputs cannot be "
-                "captured (descriptor tables, an early return, or no "
-                "SV_Position)");
-        }
-    }
-    const u32 record_vec4s =
-        capturing != nullptr
-            ? static_cast<u32>(capturing->capture_registers.size())
-            : 0u;
-    graphics::BackendBufferDesc storage{};
-    storage.shader_resource = true;
-    storage.unordered_access = true;
-    graphics::StatsKernelParams clip{};
-    clip.vertices_per_primitive = vpp;
-    set_raster_pick(topology, clip);
-    clip.record_vec4s = record_vec4s;
-    clip.record_base = 1;  // the {stride, capacity} header
-    if (capturing != nullptr) set_clip_layout(capturing->stats_clip, clip);
-    clip.flags = graphics::STATS_FLAG_CLIP |
-                 (depth_clip_enabled(state) ? graphics::STATS_FLAG_DEPTH_CLIP
-                                            : 0u);
-
-    if (assembled_on_cpu) {
-        // The CPU assembled instance 0: the kernel shifts each instance's
-        // keys by the stride, and a non-indexed draw's keys are formulas.
-        if (capturing == nullptr) return;
-        const u64 capacity = u64{stride} * instances;
-        const u64 capture_bytes =
-            graphics::CAPTURE_HEADER_BYTES + capacity * record_vec4s * 16u;
-        if (capture_bytes > kMaxStatisticsBytes ||
-            primitives * instances > 0xFFFFFFFFull) {
-            mark_statistics_unmeasured(
-                context, pipeline_statistic_bit(PipelineStatistic::CPrimitives),
-                "CPrimitives of a draw whose captured vertices exceed the "
-                "size limit");
-            return;
-        }
-        std::vector<u32> header(graphics::CAPTURE_HEADER_BYTES / 4u, 0u);
-        header[0] = stride;
-        header[1] = static_cast<u32>(capacity);
-        storage.byte_width = static_cast<usize>(capture_bytes);
-        plan.capture = m_backend.create_buffer(storage, nullptr);
-        if (plan.capture &&
-            !plan.capture->update(0, header.data(), header.size() * 4u)) {
-            plan.capture.reset();
-        }
-        if (indexed && !keys.empty()) {
-            graphics::BackendBufferDesc ids_desc{};
-            ids_desc.shader_resource = true;
-            ids_desc.byte_width = keys.size() * sizeof(u32);
-            plan.ids = m_backend.create_buffer(ids_desc, keys.data());
-        }
-        clip.key_mode = indexed ? 1u : assembly == 0 ? 2u : assembly == 1 ? 3u : 4u;
-        clip.primitives_per_instance = static_cast<u32>(primitives);
-        clip.instances = static_cast<u32>(instances);
-        clip.key_stride = stride;
-        clip.capacity = static_cast<u32>(primitives * instances);
-        if (!plan.capture || (indexed && !keys.empty() && !plan.ids)) {
-            mark_statistics_unmeasured(
-                context, pipeline_statistic_bit(PipelineStatistic::CPrimitives),
-                "CPrimitives: capture buffers could not be allocated");
-            return;
-        }
-        if (clip.capacity == 0) return;  // no complete primitive
-        plan.record = record;
-        plan.clip = clip;
-        plan.active = true;
+[[gnu::always_inline]] void D3D11Manager::plan_cpu_assembled_statistics(
+    const StatisticsDrawFacts& f, const VertexShader* capturing,
+    u32 record_vec4s, ::vitreo::graphics::BackendBufferDesc& storage,
+    ::vitreo::graphics::StatsKernelParams& clip,
+    const std::shared_ptr<::vitreo::graphics::BackendBuffer>& record,
+    StatisticsDraw& plan) {
+    const GuestAddr context = f.context;
+    const bool indexed = f.indexed;
+    const u32 assembly = f.assembly;
+    const u64 primitives = f.primitives;
+    const u32 stride = f.stride;
+    const std::vector<u32>& keys = f.keys;
+    const u64 instances = f.instances;
+    // The CPU assembled instance 0: the kernel shifts each instance's
+    // keys by the stride, and a non-indexed draw's keys are formulas.
+    if (capturing == nullptr) return;
+    const u64 capacity = u64{stride} * instances;
+    const u64 capture_bytes =
+        ::vitreo::graphics::CAPTURE_HEADER_BYTES + capacity * record_vec4s * 16u;
+    if (capture_bytes > kMaxStatisticsBytes ||
+        primitives * instances > 0xFFFFFFFFull) {
+        mark_statistics_unmeasured(
+            context, pipeline_statistic_bit(PipelineStatistic::CPrimitives),
+            "CPrimitives of a draw whose captured vertices exceed the "
+            "size limit");
         return;
     }
+    std::vector<u32> header(::vitreo::graphics::CAPTURE_HEADER_BYTES / 4u, 0u);
+    header[0] = stride;
+    header[1] = static_cast<u32>(capacity);
+    storage.byte_width = static_cast<usize>(capture_bytes);
+    plan.capture = m_backend.create_buffer(storage, nullptr);
+    if (plan.capture &&
+        !plan.capture->update(0, header.data(), header.size() * 4u)) {
+        plan.capture.reset();
+    }
+    if (indexed && !keys.empty()) {
+        ::vitreo::graphics::BackendBufferDesc ids_desc{};
+        ids_desc.shader_resource = true;
+        ids_desc.byte_width = keys.size() * sizeof(u32);
+        plan.ids = m_backend.create_buffer(ids_desc, keys.data());
+    }
+    clip.key_mode = indexed ? 1u : assembly == 0 ? 2u : assembly == 1 ? 3u : 4u;
+    clip.primitives_per_instance = static_cast<u32>(primitives);
+    clip.instances = static_cast<u32>(instances);
+    clip.key_stride = stride;
+    clip.capacity = static_cast<u32>(primitives * instances);
+    if (!plan.capture || (indexed && !keys.empty() && !plan.ids)) {
+        mark_statistics_unmeasured(
+            context, pipeline_statistic_bit(PipelineStatistic::CPrimitives),
+            "CPrimitives: capture buffers could not be allocated");
+        return;
+    }
+    if (clip.capacity == 0) return;  // no complete primitive
+    plan.record = record;
+    plan.clip = clip;
+    plan.active = true;
+    return;
+}
 
+[[gnu::always_inline]] void D3D11Manager::plan_gpu_assembled_statistics(
+    ImmediateScratch& scratch, const ContextState& state,
+    const StatisticsDrawFacts& f, const VertexShader* capturing,
+    u32 record_vec4s, ::vitreo::graphics::BackendBufferDesc& storage,
+    ::vitreo::graphics::StatsKernelParams& clip,
+    const std::shared_ptr<::vitreo::graphics::BackendBuffer>& record,
+    StatisticsDraw& plan) {
+    const GuestAddr context = f.context;
+    const bool indexed = f.indexed;
+    const u32 count = f.count;
+    const u32 start_location = f.start_location;
+    const i32 base_vertex = f.base_vertex;
+    const u32 instance_count = f.instance_count;
+    const ::vitreo::graphics::BackendBuffer* const indirect_arguments =
+        f.indirect_arguments;
+    const u32 indirect_offset = f.indirect_offset;
+    const u32 topology = f.topology;
+    const u32 vpp = f.vpp;
+    const u32 assembly = f.assembly;
+    const bool tessellated = f.tessellated;
+    const bool rasterized_directly = f.rasterized_directly;
+    const bool indirect = f.indirect;
+    const u64 instances = f.instances;
     // The GPU assembles the draw (an indirect one, or a GPU-written index
     // buffer): vitreo_ia_resolve, then vitreo_stats_vertices. The resolve
     // takes no record capacity, so the input-assembler counts never depend
     // on the capture's; the capture's own capacity is then placed in its
     // header, and the clipper reports a key past it unmeasured.
-    poll_indirect_feedback();
+    poll_indirect_feedback(scratch);
     bool known = true;
     const u64 direct_primitives =
         indirect ? 0u : primitives_in(topology, count, known);
     const u64 wanted_records =
         (indexed && state.index_buffer_format != 42 ? 65536u
-                                                    : m_indirect_record_capacity) *
+                                                    : scratch.indirect_record_capacity) *
         (indirect ? 1u : std::max<u64>(instances, 1u));
     const u32 record_capacity =
         capturing == nullptr
@@ -1144,30 +1164,26 @@ void D3D11Manager::count_pipeline_draw(
                   kMaxStatisticsBytes /
                       std::max<u64>(u64{record_vec4s} * 16u, 16u)));
     const u64 primitive_capacity = std::min<u64>(
-        indirect ? u64{m_indirect_record_capacity} * 4u
+        indirect ? u64{scratch.indirect_record_capacity} * 4u
                  : direct_primitives * instances,
         kMaxStatisticsBytes / (4u * vpp));
     if (primitive_capacity == 0) return;
-    graphics::BackendComputePipeline* resolve_kernel = nullptr;
-    if (!m_ia_resolve) {
-        graphics::BackendComputePipelineDesc pd{};
-        pd.compute_entry_point = graphics::kIaResolveEntryPoint;
-        pd.compute_shader_msl = graphics::ia_resolve_msl();
-        pd.cache_key = 0x1A7E5020ull;  // cut_mode
-        m_ia_resolve = m_backend.create_compute_pipeline(pd);
+    ::vitreo::graphics::BackendComputePipeline* resolve_kernel = nullptr;
+    if (::vitreo::graphics::BackendComputePipeline* ia = ia_resolve_kernel();
+        ia != nullptr && ia->valid()) {
+        resolve_kernel = ia;
     }
-    if (m_ia_resolve && m_ia_resolve->valid()) resolve_kernel = m_ia_resolve.get();
-    graphics::BackendComputePipeline* vertices_kernel =
-        statistics_kernel(graphics::kStatsVerticesEntryPoint);
-    storage.byte_width = graphics::IA_RESOLVED_WORDS * sizeof(u32);
+    ::vitreo::graphics::BackendComputePipeline* vertices_kernel =
+        statistics_kernel(::vitreo::graphics::kStatsVerticesEntryPoint);
+    storage.byte_width = ::vitreo::graphics::IA_RESOLVED_WORDS * sizeof(u32);
     plan.resolved = m_backend.create_buffer(storage, nullptr);
     storage.byte_width = static_cast<usize>(primitive_capacity * vpp * 4u);
     plan.ids = m_backend.create_buffer(storage, nullptr);
     storage.byte_width =
-        graphics::CAPTURE_HEADER_BYTES +
+        ::vitreo::graphics::CAPTURE_HEADER_BYTES +
         (capturing != nullptr ? u64{record_capacity} * record_vec4s * 16u : 0u);
     plan.capture = m_backend.create_buffer(storage, nullptr);
-    std::shared_ptr<graphics::BackendBuffer> host_arguments;
+    std::shared_ptr<::vitreo::graphics::BackendBuffer> host_arguments;
     if (!indirect) {
         // D3D11_DRAW_[INDEXED_]INSTANCED_INDIRECT_ARGS of the direct draw.
         const std::array<u32, 5> words{
@@ -1176,11 +1192,11 @@ void D3D11Manager::count_pipeline_draw(
         storage.byte_width = sizeof(words);
         host_arguments = m_backend.create_buffer(storage, words.data());
     }
-    const auto ib = indexed ? m_buffers.find(state.index_buffer) : m_buffers.end();
+    const auto ib = indexed ? m_buffers.find_live(state.index_buffer) : nullptr;
     if (resolve_kernel == nullptr || vertices_kernel == nullptr ||
         !plan.resolved || !plan.ids || !plan.capture ||
         (!indirect && !host_arguments) ||
-        (indexed && (ib == m_buffers.end() || !ib->second.backend))) {
+        (indexed && (ib == nullptr || !ib->backend))) {
         plan = StatisticsDraw{};
         mark_statistics_unmeasured(
             context, kStatisticsIaBits,
@@ -1188,7 +1204,7 @@ void D3D11Manager::count_pipeline_draw(
             "be recorded");
         return;
     }
-    graphics::IaResolveParams params{};
+    ::vitreo::graphics::IaResolveParams params{};
     params.indexed = indexed ? 1u : 0u;
     params.vertices_per_primitive = vpp;
     params.assembly = assembly;
@@ -1199,53 +1215,53 @@ void D3D11Manager::count_pipeline_draw(
         const u32 index_size = wide ? 4u : 2u;
         params.index_32bit = wide ? 1u : 0u;
         params.index_first = state.index_buffer_offset / index_size;
-        const u32 bytes = ib->second.desc.byte_width;
+        const u32 bytes = ib->desc.byte_width;
         params.index_elements =
             bytes > state.index_buffer_offset
                 ? (bytes - state.index_buffer_offset) / index_size
                 : 0u;
     }
-    const graphics::BackendBuffer* args =
+    const ::vitreo::graphics::BackendBuffer* args =
         indirect ? indirect_arguments : host_arguments.get();
     const u32 args_offset = indirect ? indirect_offset : 0u;
-    graphics::BackendDispatchCall resolve{};
+    ::vitreo::graphics::BackendDispatchCall resolve{};
     resolve.pipeline = resolve_kernel;
     resolve.group_count_x = resolve.group_count_y = resolve.group_count_z = 1;
-    resolve.threads_per_group_x = graphics::IA_RESOLVE_THREADS;
+    resolve.threads_per_group_x = ::vitreo::graphics::IA_RESOLVE_THREADS;
     resolve.constants = &params;
     resolve.constants_size = sizeof(params);
-    resolve.buffers[graphics::IA_RESOLVE_ARGS_INDEX] =
-        const_cast<graphics::BackendBuffer*>(args);
-    resolve.buffer_offsets[graphics::IA_RESOLVE_ARGS_INDEX] = args_offset;
-    resolve.buffers[graphics::IA_RESOLVE_INDICES_INDEX] =
-        indexed ? ib->second.backend.get() : plan.resolved.get();
-    resolve.buffers[graphics::IA_RESOLVE_IDS_INDEX] = plan.ids.get();
-    resolve.buffers[graphics::IA_RESOLVE_OUT_INDEX] = plan.resolved.get();
-    resolve.buffers[graphics::IA_RESOLVE_CAPTURE_INDEX] = plan.capture.get();
-    graphics::StatsKernelParams vertices{};
+    resolve.buffers[::vitreo::graphics::IA_RESOLVE_ARGS_INDEX] =
+        const_cast<::vitreo::graphics::BackendBuffer*>(args);
+    resolve.buffer_offsets[::vitreo::graphics::IA_RESOLVE_ARGS_INDEX] = args_offset;
+    resolve.buffers[::vitreo::graphics::IA_RESOLVE_INDICES_INDEX] =
+        indexed ? ib->backend.get() : plan.resolved.get();
+    resolve.buffers[::vitreo::graphics::IA_RESOLVE_IDS_INDEX] = plan.ids.get();
+    resolve.buffers[::vitreo::graphics::IA_RESOLVE_OUT_INDEX] = plan.resolved.get();
+    resolve.buffers[::vitreo::graphics::IA_RESOLVE_CAPTURE_INDEX] = plan.capture.get();
+    ::vitreo::graphics::StatsKernelParams vertices{};
     vertices.vertices_per_primitive = vpp;
-    vertices.batch = graphics::stats_vertex_batch(vpp);
-    vertices.flags = graphics::STATS_FLAG_ADD_IA_PRIMITIVES |
-                     graphics::STATS_FLAG_ADD_VS_INVOCATIONS |
-                     (indirect ? graphics::STATS_FLAG_ADD_IA_VERTICES : 0u) |
-                     (tessellated ? graphics::STATS_FLAG_ADD_HS_INVOCATIONS : 0u) |
-                     (rasterized_directly ? graphics::STATS_FLAG_ADD_C_INVOCATIONS
+    vertices.batch = ::vitreo::graphics::stats_vertex_batch(vpp);
+    vertices.flags = ::vitreo::graphics::STATS_FLAG_ADD_IA_PRIMITIVES |
+                     ::vitreo::graphics::STATS_FLAG_ADD_VS_INVOCATIONS |
+                     (indirect ? ::vitreo::graphics::STATS_FLAG_ADD_IA_VERTICES : 0u) |
+                     (tessellated ? ::vitreo::graphics::STATS_FLAG_ADD_HS_INVOCATIONS : 0u) |
+                     (rasterized_directly ? ::vitreo::graphics::STATS_FLAG_ADD_C_INVOCATIONS
                                           : 0u);
-    graphics::BackendDispatchCall count_call{};
+    ::vitreo::graphics::BackendDispatchCall count_call{};
     count_call.pipeline = vertices_kernel;
-    count_call.threads_per_group_x = graphics::STATS_BATCH_THREADS;
+    count_call.threads_per_group_x = ::vitreo::graphics::STATS_BATCH_THREADS;
     count_call.group_count_x = static_cast<u32>(
         (primitive_capacity + vertices.batch - 1) / vertices.batch);
     count_call.group_count_y = count_call.group_count_z = 1;
     count_call.constants = &vertices;
     count_call.constants_size = sizeof(vertices);
-    count_call.buffers[graphics::STATS_RECORD_INDEX] = record.get();
-    count_call.buffers[graphics::STATS_COUNTS_INDEX] = plan.resolved.get();
-    count_call.buffers[graphics::STATS_IDS_INDEX] = plan.ids.get();
-    count_call.buffers[graphics::STATS_ARGS_INDEX] =
-        const_cast<graphics::BackendBuffer*>(args);
-    count_call.buffer_offsets[graphics::STATS_ARGS_INDEX] = args_offset;
-    std::shared_ptr<graphics::BackendBuffer> capacity_word;
+    count_call.buffers[::vitreo::graphics::STATS_RECORD_INDEX] = record.get();
+    count_call.buffers[::vitreo::graphics::STATS_COUNTS_INDEX] = plan.resolved.get();
+    count_call.buffers[::vitreo::graphics::STATS_IDS_INDEX] = plan.ids.get();
+    count_call.buffers[::vitreo::graphics::STATS_ARGS_INDEX] =
+        const_cast<::vitreo::graphics::BackendBuffer*>(args);
+    count_call.buffer_offsets[::vitreo::graphics::STATS_ARGS_INDEX] = args_offset;
+    std::shared_ptr<::vitreo::graphics::BackendBuffer> capacity_word;
     if (capturing != nullptr) {
         storage.byte_width = sizeof(u32);
         capacity_word = m_backend.create_buffer(storage, &record_capacity);
@@ -1265,9 +1281,9 @@ void D3D11Manager::count_pipeline_draw(
     if (indirect) {
         // A draw past the capacity raises it for the next one (the
         // primitive capacity is sized from it).
-        m_indirect_feedback.push_back({plan.resolved,
+        scratch.indirect_feedback.push_back({plan.resolved,
                                        m_backend.recording_generation(),
-                                       m_indirect_record_capacity});
+                                       scratch.indirect_record_capacity});
     }
     note_statistics_recorded(context);  // the dispatches' generation
     if (capturing == nullptr) {
@@ -1275,46 +1291,134 @@ void D3D11Manager::count_pipeline_draw(
         return;
     }
     clip.key_mode = 0;
-    clip.flags |= graphics::STATS_FLAG_RESOLVED_COUNTS;
+    clip.flags |= ::vitreo::graphics::STATS_FLAG_RESOLVED_COUNTS;
     clip.capacity = static_cast<u32>(primitive_capacity);
     plan.record = record;
     plan.clip = clip;
     plan.active = true;
 }
 
+void D3D11Manager::count_pipeline_draw(
+    GuestAddr context, bool indexed, u32 count, u32 start_location,
+    i32 base_vertex, u32 instance_count,
+    const ::vitreo::graphics::BackendBuffer* indirect_arguments, u32 indirect_offset,
+    StatisticsDraw& plan) {
+    ImmediateScratch& scratch = scratch_for(context);
+    plan = StatisticsDraw{};
+    if (!pipeline_statistics_building(context)) return;
+    auto& state = m_context_states[context];
+    if (state.vertex_shader == 0) return;
+    const u32 topology = state.primitive_topology;
+    const u32 vpp = ia_vertices_per_primitive(topology);
+    if (vpp == 0) return;  // nothing is drawn (Windows draws nothing)
+    const u32 assembly = ia_assembly(topology);
+    const bool tessellated = state.hull_shader != 0 && state.domain_shader != 0;
+    const GeometryShader* gs = nullptr;
+    if (state.geometry_shader != 0) {
+        const auto found = m_geometry_shaders.find_live(state.geometry_shader);
+        if (found != nullptr) gs = &(*found);
+    }
+    const bool geometry_program = gs != nullptr && gs->program;
+    // The input assembler's primitives reach the clipper directly without a
+    // geometry or tessellation stage -- and are rasterized unless 15.2
+    // disables it or a stream-output object rasterizes no stream.
+    const bool rasterized_directly =
+        !tessellated && !geometry_program && !rasterization_disabled(state) &&
+        (gs == nullptr || gs->rasterized_stream == 0);
+    const bool indirect = indirect_arguments != nullptr;
+
+    StatisticsDrawFacts f{context, indexed, count, start_location,
+                          base_vertex, instance_count, indirect_arguments,
+                          indirect_offset, topology, vpp, assembly,
+                          tessellated, rasterized_directly, indirect};
+    // The CPU's share: what a direct draw decides by itself -- from its own
+    // vertices, or from the index buffer's CPU copy when that is true to the
+    // GPU's. Anything else is assembled on the GPU below.
+    assemble_statistics_draw_on_cpu(state, f);
+    f.instances = indirect ? 0u : instance_count;
+    accumulate_draw_statistics(state, f);
+
+    const bool needs_record = !f.assembled_on_cpu || rasterized_directly;
+    if (!needs_record) return;
+    const auto record = statistics_record_for_draw(context);
+    if (!record) return;
+
+    // The rasterized draw's capture: its vertex shader's outputs, keyed
+    // draw-relative (SV_VertexID's value + instance x stride).
+    const VertexShader* capturing = nullptr;
+    if (rasterized_directly) {
+        const auto vs = m_vertex_shaders.find_live(state.vertex_shader);
+        if (vs != nullptr && ensure_vertex_capture((*vs)) &&
+            vs->stats_clip.valid) {
+            capturing = &(*vs);
+        } else {
+            mark_statistics_unmeasured(
+                context, pipeline_statistic_bit(PipelineStatistic::CPrimitives),
+                "CPrimitives of a vertex shader whose outputs cannot be "
+                "captured (descriptor tables, an early return, or no "
+                "SV_Position)");
+        }
+    }
+    const u32 record_vec4s =
+        capturing != nullptr
+            ? static_cast<u32>(capturing->capture_registers.size())
+            : 0u;
+    ::vitreo::graphics::BackendBufferDesc storage{};
+    storage.shader_resource = true;
+    storage.unordered_access = true;
+    ::vitreo::graphics::StatsKernelParams clip{};
+    clip.vertices_per_primitive = vpp;
+    set_raster_pick(topology, clip);
+    clip.record_vec4s = record_vec4s;
+    clip.record_base = 1;  // the {stride, capacity} header
+    if (capturing != nullptr) set_clip_layout(capturing->stats_clip, clip);
+    clip.flags = ::vitreo::graphics::STATS_FLAG_CLIP |
+                 (depth_clip_enabled(state) ? ::vitreo::graphics::STATS_FLAG_DEPTH_CLIP
+                                            : 0u);
+
+    if (f.assembled_on_cpu) {
+        plan_cpu_assembled_statistics(f, capturing, record_vec4s, storage, clip,
+                                      record, plan);
+        return;
+    }
+
+    plan_gpu_assembled_statistics(scratch, state, f, capturing, record_vec4s,
+                                  storage, clip, record, plan);
+}
+
 void D3D11Manager::finish_statistics_draw(StatisticsDraw& plan) {
     if (!plan.active) return;
     plan.active = false;
-    graphics::BackendComputePipeline* kernel =
-        statistics_kernel(graphics::kStatsPrimitivesEntryPoint);
+    ::vitreo::graphics::BackendComputePipeline* kernel =
+        statistics_kernel(::vitreo::graphics::kStatsPrimitivesEntryPoint);
     if (kernel == nullptr) return;
-    graphics::BackendDispatchCall call{};
+    ::vitreo::graphics::BackendDispatchCall call{};
     call.pipeline = kernel;
-    call.threads_per_group_x = graphics::STATS_THREADS;
-    call.group_count_x = (plan.clip.capacity + graphics::STATS_THREADS - 1) /
-                         graphics::STATS_THREADS;
+    call.threads_per_group_x = ::vitreo::graphics::STATS_THREADS;
+    call.group_count_x = (plan.clip.capacity + ::vitreo::graphics::STATS_THREADS - 1) /
+                         ::vitreo::graphics::STATS_THREADS;
     call.group_count_y = call.group_count_z = 1;
     call.constants = &plan.clip;
     call.constants_size = sizeof(plan.clip);
-    call.buffers[graphics::STATS_RECORD_INDEX] = plan.record.get();
-    call.buffers[graphics::STATS_COUNTS_INDEX] =
+    call.buffers[::vitreo::graphics::STATS_RECORD_INDEX] = plan.record.get();
+    call.buffers[::vitreo::graphics::STATS_COUNTS_INDEX] =
         plan.resolved ? plan.resolved.get() : plan.record.get();
-    call.buffers[graphics::STATS_IDS_INDEX] =
+    call.buffers[::vitreo::graphics::STATS_IDS_INDEX] =
         plan.ids ? plan.ids.get() : plan.record.get();
-    call.buffers[graphics::STATS_RECORDS_INDEX] = plan.capture.get();
+    call.buffers[::vitreo::graphics::STATS_RECORDS_INDEX] = plan.capture.get();
     (void)m_backend.dispatch(call);
 }
 
 void D3D11Manager::count_geometry_statistics(GuestAddr context,
                                              GeometryShader& gs,
                                              u32 invocations,
-                                             graphics::BackendBuffer* counter,
-                                             graphics::BackendBuffer* expanded,
+                                             ::vitreo::graphics::BackendBuffer* counter,
+                                             ::vitreo::graphics::BackendBuffer* expanded,
                                              bool rasterized) {
     const auto record = statistics_record_for_draw(context);
     if (!record || invocations == 0) return;
-    graphics::BackendComputePipeline* kernel =
-        statistics_kernel(graphics::kStatsGeometryEntryPoint);
+    ::vitreo::graphics::BackendComputePipeline* kernel =
+        statistics_kernel(::vitreo::graphics::kStatsGeometryEntryPoint);
     if (kernel == nullptr) {
         mark_statistics_unmeasured(
             context,
@@ -1328,7 +1432,7 @@ void D3D11Manager::count_geometry_statistics(GuestAddr context,
     if (!gs.stats_clip_ready) {
         gs.stats_clip_ready = true;
         const auto container =
-            graphics::parse_dxbc(gs.bytecode.data(), gs.bytecode.size());
+            ::vitreo::graphics::parse_dxbc(gs.bytecode.data(), gs.bytecode.size());
         for (u32 stream = 0; stream < 4; ++stream) {
             gs.stats_clip[stream] = stats_clip_layout(
                 container.output_signature, gs.output_record_registers,
@@ -1336,13 +1440,13 @@ void D3D11Manager::count_geometry_statistics(GuestAddr context,
         }
     }
     auto& state = m_context_states[context];
-    graphics::StatsKernelParams params{};
+    ::vitreo::graphics::StatsKernelParams params{};
     params.vertices_per_primitive = gs.output_topology == 1   ? 1u
                                     : gs.output_topology == 3 ? 2u
                                                               : 3u;
     params.invocations = invocations;
     params.gs_instances = gs.instance_count;
-    params.vertices_per_invocation = graphics::gs_vertices_per_invocation(
+    params.vertices_per_invocation = ::vitreo::graphics::gs_vertices_per_invocation(
         gs.output_topology, gs.max_output_vertices);
     params.stream_mask = gs.stream_mask;
     params.raster_stream = gs.rasterized_stream < 4 ? gs.rasterized_stream : 4u;
@@ -1351,9 +1455,9 @@ void D3D11Manager::count_geometry_statistics(GuestAddr context,
         const auto& layout = gs.stats_clip[params.raster_stream];
         if (layout.valid) {
             set_clip_layout(layout, params);
-            params.flags = graphics::STATS_FLAG_CLIP |
+            params.flags = ::vitreo::graphics::STATS_FLAG_CLIP |
                            (depth_clip_enabled(state)
-                                ? graphics::STATS_FLAG_DEPTH_CLIP
+                                ? ::vitreo::graphics::STATS_FLAG_DEPTH_CLIP
                                 : 0u);
         } else {
             mark_statistics_unmeasured(
@@ -1364,17 +1468,17 @@ void D3D11Manager::count_geometry_statistics(GuestAddr context,
         }
     }
     params.capacity = invocations;
-    graphics::BackendDispatchCall call{};
+    ::vitreo::graphics::BackendDispatchCall call{};
     call.pipeline = kernel;
-    call.threads_per_group_x = graphics::STATS_THREADS;
+    call.threads_per_group_x = ::vitreo::graphics::STATS_THREADS;
     call.group_count_x =
-        (invocations + graphics::STATS_THREADS - 1) / graphics::STATS_THREADS;
+        (invocations + ::vitreo::graphics::STATS_THREADS - 1) / ::vitreo::graphics::STATS_THREADS;
     call.group_count_y = call.group_count_z = 1;
     call.constants = &params;
     call.constants_size = sizeof(params);
-    call.buffers[graphics::STATS_RECORD_INDEX] = record.get();
-    call.buffers[graphics::STATS_COUNTS_INDEX] = counter;
-    call.buffers[graphics::STATS_RECORDS_INDEX] = expanded;
+    call.buffers[::vitreo::graphics::STATS_RECORD_INDEX] = record.get();
+    call.buffers[::vitreo::graphics::STATS_COUNTS_INDEX] = counter;
+    call.buffers[::vitreo::graphics::STATS_RECORDS_INDEX] = expanded;
     if (!m_backend.dispatch(call)) {
         mark_statistics_unmeasured(
             context,
@@ -1387,12 +1491,12 @@ void D3D11Manager::count_geometry_statistics(GuestAddr context,
 
 void D3D11Manager::count_tessellation_statistics(
     GuestAddr context, const DomainShader& ds, u32 vpp, u32 index_capacity,
-    graphics::BackendBuffer* block, graphics::BackendBuffer* indices,
-    graphics::BackendBuffer* records, bool rasterized) {
+    ::vitreo::graphics::BackendBuffer* block, ::vitreo::graphics::BackendBuffer* indices,
+    ::vitreo::graphics::BackendBuffer* records, bool rasterized) {
     const auto record = statistics_record_for_draw(context);
     if (!record) return;
-    graphics::BackendComputePipeline* kernel =
-        statistics_kernel(graphics::kStatsTessellationEntryPoint);
+    ::vitreo::graphics::BackendComputePipeline* kernel =
+        statistics_kernel(::vitreo::graphics::kStatsTessellationEntryPoint);
     if (kernel == nullptr) {
         mark_statistics_unmeasured(
             context,
@@ -1403,16 +1507,16 @@ void D3D11Manager::count_tessellation_statistics(
         return;
     }
     auto& state = m_context_states[context];
-    graphics::StatsKernelParams params{};
+    ::vitreo::graphics::StatsKernelParams params{};
     params.vertices_per_primitive = vpp;
-    params.flags = graphics::STATS_FLAG_ADD_DS_INVOCATIONS;
+    params.flags = ::vitreo::graphics::STATS_FLAG_ADD_DS_INVOCATIONS;
     params.record_vec4s = static_cast<u32>(ds.record_registers.size());
     if (rasterized) {
         if (ds.stats_clip.valid) {
             set_clip_layout(ds.stats_clip, params);
-            params.flags |= graphics::STATS_FLAG_CLIP |
+            params.flags |= ::vitreo::graphics::STATS_FLAG_CLIP |
                             (depth_clip_enabled(state)
-                                 ? graphics::STATS_FLAG_DEPTH_CLIP
+                                 ? ::vitreo::graphics::STATS_FLAG_DEPTH_CLIP
                                  : 0u);
         } else {
             mark_statistics_unmeasured(
@@ -1423,18 +1527,18 @@ void D3D11Manager::count_tessellation_statistics(
         }
     }
     params.capacity = std::max(index_capacity / std::max(vpp, 1u), 1u);
-    graphics::BackendDispatchCall call{};
+    ::vitreo::graphics::BackendDispatchCall call{};
     call.pipeline = kernel;
-    call.threads_per_group_x = graphics::STATS_THREADS;
+    call.threads_per_group_x = ::vitreo::graphics::STATS_THREADS;
     call.group_count_x =
-        (params.capacity + graphics::STATS_THREADS - 1) / graphics::STATS_THREADS;
+        (params.capacity + ::vitreo::graphics::STATS_THREADS - 1) / ::vitreo::graphics::STATS_THREADS;
     call.group_count_y = call.group_count_z = 1;
     call.constants = &params;
     call.constants_size = sizeof(params);
-    call.buffers[graphics::STATS_RECORD_INDEX] = record.get();
-    call.buffers[graphics::STATS_COUNTS_INDEX] = block;
-    call.buffers[graphics::STATS_IDS_INDEX] = indices;
-    call.buffers[graphics::STATS_RECORDS_INDEX] = records;
+    call.buffers[::vitreo::graphics::STATS_RECORD_INDEX] = record.get();
+    call.buffers[::vitreo::graphics::STATS_COUNTS_INDEX] = block;
+    call.buffers[::vitreo::graphics::STATS_IDS_INDEX] = indices;
+    call.buffers[::vitreo::graphics::STATS_RECORDS_INDEX] = records;
     if (!m_backend.dispatch(call)) {
         mark_statistics_unmeasured(
             context, pipeline_statistic_bit(PipelineStatistic::DSInvocations),
@@ -1445,21 +1549,21 @@ void D3D11Manager::count_tessellation_statistics(
 
 void D3D11Manager::count_pipeline_dispatch(
     GuestAddr context, u64 groups, u64 threads_per_group,
-    const graphics::BackendBuffer* indirect_arguments, u32 indirect_offset) {
+    const ::vitreo::graphics::BackendBuffer* indirect_arguments, u32 indirect_offset) {
     auto found = m_context_states.find(context);
     if (found == m_context_states.end()) return;
     auto& state = found->second;
-    std::shared_ptr<graphics::BackendBuffer> snapshot;
+    std::shared_ptr<::vitreo::graphics::BackendBuffer> snapshot;
     bool snapshot_tried = false;
     // The snapshot copy's generation, read once it is recorded.
     u64 generation = 0;
     for (const GuestAddr address : state.counting_queries) {
-        const auto query = m_queries.find(address);
-        if (query == m_queries.end() ||
-            query->second.query_type != D3D11_QUERY_PIPELINE_STATISTICS) {
+        const auto query = m_queries.find_live(address);
+        if (query == nullptr ||
+            query->query_type != D3D11_QUERY_PIPELINE_STATISTICS) {
             continue;
         }
-        Query& q = query->second;
+        Query& q = (*query);
         if (indirect_arguments == nullptr) {
             // CSInvocations: "Number of individual Compute Shader threads
             // invoked" (D3D11.3 20.4.7).
@@ -1469,7 +1573,7 @@ void D3D11Manager::count_pipeline_dispatch(
         }
         if (!snapshot_tried) {
             snapshot_tried = true;
-            graphics::BackendBufferDesc desc{};
+            ::vitreo::graphics::BackendBufferDesc desc{};
             desc.byte_width = 12;
             snapshot = m_backend.create_buffer(desc, nullptr);
             if (snapshot && (!snapshot->valid() ||
@@ -1498,9 +1602,9 @@ bool D3D11Manager::stream_out_queries_building(GuestAddr context) const {
     const auto found = m_context_states.find(context);
     if (found == m_context_states.end()) return false;
     for (const GuestAddr address : found->second.counting_queries) {
-        const auto query = m_queries.find(address);
-        if (query != m_queries.end() &&
-            stream_out_query_stream(query->second.query_type) != -2) {
+        const auto query = m_queries.find_live(address);
+        if (query != nullptr &&
+            stream_out_query_stream(query->query_type) != -2) {
             return true;
         }
     }
@@ -1508,19 +1612,19 @@ bool D3D11Manager::stream_out_queries_building(GuestAddr context) const {
 }
 
 void D3D11Manager::note_stream_out_stats(
-    GuestAddr context, const std::shared_ptr<graphics::BackendBuffer>& stats) {
+    GuestAddr context, const std::shared_ptr<::vitreo::graphics::BackendBuffer>& stats) {
     const auto found = m_context_states.find(context);
     if (found == m_context_states.end() || !stats) return;
     // Called once the passes writing @p stats are recorded.
     const u64 generation = recorded_work_generation();
     for (const GuestAddr address : found->second.counting_queries) {
-        const auto query = m_queries.find(address);
-        if (query == m_queries.end() ||
-            stream_out_query_stream(query->second.query_type) == -2) {
+        const auto query = m_queries.find_live(address);
+        if (query == nullptr ||
+            stream_out_query_stream(query->query_type) == -2) {
             continue;
         }
-        query->second.so_stats.push_back(stats);
-        note_work(query->second, generation);
+        query->so_stats.push_back(stats);
+        note_work((*query), generation);
     }
 }
 
@@ -1533,9 +1637,9 @@ bool D3D11Manager::predicated_off(GuestAddr context) {
     if (state == m_context_states.end() || state->second.predicate == 0) {
         return false;
     }
-    const auto found = m_queries.find(state->second.predicate);
-    if (found == m_queries.end()) return false;
-    Query& predicate = found->second;
+    const auto found = m_queries.find_live(state->second.predicate);
+    if (found == nullptr) return false;
+    Query& predicate = (*found);
     const bool hint =
         (predicate.misc_flags & D3D11_QUERY_MISC_PREDICATEHINT) != 0;
     // A predicate with no data -- never issued, or building -- reads FALSE
@@ -1602,4 +1706,4 @@ bool D3D11Manager::predicated_off(GuestAddr context) {
     return value == (state->second.predicate_value != 0);
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d11

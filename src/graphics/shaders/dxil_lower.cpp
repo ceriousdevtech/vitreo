@@ -94,11 +94,13 @@ u32 scalar_count(const DxilModule& m, u32 t);
 class ExtHost;
 class Lowerer;
 DxilRtProgram build_rt_program(const DxilRtProgramDesc& desc, bool validate_only);
+struct RtProgramBuild;
 std::unique_ptr<LowerHost> make_ext_host(Lowerer& l);
 
 class Lowerer {
     friend class ExtHost;  // the wave / 16- / 64-bit lowering (dxil_lower_ext.hpp)
     friend DxilRtProgram build_rt_program(const DxilRtProgramDesc& desc, bool validate_only);
+    friend struct RtProgramBuild;  // build_rt_program's phases (dxil_lower_rtpipe.inc)
 
 public:
     Lowerer(const DxilModule& m, const DxilContainer& c) : m_(m), c_(c) {}
@@ -412,6 +414,8 @@ private:
     bool emit_cmp(const DxilInstruction& inst);
     bool emit_cast(const DxilInstruction& inst);
     bool emit_call(const DxilInstruction& inst);
+    /// emit_call past its callee, extension and ray-tracing routing: one dx.op.
+    bool emit_dx_op(u32 opcode, const DxilInstruction& inst);
     bool emit_memory(const DxilInstruction& inst);
     bool resolve_pointer(u32 id, Pointer& out);
     Operand pointer_index_src(const Pointer& p);
@@ -768,8 +772,11 @@ bool Lowerer::declare() {
     // its signatures still travel as OSGN / PCSG.
     if (!mesh_stage && !declare_signatures()) return false;
     decls_.inst(kDclTemps, {}, {next_reg_ + 1});
+    // Indexable thread-local memory is flattened into 32-bit cells. Every
+    // access uses x; vectors and wide values use adjacent cells. Declaring
+    // four lanes needlessly widens arrays and makes stores masked updates.
     for (usize i = 0; i < indexable_sizes_.size(); ++i) {
-        decls_.inst(kDclIndexableTemp, {}, {static_cast<u32>(i), indexable_sizes_[i], 4});
+        decls_.inst(kDclIndexableTemp, {}, {static_cast<u32>(i), indexable_sizes_[i], 1});
     }
     for (usize i = 0; i < tgsm_sizes_.size(); ++i) {
         Operand g;
@@ -2074,6 +2081,10 @@ bool Lowerer::emit_call(const DxilInstruction& inst) {
         if (!emit_rt_op(opcode, inst, handled)) return false;
         if (handled) return !failed_;
     }
+    return emit_dx_op(opcode, inst);
+}
+
+bool Lowerer::emit_dx_op(u32 opcode, const DxilInstruction& inst) {
     const auto arg = [&](usize k) { return inst.operands[1 + k]; };  // arg(1) = first after opcode
     const Operand nul = null_operand();
     const auto unary = [&](Sm4Opcode o, u32 modifier = 0, u32 flags = 0) {

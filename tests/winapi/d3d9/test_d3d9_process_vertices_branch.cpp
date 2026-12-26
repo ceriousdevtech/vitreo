@@ -13,7 +13,7 @@ using namespace vitreo::winapi;
 using vitreo::winapi::d3d9_test::D3D9ManagerTest;
 
 TEST_F(D3D9ManagerTest, ProcessVerticesProgrammableCallLabelRet) {
-    // Learn: call/callnz/label/ret — forward subroutines; callnz gates on
+    // Learn: call/callnz/label/ret -- forward subroutines; callnz gates on
     // defb; fall-through past label bodies matches sm3_to_msl separation.
     const auto [factory, device] = create_device();
     constexpr u32 src_fvf = 0x002;           // XYZ
@@ -208,7 +208,7 @@ TEST_F(D3D9ManagerTest, ProcessVerticesProgrammableBreakcBreakp) {
         insn(2, 3), dst(TEMP, 0, 0x1), src(TEMP, 0), src(CONST, 0, SWZ_XXXX),
         insn(39, 0),
         // setp_gt c0.x, c2.x → true; breakp exits immediately → r0.y stays 0
-        // then one forced add after a fresh rep would not run — write y via
+        // then one forced add after a fresh rep would not run -- write y via
         // a second loop that breaks on the first iteration before the add.
         insn(94, 3, 1 /* GT */), dst(PREDICATE, 0), src(CONST, 0, SWZ_XXXX),
         src(CONST, 2, SWZ_XXXX),
@@ -370,7 +370,7 @@ TEST_F(D3D9ManagerTest, ProcessVerticesProgrammableIfElseEndif) {
 }
 
 TEST_F(D3D9ManagerTest, ProcessVerticesProgrammableIfc) {
-    // Learn: if_comp - vs — compare-form if (same controls as setp/breakc).
+    // Learn: if_comp - vs -- compare-form if (same controls as setp/breakc).
     // ifc_gt c0.x, c1.x is true → oT0 = c2; nested ifc_lt false keeps it.
     const auto [factory, device] = create_device();
     constexpr u32 src_fvf = 0x002;           // XYZ

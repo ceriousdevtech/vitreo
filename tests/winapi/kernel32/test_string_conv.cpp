@@ -3,9 +3,10 @@
 
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
-#include <winapi/kernel32/locale/string_conv.hpp>
-#include <winapi/kernel32/locale/codepage_convert.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/nls/string_conv.hpp>
+#include <winapi/kernel32/locale/string_conv_exports.hpp>
+#include <winapi/system/ntdll/nls/codepage_convert.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
@@ -338,7 +339,7 @@ TEST_F(StringConvTest, NullInputWideChar) {
     EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_PARAMETER);
 }
 
-// Audit 06 L5 — Windows mbwc_arg_probe.expected
+// Audit 06 L5 -- Windows mbwc_arg_probe.expected
 TEST_F(StringConvTest, ArgChecksMatchWindows) {
     char hello[] = "hi";
     u16 wide_hi[] = {u'h', u'i', 0};

@@ -2,14 +2,30 @@
 #pragma once
 #include "capsule/vfs/vfs.hpp"
 #include "capsule/vfs/win_path.hpp"
+#include "capsule/vfs/win32_namespace_path.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/kernel32/filesystem/drive_type_contract.inc"
 #include <algorithm>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
+
+inline std::optional<u32> query_guid_drive_type(capsule::Vfs& vfs, std::string_view path) {
+    namespace sdk = ::drive_type_sdk;
+    const auto volume = capsule::split_volume_guid_path(path);
+    if (!volume) return std::nullopt;
+    if (volume->rest.empty() || volume->rest.back() != '\\') return sdk::DRIVE_NO_ROOT_DIR;
+    const auto info = vfs.stat(path);
+    if (!info || !capsule::has_attribute(info.value().attributes, capsule::FileAttributes::Directory)) {
+        return sdk::DRIVE_NO_ROOT_DIR;
+    }
+    const auto resolved = vfs.resolve_components(path);
+    if (!resolved) return sdk::DRIVE_NO_ROOT_DIR;
+    if (volume->rest.size() > 1) set_last_error(sdk::ERROR_NOT_A_REPARSE_POINT);
+    return resolved.value().first->is_optical() ? sdk::DRIVE_CDROM : sdk::DRIVE_FIXED;
+}
 
 // Learn GetDriveType + drive_type{32,64}.expected: validate the actual
 // directory before reporting a volume type; preserve last-error on misses.
@@ -39,6 +55,7 @@ inline u32 query_drive_type(Marshaler& m, capsule::Vfs& vfs,
             path = utf16_to_utf8(units.data(), static_cast<int>(units.size()));
         }
     }
+    if (const auto type = query_guid_drive_type(vfs, path)) return *type;
     if (path.empty()) return sdk::DRIVE_NO_ROOT_DIR;
     std::replace(path.begin(), path.end(), '/', '\\');
     if (path.starts_with("\\\\?\\") || path.starts_with("\\\\.\\")) path.erase(0, 4);
@@ -60,4 +77,4 @@ inline u32 query_drive_type(Marshaler& m, capsule::Vfs& vfs,
     return resolved.value().first->is_optical() ? sdk::DRIVE_CDROM : sdk::DRIVE_FIXED;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

@@ -4,7 +4,8 @@
 #include "winapi/media/dinput/dinput.hpp"
 
 #include "core/memory/guest_memory.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "windowing/cocoa/cocoa_bridge.hpp"
 
@@ -12,8 +13,14 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <optional>
+#include <memory>
+#include <mutex>
+#include <new>
+#include <vitreo/com_iids.hpp>
+#include <vitreo/guid.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dinput {
 namespace {
 
 constexpr usize STORAGE_SIZE = 0x10000;
@@ -38,7 +45,7 @@ constexpr std::array<MethodSlot, 10> DINPUT_SLOTS = {{
     {"Vitreo_DInput_CreateDeviceEx", 20},
 }};
 
-/// IDirectInput8A — same prefix as DI7 through FindDevice, then semantics /
+/// IDirectInput8A -- same prefix as DI7 through FindDevice, then semantics /
 /// configure instead of CreateDeviceEx.
 constexpr std::array<MethodSlot, 11> DINPUT8_SLOTS = {{
     {"Vitreo_DInput_QueryInterface", 12},
@@ -91,20 +98,13 @@ constexpr std::array<MethodSlot, 32> DEVICE_SLOTS = {{
     {"Vitreo_DIDev_GetImageInfo", 8},
 }};
 
-struct Guid {
-    u32 data1;
-    u16 data2;
-    u16 data3;
-    u8  data4[8];
-};
+using Guid = vitreo::Guid;
 
 constexpr Guid GUID_SYS_KEYBOARD{
     0x6F1D2B61u, 0xD5A0, 0x11CF, {0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0, 0}};
 constexpr Guid GUID_SYS_MOUSE{
     0x6F1D2B60u, 0xD5A0, 0x11CF, {0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0, 0}};
 
-constexpr Guid IID_IUNKNOWN{
-    0, 0, 0, {0xC0, 0, 0, 0, 0, 0, 0, 0x46}};
 constexpr Guid IID_IDIRECTINPUT_A{
     0x89521360u, 0xAA8A, 0x11CF, {0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0, 0}};
 constexpr Guid IID_IDIRECTINPUT2_A{
@@ -144,12 +144,66 @@ constexpr u32 DIPROP_AXISMODE_ID   = 2;
 constexpr u32 DIPROP_GRANULARITY_ID = 3;
 constexpr u32 DIPROP_RANGE_ID      = 4;
 
-// DIMOFS_* — the dwOfs values a mouse reports in buffered mode. They are the
+// DIMOFS_* -- the dwOfs values a mouse reports in buffered mode. They are the
 // byte offsets of the fields inside DIMOUSESTATE.
 constexpr u32 DIMOFS_X = 0;
 constexpr u32 DIMOFS_Y = 4;
 constexpr u32 DIMOFS_Z = 8;
 constexpr u32 DIMOFS_BUTTON0 = 12;
+
+#include "object_constants.inc"
+
+// Object identity and lookup details checked by dinput_object_info_probe.c.
+constexpr u32 kTypeMask = 0xff;
+constexpr u32 kOptional = 0x80000000;
+constexpr u32 kObjectNotFound = 0x80070002;
+constexpr u32 kPointerError = 0x80004003;
+constexpr u32 kNotImplemented = 0x80004001;
+constexpr u32 kUnmapped = ~u32{0};
+
+struct ObjectName { u8 offset; const char* name; };
+constexpr ObjectName kKeyboardNames[] = {
+#include "keyboard_object_names.inc"
+};
+struct InputObject {
+    Guid guid;
+    u32 offset;
+    u32 type;
+    const char* name;
+};
+constexpr InputObject kMouseObjects[] = {
+    {kMouseXGuid, DIMOFS_X, kRelativeAxis, "X-Axis"},
+    {kMouseYGuid, DIMOFS_Y, (1 << 8) | kRelativeAxis, "Y-Axis"},
+    {kMouseZGuid, DIMOFS_Z, (2 << 8) | kRelativeAxis, "Z-Axis"},
+    {kMouseButtonGuid, DIMOFS_BUTTON0, kPushButton, "Button 0"},
+    {kMouseButtonGuid, DIMOFS_BUTTON0 + 1, (1 << 8) | kPushButton, "Button 1"},
+    {kMouseButtonGuid, DIMOFS_BUTTON0 + 2, (2 << 8) | kPushButton, "Button 2"},
+};
+
+template <typename Select>
+std::optional<InputObject> find_input_object(bool keyboard, Select select) {
+    if (keyboard) {
+        for (const auto& key : kKeyboardNames) {
+            InputObject object{kKeyGuid, key.offset,
+                (static_cast<u32>(key.offset) << 8) | kPushButton, key.name};
+            if (select(object)) return object;
+        }
+    } else {
+        for (const auto& object : kMouseObjects) {
+            if (select(object)) return object;
+        }
+    }
+    return std::nullopt;
+}
+
+struct ObjectInfoPrefix {
+    u32 size;
+    Guid guid;
+    u32 offset;
+    u32 type;
+    u32 flags;
+};
+static_assert(sizeof(ObjectInfoPrefix) == 32);
 
 /// Windows virtual key -> DIK scan code (PS/2 set 1), which is what a
 /// DirectInput keyboard reports both as its state-array index and as the
@@ -301,10 +355,25 @@ DirectInputManager::Device* DirectInputManager::find_device(GuestAddr device) {
 // DLL entry point
 // =============================================================================
 
+void DirectInputManager::load_backend_modules() {
+    if (!m_load_module) return;
+    // Measured (dinput_module_load_probe, x86 and x64): creating the object
+    // loads these, in this order, whether or not the call then succeeds, and
+    // they stay loaded after the last Release. Windows also lists
+    // inputhost, coremessaging, devobj, msasn1, kernel.appcore and ntmarta,
+    // which have no host implementation here.
+    for (const char* dll : {"combase.dll", "hid.dll", "setupapi.dll", "cfgmgr32.dll",
+                            "winmm.dll", "bcryptprimitives.dll", "wintrust.dll",
+                            "crypt32.dll"}) {
+        m_load_module(dll);
+    }
+}
+
 u32 DirectInputManager::direct_input_create(GuestAddr instance, u32 version,
                                             GuestAddr output, GuestAddr outer) {
     (void)instance;
     if (!m_memory || output == 0) return dinput::E_INVALIDARG;
+    load_backend_modules();
     (void)m_memory->write_u32(output, 0);
     if (outer != 0) return dinput::CLASS_E_NOAGGREGATION;
     if (!ensure_storage()) return dinput::E_OUTOFMEMORY;
@@ -325,7 +394,9 @@ u32 DirectInputManager::direct_input8_create(GuestAddr instance, u32 version,
                                              GuestAddr iid, GuestAddr output,
                                              GuestAddr outer, bool is_64bit) {
     (void)instance;
-    if (!m_memory || output == 0) return dinput::DIERR_INVALIDPARAM;
+    if (!m_memory || output == 0) return dinput::E_POINTER;
+    if (m_load_module) m_load_module("dinput8.dll"); // the class's COM server
+    load_backend_modules();
     if (is_64bit) (void)m_memory->write_u64(output, 0);
     else (void)m_memory->write_u32(output, 0);
     if (outer != 0) return dinput::CLASS_E_NOAGGREGATION;
@@ -333,7 +404,8 @@ u32 DirectInputManager::direct_input8_create(GuestAddr instance, u32 version,
     Guid requested{};
     if (!read_guid(*m_memory, iid, requested)) return dinput::DIERR_INVALIDPARAM;
     const bool wide = guid_equal(requested, IID_IDIRECTINPUT8_W);
-    if (!wide && !guid_equal(requested, IID_IDIRECTINPUT8_A)) {
+    if (!wide && !guid_equal(requested, IID_IDIRECTINPUT8_A) &&
+        !guid_equal(requested, kIID_IUnknown)) {
         VITREO_TRACE("[dinput8] DirectInput8Create: unsupported IID "
                      "%08x-%04x-%04x -> E_NOINTERFACE\n",
                      requested.data1, requested.data2, requested.data3);
@@ -364,6 +436,35 @@ u32 DirectInputManager::direct_input8_create(GuestAddr instance, u32 version,
     return dinput::DI_OK;
 }
 
+u32 DirectInputManager::direct_input8_create_initialized(
+    GuestAddr instance, u32 version, GuestAddr iid, GuestAddr output,
+    GuestAddr outer, bool is_64bit) {
+    const u32 created = direct_input8_create(instance, version, iid, output, outer, is_64bit);
+    if (created != dinput::DI_OK) return created;
+
+    // Measured (dinput_module_load_probe "dinput8 errors"): interface errors
+    // win over the instance, the instance over the version.
+    constexpr u32 kDirectInput8Version = 0x0800;
+    constexpr u16 kDosSignature = 0x5A4D; // "MZ": an HINSTANCE is an image base
+    u32 hr = dinput::DI_OK;
+    if (instance == 0 || m_memory->read_u16(instance).value_or(0) != kDosSignature) {
+        hr = dinput::E_INVALIDARG;
+    } else if (version == 0) {
+        hr = dinput::DIERR_NOTINITIALIZED;
+    } else if (version < kDirectInput8Version) {
+        hr = dinput::DIERR_BETADIRECTINPUTVERSION;
+    } else if (version > kDirectInput8Version) {
+        hr = dinput::DIERR_OLDDIRECTINPUTVERSION;
+    }
+    if (hr == dinput::DI_OK) return hr;
+    const GuestAddr object = is_64bit ? m_memory->read_u64(output).value_or(0)
+                                      : m_memory->read_u32(output).value_or(0);
+    (void)release(object);
+    if (is_64bit) (void)m_memory->write_u64(output, 0);
+    else (void)m_memory->write_u32(output, 0);
+    return hr;
+}
+
 // =============================================================================
 // IDirectInputA
 // =============================================================================
@@ -379,7 +480,7 @@ u32 DirectInputManager::query_interface(GuestAddr object, GuestAddr iid,
     Guid requested{};
     if (!read_guid(*m_memory, iid, requested)) return dinput::E_INVALIDARG;
     const bool ok =
-        guid_equal(requested, IID_IUNKNOWN) ||
+        guid_equal(requested, kIID_IUnknown) ||
         (state->di8
              ? (state->wide ? guid_equal(requested, IID_IDIRECTINPUT8_W)
                             : guid_equal(requested, IID_IDIRECTINPUT8_A))
@@ -594,7 +695,7 @@ u32 DirectInputManager::device_query_interface(GuestAddr device, GuestAddr iid,
     if (!read_guid(*m_memory, iid, requested)) return dinput::E_INVALIDARG;
     // One vtable implements Device through Device8A: later generations only
     // append slots, and the DI8 action-map methods fail explicitly.
-    if (!guid_equal(requested, IID_IUNKNOWN) &&
+    if (!guid_equal(requested, kIID_IUnknown) &&
         !guid_equal(requested, IID_IDIRECTINPUTDEVICE_A) &&
         !guid_equal(requested, IID_IDIRECTINPUTDEVICE2_A) &&
         !guid_equal(requested, IID_IDIRECTINPUTDEVICE7_A) &&
@@ -656,13 +757,143 @@ u32 DirectInputManager::device_set_data_format(GuestAddr device,
     if (!state || format == 0 || !m_memory) return dinput::E_INVALIDARG;
     if (state->acquired) return dinput::DIERR_ACQUIRED;
 
-    // DIDATAFORMAT: dwSize, dwObjSize, dwFlags, dwDataSize, dwNumObjs, rgodf
-    auto data_size = m_memory->read_u32(format + 12);
-    if (data_size.is_err()) return dinput::E_INVALIDARG;
+    // DIDATAFORMAT and DIOBJECTDATAFORMAT have one native-sized pointer.
+    const auto format_size = m_memory->read_u32(format);
+    const auto object_size = m_memory->read_u32(format + 4);
+    const auto flags = m_memory->read_u32(format + 8);
+    const auto data_size = m_memory->read_u32(format + 12);
+    const auto count = m_memory->read_u32(format + 16);
+    if (format_size.is_err() || object_size.is_err() || flags.is_err() ||
+        data_size.is_err() || count.is_err()) return dinput::DIERR_INVALIDPARAM;
+
+    const u32 pointer_size = state->is_64bit ? 8 : 4;
+    const u32 pointer_offset = state->is_64bit ? 24 : 20;
+    if (format_size.value() != pointer_offset + pointer_size ||
+        object_size.value() != (state->is_64bit ? 24u : 16u) ||
+        data_size.value() == 0 || data_size.value() % sizeof(u32) != 0 ||
+        flags.value() > kRelativeFormat)
+        return dinput::DIERR_INVALIDPARAM;
+    const bool keyboard = state->kind == DeviceKind::Keyboard;
+    if (!keyboard && flags.value() == kAbsoluteFormat) {
+        static std::once_flag logged;
+        std::call_once(logged, [] {
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED dinput!SetDataFormat: absolute mouse axes\n");
+        });
+        return dinput::DIERR_INVALIDPARAM;
+    }
+
+    const auto read_pointer = [&](GuestAddr address, GuestAddr& pointer) {
+        if (state->is_64bit) {
+            const auto result = m_memory->read_u64(address);
+            if (result.is_err()) return false;
+            pointer = result.value();
+        } else {
+            const auto result = m_memory->read_u32(address);
+            if (result.is_err()) return false;
+            pointer = result.value();
+        }
+        return true;
+    };
+    GuestAddr objects = 0;
+    if (!read_pointer(format + pointer_offset, objects) || (count.value() != 0 && objects == 0))
+        return dinput::DIERR_INVALIDPARAM;
+    std::array<u32, 256> offsets;
+    offsets.fill(kUnmapped);
+    for (u32 i = 0; i < count.value(); ++i) {
+        const GuestAddr entry = objects + static_cast<GuestAddr>(i) * object_size.value();
+        GuestAddr guid_ptr = 0;
+        if (entry < objects || !read_pointer(entry, guid_ptr)) return dinput::DIERR_INVALIDPARAM;
+        const auto offset = m_memory->read_u32(entry + pointer_size);
+        const auto type = m_memory->read_u32(entry + pointer_size + 4);
+        const auto object_flags = m_memory->read_u32(entry + pointer_size + 8);
+        if (offset.is_err() || type.is_err() || object_flags.is_err())
+            return dinput::DIERR_INVALIDPARAM;
+        if (object_flags.value() != 0 && object_flags.value() != kPositionAspect) {
+            if ((type.value() & kOptional) != 0) continue;
+            static std::once_flag logged;
+            std::call_once(logged, [] {
+                std::fprintf(stderr, "[vitreo] UNIMPLEMENTED dinput!SetDataFormat: unsupported object aspect\n");
+            });
+            return dinput::DIERR_INVALIDPARAM;
+        }
+
+        Guid guid{};
+        if (guid_ptr && !read_guid(*m_memory, guid_ptr, guid)) return dinput::DIERR_INVALIDPARAM;
+        const auto match = find_input_object(keyboard, [&](const InputObject& candidate) {
+            return offsets[candidate.offset] == kUnmapped &&
+                (guid_ptr == 0 || guid_equal(candidate.guid, guid)) &&
+                ((type.value() & kTypeMask) & (candidate.type & kTypeMask)) != 0 &&
+                ((type.value() & kInstanceMask) == kInstanceMask ||
+                 (type.value() & kInstanceMask) == (candidate.type & kInstanceMask));
+        });
+        if (!match) {
+            if ((type.value() & kOptional) == 0) return dinput::DIERR_INVALIDPARAM;
+            continue;
+        }
+
+        const u32 width = !keyboard && match->offset < DIMOFS_BUTTON0 ? sizeof(u32) : 1;
+        if (offset.value() % width != 0 || offset.value() >= data_size.value() ||
+            width > data_size.value() - offset.value())
+            return dinput::DIERR_INVALIDPARAM;
+        for (usize j = 0; j < offsets.size(); ++j) {
+            const u32 other = offsets[j];
+            if (other == kUnmapped) continue;
+            const u32 other_width = !keyboard && j < DIMOFS_BUTTON0 ? sizeof(u32) : 1;
+            if (offset.value() < other + other_width && other < offset.value() + width)
+                return dinput::DIERR_INVALIDPARAM;
+        }
+        offsets[match->offset] = offset.value();
+    }
+    state->object_offsets = offsets;
     state->data_format_size = data_size.value();
     VITREO_TRACE("[dinput] SetDataFormat device=0x%llx dwDataSize=%u\n",
                  static_cast<unsigned long long>(device),
                  state->data_format_size);
+    return dinput::DI_OK;
+}
+
+u32 DirectInputManager::device_get_object_info(GuestAddr device, GuestAddr info,
+                                               u32 object, u32 how) {
+    const Device* state = find_device(device);
+    if (!state || !m_memory) return dinput::E_INVALIDARG;
+    if (info == 0) return kPointerError;
+    const auto size = m_memory->read_u32(info);
+    const u32 name_bytes = state->wide ? 520 : 260;
+    const u32 dx3_size = sizeof(ObjectInfoPrefix) + name_bytes;
+    constexpr u32 suffix_bytes = 24;
+    if (size.is_err() || (size.value() != dx3_size && size.value() != dx3_size + suffix_bytes))
+        return dinput::DIERR_INVALIDPARAM;
+    if (how == kByUsage) return kNotImplemented; // Windows system devices are not HID object providers.
+    if (how != kByOffset && how != kById) return dinput::DIERR_INVALIDPARAM;
+
+    const auto found = find_input_object(state->kind == DeviceKind::Keyboard,
+        [&](const InputObject& candidate) {
+            if (how == kById) return candidate.type == (object & (kTypeMask | kInstanceMask));
+            return state->data_format_size != 0 && object != kUnmapped &&
+                   state->object_offsets[candidate.offset] == object;
+        });
+    if (!found) return kObjectNotFound;
+
+    const ObjectInfoPrefix prefix{size.value(), found->guid, found->offset, found->type, 0};
+    if (m_memory->write_bytes(info, reinterpret_cast<const Byte*>(&prefix), sizeof(prefix)).is_err())
+        return dinput::E_INVALIDARG;
+    const auto name_size = std::strlen(found->name) + 1;
+    const GuestAddr name = info + sizeof(prefix);
+    if (state->wide) {
+        // Native W zero-fills its name array, while A writes through the NUL.
+        std::array<u16, 260> wide_name{};
+        for (usize i = 0; i < name_size; ++i) wide_name[i] = static_cast<u8>(found->name[i]);
+        if (m_memory->write_bytes(name, reinterpret_cast<const Byte*>(wide_name.data()),
+                                  sizeof(wide_name)).is_err())
+            return dinput::E_INVALIDARG;
+    } else if (m_memory->write_bytes(name, reinterpret_cast<const Byte*>(found->name), name_size).is_err()) {
+        return dinput::E_INVALIDARG;
+    }
+    if (size.value() != dx3_size) {
+        constexpr std::array<Byte, suffix_bytes> suffix{};
+        if (m_memory->write_bytes(info + dx3_size, suffix.data(), suffix.size()).is_err())
+            return dinput::E_INVALIDARG;
+    }
     return dinput::DI_OK;
 }
 
@@ -697,7 +928,7 @@ u32 DirectInputManager::device_set_property(GuestAddr device, GuestAddr guid,
     Device* state = find_device(device);
     if (!state || header == 0 || !m_memory) return dinput::E_INVALIDARG;
 
-    // DIPROPHEADER: dwSize, dwHeaderSize, dwObj, dwHow — a DIPROPDWORD's
+    // DIPROPHEADER: dwSize, dwHeaderSize, dwObj, dwHow -- a DIPROPDWORD's
     // dwData follows at +16.
     if (guid >= 0x10000) {
         VITREO_TRACE("[dinput] SetProperty: unsupported property GUID\n");
@@ -795,51 +1026,39 @@ u32 DirectInputManager::device_unacquire(GuestAddr device) {
     return dinput::DI_OK;
 }
 
-u32 DirectInputManager::fill_keyboard_state(GuestAddr data, u32 size) {
-    // The keyboard's immediate state is a 256-byte array indexed by DIK code,
-    // high bit set while the key is down.
-    if (size < 256 || !m_memory) return dinput::E_INVALIDARG;
-    std::array<u8, 256> keys{};
+u32 DirectInputManager::fill_keyboard_state(const Device& device, GuestAddr data, u32 size) {
+    if (!m_memory || size != device.data_format_size) return dinput::E_INVALIDARG;
+    const std::unique_ptr<u8[]> packet(new (std::nothrow) u8[size]{});
+    if (!packet) return dinput::E_OUTOFMEMORY;
     if (m_bridge) {
         for (const auto& entry : VK_TO_DIK) {
-            if (m_bridge->native_key_is_down(entry.vk)) {
-                keys[entry.dik] = 0x80;
-            }
+            const u32 offset = device.object_offsets[entry.dik];
+            if (offset != kUnmapped && m_bridge->native_key_is_down(entry.vk))
+                packet[offset] = 0x80;
         }
     }
-    return m_memory->write_bytes(data, reinterpret_cast<const Byte*>(keys.data()),
-                                 keys.size()).is_ok()
-               ? dinput::DI_OK : dinput::E_INVALIDARG;
+    return m_memory->write_bytes(data, packet.get(), size).is_ok()
+        ? dinput::DI_OK : dinput::E_INVALIDARG;
 }
 
-u32 DirectInputManager::fill_mouse_state(GuestAddr data, u32 size) {
-    // DIMOUSESTATE: LONG lX, lY, lZ; BYTE rgbButtons[4].
-    // DIMOUSESTATE2 extends rgbButtons to 8.
-    if (size < 16 || !m_memory) return dinput::E_INVALIDARG;
-
-    // Relative axes: report and clear the motion accumulated since the last
-    // read, which is what a caller polling immediate state expects.
-    const i32 dx = m_pending_dx;
-    const i32 dy = m_pending_dy;
-    const i32 dz = m_pending_dz;
-    m_pending_dx = 0;
-    m_pending_dy = 0;
-    m_pending_dz = 0;
-
-    (void)m_memory->write_u32(data + 0, static_cast<u32>(dx));
-    (void)m_memory->write_u32(data + 4, static_cast<u32>(dy));
-    (void)m_memory->write_u32(data + 8, static_cast<u32>(dz));
-
-    const u32 button_count = size >= 20 ? 8u : 4u;
-    for (u32 i = 0; i < button_count; ++i) {
-        u8 down = 0;
-        if (m_bridge && i < 3) {
-            // VK_LBUTTON / VK_RBUTTON / VK_MBUTTON
-            constexpr std::array<u32, 3> kButtonVk = {0x01, 0x02, 0x04};
-            down = m_bridge->native_key_is_down(kButtonVk[i]) ? 0x80 : 0;
-        }
-        (void)m_memory->write_u8(data + 12 + i, down);
+u32 DirectInputManager::fill_mouse_state(const Device& device, GuestAddr data, u32 size) {
+    if (!m_memory || size != device.data_format_size) return dinput::E_INVALIDARG;
+    const std::unique_ptr<u8[]> packet(new (std::nothrow) u8[size]{});
+    if (!packet) return dinput::E_OUTOFMEMORY;
+    const std::array<i32, 3> deltas{m_pending_dx, m_pending_dy, m_pending_dz};
+    for (usize i = 0; i < deltas.size(); ++i) {
+        const u32 offset = device.object_offsets[i * sizeof(i32)];
+        if (offset != kUnmapped)
+            std::memcpy(packet.get() + offset, &deltas[i], sizeof(i32));
     }
+    constexpr std::array<u32, 3> button_vk{0x01, 0x02, 0x04};
+    for (usize i = 0; i < button_vk.size(); ++i) {
+        const u32 offset = device.object_offsets[DIMOFS_BUTTON0 + i];
+        if (offset != kUnmapped && m_bridge && m_bridge->native_key_is_down(button_vk[i]))
+            packet[offset] = 0x80;
+    }
+    if (m_memory->write_bytes(data, packet.get(), size).is_err()) return dinput::E_INVALIDARG;
+    m_pending_dx = m_pending_dy = m_pending_dz = 0;
     return dinput::DI_OK;
 }
 
@@ -848,8 +1067,8 @@ u32 DirectInputManager::device_get_device_state(GuestAddr device, u32 size,
     Device* state = find_device(device);
     if (!state || data == 0) return dinput::E_INVALIDARG;
     if (!state->acquired) return dinput::DIERR_NOTACQUIRED;
-    return state->kind == DeviceKind::Keyboard ? fill_keyboard_state(data, size)
-                                               : fill_mouse_state(data, size);
+    return state->kind == DeviceKind::Keyboard ? fill_keyboard_state(*state, data, size)
+                                               : fill_mouse_state(*state, data, size);
 }
 
 u32 DirectInputManager::device_get_device_data(GuestAddr device, u32 entry_size,
@@ -969,13 +1188,15 @@ void DirectInputManager::push_event(DeviceKind kind, u32 offset, u32 data) {
             device.buffer_size == 0) {
             continue;
         }
+        const u32 data_offset = device.object_offsets[offset];
+        if (data_offset == kUnmapped) continue;
         if (device.buffer.size() >= device.buffer_size) {
             // Windows drops the newest event and reports DI_BUFFEROVERFLOW on
             // the next GetDeviceData.
             device.overflowed = true;
             continue;
         }
-        device.buffer.push_back(BufferedEvent{offset, data, timestamp,
+        device.buffer.push_back(BufferedEvent{data_offset, data, timestamp,
                                               sequence});
         if (device.event_handle != 0 && m_sync) {
             (void)m_sync->set_event(static_cast<Handle>(device.event_handle));
@@ -983,7 +1204,11 @@ void DirectInputManager::push_event(DeviceKind kind, u32 offset, u32 data) {
     }
 }
 
-void DirectInputManager::note_key_transition(u32 vk_code, bool down) {
+void DirectInputManager::note_key_transition(u32 vk_code, bool down,
+                                             bool repeat) {
+    // Buffered DirectInput reports physical changes, independent of the
+    // keyboard's character-repeat settings.
+    if (repeat) return;
     const u8 dik = dik_for_vk(vk_code);
     if (dik == 0) return;
     push_event(DeviceKind::Keyboard, dik, down ? 0x80u : 0u);
@@ -1019,190 +1244,263 @@ void DirectInputManager::note_mouse_wheel(i32 delta) {
 // Export table
 // =============================================================================
 
-DllExports create_dinput_thunks(DirectInputManager& manager) {
-    DllExports exports;
+namespace {
 
-    // HRESULT DirectInputCreate{A,W}(HINSTANCE, DWORD, LPDIRECTINPUT*, LPUNKNOWN)
-    const auto create = [&manager](Marshaler& m) {
+// HRESULT DirectInputCreate{A,W}(HINSTANCE, DWORD, LPDIRECTINPUT*, LPUNKNOWN)
+void dinput_DirectInputCreate(Marshaler& m, DirectInputManager& manager) {
         m.set_return(manager.direct_input_create(
             m.arg_ptr(0), static_cast<u32>(m.arg(1)), m.arg_ptr(2),
             m.arg_ptr(3)));
-    };
-    exports.entries.push_back({"DirectInputCreateA", 0, create, 16});
-    exports.entries.push_back({"DirectInputCreateW", 0, create, 16});
+}
 
-    // HRESULT DirectInputCreateEx(HINSTANCE, DWORD, REFIID, LPVOID*, LPUNKNOWN)
-    exports.entries.push_back({"DirectInputCreateEx", 0,
-        [&manager](Marshaler& m) {
+// HRESULT DirectInputCreateEx(HINSTANCE, DWORD, REFIID, LPVOID*, LPUNKNOWN)
+void dinput_DirectInputCreateEx(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.direct_input_create(
                 m.arg_ptr(0), static_cast<u32>(m.arg(1)), m.arg_ptr(3),
                 m.arg_ptr(4)));
-        }, 20});
+}
 
-    exports.entries.push_back({"DllCanUnloadNow", 0,
-        [](Marshaler& m) { m.set_return(1u); /* S_FALSE: stay loaded */ }, 0});
-    exports.entries.push_back({"DllGetClassObject", 0,
-        [](Marshaler& m) {
+void dinput_DllCanUnloadNow(Marshaler& m) { m.set_return(1u); /* S_FALSE: stay loaded */ }
+
+void dinput_DllGetClassObject(Marshaler& m) {
             (void)m.arg_ptr(0); (void)m.arg_ptr(1);
             const GuestAddr output = m.arg_ptr(2);
             if (output != 0) (void)m.write_ptr(output, 0);
             m.set_return(0x80040111u);  // CLASS_E_CLASSNOTAVAILABLE
-        }, 12});
+}
 
-    // ---- IDirectInputA ----------------------------------------------------
-    exports.entries.push_back({"Vitreo_DInput_QueryInterface", 0,
-        [&manager](Marshaler& m) {
+// ---- IDirectInputA ----------------------------------------------------
+void dinput_DInput_QueryInterface(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.query_interface(m.arg_ptr(0), m.arg_ptr(1),
                                                  m.arg_ptr(2)));
-        }, 12});
-    exports.entries.push_back({"Vitreo_DInput_AddRef", 0,
-        [&manager](Marshaler& m) {
+}
+
+void dinput_DInput_AddRef(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.add_ref(m.arg_ptr(0)));
-        }, 4});
-    exports.entries.push_back({"Vitreo_DInput_Release", 0,
-        [&manager](Marshaler& m) {
+}
+
+void dinput_DInput_Release(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.release(m.arg_ptr(0)));
-        }, 4});
-    exports.entries.push_back({"Vitreo_DInput_CreateDevice", 0,
-        [&manager](Marshaler& m) {
+}
+
+void dinput_DInput_CreateDevice(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.create_device(m.arg_ptr(0), m.arg_ptr(1),
                                                m.arg_ptr(2), m.arg_ptr(3)));
-        }, 16});
-    exports.entries.push_back({"Vitreo_DInput_CreateDeviceEx", 0,
-        [&manager](Marshaler& m) {
-            // (REFGUID, REFIID, LPVOID*, LPUNKNOWN) — the IID selects the
+}
+
+void dinput_DInput_CreateDeviceEx(Marshaler& m, DirectInputManager& manager) {
+            // (REFGUID, REFIID, LPVOID*, LPUNKNOWN) -- the IID selects the
             // device interface generation, all of which share one vtable.
             m.set_return(manager.create_device(m.arg_ptr(0), m.arg_ptr(1),
                                                m.arg_ptr(3), m.arg_ptr(4)));
-        }, 20});
-    exports.entries.push_back({"Vitreo_DInput_EnumDevices", 0,
-        [&manager](Marshaler& m) {
+}
+
+void dinput_DInput_EnumDevices(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.enum_devices(
                 m.arg_ptr(0), static_cast<u32>(m.arg(1)), m.arg_ptr(2),
                 m.arg_ptr(3), static_cast<u32>(m.arg(4)), m));
-        }, 20});
-    exports.entries.push_back({"Vitreo_DInput_GetDeviceStatus", 0,
-        [&manager](Marshaler& m) {
+}
+
+void dinput_DInput_GetDeviceStatus(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.get_device_status(m.arg_ptr(0), m.arg_ptr(1)));
-        }, 8});
-    exports.entries.push_back({"Vitreo_DInput_RunControlPanel", 0,
-        [](Marshaler& m) {
+}
+
+void dinput_DInput_RunControlPanel(Marshaler& m) {
             (void)m.arg(0); (void)m.arg(1);
             m.set_return(dinput::E_NOTIMPL);
-        }, 12});
-    exports.entries.push_back({"Vitreo_DInput_Initialize", 0,
-        [](Marshaler& m) {
+}
+
+void dinput_DInput_Initialize(Marshaler& m) {
             // The object is already initialized by DirectInputCreate.
             (void)m.arg(0); (void)m.arg(1);
             m.set_return(dinput::DI_OK);
-        }, 12});
-    exports.entries.push_back({"Vitreo_DInput_FindDevice", 0,
-        [](Marshaler& m) {
+}
+
+void dinput_DInput_FindDevice(Marshaler& m) {
             (void)m.arg(0); (void)m.arg(1); (void)m.arg(2);
             m.set_return(dinput::E_NOTIMPL);
-        }, 16});
-    // IDirectInput8A-only slots. No action-mapper backend yet; succeed with
-    // zero enumerations so CreateDevice(GUID_Sys*) remains the supported path.
-    exports.entries.push_back({"Vitreo_DInput_EnumDevicesBySemantics", 0,
-        [](Marshaler& m) {
+}
+
+// IDirectInput8A-only slots. No action-mapper backend yet; succeed with
+// zero enumerations so CreateDevice(GUID_Sys*) remains the supported path.
+void dinput_DInput_EnumDevicesBySemantics(Marshaler& m) {
             (void)m.arg(0); (void)m.arg(1); (void)m.arg(2);
             (void)m.arg(3); (void)m.arg(4); (void)m.arg(5);
             VITREO_TRACE("[dinput8] EnumDevicesBySemantics -> DI_OK "
                          "(no semantic devices)\n");
             m.set_return(dinput::DI_OK);
-        }, 24});
-    exports.entries.push_back({"Vitreo_DInput_ConfigureDevices", 0,
-        [](Marshaler& m) {
+}
+
+void dinput_DInput_ConfigureDevices(Marshaler& m) {
             (void)m.arg(0); (void)m.arg(1); (void)m.arg(2);
             (void)m.arg(3); (void)m.arg(4);
             VITREO_TRACE("[dinput8] ConfigureDevices -> E_NOTIMPL\n");
             m.set_return(dinput::E_NOTIMPL);
-        }, 20});
+}
 
-    // ---- IDirectInputDevice2A / 8A ----------------------------------------
-    exports.entries.push_back({"Vitreo_DIDev_QueryInterface", 0,
-        [&manager](Marshaler& m) {
+// ---- IDirectInputDevice2A / 8A ----------------------------------------
+void dinput_DIDev_QueryInterface(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.device_query_interface(
                 m.arg_ptr(0), m.arg_ptr(1), m.arg_ptr(2)));
-        }, 12});
-    exports.entries.push_back({"Vitreo_DIDev_AddRef", 0,
-        [&manager](Marshaler& m) {
+}
+
+void dinput_DIDev_AddRef(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.device_add_ref(m.arg_ptr(0)));
-        }, 4});
-    exports.entries.push_back({"Vitreo_DIDev_Release", 0,
-        [&manager](Marshaler& m) {
+}
+
+void dinput_DIDev_Release(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.device_release(m.arg_ptr(0)));
-        }, 4});
-    exports.entries.push_back({"Vitreo_DIDev_GetCapabilities", 0,
-        [&manager](Marshaler& m) {
+}
+
+void dinput_DIDev_GetCapabilities(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.device_get_capabilities(m.arg_ptr(0),
                                                          m.arg_ptr(1)));
-        }, 8});
-    exports.entries.push_back({"Vitreo_DIDev_GetProperty", 0,
-        [&manager](Marshaler& m) {
+}
+
+void dinput_DIDev_GetProperty(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.device_get_property(m.arg_ptr(0), m.arg_ptr(1),
                                                      m.arg_ptr(2)));
-        }, 12});
-    exports.entries.push_back({"Vitreo_DIDev_SetProperty", 0,
-        [&manager](Marshaler& m) {
+}
+
+void dinput_DIDev_SetProperty(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.device_set_property(m.arg_ptr(0), m.arg_ptr(1),
                                                      m.arg_ptr(2)));
-        }, 12});
-    exports.entries.push_back({"Vitreo_DIDev_Acquire", 0,
-        [&manager](Marshaler& m) {
+}
+
+void dinput_DIDev_Acquire(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.device_acquire(m.arg_ptr(0)));
-        }, 4});
-    exports.entries.push_back({"Vitreo_DIDev_Unacquire", 0,
-        [&manager](Marshaler& m) {
+}
+
+void dinput_DIDev_Unacquire(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.device_unacquire(m.arg_ptr(0)));
-        }, 4});
-    exports.entries.push_back({"Vitreo_DIDev_GetDeviceState", 0,
-        [&manager](Marshaler& m) {
+}
+
+void dinput_DIDev_GetDeviceState(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.device_get_device_state(
                 m.arg_ptr(0), static_cast<u32>(m.arg(1)), m.arg_ptr(2)));
-        }, 12});
-    exports.entries.push_back({"Vitreo_DIDev_GetDeviceData", 0,
-        [&manager](Marshaler& m) {
+}
+
+void dinput_DIDev_GetDeviceData(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.device_get_device_data(
                 m.arg_ptr(0), static_cast<u32>(m.arg(1)), m.arg_ptr(2),
                 m.arg_ptr(3), static_cast<u32>(m.arg(4))));
-        }, 20});
-    exports.entries.push_back({"Vitreo_DIDev_SetDataFormat", 0,
-        [&manager](Marshaler& m) {
+}
+
+void dinput_DIDev_SetDataFormat(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.device_set_data_format(m.arg_ptr(0),
                                                         m.arg_ptr(1)));
-        }, 8});
-    exports.entries.push_back({"Vitreo_DIDev_SetEventNotification", 0,
-        [&manager](Marshaler& m) {
+}
+
+void dinput_DIDev_SetEventNotification(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.device_set_event_notification(
                 m.arg_ptr(0), static_cast<u32>(m.arg(1))));
-        }, 8});
-    exports.entries.push_back({"Vitreo_DIDev_SetCooperativeLevel", 0,
-        [&manager](Marshaler& m) {
+}
+
+void dinput_DIDev_SetCooperativeLevel(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.device_set_cooperative_level(
                 m.arg_ptr(0), static_cast<u32>(m.arg(1)),
                 static_cast<u32>(m.arg(2))));
-        }, 12});
-    exports.entries.push_back({"Vitreo_DIDev_GetDeviceInfo", 0,
-        [&manager](Marshaler& m) {
+}
+
+void dinput_DIDev_GetDeviceInfo(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.device_get_device_info(m.arg_ptr(0),
                                                         m.arg_ptr(1)));
-        }, 8});
-    exports.entries.push_back({"Vitreo_DIDev_Poll", 0,
-        [&manager](Marshaler& m) {
+}
+
+void dinput_DIDev_Poll(Marshaler& m, DirectInputManager& manager) {
             m.set_return(manager.device_poll(m.arg_ptr(0)));
-        }, 4});
-    exports.entries.push_back({"Vitreo_DIDev_Initialize", 0,
-        [](Marshaler& m) {
+}
+
+void dinput_DIDev_Initialize(Marshaler& m) {
             (void)m.arg(0); (void)m.arg(1); (void)m.arg(2);
             m.set_return(dinput::DI_OK);
-        }, 16});
+}
+
+void dinput_DIDev_GetObjectInfo(Marshaler& m, DirectInputManager& manager) {
+            m.set_return(manager.device_get_object_info(m.arg_ptr(0), m.arg_ptr(1),
+                                                        m.arg32(2), m.arg32(3)));
+}
+
+// Force-feedback state queries return "no effects" rather than an error,
+// which is what a device without actuators reports.
+void dinput_DIDev_GetForceFeedbackState(Marshaler& m) {
+            (void)m.arg(0);
+            const GuestAddr out = m.arg_ptr(1);
+            if (out != 0) (void)m.write_u32(out, 0);
+            m.set_return(dinput::E_NOTIMPL);
+}
+
+void dinput_DIDev_SendForceFeedbackCommand(Marshaler& m) {
+            (void)m.arg(0); (void)m.arg(1);
+            m.set_return(dinput::E_NOTIMPL);
+}
+
+void dinput_DIDev_Escape(Marshaler& m) {
+            (void)m.arg(0); (void)m.arg(1);
+            m.set_return(dinput::E_NOTIMPL);
+}
+
+using DM = DirectInputManager;
+
+/// Every export before the unimplemented-slot loop, in registration order.
+constexpr ExportRow<DM> kDinputExports[] = {
+    row<DM, dinput_DirectInputCreate>("DirectInputCreateA", 0, 16),
+    row<DM, dinput_DirectInputCreate>("DirectInputCreateW", 0, 16),
+    row<DM, dinput_DirectInputCreateEx>("DirectInputCreateEx", 0, 20),
+    row<DM, dinput_DllCanUnloadNow>("DllCanUnloadNow", 0, 0),
+    row<DM, dinput_DllGetClassObject>("DllGetClassObject", 0, 12),
+    // ---- IDirectInputA ----
+    row<DM, dinput_DInput_QueryInterface>("Vitreo_DInput_QueryInterface", 0, 12),
+    row<DM, dinput_DInput_AddRef>("Vitreo_DInput_AddRef", 0, 4),
+    row<DM, dinput_DInput_Release>("Vitreo_DInput_Release", 0, 4),
+    row<DM, dinput_DInput_CreateDevice>("Vitreo_DInput_CreateDevice", 0, 16),
+    row<DM, dinput_DInput_CreateDeviceEx>("Vitreo_DInput_CreateDeviceEx", 0, 20),
+    row<DM, dinput_DInput_EnumDevices>("Vitreo_DInput_EnumDevices", 0, 20),
+    row<DM, dinput_DInput_GetDeviceStatus>("Vitreo_DInput_GetDeviceStatus", 0, 8),
+    row<DM, dinput_DInput_RunControlPanel>("Vitreo_DInput_RunControlPanel", 0, 12),
+    row<DM, dinput_DInput_Initialize>("Vitreo_DInput_Initialize", 0, 12),
+    row<DM, dinput_DInput_FindDevice>("Vitreo_DInput_FindDevice", 0, 16),
+    row<DM, dinput_DInput_EnumDevicesBySemantics>("Vitreo_DInput_EnumDevicesBySemantics", 0, 24),
+    row<DM, dinput_DInput_ConfigureDevices>("Vitreo_DInput_ConfigureDevices", 0, 20),
+    // ---- IDirectInputDevice2A / 8A ----
+    row<DM, dinput_DIDev_QueryInterface>("Vitreo_DIDev_QueryInterface", 0, 12),
+    row<DM, dinput_DIDev_AddRef>("Vitreo_DIDev_AddRef", 0, 4),
+    row<DM, dinput_DIDev_Release>("Vitreo_DIDev_Release", 0, 4),
+    row<DM, dinput_DIDev_GetCapabilities>("Vitreo_DIDev_GetCapabilities", 0, 8),
+    row<DM, dinput_DIDev_GetProperty>("Vitreo_DIDev_GetProperty", 0, 12),
+    row<DM, dinput_DIDev_SetProperty>("Vitreo_DIDev_SetProperty", 0, 12),
+    row<DM, dinput_DIDev_Acquire>("Vitreo_DIDev_Acquire", 0, 4),
+    row<DM, dinput_DIDev_Unacquire>("Vitreo_DIDev_Unacquire", 0, 4),
+    row<DM, dinput_DIDev_GetDeviceState>("Vitreo_DIDev_GetDeviceState", 0, 12),
+    row<DM, dinput_DIDev_GetDeviceData>("Vitreo_DIDev_GetDeviceData", 0, 20),
+    row<DM, dinput_DIDev_SetDataFormat>("Vitreo_DIDev_SetDataFormat", 0, 8),
+    row<DM, dinput_DIDev_SetEventNotification>("Vitreo_DIDev_SetEventNotification", 0, 8),
+    row<DM, dinput_DIDev_SetCooperativeLevel>("Vitreo_DIDev_SetCooperativeLevel", 0, 12),
+    row<DM, dinput_DIDev_GetDeviceInfo>("Vitreo_DIDev_GetDeviceInfo", 0, 8),
+    row<DM, dinput_DIDev_Poll>("Vitreo_DIDev_Poll", 0, 4),
+    row<DM, dinput_DIDev_Initialize>("Vitreo_DIDev_Initialize", 0, 16),
+    row<DM, dinput_DIDev_GetObjectInfo>("Vitreo_DIDev_GetObjectInfo", 0, 16),
+};
+
+/// The exports after the unimplemented-slot loop.
+constexpr ExportRow<void> kDinputForceFeedbackExports[] = {
+    row<void, dinput_DIDev_GetForceFeedbackState>("Vitreo_DIDev_GetForceFeedbackState", 0, 8),
+    row<void, dinput_DIDev_SendForceFeedbackCommand>("Vitreo_DIDev_SendForceFeedbackCommand", 0, 8),
+    row<void, dinput_DIDev_Escape>("Vitreo_DIDev_Escape", 0, 8),
+};
+
+}  // namespace
+
+DllExports create_dinput_thunks(DirectInputManager& manager) {
+    DllExports exports;
+
+    append_rows(exports, kDinputExports, manager);
 
     // Remaining slots have no backend (object enumeration, force feedback,
     // driver escapes, DI8 action maps). They fail explicitly so a caller can
     // tell the feature is absent instead of acting on an empty success.
-    static constexpr std::array<const char*, 13> kUnimplemented = {
-        "Vitreo_DIDev_EnumObjects", "Vitreo_DIDev_GetObjectInfo",
+    static constexpr std::array<const char*, 12> kUnimplemented = {
+        "Vitreo_DIDev_EnumObjects",
         "Vitreo_DIDev_RunControlPanel", "Vitreo_DIDev_CreateEffect",
         "Vitreo_DIDev_EnumEffects", "Vitreo_DIDev_GetEffectInfo",
         "Vitreo_DIDev_EnumCreatedEffectObjects", "Vitreo_DIDev_SendDeviceData",
@@ -1224,27 +1522,9 @@ DllExports create_dinput_thunks(DirectInputManager& manager) {
                 m.set_return(dinput::E_NOTIMPL);
             }, cleanup});
     }
-    // Force-feedback state queries return "no effects" rather than an error,
-    // which is what a device without actuators reports.
-    exports.entries.push_back({"Vitreo_DIDev_GetForceFeedbackState", 0,
-        [](Marshaler& m) {
-            (void)m.arg(0);
-            const GuestAddr out = m.arg_ptr(1);
-            if (out != 0) (void)m.write_u32(out, 0);
-            m.set_return(dinput::E_NOTIMPL);
-        }, 8});
-    exports.entries.push_back({"Vitreo_DIDev_SendForceFeedbackCommand", 0,
-        [](Marshaler& m) {
-            (void)m.arg(0); (void)m.arg(1);
-            m.set_return(dinput::E_NOTIMPL);
-        }, 8});
-    exports.entries.push_back({"Vitreo_DIDev_Escape", 0,
-        [](Marshaler& m) {
-            (void)m.arg(0); (void)m.arg(1);
-            m.set_return(dinput::E_NOTIMPL);
-        }, 8});
+    append_rows(exports, kDinputForceFeedbackExports);
 
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dinput

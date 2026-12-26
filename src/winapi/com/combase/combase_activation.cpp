@@ -8,7 +8,7 @@
 #include <cstdlib>
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline combase {
 
 namespace {
 
@@ -60,6 +60,12 @@ void CombaseManager::impl_RoGetActivationFactory(Marshaler& m) {
         m.set_return(E_INVALIDARG);
         return;
     }
+    if (m_external_factory) {
+        if (auto hr = m_external_factory(m, *class_name, iid, factory_out)) {
+            m.set_return(*hr);
+            return;
+        }
+    }
     const bool globalization =
         *class_name == GLOBALIZATION_PREFERENCES_CLASS;
     const bool json_object = *class_name == JSON_OBJECT_CLASS;
@@ -74,26 +80,12 @@ void CombaseManager::impl_RoGetActivationFactory(Marshaler& m) {
     const bool launcher = *class_name == LAUNCHER_CLASS;
     const bool uri = *class_name == URI_CLASS;
     const bool timeline = *class_name == SMTC_TIMELINE_CLASS;
-    bool known_class = globalization || json_object || json_value ||
-                       bluetooth || toast || smtc || keycred || uiview ||
-                       pen || appcap || launcher || uri || timeline;
-    // Bisection aid: VITREO_DISABLE_WINRT_CLASS=<substring> makes any matching
-    // runtime class activate as REGDB_E_CLASSNOTREG. That is a real Windows
-    // outcome (the class genuinely is not registered on some SKUs), so a guest
-    // that handles it correctly keeps running -- which is exactly the question
-    // you are asking when a WinRT bring-up path is a suspect.
-    if (known_class) {
-        static const std::string disabled_substring = []() {
-            const char* disabled = std::getenv("VITREO_DISABLE_WINRT_CLASS");
-            return disabled != nullptr ? std::string(disabled) : std::string();
-        }();
-        if (!disabled_substring.empty()) {
-            const std::string name = winrt_class_name_for_log(*class_name);
-            if (name.find(disabled_substring) != std::string::npos) {
-                known_class = false;
-            }
-        }
-    }
+    const bool uisettings = *class_name == UI_SETTINGS_CLASS;
+    const bool appdata = *class_name == APPLICATION_DATA_CLASS;
+    const bool known_class = globalization || json_object || json_value ||
+                             bluetooth || toast || smtc || keycred || uiview ||
+                             pen || appcap || launcher || uri || timeline ||
+                             uisettings || appdata;
     if (!known_class) {
         const std::string printable_class =
             winrt_class_name_for_log(*class_name);
@@ -130,6 +122,8 @@ void CombaseManager::impl_RoGetActivationFactory(Marshaler& m) {
         : launcher    ? ObjectType::LauncherFactory
         : uri         ? ObjectType::UriFactory
         : timeline    ? ObjectType::TimelinePropertiesFactory
+        : uisettings  ? ObjectType::UISettingsFactory
+        : appdata     ? ObjectType::ApplicationDataFactory
                       : ObjectType::JsonObjectFactory;
     // The SystemMediaTransportControls factory implements
     // ISystemMediaTransportControlsInterop (smtc_timeline_probe "interop
@@ -153,7 +147,16 @@ void CombaseManager::impl_RoGetActivationFactory(Marshaler& m) {
             return;
         }
     }
-    if (!object_supports_iid(factory_type, iid)) {
+    CombaseGuid wanted_iid{};
+    const bool have_wanted =
+        m_memory.read_bytes(iid, reinterpret_cast<Byte*>(&wanted_iid), sizeof(wanted_iid)).is_ok();
+    // ApplicationData answers its two statics interfaces as well, each a view
+    // of the factory (application_data_probe); IApplicationData is E_NOINTERFACE.
+    const bool appdata_iid =
+        appdata && have_wanted &&
+        (guid_equal(wanted_iid, IID_IAPPLICATION_DATA_STATICS) ||
+         guid_equal(wanted_iid, IID_IAPPLICATION_DATA_STATICS2));
+    if (!appdata_iid && !object_supports_iid(factory_type, iid)) {
         VITREO_TRACE(
             "[combase] RoGetActivationFactory "
             "class='%s' unsupported IID -> E_NOINTERFACE\n",
@@ -175,6 +178,8 @@ void CombaseManager::impl_RoGetActivationFactory(Marshaler& m) {
         : launcher    ? m_launcher_factories[mode]
         : uri         ? m_uri_factories[mode]
         : timeline    ? m_timeline_factories[mode]
+        : uisettings  ? m_uisettings_factories[mode]
+        : appdata     ? m_appdata_factories[mode]
                       : m_json_factories[mode];
     if (factory == 0) {
         factory = allocate_object(
@@ -192,7 +197,16 @@ void CombaseManager::impl_RoGetActivationFactory(Marshaler& m) {
         m.set_return(E_OUTOFMEMORY);
         return;
     }
-    if (m.write_ptr(factory_out, factory).is_err()) {
+    GuestAddr handed_out = factory;
+    if (appdata_iid) {
+        handed_out = application_data_interface(factory, wanted_iid, is_64bit);
+        if (handed_out == 0) {
+            --m_objects.at(factory).ref_count;
+            m.set_return(E_OUTOFMEMORY);
+            return;
+        }
+    }
+    if (m.write_ptr(factory_out, handed_out).is_err()) {
         m.set_return(E_POINTER);
         return;
     }
@@ -213,18 +227,27 @@ void CombaseManager::impl_ActivateInstance(Marshaler& m) {
         return;
     }
     (void)m.write_ptr(instance_out, 0);
+    // application_data_probe "ActivateInstance hr=0x80004001 out=null":
+    // ApplicationData is static-only.
+    if (factory != m_objects.end() && factory->second.type == ObjectType::ApplicationDataFactory) {
+        m.set_return(E_NOTIMPL);
+        return;
+    }
     if (factory == m_objects.end() ||
         (factory->second.type != ObjectType::JsonObjectFactory &&
-         factory->second.type != ObjectType::TimelinePropertiesFactory)) {
+         factory->second.type != ObjectType::TimelinePropertiesFactory &&
+         factory->second.type != ObjectType::UISettingsFactory)) {
         m.set_return(E_INVALIDARG);
         return;
     }
     // smtc_timeline_probe: a new TimelineProperties has every TimeSpan at 0,
     // and each activation is a distinct object.
+    // uisettings_probe "RoActivateInstance distinct=1": each UISettings
+    // activation is a new object too.
     const ObjectType instance_type =
-        factory->second.type == ObjectType::TimelinePropertiesFactory
-            ? ObjectType::TimelineProperties
-            : ObjectType::JsonObject;
+        factory->second.type == ObjectType::TimelinePropertiesFactory ? ObjectType::TimelineProperties
+        : factory->second.type == ObjectType::UISettingsFactory       ? ObjectType::UISettings
+                                                                      : ObjectType::JsonObject;
     const GuestAddr instance = allocate_object(
         Object{instance_type, 1, {}}, m.cpu_is_64bit());
     if (instance == 0) {
@@ -238,4 +261,4 @@ void CombaseManager::impl_ActivateInstance(Marshaler& m) {
     m.set_return(S_OK);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::combase

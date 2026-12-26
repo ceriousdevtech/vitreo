@@ -4,13 +4,13 @@
 ///
 /// Private to oleaut32. The handlers sit in a nested namespace rather than
 /// directly in vitreo::winapi because the BSTR and VARIANT marshaling names are
-/// shared vocabulary across COM — ole32 and combase carry their own statics
+/// shared vocabulary across COM -- ole32 and combase carry their own statics
 /// with the same spellings.
 
 #include "winapi/core/marshaler.hpp"
 #include "winapi/com/oleaut32/oleaut32.hpp"
 
-namespace vitreo::winapi::oleaut32 {
+namespace vitreo::winapi::inline oleaut32 {
 
 void impl_SysAllocString(Marshaler& m, OleAut32Manager& mgr);
 void impl_SysAllocStringLen(Marshaler& m, OleAut32Manager& mgr);
@@ -33,6 +33,17 @@ void impl_VarUI4FromStr(Marshaler& m);
 void impl_VarBstrCat(Marshaler& m, OleAut32Manager& mgr);
 void impl_VarBstrCmp(Marshaler& m);
 void impl_LoadRegTypeLib(Marshaler& m, OleAut32Manager& mgr);
+void impl_SafeArrayAllocDescriptor(Marshaler& m, OleAut32Manager& mgr);
+void impl_SafeArrayAllocDescriptorEx(Marshaler& m, OleAut32Manager& mgr);
+void impl_SafeArrayAllocData(Marshaler& m, OleAut32Manager& mgr);
+void impl_SafeArrayDestroyDescriptor(Marshaler& m, OleAut32Manager& mgr);
+void impl_SafeArraySetRecordInfo(Marshaler& m, OleAut32Manager& mgr);
+void impl_SafeArrayGetRecordInfo(Marshaler& m, OleAut32Manager& mgr);
+void impl_QueryPathOfRegTypeLib(Marshaler& m, OleAut32Manager& mgr);
+void impl_VarCyFromDec(Marshaler& m);
+void impl_GetRecordInfoFromTypeInfo(Marshaler& m, OleAut32Manager& mgr);
+/// VarCyFromDec's arithmetic on the DECIMAL fields (oleaut32_record_exports.cpp).
+[[nodiscard]] u32 var_cy_from_dec(u8 scale, u8 sign, u32 hi32, u64 lo64, i64& out) noexcept;
 void impl_SafeArrayCreateVector(Marshaler& m, OleAut32Manager& mgr);
 void impl_BSTR_UserFree(Marshaler& m, OleAut32Manager& mgr);
 void impl_BSTR_UserSize(Marshaler& m);

@@ -8,8 +8,7 @@
 /// Contract sources: Msi.h (SDK 10.0.26100), the Microsoft Learn pages of
 /// each function named below, [MS-SHLLINK] (the .lnk layout), the OpenType
 /// `name` table specification, and tools/oracle_probe/msi_productops_probe.c
-/// (msi_productops32/64.expected) for what Learn leaves open. Contract notes
-/// and gaps: .docs/contracts/msi/productops.md.
+/// (msi_productops32/64.expected) for what Learn leaves open.
 
 #include <vitreo/common.hpp>
 
@@ -22,9 +21,10 @@
 #include <vector>
 
 namespace vitreo::capsule { class Vfs; }
-namespace vitreo::winapi { class MsiManager; class Marshaler; }
+namespace vitreo::winapi { class Marshaler; }
+namespace vitreo::winapi::inline msi { class MsiManager; }
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 // ---- GUIDs --------------------------------------------------------------------------
 

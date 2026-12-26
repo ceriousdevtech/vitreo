@@ -48,6 +48,36 @@
 #include <mach/mach_time.h>
 #include "windowing/cocoa/cocoa_bridge_internal.h"
 
+// VtrPixelView is layer-hosting: it owns its CALayer so GDI blits are not
+// replaced during live resize. AppKit does not composite subviews into a
+// layer-hosting view, so a hosted CEF/DirectComposition child parented under
+// one stays in the NSView tree (hit testing) and never appears. The child is
+// layer-backed; putting its layer into the plate's layer draws it above the
+// GDI contents, which is the Win32 child-on-parent order.
+void vtr_graft_onto_layer_hosting_parent(NSView* child) {
+    if (child == nil) return;
+    NSView* parent = child.superview;
+    if (parent == nil || ![parent isKindOfClass:[VtrPixelView class]]) return;
+    if (!child.wantsLayer) child.wantsLayer = YES;
+    CALayer* sub = child.layer;
+    CALayer* host = parent.layer;
+    if (sub == nil || host == nil) return;
+    const bool grafted = sub.superlayer != host;
+    if (grafted) {
+        sub.actions = @{@"frame": [NSNull null],
+                        @"bounds": [NSNull null],
+                        @"position": [NSNull null]};
+        [host addSublayer:sub];
+        std::fprintf(stderr,
+                     "[windowing] grafted hosted child layer onto "
+                     "layer-hosting parent %s frame=(%.0f,%.0f %.0fx%.0f)\n",
+                     NSStringFromClass([parent class]).UTF8String,
+                     child.frame.origin.x, child.frame.origin.y,
+                     child.frame.size.width, child.frame.size.height);
+    }
+    if (!NSEqualRects(sub.frame, child.frame)) sub.frame = child.frame;
+}
+
 namespace vitreo::windowing {
 
 bool CocoaBridge::ensure_hosted_peer_child(HWND parent_hwnd, HWND child_hwnd,
@@ -136,6 +166,7 @@ bool CocoaBridge::ensure_hosted_peer_child(HWND parent_hwnd, HWND child_hwnd,
         if (w > 1.0 && h > 1.0) {
             m_hosted_peer_present_sized.erase(child_hwnd);
         }
+        vtr_graft_onto_layer_hosting_parent(child_view);
         result = true;
         std::fprintf(stderr,
                      "[windowing] hosted peer child HWND=0x%x under "
@@ -164,11 +195,10 @@ void CocoaBridge::resize_hosted_peer_children_for_window(void* ns_window) {
     // child views directly here, from the one place that knows the gesture
     // happened.
     //
-    // MEASURED: without this the guest correctly built swapchains at the new
-    // size (1784x881) while the peer's view stayed pinned at 1008x722, so the drawable was squeezed into a fixed view --
-    // enlarging the window made the UI look SMALLER and shrinking it made the
-    // UI look BIGGER, which reads as inverted scaling but is really a
-    // fixed-size destination.
+    // Measured: without this the guest correctly built swapchains at the new size (1784x881) while
+    // the peer's view stayed pinned at 1008x722, so the drawable was squeezed into a fixed view --
+    // enlarging the window made the UI look SMALLER and shrinking it made the UI look BIGGER, which
+    // reads as inverted scaling but is really a fixed-size destination.
     if (ns_window == nullptr) return;
     NSWindow* window = (__bridge NSWindow*)ns_window;
     NSView* content = [window contentView];
@@ -198,7 +228,7 @@ bool CocoaBridge::grow_hosted_peer_child_to_present_size(HWND hwnd, i32 width,
     if (hwnd == NULL_HWND || width < 1 || height < 1) return false;
     // NOT CACHED, deliberately. An earlier version skipped the main-thread
     // round trip when this HWND had already been sized to these dimensions.
-    // That is wrong: this function does not only size THIS child, it also
+    // That is wrong: this function does not only size this child, it also
     // walks m_hosted_peer_parents expanding placeholder ANCESTORS, whose state
     // changes independently of (hwnd, width, height) -- SetParent re-parents
     // them, and a fresh placeholder is 1x1 with clipsToBounds set.
@@ -213,7 +243,7 @@ bool CocoaBridge::grow_hosted_peer_child_to_present_size(HWND hwnd, i32 width,
     //
     // The round trip it saved was worth at most 15 ms per second of
     // main-thread blocking (VITREO_MAIN_HOPS). Not worth a window that never
-    // draws. Cache a function only on state that covers ALL of its effects.
+    // draws. Cache a function only on state that covers all of its effects.
     __block bool result = false;
     vtr_run_on_main_sync(^{
         const auto control = m_controls.find(hwnd);
@@ -318,7 +348,7 @@ bool CocoaBridge::grow_hosted_peer_child_to_present_size(HWND hwnd, i32 width,
         const CGFloat need_h = static_cast<CGFloat>(height);
         // Placeholder hosts are 1×1 (SetParent before the first surface) or
         // were previously sized from a composition Present. A HWND that
-        // already has a real CreateWindow/SetWindowPos size must keep it —
+        // already has a real CreateWindow/SetWindowPos size must keep it --
         // Present does not SetWindowPos (Microsoft Learn DXGI Present).
         const bool present_sized_placeholder =
             m_hosted_peer_present_sized.find(hwnd) !=
@@ -326,6 +356,7 @@ bool CocoaBridge::grow_hosted_peer_child_to_present_size(HWND hwnd, i32 width,
         if (frame.size.width > 1.0 && frame.size.height > 1.0 &&
             !present_sized_placeholder &&
             (frame.size.width != need_w || frame.size.height != need_h)) {
+            vtr_graft_onto_layer_hosting_parent(child_view);
             result = true;
             return;
         }
@@ -349,6 +380,7 @@ bool CocoaBridge::grow_hosted_peer_child_to_present_size(HWND hwnd, i32 width,
         // Child Windows / Positioning), so size alone cannot skip layout.
         if (frame.size.width == need_w && frame.size.height == need_h &&
             frame.origin.x == cocoa_x && frame.origin.y == cocoa_y) {
+            vtr_graft_onto_layer_hosting_parent(child_view);
             result = true;
             return;
         }
@@ -365,6 +397,7 @@ bool CocoaBridge::grow_hosted_peer_child_to_present_size(HWND hwnd, i32 width,
                 [metal setFrame:[child_view bounds]];
             }
         }
+        vtr_graft_onto_layer_hosting_parent(child_view);
         result = true;
         std::fprintf(stderr,
                      "[windowing] grew hosted peer child HWND=0x%x "

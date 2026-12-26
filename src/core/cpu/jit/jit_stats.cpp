@@ -5,6 +5,7 @@
 /// @brief Emitted-ARM64 code-quality telemetry. See jit_stats.hpp.
 
 #include "jit_stats.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 
 #include <algorithm>
 #include <array>
@@ -130,8 +131,8 @@ std::atomic<int> g_report{0};          // VITREO_JIT_STATS specifically
 std::atomic<u32> g_disasm_count{0};
 
 [[gnu::noinline]] bool stats_init_slow() noexcept {
-    const char* stats = std::getenv("VITREO_JIT_STATS");
-    const char* disasm = std::getenv("VITREO_JIT_DISASM");
+    const char* stats = switches::core_jit::jit_stats.read_now();
+    const char* disasm = switches::core_jit::jit_disasm.read_now();
     parse_disasm_targets(disasm);
     const bool want_report = (stats != nullptr);
     const bool on =
@@ -611,7 +612,7 @@ void dump_opcode_table() noexcept {
     }
 
     // Dynamic half: fold each block's execution count into its composition.
-    // This is where "times executed" per opcode comes from — exactly the
+    // This is where "times executed" per opcode comes from -- exactly the
     // block's exec count times the number of times that opcode appears in it.
     {
         std::shared_lock<std::shared_mutex> lock(blocks_mutex());
@@ -638,7 +639,7 @@ void dump_opcode_table() noexcept {
     }
     if (ranked.empty()) return;
 
-    // Rank by executions x emitted — the actual ARM instruction stream this
+    // Rank by executions x emitted -- the actual ARM instruction stream this
     // opcode is responsible for on this workload. An expensive lowering that
     // never runs is not the problem; a 12-ARM lowering in the hot loop is.
     std::sort(ranked.begin(), ranked.end(), [](const OpRow& a, const OpRow& b) {

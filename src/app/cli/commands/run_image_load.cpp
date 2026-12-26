@@ -98,7 +98,7 @@ std::optional<RunResult> apply_main_image_relocations(
     // The Windows loader relocates before enforcing final section protections.
     // SectionMapper has already applied them from the section characteristics,
     // so a fixup landing in read-only .text or .rdata would fail. This only
-    // matters when the image actually moved — at its preferred base every
+    // matters when the image actually moved -- at its preferred base every
     // delta is zero and nothing is written. PeLoader does the same for DLLs.
     if (placement.relocated) {
         if (image.header_size != 0) {
@@ -128,7 +128,7 @@ std::optional<RunResult> apply_main_image_relocations(
             memory, pe, std::span<const u8>(pe_data), image.base_address);
 
         if (reloc_result.is_err()) {
-            // NoRelocations is not fatal — just means delta was 0 or no table
+            // NoRelocations is not fatal -- just means delta was 0 or no table
             if (reloc_result.error() != pe::RelocError::NoRelocations) {
                 return RunResult{1, 0,
                     std::string("Relocation error: ") +
@@ -156,7 +156,7 @@ std::optional<RunResult> apply_main_image_relocations(
 
     // Windows updates the in-memory OptionalHeader.ImageBase to the actual load
     // address; packers and CRT startup read it back to compute their own delta.
-    // PeLoader does this for every DLL — the main image only ever moves under
+    // PeLoader does this for every DLL -- the main image only ever moves under
     // identity mapping, so it is done here too rather than left inconsistent.
     if (placement.relocated) {
         if (auto lfanew = memory.read_u32(image.base_address + 0x3Cu);

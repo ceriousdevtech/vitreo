@@ -18,7 +18,7 @@
 
 #include <vitreo/common.hpp>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 class GlContext;
 

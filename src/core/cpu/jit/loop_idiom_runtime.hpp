@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
 //
-// WS2 loop-idiom bulk helper, called from a recognised loop block's prologue.
+// Loop-idiom bulk helper, called from a recognised loop block's prologue.
 
 #pragma once
 

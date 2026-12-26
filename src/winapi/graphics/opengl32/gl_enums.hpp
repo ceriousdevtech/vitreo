@@ -6,7 +6,7 @@
 
 #include <vitreo/common.hpp>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 // clang-format off
 inline constexpr u32 GL_ACCUM = 0x0100;

@@ -3,10 +3,11 @@
 /// @brief netutils.dll network-management buffer API (NetApiBuffer*)
 
 #include "netutils.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/memory/heap.hpp"
+#include "winapi/system/ntdll/heap/heap.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline netutils {
 
 namespace {
 constexpr u32 kNerrSuccess = 0;
@@ -72,32 +73,26 @@ void NetUtilsManager::impl_NetApiBufferReallocate(Marshaler& m) {
 // Export Table Factory
 // =============================================================================
 
+namespace {
+
+void netutils_NetApiBufferFree(Marshaler& m, NetUtilsManager& mgr) { m.set_return(mgr.net_api_buffer_free(m.arg_ptr(0))); }
+
+constexpr ExportRow<NetUtilsManager> kNetUtilsExports[] = {
+    row<NetUtilsManager, netutils_NetApiBufferFree>("NetApiBufferFree", 1, 4),
+    row<NetUtilsManager, &NetUtilsManager::impl_NetApiBufferAllocate>("NetApiBufferAllocate", 0, 8),
+    row<NetUtilsManager, &NetUtilsManager::impl_NetApiBufferSize>("NetApiBufferSize", 0, 8),
+    row<NetUtilsManager, &NetUtilsManager::impl_NetApiBufferReallocate>("NetApiBufferReallocate", 0, 12),
+};
+
+}  // namespace
+
 DllExports create_netutils_thunks(NetUtilsManager& mgr) {
     DllExports exports;
     exports.entries.reserve(4);
 
-    exports.entries.push_back(ExportEntry{
-        "NetApiBufferFree", 1,
-        [&mgr](Marshaler& m) { m.set_return(mgr.net_api_buffer_free(m.arg_ptr(0))); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "NetApiBufferAllocate", 0,
-        [&mgr](Marshaler& m) { mgr.impl_NetApiBufferAllocate(m); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "NetApiBufferSize", 0,
-        [&mgr](Marshaler& m) { mgr.impl_NetApiBufferSize(m); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "NetApiBufferReallocate", 0,
-        [&mgr](Marshaler& m) { mgr.impl_NetApiBufferReallocate(m); },
-        12
-    });
+    append_rows(exports, kNetUtilsExports, mgr);
 
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::netutils

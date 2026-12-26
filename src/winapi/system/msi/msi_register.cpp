@@ -22,9 +22,10 @@
 #include "winapi/system/msi/msi_product.hpp"
 #include "winapi/system/msi/msi_register.hpp"
 #include "winapi/system/msi/msi_register_internal.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "capsule/registry/registry.hpp"
 #include "capsule/vfs/vfs.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <array>
@@ -34,7 +35,7 @@
 #include <ctime>
 #include <random>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 namespace reg_detail {
 
@@ -49,19 +50,13 @@ std::string narrow(std::wstring_view w) {
     return utf16_to_utf8(u.data(), static_cast<int>(u.size()));
 }
 
-std::string upper(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return out;
-}
-
 ProductInstance session_instance(ActionContext& ctx) {
     Session& s = ctx.session();
-    const std::string code = upper(s.property("ProductCode"));
+    const std::string code = ascii_to_upper(s.property("ProductCode"));
     if (!s.property("ALLUSERS").empty()) return ProductInstance{code, kContextMachine, {}};
     std::string sid;
     if (MsiManager* m = ctx.services().manager) sid = narrow(m->user_sid());
-    return ProductInstance{code, kContextUserUnmanaged, upper(sid)};
+    return ProductInstance{code, kContextUserUnmanaged, ascii_to_upper(sid)};
 }
 
 std::optional<ProductDatabase> action_database(ActionContext& ctx) {
@@ -108,7 +103,7 @@ bool component_removing(Session& session, const std::string& component) {
 }
 
 bool removing_product(Session& session) {
-    if (upper(session.property("REMOVE")) == "ALL") return true;
+    if (ascii_to_upper(session.property("REMOVE")) == "ALL") return true;
     FeatureModel& m = feature_model(session);
     if (m.features.empty()) return false;
     for (const auto& [name, f] : m.features) {
@@ -127,7 +122,7 @@ bool package_is_64bit(Session& session) {
     const auto props = parse_summary_information(*stream);
     const auto it = props.find(7);  // PID_TEMPLATE "platform;languages"
     if (it == props.end()) return false;
-    const std::string platform = upper(it->second.text.substr(0, it->second.text.find(';')));
+    const std::string platform = ascii_to_upper(it->second.text.substr(0, it->second.text.find(';')));
     return platform == "X64" || platform == "INTEL64" || platform == "ARM64" || platform == "AMD64";
 }
 
@@ -258,12 +253,35 @@ std::string new_cache_name(capsule::Vfs& vfs, const std::string& dir) {
     }
 }
 
-/// Cache the Icon-table icons a product publishes (ARPPRODUCTICON, shortcut
-/// and class icons) under %WINDIR%\Installer\<ProductCode>\. Returns the path
-/// of @p name, or "".
+} // namespace
+
+/// Where the Icon-table icons a product publishes (ARPPRODUCTICON, shortcut
+/// and class icons) are cached: %WINDIR%\Installer\<ProductCode>\ for a
+/// per-machine install, %APPDATA%\Microsoft\Installer\<ProductCode>\ for a
+/// per-user one (Windows, per-user WiX package: the ProductIcon value names
+/// "%APPDATA%\Microsoft\Installer\{code}\ProductIcon.ico" and the folder is
+/// removed by the uninstall).
+std::string reg_detail::icon_cache_dir(Session& s) {
+    if (!s.property("ALLUSERS").empty()) return installer_cache_dir(s) + s.property("ProductCode") + "\\";
+    std::string appdata = s.property("AppDataFolder");
+    if (appdata.empty()) return installer_cache_dir(s) + s.property("ProductCode") + "\\";
+    return with_slash(appdata) + "Microsoft\\Installer\\" + s.property("ProductCode") + "\\";
+}
+
+namespace {
+
+/// The cached path of icon @p name, or "".
 std::string cached_icon_path(Session& s, const std::string& name) {
     if (name.empty()) return {};
-    return installer_cache_dir(s) + s.property("ProductCode") + "\\" + name;
+    return icon_cache_dir(s) + name;
+}
+
+/// The Icon-table names of the package (the files RegisterProduct caches).
+std::vector<std::string> icon_names(Session& s) {
+    std::vector<std::string> out;
+    Rows icon_rows(s, "Icon");
+    for (usize i = 0; i < icon_rows.size(); ++i) out.push_back(icon_rows.get(i, "Name"));
+    return out;
 }
 
 // ---- ProcessComponents --------------------------------------------------------------
@@ -324,7 +342,7 @@ u32 action_process_components(ActionContext& ctx) {
     for (const std::string& name : model.component_order) {
         const ComponentInfo& c = model.components.at(name);
         if (c.component_id.empty()) continue;  // Learn: unregistered component
-        const std::string code = upper(c.component_id);
+        const std::string code = ascii_to_upper(c.component_id);
         if (c.action == install_state::kLocal) {
             std::string why;
             auto kp = component_key_path(s, c, why);
@@ -413,10 +431,16 @@ u32 action_register_product(ActionContext& ctx) {
         // ProductUnregister: InstallProperties, Features/Patches/Usage, the
         // ARP entry and the machine-wide upgrade-code mapping; the cached
         // package goes with it.
+        // The cached icons and their folder go too (Windows uninstall of a
+        // per-user package: %APPDATA%\Microsoft\Installer\{code} is gone).
         const std::string cached = db->local_package(inst);
+        const std::string icon_dir = icon_cache_dir(s);
+        const std::vector<std::string> icons = icon_names(s);
         schedule(ctx, "RegisterProduct", [=]() {
             ProductDatabase(*registry, sid).unregister_product(inst, upgrade, x64);
             if (!cached.empty()) (void)vfs->remove(cached);
+            for (const std::string& name : icons) (void)vfs->remove(icon_dir + name);
+            (void)vfs->remove(icon_dir.substr(0, icon_dir.size() - 1));
         });
         return kActionSuccess;
     }
@@ -465,18 +489,24 @@ u32 action_register_product(ActionContext& ctx) {
                                      std::pair{"NoRepair", "ARPNOREPAIR"},
                                      std::pair{"SystemComponent", "ARPSYSTEMCOMPONENT"}})
         if (!s.property(prop).empty()) dwords[name] = 1;
-    if (const std::string icon = s.property("ARPPRODUCTICON"); !icon.empty())
-        strings["DisplayIcon"] = cached_icon_path(s, icon);
-    const std::string msiexec = "MsiExec.exe /I" + inst.product_code;
-    expand["ModifyPath"] = msiexec;
-    expand["UninstallString"] = msiexec;
+    // No DisplayIcon: ARPPRODUCTICON is published as the product's
+    // ProductIcon (Learn "Uninstall Registry Key"; Windows writes none).
+    // ModifyPath / UninstallString (Windows, tools/oracle_probe/
+    // msi_registration_arp_flags.expected): absent with ARPNOREMOVE,
+    // "MsiExec.exe /X{code}" with ARPNOMODIFY, else "MsiExec.exe /I{code}".
+    if (s.property("ARPNOREMOVE").empty()) {
+        const std::string msiexec =
+            std::string(s.property("ARPNOMODIFY").empty() ? "MsiExec.exe /I" : "MsiExec.exe /X") + inst.product_code;
+        expand["ModifyPath"] = msiexec;
+        expand["UninstallString"] = msiexec;
+    }
     dwords["Language"] = static_cast<u32>(std::strtoul(s.property("ProductLanguage").c_str(), nullptr, 10));
     dwords["Version"] = version_dword(version);
     dwords["VersionMajor"] = parts[0];
     dwords["VersionMinor"] = parts[1];
     dwords["WindowsInstaller"] = 1;
     // EstimatedSize, in KB, from the components' local costs (FileCost);
-    // see registration.md for the measured offset this does not reproduce.
+    // Windows adds a small offset that this does not reproduce.
     i64 bytes_local = 0;
     for (const auto& [name, c] : feature_model(s).components)
         if (component_final_state(s, name) == install_state::kLocal) bytes_local += c.local_cost;
@@ -539,7 +569,15 @@ u32 action_publish_product(ActionContext& ctx) {
     for (usize i = 0; i < media.size(); ++i)
         pub.media.emplace_back(static_cast<u32>(std::strtoul(media.get(i, "DiskId").c_str(), nullptr, 10)),
                                media.get(i, "VolumeLabel") + ";" + s.format(media.get(i, "DiskPrompt")));
-    if (const std::string icon = s.property("ARPPRODUCTICON"); !icon.empty()) pub.product_icon = cached_icon_path(s, icon);
+    if (const std::string icon = s.property("ARPPRODUCTICON"); !icon.empty()) {
+        // Per-user: REG_EXPAND_SZ through %APPDATA% (measured).
+        if (inst.context == kContextMachine) {
+            pub.product_icon = cached_icon_path(s, icon);
+        } else {
+            pub.product_icon = "%APPDATA%\\Microsoft\\Installer\\" + s.property("ProductCode") + "\\" + icon;
+            pub.product_icon_expand = true;
+        }
+    }
     schedule(ctx, "PublishProduct", [=]() { ProductDatabase(*registry, sid).publish_product(inst, pub); },
              [=]() { ProductDatabase(*registry, sid).unpublish_product(inst, upgrade); });
     return kActionSuccess;
@@ -564,7 +602,7 @@ u32 publish_features(ActionContext& ctx, bool publish) {
         std::vector<std::string> comps;
         for (const std::string& c : f.components)
             if (const ComponentInfo* ci = find_component(s, c); ci && !ci->component_id.empty())
-                comps.push_back(upper(ci->component_id));
+                comps.push_back(ascii_to_upper(ci->component_id));
         const i32 st = feature_final_state(s, name);
         const bool absent = st != install_state::kLocal && st != install_state::kSource && st != install_state::kAdvertised;
         const std::string parent = f.parent;
@@ -592,7 +630,7 @@ u32 publish_components(ActionContext& ctx, bool publish) {
     const std::string sid = db->user_sid();
     Rows rows(s, "PublishComponent");
     for (usize i = 0; i < rows.size(); ++i) {
-        const std::string category = upper(rows.get(i, "ComponentId")), qualifier = rows.get(i, "Qualifier");
+        const std::string category = ascii_to_upper(rows.get(i, "ComponentId")), qualifier = rows.get(i, "Qualifier");
         const std::string component = rows.get(i, "Component_"), feature = rows.get(i, "Feature_");
         const std::string app = rows.get(i, "AppData");
         const i32 fs = feature_final_state(s, feature);
@@ -643,7 +681,7 @@ u32 action_find_related_products(ActionContext& ctx) {
         const u32 attrs = static_cast<u32>(std::strtoul(rows.get(i, "Attributes").c_str(), nullptr, 10));
         const std::string vmin = rows.get(i, "VersionMin"), vmax = rows.get(i, "VersionMax");
         for (const std::string& code : db->related_products(rows.get(i, "UpgradeCode"))) {
-            if (upper(code) == self.product_code) continue;
+            if (ascii_to_upper(code) == self.product_code) continue;
             // Only products in the install's own context are related
             // (Learn "FindRelatedProducts": per-machine finds per-machine).
             const auto instances = db->instances(self.context, {}, code);

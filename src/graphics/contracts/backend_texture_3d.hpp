@@ -75,6 +75,14 @@ public:
         return false;
     }
 
+    /// As BackendTexture2D::host_copy_region, for a box of one W slice.
+    [[nodiscard]] virtual bool host_copy_region(
+        bool /*write*/, unsigned /*mip_level*/, unsigned /*w_slice*/,
+        void* /*data*/, unsigned /*row_pitch*/, unsigned /*x*/, unsigned /*y*/,
+        unsigned /*width*/, unsigned /*height*/) {
+        return false;
+    }
+
     /// Replace one mip level from tightly stacked CPU slices.
     ///
     /// `row_pitch` is the source stride in bytes (0 = tightly packed rows).
@@ -155,6 +163,10 @@ public:
         if (component_mapping != 0) return nullptr;
         return view(format, first_mip, mip_count);
     }
+    /// What a slot of a BackendDescriptorTable naming this volume holds, the
+    /// same for the volume's life (BackendPreparedTextureView::gpu_resource_id);
+    /// 0 when the backend cannot say.
+    [[nodiscard]] virtual u64 gpu_resource_id() const { return 0; }
 };
 
 /// One corner of a texture copy: a 2D (array/cube) or a volume texture, the

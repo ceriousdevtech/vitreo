@@ -5,7 +5,7 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/graphics/dwrite/font_backend.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -25,7 +25,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dwrite {
 namespace {
 
 // IDWriteFactory3 is the DirectWrite factory revision shipped with the
@@ -54,6 +54,8 @@ constexpr u32 TYPOGRAPHY_VTABLE_SLOTS = 6;
 constexpr u32 TEXT_ANALYZER_VTABLE_SLOTS = 10;
 constexpr u32 GDI_INTEROP_VTABLE_SLOTS = 8;
 constexpr u32 GLYPH_RUN_ANALYSIS_VTABLE_SLOTS = 6;
+// IDWriteFontResource (dwrite_3.h): IUnknown 3 + 12.
+constexpr u32 FONT_RESOURCE_VTABLE_SLOTS = 15;
 constexpr usize STORAGE_SIZE = 0x10000;
 
 // Total x86 stack arguments for each IDWriteFactory method, including `this`.
@@ -78,9 +80,7 @@ constexpr std::array<u8, FAMILY_VTABLE_SLOTS> FAMILY_METHOD_ARG_COUNTS{
 
 } // namespace
 
-bool DWriteManager::ensure_storage() {
-    std::lock_guard lock(m_storage_mutex);
-    if (m_storage_ready) return true;
+bool DWriteManager::map_storage_region() {
     if (m_region_base == 0) {
         for (GuestAddr minimum = 0x60000000ull; minimum != 0;) {
             const GuestAddr base = m_memory.find_free_gap(minimum, STORAGE_SIZE);
@@ -119,6 +119,7 @@ bool DWriteManager::ensure_storage() {
                 m_text_format_vtable = base + 0x1600;
                 m_text_layout_vtable = base + 0x1700;
                 m_trimming_sign_vtable = base + 0x1A00;
+                m_font_resource_vtable = base + 0x1B00;
                 m_next_object = base + 0x1C00;
                 break;
             }
@@ -132,21 +133,30 @@ bool DWriteManager::ensure_storage() {
         }
         return false;
     }
+    return true;
+}
 
-    const usize pointer_size = m_is_64bit ? 8 : 4;
+bool DWriteManager::install_storage_method(
+    const char* interface_name, GuestAddr vtable, u32 slot, GuestAddr thunk,
+    usize pointer_size) {
+    const bool ok = thunk != 0 &&
+        write_pointer(vtable + slot * pointer_size, thunk);
+    if (!ok && dwrite_diag_enabled()) {
+        std::fprintf(
+            stderr,
+            "[dwrite-diag] storage: %s slot=%u thunk=0x%llx failed\n",
+            interface_name, slot,
+            static_cast<unsigned long long>(thunk));
+    }
+    return ok;
+}
+
+bool DWriteManager::install_factory_storage_methods(usize pointer_size) {
     const auto install_method =
         [&](const char* interface_name, GuestAddr vtable, u32 slot,
             GuestAddr thunk) {
-            const bool ok = thunk != 0 &&
-                write_pointer(vtable + slot * pointer_size, thunk);
-            if (!ok && dwrite_diag_enabled()) {
-                std::fprintf(
-                    stderr,
-                    "[dwrite-diag] storage: %s slot=%u thunk=0x%llx failed\n",
-                    interface_name, slot,
-                    static_cast<unsigned long long>(thunk));
-            }
-            return ok;
+            return install_storage_method(
+                interface_name, vtable, slot, thunk, pointer_size);
         };
     for (u32 slot = 0; slot < FACTORY_VTABLE_SLOTS; ++slot) {
         GuestAddr thunk = not_impl_thunk(FACTORY_METHOD_ARG_COUNTS[slot]);
@@ -161,6 +171,7 @@ bool DWriteManager::ensure_storage() {
         if (slot == 8) {
             thunk = m_method_thunks.create_custom_font_file_reference;
         }
+        if (slot == 9 && m_method_thunks.create_font_face != 0) thunk = m_method_thunks.create_font_face;
         if (slot == 10) thunk = m_method_thunks.create_rendering_params;
         if (slot == 11) thunk = m_method_thunks.create_monitor_rendering_params;
         // Text factory methods keep the unbound default when not bound.
@@ -185,6 +196,16 @@ bool DWriteManager::ensure_storage() {
         if (!install_method("factory", m_factory_vtable, slot, thunk))
             return false;
     }
+    return true;
+}
+
+bool DWriteManager::install_font_model_storage_methods(usize pointer_size) {
+    const auto install_method =
+        [&](const char* interface_name, GuestAddr vtable, u32 slot,
+            GuestAddr thunk) {
+            return install_storage_method(
+                interface_name, vtable, slot, thunk, pointer_size);
+        };
     const std::array<GuestAddr, GDI_INTEROP_VTABLE_SLOTS> gdi_interop_methods{
         m_method_thunks.query_interface,
         m_method_thunks.add_ref,
@@ -201,6 +222,27 @@ bool DWriteManager::ensure_storage() {
                 gdi_interop_methods[slot])) {
             return false;
         }
+    }
+    const std::array<GuestAddr, FONT_RESOURCE_VTABLE_SLOTS> font_resource_methods{
+        m_method_thunks.query_interface,
+        m_method_thunks.add_ref,
+        m_method_thunks.release,
+        m_method_thunks.resource_get_font_file,
+        m_method_thunks.resource_get_font_face_index,
+        m_method_thunks.resource_get_font_axis_count,
+        m_method_thunks.resource_get_default_font_axis_values,
+        m_method_thunks.resource_get_font_axis_ranges,
+        m_method_thunks.resource_get_font_axis_attributes,
+        m_method_thunks.resource_get_axis_names,
+        m_method_thunks.resource_get_axis_value_name_count,
+        m_method_thunks.resource_get_axis_value_names,
+        m_method_thunks.face_has_variations,  // IDWriteFontResource::HasVariations
+        m_method_thunks.resource_create_font_face,
+        not_impl_thunk(5),  // CreateFontFaceReference (IDWriteFontFaceReference1 is not implemented)
+    };
+    for (u32 slot = 0; slot < FONT_RESOURCE_VTABLE_SLOTS; ++slot) {
+        if (!install_method("font-resource", m_font_resource_vtable, slot, font_resource_methods[slot]))
+            return false;
     }
     const std::array<GuestAddr, GLYPH_RUN_ANALYSIS_VTABLE_SLOTS>
         glyph_run_analysis_methods{
@@ -252,7 +294,7 @@ bool DWriteManager::ensure_storage() {
         m_method_thunks.font_get_style,
         m_method_thunks.font_is_symbol_font,
         m_method_thunks.font_get_face_names,
-        not_impl_thunk(4),
+        m_method_thunks.font_get_informational_strings,
         m_method_thunks.font_get_simulations,
         m_method_thunks.font_get_metrics,
         not_impl_thunk(3),
@@ -264,6 +306,16 @@ bool DWriteManager::ensure_storage() {
             return false;
         }
     }
+    return true;
+}
+
+bool DWriteManager::install_font_face_storage_methods(usize pointer_size) {
+    const auto install_method =
+        [&](const char* interface_name, GuestAddr vtable, u32 slot,
+            GuestAddr thunk) {
+            return install_storage_method(
+                interface_name, vtable, slot, thunk, pointer_size);
+        };
     const std::array<GuestAddr, FONT_FACE_VTABLE_SLOTS> face_methods{
         // IDWriteFontFace
         m_method_thunks.query_interface,
@@ -282,16 +334,16 @@ bool DWriteManager::ensure_storage() {
         m_method_thunks.face_release_font_table,
         m_method_thunks.face_get_glyph_run_outline,
         m_method_thunks.face_get_recommended_rendering_mode, // argc 6
-        not_impl_thunk(5), // GetGdiCompatibleMetrics
+        m_method_thunks.face_get_gdi_compatible_metrics,
         m_method_thunks.face_get_gdi_compatible_glyph_metrics,
         // IDWriteFontFace1
         m_method_thunks.face_get_metrics1,
-        not_impl_thunk(5), // GetGdiCompatibleMetrics (metrics1)
+        m_method_thunks.face_get_gdi_compatible_metrics1,
         m_method_thunks.face_get_caret_metrics,
         m_method_thunks.face_get_unicode_ranges,
         return_zero_thunk(1), // IsMonospacedFont
         m_method_thunks.face_get_design_glyph_advances,
-        not_impl_thunk(9), // GetGdiCompatibleGlyphAdvances
+        m_method_thunks.face_get_gdi_compatible_glyph_advances,
         m_method_thunks.face_get_kerning_pair_adjustments,
         return_zero_thunk(1), // HasKerningPairs
         m_method_thunks.face_get_recommended_rendering_mode1,
@@ -324,10 +376,10 @@ bool DWriteManager::ensure_storage() {
         not_impl_thunk(6), // GetGlyphImageData
         not_impl_thunk(2), // ReleaseGlyphImageData
         // IDWriteFontFace5
-        return_zero_thunk(1), // GetFontAxisValueCount
-        not_impl_thunk(3), // GetFontAxisValues
-        return_zero_thunk(1), // HasVariations
-        not_impl_thunk(2), // GetFontResource
+        m_method_thunks.face_get_font_axis_value_count,
+        m_method_thunks.face_get_font_axis_values,
+        m_method_thunks.face_has_variations,
+        m_method_thunks.face_get_font_resource,
         m_method_thunks.face_equals,
         // IDWriteFontFace6
         m_method_thunks.face_get_family_names_locale,
@@ -342,6 +394,16 @@ bool DWriteManager::ensure_storage() {
             return false;
         }
     }
+    return true;
+}
+
+bool DWriteManager::install_auxiliary_storage_methods(usize pointer_size) {
+    const auto install_method =
+        [&](const char* interface_name, GuestAddr vtable, u32 slot,
+            GuestAddr thunk) {
+            return install_storage_method(
+                interface_name, vtable, slot, thunk, pointer_size);
+        };
     const std::array<GuestAddr, FALLBACK_VTABLE_SLOTS> fallback_methods{
         m_method_thunks.query_interface,
         m_method_thunks.add_ref,
@@ -544,6 +606,16 @@ bool DWriteManager::ensure_storage() {
             return false;
         }
     }
+    return true;
+}
+
+bool DWriteManager::install_text_storage_methods(usize pointer_size) {
+    const auto install_method =
+        [&](const char* interface_name, GuestAddr vtable, u32 slot,
+            GuestAddr thunk) {
+            return install_storage_method(
+                interface_name, vtable, slot, thunk, pointer_size);
+        };
     // Text objects: IUnknown is the shared object protocol; every other slot
     // dispatches by slot number through DWriteManager::text_method.
     const auto install_text = [&](const char* name, GuestAddr vtable, const auto& thunks,
@@ -567,6 +639,20 @@ bool DWriteManager::ensure_storage() {
                       dwrite_text_contract::inline_object_methods)) {
         return false;
     }
+    return true;
+}
+
+bool DWriteManager::ensure_storage() {
+    std::lock_guard lock(m_storage_mutex);
+    if (m_storage_ready) return true;
+    if (!map_storage_region()) return false;
+
+    const usize pointer_size = m_is_64bit ? 8 : 4;
+    if (!install_factory_storage_methods(pointer_size)) return false;
+    if (!install_font_model_storage_methods(pointer_size)) return false;
+    if (!install_font_face_storage_methods(pointer_size)) return false;
+    if (!install_auxiliary_storage_methods(pointer_size)) return false;
+    if (!install_text_storage_methods(pointer_size)) return false;
     m_font_families = dwrite::enumerate_system_font_families();
     m_storage_ready = true;
     if (dwrite_diag_enabled()) {
@@ -632,6 +718,7 @@ GuestAddr DWriteManager::create_object(
     if (type == ObjectType::TextFormat) vtable = m_text_format_vtable;
     if (type == ObjectType::TextLayout) vtable = m_text_layout_vtable;
     if (type == ObjectType::TrimmingSign) vtable = m_trimming_sign_vtable;
+    if (type == ObjectType::FontResource) vtable = m_font_resource_vtable;
     if (!write_pointer(object_address, vtable)) return 0;
     Object object{};
     object.type = type;
@@ -642,4 +729,4 @@ GuestAddr DWriteManager::create_object(
     return object_address;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dwrite

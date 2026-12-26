@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — the VEX.256 lane-split policy and driver: which VEX.256
+// Vitreo JIT -- the VEX.256 lane-split policy and driver: which VEX.256
 // forms run their 128-bit lowering once per lane, and the driver that does
 // it (compile_vex256_lane_split).
 //
@@ -9,33 +9,23 @@
 
 namespace vitreo::cpu::jit {
 
-namespace {
 /// VEX.256 forms that are strictly element-wise across the 128-bit lane
 /// boundary AND whose 128-bit lowering reads SRC1 from vvvv (so no merge copy
 /// is needed) and has no register-index-taking cold helper arm. For these,
-/// running the existing 128-bit lowering twice — once over xmm[], once over
-/// ymm_high[] — is exactly the architectural semantics.
+/// running the existing 128-bit lowering twice -- once over xmm[], once over
+/// ymm_high[] -- is exactly the architectural semantics.
 ///
 /// NOT element-wise, deliberately absent: PSLLD/PSRLD/PSRLW (the 256-bit form
 /// keeps a single 128-bit count operand, Intel SDM Vol. 2 PSLLD), PMOVMSKB
 /// (one 32-bit mask, not two), VPERM*/gathers (lane-crossing).
 ///
-/// Class B — ADDPS/SUBPS/MULPS/DIVPS (EMIT_SSE_NEON_RR_FINITE_FP) and CMPPS —
+/// Class B -- ADDPS/SUBPS/MULPS/DIVPS (EMIT_SSE_NEON_RR_FINITE_FP) and CMPPS --
 /// is here too. Both read SRC1 from vvvv now (they used to read it from the
 /// destination and rely on the generic bridge's merge copy, which the lane
 /// split deliberately suppresses). The FINITE_FP macro additionally has a
 /// RUNTIME Inf/NaN/zero-divisor cold arm that calls jit_sse_op with register
 /// indices, and those always mean xmm[]; on the high lane that arm physically
 /// swaps xmm[]<->ymm_high[] around the helper call (see the macro).
-/// Same-build A/B and bisect knob: with VITREO_JIT_NO_VEX256_TRANCHE set the
-/// 2026-10-01 tranche delegates to the interpreter exactly as before.
-[[nodiscard]] bool vex256_tranche_disabled() noexcept {
-    static const bool disabled =
-        std::getenv("VITREO_JIT_NO_VEX256_TRANCHE") != nullptr;
-    return disabled;
-}
-} // namespace
-
 [[nodiscard]] bool vex256_lane_split_allowed(Opcode op) noexcept {
     switch (op) {
     case Opcode::PXOR_XMM_XMMM128:
@@ -63,7 +53,7 @@ namespace {
     // register-index helper arm on the high lane. The lane split is therefore
     // correct for them by exactly the argument that already justifies PADDD.
     //
-    // Why they are worth listing: a VEX.256 op NOT on this list delegates to
+    // Why they are worth listing: a VEX.256 op not on this list delegates to
     // the interpreter, one instruction at a time. Measured on a browser
     // renderer with VITREO_JIT_FALLBACK_HIST -- the process on the startup
     // critical path -- 40M instructions were delegated, and this family was a
@@ -117,7 +107,7 @@ namespace {
     case Opcode::PMULLW_XMM_XMMM128:
     // Shift-by-imm8. VEX makes these NDD (vvvv is the DESTINATION, ModRM.rm
     // the source), so the bridge below retargets operands[0] to vvvv and
-    // copies the source across BEFORE handing the instruction here -- by which
+    // copies the source across before handing the instruction here -- by which
     // point it is an ordinary in-place shift of one register, and the 256-bit
     // form shifts each lane by the same imm8 (Intel SDM Vol. 2 VPSLLW/VPSRLW:
     // "VEX.256 ... DEST[255:128] := SRC1[255:128] << COUNT"). The lowering now
@@ -185,15 +175,14 @@ namespace {
     case Opcode::MOVDQA_XMM_XMMM128:
         return true;
 
-    // The lane-wise integer/FP tranche added 2026-10-01. Each is "VEX.256:
-    // DEST[255:128] := op(SRC1[255:128], SRC2[255:128])" in its Intel SDM
-    // Vol. 2 operation section, and each lowering was audited to read SRC1
-    // from vvvv, address every operand through vec_off(), read both sources
-    // before its store, and decline its register-index helper arm under the
-    // split. Measured on a browser renderer (VITREO_JIT_FALLBACK_HIST):
-    // PUNPCK*/PACK*/PSHUFB ~12%, PMADDWD 3.1%, PMULHW and the saturating
-    // adds among the remaining delegated instructions after the first
-    // 42-opcode tranche.
+    // The lane-wise integer/FP tranche added. Each is "VEX.256: DEST[255:128]
+    // := op(SRC1[255:128], SRC2[255:128])" in its Intel SDM Vol. 2 operation
+    // section, and each lowering was audited to read SRC1 from vvvv, address
+    // every operand through vec_off(), read both sources before its store,
+    // and decline its register-index helper arm under the split. Measured on
+    // a browser renderer (VITREO_JIT_FALLBACK_HIST): PUNPCK*/PACK*/PSHUFB
+    // ~12%, PMADDWD 3.1%, PMULHW and the saturating adds among the remaining
+    // delegated instructions after the first 42-opcode tranche.
     //
     // EMIT_SSE_NEON_RR_REGONLY family (unary members read only r/m):
     case Opcode::PABSB_XMM_XMMM128:
@@ -265,7 +254,7 @@ namespace {
     case Opcode::PSRLQ_XMM_XMMM128:
     case Opcode::PSRAW_XMM_XMMM128:
     case Opcode::PSRAD_XMM_XMMM128:
-        return !vex256_tranche_disabled();
+        return true;
 
     // FMA3, packed only. Element-wise across the lane boundary (Intel SDM
     // Vol. 2 VFMADD132PS: the 256-bit form is the 128-bit operation applied to
@@ -379,7 +368,7 @@ bool JitCompiler::compile_vex256_lane_split(const DecodedInstruction& instr,
     // read faults, but lane 0's result would already be committed when lane
     // 1's read faulted. So read the whole operand once, in the same ascending
     // qword order the two passes use (so the first faulting address is the
-    // one they would have reported), BEFORE lane 0 emits anything. After the
+    // one they would have reported), before lane 0 emits anything. After the
     // probe no load in either pass can fault on a page the probe proved
     // readable. The interpreter's bridge restores the destination on a fault
     // for the same reason (avx_sse_bridge.cpp), so the two agree.

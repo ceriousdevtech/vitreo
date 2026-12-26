@@ -104,19 +104,19 @@ protected:
 // VPERMILPS / VPERMILPD
 // ---------------------------------------------------------------------------
 
-// VPERMILPS xmm0, xmm1, 0x1B — C4 E3 79 04 C1 1B (full reverse within a lane).
+// VPERMILPS xmm0, xmm1, 0x1B -- C4 E3 79 04 C1 1B (full reverse within a lane).
 TEST_F(OracleAvxPermGather64, VpermilpsImmXmm) {
     run_triplet(seed_state(), {0xC4, 0xE3, 0x79, 0x04, 0xC1, 0x1B});
 }
 
-// VPERMILPS ymm0, ymm1, 0x00 — C4 E3 7D 04 C1 00. The selector is applied to
+// VPERMILPS ymm0, ymm1, 0x00 -- C4 E3 7D 04 C1 00. The selector is applied to
 // each 128-bit lane independently; this is the case that catches a lowering
 // that treats the control as crossing lanes.
 TEST_F(OracleAvxPermGather64, VpermilpsImmYmmIsPerLane) {
     run_triplet(seed_state(), {0xC4, 0xE3, 0x7D, 0x04, 0xC1, 0x00});
 }
 
-// VPERMILPS xmm0, xmm1, xmm2 — C4 E2 71 0C C2. Variable control in xmm2; only
+// VPERMILPS xmm0, xmm1, xmm2 -- C4 E2 71 0C C2. Variable control in xmm2; only
 // the low 2 bits of each control dword participate.
 TEST_F(OracleAvxPermGather64, VpermilpsVarXmm) {
     run_triplet(seed_state(), {0xC4, 0xE2, 0x71, 0x0C, 0xC2});
@@ -126,7 +126,7 @@ TEST_F(OracleAvxPermGather64, VpermilpsVarYmm) {
     run_triplet(seed_state(), {0xC4, 0xE2, 0x75, 0x0C, 0xC2});
 }
 
-// VPERMILPD xmm0, xmm1, 0x01 — C4 E3 79 05 C1 01 (swap the two qwords).
+// VPERMILPD xmm0, xmm1, 0x01 -- C4 E3 79 05 C1 01 (swap the two qwords).
 TEST_F(OracleAvxPermGather64, VpermilpdImmXmm) {
     run_triplet(seed_state(), {0xC4, 0xE3, 0x79, 0x05, 0xC1, 0x01});
 }
@@ -135,7 +135,7 @@ TEST_F(OracleAvxPermGather64, VpermilpdImmYmm) {
     run_triplet(seed_state(), {0xC4, 0xE3, 0x7D, 0x05, 0xC1, 0x06});
 }
 
-// VPERMILPD xmm0, xmm1, xmm2 — C4 E2 71 0D C2. The selector is bit *1* of each
+// VPERMILPD xmm0, xmm1, xmm2 -- C4 E2 71 0D C2. The selector is bit *1* of each
 // control qword, not bit 0; the seed leaves both patterns present.
 TEST_F(OracleAvxPermGather64, VpermilpdVarXmm) {
     State s = seed_state();
@@ -148,7 +148,7 @@ TEST_F(OracleAvxPermGather64, VpermilpdVarYmm) {
 }
 
 // ---------------------------------------------------------------------------
-// VTESTPS / VTESTPD — sign bits only; ZF and CF written, other flags cleared.
+// VTESTPS / VTESTPD -- sign bits only; ZF and CF written, other flags cleared.
 //
 // These compare ZF and CF only. Rosetta does not clear OF/AF/PF/SF for the
 // TEST family (see kTestFlagsRosettaMask), so comparing those four here would
@@ -158,14 +158,14 @@ TEST_F(OracleAvxPermGather64, VpermilpdVarYmm) {
 // tests/cpu/test_avx_permute_gather.cpp instead.
 // ---------------------------------------------------------------------------
 
-// ZF|CF only — the subset the Rosetta oracle answers correctly here.
+// ZF|CF only -- the subset the Rosetta oracle answers correctly here.
 static vitreo::oracle::contract::CompareOpts test_flag_opts() {
     vitreo::oracle::contract::CompareOpts o{};
     o.flags_mask = vitreo::oracle::contract::kTestFlagsRosettaMask;
     return o;
 }
 
-// VTESTPS xmm0, xmm1 — C4 E2 79 0E C1. Seed values have clear sign bits, so
+// VTESTPS xmm0, xmm1 -- C4 E2 79 0E C1. Seed values have clear sign bits, so
 // this pins the all-clear case (ZF=1, CF=1).
 TEST_F(OracleAvxPermGather64, VtestpsAllSignBitsClear) {
     State s = seed_state();
@@ -200,7 +200,7 @@ TEST_F(OracleAvxPermGather64, VtestpsYmm) {
     run_triplet(s, {0xC4, 0xE2, 0x7D, 0x0E, 0xC1}, test_flag_opts());
 }
 
-// VTESTPD xmm0, xmm1 — C4 E2 79 0F C1. Qword sign bits.
+// VTESTPD xmm0, xmm1 -- C4 E2 79 0F C1. Qword sign bits.
 TEST_F(OracleAvxPermGather64, VtestpdDisjointSignBits) {
     State s = seed_state();
     s.rflags = 0x202 | vitreo::oracle::contract::kArithFlagsMask;
@@ -218,10 +218,10 @@ TEST_F(OracleAvxPermGather64, VtestpdYmm) {
 }
 
 // ---------------------------------------------------------------------------
-// VMASKMOVPS / VMASKMOVPD — mask in VEX.vvvv, memory operand at [RDI]
+// VMASKMOVPS / VMASKMOVPD -- mask in VEX.vvvv, memory operand at [RDI]
 // ---------------------------------------------------------------------------
 
-// VMASKMOVPS xmm0, xmm1, [rdi] — C4 E2 71 2C 07. Mixed mask: masked-out lanes
+// VMASKMOVPS xmm0, xmm1, [rdi] -- C4 E2 71 2C 07. Mixed mask: masked-out lanes
 // must be zeroed in the destination, not left alone.
 TEST_F(OracleAvxPermGather64, VmaskmovpsLoadXmm) {
     State s = seed_state();
@@ -235,7 +235,7 @@ TEST_F(OracleAvxPermGather64, VmaskmovpsLoadYmm) {
     run_triplet(s, {0xC4, 0xE2, 0x75, 0x2C, 0x07});
 }
 
-// VMASKMOVPS [rdi], xmm1, xmm0 — C4 E2 71 2E 07. Masked-out lanes must leave
+// VMASKMOVPS [rdi], xmm1, xmm0 -- C4 E2 71 2E 07. Masked-out lanes must leave
 // memory untouched.
 TEST_F(OracleAvxPermGather64, VmaskmovpsStoreXmm) {
     State s = seed_state();
@@ -243,21 +243,21 @@ TEST_F(OracleAvxPermGather64, VmaskmovpsStoreXmm) {
     run_triplet(s, {0xC4, 0xE2, 0x71, 0x2E, 0x07});
 }
 
-// VMASKMOVPD xmm0, xmm1, [rdi] — C4 E2 71 2D 07 (qword lanes).
+// VMASKMOVPD xmm0, xmm1, [rdi] -- C4 E2 71 2D 07 (qword lanes).
 TEST_F(OracleAvxPermGather64, VmaskmovpdLoadXmm) {
     State s = seed_state();
     set_xmm_q(s, 1, 0x8000'0000'0000'0000ull, 0);
     run_triplet(s, {0xC4, 0xE2, 0x71, 0x2D, 0x07});
 }
 
-// VMASKMOVPD [rdi], xmm1, xmm0 — C4 E2 71 2F 07.
+// VMASKMOVPD [rdi], xmm1, xmm0 -- C4 E2 71 2F 07.
 TEST_F(OracleAvxPermGather64, VmaskmovpdStoreXmm) {
     State s = seed_state();
     set_xmm_q(s, 1, 0x8000'0000'0000'0000ull, 0);
     run_triplet(s, {0xC4, 0xE2, 0x71, 0x2F, 0x07});
 }
 
-// An all-zero mask must move nothing at all — for a store that means memory is
+// An all-zero mask must move nothing at all -- for a store that means memory is
 // completely unchanged, and it is the case where a faulting-address bug would
 // otherwise be masked by the data comparison passing.
 TEST_F(OracleAvxPermGather64, VmaskmovpsStoreZeroMaskWritesNothing) {
@@ -267,12 +267,12 @@ TEST_F(OracleAvxPermGather64, VmaskmovpsStoreZeroMaskWritesNothing) {
 }
 
 // ---------------------------------------------------------------------------
-// Gathers. Destination xmm0, index xmm1, mask xmm2 — all distinct, as the SDM
+// Gathers. Destination xmm0, index xmm1, mask xmm2 -- all distinct, as the SDM
 // requires. Base is RDI = kMemVa. Indices are kept small so every computed
 // address stays inside the scratch page.
 // ---------------------------------------------------------------------------
 
-// VGATHERQPS xmm0, [rdi + xmm1*4], xmm2 — C4 E2 69 93 04 8F
+// VGATHERQPS xmm0, [rdi + xmm1*4], xmm2 -- C4 E2 69 93 04 8F
 // SIB 0x8F: scale field 10b == x4, index xmm1, base RDI.
 TEST_F(OracleAvxPermGather64, VgatherqpsQwordIndexDwordElement) {
     State s = seed_state();
@@ -290,7 +290,7 @@ TEST_F(OracleAvxPermGather64, VgatherqpsPartialMask) {
     run_triplet(s, {0xC4, 0xE2, 0x69, 0x93, 0x04, 0x8F});
 }
 
-// VPGATHERQD xmm0, [rdi + xmm1*4], xmm2 — C4 E2 69 91 04 8F
+// VPGATHERQD xmm0, [rdi + xmm1*4], xmm2 -- C4 E2 69 91 04 8F
 TEST_F(OracleAvxPermGather64, VpgatherqdQwordIndexDwordElement) {
     State s = seed_state();
     set_xmm_q(s, 1, 2, 0);
@@ -298,7 +298,7 @@ TEST_F(OracleAvxPermGather64, VpgatherqdQwordIndexDwordElement) {
     run_triplet(s, {0xC4, 0xE2, 0x69, 0x91, 0x04, 0x8F});
 }
 
-// VGATHERDPD xmm0, [rdi + xmm1*8], xmm2 — C4 E2 E9 92 04 CF
+// VGATHERDPD xmm0, [rdi + xmm1*8], xmm2 -- C4 E2 E9 92 04 CF
 // VEX.W1 selects qword elements; SIB 0xCF is scale x8. Only the low two index
 // dwords are consumed.
 TEST_F(OracleAvxPermGather64, VgatherdpdDwordIndexQwordElement) {
@@ -308,7 +308,7 @@ TEST_F(OracleAvxPermGather64, VgatherdpdDwordIndexQwordElement) {
     run_triplet(s, {0xC4, 0xE2, 0xE9, 0x92, 0x04, 0xCF});
 }
 
-// VPGATHERDQ xmm0, [rdi + xmm1*8], xmm2 — C4 E2 E9 90 04 CF
+// VPGATHERDQ xmm0, [rdi + xmm1*8], xmm2 -- C4 E2 E9 90 04 CF
 TEST_F(OracleAvxPermGather64, VpgatherdqDwordIndexQwordElement) {
     State s = seed_state();
     set_xmm_q(s, 1, 0x0000'0002'0000'0000ull, 0);
@@ -316,7 +316,7 @@ TEST_F(OracleAvxPermGather64, VpgatherdqDwordIndexQwordElement) {
     run_triplet(s, {0xC4, 0xE2, 0xE9, 0x90, 0x04, 0xCF});
 }
 
-// VGATHERQPD xmm0, [rdi + xmm1*8], xmm2 — C4 E2 E9 93 04 CF
+// VGATHERQPD xmm0, [rdi + xmm1*8], xmm2 -- C4 E2 E9 93 04 CF
 TEST_F(OracleAvxPermGather64, VgatherqpdQwordIndexQwordElement) {
     State s = seed_state();
     set_xmm_q(s, 1, 1, 3);
@@ -324,7 +324,7 @@ TEST_F(OracleAvxPermGather64, VgatherqpdQwordIndexQwordElement) {
     run_triplet(s, {0xC4, 0xE2, 0xE9, 0x93, 0x04, 0xCF});
 }
 
-// VPGATHERQQ xmm0, [rdi + xmm1*8], xmm2 — C4 E2 E9 91 04 CF
+// VPGATHERQQ xmm0, [rdi + xmm1*8], xmm2 -- C4 E2 E9 91 04 CF
 TEST_F(OracleAvxPermGather64, VpgatherqqQwordIndexQwordElement) {
     State s = seed_state();
     set_xmm_q(s, 1, 2, 0);

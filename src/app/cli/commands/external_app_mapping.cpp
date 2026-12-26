@@ -5,6 +5,7 @@
 
 #include "ipc/process_session.hpp"
 
+#include <vitreo/hash.hpp>
 #include <cerrno>
 #include <cstring>
 #include <filesystem>
@@ -28,11 +29,7 @@ constexpr int kMaxNumberedCandidates = 16;
 /// FNV-1a over the canonical host directory, so the same directory always maps
 /// to the same guest name and unrelated directories sharing a basename do not.
 [[nodiscard]] std::string directory_fingerprint(std::string_view path) {
-    u64 hash = 0xcbf29ce484222325ULL;
-    for (const char ch : path) {
-        hash ^= static_cast<u8>(ch);
-        hash *= 0x100000001b3ULL;
-    }
+    const u64 hash = fnv1a64(path);
     const u32 folded = static_cast<u32>(hash ^ (hash >> 32));
     static constexpr char kDigits[] = "0123456789abcdef";
     std::string out(8, '0');

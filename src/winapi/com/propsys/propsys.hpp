@@ -10,11 +10,9 @@
 #include <array>
 #include <optional>
 #include <string_view>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class ComCoreManager;
-class ComTaskMemoryManager;
+namespace vitreo::winapi::inline propsys {
 
 /// PROPERTYKEY (wtypes.h): fmtid GUID then pid.
 struct PropertyKey {
@@ -58,4 +56,4 @@ struct PropertySchema {
 [[nodiscard]] DllExports make_propsys_exports(ComCoreManager& com,
                                               ComTaskMemoryManager& task_memory);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::propsys

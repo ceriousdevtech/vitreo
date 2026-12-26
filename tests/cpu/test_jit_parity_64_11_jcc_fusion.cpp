@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): compare/Jcc
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): compare/Jcc
 // fusion.
 
 #include "jit_parity_64_fixture.hpp"
@@ -213,7 +213,7 @@ TEST_F(JitParity64Test, OrXorJccStillMatchesWithoutFusion) {
 }
 
 // A memory source is read before the compare, so the compare's flags are still
-// the live ones when the Jcc runs — even though the load's bounds check itself
+// the live ones when the Jcc runs -- even though the load's bounds check itself
 // uses SUBS.
 TEST_F(JitParity64Test, CmpMemSourceJccFusionAllConditions) {
     for (u8 jcc = 0x70; jcc <= 0x7F; ++jcc) {
@@ -244,7 +244,7 @@ TEST_F(JitParity64Test, SubMemDestJccDoesNotFuse) {
 TEST_F(JitParity64Test, CmpThenMovThenJccMatchesInterpreter) {
     for (u8 jcc = 0x70; jcc <= 0x7F; ++jcc) {
         for (auto [a, b] : kSubPairs) {
-            // CMP RAX,RBX ; MOV RDX,RBX ; Jcc +2 — the MOV sits between the
+            // CMP RAX,RBX ; MOV RDX,RBX ; Jcc +2 -- the MOV sits between the
             // producer and the branch, so the branch must not fuse.
             expect_branch_matches64(
                 *m_memory,
@@ -255,7 +255,7 @@ TEST_F(JitParity64Test, CmpThenMovThenJccMatchesInterpreter) {
 }
 
 // A mid-block Jcc whose taken edge leaves the block must still deliver the
-// publisher's FULL lazy flags — AF and PF included — on that edge. The
+// publisher's FULL lazy flags -- AF and PF included -- on that edge. The
 // flag-liveness pass omits the publisher's lazy-flag store when a downstream
 // full writer kills the flags on the fall-through path, relying on
 // queue_mid_block_jcc_exit to re-emit the store on the taken edge from
@@ -326,9 +326,9 @@ TEST_F(JitParity64Test, TracedForwardJccIntoBlockKeepsPublisherFlags) {
     ScopedEnvironmentVariable traces("VITREO_JIT_TRACES64", "1");
     m_jit = std::make_unique<JitCompiler>(*m_memory);
 
-    // The publisher is deliberately NOT adjacent to the branch: a flag-neutral
+    // The publisher is deliberately not adjacent to the branch: a flag-neutral
     // MOV sits between them. The one-instruction pending-stub-store deferral
-    // only reaches an immediately-following Jcc, so adjacency HIDES this bug —
+    // only reaches an immediately-following Jcc, so adjacency HIDES this bug --
     // the first version of this test was adjacent, passed against the restored
     // bug, and proved nothing. The real Steam failure had exactly this gap
     // (CMP at ea22, MOV at ea27, JB at ea2b).

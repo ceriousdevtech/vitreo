@@ -23,7 +23,7 @@
 
 #include <string>
 
-namespace vitreo::winapi::crt_float {
+namespace vitreo::winapi::inline msvcrt::crt_float {
 
 /// floating_point_string::_mantissa capacity.
 inline constexpr usize kMantissaDigits = 768;
@@ -303,4 +303,4 @@ struct Bits {
 /// @param rc the guest's MXCSR rounding control (0..3).
 Bits to_bits(Result result, const FpString& fp, bool is_double, unsigned rc);
 
-} // namespace vitreo::winapi::crt_float
+} // namespace vitreo::winapi::msvcrt::crt_float

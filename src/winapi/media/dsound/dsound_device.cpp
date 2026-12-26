@@ -3,11 +3,11 @@
 
 #include "winapi/media/dsound/dsound_internal.hpp"
 
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <string_view>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dsound {
 namespace {
 
 constexpr u32 DSCAPS_BYTES = 96;
@@ -16,14 +16,8 @@ constexpr std::string_view kPrimaryCaptureDriver = "Primary Sound Capture Driver
 
 } // namespace
 
-u32 DirectSoundManager::direct_sound_create(GuestAddr guid, GuestAddr output,
-                                            GuestAddr outer, bool version8) {
-    std::lock_guard lock(m_mutex);
-    if (!m_memory || output == 0) return dsound::E_INVALIDARG;
-    (void)write_ptr(output, 0);
-    if (outer != 0) return dsound::CLASS_E_NOAGGREGATION;
+u32 DirectSoundManager::playback_device_error(GuestAddr guid) const {
     if (!m_renderer) return dsound::DSERR_NODRIVER;
-
     // A null GUID selects the default playback device; Vitreo exposes exactly
     // one device, so any other explicit device GUID has no driver.
     if (guid != 0) {
@@ -37,6 +31,37 @@ u32 DirectSoundManager::direct_sound_create(GuestAddr guid, GuestAddr output,
             !guid_equal(requested, DSDEVID_DEFAULTPLAYBACK) &&
             !guid_equal(requested, DSDEVID_DEFAULTVOICEPLAYBACK)) return dsound::DSERR_NODRIVER;
     }
+    return dsound::DS_OK;
+}
+
+u32 DirectSoundManager::initialize(GuestAddr object, GuestAddr guid) {
+    // Learn IDirectSound8::Initialize: binds an object made by
+    // CoCreateInstance to a device, as DirectSoundCreate8 does at creation;
+    // DSERR_ALREADYINITIALIZED once bound. Measured (dsound_cocreate_probe):
+    // a device that does not exist is DSERR_NODRIVER and leaves the object
+    // uninitialized.
+    std::lock_guard lock(m_mutex);
+    Object* state = find_object(object);
+    if (!state || !m_memory) return dsound::DSERR_UNINITIALIZED;
+    if (state->initialized) return dsound::DSERR_ALREADYINITIALIZED;
+    if (const u32 hr = playback_device_error(guid); hr != dsound::DS_OK) return hr;
+    state->initialized = true;
+    return dsound::DS_OK;
+}
+
+bool DirectSoundManager::is_initialized(GuestAddr object) const {
+    std::lock_guard lock(m_mutex);
+    const Object* state = find_object(object);
+    return state != nullptr && state->initialized;
+}
+
+u32 DirectSoundManager::direct_sound_create(GuestAddr guid, GuestAddr output,
+                                            GuestAddr outer, bool version8) {
+    std::lock_guard lock(m_mutex);
+    if (!m_memory || output == 0) return dsound::E_INVALIDARG;
+    (void)write_ptr(output, 0);
+    if (outer != 0) return dsound::CLASS_E_NOAGGREGATION;
+    if (const u32 hr = playback_device_error(guid); hr != dsound::DS_OK) return hr;
     const GuestAddr object = new_object(Vtable::DSound);
     if (object == 0 || !write_ptr(output, object)) return dsound::E_OUTOFMEMORY;
     Object state;
@@ -59,7 +84,7 @@ u32 DirectSoundManager::query_interface(GuestAddr object, GuestAddr iid,
             iid, reinterpret_cast<Byte*>(&requested), sizeof(requested)).is_err()) {
         return dsound::E_INVALIDARG;
     }
-    if (!guid_equal(requested, IID_IUNKNOWN) &&
+    if (!guid_equal(requested, kIID_IUnknown) &&
         !guid_equal(requested, IID_IDIRECTSOUND) &&
         !(state->version8 && guid_equal(requested, IID_IDIRECTSOUND8))) {
         return dsound::E_NOINTERFACE;
@@ -90,7 +115,7 @@ u32 DirectSoundManager::release(GuestAddr object) {
 u32 DirectSoundManager::set_cooperative_level(GuestAddr object, u64 hwnd, u32 level) {
     std::lock_guard lock(m_mutex);
     Object* state = find_object(object);
-    if (!state) return dsound::DSERR_UNINITIALIZED;
+    if (!state || !state->initialized) return dsound::DSERR_UNINITIALIZED;
     if (hwnd == 0 || level < dsound::DSSCL_NORMAL || level > dsound::DSSCL_WRITEPRIMARY) {
         return dsound::E_INVALIDARG;
     }
@@ -104,7 +129,9 @@ u32 DirectSoundManager::set_cooperative_level(GuestAddr object, u64 hwnd, u32 le
 
 u32 DirectSoundManager::get_caps(GuestAddr object, GuestAddr caps) {
     std::lock_guard lock(m_mutex);
-    if (!find_object(object)) return dsound::DSERR_UNINITIALIZED;
+    if (const Object* state = find_object(object); !state || !state->initialized) {
+        return dsound::DSERR_UNINITIALIZED;
+    }
     if (!m_memory || caps == 0) return dsound::E_INVALIDARG;
     if (m_memory->read_u32(caps).value_or(0) != DSCAPS_BYTES) {
         return dsound::E_INVALIDARG;
@@ -265,4 +292,4 @@ u32 DirectSoundManager::get_device_id(GuestAddr source, GuestAddr destination) {
     return dsound::DSERR_NODRIVER;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dsound

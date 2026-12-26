@@ -1,0 +1,60 @@
+#stdout 456
+
+C:\vcmdprobe\work\exitcodes>exit /b 3 
+e1=3
+
+C:\vcmdprobe\work\exitcodes>exit 4 
+e2=4
+e3=1
+e4=0
+e5=7
+e6=0
+e7=0
+e8=0
+c1=7
+c2=300
+c3=-2
+c4=0
+c5=-1
+c6=0
+c7=1
+c8=3
+c9=0
+c10=0
+c11=3
+c12=12
+c13=1073750993
+c14=1
+c15=1
+c16=0
+c17=1
+c18=0
+c19=0
+c20=0
+c21=0
+c22=0
+c23=0
+c24=0
+c25=0
+c26=0
+c27=0
+c28=0
+c29=0
+c30=0
+c31=0
+
+C:\vcmdprobe\work\exitcodes>rem
+c32=0
+c33=0
+c34=0
+c35=0
+c36=1
+c37=0
+c38=0
+c39=1
+c40=0
+c41=1
+
+#stderr 0
+
+#exit 0

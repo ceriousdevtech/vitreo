@@ -4,7 +4,7 @@
 #include "test_vmem_fixture.hpp"
 #include <core/memory/guard_page_traps.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/kernel32/memory/virtual_query.hpp>
 
 // =============================================================================
@@ -57,7 +57,7 @@ TEST_F(VirtualMemoryTest, ProtectRejectsRangeContainingReservedPages) {
 }
 
 TEST(VirtualProtectThunkTest, FailureLastErrorsMatchOracle) {
-    // Audit 01 VirtualProtect #3 — decommitted/bad addr → INVALID_ADDRESS;
+    // Audit 01 VirtualProtect #3 -- decommitted/bad addr → INVALID_ADDRESS;
     // bad protect → INVALID_PARAMETER; null/RO oldProtect → NOACCESS.
     GuestMemory memory;
     VirtualMemoryManager vmm{memory};
@@ -174,6 +174,40 @@ TEST_F(VirtualMemoryTest, PageGuardAllocProtectAndTrip) {
 
     EXPECT_FALSE(vmm.virtual_protect(addr, 0x1000, PAGE_NOACCESS | PAGE_GUARD,
                                      &old));
+}
+
+// The first touch of a guard page (tools/oracle_probe/stack_guard_growth_probe
+// .expected "nonstack touch"): an armed guard page denies every access until
+// trip_guard_page clears it, after which it is a plain page with its base
+// protection (C/104 -> C/4) and a second trip finds nothing.
+TEST_F(VirtualMemoryTest, TripGuardPageClearsOnlyThatPage) {
+    const u64 addr = vmm.virtual_alloc(
+        0, 0x3000, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE | PAGE_GUARD);
+    ASSERT_NE(addr, 0u);
+    EXPECT_FALSE(mem.write_u8(static_cast<GuestAddr>(addr + 0x10), 1).is_ok());
+    EXPECT_FALSE(mem.read_u8(static_cast<GuestAddr>(addr + 0x10)).is_ok());
+
+    EXPECT_TRUE(vmm.trip_guard_page(addr + 0x10));
+    VirtualAllocationQuery q{};
+    ASSERT_TRUE(vmm.virtual_query(addr, q));
+    EXPECT_EQ(q.protect, PAGE_READWRITE);
+    EXPECT_EQ(q.region_size, 0x1000u);
+    EXPECT_TRUE(mem.write_u8(static_cast<GuestAddr>(addr + 0x10), 1).is_ok());
+    EXPECT_FALSE(vmm.trip_guard_page(addr));
+
+    ASSERT_TRUE(vmm.virtual_query(addr + 0x1000, q));
+    EXPECT_EQ(q.protect, PAGE_READWRITE | PAGE_GUARD);
+    EXPECT_FALSE(mem.read_u8(static_cast<GuestAddr>(addr + 0x1000)).is_ok());
+
+    u32 old = 0;
+    ASSERT_TRUE(vmm.virtual_protect(addr + 0x1000, 0x1000, PAGE_READONLY, &old));
+    EXPECT_EQ(old, PAGE_READWRITE | PAGE_GUARD);
+    EXPECT_FALSE(vmm.trip_guard_page(addr + 0x1000));
+
+    const u64 plain = vmm.virtual_alloc(0, 0x1000, MEM_COMMIT | MEM_RESERVE,
+                                        PAGE_READWRITE);
+    ASSERT_NE(plain, 0u);
+    EXPECT_FALSE(vmm.trip_guard_page(plain));
 }
 
 TEST_F(VirtualMemoryTest, UnsupportedProtectionDoesNotBecomeNoAccessSuccess) {

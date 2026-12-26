@@ -4,13 +4,12 @@
 /// export, text and region painting renders through.
 ///
 /// Contract sources: GdiPlusFlat.h, GdiPlusEnums.h (BrushType, HatchStyle,
-/// WrapMode, LinearGradientMode), GdiPlusBrush.h / GdiPlusPath.h, the
-/// Microsoft Learn Brush / SolidBrush / HatchBrush / TextureBrush /
-/// LinearGradientBrush / PathGradientBrush pages, and the winoracle probe
-/// tools/oracle_probe/gdiplus_brush_probe.c (.expected = x64,
-/// .x86.expected = x86), which supplies every default, status code,
-/// geometry rule and rendered colour Learn does not state. The contract
-/// notes and the deliberate deviations are in .docs/contracts/gdiplus/pen_brush.md.
+/// WrapMode, LinearGradientMode), GdiPlusBrush.h / GdiPlusPath.h, the Microsoft
+/// Learn Brush / SolidBrush / HatchBrush / TextureBrush / LinearGradientBrush /
+/// PathGradientBrush pages, and the winoracle probe
+/// tools/oracle_probe/gdiplus_brush_probe.c (.expected = x64, .x86.expected = x86),
+/// which supplies every default, status code, geometry rule and rendered colour
+/// Learn does not state.
 
 #include "winapi/graphics/gdiplus/gdiplus_core.hpp"
 #include "winapi/graphics/gdiplus/gdiplus_image.hpp"
@@ -20,7 +19,7 @@
 
 typedef const struct CGPath* CGPathRef;
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 class RenderScope;
 

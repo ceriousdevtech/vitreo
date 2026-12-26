@@ -1,0 +1,7 @@
+#stdout 0
+
+#stderr 109
+C:\vvbsprobe\scripts\err_compile_next.vbs(3, 1) Microsoft VBScript compilation error: 'loop' without 'do'
+
+
+#exit 1

@@ -6,11 +6,12 @@
 
 #include "runtime/execution/guest_run_loop_internal.hpp"
 #include "core/cpu/state/cpu_state.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "core/memory/guest_memory.hpp"
 #include <vitreo/diagnostics.hpp>
 #include "runtime/diagnostics/pc_trace.hpp"
 #include "runtime/diagnostics/hostcall_ring.hpp"
+#include "runtime/execution/runtime_execution_switches.hpp"
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -18,13 +19,13 @@
 
 /// VITREO_PCTRACE_CALLERDUMP: when a traced-range exception fires, dump guest
 /// bytes around the return address at [rsp]. Names the (runtime-decrypted)
-/// call instruction that sent execution into the traced range — static
+/// call instruction that sent execution into the traced range -- static
 /// disassembly cannot, because protected images only hold those bytes in
 /// memory. Diagnostic only; enabled by env, prints at most a few lines.
 void pctrace_dump_caller(std::FILE* out, vitreo::cpu::CpuState& cpu,
                          vitreo::GuestMemory& memory) {
     static const bool enabled =
-        std::getenv("VITREO_PCTRACE_CALLERDUMP") != nullptr;
+        vitreo::switches::runtime_execution::pctrace_callerdump.enabled();
     if (!enabled) return;
     const auto ret = memory.read_u64(cpu.sp());
     if (ret.is_err()) {
@@ -62,7 +63,7 @@ void dump_fastfail_context(const vitreo::cpu::CpuState& cpu,
                                   vitreo::GuestMemory& memory, vitreo::u64 code) {
     vitreo_pctrace_dump_ring("guest-fast-fail");
     vitreo::diagnostics::dump_hostcalls("guest-fast-fail");
-    // Learn: /cpp/intrinsics/fastfail — x86 INT 0x29 takes the code in ECX;
+    // Learn: /cpp/intrinsics/fastfail -- x86 INT 0x29 takes the code in ECX;
     // x64 in RCX. User-mode termination is STATUS_STACK_BUFFER_OVERRUN
     // (0xC0000409) and "no exception handlers are invoked".
     if (!cpu.is_64bit()) {
@@ -209,12 +210,12 @@ namespace vitreo::cli {
 static void scan_stack_modules(vitreo::cpu::CpuState& cpu, GuestMemory& memory);
 
 
-/// VITREO_PC_WATCH_MEM="<reg>[+<off>]:<dwords>|0xaddr:dwords[,...]" — append
+/// VITREO_PC_WATCH_MEM="<reg>[+<off>]:<dwords>|0xaddr:dwords[,...]" -- append
 /// guest memory a watched frame points at (e.g. "ecx+0x20c:4"), or an absolute
 /// guest address ("0x930000:16"). Registers alone rarely say whether an object
 /// graph was actually built.
 void append_pc_watch_memory(const cpu::CpuState& cpu, GuestMemory& memory) {
-    static const char* spec = std::getenv("VITREO_PC_WATCH_MEM");
+    static const char* spec = switches::runtime_execution::pc_watch_mem.c_str();
     if (spec == nullptr) return;
     static const std::array<const char*, 8> kRegNames{
         "eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi"};
@@ -343,7 +344,7 @@ void dump_fatal_guest_context(vitreo::cpu::CpuState& cpu,
         }
     }
     // Below RSP as well as above: a return address is smashed by a write that
-    // ran BEFORE the RET popped it, so the overwriting data often sits in the
+    // ran before the RET popped it, so the overwriting data often sits in the
     // frame the callee has already released.
     // Reach past the deepest frame the .pdata walk can reach: runtime-generated
     // callers have no unwind info, so the only trace of them is the return
@@ -375,7 +376,7 @@ void dump_fatal_guest_context(vitreo::cpu::CpuState& cpu,
 static void scan_stack_modules(vitreo::cpu::CpuState& cpu, GuestMemory& memory) {
     // Off by default: a runaway recursion prints hundreds of frames, which
     // would bury the ordinary one-frame crash dumps other bring-ups rely on.
-    if (std::getenv("VITREO_STACK_SCAN") == nullptr) return;
+    if (!switches::runtime_execution::stack_scan.read_now()) return;
     auto* mods = module_manager();
     std::fprintf(stderr, "[exc-scan] begin mods=%p rsp=0x%llx\n",
                  (void*)mods, (unsigned long long)cpu.gpr.rsp);

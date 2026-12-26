@@ -1,0 +1,18 @@
+--- a/spirv_msl.cpp
++++ b/spirv_msl.cpp
+@@ -8513,7 +8513,14 @@
+ 	// and there is a risk of concurrent write access to other components,
+ 	// we must cast the access chain to a plain pointer to ensure we only access the exact scalars we expect.
+ 	// The MSL compiler refuses to allow component-level access for any non-packed vector types.
+-	if (!is_packed && (storage == StorageClassStorageBuffer || storage == StorageClassWorkgroup))
++	// Nor may it take the address of a packed vector's element (packed_int3 from a scalar or std430
++	// block layout, e.g. DXC's SSBOs): an atomic on one component needs the same scalar cast. A
++	// packed vector is its scalars, tightly packed, so the cast reads and writes the same bytes.
++	const bool already_cast = expr.compare(0, 9, "((device ") == 0 || expr.compare(0, 14, "((threadgroup ") == 0;
++	// Called at a vector level of an access chain: is_packed is either the vector's own packing or
++	// an earlier cast of this chain (already_cast), which must not be cast twice.
++	if ((!is_packed || !already_cast) &&
++	    (storage == StorageClassStorageBuffer || storage == StorageClassWorkgroup))
+ 	{
+ 		const char *addr_space = storage == StorageClassWorkgroup ? "threadgroup" : "device";
+ 		expr = join("((", addr_space, " ", type_to_glsl(type), "*)&", enclose_expression(expr), ")");

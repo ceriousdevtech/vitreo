@@ -7,11 +7,11 @@
 
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 #include "ipc/hwnd_registry.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 void User32ExtManager::impl_IsWindowUnicode(Marshaler& m) {
     // Learn IsWindowUnicode: TRUE when the window is a native Unicode window.
@@ -37,4 +37,4 @@ void User32ExtManager::impl_GetClassLongA(Marshaler& m) { class_long_get(m, 4); 
 
 void User32ExtManager::impl_GetClassNameA(Marshaler& m) { get_class_name(m, true); }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

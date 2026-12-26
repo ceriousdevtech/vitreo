@@ -26,7 +26,7 @@
   "PathName" type=1 "C:\Windows"
   "PendingInstall" type=4 0
   "RegisteredOrganization" type=1 ""
-  "RegisteredOwner" type=1 "Jared"
+  "RegisteredOwner" type=1 "Owner"
 [HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion] view=32 name=\REGISTRY\MACHINE\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion
   "BaseBuildRevisionNumber" type=4 1
   "BuildBranch" type=1 "ge_release"
@@ -51,7 +51,7 @@
   "SoftwareType" type=1 "System"
   "SystemRoot" type=1 "C:\WINDOWS"
   "UBR" type=4 9711
-  "RegisteredOwner" type=1 "Jared"
+  "RegisteredOwner" type=1 "Owner"
   "RegisteredOrganization" type=1 ""
 [HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\FontSubstitutes] view=64 name=\REGISTRY\MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\FontSubstitutes
   "Arabic Transparent" type=1 "Arial"

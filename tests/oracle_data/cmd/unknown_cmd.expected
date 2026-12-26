@@ -1,0 +1,21 @@
+#stdout 55
+el=9009
+el=9009
+el=9009
+el=3
+el=9009
+el=9009
+ok
+
+#stderr 460
+'nosuchcommand_zz' is not recognized as an internal or external command,
+operable program or batch file.
+'"no such quoted"' is not recognized as an internal or external command,
+operable program or batch file.
+The system cannot find the path specified.
+'.\nope.bat' is not recognized as an internal or external command,
+operable program or batch file.
+'nosuch.exe' is not recognized as an internal or external command,
+operable program or batch file.
+
+#exit 0

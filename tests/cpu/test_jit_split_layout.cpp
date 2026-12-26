@@ -36,8 +36,13 @@ TEST(JitSplitLayout, CrossingBranchesOfEveryClassAreRetargeted) {
     w[6] = arm64::cbz_w(0, -2 * 4);
     w[8] = arm64::b_imm(-1 * 4);
     const std::vector<u32> before = w;
+    ASSERT_TRUE(relocate_split_branches(w.data(), w.size(), 5, 0));
+    EXPECT_EQ(w, before);
     constexpr i64 kDelta = 1000;  // cold placed 1000 words further away
-    ASSERT_TRUE(relocate_split_branches(w.data(), w.size(), 5, kDelta));
+    SplitBranchPlan plan;
+    ASSERT_TRUE(plan.prepare(w.data(), w.size(), 5));
+    EXPECT_EQ(w, before);
+    ASSERT_TRUE(plan.relocate(kDelta));
     EXPECT_EQ(w[0], arm64::b_cond(arm64::NE, (6 + kDelta) * 4));
     EXPECT_EQ(w[1], arm64::cbnz_x(3, (6 + kDelta) * 4));
     EXPECT_EQ(w[2], arm64::tbnz(3, 3, (6 + kDelta) * 4));
@@ -60,13 +65,41 @@ TEST(JitSplitLayout, OutOfRangeCrossingRefusesAndLeavesTheBlockUntouched) {
     EXPECT_EQ(w, before);
 }
 
+TEST(JitSplitLayout, OverflowCrossingsCommitOnlyAfterAllTargetsFit) {
+    constexpr usize kSplit = 32;
+    constexpr i64 kDelta = 1000;
+    std::vector<u32> words(kSplit + 1, kNop);
+    for (usize i = 0; i < kSplit; ++i) {
+        words[i] = arm64::b_imm(static_cast<i64>(kSplit - i) * 4);
+    }
+    words[kSplit - 1] = arm64::tbnz(3, 3, 4);
+    const auto before = words;
+    SplitBranchPlan plan;
+    ASSERT_TRUE(plan.prepare(words.data(), words.size(), kSplit));
+    EXPECT_FALSE(plan.relocate(8192));
+    EXPECT_EQ(words, before);
+
+    ASSERT_TRUE(plan.prepare(words.data(), words.size(), kSplit));
+    ASSERT_TRUE(plan.relocate(kDelta));
+    for (usize i = 0; i < kSplit - 1; ++i) {
+        EXPECT_EQ(words[i], arm64::b_imm((static_cast<i64>(kSplit - i) + kDelta) * 4));
+    }
+    EXPECT_EQ(words[kSplit - 1], arm64::tbnz(3, 3, (1 + kDelta) * 4));
+    EXPECT_EQ(words[kSplit], kNop);
+}
+
 // Branches out of the buffer, and PC-relative forms that cannot be retargeted
 // by a word displacement, are refused rather than guessed about.
 TEST(JitSplitLayout, ExternalTargetsAndOtherPcRelativeFormsRefuse) {
     std::vector<u32> w(3, kNop);
     w[1] = arm64::b_imm(10 * 4);
+    SplitBranchPlan plan;
+    EXPECT_FALSE(plan.prepare(w.data(), w.size(), 2));
+    EXPECT_FALSE(plan.relocate(4));
+    EXPECT_FALSE(relocate_split_branches(w.data(), w.size(), 2, 0));
     EXPECT_FALSE(relocate_split_branches(w.data(), w.size(), 2, 4));
     w[1] = 0x90000000u;  // ADRP X0, .  (4 KiB pages, not words)
+    EXPECT_FALSE(relocate_split_branches(w.data(), w.size(), 2, 0));
     EXPECT_FALSE(relocate_split_branches(w.data(), w.size(), 2, 4));
     w[1] = 0x10000020u | (1u << 29);  // ADR X0, .+1: not a word boundary
     EXPECT_FALSE(relocate_split_branches(w.data(), w.size(), 2, 4));

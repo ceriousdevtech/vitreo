@@ -49,16 +49,20 @@ std::vector<u8> build_cycle_test_dll(bool is_64bit, u64 image_base,
         optional->ImageBase = image_base;
         optional->AddressOfEntryPoint = 0x1000;
         optional->DataDirectory[pe::DIR_EXPORT] = {export_rva, 0x100};
-        optional->DataDirectory[pe::DIR_IMPORT] = {import_rva, 40};
-        optional->DataDirectory[pe::DIR_IAT] = {iat_rva, 2 * thunk_size};
+        if (import_dll) {
+            optional->DataDirectory[pe::DIR_IMPORT] = {import_rva, 40};
+            optional->DataDirectory[pe::DIR_IAT] = {iat_rva, 2 * thunk_size};
+        }
     } else {
         auto* optional = reinterpret_cast<pe::OptionalHeader32*>(
             data.data() + optional_offset);
         optional->ImageBase = static_cast<u32>(image_base);
         optional->AddressOfEntryPoint = 0x1000;
         optional->DataDirectory[pe::DIR_EXPORT] = {export_rva, 0x100};
-        optional->DataDirectory[pe::DIR_IMPORT] = {import_rva, 40};
-        optional->DataDirectory[pe::DIR_IAT] = {iat_rva, 2 * thunk_size};
+        if (import_dll) {
+            optional->DataDirectory[pe::DIR_IMPORT] = {import_rva, 40};
+            optional->DataDirectory[pe::DIR_IAT] = {iat_rva, 2 * thunk_size};
+        }
     }
     auto* coff = reinterpret_cast<pe::CoffHeader*>(
         data.data() + pe_offset + sizeof(u32));
@@ -98,6 +102,8 @@ std::vector<u8> build_cycle_test_dll(bool is_64bit, u64 image_base,
     put_str(0x1150, export_name);
     put_str(0x1180, self_name);
 
+    if (!import_dll) return data;
+
     // IMAGE_IMPORT_DESCRIPTOR { OriginalFirstThunk, TimeDateStamp,
     // ForwarderChain, Name, FirstThunk }, then an all-zero terminator.
     put32(import_rva + 0, ilt_rva);
@@ -112,7 +118,8 @@ std::vector<u8> build_cycle_test_dll(bool is_64bit, u64 image_base,
 }
 
 struct CycleFixture {
-    explicit CycleFixture(bool is_64bit_in) : is_64bit(is_64bit_in) {
+    explicit CycleFixture(bool is_64bit_in, bool cyclic = true)
+        : is_64bit(is_64bit_in) {
         char root_template[] = "/tmp/vitreo_import_cycle_XXXXXX";
         const char* made = ::mkdtemp(root_template);
         EXPECT_NE(made, nullptr);
@@ -124,7 +131,8 @@ struct CycleFixture {
                                              "FuncA", "b.dll", "FuncB"));
         write_test_file(root / "b.dll",
                         build_cycle_test_dll(is_64bit, b_base, "b.dll",
-                                             "FuncB", "a.dll", "FuncA"));
+                                             "FuncB", cyclic ? "a.dll" : nullptr,
+                                             cyclic ? "FuncA" : nullptr));
         EXPECT_TRUE(vfs.mount_drive(
             'C', std::make_unique<capsule::HostFileSystem>(root.c_str()))
                         .is_ok());
@@ -222,6 +230,83 @@ TEST_P(DllNotificationDispatchTest,
     EXPECT_EQ(f.modules.load_library("C:\\a.dll"), a);
     EXPECT_EQ(f.modules.load_library("b.dll"), b);
     EXPECT_EQ(calls.size(), 2u);
+
+    EXPECT_TRUE(f.modules.free_library(a));
+    EXPECT_TRUE(f.modules.free_library(b));
+    EXPECT_EQ(f.modules.get_module_handle("b.dll"), b);
+    EXPECT_TRUE(f.modules.free_library(a));
+    EXPECT_EQ(f.modules.get_module_handle("a.dll"), 0u);
+    EXPECT_EQ(f.modules.get_module_handle("b.dll"), 0u);
+    ASSERT_EQ(calls.size(), 4u);
+    EXPECT_EQ(calls[2].entry, a + 0x1000);
+    EXPECT_EQ(calls[3].entry, b + 0x1000);
+    EXPECT_EQ(calls[2].reason, 0u);
+    EXPECT_EQ(calls[3].reason, 0u);
+    EXPECT_EQ(calls[3].a_iat, b + 0x1010);
+    EXPECT_EQ(calls[3].b_iat, a + 0x1010);
+}
+
+TEST_P(DllNotificationDispatchTest, StaticImportRetainsAnExplicitlyLoadedDependency) {
+    // Native x86/x64 loader_dependency_probe.expected: dropping the explicit
+    // reference leaves the IAT target mapped, even on FreeLibrary of its
+    // borrowed HMODULE. The importer detaches before the dependency.
+    CycleFixture f(GetParam(), false);
+    std::vector<GuestAddr> detached;
+    f.modules.set_guest_call([&](GuestAddr entry, const u64* args, usize,
+                                 bool) -> u64 {
+        if (args[1] == 0) {
+            EXPECT_TRUE(f.memory.read_u8(f.b_base + 0x1010).is_ok());
+            detached.push_back(entry);
+        }
+        return 1;
+    });
+    const GuestAddr b = f.modules.load_library("C:\\b.dll");
+    ASSERT_EQ(b, f.b_base);
+    const GuestAddr a = f.modules.load_library("C:\\a.dll");
+    ASSERT_EQ(a, f.a_base);
+    EXPECT_EQ(f.iat(a), b + 0x1010);
+
+    set_last_error(0x1234);
+    EXPECT_TRUE(f.modules.free_library(b));
+    EXPECT_EQ(get_last_error(), 0x1234u);
+    EXPECT_EQ(f.modules.get_module_handle("b.dll"), b);
+    EXPECT_TRUE(f.modules.free_library(b));
+    EXPECT_EQ(get_last_error(), 0x1234u);
+    EXPECT_TRUE(f.memory.read_u8(f.iat(a)).is_ok());
+    EXPECT_TRUE(detached.empty());
+
+    EXPECT_TRUE(f.modules.free_library(a));
+    EXPECT_EQ(get_last_error(), 0x1234u);
+    EXPECT_EQ(detached, (std::vector<GuestAddr>{a + 0x1000, b + 0x1000}));
+    EXPECT_EQ(f.modules.get_module_handle("b.dll"), 0u);
+    EXPECT_FALSE(f.memory.read_u8(b + 0x1010).is_ok());
+}
+
+TEST_P(DllNotificationDispatchTest, FailedImporterRollsBackItsDependencyReference) {
+    CycleFixture f(GetParam(), false);
+    std::vector<GuestAddr> detached;
+    f.modules.set_guest_call([&](GuestAddr entry, const u64* args, usize,
+                                 bool) -> u64 {
+        if (args[1] == 0) {
+            detached.push_back(entry);
+            return 1;
+        }
+        return entry == f.b_base + 0x1000;
+    });
+    EXPECT_EQ(f.modules.load_library("C:\\a.dll"), 0u);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_DLL_INIT_FAILED);
+    EXPECT_EQ(detached, (std::vector<GuestAddr>{f.a_base + 0x1000,
+                                               f.b_base + 0x1000}));
+    EXPECT_EQ(f.modules.get_module_handle("b.dll"), 0u);
+
+    const GuestAddr b = f.modules.load_library("C:\\b.dll");
+    ASSERT_EQ(b, f.b_base);
+    detached.clear();
+    EXPECT_EQ(f.modules.load_library("C:\\a.dll"), 0u);
+    EXPECT_EQ(detached, (std::vector<GuestAddr>{f.a_base + 0x1000}));
+    EXPECT_EQ(f.modules.get_module_handle("b.dll"), b);
+    EXPECT_TRUE(f.modules.free_library(b));
+    EXPECT_EQ(f.modules.get_module_handle("b.dll"), 0u);
 }
 
 TEST_P(DllNotificationDispatchTest,
@@ -258,6 +343,27 @@ TEST_P(DllNotificationDispatchTest,
     ASSERT_EQ(calls.size(), 2u);
     EXPECT_EQ(calls[0].entry, f.b_base + 0x1000);
     EXPECT_EQ(calls[1].entry, a + 0x1000);
+}
+
+TEST_P(DllNotificationDispatchTest, FailedCycleRootDetachesItsAttachedPeer) {
+    CycleFixture f(GetParam());
+    std::vector<GuestAddr> detached;
+    f.modules.set_guest_call([&](GuestAddr entry, const u64* args, usize,
+                                 bool) -> u64 {
+        if (args[1] == 0) {
+            EXPECT_TRUE(f.memory.read_u8(f.a_base + 0x1010).is_ok());
+            EXPECT_TRUE(f.memory.read_u8(f.b_base + 0x1010).is_ok());
+            detached.push_back(entry);
+            return 1;
+        }
+        return entry == f.b_base + 0x1000;
+    });
+    EXPECT_EQ(f.modules.load_library("C:\\a.dll"), 0u);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_DLL_INIT_FAILED);
+    EXPECT_EQ(detached, (std::vector<GuestAddr>{f.a_base + 0x1000,
+                                               f.b_base + 0x1000}));
+    EXPECT_EQ(f.modules.get_module_handle("a.dll"), 0u);
+    EXPECT_EQ(f.modules.get_module_handle("b.dll"), 0u);
 }
 
 // Process start-up: the main EXE's static imports are bound before any guest

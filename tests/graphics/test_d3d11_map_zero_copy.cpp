@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file test_d3d11_map_zero_copy.cpp
-/// @brief WS6: ID3D11DeviceContext::Map / Unmap of DYNAMIC and STAGING
-///        buffers on the zero-copy ring, against the real Metal device.
+/// @brief ID3D11DeviceContext::Map / Unmap of DYNAMIC and STAGING buffers on
+///        the zero-copy ring, against the real Metal device.
 ///
 /// Expected values come from Windows: the MAP matrix, re-Map and STAGING
 /// rows of tests/oracle_data/d3d11_a06_resource_ops_probe.expected (read
@@ -53,7 +53,7 @@ class D3D11MapZeroCopyTest : public VtFeedbackTest {
 protected:
     void TearDown() override {
         if (hold) (void)hold->signal_cpu(~0ull >> 1);
-        graphics::MetalSubmitQueue::instance().drain();
+        ::vitreo::graphics::MetalSubmitQueue::instance().drain();
         d3d11_ws6_override_for_test(std::nullopt);
         VtFeedbackTest::TearDown();
     }
@@ -68,12 +68,12 @@ protected:
                 (void)hold->signal_cpu(~0ull >> 1);
                 hold.reset();
             }
-            graphics::MetalSubmitQueue::instance().drain();
+            ::vitreo::graphics::MetalSubmitQueue::instance().drain();
         }
     }
     /// Everything recorded from here waits until release().
     void gate() {
-        auto& backend = graphics::MetalDevice::instance();
+        auto& backend = ::vitreo::graphics::MetalDevice::instance();
         ASSERT_TRUE(backend.supports_fences());
         hold = backend.create_fence(0);
         ASSERT_TRUE(hold && hold->valid());
@@ -146,7 +146,7 @@ protected:
         d3d11.impl_BufferMethod(marshaler, 2);  // IUnknown::Release
     }
 
-    std::shared_ptr<graphics::BackendFence> hold;
+    std::shared_ptr<::vitreo::graphics::BackendFence> hold;
     GuestAddr m_cs{0};
     GuestAddr m_scratch{0};
 };
@@ -308,8 +308,8 @@ TEST_F(D3D11MapZeroCopyTest, DynamicMapPointsIntoTheRingAndUnmapPublishesNothing
     ASSERT_NE(ring_address, 0u) << "a DYNAMIC buffer lives on the ring";
     gate();
     dispatch(cb, uav);  // the slice is in use from here
-    const auto pool_before = graphics::metal_discard_pool_stats();
-    const u64 hazards_before = graphics::metal_buffer_hazard_writes();
+    const auto pool_before = ::vitreo::graphics::metal_discard_pool_stats();
+    const u64 hazards_before = ::vitreo::graphics::metal_buffer_hazard_writes();
     const Mapped m = map(cb, 0, kDiscard);
     ASSERT_EQ(m.hr, d3d11::S_OK);
     EXPECT_EQ(m.data, D3D11Ws6TestPeer::guest(d3d11, cb))
@@ -317,10 +317,10 @@ TEST_F(D3D11MapZeroCopyTest, DynamicMapPointsIntoTheRingAndUnmapPublishesNothing
     EXPECT_NE(m.data, ring_address) << "the busy slice was left to the GPU";
     write_bytes(m.data, 0x42, 65536);
     unmap(cb, 0);
-    const auto pool_after = graphics::metal_discard_pool_stats();
+    const auto pool_after = ::vitreo::graphics::metal_discard_pool_stats();
     EXPECT_EQ(pool_after.bytes, pool_before.bytes)
         << "Unmap renamed nothing into the DISCARD pool";
-    EXPECT_EQ(graphics::metal_buffer_hazard_writes(), hazards_before);
+    EXPECT_EQ(::vitreo::graphics::metal_buffer_hazard_writes(), hazards_before);
     const Mapped again = map(cb, 0, kNoOverwrite);
     ASSERT_EQ(again.hr, d3d11::S_OK);
     EXPECT_EQ(again.data, m.data) << "NO_OVERWRITE maps the current slice";
@@ -354,7 +354,7 @@ TEST_F(D3D11MapZeroCopyTest, MappableDefaultBufferUsesTheRing) {
         const Mapped discard = map(buf, 0, kDiscard);
         EXPECT_EQ(discard.hr, d3d11::E_INVALIDARG);
 
-        const u64 hazards_before = graphics::metal_buffer_hazard_writes();
+        const u64 hazards_before = ::vitreo::graphics::metal_buffer_hazard_writes();
         const Mapped m = map(buf, 0, kNoOverwrite);
         ASSERT_EQ(m.hr, d3d11::S_OK);
         if (ring) EXPECT_EQ(m.data, ring_address);
@@ -363,7 +363,7 @@ TEST_F(D3D11MapZeroCopyTest, MappableDefaultBufferUsesTheRing) {
         write_bytes(m.data, 0x5A, 64);
         unmap(buf, 0);
         if (ring) {
-            EXPECT_EQ(graphics::metal_buffer_hazard_writes(), hazards_before)
+            EXPECT_EQ(::vitreo::graphics::metal_buffer_hazard_writes(), hazards_before)
                 << "Unmap of ring storage uploads nothing";
         }
         const Mapped again = map(buf, 0, kNoOverwrite);

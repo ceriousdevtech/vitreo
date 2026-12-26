@@ -1,0 +1,643 @@
+== x64
+-- clipboard
+initial owner=null eo=0000dead viewer=null ev=0000dead open=null ew=0000dead
+open_a ret=00000001 err=0000dead
+after_open_a owner=null eo=0000dead viewer=null ev=0000dead open=a ew=0000dead
+empty ret=00000001 err=0000dead
+after_empty owner=a eo=0000dead viewer=null ev=0000dead open=a ew=0000dead
+setdata ret=00000001 err=00000000
+close ret=00000001 err=0000dead
+after_close owner=a eo=0000dead viewer=null ev=0000dead open=null ew=0000dead
+open_null ret=00000001 err=0000dead
+after_open_null owner=a eo=0000dead viewer=null ev=0000dead open=null ew=0000dead
+empty_null ret=00000001 err=0000dead
+after_empty_null owner=null eo=0000dead viewer=null ev=0000dead open=null ew=0000dead
+close_null ret=00000001 err=0000dead
+after_close_null owner=null eo=0000dead viewer=null ev=0000dead open=null ew=0000dead
+open_b ret=00000001 err=0000dead
+empty_b ret=00000001 err=0000dead
+close_b ret=00000001 err=0000dead
+owned_by_b owner=b eo=0000dead viewer=null ev=0000dead open=null ew=0000dead
+after_destroy_b owner=null eo=0000dead viewer=null ev=0000dead open=null ew=0000dead
+setviewer_a next=null err=0000dead
+viewer_a owner=null eo=0000dead viewer=a ev=0000dead open=null ew=0000dead
+setviewer_c next=a err=0000dead
+viewer_c owner=null eo=0000dead viewer=b ev=0000dead open=null ew=0000dead
+changechain_c ret=00000001 err=0000dead
+after_change_c owner=null eo=0000dead viewer=a ev=0000dead open=null ew=0000dead
+after_destroy_c owner=null eo=0000dead viewer=a ev=0000dead open=null ew=0000dead
+after_destroy_a owner=null eo=0000dead viewer=null ev=0000dead open=null ew=0000dead
+-- scrollwindowex
+client rect=0,0,200,200
+bad_hwnd ret=0 err=00000578 rc=-858993460,-858993460,-858993460,-858993460 rgn=0: erase=1 paint=1 move=1
+null_hwnd ret=0 err=00000578 rc=-858993460,-858993460,-858993460,-858993460 rgn=0: erase=1 paint=1 move=1
+pattern 0,0=804000 5,5=804005 0,89=804059 0,90=80405a 0,189=8040bd 0,190=8040be 0,199=8040c7 100,50=00ff00 90,50=804032 110,50=804032 199,199=8040c7
+up10_noflags ret=2 err=0000dead rc=0,190,200,200 rgn=1:[0,190,200,200] erase=0 paint=0 move=0
+up10_noflags_upd upd=1 rgn=0:
+up10_noflags_px 0,0=80400a 5,5=80400f 0,89=804063 0,90=804064 0,189=8040c7 0,190=8040be 0,199=8040c7 100,50=00ff00 90,50=80403c 110,50=80403c 199,199=8040c7
+down10_inval ret=2 err=0000dead rc=0,0,200,10 rgn=1:[0,0,200,10] erase=0 paint=0 move=0
+down10_inval_upd upd=2 rgn=1:[0,0,200,10]
+down10_inval_px 0,0=804000 5,5=804005 0,89=80404f 0,90=804050 0,189=8040b3 0,190=8040b4 0,199=8040bd 100,50=00ff00 90,50=804028 110,50=804028 199,199=8040bd
+right10_inval_erase ret=2 err=0000dead rc=0,0,10,200 rgn=1:[0,0,10,200] erase=0 paint=0 move=0
+right10_inval_erase_upd upd=2 rgn=1:[0,0,10,200]
+right10_beginpaint ferase=0 erase_msgs=1 rc=0,0,10,200
+erase_only ret=2 err=0000dead rc=0,190,200,200 rgn=1:[0,190,200,200] erase=0 paint=0 move=0
+erase_only_upd upd=1 rgn=0:
+diag_inval ret=3 err=0000dead rc=0,0,200,200 rgn=2:[0,0,10,190][0,190,200,200] erase=0 paint=0 move=0
+diag_inval_upd upd=3 rgn=2:[0,0,10,190][0,190,200,200]
+diag_inval_px 0,0=804000 5,5=804005 0,89=804059 0,90=80405a 0,189=8040bd 0,190=8040be 0,199=8040c7 100,50=80403c 90,50=80403c 110,50=00ff00 199,199=8040c7
+rect_inval ret=2 err=0000dead rc=20,110,120,120 rgn=1:[20,110,120,120] erase=0 paint=0 move=0
+rect_inval_upd upd=2 rgn=1:[20,110,120,120]
+rect_inval_px 0,0=804000 5,5=804005 0,89=804059 0,90=80405a 0,189=8040bd 0,190=8040be 0,199=8040c7 100,50=00ff00 90,50=80403c 110,50=80403c 199,199=8040c7
+clip_inval ret=2 err=0000dead rc=0,0,200,10 rgn=1:[0,0,200,10] erase=0 paint=0 move=0
+clip_inval_upd upd=2 rgn=1:[0,0,200,10]
+clip_inval_px 0,0=804000 5,5=804005 0,89=80404f 0,90=804050 0,189=8040bd 0,190=8040be 0,199=8040c7 100,50=00ff00 90,50=804028 110,50=804028 199,199=8040c7
+rect_clip_inval ret=2 err=0000dead rc=20,20,120,30 rgn=1:[20,20,120,30] erase=0 paint=0 move=0
+rect_clip_inval_upd upd=2 rgn=1:[20,20,120,30]
+rect_outside ret=1 err=0000dead rc=0,0,0,0 rgn=0: erase=0 paint=0 move=0
+rect_empty ret=1 err=0000dead rc=0,0,0,0 rgn=0: erase=0 paint=0 move=0
+rect_inverted ret=1 err=0000dead rc=0,0,0,0 rgn=0: erase=0 paint=0 move=0
+zero_delta ret=1 err=0000dead rc=0,0,0,0 rgn=0: erase=0 paint=0 move=0
+huge_delta ret=2 err=0000dead rc=0,0,200,200 rgn=1:[0,0,200,200] erase=0 paint=0 move=0
+huge_delta_upd upd=2 rgn=1:[0,0,200,200]
+no_outputs ret=2 err=0000dead erase=0 paint=0 move=0
+bad_hrgn ret=0 err=00000006
+unknown_flag ret=2 err=0000dead rc=0,190,200,200 rgn=1:[0,190,200,200] erase=0 paint=0 move=0
+unknown_flag_hi ret=2 err=0000dead rc=0,190,200,200 rgn=1:[0,190,200,200] erase=0 paint=0 move=0
+pre_inval_noflags ret=3 err=0000dead rc=0,40,200,200 rgn=2:[10,40,40,60][0,190,200,200] erase=0 paint=0 move=0
+pre_inval_noflags_upd upd=2 rgn=1:[10,50,40,60]
+pre_inval_rect ret=3 err=0000dead rc=20,40,120,120 rgn=2:[20,40,40,60][20,110,120,120] erase=0 paint=0 move=0
+pre_inval_rect_upd upd=3 rgn=3:[20,40,40,50][10,50,40,60][20,110,120,120]
+smooth200 ret=2 err=0000dead rc=0,190,200,200 rgn=1:[0,190,200,200] erase=1 paint=0 move=0
+smooth200_time ge150=1 lt50=0 ms=203
+smooth200_erasebox rect=0,0,200,200
+smooth200_upd upd=2 rgn=1:[0,190,200,200]
+smooth200_px 0,0=ffffff 5,5=ffffff 0,89=ffffff 0,90=ffffff 0,189=ffffff 0,190=ffffff 0,199=ffffff 100,50=ffffff 90,50=ffffff 110,50=ffffff 199,199=ffffff
+smooth0 ret=2 err=0000dead rc=0,190,200,200 rgn=1:[0,190,200,200] erase=1 paint=0 move=0
+smooth0_time lt50=0 ms=203
+smooth50_inval_erase ret=2 err=0000dead rc=0,190,200,200 rgn=1:[0,190,200,200] erase=11 paint=0 move=0
+smooth50_time ms=63
+smooth50_erasebox rect=0,190,200,200
+smooth50_upd upd=2 rgn=1:[0,190,200,200]
+smooth50_px 0,0=ffffff 5,5=ffffff 0,89=ffffff 0,90=ffffff 0,189=ffffff 0,190=ffffff 0,199=ffffff 100,50=ffffff 90,50=ffffff 110,50=ffffff 199,199=ffffff
+smooth50_noinval ret=2 err=0000dead rc=0,199,200,200 rgn=1:[0,199,200,200] erase=1 paint=0 move=0
+smooth50_noinval_time ms=47
+smooth50_noinval_erasebox rect=0,0,200,200
+smooth50_noinval_upd upd=1 rgn=0:
+smooth50_noinval_px 0,0=ffffff 5,5=ffffff 0,89=ffffff 0,90=ffffff 0,189=ffffff 0,190=ffffff 0,199=ffffff 100,50=ffffff 90,50=ffffff 110,50=ffffff 199,199=ffffff
+uieffects on=1
+children_before in_x=30 in_y=30 part_x=110 part_y=110 out_x=150 out_y=10
+children_noflag ret=2 err=0000dead rc=20,110,120,120 rgn=1:[20,110,120,120] erase=0 paint=0 move=0
+children_noflag_pos in_x=30 in_y=30 part_x=110 part_y=110 out_x=150 out_y=10
+children_scroll ret=2 err=0000dead rc=20,110,120,120 rgn=1:[20,110,120,120] erase=0 paint=0 move=1
+children_scroll_pos in_x=30 in_y=20 part_x=110 part_y=100 out_x=150 out_y=10
+children_scroll_upd upd=2 rgn=1:[20,110,120,120]
+children_scroll_all ret=3 err=0000dead rc=0,0,200,200 rgn=2:[0,0,200,5][0,5,5,200] erase=0 paint=0 move=3
+children_scroll_all_pos in_x=35 in_y=25 part_x=115 part_y=105 out_x=155 out_y=15
+children_scroll_clip ret=3 err=0000dead rc=0,0,200,100 rgn=2:[0,0,200,5][0,5,5,100] erase=0 paint=0 move=3
+children_scroll_clip_pos in_x=40 in_y=30 part_x=120 part_y=110 out_x=160 out_y=20
+scrollwindow_null ret=1 err=0000dead erase=0 move=3
+scrollwindow_null_pos in_x=40 in_y=20 part_x=120 part_y=100 out_x=160 out_y=10
+scrollwindow_null_upd upd=2 rgn=1:[0,190,200,200]
+scrollwindow_null_paint ferase=0 erase_msgs=1
+scrollwindow_rect ret=1 err=0000dead move=0
+scrollwindow_rect_pos in_x=40 in_y=20 part_x=120 part_y=100 out_x=160 out_y=10
+scrollwindow_rect_upd upd=2 rgn=1:[20,20,120,30]
+scrollwindow_clip ret=1 err=0000dead move=3
+scrollwindow_clip_pos in_x=40 in_y=30 part_x=120 part_y=110 out_x=160 out_y=20
+scrollwindow_clip_upd upd=2 rgn=1:[0,0,200,10]
+scrollwindow_bad ret=0 err=00000578
+clipchildren_inval ret=3 err=0000dead rc=0,20,200,200 rgn=2:[30,20,50,30][0,190,200,200] erase=0 paint=0 move=0
+clipchildren_inval_upd upd=3 rgn=2:[30,20,50,30][0,190,200,200]
+caret_noflag ret=2 err=0000dead rc=0,190,200,200 rgn=1:[0,190,200,200] erase=0 paint=0 move=0
+caret_noflag_pos x=50 y=50
+caret_children ret=2 err=0000dead rc=0,190,200,200 rgn=1:[0,190,200,200] erase=0 paint=0 move=0
+caret_children_pos x=50 y=40
+caret_children_outside ret=2 err=0000dead rc=20,110,120,120 rgn=1:[20,110,120,120] erase=0 paint=0 move=0
+caret_children_outside_pos x=150 y=150
+hidden_inval ret=1 err=0000dead rc=0,0,0,0 rgn=0: erase=0 paint=0 move=0
+hidden_upd upd=1 rgn=0:
+-- getscrollbarinfo
+sizeof_sbi=60
+metrics cxvscroll=17 cyhscroll=17 cyvscroll=17 cxhscroll=17 cyvthumb=17 cxhthumb=17
+sbwin w=216 h=189 cw=183 ch=133 cx=8 cy=31
+default_v ret=1 err=0000dead rc(win)=191,31,208,164 line=17 ttop=17 tbot=34 res=00000000 st=00000000,00000000,00008000,00000000,00000000,00000000
+default_h ret=1 err=0000dead rc(win)=8,164,191,181 line=17 ttop=17 tbot=34 res=00000000 st=00000000,00000000,00008000,00000000,00000000,00000000
+v_pos0 ret=1 err=0000dead rc(win)=191,31,208,164 line=17 ttop=17 tbot=27 res=00000000 st=00000000,00000000,00008000,00000000,00000000,00000000
+v_pos45 ret=1 err=0000dead rc(win)=191,31,208,164 line=17 ttop=62 tbot=72 res=00000000 st=00000000,00000000,00000000,00000000,00000000,00000000
+v_pos90 ret=1 err=0000dead rc(win)=191,31,208,164 line=17 ttop=106 tbot=116 res=00000000 st=00000000,00000000,00000000,00000000,00008000,00000000
+v_page0 ret=1 err=0000dead rc(win)=191,31,208,164 line=17 ttop=58 tbot=75 res=00000000 st=00000000,00000000,00000000,00000000,00000000,00000000
+v_disabled_noscroll ret=1 err=0000dead rc(win)=191,31,208,164 line=17 ttop=16 tbot=115 res=00000000 st=00000001,00000001,00000001,00000000,00000001,00000001
+enable_disable_both ret=00000000 err=0000dead
+v_esb_disable_both ret=1 err=0000dead rc(win)=191,31,208,164 line=17 ttop=47 tbot=57 res=00000000 st=00000001,00000001,00000001,00000000,00000001,00000001
+enable_disable_up ret=00000000 err=0000dead
+v_esb_disable_up ret=1 err=0000dead rc(win)=191,31,208,164 line=17 ttop=47 tbot=57 res=00000000 st=00000001,00000001,00000001,00000000,00000001,00000001
+enable_both ret=00000001 err=0000dead
+h_pos200 ret=1 err=0000dead rc(win)=8,164,191,181 line=17 ttop=77 tbot=92 res=00000000 st=00000000,00000000,00000000,00000000,00000000,00000000
+objid_client ret=77 err=0000dead rc(win)=-39,-38,-37,-36 line=5 ttop=6 tbot=7 res=00000008 st=00000100,00000101,00000102,00000103,00000104,00000105
+objid_client_sbm calls=1
+objid_window ret=0 err=00000057 cb_after=0000003c rc0_after=cccccccc
+objid_menu ret=0 err=00000057 cb_after=0000003c rc0_after=cccccccc
+objid_5 ret=0 err=00000057 cb_after=0000003c rc0_after=cccccccc
+cb_zero ret=0 err=00000057 cb_after=00000000 rc0_after=cccccccc
+cb_minus4 ret=0 err=00000057 cb_after=00000038 rc0_after=cccccccc
+cb_plus4 ret=0 err=00000057 cb_after=00000040 rc0_after=cccccccc
+null_psbi ret=0 err=000003e6 cb_after=0000003c rc0_after=cccccccc
+bad_hwnd ret=0 err=00000578 cb_after=0000003c rc0_after=cccccccc
+null_hwnd ret=0 err=00000578 cb_after=0000003c rc0_after=cccccccc
+h_hidden ret=1 err=0000dead rc(win)=-40,-40,-40,-40 line=0 ttop=0 tbot=0 res=00000000 st=00008000,00000000,00000000,00000000,00000000,00000000
+plain_v ret=1 err=0000dead rc(win)=-40,-40,-40,-40 line=0 ttop=0 tbot=0 res=00000000 st=00008000,00000000,00000000,00000000,00000000,00000000
+plain_h ret=1 err=0000dead rc(win)=-40,-40,-40,-40 line=0 ttop=0 tbot=0 res=00000000 st=00008000,00000000,00000000,00000000,00000000,00000000
+tiny_v ret=1 err=0000dead rc(win)=111,31,128,52 line=10 ttop=6 tbot=14 res=00000000 st=00000000,00000000,00000000,00000000,00000000,00000000
+tinier_v ret=1 err=0000dead rc(win)=-40,-40,-40,-40 line=0 ttop=0 tbot=0 res=00000000 st=00010000,00000000,00000000,00000000,00000000,00000000
+leftscroll_v ret=1 err=0000dead rc(win)=8,31,25,142 line=17 ttop=17 tbot=25 res=00000000 st=00000000,00000000,00008000,00000000,00000000,00000000
+control_client ret=1 err=0000dead rc(win)=0,0,17,100 line=17 ttop=30 tbot=38 res=cccccccc st=00000000,00000000,00000000,00000000,00000000,00000000
+control_vscroll ret=1 err=0000dead rc(win)=-58,-81,-58,-81 line=0 ttop=0 tbot=0 res=00000000 st=00008000,00000000,00000000,00000000,00000000,00000000
+control_sbm ret=1 ttop=30 tbot=38
+hcontrol_client ret=1 err=0000dead rc(win)=0,0,100,17 line=17 ttop=30 tbot=38 res=cccccccc st=00000000,00000000,00000000,00000000,00000000,00000000
+-- getmenubarinfo
+sizeof_mbi=48
+mbwin w=416 h=259 cw=400 ch=200 cx=8 cy=51 cymenu=20 cymenusize=19 cxmenusize=19 cycaption=23 cxsize=36 cysize=22 cxsmicon=16 cxframe=8 cxpadded=0
+menutext File cx=18 cy=15
+menutext Edit cx=20 cy=15
+menutext View cx=25 cy=15
+menutext Help me cx=45 cy=15
+menutext &File cx=28 cy=15
+menufont height=-12 tmheight=15 avecw=6
+menu_item_0 ret=1 err=0000dead rc(win)=8,31,408,50 hmenu=bar hwndmenu=null barfocused=0 focused=0 flagsword=00000000
+menu_item_1 ret=1 err=0000dead rc(win)=8,31,40,50 hmenu=bar hwndmenu=null barfocused=0 focused=0 flagsword=00000000
+menu_item_2 ret=1 err=0000dead rc(win)=40,31,74,50 hmenu=bar hwndmenu=null barfocused=0 focused=0 flagsword=00000000
+menu_item_3 ret=1 err=0000dead rc(win)=74,31,113,50 hmenu=bar hwndmenu=null barfocused=0 focused=0 flagsword=00000000
+menu_item_4 ret=1 err=0000dead rc(win)=113,31,127,50 hmenu=bar hwndmenu=null barfocused=0 focused=0 flagsword=00000000
+menu_item_5 ret=1 err=0000dead rc(win)=127,31,186,50 hmenu=bar hwndmenu=null barfocused=0 focused=0 flagsword=00000000
+menu_item_6 ret=0 err=0000dead cb_after=00000030
+itemrect i=0 ret=1 err=0000dead rc(win)=8,31,40,50
+itemrect i=1 ret=1 err=0000dead rc(win)=40,31,74,50
+itemrect i=2 ret=1 err=0000dead rc(win)=74,31,113,50
+itemrect i=3 ret=1 err=0000dead rc(win)=113,31,127,50
+itemrect i=4 ret=1 err=0000dead rc(win)=127,31,186,50
+menu_item_neg1 ret=0 err=0000dead cb_after=00000030
+sysmenu_0 ret=1 err=0000dead rc(win)=8,8,30,30 hmenu=other hwndmenu=null barfocused=0 focused=0 flagsword=00000000
+sysmenu_1 ret=1 err=0000dead rc(win)=8,8,30,30 hmenu=other hwndmenu=null barfocused=0 focused=0 flagsword=00000000
+sysmenu_2 ret=0 err=0000dead cb_after=00000030
+client_0 ret=0 err=00000579 cb_after=00000030
+window_0 ret=0 err=0000dead cb_after=00000030
+hscroll_0 ret=0 err=0000dead cb_after=00000030
+objid_7 ret=0 err=0000dead cb_after=00000030
+cb_zero ret=0 err=00000057 cb_after=00000000
+cb_minus4 ret=0 err=00000057 cb_after=0000002c
+cb_plus4 ret=0 err=00000057 cb_after=00000034
+null_pmbi ret=0 err=000003e6 cb_after=00000030
+bad_hwnd ret=0 err=00000578 cb_after=00000030
+null_hwnd ret=0 err=00000578 cb_after=00000030
+narrow w=136 cy=70 ch=122
+narrow_item_0 ret=1 err=0000dead rc(win)=8,31,128,69 hmenu=bar hwndmenu=null barfocused=0 focused=0 flagsword=00000000
+narrow_item_1 ret=1 err=0000dead rc(win)=8,31,40,50 hmenu=bar hwndmenu=null barfocused=0 focused=0 flagsword=00000000
+narrow_item_2 ret=1 err=0000dead rc(win)=40,31,74,50 hmenu=bar hwndmenu=null barfocused=0 focused=0 flagsword=00000000
+narrow_item_3 ret=1 err=0000dead rc(win)=74,31,113,50 hmenu=bar hwndmenu=null barfocused=0 focused=0 flagsword=00000000
+narrow_item_4 ret=1 err=0000dead rc(win)=8,50,22,69 hmenu=bar hwndmenu=null barfocused=0 focused=0 flagsword=00000000
+narrow_item_5 ret=1 err=0000dead rc(win)=22,50,81,69 hmenu=bar hwndmenu=null barfocused=0 focused=0 flagsword=00000000
+wrap inner=120 8,31-40 40,31-74 74,31-113 8,50-22 22,50-81
+wrap inner=121 8,31-40 40,31-74 74,31-113 8,50-22 22,50-81
+wrap inner=122 8,31-40 40,31-74 74,31-113 8,50-22 22,50-81
+wrap inner=123 8,31-40 40,31-74 74,31-113 8,50-22 22,50-81
+wrap inner=124 8,31-40 40,31-74 74,31-113 8,50-22 22,50-81
+wrap inner=125 8,31-40 40,31-74 74,31-113 8,50-22 22,50-81
+wrap inner=126 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=127 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=128 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=129 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=130 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=131 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=132 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=133 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=134 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=135 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=136 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=137 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=138 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=139 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=140 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=141 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=142 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=143 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=144 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=145 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=146 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=147 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=148 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=149 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=150 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=151 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=152 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=153 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=154 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=155 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=156 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=157 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=158 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=159 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=160 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=161 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=162 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=163 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=164 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=165 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=166 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=167 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=168 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=169 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=170 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=171 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=172 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=173 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=174 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=175 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=176 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=177 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=178 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=179 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=180 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=181 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=182 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=183 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=184 8,31-40 40,31-74 74,31-113 113,31-127 8,50-67
+wrap inner=185 8,31-40 40,31-74 74,31-113 113,31-127 127,31-186
+wrap inner=186 8,31-40 40,31-74 74,31-113 113,31-127 127,31-186
+wrap inner=187 8,31-40 40,31-74 74,31-113 113,31-127 127,31-186
+wrap inner=188 8,31-40 40,31-74 74,31-113 113,31-127 127,31-186
+wrap inner=189 8,31-40 40,31-74 74,31-113 113,31-127 127,31-186
+wrap inner=190 8,31-40 40,31-74 74,31-113 113,31-127 127,31-186
+wrap inner=191 8,31-40 40,31-74 74,31-113 113,31-127 127,31-186
+wrap inner=192 8,31-40 40,31-74 74,31-113 113,31-127 127,31-186
+wrap inner=193 8,31-40 40,31-74 74,31-113 113,31-127 127,31-186
+wrap inner=194 8,31-40 40,31-74 74,31-113 113,31-127 127,31-186
+wrap inner=195 8,31-40 40,31-74 74,31-113 113,31-127 127,31-186
+wrap inner=196 8,31-40 40,31-74 74,31-113 113,31-127 127,31-186
+wrap inner=197 8,31-40 40,31-74 74,31-113 113,31-127 127,31-186
+wrap inner=198 8,31-40 40,31-74 74,31-113 113,31-127 127,31-186
+wrap inner=199 8,31-40 40,31-74 74,31-113 113,31-127 127,31-186
+wrap inner=200 8,31-40 40,31-74 74,31-113 113,31-127 127,31-186
+plain_menu_0 ret=0 err=0000dead cb_after=00000030
+plain_sysmenu_0 ret=1 err=0000dead rc(win)=8,8,30,30 hmenu=other hwndmenu=null barfocused=0 focused=0 flagsword=00000000
+nosys_sysmenu_0 ret=0 err=0000dead cb_after=00000030
+child_menu_0 ret=0 err=0000dead cb_after=00000030
+child_sysmenu_0 ret=0 err=0000dead cb_after=00000030
+tool_sysmenu_0 ret=1 err=0000dead rc(win)=-60,-60,-60,-60 hmenu=other hwndmenu=null barfocused=0 focused=0 flagsword=00000000
+-- createicon
+mono32 ok=1 err=0000dead
+mono32_info ok=1 ficon=1 hx=16 hy=16 mask_w=32 mask_h=64 mask_bpp=1 color=none
+mono32_draw draw=1 err=0000dead px=00000000,00ffffff,00123456,00edcba9,00000000,00000000
+color32 ok=1 err=0000dead
+color32_info ok=1 ficon=1 hx=16 hy=16 mask_w=32 mask_h=32 mask_bpp=1 color_w=32 color_h=32 color_bpp=32 color_planes=1
+color32_draw draw=1 err=0000dead px=00332211,00211647,00332211,00332211,00332211,00332211
+alpha32_info ok=1 ficon=1 hx=16 hy=16 mask_w=32 mask_h=32 mask_bpp=1 color_w=32 color_h=32 color_bpp=32 color_planes=1
+alpha32_draw draw=1 err=0000dead px=ff332211,80222b33,ff332211,80222b33,ff332211,80222b33
+bpp04 ok=1 err=0000dead
+bpp04_info ok=1 ficon=1 hx=8 hy=8 mask_w=16 mask_h=16 mask_bpp=1 color_w=16 color_h=16 color_bpp=32 color_planes=1
+bpp08 ok=1 err=0000dead
+bpp08_info ok=1 ficon=1 hx=8 hy=8 mask_w=16 mask_h=16 mask_bpp=1 color_w=16 color_h=16 color_bpp=32 color_planes=1
+bpp16 ok=1 err=0000dead
+bpp16_info ok=1 ficon=1 hx=8 hy=8 mask_w=16 mask_h=16 mask_bpp=1 color_w=16 color_h=16 color_bpp=32 color_planes=1
+bpp24 ok=1 err=0000dead
+bpp24_info ok=1 ficon=1 hx=8 hy=8 mask_w=16 mask_h=16 mask_bpp=1 color_w=16 color_h=16 color_bpp=32 color_planes=1
+planes2 ok=1 err=0000dead
+planes2_info ok=1 ficon=1 hx=8 hy=8 mask_w=16 mask_h=16 mask_bpp=1 color_w=16 color_h=16 color_bpp=32 color_planes=1
+planes4_bpp1 ok=1 err=0000dead
+planes4_info ok=1 ficon=1 hx=8 hy=8 mask_w=16 mask_h=16 mask_bpp=1 color_w=16 color_h=16 color_bpp=32 color_planes=1
+planes0 ret=00000001 err=0000dead
+bpp0 ret=00000001 err=0000dead
+bpp3 ret=00000001 err=0000dead
+bpp64 ret=00000000 err=00000057
+bpp33 ret=00000000 err=00000057
+planes33 ret=00000000 err=00000057
+planes2_bpp16 ret=00000001 err=0000dead
+planes2_bpp32 ret=00000000 err=00000057
+planes255_bpp255 ret=00000000 err=00000057
+width0 ret=00000000 err=00000057
+height0 ret=00000000 err=00000057
+width_neg ret=00000000 err=0000dead
+planes0_info ok=1 ficon=1 hx=8 hy=8 mask_w=16 mask_h=32 mask_bpp=1 color=none
+bpp0_info ok=1 ficon=1 hx=8 hy=8 mask_w=16 mask_h=32 mask_bpp=1 color=none
+bpp3_info ok=1 ficon=1 hx=8 hy=8 mask_w=16 mask_h=16 mask_bpp=1 color_w=16 color_h=16 color_bpp=32 color_planes=1
+bpp8_draw draw=1 err=0000dead px=00000000,00123456,00000000,00000000,00000000,00000000
+bpp24_draw draw=1 err=0000dead px=00000000,00123456,00000000,00000000,00000000,00000000
+bpp16_draw draw=1 err=0000dead px=00000000,00123456,00000000,00000000,00000000,00000000
+bpp4_draw draw=1 err=0000dead px=00000000,00123456,00000000,00000000,00000000,00000000
+hinst_null ret=00000001 err=0000dead
+odd_width ret=00000001 err=0000dead
+odd_info ok=1 ficon=1 hx=6 hy=3 mask_w=13 mask_h=14 mask_bpp=1 color=none
+destroy_mono ret=00000001 err=0000dead
+destroy_c32 ret=00000001 err=0000dead
+destroy_a32 ret=00000001 err=0000dead
+-- charprevexa
+cpinfo cp=0 ok=1 max=1 lead=00,00,00,00,00,00,00,00,00,00,00,00
+cpinfo cp=1 ok=1 max=1 lead=00,00,00,00,00,00,00,00,00,00,00,00
+cpinfo cp=2 ok=1 max=1 lead=00,00,00,00,00,00,00,00,00,00,00,00
+cpinfo cp=3 ok=1 max=1 lead=00,00,00,00,00,00,00,00,00,00,00,00
+cpinfo cp=437 ok=1 max=1 lead=00,00,00,00,00,00,00,00,00,00,00,00
+cpinfo cp=1252 ok=1 max=1 lead=00,00,00,00,00,00,00,00,00,00,00,00
+cpinfo cp=932 ok=1 max=2 lead=81,9f,e0,fc,00,00,00,00,00,00,00,00
+cpinfo cp=936 ok=1 max=2 lead=81,fe,00,00,00,00,00,00,00,00,00,00
+cpinfo cp=949 ok=1 max=2 lead=81,fe,00,00,00,00,00,00,00,00,00,00
+cpinfo cp=950 ok=1 max=2 lead=81,fe,00,00,00,00,00,00,00,00,00,00
+cpinfo cp=1361 ok=1 max=2 lead=84,d3,d8,de,e0,f9,00,00,00,00,00,00
+cpinfo cp=20932 ok=1 max=2 lead=8e,8e,a1,fe,00,00,00,00,00,00,00,00
+cpinfo cp=51949 ok=1 max=2 lead=a1,ac,b0,c8,ca,fd,00,00,00,00,00,00
+cpinfo cp=65001 ok=1 max=4 lead=00,00,00,00,00,00,00,00,00,00,00,00
+cpinfo cp=65000 ok=1 max=5 lead=00,00,00,00,00,00,00,00,00,00,00,00
+cpinfo cp=54936 ok=1 max=4 lead=00,00,00,00,00,00,00,00,00,00,00,00
+cpinfo cp=12345 ok=0 max=0 lead=00,00,00,00,00,00,00,00,00,00,00,00
+sj_cp0_0 off=0 err=0000dead
+sj_cp0_1 off=0 err=0000dead
+sj_cp0_2 off=1 err=0000dead
+sj_cp0_3 off=2 err=0000dead
+sj_cp0_4 off=3 err=0000dead
+sj_cp0_5 off=4 err=0000dead
+sj_cp0_6 off=5 err=0000dead
+sj_cp0_7 off=6 err=0000dead
+trail3_0 off=2 err=0000dead
+trail4_0 off=3 err=0000dead
+hi4_0 off=3 err=0000dead
+hi3_0 off=2 err=0000dead
+lone2_0 off=1 err=0000dead
+sj_cp1_0 off=0 err=0000dead
+sj_cp1_1 off=0 err=0000dead
+sj_cp1_2 off=1 err=0000dead
+sj_cp1_3 off=2 err=0000dead
+sj_cp1_4 off=3 err=0000dead
+sj_cp1_5 off=4 err=0000dead
+sj_cp1_6 off=5 err=0000dead
+sj_cp1_7 off=6 err=0000dead
+trail3_1 off=2 err=0000dead
+trail4_1 off=3 err=0000dead
+hi4_1 off=3 err=0000dead
+hi3_1 off=2 err=0000dead
+lone2_1 off=1 err=0000dead
+sj_cp2_0 off=0 err=0000dead
+sj_cp2_1 off=0 err=0000dead
+sj_cp2_2 off=1 err=0000dead
+sj_cp2_3 off=2 err=0000dead
+sj_cp2_4 off=3 err=0000dead
+sj_cp2_5 off=4 err=0000dead
+sj_cp2_6 off=5 err=0000dead
+sj_cp2_7 off=6 err=0000dead
+trail3_2 off=2 err=0000dead
+trail4_2 off=3 err=0000dead
+hi4_2 off=3 err=0000dead
+hi3_2 off=2 err=0000dead
+lone2_2 off=1 err=0000dead
+sj_cp1252_0 off=0 err=0000dead
+sj_cp1252_1 off=0 err=0000dead
+sj_cp1252_2 off=1 err=0000dead
+sj_cp1252_3 off=2 err=0000dead
+sj_cp1252_4 off=3 err=0000dead
+sj_cp1252_5 off=4 err=0000dead
+sj_cp1252_6 off=5 err=0000dead
+sj_cp1252_7 off=6 err=0000dead
+trail3_1252 off=2 err=0000dead
+trail4_1252 off=3 err=0000dead
+hi4_1252 off=3 err=0000dead
+hi3_1252 off=2 err=0000dead
+lone2_1252 off=1 err=0000dead
+sj_cp932_0 off=0 err=0000dead
+sj_cp932_1 off=0 err=0000dead
+sj_cp932_2 off=1 err=0000dead
+sj_cp932_3 off=1 err=0000dead
+sj_cp932_4 off=3 err=0000dead
+sj_cp932_5 off=4 err=0000dead
+sj_cp932_6 off=4 err=0000dead
+sj_cp932_7 off=6 err=0000dead
+trail3_932 off=2 err=0000dead
+trail4_932 off=2 err=0000dead
+hi4_932 off=3 err=0000dead
+hi3_932 off=2 err=0000dead
+lone2_932 off=1 err=0000dead
+sj_cp936_0 off=0 err=0000dead
+sj_cp936_1 off=0 err=0000dead
+sj_cp936_2 off=1 err=0000dead
+sj_cp936_3 off=1 err=0000dead
+sj_cp936_4 off=3 err=0000dead
+sj_cp936_5 off=4 err=0000dead
+sj_cp936_6 off=4 err=0000dead
+sj_cp936_7 off=6 err=0000dead
+trail3_936 off=2 err=0000dead
+trail4_936 off=2 err=0000dead
+hi4_936 off=2 err=0000dead
+hi3_936 off=2 err=0000dead
+lone2_936 off=1 err=0000dead
+sj_cp949_0 off=0 err=0000dead
+sj_cp949_1 off=0 err=0000dead
+sj_cp949_2 off=1 err=0000dead
+sj_cp949_3 off=1 err=0000dead
+sj_cp949_4 off=3 err=0000dead
+sj_cp949_5 off=4 err=0000dead
+sj_cp949_6 off=4 err=0000dead
+sj_cp949_7 off=6 err=0000dead
+trail3_949 off=2 err=0000dead
+trail4_949 off=2 err=0000dead
+hi4_949 off=2 err=0000dead
+hi3_949 off=2 err=0000dead
+lone2_949 off=1 err=0000dead
+sj_cp950_0 off=0 err=0000dead
+sj_cp950_1 off=0 err=0000dead
+sj_cp950_2 off=1 err=0000dead
+sj_cp950_3 off=1 err=0000dead
+sj_cp950_4 off=3 err=0000dead
+sj_cp950_5 off=4 err=0000dead
+sj_cp950_6 off=4 err=0000dead
+sj_cp950_7 off=6 err=0000dead
+trail3_950 off=2 err=0000dead
+trail4_950 off=2 err=0000dead
+hi4_950 off=2 err=0000dead
+hi3_950 off=2 err=0000dead
+lone2_950 off=1 err=0000dead
+sj_cp1361_0 off=0 err=0000dead
+sj_cp1361_1 off=0 err=0000dead
+sj_cp1361_2 off=1 err=0000dead
+sj_cp1361_3 off=2 err=0000dead
+sj_cp1361_4 off=2 err=0000dead
+sj_cp1361_5 off=4 err=0000dead
+sj_cp1361_6 off=5 err=0000dead
+sj_cp1361_7 off=6 err=0000dead
+trail3_1361 off=2 err=0000dead
+trail4_1361 off=3 err=0000dead
+hi4_1361 off=2 err=0000dead
+hi3_1361 off=2 err=0000dead
+lone2_1361 off=1 err=0000dead
+sj_cp65001_0 off=0 err=0000dead
+sj_cp65001_1 off=0 err=0000dead
+sj_cp65001_2 off=1 err=0000dead
+sj_cp65001_3 off=2 err=0000dead
+sj_cp65001_4 off=3 err=0000dead
+sj_cp65001_5 off=4 err=0000dead
+sj_cp65001_6 off=5 err=0000dead
+sj_cp65001_7 off=6 err=0000dead
+trail3_65001 off=2 err=0000dead
+trail4_65001 off=3 err=0000dead
+hi4_65001 off=3 err=0000dead
+hi3_65001 off=2 err=0000dead
+lone2_65001 off=1 err=0000dead
+sj_cp12345_0 off=0 err=0000dead
+sj_cp12345_1 off=0 err=0000dead
+sj_cp12345_2 off=1 err=00000057
+sj_cp12345_3 off=2 err=00000057
+sj_cp12345_4 off=3 err=00000057
+sj_cp12345_5 off=4 err=00000057
+sj_cp12345_6 off=5 err=00000057
+sj_cp12345_7 off=6 err=00000057
+trail3_12345 off=2 err=00000057
+trail4_12345 off=3 err=00000057
+hi4_12345 off=3 err=00000057
+hi3_12345 off=2 err=00000057
+lone2_12345 off=1 err=00000057
+flags1_932 off=1 err=0000dead
+flags80_932 off=1 err=0000dead
+flagsff_1252 off=2 err=0000dead
+before_start_932 off=-2 err=0000dead
+null_start off=1 err=0000dead
+null_current null err=0000dead
+null_both null err=0000dead
+charpreva off=2 err=0000dead
+-- code pages
+installed_cp cp=10000 max=1 lead=
+installed_cp cp=10001 max=2 lead=81-9f;e0-fc;
+installed_cp cp=10002 max=2 lead=81-fc;
+installed_cp cp=10003 max=2 lead=a1-ac;b0-c8;ca-fd;
+installed_cp cp=10004 max=1 lead=
+installed_cp cp=10005 max=1 lead=
+installed_cp cp=10006 max=1 lead=
+installed_cp cp=10007 max=1 lead=
+installed_cp cp=10008 max=2 lead=a1-a9;b0-f7;
+installed_cp cp=10010 max=1 lead=
+installed_cp cp=10017 max=1 lead=
+installed_cp cp=10021 max=1 lead=
+installed_cp cp=10029 max=1 lead=
+installed_cp cp=10079 max=1 lead=
+installed_cp cp=10081 max=1 lead=
+installed_cp cp=10082 max=1 lead=
+installed_cp cp=1026 max=1 lead=
+installed_cp cp=1047 max=1 lead=
+installed_cp cp=1140 max=1 lead=
+installed_cp cp=1141 max=1 lead=
+installed_cp cp=1142 max=1 lead=
+installed_cp cp=1143 max=1 lead=
+installed_cp cp=1144 max=1 lead=
+installed_cp cp=1145 max=1 lead=
+installed_cp cp=1146 max=1 lead=
+installed_cp cp=1147 max=1 lead=
+installed_cp cp=1148 max=1 lead=
+installed_cp cp=1149 max=1 lead=
+installed_cp cp=1250 max=1 lead=
+installed_cp cp=1251 max=1 lead=
+installed_cp cp=1252 max=1 lead=
+installed_cp cp=1253 max=1 lead=
+installed_cp cp=1254 max=1 lead=
+installed_cp cp=1255 max=1 lead=
+installed_cp cp=1256 max=1 lead=
+installed_cp cp=1257 max=1 lead=
+installed_cp cp=1258 max=1 lead=
+installed_cp cp=1361 max=2 lead=84-d3;d8-de;e0-f9;
+installed_cp cp=20000 max=2 lead=a1-fe;
+installed_cp cp=20001 max=2 lead=81-84;91-d8;df-fc;
+installed_cp cp=20002 max=2 lead=81-af;dd-fe;
+installed_cp cp=20003 max=2 lead=81-84;87-87;89-e8;f9-fb;
+installed_cp cp=20004 max=2 lead=a1-fe;
+installed_cp cp=20005 max=2 lead=8d-f5;f9-fc;
+installed_cp cp=20105 max=1 lead=
+installed_cp cp=20106 max=1 lead=
+installed_cp cp=20107 max=1 lead=
+installed_cp cp=20108 max=1 lead=
+installed_cp cp=20127 max=1 lead=
+installed_cp cp=20261 max=2 lead=c1-cf;
+installed_cp cp=20269 max=1 lead=
+installed_cp cp=20273 max=1 lead=
+installed_cp cp=20277 max=1 lead=
+installed_cp cp=20278 max=1 lead=
+installed_cp cp=20280 max=1 lead=
+installed_cp cp=20284 max=1 lead=
+installed_cp cp=20285 max=1 lead=
+installed_cp cp=20290 max=1 lead=
+installed_cp cp=20297 max=1 lead=
+installed_cp cp=20420 max=1 lead=
+installed_cp cp=20423 max=1 lead=
+installed_cp cp=20424 max=1 lead=
+installed_cp cp=20833 max=1 lead=
+installed_cp cp=20838 max=1 lead=
+installed_cp cp=20866 max=1 lead=
+installed_cp cp=20871 max=1 lead=
+installed_cp cp=20880 max=1 lead=
+installed_cp cp=20905 max=1 lead=
+installed_cp cp=20924 max=1 lead=
+installed_cp cp=20932 max=2 lead=8e-8e;a1-fe;
+installed_cp cp=20936 max=2 lead=a1-a9;b0-f7;
+installed_cp cp=20949 max=2 lead=a1-ac;b0-c8;ca-fd;
+installed_cp cp=21025 max=1 lead=
+installed_cp cp=21027 max=1 lead=
+installed_cp cp=21866 max=1 lead=
+installed_cp cp=28591 max=1 lead=
+installed_cp cp=28592 max=1 lead=
+installed_cp cp=28593 max=1 lead=
+installed_cp cp=28594 max=1 lead=
+installed_cp cp=28595 max=1 lead=
+installed_cp cp=28596 max=1 lead=
+installed_cp cp=28597 max=1 lead=
+installed_cp cp=28598 max=1 lead=
+installed_cp cp=28599 max=1 lead=
+installed_cp cp=28603 max=1 lead=
+installed_cp cp=28605 max=1 lead=
+installed_cp cp=37 max=1 lead=
+installed_cp cp=38598 max=1 lead=
+installed_cp cp=437 max=1 lead=
+installed_cp cp=500 max=1 lead=
+installed_cp cp=50220 max=5 lead=
+installed_cp cp=50221 max=5 lead=
+installed_cp cp=50222 max=5 lead=
+installed_cp cp=50225 max=5 lead=
+installed_cp cp=50227 max=5 lead=
+installed_cp cp=50229 max=5 lead=
+installed_cp cp=51949 max=2 lead=a1-ac;b0-c8;ca-fd;
+installed_cp cp=52936 max=5 lead=
+installed_cp cp=54936 max=4 lead=
+installed_cp cp=55000 max=2 lead=
+installed_cp cp=55001 max=2 lead=
+installed_cp cp=55002 max=2 lead=
+installed_cp cp=55003 max=2 lead=
+installed_cp cp=55004 max=2 lead=
+installed_cp cp=57002 max=4 lead=
+installed_cp cp=57003 max=4 lead=
+installed_cp cp=57004 max=4 lead=
+installed_cp cp=57005 max=4 lead=
+installed_cp cp=57006 max=4 lead=
+installed_cp cp=57007 max=4 lead=
+installed_cp cp=57008 max=4 lead=
+installed_cp cp=57009 max=4 lead=
+installed_cp cp=57010 max=4 lead=
+installed_cp cp=57011 max=4 lead=
+installed_cp cp=708 max=1 lead=
+installed_cp cp=720 max=1 lead=
+installed_cp cp=737 max=1 lead=
+installed_cp cp=775 max=1 lead=
+installed_cp cp=850 max=1 lead=
+installed_cp cp=852 max=1 lead=
+installed_cp cp=855 max=1 lead=
+installed_cp cp=857 max=1 lead=
+installed_cp cp=858 max=1 lead=
+installed_cp cp=860 max=1 lead=
+installed_cp cp=861 max=1 lead=
+installed_cp cp=862 max=1 lead=
+installed_cp cp=863 max=1 lead=
+installed_cp cp=864 max=1 lead=
+installed_cp cp=865 max=1 lead=
+installed_cp cp=866 max=1 lead=
+installed_cp cp=869 max=1 lead=
+installed_cp cp=870 max=1 lead=
+installed_cp cp=874 max=1 lead=
+installed_cp cp=875 max=1 lead=
+installed_cp cp=932 max=2 lead=81-9f;e0-fc;
+installed_cp cp=936 max=2 lead=81-fe;
+installed_cp cp=949 max=2 lead=81-fe;
+installed_cp cp=950 max=2 lead=81-fe;
+installed_cp cp=65000 max=5 lead=
+installed_cp cp=65001 max=4 lead=
+-- done

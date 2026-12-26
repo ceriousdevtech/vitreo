@@ -6,6 +6,7 @@
 #include <vitreo/present_cpu.hpp>
 
 #include <vitreo/ab_cycle.hpp>
+#include "core/base/profile_switches.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -202,7 +203,7 @@ void open_window(Meter& m, u64 now, const char* arm) noexcept {
 
 bool enabled() noexcept {
     if (forced_enabled().load(std::memory_order_relaxed) != 0) return true;
-    static const bool on = std::getenv("VITREO_PRESENT_RATE") != nullptr;
+    static const bool on = switches::profile::present_rate.enabled();
     return on;
 }
 

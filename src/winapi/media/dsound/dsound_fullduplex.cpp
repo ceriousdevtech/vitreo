@@ -3,7 +3,7 @@
 
 #include "winapi/media/dsound/dsound_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dsound {
 // ---------------------------------------------------------------------------
 // DirectSoundFullDuplexCreate / IDirectSoundFullDuplex
 // ---------------------------------------------------------------------------
@@ -101,7 +101,7 @@ u32 DirectSoundManager::full_duplex_query_interface(GuestAddr object, GuestAddr 
         auto it = m_full_duplex.find(object);
         if (it == m_full_duplex.end()) return dsound::E_NOINTERFACE;
         if (!read_guid(iid, requested)) return dsound::E_INVALIDARG;
-        if (guid_equal(requested, IID_IUNKNOWN) ||
+        if (guid_equal(requested, kIID_IUnknown) ||
             guid_equal(requested, IID_IDIRECTSOUNDFULLDUPLEX)) {
             ++it->second.refs;
             (void)write_ptr(output, object);
@@ -174,4 +174,4 @@ u32 DirectSoundManager::full_duplex_initialize(GuestAddr object, GuestAddr captu
     return dsound::DS_OK;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dsound

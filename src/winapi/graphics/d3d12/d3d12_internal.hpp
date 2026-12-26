@@ -19,6 +19,7 @@
 ///     descriptor tables THEN -- D3D12 lets an application rewrite a
 ///     descriptor after recording and before execution.
 
+#include "winapi/graphics/common/d3d_sampler.hpp"
 #include "winapi/graphics/d3d12/d3d12.hpp"
 #include "winapi/graphics/d3d12/d3d12_caps.hpp"
 #include "winapi/graphics/d3d12/d3d12_constants.hpp"
@@ -27,6 +28,7 @@
 #include "winapi/graphics/d3d12/d3d12_raytracing.hpp"
 #include "winapi/graphics/d3d12/d3d12_shader_cache_disk.hpp"
 #include "winapi/graphics/d3d12/d3d12_vtables.hpp"
+#include "winapi/common/guid_text.hpp"
 #include "winapi/core/guest_com.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "graphics/contracts/backend_device.hpp"
@@ -38,14 +40,20 @@
 #include "graphics/shaders/raster_emulation_types.hpp"
 #include "graphics/shaders/sampler_feedback_layout.hpp"
 #include "graphics/shaders/shader_types.hpp"
+#include "core/base/graphics_shared_switches.hpp"
 
+#include <vitreo/hash.hpp>
+#include <vitreo/com_iids.hpp>
 #include <vitreo/common.hpp>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <deque>
 #include <functional>
@@ -53,22 +61,26 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
+#include <thread>
+#include <type_traits>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <variant>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
 class GuestMemory;
 }
 namespace vitreo::winapi {
 class HandleTable;
-class VirtualMemoryManager;
 }
 
 #include <atomic>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 /// Times command-list replay blocked the CPU on the GPU (a readback copy
 /// and its wait). Tests read it to prove a path never waits.
@@ -93,11 +105,7 @@ inline constexpr u32 D3D12_SO_BUFFER_MAX_STRIDE_IN_BYTES = 2048u;
 /// VITREO_D3D12_DIAG: log device creation, capability queries and every
 /// failure path a guest reaches. Diagnostic only.
 [[nodiscard]] inline bool diag_enabled() {
-    static const bool enabled = [] {
-        const char* value = std::getenv("VITREO_D3D12_DIAG");
-        return value != nullptr && value[0] != '\0' &&
-               std::strcmp(value, "0") != 0;
-    }();
+    static const bool enabled = switches::graphics_shared::d3d12_diag.enabled();
     return enabled;
 }
 
@@ -135,6 +143,11 @@ inline void d3d12_diag(const char* format, ...) {
     if (diag_enabled()) std::fprintf(stderr, "[d3d12-diag] %s\n", buffer);
 }
 
+/// A recorded command the replay drops or cuts short: d3d12_diag, and each
+/// distinct reason is logged once without VITREO_D3D12_DIAG. A dropped draw
+/// is otherwise only something missing from the picture.
+void d3d12_dropped(const char* format, ...) __attribute__((format(printf, 1, 2)));
+
 /// A refused pipeline-creation step that is D3D12 validation (the documented
 /// or measured failure of the description): its reason, @p format, is logged
 /// under VITREO_D3D12_DIAG and kept for the refusal report. Returns @p hr.
@@ -147,6 +160,11 @@ u32 refuse(u32 hr, const char* format, ...);
 /// unimplementable case prints where it is called. Once per distinct
 /// (api, case) text.
 void unimplemented(const char* api, const char* what);
+/// Raised whenever a CommandList or Device object is destroyed (any
+/// frontend): a pointer to one, cached and read under the frontend lock, is
+/// live while this has not moved since it was cached (destruction needs the
+/// exclusive lock, which no recording or shared hold overlaps).
+[[nodiscard]] u64 fast_entry_generation() noexcept;
 
 // =============================================================================
 // Small shared helpers
@@ -154,41 +172,20 @@ void unimplemented(const char* api, const char* what);
 
 /// FNV-1a, 64-bit: blob identity (root signatures, cached pipelines).
 [[nodiscard]] inline u64 fnv1a(const void* data, usize size,
-                               u64 hash = 0xcbf29ce484222325ull) {
-    const auto* bytes = static_cast<const u8*>(data);
-    for (usize i = 0; i < size; ++i) {
-        hash ^= bytes[i];
-        hash *= 0x100000001b3ull;
-    }
-    return hash;
+                               u64 hash = kFnv1a64OffsetBasis) {
+    return fnv1a64_bytes(data, size, hash);
 }
-
-[[nodiscard]] inline bool guid_equal(const GuidBytes& a, const GuidBytes& b) {
-    return std::memcmp(a.data(), b.data(), a.size()) == 0;
-}
-
-struct GuidHash {
-    usize operator()(const GuidBytes& guid) const noexcept {
-        u64 low = 0;
-        u64 high = 0;
-        std::memcpy(&low, guid.data(), 8);
-        std::memcpy(&high, guid.data() + 8, 8);
-        return static_cast<usize>(low ^ (high * 0x9E3779B97F4A7C15ull));
-    }
-};
 
 /// WKPDID_D3DDebugObjectNameW {4cca5fd8-921f-42c8-8566-70caf2a9b741}: the
 /// private-data GUID ID3D12Object::SetName stores under (Learn, SetName).
-inline constexpr GuidBytes WKPDID_D3DDEBUGOBJECTNAMEW{
-    0xD8, 0x5F, 0xCA, 0x4C, 0x1F, 0x92, 0xC8, 0x42,
-    0x85, 0x66, 0x70, 0xCA, 0xF2, 0xA9, 0xB7, 0x41};
+inline constexpr Guid WKPDID_D3DDEBUGOBJECTNAMEW{
+    0x4CCA5FD8, 0x921F, 0x42C8, {0x85, 0x66, 0x70, 0xCA, 0xF2, 0xA9, 0xB7, 0x41}};
 
 /// WKPDID_D3D12UniqueObjectId {1b39de15-ec04-4bae-ba4d-8cef79fc04c1}
 /// (Windows SDK 10.0.26100.0 um/d3dcommon.h; not in mingw-w64): a read-only
 /// 8-byte id the runtime gives every object (measured, a01 privdata: size 8).
-inline constexpr GuidBytes WKPDID_D3D12UNIQUEOBJECTID{
-    0x15, 0xDE, 0x39, 0x1B, 0x04, 0xEC, 0xAE, 0x4B,
-    0xBA, 0x4D, 0x8C, 0xEF, 0x79, 0xFC, 0x04, 0xC1};
+inline constexpr Guid WKPDID_D3D12UNIQUEOBJECTID{
+    0x1B39DE15, 0xEC04, 0x4BAE, {0xBA, 0x4D, 0x8C, 0xEF, 0x79, 0xFC, 0x04, 0xC1}};
 
 /// TIMESTAMP query ticks per second: GPU completion times are host-clock
 /// nanoseconds (graphics::GpuTimestamp::gpu_time_ns), as D3D11's are.
@@ -196,11 +193,6 @@ inline constexpr u64 TIMESTAMP_FREQUENCY_HZ = 1000000000ull;
 /// The host clock GPU completion times are in (mach_absolute_time, in ns):
 /// GetClockCalibration's GPU half.
 [[nodiscard]] u64 host_gpu_clock_ns();
-
-/// How long a blocking `SetEventOnCompletion(value, nullptr)` waits before it
-/// gives up. A value the guest will never signal must not wedge the thread
-/// forever with no diagnostic.
-inline constexpr u64 FENCE_BLOCKING_WAIT_TIMEOUT_NS = 5ull * 1000000000ull;
 
 /// Read a `UINT64` (or an 8-byte struct such as D3D12_GPU_DESCRIPTOR_HANDLE)
 /// passed by value: one argument slot on x64, two on x86. @p next_index is
@@ -216,9 +208,9 @@ inline constexpr u64 FENCE_BLOCKING_WAIT_TIMEOUT_NS = 5ull * 1000000000ull;
            (static_cast<u64>(m.arg32(index + 1)) << 32);
 }
 
-/// Index of the interface table whose export name is @p name (constexpr, so a
-/// misspelt name fails the build).
-[[nodiscard]] constexpr usize table_index(const char* name) {
+/// Index of the interface table whose export name is @p name. Evaluated by
+/// the compiler: every method call compares tables (table_for).
+[[nodiscard]] consteval usize table_index(const char* name) {
     for (usize index = 0; index < INTERFACE_TABLE_COUNT; ++index) {
         const char* a = INTERFACE_TABLES[index].export_name;
         const char* b = name;
@@ -292,8 +284,8 @@ enum class Kind : u8 {
 /// ID3D12Object private data: bytes and interfaces share one GUID namespace
 /// (Learn, ID3D12Object::SetPrivateDataInterface).
 struct PrivateData {
-    std::unordered_map<GuidBytes, std::vector<u8>, GuidHash> bytes;
-    std::unordered_map<GuidBytes, GuestAddr, GuidHash> interfaces;
+    std::unordered_map<Guid, std::vector<u8>> bytes;
+    std::unordered_map<Guid, GuestAddr> interfaces;
 };
 
 struct Object {
@@ -307,7 +299,10 @@ struct Object {
     GuestAddr address{0};
     /// The owning ID3D12Device (0 for the device itself).
     GuestAddr device{0};
-    u32 ref_count{1};
+    /// Atomic: AddRef, and a Release that leaves a reference, run under the
+    /// shared lock (Frontend::shared_ref_count); a Release that would end
+    /// the object takes the exclusive one.
+    std::atomic<u32> ref_count{1};
     /// Never reused, so a descriptor or recorded command naming an object by
     /// address can tell it from a later object at the same address.
     u64 serial{0};
@@ -343,6 +338,8 @@ struct DredConfig {
 
 struct Device final : Object {
     Device() : Object(Kind::Device) {}
+    /// Raises fast_entry_generation() (Frontend::device_entry's cache).
+    ~Device() override;
     u32 feature_level{0};
     /// GetDeviceRemovedReason; S_OK while the device is usable. Atomic: read
     /// by shared-lock calls (d3d12_lock.hpp); it leaves S_OK once, under
@@ -393,7 +390,7 @@ struct ShaderCacheStore {
 
 struct ShaderCacheSession final : Object {
     ShaderCacheSession() : Object(Kind::ShaderCacheSession) {}
-    GuidBytes identifier{};
+    Guid identifier{};
     u32 mode{0};
     u32 flags{0};
     u32 memory_bytes{0};
@@ -423,7 +420,7 @@ struct DredSettings final : Object {
 /// resource. Buffers are windows of `backend->buffer()`.
 struct Memory {
     /// Shared with the aliases OpenSharedHandle makes (below).
-    std::shared_ptr<graphics::BackendHeap> backend;
+    std::shared_ptr<::vitreo::graphics::BackendHeap> backend;
     /// An alias: the same bytes under another GPU VA, as an opened shared
     /// heap or resource has (measured, a04s: the opened buffer's VA
     /// differs). Keeps the source alive; the guest mapping is the source's.
@@ -444,6 +441,8 @@ struct Memory {
     /// D3D12_HEAP_TYPE_UPLOAD: only the CPU writes it, so its bytes are what
     /// the GPU reads (Frontend::read_upload_va).
     bool upload{false};
+    /// Logical width of an ordinary, nonshared committed UPLOAD buffer.
+    u64 committed_upload_bytes{0};
 };
 
 /// D3D12_HEAP_PROPERTIES.
@@ -467,7 +466,7 @@ struct Heap final : Object {
     /// Tile-pool memory UpdateTileMappings points reserved resources at.
     /// Not the placement heap's bytes: a placed resource in this heap does
     /// not alias a reserved mapping of the same tile index.
-    std::shared_ptr<graphics::BackendTilePool> tile_pool;
+    std::shared_ptr<::vitreo::graphics::BackendTilePool> tile_pool;
     u64 tile_count{0};
 };
 
@@ -477,7 +476,7 @@ struct Heap final : Object {
 /// packed tail. Absent from `mapped` means NULL (no memory).
 struct ReservedTiles {
     struct Binding {
-        std::shared_ptr<graphics::BackendTilePool> pool;
+        std::shared_ptr<::vitreo::graphics::BackendTilePool> pool;
         u64 pool_tile{0};
     };
     ~ReservedTiles() {
@@ -505,7 +504,7 @@ struct ReservedTiles {
     std::map<u32, Binding> mapped;
     /// How many of this resource's tiles show one pool tile. Two or more
     /// makes the resource self-aliased (the backend fences blits on it).
-    std::map<std::pair<graphics::BackendTilePool*, u64>, u32> uses;
+    std::map<std::pair<::vitreo::graphics::BackendTilePool*, u64>, u32> uses;
     u32 shared_tiles{0};
     /// One bit per tile, 1 = mapped, as the queue has applied the mappings
     /// (UpdateTileMappings / CopyTileMappings run in queue order, after the
@@ -518,8 +517,8 @@ struct ReservedTiles {
 /// What one reserved tile should show after a mapping update. A null pool
 /// unmaps it.
 struct TileAssignment {
-    std::shared_ptr<graphics::BackendTilePool> pool;
-    u64 pool_tile{graphics::BACKEND_TILE_UNMAPPED};
+    std::shared_ptr<::vitreo::graphics::BackendTilePool> pool;
+    u64 pool_tile{::vitreo::graphics::BACKEND_TILE_UNMAPPED};
 };
 
 struct TiledLayout;
@@ -537,7 +536,7 @@ struct ReservedVa {
     u64 bytes{0};
     /// D3D12_RESOURCE_DESC::Width: the bytes the resource owns.
     u64 resource_bytes{0};
-    graphics::BackendBuffer* buffer{nullptr};
+    ::vitreo::graphics::BackendBuffer* buffer{nullptr};
     /// ReservedTiles::resident of the buffer (a root descriptor's status).
     std::shared_ptr<std::vector<u32>> resident;
 };
@@ -561,6 +560,10 @@ struct ResourceDescription {
     /// STRUCTURE: GetDesc no longer names the flag (measured, a02), but the
     /// acceleration-structure barrier accesses still need it.
     bool acceleration_structure{false};
+    /// Created with castable formats outside its own typeless family
+    /// (Learn, "Format casting"; relaxed format casting): its views may
+    /// reinterpret the format, so the backend texture is made for that.
+    bool cast_views{false};
 };
 
 /// DXGI_FORMAT_SAMPLER_FEEDBACK_MIN_MIP_OPAQUE (189) /
@@ -588,27 +591,54 @@ struct Resource final : Object {
     std::shared_ptr<Memory> memory;
     u64 offset{0};
     /// Reserved buffer: sparse address space, no placement-heap window.
-    std::unique_ptr<graphics::BackendBuffer> tiled_buffer;
+    std::unique_ptr<::vitreo::graphics::BackendBuffer> tiled_buffer;
     std::shared_ptr<ReservedVa> reserved_va;
     std::unique_ptr<ReservedTiles> tiles;
-    std::shared_ptr<graphics::BackendTexture2D> texture;
-    std::shared_ptr<graphics::BackendTexture3D> texture3d;
-    graphics::PixelFormat pixel_format{graphics::PixelFormat::Unknown};
+    std::shared_ptr<::vitreo::graphics::BackendTexture2D> texture;
+    std::shared_ptr<::vitreo::graphics::BackendTexture3D> texture3d;
+    ::vitreo::graphics::PixelFormat pixel_format{::vitreo::graphics::PixelFormat::Unknown};
     u32 initial_state{0};
     /// A sampler feedback map (formats 189 / 190): no backend texture; its
     /// opaque storage (graphics/shaders/sampler_feedback_layout.hpp) lives
     /// in `memory` at `offset`, like a buffer's, and its UAVs are raw views
     /// of it.
     bool feedback_map{false};
-    graphics::sampler_feedback::Geometry feedback{};
+    ::vitreo::graphics::sampler_feedback::Geometry feedback{};
     /// Outstanding Map calls (D3D12 maps are reference counted).
-    u32 map_count{0};
+    /// Outstanding Map calls. Map / Unmap run under the SHARED frontend
+    /// lock (Learn, ID3D12Resource::Map: "Map and Unmap can be called by
+    /// multiple threads safely. Nested Map calls are supported and are
+    /// ref-counted"), so the count is atomic.
+    std::atomic<u32> map_count{0};
     /// A swap chain back buffer: the chain that owns it (IDXGISwapChain).
     GuestAddr swap_chain{0};
     /// Typed buffer views (Buffer<T> / RWBuffer<T>), created on first use and
-    /// owned here so they die with the resource.
-    std::map<std::tuple<u32, u64, u32, bool, u16>,
-             std::unique_ptr<graphics::BackendTextureBuffer>>
+    /// owned here so they die with the resource. Keyed by (view format,
+    /// first element, element count, UAV, component mapping). Hashed: a
+    /// pooled buffer viewed at thousands of offsets made the ordered map's
+    /// walk a visible part of every replayed draw.
+    struct TypedViewKey {
+        u32 format{0};
+        u64 first{0};
+        u32 count{0};
+        bool uav{false};
+        u16 mapping{0};
+        bool operator==(const TypedViewKey&) const = default;
+    };
+    struct TypedViewKeyHash {
+        usize operator()(const TypedViewKey& k) const noexcept {
+            u64 h = 1469598103934665603ull;
+            const auto mix = [&](u64 v) { h = (h ^ v) * 1099511628211ull; };
+            mix(k.format);
+            mix(k.first);
+            mix(k.count);
+            mix((u64{k.uav} << 16) | k.mapping);
+            return static_cast<usize>(h ^ (h >> 29));
+        }
+    };
+    std::unordered_map<TypedViewKey,
+                       std::unique_ptr<::vitreo::graphics::BackendTextureBuffer>,
+                       TypedViewKeyHash>
         typed_views;
 
     [[nodiscard]] bool is_buffer() const {
@@ -619,7 +649,7 @@ struct Resource final : Object {
         if (reserved_va) return reserved_va->va;
         return memory ? memory->va + offset : 0;
     }
-    [[nodiscard]] graphics::BackendBuffer* buffer() const {
+    [[nodiscard]] ::vitreo::graphics::BackendBuffer* buffer() const {
         if (feedback_map) return memory && memory->backend ? memory->backend->buffer() : nullptr;
         if (!is_buffer()) return nullptr;
         if (tiled_buffer) return tiled_buffer.get();
@@ -652,6 +682,47 @@ struct EnhancedBarrier {
     u64 offset{0};
     u64 size{0};
 };
+
+struct PipelineState;
+/// A graphics stage of @p pso reaches a UAV one of its shaders declares, or
+/// writes stream output.
+[[nodiscard]] bool pipeline_writes_from_graphics(const PipelineState& pso);
+/// A stage of @p pso before the pixel shader reads a texture.
+[[nodiscard]] bool pipeline_reads_vertex_textures(const PipelineState& pso);
+/// GPU stages the barriers of one call order: after[s] is the mask of stages
+/// (GraphicsBackendDevice::kStage*) whose later work waits for the earlier
+/// work of stage s (0 vertex, 1 fragment, 2 compute and copies).
+struct StageOrder {
+    std::array<u8, 3> after{};
+    void add(u32 before_mask, u32 after_mask) {
+        for (u32 s = 0; s < after.size(); ++s) {
+            if ((before_mask >> s & 1u) != 0) after[s] |= static_cast<u8>(after_mask);
+        }
+    }
+    /// One stage_barrier per distinct second scope.
+    void record(::vitreo::graphics::GraphicsBackendDevice& backend) const;
+};
+/// Around copies and dispatches the replay itself runs on an attachment, which
+/// no barrier of the application's names: they follow the drawing before them,
+/// and what follows that drawing follows them.
+class AttachmentCopies {
+public:
+    explicit AttachmentCopies(::vitreo::graphics::GraphicsBackendDevice& backend);
+    ~AttachmentCopies();
+    AttachmentCopies(const AttachmentCopies&) = delete;
+    AttachmentCopies& operator=(const AttachmentCopies&) = delete;
+
+private:
+    ::vitreo::graphics::GraphicsBackendDevice& m_backend;
+};
+/// The stages that access a resource in D3D12_RESOURCE_STATES @p state.
+[[nodiscard]] u32 stages_of_state(u32 state);
+/// stages_of_state in a list that reaches no UAV from a graphics stage and
+/// reads no texture before the pixel shader: UAVs are the dispatches', and
+/// NON_PIXEL_SHADER_RESOURCE of a @p texture is.
+[[nodiscard]] u32 common_stages_of_state(u32 state, bool texture);
+/// The stages of a D3D12_BARRIER_SYNC mask, 0 for NONE.
+[[nodiscard]] u32 stages_of_sync(u32 sync);
 
 /// The runtime's checks of enhanced barriers and initial layouts
 /// (d3d12_barrier.cpp): nullptr when valid, else why not.
@@ -723,7 +794,41 @@ struct Descriptor {
     u32 array_size{0};
     u32 plane_slice{0};
     float min_lod{0.0f};
+    /// Borrowed from the texture of the same live resource serial.
+    ::vitreo::graphics::BackendPreparedTextureView prepared_texture{};
+    /// Last: a view's copy into its heap ends before it (kViewBytes).
     SamplerState sampler{};
+
+    /// A texture view whose alpha Metal's border colour misses.
+    [[nodiscard]] bool misplaces_border_alpha() const {
+        return type == DescriptorType::Srv && resource != 0 &&
+            dimension != D3D12_SRV_DIMENSION_BUFFER && d3d_border_alpha_misplaced(format);
+    }
+
+    [[nodiscard]] bool identical_buffer_srv(const Descriptor& other) const {
+        return type == DescriptorType::Srv && other.type == type &&
+            dimension == D3D12_SRV_DIMENSION_BUFFER && other.dimension == dimension &&
+            !default_view && !other.default_view &&
+            resource == other.resource && resource_serial == other.resource_serial &&
+            format == other.format && flags == other.flags &&
+            first_element == other.first_element && num_elements == other.num_elements &&
+            structure_stride == other.structure_stride &&
+            component_mapping == other.component_mapping;
+    }
+};
+/// The bytes of a Descriptor that a heap of views holds: its sampler is never
+/// written.
+inline constexpr usize kDescriptorViewBytes = offsetof(Descriptor, sampler);
+static_assert(std::is_trivially_copyable_v<Descriptor>);
+
+void prepare_texture_srv(Descriptor& view, const Resource& resource);
+
+/// Half-open slot range within a descriptor heap, excluding its sentinel.
+struct HeapWindowRange {
+    u32 begin;
+    u32 end;
+    u8 residue_mask{0xf};
+    bool runtime_bound{false};
 };
 
 /// Resource binding tier 2 (Learn, "Hardware Tiers": a stage's SRVs reach
@@ -733,9 +838,9 @@ struct Descriptor {
 /// window's out-of-range element reads, DxbcTranslationOptions::heap_window).
 /// `side` holds kDescriptorHeapWindowSideWords uints per slot: the view
 /// entry Replayer::bind_view returns, and 1 for a null descriptor. A write
-/// to the heap marks its slot dirty; the replay resolves the dirty slots
-/// before a draw that reads the window, so a draw costs O(1) in the heap's
-/// size. Every CBV, SRV and UAV record is resolved as its own view type; an
+/// to the heap marks its slot dirty; replay resolves the dirty slots the
+/// shader can read before it draws. Full-heap readers drain the worklist.
+/// Every CBV, SRV and UAV record is resolved as its own view type; an
 /// empty (never written) or sampler record is null in the window.
 ///
 /// `aux`: the table has 2 * (count + 1) slots, slot count + 1 + k holding
@@ -743,24 +848,134 @@ struct Descriptor {
 /// Binding: a texture view's residency companion, a UAV's counter). Made
 /// by the first draw of a shader that reads it; the table it replaces is
 /// kept in `retired` (draws recorded before still name it).
+/// `uint_alias`: the third region holds R32_UINT texture views of R32_FLOAT
+/// UAVs for bitwise float atomics. The auxiliary region keeps its offset.
 /// `residency_id[k]` is heap slot k's buffer residency record id (side
 /// word graphics::kDescriptorHeapWindowResidencyWord), `residency_slot[r -
 /// 1]` the slot of id r (~0u: free).
 struct HeapWindowMirror {
-    std::unique_ptr<graphics::BackendDescriptorTable> table;
-    std::unique_ptr<graphics::BackendHeap> side;
+    std::unique_ptr<::vitreo::graphics::BackendDescriptorTable> table;
+    std::unique_ptr<::vitreo::graphics::BackendHeap> side;
     u32* side_words{nullptr};
     u32 count{0};
     bool aux{false};
-    std::vector<std::unique_ptr<graphics::BackendDescriptorTable>> retired;
-    std::vector<u8> dirty;
+    bool uint_alias{false};
+    std::vector<std::unique_ptr<::vitreo::graphics::BackendDescriptorTable>> retired;
+    /// One-based position in dirty_list by slot, or zero for a clean slot.
+    /// Replay owns both: writers leave their slots in DescriptorHeap::
+    /// slot_groups, and a sync takes them from there (take_writes).
+    std::vector<u32> dirty_position;
     std::vector<u32> dirty_list;
+    /// Dirty slots whose records have matched the preceding clean record
+    /// on every write. Replay still validates the live backing and binding.
+    std::vector<u8> repeated_writes;
+    bool repeat_prepared_srvs{false};
+    bool repeat_buffer_srvs{false};
+    /// Exclusive upper bound on dirty slots. Bounded removals may leave a
+    /// conservative value until the next suffix scan or full drain.
+    u32 dirty_end{0};
+    /// Earliest pending slot, initialized by the first runtime-bounded sync.
+    /// The heap's end denotes no pending slots.
+    std::optional<u32> dirty_begin;
+    /// Exclusive dirty bounds by absolute slot modulo four. A filtered
+    /// scan initializes these. Removals may leave a
+    /// conservative bound, but a newly dirty slot must extend it.
+    std::optional<std::array<u32, 4>> dirty_residue_ends;
+    /// A prefix of the dirty list excluded by the given filtered suffixes.
+    /// The prefix's exclusive ends may overestimate after bounded removals.
+    struct DirtyResiduePrefix {
+        std::array<u32, 4> suffixes;
+        std::array<u32, 4> ends;
+        usize size;
+    };
+    std::optional<DirtyResiduePrefix> dirty_residue_prefix;
+    /// Mark a slot already bounded by the caller. A batch extends the
+    /// global and residue bounds once when it finishes marking its span.
+    bool mark_dirty_slot(u32 slot, bool repeated) {
+        if (dirty_position[slot] != 0) {
+            if (!repeated && !repeated_writes.empty()) repeated_writes[slot] = false;
+            return false;
+        }
+        if (!repeated_writes.empty()) repeated_writes[slot] = repeated;
+        dirty_list.push_back(slot);
+        dirty_position[slot] = static_cast<u32>(dirty_list.size());
+        return true;
+    }
+    void mark_dirty(u32 slot, bool repeated = false) {
+        if (slot >= dirty_position.size() || !mark_dirty_slot(slot, repeated)) return;
+        if (dirty_begin) *dirty_begin = std::min(*dirty_begin, slot);
+        if (slot >= dirty_end) dirty_end = slot + 1u;
+        if (dirty_residue_ends) {
+            u32& end = (*dirty_residue_ends)[slot & 3u];
+            end = std::max(end, slot + 1u);
+        }
+    }
+    /// Mark @p count slots from @p begin (in range); bit k of @p repeated
+    /// is slot begin + k's repeat flag.
+    void mark_dirty_span(u32 begin, u32 count, u64 repeated);
+    /// Remove a dirty slot in O(1). The caller bounds the slot by count.
+    [[nodiscard]] bool take_dirty(u32 slot) {
+        const u32 position = dirty_position[slot];
+        if (position == 0) return false;
+        if (dirty_residue_prefix && position <= dirty_residue_prefix->size) {
+            auto& size = dirty_residue_prefix->size;
+            // Swap-removal may pull an uncertified tail slot into the prefix.
+            size = dirty_list.size() == size ? size - 1u : position - 1u;
+        }
+        const u32 last = dirty_list.back();
+        dirty_list[position - 1u] = last;
+        dirty_position[last] = position;
+        dirty_list.pop_back();
+        dirty_position[slot] = 0u;
+        return true;
+    }
     /// Slots holding an acceleration-structure SRV, re-resolved when the
     /// VA -> structure map changes (Frontend::m_rt_generation).
     std::vector<u32> rt_slots;
     u64 rt_generation{0};
+    /// DescriptorHeap::watch() as a sync took it that left no slot dirty.
+    /// Replay owns this certificate. Writers end it through the heap's
+    /// generation, without touching it.
+    std::optional<u64> clean_generation;
     std::vector<u32> residency_id;
     std::vector<u32> residency_slot;
+};
+
+/// What the threads writing one group of 64 neighbouring slots share. Learn
+/// (ID3D12Device, "Free-threading") lets any thread write descriptors, each
+/// slot from one thread at a time, so writers of different slots never wait
+/// for each other here: every word holds one bit a slot, and a cache line of
+/// its own keeps groups apart.
+struct alignas(128) DescriptorSlotGroup {
+    static constexpr usize kSlots = 64;
+    /// Slots whose records a thread is writing or copying out.
+    std::atomic<u64> held{0};
+    /// Slots written since replay last took them (DescriptorHeap::take_writes)
+    /// and, of those, the ones a write changed: the others only had the
+    /// binding they already held written again.
+    std::atomic<u64> written{0};
+    std::atomic<u64> changed{0};
+    /// Descriptor::misplaces_border_alpha of each slot, written by its holder.
+    std::atomic<u64> misplaced_alpha{0};
+    /// Counts the writes to the group, each while its slots are held: a copy
+    /// of records taken after a load of it is current while it reads the same
+    /// (ReplayResources::RecordGroup).
+    std::atomic<u32> writes{0};
+
+    [[nodiscard]] static constexpr u64 mask(usize slot, usize count) {
+        return (count >= kSlots ? ~u64{0} : (u64{1} << count) - 1u) << (slot % kSlots);
+    }
+    /// Own @p slots until release(). A holder only copies records, so a wait
+    /// (an app writing one slot from two threads, or replay reading a slot
+    /// that is written again) is a few nanoseconds.
+    void hold(u64 slots) {
+        const u64 before = held.fetch_or(slots, std::memory_order_acquire);
+        if ((before & slots) != 0) [[unlikely]] hold_contended(slots, before);
+    }
+    void release(u64 slots) { held.fetch_and(~slots, std::memory_order_release); }
+
+private:
+    void hold_contended(u64 slots, u64 before);
 };
 
 struct DescriptorHeap final : Object {
@@ -770,57 +985,115 @@ struct DescriptorHeap final : Object {
     u32 node_mask{0};
     GuestAddr cpu_base{0};
     usize cpu_reserved{0};
-    /// 0 unless shader visible.
+    /// Every heap has one (WARP answers a non-zero GPU start even for a heap
+    /// that is not shader visible); 0 only in a heap made outside
+    /// CreateDescriptorHeap, which no replay reads.
     u64 gpu_base{0};
     std::vector<Descriptor> records;
-    /// The heap window mirror, made by the first replay that reads it.
-    /// window_mutex orders descriptor writes (any thread, Learn: descriptor
-    /// creation is free-threaded) against the replay's resolve.
-    std::mutex window_mutex;
-    std::unique_ptr<HeapWindowMirror> window;
-    /// After a write of @p record: its window slot needs resolving.
-    /// Bumped by every record write (Create*View, CreateSampler,
-    /// CopyDescriptors*): a replay that copied records before can tell
-    /// whether any changed since (ReplayResources::sampler_memo).
-    std::atomic<u64> generation{0};
-    /// Store @p count records from @p values at @p first (records of this
-    /// heap). Descriptor writes run under the shared frontend lock
-    /// (d3d12_lock.hpp): a shader-visible heap's records are written under
-    /// window_mutex, which the replay's window resolve reads them under, so
-    /// a resolve never reads a slot mid-write (the slot may be written again
-    /// while an unrelated list executes). Other heaps are never read by a
-    /// replay; their writers own their slots (Learn: one descriptor is
-    /// never written from two threads at once).
-    void write(Descriptor* first, const Descriptor* values, usize count) {
-        if (gpu_base == 0) {
-            for (usize k = 0; k < count; ++k) first[k] = values[k];
-            generation.fetch_add(1, std::memory_order_relaxed);
-            return;
-        }
-        std::lock_guard<std::mutex> lock(window_mutex);
-        for (usize k = 0; k < count; ++k) {
-            first[k] = values[k];
-            mark_dirty_locked(first + k);
-        }
-        generation.fetch_add(1, std::memory_order_relaxed);
+    /// Group k covers slots 64k .. 64k + 63.
+    std::vector<DescriptorSlotGroup> slot_groups;
+    /// One bit per group with a written slot, so that a sync of a large heap
+    /// visits only those.
+    std::vector<std::atomic<u64>> written_groups;
+    /// Size the heap: @p count empty records.
+    void set_slot_count(usize count);
+    [[nodiscard]] DescriptorSlotGroup& slot_group(usize slot) {
+        return slot_groups[slot / DescriptorSlotGroup::kSlots];
     }
+    /// The heap window mirror, made by the first replay that reads it. Only
+    /// the replay owner touches it (window_replay_mutex once replay has
+    /// several threads); writers never do.
+    std::unique_ptr<HeapWindowMirror> window;
+    /// Which repeated writes the window can skip (HeapWindowMirror::
+    /// repeat_*_srvs without other regions). A stale one only costs a
+    /// resolve: a resolve honours a repeat flag only while the window has no
+    /// other region.
+    static constexpr u8 kRepeatPrepared = 1;
+    static constexpr u8 kRepeatBuffer = 2;
+    /// Held through sync and binding by parallel-replay workers and
+    /// Close-time translations.
+    std::mutex window_replay_mutex;
+    struct PublishedWindow {
+        // Odd while replay can change the mirror. Only its ordered replay
+        // owner writes, and all fields participate in the same sequence.
+        std::atomic<u64> sequence{0};
+        std::atomic<::vitreo::graphics::BackendDescriptorTable*> table{nullptr};
+        std::atomic<::vitreo::graphics::BackendBuffer*> side{nullptr};
+        std::atomic<u64> generation{0};
+        std::atomic<u64> rt_generation{0};
+        std::atomic<u32> regions{0};
+    };
+    PublishedWindow published_window;
+    /// The window's table and side buffer as the last sync left them, for a
+    /// translation at Close: it binds them without waiting for a sync, which
+    /// holds window_replay_mutex while it resolves. A stale one is harmless
+    /// (the replaced table is kept, and execute refuses the translation).
+    struct WindowShape {
+        ::vitreo::graphics::BackendDescriptorTable* table{nullptr};
+        ::vitreo::graphics::BackendBuffer* side{nullptr};
+        bool aux{false};
+        bool uint_alias{false};
+    };
+    BriefMutex window_shape_mutex;
+    WindowShape window_shape;
+    void note_window_shape(const HeapWindowMirror* mirror);
+
+    /// Name the records as they stand, for unchanged_since(): taken before
+    /// they are read. Any thread.
+    [[nodiscard]] u64 watch() const {
+        const u64 now = m_generation.load(std::memory_order_seq_cst);
+        if ((now & 1u) != 0) return now;
+        return m_generation.fetch_or(1u, std::memory_order_seq_cst) | 1u;
+    }
+    /// Whether no write that finished before this call came after the
+    /// watch() that returned @p watched.
+    [[nodiscard]] bool unchanged_since(u64 watched) const {
+        return m_generation.load(std::memory_order_acquire) == watched;
+    }
+    /// The kRepeat* the window skips now (a sync sets them, writers read them).
+    void set_repeat_checks(u8 checks) {
+        if (m_repeat_checks.load(std::memory_order_relaxed) != checks) {
+            m_repeat_checks.store(checks, std::memory_order_relaxed);
+        }
+    }
+    /// Move the slots written since the last call into @p mirror's dirty
+    /// list. The replay owner, after a watch().
+    void take_writes(HeapWindowMirror& mirror);
+
+    /// How many bits of the groups' misplaced_alpha are set.
+    std::atomic<u32> misplaced_alpha_count{0};
+    /// Whether any of @p count records from @p first has its bit set.
+    [[nodiscard]] bool misplaces_alpha_in(u64 first, u64 count) const {
+        if (misplaced_alpha_count.load(std::memory_order_relaxed) == 0u) return false;
+        const u64 end = std::min<u64>(first + count, records.size());
+        while (first < end) {
+            const u64 run = std::min<u64>(64u - first % 64u, end - first);
+            if ((slot_groups[first / 64u].misplaced_alpha.load(std::memory_order_relaxed) &
+                 DescriptorSlotGroup::mask(first, run)) != 0u) {
+                return true;
+            }
+            first += run;
+        }
+        return false;
+    }
+    /// Store @p count records from @p values at @p first (records of this
+    /// heap; the values are not among them). Descriptor writes run under the
+    /// shared frontend lock (d3d12_lock.hpp) on any thread, while a replay
+    /// may be reading other slots, or this one for a list that does not use
+    /// it: each slot is held while its record changes, then left for the
+    /// next sync in its group's words.
+    void write(Descriptor* first, const Descriptor* values, usize count);
     void write(Descriptor* record, const Descriptor& value) {
         write(record, &value, 1);
     }
 
 private:
-    void mark_dirty_locked(const Descriptor* record) {
-        if (window == nullptr || record < records.data()) return;
-        const usize index = static_cast<usize>(record - records.data());
-        if (index >= records.size() || index >= window->dirty.size() ||
-            window->dirty[index] != 0) {
-            return;
-        }
-        window->dirty[index] = 1;
-        window->dirty_list.push_back(static_cast<u32>(index));
-    }
-
-public:
+    /// Moves with the first write after a watch(): bit 0 says that a reader
+    /// has watched the present value, and a write then adds one. Writers read
+    /// it on every write and store to it only then, so between two syncs the
+    /// recording threads share the line without passing it around.
+    alignas(128) mutable std::atomic<u64> m_generation{0};
+    std::atomic<u8> m_repeat_checks{0};
 };
 
 // -----------------------------------------------------------------------------
@@ -857,6 +1130,7 @@ struct BindingSampler {
 
 struct RootLayout {
     u32 flags{0};
+    u32 version{D3D_ROOT_SIGNATURE_VERSION_1_0};
     std::vector<BindingParameter> parameters;
     std::vector<BindingSampler> static_samplers;
 };
@@ -894,7 +1168,7 @@ struct StateObject final : Object {
         std::vector<std::pair<std::string, std::string>> exports;
     };
     std::vector<Library> libraries;
-    std::vector<graphics::DxilRtProgramDesc::HitGroup> hit_groups;
+    std::vector<::vitreo::graphics::DxilRtProgramDesc::HitGroup> hit_groups;
     bool has_shader_config{false};
     u32 max_payload{0};
     u32 max_attributes{0};
@@ -921,7 +1195,7 @@ struct StateObject final : Object {
     /// identifier index, (view array k, offset of the VA after the
     /// identifier) of each one its record carries; the arrays' kinds.
     std::map<u32, std::vector<std::pair<u32, u32>>> record_views;
-    std::vector<graphics::DxilRtProgram::LocalView> local_views;
+    std::vector<::vitreo::graphics::DxilRtProgram::LocalView> local_views;
     u64 stack_size{0};
 };
 
@@ -933,11 +1207,81 @@ struct ShaderRegisters {
     u32 uav_slots{0};
 };
 
+/// Immutable content shared by every holder with the same bytes (interned).
+/// A game creates tens of thousands of pipelines over a few thousand
+/// shaders; each pipeline kept its own copy of the translated MSL and the
+/// bytecode (Hogwarts Legacy: 42k pipelines held 7 GB of copies). Reads see
+/// the plain container; assignment interns.
+template <typename Container>
+class Interned {
+public:
+    Interned() = default;
+    Interned(Container value) { assign(std::move(value)); }  // NOLINT: implicit by design
+    Interned& operator=(Container value) {
+        assign(std::move(value));
+        return *this;
+    }
+    operator const Container&() const { return get(); }  // NOLINT
+    [[nodiscard]] const Container& get() const {
+        static const Container kEmpty{};
+        return m_value ? *m_value : kEmpty;
+    }
+    [[nodiscard]] bool empty() const { return get().empty(); }
+    [[nodiscard]] usize size() const { return get().size(); }
+    [[nodiscard]] auto data() const { return get().data(); }
+    [[nodiscard]] auto begin() const { return get().begin(); }
+    [[nodiscard]] auto end() const { return get().end(); }
+    [[nodiscard]] const auto& operator[](usize i) const { return get()[i]; }
+    friend bool operator==(const Interned& a, const Interned& b) {
+        return a.m_value == b.m_value || a.get() == b.get();
+    }
+
+private:
+    void assign(Container value);
+    std::shared_ptr<const Container> m_value;
+};
+using SharedBytes = Interned<std::vector<u8>>;
+
+/// Translated MSL as a pipeline keeps it: interned like Interned, and held
+/// LZ4-compressed. A pipeline's text is read while its backend compile runs
+/// and when a draw needs a new variant of it; the game's 60k precached
+/// pipelines held 46k distinct texts (~120 KB each, 5.5 GB) that are
+/// otherwise never read again. Reading yields a decompressed copy.
+class SharedText {
+public:
+    SharedText() = default;
+    SharedText(std::string text) { assign(std::move(text)); }  // NOLINT: implicit by design
+    SharedText& operator=(std::string text) {
+        assign(std::move(text));
+        return *this;
+    }
+    /// The text (decompressed now).
+    [[nodiscard]] std::string str() const;
+    operator std::string() const { return str(); }  // NOLINT
+    [[nodiscard]] bool empty() const { return size() == 0; }
+    [[nodiscard]] usize size() const { return m_block ? m_block->size : 0; }
+    friend bool operator==(const SharedText& a, const SharedText& b) {
+        return a.m_block == b.m_block ||
+               (a.size() == b.size() && a.m_block && b.m_block &&
+                a.m_block->packed == b.m_block->packed);
+    }
+
+    struct Block {
+        std::vector<u8> packed;
+        usize size{0};
+        bool raw{false};  ///< packed holds the text itself
+    };
+
+private:
+    void assign(std::string text);
+    std::shared_ptr<const Block> m_block;
+};
+
 struct CompiledShader {
     bool present{false};
-    std::string msl;
+    SharedText msl;
     ShaderRegisters registers{};
-    graphics::BackendMathMode math_mode{graphics::BackendMathMode::Fast};
+    ::vitreo::graphics::BackendMathMode math_mode{::vitreo::graphics::BackendMathMode::Fast};
     bool preserve_invariance{false};
     u32 threads_x{1};
     u32 threads_y{1};
@@ -957,6 +1301,7 @@ struct CompiledShader {
     u32 target_mask{0};
     /// It writes SV_RenderTargetArrayIndex (D3D_NAME 4) itself.
     bool writes_layer{false};
+    bool reads_primitive_id{false};
     /// Pixel shader: each v#'s interpolation mode
     /// (DxbcTranslationResult::pixel_input_interpolation).
     std::array<u8, 32> input_interpolation{};
@@ -969,10 +1314,10 @@ struct CompiledShader {
     /// Pixel shader: translated with RasterEmulationOptions::edges_in_buffer
     /// (its inputs and pass C's edge data exceed Metal's 124 components).
     bool raster_edges_in_buffer{false};
-    std::vector<u8> bytecode;
+    SharedBytes bytecode;
     /// Every binding the shader declares (DXBC dcl_*), for the pipeline's
     /// root-signature coverage check.
-    std::vector<graphics::DxbcBindingDeclaration> declarations;
+    std::vector<::vitreo::graphics::DxbcBindingDeclaration> declarations;
     /// Parallel to `declarations`: for a constant buffer, the 32-bit values
     /// its RDEF variables span (what root constants bound to it must hold);
     /// 0 when unknown (reflection stripped) or not a constant buffer.
@@ -1028,6 +1373,16 @@ struct CompiledShader {
             u32 parameter{0};
             u32 table_offset{0};
             u32 base_word{0};
+            /// Number of elements the shader can read, or ~0u to the heap's end.
+            u32 count{~0u};
+            /// Exhaustive literal offsets for syncing a wide root-table
+            /// segment. Empty means no proof. Shader addressing is unchanged.
+            std::vector<u32> literal_offsets{};
+            /// Possible offset residues modulo 4 for a wide root-table segment.
+            /// All four bits set means the full suffix can be read.
+            u8 residue_mask{0xf};
+            std::optional<::vitreo::graphics::HeapWindowUpperBound> upper_bound;
+            u32 largest_literal{0};
         };
         static constexpr u32 kHeapStart = ~0u;
         bool present{false};
@@ -1041,6 +1396,10 @@ struct CompiledShader {
         /// The shader reads the window's auxiliary region (residency
         /// companions, UAV counters): the heap's mirror keeps one.
         bool aux{false};
+        /// The shader uses a uint texture view for bitwise float UAV atomics.
+        bool uint_alias{false};
+        /// Literal slots for direct resource heap accesses when every index is proven.
+        std::optional<std::vector<u32>> direct_indices;
         std::vector<Segment> segments;
     };
     HeapWindow heap_window;
@@ -1053,6 +1412,19 @@ struct CompiledShader {
     std::vector<std::array<u32, 3>> uint_view_uavs;
     [[nodiscard]] bool uint_view_uav(u32 set, u32 slot) const {
         for (const auto& r : uint_view_uavs) {
+            if (r[0] == set && slot >= r[1] && slot - r[1] < r[2]) return true;
+        }
+        return false;
+    }
+    /// (descriptor set, first binding, count; ~0u unbounded) of each SRV /
+    /// UAV range the shader declared raw or structured (dcl_resource_raw
+    /// 161, dcl_resource_structured 162, dcl_uav_raw 157,
+    /// dcl_uav_structured 158): the translation reads those slots as
+    /// buffer memory, so a typed buffer descriptor there is bound as its
+    /// element bytes (Replayer::bind_view_buffer).
+    std::vector<std::array<u32, 3>> buffer_view_ranges;
+    [[nodiscard]] bool buffer_view_slot(u32 set, u32 slot) const {
+        for (const auto& r : buffer_view_ranges) {
             if (r[0] == set && slot >= r[1] && slot - r[1] < r[2]) return true;
         }
         return false;
@@ -1176,7 +1548,7 @@ struct GraphicsState {
     u32 sample_quality{0};
     /// Backend vertex stream of each D3D12 input slot (0xFF: not read).
     std::array<u8, 32> slot_stream{};
-    std::array<u8, graphics::BACKEND_MAX_VERTEX_BUFFERS> stream_slot{};
+    std::array<u8, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS> stream_slot{};
     u32 stream_count{0};
     /// The layout reads more slots than Metal has vertex buffer indices:
     /// every draw fetches through the vertex-pull table (stream s = slot s).
@@ -1208,8 +1580,43 @@ struct StreamOutput {
     std::vector<u32> registers;
 };
 
+/// A pipeline's Metal compile, run after CreatePipelineState has returned.
+/// Learn (ID3D12Device::CreateGraphicsPipelineState / CreateComputePipelineState)
+/// promises a pipeline the caller can bind; it says nothing of when the
+/// driver's own compile runs, and engines create thousands of pipelines on
+/// worker threads while their render thread draws a loading screen. The
+/// description is validated and every shader translated (each refusal
+/// returned) before the call returns; only the backend compile of the
+/// translated MSL waits here, on Frontend's build pool, and the first
+/// draw or dispatch that needs it runs it at once (or waits for the worker
+/// already running it). Frontend::ensure_backend_built.
+///
+/// A pipeline created on its own, not among thousands, is compiled when the
+/// call returns, as on Windows (BuildPool::finish_at_creation): an engine
+/// that streams pipelines in on a worker draws with one as soon as its
+/// creation has returned, and the frame would wait for the compile instead.
+struct DeferredPipelineBuild {
+    enum class State : u8 { Queued, Running, Done };
+    std::mutex mutex;
+    std::condition_variable done;
+    State state{State::Queued};
+    /// state == Done, read without the mutex on every draw.
+    std::atomic<bool> finished{false};
+    const std::chrono::steady_clock::time_point created{std::chrono::steady_clock::now()};
+};
+
 struct PipelineState final : Object {
-    PipelineState() : Object(Kind::PipelineState) {}
+    PipelineState() : Object(Kind::PipelineState) {
+        ::vitreo::graphics::frame_profile::adjust_live("psos", 1);
+    }
+    /// Translated text and bytecode counted into live{pso-text-KB}.
+    u64 counted_text_kb{0};
+    /// Cancels a queued backend build, or waits for a running one: a pool
+    /// worker reads this pipeline until its build is Done.
+    ~PipelineState() override;
+    /// The backend compile still to run (null once none is pending or the
+    /// pipeline was built synchronously).
+    std::shared_ptr<DeferredPipelineBuild> deferred;
     /// What GetCachedBlob hands out and a CachedPSO must match: a digest of
     /// the description the pipeline was created from.
     u64 cache_digest{0};
@@ -1226,30 +1633,54 @@ struct PipelineState final : Object {
     u32 node_mask{0};
     /// Backend render pipelines by the vertex strides bound at draw time
     /// (D3D12 strides are dynamic; Metal bakes them into the pipeline).
-    std::unordered_map<u64, std::unique_ptr<graphics::BackendPipeline>>
+    std::unordered_map<u64, std::unique_ptr<::vitreo::graphics::BackendPipeline>>
         variants;
     /// The plain draws' render pipeline with strides from the draw (built at
     /// creation, Frontend::precompile_draw_functions; null where the backend
     /// has no dynamic strides), and the input streams it reads (bit s). A
-    /// draw binding one of those with stride 0 (a constant stream) or not a
-    /// multiple of 4 uses `variants`.
-    std::unique_ptr<graphics::BackendPipeline> dynamic_variant;
+    /// draw binding one of those with a stride that is no multiple of 4 uses
+    /// `variants`.
+    std::unique_ptr<::vitreo::graphics::BackendPipeline> dynamic_variant;
+    /// precompile_draw_functions built (and released) the dynamic-stride
+    /// pipeline: the first draw builds it again from Metal's caches.
+    bool dynamic_warm{false};
+    /// What Frontend::pipeline_variant has made, for draws to read without
+    /// its lock: `dynamic_variant`, and the entries of `variants` and
+    /// `statistics_variants` (null: refused). Only ever added to, under
+    /// Frontend::m_variant_mutex.
+    struct ReadyVariant {
+        u64 key;
+        bool statistics;
+        ::vitreo::graphics::BackendPipeline* pipeline;
+        const ReadyVariant* next;
+    };
+    std::atomic<::vitreo::graphics::BackendPipeline*> ready_dynamic{nullptr};
+    std::atomic<const ReadyVariant*> ready_variants{nullptr};
+    std::deque<ReadyVariant> ready_storage;
+    /// The vertex shader for an input layout whose formats need a conversion
+    /// (make_render_variant): the layout is the pipeline's own, so there is
+    /// one. Translated by precompile_draw_functions, or by the first draw.
+    SharedText converted_vs_msl;
     u32 dynamic_stream_mask{0};
-    std::unique_ptr<graphics::BackendComputePipeline> compute_pipeline;
+    std::unique_ptr<::vitreo::graphics::BackendComputePipeline> compute_pipeline;
     /// Vertex shader translated with capture_vertex_outputs_to_buffer: the
     /// input records a lowered geometry or hull kernel reads. Empty when
     /// this pipeline has neither stage.
-    std::string capture_msl;
+    SharedText capture_msl;
     std::vector<u32> capture_registers;
-    graphics::BackendMathMode capture_math{graphics::BackendMathMode::Relaxed};
-    std::unordered_map<u64, std::unique_ptr<graphics::BackendPipeline>>
+    ::vitreo::graphics::BackendMathMode capture_math{::vitreo::graphics::BackendMathMode::Relaxed};
+    /// Vertex-capture pipelines by strides; a null entry is one the backend
+    /// or the translator refused (not tried again at every draw).
+    std::unordered_map<u64, std::unique_ptr<::vitreo::graphics::BackendPipeline>>
         capture_variants;
+    /// passthrough_variant slots whose build was refused (same reason).
+    std::unordered_set<const void*> refused_variant_slots;
     /// Geometry shader lowered to a compute expansion plus the pass-through
     /// vertex shader that rasterizes it (the D3D11 three-pass path).
     struct GeometryProgram {
         bool active{false};
         CompiledShader kernel;
-        std::string passthrough_msl;
+        SharedText passthrough_msl;
         u32 input_primitive{0};
         u32 output_topology{0};
         u32 max_output_vertices{0};
@@ -1257,8 +1688,8 @@ struct PipelineState final : Object {
         u32 stream_mask{1};
         u32 output_record_vec4s{0};
         u32 vertices_per_invocation{0};
-        std::shared_ptr<graphics::BackendComputePipeline> pipeline;
-        std::unique_ptr<graphics::BackendPipeline> passthrough;
+        std::shared_ptr<::vitreo::graphics::BackendComputePipeline> pipeline;
+        std::unique_ptr<::vitreo::graphics::BackendPipeline> passthrough;
     } geometry;
     /// Hull and domain shaders lowered to the software tessellator
     /// (emulate_tessellation + domain_to_compute).
@@ -1266,7 +1697,7 @@ struct PipelineState final : Object {
         bool active{false};
         CompiledShader hull;
         CompiledShader domain_stage;
-        std::string passthrough_msl;
+        SharedText passthrough_msl;
         /// SV_CullDistance: the pass-through is drawn non-indexed over the
         /// tessellator's index list, bound at its t1 (passthrough_for).
         bool passthrough_through_index_list{false};
@@ -1276,12 +1707,17 @@ struct PipelineState final : Object {
         u32 input_control_points{0};
         u32 output_control_points{0};
         float max_tess_factor{64.f};
+        /// The most points and indexes one patch can make at that factor
+        /// (tess::tess_patch_bound, which runs the tessellator: kept here
+        /// because every draw is sized by it).
+        u32 patch_points{0};
+        u32 patch_indices{0};
         u32 cp_record_vec4s{1};
         u32 pc_record_vec4s{1};
         std::vector<u32> domain_records;
-        std::shared_ptr<graphics::BackendComputePipeline> hull_pipeline;
-        std::shared_ptr<graphics::BackendComputePipeline> domain_pipeline;
-        std::unique_ptr<graphics::BackendPipeline> passthrough;
+        std::shared_ptr<::vitreo::graphics::BackendComputePipeline> hull_pipeline;
+        std::shared_ptr<::vitreo::graphics::BackendComputePipeline> domain_pipeline;
+        std::unique_ptr<::vitreo::graphics::BackendPipeline> passthrough;
     } tessellation;
     StreamOutput stream_output;
     /// A mesh shader pipeline (DirectX-Specs "Mesh Shader";
@@ -1292,18 +1728,18 @@ struct PipelineState final : Object {
         bool active{false};
         CompiledShader as;
         CompiledShader ms;
-        graphics::MeshStageLayout ms_layout{};
-        graphics::MeshStageLayout as_layout{};
+        ::vitreo::graphics::MeshStageLayout ms_layout{};
+        ::vitreo::graphics::MeshStageLayout as_layout{};
         u32 payload_words{0};
-        std::unique_ptr<graphics::BackendPipeline> pipeline;
+        std::unique_ptr<::vitreo::graphics::BackendPipeline> pipeline;
         /// The PIPELINE_STATISTICS variant (Frontend::mesh_statistics_pipeline):
         /// both shaders count into a record, the pixel shader is the
         /// counting one.
-        std::unique_ptr<graphics::BackendPipeline> statistics_pipeline;
+        std::unique_ptr<::vitreo::graphics::BackendPipeline> statistics_pipeline;
         bool statistics_tried{false};
         /// ViewInstancingTier 3 (Frontend::mesh_view_pipeline), by
         /// MeshViewPipeline kind and [statistics]; tried once each.
-        std::array<std::array<std::unique_ptr<graphics::BackendPipeline>, 2>, 5> view_pipelines;
+        std::array<std::array<std::unique_ptr<::vitreo::graphics::BackendPipeline>, 2>, 5> view_pipelines;
         std::array<std::array<bool, 2>, 5> view_tried{};
     } mesh;
     /// PIPELINE_STATISTICS variants, built while a statistics query is open
@@ -1311,25 +1747,25 @@ struct PipelineState final : Object {
     /// outputs draw-relative into the draw's capture buffer (the clipper's
     /// input, CPrimitives) and the pixel shader counts PSInvocations into
     /// the interval's record. Keyed like `variants`.
-    std::unordered_map<u64, std::unique_ptr<graphics::BackendPipeline>>
+    std::unordered_map<u64, std::unique_ptr<::vitreo::graphics::BackendPipeline>>
         statistics_variants;
     /// The vertex shader's captured registers in record order, and where
     /// SV_Position / SV_ClipDistance sit among them (invalid: CPrimitives
     /// cannot be counted for this pipeline).
     std::vector<u32> statistics_capture_registers;
-    graphics::StatsClipLayout statistics_clip{};
+    ::vitreo::graphics::StatsClipLayout statistics_clip{};
     /// The pixel shader translated with count_pixel_invocations
     /// (Frontend::statistics_fragment); statistics_pixels false when that
     /// translation failed and PSInvocations cannot be counted.
-    std::string statistics_fragment_msl;
+    SharedText statistics_fragment_msl;
     bool statistics_fragment_tried{false};
     bool statistics_pixels{false};
     /// Pass-through pipelines with the counting pixel shader.
-    std::unique_ptr<graphics::BackendPipeline> geometry_statistics_passthrough;
-    std::unique_ptr<graphics::BackendPipeline> domain_statistics_passthrough;
+    std::unique_ptr<::vitreo::graphics::BackendPipeline> geometry_statistics_passthrough;
+    std::unique_ptr<::vitreo::graphics::BackendPipeline> domain_statistics_passthrough;
     /// The geometry shader's (and, without one, the domain shader's) clip
     /// layout per stream, over its expansion records.
-    std::array<graphics::StatsClipLayout, 4> lowered_clip{};
+    std::array<::vitreo::graphics::StatsClipLayout, 4> lowered_clip{};
     /// Target-independent or conservative rasterization
     /// (graphics/shaders/raster_emulation.hpp): the pixel shader was
     /// translated for it, and every draw goes through a vertex capture (or
@@ -1344,47 +1780,88 @@ struct PipelineState final : Object {
     /// is negative at all its vertices (D3D11.3 15.4.2).
     struct VertexCullProgram {
         bool active{false};
-        std::string vertex_msl;
-        std::unique_ptr<graphics::BackendPipeline> pipeline;
+        SharedText vertex_msl;
+        std::unique_ptr<::vitreo::graphics::BackendPipeline> pipeline;
+        /// The draw culls in the vertex stage itself
+        /// (DxbcTranslationOptions::vertex_cull_corner_vertices), for list
+        /// topologies: keyed by vertices per primitive (the shader pulls
+        /// its inputs at the table's strides); `corner_refused` once the
+        /// translation or pipeline fails, which leaves the capture path.
+        std::unordered_map<u64, std::unique_ptr<::vitreo::graphics::BackendPipeline>>
+            corner_variants;
+        std::atomic<bool> corner_refused{false};
+        /// The per-corner vertex shader, translated by the pipeline's
+        /// background build (precompile_draw_functions) for
+        /// `corner_msl_vertices`-vertex primitives, so a first draw only
+        /// forms the Metal pipeline from compiled functions.
+        SharedText corner_msl;
+        SharedText peer_cull_msl;
+        SharedText padded_peer_cull_msl;
+        std::atomic<bool> peer_cull_active{false};
+        u32 corner_msl_vertices{0};
+        std::atomic<bool> instance_invariant{false};
+        bool native_instance_refused{false};
+        std::unique_ptr<::vitreo::graphics::BackendPipeline> native_instance_pipeline;
+        SharedText native_instance_msl;
+        std::unique_ptr<::vitreo::graphics::BackendPipeline> instance_prepass_pipeline;
+        std::unique_ptr<::vitreo::graphics::BackendPipeline> instance_flags_pipeline;
+        SharedText instance_prepass_msl;
+        SharedText instance_flags_msl;
+        bool instance_prepass_refused{false};
+        std::unique_ptr<::vitreo::graphics::BackendPipeline> instance_args_pipeline;
+        std::unique_ptr<::vitreo::graphics::BackendPipeline> instance_survivor_pipeline;
+        SharedText instance_args_msl;
+        SharedText instance_survivor_msl;
+        bool instance_indirect_refused{false};
+        /// The cull index pass (Frontend::cull_index_variant) and its
+        /// vertex shader; `index_refused` once either fails, which keeps
+        /// the per-corner draw.
+        std::unique_ptr<::vitreo::graphics::BackendPipeline> index_pipeline;
+        SharedText index_msl;
+        std::atomic<bool> index_refused{false};
+        /// The instanced index pass's draw (Frontend::cull_decode_variant).
+        std::unique_ptr<::vitreo::graphics::BackendPipeline> decode_pipeline;
+        SharedText decode_msl;
+        std::atomic<bool> decode_refused{false};
     } vertex_cull;
     struct RasterProgram {
         bool active{false};
-        graphics::RasterEmulationOptions ps{};
-        std::string vertex_msl;
-        std::unique_ptr<graphics::BackendPipeline> pipeline;
+        ::vitreo::graphics::RasterEmulationOptions ps{};
+        SharedText vertex_msl;
+        std::unique_ptr<::vitreo::graphics::BackendPipeline> pipeline;
         /// Pass C with the counting pixel shader (statistics_fragment), per
         /// pass-C pipeline slot it stands in for, while a
         /// PIPELINE_STATISTICS query is open.
-        std::map<const void*, std::unique_ptr<graphics::BackendPipeline>>
+        std::map<const void*, std::unique_ptr<::vitreo::graphics::BackendPipeline>>
             statistics;
         /// Where SV_Position / SV_ClipDistance sit in the vertex capture's
         /// records (capture_registers), for the clipper counts of a draw of
         /// the vertex shader's own triangles; invalid without SV_Position.
-        graphics::StatsClipLayout clip{};
+        ::vitreo::graphics::StatsClipLayout clip{};
         /// The rasterized primitive pass C draws (RasterPrimitive), set by the
         /// lowering; the pixel shader is translated again when it differs
         /// from ps.primitive.
-        graphics::RasterPrimitive primitive{graphics::RasterPrimitive::Triangle};
+        ::vitreo::graphics::RasterPrimitive primitive{::vitreo::graphics::RasterPrimitive::Triangle};
         /// ps.edges_in_buffer: each pass-C vertex MSL's edge kernel
         /// (generate_raster_emulation_edge_kernel_msl), and its pipeline.
         std::unordered_map<std::string, std::string> edge_kernel_msl;
-        std::unordered_map<std::string, std::shared_ptr<graphics::BackendComputePipeline>>
+        std::unordered_map<std::string, std::shared_ptr<::vitreo::graphics::BackendComputePipeline>>
             edge_kernels;
     } raster;
     /// GetAttributeAtVertex (CompiledShader::per_vertex_inputs) with no
     /// geometry, tessellation or raster-emulation stage: every draw captures
     /// the vertex shader and draws this pass-through over the assembled
     /// triangles' record ids (gs_passthrough.hpp, per_vertex_registers).
-    std::string per_vertex_msl;
-    std::unique_ptr<graphics::BackendPipeline> per_vertex_pipeline;
+    SharedText per_vertex_msl;
+    std::unique_ptr<::vitreo::graphics::BackendPipeline> per_vertex_pipeline;
     /// The same with the counting pixel shader (PIPELINE_STATISTICS).
-    std::unique_ptr<graphics::BackendPipeline> per_vertex_statistics_pipeline;
+    std::unique_ptr<::vitreo::graphics::BackendPipeline> per_vertex_statistics_pipeline;
     /// An adjacency topology with no geometry shader (Frontend::
     /// ensure_vertex_replay, built at the first such draw): the vertex
     /// capture's pass-through over the non-adjacent vertices' record ids.
-    std::string adjacency_msl;
-    std::unique_ptr<graphics::BackendPipeline> adjacency_pipeline;
-    std::unique_ptr<graphics::BackendPipeline> adjacency_statistics_pipeline;
+    SharedText adjacency_msl;
+    std::unique_ptr<::vitreo::graphics::BackendPipeline> adjacency_pipeline;
+    std::unique_ptr<::vitreo::graphics::BackendPipeline> adjacency_statistics_pipeline;
     bool adjacency_tried{false};
     /// Vertices of its primitive: 1 point, 2 line, 3 triangle.
     u32 per_vertex_primitive{0};
@@ -1432,9 +1909,9 @@ inline constexpr u32 kViMeshRaster = 6;  ///< AS and MS once
 struct StatisticsResult {
     u32 type{0};
     std::array<u64, 14> cpu{};
-    std::vector<std::shared_ptr<graphics::BackendBuffer>> records;
+    std::vector<std::shared_ptr<::vitreo::graphics::BackendBuffer>> records;
     struct DispatchArguments {
-        std::shared_ptr<graphics::BackendBuffer> arguments;
+        std::shared_ptr<::vitreo::graphics::BackendBuffer> arguments;
         u64 threads_per_group{0};
     };
     std::vector<DispatchArguments> dispatch_arguments;
@@ -1442,11 +1919,11 @@ struct StatisticsResult {
     /// With rasterization disabled (no pixel shader, depth and stencil
     /// off) nothing reaches the clipper: `clipper` false.
     struct MeshRecord {
-        std::shared_ptr<graphics::BackendBuffer> record;
+        std::shared_ptr<::vitreo::graphics::BackendBuffer> record;
         bool clipper{true};
     };
     std::vector<MeshRecord> mesh_records;
-    std::vector<std::shared_ptr<graphics::BackendBuffer>> so_records;
+    std::vector<std::shared_ptr<::vitreo::graphics::BackendBuffer>> so_records;
     /// Bit c: counter c could not be counted (named once when it was set).
     u32 unmeasured{0};
 };
@@ -1459,8 +1936,8 @@ struct QueryHeap final : Object {
     /// What the last EndQuery of each index left, replaced when a later
     /// execution ends it again (a resolve reads whatever is there then).
     struct Slot {
-        std::shared_ptr<graphics::GpuOcclusionCounter> occlusion;
-        std::shared_ptr<graphics::GpuTimestamp> timestamp;
+        std::shared_ptr<::vitreo::graphics::GpuOcclusionCounter> occlusion;
+        std::shared_ptr<::vitreo::graphics::GpuTimestamp> timestamp;
         std::shared_ptr<const StatisticsResult> statistics;
     };
     std::vector<Slot> slots;
@@ -1469,6 +1946,8 @@ struct QueryHeap final : Object {
 struct CommandSignature final : Object {
     CommandSignature() : Object(Kind::CommandSignature) {}
     u32 byte_stride{0};
+    /// Packed argument bytes, excluding inter-command stride padding.
+    u32 command_bytes{0};
     u32 node_mask{0};
     struct Argument {
         u32 type{0};
@@ -1513,16 +1992,21 @@ struct CopyLocation {
 };
 
 struct Recording;
+struct CloseTranslation;
+struct CloseJob;
 
 namespace cmd {
 struct SetPipelineState { GuestAddr pso; u64 serial; };
 struct SetRootSignature { bool compute; GuestAddr root; u64 serial; };
 struct SetDescriptorHeaps { std::array<GuestAddr, 2> heaps; std::array<u64, 2> serials; };
 struct SetRootTable { bool compute; u32 index; u64 handle; };
-struct SetRootConstants { bool compute; u32 index; u32 offset; std::vector<u32> values; };
+/// `values` lives in the Recording's root_constants arena (RecordingArena):
+/// valid while the Recording is, cleared with it.
+struct SetRootConstants { bool compute; u32 index; u32 offset; std::span<const u32> values; };
 struct SetRootView { bool compute; u32 index; u32 type; u64 va; };
 struct SetTopology { u32 topology; };
-struct SetVertexBuffers { u32 start; std::vector<VertexBufferView> views; };
+/// `views` lives in the Recording's vertex_buffers arena (RecordingArena).
+struct SetVertexBuffers { u32 start; std::span<const VertexBufferView> views; };
 struct SetIndexBuffer { u64 va; u32 size; u32 format; };
 /// SOSetTargets from StartSlot. A view with `bound` false unbinds that slot.
 /// `data_va` / `filled_va` are guest GPU virtual addresses; the filled-size
@@ -1540,6 +2024,9 @@ struct SetStreamOutput {
 struct SetViewports { std::vector<Viewport> viewports; };
 struct SetScissors { std::vector<Rect> rects; };
 struct SetRenderTargets { u32 count; std::array<Descriptor, 8> rtvs; bool has_dsv; Descriptor dsv; };
+/// The command: nine descriptors inline would make every Command 1600 bytes,
+/// so they live in Recording::render_targets.
+struct BindRenderTargets { const SetRenderTargets* targets; };
 struct SetBlendFactor { std::array<float, 4> factor; };
 struct SetStencilRef { u32 front; u32 back; };
 /// SetViewInstanceMask: bit i enables view instance i.
@@ -1547,7 +2034,7 @@ struct SetViewInstanceMask { u32 mask; };
 struct SetDepthBounds { float min; float max; };
 struct Draw { u32 vertex_count, instance_count, start_vertex, start_instance; };
 struct DrawIndexed { u32 index_count, instance_count, start_index; i32 base_vertex; u32 start_instance; };
-struct Dispatch { u32 x, y, z; };
+struct Dispatch { u32 x, y, z; u32 binding_plan{~0u}; };
 /// ID3D12GraphicsCommandList6::DispatchMesh.
 struct DispatchMesh { u32 x, y, z; };
 struct CopyBufferRegion { GuestAddr dst; u64 dst_serial; u64 dst_offset; GuestAddr src; u64 src_serial; u64 src_offset; u64 bytes; };
@@ -1583,6 +2070,9 @@ struct ResolveSubresource { GuestAddr dst; u64 dst_serial; u32 dst_sub; GuestAdd
 struct ClearRenderTarget { Descriptor rtv; std::array<float, 4> color; std::vector<Rect> rects; };
 struct ClearDepthStencil { Descriptor dsv; u32 flags; float depth; u8 stencil; std::vector<Rect> rects; };
 struct ClearUnorderedAccess { Descriptor uav; bool is_float; std::array<u32, 4> values; std::vector<Rect> rects; };
+/// DiscardResource of whole subresources [first, first + count) of a
+/// texture (a discard of rectangles, or of a buffer, records nothing).
+struct DiscardResource { GuestAddr resource; u64 serial; u32 first; u32 count; };
 struct Event { u32 kind; std::string label; };  ///< 0 marker, 1 begin, 2 end
 struct ExecuteBundle { std::shared_ptr<const Recording> bundle; };
 struct WriteImmediate { std::vector<std::pair<u64, u32>> writes; };
@@ -1591,11 +2081,28 @@ struct WriteImmediate { std::vector<std::pair<u64, u32>> writes; };
 struct Barrier {
     bool uav;
     bool attachments;
+    /// Every barrier in the call is a transition to a fragment-side or copy
+    /// state (ordering_barrier_fragment): no vertex-stage consumer.
     /// Empty means unconditional (aliases, enhanced barriers, or unknown
     /// storage). Weak native-resource ownership avoids keeping dead guest
     /// allocations alive until a command list is reset. Replay falls back
     /// to an unconditional boundary if any referenced texture has expired.
-    std::vector<std::weak_ptr<graphics::BackendTexture2D>> attachment_textures{};
+    /// Lives in the Recording's barrier_textures arena (RecordingArena).
+    std::span<const std::weak_ptr<::vitreo::graphics::BackendTexture2D>> attachment_textures{};
+    bool fragment_consumers{false};
+    /// The endpoints of aliasing barriers (attachment_barrier: they order
+    /// every resource sharing the memory). attachment_textures holds only
+    /// transitions (attachment_transition). Both empty: unconditional.
+    /// Lives in the Recording's barrier_textures arena, as attachment_textures.
+    std::span<const std::weak_ptr<::vitreo::graphics::BackendTexture2D>> alias_textures{};
+    /// From ID3D12GraphicsCommandList7::Barrier: without the backend's
+    /// precise_attachment_transitions(), the unconditional boundary.
+    bool enhanced{false};
+    /// What the call orders (GraphicsBackendDevice::stage_barrier): every
+    /// stage the states name, and what remains of it in a list with neither
+    /// Recording::graphics_writes nor vertex_textures.
+    StageOrder order{};
+    StageOrder common{};
 };
 struct ClearState { GuestAddr pso; u64 serial; };
 struct Query { GuestAddr heap; u64 serial; u32 type; u32 index; bool begin; };
@@ -1709,14 +2216,14 @@ using Command = std::variant<
     cmd::SetRootTable, cmd::SetRootConstants, cmd::SetRootView,
     cmd::SetTopology, cmd::SetVertexBuffers, cmd::SetIndexBuffer,
     cmd::SetStreamOutput,
-    cmd::SetViewports, cmd::SetScissors, cmd::SetRenderTargets,
+    cmd::SetViewports, cmd::SetScissors, cmd::BindRenderTargets,
     cmd::SetBlendFactor, cmd::SetStencilRef, cmd::SetViewInstanceMask,
     cmd::SetDepthBounds, cmd::Draw,
     cmd::DrawIndexed, cmd::Dispatch, cmd::CopyBufferRegion,
     cmd::CopyTextureRegion, cmd::CopyResource, cmd::CopyTiles,
     cmd::ResolveSubresource,
     cmd::ClearRenderTarget, cmd::ClearDepthStencil,
-    cmd::ClearUnorderedAccess, cmd::Event, cmd::ExecuteBundle,
+    cmd::ClearUnorderedAccess, cmd::DiscardResource, cmd::Event, cmd::ExecuteBundle,
     cmd::WriteImmediate, cmd::Barrier, cmd::ClearState, cmd::Query,
     cmd::ResolveQuery, cmd::SetPredication, cmd::ExecuteIndirect,
     cmd::RenderPassSuspend, cmd::RenderPassResume,
@@ -1724,16 +2231,268 @@ using Command = std::variant<
     cmd::BuildAccelerationStructure, cmd::CopyAccelerationStructure,
     cmd::EmitAccelerationStructurePostbuild, cmd::SetPipelineState1, cmd::DispatchRays>;
 
+static_assert(sizeof(Command) <= 256, "a large command belongs in a RecordingArena");
+
+/// A Recording's commands, in fixed chunks taken from a free list every
+/// recording shares. An app keeps hundreds of allocators and any of them may
+/// once record a long list: with a contiguous buffer each kept the capacity
+/// of its longest one (one game: 1700 buffers, 8 GB). Here
+/// clear() gives the chunks back, so what is held is what is recorded. A
+/// command's address is stable until clear(): the replay keys prepared draws
+/// by it.
+class CommandStore {
+public:
+    static constexpr usize kChunkCommands = 64;
+    struct Chunk {
+        alignas(Command) std::byte storage[sizeof(Command) * kChunkCommands];
+    };
+    /// Idle chunks the shared free list keeps; more are freed.
+    static constexpr usize kIdleBytes = usize{32} << 20u;
+
+    class const_iterator {
+    public:
+        using iterator_category = std::forward_iterator_tag;
+        using value_type = Command;
+        using difference_type = std::ptrdiff_t;
+        using pointer = const Command*;
+        using reference = const Command&;
+        const_iterator() = default;
+        const_iterator(const CommandStore* store, usize index) : m_store(store), m_index(index) {}
+        reference operator*() const { return (*m_store)[m_index]; }
+        pointer operator->() const { return &(*m_store)[m_index]; }
+        const_iterator& operator++() { ++m_index; return *this; }
+        const_iterator operator++(int) { auto was = *this; ++m_index; return was; }
+        bool operator==(const const_iterator& other) const { return m_index == other.m_index; }
+
+    private:
+        const CommandStore* m_store{nullptr};
+        usize m_index{0};
+    };
+
+    CommandStore() = default;
+    CommandStore(const CommandStore&) = delete;
+    CommandStore& operator=(const CommandStore&) = delete;
+    ~CommandStore() { clear(); }
+
+    template <typename... Args>
+    Command& emplace_back(Args&&... args) {
+        if (m_size == m_chunks.size() * kChunkCommands) m_chunks.push_back(take_chunk());
+        Command* at = ::new (static_cast<void*>(address(m_size)))
+            Command(std::forward<Args>(args)...);
+        ++m_size;
+        return *at;
+    }
+    [[nodiscard]] Command& operator[](usize index) { return *std::launder(address(index)); }
+    [[nodiscard]] const Command& operator[](usize index) const {
+        return *std::launder(address(index));
+    }
+    [[nodiscard]] usize size() const noexcept { return m_size; }
+    [[nodiscard]] bool empty() const noexcept { return m_size == 0; }
+    [[nodiscard]] usize capacity_bytes() const noexcept { return m_chunks.size() * sizeof(Chunk); }
+    [[nodiscard]] const_iterator begin() const { return {this, 0}; }
+    [[nodiscard]] const_iterator end() const { return {this, m_size}; }
+    /// Destroys the commands and gives every chunk back.
+    void clear() noexcept;
+    /// Bytes of idle chunks in the shared free list.
+    [[nodiscard]] static usize idle_bytes();
+
+private:
+    [[nodiscard]] Command* address(usize index) const {
+        return reinterpret_cast<Command*>(m_chunks[index / kChunkCommands]->storage) +
+               index % kChunkCommands;
+    }
+    [[nodiscard]] static std::unique_ptr<Chunk> take_chunk();
+    std::vector<std::unique_ptr<Chunk>> m_chunks;
+    usize m_size{0};
+};
+
+/// Maps shader slots to root parameters and table-relative offsets. No
+/// descriptor records, heaps, GPU VAs or native backings are captured.
+struct ClosedComputeBindingPlan {
+    struct TableRange {
+        u64 offset;
+        u32 set;
+        u32 slot;
+        u32 count;
+    };
+    struct Parameter {
+        u32 index;
+        u32 set;
+        u32 slot;
+        std::vector<TableRange> ranges;
+    };
+    u64 pso_serial;
+    std::shared_ptr<const RootLayout> root;
+    std::vector<Parameter> parameters;
+    std::vector<usize> heap_window_segments;
+    u32 heap_window_param_words{4};
+};
+
+[[nodiscard]] std::optional<ClosedComputeBindingPlan> make_closed_compute_binding_plan(
+    const PipelineState& pso, const RootSignature& root);
+
+/// Append-only side storage of one Recording for the variable-length parts
+/// of its commands (root constants, vertex-buffer views, barrier textures):
+/// a command keeps a span into it instead of owning a vector, so recording
+/// such a call does not allocate once the arena has grown, and a pooled
+/// Recording keeps the chunks across clear() (the recording pool's Reset).
+/// Elements never move: a span stays valid until clear() or the arena's
+/// destruction -- the Recording's own lifetime, since commands are never
+/// copied out of the Recording that recorded them.
+template <typename T>
+class RecordingArena {
+public:
+    /// Room for @p n contiguous elements, stable until clear(). A reused
+    /// trivial element keeps its old value: the caller writes all @p n.
+    [[nodiscard]] T* allocate(usize n) {
+        if (n == 0) return nullptr;
+        while (m_current < m_chunks.size()) {
+            Chunk& chunk = m_chunks[m_current];
+            if (chunk.capacity - chunk.used >= n) {
+                T* at = chunk.data.get() + chunk.used;
+                chunk.used += n;
+                return at;
+            }
+            if (chunk.used == 0) break;  // too small even when empty
+            ++m_current;
+        }
+        // A fresh chunk, put where the walk stopped: earlier chunks keep
+        // their contents, an empty one too small is pushed after it.
+        const usize capacity = std::max(n, kChunkElements);
+        Chunk fresh{std::make_unique<T[]>(capacity), capacity, n};
+        T* at = fresh.data.get();
+        m_chunks.insert(m_chunks.begin() + static_cast<std::ptrdiff_t>(
+                            std::min(m_current, m_chunks.size())),
+                        std::move(fresh));
+        return at;
+    }
+    /// Copies @p n elements from @p first into the arena.
+    template <typename It>
+    [[nodiscard]] std::span<const T> append(It first, usize n) {
+        T* at = allocate(n);
+        for (usize i = 0; i < n; ++i, ++first) at[i] = *first;
+        return {at, n};
+    }
+    /// Drops the contents (non-trivial elements are reset, releasing what
+    /// they hold) and keeps the chunks, trimming them to four times what
+    /// this use needed (at least one chunk).
+    void clear() noexcept {
+        usize used_chunks = 0;
+        for (Chunk& chunk : m_chunks) {
+            if (chunk.used == 0) continue;
+            ++used_chunks;
+            if constexpr (!std::is_trivially_destructible_v<T>) {
+                for (usize i = 0; i < chunk.used; ++i) chunk.data[i] = T{};
+            }
+            chunk.used = 0;
+        }
+        const usize keep = std::max<usize>(used_chunks * 4, 1);
+        if (m_chunks.size() > keep) m_chunks.resize(keep);
+        m_current = 0;
+    }
+    /// Bytes reserved (profile accounting).
+    [[nodiscard]] usize capacity_bytes() const noexcept {
+        usize total = 0;
+        for (const Chunk& chunk : m_chunks) total += chunk.capacity * sizeof(T);
+        return total;
+    }
+
+private:
+    static constexpr usize kChunkElements = std::max<usize>(4096 / sizeof(T), 16);
+    struct Chunk {
+        std::unique_ptr<T[]> data;
+        usize capacity{0};
+        usize used{0};
+    };
+    std::vector<Chunk> m_chunks;
+    usize m_current{0};
+};
+
 /// A closed command list's commands. Immutable once closed and shared with
 /// every execution that captured it, so a list reset and re-recorded while an
 /// earlier submission is still waiting on a fence replays what was submitted.
 struct Recording {
+    Recording() { ::vitreo::graphics::frame_profile::adjust_live("recordings", 1); }
+    ~Recording() {
+        if (pooled) return;  // retire_to_pool already uncounted it
+        ::vitreo::graphics::frame_profile::adjust_live("recordings", -1);
+        ::vitreo::graphics::frame_profile::adjust_live("recording-KB",
+                                                      -static_cast<i64>(counted_kb));
+    }
+    Recording(const Recording&) = delete;
+    Recording& operator=(const Recording&) = delete;
+    /// Command storage counted into the profile's live{recording-KB} at Close.
+    u64 counted_kb{0};
     u32 type{0};
-    std::vector<Command> commands;
+    bool has_dispatch{false};
+    /// A pipeline the list binds reaches a UAV or stream output from a
+    /// graphics stage, or reads a texture before the pixel shader. Few do,
+    /// so the barriers of other lists leave those stages out
+    /// (cmd::Barrier::common) and such a list is ordered as a whole
+    /// (Replayer::run_list).
+    bool graphics_writes{false};
+    bool vertex_textures{false};
+    CommandStore commands;
+    /// The commands' variable-length parts (RecordingArena).
+    RecordingArena<u32> root_constants;
+    RecordingArena<VertexBufferView> vertex_buffers;
+    RecordingArena<cmd::SetRenderTargets> render_targets;
+    RecordingArena<std::weak_ptr<::vitreo::graphics::BackendTexture2D>> barrier_textures;
+    std::vector<ClosedComputeBindingPlan> compute_binding_plans;
     /// The pipeline state passed to CreateCommandList / Reset.
     GuestAddr initial_pso{0};
     u64 initial_pso_serial{0};
+    /// Backend compiles still pending when the list bound their pipelines
+    /// (Frontend::note_pipeline_use): ExecuteCommandLists waits for them
+    /// without the frontend lock before it replays.
+    std::vector<std::shared_ptr<DeferredPipelineBuild>> pending_builds;
+    /// The list's translation into backend operations, queued at Close
+    /// (VITREO_D3D12_CLOSE_TRANSLATE); null: it replays at execute.
+    std::shared_ptr<CloseJob> translated;
+    /// Held in a RecordingPool's free list (not counted live); `dirty`: its
+    /// contents are still those of its last use.
+    bool pooled{false};
+    bool dirty{false};
 };
+
+/// The recording storage of one command allocator (Learn,
+/// ID3D12CommandAllocator::Reset: "re-use the memory that is associated with
+/// the command allocator"). A Recording taken from here returns to it when
+/// its last reference goes, wherever that is (often the replay thread):
+/// the return gives back the command chunks (CommandStore) and pushes the
+/// pointer. Its other contents are dropped, keeping the
+/// arenas' capacity, at the allocator's next Reset (the point where the app
+/// says the GPU is done with them) or when it is taken again, on the
+/// recording thread. Reuse waits for the last reference, so an app that
+/// resets an allocator early cannot corrupt a submission still in flight.
+/// VITREO_D3D12_RECORDING_POOL (default on; 0 = every list Reset allocates
+/// a new Recording and the last reference frees it).
+struct RecordingPool {
+    RecordingPool() = default;
+    RecordingPool(const RecordingPool&) = delete;
+    RecordingPool& operator=(const RecordingPool&) = delete;
+    ~RecordingPool();
+    std::mutex mutex;
+    std::vector<Recording*> free;  // owned
+    bool closed{false};            // the allocator is gone: free on return
+    /// Recordings handed out since the last allocator Reset, and its decaying
+    /// maximum over Resets: the pool keeps at most kTrimFactor x high_water.
+    u32 taken_since_reset{0};
+    u32 high_water{0};
+    static constexpr u32 kTrimFactor = 2;
+    /// Bound for an allocator that is never Reset.
+    static constexpr usize kHardCap = 256;
+};
+
+/// A Recording from @p pool (a fresh one when the pool is null or empty).
+[[nodiscard]] std::shared_ptr<Recording> take_recording(
+    const std::shared_ptr<RecordingPool>& pool);
+/// At ID3D12CommandAllocator::Reset: clear the pooled recordings and trim
+/// the pool to kTrimFactor x its recent high-water mark.
+void reset_recording_pool(RecordingPool& pool);
+/// The allocator is released: free the pool's recordings, and free those
+/// still referenced when their last reference goes.
+void close_recording_pool(RecordingPool& pool);
 
 struct CommandAllocator final : Object {
     CommandAllocator() : Object(Kind::CommandAllocator) {}
@@ -1742,10 +2501,18 @@ struct CommandAllocator final : Object {
     /// while one is; an allocator backs one recording list at a time).
     /// Atomic: list Reset/Close run under the shared frontend lock.
     std::atomic<u32> recording_lists{0};
+    /// Recordings of lists reset against this allocator (null: pool off).
+    std::shared_ptr<RecordingPool> recordings;
+    ~CommandAllocator() override {
+        if (recordings) close_recording_pool(*recordings);
+    }
 };
 
 struct CommandList final : Object {
     CommandList() : Object(Kind::CommandList) {}
+    /// Raises fast_entry_generation(): a per-thread fast-entry cache
+    /// (Frontend::command_list_entry) naming this list is stale from now.
+    ~CommandList() override;
     GuestAddr allocator{0};
     u32 type{0};
     u32 node_mask{0};
@@ -1790,23 +2557,88 @@ struct FenceTimeline {
     ~FenceTimeline();
     /// Shared so a blocking wait that drops the frontend lock keeps the
     /// timeline alive if the fence is released meanwhile.
-    std::shared_ptr<graphics::BackendFence> backend;
+    std::shared_ptr<::vitreo::graphics::BackendFence> backend;
     /// The highest value a signal has been SUBMITTED for, from a queue or the
     /// CPU. A queue wait on a value at or below it can be recorded as a GPU
     /// wait: the signal is ahead of it in the one backend queue.
-    u64 submitted{0};
+    /// Written under Frontend::m_remove_mutex (a CPU Signal that raises the
+    /// fence may run beside replay, Frontend::cpu_signal_raise); atomic so
+    /// the replay thread's unlocked reads in pump_queue are well defined.
+    std::atomic<u64> submitted{0};
+    /// Queue Waits on this timeline held in a CommandQueue::pending list.
+    /// Raised under Frontend::m_remove_mutex before the Wait is pushed and
+    /// checked (pump_queue), lowered when it leaves the list. While it is 0
+    /// no queue's held work can be released by a CPU Signal of this fence,
+    /// so a raising CPU Signal needs no replay ownership.
+    std::atomic<u32> queued_waits{0};
+    /// The newest value a queue Signal set `backend` to, or has the CPU set it
+    /// to once it has written deferred query values (Frontend::queue_signal):
+    /// the work before that Signal is in the backend queue. 0: none since the
+    /// timeline began. Replay lock.
+    u64 in_stream{0};
     /// Timelines replaced by a lowering Signal, kept while GPU work recorded
     /// against them may still run.
-    std::vector<std::shared_ptr<graphics::BackendFence>> retired;
-    /// Bumped by every lowering, read without the frontend lock by a thread
-    /// blocked in SetEventOnCompletion(value, NULL) on the old timeline.
-    std::atomic<u64> generation{0};
+    std::vector<std::shared_ptr<::vitreo::graphics::BackendFence>> retired;
+    /// Threads blocked with a NULL event (Frontend::wait_timelines), woken
+    /// when a lowering replaces `backend` or the device is removed: the
+    /// backend's notification only covers the timeline it was armed on.
+    /// Frontend::m_remove_mutex, as are `backend` and `removed`.
+    std::vector<FenceWakeWord*> waiters;
+    /// The device was removed: the fence reads UINT64_MAX from now on and
+    /// every wait on it is satisfied (Learn, GetCompletedValue).
+    bool removed{false};
 };
 
 struct Fence final : Object {
     Fence() : Object(Kind::Fence) {}
     u32 flags{0};
     std::shared_ptr<FenceTimeline> timeline{std::make_shared<FenceTimeline>()};
+};
+
+/// The frames a swap chain has accepted whose GPU work is not finished: the
+/// DXGI present queue. Learn (IDXGIDevice1::SetMaximumFrameLatency): three
+/// by default, and Present blocks while it is full.
+class PresentBacklog {
+public:
+    static constexpr u32 MAX_FRAMES = 3;
+
+    /// One accepted frame. It leaves the queue when its GPU work completes,
+    /// or when whatever carried it is dropped.
+    class Frame {
+    public:
+        explicit Frame(std::shared_ptr<PresentBacklog> queue) : m_queue(std::move(queue)) {
+            std::lock_guard<std::mutex> lock(m_queue->m_mutex);
+            ++m_queue->m_frames;
+        }
+        ~Frame() {
+            {
+                std::lock_guard<std::mutex> lock(m_queue->m_mutex);
+                --m_queue->m_frames;
+            }
+            m_queue->m_retired.notify_all();
+        }
+        Frame(const Frame&) = delete;
+        Frame& operator=(const Frame&) = delete;
+
+    private:
+        std::shared_ptr<PresentBacklog> m_queue;
+    };
+
+    [[nodiscard]] bool full() const {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        return m_frames >= MAX_FRAMES;
+    }
+    /// Waits for a place. False after @p limit: the queue is held behind a
+    /// fence wait only the caller may be able to end.
+    [[nodiscard]] bool wait_for_place(std::chrono::milliseconds limit) {
+        std::unique_lock<std::mutex> lock(m_mutex);
+        return m_retired.wait_for(lock, limit, [&] { return m_frames < MAX_FRAMES; });
+    }
+
+private:
+    mutable std::mutex m_mutex;
+    std::condition_variable m_retired;
+    u32 m_frames{0};
 };
 
 struct CommandQueue final : Object {
@@ -1838,6 +2670,12 @@ struct CommandQueue final : Object {
         u64 buffer_serial{0};
         u32 sync_interval{0};
         u32 present_flags{0};
+        // An accepted host-asynchronous frame owns its native source and
+        // presenter until its ordered show or the queue cancels it.
+        std::shared_ptr<::vitreo::graphics::BackendSwapChain> present_backend;
+        std::shared_ptr<::vitreo::graphics::BackendTexture2D> present_texture;
+        /// The host-asynchronous frame's place in its chain's present queue.
+        std::shared_ptr<PresentBacklog::Frame> present_frame;
     };
     std::deque<Pending> pending;
 };
@@ -1857,7 +2695,7 @@ struct SwapChain final : Object {
     /// stays invalid and GetDesc keeps a null window (Learn,
     /// CreateSwapChainForComposition).
     GuestAddr composition_hwnd{0};
-    std::shared_ptr<graphics::BackendCompositionLayerDesc> composition_layer;
+    std::shared_ptr<::vitreo::graphics::BackendCompositionLayerDesc> composition_layer;
     /// The buffer Present made available before a visual was bound. Commit
     /// shows this one; a later Present replaces it. D3D12 names buffers by
     /// index, so the retained frame is this resource, not "buffer 0".
@@ -1885,10 +2723,23 @@ struct SwapChain final : Object {
     u32 current{0};
     u32 present_count{0};
     u64 last_present_qpc{0};
-    std::shared_ptr<graphics::BackendSwapChain> backend;
+    /// Shared frontend callers serialize ring admission and index queries
+    /// here. An exclusive frontend owner already excludes both.
+    std::mutex present_mutex;
+    /// The frames accepted ahead of the GPU, which bound a blocking chain's
+    /// host-queued Presents (IDXGIDevice1::SetMaximumFrameLatency).
+    std::shared_ptr<PresentBacklog> backlog{std::make_shared<PresentBacklog>()};
+    /// Host-queued Presents (try_async_present) whose submission-worker
+    /// step has not run yet. A FRAME_LATENCY_WAITABLE_OBJECT chain queues
+    /// any number of them in order (the application paces on the object);
+    /// kHostPresentQueueCap bounds them anyway.
+    std::atomic<u32> host_presents_unrun{0};
+    std::shared_ptr<::vitreo::graphics::BackendSwapChain> backend;
     /// One GPU point per present whose frame the GPU has not finished: the
     /// DXGI present queue DO_NOT_WAIT tests.
-    std::deque<std::shared_ptr<graphics::GpuTimestamp>> frames_in_flight;
+    using FramePoint = std::variant<std::shared_ptr<::vitreo::graphics::GpuTimestamp>,
+                                    std::shared_ptr<::vitreo::graphics::GpuCompletion>>;
+    std::deque<FramePoint> frames_in_flight;
     std::array<float, 4> background{0.0f, 0.0f, 0.0f, 1.0f};
     u32 rotation{1};  // DXGI_MODE_ROTATION_IDENTITY
     u32 source_width{0}, source_height{0};
@@ -1912,10 +2763,27 @@ struct SwapChain final : Object {
 // The frontend
 // =============================================================================
 
+/// One CreateStateObject / AddToStateObject call's working state
+/// (d3d12_state_object.cpp).
+struct StateObjectBuild;
+
+/// One recording method's shared state (d3d12_command_list.cpp).
+struct CommandListRecordState;
+
+class Frontend;
+
+/// Guest calls this thread deferred until it leaves the frontend lock
+/// (Frontend::call_guest_unlocked).
+struct DeferredGuestCall {
+    const Frontend* frontend{nullptr};
+    std::function<void()> call;
+};
+inline thread_local std::vector<DeferredGuestCall> t_deferred_guest_calls;
+
 class Frontend {
 public:
     Frontend(GuestMemory& memory, bool is_64bit,
-             graphics::GraphicsBackendDevice& backend);
+             ::vitreo::graphics::GraphicsBackendDevice& backend);
     ~Frontend();
 
     void set_method_thunks(const D3D12Manager::MethodThunks& thunks);
@@ -1929,18 +2797,47 @@ public:
 
     /// Every vtable slot of every interface arrives here.
     void method(Marshaler& m, usize table, usize slot);
+    /// The recording slots of ID3D12GraphicsCommandList (Close onward) by a
+    /// short prelude (VITREO_D3D12_CMDLIST_FAST_ENTRY): the Recording-mode
+    /// hold method() takes for them, then the list through a per-thread
+    /// (frontend, interface pointer) -> CommandList cache validated by
+    /// fast_entry_generation(), then command_list_method. Anything the
+    /// cache cannot answer (a tear-off, a dead or foreign pointer, a nested
+    /// call) goes through method().
+    void command_list_entry(Marshaler& m, usize slot);
+    /// The same for the ID3D12Device slots a recording thread calls between
+    /// its draws (the in-chain ones: descriptor writes and copies and layout
+    /// queries), which method() takes under the Shared hold.
+    void device_entry(Marshaler& m, usize slot);
 
     [[nodiscard]] bool is_device(GuestAddr address);
     [[nodiscard]] bool is_command_queue(GuestAddr address);
 
     // -- object model (d3d12_objects.cpp) -----------------------------------
+    [[nodiscard]] Object* find_staged_object(GuestAddr address);
+    [[nodiscard]] Object* find_object(GuestAddr address) {
+        const auto entry = m_objects.find(address);
+        if (entry != m_objects.end()) return entry->second.get();
+        return m_has_staged_objects.load(std::memory_order_acquire)
+            ? find_staged_object(address) : nullptr;
+    }
+    /// Whether @p test holds for any live object, the staged ones included.
+    template <typename Test>
+    [[nodiscard]] bool any_object(const Test& test) {
+        for (const auto& [address, object] : m_objects) {
+            if (test(*object)) return true;
+        }
+        if (!m_has_staged_objects.load(std::memory_order_acquire)) return false;
+        std::lock_guard<std::mutex> hold(m_staged_object_mutex);
+        for (const auto& [address, object] : m_staged_objects) {
+            if (test(*object)) return true;
+        }
+        return false;
+    }
     template <typename T>
     [[nodiscard]] T* find(GuestAddr address, Kind kind) {
-        const auto entry = m_objects.find(address);
-        if (entry == m_objects.end() || entry->second->kind != kind) {
-            return nullptr;
-        }
-        return static_cast<T*>(entry->second.get());
+        Object* object = find_object(address);
+        return object != nullptr && object->kind == kind ? static_cast<T*>(object) : nullptr;
     }
     /// @p address only if it still names the object recorded with @p serial.
     template <typename T>
@@ -1951,15 +2848,25 @@ public:
     /// Register @p object under a fresh guest interface, or 0 when the pool is
     /// exhausted (the object is then destroyed).
     [[nodiscard]] GuestAddr publish(std::unique_ptr<Object> object);
+    void merge_staged_objects();
     void add_ref(Object& object) { ++object.ref_count; }
     /// Returns the new count; destroys the object at zero.
     u32 release(GuestAddr address);
+    /// The rest of a final Release once the count is zero: unregister and
+    /// destroy (exclusive).
+    void finish_release(std::unordered_map<GuestAddr, std::unique_ptr<Object>>::iterator entry);
+    /// A final Release under the shared lock (shared_ref_count): a resource
+    /// with no private interfaces, notifier, callbacks or tear-offs drops to
+    /// zero and leaves the buffer-span set now; reap_deferred_releases
+    /// destroys it at the next outermost exclusive call.
+    [[nodiscard]] bool try_defer_final_release(Object& object);
+    void reap_deferred_releases();
     /// A child's reference on its device (see create paths).
     void add_device_ref(GuestAddr device);
 
     [[nodiscard]] bool write_pointer(GuestAddr address, GuestAddr value);
     [[nodiscard]] bool read_pointer(GuestAddr address, GuestAddr& value) const;
-    [[nodiscard]] bool read_guid(GuestAddr address, GuidBytes& out) const;
+    [[nodiscard]] bool read_guid(GuestAddr address, Guid& out) const;
     [[nodiscard]] u32 read_u32(GuestAddr address) const;
     [[nodiscard]] u64 read_u64(GuestAddr address) const;
     [[nodiscard]] float read_f32(GuestAddr address) const;
@@ -1969,12 +2876,13 @@ public:
     /// answers, else the pointer with the creation reference.
     [[nodiscard]] u32 return_new_object(std::unique_ptr<Object> object,
                                         GuestAddr iid_address,
-                                        GuestAddr out_address);
-    [[nodiscard]] bool answers(const Object& object, const GuidBytes& iid);
+                                        GuestAddr out_address,
+                                        bool staged = false);
+    [[nodiscard]] bool answers(const Object& object, const Guid& iid);
 
     GuestMemory& m_memory;
     const bool m_is_64bit;
-    graphics::GraphicsBackendDevice& m_backend;
+    ::vitreo::graphics::GraphicsBackendDevice& m_backend;
     /// The frontend lock: every object, map and pool below; the lock map is
     /// d3d12_lock.hpp's. Taken through FrontendLock only (recursive per
     /// thread: a guest callback made under the lock may call back in).
@@ -1986,10 +2894,44 @@ public:
     /// Device removal, CPU/queue fence timeline replacement, and the
     /// read-only GetCompletedValue snapshot (all may run under shared ownership).
     std::mutex m_remove_mutex;
+    /// Every object's PrivateData (GetPrivateData / SetPrivateData /
+    /// SetName run under the shared lock, lock_mode()). Recursive: held
+    /// through GetPrivateData's guest AddRef, which may re-enter.
+    std::recursive_mutex m_private_data_mutex;
     /// Present and tile-mapping operations queued behind a fence wait on
     /// any queue: while one is, queue Signal / Wait (which may run it) take
     /// the exclusive lock (Frontend::method).
     std::atomic<u32> m_exclusive_queue_ops{0};
+    /// The submission thread (d3d12_queue.cpp, "Submission thread"):
+    /// ExecuteCommandLists and queue Signal / Wait made under the shared
+    /// lock run there, in the order they were called, each under the same
+    /// shared + replay lock it took inline. Learn (ExecuteCommandLists):
+    /// the call submits; the GPU work runs later. An exclusive call made
+    /// with no lock held waits for it to empty first (Frontend::method), so
+    /// it sees every earlier submission replayed, as before.
+    void submit_async(std::function<void()> op, bool exclusive = false);
+    void drain_submissions();
+    /// Wait for the operations queued at entry. Later operations may
+    /// continue, and the caller acquires its normal frontend lock next.
+    void drain_submission_prefix();
+    void submission_main();
+    [[nodiscard]] bool async_submit() const;
+    std::mutex m_submit_mutex;
+    std::condition_variable m_submit_work;
+    std::condition_variable m_submit_idle;
+    struct Submission {
+        std::function<void()> run;
+        bool exclusive;
+    };
+    std::deque<Submission> m_submit_ops;
+    /// Accepted Presents still in the host FIFO. A chain's admission bit
+    /// additionally covers a Present transferred to a guest fence wait.
+    std::atomic<u32> m_host_presents{0};
+    bool m_submit_busy{false};
+    bool m_submit_stop{false};
+    /// Ops queued or running: the lock-free check drain_submissions makes.
+    std::atomic<bool> m_submit_pending{false};
+    std::thread m_submit_thread;
     /// Times the calling thread holds the frontend lock (FrontendUnlock).
     [[nodiscard]] u32 lock_depth() const { return m_lock.depth(); }
     /// Pipeline builds running now, and the most that have run at once
@@ -1998,6 +2940,21 @@ public:
     std::atomic<u32> m_builds_in_flight{0};
     std::atomic<u32> m_builds_in_flight_peak{0};
     GuestFunctionCaller m_guest_call;
+    /// Run @p call once the calling thread holds no frontend lock -- at once
+    /// when it holds none, else when FrontendLock ends its outermost hold,
+    /// before the API call returns to the guest. Guest code that may block
+    /// (a Release, a destruction callback) never runs under the lock: it may
+    /// wait on a fence another thread's call under the lock signals.
+    /// AddRef only counts (IUnknown) and runs under it.
+    void call_guest_unlocked(std::function<void()> call);
+    /// The calls deferred by call_guest_unlocked, in order (FrontendLock).
+    void run_deferred_guest_calls();
+    /// IUnknown::Release of a guest interface, through call_guest_unlocked.
+    void release_guest_interface(GuestAddr pointer);
+    /// DxgiManager::release_dxgi_object, through call_guest_unlocked: the
+    /// DXGI lock ranks before this frontend's (run_unlocked), and the last
+    /// reference releases the object's SetPrivateDataInterface interfaces.
+    void release_dxgi_unlocked(GuestAddr object);
 
     std::array<std::vector<GuestAddr>, INTERFACE_TABLE_COUNT> m_thunks{};
     std::array<GuestAddr, INTERFACE_TABLE_COUNT> m_vtables{};
@@ -2008,12 +2965,22 @@ public:
     bool m_vtables_ready{false};
     u64 m_next_serial{1};
     std::unordered_map<GuestAddr, std::unique_ptr<Object>> m_objects;
+    /// New resources and heaps enter here while replay reads m_objects.
+    /// Shared lookups enter this lock on a miss. Exclusive ownership
+    /// moves the nodes into m_objects before operating on the registry.
+    std::unordered_map<GuestAddr, std::unique_ptr<Object>> m_staged_objects;
+    std::atomic<bool> m_has_staged_objects{false};
+    mutable std::mutex m_staged_object_mutex;
     /// Live queue identities only. Fence propagation must not walk every
     /// resource/allocator/PSO; serials distinguish recycled guest addresses.
     std::vector<std::pair<GuestAddr, u64>> m_command_queues;
     /// Objects released so far: with m_next_serial, a generation that moves
     /// whenever m_objects gains or loses an object.
     u64 m_objects_released{0};
+    /// CPU Fence::Signal calls done without (fast) and with the replay lock
+    /// under the shared frontend lock; read by tests.
+    std::atomic<u64> m_cpu_signals_fast{0};
+    std::atomic<u64> m_cpu_signals_replayed{0};
     /// buffer_words_from_va's index: the GPU VA span [start, end) of every
     /// buffer resource, per Memory, valid while m_buffer_spans_generation is
     /// the object generation. A root CBV / SRV / UAV names only a GPU VA, so
@@ -2022,6 +2989,17 @@ public:
     mutable std::unordered_map<const Memory*, std::vector<std::pair<u64, u64>>>
         m_buffer_spans;
     mutable u64 m_buffer_spans_generation{~u64{0}};
+    /// The index is read and rebuilt by every replay thread
+    /// (parallel-replay workers among them).
+    mutable std::mutex m_buffer_spans_mutex;
+    /// The live buffer resources and a generation that moves when one is
+    /// published or released (publish / release): the span index is rebuilt
+    /// from these alone. Scanning every object instead cost a full walk of
+    /// a game's ~60k pipeline states each time any object came or went.
+    /// Erased under m_buffer_spans_mutex by a shared deferred final Release
+    /// (try_defer_final_release); inserted only under the exclusive lock.
+    std::unordered_set<const Resource*> m_buffer_resources;
+    u64 m_buffer_generation{0};
     // -- swap chains (d3d12_swapchain.cpp) ------------------------------------
     D3D12Manager::PresentationServices m_presentation{};
     D3D12Manager::SectionServices m_sections{};
@@ -2029,6 +3007,37 @@ public:
     enum class SwapChainApi : u8 { Legacy, Hwnd, Composition };
     void create_swap_chain(Marshaler& m, SwapChainApi api);
     void swap_chain_method(Marshaler& m, SwapChain& chain, usize slot);
+    // swap_chain_method's per-slot steps (d3d12_swapchain.cpp).
+    void swap_chain_query_interface(Marshaler& m, SwapChain& chain);
+    void swap_chain_release(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_parent(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_device(Marshaler& m, SwapChain& chain);
+    void swap_chain_present1(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_buffer(Marshaler& m, SwapChain& chain);
+    void swap_chain_set_fullscreen_state(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_fullscreen_state(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_desc(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_desc1(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_fullscreen_desc(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_hwnd(Marshaler& m, SwapChain& chain);
+    void swap_chain_resize_buffers(Marshaler& m, SwapChain& chain, usize slot);
+    void swap_chain_resize_target(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_containing_output(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_frame_statistics(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_last_present_count(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_restrict_to_output(Marshaler& m, SwapChain& chain);
+    void swap_chain_background_color(Marshaler& m, SwapChain& chain, usize slot);
+    void swap_chain_set_rotation(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_rotation(Marshaler& m, SwapChain& chain);
+    void swap_chain_set_source_size(Marshaler& m, SwapChain& chain);
+    void swap_chain_get_source_size(Marshaler& m, SwapChain& chain);
+    void swap_chain_set_maximum_frame_latency(Marshaler& m, SwapChain& chain, bool waitable);
+    void swap_chain_get_maximum_frame_latency(Marshaler& m, SwapChain& chain, bool waitable);
+    void swap_chain_get_frame_latency_waitable_object(Marshaler& m, SwapChain& chain, bool waitable);
+    void swap_chain_matrix_transform(Marshaler& m, SwapChain& chain, usize slot);
+    void swap_chain_check_color_space_support(Marshaler& m, SwapChain& chain);
+    void swap_chain_set_color_space1(Marshaler& m, SwapChain& chain);
+    void swap_chain_set_hdr_metadata(Marshaler& m, SwapChain& chain);
     /// Validation of a DXGI_SWAP_CHAIN_DESC1 for a D3D12 chain (flip model).
     [[nodiscard]] u32 validate_swap_chain(const SwapChain& chain,
                                           SwapChainApi api) const;
@@ -2049,19 +3058,28 @@ public:
     void release_swap_chain_buffers(SwapChain& chain);
     [[nodiscard]] u32 present(SwapChain& chain, u32 sync_interval, u32 flags,
                               GuestAddr dirty_rects, u32 dirty_count);
+    /// False: present() answers. With @p full set, the chain's present
+    /// queue holds its maximum latency: wait on it with no frontend lock,
+    /// then ask again.
+    [[nodiscard]] bool try_async_present(GuestAddr address, u32 sync_interval, u32 flags,
+                                         std::shared_ptr<PresentBacklog>& full);
+    /// IDXGISwapChain::GetBuffer answered under the shared lock when it
+    /// needs no tear-off; false leaves the call to swap_chain_get_buffer.
+    [[nodiscard]] bool try_shared_get_buffer(Marshaler& m);
     /// Show @p buffer of @p chain now (in queue order).
     void show(SwapChain& chain, GuestAddr buffer, u64 buffer_serial,
-              u32 sync_interval, u32 flags, bool immediate_present = false);
+              u32 sync_interval, u32 flags, bool immediate_present = false,
+              std::shared_ptr<PresentBacklog::Frame> frame = nullptr);
     /// IDCompositionDevice::Commit bound @p address into the visual tree of
     /// @p hwnd. False when it is not a composition chain or the presenter
     /// cannot take the layer (Commit then returns E_NOTIMPL, as D3D11).
     [[nodiscard]] bool bind_composition_swap_chain(
         GuestAddr address, GuestAddr hwnd,
-        const graphics::BackendCompositionLayerDesc& layer);
+        const ::vitreo::graphics::BackendCompositionLayerDesc& layer);
     [[nodiscard]] bool ensure_composition_backend(SwapChain& chain);
     [[nodiscard]] bool apply_composition_layer(SwapChain& chain);
     [[nodiscard]] bool present_swap_chain_texture(
-        SwapChain& chain, graphics::BackendTexture2D* texture,
+        SwapChain& chain, ::vitreo::graphics::BackendTexture2D* texture,
         u32 sync_interval, u32 flags);
     /// ID3DBlob creation (D3D12Manager::create_blob), for GetCachedBlob.
     std::function<GuestAddr(const u8*, usize)> m_create_blob;
@@ -2072,11 +3090,11 @@ public:
     /// QueryInterface's answer for @p iid on @p object: the object's own
     /// pointer, its tear-off, or 0 (E_NOINTERFACE). Takes the reference.
     [[nodiscard]] GuestAddr query_interface(Object& object,
-                                            const GuidBytes& iid);
+                                            const Guid& iid);
     /// The tear-off table @p object answers @p iid through, or
     /// INTERFACE_TABLE_COUNT when it is not a tear-off interface.
     [[nodiscard]] static usize tearoff_table(const Object& object,
-                                             const GuidBytes& iid);
+                                             const Guid& iid);
     /// @p object's tear-off pointer for @p table, made on first use (0 when
     /// the pool is exhausted). No reference is taken.
     [[nodiscard]] GuestAddr tearoff(Object& object, usize table);
@@ -2101,7 +3119,7 @@ public:
     /// D3D12GetInterface / GetConfigurationInterface for @p clsid: a new
     /// object for (riid, ppv), or the documented refusal. @p factory is the
     /// device factory asking (null: the export).
-    [[nodiscard]] u32 get_configuration_interface(const GuidBytes& clsid,
+    [[nodiscard]] u32 get_configuration_interface(const Guid& clsid,
                                                   GuestAddr iid_address,
                                                   GuestAddr out,
                                                   DeviceFactory* factory);
@@ -2133,7 +3151,7 @@ public:
     [[nodiscard]] u32 set_background_processing_mode(u32 mode, u32 action,
                                                      GuestAddr event,
                                                      GuestAddr further);
-    std::map<GuidBytes, std::shared_ptr<ShaderCacheStore>> m_shader_caches;
+    std::map<Guid, std::shared_ptr<ShaderCacheStore>> m_shader_caches;
 
     // -- lifetime trackers (d3d12_state_object.cpp) --------------------------
     void create_lifetime_tracker(Marshaler& m, Device& device);
@@ -2163,6 +3181,62 @@ public:
 
     // IUnknown / ID3D12Object / ID3D12DeviceChild, slots 0-7.
     [[nodiscard]] bool common_method(Marshaler& m, usize slot, Object& object);
+    /// IUnknown AddRef / Release (slot 1 / 2) under the shared lock: true
+    /// when answered, false when the call needs the exclusive path (a
+    /// Release of the last reference, a tear-off, or an object whose
+    /// counting is its own).
+    [[nodiscard]] bool shared_ref_count(Marshaler& m, usize table, usize slot);
+    /// QueryInterface (slot 0) and ID3D12DeviceChild::GetDevice (slot 7)
+    /// under the shared lock, for the interfaces an object answers itself
+    /// and the ones it does not have. False: a tear-off, a DXGI or
+    /// configuration object, or an argument the exclusive call answers.
+    [[nodiscard]] bool shared_query_interface(Marshaler& m, usize table, usize slot);
+    /// Addresses whose final Release was taken shared, awaiting destruction
+    /// under the exclusive lock (try_defer_final_release). Bounded: a full
+    /// queue sends the next final Release down the exclusive path.
+    std::mutex m_deferred_release_mutex;
+    std::vector<GuestAddr> m_deferred_releases;
+    std::atomic<bool> m_has_deferred_releases{false};
+    static constexpr usize kMaxDeferredReleases = 4096;
+    /// Diagnostic render-target dump on a marker file (d3d12_rt_dump.cpp),
+    /// called at each Present.
+    void maybe_rt_dump();
+    /// Diagnostic: the marker /tmp/vitreo-present-dump.<pid> makes the next
+    /// Present write the buffer it presents to $HOME/.vitreo/rt-dump/
+    /// present-<pid>-<n>.ppm (what the window shows, without a screen
+    /// capture), then removes the marker.
+    void maybe_present_dump(GuestAddr buffer, u64 buffer_serial);
+    /// The stage dump (d3d12_rt_dump.cpp): with /tmp/vitreo-d3d12-stage-dump
+    /// [.<pid>] present, one frame's blended draws, dispatches and
+    /// ExecuteCommandLists each read back @p only (a blended draw's render
+    /// target 0, which is then tracked) or every tracked target, labelled
+    /// @p label; the frame's draw/dispatch states go to draws.txt. Written
+    /// at the frame's Present.
+    void stage_snapshot(const std::string& label, GuestAddr only = 0);
+    u32 m_stage_events{0};
+    /// The render targets blended draws wrote this capture (dispatches
+    /// snapshot these).
+    std::vector<GuestAddr> m_stage_tracked;
+    struct StageShot {
+        u32 execute{0};
+        std::string name;
+        u32 width{0}, height{0};
+        ::vitreo::graphics::PixelFormat host{};
+        std::shared_ptr<::vitreo::graphics::BackendReadback> readback;
+    };
+    /// One line per draw replayed while the stage dump captures.
+    std::vector<std::string> m_stage_draws;
+    /// Pipelines drawn or dispatched while capturing: their translated MSL
+    /// is written beside draws.txt (<digest>.vs/.ps/.cs.metal).
+    std::unordered_map<u64, std::array<std::string, 3>> m_stage_msl;
+    /// Every view bound while capturing (binds.txt), and the textures they
+    /// name (textures.txt: per-mip statistics at the end of the frame).
+    std::vector<std::string> m_stage_binds;
+    std::unordered_set<GuestAddr> m_stage_textures;
+    void stage_write_textures(const std::string& dir);
+    bool m_stage_capturing{false};
+    u32 m_stage_executes{0};
+    std::vector<StageShot> m_stage_shots;
     [[nodiscard]] u32 get_private_data(Marshaler& m, Object& object);
     [[nodiscard]] u32 set_private_data(Marshaler& m, Object& object);
     [[nodiscard]] u32 set_private_data_interface(Marshaler& m, Object& object);
@@ -2180,9 +3254,14 @@ public:
     /// Bytes and alignment the backend needs to place a texture of @p desc
     /// in a heap. False when it cannot be placed.
     [[nodiscard]] bool texture_placement(const ResourceDescription& desc,
-                                         u64& size, u64& alignment);
+                                         u64& size, u64& alignment,
+                                         ::vitreo::graphics::BackendHeapStorage storage);
+    /// Built once on first use, from any thread: GetResourceAllocationInfo*
+    /// and GetCopyableFootprints* read them under the shared lock.
     std::unique_ptr<CapsContext> m_caps;
     std::unique_ptr<LayoutCaps> m_layout;
+    std::once_flag m_caps_once;
+    std::once_flag m_layout_once;
 
     // -- resources and heaps (d3d12_resource.cpp) --------------------------
     [[nodiscard]] bool read_heap_properties(GuestAddr address,
@@ -2197,10 +3276,12 @@ public:
         return GPU_UPLOAD_HEAP_SUPPORTED;
     }
     [[nodiscard]] bool cpu_visible(const HeapProperties& p) const;
+    [[nodiscard]] ::vitreo::graphics::BackendHeapStorage
+    heap_storage(const HeapProperties& p) const;
     /// A heap of @p size bytes (zero-filled, as Windows' are), with a GPU VA
     /// range and, when CPU-visible, its persistent guest mapping.
     [[nodiscard]] std::shared_ptr<Memory> allocate_memory(u64 size,
-                                                          bool cpu_visible,
+                                                          ::vitreo::graphics::BackendHeapStorage storage,
                                                           bool buffers_only,
                                                           bool write_watch = false);
     /// kernel32's virtual memory: write-watched heap mappings register there
@@ -2238,9 +3319,17 @@ public:
     /// Frontend teardown: payloads NT handles still hold let go of the
     /// frontend's memory.
     void detach_shared_payloads();
+    /// A borrowed ordinary VA tree entry, reusable only while the current
+    /// dirty snapshot is resolved under the frontend's replay lock.
+    struct VaLookupMemo {
+        ::vitreo::graphics::BackendBuffer* buffer{nullptr};
+        u64 base{0};
+        u64 size{0};
+        u64 max_start_offset{0};
+    };
     /// VA -> (buffer resource memory, offset in it). False when unmapped.
-    [[nodiscard]] bool resolve_va(u64 va, u64 bytes, graphics::BackendBuffer*& buffer,
-                                  u64& offset);
+    [[nodiscard]] bool resolve_va(u64 va, u64 bytes, ::vitreo::graphics::BackendBuffer*& buffer,
+                                  u64& offset, VaLookupMemo* memo = nullptr);
     /// Words from @p va to the end of the buffer resource that contains it
     /// (the heap's end when no resource does). 0 when @p va is unmapped.
     /// A root SRV/UAV has no NumElements; the resource is the view.
@@ -2252,7 +3341,14 @@ public:
     /// CreateSharedResource.
     void create_committed_resource(Marshaler& m, Device& device,
                                    int variant);
-    void create_placed_resource(Marshaler& m, Device& device, int variant);
+    void create_placed_resource(Marshaler& m, Device& device, int variant,
+                                const ResourceDescription* shared_desc = nullptr);
+    [[nodiscard]] bool try_create_placed_resource(Marshaler& m, Device& device, int variant);
+    /// CreateHeap / CreateHeap1 and CreateCommittedResource{,1,2,3} beside
+    /// recording and replay, under the Shared lock. False, with nothing done
+    /// and no guest memory written, for the calls that need the exclusive one.
+    [[nodiscard]] bool try_create_heap(Marshaler& m, Device& device, int variant);
+    [[nodiscard]] bool try_create_committed_resource(Marshaler& m, Device& device, int variant);
     void create_reserved_resource(Marshaler& m, Device& device, int variant);
     /// The backend tile grid of a reserved resource. False (and an
     /// UNIMPLEMENTED line) when the backend cannot describe it.
@@ -2263,7 +3359,7 @@ public:
     [[nodiscard]] const ReservedVa* reserved_span(u64 va) const;
     /// The heap's tile pool, created on first mapping and sized to the
     /// heap. Null when the backend has no tile pools.
-    [[nodiscard]] std::shared_ptr<graphics::BackendTilePool> heap_tile_pool(
+    [[nodiscard]] std::shared_ptr<::vitreo::graphics::BackendTilePool> heap_tile_pool(
         Heap& heap);
     /// A sampler feedback map's storage: @p memory at @p offset (placed), or
     /// new memory (committed, @p memory null); header written, data zero.
@@ -2277,7 +3373,7 @@ public:
                                           std::shared_ptr<Memory> memory,
                                           u64 offset);
     [[nodiscard]] u32 create_resource_backend(Resource& resource,
-                                              const graphics::BackendHeap* heap,
+                                              const ::vitreo::graphics::BackendHeap* heap,
                                               u64 heap_offset,
                                               bool cpu_visible);
     /// The CreateCommittedResource / CreatePlacedResource rules for @p desc
@@ -2295,7 +3391,7 @@ public:
     /// CreateReservedResource2): the InitialLayout and the castable-format
     /// list (@p count entries at @p formats; a NULL array is no list,
     /// measured). E_INVALIDARG with the reason logged, or S_OK.
-    [[nodiscard]] u32 layout_creation_error(const ResourceDescription& desc,
+    [[nodiscard]] u32 layout_creation_error(ResourceDescription& desc,
                                             u32 initial_layout, u32 count,
                                             GuestAddr formats, const char* api);
     /// D3D12_HEAP_FLAGS rules of CreateHeap (@p heap_object) and of a
@@ -2307,18 +3403,82 @@ public:
     /// ID3D12Resource::WriteToSubresource / ReadFromSubresource.
     void cpu_subresource_copy(Marshaler& m, Resource& resource, bool write);
     std::map<u64, Memory*> m_va_ranges;
+    /// Memories made under the Shared lock while replays read m_va_ranges,
+    /// under m_staged_object_mutex; every VA in it lies above every VA in
+    /// m_va_ranges. Merged with the staged objects.
+    std::map<u64, Memory*> m_staged_va_ranges;
+    std::atomic<bool> m_has_staged_va_ranges{false};
+    /// The live memory with the greatest VA not above @p va, or null; and in
+    /// @p next the VA of the one after it (0: none known).
+    [[nodiscard]] const Memory* memory_from_va(u64 va, u64* next = nullptr) const {
+        const auto after = m_va_ranges.upper_bound(va);
+        if (next != nullptr) *next = after == m_va_ranges.end() ? 0u : after->first;
+        if (after == m_va_ranges.end() &&
+            m_has_staged_va_ranges.load(std::memory_order_acquire)) [[unlikely]] {
+            std::lock_guard<std::mutex> hold(m_staged_object_mutex);
+            const auto staged = m_staged_va_ranges.upper_bound(va);
+            if (staged != m_staged_va_ranges.begin()) return std::prev(staged)->second;
+        }
+        return after == m_va_ranges.begin() ? nullptr : std::prev(after)->second;
+    }
+    /// Give @p memory the next free GPU VA range and list it; staged for a
+    /// caller that holds the lock Shared.
+    void place_memory(Memory& memory);
+    /// Bumped whenever a memory leaves m_va_ranges (retire_memory, under the
+    /// exclusive lock): a replay's VA range memo from before it is stale.
+    /// VAs are never reused, so an added memory stales nothing.
+    u64 m_va_retired{0};
     std::map<u64, ReservedVa*> m_reserved_vas;
     /// ResolveQueryData's ordering fence (d3d12_replay.cpp resolve_query):
     /// the CPU writes the results after the GPU has run the queries and
     /// signals it; the copy into the destination waits for it on the GPU.
-    std::shared_ptr<graphics::BackendFence> m_resolve_fence;
+    std::shared_ptr<::vitreo::graphics::BackendFence> m_resolve_fence;
     u64 m_resolve_value{0};
-    [[nodiscard]] graphics::BackendFence* resolve_fence() {
+    [[nodiscard]] ::vitreo::graphics::BackendFence* resolve_fence() {
         if (!m_resolve_fence) m_resolve_fence = m_backend.create_fence(0);
         return m_resolve_fence.get();
     }
+    /// A ResolveQueryData into a READBACK buffer. Only the CPU can read that
+    /// (Learn, D3D12_HEAP_TYPE_READBACK: its resources stay COPY_DEST), and
+    /// only after a fence the queue signals behind the resolve. So the GPU
+    /// does not wait for the CPU to write the values, as it must for a buffer
+    /// it reads itself: they are written once the work before that signal has
+    /// completed, and the signal follows them (queue_signal). Replay lock.
+    struct DeferredResolve {
+        std::vector<QueryHeap::Slot> sources;
+        u32 words{1};       ///< UINT64s per query
+        bool binary{false}; ///< BINARY_OCCLUSION: 0 or 1
+        u8* host{nullptr};
+        std::shared_ptr<::vitreo::graphics::BackendHeap> memory;  ///< @c host's
+        const ::vitreo::graphics::BackendBuffer* buffer{nullptr};
+    };
+    std::vector<DeferredResolve> m_deferred_resolves;
+    /// The resolve fence value that follows the newest deferred values handed
+    /// to finish_resolves.
+    u64 m_resolves_handed{0};
+    /// Buffers with deferred values not yet written, and the resolve fence
+    /// value that follows them (0: not handed to finish_resolves yet).
+    std::vector<std::pair<const ::vitreo::graphics::BackendBuffer*, u64>> m_resolve_targets;
+    /// Where the CPU writes @p r's bytes when only it reads them (a READBACK
+    /// buffer), else null.
+    [[nodiscard]] static u8* readback_host(const Resource& r);
+    /// Replay of ResolveQueryData into a READBACK buffer, now that everything
+    /// before it is recorded.
+    void defer_resolve(const cmd::ResolveQuery& c);
+    /// Deferred values the CPU has not written yet.
+    [[nodiscard]] bool resolves_unfinished();
+    /// Write the deferred values once @p completion (everything submitted so
+    /// far) is done, then raise @p fence to @p value (null: nothing).
+    void finish_resolves(std::shared_ptr<::vitreo::graphics::GpuCompletion> completion,
+                         std::shared_ptr<::vitreo::graphics::BackendFence> fence = {},
+                         u64 value = 0);
+    /// Before the GPU writes @p buffer: it waits until deferred values there
+    /// are written, which come first.
+    void order_after_resolves(const ::vitreo::graphics::BackendBuffer* buffer);
     u64 m_next_va{0x0000010000000000ull};
     GuestAddr m_guest_map_hint{0x20000000ull};
+    /// Orders the search for a guest range and its mapping (allocate_memory).
+    std::mutex m_guest_map_mutex;
 
     // -- descriptors (d3d12_descriptor.cpp) ---------------------------------
     [[nodiscard]] u32 descriptor_increment() const { return 32u; }
@@ -2431,6 +3591,24 @@ public:
     /// will form one from (GraphicsBackendDevice::
     /// precompile_pipeline_functions). Outside the lock.
     void precompile_draw_functions(PipelineState& pso);
+    /// Queue @p pso's backend compile (its precompile_draw_functions, or a
+    /// compute pipeline's Metal pipeline) on the build pool.
+    void defer_backend_build(PipelineState& pso);
+    /// Run @p pso's pending backend compile on this thread, or wait for the
+    /// worker running it. Every reader of the backend pipelines calls this
+    /// first; it never takes the frontend lock.
+    void ensure_backend_built(PipelineState& pso);
+    /// A recording binds @p pso: move a pending compile of it ahead of the
+    /// backlog and remember it on @p rec.
+    void note_pipeline_use(Recording& rec, PipelineState& pso);
+    /// ExecuteCommandLists: wait, with the frontend lock released, for the
+    /// compiles @p lists bound while still pending. False when the lock
+    /// could not be released (the replay then builds them itself).
+    void wait_for_list_builds(const std::vector<std::shared_ptr<const Recording>>& lists);
+    /// The deferred compile itself (pool worker or ensure_backend_built).
+    void run_backend_build(PipelineState& pso);
+    /// finish_compute_pipeline's Metal step.
+    [[nodiscard]] u32 compile_compute_backend(PipelineState& pso, const char* api);
     /// Look up @p src.root (under the lock) for build_pipeline.
     void resolve_pipeline_root(PipelineSource& src);
     /// Phases (b) and (c) of a pipeline creation: build @p pso outside the
@@ -2460,6 +3638,9 @@ public:
         /// The mesh layout's ps_primitive_split for the pixel shader being
         /// translated (DxbcTranslationOptions::pixel_primitive_split).
         std::array<u8, 32> primitive_split{};
+        /// The pipeline whose backend compile build_pipeline leaves to the
+        /// build pool (build_pipeline_unlocked); null builds it inline.
+        const PipelineState* defer_backend_for{nullptr};
     };
     [[nodiscard]] static BuildScratch& build_scratch();
     /// The first stage of @p src that reads SV_ViewID (kVi*).
@@ -2482,7 +3663,7 @@ public:
     [[nodiscard]] u64 pipeline_digest(const PipelineState& pso,
                                       const PipelineSource& src);
     /// Whether @p root binds every register @p shader declares, for a stage
-    /// of @p visibility (D3D12_SHADER_VISIBILITY; ALL for compute).
+    /// of @p visibility (D3D12_SHADER_VISIBILITY; all for compute).
     [[nodiscard]] static bool root_covers(const RootLayout& root,
                                           const CompiledShader& shader,
                                           u32 visibility);
@@ -2532,25 +3713,47 @@ public:
         u32 vertex_input_unpack_uint1010102{0};
         std::array<u8, 32> vertex_input_component_types{};
         bool vertex_pulling{false};
-        std::array<graphics::VertexPullElement, 32> vertex_pull{};
+        std::array<::vitreo::graphics::VertexPullElement, 32> vertex_pull{};
+        /// Vertex: cull SV_CullDistance in the draw over a list of this
+        /// many vertices per primitive
+        /// (DxbcTranslationOptions::vertex_cull_corner_vertices).
+        u32 vertex_cull_corner_vertices{0};
+        bool vertex_cull_prove_instance{false};
+        bool vertex_cull_share_peers{false};
+        bool vertex_cull_pad_peers{false};
+        bool vertex_cull_own_position{false};
+        bool vertex_cull_instance_prepass{false};
+        bool vertex_cull_instance_args{false};
+        bool vertex_cull_original_start{false};
+        bool vertex_cull_instance_flags{false};
+        bool vertex_cull_private_distances{false};
+        bool* vertex_cull_instance_invariant{nullptr};
+        bool* vertex_cull_peers_emitted{nullptr};
+        /// The cull index pass (DxbcTranslationOptions::vertex_cull_index_pass).
+        bool vertex_cull_index_pass{false};
+        /// The instanced index pass's draw
+        /// (DxbcTranslationOptions::vertex_cull_decode_draw).
+        bool vertex_cull_decode_draw{false};
         /// Out: the captured registers in record order.
         std::vector<u32>* capture_registers{nullptr};
         /// Fragment: the SV_Target locations with a colour attachment
         /// (color_output_mask); the others are not written
         /// (MslCompileOptions::fragment_output_mask).
         u32 color_output_mask{0xFFFFFFFFu};
+        /// Fragment: SV_Target1 is the second blend source of RT0.
+        bool dual_source_blending{false};
     };
     [[nodiscard]] u32 compile_shader(std::vector<u8> bytecode,
-                                     graphics::ShaderStage stage,
+                                     ::vitreo::graphics::ShaderStage stage,
                                      CompiledShader& out, const char* api,
                                      const RootLayout* root,
                                      u32 visibility_stage,
                                      const LogicOpVariant* logic = nullptr,
                                      const ShaderVariantOptions* variant =
                                          nullptr,
-                                     const graphics::RasterEmulationOptions*
+                                     const ::vitreo::graphics::RasterEmulationOptions*
                                          raster = nullptr,
-                                     const graphics::MeshStageLayout* mesh =
+                                     const ::vitreo::graphics::MeshStageLayout* mesh =
                                          nullptr,
                                      u32 mesh_payload_words = 0);
     /// The amplification and mesh shaders of a mesh pipeline (DXIL only),
@@ -2565,14 +3768,14 @@ public:
     [[nodiscard]] u32 finish_mesh_pipeline(PipelineState& pso, const char* api);
     /// Its PIPELINE_STATISTICS variant, built on first use; null when it
     /// cannot be built.
-    [[nodiscard]] graphics::BackendPipeline* mesh_statistics_pipeline(PipelineState& pso);
+    [[nodiscard]] ::vitreo::graphics::BackendPipeline* mesh_statistics_pipeline(PipelineState& pso);
     /// ViewInstancingTier 3 variants of a mesh pipeline (kMeshView*), the
     /// counting one with @p statistics; null when one cannot be built.
-    [[nodiscard]] graphics::BackendPipeline* mesh_view_pipeline(PipelineState& pso, u32 kind,
+    [[nodiscard]] ::vitreo::graphics::BackendPipeline* mesh_view_pipeline(PipelineState& pso, u32 kind,
                                                                 bool statistics);
     /// @p object: -1 the pipeline's amplification shader decides, 0 none,
     /// 1 @p as_msl; @p payload_bytes 0: the amplification payload's.
-    [[nodiscard]] std::unique_ptr<graphics::BackendPipeline> make_mesh_pipeline(
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendPipeline> make_mesh_pipeline(
         const PipelineState& pso, const std::string& ms_msl, const std::string& as_msl,
         const std::string& fragment_msl, u64 cache_key, int object = -1,
         u32 payload_bytes = 0);
@@ -2580,33 +3783,59 @@ public:
                                                const char* api);
     [[nodiscard]] u32 finish_compute_pipeline(PipelineState& pso,
                                               const char* api);
-    [[nodiscard]] graphics::BackendPipeline* pipeline_variant(
+    [[nodiscard]] ::vitreo::graphics::BackendPipeline* pipeline_variant(
         PipelineState& pso,
-        const std::array<u32, graphics::BACKEND_MAX_VERTEX_BUFFERS>& strides,
+        const std::array<u32, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS>& strides,
         bool statistics = false);
     /// pipeline_variant's pipeline for @p strides, not cached; @p dynamic
     /// builds it with BackendPipelineDesc::dynamic_vertex_strides (strides
     /// unused) and records the streams it reads in pso.dynamic_stream_mask.
-    [[nodiscard]] std::unique_ptr<graphics::BackendPipeline> make_render_variant(
+    enum class InstanceCullPass { None, Produce, Consume, ProduceArgs, ConsumeArgs };
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendPipeline> make_render_variant(
         PipelineState& pso,
-        const std::array<u32, graphics::BACKEND_MAX_VERTEX_BUFFERS>& strides,
-        bool statistics, bool dynamic);
+        const std::array<u32, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS>& strides,
+        bool statistics, bool dynamic, u32 corner_vertices = 0,
+        bool cull_index = false, bool cull_decode = false,
+        bool native_instance_cull = false, bool share_cull_peers = false,
+        bool pad_cull_peers = false, InstanceCullPass instance_cull = InstanceCullPass::None);
+    [[nodiscard]] std::pair<::vitreo::graphics::BackendPipeline*,
+                            ::vitreo::graphics::BackendPipeline*>
+    instance_cull_variants(PipelineState& pso, bool indirect = false);
+    [[nodiscard]] ::vitreo::graphics::BackendPipeline* native_instance_cull_variant(PipelineState& pso);
+    /// The instanced cull index pass's draw pipeline
+    /// (DxbcTranslationOptions::vertex_cull_decode_draw). Null when it cannot
+    /// be built.
+    [[nodiscard]] ::vitreo::graphics::BackendPipeline* cull_decode_variant(PipelineState& pso);
+    /// A cull-distance vertex shader's cull INDEX pass pipeline
+    /// (DxbcTranslationOptions::vertex_cull_index_pass; rasterization off):
+    /// writes a triangle list's surviving indexes for the ordinary indexed
+    /// draw. Null when it cannot be built.
+    [[nodiscard]] ::vitreo::graphics::BackendPipeline* cull_index_variant(PipelineState& pso);
+    /// A cull-distance vertex shader's pipeline that culls in the draw
+    /// (PipelineState::VertexCullProgram::corner_variants) for a list of
+    /// @p corner_vertices-vertex primitives; null when it cannot be built.
+    [[nodiscard]] ::vitreo::graphics::BackendPipeline* corner_variant(
+        PipelineState& pso,
+        u32 corner_vertices, bool share_peers, bool pad_peers = false);
     /// vitreo_stats_* (graphics/shaders/pipeline_stats.hpp) and
     /// vitreo_ia_resolve (ia_resolve.hpp), built on first use; null when the
     /// backend cannot build them.
-    [[nodiscard]] graphics::BackendComputePipeline* statistics_kernel(
+    [[nodiscard]] ::vitreo::graphics::BackendComputePipeline* statistics_kernel(
         const char* entry_point);
-    [[nodiscard]] graphics::BackendComputePipeline* ia_resolve_kernel();
+    [[nodiscard]] ::vitreo::graphics::BackendComputePipeline* ia_resolve_kernel();
     std::unordered_map<std::string,
-                       std::unique_ptr<graphics::BackendComputePipeline>>
+                       std::unique_ptr<::vitreo::graphics::BackendComputePipeline>>
         m_stats_kernels;
-    std::unique_ptr<graphics::BackendComputePipeline> m_ia_resolve;
+    std::unique_ptr<::vitreo::graphics::BackendComputePipeline> m_ia_resolve;
+    /// vitreo_ia_replicate (ia_resolve.hpp), built on first use.
+    [[nodiscard]] ::vitreo::graphics::BackendComputePipeline* ia_replicate_kernel();
+    std::unique_ptr<::vitreo::graphics::BackendComputePipeline> m_ia_replicate;
     /// vitreo_ia_cut_rewrite (ia_cut_rewrite.hpp), built on first use.
-    [[nodiscard]] graphics::BackendComputePipeline* ia_cut_kernel();
-    std::unique_ptr<graphics::BackendComputePipeline> m_ia_cut;
+    [[nodiscard]] ::vitreo::graphics::BackendComputePipeline* ia_cut_kernel();
+    std::unique_ptr<::vitreo::graphics::BackendComputePipeline> m_ia_cut;
     /// The kernel that splits an indirect DispatchMesh into device-staging
     /// chunks (d3d12_replay_mesh.cpp).
-    std::unique_ptr<graphics::BackendComputePipeline> m_mesh_chunk_resolve;
+    std::unique_ptr<::vitreo::graphics::BackendComputePipeline> m_mesh_chunk_resolve;
     /// Capacities of a GPU-assembled statistics draw: captured vertex
     /// records (an indexed draw's index values are unknown to the CPU) and
     /// primitives (an indirect draw's count). A draw past either is flagged
@@ -2615,7 +3844,7 @@ public:
     u32 m_stats_record_capacity{1u << 16};
     u32 m_stats_primitive_capacity{1u << 16};
     struct StatsFeedback {
-        std::shared_ptr<graphics::BackendBuffer> resolved;
+        std::shared_ptr<::vitreo::graphics::BackendBuffer> resolved;
         u64 generation{0};
     };
     std::vector<StatsFeedback> m_stats_feedback;
@@ -2626,18 +3855,101 @@ public:
     /// this for the next draws once its GPU work has completed
     /// (poll_lowered_feedback). The CPU never waits for it.
     u32 m_lowered_record_capacity{1u << 16};
+    /// The bytes one GPU-assembled cull-distance pass may size its capture
+    /// records (and, at 16 bytes each, its primitives) for. A direct draw
+    /// needing more runs as consecutive slices of its instances, each its
+    /// own pass of at most this size (view_draw_gpu_assembled).
+    u64 m_lowered_pass_bytes{64ull << 20};
+    /// Draws that culled SV_CullDistance in their own vertex stage
+    /// (Replayer::cull_in_draw_vertices); read by tests.
+    std::atomic<u64> m_cull_in_draw_draws{0};
+    /// Held while a pipeline's variant maps are read or extended
+    /// (pipeline_variant, corner_variant, cull_index_variant,
+    /// capture_variant, passthrough_variant): parallel-replay workers draw
+    /// with one pipeline at once.
+    std::recursive_mutex m_variant_mutex;
+    /// Draws culled by the cull index pass and drawn indexed
+    /// (Replayer::cull_index_scratch); read by tests.
+    std::atomic<u64> m_cull_index_draws{0};
+    /// GPU-private scratch the passes of GPU-assembled cull-distance draws
+    /// take their primitive ids and captured records from: bump-allocated
+    /// from 32 MiB chunks, a chunk reused once the GPU has finished every
+    /// generation that used it. A draw no longer allocates (and Metal no
+    /// longer keeps alive until its command buffer completes) buffers of
+    /// its own, so the scratch held is what the frames in flight need.
+    struct LoweredScratchChunk {
+        std::unique_ptr<::vitreo::graphics::BackendHeap> heap;
+        u64 size{0};
+        u64 used{0};
+        u64 generation{0};
+    };
+    std::vector<LoweredScratchChunk> m_lowered_scratch;
+    usize m_lowered_scratch_current{~usize{0}};
+    std::mutex m_lowered_scratch_mutex;
+    /// Read-only source tiles for buffer ClearUnorderedAccessView* clears
+    /// whose element is not one repeated byte: a tile holds the element
+    /// repeated, and a clear is copies from it, so a clear allocates no
+    /// buffer. Only ever read by the GPU, so a tile is shared by every
+    /// recording; a few patterns recur (engine clear values), the oldest
+    /// is dropped past kClearPatternTiles (the queue retains its Metal
+    /// buffer while a recorded copy still reads it).
+    struct ClearPatternTile {
+        std::array<u8, 16> element{};
+        u8 size{0};
+        u64 bytes{0};
+        std::unique_ptr<::vitreo::graphics::BackendBuffer> tile;
+    };
+    static constexpr usize kClearPatternTiles = 64;
+    static constexpr u64 kClearPatternTileBytes = 64 * 1024;
+    std::vector<ClearPatternTile> m_clear_pattern_tiles;
+    std::mutex m_clear_pattern_tiles_mutex;
+    /// @p bytes of that scratch (256-byte aligned) for work being recorded
+    /// now; false when the backend tracks no generations or the memory
+    /// cannot be had (the caller allocates its own then).
+    bool lowered_scratch(u64 bytes, ::vitreo::graphics::BackendBuffer*& buffer, u64& offset);
+    /// Every allocation made so far has been read by work already recorded
+    /// (no prepared draw is waiting): the scratch is handed out again from
+    /// the start. The chunks are hazard-tracked, so a later write waits for
+    /// those reads on the GPU; the memory held is what one hoist window (or
+    /// one draw) needs, not what a frame's draws need together.
+    void lowered_scratch_rewind();
+    /// The control blocks a lowered draw starts from CPU words (its hull
+    /// controls, tessellation block and draw arguments): kLoweredSmallBytes
+    /// each, reused once the GPU has finished the last list recorded while a
+    /// draw held it. An MTLBuffer of its own for each cost as much CPU as
+    /// recording the draw.
+    static constexpr usize kLoweredSmallBytes = 256;
+    static constexpr usize kLoweredSmallKept = 1024;
+    struct LoweredSmall {
+        std::unique_ptr<::vitreo::graphics::BackendBuffer> buffer;
+        u64 generation{0};
+    };
+    /// Oldest release first.
+    std::deque<LoweredSmall> m_lowered_small;
+    std::mutex m_lowered_small_mutex;
+    /// An idle block holding @p data (@p bytes of it, zeros after; all zeros
+    /// for null), or a new one. Null when the backend cannot make it.
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendBuffer> take_lowered_small(
+        const void* data, usize bytes);
+    /// Blocks no later recording names; clears @p blocks.
+    void return_lowered_small(
+        std::vector<std::unique_ptr<::vitreo::graphics::BackendBuffer>>& blocks);
     std::vector<StatsFeedback> m_lowered_feedback;
     /// Retire m_lowered_feedback entries whose GPU work has completed.
     void poll_lowered_feedback();
     /// vitreo_indirect_count (indirect_count.hpp), built on first use.
-    [[nodiscard]] graphics::BackendComputePipeline* indirect_count_kernel();
-    std::unique_ptr<graphics::BackendComputePipeline> m_indirect_count;
+    [[nodiscard]] ::vitreo::graphics::BackendComputePipeline* indirect_count_kernel();
+    std::unique_ptr<::vitreo::graphics::BackendComputePipeline> m_indirect_count;
     /// A capture header of {0, 0}: a statistics vertex shader drawn with no
     /// clipper plan writes no record through it.
-    std::unique_ptr<graphics::BackendBuffer> m_stats_null_capture;
+    std::unique_ptr<::vitreo::graphics::BackendBuffer> m_stats_null_capture;
+    /// The memory a null CBV's slot names: zeros nothing writes.
+    [[nodiscard]] const ::vitreo::graphics::BackendBuffer* null_constants();
+    std::once_flag m_null_constants_once;
+    std::unique_ptr<::vitreo::graphics::BackendBuffer> m_null_constants;
     /// The word a heap window UAV without a counter resource binds in its
     /// auxiliary counter slot (Replayer::resolve_heap_window_slot).
-    std::unique_ptr<graphics::BackendBuffer> m_window_counter_scratch;
+    std::unique_ptr<::vitreo::graphics::BackendBuffer> m_window_counter_scratch;
     /// Geometry, hull and domain stages, lowered the way the D3D11 frontend
     /// lowers them. S_OK when the pipeline has none, or when each present
     /// stage compiled. E_INVALIDARG for a stage that is not that shader;
@@ -2650,35 +3962,36 @@ public:
     /// @p relative keys records draw-relative behind a 16-byte header
     /// (DxbcTranslationOptions::capture_draw_relative), as the GPU resolve
     /// of an indirect draw lays them out.
-    [[nodiscard]] graphics::BackendPipeline* capture_variant(
+    [[nodiscard]] ::vitreo::graphics::BackendPipeline* capture_variant(
         PipelineState& pso,
-        const std::array<u32, graphics::BACKEND_MAX_VERTEX_BUFFERS>& strides,
+        const std::array<u32, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS>& strides,
         bool relative = false);
     /// The pass-through vertex shader plus the pipeline's pixel shader.
     /// `topology` is what the pass-through draw issues: Metal requires the
     /// pipeline to declare its input primitive class when the vertex
     /// function writes [[render_target_array_index]] or
     /// [[viewport_array_index]], as pass-through shaders do.
-    [[nodiscard]] graphics::BackendPipeline* passthrough_variant(
-        PipelineState& pso, const std::string& vertex_msl,
-        std::unique_ptr<graphics::BackendPipeline>& slot,
-        graphics::BackendPrimitiveTopology topology,
+    [[nodiscard]] ::vitreo::graphics::BackendPipeline* passthrough_variant(
+        PipelineState& pso, const SharedText& vertex_msl,
+        std::unique_ptr<::vitreo::graphics::BackendPipeline>& slot,
+        ::vitreo::graphics::BackendPrimitiveTopology topology,
         bool statistics = false);
     /// The pixel shader's MSL counting PSInvocations, or its own MSL when
     /// that translation failed (PipelineState::statistics_pixels false).
-    [[nodiscard]] const std::string& statistics_fragment(PipelineState& pso);
+    [[nodiscard]] std::string statistics_fragment(PipelineState& pso);
     /// The 1x1 target a capture draw rasterizes into (nothing is kept).
-    [[nodiscard]] graphics::BackendTexture2D* capture_target();
+    [[nodiscard]] ::vitreo::graphics::BackendTexture2D* capture_target();
     /// The software tessellator's two compute kernels.
     [[nodiscard]] bool tessellator_kernels(
-        graphics::BackendComputePipeline*& patch,
-        graphics::BackendComputePipeline*& scan);
+        ::vitreo::graphics::BackendComputePipeline*& patch,
+        ::vitreo::graphics::BackendComputePipeline*& scan);
     /// Bytes at a buffer GPU VA. CPU-visible memory is copied; a GPU-only
     /// buffer is read back when the backend can. False when it cannot.
     [[nodiscard]] bool read_buffer_va(u64 va, void* out, usize bytes);
     /// Bytes at a GPU VA in an UPLOAD heap, whose contents only the CPU
     /// writes: what the GPU will read, with no wait. False elsewhere.
-    [[nodiscard]] bool read_upload_va(u64 va, void* out, usize bytes);
+    [[nodiscard]] bool read_upload_va(u64 va, void* out, usize bytes,
+                                      bool committed_only = false);
     void root_signature_method(Marshaler& m, RootSignature& root, usize slot);
     void pipeline_state_method(Marshaler& m, PipelineState& pso, usize slot);
     /// SOSetTargets bindings for the list currently replaying. Each list
@@ -2691,10 +4004,10 @@ public:
         u64 filled_va{0};
     };
     std::array<SoTarget, D3D12_SO_BUFFER_SLOT_COUNT> m_so_targets{};
-    std::unique_ptr<graphics::BackendComputePipeline> m_so_prepare;
-    std::unique_ptr<graphics::BackendComputePipeline> m_so_repack;
-    std::unique_ptr<graphics::BackendComputePipeline> m_so_compact;
-    std::shared_ptr<graphics::BackendBuffer> m_so_stats;
+    std::unique_ptr<::vitreo::graphics::BackendComputePipeline> m_so_prepare;
+    std::unique_ptr<::vitreo::graphics::BackendComputePipeline> m_so_repack;
+    std::unique_ptr<::vitreo::graphics::BackendComputePipeline> m_so_compact;
+    std::shared_ptr<::vitreo::graphics::BackendBuffer> m_so_stats;
 
     // -- command lists (d3d12_command_list.cpp) ------------------------------
     void create_command_allocator(Marshaler& m, Device& device);
@@ -2710,6 +4023,101 @@ public:
                                                DescriptorType type,
                                                Descriptor& out);
 
+private:
+    // begin_render_pass's phases (d3d12_command_list.cpp).
+    struct RenderPassPlannedTarget;
+    struct RenderPassDepthPlan;
+    [[nodiscard]] bool add_render_pass_resolves(
+        std::vector<cmd::ResolveSubresource>& resolves, GuestAddr src_ptr,
+        GuestAddr dst_ptr, u32 subresources, GuestAddr params, u32 format,
+        u32 mode);
+    [[gnu::always_inline]] [[nodiscard]] bool plan_render_pass_targets(
+        CommandList& list, const char* name, u32 count, GuestAddr targets,
+        std::vector<cmd::ResolveSubresource>& resolves,
+        std::vector<RenderPassPlannedTarget>& planned,
+        std::vector<cmd::RenderPassSurface>& surfaces);
+    [[gnu::always_inline]] [[nodiscard]] bool plan_render_pass_depth(
+        CommandList& list, const char* name, GuestAddr depth,
+        cmd::SetRenderTargets& bind, RenderPassDepthPlan& plan,
+        std::vector<cmd::RenderPassSurface>& surfaces);
+    // command_list_method's per-method phases (d3d12_command_list.cpp).
+    [[gnu::always_inline]] void command_list_close(Marshaler& m, CommandList& list, const char* name);
+    void prepare_closed_compute_bindings(Recording& rec);
+    [[gnu::always_inline]] void command_list_reset(Marshaler& m, CommandList& list);
+    [[gnu::always_inline]] void record_clear_state(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_copy_buffer_region(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_copy_texture_region(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_copy_resource(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_resolve_subresource(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_set_viewports(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_set_scissor_rects(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_resource_barrier(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_execute_bundle(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_set_descriptor_heaps(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_set_root_signature(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_set_root_constants(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_set_root_view(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_set_index_buffer(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_set_vertex_buffers(CommandListRecordState& st);
+    void record_so_set_targets(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_set_render_targets(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_clear_depth_stencil_view(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_clear_render_target_view(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_clear_unordered_access_view(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_discard_resource(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_event(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_set_predication(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_query(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_resolve_query_data(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_execute_indirect(CommandListRecordState& st);
+    void record_copy_tiles(CommandListRecordState& st);
+    void record_atomic_copy_buffer(CommandListRecordState& st);
+    void record_resolve_subresource_region(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_write_buffer_immediate(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_end_render_pass(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_dispatch_rays(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_enhanced_barrier(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_set_blend_factor(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_set_pipeline_state(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_set_root_table(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_set_root_constant(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_set_pipeline_state1(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_set_shading_rate(CommandListRecordState& st);
+    [[gnu::always_inline]] void record_set_front_and_back_stencil_ref(CommandListRecordState& st);
+
+    // build_pipeline's and create_pipeline_state's phases (d3d12_pipeline.cpp).
+    [[nodiscard]] u32 read_cached_pipeline_blob(const PipelineSource& src,
+                                                std::vector<u8>& cached,
+                                                const char* api);
+    [[nodiscard]] u32 compile_graphics_pipeline_stages(
+        const PipelineSource& src, PipelineState& pso, bool mesh,
+        std::vector<u8>& first_bytes, std::vector<u8>& second_bytes,
+        const char* api);
+    [[nodiscard]] bool stream_subobject_extent(u32 type, u64 pointer,
+                                               u64& inner_align, u64& inner_size);
+    [[nodiscard]] bool read_stream_subobject(Marshaler& m, u32 type, GuestAddr at,
+                                             PipelineSource& src, PipelineState& pso,
+                                             GraphicsState& state, GuestAddr& elements,
+                                             u32& element_count, const char* api);
+    [[nodiscard]] bool parse_pipeline_stream(Marshaler& m, GuestAddr stream,
+                                             GuestAddr stream_size, PipelineSource& src,
+                                             PipelineState& pso, GraphicsState& state,
+                                             GuestAddr& elements, u32& element_count,
+                                             const char* api);
+    // device_method's per-slot phases (d3d12_device.cpp).
+    void device_get_custom_heap_properties(Marshaler& m);
+    [[gnu::always_inline]] void device_make_resident_or_evict(Marshaler& m);
+    void device_get_resource_tiling(Marshaler& m);
+    void device_get_adapter_luid(Marshaler& m);
+    [[gnu::always_inline]] void device_set_residency_priority(Marshaler& m);
+    [[gnu::always_inline]] void device_enqueue_make_resident(Marshaler& m);
+    void device_create_protected_resource_session(Marshaler& m);
+    void device_enumerate_meta_commands(Marshaler& m);
+    void device_unknown_meta_command(Marshaler& m, usize slot);
+    void device_root_signature_from_subobject_in_library(Marshaler& m);
+
+public:
+
     // -- queues, fences and execution (d3d12_queue.cpp) ---------------------
     void create_command_queue(Marshaler& m, Device& device,
                               bool queue1 = false);
@@ -2720,6 +4128,17 @@ public:
     [[nodiscard]] bool device_removed() const;
     /// ID3D12Device1::SetEventOnMultipleFenceCompletion.
     void set_event_on_multiple_fences(Marshaler& m);
+    /// One timeline and the value a blocking wait needs it to reach.
+    using TimelineWait = std::pair<std::shared_ptr<FenceTimeline>, u64>;
+    /// Block, with no timeout, until all (@p all) or any of @p waits are
+    /// reached -- on whatever timeline each fence has by then -- or their
+    /// device is removed. Called holding the frontend lock; gives up the
+    /// thread's whole hold of it and of the DXGI API lock while it waits
+    /// (FrontendWaitUnlock), so the caller re-finds its objects afterwards.
+    /// False only when the calling thread is being terminated or a timeline
+    /// cannot notify.
+    [[nodiscard]] bool wait_timelines(const std::vector<TimelineWait>& waits,
+                                      bool all, const char* profile_name);
     void create_fence(Marshaler& m, Device& device);
     void command_queue_method(Marshaler& m, CommandQueue& queue, usize slot);
     void queue_update_tile_mappings(Marshaler& m, CommandQueue& queue);
@@ -2735,15 +4154,107 @@ public:
     void pump_all_queues();
     void execute(CommandQueue& queue,
                  const std::vector<std::shared_ptr<const Recording>>& lists);
+    /// What an ExecuteCommandLists boundary orders: the lists after it come
+    /// after the work submitted before them.
+    void order_submission();
+    /// The caller uses enhanced barriers, or renders to resources several
+    /// queues may access at once: a submission waits for all earlier work.
+    std::atomic<bool> m_submissions_order_all{false};
+    /// The dispatches and copies recorded so far complete before later ones.
+    void order_dispatches();
+    /// Everything recorded from here on runs after everything before.
+    void order_everything();
     [[nodiscard]] bool queue_signal(Fence& fence, u64 value);
     /// Set @p fence to @p value now, lower ones included (measured, a04
     /// "fence CPU Signal(3) (lower)": S_OK completed=3).
     [[nodiscard]] bool cpu_signal(Fence& fence, u64 value);
+    /// A CPU Signal that raises the fence while no queue Wait on it is held,
+    /// done without the replay lock (d3d12_queue.cpp); NeedsReplay leaves
+    /// the fence untouched for the replay-locked cpu_signal + pump.
+    enum class CpuSignalFast : u8 { Done, NeedsReplay };
+    [[nodiscard]] CpuSignalFast cpu_signal_raise(Fence& fence, u64 value);
+    /// Appends a queue Signal/Wait to @p queue's held work, counting a Wait
+    /// in its fence's FenceTimeline::queued_waits first.
+    void push_pending_fence_op(CommandQueue& queue, const CommandQueue::Pending& op);
 
     // -- replay (d3d12_replay.cpp) -------------------------------------------
     /// Translate one closed list's commands into backend work, in order,
     /// resolving root signatures and descriptor tables now.
-    void replay_list(CommandQueue& queue, const Recording& recording);
+    void replay_list(CommandQueue& queue, const Recording& recording,
+                     u64* early_flush_ns = nullptr);
+    // -- parallel replay (d3d12_replay_parallel.cpp) --------------------------
+    /// Replay @p lists on worker threads at once, each captured into a
+    /// backend list, then submit the lists in call order. False: nothing was
+    /// submitted (a list cannot replay in parallel, or a worker met a CPU
+    /// readback), and the caller replays the call serially.
+    [[nodiscard]] bool execute_parallel(
+        CommandQueue& queue, const std::vector<std::shared_ptr<const Recording>>& lists);
+    /// Whether @p recording can replay on a worker: no command that waits
+    /// for the GPU or keeps state across lists, no lowered pipeline. With a
+    /// @p refusal (Close-time translation) a ResolveQueryData into a READBACK
+    /// buffer can: it is applied at submission (CloseTranslation::query_ops).
+    /// Counts the draws and dispatches into @p draws and those whose
+    /// pipeline reads a heap window into @p windowed_draws (either null).
+    [[nodiscard]] bool parallel_replay_eligible(const Recording& recording,
+                                                usize* draws = nullptr,
+                                                usize* windowed_draws = nullptr,
+                                                const char** refusal = nullptr);
+    /// At Close: queue @p recording for translation into a backend list
+    /// (Recording::translated), which it gets when every command can be
+    /// carried to execution as captured; otherwise replay keeps it.
+    void close_translate(const std::shared_ptr<Recording>& recording);
+    /// ExecuteCommandLists of @p lists with Close-time translation on: each
+    /// translated list is submitted, every other one replayed, in order.
+    void execute_translated(CommandQueue& queue,
+                            const std::vector<std::shared_ptr<const Recording>>& lists,
+                            u64* early_flush_ns);
+    /// @p recording's translation (null: it stays with replay), made here
+    /// when no thread has begun it. Begun by another thread: with @p wait its
+    /// result once that thread is done, else null. The caller holds the
+    /// frontend lock.
+    CloseTranslation* finish_close_job(const std::shared_ptr<const Recording>& recording,
+                                       bool wait);
+    /// Wait for @p build's compile. No frontend lock needed or taken.
+    void wait_for_build(DeferredPipelineBuild& build);
+    /// Wait until no closed list is queued for the workers or on one.
+    void drain_close_translations();
+    /// The translation of @p recording, or null: it stays with replay.
+    [[nodiscard]] std::shared_ptr<CloseTranslation> make_close_translation(
+        const std::shared_ptr<const Recording>& recording);
+    /// Sync the heap windows @p translation reads and submit its operations:
+    /// by copy with @p keep, else moved. False: nothing was submitted.
+    [[nodiscard]] bool submit_translated(CloseTranslation& translation, bool keep);
+    /// Every view record @p translation bound from a copy (ReplayResources::
+    /// RecordGroup) is still what its heap slot holds.
+    [[nodiscard]] bool copied_records_current(CloseTranslation& translation);
+    /// Submit one execution of the translated @p recording. False: replay it.
+    [[nodiscard]] bool run_translated(const std::shared_ptr<const Recording>& recording);
+    /// VITREO_D3D12_CLOSE_TRANSLATE, unless m_close_translate_off.
+    [[nodiscard]] bool close_translating() const;
+    /// Tests: replay every list at execute, whatever the switch says.
+    bool m_close_translate_off{false};
+    std::once_flag m_close_translate_once;
+    std::once_flag m_close_workers_once;
+    std::shared_ptr<struct CloseTranslateWorkers> m_close_workers;
+    std::shared_ptr<struct CloseTranslatePool> m_close_translate_pool;
+    /// Lists translated at Close, lists Close left to replay, and executions
+    /// of a translated list that replayed instead; read by tests.
+    std::atomic<u64> m_close_translated{0};
+    std::atomic<u64> m_close_fallbacks{0};
+    std::atomic<u64> m_close_stale{0};
+    /// Replay @p recording on a parallel worker, with that worker's
+    /// resources, for operations submitted into @p generation.
+    void replay_list_parallel(struct ReplayResources& resources, u64 generation,
+                              const Recording& recording);
+    /// Replay @p recording into @p translation's captured list, with its
+    /// resources (close_translate).
+    void replay_list_close(CloseTranslation& translation, const Recording& recording);
+    std::shared_ptr<struct ParallelReplay> m_parallel_replay;
+    /// Lists replayed on parallel workers; read by tests.
+    std::atomic<u64> m_parallel_replay_lists{0};
+    /// Tests: share out every call of eligible lists, however small, and
+    /// whatever its draws record (execute_parallel's cost gates).
+    bool m_parallel_replay_force{false};
     /// Drop a render pass suspended during this ExecuteCommandLists and not
     /// resumed by the end of it (Learn: the pair is one ExecuteCommandLists).
     void end_execute_batch();
@@ -2752,9 +4263,9 @@ public:
     /// Persistent backend objects the replay reuses across lists: descriptor
     /// tables, the root-constant upload ring, a zero buffer.
     std::shared_ptr<struct ReplayResources> m_replay;
-    std::unique_ptr<graphics::BackendTexture2D> m_capture_target;
-    std::unique_ptr<graphics::BackendComputePipeline> m_tess_patch;
-    std::unique_ptr<graphics::BackendComputePipeline> m_tess_scan;
+    std::unique_ptr<::vitreo::graphics::BackendTexture2D> m_capture_target;
+    std::unique_ptr<::vitreo::graphics::BackendComputePipeline> m_tess_patch;
+    std::unique_ptr<::vitreo::graphics::BackendComputePipeline> m_tess_scan;
 
     // -- raytracing (d3d12_raytracing.cpp) -----------------------------------
     /// D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS at @p at. False
@@ -2778,11 +4289,23 @@ public:
     u64 m_rt_generation{1};
     /// Every guest GPU-memory range, for a pass that dereferences VAs the
     /// app wrote (ARRAY_OF_POINTERS instance descriptions).
-    [[nodiscard]] std::vector<graphics::BackendRtMemoryRange> rt_memory_ranges() const;
+    [[nodiscard]] std::vector<::vitreo::graphics::BackendRtMemoryRange> rt_memory_ranges() const;
 
     // -- state objects (d3d12_state_object.cpp) -------------------------------
     /// CreateStateObject (@p grow 0) and AddToStateObject.
     void create_state_object(Marshaler& m, Device& device, bool add);
+    // create_state_object's steps, in call order. Each returns false when it
+    // has set the call's return value (the caller returns at once).
+    [[nodiscard]] bool state_object_read_subobjects(StateObjectBuild& b);
+    [[nodiscard]] bool state_object_read_subobject(StateObjectBuild& b, u32 k, u32 sub_type, GuestAddr d);
+    [[nodiscard]] bool state_object_read_library(StateObjectBuild& b, GuestAddr d);
+    [[nodiscard]] bool state_object_read_collection(StateObjectBuild& b, GuestAddr d);
+    [[nodiscard]] bool state_object_resolve_association_targets(StateObjectBuild& b);
+    [[nodiscard]] bool state_object_associate_exports(StateObjectBuild& b);
+    [[nodiscard]] bool state_object_apply_configs(StateObjectBuild& b);
+    [[nodiscard]] bool state_object_assign_identifiers(StateObjectBuild& b);
+    [[nodiscard]] bool state_object_describe_program(StateObjectBuild& b);
+    [[nodiscard]] bool state_object_build_kernel(StateObjectBuild& b, Device& device, GuestAddr iid, GuestAddr out);
     void state_object_properties_method(Marshaler& m, StateObject& so, usize slot);
     /// Identifier indices handed out so far (device-wide).
     u32 m_next_identifier{1};
@@ -2791,8 +4314,45 @@ public:
     void create_query_heap(Marshaler& m, Device& device);
     void create_command_signature(Marshaler& m, Device& device);
     void simple_child_method(Marshaler& m, Object& object, usize slot);
-};
 
+    /// Host threads running deferred backend compiles (DeferredPipelineBuild).
+    /// Last member: ~Frontend stops it before any object it reads goes away.
+    class BuildPool {
+    public:
+        explicit BuildPool(Frontend& frontend) : m_frontend(frontend) {}
+        ~BuildPool() { stop(); }
+        void submit(std::shared_ptr<DeferredPipelineBuild> build, PipelineState* pso);
+        /// Run @p build's compile before the rest of the backlog (it may
+        /// stay queued in the backlog too: a worker skips one not Queued).
+        /// False when the pool has stopped (nothing will run it).
+        bool prioritize(std::shared_ptr<DeferredPipelineBuild> build, PipelineState* pso);
+        /// Waits, on the creating thread, for the compile of the pipeline it
+        /// has just submitted, unless this burst of creations has already
+        /// waited CREATION_WAIT_BUDGET in all: a precache then defers the rest.
+        void finish_at_creation(DeferredPipelineBuild& build);
+        [[nodiscard]] bool running() {
+            std::lock_guard lock(m_mutex);
+            return !m_stopping && !m_threads.empty();
+        }
+        void stop();
+    private:
+        void worker();
+        Frontend& m_frontend;
+        std::mutex m_mutex;
+        std::condition_variable m_wake;
+        std::deque<std::pair<std::shared_ptr<DeferredPipelineBuild>, PipelineState*>> m_queue;
+        std::deque<std::pair<std::shared_ptr<DeferredPipelineBuild>, PipelineState*>> m_urgent;
+        std::vector<std::thread> m_threads;
+        bool m_stopping{false};
+        static constexpr std::chrono::steady_clock::duration BURST_GAP{
+            std::chrono::seconds(1)};
+        static constexpr std::chrono::steady_clock::duration CREATION_WAIT_BUDGET{
+            std::chrono::seconds(4)};
+        std::chrono::steady_clock::time_point m_last_creation{};
+        std::chrono::steady_clock::duration m_creation_waited{};
+    };
+    BuildPool m_build_pool{*this};
+};
 
 /// Takes the frontend lock (d3d12_lock.hpp) in @p mode, exclusive unless
 /// told otherwise, and profiles the wait (VITREO_D3D12_PROFILE).
@@ -2801,20 +4361,29 @@ public:
     explicit FrontendLock(Frontend& frontend,
                           FrontendRwLock::Mode mode = FrontendRwLock::Mode::Exclusive)
         : m_frontend(frontend) {
-        if (graphics::frame_profile::enabled()) [[unlikely]] {
-            const u64 start = graphics::frame_profile::now_ns();
+        if (::vitreo::graphics::frame_profile::enabled()) [[unlikely]] {
+            const u64 start = ::vitreo::graphics::frame_profile::now_ns();
             if (m_frontend.m_lock.lock(mode)) {
-                graphics::frame_profile::add(
-                    graphics::frame_profile::Time::LockWait,
-                    graphics::frame_profile::now_ns() - start);
-                graphics::frame_profile::add(
-                    graphics::frame_profile::Counter::LockContended);
+                ::vitreo::graphics::frame_profile::add(
+                    ::vitreo::graphics::frame_profile::Time::LockWait,
+                    ::vitreo::graphics::frame_profile::now_ns() - start);
+                ::vitreo::graphics::frame_profile::add(
+                    ::vitreo::graphics::frame_profile::Counter::LockContended);
             }
         } else {
             (void)m_frontend.m_lock.lock(mode);
         }
+        if (m_frontend.m_has_staged_objects.load(std::memory_order_acquire) &&
+            m_frontend.m_lock.mode() == FrontendRwLock::Mode::Exclusive) {
+            m_frontend.merge_staged_objects();
+        }
     }
-    ~FrontendLock() { m_frontend.m_lock.unlock(); }
+    ~FrontendLock() {
+        m_frontend.m_lock.unlock();
+        if (!t_deferred_guest_calls.empty() && m_frontend.m_lock.depth() == 0) {
+            m_frontend.run_deferred_guest_calls();
+        }
+    }
     FrontendLock(const FrontendLock&) = delete;
     FrontendLock& operator=(const FrontendLock&) = delete;
 
@@ -2836,18 +4405,19 @@ public:
     }
     ~FrontendUnlock() {
         if (m_mode == FrontendRwLock::Mode::None) return;
-        if (graphics::frame_profile::enabled()) [[unlikely]] {
-            const u64 start = graphics::frame_profile::now_ns();
+        if (::vitreo::graphics::frame_profile::enabled()) [[unlikely]] {
+            const u64 start = ::vitreo::graphics::frame_profile::now_ns();
             if (m_frontend.m_lock.reacquire(m_mode)) {
-                graphics::frame_profile::add(
-                    graphics::frame_profile::Time::LockWait,
-                    graphics::frame_profile::now_ns() - start);
-                graphics::frame_profile::add(
-                    graphics::frame_profile::Counter::LockContended);
+                ::vitreo::graphics::frame_profile::add(
+                    ::vitreo::graphics::frame_profile::Time::LockWait,
+                    ::vitreo::graphics::frame_profile::now_ns() - start);
+                ::vitreo::graphics::frame_profile::add(
+                    ::vitreo::graphics::frame_profile::Counter::LockContended);
             }
         } else {
             (void)m_frontend.m_lock.reacquire(m_mode);
         }
+        if (m_mode == FrontendRwLock::Mode::Exclusive) m_frontend.merge_staged_objects();
     }
     [[nodiscard]] bool released() const noexcept {
         return m_mode != FrontendRwLock::Mode::None;
@@ -2860,19 +4430,52 @@ private:
     FrontendRwLock::Mode m_mode{FrontendRwLock::Mode::None};
 };
 
+/// Gives up the calling thread's whole frontend hold, at any depth, for a
+/// blocking fence wait, and takes it back at that depth. On Windows a fence
+/// wait holds nothing the Signal that ends it needs, so the wait may not
+/// keep the lock even when a guest callback made under it re-entered the
+/// frontend. A frame below the wait sees the frontend as other threads left
+/// it: it re-finds every object it uses afterwards.
+class FrontendWaitUnlock {
+public:
+    explicit FrontendWaitUnlock(Frontend& frontend)
+        : m_frontend(frontend), m_held(frontend.m_lock.suspend()) {}
+    ~FrontendWaitUnlock() {
+        if (::vitreo::graphics::frame_profile::enabled()) [[unlikely]] {
+            const u64 start = ::vitreo::graphics::frame_profile::now_ns();
+            if (m_frontend.m_lock.resume(m_held)) {
+                ::vitreo::graphics::frame_profile::add(
+                    ::vitreo::graphics::frame_profile::Time::LockWait,
+                    ::vitreo::graphics::frame_profile::now_ns() - start);
+                ::vitreo::graphics::frame_profile::add(
+                    ::vitreo::graphics::frame_profile::Counter::LockContended);
+            }
+        } else {
+            (void)m_frontend.m_lock.resume(m_held);
+        }
+        if (m_held.mode == FrontendRwLock::Mode::Exclusive) m_frontend.merge_staged_objects();
+    }
+    FrontendWaitUnlock(const FrontendWaitUnlock&) = delete;
+    FrontendWaitUnlock& operator=(const FrontendWaitUnlock&) = delete;
+
+private:
+    Frontend& m_frontend;
+    FrontendRwLock::Suspended m_held;
+};
+
 /// m_replay_mutex for a whole ExecuteCommandLists, its wait profiled as a
 /// lock wait.
 class ReplayLock {
 public:
     explicit ReplayLock(Frontend& frontend) : m_lock(frontend.m_replay_mutex, std::defer_lock) {
         if (m_lock.try_lock()) return;
-        const bool profile = graphics::frame_profile::enabled();
-        const u64 start = profile ? graphics::frame_profile::now_ns() : 0;
+        const bool profile = ::vitreo::graphics::frame_profile::enabled();
+        const u64 start = profile ? ::vitreo::graphics::frame_profile::now_ns() : 0;
         m_lock.lock();
         if (profile) {
-            graphics::frame_profile::add(graphics::frame_profile::Time::LockWait,
-                                         graphics::frame_profile::now_ns() - start);
-            graphics::frame_profile::add(graphics::frame_profile::Counter::LockContended);
+            ::vitreo::graphics::frame_profile::add(::vitreo::graphics::frame_profile::Time::LockWait,
+                                         ::vitreo::graphics::frame_profile::now_ns() - start);
+            ::vitreo::graphics::frame_profile::add(::vitreo::graphics::frame_profile::Counter::LockContended);
         }
     }
 
@@ -2889,8 +4492,17 @@ private:
 /// A DXGI *_TYPELESS format (its textures are viewed as typed members).
 [[nodiscard]] bool texture_is_typeless(u32 dxgi_format);
 
+/// The backend texture of @p desc is made for views that reinterpret its
+/// format (BackendTexture2DDesc::pixel_format_view, which costs Metal its
+/// lossless compression): a typeless resource or castable formats. Not a
+/// typeless depth-stencil resource with one plane (R16 / R32_TYPELESS):
+/// its SRVs read the depth plane in the storage format
+/// (Replayer::bind_view), and its DSVs are that format. Creation and the
+/// placement size query (texture_placement) both use this.
+[[nodiscard]] bool texture_needs_format_views(const ResourceDescription& desc);
+
 /// The DXGI_FORMAT -> backend storage format of a texture resource.
-[[nodiscard]] graphics::PixelFormat texture_format_for(u32 dxgi_format,
+[[nodiscard]] ::vitreo::graphics::PixelFormat texture_format_for(u32 dxgi_format,
                                                        u32 resource_flags);
 
 /// Bytes per element of a DXGI format for buffer views and copies; 0 when the
@@ -2903,7 +4515,8 @@ private:
 /// path has no layout for (d3d12_typed_raw.cpp).
 [[nodiscard]] bool typed_raw_layout(u32 dxgi_format, u64 device_address,
                                     u32 num_elements, u32 component_mapping,
-                                    std::array<u32, 7>& words);
+                                    std::array<u32, 7>& words,
+                                    u32 known_element_bytes = 0);
 /// The element bytes of a typed buffer view of @p dxgi_format the raw path
 /// can read, 0 when it has no layout for the format.
 [[nodiscard]] u32 typed_raw_element_bytes(u32 dxgi_format);

@@ -15,13 +15,17 @@
 /// a Windows NTSTATUS, the thread is redirected to the trampoline's exit32
 /// stub, and Compat32Executor::run() returns Compat32Exit::Fault.
 /// A host fault (CS is the 64-bit kernel selector) is not handled -- the
-/// reply is KERN_FAILURE so the process crashes honestly.
+/// reply is KERN_FAILURE so the process crashes.
 
 #include "core/cpu/x64/compat32.hpp"
 
 #include <vitreo/result.hpp>
 
+#include <atomic>
+
 namespace vitreo::cpu::x64 {
+
+enum class Native64Phase : u32;
 
 class X64ExceptionBridge {
 public:
@@ -51,9 +55,15 @@ public:
     /// nulls GS irrecoverably; the cost is that a fault this bridge declines
     /// would otherwise be retried by the kernel forever. Declining on a
     /// registered thread therefore terminates deliberately instead.
-    static void register_native64_thread(u32 mach_port, u64 teb_base,
-                                        u16 fs_selector) noexcept;
+    static void register_native64_thread(u32 mach_port, u64 teb_base) noexcept;
     static void unregister_native64_thread(u32 mach_port) noexcept;
+
+    /// Bind a host worker that enters guest code only while @p phase is
+    /// active. Returns the owned thread send right, or zero when a per-thread
+    /// exception handler is already installed or this bridge cannot bind.
+    [[nodiscard]] static u32 register_inline_native64_thread(
+        u64 teb_base, const std::atomic<Native64Phase>& phase);
+    static void unregister_inline_native64_thread(u32 mach_port) noexcept;
 
     /// Compatibility-mode CS selector. Shared by every executor (process-wide
     /// LDT pair). 0 if none has been bound yet.

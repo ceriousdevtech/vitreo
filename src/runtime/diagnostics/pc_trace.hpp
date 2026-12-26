@@ -1,6 +1,6 @@
 #pragma once
 /// @file pc_trace.hpp
-/// @brief VITREO_PCTRACE — focused per-instruction guest tracing.
+/// @brief VITREO_PCTRACE -- focused per-instruction guest tracing.
 ///
 /// A divergence-hunting tool. When a guest function returns a different value
 /// under Vitreo than under Windows, this records every instruction inside a
@@ -9,7 +9,7 @@
 ///
 /// Entirely opt-in: with `VITREO_PCTRACE` unset, `pctrace_active()` is false
 /// and every call here costs a predictable branch. That is what makes it
-/// separable from the loop it instruments — it observes execution rather than
+/// separable from the loop it instruments -- it observes execution rather than
 /// participating in it.
 ///
 /// Private to the runtime. Nothing outside the execution loop should trace
@@ -19,11 +19,11 @@
 
 #include <cstdio>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
 class GuestMemory;
 namespace cpu { struct CpuState; }
-namespace winapi { class ModuleManager; }
 } // namespace vitreo
 
 namespace vitreo::cli {

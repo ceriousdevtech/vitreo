@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — fault precision and deferred x87 exception delivery
+// JIT execution tests -- fault precision and deferred x87 exception delivery
 
 #include "jit_exec_test_fixture.hpp"
 
@@ -118,8 +118,8 @@ TEST_F(JitExecTest, X64PendingX87DeliveryPreservesCmpFlagsOnRaiseExit) {
     ASSERT_TRUE(m_cpu->pending_raise.active);
     EXPECT_EQ(m_cpu->pending_raise.code, 0xC000008Eu);
     EXPECT_EQ(m_cpu->rip, 0x1002u);
-    ASSERT_NE(m_cpu->nzcv_kind, 0u);
-    EXPECT_EQ(m_cpu->nzcv_bits & 0xF0000000u, 0x60000000u);
+    EXPECT_EQ(m_cpu->nzcv_kind, 0u);
+    EXPECT_EQ(m_cpu->flag_op, CpuState::FlagOp::Sub32);
     m_cpu->materialize_lazy_flags();
 
     constexpr u64 arithmetic = FLAG_CF | FLAG_PF | FLAG_AF |
@@ -244,8 +244,8 @@ TEST_F(JitExecTest, X64FcomMemoryFaultPreservesCmpFlagsOnRaiseExit) {
     ASSERT_TRUE(m_cpu->pending_raise.active);
     EXPECT_EQ(m_cpu->pending_raise.code, 0xC0000005u);
     EXPECT_EQ(m_cpu->rip, 0x1002u);
-    ASSERT_NE(m_cpu->nzcv_kind, 0u);
-    EXPECT_EQ(m_cpu->nzcv_bits & 0xF0000000u, 0x60000000u);
+    EXPECT_EQ(m_cpu->nzcv_kind, 0u);
+    EXPECT_EQ(m_cpu->flag_op, CpuState::FlagOp::Sub32);
     m_cpu->materialize_lazy_flags();
 
     constexpr u64 arithmetic = FLAG_CF | FLAG_PF | FLAG_AF |

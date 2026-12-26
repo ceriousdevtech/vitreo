@@ -98,7 +98,7 @@ struct Float80 {
     }
 
     /// Intel SDM Vol. 2 FILD: every signed integer is exact in double-extended
-    /// (64-bit explicit significand). Do not convert through binary64 — integers
+    /// (64-bit explicit significand). Do not convert through binary64 -- integers
     /// with |n| > 2^53 lose low bits there.
     [[nodiscard]] static Float80 from_i64(i64 value) noexcept {
         if (value == 0) {
@@ -364,7 +364,7 @@ inline constexpr Float80 rounded(const RoundedConst& c,
     }
 }
 
-// Exact — no significand bits are lost, so RC cannot change them.
+// Exact -- no significand bits are lost, so RC cannot change them.
 inline constexpr Float80 fld1() noexcept {
     return Float80::from_extended(0x8000000000000000ULL, 0x3FFF);
 }
@@ -622,9 +622,9 @@ struct FpuState {
         // unmasked, TOP, tags, and register contents remain unchanged while
         // ES/B record the pending exception.
         //
-        // Measured on the `Windows` host 2026-08-30: nine consecutive FLD1
-        // from an empty stack end with FSW=0x3A41 (IE | SF | C1, TOP=7),
-        // FTW=0xFF and ST0 = 0xFFFFC000000000000000.
+        // Measured on the `Windows` host: nine consecutive FLD1 from an empty
+        // stack end with FSW=0x3A41 (IE | SF | C1, TOP=7), FTW=0xFF and ST0 =
+        // 0xFFFFC000000000000000.
         if (get_tag(destination) != FpuTag::Empty) {
             raise_stack_overflow();
             if ((control_word & 1u) == 0) {
@@ -756,7 +756,7 @@ struct FpuState {
     ///
     /// Results are computed in binary64, so Double and Extended are already
     /// at or below the requested width and pass through. Extended therefore
-    /// still yields 53 bits rather than the architectural 64 — a pre-existing
+    /// still yields 53 bits rather than the architectural 64 -- a pre-existing
     /// limitation of computing in `double`, unchanged by this rounding step.
     [[nodiscard]] double round_result_to_precision(double value) const noexcept {
         if (precision() != FpuPrecision::Single) {
@@ -820,8 +820,8 @@ struct FpuState {
     /// 16 bits instead leaves a control word no real CPU can produce, which a
     /// guest sees the moment it does FLDCW/FNSTCW round-tripping.
     ///
-    /// Measured on real silicon (the `Windows` host, 2026-08-30) rather than
-    /// read off a table, because the reserved-bit behaviour is not uniform:
+    /// Measured on real silicon (the `Windows` host) rather than read off a
+    /// table, because the reserved-bit behaviour is not uniform:
     ///
     ///   FLDCW 0xFFFF -> FNSTCW 0x1F7F      FLDCW 0x84FF -> 0x047F
     ///   FLDCW 0x0000 -> FNSTCW 0x0040      FLDCW 0xE0A6 -> 0x0066
@@ -1198,7 +1198,7 @@ struct FpuState {
     ///
     /// Measured against real Intel silicon, NOT derived from the mathematics:
     /// hardware sets PE for F2XM1(1.0) -> 1.0 and FYL2XP1(1.0, 1.0) -> 1.0,
-    /// both mathematically EXACT and exactly representable, and does NOT set it
+    /// both mathematically EXACT and exactly representable, and does not set it
     /// when the result is zero. So the flag tracks the hardware's internal
     /// polynomial approximation; deciding "was this inexact?" in wider
     /// precision gives the wrong answer for the 1.0 cases.

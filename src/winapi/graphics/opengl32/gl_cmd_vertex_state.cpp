@@ -2,12 +2,12 @@
 /// @file gl_cmd_vertex_state.cpp
 /// @brief Current vertex attributes (OpenGL 1.1 spec 2.6.2, 2.7) and the
 ///        client vertex-array state (2.8). Drawing from the arrays, glBegin /
-///        glEnd and glVertex are Task 7; these commands only set state, so
-///        Task 7's assembler snapshots exactly what they leave behind.
+///        glEnd and glVertex live elsewhere; these commands only set state, so
+///        the assembler snapshots exactly what they leave behind.
 
 #include "gl_cmd_internal.hpp"
 
-namespace vitreo::winapi::gl::cmd {
+namespace vitreo::winapi::inline gl::cmd {
 
 // ---- Current values: all allowed between Begin and End (spec 2.6.3) ----------
 

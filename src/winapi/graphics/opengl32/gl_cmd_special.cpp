@@ -3,14 +3,14 @@
 /// @brief Chapter 5 "Special Functions" state: evaluator maps and grids (5.1),
 ///        selection (5.2), feedback (5.3) and the display-list base (5.4).
 ///
-/// Evaluation and the SELECT/FEEDBACK render modes are Phase 2 (Design 11):
-/// every entry point validates and keeps its queryable state exactly as the
-/// spec says, and only the operation that would need them refuses, with a
-/// one-time UNIMPLEMENTED log and GL_INVALID_OPERATION.
+/// Evaluation and the SELECT/FEEDBACK render modes are not implemented: every entry
+/// point validates and keeps its queryable state exactly as the spec says,
+/// and only the operation that would need them refuses, with a one-time
+/// UNIMPLEMENTED log and GL_INVALID_OPERATION.
 
 #include "gl_cmd_internal.hpp"
 
-namespace vitreo::winapi::gl::cmd {
+namespace vitreo::winapi::inline gl::cmd {
 
 // ---- Evaluators (spec 5.1, Table 5.1) -----------------------------------------
 
@@ -32,7 +32,7 @@ bool any_map_enabled(const GlContext& ctx, GlCap first) {
     return false;
 }
 
-constexpr std::string_view kEvalPhase2 = "evaluators are Phase 2";
+constexpr std::string_view kEvalUnimplemented = "evaluators are not implemented";
 }  // namespace
 
 void Map1(GlContext& ctx, u32 target, double u1, double u2, i32 stride, i32 order,
@@ -129,12 +129,12 @@ bool GetMap(GlContext& ctx, u32 target, u32 query, std::vector<double>& out, GlQ
 
 // Evaluation (spec 5.1). With no map of the dimension enabled the commands
 // generate nothing, which is complete; with one enabled they would evaluate
-// it, which is Phase 2. EvalCoord/EvalPoint are allowed inside Begin/End.
+// it, which is not implemented. EvalCoord/EvalPoint are allowed inside Begin/End.
 
 void EvalCoord1(GlContext& ctx, double u) {
     (void)u;
     if (!any_map_enabled(ctx, GlCap::Map1Color4)) return;   // err-glEvalCoord-outside-glBegin
-    gl_log_unimplemented_once("glEvalCoord1", kEvalPhase2);
+    gl_log_unimplemented_once("glEvalCoord1", kEvalUnimplemented);
     ctx.record_error(GL_INVALID_OPERATION);
 }
 
@@ -142,14 +142,14 @@ void EvalCoord2(GlContext& ctx, double u, double v) {
     (void)u;
     (void)v;
     if (!any_map_enabled(ctx, GlCap::Map2Color4)) return;
-    gl_log_unimplemented_once("glEvalCoord2", kEvalPhase2);
+    gl_log_unimplemented_once("glEvalCoord2", kEvalUnimplemented);
     ctx.record_error(GL_INVALID_OPERATION);
 }
 
 void EvalPoint1(GlContext& ctx, i32 i) {
     (void)i;
     if (!any_map_enabled(ctx, GlCap::Map1Color4)) return;
-    gl_log_unimplemented_once("glEvalPoint1", kEvalPhase2);
+    gl_log_unimplemented_once("glEvalPoint1", kEvalUnimplemented);
     ctx.record_error(GL_INVALID_OPERATION);
 }
 
@@ -157,7 +157,7 @@ void EvalPoint2(GlContext& ctx, i32 i, i32 j) {
     (void)i;
     (void)j;
     if (!any_map_enabled(ctx, GlCap::Map2Color4)) return;
-    gl_log_unimplemented_once("glEvalPoint2", kEvalPhase2);
+    gl_log_unimplemented_once("glEvalPoint2", kEvalUnimplemented);
     ctx.record_error(GL_INVALID_OPERATION);
 }
 
@@ -167,7 +167,7 @@ void EvalMesh1(GlContext& ctx, u32 mode, i32 i1, i32 i2) {
     if (ctx.reject_inside_begin_end()) return;
     if (mode != GL_POINT && mode != GL_LINE) { ctx.record_error(GL_INVALID_ENUM); return; }  // err-glEvalMesh1-bad-mode
     if (!any_map_enabled(ctx, GlCap::Map1Color4)) return;
-    gl_log_unimplemented_once("glEvalMesh1", kEvalPhase2);
+    gl_log_unimplemented_once("glEvalMesh1", kEvalUnimplemented);
     ctx.record_error(GL_INVALID_OPERATION);
 }
 
@@ -180,7 +180,7 @@ void EvalMesh2(GlContext& ctx, u32 mode, i32 i1, i32 i2, i32 j1, i32 j2) {
     // A bad mode is silently ignored on Windows (err-glEvalMesh2-bad-mode: GL_NO_ERROR).
     if (mode != GL_POINT && mode != GL_LINE && mode != GL_FILL) return;
     if (!any_map_enabled(ctx, GlCap::Map2Color4)) return;
-    gl_log_unimplemented_once("glEvalMesh2", kEvalPhase2);
+    gl_log_unimplemented_once("glEvalMesh2", kEvalUnimplemented);
     ctx.record_error(GL_INVALID_OPERATION);
 }
 
@@ -193,8 +193,8 @@ i32 RenderMode(GlContext& ctx, u32 mode) {
         return 0;
     }
     if (mode != GL_RENDER) {
-        // Design 11: selection and feedback are Phase 2.
-        gl_log_unimplemented_once("glRenderMode", "GL_SELECT and GL_FEEDBACK are Phase 2");
+        // Selection and feedback are not implemented.
+        gl_log_unimplemented_once("glRenderMode", "GL_SELECT and GL_FEEDBACK are not implemented");
         ctx.record_error(GL_INVALID_OPERATION);
         return 0;
     }

@@ -17,15 +17,14 @@
 #include <string>
 #include <vector>
 #include <utility>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi { class HandleTable; }
+
+namespace vitreo::winapi::inline kernel32 {
 
 // Forward declarations
-class Marshaler;
-class HandleTable;
-class ModuleManager;
 class GlobalLocalManager;
-struct DllExports;
 
 // =============================================================================
 // Process Pseudo-Handle Constants
@@ -70,6 +69,18 @@ struct GuestStartupInfo {
     u32 flags{0};
     u16 show_window{0};
     u32 std_input{0}, std_output{0}, std_error{0};
+    /// STARTUPINFO.lpTitle and lpDesktop as the creator gave them (UTF-8);
+    /// empty when it passed NULL.
+    std::string title;
+    std::string desktop;
+    /// STARTUPINFO.cbReserved2 bytes at lpReserved2 as the creator gave them
+    /// (the C runtime's inherited-descriptor block). Empty when cbReserved2
+    /// or lpReserved2 was 0: crt_inherit_probe "raw nullptr6" / "ptr_cb0"
+    /// show the child then sees cbReserved2 0 and lpReserved2 NULL. The
+    /// child's copy is RTL_USER_PROCESS_PARAMETERS.RuntimeData, which
+    /// GetStartupInfo's lpReserved2 points at (Length = MaximumLength =
+    /// cbReserved2).
+    std::vector<u8> reserved2;
 };
 constexpr u32 STARTF_USESTDHANDLES = 0x00000100;
 
@@ -124,10 +135,10 @@ public:
     // Process Identity
     // -------------------------------------------------------------------------
 
-    /// GetCurrentProcess — returns pseudo-handle (not a real handle)
+    /// GetCurrentProcess -- returns pseudo-handle (not a real handle)
     [[nodiscard]] u32 get_current_process() const noexcept;
 
-    /// GetCurrentProcessId — Windows client ID of this process
+    /// GetCurrentProcessId -- Windows client ID of this process
     [[nodiscard]] u32 get_current_process_id() const noexcept;
 
     void set_process_snapshot_provider(ProcessSnapshotProvider provider) {
@@ -169,26 +180,37 @@ public:
     // Thread Identity
     // -------------------------------------------------------------------------
 
-    /// GetCurrentThread — returns pseudo-handle (not a real handle)
+    /// GetCurrentThread -- returns pseudo-handle (not a real handle)
     [[nodiscard]] u32 get_current_thread() const noexcept;
 
-    /// GetCurrentThreadId — returns synthetic TID
+    /// GetCurrentThreadId -- returns synthetic TID
     [[nodiscard]] u32 get_current_thread_id() const noexcept;
 
     // -------------------------------------------------------------------------
     // Debugger Detection
     // -------------------------------------------------------------------------
 
-    /// IsDebuggerPresent — always returns false (no debugger attached)
+    /// IsDebuggerPresent -- always returns false (no debugger attached)
     [[nodiscard]] bool is_debugger_present() const noexcept;
 
     // -------------------------------------------------------------------------
     // Process Lifetime
     // -------------------------------------------------------------------------
 
-    /// ExitProcess — record exit code and set exited flag
+    /// ExitProcess -- record exit code and set exited flag
     /// @param exit_code Win32 exit code (0 = success)
     void exit_process(u32 exit_code) noexcept;
+
+    bool begin_process_detach(u32 exit_code);
+    [[nodiscard]] bool is_process_detaching() const noexcept {
+        return m_detach_request.load(std::memory_order_acquire) != 0;
+    }
+    /// The exit code while the calling guest thread is running DLL detach.
+    [[nodiscard]] std::optional<u32> pending_detach_exit_code() const noexcept;
+    void wait_for_exit() const noexcept { m_exited.wait(false, std::memory_order_acquire); }
+    void set_exit_peers(std::function<void(u32)> terminate) {
+        m_exit_peers = std::move(terminate);
+    }
 
     /// Optional wake invoked once from exit_process (e.g. CriticalSection
     /// enter_slow escape). Idempotent callee; may be null.
@@ -250,13 +272,19 @@ public:
 
 private:
     std::atomic<bool> m_exited{false};
-    u32  m_exit_code = 0;
-    /// NORMAL_PRIORITY_CLASS — Learn GetPriorityClass default.
+    std::atomic<u32> m_exit_code{0};
+    /// NORMAL_PRIORITY_CLASS -- Learn GetPriorityClass default.
     u32  m_priority_class = 0x00000020u;
     /// MEMORY_PRIORITY_NORMAL (winnt.h).
     std::atomic<u32> m_memory_priority{5};
     bool m_background_mode = false;
     std::function<void()> m_exit_wake;
+    std::function<void(u32)> m_exit_peers;
+    // Upper bits publish the detach phase alongside the full 32-bit exit code.
+    static constexpr u64 kDetachActive = u64{1} << 32;
+    static constexpr u64 kDetachReady = u64{1} << 33;
+    std::atomic<u64> m_detach_request{0};
+    std::atomic<u32> m_detach_tid{0};
 
     std::string              m_pending_launch_path;
     std::vector<std::string> m_pending_launch_args;
@@ -335,4 +363,4 @@ using UnhandledExceptionFilterInvoker =
 void set_unhandled_exception_filter_invoker(
     UnhandledExceptionFilterInvoker invoker) noexcept;
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

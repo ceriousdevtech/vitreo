@@ -48,6 +48,17 @@ enum class BindingType : u8 {
     Sampler,        // Texture sampler
 };
 
+/// Heap-window index bound B * scale + add, where B is one literal CBV word.
+/// Replay must check overflow using the observed value.
+struct HeapWindowUpperBound {
+    u32 space{0};
+    u32 shader_register{0};
+    u32 word{0};
+    u32 scale{0};
+    u32 add{0};
+    bool operator==(const HeapWindowUpperBound&) const = default;
+};
+
 struct ResourceBinding {
     BindingType type;
     u32 set;            // Descriptor set (Vulkan) / register space (D3D12) / 0 for D3D9/D3D11
@@ -122,6 +133,11 @@ inline constexpr u32 SPIRV_UAV_COUNTER_DESCRIPTOR_SET = 5;
 /// adds to (DxbcTranslationOptions::count_pixel_invocations): binding 0,
 /// which spirv_to_msl maps to BACKEND_FRAGMENT_STATISTICS_BUFFER_INDEX.
 inline constexpr u32 SPIRV_STATISTICS_DESCRIPTOR_SET = 6;
+/// Descriptor set of a Vulkan fragment shader's invocation record
+/// (apply_fragment_invocation_count, MslCompileOptions::
+/// vulkan_fragment_statistics_set): past the eight Vulkan descriptor sets and
+/// SPIRV-Cross's argument-buffer range, so it is never a guest set.
+inline constexpr u32 SPIRV_VULKAN_FRAGMENT_STATISTICS_DESCRIPTOR_SET = 16;
 /// Descriptor set of a D3D12 descriptor-heap window
 /// (DxbcTranslationOptions::heap_window): the last argument-buffer set
 /// SPIRV-Cross has (kMaxArgumentBuffers is 8). spirv_to_msl maps it to the

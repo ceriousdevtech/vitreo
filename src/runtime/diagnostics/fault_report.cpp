@@ -4,11 +4,13 @@
 /// @brief Human-readable reports for guest faults. See fault_report.hpp.
 ///
 /// Split out of cli/commands/execution_loop.cpp. control_flow_fault_diag_enabled
-/// and print_guest_location stay file-local — they are steps of the reports
+/// and print_guest_location stay file-local -- they are steps of the reports
 /// below, not part of the interface.
 
+#include "core/base/diag_switches.hpp"
 #include "core/memory/mem_watch.hpp"
 #include "runtime/diagnostics/fault_report.hpp"
+#include "runtime/diagnostics/runtime_diagnostics_switches.hpp"
 
 // The sentinel lives in a shared header precisely so layers that cannot
 // include CLI headers still see the value the loop recognises.
@@ -21,8 +23,8 @@
 #include "core/memory/guest_memory.hpp"
 #include "core/cpu/seh/seh32.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/media/winmm/winmm.hpp"
 #include <vitreo/diagnostics.hpp>
 #include "runtime/diagnostics/pc_trace.hpp"
@@ -38,8 +40,8 @@ namespace vitreo::cli {
 
 [[nodiscard]] bool control_flow_fault_diag_enabled() {
     static const bool enabled =
-        std::getenv("VITREO_TRACE_DELEGATE_EXC") != nullptr ||
-        std::getenv("VITREO_CONTROL_FLOW_FAULT_DIAG") != nullptr;
+        switches::diag::trace_delegate_exc.enabled() ||
+        switches::runtime_diagnostics::control_flow_fault_diag.enabled();
     return enabled;
 }
 
@@ -377,17 +379,10 @@ void dump_guest_fault_summary(
 void maybe_sample_worker_pc(const cpu::CpuState& cpu,
                             GuestAddr callback_entry,
                             const winapi::ThunkRegistry& thunk_registry) {
-    static const u64 interval = [] {
-        const char* value = std::getenv("VITREO_THREAD_SAMPLE_EVERY");
-        if (value == nullptr || value[0] == '\0') return u64{0};
-        return static_cast<u64>(std::strtoull(value, nullptr, 0));
-    }();
+    const u64 interval = switches::runtime_diagnostics::thread_sample_every.value();
     if (interval == 0) return;
-    static const GuestAddr callback_filter = [] {
-        const char* value = std::getenv("VITREO_THREAD_SAMPLE_CALLBACK");
-        if (value == nullptr || value[0] == '\0') return GuestAddr{0};
-        return static_cast<GuestAddr>(std::strtoull(value, nullptr, 16));
-    }();
+    const GuestAddr callback_filter = static_cast<GuestAddr>(
+        switches::runtime_diagnostics::thread_sample_callback.value());
     if (callback_filter != 0 && callback_entry != callback_filter) return;
 
     thread_local u64 block_count = 0;

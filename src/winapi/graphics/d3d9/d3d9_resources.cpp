@@ -31,7 +31,7 @@
 #include <cstdio>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 
 using namespace d3d9_resources_detail;
 
@@ -105,7 +105,10 @@ void D3D9Manager::dispatch_surface(Marshaler& m, usize slot, u32 self) {
             m.set_return(D3DERR_INVALIDCALL);
             return;
         }
-        if (surface.pixels == 0 ||
+        // Learn "Feature Summary (Direct3D 9 for Windows Vista)": "Only
+        // the process that initially creates a shared resource can lock
+        // it"; an opening is not lockable.
+        if (surface.pixels == 0 || surface.shared_opening ||
             surface.multi_sample_type != D3DMULTISAMPLE_NONE) {
             VITREO_TRACE("[d3d9] IDirect3DSurface9::LockRect -> "
                          "D3DERR_INVALIDCALL (surface is not lockable)\n");
@@ -211,7 +214,7 @@ u32 D3D9Manager::unlock_surface_rect(Marshaler& m, u32 self,
                 pump_host_gui();
             }
 
-            // Prefer a direct host pointer for native BGRA locks — avoids
+            // Prefer a direct host pointer for native BGRA locks -- avoids
             // a full guest→vector copy of a large surface.
             const u8* upload = nullptr;
             u32 upload_pitch = surface.pitch;
@@ -559,4 +562,4 @@ void D3D9Manager::sync_bound_palettized_textures(DeviceState& state) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

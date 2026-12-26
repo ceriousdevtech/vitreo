@@ -1,0 +1,260 @@
+== Environment
+probe: mf_reader_probe
+bits: 32
+os: 10.0.26200
+session: ssh
+com: MTA
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+== Reader creation
+MFCreateSourceReaderFromURL(v.mp4) -> 00000000
+MFCreateSourceReaderFromURL(a.m4a) -> 00000000
+MFCreateSourceReaderFromURL(av.mp4) -> 00000000
+MFCreateSourceReaderFromURL(aac_lc48.aac) -> 00000000
+MFCreateSourceReaderFromURL(mp3_44s.mp3) -> 00000000
+MFCreateSourceReaderFromURL(garbage.bin) -> c00d36c4
+MFCreateSourceReaderFromURL(missing.mp4) -> 80070002
+MFCreateSourceReaderFromURL(garbage renamed .mp4) -> c00d36c4
+MFCreateSourceReaderFromURL(http loopback port 9) -> c00d0035
+MFCreateFile(av.mp4) -> 00000000
+MFCreateSourceReaderFromByteStream(av.mp4) -> 00000000
+MFCreateSourceReaderFromByteStream(av.mp4, CONTENT_TYPE video/mp4) -> c00d36ee
+MFCreateSourceReaderFromByteStream(garbage.bin) -> c00d36c4
+MFCreateSourceReaderFromURL(av.mp4, DISABLE_DXVA=1) -> 00000000
+MFCreateSourceReaderFromURL(av.mp4, ENABLE_VIDEO_PROCESSING=1) -> 00000000
+MFCreateSourceReaderFromURL(av.mp4, ENABLE_ADVANCED_VIDEO_PROCESSING=1) -> 00000000
+MFCreateSourceReaderFromURL(av.mp4, ENABLE_HARDWARE_TRANSFORMS=1) -> 00000000
+MFCreateSourceReaderFromURL(av.mp4, DISABLE_CONVERTERS=1) -> 00000000
+MFCreateSourceReaderFromURL(av.mp4, DISCONNECT_MEDIASOURCE_ON_SHUTDOWN=1) -> 00000000
+MFCreateSourceReaderFromURL(av.mp4, MF_LOW_LATENCY=1) -> 00000000
+MFCreateSourceReaderFromURL(av.mp4, D3D_MANAGER) -> 00000000
+MFCreateSourceReaderFromURL(av.mp4, D3D_MANAGER + ENABLE_VIDEO_PROCESSING) -> 80070057
+MFCreateSourceReaderFromURL(av.mp4, ASYNC_CALLBACK=non-callback) -> 00000000
+reader QI IID_IMFSourceReaderEx -> 00000000
+reader QI IID_IMFMediaEventGenerator -> 80004002
+reader QI IID_IMFAttributes -> 80004002
+reader QI IID_IMFGetService -> 80004002
+== Reader streams
+open av.mp4 -> 00000000
+GetStreamSelection(0) -> 00000000 1
+GetStreamSelection(1) -> 00000000 1
+GetStreamSelection(2) -> c00d36b3 0
+GetStreamSelection(FIRST_VIDEO_STREAM) -> 00000000 1
+GetStreamSelection(FIRST_AUDIO_STREAM) -> 00000000 1
+GetStreamSelection(ALL_STREAMS) -> c00d36b3 0
+GetStreamSelection(ANY_STREAM) -> c00d36b3 0
+GetStreamSelection(MEDIASOURCE) -> c00d36b3 0
+GetPresentationAttribute(MEDIASOURCE, MF_PD_DURATION) (hns) -> 00000000 vt=VT_UI8 value=12800000
+GetPresentationAttribute(MEDIASOURCE, CHARACTERISTICS) -> 00000000 MFMEDIASOURCE_CAN_SEEK|MFMEDIASOURCE_CAN_PAUSE|MFMEDIASOURCE_DOES_NOT_USE_NETWORK
+GetPresentationAttribute(MEDIASOURCE, MF_PD_MIME_TYPE) -> 00000000 vt=VT_LPWSTR
+GetPresentationAttribute(MEDIASOURCE, MF_PD_TOTAL_FILE_SIZE) -> 00000000 vt=VT_UI8
+GetPresentationAttribute(0, MF_SD_LANGUAGE) -> c00d36e6 vt=VT_EMPTY
+GetPresentationAttribute(0, MF_SD_STREAM_NAME) -> c00d36e6 vt=VT_EMPTY
+GetPresentationAttribute(0, MF_MT_MAJOR_TYPE) -> c00d36e6 VT_EMPTY
+GetPresentationAttribute(1, MF_SD_LANGUAGE) -> c00d36e6 vt=VT_EMPTY
+GetPresentationAttribute(1, MF_SD_STREAM_NAME) -> c00d36e6 vt=VT_EMPTY
+GetPresentationAttribute(1, MF_MT_MAJOR_TYPE) -> c00d36e6 VT_EMPTY
+GetServiceForStream(MEDIASOURCE, GUID_NULL, IMFMediaSource) -> 00000000
+GetServiceForStream(FIRST_VIDEO, IMFTransform) before decoder -> 80004002
+GetServiceForStream(FIRST_VIDEO, IMFTransform) after NV12 set -> 00000000
+SetStreamSelection(ALL_STREAMS, FALSE) -> 00000000
+ReadSample(ANY) with nothing selected -> 80070057 flags=MF_SOURCE_READERF_ERROR sample=null
+ReadSample(0) deselected -> 80070057 flags=MF_SOURCE_READERF_ERROR sample=null
+SetStreamSelection(5, TRUE) -> 80070057
+== Reader types
+GetNativeMediaType(0, 0) -> 00000000 MFAudioFormat_AAC size=0x0 stride=0 sample=1 rate=48000 ch=2 bits=16 seqhdr=absent userdata=present payload=0
+GetNativeMediaType(0, 1) -> c00d36b9
+GetCurrentMediaType(0) before set equals native -> 00000000 1
+GetNativeMediaType(1, 0) -> 00000000 MFVideoFormat_H264 size=176x144 stride=0 sample=1 rate=0 ch=0 bits=0 seqhdr=present userdata=absent payload=-1
+GetNativeMediaType(1, 1) -> c00d36b9
+GetCurrentMediaType(1) before set equals native -> 00000000 1
+SetCurrentMediaType(NV12) -> 00000000
+current after NV12 -> 00000000 MFVideoFormat_NV12 size=176x144 stride=176 sample=38016 rate=0 ch=0 bits=0 seqhdr=absent userdata=absent payload=-1
+NV12 transforms: count=1 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL]
+SetCurrentMediaType(RGB32) -> c00d36b4
+SetCurrentMediaType(YUY2) -> 00000000
+current after YUY2 -> 00000000 MFVideoFormat_YUY2 size=176x144 stride=352 sample=50688 rate=0 ch=0 bits=0 seqhdr=absent userdata=absent payload=-1
+YUY2 transforms: count=1 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL]
+SetCurrentMediaType(I420) -> 00000000
+current after I420 -> 00000000 MFVideoFormat_I420 size=176x144 stride=176 sample=38016 rate=0 ch=0 bits=0 seqhdr=absent userdata=absent payload=-1
+I420 transforms: count=1 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL]
+SetCurrentMediaType(IYUV) -> 00000000
+current after IYUV -> 00000000 MFVideoFormat_IYUV size=176x144 stride=176 sample=38016 rate=0 ch=0 bits=0 seqhdr=absent userdata=absent payload=-1
+IYUV transforms: count=1 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL]
+SetCurrentMediaType(YV12) -> 00000000
+current after YV12 -> 00000000 MFVideoFormat_YV12 size=176x144 stride=176 sample=38016 rate=0 ch=0 bits=0 seqhdr=absent userdata=absent payload=-1
+YV12 transforms: count=1 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL]
+SetCurrentMediaType(MP43 (unsupported)) -> c00d36b4
+SetCurrentMediaType(Float) -> 00000000
+current after Float -> 00000000 MFAudioFormat_Float size=0x0 stride=0 sample=0 rate=48000 ch=2 bits=32 seqhdr=absent userdata=absent payload=-1
+Float transforms: count=1 [MFT_CATEGORY_AUDIO_DECODER/GUID_NULL]
+SetCurrentMediaType(PCM) -> 00000000
+current after PCM -> 00000000 MFAudioFormat_PCM size=0x0 stride=0 sample=0 rate=48000 ch=2 bits=16 seqhdr=absent userdata=absent payload=-1
+PCM transforms: count=1 [MFT_CATEGORY_AUDIO_DECODER/GUID_NULL]
+SetCurrentMediaType(MP3 (unsupported)) -> c00d36b4
+DISABLE_CONVERTERS: SetCurrentMediaType(FIRST_VIDEO, RGB32) -> c00d36b4
+DISABLE_CONVERTERS: SetCurrentMediaType(FIRST_VIDEO, NV12) -> 00000000
+DISABLE_CONVERTERS NV12 transforms: count=1 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL]
+ENABLE_VIDEO_PROCESSING: SetCurrentMediaType(FIRST_VIDEO, RGB32) -> 00000000
+ENABLE_VIDEO_PROCESSING current -> 00000000 MFVideoFormat_RGB32 size=176x144 stride=704 sample=101376 rate=0 ch=0 bits=0 seqhdr=absent userdata=absent payload=-1
+RGB32+VP transforms: count=1 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL]
+RemoveAllTransformsForStream(FIRST_VIDEO) -> 00000000
+after RemoveAll transforms: count=1 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL]
+AddTransformForStream(FIRST_VIDEO, video processor activate) -> c00d36b2
+after AddTransform transforms: count=1 [MFT_CATEGORY_VIDEO_DECODER/GUID_NULL]
+SetNativeMediaType(FIRST_VIDEO, native 0) -> 00000000 0
+== Reader sync read
+ReadSample(ANY) #0 (hns) -> 00000000 stream=0 flags=0 ts=0 sample=set
+ReadSample(ANY) #1 (hns) -> 00000000 stream=0 flags=0 ts=213333 sample=set
+ReadSample(ANY) #2 (hns) -> 00000000 stream=1 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED ts=666666 sample=set
+ReadSample(ANY) #3 (hns) -> 00000000 stream=0 flags=0 ts=426666 sample=set
+ReadSample(ANY) #4 (hns) -> 00000000 stream=0 flags=0 ts=640000 sample=set
+ReadSample(ANY) #5 (hns) -> 00000000 stream=0 flags=0 ts=853333 sample=set
+av.mp4 ANY after read #5 EOS read: stream=1 flags=MF_SOURCE_READERF_ENDOFSTREAM sample=null
+av.mp4 ANY after read #5 EOS read: stream=0 flags=MF_SOURCE_READERF_ENDOFSTREAM sample=null
+av.mp4 ANY after read #5 read after EOS -> 00000000 flags=MF_SOURCE_READERF_ENDOFSTREAM sample=null
+av.mp4 ANY after read #5: video=23 audio=58 ticks=0 video_pts_ordered=1 barcodes=1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23
+v.mp4 stream 0 EOS read: stream=0 flags=MF_SOURCE_READERF_ENDOFSTREAM sample=null
+v.mp4 stream 0 read after EOS -> 00000000 flags=MF_SOURCE_READERF_ENDOFSTREAM sample=null
+v.mp4 stream 0: video=24 audio=0 ticks=0 video_pts_ordered=1 barcodes=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23
+ReadSample NULL pdwStreamFlags (sync) -> 80004003
+ReadSample(0, CONTROLF_DRAIN) after EOS -> 00000000
+CONTROLF_DRAIN mid-stream: samples=21 end flags=MF_SOURCE_READERF_ENDOFSTREAM
+== Reader seek flush
+SetCurrentPosition(GUID_NULL, VT_I8 0.5 s) -> 00000000
+after seek 0.5 s first video (hns) -> 00000000 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED ts=4666666 barcode=12
+SetCurrentPosition(GUID_NULL, VT_I4) -> 80070057
+after failed VT_I4 seek first video (hns) -> 00000000 flags=0 ts=4999999 barcode=13
+SetCurrentPosition(10 s, beyond duration) -> c00d36e5
+after failed seek beyond duration first video (hns) -> 00000000 flags=0 ts=5333333 barcode=14
+SetCurrentPosition(GUID_NULL, VT_I8 0) -> 00000000
+after seek 0 first video (hns) -> 00000000 flags=0 ts=666666 barcode=0
+fresh reader SetCurrentPosition(10 s, beyond duration) -> c00d36e5
+fresh reader after failed seek beyond duration first video (hns) -> 00000000 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED ts=666666 barcode=0
+before unsupported time format seek first video (hns) -> 00000000 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED ts=666666 barcode=0
+SetCurrentPosition(probe time format) -> c00d36c5
+after unsupported time format seek first video: BLOCKS (no return within 10 s)
+before unsupported time format seek then seek 0 first video (hns) -> 00000000 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED ts=666666 barcode=0
+SetCurrentPosition(probe time format) then -> c00d36c5
+SetCurrentPosition(GUID_NULL, VT_I8 0) after it -> 00000000
+after unsupported time format seek then seek 0 first video: BLOCKS (no return within 10 s)
+decoded: before Flush(FIRST_VIDEO) first video (hns) -> 00000000 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED ts=666666 barcode=0
+decoded: Flush(FIRST_VIDEO) sync -> 00000000
+decoded: after Flush(FIRST_VIDEO) first video: BLOCKS (no return within 10 s)
+decoded: before Flush(ALL_STREAMS) first video (hns) -> 00000000 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED ts=666666 barcode=0
+decoded: Flush(ALL_STREAMS) sync -> 00000000
+decoded: after Flush(ALL_STREAMS) first video: BLOCKS (no return within 10 s)
+decoded: before Flush(FIRST_VIDEO) then seek 0 first video (hns) -> 00000000 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED ts=666666 barcode=0
+decoded: Flush(FIRST_VIDEO) sync, then -> 00000000
+decoded: SetCurrentPosition(GUID_NULL, VT_I8 0) after Flush -> 00000000
+decoded: after Flush(FIRST_VIDEO) then seek 0 first video (hns) -> 00000000 flags=0 ts=666666 barcode=0
+decoded: Flush(FIRST_VIDEO) sync before any read -> 00000000
+decoded: after Flush(FIRST_VIDEO) before any read first video (hns) -> 00000000 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED ts=666666 barcode=0
+native H264: read 0 before Flush (hns) -> 00000000 flags=0 ts=666666
+native H264: read 1 before Flush (hns) -> 00000000 flags=0 ts=1999999
+native H264: read 2 before Flush (hns) -> 00000000 flags=0 ts=1333332
+native H264: Flush(FIRST_VIDEO) sync -> 00000000
+native H264: after Flush(FIRST_VIDEO) first video (hns) -> 00000000 flags=0 ts=1000000
+== Reader async
+async ReadSample with out params -> 80070057
+async 1 outstanding ReadSample -> 00000000 worst=00000000 callbacks=1
+async 2 outstanding ReadSample -> 00000000 worst=00000000 callbacks=2
+async 8 outstanding ReadSample -> 00000000 worst=00000000 callbacks=8
+async OnReadSample: thread=different one_thread=0 apartment=APTTYPE_MTA inside_ReadSample=0
+async Flush(0) with reads pending -> 00000000
+async after Flush: OnFlush=1 pending reads completed=0
+async SetCurrentPosition with a read pending -> 00000000
+async read to end: eos=1 reads>0=1
+async callback QI requests: IID_IMFSourceReaderCallback2
+async OnEvent: calls=0 types=-
+== Reader converters
+open v1080.mp4 ENABLE_VIDEO_PROCESSING -> 00000000
+SetCurrentMediaType(RGB32) -> 00000000
+v1080 RGB32 current -> 00000000 MFVideoFormat_RGB32 size=1920x1080 stride=7680 sample=8294400 rate=0 ch=0 bits=0 seqhdr=absent userdata=absent payload=-1
+v1080 RGB32 MF_MT_MINIMUM_DISPLAY_APERTURE -> 00000000 absent(c00d36e6)
+v1080 RGB32 first read -> 00000000 flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED len=8355840
+v1080 RGB32 current after first read -> 00000000 MFVideoFormat_RGB32 size=1920x1088 stride=7680 sample=8355840 rate=0 ch=0 bits=0 seqhdr=absent userdata=absent payload=-1
+a.m4a SetCurrentMediaType(PCM16 44100) -> 00000000
+a.m4a current -> 00000000 MFAudioFormat_PCM size=0x0 stride=0 sample=0 rate=44100 ch=2 bits=16 seqhdr=absent userdata=absent payload=-1
+a.m4a PCM16 44100 transforms: count=2 [MFT_CATEGORY_AUDIO_DECODER/GUID_NULL,MFT_CATEGORY_AUDIO_EFFECT/GUID_NULL]
+a.m4a read 0 (hns) -> 00000000 flags=0 ts=0 dur=206349 len=3640
+a.m4a read 1 (hns) -> 00000000 flags=0 ts=206349 dur=213379 len=3764
+a.m4a read 2 (hns) -> 00000000 flags=0 ts=419728 dur=213379 len=3764
+== Reader custom source
+R3 normal MFCreateSourceReaderFromMediaSource -> 00000000
+R3 normal call during create: QI(IID_IMFMediaSourceEx)
+R3 normal call during create: QI(IID_IMFAttributes)
+R3 normal call during create: CreatePresentationDescriptor
+R3 normal call during create: QI({7f02a37e-4e81-11e0-8f3e-d057dfd72085})
+R3 normal call during create: QI({fbb03414-d13b-4786-8319-5ac51fc0a136})
+R3 normal call during create: QI(IID_IMFRealTimeClient)
+R3 normal call during create: QI(IID_IMFRealTimeClientEx)
+R3 normal call during create: BeginGetEvent
+R3 normal SetCurrentMediaType(NV12) -> 00000000
+R3 normal EOS: flags=MF_SOURCE_READERF_ENDOFSTREAM
+R3 normal: frames=24 requests=25 requests_with_token=25
+R3 normal call while reading: GetCharacteristics
+R3 normal call while reading: Start(GUID_NULL,VT_I8,pd=other)
+R3 normal call while reading: stream GetStreamDescriptor
+R3 normal call while reading: stream BeginGetEvent
+R3 normal call while reading: stream RequestSample
+R3 normal source Shutdown calls on reader release: 1
+R3 normal call on release: Shutdown
+R3 DISCONNECT_MEDIASOURCE_ON_SHUTDOWN MFCreateSourceReaderFromMediaSource -> 00000000
+R3 DISCONNECT_MEDIASOURCE_ON_SHUTDOWN call during create: QI(IID_IMFMediaSourceEx)
+R3 DISCONNECT_MEDIASOURCE_ON_SHUTDOWN call during create: QI(IID_IMFAttributes)
+R3 DISCONNECT_MEDIASOURCE_ON_SHUTDOWN call during create: CreatePresentationDescriptor
+R3 DISCONNECT_MEDIASOURCE_ON_SHUTDOWN call during create: QI({7f02a37e-4e81-11e0-8f3e-d057dfd72085})
+R3 DISCONNECT_MEDIASOURCE_ON_SHUTDOWN call during create: QI({fbb03414-d13b-4786-8319-5ac51fc0a136})
+R3 DISCONNECT_MEDIASOURCE_ON_SHUTDOWN call during create: QI(IID_IMFRealTimeClient)
+R3 DISCONNECT_MEDIASOURCE_ON_SHUTDOWN call during create: QI(IID_IMFRealTimeClientEx)
+R3 DISCONNECT_MEDIASOURCE_ON_SHUTDOWN call during create: BeginGetEvent
+R3 DISCONNECT_MEDIASOURCE_ON_SHUTDOWN SetCurrentMediaType(NV12) -> 00000000
+R3 DISCONNECT_MEDIASOURCE_ON_SHUTDOWN EOS: flags=MF_SOURCE_READERF_ENDOFSTREAM
+R3 DISCONNECT_MEDIASOURCE_ON_SHUTDOWN: frames=24 requests=25 requests_with_token=25
+R3 DISCONNECT_MEDIASOURCE_ON_SHUTDOWN call while reading: GetCharacteristics
+R3 DISCONNECT_MEDIASOURCE_ON_SHUTDOWN call while reading: Start(GUID_NULL,VT_I8,pd=other)
+R3 DISCONNECT_MEDIASOURCE_ON_SHUTDOWN call while reading: stream GetStreamDescriptor
+R3 DISCONNECT_MEDIASOURCE_ON_SHUTDOWN call while reading: stream BeginGetEvent
+R3 DISCONNECT_MEDIASOURCE_ON_SHUTDOWN call while reading: stream RequestSample
+R3 DISCONNECT_MEDIASOURCE_ON_SHUTDOWN source Shutdown calls on reader release: 0
+R3 DISCONNECT_MEDIASOURCE_ON_SHUTDOWN call on release: Stop
+R3 MEUpdatedStream instead of MENewStream MFCreateSourceReaderFromMediaSource -> 00000000
+R3 MEUpdatedStream instead of MENewStream call during create: QI(IID_IMFMediaSourceEx)
+R3 MEUpdatedStream instead of MENewStream call during create: QI(IID_IMFAttributes)
+R3 MEUpdatedStream instead of MENewStream call during create: CreatePresentationDescriptor
+R3 MEUpdatedStream instead of MENewStream call during create: QI({7f02a37e-4e81-11e0-8f3e-d057dfd72085})
+R3 MEUpdatedStream instead of MENewStream call during create: QI({fbb03414-d13b-4786-8319-5ac51fc0a136})
+R3 MEUpdatedStream instead of MENewStream call during create: QI(IID_IMFRealTimeClient)
+R3 MEUpdatedStream instead of MENewStream call during create: QI(IID_IMFRealTimeClientEx)
+R3 MEUpdatedStream instead of MENewStream call during create: BeginGetEvent
+R3 MEUpdatedStream instead of MENewStream SetCurrentMediaType(NV12) -> 00000000
+R3 MEUpdatedStream instead of MENewStream EOS: flags=MF_SOURCE_READERF_ENDOFSTREAM
+R3 MEUpdatedStream instead of MENewStream: frames=24 requests=25 requests_with_token=25
+R3 MEUpdatedStream instead of MENewStream call while reading: GetCharacteristics
+R3 MEUpdatedStream instead of MENewStream call while reading: Start(GUID_NULL,VT_I8,pd=other)
+R3 MEUpdatedStream instead of MENewStream call while reading: stream GetStreamDescriptor
+R3 MEUpdatedStream instead of MENewStream call while reading: stream BeginGetEvent
+R3 MEUpdatedStream instead of MENewStream call while reading: stream RequestSample
+R3 MEUpdatedStream instead of MENewStream source Shutdown calls on reader release: 1
+R3 MEUpdatedStream instead of MENewStream call on release: Shutdown
+R3 no MEStreamStarted MFCreateSourceReaderFromMediaSource -> 00000000
+R3 no MEStreamStarted call during create: QI(IID_IMFMediaSourceEx)
+R3 no MEStreamStarted call during create: QI(IID_IMFAttributes)
+R3 no MEStreamStarted call during create: CreatePresentationDescriptor
+R3 no MEStreamStarted call during create: QI({7f02a37e-4e81-11e0-8f3e-d057dfd72085})
+R3 no MEStreamStarted call during create: QI({fbb03414-d13b-4786-8319-5ac51fc0a136})
+R3 no MEStreamStarted call during create: QI(IID_IMFRealTimeClient)
+R3 no MEStreamStarted call during create: QI(IID_IMFRealTimeClientEx)
+R3 no MEStreamStarted call during create: BeginGetEvent
+R3 no MEStreamStarted SetCurrentMediaType(NV12) -> 00000000
+R3 no MEStreamStarted first ReadSample: pending at 3 s
+R3 no MEStreamStarted first ReadSample after late MEStreamStarted -> 00000000 sample=set flags=MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED
+R3 no MEStreamStarted call while reading: GetCharacteristics
+R3 no MEStreamStarted call while reading: Start(GUID_NULL,VT_I8,pd=other)
+R3 no MEStreamStarted call while reading: stream GetStreamDescriptor
+R3 no MEStreamStarted call while reading: stream BeginGetEvent
+R3 no MEStreamStarted call while reading: stream RequestSample
+R3 no MEStreamStarted source Shutdown calls on reader release: 1
+R3 no MEStreamStarted call on release: Shutdown
+R3 unknown compressed subtype: create -> 00000000
+R3 unknown compressed subtype: SetCurrentMediaType(NV12) -> c00d5212

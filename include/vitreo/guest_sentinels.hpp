@@ -25,7 +25,7 @@ inline constexpr u64 kCallbackReturnSentinel = 0xDEAD'C0DE'DEAD'C0DEULL;
 
 /// A 32-bit guest only ever observes the low dword of a sentinel, and a zero
 /// return address is indistinguishable from a NULL call target to guest SEH and
-/// stack walkers — it faults instead of unwinding.
+/// stack walkers -- it faults instead of unwinding.
 static_assert(static_cast<u32>(kProcessReturnSentinel) != 0,
               "low dword of the process sentinel must not look like NULL");
 static_assert(static_cast<u32>(kCallbackReturnSentinel) != 0,

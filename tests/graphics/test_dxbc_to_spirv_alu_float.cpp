@@ -28,7 +28,7 @@ using namespace vitreo::graphics;
 using namespace vitreo::graphics::dxbc_spirv_test;
 
 // Microsoft Learn (dcl_resource_raw / ByteAddressBuffer.Load): a raw buffer
-// has no element type and no format — it is addressed by byte offset and read
+// has no element type and no format -- it is addressed by byte offset and read
 // as 32-bit words. Unlike a typed buffer there is nothing for the sampler to
 // decode, so it stays a storage buffer rather than becoming a texture. UE5's
 // RHI creates one during initialisation, so refusing the declaration is fatal.
@@ -98,6 +98,37 @@ TEST(DxbcToSpirvTest, PreciseInstructionsDecorateNoContraction) {
 // 22.3.2, fp_contract_off: nothing may fuse, so the precise op is the plain
 // operator under a file-scope pragma. A shader with nothing precise is
 // unchanged either way.
+// Vulkan, "Precision and Operation of SPIR-V Instructions": an operation may
+// be contracted and reassociated unless it is decorated NoContraction, and
+// NaN, infinity and signed zero matter only under SignedZeroInfNanPreserve.
+TEST(SpirvExactMathTest, OnlyDecorationsAndFloatControlsAskForExactResults) {
+    const auto module = [](std::vector<u32> extra) {
+        std::vector<u32> words{0x07230203u, 0x00010300u, 0u, 100u, 0u,
+                               0x00020011u, 1u,           // OpCapability Shader
+                               0x0003000Eu, 0u, 1u};      // OpMemoryModel
+        words.insert(words.end(), extra.begin(), extra.end());
+        words.insert(words.end(), {0x00020013u, 2u,       // OpTypeVoid %2
+                                   0x00050036u, 2u, 4u, 0u, 3u,  // OpFunction
+                                   0x00010038u});         // OpFunctionEnd
+        return words;
+    };
+    const auto exact = [&](std::vector<u32> extra) {
+        const auto words = module(std::move(extra));
+        return spirv_requires_exact_math(words.data(), words.size());
+    };
+    EXPECT_FALSE(exact({}));
+    EXPECT_FALSE(exact({0x00030047u, 7u, 0u}));            // OpDecorate RelaxedPrecision
+    EXPECT_FALSE(exact({0x00060010u, 4u, 17u, 8u, 8u, 1u}));  // LocalSize
+    EXPECT_TRUE(exact({0x00030047u, 7u, 42u}));            // OpDecorate NoContraction
+    EXPECT_TRUE(exact({0x00040047u, 7u, 40u, 0u}));        // OpDecorate FPFastMathMode
+    for (u32 mode = 4459u; mode <= 4463u; ++mode) {        // DenormPreserve .. RoundingModeRTZ
+        EXPECT_TRUE(exact({0x00040010u, 4u, mode, 32u})) << mode;
+    }
+    // A truncated or malformed stream claims nothing: keep it exact.
+    const auto words = module({0x00000047u});
+    EXPECT_TRUE(spirv_requires_exact_math(words.data(), words.size()));
+}
+
 TEST(DxbcToSpirvTest, PreciseOpsArePlainOperatorsWithContractionOffOnRequest) {
     DxbcContainer container{};
     container.shader_model_major = 5;
@@ -141,6 +172,15 @@ TEST(DxbcToSpirvTest, PreciseOpsArePlainOperatorsWithContractionOffOnRequest) {
     EXPECT_NE(isolated.find("vitreoPreciseMul(in.POSITION0, in.POSITION0)"),
               std::string::npos)
         << isolated;
+    if (__builtin_available(macOS 15.0, *)) {
+        EXPECT_NE(isolated.find("contract(off) reassociate(off)"),
+                  std::string::npos) << isolated;
+    } else {
+        EXPECT_NE(isolated.find("[[clang::optnone]] T vitreoPreciseMul"),
+                  std::string::npos) << isolated;
+        EXPECT_EQ(isolated.find("reassociate(off)"), std::string::npos)
+            << isolated;
+    }
     EXPECT_EQ(isolated.find("vitreoFMul(in."), std::string::npos) << isolated;
     EXPECT_EQ(isolated.find("spvFMul(in."), std::string::npos) << isolated;
 
@@ -159,6 +199,91 @@ TEST(DxbcToSpirvTest, PreciseOpsArePlainOperatorsWithContractionOffOnRequest) {
               std::string::npos)
         << "nothing precise: the shader keeps contraction";
     EXPECT_EQ(compile(plain).find("vitreoPreciseMul("), std::string::npos);
+}
+
+// MslCompileOptions::gpu_division: D3D11.3 3.1.3 allows a quotient 2.5 ulp,
+// so a Safe library need not build the correctly rounded one. `x / x` keeps
+// it: programs compare that with 1 to find 0 and INF.
+TEST(DxbcToSpirvTest, DivisionIsTheGpusOwnOnRequest) {
+    DxbcContainer container{};
+    container.shader_model_major = 5;
+    container.shader_model_minor = 0;
+    container.stage = ShaderStage::Vertex;
+    container.input_signature.push_back({"POSITION", 0, 0, 0xFu, 3});
+    container.input_signature.push_back({"SCALE", 0, 1, 0xFu, 3});
+    container.output_signature.push_back({"SV_Position", 0, 0, 0xFu, 3});
+    const auto compile = [&](u32 divisor, bool precise, bool gpu_division) {
+        container.bytecode.clear();
+        const auto append_word = [&](u32 word) {
+            const auto* bytes = reinterpret_cast<const u8*>(&word);
+            container.bytecode.insert(container.bytecode.end(), bytes, bytes + 4);
+        };
+        append_word(0x00010050u);                       // vs_5_0
+        append_word(9u);
+        // div o0.xyzw, v0.xyzw, v<divisor>.xyzw  (opcode 14, length 7)
+        append_word(14u | (7u << 24) | (precise ? (0xFu << 19) : 0u));
+        append_word(0x001020F2u); append_word(0u);
+        append_word(0x001010E4u); append_word(0u);
+        append_word(0x001010E4u); append_word(divisor);
+        append_word(62u | (1u << 24));                  // ret
+        const auto spirv = translate_dxbc_to_spirv(container);
+        EXPECT_TRUE(spirv.valid()) << spirv.failure;
+        MslCompileOptions options{};
+        options.argument_buffers = false;
+        options.precise_without_helpers = true;
+        options.gpu_division = gpu_division;
+        const auto compiled = compile_spirv_to_msl(
+            spirv.spirv.data(), spirv.spirv.size(), ShaderStage::Vertex, options);
+        EXPECT_TRUE(compiled.valid());
+        return std::string(compiled.msl_text());
+    };
+    const auto divides = [](const std::string& text) {
+        return text.find("vitreoDivide(in.POSITION0, in.SCALE0)") != std::string::npos;
+    };
+    EXPECT_FALSE(divides(compile(1u, false, false)));
+    if (__builtin_available(macOS 15.0, *)) {
+        // 22.19.2 bars refactoring a precise result, not the tolerance.
+        for (const bool precise : {false, true}) {
+            const auto text = compile(1u, precise, true);
+            EXPECT_TRUE(divides(text)) << text;
+        }
+    } else {
+        EXPECT_FALSE(divides(compile(1u, false, true)));
+    }
+    const auto same = compile(0u, false, true);
+    EXPECT_NE(same.find("in.POSITION0 / in.POSITION0"), std::string::npos) << same;
+}
+
+// DxbcMathContract::requires_safe_math: only a Relaxed library's compares
+// need the NaN tests written out (ShaderAluGpu.SelfComparesSeeNaNInEveryMathMode
+// has the results).
+TEST(DxbcToSpirvTest, ComparesTestForNaNOnlyWhereTheLibraryIsRelaxed) {
+    for (const bool refactoring : {false, true}) {
+        DxbcContainer container{};
+        container.shader_model_major = 5;
+        container.shader_model_minor = 0;
+        container.stage = ShaderStage::Vertex;
+        container.input_signature.push_back({"POSITION", 0, 0, 0xFu, 3});
+        container.output_signature.push_back({"SV_Position", 0, 0, 0xFu, 3});
+        const auto append_word = [&](u32 word) {
+            const auto* bytes = reinterpret_cast<const u8*>(&word);
+            container.bytecode.insert(container.bytecode.end(), bytes, bytes + 4);
+        };
+        append_word(0x00010050u);  // vs_5_0
+        append_word(11u);
+        append_word(refactoring ? 0x0100086Au : 0x0100006Au);  // dcl_globalFlags
+        // lt o0.xyzw, v0.xyzw, v0.wzyx  (opcode 49, length 7)
+        append_word(49u | (7u << 24));
+        append_word(0x001020F2u); append_word(0u);
+        append_word(0x001010E4u); append_word(0u);
+        append_word(0x001011B6u); append_word(0u);
+        append_word(62u | (1u << 24));  // ret
+        ASSERT_EQ(dxbc_math_contract(container).requires_safe_math(), !refactoring);
+        const auto result = translate_dxbc_to_spirv(container);
+        ASSERT_TRUE(result.valid()) << result.failure;
+        EXPECT_TRUE(spirv_contains_opcode(result.spirv, /*OpFOrdLessThan=*/184u));
+        EXPECT_EQ(spirv_contains_opcode(result.spirv, /*OpIsNan=*/156u), refactoring);
+    }
 }
 
 // A depth prepass and a later pass over the same geometry run different
@@ -250,7 +375,7 @@ TEST(DxbcToSpirvTest, MathContractReadsRefactoringFlagAndInstructionPrecise) {
 }
 
 // fxc /T cs_5_0 /O0 of (tools/oracle_probe/movc_neg.hlsl, compiled on
-// Windows 2026-09-27):
+// Windows):
 //   float f = asfloat(b[0]); uint c = b[1];
 //   float r = c ? f : -f;  sincos(-f, s, k);  sqrt(abs(f));  frac(-f);  (int)(-f);
 // which fxc emits as
@@ -553,7 +678,7 @@ DxbcContainer create_modified_add_vertex_shader(u32 source_modifier,
 TEST(DxbcToSpirvTest, AddAppliesNegAndAbsSourceModifiers) {
     // Learn: NEG (1), ABS (2) and ABSNEG (3) are float source modifiers
     // applied after the swizzle. Dropping them silently computes the wrong
-    // value — `add r, a, -b` becomes an addition.
+    // value -- `add r, a, -b` becomes an addition.
     for (const auto& [modifier, expect_negate, expect_abs] :
          std::initializer_list<std::tuple<u32, bool, bool>>{
              {0u, false, false},

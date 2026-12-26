@@ -45,7 +45,7 @@ std::string_view resolve_api_set(std::string_view dll_name) {
         return "ucrtbase.dll";
     }
 
-    // vcruntime140*.dll is NOT aliased. It ships in the Visual C++
+    // vcruntime140*.dll is not aliased. It ships in the Visual C++
     // redistributable (installed to System32 or app-local), not with Windows,
     // so it is a real guest module found by the DLL search order. Serving it
     // from msvcrt.dll dropped 36 of vcruntime140's 71 exports and all 3 of

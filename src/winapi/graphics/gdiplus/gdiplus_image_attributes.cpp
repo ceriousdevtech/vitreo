@@ -32,7 +32,7 @@
 #include <fstream>
 #include <iterator>
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 namespace {
 

@@ -9,7 +9,7 @@ namespace vitreo::cpu::decode {
 DecodeError decode_leave(DecodeContext& ctx) noexcept {
     auto& out = ctx.out;
 
-    // Opcode C9: LEAVE — no operands
+    // Opcode C9: LEAVE -- no operands
     out.opcode = Opcode::LEAVE;
     return DecodeError::Success;
 }

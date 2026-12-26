@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Guest-memory and LOCK-path diagnostics read from core headers: vitreo::switches::memory_watch.
+// Readers are inline functions in src/core/memory and src/core/cpu headers that the JIT, the
+// interpreter, the runtime and tests all include. It lives in vitreo_base, which every binary
+// links. Columns and their spellings: include/vitreo/switch.hpp. No include guard: this file is
+// included several times with different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+VITREO_SWITCH(code_watch, "VITREO_CODE_WATCH", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Comma-separated guest code addresses to report when executed")
+VITREO_SWITCH(read_watch, "VITREO_READ_WATCH", String, String, nullptr,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Guest address ranges (hex lo-hi list) whose reads are reported")
+VITREO_SWITCH(watch_addr, "VITREO_WATCH_ADDR", String, String, nullptr,
+              FirstUse, NoMarker, User, AffectsEmitter,
+              "Comma-separated guest addresses whose writes are reported")
+VITREO_SWITCH(store_ring_address, "VITREO_STORE_RING_ADDRESS", String, String,
+              nullptr, FirstUse, NoMarker, User, NoEmitter,
+              "mask,lo,hi filter on the addresses the store ring records")
+VITREO_SWITCH(write_watch_superset, "VITREO_WRITE_WATCH_SUPERSET", Flag, First1,
+              Off, FirstUse, NoMarker, User, NoEmitter,
+              "Report the committed superset for write-watch queries on every "
+              "architecture")
+VITREO_SWITCH(lock_prefix_exclusive, "VITREO_LOCK_PREFIX_EXCLUSIVE", Flag,
+              NonEmptyNotFirst0, Off, EveryCall, NoMarker, User, AffectsEmitter,
+              "Send every LOCK-prefixed instruction down the exclusive path")
+
+// Read on every call, never latched.
+VITREO_SWITCH(store_ring, "VITREO_STORE_RING", String, String, nullptr,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Record inline guest stores in a ring of this many entries "
+              "(rounded up to a power of two)")

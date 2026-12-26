@@ -1,0 +1,158 @@
+== x64
+dwm windows top=00000001 child=00000001 
+dwm bitmaps b32=00000001 b24=00000001 b1=00000001 big=00000001 ddb=00000001 
+dwm inval noattr hr=00000000 err=0000dead 
+dwm thumb noattr_b32 hr=80070057 err=00000000 
+dwm live noattr_b32 hr=80070057 err=00000000 
+dwm live_pt noattr_b32 hr=80070057 err=00000000 
+dwm attr7 hr=00000000 
+dwm thumb force_only_b32 hr=80070057 err=00000000 
+dwm live force_only_b32 hr=80070057 err=00000000 
+dwm live_pt force_only_b32 hr=80070057 err=00000000 
+dwm attr10 hr=00000000 
+dwm thumb attr_b32 hr=00000000 err=00000000 
+dwm live attr_b32 hr=00000000 err=00000000 
+dwm live_pt attr_b32 hr=00000000 err=00000000 
+dwm thumb attr_b32_frame hr=00000000 err=00000000 
+dwm live attr_b32_frame hr=00000000 err=00000000 
+dwm live_pt attr_b32_frame hr=00000000 err=00000000 
+dwm thumb attr_b32_flag2 hr=00000000 err=00000000 
+dwm live attr_b32_flag2 hr=00000000 err=00000000 
+dwm live_pt attr_b32_flag2 hr=00000000 err=00000000 
+dwm thumb attr_b32_flagFFFFFFFF hr=00000000 err=00000000 
+dwm live attr_b32_flagFFFFFFFF hr=00000000 err=00000000 
+dwm live_pt attr_b32_flagFFFFFFFF hr=00000000 err=00000000 
+dwm thumb attr_b24 hr=80070057 err=0000dead 
+dwm live attr_b24 hr=80070057 err=0000dead 
+dwm live_pt attr_b24 hr=80070057 err=0000dead 
+dwm thumb attr_b1 hr=80070057 err=0000dead 
+dwm live attr_b1 hr=80070057 err=0000dead 
+dwm live_pt attr_b1 hr=80070057 err=0000dead 
+dwm thumb attr_ddb hr=80070057 err=0000dead 
+dwm live attr_ddb hr=80070057 err=0000dead 
+dwm live_pt attr_ddb hr=80070057 err=0000dead 
+dwm thumb attr_big hr=80070057 err=0000dead 
+dwm live attr_big hr=80070057 err=00000000 
+dwm live_pt attr_big hr=80070057 err=00000000 
+dwm thumb attr_null_bmp hr=80070057 err=0000dead 
+dwm live attr_null_bmp hr=80070057 err=0000dead 
+dwm live_pt attr_null_bmp hr=80070057 err=0000dead 
+dwm thumb attr_bad_bmp hr=80070057 err=00000006 
+dwm live attr_bad_bmp hr=80070057 err=00000006 
+dwm live_pt attr_bad_bmp hr=80070057 err=00000006 
+dwm thumb null_hwnd hr=80070057 err=0000dead 
+dwm live null_hwnd hr=80070057 err=0000dead 
+dwm live_pt null_hwnd hr=80070057 err=0000dead 
+dwm thumb bad_hwnd hr=80070057 err=00000578 
+dwm live bad_hwnd hr=80070057 err=00000578 
+dwm live_pt bad_hwnd hr=80070057 err=00000578 
+dwm thumb child hr=80070057 err=00000000 
+dwm live child hr=80070057 err=00000000 
+dwm live_pt child hr=80070057 err=00000000 
+dwm thumb hidden_noattr hr=80070057 err=00000000 
+dwm live hidden_noattr hr=80070057 err=00000000 
+dwm live_pt hidden_noattr hr=80070057 err=00000000 
+dwm tray found=00000001 
+dwm thumb other_process hr=80070057 err=0000dead 
+dwm live other_process hr=80070057 err=0000dead 
+dwm live_pt other_process hr=80070057 err=0000dead 
+dwm thumb desktop hr=80070057 err=0000dead 
+dwm live desktop hr=80070057 err=0000dead 
+dwm live_pt desktop hr=80070057 err=0000dead 
+dwm inval attr hr=00000000 err=0000dead 
+dwm inval null hr=80070057 err=0000dead 
+dwm inval bad hr=80070057 err=00000578 
+dwm inval child hr=00000000 err=0000dead 
+dwm inval hidden_noattr hr=00000000 err=0000dead 
+dwm inval other_process hr=80070057 err=0000dead 
+dwm thumbsize n=00000064 hr=00000000 err=00000000 
+dwm thumbsize_w n=00000064 hr=00000000 err=00000000 
+dwm thumbsize n=000000a0 hr=80070057 err=0000dead 
+dwm thumbsize_w n=000000a0 hr=00000000 err=00000000 
+dwm thumbsize n=000000c8 hr=80070057 err=0000dead 
+dwm thumbsize_w n=000000c8 hr=00000000 err=00000000 
+dwm thumbsize n=00000100 hr=80070057 err=0000dead 
+dwm thumbsize_w n=00000100 hr=80070057 err=0000dead 
+dwm thumbsize n=0000012c hr=80070057 err=0000dead 
+dwm thumbsize_w n=0000012c hr=80070057 err=0000dead 
+dwm thumbsize n=00000190 hr=80070057 err=0000dead 
+dwm thumbsize_w n=00000190 hr=80070057 err=0000dead 
+dwm thumbsize n=00000200 hr=80070057 err=0000dead 
+dwm thumbsize_w n=00000200 hr=80070057 err=0000dead 
+dwm thumbsize n=00000400 hr=80070057 err=0000dead 
+dwm thumbsize_w n=00000400 hr=80070057 err=0000dead 
+dwm thumb_max w=000000c8 h=0000006c 
+dwm thumb_max_both hr=00000000 
+dwm dpi x=00000060 
+dwm client w=0000011c h=000000a1 ww=0000012c wh=000000c8 
+dwm livesize w=0000011c h=000000a1 hr=00000000 err=00000000 pt_hr=00000000 pt_err=00000000 pt10_hr=00000000 pt10_err=00000000 
+dwm livesize w=0000011d h=000000a1 hr=00000000 err=00000000 pt_hr=00000000 pt_err=00000000 pt10_hr=00000000 pt10_err=00000000 
+dwm livesize w=0000011c h=000000a2 hr=00000000 err=00000000 pt_hr=00000000 pt_err=00000000 pt10_hr=00000000 pt10_err=00000000 
+dwm livesize w=0000012c h=000000c8 hr=00000000 err=00000000 pt_hr=00000000 pt_err=00000000 pt10_hr=00000000 pt10_err=00000000 
+dwm livesize w=0000012d h=000000c8 hr=80070057 err=00000000 pt_hr=80070057 pt_err=00000000 pt10_hr=80070057 pt10_err=00000000 
+dwm livesize w=00000001 h=00000001 hr=00000000 err=00000000 pt_hr=00000000 pt_err=00000000 pt10_hr=00000000 pt10_err=00000000 
+dwm thumb attr10_only hr=00000000 err=00000000 
+dwm live attr10_only hr=00000000 err=00000000 
+dwm live_pt attr10_only hr=00000000 err=00000000 
+dwm thumb hidden_attr hr=00000000 err=00000000 
+dwm live hidden_attr hr=00000000 err=00000000 
+dwm live_pt hidden_attr hr=00000000 err=00000000 
+dwm thumb attr10_only_minimized hr=00000000 err=00000000 
+dwm live attr10_only_minimized hr=00000000 err=00000000 
+dwm live_pt attr10_only_minimized hr=00000000 err=00000000 
+dwm thumb attr10_cleared hr=80070057 err=00000000 
+dwm live attr10_cleared hr=80070057 err=00000000 
+dwm live_pt attr10_cleared hr=80070057 err=00000000 
+dwm inval attr10_cleared hr=00000000 err=0000dead 
+dwm b32_alive r=00000001 
+ddraw monitors n=00000001 
+ddraw cb ctx=00000077 guid_null=00000001 desc="Primary Display Driver" name="display" hmon=00000000 
+ddraw enum flags0 hr=00000000 err=0000dead calls=00000001 
+ddraw cb ctx=00000077 guid_null=00000001 desc="Primary Display Driver" name="display" hmon=00000000 
+ddraw enum flags1 hr=00000000 err=0000dead calls=00000001 
+ddraw cb ctx=00000077 guid_null=00000001 desc="Primary Display Driver" name="display" hmon=00000000 
+ddraw enum flags2 hr=00000000 err=0000dead calls=00000001 
+ddraw cb ctx=00000077 guid_null=00000001 desc="Primary Display Driver" name="display" hmon=00000000 
+ddraw enum flags4 hr=00000000 err=0000dead calls=00000001 
+ddraw cb ctx=00000077 guid_null=00000001 desc="Primary Display Driver" name="display" hmon=00000000 
+ddraw enum flags7 hr=00000000 err=0000dead calls=00000001 
+ddraw enum flags8 hr=80070057 err=0000dead calls=00000000 
+ddraw enum flags80000000 hr=80070057 err=0000dead calls=00000000 
+ddraw cb ctx=00000077 guid_null=00000001 desc="Primary Display Driver" name="display" hmon=00000000 
+ddraw enum stop1_flags1 hr=00000000 err=0000dead calls=00000001 
+ddraw enum nullcb hr=80070057 err=0000dead calls=00000000 
+ddraw enum nullcb_flags8 hr=80070057 err=0000dead calls=00000000 
+feat state id=00000000 time=00000000 r=00000000 err=0000dead 
+feat state id=00000000 time=00000001 r=00000000 err=0000dead 
+feat state id=00000000 time=00000002 r=00000000 err=0000dead 
+feat state id=00000000 time=00000003 r=00000000 err=0000dead 
+feat state id=00000000 time=00000063 r=00000000 err=0000dead 
+feat state id=00000001 time=00000000 r=00000000 err=0000dead 
+feat state id=00000001 time=00000001 r=00000000 err=0000dead 
+feat state id=00000001 time=00000002 r=00000000 err=0000dead 
+feat state id=00000001 time=00000003 r=00000000 err=0000dead 
+feat state id=00000001 time=00000063 r=00000000 err=0000dead 
+feat state id=00003039 time=00000000 r=00000000 err=0000dead 
+feat state id=00003039 time=00000001 r=00000000 err=0000dead 
+feat state id=00003039 time=00000002 r=00000000 err=0000dead 
+feat state id=00003039 time=00000003 r=00000000 err=0000dead 
+feat state id=00003039 time=00000063 r=00000000 err=0000dead 
+feat state id=7fffffff time=00000000 r=00000000 err=0000dead 
+feat state id=7fffffff time=00000001 r=00000000 err=0000dead 
+feat state id=7fffffff time=00000002 r=00000000 err=0000dead 
+feat state id=7fffffff time=00000003 r=00000000 err=0000dead 
+feat state id=7fffffff time=00000063 r=00000000 err=0000dead 
+feat state id=ffffffff time=00000000 r=00000000 err=0000dead 
+feat state id=ffffffff time=00000001 r=00000000 err=0000dead 
+feat state id=ffffffff time=00000002 r=00000000 err=0000dead 
+feat state id=ffffffff time=00000003 r=00000000 err=0000dead 
+feat state id=ffffffff time=00000063 r=00000000 err=0000dead 
+feat variant r=00000000 payload=00000000 has=00000000 err=0000dead 
+feat usage err=0000dead 
+feat usage2 err=0000dead 
+feat sub nonnull=00000001 untouched=00000000 err=0000dead 
+feat sub2 distinct=00000001 
+feat sub calls_after_500ms n=00000000 
+feat unsub err=0000dead 
+feat unsub_null err=0000dead 
+== done

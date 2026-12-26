@@ -78,7 +78,7 @@ TEST(WaitOnAddressTest, WakeWithoutVisibleValueChangeStillReturns) {
         ASSERT_TRUE(memory.write_u32(kWaitStack + 0x804, kAddr).is_ok());
         ASSERT_TRUE(memory.write_u32(kWaitStack + 0x808, kCompare).is_ok());
         ASSERT_TRUE(memory.write_u32(kWaitStack + 0x80c, 4).is_ok());
-        // INFINITE — without the wake-return fix this hangs the test.
+        // INFINITE -- without the wake-return fix this hangs the test.
         ASSERT_TRUE(memory.write_u32(kWaitStack + 0x810, 0xFFFFFFFFu).is_ok());
         started.store(true, std::memory_order_release);
         impl_WaitOnAddress(marshaler);
@@ -89,7 +89,7 @@ TEST(WaitOnAddressTest, WakeWithoutVisibleValueChangeStillReturns) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    // Deliberately do NOT change *Address — only wake. Retry briefly so the
+    // Deliberately do not change *Address -- only wake. Retry briefly so the
     // wake is not lost if it races ahead of cv.wait entry.
     cpu::CpuState wake_cpu;
     wake_cpu.init_protected_mode();
@@ -184,7 +184,7 @@ TEST_F(SyncTest, SleepZeroYields) {
 
 // Learn Sleep: INFINITE "indicates that the suspension should not time out."
 // Casting 0xFFFFFFFF to chrono::milliseconds returns after ~49.7 days; park
-// until begin_shutdown instead (02_threads.md Sleep LOW).
+// until begin_shutdown instead.
 TEST_F(SyncTest, SleepInfiniteParksUntilShutdown) {
     std::atomic<bool> returned{false};
     std::thread sleeper([&] {

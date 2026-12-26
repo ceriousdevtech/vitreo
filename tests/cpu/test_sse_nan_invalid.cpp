@@ -450,6 +450,29 @@ TEST_P(SseNanInvalid, CmpOrderedOperandsFollowTheRelation) {
     }
 }
 
+// MXCSR.DE for a denormal operand, whatever the predicate asks: ORD and UNORD
+// signal like the rest. Legacy forms, measured on silicon
+// (tools/oracle_probe/sse_compare_flags_probe.c, rows with 00000001).
+TEST_P(SseNanInvalid, CmpSignalsADenormalOperandUnderEveryPredicate) {
+    if (!vitreo::math::sse_alternate_nan_handling())
+        GTEST_SKIP() << "the host reports denormal operands only with FEAT_AFP";
+    constexpr u32 kDE = 0x02;
+    for (const CmpForm& f : cmp_forms()) {
+        if (f.predicates != 8) continue;
+        SCOPED_TRACE(f.name);
+        for (u32 pred = 0; pred < 8; ++pred) {
+            SCOPED_TRACE(kTable31[pred].name);
+            std::vector<u8> code = f.prefix;
+            code.push_back(static_cast<u8>(pred));
+            const XmmReg one = f.dbl ? pd(kOne64) : ps(kOne32);
+            const XmmReg tiny = f.dbl ? pd(1) : ps(1);
+            EXPECT_EQ(run(code, tiny, one).mxcsr & (kDE | kIE), kDE);
+            EXPECT_EQ(run(code, one, tiny).mxcsr & (kDE | kIE), kDE);
+            EXPECT_EQ(run(code, one, one).mxcsr & (kDE | kIE), 0u);
+        }
+    }
+}
+
 // CMPSS/CMPSD compare element 0 alone (Intel SDM Vol. 2: "CMP(SRC1[31:0],
 // SRC2[31:0])"), so a NaN in the upper elements of either operand is not
 // compared and signals nothing, for every predicate. The upper elements are

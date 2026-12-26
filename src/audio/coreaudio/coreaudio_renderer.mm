@@ -2,6 +2,8 @@
 /// @brief macOS AudioQueue implementation of the streaming PCM contract.
 
 #include "audio/contracts/audio_renderer.hpp"
+#include "audio/audio_switches.hpp"
+#include "platform/audio_activity.hpp"
 
 #include <vitreo/present_cpu.hpp>
 
@@ -233,7 +235,7 @@ public:
         // Keep the AudioQueue at the buffer's native sample rate. Pitch /
         // speed changes are applied by resampling in fill_buffer_locked.
         // Rebuilding the queue on every SetFrequency (RCT3 park SFX / rides
-        // spam this) dominated host CPU — AudioQueueDispose + NewOutput +
+        // spam this) dominated host CPU -- AudioQueueDispose + NewOutput +
         // Start on the UI thread.
     }
 
@@ -250,41 +252,67 @@ private:
         const u32 align = m_format.block_align();
         if (align == 0) return 0;
         // Chunk size follows the AudioQueue's native rate (format), not the
-        // DirectSound playback frequency — the queue is never rebuilt for
+        // DirectSound playback frequency -- the queue is never rebuilt for
         // SetFrequency.
         const auto frames = static_cast<u32>(
             static_cast<double>(m_format.sample_rate) * CHUNK_SECONDS);
         return std::max(align, frames * align);
     }
 
-    /// Byte offset the device has actually rendered, derived from the queue's
-    /// own sample clock rather than from how much has been enqueued.
+    /// DirectSound's play cursor. Windows reports the position its mixer has
+    /// consumed up to, with the write cursor a constant 30 ms beyond it, the
+    /// play cursor stepping in mixer periods (tools/oracle_probe/
+    /// dsound_cursor_probe: gap 30 ms at 22050, 44100 and 48000 Hz). The
+    /// queue here takes data further ahead of what is audible (three queue
+    /// buffers plus device latency, 40-70 ms), so the cursor is placed the
+    /// Windows distance behind what has been handed to the device, and never
+    /// behind what is audible. A streaming client that writes a little ahead
+    /// of the play cursor -- as Windows allows -- otherwise lands in audio
+    /// already queued, and the stale audio replays (choppy, robotic sound).
     [[nodiscard]] u32 cursor_locked() const {
         if (m_ring_bytes == 0) return 0;
         const u32 align = m_format.block_align();
         if (align == 0 || !m_queue || m_feed_pending) return m_position;
 
+        // Audible progress from the queue's own sample clock.
+        u64 audible = 0;
         AudioTimeStamp now{};
         Boolean discontinuity = false;
-        if (AudioQueueGetCurrentTime(m_queue, nullptr, &now, &discontinuity) != noErr ||
-            (now.mFlags & kAudioTimeStampSampleTimeValid) == 0) {
-            return m_position;
+        if (AudioQueueGetCurrentTime(m_queue, nullptr, &now, &discontinuity) == noErr &&
+            (now.mFlags & kAudioTimeStampSampleTimeValid) != 0) {
+            if (!m_have_start_time) {
+                m_start_sample_time = now.mSampleTime;
+                m_have_start_time = true;
+            }
+            const double frames = now.mSampleTime - m_start_sample_time;
+            if (frames > 0) {
+                // Output runs at format.sample_rate; source consumption
+                // scales with DirectSound SetFrequency (fill-time resampler).
+                const double rate = static_cast<double>(
+                    m_playback_rate == 0 ? m_format.sample_rate : m_playback_rate);
+                const double native = static_cast<double>(
+                    m_format.sample_rate == 0 ? 1u : m_format.sample_rate);
+                audible = static_cast<u64>(frames * (rate / native)) * align;
+            }
         }
-        if (!m_have_start_time) {
-            m_start_sample_time = now.mSampleTime;
-            m_have_start_time = true;
-        }
-        const double frames = now.mSampleTime - m_start_sample_time;
-        if (frames <= 0) return m_position;
 
-        // Output runs at format.sample_rate; source consumption scales with
-        // DirectSound SetFrequency via the fill-time resampler.
-        const double rate = static_cast<double>(
-            m_playback_rate == 0 ? m_format.sample_rate : m_playback_rate);
-        const double native = static_cast<double>(
-            m_format.sample_rate == 0 ? 1u : m_format.sample_rate);
-        const double source_frames = frames * (rate / native);
-        const auto played = static_cast<u64>(source_frames) * align;
+        // Progress handed to the device, measured from m_position.
+        u64 consumed = 0;
+        if (m_looping) {
+            const u64 audible_at = (static_cast<u64>(m_position) + audible) % m_ring_bytes;
+            const u64 ahead =
+                (static_cast<u64>(m_read_offset) + m_ring_bytes - audible_at) % m_ring_bytes;
+            consumed = audible + ahead;
+        } else {
+            const u64 end = static_cast<u64>(m_ring_bytes) - m_remaining;
+            consumed = end > m_position ? end - m_position : 0;
+        }
+        const u32 source_rate =
+            m_playback_rate == 0 ? m_format.sample_rate : m_playback_rate;
+        const u64 lead = static_cast<u64>(source_rate) * align * 30 / 1000;
+        u64 played = audible;
+        if (consumed > lead && consumed - lead > played) played = consumed - lead;
+
         if (!m_looping) {
             const u64 end = static_cast<u64>(m_position) + played;
             return end >= m_ring_bytes ? align_to_frame(m_ring_bytes - align)
@@ -382,7 +410,7 @@ private:
         const u32 frame_bytes = m_format.block_align();
         if (frame_bytes == 0) return false;
 
-        // Fast path: DirectSound frequency matches the buffer format — 1:1 copy.
+        // Fast path: DirectSound frequency matches the buffer format -- 1:1 copy.
         if (m_playback_rate == 0 || m_playback_rate == m_format.sample_rate) {
             u32 written = 0;
             while (written < capacity) {
@@ -402,17 +430,13 @@ private:
             }
             if (written == 0) return false;
             buffer->mAudioDataByteSize = written;
-            static const std::optional<std::string> dump_path =
-                []() -> std::optional<std::string> {
-                const char* path = std::getenv("VITREO_COREAUDIO_DUMP");
-                if (path == nullptr) return std::nullopt;
-                return std::string(path);
-            }();
-            if (dump_path.has_value()) {
+            const char* const dump_path =
+                switches::audio::coreaudio_dump.c_str();
+            if (dump_path != nullptr) {
                 static std::mutex dump_mutex;
                 static FILE* dump = nullptr;
                 std::lock_guard dump_lock(dump_mutex);
-                if (dump == nullptr) dump = std::fopen(dump_path->c_str(), "ab");
+                if (dump == nullptr) dump = std::fopen(dump_path, "ab");
                 if (dump != nullptr) {
                     (void)std::fwrite(buffer->mAudioData, 1u, written, dump);
                     (void)std::fflush(dump);
@@ -507,6 +531,7 @@ private:
         desc.mBytesPerFrame = m_format.block_align();
         desc.mBytesPerPacket = desc.mBytesPerFrame;
 
+        platform::note_audio_output_opened();
         if (AudioQueueNewOutput(&desc, buffer_callback, this, nullptr, nullptr, 0,
                                 &m_queue) != noErr || !m_queue) {
             VITREO_TRACE("[audio] AudioQueueNewOutput failed rate=%u ch=%u bits=%u\n",
@@ -695,6 +720,7 @@ public:
         desc.mFramesPerPacket = 1;
         desc.mBytesPerFrame = m_align;
         desc.mBytesPerPacket = desc.mBytesPerFrame;
+        platform::note_audio_output_opened();
         if (AudioQueueNewOutput(&desc, callback, this, nullptr, nullptr, 0,
                                 &m_queue) != noErr || m_queue == nullptr) return false;
         // Speaker positions: CoreAudio's channel bitmap uses the same bit
@@ -817,6 +843,7 @@ public:
         m_queued_buffers = m_queued_frames = 0;
         m_queue_running = false;
         m_primed = false;
+        m_ran_dry = false;
         m_played_frames = 0;
         m_engine_phase = 0.0;
         m_trim = 0;
@@ -899,6 +926,26 @@ public:
         make_host_room_locked(want);
         host_push_endpoint_locked(got);
         host_push_silence_locked(want - got);
+        if (!m_primed && m_ran_dry && m_host_frames >= m_target_frames) {
+            // The device ran dry while its queue kept running, so the queue's
+            // timeline went on without frames: buffers enqueued now count as
+            // late and play out at once, and a re-prime of the target alone
+            // never gets ahead again (after a long stall: dry every ~30 ms,
+            // forever). Pause and restart the queue so its timeline resumes
+            // at the frames it is given.
+            AudioQueueRef queue = m_queue;
+            lock.unlock();
+            (void)AudioQueuePause(queue);
+            const bool restarted = AudioQueueStart(queue, nullptr) == noErr;
+            lock.lock();
+            if (!m_playing || m_queue == nullptr) return;
+            if (!restarted) {
+                ++m_stats.start_failures;
+                return;
+            }
+            ++m_stats.restarts;
+            m_ran_dry = false;
+        }
         pump_locked();
         const u32 depth = m_host_frames + m_queued_frames;
         m_stats.host_min = std::min(m_stats.host_min, depth);
@@ -1011,7 +1058,9 @@ private:
     /// ran dry nothing is fed until the host ring holds the target again.
     void pump_locked() {
         if (!m_primed) {
-            if (m_host_frames < m_target_frames) return;
+            // After the device ran dry only an engine pass re-primes: it
+            // restarts the queue first (engine_pass).
+            if (m_ran_dry || m_host_frames < m_target_frames) return;
             m_primed = true;
             m_drift = {};
         }
@@ -1071,6 +1120,7 @@ private:
             if (voice->m_host_frames != 0) ++stats.dry_fifo;
             else ++stats.dry_starved;
             voice->m_primed = false;
+            voice->m_ran_dry = true;
         }
         voice->pump_locked();
     }
@@ -1090,6 +1140,7 @@ private:
         u32 dry_fifo{0};
         u32 dry_starved{0};
         u32 starts{0};
+        u32 restarts{0};
         u32 start_failures{0};
         u64 overflow_frames{0};
         u64 enqueue_fail_frames{0};
@@ -1129,7 +1180,7 @@ private:
                 : 1e6 * static_cast<double>(m_chunk_frames) /
                       static_cast<double>(m_format.sample_rate);
             const bool anomaly = s.dry_fifo != 0 || s.dry_starved != 0 ||
-                s.short_passes != 0 || s.starts != 0 || s.start_failures != 0 ||
+                s.short_passes != 0 || s.starts != 0 || s.restarts != 0 || s.start_failures != 0 ||
                 s.overflow_frames != 0 || s.enqueue_fail_frames != 0 ||
                 s.callback_wait_max_us > 1000.0 || s.submit_wait_max_us > 1000.0 ||
                 s.pass_wait_max_us > 1000.0 || s.callback_gap_max_us > 4.0 * chunk_us;
@@ -1138,14 +1189,14 @@ private:
                 std::snprintf(line.text, sizeof(line.text),
                     "[coreaudio-voice] v=%p t_ms=%.1f dt_ms=%.0f anom=%d passes=%u "
                     "short=%u short_frames=%llu trims=%u dry_fifo=%u dry_starved=%u "
-                    "starts=%u start_fail=%u overflow=%llu enqueue_fail=%llu "
+                    "starts=%u restarts=%u start_fail=%u overflow=%llu enqueue_fail=%llu "
                     "cb_gap_max_us=%.0f dev_min_frames=%u host_min=%u host_max=%u "
                     "pad_min=%u cb_lock_max_us=%.0f submit_lock_max_us=%.0f "
                     "pass_lock_max_us=%.0f playing=%d\n",
                     static_cast<const void*>(this), now_ms, now_ms - s.window_start_ms,
                     anomaly ? 1 : 0, s.passes, s.short_passes,
                     static_cast<unsigned long long>(s.short_frames), s.trims, s.dry_fifo,
-                    s.dry_starved, s.starts, s.start_failures,
+                    s.dry_starved, s.starts, s.restarts, s.start_failures,
                     static_cast<unsigned long long>(s.overflow_frames),
                     static_cast<unsigned long long>(s.enqueue_fail_frames),
                     s.callback_gap_max_us, shown(s.device_min_frames), shown(s.host_min),
@@ -1204,6 +1255,9 @@ private:
     bool m_playing{false};
     bool m_queue_running{false};
     bool m_primed{false};
+    /// The device ran dry since the last prime (callback); the next prime
+    /// restarts the queue (engine_pass).
+    bool m_ran_dry{false};
     u64 m_played_frames{0};
     double m_engine_phase{0.0};
     double m_rate_ratio{1.0};

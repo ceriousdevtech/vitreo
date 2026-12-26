@@ -6,7 +6,7 @@
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/networking/winhttp/winhttp.hpp"
 #include "winapi/networking/winhttp/url_components.hpp"
 #include "winapi/networking/winhttp/http_bridge.hpp"
@@ -27,13 +27,10 @@
 using namespace vitreo;
 using namespace vitreo::winapi;
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline winhttp {
 
 class WinHttpContractTestAccessor {
 public:
-    static void set_receive_deadline(WinHttpManager& manager, u32 request, int ms) {
-        manager.m_requests.at(request).receive_timeout.milliseconds = ms;
-    }
     static std::string authorization(WinHttpManager& manager, u32 request) {
         return manager.m_requests.at(request).authorization;
     }
@@ -43,19 +40,41 @@ public:
                it->second.websocket_upgrade;
     }
 
+    /// The response a request last received: @p status and its fields.
+    static void set_response(WinHttpManager& manager, u32 request, int status,
+                             std::vector<std::pair<std::string, std::string>> fields) {
+        auto& info = manager.m_requests.at(request);
+        info.sent = true;
+        info.status_code = status;
+        info.response = {};
+        info.response.version = "HTTP/1.1";
+        info.response.status = status;
+        for (auto& [name, value] : fields) info.response.fields.push_back({name, value, {}});
+    }
+    static u32 server_scheme(WinHttpManager& manager, u32 request) {
+        return manager.m_requests.at(request).server_scheme;
+    }
+
     static void set_response_header(
         WinHttpManager& manager, u32 request, std::string name,
         std::string value) {
         WinHttpManager::RequestInfo info;
         info.sent = true;
         info.status_code = 200;
-        info.response_headers.emplace(std::move(name), std::move(value));
+        info.response.version = "HTTP/1.1";
+        info.response.status = 200;
+        info.response.fields.push_back({std::move(name), std::move(value), {}});
         manager.m_requests[request] = std::move(info);
         manager.m_objects[request].kind = WinHttpManager::Kind::Request;
     }
 };
 
-} // namespace vitreo::winapi
+void auth_test_set_response(WinHttpManager& manager, u32 request, int status,
+                            std::vector<std::pair<std::string, std::string>> fields) {
+    WinHttpContractTestAccessor::set_response(manager, request, status, std::move(fields));
+}
+
+} // namespace vitreo::winapi::winhttp
 
 namespace {
 
@@ -217,12 +236,52 @@ TEST_F(WinHttpTest, TimeoutValidationAndInheritanceBothModes) {
         EXPECT_EQ(call_args("WinHttpSetTimeouts",wide,{session,0,0,0,0xffffffffu}),1u);
         EXPECT_EQ(call_args("WinHttpQueryOption",wide,{request,6,0x10100,0x10200}),1u);
         EXPECT_EQ(memory.read_u32(0x10100).value(),0u);
-        EXPECT_EQ(call_args("WinHttpSetTimeouts",wide,{request,0,1,0,25}),0u);
-        EXPECT_EQ(get_last_error(),12004u); // explicit unsupported transport phase
+        EXPECT_EQ(call_args("WinHttpSetTimeouts",wide,{request,0,1,0,25}),1u);
+        EXPECT_EQ(get_last_error(),0u);
+        EXPECT_EQ(call_args("WinHttpQueryOption",wide,{request,6,0x10100,0x10200}),1u);
+        EXPECT_EQ(memory.read_u32(0x10100).value(),25u);
         EXPECT_EQ(call_args("WinHttpSetTimeouts",wide,{request,0xffffffffu,0xffffffffu,0xffffffffu,0xffffffffu}),1u);
         for (u32 option : {2u,3u,5u,6u}) {
             EXPECT_EQ(call_args("WinHttpQueryOption",wide,{request,option,0x10100,0x10200}),1u);
             EXPECT_EQ(memory.read_u32(0x10100).value(),0xffffffffu);
+        }
+    }
+}
+
+TEST_F(WinHttpTest, TimeoutOptionValidatesDwordAndScopesValuesBothModes) {
+    // Native http_timeout_options_probe expected output.
+    constexpr GuestAddr input = 0x10100;
+    constexpr GuestAddr output = 0x10200;
+    constexpr GuestAddr length = 0x10300;
+    for (bool wide : {false, true}) {
+        const u32 session = call_args("WinHttpOpen", wide, {0, 1, 0, 0, 0});
+        const u32 connection = call_args("WinHttpConnect", wide, {session, 0, 80, 0});
+        for (u32 option : {2u, 3u, 5u, 6u}) {
+            ASSERT_TRUE(memory.write_u32(input, 0xfffffffeu).is_ok());
+            ASSERT_EQ(call_args("WinHttpSetOption", wide, {session, option, input, 4}), 1u);
+            EXPECT_EQ(call_args("WinHttpSetOption", wide, {connection, option, input, 4}), 0u);
+            EXPECT_EQ(get_last_error(), 12018u);
+            for (u32 size : {0u, 2u, 8u}) {
+                EXPECT_EQ(call_args("WinHttpSetOption", wide, {connection, option, input, size}), 0u);
+                EXPECT_EQ(get_last_error(), size == 0 ? 87u : 122u);
+            }
+            const u32 request = call_args("WinHttpOpenRequest", wide, {connection, 0, 0, 0, 0, 0, 0});
+            for (u32 handle : {session, connection, request}) {
+                ASSERT_TRUE(memory.write_u32(length, 2).is_ok());
+                ASSERT_TRUE(memory.write_u32(output, 99).is_ok());
+                EXPECT_EQ(call_args("WinHttpQueryOption", wide, {handle, option, output, length}), 0u);
+                EXPECT_EQ(get_last_error(), 122u);
+                EXPECT_EQ(memory.read_u32(length).value(), 4u);
+                EXPECT_EQ(memory.read_u32(output).value(), 99u);
+                EXPECT_EQ(call_args("WinHttpQueryOption", wide, {handle, option, output, length}), 1u);
+                EXPECT_EQ(memory.read_u32(output).value(), 0xfffffffeu);
+            }
+            ASSERT_TRUE(memory.write_u32(input, 1234).is_ok());
+            ASSERT_EQ(call_args("WinHttpSetOption", wide, {request, option, input, 4}), 1u);
+            EXPECT_EQ(call_args("WinHttpQueryOption", wide, {session, option, output, length}), 1u);
+            EXPECT_EQ(memory.read_u32(output).value(), 0xfffffffeu);
+            EXPECT_EQ(call_args("WinHttpQueryOption", wide, {request, option, output, length}), 1u);
+            EXPECT_EQ(memory.read_u32(output).value(), 1234u);
         }
     }
 }
@@ -249,9 +308,8 @@ TEST_F(WinHttpTest, ReceiveCancellationInfrastructureStopsTransport) {
     const u32 connection=static_cast<u32>(call_args("WinHttpConnect",true,{session,0x10100,ntohs(address.sin_port),0}));
     ASSERT_EQ(call_args("WinHttpSetTimeouts",true,{session,0,0,0,0}),1u);
     const u32 request=static_cast<u32>(call_args("WinHttpOpenRequest",true,{connection,0,0,0,0,0,0}));
-    // Infrastructure test only: finite receive deadlines remain rejected at
-    // the public setter until SendRequest exposes the completed-send boundary.
-    WinHttpContractTestAccessor::set_receive_deadline(manager,request,100);
+    ASSERT_TRUE(memory.write_u32(0x10200, 100).is_ok());
+    ASSERT_EQ(call_args("WinHttpSetOption", true, {request, 6, 0x10200, 4}), 1u);
     ASSERT_EQ(call_args("WinHttpSendRequest",true,{request,0,0,0,0,0,0}),1u);
     EXPECT_EQ(call_args("WinHttpReceiveResponse",true,{request,0}),0u);
     EXPECT_EQ(get_last_error(),12002u);
@@ -333,8 +391,33 @@ TEST_F(WinHttpTest, SendRequestCompletionOnlyInAsyncMode) {
     constexpr u32 send_complete = 0x00400000;
     for (u32 flags : {0u, 0x10000000u /* WINHTTP_FLAG_ASYNC */}) {
         SCOPED_TRACE(flags);
+        const int listener = socket(AF_INET, SOCK_STREAM, 0);
+        ASSERT_GE(listener, 0);
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        ASSERT_EQ(bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
+        ASSERT_EQ(listen(listener, 1), 0);
+        socklen_t length = sizeof(address);
+        ASSERT_EQ(getsockname(listener, reinterpret_cast<sockaddr*>(&address), &length), 0);
+        auto server = std::async(std::launch::async, [listener] {
+            pollfd wait{listener, POLLIN, 0};
+            if (poll(&wait, 1, 5000) == 1) {
+                const int client = accept(listener, nullptr, nullptr);
+                if (client >= 0) {
+                    char data[1024];
+                    if (recv(client, data, sizeof(data), 0) > 0) {
+                        constexpr char response[] =
+                            "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        (void)send(client, response, sizeof(response) - 1, 0);
+                    }
+                    close(client);
+                }
+            }
+            close(listener);
+        });
         const u32 session = static_cast<u32>(call_args("WinHttpOpen", true, {0, 1, 0, 0, flags}));
-        const u32 connection = static_cast<u32>(call("WinHttpConnect", session, server_name, 9));
+        const u32 connection = static_cast<u32>(call("WinHttpConnect", session, server_name, ntohs(address.sin_port)));
         const u32 request = static_cast<u32>(call("WinHttpOpenRequest", connection));
         ASSERT_NE(request, 0u);
         constexpr GuestAddr callback_proc = 0x12345678;
@@ -372,6 +455,7 @@ TEST_F(WinHttpTest, SendRequestCompletionOnlyInAsyncMode) {
         } else {
             EXPECT_EQ(observed_status, 0u);
         }
+        server.get();
         (void)after_return;
         call_args("WinHttpCloseHandle", true, {request});
     }
@@ -758,6 +842,68 @@ TEST_F(WinHttpTest, BadHandlesUseMeasuredErrors) {
     EXPECT_EQ(call("WinHttpWriteData", request, 0x10200, 1, 0x10100), 0u);
     EXPECT_EQ(get_last_error(), 12019u);  // write-before-send
     EXPECT_EQ(memory.read_u32(0x10100).value(), 77u);
+}
+
+TEST_F(WinHttpTest, ReadDataFillsAcrossPacedFragmentsBeforeEof) {
+    // winhttp_read_fill_probe: a successful 8192-byte read spans the two
+    // paced writes, then the next read returns the 4096-byte EOF remainder.
+    constexpr GuestAddr host = 0x10100;
+    constexpr GuestAddr count = 0x10200;
+    constexpr GuestAddr buffer = 0x11000;
+    ASSERT_TRUE(marshaler.write_wide_string(host, "127.0.0.1").is_ok());
+    for (const bool wide : {false, true}) {
+        SCOPED_TRACE(wide ? "x64" : "x86");
+        const int listener = socket(AF_INET, SOCK_STREAM, 0);
+        ASSERT_GE(listener, 0);
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        ASSERT_EQ(bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
+        ASSERT_EQ(listen(listener, 1), 0);
+        socklen_t length = sizeof(address);
+        ASSERT_EQ(getsockname(listener, reinterpret_cast<sockaddr*>(&address), &length), 0);
+        auto server = std::async(std::launch::async, [listener] {
+            pollfd event{listener, POLLIN, 0};
+            const int client = poll(&event, 1, 5000) == 1 ? accept(listener, nullptr, nullptr) : -1;
+            close(listener);
+            if (client < 0) return;
+            char request[2048];
+            if (recv(client, request, sizeof(request), 0) > 0) {
+                constexpr char head[] =
+                    "HTTP/1.1 200 OK\r\nContent-Length: 12288\r\nConnection: close\r\n\r\n";
+                (void)send(client, head, sizeof(head) - 1, 0);
+                std::array<char, 4096> part{};
+                for (const char value : {'A', 'B', 'C'}) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+                    part.fill(value);
+                    (void)send(client, part.data(), part.size(), 0);
+                }
+            }
+            close(client);
+        });
+
+        const u64 session = call_args("WinHttpOpen", wide, {0, 1, 0, 0, 0});
+        const u64 conn = call_args("WinHttpConnect", wide, {session, host, ntohs(address.sin_port), 0});
+        const u64 request = call_args("WinHttpOpenRequest", wide, {conn, 0, 0, 0, 0, 0, 0});
+        ASSERT_EQ(call_args("WinHttpSendRequest", wide, {request, 0, 0, 0, 0, 0, 0}), 1u);
+        ASSERT_EQ(call_args("WinHttpReceiveResponse", wide, {request, 0}), 1u);
+
+        ASSERT_EQ(call_args("WinHttpReadData", wide, {request, buffer, 8192, count}), 1u);
+        ASSERT_EQ(memory.read_u32(count).value(), 8192u);
+        std::array<Byte, 8192> body{};
+        ASSERT_TRUE(memory.read_bytes(buffer, body.data(), body.size()).is_ok());
+        EXPECT_EQ(std::string_view(reinterpret_cast<const char*>(body.data()), 4096), std::string(4096, 'A'));
+        EXPECT_EQ(std::string_view(reinterpret_cast<const char*>(body.data()) + 4096, 4096), std::string(4096, 'B'));
+        ASSERT_EQ(call_args("WinHttpReadData", wide, {request, buffer, 8192, count}), 1u);
+        ASSERT_EQ(memory.read_u32(count).value(), 4096u);
+        ASSERT_TRUE(memory.read_bytes(buffer, body.data(), 4096).is_ok());
+        EXPECT_EQ(std::string_view(reinterpret_cast<const char*>(body.data()), 4096), std::string(4096, 'C'));
+        ASSERT_EQ(call_args("WinHttpReadData", wide, {request, buffer, 8192, count}), 1u);
+        EXPECT_EQ(memory.read_u32(count).value(), 0u);
+        for (const u64 handle : {request, conn, session})
+            EXPECT_EQ(call_args("WinHttpCloseHandle", wide, {handle}), 1u);
+        server.get();
+    }
 }
 
 TEST_F(WinHttpTest, AddRequestHeadersModifiers) {

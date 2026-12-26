@@ -1,0 +1,44 @@
+# winoracle: Windows 10.0.26200, Intel i9-12900KF; mingw -O0 -static; 2026-11-20
+# run in the interactive RDP session (schtasks /IT); display = Microsoft Basic Render Driver
+bits=64
+ascii_ax_AX    a->b class=1 findwindow_class=1 findwindow_title=1 global_atom=1 local_atom=1 reg_key=1 reg_value=1 env=1 ordinal1=2
+ascii_ax_AX    b->a class=1 findwindow_class=1 findwindow_title=1 global_atom=1 local_atom=1 reg_key=1 reg_value=1 env=1 ordinal1=2
+u00e4_u00c4    a->b class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=1 reg_value=1 env=1 ordinal1=2
+u00e4_u00c4    b->a class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=1 reg_value=1 env=1 ordinal1=2
+u00e9_u00c9    a->b class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=1 reg_value=1 env=1 ordinal1=2
+u00e9_u00c9    b->a class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=1 reg_value=1 env=1 ordinal1=2
+u00ff_u0178    a->b class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=1 reg_value=1 env=1 ordinal1=2
+u00ff_u0178    b->a class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=1 reg_value=1 env=1 ordinal1=2
+u00b5_u039c    a->b class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=0 reg_value=0 env=0 ordinal1=1
+u00b5_u039c    b->a class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=0 reg_value=0 env=0 ordinal1=3
+u0131_I        a->b class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=0 reg_value=0 env=0 ordinal1=3
+u0131_I        b->a class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=0 reg_value=0 env=0 ordinal1=1
+i_u0130        a->b class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=0 reg_value=0 env=0 ordinal1=1
+i_u0130        b->a class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=0 reg_value=0 env=0 ordinal1=3
+u017f_S        a->b class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=0 reg_value=0 env=0 ordinal1=3
+u017f_S        b->a class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=0 reg_value=0 env=0 ordinal1=1
+u03c2_u03a3    a->b class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=0 reg_value=0 env=0 ordinal1=3
+u03c2_u03a3    b->a class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=0 reg_value=0 env=0 ordinal1=1
+u03c3_u03a3    a->b class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=1 reg_value=1 env=1 ordinal1=2
+u03c3_u03a3    b->a class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=1 reg_value=1 env=1 ordinal1=2
+u01c6_u01c4    a->b class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=1 reg_value=1 env=1 ordinal1=2
+u01c6_u01c4    b->a class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=1 reg_value=1 env=1 ordinal1=2
+u01c5_u01c4    a->b class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=0 reg_value=0 env=0 ordinal1=3
+u01c5_u01c4    b->a class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=0 reg_value=0 env=0 ordinal1=1
+uff41_uff21    a->b class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=1 reg_value=1 env=1 ordinal1=2
+uff41_uff21    b->a class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=1 reg_value=1 env=1 ordinal1=2
+u0430_u0410    a->b class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=1 reg_value=1 env=1 ordinal1=2
+u0430_u0410    b->a class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=1 reg_value=1 env=1 ordinal1=2
+u2170_u2160    a->b class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=1 reg_value=1 env=1 ordinal1=2
+u2170_u2160    b->a class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=1 reg_value=1 env=1 ordinal1=2
+u24d0_u24b6    a->b class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=1 reg_value=1 env=1 ordinal1=2
+u24d0_u24b6    b->a class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=1 reg_value=1 env=1 ordinal1=2
+u2c65_u023a    a->b class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=1 reg_value=1 env=1 ordinal1=2
+u2c65_u023a    b->a class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=1 reg_value=1 env=1 ordinal1=2
+u00df_SS       a->b class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=0 reg_value=0 env=0 ordinal1=3
+u00df_SS       b->a class=0 findwindow_class=0 findwindow_title=0 global_atom=0 local_atom=0 reg_key=0 reg_value=0 env=0 ordinal1=1
+CompareStringOrdinal bIgnoreCase=0 result=3 gle=57005
+CompareStringOrdinal bIgnoreCase=1 result=2 gle=57005
+CompareStringOrdinal bIgnoreCase=2 result=0 gle=87
+CompareStringOrdinal bIgnoreCase=-1 result=0 gle=87
+CompareStringOrdinal bIgnoreCase=256 result=0 gle=87

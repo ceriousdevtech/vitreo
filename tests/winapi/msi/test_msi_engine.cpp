@@ -16,7 +16,7 @@
 #include <winapi/system/msi/msi_install.hpp>
 #include <winapi/system/msi/msi.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <filesystem>
 #include <fstream>
@@ -233,7 +233,7 @@ TEST(MsiProducts, RegistrationPersistsCanonicalContextForAnotherManager) {
 
 namespace {
 
-/// A session with no package behind it — enough to exercise properties,
+/// A session with no package behind it -- enough to exercise properties,
 /// formatting and conditions, which never touch the database.
 Session make_session() {
     Session s;
@@ -440,7 +440,7 @@ TEST(MsiexecCommandLine, LogPathIsNotMistakenForThePackage) {
 // =============================================================================
 
 TEST(MsiDirectory, SplitsDefaultDirTargetSourceAndLongName) {
-    // `target:source` — only the target half names the installed directory.
+    // `target:source` -- only the target half names the installed directory.
     EXPECT_EQ(default_dir_target("AGEIAT~1|AGEIA Technologies"),
               "AGEIA Technologies");
     EXPECT_EQ(default_dir_target(".:ProgramF|Program Files"), "");

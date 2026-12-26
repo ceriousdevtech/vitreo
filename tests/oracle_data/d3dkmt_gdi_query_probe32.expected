@@ -1,0 +1,56 @@
+# winoracle: Windows 10.0.26200, Intel i9-12900KF; mingw -O0 -static; 2026-11-20
+# Interactive RDP session; KMT adapter is Microsoft Basic Render Driver.
+bits=32
+open zero_dc st=c000000d adapter=00000000 luid=00000000:00000000 source=00000000
+open bad_dc st=c000000d adapter=00000000 luid=00000000:00000000 source=00000000
+open memory_dc st=00000000 written=1
+open null_struct fault=0:0
+query null_struct st=c000000d
+close null_struct st=c000000d
+query type=1 size=0 version=1 data=valid st=c000000d written=0 last=0
+query type=1 size=523 version=1 data=valid st=c000000d written=0 last=0
+query type=1 size=524 version=1 data=valid st=00000000 written=28 last=27 name=d3d10warp.dll
+query type=1 size=525 version=1 data=valid st=c000000d written=0 last=0
+query type=1 size=524 version=1 data=null st=c000000d written=0 last=0
+query type=1 size=524 version=1 data=bad st=c000000d written=0 last=0
+query type=1 size=524 version=1 data=unaligned st=00000000 written=28 last=27 name=d3d10warp.dll
+query type=4 size=0 version=1 data=valid st=c000000d written=0 last=0
+query type=4 size=15 version=1 data=valid st=c000000d written=0 last=0
+query type=4 size=16 version=1 data=valid st=00000000 written=16 last=15
+query type=4 size=17 version=1 data=valid st=c000000d written=0 last=0
+query type=4 size=16 version=1 data=null st=c000000d written=0 last=0
+query type=4 size=16 version=1 data=bad st=c000000d written=0 last=0
+query type=4 size=16 version=1 data=unaligned st=00000000 written=16 last=15
+query type=6 size=0 version=1 data=valid st=c000000d written=0 last=0
+query type=6 size=11 version=1 data=valid st=c000000d written=0 last=0
+query type=6 size=12 version=1 data=valid st=00000000 written=12 last=11 value=00000000ffff0000ffff0000
+query type=6 size=13 version=1 data=valid st=c000000d written=0 last=0
+query type=6 size=12 version=1 data=null st=c000000d written=0 last=0
+query type=6 size=12 version=1 data=bad st=c000000d written=0 last=0
+query type=6 size=12 version=1 data=unaligned st=00000000 written=12 last=11 value=00000000ffff0000ffff0000
+query type=11 size=0 version=1 data=valid st=c000000d written=0 last=0
+query type=11 size=3 version=1 data=valid st=c000000d written=0 last=0
+query type=11 size=4 version=1 data=valid st=00000000 written=4 last=3 value=00000000
+query type=11 size=5 version=1 data=valid st=c000000d written=0 last=0
+query type=11 size=4 version=1 data=null st=c000000d written=0 last=0
+query type=11 size=4 version=1 data=bad st=c000000d written=0 last=0
+query type=11 size=4 version=1 data=unaligned st=00000000 written=4 last=3 value=00000000
+query type=13 size=0 version=1 data=valid st=c000000d written=0 last=0
+query type=13 size=3 version=1 data=valid st=c000000d written=0 last=0
+query type=13 size=4 version=1 data=valid st=00000000 written=4 last=3 value=800c0000
+query type=13 size=5 version=1 data=valid st=c000000d written=0 last=0
+query type=13 size=4 version=1 data=null st=c000000d written=0 last=0
+query type=13 size=4 version=1 data=bad st=c000000d written=0 last=0
+query type=13 size=4 version=1 data=unaligned st=00000000 written=4 last=3 value=800c0000
+query type=1 size=524 version=0 data=valid st=00000000 written=28 last=27 name=d3d10warp.dll
+query type=1 size=524 version=2 data=valid st=00000000 written=28 last=27 name=d3d10warp.dll
+query type=1 size=524 version=3 data=valid st=00000000 written=28 last=27 name=d3d10warp.dll
+query type=1 size=524 version=4 data=valid st=c000000d written=0 last=0
+query type=1 size=524 version=5 data=valid st=c000000d written=0 last=0
+query type=1 size=524 version=6 data=valid st=c000000d written=0 last=0
+query type=1 size=524 version=7 data=valid st=c000000d written=0 last=0
+guid stable=1
+close live st=00000000
+close twice st=c000000d
+query type=6 size=12 version=1 data=valid st=c000000d written=0 last=0
+query type=6 size=12 version=1 data=valid st=00000000 written=12 last=11 value=00000000ffff0000ffff0000

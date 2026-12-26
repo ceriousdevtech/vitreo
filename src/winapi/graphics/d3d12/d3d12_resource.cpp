@@ -13,12 +13,15 @@
 /// the GPU reads and writes the same bytes.
 
 #include "winapi/graphics/d3d12/d3d12_internal.hpp"
+#include "winapi/graphics/d3d12/d3d12_switches.hpp"
 #include "winapi/graphics/d3d11/d3d11_format_caps.hpp"
+#include "winapi/graphics/common/dxgi_format_traits.hpp"
 #include "graphics/contracts/format_converter.hpp"
 #include "graphics/contracts/format_422.hpp"
 #include "core/memory/guest_memory.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 
+#include <vitreo/common.hpp>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -29,7 +32,7 @@
 
 #include <unistd.h>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 namespace {
 
 // Opt-in cache diagnostic, aggregated per replay thread once per second.
@@ -38,7 +41,7 @@ void report_buffer_span_rebuild(u64 start, usize objects) {
     if (start == 0) return;
     struct Stats { u64 since{0}, count{0}, total{0}, maximum{0}; };
     static thread_local Stats stats;
-    const u64 now = graphics::frame_profile::now_ns();
+    const u64 now = ::vitreo::graphics::frame_profile::now_ns();
     const u64 elapsed = now - start;
     if (stats.since == 0) stats.since = start;
     ++stats.count;
@@ -57,10 +60,6 @@ void report_buffer_span_rebuild(u64 start, usize objects) {
 
 constexpr u64 KB64 = 64u * 1024u;
 
-[[nodiscard]] constexpr u64 round_up(u64 value, u64 alignment) {
-    return (value + alignment - 1) / alignment * alignment;
-}
-
 [[nodiscard]] u32 full_mip_count(u64 width, u32 height, u32 depth) {
     u64 largest = std::max<u64>({width, height, depth});
     u32 levels = 1;
@@ -69,23 +68,6 @@ constexpr u64 KB64 = 64u * 1024u;
         ++levels;
     }
     return levels;
-}
-
-/// Depth-stencil formats (and their typeless families) hold a stencil plane:
-/// D3D12 counts it as a second plane of subresources.
-[[nodiscard]] u32 plane_count(u32 format) {
-    switch (format) {
-    case DXGI_FORMAT_R24G8_TYPELESS:
-    case DXGI_FORMAT_D24_UNORM_S8_UINT:
-    case DXGI_FORMAT_R32G8X24_TYPELESS:
-    case DXGI_FORMAT_D32_FLOAT_S8X24_UINT:
-    case DXGI_FORMAT_NV12:
-    case DXGI_FORMAT_P010:
-    case DXGI_FORMAT_P016:
-        return 2;
-    default:
-        return 1;
-    }
 }
 
 /// The heap flags this runtime defines (d3d12.h D3D12_HEAP_FLAGS without
@@ -146,6 +128,13 @@ constexpr u64 kBackendMaxTexture2D = 16384;
 
 }  // namespace
 
+bool texture_needs_format_views(const ResourceDescription& d) {
+    if (d.cast_views) return true;
+    if (!texture_is_typeless(d.format)) return false;
+    return (d.flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) == 0 ||
+           dxgi_plane_count(d.format) != 1;
+}
+
 bool texture_is_typeless(u32 format) {
     switch (format) {
     case DXGI_FORMAT_R32G32B32A32_TYPELESS:
@@ -181,23 +170,23 @@ bool texture_is_typeless(u32 format) {
 // Formats
 // =============================================================================
 
-graphics::PixelFormat texture_format_for(u32 dxgi_format, u32 resource_flags) {
+::vitreo::graphics::PixelFormat texture_format_for(u32 dxgi_format, u32 resource_flags) {
     if ((resource_flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) != 0) {
         // A depth-stencil resource of a typeless family is stored as its
         // depth format; its SRVs read the depth (or stencil) plane.
         switch (dxgi_format) {
         case DXGI_FORMAT_R32G8X24_TYPELESS:
         case DXGI_FORMAT_D32_FLOAT_S8X24_UINT:
-            return graphics::PixelFormat::D32Float_S8Uint;
+            return ::vitreo::graphics::PixelFormat::D32Float_S8Uint;
         case DXGI_FORMAT_R32_TYPELESS:
         case DXGI_FORMAT_D32_FLOAT:
-            return graphics::PixelFormat::D32Float;
+            return ::vitreo::graphics::PixelFormat::D32Float;
         case DXGI_FORMAT_R24G8_TYPELESS:
         case DXGI_FORMAT_D24_UNORM_S8_UINT:
-            return graphics::PixelFormat::D24Unorm_S8Uint;
+            return ::vitreo::graphics::PixelFormat::D24Unorm_S8Uint;
         case DXGI_FORMAT_R16_TYPELESS:
         case DXGI_FORMAT_D16_UNORM:
-            return graphics::PixelFormat::D16Unorm;
+            return ::vitreo::graphics::PixelFormat::D16Unorm;
         default:
             break;
         }
@@ -206,10 +195,10 @@ graphics::PixelFormat texture_format_for(u32 dxgi_format, u32 resource_flags) {
     // alone transcodes their uploads, copies and readbacks, so the shared
     // D3D11 table keeps them storage-less.
     if (dxgi_format == DXGI_FORMAT_R8G8_B8G8_UNORM) {
-        return graphics::PixelFormat::RGBG422Unorm;
+        return ::vitreo::graphics::PixelFormat::RGBG422Unorm;
     }
     if (dxgi_format == DXGI_FORMAT_G8R8_G8B8_UNORM) {
-        return graphics::PixelFormat::GRGB422Unorm;
+        return ::vitreo::graphics::PixelFormat::GRGB422Unorm;
     }
     return d3d11::texture_storage_format(dxgi_format);
 }
@@ -222,13 +211,13 @@ FormatBlock format_block_info(u32 dxgi_format) {
         block.bytes = 4;
         return block;
     }
-    const graphics::PixelFormat storage =
+    const ::vitreo::graphics::PixelFormat storage =
         d3d11::texture_storage_format(dxgi_format);
-    const graphics::FormatInfo info = graphics::format_table(storage);
+    const ::vitreo::graphics::FormatInfo info = ::vitreo::graphics::format_table(storage);
     if (info.is_compressed) {
         block.width = 4;
         block.height = 4;
-        block.bytes = graphics::compressed_block_bytes(storage);
+        block.bytes = ::vitreo::graphics::compressed_block_bytes(storage);
     } else {
         block.bytes = info.bytes_per_pixel;
     }
@@ -243,7 +232,7 @@ u32 dxgi_element_bytes(u32 dxgi_format) {
 u32 Resource::subresource_count() const {
     if (is_buffer()) return 1;
     return std::max(1u, desc.mip_levels) * std::max(1u, array_size()) *
-           plane_count(desc.format);
+           std::max(1u, dxgi_plane_count(desc.format));
 }
 
 // =============================================================================
@@ -344,13 +333,10 @@ HeapProperties Frontend::resolve_custom(const HeapProperties& p) const {
         break;
     case D3D12_HEAP_TYPE_UPLOAD:
     case D3D12_HEAP_TYPE_READBACK:
-        out.cpu_page_property = D3D12_CPU_PAGE_PROPERTY_WRITE_BACK;
-        out.memory_pool_preference = D3D12_MEMORY_POOL_L0;
-        break;
     case D3D12_HEAP_TYPE_GPU_UPLOAD:
-        // Learn (D3D12_HEAP_TYPE_GPU_UPLOAD): write-combined CPU pages on
-        // GPU-local memory, which on this unified-memory adapter is L0.
-        out.cpu_page_property = D3D12_CPU_PAGE_PROPERTY_WRITE_COMBINE;
+        // The adapter reports cache-coherent UMA. DirectX GPU Upload Heaps
+        // specifies WRITE_BACK / L0 for all three CPU-visible heap types.
+        out.cpu_page_property = D3D12_CPU_PAGE_PROPERTY_WRITE_BACK;
         out.memory_pool_preference = D3D12_MEMORY_POOL_L0;
         break;
     default:
@@ -360,10 +346,20 @@ HeapProperties Frontend::resolve_custom(const HeapProperties& p) const {
 }
 
 bool Frontend::cpu_visible(const HeapProperties& p) const {
-    const HeapProperties resolved = resolve_custom(p);
-    return resolved.cpu_page_property == D3D12_CPU_PAGE_PROPERTY_WRITE_BACK ||
-           resolved.cpu_page_property ==
-               D3D12_CPU_PAGE_PROPERTY_WRITE_COMBINE;
+    return heap_storage(p) != ::vitreo::graphics::BackendHeapStorage::Private;
+}
+
+::vitreo::graphics::BackendHeapStorage Frontend::heap_storage(
+    const HeapProperties& p) const {
+    using ::vitreo::graphics::BackendHeapStorage;
+    switch (resolve_custom(p).cpu_page_property) {
+    case D3D12_CPU_PAGE_PROPERTY_WRITE_BACK:
+        return BackendHeapStorage::Shared;
+    case D3D12_CPU_PAGE_PROPERTY_WRITE_COMBINE:
+        return BackendHeapStorage::SharedWriteCombined;
+    default:
+        return BackendHeapStorage::Private;
+    }
 }
 
 /// Learn (D3D12_HEAP_PROPERTIES): CUSTOM requires an explicit page property
@@ -398,14 +394,26 @@ bool Frontend::cpu_visible(const HeapProperties& p) const {
 // Memory and GPU virtual addresses
 // =============================================================================
 
-std::shared_ptr<Memory> Frontend::allocate_memory(u64 size, bool cpu,
-                                                  bool buffers_only,
-                                                  bool write_watch) {
+std::shared_ptr<Memory> Frontend::allocate_memory(
+    u64 size, ::vitreo::graphics::BackendHeapStorage storage,
+    bool buffers_only, bool write_watch) {
     if (size == 0) return nullptr;
-    graphics::BackendHeapDesc desc{};
-    desc.size = round_up(size, KB64);
+    using ::vitreo::graphics::BackendHeapStorage;
+    const bool cpu = storage != BackendHeapStorage::Private;
+    ::vitreo::graphics::BackendHeapDesc desc{};
+    desc.size = round_up_to_multiple<u64>(size, KB64);
     desc.cpu_visible = cpu;
-    desc.buffers_only = buffers_only || cpu;
+    desc.buffers_only = buffers_only;
+    desc.write_combined = storage == BackendHeapStorage::SharedWriteCombined;
+    // Every D3D12 barrier and ExecuteCommandLists reaches the backend as an
+    // order between GPU stages (Frontend::order_submission, StageOrder): the replay
+    // orders this memory, the textures placed in it included.
+    desc.explicit_ordering = true;
+    desc.stage_ordering = switches::d3d12::d3d12_stage_barriers.enabled();
+    // Beside a replay the zero fill takes its place in the submission order:
+    // after the lists already executed, before any that can use the memory.
+    const bool shared = m_lock.mode() == FrontendRwLock::Mode::Shared;
+    desc.caller_zero_fills = shared && !cpu;
     auto backend = m_backend.create_heap(desc);
     if (!backend || !backend->valid() || backend->buffer() == nullptr) {
         return nullptr;
@@ -418,6 +426,7 @@ std::shared_ptr<Memory> Frontend::allocate_memory(u64 size, bool cpu,
     memory->cpu_visible = cpu;
     memory->backend = std::move(backend);
     if (cpu) {
+        std::unique_lock<std::mutex> map_hold(m_guest_map_mutex);
         // The persistent guest mapping every Map of this memory hands out.
         void* host = memory->backend->host_pointer();
         const usize bytes = static_cast<usize>(desc.size);
@@ -460,10 +469,25 @@ std::shared_ptr<Memory> Frontend::allocate_memory(u64 size, bool cpu,
     }
     // VAs are 64 KiB aligned and never reused, with a 64 KiB gap between
     // allocations so a VA one past a buffer never names the next one.
-    memory->va = m_next_va;
-    m_next_va += desc.size + KB64;
-    m_va_ranges.emplace(memory->va, memory.get());
+    place_memory(*memory);
+    if (desc.caller_zero_fills) {
+        submit_async([heap = memory->backend] { heap->zero_fill(); });
+    }
     return memory;
+}
+
+void Frontend::place_memory(Memory& memory) {
+    const bool shared = m_lock.mode() == FrontendRwLock::Mode::Shared;
+    std::unique_lock<std::mutex> hold(m_staged_object_mutex, std::defer_lock);
+    if (shared) hold.lock();
+    memory.va = m_next_va;
+    m_next_va += memory.size + KB64;
+    if (shared) {
+        m_staged_va_ranges.emplace(memory.va, &memory);
+        m_has_staged_va_ranges.store(true, std::memory_order_release);
+    } else {
+        m_va_ranges.emplace(memory.va, &memory);
+    }
 }
 
 std::shared_ptr<Memory> Frontend::alias_memory(
@@ -487,7 +511,17 @@ std::shared_ptr<Memory> Frontend::alias_memory(
 
 void Frontend::retire_memory(Memory* memory) {
     if (memory == nullptr) return;
-    m_va_ranges.erase(memory->va);
+    bool staged = false;
+    if (m_has_staged_va_ranges.load(std::memory_order_acquire)) {
+        // A creation that failed after its memory was made, still Shared.
+        std::lock_guard<std::mutex> hold(m_staged_object_mutex);
+        staged = m_staged_va_ranges.erase(memory->va) != 0;
+    }
+    // Nothing resolved a VA the guest was never told.
+    if (!staged && memory->va != 0) {
+        m_va_ranges.erase(memory->va);
+        ++m_va_retired;
+    }
     // Acceleration structures whose blobs lived in this memory go with it.
     for (auto it = m_acceleration_structures.lower_bound(memory->va);
          it != m_acceleration_structures.end() && it->first < memory->va + memory->size;) {
@@ -516,19 +550,25 @@ const ReservedVa* Frontend::reserved_span(u64 va) const {
     return span;
 }
 
-bool Frontend::resolve_va(u64 va, u64 bytes, graphics::BackendBuffer*& buffer,
-                          u64& offset) {
+bool Frontend::resolve_va(u64 va, u64 bytes, ::vitreo::graphics::BackendBuffer*& buffer,
+                          u64& offset, VaLookupMemo* memo) {
     buffer = nullptr;
     offset = 0;
-    auto range = m_va_ranges.upper_bound(va);
-    if (range != m_va_ranges.begin()) {
-        --range;
-        const Memory* memory = range->second;
-        if (memory != nullptr && va >= memory->va &&
+    u64 next = 0;
+    if (const Memory* const memory = memory_from_va(va, &next); memory != nullptr) {
+        if (va >= memory->va &&
             va - memory->va <= memory->size &&
             bytes <= memory->size - (va - memory->va)) {
             buffer = memory->backend->buffer();
             offset = va - memory->va;
+            if (memo != nullptr && buffer != nullptr) {
+                // upper_bound selects by the starting VA only. The full
+                // request width still uses the actual size of this memory.
+                const u64 max_start = next == 0
+                    ? memory->size
+                    : std::min(memory->size, next - memory->va - 1u);
+                *memo = {buffer, memory->va, memory->size, max_start};
+            }
             return buffer != nullptr;
         }
     }
@@ -543,36 +583,31 @@ bool Frontend::resolve_va(u64 va, u64 bytes, graphics::BackendBuffer*& buffer,
 }
 
 u32 Frontend::buffer_words_from_va(u64 va) const {
-    if (graphics::frame_profile::enabled()) [[unlikely]] {
-        graphics::frame_profile::add(graphics::frame_profile::Counter::RootCbvSizeScans);
+    if (::vitreo::graphics::frame_profile::enabled()) [[unlikely]] {
+        ::vitreo::graphics::frame_profile::add(::vitreo::graphics::frame_profile::Counter::RootCbvSizeScans);
     }
     if (const ReservedVa* span = reserved_span(va)) {
         if (va - span->va >= span->resource_bytes) return 0;
         return static_cast<u32>(std::min<u64>(
             (span->va + span->resource_bytes - va) / 4u, 0xFFFFFFFFu));
     }
-    auto range = m_va_ranges.upper_bound(va);
-    if (range == m_va_ranges.begin()) return 0;
-    --range;
-    const Memory* memory = range->second;
+    const Memory* memory = memory_from_va(va);
     if (memory == nullptr || va < memory->va ||
         va - memory->va >= memory->size) {
         return 0;
     }
     // The smallest end of a buffer resource of this memory whose span holds
     // @p va, else the memory's own end (aliased placements may overlap).
-    const u64 generation = m_next_serial + m_objects_released;
+    // A shared deferred final Release erases from the set and moves the
+    // generation under this mutex too.
+    std::lock_guard<std::mutex> spans_hold(m_buffer_spans_mutex);
+    const u64 generation = m_buffer_generation;
     if (m_buffer_spans_generation != generation) {
-        static const bool profile = [] {
-            const char* value = std::getenv("VITREO_D3D12_SPAN_PROFILE");
-            return value != nullptr && value[0] != '\0' && value[0] != '0';
-        }();
-        const u64 rebuild_start = profile ? graphics::frame_profile::now_ns() : 0;
+        const bool profile = switches::d3d12::d3d12_span_profile.enabled();
+        const u64 rebuild_start = profile ? ::vitreo::graphics::frame_profile::now_ns() : 0;
         m_buffer_spans.clear();
-        for (const auto& [address, object] : m_objects) {
-            (void)address;
-            if (object->kind != Kind::Resource) continue;
-            const auto& resource = static_cast<const Resource&>(*object);
+        for (const Resource* live : m_buffer_resources) {
+            const auto& resource = *live;
             if (!resource.is_buffer() || !resource.memory) continue;
             const Memory* owner = resource.memory.get();
             const u64 start = owner->va + resource.offset;
@@ -668,17 +703,18 @@ void Frontend::create_heap(Marshaler& m, Device& device, int variant) {
     if (heap->properties.visible_node_mask == 0) {
         heap->properties.visible_node_mask = 1;
     }
-    const bool cpu = cpu_visible(heap->properties);
     const bool buffers_only =
         (heap->flags & D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS) ==
-        D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS;
+            D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS ||
+        heap->properties.type == D3D12_HEAP_TYPE_UPLOAD ||
+        heap->properties.type == D3D12_HEAP_TYPE_READBACK;
     if (out == 0) {
         // Validation-only call.
         m.set_return(S_FALSE);
         return;
     }
     heap->memory = allocate_memory(
-        heap->size, cpu, buffers_only,
+        heap->size, heap_storage(heap->properties), buffers_only,
         (heap->flags & D3D12_HEAP_FLAG_ALLOW_WRITE_WATCH) != 0);
     if (!heap->memory) {
         m.set_return(E_OUTOFMEMORY);
@@ -686,7 +722,28 @@ void Frontend::create_heap(Marshaler& m, Device& device, int variant) {
     }
     heap->memory->upload = heap->properties.type == D3D12_HEAP_TYPE_UPLOAD;
     m.set_return(return_new_object(std::move(heap), m.arg_ptr(riid_index),
-                                   out));
+                                   out,
+                                   m_lock.mode() == FrontendRwLock::Mode::Shared));
+}
+
+bool Frontend::try_create_heap(Marshaler& m, Device& device, int variant) {
+    if (!m_vtables_ready || !async_submit() || m_stage_capturing ||
+        device.removed_reason != S_OK) {
+        return false;
+    }
+    const usize riid_index = variant != 0 ? 3 : 2;
+    Guid iid{};
+    if (m.arg_ptr(1) == 0 || m.arg_ptr(riid_index + 1) == 0 ||
+        !read_guid(m.arg_ptr(riid_index), iid) || !answers(Heap{}, iid)) {
+        return false;
+    }
+    const u32 flags = read_u32(m.arg_ptr(1) + layout::D3D12_HEAP_DESC[m_is_64bit].Flags);
+    if ((flags & (D3D12_HEAP_FLAG_ALLOW_WRITE_WATCH | D3D12_HEAP_FLAG_SHARED |
+                  D3D12_HEAP_FLAG_SHARED_CROSS_ADAPTER)) != 0) {
+        return false;
+    }
+    create_heap(m, device, variant);
+    return true;
 }
 
 void Frontend::open_existing_heap(Marshaler& m, Device& device, bool sized) {
@@ -775,8 +832,8 @@ void Frontend::open_existing_heap_over(Marshaler& m, Device& device,
         };
     }
     const u64 host_page = static_cast<u64>(::getpagesize());
-    const u64 wrapped = round_up(size, host_page);
-    if (address % host_page != 0 || wrapped > round_up(size, KB64)) {
+    const u64 wrapped = round_up_to_multiple<u64>(size, host_page);
+    if (address % host_page != 0 || wrapped > round_up_to_multiple<u64>(size, KB64)) {
         unimplemented(api, "a region the host pages cannot wrap");
         if (once) once();
         m.set_return(E_INVALIDARG);
@@ -788,7 +845,7 @@ void Frontend::open_existing_heap_over(Marshaler& m, Device& device,
     if (host != nullptr && reinterpret_cast<uintptr_t>(host) % host_page != 0) {
         host = nullptr;
     }
-    graphics::BackendHeapDesc desc{};
+    ::vitreo::graphics::BackendHeapDesc desc{};
     desc.size = wrapped;
     desc.cpu_visible = true;
     desc.buffers_only = true;
@@ -813,7 +870,7 @@ void Frontend::open_existing_heap_over(Marshaler& m, Device& device,
     memory->guest_size = static_cast<usize>(size);
     memory->external_guest = true;
     memory->va = m_next_va;
-    m_next_va += round_up(size, KB64) + KB64;
+    m_next_va += round_up_to_multiple<u64>(size, KB64) + KB64;
     m_va_ranges.emplace(memory->va, memory.get());
     auto heap = std::make_unique<Heap>();
     heap->device = device.address;
@@ -1039,7 +1096,7 @@ u32 Frontend::validate_resource_desc(ResourceDescription& d,
         // A feedback map's storage is a buffer (create_feedback_map).
         if (!is_feedback_format(d.format) &&
             texture_format_for(d.format, d.flags) ==
-            graphics::PixelFormat::Unknown) {
+            ::vitreo::graphics::PixelFormat::Unknown) {
             // Windows makes these (d3d12_a41_format_sweep_probe [create]:
             // R32G32B32_* 5-8, R8G8_B8G8 / G8R8_G8B8 68-69, A4B4G4R4 191
             // and others); the backend has no texture storage for them.
@@ -1053,7 +1110,7 @@ u32 Frontend::validate_resource_desc(ResourceDescription& d,
     return S_OK;
 }
 
-u32 Frontend::layout_creation_error(const ResourceDescription& desc,
+u32 Frontend::layout_creation_error(ResourceDescription& desc,
                                     u32 initial_layout, u32 count,
                                     GuestAddr formats, const char* api) {
     if (const char* why = initial_layout_violation(desc, initial_layout)) {
@@ -1092,18 +1149,19 @@ u32 Frontend::layout_creation_error(const ResourceDescription& desc,
         d3d12_diag("%s: a castable format the resource cannot be cast to", api);
         return E_INVALIDARG;
     }
+    desc.cast_views = true;
     return S_OK;
 }
 
 u32 Frontend::create_resource_backend(Resource& resource,
-                                      const graphics::BackendHeap* heap,
+                                      const ::vitreo::graphics::BackendHeap* heap,
                                       u64 heap_offset, bool cpu) {
     const ResourceDescription& d = resource.desc;
     resource.pixel_format = texture_format_for(d.format, d.flags);
     const bool shader_resource =
         (d.flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE) == 0;
     if (d.dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D) {
-        graphics::BackendTexture3DDesc desc{};
+        ::vitreo::graphics::BackendTexture3DDesc desc{};
         desc.width = static_cast<unsigned>(d.width);
         desc.height = d.height;
         desc.depth = d.depth_or_array_size;
@@ -1115,18 +1173,18 @@ u32 Frontend::create_resource_backend(Resource& resource,
         desc.unordered_access =
             (d.flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) != 0;
         desc.cpu_writable = cpu;
-        desc.pixel_format_view = texture_is_typeless(d.format);
+        desc.pixel_format_view = texture_needs_format_views(d);
         desc.heap = heap;
         desc.heap_offset = heap_offset;
         resource.texture3d = m_backend.create_texture_3d(desc, nullptr, 0, 0);
         return resource.texture3d ? S_OK : E_OUTOFMEMORY;
     }
-    if (graphics::is_planar_format(resource.pixel_format) && heap != nullptr) {
+    if (::vitreo::graphics::is_planar_format(resource.pixel_format) && heap != nullptr) {
         unimplemented("ID3D12Device::CreatePlacedResource",
                       "planar (video) formats in a heap");
         return E_INVALIDARG;
     }
-    graphics::BackendTexture2DDesc desc{};
+    ::vitreo::graphics::BackendTexture2DDesc desc{};
     desc.width = static_cast<unsigned>(d.width);
     desc.height = d.dimension == D3D12_RESOURCE_DIMENSION_TEXTURE1D ? 1u
                                                                     : d.height;
@@ -1135,7 +1193,7 @@ u32 Frontend::create_resource_backend(Resource& resource,
     desc.pixel_format = resource.pixel_format;
     // A typeless family is viewed as its typed members; a UAV of a typeless
     // resource stores through a typed view too.
-    desc.pixel_format_view = texture_is_typeless(d.format);
+    desc.pixel_format_view = texture_needs_format_views(d);
     desc.shader_resource = shader_resource;
     desc.render_target =
         (d.flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) != 0;
@@ -1153,7 +1211,7 @@ u32 Frontend::create_resource_backend(Resource& resource,
 
 u32 Frontend::create_feedback_map(Resource& resource,
                                   std::shared_ptr<Memory> memory, u64 offset) {
-    namespace fb = graphics::sampler_feedback;
+    namespace fb = ::vitreo::graphics::sampler_feedback;
     const ResourceDescription& d = resource.desc;
     resource.feedback_map = true;
     resource.feedback = fb::geometry(static_cast<u32>(d.width), d.height,
@@ -1161,7 +1219,8 @@ u32 Frontend::create_feedback_map(Resource& resource,
                                      d.mip_region[0], d.mip_region[1]);
     const u64 bytes = resource.feedback.total_words() * 4u;
     if (!memory) {
-        memory = allocate_memory(bytes, false, false);
+        memory = allocate_memory(bytes, ::vitreo::graphics::BackendHeapStorage::Private,
+                                 false);
         if (!memory) return E_OUTOFMEMORY;
         offset = 0;
     } else if (offset + bytes > memory->size) {
@@ -1171,7 +1230,7 @@ u32 Frontend::create_feedback_map(Resource& resource,
     resource.offset = offset;
     std::vector<u32> words(static_cast<usize>(resource.feedback.total_words()), 0u);
     fb::write_header(resource.feedback, d.format, words.data());
-    graphics::BackendBuffer* buffer = resource.buffer();
+    ::vitreo::graphics::BackendBuffer* buffer = resource.buffer();
     if (buffer == nullptr ||
         !buffer->update(static_cast<usize>(offset), words.data(), words.size() * 4u)) {
         return E_OUTOFMEMORY;
@@ -1326,13 +1385,17 @@ void Frontend::create_committed_resource(Marshaler& m, Device& device,
     const bool cpu = cpu_visible(props);
     if (desc.dimension == D3D12_RESOURCE_DIMENSION_BUFFER) {
         resource->memory = allocate_memory(
-            desc.width, cpu, true,
+            desc.width, heap_storage(props), true,
             (heap_flags & D3D12_HEAP_FLAG_ALLOW_WRITE_WATCH) != 0);
         if (!resource->memory) {
             m.set_return(E_OUTOFMEMORY);
             return;
         }
         resource->memory->upload = props.type == D3D12_HEAP_TYPE_UPLOAD;
+        if (resource->memory->upload && !resource->memory->write_watched && variant < 4 &&
+            !(heap_flags & (D3D12_HEAP_FLAG_SHARED | D3D12_HEAP_FLAG_SHARED_CROSS_ADAPTER))) {
+            resource->memory->committed_upload_bytes = desc.width;
+        }
         resource->offset = 0;
     } else if (is_feedback_format(desc.format)) {
         if (u32 error = create_feedback_map(*resource, nullptr, 0); error != S_OK) {
@@ -1345,11 +1408,57 @@ void Frontend::create_committed_resource(Marshaler& m, Device& device,
         return;
     }
     m.set_return(return_new_object(std::move(resource), m.arg_ptr(riid_index),
-                                   out));
+                                   out,
+                                   m_lock.mode() == FrontendRwLock::Mode::Shared));
+}
+
+bool Frontend::try_create_committed_resource(Marshaler& m, Device& device, int variant) {
+    if (!m_vtables_ready || !async_submit() || m_stage_capturing ||
+        device.removed_reason != S_OK) {
+        return false;
+    }
+    const usize riid_index = variant == 0 ? 6 : variant == 3 ? 9 : 7;
+    Guid iid{};
+    if (m.arg_ptr(riid_index + 1) == 0 || !read_guid(m.arg_ptr(riid_index), iid) ||
+        !answers(Resource{}, iid) ||
+        (m.arg32(2) & (D3D12_HEAP_FLAG_ALLOW_WRITE_WATCH | D3D12_HEAP_FLAG_SHARED |
+                       D3D12_HEAP_FLAG_SHARED_CROSS_ADAPTER)) != 0) {
+        return false;
+    }
+    ResourceDescription desc{};
+    if (!read_resource_desc(m.arg_ptr(3), variant >= 2, desc) ||
+        (desc.dimension != D3D12_RESOURCE_DIMENSION_BUFFER &&
+         desc.dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D) ||
+        is_feedback_format(desc.format)) {
+        return false;
+    }
+    create_committed_resource(m, device, variant);
+    return true;
+}
+
+bool Frontend::try_create_placed_resource(Marshaler& m, Device& device, int variant) {
+    if (!m_vtables_ready || m_stage_capturing || device.removed_reason != S_OK) return false;
+    auto* heap = find<Heap>(m.arg_ptr(1), Kind::Heap);
+    if (heap == nullptr || !heap->memory || !heap->memory->backend ||
+        heap->memory->external_guest || (heap->flags & D3D12_HEAP_FLAG_SHARED) != 0) {
+        return false;
+    }
+    usize desc_slot = 0;
+    (void)read_arg_u64(m, m_is_64bit, 2, desc_slot);
+    ResourceDescription desc{};
+    if (!read_resource_desc(m.arg_ptr(desc_slot), variant >= 1, desc) ||
+        (desc.dimension != D3D12_RESOURCE_DIMENSION_BUFFER &&
+         (desc.dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
+          heap->memory->cpu_visible)) ||
+        is_feedback_format(desc.format)) {
+        return false;
+    }
+    create_placed_resource(m, device, variant, &desc);
+    return true;
 }
 
 void Frontend::create_placed_resource(Marshaler& m, Device& device,
-                                      int variant) {
+                                      int variant, const ResourceDescription* shared_desc) {
     // variant 0: CreatePlacedResource(ID3D12Heap *pHeap, UINT64 HeapOffset,
     //     const D3D12_RESOURCE_DESC *pDesc, InitialState,
     //     pOptimizedClearValue, riid, ppvResource)
@@ -1366,7 +1475,9 @@ void Frontend::create_placed_resource(Marshaler& m, Device& device,
     if (out != 0) (void)write_pointer(out, 0);
     Heap* heap = find<Heap>(heap_address, Kind::Heap);
     ResourceDescription desc{};
-    if (heap == nullptr || !read_resource_desc(desc_address, variant >= 1, desc)) {
+    if (shared_desc != nullptr) {
+        desc = *shared_desc;
+    } else if (heap == nullptr || !read_resource_desc(desc_address, variant >= 1, desc)) {
         m.set_return(E_INVALIDARG);
         return;
     }
@@ -1432,7 +1543,7 @@ void Frontend::create_placed_resource(Marshaler& m, Device& device,
                         ? D3D12_DEFAULT_MSAA_RESOURCE_PLACEMENT_ALIGNMENT
                         : D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
     }
-    u64 size = round_up(desc.width, KB64);
+    u64 size = round_up_to_multiple<u64>(desc.width, KB64);
     u64 backend_offset = heap_offset;
     const bool feedback = is_feedback_format(desc.format);
     if (feedback) {
@@ -1444,50 +1555,35 @@ void Frontend::create_placed_resource(Marshaler& m, Device& device,
             m.set_return(E_INVALIDARG);
             return;
         }
-        const auto g = graphics::sampler_feedback::geometry(
+        const auto g = ::vitreo::graphics::sampler_feedback::geometry(
             static_cast<u32>(desc.width), desc.height, desc.mip_levels,
             desc.depth_or_array_size, desc.mip_region[0], desc.mip_region[1]);
-        size = round_up(g.total_words() * 4u, KB64);
+        size = round_up_to_multiple<u64>(g.total_words() * 4u, KB64);
     } else if (!is_buffer) {
-        if (heap->memory->cpu_visible) {
-            unimplemented("ID3D12Device::CreatePlacedResource",
-                          "textures in CPU-visible heaps");
-            m.set_return(E_INVALIDARG);
-            return;
-        }
         if ((heap->flags & D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS) ==
             D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS) {
             m.set_return(E_INVALIDARG);
             return;
         }
-        // The backend's own placement size and alignment for the texture: the
-        // same callback GetResourceAllocationInfo answers from (layout()).
+        // Validate the public range from GetResourceAllocationInfo, which
+        // covers all applicable heap modes. Use the chosen heap's actual
+        // native alignment to position the texture within that range.
+        if (!texture_allocation(to_layout_desc(desc), layout(), size, alignment)) {
+            m.set_return(E_INVALIDARG);
+            return;
+        }
         u64 backend_size = 0;
         u64 backend_alignment = 0;
         const bool placeable =
-            texture_placement(desc, backend_size, backend_alignment);
+            texture_placement(desc, backend_size, backend_alignment,
+                              heap_storage(heap->properties));
         if (!placeable) {
-            unimplemented("ID3D12Device::CreatePlacedResource",
+            unimplemented(api,
                           "a texture the backend cannot place in a heap");
             m.set_return(E_INVALIDARG);
             return;
         }
-        if (backend_alignment > alignment &&
-            alignment <= D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT) {
-            // GetResourceAllocationInfo answered "not small" for this
-            // description (texture_allocation); it cannot be placed at 4 KiB.
-            m.set_return(E_INVALIDARG);
-            return;
-        }
-        // A Metal alignment above D3D12's is met inside the same slack
-        // range GetResourceAllocationInfo sized (texture_placement_size):
-        // the texture goes at the next backend-aligned offset in it.
-        size = texture_placement_size(backend_size, backend_alignment, alignment);
         backend_offset = placed_backend_offset(heap_offset, backend_alignment);
-        if (size == 0) {
-            m.set_return(E_INVALIDARG);
-            return;
-        }
     }
     if (heap_offset % alignment != 0 || heap_offset >= heap->size ||
         size > heap->size - heap_offset) {
@@ -1523,14 +1619,15 @@ void Frontend::create_placed_resource(Marshaler& m, Device& device,
         }
     } else if (!is_buffer) {
         if (u32 error = create_resource_backend(
-                *resource, heap->memory->backend.get(), backend_offset, false);
+                *resource, heap->memory->backend.get(), backend_offset,
+                heap->memory->cpu_visible);
             error != S_OK) {
             m.set_return(error);
             return;
         }
     }
     m.set_return(return_new_object(std::move(resource), m.arg_ptr(riid_index),
-                                   out));
+                                   out, shared_desc != nullptr));
 }
 
 bool Frontend::build_reserved_tiles(Resource& resource, const char* api) {
@@ -1553,7 +1650,7 @@ bool Frontend::build_reserved_tiles(Resource& resource, const char* api) {
         resource.tiles = std::move(tiles);
         return true;
     }
-    graphics::BackendTiledLayout layout{};
+    ::vitreo::graphics::BackendTiledLayout layout{};
     if (resource.texture == nullptr ||
         !m_backend.tiled_texture_layout(resource.texture.get(), layout) ||
         layout.tile_width == 0 || layout.tile_height == 0) {
@@ -1613,7 +1710,7 @@ void Frontend::assign_reserved_va(Resource& resource) {
     // the same gap allocate_memory leaves so a VA one past this buffer does
     // not name the next allocation. Measured (a02 reserved
     // GetGPUVirtualAddress): nonzero and 64 KiB-aligned.
-    const u64 bytes = round_up(std::max<u64>(resource.desc.width, 1), KB64);
+    const u64 bytes = round_up_to_multiple<u64>(std::max<u64>(resource.desc.width, 1), KB64);
     auto span = std::shared_ptr<ReservedVa>(new ReservedVa, [this](ReservedVa* retired) {
         if (retired->va != 0) m_reserved_vas.erase(retired->va);
         delete retired;
@@ -1628,7 +1725,7 @@ void Frontend::assign_reserved_va(Resource& resource) {
     resource.reserved_va = std::move(span);
 }
 
-std::shared_ptr<graphics::BackendTilePool> Frontend::heap_tile_pool(Heap& heap) {
+std::shared_ptr<::vitreo::graphics::BackendTilePool> Frontend::heap_tile_pool(Heap& heap) {
     if (heap.tile_pool) return heap.tile_pool;
     auto created = m_backend.create_tile_pool();
     if (!created) return nullptr;
@@ -1765,7 +1862,7 @@ void Frontend::create_reserved_resource(Marshaler& m, Device& device,
             m.set_return(E_OUTOFMEMORY);
             return;
         }
-        graphics::BackendBufferDesc backend_desc{};
+        ::vitreo::graphics::BackendBufferDesc backend_desc{};
         backend_desc.byte_width = static_cast<usize>(desc.width);
         backend_desc.tiled = true;
         backend_desc.shader_resource =
@@ -1787,7 +1884,7 @@ void Frontend::create_reserved_resource(Marshaler& m, Device& device,
         assign_reserved_va(*resource);
     } else {
         resource->pixel_format = texture_format_for(desc.format, desc.flags);
-        graphics::BackendTexture2DDesc backend_desc{};
+        ::vitreo::graphics::BackendTexture2DDesc backend_desc{};
         backend_desc.width = static_cast<unsigned>(desc.width);
         backend_desc.height = desc.height;
         backend_desc.mip_levels = desc.mip_levels;
@@ -1851,7 +1948,8 @@ void Frontend::resource_method(Marshaler& m, Resource& resource, usize slot) {
         // Measured: Map of a DEFAULT buffer is E_INVALIDARG and leaves
         // *ppData as it was; so is a subresource past the buffer's one
         // (d12core_facts_probe default_map, map_subresource1).
-        if (!cpu || subresource >= resource.subresource_count()) {
+        if (!cpu || subresource >= resource.subresource_count() ||
+            resource.desc.sample_count > 1) {
             m.set_return(E_INVALIDARG);
             return;
         }
@@ -1898,7 +1996,12 @@ void Frontend::resource_method(Marshaler& m, Resource& resource, usize slot) {
         // Unmap(UINT Subresource, const D3D12_RANGE *pWrittenRange). The
         // memory is coherent; an extra Unmap is harmless (measured: the
         // probe unmaps three times after two maps).
-        if (resource.map_count > 0) --resource.map_count;
+        {
+            u32 count = resource.map_count.load(std::memory_order_relaxed);
+            while (count > 0 && !resource.map_count.compare_exchange_weak(
+                                    count, count - 1, std::memory_order_relaxed)) {
+            }
+        }
         m.set_return(0);
         return;
     case ResourceSlot::GetDesc: {
@@ -1958,29 +2061,8 @@ void Frontend::resource_method(Marshaler& m, Resource& resource, usize slot) {
 
 }  // namespace vitreo::winapi::d3d12
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 namespace {
-
-[[nodiscard]] bool block_compressed(u32 format) {
-    return (format >= DXGI_FORMAT_BC1_TYPELESS &&
-            format <= DXGI_FORMAT_BC5_SNORM) ||
-           (format >= DXGI_FORMAT_BC6H_TYPELESS &&
-            format <= DXGI_FORMAT_BC7_UNORM_SRGB);
-}
-
-/// Depth-stencil families CopyTextureRegion splits into planes (DXGI
-/// R32G8X24 is 19-22, R24G8 is 44-47).
-[[nodiscard]] bool depth_stencil_planes(u32 format) {
-    return (format >= DXGI_FORMAT_R32G8X24_TYPELESS &&
-            format <= DXGI_FORMAT_X32_TYPELESS_G8X24_UINT) ||
-           (format >= DXGI_FORMAT_R24G8_TYPELESS &&
-            format <= DXGI_FORMAT_X24_TYPELESS_G8_UINT);
-}
-
-[[nodiscard]] bool d24_depth_plane(u32 format) {
-    return format >= DXGI_FORMAT_R24G8_TYPELESS &&
-           format <= DXGI_FORMAT_X24_TYPELESS_G8_UINT;
-}
 
 /// DXGI depth plane -> the backend's float32 depth. D24 is UNORM24 in the
 /// low 24 bits (measured, a05 clear "D24S8": 0.5 -> 0x800000, nearest
@@ -1989,7 +2071,7 @@ void depth_to_backend(u32 format, const u8* dxgi, u8* backend) {
     u32 stored = 0;
     std::memcpy(&stored, dxgi, 4);
     float depth = 0.0f;
-    if (d24_depth_plane(format)) {
+    if (dxgi_d24_family(format)) {
         depth = static_cast<float>(stored & 0xFFFFFFu) / 16777215.0f;
     } else {
         std::memcpy(&depth, &stored, 4);
@@ -2001,7 +2083,7 @@ void depth_from_backend(u32 format, const u8* backend, u8* dxgi) {
     float depth = 0.0f;
     std::memcpy(&depth, backend, 4);
     u32 stored = 0;
-    if (d24_depth_plane(format)) {
+    if (dxgi_d24_family(format)) {
         const float scaled = std::clamp(depth, 0.0f, 1.0f) * 16777215.0f;
         stored = static_cast<u32>(std::nearbyint(scaled));
     } else {
@@ -2055,8 +2137,8 @@ void refuse_plane(Marshaler& m, const char* api, const char* what) {
     m.set_return(E_INVALIDARG);
 }
 
-void finish_recorded_gpu(graphics::GraphicsBackendDevice& backend) {
-    graphics::frame_profile::WaitScope profile_wait("resource:finish-recorded-gpu");
+void finish_recorded_gpu(::vitreo::graphics::GraphicsBackendDevice& backend) {
+    ::vitreo::graphics::frame_profile::WaitScope profile_wait("resource:finish-recorded-gpu");
     if (auto completion = backend.flush_completion()) {
         (void)completion->wait();
     } else {
@@ -2067,7 +2149,7 @@ void finish_recorded_gpu(graphics::GraphicsBackendDevice& backend) {
 /// Depth or stencil of a combined depth-stencil texture. The backend
 /// replaces one plane (update_depth_stencil_plane); a combined upload
 /// would clobber the other.
-void copy_depth_stencil_cpu(graphics::GraphicsBackendDevice& backend,
+void copy_depth_stencil_cpu(::vitreo::graphics::GraphicsBackendDevice& backend,
                             GuestMemory& memory, Marshaler& m,
                             Resource& resource, bool write, const char* api,
                             GuestAddr data, GuestAddr box, u32 row_pitch,
@@ -2188,20 +2270,20 @@ void copy_planar_cpu(GuestMemory& memory, Marshaler& m, Resource& resource,
     const char* missing = plane == 0 ? "a planar luma plane"
                                      : "a chroma plane the backend cannot address";
     if (resource.texture == nullptr || plane > 1 ||
-        !graphics::is_planar_format(resource.texture->desc().pixel_format)) {
+        !::vitreo::graphics::is_planar_format(resource.texture->desc().pixel_format)) {
         refuse_plane(m, api, missing);
         return;
     }
-    graphics::BackendTexture2D* image = nullptr;
+    ::vitreo::graphics::BackendTexture2D* image = nullptr;
     if (plane == 0) {
         image = resource.texture->luma_plane();
     } else {
-        image = resource.texture->view_plane(graphics::planar_chroma_format(
+        image = resource.texture->view_plane(::vitreo::graphics::planar_chroma_format(
             resource.texture->desc().pixel_format));
     }
     const u32 element =
         image == nullptr ? 0u
-                         : graphics::format_table(image->desc().pixel_format)
+                         : ::vitreo::graphics::format_table(image->desc().pixel_format)
                                .bytes_per_pixel;
     // view_plane returns the parent for a format that is not chroma, and
     // that parent's upload writes both planes. luma_plane() is null when
@@ -2277,22 +2359,22 @@ void copy_planar_cpu(GuestMemory& memory, Marshaler& m, Resource& resource,
 }
 
 /// True when this call was answered (success or a loud refusal).
-[[nodiscard]] bool copy_addressable_plane(graphics::GraphicsBackendDevice& backend,
+[[nodiscard]] bool copy_addressable_plane(::vitreo::graphics::GraphicsBackendDevice& backend,
                                           GuestMemory& memory, Marshaler& m,
                                           Resource& resource, bool write,
                                           const char* api, GuestAddr data,
                                           GuestAddr box, u32 row_pitch, u32 mip,
                                           u32 slice, u32 plane) {
-    if (depth_stencil_planes(resource.desc.format)) {
+    if (dxgi_packed_depth_stencil(resource.desc.format)) {
         copy_depth_stencil_cpu(backend, memory, m, resource, write, api, data,
                                box, row_pitch, mip, slice, plane);
         return true;
     }
-    const graphics::PixelFormat storage =
+    const ::vitreo::graphics::PixelFormat storage =
         resource.texture != nullptr ? resource.texture->desc().pixel_format
                                     : resource.pixel_format;
-    if (graphics::is_planar_format(storage) ||
-        graphics::is_planar_format(resource.pixel_format)) {
+    if (::vitreo::graphics::is_planar_format(storage) ||
+        ::vitreo::graphics::is_planar_format(resource.pixel_format)) {
         copy_planar_cpu(memory, m, resource, write, api, data, box, row_pitch,
                         mip, slice, plane);
         return true;
@@ -2320,7 +2402,8 @@ void Frontend::cpu_subresource_copy(Marshaler& m, Resource& resource,
     // DEFAULT texture and a subresource out of range are E_INVALIDARG.
     const bool cpu = resource.memory ? resource.memory->cpu_visible
                                      : cpu_visible(resource.heap_properties);
-    if (resource.is_buffer() || !cpu || data == 0 ||
+    // DirectX Resource Heaps excludes multisample textures from CPU copies.
+    if (resource.is_buffer() || !cpu || data == 0 || resource.desc.sample_count > 1 ||
         subresource >= resource.subresource_count()) {
         m.set_return(E_INVALIDARG);
         return;
@@ -2333,7 +2416,7 @@ void Frontend::cpu_subresource_copy(Marshaler& m, Resource& resource,
     const u32 mip = subresource % mips;
     const u32 slice = (subresource / mips) % slices;
     const u32 plane = subresource / (mips * slices);
-    if (plane_count(d.format) != 1) {
+    if (dxgi_plane_count(d.format) > 1) {
         // Depth, stencil, and each plane of NV12/P010/P016 go through the
         // plane read/write. Anything the backend cannot split stays refused.
         if (!copy_addressable_plane(m_backend, m_memory, m, resource, write, api,
@@ -2345,15 +2428,15 @@ void Frontend::cpu_subresource_copy(Marshaler& m, Resource& resource,
         return;
     }
     const u32 element = format_element_bytes(d.format);
-    const bool bc = block_compressed(d.format);
+    const bool bc = dxgi_block_compressed(d.format);
     // R8G8_B8G8 / G8R8_G8B8: 2x1 blocks of 4 bytes, held as decoded RGBA8
     // texels (graphics::format_422.hpp); the guest side is blocks.
-    const graphics::PixelFormat pair_storage =
+    const ::vitreo::graphics::PixelFormat pair_storage =
         resource.texture != nullptr ? resource.texture->desc().pixel_format
         : resource.texture3d != nullptr
             ? resource.texture3d->desc().pixel_format
-            : graphics::PixelFormat::Unknown;
-    const bool pair = graphics::is_422_storage(pair_storage);
+            : ::vitreo::graphics::PixelFormat::Unknown;
+    const bool pair = ::vitreo::graphics::is_422_storage(pair_storage);
     if (element == 0) {
         unimplemented(api, "a format with no element size");
         m.set_return(E_INVALIDARG);
@@ -2408,6 +2491,20 @@ void Frontend::cpu_subresource_copy(Marshaler& m, Resource& resource,
         m.set_return(E_INVALIDARG);
         return;
     }
+    // The CPU's own access to the heap's memory, as on Windows: it waits for
+    // no GPU work ("applications must ... synchronize" CPU and GPU access,
+    // Learn, "Memory management strategies"). Waiting here drained the whole
+    // GPU queue under the shared lock, and every recording thread behind it.
+    const auto host_copy = [&](bool store, void* bytes, usize pitch, u32 z) {
+        return volume ? resource.texture3d != nullptr &&
+                            resource.texture3d->host_copy_region(
+                                store, mip, z, bytes, static_cast<unsigned>(pitch),
+                                left, top, width, height)
+                      : resource.texture != nullptr &&
+                            resource.texture->host_copy_region(
+                                store, mip, slice, bytes, static_cast<unsigned>(pitch),
+                                left, top, width, height);
+    };
     // Tightly packed host staging for one W slice at a time.
     std::vector<u8> staging(row_bytes * rows);
     if (write) {
@@ -2422,17 +2519,18 @@ void Frontend::cpu_subresource_copy(Marshaler& m, Resource& resource,
                     return;
                 }
             }
-            const u8* upload = staging.data();
+            u8* upload = staging.data();
             usize upload_row = row_bytes;
             if (pair) {
-                graphics::decode_422_rows(pair_storage, staging.data(),
+                ::vitreo::graphics::decode_422_rows(pair_storage, staging.data(),
                                           row_bytes, texels.data(),
                                           texel_row_bytes, width, rows);
                 upload = texels.data();
                 upload_row = texel_row_bytes;
             }
             const bool ok =
-                volume ? resource.texture3d != nullptr &&
+                host_copy(true, upload, upload_row, front + z) ||
+                (volume ? resource.texture3d != nullptr &&
                              resource.texture3d->update_region(
                                  mip, upload,
                                  static_cast<unsigned>(upload_row),
@@ -2442,7 +2540,7 @@ void Frontend::cpu_subresource_copy(Marshaler& m, Resource& resource,
                              resource.texture->update_region(
                                  mip, slice, upload,
                                  static_cast<unsigned>(upload_row), left, top,
-                                 width, height);
+                                 width, height));
             if (!ok) {
                 unimplemented(api, "a texture the backend cannot write");
                 m.set_return(E_INVALIDARG);
@@ -2452,7 +2550,33 @@ void Frontend::cpu_subresource_copy(Marshaler& m, Resource& resource,
         m.set_return(S_OK);
         return;
     }
-    // Read: the whole level slice, then the box out of it.
+    // Read: the box itself from host-visible storage.
+    const usize box_row = pair ? texel_row_bytes : row_bytes;
+    u8* const box_bytes = pair ? texels.data() : staging.data();
+    u32 done = 0;
+    for (; done < depth && host_copy(false, box_bytes, box_row, front + done); ++done) {
+        for (u32 y = 0; y < rows; ++y) {
+            const u8* row = box_bytes + y * box_row;
+            if (pair) {
+                ::vitreo::graphics::encode_422_rows(pair_storage, row, box_row,
+                                                    staging.data(), row_bytes, width, 1);
+                row = staging.data();
+            }
+            if (m_memory
+                    .write_bytes(data + static_cast<u64>(done) * depth_pitch +
+                                     static_cast<u64>(y) * row_pitch,
+                                 row, row_bytes)
+                    .is_err()) {
+                m.set_return(E_INVALIDARG);
+                return;
+            }
+        }
+    }
+    if (done == depth) {
+        m.set_return(S_OK);
+        return;
+    }
+    // Storage only the GPU can copy: the whole level slice, then the box.
     const u32 level_rows = bc ? (level_h + 3) / 4 : level_h;
     const usize level_row_bytes =
         pair ? static_cast<usize>(level_w) * 4u
@@ -2481,7 +2605,7 @@ void Frontend::cpu_subresource_copy(Marshaler& m, Resource& resource,
             const u8* row = level.data() + (first_row + y) * level_row_bytes +
                             first_byte;
             if (pair) {
-                graphics::encode_422_rows(pair_storage, row, level_row_bytes,
+                ::vitreo::graphics::encode_422_rows(pair_storage, row, level_row_bytes,
                                           staging.data(), row_bytes, width, 1);
                 row = staging.data();
             }

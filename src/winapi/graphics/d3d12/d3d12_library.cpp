@@ -25,12 +25,13 @@
 #include "winapi/core/marshaler.hpp"
 #include "core/memory/guest_memory.hpp"
 
+#include <vitreo/hash.hpp>
 #include <cstdio>
 #include <cstring>
 
 #include <sys/sysctl.h>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 namespace {
 
@@ -275,7 +276,7 @@ void Frontend::pipeline_library_load(Marshaler& m, PipelineLibrary& library,
     // Load hands out that object.
     if (PipelineState* live = find_serial<PipelineState>(
             entry->live, entry->live_serial, Kind::PipelineState)) {
-        GuidBytes iid{};
+        Guid iid{};
         const GuestAddr answer =
             read_guid(m.arg_ptr(3), iid) ? query_interface(*live, iid) : 0;
         if (answer == 0) {
@@ -391,7 +392,7 @@ void Frontend::create_shader_cache_session(Marshaler& m, Device& device) {
     auto session = std::make_unique<ShaderCacheSession>();
     session->device = device.address;
     if (m_memory.read_bytes(desc + l.Identifier,
-                            reinterpret_cast<Byte*>(session->identifier.data()),
+                            reinterpret_cast<Byte*>(&session->identifier),
                             16)
             .is_err()) {
         m.set_return(E_INVALIDARG);
@@ -495,7 +496,7 @@ u32 Frontend::open_disk_shader_cache(const ShaderCacheSession& session,
     constexpr u64 kDefaultFileBytes = 128ull << 20;
     const u64 limit = session.file_bytes != 0 ? session.file_bytes : kDefaultFileBytes;
     store.file = ShaderCacheFile::open(
-        dir + "/" + shader_cache_file_name(session.identifier, tag), limit);
+        dir + "/" + shader_cache_file_name(guid_to_le_bytes(session.identifier), tag), limit);
     if (!store.file) {
         unimplemented("ID3D12Device9::CreateShaderCacheSession",
                       "the disk cache file cannot be created");
@@ -513,10 +514,7 @@ std::string Frontend::shader_cache_driver_tag() const {
         identity += "|";
         identity += build;
     }
-    u64 hash = 1469598103934665603ull;
-    for (const char c : identity) {
-        hash = (hash ^ static_cast<u8>(c)) * 1099511628211ull;
-    }
+    const u64 hash = fnv1a64(identity, kFnv1a64TruncatedBasis);
     char tag[32];
     std::snprintf(tag, sizeof(tag), "DRV_%016llX", static_cast<unsigned long long>(hash));
     return tag;
@@ -635,7 +633,7 @@ void Frontend::shader_cache_session_method(Marshaler& m,
             const auto& l = layout::D3D12_SHADER_CACHE_SESSION_DESC[m_is_64bit];
             (void)m_memory.write_bytes(
                 out + l.Identifier,
-                reinterpret_cast<const Byte*>(session.identifier.data()), 16);
+                reinterpret_cast<const Byte*>(&session.identifier), 16);
             (void)m_memory.write_u32(out + l.Mode, session.mode);
             (void)m_memory.write_u32(out + l.Flags, session.flags);
             (void)m_memory.write_u32(out + l.MaximumInMemoryCacheSizeBytes,

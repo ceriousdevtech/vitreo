@@ -39,7 +39,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 namespace {
 
 struct Pmd {
@@ -76,7 +76,7 @@ struct RttiReader {
         return static_cast<i32>(*r);
     }
 
-    /// A real pointer field (vfptr slots, vbtable pointers) — never an RVA.
+    /// A real pointer field (vfptr slots, vbtable pointers) -- never an RVA.
     [[nodiscard]] std::optional<GuestAddr> ptr_at(GuestAddr addr) const {
         auto r = m.read_ptr(addr);
         if (r.is_err()) return std::nullopt;
@@ -284,7 +284,7 @@ void rt_dynamic_cast(Marshaler& m) {
     }
 
     // Upcast: if the static source type is a base in this hierarchy at exactly
-    // `inptr`, the target may only be one of the bases it contains — the run of
+    // `inptr`, the target may only be one of the bases it contains -- the run of
     // `numContainedBases` entries that follows it.
     for (usize i = 0; i < bases.size(); ++i) {
         if (!addr_ok[i] || addr[i] != inptr ||
@@ -376,4 +376,4 @@ void adjust_pointer_export(Marshaler& m) {
     m.set_return(adjusted ? *adjusted : ptr);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

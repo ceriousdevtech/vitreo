@@ -1,0 +1,1489 @@
+== Environment
+probe: mf_m1_addenda_probe
+bits: 32
+os: 10.0.26200
+session: ssh
+com: MTA
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+== Buffer from type audio grid
+audio PCM b1 avg48000 dur=0 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=0
+audio PCM b1 avg48000 dur=1 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 avg48000 dur=10000 -> 00000000 max=65 cur=0 2d=0 align16=1 align64=0
+audio PCM b1 avg48000 dur=100000 -> 00000000 max=497 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 avg48000 dur=333333 -> 00000000 max=1601 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 avg48000 dur=10000000 -> 00000000 max=48017 cur=0 2d=0 align16=1 align64=1
+audio PCM b2 avg96000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio PCM b2 avg96000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=1
+audio PCM b2 avg96000 dur=10000 -> 00000000 max=114 cur=0 2d=0 align16=1 align64=1
+audio PCM b2 avg96000 dur=100000 -> 00000000 max=978 cur=0 2d=0 align16=1 align64=1
+audio PCM b2 avg96000 dur=333333 -> 00000000 max=3202 cur=0 2d=0 align16=1 align64=1
+audio PCM b2 avg96000 dur=10000000 -> 00000000 max=96018 cur=0 2d=0 align16=1 align64=1
+audio PCM b3 avg144000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio PCM b3 avg144000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio PCM b3 avg144000 dur=10000 -> 00000000 max=162 cur=0 2d=0 align16=1 align64=0
+audio PCM b3 avg144000 dur=100000 -> 00000000 max=1458 cur=0 2d=0 align16=1 align64=1
+audio PCM b3 avg144000 dur=333333 -> 00000000 max=4803 cur=0 2d=0 align16=1 align64=1
+audio PCM b3 avg144000 dur=10000000 -> 00000000 max=144018 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 avg192000 dur=0 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 avg192000 dur=1 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 avg192000 dur=10000 -> 00000000 max=212 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 avg192000 dur=100000 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 avg192000 dur=333333 -> 00000000 max=6404 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 avg192000 dur=10000000 -> 00000000 max=192020 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 avg288000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio PCM b6 avg288000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio PCM b6 avg288000 dur=10000 -> 00000000 max=306 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 avg288000 dur=100000 -> 00000000 max=2898 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 avg288000 dur=333333 -> 00000000 max=9606 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 avg288000 dur=10000000 -> 00000000 max=288018 cur=0 2d=0 align16=1 align64=1
+audio PCM b8 avg384000 dur=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio PCM b8 avg384000 dur=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio PCM b8 avg384000 dur=10000 -> 00000000 max=408 cur=0 2d=0 align16=1 align64=1
+audio PCM b8 avg384000 dur=100000 -> 00000000 max=3864 cur=0 2d=0 align16=1 align64=1
+audio PCM b8 avg384000 dur=333333 -> 00000000 max=12808 cur=0 2d=0 align16=1 align64=1
+audio PCM b8 avg384000 dur=10000000 -> 00000000 max=384024 cur=0 2d=0 align16=1 align64=1
+audio PCM b12 avg576000 dur=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio PCM b12 avg576000 dur=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio PCM b12 avg576000 dur=10000 -> 00000000 max=600 cur=0 2d=0 align16=1 align64=1
+audio PCM b12 avg576000 dur=100000 -> 00000000 max=5784 cur=0 2d=0 align16=1 align64=1
+audio PCM b12 avg576000 dur=333333 -> 00000000 max=19212 cur=0 2d=0 align16=1 align64=1
+audio PCM b12 avg576000 dur=10000000 -> 00000000 max=576024 cur=0 2d=0 align16=1 align64=0
+audio PCM b16 avg768000 dur=0 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=0
+audio PCM b16 avg768000 dur=1 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=1
+audio PCM b16 avg768000 dur=10000 -> 00000000 max=800 cur=0 2d=0 align16=1 align64=1
+audio PCM b16 avg768000 dur=100000 -> 00000000 max=7712 cur=0 2d=0 align16=1 align64=1
+audio PCM b16 avg768000 dur=333333 -> 00000000 max=25616 cur=0 2d=0 align16=1 align64=1
+audio PCM b16 avg768000 dur=10000000 -> 00000000 max=768032 cur=0 2d=0 align16=1 align64=0
+audio PCM b18 avg864000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio PCM b18 avg864000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio PCM b18 avg864000 dur=10000 -> 00000000 max=882 cur=0 2d=0 align16=1 align64=1
+audio PCM b18 avg864000 dur=100000 -> 00000000 max=8658 cur=0 2d=0 align16=1 align64=1
+audio PCM b18 avg864000 dur=333333 -> 00000000 max=28818 cur=0 2d=0 align16=1 align64=1
+audio PCM b18 avg864000 dur=10000000 -> 00000000 max=864018 cur=0 2d=0 align16=1 align64=0
+audio PCM b24 avg1152000 dur=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio PCM b24 avg1152000 dur=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio PCM b24 avg1152000 dur=10000 -> 00000000 max=1176 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 avg1152000 dur=100000 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 avg1152000 dur=333333 -> 00000000 max=38424 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 avg1152000 dur=10000000 -> 00000000 max=1152024 cur=0 2d=0 align16=1 align64=0
+audio PCM b32 avg1536000 dur=0 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=0
+audio PCM b32 avg1536000 dur=1 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=1
+audio PCM b32 avg1536000 dur=10000 -> 00000000 max=1568 cur=0 2d=0 align16=1 align64=1
+audio PCM b32 avg1536000 dur=100000 -> 00000000 max=15392 cur=0 2d=0 align16=1 align64=1
+audio PCM b32 avg1536000 dur=333333 -> 00000000 max=51232 cur=0 2d=0 align16=1 align64=1
+audio PCM b32 avg1536000 dur=10000000 -> 00000000 max=1536032 cur=0 2d=0 align16=1 align64=0
+audio PCM b48 avg2304000 dur=0 -> 00000000 max=48 cur=0 2d=0 align16=1 align64=0
+audio PCM b48 avg2304000 dur=1 -> 00000000 max=48 cur=0 2d=0 align16=1 align64=0
+audio PCM b48 avg2304000 dur=10000 -> 00000000 max=2352 cur=0 2d=0 align16=1 align64=1
+audio PCM b48 avg2304000 dur=100000 -> 00000000 max=23088 cur=0 2d=0 align16=1 align64=1
+audio PCM b48 avg2304000 dur=333333 -> 00000000 max=76848 cur=0 2d=0 align16=1 align64=1
+audio PCM b48 avg2304000 dur=10000000 -> 00000000 max=2304048 cur=0 2d=0 align16=1 align64=0
+audio Float b1 avg48000 dur=0 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=0
+audio Float b1 avg48000 dur=1 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=1
+audio Float b1 avg48000 dur=10000 -> 00000000 max=65 cur=0 2d=0 align16=1 align64=0
+audio Float b1 avg48000 dur=100000 -> 00000000 max=497 cur=0 2d=0 align16=1 align64=1
+audio Float b1 avg48000 dur=333333 -> 00000000 max=1601 cur=0 2d=0 align16=1 align64=1
+audio Float b1 avg48000 dur=10000000 -> 00000000 max=48017 cur=0 2d=0 align16=1 align64=1
+audio Float b2 avg96000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=1
+audio Float b2 avg96000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio Float b2 avg96000 dur=10000 -> 00000000 max=114 cur=0 2d=0 align16=1 align64=1
+audio Float b2 avg96000 dur=100000 -> 00000000 max=978 cur=0 2d=0 align16=1 align64=1
+audio Float b2 avg96000 dur=333333 -> 00000000 max=3202 cur=0 2d=0 align16=1 align64=1
+audio Float b2 avg96000 dur=10000000 -> 00000000 max=96018 cur=0 2d=0 align16=1 align64=1
+audio Float b3 avg144000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio Float b3 avg144000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio Float b3 avg144000 dur=10000 -> 00000000 max=162 cur=0 2d=0 align16=1 align64=0
+audio Float b3 avg144000 dur=100000 -> 00000000 max=1458 cur=0 2d=0 align16=1 align64=1
+audio Float b3 avg144000 dur=333333 -> 00000000 max=4803 cur=0 2d=0 align16=1 align64=1
+audio Float b3 avg144000 dur=10000000 -> 00000000 max=144018 cur=0 2d=0 align16=1 align64=1
+audio Float b4 avg192000 dur=0 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio Float b4 avg192000 dur=1 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio Float b4 avg192000 dur=10000 -> 00000000 max=212 cur=0 2d=0 align16=1 align64=1
+audio Float b4 avg192000 dur=100000 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio Float b4 avg192000 dur=333333 -> 00000000 max=6404 cur=0 2d=0 align16=1 align64=1
+audio Float b4 avg192000 dur=10000000 -> 00000000 max=192020 cur=0 2d=0 align16=1 align64=1
+audio Float b6 avg288000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio Float b6 avg288000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio Float b6 avg288000 dur=10000 -> 00000000 max=306 cur=0 2d=0 align16=1 align64=1
+audio Float b6 avg288000 dur=100000 -> 00000000 max=2898 cur=0 2d=0 align16=1 align64=1
+audio Float b6 avg288000 dur=333333 -> 00000000 max=9606 cur=0 2d=0 align16=1 align64=1
+audio Float b6 avg288000 dur=10000000 -> 00000000 max=288018 cur=0 2d=0 align16=1 align64=1
+audio Float b8 avg384000 dur=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio Float b8 avg384000 dur=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio Float b8 avg384000 dur=10000 -> 00000000 max=408 cur=0 2d=0 align16=1 align64=1
+audio Float b8 avg384000 dur=100000 -> 00000000 max=3864 cur=0 2d=0 align16=1 align64=1
+audio Float b8 avg384000 dur=333333 -> 00000000 max=12808 cur=0 2d=0 align16=1 align64=1
+audio Float b8 avg384000 dur=10000000 -> 00000000 max=384024 cur=0 2d=0 align16=1 align64=1
+audio Float b12 avg576000 dur=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=1
+audio Float b12 avg576000 dur=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio Float b12 avg576000 dur=10000 -> 00000000 max=600 cur=0 2d=0 align16=1 align64=1
+audio Float b12 avg576000 dur=100000 -> 00000000 max=5784 cur=0 2d=0 align16=1 align64=1
+audio Float b12 avg576000 dur=333333 -> 00000000 max=19212 cur=0 2d=0 align16=1 align64=1
+audio Float b12 avg576000 dur=10000000 -> 00000000 max=576024 cur=0 2d=0 align16=1 align64=0
+audio Float b16 avg768000 dur=0 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=1
+audio Float b16 avg768000 dur=1 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=1
+audio Float b16 avg768000 dur=10000 -> 00000000 max=800 cur=0 2d=0 align16=1 align64=1
+audio Float b16 avg768000 dur=100000 -> 00000000 max=7712 cur=0 2d=0 align16=1 align64=1
+audio Float b16 avg768000 dur=333333 -> 00000000 max=25616 cur=0 2d=0 align16=1 align64=1
+audio Float b16 avg768000 dur=10000000 -> 00000000 max=768032 cur=0 2d=0 align16=1 align64=0
+audio Float b18 avg864000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio Float b18 avg864000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio Float b18 avg864000 dur=10000 -> 00000000 max=882 cur=0 2d=0 align16=1 align64=1
+audio Float b18 avg864000 dur=100000 -> 00000000 max=8658 cur=0 2d=0 align16=1 align64=1
+audio Float b18 avg864000 dur=333333 -> 00000000 max=28818 cur=0 2d=0 align16=1 align64=1
+audio Float b18 avg864000 dur=10000000 -> 00000000 max=864018 cur=0 2d=0 align16=1 align64=0
+audio Float b24 avg1152000 dur=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio Float b24 avg1152000 dur=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=1
+audio Float b24 avg1152000 dur=10000 -> 00000000 max=1176 cur=0 2d=0 align16=1 align64=1
+audio Float b24 avg1152000 dur=100000 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio Float b24 avg1152000 dur=333333 -> 00000000 max=38424 cur=0 2d=0 align16=1 align64=1
+audio Float b24 avg1152000 dur=10000000 -> 00000000 max=1152024 cur=0 2d=0 align16=1 align64=0
+audio Float b32 avg1536000 dur=0 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=0
+audio Float b32 avg1536000 dur=1 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=0
+audio Float b32 avg1536000 dur=10000 -> 00000000 max=1568 cur=0 2d=0 align16=1 align64=1
+audio Float b32 avg1536000 dur=100000 -> 00000000 max=15392 cur=0 2d=0 align16=1 align64=1
+audio Float b32 avg1536000 dur=333333 -> 00000000 max=51232 cur=0 2d=0 align16=1 align64=1
+audio Float b32 avg1536000 dur=10000000 -> 00000000 max=1536032 cur=0 2d=0 align16=1 align64=0
+audio Float b48 avg2304000 dur=0 -> 00000000 max=48 cur=0 2d=0 align16=1 align64=0
+audio Float b48 avg2304000 dur=1 -> 00000000 max=48 cur=0 2d=0 align16=1 align64=0
+audio Float b48 avg2304000 dur=10000 -> 00000000 max=2352 cur=0 2d=0 align16=1 align64=1
+audio Float b48 avg2304000 dur=100000 -> 00000000 max=23088 cur=0 2d=0 align16=1 align64=1
+audio Float b48 avg2304000 dur=333333 -> 00000000 max=76848 cur=0 2d=0 align16=1 align64=1
+audio Float b48 avg2304000 dur=10000000 -> 00000000 max=2304048 cur=0 2d=0 align16=1 align64=0
+audio AAC b1 avg48000 dur=0 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=0
+audio AAC b1 avg48000 dur=1 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=0
+audio AAC b1 avg48000 dur=10000 -> 00000000 max=65 cur=0 2d=0 align16=1 align64=0
+audio AAC b1 avg48000 dur=100000 -> 00000000 max=497 cur=0 2d=0 align16=1 align64=1
+audio AAC b1 avg48000 dur=333333 -> 00000000 max=1601 cur=0 2d=0 align16=1 align64=1
+audio AAC b1 avg48000 dur=10000000 -> 00000000 max=48017 cur=0 2d=0 align16=1 align64=1
+audio AAC b2 avg96000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio AAC b2 avg96000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio AAC b2 avg96000 dur=10000 -> 00000000 max=114 cur=0 2d=0 align16=1 align64=1
+audio AAC b2 avg96000 dur=100000 -> 00000000 max=978 cur=0 2d=0 align16=1 align64=1
+audio AAC b2 avg96000 dur=333333 -> 00000000 max=3202 cur=0 2d=0 align16=1 align64=1
+audio AAC b2 avg96000 dur=10000000 -> 00000000 max=96018 cur=0 2d=0 align16=1 align64=1
+audio AAC b3 avg144000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio AAC b3 avg144000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio AAC b3 avg144000 dur=10000 -> 00000000 max=162 cur=0 2d=0 align16=1 align64=0
+audio AAC b3 avg144000 dur=100000 -> 00000000 max=1458 cur=0 2d=0 align16=1 align64=1
+audio AAC b3 avg144000 dur=333333 -> 00000000 max=4803 cur=0 2d=0 align16=1 align64=1
+audio AAC b3 avg144000 dur=10000000 -> 00000000 max=144018 cur=0 2d=0 align16=1 align64=1
+audio AAC b4 avg192000 dur=0 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio AAC b4 avg192000 dur=1 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio AAC b4 avg192000 dur=10000 -> 00000000 max=212 cur=0 2d=0 align16=1 align64=1
+audio AAC b4 avg192000 dur=100000 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio AAC b4 avg192000 dur=333333 -> 00000000 max=6404 cur=0 2d=0 align16=1 align64=1
+audio AAC b4 avg192000 dur=10000000 -> 00000000 max=192020 cur=0 2d=0 align16=1 align64=1
+audio AAC b6 avg288000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio AAC b6 avg288000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio AAC b6 avg288000 dur=10000 -> 00000000 max=306 cur=0 2d=0 align16=1 align64=1
+audio AAC b6 avg288000 dur=100000 -> 00000000 max=2898 cur=0 2d=0 align16=1 align64=1
+audio AAC b6 avg288000 dur=333333 -> 00000000 max=9606 cur=0 2d=0 align16=1 align64=1
+audio AAC b6 avg288000 dur=10000000 -> 00000000 max=288018 cur=0 2d=0 align16=1 align64=1
+audio AAC b8 avg384000 dur=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio AAC b8 avg384000 dur=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio AAC b8 avg384000 dur=10000 -> 00000000 max=408 cur=0 2d=0 align16=1 align64=1
+audio AAC b8 avg384000 dur=100000 -> 00000000 max=3864 cur=0 2d=0 align16=1 align64=1
+audio AAC b8 avg384000 dur=333333 -> 00000000 max=12808 cur=0 2d=0 align16=1 align64=1
+audio AAC b8 avg384000 dur=10000000 -> 00000000 max=384024 cur=0 2d=0 align16=1 align64=1
+audio AAC b12 avg576000 dur=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio AAC b12 avg576000 dur=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio AAC b12 avg576000 dur=10000 -> 00000000 max=600 cur=0 2d=0 align16=1 align64=1
+audio AAC b12 avg576000 dur=100000 -> 00000000 max=5784 cur=0 2d=0 align16=1 align64=1
+audio AAC b12 avg576000 dur=333333 -> 00000000 max=19212 cur=0 2d=0 align16=1 align64=1
+audio AAC b12 avg576000 dur=10000000 -> 00000000 max=576024 cur=0 2d=0 align16=1 align64=0
+audio AAC b16 avg768000 dur=0 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=0
+audio AAC b16 avg768000 dur=1 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=1
+audio AAC b16 avg768000 dur=10000 -> 00000000 max=800 cur=0 2d=0 align16=1 align64=1
+audio AAC b16 avg768000 dur=100000 -> 00000000 max=7712 cur=0 2d=0 align16=1 align64=1
+audio AAC b16 avg768000 dur=333333 -> 00000000 max=25616 cur=0 2d=0 align16=1 align64=1
+audio AAC b16 avg768000 dur=10000000 -> 00000000 max=768032 cur=0 2d=0 align16=1 align64=0
+audio AAC b18 avg864000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio AAC b18 avg864000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio AAC b18 avg864000 dur=10000 -> 00000000 max=882 cur=0 2d=0 align16=1 align64=1
+audio AAC b18 avg864000 dur=100000 -> 00000000 max=8658 cur=0 2d=0 align16=1 align64=1
+audio AAC b18 avg864000 dur=333333 -> 00000000 max=28818 cur=0 2d=0 align16=1 align64=1
+audio AAC b18 avg864000 dur=10000000 -> 00000000 max=864018 cur=0 2d=0 align16=1 align64=0
+audio AAC b24 avg1152000 dur=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio AAC b24 avg1152000 dur=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=1
+audio AAC b24 avg1152000 dur=10000 -> 00000000 max=1176 cur=0 2d=0 align16=1 align64=1
+audio AAC b24 avg1152000 dur=100000 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio AAC b24 avg1152000 dur=333333 -> 00000000 max=38424 cur=0 2d=0 align16=1 align64=1
+audio AAC b24 avg1152000 dur=10000000 -> 00000000 max=1152024 cur=0 2d=0 align16=1 align64=0
+audio AAC b32 avg1536000 dur=0 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=0
+audio AAC b32 avg1536000 dur=1 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=0
+audio AAC b32 avg1536000 dur=10000 -> 00000000 max=1568 cur=0 2d=0 align16=1 align64=1
+audio AAC b32 avg1536000 dur=100000 -> 00000000 max=15392 cur=0 2d=0 align16=1 align64=1
+audio AAC b32 avg1536000 dur=333333 -> 00000000 max=51232 cur=0 2d=0 align16=1 align64=1
+audio AAC b32 avg1536000 dur=10000000 -> 00000000 max=1536032 cur=0 2d=0 align16=1 align64=0
+audio AAC b48 avg2304000 dur=0 -> 00000000 max=48 cur=0 2d=0 align16=1 align64=0
+audio AAC b48 avg2304000 dur=1 -> 00000000 max=48 cur=0 2d=0 align16=1 align64=0
+audio AAC b48 avg2304000 dur=10000 -> 00000000 max=2352 cur=0 2d=0 align16=1 align64=1
+audio AAC b48 avg2304000 dur=100000 -> 00000000 max=23088 cur=0 2d=0 align16=1 align64=1
+audio AAC b48 avg2304000 dur=333333 -> 00000000 max=76848 cur=0 2d=0 align16=1 align64=1
+audio AAC b48 avg2304000 dur=10000000 -> 00000000 max=2304048 cur=0 2d=0 align16=1 align64=0
+audio MP3 b1 avg48000 dur=0 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=0
+audio MP3 b1 avg48000 dur=1 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=0
+audio MP3 b1 avg48000 dur=10000 -> 00000000 max=65 cur=0 2d=0 align16=1 align64=0
+audio MP3 b1 avg48000 dur=100000 -> 00000000 max=497 cur=0 2d=0 align16=1 align64=1
+audio MP3 b1 avg48000 dur=333333 -> 00000000 max=1601 cur=0 2d=0 align16=1 align64=1
+audio MP3 b1 avg48000 dur=10000000 -> 00000000 max=48017 cur=0 2d=0 align16=1 align64=1
+audio MP3 b2 avg96000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio MP3 b2 avg96000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio MP3 b2 avg96000 dur=10000 -> 00000000 max=114 cur=0 2d=0 align16=1 align64=1
+audio MP3 b2 avg96000 dur=100000 -> 00000000 max=978 cur=0 2d=0 align16=1 align64=1
+audio MP3 b2 avg96000 dur=333333 -> 00000000 max=3202 cur=0 2d=0 align16=1 align64=1
+audio MP3 b2 avg96000 dur=10000000 -> 00000000 max=96018 cur=0 2d=0 align16=1 align64=1
+audio MP3 b3 avg144000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=1
+audio MP3 b3 avg144000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio MP3 b3 avg144000 dur=10000 -> 00000000 max=162 cur=0 2d=0 align16=1 align64=0
+audio MP3 b3 avg144000 dur=100000 -> 00000000 max=1458 cur=0 2d=0 align16=1 align64=1
+audio MP3 b3 avg144000 dur=333333 -> 00000000 max=4803 cur=0 2d=0 align16=1 align64=1
+audio MP3 b3 avg144000 dur=10000000 -> 00000000 max=144018 cur=0 2d=0 align16=1 align64=1
+audio MP3 b4 avg192000 dur=0 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio MP3 b4 avg192000 dur=1 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio MP3 b4 avg192000 dur=10000 -> 00000000 max=212 cur=0 2d=0 align16=1 align64=1
+audio MP3 b4 avg192000 dur=100000 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio MP3 b4 avg192000 dur=333333 -> 00000000 max=6404 cur=0 2d=0 align16=1 align64=1
+audio MP3 b4 avg192000 dur=10000000 -> 00000000 max=192020 cur=0 2d=0 align16=1 align64=1
+audio MP3 b6 avg288000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio MP3 b6 avg288000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio MP3 b6 avg288000 dur=10000 -> 00000000 max=306 cur=0 2d=0 align16=1 align64=1
+audio MP3 b6 avg288000 dur=100000 -> 00000000 max=2898 cur=0 2d=0 align16=1 align64=1
+audio MP3 b6 avg288000 dur=333333 -> 00000000 max=9606 cur=0 2d=0 align16=1 align64=1
+audio MP3 b6 avg288000 dur=10000000 -> 00000000 max=288018 cur=0 2d=0 align16=1 align64=1
+audio MP3 b8 avg384000 dur=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio MP3 b8 avg384000 dur=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio MP3 b8 avg384000 dur=10000 -> 00000000 max=408 cur=0 2d=0 align16=1 align64=1
+audio MP3 b8 avg384000 dur=100000 -> 00000000 max=3864 cur=0 2d=0 align16=1 align64=1
+audio MP3 b8 avg384000 dur=333333 -> 00000000 max=12808 cur=0 2d=0 align16=1 align64=1
+audio MP3 b8 avg384000 dur=10000000 -> 00000000 max=384024 cur=0 2d=0 align16=1 align64=1
+audio MP3 b12 avg576000 dur=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=1
+audio MP3 b12 avg576000 dur=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=1
+audio MP3 b12 avg576000 dur=10000 -> 00000000 max=600 cur=0 2d=0 align16=1 align64=1
+audio MP3 b12 avg576000 dur=100000 -> 00000000 max=5784 cur=0 2d=0 align16=1 align64=1
+audio MP3 b12 avg576000 dur=333333 -> 00000000 max=19212 cur=0 2d=0 align16=1 align64=1
+audio MP3 b12 avg576000 dur=10000000 -> 00000000 max=576024 cur=0 2d=0 align16=1 align64=0
+audio MP3 b16 avg768000 dur=0 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=0
+audio MP3 b16 avg768000 dur=1 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=0
+audio MP3 b16 avg768000 dur=10000 -> 00000000 max=800 cur=0 2d=0 align16=1 align64=1
+audio MP3 b16 avg768000 dur=100000 -> 00000000 max=7712 cur=0 2d=0 align16=1 align64=1
+audio MP3 b16 avg768000 dur=333333 -> 00000000 max=25616 cur=0 2d=0 align16=1 align64=1
+audio MP3 b16 avg768000 dur=10000000 -> 00000000 max=768032 cur=0 2d=0 align16=1 align64=0
+audio MP3 b18 avg864000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio MP3 b18 avg864000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=1
+audio MP3 b18 avg864000 dur=10000 -> 00000000 max=882 cur=0 2d=0 align16=1 align64=1
+audio MP3 b18 avg864000 dur=100000 -> 00000000 max=8658 cur=0 2d=0 align16=1 align64=1
+audio MP3 b18 avg864000 dur=333333 -> 00000000 max=28818 cur=0 2d=0 align16=1 align64=1
+audio MP3 b18 avg864000 dur=10000000 -> 00000000 max=864018 cur=0 2d=0 align16=1 align64=0
+audio MP3 b24 avg1152000 dur=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio MP3 b24 avg1152000 dur=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio MP3 b24 avg1152000 dur=10000 -> 00000000 max=1176 cur=0 2d=0 align16=1 align64=1
+audio MP3 b24 avg1152000 dur=100000 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio MP3 b24 avg1152000 dur=333333 -> 00000000 max=38424 cur=0 2d=0 align16=1 align64=1
+audio MP3 b24 avg1152000 dur=10000000 -> 00000000 max=1152024 cur=0 2d=0 align16=1 align64=0
+audio MP3 b32 avg1536000 dur=0 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=0
+audio MP3 b32 avg1536000 dur=1 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=1
+audio MP3 b32 avg1536000 dur=10000 -> 00000000 max=1568 cur=0 2d=0 align16=1 align64=1
+audio MP3 b32 avg1536000 dur=100000 -> 00000000 max=15392 cur=0 2d=0 align16=1 align64=1
+audio MP3 b32 avg1536000 dur=333333 -> 00000000 max=51232 cur=0 2d=0 align16=1 align64=1
+audio MP3 b32 avg1536000 dur=10000000 -> 00000000 max=1536032 cur=0 2d=0 align16=1 align64=0
+audio MP3 b48 avg2304000 dur=0 -> 00000000 max=48 cur=0 2d=0 align16=1 align64=0
+audio MP3 b48 avg2304000 dur=1 -> 00000000 max=48 cur=0 2d=0 align16=1 align64=0
+audio MP3 b48 avg2304000 dur=10000 -> 00000000 max=2352 cur=0 2d=0 align16=1 align64=1
+audio MP3 b48 avg2304000 dur=100000 -> 00000000 max=23088 cur=0 2d=0 align16=1 align64=1
+audio MP3 b48 avg2304000 dur=333333 -> 00000000 max=76848 cur=0 2d=0 align16=1 align64=1
+audio MP3 b48 avg2304000 dur=10000000 -> 00000000 max=2304048 cur=0 2d=0 align16=1 align64=0
+audio AC3 b1 avg48000 dur=0 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=0
+audio AC3 b1 avg48000 dur=1 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=1
+audio AC3 b1 avg48000 dur=10000 -> 00000000 max=65 cur=0 2d=0 align16=1 align64=0
+audio AC3 b1 avg48000 dur=100000 -> 00000000 max=497 cur=0 2d=0 align16=1 align64=1
+audio AC3 b1 avg48000 dur=333333 -> 00000000 max=1601 cur=0 2d=0 align16=1 align64=1
+audio AC3 b1 avg48000 dur=10000000 -> 00000000 max=48017 cur=0 2d=0 align16=1 align64=1
+audio AC3 b2 avg96000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio AC3 b2 avg96000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio AC3 b2 avg96000 dur=10000 -> 00000000 max=114 cur=0 2d=0 align16=1 align64=1
+audio AC3 b2 avg96000 dur=100000 -> 00000000 max=978 cur=0 2d=0 align16=1 align64=1
+audio AC3 b2 avg96000 dur=333333 -> 00000000 max=3202 cur=0 2d=0 align16=1 align64=1
+audio AC3 b2 avg96000 dur=10000000 -> 00000000 max=96018 cur=0 2d=0 align16=1 align64=1
+audio AC3 b3 avg144000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=1
+audio AC3 b3 avg144000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio AC3 b3 avg144000 dur=10000 -> 00000000 max=162 cur=0 2d=0 align16=1 align64=0
+audio AC3 b3 avg144000 dur=100000 -> 00000000 max=1458 cur=0 2d=0 align16=1 align64=1
+audio AC3 b3 avg144000 dur=333333 -> 00000000 max=4803 cur=0 2d=0 align16=1 align64=1
+audio AC3 b3 avg144000 dur=10000000 -> 00000000 max=144018 cur=0 2d=0 align16=1 align64=1
+audio AC3 b4 avg192000 dur=0 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio AC3 b4 avg192000 dur=1 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio AC3 b4 avg192000 dur=10000 -> 00000000 max=212 cur=0 2d=0 align16=1 align64=1
+audio AC3 b4 avg192000 dur=100000 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio AC3 b4 avg192000 dur=333333 -> 00000000 max=6404 cur=0 2d=0 align16=1 align64=1
+audio AC3 b4 avg192000 dur=10000000 -> 00000000 max=192020 cur=0 2d=0 align16=1 align64=1
+audio AC3 b6 avg288000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=1
+audio AC3 b6 avg288000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio AC3 b6 avg288000 dur=10000 -> 00000000 max=306 cur=0 2d=0 align16=1 align64=1
+audio AC3 b6 avg288000 dur=100000 -> 00000000 max=2898 cur=0 2d=0 align16=1 align64=1
+audio AC3 b6 avg288000 dur=333333 -> 00000000 max=9606 cur=0 2d=0 align16=1 align64=1
+audio AC3 b6 avg288000 dur=10000000 -> 00000000 max=288018 cur=0 2d=0 align16=1 align64=1
+audio AC3 b8 avg384000 dur=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio AC3 b8 avg384000 dur=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=1
+audio AC3 b8 avg384000 dur=10000 -> 00000000 max=408 cur=0 2d=0 align16=1 align64=1
+audio AC3 b8 avg384000 dur=100000 -> 00000000 max=3864 cur=0 2d=0 align16=1 align64=1
+audio AC3 b8 avg384000 dur=333333 -> 00000000 max=12808 cur=0 2d=0 align16=1 align64=1
+audio AC3 b8 avg384000 dur=10000000 -> 00000000 max=384024 cur=0 2d=0 align16=1 align64=1
+audio AC3 b12 avg576000 dur=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=1
+audio AC3 b12 avg576000 dur=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio AC3 b12 avg576000 dur=10000 -> 00000000 max=600 cur=0 2d=0 align16=1 align64=1
+audio AC3 b12 avg576000 dur=100000 -> 00000000 max=5784 cur=0 2d=0 align16=1 align64=1
+audio AC3 b12 avg576000 dur=333333 -> 00000000 max=19212 cur=0 2d=0 align16=1 align64=1
+audio AC3 b12 avg576000 dur=10000000 -> 00000000 max=576024 cur=0 2d=0 align16=1 align64=0
+audio AC3 b16 avg768000 dur=0 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=0
+audio AC3 b16 avg768000 dur=1 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=0
+audio AC3 b16 avg768000 dur=10000 -> 00000000 max=800 cur=0 2d=0 align16=1 align64=1
+audio AC3 b16 avg768000 dur=100000 -> 00000000 max=7712 cur=0 2d=0 align16=1 align64=1
+audio AC3 b16 avg768000 dur=333333 -> 00000000 max=25616 cur=0 2d=0 align16=1 align64=1
+audio AC3 b16 avg768000 dur=10000000 -> 00000000 max=768032 cur=0 2d=0 align16=1 align64=0
+audio AC3 b18 avg864000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio AC3 b18 avg864000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio AC3 b18 avg864000 dur=10000 -> 00000000 max=882 cur=0 2d=0 align16=1 align64=1
+audio AC3 b18 avg864000 dur=100000 -> 00000000 max=8658 cur=0 2d=0 align16=1 align64=1
+audio AC3 b18 avg864000 dur=333333 -> 00000000 max=28818 cur=0 2d=0 align16=1 align64=1
+audio AC3 b18 avg864000 dur=10000000 -> 00000000 max=864018 cur=0 2d=0 align16=1 align64=0
+audio AC3 b24 avg1152000 dur=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio AC3 b24 avg1152000 dur=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio AC3 b24 avg1152000 dur=10000 -> 00000000 max=1176 cur=0 2d=0 align16=1 align64=1
+audio AC3 b24 avg1152000 dur=100000 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio AC3 b24 avg1152000 dur=333333 -> 00000000 max=38424 cur=0 2d=0 align16=1 align64=1
+audio AC3 b24 avg1152000 dur=10000000 -> 00000000 max=1152024 cur=0 2d=0 align16=1 align64=0
+audio AC3 b32 avg1536000 dur=0 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=1
+audio AC3 b32 avg1536000 dur=1 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=0
+audio AC3 b32 avg1536000 dur=10000 -> 00000000 max=1568 cur=0 2d=0 align16=1 align64=1
+audio AC3 b32 avg1536000 dur=100000 -> 00000000 max=15392 cur=0 2d=0 align16=1 align64=1
+audio AC3 b32 avg1536000 dur=333333 -> 00000000 max=51232 cur=0 2d=0 align16=1 align64=1
+audio AC3 b32 avg1536000 dur=10000000 -> 00000000 max=1536032 cur=0 2d=0 align16=1 align64=0
+audio AC3 b48 avg2304000 dur=0 -> 00000000 max=48 cur=0 2d=0 align16=1 align64=0
+audio AC3 b48 avg2304000 dur=1 -> 00000000 max=48 cur=0 2d=0 align16=1 align64=0
+audio AC3 b48 avg2304000 dur=10000 -> 00000000 max=2352 cur=0 2d=0 align16=1 align64=1
+audio AC3 b48 avg2304000 dur=100000 -> 00000000 max=23088 cur=0 2d=0 align16=1 align64=1
+audio AC3 b48 avg2304000 dur=333333 -> 00000000 max=76848 cur=0 2d=0 align16=1 align64=1
+audio AC3 b48 avg2304000 dur=10000000 -> 00000000 max=2304048 cur=0 2d=0 align16=1 align64=0
+audio nosub b1 avg48000 dur=0 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=0
+audio nosub b1 avg48000 dur=1 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=0
+audio nosub b1 avg48000 dur=10000 -> 00000000 max=65 cur=0 2d=0 align16=1 align64=0
+audio nosub b1 avg48000 dur=100000 -> 00000000 max=497 cur=0 2d=0 align16=1 align64=1
+audio nosub b1 avg48000 dur=333333 -> 00000000 max=1601 cur=0 2d=0 align16=1 align64=1
+audio nosub b1 avg48000 dur=10000000 -> 00000000 max=48017 cur=0 2d=0 align16=1 align64=1
+audio nosub b2 avg96000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio nosub b2 avg96000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio nosub b2 avg96000 dur=10000 -> 00000000 max=114 cur=0 2d=0 align16=1 align64=1
+audio nosub b2 avg96000 dur=100000 -> 00000000 max=978 cur=0 2d=0 align16=1 align64=1
+audio nosub b2 avg96000 dur=333333 -> 00000000 max=3202 cur=0 2d=0 align16=1 align64=1
+audio nosub b2 avg96000 dur=10000000 -> 00000000 max=96018 cur=0 2d=0 align16=1 align64=1
+audio nosub b3 avg144000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio nosub b3 avg144000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=1
+audio nosub b3 avg144000 dur=10000 -> 00000000 max=162 cur=0 2d=0 align16=1 align64=0
+audio nosub b3 avg144000 dur=100000 -> 00000000 max=1458 cur=0 2d=0 align16=1 align64=1
+audio nosub b3 avg144000 dur=333333 -> 00000000 max=4803 cur=0 2d=0 align16=1 align64=1
+audio nosub b3 avg144000 dur=10000000 -> 00000000 max=144018 cur=0 2d=0 align16=1 align64=1
+audio nosub b4 avg192000 dur=0 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio nosub b4 avg192000 dur=1 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=1
+audio nosub b4 avg192000 dur=10000 -> 00000000 max=212 cur=0 2d=0 align16=1 align64=1
+audio nosub b4 avg192000 dur=100000 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio nosub b4 avg192000 dur=333333 -> 00000000 max=6404 cur=0 2d=0 align16=1 align64=1
+audio nosub b4 avg192000 dur=10000000 -> 00000000 max=192020 cur=0 2d=0 align16=1 align64=1
+audio nosub b6 avg288000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio nosub b6 avg288000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio nosub b6 avg288000 dur=10000 -> 00000000 max=306 cur=0 2d=0 align16=1 align64=1
+audio nosub b6 avg288000 dur=100000 -> 00000000 max=2898 cur=0 2d=0 align16=1 align64=1
+audio nosub b6 avg288000 dur=333333 -> 00000000 max=9606 cur=0 2d=0 align16=1 align64=1
+audio nosub b6 avg288000 dur=10000000 -> 00000000 max=288018 cur=0 2d=0 align16=1 align64=1
+audio nosub b8 avg384000 dur=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio nosub b8 avg384000 dur=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio nosub b8 avg384000 dur=10000 -> 00000000 max=408 cur=0 2d=0 align16=1 align64=1
+audio nosub b8 avg384000 dur=100000 -> 00000000 max=3864 cur=0 2d=0 align16=1 align64=1
+audio nosub b8 avg384000 dur=333333 -> 00000000 max=12808 cur=0 2d=0 align16=1 align64=1
+audio nosub b8 avg384000 dur=10000000 -> 00000000 max=384024 cur=0 2d=0 align16=1 align64=1
+audio nosub b12 avg576000 dur=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio nosub b12 avg576000 dur=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio nosub b12 avg576000 dur=10000 -> 00000000 max=600 cur=0 2d=0 align16=1 align64=1
+audio nosub b12 avg576000 dur=100000 -> 00000000 max=5784 cur=0 2d=0 align16=1 align64=1
+audio nosub b12 avg576000 dur=333333 -> 00000000 max=19212 cur=0 2d=0 align16=1 align64=1
+audio nosub b12 avg576000 dur=10000000 -> 00000000 max=576024 cur=0 2d=0 align16=1 align64=0
+audio nosub b16 avg768000 dur=0 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=1
+audio nosub b16 avg768000 dur=1 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=0
+audio nosub b16 avg768000 dur=10000 -> 00000000 max=800 cur=0 2d=0 align16=1 align64=1
+audio nosub b16 avg768000 dur=100000 -> 00000000 max=7712 cur=0 2d=0 align16=1 align64=1
+audio nosub b16 avg768000 dur=333333 -> 00000000 max=25616 cur=0 2d=0 align16=1 align64=1
+audio nosub b16 avg768000 dur=10000000 -> 00000000 max=768032 cur=0 2d=0 align16=1 align64=0
+audio nosub b18 avg864000 dur=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=1
+audio nosub b18 avg864000 dur=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio nosub b18 avg864000 dur=10000 -> 00000000 max=882 cur=0 2d=0 align16=1 align64=1
+audio nosub b18 avg864000 dur=100000 -> 00000000 max=8658 cur=0 2d=0 align16=1 align64=1
+audio nosub b18 avg864000 dur=333333 -> 00000000 max=28818 cur=0 2d=0 align16=1 align64=1
+audio nosub b18 avg864000 dur=10000000 -> 00000000 max=864018 cur=0 2d=0 align16=1 align64=0
+audio nosub b24 avg1152000 dur=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio nosub b24 avg1152000 dur=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=1
+audio nosub b24 avg1152000 dur=10000 -> 00000000 max=1176 cur=0 2d=0 align16=1 align64=1
+audio nosub b24 avg1152000 dur=100000 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio nosub b24 avg1152000 dur=333333 -> 00000000 max=38424 cur=0 2d=0 align16=1 align64=1
+audio nosub b24 avg1152000 dur=10000000 -> 00000000 max=1152024 cur=0 2d=0 align16=1 align64=0
+audio nosub b32 avg1536000 dur=0 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=0
+audio nosub b32 avg1536000 dur=1 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=0
+audio nosub b32 avg1536000 dur=10000 -> 00000000 max=1568 cur=0 2d=0 align16=1 align64=1
+audio nosub b32 avg1536000 dur=100000 -> 00000000 max=15392 cur=0 2d=0 align16=1 align64=1
+audio nosub b32 avg1536000 dur=333333 -> 00000000 max=51232 cur=0 2d=0 align16=1 align64=1
+audio nosub b32 avg1536000 dur=10000000 -> 00000000 max=1536032 cur=0 2d=0 align16=1 align64=0
+audio nosub b48 avg2304000 dur=0 -> 00000000 max=48 cur=0 2d=0 align16=1 align64=0
+audio nosub b48 avg2304000 dur=1 -> 00000000 max=48 cur=0 2d=0 align16=1 align64=0
+audio nosub b48 avg2304000 dur=10000 -> 00000000 max=2352 cur=0 2d=0 align16=1 align64=1
+audio nosub b48 avg2304000 dur=100000 -> 00000000 max=23088 cur=0 2d=0 align16=1 align64=1
+audio nosub b48 avg2304000 dur=333333 -> 00000000 max=76848 cur=0 2d=0 align16=1 align64=1
+audio nosub b48 avg2304000 dur=10000000 -> 00000000 max=2304048 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 avg176400 dur=0 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 avg176400 dur=1 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 avg176400 dur=10000 -> 00000000 max=196 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 avg176400 dur=100000 -> 00000000 max=1780 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 avg176400 dur=333333 -> 00000000 max=5892 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 avg176400 dur=10000000 -> 00000000 max=176420 cur=0 2d=0 align16=1 align64=1
+audio Float b24 avg1000003 dur=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio Float b24 avg1000003 dur=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=1
+audio Float b24 avg1000003 dur=10000 -> 00000000 max=1032 cur=0 2d=0 align16=1 align64=1
+audio Float b24 avg1000003 dur=100000 -> 00000000 max=10032 cur=0 2d=0 align16=1 align64=1
+audio Float b24 avg1000003 dur=333333 -> 00000000 max=33360 cur=0 2d=0 align16=1 align64=1
+audio Float b24 avg1000003 dur=10000000 -> 00000000 max=1000032 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 avg1000003 dur=0 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 avg1000003 dur=1 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 avg1000003 dur=10000 -> 00000000 max=1012 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 avg1000003 dur=100000 -> 00000000 max=10020 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 avg1000003 dur=333333 -> 00000000 max=33348 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 avg1000003 dur=10000000 -> 00000000 max=1000020 cur=0 2d=0 align16=1 align64=0
+audio PCM b1 dur=0 align=0 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=0
+audio PCM b1 dur=100000 align=0 -> 00000000 max=497 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 dur=0 align=1 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=0
+audio PCM b1 dur=100000 align=1 -> 00000000 max=497 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 dur=0 align=3 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 dur=100000 align=3 -> 00000000 max=497 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 dur=0 align=7 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=0
+audio PCM b1 dur=100000 align=7 -> 00000000 max=497 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 dur=0 align=15 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=0
+audio PCM b1 dur=100000 align=15 -> 00000000 max=497 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 dur=0 align=31 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=0
+audio PCM b1 dur=100000 align=31 -> 00000000 max=497 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 dur=0 align=63 -> 00000000 max=64 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 dur=100000 align=63 -> 00000000 max=505 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 dur=0 align=127 -> 00000000 max=128 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 dur=100000 align=127 -> 00000000 max=509 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 dur=0 align=255 -> 00000000 max=256 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 dur=100000 align=255 -> 00000000 max=511 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 dur=0 align=511 -> 00000000 max=512 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 dur=100000 align=511 -> 00000000 max=512 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 dur=0 align=4095 -> 00000000 max=4096 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 dur=100000 align=4095 -> 00000000 max=4096 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 dur=0 align=16 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=0
+audio PCM b1 dur=100000 align=16 -> 00000000 max=497 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 dur=0 align=100 -> 00000000 max=101 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 dur=100000 align=100 -> 00000000 max=501 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 align=0 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 dur=100000 align=0 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 align=1 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 dur=100000 align=1 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 align=3 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 dur=100000 align=3 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 align=7 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 dur=100000 align=7 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 align=15 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 align=15 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 align=31 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 dur=100000 align=31 -> 00000000 max=1924 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 align=63 -> 00000000 max=64 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 align=63 -> 00000000 max=1956 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 align=127 -> 00000000 max=128 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 align=127 -> 00000000 max=2036 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 align=255 -> 00000000 max=256 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 align=255 -> 00000000 max=2044 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 align=511 -> 00000000 max=512 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 align=511 -> 00000000 max=2048 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 align=4095 -> 00000000 max=4096 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 align=4095 -> 00000000 max=4096 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 align=16 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 dur=100000 align=16 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 align=100 -> 00000000 max=104 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 align=100 -> 00000000 max=2004 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=0 align=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio PCM b6 dur=100000 align=0 -> 00000000 max=2898 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=0 align=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=100000 align=1 -> 00000000 max=2898 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=0 align=3 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio PCM b6 dur=100000 align=3 -> 00000000 max=2898 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=0 align=7 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio PCM b6 dur=100000 align=7 -> 00000000 max=2898 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=0 align=15 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio PCM b6 dur=100000 align=15 -> 00000000 max=2898 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=0 align=31 -> 00000000 max=36 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=100000 align=31 -> 00000000 max=2886 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=0 align=63 -> 00000000 max=66 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=100000 align=63 -> 00000000 max=2904 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=0 align=127 -> 00000000 max=132 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=100000 align=127 -> 00000000 max=2922 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=0 align=255 -> 00000000 max=258 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=100000 align=255 -> 00000000 max=3066 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=0 align=511 -> 00000000 max=516 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=100000 align=511 -> 00000000 max=3072 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=0 align=4095 -> 00000000 max=4098 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=100000 align=4095 -> 00000000 max=4098 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=0 align=16 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio PCM b6 dur=100000 align=16 -> 00000000 max=2898 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=0 align=100 -> 00000000 max=102 cur=0 2d=0 align16=1 align64=1
+audio PCM b6 dur=100000 align=100 -> 00000000 max=2904 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 dur=0 align=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio PCM b24 dur=100000 align=0 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 dur=0 align=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio PCM b24 dur=100000 align=1 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 dur=0 align=3 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio PCM b24 dur=100000 align=3 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 dur=0 align=7 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio PCM b24 dur=100000 align=7 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 dur=0 align=15 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio PCM b24 dur=100000 align=15 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 dur=0 align=31 -> 00000000 max=48 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 dur=100000 align=31 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 dur=0 align=63 -> 00000000 max=72 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 dur=100000 align=63 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 dur=0 align=127 -> 00000000 max=144 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 dur=100000 align=127 -> 00000000 max=11568 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 dur=0 align=255 -> 00000000 max=264 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 dur=100000 align=255 -> 00000000 max=11736 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 dur=0 align=511 -> 00000000 max=528 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 dur=100000 align=511 -> 00000000 max=11760 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 dur=0 align=4095 -> 00000000 max=4104 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 dur=100000 align=4095 -> 00000000 max=12288 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 dur=0 align=16 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio PCM b24 dur=100000 align=16 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 dur=0 align=100 -> 00000000 max=120 cur=0 2d=0 align16=1 align64=1
+audio PCM b24 dur=100000 align=100 -> 00000000 max=11616 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=0 align=0 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=0
+audio Float b1 dur=100000 align=0 -> 00000000 max=497 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=0 align=1 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=0
+audio Float b1 dur=100000 align=1 -> 00000000 max=497 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=0 align=3 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=100000 align=3 -> 00000000 max=497 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=0 align=7 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=0
+audio Float b1 dur=100000 align=7 -> 00000000 max=497 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=0 align=15 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=100000 align=15 -> 00000000 max=497 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=0 align=31 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=0
+audio Float b1 dur=100000 align=31 -> 00000000 max=497 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=0 align=63 -> 00000000 max=64 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=100000 align=63 -> 00000000 max=505 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=0 align=127 -> 00000000 max=128 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=100000 align=127 -> 00000000 max=509 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=0 align=255 -> 00000000 max=256 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=100000 align=255 -> 00000000 max=511 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=0 align=511 -> 00000000 max=512 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=100000 align=511 -> 00000000 max=512 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=0 align=4095 -> 00000000 max=4096 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=100000 align=4095 -> 00000000 max=4096 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=0 align=16 -> 00000000 max=17 cur=0 2d=0 align16=1 align64=0
+audio Float b1 dur=100000 align=16 -> 00000000 max=497 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=0 align=100 -> 00000000 max=101 cur=0 2d=0 align16=1 align64=1
+audio Float b1 dur=100000 align=100 -> 00000000 max=501 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=0 align=0 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio Float b4 dur=100000 align=0 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=0 align=1 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio Float b4 dur=100000 align=1 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=0 align=3 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=100000 align=3 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=0 align=7 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=100000 align=7 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=0 align=15 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=100000 align=15 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=0 align=31 -> 00000000 max=32 cur=0 2d=0 align16=1 align64=0
+audio Float b4 dur=100000 align=31 -> 00000000 max=1924 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=0 align=63 -> 00000000 max=64 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=100000 align=63 -> 00000000 max=1956 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=0 align=127 -> 00000000 max=128 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=100000 align=127 -> 00000000 max=2036 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=0 align=255 -> 00000000 max=256 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=100000 align=255 -> 00000000 max=2044 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=0 align=511 -> 00000000 max=512 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=100000 align=511 -> 00000000 max=2048 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=0 align=4095 -> 00000000 max=4096 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=100000 align=4095 -> 00000000 max=4096 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=0 align=16 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio Float b4 dur=100000 align=16 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=0 align=100 -> 00000000 max=104 cur=0 2d=0 align16=1 align64=1
+audio Float b4 dur=100000 align=100 -> 00000000 max=2004 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=0 align=0 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=100000 align=0 -> 00000000 max=2898 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=0 align=1 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio Float b6 dur=100000 align=1 -> 00000000 max=2898 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=0 align=3 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio Float b6 dur=100000 align=3 -> 00000000 max=2898 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=0 align=7 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio Float b6 dur=100000 align=7 -> 00000000 max=2898 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=0 align=15 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio Float b6 dur=100000 align=15 -> 00000000 max=2898 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=0 align=31 -> 00000000 max=36 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=100000 align=31 -> 00000000 max=2886 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=0 align=63 -> 00000000 max=66 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=100000 align=63 -> 00000000 max=2904 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=0 align=127 -> 00000000 max=132 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=100000 align=127 -> 00000000 max=2922 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=0 align=255 -> 00000000 max=258 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=100000 align=255 -> 00000000 max=3066 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=0 align=511 -> 00000000 max=516 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=100000 align=511 -> 00000000 max=3072 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=0 align=4095 -> 00000000 max=4098 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=100000 align=4095 -> 00000000 max=4098 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=0 align=16 -> 00000000 max=18 cur=0 2d=0 align16=1 align64=0
+audio Float b6 dur=100000 align=16 -> 00000000 max=2898 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=0 align=100 -> 00000000 max=102 cur=0 2d=0 align16=1 align64=1
+audio Float b6 dur=100000 align=100 -> 00000000 max=2904 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=0 align=0 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=100000 align=0 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=0 align=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio Float b24 dur=100000 align=1 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=0 align=3 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio Float b24 dur=100000 align=3 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=0 align=7 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio Float b24 dur=100000 align=7 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=0 align=15 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=100000 align=15 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=0 align=31 -> 00000000 max=48 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=100000 align=31 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=0 align=63 -> 00000000 max=72 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=100000 align=63 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=0 align=127 -> 00000000 max=144 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=100000 align=127 -> 00000000 max=11568 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=0 align=255 -> 00000000 max=264 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=100000 align=255 -> 00000000 max=11736 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=0 align=511 -> 00000000 max=528 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=100000 align=511 -> 00000000 max=11760 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=0 align=4095 -> 00000000 max=4104 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=100000 align=4095 -> 00000000 max=12288 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=0 align=16 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio Float b24 dur=100000 align=16 -> 00000000 max=11544 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=0 align=100 -> 00000000 max=120 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=100000 align=100 -> 00000000 max=11616 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 min=1 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 min=1 align=63 -> 00000000 max=1956 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 min=1 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 dur=100000 min=1923 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 min=1923 align=63 -> 00000000 max=1956 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 min=1923 -> 00000000 max=1923 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 min=1924 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 min=1924 align=63 -> 00000000 max=1956 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 min=1924 -> 00000000 max=1924 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 min=1939 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 min=1939 align=63 -> 00000000 max=1956 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 min=1939 -> 00000000 max=1939 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 min=1940 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 min=1940 align=63 -> 00000000 max=1956 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 min=1940 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 min=1941 -> 00000000 max=1941 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 min=1941 align=63 -> 00000000 max=1956 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 min=1941 -> 00000000 max=1941 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 min=1956 -> 00000000 max=1956 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 min=1956 align=63 -> 00000000 max=1956 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 min=1956 -> 00000000 max=1956 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 min=5000 -> 00000000 max=5000 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=100000 min=5000 align=63 -> 00000000 max=5000 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=0 min=5000 -> 00000000 max=5000 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=0 min=1 -> 00000000 max=24 cur=0 2d=0 align16=1 align64=0
+audio Float b24 dur=0 min=1923 -> 00000000 max=1923 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=0 min=1924 -> 00000000 max=1924 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=0 min=1939 -> 00000000 max=1939 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=0 min=1940 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=0 min=1941 -> 00000000 max=1941 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=0 min=1956 -> 00000000 max=1956 cur=0 2d=0 align16=1 align64=1
+audio Float b24 dur=0 min=5000 -> 00000000 max=5000 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 no avg dur=100000 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 no avg dur=0 -> 00000000 max=20 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 no avg dur=100000 min=500 -> 00000000 max=500 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 avg only dur=100000 -> 00000000 max=1940 cur=0 2d=0 align16=1 align64=1
+audio PCM no block dur=0 -> 00000000 max=0 cur=0 2d=0 align16=1 align64=0
+audio PCM no block dur=100000 min=500 -> 00000000 max=500 cur=0 2d=0 align16=1 align64=1
+audio PCM no block dur=100000 align=63 -> 00000000 max=0 cur=0 2d=0 align16=1 align64=1
+audio PCM b4 dur=-1 -> 80070057
+audio PCM b4 dur=-100000 -> 80070057
+audio PCM b4 dur=2^40 -> c00d3707
+audio PCM b4 avg192000 dur=2147483647 -> 00000000 max=41231700 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 avg192000 dur=4294967296 -> 00000000 max=82463380 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 avg192000 dur=100000000000 -> c00d3707
+audio PCM b4 avg192000 dur=223000000000 -> c00d3707
+audio PCM b4 avg192000 dur=224000000000 -> c00d3707
+audio PCM b4 avg192000 dur=300000000000 -> c00d3707
+audio PCM b4 avg192000 dur=1000000000000 -> c00d3707
+audio PCM b4 avg192000 dur=9223372036854775807 -> c00d3707
+audio PCM b1 avg1 dur=2147483647 -> 00000000 max=225 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 avg1 dur=4294967296 -> 00000000 max=433 cur=0 2d=0 align16=1 align64=1
+audio PCM b1 avg1 dur=100000000000 -> c00d3707
+audio PCM b1 avg1 dur=223000000000 -> c00d3707
+audio PCM b1 avg1 dur=224000000000 -> c00d3707
+audio PCM b1 avg1 dur=300000000000 -> c00d3707
+audio PCM b1 avg1 dur=1000000000000 -> c00d3707
+audio PCM b1 avg1 dur=9223372036854775807 -> c00d3707
+audio PCM b4 avgmax dur=2147483647 -> 8007000e
+audio PCM b4 avgmax dur=4294967296 -> 8007000e
+audio PCM b4 avgmax dur=100000000000 -> c00d3707
+audio PCM b4 avgmax dur=223000000000 -> c00d3707
+audio PCM b4 avgmax dur=224000000000 -> c00d3707
+audio PCM b4 avgmax dur=300000000000 -> c00d3707
+audio PCM b4 avgmax dur=1000000000000 -> c00d3707
+audio PCM b4 avgmax dur=9223372036854775807 -> c00d3707
+audio PCM b4 avgmax dur=10000000 -> 00000000 max=4 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 avgmax dur=20000000 -> 00000000 max=4 cur=0 2d=0 align16=1 align64=0
+== Buffer from type video grid
+video NV12 176x144 image -> 00000000 38016 stride=00000000 176
+video NV12 176x144 -> 00000000 max=41472 cur=0 2d=1 pitch=192 contig=38016
+video NV12 176x144 min=1 -> 00000000 max=41472 cur=0 2d=1 pitch=192 contig=38016
+video NV12 176x144 min=image+1 -> 00000000 max=41472 cur=0 2d=1 pitch=192 contig=38016
+video NV12 176x144 min=1000000 -> 00000000 max=41472 cur=0 2d=1 pitch=192 contig=38016
+video NV12 176x144 stride=-bmp -> 00000000 max=38016 cur=0 2d=0 align16=1 align64=1
+video NV12 176x144 stride=2bmp -> 00000000 max=41472 cur=0 2d=1 pitch=192 contig=38016
+video NV12 176x144 stride=-2bmp -> 00000000 max=76032 cur=0 2d=0 align16=1 align64=1
+video NV12 176x144 stride=0 -> 00000000 max=41472 cur=0 2d=1 pitch=192 contig=38016
+video NV12 175x143 image -> 00000000 37752 stride=00000000 175
+video NV12 175x143 -> 00000000 max=41184 cur=0 2d=1 pitch=192 contig=37537
+video NV12 175x143 min=1 -> 00000000 max=41184 cur=0 2d=1 pitch=192 contig=37537
+video NV12 175x143 min=image+1 -> 00000000 max=41184 cur=0 2d=1 pitch=192 contig=37537
+video NV12 175x143 min=1000000 -> 00000000 max=41184 cur=0 2d=1 pitch=192 contig=37537
+video NV12 175x143 stride=-bmp -> 00000000 max=37752 cur=0 2d=0 align16=1 align64=1
+video NV12 175x143 stride=2bmp -> 00000000 max=41184 cur=0 2d=1 pitch=192 contig=37537
+video NV12 175x143 stride=-2bmp -> 00000000 max=75075 cur=0 2d=0 align16=1 align64=1
+video NV12 175x143 stride=0 -> 00000000 max=41184 cur=0 2d=1 pitch=192 contig=37537
+video NV12 64x48 image -> 00000000 4608 stride=00000000 64
+video NV12 64x48 -> 00000000 max=4608 cur=0 2d=1 pitch=64 contig=4608
+video NV12 64x48 min=1 -> 00000000 max=4608 cur=0 2d=1 pitch=64 contig=4608
+video NV12 64x48 min=image+1 -> 00000000 max=4608 cur=0 2d=1 pitch=64 contig=4608
+video NV12 64x48 min=1000000 -> 00000000 max=4608 cur=0 2d=1 pitch=64 contig=4608
+video NV12 64x48 stride=-bmp -> 00000000 max=4608 cur=0 2d=0 align16=1 align64=1
+video NV12 64x48 stride=2bmp -> 00000000 max=4608 cur=0 2d=1 pitch=64 contig=4608
+video NV12 64x48 stride=-2bmp -> 00000000 max=9216 cur=0 2d=0 align16=1 align64=1
+video NV12 64x48 stride=0 -> 00000000 max=4608 cur=0 2d=1 pitch=64 contig=4608
+video NV12 1x1 image -> 00000000 3 stride=00000000 1
+video NV12 1x1 -> 00000000 max=96 cur=0 2d=1 pitch=64 contig=1
+video NV12 1x1 min=1 -> 00000000 max=96 cur=0 2d=1 pitch=64 contig=1
+video NV12 1x1 min=image+1 -> 00000000 max=96 cur=0 2d=1 pitch=64 contig=1
+video NV12 1x1 min=1000000 -> 00000000 max=96 cur=0 2d=1 pitch=64 contig=1
+video NV12 1x1 stride=-bmp -> 00000000 max=3 cur=0 2d=0 align16=1 align64=1
+video NV12 1x1 stride=2bmp -> 00000000 max=96 cur=0 2d=1 pitch=64 contig=1
+video NV12 1x1 stride=-2bmp -> 00000000 max=3 cur=0 2d=0 align16=1 align64=1
+video NV12 1x1 stride=0 -> 00000000 max=96 cur=0 2d=1 pitch=64 contig=1
+video YUY2 176x144 image -> 00000000 50688 stride=00000000 352
+video YUY2 176x144 -> 00000000 max=55296 cur=0 2d=1 pitch=384 contig=50688
+video YUY2 176x144 min=1 -> 00000000 max=55296 cur=0 2d=1 pitch=384 contig=50688
+video YUY2 176x144 min=image+1 -> 00000000 max=55296 cur=0 2d=1 pitch=384 contig=50688
+video YUY2 176x144 min=1000000 -> 00000000 max=55296 cur=0 2d=1 pitch=384 contig=50688
+video YUY2 176x144 stride=-bmp -> 00000000 max=55296 cur=0 2d=1 pitch=-384 contig=50688
+video YUY2 176x144 stride=2bmp -> 00000000 max=55296 cur=0 2d=1 pitch=384 contig=50688
+video YUY2 176x144 stride=-2bmp -> 00000000 max=55296 cur=0 2d=1 pitch=-384 contig=50688
+video YUY2 176x144 stride=0 -> 00000000 max=55296 cur=0 2d=1 pitch=384 contig=50688
+video YUY2 175x143 image -> 00000000 50336 stride=00000000 352
+video YUY2 175x143 -> 00000000 max=54912 cur=0 2d=1 pitch=384 contig=50336
+video YUY2 175x143 min=1 -> 00000000 max=54912 cur=0 2d=1 pitch=384 contig=50336
+video YUY2 175x143 min=image+1 -> 00000000 max=54912 cur=0 2d=1 pitch=384 contig=50336
+video YUY2 175x143 min=1000000 -> 00000000 max=54912 cur=0 2d=1 pitch=384 contig=50336
+video YUY2 175x143 stride=-bmp -> 00000000 max=54912 cur=0 2d=1 pitch=-384 contig=50336
+video YUY2 175x143 stride=2bmp -> 00000000 max=54912 cur=0 2d=1 pitch=384 contig=50336
+video YUY2 175x143 stride=-2bmp -> 00000000 max=54912 cur=0 2d=1 pitch=-384 contig=50336
+video YUY2 175x143 stride=0 -> 00000000 max=54912 cur=0 2d=1 pitch=384 contig=50336
+video YUY2 64x48 image -> 00000000 6144 stride=00000000 128
+video YUY2 64x48 -> 00000000 max=6144 cur=0 2d=1 pitch=128 contig=6144
+video YUY2 64x48 min=1 -> 00000000 max=6144 cur=0 2d=1 pitch=128 contig=6144
+video YUY2 64x48 min=image+1 -> 00000000 max=6144 cur=0 2d=1 pitch=128 contig=6144
+video YUY2 64x48 min=1000000 -> 00000000 max=6144 cur=0 2d=1 pitch=128 contig=6144
+video YUY2 64x48 stride=-bmp -> 00000000 max=6144 cur=0 2d=1 pitch=-128 contig=6144
+video YUY2 64x48 stride=2bmp -> 00000000 max=6144 cur=0 2d=1 pitch=128 contig=6144
+video YUY2 64x48 stride=-2bmp -> 00000000 max=6144 cur=0 2d=1 pitch=-128 contig=6144
+video YUY2 64x48 stride=0 -> 00000000 max=6144 cur=0 2d=1 pitch=128 contig=6144
+video YUY2 1x1 image -> 00000000 4 stride=00000000 4
+video YUY2 1x1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video YUY2 1x1 min=1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video YUY2 1x1 min=image+1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video YUY2 1x1 min=1000000 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video YUY2 1x1 stride=-bmp -> 00000000 max=64 cur=0 2d=1 pitch=-64 contig=4
+video YUY2 1x1 stride=2bmp -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video YUY2 1x1 stride=-2bmp -> 00000000 max=64 cur=0 2d=1 pitch=-64 contig=4
+video YUY2 1x1 stride=0 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB32 176x144 image -> 00000000 101376 stride=00000000 -704
+video RGB32 176x144 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video RGB32 176x144 min=1 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video RGB32 176x144 min=image+1 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video RGB32 176x144 min=1000000 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video RGB32 176x144 stride=-bmp -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video RGB32 176x144 stride=2bmp -> 00000000 max=101376 cur=0 2d=1 pitch=-704 contig=101376
+video RGB32 176x144 stride=-2bmp -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video RGB32 176x144 stride=0 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video RGB32 175x143 image -> 00000000 100100 stride=00000000 -700
+video RGB32 175x143 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video RGB32 175x143 min=1 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video RGB32 175x143 min=image+1 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video RGB32 175x143 min=1000000 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video RGB32 175x143 stride=-bmp -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video RGB32 175x143 stride=2bmp -> 00000000 max=100672 cur=0 2d=1 pitch=-704 contig=100100
+video RGB32 175x143 stride=-2bmp -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video RGB32 175x143 stride=0 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video RGB32 64x48 image -> 00000000 12288 stride=00000000 -256
+video RGB32 64x48 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video RGB32 64x48 min=1 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video RGB32 64x48 min=image+1 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video RGB32 64x48 min=1000000 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video RGB32 64x48 stride=-bmp -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video RGB32 64x48 stride=2bmp -> 00000000 max=12288 cur=0 2d=1 pitch=-256 contig=12288
+video RGB32 64x48 stride=-2bmp -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video RGB32 64x48 stride=0 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video RGB32 1x1 image -> 00000000 4 stride=00000000 -4
+video RGB32 1x1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB32 1x1 min=1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB32 1x1 min=image+1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB32 1x1 min=1000000 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB32 1x1 stride=-bmp -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB32 1x1 stride=2bmp -> 00000000 max=64 cur=0 2d=1 pitch=-64 contig=4
+video RGB32 1x1 stride=-2bmp -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB32 1x1 stride=0 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB24 176x144 image -> 00000000 76032 stride=00000000 -528
+video RGB24 176x144 -> 00000000 max=82944 cur=0 2d=1 pitch=576 contig=76032
+video RGB24 176x144 min=1 -> 00000000 max=82944 cur=0 2d=1 pitch=576 contig=76032
+video RGB24 176x144 min=image+1 -> 00000000 max=82944 cur=0 2d=1 pitch=576 contig=76032
+video RGB24 176x144 min=1000000 -> 00000000 max=82944 cur=0 2d=1 pitch=576 contig=76032
+video RGB24 176x144 stride=-bmp -> 00000000 max=82944 cur=0 2d=1 pitch=576 contig=76032
+video RGB24 176x144 stride=2bmp -> 00000000 max=82944 cur=0 2d=1 pitch=-576 contig=76032
+video RGB24 176x144 stride=-2bmp -> 00000000 max=82944 cur=0 2d=1 pitch=576 contig=76032
+video RGB24 176x144 stride=0 -> 00000000 max=82944 cur=0 2d=1 pitch=576 contig=76032
+video RGB24 175x143 image -> 00000000 75504 stride=00000000 -528
+video RGB24 175x143 -> 00000000 max=82368 cur=0 2d=1 pitch=576 contig=75504
+video RGB24 175x143 min=1 -> 00000000 max=82368 cur=0 2d=1 pitch=576 contig=75504
+video RGB24 175x143 min=image+1 -> 00000000 max=82368 cur=0 2d=1 pitch=576 contig=75504
+video RGB24 175x143 min=1000000 -> 00000000 max=82368 cur=0 2d=1 pitch=576 contig=75504
+video RGB24 175x143 stride=-bmp -> 00000000 max=82368 cur=0 2d=1 pitch=576 contig=75504
+video RGB24 175x143 stride=2bmp -> 00000000 max=82368 cur=0 2d=1 pitch=-576 contig=75504
+video RGB24 175x143 stride=-2bmp -> 00000000 max=82368 cur=0 2d=1 pitch=576 contig=75504
+video RGB24 175x143 stride=0 -> 00000000 max=82368 cur=0 2d=1 pitch=576 contig=75504
+video RGB24 64x48 image -> 00000000 9216 stride=00000000 -192
+video RGB24 64x48 -> 00000000 max=9216 cur=0 2d=1 pitch=192 contig=9216
+video RGB24 64x48 min=1 -> 00000000 max=9216 cur=0 2d=1 pitch=192 contig=9216
+video RGB24 64x48 min=image+1 -> 00000000 max=9216 cur=0 2d=1 pitch=192 contig=9216
+video RGB24 64x48 min=1000000 -> 00000000 max=9216 cur=0 2d=1 pitch=192 contig=9216
+video RGB24 64x48 stride=-bmp -> 00000000 max=9216 cur=0 2d=1 pitch=192 contig=9216
+video RGB24 64x48 stride=2bmp -> 00000000 max=9216 cur=0 2d=1 pitch=-192 contig=9216
+video RGB24 64x48 stride=-2bmp -> 00000000 max=9216 cur=0 2d=1 pitch=192 contig=9216
+video RGB24 64x48 stride=0 -> 00000000 max=9216 cur=0 2d=1 pitch=192 contig=9216
+video RGB24 1x1 image -> 00000000 4 stride=00000000 -4
+video RGB24 1x1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB24 1x1 min=1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB24 1x1 min=image+1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB24 1x1 min=1000000 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB24 1x1 stride=-bmp -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB24 1x1 stride=2bmp -> 00000000 max=64 cur=0 2d=1 pitch=-64 contig=4
+video RGB24 1x1 stride=-2bmp -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB24 1x1 stride=0 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB565 176x144 image -> 00000000 50688 stride=00000000 -352
+video RGB565 176x144 -> 00000000 max=55296 cur=0 2d=1 pitch=384 contig=50688
+video RGB565 176x144 min=1 -> 00000000 max=55296 cur=0 2d=1 pitch=384 contig=50688
+video RGB565 176x144 min=image+1 -> 00000000 max=55296 cur=0 2d=1 pitch=384 contig=50688
+video RGB565 176x144 min=1000000 -> 00000000 max=55296 cur=0 2d=1 pitch=384 contig=50688
+video RGB565 176x144 stride=-bmp -> 00000000 max=55296 cur=0 2d=1 pitch=384 contig=50688
+video RGB565 176x144 stride=2bmp -> 00000000 max=55296 cur=0 2d=1 pitch=-384 contig=50688
+video RGB565 176x144 stride=-2bmp -> 00000000 max=55296 cur=0 2d=1 pitch=384 contig=50688
+video RGB565 176x144 stride=0 -> 00000000 max=55296 cur=0 2d=1 pitch=384 contig=50688
+video RGB565 175x143 image -> 00000000 50336 stride=00000000 -352
+video RGB565 175x143 -> 00000000 max=54912 cur=0 2d=1 pitch=384 contig=50336
+video RGB565 175x143 min=1 -> 00000000 max=54912 cur=0 2d=1 pitch=384 contig=50336
+video RGB565 175x143 min=image+1 -> 00000000 max=54912 cur=0 2d=1 pitch=384 contig=50336
+video RGB565 175x143 min=1000000 -> 00000000 max=54912 cur=0 2d=1 pitch=384 contig=50336
+video RGB565 175x143 stride=-bmp -> 00000000 max=54912 cur=0 2d=1 pitch=384 contig=50336
+video RGB565 175x143 stride=2bmp -> 00000000 max=54912 cur=0 2d=1 pitch=-384 contig=50336
+video RGB565 175x143 stride=-2bmp -> 00000000 max=54912 cur=0 2d=1 pitch=384 contig=50336
+video RGB565 175x143 stride=0 -> 00000000 max=54912 cur=0 2d=1 pitch=384 contig=50336
+video RGB565 64x48 image -> 00000000 6144 stride=00000000 -128
+video RGB565 64x48 -> 00000000 max=6144 cur=0 2d=1 pitch=128 contig=6144
+video RGB565 64x48 min=1 -> 00000000 max=6144 cur=0 2d=1 pitch=128 contig=6144
+video RGB565 64x48 min=image+1 -> 00000000 max=6144 cur=0 2d=1 pitch=128 contig=6144
+video RGB565 64x48 min=1000000 -> 00000000 max=6144 cur=0 2d=1 pitch=128 contig=6144
+video RGB565 64x48 stride=-bmp -> 00000000 max=6144 cur=0 2d=1 pitch=128 contig=6144
+video RGB565 64x48 stride=2bmp -> 00000000 max=6144 cur=0 2d=1 pitch=-128 contig=6144
+video RGB565 64x48 stride=-2bmp -> 00000000 max=6144 cur=0 2d=1 pitch=128 contig=6144
+video RGB565 64x48 stride=0 -> 00000000 max=6144 cur=0 2d=1 pitch=128 contig=6144
+video RGB565 1x1 image -> 00000000 4 stride=00000000 -4
+video RGB565 1x1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB565 1x1 min=1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB565 1x1 min=image+1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB565 1x1 min=1000000 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB565 1x1 stride=-bmp -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB565 1x1 stride=2bmp -> 00000000 max=64 cur=0 2d=1 pitch=-64 contig=4
+video RGB565 1x1 stride=-2bmp -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB565 1x1 stride=0 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video P010 176x144 image -> 00000000 76032 stride=00000000 352
+video P010 176x144 -> 00000000 max=82944 cur=0 2d=1 pitch=384 contig=76032
+video P010 176x144 min=1 -> 00000000 max=82944 cur=0 2d=1 pitch=384 contig=76032
+video P010 176x144 min=image+1 -> 00000000 max=82944 cur=0 2d=1 pitch=384 contig=76032
+video P010 176x144 min=1000000 -> 00000000 max=82944 cur=0 2d=1 pitch=384 contig=76032
+video P010 176x144 stride=-bmp -> 00000000 max=76032 cur=0 2d=0 align16=1 align64=1
+video P010 176x144 stride=2bmp -> 00000000 max=82944 cur=0 2d=1 pitch=384 contig=76032
+video P010 176x144 stride=-2bmp -> 00000000 max=152064 cur=0 2d=0 align16=1 align64=1
+video P010 176x144 stride=0 -> 00000000 max=82944 cur=0 2d=1 pitch=384 contig=76032
+video P010 175x143 image -> 00000000 75504 stride=00000000 350
+video P010 175x143 -> 00000000 max=82368 cur=0 2d=1 pitch=384 contig=75075
+video P010 175x143 min=1 -> 00000000 max=82368 cur=0 2d=1 pitch=384 contig=75075
+video P010 175x143 min=image+1 -> 00000000 max=82368 cur=0 2d=1 pitch=384 contig=75075
+video P010 175x143 min=1000000 -> 00000000 max=82368 cur=0 2d=1 pitch=384 contig=75075
+video P010 175x143 stride=-bmp -> 00000000 max=75504 cur=0 2d=0 align16=1 align64=1
+video P010 175x143 stride=2bmp -> 00000000 max=82368 cur=0 2d=1 pitch=384 contig=75075
+video P010 175x143 stride=-2bmp -> 00000000 max=150150 cur=0 2d=0 align16=1 align64=1
+video P010 175x143 stride=0 -> 00000000 max=82368 cur=0 2d=1 pitch=384 contig=75075
+video P010 64x48 image -> 00000000 9216 stride=00000000 128
+video P010 64x48 -> 00000000 max=9216 cur=0 2d=1 pitch=128 contig=9216
+video P010 64x48 min=1 -> 00000000 max=9216 cur=0 2d=1 pitch=128 contig=9216
+video P010 64x48 min=image+1 -> 00000000 max=9216 cur=0 2d=1 pitch=128 contig=9216
+video P010 64x48 min=1000000 -> 00000000 max=9216 cur=0 2d=1 pitch=128 contig=9216
+video P010 64x48 stride=-bmp -> 00000000 max=9216 cur=0 2d=0 align16=1 align64=1
+video P010 64x48 stride=2bmp -> 00000000 max=9216 cur=0 2d=1 pitch=128 contig=9216
+video P010 64x48 stride=-2bmp -> 00000000 max=18432 cur=0 2d=0 align16=1 align64=1
+video P010 64x48 stride=0 -> 00000000 max=9216 cur=0 2d=1 pitch=128 contig=9216
+video P010 1x1 image -> 00000000 6 stride=00000000 2
+video P010 1x1 -> 00000000 max=96 cur=0 2d=1 pitch=64 contig=3
+video P010 1x1 min=1 -> 00000000 max=96 cur=0 2d=1 pitch=64 contig=3
+video P010 1x1 min=image+1 -> 00000000 max=96 cur=0 2d=1 pitch=64 contig=3
+video P010 1x1 min=1000000 -> 00000000 max=96 cur=0 2d=1 pitch=64 contig=3
+video P010 1x1 stride=-bmp -> 00000000 max=6 cur=0 2d=0 align16=1 align64=1
+video P010 1x1 stride=2bmp -> 00000000 max=96 cur=0 2d=1 pitch=64 contig=3
+video P010 1x1 stride=-2bmp -> 00000000 max=6 cur=0 2d=0 align16=1 align64=1
+video P010 1x1 stride=0 -> 00000000 max=96 cur=0 2d=1 pitch=64 contig=3
+video I420 176x144 image -> 00000000 38016 stride=00000000 176
+video I420 176x144 -> 00000000 max=55296 cur=0 2d=1 pitch=256 contig=38016
+video I420 176x144 min=1 -> 00000000 max=55296 cur=0 2d=1 pitch=256 contig=38016
+video I420 176x144 min=image+1 -> 00000000 max=55296 cur=0 2d=1 pitch=256 contig=38016
+video I420 176x144 min=1000000 -> 00000000 max=55296 cur=0 2d=1 pitch=256 contig=38016
+video I420 176x144 stride=-bmp -> 00000000 max=38016 cur=0 2d=0 align16=1 align64=1
+video I420 176x144 stride=2bmp -> 00000000 max=55296 cur=0 2d=1 pitch=256 contig=38016
+video I420 176x144 stride=-2bmp -> 00000000 max=76032 cur=0 2d=0 align16=1 align64=1
+video I420 176x144 stride=0 -> 00000000 max=55296 cur=0 2d=1 pitch=256 contig=38016
+video I420 175x143 image -> 00000000 37752 stride=00000000 175
+video I420 175x143 -> 00000000 max=54912 cur=0 2d=1 pitch=256 contig=37466
+video I420 175x143 min=1 -> 00000000 max=54912 cur=0 2d=1 pitch=256 contig=37466
+video I420 175x143 min=image+1 -> 00000000 max=54912 cur=0 2d=1 pitch=256 contig=37466
+video I420 175x143 min=1000000 -> 00000000 max=54912 cur=0 2d=1 pitch=256 contig=37466
+video I420 175x143 stride=-bmp -> 00000000 max=37752 cur=0 2d=0 align16=1 align64=1
+video I420 175x143 stride=2bmp -> 00000000 max=54912 cur=0 2d=1 pitch=256 contig=37466
+video I420 175x143 stride=-2bmp -> 00000000 max=75075 cur=0 2d=0 align16=1 align64=1
+video I420 175x143 stride=0 -> 00000000 max=54912 cur=0 2d=1 pitch=256 contig=37466
+video I420 64x48 image -> 00000000 4608 stride=00000000 64
+video I420 64x48 -> 00000000 max=9216 cur=0 2d=1 pitch=128 contig=4608
+video I420 64x48 min=1 -> 00000000 max=9216 cur=0 2d=1 pitch=128 contig=4608
+video I420 64x48 min=image+1 -> 00000000 max=9216 cur=0 2d=1 pitch=128 contig=4608
+video I420 64x48 min=1000000 -> 00000000 max=9216 cur=0 2d=1 pitch=128 contig=4608
+video I420 64x48 stride=-bmp -> 00000000 max=4608 cur=0 2d=0 align16=1 align64=1
+video I420 64x48 stride=2bmp -> 00000000 max=9216 cur=0 2d=1 pitch=128 contig=4608
+video I420 64x48 stride=-2bmp -> 00000000 max=9216 cur=0 2d=0 align16=1 align64=1
+video I420 64x48 stride=0 -> 00000000 max=9216 cur=0 2d=1 pitch=128 contig=4608
+video I420 1x1 image -> 00000000 3 stride=00000000 1
+video I420 1x1 -> 00000000 max=192 cur=0 2d=1 pitch=128 contig=1
+video I420 1x1 min=1 -> 00000000 max=192 cur=0 2d=1 pitch=128 contig=1
+video I420 1x1 min=image+1 -> 00000000 max=192 cur=0 2d=1 pitch=128 contig=1
+video I420 1x1 min=1000000 -> 00000000 max=192 cur=0 2d=1 pitch=128 contig=1
+video I420 1x1 stride=-bmp -> 00000000 max=3 cur=0 2d=0 align16=1 align64=1
+video I420 1x1 stride=2bmp -> 00000000 max=192 cur=0 2d=1 pitch=128 contig=1
+video I420 1x1 stride=-2bmp -> 00000000 max=3 cur=0 2d=0 align16=1 align64=1
+video I420 1x1 stride=0 -> 00000000 max=192 cur=0 2d=1 pitch=128 contig=1
+video AYUV 176x144 image -> 00000000 101376 stride=00000000 704
+video AYUV 176x144 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video AYUV 176x144 min=1 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video AYUV 176x144 min=image+1 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video AYUV 176x144 min=1000000 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video AYUV 176x144 stride=-bmp -> 00000000 max=101376 cur=0 2d=1 pitch=-704 contig=101376
+video AYUV 176x144 stride=2bmp -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video AYUV 176x144 stride=-2bmp -> 00000000 max=101376 cur=0 2d=1 pitch=-704 contig=101376
+video AYUV 176x144 stride=0 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video AYUV 175x143 image -> 00000000 100100 stride=00000000 700
+video AYUV 175x143 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video AYUV 175x143 min=1 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video AYUV 175x143 min=image+1 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video AYUV 175x143 min=1000000 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video AYUV 175x143 stride=-bmp -> 00000000 max=100672 cur=0 2d=1 pitch=-704 contig=100100
+video AYUV 175x143 stride=2bmp -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video AYUV 175x143 stride=-2bmp -> 00000000 max=100672 cur=0 2d=1 pitch=-704 contig=100100
+video AYUV 175x143 stride=0 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video AYUV 64x48 image -> 00000000 12288 stride=00000000 256
+video AYUV 64x48 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video AYUV 64x48 min=1 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video AYUV 64x48 min=image+1 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video AYUV 64x48 min=1000000 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video AYUV 64x48 stride=-bmp -> 00000000 max=12288 cur=0 2d=1 pitch=-256 contig=12288
+video AYUV 64x48 stride=2bmp -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video AYUV 64x48 stride=-2bmp -> 00000000 max=12288 cur=0 2d=1 pitch=-256 contig=12288
+video AYUV 64x48 stride=0 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video AYUV 1x1 image -> 00000000 4 stride=00000000 4
+video AYUV 1x1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video AYUV 1x1 min=1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video AYUV 1x1 min=image+1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video AYUV 1x1 min=1000000 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video AYUV 1x1 stride=-bmp -> 00000000 max=64 cur=0 2d=1 pitch=-64 contig=4
+video AYUV 1x1 stride=2bmp -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video AYUV 1x1 stride=-2bmp -> 00000000 max=64 cur=0 2d=1 pitch=-64 contig=4
+video AYUV 1x1 stride=0 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video ARGB32 176x144 image -> 00000000 101376 stride=00000000 -704
+video ARGB32 176x144 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video ARGB32 176x144 min=1 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video ARGB32 176x144 min=image+1 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video ARGB32 176x144 min=1000000 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video ARGB32 176x144 stride=-bmp -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video ARGB32 176x144 stride=2bmp -> 00000000 max=101376 cur=0 2d=1 pitch=-704 contig=101376
+video ARGB32 176x144 stride=-2bmp -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video ARGB32 176x144 stride=0 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video ARGB32 175x143 image -> 00000000 100100 stride=00000000 -700
+video ARGB32 175x143 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video ARGB32 175x143 min=1 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video ARGB32 175x143 min=image+1 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video ARGB32 175x143 min=1000000 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video ARGB32 175x143 stride=-bmp -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video ARGB32 175x143 stride=2bmp -> 00000000 max=100672 cur=0 2d=1 pitch=-704 contig=100100
+video ARGB32 175x143 stride=-2bmp -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video ARGB32 175x143 stride=0 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video ARGB32 64x48 image -> 00000000 12288 stride=00000000 -256
+video ARGB32 64x48 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video ARGB32 64x48 min=1 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video ARGB32 64x48 min=image+1 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video ARGB32 64x48 min=1000000 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video ARGB32 64x48 stride=-bmp -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video ARGB32 64x48 stride=2bmp -> 00000000 max=12288 cur=0 2d=1 pitch=-256 contig=12288
+video ARGB32 64x48 stride=-2bmp -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video ARGB32 64x48 stride=0 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video ARGB32 1x1 image -> 00000000 4 stride=00000000 -4
+video ARGB32 1x1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video ARGB32 1x1 min=1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video ARGB32 1x1 min=image+1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video ARGB32 1x1 min=1000000 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video ARGB32 1x1 stride=-bmp -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video ARGB32 1x1 stride=2bmp -> 00000000 max=64 cur=0 2d=1 pitch=-64 contig=4
+video ARGB32 1x1 stride=-2bmp -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video ARGB32 1x1 stride=0 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB8 176x144 image -> 00000000 25344 stride=00000000 -176
+video RGB8 176x144 -> 00000000 max=27648 cur=0 2d=1 pitch=192 contig=25344
+video RGB8 176x144 min=1 -> 00000000 max=27648 cur=0 2d=1 pitch=192 contig=25344
+video RGB8 176x144 min=image+1 -> 00000000 max=27648 cur=0 2d=1 pitch=192 contig=25344
+video RGB8 176x144 min=1000000 -> 00000000 max=27648 cur=0 2d=1 pitch=192 contig=25344
+video RGB8 176x144 stride=-bmp -> 00000000 max=27648 cur=0 2d=1 pitch=192 contig=25344
+video RGB8 176x144 stride=2bmp -> 00000000 max=27648 cur=0 2d=1 pitch=-192 contig=25344
+video RGB8 176x144 stride=-2bmp -> 00000000 max=27648 cur=0 2d=1 pitch=192 contig=25344
+video RGB8 176x144 stride=0 -> 00000000 max=27648 cur=0 2d=1 pitch=192 contig=25344
+video RGB8 175x143 image -> 00000000 25168 stride=00000000 -176
+video RGB8 175x143 -> 00000000 max=27456 cur=0 2d=1 pitch=192 contig=25168
+video RGB8 175x143 min=1 -> 00000000 max=27456 cur=0 2d=1 pitch=192 contig=25168
+video RGB8 175x143 min=image+1 -> 00000000 max=27456 cur=0 2d=1 pitch=192 contig=25168
+video RGB8 175x143 min=1000000 -> 00000000 max=27456 cur=0 2d=1 pitch=192 contig=25168
+video RGB8 175x143 stride=-bmp -> 00000000 max=27456 cur=0 2d=1 pitch=192 contig=25168
+video RGB8 175x143 stride=2bmp -> 00000000 max=27456 cur=0 2d=1 pitch=-192 contig=25168
+video RGB8 175x143 stride=-2bmp -> 00000000 max=27456 cur=0 2d=1 pitch=192 contig=25168
+video RGB8 175x143 stride=0 -> 00000000 max=27456 cur=0 2d=1 pitch=192 contig=25168
+video RGB8 64x48 image -> 00000000 3072 stride=00000000 -64
+video RGB8 64x48 -> 00000000 max=3072 cur=0 2d=1 pitch=64 contig=3072
+video RGB8 64x48 min=1 -> 00000000 max=3072 cur=0 2d=1 pitch=64 contig=3072
+video RGB8 64x48 min=image+1 -> 00000000 max=3072 cur=0 2d=1 pitch=64 contig=3072
+video RGB8 64x48 min=1000000 -> 00000000 max=3072 cur=0 2d=1 pitch=64 contig=3072
+video RGB8 64x48 stride=-bmp -> 00000000 max=3072 cur=0 2d=1 pitch=64 contig=3072
+video RGB8 64x48 stride=2bmp -> 00000000 max=3072 cur=0 2d=1 pitch=-64 contig=3072
+video RGB8 64x48 stride=-2bmp -> 00000000 max=3072 cur=0 2d=1 pitch=64 contig=3072
+video RGB8 64x48 stride=0 -> 00000000 max=3072 cur=0 2d=1 pitch=64 contig=3072
+video RGB8 1x1 image -> 00000000 4 stride=00000000 -4
+video RGB8 1x1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB8 1x1 min=1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB8 1x1 min=image+1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB8 1x1 min=1000000 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB8 1x1 stride=-bmp -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB8 1x1 stride=2bmp -> 00000000 max=64 cur=0 2d=1 pitch=-64 contig=4
+video RGB8 1x1 stride=-2bmp -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video RGB8 1x1 stride=0 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video NV11 176x144 image -> 00000000 38016 stride=00000000 176
+video NV11 176x144 -> 00000000 max=55296 cur=0 2d=1 pitch=256 contig=38016
+video NV11 176x144 min=1 -> 00000000 max=55296 cur=0 2d=1 pitch=256 contig=38016
+video NV11 176x144 min=image+1 -> 00000000 max=55296 cur=0 2d=1 pitch=256 contig=38016
+video NV11 176x144 min=1000000 -> 00000000 max=55296 cur=0 2d=1 pitch=256 contig=38016
+video NV11 176x144 stride=-bmp -> 00000000 max=38016 cur=0 2d=0 align16=1 align64=1
+video NV11 176x144 stride=2bmp -> 00000000 max=55296 cur=0 2d=1 pitch=256 contig=38016
+video NV11 176x144 stride=-2bmp -> 00000000 max=76032 cur=0 2d=0 align16=1 align64=1
+video NV11 176x144 stride=0 -> 00000000 max=55296 cur=0 2d=1 pitch=256 contig=38016
+video NV11 175x143 image -> 00000000 37752 stride=00000000 175
+video NV11 175x143 -> 00000000 max=54912 cur=0 2d=1 pitch=256 contig=37466
+video NV11 175x143 min=1 -> 00000000 max=54912 cur=0 2d=1 pitch=256 contig=37466
+video NV11 175x143 min=image+1 -> 00000000 max=54912 cur=0 2d=1 pitch=256 contig=37466
+video NV11 175x143 min=1000000 -> 00000000 max=54912 cur=0 2d=1 pitch=256 contig=37466
+video NV11 175x143 stride=-bmp -> 00000000 max=37752 cur=0 2d=0 align16=1 align64=1
+video NV11 175x143 stride=2bmp -> 00000000 max=54912 cur=0 2d=1 pitch=256 contig=37466
+video NV11 175x143 stride=-2bmp -> 00000000 max=75504 cur=0 2d=0 align16=1 align64=1
+video NV11 175x143 stride=0 -> 00000000 max=54912 cur=0 2d=1 pitch=256 contig=37466
+video NV11 64x48 image -> 00000000 4608 stride=00000000 64
+video NV11 64x48 -> 00000000 max=9216 cur=0 2d=1 pitch=128 contig=4608
+video NV11 64x48 min=1 -> 00000000 max=9216 cur=0 2d=1 pitch=128 contig=4608
+video NV11 64x48 min=image+1 -> 00000000 max=9216 cur=0 2d=1 pitch=128 contig=4608
+video NV11 64x48 min=1000000 -> 00000000 max=9216 cur=0 2d=1 pitch=128 contig=4608
+video NV11 64x48 stride=-bmp -> 00000000 max=4608 cur=0 2d=0 align16=1 align64=1
+video NV11 64x48 stride=2bmp -> 00000000 max=9216 cur=0 2d=1 pitch=128 contig=4608
+video NV11 64x48 stride=-2bmp -> 00000000 max=9216 cur=0 2d=0 align16=1 align64=1
+video NV11 64x48 stride=0 -> 00000000 max=9216 cur=0 2d=1 pitch=128 contig=4608
+video NV11 1x1 image -> 00000000 6 stride=00000000 1
+video NV11 1x1 -> 00000000 max=192 cur=0 2d=1 pitch=128 contig=1
+video NV11 1x1 min=1 -> 00000000 max=192 cur=0 2d=1 pitch=128 contig=1
+video NV11 1x1 min=image+1 -> 00000000 max=192 cur=0 2d=1 pitch=128 contig=1
+video NV11 1x1 min=1000000 -> 00000000 max=192 cur=0 2d=1 pitch=128 contig=1
+video NV11 1x1 stride=-bmp -> 00000000 max=6 cur=0 2d=0 align16=1 align64=1
+video NV11 1x1 stride=2bmp -> 00000000 max=192 cur=0 2d=1 pitch=128 contig=1
+video NV11 1x1 stride=-2bmp -> 00000000 max=6 cur=0 2d=0 align16=1 align64=1
+video NV11 1x1 stride=0 -> 00000000 max=192 cur=0 2d=1 pitch=128 contig=1
+video Y210 176x144 image -> 00000000 101376 stride=00000000 704
+video Y210 176x144 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video Y210 176x144 min=1 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video Y210 176x144 min=image+1 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video Y210 176x144 min=1000000 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video Y210 176x144 stride=-bmp -> 00000000 max=101376 cur=0 2d=1 pitch=-704 contig=101376
+video Y210 176x144 stride=2bmp -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video Y210 176x144 stride=-2bmp -> 00000000 max=101376 cur=0 2d=1 pitch=-704 contig=101376
+video Y210 176x144 stride=0 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video Y210 175x143 image -> 00000000 100672 stride=00000000 700
+video Y210 175x143 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video Y210 175x143 min=1 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video Y210 175x143 min=image+1 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video Y210 175x143 min=1000000 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video Y210 175x143 stride=-bmp -> 00000000 max=100672 cur=0 2d=1 pitch=-704 contig=100100
+video Y210 175x143 stride=2bmp -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video Y210 175x143 stride=-2bmp -> 00000000 max=100672 cur=0 2d=1 pitch=-704 contig=100100
+video Y210 175x143 stride=0 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video Y210 64x48 image -> 00000000 12288 stride=00000000 256
+video Y210 64x48 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video Y210 64x48 min=1 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video Y210 64x48 min=image+1 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video Y210 64x48 min=1000000 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video Y210 64x48 stride=-bmp -> 00000000 max=12288 cur=0 2d=1 pitch=-256 contig=12288
+video Y210 64x48 stride=2bmp -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video Y210 64x48 stride=-2bmp -> 00000000 max=12288 cur=0 2d=1 pitch=-256 contig=12288
+video Y210 64x48 stride=0 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video Y210 1x1 image -> 00000000 8 stride=00000000 4
+video Y210 1x1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video Y210 1x1 min=1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video Y210 1x1 min=image+1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video Y210 1x1 min=1000000 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video Y210 1x1 stride=-bmp -> 00000000 max=64 cur=0 2d=1 pitch=-64 contig=4
+video Y210 1x1 stride=2bmp -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video Y210 1x1 stride=-2bmp -> 00000000 max=64 cur=0 2d=1 pitch=-64 contig=4
+video Y210 1x1 stride=0 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video A2R10G10B10 176x144 image -> 00000000 101376 stride=00000000 -704
+video A2R10G10B10 176x144 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video A2R10G10B10 176x144 min=1 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video A2R10G10B10 176x144 min=image+1 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video A2R10G10B10 176x144 min=1000000 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video A2R10G10B10 176x144 stride=-bmp -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video A2R10G10B10 176x144 stride=2bmp -> 00000000 max=101376 cur=0 2d=1 pitch=-704 contig=101376
+video A2R10G10B10 176x144 stride=-2bmp -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video A2R10G10B10 176x144 stride=0 -> 00000000 max=101376 cur=0 2d=1 pitch=704 contig=101376
+video A2R10G10B10 175x143 image -> 00000000 100100 stride=00000000 -700
+video A2R10G10B10 175x143 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video A2R10G10B10 175x143 min=1 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video A2R10G10B10 175x143 min=image+1 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video A2R10G10B10 175x143 min=1000000 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video A2R10G10B10 175x143 stride=-bmp -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video A2R10G10B10 175x143 stride=2bmp -> 00000000 max=100672 cur=0 2d=1 pitch=-704 contig=100100
+video A2R10G10B10 175x143 stride=-2bmp -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video A2R10G10B10 175x143 stride=0 -> 00000000 max=100672 cur=0 2d=1 pitch=704 contig=100100
+video A2R10G10B10 64x48 image -> 00000000 12288 stride=00000000 -256
+video A2R10G10B10 64x48 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video A2R10G10B10 64x48 min=1 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video A2R10G10B10 64x48 min=image+1 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video A2R10G10B10 64x48 min=1000000 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video A2R10G10B10 64x48 stride=-bmp -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video A2R10G10B10 64x48 stride=2bmp -> 00000000 max=12288 cur=0 2d=1 pitch=-256 contig=12288
+video A2R10G10B10 64x48 stride=-2bmp -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video A2R10G10B10 64x48 stride=0 -> 00000000 max=12288 cur=0 2d=1 pitch=256 contig=12288
+video A2R10G10B10 1x1 image -> 00000000 4 stride=00000000 -4
+video A2R10G10B10 1x1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video A2R10G10B10 1x1 min=1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video A2R10G10B10 1x1 min=image+1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video A2R10G10B10 1x1 min=1000000 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video A2R10G10B10 1x1 stride=-bmp -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video A2R10G10B10 1x1 stride=2bmp -> 00000000 max=64 cur=0 2d=1 pitch=-64 contig=4
+video A2R10G10B10 1x1 stride=-2bmp -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video A2R10G10B10 1x1 stride=0 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video L8 176x144 image -> 00000000 25344 stride=00000000 -176
+video L8 176x144 -> 00000000 max=27648 cur=0 2d=1 pitch=192 contig=25344
+video L8 176x144 min=1 -> 00000000 max=27648 cur=0 2d=1 pitch=192 contig=25344
+video L8 176x144 min=image+1 -> 00000000 max=27648 cur=0 2d=1 pitch=192 contig=25344
+video L8 176x144 min=1000000 -> 00000000 max=27648 cur=0 2d=1 pitch=192 contig=25344
+video L8 176x144 stride=-bmp -> 00000000 max=27648 cur=0 2d=1 pitch=192 contig=25344
+video L8 176x144 stride=2bmp -> 00000000 max=27648 cur=0 2d=1 pitch=-192 contig=25344
+video L8 176x144 stride=-2bmp -> 00000000 max=27648 cur=0 2d=1 pitch=192 contig=25344
+video L8 176x144 stride=0 -> 00000000 max=27648 cur=0 2d=1 pitch=192 contig=25344
+video L8 175x143 image -> 00000000 25025 stride=00000000 -176
+video L8 175x143 -> 00000000 max=27456 cur=0 2d=1 pitch=192 contig=25168
+video L8 175x143 min=1 -> 00000000 max=27456 cur=0 2d=1 pitch=192 contig=25168
+video L8 175x143 min=image+1 -> 00000000 max=27456 cur=0 2d=1 pitch=192 contig=25168
+video L8 175x143 min=1000000 -> 00000000 max=27456 cur=0 2d=1 pitch=192 contig=25168
+video L8 175x143 stride=-bmp -> 00000000 max=27456 cur=0 2d=1 pitch=192 contig=25168
+video L8 175x143 stride=2bmp -> 00000000 max=27456 cur=0 2d=1 pitch=-192 contig=25168
+video L8 175x143 stride=-2bmp -> 00000000 max=27456 cur=0 2d=1 pitch=192 contig=25168
+video L8 175x143 stride=0 -> 00000000 max=27456 cur=0 2d=1 pitch=192 contig=25168
+video L8 64x48 image -> 00000000 3072 stride=00000000 -64
+video L8 64x48 -> 00000000 max=3072 cur=0 2d=1 pitch=64 contig=3072
+video L8 64x48 min=1 -> 00000000 max=3072 cur=0 2d=1 pitch=64 contig=3072
+video L8 64x48 min=image+1 -> 00000000 max=3072 cur=0 2d=1 pitch=64 contig=3072
+video L8 64x48 min=1000000 -> 00000000 max=3072 cur=0 2d=1 pitch=64 contig=3072
+video L8 64x48 stride=-bmp -> 00000000 max=3072 cur=0 2d=1 pitch=64 contig=3072
+video L8 64x48 stride=2bmp -> 00000000 max=3072 cur=0 2d=1 pitch=-64 contig=3072
+video L8 64x48 stride=-2bmp -> 00000000 max=3072 cur=0 2d=1 pitch=64 contig=3072
+video L8 64x48 stride=0 -> 00000000 max=3072 cur=0 2d=1 pitch=64 contig=3072
+video L8 1x1 image -> 00000000 1 stride=00000000 -4
+video L8 1x1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video L8 1x1 min=1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video L8 1x1 min=image+1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video L8 1x1 min=1000000 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video L8 1x1 stride=-bmp -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video L8 1x1 stride=2bmp -> 00000000 max=64 cur=0 2d=1 pitch=-64 contig=4
+video L8 1x1 stride=-2bmp -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video L8 1x1 stride=0 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video D16 176x144 image -> 00000000 50688 stride=00000000 352
+video D16 176x144 -> 00000000 max=55296 cur=0 2d=1 pitch=384 contig=50688
+video D16 176x144 min=1 -> 00000000 max=55296 cur=0 2d=1 pitch=384 contig=50688
+video D16 176x144 min=image+1 -> 00000000 max=55296 cur=0 2d=1 pitch=384 contig=50688
+video D16 176x144 min=1000000 -> 00000000 max=55296 cur=0 2d=1 pitch=384 contig=50688
+video D16 176x144 stride=-bmp -> 00000000 max=55296 cur=0 2d=1 pitch=-384 contig=50688
+video D16 176x144 stride=2bmp -> 00000000 max=55296 cur=0 2d=1 pitch=384 contig=50688
+video D16 176x144 stride=-2bmp -> 00000000 max=55296 cur=0 2d=1 pitch=-384 contig=50688
+video D16 176x144 stride=0 -> 00000000 max=55296 cur=0 2d=1 pitch=384 contig=50688
+video D16 175x143 image -> 00000000 50050 stride=00000000 352
+video D16 175x143 -> 00000000 max=54912 cur=0 2d=1 pitch=384 contig=50336
+video D16 175x143 min=1 -> 00000000 max=54912 cur=0 2d=1 pitch=384 contig=50336
+video D16 175x143 min=image+1 -> 00000000 max=54912 cur=0 2d=1 pitch=384 contig=50336
+video D16 175x143 min=1000000 -> 00000000 max=54912 cur=0 2d=1 pitch=384 contig=50336
+video D16 175x143 stride=-bmp -> 00000000 max=54912 cur=0 2d=1 pitch=-384 contig=50336
+video D16 175x143 stride=2bmp -> 00000000 max=54912 cur=0 2d=1 pitch=384 contig=50336
+video D16 175x143 stride=-2bmp -> 00000000 max=54912 cur=0 2d=1 pitch=-384 contig=50336
+video D16 175x143 stride=0 -> 00000000 max=54912 cur=0 2d=1 pitch=384 contig=50336
+video D16 64x48 image -> 00000000 6144 stride=00000000 128
+video D16 64x48 -> 00000000 max=6144 cur=0 2d=1 pitch=128 contig=6144
+video D16 64x48 min=1 -> 00000000 max=6144 cur=0 2d=1 pitch=128 contig=6144
+video D16 64x48 min=image+1 -> 00000000 max=6144 cur=0 2d=1 pitch=128 contig=6144
+video D16 64x48 min=1000000 -> 00000000 max=6144 cur=0 2d=1 pitch=128 contig=6144
+video D16 64x48 stride=-bmp -> 00000000 max=6144 cur=0 2d=1 pitch=-128 contig=6144
+video D16 64x48 stride=2bmp -> 00000000 max=6144 cur=0 2d=1 pitch=128 contig=6144
+video D16 64x48 stride=-2bmp -> 00000000 max=6144 cur=0 2d=1 pitch=-128 contig=6144
+video D16 64x48 stride=0 -> 00000000 max=6144 cur=0 2d=1 pitch=128 contig=6144
+video D16 1x1 image -> 00000000 2 stride=00000000 4
+video D16 1x1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video D16 1x1 min=1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video D16 1x1 min=image+1 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video D16 1x1 min=1000000 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video D16 1x1 stride=-bmp -> 00000000 max=64 cur=0 2d=1 pitch=-64 contig=4
+video D16 1x1 stride=2bmp -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video D16 1x1 stride=-2bmp -> 00000000 max=64 cur=0 2d=1 pitch=-64 contig=4
+video D16 1x1 stride=0 -> 00000000 max=64 cur=0 2d=1 pitch=64 contig=4
+video H264 176x144 min=1 -> 00000000 max=1 cur=0 2d=0 align16=1 align64=1
+video H264 176x144 dur=333667 -> 80070057
+video H264 176x144 min=5000 align=255 -> 00000000 max=5000 cur=0 2d=0 align16=1 align64=1
+video H264 no size -> c00d36e6
+video H264 no size min=5000 -> 00000000 max=5000 cur=0 2d=0 align16=1 align64=1
+video NV12 no size -> c00d36e6
+video NV12 no size min=5000 -> 00000000 max=5000 cur=0 2d=0 align16=1 align64=1
+video no subtype 176x144 min=5000 -> 00000000 max=5000 cur=0 2d=0 align16=1 align64=1
+video NV12 176x144 sample size 50000 -> 00000000 max=41472 cur=0 2d=1 pitch=192 contig=38016
+video RGB32 65536x65536 -> 00000000 max=0 cur=0 2d=1 pitch=262144 contig=0
+Binary min=0 -> 80070057
+Binary min=1000 align=63 -> 00000000 max=1000 cur=0 2d=0 align16=1 align64=1
+Binary min=1000 dur=100000 -> 00000000 max=1000 cur=0 2d=0 align16=1 align64=0
+Script min=1000 -> 00000000 max=1000 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 dur=-1 -> 80070057
+audio PCM b4 dur=36000000000 -> 00000000 max=691200020 cur=0 2d=0 align16=1 align64=0
+audio PCM b4 dur=36000000001 -> c00d3707
+video NV12 176x144 dur=-1 -> 00000000 max=41472 cur=0 2d=1 pitch=192 contig=38016
+video NV12 176x144 dur=36000000000 -> 00000000 max=41472 cur=0 2d=1 pitch=192 contig=38016
+video NV12 176x144 dur=36000000001 -> 00000000 max=41472 cur=0 2d=1 pitch=192 contig=38016
+video H264 176x144 min=1000 dur=-1 -> 00000000 max=1000 cur=0 2d=0 align16=1 align64=1
+video H264 176x144 min=1000 dur=36000000000 -> 00000000 max=1000 cur=0 2d=0 align16=1 align64=1
+video H264 176x144 min=1000 dur=36000000001 -> 00000000 max=1000 cur=0 2d=0 align16=1 align64=1
+Binary min=1000 dur=-1 -> 00000000 max=1000 cur=0 2d=0 align16=0 align64=0
+Binary min=1000 dur=36000000000 -> 00000000 max=1000 cur=0 2d=0 align16=0 align64=0
+Binary min=1000 dur=36000000001 -> 00000000 max=1000 cur=0 2d=0 align16=0 align64=0
+MFCreateMediaBufferFromMediaType(NULL type) -> 80070057
+== 2D buffer addenda
+fourcc RGB8 = 41
+2d RGB8 64x64 bu=0 -> 00000000 max=4096 contig=4096 iscontig=0 lock2d=00000000 pitch=64 plane=00000000 4096
+stride RGB8 64 -> 00000000 -64
+2d RGB8 64x64 bu=1 -> 00000000 max=4096 contig=4096 iscontig=0 lock2d=00000000 pitch=-64 plane=00000000 4096
+2d RGB8 63x31 bu=0 -> 00000000 max=1984 contig=1984 iscontig=0 lock2d=00000000 pitch=64 plane=00000000 1984
+stride RGB8 63 -> 00000000 -64
+2d RGB8 63x31 bu=1 -> 00000000 max=1984 contig=1984 iscontig=0 lock2d=00000000 pitch=-64 plane=00000000 1984
+2d RGB8 176x144 bu=0 -> 00000000 max=27648 contig=25344 iscontig=0 lock2d=00000000 pitch=192 plane=00000000 25344
+stride RGB8 176 -> 00000000 -176
+2d RGB8 176x144 bu=1 -> 00000000 max=27648 contig=25344 iscontig=0 lock2d=00000000 pitch=-192 plane=00000000 25344
+2d RGB8 1x1 bu=0 -> 00000000 max=64 contig=4 iscontig=0 lock2d=00000000 pitch=64 plane=00000000 4
+stride RGB8 1 -> 00000000 -4
+2d RGB8 1x1 bu=1 -> 00000000 max=64 contig=4 iscontig=0 lock2d=00000000 pitch=-64 plane=00000000 4
+2d RGB8 2x2 bu=0 -> 00000000 max=128 contig=8 iscontig=0 lock2d=00000000 pitch=64 plane=00000000 8
+stride RGB8 2 -> 00000000 -4
+2d RGB8 2x2 bu=1 -> 00000000 max=128 contig=8 iscontig=0 lock2d=00000000 pitch=-64 plane=00000000 8
+fourcc NV11 = 825316942
+2d NV11 64x64 bu=0 -> 00000000 max=12288 contig=6144 iscontig=0 lock2d=00000000 pitch=128 plane=00000000 6144
+stride NV11 64 -> 00000000 64
+2d NV11 64x64 bu=1 -> c00d36b4
+2d NV11 63x31 bu=0 -> 00000000 max=5952 contig=2914 iscontig=0 lock2d=00000000 pitch=128 plane=00000000 2929
+stride NV11 63 -> 00000000 63
+2d NV11 63x31 bu=1 -> c00d36b4
+2d NV11 176x144 bu=0 -> 00000000 max=55296 contig=38016 iscontig=0 lock2d=00000000 pitch=256 plane=00000000 38016
+stride NV11 176 -> 00000000 176
+2d NV11 176x144 bu=1 -> c00d36b4
+2d NV11 1x1 bu=0 -> 00000000 max=192 contig=1 iscontig=0 lock2d=00000000 pitch=128 plane=00000000 1
+stride NV11 1 -> 00000000 1
+2d NV11 1x1 bu=1 -> c00d36b4
+2d NV11 2x2 bu=0 -> 00000000 max=384 contig=6 iscontig=0 lock2d=00000000 pitch=128 plane=00000000 6
+stride NV11 2 -> 00000000 2
+2d NV11 2x2 bu=1 -> c00d36b4
+fourcc AYUV = 1448433985
+2d AYUV 64x64 bu=0 -> 00000000 max=16384 contig=16384 iscontig=0 lock2d=00000000 pitch=256 plane=00000000 16384
+stride AYUV 64 -> 00000000 256
+2d AYUV 64x64 bu=1 -> 00000000 max=16384 contig=16384 iscontig=0 lock2d=00000000 pitch=-256 plane=00000000 16384
+2d AYUV 63x31 bu=0 -> 00000000 max=7936 contig=7812 iscontig=0 lock2d=00000000 pitch=256 plane=00000000 7812
+stride AYUV 63 -> 00000000 252
+2d AYUV 63x31 bu=1 -> 00000000 max=7936 contig=7812 iscontig=0 lock2d=00000000 pitch=-256 plane=00000000 7812
+2d AYUV 176x144 bu=0 -> 00000000 max=101376 contig=101376 iscontig=0 lock2d=00000000 pitch=704 plane=00000000 101376
+stride AYUV 176 -> 00000000 704
+2d AYUV 176x144 bu=1 -> 00000000 max=101376 contig=101376 iscontig=0 lock2d=00000000 pitch=-704 plane=00000000 101376
+2d AYUV 1x1 bu=0 -> 00000000 max=64 contig=4 iscontig=0 lock2d=00000000 pitch=64 plane=00000000 4
+stride AYUV 1 -> 00000000 4
+2d AYUV 1x1 bu=1 -> 00000000 max=64 contig=4 iscontig=0 lock2d=00000000 pitch=-64 plane=00000000 4
+2d AYUV 2x2 bu=0 -> 00000000 max=128 contig=16 iscontig=0 lock2d=00000000 pitch=64 plane=00000000 16
+stride AYUV 2 -> 00000000 8
+2d AYUV 2x2 bu=1 -> 00000000 max=128 contig=16 iscontig=0 lock2d=00000000 pitch=-64 plane=00000000 16
+fourcc Y210 = 808530521
+2d Y210 64x64 bu=0 -> 00000000 max=16384 contig=16384 iscontig=0 lock2d=00000000 pitch=256 plane=00000000 16384
+stride Y210 64 -> 00000000 256
+2d Y210 64x64 bu=1 -> 00000000 max=16384 contig=16384 iscontig=0 lock2d=00000000 pitch=-256 plane=00000000 16384
+2d Y210 63x31 bu=0 -> 00000000 max=7936 contig=7812 iscontig=0 lock2d=00000000 pitch=256 plane=00000000 7812
+stride Y210 63 -> 00000000 252
+2d Y210 63x31 bu=1 -> 00000000 max=7936 contig=7812 iscontig=0 lock2d=00000000 pitch=-256 plane=00000000 7812
+2d Y210 176x144 bu=0 -> 00000000 max=101376 contig=101376 iscontig=0 lock2d=00000000 pitch=704 plane=00000000 101376
+stride Y210 176 -> 00000000 704
+2d Y210 176x144 bu=1 -> 00000000 max=101376 contig=101376 iscontig=0 lock2d=00000000 pitch=-704 plane=00000000 101376
+2d Y210 1x1 bu=0 -> 00000000 max=64 contig=4 iscontig=0 lock2d=00000000 pitch=64 plane=00000000 4
+stride Y210 1 -> 00000000 4
+2d Y210 1x1 bu=1 -> 00000000 max=64 contig=4 iscontig=0 lock2d=00000000 pitch=-64 plane=00000000 4
+2d Y210 2x2 bu=0 -> 00000000 max=128 contig=16 iscontig=0 lock2d=00000000 pitch=64 plane=00000000 16
+stride Y210 2 -> 00000000 8
+2d Y210 2x2 bu=1 -> 00000000 max=128 contig=16 iscontig=0 lock2d=00000000 pitch=-64 plane=00000000 16
+fourcc A2R10G10B10 = 31
+2d A2R10G10B10 64x64 bu=0 -> 00000000 max=16384 contig=16384 iscontig=0 lock2d=00000000 pitch=256 plane=00000000 16384
+stride A2R10G10B10 64 -> 00000000 -256
+2d A2R10G10B10 64x64 bu=1 -> 00000000 max=16384 contig=16384 iscontig=0 lock2d=00000000 pitch=-256 plane=00000000 16384
+2d A2R10G10B10 63x31 bu=0 -> 00000000 max=7936 contig=7812 iscontig=0 lock2d=00000000 pitch=256 plane=00000000 7812
+stride A2R10G10B10 63 -> 00000000 -252
+2d A2R10G10B10 63x31 bu=1 -> 00000000 max=7936 contig=7812 iscontig=0 lock2d=00000000 pitch=-256 plane=00000000 7812
+2d A2R10G10B10 176x144 bu=0 -> 00000000 max=101376 contig=101376 iscontig=0 lock2d=00000000 pitch=704 plane=00000000 101376
+stride A2R10G10B10 176 -> 00000000 -704
+2d A2R10G10B10 176x144 bu=1 -> 00000000 max=101376 contig=101376 iscontig=0 lock2d=00000000 pitch=-704 plane=00000000 101376
+2d A2R10G10B10 1x1 bu=0 -> 00000000 max=64 contig=4 iscontig=0 lock2d=00000000 pitch=64 plane=00000000 4
+stride A2R10G10B10 1 -> 00000000 -4
+2d A2R10G10B10 1x1 bu=1 -> 00000000 max=64 contig=4 iscontig=0 lock2d=00000000 pitch=-64 plane=00000000 4
+2d A2R10G10B10 2x2 bu=0 -> 00000000 max=128 contig=16 iscontig=0 lock2d=00000000 pitch=64 plane=00000000 16
+stride A2R10G10B10 2 -> 00000000 -8
+2d A2R10G10B10 2x2 bu=1 -> 00000000 max=128 contig=16 iscontig=0 lock2d=00000000 pitch=-64 plane=00000000 16
+huge RGB32 65536x65536 -> 00000000 maxhr=00000000 max=0 cur=0 contighr=00000000 contig=0 lock2d=00000000 pitch=262144 lock=80070216 lmax=0 lcur=0 setcur=80070057
+huge NV12 32768x32768 -> 00000000 maxhr=00000000 max=1610612736 cur=0 contighr=00000000 contig=1610612736 lock2d=00000000 pitch=32768 lock=8007000e lmax=0 lcur=0 setcur=00000000
+huge RGB32 65536x32768 -> 00000000 maxhr=00000000 max=0 cur=0 contighr=00000000 contig=0 lock2d=00000000 pitch=262144 lock=80070216 lmax=0 lcur=0 setcur=80070057
+huge RGB32 16384x16384 -> 00000000 maxhr=00000000 max=1073741824 cur=0 contighr=00000000 contig=1073741824 lock2d=00000000 pitch=65536 lock=8007000e lmax=0 lcur=0 setcur=00000000
+== Recorded-gap choices
+MFPutWaitingWorkItem(unsignalled) -> 00000000
+MFCancelWorkItem(pending waiting item) -> 00000000
+cancelled waiting item: fired_within_1s=1 status=c00d36ed
+cancelled waiting item after SetEvent: fired_again=0 invoked=1
+signalled waiting item -> 00000000 fired=1 status=00000000
+legacy offset 61 cur 60 -> 00000000
+legacy offset 61 cur 60 GetBufferAndLength -> 00000000 length=4294967295
+legacy offset 61 cur 60 GetMaxLength -> 00000000 39
+legacy offset 61 SetLength(0) -> 00000000
+legacy offset 61 SetLength(0) then MF current -> 00000000 61
+legacy offset 61 SetLength(5) -> 00000000
+legacy offset 61 SetLength(5) then MF current -> 00000000 66
+legacy offset 61 cur 10 GetBufferAndLength -> 00000000 length=5
+legacy offset 100 (= max) -> 00000000
+legacy offset 100 GetBufferAndLength -> 00000000 length=4294967206
+legacy offset 100 GetMaxLength -> 00000000 0
+MFInitAttributesFromBlob magic byte 0 flipped -> 80070057 count=1
+MFInitAttributesFromBlob magic byte 1 flipped -> 80070057 count=1
+MFInitAttributesFromBlob magic byte 2 flipped -> 80070057 count=1
+MFInitAttributesFromBlob magic byte 3 flipped -> 80070057 count=1
+MFInitAttributesFromBlob magic zero -> 80070057
+MFInitAttributesFromBlob key byte flipped -> 00000000
+MFLockSharedWorkQueue("", task out) -> 80070057 task=untouched queue=untouched
+MFLockSharedWorkQueue("", NULL task) -> 00000000 queue=high-bits
+MFLockSharedWorkQueue("", NULL task) again -> 00000000 same=1
+MFLockSharedWorkQueue("", priority 5, NULL task) -> 80070057 same=0
+MFPutWorkItem(shared "") -> 00000000 fired=1 thread=different
+MFGetWorkQueueMMCSSClass(shared "", NULL) -> 80004003 len=0
+MFGetWorkQueueMMCSSClass(shared "") -> 00000000 len=64 empty=1
+MFGetWorkQueueMMCSSTaskId(shared "") -> 80004005 untouched
+MFGetWorkQueueMMCSSPriority(shared "") -> 00000000 0
+MFLockSharedWorkQueue(Audio) vs "" -> 00000000 same=0
+MFUnlockWorkQueue(shared "") 1 -> 00000000
+MFUnlockWorkQueue(shared "") 2 -> 00000000
+MFUnlockWorkQueue(shared "") 3 -> c00d36ff
+MFPutWorkItem(shared "" after 3 unlocks) -> c00d36ff
+MFUnlockWorkQueue(shared "") 4 -> c00d36ff
+== Byte stream length
+a open: length=00000000 1000 pos=00000000 0 eos=00000000 0 disk=1000
+a SetLength(500) -> 00000000
+a after SetLength(500): length=00000000 1000 pos=00000000 0 eos=00000000 0 disk=500
+a SetLength(1500) -> 00000000
+a after SetLength(1500): length=00000000 1000 pos=00000000 0 eos=00000000 0 disk=1500
+a SetLength(1100) with pos 1200 -> 00000000
+a after SetLength(1100): length=00000000 1000 pos=00000000 1100 eos=00000000 1 disk=1100
+b after Write 10 at 0: length=00000000 1000 pos=00000000 10 eos=00000000 0 disk=1000
+b SetLength(500) -> 00000000
+b after SetLength(500): length=00000000 1000 pos=00000000 10 eos=00000000 0 disk=500
+c after Write 64 at 990: length=00000000 1054 pos=00000000 1054 eos=00000000 1 disk=1054
+c SetLength(500) -> 00000000
+c after SetLength(500): length=00000000 1054 pos=00000000 500 eos=00000000 0 disk=500
+c Flush -> 00000000
+c after Flush: length=00000000 1054 pos=00000000 500 eos=00000000 0 disk=500
+c SetLength(600) -> 00000000
+c after SetLength(600): length=00000000 1054 pos=00000000 500 eos=00000000 0 disk=600
+c after Write 4 at 0: length=00000000 600 pos=00000000 4 eos=00000000 0 disk=600
+c after Write 4 at 1100: length=00000000 1104 pos=00000000 1104 eos=00000000 1 disk=1104
+c reopened: length=00000000 1104 pos=00000000 0 eos=00000000 0 disk=1104
+d Flush -> 00000000
+d SetLength(500) -> 00000000
+d after Flush then SetLength(500): length=00000000 500 pos=00000000 500 eos=00000000 1 disk=500
+e second writer open: 0
+== MFCalculateBitmapImageSize
+BI_RGB 32 64x48 -> 00000000 size=12288 known=1
+BI_RGB 32 63x31 -> 00000000 size=7812 known=1
+BI_RGB 32 63x-31 -> 00000000 size=7812 known=1
+BI_RGB 24 64x48 -> 00000000 size=9216 known=1
+BI_RGB 24 63x31 -> 00000000 size=5952 known=1
+BI_RGB 24 63x-31 -> 00000000 size=5952 known=1
+BI_RGB 16 64x48 -> 00000000 size=6144 known=1
+BI_RGB 16 63x31 -> 00000000 size=3968 known=1
+BI_RGB 16 63x-31 -> 00000000 size=3968 known=1
+BI_RGB 8 64x48 -> 00000000 size=3072 known=1
+BI_RGB 8 63x31 -> 00000000 size=1984 known=1
+BI_RGB 8 63x-31 -> 00000000 size=1984 known=1
+BI_RGB 4 64x48 -> 00000000 size=1536 known=1
+BI_RGB 4 63x31 -> 00000000 size=992 known=1
+BI_RGB 4 63x-31 -> 00000000 size=992 known=1
+BI_RGB 1 64x48 -> 00000000 size=384 known=1
+BI_RGB 1 63x31 -> 00000000 size=248 known=1
+BI_RGB 1 63x-31 -> 00000000 size=248 known=1
+BI_BITFIELDS 16 64x48 -> 80070057 size=untouched:0 known=7
+BI_BITFIELDS 32 64x48 -> 80070057 size=untouched:0 known=7
+BI_RGB 0 bits -> 80070057 size=untouched:0 known=7
+BI_RGB 12 bits -> 80070057 size=untouched:0 known=7
+NV12 12 64x48 -> 00000000 size=4608 known=1
+NV12 12 63x31 -> 00000000 size=2976 known=1
+YUY2 16 64x48 -> 00000000 size=6144 known=1
+H264 24 64x48 -> 00000000 size=0 known=0
+H264 24 64x48 biSizeImage 777 -> 00000000 size=777 known=0
+BI_RGB 32 64x48 biSizeImage 777 -> 00000000 size=12288 known=1
+BI_RGB 32 64x48 cb 39 -> 80070057 size=untouched:0 known=7
+BI_RGB 32 64x48 cb 0 -> 80070057 size=untouched:0 known=7
+BI_RGB 32 64x48 cb 100 -> 00000000 size=12288 known=1
+BI_RGB 32 64x48 biSize 12 -> 00000000 size=12288 known=1
+BI_RGB 32 64x48 biSize 124 -> 00000000 size=12288 known=1
+BI_RGB 32 0x0 -> 00000000 size=0 known=1
+BI_RGB 32 -64x48 -> 00000000 size=12288 known=1
+BI_RGB 32 65536x65536 -> 80070216 size=4294967295 known=1
+NULL pbKnown -> 00000000
+NULL pbKnown size=12288

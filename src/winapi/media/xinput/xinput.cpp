@@ -7,8 +7,9 @@
 #include "winapi/media/xinput/xinput.hpp"
 
 #include "hardware/contracts/gamepad_host.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <atomic>
 #include <algorithm>
@@ -19,7 +20,7 @@
 #include <span>
 #include <string_view>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline xinput {
 namespace {
 
 constexpr u32 kXUserMaxCount = 4;
@@ -280,6 +281,123 @@ void apply_native_exports(DllExports& exports, XInputDll dll) {
     }
 }
 
+/// What the export handlers captured: the shared runtime (by value, so the
+/// entries own it) and the DLL flavour.
+struct XInputCtx {
+    std::shared_ptr<XInputRuntime> runtime;
+    XInputDll dll;
+};
+
+// DWORD XInputGetState(DWORD dwUserIndex, XINPUT_STATE* pState)
+void xinput_XInputGetState(Marshaler& m, XInputCtx& c) {
+    const u32 index = static_cast<u32>(m.arg(0));
+    const GuestAddr output = m.arg_ptr(1);
+    const u32 result = write_state(m, *c.runtime, index, output);
+    if (input_diag_enabled()) {
+        static std::atomic<unsigned> logged{0};
+        if (logged.fetch_add(1) < 16)
+            std::fprintf(stderr,
+                "[xinput] GetState user=%u output=0x%llx result=%u\n",
+                index, static_cast<unsigned long long>(output), result);
+    }
+    m.set_return(result);
+    trace_guest_state(m,c.dll,false,index,output,result);
+}
+
+// DWORD XInputSetState(DWORD dwUserIndex, XINPUT_VIBRATION* pVibration)
+void xinput_XInputSetState(Marshaler& m, XInputCtx& c) {
+    hardware::GamepadState state{};
+    const u32 result = c.runtime->query_device(
+        static_cast<u32>(m.arg(0)), state);
+    m.set_return(result == error_codes::ERROR_SUCCESS
+        ? error_codes::ERROR_NOT_SUPPORTED : result);
+}
+
+// DWORD XInputGetCapabilities(DWORD dwUserIndex, DWORD dwFlags,
+//                             XINPUT_CAPABILITIES* pCapabilities)
+void xinput_XInputGetCapabilities(Marshaler& m, XInputCtx& c) {
+    (void)m.arg(1);
+    m.set_return(write_capabilities(m, *c.runtime,
+        static_cast<u32>(m.arg(0)), m.arg_ptr(2)));
+}
+
+// void XInputEnable(BOOL enable) -- 1.3+; no return value.
+void xinput_XInputEnable(Marshaler& m, XInputCtx& c) {
+    c.runtime->enable(m.arg(0) != 0);
+}
+
+// DWORD XInputGetBatteryInformation(DWORD dwUserIndex, BYTE devType,
+//                                   XINPUT_BATTERY_INFORMATION* pBattery)
+void xinput_XInputGetBatteryInformation(Marshaler& m, XInputCtx& c) {
+    (void)m.arg(1);
+    hardware::GamepadState state{};
+    const u32 result = c.runtime->query_device(
+        static_cast<u32>(m.arg(0)), state);
+    m.set_return(result == error_codes::ERROR_SUCCESS
+        ? error_codes::ERROR_NOT_SUPPORTED : result);
+}
+
+// DWORD XInputGetKeystroke(DWORD dwUserIndex, DWORD dwReserved,
+//                          PXINPUT_KEYSTROKE pKeystroke)
+void xinput_XInputGetKeystroke(Marshaler& m, XInputCtx& c) {
+    (void)m.arg(1);
+    hardware::GamepadState state{};
+    const u32 result = c.runtime->query_device(
+        static_cast<u32>(m.arg(0)), state);
+    m.set_return(result == error_codes::ERROR_SUCCESS
+        ? kErrorEmpty : result);
+}
+
+// DWORD XInputGetAudioDeviceIds(DWORD dwUserIndex, LPWSTR pRenderDeviceId,
+//     UINT* pRenderCount, LPWSTR pCaptureDeviceId, UINT* pCaptureCount)
+void xinput_XInputGetAudioDeviceIds(Marshaler& m) {
+    const u32 user_index = static_cast<u32>(m.arg(0));
+    (void)m.arg_ptr(1);
+    (void)m.arg_ptr(2);
+    (void)m.arg_ptr(3);
+    (void)m.arg_ptr(4);
+    if (user_index >= kXUserMaxCount) {
+        m.set_return(error_codes::ERROR_BAD_ARGUMENTS);
+        return;
+    }
+    m.set_return(error_codes::ERROR_DEVICE_NOT_CONNECTED);
+}
+
+// DWORD XInputGetDSoundAudioDeviceGuids(DWORD dwUserIndex, GUID* pDSoundRenderGuid,
+//                                       GUID* pDSoundCaptureGuid) -- 1.3
+void xinput_XInputGetDSoundAudioDeviceGuids(Marshaler& m) {
+    const u32 user_index = static_cast<u32>(m.arg(0));
+    (void)m.arg_ptr(1);
+    (void)m.arg_ptr(2);
+    if (user_index >= kXUserMaxCount) {
+        m.set_return(error_codes::ERROR_BAD_ARGUMENTS);
+        return;
+    }
+    m.set_return(error_codes::ERROR_DEVICE_NOT_CONNECTED);
+}
+
+// Ordinal 100 of xinput1_3/xinput1_4, nameless in their export tables:
+// XInputGetStateEx (undocumented extra byte for the guide button). Same
+// connectedness contract as XInputGetState. The name is only the table
+// key; apply_native_exports clears it.
+void xinput_XInputGetStateEx(Marshaler& m, XInputCtx& c) {
+    const u32 index=static_cast<u32>(m.arg(0));const GuestAddr output=m.arg_ptr(1);
+    const u32 result=write_state(m,*c.runtime,index,output);m.set_return(result);
+    trace_guest_state(m,c.dll,true,index,output,result);
+}
+
+constexpr ExportRow<XInputCtx> kXInputExports[] = {
+    row<XInputCtx, xinput_XInputGetState>("XInputGetState", 0, 8),
+    row<XInputCtx, xinput_XInputSetState>("XInputSetState", 0, 8),
+    row<XInputCtx, xinput_XInputGetCapabilities>("XInputGetCapabilities", 0, 12),
+    row<XInputCtx, xinput_XInputEnable>("XInputEnable", 0, 4),
+    row<XInputCtx, xinput_XInputGetBatteryInformation>("XInputGetBatteryInformation", 0, 12),
+    row<XInputCtx, xinput_XInputGetKeystroke>("XInputGetKeystroke", 0, 12),
+    row<XInputCtx, xinput_XInputGetAudioDeviceIds>("XInputGetAudioDeviceIds", 0, 20),
+    row<XInputCtx, xinput_XInputGetDSoundAudioDeviceGuids>("XInputGetDSoundAudioDeviceGuids", 0, 12),
+    row<XInputCtx, xinput_XInputGetStateEx>("XInputGetStateEx", 0, 8),
+};
+
 } // namespace
 
 DllExports create_xinput_thunks(XInputDll dll,
@@ -288,142 +406,11 @@ DllExports create_xinput_thunks(XInputDll dll,
     if (!host) host = hardware::make_platform_gamepad_host();
     auto runtime = std::make_shared<XInputRuntime>(std::move(host));
 
-    // DWORD XInputGetState(DWORD dwUserIndex, XINPUT_STATE* pState)
-    exports.entries.push_back(ExportEntry{
-        "XInputGetState", 0,
-        [runtime,dll](Marshaler& m) {
-            const u32 index = static_cast<u32>(m.arg(0));
-            const GuestAddr output = m.arg_ptr(1);
-            const u32 result = write_state(m, *runtime, index, output);
-            if (input_diag_enabled()) {
-                static std::atomic<unsigned> logged{0};
-                if (logged.fetch_add(1) < 16)
-                    std::fprintf(stderr,
-                        "[xinput] GetState user=%u output=0x%llx result=%u\n",
-                        index, static_cast<unsigned long long>(output), result);
-            }
-            m.set_return(result);
-            trace_guest_state(m,dll,false,index,output,result);
-        },
-        8,
-    });
-
-    // DWORD XInputSetState(DWORD dwUserIndex, XINPUT_VIBRATION* pVibration)
-    exports.entries.push_back(ExportEntry{
-        "XInputSetState", 0,
-        [runtime](Marshaler& m) {
-            hardware::GamepadState state{};
-            const u32 result = runtime->query_device(
-                static_cast<u32>(m.arg(0)), state);
-            m.set_return(result == error_codes::ERROR_SUCCESS
-                ? error_codes::ERROR_NOT_SUPPORTED : result);
-        },
-        8,
-    });
-
-    // DWORD XInputGetCapabilities(DWORD dwUserIndex, DWORD dwFlags,
-    //                             XINPUT_CAPABILITIES* pCapabilities)
-    exports.entries.push_back(ExportEntry{
-        "XInputGetCapabilities", 0,
-        [runtime](Marshaler& m) {
-            (void)m.arg(1);
-            m.set_return(write_capabilities(m, *runtime,
-                static_cast<u32>(m.arg(0)), m.arg_ptr(2)));
-        },
-        12,
-    });
-
-    // void XInputEnable(BOOL enable) — 1.3+; no return value.
-    exports.entries.push_back(ExportEntry{
-        "XInputEnable", 0,
-        [runtime](Marshaler& m) {
-            runtime->enable(m.arg(0) != 0);
-        },
-        4,
-    });
-
-    // DWORD XInputGetBatteryInformation(DWORD dwUserIndex, BYTE devType,
-    //                                   XINPUT_BATTERY_INFORMATION* pBattery)
-    exports.entries.push_back(ExportEntry{
-        "XInputGetBatteryInformation", 0,
-        [runtime](Marshaler& m) {
-            (void)m.arg(1);
-            hardware::GamepadState state{};
-            const u32 result = runtime->query_device(
-                static_cast<u32>(m.arg(0)), state);
-            m.set_return(result == error_codes::ERROR_SUCCESS
-                ? error_codes::ERROR_NOT_SUPPORTED : result);
-        },
-        12,
-    });
-
-    // DWORD XInputGetKeystroke(DWORD dwUserIndex, DWORD dwReserved,
-    //                          PXINPUT_KEYSTROKE pKeystroke)
-    exports.entries.push_back(ExportEntry{
-        "XInputGetKeystroke", 0,
-        [runtime](Marshaler& m) {
-            (void)m.arg(1);
-            hardware::GamepadState state{};
-            const u32 result = runtime->query_device(
-                static_cast<u32>(m.arg(0)), state);
-            m.set_return(result == error_codes::ERROR_SUCCESS
-                ? kErrorEmpty : result);
-        },
-        12,
-    });
-
-    // DWORD XInputGetAudioDeviceIds(DWORD dwUserIndex, LPWSTR pRenderDeviceId,
-    //     UINT* pRenderCount, LPWSTR pCaptureDeviceId, UINT* pCaptureCount)
-    exports.entries.push_back(ExportEntry{
-        "XInputGetAudioDeviceIds", 0,
-        [](Marshaler& m) {
-            const u32 user_index = static_cast<u32>(m.arg(0));
-            (void)m.arg_ptr(1);
-            (void)m.arg_ptr(2);
-            (void)m.arg_ptr(3);
-            (void)m.arg_ptr(4);
-            if (user_index >= kXUserMaxCount) {
-                m.set_return(error_codes::ERROR_BAD_ARGUMENTS);
-                return;
-            }
-            m.set_return(error_codes::ERROR_DEVICE_NOT_CONNECTED);
-        },
-        20,
-    });
-
-    // DWORD XInputGetDSoundAudioDeviceGuids(DWORD dwUserIndex, GUID* pDSoundRenderGuid,
-    //                                       GUID* pDSoundCaptureGuid) — 1.3
-    exports.entries.push_back(ExportEntry{
-        "XInputGetDSoundAudioDeviceGuids", 0,
-        [](Marshaler& m) {
-            const u32 user_index = static_cast<u32>(m.arg(0));
-            (void)m.arg_ptr(1);
-            (void)m.arg_ptr(2);
-            if (user_index >= kXUserMaxCount) {
-                m.set_return(error_codes::ERROR_BAD_ARGUMENTS);
-                return;
-            }
-            m.set_return(error_codes::ERROR_DEVICE_NOT_CONNECTED);
-        },
-        12,
-    });
-
-    // Ordinal 100 of xinput1_3/xinput1_4, nameless in their export tables:
-    // XInputGetStateEx (undocumented extra byte for the guide button). Same
-    // connectedness contract as XInputGetState. The name is only the table
-    // key; apply_native_exports clears it.
-    exports.entries.push_back(ExportEntry{
-        "XInputGetStateEx", 0,
-        [runtime,dll](Marshaler& m) {
-            const u32 index=static_cast<u32>(m.arg(0));const GuestAddr output=m.arg_ptr(1);
-            const u32 result=write_state(m,*runtime,index,output);m.set_return(result);
-            trace_guest_state(m,dll,true,index,output,result);
-        },
-        8,
-    });
+    append_rows(exports, kXInputExports,
+                std::make_shared<XInputCtx>(XInputCtx{std::move(runtime), dll}));
 
     apply_native_exports(exports, dll);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::xinput

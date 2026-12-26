@@ -40,7 +40,7 @@ inline constexpr usize COM_SLOT_RELEASE = 2;
 /// the interface as `this`. Returns the guest's return value, or 0 when the
 /// interface, its vtable, or the caller is unusable.
 ///
-/// **Reentrancy — read before calling.** This runs arbitrary guest code. A
+/// **Reentrancy -- read before calling.** This runs arbitrary guest code. A
 /// `Release` may drop the last reference, and the object's destructor may call
 /// straight back into the API that is releasing it. So a caller must finish
 /// every mutation of its own containers *before* calling, and must not hold an

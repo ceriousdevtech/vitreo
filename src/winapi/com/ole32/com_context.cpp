@@ -4,15 +4,17 @@
 /// CoGetContextToken, CoGetApartmentType and IComThreadingInfo.
 
 #include "com_core.hpp"
+#include <cstdio>
+#include <atomic>
 #include "ole_guid_internal.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "com_core_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 namespace {
 
-// Microsoft Learn / objidl.h — the three views CoGetObjectContext answers.
+// Microsoft Learn / objidl.h -- the three views CoGetObjectContext answers.
 constexpr Guid IID_ICOMTHREADINGINFO{
     0x000001CEu, 0x0000u, 0x0000u, {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 constexpr Guid IID_ICONTEXTCALLBACK{
@@ -107,7 +109,7 @@ u32 ComCoreManager::global_options_query(Marshaler& m) {
 }
 
 // ============================================================================
-// CoGetObjectContext — the calling thread's COM context object.
+// CoGetObjectContext -- the calling thread's COM context object.
 //
 // Microsoft Learn "CoGetObjectContext": returns the context of the calling
 // thread's apartment. E_INVALIDARG when ppv is null, CO_E_NOTINITIALIZED when
@@ -115,7 +117,7 @@ u32 ComCoreManager::global_options_query(Marshaler& m) {
 // not implement the requested interface. Every answer IComThreadingInfo gives
 // is something the per-thread ApartmentState here already knows, so this view
 // is exact rather than approximated; IContextCallback/IObjContext would have
-// to marshal a call into another context and are refused honestly.
+// to marshal a call into another context and are refused.
 // ============================================================================
 u32 ComCoreManager::co_get_object_context(Marshaler& m) {
     const GuestAddr iid_ptr = m.arg_ptr(0);
@@ -156,6 +158,78 @@ u32 ComCoreManager::co_get_object_context(Marshaler& m) {
         return com::E_INVALIDARG;
     }
     return com::S_OK;
+}
+
+// CoGetDefaultContext -- the default context of an apartment.
+//
+// Microsoft Learn "CoGetDefaultContext": APTTYPE_STA (and any value other
+// than CURRENT / MTA / NA / MAINSTA) is E_INVALIDARG; CO_E_NOTINITIALIZED
+// outside an apartment; E_NOINTERFACE for an interface the default context
+// lacks. Measured (tools/oracle_probe/ole_payload_probe.c): the current
+// apartment's default context is the object CoGetObjectContext returns
+// (also APTTYPE_MTA from an MTA thread and APTTYPE_MAINSTA from the main
+// STA); the MTA or main STA asked for when it does not exist is
+// CO_E_NOTINITIALIZED; *ppv is NULL on every failure.
+u32 ComCoreManager::co_get_default_context(Marshaler& m) {
+    const u32 type = static_cast<u32>(m.arg(0));
+    const GuestAddr iid_ptr = m.arg_ptr(1);
+    const GuestAddr ppv_ptr = m.arg_ptr(2);
+    if (ppv_ptr == 0) return com::E_INVALIDARG;
+    (void)m.write_ptr(ppv_ptr, 0);
+    constexpr u32 APTTYPE_NA = 2;
+    if (type != APTTYPE_CURRENT && type != APTTYPE_MTA && type != APTTYPE_NA &&
+        type != APTTYPE_MAINSTA) {
+        return com::E_INVALIDARG;
+    }
+    const GuestAddr teb = guest_teb(m);
+    bool own = false;
+    {
+        std::lock_guard lock(m_com_mutex);
+        auto apt = m_apartments.find(teb);
+        const bool entered = apt != m_apartments.end() && apt->second.init_count != 0;
+        if (!entered && !process_mta_alive_locked()) return CO_E_NOTINITIALIZED;
+        const bool in_mta = !entered || !apt->second.sta;
+        const bool main_sta = entered && apt->second.sta &&
+                              (m_main_sta_teb == 0 || m_main_sta_teb == teb);
+        if (type == APTTYPE_CURRENT) own = true;
+        else if (type == APTTYPE_MTA) {
+            if (in_mta) own = true;
+            else if (!process_mta_alive_locked()) return CO_E_NOTINITIALIZED;
+        } else if (type == APTTYPE_MAINSTA) {
+            if (main_sta) own = true;
+            else if (m_main_sta_teb == 0) return CO_E_NOTINITIALIZED;
+        }
+    }
+    if (own) {
+        return static_cast<u32>(call_guest_export(m, "ole32.dll", "CoGetObjectContext",
+                                                  {iid_ptr, ppv_ptr}));
+    }
+    // Another apartment's context (or the neutral apartment's, which Vitreo
+    // does not have) would have to dispatch calls into that apartment.
+    static std::atomic_flag reported = ATOMIC_FLAG_INIT;
+    if (!reported.test_and_set()) {
+        std::fprintf(stderr, "[vitreo] UNIMPLEMENTED ole32!CoGetDefaultContext: the default "
+                             "context of another apartment or of the neutral apartment\n");
+    }
+    return E_NOINTERFACE;
+}
+
+// CoGetCallerTID. Microsoft Learn: S_OK with the caller's apartment id when
+// the caller is in this process, S_FALSE when it is in another one.
+// Measured: outside an incoming call it is S_OK with 0, initialized or not.
+// Vitreo's cross-process calls do not carry the caller's thread id.
+u32 ComCoreManager::co_get_caller_tid(Marshaler& m) {
+    const GuestAddr out = m.arg_ptr(0);
+    if (out == 0) return com::E_INVALIDARG;
+    if (s_server_call_context.active) {
+        static std::atomic_flag reported = ATOMIC_FLAG_INIT;
+        if (!reported.test_and_set()) {
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED ole32!CoGetCallerTID: the calling "
+                                 "thread of a call from another process\n");
+        }
+        return E_OUTOFMEMORY;  // Learn: "The caller's thread ID was not set."
+    }
+    return m.write_u32(out, 0).is_ok() ? com::S_OK : com::E_INVALIDARG;
 }
 
 // ULONG_PTR-out CoGetContextToken: the calling thread's context object, as an
@@ -316,7 +390,7 @@ u32 ComCoreManager::com_threading_info_release(Marshaler& m) {
     auto& state = m_threading_infos[teb_it->second];
     if (state.refs == 0) return 0;
     // The context object itself is owned by the apartment, so its guest
-    // memory stays valid at zero references — only the count is reported.
+    // memory stays valid at zero references -- only the count is reported.
     return --state.refs;
 }
 
@@ -388,4 +462,4 @@ u32 ComCoreManager::com_threading_info_set_logical_thread_id(Marshaler& m) {
     return com::S_OK;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

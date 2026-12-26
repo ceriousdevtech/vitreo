@@ -1,0 +1,832 @@
+ole_init: hr=0x00000000 ptr=8
+di_getdragimage_registered: 1
+create_aggregated_iunknown: hr=0x80040110 out_null=1
+create_aggregated_dsh: hr=0x80040110 out_null=1
+create_local_server: hr=0x80040154 out_null=1
+create_idroptarget: hr=0x80004002 out_null=1
+class_object: hr=0x00000000
+class_object_aggregate_iunknown: hr=0x80040110 out_null=1
+class_object_aggregate_dsh: hr=0x80040110 out_null=1
+create: hr=0x00000000
+qi IUnknown: hr=0x00000000 id=A unk_back=A
+qi IDragSourceHelper: hr=0x00000000 id=A unk_back=A
+qi IDragSourceHelper2: hr=0x00000000 id=A unk_back=A
+qi IDropTargetHelper: hr=0x00000000 id=B unk_back=A
+qi IInitializeWithWindow: hr=0x00000000 id=C unk_back=A
+qi IMarshal: hr=0x80004002 out_null=1
+qi INoMarshal: hr=0x80004002 out_null=1
+qi IAgileObject: hr=0x80004002 out_null=1
+qi IDropTarget: hr=0x80004002 out_null=1
+qi IDataObject: hr=0x80004002 out_null=1
+qi IObjectWithSite: hr=0x80004002 out_null=1
+qi IDispatch: hr=0x80004002 out_null=1
+qi IPersist: hr=0x80004002 out_null=1
+qi_null_ppv: hr=0x80004003
+refs: addref=2 release=1
+window: 1
+iww_init_null: hr=0x00000000
+iww_init_hwnd: hr=0x00000000
+iww_init_bogus: hr=0x00000000
+ifb_null_shdi:
+  hr=0x80070057
+  d_null_shdi refs=1 formats=0
+ifb_null_dobj:
+  hr=0x80070057
+  hbmp object_type=7
+ifb_null_hbmp:
+  d_null_hbmp SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_null_hbmp data DragImageBits size=2072 head=2000000010000000030000000400000000000000ffffffff000000000000000000000000000000000000000000000000
+  d_null_hbmp SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_null_hbmp stream DragContext stat=0x0 size=16 pos=0 bytes=00000000000000000000000000000000
+  hr=0x00000000
+  d_null_hbmp refs=1 formats=2
+ifb_dib32:
+  d_bitmap SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_bitmap data DragImageBits size=2072 head=200000001000000003000000040000001d020577ffffffff182d0060182d0360182d0660182d0960182d0c60182d0f60
+  d_bitmap SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_bitmap stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+  hbmp object_type=7
+  d_bitmap refs=1 formats=2
+  bits DragImageBits size=32x16 off=3,4 hbmp_nonzero=1 key=0xffffffff payload=2048
+  bits nonzero=512 hash=8a330000
+  px[000] 60002d18 60032d18 60062d18 60092d18 600c2d18 600f2d18 60122d18 60152d18 60182d18 601b2d18 601e2d18 60212d18 60242d18 60272d18 602a2d18 602d2d18
+  px[016] 60302d18 60332d18 60362d18 60392d18 603c2d18 603f2d18 60422d18 60452d18 60482d18 604b2d18 604e2d18 60512d18 60542d18 60572d18 605a2d18 605d2d18
+  px[032] 60002a18 60032a18 60062a18 60092a18 600c2a18 600f2a18 60122a18 60152a18 60182a18 601b2a18 601e2a18 60212a18 60242a18 60272a18 602a2a18 602d2a18
+  px[048] 60302a18 60332a18 60362a18 60392a18 603c2a18 603f2a18 60422a18 60452a18 60482a18 604b2a18 604e2a18 60512a18 60542a18 60572a18 605a2a18 605d2a18
+  px[064] 60002718 60032718 60062718 60092718 600c2718 600f2718 60122718 60152718 60182718 601b2718 601e2718 60212718 60242718 60272718 602a2718 602d2718
+  px[080] 60302718 60332718 60362718 60392718 603c2718 603f2718 60422718 60452718 60482718 604b2718 604e2718 60512718 60542718 60572718 605a2718 605d2718
+  px[096] 60002418 60032418 60062418 60092418 600c2418 600f2418 60122418 60152418 60182418 601b2418 601e2418 60212418 60242418 60272418 602a2418 602d2418
+  px[112] 60302418 60332418 60362418 60392418 603c2418 603f2418 60422418 60452418 60482418 604b2418 604e2418 60512418 60542418 60572418 605a2418 605d2418
+  px[128] 60002118 60032118 60062118 60092118 600c2118 600f2118 60122118 60152118 60182118 601b2118 601e2118 60212118 60242118 60272118 602a2118 602d2118
+  px[144] 60302118 60332118 60362118 60392118 603c2118 603f2118 60422118 60452118 60482118 604b2118 604e2118 60512118 60542118 60572118 605a2118 605d2118
+  px[160] 60001e18 60031e18 60061e18 60091e18 600c1e18 600f1e18 60121e18 60151e18 60181e18 601b1e18 601e1e18 60211e18 60241e18 60271e18 602a1e18 602d1e18
+  px[176] 60301e18 60331e18 60361e18 60391e18 603c1e18 603f1e18 60421e18 60451e18 60481e18 604b1e18 604e1e18 60511e18 60541e18 60571e18 605a1e18 605d1e18
+  px[192] 60001b18 60031b18 60061b18 60091b18 600c1b18 600f1b18 60121b18 60151b18 60181b18 601b1b18 601e1b18 60211b18 60241b18 60271b18 602a1b18 602d1b18
+  px[208] 60301b18 60331b18 60361b18 60391b18 603c1b18 603f1b18 60421b18 60451b18 60481b18 604b1b18 604e1b18 60511b18 60541b18 60571b18 605a1b18 605d1b18
+  px[224] 60001818 60031818 60061818 60091818 600c1818 600f1818 60121818 60151818 60181818 601b1818 601e1818 60211818 60241818 60271818 602a1818 602d1818
+  px[240] 60301818 60331818 60361818 60391818 603c1818 603f1818 60421818 60451818 60481818 604b1818 604e1818 60511818 60541818 60571818 605a1818 605d1818
+  px[256] 60001518 60031518 60061518 60091518 600c1518 600f1518 60121518 60151518 60181518 601b1518 601e1518 60211518 60241518 60271518 602a1518 602d1518
+  px[272] 60301518 60331518 60361518 60391518 603c1518 603f1518 60421518 60451518 60481518 604b1518 604e1518 60511518 60541518 60571518 605a1518 605d1518
+  px[288] 60001218 60031218 60061218 60091218 600c1218 600f1218 60121218 60151218 60181218 601b1218 601e1218 60211218 60241218 60271218 602a1218 602d1218
+  px[304] 60301218 60331218 60361218 60391218 603c1218 603f1218 60421218 60451218 60481218 604b1218 604e1218 60511218 60541218 60571218 605a1218 605d1218
+  px[320] 60000f18 60030f18 60060f18 60090f18 600c0f18 600f0f18 60120f18 60150f18 60180f18 601b0f18 601e0f18 60210f18 60240f18 60270f18 602a0f18 602d0f18
+  px[336] 60300f18 60330f18 60360f18 60390f18 603c0f18 603f0f18 60420f18 60450f18 60480f18 604b0f18 604e0f18 60510f18 60540f18 60570f18 605a0f18 605d0f18
+  px[352] 60000c18 60030c18 60060c18 60090c18 600c0c18 600f0c18 60120c18 60150c18 60180c18 601b0c18 601e0c18 60210c18 60240c18 60270c18 602a0c18 602d0c18
+  px[368] 60300c18 60330c18 60360c18 60390c18 603c0c18 603f0c18 60420c18 60450c18 60480c18 604b0c18 604e0c18 60510c18 60540c18 60570c18 605a0c18 605d0c18
+  px[384] 60000918 60030918 60060918 60090918 600c0918 600f0918 60120918 60150918 60180918 601b0918 601e0918 60210918 60240918 60270918 602a0918 602d0918
+  px[400] 60300918 60330918 60360918 60390918 603c0918 603f0918 60420918 60450918 60480918 604b0918 604e0918 60510918 60540918 60570918 605a0918 605d0918
+  px[416] 60000618 60030618 60060618 60090618 600c0618 600f0618 60120618 60150618 60180618 601b0618 601e0618 60210618 60240618 60270618 602a0618 602d0618
+  px[432] 60300618 60330618 60360618 60390618 603c0618 603f0618 60420618 60450618 60480618 604b0618 604e0618 60510618 60540618 60570618 605a0618 605d0618
+  px[448] 60000318 60030318 60060318 60090318 600c0318 600f0318 60120318 60150318 60180318 601b0318 601e0318 60210318 60240318 60270318 602a0318 602d0318
+  px[464] 60300318 60330318 60360318 60390318 603c0318 603f0318 60420318 60450318 60480318 604b0318 604e0318 60510318 60540318 60570318 605a0318 605d0318
+  px[480] 60000018 60030018 60060018 60090018 600c0018 600f0018 60120018 60150018 60180018 601b0018 601e0018 60210018 60240018 60270018 602a0018 602d0018
+  px[496] 60300018 60330018 60360018 60390018 603c0018 603f0018 60420018 60450018 60480018 604b0018 604e0018 60510018 60540018 60570018 605a0018 605d0018
+ifb_dib32_shdi_after: size=32x16 off=3,4 hbmp_same=1 key=0xffffffff
+ifb_again:
+  d_bitmap SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_bitmap data DragImageBits size=2072 head=20000000100000000300000004000000ba01054effffffff182d0060182d0360182d0660182d0960182d0c60182d0f60
+  d_bitmap SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_bitmap stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+  hbmp2 object_type=7
+  d_bitmap refs=1 formats=2
+dth_enter_full:
+  d_bitmap GetData Shell IDList Array tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap GetData IsShowingText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap GetData UsingDefaultDragImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap GetData DragSourceHelperFlags tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap GetData DisableDragText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap GetData DropDescription tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap SetData IsShowingLayered tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_bitmap data IsShowingLayered size=4 head=01000000
+  d_bitmap SetData DragWindow tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_bitmap data DragWindow size=4 head=a400db00
+  d_bitmap GetData DisableDragText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap GetData DropDescription tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  hr=0x00000000
+  d_bitmap refs=2 formats=4
+dth_over:
+  d_bitmap GetData DisableDragText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap GetData DropDescription tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  hr=0x00000000
+dth_over_null_pt:
+  hr=0x80070057
+dth_show_false:
+  hr=0x00000000
+dth_show_true:
+  hr=0x00000000
+dth_drop:
+  d_bitmap SetData IsShowingLayered tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_bitmap data IsShowingLayered size=4 head=00000000
+  d_bitmap SetData IsShowingText tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_bitmap data IsShowingText size=4 head=00000000
+  hr=0x00000000
+  d_bitmap refs=1 formats=5
+dth_enter_again:
+  d_bitmap GetData Shell IDList Array tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap GetData IsShowingText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> S_OK
+  d_bitmap GetData UsingDefaultDragImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap GetData DragSourceHelperFlags tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap GetData DisableDragText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap GetData DropDescription tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap GetData DragContext tymed=0x4 aspect=1 lindex=-1 ptd=0 -> S_OK
+  d_bitmap GetData stream pos_before=0
+  d_bitmap GetData DragImageBits tymed=0x1 aspect=1 lindex=-1 ptd=0 -> S_OK
+  d_bitmap SetData IsShowingLayered tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_bitmap data IsShowingLayered size=4 head=01000000
+  d_bitmap SetData DragWindow tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_bitmap data DragWindow size=4 head=a400dc00
+  d_bitmap GetData DisableDragText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_bitmap GetData DropDescription tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  hr=0x00000000
+dth_leave:
+  d_bitmap SetData IsShowingLayered tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_bitmap data IsShowingLayered size=4 head=00000000
+  d_bitmap SetData IsShowingText tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_bitmap data IsShowingText size=4 head=00000000
+  hr=0x00000000
+  d_bitmap refs=1 formats=5
+dth_leave_again:
+  hr=0x00000000
+ifb_setdata_fails:
+  d_setfail SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x80004001
+  d_setfail data DragImageBits size=2072 head=20000000100000000300000004000000ed0105f0ffffffff182d0060182d0360182d0660182d0960182d0c60182d0f60
+  hr=0x80004001
+  hbmp3 object_type=7
+  d_setfail refs=1 formats=0
+ifb_dib24:
+  d_dib24 SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_dib24 data DragImageBits size=2072 head=20000000100000000300000004000000ba010552ffffffff272727bf272727bf272727bf272727bf272727bf272727bf
+  d_dib24 SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_dib24 stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+  hbmp4 object_type=7
+  bits DragImageBits size=32x16 off=3,4 hbmp_nonzero=1 key=0xffffffff payload=2048
+  bits nonzero=512 hash=95c0e000
+ifb_zero_size:
+  hr=0x80004005
+  hbmp5 object_type=7
+ifb_colorkey:
+  d_colorkey SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_colorkey data DragImageBits size=2072 head=20000000100000000300000004000000ec010548ff00ff00182d0060182d0360182d0660182d0960182d0c60182d0f60
+  d_colorkey SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_colorkey stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+  bits DragImageBits size=32x16 off=3,4 hbmp_nonzero=1 key=0xff00ff payload=2048
+  bits nonzero=512 hash=8a330000
+ifb_bogus_hbmp:
+  d_bogus_hbmp SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_bogus_hbmp data DragImageBits size=2072 head=20000000100000000300000004000000ad0bad0bffffffff000000000000000000000000000000000000000000000000
+  d_bogus_hbmp SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_bogus_hbmp stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+  d_bogus_hbmp refs=1 formats=2
+ifb_alpha_ramp:
+  d_ramp SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_ramp data DragImageBits size=1048 head=10000000100000000000000000000000b40105ebffffffff0b7cb4b40a96b4b40ab1b5b50917b6b60831b7b7084cb7b7
+  d_ramp SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_ramp stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+  bits DragImageBits size=16x16 off=0,0 hbmp_nonzero=1 key=0xffffffff payload=1024
+  bits nonzero=255 hash=8402d7d1
+  px[000] b4b47c0b b4b4960a b5b5b10a b6b61709 b7b73108 b7b74c08 b8b86707 b9b98206 baba9d06 babab805 bbbb1904 bcbc3503 bdbd5003 bdbd6c02 bebe8801 bfbfa400
+  px[016] a8a83f15 a8a85814 a9a97114 aaaa8a13 ababa313 abab1112 acac2a11 adad4311 aeae5d10 aeae760f afaf900f b0b0aa0e b1b1140e b1b12d0d b2b2470c b3b3620c
+  px[032] 9c9c0a1d 9c9c211d 9d9d381c 9e9e4f1c 9f9f661b 9f9f7d1b a0a0951a a1a10c1a a2a22419 a2a23b19 a3a35318 a4a46b18 a5a58417 a5a59c16 a6a60f16 a7a72715
+  px[048] 90906c24 90908123 91910623 92921b23 93933122 93934622 94945c21 95957221 96968821 96960820 97971e20 9898341f 99994b1f 9999611e 9a9a781e 9b9b8f1e
+  px[064] 84843a29 84844d29 85856129 86867528 87870328 87871628 88882a27 89893e27 8a8a5227 8a8a6626 8b8b7b26 8c8c0426 8d8d1925 8d8d2d25 8e8e4225 8f8f5724
+  px[080] 78780f2d 7878212d 7979332c 7a7a452c 7b7b572c 7b7b692c 7c7c7c2c 7d7d122b 7e7e242b 7e7e362b 7f7f492b 80805c2a 81816f2a 8181012a 8282142a 83832729
+  px[096] 6c6c582f 6c6c682f 6d6d0c2f 6e6e1c2f 6f6f2c2f 6f6f3c2e 70704d2e 71715e2e 72726f2e 72720d2e 73731e2e 74742f2e 7575402e 7575512d 7676632d 7777752d
+  px[112] 60603030 60603e30 61614d30 62625c30 63630830 63631730 64642530 65653430 66664330 66665230 67676230 68680a30 69691930 6969282f 6a6a382f 6b6b482f
+  px[128] 5454102f 54541c2f 5555292f 56563630 57574330 5757502f 58580530 59591230 5a5a1f30 5a5a2c30 5b5b3a30 5c5c4830 5d5d5630 5d5d0730 5e5e1430 5f5f2230
+  px[144] 48483f2d 4848022d 49490c2d 4a4a172e 4b4b222e 4b4b2d2e 4c4c392e 4d4d452e 4e4e032f 4e4e0e2e 4f4f1a2e 5050262f 5151322f 51513e2f 52524a2f 5353042f
+  px[160] 3c3c222a 3c3c2b29 3d3d342a 3e3e3e2a 3f3f092b 3f3f122a 40401c2b 4141262b 4242302c 4242392b 4343012c 44440b2c 4545152c 45451f2c 46462a2d 4747342d
+  px[176] 30300c24 30301324 31311b25 32322325 33332b26 33333226 34340726 35350e27 36361627 36361e27 37372727 38383028 39393928 39390828 3a3a1029 3b3b1929
+  px[192] 2424221e 2424031d 2525091e 26260f1f 2727151f 27271a1f 28282120 29292721 2a2a0421 2a2a0b21 2b2b1122 2c2c1822 2d2d1f23 2d2d2523 2e2e2d23 2f2f0524
+  px[208] 18180f15 18181315 19191716 1a1a0217 1b1b0618 1b1b0a17 1c1c0e18 1d1d1319 1e1e181a 1e1e1c1a 1f1f031a 2020071b 21210c1c 2121111c 2222171c 23231c1d
+  px[224] 0c0c040c 0c0c060c 0d0d080d 0e0e0b0d 0f0f0e0e 0f0f010e 1010030f 11110610 12120911 12120c11 13130f11 14141312 15150113 15150513 16160814 17170c15
+  px[240] bfbf00bf 00000000 01010101 02020102 03030203 03030303 04040404 05050105 06060106 06060206 07070407 08080508 09090709 09090809 0a0a010a 0b0b020b
+ifb_size_smaller_than_bitmap:
+  d_ramp_8x4 SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_ramp_8x4 data DragImageBits size=152 head=08000000040000000000000000000000ba010556ffffffff1e2224241d0324241e0925251f0f26261f1527271f1a2727
+  d_ramp_8x4 SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_ramp_8x4 stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+  bits DragImageBits size=8x4 off=0,0 hbmp_nonzero=1 key=0xffffffff payload=128
+  bits nonzero=31 hash=b8ecd966
+  px[000] 2424221e 2424031d 2525091e 26260f1f 2727151f 27271a1f 28282120 29292721 18180f15 18181315 19191716 1a1a0217 1b1b0618 1b1b0a17 1c1c0e18 1d1d1319
+  px[016] 0c0c040c 0c0c060c 0d0d080d 0e0e0b0d 0f0f0e0e 0f0f010e 1010030f 11110610 bfbf00bf 00000000 01010101 02020102 03030203 03030303 04040404 05050105
+ifb_size_larger_than_bitmap:
+  d_ramp_20x18 SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_ramp_20x18 data DragImageBits size=1464 head=14000000120000000000000000000000ed0105f7ffffffff000000000000000000000000000000000000000000000000
+  d_ramp_20x18 SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_ramp_20x18 stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+  bits DragImageBits size=20x18 off=0,0 hbmp_nonzero=1 key=0xffffffff payload=1440
+  bits nonzero=255 hash=26796051
+  px[000] 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+  px[016] 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+  px[032] 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 b4b47c0b b4b4960a b5b5b10a b6b61709 b7b73108 b7b74c08 b8b86707 b9b98206
+  px[048] baba9d06 babab805 bbbb1904 bcbc3503 bdbd5003 bdbd6c02 bebe8801 bfbfa400 00000000 00000000 00000000 00000000 a8a83f15 a8a85814 a9a97114 aaaa8a13
+  px[064] ababa313 abab1112 acac2a11 adad4311 aeae5d10 aeae760f afaf900f b0b0aa0e b1b1140e b1b12d0d b2b2470c b3b3620c 00000000 00000000 00000000 00000000
+  px[080] 9c9c0a1d 9c9c211d 9d9d381c 9e9e4f1c 9f9f661b 9f9f7d1b a0a0951a a1a10c1a a2a22419 a2a23b19 a3a35318 a4a46b18 a5a58417 a5a59c16 a6a60f16 a7a72715
+  px[096] 00000000 00000000 00000000 00000000 90906c24 90908123 91910623 92921b23 93933122 93934622 94945c21 95957221 96968821 96960820 97971e20 9898341f
+  px[112] 99994b1f 9999611e 9a9a781e 9b9b8f1e 00000000 00000000 00000000 00000000 84843a29 84844d29 85856129 86867528 87870328 87871628 88882a27 89893e27
+  px[128] 8a8a5227 8a8a6626 8b8b7b26 8c8c0426 8d8d1925 8d8d2d25 8e8e4225 8f8f5724 00000000 00000000 00000000 00000000 78780f2d 7878212d 7979332c 7a7a452c
+  px[144] 7b7b572c 7b7b692c 7c7c7c2c 7d7d122b 7e7e242b 7e7e362b 7f7f492b 80805c2a 81816f2a 8181012a 8282142a 83832729 00000000 00000000 00000000 00000000
+  px[160] 6c6c582f 6c6c682f 6d6d0c2f 6e6e1c2f 6f6f2c2f 6f6f3c2e 70704d2e 71715e2e 72726f2e 72720d2e 73731e2e 74742f2e 7575402e 7575512d 7676632d 7777752d
+  px[176] 00000000 00000000 00000000 00000000 60603030 60603e30 61614d30 62625c30 63630830 63631730 64642530 65653430 66664330 66665230 67676230 68680a30
+  px[192] 69691930 6969282f 6a6a382f 6b6b482f 00000000 00000000 00000000 00000000 5454102f 54541c2f 5555292f 56563630 57574330 5757502f 58580530 59591230
+  px[208] 5a5a1f30 5a5a2c30 5b5b3a30 5c5c4830 5d5d5630 5d5d0730 5e5e1430 5f5f2230 00000000 00000000 00000000 00000000 48483f2d 4848022d 49490c2d 4a4a172e
+  px[224] 4b4b222e 4b4b2d2e 4c4c392e 4d4d452e 4e4e032f 4e4e0e2e 4f4f1a2e 5050262f 5151322f 51513e2f 52524a2f 5353042f 00000000 00000000 00000000 00000000
+  px[240] 3c3c222a 3c3c2b29 3d3d342a 3e3e3e2a 3f3f092b 3f3f122a 40401c2b 4141262b 4242302c 4242392b 4343012c 44440b2c 4545152c 45451f2c 46462a2d 4747342d
+  px[256] 00000000 00000000 00000000 00000000 30300c24 30301324 31311b25 32322325 33332b26 33333226 34340726 35350e27 36361627 36361e27 37372727 38383028
+  px[272] 39393928 39390828 3a3a1029 3b3b1929 00000000 00000000 00000000 00000000 2424221e 2424031d 2525091e 26260f1f 2727151f 27271a1f 28282120 29292721
+  px[288] 2a2a0421 2a2a0b21 2b2b1122 2c2c1822 2d2d1f23 2d2d2523 2e2e2d23 2f2f0524 00000000 00000000 00000000 00000000 18180f15 18181315 19191716 1a1a0217
+  px[304] 1b1b0618 1b1b0a17 1c1c0e18 1d1d1319 1e1e181a 1e1e1c1a 1f1f031a 2020071b 21210c1c 2121111c 2222171c 23231c1d 00000000 00000000 00000000 00000000
+  px[320] 0c0c040c 0c0c060c 0d0d080d 0e0e0b0d 0f0f0e0e 0f0f010e 1010030f 11110610 12120911 12120c11 13130f11 14141312 15150113 15150513 16160814 17170c15
+  px[336] 00000000 00000000 00000000 00000000 bfbf00bf 00000000 01010101 02020102 03030203 03030303 04040404 05050105 06060106 06060206 07070407 08080508
+  px[352] 09090709 09090809 0a0a010a 0b0b020b 00000000 00000000 00000000 00000000
+ifb_negative_size:
+  hr=0x80004005
+ifb_offset_outside:
+  d_offset_outside SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_offset_outside data DragImageBits size=1048 head=1000000010000000fbffffff28000000ec01054dffffffff0b7cb4b40a96b4b40ab1b5b50917b6b60831b7b7084cb7b7
+  d_offset_outside SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_offset_outside stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+  bits DragImageBits size=16x16 off=-5,40 hbmp_nonzero=1 key=0xffffffff payload=1024
+  bits nonzero=255 hash=8402d7d1
+dth_other_object_enter:
+  d_ramp GetData Shell IDList Array tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_ramp GetData IsShowingText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_ramp GetData UsingDefaultDragImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_ramp GetData DragSourceHelperFlags tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_ramp GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_ramp GetData DisableDragText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_ramp GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_ramp GetData DropDescription tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_ramp SetData IsShowingLayered tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_ramp data IsShowingLayered size=4 head=01000000
+  d_ramp SetData DragWindow tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_ramp data DragWindow size=4 head=a400dd00
+  d_ramp GetData DisableDragText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_ramp GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_ramp GetData DropDescription tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  hr=0x00000000
+dth_other_object_leave:
+  d_ramp SetData IsShowingLayered tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_ramp data IsShowingLayered size=4 head=00000000
+  d_ramp SetData IsShowingText tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_ramp data IsShowingText size=4 head=00000000
+  hr=0x00000000
+px_alpha_mixed:
+  px_alpha_mixed SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  px_alpha_mixed data DragImageBits size=1048 head=10000000100000000000000000000000cc0105bfffffffffb400b4b400000000bfbfbfbf3e570fbf656e57bf878099b7
+  px_alpha_mixed SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  px_alpha_mixed stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+  bits DragImageBits size=16x16 off=0,0 hbmp_nonzero=1 key=0xffffffff payload=1024
+  bits nonzero=243 hash=973163ec
+  px[000] b4b400b4 00000000 bfbfbfbf bf0f573e bf576e65 b7998087 bf299cb4 bf71b41d bfba0c44 bf43236c bb883990 bf1551bb bf5d6824 bfa57f4b bf2f9673 bf77ae9a
+  px[016] bfbf00bf a8000000 bfbfbfbf bf036302 bf4b7a2a bf939151 ac1a986d bf6500a0 bfae1809 bf372f30 bf7f4658 b0085675 bf5174a7 bf998b0f bf23a237 bf6bba5f
+  px[032] bfbf00bf 00000000 9d9d9d9d bfb66f85 bf3f86ad bf889d15 bf11b43d a14b0b55 bfa2248c bf2b3bb4 bf73521c bfbc6944 a53c6f5d bf8e9793 bf17aeba bf5f0623
+  px[048] bfbf00bf 00000000 bfbfbfbf 92825e38 bf339271 bf7ca999 bf050101 bf4d1829 9676253f bf1f4778 bf675e9f bfb07508 bf398c30 99688346 bf0bba7f bf5312a6
+  px[064] bfbf00bf 00000000 bfbfbfbf bf9e870e 871c7026 bf70b55d bfb80d85 bf4124ac bf8a3b15 8a0e3c2c bf5c6a64 bfa4818b bf2d98b3 bf76af1b 8e8d0532 bf471e6a
+  px[080] 78780078 00000000 bfbfbfbf bf929391 bf1baab9 7b400116 bfac1949 bf353070 bf7e4798 bf075f00 7f354e1b bf988d50 bf21a477 bf6abb9f bfb21307 83291d20
+  px[096] bfbf00bf 6c000000 bfbfbfbf bf869f56 bf0fb67d bf580ea5 705e1608 bf2a3c35 bf72535c bfba6a84 bf4482ab 74555d0c bf15b03b bf5e0863 bfa61f8b bf3036b2
+  px[112] bfbf00bf 00000000 61616161 bf7aab1a bf030341 bf4c1a69 bf943190 65102662 bf665f21 bfae7648 bf388e70 bf80a597 69056769 bf521427 bf9a2b4f bf244276
+  px[128] bfbf00bf 00000000 bfbfbfbf 56325247 bfb70f06 bf40262d bf883d55 bf12547c 5a2b334d bfa2820c bf2c9934 bf74b15c bfbd0983 5d221053 bf8e3713 bf184e3b
+  px[144] bfbf00bf 00000000 bfbfbfbf bf620361 4b430b36 bf3432b1 bf7c4919 bf066041 bf4e7768 4e3e3a3b bf20a5b7 bf68bd20 bfb11547 bf3a2c6f 52381d41 bf0c5abe
+  px[160] 3c3c003c 00000000 bfbfbfbf bf560f26 bf9f274d 3f0e1527 bf70559c bfb96c05 bf42832d bf8b9a54 43073f2c bf5c09a3 bfa5210c bf2e3833 bf764f5b 47472631
+  px[176] bfbf00bf 30000000 bfbfbfbf bf4a1ba9 bf933212 bf1c4a39 341c1b1b bfad7888 bf368fb0 bf7fa618 bf08bd40 3818071f bf992d8f bf2244b7 bf6a5b1f bfb37247
+  px[192] bfbf00bf 00000000 25252525 bf3e276d bf873e95 bf1056bd bf596d25 29231d11 bf2a9b74 bf73b29c bfbb0a04 bf44212c 2d220e14 bf16507b bf5f67a2 bfa77e0b
+  px[208] bfbf00bf 00000000 bfbfbfbf 1a070707 bf7b4a59 bf046181 bf4d79a8 bf959011 1e051b09 bf67be60 bfaf1688 bf382daf bf814418 2102100b bf537367 bf9b8a8e
+  px[224] bfbf00bf 00000000 bfbfbfbf bf273fb5 0f090703 bfb76d45 bf41856d bf899c94 bf12b3bc 12090104 bfa3224c bf2d3973 bf75509b bfbd6703 16090f05 bf8f9653
+  px[240] bfbf00bf 00000000 bfbfbfbf bf1b4b79 bf6362a1 03030201 bf359031 bf7da859 bf06bf80 bf4f17a8 07060201 bf214538 bf695c5f bfb17387 bf3b8bae 0b080a02
+px_alpha_all_zero:
+  px_alpha_all_zero SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  px_alpha_all_zero data DragImageBits size=1048 head=10000000100000000000000000000000ba01055cffffffffbf00bfbf00000000bfbfbfbf3e570fbf656e57bf8d859fbf
+  px_alpha_all_zero SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  px_alpha_all_zero stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+  bits DragImageBits size=16x16 off=0,0 hbmp_nonzero=1 key=0xffffffff payload=1024
+  bits nonzero=240 hash=80c5b0c0
+  px[000] bfbf00bf 00000000 bfbfbfbf bf0f573e bf576e65 bf9f858d bf299cb4 bf71b41d bfba0c44 bf43236c bf8b3a93 bf1551bb bf5d6824 bfa57f4b bf2f9673 bf77ae9a
+  px[016] bfbf00bf 00000000 bfbfbfbf bf036302 bf4b7a2a bf939151 bf1da879 bf6500a0 bfae1809 bf372f30 bf7f4658 bf095d7f bf5174a7 bf998b0f bf23a237 bf6bba5f
+  px[032] bfbf00bf 00000000 bfbfbfbf bfb66f85 bf3f86ad bf889d15 bf11b43d bf590c64 bfa2248c bf2b3bb4 bf73521c bfbc6944 bf45806b bf8e9793 bf17aeba bf5f0623
+  px[048] bfbf00bf 00000000 bfbfbfbf bfaa7b4a bf339271 bf7ca999 bf050101 bf4d1829 bf963050 bf1f4778 bf675e9f bfb07508 bf398c30 bf82a357 bf0bba7f bf5312a6
+  px[064] bfbf00bf 00000000 bfbfbfbf bf9e870e bf279e35 bf70b55d bfb80d85 bf4124ac bf8a3b15 bf13533c bf5c6a64 bfa4818b bf2d98b3 bf76af1b bfbe0743 bf471e6a
+  px[080] bfbf00bf 00000000 bfbfbfbf bf929391 bf1baab9 bf640221 bfac1949 bf353070 bf7e4798 bf075f00 bf507628 bf988d50 bf21a477 bf6abb9f bfb21307 bf3b2a2f
+  px[096] bfbf00bf 00000000 bfbfbfbf bf869f56 bf0fb67d bf580ea5 bfa0250d bf2a3c35 bf72535c bfba6a84 bf4482ab bf8c9914 bf15b03b bf5e0863 bfa61f8b bf3036b2
+  px[112] bfbf00bf 00000000 bfbfbfbf bf7aab1a bf030341 bf4c1a69 bf943190 bf1e48b8 bf665f21 bfae7648 bf388e70 bf80a597 bf09bcbf bf521427 bf9a2b4f bf244276
+  px[128] bfbf00bf 00000000 bfbfbfbf bf6eb79d bfb70f06 bf40262d bf883d55 bf12547c bf5a6ba4 bfa2820c bf2c9934 bf74b15c bfbd0983 bf4620ab bf8e3713 bf184e3b
+  px[144] bfbf00bf 00000000 bfbfbfbf bf620361 bfab1b89 bf3432b1 bf7c4919 bf066041 bf4e7768 bf968e90 bf20a5b7 bf68bd20 bfb11547 bf3a2c6f bf824396 bf0c5abe
+  px[160] bfbf00bf 00000000 bfbfbfbf bf560f26 bf9f274d bf283e75 bf70559c bfb96c05 bf42832d bf8b9a54 bf14b17c bf5c09a3 bfa5210c bf2e3833 bf764f5b bfbf6682
+  px[176] bfbf00bf 00000000 bfbfbfbf bf4a1ba9 bf933212 bf1c4a39 bf646161 bfad7888 bf368fb0 bf7fa618 bf08bd40 bf501567 bf992d8f bf2244b7 bf6a5b1f bfb37247
+  px[192] bfbf00bf 00000000 bfbfbfbf bf3e276d bf873e95 bf1056bd bf596d25 bfa1844d bf2a9b74 bf73b29c bfbb0a04 bf44212c bf8d3853 bf16507b bf5f67a2 bfa77e0b
+  px[208] bfbf00bf 00000000 bfbfbfbf bf323332 bf7b4a59 bf046181 bf4d79a8 bf959011 bf1ea738 bf67be60 bfaf1688 bf382daf bf814418 bf0a5c3f bf537367 bf9b8a8e
+  px[224] bfbf00bf 00000000 bfbfbfbf bf273fb5 bf6f561e bfb76d45 bf41856d bf899c94 bf12b3bc bf5b0b24 bfa3224c bf2d3973 bf75509b bfbd6703 bf477f2b bf8f9653
+  px[240] bfbf00bf 00000000 bfbfbfbf bf1b4b79 bf6362a1 bfab7909 bf359031 bf7da859 bf06bf80 bf4f17a8 bf972e10 bf214538 bf695c5f bfb17387 bf3b8bae bf83a217
+px_alpha_all_zero_key:
+  px_alpha_all_zero_key SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  px_alpha_all_zero_key data DragImageBits size=1048 head=100000001000000000000000000000001d020586ff00ff000000000000000000bfbfbfbf3e570fbf656e57bf8d859fbf
+  px_alpha_all_zero_key SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  px_alpha_all_zero_key stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+  bits DragImageBits size=16x16 off=0,0 hbmp_nonzero=1 key=0xff00ff payload=1024
+  bits nonzero=224 hash=f0770ab0
+  px[000] 00000000 00000000 bfbfbfbf bf0f573e bf576e65 bf9f858d bf299cb4 bf71b41d bfba0c44 bf43236c bf8b3a93 bf1551bb bf5d6824 bfa57f4b bf2f9673 bf77ae9a
+  px[016] 00000000 00000000 bfbfbfbf bf036302 bf4b7a2a bf939151 bf1da879 bf6500a0 bfae1809 bf372f30 bf7f4658 bf095d7f bf5174a7 bf998b0f bf23a237 bf6bba5f
+  px[032] 00000000 00000000 bfbfbfbf bfb66f85 bf3f86ad bf889d15 bf11b43d bf590c64 bfa2248c bf2b3bb4 bf73521c bfbc6944 bf45806b bf8e9793 bf17aeba bf5f0623
+  px[048] 00000000 00000000 bfbfbfbf bfaa7b4a bf339271 bf7ca999 bf050101 bf4d1829 bf963050 bf1f4778 bf675e9f bfb07508 bf398c30 bf82a357 bf0bba7f bf5312a6
+  px[064] 00000000 00000000 bfbfbfbf bf9e870e bf279e35 bf70b55d bfb80d85 bf4124ac bf8a3b15 bf13533c bf5c6a64 bfa4818b bf2d98b3 bf76af1b bfbe0743 bf471e6a
+  px[080] 00000000 00000000 bfbfbfbf bf929391 bf1baab9 bf640221 bfac1949 bf353070 bf7e4798 bf075f00 bf507628 bf988d50 bf21a477 bf6abb9f bfb21307 bf3b2a2f
+  px[096] 00000000 00000000 bfbfbfbf bf869f56 bf0fb67d bf580ea5 bfa0250d bf2a3c35 bf72535c bfba6a84 bf4482ab bf8c9914 bf15b03b bf5e0863 bfa61f8b bf3036b2
+  px[112] 00000000 00000000 bfbfbfbf bf7aab1a bf030341 bf4c1a69 bf943190 bf1e48b8 bf665f21 bfae7648 bf388e70 bf80a597 bf09bcbf bf521427 bf9a2b4f bf244276
+  px[128] 00000000 00000000 bfbfbfbf bf6eb79d bfb70f06 bf40262d bf883d55 bf12547c bf5a6ba4 bfa2820c bf2c9934 bf74b15c bfbd0983 bf4620ab bf8e3713 bf184e3b
+  px[144] 00000000 00000000 bfbfbfbf bf620361 bfab1b89 bf3432b1 bf7c4919 bf066041 bf4e7768 bf968e90 bf20a5b7 bf68bd20 bfb11547 bf3a2c6f bf824396 bf0c5abe
+  px[160] 00000000 00000000 bfbfbfbf bf560f26 bf9f274d bf283e75 bf70559c bfb96c05 bf42832d bf8b9a54 bf14b17c bf5c09a3 bfa5210c bf2e3833 bf764f5b bfbf6682
+  px[176] 00000000 00000000 bfbfbfbf bf4a1ba9 bf933212 bf1c4a39 bf646161 bfad7888 bf368fb0 bf7fa618 bf08bd40 bf501567 bf992d8f bf2244b7 bf6a5b1f bfb37247
+  px[192] 00000000 00000000 bfbfbfbf bf3e276d bf873e95 bf1056bd bf596d25 bfa1844d bf2a9b74 bf73b29c bfbb0a04 bf44212c bf8d3853 bf16507b bf5f67a2 bfa77e0b
+  px[208] 00000000 00000000 bfbfbfbf bf323332 bf7b4a59 bf046181 bf4d79a8 bf959011 bf1ea738 bf67be60 bfaf1688 bf382daf bf814418 bf0a5c3f bf537367 bf9b8a8e
+  px[224] 00000000 00000000 bfbfbfbf bf273fb5 bf6f561e bfb76d45 bf41856d bf899c94 bf12b3bc bf5b0b24 bfa3224c bf2d3973 bf75509b bfbd6703 bf477f2b bf8f9653
+  px[240] 00000000 00000000 bfbfbfbf bf1b4b79 bf6362a1 bfab7909 bf359031 bf7da859 bf06bf80 bf4f17a8 bf972e10 bf214538 bf695c5f bfb17387 bf3b8bae bf83a217
+px_alpha_mixed_key:
+  px_alpha_mixed_key SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  px_alpha_mixed_key data DragImageBits size=1048 head=10000000100000000000000000000000ec010552ff00ff000000000000000000bfbfbfbf3e570fbf656e57bf878099b7
+  px_alpha_mixed_key SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  px_alpha_mixed_key stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+  bits DragImageBits size=16x16 off=0,0 hbmp_nonzero=1 key=0xff00ff payload=1024
+  bits nonzero=227 hash=50f10c67
+  px[000] 00000000 00000000 bfbfbfbf bf0f573e bf576e65 b7998087 bf299cb4 bf71b41d bfba0c44 bf43236c bb883990 bf1551bb bf5d6824 bfa57f4b bf2f9673 bf77ae9a
+  px[016] 00000000 a8000000 bfbfbfbf bf036302 bf4b7a2a bf939151 ac1a986d bf6500a0 bfae1809 bf372f30 bf7f4658 b0085675 bf5174a7 bf998b0f bf23a237 bf6bba5f
+  px[032] 00000000 00000000 9d9d9d9d bfb66f85 bf3f86ad bf889d15 bf11b43d a14b0b55 bfa2248c bf2b3bb4 bf73521c bfbc6944 a53c6f5d bf8e9793 bf17aeba bf5f0623
+  px[048] 00000000 00000000 bfbfbfbf 92825e38 bf339271 bf7ca999 bf050101 bf4d1829 9676253f bf1f4778 bf675e9f bfb07508 bf398c30 99688346 bf0bba7f bf5312a6
+  px[064] 00000000 00000000 bfbfbfbf bf9e870e 871c7026 bf70b55d bfb80d85 bf4124ac bf8a3b15 8a0e3c2c bf5c6a64 bfa4818b bf2d98b3 bf76af1b 8e8d0532 bf471e6a
+  px[080] 00000000 00000000 bfbfbfbf bf929391 bf1baab9 7b400116 bfac1949 bf353070 bf7e4798 bf075f00 7f354e1b bf988d50 bf21a477 bf6abb9f bfb21307 83291d20
+  px[096] 00000000 6c000000 bfbfbfbf bf869f56 bf0fb67d bf580ea5 705e1608 bf2a3c35 bf72535c bfba6a84 bf4482ab 74555d0c bf15b03b bf5e0863 bfa61f8b bf3036b2
+  px[112] 00000000 00000000 61616161 bf7aab1a bf030341 bf4c1a69 bf943190 65102662 bf665f21 bfae7648 bf388e70 bf80a597 69056769 bf521427 bf9a2b4f bf244276
+  px[128] 00000000 00000000 bfbfbfbf 56325247 bfb70f06 bf40262d bf883d55 bf12547c 5a2b334d bfa2820c bf2c9934 bf74b15c bfbd0983 5d221053 bf8e3713 bf184e3b
+  px[144] 00000000 00000000 bfbfbfbf bf620361 4b430b36 bf3432b1 bf7c4919 bf066041 bf4e7768 4e3e3a3b bf20a5b7 bf68bd20 bfb11547 bf3a2c6f 52381d41 bf0c5abe
+  px[160] 00000000 00000000 bfbfbfbf bf560f26 bf9f274d 3f0e1527 bf70559c bfb96c05 bf42832d bf8b9a54 43073f2c bf5c09a3 bfa5210c bf2e3833 bf764f5b 47472631
+  px[176] 00000000 30000000 bfbfbfbf bf4a1ba9 bf933212 bf1c4a39 341c1b1b bfad7888 bf368fb0 bf7fa618 bf08bd40 3818071f bf992d8f bf2244b7 bf6a5b1f bfb37247
+  px[192] 00000000 00000000 25252525 bf3e276d bf873e95 bf1056bd bf596d25 29231d11 bf2a9b74 bf73b29c bfbb0a04 bf44212c 2d220e14 bf16507b bf5f67a2 bfa77e0b
+  px[208] 00000000 00000000 bfbfbfbf 1a070707 bf7b4a59 bf046181 bf4d79a8 bf959011 1e051b09 bf67be60 bfaf1688 bf382daf bf814418 2102100b bf537367 bf9b8a8e
+  px[224] 00000000 00000000 bfbfbfbf bf273fb5 0f090703 bfb76d45 bf41856d bf899c94 bf12b3bc 12090104 bfa3224c bf2d3973 bf75509b bfbd6703 16090f05 bf8f9653
+  px[240] 00000000 00000000 bfbfbfbf bf1b4b79 bf6362a1 03030201 bf359031 bf7da859 bf06bf80 bf4f17a8 07060201 bf214538 bf695c5f bfb17387 bf3b8bae 0b080a02
+px_alpha_all_ff:
+  px_alpha_all_ff SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  px_alpha_all_ff data DragImageBits size=1048 head=10000000100000000000000000000000cc0105c3ffffffffbf00bfbf000000bfbfbfbfbf3e570fbf656e57bf8d859fbf
+  px_alpha_all_ff SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  px_alpha_all_ff stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+  bits DragImageBits size=16x16 off=0,0 hbmp_nonzero=1 key=0xffffffff payload=1024
+  bits nonzero=256 hash=70c5b0c0
+  px[000] bfbf00bf bf000000 bfbfbfbf bf0f573e bf576e65 bf9f858d bf299cb4 bf71b41d bfba0c44 bf43236c bf8b3a93 bf1551bb bf5d6824 bfa57f4b bf2f9673 bf77ae9a
+  px[016] bfbf00bf bf000000 bfbfbfbf bf036302 bf4b7a2a bf939151 bf1da879 bf6500a0 bfae1809 bf372f30 bf7f4658 bf095d7f bf5174a7 bf998b0f bf23a237 bf6bba5f
+  px[032] bfbf00bf bf000000 bfbfbfbf bfb66f85 bf3f86ad bf889d15 bf11b43d bf590c64 bfa2248c bf2b3bb4 bf73521c bfbc6944 bf45806b bf8e9793 bf17aeba bf5f0623
+  px[048] bfbf00bf bf000000 bfbfbfbf bfaa7b4a bf339271 bf7ca999 bf050101 bf4d1829 bf963050 bf1f4778 bf675e9f bfb07508 bf398c30 bf82a357 bf0bba7f bf5312a6
+  px[064] bfbf00bf bf000000 bfbfbfbf bf9e870e bf279e35 bf70b55d bfb80d85 bf4124ac bf8a3b15 bf13533c bf5c6a64 bfa4818b bf2d98b3 bf76af1b bfbe0743 bf471e6a
+  px[080] bfbf00bf bf000000 bfbfbfbf bf929391 bf1baab9 bf640221 bfac1949 bf353070 bf7e4798 bf075f00 bf507628 bf988d50 bf21a477 bf6abb9f bfb21307 bf3b2a2f
+  px[096] bfbf00bf bf000000 bfbfbfbf bf869f56 bf0fb67d bf580ea5 bfa0250d bf2a3c35 bf72535c bfba6a84 bf4482ab bf8c9914 bf15b03b bf5e0863 bfa61f8b bf3036b2
+  px[112] bfbf00bf bf000000 bfbfbfbf bf7aab1a bf030341 bf4c1a69 bf943190 bf1e48b8 bf665f21 bfae7648 bf388e70 bf80a597 bf09bcbf bf521427 bf9a2b4f bf244276
+  px[128] bfbf00bf bf000000 bfbfbfbf bf6eb79d bfb70f06 bf40262d bf883d55 bf12547c bf5a6ba4 bfa2820c bf2c9934 bf74b15c bfbd0983 bf4620ab bf8e3713 bf184e3b
+  px[144] bfbf00bf bf000000 bfbfbfbf bf620361 bfab1b89 bf3432b1 bf7c4919 bf066041 bf4e7768 bf968e90 bf20a5b7 bf68bd20 bfb11547 bf3a2c6f bf824396 bf0c5abe
+  px[160] bfbf00bf bf000000 bfbfbfbf bf560f26 bf9f274d bf283e75 bf70559c bfb96c05 bf42832d bf8b9a54 bf14b17c bf5c09a3 bfa5210c bf2e3833 bf764f5b bfbf6682
+  px[176] bfbf00bf bf000000 bfbfbfbf bf4a1ba9 bf933212 bf1c4a39 bf646161 bfad7888 bf368fb0 bf7fa618 bf08bd40 bf501567 bf992d8f bf2244b7 bf6a5b1f bfb37247
+  px[192] bfbf00bf bf000000 bfbfbfbf bf3e276d bf873e95 bf1056bd bf596d25 bfa1844d bf2a9b74 bf73b29c bfbb0a04 bf44212c bf8d3853 bf16507b bf5f67a2 bfa77e0b
+  px[208] bfbf00bf bf000000 bfbfbfbf bf323332 bf7b4a59 bf046181 bf4d79a8 bf959011 bf1ea738 bf67be60 bfaf1688 bf382daf bf814418 bf0a5c3f bf537367 bf9b8a8e
+  px[224] bfbf00bf bf000000 bfbfbfbf bf273fb5 bf6f561e bfb76d45 bf41856d bf899c94 bf12b3bc bf5b0b24 bfa3224c bf2d3973 bf75509b bfbd6703 bf477f2b bf8f9653
+  px[240] bfbf00bf bf000000 bfbfbfbf bf1b4b79 bf6362a1 bfab7909 bf359031 bf7da859 bf06bf80 bf4f17a8 bf972e10 bf214538 bf695c5f bfb17387 bf3b8bae bf83a217
+px_alpha_all_ff_key:
+  px_alpha_all_ff_key SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  px_alpha_all_ff_key data DragImageBits size=1048 head=10000000100000000000000000000000ba010560ff00ff0000000000000000bfbfbfbfbf3e570fbf656e57bf8d859fbf
+  px_alpha_all_ff_key SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  px_alpha_all_ff_key stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+  bits DragImageBits size=16x16 off=0,0 hbmp_nonzero=1 key=0xff00ff payload=1024
+  bits nonzero=240 hash=e0770ab0
+  px[000] 00000000 bf000000 bfbfbfbf bf0f573e bf576e65 bf9f858d bf299cb4 bf71b41d bfba0c44 bf43236c bf8b3a93 bf1551bb bf5d6824 bfa57f4b bf2f9673 bf77ae9a
+  px[016] 00000000 bf000000 bfbfbfbf bf036302 bf4b7a2a bf939151 bf1da879 bf6500a0 bfae1809 bf372f30 bf7f4658 bf095d7f bf5174a7 bf998b0f bf23a237 bf6bba5f
+  px[032] 00000000 bf000000 bfbfbfbf bfb66f85 bf3f86ad bf889d15 bf11b43d bf590c64 bfa2248c bf2b3bb4 bf73521c bfbc6944 bf45806b bf8e9793 bf17aeba bf5f0623
+  px[048] 00000000 bf000000 bfbfbfbf bfaa7b4a bf339271 bf7ca999 bf050101 bf4d1829 bf963050 bf1f4778 bf675e9f bfb07508 bf398c30 bf82a357 bf0bba7f bf5312a6
+  px[064] 00000000 bf000000 bfbfbfbf bf9e870e bf279e35 bf70b55d bfb80d85 bf4124ac bf8a3b15 bf13533c bf5c6a64 bfa4818b bf2d98b3 bf76af1b bfbe0743 bf471e6a
+  px[080] 00000000 bf000000 bfbfbfbf bf929391 bf1baab9 bf640221 bfac1949 bf353070 bf7e4798 bf075f00 bf507628 bf988d50 bf21a477 bf6abb9f bfb21307 bf3b2a2f
+  px[096] 00000000 bf000000 bfbfbfbf bf869f56 bf0fb67d bf580ea5 bfa0250d bf2a3c35 bf72535c bfba6a84 bf4482ab bf8c9914 bf15b03b bf5e0863 bfa61f8b bf3036b2
+  px[112] 00000000 bf000000 bfbfbfbf bf7aab1a bf030341 bf4c1a69 bf943190 bf1e48b8 bf665f21 bfae7648 bf388e70 bf80a597 bf09bcbf bf521427 bf9a2b4f bf244276
+  px[128] 00000000 bf000000 bfbfbfbf bf6eb79d bfb70f06 bf40262d bf883d55 bf12547c bf5a6ba4 bfa2820c bf2c9934 bf74b15c bfbd0983 bf4620ab bf8e3713 bf184e3b
+  px[144] 00000000 bf000000 bfbfbfbf bf620361 bfab1b89 bf3432b1 bf7c4919 bf066041 bf4e7768 bf968e90 bf20a5b7 bf68bd20 bfb11547 bf3a2c6f bf824396 bf0c5abe
+  px[160] 00000000 bf000000 bfbfbfbf bf560f26 bf9f274d bf283e75 bf70559c bfb96c05 bf42832d bf8b9a54 bf14b17c bf5c09a3 bfa5210c bf2e3833 bf764f5b bfbf6682
+  px[176] 00000000 bf000000 bfbfbfbf bf4a1ba9 bf933212 bf1c4a39 bf646161 bfad7888 bf368fb0 bf7fa618 bf08bd40 bf501567 bf992d8f bf2244b7 bf6a5b1f bfb37247
+  px[192] 00000000 bf000000 bfbfbfbf bf3e276d bf873e95 bf1056bd bf596d25 bfa1844d bf2a9b74 bf73b29c bfbb0a04 bf44212c bf8d3853 bf16507b bf5f67a2 bfa77e0b
+  px[208] 00000000 bf000000 bfbfbfbf bf323332 bf7b4a59 bf046181 bf4d79a8 bf959011 bf1ea738 bf67be60 bfaf1688 bf382daf bf814418 bf0a5c3f bf537367 bf9b8a8e
+  px[224] 00000000 bf000000 bfbfbfbf bf273fb5 bf6f561e bfb76d45 bf41856d bf899c94 bf12b3bc bf5b0b24 bfa3224c bf2d3973 bf75509b bfbd6703 bf477f2b bf8f9653
+  px[240] 00000000 bf000000 bfbfbfbf bf1b4b79 bf6362a1 bfab7909 bf359031 bf7da859 bf06bf80 bf4f17a8 bf972e10 bf214538 bf695c5f bfb17387 bf3b8bae bf83a217
+px_key_byte_order:
+  px_key_byte_order SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  px_key_byte_order data DragImageBits size=1048 head=100000001000000000000000000000001d02058a123456000e2741bf000000000e2741bf000000000e2741bf00000000
+  px_key_byte_order SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  px_key_byte_order stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+  bits DragImageBits size=16x16 off=0,0 hbmp_nonzero=1 key=0x563412 payload=1024
+  bits nonzero=128 hash=8c767900
+  nonzero_px: 0=bf41270e 2=bf41270e 4=bf41270e 6=bf41270e 8=bf41270e 10=bf41270e 12=bf41270e 14=bf41270e 16=bf41270e 18=bf41270e 20=bf41270e 22=bf41270e 24=bf41270e 26=bf41270e 28=bf41270e 30=bf41270e 32=bf41270e 34=bf41270e 36=bf41270e 38=bf41270e 40=bf41270e 42=bf41270e 44=bf41270e 46=bf41270e 48=bf41270e 50=bf41270e 52=bf41270e 54=bf41270e 56=bf41270e 58=bf41270e 60=bf41270e 62=bf41270e 64=bf41270e 66=bf41270e 68=bf41270e 70=bf41270e 72=bf41270e 74=bf41270e 76=bf41270e 78=bf41270e 80=bf41270e 82=bf41270e 84=bf41270e 86=bf41270e 88=bf41270e 90=bf41270e 92=bf41270e 94=bf41270e 96=bf41270e 98=bf41270e 100=bf41270e 102=bf41270e 104=bf41270e 106=bf41270e 108=bf41270e 110=bf41270e 112=bf41270e 114=bf41270e 116=bf41270e 118=bf41270e 120=bf41270e 122=bf41270e 124=bf41270e 126=bf41270e 128=bf41270e 130=bf41270e 132=bf41270e 134=bf41270e 136=bf41270e 138=bf41270e 140=bf41270e 142=bf41270e 144=bf41270e 146=bf41270e 148=bf41270e 150=bf41270e 152=bf41270e 154=bf41270e 156=bf41270e 158=bf41270e 160=bf41270e 162=bf41270e 164=bf41270e 166=bf41270e 168=bf41270e 170=bf41270e 172=bf41270e 174=bf41270e 176=bf41270e 178=bf41270e 180=bf41270e 182=bf41270e 184=bf41270e 186=bf41270e 188=bf41270e 190=bf41270e 192=bf41270e 194=bf41270e 196=bf41270e 198=bf41270e 200=bf41270e 202=bf41270e 204=bf41270e 206=bf41270e 208=bf41270e 210=bf41270e 212=bf41270e 214=bf41270e 216=bf41270e 218=bf41270e 220=bf41270e 222=bf41270e 224=bf41270e 226=bf41270e 228=bf41270e 230=bf41270e 232=bf41270e 234=bf41270e 236=bf41270e 238=bf41270e 240=bf41270e 242=bf41270e 244=bf41270e 246=bf41270e 248=bf41270e 250=bf41270e 252=bf41270e 254=bf41270e
+ifb_ddb:
+  d_ddb SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_ddb data DragImageBits size=56 head=04000000020000000000000000000000cc0105c6ffffffff179600bf17962dbf17965abf179687bf170000bf17002dbf
+  d_ddb SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_ddb stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+  bits DragImageBits size=4x2 off=0,0 hbmp_nonzero=1 key=0xffffffff payload=32
+  bits nonzero=8 hash=79e23b80
+  px[000] bf009617 bf2d9617 bf5a9617 bf879617 bf000017 bf2d0017 bf5a0017 bf870017
+ifb_mono:
+  d_mono SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_mono data DragImageBits size=56 head=04000000020000000000000000000000ba010563ffffffff00000000bfbfbfbf00000000bfbfbfbfbfbfbfbf00000000
+  d_mono SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_mono stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+  bits DragImageBits size=4x2 off=0,0 hbmp_nonzero=1 key=0xffffffff payload=32
+  bits nonzero=4 hash=8c0968c0
+  px[000] 00000000 bfbfbfbf 00000000 bfbfbfbf bfbfbfbf 00000000 bfbfbfbf 00000000
+ifb_selected_bitmap:
+  d_selected SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_selected data DragImageBits size=56 head=04000000020000000000000000000000ba010564ffffffff000000000000000000000000000000000000000000000000
+  d_selected SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_selected stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+  bits DragImageBits size=4x2 off=0,0 hbmp_nonzero=1 key=0xffffffff payload=32
+  bits nonzero=0 hash=00000000
+  px[000] 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+ifb_context_setdata_fails:
+  d_ctxfail SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_ctxfail data DragImageBits size=56 head=040000000200000000000000000000001d02058effffffff180300601803036018030660180309601800006018000360
+  d_ctxfail SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_ctxfail stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  d_ctxfail SetData DragContext -> forced E_NOTIMPL
+  hr=0x80004001
+  d_ctxfail refs=1 formats=1
+ifb_flags_setdata_fails:
+  d_flagsfail SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_flagsfail data DragImageBits size=56 head=04000000020000000000000000000000ba010566ffffffff180300601803036018030660180309601800006018000360
+  d_flagsfail SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_flagsfail stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  d_flagsfail SetData DragSourceHelperFlags tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_flagsfail data DragSourceHelperFlags size=4 head=01000000
+  d_flagsfail SetData DragSourceHelperFlags -> forced E_NOTIMPL
+  hr=0x80004001
+  d_flagsfail refs=1 formats=2
+ifw_default_setdata_fails:
+  d_defaultfail SetData UsingDefaultDragImage tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_defaultfail data UsingDefaultDragImage size=4 head=01000000
+  d_defaultfail SetData UsingDefaultDragImage -> forced E_NOTIMPL
+  d_defaultfail SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_defaultfail data DragImageBits size=36888 head=6000000060000000300000005900000000000000ffffffff000000000000000000000000000000000000000000000000
+  d_defaultfail SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_defaultfail stream DragContext stat=0x0 size=16 pos=0 bytes=00000000000000000000000000000000
+  hr=0x00000000
+  d_defaultfail refs=1 formats=2
+ifb_null_both:
+  hr=0x80070057
+ifw_null_all:
+  hr=0x80070057
+cache_init:
+  d_cache SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_cache data DragImageBits size=56 head=040000000200000000000000000000001d020590ffffffff180300601803036018030660180309601800006018000360
+  d_cache SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_cache stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+cache_enter1:
+  d_cache GetData Shell IDList Array tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData IsShowingText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData UsingDefaultDragImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData DragSourceHelperFlags tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData DisableDragText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData DropDescription tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache SetData IsShowingLayered tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_cache data IsShowingLayered size=4 head=01000000
+  d_cache SetData DragWindow tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_cache data DragWindow size=4 head=a400de00
+  d_cache GetData DisableDragText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData DropDescription tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  hr=0x00000000
+cache_leave1:
+  d_cache SetData IsShowingLayered tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_cache data IsShowingLayered size=4 head=00000000
+  d_cache SetData IsShowingText tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_cache data IsShowingText size=4 head=00000000
+  hr=0x00000000
+cache_enter2:
+  d_cache GetData Shell IDList Array tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData IsShowingText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> S_OK
+  d_cache GetData UsingDefaultDragImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData DragSourceHelperFlags tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData DisableDragText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData DropDescription tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData DragContext tymed=0x4 aspect=1 lindex=-1 ptd=0 -> S_OK
+  d_cache GetData stream pos_before=0
+  d_cache GetData DragImageBits tymed=0x1 aspect=1 lindex=-1 ptd=0 -> S_OK
+  d_cache SetData IsShowingLayered tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_cache data IsShowingLayered size=4 head=01000000
+  d_cache SetData DragWindow tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_cache data DragWindow size=4 head=a400df00
+  d_cache GetData DisableDragText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData DropDescription tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  hr=0x00000000
+cache_enter_nested:
+  d_cache GetData Shell IDList Array tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData IsShowingText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> S_OK
+  d_cache GetData UsingDefaultDragImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData DragSourceHelperFlags tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData DisableDragText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData DropDescription tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData DisableDragText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_cache GetData DropDescription tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  hr=0x00000000
+  d_cache refs=2 formats=5
+cache_leave2:
+  d_cache SetData IsShowingLayered tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_cache data IsShowingLayered size=4 head=00000000
+  d_cache SetData IsShowingText tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_cache data IsShowingText size=4 head=00000000
+  hr=0x00000000
+  d_cache refs=1 formats=5
+ctx_only_enter:
+  d_ctx_only GetData Shell IDList Array tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_ctx_only GetData IsShowingText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_ctx_only GetData UsingDefaultDragImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_ctx_only GetData DragSourceHelperFlags tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_ctx_only GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_ctx_only GetData DisableDragText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_ctx_only GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_ctx_only GetData DropDescription tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_ctx_only GetData DragContext tymed=0x4 aspect=1 lindex=-1 ptd=0 -> S_OK
+  d_ctx_only GetData stream pos_before=0
+  d_ctx_only GetData DragImageBits tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  hr=0x80040064
+ctx_only_leave:
+  d_ctx_only SetData IsShowingLayered tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_ctx_only data IsShowingLayered size=4 head=00000000
+  d_ctx_only SetData IsShowingText tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_ctx_only data IsShowingText size=4 head=00000000
+  hr=0x00000000
+setflags_0: hr=0x00000000
+setflags_2: hr=0x00000000
+setflags_ffff: hr=0x00000000
+setflags_1: hr=0x00000000
+ifb_after_setflags1:
+  d_flags1 SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_flags1 data DragImageBits size=2072 head=20000000100000000300000004000000b4010505ffffffff182d0060182d0360182d0660182d0960182d0c60182d0f60
+  d_flags1 SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_flags1 stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  d_flags1 SetData DragSourceHelperFlags tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_flags1 data DragSourceHelperFlags size=4 head=01000000
+  hr=0x00000000
+  d_flags1 refs=1 formats=3
+ifb_fresh_object:
+  d_fresh_obj SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_fresh_obj data DragImageBits size=2072 head=20000000100000000300000004000000ed010509ffffffff182d0060182d0360182d0660182d0960182d0c60182d0f60
+  d_fresh_obj SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_fresh_obj stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+setflags_2_again: hr=0x00000000
+ifb_after_setflags2:
+  d_flags2 SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_flags2 data DragImageBits size=2072 head=20000000100000000300000004000000fb0105d4ffffffff182d0060182d0360182d0660182d0960182d0c60182d0f60
+  d_flags2 SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_flags2 stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  d_flags2 SetData DragSourceHelperFlags tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_flags2 data DragSourceHelperFlags size=4 head=02000000
+  hr=0x00000000
+ifb_after_setflags0:
+  d_flags0 SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_flags0 data DragImageBits size=2072 head=200000001000000003000000040000001d020596ffffffff182d0060182d0360182d0660182d0960182d0c60182d0f60
+  d_flags0 SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_flags0 stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000
+ifw_answer:
+  wnd DI_GETDRAGIMAGE wparam=0 lparam_nonzero=1 in: size=0x0 off=0,0 hbmp_nonzero=0 key=0x0
+  d_win_answer SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_answer data DragImageBits size=152 head=08000000040000000100000002000000fb0105d6ffffffff1809006018090360180906601809096018090c6018090f60
+  d_win_answer SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_answer stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000 seen=1
+  d_win_answer refs=1 formats=2
+  bits DragImageBits size=8x4 off=1,2 hbmp_nonzero=1 key=0xffffffff payload=128
+  bits nonzero=32 hash=941f3000
+  px[000] 60000918 60030918 60060918 60090918 600c0918 600f0918 60120918 60150918 60000618 60030618 60060618 60090618 600c0618 600f0618 60120618 60150618
+  px[016] 60000318 60030318 60060318 60090318 600c0318 600f0318 60120318 60150318 60000018 60030018 60060018 60090018 600c0018 600f0018 60120018 60150018
+ifw_answer_null_pt:
+  wnd DI_GETDRAGIMAGE wparam=0 lparam_nonzero=1 in: size=0x0 off=0,0 hbmp_nonzero=0 key=0x0
+  d_win_answer_nullpt SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_answer_nullpt data DragImageBits size=152 head=080000000400000001000000020000001d020598ffffffff1809006018090360180906601809096018090c6018090f60
+  d_win_answer_nullpt SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_answer_nullpt stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000 seen=1
+  bits DragImageBits size=8x4 off=1,2 hbmp_nonzero=1 key=0xffffffff payload=128
+  bits nonzero=32 hash=941f3000
+  px[000] 60000918 60030918 60060918 60090918 600c0918 600f0918 60120918 60150918 60000618 60030618 60060618 60090618 600c0618 600f0618 60120618 60150618
+  px[016] 60000318 60030318 60060318 60090318 600c0318 600f0318 60120318 60150318 60000018 60030018 60060018 60090018 600c0018 600f0018 60120018 60150018
+ifw_no_answer:
+  wnd DI_GETDRAGIMAGE wparam=0 lparam_nonzero=1 in: size=0x0 off=0,0 hbmp_nonzero=0 key=0x0
+  d_win_noanswer SetData UsingDefaultDragImage tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_noanswer data UsingDefaultDragImage size=4 head=01000000
+  d_win_noanswer SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_noanswer data DragImageBits size=36888 head=6000000060000000300000005900000000000000ffffffff000000000000000000000000000000000000000000000000
+  d_win_noanswer SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_noanswer stream DragContext stat=0x0 size=16 pos=0 bytes=00000000000000000000000000000000
+  hr=0x00000000 seen=1
+  d_win_noanswer refs=1 formats=3
+  bits DragImageBits size=96x96 off=48,89 hbmp_nonzero=0 key=0xffffffff payload=36864
+  bits nonzero=0 hash=00000000
+  window_bitmap object_type=7
+ifw_true_without_image:
+  wnd DI_GETDRAGIMAGE wparam=0 lparam_nonzero=1 in: size=0x0 off=0,0 hbmp_nonzero=0 key=0x0
+  d_win_true_nofill SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_true_nofill data DragImageBits size=24 head=000000000000000000000000000000000000000000000000
+  d_win_true_nofill SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_true_nofill stream DragContext stat=0x0 size=16 pos=0 bytes=00000000000000000000000000000000
+  hr=0x00000000 seen=1
+  bits DragImageBits size=0x0 off=0,0 hbmp_nonzero=0 key=0x0 payload=0
+  bits nonzero=0 hash=00000000
+ifw_false_with_image:
+  wnd DI_GETDRAGIMAGE wparam=0 lparam_nonzero=1 in: size=0x0 off=0,0 hbmp_nonzero=0 key=0x0
+  d_win_false_filled SetData UsingDefaultDragImage tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_false_filled data UsingDefaultDragImage size=4 head=01000000
+  d_win_false_filled SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_false_filled data DragImageBits size=36888 head=60000000600000003000000059000000fb0105d8ffffffff000000000000000000000000000000000000000000000000
+  d_win_false_filled SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_false_filled stream DragContext stat=0x0 size=16 pos=0 bytes=00000000010000000000000000000000
+  hr=0x00000000 seen=1
+  bits DragImageBits size=96x96 off=48,89 hbmp_nonzero=1 key=0xffffffff payload=36864
+  bits nonzero=32 hash=dd773000
+  nonzero_px: 8832=60000918 8833=60030918 8834=60060918 8835=60090918 8836=600c0918 8837=600f0918 8838=60120918 8839=60150918 8928=60000618 8929=60030618 8930=60060618 8931=60090618 8932=600c0618 8933=600f0618 8934=60120618 8935=60150618 9024=60000318 9025=60030318 9026=60060318 9027=60090318 9028=600c0318 9029=600f0318 9030=60120318 9031=60150318 9120=60000018 9121=60030018 9122=60060018 9123=60090018 9124=600c0018 9125=600f0018 9126=60120018 9127=60150018
+ifw_no_answer_null_pt:
+  wnd DI_GETDRAGIMAGE wparam=0 lparam_nonzero=1 in: size=0x0 off=0,0 hbmp_nonzero=0 key=0x0
+  d_win_noanswer_nullpt SetData UsingDefaultDragImage tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_noanswer_nullpt data UsingDefaultDragImage size=4 head=01000000
+  d_win_noanswer_nullpt SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_noanswer_nullpt data DragImageBits size=36888 head=6000000060000000300000005900000000000000ffffffff000000000000000000000000000000000000000000000000
+  d_win_noanswer_nullpt SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_noanswer_nullpt stream DragContext stat=0x0 size=16 pos=0 bytes=00000000000000000000000000000000
+  hr=0x00000000 seen=1
+  bits DragImageBits size=96x96 off=48,89 hbmp_nonzero=0 key=0xffffffff payload=36864
+  bits nonzero=0 hash=00000000
+ifw_null_hwnd:
+  d_win_null_hwnd SetData UsingDefaultDragImage tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_null_hwnd data UsingDefaultDragImage size=4 head=01000000
+  d_win_null_hwnd SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_null_hwnd data DragImageBits size=36888 head=6000000060000000300000005900000000000000ffffffff000000000000000000000000000000000000000000000000
+  d_win_null_hwnd SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_null_hwnd stream DragContext stat=0x0 size=16 pos=0 bytes=00000000000000000000000000000000
+  hr=0x00000000 seen=0
+  d_win_null_hwnd refs=1 formats=3
+ifw_null_dobj:
+  hr=0x80070057 seen=0
+ifw_bogus_hwnd:
+  d_win_bogus_hwnd SetData UsingDefaultDragImage tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_bogus_hwnd data UsingDefaultDragImage size=4 head=01000000
+  d_win_bogus_hwnd SetData DragImageBits tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_bogus_hwnd data DragImageBits size=24 head=0000000000000000000000000000000000000000ffffffff
+  d_win_bogus_hwnd SetData DragContext tymed=0x4/0x4 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_win_bogus_hwnd stream DragContext stat=0x0 size=16 pos=0 bytes=00000000000000000000000000000000
+  hr=0x00000000 seen=0
+  d_win_bogus_hwnd refs=1 formats=3
+dth_leave_first:
+  hr=0x00000000
+dth_over_first:
+  hr=0x00000000
+dth_show_first:
+  hr=0x00000000
+dth_drop_first:
+  hr=0x00000000
+dth_enter_empty:
+  d_empty GetData Shell IDList Array tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData IsShowingText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData UsingDefaultDragImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DragSourceHelperFlags tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DisableDragText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DropDescription tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DragContext tymed=0x4 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  hr=0x80040064
+  d_empty refs=2 formats=0
+dth_leave_empty:
+  d_empty SetData IsShowingLayered tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_empty data IsShowingLayered size=4 head=00000000
+  d_empty SetData IsShowingText tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_empty data IsShowingText size=4 head=00000000
+  hr=0x00000000
+dth_enter_null_hwnd:
+  d_empty GetData Shell IDList Array tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData IsShowingText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> S_OK
+  d_empty GetData UsingDefaultDragImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DragSourceHelperFlags tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DisableDragText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DropDescription tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DragContext tymed=0x4 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  hr=0x80040064
+dth_leave_1:
+  d_empty SetData IsShowingLayered tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_empty data IsShowingLayered size=4 head=00000000
+  d_empty SetData IsShowingText tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_empty data IsShowingText size=4 head=00000000
+  hr=0x00000000
+dth_enter_null_dobj:
+  hr=0x00000000
+dth_leave_2:
+  hr=0x00000000
+dth_enter_null_pt:
+  hr=0x80070057
+dth_drop_null_dobj:
+  hr=0x00000000
+dth_drop_null_pt:
+  hr=0x00000000
+dth_enter_null_both:
+  hr=0x80070057
+dth_enter_for_drop_null_dobj:
+  d_empty GetData Shell IDList Array tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData IsShowingText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> S_OK
+  d_empty GetData UsingDefaultDragImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DragSourceHelperFlags tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DisableDragText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DropDescription tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DragContext tymed=0x4 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  hr=0x80040064
+dth_over_after_failed_enter:
+  d_empty GetData DisableDragText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DropDescription tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  hr=0x00000000
+dth_drop_entered_null_dobj:
+  d_empty SetData IsShowingLayered tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_empty data IsShowingLayered size=4 head=00000000
+  d_empty SetData IsShowingText tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_empty data IsShowingText size=4 head=00000000
+  hr=0x00000000
+  d_empty refs=1 formats=2
+dth_enter_for_drop_null_pt:
+  d_empty GetData Shell IDList Array tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData IsShowingText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> S_OK
+  d_empty GetData UsingDefaultDragImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DragSourceHelperFlags tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DisableDragText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DropDescription tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DragContext tymed=0x4 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  hr=0x80040064
+dth_drop_entered_null_pt:
+  d_empty SetData IsShowingLayered tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_empty data IsShowingLayered size=4 head=00000000
+  d_empty SetData IsShowingText tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_empty data IsShowingText size=4 head=00000000
+  hr=0x00000000
+  d_empty refs=1 formats=2
+dth_enter_for_drop_other_dobj:
+  d_empty GetData Shell IDList Array tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData IsShowingText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> S_OK
+  d_empty GetData UsingDefaultDragImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DragSourceHelperFlags tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DisableDragText tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData IsComputingImage tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DropDescription tymed=0x1 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  d_empty GetData DragContext tymed=0x4 aspect=1 lindex=-1 ptd=0 -> DV_E_FORMATETC
+  hr=0x80040064
+dth_drop_other_dobj:
+  d_empty SetData IsShowingLayered tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_empty data IsShowingLayered size=4 head=00000000
+  d_empty SetData IsShowingText tymed=0x1/0x1 aspect=1 lindex=-1 ptd=0 release=1 unk=0 -> 0x0
+  d_empty data IsShowingText size=4 head=00000000
+  hr=0x00000000
+  d_empty refs=1 formats=2
+  d_other refs=1 formats=0
+dth_leave_3:
+  hr=0x00000000
+  d_empty refs=1 formats=2
+final_release: 1
+done

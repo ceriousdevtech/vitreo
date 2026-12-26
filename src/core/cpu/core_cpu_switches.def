@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/core/cpu (outside jit/ and x64/). No include
+// guard: this file is included several times with different VITREO_SWITCH
+// definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// interpreter/interpreter.cpp opcode_counting_enabled().
+VITREO_SWITCH(count_opcodes, "VITREO_COUNT_OPCODES", Flag, First1, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Count interpreter opcode dispatches and print them at exit")
+// Read by the constructor of a namespace-scope object, before main.
+VITREO_SWITCH(count_opcodes_after, "VITREO_COUNT_OPCODES_AFTER", Integer, Atoi,
+              0, StaticInit, NoMarker, User, NoEmitter,
+              "Also print the opcode counts this many seconds after start")
+// cpuid_synth.cpp bisection knobs: presence-tested (empty counts), read once
+// on the first CPUID.
+VITREO_SWITCH(cpuid_no_aesni, "VITREO_CPUID_NO_AESNI", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Hide AES-NI from the guest's CPUID")
+VITREO_SWITCH(cpuid_no_pclmul, "VITREO_CPUID_NO_PCLMUL", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Hide PCLMULQDQ from the guest's CPUID")
+VITREO_SWITCH(cpuid_no_sse42, "VITREO_CPUID_NO_SSE42", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Hide SSE4.2 from the guest's CPUID")
+VITREO_SWITCH(cpuid_no_sse41, "VITREO_CPUID_NO_SSE41", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Hide SSE4.1 from the guest's CPUID")
+VITREO_SWITCH(cpuid_no_ssse3, "VITREO_CPUID_NO_SSSE3", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Hide SSSE3 from the guest's CPUID")
+VITREO_SWITCH(cpuid_no_avx, "VITREO_CPUID_NO_AVX", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Hide AVX and FMA from the guest's CPUID")
+VITREO_SWITCH(cpuid_no_fma, "VITREO_CPUID_NO_FMA", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Hide FMA from the guest's CPUID")
+VITREO_SWITCH(cpuid_no_sse3, "VITREO_CPUID_NO_SSE3", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Hide SSE3 from the guest's CPUID")
+VITREO_SWITCH(cpuid_no_sha, "VITREO_CPUID_NO_SHA", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Hide SHA from the guest's CPUID")
+VITREO_SWITCH(cpuid_no_avx2, "VITREO_CPUID_NO_AVX2", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Hide AVX2 from the guest's CPUID")
+VITREO_SWITCH(cpuid_no_bmi, "VITREO_CPUID_NO_BMI", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Hide BMI1 and BMI2 from the guest's CPUID")
+VITREO_SWITCH(cpuid_no_adx, "VITREO_CPUID_NO_ADX", Flag, Present, Off,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Hide ADX (ADCX/ADOX) from the guest's CPUID")
+VITREO_SWITCH(cpuid_trace, "VITREO_CPUID_TRACE", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log every CPUID leaf a guest asks for, and the answer")
+// interpreter/interpreter_step.cpp: two sites, one interpretation.
+VITREO_SWITCH(trace_ud, "VITREO_TRACE_UD", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log the rip and bytes of every interpreter #UD and decode failure")
+// interpreter/ops/misc.cpp virtual_tsc_ticks(): every guest RDTSC/RDTSCP
+// (interpreter and JIT helper). Read at the first RDTSC, then latched.
+// Read once, at the first CMOVcc with a false condition (interpreter/ops/cmov_setcc.cpp).
+VITREO_SWITCH(interp_cmov_always_read, "VITREO_INTERP_CMOV_ALWAYS_READ", Flag,
+              Not0Exact, On, FirstUse, NoMarker, User, NoEmitter,
+              "The interpreter reads a CMOVcc memory source even when the "
+              "condition is false (a fault is raised either way, as on "
+              "hardware and in the JIT); 0 skips the read as before")
+VITREO_SWITCH(rdtsc_fast, "VITREO_RDTSC_FAST", Flag, NotFirst0, On,
+              FirstUse, NoMarker, User, NoEmitter,
+              "Scale RDTSC from host ticks with a fixed-point multiply; 0 uses "
+              "nanoseconds and a 128-bit divide (A/B)")

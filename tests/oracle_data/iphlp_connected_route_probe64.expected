@@ -1,0 +1,2 @@
+prefix=24 direct=3 protocol=2 legacy_next_hop_zero=1 same_interface=1 offset=256 interface_metric=15 legacy_metric=271 age_is_finite=1
+valid=4294967295 preferred=4294967295 site_prefix=0 loopback=0 autoconfigure=1 publish=0 immortal=0 origin=0 policy=0 as=0 alternate_unused=1

@@ -5,9 +5,9 @@
 /// from, and the resource lookup for SND_RESOURCE. Split out of winmm.cpp.
 
 #include "winapi/media/winmm/winmm_internal.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "windowing/resources/resource_walker.hpp"
 #include "windowing/contracts/wave_output.hpp"
 #include "capsule/vfs/vfs.hpp"
@@ -17,7 +17,7 @@
 #include <mutex>
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline winmm {
 
 namespace {
 
@@ -469,4 +469,4 @@ void WinmmManager::impl_sndPlaySoundW(Marshaler& m) {
                                    SND_LOOP | SND_NOSTOP), true);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winmm

@@ -36,7 +36,12 @@ struct GuardCfStubs {
 ///
 /// Returns zeroed addresses when the page cannot be mapped; callers then fall
 /// back to their host thunk addresses.
-[[nodiscard]] GuardCfStubs install_guard_cf_stubs(GuestMemory& memory);
+/// @p preferred_base: the first address tried (a 64-bit process passes the
+/// page inside kernelbase's image, host_code_layout.hpp). The first call in a
+/// process decides; later calls return the same stubs.
+inline constexpr GuestAddr kGuardCfStubDefaultBase = 0x7D201000;
+[[nodiscard]] GuardCfStubs install_guard_cf_stubs(
+    GuestMemory& memory, GuestAddr preferred_base = kGuardCfStubDefaultBase);
 
 /// Initialize the image's Control Flow Guard function-pointer variables.
 ///
@@ -51,5 +56,13 @@ struct GuardCfStubs {
     GuestAddr image_base,
     GuestAddr check_target,
     GuestAddr dispatch_target);
+
+/// Register the image's MSVC volatile metadata (guest_volatile_metadata.hpp)
+/// with @p memory, after the loader's own writes to the image are done. x64
+/// images only. An image without metadata registers nothing (full TSO); a
+/// present but malformed record registers nothing either and is named once
+/// on stderr.
+void register_load_config_volatile_metadata(GuestMemory& memory, const ParsedPe& pe,
+                                            GuestAddr image_base, u32 image_size);
 
 } // namespace vitreo::pe

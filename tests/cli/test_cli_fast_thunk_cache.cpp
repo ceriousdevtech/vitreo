@@ -5,7 +5,7 @@
 #include "runtime/execution/thunk_fast_path.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/memory/guest_memory.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
 #include "winapi/msvcrt/io/crt_stdio.hpp"
@@ -55,7 +55,7 @@ TEST(FastThunkCacheTest, NestedResolveReusesThreadCache) {
     resolve_fast_thunks(first, registry);
     ASSERT_TRUE(first.resolved);
     ASSERT_NE(first.get_last_error, 0u);
-    // After NOP-sled skip, cpu.rip is the dispatch gateway — not the stub base
+    // After NOP-sled skip, cpu.rip is the dispatch gateway -- not the stub base
     // returned by get_thunk_address.
     EXPECT_TRUE(registry.is_dispatch_address(first.get_last_error));
     EXPECT_TRUE(registry.is_dispatch_address(first.sleep));
@@ -356,7 +356,7 @@ TEST(FastThunkCacheTest, StoredAddrsAreDispatchGateways) {
 // Fast-thunk dispatch is O(1)
 //
 // maybe_fast_thunk_call_inner is a 30-way chain of address compares and
-// is_lean_hot_thunk a 19-way chain, both walked on EVERY thunk dispatch, so a
+// is_lean_hot_thunk a 19-way chain, both walked on every thunk dispatch, so a
 // dispatch bound for the registered-handler path paid all 49 before falling
 // through. They are now short-circuited by an open-addressed probe. The probe
 // MUST agree with the chains exactly: a wrong "lean hot" answer skips
@@ -412,7 +412,7 @@ TEST(FastThunkProbe, LeanHotClassificationMatchesTheLiteralSet) {
             << "lean-hot thunk 0x" << std::hex << a << " misclassified";
     }
 
-    // Fast-path thunks that are deliberately NOT lean-hot: answering true here
+    // Fast-path thunks that are deliberately not lean-hot: answering true here
     // would skip the callee-stack clobber the slow path performs.
     for (vitreo::GuestAddr a : {f.get_tick_count, f.tls_get_value,
                                 f.query_performance_counter,

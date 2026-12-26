@@ -300,7 +300,7 @@ TEST_F(CmpTestInterpreterTest, TestSetsSign) {
 }
 
 // JIT records FlagOp lazily; interpreter CMP/TEST write rflags eagerly.
-// exec_jcc rematerializes any pending FlagOp — if CMP does not retire it,
+// exec_jcc rematerializes any pending FlagOp -- if CMP does not retire it,
 // a stale non-zero FlagOp makes equal CMP + JNE take the branch (observed
 // skipping Spotify FullSetup extract when package version == 0x201).
 TEST_F(CmpTestInterpreterTest, CmpRetiresStaleLazyFlagOpBeforeJne) {
@@ -314,7 +314,7 @@ TEST_F(CmpTestInterpreterTest, CmpRetiresStaleLazyFlagOpBeforeJne) {
     m_cpu->flags.set_zf(false);
 
     // 81 7D E7 01 02 00 00    cmp dword [rbp-0x19], 0x201
-    // 75 10                   jne +0x10 (to 0x1019 — must NOT take)
+    // 75 10                   jne +0x10 (to 0x1019 -- must not take)
     // 90                      nop (fallthrough at 0x1009)
     const u8 code[] = {
         0x81, 0x7D, 0xE7, 0x01, 0x02, 0x00, 0x00,

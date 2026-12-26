@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 #pragma once
-// Faulting 16- and 32-byte vector stores, interpreter vs JIT, shared by the
+// Faulting SSE and AVX stores, interpreter vs JIT, shared by the
 // 32-bit, 64-bit and 32-bit-linear suites.
 //
 // Expected values come from Windows, not from either engine:
@@ -8,7 +8,8 @@
 // straddling offset, second page NOACCESS or READONLY) records a write
 // access violation at the FIRST INACCESSIBLE BYTE and no byte of the store
 // changed, for MOVUPS/MOVDQU/VMOVUPS xmm/VEXTRACTF128 and 32-byte
-// VMOVUPS/VMOVDQU. Intel SDM Vol. 3A 6.15: a faulting store does not
+// VMOVUPS/VMOVDQU. tests/oracle_data/scalar_sse_store_fault_probe.expected
+// records the same for the stores of 1 to 8 bytes. Intel SDM Vol. 3A 6.15: a faulting store does not
 // complete. Every case also diffs the JIT against the interpreter.
 
 #include <gtest/gtest.h>
@@ -30,6 +31,7 @@ struct StoreForm {
     u32 width;
     u32 align;      ///< architectural alignment requirement, 0 = none
     bool from_high; ///< stores ymm1[255:128] (VEXTRACT imm8[0] = 1)
+    u32 from = 0;   ///< first byte of the source that is stored
 };
 
 inline const std::vector<StoreForm>& store_forms() {
@@ -49,6 +51,14 @@ inline const std::vector<StoreForm>& store_forms() {
         {"vmovdqu ymm", {0xC5, 0xFE, 0x7F, 0x08}, 32, 0, false},
         {"vmovaps ymm", {0xC5, 0xFC, 0x29, 0x08}, 32, 32, false},
         {"vmovntdq ymm", {0xC5, 0xFD, 0xE7, 0x08}, 32, 32, false},
+        {"movss", {0xF3, 0x0F, 0x11, 0x08}, 4, 0, false},
+        {"movsd", {0xF2, 0x0F, 0x11, 0x08}, 8, 0, false},
+        {"movlps", {0x0F, 0x13, 0x08}, 8, 0, false},
+        {"movhps", {0x0F, 0x17, 0x08}, 8, 0, false, 8},
+        {"movd", {0x66, 0x0F, 0x7E, 0x08}, 4, 0, false},
+        {"movq", {0x66, 0x0F, 0xD6, 0x08}, 8, 0, false},
+        {"pextrw", {0x66, 0x0F, 0x3A, 0x15, 0x08, 0x03}, 2, 0, false, 6},
+        {"pextrd", {0x66, 0x0F, 0x3A, 0x16, 0x08, 0x01}, 4, 0, false, 4},
     };
     return forms;
 }
@@ -175,7 +185,7 @@ inline void run_store_case(const Env& env, const StoreForm& f,
         ASSERT_EQ(ires, ExecResult::Continue);
         for (u32 b = 0; b < f.width; ++b) {
             const bool high = f.from_high || b >= 16;
-            EXPECT_EQ(after_interp[kPad + b], seed_byte(1, high, b & 15)) << "byte " << b;
+            EXPECT_EQ(after_interp[kPad + b], seed_byte(1, high, (b + f.from) & 15)) << "byte " << b;
         }
     }
 

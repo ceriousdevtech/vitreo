@@ -5,6 +5,7 @@
 #include "dll_registry_internal.hpp"
 
 #include "winapi/com/combase/combase.hpp"
+#include "winapi/com/combase/combase_paramiid.hpp"
 
 #include <array>
 #include <cstdio>
@@ -71,6 +72,29 @@ void register_combase_dlls(RuntimeContext& ctx) {
                     m.set_return(0x80004001u);
                 }, 4});
             merge_exports(combase_exports, std::move(audit));
+        }
+        {
+            // RoGetParameterizedTypeInstanceIID and its extra handle
+            // (winapi/com/combase/combase_paramiid.hpp).
+            winapi::DllExports paramiid;
+            winapi::paramiid::GuestServices services;
+            services.call = [&ctx](u64 fn, const u64* args, usize count, bool is64) -> u64 {
+                return ctx.system_program_call
+                           ? ctx.system_program_call(static_cast<GuestAddr>(fn), args, count, is64)
+                           : 0x8000FFFFu;
+            };
+            services.alloc = [&ctx](u64 bytes) -> u64 {
+                return ctx.heap_mgr.heap_alloc(ctx.heap_mgr.get_process_heap(), 0, bytes);
+            };
+            services.free = [&ctx](u64 address) {
+                (void)ctx.heap_mgr.heap_free(ctx.heap_mgr.get_process_heap(), 0, address);
+            };
+            services.thunk = [&ctx](const char* name) -> u64 {
+                auto t = ctx.thunk_registry.get_thunk_address("combase.dll", name, /*include_internal=*/true);
+                return t.is_ok() ? t.value() : 0;
+            };
+            winapi::paramiid::add_exports(paramiid, std::move(services));
+            merge_exports(combase_exports, std::move(paramiid));
         }
         (void)reg.register_dll("combase.dll", std::move(combase_exports));
         constexpr std::array<std::string_view, winapi::CombaseManager::kMethodThunks> method_names = {
@@ -223,7 +247,33 @@ void register_combase_dlls(RuntimeContext& ctx) {
             "_Combase_SMTC2_put_AutoRepeatMode",
             "_Combase_SMTC2_get_ShuffleEnabled",
             "_Combase_SMTC2_put_ShuffleEnabled",
+            "_Combase_UISettings_get_HandPreference",
+            "_Combase_UISettings_get_CursorSize",
+            "_Combase_UISettings_get_ScrollBarSize",
+            "_Combase_UISettings_get_ScrollBarArrowSize",
+            "_Combase_UISettings_get_ScrollBarThumbBoxSize",
+            "_Combase_UISettings_get_MessageDuration",
+            "_Combase_UISettings_get_AnimationsEnabled",
+            "_Combase_UISettings_get_CaretBrowsingEnabled",
+            "_Combase_UISettings_get_CaretBlinkRate",
+            "_Combase_UISettings_get_CaretWidth",
+            "_Combase_UISettings_get_DoubleClickTime",
+            "_Combase_UISettings_get_MouseHoverTime",
+            "_Combase_UISettings_UIElementColor",
+            "_Combase_UISettings_get_TextScaleFactor",
+            "_Combase_UISettings_AddEvent",
+            "_Combase_UISettings_RemoveEvent",
+            "_Combase_UISettings_GetColorValue",
+            "_Combase_UISettings_get_AdvancedEffectsEnabled",
+            "_Combase_UISettings4_AddEvent",
+            "_Combase_UISettings_get_AutoHideScrollBars",
+            "_Combase_ApplicationData_get_Current",
+            "_Combase_ApplicationData_GetForUserAsync",
         };
+        // A short initializer leaves trailing names empty, which would make
+        // every lookup below fail and leave combase without its vtables.
+        static_assert(!method_names.back().empty(),
+                      "method_names must name all CombaseManager::kMethodThunks thunks");
         std::array<GuestAddr, method_names.size()> method_thunks{};
         bool complete = true;
         for (usize i = 0; i < method_names.size(); ++i) {

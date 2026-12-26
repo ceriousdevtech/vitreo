@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — ROL / ROR r/m32 (imm8 / 1 / CL).
+// Vitreo JIT -- ROL / ROR r/m32 (imm8 / 1 / CL).
 //
 // One family of compile_shifts' opcode space, split out of ops/shifts.cpp
 // (ADR-0006 step 3) as pure code motion: the case arms are verbatim.
@@ -8,6 +8,7 @@
 // nullopt / true contract.
 
 #include "../jit_helpers.hpp"
+#include "core/cpu/rotate_flags.hpp"
 
 namespace vitreo::cpu::jit {
 
@@ -35,6 +36,16 @@ std::optional<bool> JitCompiler::compile_shifts_rotate_rm32(
         }
         emit(arm64::ror_w_imm(REG_SCRATCH0, REG_SCRATCH0, shift));
 
+        const bool writes_of =
+            shift == 1 || rotate_memory_immediate_writes_of(instr);
+        if (is_mem) {
+            emit_rotate_imm_flag_pack(false, 32, shift, writes_of);
+            emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
+            emit_guest_store32(REG_SCRATCH0, REG_SCRATCH2);
+            emit_rotate_flag_commit(writes_of);
+            break;
+        }
+
         {
             u32 rf_off = cpu_rflags_offset();
             emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE,
@@ -47,28 +58,14 @@ std::optional<bool> JitCompiler::compile_shifts_rotate_rm32(
             emit(arm64::strb_uoff(REG_SCRATCH1, REG_CPU_STATE,
                                   cf_overlay_offset()));
 
-            if (shift == 1) {
-                emit(arm64::movz_w(4, 0x800));
-                emit(0x8A240063u);   // BIC X3, X3, X4
-                emit(0x531F7C02u);   // UBFX W2, W0, #31, #1
-                emit(0x531E7804u);   // UBFX W4, W0, #30, #1
-                emit(0x4A020084u);   // EOR W4, W4, W2
-                emit(arm64::add_w_imm(REG_SCRATCH1, REG_SCRATCH4, 1));
-                emit(arm64::strb_uoff(REG_SCRATCH1, REG_CPU_STATE,
-                                      of_overlay_offset()));
-                emit(0x53155084u);   // LSL W4, W4, #11
-                emit(0xAA040063u);   // ORR X3, X3, X4
+            if (writes_of) {
+                emit_rotate_of_overlay_w(false, 32, shift);
             }
             emit(arm64::str_x_uoff(REG_SCRATCH3, REG_CPU_STATE,
                                     rf_off / 8));
         }
 
-        if (is_mem) {
-            emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
-            emit_guest_store32(REG_SCRATCH0, REG_SCRATCH2);
-        } else {
-            emit_store_gpr32(REG_SCRATCH0, op0.reg);
-        }
+        emit_store_gpr32(REG_SCRATCH0, op0.reg);
         break;
     }
 
@@ -82,13 +79,18 @@ std::optional<bool> JitCompiler::compile_shifts_rotate_rm32(
         const bool is_rol = (instr.opcode == Opcode::ROL_RM32_CL);
         bool is_mem = !is_register_operand(op0.type);
 
-        // Check masked count up front; if zero, skip everything.
-        emit_load_gpr32(REG_SCRATCH1,
-                         static_cast<u8>(cpu::RegIndex::RCX));
-        // AND W8, W1, #0x1F
-        emit(arm64::and_w_imm(8, REG_SCRATCH1, 0x1F));
-        u32 cbz_idx = static_cast<u32>(m_code_buf.size());
-        emit(0);  // CBZ W8, end (patched later)
+        // Check masked count up front; if zero, skip everything. A memory
+        // destination is still written back at a zero count (the
+        // interpreter's order), so only its flag commit is skipped.
+        u32 cbz_idx = 0;
+        if (!is_mem) {
+            emit_load_gpr32(REG_SCRATCH1,
+                             static_cast<u8>(cpu::RegIndex::RCX));
+            // AND W8, W1, #0x1F
+            emit(arm64::and_w_imm(8, REG_SCRATCH1, 0x1F));
+            cbz_idx = static_cast<u32>(m_code_buf.size());
+            emit(0);  // CBZ W8, end (patched later)
+        }
 
         if (is_mem) {
             emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
@@ -106,10 +108,19 @@ std::optional<bool> JitCompiler::compile_shifts_rotate_rm32(
         if (is_rol) {
             emit(0x4B0103E1u); // SUB W1, WZR, W1 (NEG W1, W1)
         }
+        // The operand rotated by exactly one, for OF (see below).
+        emit(arm64::ror_w_imm(REG_EA_TMP, REG_SCRATCH0, is_rol ? 31 : 1));
         emit(arm64::rorv_w(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH1));
 
-        // Update CF and (conditionally) OF in rflags.
-        {
+        if (is_mem) {
+            emit_rotate_flag_pack(REG_SCRATCH0, is_rol ? 0 : 31, true,
+                                  REG_EA_TMP, 31, is_rol ? 0 : 30);
+            emit(arm64::bfi_x(REG_CALL_TMP, 8, 32, 5));
+            emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
+            emit_guest_store32(REG_SCRATCH0, REG_SCRATCH2);
+            emit_rotate_flag_commit_counted();
+            break;
+        } else {
             u32 rf_off = cpu_rflags_offset();
             emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off / 8));
             // Clear CF (bit 0).
@@ -127,18 +138,17 @@ std::optional<bool> JitCompiler::compile_shifts_rotate_rm32(
             emit(arm64::strb_uoff(REG_SCRATCH1, REG_CPU_STATE,
                                   cf_overlay_offset()));
 
-            // OF is defined only when masked count == 1. Leave a pending
-            // FlagOp's OF intact for every other count (Intel: undefined).
-            emit(arm64::cmp_w_imm(8, 1));
-            const usize of_skip = m_code_buf.size();
-            emit(0u);  // B.NE skip OF
+            // OF is defined only when the masked count is 1. For every other
+            // nonzero count Intel processors give it the count-of-1 value for
+            // the ORIGINAL operand (scalar_insn_checksum_probe --all-flags),
+            // so it is read from the operand rotated by one.
             emit(arm64::movz_w(4, 0x800));
             emit(0x8A240063u);                         // BIC X3, X3, X4
-            emit(0x531F7C02u);                         // UBFX W2, W0, #31, #1
+            emit(arm64::ubfx_x(2, REG_EA_TMP, 31, 1));
             if (is_rol) {
-                emit(arm64::and_w_imm(4, REG_SCRATCH0, 0x1));
+                emit(arm64::and_w_imm(4, REG_EA_TMP, 0x1));
             } else {
-                emit(0x531E7804u);
+                emit(arm64::ubfx_x(4, REG_EA_TMP, 30, 1));
             }
             emit(0x4A020084u);   // EOR W4, W4, W2  (OF bit value 0/1)
             emit(arm64::add_w_imm(REG_SCRATCH1, REG_SCRATCH4, 1));
@@ -146,17 +156,7 @@ std::optional<bool> JitCompiler::compile_shifts_rotate_rm32(
                                   of_overlay_offset()));
             emit(0x53155084u);   // LSL W4, W4, #11
             emit(0xAA040063u);                         // ORR X3, X3, X4
-            const usize of_done = m_code_buf.size();
-            m_code_buf[of_skip] = arm64::b_cond(
-                arm64::NE, static_cast<i32>(of_done - of_skip) * 4);
             emit(arm64::str_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off / 8));
-        }
-
-        // Store rotated result.
-        if (is_mem) {
-            emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
-            emit_guest_store32(REG_SCRATCH0, REG_SCRATCH2);
-        } else {
             emit_store_gpr32(REG_SCRATCH0, op0.reg);
         }
 
@@ -173,7 +173,7 @@ std::optional<bool> JitCompiler::compile_shifts_rotate_rm32(
     // ---- ROL r/m32, imm8 ----
     case Opcode::ROL_RM32_IMM8:
     case Opcode::ROL_RM32_1: {
-        // ROL_RM32_1 (D1 /0) rotates by an implicit 1 — the count is not an
+        // ROL_RM32_1 (D1 /0) rotates by an implicit 1 -- the count is not an
         // immediate operand. Its OF is defined (the shift==1 branch below),
         // which is exactly why decompression checksum loops use it hot.
         u8 shift = (instr.opcode == Opcode::ROL_RM32_1)
@@ -190,6 +190,16 @@ std::optional<bool> JitCompiler::compile_shifts_rotate_rm32(
         u8 ror_amount = (32 - shift) & 31;
         emit(arm64::ror_w_imm(REG_SCRATCH0, REG_SCRATCH0, ror_amount));
 
+        const bool writes_of =
+            shift == 1 || rotate_memory_immediate_writes_of(instr);
+        if (is_mem) {
+            emit_rotate_imm_flag_pack(true, 32, shift, writes_of);
+            emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
+            emit_guest_store32(REG_SCRATCH0, REG_SCRATCH2);
+            emit_rotate_flag_commit(writes_of);
+            break;
+        }
+
         {
             u32 rf_off = cpu_rflags_offset();
             emit(arm64::ldr_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off / 8));
@@ -201,27 +211,13 @@ std::optional<bool> JitCompiler::compile_shifts_rotate_rm32(
             emit(arm64::strb_uoff(REG_SCRATCH1, REG_CPU_STATE,
                                   cf_overlay_offset()));
 
-            if (shift == 1) {
-                emit(arm64::movz_w(4, 0x800));
-                emit(0x8A240063u);   // BIC X3, X3, X4
-                emit(0x531F7C02u);   // UBFX W2, W0, #31, #1
-                emit(arm64::and_w_imm(4, REG_SCRATCH0, 0x1)); // AND W4, W0, #1
-                emit(0x4A020084u);   // EOR W4, W4, W2
-                emit(arm64::add_w_imm(REG_SCRATCH1, REG_SCRATCH4, 1));
-                emit(arm64::strb_uoff(REG_SCRATCH1, REG_CPU_STATE,
-                                      of_overlay_offset()));
-                emit(0x53155084u);   // LSL W4, W4, #11
-                emit(0xAA040063u);   // ORR X3, X3, X4
+            if (writes_of) {
+                emit_rotate_of_overlay_w(true, 32, shift);
             }
             emit(arm64::str_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off / 8));
         }
 
-        if (is_mem) {
-            emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
-            emit_guest_store32(REG_SCRATCH0, REG_SCRATCH2);
-        } else {
-            emit_store_gpr32(REG_SCRATCH0, op0.reg);
-        }
+        emit_store_gpr32(REG_SCRATCH0, op0.reg);
         break;
     }
 

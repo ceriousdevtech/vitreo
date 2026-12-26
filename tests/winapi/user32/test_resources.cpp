@@ -10,7 +10,7 @@
 #include <windowing/resources/resource_walker.hpp>
 #include <windowing/model/window_types.hpp>
 #include <windowing/model/hwnd_manager.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <unistd.h>
 
 using namespace vitreo;
@@ -47,7 +47,7 @@ TEST_F(ResourceTest, MessageBox_MB_YESNO_ReturnsIDYES) {
 }
 
 TEST_F(ResourceTest, MessageBox_ANSI_WorksWithMBOK) {
-    // ANSI-agnostic at this level — same path as MB_OK
+    // ANSI-agnostic at this level -- same path as MB_OK
     i32 result = mgr.message_box(0, "ANSI text", "ANSI caption", mb::MB_OK);
     EXPECT_EQ(result, id_btn::IDOK);
 }
@@ -624,30 +624,8 @@ TEST_F(ResourceTest, SetForegroundWindow_ReturnsTrue) {
     EXPECT_EQ(result, 1);
 }
 
-TEST_F(ResourceTest, IsDialogMessageDoesNotConsumeUnprocessedMessages) {
-    constexpr GuestAddr stack = 0x81000;
-    ASSERT_TRUE(memory.map_region(stack, 0x1000,
-                                  MemoryProtection::ReadWrite).is_ok());
-    cpu::CpuState cpu;
-    cpu.init_protected_mode();
-    cpu.gpr.rsp = stack + 0x800;
-    Marshaler marshaler{memory};
-    marshaler.attach_cpu(cpu);
-    const auto exports = create_resource_thunks(mgr);
-
-    for (const char* name : {"IsDialogMessageA", "IsDialogMessageW"}) {
-        const auto entry = std::find_if(
-            exports.entries.begin(), exports.entries.end(),
-            [name](const ExportEntry& candidate) {
-                return candidate.name == name;
-            });
-        ASSERT_NE(entry, exports.entries.end());
-
-        cpu.gpr.rax = ~u64{0};
-        entry->handler(marshaler);
-        EXPECT_EQ(cpu.gpr.rax, 0u) << name;
-    }
-}
+// IsDialogMessage is the dialog manager's now (dialogs/dialog_keyboard.cpp;
+// tests/winapi/user32/test_dialog_keyboard.cpp).
 
 // ExitWindowsEx: a guest can neither log off the capsule's session nor shut
 // down the Mac, so every request fails where it is made (Learn: shutdown and

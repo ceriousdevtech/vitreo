@@ -91,7 +91,7 @@ TEST(ExceptionStateTest, PendingUnwindActivateThenClear) {
 }
 
 // ===========================================================================
-// Independent clear — clearing raise doesn't affect unwind
+// Independent clear -- clearing raise doesn't affect unwind
 // ===========================================================================
 
 TEST(ExceptionStateTest, ClearRaiseDoesNotAffectUnwind) {

@@ -271,13 +271,11 @@ TEST_F(JitJccRetargetTest, KillSwitchKeepsTheSlotEdge) {
     run_and_check(caller, 1, 0, true);
 }
 
-// A Jcc whose flags the block itself produced. The successor must never
-// see a stale NZCV kind: whenever nzcv_kind is nonzero after the block, the
-// saved NZCV agrees with the block's own `cmp` (ZF = (a == b), Intel SDM
-// Vol. 2A CMP). Tier 0 publishes the kind in the exit stub before the slot,
-// so that edge keeps its stub. The IR tier clears the kind once in the hot
-// body, so its exit carries nothing and is retargeted.
-TEST_F(JitJccRetargetTest, ExitAfterAnInBlockFlagWriterNeverLeavesAStaleKind) {
+// A Jcc whose flags the block itself produced. The record is stored in the
+// body and no exit owes anything else, so the branch goes straight to its
+// target in both tiers, and the successor reads the block's own `cmp`
+// (ZF = (a == b), Intel SDM Vol. 2A CMP), never host NZCV left beside it.
+TEST_F(JitJccRetargetTest, ExitAfterAnInBlockFlagWriterIsRetargeted) {
     JitLinkGuard link_guard;
     RetargetOn on;
     if (!JitCompiler::link_edge_enabled(JitCompiler::LinkEdge::MidJcc)) {
@@ -292,16 +290,9 @@ TEST_F(JitJccRetargetTest, ExitAfterAnInBlockFlagWriterNeverLeavesAStaleKind) {
         0xE9, 0xEE, 0x02, 0x00, 0x00};
     const auto before = JitCompiler::cold_residency_stats();
     CompiledBlock caller = publish(0x1000, caller_code, sizeof(caller_code));
-    const bool ir = m_jit->ir_emit_active();
-    if (!ir) {
-        EXPECT_EQ(JitCompiler::cold_residency_stats().retargets, before.retargets);
-        EXPECT_TRUE(b_conds_to(caller, m_taken.link_entry()).empty());
-    } else {
-        EXPECT_EQ(JitCompiler::cold_residency_stats().retargets - before.retargets,
-                  1u);
-    }
+    EXPECT_EQ(JitCompiler::cold_residency_stats().retargets - before.retargets, 1u);
     for (const auto [a, d] : {std::pair<u32, u32>{5, 5}, {5, 6}}) {
-        // A stale carried kind whose Z contradicts both outcomes' cmp.
+        // Host NZCV of another compare, whose Z contradicts both outcomes.
         set_incoming_cmp32(*m_cpu, 1, 2, /*carried=*/true);
         m_cpu->nzcv_bits = a == d ? 0u : (1u << 30);
         m_cpu->gpr.set64(EAX, a);
@@ -312,10 +303,6 @@ TEST_F(JitJccRetargetTest, ExitAfterAnInBlockFlagWriterNeverLeavesAStaleKind) {
                   JitExecResult::Continue);
         EXPECT_EQ(m_cpu->gpr.get64(EBX), a == d ? 7u : 2u);
         EXPECT_EQ(m_cpu->rip, a == d ? 0x1200u : 0x1300u);
-        if (m_cpu->nzcv_kind != 0) {
-            EXPECT_EQ((m_cpu->nzcv_bits >> 30) & 1u, a == d ? 1u : 0u)
-                << "a nonzero kind left NZCV that is not the block's cmp";
-        }
         m_cpu->materialize_lazy_flags();
         EXPECT_EQ(m_cpu->flags.zf(), a == d);
         EXPECT_EQ(m_cpu->flags.cf(), a < d);

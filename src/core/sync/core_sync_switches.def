@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/core/sync. No include guard: this file is
+// included several times with different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// Read by the initialiser of a namespace-scope object, before main.
+VITREO_SWITCH(ntsync_stats, "VITREO_NTSYNC_STATS", Flag, Present, Off,
+              StaticInit, NoMarker, User, NoEmitter,
+              "Print ntsync lock contention and waiter counts every 2000 "
+              "acquires")
+VITREO_SWITCH(ntsync_notify_all, "VITREO_NTSYNC_NOTIFY_ALL", Flag, Present,
+              Off, FirstUse, NoMarker, User, NoEmitter,
+              "Add the old wake-every-waiter broadcast on top of the "
+              "targeted handoff, to A/B the two")
+
+// Read on every call, never latched.
+VITREO_SWITCH(wake_latency, "VITREO_WAKE_LATENCY", Flag, Present, Off,
+              EveryCall, NoMarker, User, NoEmitter,
+              "Report signal-to-wake latency of ntsync waits")
+
+// Read by the initialiser of a namespace-scope object, before main.
+VITREO_SWITCH(wait_attrib, "VITREO_WAIT_ATTRIB", Flag, First1, Off,
+              StaticInit, NoMarker, User, NoEmitter,
+              "Attribute ntsync waits of 0.5 ms or more to waiting thread x object kind x "
+              "signalling thread; print the top five once a second ([wait-attrib])")
+// Read at the first [wait-attrib] print.
+VITREO_SWITCH(wait_attrib_threads, "VITREO_WAIT_ATTRIB_THREADS", String, String,
+              "GameThread,RenderThread,RHIThread,RHISubmissionThread,RHIInterruptThread",
+              FirstUse, NoMarker, User, NoEmitter,
+              "Comma list of waiter-name prefixes whose top three [wait-attrib] buckets "
+              "print every second, whatever the global top five")

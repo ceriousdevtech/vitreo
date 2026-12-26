@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 #pragma once
 
+#include "core/sync/timed_condition.hpp"
 #include "winapi/common/sxs/sxs_section.hpp"
 
 /// @file kernel32_ext.hpp
@@ -17,10 +18,12 @@
 #include <vitreo/common.hpp>
 #include "winapi/common/elevation.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "ipc/process_registry.hpp"
 #include "ipc/process_handle.hpp"
+#include "ipc/shared_job.hpp"
+#include "winapi/system/ntdll/ldr_resource.hpp"
 #include <array>
 #include <string>
 #include <unordered_map>
@@ -34,6 +37,7 @@
 #include <optional>
 #include <thread>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo::capsule {
 class Vfs;
@@ -41,6 +45,8 @@ class Vfs;
 
 namespace vitreo::ipc {
 class ProcessSession;
+class SharedJob;
+struct JobProcess;
 struct ProcessObject;
 }
 
@@ -50,7 +56,11 @@ class ElevationAuthorizer;
 
 namespace vitreo::cpu { struct CpuState; }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
+enum class OverlappedIoTraceStage : u8;
+} // namespace vitreo::winapi::ntdll
+
+namespace vitreo::winapi::inline kernel32 {
 
 /// The NT device an MS-DOS drive name links to (QueryDosDevice's target), or
 /// nullopt for a letter with no drive: C: is \Device\HarddiskVolume3, the
@@ -76,7 +86,7 @@ namespace vitreo::winapi {
 /// CreateProcess/WaitForSingleObject/GetExitCodeProcess can observe.
 ///
 /// This registry exists so that kernel32 need not know what any particular
-/// builtin *is* — the owning subsystem registers itself.
+/// builtin *is* -- the owning subsystem registers itself.
 using BuiltinProcessHandler = std::function<u32(const std::string& command_line)>;
 
 /// Register @p handler for an image name such as "msiexec.exe". Matching is
@@ -92,25 +102,11 @@ void register_builtin_process(const std::string& image_name,
 class GlobalLocalManager;
 
 class EnvironmentManager;
-class FileMappingManager;
-class FileManager;
-class HidCompletionSignal;
-struct OverlappedIoTraceEvent;
-enum class OverlappedIoTraceStage : u8;
 class FileSearchManager;
-class Marshaler;
-class ModuleManager;
 class ConsoleManager;
 class ProcessManager;
-class SecurityStubs;
-class NtdllExtManager;
 class SysInfoManager;
-class SyncManager;
-struct SyncEvent;
-class CriticalSectionManager;
-class ThreadManager;
 class DirectoryChangeService;
-class VirtualMemoryManager;
 
 // =============================================================================
 // Kernel32ExtManager
@@ -164,24 +160,28 @@ public:
     // Error Handling
     // -------------------------------------------------------------------------
 
-    /// SetErrorMode — store new process mode, return previous
+    /// SetErrorMode -- store new process mode, return previous
     void impl_SetErrorMode(Marshaler& m);
 
-    /// GetErrorMode — the process error mode
+    /// GetErrorMode -- the process error mode
     void impl_GetErrorMode(Marshaler& m);
 
-    /// GetThreadErrorMode — the calling thread's error mode
+    /// GetThreadErrorMode -- the calling thread's error mode
     void impl_GetThreadErrorMode(Marshaler& m);
 
     /// Effective error mode for the calling thread: its SetThreadErrorMode
     /// override if it has one, otherwise the process error mode.
     [[nodiscard]] u32 current_thread_error_mode() const;
+    /// The process error mode SetErrorMode keeps (also reached natively as
+    /// ProcessDefaultHardErrorMode, with bit 0 inverted).
+    [[nodiscard]] u32 process_error_mode() const noexcept { return m_error_mode; }
+    void set_process_error_mode(u32 mode) noexcept { m_error_mode = mode; }
 
     // -------------------------------------------------------------------------
     // File Time
     // -------------------------------------------------------------------------
 
-    /// CompareFileTime — compare two FILETIME structs as u64
+    /// CompareFileTime -- compare two FILETIME structs as u64
     void impl_CompareFileTime(Marshaler& m);
 
     // -------------------------------------------------------------------------
@@ -210,27 +210,30 @@ public:
     /// it into BOOL + last error or an HRESULT.
     [[nodiscard]] u32 run_copy_file(Marshaler& m, const CopyFileRequest& r);
 
-    /// MoveFileW — stub, return TRUE
+    /// MoveFileW -- stub, return TRUE
     void impl_MoveFileW(Marshaler& m);
 
-    /// MoveFileA — ANSI variant of MoveFileW (VFS rename)
+    /// MoveFileA -- ANSI variant of MoveFileW (VFS rename)
     void impl_MoveFileA(Marshaler& m);
 
-    /// RemoveDirectoryW — stub, return TRUE
+    /// RemoveDirectoryW -- stub, return TRUE
     void impl_RemoveDirectoryW(Marshaler& m);
 
     // -------------------------------------------------------------------------
     // Process
     // -------------------------------------------------------------------------
 
-    /// CreateProcessW — launch a new guest worker in this process session.
+    /// CreateProcessW -- launch a new guest worker in this process session.
     void impl_CreateProcessW(Marshaler& m);
     /// Legacy ANSI launch, executable search, show state and startup wait.
     void impl_WinExec(Marshaler& m);
-    /// CreateProcessAsUserW — validate a primary token, then use the same
-    /// process-creation contract with that token's modeled security state.
+    /// CreateProcessAsUserW -- validate the token as Windows does, then use
+    /// the same process-creation contract with that token's modeled
+    /// security state.
     void impl_CreateProcessAsUserW(Marshaler& m);
-    /// CreateProcessWithTokenW — Learn: create a process in the security
+    /// CreateProcessAsUserA -- the same token contract with ANSI strings.
+    void impl_CreateProcessAsUserA(Marshaler& m);
+    /// CreateProcessWithTokenW -- Learn: create a process in the security
     /// context of @p hToken. Arg layout differs from CreateProcessAsUserW
     /// (no SECURITY_ATTRIBUTES / bInheritHandles; dwLogonFlags after token).
     void impl_CreateProcessWithTokenW(Marshaler& m);
@@ -268,26 +271,27 @@ public:
     /// lpEnvironment, ShellExecute, LoadModule with a NULL lpEnvAddress).
     [[nodiscard]] std::vector<std::string> inherited_guest_environment() const;
 
-    /// GetExitCodeProcess — report STILL_ACTIVE or the tracked child's exit code.
+    /// GetExitCodeProcess -- report STILL_ACTIVE or the tracked child's exit code.
     void impl_GetExitCodeProcess(Marshaler& m);
+    void impl_IsProcessCritical(Marshaler& m);
 
     // -------------------------------------------------------------------------
     // Environment / Paths
     // -------------------------------------------------------------------------
 
-    /// ExpandEnvironmentStringsA — expand %VAR% tokens into an ANSI buffer
+    /// ExpandEnvironmentStringsA -- expand %VAR% tokens into an ANSI buffer
     void impl_ExpandEnvironmentStringsA(Marshaler& m);
 
-    /// ExpandEnvironmentStringsW — expand %VAR% tokens into a UTF-16 buffer
+    /// ExpandEnvironmentStringsW -- expand %VAR% tokens into a UTF-16 buffer
     void impl_ExpandEnvironmentStringsW(Marshaler& m);
 
-    /// GetFullPathNameW — copy input path to output buffer
+    /// GetFullPathNameW -- copy input path to output buffer
     void impl_GetFullPathNameW(Marshaler& m);
 
-    /// GetShortPathNameW — copy long path to short path (no conversion)
+    /// GetShortPathNameW -- copy long path to short path (no conversion)
     void impl_GetShortPathNameW(Marshaler& m);
 
-    /// GetShortPathNameA — ANSI variant of GetShortPathNameW (no 8.3 conversion)
+    /// GetShortPathNameA -- ANSI variant of GetShortPathNameW (no 8.3 conversion)
     void impl_GetShortPathNameA(Marshaler& m);
 
     /// GetTempFileName{W,A}: "<path>\\<pre><hex>.tmp" (Learn GetTempFileNameW;
@@ -304,7 +308,7 @@ public:
                                                     std::u16string_view prefix,
                                                     u32 unique);
 
-    /// GetTempPathW — write "C:\Temp\" to buffer
+    /// GetTempPathW -- write "C:\Temp\" to buffer
     void impl_GetTempPathW(Marshaler& m);
     /// GetTempPath{A,W}: TMP, TEMP, USERPROFILE, then the Windows directory,
     /// backslash-terminated (Learn). Creates the directory in the capsule.
@@ -312,26 +316,26 @@ public:
     /// The process's current directory (GetCurrentDirectory), a copy.
     [[nodiscard]] std::string current_directory() const { return m_current_directory; }
 
-    /// GetWindowsDirectoryW — write "C:\Windows" to buffer
+    /// GetWindowsDirectoryW -- write "C:\Windows" to buffer
     void impl_GetWindowsDirectoryW(Marshaler& m);
-    /// GetSystemWow64DirectoryW — write the 32-bit WOW64 system directory.
+    /// GetSystemWow64DirectoryW -- write the 32-bit WOW64 system directory.
     void impl_GetSystemWow64DirectoryW(Marshaler& m);
-    /// GetSystemWow64DirectoryA — ANSI form of GetSystemWow64DirectoryW.
+    /// GetSystemWow64DirectoryA -- ANSI form of GetSystemWow64DirectoryW.
     void impl_GetSystemWow64DirectoryA(Marshaler& m);
 
-    /// SetCurrentDirectoryW — stub, return TRUE
+    /// SetCurrentDirectoryW -- stub, return TRUE
     void impl_SetCurrentDirectoryW(Marshaler& m);
 
-    /// SetCurrentDirectoryA — ANSI variant of SetCurrentDirectoryW
+    /// SetCurrentDirectoryA -- ANSI variant of SetCurrentDirectoryW
     void impl_SetCurrentDirectoryA(Marshaler& m);
 
-    /// GetCurrentDirectoryW — return last SetCurrentDirectoryW value
+    /// GetCurrentDirectoryW -- return last SetCurrentDirectoryW value
     void impl_GetCurrentDirectoryW(Marshaler& m);
 
-    /// SearchPathA/W — search the capsule filesystem and process search path
+    /// SearchPathA/W -- search the capsule filesystem and process search path
     void impl_SearchPathA(Marshaler& m);
     void impl_SearchPathW(Marshaler& m);
-    /// SetSearchPathMode — per-process SearchPath safe mode
+    /// SetSearchPathMode -- per-process SearchPath safe mode
     /// (setsearchpathmode_probe{32,64}.expected).
     void impl_SetSearchPathMode(Marshaler& m);
 
@@ -339,7 +343,7 @@ public:
     // Disk
     // -------------------------------------------------------------------------
 
-    /// GetDiskFreeSpaceW — write fake disk geometry, return TRUE
+    /// GetDiskFreeSpaceW -- write fake disk geometry, return TRUE
     void impl_GetDiskFreeSpaceW(Marshaler& m);
 
     // -------------------------------------------------------------------------
@@ -368,29 +372,29 @@ public:
     // Math
     // -------------------------------------------------------------------------
 
-    /// MulDiv — (nNumber * nNumerator) / nDenominator with 64-bit intermediate
+    /// MulDiv -- (nNumber * nNumerator) / nDenominator with 64-bit intermediate
     void impl_MulDiv(Marshaler& m);
 
     // -------------------------------------------------------------------------
     // String Operations
     // -------------------------------------------------------------------------
 
-    /// lstrcmpW — compare two wide strings char by char
+    /// lstrcmpW -- compare two wide strings char by char
     void impl_lstrcmpW(Marshaler& m);
 
-    /// lstrcmpiA — compare two ANSI strings case-insensitive
+    /// lstrcmpiA -- compare two ANSI strings case-insensitive
     void impl_lstrcmpiA(Marshaler& m);
 
-    /// lstrcmpiW — compare two wide strings case-insensitive
+    /// lstrcmpiW -- compare two wide strings case-insensitive
     void impl_lstrcmpiW(Marshaler& m);
 
-    /// lstrcpyA — copy ANSI string in guest memory
+    /// lstrcpyA -- copy ANSI string in guest memory
     void impl_lstrcpyA(Marshaler& m);
 
-    /// lstrcpynW — copy up to iMaxLength wide chars
+    /// lstrcpynW -- copy up to iMaxLength wide chars
     void impl_lstrcpynW(Marshaler& m);
 
-    /// lstrlenA — length of ANSI string in guest memory
+    /// lstrlenA -- length of ANSI string in guest memory
     void impl_lstrlenA(Marshaler& m);
 
     // -------------------------------------------------------------------------
@@ -411,6 +415,8 @@ public:
     [[nodiscard]] std::optional<ipc::GuestProcessMetadata> guest_process_metadata_for(
         const std::string& windows_image_path);
 
+    /// The capsule root whose process registry a created child is published in.
+    void set_capsule_root(std::string root) { m_capsule_root = std::move(root); }
     void set_process_snapshot_provider(ProcessSnapshotProvider provider) {
         m_process_snapshot_provider = std::move(provider);
     }
@@ -445,9 +451,29 @@ public:
         m_elevation = state;
         m_elevation_authorizer = authorizer;
     }
+    /// True when this process runs elevated (the full half of the split token).
+    [[nodiscard]] bool process_is_elevated() const noexcept {
+        return m_elevation != nullptr && m_elevation->is_elevated();
+    }
 
     [[nodiscard]] std::optional<std::string> process_image_path(
         Handle process_handle) const;
+    /// SuspendThread on a CreateProcess primary thread (thread_api_probe /
+    /// Learn SuspendThread): previous count, or ~0u with last-error.
+    /// IsWow64Process(2) for a process handle that is not the pseudo handle:
+    /// the target's bitness from its published guest metadata.
+    [[nodiscard]] std::optional<bool> process_is_wow64(u64 handle, bool caller_64bit,
+                                                       u32& error);
+    /// GetExitCodeThread on another process's primary thread (Learn
+    /// GetExitCodeThread: STILL_ACTIVE while it runs, its exit status after).
+    [[nodiscard]] std::optional<std::pair<bool, u32>> external_primary_exit_code(
+        Handle thread_handle);
+    /// NtQueryInformationThread(ThreadIsIoPending) on another process's
+    /// primary thread: {NTSTATUS, value}, nullopt when the handle is not one.
+    [[nodiscard]] std::optional<std::pair<u32, u32>> external_primary_io_pending(
+        Handle thread_handle);
+    [[nodiscard]] std::optional<u32> suspend_external_primary_thread(
+        Handle thread_handle);
     [[nodiscard]] std::optional<u32> resume_external_primary_thread(
         Handle thread_handle);
     void forget_external_primary_thread(Handle thread_handle);
@@ -523,6 +549,7 @@ public:
                         u32 win_error, bool synchronous);
     void set_virtual_memory_manager(VirtualMemoryManager* mgr) { m_virtual_memory_manager = mgr; }
     void set_global_local_manager(GlobalLocalManager* mgr) { m_global_local_manager = mgr; }
+    [[nodiscard]] GlobalLocalManager* global_local_manager() const noexcept { return m_global_local_manager; }
     void set_guest_call(GuestCall call) { m_guest_call = std::move(call); }
     /// The guest-call hook set_guest_call installed (empty before it).
     [[nodiscard]] const GuestCall& guest_call() const noexcept { return m_guest_call; }
@@ -644,6 +671,13 @@ public:
     /// process's when it has none, inside the process affinity.
     [[nodiscard]] u64 effective_thread_affinity(const Marshaler& m, u64 stored) const;
     void impl_SetProcessAffinityMask(Marshaler& m);
+    /// The system affinity mask as the calling guest sees it.
+    [[nodiscard]] u64 system_affinity_mask(Marshaler& m) const;
+    /// Narrow the process affinity mask. False, with nothing changed, when
+    /// @p requested is empty or names a processor outside the system mask
+    /// (Learn SetProcessAffinityMask; nt_debug_services_probe "setproc
+    /// affinity").
+    bool set_process_affinity(Marshaler& m, u64 requested);
     void impl_ProcessIdToSessionId(Marshaler& m);
 
     // -------------------------------------------------------------------------
@@ -681,23 +715,22 @@ public:
     void impl_FindResourceA(Marshaler& m);
     void impl_FindResourceExA(Marshaler& m);
     void impl_FindResourceW(Marshaler& m);
-    /// Shared ANSI resource lookup used by FindResourceA and FindResourceExA.
-    /// Returns an HRSRC handle (0 on failure, with LastError set).
-    /// HMODULE / LPCSTR args are full guest pointers — truncating to 32 bits
-    /// breaks x64 modules loaded above 4 GiB.
-    /// @p language is the FindResourceEx LANGID preference; the plain
-    /// FindResource entry points keep the 0x0409 default.
-    u32 find_resource_ansi(Marshaler& m, GuestAddr hModule, GuestAddr lpName,
-                           GuestAddr lpType, u16 language = 0x0409);
-    /// Shared wide resource lookup used by FindResourceW and FindResourceExW.
-    u32 find_resource_wide(Marshaler& m, GuestAddr hModule, GuestAddr lpName,
-                           GuestAddr lpType, u16 language = 0x0409);
+    /// FindResource(Ex)A/W: the IMAGE_RESOURCE_DATA_ENTRY address (the
+    /// HRSRC), or 0 with the last error set. @p language is the
+    /// FindResourceEx LANGID (0 for the plain FindResource entry points).
+    GuestAddr find_resource(Marshaler& m, GuestAddr hModule, GuestAddr lpName,
+                            GuestAddr lpType, u16 language, bool wide);
+    /// The resource directory @p hModule names (NULL = the process image).
+    std::optional<ldr::ResourceSection> resource_module(GuestAddr hModule);
+    /// LoadResource / SizeofResource: the data and size the HRSRC names, or
+    /// false with the last error set.
+    bool access_resource(GuestAddr hModule, GuestAddr hResInfo, GuestAddr& data, u32& size);
     void impl_LoadResource(Marshaler& m);
     void impl_LockResource(Marshaler& m);
     void impl_SizeofResource(Marshaler& m);
     void impl_LoadStringW(Marshaler& m);
 
-    /// GetPrivateProfileIntA/W — read integer from INI section/key
+    /// GetPrivateProfileIntA/W -- read integer from INI section/key
     void impl_GetPrivateProfileIntA(Marshaler& m);
     void impl_GetPrivateProfileIntW(Marshaler& m);
 
@@ -710,7 +743,7 @@ public:
     void impl_GetModuleHandleExW(Marshaler& m);
 
     // Activation contexts (actctx.cpp; winapi/common/sxs builds them from
-    // manifests, .docs/contracts/sxs.md).
+    // manifests).
     void impl_CreateActCtxA(Marshaler& m);
     void impl_CreateActCtxW(Marshaler& m);
     void impl_ActivateActCtx(Marshaler& m);
@@ -728,9 +761,30 @@ public:
     /// The process default activation context, generated by the loader from
     /// the executable's manifest (Learn "Activation Contexts").
     void set_process_default_activation_context(std::shared_ptr<const sxs::ContextData> context);
+    /// The process default context in its binary form
+    /// (ACTIVATION_CONTEXT_DATA, sxs_actctx_data.hpp), which the runtime maps
+    /// and points PEB.ActivationContextData at. Empty for a process with no
+    /// manifest, whose PEB field stays NULL as on Windows.
+    void set_process_default_activation_context_data(std::vector<u8> data) {
+        m_default_actctx_data = std::move(data);
+    }
+    [[nodiscard]] const std::vector<u8>& process_default_activation_context_data() const noexcept {
+        return m_default_actctx_data;
+    }
     /// DLL redirection through the calling thread's active activation
     /// context, or the process default when none is active.
     [[nodiscard]] std::optional<std::string> sxs_redirect_dll(std::string_view base_name);
+    /// The loader's side of the activation-context stack (module.hpp
+    /// ActivationContextHooks): a module's entry-point context is a real
+    /// handle, so GetCurrentActCtx and FindActCtxSectionString see it.
+    [[nodiscard]] u32 adopt_loader_activation_context(std::shared_ptr<const sxs::ContextData> data);
+    [[nodiscard]] u32 capture_current_activation_context();
+    void release_loader_activation_context(u32 handle);
+    [[nodiscard]] u32 push_loader_activation_context(u32 handle);
+    void pop_loader_activation_context(u32 cookie);
+    /// Expires when this manager is destroyed. Modules outlive it at process
+    /// teardown and must not release their context references into it then.
+    [[nodiscard]] std::weak_ptr<void> activation_context_lifetime() const { return m_actctx_lifetime; }
 
     // -------------------------------------------------------------------------
     // Memory
@@ -778,10 +832,7 @@ public:
     // -------------------------------------------------------------------------
     // Heap Extended
     // -------------------------------------------------------------------------
-    void impl_HeapLock(Marshaler& m);
-    void impl_HeapUnlock(Marshaler& m);
     void impl_HeapQueryInformation(Marshaler& m);
-    void impl_HeapWalk(Marshaler& m);
 
     // -------------------------------------------------------------------------
     // Fiber
@@ -822,7 +873,7 @@ public:
     void impl_GetQueuedCompletionStatus(Marshaler& m);
 
     // -------------------------------------------------------------------------
-    // CPU-Z: Priority / Process
+    // Priority / Process (observed with CPU-Z)
     // -------------------------------------------------------------------------
     void impl_SetPriorityClass(Marshaler& m);
     void impl_GetPriorityClass(Marshaler& m);
@@ -830,7 +881,7 @@ public:
     void impl_GetSystemTimes(Marshaler& m);
 
     // -------------------------------------------------------------------------
-    // CPU-Z: Profile / Locale / Resource
+    // Profile / Locale / Resource (observed with CPU-Z)
     // -------------------------------------------------------------------------
     void impl_GetProfileIntA(Marshaler& m);
     void impl_GetProfileIntW(Marshaler& m);
@@ -840,13 +891,13 @@ public:
     void impl_EnumResourceLanguagesW(Marshaler& m);
 
     // -------------------------------------------------------------------------
-    // CPU-Z: File Locking
+    // File Locking (observed with CPU-Z)
     // -------------------------------------------------------------------------
     void impl_LockFile(Marshaler& m);
     void impl_UnlockFile(Marshaler& m);
 
     // -------------------------------------------------------------------------
-    // CPU-Z: Atom Table
+    // Atom Table (observed with CPU-Z)
     // -------------------------------------------------------------------------
     void impl_GlobalAddAtomW(Marshaler& m);
     void impl_GlobalFindAtomW(Marshaler& m);
@@ -879,7 +930,7 @@ public:
     void impl_OpenCommPort(Marshaler& m);
 
     // -------------------------------------------------------------------------
-    // CPU-Z: Overlapped I/O
+    // Overlapped I/O (observed with CPU-Z)
     // -------------------------------------------------------------------------
     void impl_GetOverlappedResult(Marshaler& m);
     void impl_GetOverlappedResultEx(Marshaler& m);
@@ -898,7 +949,7 @@ public:
     void impl_CancelSynchronousIo(Marshaler& m);
 
     // -------------------------------------------------------------------------
-    // CPU-Z: ANSI File/Directory APIs
+    // ANSI File/Directory APIs (observed with CPU-Z)
     // -------------------------------------------------------------------------
     void impl_SetDllDirectoryA(Marshaler& m);
     void impl_SetDllDirectoryW(Marshaler& m);
@@ -908,32 +959,77 @@ public:
     void impl_GetSystemDirectoryA(Marshaler& m);
 
     // -------------------------------------------------------------------------
-    // CPU-Z: Sync / Mutex / Semaphore
+    // Sync / Mutex / Semaphore (observed with CPU-Z)
     // -------------------------------------------------------------------------
     void impl_ReleaseSemaphore(Marshaler& m);
     void impl_CreateSemaphoreW(Marshaler& m);
     void impl_QueueUserAPC(Marshaler& m);
 
     // -------------------------------------------------------------------------
-    // CPU-Z: Toolhelp32 Snapshot
+    // Toolhelp32 Snapshot (observed with CPU-Z)
     // -------------------------------------------------------------------------
     void impl_CreateToolhelp32Snapshot(Marshaler& m);
     void impl_Process32First(Marshaler& m);
     void impl_Process32Next(Marshaler& m);
     void impl_Thread32First(Marshaler& m);
+    /// Heap32ListFirst / Heap32ListNext over a TH32CS_SNAPHEAPLIST snapshot.
+    void impl_Heap32ListFirst(Marshaler& m);
+    void impl_Heap32ListNext(Marshaler& m);
+    [[nodiscard]] EnvironmentManager* environment_manager() const noexcept { return m_environment_manager; }
+    [[nodiscard]] HandleTable* handle_table() const noexcept { return m_handle_table; }
     void impl_Thread32Next(Marshaler& m);
 
     // -------------------------------------------------------------------------
-    // CPU-Z: Interlocked / Memory
+    // Interlocked / Memory (observed with CPU-Z)
     // -------------------------------------------------------------------------
     void impl_InterlockedExchangeAdd(Marshaler& m);
     void impl_GlobalMemoryStatus(Marshaler& m);
 
 private:
+    void impl_CreateProcessAsUserCommon(Marshaler& m, bool ansi_strings);
     void impl_CreateProcessCommon(Marshaler& m, usize argument_offset,
                                   std::optional<Handle> token,
                                   bool with_token_w_layout = false,
                                   bool ansi_strings = false);
+    // impl_CreateProcessCommon's steps, in the order it runs them. A step
+    // returning false has already set the error and the return value.
+    struct CreateProcessState;
+    void createprocess_read_arguments(Marshaler& m, usize argument_offset,
+                                      bool with_token_w_layout,
+                                      CreateProcessState& st);
+    [[nodiscard]] bool createprocess_read_attribute_list(
+        Marshaler& m, CreateProcessState& st);
+    [[nodiscard]] bool createprocess_attach_pseudo_console(
+        Marshaler& m, CreateProcessState& st);
+    [[nodiscard]] bool createprocess_validate_attribute_handles(
+        Marshaler& m, CreateProcessState& st);
+    [[nodiscard]] std::string createprocess_read_string(Marshaler& m,
+                                                        bool ansi_strings,
+                                                        GuestAddr address);
+    [[nodiscard]] bool createprocess_read_command_line(
+        Marshaler& m, CreateProcessState& st);
+    /// True when a runtime-implemented executable answered the call.
+    [[nodiscard]] bool createprocess_run_builtin(Marshaler& m,
+                                                 CreateProcessState& st);
+    [[nodiscard]] bool createprocess_resolve_executable(
+        Marshaler& m, CreateProcessState& st);
+    [[nodiscard]] bool createprocess_prepare_inherited_handles(
+        Marshaler& m, CreateProcessState& st);
+    [[nodiscard]] bool createprocess_reserve_client_ids(
+        Marshaler& m, CreateProcessState& st);
+    void createprocess_build_attribute_environment(
+        Marshaler& m, CreateProcessState& st,
+        const std::optional<Handle>& token);
+    void createprocess_append_startup_info_environment(
+        Marshaler& m, CreateProcessState& st);
+    void createprocess_build_guest_environment(
+        CreateProcessState& st, const std::optional<Handle>& token);
+    [[nodiscard]] bool createprocess_launch(
+        Marshaler& m, CreateProcessState& st,
+        std::unique_lock<std::mutex>& inherited_spawn_lock);
+    void createprocess_create_child_handles(CreateProcessState& st);
+    [[nodiscard]] bool createprocess_add_to_jobs(CreateProcessState& st);
+    void createprocess_report_success(Marshaler& m, CreateProcessState& st);
     [[nodiscard]] int launch_guest_worker(
         const std::string& host_image_path,
         const std::string& guest_image_path,
@@ -948,7 +1044,8 @@ private:
         bool detached = false,
         /// "in,out" pseudoconsole pipe handles; the child's console becomes
         /// that pseudoconsole. Empty for an ordinary launch.
-        const std::string& pseudo_console_handles = {});
+        const std::string& pseudo_console_handles = {},
+        const std::string& inherited_jobs = {});
 
     GuestMemory& m_memory;
     capsule::Vfs& m_vfs;
@@ -998,7 +1095,8 @@ private:
     NtdllExtManager* m_ntdll_ext_manager{nullptr};
     SysInfoManager* m_sysinfo_manager{nullptr};
     FileManager* m_file_manager{nullptr};
-    /// ReadDirectoryChangesW tracking (directory_changes.cpp), created on use.
+    /// ReadDirectoryChangesW and FindFirstChangeNotification tracking
+    /// (directory_changes.cpp), created on use.
     std::shared_ptr<DirectoryChangeService> m_directory_changes;
     std::once_flag m_directory_changes_once;
     DirectoryChangeService& directory_changes();
@@ -1026,8 +1124,10 @@ private:
     /// Section memory for @p context (lazily built); false when it cannot be placed.
     bool materialize_actctx_section(Marshaler& m, ActivationContext& context);
     std::optional<ActivationContext> m_default_actctx;  ///< process default, no handle
+    std::vector<u8> m_default_actctx_data;
     std::mutex m_actctx_mutex;
     std::unordered_map<u32, ActivationContext> m_actctxs;
+    std::shared_ptr<void> m_actctx_lifetime{std::make_shared<int>(0)};
     u32 m_next_actctx{1};
     u32 m_pointer_cookie{0};  ///< CV-12: Random XOR cookie for EncodePointer/DecodePointer
     u32 m_event_counter{0};
@@ -1055,7 +1155,7 @@ private:
     // event. Contract measured by s4_threadpool_probe (ctqt_* / dtqt_*).
     struct TimerQueueTimerState {
         std::mutex mutex;
-        std::condition_variable cv;
+        TimedCondition cv;
         u32 queue{0};                 ///< 0 = default timer queue
         bool deleted{false};
         bool finished{false};         ///< callbacks drained after delete
@@ -1092,6 +1192,7 @@ private:
     /// the directory is locked while current; share R|W, no delete).
     u32 m_cwd_handle = 0;  // capsule::FileHandle; 0 = INVALID_FILE_HANDLE
     std::string m_capsule_name{"default"};
+    std::string m_capsule_root;
 
     // Atom table for GlobalAddAtomW / GlobalFindAtomW / GlobalGetAtomNameW.
     // The global atom table is a kernel object shared by every thread; the
@@ -1116,11 +1217,15 @@ private:
     struct ToolhelpSnapshot {
         std::vector<ipc::ProcessSnapshotEntry> processes;
         std::vector<ToolhelpModuleEntry> modules;
-        std::vector<u32> threads; // th32ThreadID values (current process)
+        std::vector<u32> threads; // th32ThreadID values
+        std::vector<u32> thread_owners; // th32OwnerProcessID, parallel to threads
         usize next_index{0};
         usize next_module_index{0};
         usize next_thread_index{0};
+        std::vector<GuestAddr> heaps;   // TH32CS_SNAPHEAPLIST, process heap first
+        usize next_heap_index{0};
     };
+    void write_heap_list_entry(Marshaler& m, bool first);
     ProcessSnapshotProvider m_process_snapshot_provider;
     std::unordered_map<u32, ToolhelpSnapshot> m_toolhelp_snapshots;
     /// CreateToolhelp32Snapshot inserts while another thread's
@@ -1132,14 +1237,20 @@ private:
     // I/O Completion Port infrastructure
     struct CompletionEntry {
         u32 bytes_transferred;
-        u64 completion_key;   // ULONG_PTR — full width (8 bytes in x64)
-        GuestAddr overlapped; // LPOVERLAPPED — full width (8 bytes in x64)
+        u64 completion_key;   // ULONG_PTR -- full width (8 bytes in x64)
+        GuestAddr overlapped; // LPOVERLAPPED -- full width (8 bytes in x64)
         u32 nt_status;
         u32 win_error;
+        /// The OVERLAPPED's Internal/InternalHigh are written by the thread
+        /// that dequeues this packet (see complete_overlapped_file_io).
+        bool deferred_status{false};
+        bool is_64bit{false};
     };
+    /// Write a dequeued packet's deferred Internal/InternalHigh.
+    void publish_deferred_status(const CompletionEntry& entry);
     struct CompletionPort {
         std::mutex mutex;
-        std::condition_variable cv;
+        TimedCondition cv;
         std::deque<CompletionEntry> queue;
         bool closed{false};
     };
@@ -1164,7 +1275,6 @@ private:
     };
     std::unordered_map<GuestAddr, PendingFileCompletion> m_pending_file_completions;
     [[nodiscard]] std::shared_ptr<PendingFileCompletion> hid_completion_route(Handle handle,bool create);
-
 
     /// HANDLE_FLAG_* for Winsock socket handles, which live outside HandleTable.
     std::mutex m_socket_handle_flags_mutex;
@@ -1197,23 +1307,11 @@ private:
     // the only way a caller can read it back. ANSI is the process default.
     std::atomic<bool> m_file_apis_ansi{true};
 
-    // FindFirstChangeNotification* watchers. The waitable object is an
+    // FindFirstChangeNotification* handles, each subscribed to
+    // directory_changes() under its own value. The waitable object is an
     // auto-reset SyncManager event so WaitFor*/RegisterWait work per MSDN.
-    struct ChangeNotificationWatch {
-        Handle event_handle{NULL_HANDLE};
-        std::string host_path;
-        bool watch_subtree{false};
-        u32 notify_filter{0};
-        std::atomic<bool> stop{false};
-        std::atomic<bool> armed{true};
-        std::atomic<bool> pending{false};
-        std::thread worker;
-    };
     std::mutex m_change_watch_mutex;
-    std::unordered_map<Handle, std::shared_ptr<ChangeNotificationWatch>>
-        m_change_watches;
-    void stop_change_notification_watch(
-        const std::shared_ptr<ChangeNotificationWatch>& watch);
+    std::unordered_set<Handle> m_change_watches;
     void stop_all_change_notification_watches();
     [[nodiscard]] Handle start_change_notification(const std::string& path,
                                                    bool watch_subtree,
@@ -1264,17 +1362,6 @@ private:
     u32 m_rsrc_size{0};
     GuestAddr m_enum_resource_scratch{0};
 
-    // HRSRC handle map: handle → (guest_addr, size)
-    struct ResourceInfo {
-        GuestAddr guest_addr;
-        u32 size;
-    };
-    u32 m_next_hrsrc{0xB0000001};
-    std::unordered_map<u32, ResourceInfo> m_resource_handles;
-    /// FindResource inserts from any thread while LoadResource / LockResource
-    /// / SizeofResource look up on others; counter and map share the lock.
-    std::mutex m_resource_mutex;
-
     /// Write a UTF-16LE literal (ASCII chars) to guest memory with null terminator
     /// @return Number of characters written (excluding null terminator)
     u32 write_wide_literal(GuestAddr addr, const char* str);
@@ -1311,6 +1398,9 @@ public:
     void impl_GetVolumePathNameA(Marshaler& m);
     void impl_GetVolumePathNameW(Marshaler& m);
     void impl_GetVolumeNameForVolumeMountPointW(Marshaler& m);
+    void impl_GetVolumeNameForVolumeMountPointA(Marshaler& m);
+    void impl_GetVolumePathNamesForVolumeNameW(Marshaler& m);
+    void impl_GetVolumePathNamesForVolumeNameA(Marshaler& m);
 
     // File ops (ANSI)
 
@@ -1355,6 +1445,7 @@ public:
     void impl_EnumResourceNamesA(Marshaler& m);
     void enum_resource_names_impl(Marshaler& m, bool wide);
     void enum_resource_languages_impl(Marshaler& m, bool wide);
+    void enum_resource_types_impl(Marshaler& m, bool wide, bool extended);
 
     // Vectored exception handlers (errhandlingapi.h)
     void impl_AddVectoredExceptionHandler(Marshaler& m);
@@ -1376,6 +1467,7 @@ public:
     void impl_DeleteTimerQueue(Marshaler& m);
     void impl_GetProcessIdOfThread(Marshaler& m);
     void impl_GetThreadId(Marshaler& m);
+    void impl_GetThreadIOPendingFlag(Marshaler& m);
     void impl_SetThreadDescription(Marshaler& m);
     void impl_GetThreadDescription(Marshaler& m);
     [[nodiscard]] std::optional<u32> external_thread_description_status(
@@ -1398,12 +1490,22 @@ public:
     // Wave 3: Process/Job
     void impl_CreateJobObjectA(Marshaler& m);
     void impl_CreateJobObjectW(Marshaler& m);
+    void impl_OpenJobObjectA(Marshaler& m);
+    void impl_OpenJobObjectW(Marshaler& m);
     void impl_AssignProcessToJobObject(Marshaler& m);
     void impl_IsProcessInJob(Marshaler& m);
     void impl_QueryInformationJobObject(Marshaler& m);
     void impl_SetInformationJobObject(Marshaler& m);
     void impl_TerminateJobObject(Marshaler& m);
     bool on_job_handle_close(Handle handle);
+    [[nodiscard]] std::optional<std::string> prepare_job_transfer_descriptor(
+        Handle source, u32 access, bool inherit);
+    [[nodiscard]] Handle import_job_transfer_descriptor(std::string_view descriptor,
+                                                         bool inherited = false);
+    [[nodiscard]] std::string prepare_inherited_job_handles(
+        const std::optional<std::vector<Handle>>& selected);
+    [[nodiscard]] bool import_inherited_job_handles(std::string_view descriptors);
+    [[nodiscard]] bool watch_shared_job_member(u64 identity);
     void impl_ReadProcessMemory(Marshaler& m);
     void impl_WriteProcessMemory(Marshaler& m);
     void impl_VirtualAllocEx(Marshaler& m);
@@ -1433,7 +1535,9 @@ public:
     // Wave 3: File/Volume/Path
     void impl_FindFirstFileExA(Marshaler& m);
     void impl_FindFirstVolumeW(Marshaler& m);
+    void impl_FindFirstVolumeA(Marshaler& m);
     void impl_FindNextVolumeW(Marshaler& m);
+    void impl_FindNextVolumeA(Marshaler& m);
     void impl_FindVolumeClose(Marshaler& m);
     void impl_GetFinalPathNameByHandleW(Marshaler& m);
     void impl_GetFinalPathNameByHandleA(Marshaler& m);
@@ -1470,6 +1574,8 @@ public:
     void impl_CallNamedPipeW(Marshaler& m);
     void impl_SetNamedPipeHandleState(Marshaler& m);
     void impl_GetNamedPipeHandleStateW(Marshaler& m);
+    void impl_GetNamedPipeHandleStateA(Marshaler& m);
+    void get_named_pipe_handle_state(Marshaler& m, bool wide);
     void impl_GetNamedPipeInfo(Marshaler& m);
     void impl_ConnectNamedPipe(Marshaler& m);
     void impl_DisconnectNamedPipe(Marshaler& m);
@@ -1487,6 +1593,7 @@ public:
     void impl_K32GetModuleBaseNameA(Marshaler& m);
     void impl_K32GetModuleBaseNameW(Marshaler& m);
     void impl_K32EnumProcessModules(Marshaler& m);
+    void impl_K32EnumProcessModulesEx(Marshaler& m);
     void impl_K32GetModuleFileNameExW(Marshaler& m);
     void impl_K32GetModuleInformation(Marshaler& m);
     void impl_K32GetPerformanceInfo(Marshaler& m);
@@ -1500,11 +1607,29 @@ public:
     void impl_K32GetProcessImageFileName(Marshaler& m, bool wide);
     // Shared by the K32* names and psapi.dll's forwarders (psapi_k32.cpp).
     [[nodiscard]] std::optional<std::string> psapi_module_path(
-        Marshaler& m, u64 process, GuestAddr module, bool needs_vm_read,
-        const char* api);
+        Marshaler& m, u64 process, GuestAddr module, bool needs_vm_read);
+    void psapi_enum_process_modules(Marshaler& m, u32 filter);
     void psapi_module_base_name(Marshaler& m, bool wide);
     void psapi_module_file_name(Marshaler& m, bool wide);
     void impl_K32QueryWorkingSetEx(Marshaler& m);
+    // API-completion slice E (m1e_kernel32_probe; psapi_k32.cpp).
+    /// 0 when @p handle names a process the caller may query (with
+    /// PROCESS_VM_READ too when @p needs_vm_read); otherwise the Win32 error
+    /// (ERROR_INVALID_HANDLE, ERROR_ACCESS_DENIED). @p other is set when the
+    /// handle names a process other than this one.
+    [[nodiscard]] u32 query_process_access(u64 handle, bool needs_vm_read,
+                                           bool& other) const;
+    void impl_K32QueryWorkingSet(Marshaler& m);
+    void impl_K32EnumPageFiles(Marshaler& m, bool wide);
+    void impl_GetProcessIoCounters(Marshaler& m);
+    void impl_QueryIdleProcessorCycleTime(Marshaler& m, bool ex);
+    // OpenFile-era HFILE calls on Win32 file handles (ansi_paths.cpp).
+    void impl__lopen(Marshaler& m);
+    void impl__lcreat(Marshaler& m);
+    void impl__lread(Marshaler& m, bool huge);
+    void impl__lwrite(Marshaler& m, bool huge);
+    void impl__llseek(Marshaler& m);
+    void impl__lclose(Marshaler& m);
     void impl_Module32FirstW(Marshaler& m);
     void impl_Module32NextW(Marshaler& m);
     void impl_Process32FirstW(Marshaler& m);
@@ -1524,8 +1649,12 @@ private:
         /// close; -1 otherwise (and for this process).
         int kill_link_fd{-1};
         bool linking{false};  ///< a link attempt is in flight
+        ipc::JobProcess identity;
+        ipc::JobUsage usage;
+        bool in_accounting_period{true};
     };
     struct JobState {
+        std::shared_ptr<ipc::SharedJob> shared;
         std::vector<u8> extended_limits;
         u32 ui_restrictions{0};
         std::vector<JobMember> members;
@@ -1536,6 +1665,14 @@ private:
         std::shared_ptr<std::atomic<bool>> watch_cancel =
             std::make_shared<std::atomic<bool>>(false);
     };
+    void create_or_open_job(Marshaler& m, bool create, bool wide);
+    [[nodiscard]] std::shared_ptr<JobState> job_from_handle(Handle handle, u32 required,
+                                                           bool allow_current = false);
+    void query_job_accounting(Marshaler& m, Handle handle, GuestAddr info,
+                              u32 length, GuestAddr returned);
+    void record_current_job_usage();
+    void terminate_shared_job_processes(std::span<const ipc::JobProcess> processes,
+                                        u32 exit_code, bool include_self);
     /// Add @p process_handle's process to @p job: NEW_PROCESS message and an
     /// exit watcher. False for a handle that is not a process.
     bool add_job_member(const std::shared_ptr<JobState>& job, Handle process_handle);
@@ -1553,12 +1690,56 @@ private:
     /// was not killed by the caller only if the job did not kill on close).
     void close_job_kill_on_close_links(JobState& job);
     [[nodiscard]] pid_t pid_for_process_handle(Handle process_handle) const;
+
+    // The steps of impl_DuplicateHandle (handle_ext.cpp), in the order it
+    // tries them. Each returns the new handle, or NULL_HANDLE with the last
+    // error set.
+    struct DuplicateHandleRequest;
+    /// "R,<access>,<flags>,<pid>": a Process handle arriving from a peer.
+    Handle import_process_transfer_descriptor(std::string_view descriptor);
+    /// The same descriptor for a Process handle leaving this process.
+    std::optional<std::string> prepare_process_transfer_descriptor(
+        Handle source_handle, u32 access, bool inheritable);
+    /// hTargetProcessHandle NULL: DUPLICATE_CLOSE_SOURCE only. Sets the return.
+    void duplicate_handle_close_only(Marshaler& m,
+                                     const DuplicateHandleRequest& request);
+    Handle duplicate_handle_from_remote(const DuplicateHandleRequest& request);
+    Handle duplicate_handle_into_remote(const DuplicateHandleRequest& request,
+                                        bool& duplicate_is_remote);
+    /// Source and target are both this process: one step per handle type.
+    Handle duplicate_handle_same_process(const DuplicateHandleRequest& request);
+    Handle duplicate_process_handle_local(const DuplicateHandleRequest& request);
+    Handle duplicate_file_mapping_handle_local(
+        const DuplicateHandleRequest& request);
+    Handle duplicate_file_handle_local(const DuplicateHandleRequest& request);
+    Handle duplicate_token_handle_local(const DuplicateHandleRequest& request);
+    Handle duplicate_job_handle_local(const DuplicateHandleRequest& request);
+    Handle duplicate_iocp_handle_local(const DuplicateHandleRequest& request);
+    Handle duplicate_shared_resource_handle_local(
+        const DuplicateHandleRequest& request);
+    Handle duplicate_sync_handle_local(const DuplicateHandleRequest& request);
+    Handle duplicate_current_thread_handle_local(
+        const DuplicateHandleRequest& request);
+    Handle duplicate_thread_handle_local(const DuplicateHandleRequest& request);
+    Handle duplicate_console_handle_local(const DuplicateHandleRequest& request);
+    /// No step takes the type: sets the last error.
+    void duplicate_handle_unsupported_local(
+        const DuplicateHandleRequest& request);
+    /// DUPLICATE_CLOSE_SOURCE on a local source, then the handle written to
+    /// the caller and the return value.
+    void finish_duplicate_handle(Marshaler& m,
+                                 const DuplicateHandleRequest& request,
+                                 Handle duplicate, bool duplicate_is_remote);
+
     /// Notified after every overlapped completion is published
     /// (GetOverlappedResult with no hEvent waits on it).
     std::mutex m_overlapped_done_mutex;
     std::condition_variable m_overlapped_done_cv;
     std::mutex m_job_mutex;
     std::unordered_map<Handle, std::shared_ptr<JobState>> m_jobs;
+    std::unordered_map<u64, std::shared_ptr<JobState>> m_live_shared_jobs;
+    std::vector<std::shared_ptr<JobState>> m_current_jobs;
+    std::unordered_set<u64> m_shared_job_observers;
     /// Host threads waiting for job members to exit (joined when done, when
     /// the next one starts, and in the destructor).
     struct JobWatcher {
@@ -1587,4 +1768,4 @@ private:
 /// @return DllExports containing all kernel32-ext entries
 [[nodiscard]] DllExports create_kernel32_ext_thunks(Kernel32ExtManager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

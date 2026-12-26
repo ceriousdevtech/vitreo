@@ -347,10 +347,10 @@ TEST_F(JitCrc32Test, MemoryFaultDoesNotModifyDestination) {
 }
 
 // ===========================================================================
-// x64 R64 coverage (WS3): REX.W r/m8 memory, REX byte registers, r32
-// zero-extension in long mode, 66 ignored under REX.W, R64 memory fault.
-// Intel SDM Vol. 2 CRC32: "CRC32 r64, r/m8" and "CRC32 r64, r/m64" (REX.W);
-// a 32-bit destination write zero-extends into the full 64-bit register.
+// x64 R64 coverage: REX.W r/m8 memory, REX byte registers, r32 zero-extension
+// in long mode, 66 ignored under REX.W, R64 memory fault. Intel SDM Vol. 2
+// CRC32: "CRC32 r64, r/m8" and "CRC32 r64, r/m64" (REX.W); a 32-bit
+// destination write zero-extends into the full 64-bit register.
 // ===========================================================================
 
 constexpr u8 RSI = static_cast<u8>(RegIndex::RSI);

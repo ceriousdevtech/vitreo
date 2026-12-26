@@ -10,7 +10,7 @@
 #include "ipc/process_session.hpp"
 #include "platform/macos/elevation_authorization.hpp"
 #include "platform/scoped_environment.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include <vitreo/diagnostics.hpp>
 
 #include <mach-o/dyld.h>
@@ -341,8 +341,8 @@ std::optional<RunResult> resolve_windows_exe_path(
 
     // Publish the exe's host directory under C:\Vitreo\Apps so every
     // Win32 API (CreateFileW, GetFileAttributesW, FindFirstFileW,
-    // LoadLibraryW, …) can resolve the exe and its siblings — e.g.
-    // cards.dll next to sol.exe — through the VFS.
+    // LoadLibraryW, …) can resolve the exe and its siblings -- e.g.
+    // cards.dll next to sol.exe -- through the VFS.
     //
     // The mapping claims its own name: two host folders that share a
     // basename get distinct guest directories, and an unrelated entry

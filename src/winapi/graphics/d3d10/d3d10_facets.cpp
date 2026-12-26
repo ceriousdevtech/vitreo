@@ -21,7 +21,7 @@
 #include <thread>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d10 {
 namespace {
 
 /// D3D10_QUERY_PIPELINE_STATISTICS: 8 UINT64s, the first 8 of D3D11's 11.
@@ -31,17 +31,21 @@ constexpr u32 kD3D11PipelineStatisticsBytes = 88u;
 
 } // namespace
 
+} // namespace vitreo::winapi::d3d10
+
+namespace vitreo::winapi {
+
 // -----------------------------------------------------------------------------
 // The vtable specifications (create_d3d11_thunks registers them)
 // -----------------------------------------------------------------------------
 
-std::string d3d10_method_export_name(const char* interface_name, usize slot) {
+std::string d3d11::d3d10_method_export_name(const char* interface_name, usize slot) {
     char name[96];
     std::snprintf(name, sizeof(name), "_D3D10_%s_%03zu", interface_name, slot);
     return name;
 }
 
-std::span<const D3D10VtableSpec> d3d10_vtable_specs() {
+std::span<const D3D10VtableSpec> d3d11::d3d10_vtable_specs() {
     using T = D3D11Manager::MethodThunks;
     static const std::array<D3D10VtableSpec, 14> specs{{
         {"Device", d3d10::DEVICE_METHOD_COUNT,
@@ -421,17 +425,17 @@ void D3D11Manager::impl_D3D10DeviceChildMethod(Marshaler& m, usize slot) {
 
 void D3D11Manager::impl_D3D10QueryMethod(Marshaler& m, usize slot) {
     const GuestAddr owner = d3d10_owner_of(m.arg_ptr(0));
-    const auto query = m_queries.find(owner);
-    if (query == m_queries.end() || owner == m.arg_ptr(0)) {
+    const auto query = m_queries.find_live(owner);
+    if (query == nullptr || owner == m.arg_ptr(0)) {
         m.set_return(slot == 1 || slot == 2 ? 0 : kEInvalidArg);
         return;
     }
     const MethodDispatch method = &D3D11Manager::impl_QueryMethod;
-    const auto device = m_devices.find(query->second.device_owner);
+    const auto device = m_devices.find(query->device_owner);
     const GuestAddr context =
         device != m_devices.end() ? device->second.context_interface : 0;
     const bool statistics =
-        query->second.query_type == kQueryPipelineStatistics;
+        query->query_type == kQueryPipelineStatistics;
     switch (slot) {
     case 7:  // Begin: the immediate context's Begin of the query.
     case 8:  // End

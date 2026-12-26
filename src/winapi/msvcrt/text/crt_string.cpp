@@ -6,6 +6,7 @@
 #include "winapi/msvcrt/runtime/crt_data.hpp"
 #include "winapi/msvcrt/memory/crt_memory.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/core/guest_text.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "capsule/vfs/win_path.hpp"
 #include "core/cpu/state/cpu_state.hpp"
@@ -27,7 +28,7 @@
 #include <strings.h> // strcasecmp / strncasecmp on macOS
 #include <unistd.h>  // getpid for _mktemp
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 // =============================================================================
 // Case-insensitive comparison
@@ -111,7 +112,7 @@ i64 CrtStringManager::wtoi64(const wchar_t* str) {
 int CrtStringManager::crt_vsnprintf(char* buffer, usize count,
                                      const char* format, va_list args) {
     if (!format) return -1;
-    // MSVC _vsnprintf: if result >= count, buffer is NOT null-terminated
+    // MSVC _vsnprintf: if result >= count, buffer is not null-terminated
     // and returns -1. Replicate that behavior.
     va_list args_copy;
     va_copy(args_copy, args);
@@ -124,7 +125,7 @@ int CrtStringManager::crt_vsnprintf(char* buffer, usize count,
         // Write into buffer without the automatic null-termination guarantee
         int written = ::vsnprintf(buffer, count, format, args);
         if (static_cast<usize>(written) >= count) {
-            // MSVC behavior: truncate, do NOT null-terminate, return -1
+            // MSVC behavior: truncate, do not null-terminate, return -1
             return -1;
         }
         return written;
@@ -285,7 +286,7 @@ std::optional<std::string> CrtStringManager::resolve_fullpath(
 ///
 /// Learn strlen: "returns the number of characters in str, excluding the
 /// terminal null" -- there is no upper bound. The walk used to stop at 64 KiB
-/// (MAX_BULK_SIZE) and report 65536 for any longer string (09_crt.md HIGH 9).
+/// (MAX_BULK_SIZE) and report 65536 for any longer string.
 /// It now scans page by page until the terminator, `cap`, or the first
 /// unreadable byte (where Windows would raise an access violation).
 usize guest_strlen(GuestMemory& mem, GuestAddr addr, usize cap) {
@@ -311,7 +312,7 @@ usize guest_strlen(GuestMemory& mem, GuestAddr addr, usize cap) {
 }
 
 /// Length in UTF-16 units of a NUL-terminated wide string (see guest_strlen;
-/// Learn wcslen has no bound either -- 09_crt.md HIGH 10).
+/// Learn wcslen has no bound either).
 usize guest_wcslen(GuestMemory& mem, GuestAddr addr, usize cap) {
     usize n = 0;
     while (n < cap) {
@@ -346,14 +347,8 @@ usize guest_wcslen(GuestMemory& mem, GuestAddr addr, usize cap) {
 
 /// Read a wide string from guest into a host std::wstring
 std::wstring guest_read_wstr(GuestMemory& mem, GuestAddr addr, usize len) {
-    std::wstring result;
-    result.reserve(len);
-    for (usize i = 0; i < len; ++i) {
-        auto r = mem.read_u16(addr + i * 2);
-        if (r.is_err()) break;
-        result.push_back(static_cast<wchar_t>(r.value()));
-    }
-    return result;
+    const std::u16string units = guest_text::read_u16n(mem, addr, len, guest_text::OnFault::Truncate).value_or(u"");
+    return std::wstring(units.begin(), units.end());
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

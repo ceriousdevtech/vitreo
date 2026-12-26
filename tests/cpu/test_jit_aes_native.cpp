@@ -9,8 +9,8 @@
 // prove the native lowering is actually REACHED (the emitted block contains
 // the ARM AES opcodes and no helper BLR), run the FIPS-197 known-answer
 // vectors through a full 10-round AES-128 encryption and decryption built
-// entirely out of JIT-compiled AES-NI. WS3 adds the 32-bit non-linear memory
-// arm, AESKEYGENASSIST (AESE + TBL + RCON) and the VEX.128 forms.
+// entirely out of JIT-compiled AES-NI. adds the 32-bit non-linear memory arm,
+// AESKEYGENASSIST (AESE + TBL + RCON) and the VEX.128 forms.
 
 #include <gtest/gtest.h>
 
@@ -308,7 +308,7 @@ TEST_F(JitAesNativeTest, RegisterFormMatchesInterpreterForAllVectors) {
 }
 
 TEST_F(JitAesNativeTest, SameRegisterSourceAndDestination) {
-    // AESENC xmm0, xmm0 reads the destination as BOTH the state and the round
+    // AESENC xmm0, xmm0 reads the destination as both the state and the round
     // key. A lowering that wrote the state before reading the key would
     // silently produce the wrong result only in this form.
     for (u8 opcode : {kAesEnc, kAesEncLast, kAesDec, kAesDecLast, kAesImc}) {
@@ -387,8 +387,8 @@ TEST_F(JitAesNativeTest, MemoryFormMatchesInterpreterForAllVectors) {
                     run_jit(code, bits64, v.dst, v.src, &words);
                 expect_state_equal(interpreted, jitted);
                 // Every memory configuration has a validated inline 128-bit
-                // load: linear64 or the x64 region in 64-bit blocks, and (WS3)
-                // two checked READ64 halves on 32-bit non-linear memory.
+                // load: linear64 or the x64 region in 64-bit blocks, and two
+                // checked READ64 halves on 32-bit non-linear memory.
                 EXPECT_TRUE(has_any_arm_aes(words))
                     << "memory-form AES regressed to the helper";
                 EXPECT_FALSE(ws3test::has_sse_op_call(words));
@@ -398,7 +398,7 @@ TEST_F(JitAesNativeTest, MemoryFormMatchesInterpreterForAllVectors) {
 }
 
 TEST_F(JitAesNativeTest, MemoryFormIsNativeUnderLinear64) {
-    // Under the 64-bit linear model — the configuration Steam runs in — the
+    // Under the 64-bit linear model -- the configuration Steam runs in -- the
     // memory form must be lowered natively AND produce the interpreter's
     // answer, not merely emit AES opcodes.
     GuestMemory memory;
@@ -687,7 +687,7 @@ TEST_F(JitAesNativeTest, OptOutRoutesBackToTheCheckedHelper) {
             run_interpreter(code, false, v.dst, v.src);
         std::vector<u32> words;
         const CpuState jitted = run_jit(code, false, v.dst, v.src, &words);
-        // Same answer either way — the opt-out is a control arm, not a
+        // Same answer either way -- the opt-out is a control arm, not a
         // different semantic.
         expect_state_equal(interpreted, jitted);
         EXPECT_FALSE(has_any_arm_aes(words));
@@ -696,7 +696,7 @@ TEST_F(JitAesNativeTest, OptOutRoutesBackToTheCheckedHelper) {
 }
 
 // ===========================================================================
-// 6. WS3: 32-bit non-linear memory arm, AESKEYGENASSIST, VEX.128
+// 6. 32-bit non-linear memory arm, AESKEYGENASSIST, VEX.128
 // ===========================================================================
 
 namespace w = ws3test;

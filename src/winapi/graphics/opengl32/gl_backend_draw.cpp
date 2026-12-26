@@ -3,7 +3,7 @@
 /// @brief GL state to FFPipelineState / uniforms / BackendPipelineDesc, the
 ///        rasterization of points, lines and polygon modes, and the
 ///        per-context batching of primitives into the drawable's open render
-///        pass (gl_backend_draw.hpp, Design 1 and 6).
+///        pass (gl_backend_draw.hpp).
 
 #include "winapi/graphics/opengl32/gl_backend_draw.hpp"
 
@@ -29,11 +29,11 @@
 #include <string>
 #include <unordered_map>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 namespace {
 
-namespace fvf = graphics::fvf;
+namespace fvf = ::vitreo::graphics::fvf;
 
 /// A pending draw is recorded once it holds this many vertices, which bounds
 /// the CPU copy and keeps one upload well inside the streaming buffer.
@@ -67,8 +67,8 @@ constexpr GlMatrix kGlToMetalClipZ{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.5, 0, 0, 0, 0
 /// MatrixApplicationConventionIsPinned, GlDrawTest.
 /// ModelviewTranslateLandsWhereTheSpecSays and GlDrawTest.
 /// GlTransformsUnchangedByD3DConventionFix fail.
-graphics::FFMatrix to_ff(const GlMatrix& m) {
-    graphics::FFMatrix out{};
+::vitreo::graphics::FFMatrix to_ff(const GlMatrix& m) {
+    ::vitreo::graphics::FFMatrix out{};
     for (usize i = 0; i < 16; ++i) out[i] = static_cast<float>(m[i]);
     return out;
 }
@@ -117,8 +117,8 @@ void color_material_sources(u32 parameter, u32& diffuse, u32& ambient, u32& spec
     }
 }
 
-graphics::FFMaterial to_ff(const GlMaterial& m) {
-    graphics::FFMaterial out{};
+::vitreo::graphics::FFMaterial to_ff(const GlMaterial& m) {
+    ::vitreo::graphics::FFMaterial out{};
     for (usize k = 0; k < 4; ++k) {
         out.ambient[k] = m.ambient[k];
         out.diffuse[k] = m.diffuse[k];
@@ -394,16 +394,16 @@ public:
     GlBatchStats stats;
 
 private:
-    bool upload(graphics::GraphicsBackendDevice& device, std::unique_ptr<graphics::BackendBuffer>& buffer,
+    bool upload(::vitreo::graphics::GraphicsBackendDevice& device, std::unique_ptr<::vitreo::graphics::BackendBuffer>& buffer,
                 usize& used, const void* data, usize bytes, bool index, unsigned& offset);
-    graphics::BackendPipeline* pipeline_for(graphics::GraphicsBackendDevice& device, const GlPassLayout& layout);
+    ::vitreo::graphics::BackendPipeline* pipeline_for(::vitreo::graphics::GraphicsBackendDevice& device, const GlPassLayout& layout);
 
-    graphics::GraphicsBackendDevice* m_device{nullptr};
-    std::unique_ptr<graphics::BackendBuffer> m_vertex_buffer;
-    std::unique_ptr<graphics::BackendBuffer> m_index_buffer;
+    ::vitreo::graphics::GraphicsBackendDevice* m_device{nullptr};
+    std::unique_ptr<::vitreo::graphics::BackendBuffer> m_vertex_buffer;
+    std::unique_ptr<::vitreo::graphics::BackendBuffer> m_index_buffer;
     usize m_vertex_used{0};
     usize m_index_used{0};
-    std::unordered_map<u64, std::unique_ptr<graphics::BackendPipeline>> m_pipelines;
+    std::unordered_map<u64, std::unique_ptr<::vitreo::graphics::BackendPipeline>> m_pipelines;
 };
 
 void GlBatcherDeleter::operator()(GlBatcher* batcher) const noexcept { delete batcher; }
@@ -417,13 +417,13 @@ GlBatcher& batcher_of(GlContext& ctx) {
 
 }  // namespace
 
-bool GlBatcher::upload(graphics::GraphicsBackendDevice& device, std::unique_ptr<graphics::BackendBuffer>& buffer,
+bool GlBatcher::upload(::vitreo::graphics::GraphicsBackendDevice& device, std::unique_ptr<::vitreo::graphics::BackendBuffer>& buffer,
                        usize& used, const void* data, usize bytes, bool index, unsigned& offset) {
     const usize initial = index ? kInitialIndexBytes : kInitialVertexBytes;
     if (!buffer || buffer->desc().byte_width < bytes) {
         usize capacity = buffer ? buffer->desc().byte_width : initial;
         while (capacity < bytes) capacity *= 2;
-        graphics::BackendBufferDesc desc{};
+        ::vitreo::graphics::BackendBufferDesc desc{};
         desc.byte_width = capacity;
         desc.vertex_buffer = !index;
         desc.index_buffer = index;
@@ -436,10 +436,10 @@ bool GlBatcher::upload(graphics::GraphicsBackendDevice& device, std::unique_ptr<
     // Appends never touch bytes a recorded draw reads (NoOverwrite); when
     // the buffer is full the next draw starts it over in fresh storage
     // (Discard), leaving the GPU the old contents.
-    graphics::BufferWrite mode = graphics::BufferWrite::NoOverwrite;
+    ::vitreo::graphics::BufferWrite mode = ::vitreo::graphics::BufferWrite::NoOverwrite;
     if (used + bytes > buffer->desc().byte_width) {
         used = 0;
-        mode = graphics::BufferWrite::Discard;
+        mode = ::vitreo::graphics::BufferWrite::Discard;
     }
     if (!buffer->update(used, data, bytes, mode)) return false;
     offset = static_cast<unsigned>(used);
@@ -447,19 +447,19 @@ bool GlBatcher::upload(graphics::GraphicsBackendDevice& device, std::unique_ptr<
     return true;
 }
 
-graphics::BackendPipeline* GlBatcher::pipeline_for(graphics::GraphicsBackendDevice& device,
+::vitreo::graphics::BackendPipeline* GlBatcher::pipeline_for(::vitreo::graphics::GraphicsBackendDevice& device,
                                                    const GlPassLayout& layout) {
     u64 cache_key = mix(key.ff_hash, key.raster_key);
     cache_key = mix(cache_key, (u64{layout.color_count} << 8) | static_cast<u64>(layout.depth_format));
     auto& slot = m_pipelines[cache_key];
     if (slot) return slot.get();
 
-    const graphics::FFGeneratedShaders shaders = graphics::generate_ff_shaders(key.ff);
+    const ::vitreo::graphics::FFGeneratedShaders shaders = ::vitreo::graphics::generate_ff_shaders(key.ff);
     if (!shaders.valid()) {
         m_pipelines.erase(cache_key);
         return nullptr;
     }
-    graphics::BackendPipelineDesc desc{};
+    ::vitreo::graphics::BackendPipelineDesc desc{};
     desc.vertex_shader_msl = shaders.vertex_msl;
     desc.fragment_shader_msl = shaders.fragment_msl;
     // generate_ff_shaders names its entry points ff_vertex / ff_fragment; the
@@ -473,25 +473,25 @@ graphics::BackendPipeline* GlBatcher::pipeline_for(graphics::GraphicsBackendDevi
     // GlBatchVertex holds them at fixed offsets; position is the float4
     // object coordinates (position_is_homogeneous).
     unsigned location = 0;
-    const auto attribute = [&](unsigned offset, graphics::BackendVertexFormat format) {
+    const auto attribute = [&](unsigned offset, ::vitreo::graphics::BackendVertexFormat format) {
         desc.vertex_attributes.push_back({location++, offset, format});
     };
-    attribute(offsetof(GlBatchVertex, pos), graphics::BackendVertexFormat::Float4);
-    if ((key.ff.fvf_flags & fvf::NORMAL) != 0) attribute(offsetof(GlBatchVertex, normal), graphics::BackendVertexFormat::Float3);
-    if ((key.ff.fvf_flags & fvf::DIFFUSE) != 0) attribute(offsetof(GlBatchVertex, color), graphics::BackendVertexFormat::Float4);
+    attribute(offsetof(GlBatchVertex, pos), ::vitreo::graphics::BackendVertexFormat::Float4);
+    if ((key.ff.fvf_flags & fvf::NORMAL) != 0) attribute(offsetof(GlBatchVertex, normal), ::vitreo::graphics::BackendVertexFormat::Float3);
+    if ((key.ff.fvf_flags & fvf::DIFFUSE) != 0) attribute(offsetof(GlBatchVertex, color), ::vitreo::graphics::BackendVertexFormat::Float4);
     // Texture coordinate set 0: (s, t, r, q), D3DFVF_TEXCOORDSIZE4(0).
-    if (key.ff.texcoord_count() != 0) attribute(offsetof(GlBatchVertex, tex), graphics::BackendVertexFormat::Float4);
-    if (key.ff.line_stipple.enabled) attribute(offsetof(GlBatchVertex, line_distance), graphics::BackendVertexFormat::Float1);
-    if (key.ff.window_offset) attribute(offsetof(GlBatchVertex, window_offset), graphics::BackendVertexFormat::Float2);
-    if (key.ff.depth_offset) attribute(offsetof(GlBatchVertex, depth_offset), graphics::BackendVertexFormat::Float2);
+    if (key.ff.texcoord_count() != 0) attribute(offsetof(GlBatchVertex, tex), ::vitreo::graphics::BackendVertexFormat::Float4);
+    if (key.ff.line_stipple.enabled) attribute(offsetof(GlBatchVertex, line_distance), ::vitreo::graphics::BackendVertexFormat::Float1);
+    if (key.ff.window_offset) attribute(offsetof(GlBatchVertex, window_offset), ::vitreo::graphics::BackendVertexFormat::Float2);
+    if (key.ff.depth_offset) attribute(offsetof(GlBatchVertex, depth_offset), ::vitreo::graphics::BackendVertexFormat::Float2);
     desc.vertex_buffer_strides[0] = sizeof(GlBatchVertex);
     desc.vertex_stride = sizeof(GlBatchVertex);
-    desc.color_format = layout.color_count != 0 ? graphics::PixelFormat::BGRA8Unorm : graphics::PixelFormat::Unknown;
-    for (u32 i = 0; i < layout.color_count; ++i) desc.color_formats[i] = graphics::PixelFormat::BGRA8Unorm;
+    desc.color_format = layout.color_count != 0 ? ::vitreo::graphics::PixelFormat::BGRA8Unorm : ::vitreo::graphics::PixelFormat::Unknown;
+    for (u32 i = 0; i < layout.color_count; ++i) desc.color_formats[i] = ::vitreo::graphics::PixelFormat::BGRA8Unorm;
     key.raster.apply(desc, layout.color_count);
-    desc.depth_attachment = layout.depth_format != graphics::PixelFormat::Unknown;
+    desc.depth_attachment = layout.depth_format != ::vitreo::graphics::PixelFormat::Unknown;
     desc.depth_format = layout.depth_format;
-    desc.input_primitive_class = graphics::BackendPrimitiveClass::Triangle;
+    desc.input_primitive_class = ::vitreo::graphics::BackendPrimitiveClass::Triangle;
     desc.cache_key = cache_key;
     slot = device.create_pipeline(desc);
     ++stats.pipelines_created;
@@ -513,7 +513,7 @@ void GlBatcher::record(GlDrawable& d) {
         }
     } clear{*this};
     if (vertices.empty() || indices.empty()) return;
-    graphics::GraphicsBackendDevice* device = graphics::active_backend_device();
+    ::vitreo::graphics::GraphicsBackendDevice* device = ::vitreo::graphics::active_backend_device();
     if (device == nullptr) return;
     if (device != m_device) {
         // Pipelines and buffers belong to the device that made them.
@@ -527,8 +527,8 @@ void GlBatcher::record(GlDrawable& d) {
     // A zero-sized window, or nothing to draw into: GL_NONE without a depth
     // buffer. (GL_NONE with one draws depth/stencil only.)
     if (layout.width == 0 || layout.height == 0) return;
-    if (layout.color_count == 0 && layout.depth_format == graphics::PixelFormat::Unknown) return;
-    graphics::BackendPipeline* pipeline = pipeline_for(*device, layout);
+    if (layout.color_count == 0 && layout.depth_format == ::vitreo::graphics::PixelFormat::Unknown) return;
+    ::vitreo::graphics::BackendPipeline* pipeline = pipeline_for(*device, layout);
     if (pipeline == nullptr) {
         gl_log_once(no_pipeline, "the backend refused a GL fixed-function pipeline; primitives are not drawn");
         return;
@@ -541,9 +541,9 @@ void GlBatcher::record(GlDrawable& d) {
         gl_log_once(no_buffer, "the backend refused the GL streaming buffers; primitives are not drawn");
         return;
     }
-    graphics::BackendDrawCall call{};
+    ::vitreo::graphics::BackendDrawCall call{};
     call.pipeline = pipeline;
-    call.topology = graphics::BackendPrimitiveTopology::TriangleList;
+    call.topology = ::vitreo::graphics::BackendPrimitiveTopology::TriangleList;
     call.vertex_buffer = m_vertex_buffer.get();
     call.vertex_buffer_offset = vertex_offset;
     call.vertex_buffers[0] = m_vertex_buffer.get();
@@ -581,9 +581,9 @@ void GlBatcher::record(GlDrawable& d) {
 // ---- State mapping -----------------------------------------------------------------
 
 void gl_ff_state(const GlContext& ctx, GlRasterClass raster_class, const GlTargetInfo& target,
-                 graphics::FFPipelineState& ff, const GlDrawTexture* texture) {
+                 ::vitreo::graphics::FFPipelineState& ff, const GlDrawTexture* texture) {
     const GlState& s = ctx.state;
-    ff = graphics::FFPipelineState{};
+    ff = ::vitreo::graphics::FFPipelineState{};
     // Spec 2.13 lights each vertex and rasterization interpolates the lit
     // colours (3.3, 3.4). Filled polygons are lit per vertex in the shader;
     // CPU-expanded points and lines arrive with their vertices' lit colours
@@ -598,9 +598,9 @@ void gl_ff_state(const GlContext& ctx, GlRasterClass raster_class, const GlTarge
         for (u32 c = 0; c < 4; ++c) {
             if (!s.enabled(gl_cap_offset(GlCap::TextureGenS, c))) continue;
             const u32 mode = s.texture.gen[c].mode;
-            ff.texgen_plane_mode[0][c] = mode == GL_OBJECT_LINEAR ? graphics::FFTexGenMode::ObjectLinear
-                                         : mode == GL_EYE_LINEAR  ? graphics::FFTexGenMode::EyeLinear
-                                                                  : graphics::FFTexGenMode::SphereMap;
+            ff.texgen_plane_mode[0][c] = mode == GL_OBJECT_LINEAR ? ::vitreo::graphics::FFTexGenMode::ObjectLinear
+                                         : mode == GL_EYE_LINEAR  ? ::vitreo::graphics::FFTexGenMode::EyeLinear
+                                                                  : ::vitreo::graphics::FFTexGenMode::SphereMap;
             sphere_map = sphere_map || mode == GL_SPHERE_MAP;
         }
     }
@@ -616,7 +616,7 @@ void gl_ff_state(const GlContext& ctx, GlRasterClass raster_class, const GlTarge
     // put it first, which is the vertex Metal's [[flat]] reads (expanded
     // points and lines give every corner the provoking vertex's data).
     ff.flat_shading = s.lighting.shade_model == GL_FLAT;
-    // Points and lines arrive as CPU-expanded triangles (Design 6).
+    // Points and lines arrive as CPU-expanded triangles.
     ff.point_size_output = false;
     ff.window_offset = raster_class != GlRasterClass::Fill;
     ff.color_targets = std::max<u32>(target.color_targets, 1u);
@@ -642,10 +642,10 @@ void gl_ff_state(const GlContext& ctx, GlRasterClass raster_class, const GlTarge
         for (u32 i = 0; i < kMaxLights; ++i) {
             if (!s.enabled(gl_cap_offset(GlCap::Light0, i))) continue;
             const GlLight& src = l.lights[i];
-            graphics::FFLight& dst = ff.lights[n++];
+            ::vitreo::graphics::FFLight& dst = ff.lights[n++];
             // The type is ignored under gl_spot_model; one value for all
             // keeps the pipeline hash independent of the light positions.
-            dst.type = graphics::LightType::Point;
+            dst.type = ::vitreo::graphics::LightType::Point;
             dst.enabled = true;
             copy4(dst.ambient, src.ambient);
             copy4(dst.diffuse, src.diffuse);
@@ -692,11 +692,11 @@ void gl_ff_state(const GlContext& ctx, GlRasterClass raster_class, const GlTarge
     }
 
     // ---- Fog (spec 3.9), with z the eye-coordinate distance ----
-    ff.fog_mode = graphics::FogMode::None;
+    ff.fog_mode = ::vitreo::graphics::FogMode::None;
     if (s.enabled(GlCap::Fog)) {
-        ff.fog_mode = s.fog.mode == GL_LINEAR ? graphics::FogMode::Linear
-                      : s.fog.mode == GL_EXP2 ? graphics::FogMode::Exp2
-                                              : graphics::FogMode::Exp;
+        ff.fog_mode = s.fog.mode == GL_LINEAR ? ::vitreo::graphics::FogMode::Linear
+                      : s.fog.mode == GL_EXP2 ? ::vitreo::graphics::FogMode::Exp2
+                                              : ::vitreo::graphics::FogMode::Exp;
         ff.range_fog_enable = true;
         ff.fog_start = s.fog.start;
         ff.fog_end = s.fog.end;
@@ -766,7 +766,7 @@ bool batch_key(GlContext& ctx, GlRasterClass raster_class, bool cpu_culled, cons
     out.primitive = GlPrimitiveClass::Triangles;
     out.draw_buffer = s.color_buffer.draw_buffer;
     const GlPassLayout layout = d->pass_layout(out.draw_buffer);
-    const GlTargetInfo target{layout.color_count, layout.depth_format != graphics::PixelFormat::Unknown};
+    const GlTargetInfo target{layout.color_count, layout.depth_format != ::vitreo::graphics::PixelFormat::Unknown};
 
     // Spec 4.1.8: the logic op reads the destination (framebuffer fetch).
     // Without it the op cannot be applied; drawing without it would be a
@@ -774,7 +774,7 @@ bool batch_key(GlContext& ctx, GlRasterClass raster_class, bool cpu_culled, cons
     const bool stencil_write = pixel != nullptr && pixel->kind == GlPixelParams::Kind::Stencil;
     if (!stencil_write && s.enabled(GlCap::ColorLogicOp) && s.color_buffer.logic_op_mode != GL_COPY &&
         layout.color_count != 0) {
-        graphics::GraphicsBackendDevice* device = graphics::active_backend_device();
+        ::vitreo::graphics::GraphicsBackendDevice* device = ::vitreo::graphics::active_backend_device();
         if (device == nullptr || !device->supports_framebuffer_fetch()) {
             gl_log_unimplemented_once("glEnable(GL_COLOR_LOGIC_OP)",
                                       "the backend device has no framebuffer fetch; primitives are not drawn");
@@ -784,7 +784,7 @@ bool batch_key(GlContext& ctx, GlRasterClass raster_class, bool cpu_culled, cons
 
     out.viewport = d->viewport_to_target(vp.x, vp.y, vp.width, vp.height, vp.depth_near, vp.depth_far);
     gl_raster_state(s, layout, *d, d->color_channels(), out.raster);
-    if (cpu_culled || raster_class != GlRasterClass::Fill) out.raster.cull = graphics::BackendCullMode::None;
+    if (cpu_culled || raster_class != GlRasterClass::Fill) out.raster.cull = ::vitreo::graphics::BackendCullMode::None;
     // Spec 3.8.6: the bound texture of the enabled dimensionality, unless it
     // is null or an incomplete mipmap (then as if texturing were disabled).
     GlDrawTexture texture;
@@ -819,19 +819,19 @@ bool batch_key(GlContext& ctx, GlRasterClass raster_class, bool cpu_culled, cons
             // Spec 4.3.1: stencil groups bypass texturing, fog and every
             // per-fragment operation but the pixel ownership and scissor
             // tests; the stencil index is written under the stencil mask.
-            out.ff.fog_mode = graphics::FogMode::None;
+            out.ff.fog_mode = ::vitreo::graphics::FogMode::None;
             out.ff.alpha_test_enable = false;
-            out.ff.logic_op = graphics::FFLogicOp::Copy;
+            out.ff.logic_op = ::vitreo::graphics::FFLogicOp::Copy;
             GlRasterState& r = out.raster;
             r.blend = false;
             r.color_write_mask = 0;
-            r.depth_stencil = graphics::BackendDepthStencilDesc{};
+            r.depth_stencil = ::vitreo::graphics::BackendDepthStencilDesc{};
             r.depth_stencil.stencil_test_enabled = layout.has_stencil;
             r.depth_stencil.stencil_read_mask = 0xFF;
             r.depth_stencil.stencil_write_mask = static_cast<u8>(s.stencil_buffer.writemask & 0xFFu);
-            graphics::BackendStencilFaceDesc face{};
-            face.compare = graphics::BackendCompare::Always;
-            face.stencil_fail = face.depth_fail = face.pass = graphics::BackendStencilOperation::Replace;
+            ::vitreo::graphics::BackendStencilFaceDesc face{};
+            face.compare = ::vitreo::graphics::BackendCompare::Always;
+            face.stencil_fail = face.depth_fail = face.pass = ::vitreo::graphics::BackendStencilOperation::Replace;
             r.depth_stencil.front_stencil = r.depth_stencil.back_stencil = face;
             r.stencil_reference = pixel->stencil_value;
         }
@@ -843,9 +843,9 @@ bool batch_key(GlContext& ctx, GlRasterClass raster_class, bool cpu_culled, cons
     // world = modelview, so `in.position * cb.world` is eye space (what GL
     // lighting, fog, user clip planes and EYE_LINEAR texgen use); view =
     // identity; projection = Z * P (to_ff).
-    graphics::FFUniformInputs inputs;
+    ::vitreo::graphics::FFUniformInputs inputs;
     inputs.world_matrices[0] = to_ff(ctx.modelview());
-    inputs.view = graphics::FF_IDENTITY_MATRIX;
+    inputs.view = ::vitreo::graphics::FF_IDENTITY_MATRIX;
     GlMatrix projection = ctx.projection();
     inputs.viewport_width = static_cast<float>(vp.width);
     inputs.viewport_height = static_cast<float>(vp.height);
@@ -901,11 +901,11 @@ bool batch_key(GlContext& ctx, GlRasterClass raster_class, bool cpu_culled, cons
         // A pixel rectangle's coordinates are final: the raster position's
         // went through the matrix at glRasterPos (2.12), an image's are its
         // own.
-        inputs.texture_transforms[0] = pixel != nullptr ? graphics::FF_IDENTITY_MATRIX : to_ff(ctx.texture_matrix());
+        inputs.texture_transforms[0] = pixel != nullptr ? ::vitreo::graphics::FF_IDENTITY_MATRIX : to_ff(ctx.texture_matrix());
         if (bound.enabled) {
             // Row-vector form p * M with only row 3 set: (s, t, r, w) * M =
             // w * raster_tex, and the image coordinates have w = 1.
-            graphics::FFMatrix constant{};
+            ::vitreo::graphics::FFMatrix constant{};
             for (usize k = 0; k < 4; ++k) constant[12 + k] = pixel->raster_tex[k];
             inputs.texture_transforms[1] = constant;
             inputs.gl_textures[1] = bound.unit;
@@ -933,8 +933,8 @@ bool batch_key(GlContext& ctx, GlRasterClass raster_class, bool cpu_culled, cons
             inputs.polygon_stipple_rows[t] = s.polygon_stipple.rows[window_row];
         }
     }
-    graphics::pack_ff_vertex_uniforms(out.ff, inputs, out.vertex_uniforms);
-    graphics::pack_ff_fragment_uniforms(out.ff, inputs, out.fragment_uniforms);
+    ::vitreo::graphics::pack_ff_vertex_uniforms(out.ff, inputs, out.vertex_uniforms);
+    ::vitreo::graphics::pack_ff_fragment_uniforms(out.ff, inputs, out.fragment_uniforms);
     return true;
 }
 

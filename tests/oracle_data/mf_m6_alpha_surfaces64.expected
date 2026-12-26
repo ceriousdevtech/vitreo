@@ -1,0 +1,70 @@
+== Environment
+probe: mf_m6_session_probe
+bits: 64
+os: 10.0.26200
+session: interactive
+com: MTA
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+== EVRA alpha bitmap surfaces
+EVRA probe window: created
+EVRA MFCreateVideoRenderer(IMFMediaSink) -> 00000000
+EVRA InitializeRenderer(NULL, NULL) -> 00000000
+EVRA SetVideoWindow(probe) -> 00000000
+EVRA stream 0 SetCurrentMediaType NV12 176x144 -> c00d36b4
+EVRA device manager -> 00000000
+EVRA mixer bitmap -> 00000000
+EVRA OpenDeviceHandle -> 00000000
+EVRA LockDevice -> 00000000
+EVRA A8R8G8B8 DEFAULT CreateOffscreenPlainSurface -> 00000000
+EVRA A8R8G8B8 DEFAULT SetAlphaBitmap(surface) -> 80070057
+EVRA A8R8G8B8 DEFAULT GetAlphaBitmapParameters -> c00d36b6 -
+EVRA A8R8G8B8 DEFAULT ClearAlphaBitmap -> c00d36b6
+EVRA A8R8G8B8 SYSTEMMEM CreateOffscreenPlainSurface -> 00000000
+EVRA A8R8G8B8 SYSTEMMEM SetAlphaBitmap(surface) -> 00000000
+EVRA A8R8G8B8 SYSTEMMEM GetAlphaBitmapParameters -> 00000000 flags 00000000 dst 0.100,0.100,0.400,0.300 alpha 0.50
+EVRA A8R8G8B8 SYSTEMMEM ClearAlphaBitmap -> 00000000
+EVRA X8R8G8B8 DEFAULT CreateOffscreenPlainSurface -> 00000000
+EVRA X8R8G8B8 DEFAULT SetAlphaBitmap(surface) -> 80070057
+EVRA X8R8G8B8 DEFAULT GetAlphaBitmapParameters -> c00d36b6 -
+EVRA X8R8G8B8 DEFAULT ClearAlphaBitmap -> c00d36b6
+EVRA X8R8G8B8 SYSTEMMEM CreateOffscreenPlainSurface -> 00000000
+EVRA X8R8G8B8 SYSTEMMEM SetAlphaBitmap(surface) -> 00000000
+EVRA X8R8G8B8 SYSTEMMEM GetAlphaBitmapParameters -> 00000000 flags 00000000 dst 0.100,0.100,0.400,0.300 alpha 0.50
+EVRA X8R8G8B8 SYSTEMMEM ClearAlphaBitmap -> 00000000
+EVRA R5G6B5 DEFAULT CreateOffscreenPlainSurface -> 00000000
+EVRA R5G6B5 DEFAULT SetAlphaBitmap(surface) -> 80070057
+EVRA R5G6B5 DEFAULT GetAlphaBitmapParameters -> c00d36b6 -
+EVRA R5G6B5 DEFAULT ClearAlphaBitmap -> c00d36b6
+EVRA R5G6B5 SYSTEMMEM CreateOffscreenPlainSurface -> 00000000
+EVRA R5G6B5 SYSTEMMEM SetAlphaBitmap(surface) -> 80070057
+EVRA R5G6B5 SYSTEMMEM GetAlphaBitmapParameters -> c00d36b6 -
+EVRA R5G6B5 SYSTEMMEM ClearAlphaBitmap -> c00d36b6
+EVRA X1R5G5B5 DEFAULT CreateOffscreenPlainSurface -> 00000000
+EVRA X1R5G5B5 DEFAULT SetAlphaBitmap(surface) -> 80070057
+EVRA X1R5G5B5 DEFAULT GetAlphaBitmapParameters -> c00d36b6 -
+EVRA X1R5G5B5 DEFAULT ClearAlphaBitmap -> c00d36b6
+EVRA X1R5G5B5 SYSTEMMEM CreateOffscreenPlainSurface -> 00000000
+EVRA X1R5G5B5 SYSTEMMEM SetAlphaBitmap(surface) -> 80070057
+EVRA X1R5G5B5 SYSTEMMEM GetAlphaBitmapParameters -> c00d36b6 -
+EVRA X1R5G5B5 SYSTEMMEM ClearAlphaBitmap -> c00d36b6
+EVRA A1R5G5B5 DEFAULT CreateOffscreenPlainSurface -> 00000000
+EVRA A1R5G5B5 DEFAULT SetAlphaBitmap(surface) -> 80070057
+EVRA A1R5G5B5 DEFAULT GetAlphaBitmapParameters -> c00d36b6 -
+EVRA A1R5G5B5 DEFAULT ClearAlphaBitmap -> c00d36b6
+EVRA A1R5G5B5 SYSTEMMEM CreateOffscreenPlainSurface -> 00000000
+EVRA A1R5G5B5 SYSTEMMEM SetAlphaBitmap(surface) -> 80070057
+EVRA A1R5G5B5 SYSTEMMEM GetAlphaBitmapParameters -> c00d36b6 -
+EVRA A1R5G5B5 SYSTEMMEM ClearAlphaBitmap -> c00d36b6
+EVRA A4R4G4B4 DEFAULT CreateOffscreenPlainSurface -> 00000000
+EVRA A4R4G4B4 DEFAULT SetAlphaBitmap(surface) -> 80070057
+EVRA A4R4G4B4 DEFAULT GetAlphaBitmapParameters -> c00d36b6 -
+EVRA A4R4G4B4 DEFAULT ClearAlphaBitmap -> c00d36b6
+EVRA A4R4G4B4 SYSTEMMEM CreateOffscreenPlainSurface -> 00000000
+EVRA A4R4G4B4 SYSTEMMEM SetAlphaBitmap(surface) -> 80070057
+EVRA A4R4G4B4 SYSTEMMEM GetAlphaBitmapParameters -> c00d36b6 -
+EVRA A4R4G4B4 SYSTEMMEM ClearAlphaBitmap -> c00d36b6
+EVRA A8 DEFAULT CreateOffscreenPlainSurface -> 8876086c
+EVRA A8 SYSTEMMEM CreateOffscreenPlainSurface -> 8876086c
+EVRA L8 DEFAULT CreateOffscreenPlainSurface -> 8876086c
+EVRA L8 SYSTEMMEM CreateOffscreenPlainSurface -> 8876086c
+EVRA Shutdown -> 00000000

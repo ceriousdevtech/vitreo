@@ -24,17 +24,6 @@ constexpr u32 kFpuKindMem  = 1;
 constexpr u32 kFpuKindSti  = 2;
 constexpr u32 kFpuKindM32Value = 3;
 constexpr u32 kFpuKindI64Value = 4;
-constexpr u8 kX87D0Valid = 6;
-
-// VITREO_JIT_DISABLE_X87_D0_FORWARD. Defined in ops/fpu.cpp, so the
-// environment is still read exactly once, at static initialization.
-extern const bool kDisableX87D0Forward;
-
-// False when VITREO_JIT_DISABLE_NATIVE_FPU_ARITH is set, or when `op` is
-// named by VITREO_JIT_FPU_FORCE_HELPER. Defined in ops/fpu.cpp; both
-// variables are read once at static initialization, so the compile path
-// calls no getenv.
-[[nodiscard]] bool native_arith_allowed(Opcode op) noexcept;
 
 // The precision-controlled instructions (Intel SDM Vol. 1 8.1.5.2) whose
 // native bodies call emit_x87_pc24_narrow_d0, so PC = 24 may run them

@@ -17,21 +17,32 @@
     void emit_cold_mem_stub_vec128(const ColdMemStub& s);
 
     void emit_load_linear_base();
-    /// Load X15 for an x64 linear block: the check map, or under
-    /// JitConfig::linear64_jit_view the JIT view's base.
+    /// Load X15 for an x64 linear block: the check map.
     void emit_load_linear64_check_map();
-    /// The register holding the check map's base for one probe: X15 when it
-    /// is the map; under the JIT view, @p scratch after loading the map from
-    /// JitContext into it (one LDR). @p scratch must be dead, and may be the
-    /// probe's LDRB destination when that differs from its index register.
-    [[nodiscard]] u8 emit_linear64_check_map_base(u8 scratch);
-    /// JIT-view lean sites (ColdMemStub::lean_variant).
-    [[nodiscard]] bool linear64_lean_site_eligible() const noexcept;
-    [[nodiscard]] bool emit_linear64_lean_head(ColdMemStub& stub, u8 ea,
-                                               bool have_const, u64 const_ea,
-                                               int width);
-    void emit_linear64_lean_vector_guard(ColdMemStub& stub, u8 ea, int width,
-                                         bool aligned);
+
+    /// Whether this compile may reach guest memory at the guest address. Part
+    /// of a stored translation's key (ts_fill_key).
+    [[nodiscard]] bool direct_codegen() const noexcept {
+        return m_cfg.linear64_jit_view && !m_direct_given_up;
+    }
+
+    // Accesses at the guest address itself (jit_memory_emit_direct.cpp).
+    // Each emitter returns false, with nothing emitted, when the access has to
+    // take the checked form.
+    [[nodiscard]] bool direct_access_possible() const noexcept;
+    [[nodiscard]] bool direct_refuses_constant(u8 addr, int width) const noexcept;
+    struct DirectPlace {
+        u8 base;
+        i32 disp;
+    };
+    static constexpr u8 kNoStoreValue = 0xFF;
+    /// The base and displacement for an access of @p width bytes at X@p addr,
+    /// whose address word may go. @p store_value is the register a scalar
+    /// store takes its value from.
+    [[nodiscard]] DirectPlace direct_place(u8 addr, int width, u8 store_value);
+    [[nodiscard]] bool emit_direct_access(u8 value, u8 addr, int width, bool store);
+    [[nodiscard]] bool emit_direct_access128(u8 vec, u8 addr, bool store, bool aligned16);
+    [[nodiscard]] bool emit_direct_access256(u8 lo, u8 hi, u8 addr, bool store);
     void emit_linear_load32(u8 dst_arm_reg, u8 addr_arm_reg);
     void emit_linear_load16(u8 dst_arm_reg, u8 addr_arm_reg);
     void emit_linear_load8(u8 dst_arm_reg, u8 addr_arm_reg);
@@ -115,7 +126,7 @@
                                          u8 dst_arm_reg,
                                          u8 cf_arm_reg);
 
-    /// Emit: set shift lazy flags — packs original, count, and result
+    /// Emit: set shift lazy flags -- packs original, count, and result
     /// so that CF can be correctly reconstructed during materialization.
     /// Convention: flag_src = original, flag_dst = (count << 32) | result
     void emit_set_shift_lazy_flags(CpuState::FlagOp op,
@@ -127,16 +138,44 @@
     void emit_set_lazy_flags64(CpuState::FlagOp op, u8 src_arm_reg,
                                u8 dst_arm_reg);
 
+    /// A memory-destination flag writer stores its result before publishing
+    /// its lazy record, so a store that faults (or is handed back to the
+    /// interpreter as a write into running code) leaves the record, the
+    /// overlays and RFLAGS as they were before the instruction. The record's
+    /// flag_src / flag_dst words are computed before the store into D14 /
+    /// D15: AAPCS64 preserves their low halves across the slow path's helper
+    /// call and translated code keeps nothing else there. `wide` holds the
+    /// full X operands (emit_set_lazy_flags64); otherwise each is zero-
+    /// extended from W, as emit_set_lazy_flags publishes them.
+    void emit_hold_lazy_operands(u8 src_arm_reg, u8 dst_arm_reg, bool wide);
+    void emit_hold_lazy_operands_with_cf(u8 src_reg, u8 dst_reg, u8 cf_reg);
+    /// emit_hold_lazy_operands for emit_set_shift_lazy_flags' words; emits
+    /// nothing when that record is omitted. Clobbers X3.
+    void emit_hold_shift_lazy_operands(u8 original_arm_reg, u8 count_arm_reg,
+                                       u8 result_arm_reg);
+    /// A narrow CL shift whose CF/OF code runs after the store: hold W4
+    /// (original), W0 (zero-extended result) and W8 (masked count) as the
+    /// held shift record, whether or not liveness omits it, and bring the
+    /// three back afterwards. Clobbers X3.
+    void emit_hold_narrow_shift_cl_operands();
+    void emit_restore_narrow_shift_cl_operands();
+    /// After the store: emit_set_lazy_flags{,64} / emit_set_shift_lazy_flags
+    /// with the held words. A record liveness omitted is published here
+    /// anyway, as the store used to publish it (publish_pending_stub_store),
+    /// so a following Jcc still finds it in CpuState.
+    void emit_set_held_lazy_flags(CpuState::FlagOp op, bool wide);
+    void emit_set_held_shift_lazy_flags(CpuState::FlagOp op);
+
     /// Intel SDM Vol. 2 SAL/SAR/SHL/SHR: CF = last bit shifted out.
-    /// FlagOp::Shl64/Shr64/Sar64 only record ZSP — the count does not fit
-    /// beside a 64-bit result — so write cf_overlay + rflags.CF from `orig`
+    /// FlagOp::Shl64/Shr64/Sar64 only record ZSP -- the count does not fit
+    /// beside a 64-bit result -- so write cf_overlay + rflags.CF from `orig`
     /// and the masked count. `left` is SHL (bit 64-count) vs SHR/SAR (bit
     /// count-1).
     void emit_shift64_cf(u8 orig_reg, u8 count_reg, bool left);
     void emit_shift64_cf_imm(u8 orig_reg, u8 count, bool left);
     /// After a nonzero-count 64-bit shift whose result register still holds
     /// the value, republish N/Z with TST and arm NzcvState::NzOnly for the
-    /// next instruction — but only when that instruction is a JZ/JNZ/JS/JNS
+    /// next instruction -- but only when that instruction is a JZ/JNZ/JS/JNS
     /// that can fuse against it (see m_next_opcode).
     void maybe_publish_result_nz64(u8 result_reg);
 
@@ -154,7 +193,11 @@
     /// Intel SDM Vol. 2 ROR/ROL: write only CF, plus OF when count==1.
     /// Leaves `flag_op` intact so a prior SUB/XOR still answers ZF/SF/PF.
     void emit_rotate64_partial_flags(u8 result_reg, bool cf_from_msb,
-                                    bool define_of);
+                                    bool define_of, u8 of_reg = 0xFF);
+    /// Emit: all six status flags after BSF/BSR into rflags (ZF as defined,
+    /// the rest as Intel processors leave them). Clobbers W2-W4; `result_reg`
+    /// (not W2-W4) holds the bit index when the source was not zero.
+    void emit_bit_scan_flags(bool source_zero, u8 result_reg);
 
     /// Emit: load 32-bit from guest memory at address in Xt
     void emit_guest_load32(u8 dst_arm_reg, u8 addr_arm_reg);
@@ -201,6 +244,34 @@
     void emit_linear64_load(u8 dst_arm_reg, u8 addr_arm_reg, int width);
     /// The default (hardware-protected, unproven) linear64 scalar load. See
     /// the definition for why its combined reservation/crossing test is exact.
+    /// Whether a non-constant scalar image access of `width` bytes takes the
+    /// granule guard: one 16-byte-crossing test on the fast path (which also
+    /// rules out a 16 KiB host-page crossing), the rest in a cold arm.
+    [[nodiscard]] bool linear64_granule_guard(bool image_guard, int width) const noexcept;
+    /// Whether a constant-EA scalar image access lies inside one 16-byte
+    /// granule, so its ordered access runs bare (no crossing test).
+    [[nodiscard]] bool const_in_granule(bool image_guard, bool have_const, u64 const_ea,
+                                        int width) const noexcept;
+    /// The granule guard's cold arm, entered from the branch at `to_arm`
+    /// (TBNZ X8, #4 when @p bit_test, else CBNZ X8) with X17 = the access's
+    /// last byte: the page and reservation test, the check byte, then the
+    /// fenced plain access, back to the fast path's return.
+    void defer_linear64_granule_arm(usize to_arm, usize stub_index, u8 ea,
+                                    u8 reg, bool is_store, int width, bool bit_test,
+                                    u8 crossing_bit = 4);
+    /// The granule guard's fast-path test; returns its branch placeholder.
+    /// @p bit_test: the branch is TBNZ X8, #4 (granule only, the reservation
+    /// left to the range-by-fault map load), else CBNZ X8.
+    /// @p crossing_bit: 4 tests a 16-byte-granule crossing (what an ordered
+    /// access needs); 14 tests only a 16 KiB host-page crossing (a relaxed
+    /// access, access_relaxed: a plain access may straddle a granule).
+    usize emit_linear64_granule_head(u8 ea, int width, ColdMemStub& stub,
+                                     bool& bit_test, u8 crossing_bit = 4);
+    /// Whether the scalar access of the instruction being lowered may run
+    /// without x86-TSO ordering: a signed-image site of an x64 instruction
+    /// its module's MSVC volatile metadata covers and does not list
+    /// (GuestVolatileMetadata::relaxed, VITREO_JIT_VOLATILE_METADATA).
+    [[nodiscard]] bool access_relaxed(bool image_guard) const noexcept;
     void emit_linear64_load_checked(u8 dst_arm_reg, u8 addr_arm_reg, int width,
                                     u32 helper_off);
     /// The default (hardware-protected) linear64 scalar store.
@@ -218,6 +289,7 @@
                                bool aligned16 = false);
     void emit_linear64_store128(u8 vec_reg, u8 addr_arm_reg,
                                 bool aligned16 = false);
+    void emit_linear64_vec256_guard(ColdMemStub& stub);
     /// 32-byte guest-base access for the VEX.256 pure moves: one guard over
     /// [EA, EA+31], then LDP/STP Q into `vec_lo` (bytes 0..15) and `vec_hi`
     /// (bytes 16..31). A browser renderer spends its hottest loop in a memmove
@@ -284,7 +356,7 @@
 
     void emit_tso_barrier();
 
-    /// Barrier emitted AFTER a 32-bit guest store. Separate from
+    /// Barrier emitted after a 32-bit guest store. Separate from
     /// emit_tso_barrier() because x86-TSO does not require it; see
     /// m_cfg.tso_store_tail_fence.
     void emit_tso_store_tail_barrier();
@@ -302,6 +374,8 @@
     /// Acquire-load `width` bytes from [X<addr_x>] into <dst>, zero-extended.
     /// Uses LDAPR where FEAT_LRCPC is advertised, else LDAR.
     void emit_acquire_load(u8 dst, u8 addr_x, int width);
+    /// Ceiling probes PROBE_SCALAR_PLAIN / PROBE_ADDR_FOLD; true when emitted.
+    bool emit_probe_plain_access(bool is_load, u8 rt, u8 addr_x, int width);
 
     /// Release-store the low `width` bytes of <src> to [X<addr_x>].
     void emit_release_store(u8 src, u8 addr_x, int width);
@@ -311,6 +385,11 @@
     /// 16-byte-granule crossing retains the plain access plus DMB fallback.
     void emit_x64_tso_load(u8 dst, u8 addr_x, u8 scratch_x, int width);
     void emit_x64_tso_store(u8 src, u8 addr_x, u8 scratch_x, int width);
+    /// The crossing case of an inline-checked ordered access: point the
+    /// placeholder at `crossing_pos` (TBNZ scratch,#4 for the image form,
+    /// B.HI otherwise) at `fenced_plain` laid down in the cold region.
+    void defer_tso_crossing_arm(usize crossing_pos, bool image_guard,
+                                u8 scratch_x, std::function<void()> fenced_plain);
 
     /// Long-mode variant of emit_linear_addr_x: X<scratch> = X<base> +
     /// X<addr>, no zero-extension. Safe when scratch == addr_x.
@@ -329,15 +408,55 @@
     /// and are therefore the expensive half.
     [[nodiscard]] bool tso_vector() const noexcept;
 
+    /// VITREO_JIT_TSO_SCALAR_STACK=0 and the access being emitted is a
+    /// thread-stack slot (m_last_ea_stack): emit it plain.
+    [[nodiscard]] bool scalar_stack_plain() const noexcept;
+
     /// DMB ISH for 128-bit guest accesses, which have no ordered form.
     /// Acquire == access then fence; release == fence then access.
     void emit_vector_tso_fence();
+    /// STR Q to [X17], ordered after every earlier guest access. Halves takes
+    /// a multiple of 8, Rmw a multiple of 16.
+    enum class VecStoreOrder : u8 {
+        None,     ///< STR Q alone
+        Fence,    ///< DMB ISH ; STR Q
+        Halves,   ///< an STLR of each half (through X8): not atomic
+        Rmw,      ///< STADDL #0 ; STR Q
+    };
+    void emit_vector_store_x17(u8 vec_reg, VecStoreOrder order);
+    /// The form for the 128-bit guest store being emitted.
+    [[nodiscard]] VecStoreOrder vector_store_order(bool aligned16) const noexcept;
+    /// The cold side of a Halves store: an address that is no multiple of 16.
+    void defer_unaligned_store128_arm(usize to_arm, usize stub_index, u8 ea,
+                                      u8 vec_reg);
+    /// Whether the 16-byte access being emitted needs that fence.
+    [[nodiscard]] bool vector_access_fenced(bool is_store) const noexcept;
 
     /// Emit: load 64-bit from guest memory at address in Xt
     /// 128-bit validated guest access, long mode only. Dispatches to the
     /// linear or region primitive exactly as the scalar widths do.
-    void emit_guest_load128(u8 vec_reg, u8 addr_arm_reg);
-    void emit_guest_store128(u8 vec_reg, u8 addr_arm_reg);
+    /// `aligned16`: see emit_linear64_load128.
+    void emit_guest_load128(u8 vec_reg, u8 addr_arm_reg, bool aligned16 = false);
+    void emit_guest_store128(u8 vec_reg, u8 addr_arm_reg, bool aligned16 = false);
+    /// The m128 source operand of a vector lowering, whole, into `vec_reg`:
+    /// one access in long mode, two 8-byte halves (which clobber X0 and X4,
+    /// and X21 when it is `addr_arm_reg`) otherwise. A cold path may call a
+    /// helper, so no other V register is live across it. `aligned16` is what
+    /// emit_m128_align_check_if_required returned for this address.
+    void emit_guest_load_m128(u8 vec_reg, u8 addr_arm_reg, bool aligned16);
+    /// The whole operand: its address, the legacy-SSE alignment rule, then
+    /// emit_guest_load_m128. Clobbers X21.
+    void emit_load_m128_operand(u8 vec_reg, const DecodedInstruction& instr,
+                                const Operand& op, u64 next_rip);
+    /// Whether a guest load leaves host NZCV alone: the x64 linear inline
+    /// path never writes it and the cold stub saves a claim made in this
+    /// block, so a lowering whose only NZCV hazard is its load needs no
+    /// spill around it.
+    [[nodiscard]] bool guest_load_keeps_nzcv() const noexcept;
+    /// should_hold_nzcv() for such a lowering.
+    [[nodiscard]] bool must_hold_nzcv_over_load() const noexcept {
+        return should_hold_nzcv() && !guest_load_keeps_nzcv();
+    }
     void emit_guest_load64(u8 dst_arm_reg, u8 addr_arm_reg);
 
     /// Emit: store 64-bit to guest memory at address in Xt

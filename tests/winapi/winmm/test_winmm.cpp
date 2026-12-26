@@ -9,7 +9,7 @@
 #include <vitreo/common.hpp>
 #include <winapi/media/winmm/winmm.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <windowing/contracts/wave_output.hpp>
 #include <capsule/vfs/vfs.hpp>
 #include <capsule/vfs/host_filesystem.hpp>

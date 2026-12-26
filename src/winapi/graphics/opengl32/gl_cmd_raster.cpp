@@ -6,7 +6,7 @@
 
 #include "gl_cmd_internal.hpp"
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 namespace cmd {
 
@@ -158,8 +158,8 @@ void Accum(GlContext& ctx, u32 op, float value) {
     const bool has_accum = fb.accum_red_bits || fb.accum_green_bits || fb.accum_blue_bits ||
                            fb.accum_alpha_bits;
     // Spec 4.2.4: no accumulation buffer -> INVALID_OPERATION. With one, the
-    // accumulation buffer is Phase 2 (Design 11) and refuses loudly.
-    if (has_accum) gl_log_unimplemented_once("glAccum", "the accumulation buffer is Phase 2");
+    // accumulation buffer is not implemented and refuses loudly.
+    if (has_accum) gl_log_unimplemented_once("glAccum", "the accumulation buffer is not implemented");
     ctx.record_error(GL_INVALID_OPERATION);
 }
 

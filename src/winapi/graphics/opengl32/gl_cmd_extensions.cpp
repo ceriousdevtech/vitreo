@@ -22,7 +22,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 namespace {
 

@@ -10,7 +10,7 @@
 // raise -- which is only sound because a store region is published solely when
 // it is writable, non-executable and free of compiled code.
 //
-// These tests cover the cases where that invariant is load-bearing, all at
+// These tests cover the cases where that invariant matters, all at
 // addresses above 4 GB (the reason long mode could not use the legacy 32-bit
 // slots): region edges, read-only and code-bearing regions, and truncation of
 // a 64-bit address to its low 32 bits. A regression here is silent memory
@@ -36,6 +36,8 @@ using namespace vitreo::cpu::jit;
 namespace {
 
 constexpr u8 RAX = static_cast<u8>(RegIndex::RAX);
+constexpr u8 RCX = static_cast<u8>(RegIndex::RCX);
+constexpr u8 RDX = static_cast<u8>(RegIndex::RDX);
 constexpr u8 RBX = static_cast<u8>(RegIndex::RBX);
 constexpr u8 RSP = static_cast<u8>(RegIndex::RSP);
 
@@ -612,7 +614,7 @@ TEST_F(JitX64InlineMemTest, SequentialCopyMatchesInterpreter) {
         ASSERT_TRUE(m_memory->write_u8(kDataA + 0x200 + i,
                                        static_cast<u8>(i * 7 + 1)));
     }
-    // Four iterations of: MOV RAX,[RBX] ; MOV [RBX+0x800],RAX ; ADD RBX,8 —
+    // Four iterations of: MOV RAX,[RBX] ; MOV [RBX+0x800],RAX ; ADD RBX,8 --
     // an inline load feeding an inline store, the decompressor's inner shape.
     std::vector<u8> code;
     for (u32 i = 0; i < 4; ++i) {
@@ -716,6 +718,27 @@ TEST_F(JitX64InlineMemTest, OneRegionSpanningManyGranulesStaysCoherent) {
     }
 }
 
+// The translation tables are emptied entry by entry: every filled one, at any
+// index, and the record starts over.
+TEST(JitX64SlotUse, ClearEmptiesEveryFilledEntry) {
+    std::vector<X64MemSlot> slots(X64_SLOT_COUNT);
+    X64SlotUse used;
+    for (int round = 0; round < 2; ++round) {
+        for (const u32 index : {0u, 1u, 63u, 64u, 127u, 200u, X64_SLOT_COUNT - 1}) {
+            slots[index].base = 0x1000;
+            slots[index].end = 0x2000;
+            slots[index].host = reinterpret_cast<u8*>(slots.data());
+            used.mark(index);
+        }
+        used.clear(slots.data());
+        for (const auto& slot : slots) {
+            EXPECT_EQ(slot.base, 0u);
+            EXPECT_EQ(slot.end, 0u);
+            EXPECT_EQ(slot.host, nullptr);
+        }
+    }
+}
+
 TEST_F(JitX64InlineMemTest, UnmapAfterPublishDoesNotLeaveStaleTranslation) {
     // A freed region's host pointer must not survive in the table: the next
     // access to that address has to fault rather than write through it.
@@ -758,7 +781,7 @@ TEST_F(JitX64InlineMemTest, UnmapAfterPublishDoesNotLeaveStaleTranslation) {
 
 TEST_F(JitX64InlineMemTest, BtsHighAddressInRangeOffsetMatchesInterpreter) {
     ASSERT_TRUE(m_memory->write_u64(kDataA + 0x40, 0));
-    // BTS [RBX], EAX ; SETC AL — carries the read-out bit into a compared GPR.
+    // BTS [RBX], EAX ; SETC AL -- carries the read-out bit into a compared GPR.
     check_parity({0x0F, 0xAB, 0x03, 0x0F, 0x92, 0xC0}, at(kDataA + 0x40, 5));
 }
 
@@ -1051,4 +1074,185 @@ TEST_F(JitX64InlineMemTest,
     (void)m_jit->execute(*cb, second);
     ASSERT_FALSE(second.pending_raise.active);
     EXPECT_TRUE(write_watch::test_bit(dirty.data(), 1));
+}
+
+// ---------------------------------------------------------------------------
+// Self-modifying code through an interpreter-delegated store.
+//
+// Intel SDM Vol. 3A 11.6 "Self-Modifying Code": a store that rewrites the
+// instruction stream just ahead of the storing instruction is honoured -- the
+// processor executes the NEW bytes. Native JIT stores leave the block for
+// that case (jit_store_rewrites_running_code). An instruction the x64 JIT
+// has no lowering for runs through jit_interpret_decoded instead; its store
+// retired the cached translation but the rest of the compiled block used to
+// keep running the stale bytes (Assassin's Creed Origins' protection
+// decrypts a CPUID with `sub dword [rip+0], imm32` and executed the old
+// `jmp $+1`, landing mid-instruction).
+//
+// ROL r/m32 by an immediate other than 1 is delegated in a 64-bit block (its
+// OF follows the by-CL rule, which only the interpreter models), so it is
+// the store under test here.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+/// Dispatch from cpu.rip, decoding from current guest memory each time, until
+/// RIP reaches `stop` or `max_blocks` blocks ran. Mirrors the run loop: a
+/// block that left early is re-entered at the RIP it left.
+void run_until(JitCompiler& jit, BlockCache& cache, GuestMemory& memory,
+               CpuState& cpu, GuestAddr stop, int max_blocks) {
+    for (int i = 0; i < max_blocks && cpu.rip != stop; ++i) {
+        std::vector<u8> bytes(64);
+        ASSERT_TRUE(memory.read_bytes(cpu.rip, bytes.data(), bytes.size()));
+        BasicBlock block;
+        block.start_addr = cpu.rip;
+        block.is_64bit = true;
+        MemoryByteReader reader(bytes.data(), bytes.size());
+        while (reader.remaining() > 0) {
+            DecodedInstruction inst;
+            if (decode_instruction(reader, DecodeMode::Mode64, inst)
+                    != DecodeError::Success) {
+                break;
+            }
+            block.instructions.push_back(inst);
+            if (inst.opcode == Opcode::RET_NEAR ||
+                inst.opcode == Opcode::JMP_REL8) {
+                break;
+            }
+        }
+        block.byte_length = static_cast<u32>(reader.position());
+        block.instruction_count = static_cast<u32>(block.instructions.size());
+        ASSERT_GT(block.instruction_count, 0u);
+        CompiledBlock* cb = jit.compile(block);
+        ASSERT_NE(cb, nullptr);
+        cache.insert(block);
+        ASSERT_TRUE(memory.jit_code_pages_overlap(block.start_addr,
+                                                  block.byte_length));
+        (void)jit.execute(*cb, cpu);
+        ASSERT_FALSE(cpu.pending_raise.active)
+            << "code 0x" << std::hex << cpu.pending_raise.code
+            << " at rip 0x" << cpu.rip;
+    }
+}
+
+}  // namespace
+
+TEST_F(JitX64InlineMemTest, DelegatedStoreIntoNextInstructionRunsNewBytes) {
+    // +0   rol dword [rip+0], 16   rotates the dword at +7
+    // +7   eb 04 90 90             stale: jmp +13   new: nop; nop; jmp +15
+    // +11  cc cc                   never executed
+    // +13  eb 06                   jmp +21
+    // +15  mov eax, 2 ; ret        the path the rewritten bytes take
+    // +21  mov eax, 1 ; ret        the path the stale bytes take
+    const std::vector<u8> code = {
+        0xC1, 0x05, 0x00, 0x00, 0x00, 0x00, 0x10,  // rol dword [rip+0], 16
+        0xEB, 0x04, 0x90, 0x90,                    // patched by the rotate
+        0xCC, 0xCC,
+        0xEB, 0x06,                                // jmp +21
+        0xB8, 0x02, 0x00, 0x00, 0x00, 0xC3,        // mov eax, 2 ; ret
+        0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3,        // mov eax, 1 ; ret
+    };
+    ASSERT_TRUE(m_memory->write_bytes(kCodeBase, code.data(), code.size()));
+
+    constexpr GuestAddr kReturn = kCodeBase + 0x3000;
+    CpuState cpu;
+    init_cpu(cpu);
+    const GuestAddr rsp = cpu.gpr.get64(RSP);
+    ASSERT_TRUE(m_memory->write_bytes(
+        rsp, reinterpret_cast<const u8*>(&kReturn), sizeof(kReturn)));
+
+    run_until(*m_jit, *m_cache, *m_memory, cpu, kReturn, 8);
+
+    u8 patched[4] = {};
+    ASSERT_TRUE(m_memory->read_bytes(kCodeBase + 7, patched, sizeof(patched)));
+    EXPECT_EQ(patched[0], 0x90);
+    EXPECT_EQ(patched[2], 0xEB);
+    EXPECT_EQ(cpu.rip, kReturn);
+    EXPECT_EQ(cpu.gpr.get64(RAX), 2u)
+        << "the block ran the stale `jmp` after a delegated store rewrote it";
+}
+
+// XCHG r/m64, r64 into a page that holds translated code is handed to the
+// interpreter (jit_exchange_rewrites_code), which runs the instruction at
+// CpuState.rip. The XCHG is not the block's first instruction here, so RIP
+// still names the block start unless the lowering publishes its own address;
+// the interpreter then re-ran `inc ecx` and never performed the exchange.
+// Mono patches a JIT call site this way (`xchg [rsi-0xb], rdi` over the
+// imm64 of `mov r11, imm64; call r11`); a linked entry into that block left
+// RIP at an earlier block's instruction and corrupted the guest stack.
+TEST_F(JitX64InlineMemTest, ExchangeIntoCodePageAfterFirstInstructionRunsOnce) {
+    // +0  inc ecx
+    // +2  xchg [rbx], rdx      rbx points into this same code page
+    // +5  mov eax, 7 ; ret
+    const std::vector<u8> code = {
+        0xFF, 0xC1,                    // inc ecx
+        0x48, 0x87, 0x13,              // xchg [rbx], rdx
+        0xB8, 0x07, 0x00, 0x00, 0x00,  // mov eax, 7
+        0xC3,                          // ret
+    };
+    ASSERT_TRUE(m_memory->write_bytes(kCodeBase, code.data(), code.size()));
+    constexpr GuestAddr kSlot = kCodeBase + 0x100;
+    const u64 old_slot = 0x0000000000730DFFull;
+    const u64 new_slot = 0x0000000000730F60ull;
+    ASSERT_TRUE(m_memory->write_bytes(
+        kSlot, reinterpret_cast<const u8*>(&old_slot), sizeof(old_slot)));
+
+    constexpr GuestAddr kReturn = kCodeBase + 0x3000;
+    CpuState cpu;
+    init_cpu(cpu);
+    cpu.gpr.set64(RCX, 0);
+    cpu.gpr.set64(RBX, kSlot);
+    cpu.gpr.set64(RDX, new_slot);
+    const GuestAddr rsp = cpu.gpr.get64(RSP);
+    ASSERT_TRUE(m_memory->write_bytes(
+        rsp, reinterpret_cast<const u8*>(&kReturn), sizeof(kReturn)));
+
+    run_until(*m_jit, *m_cache, *m_memory, cpu, kReturn, 8);
+
+    u64 slot = 0;
+    ASSERT_TRUE(m_memory->read_bytes(kSlot, reinterpret_cast<u8*>(&slot),
+                                     sizeof(slot)));
+    EXPECT_EQ(slot, new_slot) << "the exchange into the code page never ran";
+    EXPECT_EQ(cpu.gpr.get64(RDX), old_slot);
+    EXPECT_EQ(cpu.gpr.get64(RCX), 1u)
+        << "the interpreter re-ran an earlier instruction of the block";
+    EXPECT_EQ(cpu.gpr.get64(RAX), 7u);
+    EXPECT_EQ(cpu.rip, kReturn);
+}
+
+TEST_F(JitX64InlineMemTest, DelegatedStoreToDataKeepsTheBlockRunning) {
+    // rol dword [rbx], 16 ; mov eax, 7 ; ret -- the store lands in plain
+    // data, so nothing translated is retired and the block runs to its end
+    // in one execute().
+    const std::vector<u8> code = {
+        0xC1, 0x03, 0x10,              // rol dword [rbx], 16
+        0xB8, 0x07, 0x00, 0x00, 0x00,  // mov eax, 7
+        0xC3,                          // ret
+    };
+    ASSERT_TRUE(m_memory->write_bytes(kCodeBase, code.data(), code.size()));
+    BasicBlock block = build_block(code, kCodeBase);
+    ASSERT_EQ(block.instruction_count, 3u);
+    CompiledBlock* cb = m_jit->compile(block);
+    ASSERT_NE(cb, nullptr);
+    m_cache->insert(block);
+
+    constexpr GuestAddr kReturn = kCodeBase + 0x3000;
+    CpuState cpu;
+    init_cpu(cpu);
+    cpu.gpr.set64(RBX, kDataA + 0x40);
+    const u32 initial = 0x11223344u;
+    ASSERT_TRUE(m_memory->write_bytes(
+        kDataA + 0x40, reinterpret_cast<const u8*>(&initial), sizeof(initial)));
+    const GuestAddr rsp = cpu.gpr.get64(RSP);
+    ASSERT_TRUE(m_memory->write_bytes(
+        rsp, reinterpret_cast<const u8*>(&kReturn), sizeof(kReturn)));
+    (void)m_jit->execute(*cb, cpu);
+
+    ASSERT_FALSE(cpu.pending_raise.active);
+    u32 stored = 0;
+    ASSERT_TRUE(m_memory->read_bytes(
+        kDataA + 0x40, reinterpret_cast<u8*>(&stored), sizeof(stored)));
+    EXPECT_EQ(stored, 0x33441122u);  // ROL by 16 swaps the halves
+    EXPECT_EQ(cpu.gpr.get64(RAX), 7u);
+    EXPECT_EQ(cpu.rip, kReturn);
 }

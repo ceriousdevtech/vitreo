@@ -271,6 +271,19 @@ bool share_access_would_admit(u64 dev, u64 ino, u32 access, u32 share) {
     return ok;
 }
 
+bool share_access_any_open(u64 dev, u64 ino) {
+    const Key k{dev, ino};
+    std::lock_guard lock(g_mutex);
+    Entry* e = gate_enter(k);
+    bool open = false;
+    for (int b = 0; b < 3 && !open; ++b) {
+        open = e->access_counts[b] != 0 ||
+               (e->fd >= 0 && other_process_holds(e->fd, F_WRLCK, b, 1));
+    }
+    gate_leave(k, *e);
+    return open;
+}
+
 void share_access_release(ShareToken token) {
     if (token == 0) return;
     std::lock_guard lock(g_mutex);
@@ -294,7 +307,7 @@ RangeLockResult range_lock(u64 dev, u64 ino, u64 owner, u64 offset,
     std::lock_guard lock(g_mutex);
     Entry* e = gate_enter(k);
     // Learn (LockFile/LockFileEx): an exclusive lock cannot overlap any
-    // existing lock — including one the same handle holds (files_core_probe
+    // existing lock -- including one the same handle holds (files_core_probe
     // LockFile_h1_overlap_self); shared locks may overlap shared locks.
     for (const RangeLock& r : e->ranges) {
         if (overlaps(r.offset, r.length, offset, length) &&

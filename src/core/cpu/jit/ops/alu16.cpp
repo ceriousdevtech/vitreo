@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — 16-bit ALU: TEST, CMP, ADD, SUB, OR, AND and XOR,
+// Vitreo JIT -- 16-bit ALU: TEST, CMP, ADD, SUB, OR, AND and XOR,
 //              r/m16 and AX forms. ADC/SBB 16 are in ops/adc_sbb.cpp.
 //
 // One family of compile_arithmetic's lowerings, split out of
@@ -114,12 +114,14 @@ std::optional<bool> JitCompiler::compile_alu16(
         }
         emit(arm64::add_w(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH1));
         emit(arm64::uxth_w(REG_SCRATCH0, REG_SCRATCH0));
-        emit_set_lazy_flags(CpuState::FlagOp::Add16,
-                            REG_SCRATCH1, REG_SCRATCH0);
         if (dst_is_mem) {
+            emit_hold_lazy_operands(REG_SCRATCH1, REG_SCRATCH0, false);
             emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
             emit_guest_store16(REG_SCRATCH0, REG_SCRATCH2);
+            emit_set_held_lazy_flags(CpuState::FlagOp::Add16, false);
         } else {
+            emit_set_lazy_flags(CpuState::FlagOp::Add16,
+                                REG_SCRATCH1, REG_SCRATCH0);
             emit_store_gpr16(REG_SCRATCH0, op0.reg);
         }
         break;
@@ -155,12 +157,14 @@ std::optional<bool> JitCompiler::compile_alu16(
         }
         emit(arm64::sub_w(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH1));
         emit(arm64::uxth_w(REG_SCRATCH0, REG_SCRATCH0));
-        emit_set_lazy_flags(CpuState::FlagOp::Sub16,
-                            REG_SCRATCH1, REG_SCRATCH0);
         if (dst_is_mem) {
+            emit_hold_lazy_operands(REG_SCRATCH1, REG_SCRATCH0, false);
             emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
             emit_guest_store16(REG_SCRATCH0, REG_SCRATCH2);
+            emit_set_held_lazy_flags(CpuState::FlagOp::Sub16, false);
         } else {
+            emit_set_lazy_flags(CpuState::FlagOp::Sub16,
+                                REG_SCRATCH1, REG_SCRATCH0);
             emit_store_gpr16(REG_SCRATCH0, op0.reg);
         }
         break;
@@ -195,12 +199,14 @@ std::optional<bool> JitCompiler::compile_alu16(
                 emit_load_gpr16(REG_SCRATCH1, op1.reg);
         }
         emit(arm64::orr_w(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH1));
-        emit_set_lazy_flags(CpuState::FlagOp::Or16,
-                            REG_SCRATCH1, REG_SCRATCH0);
         if (dst_is_mem) {
+            emit_hold_lazy_operands(REG_SCRATCH1, REG_SCRATCH0, false);
             emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
             emit_guest_store16(REG_SCRATCH0, REG_SCRATCH2);
+            emit_set_held_lazy_flags(CpuState::FlagOp::Or16, false);
         } else {
+            emit_set_lazy_flags(CpuState::FlagOp::Or16,
+                                REG_SCRATCH1, REG_SCRATCH0);
             emit_store_gpr16(REG_SCRATCH0, op0.reg);
         }
         break;
@@ -234,12 +240,14 @@ std::optional<bool> JitCompiler::compile_alu16(
                 emit_load_gpr16(REG_SCRATCH1, op1.reg);
         }
         emit(arm64::and_w(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH1));
-        emit_set_lazy_flags(CpuState::FlagOp::And16,
-                            REG_SCRATCH1, REG_SCRATCH0);
         if (dst_is_mem) {
+            emit_hold_lazy_operands(REG_SCRATCH1, REG_SCRATCH0, false);
             emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
             emit_guest_store16(REG_SCRATCH0, REG_SCRATCH2);
+            emit_set_held_lazy_flags(CpuState::FlagOp::And16, false);
         } else {
+            emit_set_lazy_flags(CpuState::FlagOp::And16,
+                                REG_SCRATCH1, REG_SCRATCH0);
             emit_store_gpr16(REG_SCRATCH0, op0.reg);
         }
         break;
@@ -273,12 +281,14 @@ std::optional<bool> JitCompiler::compile_alu16(
                 emit_load_gpr16(REG_SCRATCH1, op1.reg);
         }
         emit(arm64::eor_w(REG_SCRATCH0, REG_SCRATCH0, REG_SCRATCH1));
-        emit_set_lazy_flags(CpuState::FlagOp::Xor16,
-                            REG_SCRATCH1, REG_SCRATCH0);
         if (dst_is_mem) {
+            emit_hold_lazy_operands(REG_SCRATCH1, REG_SCRATCH0, false);
             emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
             emit_guest_store16(REG_SCRATCH0, REG_SCRATCH2);
+            emit_set_held_lazy_flags(CpuState::FlagOp::Xor16, false);
         } else {
+            emit_set_lazy_flags(CpuState::FlagOp::Xor16,
+                                REG_SCRATCH1, REG_SCRATCH0);
             emit_store_gpr16(REG_SCRATCH0, op0.reg);
         }
         break;

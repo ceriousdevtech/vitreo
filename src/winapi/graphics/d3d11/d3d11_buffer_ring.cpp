@@ -1,30 +1,28 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file d3d11_buffer_ring.cpp
-/// @brief WS6: guest-mapped CPU-visible heaps that are the storage of
-///        mappable D3D11 buffers (see d3d11_buffer_ring.hpp).
+/// @brief guest-mapped CPU-visible heaps that are the storage of mappable
+///        D3D11 buffers (see d3d11_buffer_ring.hpp).
 
 #include "winapi/graphics/d3d11/d3d11_buffer_ring.hpp"
+#include "winapi/graphics/d3d11/d3d11_switches.hpp"
 
 #include "core/memory/guest_memory.hpp"
 #include "graphics/contracts/backend_device.hpp"
 
+#include <vitreo/common.hpp>
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 namespace {
 
 /// -1: the environment decides; 0 / 1: forced (d3d11_ws6_override_for_test).
 std::atomic<int> g_ws6_override{-1};
-
-[[nodiscard]] usize round_up(usize value, usize align) noexcept {
-    return (value + align - 1u) / align * align;
-}
 
 }  // namespace
 
@@ -35,7 +33,7 @@ bool d3d11_ws6_parse(const char* value) noexcept {
 bool d3d11_ws6_enabled() noexcept {
     const int forced = g_ws6_override.load(std::memory_order_relaxed);
     if (forced >= 0) return forced != 0;
-    static const bool enabled = d3d11_ws6_parse(std::getenv("VITREO_WS6"));
+    static const bool enabled = d3d11_ws6_parse(switches::d3d11::ws6.c_str());
     return enabled;
 }
 
@@ -45,7 +43,7 @@ void d3d11_ws6_override_for_test(std::optional<bool> enabled) noexcept {
 }
 
 D3D11BufferRing::D3D11BufferRing(GuestMemory& memory,
-                                 graphics::GraphicsBackendDevice& backend,
+                                 ::vitreo::graphics::GraphicsBackendDevice& backend,
                                  bool is_64bit)
     : m_memory(memory),
       m_backend(backend),
@@ -66,7 +64,7 @@ u32 D3D11BufferRing::class_for(usize byte_width) noexcept {
 }
 
 bool D3D11BufferRing::map_heap(usize bytes, Mapped& out) {
-    graphics::BackendHeapDesc desc{};
+    ::vitreo::graphics::BackendHeapDesc desc{};
     desc.size = bytes;
     desc.cpu_visible = true;
     desc.buffers_only = true;
@@ -306,7 +304,7 @@ bool D3D11BufferRing::acquire_small(u32 cls, Slice& out, bool for_create) {
 }
 
 bool D3D11BufferRing::acquire_large(usize bytes, Slice& out, bool for_create) {
-    const usize need = round_up(bytes, kLargeGranule);
+    const usize need = round_up_to_multiple<usize>(bytes, kLargeGranule);
     for (;;) {
         Large* best = nullptr;
         bool any_idle = false;
@@ -404,15 +402,18 @@ void D3D11BufferRing::install(D3D11RingLease& lease, const Slice& slice) {
 }
 
 D3D11BufferRing::LeaseStatus D3D11BufferRing::lease(
-    usize byte_width, std::shared_ptr<D3D11RingLease>& out) {
+    usize byte_width, std::shared_ptr<D3D11RingLease>& out, usize alignment) {
     std::lock_guard<std::mutex> lock(m_mu);
-    if (!m_supported) return LeaseStatus::Unsupported;
+    if (!m_supported || alignment == 0 || (alignment & (alignment - 1)) != 0) {
+        return LeaseStatus::Unsupported;
+    }
     if (byte_width == 0) return LeaseStatus::OutOfMemory;
     sweep_stale();
+    const usize allocation_width = std::max(byte_width, alignment);
     auto lease = std::make_shared<D3D11RingLease>(shared_from_this(),
-                                                  byte_width);
+                                                  byte_width, allocation_width);
     Slice slice{};
-    if (!acquire(byte_width, slice, /*for_create=*/true)) {
+    if (!acquire(allocation_width, slice, /*for_create=*/true)) {
         lease->m_ring.reset();  // nothing to retire
         return m_supported ? LeaseStatus::OutOfMemory
                            : LeaseStatus::Unsupported;
@@ -433,10 +434,10 @@ bool D3D11BufferRing::prepare_slice(D3D11RingLease& lease, Slice& out) {
         if (!wait_for(inflight.front(), 0)) return false;
         inflight.pop_front();
     }
-    return acquire(lease.m_byte_width, out, /*for_create=*/false);
+    return acquire(lease.m_allocation_width, out, /*for_create=*/false);
 }
 
-graphics::BackendBufferWindow D3D11BufferRing::window_of(
+::vitreo::graphics::BackendBufferWindow D3D11BufferRing::window_of(
     const Slice& slice) const noexcept {
     const Mapped& mapping =
         slice.slab != nullptr ? slice.slab->mapping : slice.large->mapping;
@@ -512,7 +513,7 @@ D3D11RingLease::~D3D11RingLease() {
     if (m_ring) m_ring->retire(*this);
 }
 
-bool D3D11RingLease::attach(graphics::BackendBuffer& backend) noexcept {
+bool D3D11RingLease::attach(::vitreo::graphics::BackendBuffer& backend) noexcept {
     if (!backend.set_window(m_window)) return false;
     backend.set_window_source(this);
     m_backend = &backend;
@@ -539,12 +540,50 @@ bool D3D11RingLease::discard() {
     return waited;
 }
 
-bool D3D11RingLease::replace_window(graphics::BackendBuffer& buffer,
-                                    graphics::BackendBufferWindow& out) {
+bool D3D11RingLease::cs_prepare(PreparedSlice& out) {
     if (!m_ring) return false;
     D3D11BufferRing::Slice fresh{};
     if (!m_ring->prepare_slice(*this, fresh)) return false;
-    const graphics::BackendBufferWindow window = m_ring->window_of(fresh);
+    const D3D11BufferRing::Mapped& mapping =
+        fresh.slab != nullptr ? fresh.slab->mapping : fresh.large->mapping;
+    out.slab = fresh.slab;
+    out.large = fresh.large;
+    out.offset = fresh.offset;
+    out.guest = mapping.guest + fresh.offset;
+    return true;
+}
+
+bool D3D11RingLease::cs_commit(const PreparedSlice& prepared) {
+    const D3D11BufferRing::Slice fresh{
+        const_cast<D3D11BufferRing::Slab*>(
+            static_cast<const D3D11BufferRing::Slab*>(prepared.slab)),
+        const_cast<D3D11BufferRing::Large*>(
+            static_cast<const D3D11BufferRing::Large*>(prepared.large)),
+        prepared.offset};
+    if (!m_ring) return false;
+    if (m_backend == nullptr ||
+        m_backend->set_window(m_ring->window_of(fresh))) {
+        m_ring->commit_slice(*this, fresh);
+        return true;
+    }
+    m_ring->abandon_slice(fresh);
+    static bool reported = false;
+    if (!reported) {
+        reported = true;
+        std::fprintf(stderr,
+                     "[vitreo] UNIMPLEMENTED d3d11!Map: the backend refused a "
+                     "renamed WRITE_DISCARD slice when the worker installed "
+                     "it; the buffer keeps its previous contents\n");
+    }
+    return false;
+}
+
+bool D3D11RingLease::replace_window(::vitreo::graphics::BackendBuffer& buffer,
+                                    ::vitreo::graphics::BackendBufferWindow& out) {
+    if (!m_ring) return false;
+    D3D11BufferRing::Slice fresh{};
+    if (!m_ring->prepare_slice(*this, fresh)) return false;
+    const ::vitreo::graphics::BackendBufferWindow window = m_ring->window_of(fresh);
     if (!buffer.set_window(window)) {
         m_ring->abandon_slice(fresh);
         return false;
@@ -554,4 +593,4 @@ bool D3D11RingLease::replace_window(graphics::BackendBuffer& buffer,
     return true;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d11

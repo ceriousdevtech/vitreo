@@ -3,8 +3,8 @@
 
 #include "kernel32_cpuz_fixture.hpp"
 #include <atomic>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/module/module.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/loader/module.hpp>
 #include <ipc/process_handle.hpp>
 #include <algorithm>
 #include <thread>
@@ -253,7 +253,7 @@ TEST_F(Kernel32CpuzTest, QueryFullProcessImageNameWReturnsRegisteredPeerPath) {
 }
 
 TEST_F(Kernel32CpuzTest, K32GetModuleFileNameExWReturnsPeerMainImagePath) {
-    // hModule == NULL must return the process main executable path — not the
+    // hModule == NULL must return the process main executable path -- not the
     // historical "unknown.exe" stub that broke Battle.net HelperSvc auth.
     constexpr u32 peer_pid = 424243;
     constexpr GuestAddr buffer = DATA_BASE + 0x2000;

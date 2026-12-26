@@ -364,3 +364,75 @@ TEST_F(Crypt32FullTest, NonEmptyLocalMachineRootStillSeedsHostTrustAnchors) {
     EXPECT_EQ(certificate_count(), merged_count)
         << "reopening ROOT must not duplicate imported anchors";
 }
+
+#if defined(__APPLE__)
+TEST_F(Crypt32FullTest, LocalMachineRootMergesOneHostTrustStoreOnce) {
+    char directory_template[] = "/tmp/vitreo-machine-root-once-XXXXXX";
+    char* directory = ::mkdtemp(directory_template);
+    ASSERT_NE(directory, nullptr);
+    struct ScopedDirectory {
+        std::string path;
+        ~ScopedDirectory() {
+            std::error_code error;
+            std::filesystem::remove_all(path, error);
+        }
+    } cleanup{directory};
+
+    capsule::Vfs vfs;
+    ASSERT_TRUE(vfs.mount_drive(
+        'C', std::make_unique<capsule::HostFileSystem>(directory)).is_ok());
+    m_mgr->set_vfs(&vfs);
+
+    constexpr GuestAddr store_name = CERT_DATA_ADDR + 0x800;
+    const GuestAddr stack = m_cpu.sp();
+    Marshaler open(m_memory);
+    open.attach_cpu(m_cpu);
+    ASSERT_TRUE(open.write_wide_string(store_name, "ROOT").is_ok());
+    auto open_and_close_root = [&]() {
+        EXPECT_TRUE(m_memory.write_u32(
+            stack + 4, CERT_STORE_PROV_SYSTEM).is_ok());
+        EXPECT_TRUE(m_memory.write_u32(stack + 8, 0).is_ok());
+        EXPECT_TRUE(m_memory.write_u32(stack + 12, 0).is_ok());
+        EXPECT_TRUE(m_memory.write_u32(
+            stack + 16, CERT_SYSTEM_STORE_LOCAL_MACHINE).is_ok());
+        EXPECT_TRUE(m_memory.write_u32(stack + 20, store_name).is_ok());
+        const u32 store = m_mgr->cert_open_store(open);
+        ASSERT_NE(store, 0u);
+        ASSERT_EQ(m_mgr->cert_close_store(store, 0), 1u);
+    };
+    const auto root_dir =
+        std::filesystem::path(directory) / "ProgramData" / "Vitreo" /
+        "CertificateStores" / "LocalMachine" / "524F4F54";
+    const auto certificates = [&]() {
+        std::vector<std::filesystem::path> found;
+        for (const auto& entry :
+             std::filesystem::directory_iterator(root_dir)) {
+            if (entry.path().extension() == ".cer") {
+                found.push_back(entry.path());
+            }
+        }
+        std::sort(found.begin(), found.end());
+        return found;
+    };
+
+    open_and_close_root();
+    const auto merged = certificates();
+    ASSERT_GT(merged.size(), 1u);
+    ASSERT_TRUE(std::filesystem::exists(root_dir / "HostAnchors.id"));
+
+    // A root removed from the store is not put back by the next open: the
+    // same host trust store was already merged.
+    ASSERT_TRUE(std::filesystem::remove(merged.front()));
+    open_and_close_root();
+    EXPECT_EQ(certificates().size(), merged.size() - 1);
+
+    // A different host trust store (an OS update) is merged again.
+    {
+        std::ofstream out(root_dir / "HostAnchors.id",
+                          std::ios::binary | std::ios::trunc);
+        out << "an earlier OS build";
+    }
+    open_and_close_root();
+    EXPECT_EQ(certificates().size(), merged.size());
+}
+#endif

@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file registry.cpp
-/// @brief advapi32 registry API thunks implementation (WIN32-060)
+/// @file regqueryvalueexw.cpp
+/// @brief RegQueryValueExW and the value query shared with RegQueryValueExA.
+///
+/// query_value_ex validates the key and the lpData/lpcbData relationship,
+/// reports the value type and copies the data in wide or ANSI form.
 
 #include "winapi/advapi32/registry/registry.hpp"
 #include "winapi/advapi32/registry/registry_internal.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -18,12 +21,7 @@
 #include <variant>
 #include <mutex>
 
-/// @file regqueryvalueexw.cpp
-/// @brief RegQueryValueExW
-///
-/// Closed cut from registry.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
 #include "reg_query_contract.inc"
 
 // =============================================================================
@@ -130,4 +128,4 @@ u32 RegistryThunks::query_value_ex(u64 hkey, const std::wstring& value_name,
     return ERROR_SUCCESS;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::advapi32

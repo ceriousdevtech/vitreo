@@ -3,22 +3,25 @@
 
 #include "winapi/advapi32/registry/registry.hpp"
 #include "winapi/advapi32/registry/registry_internal.hpp"
+#include "winapi/advapi32/advapi32_switches.hpp"
+#include "winapi/advapi32/security/registry_key_security.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/core/guest_text.hpp"
 #include "winapi/common/object_access.hpp"
-#include "winapi/kernel32/locale/codepage_convert.hpp"
+#include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "winapi/advapi32/registry/reg_open_sdk.generated.inc"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <cwctype>
 #include <string>
 #include <variant>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
 #include "reg_rename_contract.inc"
 bool registry_rename_security_supported(std::wstring_view path);
 
@@ -32,8 +35,7 @@ bool registry_rename_security_supported(std::wstring_view path);
 // unusable on a real application run. This answers "did the guest ever ask for
 // this value, and what did it get back" without that cost.
 static bool registry_log_enabled() {
-    static const bool on = std::getenv("VITREO_LOG_REGISTRY") != nullptr;
-    return on;
+    return switches::advapi32::log_registry.enabled();
 }
 
 void log_registry_open(const char* api, u64 hkey,
@@ -108,16 +110,8 @@ static std::wstring expand_environment(
 /// Read a null-terminated UTF-16LE string from guest memory as std::wstring.
 std::wstring read_guest_wstring(GuestMemory& mem, GuestAddr ptr,
                                 usize max_chars) {
-    std::wstring out;
-    if (ptr == 0) return out;
-    for (usize i = 0; i < max_chars; ++i) {
-        auto r = mem.read_u16(ptr + i * 2);
-        if (r.is_err()) break;
-        u16 ch = r.value();
-        if (ch == 0) break;
-        out.push_back(static_cast<wchar_t>(ch));
-    }
-    return out;
+    const std::u16string units = guest_text::read_u16z(mem, ptr, max_chars, guest_text::OnFault::Truncate, guest_text::OnCap::Truncate).value_or(u"");
+    return std::wstring(units.begin(), units.end());
 }
 
 /// Read a null-terminated ANSI string from guest memory as std::string.
@@ -137,8 +131,8 @@ std::string read_guest_astring(GuestMemory& mem, GuestAddr ptr,
 
 static std::wstring append_canonical_subkey(
     std::wstring base, std::wstring_view subkey) {
-    for (wchar_t ch : subkey) {
-        const wchar_t normalized = ch == L'/' ? L'\\' : std::towlower(ch);
+    for (wchar_t ch : ordinal_lower_key(subkey)) {
+        const wchar_t normalized = ch == L'/' ? L'\\' : ch;
         if (normalized == L'\\' && !base.empty() && base.back() == L'\\') {
             continue;
         }
@@ -231,7 +225,7 @@ capsule::RegHandle RegistryThunks::resolve_hkey(u64 hkey) const {
             reinterpret_cast<uintptr_t>(entry->object));
     }
 
-    // Return 0 — will fail resolution in the capsule Registry.
+    // Return 0 -- will fail resolution in the capsule Registry.
     return 0;
 }
 
@@ -239,6 +233,36 @@ std::optional<std::wstring> RegistryThunks::key_path(u64 hkey) const {
     const capsule::RegHandle handle = resolve_hkey(hkey);
     if (handle == 0) return std::nullopt;
     return m_registry.canonical_key_path(handle);
+}
+
+std::optional<capsule::Registry::KeyPath> RegistryThunks::physical_key_path(
+    u32 root, const std::wstring& subkey, capsule::RegView view) {
+    auto res = m_registry.open_key(static_cast<capsule::RegHandle>(root), subkey, false, view);
+    if (res.is_err()) return std::nullopt;
+    auto path = m_registry.physical_path(res.value());
+    m_registry.close_key(res.value());
+    return path;
+}
+
+std::optional<u32> RegistryThunks::key_handle_access(u64 hkey) const {
+    if (resolve_hkey(hkey) == 0) return std::nullopt;
+    const auto* entry = m_handles.get_entry(static_cast<Handle>(hkey));
+    if (entry == nullptr || entry->type != HandleType::Registry) {
+        return reg_open_sdk::KEY_ALL_ACCESS;   // predefined root
+    }
+    const u32 access = entry->access;
+    if (access == HandleAccess::All || (access & reg_open_sdk::MAXIMUM_ALLOWED) != 0) {
+        return reg_open_sdk::KEY_ALL_ACCESS;
+    }
+    // Key GENERIC_MAPPING (Learn "Registry Key Security and Access Rights").
+    constexpr u32 kGenericRead = 0x80000000u, kGenericWrite = 0x40000000u,
+                  kGenericExecute = 0x20000000u, kGenericAll = 0x10000000u;
+    u32 mapped = access & 0x01FF003Fu;   // standard, ACCESS_SYSTEM_SECURITY, specific
+    if (access & kGenericRead) mapped |= reg_open_sdk::KEY_READ;
+    if (access & kGenericWrite) mapped |= reg_open_sdk::KEY_WRITE;
+    if (access & kGenericExecute) mapped |= reg_open_sdk::KEY_EXECUTE;
+    if (access & kGenericAll) mapped |= reg_open_sdk::KEY_ALL_ACCESS;
+    return mapped;
 }
 
 u32 RegistryThunks::reg_rename_key(u64 hkey, const std::wstring& subkey,
@@ -428,6 +452,26 @@ u32 RegistryThunks::reg_notify_change_key_value(
     return ERROR_SUCCESS;
 }
 
+u32 RegistryThunks::nt_register_key_watch(u64 hkey, bool watch_subtree, u32 filter,
+                                          std::function<void(u32 status)> complete) {
+    constexpr u32 kStatusInvalidHandle = 0xC0000008u, kStatusTypeMismatch = 0xC0000024u,
+                  kStatusInvalidParameter = 0xC000000Du;
+    const Handle h = static_cast<Handle>(hkey);
+    auto* entry = static_cast<u64>(h) == hkey ? m_handles.get_entry(h) : nullptr;
+    if (entry == nullptr) return kStatusInvalidHandle;  // predefined roots too
+    if (entry->type != HandleType::Registry) return kStatusTypeMismatch;
+    if ((filter & ~0xFu) != 0) return kStatusInvalidParameter;
+    const capsule::RegHandle key = resolve_hkey(hkey);
+    const auto key_path = m_registry.canonical_key_path(key);
+    if (!key_path.has_value()) return kStatusInvalidHandle;
+    std::lock_guard<std::mutex> lock(m_watch_mutex);
+    const auto [block, created] = m_nt_notify_blocks.try_emplace(hkey, filter, watch_subtree);
+    (void)created;
+    m_watches.push_back(RegistryWatch{hkey, *key_path, block->second.second, block->second.first, NULL_HANDLE, {},
+                                      std::move(complete)});
+    return 0;
+}
+
 void RegistryThunks::notify_registry_change(
     const std::wstring& changed_key_path, u32 change_filter,
     bool name_change) {
@@ -469,6 +513,7 @@ void RegistryThunks::notify_registry_change(
     }
 
     for (auto& watch : triggered) {
+        if (watch.complete) watch.complete(0x0000010Cu);  // STATUS_NOTIFY_ENUM_DIR
         if (watch.event != NULL_HANDLE && m_sync_manager != nullptr) {
             (void)m_sync_manager->set_event(watch.event);
         }
@@ -487,6 +532,7 @@ void RegistryThunks::cancel_watches_for_handle(u64 hkey) {
     std::vector<RegistryWatch> cancelled;
     {
         std::lock_guard<std::mutex> lock(m_watch_mutex);
+        m_nt_notify_blocks.erase(hkey);
         auto watch = m_watches.begin();
         while (watch != m_watches.end()) {
             if (watch->registration_hkey == hkey) {
@@ -498,6 +544,7 @@ void RegistryThunks::cancel_watches_for_handle(u64 hkey) {
         }
     }
     for (auto& watch : cancelled) {
+        if (watch.complete) watch.complete(0x0000010Bu);  // STATUS_NOTIFY_CLEANUP
         if (watch.event != NULL_HANDLE && m_sync_manager != nullptr) {
             (void)m_sync_manager->set_event(watch.event);
         }
@@ -549,6 +596,24 @@ u32 open_unsupported() {
 }
 }
 
+void RegistryThunks::observe_open(capsule::RegHandle parent, const std::wstring& subkey,
+                                  capsule::RegView view) {
+    if (!m_open_observer) return;
+    (void)view;   // the observer reads both views alike
+    const auto base = m_registry.physical_path(parent);
+    if (!base) return;
+    std::wstring path;
+    for (const std::wstring& part : *base) {
+        if (!path.empty()) path.push_back(L'\\');
+        path += part;
+    }
+    if (!subkey.empty()) {
+        path.push_back(L'\\');
+        path += subkey;
+    }
+    m_open_observer(path);
+}
+
 u32 RegistryThunks::reg_open_key_ex_w(u64 hkey, const std::wstring& subkey,
                                        u32 /*options*/, u32 sam_desired,
                                        u64* result_handle) {
@@ -571,17 +636,12 @@ u32 RegistryThunks::reg_open_key_ex_w(u64 hkey, const std::wstring& subkey,
         *result_handle = hkey;
         return ERROR_SUCCESS;
     }
+    observe_open(parent, subkey, view);
     auto res = m_registry.open_key(parent, subkey, false, view);
     if (res.is_err()) return res.error() == Error::InvalidHandle
         ? ERROR_INVALID_HANDLE : ERROR_FILE_NOT_FOUND;
     const auto rh = res.value();
     const auto fail = [&](u32 status) { m_registry.close_key(rh); return status; };
-    const auto path = m_registry.canonical_key_path(rh);
-    // The capsule default descriptor has a NULL DACL. Do not silently apply
-    // that policy to keys with a stored descriptor (including inherited ones).
-    // (The predicate covers HKEY_CLASSES_ROOT through both backing hives.)
-    if (!path || !registry_rename_security_supported(*path))
-        return fail(open_unsupported());
     // Capsule has no registry-link object metadata. A persisted SymbolicLinkValue
     // needs link-object classification before this route can open it safely.
     if (m_registry.query_value(rh, L"SymbolicLinkValue").is_ok() ||
@@ -600,13 +660,21 @@ u32 RegistryThunks::reg_open_key_ex_w(u64 hkey, const std::wstring& subkey,
         sam_desired & ~reg_open_sdk::KEY_WOW64_RES,
         reg_open_sdk::KEY_ALL_ACCESS, reg_open_sdk::KEY_READ,
         reg_open_sdk::KEY_WRITE, reg_open_sdk::KEY_EXECUTE);
-    if (requested & sync_access::ACCESS_SYSTEM_SECURITY)
-        return fail(open_unsupported());
     if (!requested || (requested & ~(reg_open_sdk::KEY_ALL_ACCESS |
-                                     reg_open_sdk::MAXIMUM_ALLOWED)))
+                                     reg_open_sdk::MAXIMUM_ALLOWED |
+                                     sync_access::ACCESS_SYSTEM_SECURITY)))
         return fail(ERROR_ACCESS_DENIED);
-    const u32 granted = requested & reg_open_sdk::MAXIMUM_ALLOWED
-        ? reg_open_sdk::KEY_ALL_ACCESS : requested;
+    u32 granted = 0;
+    if (m_key_security != nullptr) {
+        // The key's descriptor decides (registry_key_security.hpp).
+        const auto physical = m_registry.physical_path(rh);
+        if (!physical) return fail(ERROR_INVALID_HANDLE);
+        if (const u32 e = m_key_security->check_open(*physical, requested, granted); e != ERROR_SUCCESS)
+            return fail(e);
+    } else {
+        if (requested & sync_access::ACCESS_SYSTEM_SECURITY) return fail(open_unsupported());
+        granted = requested & reg_open_sdk::MAXIMUM_ALLOWED ? reg_open_sdk::KEY_ALL_ACCESS : requested;
+    }
     const Handle handle = m_handles.allocate(HandleType::Registry,
         reinterpret_cast<void*>(static_cast<uintptr_t>(rh)), 0, granted);
     *result_handle = static_cast<u64>(handle);
@@ -662,11 +730,50 @@ u32 RegistryThunks::reg_connect_registry(u64 hkey, u64* result_handle) {
 
 u32 RegistryThunks::reg_create_key_ex_w(u64 hkey, const std::wstring& subkey,
                                          u64* result_handle, u32* disposition,
-                                         u32 sam_desired) {
+                                         u32 sam_desired,
+                                         const std::vector<u8>* creator_sd) {
     capsule::RegView view = capsule::RegView::Default;
     if (!wow64_view_from_sam(sam_desired, view)) return ERROR_INVALID_PARAMETER;
     capsule::RegHandle parent = resolve_hkey(hkey);
+    observe_open(parent, subkey, view);
     const auto parent_path = m_registry.canonical_key_path(parent);
+
+    // An existing key is opened (its descriptor checks the request); a new
+    // one needs KEY_CREATE_SUB_KEY on the deepest existing ancestor, and
+    // intermediate keys it creates on the way inherit.
+    u32 granted = sam_desired;
+    std::vector<u8> new_sd;
+    if (m_key_security != nullptr) {
+        const u32 requested = sam_desired & ~reg_open_sdk::KEY_WOW64_RES;
+        auto existing = m_registry.open_key(parent, subkey, false, view);
+        if (existing.is_ok()) {
+            const auto physical = m_registry.physical_path(existing.value());
+            m_registry.close_key(existing.value());
+            if (!physical) return ERROR_INVALID_HANDLE;
+            if (const u32 e = m_key_security->check_open(*physical, requested, granted); e != ERROR_SUCCESS)
+                return e;
+        } else {
+            std::optional<capsule::Registry::KeyPath> ancestor = m_registry.physical_path(parent);
+            std::wstring prefix = subkey;
+            for (usize cut = prefix.find_last_of(L'\\'); cut != std::wstring::npos;
+                 cut = prefix.find_last_of(L'\\')) {
+                prefix.resize(cut);
+                if (prefix.empty()) break;
+                auto found = m_registry.open_key(parent, prefix, false, view);
+                if (found.is_ok()) {
+                    ancestor = m_registry.physical_path(found.value());
+                    m_registry.close_key(found.value());
+                    break;
+                }
+            }
+            if (!ancestor) return ERROR_INVALID_HANDLE;
+            static const std::vector<u8> none;
+            if (const u32 e = m_key_security->check_create(*ancestor, requested,
+                                                           creator_sd ? *creator_sd : none, new_sd, granted);
+                e != ERROR_SUCCESS)
+                return e;
+        }
+    }
 
     bool created = false;
     auto res = m_registry.open_key(parent, subkey, /*create=*/true, view, &created);
@@ -676,9 +783,13 @@ u32 RegistryThunks::reg_create_key_ex_w(u64 hkey, const std::wstring& subkey,
     const bool existed = !created;
 
     capsule::RegHandle rh = res.value();
+    if (created && !new_sd.empty()) {
+        if (const auto physical = m_registry.physical_path(rh))
+            (void)m_registry.set_security_at(*physical, std::move(new_sd));
+    }
     Handle h = m_handles.allocate(
         HandleType::Registry,
-        reinterpret_cast<void*>(static_cast<uintptr_t>(rh)), 0, sam_desired);
+        reinterpret_cast<void*>(static_cast<uintptr_t>(rh)), 0, granted);
 
     if (result_handle) {
         *result_handle = static_cast<u64>(h);
@@ -697,18 +808,19 @@ u32 RegistryThunks::reg_create_key_ex_w(u64 hkey, const std::wstring& subkey,
 }
 
 // =============================================================================
-// RegCreateKeyExA — thin wrapper over the wide variant
+// RegCreateKeyExA -- thin wrapper over the wide variant
 // =============================================================================
 
 u32 RegistryThunks::reg_create_key_ex_a(u64 hkey, const std::string& subkey,
                                          u64* result_handle, u32* disposition,
-                                         u32 sam_desired) {
+                                         u32 sam_desired,
+                                         const std::vector<u8>* creator_sd) {
     return reg_create_key_ex_w(hkey, ansi_to_wide(subkey), result_handle, disposition,
-                               sam_desired);
+                               sam_desired, creator_sd);
 }
 
 // =============================================================================
-// RegOpenKeyA — simplified RegOpenKeyExA with fewer params
+// RegOpenKeyA -- simplified RegOpenKeyExA with fewer params
 // =============================================================================
 
 u32 RegistryThunks::reg_open_key_a(u64 hkey, const std::string& subkey,
@@ -750,6 +862,7 @@ u32 RegistryThunks::query_get_value(
         : (flags & RRF_SUBKEY_WOW6432KEY) != 0 ? capsule::RegView::Wow32
                                                : capsule::RegView::Default;
     capsule::RegHandle opened = 0;
+    observe_open(key, subkey, view);
     if (!subkey.empty()) {
         auto result = m_registry.open_key(key, subkey, false, view);
         if (result.is_err()) return ERROR_FILE_NOT_FOUND;
@@ -849,7 +962,7 @@ u32 RegistryThunks::reg_get_value_a(u64 hkey, const std::string& subkey,
 
 
 // =============================================================================
-// RegSetValueExA — thin wrapper over the wide variant
+// RegSetValueExA -- thin wrapper over the wide variant
 // =============================================================================
 
 u32 RegistryThunks::reg_set_value_ex_a(u64 hkey, const std::string& value_name,
@@ -1001,7 +1114,7 @@ u32 RegistryThunks::reg_enum_key_ex_w(u64 hkey, u32 index,
 
 
 // =============================================================================
-// RegQueryValueW — legacy API, opens subkey and queries default value
+// RegQueryValueW -- legacy API, opens subkey and queries default value
 // =============================================================================
 
 u32 RegistryThunks::reg_query_value_w(u64 hkey, const std::wstring& subkey,
@@ -1019,7 +1132,7 @@ u32 RegistryThunks::reg_query_value_w(u64 hkey, const std::wstring& subkey,
 }
 
 // =============================================================================
-// RegEnumKeyExA — ANSI variant of RegEnumKeyExW
+// RegEnumKeyExA -- ANSI variant of RegEnumKeyExW
 // =============================================================================
 
 u32 RegistryThunks::reg_enum_key_ex_a(u64 hkey, u32 index,
@@ -1038,7 +1151,7 @@ u32 RegistryThunks::reg_enum_key_ex_a(u64 hkey, u32 index,
 
 
 // =============================================================================
-// RegOpenKeyW — simplified RegOpenKeyExW wrapper
+// RegOpenKeyW -- simplified RegOpenKeyExW wrapper
 // =============================================================================
 
 u32 RegistryThunks::reg_open_key_w(u64 hkey, const std::wstring& subkey,
@@ -1047,4 +1160,4 @@ u32 RegistryThunks::reg_open_key_w(u64 hkey, const std::wstring& subkey,
 }
 
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::advapi32

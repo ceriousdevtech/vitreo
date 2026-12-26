@@ -227,20 +227,3 @@
 #                  discard; [earlydepthstencil] stamps whose pixels all fail
 #                  are not shaded. At 4x, pixel and sample frequency alike,
 #                  pixel stamps again (4224 for the full quad).
-# Verdict for Vitreo (pstats pass, 2026-09-28): 186 -> 47 differing lines
-# (x64 and x86), every one in the PSInvocations column alone. On 44 the
-# OCCLUSION column is equal -- the same pixels are covered, and only helper
-# pixels differ (D3D11.3 20.4.7: PSInvocations "may include or exclude helper
-# pixels"); the other 3 are the isolines, whose coverage differs (see above:
-# WARP disagrees with itself across builds there):
-#   - 4x MSAA (12 lines): Vitreo counts each covered pixel once, helpers
-#     excluded (Metal runs a memory-writing fragment function per sample and
-#     its helper lanes carry no coverage, so one stamp's invocations cannot
-#     be joined): 4160 where WARP counts 4224.
-#   - lines (5), clipped or viewport-crossing triangles and quads (18),
-#     tessellated triangles (6): WARP rasterizes the clipper's fan or its own
-#     line triangles, whose internal edges add helper stamps; Metal's
-#     rasterizer splits differently (a guard band) -- e.g. one vertex past +x
-#     796 / 784, the fullscreen triangle 4224 / 4232.
-#   - a scissor rectangle at an odd offset (1): 112 / 104.
-#   - the DepthClipEnable FALSE triangles (2): 576 / 640 (Metal's depth clamp).

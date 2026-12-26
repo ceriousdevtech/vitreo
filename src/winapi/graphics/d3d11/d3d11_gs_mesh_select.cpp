@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file d3d11_gs_mesh_select.cpp
-/// @brief WS5 GS path selection (d3d11_gs_mesh_select.hpp).
+/// @brief GS path selection (d3d11_gs_mesh_select.hpp).
 
 #include "winapi/graphics/d3d11/d3d11_gs_mesh_select.hpp"
 

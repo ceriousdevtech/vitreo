@@ -23,7 +23,7 @@ namespace vitreo::winapi::d3d9_test {
 
 /// A completion point whose readiness the test controls
 /// (BackendRecord::timestamps_ready); times advance by 1000 ns per point.
-class TestGpuTimestamp final : public graphics::GpuTimestamp {
+class TestGpuTimestamp final : public ::vitreo::graphics::GpuTimestamp {
 public:
     TestGpuTimestamp(BackendRecord& record, u64 time_ns)
         : m_record(record), m_time_ns(time_ns) {}
@@ -37,7 +37,7 @@ private:
 
 /// Counts BackendRecord::samples_per_draw for every draw of a pass bound to
 /// it. Untracked (generation 0): complete as soon as it is recorded.
-class TestOcclusionCounter final : public graphics::GpuOcclusionCounter {
+class TestOcclusionCounter final : public ::vitreo::graphics::GpuOcclusionCounter {
 public:
     u64 samples() const override { return m_samples; }
     u64 recorded_generation() const override { return 0; }
@@ -47,17 +47,17 @@ private:
     u64 m_samples{0};
 };
 
-class TestBackendRenderPass final : public graphics::BackendRenderPass {
+class TestBackendRenderPass final : public ::vitreo::graphics::BackendRenderPass {
 public:
     TestBackendRenderPass(BackendRecord& record, bool has_depth,
-                          graphics::GpuOcclusionCounter* counter = nullptr)
+                          ::vitreo::graphics::GpuOcclusionCounter* counter = nullptr)
         : m_record(record), m_has_depth(has_depth),
           m_counter(static_cast<TestOcclusionCounter*>(counter)) {
         ++m_record.render_passes_begun;
         if (m_counter != nullptr) ++m_record.counted_passes;
     }
     bool valid() const noexcept override { return m_open; }
-    bool draw(const graphics::BackendDrawCall& call) override {
+    bool draw(const ::vitreo::graphics::BackendDrawCall& call) override {
         if (!m_open || call.pipeline == nullptr ||
             call.vertex_buffer == nullptr) {
             return false;
@@ -102,13 +102,27 @@ private:
     bool m_open{true};
 };
 
-class TestBackendSwapChain final : public graphics::BackendSwapChain {
+class TestBackendSwapChain final : public ::vitreo::graphics::BackendSwapChain {
 public:
-    TestBackendSwapChain(graphics::BackendSwapChainDesc desc,
+    TestBackendSwapChain(::vitreo::graphics::BackendSwapChainDesc desc,
                          BackendRecord& record)
-        : m_desc(desc), m_record(record) {}
+        : m_desc(desc), m_record(record) {
+        if (record.swap_chain_color_targets) {
+            ::vitreo::graphics::BackendTexture2DDesc color{};
+            color.width = desc.width;
+            color.height = desc.height;
+            color.pixel_format = desc.pixel_format;
+            color.render_target = true;
+            color.shader_resource = true;
+            color.sample_count = desc.sample_count;
+            m_color = std::make_unique<TestBackendTexture>(color, record);
+        }
+    }
+    ::vitreo::graphics::BackendTexture2D* color_target() noexcept override {
+        return m_color.get();
+    }
     bool valid() const noexcept override { return true; }
-    const graphics::BackendSwapChainDesc& desc() const noexcept override {
+    const ::vitreo::graphics::BackendSwapChainDesc& desc() const noexcept override {
         return m_desc;
     }
     bool clear_back_buffer(const std::array<float, 4>& color) override {
@@ -120,21 +134,34 @@ public:
         ++m_record.presents;
         return true;
     }
-    std::unique_ptr<graphics::BackendRenderPass> begin_render_pass(
+    bool present_texture_placed(
+        ::vitreo::graphics::BackendTexture2D* source,
+        const PresentRegion& region, const PresentPlacement& placement,
+        unsigned, unsigned) override {
+        ++m_record.presents;
+        ++m_record.placed_presents;
+        m_record.last_present_region = region;
+        m_record.last_present_placement = placement;
+        m_record.last_present_source = source;
+        m_record.last_present_view = m_desc.native_view;
+        return true;
+    }
+    void clear_present_placement() override { ++m_record.placement_clears; }
+    std::unique_ptr<::vitreo::graphics::BackendRenderPass> begin_render_pass(
         bool preserve, bool clear_depth, float depth_clear_value,
-        const std::array<graphics::BackendTexture2D*,
-                         graphics::BACKEND_MAX_RENDER_TARGETS>&
+        const std::array<::vitreo::graphics::BackendTexture2D*,
+                         ::vitreo::graphics::BACKEND_MAX_RENDER_TARGETS>&
             color_targets) override {
         return begin_render_pass_counted(preserve, clear_depth,
                                          depth_clear_value, color_targets,
                                          nullptr);
     }
-    std::unique_ptr<graphics::BackendRenderPass> begin_render_pass_counted(
+    std::unique_ptr<::vitreo::graphics::BackendRenderPass> begin_render_pass_counted(
         bool, bool clear_depth, float depth_clear_value,
-        const std::array<graphics::BackendTexture2D*,
-                         graphics::BACKEND_MAX_RENDER_TARGETS>&
+        const std::array<::vitreo::graphics::BackendTexture2D*,
+                         ::vitreo::graphics::BACKEND_MAX_RENDER_TARGETS>&
             color_targets,
-        graphics::GpuOcclusionCounter* counter) override {
+        ::vitreo::graphics::GpuOcclusionCounter* counter) override {
         m_record.last_swapchain_color_target_count = 1;
         for (unsigned slot = 1; slot < color_targets.size(); ++slot) {
             if (color_targets[slot] != nullptr) {
@@ -149,14 +176,14 @@ public:
             m_record, m_desc.depth_stencil, counter);
     }
     bool resize(unsigned width, unsigned height,
-                graphics::PixelFormat format, unsigned count) override {
+                ::vitreo::graphics::PixelFormat format, unsigned count) override {
         m_desc.width = width;
         m_desc.height = height;
         m_desc.pixel_format = format;
         m_desc.buffer_count = count;
         return true;
     }
-    bool readback_texture_rgba(graphics::BackendTexture2D* /*source*/,
+    bool readback_texture_rgba(::vitreo::graphics::BackendTexture2D* /*source*/,
                                std::vector<u8>& rgba) override {
         // Expose the last clear as a solid front-buffer image for
         // GetFrontBufferData contract tests.
@@ -180,11 +207,12 @@ public:
     }
 
 private:
-    graphics::BackendSwapChainDesc m_desc;
+    std::unique_ptr<TestBackendTexture> m_color;
+    ::vitreo::graphics::BackendSwapChainDesc m_desc;
     BackendRecord& m_record;
 };
 
-class TestGraphicsBackend final : public graphics::GraphicsBackendDevice {
+class TestGraphicsBackend final : public ::vitreo::graphics::GraphicsBackendDevice {
 public:
     BackendRecord record;
 
@@ -202,75 +230,94 @@ public:
     [[nodiscard]] void* native_command_queue() const noexcept override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendBuffer>
-    create_buffer(const graphics::BackendBufferDesc& desc,
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendBuffer>
+    create_buffer(const ::vitreo::graphics::BackendBufferDesc& desc,
                   const void*) override {
         return std::make_unique<TestBackendBuffer>(desc, record);
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendTexture2D>
-    create_texture_2d(const graphics::BackendTexture2DDesc& desc,
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendTexture2D>
+    create_texture_2d(const ::vitreo::graphics::BackendTexture2DDesc& desc,
                       const void*, unsigned) override {
         record.last_texture_desc = desc;
-        return std::make_unique<TestBackendTexture>(desc, record);
+        u64 shared_id = 0;
+        if (desc.shareable) {
+            shared_id = ++record.next_shared_id;
+            record.shared_textures[shared_id] = desc;
+        }
+        return std::make_unique<TestBackendTexture>(desc, record, shared_id);
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendTexture3D>
-    create_texture_3d(const graphics::BackendTexture3DDesc& desc,
+    [[nodiscard]] bool supports_shared_texture(
+        ::vitreo::graphics::PixelFormat) const noexcept override {
+        return record.share_supported;
+    }
+    [[nodiscard]] SharedOpening open_shared_resource(u64 handle) override {
+        SharedOpening opening;
+        const auto found = record.shared_textures.find(handle);
+        if (found == record.shared_textures.end()) return opening;
+        opening.kind = SharedOpening::Kind::Texture2D;
+        opening.metadata = found->second.shared_metadata;
+        opening.texture_2d =
+            std::make_unique<TestBackendTexture>(found->second, record, handle);
+        return opening;
+    }
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendTexture3D>
+    create_texture_3d(const ::vitreo::graphics::BackendTexture3DDesc& desc,
                       const void*, unsigned, unsigned) override {
         ++record.texture_3d_creates;
         record.last_texture_3d_desc = desc;
         return std::make_unique<TestBackendTexture3D>(desc, record);
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendPipeline>
-    create_pipeline(const graphics::BackendPipelineDesc& desc) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendPipeline>
+    create_pipeline(const ::vitreo::graphics::BackendPipelineDesc& desc) override {
         if (record.fail_pipeline) return nullptr;
         ++record.pipelines_created;
         record.last_pipeline_desc = desc;
         return std::make_unique<TestBackendPipeline>(desc);
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendComputePipeline>
-    create_compute_pipeline(const graphics::BackendComputePipelineDesc&) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendComputePipeline>
+    create_compute_pipeline(const ::vitreo::graphics::BackendComputePipelineDesc&) override {
         return nullptr;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendRenderPass>
-    create_render_pass_standalone(const graphics::BackendRenderPassDesc& desc) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendRenderPass>
+    create_render_pass_standalone(const ::vitreo::graphics::BackendRenderPassDesc& desc) override {
         if (desc.color_targets[0] == nullptr) return nullptr;
         ++record.standalone_passes;
         record.last_standalone_had_depth = desc.depth_stencil_target != nullptr;
         record.last_standalone_depth_format = desc.depth_stencil_target
-            ? desc.depth_stencil_target->desc().pixel_format : graphics::PixelFormat::Unknown;
+            ? desc.depth_stencil_target->desc().pixel_format : ::vitreo::graphics::PixelFormat::Unknown;
         record.last_standalone_cleared_depth = desc.clear_depth;
         record.last_standalone_color_slice = desc.color_slices[0];
         return std::make_unique<TestBackendRenderPass>(
             record, desc.depth_stencil_target != nullptr,
             desc.occlusion_counter);
     }
-    [[nodiscard]] std::shared_ptr<graphics::GpuTimestamp>
+    [[nodiscard]] std::shared_ptr<::vitreo::graphics::GpuTimestamp>
     record_timestamp() override {
         if (record.fail_timestamps) return nullptr;
         record.timestamp_clock_ns += 1000;
         return std::make_shared<TestGpuTimestamp>(record,
                                                   record.timestamp_clock_ns);
     }
-    [[nodiscard]] std::shared_ptr<graphics::GpuOcclusionCounter>
+    [[nodiscard]] std::shared_ptr<::vitreo::graphics::GpuOcclusionCounter>
     create_occlusion_counter() override {
         if (record.fail_occlusion) return nullptr;
         return std::make_shared<TestOcclusionCounter>();
     }
-    [[nodiscard]] bool dispatch(const graphics::BackendDispatchCall&) override {
+    [[nodiscard]] bool dispatch(const ::vitreo::graphics::BackendDispatchCall&) override {
         return false;
     }
-    [[nodiscard]] bool copy_buffer(graphics::BackendBuffer*,
-                                   const graphics::BackendBuffer*) override {
+    [[nodiscard]] bool copy_buffer(::vitreo::graphics::BackendBuffer*,
+                                   const ::vitreo::graphics::BackendBuffer*) override {
         return false;
     }
     [[nodiscard]] bool copy_texture_2d(
-        graphics::BackendTexture2D*,
-        const graphics::BackendTexture2D*) override {
+        ::vitreo::graphics::BackendTexture2D*,
+        const ::vitreo::graphics::BackendTexture2D*) override {
         return false;
     }
     [[nodiscard]] bool copy_texture_2d_region(
-        graphics::BackendTexture2D* dst, unsigned dst_x, unsigned dst_y,
-        const graphics::BackendTexture2D* src, unsigned src_x, unsigned src_y,
+        ::vitreo::graphics::BackendTexture2D* dst, unsigned dst_x, unsigned dst_y,
+        const ::vitreo::graphics::BackendTexture2D* src, unsigned src_x, unsigned src_y,
         unsigned width, unsigned height, unsigned dst_mip,
         unsigned dst_slice, unsigned src_mip,
         unsigned src_slice) override {
@@ -291,11 +338,11 @@ public:
         return true;
     }
     [[nodiscard]] bool stretch_texture_2d_region(
-        graphics::BackendTexture2D* dst, unsigned dst_x, unsigned dst_y,
+        ::vitreo::graphics::BackendTexture2D* dst, unsigned dst_x, unsigned dst_y,
         unsigned dst_width, unsigned dst_height,
-        const graphics::BackendTexture2D* src, unsigned src_x, unsigned src_y,
+        const ::vitreo::graphics::BackendTexture2D* src, unsigned src_x, unsigned src_y,
         unsigned src_width, unsigned src_height,
-        graphics::BackendFilter filter, unsigned dst_slice,
+        ::vitreo::graphics::BackendFilter filter, unsigned dst_slice,
         unsigned src_slice) override {
         if (dst == nullptr || src == nullptr || dst_width == 0 ||
             dst_height == 0 || src_width == 0 || src_height == 0) {
@@ -316,7 +363,7 @@ public:
         return true;
     }
     [[nodiscard]] bool generate_mips(
-        graphics::BackendTexture2D* texture) override {
+        ::vitreo::graphics::BackendTexture2D* texture) override {
         if (texture == nullptr || !texture->valid() ||
             texture->desc().mip_levels <= 1) {
             return false;
@@ -325,7 +372,7 @@ public:
         return true;
     }
     [[nodiscard]] bool generate_mips(
-        graphics::BackendTexture3D* texture) override {
+        ::vitreo::graphics::BackendTexture3D* texture) override {
         if (texture == nullptr || !texture->valid() ||
             texture->desc().mip_levels <= 1) {
             return false;
@@ -333,8 +380,8 @@ public:
         ++record.texture_3d_mip_generations;
         return true;
     }
-    [[nodiscard]] std::unique_ptr<graphics::BackendSwapChain>
-    create_swap_chain(const graphics::BackendSwapChainDesc& desc) override {
+    [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendSwapChain>
+    create_swap_chain(const ::vitreo::graphics::BackendSwapChainDesc& desc) override {
         if (record.fail_swap_chain) return nullptr;
         ++record.swap_chains_created;
         record.last_swap_chain_desc = desc;

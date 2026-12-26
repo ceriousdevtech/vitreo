@@ -6,6 +6,9 @@
 #import <Metal/Metal.h>
 #import <IOSurface/IOSurface.h>
 #import <QuartzCore/CAMetalLayer.h>
+#import <objc/runtime.h>
+#include "graphics/common/frame_profile.hpp"
+#include "graphics/metal/graphics_metal_switches.hpp"
 #include "metal_device.hpp"
 #include "graphics/shaders/compile_profile.hpp"
 #include "graphics/common/diagnostic_path.hpp"
@@ -17,7 +20,10 @@
 #include "graphics/metal/metal_shader_validation.hpp"
 #include "graphics/contracts/delta_record.hpp"
 #include "graphics/contracts/slim_record.hpp"
+#include <vitreo/hash.hpp>
 #include <vitreo/ab_cycle.hpp>
+
+#include <sys/stat.h>
 
 #include <atomic>
 #include <cctype>
@@ -28,6 +34,7 @@
 #include "core/memory/host_memory_floor.hpp"
 
 #include <mach/mach.h>
+#include <compression.h>
 
 #include <algorithm>
 #include <array>
@@ -200,13 +207,22 @@ MTLVertexFormat metal_vertex_format(BackendVertexFormat format) {
 } // namespace
 
 /// A stable name for a shader: gpu_watch reports pipelines by label, and
-/// VITREO_DUMP_MSL_DIR writes the source under the same name, so a stuck
+/// VITREO_DUMP_MSL_DIR (or the /tmp/vitreo-dump-msl marker, into
+/// /tmp/vitreo-msl) writes the source under the same name, so a stuck
 /// command buffer's contents lead straight to the shader text.
 std::string shader_tag(const char* stage, const std::string& msl) {
     char tag[40];
     std::snprintf(tag, sizeof(tag), "%s:%016llx", stage,
                   static_cast<unsigned long long>(std::hash<std::string>{}(msl)));
-    static const char* dump_dir = std::getenv("VITREO_DUMP_MSL_DIR");
+    const char* dump_dir = switches::graphics_metal::dump_msl_dir.c_str();
+    if (dump_dir == nullptr && switches::graphics_metal::dump_msl.enabled()) {
+        static const bool made = [] {
+            ::mkdir("/tmp/vitreo-msl", 0755);
+            return true;
+        }();
+        (void)made;
+        dump_dir = "/tmp/vitreo-msl";
+    }
     if (dump_dir != nullptr && !msl.empty()) {
         std::string file = tag;
         std::replace(file.begin(), file.end(), ':', '_');
@@ -225,7 +241,7 @@ std::string shader_tag(const char* stage, const std::string& msl) {
 [[nodiscard]] MTLCompileOptions* metal_compile_options(BackendMathMode mode,
                                                         bool invariance) {
     static const int forced = [] {
-        const char* text = std::getenv("VITREO_METAL_MATH_MODE");
+        const char* text = switches::graphics_metal::metal_math_mode.c_str();
         if (text == nullptr) return -1;
         if (std::strcmp(text, "fast") == 0) return 0;
         if (std::strcmp(text, "relaxed") == 0) return 1;
@@ -256,7 +272,7 @@ namespace {
 /// VITREO_METAL_COMPILE_SALT=<text>, as an identifier; empty when unset.
 const std::string& compile_salt() {
     static const std::string salt = [] {
-        const char* text = std::getenv("VITREO_METAL_COMPILE_SALT");
+        const char* text = switches::graphics_metal::metal_compile_salt.c_str();
         std::string ident;
         if (text == nullptr) return ident;
         for (const char* c = text; *c != '\0'; ++c) {
@@ -270,7 +286,11 @@ const std::string& compile_salt() {
 }  // namespace
 
 NSString* metal_shader_source(const std::string& msl, const std::string& entry) {
-    const unsigned active = enabled_sampler_features() & sampler_features_in_msl(msl);
+    return metal_shader_source(msl, entry, enabled_sampler_features());
+}
+
+NSString* metal_shader_source(const std::string& msl, const std::string& entry, unsigned features) {
+    const unsigned active = features & sampler_features_in_msl(msl);
     std::string source;
     if ((active & static_cast<unsigned>(SamplerFeature::MinMax)) != 0)
         source += std::string("#define ") + kMinMaxReductionMacro + " 1\n";
@@ -287,7 +307,7 @@ NSString* metal_shader_source(const std::string& msl, const std::string& entry) 
     // VITREO_METAL_COMPILE_SALT=<text>: the entry point is renamed
     // <entry>_s<text>, so the compiler service has seen neither the source
     // (its library cache) nor the function's AIR (its function cache, which
-    // an unused extra declaration does not change) -- honest cold-compile
+    // an unused extra declaration does not change) -- real cold-compile
     // numbers for tests/tools/d3d12_pso_replay. A benchmark knob, not a
     // setting.
     if (compile_salt().empty() || entry.empty()) return @(msl.c_str());
@@ -306,7 +326,7 @@ namespace {
 ///
 /// D3D11 has no pipeline object: a Metal render pipeline is formed per
 /// (vertex shader, pixel shader, state) at draw time, and each one used to
-/// compile BOTH of its shaders from source again. A D3D11 renderer pairs a
+/// compile both of its shaders from source again. A D3D11 renderer pairs a
 /// pixel shader with many vertex shaders and render states, so most of those
 /// compiles repeated one already done, synchronously on the render thread.
 /// Loading a D3D11 world, that thread spent about half its time in these
@@ -323,8 +343,8 @@ public:
     }
 
     /// The function @p entry of @p source, compiled once. With @p wait, a
-    /// prefetch still compiling is waited on, and one still queued is compiled
-    /// here. Without @p wait the caller never blocks: a miss is queued at the
+    /// prefetch still compiling is waited on, and one still queued is promoted.
+    /// Without @p wait the caller never blocks: a miss is queued at the
     /// front and this returns nil with an empty @p failure (not an error).
     /// nil with a message is a compile failure; failures are not cached.
     id<MTLFunction> get(id<MTLDevice> device, const std::string& source,
@@ -356,6 +376,7 @@ public:
             } else {
                 slot = std::make_shared<Slot>();
                 m_functions.emplace(key, slot);
+                frame_profile::adjust_live("mtl-functions", 1);
                 compile_here = true;
             }
         }
@@ -420,7 +441,10 @@ public:
             std::lock_guard<std::mutex> lock(m_mutex);
             auto it = m_functions.find(key);
             if (it != m_functions.end()) existing = it->second;
-            else m_functions.emplace(key, slot);
+            else {
+                m_functions.emplace(key, slot);
+                frame_profile::adjust_live("mtl-functions", 1);
+            }
         }
         if (existing) {
             if (urgent) promote(existing);
@@ -431,7 +455,7 @@ public:
         {
             std::lock_guard<std::mutex> queue_lock(m_queue_mutex);
             slot->queued = true;
-            Job job{key, slot, source, entry, math_mode, invariance};
+            Job job{key, slot, source, entry, math_mode, invariance, enabled_sampler_features()};
             if (urgent) m_queue.push_front(std::move(job));
             else m_queue.push_back(std::move(job));
         }
@@ -449,7 +473,7 @@ public:
         const auto now = std::chrono::steady_clock::now();
         std::lock_guard<std::mutex> lock(m_report_mutex);
         static const double period = [] {
-            const char* text = std::getenv("VITREO_GPU_PROFILE_SECONDS");
+            const char* text = switches::graphics_metal::gpu_profile_seconds.c_str();
             const double v = text != nullptr ? std::atof(text) : 5.0;
             return v >= 0.5 ? v : 5.0;
         }();
@@ -516,8 +540,8 @@ private:
         bool ready{false};
         id<MTLFunction> function{nil};
         std::string failure;
-        /// A prefetch waiting in m_queue, not yet handed to Metal. A get()
-        /// that finds it compiles it itself instead (m_queue_mutex).
+        /// A prefetch waiting in m_queue, not yet handed to Metal.
+        /// Protected by m_queue_mutex.
         bool queued{false};
     };
     /// A prefetch not yet handed to Metal.
@@ -528,10 +552,13 @@ private:
         std::string entry;
         BackendMathMode math_mode;
         bool invariance;
+        /// enabled_sampler_features() of the request, as its key has them:
+        /// any thread may hand the job to Metal, later.
+        unsigned features;
     };
 
     /// Compiles Metal runs at once for prefetches. Everything past this waits
-    /// in m_queue, where a draw that needs it can take it (see get()): with an
+    /// in m_queue, where a draw can promote the shader it needs: with an
     /// unbounded submission, ~200 prefetches from one burst queued inside the
     /// compiler service and a draw waited 5-8 s for the one it needed.
     static usize max_in_flight() {
@@ -559,15 +586,23 @@ private:
 
     /// Hand queued prefetches to Metal while fewer than max_in_flight() run.
     void pump(id<MTLDevice> device) {
+        {
+            std::lock_guard<std::mutex> queue_lock(m_queue_mutex);
+            if (m_pumping) return;
+            m_pumping = true;
+        }
+
         for (;;) {
             Job job;
             {
                 std::lock_guard<std::mutex> queue_lock(m_queue_mutex);
-                if (m_in_flight >= max_in_flight()) return;
-                while (!m_queue.empty() && !m_queue.front().slot->queued) {
-                    m_queue.pop_front();  // claimed by a get()
+                if (m_in_flight >= max_in_flight() || m_queue.empty()) {
+                    // Release ownership under the same lock as the work
+                    // check. A racing enqueue or completion can then pump
+                    // again without losing its wakeup.
+                    m_pumping = false;
+                    return;
                 }
-                if (m_queue.empty()) return;
                 job = std::move(m_queue.front());
                 m_queue.pop_front();
                 job.slot->queued = false;
@@ -578,7 +613,7 @@ private:
             const std::string entry = job.entry;
             const auto submitted = std::chrono::steady_clock::now();
             compile_profile::begin(compile_profile::MetalLibrary);
-            [device newLibraryWithSource:metal_shader_source(job.source, job.entry)
+            [device newLibraryWithSource:metal_shader_source(job.source, job.entry, job.features)
                                  options:metal_compile_options(job.math_mode,
                                                                job.invariance)
                        completionHandler:^(id<MTLLibrary> library,
@@ -591,6 +626,8 @@ private:
                                  m_queue_mutex);
                              --m_in_flight;
                          }
+                         // Metal can complete inline. In that case the
+                         // current submitter loops instead of recursing.
                          pump(device);
                        }];
         }
@@ -606,12 +643,7 @@ private:
                    invariance};
     }
     static u64 fnv1a(const std::string& text) {
-        u64 h = 1469598103934665603ull;
-        for (const unsigned char c : text) {
-            h ^= c;
-            h *= 1099511628211ull;
-        }
-        return h;
+        return fnv1a64(text, kFnv1a64TruncatedBasis);
     }
     static u64 elapsed_ns(std::chrono::steady_clock::time_point t0) {
         return static_cast<u64>(
@@ -633,6 +665,7 @@ private:
             auto it = m_functions.find(key);
             if (it != m_functions.end() && it->second == slot) {
                 m_functions.erase(it);
+                frame_profile::adjust_live("mtl-functions", -1);
             }
         }
         {
@@ -649,13 +682,38 @@ private:
             slot->ready = true;
         }
         slot->cv.notify_all();
+        if (function != nil) retire_oldest(key);
     }
 
+    /// Bound the retained functions. Each holds its MTLLibrary (~1.7 MB
+    /// measured: Hogwarts Legacy's 14k functions were most of a 24 GB
+    /// footprint). A finished function past kRetainedFunctions is released,
+    /// oldest first; asking for it again compiles it from Metal's on-disk
+    /// cache. One still compiling or waited on is never retired (its slot is
+    /// shared). Render states keep their own references to the functions
+    /// they were built from (SynchronousRenderStateCache::Slot).
+    void retire_oldest(const Key& finished) {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_finished.push_back(finished);
+        while (m_functions.size() > kRetainedFunctions && !m_finished.empty()) {
+            const Key oldest = std::move(m_finished.front());
+            m_finished.pop_front();
+            auto it = m_functions.find(oldest);
+            if (it == m_functions.end() || it->second.use_count() != 1) continue;
+            m_functions.erase(it);
+            frame_profile::adjust_live("mtl-functions", -1);
+        }
+    }
+
+    static constexpr usize kRetainedFunctions = 512;
     std::mutex m_mutex;
     std::unordered_map<Key, std::shared_ptr<Slot>, KeyHash> m_functions;
+    /// Finished keys, oldest first (retire_oldest).
+    std::deque<Key> m_finished;
     std::mutex m_queue_mutex;
     std::deque<Job> m_queue;
     usize m_in_flight{0};
+    bool m_pumping{false};
     std::atomic<u64> m_claimed{0};
     std::atomic<u64> m_compiled{0};
     std::atomic<u64> m_reused{0};
@@ -722,10 +780,7 @@ public:
             const compile_profile::Scope timed(compile_profile::MetalRenderState);
             return [device newRenderPipelineStateWithDescriptor:pipeline error:error];
         };
-        static const bool enabled = [] {
-            const char* value = std::getenv("VITREO_METAL_PSO_CACHE");
-            return value == nullptr || value[0] != '0';
-        }();
+        const bool enabled = switches::graphics_metal::metal_pso_cache.enabled();
         if (!enabled) {
             compile_profile::note(compile_profile::MetalRenderMiss);
             return build();
@@ -882,7 +937,288 @@ std::string linked_vertex_source(const BackendPipelineDesc& desc) {
                                               desc.fragment_shader_msl);
 }
 
+/// One stage's function from the shared cache; nil for an empty source, and
+/// a compile failure is logged.
+id<MTLFunction> compile_pipeline_function(id<MTLDevice> mtl_device,
+                                          const BackendPipelineDesc& desc,
+                                          const std::string& source,
+                                          const std::string& entry_point,
+                                          BackendMathMode math_mode,
+                                          bool invariance) {
+    if (source.empty()) return nil;
+    std::string failure;
+    id<MTLFunction> function = MetalFunctionCache::instance().get(
+        mtl_device, source, entry_point, math_mode, invariance,
+        desc.synchronous_compile, failure);
+    if (function == nil && !failure.empty()) {
+        std::fprintf(stderr,
+                     "[metal] shader compilation failed: %s\n",
+                     failure.c_str());
+    }
+    return function;
+}
+
+/// Fills @p layout from the pipeline's vertex attributes and the per-slot
+/// strides and step rates. False when an attribute names a stream past
+/// Metal's buffer argument table.
+bool fill_vertex_layout(MTLVertexDescriptor* layout,
+                        std::array<bool, BACKEND_MAX_VERTEX_BUFFERS>& layout_used,
+                        const BackendPipelineDesc& desc,
+                        NSUInteger dynamic_stride) {
+    for (const BackendVertexAttribute& attribute :
+         desc.vertex_attributes) {
+        const unsigned slot = attribute.buffer_index;
+        if (!vertex_stream_bindable(slot)) {
+            static std::atomic<unsigned> logged{0};
+            if (logged.fetch_add(1, std::memory_order_relaxed) == 0) {
+                std::fprintf(stderr,
+                             "[vitreo] UNIMPLEMENTED metal!newRenderPipeline"
+                             "State: input stream %u is past Metal's "
+                             "buffer argument table\n",
+                             slot);
+            }
+            return false;
+        }
+        const NSUInteger mtl_index = vertex_stream_buffer_index(slot);
+        layout.attributes[attribute.shader_location].format =
+            metal_vertex_format(attribute.format);
+        layout.attributes[attribute.shader_location].offset =
+            attribute.offset;
+        layout.attributes[attribute.shader_location].bufferIndex =
+            mtl_index;
+        layout_used[slot] = true;
+    }
+    for (unsigned slot = 0; slot < layout_used.size(); ++slot) {
+        if (!layout_used[slot]) continue;
+        const NSUInteger mtl_index = vertex_stream_buffer_index(slot);
+        unsigned stride = desc.vertex_buffer_strides[slot];
+        if (stride == 0 && slot == 0) stride = desc.vertex_stride;
+        if (stride == 0 && dynamic_stride == 0) continue;
+        layout.layouts[mtl_index].stride =
+            dynamic_stride != 0 ? dynamic_stride : stride;
+        if (desc.vertex_buffer_constant[slot] && dynamic_stride == 0) {
+            // D3D stride 0: fetched once at the binding offset for
+            // every vertex and instance, never offset by the base
+            // instance.
+            layout.layouts[mtl_index].stepFunction =
+                MTLVertexStepFunctionConstant;
+            layout.layouts[mtl_index].stepRate = 0;
+        } else if (desc.vertex_buffer_per_instance[slot]) {
+            // Metal fetches element baseInstance + i / stepRate, the
+            // D3D11.3 8.3.1 rule for a non-zero rate. A rate of 0
+            // never advances past StartInstanceLocation: the largest
+            // rate is the same fetch for every instance a draw can
+            // name, where Constant would drop the base instance.
+            const unsigned rate = desc.vertex_buffer_step_rates[slot];
+            layout.layouts[mtl_index].stepFunction =
+                MTLVertexStepFunctionPerInstance;
+            layout.layouts[mtl_index].stepRate =
+                rate != 0 ? rate : 0xFFFFFFFFu;
+        } else {
+            layout.layouts[mtl_index].stepFunction =
+                MTLVertexStepFunctionPerVertex;
+            layout.layouts[mtl_index].stepRate = 1;
+        }
+    }
+    return true;
+}
+
+/// Whether any used stream (or the pipeline's own stride) has a stride.
+bool any_vertex_stride(
+    const std::array<bool, BACKEND_MAX_VERTEX_BUFFERS>& layout_used,
+    const BackendPipelineDesc& desc,
+    NSUInteger dynamic_stride) {
+    for (unsigned slot = 0; slot < layout_used.size(); ++slot) {
+        if (!layout_used[slot]) continue;
+        unsigned stride = desc.vertex_buffer_strides[slot];
+        if (stride == 0 && slot == 0) stride = desc.vertex_stride;
+        if (stride != 0 || dynamic_stride != 0) return true;
+    }
+    return desc.vertex_stride != 0;
+}
+
+MTLColorWriteMask metal_color_write_mask(unsigned value) {
+    MTLColorWriteMask mask = MTLColorWriteMaskNone;
+    if ((value & 0x1) != 0) mask |= MTLColorWriteMaskRed;
+    if ((value & 0x2) != 0) mask |= MTLColorWriteMaskGreen;
+    if ((value & 0x4) != 0) mask |= MTLColorWriteMaskBlue;
+    if ((value & 0x8) != 0) mask |= MTLColorWriteMaskAlpha;
+    return mask;
+}
+
+/// Pixel format and blend state of every colour attachment.
+void configure_color_attachments(MTLRenderPipelineDescriptor* pipeline,
+                                 const BackendPipelineDesc& desc,
+                                 PixelFormat color0_format) {
+    for (unsigned slot = 0; slot < BACKEND_MAX_RENDER_TARGETS; ++slot) {
+        const PixelFormat format = slot == 0
+            ? color0_format : desc.color_formats[slot];
+        const FormatInfo attachment = format_table(format);
+        if (attachment.mtl_pixel_format == 0) continue;
+        auto* target = pipeline.colorAttachments[slot];
+        target.pixelFormat =
+            static_cast<MTLPixelFormat>(attachment.mtl_pixel_format);
+        const bool independent = desc.independent_blend_enabled;
+        // D3D11.3 17.1 / Learn D3D11_FORMAT_SUPPORT_BLENDABLE: the
+        // integer formats are not blendable and BlendEnable is
+        // ignored on them (measured: R32_UINT with blending on
+        // stores the source, d3d11_a07_om_probe `O9`). Metal instead
+        // aborts the process in pipeline validation.
+        const bool blendable = !is_integer_format(format);
+        target.blendingEnabled = (blendable && (independent
+            ? desc.blend_enabled_targets[slot]
+            : desc.blend_enabled)) ? YES : NO;
+        target.sourceRGBBlendFactor = metal_blend_factor(independent
+            ? desc.source_blends[slot] : desc.source_blend);
+        target.destinationRGBBlendFactor = metal_blend_factor(independent
+            ? desc.destination_blends[slot] : desc.destination_blend);
+        target.rgbBlendOperation = metal_blend_operation(independent
+            ? desc.blend_operations[slot] : desc.blend_operation);
+        target.sourceAlphaBlendFactor = metal_blend_factor(independent
+            ? desc.source_blends_alpha[slot]
+            : desc.source_blend_alpha);
+        target.destinationAlphaBlendFactor = metal_blend_factor(independent
+            ? desc.destination_blends_alpha[slot]
+            : desc.destination_blend_alpha);
+        target.alphaBlendOperation = metal_blend_operation(independent
+            ? desc.blend_operations_alpha[slot]
+            : desc.blend_operation_alpha);
+        target.writeMask = metal_color_write_mask(independent
+            ? desc.color_write_masks[slot] : desc.color_write_mask);
+    }
+}
+
+/// Depth/stencil attachment formats, alpha-to-coverage and sample count.
+void configure_depth_and_multisample(MTLRenderPipelineDescriptor* pipeline,
+                                     const BackendPipelineDesc& desc) {
+    if (desc.depth_attachment) {
+        // The pipeline must name the pass's own depth format: Metal
+        // derives the depth-bias unit from it (UNORM r versus the
+        // float exponent rule, D3D11.3 15.10), and a mismatch is a
+        // validation error. Only a format with a stencil plane
+        // declares a stencil attachment.
+        const FormatInfo depth = format_table(desc.depth_format);
+        const MTLPixelFormat depth_format =
+            depth.is_depth && depth.mtl_pixel_format != 0
+                ? static_cast<MTLPixelFormat>(depth.mtl_pixel_format)
+                : MTLPixelFormatDepth32Float_Stencil8;
+        pipeline.depthAttachmentPixelFormat = depth_format;
+        if (depth_format == MTLPixelFormatDepth32Float_Stencil8 ||
+            depth_format == MTLPixelFormatDepth24Unorm_Stencil8) {
+            pipeline.stencilAttachmentPixelFormat = depth_format;
+        }
+    }
+    // D3D11.3 17.18: o0.a becomes a coverage mask ANDed with the
+    // pixel's. Metal reads the colour(0) output's alpha, which exists
+    // only for a float attachment 0; the frontend declines the rest.
+    if (desc.alpha_to_coverage) {
+        pipeline.alphaToCoverageEnabled = YES;
+    }
+    if (desc.sample_count > 1) {
+        pipeline.rasterSampleCount = desc.sample_count;
+    }
+}
+
+/// Tessellator state of a tessellated pipeline.
+void configure_tessellation(MTLRenderPipelineDescriptor* pipeline,
+                            const BackendPipelineDesc& desc) {
+    // Factors come one half-precision record per patch, written
+    // by the hull kernel; control points are read from buffers by
+    // the post-tessellation function itself, never indexed.
+    switch (desc.tessellation_partition) {
+    case BackendTessellationPartition::Integer:
+        pipeline.tessellationPartitionMode =
+            MTLTessellationPartitionModeInteger;
+        break;
+    case BackendTessellationPartition::Pow2:
+        pipeline.tessellationPartitionMode =
+            MTLTessellationPartitionModePow2;
+        break;
+    case BackendTessellationPartition::FractionalOdd:
+        pipeline.tessellationPartitionMode =
+            MTLTessellationPartitionModeFractionalOdd;
+        break;
+    case BackendTessellationPartition::FractionalEven:
+        pipeline.tessellationPartitionMode =
+            MTLTessellationPartitionModeFractionalEven;
+        break;
+    }
+    pipeline.tessellationFactorFormat =
+        MTLTessellationFactorFormatHalf;
+    pipeline.tessellationFactorStepFunction =
+        MTLTessellationFactorStepFunctionPerPatch;
+    pipeline.tessellationControlPointIndexType =
+        MTLTessellationControlPointIndexTypeNone;
+    // D3D's triangle_cw keeps the patch's own screen winding (a
+    // clockwise patch rasterizes front-facing under the default
+    // FrontCounterClockwise FALSE), triangle_ccw reverses it
+    // (Windows d3d11_tess_winding_probe, tri and quad, every
+    // partitioning). Metal's tessellator orders its domain the
+    // other way round -- its points land where WARP's do, but a
+    // pipeline declaring MTLWindingClockwise for triangle_cw drew
+    // every such patch back-facing (culled under CULL_BACK) -- so
+    // D3D's clockwise output is Metal's counter-clockwise.
+    pipeline.tessellationOutputWindingOrder =
+        desc.tessellation_clockwise ? MTLWindingCounterClockwise
+                                    : MTLWindingClockwise;
+    pipeline.tessellationFactorScaleEnabled = NO;
+    pipeline.maxTessellationFactor =
+        std::clamp<unsigned>(desc.tessellation_max_factor, 2u, 64u);
+}
+
+void configure_input_primitive_topology(MTLRenderPipelineDescriptor* pipeline,
+                                        const BackendPipelineDesc& desc) {
+    switch (desc.input_primitive_class) {
+    case BackendPrimitiveClass::Point:
+        pipeline.inputPrimitiveTopology =
+            MTLPrimitiveTopologyClassPoint;
+        break;
+    case BackendPrimitiveClass::Line:
+        pipeline.inputPrimitiveTopology =
+            MTLPrimitiveTopologyClassLine;
+        break;
+    case BackendPrimitiveClass::Triangle:
+        pipeline.inputPrimitiveTopology =
+            MTLPrimitiveTopologyClassTriangle;
+        break;
+    case BackendPrimitiveClass::Unspecified:
+        break;
+    }
+}
+
+/// Logs a refused render pipeline state, and dumps the first failed
+/// pipeline's MSL when the pipeline dump switch is on.
+void report_failed_pipeline_state(NSError* error,
+                                  const std::string& linked_vertex_msl,
+                                  const BackendPipelineDesc& desc) {
+    std::fprintf(stderr,
+                 "[metal] pipeline creation failed: %s\n",
+                 error != nil
+                     ? [[error localizedDescription] UTF8String]
+                     : "unknown error");
+    static std::atomic<bool> dumped_failed_pipeline{false};
+    if (switches::graphics_metal::metal_pipeline_dump.read_now() &&
+        !dumped_failed_pipeline.exchange(true)) {
+        std::fprintf(stderr, "[metal] failed vertex MSL:\n%s\n",
+                     linked_vertex_msl.c_str());
+        std::fprintf(stderr, "[metal] failed fragment MSL:\n%s\n",
+                     desc.fragment_shader_msl.c_str());
+    }
+}
+
 } // namespace
+
+id<MTLFunction> metal_cached_shader_function(
+    id<MTLDevice> device, const std::string& source, const std::string& entry,
+    BackendMathMode math_mode, bool invariance, bool wait, std::string& failure) {
+    return MetalFunctionCache::instance().get(device, source, entry, math_mode,
+                                              invariance, wait, failure);
+}
+
+namespace {
+void start_depth_free_twin(id<MTLDevice> device, MTLRenderPipelineDescriptor* pipeline,
+                           id<MTLRenderPipelineState> state);
+}  // namespace
 
 MetalBackendPipeline::MetalBackendPipeline(void* device,
                                            const BackendPipelineDesc& desc) {
@@ -901,17 +1237,9 @@ MetalBackendPipeline::MetalBackendPipeline(void* device,
                                  BackendMathMode math_mode,
                                  bool invariance)
             -> id<MTLFunction> {
-            if (source.empty()) return nil;
-            std::string failure;
-            id<MTLFunction> function = MetalFunctionCache::instance().get(
-                mtl_device, source, entry_point, math_mode, invariance,
-                desc.synchronous_compile, failure);
-            if (function == nil && !failure.empty()) {
-                std::fprintf(stderr,
-                             "[metal] shader compilation failed: %s\n",
-                             failure.c_str());
-            }
-            return function;
+            return compile_pipeline_function(mtl_device, desc, source,
+                                             entry_point, math_mode,
+                                             invariance);
         };
 
         // A new material compiles both stages. Start them together so the
@@ -952,60 +1280,8 @@ MetalBackendPipeline::MetalBackendPipeline(void* device,
         }
         MTLVertexDescriptor* layout = [MTLVertexDescriptor vertexDescriptor];
         std::array<bool, BACKEND_MAX_VERTEX_BUFFERS> layout_used{};
-        for (const BackendVertexAttribute& attribute :
-             desc.vertex_attributes) {
-            const unsigned slot = attribute.buffer_index;
-            if (!vertex_stream_bindable(slot)) {
-                static std::atomic<unsigned> logged{0};
-                if (logged.fetch_add(1, std::memory_order_relaxed) == 0) {
-                    std::fprintf(stderr,
-                                 "[vitreo] UNIMPLEMENTED metal!newRenderPipeline"
-                                 "State: input stream %u is past Metal's "
-                                 "buffer argument table\n",
-                                 slot);
-                }
-                return;
-            }
-            const NSUInteger mtl_index = vertex_stream_buffer_index(slot);
-            layout.attributes[attribute.shader_location].format =
-                metal_vertex_format(attribute.format);
-            layout.attributes[attribute.shader_location].offset =
-                attribute.offset;
-            layout.attributes[attribute.shader_location].bufferIndex =
-                mtl_index;
-            layout_used[slot] = true;
-        }
-        for (unsigned slot = 0; slot < layout_used.size(); ++slot) {
-            if (!layout_used[slot]) continue;
-            const NSUInteger mtl_index = vertex_stream_buffer_index(slot);
-            unsigned stride = desc.vertex_buffer_strides[slot];
-            if (stride == 0 && slot == 0) stride = desc.vertex_stride;
-            if (stride == 0 && dynamic_stride == 0) continue;
-            layout.layouts[mtl_index].stride =
-                dynamic_stride != 0 ? dynamic_stride : stride;
-            if (desc.vertex_buffer_constant[slot] && dynamic_stride == 0) {
-                // D3D stride 0: fetched once at the binding offset for
-                // every vertex and instance, never offset by the base
-                // instance.
-                layout.layouts[mtl_index].stepFunction =
-                    MTLVertexStepFunctionConstant;
-                layout.layouts[mtl_index].stepRate = 0;
-            } else if (desc.vertex_buffer_per_instance[slot]) {
-                // Metal fetches element baseInstance + i / stepRate, the
-                // D3D11.3 8.3.1 rule for a non-zero rate. A rate of 0
-                // never advances past StartInstanceLocation: the largest
-                // rate is the same fetch for every instance a draw can
-                // name, where Constant would drop the base instance.
-                const unsigned rate = desc.vertex_buffer_step_rates[slot];
-                layout.layouts[mtl_index].stepFunction =
-                    MTLVertexStepFunctionPerInstance;
-                layout.layouts[mtl_index].stepRate =
-                    rate != 0 ? rate : 0xFFFFFFFFu;
-            } else {
-                layout.layouts[mtl_index].stepFunction =
-                    MTLVertexStepFunctionPerVertex;
-                layout.layouts[mtl_index].stepRate = 1;
-            }
+        if (!fill_vertex_layout(layout, layout_used, desc, dynamic_stride)) {
+            return;
         }
 
         const PixelFormat color0_format =
@@ -1013,16 +1289,9 @@ MetalBackendPipeline::MetalBackendPipeline(void* device,
                 ? desc.color_formats[0]
                 : desc.color_format;
         const FormatInfo color = format_table(color0_format);
-        const bool any_stride = [&] {
-            for (unsigned slot = 0; slot < layout_used.size(); ++slot) {
-                if (!layout_used[slot]) continue;
-                unsigned stride = desc.vertex_buffer_strides[slot];
-                if (stride == 0 && slot == 0) stride = desc.vertex_stride;
-                if (stride != 0 || dynamic_stride != 0) return true;
-            }
-            return desc.vertex_stride != 0;
-        }();
-        // A pipeline that declares NO vertex attributes fetches nothing
+        const bool any_stride =
+            any_vertex_stride(layout_used, desc, dynamic_stride);
+        // A pipeline that declares no vertex attributes fetches nothing
         // from the input assembler, so it needs no stride. Learn
         // (SV_VertexID): a vertex shader may synthesise its vertices from
         // the index alone. Every fullscreen pass of a D3D11 renderer does this,
@@ -1065,140 +1334,17 @@ MetalBackendPipeline::MetalBackendPipeline(void* device,
         pipeline.rasterizationEnabled =
             desc.rasterization_enabled ? YES : NO;
         pipeline.vertexDescriptor = layout;
-        const auto metal_color_write_mask = [](unsigned value) {
-            MTLColorWriteMask mask = MTLColorWriteMaskNone;
-            if ((value & 0x1) != 0) mask |= MTLColorWriteMaskRed;
-            if ((value & 0x2) != 0) mask |= MTLColorWriteMaskGreen;
-            if ((value & 0x4) != 0) mask |= MTLColorWriteMaskBlue;
-            if ((value & 0x8) != 0) mask |= MTLColorWriteMaskAlpha;
-            return mask;
-        };
-        for (unsigned slot = 0; slot < BACKEND_MAX_RENDER_TARGETS; ++slot) {
-            const PixelFormat format = slot == 0
-                ? color0_format : desc.color_formats[slot];
-            const FormatInfo attachment = format_table(format);
-            if (attachment.mtl_pixel_format == 0) continue;
-            auto* target = pipeline.colorAttachments[slot];
-            target.pixelFormat =
-                static_cast<MTLPixelFormat>(attachment.mtl_pixel_format);
-            const bool independent = desc.independent_blend_enabled;
-            // D3D11.3 17.1 / Learn D3D11_FORMAT_SUPPORT_BLENDABLE: the
-            // integer formats are not blendable and BlendEnable is
-            // ignored on them (measured: R32_UINT with blending on
-            // stores the source, d3d11_a07_om_probe `O9`). Metal instead
-            // aborts the process in pipeline validation.
-            const bool blendable = !is_integer_format(format);
-            target.blendingEnabled = (blendable && (independent
-                ? desc.blend_enabled_targets[slot]
-                : desc.blend_enabled)) ? YES : NO;
-            target.sourceRGBBlendFactor = metal_blend_factor(independent
-                ? desc.source_blends[slot] : desc.source_blend);
-            target.destinationRGBBlendFactor = metal_blend_factor(independent
-                ? desc.destination_blends[slot] : desc.destination_blend);
-            target.rgbBlendOperation = metal_blend_operation(independent
-                ? desc.blend_operations[slot] : desc.blend_operation);
-            target.sourceAlphaBlendFactor = metal_blend_factor(independent
-                ? desc.source_blends_alpha[slot]
-                : desc.source_blend_alpha);
-            target.destinationAlphaBlendFactor = metal_blend_factor(independent
-                ? desc.destination_blends_alpha[slot]
-                : desc.destination_blend_alpha);
-            target.alphaBlendOperation = metal_blend_operation(independent
-                ? desc.blend_operations_alpha[slot]
-                : desc.blend_operation_alpha);
-            target.writeMask = metal_color_write_mask(independent
-                ? desc.color_write_masks[slot] : desc.color_write_mask);
-        }
-        if (desc.depth_attachment) {
-            // The pipeline must name the pass's own depth format: Metal
-            // derives the depth-bias unit from it (UNORM r versus the
-            // float exponent rule, D3D11.3 15.10), and a mismatch is a
-            // validation error. Only a format with a stencil plane
-            // declares a stencil attachment.
-            const FormatInfo depth = format_table(desc.depth_format);
-            const MTLPixelFormat depth_format =
-                depth.is_depth && depth.mtl_pixel_format != 0
-                    ? static_cast<MTLPixelFormat>(depth.mtl_pixel_format)
-                    : MTLPixelFormatDepth32Float_Stencil8;
-            pipeline.depthAttachmentPixelFormat = depth_format;
-            if (depth_format == MTLPixelFormatDepth32Float_Stencil8 ||
-                depth_format == MTLPixelFormatDepth24Unorm_Stencil8) {
-                pipeline.stencilAttachmentPixelFormat = depth_format;
-            }
-        }
-        // D3D11.3 17.18: o0.a becomes a coverage mask ANDed with the
-        // pixel's. Metal reads the colour(0) output's alpha, which exists
-        // only for a float attachment 0; the frontend declines the rest.
-        if (desc.alpha_to_coverage) {
-            pipeline.alphaToCoverageEnabled = YES;
-        }
-        if (desc.sample_count > 1) {
-            pipeline.rasterSampleCount = desc.sample_count;
-        }
+        configure_color_attachments(pipeline, desc, color0_format);
+        configure_depth_and_multisample(pipeline, desc);
         if (desc.tessellation) {
-            // Factors come one half-precision record per patch, written
-            // by the hull kernel; control points are read from buffers by
-            // the post-tessellation function itself, never indexed.
-            switch (desc.tessellation_partition) {
-            case BackendTessellationPartition::Integer:
-                pipeline.tessellationPartitionMode =
-                    MTLTessellationPartitionModeInteger;
-                break;
-            case BackendTessellationPartition::Pow2:
-                pipeline.tessellationPartitionMode =
-                    MTLTessellationPartitionModePow2;
-                break;
-            case BackendTessellationPartition::FractionalOdd:
-                pipeline.tessellationPartitionMode =
-                    MTLTessellationPartitionModeFractionalOdd;
-                break;
-            case BackendTessellationPartition::FractionalEven:
-                pipeline.tessellationPartitionMode =
-                    MTLTessellationPartitionModeFractionalEven;
-                break;
-            }
-            pipeline.tessellationFactorFormat =
-                MTLTessellationFactorFormatHalf;
-            pipeline.tessellationFactorStepFunction =
-                MTLTessellationFactorStepFunctionPerPatch;
-            pipeline.tessellationControlPointIndexType =
-                MTLTessellationControlPointIndexTypeNone;
-            // D3D's triangle_cw keeps the patch's own screen winding (a
-            // clockwise patch rasterizes front-facing under the default
-            // FrontCounterClockwise FALSE), triangle_ccw reverses it
-            // (Windows d3d11_tess_winding_probe, tri and quad, every
-            // partitioning). Metal's tessellator orders its domain the
-            // other way round -- its points land where WARP's do, but a
-            // pipeline declaring MTLWindingClockwise for triangle_cw drew
-            // every such patch back-facing (culled under CULL_BACK) -- so
-            // D3D's clockwise output is Metal's counter-clockwise.
-            pipeline.tessellationOutputWindingOrder =
-                desc.tessellation_clockwise ? MTLWindingCounterClockwise
-                                            : MTLWindingClockwise;
-            pipeline.tessellationFactorScaleEnabled = NO;
-            pipeline.maxTessellationFactor =
-                std::clamp<unsigned>(desc.tessellation_max_factor, 2u, 64u);
+            configure_tessellation(pipeline, desc);
         }
-        switch (desc.input_primitive_class) {
-        case BackendPrimitiveClass::Point:
-            pipeline.inputPrimitiveTopology =
-                MTLPrimitiveTopologyClassPoint;
-            break;
-        case BackendPrimitiveClass::Line:
-            pipeline.inputPrimitiveTopology =
-                MTLPrimitiveTopologyClassLine;
-            break;
-        case BackendPrimitiveClass::Triangle:
-            pipeline.inputPrimitiveTopology =
-                MTLPrimitiveTopologyClassTriangle;
-            break;
-        case BackendPrimitiveClass::Unspecified:
-            break;
-        }
+        configure_input_primitive_topology(pipeline, desc);
 
         pipeline.label = @((shader_tag("vs", desc.vertex_shader_msl) + "/" +
                             shader_tag("fs", desc.fragment_shader_msl) +
-                            (desc.attachmentless ? "/no-attachment" : ""))
+                            (desc.attachmentless ? "/no-attachment" : "") +
+                            (desc.per_corner_cull ? gpu_profile::kPerCornerCullSuffix : ""))
                                .c_str());
         NSError* error = nil;
         const auto state_t0 = std::chrono::steady_clock::now();
@@ -1225,36 +1371,30 @@ MetalBackendPipeline::MetalBackendPipeline(void* device,
                                  .count()));
         MetalFunctionCache::instance().maybe_report();
         if (state == nil) {
-            std::fprintf(stderr,
-                         "[metal] pipeline creation failed: %s\n",
-                         error != nil
-                             ? [[error localizedDescription] UTF8String]
-                             : "unknown error");
-            static std::atomic<bool> dumped_failed_pipeline{false};
-            if (std::getenv("VITREO_METAL_PIPELINE_DUMP") != nullptr &&
-                !dumped_failed_pipeline.exchange(true)) {
-                std::fprintf(stderr, "[metal] failed vertex MSL:\n%s\n",
-                             linked_vertex_msl.c_str());
-                std::fprintf(stderr, "[metal] failed fragment MSL:\n%s\n",
-                             desc.fragment_shader_msl.c_str());
-            }
+            report_failed_pipeline_state(error, linked_vertex_msl, desc);
             return;
         }
         report_metal_shader_validation(state);
+        if (desc.depth_free_twin && desc.depth_attachment &&
+            desc.rasterization_enabled && !desc.attachmentless) {
+            start_depth_free_twin(mtl_device, pipeline, state);
+        }
         m_state = (__bridge_retained void*)state;
         m_dynamic_vertex_strides = dynamic_stride != 0;
         if ((source_features & ~compiled_features) != 0) {
             BackendPipelineDesc kept = desc;
-            kept.vertex_shader_msl.clear();
-            kept.fragment_shader_msl.clear();
+            // Assigning an empty string frees the buffer; clear() would
+            // keep each copy's capacity alive inside the rebuild closure.
+            kept.vertex_shader_msl = std::string();
+            kept.fragment_shader_msl = std::string();
             kept.synchronous_compile = true;
             kept.cache_key = 0;
             auto vertex = intern_msl_source(desc.vertex_shader_msl);
             auto fragment = intern_msl_source(desc.fragment_shader_msl);
             m_sampler_features = std::make_unique<SamplerFeatureRebuild>(
                 source_features, compiled_features, [device, kept = std::move(kept), vertex, fragment]() mutable -> void* {
-                    kept.vertex_shader_msl = *vertex;
-                    kept.fragment_shader_msl = *fragment;
+                    kept.vertex_shader_msl = vertex->str();
+                    kept.fragment_shader_msl = fragment->str();
                     MetalBackendPipeline fresh(device, kept);
                     return fresh.release_state();
                 });
@@ -1267,26 +1407,116 @@ MetalBackendPipeline::MetalBackendPipeline(void* device,
     }
 }
 
+namespace {
+
+/// The associated-object key of a render pipeline state's depth-free twin.
+/// The value is the twin, or NSNull while it compiles or after it failed.
+char kDepthFreeTwinKey;
+
+/// Builds @p state's depth-free twin in the background: @p pipeline with no
+/// depth or stencil format. A pass with no depth-stencil attachment needs
+/// pipelines that name none (Metal validates the formats against the pass).
+/// Only for a pipeline that rasterizes into at least one colour target.
+void start_depth_free_twin(id<MTLDevice> device, MTLRenderPipelineDescriptor* pipeline,
+                           id<MTLRenderPipelineState> state) {
+    if (device == nil || pipeline == nil || state == nil) return;
+    if (pipeline.depthAttachmentPixelFormat == MTLPixelFormatInvalid) return;
+    bool any_color = false;
+    for (NSUInteger slot = 0; slot < BACKEND_MAX_RENDER_TARGETS; ++slot) {
+        if (pipeline.colorAttachments[slot].pixelFormat != MTLPixelFormatInvalid) {
+            any_color = true;
+            break;
+        }
+    }
+    if (!any_color) return;
+    // A state shared through the render-state cache gets one twin.
+    if (objc_getAssociatedObject(state, &kDepthFreeTwinKey) != nil) return;
+    objc_setAssociatedObject(state, &kDepthFreeTwinKey, [NSNull null],
+                             OBJC_ASSOCIATION_RETAIN);
+    MTLRenderPipelineDescriptor* twin = [pipeline copy];
+    twin.depthAttachmentPixelFormat = MTLPixelFormatInvalid;
+    twin.stencilAttachmentPixelFormat = MTLPixelFormatInvalid;
+    twin.label = [(pipeline.label ?: @"") stringByAppendingString:@"/no-depth"];
+    // The block holds @p state until the twin is attached to it.
+    [device newRenderPipelineStateWithDescriptor:twin
+                               completionHandler:^(id<MTLRenderPipelineState> made,
+                                                   NSError* error) {
+        (void)error;
+        if (made != nil) {
+            objc_setAssociatedObject(state, &kDepthFreeTwinKey, made,
+                                     OBJC_ASSOCIATION_RETAIN);
+        }
+    }];
+}
+
+}  // namespace
+
+void* metal_depth_free_twin(void* render_pipeline_state) noexcept {
+    if (render_pipeline_state == nullptr) return nullptr;
+    id twin = objc_getAssociatedObject((__bridge id)render_pipeline_state,
+                                       &kDepthFreeTwinKey);
+    if (twin == nil || twin == [NSNull null]) return nullptr;
+    return (__bridge void*)twin;
+}
+
 void release_retained_metal_object(void* object) {
     if (object != nullptr) CFRelease(object);
 }
 
-std::shared_ptr<const std::string> intern_msl_source(const std::string& text) {
+PackedMslSource::PackedMslSource(const std::string& text) : m_size(text.size()) {
+    if (!text.empty()) {
+        // LZ4 never needs more than size + size / 255 + 16 bytes.
+        m_packed.resize(text.size() + text.size() / 255 + 64);
+        const usize written = compression_encode_buffer(
+            m_packed.data(), m_packed.size(),
+            reinterpret_cast<const u8*>(text.data()), text.size(), nullptr,
+            COMPRESSION_LZ4);
+        if (written != 0 && written < text.size()) {
+            m_packed.resize(written);
+        } else {
+            m_packed.assign(text.begin(), text.end());
+            m_raw = true;
+        }
+    }
+    m_packed.shrink_to_fit();
+}
+
+std::string PackedMslSource::str() const {
+    if (m_raw || m_size == 0) {
+        return std::string(reinterpret_cast<const char*>(m_packed.data()), m_packed.size());
+    }
+    std::string text(m_size, '\0');
+    const usize read = compression_decode_buffer(
+        reinterpret_cast<u8*>(text.data()), text.size(), m_packed.data(),
+        m_packed.size(), nullptr, COMPRESSION_LZ4);
+    if (read != m_size) {
+        std::fprintf(stderr, "[metal] PackedMslSource: LZ4 decode returned %zu of %zu bytes\n",
+                     static_cast<size_t>(read), static_cast<size_t>(m_size));
+        std::abort();
+    }
+    return text;
+}
+
+bool PackedMslSource::same_text(const std::string& text) const {
+    return text.size() == m_size && str() == text;
+}
+
+std::shared_ptr<const PackedMslSource> intern_msl_source(const std::string& text) {
     static std::mutex mutex;
-    static auto* table =
-        new std::unordered_map<size_t, std::vector<std::weak_ptr<const std::string>>>();
+    static auto* table = new std::unordered_map<
+        size_t, std::vector<std::weak_ptr<const PackedMslSource>>>();
     const size_t hash = std::hash<std::string>{}(text);
     std::lock_guard<std::mutex> lock(mutex);
     auto& bucket = (*table)[hash];
     for (auto it = bucket.begin(); it != bucket.end();) {
         if (auto held = it->lock()) {
-            if (*held == text) return held;
+            if (held->same_text(text)) return held;
             ++it;
         } else {
             it = bucket.erase(it);
         }
     }
-    auto held = std::make_shared<const std::string>(text);
+    auto held = std::make_shared<const PackedMslSource>(text);
     bucket.push_back(held);
     return held;
 }

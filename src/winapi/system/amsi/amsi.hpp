@@ -23,7 +23,7 @@
 #include <mutex>
 #include <unordered_set>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline amsi {
 
 /// AMSI_RESULT (amsi.h). AmsiResultIsMalware() is a client-side macro over
 /// these values, not an export, so only the enumeration matters here.
@@ -65,4 +65,4 @@ private:
 
 DllExports create_amsi_thunks(AmsiManager& manager);
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::amsi

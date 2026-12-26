@@ -4,11 +4,12 @@
 /// @brief Shared Windows path classifiers for FileManager TUs.
 
 #include "file_path_internal.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <cctype>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 bool is_named_pipe_path(std::string_view p) {
     static constexpr char kPrefix[] = "\\\\.\\pipe\\";
@@ -22,15 +23,6 @@ bool is_named_pipe_path(std::string_view p) {
         if (a != b) return false;
     }
     return true;
-}
-
-std::string ascii_lower(std::string_view value) {
-    std::string result(value);
-    std::transform(result.begin(), result.end(), result.begin(), [](char ch) {
-        return static_cast<char>(
-            std::tolower(static_cast<unsigned char>(ch)));
-    });
-    return result;
 }
 
 std::optional<std::string> dos_device_name(std::string_view path) {
@@ -47,7 +39,7 @@ std::optional<std::string> dos_device_name(std::string_view path) {
         suffix.find('/') != std::string_view::npos) {
         return std::nullopt;
     }
-    return ascii_lower(suffix);
+    return ascii_to_lower(suffix);
 }
 
 std::optional<u32> physical_drive_number(std::string_view device) {
@@ -64,4 +56,4 @@ std::optional<u32> physical_drive_number(std::string_view device) {
     return number;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

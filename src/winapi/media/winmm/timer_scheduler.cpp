@@ -2,11 +2,12 @@
 
 #include "graphics/common/perf_diag.hpp"
 #include "winapi/common/timer_resolution.hpp"
+#include "core/base/diag_switches.hpp"
 
 #include <algorithm>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline winmm {
 
 MultimediaTimerScheduler::~MultimediaTimerScheduler() { shutdown(); }
 
@@ -193,7 +194,7 @@ void MultimediaTimerScheduler::dispatch(const Timer& timer) {
     perf::count(perf::Counter::mm_timer_fire);
 
     static const bool mm_timer_diag =
-        std::getenv("VITREO_MM_TIMER_DIAG") != nullptr;
+        switches::diag::mm_timer_diag.enabled();
     if (mm_timer_diag) {
         static std::atomic<u64> fire_count{0};
         const u64 count = fire_count.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -240,4 +241,4 @@ void MultimediaTimerScheduler::dispatch(const Timer& timer) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winmm

@@ -40,6 +40,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
 class GuestMemory;
@@ -48,9 +49,7 @@ namespace vitreo::cpu {
 struct CpuState;
 }
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline d3d8 {
 
 /// Every concrete D3D8 COM interface the frontend maps into guest memory.
 /// (IDirect3DResource8 and IDirect3DBaseTexture8 are only bases.)
@@ -182,6 +181,22 @@ private:
 
     // ---- device helpers (d3d8_device*.cpp) --------------------------------
     void device_method(Marshaler& m, usize slot, u32 self, Object& obj);
+    /// device_method's switch, one function per run of slots, and its two
+    /// object-returning helpers (all defined and called in d3d8_device.cpp).
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void device_slots_device(Marshaler& m, usize slot, Object& obj);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void device_slots_resources(Marshaler& m, usize slot, Object& obj);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void device_slots_state(Marshaler& m, usize slot, Object& obj);
+    [[gnu::always_inline]] __attribute__((internal_linkage))
+    void device_slots_draw(Marshaler& m, usize slot, Object& obj);
+    __attribute__((internal_linkage))
+    void device_create9(Marshaler& m, u32 d9, usize slot9, std::initializer_list<u32> args,
+                        GuestAddr out);
+    __attribute__((internal_linkage))
+    void device_get_object9(Marshaler& m, u32 d9, usize slot9,
+                            std::initializer_list<u32> args, GuestAddr out);
     /// The creation-time state D3D8 sets that D3D9 defaults differently
     /// (CreateDevice and Reset).
     void apply_creation_defaults(Object& dev);
@@ -254,4 +269,4 @@ private:
 /// The d3d8.dll export table.
 [[nodiscard]] DllExports create_d3d8_thunks(D3D8Manager& manager);
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d8

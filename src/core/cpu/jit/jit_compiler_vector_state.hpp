@@ -23,7 +23,7 @@
 
     // ---- XMM register cache (block-local, write-through) ----------------
     // Bit n set: V(kXmmCacheBase + n) holds XMMn's architectural low 128 bits.
-    // CpuState is ALWAYS current -- every lowering that writes an XMM still
+    // CpuState is always current -- every lowering that writes an XMM still
     // stores it -- so the cache is only a copy, and clearing it is always
     // correct. It is cleared at block entry, at every in-block join, after an
     // instruction whose hot path called a C++ helper (V16-V31 are AAPCS64
@@ -78,11 +78,23 @@ private:
     /// cache register. False (nothing emitted) when the cache cannot take it.
     [[nodiscard]] bool emit_xmm_cache_copy(u8 d, u8 s);
     /// MOVSS/MOVSD register form: XMM @p d lane 0 (32 bits, or 64 with
-    /// @p qword) := XMM @p s lane 0, the rest of @p d unchanged. When @p s is
-    /// cached that is one STR S/D from its cache register; @p d's entry is
-    /// dropped (an INS to keep it costs the word a later reload would).
-    /// False (nothing emitted) unless @p s is cached.
-    [[nodiscard]] bool emit_xmm_cache_store_lane0(u8 d, u8 s, bool qword);
+    /// @p qword) := XMM @p s lane 0, the rest of @p d unchanged.
+    ///
+    /// This and every other partial XMM write stores the WHOLE register. A
+    /// store of the lane alone is a word shorter, but the next whole-register
+    /// load of the slot then cannot be forwarded from the store buffer and
+    /// waits for the store to retire (~4 ns on Apple cores, measured).
+    /// False (nothing emitted) when the cache cannot take it.
+    [[nodiscard]] bool emit_xmm_cache_copy_lane0(u8 d, u8 s, bool qword);
+    /// XMM @p d lane @p lane := GPR @p gpr, the rest unchanged.
+    [[nodiscard]] bool emit_xmm_cache_insert_gpr(u8 d, u8 lane, u8 gpr, bool qword);
+    /// XMM @p d := zero-extended X@p gpr.
+    [[nodiscard]] bool emit_xmm_cache_zext_gpr64(u8 d, u8 gpr);
+    /// After a lowering that is not cache-aware, whose words start at
+    /// @p start and which found @p cached_in cached: its V-register loads of cached XMM slots become register
+    /// moves, and a closing STR Q of its destination leaves that cached.
+    void xmm_cache_adopt_instruction(const DecodedInstruction& instr, usize start,
+                                     u16 cached_in);
     /// Cache-aware whole-register binary op, both operand shapes:
     /// XMM @p d := enc(XMM @p s1, @p rm). A register @p rm goes through
     /// xmm_cache_rr (with @p xor_zero_idiom, `rm == s1` is a plain zero); a
@@ -92,11 +104,73 @@ private:
                                             const Operand& rm, u64 next_rip,
                                             u32 enc, u8 d, u8 s1,
                                             bool xor_zero_idiom);
+    /// The V register holding a legacy-SSE xmm/m128 source (V1 for memory),
+    /// for a lowering that then builds XMM @p dst_xmm in its cache register.
+    [[nodiscard]] std::optional<u8> xmm_cache_rm_source(
+        const DecodedInstruction& instr, const Operand& rm, u8 dst_xmm,
+        u8 src1_xmm, u64 next_rip);
     [[nodiscard]] bool xmm_cache_fits(u8 a, u8 b = 0, u8 c = 0) const noexcept {
         return xmm_cache_on() && a < kXmmCacheCount && b < kXmmCacheCount &&
                c < kXmmCacheCount;
     }
     void push_cold_mem_stub(ColdMemStub stub);
+
+    // ---- VITREO_JIT_XMM_DSE: dead write-through elimination ------------
+    // A cache-aware lowering's STR Q of XMMd to CpuState is DEAD when a later
+    // one in the same block stores XMMd in full again and nothing between
+    // the two can observe CpuState's copy. emit_xmm_wt_store records each
+    // such pair as a candidate; xmm_dse_resolve (before the cold tail is
+    // laid down) checks every word between the two, keeps only provably
+    // unobservable pairs, and turns the earlier store into a NOP. CpuState
+    // then lags V(16+d) inside the pair, so:
+    //  * every cold memory / alignment stub branched to from inside a pair
+    //    first stores the cache registers live at its site (xmm_flush);
+    //  * a fault inside a pair restores them from the signal context
+    //    (JitFlagRecovery::xmm_in_v, linear_fault.cpp).
+    // Anything else that could leave the block or read CpuState's XMMs
+    // (a helper call, an exit branch, an unrecognised memory access, an
+    // instruction without a fault site) inside a pair refuses it.
+    struct XmmDseKill {
+        u32 old_pos;
+        u32 new_pos;
+        u8 xmm;
+    };
+    std::vector<XmmDseKill> m_xmm_dse_kills;
+    std::array<u32, kXmmCacheCount> m_xmm_wt_pos{};
+    u16 m_xmm_wt_pending{0};
+    bool m_xmm_dse_resolved{false};
+    bool m_xmm_dse_site_overflow{false};
+    /// STR Q V(16+d) -> CpuState XMMd, recorded for dead-store elimination.
+    void emit_xmm_wt_store(u8 d);
+    void xmm_dse_forget(u16 mask) noexcept {
+        m_xmm_wt_pending = static_cast<u16>(m_xmm_wt_pending & ~mask);
+    }
+    void xmm_dse_reset_block() noexcept {
+        m_xmm_dse_kills.clear();
+        m_xmm_wt_pending = 0;
+        m_xmm_dse_resolved = false;
+        m_xmm_dse_site_overflow = false;
+    }
+    /// Validate the candidates and apply the survivors (see above).
+    void xmm_dse_resolve();
+    /// XMMs whose CpuState copy is stale at hot word @p pos.
+    [[nodiscard]] u16 xmm_dse_dirty_at(usize pos) const noexcept;
+    /// STR Q every cache register in @p mask to its CpuState slot.
+    void emit_xmm_dse_flush(u16 mask);
+    /// VITREO_JIT_NATIVE_CVTSI2SD: SCVTF of X/W(REG_SCRATCH2) into XMM
+    /// @p dst_xmm's low qword (ops/sse64.cpp).
+    void emit_cvtsi2sd_native(u8 dst_xmm, bool src64);
+    /// The current instruction's last effective address (emit_ea64 /
+    /// emit_compute_ea64) is RSP-based in the default segment.
+    bool m_last_ea_stack{false};
+    /// The current instruction is a non-temporal MOVNT* m128 store.
+    bool m_vec_nontemporal{false};
+    /// The 16-byte store being emitted is MOVUPS, MOVUPD or MOVDQU, whose
+    /// atomicity no x86 processor promises (emit_vector_store_x17).
+    bool m_vec_store_splits{false};
+    /// The block branches back into itself.
+    bool m_vec_store_in_loop{false};
+    [[nodiscard]] static bool ea_is_stack(const MemoryOperand& mem) noexcept;
     // A native register copy leaves V0 equal to both its written destination
     // and unchanged source. This value-equivalence expires after one x86
     // instruction; it is not a persistent architectural alias.
@@ -109,6 +183,17 @@ private:
     // the helper for PC modes, stack faults, and special values.
     bool m_x87_d0_forward_in{false};
     bool m_x87_d0_forward_out{false};
+    /// Where that runtime-valid bit lives from the producer's last word to
+    /// the adjacent consumer's test. A 32-bit block keeps it in W6. In an x64
+    /// block X6 is R9's home (kStdHighPins64) and every other scratch is
+    /// written by the x87 guard between two instructions, so the bit lives in
+    /// JitContext::x87_d0_valid: emit_x87_d0_valid_set stores it, and
+    /// emit_x87_d0_valid_load reads it into W16 for the consumer's CBNZ.
+    [[nodiscard]] u8 x87_d0_valid_reg() const noexcept {
+        return m_block_is_64bit ? u8{16} : u8{6};
+    }
+    void emit_x87_d0_valid_set(u32 valid);
+    void emit_x87_d0_valid_load();
     bool m_current_original_vex{false};
 
     // ---- VEX.256 lane-split emission state ----
@@ -116,14 +201,14 @@ private:
     // 128-bit lowering TWICE: once over XMM[dst/srcs] and once over
     // AvxState::ymm_high[...]. m_vec_lane_split suppresses the generic VEX
     // bridge at the top of compile_sse for the re-entrant calls (the bridge's
-    // merge copy and high-lane zero must NOT run per lane); m_vec_hi_lane
+    // merge copy and high-lane zero must not run per lane); m_vec_hi_lane
     // selects which 128-bit half vec_off() names.
     bool m_vec_lane_split{false};
     bool m_vec_hi_lane{false};
 
     /// CpuState byte offset of the 128-bit half of YMM[reg] currently being
     /// emitted. Identical to xmm_u64_off(reg, 0) outside a lane split.
-    /// (Defined in ops/sse.cpp — the offset helpers live in jit_helpers.hpp,
+    /// (Defined in ops/sse.cpp -- the offset helpers live in jit_helpers.hpp,
     /// which includes this header.)
     [[nodiscard]] u32 vec_off(u8 reg) const noexcept;
 
@@ -143,7 +228,7 @@ private:
     /// Set once this instruction's probe is emitted. A bridge that declines
     /// after its probe leaves the probe in place (it is a pure checked read,
     /// and resizing past it would orphan its fault-path bookkeeping); the
-    /// next bridge tried for the SAME instruction then emits no second one.
+    /// next bridge tried for the same instruction then emits no second one.
     /// Cleared at the start of every compile_instruction.
     bool m_vex_bridge_source_proven{false};
 
@@ -153,7 +238,7 @@ private:
 
     // Storage for compiled blocks.
     //
-    // A deque, NOT a vector: both `compile()` and the memo-reuse path do
+    // A deque, not a vector: both `compile()` and the memo-reuse path do
     // `push_back(...); return &m_compiled_blocks.back();`, so a vector's
     // reallocation would dangle every CompiledBlock* handed out earlier.
     // Nothing here needs contiguity, and deque guarantees references stay

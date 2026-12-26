@@ -3,12 +3,13 @@
 /// @brief Implementation of WSOCK32.dll API stubs
 
 #include "wsock32.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline wsock32 {
 
 // =============================================================================
 // Wsock32Manager Implementation
@@ -40,6 +41,29 @@ static void impl_WSAStartup(Marshaler& m, Wsock32Manager& mgr) {
     m.set_return(rc);
 }
 
+// int WSACancelBlockingCall(void)
+//
+// A Winsock 1.1 leftover: it cancelled the one blocking call the calling
+// thread had outstanding under the old pseudo-blocking hook model.
+// Vitreo's sockets block in the host kernel, so there is never a
+// Vitreo-managed blocking call to cancel -- which is also the case on
+// Windows whenever no such call is in progress, and WSAEINVAL is what it
+// reports then. (Winsock 2 removed the function entirely for the same
+// reason.)
+static void wsock32_WSACancelBlockingCall(Marshaler& m) {
+    constexpr u32 WSAEINVAL_VALUE = 10022;
+    set_last_error(WSAEINVAL_VALUE);
+    m.set_return(0xFFFFFFFFu);  // SOCKET_ERROR
+}
+
+namespace {
+constexpr ExportRow<Wsock32Manager> kWsock32Exports[] = {
+    // WSAStartup ordinal: automation_export_ordinals_probe.{x86,x64}.expected
+    row<Wsock32Manager, impl_WSAStartup>("WSAStartup", 115, 8),
+    row<Wsock32Manager, wsock32_WSACancelBlockingCall>("WSACancelBlockingCall", 113, 0),
+};
+}  // namespace
+
 // =============================================================================
 // Export Table Factory
 // =============================================================================
@@ -48,31 +72,7 @@ DllExports create_wsock32_thunks(Wsock32Manager& mgr) {
     DllExports exports;
     exports.entries.reserve(4);
 
-    // WSAStartup ordinal: automation_export_ordinals_probe.{x86,x64}.expected
-    exports.entries.push_back(ExportEntry{
-        "WSAStartup", 115,
-        [&mgr](Marshaler& m) { impl_WSAStartup(m, mgr); },
-        8
-    });
-
-    // int WSACancelBlockingCall(void)
-    //
-    // A Winsock 1.1 leftover: it cancelled the one blocking call the calling
-    // thread had outstanding under the old pseudo-blocking hook model.
-    // Vitreo's sockets block in the host kernel, so there is never a
-    // Vitreo-managed blocking call to cancel — which is also the case on
-    // Windows whenever no such call is in progress, and WSAEINVAL is what it
-    // reports then. (Winsock 2 removed the function entirely for the same
-    // reason.)
-    exports.entries.push_back(ExportEntry{
-        "WSACancelBlockingCall", 113,
-        [](Marshaler& m) {
-            constexpr u32 WSAEINVAL_VALUE = 10022;
-            set_last_error(WSAEINVAL_VALUE);
-            m.set_return(0xFFFFFFFFu);  // SOCKET_ERROR
-        },
-        0
-    });
+    append_rows(exports, kWsock32Exports, mgr);
 
     // Note: the process-facing wsock32 table is create_wsock32_thunks(Ws2Manager&)
     // in ws2_32_registration.cpp (AcceptEx @1141, GetAcceptExSockaddrs @1142).
@@ -81,4 +81,4 @@ DllExports create_wsock32_thunks(Wsock32Manager& mgr) {
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::wsock32

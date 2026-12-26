@@ -7,10 +7,10 @@
 
 #include <cstring>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline combase {
 
 // ---------------------------------------------------------------------------
-// Windows.Data.Json.JsonObject — IJsonObject.
+// Windows.Data.Json.JsonObject -- IJsonObject.
 //
 // Windows.Data.Json.idl: the typed getters raise when the name is absent
 // (E_BOUNDS) or holds another type (E_ILLEGAL_METHOD_CALL); only the
@@ -168,4 +168,4 @@ void CombaseManager::impl_JsonObjectGetNamedBoolean(Marshaler& m) {
                      : E_POINTER);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::combase

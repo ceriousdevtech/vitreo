@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — ESP/EBP frame addressing and pinned-register indirection
+// JIT execution tests -- ESP/EBP frame addressing and pinned-register indirection
 
 #include "jit_exec_test_fixture.hpp"
 
 TEST_F(JitExecTest, EspEbpDispBlockMatchesInterpreter) {
     // 32-bit [esp+disp] / [ebp+disp] must use the pinned ESP/EBP EA path
-    // and match the interpreter — including a disp that does not fit uimm12.
+    // and match the interpreter -- including a disp that does not fit uimm12.
     const u8 code[] = {
         0x8B, 0x44, 0x24, 0x04,             // mov eax, [esp+4]
         0x8B, 0x4D, 0x08,                   // mov ecx, [ebp+8]
@@ -39,7 +39,7 @@ TEST_F(JitExecTest, EspEbpDispBlockMatchesInterpreter) {
 }
 
 TEST_F(JitExecTest, EspEdxScaledIndexMatchesInterpreter) {
-    // [esp+edx*8+0x28] — pinned base+index ADD Wd, Wsp, Wdx, LSL #3.
+    // [esp+edx*8+0x28] -- pinned base+index ADD Wd, Wsp, Wdx, LSL #3.
     const u8 code[] = {
         0x8B, 0x44, 0xD4, 0x28,  // mov eax, [esp+edx*8+0x28]
         0x8D, 0x4C, 0xD4, 0x28,  // lea ecx, [esp+edx*8+0x28]

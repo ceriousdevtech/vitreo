@@ -206,7 +206,7 @@ TEST_F(D3D11ManagerTest, CopiesBoxedGpuTextureRegionIntoStagingTexture) {
 // tools/oracle_probe/d3d11_bc_mip_tail_copy_probe.expected). The GPU copy is
 // of the texels that exist; a box past the physical size is still refused.
 // Learn OMSetDepthStencilState: NULL binds the default depth-stencil state
-// (DepthEnable TRUE, DepthWriteMask ALL, DepthFunc LESS, StencilEnable FALSE).
+// (DepthEnable TRUE, DepthWriteMask all, DepthFunc LESS, StencilEnable FALSE).
 // D3D11.3 17.9: "When DepthEnable is false, depth test and depth buffer write
 // are not performed, regardless of any other settings."
 // Learn D3D11_SHADER_RESOURCE_VIEW_DESC.Format: the view reads the resource
@@ -307,7 +307,7 @@ TEST_F(D3D11ManagerTest, ShaderResourceViewFormatReachesTheBackendView) {
     d3d11.impl_ContextMethod(marshaler, 13);
     ASSERT_EQ(backend.state.draws, 1u);
     EXPECT_EQ(backend.state.last_texture_views[0].pixel_format,
-              graphics::PixelFormat::RGBA8Unorm_sRGB);
+              ::vitreo::graphics::PixelFormat::RGBA8Unorm_sRGB);
 }
 
 // The draw path memoizes SRV lookups by guest address. Releasing a view
@@ -408,7 +408,7 @@ TEST_F(D3D11ManagerTest, RecycledShaderResourceViewAddressBindsTheNewView) {
     d3d11.impl_ContextMethod(marshaler, 13);
     ASSERT_EQ(backend.state.draws, 1u);
     ASSERT_NE(backend.state.last_texture_views[0].pixel_format,
-              graphics::PixelFormat::RGBA8Unorm_sRGB);
+              ::vitreo::graphics::PixelFormat::RGBA8Unorm_sRGB);
 
     // Unbind and release the view, then view the same texture as sRGB.
     ASSERT_TRUE(memory.write_u64(BINDINGS, 0).is_ok());
@@ -446,7 +446,7 @@ TEST_F(D3D11ManagerTest, RecycledShaderResourceViewAddressBindsTheNewView) {
     d3d11.impl_ContextMethod(marshaler, 13);
     ASSERT_EQ(backend.state.draws, 2u);
     EXPECT_EQ(backend.state.last_texture_views[0].pixel_format,
-              graphics::PixelFormat::RGBA8Unorm_sRGB);
+              ::vitreo::graphics::PixelFormat::RGBA8Unorm_sRGB);
 }
 
 
@@ -532,10 +532,10 @@ TEST_F(D3D11ManagerTest, NullDepthStencilStateIsTheDefaultAndDepthEnableGatesWri
     EXPECT_TRUE(backend.state.last_draw_depth_test_enabled);
     EXPECT_TRUE(backend.state.last_draw_depth_write_enabled);
     EXPECT_EQ(backend.state.last_draw_depth_compare,
-              graphics::BackendCompare::Less);
+              ::vitreo::graphics::BackendCompare::Less);
     EXPECT_FALSE(backend.state.last_draw_stencil_enabled);
 
-    // DepthEnable FALSE, DepthWriteMask ALL, DepthFunc LESS, stencil off.
+    // DepthEnable FALSE, DepthWriteMask all, DepthFunc LESS, stencil off.
     const std::array<u32, 13> dss{0, 1, 2, 0, 0x0000FFFFu,
                                   1, 1, 1, 8, 1, 1, 1, 8};
     ASSERT_TRUE(memory.write_bytes(

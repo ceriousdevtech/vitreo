@@ -7,7 +7,7 @@
 namespace vitreo::cpu::decode {
 
 // ============================================================================
-// CMPXCHG — 0F B0 (8-bit), 0F B1 (16/32/64-bit)
+// CMPXCHG -- 0F B0 (8-bit), 0F B1 (16/32/64-bit)
 // ============================================================================
 
 DecodeError decode_cmpxchg(DecodeContext& ctx) noexcept {
@@ -60,7 +60,7 @@ DecodeError decode_cmpxchg(DecodeContext& ctx) noexcept {
 }
 
 // ============================================================================
-// XADD — 0F C0 (8-bit), 0F C1 (16/32/64-bit)
+// XADD -- 0F C0 (8-bit), 0F C1 (16/32/64-bit)
 // ============================================================================
 
 DecodeError decode_xadd(DecodeContext& ctx) noexcept {
@@ -113,7 +113,7 @@ DecodeError decode_xadd(DecodeContext& ctx) noexcept {
 }
 
 // ============================================================================
-// XCHG r/m, r — opcodes 86 (8-bit), 87 (16/32/64-bit)
+// XCHG r/m, r -- opcodes 86 (8-bit), 87 (16/32/64-bit)
 // ============================================================================
 
 DecodeError decode_xchg_rm(DecodeContext& ctx) noexcept {
@@ -166,7 +166,7 @@ DecodeError decode_xchg_rm(DecodeContext& ctx) noexcept {
 }
 
 // ============================================================================
-// MOVSXD — opcode 63 (REX.W for 64-bit sign-extend of 32-bit source)
+// MOVSXD -- opcode 63 (REX.W for 64-bit sign-extend of 32-bit source)
 // ============================================================================
 
 DecodeError decode_movsxd(DecodeContext& ctx) noexcept {
@@ -182,7 +182,7 @@ DecodeError decode_movsxd(DecodeContext& ctx) noexcept {
     // Opcode 63 is TWO instructions, selected by mode (Intel SDM Vol. 2):
     //   63 /r  ARPL r/m16, r16   -- valid in legacy/compatibility mode,
     //                               "N.E." (not encodable) in 64-bit mode
-    //   63 /r  MOVSXD r64, r/m32 -- 64-bit mode ONLY
+    //   63 /r  MOVSXD r64, r/m32 -- 64-bit mode only
     // Decoding MOVSXD in 32-bit mode is a wrong-result bug, not a missing
     // feature: a 32-bit guest's ARPL silently performs a sign-extending move
     // and writes a full 32-bit destination instead of adjusting an RPL field

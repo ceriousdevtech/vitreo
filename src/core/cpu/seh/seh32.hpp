@@ -32,6 +32,17 @@ constexpr u32 STATUS_PRIVILEGED_INSTRUCTION = 0xC0000096;
 constexpr u32 STATUS_ILLEGAL_INSTRUCTION    = 0xC000001D;
 constexpr u32 STATUS_STACK_OVERFLOW         = 0xC00000FD;
 constexpr u32 STATUS_STACK_BUFFER_OVERRUN   = 0xC0000409;
+// Raised by the x86 dispatcher itself (seh32_dispatch_contract_probe.expected
+// noncontinuable-continue, ret3).
+constexpr u32 STATUS_NONCONTINUABLE_EXCEPTION = 0xC0000025;
+constexpr u32 STATUS_INVALID_DISPOSITION    = 0xC0000026;
+// The exit code once a window procedure CreateWindowEx entered raised
+// (seh_callback_unhandled_probe{,.x64}.expected wndproc-create).
+constexpr u32 STATUS_FATAL_USER_CALLBACK_EXCEPTION = 0xC000041D;
+
+// EXCEPTION_RECORD.ExceptionFlags (seh32_dispatch_contract_probe.expected).
+constexpr u32 EXCEPTION_NONCONTINUABLE_32   = 0x01;
+constexpr u32 EXCEPTION_NESTED_CALL_32      = 0x10;
 
 // _EXCEPTION_DISPOSITION values (returned by low-level SEH handlers)
 constexpr u32 ExceptionContinueExecution = 0;
@@ -142,7 +153,35 @@ VResult<SehHandlerInfo> read_seh_handler(GuestMemory& memory, u32 frame_addr);
 /// Guest VA of Vitreo's RtlpExceptionProtector equivalent (0 if unmapped).
 u32 seh32_exception_protector_addr() noexcept;
 
-/// Map a permanent RX stub implementing the nested-exception protector.
+/// Guest VA of the protector RtlUnwind registers around each handler it
+/// calls (0 if unmapped). An unwind reaching it answers
+/// ExceptionCollidedUnwind with the frame being unwound; an exception
+/// dispatch passes over it (seh32_dispatch_contract_probe unwind-protector).
+u32 seh32_unwind_protector_addr() noexcept;
+
+/// Handler address of the inner registration a thread starts with. A walk
+/// that reaches that registration has reached the thread-start frame, where
+/// the top-level filter runs (seh32_dispatch_contract_probe
+/// start-inner-only+filter); one that skips it does not run the filter
+/// (start-outer-only+filter, empty-raise+filter, lone-frame-raise+filter).
+u32 seh32_thread_start_handler_addr() noexcept;
+
+/// Windows starts each x86 thread with two registrations on its stack, the
+/// inner one 0x18 below the outer one, whose Next is -1 (start-chain).
+constexpr u32 SEH32_THREAD_START_INNER_BELOW_OUTER = 0x18;
+
+/// Write the outer registration at @p outer_addr and the inner one below it;
+/// returns the inner one's address. A fiber starts with the same pair
+/// (start-chain "fiber chain", fiber-raise+filter).
+VResult<u32> write_seh32_thread_start_frames(GuestMemory& memory,
+                                             u32 outer_addr);
+
+/// write_seh32_thread_start_frames, then point the TEB's ExceptionList at
+/// the inner registration.
+VoidResult install_seh32_thread_start_frames(GuestMemory& memory,
+                                             GuestAddr teb, u32 outer_addr);
+
+/// Map the permanent RX page holding the protector and thread-start stubs.
 /// Idempotent; required before install_seh32_nested_execution.
 VoidResult ensure_seh32_exception_protector(GuestMemory& memory);
 
@@ -156,11 +195,14 @@ struct Seh32NestedExecution {
 /// Install the nested EXCEPTION_REGISTRATION_RECORD that Windows places on
 /// FS:[0] while executing a frame handler (RtlpExecuteHandlerForException).
 /// Handlers that recover via `mov ebx, fs:[0]; mov ebx, [ebx]` need Nested.Next
-/// to be the establisher frame — without this they see the outer chain link.
+/// to be the establisher frame -- without this they see the outer chain link.
+/// @p protector is the registration's handler: the exception protector, or
+/// the unwind protector for a handler RtlUnwind calls.
 VoidResult install_seh32_nested_execution(
     GuestMemory& memory, CpuState& cpu,
     u32 nested_addr, u32 establisher_frame,
-    Seh32NestedExecution& out);
+    Seh32NestedExecution& out,
+    u32 protector = seh32_exception_protector_addr());
 
 /// Unlink the nested registration using RtlpExecuteHandler2 epilogue rules:
 /// if FS:[0] still names the nested record, restore Nested.Next; otherwise

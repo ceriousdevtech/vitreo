@@ -173,6 +173,29 @@ TEST(GuestMemoryTest, UnmapRegion) {
     EXPECT_FALSE(mem.is_mapped(0x10000));
 }
 
+// A thread that has just touched a region answers is_mapped from its own
+// cache: the answer is still the region's, and ends with it.
+TEST(GuestMemoryTest, IsMappedAfterAnAccessFollowsTheRegion) {
+    GuestMemory mem;
+    ASSERT_TRUE(mem.map_region(0x10000, 8192, MemoryProtection::ReadWrite).is_ok());
+    ASSERT_TRUE(mem.read_u32(0x10010).is_ok());
+    EXPECT_TRUE(mem.is_mapped(0x10000, 8192));
+    EXPECT_TRUE(mem.is_mapped(0x11FFF, 1));
+    EXPECT_FALSE(mem.is_mapped(0x10000, 8193));
+    EXPECT_FALSE(mem.is_mapped(0x11FFF, 2));
+    EXPECT_FALSE(mem.is_mapped(0x10010, ~usize{0}));
+
+    // Mapped with no access is still mapped, across protection runs too.
+    ASSERT_TRUE(mem.protect_region(0x11000, 4096, MemoryProtection::None).is_ok());
+    EXPECT_TRUE(mem.is_mapped(0x10000, 8192));
+    EXPECT_TRUE(mem.is_mapped(0x11000, 4096));
+    EXPECT_FALSE(mem.read_u32(0x11000).is_ok());
+
+    ASSERT_TRUE(mem.read_u32(0x10010).is_ok());
+    ASSERT_TRUE(mem.unmap_region(0x10000, 8192).is_ok());
+    EXPECT_FALSE(mem.is_mapped(0x10010, 4));
+}
+
 TEST(GuestMemoryTest, TranslateAddress) {
     GuestMemory mem;
     
@@ -975,6 +998,67 @@ TEST(GuestMemoryTest, ConcurrentExecutableWritesPublishCompleteHistory) {
     }
 }
 
+// Readers that keep up take no lock while the writers go round the ring many
+// times over. A record replaced halfway through a read must never show, and
+// each write must reach every reader: as itself, or as its page when the
+// reader fell a whole ring behind.
+TEST(GuestMemoryTest, ExecutableWriteReadersFollowWritersRoundTheRing) {
+    GuestMemory memory;
+    constexpr unsigned kWriters = 2;
+    constexpr unsigned kWrites = 30000;
+    constexpr unsigned kReaders = 4;
+    constexpr GuestAddr kPage = 0x1000;
+    // More pages than the history keeps would end it.
+    constexpr unsigned kPages = 3000;
+    const u64 start = memory.executable_generation();
+    std::atomic<unsigned> done{0};
+    std::atomic<u64> torn{0}, missed{0}, backwards{0};
+    std::vector<std::thread> threads;
+    for (unsigned reader = 0; reader < kReaders; ++reader) {
+        threads.emplace_back([&] {
+            std::vector<u8> pending(kPages, 1);
+            u64 seen = start;
+            u64 records = 0, fell_behind = 0;
+            for (bool last_look = false;;) {
+                const auto events = memory.collect_executable_writes_after(seen);
+                for (const auto& event : events) {
+                    if (event.addr == 0) {
+                        ++torn;
+                        continue;
+                    }
+                    if (event.revalidate) {
+                        ++fell_behind;
+                        continue;
+                    }
+                    // A writer's size says which page it wrote; two writes to
+                    // one page in a row are one event of the same size.
+                    if (event.size != event.addr / kPage) ++torn;
+                    if (event.generation <= seen) ++backwards;
+                    records += event.generation - event.first_generation + 1;
+                }
+                if (!events.empty()) seen = events.back().generation;
+                if (last_look) break;
+                last_look = done.load(std::memory_order_acquire) == kWriters;
+            }
+            if (seen != start + kWriters * kWrites) ++missed;
+            if (fell_behind == 0 && records != kWriters * kWrites) ++missed;
+        });
+    }
+    for (unsigned writer = 0; writer < kWriters; ++writer) {
+        threads.emplace_back([&, writer] {
+            for (unsigned i = 0; i < kWrites; ++i) {
+                const GuestAddr page = 1 + (i * kWriters + writer) % kPages;
+                memory.notify_executable_write(page * kPage, page);
+            }
+            done.fetch_add(1, std::memory_order_release);
+        });
+    }
+    for (auto& thread : threads) thread.join();
+    EXPECT_EQ(torn.load(), 0u);
+    EXPECT_EQ(backwards.load(), 0u);
+    EXPECT_EQ(missed.load(), 0u);
+}
+
 TEST(GuestMemoryTest, ExecutableWriteLogOverflowKeepsRecentRangedEvents) {
     GuestMemory memory;
     const u64 start = memory.executable_generation();
@@ -989,10 +1073,128 @@ TEST(GuestMemoryTest, ExecutableWriteLogOverflowKeepsRecentRangedEvents) {
     EXPECT_NE(recent[0].addr, 0u);
     EXPECT_NE(recent[0].size, 0u);
 
+    // What the ring dropped comes back per page, for the reader to re-check
+    // against the bytes there; the ring's own records follow as written.
     const auto lagged = memory.collect_executable_writes_after(start);
+    ASSERT_EQ(lagged.size(), 1u + 4096u);
+    EXPECT_EQ(lagged[0].addr, 0x20000000u);
+    EXPECT_EQ(lagged[0].size, (kWrites - 4096) * 0x1000u);
+    EXPECT_TRUE(lagged[0].revalidate);
+    EXPECT_FALSE(lagged[0].writer_purged);
+    EXPECT_FALSE(lagged[1].revalidate);
+    EXPECT_EQ(lagged.back().addr, 0x20000000u + (kWrites - 1) * 0x1000u);
+
+    // A reader that had seen part of the dropped writes gets the rest of them.
+    const auto partly = memory.collect_executable_writes_after(start + 900);
+    ASSERT_EQ(partly.size(), 1u + 4096u);
+    EXPECT_EQ(partly[0].addr, 0x20000000u + 900 * 0x1000u);
+    EXPECT_EQ(partly[0].size, 4 * 0x1000u);
+}
+
+// One page rewritten byte by byte, any number of times, is one event for a
+// thread that slept through it.
+TEST(GuestMemoryTest, ExecutableWriteHistoryOfOnePageNeverOverflows) {
+    GuestMemory memory;
+    const u64 start = memory.executable_generation();
+    for (int i = 0; i < 40000; ++i) {
+        memory.notify_executable_write(0x20001000ull + (i & 0xFFF), 1);
+    }
+    const auto lagged = memory.collect_executable_writes_after(start);
+    ASSERT_EQ(lagged.size(), 2u);
+    EXPECT_EQ(lagged[0].addr, 0x20001000u);
+    EXPECT_EQ(lagged[0].size, 0x1000u);
+    EXPECT_TRUE(lagged[0].revalidate);
+    EXPECT_EQ(lagged[1].addr, 0x20001000u);
+}
+
+// Wide enough that the page history is given up, then a ring of writes over it.
+void overflow_executable_write_history(GuestMemory& memory) {
+    memory.notify_executable_write(0x20000000ull, usize{64} << 20);
+    for (int i = 0; i < 5000; ++i) {
+        memory.notify_executable_write(
+            0x20000000ull + static_cast<GuestAddr>(i) * 0x1000, 16);
+    }
+}
+
+// The lost-history sentinel says whether every write the reader missed was
+// purged by its writer's observer.
+TEST(GuestMemoryTest, ExecutableWriteLogOverflowReportsWhetherWritersPurged) {
+    GuestMemory memory;
+    const u64 start = memory.executable_generation();
+    memory.set_thread_executable_write_observer(
+        [](GuestAddr, usize, u64) { return true; });
+    overflow_executable_write_history(memory);
+    auto lagged = memory.collect_executable_writes_after(start);
     ASSERT_EQ(lagged.size(), 1u);
     EXPECT_EQ(lagged[0].addr, 0u);
     EXPECT_EQ(lagged[0].size, 0u);
+    EXPECT_TRUE(lagged[0].writer_purged);
+
+    // A recorded (0, 0) sentinel is never a purged write.
+    const u64 before_flush = memory.executable_generation();
+    memory.notify_executable_write(0, 0);
+    overflow_executable_write_history(memory);
+    lagged = memory.collect_executable_writes_after(before_flush);
+    ASSERT_EQ(lagged.size(), 1u);
+    EXPECT_FALSE(lagged[0].writer_purged);
+
+    // Nor is a write from a thread without an observer.
+    const u64 before_foreign = memory.executable_generation();
+    std::thread([&] { memory.notify_executable_write(0x30000000ull, 16); }).join();
+    overflow_executable_write_history(memory);
+    lagged = memory.collect_executable_writes_after(before_foreign);
+    ASSERT_EQ(lagged.size(), 1u);
+    EXPECT_FALSE(lagged[0].writer_purged);
+
+    // A reader that lagged only past purged writes since then is clean again.
+    const u64 after_foreign = memory.executable_generation();
+    overflow_executable_write_history(memory);
+    lagged = memory.collect_executable_writes_after(after_foreign);
+    ASSERT_EQ(lagged.size(), 1u);
+    EXPECT_TRUE(lagged[0].writer_purged);
+    memory.clear_thread_executable_write_observer();
+}
+
+// Once a JIT has failed every link closed after the unpurged writes, a reader
+// that missed the same writes is told it only has itself to clean up -- until
+// the next unpurged write.
+TEST(GuestMemoryTest, ExecutableWriteResetCoversLaterReadersOfTheSameWrites) {
+    GuestMemory memory;
+    const auto purged_writes = [&] {
+        memory.set_thread_executable_write_observer(
+            [](GuestAddr, usize, u64) { return true; });
+        overflow_executable_write_history(memory);
+        memory.clear_thread_executable_write_observer();
+    };
+    const u64 start = memory.executable_generation();
+    memory.notify_executable_write(0x30000000ull, 16);  // no observer
+    const u64 unpurged = memory.executable_generation();
+    purged_writes();
+    auto lagged = memory.collect_executable_writes_after(start);
+    ASSERT_EQ(lagged.size(), 1u);
+    EXPECT_FALSE(lagged[0].writer_purged);
+    EXPECT_EQ(lagged[0].unpurged_generation, unpurged);
+
+    memory.note_links_failed_through(unpurged - 1);  // too early to count
+    EXPECT_FALSE(memory.collect_executable_writes_after(start)[0].writer_purged);
+    memory.note_links_failed_through(memory.executable_generation());
+    EXPECT_TRUE(memory.collect_executable_writes_after(start)[0].writer_purged);
+    memory.note_links_failed_through(unpurged - 1);  // never moves back
+    EXPECT_TRUE(memory.collect_executable_writes_after(start)[0].writer_purged);
+
+    // A recorded flush inside the window follows the same rule.
+    const u64 before_flush = memory.executable_generation();
+    memory.notify_executable_write(0, 0);
+    auto flush = memory.collect_executable_writes_after(before_flush);
+    ASSERT_EQ(flush.size(), 1u);
+    EXPECT_FALSE(flush[0].writer_purged);
+    EXPECT_EQ(flush[0].unpurged_generation, before_flush + 1);
+    memory.note_links_failed_through(before_flush + 1);
+    EXPECT_TRUE(memory.collect_executable_writes_after(before_flush)[0].writer_purged);
+
+    memory.notify_executable_write(0x30000000ull, 16);
+    purged_writes();
+    EXPECT_FALSE(memory.collect_executable_writes_after(start)[0].writer_purged);
 }
 
 TEST(GuestMemoryTest, ProcessFlushCompactsExecutableWriteLog) {
@@ -1476,6 +1678,42 @@ TEST(GuestMemoryTest, UnmapDiscardsOnlyTheUnmappedRangeFromOtherThreadsTlbs) {
             EXPECT_TRUE(mem.write_u8(gone, 0x22));
         });
         EXPECT_EQ(mem.read_u8(gone).value(), 0x22);
+    }
+}
+
+TEST(GuestMemoryTest, BatchedRevocationsCannotLeaveWritableTlbHints) {
+    for (const bool linear : {false, true}) {
+        for (const GuestAddr base : {GuestAddr{0x400000}, GuestAddr{0x140000000}}) {
+            SCOPED_TRACE(linear);
+            SCOPED_TRACE(base);
+            GuestMemory mem;
+            if (linear) {
+                ASSERT_TRUE(mem.enable_linear_reservation(usize{8} << 30));
+                ASSERT_TRUE(mem.enable_linear_hardware_protection());
+            }
+            constexpr usize stride = 0x10000;
+            constexpr usize size = 0x4000;
+            const GuestAddr kept = base + stride;
+            const GuestAddr tail = kept + stride;
+            for (const GuestAddr addr : {base, kept, tail}) {
+                ASSERT_TRUE(mem.map_region(addr, size, MemoryProtection::ReadWrite));
+            }
+            // Fill in order, then prime both a page hint and the last-hit slot
+            // for the entry that moves when the first range is invalidated.
+            for (const GuestAddr addr : {base, kept, tail, kept, tail}) {
+                ASSERT_TRUE(mem.read_u8(addr).is_ok());
+            }
+            std::thread writer([&] {
+                EXPECT_TRUE(mem.commit_region(base, size, MemoryProtection::None));
+                EXPECT_TRUE(mem.commit_region(tail, size, MemoryProtection::Read));
+            });
+            writer.join();
+            EXPECT_EQ(mem.write_u8(tail, 1).error(), Error::ProtectionFault);
+            EXPECT_EQ(mem.read_u8(base).error(), Error::ProtectionFault);
+            ASSERT_TRUE(mem.write_u8(kept, 2));
+            EXPECT_EQ(mem.read_u8(kept).value(), 2);
+            EXPECT_EQ(mem.write_u8(tail, 3).error(), Error::ProtectionFault);
+        }
     }
 }
 

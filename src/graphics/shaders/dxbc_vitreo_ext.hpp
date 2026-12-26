@@ -80,7 +80,7 @@ constexpr u32 kOpSamplerState = 0x7F0;
 /// 168-173; DirectX-Specs "Mesh Shader"). Control: MeshOp bits 0-7, then
 /// the operation's fields (MeshOp). The program is a compute program whose
 /// VXMS chunk (dxbc_parser.hpp DxbcMeshState) names the stage.
-constexpr u32 kOpMesh = 0x710;  // registry: mesh / amplification own 0x710-0x71F (PHASE2_BASE.md)
+constexpr u32 kOpMesh = 0x710;  // registry: mesh / amplification own 0x710-0x71F
 /// float32 operations that keep denormals (SM 6.2 "fp32-denorm-mode" =
 /// "preserve"). Control: F32POp. Operands: dst, a [, b [, c]].
 constexpr u32 kOpF32P = 0x703;

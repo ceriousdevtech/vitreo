@@ -8,8 +8,11 @@
 
 #include "memory_region.hpp"
 #include "guest_image_registry.hpp"
+#include "guest_volatile_metadata.hpp"
+#include "stack_window.hpp"
 
 #include <atomic>
+#include <cstdlib>
 #include <functional>
 #include <map>
 #include <memory>
@@ -65,15 +68,15 @@ inline constexpr usize kLinearHostPageSize = usize{1} << kLinearHostPageShift;
 inline constexpr usize kCheckMapPadBytes = 1;
 
 /// Largest linear window that can carry a JIT view (see
-/// `GuestMemory::enable_linear_jit_view`). Two views of a 2^46 window do not
-/// fit in the host's 2^47 user address space beside everything else.
+/// `GuestMemory::enable_linear_jit_view`). The view lies at the guest
+/// addresses, so window and view need twice this much of the host's 2^47.
 inline constexpr usize kLinearJitViewMaxWindow = usize{1} << 45;
 
-/// PROT_NONE address space, never mapped, on EACH side of the JIT view. A
-/// translated access whose base register has passed the window test may add
-/// any 32-bit displacement and still land inside the view or a guard, so it
-/// faults instead of reaching unrelated host memory.
-inline constexpr usize kLinearJitViewGuardBytes = usize{1} << 32;
+/// First guest address the JIT view covers. The host keeps the space below for
+/// itself: its executable, shared cache, stacks, and every mapping it places
+/// where it likes (from 0x70'0000'0000 up). Windows puts the heaps and stacks
+/// of a high-entropy x64 process from about here on too.
+inline constexpr usize kLinearJitViewLow = usize{1} << 40;
 
 /// Reasons a 16 KiB host page of the linear reservation cannot be reached by a
 /// direct JIT access. One bit each, one byte per host page: see
@@ -100,8 +103,8 @@ enum : u8 {
     ///
     /// This bit REPLACED a process-global test. The store fast path used to load
     /// a published-map slot and branch on it, which meant one live write-watch
-    /// allocation anywhere sent EVERY x64 store in the process through the
-    /// helper — and a guest GC is exactly the thing that keeps such an
+    /// allocation anywhere sent every x64 store in the process through the
+    /// helper -- and a guest GC is exactly the thing that keeps such an
     /// allocation live for long stretches. Per-page is not merely cheaper, it is
     /// the correct precision: `GetWriteWatch` only ever reports pages inside the
     /// watched allocation, so a store outside it never had anything to record.
@@ -163,7 +166,10 @@ inline constexpr usize kLinearGuestPageShift = 12;  // 4 KiB
 class GuestMemory {
 public:
     /// Create an empty guest memory space
-    GuestMemory() {
+    GuestMemory() : GuestMemory(false) {}
+
+    explicit GuestMemory(bool require_execute_permission)
+        : m_require_execute_permission(require_execute_permission) {
         // Each instance gets a unique starting generation so that
         // thread-local TLB caches from a prior instance at the same
         // address are automatically invalidated.
@@ -197,7 +203,7 @@ public:
     /// guests, where @p size == 4 GiB fully covers the address space).
     /// @return true on success; false if a reservation already exists, regions
     ///         are already mapped, or the host mmap failed (caller falls back
-    ///         to the scattered-allocation model — behavior is identical).
+    ///         to the scattered-allocation model -- behavior is identical).
     ///
     /// @p extend_to_va_limit (x64 only): after reserving the power-of-two
     /// core, also reserve the host range from its end up to just below a
@@ -213,7 +219,7 @@ public:
 
     /// Host base of the linear reservation, or nullptr if not enabled. When
     /// non-null, `linear_base() + guest_addr` is the host pointer for any
-    /// mapped guest address — no region lookup needed.
+    /// mapped guest address -- no region lookup needed.
     [[nodiscard]] u8* linear_base() const noexcept { return m_linear_base; }
     /// Guest addresses [0, linear_size()) are backed inside the reservation.
     /// The power-of-two core plus any extension (see
@@ -239,15 +245,32 @@ public:
     /// falls back to the scattered model, the region table resolves it, and
     /// the JIT sends every direct access to it to the checked helper.
     ///
+    /// A region that starts inside the window and ends above it is backed
+    /// scattered as a whole (it cannot have two backings); its in-window part
+    /// is a window hole (linear_hole_add_locked), and any range overlapping a
+    /// hole is not reservation-backed either, so a commit, protect or access
+    /// of a piece of that region never goes to m_linear_base + address.
+    ///
     /// Identity mapping has no window (reserved holes bound it instead), so
     /// under identity every range counts as reservation-backed, preserving
     /// its existing behavior.
     [[nodiscard]] bool linear_backs(GuestAddr base, usize size) const noexcept {
         if (!is_linear()) return false;
         if (m_linear_identity) return true;
-        return static_cast<usize>(base) <= m_linear_size &&
-               size <= m_linear_size - static_cast<usize>(base);
+        if (static_cast<usize>(base) > m_linear_size ||
+            size > m_linear_size - static_cast<usize>(base)) {
+            return false;
+        }
+        return m_linear_hole_slots.load(std::memory_order_acquire) == 0 ||
+               !overlaps_linear_hole(base, size);
     }
+
+    /// Publish @p window as the widest run of plain read-write pages around
+    /// @p rsp that translated code may access unchecked (stack_window.hpp),
+    /// owned by the calling thread and wanted for [need_lo, need_hi). False
+    /// when @p rsp itself is not in one.
+    bool refresh_stack_window(StackWindow& window, GuestAddr rsp, u64 need_lo,
+                              u64 need_hi) noexcept;
 
     /// Enable IDENTITY mapping: host address == guest address, no offset.
     ///
@@ -279,11 +302,11 @@ public:
     /// accelerator layered under it, and the two granularities are reconciled
     /// per 16 KiB host page:
     ///
-    ///   * UNIFORM host page — every 4 KiB guest page inside it has the same
-    ///     committed state and protection. The host protection is then EXACTLY
+    ///   * UNIFORM host page -- every 4 KiB guest page inside it has the same
+    ///     committed state and protection. The host protection is then exactly
     ///     the guest protection, so hardware enforcement is precise and the JIT
     ///     may access it directly with no software check at all.
-    ///   * MIXED host page — the guest pages inside disagree. No single host
+    ///   * MIXED host page -- the guest pages inside disagree. No single host
     ///     protection can be right: the most restrictive one denies accesses
     ///     the guest permits (and PE images guarantee such pages, because
     ///     sections carry different protections at 4 KiB SectionAlignment, so
@@ -292,7 +315,7 @@ public:
     ///     guest forbids. The page is therefore left at the most PERMISSIVE
     ///     protection and `kLinearCheckMixedProt` is set in its byte in
     ///     `linear_check_page_map()`, which routes every JIT access to it
-    ///     through the checked helper — the software enforcement that was
+    ///     through the checked helper -- the software enforcement that was
     ///     previously applied to all memory.
     ///
     /// So software permission checking never disappears; it stops being paid
@@ -307,8 +330,9 @@ public:
         return m_linear_hw_protect;
     }
 
-    /// Map the reservation's pages a SECOND time, for translated code only,
-    /// with protections that ENFORCE the guest's.
+    /// Map the reservation's pages from kLinearJitViewLow on a SECOND time, for
+    /// translated code only: AT THEIR GUEST ADDRESSES, with protections that
+    /// ENFORCE the guest's. A translated access there is one instruction.
     ///
     /// The reservation itself -- the HOST view -- must stay permissive on three
     /// kinds of 16 KiB host page, because host C++ code reaches guest memory
@@ -327,23 +351,52 @@ public:
     /// permits with no helper owed, and any other faults -- the JIT then sends
     /// that one site to its checked path.
     ///
-    /// The views alias the same pages (`mach_vm_remap`, no copy). Every
+    /// The views alias the same pages (`mach_vm_remap_new`, no copy). Every
     /// operation that replaces the host view's backing re-aliases the JIT view
-    /// over the same range; `linear_jit_view_coherent` proves it.
+    /// over the same range; `linear_jit_view_coherent` proves it. A 1 GiB block
+    /// is aliased when something in it is first granted: until then it is an
+    /// empty claim, which costs the host nothing to make or to take down
+    /// (aliasing 32 TiB at once took 150 ms of every process's life).
     ///
-    /// Requires a non-identity reservation of at most `kLinearJitViewMaxWindow`,
-    /// hardware protection, both check maps, and no mapped region. Returns
-    /// false, changing nothing, otherwise or when the host refuses.
+    /// The view covers guest addresses [linear_jit_view_low(), linear_size()).
+    /// Below 4 GiB a direct access faults on the host's page zero. The rest of
+    /// the 47-bit user space holds host memory, so it becomes a reserved hole:
+    /// no guest region is ever placed there and an explicit request fails.
+    ///
+    /// Requires a non-identity reservation larger than `kLinearJitViewLow` and
+    /// at most `kLinearJitViewMaxWindow`, hardware protection, both check maps,
+    /// and no mapped region. Returns false, changing nothing, otherwise or when
+    /// the host already uses part of the range.
     [[nodiscard]] bool enable_linear_jit_view();
 
-    /// Base of the JIT view (`[base, base + linear_size())`), or nullptr.
-    [[nodiscard]] u8* linear_jit_view_base() const noexcept {
-        return m_linear_jit_view;
+    /// The part of `enable_linear_jit_view()`'s contract that holds without the
+    /// view: a window sized for it ends at `kLinearJitViewMaxWindow` instead of
+    /// the host's limit, and memory above it is slow (a direct access there
+    /// takes a host fault every time, and nothing patches it). A browser asks
+    /// for its heaps at random 47-bit addresses. So the space above the window
+    /// becomes a reserved hole, as it is with the view.
+    void confine_to_linear_window();
+
+    [[nodiscard]] bool linear_jit_view_enabled() const noexcept {
+        return m_linear_jit_view_low != 0;
+    }
+
+    /// First guest address the JIT view covers, 0 without a view.
+    [[nodiscard]] GuestAddr linear_jit_view_low() const noexcept {
+        return m_linear_jit_view_low;
+    }
+
+    /// Lowest address for a region whose placement is Vitreo's choice: inside
+    /// the JIT view when there is one, else @p preferred. An address the guest
+    /// named, or a bound it gave, is never moved.
+    [[nodiscard]] GuestAddr placement_floor(GuestAddr preferred) const noexcept {
+        return preferred < m_linear_jit_view_low ? m_linear_jit_view_low : preferred;
     }
 
     /// True when every VM entry of the host view in [lo, hi) has a JIT-view
-    /// twin onto the same VM object at the same offset. Always true when the
-    /// view is off. For tests and VITREO_JIT_VIEW_VERIFY.
+    /// twin onto the same VM object at the same offset, or lies in a block the
+    /// view maps nothing in. Always true when the view is off. For tests and
+    /// VITREO_JIT_VIEW_VERIFY.
     [[nodiscard]] bool linear_jit_view_coherent(GuestAddr lo, GuestAddr hi) const;
 
     /// One byte per 16 KiB host page of the reservation, indexed by
@@ -352,7 +405,7 @@ public:
     /// helper. The reasons are independent and each has its own bit, because
     /// they are published by different owners at different times, but the
     /// emitted fast path only ever asks the one-byte question "is anything
-    /// special about this page" — which is why they share a byte rather than
+    /// special about this page" -- which is why they share a byte rather than
     /// costing a load each.
     ///
     /// Read lock-free by JIT-emitted code with a plain `LDRB`; every publisher
@@ -373,6 +426,26 @@ public:
     /// failing to allocate the page above the map.
     [[nodiscard]] bool linear_check_map_ends_at_va_limit() const noexcept {
         return m_linear_check_map_at_va_limit;
+    }
+    /// log2 of the address span whose every host page has a check-map entry,
+    /// or 0 when that is only the window. With the map at the VA limit of an
+    /// x64 reservation it is 47: entries past linear_size() are a read-only
+    /// all-ones tail, so an EA below 2^47 may be bounded by this span and
+    /// then classified by its check byte alone, a page outside the window
+    /// reading as one that needs the checked path.
+    [[nodiscard]] u8 linear_check_map_span_bits() const noexcept {
+        constexpr u8 kUserBits = 47;
+        return m_linear_check_map_at_va_limit &&
+                       m_linear_check_map_bytes >=
+                           (usize{1} << (kUserBits - kLinearHostPageShift))
+                   ? kUserBits
+                   : u8{0};
+    }
+
+    /// True while a MEM_WRITE_WATCH allocation is alive. A hint for code
+    /// generation: loads from its pages are plain, and there will be many.
+    [[nodiscard]] bool linear_watch_live() const noexcept {
+        return m_linear_watch_live.load(std::memory_order_relaxed);
     }
 
     /// Companion to linear_check_page_map(), same indexing: for a MIXED host
@@ -409,10 +482,10 @@ public:
     /// Mark [lo, hi) as permanently unavailable to the guest.
     ///
     /// Under identity mapping the guest competes with the host process for
-    /// address space, and some occupants cannot be moved — notably the main
+    /// address space, and some occupants cannot be moved -- notably the main
     /// thread stack, which macOS places low once __PAGEZERO is shrunk and
     /// which `-Wl,-stack_addr` cannot relocate on a modern executable.
-    /// Recording the holes lets map_region() refuse honestly instead of
+    /// Recording the holes lets map_region() refuse instead of
     /// handing back memory the host already owns.
     void add_reserved_hole(GuestAddr lo, GuestAddr hi);
 
@@ -423,7 +496,7 @@ public:
                                               usize size) const noexcept;
 
     /// Lowest address >= @p addr where @p size bytes clear every reserved
-    /// hole. Does not consider existing regions — it answers "where is this
+    /// hole. Does not consider existing regions -- it answers "where is this
     /// not structurally forbidden", not "where is this free".
     [[nodiscard]] GuestAddr next_address_clear_of_holes(
         GuestAddr addr, usize size) const noexcept;
@@ -433,14 +506,14 @@ public:
     ///
     /// Under identity mapping the guest cannot be placed anywhere the host
     /// process already lives, and the occupants below 4 GiB are not knowable
-    /// at compile time: dyld's placement, the main thread stack (immovable —
+    /// at compile time: dyld's placement, the main thread stack (immovable --
     /// `-Wl,-stack_addr` is rejected on modern executables), and whatever the
     /// dynamic loader mapped before main(). Asking the kernel is the only
-    /// honest answer.
+    /// correct answer.
     ///
     /// The scan combines two sources, because neither alone is complete: the
     /// task's VM map for real occupants, and the main executable's Mach-O
-    /// header for `__PAGEZERO` — which is NOT a VM map entry and which the
+    /// header for `__PAGEZERO` -- which is not a VM map entry and which the
     /// region walk silently skips (see the implementation).
     ///
     /// MUST be called before any guest region is mapped: it cannot distinguish
@@ -454,8 +527,8 @@ public:
     /// Claim every range below 4 GiB that is not a reserved hole, so the guest
     /// owns it before anything else in the process can take it.
     ///
-    /// Identity mapping has no reservation to commit inside — the guest
-    /// address IS the host address — so without this step map_region() has
+    /// Identity mapping has no reservation to commit inside -- the guest
+    /// address IS the host address -- so without this step map_region() has
     /// nothing to mprotect and every guest mapping fails. It is the startup
     /// half of enable_identity_mapping(), and must follow
     /// capture_host_occupancy_below_4gb() so it does not try to claim ranges
@@ -499,17 +572,23 @@ public:
                                           Error* error = nullptr);
 
     /// Map a region at @p guest_addr BACKED by an externally-owned host buffer
-    /// (e.g. shared memory from mmap(MAP_SHARED)). GuestMemory does NOT free
-    /// @p host_ptr — the caller owns its lifetime. Contents are NOT zeroed
+    /// (e.g. shared memory from mmap(MAP_SHARED)). GuestMemory does not free
+    /// @p host_ptr -- the caller owns its lifetime. Contents are not zeroed
     /// (shared memory may already hold a peer's data). Used for cross-process
     /// shared-memory views (MapViewOfFile of a named section).
+    ///
+    /// @p committed false maps the range as a reservation over those pages
+    /// (a SEC_RESERVE section view): inaccessible until commit_region, which
+    /// then exposes the shared pages with their contents (nothing is zeroed
+    /// or discarded in either direction).
     [[nodiscard]] VoidResult map_region_backed(GuestAddr guest_addr, usize size,
-                                               void* host_ptr, MemoryProtection prot);
+                                               void* host_ptr, MemoryProtection prot,
+                                               bool committed = true);
 
     /// Replace the host backing of [@p guest_addr, +@p size) with a
     /// MAP_PRIVATE mapping of @p fd at @p file_offset, so pages the guest never
     /// writes stay clean file pages shared with every other mapper of the file.
-    /// The range must lie inside ONE committed region that has not been written
+    /// The range must lie inside one committed region that has not been written
     /// yet (its current contents are discarded), and @p guest_addr, @p size and
     /// @p file_offset must be host-page aligned. Only the linear reservation
     /// (non-identity) supports this. Returns false, leaving the range as fresh
@@ -538,9 +617,15 @@ public:
 
     /// Return an already mapped range to uncommitted backing state and
     /// PAGE_NOACCESS. The caller must erase committed contents first when its
-    /// contract requires zero-filled recommit.
+    /// contract requires zero-filled recommit, except in decommit_zeroes().
     [[nodiscard]] VoidResult decommit_region(
         GuestAddr guest_addr, usize size);
+
+    /// The part [first, second) of a range that decommit_region() itself
+    /// leaves zero-filled: the whole host pages of the reservation, whose
+    /// backing it replaces. Empty (first == second) when there is none.
+    [[nodiscard]] std::pair<GuestAddr, GuestAddr> decommit_zeroes(
+        GuestAddr guest_addr, usize size) const noexcept;
     
     // -------------------------------------------------------------------------
     // Address Translation
@@ -614,23 +699,29 @@ public:
     /// Fast host pointer for a contiguous range (no Result overhead).
     /// Returns nullptr if not fully mapped.
     [[nodiscard]] const Byte* host_ptr(GuestAddr addr, usize size) const;
-    /// Instruction-fetch forms of host_ptr / read_u8: also accept an
-    /// execute-only (PAGE_EXECUTE) range, which data reads refuse.
+    /// Instruction-fetch forms of host_ptr / read_u8 accept execute-only
+    /// ranges and enforce the address space's execute-permission policy.
     [[nodiscard]] const Byte* fetch_ptr(GuestAddr addr, usize size) const;
+    /// Copy from an executable mapping while pinning its host backing.
+    [[nodiscard]] bool copy_executable_bytes(GuestAddr addr, Byte* out, usize size) const;
     [[nodiscard]] ReadResult<u8> fetch_u8(GuestAddr addr) const;
+    /// Copy instruction bytes out of one mapping. False when they are not
+    /// there, also when another thread frees them during the copy, which no
+    /// use of fetch_ptr's pointer can rule out (guarded_copy.hpp).
+    [[nodiscard]] bool fetch_bytes(GuestAddr addr, Byte* out, usize size) const noexcept;
     [[nodiscard]] Byte* host_ptr_mut(GuestAddr addr, usize size);
 
     /// Host pointer for a guest STORE, or nullptr when the guest is not
     /// allowed to write the range.
     ///
-    /// `host_ptr_mut` deliberately does not consult protection — it exists for
+    /// `host_ptr_mut` deliberately does not consult protection -- it exists for
     /// the runtime's own writes into the guest image (the GS/FS segment
     /// rewrite, CPUID patching), which are not the guest storing. Every
     /// GUEST-semantics writer must use this instead. The LOCK/atomic and
     /// string fast paths take a raw host pointer and write through it with
     /// `std::atomic_ref` or `memcpy`; on a read-only guest page whose host
     /// page is mapped writable that is a silent protection bypass, and on one
-    /// mapped read-only it is a host SIGBUS — a guest-triggerable crash of the
+    /// mapped read-only it is a host SIGBUS -- a guest-triggerable crash of the
     /// emulator.
     ///
     /// Returning nullptr is what makes the fix safe by construction: every one
@@ -644,7 +735,7 @@ public:
     /// they appear not to modify it. `CMPXCHG` is the case that motivated it:
     /// Intel SDM Vol. 2 says the destination is always written back, so a
     /// CMPXCHG against a read-only page faults on real hardware whether or not
-    /// the comparison succeeded. Asking permission is the whole fix — the
+    /// the comparison succeeded. Asking permission is the whole fix -- the
     /// write-back itself is not performed, so write-watch and cache state are
     /// unchanged.
     [[nodiscard]] bool guest_can_write(GuestAddr addr, usize size);
@@ -790,7 +881,7 @@ public:
 
     /// Return true when the write invalidated compiled code (or is the
     /// lost-history sentinel). False means the mapping is executable but no
-    /// cached block overlaps — do not publish a generation/log event.
+    /// cached block overlaps -- do not publish a generation/log event.
     using ExecutableWriteObserver =
         std::function<bool(GuestAddr, usize, u64)>;
 
@@ -820,6 +911,57 @@ public:
     /// events at dispatch safe points.
     void notify_executable_write(GuestAddr addr, usize size);
 
+    /// Precise self-modifying-code bookkeeping. Translations are a pure
+    /// function of the guest bytes they were compiled from, so:
+    ///  * a store that leaves the bytes unchanged invalidates nothing;
+    ///  * a write that overlaps no translated BYTES (only a translated page)
+    ///    leaves other threads' return predictors alone;
+    ///  * a protection change to executable or a FlushInstructionCache
+    ///    (RevalidateScope) keeps every translation whose bytes still hash to
+    ///    what it was compiled from and discards only the changed ones.
+
+    /// Marks notifications made on this thread while alive as REVALIDATIONS:
+    /// the guest bytes may have changed by a path that bypassed the store
+    /// hooks (a host-side write, another view of a shared section, a write
+    /// while the page held no translation), so every translation in the range
+    /// must be checked against the current bytes, but an unchanged one stays
+    /// valid. Used by VirtualProtect-to-executable and FlushInstructionCache.
+    struct RevalidateScope {
+        RevalidateScope() noexcept;
+        ~RevalidateScope();
+        RevalidateScope(const RevalidateScope&) = delete;
+        RevalidateScope& operator=(const RevalidateScope&) = delete;
+    private:
+        bool m_saved;
+    };
+    /// True inside an observer call (or a sync event) for a revalidation.
+    [[nodiscard]] static bool executable_write_is_revalidation() noexcept;
+
+    /// Called by the current thread's observer: the write it is handling hit
+    /// no translated byte anywhere this thread can see (its own cache, the
+    /// shared records, incoming direct links). The event is still published
+    /// for other threads' caches, which then skip all work when their own
+    /// cache holds nothing there.
+    static void note_observer_found_no_translation() noexcept;
+
+    /// Process-wide hook run after [addr, addr+size) of this address space is
+    /// decommitted or released. Translation churn history for those addresses
+    /// belongs to code that no longer exists; the JIT forgets it here.
+    using RangeReleasedHook = void (*)(GuestMemory*, GuestAddr, usize);
+    static void set_range_released_hook(RangeReleasedHook hook) noexcept;
+    void notify_range_released(GuestAddr addr, usize size) noexcept;
+
+    /// The calling thread's count of executable-write notifications, and the
+    /// range of the latest one. A loop running pre-decoded instructions
+    /// compares the count before and after each instruction to notice that
+    /// the instruction rewrote code the loop still holds decoded.
+    struct ExecutableWriteMark {
+        u64 count = 0;
+        GuestAddr addr = 0;
+        usize size = 0;
+    };
+    [[nodiscard]] static const ExecutableWriteMark& thread_executable_write_mark() noexcept;
+
     /// Register that stores to [alias_base, alias_base + size) land in the
     /// same host pages as [target_base, target_base + size). Compiled code is
     /// cached by *guest* address, so a store through a writable alias of an
@@ -848,13 +990,78 @@ public:
     /// write helper.
     void retain_jit_code_page(GuestAddr page);
     void release_jit_code_page(GuestAddr page);
+
+    /// Which 64-byte lines of a retained page translated code was read from:
+    /// one bit per line, only ever added to while the page stays retained. A
+    /// store to another line of the page is a store of data beside code; it
+    /// can change no translation (publish_executable_change).
+    using JitCodeLines = std::atomic<u64>;
+    static constexpr unsigned kJitCodeLineShift = 6;
+    /// The lines of @p page that hold a byte of [lo, hi).
+    [[nodiscard]] static constexpr u64 jit_code_line_mask(
+        GuestAddr page, GuestAddr lo, GuestAddr hi) noexcept {
+        const GuestAddr last_of_page = page + 0xFFF;
+        if (lo >= hi || lo > last_of_page || hi - 1 < page) return 0;
+        const u64 first = (lo < page ? page : lo) - page;
+        const u64 last = (hi - 1 > last_of_page ? last_of_page : hi - 1) - page;
+        return (~u64{0} << (first >> kJitCodeLineShift)) &
+               (~u64{0} >> (63 - (last >> kJitCodeLineShift)));
+    }
+    /// retain_jit_code_page for code in @p lines of the page alone. The
+    /// returned word is the page's own; it stays valid until the caller's
+    /// release_jit_code_page.
+    JitCodeLines* retain_jit_code_page(GuestAddr page, u64 lines);
+    /// Add @p lines to a page the caller retains, whose word is @p word.
+    void add_jit_code_lines(GuestAddr page, u64 lines, JitCodeLines& word) {
+        if ((word.load(std::memory_order_acquire) & lines) == lines) return;
+        add_jit_code_lines_slow(page, lines, word);
+    }
+    /// Add the lines of [lo, hi), on pages the caller retains.
+    void add_jit_code_lines(GuestAddr lo, GuestAddr hi);
+    /// As retain_jit_code_page / release_jit_code_page for each page of
+    /// [lo, hi), marking the lines the range covers.
+    void retain_jit_code_range(GuestAddr lo, GuestAddr hi);
+    void release_jit_code_range(GuestAddr lo, GuestAddr hi);
+    /// False when no translation was made from any 64-byte line the range
+    /// touches. A range of more than a few pages is answered per page.
+    [[nodiscard]] bool jit_code_lines_overlap(GuestAddr addr,
+                                              usize size) const noexcept;
+
+    /// Moves with every store reported to publish_executable_change on the
+    /// page of @p addr or the next one, translated or not. Code is read before
+    /// its lines are marked; an unchanged sequence, read once before the bytes
+    /// and once after the marks, means no store fell between the two unseen.
+    [[nodiscard]] u64 code_write_sequence(GuestAddr addr) const noexcept {
+        return m_code_write_seq_wide.load(std::memory_order_seq_cst) +
+               code_write_seq(addr).load(std::memory_order_seq_cst) +
+               code_write_seq(addr + 0x1000).load(std::memory_order_seq_cst);
+    }
+    /// A store the host made for the guest straight through the mapping, to a
+    /// range jit_code_lines_overlap() found free of code just before it.
+    void note_store_beside_code(GuestAddr addr, usize size) {
+        if (jit_code_pages_overlap(addr, size)) notify_executable_write(addr, size);
+    }
 private:
     struct JitCodePageShard;
+    void add_jit_code_lines_slow(GuestAddr page, u64 lines, JitCodeLines& word);
+    [[nodiscard]] u64 jit_code_page_lines(GuestAddr page) const noexcept;
+    void note_code_write(GuestAddr addr, usize size) noexcept;
+    static constexpr usize kCodeWriteSeqs = 128;
+    struct alignas(128) CodeWriteSeq {
+        std::atomic<u64> count{0};
+    };
+    mutable CodeWriteSeq m_code_write_seqs[kCodeWriteSeqs];
+    std::atomic<u64> m_code_write_seq_wide{0};
+    [[nodiscard]] std::atomic<u64>& code_write_seq(GuestAddr addr) const noexcept {
+        const u64 page = static_cast<u64>(addr) >> 12;
+        return m_code_write_seqs[(page * 0x9E3779B97F4A7C15ull) >> 57].count;
+    }
     /// Retain/release exactly one page; callers hold `shard.lock` exclusively,
     /// where `shard` is jit_code_page_shard(page).
-    void retain_jit_code_page_locked(JitCodePageShard& shard, GuestAddr page);
+    JitCodeLines* retain_jit_code_page_locked(JitCodePageShard& shard,
+                                              GuestAddr page, u64 lines);
     void release_jit_code_page_locked(JitCodePageShard& shard, GuestAddr page);
-    void retain_one_jit_code_page(GuestAddr page);
+    JitCodeLines* retain_one_jit_code_page(GuestAddr page, u64 lines);
     void release_one_jit_code_page(GuestAddr page);
     /// Visit the pages that alias `page` through a registered code alias.
     void for_each_code_alias_mirror(
@@ -938,13 +1145,42 @@ public:
         /// Every write folded into this event came from a thread whose JIT
         /// observer already purged the shared compiled-block records for it.
         bool writer_purged = false;
+        /// On a (0, 0) event that is not writer_purged: the newest write it
+        /// stands for that no writer purged. A JIT that has failed every
+        /// direct link closed since then has covered all of them
+        /// (note_links_failed_through).
+        u64 unpurged_generation = 0;
+        /// Every write folded in came from a writer whose observer found no
+        /// translated byte in the range (note_observer_found_no_translation).
+        bool writer_clean = false;
+        /// Every write folded in is a revalidation (RevalidateScope).
+        bool revalidate = false;
     };
 
     /// Events with `generation > after_generation`, for per-thread JIT sync.
     /// If the caller lagged past compacted history, returns a single full-flush
-    /// sentinel so caches cannot keep stale code.
+    /// sentinel so caches cannot keep stale code. The sentinel's
+    /// `writer_purged` is true when every write the caller missed was purged
+    /// by its writer's observer (no foreign writer, no recorded sentinel): the
+    /// shared records and the direct links into those writes are already
+    /// gone, and only the caller's own cache can still be stale.
     [[nodiscard]] std::vector<ExecutableWriteEvent>
     collect_executable_writes_after(u64 after_generation) const;
+
+    /// A JIT failed every direct link in the process closed after reading
+    /// executable generation @p generation. Writes up to it that no writer
+    /// purged need no such reset again: a thread that missed them has only
+    /// its own cache, and the links it made since its last sync, to clean.
+    void note_links_failed_through(u64 generation) const;
+    [[nodiscard]] u64 links_failed_through() const;
+
+    /// No thread is between reporting a write to its own JIT and publishing it
+    /// for the others. Read before executable_generation(): together with an
+    /// unchanged generation it means every write reported so far has been
+    /// consumed by the caller.
+    [[nodiscard]] bool executable_writers_quiet() const noexcept {
+        return m_exec_writers_in_flight.load(std::memory_order_acquire) == 0;
+    }
 
     /// Process-wide executable-code generation. Unlike the mapping generation,
     /// this changes for byte updates and FlushInstructionCache as well as
@@ -953,6 +1189,11 @@ public:
     /// translation store's notion of image code).
     [[nodiscard]] GuestImageRegistry& images() noexcept { return m_images; }
     [[nodiscard]] const GuestImageRegistry& images() const noexcept { return m_images; }
+    /// Per-module MSVC volatile metadata (guest_volatile_metadata.hpp).
+    [[nodiscard]] GuestVolatileMetadata& volatile_metadata() noexcept { return m_volatile; }
+    [[nodiscard]] const GuestVolatileMetadata& volatile_metadata() const noexcept {
+        return m_volatile;
+    }
 
     [[nodiscard]] u64 executable_generation() const noexcept {
         return m_executable_generation.load(std::memory_order_acquire);
@@ -1012,9 +1253,17 @@ public:
     /// revocation; callers must deopt without entering native code.
     [[nodiscard]] bool try_enter_linear_proof_lease() noexcept;
     void exit_linear_proof_lease() noexcept;
+    /// The calling thread's lease counter (the shard its pthread_self()
+    /// hashes to) and the writer word, as raw words for emitted code: a
+    /// reader LDADDALs +1 on the counter, then LDARs the writer word, and
+    /// drops the lease (-1) if it is nonzero -- try_enter_linear_proof_lease
+    /// exactly. Same shard as the C++ entry and exit, so they meet.
+    [[nodiscard]] u64* linear_proof_lease_counter() noexcept;
+    [[nodiscard]] const u32* linear_proof_writer_word() const noexcept;
 
 private:
     GuestImageRegistry m_images;
+    GuestVolatileMetadata m_volatile;
 
     class LinearProofWriteGuard {
     public:
@@ -1140,6 +1389,14 @@ private:
         std::make_unique<u32[]>(kJitCodePageCount);
     std::unique_ptr<u8[]> m_jit_code_page_map =
         std::make_unique<u8[]>(kJitCodePageCount);
+    /// JitCodeLines of the pages below 4 GiB. From calloc, so that only the
+    /// parts that hold translated code take memory.
+    struct FreeDeleter {
+        void operator()(void* p) const noexcept { std::free(p); }
+    };
+    std::unique_ptr<JitCodeLines[], FreeDeleter> m_jit_code_page_lines{
+        static_cast<JitCodeLines*>(
+            std::calloc(kJitCodePageCount, sizeof(JitCodeLines)))};
     std::unique_ptr<u32[]> m_jit_code_chunk_pages =
         std::make_unique<u32[]>(kJitCodeChunkCount);
     std::atomic<u64> m_jit_code_generation{0};
@@ -1162,17 +1419,24 @@ private:
     /// shard's lock. State shared across shards is only ever widened or
     /// counted atomically: the spans (CAS-widened, never narrowed), the chunk
     /// counters and the generation.
-    static constexpr usize kJitCodePageShards = 64;
+    // Spread retains from parallel image compilation across more locks while
+    // retaining a single owner for the protection of each host page.
+    static constexpr unsigned kJitCodePageShardBits = 8;
+    static constexpr usize kJitCodePageShards = usize{1} << kJitCodePageShardBits;
     static usize jit_code_page_shard_index(GuestAddr page) noexcept {
         const u64 host_page = static_cast<u64>(page) >> kLinearHostPageShift;
-        return static_cast<usize>((host_page * 0x9E3779B97F4A7C15ull) >> 58) &
-               (kJitCodePageShards - 1);
+        return static_cast<usize>((host_page * 0x9E3779B97F4A7C15ull) >>
+                                  (64 - kJitCodePageShardBits));
     }
     struct alignas(128) JitCodePageShard {
         mutable SpinRwLock lock;
         /// Retained guest pages at or above 4 GiB. Ordered so overlap probes
         /// locate the first candidate page with lower_bound().
-        std::map<GuestAddr, u32> high_refs;
+        struct HighPage {
+            u32 refs{0};
+            JitCodeLines lines{0};
+        };
+        std::map<GuestAddr, HighPage> high_refs;
         /// Host pages whose `kLinearCheckHoldsCode` bit is set, and how many
         /// 4 KiB guest code pages inside each one still hold a translation.
         /// A host page covers four guest pages, so the bit may not be cleared
@@ -1197,8 +1461,8 @@ private:
     /// browser renderer profile.
     ///
     /// One counter per 2 MiB chunk, hashed into a fixed table, so distinct
-    /// chunks may share a slot. A slot is incremented BEFORE the page becomes
-    /// visible in the map and decremented AFTER it is erased, so a zero slot
+    /// chunks may share a slot. A slot is incremented before the page becomes
+    /// visible in the map and decremented after it is erased, so a zero slot
     /// proves "no marked page in this chunk" while a non-zero slot only means
     /// "maybe" -- the lock-free reject is never wrong in the unsafe direction.
     static constexpr u32 kJitHighChunkSlots = 8192;
@@ -1220,18 +1484,50 @@ private:
     /// Bounded ring of executable writes for cross-thread JIT sync.
     /// Same-thread observers invalidate immediately; other threads drain this
     /// at dispatcher safe points. Readers coalesce adjacent same-page records.
-    /// Serialize publication and snapshots, including slot reuse on wrap.
-    /// The generation is published only after its complete record is visible.
+    /// The lock serializes writers, and readers with them when the ring no
+    /// longer holds all they missed. The generation is published only after
+    /// its complete record is visible.
     mutable std::mutex m_exec_write_log_mutex;
     struct ExecutableWriteSlot {
+        /// 0 while a writer replaces the record: a reader without the lock
+        /// looks at it before and after the rest.
         std::atomic<u64> generation{0};
         std::atomic<u64> addr{0};
         std::atomic<u64> size{0};
         std::atomic<bool> writer_purged{false};
+        std::atomic<bool> writer_clean{false};
+        std::atomic<bool> revalidate{false};
     };
+    /// What the ring dropped, one record per written page: a thread that
+    /// slept through more than a ring of writes re-checks the pages they
+    /// touched and keeps the rest of its cache. Under the log mutex.
+    struct ExecutableWritePage {
+        u64 generation = 0;
+        /// Newest of the page's writes that its writer did not purge.
+        u64 unpurged_generation = 0;
+    };
+    static constexpr usize kMaxExecWritePages = 8192;
+    /// A dropped write of more pages than this ends the page history.
+    static constexpr usize kMaxExecWriteSpan = 512;
+    std::unordered_map<GuestAddr, ExecutableWritePage> m_exec_write_pages;
+    /// Writes up to this generation are in neither the ring nor the pages.
+    u64 m_exec_write_history_floor{0};
+    void retire_executable_write_locked(const ExecutableWriteSlot& slot);
+    /// The ring's records @p first to @p last, folded into @p out. False when
+    /// one of them is no longer there, or was replaced while it was read; that
+    /// cannot happen under the log mutex. @p out is then of no use.
+    [[nodiscard]] bool append_executable_writes(
+        u64 first, u64 last, std::vector<ExecutableWriteEvent>& out) const;
     static constexpr usize kMaxExecWriteLog = 4096;
     static constexpr usize kExecWriteLogMask = kMaxExecWriteLog - 1;
     ExecutableWriteSlot m_exec_write_log[kMaxExecWriteLog];
+    /// Threads inside publish_executable_change.
+    std::atomic<u32> m_exec_writers_in_flight{0};
+    /// Generation of the newest record its writer did not purge (a foreign
+    /// writer, or a recorded (0, 0) sentinel); written under the log mutex.
+    u64 m_last_unpurged_generation{0};
+    /// note_links_failed_through; written under the log mutex.
+    mutable std::atomic<u64> m_links_failed_through{0};
     static_assert((kMaxExecWriteLog & kExecWriteLogMask) == 0,
                   "executable-write ring capacity must be a power of two");
 
@@ -1243,13 +1539,14 @@ private:
     [[nodiscard]] u8* resolve_addr_mut(GuestAddr addr, usize size,
                                        bool* writable = nullptr,
                                        bool* executable = nullptr);
-    /// Single-pass readable check: TLB fast path then resolve_addr slow path.
+    /// Readability check with a TLB fast path and locked fallback.
     /// On nullptr return, *err is set to InvalidAddress (unmapped) or ProtectionFault.
     [[nodiscard]] const u8* resolve_for_read(GuestAddr addr, usize size, Error* err = nullptr) const;
-    /// resolve_for_read that also accepts Execute without Read (fetch).
+    /// Execute permission check for instruction bytes.
     [[nodiscard]] const u8* resolve_for_fetch(GuestAddr addr, usize size, Error* err = nullptr) const;
     [[nodiscard]] const u8* resolve_for_access(GuestAddr addr, usize size, Error* err,
                                                bool fetch) const;
+    void publish_executable_change(GuestAddr addr, usize size, bool follow_write_alias);
 
     /// Protects regions_ from concurrent modification.
     /// Read operations use lock-free TLB for the fast path; shared lock
@@ -1306,6 +1603,7 @@ private:
 
     /// Inclusive user-mode VA ceiling for opportunistic gap search (0 = none).
     GuestAddr m_maximum_user_address{0};
+    const bool m_require_execute_permission;
 
     /// Linear (guest-base) reservation. When non-null, regions are backed at
     /// m_linear_base + guest_addr rather than scattered host allocations.
@@ -1313,7 +1611,8 @@ private:
     u8*   m_linear_base = nullptr;
     usize m_linear_size = 0;        // core + extension, see linear_size()
     usize m_linear_pow2_size = 0;   // the core, see linear_power_of_two_size()
-    /// The extension [core, m_linear_size) is reserved as a max-protection
+    /// The suffix starting at m_linear_placeholder_start (zero for a lazy
+    /// x64 core, otherwise the core size) is reserved as a max-protection
     /// NONE placeholder, which the kernel enters in O(1); an ordinary
     /// PROT_NONE reservation of the same ~63 TiB costs ~70 ms to map and
     /// ~80 ms to unmap per process (page-table bookkeeping proportional to
@@ -1322,7 +1621,50 @@ private:
     /// region is placed in it; one bit per chunk, guarded by m_regions_mutex.
     /// A guest access to an unmaterialized chunk faults like any reserved
     /// page of the window.
-    std::vector<u64> m_linear_ext_materialized;
+    usize m_linear_placeholder_start = 0;
+    std::vector<u64> m_linear_materialized;
+
+    /// Window holes: the in-window part [lo, hi) of each scattered region
+    /// that straddles linear_size() (see linear_backs). Rare -- a guest
+    /// allocator's random or top-down placement has to cross the top of the
+    /// extension -- so a few fixed slots. Written under m_regions_mutex,
+    /// read lock-free by linear_backs: a slot is added lo-then-hi and removed
+    /// hi-first, so a reader never sees a half-added hole as live, and
+    /// m_linear_hole_slots only grows (a freed slot has hi == 0 and is
+    /// reused).
+    static constexpr usize kMaxLinearHoles = 8;
+    std::atomic<u32> m_linear_hole_slots{0};
+    std::atomic<u64> m_linear_hole_lo[kMaxLinearHoles]{};
+    std::atomic<u64> m_linear_hole_hi[kMaxLinearHoles]{};
+    [[nodiscard]] bool overlaps_linear_hole(GuestAddr base, usize size) const noexcept {
+        const u32 n = m_linear_hole_slots.load(std::memory_order_acquire);
+        const u64 lo = static_cast<u64>(base);
+        const u64 hi = lo + (size == 0 ? 1 : size);  // an empty range is its address
+        for (u32 i = 0; i < n; ++i) {
+            const u64 h_hi = m_linear_hole_hi[i].load(std::memory_order_acquire);
+            if (h_hi == 0) continue;
+            const u64 h_lo = m_linear_hole_lo[i].load(std::memory_order_acquire);
+            if (lo < h_hi && hi > h_lo) return true;
+        }
+        return false;
+    }
+    /// Records the in-window part of a scattered region at @p base of
+    /// @p size as a window hole and makes the JIT send every access to its
+    /// host pages to the checked helper (mixed check bits, no sub-page
+    /// rights). False (nothing recorded) when the hole would not start on a
+    /// host page or every slot is taken; the caller then refuses the
+    /// mapping. Caller holds m_regions_mutex exclusively.
+    [[nodiscard]] bool linear_hole_add_locked(GuestAddr base, usize size);
+    /// Drops the hole a region at @p base recorded, if any, and its check
+    /// bits. Caller holds m_regions_mutex exclusively.
+    void linear_hole_remove_locked(GuestAddr base);
+    /// Whether a scattered region at @p base of @p size starts inside the
+    /// window (and so needs a hole).
+    [[nodiscard]] bool straddles_linear_top(GuestAddr base, usize size) const noexcept {
+        return is_linear() && !m_linear_identity &&
+               static_cast<usize>(base) < m_linear_size &&
+               size > m_linear_size - static_cast<usize>(base);
+    }
 
     /// Hardware enforcement of guest protection inside the reservation.
     /// See enable_linear_hardware_protection().
@@ -1336,22 +1678,33 @@ private:
     /// protection is hardware-enforced, because a store that lands on
     /// translated code must reach the invalidating helper either way.
     u8*   m_linear_check_map = nullptr;
+    // Under m_regions_mutex, one conservative dirty byte per group of
+    // check bytes. Only the mixed-protection owner consults this index.
+    static constexpr usize kMixedGroupPages = 4096;
+    std::vector<u8> m_linear_mixed_groups;
     u8*   m_linear_subpage_map = nullptr;   // see linear_subpage_map()
+    usize m_linear_subpage_map_bytes = 0;
     usize m_linear_check_count = 0;
     /// Bytes mapped for m_linear_check_map: count + kCheckMapPadBytes rounded
-    /// by mmap, or exactly count when placed at the VA limit (no pad).
+    /// by mmap, or, placed at the VA limit (no pad), count -- or for x64 one
+    /// entry per host page of the whole 2^47 guest user space, the entries
+    /// past count being a read-only all-ones tail.
     usize m_linear_check_map_bytes = 0;
     bool  m_linear_check_map_at_va_limit = false;
 
-    /// The JIT view (see enable_linear_jit_view()): m_linear_jit_view is the
-    /// alias of guest address 0, inside a mapping of m_linear_size plus
-    /// kLinearJitViewGuardBytes on each side.
-    u8*   m_linear_jit_view = nullptr;
+    /// The JIT view (see enable_linear_jit_view()): the first address it covers,
+    /// 0 without a view. It ends at m_linear_size.
+    GuestAddr m_linear_jit_view_low = 0;
     /// Set when the host refused a re-alias or an mprotect: the JIT view may
     /// map stale pages or grant too much, so it is held at PROT_NONE for good
     /// and translated code takes the checked path everywhere. Guarded by
     /// m_jit_view_mutex.
     bool  m_linear_jit_view_poisoned = false;
+    /// One bit per 1 GiB block of guest addresses: the JIT view aliases it.
+    /// Elsewhere the view is a claim that can take no protection. Bits are only
+    /// ever set, under m_jit_view_mutex.
+    static constexpr unsigned kJitViewBlockShift = 30;
+    std::vector<u64> m_jit_view_blocks;
     /// Serializes every JIT-view protection decision with the mprotect that
     /// applies it. A LEAF lock: linear_reconcile_host_pages holds it for its
     /// whole body (under m_regions_mutex), and the code-page and write-watch
@@ -1363,10 +1716,11 @@ private:
     /// the publishers are in the kernel32 layer and hold that layer's
     /// allocation lock, not a GuestMemory lock.
     std::map<usize, u32> m_linear_watch_host_pages;
+    std::atomic<bool> m_linear_watch_live{false};
     mutable std::mutex m_linear_watch_mutex;
 
     /// Identity mapping: host address == guest address. Distinct from
-    /// m_linear_base, which cannot express it — a base of 0 is exactly what
+    /// m_linear_base, which cannot express it -- a base of 0 is exactly what
     /// identity needs, but nullptr already means "no linear model at all".
     bool  m_linear_identity = false;
 
@@ -1412,7 +1766,7 @@ private:
     /// Back a region inside the identity/linear reservation. Returns an
     /// invalid MemoryRegion (is_valid()==false) on failure; caller then errors.
     /// The returned region borrows the reservation (owns()==false) so its dtor
-    /// never munmaps — the reservation owns the address space.
+    /// never munmaps -- the reservation owns the address space.
     [[nodiscard]] MemoryRegion map_in_reservation(GuestAddr guest_addr,
                                                   usize aligned_size,
                                                   bool reserve_only);
@@ -1429,12 +1783,27 @@ private:
     /// host view's CURRENT pages again, PROT_NONE. Required after anything
     /// replaces the host view's backing there (a MAP_FIXED drop, a
     /// mach_vm_remap of shared memory): the JIT view would otherwise keep the
-    /// old pages. Caller holds m_jit_view_mutex and re-protects afterwards.
+    /// old pages. A block the view does not alias yet stays that way. Caller
+    /// holds m_jit_view_mutex and re-protects afterwards.
     void linear_jit_view_realias_locked(usize lo, usize hi);
+
+    /// Alias every block of [lo, hi) that is not aliased yet, PROT_NONE. Caller
+    /// holds m_jit_view_mutex.
+    void linear_jit_view_alias_blocks_locked(usize lo, usize hi);
+    /// The aliasing itself, of [lo, hi) whatever the blocks say.
+    void linear_jit_view_alias_locked(usize lo, usize hi);
+    [[nodiscard]] bool linear_jit_view_block_aliased(usize block) const noexcept;
+    /// @p fn(lo, hi) for each run of [lo, hi) in aliased blocks.
+    template <typename Fn>
+    void for_each_aliased_run(usize lo, usize hi, Fn&& fn) const;
 
     /// Set the JIT view's protection over [lo, hi) to @p prot. Caller holds
     /// m_jit_view_mutex.
     void linear_jit_view_protect_locked(usize lo, usize hi, int prot);
+
+    /// Deny every access through the JIT view for good. Caller holds
+    /// m_jit_view_mutex.
+    void linear_jit_view_poison_locked() noexcept;
 
     /// The JIT-view protection of every host page in [lo, hi), decided from
     /// published state only (no region table): the host view's VM protection
@@ -1461,19 +1830,18 @@ private:
     /// range touches. A no-op when there is no reservation (and therefore no
     /// map), so callers on the shared paths need no model test.
     ///
-    /// Ordering is the caller's: publish a bit BEFORE relaxing whatever it
-    /// guards, and clear it only AFTER tightening, so a racing thread reads a
+    /// Ordering is the caller's: publish a bit before relaxing whatever it
+    /// guards, and clear it only after tightening, so a racing thread reads a
     /// stale byte that is conservative rather than one that is permissive.
     void linear_check_bits_update(GuestAddr guest_addr, usize size, u8 bits,
                                   bool set) noexcept;
 
-    /// Make the extension's host pages under [guest_addr, guest_addr + size)
-    /// ordinary PROT_NONE reservation (see m_linear_ext_materialized). A
-    /// no-op below the core's end or without an extension. Called under
+    /// Make the placeholder's host pages under [guest_addr, guest_addr + size)
+    /// ordinary PROT_NONE reservation (see m_linear_materialized). A
+    /// no-op below the placeholder or without one. Called under
     /// m_regions_mutex by every path that creates a region in the window,
     /// before it commits or remaps host pages there. False: the host refused.
-    [[nodiscard]] bool linear_extension_materialize(GuestAddr guest_addr,
-                                                    usize size);
+    [[nodiscard]] bool linear_materialize(GuestAddr guest_addr, usize size);
 
 public:
     /// Publish / retire `kLinearCheckWatched` over a MEM_WRITE_WATCH
@@ -1517,6 +1885,16 @@ private:
     /// cover the whole range; unmapped gaps are emitted as uncommitted runs.
     void linear_collect_spans(usize lo, usize hi,
                               std::vector<LinearSpan>& out) const;
+    /// linear_reconcile_host_pages's phases, each called once from it, all in
+    /// linear_reservation.cpp: one decision per host page coalesced into runs,
+    /// then the software-check bits published before any hardware change.
+    struct LinearHostSpan;
+    [[gnu::always_inline]] void linear_plan_host_runs(
+        const std::vector<LinearSpan>& spans, usize guest_lo, usize guest_hi,
+        usize hp, std::vector<LinearHostSpan>& host_runs);
+    [[gnu::always_inline]] void linear_publish_mixed_checks(
+        const std::vector<LinearSpan>& spans,
+        const std::vector<LinearHostSpan>& host_runs, usize hp);
     /// True when every host page overlapping [addr, addr+size) is demand-zero
     /// fresh: the range is linear-backed and no committed guest page OUTSIDE
     /// the range shares one of those host pages. A fully-unowned host page is

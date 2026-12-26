@@ -12,6 +12,8 @@
 #include <gtest/gtest.h>
 #include <windowing/cocoa/objc_helpers.h>
 
+#include <memory>
+
 @interface VtrChromeMouseEvent : NSEvent
 @property(nonatomic, assign) NSWindow* selectedWindow;
 @property(nonatomic) NSPoint selectedPoint;
@@ -142,6 +144,47 @@ TEST(NativePresentationTest, SwapChainAboveExistingPixelsAndBelowControls) {
         bridge.update_window_pixels(top.handle, pixels.data(), 320, 240);
         EXPECT_EQ(bridge.native_presentation_view(top.handle), (__bridge void*)metal);
         check_order();
+        bridge.destroy_window(top.handle);
+    }
+}
+
+// retain_local_presentation_view hands a Vulkan swap chain its own reference
+// to the window's presentation view, which the shared_ptr's deleter releases.
+// cocoa_presentation_views.mm is not built with ARC, where a __bridge_retained
+// cast retains nothing, so each swap chain took one reference too many from
+// the view: after three (Satisfactory creating its swap chain on a 2560x1440
+// display) the view was deallocated while still in the window
+// (NSInternalInconsistencyException "has reached dealloc but still has a
+// super view").
+TEST(NativeChromeInputTest, RetainedLocalPresentationViewHoldsItsOwnReference) {
+    using namespace vitreo;
+    using namespace vitreo::windowing;
+    @autoreleasepool {
+        CocoaBridge bridge;
+        WindowData top;
+        top.handle = 0x4c102;
+        top.title = L"Retained presentation view regression";
+        top.style = WS::OVERLAPPEDWINDOW;
+        top.rect = {100, 100, 420, 340};
+        top.client_rect = {0, 0, 320, 240};
+        ASSERT_TRUE(bridge.create_window(top.handle, top).is_ok());
+        // Each bridge call drains its own pool first: the subview arrays it
+        // walks hold the view until their autorelease pool pops.
+        void* view = nullptr;
+        @autoreleasepool { view = bridge.native_presentation_view(top.handle); }
+        ASSERT_NE(view, nullptr);
+        const CFIndex before = CFGetRetainCount(static_cast<CFTypeRef>(view));
+        for (int swap_chain = 0; swap_chain < 3; ++swap_chain) {
+            std::shared_ptr<void> held;
+            @autoreleasepool { held = bridge.retain_local_presentation_view(top.handle); }
+            ASSERT_EQ(held.get(), view) << "swap chain " << swap_chain;
+            ASSERT_EQ(CFGetRetainCount(static_cast<CFTypeRef>(view)), before + 1)
+                << "swap chain " << swap_chain << " holds a reference of its own";
+            @autoreleasepool { held.reset(); }
+            ASSERT_EQ(CFGetRetainCount(static_cast<CFTypeRef>(view)), before)
+                << "swap chain " << swap_chain << " gave back only its own reference";
+        }
+        EXPECT_NE([(__bridge NSView*)view superview], nil);
         bridge.destroy_window(top.handle);
     }
 }

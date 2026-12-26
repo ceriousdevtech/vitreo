@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 //
-// WS5 Task 8: routing of GS draws between the mesh path and the three-pass
-// path on the fake backend (host-offload plan WS5).
+// Routing of GS draws between the mesh path and the three-pass path on the
+// fake backend.
 
 #include <gtest/gtest.h>
 

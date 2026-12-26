@@ -8,6 +8,49 @@
 #include "ipc/hwnd_registry.hpp"
 #include "com_test_wasapi_services_fixture.hpp"
 
+TEST_P(WasapiServicesTest, EndpointManagerOpensEmptySessionAndSharesStreamControls) {
+    auto marshaler = make_marshaler();
+    const GuestAddr endpoint = mgr_.create_mmdevice_endpoint(marshaler, {});
+    ASSERT_NE(endpoint, 0u);
+    write_guid(IID_ADDR, kIidAudioSessionManager);
+    EXPECT_EQ(invoke(&ComCoreManager::mmdevice_activate, {endpoint, IID_ADDR, 1, 0, 0}),
+              kEPointer);
+    ASSERT_EQ(invoke(&ComCoreManager::mmdevice_activate, {endpoint, IID_ADDR, 1, 0, OUT}),
+              com::S_OK);
+    const auto manager = static_cast<GuestAddr>(ptr(OUT));
+    ASSERT_NE(manager, 0u);
+    EXPECT_EQ(invoke(&ComCoreManager::audio_session_manager_query_interface,
+                     {manager, IID_ADDR, OUT}), com::S_OK);
+    EXPECT_EQ(ptr(OUT), manager);
+    EXPECT_EQ(invoke(&ComCoreManager::audio_session_manager_release, {manager}), 1u);
+
+    EXPECT_EQ(invoke(&ComCoreManager::audio_session_manager_get_control, {manager, 0, 0, 0}),
+              kEPointer);
+    ASSERT_EQ(invoke(&ComCoreManager::audio_session_manager_get_control, {manager, 0, 0, OUT}),
+              com::S_OK);
+    const auto control = static_cast<GuestAddr>(ptr(OUT));
+    ASSERT_NE(control, 0u);
+    put_wide(TEXT, u"Before stream initialization");
+    ASSERT_EQ(invoke(&ComCoreManager::audio_session_set_display_name, {control, TEXT, 0}),
+              com::S_OK);
+    ASSERT_EQ(invoke(&ComCoreManager::audio_session_manager_get_volume, {manager, 0, 0, OUT}),
+              com::S_OK);
+    const auto volume = static_cast<GuestAddr>(ptr(OUT));
+    ASSERT_NE(volume, 0u);
+    EXPECT_EQ(invoke(&ComCoreManager::audio_session_manager_release, {manager}), 0u);
+
+    const GuestAddr client = open_stream();
+    const GuestAddr stream_control = must_service(client, kIidAudioSessionControl);
+    ASSERT_EQ(invoke(&ComCoreManager::audio_session_get_display_name, {stream_control, OUT}),
+              com::S_OK);
+    EXPECT_EQ(wstr(static_cast<GuestAddr>(ptr(OUT))), u"Before stream initialization");
+    const GuestAddr stream_volume = must_service(client, kIidSimpleAudioVolume);
+    ASSERT_EQ(invoke(&ComCoreManager::simple_audio_volume_set_mute, {volume, 1, 0}), com::S_OK);
+    ASSERT_EQ(invoke(&ComCoreManager::simple_audio_volume_get_mute, {stream_volume, OUT}),
+              com::S_OK);
+    EXPECT_EQ(memory_.read_u32(OUT).value(), 1u);
+}
+
 TEST_P(WasapiServicesTest, SessionControlStateTextGroupingAndEvents) {
     const GuestAddr client = open_stream();
     const GuestAddr session = must_service(client, kIidAudioSessionControl);

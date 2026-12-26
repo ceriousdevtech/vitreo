@@ -8,6 +8,7 @@
 /// Split out of ir_frontend.cpp by pure code motion.
 
 #include "ir_frontend_internal.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 
 #include <cstdlib>
 
@@ -18,7 +19,7 @@ namespace vitreo::cpu::jit::ir {
 /// Dispatching on the encoding-specific opcode rather than a coarse "is this
 /// an ADD" is deliberate: the enumerator already says which operand shapes the
 /// decoder produced, so an unhandled form cannot fall into a handled one. The
-/// operand kinds are re-checked below anyway — this table is the first of two
+/// operand kinds are re-checked below anyway -- this table is the first of two
 /// gates, not the only one.
 [[nodiscard]] Recipe classify(Opcode opcode) noexcept {
     switch (opcode) {
@@ -68,8 +69,8 @@ namespace vitreo::cpu::jit::ir {
     // --- 8/16-bit CMP and TEST ---
     //
     // Measured after the SSE tranche: 8- and 16-bit integer
-    // forms are ~52% of all declines, and this subset — the ones needing no
-    // partial-register WRITE — is about 36%.
+    // forms are ~52% of all declines, and this subset -- the ones needing no
+    // partial-register WRITE -- is about 36%.
     case Opcode::TEST_RM8_R8:
     case Opcode::TEST_RM8_IMM8:
     case Opcode::TEST_AL_IMM8:
@@ -116,15 +117,15 @@ namespace vitreo::cpu::jit::ir {
     //
     // These two are not an arbitrary starting point: measured on the load,
     // XORPS and MOVSS are the first blocker for 3664 and 2021 blocks
-    // respectively — together 42% of all Tier 1 declines in that guest.
+    // respectively -- together 42% of all Tier 1 declines in that guest.
     case Opcode::XORPS_XMM_XMMM128:
         return {Form::XorpsRR, Op::VXor, FlagOp::None};
     case Opcode::MOVSS_XMM_XMMM32:
     case Opcode::MOVSS_XMMM32_XMM:
         return {Form::Movss, Op::VInsertLow32, FlagOp::None};
     // The whole SSE tail after XORPS/MOVSS: 148 declines, rank
-    // 18. Register-register needs no new IR at all — read one XMM, write
-    // another — which is the only reason it is worth taking at that size.
+    // 18. Register-register needs no new IR at all -- read one XMM, write
+    // another -- which is the only reason it is worth taking at that size.
     case Opcode::MOVAPS_XMM_XMMM128:
     case Opcode::MOVAPS_XMMM128_XMM:
         return {Form::MovapsRR, Op::XmmWrite, FlagOp::None};
@@ -153,7 +154,7 @@ namespace vitreo::cpu::jit::ir {
     case Opcode::TEST_RM32_R32:
         return {Form::AluCompare, Op::And, FlagOp::And32};
 
-    // --- NOT: Intel SDM Vol. 2B, NOT — "Flags Affected: None." ---
+    // --- NOT: Intel SDM Vol. 2B, NOT -- "Flags Affected: None." ---
     case Opcode::NOT_RM32:
         return {Form::Not, Op::Not, FlagOp::None};
 
@@ -189,7 +190,7 @@ namespace vitreo::cpu::jit::ir {
         return {Form::Lea, Op::Lea, FlagOp::None};
 
     // --- Control flow (M7). Terminal forms only; an in-block forward Jcc is
-    // NOT accepted, and that is load-bearing rather than incidental: the
+    // NOT accepted, and that matters: the
     // flag-demand pass finds a definition's killer with a linear scan, which
     // is sound only because a terminator ends its block. See
     // `ir::is_terminator`.
@@ -197,7 +198,7 @@ namespace vitreo::cpu::jit::ir {
     case Opcode::JMP_REL32:
         return {Form::Jmp, Op::Add, FlagOp::None};
 
-    // Indirect jump — the single most common reason a real block declined.
+    // Indirect jump -- the single most common reason a real block declined.
     // The terminator already exists (`Op::JmpIndirect`, added for RET); only
     // the frontend had to learn the opcode.
     case Opcode::JMP_RM32:
@@ -247,8 +248,8 @@ namespace vitreo::cpu::jit::ir {
 
 /// x86 condition code for a Jcc opcode, or 0xFF.
 ///
-/// The decoder's enumerators run in condition-code order — the same order as
-/// the low nibble of the `70+cc` / `0F 80+cc` encodings — so this is
+/// The decoder's enumerators run in condition-code order -- the same order as
+/// the low nibble of the `70+cc` / `0F 80+cc` encodings -- so this is
 /// subtraction rather than a 32-case switch. The static_asserts are what make
 /// that safe: an insertion or reorder in `opcodes.hpp` becomes a build failure
 /// instead of silently branching on the wrong condition, which is a
@@ -281,7 +282,7 @@ namespace {
 ///
 /// A frontend-local switch with its own variable, rather than a bit in
 /// `VITREO_JIT_IR_OPS`: that mask lives on `JitCompiler`, and this file
-/// deliberately does not depend on `jit_compiler.hpp` — that independence is
+/// deliberately does not depend on `jit_compiler.hpp` -- that independence is
 /// what lets the IR be unit-tested without a JitCompiler at all. Duplicating
 /// the mask parse here to avoid the include would be the worse trade, since a
 /// duplicated parse is the thing that silently disagrees later.
@@ -290,7 +291,7 @@ namespace {
 /// pay a getenv per instruction.
 [[nodiscard]] u32 sse_form_mask() noexcept {
     static const u32 mask = [] {
-        const char* v = std::getenv("VITREO_JIT_IR_SSE");
+        const char* v = switches::core_jit::jit_ir_sse.c_str();
         if (v == nullptr || *v == '\0') return 15u;  // every SSE form
         char* end = nullptr;
         const unsigned long parsed = std::strtoul(v, &end, 0);

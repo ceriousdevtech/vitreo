@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file ntdll_ext.cpp
-/// @brief ntdll.dll extended function stubs (WIN32-086)
+/// @file ntcreatefile_implementation.cpp
+/// @brief NtdllExtManager::nt_create_file: the NtCreateFile operation on
+///        the capsule VFS.
+///
+/// Opens or creates the file or directory and registers the guest handle.
+/// Argument decoding from the guest is in ntcreatefile_thunk.cpp.
 
 #include "winapi/system/ntdll/ntdll_ext.hpp"
+#include "winapi/system/ntdll/io/vfs_status.hpp"
 #include "winapi/system/ntdll/ntdll_internal.hpp"
 #include "winapi/system/ntdll/ntdll.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
-#include "winapi/kernel32/module/module.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/common/write_sha1_debug.hpp"
 #include "capsule/vfs/filesystem.hpp"
 
@@ -24,12 +29,7 @@
 #include <unistd.h>
 #include <sys/time.h>
 
-/// @file ntcreatefile_implementation.cpp
-/// @brief NtCreateFile Implementation
-///
-/// Closed cut from ntdll_ext.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ntdll {
 
 // =============================================================================
 // NtCreateFile Implementation
@@ -161,11 +161,12 @@ NtdllExtManager::CreateFileResult NtdllExtManager::nt_create_file(
         auto stat_result = m_vfs->stat(path);
         file_existed = stat_result.is_ok();
 
-        // If want_non_directory and it's a directory, fail
+        // STATUS_FILE_IS_A_DIRECTORY (nt_create_file_oa_probe root_with_empty_name).
+        constexpr u32 kStatusFileIsADirectory = 0xC00000BAu;
         if (file_existed && want_non_directory) {
             auto info = stat_result.value();
             if (capsule::has_attribute(info.attributes, capsule::FileAttributes::Directory)) {
-                result.status = nt_status::STATUS_OBJECT_NAME_NOT_FOUND;
+                result.status = kStatusFileIsADirectory;
                 return result;
             }
         }
@@ -250,4 +251,4 @@ NtdllExtManager::CreateFileResult NtdllExtManager::nt_create_file(
     return result;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ntdll

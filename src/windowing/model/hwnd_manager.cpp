@@ -2,6 +2,7 @@
 /// @brief HWND allocation, tracking, and hierarchy management (WINDOW-001)
 
 #include "windowing/model/hwnd_manager.hpp"
+#include "vitreo/case_fold.hpp"
 #include <algorithm>
 #include <mutex>
 #include <shared_mutex>
@@ -50,8 +51,11 @@ std::optional<HwndManager::Geometry> HwndManager::update_geometry(HWND hwnd,
     const std::function<void(WindowData&)>& update) {
     std::unique_lock lock(m_mutex);
     const auto it=m_windows.find(hwnd);if(it==m_windows.end())return std::nullopt;
+    const bool was_visible=it->second.visible;
     update(it->second);
     const auto& data=it->second;usize order=0;
+    if(data.visible!=was_visible && !data.is_message_only && m_visibility_observer)
+        m_visibility_observer(hwnd,data.visible);
     if(const auto parent=m_windows.find(data.parent);parent!=m_windows.end()) {
         const auto& children=parent->second.children;
         order=static_cast<usize>(std::find(children.begin(),children.end(),hwnd)-children.begin());
@@ -87,6 +91,39 @@ void HwndManager::set_handle_allocator(std::function<HWND()> allocator) {
 void HwndManager::set_child_order_observer(std::function<void(const ChildOrderEvent&)> observer) {
     std::unique_lock lock(m_mutex);
     m_child_order_observer=std::move(observer);
+}
+
+void HwndManager::set_visibility_observer(std::function<void(HWND, bool)> observer) {
+    std::unique_lock lock(m_mutex);
+    m_visibility_observer=std::move(observer);
+}
+
+void HwndManager::set_top_level_order_observer(
+    std::function<void(const TopLevelOrderEvent&)> observer) {
+    std::unique_lock lock(m_mutex);
+    m_top_level_order_observer = std::move(observer);
+}
+
+void HwndManager::publish_top_level_order_unlocked(std::vector<HWND> moved, HWND after) {
+    if (!m_top_level_order_observer) return;
+    TopLevelOrderEvent event;
+    event.moved = std::move(moved);
+    event.after = after;
+    const auto desktop = m_windows.find(HWND_DESKTOP);
+    if (desktop != m_windows.end()) {
+        event.topmost.reserve(desktop->second.children.size());
+        for (const HWND h : desktop->second.children) {
+            event.topmost.emplace_back(h, is_topmost_unlocked(h));
+        }
+    }
+    m_top_level_order_observer(event);
+}
+
+void HwndManager::publish_top_level_removed_unlocked(HWND hwnd) {
+    if (!m_top_level_order_observer) return;
+    TopLevelOrderEvent event;
+    event.removed = hwnd;
+    m_top_level_order_observer(event);
 }
 
 void HwndManager::child_style_changed(HWND hwnd,u32 previous_style) {
@@ -125,7 +162,7 @@ HWND HwndManager::create(const WindowData& data) {
 
     // Register as a child of the parent window. Learn (window-features
     // z-order): a new top-level (desktop) window goes at the top of its
-    // type — the topmost band for a WS_EX_TOPMOST window, otherwise just
+    // type -- the topmost band for a WS_EX_TOPMOST window, otherwise just
     // below the topmost windows; child lists keep creation order (measured,
     // s1win_api_probe gw_child_a / gw_hwndnext_c1: the first child created is
     // at the top).
@@ -139,12 +176,17 @@ HWND HwndManager::create(const WindowData& data) {
             siblings.insert(siblings.begin() + static_cast<std::ptrdiff_t>(
                                 top_of_band_unlocked(siblings, is_topmost_unlocked(h))),
                             h);
+            if (!entry.is_message_only) publish_top_level_order_unlocked({h}, HWND_TOP);
         } else {
             siblings.push_back(h);
         }
     }
     if ((entry.style&WS::CHILD) && m_child_order_observer)
         m_child_order_observer({ChildOrderAction::Append,h,entry.parent,HWND_BOTTOM});
+    // A window created without WS_VISIBLE is hidden for every process, not
+    // only this one: peers that find no published state assume visible.
+    if (!entry.is_message_only && m_visibility_observer)
+        m_visibility_observer(h,entry.visible);
     return h;
 }
 
@@ -162,8 +204,21 @@ void HwndManager::destroy(HWND hwnd) {
 
     if ((it->second.style&WS::CHILD) && m_child_order_observer)
         m_child_order_observer({ChildOrderAction::Remove,hwnd,it->second.parent,HWND_BOTTOM});
+    else if (!it->second.is_message_only && it->second.parent == HWND_DESKTOP)
+        publish_top_level_removed_unlocked(hwnd);
     remove_from_parent_unlocked(hwnd);
+    m_drawable_lifetimes.erase(hwnd);
     m_windows.erase(it);
+}
+
+std::weak_ptr<const void> HwndManager::drawable_lifetime(HWND hwnd) {
+    std::unique_lock lock(m_mutex);
+    const auto window = m_windows.find(hwnd);
+    if (hwnd == HWND_DESKTOP || window == m_windows.end() ||
+        window->second.is_message_only) return {};
+    auto& lifetime = m_drawable_lifetimes[hwnd];
+    if (!lifetime) lifetime = std::make_shared<const HWND>(hwnd);
+    return lifetime;
 }
 
 bool HwndManager::set_parent(HWND hwnd, HWND parent, HWND& previous_parent) {
@@ -185,10 +240,12 @@ bool HwndManager::set_parent(HWND hwnd, HWND parent, HWND& previous_parent) {
         if (desktop_top) {
             const usize at = top_of_band_unlocked(siblings, is_topmost_unlocked(hwnd));
             siblings.insert(siblings.begin() + static_cast<std::ptrdiff_t>(at), hwnd);
+            publish_top_level_order_unlocked({hwnd}, HWND_TOP);
         } else {
             siblings.push_back(hwnd);
         }
     }
+    if (previous_parent == HWND_DESKTOP) publish_top_level_removed_unlocked(hwnd);
     return true;
 }
 
@@ -307,7 +364,53 @@ HWND HwndManager::child_window_from_point(HWND parent, Point point,
     return point_in_parent ? parent : NULL_HWND;
 }
 
+HWND HwndManager::real_child_window_from_point(HWND parent, Point point) const {
+    constexpr ATOM kButtonOrdinal = 0x0080;
+    constexpr u32 kBsTypeMask = 0x0000000Fu;
+    constexpr u32 kBsGroupBox = 0x00000007u;
+
+    std::shared_lock lock(m_mutex);
+    const auto parent_it = m_windows.find(parent);
+    if (parent_it == m_windows.end()) return NULL_HWND;
+    const Rect& client = parent_it->second.client_rect;
+    const bool point_in_parent =
+        point.x >= client.left && point.x < client.right &&
+        point.y >= client.top && point.y < client.bottom;
+    if (parent != HWND_DESKTOP && !point_in_parent) return NULL_HWND;
+
+    HWND group_box = NULL_HWND;
+    for (HWND child : parent_it->second.children) {
+        const auto child_it = m_windows.find(child);
+        if (child_it == m_windows.end()) continue;
+        const WindowData& data = child_it->second;
+        if (!data.visible) continue;
+        if (point.x < data.rect.left || point.x >= data.rect.right ||
+            point.y < data.rect.top || point.y >= data.rect.bottom) {
+            continue;
+        }
+        const bool is_group_box = data.class_atom == kButtonOrdinal &&
+                                  (data.style & kBsTypeMask) == kBsGroupBox;
+        if (!is_group_box) return child;
+        if (group_box == NULL_HWND) group_box = child;
+    }
+    if (group_box != NULL_HWND) return group_box;
+    return point_in_parent ? parent : NULL_HWND;
+}
+
 HWND HwndManager::window_from_point(Point screen) const {
+    return window_from_point_through(screen, [](HWND, const WindowData&) { return false; });
+}
+
+HWND HwndManager::window_from_point_beneath(Point screen, const std::vector<HWND>& passed,
+                                            u32 thread_id) const {
+    return window_from_point_through(screen, [&](HWND hwnd, const WindowData& data) {
+        return data.owner_thread_id != thread_id ||
+               std::find(passed.begin(), passed.end(), hwnd) != passed.end();
+    });
+}
+
+HWND HwndManager::window_from_point_through(
+    Point screen, const std::function<bool(HWND, const WindowData&)>& see_through) const {
     constexpr u32 WS_EX_TRANSPARENT = 0x00000020;
 
     const auto contains = [](const Rect& r, Point p) {
@@ -373,7 +476,7 @@ HWND HwndManager::window_from_point(Point screen) const {
             if (deeper != NULL_HWND) {
                 return deeper;
             }
-            if (is_static_control(data)) {
+            if (is_static_control(data) || see_through(child, data)) {
                 continue;
             }
             return child;
@@ -397,7 +500,7 @@ HWND HwndManager::window_from_point(Point screen) const {
         if (child != NULL_HWND) {
             return child;
         }
-        if (is_static_control(data)) {
+        if (is_static_control(data) || see_through(top, data)) {
             continue;
         }
         return top;
@@ -501,21 +604,28 @@ bool HwndManager::set_z_order(HWND hwnd, HWND insert_after) {
             ? top_of_band_unlocked(siblings, is_topmost_unlocked(hwnd))
             : 0;
         siblings.insert(siblings.begin() + static_cast<std::ptrdiff_t>(at), hwnd);
-        if (top_level) raise_owned_above_unlocked(siblings, hwnd);
+        if (top_level) {
+            std::vector<HWND> moved = raise_owned_above_unlocked(siblings, hwnd);
+            moved.push_back(hwnd);
+            publish_top_level_order_unlocked(std::move(moved), HWND_TOP);
+        }
         return true;
     }
 
     if (insert_after == HWND_BOTTOM) {
         siblings.push_back(hwnd);
+        if (top_level) publish_top_level_order_unlocked({hwnd}, HWND_BOTTOM);
         return true;
     }
 
     auto after_it = std::find(siblings.begin(), siblings.end(), insert_after);
     siblings.insert(std::next(after_it), hwnd);
+    if (top_level) publish_top_level_order_unlocked({hwnd}, insert_after);
     return true;
 }
 
-void HwndManager::raise_owned_above_unlocked(std::vector<HWND>& siblings, HWND owner) {
+std::vector<HWND> HwndManager::raise_owned_above_unlocked(std::vector<HWND>& siblings,
+                                                          HWND owner) {
     // Learn (Window Features, "Owned Windows"): "An owned window is always
     // above its owner in the z-order." Keep the owned windows' relative order
     // and put them directly above the owner (measured, s1win_api_probe
@@ -534,12 +644,13 @@ void HwndManager::raise_owned_above_unlocked(std::vector<HWND>& siblings, HWND o
             cur = it->second.owner;
         }
     }
-    if (owned.empty()) return;
+    if (owned.empty()) return owned;
     for (HWND h : owned) {
         siblings.erase(std::remove(siblings.begin(), siblings.end(), h), siblings.end());
     }
     auto owner_it = std::find(siblings.begin(), siblings.end(), owner);
     siblings.insert(owner_it, owned.begin(), owned.end());
+    return owned;
 }
 
 bool HwndManager::set_theme_nonclient_attributes(HWND hwnd, u32 mask,
@@ -564,29 +675,6 @@ std::optional<u32> HwndManager::theme_nonclient_attributes(HWND hwnd) const {
     return it->second.theme_nonclient_flags;
 }
 
-namespace {
-
-/// Case-insensitive comparison for window class and title matching.
-///
-/// Win32 compares both case-insensitively (Microsoft Learn, FindWindowA).
-/// Restricted to ASCII case folding deliberately: full Unicode folding needs
-/// locale rules this layer does not have, and every window class that matters
-/// here is ASCII. Getting a non-ASCII class wrong would be a silent mismatch,
-/// so it compares those exactly rather than guessing.
-[[nodiscard]] bool iequals_wide(std::wstring_view a, std::wstring_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i) {
-        wchar_t ca = a[i];
-        wchar_t cb = b[i];
-        if (ca >= L'A' && ca <= L'Z') ca = static_cast<wchar_t>(ca - L'A' + L'a');
-        if (cb >= L'A' && cb <= L'Z') cb = static_cast<wchar_t>(cb - L'A' + L'a');
-        if (ca != cb) return false;
-    }
-    return true;
-}
-
-}  // namespace
-
 HWND HwndManager::find_window(std::wstring_view class_name,
                                std::wstring_view title) const {
     std::shared_lock lock(m_mutex);
@@ -599,7 +687,7 @@ HWND HwndManager::find_window(std::wstring_view class_name,
         // Class matching. `WindowData::class_name` is recorded at creation
         // (user32/classes/window_class.cpp), so the storage this used to say
         // did not exist has been there all along -- the query simply never
-        // read it and `continue`d, which made EVERY class-name lookup return
+        // read it and `continue`d, which made every class-name lookup return
         // NULL unconditionally.
         //
         // That is not a missing optimisation, it is a Win32 contract that
@@ -614,15 +702,17 @@ HWND HwndManager::find_window(std::wstring_view class_name,
         // the same two calls resolve before and after class matching works.
         //
         // Microsoft Learn, FindWindowA: the class name is compared
-        // case-insensitively, and a NULL class matches any class.
+        // case-insensitively, and a NULL class matches any class. The fold
+        // is ASCII only on purpose: non-ASCII class and title characters are
+        // compared exactly until the Windows folding rule is measured.
         if (!class_name.empty() &&
-            !iequals_wide(wd.class_name, class_name)) {
+            !ascii_iequals(wd.class_name, class_name)) {
             continue;
         }
 
         // Title matching. NULL/empty title matches any window, and the
         // comparison is case-insensitive for the same reason.
-        if (!title.empty() && !iequals_wide(wd.title, title)) {
+        if (!title.empty() && !ascii_iequals(wd.title, title)) {
             continue;
         }
 

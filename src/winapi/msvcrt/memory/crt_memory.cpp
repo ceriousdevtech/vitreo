@@ -3,10 +3,11 @@
 /// @brief msvcrt heap, exception stubs, and misc runtime thunks
 
 #include "winapi/msvcrt/memory/crt_memory.hpp"
+#include "winapi/msvcrt/msvcrt_switches.hpp"
 #include "winapi/msvcrt/runtime/cxx_eh.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "core/cpu/seh/seh32.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 
 #include <cstdio>
 
@@ -17,7 +18,7 @@
 #include <limits>
 #include <optional>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 namespace {
 
@@ -37,7 +38,7 @@ constexpr u64 kFreedHeader = 0xFFFFFFFFFFFFFFFFull;
 /// The allocator places the next block's size header at
 /// `align_up(bump + kSizeHeader, 16) - kSizeHeader`, so the span a block owns
 /// runs from its user pointer to that next header. Keying the free lists on
-/// THIS rather than on the requested size is what makes reuse exactly safe:
+/// This rather than on the requested size is what makes reuse exactly safe:
 /// capacity is always >= the request, so a recycled block can never be too
 /// small.
 [[nodiscard]] usize crt_block_capacity(usize size) noexcept {
@@ -71,7 +72,7 @@ constexpr u64 kFreedHeader = 0xFFFFFFFFFFFFFFFFull;
 /// locale facets, and EIP=0 shortly after the first present), read as
 /// guest use-after-free that a never-reusing heap tolerated. Those guests run
 /// on Windows' reusing heap, so the fault was in this allocator: crt_free
-/// accepted ANY pointer whose preceding word was readable (a HeapAlloc block
+/// accepted any pointer whose preceding word was readable (a HeapAlloc block
 /// or static data went on a free list with a garbage capacity and was later
 /// handed out), a double free listed a block twice, and _aligned_malloc
 /// stored its base pointer as 32 bits, so on x64 _aligned_free recycled a
@@ -79,8 +80,7 @@ constexpr u64 kFreedHeader = 0xFFFFFFFFFFFFFFFFull;
 /// Read per manager, NOT into a function-local static: a static caches the
 /// first answer for the process and makes the knob untestable.
 [[nodiscard]] bool crt_heap_reuse_from_env() noexcept {
-    const char* v = std::getenv("VITREO_CRT_HEAP_REUSE");
-    return !(v != nullptr && v[0] == '0' && v[1] == '\0');
+    return switches::msvcrt::crt_heap_reuse.read_now();
 }
 
 } // namespace
@@ -217,7 +217,7 @@ GuestAddr CrtMemoryManager::crt_malloc(usize size) {
     if (size == 0) size = 1;  // MSVC malloc(0) returns a unique pointer
 
     // Prefer the Win32 process heap when wired: `_get_heap_handle` returns that
-    // heap, and HeapSize/HeapWalk must see CRT blocks (09_crt.md MEDIUM).
+    // heap, and HeapSize/HeapWalk must see CRT blocks.
     if (m_win32_heap.alloc) {
         constexpr usize kMaxReq =
             std::numeric_limits<usize>::max() - 32;
@@ -450,6 +450,21 @@ void CrtMemoryManager::crt_free(GuestAddr ptr) {
     if (capacity == 0) return;
     m_heap_free_lists[capacity].push_back(ptr);
     m_heap_free_bytes += capacity;
+}
+
+GuestAddr CrtMemoryManager::crt_expand(GuestAddr ptr, usize size) {
+    if (ptr == 0) return 0;
+    if (m_win32_heap.realloc) {
+        constexpr u32 HEAP_REALLOC_IN_PLACE_ONLY = 0x10;
+        return static_cast<GuestAddr>(m_win32_heap.realloc(ptr, size, HEAP_REALLOC_IN_PLACE_ONLY));
+    }
+    std::lock_guard lock(m_heap_lock);
+    if ((ptr & 15u) != 0 || !owns_locked(ptr)) return 0;
+    const auto stored = m_memory.read_u64(ptr - kSizeHeader);
+    if (!stored.is_ok() || stored.value() == kFreedHeader) return 0;
+    if (size > stored.value()) return 0;
+    if (m_memory.write_u64(ptr - kSizeHeader, size).is_err()) return 0;
+    return ptr;
 }
 
 bool CrtMemoryManager::owns_locked(GuestAddr user_ptr) const noexcept {
@@ -773,4 +788,4 @@ GuestAddr CrtMemoryManager::crt_bsearch(GuestAddr key, GuestAddr base, usize cou
 }
 
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

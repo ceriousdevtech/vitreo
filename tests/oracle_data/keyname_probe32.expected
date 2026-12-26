@@ -1,0 +1,1205 @@
+== x86
+hkl=00000000 active=04090409
+layout_name_w ret=1 err=0 units: 30 30 30 30 30 34 30 39 0 7777
+layout_name_a ret=1 err=0 bytes: 30 30 30 30 30 34 30 39 0 77
+N 0 0 0 dead
+N 0 1 3 dead 45 73 63
+N 0 2 1 dead 31
+N 0 3 1 dead 32
+N 0 4 1 dead 33
+N 0 5 1 dead 34
+N 0 6 1 dead 35
+N 0 7 1 dead 36
+N 0 8 1 dead 37
+N 0 9 1 dead 38
+N 0 a 1 dead 39
+N 0 b 1 dead 30
+N 0 c 1 dead 2d
+N 0 d 1 dead 3d
+N 0 e 9 dead 42 61 63 6b 73 70 61 63 65
+N 0 f 3 dead 54 61 62
+N 0 10 1 dead 51
+N 0 11 1 dead 57
+N 0 12 1 dead 45
+N 0 13 1 dead 52
+N 0 14 1 dead 54
+N 0 15 1 dead 59
+N 0 16 1 dead 55
+N 0 17 1 dead 49
+N 0 18 1 dead 4f
+N 0 19 1 dead 50
+N 0 1a 1 dead 5b
+N 0 1b 1 dead 5d
+N 0 1c 5 dead 45 6e 74 65 72
+N 0 1d 4 dead 43 74 72 6c
+N 0 1e 1 dead 41
+N 0 1f 1 dead 53
+N 0 20 1 dead 44
+N 0 21 1 dead 46
+N 0 22 1 dead 47
+N 0 23 1 dead 48
+N 0 24 1 dead 4a
+N 0 25 1 dead 4b
+N 0 26 1 dead 4c
+N 0 27 1 dead 3b
+N 0 28 1 dead 27
+N 0 29 1 dead 60
+N 0 2a 5 dead 53 68 69 66 74
+N 0 2b 1 dead 5c
+N 0 2c 1 dead 5a
+N 0 2d 1 dead 58
+N 0 2e 1 dead 43
+N 0 2f 1 dead 56
+N 0 30 1 dead 42
+N 0 31 1 dead 4e
+N 0 32 1 dead 4d
+N 0 33 1 dead 2c
+N 0 34 1 dead 2e
+N 0 35 1 dead 2f
+N 0 36 11 dead 52 69 67 68 74 20 53 68 69 66 74
+N 0 37 5 dead 4e 75 6d 20 2a
+N 0 38 3 dead 41 6c 74
+N 0 39 5 dead 53 70 61 63 65
+N 0 3a 9 dead 43 61 70 73 20 4c 6f 63 6b
+N 0 3b 2 dead 46 31
+N 0 3c 2 dead 46 32
+N 0 3d 2 dead 46 33
+N 0 3e 2 dead 46 34
+N 0 3f 2 dead 46 35
+N 0 40 2 dead 46 36
+N 0 41 2 dead 46 37
+N 0 42 2 dead 46 38
+N 0 43 2 dead 46 39
+N 0 44 3 dead 46 31 30
+N 0 45 5 dead 50 61 75 73 65
+N 0 46 11 dead 53 63 72 6f 6c 6c 20 4c 6f 63 6b
+N 0 47 5 dead 4e 75 6d 20 37
+N 0 48 5 dead 4e 75 6d 20 38
+N 0 49 5 dead 4e 75 6d 20 39
+N 0 4a 5 dead 4e 75 6d 20 2d
+N 0 4b 5 dead 4e 75 6d 20 34
+N 0 4c 5 dead 4e 75 6d 20 35
+N 0 4d 5 dead 4e 75 6d 20 36
+N 0 4e 5 dead 4e 75 6d 20 2b
+N 0 4f 5 dead 4e 75 6d 20 31
+N 0 50 5 dead 4e 75 6d 20 32
+N 0 51 5 dead 4e 75 6d 20 33
+N 0 52 5 dead 4e 75 6d 20 30
+N 0 53 7 dead 4e 75 6d 20 44 65 6c
+N 0 54 7 dead 53 79 73 20 52 65 71
+N 0 55 0 dead
+N 0 56 1 dead 5c
+N 0 57 3 dead 46 31 31
+N 0 58 3 dead 46 31 32
+N 0 59 0 57
+N 0 5a 0 57
+N 0 5b 0 57
+N 0 5c 0 57
+N 0 5d 0 57
+N 0 5e 0 57
+N 0 5f 0 57
+N 0 60 0 dead
+N 0 61 0 dead
+N 0 62 0 57
+N 0 63 0 57
+N 0 64 0 57
+N 0 65 0 57
+N 0 66 0 57
+N 0 67 0 57
+N 0 68 0 57
+N 0 69 0 57
+N 0 6a 0 57
+N 0 6b 0 57
+N 0 6c 0 57
+N 0 6d 0 57
+N 0 6e 0 57
+N 0 6f 0 57
+N 0 70 0 dead
+N 0 71 0 57
+N 0 72 0 dead
+N 0 73 0 57
+N 0 74 0 dead
+N 0 75 0 dead
+N 0 76 0 57
+N 0 77 0 dead
+N 0 78 0 dead
+N 0 79 0 dead
+N 0 7a 0 dead
+N 0 7b 0 57
+N 0 7c 3 dead 46 31 33
+N 0 7d 3 dead 46 31 34
+N 0 7e 3 dead 46 31 35
+N 0 7f 3 dead 46 31 36
+N 0 80 3 dead 46 31 37
+N 0 81 3 dead 46 31 38
+N 0 82 3 dead 46 31 39
+N 0 83 3 dead 46 32 30
+N 0 84 3 dead 46 32 31
+N 0 85 3 dead 46 32 32
+N 0 86 3 dead 46 32 33
+N 0 87 3 dead 46 32 34
+N 0 88 0 dead
+N 0 89 0 dead
+N 0 8a 0 dead
+N 0 8b 0 dead
+N 0 8c 0 dead
+N 0 8d 0 dead
+N 0 8e 0 dead
+N 0 8f 0 dead
+N 0 90 0 dead
+N 0 91 0 dead
+N 0 92 0 dead
+N 0 93 0 dead
+N 0 94 0 dead
+N 0 95 0 dead
+N 0 96 0 dead
+N 0 97 0 dead
+N 0 98 0 dead
+N 0 99 0 dead
+N 0 9a 0 dead
+N 0 9b 0 dead
+N 0 9c 0 dead
+N 0 9d 0 dead
+N 0 9e 0 dead
+N 0 9f 0 dead
+N 0 a0 0 dead
+N 0 a1 0 dead
+N 0 a2 0 dead
+N 0 a3 0 dead
+N 0 a4 0 dead
+N 0 a5 0 dead
+N 0 a6 0 dead
+N 0 a7 0 dead
+N 0 a8 0 dead
+N 0 a9 0 dead
+N 0 aa 0 dead
+N 0 ab 0 dead
+N 0 ac 0 dead
+N 0 ad 0 dead
+N 0 ae 0 dead
+N 0 af 0 dead
+N 0 b0 0 dead
+N 0 b1 0 dead
+N 0 b2 0 dead
+N 0 b3 0 dead
+N 0 b4 0 dead
+N 0 b5 0 dead
+N 0 b6 0 dead
+N 0 b7 0 dead
+N 0 b8 0 dead
+N 0 b9 0 dead
+N 0 ba 0 dead
+N 0 bb 0 dead
+N 0 bc 0 dead
+N 0 bd 0 dead
+N 0 be 0 dead
+N 0 bf 0 dead
+N 0 c0 0 dead
+N 0 c1 0 dead
+N 0 c2 0 dead
+N 0 c3 0 dead
+N 0 c4 0 dead
+N 0 c5 0 dead
+N 0 c6 0 dead
+N 0 c7 0 dead
+N 0 c8 0 dead
+N 0 c9 0 dead
+N 0 ca 0 dead
+N 0 cb 0 dead
+N 0 cc 0 dead
+N 0 cd 0 dead
+N 0 ce 0 dead
+N 0 cf 0 dead
+N 0 d0 0 dead
+N 0 d1 0 dead
+N 0 d2 0 dead
+N 0 d3 0 dead
+N 0 d4 0 dead
+N 0 d5 0 dead
+N 0 d6 0 dead
+N 0 d7 0 dead
+N 0 d8 0 dead
+N 0 d9 0 dead
+N 0 da 0 dead
+N 0 db 0 dead
+N 0 dc 0 dead
+N 0 dd 0 dead
+N 0 de 0 dead
+N 0 df 0 dead
+N 0 e0 0 dead
+N 0 e1 0 dead
+N 0 e2 0 dead
+N 0 e3 0 dead
+N 0 e4 0 dead
+N 0 e5 0 dead
+N 0 e6 0 dead
+N 0 e7 0 dead
+N 0 e8 0 dead
+N 0 e9 0 dead
+N 0 ea 0 dead
+N 0 eb 0 dead
+N 0 ec 0 dead
+N 0 ed 0 dead
+N 0 ee 0 dead
+N 0 ef 0 dead
+N 0 f0 0 dead
+N 0 f1 0 dead
+N 0 f2 0 dead
+N 0 f3 0 dead
+N 0 f4 0 dead
+N 0 f5 0 dead
+N 0 f6 0 dead
+N 0 f7 0 dead
+N 0 f8 0 dead
+N 0 f9 0 dead
+N 0 fa 0 dead
+N 0 fb 0 dead
+N 0 fc 0 dead
+N 0 fd 0 dead
+N 0 fe 0 dead
+N 0 ff 0 dead
+N 1 0 0 dead
+N 1 1 1 dead 1b
+N 1 2 1 dead 31
+N 1 3 1 dead 32
+N 1 4 1 dead 33
+N 1 5 1 dead 34
+N 1 6 1 dead 35
+N 1 7 1 dead 36
+N 1 8 1 dead 37
+N 1 9 1 dead 38
+N 1 a 1 dead 39
+N 1 b 1 dead 30
+N 1 c 1 dead 2d
+N 1 d 1 dead 3d
+N 1 e 1 dead 8
+N 1 f 1 dead 9
+N 1 10 1 dead 51
+N 1 11 1 dead 57
+N 1 12 1 dead 45
+N 1 13 1 dead 52
+N 1 14 1 dead 54
+N 1 15 1 dead 59
+N 1 16 1 dead 55
+N 1 17 1 dead 49
+N 1 18 1 dead 4f
+N 1 19 1 dead 50
+N 1 1a 1 dead 5b
+N 1 1b 1 dead 5d
+N 1 1c 9 dead 4e 75 6d 20 45 6e 74 65 72
+N 1 1d 10 dead 52 69 67 68 74 20 43 74 72 6c
+N 1 1e 1 dead 41
+N 1 1f 1 dead 53
+N 1 20 1 dead 44
+N 1 21 1 dead 46
+N 1 22 1 dead 47
+N 1 23 1 dead 48
+N 1 24 1 dead 4a
+N 1 25 1 dead 4b
+N 1 26 1 dead 4c
+N 1 27 1 dead 3b
+N 1 28 1 dead 27
+N 1 29 1 dead 60
+N 1 2a 0 57
+N 1 2b 1 dead 5c
+N 1 2c 1 dead 5a
+N 1 2d 1 dead 58
+N 1 2e 1 dead 43
+N 1 2f 1 dead 56
+N 1 30 1 dead 42
+N 1 31 1 dead 4e
+N 1 32 1 dead 4d
+N 1 33 1 dead 2c
+N 1 34 1 dead 2e
+N 1 35 5 dead 4e 75 6d 20 2f
+N 1 36 0 57
+N 1 37 9 dead 50 72 6e 74 20 53 63 72 6e
+N 1 38 9 dead 52 69 67 68 74 20 41 6c 74
+N 1 39 1 dead 20
+N 1 3a 0 57
+N 1 3b 0 57
+N 1 3c 0 57
+N 1 3d 0 57
+N 1 3e 0 57
+N 1 3f 0 57
+N 1 40 0 57
+N 1 41 0 57
+N 1 42 0 57
+N 1 43 0 57
+N 1 44 0 57
+N 1 45 8 dead 4e 75 6d 20 4c 6f 63 6b
+N 1 46 5 dead 42 72 65 61 6b
+N 1 47 4 dead 48 6f 6d 65
+N 1 48 2 dead 55 70
+N 1 49 7 dead 50 61 67 65 20 55 70
+N 1 4a 1 dead 2d
+N 1 4b 4 dead 4c 65 66 74
+N 1 4c 0 57
+N 1 4d 5 dead 52 69 67 68 74
+N 1 4e 1 dead 2b
+N 1 4f 3 dead 45 6e 64
+N 1 50 4 dead 44 6f 77 6e
+N 1 51 9 dead 50 61 67 65 20 44 6f 77 6e
+N 1 52 6 dead 49 6e 73 65 72 74
+N 1 53 6 dead 44 65 6c 65 74 65
+N 1 54 4 dead 3c 30 30 3e
+N 1 55 0 dead
+N 1 56 4 dead 48 65 6c 70
+N 1 57 0 57
+N 1 58 0 57
+N 1 59 0 57
+N 1 5a 0 57
+N 1 5b 12 dead 4c 65 66 74 20 57 69 6e 64 6f 77 73
+N 1 5c 13 dead 52 69 67 68 74 20 57 69 6e 64 6f 77 73
+N 1 5d 11 dead 41 70 70 6c 69 63 61 74 69 6f 6e
+N 1 5e 0 57
+N 1 5f 0 57
+N 1 60 0 dead
+N 1 61 0 dead
+N 1 62 0 57
+N 1 63 0 57
+N 1 64 0 57
+N 1 65 0 57
+N 1 66 0 57
+N 1 67 0 57
+N 1 68 0 57
+N 1 69 0 57
+N 1 6a 0 57
+N 1 6b 0 57
+N 1 6c 0 57
+N 1 6d 0 57
+N 1 6e 0 57
+N 1 6f 0 57
+N 1 70 0 dead
+N 1 71 0 57
+N 1 72 0 dead
+N 1 73 0 57
+N 1 74 0 dead
+N 1 75 0 dead
+N 1 76 0 57
+N 1 77 0 dead
+N 1 78 0 dead
+N 1 79 0 dead
+N 1 7a 0 dead
+N 1 7b 0 57
+N 1 7c 1 dead 9
+N 1 7d 0 dead
+N 1 7e 0 57
+N 1 7f 0 dead
+N 1 80 0 dead
+N 1 81 0 dead
+N 1 82 0 dead
+N 1 83 0 dead
+N 1 84 0 dead
+N 1 85 0 dead
+N 1 86 0 dead
+N 1 87 0 dead
+N 1 88 0 dead
+N 1 89 0 dead
+N 1 8a 0 dead
+N 1 8b 0 dead
+N 1 8c 0 dead
+N 1 8d 0 dead
+N 1 8e 0 dead
+N 1 8f 0 dead
+N 1 90 0 dead
+N 1 91 0 dead
+N 1 92 0 dead
+N 1 93 0 dead
+N 1 94 0 dead
+N 1 95 0 dead
+N 1 96 0 dead
+N 1 97 0 dead
+N 1 98 0 dead
+N 1 99 0 dead
+N 1 9a 0 dead
+N 1 9b 0 dead
+N 1 9c 0 dead
+N 1 9d 0 dead
+N 1 9e 0 dead
+N 1 9f 0 dead
+N 1 a0 0 dead
+N 1 a1 0 dead
+N 1 a2 0 dead
+N 1 a3 0 dead
+N 1 a4 0 dead
+N 1 a5 0 dead
+N 1 a6 0 dead
+N 1 a7 0 dead
+N 1 a8 0 dead
+N 1 a9 0 dead
+N 1 aa 0 dead
+N 1 ab 0 dead
+N 1 ac 0 dead
+N 1 ad 0 dead
+N 1 ae 0 dead
+N 1 af 0 dead
+N 1 b0 0 dead
+N 1 b1 0 dead
+N 1 b2 0 dead
+N 1 b3 0 dead
+N 1 b4 0 dead
+N 1 b5 0 dead
+N 1 b6 0 dead
+N 1 b7 0 dead
+N 1 b8 0 dead
+N 1 b9 0 dead
+N 1 ba 0 dead
+N 1 bb 0 dead
+N 1 bc 0 dead
+N 1 bd 0 dead
+N 1 be 0 dead
+N 1 bf 0 dead
+N 1 c0 0 dead
+N 1 c1 0 dead
+N 1 c2 0 dead
+N 1 c3 0 dead
+N 1 c4 0 dead
+N 1 c5 0 dead
+N 1 c6 0 dead
+N 1 c7 0 dead
+N 1 c8 0 dead
+N 1 c9 0 dead
+N 1 ca 0 dead
+N 1 cb 0 dead
+N 1 cc 0 dead
+N 1 cd 0 dead
+N 1 ce 0 dead
+N 1 cf 0 dead
+N 1 d0 0 dead
+N 1 d1 0 dead
+N 1 d2 0 dead
+N 1 d3 0 dead
+N 1 d4 0 dead
+N 1 d5 0 dead
+N 1 d6 0 dead
+N 1 d7 0 dead
+N 1 d8 0 dead
+N 1 d9 0 dead
+N 1 da 0 dead
+N 1 db 0 dead
+N 1 dc 0 dead
+N 1 dd 0 dead
+N 1 de 0 dead
+N 1 df 0 dead
+N 1 e0 0 dead
+N 1 e1 0 dead
+N 1 e2 0 dead
+N 1 e3 0 dead
+N 1 e4 0 dead
+N 1 e5 0 dead
+N 1 e6 0 dead
+N 1 e7 0 dead
+N 1 e8 0 dead
+N 1 e9 0 dead
+N 1 ea 0 dead
+N 1 eb 0 dead
+N 1 ec 0 dead
+N 1 ed 0 dead
+N 1 ee 0 dead
+N 1 ef 0 dead
+N 1 f0 0 dead
+N 1 f1 0 dead
+N 1 f2 0 dead
+N 1 f3 0 dead
+N 1 f4 0 dead
+N 1 f5 0 dead
+N 1 f6 0 dead
+N 1 f7 0 dead
+N 1 f8 0 dead
+N 1 f9 0 dead
+N 1 fa 0 dead
+N 1 fb 0 dead
+N 1 fc 0 dead
+N 1 fd 0 dead
+N 1 fe 0 dead
+N 1 ff 0 dead
+N 2 0 0 dead
+N 2 1 3 dead 45 73 63
+N 2 2 1 dead 31
+N 2 3 1 dead 32
+N 2 4 1 dead 33
+N 2 5 1 dead 34
+N 2 6 1 dead 35
+N 2 7 1 dead 36
+N 2 8 1 dead 37
+N 2 9 1 dead 38
+N 2 a 1 dead 39
+N 2 b 1 dead 30
+N 2 c 1 dead 2d
+N 2 d 1 dead 3d
+N 2 e 9 dead 42 61 63 6b 73 70 61 63 65
+N 2 f 3 dead 54 61 62
+N 2 10 1 dead 51
+N 2 11 1 dead 57
+N 2 12 1 dead 45
+N 2 13 1 dead 52
+N 2 14 1 dead 54
+N 2 15 1 dead 59
+N 2 16 1 dead 55
+N 2 17 1 dead 49
+N 2 18 1 dead 4f
+N 2 19 1 dead 50
+N 2 1a 1 dead 5b
+N 2 1b 1 dead 5d
+N 2 1c 5 dead 45 6e 74 65 72
+N 2 1d 4 dead 43 74 72 6c
+N 2 1e 1 dead 41
+N 2 1f 1 dead 53
+N 2 20 1 dead 44
+N 2 21 1 dead 46
+N 2 22 1 dead 47
+N 2 23 1 dead 48
+N 2 24 1 dead 4a
+N 2 25 1 dead 4b
+N 2 26 1 dead 4c
+N 2 27 1 dead 3b
+N 2 28 1 dead 27
+N 2 29 1 dead 60
+N 2 2a 5 dead 53 68 69 66 74
+N 2 2b 1 dead 5c
+N 2 2c 1 dead 5a
+N 2 2d 1 dead 58
+N 2 2e 1 dead 43
+N 2 2f 1 dead 56
+N 2 30 1 dead 42
+N 2 31 1 dead 4e
+N 2 32 1 dead 4d
+N 2 33 1 dead 2c
+N 2 34 1 dead 2e
+N 2 35 1 dead 2f
+N 2 36 5 dead 53 68 69 66 74
+N 2 37 5 dead 4e 75 6d 20 2a
+N 2 38 3 dead 41 6c 74
+N 2 39 5 dead 53 70 61 63 65
+N 2 3a 9 dead 43 61 70 73 20 4c 6f 63 6b
+N 2 3b 2 dead 46 31
+N 2 3c 2 dead 46 32
+N 2 3d 2 dead 46 33
+N 2 3e 2 dead 46 34
+N 2 3f 2 dead 46 35
+N 2 40 2 dead 46 36
+N 2 41 2 dead 46 37
+N 2 42 2 dead 46 38
+N 2 43 2 dead 46 39
+N 2 44 3 dead 46 31 30
+N 2 45 5 dead 50 61 75 73 65
+N 2 46 11 dead 53 63 72 6f 6c 6c 20 4c 6f 63 6b
+N 2 47 5 dead 4e 75 6d 20 37
+N 2 48 5 dead 4e 75 6d 20 38
+N 2 49 5 dead 4e 75 6d 20 39
+N 2 4a 5 dead 4e 75 6d 20 2d
+N 2 4b 5 dead 4e 75 6d 20 34
+N 2 4c 5 dead 4e 75 6d 20 35
+N 2 4d 5 dead 4e 75 6d 20 36
+N 2 4e 5 dead 4e 75 6d 20 2b
+N 2 4f 5 dead 4e 75 6d 20 31
+N 2 50 5 dead 4e 75 6d 20 32
+N 2 51 5 dead 4e 75 6d 20 33
+N 2 52 5 dead 4e 75 6d 20 30
+N 2 53 7 dead 4e 75 6d 20 44 65 6c
+N 2 54 7 dead 53 79 73 20 52 65 71
+N 2 55 0 dead
+N 2 56 1 dead 5c
+N 2 57 3 dead 46 31 31
+N 2 58 3 dead 46 31 32
+N 2 59 0 57
+N 2 5a 0 57
+N 2 5b 0 57
+N 2 5c 0 57
+N 2 5d 0 57
+N 2 5e 0 57
+N 2 5f 0 57
+N 2 60 0 dead
+N 2 61 0 dead
+N 2 62 0 57
+N 2 63 0 57
+N 2 64 0 57
+N 2 65 0 57
+N 2 66 0 57
+N 2 67 0 57
+N 2 68 0 57
+N 2 69 0 57
+N 2 6a 0 57
+N 2 6b 0 57
+N 2 6c 0 57
+N 2 6d 0 57
+N 2 6e 0 57
+N 2 6f 0 57
+N 2 70 0 dead
+N 2 71 0 57
+N 2 72 0 dead
+N 2 73 0 57
+N 2 74 0 dead
+N 2 75 0 dead
+N 2 76 0 57
+N 2 77 0 dead
+N 2 78 0 dead
+N 2 79 0 dead
+N 2 7a 0 dead
+N 2 7b 0 57
+N 2 7c 3 dead 46 31 33
+N 2 7d 3 dead 46 31 34
+N 2 7e 3 dead 46 31 35
+N 2 7f 3 dead 46 31 36
+N 2 80 3 dead 46 31 37
+N 2 81 3 dead 46 31 38
+N 2 82 3 dead 46 31 39
+N 2 83 3 dead 46 32 30
+N 2 84 3 dead 46 32 31
+N 2 85 3 dead 46 32 32
+N 2 86 3 dead 46 32 33
+N 2 87 3 dead 46 32 34
+N 2 88 0 dead
+N 2 89 0 dead
+N 2 8a 0 dead
+N 2 8b 0 dead
+N 2 8c 0 dead
+N 2 8d 0 dead
+N 2 8e 0 dead
+N 2 8f 0 dead
+N 2 90 0 dead
+N 2 91 0 dead
+N 2 92 0 dead
+N 2 93 0 dead
+N 2 94 0 dead
+N 2 95 0 dead
+N 2 96 0 dead
+N 2 97 0 dead
+N 2 98 0 dead
+N 2 99 0 dead
+N 2 9a 0 dead
+N 2 9b 0 dead
+N 2 9c 0 dead
+N 2 9d 0 dead
+N 2 9e 0 dead
+N 2 9f 0 dead
+N 2 a0 0 dead
+N 2 a1 0 dead
+N 2 a2 0 dead
+N 2 a3 0 dead
+N 2 a4 0 dead
+N 2 a5 0 dead
+N 2 a6 0 dead
+N 2 a7 0 dead
+N 2 a8 0 dead
+N 2 a9 0 dead
+N 2 aa 0 dead
+N 2 ab 0 dead
+N 2 ac 0 dead
+N 2 ad 0 dead
+N 2 ae 0 dead
+N 2 af 0 dead
+N 2 b0 0 dead
+N 2 b1 0 dead
+N 2 b2 0 dead
+N 2 b3 0 dead
+N 2 b4 0 dead
+N 2 b5 0 dead
+N 2 b6 0 dead
+N 2 b7 0 dead
+N 2 b8 0 dead
+N 2 b9 0 dead
+N 2 ba 0 dead
+N 2 bb 0 dead
+N 2 bc 0 dead
+N 2 bd 0 dead
+N 2 be 0 dead
+N 2 bf 0 dead
+N 2 c0 0 dead
+N 2 c1 0 dead
+N 2 c2 0 dead
+N 2 c3 0 dead
+N 2 c4 0 dead
+N 2 c5 0 dead
+N 2 c6 0 dead
+N 2 c7 0 dead
+N 2 c8 0 dead
+N 2 c9 0 dead
+N 2 ca 0 dead
+N 2 cb 0 dead
+N 2 cc 0 dead
+N 2 cd 0 dead
+N 2 ce 0 dead
+N 2 cf 0 dead
+N 2 d0 0 dead
+N 2 d1 0 dead
+N 2 d2 0 dead
+N 2 d3 0 dead
+N 2 d4 0 dead
+N 2 d5 0 dead
+N 2 d6 0 dead
+N 2 d7 0 dead
+N 2 d8 0 dead
+N 2 d9 0 dead
+N 2 da 0 dead
+N 2 db 0 dead
+N 2 dc 0 dead
+N 2 dd 0 dead
+N 2 de 0 dead
+N 2 df 0 dead
+N 2 e0 0 dead
+N 2 e1 0 dead
+N 2 e2 0 dead
+N 2 e3 0 dead
+N 2 e4 0 dead
+N 2 e5 0 dead
+N 2 e6 0 dead
+N 2 e7 0 dead
+N 2 e8 0 dead
+N 2 e9 0 dead
+N 2 ea 0 dead
+N 2 eb 0 dead
+N 2 ec 0 dead
+N 2 ed 0 dead
+N 2 ee 0 dead
+N 2 ef 0 dead
+N 2 f0 0 dead
+N 2 f1 0 dead
+N 2 f2 0 dead
+N 2 f3 0 dead
+N 2 f4 0 dead
+N 2 f5 0 dead
+N 2 f6 0 dead
+N 2 f7 0 dead
+N 2 f8 0 dead
+N 2 f9 0 dead
+N 2 fa 0 dead
+N 2 fb 0 dead
+N 2 fc 0 dead
+N 2 fd 0 dead
+N 2 fe 0 dead
+N 2 ff 0 dead
+N 3 0 0 dead
+N 3 1 1 dead 1b
+N 3 2 1 dead 31
+N 3 3 1 dead 32
+N 3 4 1 dead 33
+N 3 5 1 dead 34
+N 3 6 1 dead 35
+N 3 7 1 dead 36
+N 3 8 1 dead 37
+N 3 9 1 dead 38
+N 3 a 1 dead 39
+N 3 b 1 dead 30
+N 3 c 1 dead 2d
+N 3 d 1 dead 3d
+N 3 e 1 dead 8
+N 3 f 1 dead 9
+N 3 10 1 dead 51
+N 3 11 1 dead 57
+N 3 12 1 dead 45
+N 3 13 1 dead 52
+N 3 14 1 dead 54
+N 3 15 1 dead 59
+N 3 16 1 dead 55
+N 3 17 1 dead 49
+N 3 18 1 dead 4f
+N 3 19 1 dead 50
+N 3 1a 1 dead 5b
+N 3 1b 1 dead 5d
+N 3 1c 9 dead 4e 75 6d 20 45 6e 74 65 72
+N 3 1d 4 dead 43 74 72 6c
+N 3 1e 1 dead 41
+N 3 1f 1 dead 53
+N 3 20 1 dead 44
+N 3 21 1 dead 46
+N 3 22 1 dead 47
+N 3 23 1 dead 48
+N 3 24 1 dead 4a
+N 3 25 1 dead 4b
+N 3 26 1 dead 4c
+N 3 27 1 dead 3b
+N 3 28 1 dead 27
+N 3 29 1 dead 60
+N 3 2a 0 57
+N 3 2b 1 dead 5c
+N 3 2c 1 dead 5a
+N 3 2d 1 dead 58
+N 3 2e 1 dead 43
+N 3 2f 1 dead 56
+N 3 30 1 dead 42
+N 3 31 1 dead 4e
+N 3 32 1 dead 4d
+N 3 33 1 dead 2c
+N 3 34 1 dead 2e
+N 3 35 5 dead 4e 75 6d 20 2f
+N 3 36 0 57
+N 3 37 9 dead 50 72 6e 74 20 53 63 72 6e
+N 3 38 3 dead 41 6c 74
+N 3 39 1 dead 20
+N 3 3a 0 57
+N 3 3b 0 57
+N 3 3c 0 57
+N 3 3d 0 57
+N 3 3e 0 57
+N 3 3f 0 57
+N 3 40 0 57
+N 3 41 0 57
+N 3 42 0 57
+N 3 43 0 57
+N 3 44 0 57
+N 3 45 8 dead 4e 75 6d 20 4c 6f 63 6b
+N 3 46 5 dead 42 72 65 61 6b
+N 3 47 4 dead 48 6f 6d 65
+N 3 48 2 dead 55 70
+N 3 49 7 dead 50 61 67 65 20 55 70
+N 3 4a 1 dead 2d
+N 3 4b 4 dead 4c 65 66 74
+N 3 4c 0 57
+N 3 4d 5 dead 52 69 67 68 74
+N 3 4e 1 dead 2b
+N 3 4f 3 dead 45 6e 64
+N 3 50 4 dead 44 6f 77 6e
+N 3 51 9 dead 50 61 67 65 20 44 6f 77 6e
+N 3 52 6 dead 49 6e 73 65 72 74
+N 3 53 6 dead 44 65 6c 65 74 65
+N 3 54 4 dead 3c 30 30 3e
+N 3 55 0 dead
+N 3 56 4 dead 48 65 6c 70
+N 3 57 0 57
+N 3 58 0 57
+N 3 59 0 57
+N 3 5a 0 57
+N 3 5b 12 dead 4c 65 66 74 20 57 69 6e 64 6f 77 73
+N 3 5c 13 dead 52 69 67 68 74 20 57 69 6e 64 6f 77 73
+N 3 5d 11 dead 41 70 70 6c 69 63 61 74 69 6f 6e
+N 3 5e 0 57
+N 3 5f 0 57
+N 3 60 0 dead
+N 3 61 0 dead
+N 3 62 0 57
+N 3 63 0 57
+N 3 64 0 57
+N 3 65 0 57
+N 3 66 0 57
+N 3 67 0 57
+N 3 68 0 57
+N 3 69 0 57
+N 3 6a 0 57
+N 3 6b 0 57
+N 3 6c 0 57
+N 3 6d 0 57
+N 3 6e 0 57
+N 3 6f 0 57
+N 3 70 0 dead
+N 3 71 0 57
+N 3 72 0 dead
+N 3 73 0 57
+N 3 74 0 dead
+N 3 75 0 dead
+N 3 76 0 57
+N 3 77 0 dead
+N 3 78 0 dead
+N 3 79 0 dead
+N 3 7a 0 dead
+N 3 7b 0 57
+N 3 7c 1 dead 9
+N 3 7d 0 dead
+N 3 7e 0 57
+N 3 7f 0 dead
+N 3 80 0 dead
+N 3 81 0 dead
+N 3 82 0 dead
+N 3 83 0 dead
+N 3 84 0 dead
+N 3 85 0 dead
+N 3 86 0 dead
+N 3 87 0 dead
+N 3 88 0 dead
+N 3 89 0 dead
+N 3 8a 0 dead
+N 3 8b 0 dead
+N 3 8c 0 dead
+N 3 8d 0 dead
+N 3 8e 0 dead
+N 3 8f 0 dead
+N 3 90 0 dead
+N 3 91 0 dead
+N 3 92 0 dead
+N 3 93 0 dead
+N 3 94 0 dead
+N 3 95 0 dead
+N 3 96 0 dead
+N 3 97 0 dead
+N 3 98 0 dead
+N 3 99 0 dead
+N 3 9a 0 dead
+N 3 9b 0 dead
+N 3 9c 0 dead
+N 3 9d 0 dead
+N 3 9e 0 dead
+N 3 9f 0 dead
+N 3 a0 0 dead
+N 3 a1 0 dead
+N 3 a2 0 dead
+N 3 a3 0 dead
+N 3 a4 0 dead
+N 3 a5 0 dead
+N 3 a6 0 dead
+N 3 a7 0 dead
+N 3 a8 0 dead
+N 3 a9 0 dead
+N 3 aa 0 dead
+N 3 ab 0 dead
+N 3 ac 0 dead
+N 3 ad 0 dead
+N 3 ae 0 dead
+N 3 af 0 dead
+N 3 b0 0 dead
+N 3 b1 0 dead
+N 3 b2 0 dead
+N 3 b3 0 dead
+N 3 b4 0 dead
+N 3 b5 0 dead
+N 3 b6 0 dead
+N 3 b7 0 dead
+N 3 b8 0 dead
+N 3 b9 0 dead
+N 3 ba 0 dead
+N 3 bb 0 dead
+N 3 bc 0 dead
+N 3 bd 0 dead
+N 3 be 0 dead
+N 3 bf 0 dead
+N 3 c0 0 dead
+N 3 c1 0 dead
+N 3 c2 0 dead
+N 3 c3 0 dead
+N 3 c4 0 dead
+N 3 c5 0 dead
+N 3 c6 0 dead
+N 3 c7 0 dead
+N 3 c8 0 dead
+N 3 c9 0 dead
+N 3 ca 0 dead
+N 3 cb 0 dead
+N 3 cc 0 dead
+N 3 cd 0 dead
+N 3 ce 0 dead
+N 3 cf 0 dead
+N 3 d0 0 dead
+N 3 d1 0 dead
+N 3 d2 0 dead
+N 3 d3 0 dead
+N 3 d4 0 dead
+N 3 d5 0 dead
+N 3 d6 0 dead
+N 3 d7 0 dead
+N 3 d8 0 dead
+N 3 d9 0 dead
+N 3 da 0 dead
+N 3 db 0 dead
+N 3 dc 0 dead
+N 3 dd 0 dead
+N 3 de 0 dead
+N 3 df 0 dead
+N 3 e0 0 dead
+N 3 e1 0 dead
+N 3 e2 0 dead
+N 3 e3 0 dead
+N 3 e4 0 dead
+N 3 e5 0 dead
+N 3 e6 0 dead
+N 3 e7 0 dead
+N 3 e8 0 dead
+N 3 e9 0 dead
+N 3 ea 0 dead
+N 3 eb 0 dead
+N 3 ec 0 dead
+N 3 ed 0 dead
+N 3 ee 0 dead
+N 3 ef 0 dead
+N 3 f0 0 dead
+N 3 f1 0 dead
+N 3 f2 0 dead
+N 3 f3 0 dead
+N 3 f4 0 dead
+N 3 f5 0 dead
+N 3 f6 0 dead
+N 3 f7 0 dead
+N 3 f8 0 dead
+N 3 f9 0 dead
+N 3 fa 0 dead
+N 3 fb 0 dead
+N 3 fc 0 dead
+N 3 fd 0 dead
+N 3 fe 0 dead
+N 3 ff 0 dead
+X 1dffff 4 43 74 72 6c
+X 11dffff 10 52 69 67 68 74 20 43 74 72 6c
+X 41d0000 4 43 74 72 6c
+X 51d0000 10 52 69 67 68 74 20 43 74 72 6c
+X 81d0000 4 43 74 72 6c
+X 91d0000 10 52 69 67 68 74 20 43 74 72 6c
+X 101d0000 4 43 74 72 6c
+X 111d0000 10 52 69 67 68 74 20 43 74 72 6c
+X 201d0000 4 43 74 72 6c
+X 211d0000 10 52 69 67 68 74 20 43 74 72 6c
+X 401d0000 4 43 74 72 6c
+X 411d0000 10 52 69 67 68 74 20 43 74 72 6c
+X 801d0000 4 43 74 72 6c
+X 811d0000 10 52 69 67 68 74 20 43 74 72 6c
+X fc1dffff 4 43 74 72 6c
+X fd1dffff 10 52 69 67 68 74 20 43 74 72 6c
+X 2affff 5 53 68 69 66 74
+X 12affff 0
+X 42a0000 5 53 68 69 66 74
+X 52a0000 0
+X 82a0000 5 53 68 69 66 74
+X 92a0000 0
+X 102a0000 5 53 68 69 66 74
+X 112a0000 0
+X 202a0000 5 53 68 69 66 74
+X 212a0000 0
+X 402a0000 5 53 68 69 66 74
+X 412a0000 0
+X 802a0000 5 53 68 69 66 74
+X 812a0000 0
+X fc2affff 5 53 68 69 66 74
+X fd2affff 0
+X 36ffff 11 52 69 67 68 74 20 53 68 69 66 74
+X 136ffff 0
+X 4360000 11 52 69 67 68 74 20 53 68 69 66 74
+X 5360000 0
+X 8360000 11 52 69 67 68 74 20 53 68 69 66 74
+X 9360000 0
+X 10360000 11 52 69 67 68 74 20 53 68 69 66 74
+X 11360000 0
+X 20360000 11 52 69 67 68 74 20 53 68 69 66 74
+X 21360000 0
+X 40360000 11 52 69 67 68 74 20 53 68 69 66 74
+X 41360000 0
+X 80360000 11 52 69 67 68 74 20 53 68 69 66 74
+X 81360000 0
+X fc36ffff 11 52 69 67 68 74 20 53 68 69 66 74
+X fd36ffff 0
+X 38ffff 3 41 6c 74
+X 138ffff 9 52 69 67 68 74 20 41 6c 74
+X 4380000 3 41 6c 74
+X 5380000 9 52 69 67 68 74 20 41 6c 74
+X 8380000 3 41 6c 74
+X 9380000 9 52 69 67 68 74 20 41 6c 74
+X 10380000 3 41 6c 74
+X 11380000 9 52 69 67 68 74 20 41 6c 74
+X 20380000 3 41 6c 74
+X 21380000 9 52 69 67 68 74 20 41 6c 74
+X 40380000 3 41 6c 74
+X 41380000 9 52 69 67 68 74 20 41 6c 74
+X 80380000 3 41 6c 74
+X 81380000 9 52 69 67 68 74 20 41 6c 74
+X fc38ffff 3 41 6c 74
+X fd38ffff 9 52 69 67 68 74 20 41 6c 74
+X 1cffff 5 45 6e 74 65 72
+X 11cffff 9 4e 75 6d 20 45 6e 74 65 72
+X 41c0000 5 45 6e 74 65 72
+X 51c0000 9 4e 75 6d 20 45 6e 74 65 72
+X 81c0000 5 45 6e 74 65 72
+X 91c0000 9 4e 75 6d 20 45 6e 74 65 72
+X 101c0000 5 45 6e 74 65 72
+X 111c0000 9 4e 75 6d 20 45 6e 74 65 72
+X 201c0000 5 45 6e 74 65 72
+X 211c0000 9 4e 75 6d 20 45 6e 74 65 72
+X 401c0000 5 45 6e 74 65 72
+X 411c0000 9 4e 75 6d 20 45 6e 74 65 72
+X 801c0000 5 45 6e 74 65 72
+X 811c0000 9 4e 75 6d 20 45 6e 74 65 72
+X fc1cffff 5 45 6e 74 65 72
+X fd1cffff 9 4e 75 6d 20 45 6e 74 65 72
+X 47ffff 5 4e 75 6d 20 37
+X 147ffff 4 48 6f 6d 65
+X 4470000 5 4e 75 6d 20 37
+X 5470000 4 48 6f 6d 65
+X 8470000 5 4e 75 6d 20 37
+X 9470000 4 48 6f 6d 65
+X 10470000 5 4e 75 6d 20 37
+X 11470000 4 48 6f 6d 65
+X 20470000 5 4e 75 6d 20 37
+X 21470000 4 48 6f 6d 65
+X 40470000 5 4e 75 6d 20 37
+X 41470000 4 48 6f 6d 65
+X 80470000 5 4e 75 6d 20 37
+X 81470000 4 48 6f 6d 65
+X fc47ffff 5 4e 75 6d 20 37
+X fd47ffff 4 48 6f 6d 65
+X 35ffff 1 2f
+X 135ffff 5 4e 75 6d 20 2f
+X 4350000 1 2f
+X 5350000 5 4e 75 6d 20 2f
+X 8350000 1 2f
+X 9350000 5 4e 75 6d 20 2f
+X 10350000 1 2f
+X 11350000 5 4e 75 6d 20 2f
+X 20350000 1 2f
+X 21350000 5 4e 75 6d 20 2f
+X 40350000 1 2f
+X 41350000 5 4e 75 6d 20 2f
+X 80350000 1 2f
+X 81350000 5 4e 75 6d 20 2f
+X fc35ffff 1 2f
+X fd35ffff 5 4e 75 6d 20 2f
+X 45ffff 5 50 61 75 73 65
+X 145ffff 8 4e 75 6d 20 4c 6f 63 6b
+X 4450000 5 50 61 75 73 65
+X 5450000 8 4e 75 6d 20 4c 6f 63 6b
+X 8450000 5 50 61 75 73 65
+X 9450000 8 4e 75 6d 20 4c 6f 63 6b
+X 10450000 5 50 61 75 73 65
+X 11450000 8 4e 75 6d 20 4c 6f 63 6b
+X 20450000 5 50 61 75 73 65
+X 21450000 8 4e 75 6d 20 4c 6f 63 6b
+X 40450000 5 50 61 75 73 65
+X 41450000 8 4e 75 6d 20 4c 6f 63 6b
+X 80450000 5 50 61 75 73 65
+X 81450000 8 4e 75 6d 20 4c 6f 63 6b
+X fc45ffff 5 50 61 75 73 65
+X fd45ffff 8 4e 75 6d 20 4c 6f 63 6b
+bufw lp=2a0000 cch=-1 ret=0 err=998 units: 7777 7777 7777 7777 7777 7777 7777 7777
+bufa lp=2a0000 cch=-1 ret=0 err=8 bytes: 77 77 77 77 77 77 77 77
+bufw lp=2a0000 cch=0 ret=0 err=57005 units: 7777 7777 7777 7777 7777 7777 7777 7777
+bufa lp=2a0000 cch=0 ret=0 err=57005 bytes: 0 77 77 77 77 77 77 77
+bufw lp=2a0000 cch=1 ret=0 err=57005 units: 0 7777 7777 7777 7777 7777 7777 7777
+bufa lp=2a0000 cch=1 ret=0 err=57005 bytes: 0 77 77 77 77 77 77 77
+bufw lp=2a0000 cch=2 ret=1 err=57005 units: 53 0 7777 7777 7777 7777 7777 7777
+bufa lp=2a0000 cch=2 ret=1 err=57005 bytes: 53 0 77 77 77 77 77 77
+bufw lp=2a0000 cch=3 ret=2 err=57005 units: 53 68 0 7777 7777 7777 7777 7777
+bufa lp=2a0000 cch=3 ret=2 err=57005 bytes: 53 68 0 77 77 77 77 77
+bufw lp=2a0000 cch=5 ret=4 err=57005 units: 53 68 69 66 0 7777 7777 7777
+bufa lp=2a0000 cch=5 ret=4 err=57005 bytes: 53 68 69 66 0 77 77 77
+bufw lp=2a0000 cch=6 ret=5 err=57005 units: 53 68 69 66 74 0 7777 7777
+bufa lp=2a0000 cch=6 ret=5 err=57005 bytes: 53 68 69 66 74 0 77 77
+bufw lp=2a0000 cch=7 ret=5 err=57005 units: 53 68 69 66 74 0 7777 7777
+bufa lp=2a0000 cch=7 ret=5 err=57005 bytes: 53 68 69 66 74 0 77 77
+bufw lp=0 cch=-1 ret=0 err=998 units: 7777 7777 7777 7777 7777 7777 7777 7777
+bufa lp=0 cch=-1 ret=0 err=8 bytes: 77 77 77 77 77 77 77 77
+bufw lp=0 cch=0 ret=0 err=57005 units: 7777 7777 7777 7777 7777 7777 7777 7777
+bufa lp=0 cch=0 ret=0 err=57005 bytes: 0 77 77 77 77 77 77 77
+bufw lp=0 cch=1 ret=0 err=57005 units: 7777 7777 7777 7777 7777 7777 7777 7777
+bufa lp=0 cch=1 ret=0 err=57005 bytes: 0 77 77 77 77 77 77 77
+bufw lp=0 cch=2 ret=0 err=57005 units: 7777 7777 7777 7777 7777 7777 7777 7777
+bufa lp=0 cch=2 ret=0 err=57005 bytes: 0 77 77 77 77 77 77 77
+bufw lp=0 cch=3 ret=0 err=57005 units: 7777 7777 7777 7777 7777 7777 7777 7777
+bufa lp=0 cch=3 ret=0 err=57005 bytes: 0 77 77 77 77 77 77 77
+bufw lp=0 cch=5 ret=0 err=57005 units: 7777 7777 7777 7777 7777 7777 7777 7777
+bufa lp=0 cch=5 ret=0 err=57005 bytes: 0 77 77 77 77 77 77 77
+bufw lp=0 cch=6 ret=0 err=57005 units: 7777 7777 7777 7777 7777 7777 7777 7777
+bufa lp=0 cch=6 ret=0 err=57005 bytes: 0 77 77 77 77 77 77 77
+bufw lp=0 cch=7 ret=0 err=57005 units: 7777 7777 7777 7777 7777 7777 7777 7777
+bufa lp=0 cch=7 ret=0 err=57005 bytes: 0 77 77 77 77 77 77 77
+bufw lp=540000 cch=-1 ret=0 err=998 units: 7777 7777 7777 7777 7777 7777 7777 7777
+bufa lp=540000 cch=-1 ret=0 err=8 bytes: 77 77 77 77 77 77 77 77
+bufw lp=540000 cch=0 ret=0 err=57005 units: 7777 7777 7777 7777 7777 7777 7777 7777
+bufa lp=540000 cch=0 ret=0 err=57005 bytes: 0 77 77 77 77 77 77 77
+bufw lp=540000 cch=1 ret=0 err=57005 units: 0 7777 7777 7777 7777 7777 7777 7777
+bufa lp=540000 cch=1 ret=0 err=57005 bytes: 0 77 77 77 77 77 77 77
+bufw lp=540000 cch=2 ret=1 err=57005 units: 53 0 7777 7777 7777 7777 7777 7777
+bufa lp=540000 cch=2 ret=1 err=57005 bytes: 53 0 77 77 77 77 77 77
+bufw lp=540000 cch=3 ret=2 err=57005 units: 53 79 0 7777 7777 7777 7777 7777
+bufa lp=540000 cch=3 ret=2 err=57005 bytes: 53 79 0 77 77 77 77 77
+bufw lp=540000 cch=5 ret=4 err=57005 units: 53 79 73 20 0 7777 7777 7777
+bufa lp=540000 cch=5 ret=4 err=57005 bytes: 53 79 73 20 0 77 77 77
+bufw lp=540000 cch=6 ret=5 err=57005 units: 53 79 73 20 52 0 7777 7777
+bufa lp=540000 cch=6 ret=5 err=57005 bytes: 53 79 73 20 52 0 77 77
+bufw lp=540000 cch=7 ret=6 err=57005 units: 53 79 73 20 52 65 0 7777
+bufa lp=540000 cch=7 ret=6 err=57005 bytes: 53 79 73 20 52 65 0 77
+done

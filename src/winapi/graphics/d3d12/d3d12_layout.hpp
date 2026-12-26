@@ -24,16 +24,13 @@
 
 #include <functional>
 #include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo {
 class GuestMemory;
 }
 
-namespace vitreo::winapi {
-class Marshaler;
-}
-
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 // d3d12.h (SDK 10.0.26100.0) constants.
 inline constexpr u32 TEXTURE_DATA_PITCH_ALIGNMENT = 256;
@@ -190,6 +187,11 @@ struct LayoutCaps {
     /// accepted); without it both dimensions are multiples of the block.
     bool unaligned_block_textures{false};
 };
+
+/// The public allocation size and alignment of an already validated texture.
+[[nodiscard]] bool texture_allocation(const ResourceDesc& desc,
+                                      const LayoutCaps& caps, u64& size,
+                                      u64& alignment);
 
 /// SizeInBytes WARP returns for a buffer wider than the device's limit
 /// (measured on both bitnesses: UINT64_MAX rounded down to 64 KiB, with the

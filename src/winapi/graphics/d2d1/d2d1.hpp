@@ -13,21 +13,19 @@
 #include <utility>
 #include <vector>
 #include <vitreo/common.hpp>
+#include "winapi/fwd.hpp"
 namespace vitreo {
 class GuestMemory;
 }
 namespace vitreo::graphics {
 class GraphicsBackendDevice;
 }
-namespace vitreo::winapi {
-class Marshaler;
-class GdiManager;
-class DWriteManager;
+namespace vitreo::winapi::inline d2d1 {
 class D2DManager {
 public:
   D2DManager(GuestMemory &, bool is_64bit, GdiManager * = nullptr);
   ~D2DManager();
-  bool set_backend(graphics::GraphicsBackendDevice *);
+  bool set_backend(::vitreo::graphics::GraphicsBackendDevice *);
   using GuestInterfaceCall =
       std::function<u32(Marshaler &, GuestAddr, u32, const u64 *, usize)>;
   void set_guest_interface_call(GuestInterfaceCall);
@@ -76,7 +74,7 @@ private:
   bool m_is_64bit;
   bool m_bound{false};
   GdiManager *m_gdi;
-  graphics::GraphicsBackendDevice *m_backend{nullptr};
+  ::vitreo::graphics::GraphicsBackendDevice *m_backend{nullptr};
   GuestInterfaceCall m_guest_interface_call;
   std::mutex m_mutex;
   std::unordered_map<GuestAddr, Factory> m_factories;
@@ -94,6 +92,25 @@ private:
   void create_bitmap_from_wic(Marshaler &, GuestAddr target);
   void draw_bitmap(Marshaler &, Resource &);
   void draw_geometry(Marshaler &,Resource&,bool stroke);
+  /// target_method_locked's per-method phases (d2d1_render.cpp). Each has
+  /// internal linkage; the common-path ones with one call site are always
+  /// inlined back into the dispatcher, which runs under m_mutex.
+  __attribute__((internal_linkage))
+  void target_finish(Marshaler &, Target &, bool end);
+  __attribute__((internal_linkage))
+  void target_is_supported(Marshaler &, const Target &);
+  [[gnu::always_inline]] __attribute__((internal_linkage))
+  void target_bind_dc(Marshaler &, Target &);
+  [[gnu::always_inline]] __attribute__((internal_linkage))
+  void target_create_solid_color_brush(Marshaler &, Resource &);
+  [[gnu::always_inline]] __attribute__((internal_linkage))
+  void target_begin_draw(Target &);
+  [[gnu::always_inline]] __attribute__((internal_linkage))
+  void target_push_axis_aligned_clip(Marshaler &, Target &);
+  [[gnu::always_inline]] __attribute__((internal_linkage))
+  void target_fill(Marshaler &, Resource &, Target &, usize slot);
+  __attribute__((internal_linkage))
+  void target_unavailable(Marshaler &, Target &, usize slot);
   /// Coverage fill of device-space edges with a premultiplied colour, on
   /// the target's GPU surface or CPU pixels (geometry, text decorations).
   void fill_device_edges(Target &, const std::vector<std::array<float, 4>> &edges,
@@ -118,4 +135,4 @@ private:
   bool read_iid(Marshaler &, GuestAddr, std::array<u8, 16> &);
 };
 DllExports create_d2d1_thunks(D2DManager &);
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d2d1

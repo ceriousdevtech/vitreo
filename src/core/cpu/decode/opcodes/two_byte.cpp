@@ -6,7 +6,468 @@
 
 namespace vitreo::cpu::decode {
 
-DecodeError decode_two_byte(DecodeContext& ctx) noexcept {
+namespace {
+
+DecodeError decode_hint_nop_rm(DecodeContext& ctx) noexcept {
+    auto& reader = ctx.reader;
+    auto& prefix = ctx.prefix;
+    auto& out = ctx.out;
+    u8 byte = ctx.opcode_byte;
+    bool is_64bit_operand = ctx.is_64bit_operand;
+    DecodeMode mode = ctx.mode;
+    u8 modrm;
+    if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
+    Operand rm;
+    u8 reg_field;
+    if (decode_modrm(reader, mode, prefix, is_64bit_operand, modrm, rm, reg_field) < 0) {
+        return DecodeError::InvalidModRM;
+    }
+    if (byte == 0x1E && ctx.prefix.rep) {
+        if (modrm == 0xFA) {
+            out.opcode = Opcode::ENDBR64;
+            return DecodeError::Success;
+        }
+        if (modrm == 0xFB) {
+            out.opcode = Opcode::ENDBR32;
+            return DecodeError::Success;
+        }
+    }
+    out.opcode = Opcode::NOP_RM;
+    out.add_operand(rm);
+    return DecodeError::Success;
+}
+
+// UD1 (0F B9 /r) and UD0 (0F FF /r) -- Intel SDM Vol. 2 "UD".
+//
+// Both raise #UD, which is also what an InvalidOpcode decode failure
+// produces, so this looks redundant. It is not: these forms take a
+// ModRM byte (and so may carry SIB and displacement), and the
+// exception must report the length of the WHOLE instruction. Failing
+// the decode instead reports the escape byte alone, so a debugger or
+// an SEH handler that resumes past the faulting instruction resumes
+// into the middle of it.
+//
+// UD0's operand form is the version Intel documents from SDM rev. 060
+// onward; earlier processors encoded 0F FF with no ModRM. Decoding the
+// ModRM matches current architecture and the assemblers that emit it.
+DecodeError decode_ud1_ud0(DecodeContext& ctx) noexcept {
+    auto& reader = ctx.reader;
+    auto& prefix = ctx.prefix;
+    auto& out = ctx.out;
+    u8 byte = ctx.opcode_byte;
+    bool is_64bit_operand = ctx.is_64bit_operand;
+    DecodeMode mode = ctx.mode;
+    u8 modrm;
+    if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
+    Operand rm;
+    u8 reg_field;
+    if (decode_modrm(reader, mode, prefix, is_64bit_operand, modrm, rm,
+                     reg_field) < 0) {
+        return DecodeError::InvalidModRM;
+    }
+    out.opcode = (byte == 0xB9) ? Opcode::UD1_R_RM : Opcode::UD0_R_RM;
+    out.add_operand(Operand::make_reg(
+        is_64bit_operand ? OperandType::Reg64 : OperandType::Reg32,
+        reg_field));
+    out.add_operand(rm);
+    return DecodeError::Success;
+}
+
+DecodeError decode_group7(DecodeContext& ctx) noexcept {
+    auto& reader = ctx.reader;
+    auto& prefix = ctx.prefix;
+    auto& out = ctx.out;
+    bool is_64bit_operand = ctx.is_64bit_operand;
+    u8 op_size = ctx.op_size;
+    DecodeMode mode = ctx.mode;
+    u8 modrm;
+    if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
+    if (modrm == 0xF9) {
+        out.opcode = Opcode::RDTSCP;
+        return DecodeError::Success;
+    }
+    if (modrm == 0xD0) {
+        out.opcode = Opcode::XGETBV;
+        return DecodeError::Success;
+    }
+    // SGDT m (/0) and SIDT m (/1) with a memory operand; SMSW (/4)
+    // with a register or an m16 (Intel SDM Vol. 2). They store, and
+    // are not privileged unless CR4.UMIP is set.
+    const u8 group = (modrm >> 3) & 7u;
+    const bool memory = (modrm >> 6) != 3;
+    if ((memory && (group == 0 || group == 1)) || group == 4) {
+        Operand rm;
+        u8 reg_field;
+        if (decode_modrm(reader, mode, prefix, is_64bit_operand, modrm, rm,
+                         reg_field) < 0) {
+            return DecodeError::InvalidModRM;
+        }
+        if (is_register_operand(rm.type)) {
+            rm.type = is_64bit_operand ? OperandType::Reg64
+                    : op_size == 2 ? OperandType::Reg16 : OperandType::Reg32;
+        } else if (group == 4) {
+            rm.type = OperandType::Mem16;
+        }
+        out.opcode = group == 0 ? Opcode::SGDT_M
+                   : group == 1 ? Opcode::SIDT_M : Opcode::SMSW_RM;
+        out.add_operand(rm);
+        return DecodeError::Success;
+    }
+    return DecodeError::InvalidOpcode;
+}
+
+DecodeError decode_group6(DecodeContext& ctx) noexcept {
+    auto& reader = ctx.reader;
+    auto& prefix = ctx.prefix;
+    auto& out = ctx.out;
+    bool is_64bit_operand = ctx.is_64bit_operand;
+    u8 op_size = ctx.op_size;
+    DecodeMode mode = ctx.mode;
+    u8 modrm;
+    if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
+    const u8 group = (modrm >> 3) & 7u;
+    if (group > 1) return DecodeError::InvalidOpcode;
+    Operand rm;
+    u8 reg_field;
+    if (decode_modrm(reader, mode, prefix, is_64bit_operand, modrm, rm,
+                     reg_field) < 0) {
+        return DecodeError::InvalidModRM;
+    }
+    if (is_register_operand(rm.type)) {
+        rm.type = is_64bit_operand ? OperandType::Reg64
+                : op_size == 2 ? OperandType::Reg16 : OperandType::Reg32;
+    } else {
+        rm.type = OperandType::Mem16;
+    }
+    out.opcode = group == 0 ? Opcode::SLDT_RM : Opcode::STR_RM;
+    out.add_operand(rm);
+    return DecodeError::Success;
+}
+
+DecodeError decode_movzx_r_rm8(DecodeContext& ctx) noexcept {
+    auto& reader = ctx.reader;
+    auto& prefix = ctx.prefix;
+    auto& out = ctx.out;
+    bool is_64bit_operand = ctx.is_64bit_operand;
+    u8 op_size = ctx.op_size;
+    DecodeMode mode = ctx.mode;
+    u8 modrm;
+    if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
+    Operand rm;
+    u8 reg_field;
+    if (decode_modrm(reader, mode, prefix, false, modrm, rm, reg_field) < 0) {
+        return DecodeError::InvalidModRM;
+    }
+    if (is_register_operand(rm.type)) rm.type = OperandType::Reg8;
+    else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem8;
+
+    if (is_64bit_operand) {
+        out.opcode = Opcode::MOVZX_R64_RM8;
+        out.add_operand(Operand::make_reg(OperandType::Reg64, reg_field));
+    } else if (op_size == 2) {
+        out.opcode = Opcode::MOVZX_R16_RM8;
+        out.add_operand(Operand::make_reg(OperandType::Reg16, reg_field));
+    } else {
+        out.opcode = Opcode::MOVZX_R32_RM8;
+        out.add_operand(Operand::make_reg(OperandType::Reg32, reg_field));
+    }
+    out.add_operand(rm);
+    return DecodeError::Success;
+}
+
+DecodeError decode_movzx_r_rm16(DecodeContext& ctx) noexcept {
+    auto& reader = ctx.reader;
+    auto& prefix = ctx.prefix;
+    auto& out = ctx.out;
+    bool is_64bit_operand = ctx.is_64bit_operand;
+    DecodeMode mode = ctx.mode;
+    u8 modrm;
+    if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
+    Operand rm;
+    u8 reg_field;
+    if (decode_modrm(reader, mode, prefix, false, modrm, rm, reg_field) < 0) {
+        return DecodeError::InvalidModRM;
+    }
+    if (is_register_operand(rm.type)) rm.type = OperandType::Reg16;
+    else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem16;
+
+    if (is_64bit_operand) {
+        out.opcode = Opcode::MOVZX_R64_RM16;
+        out.add_operand(Operand::make_reg(OperandType::Reg64, reg_field));
+    } else {
+        out.opcode = Opcode::MOVZX_R32_RM16;
+        out.add_operand(Operand::make_reg(OperandType::Reg32, reg_field));
+    }
+    out.add_operand(rm);
+    return DecodeError::Success;
+}
+
+DecodeError decode_movsx_r_rm8(DecodeContext& ctx) noexcept {
+    auto& reader = ctx.reader;
+    auto& prefix = ctx.prefix;
+    auto& out = ctx.out;
+    bool is_64bit_operand = ctx.is_64bit_operand;
+    u8 op_size = ctx.op_size;
+    DecodeMode mode = ctx.mode;
+    u8 modrm;
+    if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
+    Operand rm;
+    u8 reg_field;
+    if (decode_modrm(reader, mode, prefix, false, modrm, rm, reg_field) < 0) {
+        return DecodeError::InvalidModRM;
+    }
+    if (is_register_operand(rm.type)) rm.type = OperandType::Reg8;
+    else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem8;
+
+    if (is_64bit_operand) {
+        out.opcode = Opcode::MOVSX_R64_RM8;
+        out.add_operand(Operand::make_reg(OperandType::Reg64, reg_field));
+    } else if (op_size == 2) {
+        out.opcode = Opcode::MOVSX_R16_RM8;
+        out.add_operand(Operand::make_reg(OperandType::Reg16, reg_field));
+    } else {
+        out.opcode = Opcode::MOVSX_R32_RM8;
+        out.add_operand(Operand::make_reg(OperandType::Reg32, reg_field));
+    }
+    out.add_operand(rm);
+    return DecodeError::Success;
+}
+
+DecodeError decode_movsx_r_rm16(DecodeContext& ctx) noexcept {
+    auto& reader = ctx.reader;
+    auto& prefix = ctx.prefix;
+    auto& out = ctx.out;
+    bool is_64bit_operand = ctx.is_64bit_operand;
+    DecodeMode mode = ctx.mode;
+    u8 modrm;
+    if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
+    Operand rm;
+    u8 reg_field;
+    if (decode_modrm(reader, mode, prefix, false, modrm, rm, reg_field) < 0) {
+        return DecodeError::InvalidModRM;
+    }
+    if (is_register_operand(rm.type)) rm.type = OperandType::Reg16;
+    else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem16;
+
+    if (is_64bit_operand) {
+        out.opcode = Opcode::MOVSX_R64_RM16;
+        out.add_operand(Operand::make_reg(OperandType::Reg64, reg_field));
+    } else {
+        out.opcode = Opcode::MOVSX_R32_RM16;
+        out.add_operand(Operand::make_reg(OperandType::Reg32, reg_field));
+    }
+    out.add_operand(rm);
+    return DecodeError::Success;
+}
+
+DecodeError decode_cmpxchg8b_16b(DecodeContext& ctx) noexcept {
+    auto& reader = ctx.reader;
+    auto& prefix = ctx.prefix;
+    auto& out = ctx.out;
+    DecodeMode mode = ctx.mode;
+    u8 modrm;
+    if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
+    Operand rm;
+    u8 reg_field;
+    if (decode_modrm(reader, mode, prefix, false, modrm, rm, reg_field) < 0) {
+        return DecodeError::InvalidModRM;
+    }
+    // reg_field must be 1 for CMPXCHG8B / CMPXCHG16B
+    if (reg_field != 1) return DecodeError::InvalidOpcode;
+    // Must be memory operand (mod != 11)
+    if (is_register_operand(rm.type)) return DecodeError::InvalidOpcode;
+    if (prefix.rex_w()) {
+        // REX.W → CMPXCHG16B m128
+        rm.type = OperandType::Mem128;
+        out.opcode = Opcode::CMPXCHG16B_M128;
+    } else {
+        rm.type = OperandType::Mem64;
+        out.opcode = Opcode::CMPXCHG8B_M64;
+    }
+    out.add_operand(rm);
+    return DecodeError::Success;
+}
+
+DecodeError decode_movnti(DecodeContext& ctx) noexcept {
+    auto& reader = ctx.reader;
+    auto& prefix = ctx.prefix;
+    auto& out = ctx.out;
+    DecodeMode mode = ctx.mode;
+    u8 modrm;
+    if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
+    Operand rm;
+    u8 reg_field;
+    if (decode_modrm(reader, mode, prefix, false, modrm, rm, reg_field) < 0)
+        return DecodeError::InvalidModRM;
+    if (prefix.rex_r()) reg_field |= 8;
+    if (is_register_operand(rm.type)) return DecodeError::InvalidOpcode;
+    if (prefix.rex_w()) {
+        rm.type = OperandType::Mem64;
+        out.opcode = Opcode::MOVNTI_M64_R64;
+        out.add_operand(rm);
+        out.add_operand(Operand::make_reg(OperandType::Reg64, reg_field));
+    } else {
+        rm.type = OperandType::Mem32;
+        out.opcode = Opcode::MOVNTI_M32_R32;
+        out.add_operand(rm);
+        out.add_operand(Operand::make_reg(OperandType::Reg32, reg_field));
+    }
+    return DecodeError::Success;
+}
+
+DecodeError decode_shld_imm8(DecodeContext& ctx) noexcept {
+    auto& reader = ctx.reader;
+    auto& prefix = ctx.prefix;
+    auto& out = ctx.out;
+    bool is_64bit_operand = ctx.is_64bit_operand;
+    u8 op_size = ctx.op_size;
+    DecodeMode mode = ctx.mode;
+    u8 modrm;
+    if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
+    Operand rm;
+    u8 reg_field;
+    if (decode_modrm(reader, mode, prefix, is_64bit_operand, modrm, rm, reg_field) < 0) {
+        return DecodeError::InvalidModRM;
+    }
+    u8 imm8;
+    if (!reader.read_u8(imm8)) return DecodeError::UnexpectedEnd;
+    if (is_64bit_operand) {
+        out.opcode = Opcode::SHLD_RM64_R64_IMM8;
+        if (is_register_operand(rm.type)) rm.type = OperandType::Reg64;
+        else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem64;
+        out.add_operand(rm);
+        out.add_operand(Operand::make_reg(OperandType::Reg64, reg_field));
+    } else if (op_size == 2) {
+        out.opcode = Opcode::SHLD_RM16_R16_IMM8;
+        if (is_register_operand(rm.type)) rm.type = OperandType::Reg16;
+        else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem16;
+        out.add_operand(rm);
+        out.add_operand(Operand::make_reg(OperandType::Reg16, reg_field));
+    } else {
+        out.opcode = Opcode::SHLD_RM32_R32_IMM8;
+        if (is_register_operand(rm.type)) rm.type = OperandType::Reg32;
+        else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem32;
+        out.add_operand(rm);
+        out.add_operand(Operand::make_reg(OperandType::Reg32, reg_field));
+    }
+    out.add_operand(Operand::make_imm(OperandType::Imm8, imm8));
+    return DecodeError::Success;
+}
+
+DecodeError decode_shld_cl(DecodeContext& ctx) noexcept {
+    auto& reader = ctx.reader;
+    auto& prefix = ctx.prefix;
+    auto& out = ctx.out;
+    bool is_64bit_operand = ctx.is_64bit_operand;
+    u8 op_size = ctx.op_size;
+    DecodeMode mode = ctx.mode;
+    u8 modrm;
+    if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
+    Operand rm;
+    u8 reg_field;
+    if (decode_modrm(reader, mode, prefix, is_64bit_operand, modrm, rm, reg_field) < 0) {
+        return DecodeError::InvalidModRM;
+    }
+    if (is_64bit_operand) {
+        out.opcode = Opcode::SHLD_RM64_R64_CL;
+        if (is_register_operand(rm.type)) rm.type = OperandType::Reg64;
+        else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem64;
+        out.add_operand(rm);
+        out.add_operand(Operand::make_reg(OperandType::Reg64, reg_field));
+    } else if (op_size == 2) {
+        out.opcode = Opcode::SHLD_RM16_R16_CL;
+        if (is_register_operand(rm.type)) rm.type = OperandType::Reg16;
+        else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem16;
+        out.add_operand(rm);
+        out.add_operand(Operand::make_reg(OperandType::Reg16, reg_field));
+    } else {
+        out.opcode = Opcode::SHLD_RM32_R32_CL;
+        if (is_register_operand(rm.type)) rm.type = OperandType::Reg32;
+        else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem32;
+        out.add_operand(rm);
+        out.add_operand(Operand::make_reg(OperandType::Reg32, reg_field));
+    }
+    out.add_operand(Operand::make_reg(OperandType::Reg8, 1)); // CL
+    return DecodeError::Success;
+}
+
+DecodeError decode_shrd_imm8(DecodeContext& ctx) noexcept {
+    auto& reader = ctx.reader;
+    auto& prefix = ctx.prefix;
+    auto& out = ctx.out;
+    bool is_64bit_operand = ctx.is_64bit_operand;
+    u8 op_size = ctx.op_size;
+    DecodeMode mode = ctx.mode;
+    u8 modrm;
+    if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
+    Operand rm;
+    u8 reg_field;
+    if (decode_modrm(reader, mode, prefix, is_64bit_operand, modrm, rm, reg_field) < 0) {
+        return DecodeError::InvalidModRM;
+    }
+    u8 imm8;
+    if (!reader.read_u8(imm8)) return DecodeError::UnexpectedEnd;
+    if (is_64bit_operand) {
+        out.opcode = Opcode::SHRD_RM64_R64_IMM8;
+        if (is_register_operand(rm.type)) rm.type = OperandType::Reg64;
+        else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem64;
+        out.add_operand(rm);
+        out.add_operand(Operand::make_reg(OperandType::Reg64, reg_field));
+    } else if (op_size == 2) {
+        out.opcode = Opcode::SHRD_RM16_R16_IMM8;
+        if (is_register_operand(rm.type)) rm.type = OperandType::Reg16;
+        else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem16;
+        out.add_operand(rm);
+        out.add_operand(Operand::make_reg(OperandType::Reg16, reg_field));
+    } else {
+        out.opcode = Opcode::SHRD_RM32_R32_IMM8;
+        if (is_register_operand(rm.type)) rm.type = OperandType::Reg32;
+        else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem32;
+        out.add_operand(rm);
+        out.add_operand(Operand::make_reg(OperandType::Reg32, reg_field));
+    }
+    out.add_operand(Operand::make_imm(OperandType::Imm8, imm8));
+    return DecodeError::Success;
+}
+
+DecodeError decode_shrd_cl(DecodeContext& ctx) noexcept {
+    auto& reader = ctx.reader;
+    auto& prefix = ctx.prefix;
+    auto& out = ctx.out;
+    bool is_64bit_operand = ctx.is_64bit_operand;
+    u8 op_size = ctx.op_size;
+    DecodeMode mode = ctx.mode;
+    u8 modrm;
+    if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
+    Operand rm;
+    u8 reg_field;
+    if (decode_modrm(reader, mode, prefix, is_64bit_operand, modrm, rm, reg_field) < 0) {
+        return DecodeError::InvalidModRM;
+    }
+    if (is_64bit_operand) {
+        out.opcode = Opcode::SHRD_RM64_R64_CL;
+        if (is_register_operand(rm.type)) rm.type = OperandType::Reg64;
+        else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem64;
+        out.add_operand(rm);
+        out.add_operand(Operand::make_reg(OperandType::Reg64, reg_field));
+    } else if (op_size == 2) {
+        out.opcode = Opcode::SHRD_RM16_R16_CL;
+        if (is_register_operand(rm.type)) rm.type = OperandType::Reg16;
+        else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem16;
+        out.add_operand(rm);
+        out.add_operand(Operand::make_reg(OperandType::Reg16, reg_field));
+    } else {
+        out.opcode = Opcode::SHRD_RM32_R32_CL;
+        if (is_register_operand(rm.type)) rm.type = OperandType::Reg32;
+        else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem32;
+        out.add_operand(rm);
+        out.add_operand(Operand::make_reg(OperandType::Reg32, reg_field));
+    }
+    out.add_operand(Operand::make_reg(OperandType::Reg8, 1)); // CL
+    return DecodeError::Success;
+}
+
+DecodeError decode_far_pointer_load(DecodeContext& ctx) noexcept {
     auto& reader = ctx.reader;
     auto& prefix = ctx.prefix;
     auto& out = ctx.out;
@@ -14,7 +475,43 @@ DecodeError decode_two_byte(DecodeContext& ctx) noexcept {
     bool is_64bit_operand = ctx.is_64bit_operand;
     u8 op_size = ctx.op_size;
     DecodeMode mode = ctx.mode;
-    
+    u8 modrm;
+    if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
+    Operand rm;
+    u8 reg_field;
+    if (decode_modrm(reader, mode, prefix, is_64bit_operand, modrm, rm, reg_field) < 0) {
+        return DecodeError::InvalidModRM;
+    }
+    if (is_register_operand(rm.type)) return DecodeError::InvalidOpcode;
+    const bool is64 = is_64bit_operand && mode == DecodeMode::Mode64;
+    const bool word = (op_size == 2) && !is64;
+    rm.type = OperandType::MemUnknown;
+    Opcode op;
+    if (byte == 0xB2) {
+        op = is64 ? Opcode::LSS_R64_M80
+            : (word ? Opcode::LSS_R16_M32 : Opcode::LSS_R32_M48);
+    } else if (byte == 0xB4) {
+        op = is64 ? Opcode::LFS_R64_M80
+            : (word ? Opcode::LFS_R16_M32 : Opcode::LFS_R32_M48);
+    } else {
+        op = is64 ? Opcode::LGS_R64_M80
+            : (word ? Opcode::LGS_R16_M32 : Opcode::LGS_R32_M48);
+    }
+    out.opcode = op;
+    OperandType rty = is64 ? OperandType::Reg64
+        : (word ? OperandType::Reg16 : OperandType::Reg32);
+    out.add_operand(Operand::make_reg(rty, reg_field));
+    out.add_operand(rm);
+    return DecodeError::Success;
+}
+
+}  // namespace
+
+DecodeError decode_two_byte(DecodeContext& ctx) noexcept {
+    auto& reader = ctx.reader;
+    auto& out = ctx.out;
+    u8 byte = ctx.opcode_byte;
+
     switch (byte) {
         // Jcc rel32 (0F 80-8F)
         case 0x80: out.opcode = Opcode::JO_REL32; goto read_rel32;
@@ -49,64 +546,17 @@ DecodeError decode_two_byte(DecodeContext& ctx) noexcept {
         case 0x18:
         case 0x19: case 0x1A: case 0x1B: case 0x1C: case 0x1D:
         case 0x1E:
-        case 0x1F: {
-            u8 modrm;
-            if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
-            Operand rm;
-            u8 reg_field;
-            if (decode_modrm(reader, mode, prefix, is_64bit_operand, modrm, rm, reg_field) < 0) {
-                return DecodeError::InvalidModRM;
-            }
-            if (byte == 0x1E && ctx.prefix.rep) {
-                if (modrm == 0xFA) {
-                    out.opcode = Opcode::ENDBR64;
-                    return DecodeError::Success;
-                }
-                if (modrm == 0xFB) {
-                    out.opcode = Opcode::ENDBR32;
-                    return DecodeError::Success;
-                }
-            }
-            out.opcode = Opcode::NOP_RM;
-            out.add_operand(rm);
-            return DecodeError::Success;
-        }
+        case 0x1F:
+            return decode_hint_nop_rm(ctx);
         
         // UD2 (0F 0B)
         case 0x0B:
             out.opcode = Opcode::UD2;
             return DecodeError::Success;
 
-        // UD1 (0F B9 /r) and UD0 (0F FF /r) — Intel SDM Vol. 2 "UD".
-        //
-        // Both raise #UD, which is also what an InvalidOpcode decode failure
-        // produces, so this looks redundant. It is not: these forms take a
-        // ModRM byte (and so may carry SIB and displacement), and the
-        // exception must report the length of the WHOLE instruction. Failing
-        // the decode instead reports the escape byte alone, so a debugger or
-        // an SEH handler that resumes past the faulting instruction resumes
-        // into the middle of it.
-        //
-        // UD0's operand form is the version Intel documents from SDM rev. 060
-        // onward; earlier processors encoded 0F FF with no ModRM. Decoding the
-        // ModRM matches current architecture and the assemblers that emit it.
         case 0xB9:
-        case 0xFF: {
-            u8 modrm;
-            if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
-            Operand rm;
-            u8 reg_field;
-            if (decode_modrm(reader, mode, prefix, is_64bit_operand, modrm, rm,
-                             reg_field) < 0) {
-                return DecodeError::InvalidModRM;
-            }
-            out.opcode = (byte == 0xB9) ? Opcode::UD1_R_RM : Opcode::UD0_R_RM;
-            out.add_operand(Operand::make_reg(
-                is_64bit_operand ? OperandType::Reg64 : OperandType::Reg32,
-                reg_field));
-            out.add_operand(rm);
-            return DecodeError::Success;
-        }
+        case 0xFF:
+            return decode_ud1_ud0(ctx);
 
         // WBINVD (0F 09) is privileged. Decode it distinctly from UD so the
         // user-mode executor can raise Windows' privileged-instruction status.
@@ -118,7 +568,7 @@ DecodeError decode_two_byte(DecodeContext& ctx) noexcept {
         case 0x05:
             out.opcode = Opcode::SYSCALL;
             return DecodeError::Success;
-        // SYSENTER (0F 34) / SYSEXIT (0F 35) — SEP
+        // SYSENTER (0F 34) / SYSEXIT (0F 35) -- SEP
         case 0x34:
             out.opcode = Opcode::SYSENTER;
             return DecodeError::Success;
@@ -138,19 +588,14 @@ DecodeError decode_two_byte(DecodeContext& ctx) noexcept {
 
         // Group 7 (0F 01). RDTSCP is 0F 01 F9; XGETBV is 0F 01 D0.
         // Other 0F 01 encodings stay #UD in this user-mode runtime.
-        case 0x01: {
-            u8 modrm;
-            if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
-            if (modrm == 0xF9) {
-                out.opcode = Opcode::RDTSCP;
-                return DecodeError::Success;
-            }
-            if (modrm == 0xD0) {
-                out.opcode = Opcode::XGETBV;
-                return DecodeError::Success;
-            }
-            return DecodeError::InvalidOpcode;
-        }
+        case 0x01:
+            return decode_group7(ctx);
+
+        // Group 6 (0F 00): SLDT (/0) and STR (/1) store a selector into a
+        // register or an m16 (Intel SDM Vol. 2). The loads and VERR/VERW
+        // stay #UD here.
+        case 0x00:
+            return decode_group6(ctx);
         
         // WRMSR (0F 30), RDMSR (0F 32), RDPMC (0F 33) - privileged
         case 0x30:
@@ -164,102 +609,20 @@ DecodeError decode_two_byte(DecodeContext& ctx) noexcept {
             return DecodeError::Success;
         
         // MOVZX r16/32/64, r/m8 (0F B6)
-        case 0xB6: {
-            u8 modrm;
-            if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
-            Operand rm;
-            u8 reg_field;
-            if (decode_modrm(reader, mode, prefix, false, modrm, rm, reg_field) < 0) {
-                return DecodeError::InvalidModRM;
-            }
-            if (is_register_operand(rm.type)) rm.type = OperandType::Reg8;
-            else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem8;
-            
-            if (is_64bit_operand) {
-                out.opcode = Opcode::MOVZX_R64_RM8;
-                out.add_operand(Operand::make_reg(OperandType::Reg64, reg_field));
-            } else if (op_size == 2) {
-                out.opcode = Opcode::MOVZX_R16_RM8;
-                out.add_operand(Operand::make_reg(OperandType::Reg16, reg_field));
-            } else {
-                out.opcode = Opcode::MOVZX_R32_RM8;
-                out.add_operand(Operand::make_reg(OperandType::Reg32, reg_field));
-            }
-            out.add_operand(rm);
-            return DecodeError::Success;
-        }
+        case 0xB6:
+            return decode_movzx_r_rm8(ctx);
         
         // MOVZX r32/64, r/m16 (0F B7)
-        case 0xB7: {
-            u8 modrm;
-            if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
-            Operand rm;
-            u8 reg_field;
-            if (decode_modrm(reader, mode, prefix, false, modrm, rm, reg_field) < 0) {
-                return DecodeError::InvalidModRM;
-            }
-            if (is_register_operand(rm.type)) rm.type = OperandType::Reg16;
-            else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem16;
-            
-            if (is_64bit_operand) {
-                out.opcode = Opcode::MOVZX_R64_RM16;
-                out.add_operand(Operand::make_reg(OperandType::Reg64, reg_field));
-            } else {
-                out.opcode = Opcode::MOVZX_R32_RM16;
-                out.add_operand(Operand::make_reg(OperandType::Reg32, reg_field));
-            }
-            out.add_operand(rm);
-            return DecodeError::Success;
-        }
+        case 0xB7:
+            return decode_movzx_r_rm16(ctx);
         
         // MOVSX r16/32/64, r/m8 (0F BE)
-        case 0xBE: {
-            u8 modrm;
-            if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
-            Operand rm;
-            u8 reg_field;
-            if (decode_modrm(reader, mode, prefix, false, modrm, rm, reg_field) < 0) {
-                return DecodeError::InvalidModRM;
-            }
-            if (is_register_operand(rm.type)) rm.type = OperandType::Reg8;
-            else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem8;
-            
-            if (is_64bit_operand) {
-                out.opcode = Opcode::MOVSX_R64_RM8;
-                out.add_operand(Operand::make_reg(OperandType::Reg64, reg_field));
-            } else if (op_size == 2) {
-                out.opcode = Opcode::MOVSX_R16_RM8;
-                out.add_operand(Operand::make_reg(OperandType::Reg16, reg_field));
-            } else {
-                out.opcode = Opcode::MOVSX_R32_RM8;
-                out.add_operand(Operand::make_reg(OperandType::Reg32, reg_field));
-            }
-            out.add_operand(rm);
-            return DecodeError::Success;
-        }
+        case 0xBE:
+            return decode_movsx_r_rm8(ctx);
         
         // MOVSX r32/64, r/m16 (0F BF)
-        case 0xBF: {
-            u8 modrm;
-            if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
-            Operand rm;
-            u8 reg_field;
-            if (decode_modrm(reader, mode, prefix, false, modrm, rm, reg_field) < 0) {
-                return DecodeError::InvalidModRM;
-            }
-            if (is_register_operand(rm.type)) rm.type = OperandType::Reg16;
-            else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem16;
-            
-            if (is_64bit_operand) {
-                out.opcode = Opcode::MOVSX_R64_RM16;
-                out.add_operand(Operand::make_reg(OperandType::Reg64, reg_field));
-            } else {
-                out.opcode = Opcode::MOVSX_R32_RM16;
-                out.add_operand(Operand::make_reg(OperandType::Reg32, reg_field));
-            }
-            out.add_operand(rm);
-            return DecodeError::Success;
-        }
+        case 0xBF:
+            return decode_movsx_r_rm16(ctx);
         
         // CMPXCHG r/m8, r8 (0F B0)
         case 0xB0:
@@ -274,29 +637,8 @@ DecodeError decode_two_byte(DecodeContext& ctx) noexcept {
             return decode_xadd(ctx);
         
         // CMPXCHG8B m64 (0F C7 /1)  /  CMPXCHG16B m128 (REX.W 0F C7 /1)
-        case 0xC7: {
-            u8 modrm;
-            if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
-            Operand rm;
-            u8 reg_field;
-            if (decode_modrm(reader, mode, prefix, false, modrm, rm, reg_field) < 0) {
-                return DecodeError::InvalidModRM;
-            }
-            // reg_field must be 1 for CMPXCHG8B / CMPXCHG16B
-            if (reg_field != 1) return DecodeError::InvalidOpcode;
-            // Must be memory operand (mod != 11)
-            if (is_register_operand(rm.type)) return DecodeError::InvalidOpcode;
-            if (prefix.rex_w()) {
-                // REX.W → CMPXCHG16B m128
-                rm.type = OperandType::Mem128;
-                out.opcode = Opcode::CMPXCHG16B_M128;
-            } else {
-                rm.type = OperandType::Mem64;
-                out.opcode = Opcode::CMPXCHG8B_M64;
-            }
-            out.add_operand(rm);
-            return DecodeError::Success;
-        }
+        case 0xC7:
+            return decode_cmpxchg8b_16b(ctx);
         
         // CMOVcc r16/32/64, r/m16/32/64 (0F 40-4F)
         case 0x40: case 0x41: case 0x42: case 0x43:
@@ -358,29 +700,9 @@ DecodeError decode_two_byte(DecodeContext& ctx) noexcept {
                                              static_cast<u8>(SegReg::GS)));
             return DecodeError::Success;
 
-        // MOVNTI m32, r32 / MOVNTI m64, r64 (0F C3 /r) — dest must be memory
-        case 0xC3: {
-            u8 modrm;
-            if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
-            Operand rm;
-            u8 reg_field;
-            if (decode_modrm(reader, mode, prefix, false, modrm, rm, reg_field) < 0)
-                return DecodeError::InvalidModRM;
-            if (prefix.rex_r()) reg_field |= 8;
-            if (is_register_operand(rm.type)) return DecodeError::InvalidOpcode;
-            if (prefix.rex_w()) {
-                rm.type = OperandType::Mem64;
-                out.opcode = Opcode::MOVNTI_M64_R64;
-                out.add_operand(rm);
-                out.add_operand(Operand::make_reg(OperandType::Reg64, reg_field));
-            } else {
-                rm.type = OperandType::Mem32;
-                out.opcode = Opcode::MOVNTI_M32_R32;
-                out.add_operand(rm);
-                out.add_operand(Operand::make_reg(OperandType::Reg32, reg_field));
-            }
-            return DecodeError::Success;
-        }
+        // MOVNTI m32, r32 / MOVNTI m64, r64 (0F C3 /r) -- dest must be memory
+        case 0xC3:
+            return decode_movnti(ctx);
 
         // BT/BTS/BTR/BTC imm8 (0F BA)
         case 0xBA:
@@ -459,168 +781,24 @@ DecodeError decode_two_byte(DecodeContext& ctx) noexcept {
             return decode_sse_shuffle(ctx);
         
         // SHLD r/m, r, imm8 (0F A4)
-        case 0xA4: {
-            u8 modrm;
-            if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
-            Operand rm;
-            u8 reg_field;
-            if (decode_modrm(reader, mode, prefix, is_64bit_operand, modrm, rm, reg_field) < 0) {
-                return DecodeError::InvalidModRM;
-            }
-            u8 imm8;
-            if (!reader.read_u8(imm8)) return DecodeError::UnexpectedEnd;
-            if (is_64bit_operand) {
-                out.opcode = Opcode::SHLD_RM64_R64_IMM8;
-                if (is_register_operand(rm.type)) rm.type = OperandType::Reg64;
-                else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem64;
-                out.add_operand(rm);
-                out.add_operand(Operand::make_reg(OperandType::Reg64, reg_field));
-            } else if (op_size == 2) {
-                out.opcode = Opcode::SHLD_RM16_R16_IMM8;
-                if (is_register_operand(rm.type)) rm.type = OperandType::Reg16;
-                else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem16;
-                out.add_operand(rm);
-                out.add_operand(Operand::make_reg(OperandType::Reg16, reg_field));
-            } else {
-                out.opcode = Opcode::SHLD_RM32_R32_IMM8;
-                if (is_register_operand(rm.type)) rm.type = OperandType::Reg32;
-                else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem32;
-                out.add_operand(rm);
-                out.add_operand(Operand::make_reg(OperandType::Reg32, reg_field));
-            }
-            out.add_operand(Operand::make_imm(OperandType::Imm8, imm8));
-            return DecodeError::Success;
-        }
+        case 0xA4:
+            return decode_shld_imm8(ctx);
         
         // SHLD r/m, r, CL (0F A5)
-        case 0xA5: {
-            u8 modrm;
-            if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
-            Operand rm;
-            u8 reg_field;
-            if (decode_modrm(reader, mode, prefix, is_64bit_operand, modrm, rm, reg_field) < 0) {
-                return DecodeError::InvalidModRM;
-            }
-            if (is_64bit_operand) {
-                out.opcode = Opcode::SHLD_RM64_R64_CL;
-                if (is_register_operand(rm.type)) rm.type = OperandType::Reg64;
-                else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem64;
-                out.add_operand(rm);
-                out.add_operand(Operand::make_reg(OperandType::Reg64, reg_field));
-            } else if (op_size == 2) {
-                out.opcode = Opcode::SHLD_RM16_R16_CL;
-                if (is_register_operand(rm.type)) rm.type = OperandType::Reg16;
-                else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem16;
-                out.add_operand(rm);
-                out.add_operand(Operand::make_reg(OperandType::Reg16, reg_field));
-            } else {
-                out.opcode = Opcode::SHLD_RM32_R32_CL;
-                if (is_register_operand(rm.type)) rm.type = OperandType::Reg32;
-                else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem32;
-                out.add_operand(rm);
-                out.add_operand(Operand::make_reg(OperandType::Reg32, reg_field));
-            }
-            out.add_operand(Operand::make_reg(OperandType::Reg8, 1)); // CL
-            return DecodeError::Success;
-        }
+        case 0xA5:
+            return decode_shld_cl(ctx);
         
         // SHRD r/m, r, imm8 (0F AC)
-        case 0xAC: {
-            u8 modrm;
-            if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
-            Operand rm;
-            u8 reg_field;
-            if (decode_modrm(reader, mode, prefix, is_64bit_operand, modrm, rm, reg_field) < 0) {
-                return DecodeError::InvalidModRM;
-            }
-            u8 imm8;
-            if (!reader.read_u8(imm8)) return DecodeError::UnexpectedEnd;
-            if (is_64bit_operand) {
-                out.opcode = Opcode::SHRD_RM64_R64_IMM8;
-                if (is_register_operand(rm.type)) rm.type = OperandType::Reg64;
-                else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem64;
-                out.add_operand(rm);
-                out.add_operand(Operand::make_reg(OperandType::Reg64, reg_field));
-            } else if (op_size == 2) {
-                out.opcode = Opcode::SHRD_RM16_R16_IMM8;
-                if (is_register_operand(rm.type)) rm.type = OperandType::Reg16;
-                else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem16;
-                out.add_operand(rm);
-                out.add_operand(Operand::make_reg(OperandType::Reg16, reg_field));
-            } else {
-                out.opcode = Opcode::SHRD_RM32_R32_IMM8;
-                if (is_register_operand(rm.type)) rm.type = OperandType::Reg32;
-                else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem32;
-                out.add_operand(rm);
-                out.add_operand(Operand::make_reg(OperandType::Reg32, reg_field));
-            }
-            out.add_operand(Operand::make_imm(OperandType::Imm8, imm8));
-            return DecodeError::Success;
-        }
+        case 0xAC:
+            return decode_shrd_imm8(ctx);
         
         // SHRD r/m, r, CL (0F AD)
-        case 0xAD: {
-            u8 modrm;
-            if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
-            Operand rm;
-            u8 reg_field;
-            if (decode_modrm(reader, mode, prefix, is_64bit_operand, modrm, rm, reg_field) < 0) {
-                return DecodeError::InvalidModRM;
-            }
-            if (is_64bit_operand) {
-                out.opcode = Opcode::SHRD_RM64_R64_CL;
-                if (is_register_operand(rm.type)) rm.type = OperandType::Reg64;
-                else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem64;
-                out.add_operand(rm);
-                out.add_operand(Operand::make_reg(OperandType::Reg64, reg_field));
-            } else if (op_size == 2) {
-                out.opcode = Opcode::SHRD_RM16_R16_CL;
-                if (is_register_operand(rm.type)) rm.type = OperandType::Reg16;
-                else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem16;
-                out.add_operand(rm);
-                out.add_operand(Operand::make_reg(OperandType::Reg16, reg_field));
-            } else {
-                out.opcode = Opcode::SHRD_RM32_R32_CL;
-                if (is_register_operand(rm.type)) rm.type = OperandType::Reg32;
-                else if (is_memory_operand(rm.type)) rm.type = OperandType::Mem32;
-                out.add_operand(rm);
-                out.add_operand(Operand::make_reg(OperandType::Reg32, reg_field));
-            }
-            out.add_operand(Operand::make_reg(OperandType::Reg8, 1)); // CL
-            return DecodeError::Success;
-        }
+        case 0xAD:
+            return decode_shrd_cl(ctx);
 
-        // LSS / LFS / LGS — 0F B2 / B4 / B5. Memory far-pointer load.
-        case 0xB2: case 0xB4: case 0xB5: {
-            u8 modrm;
-            if (!reader.read_u8(modrm)) return DecodeError::UnexpectedEnd;
-            Operand rm;
-            u8 reg_field;
-            if (decode_modrm(reader, mode, prefix, is_64bit_operand, modrm, rm, reg_field) < 0) {
-                return DecodeError::InvalidModRM;
-            }
-            if (is_register_operand(rm.type)) return DecodeError::InvalidOpcode;
-            const bool is64 = is_64bit_operand && mode == DecodeMode::Mode64;
-            const bool word = (op_size == 2) && !is64;
-            rm.type = OperandType::MemUnknown;
-            Opcode op;
-            if (byte == 0xB2) {
-                op = is64 ? Opcode::LSS_R64_M80
-                    : (word ? Opcode::LSS_R16_M32 : Opcode::LSS_R32_M48);
-            } else if (byte == 0xB4) {
-                op = is64 ? Opcode::LFS_R64_M80
-                    : (word ? Opcode::LFS_R16_M32 : Opcode::LFS_R32_M48);
-            } else {
-                op = is64 ? Opcode::LGS_R64_M80
-                    : (word ? Opcode::LGS_R16_M32 : Opcode::LGS_R32_M48);
-            }
-            out.opcode = op;
-            OperandType rty = is64 ? OperandType::Reg64
-                : (word ? OperandType::Reg16 : OperandType::Reg32);
-            out.add_operand(Operand::make_reg(rty, reg_field));
-            out.add_operand(rm);
-            return DecodeError::Success;
-        }
+        // LSS / LFS / LGS -- 0F B2 / B4 / B5. Memory far-pointer load.
+        case 0xB2: case 0xB4: case 0xB5:
+            return decode_far_pointer_load(ctx);
         
         default:
             return DecodeError::InvalidOpcode;

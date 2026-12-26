@@ -11,8 +11,8 @@
 #include <winapi/core/marshaler.hpp>
 #include <vitreo/common.hpp>
 #include <winapi/system/version/version.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/module/module.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/loader/module.hpp>
 #include <winapi/core/thunk_registry.hpp>
 
 #include <array>
@@ -346,7 +346,7 @@ TEST_F(VersionTest, ExplicitSameNamedAppDllDoesNotUseSyntheticMetadata) {
             "C:\\kernel32.dll", handle),
         0u);
     // version_probe.expected size_not_pe: gle=714 (ERROR_RESOURCE_DATA_NOT_FOUND)
-    // for an on-disk file that is not a PE with a version resource — not
+    // for an on-disk file that is not a PE with a version resource -- not
     // ERROR_FILE_NOT_FOUND, and not the synthetic System32 kernel32 metadata.
     EXPECT_EQ(mgr.last_error(),
               vitreo::winapi::error_codes::ERROR_RESOURCE_DATA_NOT_FOUND);

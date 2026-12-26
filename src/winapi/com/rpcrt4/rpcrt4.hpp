@@ -13,11 +13,9 @@
 #include "winapi/core/thunk_registry.hpp"
 
 #include <array>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class GlobalLocalManager;
-class ComTaskMemoryManager;
+namespace vitreo::winapi::inline rpcrt4 {
 
 // RPC_STATUS values (winerror.h). RPC_S_OK is plain success.
 namespace rpc_status {
@@ -49,4 +47,4 @@ DllExports create_rpcrt4_thunks(GlobalLocalManager& heap,
                                 ComTaskMemoryManager& task_memory,
                                 NdrProxyRegistrar& proxies);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::rpcrt4

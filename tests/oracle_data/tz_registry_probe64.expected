@@ -1,0 +1,81 @@
+TimeZoneInformation open=0
+  value [Bias] type=4 size=4 = 420
+  value [DaylightBias] type=4 size=4 = 4294967236
+  value [DaylightName] type=1 size=32 = "@tzres.dll,-191"
+  value [DaylightStart] type=3 size=16 = 00 00 03 00 02 00 02 00 00 00 00 00 00 00 00 00
+  value [DynamicDaylightTimeDisabled] type=4 size=4 = 0
+  value [StandardBias] type=4 size=4 = 0
+  value [StandardName] type=1 size=32 = "@tzres.dll,-192"
+  value [StandardStart] type=3 size=16 = 00 00 0b 00 01 00 02 00 00 00 00 00 00 00 00 00
+  value [TimeZoneKeyName] type=1 size=46 = "Mountain Standard Time"
+  value [ActiveTimeBias] type=4 size=4 = 420
+GetDynamicTimeZoneInformation=1 key=[Mountain Standard Time] bias=420
+Time Zones open=0
+ subkeys=144 values=1
+  value [TzVersion] type=4 size=4 = 132775942
+ zones with Dynamic DST=90
+zone [Mountain Standard Time] open=0
+  value [Display] type=1 size=80 = "(UTC-07:00) Mountain Time (US & Canada)"
+  value [Dlt] type=1 size=46 = "Mountain Daylight Time"
+  value [MUI_Display] type=1 size=32 = "@tzres.dll,-190"
+  value [MUI_Dlt] type=1 size=32 = "@tzres.dll,-191"
+  value [MUI_Std] type=1 size=32 = "@tzres.dll,-192"
+  value [Std] type=1 size=46 = "Mountain Standard Time"
+  value [TZI] type=3 size=44 = a4 01 00 00 00 00 00 00 c4 ff ff ff 00 00 0b 00 00 00 01 00 02 00 00 00 00 00 00 00 00 00 03 00 00 00 02 00 02 00 00 00 00 00 00 00
+  subkey [Dynamic DST]
+ dynamic open=0
+  value [2006] type=3 size=44 = a4 01 00 00 00 00 00 00 c4 ff ff ff 00 00 0a 00 00 00 05 00 02 00 00 00 00 00 00 00 00 00 04 00 00 00 01 00 02 00 00 00 00 00 00 00
+  value [2007] type=3 size=44 = a4 01 00 00 00 00 00 00 c4 ff ff ff 00 00 0b 00 00 00 01 00 02 00 00 00 00 00 00 00 00 00 03 00 00 00 02 00 02 00 00 00 00 00 00 00
+  value [FirstEntry] type=4 size=4 = 2006
+  value [LastEntry] type=4 size=4 = 2007
+zone [UTC] open=0
+  value [Display] type=1 size=66 = "(UTC) Coordinated Universal Time"
+  value [Dlt] type=1 size=54 = "Coordinated Universal Time"
+  value [MUI_Display] type=1 size=32 = "@tzres.dll,-930"
+  value [MUI_Dlt] type=1 size=32 = "@tzres.dll,-931"
+  value [MUI_Std] type=1 size=32 = "@tzres.dll,-932"
+  value [Std] type=1 size=54 = "Coordinated Universal Time"
+  value [TZI] type=3 size=44 = 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+ dynamic open=2
+zone [Morocco Standard Time] open=0
+  value [Display] type=1 size=46 = "(UTC+00:00) Casablanca"
+  value [Dlt] type=1 size=44 = "Morocco Daylight Time"
+  value [MUI_Display] type=1 size=34 = "@tzres.dll,-2650"
+  value [MUI_Dlt] type=1 size=32 = "@tzres.dll,-891"
+  value [MUI_Std] type=1 size=32 = "@tzres.dll,-892"
+  value [Std] type=1 size=44 = "Morocco Standard Time"
+  value [TZI] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 09 00 00 00 03 00 02 00 00 00 00 00 00 00 00 00 03 00 00 00 04 00 02 00 00 00 00 00 00 00
+  subkey [Dynamic DST]
+ dynamic open=0
+  value [2007] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  value [2008] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 08 00 00 00 05 00 17 00 3b 00 3b 00 e7 03 00 00 05 00 06 00 05 00 17 00 3b 00 3b 00 e7 03
+  value [2009] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 08 00 04 00 03 00 17 00 3b 00 3b 00 e7 03 00 00 05 00 00 00 05 00 17 00 3b 00 3b 00 e7 03
+  value [2010] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 08 00 06 00 01 00 17 00 3b 00 3b 00 e7 03 00 00 05 00 06 00 01 00 17 00 3b 00 3b 00 e7 03
+  value [2011] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 07 00 06 00 05 00 17 00 3b 00 3b 00 e7 03 00 00 04 00 06 00 01 00 17 00 3b 00 3b 00 e7 03
+  value [2012] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 09 00 00 00 05 00 03 00 00 00 00 00 00 00 00 00 04 00 00 00 05 00 02 00 00 00 00 00 00 00
+  value [2013] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 0a 00 00 00 05 00 03 00 00 00 00 00 00 00 00 00 04 00 00 00 05 00 02 00 00 00 00 00 00 00
+  value [2014] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 0a 00 00 00 05 00 03 00 00 00 00 00 00 00 00 00 03 00 00 00 05 00 02 00 00 00 00 00 00 00
+  value [2015] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 0a 00 00 00 05 00 03 00 00 00 00 00 00 00 00 00 03 00 00 00 05 00 02 00 00 00 00 00 00 00
+  value [2016] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 0a 00 00 00 05 00 03 00 00 00 00 00 00 00 00 00 03 00 00 00 05 00 02 00 00 00 00 00 00 00
+  value [2017] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 0a 00 00 00 05 00 03 00 00 00 00 00 00 00 00 00 03 00 00 00 05 00 02 00 00 00 00 00 00 00
+  value [2020] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 04 00 00 00 03 00 03 00 00 00 00 00 00 00 00 00 05 00 00 00 05 00 02 00 00 00 00 00 00 00
+  value [2021] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 04 00 00 00 02 00 03 00 00 00 00 00 00 00 00 00 05 00 00 00 03 00 02 00 00 00 00 00 00 00
+  value [2022] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 03 00 00 00 05 00 03 00 00 00 00 00 00 00 00 00 05 00 00 00 02 00 02 00 00 00 00 00 00 00
+  value [2023] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 03 00 00 00 03 00 03 00 00 00 00 00 00 00 00 00 04 00 00 00 04 00 02 00 00 00 00 00 00 00
+  value [2024] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 03 00 00 00 02 00 03 00 00 00 00 00 00 00 00 00 04 00 00 00 02 00 02 00 00 00 00 00 00 00
+  value [2025] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 02 00 00 00 05 00 03 00 00 00 00 00 00 00 00 00 04 00 00 00 01 00 02 00 00 00 00 00 00 00
+  value [2026] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 09 00 00 00 03 00 02 00 00 00 00 00 00 00 00 00 03 00 00 00 04 00 02 00 00 00 00 00 00 00
+  value [2027] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  value [FirstEntry] type=4 size=4 = 2007
+  value [LastEntry] type=4 size=4 = 2027
+  value [2018] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 0a 00 00 00 04 00 03 00 00 00 00 00 00 00 00 00 03 00 00 00 04 00 02 00 00 00 00 00 00 00
+  value [2019] type=3 size=44 = 00 00 00 00 00 00 00 00 c4 ff ff ff 00 00 01 00 02 00 01 00 00 00 00 00 00 00 00 00 00 00 06 00 00 00 02 00 02 00 00 00 00 00 00 00
+zone [W. Europe Standard Time] open=0
+  value [Display] type=1 size=122 = "(UTC+01:00) Amsterdam, Berlin, Bern, Rome, Stockholm, Vienna"
+  value [Dlt] type=1 size=48 = "W. Europe Daylight Time"
+  value [MUI_Display] type=1 size=32 = "@tzres.dll,-320"
+  value [MUI_Dlt] type=1 size=32 = "@tzres.dll,-321"
+  value [MUI_Std] type=1 size=32 = "@tzres.dll,-322"
+  value [Std] type=1 size=48 = "W. Europe Standard Time"
+  value [TZI] type=3 size=44 = c4 ff ff ff 00 00 00 00 c4 ff ff ff 00 00 0a 00 00 00 05 00 03 00 00 00 00 00 00 00 00 00 03 00 00 00 05 00 02 00 00 00 00 00 00 00
+ dynamic open=2

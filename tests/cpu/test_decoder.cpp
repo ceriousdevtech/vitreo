@@ -371,7 +371,7 @@ TEST(Decoder, IretqMode64) {
 }
 
 TEST(Decoder, JmpPtr16_32Mode32) {
-    // EA 78 56 34 12 00 08 — JMP 0800:12345678
+    // EA 78 56 34 12 00 08 -- JMP 0800:12345678
     auto inst = decode({0xEA, 0x78, 0x56, 0x34, 0x12, 0x00, 0x08},
                        DecodeMode::Mode32);
     EXPECT_EQ(inst.opcode, Opcode::JMP_PTR16_32);
@@ -384,7 +384,7 @@ TEST(Decoder, JmpPtr16_32Mode32) {
 }
 
 TEST(Decoder, CallPtr16_32Mode32) {
-    // 9A 78 56 34 12 00 08 — CALL 0800:12345678
+    // 9A 78 56 34 12 00 08 -- CALL 0800:12345678
     auto inst = decode({0x9A, 0x78, 0x56, 0x34, 0x12, 0x00, 0x08},
                        DecodeMode::Mode32);
     EXPECT_EQ(inst.opcode, Opcode::CALL_PTR16_32);
@@ -395,7 +395,7 @@ TEST(Decoder, CallPtr16_32Mode32) {
 }
 
 TEST(Decoder, JmpPtr16_16OperandSizeOverride) {
-    // 66 EA 34 12 00 08 — JMP 0800:1234
+    // 66 EA 34 12 00 08 -- JMP 0800:1234
     auto inst = decode({0x66, 0xEA, 0x34, 0x12, 0x00, 0x08},
                        DecodeMode::Mode32);
     EXPECT_EQ(inst.opcode, Opcode::JMP_PTR16_16);
@@ -422,8 +422,8 @@ TEST(Decoder, FarPtrInvalidInMode64) {
 
 // Intel SDM Vol. 2 PUSHA/PUSHAD and POPA/POPAD: "64-bit Mode: Invalid".
 // Decoding them in long mode let the interpreter run a 32-bit PUSHAD against a
-// 64-bit stack — eight 4-byte slots pushed and seven registers truncated on the
-// way back — instead of raising #UD.
+// 64-bit stack -- eight 4-byte slots pushed and seven registers truncated on the
+// way back -- instead of raising #UD.
 TEST(Decoder, PushaPopaInvalidInMode64) {
     for (u8 op : {static_cast<u8>(0x60), static_cast<u8>(0x61)}) {
         std::vector<u8> code{op};
@@ -453,7 +453,7 @@ TEST(Decoder, PushaPopaValidInMode32) {
 }
 
 TEST(Decoder, JmpFarMemMode32) {
-    // FF /5 [disp32] — JMP m16:32
+    // FF /5 [disp32] -- JMP m16:32
     auto inst = decode({0xFF, 0x2D, 0x00, 0x00, 0x00, 0x00},
                        DecodeMode::Mode32);
     EXPECT_EQ(inst.opcode, Opcode::JMP_M16_32);
@@ -463,7 +463,7 @@ TEST(Decoder, JmpFarMemMode32) {
 }
 
 TEST(Decoder, CallFarMemMode32) {
-    // FF /3 [disp32] — CALL m16:32
+    // FF /3 [disp32] -- CALL m16:32
     auto inst = decode({0xFF, 0x1D, 0x00, 0x00, 0x00, 0x00},
                        DecodeMode::Mode32);
     EXPECT_EQ(inst.opcode, Opcode::CALL_M16_32);
@@ -473,20 +473,27 @@ TEST(Decoder, CallFarMemMode32) {
 }
 
 TEST(Decoder, JmpFarMemMode64) {
-    // FF /5 RIP-relative — JMP m16:64 (64-bit default)
+    // Intel SDM Vol. 2 JMP: far offsets default to 32 bits.
     auto inst = decode({0xFF, 0x2D, 0x00, 0x00, 0x00, 0x00});
-    EXPECT_EQ(inst.opcode, Opcode::JMP_M16_64);
+    EXPECT_EQ(inst.opcode, Opcode::JMP_M16_32);
     EXPECT_TRUE(is_memory_operand(inst.operands[0].type));
 }
 
+TEST(Decoder, FarMemMode64RexW) {
+    EXPECT_EQ(decode({0x48, 0xFF, 0x28}).opcode, Opcode::JMP_M16_64);
+    EXPECT_EQ(decode({0x48, 0xFF, 0x18}).opcode, Opcode::CALL_M16_64);
+    EXPECT_EQ(decode({0xFF, 0x18}).opcode, Opcode::CALL_M16_32);
+    EXPECT_EQ(decode({0x66, 0xFF, 0x18}).opcode, Opcode::CALL_M16_16);
+    EXPECT_EQ(decode({0x66, 0x48, 0xFF, 0x18}).opcode, Opcode::CALL_M16_64);
+}
 TEST(Decoder, JmpFarMem16Mode64OperandSize) {
-    // 66 FF /5 — JMP m16:16 in 64-bit mode
+    // 66 FF /5 -- JMP m16:16 in 64-bit mode
     auto inst = decode({0x66, 0xFF, 0x2D, 0x00, 0x00, 0x00, 0x00});
     EXPECT_EQ(inst.opcode, Opcode::JMP_M16_16);
 }
 
 TEST(Decoder, CallFarRegisterIsUd) {
-    // FF D8 — CALL far EAX (FF /3 register) is #UD
+    // FF D8 -- CALL far EAX (FF /3 register) is #UD
     std::vector<u8> data{0xFF, 0xD8};
     MemoryByteReader reader(data.data(), data.size());
     DecodedInstruction inst;
@@ -500,7 +507,7 @@ TEST(Decoder, CallFarRegisterIsUd) {
 }
 
 TEST(Decoder, JmpFarRegisterIsUd) {
-    // FF E8 — JMP far EAX (FF /5 register) is #UD
+    // FF E8 -- JMP far EAX (FF /5 register) is #UD
     std::vector<u8> data{0xFF, 0xE8};
     MemoryByteReader reader(data.data(), data.size());
     DecodedInstruction inst;
@@ -663,12 +670,51 @@ TEST(Decoder, Rdtscp) {
     EXPECT_EQ(inst32.opcode, Opcode::RDTSCP);
     EXPECT_EQ(inst32.length, 3);
 
-    // 0F 01 00 is SGDT, not implemented in this user-mode runtime.
-    const std::vector<u8> sgdt{0x0F, 0x01, 0x00};
-    MemoryByteReader reader(sgdt.data(), sgdt.size());
+    // The rest of group 7 that user mode cannot use stays #UD here:
+    // 0F 01 10 is LGDT.
+    const std::vector<u8> lgdt{0x0F, 0x01, 0x10};
+    MemoryByteReader reader(lgdt.data(), lgdt.size());
     DecodedInstruction inst;
     EXPECT_EQ(decode_instruction(reader, DecodeMode::Mode64, inst),
               DecodeError::InvalidOpcode);
+}
+
+// Intel SDM Vol. 2: SGDT m (0F 01 /0), SIDT m (0F 01 /1), SMSW r/m (0F 01 /4),
+// SLDT r/m (0F 00 /0), STR r/m (0F 00 /1). Stores, unprivileged without UMIP.
+TEST(Decoder, DescriptorTableAndStatusWordStores) {
+    auto inst = decode({0x0F, 0x01, 0x00});            // sgdt [rax]
+    EXPECT_EQ(inst.opcode, Opcode::SGDT_M);
+    EXPECT_EQ(inst.length, 3);
+    inst = decode({0x41, 0x0F, 0x01, 0x07});           // sgdt [r15]
+    EXPECT_EQ(inst.opcode, Opcode::SGDT_M);
+    EXPECT_EQ(inst.length, 4);
+    EXPECT_EQ(inst.operands[0].mem.base, 15);
+    inst = decode({0x0F, 0x01, 0x08});                 // sidt [rax]
+    EXPECT_EQ(inst.opcode, Opcode::SIDT_M);
+    inst = decode({0x0F, 0x01, 0xE0});                 // smsw eax
+    EXPECT_EQ(inst.opcode, Opcode::SMSW_RM);
+    EXPECT_EQ(inst.operands[0].type, OperandType::Reg32);
+    inst = decode({0x48, 0x0F, 0x01, 0xE0});           // smsw rax
+    EXPECT_EQ(inst.operands[0].type, OperandType::Reg64);
+    inst = decode({0x0F, 0x01, 0x20});                 // smsw [rax]
+    EXPECT_EQ(inst.opcode, Opcode::SMSW_RM);
+    EXPECT_EQ(inst.operands[0].type, OperandType::Mem16);
+    inst = decode({0x0F, 0x00, 0xC0});                 // sldt eax
+    EXPECT_EQ(inst.opcode, Opcode::SLDT_RM);
+    inst = decode({0x66, 0x0F, 0x00, 0xC8});           // str ax
+    EXPECT_EQ(inst.opcode, Opcode::STR_RM);
+    EXPECT_EQ(inst.operands[0].type, OperandType::Reg16);
+    inst = decode({0x0F, 0x00, 0x08}, DecodeMode::Mode32);  // str [eax]
+    EXPECT_EQ(inst.opcode, Opcode::STR_RM);
+    EXPECT_EQ(inst.operands[0].type, OperandType::Mem16);
+    // SGDT and SIDT have no register form; LLDT (0F 00 /2) is not decoded.
+    for (const std::vector<u8>& bytes :
+         {std::vector<u8>{0x0F, 0x01, 0xC0}, std::vector<u8>{0x0F, 0x00, 0xD0}}) {
+        MemoryByteReader reader(bytes.data(), bytes.size());
+        DecodedInstruction bad;
+        EXPECT_EQ(decode_instruction(reader, DecodeMode::Mode64, bad),
+                  DecodeError::InvalidOpcode);
+    }
 }
 
 // ============================================================================
@@ -683,6 +729,59 @@ TEST(Decoder, OperandSizePrefix) {
     EXPECT_TRUE(inst.prefixes.operand_size);
     EXPECT_EQ(inst.operands[0].type, OperandType::Reg16);
     EXPECT_EQ(inst.operands[1].imm, 0x1234);
+}
+
+// Intel SDM Vol. 2 2.1.1 / Vol. 1 3.4.4.1: 64-bit mode ignores the CS, DS, ES
+// and SS overrides. Measured on x86 silicon (Windows 11): `65 3E 4D 0B 81
+// disp32` and `3E 65 4D 0B 81 disp32` (or r8, [r9+disp]) both read through GS
+// -- a null prefix does not cancel the FS/GS override.
+TEST(Decoder, LongModeIgnoresNullSegmentPrefixes) {
+    for (const u8 null_prefix : {u8{0x26}, u8{0x2E}, u8{0x36}, u8{0x3E}}) {
+        SCOPED_TRACE(static_cast<int>(null_prefix));
+        auto inst = decode({0x65, null_prefix, 0x4D, 0x0B, 0x81, 0x30, 0, 0, 0});
+        EXPECT_EQ(inst.prefixes.segment, SegReg::GS);
+        EXPECT_EQ(inst.length, 9);
+        inst = decode({null_prefix, 0x65, 0x4D, 0x0B, 0x81, 0x30, 0, 0, 0});
+        EXPECT_EQ(inst.prefixes.segment, SegReg::GS);
+        inst = decode({null_prefix, 0x4D, 0x0B, 0x81, 0x30, 0, 0, 0});
+        EXPECT_EQ(inst.prefixes.segment, SegReg::Default);
+        EXPECT_EQ(inst.length, 8);
+    }
+    // FS and GS are real overrides, and between them the last one wins.
+    auto inst = decode({0x64, 0x65, 0x8B, 0x00});
+    EXPECT_EQ(inst.prefixes.segment, SegReg::GS);
+    // Outside 64-bit mode every override is real and the last one wins.
+    inst = decode({0x65, 0x3E, 0x8B, 0x00}, DecodeMode::Mode32);
+    EXPECT_EQ(inst.prefixes.segment, SegReg::DS);
+}
+
+// Intel SDM Vol. 2, LEA: the offset part of the effective address, so a
+// segment override does nothing. Measured on x86 silicon (Windows 11): `65 4C
+// 8D 88 07 B3 F0 5D` gives RAX + 0x5DF0B307, no GS base.
+TEST(Decoder, LeaCarriesNoSegment) {
+    auto inst = decode({0x65, 0x4C, 0x8D, 0x88, 0x07, 0xB3, 0xF0, 0x5D});
+    EXPECT_EQ(inst.opcode, Opcode::LEA_R64_M);
+    EXPECT_EQ(inst.length, 8);
+    EXPECT_EQ(inst.prefixes.segment, SegReg::Default);
+    EXPECT_EQ(inst.operands[1].mem.segment, SegReg::Default);
+    // 32-bit: lea eax, fs:[ebx+4]
+    inst = decode({0x64, 0x8D, 0x43, 0x04}, DecodeMode::Mode32);
+    EXPECT_EQ(inst.opcode, Opcode::LEA_R32_M);
+    EXPECT_EQ(inst.operands[1].mem.segment, SegReg::Default);
+    // A real memory access keeps its override.
+    inst = decode({0x65, 0x4C, 0x8B, 0x88, 0x07, 0xB3, 0xF0, 0x5D});
+    EXPECT_EQ(inst.operands[1].mem.segment, SegReg::GS);
+}
+
+// Intel SDM Vol. 2 2.2.1: a REX prefix is honoured only when it immediately
+// precedes the opcode. `48 66 8B C1` is `mov ax, cx` (REX.W void), while
+// `66 48 8B C1` is `mov rax, rcx`.
+TEST(Decoder, RexBeforeALegacyPrefixIsIgnored) {
+    auto inst = decode({0x48, 0x66, 0x8B, 0xC1});
+    EXPECT_EQ(inst.prefixes.rex, 0u);
+    EXPECT_TRUE(inst.prefixes.operand_size);
+    inst = decode({0x66, 0x48, 0x8B, 0xC1});
+    EXPECT_EQ(inst.prefixes.rex, 0x48u);
 }
 
 TEST(Decoder, RexWPrefix) {
@@ -785,7 +884,7 @@ TEST(Decoder, JmpIndirectAbsoluteDisp32Is6BytesMode32) {
 }
 
 TEST(Decoder, CallIndirectSibDisp32Is7BytesMode32) {
-    // call dword ptr [eax*4 + 0x150096d4] — SIB form is one byte longer.
+    // call dword ptr [eax*4 + 0x150096d4] -- SIB form is one byte longer.
     auto inst = decode({0xFF, 0x14, 0x85, 0xD4, 0x96, 0x00, 0x15},
                        DecodeMode::Mode32);
     EXPECT_EQ(inst.length, 7);
@@ -823,7 +922,7 @@ TEST(Decoder, Opcode63IsMovsxdIn64Bit) {
 }
 
 TEST(Decoder, ArplMemoryFormLength) {
-    // arpl [esp+8], cx  — ModRM + SIB + disp8
+    // arpl [esp+8], cx  -- ModRM + SIB + disp8
     auto inst = decode({0x63, 0x4C, 0x24, 0x08}, DecodeMode::Mode32);
     EXPECT_EQ(inst.opcode, Opcode::ARPL_RM16_R16);
     EXPECT_EQ(inst.length, 4);
@@ -890,7 +989,7 @@ TEST(Decoder, Ud0Ud1CarryModrmAndReportFullLength) {
     EXPECT_EQ(ud0.opcode, Opcode::UD0_R_RM);
     EXPECT_EQ(ud0.length, 3);
 
-    // ud0 eax, [rsp + 0x10] — ModRM + SIB + disp32 = 8 bytes total.
+    // ud0 eax, [rsp + 0x10] -- ModRM + SIB + disp32 = 8 bytes total.
     auto ud0_disp = decode({0x0F, 0xFF, 0x84, 0x24, 0x10, 0x00, 0x00, 0x00},
                            DecodeMode::Mode64);
     EXPECT_EQ(ud0_disp.opcode, Opcode::UD0_R_RM);
@@ -986,7 +1085,7 @@ TEST(Decoder, EvexVersusBound) {
     EXPECT_EQ(evex64.length, 6);
 }
 
-// A malformed EVEX is a REAL #UD and must NOT be reported as an EVEX
+// A malformed EVEX is a REAL #UD and must not be reported as an EVEX
 // instruction: calling corrupt bytes "AVX-512 we declined to implement" is
 // precisely the confusion this decode exists to remove.
 TEST(Decoder, MalformedEvexIsAnOrdinaryDecodeFailure) {

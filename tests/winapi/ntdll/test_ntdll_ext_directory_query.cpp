@@ -71,12 +71,12 @@ protected:
 // NtQueryDirectoryFile Tests
 // =============================================================================
 
-// Learn (ZwQueryDirectoryFile): FileName is honoured on EVERY call, not only
-// the first — a new expression restarts the enumeration under that mask. This
+// Learn (ZwQueryDirectoryFile): FileName is honoured on every call, not only
+// the first -- a new expression restarts the enumeration under that mask. This
 // test used to assert the opposite (later expressions ignored). Caching the
 // first call's mask made a handle answer every later lookup with the first
-// match it had already found, and Electron's module resolver — which probes a
-// directory one name at a time with ReturnSingleEntry plus a fresh mask —
+// match it had already found, and Electron's module resolver -- which probes a
+// directory one name at a time with ReturnSingleEntry plus a fresh mask --
 // span 3.9 million identical calls on one handle because of it.
 TEST_F(NtdllDirectoryQueryTest, HonoursANewExpressionOnEveryCall) {
     const Handle directory = open_directory();
@@ -125,6 +125,80 @@ TEST_F(NtdllDirectoryQueryTest, HonoursANewExpressionOnEveryCall) {
     EXPECT_EQ(read_wide_name(buffer, 94, read_le_u32(buffer, 60)),
               (std::vector<u16>{u'b', u'e', u't', u'a', u'.',
                                 u'b', u'i', u'n'}));
+}
+
+// Expression matching folds through RtlUpcaseUnicodeChar: files_meta_probe
+// exact_unicode ("CAFÉ.TXT" finds "café.txt"); rtl_strings_probe has no "up"
+// run for U+00B5, so "µ*" does not match a name starting with U+039C.
+TEST_F(NtdllDirectoryQueryTest, ExpressionFoldsThroughRtlUpcaseTable) {
+    std::ofstream(root_ + "/folder/caf\xC3\xA9.txt") << "cafe";
+    std::ofstream(root_ + "/folder/\xCE\x9Cx") << "mu";
+    const Handle directory = open_directory();
+    std::vector<u8> buffer(256, 0);
+
+    const std::optional<std::vector<u16>> micro_star{
+        std::vector<u16>{0x00B5, u'*'}};
+    const auto micro = manager_.nt_query_directory_file(
+        directory, buffer, nt_file::FileBothDirectoryInformation,
+        false, micro_star, false);
+    EXPECT_EQ(micro.status, nt_status::STATUS_NO_SUCH_FILE);
+    EXPECT_EQ(micro.information, 0u);
+
+    const std::optional<std::vector<u16>> cafe_upper{
+        std::vector<u16>{u'C', u'A', u'F', 0x00C9, u'.', u'T', u'X', u'T'}};
+    std::fill(buffer.begin(), buffer.end(), 0);
+    const auto cafe = manager_.nt_query_directory_file(
+        directory, buffer, nt_file::FileBothDirectoryInformation,
+        false, cafe_upper, false);
+    ASSERT_EQ(cafe.status, nt_status::STATUS_SUCCESS);
+    EXPECT_EQ(read_wide_name(buffer, 94, read_le_u32(buffer, 60)),
+              (std::vector<u16>{u'c', u'a', u'f', 0x00E9, u'.', u't', u'x',
+                                u't'}));
+}
+
+// ntquerydir_expr_probe{32,64}.expected: the expression is applied as given,
+// so "*.*" needs a '.' ("noext" absent, "." and ".." present); "<.txt" is
+// DOS_STAR; a backslash is STATUS_OBJECT_NAME_INVALID.
+TEST_F(NtdllDirectoryQueryTest, ExpressionIsFsRtlWithDosWildcards) {
+    std::ofstream(root_ + "/folder/noext") << "n";
+    std::ofstream(root_ + "/folder/two.dots.txt") << "t";
+    const auto names = [&](std::vector<u16> expression) {
+        const Handle directory = open_directory();
+        std::vector<u8> buffer(4096, 0);
+        const auto r = manager_.nt_query_directory_file(directory, buffer, nt_file::FileNamesInformation, false,
+                                                        std::optional<std::vector<u16>>(std::move(expression)), false);
+        std::vector<std::u16string> out;
+        for (usize at = 0; r.status == nt_status::STATUS_SUCCESS;) {
+            const auto name = read_wide_name(buffer, at + 12, read_le_u32(buffer, at + 8));
+            out.emplace_back(name.begin(), name.end());
+            const u32 next = read_le_u32(buffer, at);
+            if (next == 0) break;
+            at += next;
+        }
+        (void)handles_.close(directory);
+        return out;
+    };
+    const auto has = [](const std::vector<std::u16string>& list, std::u16string_view name) {
+        return std::find(list.begin(), list.end(), name) != list.end();
+    };
+    const auto star_dot_star = names({u'*', u'.', u'*'});
+    EXPECT_TRUE(has(star_dot_star, u"."));
+    EXPECT_TRUE(has(star_dot_star, u".."));
+    EXPECT_TRUE(has(star_dot_star, u"alpha.txt"));
+    EXPECT_FALSE(has(star_dot_star, u"noext"));
+    EXPECT_FALSE(has(star_dot_star, u"subdir"));
+    const auto dos_star = names({u'<', u'.', u't', u'x', u't'});
+    EXPECT_TRUE(has(dos_star, u"alpha.txt"));
+    EXPECT_TRUE(has(dos_star, u"two.dots.txt"));
+    EXPECT_FALSE(has(dos_star, u"beta.bin"));
+    EXPECT_FALSE(has(dos_star, u"."));
+
+    const Handle directory = open_directory();
+    std::vector<u8> buffer(256, 0);
+    const auto invalid = manager_.nt_query_directory_file(
+        directory, buffer, nt_file::FileNamesInformation, false,
+        std::optional<std::vector<u16>>(std::vector<u16>{u'\\', u'a', u'.', u't', u'x', u't'}), false);
+    EXPECT_EQ(invalid.status, nt_status::STATUS_OBJECT_NAME_INVALID);
 }
 
 TEST_F(NtdllDirectoryQueryTest, PacksNamesEntriesAtFourByteBoundaries) {

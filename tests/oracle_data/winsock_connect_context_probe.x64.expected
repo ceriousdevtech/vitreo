@@ -1,0 +1,24 @@
+invalid-handle ret=-1 wsa=10038
+ordinary-unbound ret=-1 wsa=10057
+ordinary-bound ret=-1 wsa=10057
+listener ret=-1 wsa=10057
+ordinary-connected ret=0 wsa=0
+server-accepted ret=0 wsa=0
+udp-unbound ret=-1 wsa=10057
+udp-bound ret=-1 wsa=10057
+udp-connected ret=-1 wsa=10057
+peer-before-update ret=-1 wsa=10057
+local-before-update ret=0 wsa=0 size=16 family=2 loopback=1 has-port=1
+connectex-null-zero ret=0 wsa=0
+peer-after-update ret=0 wsa=0 size=16 family=2 loopback=1 has-port=1
+local-after-update ret=0 wsa=0 size=16 family=2 loopback=1 has-port=1
+connectex-repeat ret=0 wsa=0
+repeat-null-one ret=0 wsa=0
+repeat-value-four ret=0 wsa=0
+connectex-null-one ret=0 wsa=0
+connectex-null-negative ret=0 wsa=0
+connectex-value-zero ret=0 wsa=0
+connectex-value-one ret=0 wsa=0
+connectex-value-four ret=0 wsa=0
+connectex-value-negative ret=0 wsa=0
+connectex-other-level ret=-1 wsa=10014

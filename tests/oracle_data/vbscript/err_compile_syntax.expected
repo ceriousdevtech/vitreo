@@ -1,0 +1,7 @@
+#stdout 0
+
+#stderr 104
+C:\vvbsprobe\scripts\err_compile_syntax.vbs(1, 8) Microsoft VBScript compilation error: Syntax error
+
+
+#exit 1

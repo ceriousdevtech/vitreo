@@ -1,0 +1,583 @@
+probe=font_matching arch=amd64
+family 'Segoe UI' exists=1
+  font[0] w=300 s=5 st=0 face='Light' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=0 slnt=0 index=0
+  font[1] w=300 s=5 st=2 face='Light Italic' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=1 slnt=-12 index=0
+  font[2] w=350 s=5 st=0 face='Semilight' sims=0 hasvar=0 axes=4 wght=350 wdth=100 ital=0 slnt=0 index=0
+  font[3] w=350 s=5 st=2 face='Semilight Italic' sims=0 hasvar=0 axes=4 wght=350 wdth=100 ital=1 slnt=-12 index=0
+  font[4] w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[5] w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  font[6] w=600 s=5 st=0 face='Semibold' sims=0 hasvar=0 axes=4 wght=600 wdth=100 ital=0 slnt=0 index=0
+  font[7] w=600 s=5 st=2 face='Semibold Italic' sims=0 hasvar=0 axes=4 wght=600 wdth=100 ital=1 slnt=-12 index=0
+  font[8] w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  font[9] w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  font[10] w=900 s=5 st=0 face='Black' sims=0 hasvar=0 axes=4 wght=900 wdth=100 ital=0 slnt=0 index=0
+  font[11] w=900 s=5 st=2 face='Black Italic' sims=0 hasvar=0 axes=4 wght=900 wdth=100 ital=1 slnt=-12 index=0
+  font[12] w=300 s=5 st=1 face='Light Oblique' sims=2 hasvar=0 axes=4 wght=300 wdth=100 ital=0 slnt=0 index=0
+  font[13] w=350 s=5 st=1 face='Semilight Oblique' sims=2 hasvar=0 axes=4 wght=350 wdth=100 ital=0 slnt=0 index=0
+  font[14] w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[15] w=600 s=5 st=1 face='Semibold Oblique' sims=2 hasvar=0 axes=4 wght=600 wdth=100 ital=0 slnt=0 index=0
+  font[16] w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  font[17] w=900 s=5 st=1 face='Black Oblique' sims=2 hasvar=0 axes=4 wght=900 wdth=100 ital=0 slnt=0 index=0
+  match w=100 style=0 -> w=300 s=5 st=0 face='Light' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=100 style=2 -> w=300 s=5 st=2 face='Light Italic' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=1 slnt=-12 index=0
+  match w=150 style=0 -> w=300 s=5 st=0 face='Light' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=150 style=2 -> w=300 s=5 st=2 face='Light Italic' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=1 slnt=-12 index=0
+  match w=200 style=0 -> w=300 s=5 st=0 face='Light' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=200 style=2 -> w=300 s=5 st=2 face='Light Italic' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=1 slnt=-12 index=0
+  match w=250 style=0 -> w=300 s=5 st=0 face='Light' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=250 style=2 -> w=300 s=5 st=2 face='Light Italic' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=1 slnt=-12 index=0
+  match w=300 style=0 -> w=300 s=5 st=0 face='Light' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=300 style=2 -> w=300 s=5 st=2 face='Light Italic' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=1 slnt=-12 index=0
+  match w=350 style=0 -> w=350 s=5 st=0 face='Semilight' sims=0 hasvar=0 axes=4 wght=350 wdth=100 ital=0 slnt=0 index=0
+  match w=350 style=2 -> w=350 s=5 st=2 face='Semilight Italic' sims=0 hasvar=0 axes=4 wght=350 wdth=100 ital=1 slnt=-12 index=0
+  match w=400 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=400 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  match w=450 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=450 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  match w=500 style=0 -> w=600 s=5 st=0 face='Semibold' sims=0 hasvar=0 axes=4 wght=600 wdth=100 ital=0 slnt=0 index=0
+  match w=500 style=2 -> w=600 s=5 st=2 face='Semibold Italic' sims=0 hasvar=0 axes=4 wght=600 wdth=100 ital=1 slnt=-12 index=0
+  match w=550 style=0 -> w=600 s=5 st=0 face='Semibold' sims=0 hasvar=0 axes=4 wght=600 wdth=100 ital=0 slnt=0 index=0
+  match w=550 style=2 -> w=600 s=5 st=2 face='Semibold Italic' sims=0 hasvar=0 axes=4 wght=600 wdth=100 ital=1 slnt=-12 index=0
+  match w=600 style=0 -> w=600 s=5 st=0 face='Semibold' sims=0 hasvar=0 axes=4 wght=600 wdth=100 ital=0 slnt=0 index=0
+  match w=600 style=2 -> w=600 s=5 st=2 face='Semibold Italic' sims=0 hasvar=0 axes=4 wght=600 wdth=100 ital=1 slnt=-12 index=0
+  match w=650 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=650 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  match w=700 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=700 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  match w=750 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=750 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  match w=800 style=0 -> w=900 s=5 st=0 face='Black' sims=0 hasvar=0 axes=4 wght=900 wdth=100 ital=0 slnt=0 index=0
+  match w=800 style=2 -> w=900 s=5 st=2 face='Black Italic' sims=0 hasvar=0 axes=4 wght=900 wdth=100 ital=1 slnt=-12 index=0
+  match w=850 style=0 -> w=900 s=5 st=0 face='Black' sims=0 hasvar=0 axes=4 wght=900 wdth=100 ital=0 slnt=0 index=0
+  match w=850 style=2 -> w=900 s=5 st=2 face='Black Italic' sims=0 hasvar=0 axes=4 wght=900 wdth=100 ital=1 slnt=-12 index=0
+  match w=900 style=0 -> w=900 s=5 st=0 face='Black' sims=0 hasvar=0 axes=4 wght=900 wdth=100 ital=0 slnt=0 index=0
+  match w=900 style=2 -> w=900 s=5 st=2 face='Black Italic' sims=0 hasvar=0 axes=4 wght=900 wdth=100 ital=1 slnt=-12 index=0
+  match w=950 style=0 -> w=900 s=5 st=0 face='Black' sims=0 hasvar=0 axes=4 wght=900 wdth=100 ital=0 slnt=0 index=0
+  match w=950 style=2 -> w=900 s=5 st=2 face='Black Italic' sims=0 hasvar=0 axes=4 wght=900 wdth=100 ital=1 slnt=-12 index=0
+  matchlist600 count=12: 600/5/0/0 700/5/0/0 700/5/0/1 700/5/0/1 700/5/0/1 600/5/2/0 700/5/2/0 700/5/2/1 700/5/2/1 700/5/2/1 900/5/0/0 900/5/2/0
+family 'Segoe UI Variable' exists=0
+family 'Segoe UI Variable Text' exists=1
+  font[0] w=300 s=5 st=0 face='Light' sims=0 hasvar=1 axes=5 opsz=10.5 wght=300 wdth=100 ital=0 slnt=0 index=0
+  font[1] w=350 s=5 st=0 face='Semilight' sims=0 hasvar=1 axes=5 opsz=10.5 wght=350 wdth=100 ital=0 slnt=0 index=0
+  font[2] w=400 s=5 st=0 face='Regular' sims=0 hasvar=1 axes=5 opsz=10.5 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[3] w=600 s=5 st=0 face='Semibold' sims=0 hasvar=1 axes=5 opsz=10.5 wght=600 wdth=100 ital=0 slnt=0 index=0
+  font[4] w=700 s=5 st=0 face='Bold' sims=0 hasvar=1 axes=5 opsz=10.5 wght=700 wdth=100 ital=0 slnt=0 index=0
+  font[5] w=300 s=5 st=1 face='Light Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=300 wdth=100 ital=0 slnt=0 index=0
+  font[6] w=350 s=5 st=1 face='Semilight Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=350 wdth=100 ital=0 slnt=0 index=0
+  font[7] w=400 s=5 st=1 face='Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[8] w=600 s=5 st=1 face='Semibold Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=600 wdth=100 ital=0 slnt=0 index=0
+  font[9] w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=100 style=0 -> w=300 s=5 st=0 face='Light' sims=0 hasvar=1 axes=5 opsz=10.5 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=100 style=2 -> w=300 s=5 st=1 face='Light Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=150 style=0 -> w=300 s=5 st=0 face='Light' sims=0 hasvar=1 axes=5 opsz=10.5 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=150 style=2 -> w=300 s=5 st=1 face='Light Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=200 style=0 -> w=300 s=5 st=0 face='Light' sims=0 hasvar=1 axes=5 opsz=10.5 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=200 style=2 -> w=300 s=5 st=1 face='Light Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=250 style=0 -> w=300 s=5 st=0 face='Light' sims=0 hasvar=1 axes=5 opsz=10.5 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=250 style=2 -> w=300 s=5 st=1 face='Light Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=300 style=0 -> w=300 s=5 st=0 face='Light' sims=0 hasvar=1 axes=5 opsz=10.5 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=300 style=2 -> w=300 s=5 st=1 face='Light Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=350 style=0 -> w=350 s=5 st=0 face='Semilight' sims=0 hasvar=1 axes=5 opsz=10.5 wght=350 wdth=100 ital=0 slnt=0 index=0
+  match w=350 style=2 -> w=350 s=5 st=1 face='Semilight Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=350 wdth=100 ital=0 slnt=0 index=0
+  match w=400 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=1 axes=5 opsz=10.5 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=400 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=450 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=1 axes=5 opsz=10.5 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=450 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=500 style=0 -> w=600 s=5 st=0 face='Semibold' sims=0 hasvar=1 axes=5 opsz=10.5 wght=600 wdth=100 ital=0 slnt=0 index=0
+  match w=500 style=2 -> w=600 s=5 st=1 face='Semibold Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=600 wdth=100 ital=0 slnt=0 index=0
+  match w=550 style=0 -> w=600 s=5 st=0 face='Semibold' sims=0 hasvar=1 axes=5 opsz=10.5 wght=600 wdth=100 ital=0 slnt=0 index=0
+  match w=550 style=2 -> w=600 s=5 st=1 face='Semibold Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=600 wdth=100 ital=0 slnt=0 index=0
+  match w=600 style=0 -> w=600 s=5 st=0 face='Semibold' sims=0 hasvar=1 axes=5 opsz=10.5 wght=600 wdth=100 ital=0 slnt=0 index=0
+  match w=600 style=2 -> w=600 s=5 st=1 face='Semibold Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=600 wdth=100 ital=0 slnt=0 index=0
+  match w=650 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=1 axes=5 opsz=10.5 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=650 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=700 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=1 axes=5 opsz=10.5 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=700 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=750 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=1 axes=5 opsz=10.5 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=750 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=800 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=1 axes=5 opsz=10.5 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=800 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=850 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=1 axes=5 opsz=10.5 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=850 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=900 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=1 axes=5 opsz=10.5 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=900 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=950 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=1 axes=5 opsz=10.5 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=950 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=1 axes=5 opsz=10.5 wght=700 wdth=100 ital=0 slnt=0 index=0
+  matchlist600 count=5: 600/5/0/0 700/5/0/0 700/5/0/1 700/5/0/1 700/5/0/1
+family 'Arial' exists=1
+  font[0] w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[1] w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  font[2] w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  font[3] w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  font[4] w=900 s=5 st=0 face='Black' sims=0 hasvar=0 axes=4 wght=900 wdth=100 ital=0 slnt=0 index=0
+  font[5] w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[6] w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  font[7] w=900 s=5 st=1 face='Black Oblique' sims=2 hasvar=0 axes=4 wght=900 wdth=100 ital=0 slnt=0 index=0
+  match w=100 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=100 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  match w=150 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=150 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  match w=200 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=200 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  match w=250 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=250 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  match w=300 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=300 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  match w=350 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=350 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  match w=400 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=400 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  match w=450 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=450 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  match w=500 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=500 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  match w=550 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=550 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  match w=600 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=600 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  match w=650 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=650 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  match w=700 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=700 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  match w=750 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=750 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  match w=800 style=0 -> w=900 s=5 st=0 face='Black' sims=0 hasvar=0 axes=4 wght=900 wdth=100 ital=0 slnt=0 index=0
+  match w=800 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  match w=850 style=0 -> w=900 s=5 st=0 face='Black' sims=0 hasvar=0 axes=4 wght=900 wdth=100 ital=0 slnt=0 index=0
+  match w=850 style=2 -> w=900 s=5 st=1 face='Black Oblique' sims=2 hasvar=0 axes=4 wght=900 wdth=100 ital=0 slnt=0 index=0
+  match w=900 style=0 -> w=900 s=5 st=0 face='Black' sims=0 hasvar=0 axes=4 wght=900 wdth=100 ital=0 slnt=0 index=0
+  match w=900 style=2 -> w=900 s=5 st=1 face='Black Oblique' sims=2 hasvar=0 axes=4 wght=900 wdth=100 ital=0 slnt=0 index=0
+  match w=950 style=0 -> w=900 s=5 st=0 face='Black' sims=0 hasvar=0 axes=4 wght=900 wdth=100 ital=0 slnt=0 index=0
+  match w=950 style=2 -> w=900 s=5 st=1 face='Black Oblique' sims=2 hasvar=0 axes=4 wght=900 wdth=100 ital=0 slnt=0 index=0
+  matchlist600 count=5: 700/5/0/0 700/5/0/1 700/5/2/0 700/5/2/1 900/5/0/0
+family 'Times New Roman' exists=1
+  font[0] w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[1] w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-16.333 index=0
+  font[2] w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  font[3] w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-16.333 index=0
+  font[4] w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[5] w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=100 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=100 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-16.333 index=0
+  match w=150 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=150 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-16.333 index=0
+  match w=200 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=200 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-16.333 index=0
+  match w=250 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=250 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-16.333 index=0
+  match w=300 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=300 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-16.333 index=0
+  match w=350 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=350 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-16.333 index=0
+  match w=400 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=400 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-16.333 index=0
+  match w=450 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=450 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-16.333 index=0
+  match w=500 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=500 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-16.333 index=0
+  match w=550 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=550 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-16.333 index=0
+  match w=600 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=600 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-16.333 index=0
+  match w=650 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=650 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-16.333 index=0
+  match w=700 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=700 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-16.333 index=0
+  match w=750 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=750 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-16.333 index=0
+  match w=800 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=800 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-16.333 index=0
+  match w=850 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=850 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-16.333 index=0
+  match w=900 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=900 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-16.333 index=0
+  match w=950 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=950 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-16.333 index=0
+  matchlist600 count=4: 700/5/0/0 700/5/0/1 700/5/2/0 700/5/2/1
+family 'Tahoma' exists=1
+  font[0] w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[1] w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  font[2] w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[3] w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=100 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=100 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=150 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=150 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=200 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=200 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=250 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=250 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=300 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=300 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=350 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=350 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=400 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=400 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=450 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=450 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=500 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=500 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=550 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=550 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=600 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=600 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=650 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=650 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=700 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=700 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=750 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=750 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=800 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=800 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=850 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=850 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=900 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=900 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=950 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=950 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  matchlist600 count=2: 700/5/0/0 700/5/0/1
+family 'Calibri' exists=1
+  font[0] w=300 s=5 st=0 face='Light' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=0 slnt=0 index=0
+  font[1] w=300 s=5 st=2 face='Light Italic' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=1 slnt=-11.31 index=0
+  font[2] w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[3] w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-11 index=0
+  font[4] w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  font[5] w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-11 index=0
+  font[6] w=300 s=5 st=1 face='Light Oblique' sims=2 hasvar=0 axes=4 wght=300 wdth=100 ital=0 slnt=0 index=0
+  font[7] w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[8] w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=100 style=0 -> w=300 s=5 st=0 face='Light' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=100 style=2 -> w=300 s=5 st=2 face='Light Italic' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=1 slnt=-11.31 index=0
+  match w=150 style=0 -> w=300 s=5 st=0 face='Light' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=150 style=2 -> w=300 s=5 st=2 face='Light Italic' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=1 slnt=-11.31 index=0
+  match w=200 style=0 -> w=300 s=5 st=0 face='Light' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=200 style=2 -> w=300 s=5 st=2 face='Light Italic' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=1 slnt=-11.31 index=0
+  match w=250 style=0 -> w=300 s=5 st=0 face='Light' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=250 style=2 -> w=300 s=5 st=2 face='Light Italic' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=1 slnt=-11.31 index=0
+  match w=300 style=0 -> w=300 s=5 st=0 face='Light' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=300 style=2 -> w=300 s=5 st=2 face='Light Italic' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=1 slnt=-11.31 index=0
+  match w=350 style=0 -> w=300 s=5 st=0 face='Light' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=0 slnt=0 index=0
+  match w=350 style=2 -> w=300 s=5 st=2 face='Light Italic' sims=0 hasvar=0 axes=4 wght=300 wdth=100 ital=1 slnt=-11.31 index=0
+  match w=400 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=400 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-11 index=0
+  match w=450 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=450 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-11 index=0
+  match w=500 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=500 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-11 index=0
+  match w=550 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=550 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-11 index=0
+  match w=600 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=600 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-11 index=0
+  match w=650 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=650 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-11 index=0
+  match w=700 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=700 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-11 index=0
+  match w=750 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=750 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-11 index=0
+  match w=800 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=800 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-11 index=0
+  match w=850 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=850 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-11 index=0
+  match w=900 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=900 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-11 index=0
+  match w=950 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=950 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-11 index=0
+  matchlist600 count=6: 700/5/0/0 700/5/0/1 700/5/0/1 700/5/2/0 700/5/2/1 700/5/2/1
+family 'Consolas' exists=1
+  font[0] w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[1] w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-11 index=0
+  font[2] w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  font[3] w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-11 index=0
+  font[4] w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[5] w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=100 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=100 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-11 index=0
+  match w=150 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=150 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-11 index=0
+  match w=200 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=200 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-11 index=0
+  match w=250 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=250 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-11 index=0
+  match w=300 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=300 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-11 index=0
+  match w=350 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=350 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-11 index=0
+  match w=400 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=400 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-11 index=0
+  match w=450 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=450 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-11 index=0
+  match w=500 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=500 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-11 index=0
+  match w=550 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=550 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-11 index=0
+  match w=600 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=600 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-11 index=0
+  match w=650 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=650 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-11 index=0
+  match w=700 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=700 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-11 index=0
+  match w=750 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=750 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-11 index=0
+  match w=800 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=800 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-11 index=0
+  match w=850 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=850 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-11 index=0
+  match w=900 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=900 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-11 index=0
+  match w=950 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=950 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-11 index=0
+  matchlist600 count=4: 700/5/0/0 700/5/0/1 700/5/2/0 700/5/2/1
+family 'Microsoft Sans Serif' exists=1
+  font[0] w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[1] w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[2] w=700 s=5 st=0 face='Bold' sims=1 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[3] w=700 s=5 st=1 face='Bold Oblique' sims=3 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=100 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=100 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=150 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=150 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=200 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=200 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=250 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=250 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=300 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=300 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=350 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=350 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=400 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=400 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=450 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=450 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=500 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=500 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=550 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=550 style=2 -> w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=600 style=0 -> w=700 s=5 st=0 face='Bold' sims=1 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=600 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=3 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=650 style=0 -> w=700 s=5 st=0 face='Bold' sims=1 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=650 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=3 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=700 style=0 -> w=700 s=5 st=0 face='Bold' sims=1 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=700 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=3 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=750 style=0 -> w=700 s=5 st=0 face='Bold' sims=1 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=750 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=3 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=800 style=0 -> w=700 s=5 st=0 face='Bold' sims=1 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=800 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=3 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=850 style=0 -> w=700 s=5 st=0 face='Bold' sims=1 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=850 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=3 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=900 style=0 -> w=700 s=5 st=0 face='Bold' sims=1 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=900 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=3 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=950 style=0 -> w=700 s=5 st=0 face='Bold' sims=1 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=950 style=2 -> w=700 s=5 st=1 face='Bold Oblique' sims=3 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  matchlist600 count=1: 700/5/0/1
+family 'Segoe UI Semibold' exists=0
+family 'Segoe UI Light' exists=0
+family 'Courier New' exists=1
+  font[0] w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[1] w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  font[2] w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  font[3] w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  font[4] w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[5] w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=100 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=100 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  match w=150 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=150 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  match w=200 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=200 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  match w=250 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=250 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  match w=300 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=300 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  match w=350 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=350 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  match w=400 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=400 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  match w=450 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=450 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  match w=500 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=500 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-12 index=0
+  match w=550 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=550 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  match w=600 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=600 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  match w=650 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=650 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  match w=700 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=700 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  match w=750 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=750 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  match w=800 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=800 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  match w=850 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=850 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  match w=900 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=900 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  match w=950 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=950 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-12 index=0
+  matchlist600 count=4: 700/5/0/0 700/5/0/1 700/5/2/0 700/5/2/1
+family 'Verdana' exists=1
+  font[0] w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[1] w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-13 index=0
+  font[2] w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  font[3] w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-13 index=0
+  font[4] w=400 s=5 st=1 face='Oblique' sims=2 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  font[5] w=700 s=5 st=1 face='Bold Oblique' sims=2 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=100 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=100 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-13 index=0
+  match w=150 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=150 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-13 index=0
+  match w=200 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=200 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-13 index=0
+  match w=250 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=250 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-13 index=0
+  match w=300 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=300 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-13 index=0
+  match w=350 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=350 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-13 index=0
+  match w=400 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=400 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-13 index=0
+  match w=450 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=450 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-13 index=0
+  match w=500 style=0 -> w=400 s=5 st=0 face='Regular' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=0 slnt=0 index=0
+  match w=500 style=2 -> w=400 s=5 st=2 face='Italic' sims=0 hasvar=0 axes=4 wght=400 wdth=100 ital=1 slnt=-13 index=0
+  match w=550 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=550 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-13 index=0
+  match w=600 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=600 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-13 index=0
+  match w=650 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=650 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-13 index=0
+  match w=700 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=700 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-13 index=0
+  match w=750 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=750 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-13 index=0
+  match w=800 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=800 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-13 index=0
+  match w=850 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=850 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-13 index=0
+  match w=900 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=900 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-13 index=0
+  match w=950 style=0 -> w=700 s=5 st=0 face='Bold' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=0 slnt=0 index=0
+  match w=950 style=2 -> w=700 s=5 st=2 face='Bold Italic' sims=0 hasvar=0 axes=4 wght=700 wdth=100 ital=1 slnt=-13 index=0
+  matchlist600 count=4: 700/5/0/0 700/5/0/1 700/5/2/0 700/5/2/1
+gdi 'Segoe UI' w=100 i=0 -> face='Segoe UI' tmWeight=400 tmItalic=0 otm='Regular|Segoe UI'
+gdi 'Segoe UI' w=100 i=1 -> face='Segoe UI' tmWeight=400 tmItalic=255 otm='Italic|Segoe UI Italic'
+gdi 'Segoe UI' w=200 i=0 -> face='Segoe UI' tmWeight=400 tmItalic=0 otm='Regular|Segoe UI'
+gdi 'Segoe UI' w=200 i=1 -> face='Segoe UI' tmWeight=400 tmItalic=255 otm='Italic|Segoe UI Italic'
+gdi 'Segoe UI' w=300 i=0 -> face='Segoe UI' tmWeight=400 tmItalic=0 otm='Regular|Segoe UI'
+gdi 'Segoe UI' w=300 i=1 -> face='Segoe UI' tmWeight=400 tmItalic=255 otm='Italic|Segoe UI Italic'
+gdi 'Segoe UI' w=400 i=0 -> face='Segoe UI' tmWeight=400 tmItalic=0 otm='Regular|Segoe UI'
+gdi 'Segoe UI' w=400 i=1 -> face='Segoe UI' tmWeight=400 tmItalic=255 otm='Italic|Segoe UI Italic'
+gdi 'Segoe UI' w=500 i=0 -> face='Segoe UI' tmWeight=400 tmItalic=0 otm='Regular|Segoe UI'
+gdi 'Segoe UI' w=500 i=1 -> face='Segoe UI' tmWeight=400 tmItalic=255 otm='Italic|Segoe UI Italic'
+gdi 'Segoe UI' w=600 i=0 -> face='Segoe UI' tmWeight=700 tmItalic=0 otm='Regular|Segoe UI'
+gdi 'Segoe UI' w=600 i=1 -> face='Segoe UI' tmWeight=700 tmItalic=255 otm='Italic|Segoe UI Italic'
+gdi 'Segoe UI' w=700 i=0 -> face='Segoe UI' tmWeight=700 tmItalic=0 otm='Bold|Segoe UI Bold'
+gdi 'Segoe UI' w=700 i=1 -> face='Segoe UI' tmWeight=700 tmItalic=255 otm='Bold Italic|Segoe UI Bold Italic'
+gdi 'Segoe UI' w=800 i=0 -> face='Segoe UI' tmWeight=700 tmItalic=0 otm='Bold|Segoe UI Bold'
+gdi 'Segoe UI' w=800 i=1 -> face='Segoe UI' tmWeight=700 tmItalic=255 otm='Bold Italic|Segoe UI Bold Italic'
+gdi 'Segoe UI' w=900 i=0 -> face='Segoe UI' tmWeight=700 tmItalic=0 otm='Bold|Segoe UI Bold'
+gdi 'Segoe UI' w=900 i=1 -> face='Segoe UI' tmWeight=700 tmItalic=255 otm='Bold Italic|Segoe UI Bold Italic'
+gdi 'Arial' w=100 i=0 -> face='Arial' tmWeight=400 tmItalic=255 otm='Italic|Arial Italic'
+gdi 'Arial' w=100 i=1 -> face='Arial' tmWeight=400 tmItalic=255 otm='Italic|Arial Italic'
+gdi 'Arial' w=200 i=0 -> face='Arial' tmWeight=400 tmItalic=255 otm='Italic|Arial Italic'
+gdi 'Arial' w=200 i=1 -> face='Arial' tmWeight=400 tmItalic=255 otm='Italic|Arial Italic'
+gdi 'Arial' w=300 i=0 -> face='Arial' tmWeight=400 tmItalic=255 otm='Italic|Arial Italic'
+gdi 'Arial' w=300 i=1 -> face='Arial' tmWeight=400 tmItalic=255 otm='Italic|Arial Italic'
+gdi 'Arial' w=400 i=0 -> face='Arial' tmWeight=400 tmItalic=255 otm='Italic|Arial Italic'
+gdi 'Arial' w=400 i=1 -> face='Arial' tmWeight=400 tmItalic=255 otm='Italic|Arial Italic'
+gdi 'Arial' w=500 i=0 -> face='Arial' tmWeight=400 tmItalic=255 otm='Italic|Arial Italic'
+gdi 'Arial' w=500 i=1 -> face='Arial' tmWeight=400 tmItalic=255 otm='Italic|Arial Italic'
+gdi 'Arial' w=600 i=0 -> face='Arial' tmWeight=700 tmItalic=255 otm='Italic|Arial Italic'
+gdi 'Arial' w=600 i=1 -> face='Arial' tmWeight=700 tmItalic=255 otm='Italic|Arial Italic'
+gdi 'Arial' w=700 i=0 -> face='Arial' tmWeight=700 tmItalic=0 otm='Bold|Arial Bold'
+gdi 'Arial' w=700 i=1 -> face='Arial' tmWeight=700 tmItalic=255 otm='Bold Italic|Arial Bold Italic'
+gdi 'Arial' w=800 i=0 -> face='Arial' tmWeight=700 tmItalic=0 otm='Bold|Arial Bold'
+gdi 'Arial' w=800 i=1 -> face='Arial' tmWeight=700 tmItalic=255 otm='Bold Italic|Arial Bold Italic'
+gdi 'Arial' w=900 i=0 -> face='Arial' tmWeight=700 tmItalic=0 otm='Bold|Arial Bold'
+gdi 'Arial' w=900 i=1 -> face='Arial' tmWeight=700 tmItalic=255 otm='Bold Italic|Arial Bold Italic'
+gdi 'Times New Roman' w=100 i=0 -> face='Times New Roman' tmWeight=400 tmItalic=0 otm='Regular|Times New Roman'
+gdi 'Times New Roman' w=100 i=1 -> face='Times New Roman' tmWeight=400 tmItalic=255 otm='Italic|Times New Roman Italic'
+gdi 'Times New Roman' w=200 i=0 -> face='Times New Roman' tmWeight=400 tmItalic=0 otm='Regular|Times New Roman'
+gdi 'Times New Roman' w=200 i=1 -> face='Times New Roman' tmWeight=400 tmItalic=255 otm='Italic|Times New Roman Italic'
+gdi 'Times New Roman' w=300 i=0 -> face='Times New Roman' tmWeight=400 tmItalic=0 otm='Regular|Times New Roman'
+gdi 'Times New Roman' w=300 i=1 -> face='Times New Roman' tmWeight=400 tmItalic=255 otm='Italic|Times New Roman Italic'
+gdi 'Times New Roman' w=400 i=0 -> face='Times New Roman' tmWeight=400 tmItalic=0 otm='Regular|Times New Roman'
+gdi 'Times New Roman' w=400 i=1 -> face='Times New Roman' tmWeight=400 tmItalic=255 otm='Italic|Times New Roman Italic'
+gdi 'Times New Roman' w=500 i=0 -> face='Times New Roman' tmWeight=400 tmItalic=0 otm='Regular|Times New Roman'
+gdi 'Times New Roman' w=500 i=1 -> face='Times New Roman' tmWeight=400 tmItalic=255 otm='Italic|Times New Roman Italic'
+gdi 'Times New Roman' w=600 i=0 -> face='Times New Roman' tmWeight=700 tmItalic=0 otm='Regular|Times New Roman'
+gdi 'Times New Roman' w=600 i=1 -> face='Times New Roman' tmWeight=700 tmItalic=255 otm='Italic|Times New Roman Italic'
+gdi 'Times New Roman' w=700 i=0 -> face='Times New Roman' tmWeight=700 tmItalic=0 otm='Bold|Times New Roman Bold'
+gdi 'Times New Roman' w=700 i=1 -> face='Times New Roman' tmWeight=700 tmItalic=255 otm='Bold Italic|Times New Roman Bold Italic'
+gdi 'Times New Roman' w=800 i=0 -> face='Times New Roman' tmWeight=700 tmItalic=0 otm='Bold|Times New Roman Bold'
+gdi 'Times New Roman' w=800 i=1 -> face='Times New Roman' tmWeight=700 tmItalic=255 otm='Bold Italic|Times New Roman Bold Italic'
+gdi 'Times New Roman' w=900 i=0 -> face='Times New Roman' tmWeight=700 tmItalic=0 otm='Bold|Times New Roman Bold'
+gdi 'Times New Roman' w=900 i=1 -> face='Times New Roman' tmWeight=700 tmItalic=255 otm='Bold Italic|Times New Roman Bold Italic'
+gdi 'Tahoma' w=100 i=0 -> face='Tahoma' tmWeight=400 tmItalic=0 otm='Regular|Tahoma'
+gdi 'Tahoma' w=100 i=1 -> face='Tahoma' tmWeight=400 tmItalic=255 otm='Regular|Tahoma'
+gdi 'Tahoma' w=200 i=0 -> face='Tahoma' tmWeight=400 tmItalic=0 otm='Regular|Tahoma'
+gdi 'Tahoma' w=200 i=1 -> face='Tahoma' tmWeight=400 tmItalic=255 otm='Regular|Tahoma'
+gdi 'Tahoma' w=300 i=0 -> face='Tahoma' tmWeight=400 tmItalic=0 otm='Regular|Tahoma'
+gdi 'Tahoma' w=300 i=1 -> face='Tahoma' tmWeight=400 tmItalic=255 otm='Regular|Tahoma'
+gdi 'Tahoma' w=400 i=0 -> face='Tahoma' tmWeight=400 tmItalic=0 otm='Regular|Tahoma'
+gdi 'Tahoma' w=400 i=1 -> face='Tahoma' tmWeight=400 tmItalic=255 otm='Regular|Tahoma'
+gdi 'Tahoma' w=500 i=0 -> face='Tahoma' tmWeight=400 tmItalic=0 otm='Regular|Tahoma'
+gdi 'Tahoma' w=500 i=1 -> face='Tahoma' tmWeight=400 tmItalic=255 otm='Regular|Tahoma'
+gdi 'Tahoma' w=600 i=0 -> face='Tahoma' tmWeight=700 tmItalic=0 otm='Regular|Tahoma'
+gdi 'Tahoma' w=600 i=1 -> face='Tahoma' tmWeight=700 tmItalic=255 otm='Regular|Tahoma'
+gdi 'Tahoma' w=700 i=0 -> face='Tahoma' tmWeight=700 tmItalic=0 otm='Bold|Tahoma Bold'
+gdi 'Tahoma' w=700 i=1 -> face='Tahoma' tmWeight=700 tmItalic=255 otm='Bold|Tahoma Bold'
+gdi 'Tahoma' w=800 i=0 -> face='Tahoma' tmWeight=700 tmItalic=0 otm='Bold|Tahoma Bold'
+gdi 'Tahoma' w=800 i=1 -> face='Tahoma' tmWeight=700 tmItalic=255 otm='Bold|Tahoma Bold'
+gdi 'Tahoma' w=900 i=0 -> face='Tahoma' tmWeight=700 tmItalic=0 otm='Bold|Tahoma Bold'
+gdi 'Tahoma' w=900 i=1 -> face='Tahoma' tmWeight=700 tmItalic=255 otm='Bold|Tahoma Bold'
+gdi 'Segoe UI Semibold' w=100 i=0 -> face='Segoe UI Semibold' tmWeight=600 tmItalic=0 otm='Regular|Segoe UI Semibold'
+gdi 'Segoe UI Semibold' w=100 i=1 -> face='Segoe UI Semibold' tmWeight=600 tmItalic=255 otm='Italic|Segoe UI Semibold Italic'
+gdi 'Segoe UI Semibold' w=200 i=0 -> face='Segoe UI Semibold' tmWeight=600 tmItalic=0 otm='Regular|Segoe UI Semibold'
+gdi 'Segoe UI Semibold' w=200 i=1 -> face='Segoe UI Semibold' tmWeight=600 tmItalic=255 otm='Italic|Segoe UI Semibold Italic'
+gdi 'Segoe UI Semibold' w=300 i=0 -> face='Segoe UI Semibold' tmWeight=600 tmItalic=0 otm='Regular|Segoe UI Semibold'
+gdi 'Segoe UI Semibold' w=300 i=1 -> face='Segoe UI Semibold' tmWeight=600 tmItalic=255 otm='Italic|Segoe UI Semibold Italic'
+gdi 'Segoe UI Semibold' w=400 i=0 -> face='Segoe UI Semibold' tmWeight=600 tmItalic=0 otm='Regular|Segoe UI Semibold'
+gdi 'Segoe UI Semibold' w=400 i=1 -> face='Segoe UI Semibold' tmWeight=600 tmItalic=255 otm='Italic|Segoe UI Semibold Italic'
+gdi 'Segoe UI Semibold' w=500 i=0 -> face='Segoe UI Semibold' tmWeight=600 tmItalic=0 otm='Regular|Segoe UI Semibold'
+gdi 'Segoe UI Semibold' w=500 i=1 -> face='Segoe UI Semibold' tmWeight=600 tmItalic=255 otm='Italic|Segoe UI Semibold Italic'
+gdi 'Segoe UI Semibold' w=600 i=0 -> face='Segoe UI Semibold' tmWeight=600 tmItalic=0 otm='Regular|Segoe UI Semibold'
+gdi 'Segoe UI Semibold' w=600 i=1 -> face='Segoe UI Semibold' tmWeight=600 tmItalic=255 otm='Italic|Segoe UI Semibold Italic'
+gdi 'Segoe UI Semibold' w=700 i=0 -> face='Segoe UI Semibold' tmWeight=600 tmItalic=0 otm='Regular|Segoe UI Semibold'
+gdi 'Segoe UI Semibold' w=700 i=1 -> face='Segoe UI Semibold' tmWeight=600 tmItalic=255 otm='Italic|Segoe UI Semibold Italic'
+gdi 'Segoe UI Semibold' w=800 i=0 -> face='Segoe UI Semibold' tmWeight=700 tmItalic=0 otm='Regular|Segoe UI Semibold'
+gdi 'Segoe UI Semibold' w=800 i=1 -> face='Segoe UI Semibold' tmWeight=700 tmItalic=255 otm='Italic|Segoe UI Semibold Italic'
+gdi 'Segoe UI Semibold' w=900 i=0 -> face='Segoe UI Semibold' tmWeight=700 tmItalic=0 otm='Regular|Segoe UI Semibold'
+gdi 'Segoe UI Semibold' w=900 i=1 -> face='Segoe UI Semibold' tmWeight=700 tmItalic=255 otm='Italic|Segoe UI Semibold Italic'
+enum 'Segoe UI' full='Segoe UI' style='Regular' weight=400 italic=0 charset=0 type=0x4
+enum 'Segoe UI' full='Segoe UI' style='Regular' weight=400 italic=0 charset=177 type=0x4
+enum 'Segoe UI' full='Segoe UI' style='Regular' weight=400 italic=0 charset=178 type=0x4
+enum 'Segoe UI' full='Segoe UI' style='Regular' weight=400 italic=0 charset=161 type=0x4
+enum 'Segoe UI' full='Segoe UI' style='Regular' weight=400 italic=0 charset=162 type=0x4
+enum 'Segoe UI' full='Segoe UI' style='Regular' weight=400 italic=0 charset=186 type=0x4
+enum 'Segoe UI' full='Segoe UI' style='Regular' weight=400 italic=0 charset=238 type=0x4
+enum 'Segoe UI' full='Segoe UI' style='Regular' weight=400 italic=0 charset=204 type=0x4
+enum 'Segoe UI' full='Segoe UI' style='Regular' weight=400 italic=0 charset=163 type=0x4
+enum 'Segoe UI' full='Segoe UI Bold' style='Bold' weight=700 italic=0 charset=0 type=0x4
+enum 'Segoe UI' full='Segoe UI Bold' style='Bold' weight=700 italic=0 charset=177 type=0x4
+enum 'Segoe UI' full='Segoe UI Bold' style='Bold' weight=700 italic=0 charset=178 type=0x4
+enum 'Segoe UI' full='Segoe UI Bold' style='Bold' weight=700 italic=0 charset=161 type=0x4
+enum 'Segoe UI' full='Segoe UI Bold' style='Bold' weight=700 italic=0 charset=162 type=0x4
+enum 'Segoe UI' full='Segoe UI Bold' style='Bold' weight=700 italic=0 charset=186 type=0x4
+enum 'Segoe UI' full='Segoe UI Bold' style='Bold' weight=700 italic=0 charset=238 type=0x4
+enum 'Segoe UI' full='Segoe UI Bold' style='Bold' weight=700 italic=0 charset=204 type=0x4
+enum 'Segoe UI' full='Segoe UI Bold' style='Bold' weight=700 italic=0 charset=163 type=0x4
+enum 'Segoe UI' full='Segoe UI Bold Italic' style='Bold Italic' weight=700 italic=255 charset=0 type=0x4
+enum 'Segoe UI' full='Segoe UI Bold Italic' style='Bold Italic' weight=700 italic=255 charset=161 type=0x4
+enum 'Segoe UI' full='Segoe UI Bold Italic' style='Bold Italic' weight=700 italic=255 charset=162 type=0x4
+enum 'Segoe UI' full='Segoe UI Bold Italic' style='Bold Italic' weight=700 italic=255 charset=186 type=0x4
+enum 'Segoe UI' full='Segoe UI Bold Italic' style='Bold Italic' weight=700 italic=255 charset=238 type=0x4
+enum 'Segoe UI' full='Segoe UI Bold Italic' style='Bold Italic' weight=700 italic=255 charset=204 type=0x4
+enum 'Segoe UI' full='Segoe UI Bold Italic' style='Bold Italic' weight=700 italic=255 charset=163 type=0x4
+enum 'Segoe UI' full='Segoe UI Italic' style='Italic' weight=400 italic=255 charset=0 type=0x4
+enum 'Segoe UI' full='Segoe UI Italic' style='Italic' weight=400 italic=255 charset=161 type=0x4
+enum 'Segoe UI' full='Segoe UI Italic' style='Italic' weight=400 italic=255 charset=162 type=0x4
+enum 'Segoe UI' full='Segoe UI Italic' style='Italic' weight=400 italic=255 charset=186 type=0x4
+enum 'Segoe UI' full='Segoe UI Italic' style='Italic' weight=400 italic=255 charset=238 type=0x4
+enum 'Segoe UI' full='Segoe UI Italic' style='Italic' weight=400 italic=255 charset=204 type=0x4
+enum 'Segoe UI' full='Segoe UI Italic' style='Italic' weight=400 italic=255 charset=163 type=0x4

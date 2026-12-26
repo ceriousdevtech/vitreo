@@ -129,7 +129,7 @@ u16 f32_to_f16_bits(u32 f, u8 imm_rc, u32& mxcsr) noexcept {
     const u32 rec_bits = f16_to_f32_bits(h);
     f32 rec = 0.0f;
     std::memcpy(&rec, &rec_bits, sizeof(rec));
-    sse_cvt_narrow_pe(src, rec, mxcsr);
+    sse_cvt_narrow_pe(src, rec);
     return h;
 }
 
@@ -223,6 +223,10 @@ ExecResult exec_f16c_adx(ExecContext& ctx, const DecodedInstruction& instr) noex
                 }
             }
             u8 dst = instr.operands[0].reg & 15;
+            // "SIMD Floating-Point Exceptions: Invalid": an SNaN half.
+            for (u32 i = 0; i < n; ++i) {
+                if ((src[i] & 0x7E00u) == 0x7C00u && (src[i] & 0x01FFu) != 0) sse_raise_invalid();
+            }
             for (u32 i = 0; i < 4 && i < n; ++i) {
                 ctx.cpu.sse.xmm[dst].u32_[i] = f16_to_f32_bits(src[i]);
             }

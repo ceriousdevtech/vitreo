@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstring>
+#include <string>
 
 using namespace vitreo;
 using namespace vitreo::winapi;
@@ -834,7 +835,7 @@ TEST_F(BcryptManagerTest, SetPropertyValidatesInputsAndPreservesState) {
     write_wide_string(PROP_NAME_ADDR,"BlockLength");
     EXPECT_EQ(mgr_.bcrypt_set_property(m,h,PROP_NAME_ADDR,INPUT_ADDR,0,0),0xc00000bbu);
     write_wide_string(PROP_NAME_ADDR,"ChainingMode");
-    for(const char* mode : {"ChainingModeCFB","ChainingModeCCM","ChainingModeGCM"}) {
+    for(const char* mode : {"ChainingModeCCM","ChainingModeGCM"}) {
         write_wide_string(INPUT_ADDR,mode);
         EXPECT_EQ(mgr_.bcrypt_set_property(m,h,PROP_NAME_ADDR,INPUT_ADDR,0,0),0xc00000bbu);
     }
@@ -936,7 +937,7 @@ TEST_F(BcryptManagerTest, OneShotHashExportIsRegistered) {
     EXPECT_TRUE(found);
 }
 
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/system/bcrypt/hash_contract.inc>
 #include "hash_oracle.inc"
 TEST_F(BcryptManagerTest, OneShotHashMatchesWindowsOracleBothBitnesses) {
@@ -1042,4 +1043,147 @@ TEST_F(BcryptManagerTest, OneShotHashThunkUsesGuestCallingConventionAndIndepende
             EXPECT_EQ(cpu_.pending_raise.code,HASH_STATUS_ACCESS_VIOLATION);
         }
     }
+}
+
+// Expected values: tools/oracle_probe/bcrypt_cipher_probe.expected (Windows
+// 11 x64; the .x86.expected run is identical) and NIST SP 800-38A F.2.1.
+namespace {
+std::vector<u8> hex_bytes(const char* s) {
+    std::vector<u8> out;
+    for (; s[0] && s[1]; s += 2) out.push_back(static_cast<u8>(std::stoul(std::string(s, 2), nullptr, 16)));
+    return out;
+}
+}  // namespace
+
+TEST_F(BcryptManagerTest, AesCbcKeyCarriesChainingValueAcrossCalls) {
+    Marshaler m(memory_); m.attach_cpu(cpu_);
+    constexpr GuestAddr KEY = MEM_BASE + 0x800, IV = MEM_BASE + 0x840, PT = MEM_BASE + 0x880;
+    const auto key = hex_bytes("2b7e151628aed2a6abf7158809cf4f3c");
+    const auto iv = hex_bytes("000102030405060708090a0b0c0d0e0f");
+    const auto pt = hex_bytes("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51"
+                              "30c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710");
+    ASSERT_TRUE(memory_.write_bytes(KEY, key.data(), 16).is_ok());
+    ASSERT_TRUE(memory_.write_bytes(PT, pt.data(), 64).is_ok());
+    write_wide_string(ALG_NAME_ADDR, "AES");
+    ASSERT_EQ(mgr_.bcrypt_open_algorithm_provider(m, HANDLE_ADDR, ALG_NAME_ADDR, 0, 0), STATUS_SUCCESS);
+    const u32 alg = memory_.read_u32(HANDLE_ADDR).value();
+    ASSERT_EQ(mgr_.bcrypt_generate_symmetric_key(m, alg, HANDLE_ADDR, 0, 0, KEY, 16, 0), STATUS_SUCCESS);
+    const u32 k = memory_.read_u32(HANDLE_ADDR).value();
+
+    ASSERT_TRUE(memory_.write_bytes(IV, iv.data(), 16).is_ok());
+    ASSERT_EQ(mgr_.bcrypt_encrypt(m, k, PT, 64, 0, IV, 16, OUTPUT_ADDR, 64, RESULT_ADDR, 0), STATUS_SUCCESS);
+    EXPECT_EQ(read_bytes(OUTPUT_ADDR, 64),
+              hex_bytes("7649abac8119b246cee98e9b12e9197d5086cb9b507219ee95db113a917678b2"
+                        "73bed6b8e3c1743b7116e69e222295163ff1caa1681fac09120eca307586e1a7"));
+    EXPECT_EQ(read_bytes(IV, 16), hex_bytes("3ff1caa1681fac09120eca307586e1a7"));
+    // NULL pbIV continues from the key's register, which every call advances.
+    ASSERT_EQ(mgr_.bcrypt_encrypt(m, k, PT, 16, 0, 0, 0, OUTPUT_ADDR, 16, RESULT_ADDR, 0), STATUS_SUCCESS);
+    EXPECT_EQ(read_bytes(OUTPUT_ADDR, 16), hex_bytes("1f5512b4e773a591e3380109a55e8b75"));
+    ASSERT_EQ(mgr_.bcrypt_encrypt(m, k, PT, 16, 0, 0, 0, OUTPUT_ADDR, 16, RESULT_ADDR, 0), STATUS_SUCCESS);
+    EXPECT_EQ(read_bytes(OUTPUT_ADDR, 16), hex_bytes("09a09d3b4092077e6bb0697cee69ea80"));
+    ASSERT_EQ(mgr_.bcrypt_destroy_key(k), STATUS_SUCCESS);
+
+    // Fresh key: NULL-IV decrypt starts from zero and leaves the last input block.
+    ASSERT_EQ(mgr_.bcrypt_generate_symmetric_key(m, alg, HANDLE_ADDR, 0, 0, KEY, 16, 0), STATUS_SUCCESS);
+    const u32 k2 = memory_.read_u32(HANDLE_ADDR).value();
+    ASSERT_EQ(mgr_.bcrypt_decrypt(m, k2, PT, 32, 0, 0, 0, OUTPUT_ADDR, 32, RESULT_ADDR, 0), STATUS_SUCCESS);
+    EXPECT_EQ(read_bytes(OUTPUT_ADDR, 32),
+              hex_bytes("500594e20d6d6c8c716b667c38f085f196ec7cb87f8c6660acbebfabbd99c6fa"));
+    ASSERT_EQ(mgr_.bcrypt_encrypt(m, k2, PT, 16, 0, 0, 0, OUTPUT_ADDR, 16, RESULT_ADDR, 0), STATUS_SUCCESS);
+    EXPECT_EQ(read_bytes(OUTPUT_ADDR, 16), hex_bytes("05495a294cb949fd4d238533c6ea49fd"));
+    write_wide_string(PROP_NAME_ADDR, "IV");
+    ASSERT_EQ(mgr_.bcrypt_get_property(m, k2, PROP_NAME_ADDR, BUFFER_ADDR, 32, RESULT_ADDR, 0), STATUS_SUCCESS);
+    EXPECT_EQ(memory_.read_u32(RESULT_ADDR).value(), 16u);
+    EXPECT_EQ(read_bytes(BUFFER_ADDR, 16), hex_bytes("05495a294cb949fd4d238533c6ea49fd"));
+    ASSERT_EQ(mgr_.bcrypt_set_property(m, k2, PROP_NAME_ADDR, IV, 8, 0), STATUS_INVALID_PARAMETER);
+    ASSERT_TRUE(memory_.write_bytes(IV, iv.data(), 16).is_ok());
+    ASSERT_EQ(mgr_.bcrypt_set_property(m, k2, PROP_NAME_ADDR, IV, 16, 0), STATUS_SUCCESS);
+    // A failed call and a size query leave the register alone.
+    EXPECT_EQ(mgr_.bcrypt_encrypt(m, k2, PT, 20, 0, 0, 0, OUTPUT_ADDR, 32, RESULT_ADDR, 0), 0xc0000206u);
+    EXPECT_EQ(memory_.read_u32(RESULT_ADDR).value(), 20u);
+    ASSERT_EQ(mgr_.bcrypt_encrypt(m, k2, PT, 16, 0, 0, 0, 0, 0, RESULT_ADDR, 0), STATUS_SUCCESS);
+    ASSERT_EQ(mgr_.bcrypt_encrypt(m, k2, PT, 16, 0, 0, 0, OUTPUT_ADDR, 16, RESULT_ADDR, 0), STATUS_SUCCESS);
+    EXPECT_EQ(read_bytes(OUTPUT_ADDR, 16), hex_bytes("7649abac8119b246cee98e9b12e9197d"));
+    EXPECT_EQ(mgr_.bcrypt_encrypt(m, k2, PT, 16, 0, IV, 8, OUTPUT_ADDR, 16, RESULT_ADDR, 0), 0xc0000206u);
+}
+
+TEST_F(BcryptManagerTest, AesCbcBlockPaddingMatchesWindows) {
+    Marshaler m(memory_); m.attach_cpu(cpu_);
+    constexpr GuestAddr KEY = MEM_BASE + 0x800, IV = MEM_BASE + 0x840, CT = MEM_BASE + 0x880;
+    const auto key = hex_bytes("2b7e151628aed2a6abf7158809cf4f3c");
+    const auto iv = hex_bytes("000102030405060708090a0b0c0d0e0f");
+    ASSERT_TRUE(memory_.write_bytes(KEY, key.data(), 16).is_ok());
+    write_wide_string(ALG_NAME_ADDR, "AES");
+    ASSERT_EQ(mgr_.bcrypt_open_algorithm_provider(m, HANDLE_ADDR, ALG_NAME_ADDR, 0, 0), STATUS_SUCCESS);
+    const u32 alg = memory_.read_u32(HANDLE_ADDR).value();
+    ASSERT_EQ(mgr_.bcrypt_generate_symmetric_key(m, alg, HANDLE_ADDR, 0, 0, KEY, 16, 0), STATUS_SUCCESS);
+    const u32 k = memory_.read_u32(HANDLE_ADDR).value();
+    struct Case { const char* tail; u32 status; u32 result; usize written; };
+    const Case cases[] = {
+        {"010101010101010101010101010101" "00", 0xc000003eu, 16, 0},
+        {"010101010101010101010101010101" "11", 0xc000003eu, 0xffffffffu, 15},
+        {"0101010101010101010101010101" "0902", 0xc000003eu, 14, 14},
+        {"01010101010101010101010101" "030303", STATUS_SUCCESS, 13, 13},
+        {"10101010101010101010101010101010", STATUS_SUCCESS, 0, 0},
+        {"010101010101010101010101010101" "10", 0xc000003eu, 0, 0},
+    };
+    for (const Case& c : cases) {
+        SCOPED_TRACE(c.tail);
+        const auto block = hex_bytes(c.tail);
+        ASSERT_TRUE(memory_.write_bytes(BUFFER_ADDR, block.data(), 16).is_ok());
+        ASSERT_TRUE(memory_.write_bytes(IV, iv.data(), 16).is_ok());
+        ASSERT_EQ(mgr_.bcrypt_encrypt(m, k, BUFFER_ADDR, 16, 0, IV, 16, CT, 16, RESULT_ADDR, 0), STATUS_SUCCESS);
+        ASSERT_TRUE(memory_.write_bytes(IV, iv.data(), 16).is_ok());
+        const std::vector<u8> fill(16, 0xcc);
+        ASSERT_TRUE(memory_.write_bytes(OUTPUT_ADDR, fill.data(), 16).is_ok());
+        EXPECT_EQ(mgr_.bcrypt_decrypt(m, k, CT, 16, 0, IV, 16, OUTPUT_ADDR, 16, RESULT_ADDR, 1), c.status);
+        EXPECT_EQ(memory_.read_u32(RESULT_ADDR).value(), c.result);
+        std::vector<u8> expect(block.begin(), block.begin() + c.written);
+        expect.resize(16, 0xcc);
+        EXPECT_EQ(read_bytes(OUTPUT_ADDR, 16), expect);
+        ASSERT_EQ(mgr_.bcrypt_decrypt(m, k, CT, 16, 0, IV, 16, 0, 0, RESULT_ADDR, 1), STATUS_SUCCESS);
+        EXPECT_EQ(memory_.read_u32(RESULT_ADDR).value(), 16u);
+    }
+    // Encrypt: size query, exact-size and short output buffers.
+    ASSERT_EQ(mgr_.bcrypt_encrypt(m, k, BUFFER_ADDR, 20, 0, IV, 16, 0, 0, RESULT_ADDR, 1), STATUS_SUCCESS);
+    EXPECT_EQ(memory_.read_u32(RESULT_ADDR).value(), 32u);
+    ASSERT_TRUE(memory_.write_bytes(IV, iv.data(), 16).is_ok());
+    EXPECT_EQ(mgr_.bcrypt_encrypt(m, k, BUFFER_ADDR, 32, 0, IV, 16, OUTPUT_ADDR, 16, RESULT_ADDR, 0), 0xc0000023u);
+    EXPECT_EQ(memory_.read_u32(RESULT_ADDR).value(), 32u);
+    ASSERT_EQ(mgr_.bcrypt_encrypt(m, k, BUFFER_ADDR, 0, 0, IV, 16, OUTPUT_ADDR, 16, RESULT_ADDR, 1), STATUS_SUCCESS);
+    EXPECT_EQ(memory_.read_u32(RESULT_ADDR).value(), 16u);
+}
+
+TEST_F(BcryptManagerTest, HashObjectsFinishReuseAndDuplicateLikeWindows) {
+    Marshaler m(memory_); m.attach_cpu(cpu_);
+    write_wide_string(ALG_NAME_ADDR, BCRYPT_SHA256_ALGORITHM);
+    ASSERT_EQ(mgr_.bcrypt_open_algorithm_provider(m, HANDLE_ADDR, ALG_NAME_ADDR, 0, 0), STATUS_SUCCESS);
+    const u32 alg = memory_.read_u32(HANDLE_ADDR).value();
+    const auto abc = hex_bytes("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    const u8 text[] = {'a', 'b', 'c'};
+    ASSERT_TRUE(memory_.write_bytes(INPUT_ADDR, text, 3).is_ok());
+
+    ASSERT_EQ(mgr_.bcrypt_create_hash(m, alg, HANDLE_ADDR, 0, 0, 0, 0, 0x20), STATUS_SUCCESS);
+    const u32 reusable = memory_.read_u32(HANDLE_ADDR).value();
+    for (int round = 0; round < 2; ++round) {
+        ASSERT_EQ(mgr_.bcrypt_hash_data(m, reusable, INPUT_ADDR, 3, 0), STATUS_SUCCESS);
+        ASSERT_EQ(mgr_.bcrypt_finish_hash(m, reusable, OUTPUT_ADDR, 32, 0), STATUS_SUCCESS);
+        EXPECT_EQ(read_bytes(OUTPUT_ADDR, 32), abc);
+    }
+
+    ASSERT_EQ(mgr_.bcrypt_create_hash(m, alg, HANDLE_ADDR, 0, 0, 0, 0, 0), STATUS_SUCCESS);
+    const u32 once = memory_.read_u32(HANDLE_ADDR).value();
+    ASSERT_EQ(mgr_.bcrypt_hash_data(m, once, INPUT_ADDR, 3, 0), STATUS_SUCCESS);
+    ASSERT_EQ(mgr_.bcrypt_finish_hash(m, once, OUTPUT_ADDR, 32, 0), STATUS_SUCCESS);
+    EXPECT_EQ(mgr_.bcrypt_finish_hash(m, once, OUTPUT_ADDR, 32, 0), STATUS_INVALID_HANDLE);
+    EXPECT_EQ(mgr_.bcrypt_hash_data(m, once, INPUT_ADDR, 1, 0), STATUS_INVALID_HANDLE);
+
+    ASSERT_EQ(mgr_.bcrypt_create_hash(m, alg, HANDLE_ADDR, 0, 0, 0, 0, 0), STATUS_SUCCESS);
+    const u32 head = memory_.read_u32(HANDLE_ADDR).value();
+    ASSERT_EQ(mgr_.bcrypt_hash_data(m, head, INPUT_ADDR, 1, 0), STATUS_SUCCESS);
+    ASSERT_EQ(mgr_.bcrypt_duplicate_hash(m, head, HANDLE_ADDR, 0, 0, 0), STATUS_SUCCESS);
+    const u32 copy = memory_.read_u32(HANDLE_ADDR).value();
+    ASSERT_EQ(mgr_.bcrypt_hash_data(m, copy, INPUT_ADDR + 1, 2, 0), STATUS_SUCCESS);
+    ASSERT_EQ(mgr_.bcrypt_finish_hash(m, copy, OUTPUT_ADDR, 32, 0), STATUS_SUCCESS);
+    EXPECT_EQ(read_bytes(OUTPUT_ADDR, 32), abc);
 }

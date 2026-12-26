@@ -4,7 +4,7 @@
 //
 // Integration checklist (modifications to existing files):
 //
-// 1. opcodes.hpp — add to Opcode enum (before _COUNT):
+// 1. opcodes.hpp -- add to Opcode enum (before _COUNT):
 //      // SSE Shuffle & Unpack Instructions (CPU-038)
 //      SHUFPS_XMM_XMMM128_IMM8, SHUFPD_XMM_XMMM128_IMM8,
 //      PSHUFD_XMM_XMMM128_IMM8, PSHUFLW_XMM_XMMM128_IMM8, PSHUFHW_XMM_XMMM128_IMM8,
@@ -15,17 +15,17 @@
 //      PUNPCKHBW_XMM_XMMM128, PUNPCKHWD_XMM_XMMM128,
 //      PUNPCKHDQ_XMM_XMMM128, PUNPCKHQDQ_XMM_XMMM128,
 //
-// 2. decode_ops.hpp — add declaration:
+// 2. decode_ops.hpp -- add declaration:
 //      [[nodiscard]] DecodeError decode_sse_shuffle(DecodeContext& ctx) noexcept;
 //
-// 3. two_byte.cpp — add cases in decode_two_byte switch (before default):
+// 3. two_byte.cpp -- add cases in decode_two_byte switch (before default):
 //      case 0xC6: case 0x70:
 //      case 0x14: case 0x15:
 //      case 0x60: case 0x61: case 0x62: case 0x6C:
 //      case 0x68: case 0x69: case 0x6A: case 0x6D:
 //          return decode_sse_shuffle(ctx);
 //
-// 4. src/CMakeLists.txt — add to vitreo_cpu_decode sources:
+// 4. src/CMakeLists.txt -- add to vitreo_cpu_decode sources:
 //      cpu/decode/opcodes/sse_shuffle.cpp
 
 #include "decode_ops.hpp"
@@ -83,7 +83,7 @@ DecodeError decode_sse_shuffle(DecodeContext& ctx) noexcept {
             if (has_66)      { set_rm_packed(); out.opcode = Opcode::PSHUFD_XMM_XMMM128_IMM8; needs_imm8 = true; break; }
             if (has_f2)      { set_rm_packed(); out.opcode = Opcode::PSHUFLW_XMM_XMMM128_IMM8; needs_imm8 = true; break; }
             if (has_f3)      { set_rm_packed(); out.opcode = Opcode::PSHUFHW_XMM_XMMM128_IMM8; needs_imm8 = true; break; }
-            // NP 0F 70 /r ib — PSHUFW mm1, mm2/m64, imm8. Destination is an
+            // NP 0F 70 /r ib -- PSHUFW mm1, mm2/m64, imm8. Destination is an
             // MMX register, not XMM0 (Intel SDM Vol. 2: PSHUFW).
             if (is_register_operand(rm.type)) {
                 rm.type = OperandType::RegMM;
@@ -239,7 +239,7 @@ DecodeError decode_sse_shuffle(DecodeContext& ctx) noexcept {
             }
             break;
 
-        // 0x6D: PUNPCKHQDQ — 66: xmm,xmm/m128; NP: mm,mm/m64 (Vitreo MM form;
+        // 0x6D: PUNPCKHQDQ -- 66: xmm,xmm/m128; NP: mm,mm/m64 (Vitreo MM form;
         // only one qword exists, so interpreter/JIT treat it as dst ← src).
         case 0x6D:
             if (has_66) {

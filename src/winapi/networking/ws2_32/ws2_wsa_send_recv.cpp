@@ -7,8 +7,9 @@
 
 #include "winapi/networking/ws2_32/ws2_32.hpp"
 #include "winapi/networking/ws2_32/ws2_32_internal.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/networking/networking_switches.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -40,7 +41,7 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ws2_32 {
 
 namespace {
 
@@ -96,8 +97,7 @@ void note_udp_peer(bool is_send, const struct sockaddr* addr) {
 }
 
 void wsa_udp_census(const char* what, long long rc, unsigned wsa_error) {
-    static const bool enabled = ::access("/tmp/vitreo-net-stats", F_OK) == 0;
-    if (!enabled) return;
+    if (!switches::networking::net_stats_marker.present()) return;
     static std::atomic<unsigned long long> sends{0};
     static std::atomic<unsigned long long> send_errors{0};
     static std::atomic<unsigned long long> recvs{0};
@@ -121,7 +121,7 @@ void wsa_udp_census(const char* what, long long rc, unsigned wsa_error) {
     }
     const unsigned long long seen = total.fetch_add(1) + 1;
     // Also write on the first call: a relay probe may be a handful of
-    // packets, and a modulo-only trigger then produces no file at all —
+    // packets, and a modulo-only trigger then produces no file at all --
     // indistinguishable from "the entry point is never called".
     if (seen != 1ull && (seen % 100ull) != 0ull) return;
     char path[128];
@@ -149,6 +149,22 @@ void wsa_udp_census(const char* what, long long rc, unsigned wsa_error) {
                      msg_recvs.load());
         (void)std::fclose(file);
     }
+}
+
+// The bytes of @p iovecs after the first @p skip, for a send that pends.
+std::vector<char> unsent_bytes(const std::vector<struct iovec>& iovecs,
+                               size_t skip) {
+    std::vector<char> queued;
+    for (const struct iovec& iov : iovecs) {
+        const char* src = static_cast<const char*>(iov.iov_base);
+        if (skip >= iov.iov_len) {
+            skip -= iov.iov_len;
+            continue;
+        }
+        queued.insert(queued.end(), src + skip, src + iov.iov_len);
+        skip = 0;
+    }
+    return queued;
 }
 
 } // namespace
@@ -198,19 +214,20 @@ void ws2::impl_WSAGetOverlappedResult(Marshaler& m, Ws2Manager& mgr) {
         // fWait: block until the operation completes. The provider waits on
         // hEvent when there is one; the completion also stores the final
         // status before it signals, so re-reading Internal is authoritative.
+        // Learn allows fWait only with an event. Without one Windows still
+        // blocks until this operation completes, and another operation
+        // completing on the socket first does not end the wait
+        // (ws2_ovres_probe nev_gor_wait_pending t=d200,
+        // nev_gor_wait_pending_other_io t=d600); a completed one returns at
+        // once (nev_gor_wait_completed, nev_gor_wait_immediate).
         const u64 ev = is64 ? m.read_u64(overlapped + event_off).value_or(0)
                             : m.read_u32(overlapped + event_off).value_or(0);
         const Handle event = static_cast<Handle>(ev & ~u64{1});
-        while (status.has_value() && *status == STATUS_PENDING) {
-            if (event != 0) {
-                const Handle h[1] = {event};
-                (void)mgr.wait_for_multiple_events(std::span<const Handle>(h, 1),
-                                                   false, 50, false);
-            } else {
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            }
+        if (event != 0) (void)mgr.wait_overlapped_event(event);
+        mgr.wait_overlapped_completion([&] {
             status = read_status();
-        }
+            return status.has_value() && *status == STATUS_PENDING;
+        });
         if (!status.has_value()) return fail(WSAEFAULT);
     }
     const u32 transferred = m.read_u32(overlapped + high_off).value_or(0);
@@ -316,6 +333,14 @@ void ws2::impl_WSARecvMsg(Marshaler& m, Ws2Manager& mgr) {
         offset += guest_bufs[i].second;
     }
     struct sockaddr_storage source{};
+    const auto publish_name = [&] {
+        if (name_ptr == 0) return;
+        const auto capacity = m.read_u32(msg_ptr + name_len_off);
+        if (capacity.is_err()) return;
+        const u32 written = write_win_sockaddr(
+            m.memory(), name_ptr, capacity.value(), source);
+        if (written != 0) (void)m.write_u32(msg_ptr + name_len_off, written);
+    };
     std::vector<char> control(512u);
     struct msghdr native_msg{};
     native_msg.msg_iov = iov.data();
@@ -325,12 +350,17 @@ void ws2::impl_WSARecvMsg(Marshaler& m, Ws2Manager& mgr) {
     native_msg.msg_control = control.data();
     native_msg.msg_controllen = static_cast<socklen_t>(control.size());
 
-    const ssize_t received = ::recvmsg(native_fd, &native_msg, recv_flags);
+    const IoPendingScope in_socket_request;  // GetThreadIOPendingFlag: may block
+    const ssize_t received =
+        ws2_recv_datagram(mgr, guest_socket, native_fd, &native_msg, recv_flags);
     const int recv_errno = errno;
     mgr.reenable_fd_read(guest_socket, native_fd);
     if (received < 0) {
         const u32 wsa_err = ws2_io_error(mgr, guest_socket, native_fd, recv_errno, false);
         wsa_udp_census("WSARecvMsg", -1, wsa_err);
+        // ws2_udp_unreach_probe recvmsg: the name is the unreachable address;
+        // control length, flags and count stay as they were.
+        if (recv_errno == ECONNRESET) publish_name();
         return fail(wsa_err);
     }
     note_udp_peer(false,
@@ -352,14 +382,7 @@ void ws2::impl_WSARecvMsg(Marshaler& m, Ws2Manager& mgr) {
         host_offset += copied;
         remaining -= static_cast<ssize_t>(copied);
     }
-    if (name_ptr != 0) {
-        const auto capacity = m.read_u32(msg_ptr + name_len_off);
-        if (capacity.is_ok()) {
-            const u32 written = write_win_sockaddr(
-                m.memory(), name_ptr, capacity.value(), source);
-            if (written != 0) (void)m.write_u32(msg_ptr + name_len_off, written);
-        }
-    }
+    publish_name();
 
     sockaddr_storage local{};
     socklen_t ll = sizeof(local);
@@ -429,13 +452,13 @@ void ws2::impl_WSARecv(Marshaler& m, Ws2Manager& mgr) {
         return;
     }
     // Darwin reports an oversize datagram with MSG_TRUNC in msg_flags on its
-    // own. MSG_TRUNC must NOT be passed as an input flag: Darwin copies the
+    // own. MSG_TRUNC must not be passed as an input flag: Darwin copies the
     // input flags into msg_flags, so every datagram then looked truncated and
     // every datagram WSARecv failed WSAEMSGSIZE.
 
     // WSABUF layout: { ULONG len; CHAR* buf; }
-    //   x86: 8 bytes — len@0 (u32), buf@4 (u32)
-    //   x64: 16 bytes — len@0 (u32), 4B pad, buf@8 (u64)
+    //   x86: 8 bytes -- len@0 (u32), buf@4 (u32)
+    //   x64: 16 bytes -- len@0 (u32), 4B pad, buf@8 (u64)
     const bool is64 = m.cpu_is_64bit();
     const u32 wsabuf_stride = is64 ? 16u : 8u;
     const u32 wsabuf_ptr_off = is64 ? 8u : 4u;
@@ -505,7 +528,10 @@ void ws2::impl_WSARecv(Marshaler& m, Ws2Manager& mgr) {
     msg.msg_iov = iovecs.data();
     msg.msg_iovlen = static_cast<int>(buffer_count);
 
-    ssize_t rc = ::recvmsg(native_fd, &msg, recv_flags);
+    const IoPendingScope in_socket_request;  // GetThreadIOPendingFlag: may block
+    ssize_t rc = datagram
+                     ? ws2_recv_datagram(mgr, guest_socket, native_fd, &msg, recv_flags)
+                     : ::recvmsg(native_fd, &msg, recv_flags);
     const int recv_errno = errno;
     // Learn WSAEventSelect: WSARecv reenables FD_READ/FD_OOB, even when it
     // fails; still-buffered data records FD_READ again.
@@ -663,8 +689,8 @@ void ws2::impl_WSARecvFrom(Marshaler& m, Ws2Manager& mgr) {
     // overlapped datagram receive fell through to a synchronous recvmsg on a
     // non-blocking socket, returned WSAEWOULDBLOCK, and left the caller
     // waiting on an event no one would ever signal. Measured as a 1:1
-    // WSARecvFrom/WSAGetLastError spin — 214,807,109 pairs plus 366,353,493
-    // WaitForSingleObject calls — while the connection never established.
+    // WSARecvFrom/WSAGetLastError spin -- 214,807,109 pairs plus 366,353,493
+    // WaitForSingleObject calls -- while the connection never established.
     // Same shape as the recorded WSARecv fix.
     if (overlapped != 0) {
         std::vector<std::pair<GuestAddr, u32>> guest_bufs;
@@ -698,6 +724,14 @@ void ws2::impl_WSARecvFrom(Marshaler& m, Ws2Manager& mgr) {
                  guest_socket, buffer_count, total_len);
 
     struct sockaddr_storage ss{};
+    // The source address (Windows sockaddr layout).
+    const auto publish_from = [&] {
+        if (!from_ptr || !fromlen_ptr) return;
+        const u32 capacity = m.read_u32(fromlen_ptr).value_or(0);
+        if (capacity == 0) return;
+        const u32 written = write_win_sockaddr(m, from_ptr, capacity, ss);
+        if (written != 0) (void)m.write_u32(fromlen_ptr, written);
+    };
     struct msghdr msg = {};
     msg.msg_iov = iovecs.data();
     msg.msg_iovlen = static_cast<int>(buffer_count);
@@ -706,7 +740,10 @@ void ws2::impl_WSARecvFrom(Marshaler& m, Ws2Manager& mgr) {
         msg.msg_namelen = sizeof(ss);
     }
 
-    ssize_t rc = ::recvmsg(native_fd, &msg, native_flags);
+    const IoPendingScope in_socket_request;  // GetThreadIOPendingFlag: may block
+    ssize_t rc = datagram
+                     ? ws2_recv_datagram(mgr, guest_socket, native_fd, &msg, native_flags)
+                     : ::recvmsg(native_fd, &msg, native_flags);
     const int recv_errno = errno;
     // Learn WSAEventSelect: WSARecvFrom reenables FD_READ/FD_OOB.
     mgr.reenable_fd_read(guest_socket, native_fd);
@@ -715,6 +752,9 @@ void ws2::impl_WSARecvFrom(Marshaler& m, Ws2Manager& mgr) {
         u32 wsa_err = ws2_io_error(mgr, guest_socket, native_fd, errno, false);
         VITREO_TRACE("[ws2_32] WSARecvFrom -> error %u\n", wsa_err);
         wsa_udp_census("WSARecvFrom", -1, wsa_err);
+        // The report of an undeliverable datagram names its destination
+        // (ws2_udp_unreach_probe wsarecvfrom).
+        if (datagram && recv_errno == ECONNRESET) publish_from();
         mgr.set_last_error(wsa_err);
         m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
         return;
@@ -736,18 +776,7 @@ void ws2::impl_WSARecvFrom(Marshaler& m, Ws2Manager& mgr) {
         remaining -= static_cast<ssize_t>(to_copy);
     }
 
-    // Write source address (Windows sockaddr layout)
-    if (from_ptr && fromlen_ptr) {
-        u32 guest_fromlen = 0;
-        auto nr = m.read_u32(fromlen_ptr);
-        if (nr.is_ok()) guest_fromlen = nr.value();
-        if (guest_fromlen > 0) {
-            u32 written = write_win_sockaddr(m, from_ptr, guest_fromlen, ss);
-            if (written != 0) {
-                (void)m.write_u32(fromlen_ptr, written);
-            }
-        }
-    }
+    publish_from();
 
     if (bytes_recvd_ptr) {
         m.write_u32(bytes_recvd_ptr, static_cast<u32>(rc));
@@ -790,6 +819,12 @@ void ws2::impl_WSASend(Marshaler& m, Ws2Manager& mgr) {
         return;
     }
 
+    if (buffer_count == 0) {
+        mgr.set_last_error(WSAEINVAL);
+        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
+        return;
+    }
+
     int send_flags = 0;
     if (const u32 ferr = check_send_flags(static_cast<int>(flags), &send_flags)) {
         mgr.set_last_error(ferr);
@@ -803,14 +838,6 @@ void ws2::impl_WSASend(Marshaler& m, Ws2Manager& mgr) {
     // OVERLAPPED.hEvent: x86 @16, x64 @24; InternalHigh: x86 @4, x64 @8
     const u32 ov_event_off = is64 ? 24u : 16u;
     const u32 ov_high_off = is64 ? 8u : 4u;
-    auto read_wsabuf_ptr = [&](GuestAddr base) -> GuestAddr {
-        if (is64) {
-            auto r = m.read_u64(base + wsabuf_ptr_off);
-            return r.is_ok() ? static_cast<GuestAddr>(r.value()) : 0;
-        }
-        auto r = m.read_u32(base + wsabuf_ptr_off);
-        return r.is_ok() ? static_cast<GuestAddr>(r.value()) : 0;
-    };
     std::vector<struct iovec> iovecs(buffer_count);
     std::vector<std::vector<char>> host_bufs(buffer_count);
     size_t total_len = 0;
@@ -818,16 +845,19 @@ void ws2::impl_WSASend(Marshaler& m, Ws2Manager& mgr) {
     for (u32 i = 0; i < buffer_count; ++i) {
         GuestAddr wsabuf_addr = buffers_ptr + i * wsabuf_stride;
         auto len_r = m.read_u32(wsabuf_addr);
-        GuestAddr buf_ptr = read_wsabuf_ptr(wsabuf_addr);
-        if (!len_r || !buf_ptr) {
+        const auto buf_ptr = m.read_ptr(wsabuf_addr + wsabuf_ptr_off);
+        if (!len_r || !buf_ptr || (len_r.value() && !buf_ptr.value())) {
             mgr.set_last_error(WSAEFAULT);
             m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
             return;
         }
         u32 buf_len = len_r.value();
+        // A zero-length WSABUF carries no data, even with NULL or an
+        // inaccessible address (wsasend_empty_buffers_probe, x86 and x64).
+        if (buf_len == 0) continue;
         host_bufs[i].resize(buf_len);
         auto res = m.memory().read_bytes(
-            buf_ptr, reinterpret_cast<Byte*>(host_bufs[i].data()), buf_len);
+            buf_ptr.value(), reinterpret_cast<Byte*>(host_bufs[i].data()), buf_len);
         if (res.is_err()) {
             mgr.set_last_error(WSAEFAULT);
             m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
@@ -847,8 +877,7 @@ void ws2::impl_WSASend(Marshaler& m, Ws2Manager& mgr) {
     // just before it gave up on a handshake, and it is useless if turning it on
     // also turns on whole-process tracing (which changes the timing it is
     // measuring). Give it its own switch.
-    static const bool s_tls_ring =
-        std::getenv("VITREO_TLS_RING") != nullptr;
+    const bool s_tls_ring = switches::networking::tls_ring.enabled();
     if (s_tls_ring && !host_bufs.empty()) {
         const auto& first = host_bufs.front();
         const bool terminal = first.size() >= 11 &&
@@ -914,11 +943,23 @@ void ws2::impl_WSASend(Marshaler& m, Ws2Manager& mgr) {
         }
     }
 
+    // Learn WSASend: overlapped sends on a stream go out in the order they
+    // were issued, so one issued behind a pending send queues after it.
+    // The last error is WSA_IO_PENDING, or why the send could not pend.
+    if (overlapped != 0 && mgr.stream_sends_queued(guest_socket)) {
+        (void)mgr.begin_overlapped_send(
+            guest_socket, native_fd, unsent_bytes(iovecs, 0), 0, send_flags,
+            overlapped, is64, bytes_sent_ptr, m, completion_routine, issuing_tid);
+        m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
+        return;
+    }
+
     struct msghdr msg = {};
     msg.msg_iov = iovecs.data();
     msg.msg_iovlen = static_cast<int>(buffer_count);
 
-    ssize_t rc = ::sendmsg(native_fd, &msg, send_flags);
+    const IoPendingScope in_socket_request;  // GetThreadIOPendingFlag: may block
+    const ssize_t rc = ws2_host_send(mgr, guest_socket, native_fd, msg, send_flags);
     if (rc < 0) {
         u32 wsa_err = ws2_io_error(mgr, guest_socket, native_fd, errno, true);
         VITREO_TRACE("[ws2_32] WSASend -> error %u (errno=%d)\n", wsa_err, errno);
@@ -930,16 +971,8 @@ void ws2::impl_WSASend(Marshaler& m, Ws2Manager& mgr) {
             // queued, which an overlapped caller will not act on. The transfer
             // then stalls until the caller gives up with a connection timeout.
             if (overlapped != 0) {
-                std::vector<char> queued;
-                queued.reserve(total_len);
-                for (u32 i = 0; i < buffer_count; ++i) {
-                    const char* src =
-                        static_cast<const char*>(iovecs[i].iov_base);
-                    queued.insert(queued.end(), src,
-                                  src + iovecs[i].iov_len);
-                }
                 if (mgr.begin_overlapped_send(
-                        guest_socket, native_fd, std::move(queued), 0,
+                        guest_socket, native_fd, unsent_bytes(iovecs, 0), 0,
                         send_flags, overlapped, is64, bytes_sent_ptr, m,
                         completion_routine, issuing_tid)) {
                     m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
@@ -949,7 +982,10 @@ void ws2::impl_WSASend(Marshaler& m, Ws2Manager& mgr) {
         }
         ipc::ipc_log("WSASend socket=0x%x -> SOCKET_ERROR wsa=%u",
                      guest_socket, wsa_err);
-        mgr.set_last_error(wsa_err);
+        if (!ws2_complete_too_long(mgr, wsa_err, guest_socket, overlapped, is64,
+                                   completion_routine, issuing_tid)) {
+            mgr.set_last_error(wsa_err);
+        }
         m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
         return;
     }
@@ -959,21 +995,9 @@ void ws2::impl_WSASend(Marshaler& m, Ws2Manager& mgr) {
     // pending leaves *lpNumberOfBytesSent alone (Learn WSASend: the count is
     // only updated when the operation completes immediately).
     if (overlapped != 0 && static_cast<size_t>(rc) < total_len) {
-        std::vector<char> queued;
-        queued.reserve(total_len - static_cast<size_t>(rc));
-        size_t skip = static_cast<size_t>(rc);
-        for (u32 i = 0; i < buffer_count; ++i) {
-            const char* src = static_cast<const char*>(iovecs[i].iov_base);
-            size_t len = iovecs[i].iov_len;
-            if (skip >= len) {
-                skip -= len;
-                continue;
-            }
-            queued.insert(queued.end(), src + skip, src + len);
-            skip = 0;
-        }
         if (mgr.begin_overlapped_send(
-                guest_socket, native_fd, std::move(queued),
+                guest_socket, native_fd,
+                unsent_bytes(iovecs, static_cast<size_t>(rc)),
                 static_cast<u32>(rc), send_flags, overlapped, is64,
                 bytes_sent_ptr, m, completion_routine, issuing_tid)) {
             m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
@@ -1219,11 +1243,17 @@ void ws2::impl_WSASendMsg(Marshaler& m, Ws2Manager& mgr) {
             msg.msg_control = control.native.data();
             msg.msg_controllen = static_cast<socklen_t>(control.native.size());
         }
-        const ssize_t rc = ::sendmsg(native_fd, &msg, native_flags);
+        const IoPendingScope in_socket_request;  // GetThreadIOPendingFlag: may block
+        const ssize_t rc = ws2_host_send(mgr, guest_socket, native_fd, msg, native_flags);
         if (rc < 0) {
             const u32 wsa_err = ws2_io_error(mgr, guest_socket, native_fd, errno, true);
             if (wsa_err == WSAEWOULDBLOCK) mgr.arm_fd_write(guest_socket);
             wsa_udp_census("WSASendMsg", -1, wsa_err);
+            if (ws2_complete_too_long(mgr, wsa_err, guest_socket, overlapped, is64,
+                                      completion_routine, issuing_tid)) {
+                m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
+                return;
+            }
             return fail(wsa_err);
         }
         sent_total += static_cast<usize>(rc);
@@ -1359,7 +1389,8 @@ void ws2::impl_WSASendTo(Marshaler& m, Ws2Manager& mgr) {
         }
     }
 
-    ssize_t rc = ::sendmsg(native_fd, &msg, send_flags);
+    const IoPendingScope in_socket_request;  // GetThreadIOPendingFlag: may block
+    const ssize_t rc = ws2_host_send(mgr, guest_socket, native_fd, msg, send_flags);
     if (rc < 0) {
         u32 wsa_err = ws2_io_error(mgr, guest_socket, native_fd, errno, true);
         VITREO_TRACE("[ws2_32] WSASendTo -> error %u\n", wsa_err);
@@ -1367,7 +1398,10 @@ void ws2::impl_WSASendTo(Marshaler& m, Ws2Manager& mgr) {
         if (wsa_err == WSAEWOULDBLOCK) {
             mgr.arm_fd_write(guest_socket);
         }
-        mgr.set_last_error(wsa_err);
+        if (!ws2_complete_too_long(mgr, wsa_err, guest_socket, overlapped, is64,
+                                   completion_routine, issuing_tid)) {
+            mgr.set_last_error(wsa_err);
+        }
         m.set_return(static_cast<u64>(SOCKET_ERROR_VAL));
         return;
     }
@@ -1395,4 +1429,4 @@ void ws2::impl_WSASendTo(Marshaler& m, Ws2Manager& mgr) {
     m.set_return(0);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ws2_32

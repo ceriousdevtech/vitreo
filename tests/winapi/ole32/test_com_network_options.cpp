@@ -111,7 +111,7 @@ TEST_F(ShellLinkEncodingTest, NetworkConnectionEnumeratorIsDispatchDerived) {
     const u32 enum_vtable = read_u32(enumerator);
     ASSERT_EQ(enum_vtable, enumerator + 4);
 
-    // IEnumNetworkConnections : IDispatch — IUnknown(3) + IDispatch(4) then
+    // IEnumNetworkConnections : IDispatch -- IUnknown(3) + IDispatch(4) then
     // get__NewEnum, Next, Skip, Reset, Clone.
     const char* expected[] = {
         "Vitreo_NetworkListManager_Enum_QueryInterface",

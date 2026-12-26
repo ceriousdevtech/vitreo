@@ -31,7 +31,7 @@ using namespace vitreo::graphics::dxbc_spirv_test;
 
 // Microsoft Learn (dcl_resource_structured / ld_structured): a t# register can
 // name a StructuredBuffer instead of a texture. The element type is opaque to
-// the ISA — a load addresses it as element index * stride + byte offset — so
+// the ISA -- a load addresses it as element index * stride + byte offset -- so
 // the translator models it as a storage buffer of 32-bit words. Unity's
 // instancing vertex shaders use this, and rejecting the declaration failed the
 // shader outright.
@@ -80,7 +80,7 @@ TEST(DxbcToSpirvTest, TranslatesStructuredBufferLoadAsAStorageBuffer) {
 // Microsoft Learn (dcl_resource with dimension BUFFER / Buffer.Load): a t#
 // register can also name a *typed* buffer. Unlike a StructuredBuffer its
 // element size and component layout live in the view's DXGI format, which the
-// shader cannot see — the declaration records only the scalar return type. It
+// shader cannot see -- the declaration records only the scalar return type. It
 // is therefore a sampled image with Dim=Buffer, not a storage buffer, so the
 // hardware performs the format decode. Metal expresses that as
 // `texture_buffer<T>`, addressed by a single element index with no mip.

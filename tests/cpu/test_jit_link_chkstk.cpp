@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — linked __chkstk calls and the GS cookie slot
+// JIT execution tests -- linked __chkstk calls and the GS cookie slot
 
 #include "jit_exec_test_fixture.hpp"
 
@@ -8,7 +8,7 @@ TEST_F(JitExecTest, LinkedChkStkCallUpdatesEspForGsCookieSlot) {
     // MSVC __chkstk is a CALL that returns with ESP reduced by EAX. The
     // caller then writes its /GS cookie at [esp+size-8]. An RSB hop that
     // keeps the pre-call ESP pin stores that cookie in the wrong slot and
-    // the matching check __fastfail(2)s — Battle.net Qt5Gui hits this on
+    // the matching check __fastfail(2)s -- Battle.net Qt5Gui hits this on
     // the 0x2034 image-convert frame.
     struct LinkGuard {
         ~LinkGuard() { JitCompiler::disable_jit_link(); }

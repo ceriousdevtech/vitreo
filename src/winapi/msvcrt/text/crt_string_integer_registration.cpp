@@ -10,20 +10,21 @@
 #include "winapi/msvcrt/text/crt_string_registration_internal.hpp"
 #include "winapi/msvcrt/text/crt_wctype_internal.hpp"
 #include "winapi/msvcrt/memory/crt_memory.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include <functional>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 namespace {
 
 // ---------------------------------------------------------------------------
-// The strtol family, as the UCRT implements it (09_crt.md HIGH 11/12).
+// The strtol family, as the UCRT implements it.
 //
 // One parser for strtol/strtoul/wcstol/wcstoul/strto(u)ll/_strto(u)i64/
 // _wcsto(u)i64 and the ato*/_wto* wrappers. Behaviour measured by
 // tools/oracle_probe/crt_ucrt_str_probe.c against ucrtbase:
-//   * *endptr is a full pointer, written BEFORE parameter validation, and
+//   * *endptr is a full pointer, written before parameter validation, and
 //     points at the string start when no digits were converted;
 //   * NULL string / base not in {0, 2..36} -> invalid-parameter handler,
 //     errno EINVAL, result 0;
@@ -51,6 +52,7 @@ enum class CrtIntKind { I32, U32, I64, U64 };
 struct CrtIntResult {
     u64 bits = 0;          ///< value to return (already saturated/negated)
     bool range_error = false;
+    bool negative = false; ///< a '-' sign was consumed
     usize consumed = 0;    ///< code units consumed (0 if nothing converted)
 };
 
@@ -87,8 +89,9 @@ struct CrtIntResult {
             i += 2;
             base = 16;
         } else {
-            // "0x" with no hex digit: the subject sequence is just "0".
-            out.consumed = i + 1;
+            // "0x" with no hex digit after it converts nothing: *endptr is
+            // the string start, for base 0 and 16 alike, in msvcrt and the
+            // UCRT ("0x", "0xg", " -0x" rows of crt_m1a_probe).
             return out;
         }
     } else if (base == 0) {
@@ -116,6 +119,7 @@ struct CrtIntResult {
     }
     if (i == start) return out;  // nothing converted: endptr = string start
     out.consumed = i;
+    out.negative = negative;
     if (overflow) {
         out.range_error = true;
         if (is_signed) out.bits = negative ? (0 - neg_limit) & umax : pos_limit;
@@ -129,13 +133,36 @@ struct CrtIntResult {
 /// Parse the guest string at `str` (wide or narrow), store *end_ptr (a full
 /// guest pointer; 0 = not requested), and apply the UCRT errno/validation
 /// rules. Returns the value bits and whether the call is valid.
+///
+/// `strto_rules` selects the strto* family's measured contract
+/// (tests/winapi/msvcrt/oracle/crt_m1a_probe "n" rows, x86 = x64, for
+/// strtol/strtoul/wcstol/wcstoul/_strtoi64/_strtoui64, their _l twins and the
+/// intmax forms):
+///   * a NULL string sets errno EINVAL BEFORE the invalid-parameter handler
+///     runs; a bad base runs the handler FIRST and sets errno after it;
+///   * inside msvcrt.dll the 32-bit forms (long / unsigned long, narrow and
+///     wide, plain and _l) store errno 0 on every call that does not fail,
+///     and an unsigned overflow of a '-' input returns the NEGATED saturation
+///     (-ULONG_MAX = 1) where the UCRT returns ULONG_MAX. msvcrt's 64-bit
+///     forms keep the UCRT rules.
+/// The ato*/_wto* wrappers keep the older rules (strto_rules = false).
 [[nodiscard]] u64 crt_strto_integer(Marshaler& m, CrtMemoryManager& mem_mgr,
                                     GuestAddr str, GuestAddr end_ptr,
-                                    int base, bool wide, CrtIntKind kind) {
+                                    int base, bool wide, CrtIntKind kind,
+                                    bool strto_rules = false) {
     constexpr u32 EINVAL_VALUE = 22;
     constexpr u32 ERANGE_VALUE = 34;
+    const bool msvcrt_long = strto_rules &&
+        CrtDllFlavorScope::current() == CrtDllFlavor::Msvcrt &&
+        (kind == CrtIntKind::I32 || kind == CrtIntKind::U32);
     if (end_ptr != 0) (void)m.write_ptr(end_ptr, str);
+    if (msvcrt_long) mem_mgr.set_errno(0);
     if (str == 0 || base == 1 || base < 0 || base > 36) {
+        if (strto_rules && str != 0) {
+            (void)mem_mgr.invalid_parameter();
+            mem_mgr.set_errno(EINVAL_VALUE);
+            return 0;
+        }
         mem_mgr.set_errno(EINVAL_VALUE);
         (void)mem_mgr.invalid_parameter();
         return 0;
@@ -148,8 +175,11 @@ struct CrtIntResult {
         auto r = m.memory().read_u8(str + static_cast<GuestAddr>(k));
         return r.is_ok() && r.value() != 0 ? static_cast<i32>(r.value()) : -1;
     };
-    const CrtIntResult r = crt_parse_integer_units(unit_at, wide, base, kind);
+    CrtIntResult r = crt_parse_integer_units(unit_at, wide, base, kind);
     if (r.range_error) mem_mgr.set_errno(ERANGE_VALUE);
+    if (msvcrt_long && r.range_error && r.negative && kind == CrtIntKind::U32) {
+        r.bits = (0 - r.bits) & 0xFFFFFFFFu;
+    }
     if (end_ptr != 0 && r.consumed != 0) {
         (void)m.write_ptr(end_ptr,
                           str + static_cast<GuestAddr>(wide ? r.consumed * 2 : r.consumed));
@@ -169,99 +199,139 @@ void crt_return_integer(Marshaler& m, u64 bits, CrtIntKind kind) {
     }
 }
 
+// The strtol family and the ato*/_wto* wrappers share one UCRT-measured
+// parser (crt_strto_integer): full-width endptr, EINVAL + invalid-parameter handler
+// for NULL/bad base, saturation with ERANGE, per-unit wide digits.
+template <bool Wide, CrtIntKind Kind>
+void crt_strto_export(Marshaler& m, CrtMemoryManager& mem_mgr) {
+    constexpr bool wide = Wide;
+    constexpr CrtIntKind kind = Kind;
+    const u64 bits = crt_strto_integer(
+        m, mem_mgr, m.arg_ptr(0), m.arg_ptr(1),
+        static_cast<int>(static_cast<i32>(m.arg(2))), wide, kind,
+        true);
+    crt_return_integer(m, bits, kind);
+}
+
+// atoi(s) is strtol(s, NULL, 10) with int saturation; the UCRT reports
+// ERANGE on overflow and EINVAL (via the handler) on NULL.
+template <bool Wide, CrtIntKind Kind>
+void crt_ato_export(Marshaler& m, CrtMemoryManager& mem_mgr) {
+    constexpr bool wide = Wide;
+    constexpr CrtIntKind kind = Kind;
+    const u64 bits = crt_strto_integer(
+        m, mem_mgr, m.arg_ptr(0), 0, 10, wide, kind);
+    crt_return_integer(m, bits, kind);
+}
+
+// size_t wcstombs(char* destination, const wchar_t* source, size_t count)
+void crt_wcstombs(Marshaler& m, CrtMemoryManager& mem_mgr) {
+    constexpr u32 EILSEQ_VALUE = 42;
+    const GuestAddr destination = m.arg_ptr(0);
+    const GuestAddr source = m.arg_ptr(1);
+    const usize count = static_cast<usize>(m.arg(2));
+    const u64 fail = static_cast<u64>(static_cast<usize>(-1));
+    if (source == 0) {
+        mem_mgr.set_errno(EILSEQ_VALUE);
+        m.set_return(fail);
+        return;
+    }
+    usize converted = 0;
+    for (;; ++converted) {
+        auto value = m.read_u16(source + converted * 2);
+        if (value.is_err()) {
+            mem_mgr.set_errno(EILSEQ_VALUE);
+            m.set_return(fail);
+            return;
+        }
+        if (value.value() == 0) {
+            if (destination != 0 && converted < count) {
+                (void)m.write_u8(destination + converted, 0);
+            }
+            m.set_return(static_cast<u64>(converted));
+            return;
+        }
+        if (value.value() > 0xFF) {
+            mem_mgr.set_errno(EILSEQ_VALUE);
+            m.set_return(fail);
+            return;
+        }
+        if (destination != 0) {
+            if (converted >= count) {
+                m.set_return(static_cast<u64>(converted));
+                return;
+            }
+            (void)m.write_u8(destination + converted,
+                             static_cast<u8>(value.value()));
+        }
+    }
+}
+
+constexpr ExportRow<CrtMemoryManager> kIntegerConversionExports[] = {
+    row<CrtMemoryManager, crt_strto_export<false, CrtIntKind::I32>>("strtol", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<false, CrtIntKind::U32>>("strtoul", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<true, CrtIntKind::I32>>("wcstol", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<true, CrtIntKind::U32>>("wcstoul", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<false, CrtIntKind::I64>>("_strtoi64", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<false, CrtIntKind::I64>>("strtoll", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<false, CrtIntKind::U64>>("_strtoui64", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<false, CrtIntKind::U64>>("strtoull", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<true, CrtIntKind::I64>>("_wcstoi64", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<true, CrtIntKind::I64>>("wcstoll", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<true, CrtIntKind::U64>>("_wcstoui64", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<true, CrtIntKind::U64>>("wcstoull", 0, 0),
+    row<CrtMemoryManager, crt_ato_export<false, CrtIntKind::I32>>("atoi", 0, 0),
+    row<CrtMemoryManager, crt_ato_export<false, CrtIntKind::I32>>("atol", 0, 0),
+    row<CrtMemoryManager, crt_ato_export<false, CrtIntKind::I64>>("atoll", 0, 0),
+    row<CrtMemoryManager, crt_ato_export<false, CrtIntKind::I64>>("_atoi64", 9, 0),
+    row<CrtMemoryManager, crt_ato_export<true, CrtIntKind::I32>>("_wtoi", 7, 0),
+    row<CrtMemoryManager, crt_ato_export<true, CrtIntKind::I32>>("_wtol", 8, 0),
+    row<CrtMemoryManager, crt_ato_export<true, CrtIntKind::I64>>("_wtoll", 0, 0),
+    row<CrtMemoryManager, crt_ato_export<true, CrtIntKind::I64>>("_wtoi64", 10, 0),
+    row<CrtMemoryManager, crt_wcstombs>("wcstombs", 0, 0),
+};
+
+// The intmax forms and the _l forms of the strtol family: the same
+// measured parser and rules as strtol (crt_strto_integer, strto_rules;
+// crt_m1a_probe "n" rows). intmax_t is 64-bit at both widths. Vitreo's CRT
+// locale is only "C" (_create_locale hands out nothing else), so the
+// _locale_t argument -- NULL or a _create_locale handle -- changes
+// nothing, exactly as the probe measured for NULL vs a "C" locale.
+// Each name reaches only the DLLs whose Windows export table has it
+// (apply_*_windows_ordinals): msvcrt.dll lacks the intmax and ll forms.
+constexpr ExportRow<CrtMemoryManager> kIntegerConversionLExports[] = {
+    row<CrtMemoryManager, crt_strto_export<false, CrtIntKind::I64>>("strtoimax", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<false, CrtIntKind::U64>>("strtoumax", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<true, CrtIntKind::I64>>("wcstoimax", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<true, CrtIntKind::U64>>("wcstoumax", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<false, CrtIntKind::I32>>("_strtol_l", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<false, CrtIntKind::U32>>("_strtoul_l", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<false, CrtIntKind::I64>>("_strtoi64_l", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<false, CrtIntKind::U64>>("_strtoui64_l", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<false, CrtIntKind::I64>>("_strtoll_l", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<false, CrtIntKind::U64>>("_strtoull_l", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<false, CrtIntKind::I64>>("_strtoimax_l", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<false, CrtIntKind::U64>>("_strtoumax_l", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<true, CrtIntKind::I32>>("_wcstol_l", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<true, CrtIntKind::U32>>("_wcstoul_l", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<true, CrtIntKind::I64>>("_wcstoi64_l", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<true, CrtIntKind::U64>>("_wcstoui64_l", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<true, CrtIntKind::I64>>("_wcstoll_l", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<true, CrtIntKind::U64>>("_wcstoull_l", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<true, CrtIntKind::I64>>("_wcstoimax_l", 0, 0),
+    row<CrtMemoryManager, crt_strto_export<true, CrtIntKind::U64>>("_wcstoumax_l", 0, 0),
+};
+
 } // namespace
 
 void add_crt_integer_conversion_exports(DllExports& exports,
                                         CrtMemoryManager& mem_mgr) {
-    // The strtol family and the ato*/_wto* wrappers share one UCRT-measured
-    // parser (crt_strto_integer; 09_crt.md HIGH 11/12, MEDIUM _wtoi, LOW
-    // atoi/_wtoi64): full-width endptr, EINVAL + invalid-parameter handler
-    // for NULL/bad base, saturation with ERANGE, per-unit wide digits.
-    auto add_strto = [&exports, &mem_mgr](const char* name, u16 ordinal,
-                                          bool wide, CrtIntKind kind) {
-        exports.entries.push_back(
-            {name, ordinal, [&mem_mgr, wide, kind](Marshaler& m) {
-                const u64 bits = crt_strto_integer(
-                    m, mem_mgr, m.arg_ptr(0), m.arg_ptr(1),
-                    static_cast<int>(static_cast<i32>(m.arg(2))), wide, kind);
-                crt_return_integer(m, bits, kind);
-            }});
-    };
-    add_strto("strtol", 0, false, CrtIntKind::I32);
-    add_strto("strtoul", 0, false, CrtIntKind::U32);
-    add_strto("wcstol", 0, true, CrtIntKind::I32);
-    add_strto("wcstoul", 0, true, CrtIntKind::U32);
-    add_strto("_strtoi64", 0, false, CrtIntKind::I64);
-    add_strto("strtoll", 0, false, CrtIntKind::I64);
-    add_strto("_strtoui64", 0, false, CrtIntKind::U64);
-    add_strto("strtoull", 0, false, CrtIntKind::U64);
-    add_strto("_wcstoi64", 0, true, CrtIntKind::I64);
-    add_strto("wcstoll", 0, true, CrtIntKind::I64);
-    add_strto("_wcstoui64", 0, true, CrtIntKind::U64);
-    add_strto("wcstoull", 0, true, CrtIntKind::U64);
-    // atoi(s) is strtol(s, NULL, 10) with int saturation; the UCRT reports
-    // ERANGE on overflow and EINVAL (via the handler) on NULL.
-    auto add_ato = [&exports, &mem_mgr](const char* name, u16 ordinal,
-                                        bool wide, CrtIntKind kind) {
-        exports.entries.push_back(
-            {name, ordinal, [&mem_mgr, wide, kind](Marshaler& m) {
-                const u64 bits = crt_strto_integer(
-                    m, mem_mgr, m.arg_ptr(0), 0, 10, wide, kind);
-                crt_return_integer(m, bits, kind);
-            }});
-    };
-    add_ato("atoi", 0, false, CrtIntKind::I32);
-    add_ato("atol", 0, false, CrtIntKind::I32);
-    add_ato("atoll", 0, false, CrtIntKind::I64);
-    add_ato("_atoi64", 9, false, CrtIntKind::I64);
-    add_ato("_wtoi", 7, true, CrtIntKind::I32);
-    add_ato("_wtol", 8, true, CrtIntKind::I32);
-    add_ato("_wtoll", 0, true, CrtIntKind::I64);
-    add_ato("_wtoi64", 10, true, CrtIntKind::I64);
-
-    // size_t wcstombs(char* destination, const wchar_t* source, size_t count)
-    exports.entries.push_back(
-        {"wcstombs", 0, [&mem_mgr](Marshaler& m) {
-            constexpr u32 EILSEQ_VALUE = 42;
-            const GuestAddr destination = m.arg_ptr(0);
-            const GuestAddr source = m.arg_ptr(1);
-            const usize count = static_cast<usize>(m.arg(2));
-            const u64 fail = static_cast<u64>(static_cast<usize>(-1));
-            if (source == 0) {
-                mem_mgr.set_errno(EILSEQ_VALUE);
-                m.set_return(fail);
-                return;
-            }
-            usize converted = 0;
-            for (;; ++converted) {
-                auto value = m.read_u16(source + converted * 2);
-                if (value.is_err()) {
-                    mem_mgr.set_errno(EILSEQ_VALUE);
-                    m.set_return(fail);
-                    return;
-                }
-                if (value.value() == 0) {
-                    if (destination != 0 && converted < count) {
-                        (void)m.write_u8(destination + converted, 0);
-                    }
-                    m.set_return(static_cast<u64>(converted));
-                    return;
-                }
-                if (value.value() > 0xFF) {
-                    mem_mgr.set_errno(EILSEQ_VALUE);
-                    m.set_return(fail);
-                    return;
-                }
-                if (destination != 0) {
-                    if (converted >= count) {
-                        m.set_return(static_cast<u64>(converted));
-                        return;
-                    }
-                    (void)m.write_u8(destination + converted,
-                                     static_cast<u8>(value.value()));
-                }
-            }
-        }});
+    append_rows(exports, kIntegerConversionExports, mem_mgr);
 }
 
-} // namespace vitreo::winapi
+void add_crt_integer_conversion_l_exports(DllExports& exports,
+                                          CrtMemoryManager& mem_mgr) {
+    append_rows(exports, kIntegerConversionLExports, mem_mgr);
+}
+
+} // namespace vitreo::winapi::msvcrt

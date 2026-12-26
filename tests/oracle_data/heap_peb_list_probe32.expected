@@ -1,0 +1,8 @@
+pointer=4 process_heap_signature_offset=0x8
+peb_number_of_heaps_offset=0x88
+initial maximum=16
+create0 count_delta=0 maximum=16 last_is_new=0 signature_offset=0x8
+create1 count_delta=0 maximum=16 last_is_new=0 signature_offset=0x8
+create2 count_delta=0 maximum=16 last_is_new=0 signature_offset=0x8
+destroy_first count_delta=0 maximum=16 still_listed=0 slot_after_base_is_second=0
+destroy_all count_delta=0 maximum=16

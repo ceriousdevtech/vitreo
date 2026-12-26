@@ -22,7 +22,7 @@
 
 #include "vitreo/types.hpp"
 
-namespace vitreo::msxml {
+namespace vitreo::winapi::inline msxml {
 
 /// DOMNodeType (msxml.h). Values are guest-visible through get_nodeType, so the
 /// numbering is contractual, not an implementation detail.
@@ -236,7 +236,7 @@ struct DomProperties {
 
 /// A parsed document. Owns the tree and the outcome of the last load.
 ///
-/// A Document must be owned by a `shared_ptr` — the parser and every createXxx
+/// A Document must be owned by a `shared_ptr` -- the parser and every createXxx
 /// helper take `shared_from_this()` to set each new node's ownerDocument. Use
 /// @ref create rather than constructing one on the stack.
 class Document : public Node {
@@ -323,4 +323,4 @@ bool parse_document(std::string_view text, Document& doc);
 /// an attribute value (@p in_attribute true).
 [[nodiscard]] std::string escape_xml(std::string_view text, bool in_attribute);
 
-} // namespace vitreo::msxml
+} // namespace vitreo::winapi::msxml

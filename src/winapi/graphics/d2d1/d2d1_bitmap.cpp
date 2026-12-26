@@ -10,7 +10,7 @@
 #include <cstring>
 #include <limits>
 #include <unordered_set>
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d2d1 {
 using namespace d2d1_contract;
 namespace {
 void unsupported_bitmap(const char *method, const char *reason) {
@@ -101,7 +101,7 @@ void D2DManager::create_bitmap_from_wic(Marshaler &m, GuestAddr self) {
   std::shared_ptr<Target> target;
   GuestAddr factory = 0;
   GuestInterfaceCall callback;
-  graphics::GraphicsBackendDevice *backend = nullptr;
+  ::vitreo::graphics::GraphicsBackendDevice *backend = nullptr;
   {
     std::lock_guard lock(m_mutex);
     auto it = m_resources.find(self);
@@ -242,13 +242,13 @@ void D2DManager::create_bitmap_from_wic(Marshaler &m, GuestAddr self) {
                           bitmap->bytes.size()))
     return;
   if (target->gpu && bytes) {
-    graphics::BackendTexture2DDesc desc{};
+    ::vitreo::graphics::BackendTexture2DDesc desc{};
     desc.width = bitmap->width;
     desc.height = bitmap->height;
     desc.shader_resource = true;
     desc.pixel_format = format == DXGI_FORMAT_B8G8R8A8_UNORM
-                            ? graphics::PixelFormat::BGRA8Unorm
-                            : graphics::PixelFormat::RGBA8Unorm;
+                            ? ::vitreo::graphics::PixelFormat::BGRA8Unorm
+                            : ::vitreo::graphics::PixelFormat::RGBA8Unorm;
     bitmap->texture =
         backend ? backend->create_texture_2d(desc, bitmap->bytes.data(),
                                              bitmap->width * 4)
@@ -504,4 +504,4 @@ void D2DManager::bitmap_method(Marshaler &m, usize slot) {
   }
   }
 }
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d2d1

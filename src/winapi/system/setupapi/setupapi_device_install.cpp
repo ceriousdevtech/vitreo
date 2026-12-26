@@ -3,13 +3,13 @@
 #include "winapi/system/setupapi/setupapi_internal.hpp"
 
 #include "capsule/vfs/vfs.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 
-namespace vitreo::winapi::setupapi_internal {
+namespace vitreo::winapi::inline setupapi::setupapi_internal {
 
 // ---- device installation ------------------------------------------------------------
 
@@ -44,11 +44,11 @@ void create_device_info(Marshaler& m, const StatePtr& state) {
     auto id_taken = [&](std::string_view id) {
         if (find_node(nodes, id) != nullptr) return true;
         return std::any_of(set->elements.begin(), set->elements.end(),
-                           [id](const SetElement& e) { return iequal(e.instance_id, id); });
+                           [id](const SetElement& e) { return ascii_iequals(e.instance_id, id); });
     };
     std::string id;
     if ((flags & DICD_GENERATE_ID) != 0) {
-        const std::string device = "ROOT\\" + ascii_upper(*name);
+        const std::string device = "ROOT\\" + ascii_to_upper(*name);
         if (name->empty() || name->find('\\') != std::string::npos ||
             !valid_instance_id(device + "\\0000")) {
             return fail(m, ERROR_INVALID_DEVINST_NAME);
@@ -88,7 +88,7 @@ void create_device_info(Marshaler& m, const StatePtr& state) {
 }
 
 /// BOOL SetupDiSetDeviceRegistryPropertyW(HDEVINFO, PSP_DEVINFO_DATA, DWORD
-///     Property, const BYTE*, DWORD Size) — administrators only (Learn).
+///     Property, const BYTE*, DWORD Size) -- administrators only (Learn).
 /// s7_setupapi_probe sdrp_* (non-elevated): bad set 6; bad DeviceInfoData 87;
 /// an ordinal past SPDRP_MAXIMUM_PROPERTY 0xE0000209; NULL buffer with a size
 /// 1784; then ERROR_ACCESS_DENIED. Elevated, a created element stores the
@@ -294,4 +294,4 @@ void inf_driver_store_location(Marshaler& m, const StatePtr& state) {
     fail(m, error_codes::ERROR_NOT_FOUND);
 }
 
-} // namespace vitreo::winapi::setupapi_internal
+} // namespace vitreo::winapi::setupapi::setupapi_internal

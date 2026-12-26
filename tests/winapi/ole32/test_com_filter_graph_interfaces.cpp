@@ -44,7 +44,7 @@ TEST_F(FilterGraphTest, QueryInterfaceSupportsDirectShowInterfaces) {
         set_args({graph, QI_IID_ADDR, QI_OUT_ADDR});
         auto qi_marshaler = make_marshaler();
         ASSERT_EQ(mgr_.filter_graph_query_interface(qi_marshaler), com::S_OK)
-            << "QI failed for iid Data1=0x" << std::hex << iid.Data1;
+            << "QI failed for iid Data1=0x" << std::hex << iid.data1;
         EXPECT_NE(read_u32(QI_OUT_ADDR), 0u);
     }
 }
@@ -333,7 +333,7 @@ TEST_P(FilterGraphBitnessTest, InterfaceObjectsUsePointerWidthVtables) {
     };
     for (const Expect& e : expects) {
         const GuestAddr object = qi(graph, e.iid);
-        ASSERT_NE(object, 0u) << std::hex << e.iid.Data1;
+        ASSERT_NE(object, 0u) << std::hex << e.iid.data1;
         if (x64_) {
             EXPECT_EQ(object % 8u, 0u);
         }
@@ -342,7 +342,7 @@ TEST_P(FilterGraphBitnessTest, InterfaceObjectsUsePointerWidthVtables) {
         EXPECT_EQ(ptr(vt), thunk("Vitreo_FilterGraph_QueryInterface"));
         EXPECT_EQ(ptr(vt + 2 * ps()), thunk("Vitreo_FilterGraph_Release"));
         EXPECT_EQ(ptr(vt + (e.slots - 1) * ps()), thunk(e.last))
-            << std::hex << e.iid.Data1;
+            << std::hex << e.iid.data1;
         // The returned pointer is itself a working interface: QI back to
         // IGraphBuilder through it.
         EXPECT_EQ(qi(object, IID_IGRAPHBUILDER), graph);

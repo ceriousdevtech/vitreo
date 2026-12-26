@@ -17,29 +17,55 @@
 ///    empty DACL stays empty (deny all), PROTECTED_DACL_SECURITY_INFORMATION
 ///    sets SE_DACL_PROTECTED and it persists, generic rights in an event's
 ///    DACL are mapped through the event type's GENERIC_MAPPING.
+/// Registry key handles (tools/oracle_probe/reg_handle_security_probe.c,
+/// identical on x86 and x64) carry the KEY's descriptor, the one
+/// RegGetKeySecurity and Get/SetNamedSecurityInfoW see:
+///  - SE_REGISTRY_KEY ignores the handle's granted access (aclapi reopens the
+///    key by name): a KEY_WRITE or KEY_SET_VALUE handle reads and writes the
+///    DACL and owner. Get leaves the last error alone; a successful Set leaves
+///    ERROR_NO_TOKEN (1008);
+///  - SE_REGISTRY_WOW64_32KEY / _64KEY name keys only by path: through a
+///    handle they are ERROR_INVALID_PARAMETER, last error untouched;
+///  - SE_KERNEL_OBJECT reaches the same descriptor but checks the handle:
+///    READ_CONTROL to read, WRITE_DAC / WRITE_OWNER to write, failing with
+///    ERROR_ACCESS_DENIED as the last error too.
+/// Every object type checks the handle the way NtQuerySecurityObject /
+/// NtSetSecurityObject do (Learn QuerySecurityAccessMask /
+/// SetSecurityAccessMask): owner, group, DACL and label need READ_CONTROL to
+/// read; DACL needs WRITE_DAC, owner, group and label WRITE_OWNER to write.
 
+#include "winapi/advapi32/registry/registry.hpp"
+#include "winapi/common/object_access.hpp"
+#include "winapi/advapi32/security/registry_key_security.hpp"
+#include "winapi/advapi32/security/file_security.hpp"
 #include "winapi/advapi32/security/named_security.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/advapi32/security/security_internal.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 
 #include <algorithm>
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <optional>
+#include <string>
 #include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
 
 namespace {
 
 constexpr u32 kErrorNoSecurityOnObject = 1350;   // ERROR_NO_SECURITY_ON_OBJECT
+constexpr u32 kErrorNoToken = 1008;              // ERROR_NO_TOKEN
 constexpr u32 kAccessSystemSecurity = 0x01000000u;
+constexpr u32 kReadControl = 0x00020000u, kWriteDac = 0x00040000u, kWriteOwner = 0x00080000u;
 
 /// Descriptors keyed by the object a handle names (not the handle value),
 /// with entries dropped once no handle to the object remains.
@@ -222,44 +248,163 @@ void map_generic(std::vector<std::vector<u8>>& aces, HandleType type) {
 /// Objects outside the table (pseudo handles: PROCESS/THREAD_ALL_ACCESS)
 /// get the same all-access mask.
 [[nodiscard]] u32 handle_access(const HandleTable& handles, Handle h) {
-    if (handles.get_type(h) == HandleType::Invalid) return 0x00FFFFFFu;
+    const HandleType type = handles.get_type(h);
+    if (type == HandleType::Invalid) return 0x00FFFFFFu;
     const u32 access = handles.get_access(h);
-    return access == HandleAccess::All ? 0x00FFFFFFu : access;
+    if (access == HandleAccess::All) return 0x00FFFFFFu;
+    // A file-object handle keeps the GENERIC_* bits CreateFile was given;
+    // the object manager grants them mapped (FILE_GENERIC_READ carries
+    // READ_CONTROL), as NtQueryObject reports them.
+    if (type == HandleType::File || type == HandleType::Pipe ||
+        type == HandleType::Mailslot || type == HandleType::ConsoleInput ||
+        type == HandleType::ConsoleOutput) {
+        return object_access::file_granted_access(access, HandleAccess::All);
+    }
+    return access;
 }
 
-} // namespace
+/// How Get/SetSecurityInfo reach a registry key's descriptor, if at all.
+enum class RegistryRoute { None, Key, KernelObject, InvalidType };
 
-void add_object_security_exports(DllExports& exports, SecurityStubs& stubs) {
-    // DWORD GetSecurityInfo(HANDLE, SE_OBJECT_TYPE, SECURITY_INFORMATION,
-    //   PSID*, PSID*, PACL*, PACL*, PSECURITY_DESCRIPTOR*) — stdcall 32.
-    exports.entries.push_back({"GetSecurityInfo", 0, [&stubs](Marshaler& m) {
-        const Handle handle = static_cast<Handle>(m.arg(0));
-        const u32 info = m.arg32(2);
-        const GuestAddr owner_out = m.arg_ptr(3);
-        const GuestAddr group_out = m.arg_ptr(4);
-        const GuestAddr dacl_out = m.arg_ptr(5);
-        const GuestAddr sacl_out = m.arg_ptr(6);
-        const GuestAddr sd_out = m.arg_ptr(7);
-        HandleTable& handles = stubs.handle_table();
-        if (handle == 0) {
-            m.set_return(error_codes::ERROR_INVALID_HANDLE);
-            return;
-        }
-        ObjectSecurityStore::Key key;
-        HandleType type = HandleType::Invalid;
-        if (!resolve_object(handles, handle, m.arg32(1), key, type)) {
-            set_last_error(error_codes::ERROR_INVALID_HANDLE);
-            m.set_return(error_codes::ERROR_INVALID_HANDLE);
-            return;
-        }
-        if ((info & named_sd::kSacl) != 0 &&
-            (handle_access(handles, handle) & kAccessSystemSecurity) == 0) {
+/// The route for (handle, object_type), and the key's object name in `object`.
+/// SE_REGISTRY_* accept the predefined roots too; SE_KERNEL_OBJECT only
+/// handles the table holds.
+[[nodiscard]] RegistryRoute registry_route(SecurityStubs& stubs, u64 raw_handle, u32 object_type,
+                                           capsule::Registry::KeyPath& object) {
+    RegistryThunks* registry = stubs.registry();
+    if (registry == nullptr || stubs.key_security() == nullptr) return RegistryRoute::None;
+    const bool registry_type = object_type == kSeRegistryKey ||
+                               object_type == kSeRegistryWow6432Key ||
+                               object_type == kSeRegistryWow6464Key;
+    if (!registry_type && object_type != kSeKernelObject) return RegistryRoute::None;
+    if (object_type == kSeKernelObject &&
+        stubs.handle_table().get_type(static_cast<Handle>(raw_handle)) != HandleType::Registry) {
+        return RegistryRoute::None;
+    }
+    auto name = registry->physical_key_path(raw_handle);
+    if (!name.has_value()) return RegistryRoute::None;
+    object = std::move(*name);
+    if (object_type == kSeKernelObject) return RegistryRoute::KernelObject;
+    return object_type == kSeRegistryKey ? RegistryRoute::Key : RegistryRoute::InvalidType;
+}
+
+/// The handle's granted access; a registry key handle's with its generic
+/// rights mapped through the key GENERIC_MAPPING.
+[[nodiscard]] u32 granted_access(SecurityStubs& stubs, u64 raw_handle, RegistryRoute route) {
+    if (route == RegistryRoute::KernelObject) {
+        return stubs.registry()->key_handle_access(raw_handle).value_or(0);
+    }
+    return handle_access(stubs.handle_table(), static_cast<Handle>(raw_handle));
+}
+
+/// Access needed to read / write the components `info` names.
+[[nodiscard]] u32 read_access_needed(u32 info) {
+    u32 need = 0;
+    if ((info & (named_sd::kOwner | named_sd::kGroup | named_sd::kDacl | named_sd::kLabel)) != 0) {
+        need |= kReadControl;
+    }
+    if ((info & named_sd::kSacl) != 0) need |= kAccessSystemSecurity;
+    return need;
+}
+[[nodiscard]] u32 write_access_needed(u32 info) {
+    u32 need = 0;
+    if ((info & named_sd::kDacl) != 0) need |= kWriteDac;
+    if ((info & (named_sd::kOwner | named_sd::kGroup | named_sd::kLabel)) != 0) need |= kWriteOwner;
+    if ((info & named_sd::kSacl) != 0) need |= kAccessSystemSecurity;
+    return need;
+}
+
+constexpr u32 kSeFileObject = 1;
+
+/// The guest path of a file or directory handle, when `handle` is one and
+/// `object_type` reaches the file's own descriptor (SE_FILE_OBJECT, or
+/// SE_KERNEL_OBJECT, which is NtQuery/NtSetSecurityObject on the handle).
+[[nodiscard]] std::optional<std::string> file_object_path(SecurityStubs& stubs, Handle handle,
+                                                          u32 object_type) {
+    if (object_type != kSeFileObject && object_type != kSeKernelObject) return std::nullopt;
+    if (stubs.files() == nullptr || stubs.vfs() == nullptr) return std::nullopt;
+    if (stubs.handle_table().get_type(handle) != HandleType::File) return std::nullopt;
+    std::string path = stubs.files()->path_for_handle(handle);
+    if (path.empty()) return std::nullopt;
+    return path;
+}
+
+// DWORD GetSecurityInfo(HANDLE, SE_OBJECT_TYPE, SECURITY_INFORMATION,
+//   PSID*, PSID*, PACL*, PACL*, PSECURITY_DESCRIPTOR*) -- stdcall 32.
+void advapi32_GetSecurityInfo(Marshaler& m, SecurityStubs& stubs) {
+    const Handle handle = static_cast<Handle>(m.arg(0));
+    const u32 info = m.arg32(2);
+    const GuestAddr owner_out = m.arg_ptr(3);
+    const GuestAddr group_out = m.arg_ptr(4);
+    const GuestAddr dacl_out = m.arg_ptr(5);
+    const GuestAddr sacl_out = m.arg_ptr(6);
+    const GuestAddr sd_out = m.arg_ptr(7);
+    HandleTable& handles = stubs.handle_table();
+    if (handle == 0) {
+        m.set_return(error_codes::ERROR_INVALID_HANDLE);
+        return;
+    }
+    named_sd::Parts parts;
+    capsule::Registry::KeyPath registry_object;
+    const RegistryRoute route = registry_route(stubs, m.arg(0), m.arg32(1), registry_object);
+    if (route == RegistryRoute::InvalidType) {
+        m.set_return(error_codes::ERROR_INVALID_PARAMETER);   // *_wow32_get
+        return;
+    }
+    const auto file_path = file_object_path(stubs, handle, m.arg32(1));
+    if (file_path.has_value()) {
+        // The file's descriptor, checked against the handle like
+        // NtQuerySecurityObject (file_security_probe gsi_dd_sacl,
+        // gsi_dd_noaccess: ERROR_ACCESS_DENIED).
+        const u32 need = file_security::query_access_needed(info);
+        if ((handle_access(handles, handle) & need) != need) {
             set_last_error(error_codes::ERROR_ACCESS_DENIED);
             m.set_return(error_codes::ERROR_ACCESS_DENIED);
             return;
         }
-        named_sd::Parts parts;
-        if (!unnamed_sync_object(handles, handle, type)) {
+        if (const u32 e = named_sd::effective_file_sd(*stubs.vfs(), *file_path,
+                                                      stubs.principal(), parts);
+            e != error_codes::ERROR_SUCCESS) {
+            m.set_return(e);
+            return;
+        }
+    } else if (route == RegistryRoute::Key) {
+        // aclapi reopens the key itself; reading the SACL needs
+        // SE_SECURITY_NAME held, as for GetNamedSecurityInfoW.
+        if ((info & named_sd::kSacl) != 0 && !stubs.principal().has_security_privilege) {
+            m.set_return(1314u /*ERROR_PRIVILEGE_NOT_HELD*/);
+            return;
+        }
+        if (const u32 e = stubs.key_security()->check_by_name(registry_object, info, false);
+            e != error_codes::ERROR_SUCCESS) {
+            m.set_return(e);
+            return;
+        }
+        if (!stubs.key_security()->effective(registry_object, parts)) {
+            m.set_return(error_codes::ERROR_INVALID_HANDLE);
+            return;
+        }
+    } else {
+        ObjectSecurityStore::Key key;
+        HandleType type = HandleType::Invalid;
+        if (route == RegistryRoute::None && !resolve_object(handles, handle, m.arg32(1), key, type)) {
+            set_last_error(error_codes::ERROR_INVALID_HANDLE);
+            m.set_return(error_codes::ERROR_INVALID_HANDLE);
+            return;
+        }
+        const u32 need = read_access_needed(info);
+        if ((granted_access(stubs, m.arg(0), route) & need) != need) {
+            set_last_error(error_codes::ERROR_ACCESS_DENIED);   // open_setvalue_kobj_get
+            m.set_return(error_codes::ERROR_ACCESS_DENIED);
+            return;
+        }
+        if (route == RegistryRoute::KernelObject) {
+            if (!stubs.key_security()->effective(registry_object, parts)) {
+                set_last_error(error_codes::ERROR_INVALID_HANDLE);
+                m.set_return(error_codes::ERROR_INVALID_HANDLE);
+                return;
+            }
+        } else if (!unnamed_sync_object(handles, handle, type)) {
             ObjectSecurityStore& s = store();
             std::lock_guard lock(s.mutex);
             sweep_locked(s, handles);
@@ -271,85 +416,66 @@ void add_object_security_exports(DllExports& exports, SecurityStubs& stubs) {
             parts = it != s.by_object.end() ? it->second.parts : default_parts();
             overlay_captured(parts, sync_descriptor(handles, handle, type));
         }
-        const std::vector<u8> sd = named_sd::build_sd(parts, info);
-        const GuestAddr block = stubs.alloc_local_memory(static_cast<u32>(sd.size()));
-        if (block == 0) {
-            m.set_return(error_codes::ERROR_NOT_ENOUGH_MEMORY);
-            return;
-        }
-        (void)m.memory().write_bytes(block, sd.data(), sd.size());
-        auto component = [&](usize field) -> GuestAddr {
-            u32 off = 0;
-            std::memcpy(&off, sd.data() + field, 4);
-            return off == 0 ? 0 : block + off;
-        };
-        // Only the requested components are written (probe gsi_event_dacl:
-        // owner/group/SACL out-parameters keep their values).
-        if (owner_out != 0 && (info & named_sd::kOwner) != 0) (void)m.write_ptr(owner_out, component(4));
-        if (group_out != 0 && (info & named_sd::kGroup) != 0) (void)m.write_ptr(group_out, component(8));
-        if (dacl_out != 0 && (info & named_sd::kDacl) != 0) (void)m.write_ptr(dacl_out, component(16));
-        if (sacl_out != 0 && (info & named_sd::kSaclClasses) != 0) {
-            (void)m.write_ptr(sacl_out, component(12));
-        }
-        if (sd_out != 0) (void)m.write_ptr(sd_out, block);
-        set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
-        m.set_return(error_codes::ERROR_SUCCESS);
-    }, 32});
+    }
+    const std::vector<u8> sd = named_sd::build_sd(parts, info);
+    const GuestAddr block = stubs.alloc_local_memory(static_cast<u32>(sd.size()));
+    if (block == 0) {
+        m.set_return(error_codes::ERROR_NOT_ENOUGH_MEMORY);
+        return;
+    }
+    (void)m.memory().write_bytes(block, sd.data(), sd.size());
+    auto component = [&](usize field) -> GuestAddr {
+        u32 off = 0;
+        std::memcpy(&off, sd.data() + field, 4);
+        return off == 0 ? 0 : block + off;
+    };
+    // Only the requested components are written (probe gsi_event_dacl:
+    // owner/group/SACL out-parameters keep their values).
+    if (owner_out != 0 && (info & named_sd::kOwner) != 0) (void)m.write_ptr(owner_out, component(4));
+    if (group_out != 0 && (info & named_sd::kGroup) != 0) (void)m.write_ptr(group_out, component(8));
+    if (dacl_out != 0 && (info & named_sd::kDacl) != 0) (void)m.write_ptr(dacl_out, component(16));
+    if (sacl_out != 0 && (info & named_sd::kSaclClasses) != 0) {
+        (void)m.write_ptr(sacl_out, component(12));
+    }
+    if (sd_out != 0) (void)m.write_ptr(sd_out, block);
+    // SE_REGISTRY_KEY leaves the last error alone (create_write_wow32_new_get).
+    if (route != RegistryRoute::Key) set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
+    m.set_return(error_codes::ERROR_SUCCESS);
+}
 
-    // DWORD SetSecurityInfo(HANDLE, SE_OBJECT_TYPE, SECURITY_INFORMATION,
-    //   PSID, PSID, PACL, PACL) — stdcall 28.
-    exports.entries.push_back({"SetSecurityInfo", 0, [&stubs](Marshaler& m) {
-        constexpr u32 kWriteDac = 0x00040000u, kWriteOwner = 0x00080000u;
-        const Handle handle = static_cast<Handle>(m.arg(0));
-        const u32 info = m.arg32(2);
-        const GuestAddr owner = m.arg_ptr(3);
-        const GuestAddr group = m.arg_ptr(4);
-        const GuestAddr dacl = m.arg_ptr(5);
-        const GuestAddr sacl = m.arg_ptr(6);
-        HandleTable& handles = stubs.handle_table();
-        auto fail = [&m](u32 err) {
-            set_last_error(err);
-            m.set_return(err);
-        };
-        if (handle == 0) {
-            m.set_return(error_codes::ERROR_INVALID_HANDLE);
-            return;
-        }
-        ObjectSecurityStore::Key key;
-        HandleType type = HandleType::Invalid;
-        if (!resolve_object(handles, handle, m.arg32(1), key, type)) {
-            return fail(error_codes::ERROR_INVALID_HANDLE);
-        }
-        const u32 access = handle_access(handles, handle);
-        if ((info & named_sd::kSacl) != 0 && (access & kAccessSystemSecurity) == 0) {
+// DWORD SetSecurityInfo(HANDLE, SE_OBJECT_TYPE, SECURITY_INFORMATION,
+//   PSID, PSID, PACL, PACL) -- stdcall 28.
+void advapi32_SetSecurityInfo(Marshaler& m, SecurityStubs& stubs) {
+    const Handle handle = static_cast<Handle>(m.arg(0));
+    const u32 info = m.arg32(2);
+    const GuestAddr owner = m.arg_ptr(3);
+    const GuestAddr group = m.arg_ptr(4);
+    const GuestAddr dacl = m.arg_ptr(5);
+    const GuestAddr sacl = m.arg_ptr(6);
+    HandleTable& handles = stubs.handle_table();
+    auto fail = [&m](u32 err) {
+        set_last_error(err);
+        m.set_return(err);
+    };
+    if (handle == 0) {
+        m.set_return(error_codes::ERROR_INVALID_HANDLE);
+        return;
+    }
+    if (const auto file_path = file_object_path(stubs, handle, m.arg32(1))) {
+        // SE_FILE_OBJECT: aclapi on the file (merge, re-inherit, propagate:
+        // file_security_probe ssi_dd, ssi_ddf_r); SE_KERNEL_OBJECT:
+        // NtSetSecurityObject (stored as given, nothing propagates). Both
+        // check the handle's access first.
+        const u32 need = file_security::set_access_needed(named_sd::expand_info(info));
+        if ((handle_access(handles, handle) & need) != need) {
             return fail(error_codes::ERROR_ACCESS_DENIED);
         }
-        if ((info & named_sd::kDacl) != 0 && (access & kWriteDac) == 0) {
-            return fail(error_codes::ERROR_ACCESS_DENIED);
-        }
-        if ((info & (named_sd::kOwner | named_sd::kLabel)) != 0 && (access & kWriteOwner) == 0) {
-            return fail(error_codes::ERROR_ACCESS_DENIED);
-        }
-        if ((info & (named_sd::kOwner | named_sd::kGroup | named_sd::kDacl |
-                     named_sd::kSaclClasses)) == 0) {
-            m.set_return(error_codes::ERROR_SUCCESS);   // probe ssi_event_zero_info
-            return;
-        }
-        if (unnamed_sync_object(handles, handle, type)) return fail(kErrorNoSecurityOnObject);
-
+        named_sd::Parts in;
         auto read_sid = [&m](GuestAddr at, std::vector<u8>& out) -> bool {
             if (at == 0 || SecurityStubs::is_valid_sid(m, at) == 0) return false;
             out.resize(SecurityStubs::get_length_sid(m, at));
             return m.memory().read_bytes(at, out.data(), out.size()).is_ok();
         };
-        auto read_acl = [&m](GuestAddr at, u8& revision, std::vector<std::vector<u8>>& aces) -> bool {
-            const auto size = m.read_u16(at + 2);
-            if (size.is_err() || size.value() < 8) return false;
-            std::vector<u8> bytes(size.value());
-            if (m.memory().read_bytes(at, bytes.data(), bytes.size()).is_err()) return false;
-            return named_sd::parse_acl(bytes, revision, aces);
-        };
-        named_sd::Parts in;
         if ((info & named_sd::kOwner) != 0 && !read_sid(owner, in.owner)) {
             return fail(error_codes::ERROR_INVALID_PARAMETER);
         }
@@ -359,79 +485,194 @@ void add_object_security_exports(DllExports& exports, SecurityStubs& stubs) {
         if ((info & named_sd::kDacl) != 0) {
             in.dacl_present = true;
             in.dacl_null = dacl == 0;
-            if (dacl != 0 && !read_acl(dacl, in.dacl_revision, in.dacl)) {
-                return fail(error_codes::ERROR_INVALID_ACL);
+            if (dacl != 0) {
+                if (const u32 e = file_security::read_aclapi_acl(m, dacl, in.dacl_revision, in.dacl);
+                    e != error_codes::ERROR_SUCCESS) {
+                    return fail(e);
+                }
             }
-            map_generic(in.dacl, type);
         }
         if ((info & named_sd::kSaclClasses) != 0) {
             in.sacl_present = true;
             in.sacl_null = sacl == 0;
-            if (sacl != 0 && !read_acl(sacl, in.sacl_revision, in.sacl)) {
-                return fail(error_codes::ERROR_INVALID_ACL);
-            }
-        }
-        if ((info & named_sd::kOwner) != 0) {
-            const named_sd::Principal who = stubs.principal();
-            const bool allowed =
-                in.owner == who.user || who.has_restore_privilege ||
-                std::find(who.owner_groups.begin(), who.owner_groups.end(), in.owner) !=
-                    who.owner_groups.end();
-            if (!allowed) return fail(error_codes::ERROR_INVALID_OWNER);
-        }
-
-        ObjectSecurityStore& s = store();
-        std::lock_guard lock(s.mutex);
-        sweep_locked(s, handles);
-        const u64 identity = object_identity(handles, handle, type);
-        auto it = s.by_object.find(key);
-        if (it != s.by_object.end() && it->second.identity != identity) {
-            s.by_object.erase(it);
-            it = s.by_object.end();
-        }
-        named_sd::Parts cur = it != s.by_object.end() ? it->second.parts : default_parts();
-        object_access::Descriptor* captured = sync_descriptor(handles, handle, type);
-        overlay_captured(cur, captured);
-        if ((info & named_sd::kOwner) != 0) cur.owner = in.owner;
-        if ((info & named_sd::kGroup) != 0) cur.group = in.group;
-        if ((info & named_sd::kDacl) != 0) {
-            cur.dacl_present = true;
-            cur.dacl_null = in.dacl_null;
-            cur.dacl_revision = in.dacl_revision;
-            cur.dacl = in.dacl;
-            if ((info & named_sd::kProtectedDacl) != 0) cur.control |= named_sd::kSeDaclProtected;
-            else if ((info & named_sd::kUnprotectedDacl) != 0) {
-                cur.control = static_cast<u16>(cur.control & ~named_sd::kSeDaclProtected);
-            }
-        }
-        if ((info & named_sd::kSaclClasses) != 0) {
-            std::vector<std::vector<u8>> keep;
-            for (const auto& a : cur.sacl) {
-                if ((info & named_sd::sacl_class_of(a[0])) == 0) keep.push_back(a);
-            }
-            for (const auto& a : in.sacl) {
-                if ((info & named_sd::sacl_class_of(a[0])) != 0) keep.push_back(a);
-            }
-            cur.sacl = std::move(keep);
-            cur.sacl_present = true;
-            if ((info & named_sd::kSacl) != 0) {
-                cur.sacl_null = in.sacl_null;
-                if ((info & named_sd::kProtectedSacl) != 0) cur.control |= named_sd::kSeSaclProtected;
-                else if ((info & named_sd::kUnprotectedSacl) != 0) {
-                    cur.control = static_cast<u16>(cur.control & ~named_sd::kSeSaclProtected);
+            if (sacl != 0) {
+                if (const u32 e = file_security::read_aclapi_acl(m, sacl, in.sacl_revision, in.sacl);
+                    e != error_codes::ERROR_SUCCESS) {
+                    return fail(e);
                 }
             }
         }
-        // The new owner / DACL is what later opens of the object are checked
-        // against (kernel32 authorize_object), not just what Get reports.
-        if (captured != nullptr && (info & (named_sd::kOwner | named_sd::kDacl)) != 0) {
-            captured->owner = cur.owner;
-            if (cur.dacl_null) captured->dacl.reset();
-            else captured->dacl = named_sd::build_acl(cur.dacl_revision, cur.dacl);
-        }
-        s.by_object[key] = ObjectSecurityStore::Entry{std::move(cur), identity};
+        const named_sd::Principal who = stubs.principal();
+        const u32 e = m.arg32(1) == kSeFileObject
+            ? named_sd::set_file_sd(*stubs.vfs(), *file_path, info, in, who)
+            : named_sd::set_object_file_sd(*stubs.vfs(), *file_path, info, in, who);
+        if (e != error_codes::ERROR_SUCCESS) return fail(e);
         m.set_return(error_codes::ERROR_SUCCESS);
-    }, 28});
+        return;
+    }
+    capsule::Registry::KeyPath registry_object;
+    const RegistryRoute route = registry_route(stubs, m.arg(0), m.arg32(1), registry_object);
+    if (route == RegistryRoute::InvalidType) {
+        m.set_return(error_codes::ERROR_INVALID_PARAMETER);   // *_wow32_set
+        return;
+    }
+    ObjectSecurityStore::Key key;
+    HandleType type = HandleType::Invalid;
+    if (route == RegistryRoute::None && !resolve_object(handles, handle, m.arg32(1), key, type)) {
+        return fail(error_codes::ERROR_INVALID_HANDLE);
+    }
+    // SE_REGISTRY_KEY reopens the key by name: the handle's access does
+    // not matter (create_write_wow32_new_set, open_setvalue_set).
+    if (route != RegistryRoute::Key) {
+        const u32 need = write_access_needed(info);
+        if ((granted_access(stubs, m.arg(0), route) & need) != need) {
+            return fail(error_codes::ERROR_ACCESS_DENIED);   // open_write_kobj_set
+        }
+    }
+    if ((info & (named_sd::kOwner | named_sd::kGroup | named_sd::kDacl |
+                 named_sd::kSaclClasses)) == 0) {
+        m.set_return(error_codes::ERROR_SUCCESS);   // probe ssi_event_zero_info
+        return;
+    }
+    if (route == RegistryRoute::None && unnamed_sync_object(handles, handle, type)) {
+        return fail(kErrorNoSecurityOnObject);
+    }
+
+    auto read_sid = [&m](GuestAddr at, std::vector<u8>& out) -> bool {
+        if (at == 0 || SecurityStubs::is_valid_sid(m, at) == 0) return false;
+        out.resize(SecurityStubs::get_length_sid(m, at));
+        return m.memory().read_bytes(at, out.data(), out.size()).is_ok();
+    };
+    auto read_acl = [&m](GuestAddr at, u8& revision, std::vector<std::vector<u8>>& aces) -> bool {
+        const auto size = m.read_u16(at + 2);
+        if (size.is_err() || size.value() < 8) return false;
+        std::vector<u8> bytes(size.value());
+        if (m.memory().read_bytes(at, bytes.data(), bytes.size()).is_err()) return false;
+        return named_sd::parse_acl(bytes, revision, aces);
+    };
+    named_sd::Parts in;
+    if ((info & named_sd::kOwner) != 0 && !read_sid(owner, in.owner)) {
+        return fail(error_codes::ERROR_INVALID_PARAMETER);
+    }
+    if ((info & named_sd::kGroup) != 0 && !read_sid(group, in.group)) {
+        return fail(error_codes::ERROR_INVALID_PARAMETER);
+    }
+    if ((info & named_sd::kDacl) != 0) {
+        in.dacl_present = true;
+        in.dacl_null = dacl == 0;
+        if (dacl != 0 && !read_acl(dacl, in.dacl_revision, in.dacl)) {
+            return fail(error_codes::ERROR_INVALID_ACL);
+        }
+        map_generic(in.dacl, type);
+    }
+    if ((info & named_sd::kSaclClasses) != 0) {
+        in.sacl_present = true;
+        in.sacl_null = sacl == 0;
+        if (sacl != 0 && !read_acl(sacl, in.sacl_revision, in.sacl)) {
+            return fail(error_codes::ERROR_INVALID_ACL);
+        }
+    }
+    if (route == RegistryRoute::Key) {
+        // aclapi: merge, re-inherit from the parent, propagate to subkeys
+        // (reg_default_security_probe after_aclapi_*).
+        if (const u32 e = stubs.key_security()->set_aclapi(registry_object, info, in);
+            e != error_codes::ERROR_SUCCESS) {
+            return fail(e);
+        }
+        set_last_error(kErrorNoToken);   // create_write_wow32_new_set gle=1008
+        m.set_return(error_codes::ERROR_SUCCESS);
+        return;
+    }
+    if (route == RegistryRoute::KernelObject) {
+        // NtSetSecurityObject on the key: the components replace the
+        // stored ones, nothing is re-inherited or propagated.
+        const named_sd::Principal who = stubs.principal();
+        named_sd::Parts cur;
+        if (!stubs.key_security()->effective(registry_object, cur)) {
+            return fail(error_codes::ERROR_INVALID_HANDLE);
+        }
+        if (const u32 e = named_sd::merge_components(cur, named_sd::expand_info(info), in, who);
+            e != error_codes::ERROR_SUCCESS) {
+            return fail(e);
+        }
+        if (const u32 e = stubs.key_security()->store_low_level(registry_object, cur);
+            e != error_codes::ERROR_SUCCESS) {
+            return fail(e);
+        }
+        m.set_return(error_codes::ERROR_SUCCESS);
+        return;
+    }
+    if ((info & named_sd::kOwner) != 0) {
+        const named_sd::Principal who = stubs.principal();
+        const bool allowed =
+            in.owner == who.user || who.has_restore_privilege ||
+            std::find(who.owner_groups.begin(), who.owner_groups.end(), in.owner) !=
+                who.owner_groups.end();
+        if (!allowed) return fail(error_codes::ERROR_INVALID_OWNER);
+    }
+
+    ObjectSecurityStore& s = store();
+    std::lock_guard lock(s.mutex);
+    sweep_locked(s, handles);
+    const u64 identity = object_identity(handles, handle, type);
+    auto it = s.by_object.find(key);
+    if (it != s.by_object.end() && it->second.identity != identity) {
+        s.by_object.erase(it);
+        it = s.by_object.end();
+    }
+    named_sd::Parts cur = it != s.by_object.end() ? it->second.parts : default_parts();
+    object_access::Descriptor* captured = sync_descriptor(handles, handle, type);
+    overlay_captured(cur, captured);
+    if ((info & named_sd::kOwner) != 0) cur.owner = in.owner;
+    if ((info & named_sd::kGroup) != 0) cur.group = in.group;
+    if ((info & named_sd::kDacl) != 0) {
+        cur.dacl_present = true;
+        cur.dacl_null = in.dacl_null;
+        cur.dacl_revision = in.dacl_revision;
+        cur.dacl = in.dacl;
+        if ((info & named_sd::kProtectedDacl) != 0) cur.control |= named_sd::kSeDaclProtected;
+        else if ((info & named_sd::kUnprotectedDacl) != 0) {
+            cur.control = static_cast<u16>(cur.control & ~named_sd::kSeDaclProtected);
+        }
+    }
+    if ((info & named_sd::kSaclClasses) != 0) {
+        std::vector<std::vector<u8>> keep;
+        for (const auto& a : cur.sacl) {
+            if ((info & named_sd::sacl_class_of(a[0])) == 0) keep.push_back(a);
+        }
+        for (const auto& a : in.sacl) {
+            if ((info & named_sd::sacl_class_of(a[0])) != 0) keep.push_back(a);
+        }
+        cur.sacl = std::move(keep);
+        cur.sacl_present = true;
+        if ((info & named_sd::kSacl) != 0) {
+            cur.sacl_null = in.sacl_null;
+            if ((info & named_sd::kProtectedSacl) != 0) cur.control |= named_sd::kSeSaclProtected;
+            else if ((info & named_sd::kUnprotectedSacl) != 0) {
+                cur.control = static_cast<u16>(cur.control & ~named_sd::kSeSaclProtected);
+            }
+        }
+    }
+    // The new owner / DACL is what later opens of the object are checked
+    // against (kernel32 authorize_object), not just what Get reports.
+    if (captured != nullptr && (info & (named_sd::kOwner | named_sd::kDacl)) != 0) {
+        captured->owner = cur.owner;
+        if (cur.dacl_null) captured->dacl.reset();
+        else captured->dacl = named_sd::build_acl(cur.dacl_revision, cur.dacl);
+    }
+    s.by_object[key] = ObjectSecurityStore::Entry{std::move(cur), identity};
+    m.set_return(error_codes::ERROR_SUCCESS);
 }
 
-} // namespace vitreo::winapi
+constexpr ExportRow<SecurityStubs> kObjectSecurityExports[] = {
+    row<SecurityStubs, advapi32_GetSecurityInfo>("GetSecurityInfo", 0, 32),
+    row<SecurityStubs, advapi32_SetSecurityInfo>("SetSecurityInfo", 0, 28),
+};
+
+} // namespace
+
+void add_object_security_exports(DllExports& exports, SecurityStubs& stubs) {
+    append_rows(exports, kObjectSecurityExports, stubs);
+}
+
+} // namespace vitreo::winapi::advapi32

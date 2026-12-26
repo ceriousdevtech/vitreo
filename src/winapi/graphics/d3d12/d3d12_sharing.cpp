@@ -34,11 +34,11 @@
 /// fails loudly (cross-process D3D12 sharing is not implemented).
 
 #include "winapi/graphics/d3d12/d3d12_internal.hpp"
-#include "winapi/kernel32/shared_resource_handle.hpp"
+#include "winapi/system/ntdll/object/shared_resource_handle.hpp"
 
 #include <unistd.h>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 namespace {
 
@@ -66,9 +66,9 @@ struct Frontend::SharedPayload {
     // Committed resource.
     ResourceDescription desc{};
     u32 resource_heap_flags{0};
-    std::shared_ptr<graphics::BackendTexture2D> texture;
-    std::shared_ptr<graphics::BackendTexture3D> texture3d;
-    graphics::PixelFormat pixel_format{graphics::PixelFormat::Unknown};
+    std::shared_ptr<::vitreo::graphics::BackendTexture2D> texture;
+    std::shared_ptr<::vitreo::graphics::BackendTexture3D> texture3d;
+    ::vitreo::graphics::PixelFormat pixel_format{::vitreo::graphics::PixelFormat::Unknown};
     /// The name registration: it lives as long as any handle to the object
     /// (every handle holds this payload).
     std::shared_ptr<void> name;
@@ -338,7 +338,7 @@ void Frontend::open_shared_handle_by_name(Marshaler& m) {
 
 } // namespace vitreo::winapi::d3d12
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d12 {
 
 void D3D12Manager::set_virtual_memory(VirtualMemoryManager* vmm) {
     m_frontend->m_vmm = vmm;
@@ -359,4 +359,4 @@ void D3D12Manager::set_handle_table(HandleTable* table) {
     m_frontend->m_handle_table = table;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d12

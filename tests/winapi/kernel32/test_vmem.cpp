@@ -5,7 +5,7 @@
 #include <core/memory/guard_page_traps.hpp>
 #include <core/memory/write_watch_traps.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/kernel32/memory/virtual_query.hpp>
 #include <utility>
 
@@ -128,6 +128,51 @@ TEST(VirtualMemoryLinearTest, TopDownPrefersLinearReservation) {
     ASSERT_NE(spilled, 0u);
     EXPECT_GE(spilled, kWindow);
     EXPECT_LT(spilled, kCeiling);
+}
+
+// With the JIT view, translated code reaches guest addresses from 1 TiB on
+// directly, so that is where the system's own choices go; what the caller named
+// or bounded is honoured as before.
+TEST(VirtualMemoryLinearTest, SystemChosenAddressesLieInTheJitView) {
+    constexpr u64 kCeiling = 0x7FFF'FFFE'FFFFull;
+    constexpr usize kWindow = usize{1} << 41;
+    GuestMemory memory;
+    ASSERT_TRUE(memory.enable_linear_reservation(kWindow));
+    ASSERT_TRUE(memory.enable_linear_hardware_protection());
+    ASSERT_TRUE(memory.enable_linear_jit_view());
+    memory.set_maximum_user_address(kCeiling);
+    VirtualMemoryManager manager{memory, kCeiling};
+    constexpr u32 kBoth = MEM_COMMIT | MEM_RESERVE;
+
+    const u64 first = manager.virtual_alloc(0, 0x1000, kBoth, PAGE_READWRITE);
+    EXPECT_GE(first, kLinearJitViewLow);
+    EXPECT_LT(first, kLinearJitViewLow + 0x100'0000);
+    const u64 second = manager.virtual_alloc(0, 0x1000, kBoth, PAGE_READWRITE);
+    EXPECT_EQ(second, first + 0x10000) << "bottom-up first fit";
+    ASSERT_TRUE(manager.virtual_free(first, 0, MEM_RELEASE));
+    EXPECT_EQ(manager.virtual_alloc(0, 0x1000, kBoth, PAGE_READWRITE), first);
+    const u64 top = manager.virtual_alloc(0, 0x1000, kBoth | MEM_TOP_DOWN,
+                                          PAGE_READWRITE);
+    EXPECT_GT(top, second);
+    EXPECT_LT(top, kWindow);
+
+    // A named address below 4 GiB is honoured exactly ...
+    EXPECT_EQ(manager.virtual_alloc(0x2000'0000, 0x1000, kBoth, PAGE_READWRITE),
+              0x2000'0000u);
+    // ... one where the host has its own memory is occupied ...
+    EXPECT_EQ(manager.virtual_alloc(0x70'0000'0000, 0x1000, kBoth, PAGE_READWRITE), 0u);
+    EXPECT_EQ(manager.virtual_alloc(kWindow + 0x10000, 0x1000, kBoth, PAGE_READWRITE), 0u);
+    // ... and so is nothing else: the next unhinted request still succeeds.
+    EXPECT_GE(manager.virtual_alloc(0, 0x1000, kBoth, PAGE_READWRITE), kLinearJitViewLow);
+
+    // VirtualAlloc2 bounds (MEM_ADDRESS_REQUIREMENTS).
+    const u64 bounded = manager.find_free_range(0x1000, 0, 0x7FFF'FFFF, 0, false);
+    EXPECT_NE(bounded, 0u);
+    EXPECT_LT(bounded, 0x8000'0000u) << "the caller's highest address holds";
+    EXPECT_GE(manager.find_free_range(0x1000, 0, kCeiling, 0, false), kLinearJitViewLow);
+    EXPECT_GE(manager.find_free_range(0x1000, kLinearJitViewLow + 0x5000'0000, kCeiling,
+                                      0, false),
+              kLinearJitViewLow + 0x5000'0000);
 }
 
 // =============================================================================
@@ -280,7 +325,7 @@ TEST_F(VirtualMemoryTest, AllocAboveMaximumApplicationAddressFails) {
     EXPECT_EQ(addr, 0u);
 }
 
-// Audit 01 VirtualAlloc #3 — flag constraints (Windows
+// Audit 01 VirtualAlloc #3 -- flag constraints (Windows
 // tools/oracle_probe/virtual_alloc_flags_probe.expected).
 TEST_F(VirtualMemoryTest, AllocationTypeFlagConstraints) {
     EXPECT_EQ(virtual_alloc_flag_error(MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE),

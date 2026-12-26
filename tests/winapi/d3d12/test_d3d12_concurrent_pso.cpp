@@ -100,6 +100,57 @@ TEST(D3D12FrontendLock, ClosingWindowDrainsItsRecorders) {
     closed.get(); recorder.get();
 }
 
+TEST(D3D12FrontendLock, WriterDrainClosesRecordingAdmissionBeforeMutation) {
+    using namespace std::chrono_literals;
+    using Mode = FrontendRwLock::Mode;
+    FrontendRwLock lock(250ms);
+    (void)lock.lock(Mode::Shared);
+    std::promise<void> writer_started, writer_entered, release_writer;
+    auto entered = writer_entered.get_future();
+    auto writer = std::async(std::launch::async, [&] {
+        writer_started.set_value();
+        (void)lock.lock(Mode::Exclusive);
+        writer_entered.set_value();
+        release_writer.get_future().wait();
+        lock.unlock();
+    });
+    writer_started.get_future().wait();
+    EXPECT_EQ(entered.wait_for(20ms), std::future_status::timeout);
+
+    std::promise<void> recorder_entered, release_recorder;
+    auto admitted = recorder_entered.get_future();
+    auto recorder = std::async(std::launch::async, [&] {
+        (void)lock.lock(Mode::Recording);
+        recorder_entered.set_value();
+        release_recorder.get_future().wait();
+        lock.unlock();
+    });
+    EXPECT_EQ(admitted.wait_for(2s), std::future_status::ready);
+    auto ordinary_reader = std::async(std::launch::async, [&] {
+        (void)lock.lock(Mode::Shared);
+        lock.unlock();
+    });
+    EXPECT_EQ(ordinary_reader.wait_for(20ms), std::future_status::timeout);
+
+    // Keep both earlier readers alive past the admission deadline.
+    EXPECT_EQ(entered.wait_for(300ms), std::future_status::timeout);
+    auto late_recorder = std::async(std::launch::async, [&] {
+        (void)lock.lock(Mode::Recording);
+        lock.unlock();
+    });
+    EXPECT_EQ(late_recorder.wait_for(20ms), std::future_status::timeout);
+    lock.unlock();
+    EXPECT_EQ(entered.wait_for(20ms), std::future_status::timeout);
+    release_recorder.set_value();
+    EXPECT_EQ(entered.wait_for(2s), std::future_status::ready);
+    EXPECT_EQ(late_recorder.wait_for(20ms), std::future_status::timeout);
+    release_writer.set_value();
+    writer.get();
+    recorder.get();
+    late_recorder.get();
+    ordinary_reader.get();
+}
+
 TEST(D3D12FrontendLock, NestedOwnerRestoresExclusionAndUnsupportedHoldsStayClosed) {
     using namespace std::chrono_literals;
     FrontendRwLock lock;
@@ -154,7 +205,7 @@ public:
         EXPECT_TRUE(memory.map_region(kRegion, kSlotBytes * kSlots,
                                       MemoryProtection::ReadWrite).is_ok());
         manager = std::make_unique<D3D12Manager>(
-            memory, true, graphics::MetalDevice::instance());
+            memory, true, ::vitreo::graphics::MetalDevice::instance());
         exports = create_d3d12_thunks(*manager);
         for (const auto& entry : exports.entries) by_name[entry.name] = &entry;
         D3D12Manager::MethodThunks thunks{};
@@ -200,7 +251,7 @@ public:
         }
         Marshaler m(memory);
         m.attach_cpu(f.cpu);
-        found->second->handler(m);
+        call_export(*found->second, m);
         return f.cpu.gpr.rax;
     }
 
@@ -213,8 +264,8 @@ public:
         return call(f, name->second, args);
     }
 
-    GuestAddr iid(Frame& f, const GuidBytes& value) {
-        (void)memory.write_bytes(f.iid(), value.data(), value.size());
+    GuestAddr iid(Frame& f, const Guid& value) {
+        (void)memory.write_bytes(f.iid(), reinterpret_cast<const Byte*>(&value), sizeof(value));
         return f.iid();
     }
 
@@ -264,7 +315,7 @@ std::vector<u8> cs_with_group(u32 x, u32 y) {
         u32 total = 0;
         std::memcpy(&total, bytes.data() + 24, 4);
         u8 hash[16];
-        graphics::dxbc_container_checksum(bytes.data(), total, hash);
+        ::vitreo::graphics::dxbc_container_checksum(bytes.data(), total, hash);
         std::memcpy(bytes.data() + 4, hash, 16);
         return bytes;
     }
@@ -315,9 +366,9 @@ std::vector<u8> edit_shex(const u8* src, Edit edit) {
     const u32 total = static_cast<u32>(out.size());
     std::memcpy(out.data() + 24, &total, 4);
     u8 hash[16];
-    graphics::dxbc_container_checksum(out.data(), total, hash);
+    ::vitreo::graphics::dxbc_container_checksum(out.data(), total, hash);
     std::memcpy(out.data() + 4, hash, 16);
-    EXPECT_TRUE(graphics::dxbc_container_verified(out.data(), out.size()));
+    EXPECT_TRUE(::vitreo::graphics::dxbc_container_verified(out.data(), out.size()));
     return out;
 }
 
@@ -403,7 +454,7 @@ struct Groups {
 class D3D12ConcurrentPsoTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        if (!graphics::MetalDevice::instance().available()) {
+        if (!::vitreo::graphics::MetalDevice::instance().available()) {
             GTEST_SKIP() << "no Metal device";
         }
         ::setenv("VITREO_D3D12", "1", 1);
@@ -531,9 +582,12 @@ protected:
         Frontend& frontend = h->manager->frontend();
         FrontendLock lock(frontend);
         Built out;
-        const PipelineState* pso =
+        PipelineState* pso =
             frontend.find<PipelineState>(address, Kind::PipelineState);
         if (pso == nullptr) return out;
+        // The Metal compile may still be on the build pool; a dispatch
+        // waits for it the same way.
+        frontend.ensure_backend_built(*pso);
         out.live = true;
         out.backend_valid = pso->compute ? pso->compute_pipeline != nullptr &&
                                                pso->compute_pipeline->valid()
@@ -734,7 +788,7 @@ TEST_F(D3D12ConcurrentPsoTest, FirstDrawFindsItsShadersCompiled) {
         PipelineState* pso =
             frontend.find<PipelineState>(address, Kind::PipelineState);
         ASSERT_NE(pso, nullptr);
-        std::array<u32, graphics::BACKEND_MAX_VERTEX_BUFFERS> strides{};
+        std::array<u32, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS> strides{};
         strides[0] = 24;
         const auto t2 = std::chrono::steady_clock::now();
         EXPECT_NE(frontend.pipeline_variant(*pso, strides, false), nullptr);
@@ -806,6 +860,260 @@ TEST_F(D3D12ConcurrentPsoTest, ReentrantHolderBuildsUnderTheLock) {
     EXPECT_TRUE(entered.load());
     EXPECT_NE(pso, 0u);
     EXPECT_TRUE(built(pso).backend_valid);
+}
+
+// Pipelines keep their MSL compressed and shared: identical text is one
+// block, every read gives the exact text back, and text LZ4 cannot shrink
+// round-trips too.
+TEST(D3D12SharedText, CompressedTextRoundTripsAndIsShared) {
+    std::string msl;
+    for (int i = 0; i < 4000; ++i) msl += "float4 v" + std::to_string(i % 17) + " = x * y;\n";
+    SharedText a = std::string(msl);
+    SharedText b = std::string(msl);
+    EXPECT_EQ(a.size(), msl.size());
+    EXPECT_EQ(a.str(), msl);
+    EXPECT_TRUE(a == b);
+    std::string other = msl;
+    other.back() = '#';
+    SharedText c = other;
+    EXPECT_FALSE(a == c);
+    EXPECT_EQ(c.str(), other);
+    std::string noise(4096, '\0');
+    u32 state = 0x12345678u;
+    for (char& ch : noise) {
+        state = state * 1664525u + 1013904223u;
+        ch = static_cast<char>(state >> 24);
+    }
+    SharedText d = noise;
+    EXPECT_EQ(d.str(), noise);
+    SharedText empty;
+    EXPECT_TRUE(empty.empty());
+    EXPECT_EQ(empty.str(), std::string());
+}
+
+// CreatePipelineState returns once the description is validated and its
+// shaders translated; the Metal compile runs on the build pool. A pipeline
+// released at once (its compile still queued or running) goes cleanly, and
+// one kept is built in full by its first use.
+TEST_F(D3D12ConcurrentPsoTest, ReleaseBeforeTheBackendCompileRuns) {
+    const u32 seed = static_cast<u32>(std::random_device{}());
+    Frame f = h->frame(0);
+    std::vector<GuestAddr> kept;
+    for (u32 i = 0; i < 24; ++i) {
+        const GuestAddr pso = create_compute(f, cs_with_chain(seed + i, 400));
+        ASSERT_NE(pso, 0u) << i;
+        if (i % 3 == 0) {
+            kept.push_back(pso);
+            continue;
+        }
+        EXPECT_EQ(h->com(f, pso, PipelineStateSlot::Release, {}), 0u) << i;
+        EXPECT_FALSE(built(pso).live) << i;
+    }
+    for (GuestAddr pso : kept) EXPECT_TRUE(built(pso).backend_valid);
+}
+
+// Learn ("Free threading"): descriptors of one heap may be written from
+// several threads, each to its own slots. Neighbouring slots share the words
+// that replay reads, so none of those may lose a write.
+class D3D12DescriptorHeap : public ::testing::Test {
+protected:
+    static constexpr u32 kThreads = 8, kSingles = 480, kSlots = kSingles + kThreads * 64;
+
+    void SetUp() override {
+        heap.type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        heap.set_slot_count(kSlots);
+        mirror.count = kSlots;
+        mirror.dirty_position.resize(kSlots);
+        mirror.repeated_writes.resize(kSlots);
+    }
+    // Every third slot holds an alpha-only view, a different third each round.
+    static Descriptor value(u32 slot, u32 round) {
+        Descriptor d;
+        d.type = DescriptorType::Srv;
+        d.dimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        d.resource = 0x1000 + slot;
+        d.resource_serial = round;
+        d.format = (slot + round) % 3 == 0 ? 65u : 28u;  // A8_UNORM, R8G8B8A8_UNORM
+        d.plane_slice = slot ^ round;
+        return d;
+    }
+    static Descriptor buffer(u64 first) {
+        Descriptor d;
+        d.type = DescriptorType::Srv;
+        d.dimension = D3D12_SRV_DIMENSION_BUFFER;
+        d.resource = 0x1000;
+        d.first_element = first;
+        d.num_elements = 4;
+        d.structure_stride = 16;
+        return d;
+    }
+    // One writer's round: single slots next to the other threads' ones, then
+    // a run that crosses a group of records.
+    void write_round(u32 t, u32 round) {
+        for (u32 slot = t; slot < kSingles; slot += kThreads) {
+            heap.write(&heap.records[slot], value(slot, round));
+        }
+        std::array<Descriptor, 64> run;
+        const u32 first = kSingles + t * 64;
+        for (u32 k = 0; k < 64; ++k) run[k] = value(first + k, round);
+        heap.write(&heap.records[first], run.data(), 64);
+    }
+    // What a sync does: the slots written since the last one, emptied.
+    std::vector<u32> taken() {
+        heap.take_writes(mirror);
+        std::vector<u32> slots = mirror.dirty_list;
+        for (const u32 slot : slots) mirror.dirty_position[slot] = 0;
+        mirror.dirty_list.clear();
+        std::ranges::sort(slots);
+        return slots;
+    }
+
+    DescriptorHeap heap;
+    HeapWindowMirror mirror;
+};
+
+TEST_F(D3D12DescriptorHeap, WritesOfNeighbouringSlotsFromSeveralThreadsAreAllKept) {
+    constexpr u32 kRounds = 200;
+    const u64 before = heap.watch();
+    std::barrier start(kThreads);
+    std::vector<std::thread> writers;
+    for (u32 t = 0; t < kThreads; ++t) {
+        writers.emplace_back([&, t] {
+            start.arrive_and_wait();
+            for (u32 round = 0; round < kRounds; ++round) write_round(t, round);
+        });
+    }
+    for (auto& writer : writers) writer.join();
+    EXPECT_FALSE(heap.unchanged_since(before));
+    heap.take_writes(mirror);
+    u32 misplaced = 0;
+    for (u32 slot = 0; slot < kSlots; ++slot) {
+        const Descriptor want = value(slot, kRounds - 1);
+        ASSERT_EQ(heap.records[slot].resource, want.resource) << slot;
+        ASSERT_EQ(heap.records[slot].format, want.format) << slot;
+        const bool bit =
+            (heap.slot_group(slot).misplaced_alpha.load() >> (slot % 64) & 1u) != 0;
+        ASSERT_EQ(bit, want.misplaces_border_alpha()) << slot;
+        ASSERT_EQ(heap.misplaces_alpha_in(slot, 1), bit) << slot;
+        misplaced += bit;
+        ASSERT_NE(mirror.dirty_position[slot], 0u) << slot;
+        ASSERT_EQ(mirror.dirty_list[mirror.dirty_position[slot] - 1u], slot);
+    }
+    EXPECT_GT(misplaced, 0u);
+    EXPECT_EQ(heap.misplaced_alpha_count.load(), misplaced);
+    EXPECT_EQ(mirror.dirty_list.size(), kSlots);
+    EXPECT_EQ(mirror.dirty_end, kSlots);
+    for (const auto& group : heap.slot_groups) EXPECT_EQ(group.held.load(), 0u);
+}
+
+// A replay takes and copies slots while other threads write: every record it
+// copies is whole, and once the writers have finished, the last sync saw each
+// slot's last record.
+TEST_F(D3D12DescriptorHeap, ASyncBesideWritersCopiesWholeRecordsAndMissesNone) {
+    constexpr u32 kRounds = 400;
+    std::vector<Descriptor> seen(kSlots);
+    std::atomic<u32> running{kThreads};
+    std::barrier start(kThreads + 1);
+    std::vector<std::thread> writers;
+    for (u32 t = 0; t < kThreads; ++t) {
+        writers.emplace_back([&, t] {
+            start.arrive_and_wait();
+            for (u32 round = 0; round < kRounds; ++round) write_round(t, round);
+            running.fetch_sub(1);
+        });
+    }
+    start.arrive_and_wait();
+    u32 torn = 0;
+    u64 certificate = 0;
+    const auto sync = [&] {
+        certificate = heap.watch();
+        for (const u32 slot : taken()) {
+            DescriptorSlotGroup& group = heap.slot_group(slot);
+            const u64 bit = DescriptorSlotGroup::mask(slot, 1);
+            group.hold(bit);
+            const Descriptor record = heap.records[slot];
+            group.release(bit);
+            const Descriptor want = value(slot, static_cast<u32>(record.resource_serial));
+            torn += record.resource != want.resource || record.format != want.format ||
+                    record.plane_slice != want.plane_slice;
+            seen[slot] = record;
+        }
+    };
+    while (running.load() != 0) sync();
+    for (auto& writer : writers) writer.join();
+    if (!heap.unchanged_since(certificate)) sync();
+    EXPECT_TRUE(heap.unchanged_since(certificate));
+    EXPECT_EQ(torn, 0u);
+    for (u32 slot = 0; slot < kSlots; ++slot) {
+        ASSERT_EQ(seen[slot].resource_serial, kRounds - 1) << slot;
+    }
+}
+
+TEST_F(D3D12DescriptorHeap, AWatchEndsWithTheNextWriteOnly) {
+    const u64 first = heap.watch();
+    EXPECT_EQ(heap.watch(), first);
+    EXPECT_TRUE(heap.unchanged_since(first));
+    heap.write(&heap.records[3], value(3, 0));
+    EXPECT_FALSE(heap.unchanged_since(first));
+    const u64 second = heap.watch();
+    EXPECT_NE(second, first);
+    heap.write(&heap.records[4], value(4, 0));
+    heap.write(&heap.records[5], value(5, 0));
+    EXPECT_FALSE(heap.unchanged_since(second));
+    EXPECT_FALSE(heap.unchanged_since(first));
+}
+
+// HeapWindowMirror::repeated_writes: a slot counts as repeated only while
+// every write since the last sync had the binding it already held.
+TEST_F(D3D12DescriptorHeap, ARepeatedWriteIsToldFromAChangedOne) {
+    heap.set_repeat_checks(DescriptorHeap::kRepeatBuffer);
+    heap.write(&heap.records[70], buffer(0));
+    heap.write(&heap.records[71], buffer(0));
+    EXPECT_EQ(taken(), (std::vector<u32>{70, 71}));
+    EXPECT_FALSE(mirror.repeated_writes[70]);
+    // 70: the same binding again. 71: another one, then that one again.
+    heap.write(&heap.records[70], buffer(0));
+    heap.write(&heap.records[71], buffer(8));
+    heap.write(&heap.records[71], buffer(8));
+    EXPECT_EQ(taken(), (std::vector<u32>{70, 71}));
+    EXPECT_TRUE(mirror.repeated_writes[70]);
+    EXPECT_FALSE(mirror.repeated_writes[71]);
+    // Writes after a sync that left the slot dirty keep what it was.
+    heap.write(&heap.records[70], buffer(16));
+    heap.take_writes(mirror);
+    heap.write(&heap.records[70], buffer(16));
+    heap.take_writes(mirror);
+    EXPECT_FALSE(mirror.repeated_writes[70]);
+    EXPECT_EQ(taken(), std::vector<u32>{70});
+}
+
+TEST_F(D3D12DescriptorHeap, ASpanAcrossGroupsMarksExactlyItsSlots) {
+    std::vector<Descriptor> values(200);
+    for (u32 k = 0; k < 200; ++k) values[k] = value(60 + k, 7);
+    heap.write(&heap.records[60], values.data(), values.size());
+    const std::vector<u32> slots = taken();
+    ASSERT_EQ(slots.size(), 200u);
+    EXPECT_EQ(slots.front(), 60u);
+    EXPECT_EQ(slots.back(), 259u);
+    EXPECT_EQ(heap.records[59].type, DescriptorType::None);
+    EXPECT_EQ(heap.records[260].type, DescriptorType::None);
+    EXPECT_TRUE(taken().empty());
+}
+
+// A sampler heap's records carry their sampler; Descriptor keeps it last so
+// that the other heaps do not copy it.
+TEST_F(D3D12DescriptorHeap, ASamplerHeapKeepsTheSampler) {
+    DescriptorHeap samplers;
+    samplers.type = D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER;
+    samplers.set_slot_count(4);
+    Descriptor d;
+    d.type = DescriptorType::Sampler;
+    d.sampler.filter = 0x55;
+    d.sampler.max_lod = 3.0f;
+    samplers.write(&samplers.records[2], d);
+    EXPECT_EQ(samplers.records[2].type, DescriptorType::Sampler);
+    EXPECT_EQ(samplers.records[2].sampler.filter, 0x55u);
+    EXPECT_EQ(samplers.records[2].sampler.max_lod, 3.0f);
 }
 
 }  // namespace

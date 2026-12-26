@@ -44,6 +44,30 @@ struct DllRedirectionSection {
     std::map<std::string, SectionEntry> entries;   ///< key: lower-cased file name
 };
 
+/// One element of a string section. @p data may hold offsets that are from
+/// the section start: @p section_relative lists where they are, each stored
+/// relative to the start of the data.
+struct StringElement {
+    std::u16string key;
+    bool keyed = true;
+    std::vector<u8> data;
+    std::vector<u32> section_relative;
+    u32 roster = 0;
+};
+
+struct BuiltStringSection {
+    std::vector<u8> bytes;
+    /// Per element, in the order given: key offset, key length in bytes,
+    /// data offset, data length.
+    struct Placed { u32 key_offset, key_length, data_offset, data_length; };
+    std::vector<Placed> placed;
+};
+
+/// Build an activation-context string section ('SsHd') from @p elements in
+/// insertion order (layout and indexing rules: sxs_actctx_data.hpp).
+[[nodiscard]] BuiltStringSection build_string_section(std::vector<StringElement> elements,
+                                                      const std::vector<u8>& user_data);
+
 /// X65599 hash of the upper-cased UTF-8 name, as UTF-16 code units.
 [[nodiscard]] u32 pseudo_key(std::string_view name);
 

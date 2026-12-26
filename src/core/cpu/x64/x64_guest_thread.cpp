@@ -119,11 +119,11 @@ void* guest_thread_main(void* arg) {
     // observable at all.
     (void)X64ExceptionBridge::install_on_current_thread();
     X64ExceptionBridge::register_native64_thread(
-        static_cast<u32>(mach_thread_self()), start.teb, start.fs);
+        static_cast<u32>(mach_thread_self()), start.teb);
 
-    // Block EVERY blockable signal, including the synchronous fault ones.
+    // Block every blockable signal, including the synchronous fault ones.
     //
-    // This is not defensive tidiness, it is the load-bearing rule of the whole
+    // This is not defensive tidiness, it is the central rule of the whole
     // design: delivering any signal to this thread resets GS to the null
     // selector, and per x64_segments.hpp nothing can restore the base. The
     // damage is silent -- with GS null the entry stub reads its register file
@@ -131,7 +131,7 @@ void* guest_thread_main(void* arg) {
     // address 0, which looks exactly like the guest dereferencing a null
     // pointer.
     //
-    // Mach exceptions are delivered BEFORE signals and do not depend on the
+    // Mach exceptions are delivered before signals and do not depend on the
     // signal mask, so the bridge installed above remains the sole handler.
     // Blocking a hardware fault signal would normally make the kernel retry
     // the faulting instruction forever; that is why the bridge terminates
@@ -166,42 +166,59 @@ void* guest_thread_main(void* arg) {
 // serviced in microseconds. Parking in the kernel straight away made each
 // handoff a full sleep/wake, which is far slower than the work itself once
 // an idle core has dropped into a deep C-state: a CEF renderer's main thread
-// and its servicer were BOTH blocked for ~7.8 s of a ~13 s startup. Each side
+// and its servicer were both blocked for ~7.8 s of a ~13 s startup. Each side
 // therefore watches the state word for a bounded spin first and parks only
 // when the other side is genuinely busy. The kernel wait stays the fallback,
 // so the protocol is unchanged. PAUSE is the spin-wait hint the SDM
 // prescribes and keeps the loop libc-free, as the guest side must be.
 // ~2000 PAUSEs is tens of microseconds on Skylake-class cores.
+namespace {
+
 constexpr u32 kHopSpinIterations = 2000;
+constexpr u32 kParked = 1u << 2;
+
+void publish_hop_state(std::atomic<u32>& word, u32 state) noexcept {
+    // A waiter advertises that it may park on the same word that publishes
+    // progress. If publication wins the race, compare-and-wait sees the new
+    // value. If the waiter wins, wake it after publishing the new value.
+    if ((word.exchange(state, std::memory_order_acq_rel) & kParked) != 0) {
+        raw_ulock_wake(&word);
+    }
+}
+
+} // namespace
 
 void GuestHostHop::guest_request() noexcept {
-    m_state.store(kRequested, std::memory_order_release);
-    raw_ulock_wake(&m_state);
+    publish_hop_state(m_state, kRequested);
     for (u32 i = 0; i < kHopSpinIterations; ++i) {
         if (m_state.load(std::memory_order_acquire) != kRequested) return;
         cpu_relax();
     }
-    while (m_state.load(std::memory_order_acquire) == kRequested) {
-        raw_ulock_wait(&m_state, kRequested);
+    u32 expected = kRequested;
+    constexpr u32 parked = kRequested | kParked;
+    if (!m_state.compare_exchange_strong(expected, parked,
+                                         std::memory_order_acq_rel)) return;
+    while (m_state.load(std::memory_order_acquire) == parked) {
+        raw_ulock_wait(&m_state, parked);
     }
 }
 
 void GuestHostHop::guest_finish() noexcept {
-    m_state.store(kFinished, std::memory_order_release);
-    raw_ulock_wake(&m_state);
+    publish_hop_state(m_state, kFinished);
 }
 
 GuestHostHop::Wait GuestHostHop::host_wait(u64 timeout_ns) noexcept {
     // Bounded spin before parking; see kHopSpinIterations.
+    constexpr u32 parked = kIdle | kParked;
     for (u32 i = 0; i < kHopSpinIterations; ++i) {
-        const u32 s = m_state.load(std::memory_order_acquire);
+        const u32 s = m_state.load(std::memory_order_acquire) & ~kParked;
         if (s == kRequested) return Wait::Request;
         if (s == kFinished) return Wait::Finished;
         cpu_relax();
     }
     const auto start = std::chrono::steady_clock::now();
     for (;;) {
-        const u32 s = m_state.load(std::memory_order_acquire);
+        const u32 s = m_state.load(std::memory_order_acquire) & ~kParked;
         if (s == kRequested) return Wait::Request;
         if (s == kFinished) return Wait::Finished;
         u32 wait_us = 0;
@@ -217,14 +234,18 @@ GuestHostHop::Wait GuestHostHop::host_wait(u64 timeout_ns) noexcept {
                 ? 0xFFFF'FFFFU
                 : static_cast<u32>(remaining_us);
         }
-        raw_ulock_wait(&m_state, kIdle, wait_us);
+        u32 expected = kIdle;
+        if (m_state.compare_exchange_strong(expected, parked,
+                                            std::memory_order_acq_rel) ||
+            expected == parked) {
+            raw_ulock_wait(&m_state, parked, wait_us);
+        }
     }
 }
 
 void GuestHostHop::host_complete() noexcept {
     m_serviced.fetch_add(1, std::memory_order_relaxed);
-    m_state.store(kIdle, std::memory_order_release);
-    raw_ulock_wake(&m_state);
+    publish_hop_state(m_state, kIdle);
 }
 
 // ---------------------------------------------------------------------------

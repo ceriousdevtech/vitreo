@@ -31,6 +31,7 @@
 #include <core/cpu/jit/hot_block_dump.hpp>
 #include <core/cpu/jit/jit_code_arena.hpp>
 #include <core/cpu/jit/jit_compiler.hpp>
+#include "core/cpu/jit/core_jit_switches.hpp"
 #include <core/cpu/jit/jit_coverage.hpp>
 #include <core/cpu/jit/jit_stats.hpp>
 #include <core/memory/mem_watch.hpp>
@@ -56,6 +57,12 @@ static_assert(sizeof(VitreoInChainNext) == 16);
 extern "C" __attribute__((used)) VitreoInChainNext vitreo_jit_inchain_from_stub(
     vitreo::cpu::CpuState* cpu, vitreo::cpu::jit::JitContext* ctx) noexcept {
     const auto next = vitreo::cpu::jit::JitCompiler::inchain_from_stub(cpu, ctx);
+    // A thunk may write the guest MXCSR (_controlfp, longjmp): the chain may
+    // not trust the installed environment past it.
+    if (!vitreo::cpu::jit::sse_key_serves(*ctx->installed_sse_environment,
+                                          cpu->sse.mxcsr)) {
+        ctx->sse_env_dirty = 1;
+    }
     return VitreoInChainNext{next.link_entry, next.exit_sp};
 }
 
@@ -153,8 +160,7 @@ void note_resumed(JitContext& ctx) noexcept {
 
 bool decide_inchain_codegen() noexcept {
     // Kill switch, for bisection and the cross-run gate.
-    if (const char* v = std::getenv("VITREO_JIT_INCHAIN_THUNKS");
-        v != nullptr && v[0] == '0' && v[1] == '\0') {
+    if (!switches::core_jit::jit_inchain_thunks.read_now()) {
         std::fprintf(stderr,
                      "[l3] VITREO_JIT_INCHAIN_THUNKS=0: in-chain API thunk "
                      "calls OFF\n");
@@ -181,7 +187,7 @@ bool decide_inchain_codegen() noexcept {
         // Same ABI as this chain (the layout is fixed today; checked, not
         // assumed, since a mismatch would enter with the wrong pins).
         if (set[way].tag == rip &&
-            set[way].pin_layout == ctx.active_pin_layout) {
+            set[way].block && set[way].block->compiled_pin_layout == ctx.active_pin_layout) {
             return set[way].link_code;
         }
     }
@@ -232,7 +238,7 @@ JitCompiler::InChainNext JitCompiler::inchain_from_stub(
 
     // The code this crossing would resume in must be as live as a linked
     // hop's target: no retirement round since this compiler last
-    // synchronized -- execute()'s own entry test. Taken BEFORE the call: the
+    // synchronized -- execute()'s own entry test. Taken before the call: the
     // crossing parks the chain's lease, and the re-published epoch must then
     // not be what lets a chunk retired earlier in this chain be recycled
     // under the code we return to.
@@ -303,7 +309,8 @@ JitCompiler::InChainNext JitCompiler::inchain_from_stub(
 
     void* next = l1_link_entry(*ctx, static_cast<GuestAddr>(cpu->rip));
     if (next == nullptr && jit->m_block_cache != nullptr &&
-        ctx->block_cache_l1 != nullptr) {
+        ctx->block_cache_l1 != nullptr &&
+        ctx->block_cache_l1 != reinterpret_cast<void**>(BlockCache::empty_l1())) {
         // The chain loop's own post-thunk lookup (it refreshes L1).
         if (const BasicBlock* block =
                 jit->m_block_cache->lookup_fast(static_cast<GuestAddr>(cpu->rip))) {

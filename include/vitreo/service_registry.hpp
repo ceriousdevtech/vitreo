@@ -10,10 +10,10 @@
 namespace vitreo {
 
 // =============================================================================
-// ServiceTag — specialise for each service type to provide a unique ID
+// ServiceTag -- specialise for each service type to provide a unique ID
 // =============================================================================
 
-/// Primary template — deliberately left undefined.
+/// Primary template -- deliberately left undefined.
 /// Each service struct must provide:
 ///   static constexpr u32 kServiceId = <unique>;
 /// The registry reads T::kServiceId directly, so no separate

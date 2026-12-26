@@ -1,0 +1,59 @@
+#stdout 502
+one
+two
+three 
+four 
+five
+six extra
+'nosuchzz' is not recognized as an internal or external command,
+operable program or batch file.
+'nosuchzz' is not recognized as an internal or external command,
+operable program or batch file.
+--
+---
+'nosuchzz' is not recognized as an internal or external command,
+operable program or batch file.
+nul2 
+b1
+b2
+line=[in]
+el=0
+x 
+y  
+z 
+3x 
+d3 
+a2
+a 
+"q>q"
+q>q
+el=0
+el=1
+el=1
+dup
+ECHO is off.
+after echo in
+pv=[]
+ab
+one
+two
+el=0
+
+#stderr 271
+to stderr 
+to stderr2 
+The system cannot find the file specified.
+The system cannot find the path specified.
+The system cannot find the file specified.
+The system cannot find the file specified.
+The syntax of the command is incorrect.
+
+r17.txt
+
+
+
+r1.txt
+
+
+
+#exit 0

@@ -15,7 +15,7 @@
 #include "graphics/contracts/backend_device.hpp"
 #include "core/memory/guest_memory.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 std::string d3d11_device_context_state_method_export_name(usize slot) {
     char name[64];
@@ -150,19 +150,19 @@ void D3D11Manager::release_bindings(ContextState&& state) {
     constexpr GuestAddr kDetachedState = 1;
     m_context_states[kDetachedState] = std::move(state);
     clear_context_state(kDetachedState);
-    invalidate_context_lookups();  // an m_context_states erase (context memo)
     m_context_states.erase(kDetachedState);
 }
 
 u32 D3D11Manager::release_device_context_state(GuestAddr address) {
-    auto it = m_device_context_states.find(address);
-    if (it == m_device_context_states.end() || it->second.ref_count == 0) {
-        return 0;
-    }
-    const u32 count = --it->second.ref_count;
+    auto it = m_device_context_states.find_live(address);
+    if (it == nullptr) return 0;
+    const std::optional<u32> released =
+        it->ref_count.release_if_held();
+    if (!released) return 0;
+    const u32 count = *released;
     if (count == 0) {
-        ContextState stored = std::move(it->second.stored);
-        m_device_context_states.erase(it);
+        ContextState stored = std::move(it->stored);
+        m_device_context_states.erase(m_device_context_states.key_of(*it));
         release_bindings(std::move(stored));
         free_object(address);
     }
@@ -177,7 +177,7 @@ void D3D11Manager::swap_device_context_state(Marshaler& m, GuestAddr self) {
     const GuestAddr previous_out = m.arg_ptr(2);
     if (previous_out != 0) (void)m.write_ptr(previous_out, 0);
     if (state == 0 || is_deferred_context(self) ||
-        m_device_context_states.find(state) == m_device_context_states.end()) {
+        !m_device_context_states.contains(state)) {
         // A deferred context cannot swap, and an unknown state is ignored.
         m.set_return(0);
         return;
@@ -202,7 +202,7 @@ void D3D11Manager::swap_device_context_state(Marshaler& m, GuestAddr self) {
         implicit.device_owner = owner;
         implicit.feature_level = m_devices[owner].feature_level;
         implicit.d3d10 = m_devices[owner].d3d10_active;
-        implicit.public_refs = 0;
+        implicit.public_refs.initialize(0);
         m_device_context_states.emplace(previous, std::move(implicit));
     }
     if (previous != state) {
@@ -246,8 +246,8 @@ void D3D11Manager::swap_device_context_state(Marshaler& m, GuestAddr self) {
 
 void D3D11Manager::impl_DeviceContextStateMethod(Marshaler& m, usize slot) {
     const GuestAddr self = m.arg_ptr(0);
-    auto it = m_device_context_states.find(self);
-    if (it == m_device_context_states.end()) {
+    auto it = m_device_context_states.find_live(self);
+    if (it == nullptr) {
         m.set_return(slot == 1 || slot == 2 ? 0 : d3d11::E_INVALIDARG);
         return;
     }
@@ -280,7 +280,7 @@ void D3D11Manager::impl_DeviceContextStateMethod(Marshaler& m, usize slot) {
         return;
     case 3: {
         const GuestAddr device_out = m.arg_ptr(1);
-        auto device = m_devices.find(it->second.device_owner);
+        auto device = m_devices.find(it->device_owner);
         if (device_out != 0 && device != m_devices.end()) {
             (void)add_ref(device->second.device_interface);
             (void)m.write_ptr(device_out, device->second.device_interface);
@@ -289,13 +289,13 @@ void D3D11Manager::impl_DeviceContextStateMethod(Marshaler& m, usize slot) {
         return;
     }
     case 4:
-        m.set_return(get_private_data(m, it->second.private_data));
+        m.set_return(get_private_data(m, it->private_data));
         return;
     case 5:
-        m.set_return(set_private_data(m, it->second.private_data));
+        m.set_return(set_private_data(m, it->private_data));
         return;
     case 6:
-        m.set_return(set_private_data_interface(m, it->second.private_data));
+        m.set_return(set_private_data_interface(m, it->private_data));
         return;
     default:
         m.set_return(d3d11::E_NOTIMPL);
@@ -303,4 +303,4 @@ void D3D11Manager::impl_DeviceContextStateMethod(Marshaler& m, usize slot) {
     }
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d11

@@ -12,7 +12,7 @@ using vitreo::winapi::d3d9_test::D3D9ManagerTest;
 using vitreo::winapi::d3d9_test::test_f32_bits;
 
 // =============================================================================
-// IDirect3DDevice9 — creation and presentation
+// IDirect3DDevice9 -- creation and presentation
 // =============================================================================
 
 TEST_F(D3D9ManagerTest, CreateDeviceMapsADeviceWithACompleteVtable) {
@@ -23,7 +23,8 @@ TEST_F(D3D9ManagerTest, CreateDeviceMapsADeviceWithACompleteVtable) {
     ASSERT_NE(vtable, 0u);
     const auto& expected =
         interface_thunks_[static_cast<usize>(D3D9InterfaceId::Device)];
-    ASSERT_EQ(expected.size(), 119u);
+    // IDirect3DDevice9 (119) plus the IDirect3DDevice9Ex slots (15).
+    ASSERT_EQ(expected.size(), 134u);
     for (usize slot = 0; slot < expected.size(); ++slot) {
         EXPECT_EQ(memory_.read_u32(vtable + slot * sizeof(u32)).value(),
                   expected[slot])
@@ -33,7 +34,7 @@ TEST_F(D3D9ManagerTest, CreateDeviceMapsADeviceWithACompleteVtable) {
     EXPECT_EQ(backend_.record.last_swap_chain_desc.width, 640u);
     EXPECT_EQ(backend_.record.last_swap_chain_desc.height, 480u);
     EXPECT_EQ(backend_.record.last_swap_chain_desc.pixel_format,
-              graphics::PixelFormat::BGRA8Unorm);
+              ::vitreo::graphics::PixelFormat::BGRA8Unorm);
     EXPECT_EQ(backend_.record.last_swap_chain_desc.native_view,
               &native_view_token_);
 }
@@ -168,10 +169,10 @@ TEST_F(D3D9ManagerTest, CreateVertexDeclarationAcceptsDec3NAndUnused) {
     const auto& desc = backend_.record.last_pipeline_desc;
     ASSERT_EQ(desc.vertex_attributes.size(), 2u);
     EXPECT_EQ(desc.vertex_attributes[0].format,
-              graphics::BackendVertexFormat::Float3);
+              ::vitreo::graphics::BackendVertexFormat::Float3);
     EXPECT_EQ(desc.vertex_attributes[0].offset, 0u);
     EXPECT_EQ(desc.vertex_attributes[1].format,
-              graphics::BackendVertexFormat::Dec3N);
+              ::vitreo::graphics::BackendVertexFormat::Dec3N);
     EXPECT_EQ(desc.vertex_attributes[1].offset, 16u);
 }
 
@@ -224,9 +225,9 @@ TEST_F(D3D9ManagerTest, UByte4NVertexElementsPreserveRgbaByteOrder) {
     const auto& desc = backend_.record.last_pipeline_desc;
     ASSERT_EQ(desc.vertex_attributes.size(), 2u);
     EXPECT_EQ(desc.vertex_attributes[0].format,
-              graphics::BackendVertexFormat::Float3);
+              ::vitreo::graphics::BackendVertexFormat::Float3);
     EXPECT_EQ(desc.vertex_attributes[1].format,
-              graphics::BackendVertexFormat::UByte4Normalized);
+              ::vitreo::graphics::BackendVertexFormat::UByte4Normalized);
     EXPECT_EQ(desc.vertex_attributes[1].offset, 12u);
 }
 
@@ -314,7 +315,7 @@ TEST_F(D3D9ManagerTest, ClearAcceptsDepthWhenTheDeviceHasAutoDepthStencil) {
 }
 
 TEST_F(D3D9ManagerTest, ValidateDeviceReportsOnePassOnFreshDevice) {
-    // Learn: ValidateDevice — null out → INVALIDCALL; success writes the
+    // Learn: ValidateDevice -- null out → INVALIDCALL; success writes the
     // number of passes needed. Vitreo's draw path has no multipass fallbacks,
     // so accepted default state reports 1.
     const auto [factory, device] = create_device();
@@ -329,7 +330,7 @@ TEST_F(D3D9ManagerTest, ValidateDeviceReportsOnePassOnFreshDevice) {
               D3D_OK);
     EXPECT_EQ(memory_.read_u32(SCRATCH_ADDR).value(), 1u);
 
-    // N-patches have no tessellated draw path — refuse rather than claim
+    // N-patches have no tessellated draw path -- refuse rather than claim
     // the current state is renderable in one pass.
     EXPECT_EQ(invoke(D3D9InterfaceId::Device, 79,
                      {device, test_f32_bits(2.0f)}),

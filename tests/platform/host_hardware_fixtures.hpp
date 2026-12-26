@@ -46,6 +46,8 @@ inline platform::HostHardwareProfile m4_pro_profile() {
     host.memory.manufacturer = "Micron";
     host.memory.ecc = true;
     host.gpu.name = "Apple M4 Pro";
+    host.gpu.vendor_id = 0x106B;   // AGXAccelerator vendor-id
+    host.gpu.device_id = 0x6040;   // IONameMatched "gpu,t6040"
     host.gpu.core_count = 20;
     host.gpu.min_mhz = 338;
     host.gpu.max_mhz = 1578;

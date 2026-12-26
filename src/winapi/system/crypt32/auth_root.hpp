@@ -26,7 +26,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi::crypt32 {
+namespace vitreo::winapi::inline crypt32 {
 
 struct AuthRootEntry {
     std::array<u8, 20> sha1{};

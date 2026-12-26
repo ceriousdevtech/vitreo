@@ -5,6 +5,8 @@
 
 #include "winapi/networking/ws2_32/ws2_32.hpp"
 #include "winapi/networking/ws2_32/ws2_32_internal.hpp"
+#include "winapi/networking/networking_switches.hpp"
+#include "core/base/profile_switches.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "core/memory/guest_memory.hpp"
 
@@ -17,6 +19,8 @@
 #include <ctime>
 #include <chrono>
 #include <cstdlib>
+#include <fcntl.h>
+#include <poll.h>
 #include <unistd.h>
 #include <memory>
 #include <mutex>
@@ -30,12 +34,13 @@
 
 #include <sys/types.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <sys/uio.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ws2_32 {
 
 [[nodiscard]] u64 env_u64_or(const char* name, u64 fallback) {
     const char* s = std::getenv(name);
@@ -128,7 +133,7 @@ bool read_win_sockaddr_mapped(Marshaler& m, GuestAddr ptr, int addrlen,
     return false;
 }
 
-/// Legacy IPv4-only reader — rejects non-AF_INET so callers cannot silently
+/// Legacy IPv4-only reader -- rejects non-AF_INET so callers cannot silently
 /// mis-parse sockaddr_in6 as sockaddr_in.
 bool read_win_sockaddr(Marshaler& m, GuestAddr ptr, int addrlen,
                               struct sockaddr_in& out) {
@@ -156,7 +161,7 @@ void format_mapped_sockaddr(const MappedSockaddr& addr, char* buf,
 }
 
 /// Host sockaddr → Windows guest layout. AF_INET6 must become Windows family
-/// 23 and the 28-byte SOCKADDR_IN6 layout (Learn: SOCKADDR_IN6_LH) — never the
+/// 23 and the 28-byte SOCKADDR_IN6 layout (Learn: SOCKADDR_IN6_LH) -- never the
 /// macOS sockaddr_in6 with sin6_len / family 30.
 /// Returns bytes written (16 or 28), or 0 if family unsupported / buffer short.
 u32 write_win_sockaddr(GuestMemory& mem, GuestAddr ptr, u32 guest_capacity,
@@ -175,7 +180,7 @@ u32 write_win_sockaddr(GuestMemory& mem, GuestAddr ptr, u32 guest_capacity,
         if (guest_capacity < static_cast<u32>(kWinSockaddrIn6Bytes)) return 0;
         const auto* sin6 = reinterpret_cast<const sockaddr_in6*>(&ss);
         Byte raw[kWinSockaddrIn6Bytes]{};
-        // family (host order), port/flowinfo/addr/scope (network order) —
+        // family (host order), port/flowinfo/addr/scope (network order) --
         // same packing as Windows SOCKADDR_IN6 (Learn: SOCKADDR_IN6_LH).
         const u16 win_family = kWinAfInet6;
         std::memcpy(raw + 0, &win_family, 2);
@@ -242,8 +247,7 @@ static std::mutex s_recv_digest_mutex;
 static std::unordered_map<u32, std::unique_ptr<RecvDigest>> s_recv_digests;
 
 [[nodiscard]] static bool recv_sha1_enabled() {
-    static const bool enabled = (std::getenv("VITREO_RECV_SHA1") != nullptr);
-    return enabled;
+    return switches::networking::recv_sha1.enabled();
 }
 
 void recv_sha1_update(u32 guest_socket, const void* data, size_t n) {
@@ -319,9 +323,9 @@ std::atomic<u64> s_ws2_perf_next_recv_bytes{8ull * 1024ull * 1024ull};
     // reliably inherit the environment, so an env-only switch is silently off
     // in exactly the process whose sockets are in question.
     static const bool enabled =
-        (::access("/tmp/vitreo-net-stats", F_OK) == 0) ||
-        (std::getenv("VITREO_NET_STATS") != nullptr) ||
-        (std::getenv("VITREO_IO_STATS") != nullptr);
+        switches::networking::net_stats_marker.present() ||
+        switches::networking::net_stats.enabled() ||
+        switches::profile::io_stats.enabled();
     return enabled;
 }
 
@@ -400,8 +404,7 @@ void maybe_emit_ws2_perf_live() {
 }
 
 [[nodiscard]] bool tls_dump_enabled() {
-    static const bool enabled = (std::getenv("VITREO_TLS_DUMP") != nullptr);
-    return enabled;
+    return switches::networking::tls_dump.enabled();
 }
 
 // =============================================================================
@@ -413,14 +416,6 @@ void maybe_emit_ws2_perf_live() {
 // datagram socket -> WSAEOPNOTSUPP (udp/tcp_recv_waitall_nb). MSG_PARTIAL
 // (0x8000) is accepted and ignored for host I/O.
 // =============================================================================
-namespace {
-constexpr int kWinMsgOob = 0x1;
-constexpr int kWinMsgPeek = 0x2;
-constexpr int kWinMsgDontRoute = 0x4;
-constexpr int kWinMsgWaitAll = 0x8;
-constexpr int kWinMsgPartial = 0x8000;
-}  // namespace
-
 int translate_recv_flags(int win_flags) {
     int native = 0;
     if (win_flags & kWinMsgOob) native |= MSG_OOB;
@@ -454,11 +449,125 @@ u32 check_send_flags(int win_flags, int* native_out) {
     return 0;
 }
 
-DatagramRecvResult recv_datagram_msg(int native_fd, void* buf, size_t len,
-                                     int native_flags, bool want_from) {
+int ws2_host_connect(Ws2Manager& mgr, u32 guest_socket, int native_fd,
+                     const struct sockaddr* to, socklen_t to_len) {
+    mgr.watch_connect(guest_socket, native_fd);  // first: a blocking connect waits here
+    int rc = ::connect(native_fd, to, to_len);
+    if (rc < 0 && errno == EHOSTUNREACH) {
+        if (ws2_find_multicast_interface(native_fd, to)) {
+            rc = ::connect(native_fd, to, to_len);
+        } else {
+            errno = EHOSTUNREACH;
+        }
+    }
+    for (int attempt = 0; rc < 0 && errno == ECONNREFUSED && attempt < 16; ++attempt) {
+        if (!mgr.datagram_errors().absorb_host_error(guest_socket)) {
+            errno = ECONNREFUSED;
+            break;
+        }
+        rc = ::connect(native_fd, to, to_len);
+    }
+    return rc;
+}
+
+ssize_t ws2_recv_datagram(Ws2Manager& mgr, u32 guest_socket, int native_fd,
+                          struct msghdr* msg, int native_flags) {
+    DatagramErrors& errors = mgr.datagram_errors();
+    const bool peek = (native_flags & MSG_PEEK) != 0;
+    const auto take_report = [&](DatagramErrors::Take which) {
+        const auto report = errors.take(guest_socket, which, peek);
+        if (!report) return false;
+        if (msg->msg_name != nullptr) {
+            msg->msg_namelen = std::min(msg->msg_namelen, report->peer_len);
+            std::memcpy(msg->msg_name, &report->peer, msg->msg_namelen);
+        }
+        msg->msg_controllen = 0;
+        msg->msg_flags = 0;
+        errno = ECONNRESET;
+        return true;
+    };
+    const auto look = [&]() -> ssize_t {
+        for (;;) {
+            if (take_report(DatagramErrors::Take::NextInLine)) return -1;
+            struct msghdr attempt = *msg;
+            const ssize_t got =
+                ::recvmsg(native_fd, &attempt, native_flags | MSG_DONTWAIT);
+            if (got >= 0) {
+                *msg = attempt;
+                if (!peek) errors.datagram_received(guest_socket);
+                return got;
+            }
+            const int error = errno;
+            if (error == ECONNREFUSED && errors.absorb_host_error(guest_socket)) continue;
+            // Nothing is in front of the report after all.
+            if (error == EAGAIN && take_report(DatagramErrors::Take::First)) return -1;
+            errno = error;
+            return -1;
+        }
+    };
+
+    ssize_t got = look();
+    if (got >= 0 || errno != EAGAIN || (native_flags & MSG_DONTWAIT) != 0) return got;
+    const int mode = ::fcntl(native_fd, F_GETFL, 0);
+    if (mode < 0 || (mode & O_NONBLOCK) != 0) {
+        errno = EAGAIN;
+        return -1;
+    }
+
+    // A report does not wake a receive that blocks in the host, so wait for
+    // the socket and for the report together.
+    using Clock = std::chrono::steady_clock;
+    struct timeval limit {};
+    socklen_t limit_len = sizeof(limit);
+    (void)::getsockopt(native_fd, SOL_SOCKET, SO_RCVTIMEO, &limit, &limit_len);
+    const bool forever = limit.tv_sec == 0 && limit.tv_usec == 0;
+    const auto deadline = Clock::now() + std::chrono::seconds(limit.tv_sec) +
+                          std::chrono::microseconds(limit.tv_usec);
+    const u32 sockets[] = {guest_socket};
+    SocketWaiters::Wait wait(mgr.socket_waiters(), sockets);
+    for (;;) {
+        // Closed by another thread (ws2_poll_probe
+        // udp_recv_closed_while_waiting: WSAEINTR).
+        if (mgr.get_native_fd(guest_socket) != native_fd) {
+            errno = EINTR;
+            return -1;
+        }
+        got = look();
+        if (got >= 0 || errno != EAGAIN) return got;
+        int step_ms = -1;
+        if (!forever) {
+            const auto left = std::chrono::ceil<std::chrono::milliseconds>(
+                deadline - Clock::now()).count();
+            if (left <= 0) {
+                errno = EAGAIN;
+                return -1;
+            }
+            step_ms = static_cast<int>(std::min<i64>(left, 0x7FFFFFFF));
+        }
+        if (wait.fd() < 0 && (step_ms < 0 || step_ms > SocketWaiters::kNoPipeStepMs)) {
+            step_ms = SocketWaiters::kNoPipeStepMs;
+        }
+        pollfd ready[2] = {{native_fd, POLLIN, 0}, {wait.fd(), POLLIN, 0}};
+        if (::poll(ready, 2, step_ms) > 0 && ready[1].revents != 0) wait.clear();
+    }
+}
+
+bool ws2_datagram_readable(Ws2Manager& mgr, u32 guest_socket, int native_fd) {
+    DatagramErrors& errors = mgr.datagram_errors();
+    if (errors.pending(guest_socket) != 0) return true;
+    char byte = 0;
+    if (::recv(native_fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT) >= 0) return true;
+    if (errno == EAGAIN) return false;  // another thread took the datagram
+    if (errno != ECONNREFUSED) return true;
+    return !errors.absorb_host_error(guest_socket) || errors.pending(guest_socket) != 0;
+}
+
+DatagramRecvResult recv_datagram_msg(Ws2Manager& mgr, u32 guest_socket, int native_fd,
+                                     void* buf, size_t len, int native_flags,
+                                     bool want_from) {
     // Learn recv/recvfrom (message-oriented): fill buf with the first part of
     // the datagram and fail WSAEMSGSIZE when truncated; excess UDP is lost.
-    // Darwin recv() silently truncates — use recvmsg + MSG_TRUNC instead
+    // Darwin recv() silently truncates -- use recvmsg + MSG_TRUNC instead
     // (ws2_core_probe udp_recv_trunc / udp_recv_len0 / recvfrom_trunc).
     DatagramRecvResult out;
     char sink = 0;
@@ -472,10 +581,12 @@ DatagramRecvResult recv_datagram_msg(int native_fd, void* buf, size_t len,
         msg.msg_name = &out.from;
         msg.msg_namelen = sizeof(out.from);
     }
-    const ssize_t rc = ::recvmsg(native_fd, &msg, native_flags);
+    const IoPendingScope in_socket_request;  // GetThreadIOPendingFlag: may block
+    const ssize_t rc = ws2_recv_datagram(mgr, guest_socket, native_fd, &msg, native_flags);
     if (rc < 0) {
         out.failed = true;
         out.sys_errno = errno;
+        if (want_from && out.sys_errno == ECONNRESET) out.from_len = msg.msg_namelen;
         return out;
     }
     out.copied = rc;
@@ -571,4 +682,4 @@ u64 guest_caller_ret(Marshaler& m) {
     return r.is_ok() ? static_cast<u64>(r.value()) : 0;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ws2_32

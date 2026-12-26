@@ -47,7 +47,7 @@
 #include "windowing/cocoa/cocoa_bridge_internal.h"
 
 // =============================================================================
-// VtrFolderNode — represents a folder in the VFS tree picker
+// VtrFolderNode -- represents a folder in the VFS tree picker
 // =============================================================================
 
 
@@ -65,7 +65,7 @@
 @end
 
 // =============================================================================
-// VtrFolderPickerDataSource — data source/delegate for VFS folder tree
+// VtrFolderPickerDataSource -- data source/delegate for VFS folder tree
 // =============================================================================
 
 
@@ -104,7 +104,7 @@
                                                                      path:childPath
                                                                expandable:YES];
                 // Eagerly probe one level deeper so isItemExpandable returns the
-                // correct value immediately — prevents phantom chevrons on first draw.
+                // correct value immediately -- prevents phantom chevrons on first draw.
                 [self loadChildrenForNode:child];
                 [node.children addObject:child];
             }
@@ -149,7 +149,7 @@
 - (BOOL)outlineView:(NSOutlineView*)outlineView isItemExpandable:(id)item {
     VtrFolderNode* node = (VtrFolderNode*)item;
     // Return the known value if children have already been loaded.
-    // If not yet loaded, return YES optimistically — NSOutlineView calling
+    // If not yet loaded, return YES optimistically -- NSOutlineView calling
     // this from within its own internal expand/reload machinery makes it
     // unsafe to trigger a blocking VFS load here (doing so corrupts the
     // outline view's row cache).  numberOfChildrenOfItem: will load on
@@ -170,7 +170,7 @@
         cell = [[NSTableCellView alloc] init];
         cell.identifier = @"FolderCell";
 
-        // Folder icon — use Auto Layout so positions stay correct at every indent level
+        // Folder icon -- use Auto Layout so positions stay correct at every indent level
         NSImageView* imageView = [[NSImageView alloc] init];
         imageView.translatesAutoresizingMaskIntoConstraints = NO;
         imageView.imageScaling = NSImageScaleProportionallyDown;

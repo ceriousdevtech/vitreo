@@ -6,17 +6,18 @@
 /// type-library code was split out.
 
 #include <vitreo/common.hpp>
+#include <vitreo/winapi/hresult.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline oleaut32 {
 
 // Windows HRESULT constants.
 //
 // An HRESULT is not an error number: bit 31 is the severity flag, so a caller
 // tests success with SUCCEEDED(hr) rather than == 0. S_OK being zero is what
 // makes that work.
-inline constexpr u32 S_OK                = 0x00000000;
-inline constexpr u32 E_NOTIMPL           = 0x80004001;
-inline constexpr u32 E_FAIL              = 0x80004005;
+using hresult::S_OK;
+using hresult::E_NOTIMPL;
+using hresult::E_FAIL;
 inline constexpr u32 DISP_E_TYPEMISMATCH = 0x80020005;
 
 // VARTYPE constants.
@@ -63,4 +64,4 @@ inline constexpr u16 VT_VARIANT = 12;
     return is_64bit ? 24u : 16u;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::oleaut32

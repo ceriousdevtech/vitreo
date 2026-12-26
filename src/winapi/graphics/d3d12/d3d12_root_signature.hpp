@@ -23,6 +23,7 @@
 /// samplers. A shader's bytecode carries the same part.
 
 #include <vitreo/common.hpp>
+#include <vitreo/guid.hpp>
 
 #include <array>
 #include <string>
@@ -32,7 +33,7 @@ namespace vitreo {
 class GuestMemory;
 }
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 /// D3D_ROOT_SIGNATURE_VERSION (d3d12.h, 26100 SDK).
 inline constexpr u32 ROOT_SIGNATURE_VERSION_1_0 = 1;
@@ -253,20 +254,17 @@ inline constexpr std::array<
 }};
 
 /// Interface IDs, checked against the SDK by tools/audit_guid_constants.py.
-using GuidBytes = std::array<u8, 16>;
+using Guid = vitreo::Guid;
 
 /// ID3D10Blob (= ID3DBlob) {8ba5fb08-5195-40e2-ac58-0d989c3a0102}.
-inline constexpr GuidBytes IID_ID3D10BLOB{
-    0x08, 0xFB, 0xA5, 0x8B, 0x95, 0x51, 0xE2, 0x40,
-    0xAC, 0x58, 0x0D, 0x98, 0x9C, 0x3A, 0x01, 0x02};
+inline constexpr Guid IID_ID3D10BLOB{
+    0x8BA5FB08, 0x5195, 0x40E2, {0xAC, 0x58, 0x0D, 0x98, 0x9C, 0x3A, 0x01, 0x02}};
 /// ID3D12RootSignatureDeserializer {34AB647B-3CC8-46AC-841B-C0965645C046}.
-inline constexpr GuidBytes IID_ID3D12ROOTSIGNATUREDESERIALIZER{
-    0x7B, 0x64, 0xAB, 0x34, 0xC8, 0x3C, 0xAC, 0x46,
-    0x84, 0x1B, 0xC0, 0x96, 0x56, 0x45, 0xC0, 0x46};
+inline constexpr Guid IID_ID3D12ROOTSIGNATUREDESERIALIZER{
+    0x34AB647B, 0x3CC8, 0x46AC, {0x84, 0x1B, 0xC0, 0x96, 0x56, 0x45, 0xC0, 0x46}};
 /// ID3D12VersionedRootSignatureDeserializer
 /// {7F91CE67-090C-4BB7-B78E-ED8FF2E31DA0}.
-inline constexpr GuidBytes IID_ID3D12VERSIONEDROOTSIGNATUREDESERIALIZER{
-    0x67, 0xCE, 0x91, 0x7F, 0x0C, 0x09, 0xB7, 0x4B,
-    0xB7, 0x8E, 0xED, 0x8F, 0xF2, 0xE3, 0x1D, 0xA0};
+inline constexpr Guid IID_ID3D12VERSIONEDROOTSIGNATUREDESERIALIZER{
+    0x7F91CE67, 0x090C, 0x4BB7, {0xB7, 0x8E, 0xED, 0x8F, 0xF2, 0xE3, 0x1D, 0xA0}};
 
 } // namespace vitreo::winapi::d3d12

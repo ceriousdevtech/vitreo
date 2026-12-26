@@ -105,9 +105,9 @@ void fx_image_restore_registers(CpuState& cpu, const u8* image, bool wide,
     // control word does select an x87 rounding mode, but x87 RC and MXCSR RC
     // are independent architectural fields sharing one host FPCR, so
     // installing x87's mode on a restore also -- wrongly -- re-rounds every
-    // subsequent SSE operation. Measured 2026-08-30: doing it here takes the
-    // x64 oracle ISA fuzz from 1354 to 1661 failures, all of them SSE
-    // arithmetic under a seeded non-default FCW. See the DISABLED_ pin in
+    // subsequent SSE operation. Measured: doing it here takes the x64 oracle
+    // ISA fuzz from 1354 to 1661 failures, all of them SSE arithmetic under a
+    // seeded non-default FCW. See the DISABLED_ pin in
     // tests/oracle/test_oracle_fp_rounding_64.cpp; this needs the real fix
     // (rounding installed per instruction class), not a wider trigger.
     fpu.fop = static_cast<u16>(load_u16(image, 6) & 0x07ffu);
@@ -121,6 +121,7 @@ void fx_image_restore_registers(CpuState& cpu, const u8* image, bool wide,
     }
 
     cpu.sse.mxcsr = load_u32(image, 24) & cpu.sse.mxcsr_mask;
+    math::mark_sse_environment_dirty();
 
     for (u8 i = 0; i < 8; ++i) {
         Float80 value{};

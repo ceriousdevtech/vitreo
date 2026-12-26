@@ -7,11 +7,12 @@
 #include "windowing/resources/resource_walker.hpp"
 
 #include "winapi/user32/messages/message_send_internal.hpp"
+#include "winapi/user32/ansi_text.hpp"
 #include "winapi/user32/messages/ansi_char_message.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "windowing/model/diag_flags.hpp"
 #include "ipc/ipc_gate.hpp"
@@ -29,9 +30,9 @@
 #include <unordered_map>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
-/// tooltips_class32 — the comctl32 tooltip control.
+/// tooltips_class32 -- the comctl32 tooltip control.
 ///
 /// The owner drives it through TTM_* messages: TTM_ADDTOOL registers the
 /// tool, TTM_SETTOOLINFO / TTM_UPDATETIPTEXT set the text, TTM_TRACKPOSITION
@@ -116,24 +117,8 @@ bool MessageSendManager::dispatch_tooltip_control(Marshaler& m,
             ? m.read_wide_string(static_cast<GuestAddr>(text_ptr))
             : m.read_ansi_string(static_cast<GuestAddr>(text_ptr));
         if (text.is_err()) return false;
-        const std::string& utf8 = text.value();
-        std::wstring wide_text;
-        wide_text.reserve(utf8.size());
-        for (usize i = 0; i < utf8.size();) {
-            unsigned char c = static_cast<unsigned char>(utf8[i]);
-            char32_t cp = c;
-            usize len = 1;
-            if (c >= 0xF0) { cp = c & 0x07u; len = 4; }
-            else if (c >= 0xE0) { cp = c & 0x0Fu; len = 3; }
-            else if (c >= 0xC0) { cp = c & 0x1Fu; len = 2; }
-            for (usize k = 1; k < len && i + k < utf8.size(); ++k) {
-                cp = (cp << 6) |
-                     (static_cast<unsigned char>(utf8[i + k]) & 0x3Fu);
-            }
-            wide_text.push_back(static_cast<wchar_t>(cp));
-            i += len;
-        }
-        state.text = std::move(wide_text);
+        state.text = wide ? ansi_text::text_from_utf8(text.value())
+                          : ansi_text::text_from_acp(text.value());
         return true;
     };
 
@@ -292,4 +277,4 @@ bool MessageSendManager::dispatch_tooltip_control(Marshaler& m,
     return false;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

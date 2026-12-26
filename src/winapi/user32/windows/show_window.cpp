@@ -2,17 +2,20 @@
 /// @brief ShowWindow/UpdateWindow/IsWindowVisible/EnableWindow (WIN32-052)
 
 #include "windowing/model/diag_flags.hpp"
+#include "core/base/diag_switches.hpp"
 #include "show_window.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/user32/painting/painting.hpp"
 #include "winapi/user32/messages/message_loop.hpp"
 #include "winapi/user32/messages/message_send.hpp"
 #include "winapi/user32/user32_ext.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/hwnd_registry.hpp"
+#include "winapi/user32/windows/window_publication.hpp"
 #include "winapi/kernel32/memory/remote_memory.hpp"
 #include <unistd.h>
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "windowing/messages/message_queue.hpp"
 #include <atomic>
 #include <algorithm>
@@ -20,7 +23,7 @@
 #include <cstdio>
 #include <optional>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 static inline bool diag_logs_enabled() noexcept {
     static const bool enabled = (std::getenv("VITREO_ENABLE_DIAG_LOGS") != nullptr);
@@ -197,6 +200,7 @@ bool ShowWindowManager::show_window(windowing::HWND hwnd, int cmd_show) {
     const auto set_visible_state = [&](bool visible) {
         if (!commit([&](windowing::WindowData& live) {
             live.visible = visible;
+            live.host_visibility_pending = false;  // the screen follows now
             if (visible) live.style |= windowing::WS::VISIBLE;
             else live.style &= ~windowing::WS::VISIBLE;
         })) return false;
@@ -213,18 +217,21 @@ bool ShowWindowManager::show_window(windowing::HWND hwnd, int cmd_show) {
     };
     const auto set_state_bits = [&](bool minimized, bool maximized) {
         if (!refresh()) return false;
-        // Measured EVENT_SYSTEM_MINIMIZESTART/END ordering is retained; the
-        // notification can reenter USER32, so reacquire for the final commit.
-        if (minimized != win->minimized && m_user32_ext_mgr != nullptr) {
-            m_user32_ext_mgr->notify_win_event(minimized ? 0x0016u : 0x0017u, hwnd);
-        }
-        return commit([&](windowing::WindowData& live) {
+        const bool changes = minimized != win->minimized;
+        if (!commit([&](windowing::WindowData& live) {
             live.minimized = minimized;
             live.maximized = !minimized && maximized;
             live.style &= ~(windowing::WS::MINIMIZE | windowing::WS::MAXIMIZE);
             if (live.minimized) live.style |= windowing::WS::MINIMIZE;
             else if (live.maximized) live.style |= windowing::WS::MAXIMIZE;
-        });
+        })) return false;
+        // The new state is there for whoever hears EVENT_SYSTEM_MINIMIZESTART
+        // or END, in any process. A hook can reenter USER32.
+        publish_window_attributes(m_hwnd_mgr, hwnd);
+        if (changes && m_user32_ext_mgr != nullptr) {
+            m_user32_ext_mgr->notify_win_event(minimized ? 0x0016u : 0x0017u, hwnd);
+        }
+        return refresh();
     };
     const auto send_size = [&](u64 size_type) {
         if (!refresh()) return false;
@@ -402,8 +409,11 @@ bool ShowWindowManager::set_window_placement(
     const auto committed = m_hwnd_mgr.update_geometry(hwnd, [&](windowing::WindowData& win) {
         constexpr u32 WS_EX_TOOLWINDOW = 0x00000080u;
         windowing::Rect bounds{monitor.work_left, monitor.work_top, monitor.work_right, monitor.work_bottom};
-        if ((win.parent == windowing::HWND_DESKTOP || win.parent == windowing::NULL_HWND) &&
-            (win.ex_style & WS_EX_TOOLWINDOW) == 0) {
+        // Learn (WINDOWPLACEMENT Remarks): a top-level window without
+        // WS_EX_TOOLWINDOW gives rcNormalPosition in workspace coordinates.
+        const bool workspace = (win.style & windowing::WS::CHILD) == 0 &&
+                               (win.ex_style & WS_EX_TOOLWINDOW) == 0;
+        if (workspace) {
             bounds = {0, 0, monitor.work_right - monitor.work_left, monitor.work_bottom - monitor.work_top};
         }
         const bool offscreen = normal_rect.right <= bounds.left || normal_rect.left >= bounds.right ||
@@ -415,6 +425,13 @@ bool ShowWindowManager::set_window_placement(
             const i32 left = std::clamp(normal_rect.left, bounds.left, max_left);
             const i32 top = std::clamp(normal_rect.top, bounds.top, max_top);
             normal_rect = {left, top, left + width, top + height};
+        }
+        if (workspace) {
+            // Workspace -> screen: the work area's inset from its monitor.
+            const i32 dx = monitor.work_left - monitor.left;
+            const i32 dy = monitor.work_top - monitor.top;
+            normal_rect = {normal_rect.left + dx, normal_rect.top + dy,
+                           normal_rect.right + dx, normal_rect.bottom + dy};
         }
         i32 nc_width = win.normal_rect.width() - win.normal_client_rect.width();
         i32 nc_height = win.normal_rect.height() - win.normal_client_rect.height();
@@ -474,11 +491,18 @@ bool ShowWindowManager::update_window(windowing::HWND hwnd) {
         paint_msg.hwnd    = hwnd;
         paint_msg.message = windowing::WM::PAINT;
         m_msgloop_mgr->dispatch_message(paint_msg);
-        return true;
     }
-
-    // An empty update region makes UpdateWindow a successful no-op. Windows
-    // does not post a speculative WM_PAINT in this case.
+    // The children are brought up to date too, after the window itself
+    // (measured, ownerdraw_static_repaint_probe: right after
+    // UpdateWindow(parent) its owner-drawn static has no update region left
+    // and its WM_DRAWITEM has been sent). An empty update region anywhere is
+    // a no-op; Windows posts no speculative WM_PAINT.
+    if (m_paint_mgr && m_msgloop_mgr) {
+        for (const windowing::HWND child : m_hwnd_mgr.enum_children(hwnd)) {
+            const windowing::WindowData* c = m_hwnd_mgr.find(child);
+            if (c != nullptr && c->visible) (void)update_window(child);
+        }
+    }
     return true;
 }
 
@@ -526,7 +550,7 @@ bool ShowWindowManager::is_window_visible(windowing::HWND hwnd) const {
         return false;
     }
 
-    // Walk parent chain — if any ancestor is invisible, return false.
+    // Walk parent chain -- if any ancestor is invisible, return false.
     // A foreign parent is resolved through the capsule HWND registry.
     windowing::HWND current = win->parent;
     while (current != windowing::HWND_DESKTOP && current != windowing::NULL_HWND) {
@@ -557,7 +581,7 @@ bool ShowWindowManager::is_window_visible(windowing::HWND hwnd) const {
 /// tooltip appearing next to the mouse messages around it.
 static void diag_note_show(windowing::HWND hwnd, u32 cmd, u32 style) {
     static std::FILE* const f = [] () -> std::FILE* {
-        const char* path = std::getenv("VITREO_MOUSE_DIAG");
+        const char* path = switches::diag::mouse_diag.c_str();
         if (path == nullptr || *path == '\0') return nullptr;
         return std::fopen((std::string(path) + ".show").c_str(), "w");
     }();
@@ -571,7 +595,8 @@ void impl_ShowWindow(Marshaler& m, ShowWindowManager& sm) {
     auto hwnd = static_cast<windowing::HWND>(m.arg(0));
     hwnd = resolve_zero_hwnd(sm.hwnd_mgr(), hwnd);
     auto cmd_show = static_cast<int>(m.arg(1));
-    if (std::getenv("VITREO_WIN_DIAG")) {
+    static const bool win_diag_on = std::getenv("VITREO_WIN_DIAG") != nullptr;
+    if (win_diag_on) {
         // The caller matters as much as the command: "who hid this window"
         // is not answerable from the hwnd and cmd alone, and a guest that
         // hides its own main window is indistinguishable from Vitreo doing
@@ -699,6 +724,7 @@ void impl_EnableWindow(Marshaler& m, ShowWindowManager& sm) {
         return;
     }
     bool prev_enabled = sm.enable_window(hwnd, enable);
+    publish_window_attributes(sm.hwnd_mgr(), hwnd);
 
     // Win32 contract: returns TRUE if window was previously *disabled*, FALSE otherwise
     m.set_return(prev_enabled ? 0u : 1u);
@@ -708,45 +734,41 @@ void impl_EnableWindow(Marshaler& m, ShowWindowManager& sm) {
 // Export Registration
 // =============================================================================
 
+namespace {
+
+// ShowWindow (2 args, stdcall_bytes=8)
+void user32_ShowWindow(Marshaler& m, ShowWindowManager& sm) {
+    if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE); m.set_return(0); return; }
+    impl_ShowWindow(m, sm);
+}
+
+// UpdateWindow (1 arg, stdcall_bytes=4)
+void user32_UpdateWindow(Marshaler& m, ShowWindowManager& sm) {
+    if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE); m.set_return(0); return; }
+    impl_UpdateWindow(m, sm);
+}
+
+// IsWindowVisible (1 arg, stdcall_bytes=4)
+void user32_IsWindowVisible(Marshaler& m, ShowWindowManager& sm) {
+    if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE); m.set_return(0); return; }
+    impl_IsWindowVisible(m, sm);
+}
+
+constexpr ExportRow<ShowWindowManager> kShowWindowExports[] = {
+    row<ShowWindowManager, user32_ShowWindow>("ShowWindow", 1, 8),
+    row<ShowWindowManager, impl_ShowWindowAsync>("ShowWindowAsync", 0, 8),
+    row<ShowWindowManager, user32_UpdateWindow>("UpdateWindow", 2, 4),
+    row<ShowWindowManager, user32_IsWindowVisible>("IsWindowVisible", 3, 4),
+    // EnableWindow (2 args, stdcall_bytes=8)
+    row<ShowWindowManager, impl_EnableWindow>("EnableWindow", 4, 8),
+};
+
+} // namespace
+
 DllExports make_show_window_exports(ShowWindowManager& sm) {
     DllExports exports;
-    // ShowWindow (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "ShowWindow", 1,
-        [&sm](Marshaler& m) {
-            if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE); m.set_return(0); return; }
-            impl_ShowWindow(m, sm);
-            },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "ShowWindowAsync", 0,
-        [&sm](Marshaler& m) { impl_ShowWindowAsync(m, sm); },
-        8
-    });
-    // UpdateWindow (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "UpdateWindow", 2,
-        [&sm](Marshaler& m) {
-        if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE); m.set_return(0); return; }
-        impl_UpdateWindow(m, sm); },
-        4
-    });
-    // IsWindowVisible (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "IsWindowVisible", 3,
-        [&sm](Marshaler& m) {
-        if (m.arg(0) == 0) { set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE); m.set_return(0); return; }
-        impl_IsWindowVisible(m, sm); },
-        4
-    });
-    // EnableWindow (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "EnableWindow", 4,
-        [&sm](Marshaler& m) { impl_EnableWindow(m, sm); },
-        8
-    });
+    append_rows(exports, kShowWindowExports, sm);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

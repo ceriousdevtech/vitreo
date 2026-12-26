@@ -12,7 +12,7 @@
 ///
 /// where xBytes is the byte offset of the element within the page's row. Learn
 /// prints the 2D 32bpp masks (xBytesMask 1010 1010 1000 1111, yMask 0101 0101
-/// 0111 0000) and draws the rest; every mask below was MEASURED on Windows
+/// 0111 0000) and draws the rest; every mask below was measured on Windows
 /// (WARP): tools/oracle_probe/d3d11_texmap_probe [swz] writes one element at
 /// every power-of-two offset of a mapping and locates it through a GPU copy,
 /// for elements of 1, 2, 4, 8 and 16 bytes (BC1/BC4 blocks behave as 8-byte

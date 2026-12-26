@@ -7,14 +7,15 @@
 #include <capsule/vfs/vfs.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <ipc/ipc_gate.hpp>
-#include <winapi/kernel32/memory/file_mapping.hpp>
+#include <winapi/system/ntdll/vm/file_mapping.hpp>
+#include <winapi/kernel32/memory/file_mapping_exports.hpp>
 #include <winapi/kernel32/memory/virtual_query.hpp>
-#include <winapi/kernel32/memory/memory.hpp>
-#include <winapi/kernel32/filesystem/file.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/vm/memory.hpp>
+#include <winapi/system/ntdll/io/file.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <winapi/kernel32/kernel32_ext.hpp>
-#include <winapi/kernel32/synchronization/sync.hpp>
+#include <winapi/system/ntdll/sync/sync.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <array>
@@ -111,6 +112,32 @@ TEST_F(FileMappingTest, TablesSurviveConcurrentCreateOpenDuplicateMapClose) {
 // =============================================================================
 // CreateFileMappingW Tests
 // =============================================================================
+
+// With the JIT view, views the system places go where translated code reaches
+// them directly; both of a section's views stay the same memory.
+TEST(FileMappingJitViewTest, SystemPlacedViewsLieInTheJitView) {
+    GuestMemory memory;
+    ASSERT_TRUE(memory.enable_linear_reservation(usize{1} << 41));
+    ASSERT_TRUE(memory.enable_linear_hardware_protection());
+    ASSERT_TRUE(memory.enable_linear_jit_view());
+    memory.set_maximum_user_address(0x7FFF'FFFE'FFFFull);
+    HandleTable handles;
+    FileMappingManager manager(handles, memory, 0x7FFF'FFFE'FFFFull);
+    const Handle section = manager.create_file_mapping(
+        FILE_MAPPING_INVALID_FILE, 0x04 /*PAGE_READWRITE*/, 0x10000, "");
+    ASSERT_NE(section, NULL_HANDLE);
+    const GuestAddr a = manager.map_view_of_file(section, 0x2 /*FILE_MAP_WRITE*/, 0, 0);
+    const GuestAddr b = manager.map_view_of_file(section, 0x2, 0, 0);
+    ASSERT_GE(a, kLinearJitViewLow);
+    ASSERT_GE(b, kLinearJitViewLow);
+    ASSERT_NE(a, b);
+    ASSERT_TRUE(memory.write_u32(a + 16, 0x1234'5678u).is_ok());
+    EXPECT_EQ(*reinterpret_cast<volatile u32*>(b + 16), 0x1234'5678u);
+    EXPECT_TRUE(memory.linear_jit_view_coherent(a, a + 0x10000));
+    EXPECT_TRUE(memory.linear_jit_view_coherent(b, b + 0x10000));
+    EXPECT_TRUE(manager.unmap_view_of_file(a));
+    EXPECT_TRUE(manager.unmap_view_of_file(b));
+}
 
 TEST_F(FileMappingTest, CreateAnonymous_ReturnsValidHandle) {
     Handle h = mgr->create_file_mapping(FILE_MAPPING_INVALID_FILE, 0x04, 0x1000, "");
@@ -891,6 +918,51 @@ TEST_F(FileMappingTest, PlaceholderViewRoundTripsThroughPreservingUnmap) {
     EXPECT_TRUE(mgr->unmap_view_of_file2(second, 0, vmm));
 }
 
+// Windows maps views at 4 KiB granularity into split placeholders at any
+// 4 KiB section offset, with PAGE_READONLY and PAGE_WRITECOPY alike
+// (tools/oracle_probe/mapview3_granularity_probe.expected: every view1/view2
+// succeeds and reads the section bytes at its offset). CoreCLR's image loader
+// depends on it. The host aliases only whole 16 KiB pages, so these views are
+// guest-page-granular copies; they must not disturb the neighbouring
+// placeholder.
+TEST_F(FileMappingTest, PlaceholderViewsAtGuestPageGranularity) {
+    VirtualMemoryManager vmm(*mem);
+    constexpr u64 kSection = 0x80000;
+    const Handle section = mgr->create_file_mapping(
+        FILE_MAPPING_INVALID_FILE, PAGE_READWRITE, kSection, "");
+    ASSERT_NE(section, NULL_HANDLE);
+    const GuestAddr writer = mgr->map_view_of_file(section, 0x0006, 0, 0);
+    ASSERT_NE(writer, 0u);
+    for (u32 page = 0; page < kSection / 0x1000; ++page) {
+        ASSERT_TRUE(mem->write_u8(writer + page * 0x1000, static_cast<u8>(page)).is_ok());
+    }
+
+    const u64 base = vmm.virtual_alloc2(0, 0x40000,
+                                        MEM_RESERVE | MEM_RESERVE_PLACEHOLDER,
+                                        PAGE_NOACCESS);
+    ASSERT_NE(base, 0u);
+    ASSERT_TRUE(vmm.virtual_free(base, 0x1000,
+                                 MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER));
+    // "prot=0x2 off=0x13000 ... view1=1 ... byte=0x13 view2=1 ... byte=0x15"
+    const GuestAddr view1 = mgr->map_view_of_file3(
+        section, static_cast<GuestAddr>(base), 0x13000, 0x1000,
+        MEM_REPLACE_PLACEHOLDER, PAGE_READONLY, vmm);
+    ASSERT_EQ(view1, base);
+    EXPECT_EQ(mem->read_u8(view1).value_or(0xEE), 0x13u);
+    const GuestAddr view2 = mgr->map_view_of_file3(
+        section, static_cast<GuestAddr>(base + 0x1000), 0x14000, 0x3f000,
+        MEM_REPLACE_PLACEHOLDER, PAGE_WRITECOPY, vmm);
+    ASSERT_EQ(view2, base + 0x1000);
+    EXPECT_EQ(mem->read_u8(view2 + 0x1000).value_or(0xEE), 0x15u);
+    // A copy-on-write store stays private to the view.
+    ASSERT_TRUE(mem->write_u8(view2, 0x77).is_ok());
+    EXPECT_EQ(mem->read_u8(writer + 0x14000).value_or(0), 0x14u);
+
+    EXPECT_TRUE(mgr->unmap_view_of_file(view1));
+    EXPECT_TRUE(mgr->unmap_view_of_file(view2));
+    EXPECT_TRUE(mgr->unmap_view_of_file(writer));
+}
+
 TEST_F(FileMappingTest, PreservingUnmapRejectsOrdinaryView) {
     VirtualMemoryManager vmm(*mem);
     const Handle mapping = mgr->create_file_mapping(
@@ -1163,9 +1235,9 @@ TEST(FileMappingFootprintTest,
     EXPECT_LE(host_pages_with_data(cow_host, kSize), kBudget);
 }
 
-// A SEC_RESERVE section has no shm until it is transferred. Promotion must
-// carry only pages the guest committed and wrote, not a zero-filled copy of
-// the whole section.
+// A SEC_RESERVE section's shm is zero-fill-on-demand: a transfer must carry
+// only pages the guest committed and wrote, not a zero-filled copy of the
+// whole section.
 TEST(FileMappingFootprintTest, SecReserveTransferCopiesOnlyWrittenPages) {
     if (!ipc::ipc_enabled()) {
         GTEST_SKIP() << "disabled by VITREO_IPC=0";
@@ -1186,8 +1258,9 @@ TEST(FileMappingFootprintTest, SecReserveTransferCopiesOnlyWrittenPages) {
         section, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0);
     ASSERT_NE(view, 0u);
     constexpr u64 kWrite = 16ull << 20;
-    ASSERT_TRUE(mappings.commit_reserved_view_pages(
-        view + kWrite, 0x1000, PAGE_READWRITE));
+    ASSERT_EQ(mappings.commit_reserved_view_pages(
+                  view + kWrite, 0x1000, PAGE_READWRITE),
+              ViewProtectResult::Success);
     ASSERT_TRUE(memory.write_u32(view + kWrite + 8, 0x5EC0FFEEu).is_ok());
 
     const auto transfer = mappings.prepare_transferred_handle(
@@ -1373,10 +1446,10 @@ TEST_F(FileMappingTest, MultipleViewsShareData) {
     auto wr = mem->write_u32(v1, 0x12345678);
     EXPECT_FALSE(wr.is_err());
 
-    // Unmap the first view — this syncs data back to the backing store
+    // Unmap the first view -- this syncs data back to the backing store
     EXPECT_TRUE(mgr->unmap_view_of_file(v1));
 
-    // Map a second view — backing data should contain the written value
+    // Map a second view -- backing data should contain the written value
     GuestAddr v2 = mgr->map_view_of_file(h, 0x0006, 0, 0);
     ASSERT_NE(v2, 0u);
 
@@ -1519,6 +1592,167 @@ TEST_F(FileMappingTest, SecReserveViewIsReservedUntilVirtualAllocCommit) {
     EXPECT_EQ(info.state, MEM_RESERVE);
     EXPECT_EQ(info.protect, 0u);
     EXPECT_EQ(info.allocation_base, view);
+}
+
+// Commitment and contents of a SEC_RESERVE section belong to the SECTION,
+// not to the view they were made through. Every value below is a line of
+// tools/oracle_probe/sec_reserve_views_probe.expected (x64; the x86 file is
+// identical apart from ptr_size and the 256 MiB section). CoreCLR's
+// executable allocator commits through an RX view and writes code through a
+// second RW view of the same pages; with private per-view pages that write
+// faulted and CoreCLR died in EEStartup.
+TEST_F(FileMappingTest, SecReserveCommitIsSharedByEveryViewOfTheSection) {
+    constexpr u32 SEC_RESERVE = 0x04000000u;
+    constexpr u32 FILE_MAP_WRITE = 0x0002;
+    constexpr u32 FILE_MAP_READ = 0x0004;
+    constexpr u32 FILE_MAP_EXECUTE = 0x0020;
+    constexpr u64 kView = 0x100000;
+    const Handle h = mgr->create_file_mapping(
+        FILE_MAPPING_INVALID_FILE, PAGE_EXECUTE_READWRITE | SEC_RESERVE,
+        0x20000000000ull, "");
+    ASSERT_NE(h, NULL_HANDLE);
+
+    VirtualMemoryManager vmm(*mem);
+    vmm.set_file_mapping_manager(mgr.get());
+    vmm.set_mapped_view_probe([this](GuestAddr a, u64 n) {
+        return mgr->range_within_mapped_view(a, n);
+    });
+    VirtualQueryManager vqm(*mem, &vmm, mgr.get());
+    struct Q {
+        u32 state;
+        u32 protect;
+        u32 alloc_protect;
+        u64 region;
+    };
+    const auto q = [&](GuestAddr at) {
+        MemoryBasicInformation info{};
+        EXPECT_EQ(vqm.virtual_query(at, info), sizeof(info));
+        EXPECT_EQ(info.type, 0x40000u);  // MEM_MAPPED
+        return Q{info.state, info.protect, info.allocation_protect,
+                 info.region_size};
+    };
+    const auto expect_q = [&](GuestAddr at, u32 state, u32 protect,
+                              u32 alloc_protect, u64 region) {
+        const Q got = q(at);
+        EXPECT_EQ(got.state, state) << std::hex << at;
+        EXPECT_EQ(got.protect, protect) << std::hex << at;
+        EXPECT_EQ(got.alloc_protect, alloc_protect) << std::hex << at;
+        EXPECT_EQ(got.region, region) << std::hex << at;
+    };
+
+    const GuestAddr a = mgr->map_view_of_file(
+        h, FILE_MAP_EXECUTE | FILE_MAP_READ | FILE_MAP_WRITE, 0, kView);
+    const GuestAddr b =
+        mgr->map_view_of_file(h, FILE_MAP_READ | FILE_MAP_WRITE, 0, kView);
+    ASSERT_NE(a, 0u);
+    ASSERT_NE(b, 0u);
+    // "A[0] reserved" / "B[0] reserved"
+    expect_q(a, MEM_RESERVE, 0, PAGE_EXECUTE_READWRITE, 0x100000);
+    expect_q(b, MEM_RESERVE, 0, PAGE_READWRITE, 0x100000);
+
+    // "VirtualAlloc(A,0x10000,COMMIT,EXECUTE_READ) same=1"
+    ASSERT_EQ(vmm.virtual_alloc(a, 0x10000, MEM_COMMIT, PAGE_EXECUTE_READ), a);
+    expect_q(a, MEM_COMMIT, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE,
+             0x10000);
+    expect_q(a + 0x10000, MEM_RESERVE, 0, PAGE_EXECUTE_READWRITE, 0xf0000);
+    // "B[0] after commit via A": committed, with B's own map protection.
+    expect_q(b, MEM_COMMIT, PAGE_READWRITE, PAGE_READWRITE, 0x10000);
+    expect_q(b + 0x10000, MEM_RESERVE, 0, PAGE_READWRITE, 0xf0000);
+    // "read B[0] after commit via A -> 0", "write B[0]=0x5a -> ok=1"
+    EXPECT_EQ(mem->read_u8(b).value_or(0xEE), 0u);
+    ASSERT_TRUE(mem->write_u8(b, 0x5a).is_ok());
+
+    // A view mapped after the commit sees it too.
+    const GuestAddr c =
+        mgr->map_view_of_file(h, FILE_MAP_READ | FILE_MAP_WRITE, 0, kView);
+    ASSERT_NE(c, 0u);
+    expect_q(c, MEM_COMMIT, PAGE_READWRITE, PAGE_READWRITE, 0x10000);
+    expect_q(c + 0x10000, MEM_RESERVE, 0, PAGE_READWRITE, 0xf0000);
+    ASSERT_TRUE(mem->write_u8(c + 2, 0xa5).is_ok());
+    // "read A[0] -> 90", "read A[2] -> 165", "read B[2] -> 165",
+    // "read C[0] -> 90"
+    EXPECT_EQ(mem->read_u8(a).value_or(0), 0x5au);
+    EXPECT_EQ(mem->read_u8(a + 2).value_or(0), 0xa5u);
+    EXPECT_EQ(mem->read_u8(b + 2).value_or(0), 0xa5u);
+    EXPECT_EQ(mem->read_u8(c).value_or(0), 0x5au);
+
+    // "VirtualAlloc(B,0x20000,COMMIT,READWRITE) same=1": overlapping commit
+    // keeps the contents of pages already committed.
+    ASSERT_EQ(vmm.virtual_alloc(b, 0x20000, MEM_COMMIT, PAGE_READWRITE), b);
+    EXPECT_EQ(mem->read_u8(a).value_or(0), 0x5au);
+    EXPECT_EQ(mem->read_u8(c + 2).value_or(0), 0xa5u);
+    expect_q(a, MEM_COMMIT, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE,
+             0x10000);
+    expect_q(a + 0x10000, MEM_COMMIT, PAGE_EXECUTE_READWRITE,
+             PAGE_EXECUTE_READWRITE, 0x10000);
+    expect_q(b, MEM_COMMIT, PAGE_READWRITE, PAGE_READWRITE, 0x20000);
+    expect_q(b + 0x10000, MEM_COMMIT, PAGE_READWRITE, PAGE_READWRITE,
+             0x10000);
+    expect_q(c + 0x10000, MEM_COMMIT, PAGE_READWRITE, PAGE_READWRITE,
+             0x10000);
+    // "write C[0x10000]=0x77", "read A[0x10000] -> 119"
+    ASSERT_TRUE(mem->write_u8(c + 0x10000, 0x77).is_ok());
+    EXPECT_EQ(mem->read_u8(a + 0x10000).value_or(0), 0x77u);
+
+    // "D=MapViewOfFile(R, offset 0x10000)": same pages at another offset.
+    const GuestAddr d = mgr->map_view_of_file(h, FILE_MAP_READ, 0x10000,
+                                              0x10000);
+    ASSERT_NE(d, 0u);
+    expect_q(d, MEM_COMMIT, PAGE_READONLY, PAGE_READONLY, 0x10000);
+    EXPECT_EQ(mem->read_u8(d).value_or(0), 0x77u);
+
+    // A read-only view refuses a writable commit, takes a read-only one.
+    const GuestAddr e = mgr->map_view_of_file(h, FILE_MAP_READ, 0, kView);
+    ASSERT_NE(e, 0u);
+    EXPECT_EQ(vmm.virtual_alloc(e + 0x40000, 0x1000, MEM_COMMIT,
+                                PAGE_READWRITE),
+              0u);
+    EXPECT_EQ(vmm.take_last_alloc_error(),
+              error_codes::ERROR_INVALID_PARAMETER);
+    EXPECT_EQ(vmm.virtual_alloc(e + 0x40000, 0x1000, MEM_COMMIT,
+                                PAGE_READONLY),
+              e + 0x40000);
+    expect_q(a + 0x40000, MEM_COMMIT, PAGE_EXECUTE_READWRITE,
+             PAGE_EXECUTE_READWRITE, 0x1000);
+
+    // Protection changes stay per view.
+    u32 old = 0;
+    EXPECT_EQ(mgr->virtual_protect_view(b, 0x1000, PAGE_READONLY, &old),
+              ViewProtectResult::Success);
+    EXPECT_EQ(old, PAGE_READWRITE);
+    expect_q(a, MEM_COMMIT, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE,
+             0x10000);
+    expect_q(b, MEM_COMMIT, PAGE_READONLY, PAGE_READWRITE, 0x1000);
+    expect_q(c, MEM_COMMIT, PAGE_READWRITE, PAGE_READWRITE, 0x20000);
+
+    // An R|W view refuses an executable commit; nothing is committed.
+    EXPECT_EQ(vmm.virtual_alloc(b + 0x50000, 0x1000, MEM_COMMIT,
+                                PAGE_EXECUTE_READWRITE),
+              0u);
+    EXPECT_EQ(vmm.take_last_alloc_error(),
+              error_codes::ERROR_INVALID_PARAMETER);
+    expect_q(a + 0x50000, MEM_RESERVE, 0, PAGE_EXECUTE_READWRITE, 0xb0000);
+
+    // "VirtualFree(A,DECOMMIT) ok=0 gle=87": view pages are never decommitted.
+    (void)vmm.take_last_alloc_error();
+    EXPECT_FALSE(vmm.virtual_free(a, 0x1000, MEM_DECOMMIT));
+    EXPECT_EQ(vmm.take_last_alloc_error(),
+              error_codes::ERROR_INVALID_PARAMETER);
+    expect_q(a, MEM_COMMIT, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE,
+             0x10000);
+
+    // Pages stay committed, with their contents, after every view is gone.
+    for (const GuestAddr v : {a, b, c, d, e}) {
+        ASSERT_TRUE(mgr->unmap_view_of_file(v));
+    }
+    const GuestAddr g =
+        mgr->map_view_of_file(h, FILE_MAP_READ | FILE_MAP_WRITE, 0, kView);
+    ASSERT_NE(g, 0u);
+    expect_q(g, MEM_COMMIT, PAGE_READWRITE, PAGE_READWRITE, 0x20000);
+    expect_q(g + 0x20000, MEM_RESERVE, 0, PAGE_READWRITE, 0x20000);
+    EXPECT_EQ(mem->read_u8(g).value_or(0), 0x5au);
+    EXPECT_EQ(mem->read_u8(g + 0x10000).value_or(0), 0x77u);
+    EXPECT_TRUE(mgr->unmap_view_of_file(g));
 }
 
 // Audit 01: SEC_LARGE_PAGES without SeLockMemoryPrivilege → ERROR_PRIVILEGE_NOT_HELD.

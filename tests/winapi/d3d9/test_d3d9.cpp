@@ -42,26 +42,26 @@ TEST(D3D9GammaRamp, IdentityAndRgba8Pack) {
 // every case pins the winding as well as the cull mode.
 TEST(D3D9CullTranslation, NoneCullsNothing) {
     const auto result = translate_d3d9_cull_mode(D3DCULL_NONE);
-    EXPECT_EQ(result.cull_mode, graphics::BackendCullMode::None);
+    EXPECT_EQ(result.cull_mode, ::vitreo::graphics::BackendCullMode::None);
     EXPECT_FALSE(result.front_counter_clockwise);
 }
 
 TEST(D3D9CullTranslation, ClockwiseDiscardsTheFrontFace) {
     const auto result = translate_d3d9_cull_mode(D3DCULL_CW);
     EXPECT_FALSE(result.front_counter_clockwise);
-    EXPECT_EQ(result.cull_mode, graphics::BackendCullMode::Front);
+    EXPECT_EQ(result.cull_mode, ::vitreo::graphics::BackendCullMode::Front);
 }
 
 TEST(D3D9CullTranslation, CounterClockwiseDiscardsTheBackFace) {
     const auto result = translate_d3d9_cull_mode(D3DCULL_CCW);
     EXPECT_FALSE(result.front_counter_clockwise);
-    EXPECT_EQ(result.cull_mode, graphics::BackendCullMode::Back);
+    EXPECT_EQ(result.cull_mode, ::vitreo::graphics::BackendCullMode::Back);
 }
 
 TEST(D3D9CullTranslation, OutOfRangeValuesCullNothing) {
     for (const u32 mode : {0u, 4u, 0xFFFFFFFFu}) {
         const auto result = translate_d3d9_cull_mode(mode);
-        EXPECT_EQ(result.cull_mode, graphics::BackendCullMode::None) << mode;
+        EXPECT_EQ(result.cull_mode, ::vitreo::graphics::BackendCullMode::None) << mode;
     }
 }
 
@@ -69,7 +69,7 @@ TEST(D3D9CullTranslation, OutOfRangeValuesCullNothing) {
 // face, so a frontend that forgets to set the winding cannot silently invert
 // culling.
 TEST(D3D9CullTranslation, MatchesBackendDrawCallDefaultWinding) {
-    const graphics::BackendDrawCall call{};
+    const ::vitreo::graphics::BackendDrawCall call{};
     EXPECT_EQ(translate_d3d9_cull_mode(D3DCULL_CCW).front_counter_clockwise,
               call.front_counter_clockwise);
 }
@@ -150,12 +150,12 @@ TEST(D3D9BumpLuminanceFormatTest, ExpandsMixedSignedAndUnsignedChannels) {
 
 TEST(D3D9ShaderContractTest,
      HybridPreTransformedVertexUsesMetalPixelCenterOffset) {
-    graphics::FFPipelineState state{};
-    state.fvf_flags = graphics::fvf::XYZRHW | graphics::fvf::DIFFUSE;
+    ::vitreo::graphics::FFPipelineState state{};
+    state.fvf_flags = ::vitreo::graphics::fvf::XYZRHW | ::vitreo::graphics::fvf::DIFFUSE;
     state.lighting_enabled = false;
 
     const std::string vertex =
-        graphics::generate_ff_vertex_for_sm3_varyings(state, {0}, {});
+        ::vitreo::graphics::generate_ff_vertex_for_sm3_varyings(state, {0}, {});
     EXPECT_NE(vertex.find("in.position.xy + float2(0.5, 0.5)"),
               std::string::npos) << vertex;
     EXPECT_EQ(vertex.find("in.position.xy - float2(0.5, 0.5)"),

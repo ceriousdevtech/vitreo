@@ -12,7 +12,7 @@
 
 #include <cstring>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d9 {
 namespace {
 
 /// 4 * (1 + args): `this` plus the declared arguments.
@@ -57,6 +57,13 @@ constexpr D3D9MethodDesc DIRECT3D9_METHODS[] = {
     {"GetDeviceCaps", pop(3)},
     {"GetAdapterMonitor", pop(1)},
     {"CreateDevice", pop(6)},
+    // IDirect3D9Ex (SDK shared\d3d9.h DECLARE_INTERFACE_(IDirect3D9Ex,
+    // IDirect3D9)): reachable only on an object Direct3DCreate9Ex made.
+    {"GetAdapterModeCountEx", pop(2)},   /* UINT, D3DDISPLAYMODEFILTER* */
+    {"EnumAdapterModesEx", pop(4)},      /* UINT, FILTER*, UINT, MODEEX* */
+    {"GetAdapterDisplayModeEx", pop(3)}, /* UINT, MODEEX*, ROTATION* */
+    {"CreateDeviceEx", pop(7)},          /* .., pp, MODEEX*, Device9Ex** */
+    {"GetAdapterLUID", pop(2)},          /* UINT, LUID* */
 };
 
 constexpr D3D9MethodDesc DEVICE_METHODS[] = {
@@ -177,6 +184,24 @@ constexpr D3D9MethodDesc DEVICE_METHODS[] = {
     {"DrawTriPatch", pop(3)},
     {"DeletePatch", pop(1)},
     {"CreateQuery", pop(2)},
+    // IDirect3DDevice9Ex (SDK shared\d3d9.h): slots 119..133, reachable only
+    // on a device IDirect3D9Ex::CreateDeviceEx (or CreateDevice on an Ex
+    // factory) made.
+    {"SetConvolutionMonoKernel", pop(4)},  /* UINT, UINT, float*, float* */
+    {"ComposeRects", pop(8)},              /* src, dst, vb, UINT, vb, op, int, int */
+    {"PresentEx", pop(5)},                 /* RECT*, RECT*, HWND, RGNDATA*, DWORD */
+    {"GetGPUThreadPriority", pop(1)},      /* INT* */
+    {"SetGPUThreadPriority", pop(1)},      /* INT */
+    {"WaitForVBlank", pop(1)},             /* UINT */
+    {"CheckResourceResidency", pop(2)},    /* IDirect3DResource9**, UINT32 */
+    {"SetMaximumFrameLatency", pop(1)},    /* UINT */
+    {"GetMaximumFrameLatency", pop(1)},    /* UINT* */
+    {"CheckDeviceState", pop(1)},          /* HWND */
+    {"CreateRenderTargetEx", pop(9)},      /* W,H,Fmt,MS,Q,Lockable,pp,share,Usage */
+    {"CreateOffscreenPlainSurfaceEx", pop(7)}, /* W,H,Fmt,Pool,pp,share,Usage */
+    {"CreateDepthStencilSurfaceEx", pop(9)},   /* W,H,Fmt,MS,Q,Discard,pp,share,Usage */
+    {"ResetEx", pop(2)},                   /* D3DPRESENT_PARAMETERS*, MODEEX* */
+    {"GetDisplayModeEx", pop(3)},          /* UINT, MODEEX*, ROTATION* */
 };
 
 constexpr D3D9MethodDesc SWAP_CHAIN_METHODS[] = {
@@ -188,6 +213,10 @@ constexpr D3D9MethodDesc SWAP_CHAIN_METHODS[] = {
     {"GetDisplayMode", pop(1)},
     {"GetDevice", pop(1)},
     {"GetPresentParameters", pop(1)},
+    // IDirect3DSwapChain9Ex (SDK shared\d3d9.h): slots 10..12.
+    {"GetLastPresentCount", pop(1)},  /* UINT* */
+    {"GetPresentStats", pop(1)},      /* D3DPRESENTSTATS* */
+    {"GetDisplayModeEx", pop(2)},     /* D3DDISPLAYMODEEX*, ROTATION* */
 };
 
 constexpr D3D9MethodDesc SURFACE_METHODS[] = {
@@ -350,12 +379,16 @@ constexpr InterfaceDesc INTERFACES[D3D9_INTERFACE_COUNT] = {
 
 // Vtable sizes are part of the ABI: a guest indexes the table by slot, so a
 // missing or extra entry misdirects every later call.
-static_assert(std::size(DIRECT3D9_METHODS) == 17,
-              "IDirect3D9 has 17 vtable slots");
-static_assert(std::size(DEVICE_METHODS) == 119,
-              "IDirect3DDevice9 has 119 vtable slots");
-static_assert(std::size(SWAP_CHAIN_METHODS) == 10,
-              "IDirect3DSwapChain9 has 10 vtable slots");
+// The IDirect3D9, IDirect3DDevice9 and IDirect3DSwapChain9 tables carry
+// their Ex extension after the base slots (one vtable serves both: the Ex
+// interfaces only append). QueryInterface hands the Ex IID out only on
+// objects of the Ex model.
+static_assert(std::size(DIRECT3D9_METHODS) == D3D9EX_FIRST_SLOT + 5,
+              "IDirect3D9Ex has 17 + 5 vtable slots");
+static_assert(std::size(DEVICE_METHODS) == D3D9EX_DEVICE_FIRST_SLOT + 15,
+              "IDirect3DDevice9Ex has 119 + 15 vtable slots");
+static_assert(std::size(SWAP_CHAIN_METHODS) == D3D9EX_SWAP_CHAIN_FIRST_SLOT + 3,
+              "IDirect3DSwapChain9Ex has 10 + 3 vtable slots");
 static_assert(std::size(SURFACE_METHODS) == 17,
               "IDirect3DSurface9 has 17 vtable slots");
 static_assert(std::size(TEXTURE_METHODS) == 22,
@@ -380,8 +413,8 @@ static_assert(std::size(VOLUME_TEXTURE_METHODS) == 22,
               "IDirect3DVolumeTexture9 has 22 vtable slots");
 static_assert(std::size(VOLUME_METHODS) == 11,
               "IDirect3DVolume9 has 11 vtable slots");
-static_assert(std::size(DIRECT3D9_METHODS) == D3D9_METHOD_COUNT,
-              "D3D9_METHOD_COUNT must match the IDirect3D9 table");
+static_assert(D3D9EX_FIRST_SLOT == D3D9_METHOD_COUNT,
+              "D3D9_METHOD_COUNT is the IDirect3D9 base table");
 
 } // namespace
 
@@ -415,4 +448,4 @@ std::string d3d9_method_export_name(D3D9InterfaceId iface, usize slot) {
            methods[slot].name;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d9

@@ -31,7 +31,7 @@ struct NowPlayingInfo {
     std::string title;
     std::string artist;
     std::string album_artist;
-    /// SystemMediaTransportControlsDisplayUpdater.AppMediaId — the app's own
+    /// SystemMediaTransportControlsDisplayUpdater.AppMediaId -- the app's own
     /// identifier for the item; carried for hosts that can use it.
     std::string app_media_id;
     NowPlayingStatus status = NowPlayingStatus::Closed;

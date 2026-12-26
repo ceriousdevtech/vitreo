@@ -6,12 +6,15 @@
 #include "msftedit.hpp"
 
 #include "core/pe/os_version.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <atomic>
 #include <cstdio>
+#include <functional>
+#include <memory>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msftedit {
 
 namespace {
 
@@ -122,6 +125,41 @@ void undocumented(Marshaler& m, std::atomic_flag& flag, const char* api) {
     m.set_return(kENotImpl);
 }
 
+// What the window-procedure exports call: the native control's body, captured
+// by value from MsfteditServices at registration.
+struct MsfteditCtx {
+    std::function<void(Marshaler&, bool ansi)> control;
+};
+
+// Window procedures: WNDPROC is CALLBACK, 16 argument bytes on x86.
+void msftedit_RichEditWndProc(Marshaler& m, MsfteditCtx& c) { c.control(m, false); }
+
+void msftedit_RichEditANSIWndProc(Marshaler& m, MsfteditCtx& c) { c.control(m, true); }
+
+void msftedit_RichEdit10ANSIWndProc(Marshaler& m, MsfteditCtx& c) {
+    static std::atomic_flag reported = ATOMIC_FLAG_INIT;
+    report_unimplemented_once(reported, "RichEdit10ANSIWndProc",
+                              "Rich Edit 1.0 emulation differences (ANSI 4.1 behaviour used)");
+    c.control(m, true);
+}
+
+// void DisableOleinitCheck(void): turns off the control's check that OLE
+// is initialised. Vitreo's control has no such check, so there is nothing
+// to disable. The x86 export keeps its stdcall decoration.
+void msftedit_DisableOleinitCheck(Marshaler&) {}
+
+constexpr ExportRow<MsfteditCtx> kMsfteditExports[] = {
+    row<MsfteditCtx, msftedit_RichEditWndProc>("RichEditWndProc", 13, 16),
+    row<MsfteditCtx, msftedit_RichEditANSIWndProc>("RichEditANSIWndProc", 9, 16),
+    row<MsfteditCtx, msftedit_RichEdit10ANSIWndProc>("RichEdit10ANSIWndProc", 10, 16),
+    row<MsfteditCtx, CreateTextServices>("CreateTextServices", 4, 12),
+    row<MsfteditCtx, ShutdownTextServices>("ShutdownTextServices", 35, 4),
+    row<MsfteditCtx, DllGetVersion>("DllGetVersion", 12, 4),
+    row<MsfteditCtx, DllGetActivationFactory>("DllGetActivationFactory", 26, 8),
+    row<MsfteditCtx, msftedit_DisableOleinitCheck>("DisableOleinitCheck", 8, 0, Bits::X64),
+    row<MsfteditCtx, msftedit_DisableOleinitCheck>("_DisableOleinitCheck@0", 8, 0, Bits::X86),
+};
+
 } // namespace
 
 std::span<const MsfteditInterfaceId> msftedit_interface_ids() { return kInterfaceIds; }
@@ -131,27 +169,9 @@ DllExports create_msftedit_thunks(bool guest_is_64bit, MsfteditServices services
     auto add = [&](const char* name, u16 ordinal, u16 stdcall_bytes, ApiHandler handler) {
         exports.entries.push_back(ExportEntry{name, ordinal, std::move(handler), stdcall_bytes});
     };
-    auto control = services.control_proc;
-
-    // Window procedures: WNDPROC is CALLBACK, 16 argument bytes on x86.
-    add("RichEditWndProc", 13, 16, [control](Marshaler& m) { control(m, false); });
-    add("RichEditANSIWndProc", 9, 16, [control](Marshaler& m) { control(m, true); });
-    add("RichEdit10ANSIWndProc", 10, 16, [control](Marshaler& m) {
-        static std::atomic_flag reported = ATOMIC_FLAG_INIT;
-        report_unimplemented_once(reported, "RichEdit10ANSIWndProc",
-                                  "Rich Edit 1.0 emulation differences (ANSI 4.1 behaviour used)");
-        control(m, true);
-    });
-
-    add("CreateTextServices", 4, 12, CreateTextServices);
-    add("ShutdownTextServices", 35, 4, ShutdownTextServices);
-    add("DllGetVersion", 12, 4, DllGetVersion);
-    add("DllGetActivationFactory", 26, 8, DllGetActivationFactory);
-    // void DisableOleinitCheck(void): turns off the control's check that OLE
-    // is initialised. Vitreo's control has no such check, so there is nothing
-    // to disable. The x86 export keeps its stdcall decoration.
-    add(guest_is_64bit ? "DisableOleinitCheck" : "_DisableOleinitCheck@0", 8, 0,
-        [](Marshaler&) {});
+    append_rows(exports, kMsfteditExports,
+                std::make_shared<MsfteditCtx>(MsfteditCtx{services.control_proc}),
+                guest_is_64bit);
 
     struct Undocumented { const char* name; u16 ordinal; u16 bytes; };
     static constexpr Undocumented kUndocumented[] = {
@@ -180,4 +200,4 @@ DllExports create_msftedit_thunks(bool guest_is_64bit, MsfteditServices services
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msftedit

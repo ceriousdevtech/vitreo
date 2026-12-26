@@ -5,9 +5,8 @@
 /// gdiplus_fixture.hpp.
 ///
 /// Expected arrays are the Windows 11 output of
-/// tools/oracle_probe/gdiplus_geometry_probe.c (x64 .expected; the x86 run
-/// agrees within REAL rounding except where noted in
-/// .docs/contracts/gdiplus/geometry.md); the probe case name is quoted.
+/// tools/oracle_probe/gdiplus_geometry_probe.c (x64 .expected); the probe
+/// case name is quoted.
 
 #include "gdiplus_fixture.hpp"
 

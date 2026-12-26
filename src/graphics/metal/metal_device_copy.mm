@@ -50,6 +50,7 @@
 #include "graphics/metal/metal_backend_texture_3d.hpp"
 #include "graphics/metal/metal_transcode.hpp"
 #include "graphics/contracts/format_422.hpp"
+#include "graphics/contracts/format_emulated.hpp"
 
 using namespace vitreo;
 
@@ -63,9 +64,9 @@ namespace {
 /// 19.5.1, Learn D3D12_FEATURE_DATA_D3D12_OPTIONS8). Metal copies the
 /// level's own texels: such an extent is cut at the level's edge. Any
 /// other extent is left as given (and refused by the bounds checks).
-unsigned clamp_block_extent(unsigned origin, unsigned extent, unsigned level) {
+unsigned clamp_block_extent(unsigned origin, unsigned extent, unsigned level, unsigned block) {
     if (origin >= level) return extent;
-    const unsigned padded = (level + 3u) & ~3u;
+    const unsigned padded = (level + block - 1u) / block * block;
     if (extent > level - origin && extent <= padded - origin) {
         return level - origin;
     }
@@ -153,9 +154,19 @@ bool MetalDevice::copy_texture_buffer_region(
             td.pixel_format, level, slice, x, y, 0, width, height, 1, buffer,
             offset, row_pitch, 0, to_texture);
     }
+    if (is_emulated_storage(td.pixel_format)) {
+        if (samples > 1 || x >= level_width || y >= level_height ||
+            width > level_width - x || height > level_height - y) {
+            return false;
+        }
+        return copy_emulated_buffer_region(
+            static_cast<MetalBackendTexture2D*>(texture)->native_handle(),
+            td.pixel_format, level, slice, x, y, 0, width, height, 1, buffer,
+            offset, row_pitch, 0, to_texture);
+    }
     if (format.is_compressed) {
-        width = clamp_block_extent(x, width, level_width);
-        height = clamp_block_extent(y, height, level_height);
+        width = clamp_block_extent(x, width, level_width, compressed_block_extent(td.pixel_format).width);
+        height = clamp_block_extent(y, height, level_height, compressed_block_extent(td.pixel_format).height);
     }
     if (x >= level_width || y >= level_height || width > level_width - x ||
         height > level_height - y) {
@@ -166,8 +177,8 @@ bool MetalDevice::copy_texture_buffer_region(
                             : format.bytes_per_pixel;
     if (element == 0) return false;
     const u64 row_elements =
-        format.is_compressed ? (width + 3u) / 4u : width;
-    const u64 rows = format.is_compressed ? (height + 3u) / 4u : height;
+        format.is_compressed ? block_columns(td.pixel_format, width) : width;
+    const u64 rows = format.is_compressed ? block_rows(td.pixel_format, height) : height;
     const u64 row_bytes = row_elements * element * samples;
     const u64 span = (rows - 1) * row_pitch + row_bytes;
     const u64 buffer_bytes = buffer->desc().byte_width;
@@ -218,20 +229,110 @@ bool MetalDevice::copy_texture_buffer_region(
     }
     const usize at =
         static_cast<usize>(blit_offset) + blit_buffer->native_offset();
-    const usize image = static_cast<usize>(row_pitch * rows);
     if (to_texture) {
         queue.record_upload_texture(buffer_handle, texture_handle,
-                                    static_cast<usize>(row_pitch), image,
+                                    static_cast<usize>(row_pitch), 0,
                                     width, height, 1, level, slice, x, y, 0,
                                     0, at);
         return true;
     }
     queue.record_download_texture(texture_handle, level, slice, x, y, 0,
                                   width, height, 1, buffer_handle,
-                                  static_cast<usize>(row_pitch), image, at);
+                                  static_cast<usize>(row_pitch), 0, at);
     if (scratch) {
         return copy_buffer_region(buffer, offset, scratch.get(), 0, span);
     }
+    return true;
+}
+
+bool MetalDevice::copy_texture_plane_buffer_region(
+    BackendTexture2D* texture, bool stencil_plane, unsigned level,
+    unsigned slice, unsigned x, unsigned y, unsigned width, unsigned height,
+    BackendBuffer* buffer, u64 offset, u64 row_pitch, bool to_texture) {
+    if (!available() || texture == nullptr || buffer == nullptr ||
+        !texture->valid() || !buffer->valid() || width == 0 || height == 0) {
+        return false;
+    }
+    const auto& td = texture->desc();
+    if (std::max(1u, td.sample_count) > 1 || level >= td.mip_levels ||
+        slice >= std::max(1u, td.array_size)) {
+        return false;
+    }
+    const unsigned level_width = std::max(1u, td.width >> level);
+    const unsigned level_height = std::max(1u, td.height >> level);
+    if (x >= level_width || y >= level_height || width > level_width - x ||
+        height > level_height - y) {
+        return false;
+    }
+    // The plane's element size and the blit option naming it (MTLBlitOption:
+    // a combined format's copy names the plane).
+    u64 element = 0;
+    u32 options = MTLBlitOptionNone;
+    switch (format_table(td.pixel_format).mtl_pixel_format) {
+    case MTLPixelFormatDepth32Float:
+        if (stencil_plane) return false;
+        element = 4;
+        break;
+    case MTLPixelFormatDepth16Unorm:
+        if (stencil_plane) return false;
+        element = 2;
+        break;
+    case MTLPixelFormatStencil8:
+        if (!stencil_plane) return false;
+        element = 1;
+        break;
+    case MTLPixelFormatDepth32Float_Stencil8:
+        element = stencil_plane ? 1 : 4;
+        options = stencil_plane ? MTLBlitOptionStencilFromDepthStencil
+                                : MTLBlitOptionDepthFromDepthStencil;
+        break;
+    default:
+        return false;
+    }
+    const u64 row_bytes = u64{width} * element;
+    const u64 span = u64{height - 1} * row_pitch + row_bytes;
+    const u64 buffer_bytes = buffer->desc().byte_width;
+    if (row_pitch < row_bytes || row_pitch % element != 0 ||
+        offset > buffer_bytes || span > buffer_bytes - offset) {
+        return false;
+    }
+    auto* metal_texture = static_cast<MetalBackendTexture2D*>(texture);
+    void* texture_handle = metal_texture->native_handle();
+    if (texture_handle == nullptr) return false;
+    std::unique_ptr<BackendBuffer> scratch;
+    if (offset % element != 0) {
+        BackendBufferDesc scratch_desc{};
+        scratch_desc.byte_width = static_cast<usize>(span);
+        scratch = create_buffer(scratch_desc, nullptr);
+        if (!scratch) return false;
+        if (to_texture &&
+            !copy_buffer_region(scratch.get(), 0, buffer, offset, span)) {
+            return false;
+        }
+    }
+    auto* blit_buffer = scratch ? static_cast<MetalBackendBuffer*>(scratch.get())
+                                : static_cast<MetalBackendBuffer*>(buffer);
+    const u64 blit_offset = scratch ? 0 : offset;
+    if (to_texture) {
+        blit_buffer->note_gpu_bind();
+    } else {
+        blit_buffer->note_gpu_write();
+    }
+    void* buffer_handle = blit_buffer->native_handle();
+    if (buffer_handle == nullptr) return false;
+    const usize at = static_cast<usize>(blit_offset) + blit_buffer->native_offset();
+    auto& queue = MetalSubmitQueue::instance();
+    if (to_texture) {
+        queue.record_upload_texture(buffer_handle, texture_handle,
+                                    static_cast<usize>(row_pitch), 0, width,
+                                    height, 1, level, slice, x, y, 0, options,
+                                    at);
+        return true;
+    }
+    queue.record_download_texture(texture_handle, level, slice, x, y, 0, width,
+                                  height, 1, buffer_handle,
+                                  static_cast<usize>(row_pitch), 0, at, options);
+    if (scratch) return copy_buffer_region(buffer, offset, scratch.get(), 0, span);
     return true;
 }
 
@@ -267,9 +368,20 @@ bool MetalDevice::copy_texture_3d_buffer_region(
             td.pixel_format, level, 0, x, y, z, width, height, depth, buffer,
             offset, row_pitch, slice_pitch, to_texture);
     }
+    if (is_emulated_storage(td.pixel_format)) {
+        if (x >= level_width || y >= level_height || z >= level_depth ||
+            width > level_width - x || height > level_height - y ||
+            depth > level_depth - z) {
+            return false;
+        }
+        return copy_emulated_buffer_region(
+            static_cast<MetalBackendTexture3D*>(texture)->native_handle(),
+            td.pixel_format, level, 0, x, y, z, width, height, depth, buffer,
+            offset, row_pitch, slice_pitch, to_texture);
+    }
     if (format.is_compressed) {
-        width = clamp_block_extent(x, width, level_width);
-        height = clamp_block_extent(y, height, level_height);
+        width = clamp_block_extent(x, width, level_width, compressed_block_extent(td.pixel_format).width);
+        height = clamp_block_extent(y, height, level_height, compressed_block_extent(td.pixel_format).height);
     }
     if (x >= level_width || y >= level_height || z >= level_depth ||
         width > level_width - x || height > level_height - y ||
@@ -280,8 +392,8 @@ bool MetalDevice::copy_texture_3d_buffer_region(
                             ? compressed_block_bytes(td.pixel_format)
                             : format.bytes_per_pixel;
     if (element == 0) return false;
-    const u64 row_elements = format.is_compressed ? (width + 3u) / 4u : width;
-    const u64 rows = format.is_compressed ? (height + 3u) / 4u : height;
+    const u64 row_elements = format.is_compressed ? block_columns(td.pixel_format, width) : width;
+    const u64 rows = format.is_compressed ? block_rows(td.pixel_format, height) : height;
     const u64 row_bytes = row_elements * element;
     const u64 image_bytes = (rows - 1) * row_pitch + row_bytes;
     const u64 span = (depth - 1) * slice_pitch + image_bytes;
@@ -406,6 +518,79 @@ bool MetalDevice::copy_422_buffer_region(
     region.out_slice = slice_pitch;
     return record_transcode_422(format, false, texel_handle, texel_at,
                                 guest_handle, guest_at, region);
+}
+
+bool MetalDevice::copy_emulated_buffer_region(
+    void* texture, PixelFormat format, unsigned level, unsigned slice,
+    unsigned x, unsigned y, unsigned z, unsigned width, unsigned height,
+    unsigned depth, BackendBuffer* buffer, u64 offset, u64 row_pitch,
+    u64 slice_pitch, bool to_texture) {
+    const EmulatedFormat e = emulated_format(format);
+    if (texture == nullptr || e.codec == EmulatedCodec::None || width == 0 ||
+        height == 0 || depth == 0) {
+        return false;
+    }
+    // The guest side: tightly placed guest texels within each row.
+    const u64 row_bytes = static_cast<u64>(width) * e.guest_bytes;
+    const u64 image_bytes = (height - 1) * row_pitch + row_bytes;
+    if (depth == 1) slice_pitch = image_bytes;
+    const u64 span = (depth - 1) * slice_pitch + image_bytes;
+    const u64 buffer_bytes = buffer->desc().byte_width;
+    if (row_pitch < row_bytes || (depth > 1 && slice_pitch < image_bytes) ||
+        offset > buffer_bytes || span > buffer_bytes - offset) {
+        return false;
+    }
+    // The storage side: tightly packed storage texels.
+    const u64 texel_row = static_cast<u64>(width) * e.store_bytes;
+    const u64 texel_image = texel_row * height;
+    BackendBufferDesc scratch_desc{};
+    scratch_desc.byte_width = static_cast<usize>(texel_image * depth);
+    std::unique_ptr<BackendBuffer> scratch = create_buffer(scratch_desc, nullptr);
+    if (!scratch) return false;
+    auto* guest = static_cast<MetalBackendBuffer*>(buffer);
+    auto* texels = static_cast<MetalBackendBuffer*>(scratch.get());
+    if (to_texture) {
+        guest->note_gpu_bind();
+    } else {
+        guest->note_gpu_write();
+    }
+    texels->note_gpu_write();
+    void* guest_handle = guest->native_handle();
+    void* texel_handle = texels->native_handle();
+    if (guest_handle == nullptr || texel_handle == nullptr) return false;
+    const usize guest_at = static_cast<usize>(offset) + guest->native_offset();
+    const usize texel_at = texels->native_offset();
+    Transcode422Region region{};
+    region.width = width;
+    region.height = height;
+    region.depth = depth;
+    auto& queue = MetalSubmitQueue::instance();
+    if (to_texture) {
+        region.in_row = row_pitch;
+        region.in_slice = slice_pitch;
+        region.out_row = texel_row;
+        region.out_slice = texel_image;
+        if (!record_transcode_emulated(format, true, guest_handle, guest_at,
+                                       texel_handle, texel_at, region)) {
+            return false;
+        }
+        queue.record_upload_texture(texel_handle, texture,
+                                    static_cast<usize>(texel_row),
+                                    static_cast<usize>(texel_image), width,
+                                    height, depth, level, slice, x, y, z, 0,
+                                    texel_at);
+        return true;
+    }
+    queue.record_download_texture(texture, level, slice, x, y, z, width,
+                                  height, depth, texel_handle,
+                                  static_cast<usize>(texel_row),
+                                  static_cast<usize>(texel_image), texel_at);
+    region.in_row = texel_row;
+    region.in_slice = texel_image;
+    region.out_row = row_pitch;
+    region.out_slice = slice_pitch;
+    return record_transcode_emulated(format, false, texel_handle, texel_at,
+                                     guest_handle, guest_at, region);
 }
 
 bool MetalDevice::copy_texture_2d(BackendTexture2D* dst,
@@ -869,8 +1054,8 @@ bool MetalDevice::copy_texture_elements(const BackendTextureLocation& dst,
     }
     // The source box, in its own texels: whole blocks, or up to the edge.
     if (sf.is_compressed) {
-        width = clamp_block_extent(src.x, width, s.level_width);
-        height = clamp_block_extent(src.y, height, s.level_height);
+        width = clamp_block_extent(src.x, width, s.level_width, compressed_block_extent(s.format).width);
+        height = clamp_block_extent(src.y, height, s.level_height, compressed_block_extent(s.format).height);
     }
     if (src.x >= s.level_width || src.y >= s.level_height ||
         src.z >= s.level_depth || width > s.level_width - src.x ||
@@ -878,26 +1063,26 @@ bool MetalDevice::copy_texture_elements(const BackendTextureLocation& dst,
         return false;
     }
     if (sf.is_compressed &&
-        ((src.x % 4u) != 0 || (src.y % 4u) != 0 ||
-         ((width % 4u) != 0 && src.x + width != s.level_width) ||
-         ((height % 4u) != 0 && src.y + height != s.level_height))) {
+        ((src.x % compressed_block_extent(s.format).width) != 0 || (src.y % compressed_block_extent(s.format).height) != 0 ||
+         ((width % compressed_block_extent(s.format).width) != 0 && src.x + width != s.level_width) ||
+         ((height % compressed_block_extent(s.format).height) != 0 && src.y + height != s.level_height))) {
         return false;
     }
-    const unsigned elements_w = sf.is_compressed ? (width + 3u) / 4u : width;
-    const unsigned elements_h = sf.is_compressed ? (height + 3u) / 4u : height;
+    const unsigned elements_w = sf.is_compressed ? block_columns(s.format, width) : width;
+    const unsigned elements_h = sf.is_compressed ? block_rows(s.format, height) : height;
     // The same elements in the destination's units (19.5.1: a block box may
     // run into the padding past a small mip's virtual edge).
     unsigned dst_width = elements_w;
     unsigned dst_height = elements_h;
     if (df.is_compressed) {
-        if ((dst.x % 4u) != 0 || (dst.y % 4u) != 0 ||
+        if ((dst.x % compressed_block_extent(d.format).width) != 0 || (dst.y % compressed_block_extent(d.format).height) != 0 ||
             dst.x >= d.level_width || dst.y >= d.level_height) {
             return false;
         }
-        dst_width = std::min(elements_w * 4u, d.level_width - dst.x);
-        dst_height = std::min(elements_h * 4u, d.level_height - dst.y);
-        if ((dst_width + 3u) / 4u != elements_w ||
-            (dst_height + 3u) / 4u != elements_h) {
+        dst_width = std::min(elements_w * compressed_block_extent(d.format).width, d.level_width - dst.x);
+        dst_height = std::min(elements_h * compressed_block_extent(d.format).height, d.level_height - dst.y);
+        if (block_columns(d.format, dst_width) != elements_w ||
+            block_rows(d.format, dst_height) != elements_h) {
             return false;
         }
     }

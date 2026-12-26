@@ -3,7 +3,7 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 // JIT vs Interpreter parity tests (32-bit mode): shared fixture
 //
-// Runs the SAME x86 machine code through both the interpreter and the JIT,
+// Runs the same x86 machine code through both the interpreter and the JIT,
 // then diffs ALL CPU state (GPRs, flags, XMM, memory).  Any divergence is
 // a potential source of the Steam.exe crash.
 
@@ -104,7 +104,7 @@ protected:
         cpu.rip = 0x1000;
     }
 
-    /// Run code through BOTH interpreter and JIT, compare all state.
+    /// Run code through both interpreter and JIT, compare all state.
     /// @param code        x86 machine code
     /// @param len         byte count
     /// @param setup       optional callback to set initial register values
@@ -278,7 +278,7 @@ protected:
 // agree with it at every PC setting.
 class JitFpuParityTest : public JitParityTest {
 protected:
-    /// Runs `code` through ONE engine and returns ST0, so a caller can
+    /// Runs `code` through one engine and returns ST0, so a caller can
     /// inspect guest memory between the two runs.
     double run_engine(const std::vector<u8>& code, u16 cw, bool use_jit) {
         EXPECT_TRUE(m_memory->write_bytes(0x1000, code.data(), code.size()));

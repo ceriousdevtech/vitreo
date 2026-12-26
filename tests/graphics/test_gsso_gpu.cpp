@@ -401,6 +401,8 @@ TEST_F(GssoGpuTest, StreamOutDrawAutoArguments) {
 TEST_F(GssoGpuTest, IaResolveMatchesTheModel) {
     auto kernel = pipeline(ia_resolve_msl(), kIaResolveEntryPoint, 0x1A7E6u);
     ASSERT_TRUE(kernel);
+    auto replicate = pipeline(ia_replicate_msl(), kIaReplicateEntryPoint, 0x1A7E7u);
+    ASSERT_TRUE(replicate);
     struct Case {
         const char* label;
         IaResolveParams params;
@@ -440,7 +442,33 @@ TEST_F(GssoGpuTest, IaResolveMatchesTheModel) {
     IaResolveParams list16_32 = list32;
     list16_32.index_32bit = 0;
     list16_32.cut_mode = ia_cut_mode({true, 0xFFFFFFFFu});
+    // Indexed lists with the cut DISABLED resolve on every thread: a mesh
+    // larger than the threadgroup, a partial last primitive, a start
+    // offset, and ids past the primitive capacity left unwritten.
+    IaResolveParams list16_none{};
+    list16_none.indexed = 1;
+    list16_none.vertices_per_primitive = 3;
+    list16_none.assembly = 0;
+    list16_none.cut_mode = ia_cut_mode({});
+    list16_none.record_capacity = 1u << 20;
+    list16_none.primitive_capacity = 1u << 20;
+    std::vector<u32> mesh(3001);
+    for (usize i = 0; i < mesh.size(); ++i) {
+        mesh[i] = static_cast<u32>((i * 7919u) % 1201u);
+    }
+    list16_none.index_elements = static_cast<u32>(mesh.size());
+    IaResolveParams list32_none = list16_none;
+    list32_none.index_32bit = 1;
+    std::vector<u32> mesh32(mesh);
+    mesh32[1500] = 70000;
+    IaResolveParams list16_tight = list16_none;
+    list16_tight.primitive_capacity = 100;
     const std::vector<Case> cases{
+        {"R16 list, cut DISABLED, 3001 indexes, 4 instances", list16_none,
+         {3001, 4, 0, 0, 0}, mesh},
+        {"R32 list, cut DISABLED, start 2", list32_none, {2998, 2, 2, 0, 0}, mesh32},
+        {"R16 list, cut DISABLED, over the primitive capacity", list16_tight,
+         {3001, 1, 0, 0, 0}, mesh},
         {"R16 strip, cut DISABLED", strip16_none, {9, 1, 0, 0, 0},
          {0, 1, 2, 3, 0xFFFF, 4, 5, 6, 7}},
         {"R32 strip, cut 0xFFFF", strip32_ffff, {9, 1, 0, 0, 0},
@@ -471,7 +499,13 @@ TEST_F(GssoGpuTest, IaResolveMatchesTheModel) {
         ib_words.resize(ib_words.size() + 4, 0);
         auto ib = buffer(ib_words);
         auto args = buffer(std::vector<u32>(c.args.begin(), c.args.end()));
-        auto ids = buffer(std::vector<u32>(model_ids.size() + 8, 0xEEu));
+        // As the draw sizes it: ids for every primitive the capacity holds.
+        const usize id_words = std::max<usize>(
+            model_ids.size(), c.params.indexed != 0
+                                  ? usize{c.params.primitive_capacity} *
+                                        std::max(c.params.vertices_per_primitive, 1u)
+                                  : 0u);
+        auto ids = buffer(std::vector<u32>(id_words + 8, 0xEEu));
         auto out = buffer(std::vector<u32>(IA_RESOLVED_WORDS, 0xEEu));
         auto capture = buffer(std::vector<u32>(4, 0xEEu));
         BackendDispatchCall call{};
@@ -496,6 +530,40 @@ TEST_F(GssoGpuTest, IaResolveMatchesTheModel) {
         const auto header = read(capture.get(), 2);
         EXPECT_EQ(header[0], model[IA_RESOLVED_KEY_STRIDE]) << c.label;
         EXPECT_EQ(header[1], c.params.record_capacity) << c.label;
+
+        // split_instances: the resolve writes instance 0, vitreo_ia_replicate
+        // over several threadgroups the rest; together the model's ids.
+        IaResolveParams split = c.params;
+        split.split_instances = 1;
+        auto split_ids = buffer(std::vector<u32>(id_words + 8, 0xEEu));
+        auto split_out = buffer(std::vector<u32>(IA_RESOLVED_WORDS, 0xEEu));
+        auto split_capture = buffer(std::vector<u32>(4, 0xEEu));
+        BackendDispatchCall first = call;
+        first.constants = &split;
+        first.constants_size = sizeof(split);
+        first.buffers[IA_RESOLVE_IDS_INDEX] = split_ids.get();
+        first.buffers[IA_RESOLVE_OUT_INDEX] = split_out.get();
+        first.buffers[IA_RESOLVE_CAPTURE_INDEX] = split_capture.get();
+        ASSERT_TRUE(device().dispatch(first));
+        const u32 vpp = c.params.vertices_per_primitive;
+        BackendDispatchCall rest{};
+        rest.pipeline = replicate.get();
+        rest.threads_per_group_x = 64;
+        rest.threads_per_group_y = rest.threads_per_group_z = 1;
+        rest.group_count_x = 3;
+        rest.group_count_y = rest.group_count_z = 1;
+        rest.constants = &vpp;
+        rest.constants_size = sizeof(vpp);
+        rest.buffers[IA_REPLICATE_IDS_INDEX] = split_ids.get();
+        rest.buffers[IA_REPLICATE_OUT_INDEX] = split_out.get();
+        ASSERT_TRUE(device().dispatch(rest));
+        EXPECT_EQ(read(split_ids.get(), model_ids.size()), model_ids) << c.label << " (split)";
+        const auto split_words = read(split_out.get(), IA_RESOLVED_WORDS);
+        for (u32 w = 0; w < IA_RESOLVED_WORDS; ++w) {
+            if (w >= 6 && w < IA_RESOLVED_CAPTURE_ARGS) continue;
+            if (w >= IA_RESOLVED_CAPTURE_ARGS + 5) continue;
+            EXPECT_EQ(split_words[w], model[w]) << c.label << " (split) word " << w;
+        }
     }
 }
 

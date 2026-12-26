@@ -3,6 +3,7 @@
 
 #include "core/pe/parser/pe_parser.hpp"
 
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -25,6 +26,10 @@ enum class RequestedExecutionLevel {
 [[nodiscard]] RequestedExecutionLevel pe_requested_execution_level(
     std::span<const u8> pe_data,
     const ParsedPe& pe) noexcept;
+
+/// True when the PE file carries an RT_MANIFEST resource.
+[[nodiscard]] bool pe_has_manifest(std::span<const u8> pe_data,
+                                   const ParsedPe& pe) noexcept;
 
 /// Return whether the manifest declares Windows 10 compatibility via the
 /// Microsoft supportedOS GUID.
@@ -66,6 +71,25 @@ enum class RequestedExecutionLevel {
     std::span<const u8> pe_data,
     const ParsedPe& pe,
     u16 resource_id) noexcept;
+
+/// The resource of integer type @p type_id and integer name @p resource_id
+/// (first language), from the PE file's resource directory. Empty when
+/// absent. (RT_STRING blocks: type 6, name id/16 + 1.)
+[[nodiscard]] std::span<const u8> pe_resource_by_id(
+    std::span<const u8> pe_data,
+    const ParsedPe& pe,
+    u16 type_id,
+    u16 resource_id) noexcept;
+
+/// The lowest integer ID among the RT_MANIFEST resources (string-named ones
+/// are skipped), or nullopt when there is none. Side-by-side probing reads a
+/// private assembly's manifest from <name>.DLL through this resource, in any
+/// language (measured, tools/oracle_probe/actctx_private_search: IDs 1, 2, 3,
+/// 16 and 17 all bind; with IDs 1 and 2, or 2 and 3, the lower one decides;
+/// a string-named manifest alone is not found).
+[[nodiscard]] std::optional<u16> pe_first_manifest_resource_id(
+    std::span<const u8> pe_data,
+    const ParsedPe& pe) noexcept;
 
 [[nodiscard]] std::vector<std::string> pe_private_assemblies(
     std::span<const u8> pe_data,

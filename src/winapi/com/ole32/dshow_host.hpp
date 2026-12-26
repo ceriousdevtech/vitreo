@@ -45,8 +45,35 @@ enum class Iface : u8 {
     MemAllocator,
     MediaSample,
     MediaSeeking,
+    // The Video Mixing Renderer 9 (dshow_vmr9.cpp). VmrPin / VmrMemInputPin
+    // are IPin / IMemInputPin with vtables of their own: a COM class owns
+    // its vtables, and applications patch them (vtable hooks on the VMR's
+    // input pin must not reach every other host pin).
+    VmrPin,
+    VmrMemInputPin,
+    VmrFilterConfig9,
+    VmrSurfaceAllocatorNotify9,
+    VmrSurfaceAllocator9,
+    VmrImagePresenter9,
+    VmrMixerControl9,
+    VmrMixerBitmap9,
+    VmrWindowlessControl9,
+    VmrDeinterlaceControl9,
+    VmrMonitorConfig9,
+    VmrAspectRatioControl9,
+    VmrVideoStreamControl9,
+    QualProp,
+    PinConnection,
+    /// CLSID_SeekingPassThru (dshow_passthru.cpp).
+    SeekingPassThru,
+    MediaPosition,
+    /// The non-delegating IUnknown of an aggregated host object.
+    InnerUnknown,
     Count,
 };
+
+/// The interface whose methods @p iface carries (VmrPin -> Pin, ...).
+[[nodiscard]] Iface canonical(Iface iface);
 
 /// The interface's SDK name as it appears in dshow_method_table.inc.
 [[nodiscard]] std::string_view iface_name(Iface iface);
@@ -57,7 +84,7 @@ enum class Iface : u8 {
 /// Declared parameters after `this` (wide parameters count once).
 [[nodiscard]] u32 param_count(Iface iface, u32 slot);
 /// Parameter kinds of the few methods with 64-bit or floating parameters.
-enum class Param : u8 { Narrow, Wide, Double };
+enum class Param : u8 { Narrow, Wide, Double, Float };
 [[nodiscard]] Param param_kind(Iface iface, u32 slot, u32 index);
 
 /// Convert the thunk's guest arguments (after `this`) to logical arguments.
@@ -86,6 +113,10 @@ public:
     virtual bool recycle(Marshaler& m) { (void)m; return false; }
 
     [[nodiscard]] GuestAddr pointer(Iface iface) const;
+    /// COM aggregation: the controlling unknown (0 when not aggregated) and
+    /// this object's own non-delegating IUnknown pointer.
+    GuestAddr outer{0};
+    GuestAddr inner{0};
     /// The identity (IUnknown) pointer: the first interface created.
     [[nodiscard]] GuestAddr identity() const { return m_ifaces.empty() ? 0 : m_ifaces[0].second; }
     u32 add_ref() { return m_refs.fetch_add(1) + 1; }
@@ -172,6 +203,12 @@ GuestAddr create_async_reader(DShowHost& host, Marshaler& m);
 /// CLSID_DSoundRender: IBaseFilter (count 1), or 0 when there is no host
 /// audio device (VFW_E_NO_AUDIO_HARDWARE).
 GuestAddr create_audio_renderer(DShowHost& host, Marshaler& m, u32* hr_out);
+/// CLSID_VideoMixingRenderer9: IBaseFilter (count 1), or with @p outer
+/// (COM aggregation) its non-delegating IUnknown; 0 on failure.
+GuestAddr create_vmr9(DShowHost& host, Marshaler& m, GuestAddr outer, u32* hr_out);
+/// CLSID_SeekingPassThru (quartz CPosPassThru): ISeekingPassThru (count 1),
+/// or with @p outer its non-delegating IUnknown; 0 on failure.
+GuestAddr create_seeking_passthru(DShowHost& host, Marshaler& m, GuestAddr outer);
 
 /// IFileSourceFilter::Load on a host async reader without a guest string
 /// (the graph's RenderFile / AddSourceFilter).
@@ -185,6 +222,10 @@ inline constexpr Guid CLSID_DSOUND_RENDER{0x79376820u, 0x07D0u, 0x11CFu,
                                           {0xA2, 0x4D, 0x00, 0x20, 0xAF, 0xD7, 0x97, 0x67}};
 inline constexpr Guid CLSID_MEMORY_ALLOCATOR{0x1E651CC0u, 0xB199u, 0x11D0u,
                                              {0x82, 0x12, 0x00, 0xC0, 0x4F, 0xC3, 0x2C, 0x45}};
+inline constexpr Guid CLSID_SEEKING_PASSTHRU{0x060AF76Cu, 0x68DDu, 0x11D0u,
+                                             {0x8F, 0xC1, 0x00, 0xC0, 0x4F, 0xD9, 0x18, 0x9D}};
+inline constexpr Guid CLSID_VMR9{0x51B4ABF3u, 0x748Fu, 0x4E3Bu,
+                                 {0xA2, 0x76, 0xC8, 0x28, 0x33, 0x0E, 0x92, 0x6A}};
 inline constexpr Guid CLSID_SYSTEM_CLOCK{0xE436EBB1u, 0x524Fu, 0x11CEu,
                                          {0x9F, 0x53, 0x00, 0x20, 0xAF, 0x0B, 0xA7, 0x70}};
 

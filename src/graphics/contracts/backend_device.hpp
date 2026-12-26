@@ -32,6 +32,7 @@
 #include "graphics/contracts/backend_texture_3d.hpp"
 #include "graphics/contracts/backend_swap_chain.hpp"
 #include "graphics/contracts/backend_raytracing.hpp"
+#include "graphics/contracts/backend_video_convert.hpp"
 
 namespace vitreo::graphics {
 
@@ -65,6 +66,11 @@ public:
     /// The largest buffer the device can allocate (MTLDevice.maxBufferLength),
     /// 0 when unknown.
     [[nodiscard]] virtual u64 max_buffer_length() const { return 0; }
+    /// Threadgroup memory a compute kernel may declare
+    /// (MTLDevice.maxThreadgroupMemoryLength), 0 when unknown.
+    [[nodiscard]] virtual u32 max_threadgroup_memory_length() const { return 0; }
+    /// The maximum width or height of a 2D texture. Zero means unknown.
+    [[nodiscard]] virtual u32 max_texture_size() const { return 0; }
     /// Whether a fragment function can read the current value of its colour
     /// attachments (Metal programmable blending, [[color(n)]] inputs: Apple
     /// GPU families only). The D3D11 output-merger logic ops are built on it.
@@ -87,8 +93,8 @@ public:
     /// Whether the CPU and GPU share one physical memory
     /// (MTLDevice.hasUnifiedMemory: Apple silicon yes, a discrete GPU no).
     /// The host fact: the D3D11/DXGI adapter does not report it (it presents
-    /// a discrete-class profile, .docs/contracts/dxgi.md "Adapter profile
-    /// policy"); the D3D12 frontend's ARCHITECTURE UMA and heap pools do.
+    /// a discrete-class profile); the D3D12 frontend's ARCHITECTURE UMA and
+    /// heap pools do.
     [[nodiscard]] virtual bool has_unified_memory() const { return false; }
     /// Threads the GPU executes in lock step (a SIMD group; D3D's wave lane
     /// count). 0 when unknown.
@@ -121,6 +127,11 @@ public:
 
     // -- Placement heaps ------------------------------------------------------
 
+    /// Required alignment for a typed buffer view's backing byte offset.
+    [[nodiscard]] virtual usize typed_buffer_offset_alignment() const noexcept {
+        return 1;
+    }
+
     /// Whether create_heap can make GPU-private heaps that textures are placed
     /// in (CPU-visible heaps hold buffers only).
     [[nodiscard]] virtual bool supports_placement_heaps() const noexcept {
@@ -132,20 +143,24 @@ public:
         (void)desc;
         return nullptr;
     }
-    /// Bytes and alignment a texture of @p desc takes when placed in a
-    /// GPU-private heap. False when it cannot be placed.
+    /// Bytes and alignment a texture of @p desc takes in a placement heap
+    /// with the specified storage. False when it cannot be placed.
     [[nodiscard]] virtual bool heap_texture_placement(
-        const BackendTexture2DDesc& desc, u64& size, u64& alignment) {
+        const BackendTexture2DDesc& desc, u64& size, u64& alignment,
+        BackendHeapStorage storage = BackendHeapStorage::Private) {
         (void)desc;
         (void)size;
         (void)alignment;
+        (void)storage;
         return false;
     }
     [[nodiscard]] virtual bool heap_texture_placement(
-        const BackendTexture3DDesc& desc, u64& size, u64& alignment) {
+        const BackendTexture3DDesc& desc, u64& size, u64& alignment,
+        BackendHeapStorage storage = BackendHeapStorage::Private) {
         (void)desc;
         (void)size;
         (void)alignment;
+        (void)storage;
         return false;
     }
 
@@ -209,6 +224,47 @@ public:
     virtual void attachment_barrier(BackendTexture2D* texture = nullptr) {
         (void)texture;
     }
+    /// As attachment_barrier(@p texture), for a transition of that texture
+    /// out of RENDER_TARGET / DEPTH_WRITE (a legacy ResourceBarrier
+    /// transition or an enhanced texture barrier). A transition changes the
+    /// state of the resource it names and of nothing else: a resource that
+    /// shares its memory is not readable without an aliasing barrier first
+    /// (Learn, "Memory aliasing and data inheritance"), and that stays
+    /// attachment_barrier. A backend may therefore keep the open pass unless
+    /// @p texture itself (or a view of it) is one of its attachments.
+    virtual void attachment_transition(BackendTexture2D* texture) {
+        attachment_barrier(texture);
+    }
+    /// Whether attachment_transition is identity-scoped (above). False: the
+    /// frontend keeps an unconditional attachment_barrier() where it had one.
+    [[nodiscard]] virtual bool precise_attachment_transitions() const {
+        return false;
+    }
+    /// A D3D12 barrier (ResourceBarrier, Barrier, a list or queue-wait
+    /// boundary): the work recorded before this point completes before the
+    /// work after it reads or writes what it wrote. Only tables made with
+    /// BackendDescriptorTableDesc::explicit_ordering rely on it; a backend
+    /// whose hazard tracking sees every table access ignores it.
+    virtual void ordering_barrier() {}
+    /// As ordering_barrier, for a barrier whose consumers are all
+    /// fragment-side or copies (every D3D12 transition goes to
+    /// PIXEL_SHADER_RESOURCE, RENDER_TARGET, DEPTH_*, COPY_* or RESOLVE_*):
+    /// the vertex stages after it need only what the barriers before it
+    /// ordered. A backend may let those stages start before the work since
+    /// the previous barrier ends.
+    virtual void ordering_barrier_fragment() { ordering_barrier(); }
+    /// GPU stages an explicit API orders apart (stage_barrier). Copies count as
+    /// Compute.
+    static constexpr u32 kStageVertex = 1, kStageFragment = 2, kStageCompute = 4;
+    static constexpr u32 kStagesAll = kStageVertex | kStageFragment | kStageCompute;
+    /// The descriptor word of a sampler (BackendDescriptorTable::words), good
+    /// for the device's life. 0: none.
+    [[nodiscard]] virtual u64 sampler_word(const BackendSamplerDesc& /*desc*/) { return 0; }
+    /// A Vulkan execution dependency: work recorded before this point in the
+    /// stages @p before completes before work after it in the stages @p after
+    /// starts. Bits of kStage*. A backend that orders by its own hazard
+    /// tracking ignores it.
+    virtual void stage_barrier(u32 /*before*/, u32 /*after*/) {}
     /// Copy a texel box of one subresource of a single-sample 2D texture to or
     /// from @p buffer at @p offset, rows @p row_pitch bytes apart (rows of 4x4
     /// blocks for a block-compressed format), in order with the recorded work.
@@ -216,6 +272,20 @@ public:
     [[nodiscard]] virtual bool copy_texture_buffer_region(
         BackendTexture2D* /*texture*/, unsigned /*level*/, unsigned /*slice*/,
         unsigned /*x*/, unsigned /*y*/, unsigned /*width*/,
+        unsigned /*height*/, BackendBuffer* /*buffer*/, u64 /*offset*/,
+        u64 /*row_pitch*/, bool /*to_texture*/) {
+        return false;
+    }
+    /// One plane of a single-sample depth, stencil or depth/stencil 2D
+    /// texture to or from @p buffer: the depth plane (@p stencil_plane false)
+    /// as its storage texels (4-byte float for Depth32Float and the depth of
+    /// Depth32Float_Stencil8, 2-byte code for Depth16Unorm), or the stencil
+    /// plane as one byte per texel; rows @p row_pitch bytes apart, in order
+    /// with the recorded work. The other plane is untouched. False for a
+    /// format without that plane. Default: unsupported.
+    [[nodiscard]] virtual bool copy_texture_plane_buffer_region(
+        BackendTexture2D* /*texture*/, bool /*stencil_plane*/, unsigned /*level*/,
+        unsigned /*slice*/, unsigned /*x*/, unsigned /*y*/, unsigned /*width*/,
         unsigned /*height*/, BackendBuffer* /*buffer*/, u64 /*offset*/,
         u64 /*row_pitch*/, bool /*to_texture*/) {
         return false;
@@ -246,10 +316,9 @@ public:
     /// Memory the backend recommends keeping resident, in bytes.
     ///
     /// The GPU's working set: DXGI reports it as the adapter's dedicated video
-    /// memory and the ceiling of the LOCAL budget (.docs/contracts/dxgi.md
-    /// "Adapter profile policy (discrete-class)"). Zero means the backend
-    /// does not report one, which callers must treat as "unknown" rather than
-    /// "no memory".
+    /// memory and the ceiling of the LOCAL budget. Zero means the backend does
+    /// not report one, which callers must treat as "unknown" rather than "no
+    /// memory".
     [[nodiscard]] virtual u64 recommended_working_set_size() const noexcept {
         return 0;
     }
@@ -263,8 +332,36 @@ public:
                       const void* initial_data,
                       unsigned initial_row_pitch) = 0;
 
-    /// Create a 3D (volume) texture. Default returns null — backends that do
-    /// not support volumes fail create honestly at the guest API.
+    /// A planar video texture (PixelFormat::NV12 / P010; mip_levels 1,
+    /// array_size 1, sample_count 1, not shareable, not cpu_writable, no
+    /// render-target / UAV / depth use) whose luma and chroma planes ARE
+    /// planes 0 and 1 of @p native_surface (an IOSurfaceRef on macOS): no
+    /// copy. desc.width / height may exceed the surface's reported plane
+    /// extent as long as the surface's allocation holds them (a host decoder
+    /// pads to the coded size). The texture keeps @p keep_alive and its own
+    /// reference on the surface until it is destroyed. Null when the backend
+    /// cannot alias the surface (wrong plane count, pixel format or shape,
+    /// or an allocation smaller than the description).
+    [[nodiscard]] virtual std::unique_ptr<BackendTexture2D>
+    create_texture_2d_over_surface(const BackendTexture2DDesc& desc, void* native_surface,
+                                   std::shared_ptr<const void> keep_alive) {
+        (void)desc;
+        (void)native_surface;
+        (void)keep_alive;
+        return nullptr;
+    }
+
+    /// A single-level, single-slice texture that aliases a CPU-visible heap.
+    /// The heap must outlive the texture. Return null if the layout or usage
+    /// cannot share the supplied storage directly.
+    [[nodiscard]] virtual std::unique_ptr<BackendTexture2D>
+    create_linear_texture_2d(const BackendTexture2DDesc&, BackendHeap&,
+                             u64 /*offset*/, u64 /*row_pitch*/) {
+        return nullptr;
+    }
+
+    /// Create a 3D (volume) texture. Default returns null -- backends that do
+    /// not support volumes fail create at the guest API.
     [[nodiscard]] virtual std::unique_ptr<BackendTexture3D>
     create_texture_3d(const BackendTexture3DDesc& desc,
                       const void* initial_data, unsigned initial_row_pitch,
@@ -279,9 +376,9 @@ public:
     /// Create a texture view over an existing buffer's storage, addressing
     /// `num_elements` texels of `pixel_format` starting `first_element` texels
     /// in. `first_element` is a 64-bit element index (Learn, D3D12_BUFFER_SRV
-    /// / D3D12_BUFFER_UAV: FirstElement is a UINT64). Default returns null — a
+    /// / D3D12_BUFFER_UAV: FirstElement is a UINT64). Default returns null -- a
     /// backend without buffer textures, or one that cannot name that element,
-    /// fails the view creation honestly at the guest API rather than
+    /// fails the view creation at the guest API rather than
     /// truncating the index onto the wrong texels. The view does not own the
     /// buffer and must not outlive it.
     ///
@@ -456,6 +553,8 @@ public:
 
     /// Append @p list's operations to the immediate stream, so they execute in
     /// the order they were recorded, after everything already recorded here.
+    /// On a thread capturing into another list, they are appended to that
+    /// list instead (executing one recording inside another).
     ///
     /// The list stays intact and replayable: every resource it references is
     /// retained again, because D3D11 permits one command list to be executed more
@@ -464,10 +563,44 @@ public:
         (void)list;
         return false;
     }
+    /// submit_command_list for a list that runs once (a D3D12 list replayed
+    /// for one ExecuteCommandLists): its operations MOVE into the stream,
+    /// with the references they hold, and the list is left empty, so the
+    /// caller resets it before recording into it again.
+    [[nodiscard]] virtual bool submit_command_list_once(BackendCommandList* list) {
+        return submit_command_list(list);
+    }
+
+    /// Whether lists can be captured relocated
+    /// (BackendCommandList::begin_relocated_capture) and spliced.
+    [[nodiscard]] virtual bool supports_relocated_capture() const noexcept {
+        return false;
+    }
+    /// Whether splice_command_list can run on this thread now: false while
+    /// it captures into a list (a splice resolves storage for the stream).
+    [[nodiscard]] virtual bool can_splice_command_list() const noexcept {
+        return false;
+    }
+    /// Move operations [@p begin, @p end) of the closed @p list into the
+    /// immediate stream, after everything recorded here, resolving each of
+    /// their relocations against the storage its buffer publishes now and
+    /// stamping the bind for the recording being built. Unlike
+    /// submit_command_list the operations MOVE: each range is spliced once,
+    /// and the list cannot be submitted afterwards. A draw whose index or
+    /// argument buffer has no storage then is dropped, as an immediate draw
+    /// is. False, moving nothing: an open or unknown list, a bad range, or
+    /// can_splice_command_list() is false.
+    [[nodiscard]] virtual bool splice_command_list(BackendCommandList* list,
+                                                   usize begin, usize end) {
+        (void)list;
+        (void)begin;
+        (void)end;
+        return false;
+    }
 
     /// Whether this backend can serve timeline fences. A backend that cannot
     /// returns false and create_fence returns null, so a frontend fails
-    /// `CreateFence` honestly instead of handing back an object whose waits
+    /// `CreateFence` instead of handing back an object whose waits
     /// never complete.
     [[nodiscard]] virtual bool supports_fences() const noexcept { return false; }
 
@@ -483,6 +616,10 @@ public:
     /// falls back to the flat path and its narrower register counts rather than
     /// binding into nothing.
     [[nodiscard]] virtual bool supports_descriptor_tables() const noexcept {
+        return false;
+    }
+
+    [[nodiscard]] virtual bool requires_buffer_atomic_lowering() const noexcept {
         return false;
     }
 
@@ -555,7 +692,6 @@ public:
         return nullptr;
     }
 
-    // ---- WS5 begin ----
     /// Whether create_mesh_pipeline can succeed (Metal: MTLGPUFamilyApple7).
     [[nodiscard]] virtual bool supports_mesh_pipelines() const noexcept {
         return false;
@@ -566,7 +702,6 @@ public:
     create_mesh_pipeline(const BackendMeshPipelineDesc&) {
         return nullptr;
     }
-    // ---- WS5 end ----
 
     /// Create a render pass targeting explicit MRT + depth textures. Not tied
     /// to a swapchain; caller manages target lifetimes. Returns null if any
@@ -578,6 +713,9 @@ public:
     /// execution alongside rendering, frontends should manage command buffer
     /// overlap explicitly.
     [[nodiscard]] virtual bool dispatch(const BackendDispatchCall& call) = 0;
+    [[nodiscard]] virtual bool supports_ordered_workgroups() const noexcept {
+        return false;
+    }
 
     /// Full-resource buffer copy (same size). Returns false when sizes differ
     /// or either buffer is invalid.
@@ -594,6 +732,7 @@ public:
     /// @p bytes is zero, or when the two ranges overlap within one buffer --
     /// the result of an overlapping blit is undefined, so it is refused rather
     /// than silently producing one of the possible answers.
+    /// Offsets and sizes are byte-granular.
     ///
     /// A backend that does not implement it returns false, and a frontend must
     /// then fail its call rather than leave the destination unwritten.
@@ -763,6 +902,17 @@ public:
         return false;
     }
 
+    /// One video picture converted between video layouts on the GPU, in
+    /// order with the recorded work (backend_video_convert.hpp has the
+    /// rules). Returns false when a texture is missing, a rectangle is
+    /// empty or outside its picture, a layout does not match its texture's
+    /// format, the rotation is not a multiple of 90, or the backend has no
+    /// video conversion pass. Default: unsupported.
+    [[nodiscard]] virtual bool convert_video_planes(const VideoConvertDesc& desc) {
+        (void)desc;
+        return false;
+    }
+
     /// Generate remaining mips from level 0. Returns false when the texture
     /// has a single mip or the format cannot be filtered.
     [[nodiscard]] virtual bool generate_mips(BackendTexture2D* texture) = 0;
@@ -784,8 +934,8 @@ public:
         return generate_mips(texture);
     }
 
-    /// Generate remaining 3D mips from level 0. Default returns false —
-    /// backends without volume mip generation fail honestly at the guest API.
+    /// Generate remaining 3D mips from level 0. Default returns false --
+    /// backends without volume mip generation fail at the guest API.
     /// Full-resource volume copy (same size/format/mips), ordered with the
     /// recorded draws and dispatches like copy_texture_2d. Default returns
     /// false so a backend without it fails CopyResource visibly.
@@ -832,11 +982,17 @@ public:
 
     /// Submit encoded GPU work and return a completion that waits only for
     /// that submission. Later encodes on the same queue must not block this
-    /// wait — IDXGISwapChain::Present (SyncInterval 0) publishes a specific
+    /// wait -- IDXGISwapChain::Present (SyncInterval 0) publishes a specific
     /// frame, not the whole queue. Default flushes and returns null so the
     /// caller can fall back to wait_idle().
     [[nodiscard]] virtual std::shared_ptr<GpuCompletion> flush_completion() {
         flush();
+        return nullptr;
+    }
+
+    /// Submit preceding work and return a completion with nonblocking ready().
+    /// Returning null leaves the recording untouched for the caller's fallback.
+    [[nodiscard]] virtual std::shared_ptr<GpuCompletion> flush_pollable_completion() {
         return nullptr;
     }
 
@@ -892,6 +1048,8 @@ public:
     [[nodiscard]] virtual std::shared_ptr<GpuTimestamp> record_timestamp() {
         return nullptr;
     }
+    /// Whether record_timestamp() can time GPU work, without recording one.
+    [[nodiscard]] virtual bool supports_timestamps() const { return false; }
 
     /// A new, zeroed GpuOcclusionCounter for render passes recorded on the
     /// immediate stream. Null means the backend cannot count samples; a caller
@@ -923,7 +1081,7 @@ public:
 // know *which* adapter is present without knowing what kind it is.
 //
 // The composition root installs the backend it built; frontends ask here. A
-// frontend that reaches for a concrete backend instead — MetalDevice, say —
+// frontend that reaches for a concrete backend instead -- MetalDevice, say --
 // cannot be built or tested without that backend, and would have to be
 // rewritten for a second one.
 //
@@ -936,7 +1094,7 @@ public:
 
 /// Install the active backend. Called once by the composition root during
 /// startup; passing nullptr clears it. The device must outlive the call to
-/// clear it — ownership stays with the caller.
+/// clear it -- ownership stays with the caller.
 void set_active_backend_device(GraphicsBackendDevice* device) noexcept;
 
 } // namespace vitreo::graphics

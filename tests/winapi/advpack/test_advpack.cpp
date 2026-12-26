@@ -11,7 +11,7 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/common/elevation.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/system/advpack/advpack.hpp"
 
 #include <algorithm>

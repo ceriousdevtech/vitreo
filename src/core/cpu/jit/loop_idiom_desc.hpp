@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
 //
-// WS2 loop-idiom recognition: the descriptor shared by the matcher (analysis
+// Loop-idiom recognition: the descriptor shared by the matcher (analysis
 // library) and the bulk helper (runtime library).
 //
 // A Desc says, in guest terms only, what one iteration of a self-looping

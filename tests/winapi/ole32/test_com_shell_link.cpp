@@ -12,6 +12,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <vitreo/com_iids.hpp>
 
 // Independent objects created by MTA workers share process-owned allocation
 // and lookup tables. IUnknown's references must remain balanced per object.
@@ -146,8 +147,9 @@ TEST_F(ShellLinkEncodingTest, MissingShortcutLoadDoesNotReportSuccess) {
                 cpu_.gpr.rdx = SAVE_PATH_ADDR;
                 cpu_.gpr.r8 = mode;
             } else set_args({static_cast<u32>(persist), SAVE_PATH_ADDR, mode});
-            // Learn: E_FAIL when the object cannot load for a non-memory reason.
-            EXPECT_EQ(mgr_.shelllink_persist_load(m), 0x80004005u);
+            // shelllink_load_probe "load missing hr=0x80070002":
+            // HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND), every access mode.
+            EXPECT_EQ(mgr_.shelllink_persist_load(m), 0x80070002u);
         }
         if (wide) cpu_.gpr.rcx = persist;
         else set_args({static_cast<u32>(persist)});
@@ -250,7 +252,9 @@ TEST_F(ShellLinkEncodingTest, AnsiAndUnicodeInterfacesMarshalTheirOwnStringABI) 
     std::memcpy(&header_size, payload.data(), sizeof(header_size));
     std::memcpy(&link_flags, payload.data() + 20, sizeof(link_flags));
     EXPECT_EQ(header_size, 0x4Cu);
-    EXPECT_EQ(link_flags, 0x00000098u);  // RelativePath, WorkingDir, Unicode
+    // LinkTargetIDList, RelativePath, WorkingDir, Unicode: Windows reads the
+    // target from the IDList only (shelllink_load_probe "minimal getpath").
+    EXPECT_EQ(link_flags, 0x00000099u);
     EXPECT_EQ(
         std::string_view(payload).substr(payload.size() - 4),
         std::string_view("\0\0\0\0", 4));
@@ -357,10 +361,8 @@ TEST(ShellLinkX64Test, CoCreateInstanceVtableUsesFull64BitPointers) {
 
     // IPropertyStore: object + 8-slot vtable of full 64-bit thunk pointers
     // (QI, AddRef, Release, GetCount, GetAt, GetValue, SetValue, Commit).
-    constexpr Guid kIidPropertyStore{
-        0x886D8EEBu, 0x8CF2u, 0x4446u, {0x8D, 0x02, 0xCD, 0xBA, 0x1D, 0xBD, 0xCF, 0x99}};
-    ASSERT_TRUE(memory.write_bytes(kPersistIid, reinterpret_cast<const Byte*>(&kIidPropertyStore),
-                                   sizeof(kIidPropertyStore)).is_ok());
+    ASSERT_TRUE(memory.write_bytes(kPersistIid, reinterpret_cast<const Byte*>(&kIID_IPropertyStore),
+                                   sizeof(kIID_IPropertyStore)).is_ok());
     cpu.gpr.rcx = iface;
     cpu.gpr.rdx = kPersistIid;
     cpu.gpr.r8 = kQiOut;
@@ -385,8 +387,6 @@ TEST(ShellLinkX64Test, CoCreateInstanceVtableUsesFull64BitPointers) {
 // a volume-GUID storage that Vitreo does not produce, and orders values by an
 // internal hash, so the block is compared per FMTID and per value record.
 TEST_F(ShellLinkEncodingTest, PropertyStoreMatchesWindowsAndSavesItsBlock) {
-    static constexpr Guid IID_IPROPERTYSTORE{
-        0x886D8EEBu, 0x8CF2u, 0x4446u, {0x8D, 0x02, 0xCD, 0xBA, 0x1D, 0xBD, 0xCF, 0x99}};
     static constexpr Guid kAumFmtid{
         0x9F4C2855u, 0x9F79u, 0x4B39u, {0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3}};
     static constexpr Guid kOtherFmtid{
@@ -403,7 +403,7 @@ TEST_F(ShellLinkEncodingTest, PropertyStoreMatchesWindowsAndSavesItsBlock) {
 
     write_guid(CLSID_ADDR, CLSID_SHELLLINK);
     write_guid(IID_ADDR, IID_ISHELLLINKW);
-    write_guid(QI_IID_ADDR, IID_IPROPERTYSTORE);
+    write_guid(QI_IID_ADDR, kIID_IPropertyStore);
     auto m = make_marshaler();
     set_args({CLSID_ADDR, 0, 1, IID_ADDR, OUT_ADDR});
     ASSERT_EQ(mgr_.co_create_instance(m), com::S_OK);

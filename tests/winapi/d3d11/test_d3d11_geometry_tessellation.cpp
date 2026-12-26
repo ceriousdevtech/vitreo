@@ -158,13 +158,13 @@ TEST_F(D3D11GeometryTest, DrawRunsCaptureExpansionAndRegionListDraw) {
     EXPECT_EQ(backend.state.capture_draws, 1u) << "pass A";
     EXPECT_EQ(backend.state.last_capture_vertex_count, 4u);
     EXPECT_EQ(backend.state.dispatches, dispatches + 1) << "pass B";
-    constexpr unsigned base = graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
+    constexpr unsigned base = ::vitreo::graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
     for (unsigned i = 0; i < 4; ++i) {
         EXPECT_NE(backend.state.last_dispatch_buffers[base + i], nullptr)
             << "expansion buffer " << i;
     }
     EXPECT_NE(backend.state.last_dispatch_buffers[
-                  graphics::BACKEND_CONSTANT_BUFFER_BASE],
+                  ::vitreo::graphics::BACKEND_CONSTANT_BUFFER_BASE],
               nullptr)
         << "GSSetConstantBuffers must reach the kernel";
     EXPECT_EQ(backend.state.last_dispatch_groups[0], 4u)
@@ -176,7 +176,7 @@ TEST_F(D3D11GeometryTest, DrawRunsCaptureExpansionAndRegionListDraw) {
     EXPECT_EQ(backend.state.last_draw_vertex_count, 4u)
         << "every invocation's whole region: 4 x maxvertexcount 1";
     EXPECT_EQ(backend.state.last_draw_topology,
-              graphics::BackendPrimitiveTopology::PointList);
+              ::vitreo::graphics::BackendPrimitiveTopology::PointList);
     EXPECT_EQ(backend.state.last_draw_vertex_srv0,
               backend.state.last_dispatch_buffers[base + 1])
         << "pass C reads what the kernel wrote";
@@ -193,8 +193,8 @@ std::vector<u32> words_of(const std::vector<u8>& bytes, usize count) {
 }
 
 TEST_F(D3D11GeometryTest, AnInstancedDrawRunsOneCaptureOneExpansionAndOneDraw) {
-    // Every instance of a direct draw goes through ONE capture, ONE expansion
-    // and ONE draw -- three passes per draw, not three per instance. The
+    // Every instance of a direct draw goes through one capture, one expansion
+    // and one draw -- three passes per draw, not three per instance. The
     // layout is the one the indirect path's GPU resolve writes
     // (graphics/shaders/ia_resolve.hpp): records keyed by the draw-relative
     // vertex (the vertex index past StartVertexLocation, D3D11.3 8.16) plus
@@ -230,19 +230,19 @@ TEST_F(D3D11GeometryTest, AnInstancedDrawRunsOneCaptureOneExpansionAndOneDraw) {
     EXPECT_EQ(backend.state.dispatches - dispatches, 1u) << "one expansion";
     EXPECT_EQ(backend.state.last_dispatch_groups[0], 12u)
         << "one thread per invocation: 4 points x 3 instances";
-    constexpr unsigned base = graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
+    constexpr unsigned base = ::vitreo::graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
     EXPECT_EQ(words_of(backend.state.last_dispatch_buffer_bytes[base + 3], 12),
               (std::vector<u32>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}))
         << "instance-major record keys";
     const auto control =
         words_of(backend.state.last_dispatch_buffer_bytes[base + 2],
-                 graphics::kGsInvocationCountBase);
-    EXPECT_NE(control[graphics::kGsControlFlags] &
-                  graphics::kGsFlagPrimitiveIdModulo,
+                 ::vitreo::graphics::kGsInvocationCountBase);
+    EXPECT_NE(control[::vitreo::graphics::kGsControlFlags] &
+                  ::vitreo::graphics::kGsFlagPrimitiveIdModulo,
               0u)
         << "SV_PrimitiveID restarts with every instance";
-    EXPECT_EQ(control[graphics::kGsControlPrimitivesPerInstance], 4u);
-    EXPECT_EQ(control[graphics::kGsControlInvocationLimit], 12u);
+    EXPECT_EQ(control[::vitreo::graphics::kGsControlPrimitivesPerInstance], 4u);
+    EXPECT_EQ(control[::vitreo::graphics::kGsControlInvocationLimit], 12u);
 
     EXPECT_EQ(backend.state.draws - draws, 2u) << "capture + pass C";
     EXPECT_EQ(backend.state.last_draw_vertex_count, 12u)
@@ -297,7 +297,7 @@ TEST_F(D3D11GeometryTest, AnIndexedInstancedDrawKeysRecordsByIndexValue) {
     std::memcpy(header, backend.state.last_capture_header.data(), 16);
     EXPECT_EQ(header[0], 6u) << "keys per instance: largest index 5, plus 1";
     EXPECT_EQ(header[1], 12u);
-    constexpr unsigned base = graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
+    constexpr unsigned base = ::vitreo::graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
     EXPECT_EQ(words_of(backend.state.last_dispatch_buffer_bytes[base + 3], 6),
               (std::vector<u32>{2, 0, 5, 8, 6, 11}))
         << "index values, then index values + one instance's keys";
@@ -348,7 +348,7 @@ TEST_F(D3D11GeometryTest, TransientBuffersAreReusedOnlyOnceTheirGenerationRetire
     context_call(11, {vs, 0, 0});
     context_call(23, {gs, 0, 0});
     context_call(24, {1});  // POINTLIST
-    constexpr unsigned base = graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
+    constexpr unsigned base = ::vitreo::graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
     const auto draw = [&] {
         context_call(13, {4, 0});  // Draw(4, 0)
         return std::pair{backend.state.last_dispatch_buffers[base + 1],
@@ -370,8 +370,8 @@ TEST_F(D3D11GeometryTest, TransientBuffersAreReusedOnlyOnceTheirGenerationRetire
     const TransientBufferRing::Stats start = d3d11.transient_ring_stats();
     const usize made_before = backend.state.created_buffers.size();
     // Three draws in flight together: never one buffer twice.
-    std::vector<std::pair<const graphics::BackendBuffer*,
-                          const graphics::BackendBuffer*>>
+    std::vector<std::pair<const ::vitreo::graphics::BackendBuffer*,
+                          const ::vitreo::graphics::BackendBuffer*>>
         in_flight{draw(), draw(), draw()};
     // Every buffer those draws made came from the ring, which holds them.
     const std::vector<TestBackendBuffer*> made(
@@ -412,10 +412,10 @@ TEST_F(D3D11GeometryTest, TransientBuffersAreReusedOnlyOnceTheirGenerationRetire
         static_cast<const TestBackendBuffer*>(reused.second)->live_words(0);
     EXPECT_EQ(control[1], 2u);
     EXPECT_EQ(control[4], 1u) << "a point: one vertex a primitive";
-    EXPECT_EQ(control[graphics::kGsControlInvocationLimit], 4u);
-    EXPECT_EQ(control[graphics::kGsControlStreamStride], 4u);
+    EXPECT_EQ(control[::vitreo::graphics::kGsControlInvocationLimit], 4u);
+    EXPECT_EQ(control[::vitreo::graphics::kGsControlStreamStride], 4u);
     for (u32 i = 0; i < 4; ++i) {
-        EXPECT_EQ(control[graphics::kGsInvocationCountBase + i], 0u)
+        EXPECT_EQ(control[::vitreo::graphics::kGsInvocationCountBase + i], 0u)
             << "invocation " << i << "'s count is reset, not the old one";
     }
 
@@ -440,7 +440,7 @@ TEST_F(D3D11GeometryTest, TransientBuffersAreReusedOnlyOnceTheirGenerationRetire
 TEST_F(D3D11GeometryTest, TransientBufferBurstFitsTheByteBudgetWithoutChurning) {
     backend.state.generations = true;
     TransientBufferRing ring(backend);
-    graphics::BackendBufferDesc desc{};
+    ::vitreo::graphics::BackendBufferDesc desc{};
     desc.shader_resource = true;
     desc.unordered_access = true;
     desc.byte_width = 16;
@@ -478,7 +478,7 @@ TEST_F(D3D11GeometryTest, TransientBufferBurstFitsTheByteBudgetWithoutChurning) 
 TEST_F(D3D11GeometryTest, TransientBufferPoolStillEvictsAtItsByteBudget) {
     backend.state.generations = true;
     TransientBufferRing ring(backend);
-    graphics::BackendBufferDesc desc{};
+    ::vitreo::graphics::BackendBufferDesc desc{};
     desc.shader_resource = true;
     desc.byte_width = TransientBufferRing::kMaxBufferBytes;
     std::vector<TransientBufferRing::Buffer> in_flight;
@@ -523,13 +523,13 @@ TEST_F(D3D11GeometryTest, IndirectDrawAssemblesAndExpandsOnTheGpuTimeline) {
         backend.state.dispatched_entries.begin() +
             static_cast<std::ptrdiff_t>(entries),
         backend.state.dispatched_entries.end());
-    EXPECT_EQ(ran, (std::vector<std::string>{graphics::kIaResolveEntryPoint,
+    EXPECT_EQ(ran, (std::vector<std::string>{::vitreo::graphics::kIaResolveEntryPoint,
                                              "main0"}));
     EXPECT_EQ(backend.state.capture_draws, capture_draws + 1) << "pass A";
     EXPECT_GE(backend.state.indirect_draws, indirect_draws + 1)
         << "the capture draw takes the resolved argument block";
     // The expansion kernel is told to stop at the GPU's invocation count.
-    constexpr unsigned base = graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
+    constexpr unsigned base = ::vitreo::graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
     EXPECT_NE(backend.state.last_dispatch_buffers[base + 2], nullptr);
     EXPECT_EQ(backend.state.buffer_reads, reads) << "no CPU readback";
 }
@@ -629,7 +629,7 @@ TEST_F(D3D11TessellationTest, APatchDrawRunsCaptureHullKernelAndPatches) {
     EXPECT_EQ(backend.state.last_draw_patch_control_points, 3u);
     EXPECT_EQ(backend.state.last_draw_tess_factors,
               backend.state.last_dispatch_buffers[
-                  graphics::BACKEND_GS_EXPANSION_BUFFER_BASE + 5])
+                  ::vitreo::graphics::BACKEND_GS_EXPANSION_BUFFER_BASE + 5])
         << "the patch draw reads the factors the hull kernel wrote";
 
     // A patch list the hull shader does not declare draws nothing; so does a
@@ -686,9 +686,9 @@ TEST_F(D3D11TessellationTest, TheSoftwareTessellatorServesWhatMetalCannot) {
                 static_cast<std::ptrdiff_t>(entries),
             backend.state.dispatched_entries.end());
         const std::vector<std::string> expected{
-            "main0", graphics::tess::kTessPatchEntryPoint,
-            graphics::tess::kTessScanEntryPoint,
-            graphics::tess::kTessPatchEntryPoint, "main0"};
+            "main0", ::vitreo::graphics::tess::kTessPatchEntryPoint,
+            ::vitreo::graphics::tess::kTessScanEntryPoint,
+            ::vitreo::graphics::tess::kTessPatchEntryPoint, "main0"};
         EXPECT_EQ(ran, expected) << c.label;
         EXPECT_EQ(backend.state.tessellation_pipelines, patch_pipelines)
             << c.label << ": no Metal patch draw";
@@ -764,7 +764,7 @@ TEST_F(D3D11TessellationTest, PowerOfTwoPartitioningTakesTheIntegerTessellator) 
     EXPECT_EQ(backend.state.last_draw_patch_count, 1u) << "a Metal patch draw";
     EXPECT_EQ(backend.state.tessellation_pipelines, patch_pipelines + 1);
     EXPECT_EQ(backend.state.last_tessellation_partition,
-              graphics::BackendTessellationPartition::Integer);
+              ::vitreo::graphics::BackendTessellationPartition::Integer);
 }
 
 }  // namespace

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — host FP environment (MXCSR FTZ/DAZ) across JIT entry
+// JIT execution tests -- host FP environment (MXCSR FTZ/DAZ) across JIT entry
 
 #include "jit_exec_test_fixture.hpp"
 
@@ -33,6 +33,89 @@ TEST(HostFpEnvironment, SseCertificateTracksOwnerInvalidationAndThread) {
     math::forget_host_rounding();
     EXPECT_GT(*key, std::numeric_limits<u32>::max());
     math::apply_sse_rounding(0x1F80u);
+}
+
+// Intel SDM Vol. 1 10.2.3: a new MXCSR governs the next SSE instruction. Four
+// blocks linked into one chain: convert, LDMXCSR, convert, and an x87 store
+// under another FCW rounding before the last conversion. Each block entry only
+// tests the chain's dirty word, so every change inside the chain must set it.
+TEST_F(JitExecTest, LinkedBlocksFollowMxcsrAndX87ChangesInsideTheChain) {
+    JitLinkGuard link_guard;
+    ASSERT_TRUE(m_memory->write_u32(0x9000, 0x3FC00000u));  // 1.5f
+    for (const bool wide : {false, true}) {
+        const auto absolute = [&](std::vector<u8> op, u8 reg, u32 address) {
+            op.push_back(static_cast<u8>(0x04 | reg << 3));  // [disp32] through a SIB
+            op.push_back(0x25);
+            for (int i = 0; i < 4; ++i) op.push_back(static_cast<u8>(address >> (8 * i)));
+            return op;
+        };
+        const auto join = [](std::initializer_list<std::vector<u8>> parts) {
+            std::vector<u8> out;
+            for (const auto& p : parts) out.insert(out.end(), p.begin(), p.end());
+            return out;
+        };
+        const GuestAddr base = wide ? 0x3000 : 0x5000;
+        const std::vector<u8> next = {0xE9, 0, 0, 0, 0};
+        std::vector<std::vector<u8>> blocks = {
+            join({{0xF3, 0x0F, 0x2D, 0xC4}, next}),                    // cvtss2si eax,xmm4
+            join({absolute({0x0F, 0xAE}, 2, 0x9010), next}),           // ldmxcsr [9010]
+            join({{0xF3, 0x0F, 0x2D, 0xD4}, next}),                    // cvtss2si edx,xmm4
+            join({absolute({0xD9}, 5, 0x9014),                         // fldcw [9014]
+                  absolute({0xD9}, 0, 0x9000),                         // fld dword [9000]
+                  absolute({0xDB}, 3, 0x9018), next}),                 // fistp dword [9018]
+            {0xF3, 0x0F, 0x2D, 0xCC},                                  // cvtss2si ecx,xmm4
+        };
+        BlockCache cache;
+        JitCompiler jit(*m_memory);
+        jit.set_block_cache(&cache);
+        std::vector<CompiledBlock> compiled(blocks.size());
+        for (usize i = blocks.size(); i-- > 0;) {
+            const GuestAddr at = base + i * 0x100;
+            if (i + 1 < blocks.size()) {
+                const u32 delta = static_cast<u32>(0x100 - blocks[i].size());
+                for (int b = 0; b < 4; ++b)
+                    blocks[i][blocks[i].size() - 4 + b] = static_cast<u8>(delta >> (8 * b));
+            }
+            BasicBlock* cached = cache.insert(
+                wide ? build_block64_at(at, blocks[i].data(), blocks[i].size())
+                     : build_block_at(at, blocks[i].data(), blocks[i].size()));
+            ASSERT_NE(cached, nullptr);
+            CompiledBlock* made = jit.compile(*cached);
+            ASSERT_NE(made, nullptr);
+            jit.publish_compiled_block(*cached, *made);
+            compiled[i] = compiled_from_cache(*cached);
+        }
+        const auto rounded = [](u32 rc) { return rc == 1 || rc == 3 ? 1u : 2u; };  // of 1.5
+        for (int round = 0; round < 2; ++round) {
+            for (u32 from = 0; from < 4; ++from) {
+                for (u32 to = 0; to < 4; ++to) {
+                    for (u32 x87 = 0; x87 < 4; ++x87) {
+                        SCOPED_TRACE(::testing::Message() << "x64 " << wide << " rc " << from
+                                                          << "->" << to << " fcw " << x87);
+                        ASSERT_TRUE(m_memory->write_u32(0x9010, 0x1F80u | to << 13));
+                        ASSERT_TRUE(m_memory->write_u16(0x9014, static_cast<u16>(0x037Fu | x87 << 10)));
+                        wide ? m_cpu->init_long_mode() : m_cpu->init_protected_mode();
+                        m_cpu->rip = base;
+                        m_cpu->gpr.rsp = 0x10000;
+                        m_cpu->sse.mxcsr = 0x1F80u | from << 13;
+                        m_cpu->sse.xmm[4].u32_[0] = 0x3FC00000u;
+                        const GuestAddr end = base + 0x400 + 4;
+                        for (int hops = 0; m_cpu->rip != end && hops < 8; ++hops) {
+                            const usize at = static_cast<usize>(m_cpu->rip - base) / 0x100;
+                            ASSERT_LT(at, blocks.size());
+                            ASSERT_EQ(vitreo::cpu::jit::test::execute_like_dispatcher(
+                                          jit, compiled[at], *m_cpu), JitExecResult::Continue);
+                        }
+                        ASSERT_EQ(m_cpu->rip, end);
+                        EXPECT_EQ(m_cpu->gpr.get32(0), rounded(from));
+                        EXPECT_EQ(m_cpu->gpr.get32(2), rounded(to));
+                        EXPECT_EQ(m_memory->read_u32(0x9018).value(), rounded(x87));
+                        EXPECT_EQ(m_cpu->gpr.get32(1), rounded(to));
+                    }
+                }
+            }
+        }
+    }
 }
 
 TEST_F(JitExecTest, SseEnvironmentGuardPreservesRoundingFlushAndFlagsBothModes) {

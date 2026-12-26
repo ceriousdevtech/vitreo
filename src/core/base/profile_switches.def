@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Measurement switches read in more than one area: vitreo::switches::profile.
+// Statistics and timing reports whose readers sit in several areas. It lives
+// in vitreo_base, which every binary links. Columns and their spellings:
+// include/vitreo/switch.hpp. No include guard: this file is included several
+// times with different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+VITREO_SWITCH(io_stats, "VITREO_IO_STATS", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Collect file and socket I/O latency statistics")
+VITREO_SWITCH(long_waits, "VITREO_LONG_WAITS", Integer, Strtol(10), 0, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Log host waits longer than this many milliseconds (values below "
+              "2 mean 20)")
+VITREO_SWITCH(present_rate, "VITREO_PRESENT_RATE", Flag, Present, Off, FirstUse,
+              NoMarker, User, NoEmitter,
+              "Report presents per second and CPU per frame of the presenting "
+              "thread")

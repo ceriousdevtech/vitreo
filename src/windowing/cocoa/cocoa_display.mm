@@ -15,6 +15,7 @@
 #import <objc/runtime.h>
 #include "windowing/cocoa/objc_helpers.h"
 #include "windowing/cocoa/cocoa_bridge.hpp"
+#include "windowing/windowing_switches.hpp"
 
 #include <atomic>
 #include <mutex>
@@ -77,6 +78,12 @@ CocoaBridge::MonitorInfo monitor_from_nsscreen(NSScreen* screen,
         info.refresh_rate_hz =
             static_cast<double>([screen maximumFramesPerSecond]);
     }
+    // Optional user cap (VITREO_DISPLAY_MAX_HZ): the guest sees a slower
+    // panel; presentation itself still follows the host display.
+    if (const u64 cap = ::vitreo::switches::windowing::display_max_hz.value();
+        cap > 0 && info.refresh_rate_hz > static_cast<double>(cap)) {
+        info.refresh_rate_hz = static_cast<double>(cap);
+    }
 
     info.left   = static_cast<i32>(frame.origin.x);
     info.top    = static_cast<i32>(cocoa_top_y - (frame.origin.y + frame.size.height));
@@ -115,7 +122,7 @@ bool CocoaBridge::guest_rect_intersects_any_monitor(const Rect& r) const {
     }
     const auto monitors = get_all_monitor_info();
     if (monitors.empty()) {
-        // No NSScreen yet (headless / early init) — allow show.
+        // No NSScreen yet (headless / early init) -- allow show.
         return true;
     }
     for (const auto& mi : monitors) {
@@ -232,9 +239,8 @@ bool CocoaBridge::control_is_hidden_by_guest(void* ns_view) const {
 
 bool CocoaBridge::should_embed_owned_dialog(HWND dialog, u32 dialog_style,
                                             HWND owner) const {
-    // Rule 1 and the "Modal Win32 dialogs" row of
-    // .docs/windowing-native-presentation.md: a dialog carrying a standard
-    // caption is a top-level window in its own right and gets native chrome —
+    // A dialog carrying a standard
+    // caption is a top-level window in its own right and gets native chrome --
     // separate NSWindow by default. View-hosting exists for the *chromeless*
     // members of a composition-host family: successive wizard pages that the
     // host paints in place. Embedding a captioned modal dialog strips its
@@ -284,6 +290,7 @@ void CocoaBridge::adopt_extra_family_dialog(HWND hwnd) {
         data.visible = it->second.visible;
         add_container_view(host, hwnd, data);
     }
+    m_embedded_owned_dialogs.insert(hwnd);
     if (it->second.ns_window) {
         auto* win = reinterpret_cast<NSWindow*>(it->second.ns_window);
         [win setDelegate:nil];
@@ -365,7 +372,7 @@ void CocoaBridge::sync_native_window_visibility(NativeWindowState& state) {
         !composition_host_defers_to_owned(state) && !extra_family_window;
     if (effectively_visible) {
         elevate_window_above_fullscreen(state.hwnd, reinterpret_cast<void*>(win));
-        // Undo any AppKit-side hiding of the window's controls — but never a
+        // Undo any AppKit-side hiding of the window's controls -- but never a
         // hide the guest asked for. A dialog that reflows itself calls
         // ShowWindow(SW_HIDE) on the controls it does not need (a second
         // CD-key row, an optional field); resurrecting those leaves a stray
@@ -388,7 +395,7 @@ void CocoaBridge::sync_native_window_visibility(NativeWindowState& state) {
         // a Dock application, may call makeKeyAndOrderFront.
         // Reclaiming key whenever `![win isKeyWindow]` fights the real frontmost
         // app (and pending-activation flush then calls activateIgnoringOtherApps
-        // every pump tick) — that is the remaining single-HWND KillFocus loop.
+        // every pump tick) -- that is the remaining single-HWND KillFocus loop.
         // Later activation is SetForegroundWindow / activate_window / user click.
         const HWND preferred = m_preferred_key_hwnd.load(std::memory_order_acquire);
         const bool first_show = ![win isVisible];
@@ -407,11 +414,20 @@ void CocoaBridge::sync_native_window_visibility(NativeWindowState& state) {
         const bool first_show_grant = session_child && owns_taskbar_window &&
             !m_used_child_first_show_grant;
         if (first_show_grant) m_used_child_first_show_grant = true;
-        const bool may_become_key = first_show_takes_key(
+        // A window owned by the preferred key window while that owner is
+        // disabled is its modal dialog (DialogBox, a Windows Installer
+        // SpawnDialog): the owner cannot take input, so the dialog is the
+        // active window (measured, tools/oracle_probe/msi_spawn_modal.expected).
+        bool modal_of_preferred = false;
+        if (state.owner != NULL_HWND && state.owner == preferred) {
+            auto owner_it = m_windows.find(state.owner);
+            modal_of_preferred = owner_it != m_windows.end() && owner_it->second.disabled;
+        }
+            const bool may_become_key = first_show_takes_key(
             first_show, first_show_grant,
             state.show_without_activation, vis_recipe.activating,
             session_child, [NSApp isActive] == YES, owns_taskbar_window,
-            state.hwnd == preferred || preferred == NULL_HWND);
+            state.hwnd == preferred || preferred == NULL_HWND || modal_of_preferred);
         if (may_become_key) {
             [NSApp activateIgnoringOtherApps:YES];
             [win makeKeyAndOrderFront:nil];
@@ -479,13 +495,22 @@ void CocoaBridge::sync_native_window_visibility(NativeWindowState& state) {
         // Owned wizard pages are hosted as container views in this window.
         // Ordering it out on HideWindow of the host HWND drops those pages
         // (and flashes a second chromeless NSWindow when they are shown).
+        // Only adopted owned top-level dialogs count: a WS_CHILD dialog
+        // (an nsDialogs / property-sheet page) is part of this window and
+        // hides with it (Learn ShowWindow SW_HIDE: "Hides the window";
+        // IsWindowVisible of a child is FALSE once its parent is hidden).
         bool hosts_pages = false;
         NSView* content = [win contentView];
         for (NSView* sub in [content subviews]) {
-            if ([sub isKindOfClass:[VtrContainerView class]]) {
-                hosts_pages = true;
-                break;
+            if (![sub isKindOfClass:[VtrContainerView class]]) continue;
+            for (const HWND page_hwnd : m_embedded_owned_dialogs) {
+                auto page = m_controls.find(page_hwnd);
+                if (page != m_controls.end() && page->second == (__bridge void*)sub) {
+                    hosts_pages = true;
+                    break;
+                }
             }
+            if (hosts_pages) break;
         }
         if (hosts_pages) {
             NSView* content = [win contentView];
@@ -523,13 +548,24 @@ namespace {
 /// main thread: guest threads reach the monitor query directly through the
 /// user32 thunks.
 std::atomic<u32> g_display_generation{1};
+std::atomic<u32> g_display_mode_generation{0};
 
-void display_reconfig_cb(CGDirectDisplayID, CGDisplayChangeSummaryFlags,
+void display_reconfig_cb(CGDirectDisplayID, CGDisplayChangeSummaryFlags flags,
                          void*) {
     // Bump on every phase, including kCGDisplayBeginConfigurationFlag: an
     // extra invalidation costs one re-enumeration, whereas reasoning about
     // which flag subset can move a screen risks serving a stale rectangle.
     g_display_generation.fetch_add(1, std::memory_order_release);
+
+    // The post-change callback identifies displays whose mode or topology
+    // actually changed. The begin phase only invalidates the monitor cache.
+    constexpr auto kDisplayModeChanges = kCGDisplaySetModeFlag |
+        kCGDisplayAddFlag | kCGDisplayRemoveFlag | kCGDisplayEnabledFlag |
+        kCGDisplayDisabledFlag | kCGDisplaySetMainFlag | kCGDisplayMovedFlag |
+        kCGDisplayMirrorFlag | kCGDisplayUnMirrorFlag;
+    if ((flags & kDisplayModeChanges) != 0) {
+        g_display_mode_generation.fetch_add(1, std::memory_order_release);
+    }
 }
 
 void ensure_display_reconfig_hook() {
@@ -541,6 +577,11 @@ void ensure_display_reconfig_hook() {
 }
 
 } // namespace
+
+u32 CocoaBridge::display_mode_generation() const {
+    ensure_display_reconfig_hook();
+    return g_display_mode_generation.load(std::memory_order_acquire);
+}
 
 std::vector<CocoaBridge::MonitorInfo> CocoaBridge::get_all_monitor_info() const {
     ensure_display_reconfig_hook();

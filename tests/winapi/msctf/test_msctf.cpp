@@ -9,8 +9,8 @@
 #include <core/memory/guest_memory.hpp>
 #include <windowing/model/hwnd_manager.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
 #include <winapi/ui/msctf/msctf.hpp>
 
 using namespace vitreo;

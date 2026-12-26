@@ -3,10 +3,12 @@
 /// @file translation_cache.cpp
 /// @brief TranslationCache (translation_cache.hpp).
 
+#include "graphics/common/graphics_core_switches.hpp"
 #include "translation_cache.hpp"
 #include "vitreo_translator_hash.hpp"  // generated: VITREO_TRANSLATOR_HASH
 
 #include <CommonCrypto/CommonDigest.h>
+#include <compression.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -27,9 +29,14 @@ namespace {
 
 constexpr char kMagic[8] = {'V', 'T', 'R', 'C', 'A', 'C', 'H', '1'};
 
-/// File: magic, u32 header version (1), u32 payload bytes, the 32-byte key,
-/// the payload's 32-byte SHA-256, the payload.
+/// File: magic, u32 header version, u32 stored payload bytes, the 32-byte
+/// key, the stored payload's 32-byte SHA-256; version 2 then a u32 of the
+/// payload's bytes once decoded (equal to the stored bytes: stored as is,
+/// else LZ4). Then the stored payload. Version 1 files (no size word, never
+/// compressed) still read.
 constexpr usize kHeaderBytes = 8 + 4 + 4 + 32 + 32;
+constexpr usize kHeaderBytesV2 = kHeaderBytes + 4;
+constexpr u32 kVersion = 2;
 
 std::array<u8, 32> sha256(const void* data, usize size) {
     CC_SHA256_CTX ctx;
@@ -100,7 +107,7 @@ TranslationCache& TranslationCache::instance() {
 
 TranslationCache::TranslationCache() {
     std::string root;
-    if (const char* forced = std::getenv("VITREO_SHADER_CACHE_DIR");
+    if (const char* forced = switches::graphics_core::shader_cache_dir.read_now();
         forced != nullptr && forced[0] != '\0') {
         root = std::strcmp(forced, "off") == 0 ? std::string() : std::string(forced);
     } else if (const char* scope = std::getenv("VITREO_IPC_SCOPE");
@@ -163,29 +170,48 @@ bool TranslationCache::lookup(const std::array<u8, 32>& key, std::vector<u8>& pa
     ::close(fd);
     u32 version = 0;
     u32 size = 0;
+    u32 decoded = 0;
     if (read_ok) {
         std::memcpy(&version, file.data() + 8, 4);
         std::memcpy(&size, file.data() + 12, 4);
     }
+    const usize header = version == kVersion ? kHeaderBytesV2 : kHeaderBytes;
+    if (read_ok && version == kVersion && file.size() >= kHeaderBytesV2) {
+        std::memcpy(&decoded, file.data() + kHeaderBytes, 4);
+    }
     const bool valid =
-        read_ok && std::memcmp(file.data(), kMagic, 8) == 0 && version == 1 &&
-        size == file.size() - kHeaderBytes && std::memcmp(file.data() + 16, key.data(), 32) == 0 &&
-        sha256(file.data() + kHeaderBytes, size) ==
+        read_ok && std::memcmp(file.data(), kMagic, 8) == 0 &&
+        (version == 1 || version == kVersion) && file.size() >= header &&
+        size == file.size() - header && std::memcmp(file.data() + 16, key.data(), 32) == 0 &&
+        sha256(file.data() + header, size) ==
             [&] {
                 std::array<u8, 32> d{};
                 std::memcpy(d.data(), file.data() + 48, 32);
                 return d;
             }();
-    if (!valid) {
+    bool decoded_ok = valid;
+    if (valid && version == kVersion && decoded != size) {
+        payload.resize(decoded);
+        decoded_ok = decoded != 0 &&
+                     compression_decode_buffer(payload.data(), payload.size(),
+                                               file.data() + header, size, nullptr,
+                                               COMPRESSION_LZ4) == decoded;
+    } else if (valid) {
+        payload.assign(file.begin() + static_cast<std::ptrdiff_t>(header), file.end());
+    }
+    if (!decoded_ok) {
         // Torn, truncated or foreign: drop it, the caller translates again
         // and stores a whole one.
         (void)::unlink(path.c_str());
+        payload.clear();
         return false;
     }
-    payload.assign(file.begin() + static_cast<std::ptrdiff_t>(kHeaderBytes), file.end());
-    // Pruning removes the least recently written files first: an entry
-    // still in use is rewritten-in-time at most once a day.
-    if (std::time(nullptr) - st.st_mtimespec.tv_sec > 24 * 3600) {
+    // Pruning removes the least recently used files first: a hit marks the
+    // entry used (at most once every ten minutes), so a game's working set
+    // outlives entries it no longer reads. Marking it only once a day made
+    // same-day launches evict, oldest first, exactly the entries the next
+    // launch reads first, whenever the working set passed the bound.
+    if (std::time(nullptr) - st.st_mtimespec.tv_sec > 10 * 60) {
         (void)::utimes(path.c_str(), nullptr);
     }
     return true;
@@ -202,16 +228,30 @@ void TranslationCache::store(const std::array<u8, 32>& key, const std::vector<u8
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     if (ec) return;
-    std::vector<u8> file(kHeaderBytes);
+    // LZ4 (MSL text shrinks severalfold); as is when that does not help.
+    std::vector<u8> stored(payload.size());
+    usize stored_size = payload.empty()
+                            ? 0
+                            : compression_encode_buffer(stored.data(), stored.size(),
+                                                        payload.data(), payload.size(),
+                                                        nullptr, COMPRESSION_LZ4);
+    if (stored_size == 0 || stored_size >= payload.size()) {
+        stored = payload;
+        stored_size = payload.size();
+    }
+    stored.resize(stored_size);
+    std::vector<u8> file(kHeaderBytesV2);
     std::memcpy(file.data(), kMagic, 8);
-    const u32 version = 1;
-    const u32 size = static_cast<u32>(payload.size());
+    const u32 version = kVersion;
+    const u32 size = static_cast<u32>(stored.size());
+    const u32 decoded = static_cast<u32>(payload.size());
     std::memcpy(file.data() + 8, &version, 4);
     std::memcpy(file.data() + 12, &size, 4);
     std::memcpy(file.data() + 16, key.data(), 32);
-    const std::array<u8, 32> digest = sha256(payload.data(), payload.size());
+    const std::array<u8, 32> digest = sha256(stored.data(), stored.size());
     std::memcpy(file.data() + 48, digest.data(), 32);
-    file.insert(file.end(), payload.begin(), payload.end());
+    std::memcpy(file.data() + kHeaderBytes, &decoded, 4);
+    file.insert(file.end(), stored.begin(), stored.end());
     // A temporary in the same directory, then rename(2): atomic, so a
     // concurrent reader sees the old entry, the new one or none. No fsync:
     // a power loss can leave a torn file, which lookup's checksum refuses.

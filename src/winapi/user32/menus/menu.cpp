@@ -31,26 +31,29 @@
 ///
 /// The menu bar of a window is presented by the host as the macOS menu bar
 /// (CocoaBridge::install_menu_bar); every change to a menu attached to a
-/// window is re-published there. Popup-menu tracking (TrackPopupMenu) has no
-/// host implementation yet and fails loudly.
+/// window is re-published there. Popup menus (TrackPopupMenu) are native
+/// popup menus driven by a Win32 menu loop (menus/popup_menu_track.cpp).
 
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/user32/user32_internal.hpp"
 #include "winapi/user32/user32_errors.hpp"
 #include "winapi/user32/ansi_text.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 #include "windowing/resources/resource_walker.hpp"
+#include "winapi/user32/windows/nc_metrics.hpp"
+#include "winapi/graphics/gdi32/gdi32.hpp"
 
 #include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 namespace {
 
@@ -674,7 +677,7 @@ void User32ExtManager::impl_CheckMenuItem(Marshaler& m) {
     if (previous != (it.state & MF_CHECKED)) {
         for (const auto& [hwnd, bar] : m_window_menus) {
             if (menu_contains(bar, holder, 0)) {
-                m_host.check_menu_item(static_cast<u16>(it.id), (it.state & MF_CHECKED) != 0);
+                m_host.check_menu_item(hwnd, static_cast<u16>(it.id), (it.state & MF_CHECKED) != 0);
             }
         }
     }
@@ -702,9 +705,12 @@ void User32ExtManager::impl_EnableMenuItem(Marshaler& m) {
     MenuItemRecord& it = m_menu_records[holder].items[index];
     const u32 previous = it.state & (MF_GRAYED | MF_DISABLED);
     it.state = (it.state & ~(MF_GRAYED | MF_DISABLED)) | (flags & (MF_GRAYED | MF_DISABLED));
-    for (const auto& [hwnd, bar] : m_window_menus) {
-        if (menu_contains(bar, holder, 0)) {
-            m_host.enable_menu_item(static_cast<u16>(it.id), (it.state & (MF_GRAYED | MF_DISABLED)) == 0);
+    if (previous != (it.state & (MF_GRAYED | MF_DISABLED))) {
+        for (const auto& [hwnd, bar] : m_window_menus) {
+            if (menu_contains(bar, holder, 0)) {
+                m_host.enable_menu_item(hwnd, static_cast<u16>(it.id),
+                                        (it.state & (MF_GRAYED | MF_DISABLED)) == 0);
+            }
         }
     }
     m.set_return(previous);
@@ -912,7 +918,7 @@ void User32ExtManager::impl_SetMenuInfo(Marshaler& m) { m.set_return(menu_info(m
 // Windows: SetMenu / GetMenu / DrawMenuBar / GetSystemMenu
 // ---------------------------------------------------------------------------
 
-bool User32ExtManager::set_window_menu(windowing::HWND hwnd, u32 hmenu) {
+bool User32ExtManager::set_window_menu(windowing::HWND hwnd, u32 hmenu, bool frame_change) {
     if (hmenu != 0) {
         m_window_menus[hwnd] = hmenu;
         std::lock_guard lock(m_menu_mutex);
@@ -921,21 +927,23 @@ bool User32ExtManager::set_window_menu(windowing::HWND hwnd, u32 hmenu) {
         m_window_menus.erase(hwnd);
         m_host.install_menu_bar(hwnd, windowing::Win32MenuBar{});
     }
-    // The menu bar is part of the non-client area (SM_CYMENU). If the window
-    // had none, the client shrinks by it; the macOS menu bar shows the menu.
+    // The menu bar is part of the non-client area (SM_CYMENU); the macOS
+    // menu bar shows the menu. SetMenu recalculates the frame exactly as
+    // SetWindowPos(SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOZORDER |
+    // SWP_NOMOVE | SWP_NOSIZE) does -- WM_WINDOWPOSCHANGING flags 0x37,
+    // WM_NCCALCSIZE, WM_WINDOWPOSCHANGED, then WM_MOVE / WM_SIZE as the
+    // client origin moves down (or back up for SetMenu(NULL)) by the menu
+    // bar while the window rectangle stays (setmenu_frame_probe{32,64}).
+    // That path also hands the host its frame, which is the client area in
+    // screen coordinates.
     windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
-    if (win && !win->has_menu && hmenu != 0) {
-        win->has_menu = true;
-        constexpr i32 SM_CYMENU = 20;
-        if (m_host.has_native_window(hwnd)) {
-            const i32 cw = win->client_rect.width();
-            i32 ch = win->client_rect.height() - SM_CYMENU;
-            if (ch < 1) ch = 1;
-            win->client_rect = {0, 0, cw, ch};
-            m_host.set_frame(hwnd, windowing::Rect{win->rect.left, win->rect.top,
-                                                   win->rect.left + cw, win->rect.top + ch});
-        }
-    }
+    if (win == nullptr) return true;
+    const bool has_menu = hmenu != 0;
+    if (win->has_menu == has_menu && !frame_change) return true;
+    win->has_menu = has_menu;
+    constexpr u32 kSwpFrameChange = 0x0001u /*NOSIZE*/ | 0x0002u /*NOMOVE*/ | 0x0004u /*NOZORDER*/ |
+                                    0x0010u /*NOACTIVATE*/ | 0x0020u /*FRAMECHANGED*/;
+    (void)apply_set_window_pos(hwnd, windowing::NULL_HWND, 0, 0, 0, 0, kSwpFrameChange);
     return true;
 }
 
@@ -971,7 +979,7 @@ void User32ExtManager::impl_SetMenu(Marshaler& m) {
             return;
         }
     }
-    (void)set_window_menu(hwnd, hmenu);
+    (void)set_window_menu(hwnd, hmenu, /*frame_change=*/true);
     m.set_return(1u);
 }
 
@@ -1024,9 +1032,15 @@ void User32ExtManager::impl_GetSystemMenu(Marshaler& m) {
         m.set_return(0u);  // measured: NULL, no error
         return;
     }
+    m.set_return(system_menu_locked(hwnd));
+}
+
+u32 User32ExtManager::system_menu_locked(windowing::HWND hwnd) {
+    // The window menu GetSystemMenu(hwnd, FALSE) hands out, created on first
+    // use. Caller holds m_menu_mutex and has checked WS_SYSMENU.
+    auto existing = m_system_menus.find(hwnd);
     if (existing != m_system_menus.end() && menu_record(existing->second)) {
-        m.set_return(existing->second);
-        return;
+        return existing->second;
     }
     const u32 h = new_menu(true);
     struct Std { u32 id; const wchar_t* text; };
@@ -1048,7 +1062,210 @@ void User32ExtManager::impl_GetSystemMenu(Marshaler& m) {
         rec->items.push_back(std::move(item));
     }
     m_system_menus[hwnd] = h;
-    m.set_return(h);
+    return h;
+}
+
+void User32ExtManager::impl_GetMenuBarInfo(Marshaler& m) {
+    // BOOL GetMenuBarInfo(HWND, LONG idObject, LONG idItem, PMENUBARINFO).
+    // Learn: OBJID_MENU is the window's menu bar, OBJID_SYSMENU its system
+    // menu, OBJID_CLIENT the popup menu a #32768 window shows; idItem 0 is
+    // the menu itself, 1 its first item. MENUBARINFO: cbSize, rcBar (screen),
+    // hMenu, hwndMenu, then fBarFocused:1 / fFocused:1 -- 48 bytes on x64,
+    // 32 on x86.
+    //
+    // Vitreo lifts a stock HMENU into the macOS menu bar, but the Win32 model
+    // keeps the SM_CYMENU band in the window's non-client area, so the
+    // geometry reported is the one Windows would lay out in that band, from
+    // wine_staples_ui_probe getmenubarinfo (Windows 11, 96 DPI, x86 = x64):
+    //  * the bar spans the window inside its frame, directly below the
+    //    caption (Vitreo's SM_CYCAPTION is 30, nc_metrics.hpp, so the band
+    //    sits 7 pixels lower than on Windows); each row is 19 pixels;
+    //  * an item is its text (Segoe UI 9pt, mnemonic '&' removed) plus 14
+    //    pixels; a separator is 14 pixels; items run left to right and an
+    //    item wraps to a new row when its right edge would come within 7
+    //    pixels of the bar's right edge (the "wrap" sweep), or when it has
+    //    MF_MENUBREAK / MF_MENUBARBREAK;
+    //  * OBJID_SYSMENU is the caption icon box (frame inset, caption height
+    //    - 1 square; an empty rectangle for WS_EX_TOOLWINDOW), with one item;
+    //  * a bad or NULL hwnd: ERROR_INVALID_WINDOW_HANDLE; NULL pmbi:
+    //    ERROR_NOACCESS; a wrong cbSize: ERROR_INVALID_PARAMETER; OBJID_CLIENT
+    //    on a window that is no popup menu: ERROR_INVALID_MENU_HANDLE; no menu
+    //    bar / system menu, a child window, another idObject, or an idItem out
+    //    of range: FALSE with the last error untouched; nothing is written on
+    //    failure, success leaves the last error alone;
+    //  * hwndMenu is NULL and both focus bits are clear: Win32 menu mode is
+    //    never entered (macOS tracks the menus).
+    // hMenu for OBJID_SYSMENU is the window menu GetSystemMenu(hwnd, FALSE)
+    // returns; Windows answers its own internal copy there.
+    constexpr i32 kObjIdSysMenu = -1, kObjIdMenu = -3, kObjIdClient = -4;
+    constexpr i32 kRow = 19, kItemPad = 14, kWrapMargin = 7;
+    constexpr u32 MFT_RIGHTJUSTIFY = 0x4000;
+    const auto hwnd = static_cast<windowing::HWND>(m.arg(0));
+    const i32 id = static_cast<i32>(m.arg32(1));
+    const i32 item = static_cast<i32>(m.arg32(2));
+    const GuestAddr info = m.arg_ptr(3);
+    const bool is64 = m.cpu_is_64bit();
+    const u32 size = is64 ? 48u : 32u;
+    const windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
+    if (hwnd == windowing::NULL_HWND || win == nullptr) {
+        set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
+        m.set_return(0u);
+        return;
+    }
+    if (info == 0 || !m.read_u32(info).is_ok()) {
+        set_last_error(error_codes::ERROR_NOACCESS);
+        m.set_return(0u);
+        return;
+    }
+    if (m.read_u32(info).value() != size) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0u);
+        return;
+    }
+    if (id == kObjIdClient) {
+        // No window of this process is a #32768 popup-menu window: popup
+        // menus are native NSMenus.
+        set_last_error(error_codes::ERROR_INVALID_MENU_HANDLE);
+        m.set_return(0u);
+        return;
+    }
+    if ((id != kObjIdMenu && id != kObjIdSysMenu) || (win->style & windowing::WS::CHILD) != 0) {
+        m.set_return(0u);
+        return;
+    }
+    const nc_metrics::Insets in = nc_metrics::insets(win->style, win->ex_style, false, false);
+    const windowing::Rect outer = win->rect;
+    windowing::Rect rc{};
+    u32 hmenu = 0;
+    if (id == kObjIdSysMenu) {
+        if ((win->style & windowing::WS::SYSMENU) == 0 || (item != 0 && item != 1)) {
+            m.set_return(0u);
+            return;
+        }
+        {
+            std::lock_guard lock(m_menu_mutex);
+            hmenu = system_menu_locked(hwnd);
+        }
+        if ((win->ex_style & nc_metrics::kWsExToolWindow) == 0) {
+            const i32 box = nc_metrics::caption_height(win->style, win->ex_style) - 1;
+            rc = {outer.left + in.left, outer.top + in.left, outer.left + in.left + box,
+                  outer.top + in.left + box};
+        }
+    } else {
+        const auto bar = m_window_menus.find(hwnd);
+        if (bar == m_window_menus.end() || bar->second == 0) {
+            m.set_return(0u);
+            return;
+        }
+        hmenu = bar->second;
+        const i32 left = outer.left + in.left;
+        const i32 right = outer.right - in.right;
+        const i32 top = outer.top + in.top;
+        std::vector<windowing::Rect> items;
+        bool unmeasurable = false;
+        {
+            std::lock_guard lock(m_menu_mutex);
+            const MenuRecord* rec = menu_record(hmenu);
+            if (rec == nullptr) {
+                m.set_return(0u);
+                return;
+            }
+            i32 x = left, y = top;
+            for (const MenuItemRecord& entry : rec->items) {
+                if ((entry.type & (MFT_BITMAP | MFT_OWNERDRAW | MFT_RIGHTJUSTIFY)) != 0 ||
+                    entry.bitmap_item != 0) {
+                    unmeasurable = true;
+                    break;
+                }
+                i32 width = kItemPad;
+                if ((entry.type & MFT_SEPARATOR) == 0) width += menu_bar_text_width(entry.text);
+                const bool row_break = (entry.type & (MF_MENUBREAK | MF_MENUBARBREAK)) != 0;
+                if (x != left && (row_break || x + width > right - kWrapMargin)) {
+                    x = left;
+                    y += kRow;
+                }
+                items.push_back({x, y, x + width, y + kRow});
+                x += width;
+            }
+        }
+        if (unmeasurable) {
+            static std::once_flag once;
+            std::call_once(once, [] {
+                std::fprintf(stderr, "[vitreo] UNIMPLEMENTED user32!GetMenuBarInfo: menu bar with "
+                                     "owner-drawn, bitmap or right-justified items\n");
+            });
+            set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
+            m.set_return(0u);
+            return;
+        }
+        if (item < 0 || static_cast<usize>(item) > items.size()) {
+            m.set_return(0u);
+            return;
+        }
+        if (item == 0) {
+            const i32 bottom = items.empty() ? top + kRow : items.back().bottom;
+            rc = {left, top, right, bottom};
+        } else {
+            rc = items[static_cast<usize>(item) - 1];
+        }
+    }
+    std::vector<u8> out(size, 0);
+    const auto put32 = [&](u32 off, u32 v) { std::memcpy(out.data() + off, &v, 4); };
+    put32(0, size);
+    put32(4, static_cast<u32>(rc.left));
+    put32(8, static_cast<u32>(rc.top));
+    put32(12, static_cast<u32>(rc.right));
+    put32(16, static_cast<u32>(rc.bottom));
+    if (is64) {
+        const u64 h = hmenu;
+        std::memcpy(out.data() + 24, &h, 8);  // hwndMenu (32) and the flags (40) stay 0
+    } else {
+        put32(20, hmenu);  // hwndMenu (24) and the flags (28) stay 0
+    }
+    if (m.memory().write_bytes(info, out.data(), out.size()).is_err()) {
+        set_last_error(error_codes::ERROR_NOACCESS);
+        m.set_return(0u);
+        return;
+    }
+    m.set_return(1u);
+}
+
+i32 User32ExtManager::menu_bar_text_width(const std::wstring& text) {
+    // The menu font is NONCLIENTMETRICS.lfMenuFont: Segoe UI, height -12 at
+    // 96 DPI (system_parameters.cpp). The '&' mnemonic markers are not drawn
+    // ("&&" is one '&'), nor is the text after a tab.
+    std::u16string shown;
+    for (usize i = 0; i < text.size() && text[i] != L'\t'; ++i) {
+        if (text[i] == L'&') {
+            if (i + 1 < text.size() && text[i + 1] == L'&') {
+                shown.push_back(u'&');
+                ++i;
+            }
+            continue;
+        }
+        shown.push_back(static_cast<char16_t>(text[i]));
+    }
+    if (shown.empty() || m_gdi_mgr == nullptr) return 0;
+    const Handle dc = m_gdi_mgr->create_compatible_dc(0);
+    const Handle font = m_gdi_mgr->create_font_indirect(-12, 400, false, u"Segoe UI");
+    const Handle old = m_gdi_mgr->select_object(dc, font);
+    std::string utf8;
+    for (usize i = 0; i < shown.size(); ++i) {
+        u32 cp = shown[i];
+        if (cp >= 0xD800 && cp < 0xDC00 && i + 1 < shown.size()) {
+            cp = 0x10000 + ((cp - 0xD800) << 10) + (static_cast<u32>(shown[++i]) - 0xDC00);
+        }
+        if (cp < 0x80) utf8.push_back(static_cast<char>(cp));
+        else if (cp < 0x800) { utf8.push_back(static_cast<char>(0xC0 | (cp >> 6))); utf8.push_back(static_cast<char>(0x80 | (cp & 0x3F))); }
+        else if (cp < 0x10000) { utf8.push_back(static_cast<char>(0xE0 | (cp >> 12))); utf8.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F))); utf8.push_back(static_cast<char>(0x80 | (cp & 0x3F))); }
+        else { utf8.push_back(static_cast<char>(0xF0 | (cp >> 18))); utf8.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F))); utf8.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F))); utf8.push_back(static_cast<char>(0x80 | (cp & 0x3F))); }
+    }
+    i32 w = 0, h = 0;
+    m_gdi_mgr->get_text_extent(dc, utf8, w, h);
+    (void)m_gdi_mgr->select_object(dc, old);
+    (void)m_gdi_mgr->delete_object(font);
+    (void)m_gdi_mgr->delete_dc(dc);
+    return w;
 }
 
 void User32ExtManager::window_menus_destroyed(windowing::HWND hwnd) {
@@ -1067,37 +1284,7 @@ void User32ExtManager::window_menus_destroyed(windowing::HWND hwnd) {
     }
 }
 
-// ---------------------------------------------------------------------------
-// TrackPopupMenu(Ex)
-// ---------------------------------------------------------------------------
-
-void User32ExtManager::track_popup_menu(Marshaler& m, bool ex) {
-    // TrackPopupMenu(hMenu, uFlags, x, y, nReserved, hWnd, prcRect)
-    // TrackPopupMenuEx(hMenu, uFlags, x, y, hWnd, lptpm)
-    const u32 hmenu = static_cast<u32>(m.arg(0));
-    const auto hwnd = static_cast<windowing::HWND>(m.arg(ex ? 4 : 5));
-    if (!is_menu_handle(hmenu)) {
-        set_last_error(error_codes::ERROR_INVALID_MENU_HANDLE);
-        m.set_return(0u);
-        return;
-    }
-    if (!m_hwnd_mgr.is_valid(hwnd)) {
-        set_last_error(error_codes::ERROR_INVALID_WINDOW_HANDLE);
-        m.set_return(0u);
-        return;
-    }
-    static std::atomic<bool> logged{false};
-    if (!logged.exchange(true)) {
-        std::fprintf(stderr,
-                     "[vitreo] UNIMPLEMENTED user32!TrackPopupMenu%s: no host popup-menu "
-                     "tracking; the menu is not shown\n",
-                     ex ? "Ex" : "");
-    }
-    set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
-    m.set_return(0u);
-}
-
-void User32ExtManager::impl_TrackPopupMenu(Marshaler& m) { track_popup_menu(m, false); }
+// TrackPopupMenu(Ex): menus/popup_menu_track.cpp.
 
 // ---------------------------------------------------------------------------
 // LoadMenu: MENUTEMPLATE (version 0) and MENUEX_TEMPLATE (version 1)
@@ -1261,4 +1448,4 @@ void User32ExtManager::impl_GetMenuItemRect(Marshaler& m) {
     m.set_return(0u);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

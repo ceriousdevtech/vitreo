@@ -1,0 +1,444 @@
+arch=x64
+export LdrGetDllHandle=1
+export LdrGetDllHandleEx=1
+export LdrGetDllHandleByMapping=1
+export LdrGetDllHandleByName=1
+export LdrGetDllFullName=1
+export LdrAddRefDll=1
+export LdrUnloadDll=1
+export LdrFindEntryForAddress=1
+export LdrEnumerateLoadedModules=1
+export LdrDisableThreadCalloutsForDll=1
+export LdrGetDllDirectory=1
+export LdrSetDllDirectory=1
+export LdrAddDllDirectory=1
+export LdrRemoveDllDirectory=1
+export LdrSetDefaultDllDirectories=1
+export LdrGetDllPath=1
+export RtlReleasePath=1
+export LdrGetProcedureAddress=1
+export LdrGetProcedureAddressEx=1
+export LdrGetProcedureAddressForCaller=1
+export LdrQueryProcessModuleInformation=1
+export LdrLoadDll=1
+load ldrmod ok=1 log=Pldrmod.dll, lc=1 obsolete=6
+static lc kernel32=-1 ntdll=-1 exe=-1
+GetDllHandle base status=0x00000000 h=ldrmod ldrmod_lc_delta=0
+GetDllHandle noext status=0x00000000 h=ldrmod ldrmod_lc_delta=0
+GetDllHandle upper status=0x00000000 h=ldrmod ldrmod_lc_delta=0
+GetDllHandle fullpath status=0x00000000 h=ldrmod ldrmod_lc_delta=0
+GetDllHandle fullpath_slash status=0x00000000 h=ldrmod ldrmod_lc_delta=0
+GetDllHandle fullpath_dotdir status=0x00000000 h=ldrmod ldrmod_lc_delta=0
+GetDllHandle wrongdir status=0xc0000135 h=sentinel ldrmod_lc_delta=0
+GetDllHandle trailing_dot status=0x00000000 h=ldrmod ldrmod_lc_delta=0
+GetDllHandle noext_dot status=0xc0000135 h=sentinel ldrmod_lc_delta=0
+GetDllHandle wrong_ext status=0xc0000135 h=sentinel ldrmod_lc_delta=0
+GetDllHandle relative_sub status=0xc0000135 h=sentinel ldrmod_lc_delta=0
+GetDllHandle relative_dot status=0x00000000 h=ldrmod ldrmod_lc_delta=0
+GetDllHandle k32 status=0x00000000 h=kernel32 ldrmod_lc_delta=0
+GetDllHandle k32_dll status=0x00000000 h=kernel32 ldrmod_lc_delta=0
+GetDllHandle k32_upper status=0x00000000 h=kernel32 ldrmod_lc_delta=0
+GetDllHandle k32_path status=0x00000000 h=kernel32 ldrmod_lc_delta=0
+GetDllHandle k32_path_lower status=0x00000000 h=kernel32 ldrmod_lc_delta=0
+GetDllHandle k32_system32 status=0x00000000 h=kernel32 ldrmod_lc_delta=0
+GetDllHandle k32_syswow64 status=0xc0000135 h=sentinel ldrmod_lc_delta=0
+GetDllHandle ntdll status=0x00000000 h=ntdll ldrmod_lc_delta=0
+GetDllHandle apiset status=0x00000000 h=kernelbase ldrmod_lc_delta=0
+GetDllHandle apiset_noext status=0x00000000 h=kernelbase ldrmod_lc_delta=0
+GetDllHandle apiset_missing status=0xc0000135 h=sentinel ldrmod_lc_delta=0
+GetDllHandle exe_base status=0x00000000 h=exe ldrmod_lc_delta=0
+GetDllHandle exe_noext status=0xc0000135 h=sentinel ldrmod_lc_delta=0
+GetDllHandle notloaded status=0xc0000135 h=sentinel ldrmod_lc_delta=0
+GetDllHandle notloaded_noext status=0xc0000135 h=sentinel ldrmod_lc_delta=0
+GetDllHandle notloaded_path status=0xc0000135 h=sentinel ldrmod_lc_delta=0
+GetDllHandle empty status=0xc0000135 h=sentinel ldrmod_lc_delta=0
+GetDllHandle space status=0xc0000135 h=sentinel ldrmod_lc_delta=0
+GetDllHandle dot status=0xc0000135 h=sentinel ldrmod_lc_delta=0
+GetDllHandle counted status=0x00000000 h=ldrmod
+GetDllHandle odd_length status=0xc000000d h=sentinel
+GetDllHandle max_zero status=0xc000000d h=sentinel
+GetDllHandle chars2 status=0x00000000 h=kernel32 chars=0x2
+GetDllHandle charsff status=0x00000000 h=kernel32 chars=0xffffffff
+GetDllHandle dllpath status=0x00000000 h=kernel32
+GetDllHandle dllpath_flags status=0x00000000 h=kernel32
+GetDllHandle dllpath_mod status=0x00000000 h=ldrmod
+GetDllHandleEx flags=0x0 status=0x00000000 h=ldrmod lc_before=1 lc_after=2
+GetDllHandleEx flags=0x1 status=0x00000000 h=ldrmod lc_before=1 lc_after=1
+GetDllHandleEx flags=0x2 status=0x00000000 h=ldrmod2 lc_before=1 lc_after=-1
+GetDllHandleEx flags=0x3 status=0xc000000d h=sentinel lc_before=0 lc_after=0
+GetDllHandleEx flags=0x4 status=0x00000000 h=ldrmod lc_before=1 lc_after=2
+GetDllHandleEx flags=0x8 status=0xc000000d h=sentinel lc_before=2 lc_after=2
+GetDllHandleEx flags=0x80000000 status=0xc000000d h=sentinel lc_before=2 lc_after=2
+GetDllHandleEx notloaded status=0xc0000135 h=sentinel
+GetDllHandleEx notloaded_badflag status=0xc000000d h=sentinel
+GetDllHandleEx notloaded_flags3 status=0xc000000d h=sentinel
+pinned ldrmod2 lc=-1 flags=0x822cc
+pinned unload status=0x00000000 still=1 lc=-1 log=Pldrmod2.dll,
+pinned addref status=0x00000000 lc=-1
+pinned getex0 status=0x00000000 lc=-1
+pinned getex_pin_again status=0x00000000 lc=-1
+static unload kernel32 status=0x00000000 lc=-1
+static addref kernel32 status=0x00000000 lc=-1
+ByMapping base status=0x00000000 h=ldrmod lc_delta=1
+ByMapping inside status=0xc000007b h=sentinel
+ByMapping heap status=0xc000007b h=sentinel
+ByMapping k32 status=0x00000000 h=kernel32
+ByMapping exe status=0x00000000 h=exe
+ByMapping image_resource tag=2 status=0xc0000135 h=sentinel
+GPA image_resource_tagged status=0xc0000135 p=NULL
+GPA image_resource_base status=0xc0000135 p=NULL
+GetDllHandle image_resource status=0xc0000135 h=sentinel
+ByName base status=0x00000000 h=ldrmod lc_delta=1
+ByName base_upper status=0x00000000 h=ldrmod lc_delta=1
+ByName base_noext status=0xc0000135 h=sentinel lc_delta=0
+ByName base_is_fullpath status=0xc0000135 h=sentinel lc_delta=0
+ByName full status=0x00000000 h=ldrmod lc_delta=1
+ByName full_upper status=0x00000000 h=ldrmod lc_delta=1
+ByName full_is_base status=0xc0000135 h=sentinel lc_delta=0
+ByName full_wrongdir status=0xc0000135 h=sentinel lc_delta=0
+ByName both status=0x00000000 h=ldrmod lc_delta=1
+ByName both_mismatch_full status=0xc0000135 h=sentinel lc_delta=0
+ByName both_mismatch_base status=0xc0000135 h=sentinel lc_delta=0
+ByName k32 status=0x00000000 h=kernel32 lc_delta=0
+ByName k32_noext status=0xc0000135 h=sentinel lc_delta=0
+ByName apiset status=0xc0000135 h=sentinel lc_delta=0
+ByName notloaded status=0xc0000135 h=sentinel lc_delta=0
+ByName empty status=0xc0000135 h=sentinel lc_delta=0
+FullName mod status=0x00000000 len=74 max=520 nul=1 name=<dir>\ldrmod.dll
+FullName exact_no_nul status=0x00000000 len=74 max=74 first=0x43 at_len=0xcccc
+FullName exact_nul status=0x00000000 len=74 max=76 nul=1
+FullName small status=0xc0000023 len=10 max=10 first=0x43
+FullName nullbuf status=0xc0000023 len=0 max=0
+FullName inside status=0xc0000135 len=0
+FullName k32 status=0x00000000 name=<win>\System32\KERNEL32.DLL
+FullName ntdll status=0x00000000 name=<win>\SYSTEM32\ntdll.dll
+FullName exe status=0x00000000 name=<dir>\ldr_modules_probe.exe
+FullName heap status=0xc0000135 len=119
+AddRef 0 status=0x00000000 lc 1->2
+AddRef 2 status=0xc000000d lc 2->2
+AddRef 80000000 status=0xc000000d lc 2->2
+AddRef inside status=0xc0000135 lc 2->2
+AddRef heap status=0xc0000135
+AddRef heap_badflag status=0xc000000d
+Unload heap status=0xc0000135
+Unload inside status=0xc0000135 lc 2->2
+Unload 1 status=0x00000000 lc 2->1 log=
+Unload 2 status=0x00000000 lc 1->-999 still=0 log=Dldrmod3.dll,
+Unload after_free status=0xc0000135
+AddRef after_free status=0xc0000135
+AddRef pin status=0x00000000 lc 1->-1 obsolete=65535
+Unload pinned1 status=0x00000000 lc=-1
+Unload pinned2 status=0x00000000 lc=-1 still=1 log=
+AddRef pin_flags3 status=0xc000000d lc=-1
+LoadDll loaded status=0x00000000 h=ldrmod lc 8->9
+FreeLibrary ldrmod lc=8 obsolete=6
+FindEntry base status=0x00000000 is_peb_entry=1
+FindEntry inside status=0x00000000 is_peb_entry=1
+FindEntry last status=0x00000000 is_peb_entry=1
+FindEntry end status=0xc0000135 is_peb_entry=0 e=sentinel
+FindEntry heap status=0xc0000135 e=sentinel
+FindEntry k32_func status=0x00000000 is_peb_entry=1
+FindEntry exe_func status=0x00000000 is_peb_entry=1
+FindEntry ntdll status=0x00000000 is_peb_entry=1
+Enum all status=0x00000000 calls=13 peb_count=13 load_order=1 initial_stop_nonzero=0 ctx_ok=1
+Enum stop2 status=0x00000000 calls=2
+Enum stop1 status=0x00000000 calls=1
+Enum flags2 status=0xc000000d calls=0
+Enum flags80000000 status=0xc000000d calls=0
+thread baseline log=Tldrmod.dll,Tldrmod2.dll,Tldrmod3.dll,tldrmod3.dll,tldrmod2.dll,tldrmod.dll,
+Disable ldrmod status=0x00000000 flags_added=0x40000
+Disable ldrmod thread log=Tldrmod2.dll,Tldrmod3.dll,tldrmod3.dll,tldrmod2.dll,
+Disable ldrmod again status=0x00000000
+load tls ok=1 log=Pldrmod_tls.dll, tlsindex=0xffff
+Disable tls status=0x00000000 flags_added=0x0
+Disable tls thread log=Tldrmod2.dll,Tldrmod3.dll,Tldrmod_tls.dll,tldrmod_tls.dll,tldrmod3.dll,tldrmod2.dll,
+DisableThreadLibraryCalls tls ok=1 err=4660
+Disable exe status=0x00000000 flags_added=0x0 tlsindex=0xffff
+Disable inside status=0xc0000135
+Disable heap status=0xc0000135
+DisableThreadLibraryCalls heap ok=0 err=126
+GPA name status=0x00000000 p=ProbeFunc
+GPA name_data status=0x00000000 p=ldrmod+0x2000
+GPA name_fwd status=0x00000000 p=GetTickCount
+GPA name_missing status=0xc0000139 p=NULL
+GPA name_case status=0xc0000139 p=NULL
+GPA name_counted status=0x00000000 p=ProbeFunc
+GPA name_empty status=0xc0000139 p=NULL
+GPA name_empty_ord1 status=0xc0000139 p=NULL
+GPA name_and_ord status=0x00000000 p=ldrmod+0x10d7
+GPA name_missing_ord1 status=0xc0000139 p=NULL
+GPA ord1 status=0x00000000 p=ProbeFunc
+GPA ord2 status=0x00000000 p=ldrmod+0x2000
+GPA ord4_fwd status=0x00000000 p=GetTickCount
+GPA ord5_noname status=0x00000000 p=ldrmod+0x10cc
+GPA ord6 status=0xc0000138 p=NULL
+GPA ord0 status=0xc000000d p=NULL
+GPA ord100 status=0xc0000138 p=NULL
+GPA ord10001 status=0xc0000138 p=NULL
+GPA k32_fwd_heapalloc status=0x00000000 p=RtlAllocateHeap
+GPA k32_ord1 status=0x00000000 p=ntdll+0x3ad30
+GPA inside status=0xc0000135 p=NULL
+GPA exe_missing status=0xc0000139 p=NULL
+GPAEx flags=0x0 status=0x00000000 p=ProbeFunc
+GPAEx fwd flags=0x0 status=0x00000000 p=GetTickCount
+GPAEx flags=0x1 status=0x00000000 p=ProbeFunc
+GPAEx fwd flags=0x1 status=0x00000000 p=GetTickCount
+GPAEx flags=0x2 status=0x00000000 p=ProbeFunc
+GPAEx fwd flags=0x2 status=0x00000000 p=GetTickCount
+GPAEx flags=0x4 status=0x00000000 p=ProbeFunc
+GPAEx fwd flags=0x4 status=0x00000000 p=GetTickCount
+GPAEx flags=0x80000000 status=0x00000000 p=ProbeFunc
+GPAEx fwd flags=0x80000000 status=0x00000000 p=GetTickCount
+GPAEx missing status=0xc0000139 p=NULL
+GPAEx ord6 status=0xc0000138 p=NULL
+GPAEx ord5 status=0x00000000 p=ldrmod+0x10cc
+GPAFC flags=0x0 status=0x00000000 p=ProbeFunc
+GPAFC flags=0x1 status=0x00000000 p=ProbeFunc
+GPAFC flags=0x2 status=0x00000000 p=ProbeFunc
+GPAFC flags=0x4 status=0x00000000 p=ProbeFunc
+GPAFC flags=0x80000000 status=0x00000000 p=ProbeFunc
+GPAFC nullcb status=0x00000000 p=ProbeFunc
+GPAFC missing status=0xc0000139 p=NULL
+GPAFC ord1 status=0x00000000 p=ProbeFunc
+GPAFC fake_caller status=0x00000000 p=ProbeFunc
+Query size0 status=0xc0000004 ret=4152 count_field=0xcccccccc
+Query size4 status=0xc0000004 ret=4152 count_field=0xcccccccc
+Query need_minus1 status=0xc0000004 ret=4152 count_field=0xe
+Query exact status=0x00000000 ret=4152 count=14 peb_count=14 need_per_module=296
+Query ccfill mod 0 load_idx=0xcccc init_idx=0xccd9 lc=0xffff
+Query ccfill mod 1 load_idx=0xcccc init_idx=0xcccd lc=0xffff
+Query ccfill mod 2 load_idx=0xcccc init_idx=0xcccf lc=0xffff
+Query large status=0x00000000 ret=4152 count=14 pad_after_count=0x0
+Query layout first=8 entry_size=296
+Query mod 0 entry_flags=0x22cc section=NULL mapped=NULL mapped_eq_image=0 image=exe load_order_match=1 size_match=1 flags=0x22cc load_idx=0 init_idx=13 init_pos=-1 lc=0xffff off_ok=1 name=<dir>\ldr_modules_probe.exe
+Query mod 1 entry_flags=0x20a2c4 section=NULL mapped=NULL mapped_eq_image=0 image=ntdll load_order_match=1 size_match=1 flags=0x20a2c4 load_idx=0 init_idx=1 init_pos=0 lc=0xffff off_ok=1 name=<win>\SYSTEM32\ntdll.dll
+Query mod 2 entry_flags=0x2ca2cc section=NULL mapped=NULL mapped_eq_image=0 image=kernel32 load_order_match=1 size_match=1 flags=0x2ca2cc load_idx=0 init_idx=3 init_pos=2 lc=0xffff off_ok=1 name=<win>\System32\KERNEL32.DLL
+Query mod 3 entry_flags=0x28a2cc section=NULL mapped=NULL mapped_eq_image=0 image=kernelbase load_order_match=1 size_match=1 flags=0x28a2cc load_idx=0 init_idx=2 init_pos=1 lc=0xffff off_ok=1 name=<win>\System32\KERNELBASE.dll
+Query mod 4 entry_flags=0x28a2ec section=NULL mapped=NULL mapped_eq_image=0 image=other load_order_match=1 size_match=1 flags=0x28a2ec load_idx=0 init_idx=4 init_pos=3 lc=0x3 off_ok=1 name=<win>\System32\ucrtbase.dll
+Query mod 5 entry_flags=0x2ca2ec section=NULL mapped=NULL mapped_eq_image=0 image=other load_order_match=1 size_match=1 flags=0x2ca2ec load_idx=0 init_idx=9 init_pos=8 lc=0x1 off_ok=1 name=<win>\System32\USER32.dll
+Query mod 6 entry_flags=0x8a2ec section=NULL mapped=NULL mapped_eq_image=0 image=other load_order_match=1 size_match=1 flags=0x8a2ec load_idx=0 init_idx=5 init_pos=4 lc=0x1 off_ok=1 name=<win>\System32\win32u.dll
+Query mod 7 entry_flags=0x2ca2ec section=NULL mapped=NULL mapped_eq_image=0 image=other load_order_match=1 size_match=1 flags=0x2ca2ec load_idx=0 init_idx=8 init_pos=7 lc=0x1 off_ok=1 name=<win>\System32\GDI32.dll
+Query mod 8 entry_flags=0x28a2ec section=NULL mapped=NULL mapped_eq_image=0 image=other load_order_match=1 size_match=1 flags=0x28a2ec load_idx=0 init_idx=7 init_pos=6 lc=0x1 off_ok=1 name=<win>\System32\gdi32full.dll
+Query mod 9 entry_flags=0x2ca2ec section=NULL mapped=NULL mapped_eq_image=0 image=other load_order_match=1 size_match=1 flags=0x2ca2ec load_idx=0 init_idx=6 init_pos=5 lc=0x1 off_ok=1 name=<win>\System32\msvcp_win.dll
+Query mod 10 entry_flags=0xc22cc section=NULL mapped=NULL mapped_eq_image=0 image=ldrmod load_order_match=1 size_match=1 flags=0xc22cc load_idx=0 init_idx=10 init_pos=9 lc=0x8 off_ok=1 name=<dir>\ldrmod.dll
+Query mod 11 entry_flags=0x822cc section=NULL mapped=NULL mapped_eq_image=0 image=ldrmod2 load_order_match=1 size_match=1 flags=0x822cc load_idx=0 init_idx=11 init_pos=10 lc=0xffff off_ok=1 name=<dir>\ldrmod2.dll
+Query mod 12 entry_flags=0x822cc section=NULL mapped=NULL mapped_eq_image=0 image=ldrmod3 load_order_match=1 size_match=1 flags=0x822cc load_idx=0 init_idx=12 init_pos=11 lc=0xffff off_ok=1 name=<dir>\ldrmod3.dll
+Query mod 13 entry_flags=0x822cc section=NULL mapped=NULL mapped_eq_image=0 image=ldrmod_tls load_order_match=1 size_match=1 flags=0x822cc load_idx=0 init_idx=13 init_pos=12 lc=0x1 off_ok=1 name=<dir>\ldrmod_tls.dll
+LoadDll notfound status=0xc0000135 h=sentinel loaded=0 log=
+LoadDll notfound_path status=0xc0000135 h=sentinel loaded=0 log=
+LoadDll notfound_noext status=0xc0000135 h=sentinel loaded=0 log=
+LoadDll bad_image status=0xc000012f h=sentinel loaded=0 log=
+LoadDll init_fail status=0xc0000142 h=sentinel loaded=0 log=Pldrmod_fail.dll,Dldrmod_fail.dll,
+init_fail still_loaded=0
+LoadDll bad_import status=0xc0000139 h=sentinel loaded=0 log=
+LoadDll missing_dep status=0xc0000135 h=sentinel loaded=0 log=
+LoadDll empty status=0xc0000135 h=sentinel loaded=0 log=
+LoadDll exe_self status=0x00000000 h=exe loaded=1 log=
+LoadDll searchpath_sub status=0x00000000 h=other loaded=1 log=Pldrsub.dll,
+LoadDll searchpath_sub name=<dir>\sub\ldrsub.dll
+LoadDll searchpath_multi status=0x00000000 h=other loaded=1 log=Pldrsub2.dll,
+LoadDll searchpath_flags_sys32 status=0xc0000135 h=sentinel loaded=0 log=
+LoadDll searchpath_flags_sys32_version status=0x00000000 h=other loaded=1 log=
+LoadDll chars_exec_image status=0x00000000 h=other loaded=1 log=
+LoadDll chars_exec_image chars_after=0x2
+chars_exec_image entry_flags=0x22c0 lc=1
+LoadDll chars_high status=0x00000000 h=other loaded=1 log=Pldrmod_c2.dll,
+LoadDll chars_high chars_after=0x80000000
+LoadDll chars_zero status=0x00000000 h=other loaded=1 log=Pldrmod_c3.dll,
+LoadDll chars_zero chars_after=0x0
+GetDir initial status=0x00000000 len=0 max=520 first=0x0
+SetDir sub status=0x00000001
+GetDir after status=0x00000000 len=60 max=520 nul=1 dir=<dir>\sub
+GetDir exact_no_nul status=0xc0000023 len=62 max=60 first=0x0 at_len=0xcccc
+GetDir small status=0xc0000023 len=62 max=4 first=0x0
+GetDllDirectoryW after_ldr_set n=30 match=1
+LoadDll after_setdir status=0x00000000 h=other loaded=1 log=Pldrsub4.dll,
+GetDllPath after_setdir status=0x00000000 heap_off=128 len=424 path=<dir>;<dir>\sub;<win>\SYSTEM32;<win>\system;<win>;C:\Program Files (x86)\Common Files\Oracle\Java\javapath;<win>\system32;<win>;<win>\System32\Wbem;<win>\System32\WindowsPowerShell\v1.0\;<win>\System32\OpenSSH\;C:\Program Files (x86)\NVIDIA Corporation\PhysX\Common;C:\Program Files\dotnet\;<profile>\AppData\Local\Microsoft\WindowsApps; sp=NULL
+SetDir trailing status=0x00000001 get=<dir>\sub\
+SetDir relative status=0x00000001 get=relative\dir
+SetDir nonexistent status=0x00000001 get=C:\NoSuchDir
+SetDir empty status=0x00000001 get_status=0x00000000 len=0 first=0x0 k32_n=0
+GetDllPath after_setdir_empty status=0x00000000 heap_off=128 len=393 path=<dir>;<win>\SYSTEM32;<win>\system;<win>;C:\Program Files (x86)\Common Files\Oracle\Java\javapath;<win>\system32;<win>;<win>\System32\Wbem;<win>\System32\WindowsPowerShell\v1.0\;<win>\System32\OpenSSH\;C:\Program Files (x86)\NVIDIA Corporation\PhysX\Common;C:\Program Files\dotnet\;<profile>\AppData\Local\Microsoft\WindowsApps; sp=NULL
+SetDir nullbuf status=0x00000001 get_status=0x00000000 len=0 first=0x0
+GetDllPath after_setdir_null status=0x00000000 heap_off=128 len=395 path=<dir>;<win>\SYSTEM32;<win>\system;<win>;.;C:\Program Files (x86)\Common Files\Oracle\Java\javapath;<win>\system32;<win>;<win>\System32\Wbem;<win>\System32\WindowsPowerShell\v1.0\;<win>\System32\OpenSSH\;C:\Program Files (x86)\NVIDIA Corporation\PhysX\Common;C:\Program Files\dotnet\;<profile>\AppData\Local\Microsoft\WindowsApps; sp=NULL
+SetDllDirectoryW then LdrGetDllDirectory status=0x00000000 dir=<dir>\sub
+SetDllDirectoryW(NULL) then LdrGetDllDirectory status=0x00000000 len=0 first=0x0
+GetDllPath rel_0 status=0x00000000 heap_off=128 len=395 path=<dir>;<win>\SYSTEM32;<win>\system;<win>;.;C:\Program Files (x86)\Common Files\Oracle\Java\javapath;<win>\system32;<win>;<win>\System32\Wbem;<win>\System32\WindowsPowerShell\v1.0\;<win>\System32\OpenSSH\;C:\Program Files (x86)\NVIDIA Corporation\PhysX\Common;C:\Program Files\dotnet\;<profile>\AppData\Local\Microsoft\WindowsApps; sp=NULL
+GetDllPath full_0 status=0x00000000 heap_off=128 len=395 path=<dir>;<win>\SYSTEM32;<win>\system;<win>;.;C:\Program Files (x86)\Common Files\Oracle\Java\javapath;<win>\system32;<win>;<win>\System32\Wbem;<win>\System32\WindowsPowerShell\v1.0\;<win>\System32\OpenSSH\;C:\Program Files (x86)\NVIDIA Corporation\PhysX\Common;C:\Program Files\dotnet\;<profile>\AppData\Local\Microsoft\WindowsApps; sp=NULL
+GetDllPath full_altered status=0x00000000 heap_off=128 len=399 path=<dir>\sub;<win>\SYSTEM32;<win>\system;<win>;.;C:\Program Files (x86)\Common Files\Oracle\Java\javapath;<win>\system32;<win>;<win>\System32\Wbem;<win>\System32\WindowsPowerShell\v1.0\;<win>\System32\OpenSSH\;C:\Program Files (x86)\NVIDIA Corporation\PhysX\Common;C:\Program Files\dotnet\;<profile>\AppData\Local\Microsoft\WindowsApps; sp=NULL
+GetDllPath rel_altered status=0x00000000 heap_off=128 len=395 path=<dir>;<win>\SYSTEM32;<win>\system;<win>;.;C:\Program Files (x86)\Common Files\Oracle\Java\javapath;<win>\system32;<win>;<win>\System32\Wbem;<win>\System32\WindowsPowerShell\v1.0\;<win>\System32\OpenSSH\;C:\Program Files (x86)\NVIDIA Corporation\PhysX\Common;C:\Program Files\dotnet\;<profile>\AppData\Local\Microsoft\WindowsApps; sp=NULL
+GetDllPath rel_default_dirs status=0x00000000 heap_off=128 len=46 path=<dir>;<win>\SYSTEM32 sp=NULL
+GetDllPath rel_system32 status=0x00000000 heap_off=128 len=19 path=<win>\SYSTEM32 sp=NULL
+GetDllPath rel_appdir status=0x00000000 heap_off=128 len=26 path=<dir> sp=NULL
+GetDllPath rel_userdirs status=0x00000000 heap_off=-1 path=<unowned> sp=NULL
+GetDllPath rel_loaddir status=0xc000000d dp=sentinel sp=sentinel
+GetDllPath full_loaddir status=0x00000000 heap_off=128 len=30 path=<dir>\sub sp=NULL
+GetDllPath full_loaddir_sys32 status=0x00000000 heap_off=128 len=50 path=<dir>\sub;<win>\SYSTEM32 sp=NULL
+GetDllPath rel_altered_sys32 status=0xc000000d dp=sentinel sp=sentinel
+GetDllPath rel_safe_current status=0x00000000 heap_off=128 len=395 path=<dir>;<win>\SYSTEM32;<win>\system;<win>;.;C:\Program Files (x86)\Common Files\Oracle\Java\javapath;<win>\system32;<win>;<win>\System32\Wbem;<win>\System32\WindowsPowerShell\v1.0\;<win>\System32\OpenSSH\;C:\Program Files (x86)\NVIDIA Corporation\PhysX\Common;C:\Program Files\dotnet\;<profile>\AppData\Local\Microsoft\WindowsApps; sp=NULL
+GetDllPath rel_flag2 status=0x00000000 heap_off=-1 path=<unowned> sp=NULL
+GetDllPath rel_flag1 status=0x00000000 heap_off=-1 path=<unowned> sp=NULL
+GetDllPath rel_flag10 status=0x00000000 heap_off=-1 path=<unowned> sp=NULL
+GetDllPath rel_flag4000 status=0x00000000 heap_off=128 len=19 path=<win>\SYSTEM32 sp=NULL
+GetDllPath rel_subdir status=0x00000000 heap_off=128 len=395 path=<dir>;<win>\SYSTEM32;<win>\system;<win>;.;C:\Program Files (x86)\Common Files\Oracle\Java\javapath;<win>\system32;<win>;<win>\System32\Wbem;<win>\System32\WindowsPowerShell\v1.0\;<win>\System32\OpenSSH\;C:\Program Files (x86)\NVIDIA Corporation\PhysX\Common;C:\Program Files\dotnet\;<profile>\AppData\Local\Microsoft\WindowsApps; sp=NULL
+GetDllPath empty status=0x00000000 heap_off=128 len=395 path=<dir>;<win>\SYSTEM32;<win>\system;<win>;.;C:\Program Files (x86)\Common Files\Oracle\Java\javapath;<win>\system32;<win>;<win>\System32\Wbem;<win>\System32\WindowsPowerShell\v1.0\;<win>\System32\OpenSSH\;C:\Program Files (x86)\NVIDIA Corporation\PhysX\Common;C:\Program Files\dotnet\;<profile>\AppData\Local\Microsoft\WindowsApps; sp=NULL
+AddDir abs status=0x00000000 cookie=set
+AddDir again status=0x00000000 same_cookie=0
+GetDllPath after_adddir_userdirs status=0x00000000 heap_off=128 len=63 path=<dir>\sub2;<dir>\sub2 sp=NULL
+GetDllPath after_adddir_0 status=0x00000000 heap_off=128 len=395 path=<dir>;<win>\SYSTEM32;<win>\system;<win>;.;C:\Program Files (x86)\Common Files\Oracle\Java\javapath;<win>\system32;<win>;<win>\System32\Wbem;<win>\System32\WindowsPowerShell\v1.0\;<win>\System32\OpenSSH\;C:\Program Files (x86)\NVIDIA Corporation\PhysX\Common;C:\Program Files\dotnet\;<profile>\AppData\Local\Microsoft\WindowsApps; sp=NULL
+LoadDll after_adddir_userdirs status=0x00000000 h=other loaded=1 log=Pldrsub3.dll,
+LoadDll after_adddir_plain status=0x00000000 h=other loaded=1 log=
+AddDir relative status=0xc000000d cookie=sentinel
+AddDir nonexistent status=0xc0000034 cookie=sentinel
+AddDir empty status=0xc000000d cookie=sentinel
+AddDir extended status=0x00000000 cookie=set
+AddDir drive_relative status=0xc000000d cookie=sentinel
+AddDir file status=0x00000000 cookie=set
+RemoveDir 1 status=0x00000000
+RemoveDir 2 status=0x00000000
+GetDllPath two_userdirs status=0x00000000 heap_off=128 len=62 path=<dir>\sub2;<dir>\sub sp=NULL
+GetDllPath two_userdirs_default status=0x00000000 heap_off=128 len=109 path=<dir>;<dir>\sub2;<dir>\sub;<win>\SYSTEM32 sp=NULL
+GetDllPath two_userdirs_app_sys status=0x00000000 heap_off=128 len=109 path=<dir>;<dir>\sub2;<dir>\sub;<win>\SYSTEM32 sp=NULL
+GetDllPath two_userdirs_all status=0x00000000 heap_off=128 len=140 path=<dir>\sub;<dir>;<dir>\sub2;<dir>\sub;<win>\SYSTEM32 sp=NULL
+RemoveDir k32_cookie status=0x00000000
+RemoveDllDirectory ldr_cookie ok=1 err=4660
+SetDefault flags=0x0 status=0xc000000d
+SetDefault flags=0x2 status=0xc000000d
+SetDefault flags=0x100 status=0xc000000d
+SetDefault flags=0x8 status=0xc000000d
+SetDefault flags=0x2000 status=0x00000000
+SetDefault flags=0x80000000 status=0xc000000d
+SetDefault flags=0x1002 status=0xc000000d
+SetDefault flags=0x200 status=0x00000000
+GetDllPath after_default_appdir status=0x00000000 heap_off=128 len=26 path=<dir> sp=NULL
+SetDefault flags=0xc00 status=0x00000000
+GetDllPath after_default_c00 status=0x00000000 heap_off=128 len=19 path=<win>\SYSTEM32 sp=NULL
+GetDllPath after_default_c00_altered status=0xc000000d dp=sentinel sp=sentinel
+SetDefault flags=0x1000 status=0x00000000
+GetDllPath after_default_1000 status=0x00000000 heap_off=128 len=46 path=<dir>;<win>\SYSTEM32 sp=NULL
+LoadDll after_default_sub_by_name status=0x00000000 h=ldrsub loaded=1 log=
+LoadDll after_default_appdir_mod status=0x00000000 h=ldrmod loaded=1 log=
+fault cases:
+fault 0 code=0xc0000005
+fault 1 status=0xc000000d h=sentinel p=sentinel count=0
+fault 2 status=0xc000000d h=sentinel p=sentinel count=0
+fault 3 status=0xc000000d h=sentinel p=sentinel count=0
+fault 4 code=0xc0000005
+fault 5 code=0xc0000005
+fault 6 code=0xc0000005
+fault 7 code=0xc0000005
+fault 8 status=0xc000000d h=sentinel p=sentinel count=0
+fault 9 code=0xc0000005
+fault 10 code=0xc0000005
+fault 11 code=0xc0000005
+fault 12 code=0xc0000005
+fault 13 code=0xc0000005
+fault 14 code=0xc0000005
+fault 15 code=0xc0000005
+fault 16 status=0x00000000 h=sentinel p=sentinel count=0
+fault 17 code=0xc0000005
+fault 18 status=0xc0000135 h=sentinel p=NULL count=0
+fault 19 status=0xc0000135 h=sentinel p=NULL count=0
+fault 20 code=0xc0000005
+fault 21 status=0x00000000 h=sentinel p=ldrmod+0x10c1 count=0
+fault 22 code=0xc0000005
+fault 23 status=0x00000000 h=sentinel p=sentinel count=0
+fault 24 code=0xc0000005
+fault 25 code=0xc0000005
+fault 26 status=0xc0000135 h=sentinel p=sentinel count=0
+fault 27 status=0xc0000135 h=sentinel p=sentinel count=0
+fault 28 status=0xc0000135 h=sentinel p=sentinel count=0
+fault 29 status=0xc0000135 h=sentinel p=sentinel count=0
+fault 30 status=0xc000000d h=sentinel p=sentinel count=0
+fault 31 code=0xc0000005
+fault 32 status=0xc000000d h=sentinel p=sentinel count=0
+fault 33 fullname=<dir>\ldr_modules_probe.exe
+fault 33 status=0x00000000 h=sentinel p=sentinel count=0
+fault 34 status=0xc0000135 h=sentinel p=sentinel count=0
+fault 35 status=0xc0000135 h=sentinel p=sentinel count=0
+fault 36 status=0xc0000135 h=sentinel p=sentinel count=0
+fault 37 status=0xc0000135 h=sentinel p=sentinel count=0
+fault 38 code=0xc0000005
+fault 39 code=0xc0000005
+fault 40 status=0xc000000d h=sentinel p=sentinel count=0
+fault 41 status=0xc0000135 h=sentinel p=NULL count=0
+fault 42 status=0xc000000d h=sentinel p=NULL count=0
+fault 43 status=0x00000000 h=sentinel p=ldrmod+0x10c1 count=0
+fault 44 code=0xc0000005
+fault 45 code=0xc0000005
+fault 46 status=0x00000001 h=sentinel p=sentinel count=0
+fault 47 len=2 max=0
+fault 47 status=0xc0000023 h=sentinel p=sentinel count=0
+fault 48 ret=3264
+fault 48 status=0xc0000004 h=sentinel p=sentinel count=0
+fault 49 status=0xc0000135 h=sentinel p=sentinel count=0
+fault 50 status=0x00000000 h=sentinel p=sentinel count=0
+fault 51 exit=0xc0000409
+fault 52 first ok=1
+fault 52 exit=0xc0000409
+fault 53 userdirs_empty status=0x00000000 dp=set sp=NULL
+fault 53 heap_off=-1
+fault 53 status=0x00000000 h=sentinel p=sentinel count=0
+fault 54 flag1 heap_off=-1
+fault 54 status=0x00000000 h=sentinel p=sentinel count=0
+fault 55 code=0xc0000005
+fault 56 code=0xc0000005
+fault 57 size=hdr+0 status=0xc0000004 ret_ok=1 count=0x0 filled=0
+fault 57 size=hdr+295 status=0xc0000004 ret_ok=1 count=0x0 filled=0
+fault 57 size=hdr+296 status=0xc0000004 ret_ok=1 count=0xb filled=1
+fault 57 size=hdr+592 status=0xc0000004 ret_ok=1 count=0xb filled=2
+fault 57 size=hdr+3255 status=0xc0000004 ret_ok=1 count=0xb filled=10
+fault 57 status=0x00000000 h=sentinel p=sentinel count=0
+fault 58 bit=0x1 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x2 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x4 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x8 status=0x00000000 heap_off=128 sp=NULL path=<dir>;<win>\SYSTEM32;<win>\system;<win>;.;C:\Program Files (x86)\Common Files\Or
+fault 58 bit=0x10 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x20 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x40 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x80 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x200 status=0x00000000 heap_off=128 sp=NULL path=<dir>
+fault 58 bit=0x400 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x800 status=0x00000000 heap_off=128 sp=NULL path=<win>\SYSTEM32
+fault 58 bit=0x1000 status=0x00000000 heap_off=128 sp=NULL path=<dir>;<win>\SYSTEM32
+fault 58 bit=0x2000 status=0x00000000 heap_off=128 sp=NULL path=<dir>;<win>\SYSTEM32;<win>\system;<win>;.;C:\Program Files (x86)\Common Files\Or
+fault 58 bit=0x4000 status=0x00000000 heap_off=128 sp=NULL path=<win>\SYSTEM32
+fault 58 bit=0x8000 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x10000 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x20000 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x40000 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x80000 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x100000 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x200000 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x400000 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x800000 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x1000000 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x2000000 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x4000000 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x8000000 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x10000000 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x20000000 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x40000000 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 bit=0x80000000 status=0x00000000 heap_off=-1 sp=NULL path=
+fault 58 status=0x00000000 h=sentinel p=sentinel count=0
+fault 59 exflags=0x5 status=0x00000000 h=ldrmod lc=1
+fault 59 exflags=0x6 status=0x00000000 h=ldrmod lc=-1
+fault 59 exflags=0x7 status=0xc000000d h=sentinel lc=-1
+fault 59 exflags=0x10 status=0xc000000d h=sentinel lc=-1
+fault 59 exflags=0x20 status=0xc000000d h=sentinel lc=-1
+fault 59 exflags=0x40 status=0xc000000d h=sentinel lc=-1
+fault 59 status=0x00000000 h=sentinel p=sentinel count=0
+fault 60 name0 status=0x00000000 h=ldrmod
+fault 60 name1 status=0xc0000135 h=sentinel
+fault 60 name2 status=0x00000000 h=ldrmod
+fault 60 name3 status=0xc0000135 h=sentinel
+fault 60 name4 status=0x00000000 h=ldrmod
+fault 60 status=0x00000000 h=ldrmod p=sentinel count=0
+fault 61 wrong_arch status=0xc000007b h=sentinel
+fault 61 bad_mz status=0xc0000130 h=sentinel
+fault 61 status=0x00000000 h=sentinel p=sentinel count=0
+fault 62 k32_badpath status=0x00000000 h=kernel32
+fault 62 version_badpath status=0xc0000135 h=sentinel
+fault 62 loaded_badpath status=0x00000000 h=ldrmod
+fault 62 status=0x00000000 h=ldrmod p=sentinel count=0
+done

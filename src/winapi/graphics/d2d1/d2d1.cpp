@@ -2,11 +2,12 @@
 #include "d2d1.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "d2d1_contract.inc"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include <cstdio>
 #include <cstring>
 #include <iterator>
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d2d1 {
 using namespace d2d1_contract;
 namespace {
 constexpr usize object_region_size = GUEST_PAGE_SIZE;
@@ -20,7 +21,7 @@ D2DManager::~D2DManager() {
   for (const auto &[base, unused] : m_factories)
     (void)m_memory.unmap_region(base, object_region_size);
 }
-bool D2DManager::set_backend(graphics::GraphicsBackendDevice *backend) {
+bool D2DManager::set_backend(::vitreo::graphics::GraphicsBackendDevice *backend) {
   std::lock_guard lock(m_mutex);
   if (!m_resources.empty() || (m_backend != nullptr && backend != m_backend))
     return false;
@@ -226,12 +227,17 @@ void D2DManager::factory_method(Marshaler &m, usize slot) {
   }
   m.set_return(E_NOTIMPL);
 }
+namespace {
+constexpr ExportRow<D2DManager> kD2d1Exports[] = {
+    row<D2DManager, &D2DManager::create_factory>(
+        "D2D1CreateFactory", create_factory_ordinal, create_factory_bytes),
+};
+} // namespace
 DllExports create_d2d1_thunks(D2DManager &manager) {
   DllExports exports;
-  exports.entries.push_back(
-      {"D2D1CreateFactory", create_factory_ordinal,
-       [&manager](Marshaler &m) { manager.create_factory(m); },
-       create_factory_bytes});
+  append_rows(exports, kD2d1Exports, manager);
+  // The interface method slots below stay pushes: each entry carries its
+  // vtable slot (and geometry kind) as per-entry state.
   for (usize slot = 0; slot < std::size(factory_methods); ++slot)
     exports.entries.push_back(
         {std::string("_D2D1_Factory_") + factory_methods[slot].name, 0,
@@ -253,4 +259,4 @@ DllExports create_d2d1_thunks(D2DManager &manager) {
   for(bool sink:{false,true})for(usize slot=0;slot<(sink?std::size(sink_methods):std::size(path_methods));++slot)exports.entries.push_back({std::string(sink?"_D2D1_Sink_":"_D2D1_Path_")+(sink?sink_methods[slot].name:path_methods[slot].name),0,[&manager,slot,sink](Marshaler& m){manager.geometry_method(m,slot,sink);},sink?sink_methods[slot].bytes:path_methods[slot].bytes,true});
   return exports;
 }
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d2d1

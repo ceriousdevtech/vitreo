@@ -291,7 +291,7 @@ namespace vitreo::cpu::ops {
 [[nodiscard]] bool is_vex_ndd_shift_imm(Opcode op) noexcept;
 
 /// True for the packed shift-by-xmm/m128-count forms, whose VEX.256 form
-/// shifts both lanes by the ONE count in the low qword of r/m (Intel SDM
+/// shifts both lanes by the one count in the low qword of r/m (Intel SDM
 /// Vol. 2 VPSLLD: "COUNT := SRC2[63:0]"). Both engines consult this when
 /// running the high lane.
 [[nodiscard]] bool vex_rm_is_shared_shift_count(Opcode op) noexcept;

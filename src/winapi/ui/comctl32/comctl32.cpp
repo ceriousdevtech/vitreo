@@ -1,8 +1,10 @@
 #include <cstdlib>
 #include "comctl32.hpp"
+#include "winapi/ui/comctl32/property_sheet.hpp"
 #include "winapi/user32/windows/sdk_creation_layouts.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/user32/resources/resources.hpp"
 #include "windowing/model/hwnd_manager.hpp"
@@ -10,11 +12,21 @@
 #include <atomic>
 #include <cstdio>
 #include <mutex>
+#include <vitreo/winapi/hresult.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline comctl32 {
 
 thread_local std::vector<ComCtl32Manager::DispatchFrame*>
     ComCtl32Manager::s_dispatch_stack;
+
+ComCtl32Manager::ComCtl32Manager()
+    : m_property_sheets(std::make_unique<PropertySheetManager>(*this)) {}
+ComCtl32Manager::~ComCtl32Manager() = default;
+
+void ComCtl32Manager::set_thunk_registry(ThunkRegistry* thunks) {
+    m_thunks = thunks;
+    m_property_sheets->set_thunk_registry(thunks);
+}
 
 // =============================================================================
 // ComCtl32Manager implementations
@@ -22,55 +34,7 @@ thread_local std::vector<ComCtl32Manager::DispatchFrame*>
 
 void ComCtl32Manager::impl_InitCommonControls(Marshaler& /*m*/) const {
     VITREO_TRACE( "[comctl32] InitCommonControls: no-op\n");
-    // void return — nothing to do
-}
-
-u32 ComCtl32Manager::create_image_list(i32 cx, i32 cy, u32 flags,
-                                       i32 initial, i32 grow) {
-    const u32 handle = m_next_imglist_handle++;
-    m_image_lists[handle] = ImageListState{cx, cy, flags, initial, grow, 0};
-    return handle;
-}
-
-void ComCtl32Manager::impl_ImageList_Create(Marshaler& m) {
-    auto cx = static_cast<i32>(m.arg(0));
-    auto cy = static_cast<i32>(m.arg(1));
-    auto flags = static_cast<u32>(m.arg(2));
-    auto cInitial = static_cast<i32>(m.arg(3));
-    auto cGrow = static_cast<i32>(m.arg(4));
-
-    u32 handle = create_image_list(cx, cy, flags, cInitial, cGrow);
-
-    VITREO_TRACE("[comctl32] ImageList_Create: cx=%d cy=%d flags=0x%x initial=%d grow=%d -> 0x%x\n",
-                cx, cy, flags, cInitial, cGrow, handle);
-    m.set_return(handle);
-}
-
-void ComCtl32Manager::impl_ImageList_AddMasked(Marshaler& m) {
-    u32 himl = static_cast<u32>(m.arg(0));
-    (void)m.arg(1); // hbmImage
-    (void)m.arg(2); // crMask
-
-    auto it = m_image_lists.find(himl);
-    if (it == m_image_lists.end()) {
-        VITREO_TRACE("[comctl32] ImageList_AddMasked: himl=0x%x -> 0 (not found)\n", himl);
-        m.set_return(0u);
-        return;
-    }
-
-    i32 index = it->second.count;
-    it->second.count++;
-    VITREO_TRACE("[comctl32] ImageList_AddMasked: himl=0x%x -> %d (count=%d)\n",
-                himl, index, it->second.count);
-    m.set_return(static_cast<u64>(static_cast<u32>(index)));
-}
-
-void ComCtl32Manager::impl_ImageList_Destroy(Marshaler& m) {
-    u32 himl = static_cast<u32>(m.arg(0));
-    auto erased = m_image_lists.erase(himl);
-    VITREO_TRACE("[comctl32] ImageList_Destroy: himl=0x%x -> %s\n",
-                himl, erased ? "TRUE" : "FALSE (not found)");
-    m.set_return(erased ? 1u : 0u);
+    // void return -- nothing to do
 }
 
 void ComCtl32Manager::impl_InitCommonControlsEx(Marshaler& m) {
@@ -101,74 +65,10 @@ void ComCtl32Manager::impl_InitCommonControlsEx(Marshaler& m) {
         VITREO_TRACE(" -> TRUE\n");
     } else {
         VITREO_TRACE("[comctl32] InitCommonControlsEx: NULL ptr -> FALSE\n");
-        m.set_return(0);  // FALSE — NULL lpInitCtrls is invalid
+        m.set_return(0);  // FALSE -- NULL lpInitCtrls is invalid
         return;
     }
     m.set_return(1);  // TRUE
-}
-
-void ComCtl32Manager::impl_ImageList_GetIconSize(Marshaler& m) {
-    u32 himl = static_cast<u32>(m.arg(0));
-    GuestAddr cx_ptr = m.arg_ptr(1);
-    GuestAddr cy_ptr = m.arg_ptr(2);
-
-    auto it = m_image_lists.find(himl);
-    if (it != m_image_lists.end()) {
-        if (cx_ptr) (void)m.write_u32(cx_ptr, static_cast<u32>(it->second.cx));
-        if (cy_ptr) (void)m.write_u32(cy_ptr, static_cast<u32>(it->second.cy));
-        VITREO_TRACE("[comctl32] ImageList_GetIconSize: himl=0x%x cx=%d cy=%d -> TRUE\n",
-                    himl, it->second.cx, it->second.cy);
-    } else {
-        if (cx_ptr) (void)m.write_u32(cx_ptr, 0);
-        if (cy_ptr) (void)m.write_u32(cy_ptr, 0);
-        VITREO_TRACE("[comctl32] ImageList_GetIconSize: himl=0x%x -> TRUE (not found)\n", himl);
-    }
-    m.set_return(1);  // TRUE
-}
-
-void ComCtl32Manager::impl_ImageList_SetIconSize(Marshaler& m) {
-    // Learn: ImageList_SetIconSize(himl, cx, cy) — sets image dimensions and
-    // removes all images from the list. Returns nonzero on success.
-    u32 himl = static_cast<u32>(m.arg(0));
-    auto cx = static_cast<i32>(m.arg(1));
-    auto cy = static_cast<i32>(m.arg(2));
-
-    auto it = m_image_lists.find(himl);
-    if (it == m_image_lists.end()) {
-        VITREO_TRACE("[comctl32] ImageList_SetIconSize: himl=0x%x -> FALSE\n", himl);
-        m.set_return(0u);
-        return;
-    }
-
-    it->second.cx = cx;
-    it->second.cy = cy;
-    it->second.count = 0;
-    VITREO_TRACE("[comctl32] ImageList_SetIconSize: himl=0x%x cx=%d cy=%d -> TRUE\n",
-                himl, cx, cy);
-    m.set_return(1u);
-}
-
-void ComCtl32Manager::impl_ImageList_GetImageCount(Marshaler& m) {
-    // Learn: ImageList_GetImageCount(himl) → int image count.
-    u32 himl = static_cast<u32>(m.arg(0));
-    auto it = m_image_lists.find(himl);
-    i32 count = (it != m_image_lists.end()) ? it->second.count : 0;
-    VITREO_TRACE("[comctl32] ImageList_GetImageCount: himl=0x%x -> %d\n", himl, count);
-    m.set_return(static_cast<u64>(static_cast<u32>(count)));
-}
-
-void ComCtl32Manager::impl_ImageList_Draw(Marshaler& m) {
-    // Learn: ImageList_Draw(himl, i, hdc, x, y, fStyle) → nonzero on success.
-    u32 himl = static_cast<u32>(m.arg(0));
-    (void)m.arg(1); // i
-    (void)m.arg(2); // hdcDst
-    (void)m.arg(3); // x
-    (void)m.arg(4); // y
-    (void)m.arg(5); // fStyle
-    const bool ok = m_image_lists.find(himl) != m_image_lists.end();
-    VITREO_TRACE("[comctl32] ImageList_Draw: himl=0x%x -> %s\n",
-                himl, ok ? "TRUE" : "FALSE");
-    m.set_return(ok ? 1u : 0u);
 }
 
 void ComCtl32Manager::impl_DllGetVersion(Marshaler& m) {
@@ -206,9 +106,9 @@ void ComCtl32Manager::impl_DllGetVersion(Marshaler& m) {
 }
 
 void ComCtl32Manager::impl_LoadIconMetric(Marshaler& m) {
-    constexpr u32 S_OK = 0x00000000u;
-    constexpr u32 E_INVALIDARG = 0x80070057u;
-    constexpr u32 E_NOTIMPL = 0x80004001u;
+    using hresult::S_OK;
+    using hresult::E_INVALIDARG;
+    using hresult::E_NOTIMPL;
     constexpr u32 HRESULT_RESOURCE_NAME_NOT_FOUND = 0x80070716u;
     constexpr u32 LIM_LARGE = 1;
 
@@ -232,7 +132,7 @@ void ComCtl32Manager::impl_LoadIconMetric(Marshaler& m) {
 
     // MAKEINTRESOURCE values occupy the low 16 bits. Named icon groups are a
     // valid Windows case, but Vitreo's current resource walker only assembles
-    // group icons by integer ID; fail honestly rather than manufacture one.
+    // group icons by integer ID; fail rather than manufacture one.
     if (name == 0 || name >= 0x10000) {
         m.set_return(name == 0 ? E_INVALIDARG : E_NOTIMPL);
         return;
@@ -531,6 +431,207 @@ void ComCtl32Manager::impl_DefSubclassProc(Marshaler& m) {
 // Thunk Registration
 // =============================================================================
 
+namespace {
+
+// Flat scroll bars on comctl32 v6 (the version this comctl32 is: DllGetVersion
+// 6.10). Learn InitializeFlatSB / FlatSB_SetScrollProp: "Comctl32.dll
+// versions 6.00 and higher do not support flat scroll bars"; the window keeps
+// standard scroll bars and every FlatSB_* scroll function forwards to its
+// USER counterpart. Measured on Windows 11 with a v6 manifest
+// (tests/oracle_data/flatsb_probe_v6_{32,64}.expected): InitializeFlatSB is
+// TRUE for any handle, an invalid one too, with the last error untouched;
+// FlatSB_GetScrollProp / GetScrollPropPtr are FALSE for every property,
+// leave the output untouched (a NULL output too) and keep the last error;
+// FlatSB_SetScrollProp is FALSE for every property and keeps the last error;
+// UninitializeFlatSB is S_OK, also when called again.
+// https://learn.microsoft.com/windows/win32/api/commctrl/nf-commctrl-initializeflatsb
+void comctl32_InitializeFlatSB(Marshaler& m) {
+    (void)m.arg(0);
+    m.set_return(1u);
+}
+
+// HRESULT UninitializeFlatSB(HWND): S_OK on v6 (measured, every call).
+// https://learn.microsoft.com/en-us/windows/win32/api/commctrl/nf-commctrl-uninitializeflatsb
+void comctl32_UninitializeFlatSB(Marshaler& m) {
+    (void)m.arg(0);
+    m.set_return(0u);  // S_OK
+}
+
+// BOOL FlatSB_GetScrollProp(HWND, UINT, LPINT) and GetScrollPropPtr
+// (PINT_PTR): no flat-scroll properties exist on v6.
+// https://learn.microsoft.com/en-us/windows/win32/api/commctrl/nf-commctrl-flatsb_getscrollprop
+void get_scroll_prop(Marshaler& m) {
+    (void)m.arg_ptr(2);
+    m.set_return(0u);
+}
+
+// BOOL FlatSB_SetScrollProp(HWND, UINT, INT_PTR, BOOL): FALSE on v6; the x86
+// callee pops all four arguments.
+// https://learn.microsoft.com/windows/win32/api/commctrl/nf-commctrl-flatsb_setscrollprop
+void comctl32_FlatSB_SetScrollProp(Marshaler& m) {
+    (void)m.arg(3);
+    m.set_return(0u);
+}
+
+// Windows 11 26100.9278 x86 comctl32 export table: ordinal 381.
+// commctrl.h: HRESULT (HINSTANCE, PCWSTR, int, int, HICON*), stdcall 20.
+// Until size-selection is implemented, fail with the proper HRESULT and
+// ABI. The generic missing-export fallback cannot unwind an x86 call.
+void comctl32_LoadIconWithScaleDown(Marshaler& m) {
+            static std::once_flag once;
+            std::call_once(once, [] {
+                std::fprintf(stderr, "[vitreo] UNIMPLEMENTED comctl32!LoadIconWithScaleDown: icon size selection\n");
+            });
+            m.set_return(0x80004001u); // E_NOTIMPL
+}
+
+// TaskDialogIndirect -- commctrl.h. comctl32.lib imports it by ordinal 345,
+// so it must answer to both the name and that ordinal.
+void comctl32_TaskDialogIndirect(Marshaler& m, ComCtl32Manager& mgr) {
+            m.set_return(mgr.task_dialog_indirect(
+                m, m.arg_ptr(0), m.arg_ptr(1), m.arg_ptr(2), m.arg_ptr(3)));
+}
+
+// TaskDialog (6 args) -- comctl32.lib imports it by ordinal 344.
+void comctl32_TaskDialog(Marshaler& m, ComCtl32Manager& mgr) {
+            m.set_return(mgr.task_dialog(
+                m, m.arg_ptr(2), m.arg_ptr(3), m.arg_ptr(4),
+                static_cast<u32>(m.arg(5)), m.arg_ptr(6), m.arg_ptr(7)));
+}
+
+// -- Property sheets (prsht.h): property_sheet.cpp. comctl32.lib imports
+// all of them by name, and their ordinals differ between comctl32 v5 and v6
+// and between x86 and x64, so they are registered by name only. The
+// undecorated CreatePropertySheetPage / PropertySheet exports share the A
+// entry point's RVA in both bitnesses.
+void comctl32_CreatePropertySheetPageW(Marshaler& m, ComCtl32Manager& mgr) {
+    mgr.property_sheets().impl_CreatePropertySheetPage(m, true);
+}
+void comctl32_CreatePropertySheetPageA(Marshaler& m, ComCtl32Manager& mgr) {
+    mgr.property_sheets().impl_CreatePropertySheetPage(m, false);
+}
+void comctl32_DestroyPropertySheetPage(Marshaler& m, ComCtl32Manager& mgr) {
+    mgr.property_sheets().impl_DestroyPropertySheetPage(m);
+}
+void comctl32_PropertySheetW(Marshaler& m, ComCtl32Manager& mgr) {
+    mgr.property_sheets().impl_PropertySheet(m, true);
+}
+void comctl32_PropertySheetA(Marshaler& m, ComCtl32Manager& mgr) {
+    mgr.property_sheets().impl_PropertySheet(m, false);
+}
+void comctl32_PropSheetFrameProc(Marshaler& m, ComCtl32Manager& mgr) {
+    mgr.property_sheets().impl_FrameProc(m);
+}
+
+void comctl32_TaskDialogWindowProc(Marshaler& m, ComCtl32Manager& mgr) {
+    mgr.task_dialog_window_proc(m);
+}
+void comctl32_PropSheetPageSubclassProc(Marshaler& m, ComCtl32Manager& mgr) {
+    mgr.property_sheets().impl_PageSubclassProc(m);
+}
+
+using Mgr = ComCtl32Manager;
+
+// Registered after _TrackMouseEvent, before the optional flat-scroll
+// delegates.
+void comctl32_ImageList_BeginDrag(Marshaler& m, ComCtl32Manager& mgr) { mgr.impl_ImageList_Drag(m, "ImageList_BeginDrag"); }
+void comctl32_ImageList_EndDrag(Marshaler& m, ComCtl32Manager& mgr) { mgr.impl_ImageList_Drag(m, "ImageList_EndDrag"); }
+void comctl32_ImageList_DragEnter(Marshaler& m, ComCtl32Manager& mgr) { mgr.impl_ImageList_Drag(m, "ImageList_DragEnter"); }
+void comctl32_ImageList_DragLeave(Marshaler& m, ComCtl32Manager& mgr) { mgr.impl_ImageList_Drag(m, "ImageList_DragLeave"); }
+void comctl32_ImageList_DragMove(Marshaler& m, ComCtl32Manager& mgr) { mgr.impl_ImageList_Drag(m, "ImageList_DragMove"); }
+void comctl32_ImageList_DragShowNolock(Marshaler& m, ComCtl32Manager& mgr) { mgr.impl_ImageList_Drag(m, "ImageList_DragShowNolock"); }
+void comctl32_CreateStatusWindowW(Marshaler& m, ComCtl32Manager& mgr) { mgr.impl_CreateStatusWindow(m, false); }
+void comctl32_CreateStatusWindowA(Marshaler& m, ComCtl32Manager& mgr) { mgr.impl_CreateStatusWindow(m, true); }
+void comctl32_DrawStatusTextW(Marshaler& m, ComCtl32Manager& mgr) { mgr.impl_DrawStatusText(m, false); }
+void comctl32_DrawStatusTextA(Marshaler& m, ComCtl32Manager& mgr) { mgr.impl_DrawStatusText(m, true); }
+
+// Registered after _TrackMouseEvent, before the optional flat-scroll
+// delegates. Stack bytes are the x86 stdcall argument sizes (commctrl.h).
+constexpr ExportRow<Mgr> kComctl32ImageListExports[] = {
+    // InitCommonControls -- imported by ordinal #17
+    row<Mgr, &Mgr::impl_InitCommonControls>("InitCommonControls", 17, 0),
+    row<Mgr, &Mgr::impl_ImageList_Create>("ImageList_Create", 1, 20),
+    row<Mgr, &Mgr::impl_ImageList_AddMasked>("ImageList_AddMasked", 2, 12),
+    row<Mgr, &Mgr::impl_ImageList_Destroy>("ImageList_Destroy", 3, 4),
+    row<Mgr, &Mgr::impl_InitCommonControlsEx>("InitCommonControlsEx", 4, 4),
+    row<Mgr, &Mgr::impl_ImageList_GetIconSize>("ImageList_GetIconSize", 5, 12),
+    row<Mgr, &Mgr::impl_ImageList_SetIconSize>("ImageList_SetIconSize", 0, 12),
+    row<Mgr, &Mgr::impl_ImageList_GetImageCount>("ImageList_GetImageCount", 0, 4),
+    row<Mgr, &Mgr::impl_ImageList_SetImageCount>("ImageList_SetImageCount", 0, 8),
+    row<Mgr, &Mgr::impl_ImageList_Draw>("ImageList_Draw", 0, 24),
+    row<Mgr, &Mgr::impl_ImageList_DrawEx>("ImageList_DrawEx", 0, 40),
+    row<Mgr, &Mgr::impl_ImageList_DrawIndirect>("ImageList_DrawIndirect", 0, 4),
+    row<Mgr, &Mgr::impl_ImageList_ReplaceIcon>("ImageList_ReplaceIcon", 0, 12),
+    row<Mgr, &Mgr::impl_ImageList_Add>("ImageList_Add", 0, 12),
+    row<Mgr, &Mgr::impl_ImageList_Replace>("ImageList_Replace", 0, 16),
+    row<Mgr, &Mgr::impl_ImageList_Remove>("ImageList_Remove", 0, 8),
+    row<Mgr, &Mgr::impl_ImageList_SetBkColor>("ImageList_SetBkColor", 0, 8),
+    row<Mgr, &Mgr::impl_ImageList_GetBkColor>("ImageList_GetBkColor", 0, 4),
+    row<Mgr, &Mgr::impl_ImageList_GetIcon>("ImageList_GetIcon", 0, 12),
+    row<Mgr, &Mgr::impl_ImageList_LoadImageA>("ImageList_LoadImageA", 0, 28),
+    row<Mgr, &Mgr::impl_ImageList_LoadImageW>("ImageList_LoadImageW", 0, 28),
+    row<Mgr, &Mgr::impl_ImageList_LoadImageA>("ImageList_LoadImage", 0, 28),
+    row<Mgr, &Mgr::impl_ImageList_GetImageInfo>("ImageList_GetImageInfo", 0, 12),
+    row<Mgr, comctl32_ImageList_BeginDrag>("ImageList_BeginDrag", 0, 16),
+    row<Mgr, comctl32_ImageList_EndDrag>("ImageList_EndDrag", 0, 0),
+    row<Mgr, comctl32_ImageList_DragEnter>("ImageList_DragEnter", 0, 12),
+    row<Mgr, comctl32_ImageList_DragLeave>("ImageList_DragLeave", 0, 4),
+    row<Mgr, comctl32_ImageList_DragMove>("ImageList_DragMove", 0, 8),
+    row<Mgr, comctl32_ImageList_DragShowNolock>("ImageList_DragShowNolock", 0, 4),
+    row<Mgr, &Mgr::impl_ImageList_SetOverlayImage>("ImageList_SetOverlayImage", 0, 12),
+    row<Mgr, &Mgr::impl_ImageList_Duplicate>("ImageList_Duplicate", 0, 4),
+    row<Mgr, &Mgr::impl_ImageList_Copy>("ImageList_Copy", 0, 20),
+    row<Mgr, &Mgr::impl_ImageList_Merge>("ImageList_Merge", 0, 24),
+    row<Mgr, &Mgr::impl_CreateToolbarEx>("CreateToolbarEx", 0, 52),
+    row<Mgr, comctl32_CreateStatusWindowW>("CreateStatusWindowW", 0, 16),
+    row<Mgr, comctl32_CreateStatusWindowA>("CreateStatusWindowA", 0, 16),
+    row<Mgr, comctl32_CreateStatusWindowA>("CreateStatusWindow", 0, 16),
+    row<Mgr, comctl32_DrawStatusTextW>("DrawStatusTextW", 0, 16),
+    row<Mgr, comctl32_DrawStatusTextA>("DrawStatusTextA", 0, 16),
+    row<Mgr, comctl32_DrawStatusTextA>("DrawStatusText", 0, 16),
+    // DllGetVersion (1 arg: DLLVERSIONINFO*, stdcall_bytes=4)
+    row<Mgr, &Mgr::impl_DllGetVersion>("DllGetVersion", 0, 4),
+    row<Mgr, &Mgr::impl_ImageList_Write>("ImageList_Write", 0, 8),
+    row<Mgr, &Mgr::impl_ImageList_Read>("ImageList_Read", 0, 4),
+    row<Mgr, &Mgr::impl_ImageList_GetDragImage>("ImageList_GetDragImage", 0, 8),
+};
+
+// Registered after the optional flat-scroll delegates.
+constexpr ExportRow<Mgr> kComctl32TailExports[] = {
+    row<Mgr, comctl32_InitializeFlatSB>(sdk_creation::InitializeFlatSBName, 0,
+        sdk_creation::InitializeFlatSBStackBytes),
+    row<Mgr, comctl32_UninitializeFlatSB>(sdk_creation::UninitializeFlatSBName, 0,
+        sdk_creation::UninitializeFlatSBStackBytes),
+    row<Mgr, get_scroll_prop>(sdk_creation::FlatSB_GetScrollPropName, 0,
+        sdk_creation::FlatSB_GetScrollPropStackBytes),
+    row<Mgr, get_scroll_prop>(sdk_creation::FlatSB_GetScrollPropPtrName, 0,
+        sdk_creation::FlatSB_GetScrollPropPtrStackBytes),
+    row<Mgr, comctl32_FlatSB_SetScrollProp>(sdk_creation::FlatSB_SetScrollPropName, 0,
+        4 * sizeof(u32)),
+    row<Mgr, comctl32_LoadIconWithScaleDown>("LoadIconWithScaleDown", 381, 20),
+    // LoadIconMetric is exported by name and ordinal 380 in comctl32 v6.
+    row<Mgr, &Mgr::impl_LoadIconMetric>("LoadIconMetric", 380, 16),
+    row<Mgr, comctl32_TaskDialogIndirect>("TaskDialogIndirect", 345, 16),
+    row<Mgr, comctl32_TaskDialog>("TaskDialog", 344, 32),
+    row<Mgr, &Mgr::impl_SetWindowSubclass>("SetWindowSubclass", 410, 16),
+    row<Mgr, &Mgr::impl_GetWindowSubclass>("GetWindowSubclass", 411, 16),
+    row<Mgr, &Mgr::impl_RemoveWindowSubclass>("RemoveWindowSubclass", 412, 12),
+    row<Mgr, &Mgr::impl_DefSubclassProc>("DefSubclassProc", 413, 16),
+    row<Mgr, comctl32_CreatePropertySheetPageW>("CreatePropertySheetPageW", 0, 4),
+    row<Mgr, comctl32_CreatePropertySheetPageA>("CreatePropertySheetPageA", 0, 4),
+    row<Mgr, comctl32_CreatePropertySheetPageA>("CreatePropertySheetPage", 0, 4),
+    row<Mgr, comctl32_DestroyPropertySheetPage>("DestroyPropertySheetPage", 0, 4),
+    row<Mgr, comctl32_PropertySheetW>("PropertySheetW", 0, 4),
+    row<Mgr, comctl32_PropertySheetA>("PropertySheetA", 0, 4),
+    row<Mgr, comctl32_PropertySheetA>("PropertySheet", 0, 4),
+    // The frame's DLGPROC and the Wizard97 exterior-page SUBCLASSPROC.
+    internal_row<Mgr, comctl32_PropSheetFrameProc>("VitreoPropSheetFrameProc", 0, 16),
+    internal_row<Mgr, comctl32_PropSheetPageSubclassProc>("VitreoPropSheetPageSubclassProc", 0, 24),
+    internal_row<Mgr, comctl32_TaskDialogWindowProc>("VitreoTaskDialogWindowProc", 0, 16),
+};
+
+}  // namespace
+
 DllExports create_comctl32_thunks(ComCtl32Manager& mgr, ApiHandler track_mouse,
                                     ApiHandler set_scroll_info, FlatScrollHandlers scroll) {
     DllExports exports;
@@ -545,168 +646,7 @@ DllExports create_comctl32_thunks(ComCtl32Manager& mgr, ApiHandler track_mouse,
             }
         }, 4});
 
-
-    // InitCommonControls — imported by ordinal #17
-    exports.entries.push_back(ExportEntry{
-        "InitCommonControls", 17,
-        [&mgr](Marshaler& m) { mgr.impl_InitCommonControls(m); },
-        0
-    });
-
-    // ImageList_Create (5 args, stdcall_bytes=20)
-    exports.entries.push_back(ExportEntry{
-        "ImageList_Create", 1,
-        [&mgr](Marshaler& m) {
-            i32 cx = static_cast<i32>(m.arg(0));
-            i32 cy = static_cast<i32>(m.arg(1));
-            if (cx <= 0 || cy <= 0) {
-                set_last_error(0x51Du /*ERROR_INVALID_PARAMETER_2*/);
-                m.set_return(0);
-                return;
-            }
-            mgr.impl_ImageList_Create(m);
-        },
-        20
-    });
-
-    // ImageList_AddMasked (3 args, stdcall_bytes=12)
-    exports.entries.push_back(ExportEntry{
-        "ImageList_AddMasked", 2,
-        [&mgr](Marshaler& m) { mgr.impl_ImageList_AddMasked(m); },
-        12
-    });
-
-    // ImageList_Destroy (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "ImageList_Destroy", 3,
-        [&mgr](Marshaler& m) { mgr.impl_ImageList_Destroy(m); },
-        4
-    });
-
-    // InitCommonControlsEx (1 arg: LPINITCOMMONCONTROLSEX, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "InitCommonControlsEx", 4,
-        [&mgr](Marshaler& m) { mgr.impl_InitCommonControlsEx(m); },
-        4
-    });
-
-    // ImageList_GetIconSize (3 args, stdcall_bytes=12)
-    exports.entries.push_back(ExportEntry{
-        "ImageList_GetIconSize", 5,
-        [&mgr](Marshaler& m) {
-        if (m.arg(0) == 0) { m.set_return(0); return; }
-        mgr.impl_ImageList_GetIconSize(m); },
-        12
-    });
-
-    // ImageList_SetIconSize (3 args, stdcall_bytes=12) — Learn commctrl
-    exports.entries.push_back(ExportEntry{
-        "ImageList_SetIconSize", 0,
-        [&mgr](Marshaler& m) {
-            if (m.arg(0) == 0) { m.set_return(0); return; }
-            mgr.impl_ImageList_SetIconSize(m);
-        },
-        12
-    });
-
-    // ImageList_GetImageCount (1 arg, stdcall_bytes=4) — Learn commctrl
-    exports.entries.push_back(ExportEntry{
-        "ImageList_GetImageCount", 0,
-        [&mgr](Marshaler& m) { mgr.impl_ImageList_GetImageCount(m); },
-        4
-    });
-
-    // ImageList_Draw (6 args, stdcall_bytes=24) — Learn commctrl
-    exports.entries.push_back(ExportEntry{
-        "ImageList_Draw", 0,
-        [&mgr](Marshaler& m) { mgr.impl_ImageList_Draw(m); },
-        24
-    });
-
-    // Additional ImageList exports resolved via GetProcAddress during DllMain.
-    // Stubs return documented defaults until pixel drawing / drag state is
-    // wired; presence alone unblocks load.
-    auto ignore_args_true = [](u32 n, Marshaler& m) {
-        for (u32 i = 0; i < n; ++i) (void)m.arg(i);
-        m.set_return(1);
-    };
-    auto ignore_args_zero = [](u32 n, Marshaler& m) {
-        for (u32 i = 0; i < n; ++i) (void)m.arg(i);
-        m.set_return(0);
-    };
-
-    // ImageList_DrawEx(himl, i, hdc, x, y, dx, dy, rgbBk, rgbFg, fStyle)
-    exports.entries.push_back(ExportEntry{
-        "ImageList_DrawEx", 0,
-        [ignore_args_true](Marshaler& m) { ignore_args_true(10, m); }, 40});
-    // ImageList_ReplaceIcon(himl, i, hicon) → index or -1
-    exports.entries.push_back(ExportEntry{
-        "ImageList_ReplaceIcon", 0,
-        [](Marshaler& m) {
-            for (u32 i = 0; i < 3; ++i) (void)m.arg(i);
-            m.set_return(0); // index 0
-        }, 12});
-    exports.entries.push_back(ExportEntry{
-        "ImageList_Add", 0,
-        [&mgr](Marshaler& m) {
-            // Reuse AddMasked semantics for count tracking (mask ignored).
-            mgr.impl_ImageList_AddMasked(m);
-        }, 12});
-    exports.entries.push_back(ExportEntry{
-        "ImageList_Remove", 0,
-        [ignore_args_true](Marshaler& m) { ignore_args_true(2, m); }, 8});
-    exports.entries.push_back(ExportEntry{
-        "ImageList_SetBkColor", 0,
-        [ignore_args_zero](Marshaler& m) { ignore_args_zero(2, m); }, 8});
-    exports.entries.push_back(ExportEntry{
-        "ImageList_GetBkColor", 0,
-        [ignore_args_zero](Marshaler& m) { ignore_args_zero(1, m); }, 4});
-    exports.entries.push_back(ExportEntry{
-        "ImageList_GetIcon", 0,
-        [ignore_args_zero](Marshaler& m) { ignore_args_zero(3, m); }, 12});
-    exports.entries.push_back(ExportEntry{
-        "ImageList_LoadImageA", 0,
-        [ignore_args_zero](Marshaler& m) { ignore_args_zero(7, m); }, 28});
-    exports.entries.push_back(ExportEntry{
-        "ImageList_LoadImageW", 0,
-        [ignore_args_zero](Marshaler& m) { ignore_args_zero(7, m); }, 28});
-    exports.entries.push_back(ExportEntry{
-        "ImageList_SetImageCount", 0,
-        [ignore_args_true](Marshaler& m) { ignore_args_true(2, m); }, 8});
-    exports.entries.push_back(ExportEntry{
-        "ImageList_GetImageInfo", 0,
-        [ignore_args_zero](Marshaler& m) { ignore_args_zero(3, m); }, 12});
-    exports.entries.push_back(ExportEntry{
-        "ImageList_BeginDrag", 0,
-        [ignore_args_true](Marshaler& m) { ignore_args_true(4, m); }, 16});
-    exports.entries.push_back(ExportEntry{
-        "ImageList_EndDrag", 0,
-        [ignore_args_true](Marshaler& m) { ignore_args_true(0, m); }, 0});
-    exports.entries.push_back(ExportEntry{
-        "ImageList_DragEnter", 0,
-        [ignore_args_true](Marshaler& m) { ignore_args_true(3, m); }, 12});
-    exports.entries.push_back(ExportEntry{
-        "ImageList_DragLeave", 0,
-        [ignore_args_true](Marshaler& m) { ignore_args_true(1, m); }, 4});
-    exports.entries.push_back(ExportEntry{
-        "ImageList_DragMove", 0,
-        [ignore_args_true](Marshaler& m) { ignore_args_true(2, m); }, 8});
-    exports.entries.push_back(ExportEntry{
-        "ImageList_DragShowNolock", 0,
-        [ignore_args_true](Marshaler& m) { ignore_args_true(1, m); }, 4});
-    exports.entries.push_back(ExportEntry{
-        "ImageList_SetOverlayImage", 0,
-        [ignore_args_true](Marshaler& m) { ignore_args_true(3, m); }, 12});
-    exports.entries.push_back(ExportEntry{
-        "ImageList_Duplicate", 0,
-        [ignore_args_zero](Marshaler& m) { ignore_args_zero(1, m); }, 4});
-
-    // DllGetVersion (1 arg: DLLVERSIONINFO*, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "DllGetVersion", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DllGetVersion(m); },
-        4
-    });
+    append_rows(exports, kComctl32ImageListExports, mgr);
 
     // No legacy flat-scroll state is initialized by this runtime. Learn
     // requires forwarding an uninitialized window to standard SetScrollInfo.
@@ -734,210 +674,10 @@ DllExports create_comctl32_thunks(ComCtl32Manager& mgr, ApiHandler track_mouse,
         std::move(scroll.enable), sdk_creation::FlatSB_EnableScrollBarStackBytes});
     if (scroll.show) exports.entries.push_back({sdk_creation::FlatSB_ShowScrollBarName, 0,
         std::move(scroll.show), sdk_creation::FlatSB_ShowScrollBarStackBytes});
-    exports.entries.push_back({sdk_creation::InitializeFlatSBName, 0,
-        [](Marshaler& m) {
-            static std::once_flag once;
-            std::call_once(once, [] {
-                std::fprintf(stderr, "[vitreo] UNIMPLEMENTED comctl32!InitializeFlatSB: legacy flat-scroll state and rendering\n");
-            });
-            m.set_return(0u);
-        }, sdk_creation::InitializeFlatSBStackBytes});
 
-    // Learn: HRESULT UninitializeFlatSB(HWND). This runtime never initializes
-    // flat-scroll state, so the window does not have flat scroll bars. The
-    // documented result for that state is S_FALSE. E_FAIL would claim a bar
-    // is in use, and S_OK would claim a successful revert.
-    // https://learn.microsoft.com/en-us/windows/win32/api/commctrl/nf-commctrl-uninitializeflatsb
-    exports.entries.push_back({sdk_creation::UninitializeFlatSBName, 0,
-        [](Marshaler& m) {
-            m.set_return(0x00000001u); // S_FALSE
-        }, sdk_creation::UninitializeFlatSBStackBytes});
-
-    // Learn: BOOL FlatSB_GetScrollProp(HWND, UINT, LPINT). GetScrollPropPtr is
-    // the same function. WSB_PROP_HSTYLE is nonzero only after InitializeFlatSB
-    // succeeds; every other property is likewise unavailable here. Return
-    // FALSE, leave the caller output untouched, and preserve LastError.
-    // https://learn.microsoft.com/en-us/windows/win32/api/commctrl/nf-commctrl-flatsb_getscrollprop
-    // https://learn.microsoft.com/en-us/windows/win32/api/commctrl/nf-commctrl-flatsb_getscrollpropptr
-    const auto get_scroll_prop = [](Marshaler& m) {
-        static std::once_flag once;
-        std::call_once(once, [] {
-            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED comctl32!FlatSB_GetScrollProp: legacy flat-scroll properties\n");
-        });
-        m.set_return(0u);
-    };
-    exports.entries.push_back({sdk_creation::FlatSB_GetScrollPropName, 0,
-        get_scroll_prop, sdk_creation::FlatSB_GetScrollPropStackBytes});
-    exports.entries.push_back({sdk_creation::FlatSB_GetScrollPropPtrName, 0,
-        get_scroll_prop, sdk_creation::FlatSB_GetScrollPropPtrStackBytes});
-
-    // Learn: BOOL FlatSB_SetScrollProp(HWND, UINT, INT_PTR, BOOL).
-    // Legacy flat-scroll state/rendering is not implemented. Failure is FALSE;
-    // the contract specifies no last-error value. Do not pretend to apply the
-    // property, and retain the exact x86 callee-pop size for all four arguments.
-    // https://learn.microsoft.com/windows/win32/api/commctrl/nf-commctrl-flatsb_setscrollprop
-    exports.entries.push_back(ExportEntry{
-        sdk_creation::FlatSB_SetScrollPropName, 0,
-        [](Marshaler& m) {
-            static std::once_flag once;
-            std::call_once(once, [] {
-                std::fprintf(stderr, "[vitreo] UNIMPLEMENTED comctl32!FlatSB_SetScrollProp: legacy flat-scroll properties and redraw\n");
-            });
-            m.set_return(0);
-        },
-        4 * sizeof(u32)
-    });
-
-    // Windows 11 26100.9278 x86 comctl32 export table: ordinal 381.
-    // commctrl.h: HRESULT (HINSTANCE, PCWSTR, int, int, HICON*), stdcall 20.
-    // Until size-selection is implemented, fail with the proper HRESULT and
-    // ABI. The generic missing-export fallback cannot unwind an x86 call.
-    exports.entries.push_back(ExportEntry{
-        "LoadIconWithScaleDown", 381,
-        [](Marshaler& m) {
-            static std::once_flag once;
-            std::call_once(once, [] {
-                std::fprintf(stderr, "[vitreo] UNIMPLEMENTED comctl32!LoadIconWithScaleDown: icon size selection\n");
-            });
-            m.set_return(0x80004001u); // E_NOTIMPL
-        },
-        20
-    });
-
-    // LoadIconMetric is exported by name and ordinal 380 in comctl32 v6.
-    exports.entries.push_back(ExportEntry{
-        "LoadIconMetric", 380,
-        [&mgr](Marshaler& m) { mgr.impl_LoadIconMetric(m); },
-        16
-    });
-
-        // TaskDialogIndirect — commctrl.h. comctl32.lib imports it by ordinal 345,
-    // so it must answer to both the name and that ordinal.
-    exports.entries.push_back(ExportEntry{
-        "TaskDialogIndirect", 345,
-        [&mgr](Marshaler& m) {
-            m.set_return(mgr.task_dialog_indirect(
-                m, m.arg_ptr(0), m.arg_ptr(1), m.arg_ptr(2), m.arg_ptr(3)));
-        },
-        16
-    });
-
-    // TaskDialog (6 args) — comctl32.lib imports it by ordinal 344.
-    exports.entries.push_back(ExportEntry{
-        "TaskDialog", 344,
-        [&mgr](Marshaler& m) {
-            m.set_return(mgr.task_dialog(
-                m, m.arg_ptr(2), m.arg_ptr(3), m.arg_ptr(4),
-                static_cast<u32>(m.arg(5)), m.arg_ptr(6), m.arg_ptr(7)));
-        },
-        32
-    });
-
-exports.entries.push_back(ExportEntry{
-        "SetWindowSubclass", 410,
-        [&mgr](Marshaler& m) { mgr.impl_SetWindowSubclass(m); },
-        16
-    });
-
-    exports.entries.push_back(ExportEntry{
-        "GetWindowSubclass", 411,
-        [&mgr](Marshaler& m) { mgr.impl_GetWindowSubclass(m); },
-        16
-    });
-
-    exports.entries.push_back(ExportEntry{
-        "RemoveWindowSubclass", 412,
-        [&mgr](Marshaler& m) { mgr.impl_RemoveWindowSubclass(m); },
-        12
-    });
-
-    exports.entries.push_back(ExportEntry{
-        "DefSubclassProc", 413,
-        [&mgr](Marshaler& m) { mgr.impl_DefSubclassProc(m); },
-        16
-    });
-
-    // -- Property sheets (prsht.h). Vitreo has no property-sheet frame (the
-    // PSM_* / PSN_* dialog that hosts pages behind a tab control), so it
-    // hands out no HPROPSHEETPAGE: a page handle exists only to be passed to
-    // PropertySheet or PSM_ADDPAGE, and a success here would promise a sheet
-    // that cannot be shown. Every entry fails with its documented failure
-    // value; the last error is left untouched, as Windows leaves it on these
-    // failures (propsheet_theme_session_probe: createpage_*_minus1,
-    // propertysheet_size0 err=dead). comctl32.lib imports all of them by
-    // name, and their ordinals differ between comctl32 v5 and v6 and between
-    // x86 and x64, so they are registered by name only. The undecorated
-    // CreatePropertySheetPage / PropertySheet exports share the A entry
-    // point's RVA in both bitnesses.
-    {
-        // PROPSHEETPAGE{A,W}_V1_SIZE and PROPSHEETHEADER{A,W}_V1_SIZE: 40 on
-        // x86, 72 on x64 (propsheet_theme_session_probe "sizes").
-        auto v1_size = [](const Marshaler& m) -> u32 {
-            return m.cpu_is_64bit() ? 72u : 40u;
-        };
-        auto create_page = [v1_size](Marshaler& m, const char* api) {
-            const GuestAddr psp = m.arg_ptr(0);
-            m.set_return(0);
-            if (psp == 0) return;
-            const auto size = m.read_u32(psp);
-            // Windows refuses a structure smaller than the V1 layout before
-            // looking at anything else (createpage_size0 / _v1_minus1).
-            if (size.is_err() || size.value() < v1_size(m)) return;
-            static std::atomic_flag reported = ATOMIC_FLAG_INIT;
-            if (!reported.test_and_set()) {
-                std::fprintf(stderr,
-                    "[vitreo] UNIMPLEMENTED comctl32!%s: no property-sheet "
-                    "frame; returning NULL\n", api);
-            }
-        };
-        auto property_sheet = [v1_size](Marshaler& m, const char* api) {
-            const GuestAddr psh = m.arg_ptr(0);
-            m.set_return(~0ull);  // -1: "An error occurred."
-            if (psh == 0) return;
-            const auto size = m.read_u32(psh);
-            if (size.is_err() || size.value() < v1_size(m)) return;
-            static std::atomic_flag reported = ATOMIC_FLAG_INIT;
-            if (!reported.test_and_set()) {
-                std::fprintf(stderr,
-                    "[vitreo] UNIMPLEMENTED comctl32!%s: no property-sheet "
-                    "frame (modal or PSH_MODELESS); returning -1\n", api);
-            }
-        };
-        exports.entries.push_back(ExportEntry{"CreatePropertySheetPageW", 0,
-            [create_page](Marshaler& m) {
-                create_page(m, "CreatePropertySheetPageW");
-            }, 4});
-        exports.entries.push_back(ExportEntry{"CreatePropertySheetPageA", 0,
-            [create_page](Marshaler& m) {
-                create_page(m, "CreatePropertySheetPageA");
-            }, 4});
-        exports.entries.push_back(ExportEntry{"CreatePropertySheetPage", 0,
-            [create_page](Marshaler& m) {
-                create_page(m, "CreatePropertySheetPageA");
-            }, 4});
-        // BOOL DestroyPropertySheetPage(HPROPSHEETPAGE): no page handle can
-        // exist, so every handle is not a page and the call returns zero.
-        // (Windows faults on NULL; Vitreo reports the failure instead.)
-        exports.entries.push_back(ExportEntry{"DestroyPropertySheetPage", 0,
-            [](Marshaler& m) {
-                (void)m.arg_ptr(0);
-                m.set_return(0);
-            }, 4});
-        exports.entries.push_back(ExportEntry{"PropertySheetW", 0,
-            [property_sheet](Marshaler& m) {
-                property_sheet(m, "PropertySheetW");
-            }, 4});
-        exports.entries.push_back(ExportEntry{"PropertySheetA", 0,
-            [property_sheet](Marshaler& m) {
-                property_sheet(m, "PropertySheetA");
-            }, 4});
-        exports.entries.push_back(ExportEntry{"PropertySheet", 0,
-            [property_sheet](Marshaler& m) {
-                property_sheet(m, "PropertySheetA");
-            }, 4});
-    }
+    append_rows(exports, kComctl32TailExports, mgr);
 
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::comctl32

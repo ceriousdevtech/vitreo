@@ -24,18 +24,21 @@
 ///     the Win32 error is mapped, _doserrno is left alone).
 
 #include "winapi/msvcrt/io/crt_find.hpp"
+#include "vitreo/filetime.hpp"
 
 #include "capsule/vfs/path_encoding.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/filesystem/file_search.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/msvcrt/memory/crt_memory.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 namespace {
 
@@ -44,7 +47,7 @@ constexpr u32 ENOMEM_VALUE = 12;
 constexpr u32 EINVAL_VALUE = 22;
 constexpr u32 FILE_ATTRIBUTE_NORMAL_VALUE = 0x80;
 constexpr u32 NAME_CHARS = 260;  // char/wchar_t name[260]
-constexpr u64 FILETIME_UNIX_EPOCH = 116444736000000000ULL;
+constexpr u64 FILETIME_UNIX_EPOCH = kFiletimeUnixEpochTicks;
 constexpr u64 FILETIME_TICKS_PER_SECOND = 10000000ULL;
 
 struct Layout {
@@ -210,6 +213,32 @@ ApiHandler find_next(FileSearchManager& search, CrtMemoryManager& memory_manager
     };
 }
 
+/// What _findclose uses (the managers outlive the registry).
+struct CrtFindCtx {
+    FileSearchManager& search;
+    CrtMemoryManager& memory_manager;
+};
+
+// int _findclose(intptr_t handle): 0, or -1 with EINVAL for a handle
+// FindClose rejects (crt_legacy_exports_probe close_minus1).
+void crt_findclose(Marshaler& m, CrtFindCtx& c) {
+    FileSearchManager& search = c.search;
+    CrtMemoryManager& memory_manager = c.memory_manager;
+    const u64 handle = m.cpu_is_64bit() ? m.arg(0) : (m.arg(0) & 0xFFFFFFFFu);
+    if (!search.find_close(handle)) {
+        memory_manager.set_errno(EINVAL_VALUE);
+        m.set_return(0xFFFFFFFFu);
+        return;
+    }
+    m.set_return(0);
+}
+
+// In registration order (thunk addresses follow it), after the
+// find_first/find_next pairs that stay a loop over their factories.
+constexpr ExportRow<CrtFindCtx> kFindCloseExports[] = {
+    row<CrtFindCtx, crt_findclose>("_findclose", 0, 0),
+};
+
 } // namespace
 
 DllExports create_crt_find_thunks(FileSearchManager& search,
@@ -244,18 +273,10 @@ DllExports create_crt_find_thunks(FileSearchManager& search,
         exports.entries.push_back(
             {v.next, 0, find_next(search, memory_manager, v.form, v.layout, v.wide)});
     }
-    // int _findclose(intptr_t handle): 0, or -1 with EINVAL for a handle
-    // FindClose rejects (crt_legacy_exports_probe close_minus1).
-    exports.entries.push_back({"_findclose", 0, [&search, &memory_manager](Marshaler& m) {
-        const u64 handle = m.cpu_is_64bit() ? m.arg(0) : (m.arg(0) & 0xFFFFFFFFu);
-        if (!search.find_close(handle)) {
-            memory_manager.set_errno(EINVAL_VALUE);
-            m.set_return(0xFFFFFFFFu);
-            return;
-        }
-        m.set_return(0);
-    }});
+    // Owned by every entry (append_rows' shared_ptr overload).
+    append_rows(exports, kFindCloseExports,
+                std::make_shared<CrtFindCtx>(CrtFindCtx{search, memory_manager}));
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

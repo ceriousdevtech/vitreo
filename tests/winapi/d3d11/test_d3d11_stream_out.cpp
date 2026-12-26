@@ -203,30 +203,30 @@ TEST_F(D3D11StreamOutTest, DrawCapturesThenRepacksInWindowsOrder) {
     EXPECT_EQ(backend.state.last_capture_vertex_count, 5u);
     ASSERT_EQ(backend.state.repack_controls.size(), 1u);
     const auto& ctl = backend.state.repack_controls.back();
-    ASSERT_GE(ctl.size(), graphics::SO_CTL_ENTRIES + 4u);
-    EXPECT_EQ(ctl[graphics::SO_CTL_VERTS_PER_PRIM], 3u);
-    EXPECT_EQ(ctl[graphics::SO_CTL_STRIP], 1u);
-    EXPECT_EQ(ctl[graphics::SO_CTL_RECORD_VEC4S], 3u) << "o0, o1, o2";
-    EXPECT_EQ(ctl[graphics::SO_CTL_STRIDES], 16u);
-    EXPECT_EQ(ctl[graphics::SO_CTL_ENTRIES + 2], 1u) << "o1 is record slot 1";
-    EXPECT_EQ(ctl[graphics::SO_CTL_ENTRIES + 3], 0u | (4u << 8));
+    ASSERT_GE(ctl.size(), ::vitreo::graphics::SO_CTL_ENTRIES + 4u);
+    EXPECT_EQ(ctl[::vitreo::graphics::SO_CTL_VERTS_PER_PRIM], 3u);
+    EXPECT_EQ(ctl[::vitreo::graphics::SO_CTL_STRIP], 1u);
+    EXPECT_EQ(ctl[::vitreo::graphics::SO_CTL_RECORD_VEC4S], 3u) << "o0, o1, o2";
+    EXPECT_EQ(ctl[::vitreo::graphics::SO_CTL_STRIDES], 16u);
+    EXPECT_EQ(ctl[::vitreo::graphics::SO_CTL_ENTRIES + 2], 1u) << "o1 is record slot 1";
+    EXPECT_EQ(ctl[::vitreo::graphics::SO_CTL_ENTRIES + 3], 0u | (4u << 8));
     // The accounting (vitreo_so_prepare, run here by its model): Windows
     // writes a 5-vertex strip as 3 triangles, from offset 0.
     ASSERT_EQ(backend.state.prepare_ops.size(), 1u);
     EXPECT_EQ(backend.state.prepare_params.back().primitives, 3u);
-    EXPECT_EQ(backend.state.prepare_ops.back()[graphics::SO_OP_VERTEX_COUNT],
+    EXPECT_EQ(backend.state.prepare_ops.back()[::vitreo::graphics::SO_OP_VERTEX_COUNT],
               9u);
-    EXPECT_EQ(backend.state.prepare_ops.back()[graphics::SO_OP_DST_OFFSETS],
+    EXPECT_EQ(backend.state.prepare_ops.back()[::vitreo::graphics::SO_OP_DST_OFFSETS],
               0u);
     // The target the kernel writes is the guest's buffer.
-    EXPECT_NE(backend.state.last_dispatch_buffers[graphics::SO_REPACK_TARGET_BASE],
+    EXPECT_NE(backend.state.last_dispatch_buffers[::vitreo::graphics::SO_REPACK_TARGET_BASE],
               nullptr);
 
     // A second draw appends: the filled size advanced by 9 x 16.
     context_call(24, {1});  // POINTLIST
     context_call(13, {2, 0});
     ASSERT_EQ(backend.state.repack_controls.size(), 2u);
-    EXPECT_EQ(backend.state.prepare_ops.back()[graphics::SO_OP_DST_OFFSETS],
+    EXPECT_EQ(backend.state.prepare_ops.back()[::vitreo::graphics::SO_OP_DST_OFFSETS],
               144u);
 }
 
@@ -246,14 +246,14 @@ TEST_F(D3D11StreamOutTest, OverflowDropsWholePrimitivesAndUnboundSlotsWriteNothi
     so_set_targets({big, small}, {0, 0});
     context_call(13, {5, 0});
     ASSERT_EQ(backend.state.repack_controls.size(), 1u);
-    // Windows: 5 points, slot 1 holds 2 -> 2 written to BOTH slots.
-    EXPECT_EQ(backend.state.prepare_ops.back()[graphics::SO_OP_VERTEX_COUNT],
+    // Windows: 5 points, slot 1 holds 2 -> 2 written to both slots.
+    EXPECT_EQ(backend.state.prepare_ops.back()[::vitreo::graphics::SO_OP_VERTEX_COUNT],
               2u);
 
     // Both full now: nothing more is written. The filled sizes are the
     // GPU's, so the draw is still captured and accounted there -- to zero.
     context_call(13, {1, 0});
-    EXPECT_EQ(backend.state.prepare_ops.back()[graphics::SO_OP_VERTEX_COUNT],
+    EXPECT_EQ(backend.state.prepare_ops.back()[::vitreo::graphics::SO_OP_VERTEX_COUNT],
               0u);
 
     // Windows: a declared slot with no buffer bound writes NOTHING anywhere
@@ -284,12 +284,12 @@ TEST_F(D3D11StreamOutTest, FilledSizeFollowsOffsetsAndDrivesDrawAuto) {
     // -1 on a fresh buffer starts at 0; five points fill 80 bytes.
     so_set_targets({a}, {0xFFFFFFFFu});
     context_call(13, {5, 0});
-    EXPECT_EQ(backend.state.prepare_ops.back()[graphics::SO_OP_DST_OFFSETS],
+    EXPECT_EQ(backend.state.prepare_ops.back()[::vitreo::graphics::SO_OP_DST_OFFSETS],
               0u);
     // Rebinding with -1 appends.
     so_set_targets({a}, {0xFFFFFFFFu});
     context_call(13, {1, 0});
-    EXPECT_EQ(backend.state.prepare_ops.back()[graphics::SO_OP_DST_OFFSETS],
+    EXPECT_EQ(backend.state.prepare_ops.back()[::vitreo::graphics::SO_OP_DST_OFFSETS],
               80u);
 
     // DrawAuto from `a` (96 bytes filled) at IA offset 16, stride 16:
@@ -535,11 +535,11 @@ TEST_F(D3D11StreamOutTest, IndirectStreamOutResolvesItsCountsOnTheGpu) {
             static_cast<std::ptrdiff_t>(entries),
         backend.state.dispatched_entries.end());
     ASSERT_GE(ran.size(), 3u);
-    EXPECT_EQ(ran.front(), graphics::kIaResolveEntryPoint);
+    EXPECT_EQ(ran.front(), ::vitreo::graphics::kIaResolveEntryPoint);
     EXPECT_NE(std::find(ran.begin(), ran.end(),
-                        std::string(graphics::kStreamOutPrepareEntryPoint)),
+                        std::string(::vitreo::graphics::kStreamOutPrepareEntryPoint)),
               ran.end());
-    EXPECT_EQ(ran.back(), graphics::kStreamOutRepackEntryPoint);
+    EXPECT_EQ(ran.back(), ::vitreo::graphics::kStreamOutRepackEntryPoint);
     EXPECT_EQ(backend.state.capture_draws, capture_draws + 1);
     EXPECT_EQ(backend.state.indirect_draws, indirect_draws + 1)
         << "the capture draw takes the resolved argument block";

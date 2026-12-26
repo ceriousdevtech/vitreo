@@ -1,0 +1,22 @@
+bits	20
+constants	2	100	8	1
+signed	1	0	10001	8	1	1	1	1
+signers	1
+all	1	0	10001	8	1	1	1	1
+signers	1
+flags1	1	0	10001	8	1	1	1	1
+signers	1
+flags-all	1	0	10001	8	1	1	1	1
+signers	1
+no-outputs	1	0	aaaa	bbbb	cccc	0	0	0
+store-only	1	0	aaaa	bbbb	cccc	1	0	0
+message-only	1	0	aaaa	bbbb	cccc	0	1	0
+signers	1
+embed	0	80092009	0	0	0	0	0	1
+certificate	0	80092009	0	0	0	0	0	1
+content-zero	0	80070057	aaaa	bbbb	cccc	0	0	0
+format-zero	0	80070057	aaaa	bbbb	cccc	0	0	0
+base64-format	0	80092009	aaaa	bbbb	cccc	0	0	0
+invalid-object	0	80070057	aaaa	bbbb	cccc	0	0	0
+empty	0	80070057	aaaa	bbbb	cccc	0	0	0
+bad-der	0	80092009	0	0	0	0	0	1

@@ -22,7 +22,7 @@ namespace vitreo {
 class GuestMemory;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 /// Cap on any single bulk guest string read. A guest may hand us an unbounded
 /// or unterminated pointer; every walk below stops here rather than trusting it.
@@ -44,4 +44,4 @@ inline constexpr usize UNBOUNDED_STRING = static_cast<usize>(-1) / 4;
 [[nodiscard]] std::wstring guest_read_wstr(GuestMemory& mem, GuestAddr addr,
                                            usize len);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

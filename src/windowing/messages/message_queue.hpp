@@ -2,6 +2,7 @@
 /// @file message_queue.hpp
 /// @brief Per-thread message queue (WINDOW-002)
 
+#include "core/sync/timed_condition.hpp"
 #include "message_types.hpp"
 #include <atomic>
 #include <chrono>
@@ -12,6 +13,7 @@
 #include <mutex>
 #include <optional>
 #include <unordered_map>
+#include <vector>
 
 namespace vitreo::windowing {
 
@@ -39,27 +41,59 @@ public:
     void set_input_filter(InputFilter filter);
     bool post_input_unfiltered(const MSG& msg, bool front);
 
-    /// Wake the host UI runloop when a message is posted. MsgWait on the
-    /// AppKit thread parks in nextEvent, not the queue CV, so PostMessage
-    /// must poke CFRunLoop or the wait only returns at the slice timeout.
+    /// Wake the host UI runloop. A wait parked in nextEvent (CocoaBridge::
+    /// wait_events) does not see the queue CV; this fires for the threads
+    /// with an open HostParkScope.
     void set_host_wake(std::function<void()> fn);
+
+    /// Guest thread @p thread_id waits in the host run loop. While a scope is
+    /// open, each wake of that thread, and each all-thread wake, also fires
+    /// the host wake; a wake of a thread with no open scope does not. Open it
+    /// before reading the wake generation for the park's last readiness
+    /// check, and park with a ready predicate comparing that generation: the
+    /// predicate runs after the native wait is published, so a wake from
+    /// then on is either seen by it or posted to the waiting run loop.
+    class HostParkScope {
+    public:
+        HostParkScope(MessageQueue& queue, u32 thread_id, bool active = true);
+        ~HostParkScope();
+        HostParkScope(const HostParkScope&) = delete;
+        HostParkScope& operator=(const HostParkScope&) = delete;
+
+    private:
+        MessageQueue* m_queue;
+        u32 m_thread_id;
+    };
+    [[nodiscard]] bool host_parked(u32 thread_id) const;
 
     /// A worker thread parked in MsgWaitForMultipleObjects waits on its
     /// handles in ntsync, not on the queue CV. Registering a per-thread wake
     /// makes a post signal that thread's wait object immediately instead of
     /// being discovered at the next timed re-check.
-    void register_thread_wake(u32 thread_id, std::function<void()> fn);
-    void unregister_thread_wake(u32 thread_id);
+    ///
+    /// Registrations nest (a wait run by another wait's readiness check adds
+    /// its own) and each wake of the thread fires all of them. Returns the
+    /// token that unregisters exactly this one.
+    [[nodiscard]] u64 register_thread_wake(u32 thread_id, std::function<void()> fn);
+    /// Unregisters @p token (0 is a no-op). When the thread still has an
+    /// enclosing registration, that one fires: the inner wait may have
+    /// consumed a wake meant for the enclosing wait, which must re-check.
+    void unregister_thread_wake(u64 token);
     /// Resolves an HWND to its owner thread so a post wakes only the thread
     /// the message belongs to (the rule in belongs_to_thread). Without a
     /// resolver, HWND-addressed posts wake every registered thread.
     using HwndOwnerResolver = std::function<std::optional<u32>(HWND)>;
     void set_hwnd_owner_resolver(HwndOwnerResolver fn);
 
+    /// A sender's wait in the host run loop, ending early once its argument
+    /// holds. Returns false when it returned at once without waiting (the run
+    /// loop refused it); the send then waits on the queue for one poll slice.
+    using HostWait = std::function<bool(std::function<bool()>)>;
+
     /// Synchronous, same-process sent messages execute on the receiver thread.
     /// While blocked, the sender services only incoming sent messages.
     u64 send_to_thread(u32 sender, u32 receiver, std::function<u64()> callback,
-                       std::function<void(std::function<bool()>)> host_wait = {});
+                       HostWait host_wait = {});
 
     /// SendMessageTimeout's wait (Learn, nf-winuser-sendmessagetimeoutw).
     enum class SendWaitStatus : u8 { Completed, TimedOut, Hung, TargetGone, Shutdown };
@@ -69,9 +103,12 @@ public:
         bool abort_if_hung = false;          ///< SMTO_ABORTIFHUNG
         bool no_timeout_if_not_hung = false; ///< SMTO_NOTIMEOUTIFNOTHUNG
         std::function<bool()> target_gone;   ///< SMTO_ERRORONEXIT
+        /// A hook call rather than a message: InSendMessageEx reads
+        /// ISMEX_NOSEND inside it (lowlevel_hook_probe in_send_message_ex=0).
+        bool hook_call = false;
     };
     u64 send_to_thread(u32 sender, u32 receiver, std::function<u64()> callback,
-                       std::function<void(std::function<bool()>)> host_wait,
+                       HostWait host_wait,
                        const SendWaitOptions& options, SendWaitStatus& status);
 
     /// IsHungAppWindow's rule applied to a thread: a message sent to it has
@@ -88,6 +125,17 @@ public:
     /// for @p receiver and return at once. The receiver runs @p callback the
     /// next time it checks its queue, with InSendMessageEx == ISMEX_NOTIFY.
     bool notify_thread_send(u32 sender, u32 receiver, std::function<u64()> callback);
+
+    /// A request posted to @p receiver's queue that is not a message: the
+    /// receiver runs @p task when it next RETRIEVES messages (GetMessage /
+    /// PeekMessage, after its sent messages and before its posted ones), never
+    /// while it services sent messages inside a SendMessage wait. This is how
+    /// SetWindowPos(SWP_ASYNCWINDOWPOS) reaches the owner of a window on
+    /// another input queue (Learn, nf-winuser-setwindowpos). False during
+    /// shutdown.
+    bool post_thread_task(u32 receiver, std::function<void()> task);
+    /// Run every task posted to @p thread_id. True when at least one ran.
+    bool run_posted_tasks(u32 thread_id);
 
     /// InSendMessageEx flags (winuser.h) for the message the CALLING thread is
     /// processing: ISMEX_NOSEND (0) unless it is running a message another
@@ -109,7 +157,7 @@ public:
     /// Same, for state that belongs to no single thread.
     void notify_all_threads();
     /// Count of wakes addressed to @p thread_id, process-wide ones included.
-    /// A waiter reads it BEFORE checking its wake sources and hands it to
+    /// A waiter reads it before checking its wake sources and hands it to
     /// wait_for_thread_wake, so a wake that lands between the check and the
     /// wait is never lost.
     [[nodiscard]] u64 wake_generation(u32 thread_id) const;
@@ -154,11 +202,17 @@ public:
     /// @p sent_dispatched (optional) reports whether sent messages ran: with a
     /// PM_QS_* mask that ends the PeekMessage call with FALSE
     /// (s2msg_queue_probe pm_qs_paint_with_pending_send).
+    /// A resolver may apply the message and HWND filters after translating
+    /// cursor input. It runs without the queue lock and can call the guest.
+    /// Returning false leaves the original message in the queue.
+    using ResolveCursorInput = std::function<bool(MSG&)>;
     bool peek_for_thread(MSG& msg, u32 thread_id, const HwndManager& hwnd_mgr,
                          HWND filter_hwnd = NULL_HWND,
                          u32 filter_min = 0, u32 filter_max = 0,
                          u32 remove_flags = PM::NOREMOVE,
-                         bool* sent_dispatched = nullptr);
+                         bool* sent_dispatched = nullptr,
+                         const ResolveCursorInput& resolve = {},
+                         MSG* queued_message = nullptr);
 
     /// The GetMessage/PeekMessage filter rule for one message (Learn plus
     /// s2msg_queue_probe): hWnd (HWND)-1 selects only messages whose hwnd is
@@ -176,6 +230,8 @@ public:
 
     // Check if WM_QUIT has been posted
     bool quit_posted(u32 thread_id = 0) const;
+    /// Any thread has called PostQuitMessage, retrieved or not.
+    bool quit_ever_posted() const;
 
     // Get quit exit code (only valid if quit_posted())
     int quit_exit_code(u32 thread_id = 0) const;
@@ -225,6 +281,12 @@ public:
                                                 const HwndManager& hwnd_mgr,
                                                 u32 wake_mask) const;
 
+    /// The QS_* classes queued for @p thread_id (QS_SENDMESSAGE, QS_POSTMESSAGE
+    /// and the input classes), without consuming change bits. A posted
+    /// WM_NULL is reported through @p null_posted instead of QS_POSTMESSAGE.
+    [[nodiscard]] u32 present_classes(u32 thread_id, const HwndManager& hwnd_mgr,
+                                      bool& null_posted) const;
+
     /// GetQueueStatus (Learn): high word = types currently in this thread's
     /// queue & flags; low word = types added since the last GetQueueStatus /
     /// GetMessage / PeekMessage that are still present. Clears the reported
@@ -255,7 +317,9 @@ private:
     bool retrieve_for_thread(MSG& msg, u32 thread_id, const HwndManager& hwnd_mgr,
                              HWND filter_hwnd, u32 filter_min, u32 filter_max,
                              bool remove, u32 qs_mask,
-                             bool* sent_dispatched = nullptr);
+                             bool* sent_dispatched = nullptr,
+                             const ResolveCursorInput& resolve = {},
+                             MSG* queued_message = nullptr);
 public:
     /// Diagnostic snapshot: queue depth plus the head message's hwnd, message
     /// id, recorded target thread and the thread HwndManager says owns its
@@ -268,7 +332,10 @@ private:
     bool belongs_to_thread(const MSG& msg, u32 thread_id,
                            const HwndManager& hwnd_mgr) const;
 
-    struct QueuedMessage : MSG {};
+    struct QueuedMessage : MSG {
+        u64 sequence = 0;
+        bool resolving = false;
+    };
 public:
     struct SentMessage {
         std::function<u64()> callback;
@@ -276,20 +343,32 @@ public:
         bool complete = false; // protected by m_mutex
         std::chrono::steady_clock::time_point queued_at{};
         u32 sender = 0;
-        /// ISMEX_SEND or ISMEX_NOTIFY.
+        /// ISMEX_SEND, ISMEX_NOTIFY, or ISMEX_NOSEND for a hook call.
         u32 kind = 1;
         /// ReplyMessage already answered the sender (protected by m_mutex).
         bool replied = false;
+        /// The sender logged that this send has been waiting (m_mutex).
+        bool reported_blocked = false;
     };
 private:
     std::unordered_map<u32, std::deque<std::shared_ptr<SentMessage>>> m_sent;
+    std::unordered_map<u32, std::deque<std::function<void()>>> m_tasks;
     std::deque<QueuedMessage> m_queue;
+    u64 m_next_sequence = 1;
     u32 m_primary_thread_id{1};
     mutable std::mutex m_mutex;
-    std::condition_variable m_cv;
+    TimedCondition m_cv;
     std::function<void()> m_host_wake;
+    /// Open HostParkScopes per guest thread (nested waits share a thread).
+    std::unordered_map<u32, u32> m_host_parks;
     InputFilter m_input_filter;
-    std::unordered_map<u32, std::function<void()>> m_thread_wakes;
+    struct ThreadWake {
+        u64 token;
+        std::function<void()> fn;
+    };
+    /// Per thread, its open registrations, innermost last.
+    std::unordered_map<u32, std::vector<ThreadWake>> m_thread_wakes;
+    u64 m_next_thread_wake{1};
     HwndOwnerResolver m_hwnd_owner_resolver;
     /// Notify the queue CV, the host run loop, and the registered per-thread
     /// wake of the thread @p msg belongs to (every registered thread when

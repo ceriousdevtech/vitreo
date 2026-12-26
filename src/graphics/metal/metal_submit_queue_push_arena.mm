@@ -82,6 +82,45 @@ void MetalSubmitQueue::settle_push_into_vectors(CsDraw& draw) {
     draw.push_pending = false;
 }
 
+void MetalSubmitQueue::settle_push_capture(CsDraw& draw, CaptureArena& arena) {
+    if (!draw.push_pending) return;
+    const auto intern = [&](int stage, const u8* src, u32 size) -> const u8* {
+        const usize s = static_cast<usize>(stage);
+        // Consecutive draws very often carry the same block: share its copy.
+        if (arena.last[s] != nullptr && arena.last_size[s] == size &&
+            std::memcmp(arena.last[s], src, size) == 0) {
+            return arena.last[s];
+        }
+        const usize aligned = (static_cast<usize>(size) + 15u) & ~usize{15};
+        if (aligned > CaptureArena::kChunkBytes) return nullptr;
+        if (arena.chunks.empty() ||
+            arena.used + aligned > CaptureArena::kChunkBytes) {
+            arena.chunks.push_back(CaptureArena::Chunks{}.allocate(CaptureArena::kChunkBytes));
+            arena.used = 0;
+        }
+        u8* const dst = arena.chunks.back() + arena.used;
+        std::memcpy(dst, src, size);
+        arena.used += aligned;
+        arena.last[s] = dst;
+        arena.last_size[s] = size;
+        return dst;
+    };
+    const u8* const vs =
+        draw.vs_push_size != 0 ? intern(0, draw.vs_push, draw.vs_push_size)
+                               : nullptr;
+    const u8* const ps =
+        draw.ps_push_size != 0 ? intern(1, draw.ps_push, draw.ps_push_size)
+                               : nullptr;
+    if ((draw.vs_push_size != 0 && vs == nullptr) ||
+        (draw.ps_push_size != 0 && ps == nullptr)) {
+        settle_push_into_vectors(draw);  // a block larger than a chunk
+        return;
+    }
+    draw.vs_push = vs;
+    draw.ps_push = ps;
+    draw.push_pending = false;
+}
+
 void MetalSubmitQueue::settle_push_locked(CsDraw& draw) {
     if (!draw.push_pending) return;
     const u8* const vs =
@@ -136,6 +175,8 @@ void MetalSubmitQueue::recycle_push_arena_locked(PushArena& arena) noexcept {
     arena.used = PushArena::kChunkBytes;
     arena.last = {};
     arena.last_size = {};
+    // The capture arenas its spliced draws read: encoded, so let them go.
+    arena.keep.clear();
 }
 
 void MetalSubmitQueue::append_delta_locked(const u8* bytes, usize size,

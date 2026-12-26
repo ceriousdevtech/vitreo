@@ -1,0 +1,29 @@
+bits=64
+WaitForInputIdle=4294967295
+EnumWindows any=1 of_child=1 visible_of_child=1 found=1
+FindWindow class+title=1 class=1 title=1 same_as_enum=1
+pid_match=1 tid_match=1 IsWindow=1 IsWindowVisible=1 IsIconic=0 IsWindowEnabled=1 IsWindowUnicode=1 IsHungAppWindow=0
+TextLength=17 Text=17 'Probe Game Window' Class=18 'vitreoProbeGameWnd'
+TextA=17 'Probe Game Window' InternalGetWindowText=17
+GetWindowRect=1 400x300 at 50,60 GetClientRect=1 nonempty=1
+Style visible=1 caption=1 ExStyle=0x100 gle=0
+GWLP_WNDPROC zero=1 gle=5 GWLP_HINSTANCE zero=0 gle=0
+Owner=0 Parent=0 Ancestor_root_self=1 TopWindow_child=0
+GetWindowInfo=1 status_active=1 atom_nonzero=1
+GetWindowPlacement=1 showCmd=1 normal=400x300 at 50,60 length=44
+SendMessageTimeout ok=1 result=0x1234
+WM_COPYDATA result=1006
+PostMessage=1
+GetGUIThreadInfo=1 gle=0 flags=0x0 active_is_h=1 active_null=0 focus_null=0 capture_null=1 menu_null=1 movesize_null=1 caret_null=1
+GetGUIThreadInfo(cbSize 8)=0 gle=87
+GetGUIThreadInfo(bogus tid)=0 gle=87
+GetGUIThreadInfo(self, no windows)=1 gle=0 flags=0x0 active_null=1
+GetGUIThreadInfo(0)=1 gle=0
+GetGUIThreadInfo(NULL)=0 gle=998
+GWLP_ID=0 gle=0 USERDATA=0x0 gle=0 HWNDPARENT=0 gle=0 extra0=0 gle=1413 LongW_style_visible=1 gle=0 LongA_same=1 gle=0
+SetWindowLongPtr(USERDATA) from peer=0 gle=0 IsZoomed=0
+GetClassNameA(max 4)=3 'vit' gle=0
+GetWindowTextW(max 6)=5 'Probe'
+after owner SetWindowText: 7 'Renamed' FindWindow(new title)=1 USERDATA=0x77
+Close PostMessage=1
+child exit wait=258 IsWindow_after=0

@@ -347,30 +347,3 @@ done
 # `./a04_x64.exe max` (FL 12_1) differs only in: caps (TiledResourcesTier=2,
 # ConservativeRasterizationTier=3), rs1 forced=1 ms=1 and forced=16 accepted,
 # and rs2 conservative=1 (+forced=1, +aa=1) accepted.
-#
-# Verdicts against the Vitreo build of 2026-09-27 23:22 (x64 and x86 identical):
-#   WRONG   ds zero-filled / depth=0 func=0|9: Vitreo E_INVALIDARG; DepthFunc is
-#           only validated when DepthEnable is TRUE.
-#   CRASH   blend getdesc1 (either creation path): Vitreo's blend vtable has 8
-#           slots (0-7); GetDesc1 is slot 8 -> call through NULL, 0xC000001D
-#           at rip 0.
-#   MISSING dedup for all four families (same=0, refs=1 everywhere); the 4096
-#           limit (0x887C0001 at the 4096th unique incl. the runtime's default).
-#   WRONG   GetDesc normalisation: BOOLs -> 1; blend RT1..7 = RT0 when
-#           IndependentBlendEnable FALSE; disabled blend -> ONE/ZERO/ADD;
-#           disabled depth -> write ALL, func LESS; disabled stencil -> masks FF,
-#           KEEP/ALWAYS; sampler: aniso 0 unless anisotropic, cmp NEVER unless
-#           comparison, border 0 unless a BORDER address mode.
-#   WRONG   sampler: aniso=0 with ANISOTROPIC refused, aniso>16 on other filters
-#           accepted, minlod>maxlod refused, bias outside [-16,15.99]/NaN/Inf
-#           accepted, comparison + arbitrary border E_NOTIMPL.
-#   WRONG   rs base-object QI RasterizerState1/2 E_NOINTERFACE; rs
-#           SetPrivateDataInterface E_NOTIMPL; clamp/slope NaN accepted;
-#           ForcedSampleCount 1/4/8 E_NOTIMPL (2/16 E_NOTIMPL instead of
-#           E_INVALIDARG); ConservativeRaster=1 E_NOTIMPL instead of E_INVALIDARG.
-#   MISSING blend validation: enum ranges when BlendEnable, _COLOR in alpha,
-#           mask > 0xF, dual-source op and other-RT rules.
-#   CORRECT NULL desc/out, out=NULL on failure, fill/cull, depth write mask,
-#           stencil ops, filter encodings, address modes, ComparisonFunc rules,
-#           LOD NaN, GetDevice AddRef, QI identities, logic-op rules (Vitreo's
-#           refusal of LogicOpEnable matches its OutputMergerLogicOp=FALSE).

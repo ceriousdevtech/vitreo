@@ -1,28 +1,27 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file gdi32_dib.cpp
-/// @brief Device-independent bitmaps.
+/// @file dib_section_support.cpp
+/// @brief DIB sections: CreateDIBSection and the guest-visible bits behind it.
 ///
-/// CreateDIBSection, SetDIBits / GetDIBits, StretchDIBits, and the header
-/// parsing they share. A DIB is a self-describing pixel buffer: a header giving
-/// dimensions, bit depth and compression, an optional palette, then rows.
+/// A DIB section is a bitmap whose pixels the application reads and writes
+/// directly through the pointer CreateDIBSection returns. This file creates
+/// the section (for a guest BITMAPINFO or for the runtime's own surfaces),
+/// allocates and frees the bits in the DIB scratch region, and copies pixels
+/// between the guest's bits and the DC's bitmap in both directions
+/// (sync_dib_from_guest / sync_dib_to_guest).
 ///
-/// Two things about that layout are easy to get wrong and are handled here.
-/// Rows are bottom-up unless the height is negative, so a positive height means
-/// the first row in memory is the *last* row on screen. And in a BI_RGB 32bpp
-/// DIB the fourth byte of each pixel is reserved, not alpha — carrying it
-/// through as alpha renders every frame black.
-///
-/// Split out of gdi32.cpp. Closed in both directions once the ternary raster
-/// operation codes moved to gdi32_internal.hpp, which is where the bitmap half
-/// of the file needed them from too.
+/// Two things about the DIB layout are easy to get wrong. Rows are bottom-up
+/// unless the height is negative, so a positive height means the first row
+/// in memory is the *last* row on screen. And in a BI_RGB 32bpp DIB the
+/// fourth byte of each pixel is reserved, not alpha -- carrying it through as
+/// alpha renders every frame black.
 
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/graphics/gdi32/gdi32_internal.hpp"
 #include "winapi/graphics/gdi32/bitmap_codec.hpp"
 #include "winapi/graphics/gdi32/gdi_vimage.hpp"
 #include "winapi/common/display_device_identity.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -42,12 +41,7 @@
 #include <vector>
 #include <unistd.h>
 
-/// @file dib_section_support.cpp
-/// @brief DIB Section Support
-///
-/// Closed cut from gdi32_dib.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 namespace {
 
@@ -55,7 +49,7 @@ namespace {
 /// getenv locks and walks the whole environment block each call.
 const bool g_gdi_diag = std::getenv("VITREO_GDI_DIAG") != nullptr;
 
-/// WS7: the vImage kernel for a whole-surface DIB section conversion, or None.
+/// The vImage kernel for a whole-surface DIB section conversion, or None.
 [[nodiscard]] gdi::accel::Kernel accel_kernel(gdi::accel::Op op, const gdi::PixelFormat& format,
                                               i64 pixels, bool bottom_up) noexcept {
     gdi::accel::Request r;
@@ -443,7 +437,7 @@ void GdiManager::sync_dib_from_guest(Handle bitmap_handle) {
     const i32 copy_h = std::min(dib.height, bmp->height);
     if (copy_w <= 0 || copy_h <= 0) return;
     bmp->dirty = true;
-    // WS7: the same rows through vImage when the format converts exactly.
+    // The same rows through vImage when the format converts exactly.
     if (const auto kernel = accel_kernel(gdi::accel::Op::Decode, format,
                                          static_cast<i64>(copy_w) * copy_h, dib.bottom_up);
         kernel != gdi::accel::Kernel::None) {
@@ -598,4 +592,4 @@ bool GdiManager::copy_bitmap_rgba(Handle bitmap, BitmapRgbaCopy& out) {
     return true;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::gdi32

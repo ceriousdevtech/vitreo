@@ -178,7 +178,7 @@ TEST_F(FileConsoleBridgeTest, SetNamedPipeHandleStateRejectsNonPipeHandle) {
     EXPECT_EQ(err, error_codes::ERROR_INVALID_HANDLE);
 }
 
-// Test 4: the Mojo shape — a configured named-pipe client survives inheritance
+// Test 4: the Mojo shape -- a configured named-pipe client survives inheritance
 // at the same handle value, keeps its Windows-visible state, and still carries
 // data both ways.
 TEST_F(FileConsoleBridgeTest, InheritedMojoShapedPipeKeepsStateAndHandle) {
@@ -365,9 +365,10 @@ TEST_F(FileConsoleBridgeTest, CrossProcessNamedPipeFullPath) {
     EXPECT_EQ(std::memcmp(got, hello, 5), 0);
 }
 
-// GetNamedPipeClientProcessId / GetNamedPipeServerProcessId: Vitreo guest
-// PIDs are host getpid(), so AF_UNIX LOCAL_PEERPID is the Windows-visible
-// peer identity Chromium Mojo OpenRemoteProcess needs.
+// GetNamedPipeClientProcessId / GetNamedPipeServerProcessId: the peer comes
+// from AF_UNIX LOCAL_PEERPID and is reported as its Windows process id. The
+// processes forked here are not published in a capsule, so their host pid
+// stands in.
 TEST_F(FileConsoleBridgeTest, NamedPipePeerProcessIdsAcrossFork) {
     if (!ipc::ipc_enabled()) GTEST_SKIP() << "requires VITREO_IPC=1";
     FileManager parent(vfs, handles, guest_mem);
@@ -382,7 +383,8 @@ TEST_F(FileConsoleBridgeTest, NamedPipePeerProcessIdsAcrossFork) {
     ASSERT_TRUE(parent.named_pipe_server_process_id(server, server_self, error));
     EXPECT_EQ(server_self, ipc::guest_process_id());
     EXPECT_FALSE(parent.named_pipe_client_process_id(server, server_self, error));
-    EXPECT_EQ(error, error_codes::ERROR_PIPE_NOT_CONNECTED);
+    // named_pipe_peer_id_probe.expected "client-id before connect err=1168".
+    EXPECT_EQ(error, error_codes::ERROR_NOT_FOUND);
 
     int to_parent[2] = {-1, -1};
     int to_child[2] = {-1, -1};

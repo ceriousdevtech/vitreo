@@ -323,14 +323,16 @@ void D3D11Manager::impl_D3D10StateBlockMethod(Marshaler& m, usize slot) {
         return;
     }
     case 1:
-        m.set_return(++block->second.ref_count);
+        m.set_return(block->second.ref_count.retain());
         return;
     case 2: {
-        if (block->second.ref_count == 0) {
+        const std::optional<u32> released =
+            block->second.ref_count.release_if_held();
+        if (!released) {
             m.set_return(0);
             return;
         }
-        const u32 count = --block->second.ref_count;
+        const u32 count = *released;
         if (count == 0) {
             D3D10StateBlock dead = std::move(block->second);
             m_d3d10_state_blocks.erase(block);

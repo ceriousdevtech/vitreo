@@ -5,19 +5,15 @@
 #pragma once
 
 #include "runtime/execution/launch_request.hpp"
+#include "vitreo/guest_callback_entry.hpp"
 #include "vitreo/guest_sentinels.hpp"
 // PublishGuard is a nested class, so the native seam below cannot
 // forward-declare it.
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 #include <functional>
+#include "winapi/fwd.hpp"
 
 namespace vitreo::cpu { struct CpuState; }
-namespace vitreo::winapi {
-    class ThunkRegistry;
-    class ProcessManager;
-    class ModuleManager;
-    class Marshaler;
-}
 namespace vitreo { class GuestMemory; }
 
 namespace vitreo::cli {
@@ -30,16 +26,9 @@ inline constexpr u64 CALLBACK_RETURN_SENTINEL = kCallbackReturnSentinel;
 /// Set thread-local ModuleManager for x64 SEH dispatch (.pdata lookup).
 void set_module_manager(winapi::ModuleManager* mgr);
 
-/// Guest frame interrupted by the current `run_guest_callback` trampoline.
-/// x64 SEH must resume here when UNWIND_INFO walks to the callback sentinel.
-struct Seh64HostCallbackFrame {
-    u64 rip = 0;
-    u64 rsp = 0;
-    u64 gpr[16] = {};
-};
-
-/// Fill the innermost interrupted guest frame on this host thread.
-[[nodiscard]] bool seh64_interrupted_guest_frame(Seh64HostCallbackFrame* out);
+/// Restore the guest registers interrupted by callback level @p level
+/// (outermost 0) into the caller-owned unwind cursor.
+[[nodiscard]] bool seh64_interrupted_guest_frame(int level, cpu::CpuState& cursor);
 
 /// Callback to pump native events periodically during execution.
 /// Called every N instructions to keep the UI responsive.
@@ -183,6 +172,58 @@ u64 run_guest_callback(cpu::CpuState& cpu,
 /// Record a nonreturning frame-handler transfer in either execution backend.
 void mark_seh32_handler_left_dispatcher() noexcept;
 
+/// x86: the callback level whose system frame an exception walk reaches at
+/// registration @p frame_addr (0xFFFFFFFF: the chain's end) -- the innermost
+/// Swallow or FatalUserCallback level entered with fs:[0] = @p frame_addr.
+/// On Windows that frame is linked in front of the caller's registrations.
+struct Seh32CallbackBoundary {
+    /// Index of the level, outermost 0; -1: no boundary there.
+    int level = -1;
+    CallbackExceptionPolicy policy = CallbackExceptionPolicy::PassToCaller;
+};
+[[nodiscard]] Seh32CallbackBoundary seh32_callback_boundary_at(u32 frame_addr) noexcept;
+
+/// Index of the innermost run_guest_callback on this thread, outermost 0;
+/// -1 with none.
+[[nodiscard]] int innermost_callback_level() noexcept;
+
+/// The policy callback level @p level was entered under (PassToCaller for
+/// an index that is not a live level).
+[[nodiscard]] CallbackExceptionPolicy callback_exception_policy_at(int level) noexcept;
+
+/// A system frame of callback level @p level swallowed the exception: the
+/// levels it entered leave, and it returns 0 to the system call that
+/// entered it.
+void leave_callback_levels_swallowed(int level) noexcept;
+
+/// Resume the restored guest context once the host calls above level return.
+/// Level -1 is the thread's outermost execution loop.
+void resume_at_callback_level(int level, cpu::CpuState& cpu) noexcept;
+
+/// True while callback level @p level is being left: it runs no more guest
+/// code and returns 0.
+[[nodiscard]] bool callback_level_being_left(int level) noexcept;
+
+/// x86: guest code of callback level @p level runs with ESP above
+/// @p frame_top (the top of the callback's own frame), on the stack the TEB
+/// names: a caller's frame took over (a caller's handler resumed it, or a
+/// longjmp left the callback). Records that the levels from @p level up
+/// leave and returns true.
+[[nodiscard]] bool leave_if_resumed_in_caller32(GuestMemory& memory,
+                                                cpu::CpuState& cpu, int level,
+                                                u64 frame_top);
+
+/// After a host call returns to guest code: true when a callback level is
+/// being left, so the call ends as a control transfer and no RET is applied.
+/// When the guest resumes in a frame of the level that made the call, the
+/// CPU holds that state now.
+[[nodiscard]] bool settle_callback_level_exit(cpu::CpuState& cpu) noexcept;
+
+/// Whether the calling thread is leaving callback levels: false means
+/// settle_callback_level_exit has nothing to do. Valid for the life of the
+/// thread, on that thread only.
+[[nodiscard]] const bool* leaving_callback_levels_flag() noexcept;
+
 /// Initialize per-thread JIT state for worker threads.
 /// Must be called at the start of each new host thread that will
 /// run guest code (via run_guest_callback).  The caller owns the
@@ -254,24 +295,22 @@ enum class NativeThunkDispatch : u8 {
     winapi::ThunkRegistry& thunk_registry,
     winapi::ProcessManager& process_mgr);
 
-/// What a native backend's top-level loop does after an API call transferred
-/// control (RtlUserThreadStart into an entry point, an unwind, a longjmp).
+/// What a native loop does after an API call transferred control.
 enum class NativeTransferAction {
     Resume,     ///< cpu holds the new context: keep running at cpu.rip
+    LeaveLevel, ///< the enclosing callback level owns the continuation
     Exit,       ///< the process ended
     Unhandled,  ///< a raise during the transfer found no handler
 };
 
-/// The interpreter's top-level handling of SlowThunkDispatch::ControlTransferred,
-/// for a native backend: apply a pending x64 unwind (outside any callback
-/// level), dispatch a raise it leaves behind, and otherwise continue where
-/// the transfer put the CPU. Only a guest callback level has an enclosing
-/// dispatcher to hand the transfer to; the top level is that dispatcher.
+/// Apply a pending x64 unwind or resume the restored context. A nonnegative
+/// callback level can leave for an enclosing dispatcher.
 [[nodiscard]] NativeTransferAction continue_control_transfer_native(
     cpu::CpuState& cpu,
     GuestMemory& memory,
     winapi::ThunkRegistry& thunk_registry,
-    winapi::ProcessManager& process_mgr);
+    winapi::ProcessManager& process_mgr,
+    int callback_level = -1);
 
 [[nodiscard]] NativeThunkDispatch dispatch_api_thunk_native(
     cpu::CpuState& cpu,

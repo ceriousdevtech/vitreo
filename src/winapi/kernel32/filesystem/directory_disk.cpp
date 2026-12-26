@@ -3,26 +3,30 @@
 /// @file directory_disk.cpp
 /// @brief Directory and disk query APIs.
 ///
-/// Closed cut from kernel32_ext.cpp — verified with plan_extraction.py.
+/// GetCurrentDirectoryA, CreateDirectoryW (FileOpsManager), RemoveDirectoryA/W
+/// with remove_directory_common, GetDriveTypeW, GetDiskFreeSpaceA and
+/// GetDiskFreeSpaceExW, with the shared get_disk_free_space /
+/// get_disk_free_space_ex bodies.
 
+#include "winapi/advapi32/security/file_security.hpp"
 #include "winapi/kernel32/filesystem/drive_type.hpp"
 #include "winapi/kernel32/filesystem/disk_space.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
 #include "winapi/kernel32/kernel32_ext_internal.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/kernel32/memory/global_local.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
 #include "winapi/kernel32/filesystem/file_search.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/synchronization/critical_section.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/sync/critical_section.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include <vitreo/diagnostics.hpp>
@@ -41,7 +45,10 @@
 #include "capsule/vfs/filesystem.hpp"
 #include "capsule/vfs/win_path.hpp"
 #include "winapi/kernel32/environment/environment.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/kernel32/filesystem/file_ops.hpp"
+#include "winapi/system/ntdll/io/vfs_status.hpp"
+#include "capsule/vfs/path_encoding.hpp"
+#include "capsule/vfs/win32_full_path.hpp"
 
 #include <algorithm>
 #include <array>
@@ -76,7 +83,7 @@
 #include <sys/statvfs.h>
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // Directory / Disk
@@ -211,4 +218,119 @@ void Kernel32ExtManager::get_disk_free_space_ex(Marshaler& m, bool wide) {
     m.set_return(1);
 }
 
-} // namespace vitreo::winapi
+void Kernel32ExtManager::impl_RemoveDirectoryW(Marshaler& m) {
+    // BOOL RemoveDirectoryW(LPCWSTR lpPathName)
+    // Learn: path must name an empty directory. A regular file fails with
+    // ERROR_DIRECTORY and is left alone (files_ns_probe RemoveDirectoryW_file).
+    remove_directory_common(m, /*wide=*/true);
+}
+
+void Kernel32ExtManager::remove_directory_common(Marshaler& m, bool wide) {
+    auto path_res = wide ? m.read_wide_string(m.arg_ptr(0))
+                         : m.read_ansi_string(m.arg_ptr(0));
+    if (path_res.is_err()) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        VITREO_TRACE("[kernel32_ext] RemoveDirectory() -> FALSE (bad param)\n");
+        m.set_return(0);
+        return;
+    }
+    const std::string path = wide ? path_res.value()
+                                  : capsule::ansi_to_utf8(path_res.value());
+    if (path.empty()) {
+        set_last_error(error_codes::ERROR_PATH_NOT_FOUND);
+        m.set_return(0);
+        return;
+    }
+
+    auto info = m_vfs.stat(path);
+    if (info.is_ok() &&
+        !capsule::has_attribute(info.value().attributes,
+                                capsule::FileAttributes::Directory)) {
+        set_last_error(error_codes::ERROR_DIRECTORY);
+        VITREO_TRACE("[kernel32_ext] RemoveDirectoryW(%s) -> FALSE (not a directory)\n",
+                     path.c_str());
+        m.set_return(0);
+        return;
+    }
+
+    auto r = m_vfs.remove(path);
+    bool ok = r.is_ok();
+    if (!ok) {
+        using capsule::VfsError;
+        auto err = r.error();
+        // Missing leaf -> FILE_NOT_FOUND; missing parent -> PATH_NOT_FOUND
+        // (files_ns_probe RemoveDirectoryW_missing / _missing_parent).
+        if (err == VfsError::FileNotFound) {
+            set_last_error(error_codes::ERROR_FILE_NOT_FOUND);
+        } else if (err == VfsError::PathNotFound || err == VfsError::NotADirectory) {
+            set_last_error(error_codes::ERROR_PATH_NOT_FOUND);
+        } else if (err == VfsError::DirectoryNotEmpty) {
+            set_last_error(error_codes::ERROR_DIR_NOT_EMPTY);
+        } else if (err == VfsError::AccessDenied) {
+            set_last_error(error_codes::ERROR_ACCESS_DENIED);
+        } else if (err == VfsError::SharingViolation) {
+            set_last_error(error_codes::ERROR_SHARING_VIOLATION);
+        } else {
+            set_last_error(error_codes::ERROR_GEN_FAILURE);
+        }
+    }
+    VITREO_TRACE("[kernel32_ext] RemoveDirectoryW(%s) -> %s\n",
+                 path.c_str(), ok ? "TRUE" : "FALSE");
+    m.set_return(ok ? 1 : 0);
+}
+
+void FileOpsManager::impl_CreateDirectoryW(Marshaler& m) {
+    // BOOL CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecurityAttributes)
+    auto path_res = m.read_wide_string(m.arg_ptr(0));
+    SecurityStubs* const stubs = m_file_manager ? m_file_manager->security_stubs() : nullptr;
+    named_sd::Parts supplied_sd;
+    bool has_sd = false;
+    if (const u32 e = file_security::begin_create(m, m.arg_ptr(1), stubs, supplied_sd, has_sd);
+        e != error_codes::ERROR_SUCCESS) {
+        set_last_error(e);
+        m.set_return(0);
+        return;
+    }
+
+    if (path_res.is_err()) {
+        set_last_error(error_codes::ERROR_PATH_NOT_FOUND);
+        m.set_return(0); // FALSE
+        return;
+    }
+    if (path_res.value().empty()) {
+        set_last_error(error_codes::ERROR_PATH_NOT_FOUND);
+        VITREO_TRACE("[file_ops] CreateDirectoryW('') -> FALSE (PATH_NOT_FOUND)\n");
+        m.set_return(0);
+        return;
+    }
+
+    auto result = m_vfs.create_dir(path_res.value());
+    bool ok = result.is_ok();
+    if (!ok && result.is_err() && result.error() == capsule::VfsError::PathAlreadyExists) {
+        set_last_error(vfs_error_to_win32(result.error(), VfsNameCollision::AlreadyExists));
+        VITREO_TRACE( "[file_ops] CreateDirectoryW(%s) -> FALSE (already exists)\n",
+                     path_res.value().c_str());
+        m.set_return(0);
+        return;
+    }
+    if (ok) {
+        // lpSecurityAttributes->lpSecurityDescriptor (file_security_probe
+        // sa_dir, sa_pdir, noinh).
+        if (has_sd) {
+            (void)file_security::assign_created(stubs, m_vfs, path_res.value(),
+                                                /*is_directory=*/true, supplied_sd);
+        }
+    } else {
+        using capsule::VfsError;
+        auto err = result.error();
+        if (err == VfsError::PathNotFound) set_last_error(error_codes::ERROR_PATH_NOT_FOUND);
+        else if (err == VfsError::AccessDenied) set_last_error(error_codes::ERROR_ACCESS_DENIED);
+        else set_last_error(error_codes::ERROR_PATH_NOT_FOUND);
+    }
+
+    VITREO_TRACE( "[file_ops] CreateDirectoryW(%s) -> %s\n",
+                 path_res.value().c_str(), ok ? "TRUE" : "FALSE");
+    m.set_return(ok ? 1 : 0);
+}
+
+} // namespace vitreo::winapi::kernel32

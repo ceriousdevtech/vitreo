@@ -16,7 +16,7 @@
 #include "graphics/contracts/backend_device.hpp"
 #include "core/memory/guest_memory.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 // -----------------------------------------------------------------------------
 // ClearView
@@ -121,9 +121,9 @@ void D3D11Manager::clear_view(Marshaler& m, GuestAddr self) {
         first_slice = uav.first_array_slice;
         slice_count = uav.array_size;
     }
-    auto texture = m_textures.find(texture_address);
-    if (format == 0 && texture != m_textures.end()) {
-        format = texture->second.desc.format;
+    auto texture = m_textures.find_live(texture_address);
+    if (format == 0 && texture != nullptr) {
+        format = texture->desc.format;
     }
     const auto* layout = d3d11_texel::layout_for(format);
     if (layout == nullptr) {
@@ -136,9 +136,9 @@ void D3D11Manager::clear_view(Marshaler& m, GuestAddr self) {
                                     d3d11_texel::FloatClear::ClearView, texel);
 
     if (buffer_address != 0) {
-        auto buffer = m_buffers.find(buffer_address);
-        if (buffer == m_buffers.end() || !typed_buffer_view ||
-            (buffer->second.desc.misc_flags &
+        auto buffer = m_buffers.find_live(buffer_address);
+        if (buffer == nullptr || !typed_buffer_view ||
+            (buffer->desc.misc_flags &
              D3D11_RESOURCE_MISC_BUFFER_STRUCTURED) != 0) {
             return;  // raw and structured views have no format to convert to
         }
@@ -152,26 +152,26 @@ void D3D11Manager::clear_view(Marshaler& m, GuestAddr self) {
             const usize begin =
                 (static_cast<usize>(first_element) + left) * element;
             const usize span = static_cast<usize>(right - left) * element;
-            const usize width = buffer->second.desc.byte_width;
+            const usize width = buffer->desc.byte_width;
             if (begin > width || span > width - begin) continue;
             const std::span<const u8> one_texel(texel.data(), element);
             // A tiled buffer keeps no shadow (d3d11_tiled.cpp).
-            if (buffer->second.shadow.size() >= begin + span) {
-                replicate_element(buffer->second.shadow.data() + begin, span,
+            if (buffer->shadow.size() >= begin + span) {
+                replicate_element(buffer->shadow.data() + begin, span,
                                   one_texel);
-                ++buffer->second.shadow_version;
+                ++buffer->shadow_version;
             }
-            (void)fill_buffer_on_gpu(buffer->second, begin, one_texel, span);
+            (void)fill_buffer_on_gpu((*buffer), begin, one_texel, span);
         }
         return;
     }
-    if (texture == m_textures.end()) return;
-    if (texture->second.volume) {
+    if (texture == nullptr) return;
+    if (texture->volume) {
         // Learn: ClearView takes Texture2D views; a volume view's rects have
         // no defined meaning to follow.
         if (is_uav && boxes.empty()) {
             const auto& uav = m_unordered_access_views.at(view);
-            (void)fill_texture_view_texels(texture->second, texel.data(),
+            (void)fill_texture_view_texels((*texture), texel.data(),
                                            layout->texel_bytes, mip,
                                            uav.first_w_slice, uav.w_size,
                                            nullptr, "ClearView");
@@ -182,13 +182,13 @@ void D3D11Manager::clear_view(Marshaler& m, GuestAddr self) {
         return;
     }
     if (boxes.empty()) {
-        (void)fill_texture_view_texels(texture->second, texel.data(),
+        (void)fill_texture_view_texels((*texture), texel.data(),
                                        layout->texel_bytes, mip, first_slice,
                                        slice_count, nullptr, "ClearView");
         return;
     }
     for (const auto& r : boxes) {
-        (void)fill_texture_view_texels(texture->second, texel.data(),
+        (void)fill_texture_view_texels((*texture), texel.data(),
                                        layout->texel_bytes, mip, first_slice,
                                        slice_count, &r, "ClearView");
     }
@@ -208,10 +208,10 @@ void D3D11Manager::clear_depth_stencil_view_rects(
     //   NaN, -0 kept), denormals flushed to a zero of the same sign;
     // - stencil = Color[1] as UINT8: round to nearest (7.9 -> 8, 0.5 -> 0),
     //   clamped (300 -> 255, -3 -> 0).
-    auto texture = m_textures.find(dsv.texture);
-    if (texture == m_textures.end() || !texture->second.backend) return;
-    graphics::BackendTexture2D& backend = *texture->second.backend;
-    const u32 format = dsv.format != 0 ? dsv.format : texture->second.desc.format;
+    auto texture = m_textures.find_live(dsv.texture);
+    if (texture == nullptr || !texture->backend) return;
+    ::vitreo::graphics::BackendTexture2D& backend = *texture->backend;
+    const u32 format = dsv.format != 0 ? dsv.format : texture->desc.format;
     const float c0 = color[0];
     u32 depth_bits = 0;
     float pass_value = 0.0f;  // what a render-pass clear stores for it
@@ -251,7 +251,7 @@ void D3D11Manager::clear_depth_stencil_view_rects(
         ? u8{0}
         : static_cast<u8>(std::clamp(std::nearbyint(c1), 0.0f, 255.0f));
 
-    const bool multisampled = texture->second.desc.sample_count > 1;
+    const bool multisampled = texture->desc.sample_count > 1;
     if (!had_rects && pass_clearable) {
         (void)backend.clear_depth_stencil_aspects(
             pass_value, stencil, true, has_stencil, dsv.mip_slice,
@@ -289,4 +289,4 @@ void D3D11Manager::clear_depth_stencil_view_rects(
     }
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d11

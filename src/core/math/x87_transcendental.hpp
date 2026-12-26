@@ -4,7 +4,7 @@
 /// @file x87_transcendental.hpp
 /// @brief FSIN/FCOS/FPTAN semantics as the x87 hardware actually defines them.
 ///
-/// x87 does NOT reduce modulo the real pi. It carries a 66-bit truncated
+/// x87 does not reduce modulo the real pi. It carries a 66-bit truncated
 /// approximation, so its results drift from the true value as the argument
 /// grows -- by design, and identically on every x86 part. Emulating these
 /// instructions with the host's `std::sin` (which does a correct Payne-Hanek

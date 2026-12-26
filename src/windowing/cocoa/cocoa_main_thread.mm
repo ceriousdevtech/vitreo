@@ -23,6 +23,7 @@
 #include "windowing/cocoa/cocoa_control_delegates.h"
 #include "windowing/cocoa/cocoa_bridge.hpp"
 #include "windowing/messages/input_latency.hpp"
+#include "windowing/windowing_switches.hpp"
 #include "ipc/hwnd_registry.hpp"
 #include "windowing/cocoa/window_presentation.hpp"
 #include "windowing/cocoa/app_icon_presentation.hpp"
@@ -108,7 +109,7 @@ void vtr_enqueue_main_work(dispatch_block_t block) {
     // CFRunLoopWakeUp interrupts CFRunLoopRunInMode. It does not interrupt
     // nextEventMatchingMask:untilDate:, which keeps waiting for an event or
     // the date. A worker parked in SetCursor (or any other sync hop) then
-    // sits out that date — the 16 ms service slice — on the frame thread.
+    // sits out that date -- the 16 ms service slice -- on the frame thread.
     wake_appkit_thread();
 }
 
@@ -144,7 +145,7 @@ void vtr_run_on_main_sync(dispatch_block_t block) {
     // a profile that shows the tree 95% "parked in kernel" cannot distinguish
     // an idle thread from one queued behind the main thread. This is the
     // instrument that can.
-    static const bool hops_on = std::getenv("VITREO_MAIN_HOPS") != nullptr;
+    const bool hops_on = switches::windowing::main_hops.enabled();
     struct HopTimer {
         bool on;
         std::chrono::steady_clock::time_point t0;

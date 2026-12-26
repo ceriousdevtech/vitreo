@@ -1,0 +1,243 @@
+ptr=8
+== wctob
+  wctob(0000)=0 errno=0
+  wctob(0009)=9 errno=0
+  wctob(000a)=10 errno=0
+  wctob(0020)=32 errno=0
+  wctob(0030)=48 errno=0
+  wctob(0041)=65 errno=0
+  wctob(005f)=95 errno=0
+  wctob(0061)=97 errno=0
+  wctob(007a)=122 errno=0
+  wctob(007f)=127 errno=0
+  wctob(0080)=-128 errno=0
+  wctob(0085)=-123 errno=0
+  wctob(00a0)=-96 errno=0
+  wctob(00aa)=-86 errno=0
+  wctob(00b2)=-78 errno=0
+  wctob(00c0)=-64 errno=0
+  wctob(00d7)=-41 errno=0
+  wctob(00df)=-33 errno=0
+  wctob(00e9)=-23 errno=0
+  wctob(00ff)=-1 errno=0
+  wctob(0100)=-1 errno=42
+  wctob(0130)=-1 errno=42
+  wctob(0391)=-1 errno=42
+  wctob(03b1)=-1 errno=42
+  wctob(0660)=-1 errno=42
+  wctob(2028)=-1 errno=42
+  wctob(20ac)=-1 errno=42
+  wctob(3000)=-1 errno=42
+  wctob(4e00)=-1 errno=42
+  wctob(d800)=-1 errno=42
+  wctob(ff10)=-1 errno=42
+  wctob(ff21)=-1 errno=42
+  wctob(fffe)=-1 errno=42
+  wctob(ffff)=-1 errno=0
+== wctype
+  wctype("alnum")=0x0107
+  wctype("alpha")=0x0103
+  wctype("blank")=0x0040
+  wctype("cntrl")=0x0020
+  wctype("digit")=0x0004
+  wctype("graph")=0x0117
+  wctype("lower")=0x0002
+  wctype("print")=0x0157
+  wctype("punct")=0x0010
+  wctype("space")=0x0008
+  wctype("upper")=0x0001
+  wctype("xdigit")=0x0080
+  wctype("ALPHA")=0x0000
+  wctype("")=0x0000
+  wctype("bogus")=0x0000
+  wctype("alpha ")=0x0000
+  0000: alnum=0 alpha=0 blank=0 cntrl=1 digit=0 graph=0 lower=0 print=0 punct=0 space=0 upper=0 xdigit=0 raw=0020 is_wctype=0 _l=0
+  0009: alnum=0 alpha=0 blank=0 cntrl=1 digit=0 graph=0 lower=0 print=0 punct=0 space=1 upper=0 xdigit=0 raw=0028 is_wctype=0 _l=0
+  000a: alnum=0 alpha=0 blank=0 cntrl=1 digit=0 graph=0 lower=0 print=0 punct=0 space=1 upper=0 xdigit=0 raw=0028 is_wctype=0 _l=0
+  0020: alnum=0 alpha=0 blank=1 cntrl=0 digit=0 graph=0 lower=0 print=1 punct=0 space=1 upper=0 xdigit=0 raw=0048 is_wctype=0 _l=0
+  0030: alnum=1 alpha=0 blank=0 cntrl=0 digit=1 graph=1 lower=0 print=1 punct=0 space=0 upper=0 xdigit=1 raw=0084 is_wctype=0 _l=0
+  0041: alnum=1 alpha=1 blank=0 cntrl=0 digit=0 graph=1 lower=0 print=1 punct=0 space=0 upper=1 xdigit=1 raw=0181 is_wctype=257 _l=257
+  005f: alnum=0 alpha=0 blank=0 cntrl=0 digit=0 graph=1 lower=0 print=1 punct=1 space=0 upper=0 xdigit=0 raw=0010 is_wctype=0 _l=0
+  0061: alnum=1 alpha=1 blank=0 cntrl=0 digit=0 graph=1 lower=1 print=1 punct=0 space=0 upper=0 xdigit=1 raw=0182 is_wctype=258 _l=258
+  007a: alnum=1 alpha=1 blank=0 cntrl=0 digit=0 graph=1 lower=1 print=1 punct=0 space=0 upper=0 xdigit=0 raw=0102 is_wctype=258 _l=258
+  007f: alnum=0 alpha=0 blank=0 cntrl=1 digit=0 graph=0 lower=0 print=0 punct=0 space=0 upper=0 xdigit=0 raw=0020 is_wctype=0 _l=0
+  0080: alnum=0 alpha=0 blank=0 cntrl=1 digit=0 graph=0 lower=0 print=0 punct=0 space=0 upper=0 xdigit=0 raw=0020 is_wctype=0 _l=0
+  0085: alnum=0 alpha=0 blank=0 cntrl=1 digit=0 graph=0 lower=0 print=0 punct=0 space=1 upper=0 xdigit=0 raw=0028 is_wctype=0 _l=0
+  00a0: alnum=0 alpha=0 blank=0 cntrl=0 digit=0 graph=0 lower=0 print=0 punct=0 space=1 upper=0 xdigit=0 raw=0008 is_wctype=0 _l=0
+  00aa: alnum=1 alpha=1 blank=0 cntrl=0 digit=0 graph=1 lower=1 print=1 punct=1 space=0 upper=0 xdigit=0 raw=0112 is_wctype=258 _l=258
+  00b2: alnum=1 alpha=0 blank=0 cntrl=0 digit=1 graph=1 lower=0 print=1 punct=1 space=0 upper=0 xdigit=0 raw=0014 is_wctype=0 _l=0
+  00c0: alnum=1 alpha=1 blank=0 cntrl=0 digit=0 graph=1 lower=0 print=1 punct=0 space=0 upper=1 xdigit=0 raw=0101 is_wctype=257 _l=257
+  00d7: alnum=0 alpha=0 blank=0 cntrl=0 digit=0 graph=1 lower=0 print=1 punct=1 space=0 upper=0 xdigit=0 raw=0010 is_wctype=0 _l=0
+  00df: alnum=1 alpha=1 blank=0 cntrl=0 digit=0 graph=1 lower=1 print=1 punct=0 space=0 upper=0 xdigit=0 raw=0102 is_wctype=258 _l=258
+  00e9: alnum=1 alpha=1 blank=0 cntrl=0 digit=0 graph=1 lower=1 print=1 punct=0 space=0 upper=0 xdigit=0 raw=0102 is_wctype=258 _l=258
+  00ff: alnum=1 alpha=1 blank=0 cntrl=0 digit=0 graph=1 lower=1 print=1 punct=0 space=0 upper=0 xdigit=0 raw=0102 is_wctype=258 _l=258
+  0100: alnum=1 alpha=1 blank=0 cntrl=0 digit=0 graph=1 lower=0 print=1 punct=0 space=0 upper=1 xdigit=0 raw=0301 is_wctype=257 _l=257
+  0130: alnum=1 alpha=1 blank=0 cntrl=0 digit=0 graph=1 lower=0 print=1 punct=0 space=0 upper=1 xdigit=0 raw=0301 is_wctype=257 _l=257
+  0391: alnum=1 alpha=1 blank=0 cntrl=0 digit=0 graph=1 lower=0 print=1 punct=0 space=0 upper=1 xdigit=0 raw=0301 is_wctype=257 _l=257
+  03b1: alnum=1 alpha=1 blank=0 cntrl=0 digit=0 graph=1 lower=1 print=1 punct=0 space=0 upper=0 xdigit=0 raw=0302 is_wctype=258 _l=258
+  0660: alnum=1 alpha=0 blank=0 cntrl=0 digit=1 graph=1 lower=0 print=1 punct=0 space=0 upper=0 xdigit=0 raw=0204 is_wctype=0 _l=0
+  2028: alnum=0 alpha=0 blank=0 cntrl=0 digit=0 graph=0 lower=0 print=0 punct=0 space=1 upper=0 xdigit=0 raw=0208 is_wctype=0 _l=0
+  20ac: alnum=0 alpha=0 blank=0 cntrl=0 digit=0 graph=0 lower=0 print=0 punct=0 space=0 upper=0 xdigit=0 raw=0200 is_wctype=0 _l=0
+  3000: alnum=0 alpha=0 blank=1 cntrl=0 digit=0 graph=0 lower=0 print=1 punct=0 space=1 upper=0 xdigit=0 raw=0248 is_wctype=0 _l=0
+  4e00: alnum=1 alpha=1 blank=0 cntrl=0 digit=0 graph=1 lower=0 print=1 punct=0 space=0 upper=0 xdigit=0 raw=0300 is_wctype=256 _l=256
+  d800: alnum=0 alpha=0 blank=0 cntrl=0 digit=0 graph=0 lower=0 print=0 punct=0 space=0 upper=0 xdigit=0 raw=0200 is_wctype=0 _l=0
+  ff10: alnum=1 alpha=0 blank=0 cntrl=0 digit=1 graph=1 lower=0 print=1 punct=0 space=0 upper=0 xdigit=1 raw=0284 is_wctype=0 _l=0
+  ff21: alnum=1 alpha=1 blank=0 cntrl=0 digit=0 graph=1 lower=0 print=1 punct=0 space=0 upper=1 xdigit=1 raw=0381 is_wctype=257 _l=257
+  fffe: alnum=0 alpha=0 blank=0 cntrl=0 digit=0 graph=0 lower=0 print=0 punct=0 space=0 upper=0 xdigit=0 raw=0000 is_wctype=0 _l=0
+  ffff: alnum=0 alpha=0 blank=0 cntrl=0 digit=0 graph=0 lower=0 print=0 punct=0 space=0 upper=0 xdigit=0 raw=0000 is_wctype=0 _l=0
+== wctrans
+  wctrans("tolower")=0x0002
+  wctrans("toupper")=0x0001
+  wctrans("TOLOWER")=0x0000
+  wctrans("")=0x0000
+  wctrans("x")=0x0000
+  0000: lower=0000 upper=0000 zero=0000 three=0000
+  0009: lower=0009 upper=0009 zero=0009 three=0009
+  000a: lower=000a upper=000a zero=000a three=000a
+  0020: lower=0020 upper=0020 zero=0020 three=0020
+  0030: lower=0030 upper=0030 zero=0030 three=0030
+  0041: lower=0061 upper=0041 zero=0061 three=0061
+  005f: lower=005f upper=005f zero=005f three=005f
+  0061: lower=0061 upper=0041 zero=0061 three=0061
+  007a: lower=007a upper=005a zero=007a three=007a
+  007f: lower=007f upper=007f zero=007f three=007f
+  0080: lower=0080 upper=0080 zero=0080 three=0080
+  0085: lower=0085 upper=0085 zero=0085 three=0085
+  00a0: lower=00a0 upper=00a0 zero=00a0 three=00a0
+  00aa: lower=00aa upper=00aa zero=00aa three=00aa
+  00b2: lower=00b2 upper=00b2 zero=00b2 three=00b2
+  00c0: lower=00c0 upper=00c0 zero=00c0 three=00c0
+  00d7: lower=00d7 upper=00d7 zero=00d7 three=00d7
+  00df: lower=00df upper=00df zero=00df three=00df
+  00e9: lower=00e9 upper=00e9 zero=00e9 three=00e9
+  00ff: lower=00ff upper=00ff zero=00ff three=00ff
+  0100: lower=0100 upper=0100 zero=0100 three=0100
+  0130: lower=0130 upper=0130 zero=0130 three=0130
+  0391: lower=0391 upper=0391 zero=0391 three=0391
+  03b1: lower=03b1 upper=03b1 zero=03b1 three=03b1
+  0660: lower=0660 upper=0660 zero=0660 three=0660
+  2028: lower=2028 upper=2028 zero=2028 three=2028
+  20ac: lower=20ac upper=20ac zero=20ac three=20ac
+  3000: lower=3000 upper=3000 zero=3000 three=3000
+  4e00: lower=4e00 upper=4e00 zero=4e00 three=4e00
+  d800: lower=d800 upper=d800 zero=d800 three=d800
+  ff10: lower=ff10 upper=ff10 zero=ff10 three=ff10
+  ff21: lower=ff21 upper=ff21 zero=ff21 three=ff21
+  fffe: lower=fffe upper=fffe zero=fffe three=fffe
+  ffff: lower=ffff upper=ffff zero=ffff three=ffff
+== class functions
+  0000: iswblank=0 _iswblank_l=0 __iswcsym=0 __iswcsymf=0 _iswcsym_l=0 _iswcsymf_l=0
+  0009: iswblank=64 _iswblank_l=64 __iswcsym=0 __iswcsymf=0 _iswcsym_l=0 _iswcsymf_l=0
+  000a: iswblank=0 _iswblank_l=0 __iswcsym=0 __iswcsymf=0 _iswcsym_l=0 _iswcsymf_l=0
+  0020: iswblank=64 _iswblank_l=64 __iswcsym=0 __iswcsymf=0 _iswcsym_l=0 _iswcsymf_l=0
+  0030: iswblank=0 _iswblank_l=0 __iswcsym=1 __iswcsymf=0 _iswcsym_l=1 _iswcsymf_l=0
+  0041: iswblank=0 _iswblank_l=0 __iswcsym=1 __iswcsymf=1 _iswcsym_l=1 _iswcsymf_l=1
+  005f: iswblank=0 _iswblank_l=0 __iswcsym=1 __iswcsymf=1 _iswcsym_l=1 _iswcsymf_l=1
+  0061: iswblank=0 _iswblank_l=0 __iswcsym=1 __iswcsymf=1 _iswcsym_l=1 _iswcsymf_l=1
+  007a: iswblank=0 _iswblank_l=0 __iswcsym=1 __iswcsymf=1 _iswcsym_l=1 _iswcsymf_l=1
+  007f: iswblank=0 _iswblank_l=0 __iswcsym=0 __iswcsymf=0 _iswcsym_l=0 _iswcsymf_l=0
+  0080: iswblank=0 _iswblank_l=0 __iswcsym=0 __iswcsymf=0 _iswcsym_l=0 _iswcsymf_l=0
+  0085: iswblank=0 _iswblank_l=0 __iswcsym=0 __iswcsymf=0 _iswcsym_l=0 _iswcsymf_l=0
+  00a0: iswblank=0 _iswblank_l=0 __iswcsym=0 __iswcsymf=0 _iswcsym_l=0 _iswcsymf_l=0
+  00aa: iswblank=0 _iswblank_l=0 __iswcsym=1 __iswcsymf=1 _iswcsym_l=1 _iswcsymf_l=1
+  00b2: iswblank=0 _iswblank_l=0 __iswcsym=1 __iswcsymf=0 _iswcsym_l=1 _iswcsymf_l=0
+  00c0: iswblank=0 _iswblank_l=0 __iswcsym=1 __iswcsymf=1 _iswcsym_l=1 _iswcsymf_l=1
+  00d7: iswblank=0 _iswblank_l=0 __iswcsym=0 __iswcsymf=0 _iswcsym_l=0 _iswcsymf_l=0
+  00df: iswblank=0 _iswblank_l=0 __iswcsym=1 __iswcsymf=1 _iswcsym_l=1 _iswcsymf_l=1
+  00e9: iswblank=0 _iswblank_l=0 __iswcsym=1 __iswcsymf=1 _iswcsym_l=1 _iswcsymf_l=1
+  00ff: iswblank=0 _iswblank_l=0 __iswcsym=1 __iswcsymf=1 _iswcsym_l=1 _iswcsymf_l=1
+  0100: iswblank=0 _iswblank_l=0 __iswcsym=1 __iswcsymf=1 _iswcsym_l=1 _iswcsymf_l=1
+  0130: iswblank=0 _iswblank_l=0 __iswcsym=1 __iswcsymf=1 _iswcsym_l=1 _iswcsymf_l=1
+  0391: iswblank=0 _iswblank_l=0 __iswcsym=1 __iswcsymf=1 _iswcsym_l=1 _iswcsymf_l=1
+  03b1: iswblank=0 _iswblank_l=0 __iswcsym=1 __iswcsymf=1 _iswcsym_l=1 _iswcsymf_l=1
+  0660: iswblank=0 _iswblank_l=0 __iswcsym=1 __iswcsymf=0 _iswcsym_l=1 _iswcsymf_l=0
+  2028: iswblank=0 _iswblank_l=0 __iswcsym=0 __iswcsymf=0 _iswcsym_l=0 _iswcsymf_l=0
+  20ac: iswblank=0 _iswblank_l=0 __iswcsym=0 __iswcsymf=0 _iswcsym_l=0 _iswcsymf_l=0
+  3000: iswblank=64 _iswblank_l=64 __iswcsym=0 __iswcsymf=0 _iswcsym_l=0 _iswcsymf_l=0
+  4e00: iswblank=0 _iswblank_l=0 __iswcsym=1 __iswcsymf=1 _iswcsym_l=1 _iswcsymf_l=1
+  d800: iswblank=0 _iswblank_l=0 __iswcsym=0 __iswcsymf=0 _iswcsym_l=0 _iswcsymf_l=0
+  ff10: iswblank=0 _iswblank_l=0 __iswcsym=1 __iswcsymf=0 _iswcsym_l=1 _iswcsymf_l=0
+  ff21: iswblank=0 _iswblank_l=0 __iswcsym=1 __iswcsymf=1 _iswcsym_l=1 _iswcsymf_l=1
+  fffe: iswblank=0 _iswblank_l=0 __iswcsym=0 __iswcsymf=0 _iswcsym_l=0 _iswcsymf_l=0
+  ffff: iswblank=0 _iswblank_l=0 __iswcsym=0 __iswcsymf=0 _iswcsym_l=0 _iswcsymf_l=0
+  int -1: __iscsym=0 __iscsymf=0 __toascii=127 _isblank_l=0
+  int 0: __iscsym=0 __iscsymf=0 __toascii=0 _isblank_l=0
+  int 9: __iscsym=0 __iscsymf=0 __toascii=9 _isblank_l=0
+  int 32: __iscsym=0 __iscsymf=0 __toascii=32 _isblank_l=64
+  int 48: __iscsym=1 __iscsymf=0 __toascii=48 _isblank_l=0
+  int 65: __iscsym=1 __iscsymf=1 __toascii=65 _isblank_l=0
+  int 95: __iscsym=1 __iscsymf=1 __toascii=95 _isblank_l=0
+  int 97: __iscsym=1 __iscsymf=1 __toascii=97 _isblank_l=0
+  int 127: __iscsym=0 __iscsymf=0 __toascii=127 _isblank_l=0
+  int 128: __iscsym=0 __iscsymf=0 __toascii=0 _isblank_l=0
+  int 233: __iscsym=0 __iscsymf=0 __toascii=105 _isblank_l=0
+  int 255: __iscsym=0 __iscsymf=0 __toascii=127 _isblank_l=0
+  int 256: __iscsym=0 __iscsymf=0 __toascii=0
+  int 4660: __iscsym=1 __iscsymf=0 __toascii=52
+  int -128: __iscsym=0 __iscsymf=0 __toascii=0
+== tables
+  ___mb_cur_max_l_func(NULL)=1
+  __pwctype_func==_wctype: 0
+  [00] 020 020 020 020 020 020 020 020 020 028 028 028 028 028 020 020
+  [10] 020 020 020 020 020 020 020 020 020 020 020 020 020 020 020 020
+  [20] 048 010 010 010 010 010 010 010 010 010 010 010 010 010 010 010
+  [30] 084 084 084 084 084 084 084 084 084 084 010 010 010 010 010 010
+  [40] 010 181 181 181 181 181 181 101 101 101 101 101 101 101 101 101
+  [50] 101 101 101 101 101 101 101 101 101 101 101 010 010 010 010 010
+  [60] 010 182 182 182 182 182 182 102 102 102 102 102 102 102 102 102
+  [70] 102 102 102 102 102 102 102 102 102 102 102 010 010 010 010 020
+  [80] 020 020 020 020 020 028 020 020 020 020 020 020 020 020 020 020
+  [90] 020 020 020 020 020 020 020 020 020 020 020 020 020 020 020 020
+  [a0] 008 010 010 010 010 010 010 010 010 010 112 010 010 030 010 010
+  [b0] 010 010 014 014 010 112 010 010 010 014 112 010 010 010 010 010
+  [c0] 101 101 101 101 101 101 101 101 101 101 101 101 101 101 101 101
+  [d0] 101 101 101 101 101 101 101 010 101 101 101 101 101 101 101 102
+  [e0] 102 102 102 102 102 102 102 102 102 102 102 102 102 102 102 102
+  [f0] 102 102 102 102 102 102 102 010 102 102 102 102 102 102 102 102
+== utf conversions
+  c16rtomb(0000)=1 errno=0 bytes=00 state=0000000000000000
+  c16rtomb(0041)=1 errno=0 bytes=41 state=0000000000000000
+  c16rtomb(007f)=1 errno=0 bytes=7f state=0000000000000000
+  c16rtomb(0080)=2 errno=0 bytes=c280 state=0000000000000000
+  c16rtomb(00e9)=2 errno=0 bytes=c3a9 state=0000000000000000
+  c16rtomb(07ff)=2 errno=0 bytes=dfbf state=0000000000000000
+  c16rtomb(0800)=3 errno=0 bytes=e0a080 state=0000000000000000
+  c16rtomb(20ac)=3 errno=0 bytes=e282ac state=0000000000000000
+  c16rtomb(ffff)=3 errno=0 bytes=efbfbf state=0000000000000000
+  c16rtomb(d83d)=0 errno=0 bytes= state=000000000001f400
+  c16rtomb(de00)=-1 errno=42 bytes= state=0000000000000000
+  c16rtomb(dc00)=-1 errno=42 bytes= state=0000000000000000
+  c16rtomb pair: 0 4 bytes=f09f9880 state=0000000000000000
+  c16rtomb high+A: 0 -1 errno=42
+  c16rtomb(NULL)=1
+  c32rtomb(0)=1 errno=0 bytes=00
+  c32rtomb(41)=1 errno=0 bytes=41
+  c32rtomb(80)=2 errno=0 bytes=c280
+  c32rtomb(7ff)=2 errno=0 bytes=dfbf
+  c32rtomb(800)=3 errno=0 bytes=e0a080
+  c32rtomb(ffff)=3 errno=0 bytes=efbfbf
+  c32rtomb(10000)=4 errno=0 bytes=f0908080
+  c32rtomb(1f600)=4 errno=0 bytes=f09f9880
+  c32rtomb(10ffff)=4 errno=0 bytes=f48fbfbf
+  c32rtomb(110000)=-1 errno=42 bytes=
+  c32rtomb(d800)=-1 errno=42 bytes=
+  c32rtomb(ffffffff)=-1 errno=42 bytes=
+  mbrtoc16(41,1)=1 errno=0 out=0041 next=0 out2=0000 state=0000000000000000 | mbrtoc32=1 errno=0 out=41
+  mbrtoc16(00,1)=0 errno=0 out=0000 next=-9 out2=eeee state=0000000000000000 | mbrtoc32=0 errno=0 out=0
+  mbrtoc16(c3a9,2)=2 errno=0 out=00e9 next=0 out2=0000 state=0000000000000000 | mbrtoc32=2 errno=0 out=e9
+  mbrtoc16(c3,1)=-2 errno=0 out=eeee next=-9 out2=eeee state=0001000200000003 | mbrtoc32=-2 errno=0 out=eeeeeeee
+  mbrtoc16(e282ac,3)=3 errno=0 out=20ac next=0 out2=0000 state=0000000000000000 | mbrtoc32=3 errno=0 out=20ac
+  mbrtoc16(e282,2)=-2 errno=0 out=eeee next=-9 out2=eeee state=0001000300000082 | mbrtoc32=-2 errno=0 out=eeeeeeee
+  mbrtoc16(f09f9880,4)=4 errno=0 out=d83d next=-3 out2=de00 state=0000000000000000 | mbrtoc32=4 errno=0 out=1f600
+  mbrtoc16(f09f98,3)=-2 errno=0 out=eeee next=-9 out2=eeee state=00010004000007d8 | mbrtoc32=-2 errno=0 out=eeeeeeee
+  mbrtoc16(80,1)=-1 errno=42 out=eeee next=-9 out2=eeee state=0000000000000000 | mbrtoc32=-1 errno=42 out=eeeeeeee
+  mbrtoc16(c080,2)=-1 errno=42 out=eeee next=-9 out2=eeee state=0000000000000000 | mbrtoc32=-1 errno=42 out=eeeeeeee
+  mbrtoc16(eda080,3)=-1 errno=42 out=eeee next=-9 out2=eeee state=0000000000000000 | mbrtoc32=-1 errno=42 out=eeeeeeee
+  mbrtoc16(f4908080,4)=-1 errno=42 out=eeee next=-9 out2=eeee state=0000000000000000 | mbrtoc32=-1 errno=42 out=eeeeeeee
+  mbrtoc16(ff,1)=-1 errno=42 out=eeee next=-9 out2=eeee state=0000000000000000 | mbrtoc32=-1 errno=42 out=eeeeeeee
+  mbrtoc16(,0)=-2 errno=0 out=eeee next=-9 out2=eeee state=0000000000000000 | mbrtoc32=-2 errno=0 out=eeeeeeee
+  mbrtoc16(e282ac00f0,5)=3 errno=0 out=20ac next=0 out2=0000 state=0000000000000000 | mbrtoc32=3 errno=0 out=20ac
+  mbrtoc16 split: -2 1 out=20ac state=0000000000000000
+  mbrtoc16 NULL out=1 NULL s=0
+  mbrtoc32 split: -2 2 out=1f600
+done

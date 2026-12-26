@@ -6,20 +6,21 @@
 /// IAudioSessionEvents delivery.
 ///
 /// Sources: Learn (IAudioClient::GetService and each interface's method
-/// pages), the SDK headers audioclient.h / audiopolicy.h (vtable order,
-/// IIDs, HRESULTs: wasapi_services_contract.inc, generated), and the Windows
-/// runs tools/oracle_probe/wasapi_services_probe{32,64}.expected for what
-/// Learn leaves undocumented (object identity, clock units, NULL-pointer
-/// HRESULTs, event and volume scope). .docs/contracts/ole32.md § WASAPI.
+/// pages), the SDK headers audioclient.h / audiopolicy.h (vtable order, IIDs,
+/// HRESULTs: wasapi_services_contract.inc, generated), and the Windows runs
+/// tools/oracle_probe/wasapi_services_probe{32,64}.expected for what Learn
+/// leaves undocumented (object identity, clock units, NULL-pointer HRESULTs,
+/// event and volume scope).
 
 #include "com_core.hpp"
 #include "ole_guid_internal.hpp"
 #include "ipc/hwnd_registry.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/com/ole32/task_memory.hpp"
 #include "winapi/com/rpcrt4/rpcrt4.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
-#include "winapi/kernel32/module/module.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
 
 #include <vitreo/virtual_tsc.hpp>
 
@@ -32,15 +33,16 @@
 #include <string_view>
 
 #include <unistd.h>
+#include <vitreo/winapi/hresult.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 namespace {
 
 #include "wasapi_services_contract.inc"
 
-constexpr u32 E_NOINTERFACE = 0x80004002u;
-constexpr u32 E_OUTOFMEMORY = 0x8007000Eu;
+using hresult::E_NOINTERFACE;
+using hresult::E_OUTOFMEMORY;
 constexpr u32 COINIT_MULTITHREADED = 0x0u;
 /// IChannelAudioVolume::SetAllVolumes reports ChangedChannel as (DWORD)-1.
 constexpr u32 kAllChannelsChanged = 0xFFFFFFFFu;
@@ -141,18 +143,130 @@ void log_unimplemented_once(std::once_flag& once, const char* what) {
 
 }  // namespace
 
-void note_unimplemented_audio_client_version(const Guid& iid, const char* api) {
-    if (guid_equal(iid, IID_IAUDIOCLIENT2)) {
-        static std::once_flag once;
-        std::call_once(once, [api] {
-            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED %s: IID_IAudioClient2\n", api);
-        });
-    } else if (guid_equal(iid, IID_IAUDIOCLIENT3)) {
-        static std::once_flag once;
-        std::call_once(once, [api] {
-            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED %s: IID_IAudioClient3\n", api);
-        });
+bool is_audio_client2_iid(const Guid& iid) {
+    return guid_equal(iid, IID_IAUDIOCLIENT2);
+}
+
+bool is_audio_client3_iid(const Guid& iid) {
+    return guid_equal(iid, IID_IAUDIOCLIENT3);
+}
+
+u32 ComCoreManager::activate_audio_session_manager(Marshaler& m, const Guid& iid,
+                                                    const AudioEndpointRef& endpoint) {
+    if (!guid_equal(iid, IID_IAUDIOSESSIONMANAGER)) return E_NOINTERFACE;
+    if (m.arg_ptr(3) != 0) return com::E_INVALIDARG;
+    if (!audio_session_manager_endpoint_present(endpoint)) return AUDCLNT_E_DEVICE_INVALIDATED;
+    if (m_guest_task_memory == nullptr) return E_OUTOFMEMORY;
+    static constexpr std::string_view methods[] = {
+        "Vitreo_AudioSessionManager_QueryInterface", "Vitreo_AudioSessionManager_AddRef",
+        "Vitreo_AudioSessionManager_Release", "Vitreo_AudioSessionManager_GetAudioSessionControl",
+        "Vitreo_AudioSessionManager_GetSimpleAudioVolume"};
+    const GuestAddr pointer_size = m.cpu_is_64bit() ? 8u : 4u;
+    std::lock_guard lock(m_com_mutex);
+    GuestAddr& vtable = m_audio_session_manager_vtables[m.cpu_is_64bit() ? 1u : 0u];
+    if (vtable == 0) {
+        const GuestAddr holder = allocate_builtin_object(m, methods);
+        if (holder == 0) return E_OUTOFMEMORY;
+        vtable = holder + pointer_size;
     }
+    const GuestAddr manager = m_guest_task_memory->allocate(pointer_size);
+    if (manager == 0) return E_OUTOFMEMORY;
+    if (m.write_ptr(manager, vtable).is_err() ||
+        m.write_ptr(m.arg_ptr(4), manager).is_err()) {
+        m_guest_task_memory->free(manager);
+        return com::E_POINTER;
+    }
+    m_audio_session_managers.emplace(manager, AudioSessionManagerState{1u, endpoint});
+    return com::S_OK;
+}
+
+bool ComCoreManager::audio_session_manager_endpoint_present(const AudioEndpointRef& endpoint) const {
+    if (!endpoint.capture) return m_audio_endpoint_available;
+    return std::ranges::any_of(audio_endpoints(1u), [&endpoint](const auto& active) {
+        return active.uid == endpoint.uid;
+    });
+}
+
+u32 ComCoreManager::audio_session_manager_query_interface(Marshaler& m) {
+    const GuestAddr out = m.arg_ptr(2);
+    if (out == 0 || m.write_ptr(out, 0).is_err()) return com::E_POINTER;
+    const auto iid = m.read_struct<Guid>(m.arg_ptr(1));
+    if (iid.is_err()) return com::E_POINTER;
+    if (!guid_equal(iid.value(), IID_IUNKNOWN) &&
+        !guid_equal(iid.value(), IID_IAUDIOSESSIONMANAGER)) return E_NOINTERFACE;
+    const GuestAddr object = m.arg_ptr(0);
+    std::lock_guard lock(m_com_mutex);
+    auto manager = m_audio_session_managers.find(object);
+    if (manager == m_audio_session_managers.end()) return E_NOINTERFACE;
+    if (m.write_ptr(out, object).is_err()) return com::E_POINTER;
+    ++manager->second.refs;
+    return com::S_OK;
+}
+
+u32 ComCoreManager::audio_session_manager_add_ref(Marshaler& m) {
+    std::lock_guard lock(m_com_mutex);
+    auto manager = m_audio_session_managers.find(m.arg_ptr(0));
+    return manager == m_audio_session_managers.end() ? 0u : ++manager->second.refs;
+}
+
+u32 ComCoreManager::audio_session_manager_release(Marshaler& m) {
+    const GuestAddr object = m.arg_ptr(0);
+    std::lock_guard lock(m_com_mutex);
+    auto manager = m_audio_session_managers.find(object);
+    if (manager == m_audio_session_managers.end()) return 0;
+    const u32 refs = --manager->second.refs;
+    if (refs == 0) {
+        m_audio_session_managers.erase(manager);
+        m_guest_task_memory->free(object);
+    }
+    return refs;
+}
+
+u32 ComCoreManager::audio_session_manager_get_control(Marshaler& m) {
+    return audio_session_manager_get_service(m, AudioFacet::SessionControl);
+}
+
+u32 ComCoreManager::audio_session_manager_get_volume(Marshaler& m) {
+    return audio_session_manager_get_service(m, AudioFacet::SimpleVolume);
+}
+
+u32 ComCoreManager::audio_session_manager_get_service(Marshaler& m, AudioFacet facet) {
+    const GuestAddr out = m.arg_ptr(3);
+    if (out == 0 || m.write_ptr(out, 0).is_err()) return com::E_POINTER;
+    Guid guid{};
+    if (const GuestAddr guid_ptr = m.arg_ptr(1); guid_ptr != 0) {
+        const auto value = m.read_struct<Guid>(guid_ptr);
+        if (value.is_err()) return com::E_POINTER;
+        guid = value.value();
+    }
+    std::lock_guard lock(m_com_mutex);
+    const auto manager = m_audio_session_managers.find(m.arg_ptr(0));
+    if (manager == m_audio_session_managers.end()) return E_NOINTERFACE;
+    const auto& endpoint = manager->second.endpoint;
+    if (!audio_session_manager_endpoint_present(endpoint)) return AUDCLNT_E_DEVICE_INVALIDATED;
+    if (static_cast<u32>(m.arg(2)) != 0) {
+        static std::once_flag control_once, volume_once;
+        const bool control = facet == AudioFacet::SessionControl;
+        log_unimplemented_once(control ? control_once : volume_once,
+            control ? "IAudioSessionManager::GetAudioSessionControl: cross-process sessions"
+                    : "IAudioSessionManager::GetSimpleAudioVolume: cross-process sessions");
+        return com::E_NOTIMPL;
+    }
+    const u32 id = find_or_create_audio_session_locked(guid, false, endpoint.capture,
+                                                       endpoint.uid);
+    const GuestAddr service = get_audio_service_locked(m, 0, AudioServiceKind::Session,
+                                                       facet, id);
+    if (service == 0) {
+        erase_empty_audio_session_locked(id);
+        return E_OUTOFMEMORY;
+    }
+    if (m.write_ptr(out, service).is_err()) {
+        auto session = m_audio_sessions.find(id);
+        auto block = m_audio_services.find(session->second.manager_service);
+        if (--block->second.refs == 0) destroy_audio_service_locked(block);
+        return com::E_POINTER;
+    }
+    return com::S_OK;
 }
 
 u64 audio_qpc_now_hns() noexcept {
@@ -282,29 +396,29 @@ u32 ComCoreManager::audio_client_get_service(Marshaler& m) {
 
 GuestAddr ComCoreManager::get_audio_service(Marshaler& m, GuestAddr client,
                                             AudioServiceKind kind, AudioFacet facet) {
-    const usize kind_index = static_cast<usize>(kind);
-    auto facet_pointer = [](const AudioServiceState& service, AudioFacet wanted) -> GuestAddr {
-        for (const auto& [f, pointer] : service.facets) {
-            if (f == wanted) return pointer;
+    std::lock_guard lock(m_com_mutex);
+    return get_audio_service_locked(m, client, kind, facet);
+}
+
+GuestAddr ComCoreManager::get_audio_service_locked(Marshaler& m, GuestAddr client,
+                                                  AudioServiceKind kind, AudioFacet facet,
+                                                  u32 managed_session) {
+    const auto stream = m_audio_clients.find(client);
+    const auto session = m_audio_sessions.find(managed_session);
+    if (managed_session != 0 ? session == m_audio_sessions.end()
+                             : stream == m_audio_clients.end()) return 0;
+    GuestAddr& service_slot = managed_session != 0
+        ? session->second.manager_service
+        : stream->second.services[static_cast<usize>(kind)];
+    if (service_slot != 0) {
+        auto service = m_audio_services.find(service_slot);
+        if (service == m_audio_services.end()) return 0;
+        for (const auto& [f, pointer] : service->second.facets) {
+            if (f != facet) continue;
+            ++service->second.refs;
+            return pointer;
         }
         return 0;
-    };
-    // A live object is shared by every GetService on this stream (measured:
-    // the second GetService answers the same pointer).
-    {
-        std::lock_guard lock(m_com_mutex);
-        auto found = m_audio_clients.find(client);
-        if (found == m_audio_clients.end()) return 0;
-        const GuestAddr block = found->second.services[kind_index];
-        if (block != 0) {
-            auto service = m_audio_services.find(block);
-            if (service != m_audio_services.end()) {
-                const GuestAddr pointer = facet_pointer(service->second, facet);
-                if (pointer == 0) return 0;
-                ++service->second.refs;
-                return pointer;
-            }
-        }
     }
     if (m_thunks == nullptr || m_guest_task_memory == nullptr) return 0;
 
@@ -381,20 +495,16 @@ GuestAddr ComCoreManager::get_audio_service(Marshaler& m, GuestAddr client,
     const bool x64 = m.cpu_is_64bit();
     const GuestAddr pointer_size = x64 ? 8u : 4u;
     std::vector<GuestAddr> vtables;
-    {
-        std::lock_guard lock(m_com_mutex);
-        for (const AudioFacet f : facets) {
-            const u32 key = (static_cast<u32>(f) << 1u) | (x64 ? 1u : 0u);
-            auto cached = m_audio_service_vtables.find(key);
-            if (cached == m_audio_service_vtables.end()) {
-                // allocate_builtin_object lays out {vtable*}{methods}; the
-                // vtable is shared by every object of this facet.
-                const GuestAddr holder = allocate_builtin_object(m, methods_of(f));
-                if (holder == 0) return 0;
-                cached = m_audio_service_vtables.emplace(key, holder + pointer_size).first;
-            }
-            vtables.push_back(cached->second);
+    for (const AudioFacet f : facets) {
+        const u32 key = (static_cast<u32>(f) << 1u) | (x64 ? 1u : 0u);
+        auto cached = m_audio_service_vtables.find(key);
+        if (cached == m_audio_service_vtables.end()) {
+            // allocate_builtin_object lays out {vtable*}{methods}.
+            const GuestAddr holder = allocate_builtin_object(m, methods_of(f));
+            if (holder == 0) return 0;
+            cached = m_audio_service_vtables.emplace(key, holder + pointer_size).first;
         }
+        vtables.push_back(cached->second);
     }
     const GuestAddr block = m_guest_task_memory->allocate(
         static_cast<u64>(facets.size()) * pointer_size);
@@ -407,26 +517,11 @@ GuestAddr ComCoreManager::get_audio_service(Marshaler& m, GuestAddr client,
         }
     }
 
-    std::lock_guard lock(m_com_mutex);
-    auto found = m_audio_clients.find(client);
-    if (found == m_audio_clients.end()) {
-        m_guest_task_memory->free(block);
-        return 0;
-    }
-    // Another thread may have created the object meanwhile: share it.
-    if (const GuestAddr existing = found->second.services[kind_index]; existing != 0) {
-        m_guest_task_memory->free(block);
-        auto service = m_audio_services.find(existing);
-        if (service == m_audio_services.end()) return 0;
-        const GuestAddr pointer = facet_pointer(service->second, facet);
-        if (pointer == 0) return 0;
-        ++service->second.refs;
-        return pointer;
-    }
     AudioServiceState state{};
     state.kind = kind;
     state.refs = 1;
     state.client = client;
+    state.managed_session = managed_session;
     GuestAddr result = 0;
     for (usize index = 0; index < facets.size(); ++index) {
         const GuestAddr pointer = block + static_cast<GuestAddr>(index) * pointer_size;
@@ -435,8 +530,8 @@ GuestAddr ComCoreManager::get_audio_service(Marshaler& m, GuestAddr client,
         if (facets[index] == facet) result = pointer;
     }
     // Measured: each service object holds one reference on its client.
-    ++found->second.refs;
-    found->second.services[kind_index] = block;
+    if (stream != m_audio_clients.end()) ++stream->second.refs;
+    service_slot = block;
     m_audio_services.emplace(block, std::move(state));
     return result;
 }
@@ -459,10 +554,19 @@ ComCoreManager::AudioClientState* ComCoreManager::audio_service_client_locked(
     return client == m_audio_clients.end() ? nullptr : &client->second;
 }
 
+u32 ComCoreManager::audio_service_session_id_locked(GuestAddr facet, AudioFacet expected) {
+    const AudioServiceState* service = find_audio_service_locked(facet, expected);
+    if (service == nullptr) return 0;
+    if (service->managed_session != 0) return service->managed_session;
+    const auto stream = m_audio_clients.find(service->client);
+    return stream == m_audio_clients.end() ? 0 : stream->second.session;
+}
+
 void ComCoreManager::destroy_audio_service_locked(
     std::unordered_map<GuestAddr, AudioServiceState>::iterator service) {
     const GuestAddr block = service->first;
     const GuestAddr client = service->second.client;
+    const u32 managed_session = service->second.managed_session;
     const usize kind_index = static_cast<usize>(service->second.kind);
     for (const auto& [facet, pointer] : service->second.facets) {
         (void)facet;
@@ -470,6 +574,12 @@ void ComCoreManager::destroy_audio_service_locked(
     }
     m_audio_services.erase(service);
     if (m_guest_task_memory != nullptr) m_guest_task_memory->free(block);
+    if (managed_session != 0) {
+        auto session = m_audio_sessions.find(managed_session);
+        if (session != m_audio_sessions.end()) session->second.manager_service = 0;
+        erase_empty_audio_session_locked(managed_session);
+        return;
+    }
     auto found = m_audio_clients.find(client);
     if (found == m_audio_clients.end()) return;
     if (found->second.services[kind_index] == block) found->second.services[kind_index] = 0;
@@ -654,32 +764,32 @@ u32 ComCoreManager::audio_clock_adjustment_set_sample_rate(Marshaler& m) {
 // Sessions
 // ---------------------------------------------------------------------------
 
+u32 ComCoreManager::find_or_create_audio_session_locked(const Guid& guid, bool cross,
+                                                        bool capture, const std::string& uid) {
+    for (const auto& [id, session] : m_audio_sessions) {
+        if (session.cross_process == cross && guid_equal(session.guid, guid) &&
+            session.capture == capture && session.capture_uid == uid) {
+            return id;
+        }
+    }
+    const u32 id = m_next_audio_session++;
+    AudioSessionState session{};
+    session.guid = guid;
+    session.cross_process = cross;
+    session.capture = capture;
+    session.capture_uid = uid;
+    session.grouping = fresh_guid();
+    m_audio_sessions.emplace(id, std::move(session));
+    return id;
+}
+
 void ComCoreManager::join_audio_session_locked(AudioClientState& state,
                                                const Guid& session_guid) {
     const bool cross = (state.stream_flags & AUDCLNT_STREAMFLAGS_CROSSPROCESS) != 0;
-    u32 id = 0;
-    // Sessions are per endpoint: a capture stream never joins a render
-    // session or another device's session.
-    for (auto& [key, session] : m_audio_sessions) {
-        if (session.cross_process == cross && guid_equal(session.guid, session_guid) &&
-            session.capture == state.capture && session.capture_uid == state.capture_uid) {
-            id = key;
-            break;
-        }
-    }
-    if (id == 0) {
-        id = m_next_audio_session++;
-        AudioSessionState session{};
-        session.guid = session_guid;
-        session.cross_process = cross;
-        session.capture = state.capture;
-        session.capture_uid = state.capture_uid;
-        session.channels = state.format.channels;
-        session.grouping = fresh_guid();
-        m_audio_sessions.emplace(id, std::move(session));
-    }
-    ++m_audio_sessions[id].streams;
-    state.session = id;
+    state.session = find_or_create_audio_session_locked(session_guid, cross, state.capture,
+                                                        state.capture_uid);
+    auto& session = m_audio_sessions.at(state.session);
+    if (session.streams++ == 0) session.channels = state.format.channels;
     auto& volume = audio_endpoint_volume_locked(state.capture, state.capture_uid);
     if (volume.channels.size() < state.format.channels) {
         volume.channels.resize(state.format.channels, 1.0f);
@@ -692,11 +802,17 @@ void ComCoreManager::leave_audio_session_locked(AudioClientState& state) {
     auto found = m_audio_sessions.find(id);
     if (found == m_audio_sessions.end()) return;
     if (state.started) update_audio_session_state_locked(id, -1);
+    if (found->second.streams > 0) --found->second.streams;
+    erase_empty_audio_session_locked(id);
+}
+
+void ComCoreManager::erase_empty_audio_session_locked(u32 id) {
+    const auto found = m_audio_sessions.find(id);
+    if (found == m_audio_sessions.end()) return;
     auto& session = found->second;
-    if (session.streams > 0) --session.streams;
-    if (session.streams != 0) return;
-    // The session goes with its last stream, and with it every registration
-    // (measured: the sink is Released, with no OnStateChanged first).
+    if (session.streams != 0 || session.manager_service != 0) return;
+    // A live manager service can keep an empty session open. Once the last
+    // reference and stream are gone, release all its notification sinks.
     for (auto& registration : session.sinks) {
         if (registration->pins != 0) registration->release_pending = true;
         else m_audio_sink_releases.push_back(registration->sink);
@@ -913,10 +1029,8 @@ u32 ComCoreManager::audio_session_get_state(Marshaler& m) {
     // the RPC layer, HRESULT_FROM_WIN32(RPC_X_NULL_REF_POINTER).
     if (out == 0) return kHresultRpcNullRefPointer;
     std::lock_guard lock(m_com_mutex);
-    const AudioClientState* client = audio_service_client_locked(m.arg_ptr(0),
-                                                                 AudioFacet::SessionControl);
-    if (client == nullptr) return E_NOINTERFACE;
-    auto session = m_audio_sessions.find(client->session);
+    auto session = m_audio_sessions.find(
+        audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::SessionControl));
     if (session == m_audio_sessions.end()) return E_NOINTERFACE;
     return m.write_u32(out, session->second.state).is_ok() ? com::S_OK : com::E_POINTER;
 }
@@ -928,10 +1042,8 @@ u32 ComCoreManager::audio_session_get_display_name(Marshaler& m) {
     std::u16string text;
     {
         std::lock_guard lock(m_com_mutex);
-        const AudioClientState* client = audio_service_client_locked(
-            m.arg_ptr(0), AudioFacet::SessionControl);
-        if (client == nullptr) return E_NOINTERFACE;
-        auto session = m_audio_sessions.find(client->session);
+        auto session = m_audio_sessions.find(
+            audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::SessionControl));
         if (session == m_audio_sessions.end()) return E_NOINTERFACE;
         text = session->second.display_name;
     }
@@ -953,10 +1065,8 @@ u32 ComCoreManager::audio_session_get_icon_path(Marshaler& m) {
     std::u16string text;
     {
         std::lock_guard lock(m_com_mutex);
-        const AudioClientState* client = audio_service_client_locked(
-            m.arg_ptr(0), AudioFacet::SessionControl);
-        if (client == nullptr) return E_NOINTERFACE;
-        auto session = m_audio_sessions.find(client->session);
+        auto session = m_audio_sessions.find(
+            audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::SessionControl));
         if (session == m_audio_sessions.end()) return E_NOINTERFACE;
         text = session->second.icon_path;
     }
@@ -978,10 +1088,8 @@ u32 ComCoreManager::audio_session_set_display_name(Marshaler& m) {
     const Guid context = read_event_context(m, m.arg_ptr(2));
     {
         std::lock_guard lock(m_com_mutex);
-        const AudioClientState* client = audio_service_client_locked(
-            m.arg_ptr(0), AudioFacet::SessionControl);
-        if (client == nullptr) return E_NOINTERFACE;
-        auto session = m_audio_sessions.find(client->session);
+        auto session = m_audio_sessions.find(
+            audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::SessionControl));
         if (session == m_audio_sessions.end()) return E_NOINTERFACE;
         // Measured: setting the current name again raises no event.
         if (session->second.display_name != text) {
@@ -1006,10 +1114,8 @@ u32 ComCoreManager::audio_session_set_icon_path(Marshaler& m) {
     const Guid context = read_event_context(m, m.arg_ptr(2));
     {
         std::lock_guard lock(m_com_mutex);
-        const AudioClientState* client = audio_service_client_locked(
-            m.arg_ptr(0), AudioFacet::SessionControl);
-        if (client == nullptr) return E_NOINTERFACE;
-        auto session = m_audio_sessions.find(client->session);
+        auto session = m_audio_sessions.find(
+            audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::SessionControl));
         if (session == m_audio_sessions.end()) return E_NOINTERFACE;
         // Measured (supplement): the current path again raises no event.
         if (session->second.icon_path != text) {
@@ -1030,10 +1136,8 @@ u32 ComCoreManager::audio_session_get_grouping_param(Marshaler& m) {
     const GuestAddr out = m.arg_ptr(1);
     if (out == 0) return kHresultRpcNullRefPointer;
     std::lock_guard lock(m_com_mutex);
-    const AudioClientState* client = audio_service_client_locked(m.arg_ptr(0),
-                                                                 AudioFacet::SessionControl);
-    if (client == nullptr) return E_NOINTERFACE;
-    auto session = m_audio_sessions.find(client->session);
+    auto session = m_audio_sessions.find(
+        audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::SessionControl));
     if (session == m_audio_sessions.end()) return E_NOINTERFACE;
     return m.write_struct(out, session->second.grouping).is_ok() ? com::S_OK : com::E_POINTER;
 }
@@ -1046,10 +1150,8 @@ u32 ComCoreManager::audio_session_set_grouping_param(Marshaler& m) {
     const Guid context = read_event_context(m, m.arg_ptr(2));
     {
         std::lock_guard lock(m_com_mutex);
-        const AudioClientState* client = audio_service_client_locked(
-            m.arg_ptr(0), AudioFacet::SessionControl);
-        if (client == nullptr) return E_NOINTERFACE;
-        auto session = m_audio_sessions.find(client->session);
+        auto session = m_audio_sessions.find(
+            audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::SessionControl));
         if (session == m_audio_sessions.end()) return E_NOINTERFACE;
         // Measured (supplement): the current parameter again raises no event.
         if (!guid_equal(session->second.grouping, grouping.value())) {
@@ -1071,9 +1173,9 @@ u32 ComCoreManager::audio_session_register_notification(Marshaler& m) {
     if (sink == 0) return com::E_POINTER;
     {
         std::lock_guard lock(m_com_mutex);
-        const AudioClientState* client = audio_service_client_locked(
-            m.arg_ptr(0), AudioFacet::SessionControl);
-        if (client == nullptr || !m_audio_sessions.contains(client->session)) {
+        const u32 session = audio_service_session_id_locked(m.arg_ptr(0),
+                                                             AudioFacet::SessionControl);
+        if (!m_audio_sessions.contains(session)) {
             return E_NOINTERFACE;
         }
     }
@@ -1090,16 +1192,13 @@ u32 ComCoreManager::audio_session_register_notification(Marshaler& m) {
     bool added = false;
     {
         std::lock_guard lock(m_com_mutex);
-        const AudioClientState* client = audio_service_client_locked(
-            m.arg_ptr(0), AudioFacet::SessionControl);
-        if (client != nullptr) {
-            auto session = m_audio_sessions.find(client->session);
-            if (session != m_audio_sessions.end()) {
-                auto registration = std::make_shared<AudioSinkRegistration>();
-                registration->sink = sink;
-                session->second.sinks.push_back(std::move(registration));
-                added = true;
-            }
+        auto session = m_audio_sessions.find(
+            audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::SessionControl));
+        if (session != m_audio_sessions.end()) {
+            auto registration = std::make_shared<AudioSinkRegistration>();
+            registration->sink = sink;
+            session->second.sinks.push_back(std::move(registration));
+            added = true;
         }
     }
     if (!added) {
@@ -1115,10 +1214,8 @@ u32 ComCoreManager::audio_session_unregister_notification(Marshaler& m) {
     bool release = false;
     {
         std::lock_guard lock(m_com_mutex);
-        const AudioClientState* client = audio_service_client_locked(
-            m.arg_ptr(0), AudioFacet::SessionControl);
-        if (client == nullptr) return E_NOINTERFACE;
-        auto session = m_audio_sessions.find(client->session);
+        auto session = m_audio_sessions.find(
+            audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::SessionControl));
         if (session == m_audio_sessions.end()) return E_NOINTERFACE;
         auto& sinks = session->second.sinks;
         auto found = std::find_if(sinks.begin(), sinks.end(),
@@ -1161,10 +1258,8 @@ u32 ComCoreManager::audio_session_get_session_identifier(Marshaler& m) {
     std::u16string endpoint = AUDIO_RENDER_ENDPOINT_ID;
     {
         std::lock_guard lock(m_com_mutex);
-        const AudioClientState* client = audio_service_client_locked(
-            m.arg_ptr(0), AudioFacet::SessionControl);
-        if (client == nullptr) return E_NOINTERFACE;
-        auto session = m_audio_sessions.find(client->session);
+        auto session = m_audio_sessions.find(
+            audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::SessionControl));
         if (session == m_audio_sessions.end()) return E_NOINTERFACE;
         guid = session->second.guid;
         cross = session->second.cross_process;
@@ -1201,10 +1296,8 @@ u32 ComCoreManager::audio_session_get_session_instance_identifier(Marshaler& m) 
     std::u16string endpoint = AUDIO_RENDER_ENDPOINT_ID;
     {
         std::lock_guard lock(m_com_mutex);
-        const AudioClientState* client = audio_service_client_locked(
-            m.arg_ptr(0), AudioFacet::SessionControl);
-        if (client == nullptr) return E_NOINTERFACE;
-        auto session = m_audio_sessions.find(client->session);
+        auto session = m_audio_sessions.find(
+            audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::SessionControl));
         if (session == m_audio_sessions.end()) return E_NOINTERFACE;
         guid = session->second.guid;
         cross = session->second.cross_process;
@@ -1241,10 +1334,8 @@ u32 ComCoreManager::audio_session_get_process_id(Marshaler& m) {
     bool cross = false;
     {
         std::lock_guard lock(m_com_mutex);
-        const AudioClientState* client = audio_service_client_locked(
-            m.arg_ptr(0), AudioFacet::SessionControl);
-        if (client == nullptr) return E_NOINTERFACE;
-        auto session = m_audio_sessions.find(client->session);
+        auto session = m_audio_sessions.find(
+            audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::SessionControl));
         if (session == m_audio_sessions.end()) return E_NOINTERFACE;
         cross = session->second.cross_process;
     }
@@ -1256,7 +1347,7 @@ u32 ComCoreManager::audio_session_get_process_id(Marshaler& m) {
 
 u32 ComCoreManager::audio_session_is_system_sounds_session(Marshaler& m) {
     std::lock_guard lock(m_com_mutex);
-    if (audio_service_client_locked(m.arg_ptr(0), AudioFacet::SessionControl) == nullptr) {
+    if (audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::SessionControl) == 0) {
         return E_NOINTERFACE;
     }
     // A stream a process opens is never the system-sounds session (measured).
@@ -1266,10 +1357,8 @@ u32 ComCoreManager::audio_session_is_system_sounds_session(Marshaler& m) {
 u32 ComCoreManager::audio_session_set_ducking_preference(Marshaler& m) {
     const u32 opt_out = static_cast<u32>(m.arg(1));
     std::lock_guard lock(m_com_mutex);
-    const AudioClientState* client = audio_service_client_locked(m.arg_ptr(0),
-                                                                 AudioFacet::SessionControl);
-    if (client == nullptr) return E_NOINTERFACE;
-    auto session = m_audio_sessions.find(client->session);
+    auto session = m_audio_sessions.find(
+        audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::SessionControl));
     if (session == m_audio_sessions.end()) return E_NOINTERFACE;
     // The preference governs the system's communications ducking. The host
     // has no communications device that ducks other streams, so there is no
@@ -1279,7 +1368,7 @@ u32 ComCoreManager::audio_session_set_ducking_preference(Marshaler& m) {
 }
 
 // ---------------------------------------------------------------------------
-// ISimpleAudioVolume / IChannelAudioVolume (session) — the process's volume
+// ISimpleAudioVolume / IChannelAudioVolume (session) -- the process's volume
 // on the stream's endpoint
 // ---------------------------------------------------------------------------
 
@@ -1288,13 +1377,13 @@ u32 ComCoreManager::simple_audio_volume_set_master_volume(Marshaler& m) {
     const Guid context = read_event_context(m, m.arg_ptr(2));
     {
         std::lock_guard lock(m_com_mutex);
-        const AudioClientState* client = audio_service_client_locked(
-            m.arg_ptr(0), AudioFacet::SimpleVolume);
-        if (client == nullptr) return E_NOINTERFACE;
+        const auto own_session = m_audio_sessions.find(
+            audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::SimpleVolume));
+        if (own_session == m_audio_sessions.end()) return E_NOINTERFACE;
         if (!valid_level(level)) return com::E_INVALIDARG;
-        const u32 own = client->session;
-        AudioEndpointVolume& volume = audio_endpoint_volume_locked(client->capture,
-                                                                   client->capture_uid);
+        const u32 own = own_session->first;
+        AudioEndpointVolume& volume = audio_endpoint_volume_locked(own_session->second.capture,
+                                                                   own_session->second.capture_uid);
         const bool changed = volume.master != level;
         volume.master = level;
         apply_audio_gains_locked();
@@ -1304,7 +1393,8 @@ u32 ComCoreManager::simple_audio_volume_set_master_volume(Marshaler& m) {
         // system's own.
         const Guid propagated = fresh_guid();
         for (const auto& [id, session] : m_audio_sessions) {
-            if (session.capture != client->capture || session.capture_uid != client->capture_uid) {
+            if (session.capture != own_session->second.capture ||
+                session.capture_uid != own_session->second.capture_uid) {
                 continue;
             }
             if (id != own && !changed) continue;
@@ -1325,10 +1415,10 @@ u32 ComCoreManager::simple_audio_volume_get_master_volume(Marshaler& m) {
     const GuestAddr out = m.arg_ptr(1);
     if (out == 0) return kHresultRpcNullRefPointer;
     std::lock_guard lock(m_com_mutex);
-    const AudioClientState* client = audio_service_client_locked(m.arg_ptr(0),
-                                                                 AudioFacet::SimpleVolume);
-    if (client == nullptr) return E_NOINTERFACE;
-    const float level = audio_endpoint_volume_locked(client->capture, client->capture_uid).master;
+    const auto own_session = m_audio_sessions.find(
+        audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::SimpleVolume));
+    if (own_session == m_audio_sessions.end()) return E_NOINTERFACE;
+    const float level = audio_endpoint_volume_locked(own_session->second.capture, own_session->second.capture_uid).master;
     return m.write_u32(out, float_bits(level)).is_ok() ? com::S_OK : com::E_POINTER;
 }
 
@@ -1337,20 +1427,20 @@ u32 ComCoreManager::simple_audio_volume_set_mute(Marshaler& m) {
     const Guid context = read_event_context(m, m.arg_ptr(2));
     {
         std::lock_guard lock(m_com_mutex);
-        const AudioClientState* client = audio_service_client_locked(
-            m.arg_ptr(0), AudioFacet::SimpleVolume);
-        if (client == nullptr) return E_NOINTERFACE;
+        const auto own_session = m_audio_sessions.find(
+            audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::SimpleVolume));
+        if (own_session == m_audio_sessions.end()) return E_NOINTERFACE;
         // Measured: the BOOL is kept as given (SetMute(5) reads back 5); a
         // set to the stored value raises no event; a change notifies the
         // caller's session only, with mute normalised to TRUE/FALSE.
-        AudioEndpointVolume& volume = audio_endpoint_volume_locked(client->capture,
-                                                                   client->capture_uid);
+        AudioEndpointVolume& volume = audio_endpoint_volume_locked(own_session->second.capture,
+                                                                   own_session->second.capture_uid);
         if (volume.mute != mute) {
             volume.mute = mute;
             apply_audio_gains_locked();
             AudioSessionEvent event{};
             event.slot = kOnSimpleVolumeChanged;
-            event.session = client->session;
+            event.session = own_session->first;
             event.volume = volume.master;
             event.mute = mute;
             event.context = context;
@@ -1365,10 +1455,10 @@ u32 ComCoreManager::simple_audio_volume_get_mute(Marshaler& m) {
     const GuestAddr out = m.arg_ptr(1);
     if (out == 0) return kHresultRpcNullRefPointer;
     std::lock_guard lock(m_com_mutex);
-    const AudioClientState* client = audio_service_client_locked(m.arg_ptr(0),
-                                                                 AudioFacet::SimpleVolume);
-    if (client == nullptr) return E_NOINTERFACE;
-    const u32 mute = audio_endpoint_volume_locked(client->capture, client->capture_uid).mute;
+    const auto own_session = m_audio_sessions.find(
+        audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::SimpleVolume));
+    if (own_session == m_audio_sessions.end()) return E_NOINTERFACE;
+    const u32 mute = audio_endpoint_volume_locked(own_session->second.capture, own_session->second.capture_uid).mute;
     return m.write_u32(out, mute).is_ok() ? com::S_OK : com::E_POINTER;
 }
 
@@ -1388,10 +1478,8 @@ u32 ComCoreManager::channel_audio_volume_get_channel_count(Marshaler& m) {
     const GuestAddr out = m.arg_ptr(1);
     if (out == 0) return kHresultRpcNullRefPointer;
     std::lock_guard lock(m_com_mutex);
-    const AudioClientState* client = audio_service_client_locked(m.arg_ptr(0),
-                                                                 AudioFacet::ChannelVolume);
-    if (client == nullptr) return E_NOINTERFACE;
-    auto session = m_audio_sessions.find(client->session);
+    auto session = m_audio_sessions.find(
+        audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::ChannelVolume));
     if (session == m_audio_sessions.end()) return E_NOINTERFACE;
     return m.write_u32(out, session->second.channels).is_ok() ? com::S_OK : com::E_POINTER;
 }
@@ -1402,14 +1490,12 @@ u32 ComCoreManager::channel_audio_volume_set_channel_volume(Marshaler& m) {
     const Guid context = read_event_context(m, m.arg_ptr(3));
     {
         std::lock_guard lock(m_com_mutex);
-        const AudioClientState* client = audio_service_client_locked(
-            m.arg_ptr(0), AudioFacet::ChannelVolume);
-        if (client == nullptr) return E_NOINTERFACE;
-        auto own = m_audio_sessions.find(client->session);
+        auto own = m_audio_sessions.find(
+            audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::ChannelVolume));
         if (own == m_audio_sessions.end()) return E_NOINTERFACE;
         if (index >= own->second.channels || !valid_level(level)) return com::E_INVALIDARG;
-        AudioEndpointVolume& volume = audio_endpoint_volume_locked(client->capture,
-                                                                   client->capture_uid);
+        AudioEndpointVolume& volume = audio_endpoint_volume_locked(own->second.capture,
+                                                                   own->second.capture_uid);
         if (volume.channels.size() <= index) volume.channels.resize(index + 1u, 1.0f);
         const bool changed = volume.channels[index] != level;
         volume.channels[index] = level;
@@ -1419,7 +1505,8 @@ u32 ComCoreManager::channel_audio_volume_set_channel_volume(Marshaler& m) {
         // other sessions on the endpoint, with a context of the system's own.
         const Guid propagated = fresh_guid();
         for (const auto& [id, session] : m_audio_sessions) {
-            if (session.capture != client->capture || session.capture_uid != client->capture_uid) {
+            if (session.capture != own->second.capture ||
+                session.capture_uid != own->second.capture_uid) {
                 continue;
             }
             if (id != own->first && (!changed || index >= session.channels)) continue;
@@ -1441,18 +1528,16 @@ u32 ComCoreManager::channel_audio_volume_get_channel_volume(Marshaler& m) {
     const GuestAddr out = m.arg_ptr(2);
     if (out == 0) return kHresultRpcNullRefPointer;
     std::lock_guard lock(m_com_mutex);
-    const AudioClientState* client = audio_service_client_locked(m.arg_ptr(0),
-                                                                 AudioFacet::ChannelVolume);
-    if (client == nullptr) return E_NOINTERFACE;
-    auto session = m_audio_sessions.find(client->session);
+    auto session = m_audio_sessions.find(
+        audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::ChannelVolume));
     if (session == m_audio_sessions.end()) return E_NOINTERFACE;
     if (index >= session->second.channels) {
         // Measured: the out-parameter is zeroed on the range failure.
         (void)m.write_u32(out, 0u);
         return com::E_INVALIDARG;
     }
-    const auto& channels = audio_endpoint_volume_locked(client->capture,
-                                                        client->capture_uid).channels;
+    const auto& channels = audio_endpoint_volume_locked(session->second.capture,
+                                                        session->second.capture_uid).channels;
     const float level = index < channels.size() ? channels[index] : 1.0f;
     return m.write_u32(out, float_bits(level)).is_ok() ? com::S_OK : com::E_POINTER;
 }
@@ -1464,10 +1549,8 @@ u32 ComCoreManager::channel_audio_volume_set_all_volumes(Marshaler& m) {
     const Guid context = read_event_context(m, m.arg_ptr(3));
     {
         std::lock_guard lock(m_com_mutex);
-        const AudioClientState* client = audio_service_client_locked(
-            m.arg_ptr(0), AudioFacet::ChannelVolume);
-        if (client == nullptr) return E_NOINTERFACE;
-        auto own = m_audio_sessions.find(client->session);
+        auto own = m_audio_sessions.find(
+            audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::ChannelVolume));
         if (own == m_audio_sessions.end()) return E_NOINTERFACE;
         if (count != own->second.channels) return com::E_INVALIDARG;
         std::vector<float> values(count);
@@ -1478,8 +1561,8 @@ u32 ComCoreManager::channel_audio_volume_set_all_volumes(Marshaler& m) {
             // Measured: one level out of range rejects the whole call.
             if (!valid_level(values[channel])) return com::E_INVALIDARG;
         }
-        AudioEndpointVolume& volume = audio_endpoint_volume_locked(client->capture,
-                                                                   client->capture_uid);
+        AudioEndpointVolume& volume = audio_endpoint_volume_locked(own->second.capture,
+                                                                   own->second.capture_uid);
         if (volume.channels.size() < count) volume.channels.resize(count, 1.0f);
         bool changed = false;
         for (u32 channel = 0; channel < count; ++channel) {
@@ -1489,7 +1572,8 @@ u32 ComCoreManager::channel_audio_volume_set_all_volumes(Marshaler& m) {
         apply_audio_gains_locked();
         const Guid propagated = fresh_guid();
         for (const auto& [id, session] : m_audio_sessions) {
-            if (session.capture != client->capture || session.capture_uid != client->capture_uid) {
+            if (session.capture != own->second.capture ||
+                session.capture_uid != own->second.capture_uid) {
                 continue;
             }
             if (id != own->first && !changed) continue;
@@ -1512,10 +1596,8 @@ u32 ComCoreManager::channel_audio_volume_get_all_volumes(Marshaler& m) {
     const GuestAddr out = m.arg_ptr(2);
     if (out == 0) return kHresultRpcNullRefPointer;
     std::lock_guard lock(m_com_mutex);
-    const AudioClientState* client = audio_service_client_locked(m.arg_ptr(0),
-                                                                 AudioFacet::ChannelVolume);
-    if (client == nullptr) return E_NOINTERFACE;
-    auto session = m_audio_sessions.find(client->session);
+    auto session = m_audio_sessions.find(
+        audio_service_session_id_locked(m.arg_ptr(0), AudioFacet::ChannelVolume));
     if (session == m_audio_sessions.end()) return E_NOINTERFACE;
     if (count != session->second.channels) {
         // Measured: the caller's dwCount entries are zeroed.
@@ -1525,7 +1607,7 @@ u32 ComCoreManager::channel_audio_volume_get_all_volumes(Marshaler& m) {
         return com::E_INVALIDARG;
     }
     const auto view = session_channel_view(
-        audio_endpoint_volume_locked(client->capture, client->capture_uid).channels, count);
+        audio_endpoint_volume_locked(session->second.capture, session->second.capture_uid).channels, count);
     for (u32 channel = 0; channel < count; ++channel) {
         if (m.write_u32(out + channel * 4u, float_bits(view[channel])).is_err()) {
             return com::E_POINTER;
@@ -1535,7 +1617,7 @@ u32 ComCoreManager::channel_audio_volume_get_all_volumes(Marshaler& m) {
 }
 
 // ---------------------------------------------------------------------------
-// IAudioStreamVolume — the stream's own per-channel levels (no events)
+// IAudioStreamVolume -- the stream's own per-channel levels (no events)
 // ---------------------------------------------------------------------------
 
 u32 ComCoreManager::stream_audio_volume_get_channel_count(Marshaler& m) {
@@ -1632,80 +1714,104 @@ u32 ComCoreManager::stream_audio_volume_get_all_volumes(Marshaler& m) {
 // Exports
 // ---------------------------------------------------------------------------
 
+namespace {
+
+/// IAudioSessionManager, IAudioClock, IAudioSessionControl and the volume
+/// interfaces: each export returns its ComCoreManager method's HRESULT.
+template <u32 (ComCoreManager::*Fn)(Marshaler&)>
+void wasapi_method(Marshaler& m, ComCoreManager& mgr) { m.set_return((mgr.*Fn)(m)); }
+
+constexpr ExportRow<ComCoreManager> kWasapiServiceExports[] = {
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_session_manager_query_interface>>(
+        "Vitreo_AudioSessionManager_QueryInterface", 0, 12),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_session_manager_add_ref>>(
+        "Vitreo_AudioSessionManager_AddRef", 0, 4),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_session_manager_release>>(
+        "Vitreo_AudioSessionManager_Release", 0, 4),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_session_manager_get_control>>(
+        "Vitreo_AudioSessionManager_GetAudioSessionControl", 0, 16),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_session_manager_get_volume>>(
+        "Vitreo_AudioSessionManager_GetSimpleAudioVolume", 0, 16),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_service_query_interface>>(
+        "Vitreo_AudioService_QueryInterface", 0, 12),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_service_add_ref>>(
+        "Vitreo_AudioService_AddRef", 0, 4),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_service_release>>(
+        "Vitreo_AudioService_Release", 0, 4),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_clock_get_frequency>>(
+        "Vitreo_AudioClock_GetFrequency", 0, 8),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_clock_get_position>>(
+        "Vitreo_AudioClock_GetPosition", 0, 12),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_clock_get_characteristics>>(
+        "Vitreo_AudioClock_GetCharacteristics", 0, 8),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_clock2_get_device_position>>(
+        "Vitreo_AudioClock2_GetDevicePosition", 0, 12),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_clock_adjustment_set_sample_rate>>(
+        "Vitreo_AudioClockAdjustment_SetSampleRate", 0, 8),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_session_get_state>>(
+        "Vitreo_AudioSession_GetState", 0, 8),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_session_get_display_name>>(
+        "Vitreo_AudioSession_GetDisplayName", 0, 8),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_session_set_display_name>>(
+        "Vitreo_AudioSession_SetDisplayName", 0, 12),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_session_get_icon_path>>(
+        "Vitreo_AudioSession_GetIconPath", 0, 8),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_session_set_icon_path>>(
+        "Vitreo_AudioSession_SetIconPath", 0, 12),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_session_get_grouping_param>>(
+        "Vitreo_AudioSession_GetGroupingParam", 0, 8),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_session_set_grouping_param>>(
+        "Vitreo_AudioSession_SetGroupingParam", 0, 12),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_session_register_notification>>(
+        "Vitreo_AudioSession_RegisterAudioSessionNotification", 0, 8),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_session_unregister_notification>>(
+        "Vitreo_AudioSession_UnregisterAudioSessionNotification", 0, 8),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_session_get_session_identifier>>(
+        "Vitreo_AudioSession_GetSessionIdentifier", 0, 8),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_session_get_session_instance_identifier>>(
+        "Vitreo_AudioSession_GetSessionInstanceIdentifier", 0, 8),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_session_get_process_id>>(
+        "Vitreo_AudioSession_GetProcessId", 0, 8),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_session_is_system_sounds_session>>(
+        "Vitreo_AudioSession_IsSystemSoundsSession", 0, 4),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_session_set_ducking_preference>>(
+        "Vitreo_AudioSession_SetDuckingPreference", 0, 8),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::simple_audio_volume_set_master_volume>>(
+        "Vitreo_SimpleAudioVolume_SetMasterVolume", 0, 12),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::simple_audio_volume_get_master_volume>>(
+        "Vitreo_SimpleAudioVolume_GetMasterVolume", 0, 8),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::simple_audio_volume_set_mute>>(
+        "Vitreo_SimpleAudioVolume_SetMute", 0, 12),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::simple_audio_volume_get_mute>>(
+        "Vitreo_SimpleAudioVolume_GetMute", 0, 8),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::channel_audio_volume_get_channel_count>>(
+        "Vitreo_ChannelAudioVolume_GetChannelCount", 0, 8),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::channel_audio_volume_set_channel_volume>>(
+        "Vitreo_ChannelAudioVolume_SetChannelVolume", 0, 16),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::channel_audio_volume_get_channel_volume>>(
+        "Vitreo_ChannelAudioVolume_GetChannelVolume", 0, 12),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::channel_audio_volume_set_all_volumes>>(
+        "Vitreo_ChannelAudioVolume_SetAllVolumes", 0, 16),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::channel_audio_volume_get_all_volumes>>(
+        "Vitreo_ChannelAudioVolume_GetAllVolumes", 0, 12),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::stream_audio_volume_get_channel_count>>(
+        "Vitreo_AudioStreamVolume_GetChannelCount", 0, 8),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::stream_audio_volume_set_channel_volume>>(
+        "Vitreo_AudioStreamVolume_SetChannelVolume", 0, 12),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::stream_audio_volume_get_channel_volume>>(
+        "Vitreo_AudioStreamVolume_GetChannelVolume", 0, 12),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::stream_audio_volume_set_all_volumes>>(
+        "Vitreo_AudioStreamVolume_SetAllVolumes", 0, 12),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::stream_audio_volume_get_all_volumes>>(
+        "Vitreo_AudioStreamVolume_GetAllVolumes", 0, 12),
+    row<ComCoreManager, wasapi_method<&ComCoreManager::audio_session_event_worker>>(
+        "Vitreo_AudioSession_EventWorker", 0, 4),
+};
+
+}  // namespace
+
 void append_wasapi_service_exports(DllExports& exports, ComCoreManager& mgr) {
-    struct Method {
-        const char* name;
-        u32 (ComCoreManager::*fn)(Marshaler&);
-        u16 stdcall_bytes;
-    };
-    static constexpr Method kMethods[] = {
-        {"Vitreo_AudioService_QueryInterface", &ComCoreManager::audio_service_query_interface, 12},
-        {"Vitreo_AudioService_AddRef", &ComCoreManager::audio_service_add_ref, 4},
-        {"Vitreo_AudioService_Release", &ComCoreManager::audio_service_release, 4},
-        {"Vitreo_AudioClock_GetFrequency", &ComCoreManager::audio_clock_get_frequency, 8},
-        {"Vitreo_AudioClock_GetPosition", &ComCoreManager::audio_clock_get_position, 12},
-        {"Vitreo_AudioClock_GetCharacteristics",
-         &ComCoreManager::audio_clock_get_characteristics, 8},
-        {"Vitreo_AudioClock2_GetDevicePosition",
-         &ComCoreManager::audio_clock2_get_device_position, 12},
-        {"Vitreo_AudioClockAdjustment_SetSampleRate",
-         &ComCoreManager::audio_clock_adjustment_set_sample_rate, 8},
-        {"Vitreo_AudioSession_GetState", &ComCoreManager::audio_session_get_state, 8},
-        {"Vitreo_AudioSession_GetDisplayName", &ComCoreManager::audio_session_get_display_name, 8},
-        {"Vitreo_AudioSession_SetDisplayName", &ComCoreManager::audio_session_set_display_name, 12},
-        {"Vitreo_AudioSession_GetIconPath", &ComCoreManager::audio_session_get_icon_path, 8},
-        {"Vitreo_AudioSession_SetIconPath", &ComCoreManager::audio_session_set_icon_path, 12},
-        {"Vitreo_AudioSession_GetGroupingParam",
-         &ComCoreManager::audio_session_get_grouping_param, 8},
-        {"Vitreo_AudioSession_SetGroupingParam",
-         &ComCoreManager::audio_session_set_grouping_param, 12},
-        {"Vitreo_AudioSession_RegisterAudioSessionNotification",
-         &ComCoreManager::audio_session_register_notification, 8},
-        {"Vitreo_AudioSession_UnregisterAudioSessionNotification",
-         &ComCoreManager::audio_session_unregister_notification, 8},
-        {"Vitreo_AudioSession_GetSessionIdentifier",
-         &ComCoreManager::audio_session_get_session_identifier, 8},
-        {"Vitreo_AudioSession_GetSessionInstanceIdentifier",
-         &ComCoreManager::audio_session_get_session_instance_identifier, 8},
-        {"Vitreo_AudioSession_GetProcessId", &ComCoreManager::audio_session_get_process_id, 8},
-        {"Vitreo_AudioSession_IsSystemSoundsSession",
-         &ComCoreManager::audio_session_is_system_sounds_session, 4},
-        {"Vitreo_AudioSession_SetDuckingPreference",
-         &ComCoreManager::audio_session_set_ducking_preference, 8},
-        {"Vitreo_SimpleAudioVolume_SetMasterVolume",
-         &ComCoreManager::simple_audio_volume_set_master_volume, 12},
-        {"Vitreo_SimpleAudioVolume_GetMasterVolume",
-         &ComCoreManager::simple_audio_volume_get_master_volume, 8},
-        {"Vitreo_SimpleAudioVolume_SetMute", &ComCoreManager::simple_audio_volume_set_mute, 12},
-        {"Vitreo_SimpleAudioVolume_GetMute", &ComCoreManager::simple_audio_volume_get_mute, 8},
-        {"Vitreo_ChannelAudioVolume_GetChannelCount",
-         &ComCoreManager::channel_audio_volume_get_channel_count, 8},
-        {"Vitreo_ChannelAudioVolume_SetChannelVolume",
-         &ComCoreManager::channel_audio_volume_set_channel_volume, 16},
-        {"Vitreo_ChannelAudioVolume_GetChannelVolume",
-         &ComCoreManager::channel_audio_volume_get_channel_volume, 12},
-        {"Vitreo_ChannelAudioVolume_SetAllVolumes",
-         &ComCoreManager::channel_audio_volume_set_all_volumes, 16},
-        {"Vitreo_ChannelAudioVolume_GetAllVolumes",
-         &ComCoreManager::channel_audio_volume_get_all_volumes, 12},
-        {"Vitreo_AudioStreamVolume_GetChannelCount",
-         &ComCoreManager::stream_audio_volume_get_channel_count, 8},
-        {"Vitreo_AudioStreamVolume_SetChannelVolume",
-         &ComCoreManager::stream_audio_volume_set_channel_volume, 12},
-        {"Vitreo_AudioStreamVolume_GetChannelVolume",
-         &ComCoreManager::stream_audio_volume_get_channel_volume, 12},
-        {"Vitreo_AudioStreamVolume_SetAllVolumes",
-         &ComCoreManager::stream_audio_volume_set_all_volumes, 12},
-        {"Vitreo_AudioStreamVolume_GetAllVolumes",
-         &ComCoreManager::stream_audio_volume_get_all_volumes, 12},
-        {"Vitreo_AudioSession_EventWorker", &ComCoreManager::audio_session_event_worker, 4},
-    };
-    for (const Method& method : kMethods) {
-        exports.entries.push_back(ExportEntry{
-            method.name, 0,
-            [&mgr, fn = method.fn](Marshaler& m) { m.set_return((mgr.*fn)(m)); },
-            method.stdcall_bytes});
-    }
+    append_rows(exports, kWasapiServiceExports, mgr);
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::ole32

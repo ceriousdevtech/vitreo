@@ -3,12 +3,12 @@
 
 #include "iphlpapi_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline iphlpapi {
 
 namespace {
 
 /// MIB_IF_ROW2 image of one host interface (if_row2_contract.inc offsets).
-[[nodiscard]] std::array<u8, kIfRow2Size> if_row2_image(const iphlp::HostInterface& i) {
+[[nodiscard]] std::array<u8, kIfRow2Size> if_row2_image(const iphlp::HostInterface& i, bool statistics = true) {
     std::array<u8, kIfRow2Size> row{};
     auto put32 = [&](u32 off, u64 v) { const u32 n = static_cast<u32>(v); std::memcpy(row.data() + off, &n, 4); };
     auto put64 = [&](u32 off, u64 v) { std::memcpy(row.data() + off, &v, 8); };
@@ -50,7 +50,7 @@ namespace {
     // broadcast octets), OutDiscards and OutQLen are counters the host does
     // not keep: they read 0, as Windows reports counters a miniport does not
     // supply.
-    if (!i.loopback) {
+    if (!i.loopback && statistics) {
         put64(kIfRow2InOctets, i.counters.in_octets);
         put64(kIfRow2InUcastPkts, i.counters.in_ucast);
         put64(kIfRow2InNUcastPkts, i.counters.in_nucast);
@@ -105,7 +105,27 @@ void IphlpapiManager::impl_GetIfTable2(Marshaler& m) {
     // NETIO_STATUS GetIfTable2(PMIB_IF_TABLE2 *Table)
     // https://learn.microsoft.com/en-us/windows/win32/api/netioapi/nf-netioapi-getiftable2
     // The table is allocated for the caller and released with FreeMibTable.
-    const GuestAddr out = m.arg_ptr(0);
+    if_table2(m, m.arg_ptr(0), true);
+}
+
+void IphlpapiManager::impl_GetIfTable2Ex(Marshaler& m) {
+    // NETIO_STATUS GetIfTable2Ex(MIB_IF_TABLE_LEVEL Level, PMIB_IF_TABLE2 *Table)
+    // (Learn; tools/oracle_probe/iftable2ex_ftime_s_probe.c, x86 = x64):
+    // MibIfTableNormal (0) and MibIfTableRaw (1) are GetIfTable2's table (the
+    // host reports its counters directly either way);
+    // MibIfTableNormalWithoutStatistics (2) leaves the statistics 0; any other
+    // level is ERROR_INVALID_PARAMETER with the last error and *Table
+    // untouched. A NULL Table faults on Windows.
+    const u32 level = m.arg32(0);
+    const GuestAddr out = m.arg_ptr(1);
+    if (level > 2) {
+        m.set_return(ERROR_INVALID_PARAMETER);
+        return;
+    }
+    if_table2(m, out, level != 2);
+}
+
+void IphlpapiManager::if_table2(Marshaler& m, GuestAddr out, bool statistics) {
     const bool wide = m.cpu_is_64bit();
     if (out == 0 || !m.memory().guest_can_write(out, wide ? 8 : 4)) {
         m.set_return(ERROR_INVALID_PARAMETER);
@@ -127,7 +147,7 @@ void IphlpapiManager::impl_GetIfTable2(Marshaler& m) {
     const u32 count = static_cast<u32>(snapshot.interfaces.size());
     std::memcpy(image.data(), &count, 4);
     for (usize i = 0; i < snapshot.interfaces.size(); ++i) {
-        const auto row = if_row2_image(snapshot.interfaces[i]);
+        const auto row = if_row2_image(snapshot.interfaces[i], statistics);
         std::memcpy(image.data() + header + i * kIfRow2Size, row.data(), row.size());
     }
     const u64 table = m_heap->heap_alloc(m_heap->get_process_heap(), 0, image.size());
@@ -150,4 +170,4 @@ void IphlpapiManager::impl_FreeMibTable(Marshaler& m) {
     m.set_return(0u);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::iphlpapi

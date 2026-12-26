@@ -4,11 +4,11 @@
 //
 // Integration checklist (modifications to existing files):
 //
-// 1. exec_ops.hpp — add declaration:
+// 1. exec_ops.hpp -- add declaration:
 //      [[nodiscard]] ExecResult exec_sse_conv(ExecContext& ctx,
 //          const DecodedInstruction& instr) noexcept;
 //
-// 2. interpreter.cpp — add cases in execute_instruction switch:
+// 2. interpreter.cpp -- add cases in execute_instruction switch:
 //      case Opcode::CVTSI2SS_XMM_RM32: case Opcode::CVTSI2SS_XMM_RM64:
 //      case Opcode::CVTSI2SD_XMM_RM32: case Opcode::CVTSI2SD_XMM_RM64:
 //      case Opcode::CVTSS2SI_R32_XMMM32: case Opcode::CVTSS2SI_R64_XMMM32:
@@ -22,7 +22,7 @@
 //      case Opcode::CVTTPD2DQ_XMM_XMMM128: case Opcode::CVTTPS2DQ_XMM_XMMM128:
 //          return exec_sse_conv(ctx, instr);
 //
-// 3. src/CMakeLists.txt — add to vitreo_cpu_interpreter sources:
+// 3. src/CMakeLists.txt -- add to vitreo_cpu_interpreter sources:
 //      cpu/interpreter/ops/sse_conv.cpp
 
 #include "exec_ops.hpp"
@@ -189,92 +189,57 @@ static Result<i64, Error> read_rm64(ExecContext& ctx, const Operand& op) noexcep
     return (std::fmod(lower, 2.0) == 0.0) ? lower : lower + 1.0;
 }
 
-/// Convert f32 → i32 with rounding (lrintf). Returns 0x80000000 on overflow/NaN.
+/// Float → integer: round by MXCSR.RC or toward zero, then test the rounded
+/// value against the destination's range. A NaN or a value outside it raises
+/// Invalid alone and gives the integer indefinite; an inexact one Precision
+/// (Intel SDM Vol. 2 CVTSD2SI; tools/oracle_probe/sse_convert_flags_probe.c).
+template <typename Int, typename F>
+static Int cvt_fp_to_int(F src, bool truncate, u32& mxcsr) noexcept {
+    const SseNoDenormalFlag scope;
+    const double val = src;
+    // Exact in double for either width: -2^(N-1) and 2^(N-1).
+    constexpr double low = static_cast<double>(std::numeric_limits<Int>::min());
+    if (!sse_is_nan(val)) {
+        const double r = truncate ? std::trunc(val) : sse_round_by_mxcsr(val, mxcsr);
+        if (r >= low && r < -low) {
+            const Int result = static_cast<Int>(r);
+            sse_cvt_int_pe(val, result);
+            return result;
+        }
+    }
+    sse_raise_invalid();
+    return std::numeric_limits<Int>::min();
+}
+
+/// Precision of a double → float FCVT. Under FPCR.AH the host raises x86's
+/// flags itself; without it a result FZ flushes to zero is not inexact.
+static void narrow_pe(f64 src, f32 dst) noexcept {
+    if (!math::sse_alternate_nan_handling()) sse_cvt_narrow_pe(src, dst);
+}
+
 static i32 cvt_f32_to_i32_round(f32 val, u32& mxcsr) noexcept {
-    if (std::isnan(val) || val >= static_cast<f32>(INT32_MAX) + 1.0f ||
-        val < static_cast<f32>(INT32_MIN)) {
-        return static_cast<i32>(0x80000000u);
-    }
-    const i32 r = static_cast<i32>(sse_round_by_mxcsr(val, mxcsr));
-    sse_cvt_int_pe(val, r, mxcsr);
-    return r;
+    return cvt_fp_to_int<i32>(val, false, mxcsr);
 }
-
-/// Convert f64 → i32 with rounding (lrint). Returns 0x80000000 on overflow/NaN.
 static i32 cvt_f64_to_i32_round(f64 val, u32& mxcsr) noexcept {
-    if (std::isnan(val) || val >= static_cast<f64>(INT32_MAX) + 1.0 ||
-        val < static_cast<f64>(INT32_MIN)) {
-        return static_cast<i32>(0x80000000u);
-    }
-    const i32 r = static_cast<i32>(sse_round_by_mxcsr(val, mxcsr));
-    sse_cvt_int_pe(val, r, mxcsr);
-    return r;
+    return cvt_fp_to_int<i32>(val, false, mxcsr);
 }
-
-/// Convert f32 → i64 with rounding. Returns 0x8000000000000000 on overflow/NaN.
 static i64 cvt_f32_to_i64_round(f32 val, u32& mxcsr) noexcept {
-    if (std::isnan(val) || val >= static_cast<f32>(INT64_MAX) ||
-        val < static_cast<f32>(INT64_MIN)) {
-        return static_cast<i64>(0x8000000000000000ull);
-    }
-    const i64 r = static_cast<i64>(sse_round_by_mxcsr(val, mxcsr));
-    sse_cvt_int_pe(val, r, mxcsr);
-    return r;
+    return cvt_fp_to_int<i64>(val, false, mxcsr);
 }
-
-/// Convert f64 → i64 with rounding. Returns 0x8000000000000000 on overflow/NaN.
 static i64 cvt_f64_to_i64_round(f64 val, u32& mxcsr) noexcept {
-    if (std::isnan(val) || val >= static_cast<f64>(INT64_MAX) ||
-        val < static_cast<f64>(INT64_MIN)) {
-        return static_cast<i64>(0x8000000000000000ull);
-    }
-    const i64 r = static_cast<i64>(sse_round_by_mxcsr(val, mxcsr));
-    sse_cvt_int_pe(val, r, mxcsr);
-    return r;
+    return cvt_fp_to_int<i64>(val, false, mxcsr);
 }
-
-/// Convert f32 → i32 with truncation. Returns 0x80000000 on overflow/NaN.
 static i32 cvt_f32_to_i32_trunc(f32 val, u32& mxcsr) noexcept {
-    if (std::isnan(val) || val >= static_cast<f32>(INT32_MAX) + 1.0f ||
-        val < static_cast<f32>(INT32_MIN)) {
-        return static_cast<i32>(0x80000000u);
-    }
-    const i32 r = static_cast<i32>(std::truncf(val));
-    sse_cvt_int_pe(val, r, mxcsr);
-    return r;
+    return cvt_fp_to_int<i32>(val, true, mxcsr);
 }
-
-/// Convert f64 → i32 with truncation. Returns 0x80000000 on overflow/NaN.
 static i32 cvt_f64_to_i32_trunc(f64 val, u32& mxcsr) noexcept {
-    if (std::isnan(val) || val >= static_cast<f64>(INT32_MAX) + 1.0 ||
-        val < static_cast<f64>(INT32_MIN)) {
-        return static_cast<i32>(0x80000000u);
-    }
-    const i32 r = static_cast<i32>(std::trunc(val));
-    sse_cvt_int_pe(val, r, mxcsr);
-    return r;
+    return cvt_fp_to_int<i32>(val, true, mxcsr);
 }
-
-/// Convert f32 → i64 with truncation. Returns 0x8000000000000000 on overflow/NaN.
 static i64 cvt_f32_to_i64_trunc(f32 val, u32& mxcsr) noexcept {
-    if (std::isnan(val) || val >= static_cast<f32>(INT64_MAX) ||
-        val < static_cast<f32>(INT64_MIN)) {
-        return static_cast<i64>(0x8000000000000000ull);
-    }
-    const i64 r = static_cast<i64>(std::truncf(val));
-    sse_cvt_int_pe(val, r, mxcsr);
-    return r;
+    return cvt_fp_to_int<i64>(val, true, mxcsr);
 }
-
-/// Convert f64 → i64 with truncation. Returns 0x8000000000000000 on overflow/NaN.
 static i64 cvt_f64_to_i64_trunc(f64 val, u32& mxcsr) noexcept {
-    if (std::isnan(val) || val >= static_cast<f64>(INT64_MAX) ||
-        val < static_cast<f64>(INT64_MIN)) {
-        return static_cast<i64>(0x8000000000000000ull);
-    }
-    const i64 r = static_cast<i64>(std::trunc(val));
-    sse_cvt_int_pe(val, r, mxcsr);
-    return r;
+    return cvt_fp_to_int<i64>(val, true, mxcsr);
 }
 
 /// Generic GP-fault helper
@@ -287,6 +252,165 @@ static ExecResult gp_fault(ExecContext& ctx) noexcept {
 static ExecResult simd_fault(ExecContext& ctx) noexcept {
     ctx.exception = CpuException::SimdFloatingPoint;
     return ExecResult::Exception;
+}
+
+// ============================================================================
+// Packed conversion forms (one per exec_sse_conv case)
+// ============================================================================
+
+[[gnu::always_inline]] static inline ExecResult exec_cvtps2dq(
+    ExecContext& ctx, const Operand& dst_op, const Operand& src_op, u32& mxcsr,
+    bool aligned_form) noexcept {
+    auto src = read_pack(ctx, src_op, aligned_form);
+    if (!src) return simd_fault(ctx);
+    auto& dst = get_xmm(ctx, dst_op.reg);
+    for (int i = 0; i < 4; ++i) {
+        dst.i32_[i] = cvt_f32_to_i32_round(src.value().f32_[i], mxcsr);
+    }
+    return ExecResult::Continue;
+}
+
+[[gnu::always_inline]] static inline ExecResult exec_cvtdq2ps(
+    ExecContext& ctx, const Operand& dst_op, const Operand& src_op, u32& mxcsr,
+    bool aligned_form) noexcept {
+    auto src = read_pack(ctx, src_op, aligned_form);
+    if (!src) return simd_fault(ctx);
+    auto& dst = get_xmm(ctx, dst_op.reg);
+    for (int i = 0; i < 4; ++i) {
+        const f32 narrow = static_cast<f32>(src.value().i32_[i]);
+        dst.f32_[i] = narrow;
+    }
+    return ExecResult::Continue;
+}
+
+[[gnu::always_inline]] static inline ExecResult exec_cvttps2dq(
+    ExecContext& ctx, const Operand& dst_op, const Operand& src_op, u32& mxcsr,
+    bool aligned_form) noexcept {
+    auto src = read_pack(ctx, src_op, aligned_form);
+    if (!src) return simd_fault(ctx);
+    auto& dst = get_xmm(ctx, dst_op.reg);
+    for (int i = 0; i < 4; ++i) {
+        dst.i32_[i] = cvt_f32_to_i32_trunc(src.value().f32_[i], mxcsr);
+    }
+    return ExecResult::Continue;
+}
+
+[[gnu::always_inline]] static inline ExecResult exec_cvtpd2dq(
+    ExecContext& ctx, const Operand& dst_op, const Operand& src_op, u32& mxcsr,
+    bool aligned_form) noexcept {
+    auto src = read_pack(ctx, src_op, aligned_form);
+    if (!src) return simd_fault(ctx);
+    auto& dst = get_xmm(ctx, dst_op.reg);
+    dst.i32_[0] = cvt_f64_to_i32_round(src.value().f64_[0], mxcsr);
+    dst.i32_[1] = cvt_f64_to_i32_round(src.value().f64_[1], mxcsr);
+    dst.u64_[1] = 0;  // zero upper 64 bits
+    return ExecResult::Continue;
+}
+
+[[gnu::always_inline]] static inline ExecResult exec_cvttpd2dq(
+    ExecContext& ctx, const Operand& dst_op, const Operand& src_op, u32& mxcsr,
+    bool aligned_form) noexcept {
+    auto src = read_pack(ctx, src_op, aligned_form);
+    if (!src) return simd_fault(ctx);
+    auto& dst = get_xmm(ctx, dst_op.reg);
+    dst.i32_[0] = cvt_f64_to_i32_trunc(src.value().f64_[0], mxcsr);
+    dst.i32_[1] = cvt_f64_to_i32_trunc(src.value().f64_[1], mxcsr);
+    dst.u64_[1] = 0;  // zero upper 64 bits
+    return ExecResult::Continue;
+}
+
+[[gnu::always_inline]] static inline ExecResult exec_cvtdq2pd(
+    ExecContext& ctx, const Operand& dst_op, const Operand& src_op) noexcept {
+    auto src = read_pack64(ctx, src_op);
+    if (!src) return simd_fault(ctx);
+    auto& dst = get_xmm(ctx, dst_op.reg);
+    // Read the two i32 values before writing (src and dst may alias)
+    i32 v0 = src.value().i32_[0];
+    i32 v1 = src.value().i32_[1];
+    dst.f64_[0] = static_cast<f64>(v0);
+    dst.f64_[1] = static_cast<f64>(v1);
+    return ExecResult::Continue;
+}
+
+[[gnu::always_inline]] static inline ExecResult exec_cvtps2pd(
+    ExecContext& ctx, const Operand& dst_op, const Operand& src_op) noexcept {
+    auto src = read_pack64(ctx, src_op);
+    if (!src) return simd_fault(ctx);
+    auto& dst = get_xmm(ctx, dst_op.reg);
+    // Read the two f32 values before writing (src and dst may alias)
+    f32 v0 = src.value().f32_[0];
+    f32 v1 = src.value().f32_[1];
+    dst.f64_[0] = static_cast<f64>(v0);
+    dst.f64_[1] = static_cast<f64>(v1);
+    return ExecResult::Continue;
+}
+
+[[gnu::always_inline]] static inline ExecResult exec_cvtpd2ps(
+    ExecContext& ctx, const Operand& dst_op, const Operand& src_op, u32& mxcsr,
+    bool aligned_form) noexcept {
+    auto src = read_pack(ctx, src_op, aligned_form);
+    if (!src) return simd_fault(ctx);
+    auto& dst = get_xmm(ctx, dst_op.reg);
+    const f32 n0 = static_cast<f32>(src.value().f64_[0]);
+    const f32 n1 = static_cast<f32>(src.value().f64_[1]);
+    narrow_pe(src.value().f64_[0], n0);
+    narrow_pe(src.value().f64_[1], n1);
+    dst.f32_[0] = n0;
+    dst.f32_[1] = n1;
+    dst.u64_[1] = 0;  // zero upper 64 bits
+    return ExecResult::Continue;
+}
+
+[[gnu::always_inline]] static inline ExecResult exec_cvtpi2ps(
+    ExecContext& ctx, const Operand& dst_op, const Operand& src_op) noexcept {
+    auto src = read_mmm64(ctx, src_op);
+    if (!src) return simd_fault(ctx);
+    i32 v0 = static_cast<i32>(static_cast<u32>(src.value()));
+    i32 v1 = static_cast<i32>(static_cast<u32>(src.value() >> 32));
+    auto& dst = get_xmm(ctx, dst_op.reg);
+    dst.f32_[0] = static_cast<f32>(v0);
+    dst.f32_[1] = static_cast<f32>(v1);
+    return ExecResult::Continue;
+}
+
+[[gnu::always_inline]] static inline ExecResult exec_cvtpi2pd(
+    ExecContext& ctx, const Operand& dst_op, const Operand& src_op) noexcept {
+    auto src = read_mmm64(ctx, src_op);
+    if (!src) return simd_fault(ctx);
+    i32 v0 = static_cast<i32>(static_cast<u32>(src.value()));
+    i32 v1 = static_cast<i32>(static_cast<u32>(src.value() >> 32));
+    auto& dst = get_xmm(ctx, dst_op.reg);
+    dst.f64_[0] = static_cast<f64>(v0);
+    dst.f64_[1] = static_cast<f64>(v1);
+    return ExecResult::Continue;
+}
+
+[[gnu::always_inline]] static inline ExecResult exec_cvtps2pi(
+    ExecContext& ctx, const DecodedInstruction& instr, const Operand& dst_op,
+    const Operand& src_op, u32& mxcsr) noexcept {
+    auto src = read_pack64(ctx, src_op);
+    if (!src) return simd_fault(ctx);
+    const bool truncate = instr.opcode == Opcode::CVTTPS2PI_MM_XMMM64;
+    i32 v0 = truncate ? cvt_f32_to_i32_trunc(src.value().f32_[0], mxcsr)
+                      : cvt_f32_to_i32_round(src.value().f32_[0], mxcsr);
+    i32 v1 = truncate ? cvt_f32_to_i32_trunc(src.value().f32_[1], mxcsr)
+                      : cvt_f32_to_i32_round(src.value().f32_[1], mxcsr);
+    write_mm(ctx, dst_op.reg, pack_i32_pair(v0, v1));
+    return ExecResult::Continue;
+}
+
+[[gnu::always_inline]] static inline ExecResult exec_cvtpd2pi(
+    ExecContext& ctx, const DecodedInstruction& instr, const Operand& dst_op,
+    const Operand& src_op, u32& mxcsr, bool aligned_form) noexcept {
+    auto src = read_pack(ctx, src_op, aligned_form);
+    if (!src) return simd_fault(ctx);
+    const bool truncate = instr.opcode == Opcode::CVTTPD2PI_MM_XMMM128;
+    i32 v0 = truncate ? cvt_f64_to_i32_trunc(src.value().f64_[0], mxcsr)
+                      : cvt_f64_to_i32_round(src.value().f64_[0], mxcsr);
+    i32 v1 = truncate ? cvt_f64_to_i32_trunc(src.value().f64_[1], mxcsr)
+                      : cvt_f64_to_i32_round(src.value().f64_[1], mxcsr);
+    write_mm(ctx, dst_op.reg, pack_i32_pair(v0, v1));
+    return ExecResult::Continue;
 }
 
 // ============================================================================
@@ -318,7 +442,6 @@ ExecResult exec_sse_conv(ExecContext& ctx, const DecodedInstruction& instr) noex
         auto src = read_rm32(ctx, src_op);
         if (!src) return simd_fault(ctx);
         const f32 narrow = static_cast<f32>(src.value());
-        sse_cvt_int_to_f32_pe(src.value(), narrow, mxcsr);
         get_xmm(ctx, dst_op.reg).f32_[0] = narrow;
         return ExecResult::Continue;
     }
@@ -326,7 +449,6 @@ ExecResult exec_sse_conv(ExecContext& ctx, const DecodedInstruction& instr) noex
         auto src = read_rm64(ctx, src_op);
         if (!src) return simd_fault(ctx);
         const f32 narrow = static_cast<f32>(src.value());
-        sse_cvt_int_to_f32_pe(src.value(), narrow, mxcsr);
         get_xmm(ctx, dst_op.reg).f32_[0] = narrow;
         return ExecResult::Continue;
     }
@@ -436,7 +558,7 @@ ExecResult exec_sse_conv(ExecContext& ctx, const DecodedInstruction& instr) noex
         auto src = read_sd(ctx, src_op);
         if (!src) return simd_fault(ctx);
         const f32 narrow = static_cast<f32>(src.value());
-        sse_cvt_narrow_pe(src.value(), narrow, mxcsr);
+        narrow_pe(src.value(), narrow);
         get_xmm(ctx, dst_op.reg).f32_[0] = narrow;
         return ExecResult::Continue;
     }
@@ -445,142 +567,70 @@ ExecResult exec_sse_conv(ExecContext& ctx, const DecodedInstruction& instr) noex
     // CVTPS2DQ: 4×f32 → 4×i32 (rounding)
     // ========================================================================
     case Opcode::CVTPS2DQ_XMM_XMMM128: {
-        auto src = read_pack(ctx, src_op, aligned_form);
-        if (!src) return simd_fault(ctx);
-        auto& dst = get_xmm(ctx, dst_op.reg);
-        for (int i = 0; i < 4; ++i) {
-            dst.i32_[i] = cvt_f32_to_i32_round(src.value().f32_[i], mxcsr);
-        }
-        return ExecResult::Continue;
+        return exec_cvtps2dq(ctx, dst_op, src_op, mxcsr, aligned_form);
     }
 
     // ========================================================================
     // CVTDQ2PS: 4×i32 → 4×f32
     // ========================================================================
     case Opcode::CVTDQ2PS_XMM_XMMM128: {
-        auto src = read_pack(ctx, src_op, aligned_form);
-        if (!src) return simd_fault(ctx);
-        auto& dst = get_xmm(ctx, dst_op.reg);
-        for (int i = 0; i < 4; ++i) {
-            const f32 narrow = static_cast<f32>(src.value().i32_[i]);
-            sse_cvt_int_to_f32_pe(src.value().i32_[i], narrow, mxcsr);
-            dst.f32_[i] = narrow;
-        }
-        return ExecResult::Continue;
+        return exec_cvtdq2ps(ctx, dst_op, src_op, mxcsr, aligned_form);
     }
 
     // ========================================================================
     // CVTTPS2DQ: 4×f32 → 4×i32 (truncation)
     // ========================================================================
     case Opcode::CVTTPS2DQ_XMM_XMMM128: {
-        auto src = read_pack(ctx, src_op, aligned_form);
-        if (!src) return simd_fault(ctx);
-        auto& dst = get_xmm(ctx, dst_op.reg);
-        for (int i = 0; i < 4; ++i) {
-            dst.i32_[i] = cvt_f32_to_i32_trunc(src.value().f32_[i], mxcsr);
-        }
-        return ExecResult::Continue;
+        return exec_cvttps2dq(ctx, dst_op, src_op, mxcsr, aligned_form);
     }
 
     // ========================================================================
     // CVTPD2DQ: 2×f64 → 2×i32 in low 64 bits, zero upper 64
     // ========================================================================
     case Opcode::CVTPD2DQ_XMM_XMMM128: {
-        auto src = read_pack(ctx, src_op, aligned_form);
-        if (!src) return simd_fault(ctx);
-        auto& dst = get_xmm(ctx, dst_op.reg);
-        dst.i32_[0] = cvt_f64_to_i32_round(src.value().f64_[0], mxcsr);
-        dst.i32_[1] = cvt_f64_to_i32_round(src.value().f64_[1], mxcsr);
-        dst.u64_[1] = 0;  // zero upper 64 bits
-        return ExecResult::Continue;
+        return exec_cvtpd2dq(ctx, dst_op, src_op, mxcsr, aligned_form);
     }
 
     // ========================================================================
     // CVTTPD2DQ: 2×f64 → 2×i32 in low 64 bits (truncation), zero upper 64
     // ========================================================================
     case Opcode::CVTTPD2DQ_XMM_XMMM128: {
-        auto src = read_pack(ctx, src_op, aligned_form);
-        if (!src) return simd_fault(ctx);
-        auto& dst = get_xmm(ctx, dst_op.reg);
-        dst.i32_[0] = cvt_f64_to_i32_trunc(src.value().f64_[0], mxcsr);
-        dst.i32_[1] = cvt_f64_to_i32_trunc(src.value().f64_[1], mxcsr);
-        dst.u64_[1] = 0;  // zero upper 64 bits
-        return ExecResult::Continue;
+        return exec_cvttpd2dq(ctx, dst_op, src_op, mxcsr, aligned_form);
     }
 
     // ========================================================================
     // CVTDQ2PD: 2×i32 from low 64 → 2×f64
     // ========================================================================
     case Opcode::CVTDQ2PD_XMM_XMMM64: {
-        auto src = read_pack64(ctx, src_op);
-        if (!src) return simd_fault(ctx);
-        auto& dst = get_xmm(ctx, dst_op.reg);
-        // Read the two i32 values before writing (src and dst may alias)
-        i32 v0 = src.value().i32_[0];
-        i32 v1 = src.value().i32_[1];
-        dst.f64_[0] = static_cast<f64>(v0);
-        dst.f64_[1] = static_cast<f64>(v1);
-        return ExecResult::Continue;
+        return exec_cvtdq2pd(ctx, dst_op, src_op);
     }
 
     // ========================================================================
     // CVTPS2PD: 2×f32 from low 64 → 2×f64
     // ========================================================================
     case Opcode::CVTPS2PD_XMM_XMMM64: {
-        auto src = read_pack64(ctx, src_op);
-        if (!src) return simd_fault(ctx);
-        auto& dst = get_xmm(ctx, dst_op.reg);
-        // Read the two f32 values before writing (src and dst may alias)
-        f32 v0 = src.value().f32_[0];
-        f32 v1 = src.value().f32_[1];
-        dst.f64_[0] = static_cast<f64>(v0);
-        dst.f64_[1] = static_cast<f64>(v1);
-        return ExecResult::Continue;
+        return exec_cvtps2pd(ctx, dst_op, src_op);
     }
 
     // ========================================================================
     // CVTPD2PS: 2×f64 → 2×f32 in low 64, zero upper 64
     // ========================================================================
     case Opcode::CVTPD2PS_XMM_XMMM128: {
-        auto src = read_pack(ctx, src_op, aligned_form);
-        if (!src) return simd_fault(ctx);
-        auto& dst = get_xmm(ctx, dst_op.reg);
-        const f32 n0 = static_cast<f32>(src.value().f64_[0]);
-        const f32 n1 = static_cast<f32>(src.value().f64_[1]);
-        sse_cvt_narrow_pe(src.value().f64_[0], n0, mxcsr);
-        sse_cvt_narrow_pe(src.value().f64_[1], n1, mxcsr);
-        dst.f32_[0] = n0;
-        dst.f32_[1] = n1;
-        dst.u64_[1] = 0;  // zero upper 64 bits
-        return ExecResult::Continue;
+        return exec_cvtpd2ps(ctx, dst_op, src_op, mxcsr, aligned_form);
     }
 
     // ========================================================================
     // CVTPI2PS: 2×i32 from MM → 2×f32 in low 64 of XMM, upper 64 unchanged
     // ========================================================================
     case Opcode::CVTPI2PS_XMM_MMM64: {
-        auto src = read_mmm64(ctx, src_op);
-        if (!src) return simd_fault(ctx);
-        i32 v0 = static_cast<i32>(static_cast<u32>(src.value()));
-        i32 v1 = static_cast<i32>(static_cast<u32>(src.value() >> 32));
-        auto& dst = get_xmm(ctx, dst_op.reg);
-        dst.f32_[0] = static_cast<f32>(v0);
-        dst.f32_[1] = static_cast<f32>(v1);
-        return ExecResult::Continue;
+        return exec_cvtpi2ps(ctx, dst_op, src_op);
     }
 
     // ========================================================================
     // CVTPI2PD: 2×i32 from MM → 2×f64 (writes all 128 bits)
     // ========================================================================
     case Opcode::CVTPI2PD_XMM_MMM64: {
-        auto src = read_mmm64(ctx, src_op);
-        if (!src) return simd_fault(ctx);
-        i32 v0 = static_cast<i32>(static_cast<u32>(src.value()));
-        i32 v1 = static_cast<i32>(static_cast<u32>(src.value() >> 32));
-        auto& dst = get_xmm(ctx, dst_op.reg);
-        dst.f64_[0] = static_cast<f64>(v0);
-        dst.f64_[1] = static_cast<f64>(v1);
-        return ExecResult::Continue;
+        return exec_cvtpi2pd(ctx, dst_op, src_op);
     }
 
     // ========================================================================
@@ -588,15 +638,7 @@ ExecResult exec_sse_conv(ExecContext& ctx, const DecodedInstruction& instr) noex
     // ========================================================================
     case Opcode::CVTPS2PI_MM_XMMM64:
     case Opcode::CVTTPS2PI_MM_XMMM64: {
-        auto src = read_pack64(ctx, src_op);
-        if (!src) return simd_fault(ctx);
-        const bool truncate = instr.opcode == Opcode::CVTTPS2PI_MM_XMMM64;
-        i32 v0 = truncate ? cvt_f32_to_i32_trunc(src.value().f32_[0], mxcsr)
-                          : cvt_f32_to_i32_round(src.value().f32_[0], mxcsr);
-        i32 v1 = truncate ? cvt_f32_to_i32_trunc(src.value().f32_[1], mxcsr)
-                          : cvt_f32_to_i32_round(src.value().f32_[1], mxcsr);
-        write_mm(ctx, dst_op.reg, pack_i32_pair(v0, v1));
-        return ExecResult::Continue;
+        return exec_cvtps2pi(ctx, instr, dst_op, src_op, mxcsr);
     }
 
     // ========================================================================
@@ -604,15 +646,7 @@ ExecResult exec_sse_conv(ExecContext& ctx, const DecodedInstruction& instr) noex
     // ========================================================================
     case Opcode::CVTPD2PI_MM_XMMM128:
     case Opcode::CVTTPD2PI_MM_XMMM128: {
-        auto src = read_pack(ctx, src_op, aligned_form);
-        if (!src) return simd_fault(ctx);
-        const bool truncate = instr.opcode == Opcode::CVTTPD2PI_MM_XMMM128;
-        i32 v0 = truncate ? cvt_f64_to_i32_trunc(src.value().f64_[0], mxcsr)
-                          : cvt_f64_to_i32_round(src.value().f64_[0], mxcsr);
-        i32 v1 = truncate ? cvt_f64_to_i32_trunc(src.value().f64_[1], mxcsr)
-                          : cvt_f64_to_i32_round(src.value().f64_[1], mxcsr);
-        write_mm(ctx, dst_op.reg, pack_i32_pair(v0, v1));
-        return ExecResult::Continue;
+        return exec_cvtpd2pi(ctx, instr, dst_op, src_op, mxcsr, aligned_form);
     }
 
     default:

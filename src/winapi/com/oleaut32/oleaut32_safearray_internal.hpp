@@ -14,7 +14,7 @@
 
 #include <vitreo/common.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline oleaut32 {
 
 namespace {
 
@@ -106,4 +106,4 @@ struct SaHeader {
 
 } // namespace
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::oleaut32

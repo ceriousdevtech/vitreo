@@ -1,0 +1,108 @@
+== x86
+insertcol0 ret=00000000 err=0000dead
+insertcol1 ret=00000001 err=0000dead
+insertcol_far ret=00000002 err=0000dead
+col2 sub=0 fmt=16384
+col0 fmt after right=16385
+insert plain:
+  notify code=-102 item=0 new=0000 old=0000 changed=0000
+insert_plain ret=00000000 err=0000dead
+insert callback:
+  notify code=-102 item=1 new=0000 old=0000 changed=0000
+insert_callback ret=00000001 err=0000dead
+  notify code=-102 item=2 new=0000 old=0000 changed=0000
+insert_far_index ret=00000002 err=0000dead
+insert_subitem ret=ffffffff err=0000dead
+text plain sub0:
+plain0 len=5 text=plain
+plain0 getitem ret=1 psz_is_callback=0 psz_is_buf=1 text=plain
+text plain sub1:
+  dispinfo item=0 sub=1 mask=0001 cch=32
+plain1 len=2 text=C1
+  dispinfo item=0 sub=1 mask=0001 cch=32
+plain1 getitem ret=1 psz_is_callback=0 psz_is_buf=1 text=C1
+text callback sub0:
+  dispinfo item=1 sub=0 mask=0001 cch=32
+cb0 len=2 text=C0
+  dispinfo item=1 sub=0 mask=0001 cch=32
+cb0 getitem ret=1 psz_is_callback=0 psz_is_buf=1 text=C0
+text callback sub1:
+  dispinfo item=1 sub=1 mask=0001 cch=32
+cb1 len=2 text=C1
+  dispinfo item=1 sub=1 mask=0001 cch=32
+cb1 getitem ret=1 psz_is_callback=0 psz_is_buf=1 text=C1
+text callback sub5:
+  dispinfo item=1 sub=5 mask=0001 cch=32
+cb5 len=2 text=C5
+  dispinfo item=1 sub=5 mask=0001 cch=32
+cb5 getitem ret=1 psz_is_callback=0 psz_is_buf=1 text=C5
+count ret=00000003 err=0000dead
+plain image=0
+setstate all selected:
+  notify code=-100 item=0 new=0002 old=0000 changed=0008
+  notify code=-101 item=0 new=0002 old=0000 changed=0008
+  notify code=-100 item=1 new=0002 old=0000 changed=0008
+  notify code=-101 item=1 new=0002 old=0000 changed=0008
+  notify code=-100 item=2 new=0002 old=0000 changed=0008
+  notify code=-101 item=2 new=0002 old=0000 changed=0008
+setstate_all ret=00000001 err=0000dead
+selcount ret=00000003 err=0000dead
+setstate item1 focused:
+  notify code=-100 item=1 new=0001 old=0000 changed=0008
+  notify code=-101 item=1 new=0001 old=0000 changed=0008
+setstate_focus1 ret=00000001 err=0000dead
+setstate item0 focused:
+  notify code=-100 item=0 new=0001 old=0000 changed=0008
+  notify code=-100 item=1 new=0000 old=0001 changed=0008
+  notify code=-101 item=1 new=0000 old=0001 changed=0008
+  notify code=-101 item=0 new=0001 old=0000 changed=0008
+setstate_focus0 ret=00000001 err=0000dead
+setstate_oob ret=00000000 err=0000dead
+next_all_m1 ret=00000000 err=0000dead
+next_sel_0 ret=00000001 err=0000dead
+next_focus ret=00000000 err=0000dead
+next_below_0 ret=00000001 err=0000dead
+next_above_0 ret=ffffffff err=0000dead
+next_above_m1 ret=ffffffff err=0000dead
+next_last ret=ffffffff err=0000dead
+next_oob ret=ffffffff err=0000dead
+itemstate1 ret=00000002 err=0000dead
+itemstate_oob ret=00000000 err=0000dead
+selmark ret=00000001 err=0000dead
+gettextoob ret=00000000 err=0000dead
+rect0.left=0 rowh=19 right_is_colsum=1 top_gt0=1
+topindex ret=00000000 err=0000dead
+deletecol_oob ret=00000000 err=0000dead
+deleteitem_oob ret=00000000 err=0000dead
+delete item 0:
+  notify code=-100 item=0 new=0000 old=0002 changed=0008
+  notify code=-101 item=0 new=0000 old=0002 changed=0008
+  notify code=-100 item=1 new=0001 old=0000 changed=0008
+  notify code=-100 item=0 new=0000 old=0001 changed=0008
+  notify code=-101 item=0 new=0000 old=0001 changed=0008
+  notify code=-101 item=1 new=0001 old=0000 changed=0008
+  notify code=-103 item=0 new=0000 old=0000 changed=0000
+deleteitem0 ret=00000001 err=0000dead
+selmark_after_delete ret=00000000 err=0000dead
+delete all:
+  notify code=-104 item=-1 new=0000 old=0000 changed=0000
+  notify code=-103 item=1 new=0000 old=0000 changed=0000
+  notify code=-103 item=0 new=0000 old=0000 changed=0000
+deleteall ret=00000001 err=0000dead
+  notify code=-104 item=-1 new=0000 old=0000 changed=0000
+deleteall_empty ret=00000001 err=0000dead
+setcount ret=00000001 err=0000dead
+count_after_setcount ret=00000000 err=0000dead
+od_insert ret=ffffffff err=0000dead
+od_setcount ret=00000001 err=0000dead
+od_count ret=00000005 err=0000dead
+od text:
+  dispinfo item=2 sub=0 mask=0001 cch=32
+od2 len=2 text=C0
+  dispinfo item=2 sub=0 mask=0001 cch=32
+od2 getitem ret=1 psz_is_callback=0 psz_is_buf=1 text=C0
+od select all:
+  notify code=-101 item=-1 new=0002 old=0000 changed=0008
+od_setstate_all ret=00000001 err=0000dead
+od_selcount ret=00000005 err=0000dead
+done

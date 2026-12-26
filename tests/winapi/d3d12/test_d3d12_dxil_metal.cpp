@@ -67,7 +67,7 @@ public:
                                       MemoryProtection::ReadWrite).is_ok());
         cpu.mode = is_64bit ? cpu::CpuMode::Long : cpu::CpuMode::Protected;
         manager = std::make_unique<D3D12Manager>(
-            memory, is_64bit, graphics::MetalDevice::instance());
+            memory, is_64bit, ::vitreo::graphics::MetalDevice::instance());
         exports = create_d3d12_thunks(*manager);
         for (const auto& entry : exports.entries) by_name[entry.name] = &entry;
         D3D12Manager::MethodThunks thunks{};
@@ -151,7 +151,7 @@ public:
         }
         Marshaler m(memory);
         m.attach_cpu(cpu);
-        found->second->handler(m);
+        call_export(*found->second, m);
         if (m_is_64bit) return cpu.gpr.rax;
         // An x86 UINT64 return is EDX:EAX. GetGPUVirtualAddress is one.
         if (wide_return) {
@@ -177,8 +177,8 @@ public:
         return com(resource, ResourceSlot::GetGPUVirtualAddress, {}, true);
     }
 
-    GuestAddr iid(const GuidBytes& value) {
-        EXPECT_TRUE(memory.write_bytes(kIid, value.data(), value.size()).is_ok());
+    GuestAddr iid(const Guid& value) {
+        EXPECT_TRUE(memory.write_bytes(kIid, reinterpret_cast<const Byte*>(&value), sizeof(value)).is_ok());
         return kIid;
     }
 
@@ -391,7 +391,7 @@ public:
 class D3D12DxilMetalTest : public ::testing::TestWithParam<bool> {
 protected:
     void SetUp() override {
-        if (!graphics::MetalDevice::instance().available()) {
+        if (!::vitreo::graphics::MetalDevice::instance().available()) {
             GTEST_SKIP() << "no Metal device";
         }
         ::setenv("VITREO_D3D12", "1", 1);
@@ -1062,7 +1062,7 @@ TEST_P(D3D12DxilMetalTest, WaveIntrinsicsMatchTheGpu) {
     // a flag against the spec's value (1), or 2 for a lane that did not
     // take part, which depends on the lane count: 32 here and on the RTX
     // 4080 (WARP's 4 lanes give a different pattern of 2s).
-    if (graphics::MetalDevice::instance().simd_group_width() != 32) GTEST_SKIP() << "the GPU's SIMD width is not 32";
+    if (::vitreo::graphics::MetalDevice::instance().simd_group_width() != 32) GTEST_SKIP() << "the GPU's SIMD width is not 32";
     for (const char* name : {"cs_wavex", "cs_wave16"}) {
         u32 hr = 0;
         const auto lines = run_generic(*h, GetParam(), name, false, hr);
@@ -1165,7 +1165,7 @@ TEST_P(D3D12DxilMetalTest, WaveOpsOnDoublesMatchTheGpu) {
     // Wave reductions, prefixes, reads, AllEqual, Match and quad reads of
     // doubles (d3d12_dxilc.hlsl cs_wavedbl): flags against the spec's
     // values, 2 where a lane took no part (depends on the 32-lane width).
-    if (graphics::MetalDevice::instance().simd_group_width() != 32) GTEST_SKIP() << "the GPU's SIMD width is not 32";
+    if (::vitreo::graphics::MetalDevice::instance().simd_group_width() != 32) GTEST_SKIP() << "the GPU's SIMD width is not 32";
     u32 hr = 0;
     const auto got = run_generic(*h, GetParam(), "cs_wavedbl", false, hr);
     ASSERT_EQ(hr, S_OK);

@@ -19,15 +19,16 @@
 #include "winapi/system/msi/msi_register.hpp"
 #include "winapi/system/msi/msi_register_internal.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "capsule/vfs/vfs.hpp"
 #include "capsule/registry/registry.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <set>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 namespace {
 
@@ -42,12 +43,6 @@ constexpr i32 kModeNoDetectionAny = -4, kModeNoSourceResolution = -3, kModeNoDet
 constexpr u32 kCodePatch = 0x40000000u, kSourceNetwork = 1, kSourceUrl = 2, kSourceMedia = 4;
 // USERINFOSTATE (Msi.h).
 constexpr i32 kUserMoreData = -3, kUserInvalidArg = -2, kUserUnknown = -1, kUserAbsent = 0, kUserPresent = 1;
-
-std::string upper(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return out;
-}
 
 std::string acp_to_utf8(const std::string& acp) {
     if (acp.empty()) return {};
@@ -131,7 +126,7 @@ struct Io {
 std::optional<std::string> guid_arg(const Io& io, usize arg) {
     auto s = io.str(arg);
     if (!s || !is_guid(*s)) return std::nullopt;
-    return upper(*s);
+    return ascii_to_upper(*s);
 }
 
 bool single_context(u32 c) { return c == kContextUserManaged || c == kContextUserUnmanaged || c == kContextMachine; }
@@ -146,7 +141,7 @@ bool instance_sid_ok(const Io& io, usize sid_arg, u32 context, std::string& sid,
     if (context == kContextMachine) return false;
     auto s = io.str(sid_arg);
     if (!s || s->empty()) return false;
-    sid = upper(*s);
+    sid = ascii_to_upper(*s);
     if (sid == kMachineSid) return false;
     if (sid == kEveryoneSid && !allow_everyone) return false;
     return true;
@@ -162,7 +157,7 @@ bool enum_sid_ok(const Io& io, usize sid_arg, u32 contexts, std::string& sid) {
     if (contexts == kContextMachine) return false;
     auto s = io.str(sid_arg);
     if (!s || s->empty()) return false;
-    sid = upper(*s);
+    sid = ascii_to_upper(*s);
     return sid != kMachineSid;
 }
 
@@ -288,9 +283,9 @@ void reg_pair(HandlerMap& map, const char* base, std::function<void(Io)> fn) {
 
 }  // namespace
 
-void register_product_api(MsiManager& mgr, HandlerMap& map) {
-    auto api = std::make_shared<Api>(Api{mgr});
+namespace {
 
+void register_products(const std::shared_ptr<Api>& api, HandlerMap& map) {
     // ---- products ----
 
     reg_pair(map, "MsiQueryProductState", [api](Io io) {
@@ -480,7 +475,9 @@ void register_product_api(MsiManager& mgr, HandlerMap& map) {
                           "advertise scripts are not read");
         io.m.set_return(kInstallFailure);
     });
+}
 
+void register_features_and_components(const std::shared_ptr<Api>& api, HandlerMap& map) {
     // ---- features ----
 
     reg_pair(map, "MsiEnumFeatures", [api](Io io) {
@@ -760,7 +757,9 @@ void register_product_api(MsiManager& mgr, HandlerMap& map) {
         io.fixed(out, clients.front().first.product_code);
         io.m.set_return(kOk);
     });
+}
 
+void register_qualified_components_and_patches(const std::shared_ptr<Api>& api, HandlerMap& map) {
     // ---- qualified components / provide ----
 
     reg_pair(map, "MsiEnumComponentQualifiers", [api](Io io) {
@@ -810,7 +809,7 @@ void register_product_api(MsiManager& mgr, HandlerMap& map) {
         if (q == nullptr) { io.m.set_return(kIndexAbsent); return; }
         Descriptor desc;
         if (decompose_descriptor(to_u16(q->descriptor), desc) != kOk) { io.m.set_return(1610); return; }
-        if (product && upper(desc.product) != *product) { io.m.set_return(kIndexAbsent); return; }
+        if (product && ascii_to_upper(desc.product) != *product) { io.m.set_return(kIndexAbsent); return; }
         auto inst = d->visible(desc.product);
         if (!inst) { io.m.set_return(kUnknownProduct); return; }
         std::string comp = desc.component.empty() ? Api::descriptor_component(*d, *inst, desc.feature) : desc.component;
@@ -961,7 +960,7 @@ void register_product_api(MsiManager& mgr, HandlerMap& map) {
 
     // ---- patches ----
     // No patch is ever registered (patches are applied by the productops
-    // area, which records none: see registration.md). Every query answers
+    // area, which records none). Every query answers
     // for a product with no patches.
 
     reg_pair(map, "MsiEnumPatches", [api](Io io) {
@@ -1015,7 +1014,34 @@ void register_product_api(MsiManager& mgr, HandlerMap& map) {
         const i32 ps = d->instance_state(inst);
         io.m.set_return(ps == 5 || ps == 1 ? kUnknownPatch : kUnknownProduct);
     });
+}
 
+/// The legacy szUserName forms (Learn "MsiSourceListAddSource"): null or
+/// "" is the machine instance; the caller's own name is its per-user
+/// (unmanaged, then managed) instance; another user cannot be resolved.
+u32 legacy_source_instance(const Api& api, const Io& io, ProductInstance& inst,
+                           std::optional<ProductDatabase>& d) {
+    auto code = guid_arg(io, 0);
+    if (!code || io.m.arg32(2) != 0) return kInvalidParameter;
+    d = api.db();
+    if (!d) return kUnknownProduct;
+    const std::string user = io.str(1).value_or("");
+    if (user.empty()) {
+        inst = ProductInstance{*code, kContextMachine, {}};
+        return d->instance_state(inst) == 5 || d->instance_state(inst) == 1 ? kOk : kUnknownProduct;
+    }
+    const MachineState ms = default_machine_state(api.mgr.registry(), api.mgr.user_sid());
+    const usize slash = user.rfind('\\');
+    if (ascii_to_upper(user.substr(slash == std::string::npos ? 0 : slash + 1)) != ascii_to_upper(ms.logon_user)) return kBadUsername;
+    for (const u32 c : {kContextUserUnmanaged, kContextUserManaged}) {
+        inst = ProductInstance{*code, c, d->user_sid()};
+        const i32 s = d->instance_state(inst);
+        if (s == 5 || s == 1) return kOk;
+    }
+    return kUnknownProduct;
+}
+
+void register_source_lists(const std::shared_ptr<Api>& api, HandlerMap& map) {
     // ---- source lists ----
 
     /// Resolve (code, sid, context, options) of the SourceList*Ex family to
@@ -1070,7 +1096,7 @@ void register_product_api(MsiManager& mgr, HandlerMap& map) {
         auto old_list = sources_of(d, inst, sub);
         std::vector<std::string> list;
         for (const auto& [i, v] : old_list) list.push_back(v);
-        auto same = [&](const std::string& v) { return upper(v) == upper(source); };
+        auto same = [&](const std::string& v) { return ascii_to_upper(v) == ascii_to_upper(source); };
         const auto it = std::find_if(list.begin(), list.end(), same);
         const bool existing = it != list.end();
         if (index == 0) {
@@ -1131,7 +1157,7 @@ void register_product_api(MsiManager& mgr, HandlerMap& map) {
         if (last.empty() || last[0] != type) return;
         if (path != nullptr) {
             const usize second = last.find(';', 2);
-            if (second == std::string::npos || upper(last.substr(second + 1)) != upper(*path)) return;
+            if (second == std::string::npos || ascii_to_upper(last.substr(second + 1)) != ascii_to_upper(*path)) return;
         }
         d.delete_source_list_value(inst, "", "LastUsedSource");
     };
@@ -1150,7 +1176,7 @@ void register_product_api(MsiManager& mgr, HandlerMap& map) {
         auto old_list = sources_of(*d, inst, sub);
         std::vector<std::string> list;
         for (const auto& [i, v] : old_list)
-            if (upper(v) != upper(*source)) list.push_back(v);
+            if (ascii_to_upper(v) != ascii_to_upper(*source)) list.push_back(v);
         if (list.size() != old_list.size()) {
             rewrite_sources(*d, inst, sub, old_list, list);
             forget_last_used_if(*d, inst, sub[0] == 'N' ? 'n' : 'u', &*source);
@@ -1271,7 +1297,7 @@ void register_product_api(MsiManager& mgr, HandlerMap& map) {
             add_source(*d, inst, sub, *value, 0);
             u32 index = 0;
             for (const auto& [i, v] : sources_of(*d, inst, sub))
-                if (upper(v) == upper(*value)) index = i;
+                if (ascii_to_upper(v) == ascii_to_upper(*value)) index = i;
             d->set_source_list_value(inst, "", "LastUsedSource",
                                      std::string(sub[0] == 'N' ? "n" : "u") + ";" + std::to_string(index) + ";" + *value, true);
         } else {
@@ -1281,44 +1307,22 @@ void register_product_api(MsiManager& mgr, HandlerMap& map) {
         io.m.set_return(kOk);
     });
 
-    /// The legacy szUserName forms (Learn "MsiSourceListAddSource"): null or
-    /// "" is the machine instance; the caller's own name is its per-user
-    /// (unmanaged, then managed) instance; another user cannot be resolved.
-    auto legacy_instance = [api](const Io& io, ProductInstance& inst, std::optional<ProductDatabase>& d) -> u32 {
-        auto code = guid_arg(io, 0);
-        if (!code || io.m.arg32(2) != 0) return kInvalidParameter;
-        d = api->db();
-        if (!d) return kUnknownProduct;
-        const std::string user = io.str(1).value_or("");
-        if (user.empty()) {
-            inst = ProductInstance{*code, kContextMachine, {}};
-            return d->instance_state(inst) == 5 || d->instance_state(inst) == 1 ? kOk : kUnknownProduct;
-        }
-        const MachineState ms = default_machine_state(api->mgr.registry(), api->mgr.user_sid());
-        const usize slash = user.rfind('\\');
-        if (upper(user.substr(slash == std::string::npos ? 0 : slash + 1)) != upper(ms.logon_user)) return kBadUsername;
-        for (const u32 c : {kContextUserUnmanaged, kContextUserManaged}) {
-            inst = ProductInstance{*code, c, d->user_sid()};
-            const i32 s = d->instance_state(inst);
-            if (s == 5 || s == 1) return kOk;
-        }
-        return kUnknownProduct;
-    };
 
-    reg_pair(map, "MsiSourceListAddSource", [legacy_instance, add_source](Io io) {
+
+    reg_pair(map, "MsiSourceListAddSource", [api, add_source](Io io) {
         auto source = io.str(3);
         ProductInstance inst;
         std::optional<ProductDatabase> d;
-        u32 rc = source ? legacy_instance(io, inst, d) : kInvalidParameter;
+        u32 rc = source ? legacy_source_instance(*api, io, inst, d) : kInvalidParameter;
         if (rc == kOk && source->empty()) rc = kInvalidParameter;
         if (rc == kOk) add_source(*d, inst, "Net", *source, 0);
         io.m.set_return(rc);
     });
 
-    reg_pair(map, "MsiSourceListClearAll", [legacy_instance, sources_of, rewrite_sources, forget_last_used_if](Io io) {
+    reg_pair(map, "MsiSourceListClearAll", [api, sources_of, rewrite_sources, forget_last_used_if](Io io) {
         ProductInstance inst;
         std::optional<ProductDatabase> d;
-        const u32 rc = legacy_instance(io, inst, d);
+        const u32 rc = legacy_source_instance(*api, io, inst, d);
         if (rc == kOk) {
             rewrite_sources(*d, inst, "Net", sources_of(*d, inst, "Net"), {});
             forget_last_used_if(*d, inst, 'n', nullptr);
@@ -1326,13 +1330,23 @@ void register_product_api(MsiManager& mgr, HandlerMap& map) {
         io.m.set_return(rc);
     });
 
-    reg_pair(map, "MsiSourceListForceResolution", [legacy_instance](Io io) {
+    reg_pair(map, "MsiSourceListForceResolution", [api](Io io) {
         ProductInstance inst;
         std::optional<ProductDatabase> d;
-        const u32 rc = legacy_instance(io, inst, d);
+        const u32 rc = legacy_source_instance(*api, io, inst, d);
         if (rc == kOk) d->delete_source_list_value(inst, "", "LastUsedSource");
         io.m.set_return(rc);
     });
+}
+
+} // namespace
+
+void register_product_api(MsiManager& mgr, HandlerMap& map) {
+    auto api = std::make_shared<Api>(Api{mgr});
+    register_products(api, map);
+    register_features_and_components(api, map);
+    register_qualified_components_and_patches(api, map);
+    register_source_lists(api, map);
 
     // QueryInstanceCount: exported by msi.dll, declared in no SDK header and
     // documented nowhere, so it has no contract to implement.

@@ -3,8 +3,7 @@
 
 #include "capsule/registry/hive.hpp"
 
-#include <algorithm>
-#include <cwctype>
+#include <vitreo/case_fold.hpp>
 
 namespace vitreo::capsule {
 
@@ -13,15 +12,7 @@ namespace vitreo::capsule {
 // =============================================================================
 
 bool RegCaseInsensitive::operator()(const std::wstring& a, const std::wstring& b) const {
-    // Preserve the existing uppercase lexical ordering without constructing
-    // two temporary strings for every tree lookup during hive/journal replay.
-    const auto count = std::min(a.size(), b.size());
-    for (std::size_t i = 0; i < count; ++i) {
-        const auto left = static_cast<wchar_t>(std::towupper(static_cast<std::wint_t>(a[i])));
-        const auto right = static_cast<wchar_t>(std::towupper(static_cast<std::wint_t>(b[i])));
-        if (left != right) return left < right;
-    }
-    return a.size() < b.size();
+    return ordinal_icompare(a, b) < 0;
 }
 
 // =============================================================================

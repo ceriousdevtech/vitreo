@@ -24,11 +24,12 @@
 
 #include "winapi/advapi32/security/credentials.hpp"
 #include "winapi/advapi32/security/security.hpp"
+#include "winapi/advapi32/security/nt_token_services.hpp"
 #include "winapi/advapi32/security/security_exports.hpp"
 #include "winapi/advapi32/security/security_internal.hpp"
 #include "winapi/core/thunk_registry.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
 
 // =============================================================================
 // Thunk Exports
@@ -40,12 +41,13 @@ DllExports create_advapi32_security_thunks(SecurityStubs& stubs,
     DllExports exports;
     add_token_exports(exports, stubs);
     add_account_lookup_exports(exports, stubs);
-    add_set_file_security_exports(exports, vfs);
+    add_set_file_security_exports(exports, vfs, &stubs);
     add_event_source_exports(exports);
     add_sd_layout_exports(exports);
     add_lookup_privilege_value_a_export(exports, stubs);
     add_impersonation_exports(exports, stubs);
     add_crypto_provider_exports(exports, stubs);
+    add_safer_exports(exports, stubs);
     add_crypto_hash_exports(exports);
     add_crypto_key_exports(exports);
     add_crypto_param_exports(exports);
@@ -74,7 +76,12 @@ DllExports create_advapi32_security_thunks(SecurityStubs& stubs,
     add_shutdown_exports(exports);
     // New exports append after all existing slots to preserve thunk addresses.
     add_event_log_open_export(exports, true);
+    add_lookup_privilege_display_name_a_export(exports, stubs);
+    add_perflib_consumer_exports(exports);
+    add_crypt_set_prov_param_export(exports);
+    add_is_text_unicode_export(exports);
+    add_adjust_token_groups_export(exports, stubs);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::advapi32

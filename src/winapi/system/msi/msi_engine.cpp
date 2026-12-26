@@ -9,30 +9,16 @@
 /// "fmt"/"cond" lines), which settles what Learn leaves open.
 
 #include "msi_engine.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <vector>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 namespace {
-
-char ascii_lower(char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; }
-
-std::string to_lower(std::string s) {
-    for (char& c : s) c = ascii_lower(c);
-    return s;
-}
-
-bool iequals(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i) {
-        if (ascii_lower(a[i]) != ascii_lower(b[i])) return false;
-    }
-    return true;
-}
 
 bool all_digits(std::string_view s) {
     if (s.empty()) return false;
@@ -151,7 +137,7 @@ std::optional<MsiexecCommand> parse_msiexec_command_line(const std::string& comm
         if (arg.empty()) continue;
 
         if (arg[0] == '/' || arg[0] == '-') {
-            const std::string sw = to_lower(arg.substr(1));
+            const std::string sw = ascii_to_lower(arg.substr(1));
             if (sw.empty()) { if (cmd.invalid.empty()) cmd.invalid = arg; continue; }
             auto next_value = [&]() -> std::string {
                 if (i + 1 < args.size()) return args[++i];
@@ -595,12 +581,12 @@ std::vector<Token> tokenize(const std::string& s) {
             while (j < s.size() && ident_char(s[j])) ++j;
             const std::string word = s.substr(i, j - i);
             Tok kind = Tok::Symbol;
-            if (iequals(word, "NOT")) kind = Tok::Not;
-            else if (iequals(word, "AND")) kind = Tok::And;
-            else if (iequals(word, "OR")) kind = Tok::Or;
-            else if (iequals(word, "XOR")) kind = Tok::Xor;
-            else if (iequals(word, "EQV")) kind = Tok::Eqv;
-            else if (iequals(word, "IMP")) kind = Tok::Imp;
+            if (ascii_iequals(word, "NOT")) kind = Tok::Not;
+            else if (ascii_iequals(word, "AND")) kind = Tok::And;
+            else if (ascii_iequals(word, "OR")) kind = Tok::Or;
+            else if (ascii_iequals(word, "XOR")) kind = Tok::Xor;
+            else if (ascii_iequals(word, "EQV")) kind = Tok::Eqv;
+            else if (ascii_iequals(word, "IMP")) kind = Tok::Imp;
             out.push_back({kind, word});
             i = j;
             continue;
@@ -748,7 +734,7 @@ private:
             if (ai && bi) return compare_int(*ai, op, *bi);  // probe: "N > N2" true
         }
         std::string l = a.text, r = b.text;
-        if (fold) { l = to_lower(l); r = to_lower(r); }
+        if (fold) { l = ascii_to_lower(l); r = ascii_to_lower(r); }
         if (op == "><") return l.find(r) != std::string::npos;
         if (op == "<<") return l.rfind(r, 0) == 0;
         if (op == ">>") return r.size() <= l.size() && l.compare(l.size() - r.size(), r.size(), r) == 0;

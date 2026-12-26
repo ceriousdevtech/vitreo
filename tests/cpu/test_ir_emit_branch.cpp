@@ -71,7 +71,7 @@ BranchOutcome run_branch_block(const std::vector<u8>& code, u32 eax, u32 ecx) {
 
 }  // namespace
 
-// BOTH edges, because a branch that always falls through passes a
+// Both edges, because a branch that always falls through passes a
 // taken-edge-only test and vice versa.
 TEST(IrEmit, ConditionalBranchTakesBothEdgesCorrectly) {
     REQUIRE_IR_GATE();
@@ -117,7 +117,7 @@ TEST(IrEmit, UnconditionalBranch) {
     EXPECT_EQ(o.jit_rip, kCode + 7);
 }
 
-// Register state must commit on BOTH edges — a lowering that stored pins on
+// Register state must commit on both edges -- a lowering that stored pins on
 // only one of them would pass the RIP check and silently corrupt the guest.
 TEST(IrEmit, RegisterStateIsCommittedOnBothBranchEdges) {
     REQUIRE_IR_GATE();

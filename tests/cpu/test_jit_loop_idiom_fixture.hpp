@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// WS2 loop-idiom tests: shared decode helper and the interpreter / JIT
+// Loop-idiom tests: shared decode helper and the interpreter / JIT
 // differential runner.
 #pragma once
 

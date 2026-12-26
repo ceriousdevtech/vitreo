@@ -11,14 +11,14 @@
 #include <algorithm>
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ddraw {
 
 u32 DirectDrawManager::get_surface_from_dc(GuestAddr object, u32 hdc,
                                            GuestAddr out_surface) {
     if (!m_memory || !find_object(object)) return ddraw::DDERR_INVALIDOBJECT;
     if (out_surface != 0) (void)m_memory->write_u32(out_surface, 0);
     VITREO_TRACE("[ddraw] GetSurfaceFromDC hdc=0x%x -> DDERR_NOTFOUND\n", hdc);
-    // MAKE_DDHRESULT(499) — no surface owns this DC.
+    // MAKE_DDHRESULT(499) -- no surface owns this DC.
     return 0x887601F3u;
 }
 
@@ -72,21 +72,15 @@ u32 DirectDrawManager::get_device_identifier(GuestAddr object,
         std::min<usize>(description.size() + 1, 512));
     {
         const auto& configured = display_device_identity::adapter_identity();
-        if (configured.has_pci_identity()) {
-            (void)m_memory->write_u32(out_id + kVendorOff,
-                                      configured.vendor_id.value_or(0));
-            (void)m_memory->write_u32(out_id + kDeviceOff,
-                                      configured.device_id.value_or(0));
-            (void)m_memory->write_u32(out_id + kSubSysOff,
-                                      configured.subsystem_id.value_or(0));
-            (void)m_memory->write_u32(out_id + kRevisionOff,
-                                      configured.revision.value_or(0));
-        }
+        // The same adapter identity D3D9 / DXGI / Vulkan report.
+        const auto pci = display_device_identity::resolved_pci_identity();
+        (void)m_memory->write_u32(out_id + kVendorOff, pci.vendor_id);
+        (void)m_memory->write_u32(out_id + kDeviceOff, pci.device_id);
+        (void)m_memory->write_u32(out_id + kSubSysOff, pci.subsystem_id);
+        (void)m_memory->write_u32(out_id + kRevisionOff, pci.revision);
+        // The driver version DXGI and D3D9 report: one adapter, one driver.
         const u64 version = configured.driver_version.value_or(
-            configured.has_pci_identity() || configured.description
-                ? display_device_identity::DEFAULT_DRIVER_VERSION
-                : 1ull);
-        // A non-zero driver version keeps callers from treating this as a stub.
+            display_device_identity::DEFAULT_DRIVER_VERSION);
         (void)m_memory->write_u32(out_id + kVersionOff,
                                   static_cast<u32>(version & 0xFFFFFFFFull));
         (void)m_memory->write_u32(out_id + kVersionOff + 4,
@@ -113,4 +107,4 @@ u32 DirectDrawManager::evaluate_mode(GuestAddr object, u32 flags,
     return 0x887601C0u;  // DDERR_TESTFINISHED
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ddraw

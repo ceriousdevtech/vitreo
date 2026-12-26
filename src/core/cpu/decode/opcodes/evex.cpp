@@ -47,7 +47,7 @@ namespace {
             return opcode == 0x24 || opcode == 0x2C || opcode == 0x6B ||
                    opcode == 0x80 || opcode == 0x83 || opcode == 0xC0 ||
                    opcode == 0xC1 || opcode == 0xF6;
-        default:  // 2 (0F38), 5/6 (AVX512-FP16), 7 — none take an imm8
+        default:  // 2 (0F38), 5/6 (AVX512-FP16), 7 -- none take an imm8
             return false;
     }
 }
@@ -73,7 +73,7 @@ DecodeError decode_evex(ByteReader& reader, DecodeMode mode, Prefixes& prefix,
 
     // P1 bit 2 is architecturally fixed at 1, and mmm==0 is not a map. Both
     // are malformed encodings rather than unimplemented ones, so they are a
-    // genuine #UD and must NOT be reported as an EVEX instruction: saying
+    // genuine #UD and must not be reported as an EVEX instruction: saying
     // "AVX-512 we chose not to implement" about corrupt bytes is the exact
     // confusion this decode exists to remove.
     const u8 map = static_cast<u8>(p0 & 0x07);

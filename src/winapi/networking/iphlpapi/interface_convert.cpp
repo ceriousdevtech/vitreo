@@ -4,7 +4,7 @@
 
 #include "iphlpapi_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline iphlpapi {
 
 namespace {
 
@@ -182,4 +182,4 @@ void IphlpapiManager::impl_ConvertInterfaceGuidToLuid(Marshaler& m) {
     m.set_return(m.memory().write_u64(luid_ptr, iface->luid).is_ok() ? NO_ERROR : ERROR_INVALID_PARAMETER);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::iphlpapi

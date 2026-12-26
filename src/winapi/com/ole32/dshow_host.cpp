@@ -4,6 +4,8 @@
 /// host-implemented DirectShow objects (dshow_host.hpp).
 
 #include "winapi/com/ole32/dshow_host.hpp"
+#include "vitreo/com_iids.hpp"
+#include "winapi/com/com_switches.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -34,9 +36,28 @@ constexpr std::string_view kIfaceNames[] = {
     "IBaseFilter",    "IFileSourceFilter", "IPin",           "IAsyncReader",
     "IEnumPins",      "IEnumMediaTypes",   "IAMFilterMiscFlags", "IReferenceClock",
     "IBasicAudio",    "IMemInputPin",      "IMemAllocator",  "IMediaSample",
-    "IMediaSeeking",
+    "IMediaSeeking",  "IPin",              "IMemInputPin",
+    "IVMRFilterConfig9", "IVMRSurfaceAllocatorNotify9", "IVMRSurfaceAllocator9",
+    "IVMRImagePresenter9", "IVMRMixerControl9", "IVMRMixerBitmap9",
+    "IVMRWindowlessControl9", "IVMRDeinterlaceControl9", "IVMRMonitorConfig9",
+    "IVMRAspectRatioControl9", "IVMRVideoStreamControl9", "IQualProp",
+    "IPinConnection", "ISeekingPassThru", "IMediaPosition", "IUnknown",
 };
 static_assert(std::size(kIfaceNames) == static_cast<usize>(Iface::Count));
+
+/// Thunk-name tags: unique per Iface (the aliases share a method table).
+constexpr std::string_view kThunkTags[] = {
+    "IBaseFilter",    "IFileSourceFilter", "IPin",           "IAsyncReader",
+    "IEnumPins",      "IEnumMediaTypes",   "IAMFilterMiscFlags", "IReferenceClock",
+    "IBasicAudio",    "IMemInputPin",      "IMemAllocator",  "IMediaSample",
+    "IMediaSeeking",  "IPin_VMR9",         "IMemInputPin_VMR9",
+    "IVMRFilterConfig9", "IVMRSurfaceAllocatorNotify9", "IVMRSurfaceAllocator9",
+    "IVMRImagePresenter9", "IVMRMixerControl9", "IVMRMixerBitmap9",
+    "IVMRWindowlessControl9", "IVMRDeinterlaceControl9", "IVMRMonitorConfig9",
+    "IVMRAspectRatioControl9", "IVMRVideoStreamControl9", "IQualProp",
+    "IPinConnection", "ISeekingPassThru", "IMediaPosition", "IUnknown_Inner",
+};
+static_assert(std::size(kThunkTags) == static_cast<usize>(Iface::Count));
 
 const MethodRow* row(Iface iface, u32 slot) {
     const std::string_view name = kIfaceNames[static_cast<usize>(iface)];
@@ -65,9 +86,17 @@ constexpr WideMethod kWide[] = {
     // ConvertTimeFormat(LONGLONG*, const GUID*, LONGLONG Source, const GUID*)
     {Iface::MediaSeeking, 13, {Param::Narrow, Param::Narrow, Param::Wide, Param::Narrow}, 4},
     {Iface::MediaSeeking, 17, {Param::Double}, 1},                               // SetRate(double)
+    {Iface::VmrMixerControl9, 3, {Param::Narrow, Param::Float}, 2},              // SetAlpha(DWORD, float)
+    // IMediaPosition put_CurrentPosition / put_StopTime / put_PrerollTime /
+    // put_Rate (REFTIME / double by value).
+    {Iface::MediaPosition, 8, {Param::Double}, 1},
+    {Iface::MediaPosition, 11, {Param::Double}, 1},
+    {Iface::MediaPosition, 13, {Param::Double}, 1},
+    {Iface::MediaPosition, 14, {Param::Double}, 1},
 };
 
 const WideMethod* wide(Iface iface, u32 slot) {
+    iface = canonical(iface);
     for (const WideMethod& w : kWide) {
         if (w.iface == iface && w.slot == slot) return &w;
     }
@@ -78,8 +107,6 @@ const WideMethod* wide(Iface iface, u32 slot) {
     return std::memcmp(&a, &b, sizeof(Guid)) == 0;
 }
 
-constexpr Guid IID_IUNKNOWN_{0x00000000u, 0x0000u, 0x0000u,
-                             {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 constexpr u32 S_OK_ = 0;
 constexpr u32 E_POINTER_ = 0x80004003u;
 constexpr u32 E_NOINTERFACE_ = 0x80004002u;
@@ -89,6 +116,12 @@ constexpr u32 E_FAIL_ = 0x80004005u;
 } // namespace
 
 std::string_view iface_name(Iface iface) { return kIfaceNames[static_cast<usize>(iface)]; }
+
+Iface canonical(Iface iface) {
+    if (iface == Iface::VmrPin) return Iface::Pin;
+    if (iface == Iface::VmrMemInputPin) return Iface::MemInputPin;
+    return iface;
+}
 
 u32 iface_slots(Iface iface) {
     u32 slots = 3;
@@ -114,7 +147,7 @@ u32 param_count(Iface iface, u32 slot) {
     if (w == nullptr) return bytes / 4u;
     u32 wide_count = 0;
     for (u32 i = 0; i < w->count; ++i) {
-        if (w->params[i] != Param::Narrow) ++wide_count;
+        if (w->params[i] == Param::Wide || w->params[i] == Param::Double) ++wide_count;
     }
     return (bytes - 8u * wide_count) / 4u + wide_count;
 }
@@ -139,11 +172,18 @@ std::vector<u64> to_logical(const Marshaler& m, Iface iface, u32 slot) {
                 u64 bits = 0;
                 std::memcpy(&bits, &value, sizeof(bits));
                 out.push_back(bits);
+            } else if (kind == Param::Float) {
+                // A float travels in XMM (first four positions) or its
+                // stack slot; carried as its 32-bit pattern.
+                const float value = m.arg_f32(position);
+                u32 bits = 0;
+                std::memcpy(&bits, &value, sizeof(bits));
+                out.push_back(bits);
             } else {
                 out.push_back(m.arg(position));
             }
             ++position;
-        } else if (kind == Param::Narrow) {
+        } else if (kind == Param::Narrow || kind == Param::Float) {
             out.push_back(m.arg(position) & 0xFFFFFFFFull);
             ++position;
         } else {
@@ -157,7 +197,8 @@ std::vector<u64> to_logical(const Marshaler& m, Iface iface, u32 slot) {
 std::vector<u64> to_guest(bool x64, Iface iface, u32 slot, std::span<const u64> logical) {
     std::vector<u64> out;
     for (u32 i = 0; i < logical.size(); ++i) {
-        if (!x64 && param_kind(iface, slot, i) != Param::Narrow) {
+        const Param kind = param_kind(iface, slot, i);
+        if (!x64 && (kind == Param::Wide || kind == Param::Double)) {
             out.push_back(logical[i] & 0xFFFFFFFFull);
             out.push_back(logical[i] >> 32);
         } else {
@@ -172,7 +213,8 @@ std::vector<u64> from_guest(bool x64, Iface iface, u32 slot, std::span<const u64
     std::vector<u64> out;
     usize k = 0;
     for (u32 i = 0; k < guest.size(); ++i) {
-        if (param_kind(iface, slot, i) != Param::Narrow && k + 1 < guest.size()) {
+        const Param kind = param_kind(iface, slot, i);
+        if ((kind == Param::Wide || kind == Param::Double) && k + 1 < guest.size()) {
             out.push_back((guest[k] & 0xFFFFFFFFull) | (guest[k + 1] << 32));
             k += 2;
         } else {
@@ -184,12 +226,16 @@ std::vector<u64> from_guest(bool x64, Iface iface, u32 slot, std::span<const u64
 }
 
 std::string thunk_name(Iface iface, u32 slot) {
-    return "Vitreo_DShow_" + std::string(iface_name(iface)) + "_" + std::to_string(slot);
+    return "Vitreo_DShow_" + std::string(kThunkTags[static_cast<usize>(iface)]) + "_" + std::to_string(slot);
 }
 
 GuestAddr HostObject::pointer(Iface iface) const {
     for (const auto& [kind, address] : m_ifaces) {
         if (kind == iface) return address;
+    }
+    // An alias (VmrPin for Pin) answers for its canonical interface.
+    for (const auto& [kind, address] : m_ifaces) {
+        if (canonical(kind) == canonical(iface)) return address;
     }
     return 0;
 }
@@ -245,7 +291,8 @@ u32 DShowHost::unknown(Marshaler& m, GuestAddr self, u32 slot) {
     if (object->count_owner != nullptr) {
         object = object->count_owner->shared_from_this();
     }
-    if (std::getenv("VITREO_DSHOW_DIAG")) std::fprintf(stderr, "[dshow] %s identity=0x%llx via 0x%llx refs=%u\n", slot == 1 ? "addref" : "release", (unsigned long long)object->identity(), (unsigned long long)self, object->refs());
+    const bool dshow_diag_on = switches::com::dshow_diag.enabled();
+    if (dshow_diag_on) std::fprintf(stderr, "[dshow] %s identity=0x%llx via 0x%llx refs=%u\n", slot == 1 ? "addref" : "release", (unsigned long long)object->identity(), (unsigned long long)self, object->refs());
     if (slot == 1) return object->add_ref();
     if (slot == 2) {
         u32 current = object->m_refs.load();
@@ -255,7 +302,7 @@ u32 DShowHost::unknown(Marshaler& m, GuestAddr self, u32 slot) {
         const u32 left = current - 1;
         if (left != 0) return left;
         if (object->recycle(m)) return 0;
-        if (std::getenv("VITREO_DSHOW_DIAG")) std::fprintf(stderr, "[dshow] destroy identity=0x%llx via 0x%llx\n", (unsigned long long)object->identity(), (unsigned long long)self);
+        if (dshow_diag_on) std::fprintf(stderr, "[dshow] destroy identity=0x%llx via 0x%llx\n", (unsigned long long)object->identity(), (unsigned long long)self);
         object->final_release(m);
         discard(object);
         return 0;
@@ -301,6 +348,47 @@ u32 DShowHost::call(Marshaler& m, GuestAddr pointer, Iface iface, u32 slot,
     if (pointer == 0) return E_POINTER_;
     Iface kind{};
     if (auto object = find(pointer, &kind)) {
+        // COM aggregation: every interface but the inner IUnknown hands its
+        // IUnknown methods to the controlling unknown.
+        // A pin is not aggregated: its QueryInterface is its own, while its
+        // AddRef / Release move its filter's (delegating) count.
+        HostObject* counted = object->count_owner != nullptr ? object->count_owner : object.get();
+        const bool delegate = kind != Iface::InnerUnknown &&
+                              ((slot == 0 && object->outer != 0) || (slot != 0 && slot <= 2 && counted->outer != 0));
+        if (delegate) {
+            std::vector<u64> full{counted->outer};
+            full.insert(full.end(), args.begin(), args.end());
+            return m_mgr.call_guest_slot(m, counted->outer, slot, full.data(), full.size());
+        }
+        if (kind == Iface::InnerUnknown && slot == 0) {
+            const GuestAddr riid = args.size() > 0 ? static_cast<GuestAddr>(args[0]) : 0;
+            const GuestAddr ppv = args.size() > 1 ? static_cast<GuestAddr>(args[1]) : 0;
+            if (ppv == 0) return E_POINTER_;
+            (void)m.write_ptr(ppv, 0);
+            if (riid == 0) return E_INVALIDARG_;
+            auto iid = m.read_struct<Guid>(riid);
+            if (iid.is_err()) return E_INVALIDARG_;
+            if (guid_eq(iid.value(), kIID_IUnknown)) {
+                object->add_ref();
+                (void)m.write_ptr(ppv, pointer);
+                return S_OK_;
+            }
+            Iface found{};
+            if (!object->interface_for(iid.value(), found)) return E_NOINTERFACE_;
+            const GuestAddr out = object->pointer(found);
+            if (out == 0) return E_NOINTERFACE_;
+            // The interface handed out counts on the controlling unknown
+            // (the object itself when it is not aggregated).
+            if (object->outer != 0) {
+                const u64 addref[1] = {object->outer};
+                (void)m_mgr.call_guest_slot(m, object->outer, 1, addref, 1);
+            } else {
+                object->add_ref();
+            }
+            (void)m.write_ptr(ppv, out);
+            return S_OK_;
+        }
+        kind = canonical(kind);
         if (slot == 0) {
             const GuestAddr riid = args.size() > 0 ? static_cast<GuestAddr>(args[0]) : 0;
             const GuestAddr ppv = args.size() > 1 ? static_cast<GuestAddr>(args[1]) : 0;
@@ -311,13 +399,18 @@ u32 DShowHost::call(Marshaler& m, GuestAddr pointer, Iface iface, u32 slot,
             if (iid.is_err()) return E_INVALIDARG_;
             GuestAddr out = 0;
             Iface found{};
-            if (guid_eq(iid.value(), IID_IUNKNOWN_)) {
+            if (guid_eq(iid.value(), kIID_IUnknown)) {
                 out = object->identity();
             } else if (object->interface_for(iid.value(), found)) {
                 out = object->pointer(found);
             }
             if (out == 0) return E_NOINTERFACE_;
-            (object->count_owner != nullptr ? object->count_owner : object.get())->add_ref();
+            if (counted->outer != 0) {
+                const u64 addref[1] = {counted->outer};
+                (void)m_mgr.call_guest_slot(m, counted->outer, 1, addref, 1);
+            } else {
+                counted->add_ref();
+            }
             (void)m.write_ptr(ppv, out);
             return S_OK_;
         }
@@ -330,22 +423,10 @@ u32 DShowHost::call(Marshaler& m, GuestAddr pointer, Iface iface, u32 slot,
     full.reserve(guest.size() + 1);
     full.push_back(pointer);
     full.insert(full.end(), guest.begin(), guest.end());
-    if (m.cpu_is_64bit()) {
-        // A double by value travels in the XMM register of its position on
-        // x64; the guest caller passes integer registers only. Refuse rather
-        // than call with an undefined value.
-        for (u32 i = 0; i < args.size(); ++i) {
-            if (param_kind(iface, slot, i) != Param::Double) continue;
-            static std::atomic<bool> logged{false};
-            if (!logged.exchange(true)) {
-                std::fprintf(stderr,
-                             "[vitreo] UNIMPLEMENTED quartz!%s slot %u into guest code on x64: "
-                             "double argument in XMM\n",
-                             std::string(iface_name(iface)).c_str(), slot);
-            }
-            return 0x80004001u;  // E_NOTIMPL
-        }
-    }
+    // A double by value travels in the XMM register of its position on
+    // x64: the guest caller loads XMM0-3 with the first four arguments as
+    // well as the integer registers (run_guest_callback), and passes later
+    // ones on the stack, so the logical bit pattern is all it needs.
     return m_mgr.call_guest_slot(m, pointer, slot, full.data(), full.size());
 }
 

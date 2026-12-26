@@ -20,6 +20,16 @@
     // Opt out with VITREO_JIT_NO_PIN=1.
     bool m_pins_live{false};
     u8 m_pin_arm[16]{};
+    /// The guest-register -> host-register pin map, for code emitted later
+    /// (a deferred cold arm) that must see the map of its deferral site.
+    [[nodiscard]] std::array<u8, 16> pin_arm_map() const noexcept {
+        std::array<u8, 16> map{};
+        for (usize i = 0; i < 16; ++i) map[i] = m_pin_arm[i];
+        return map;
+    }
+    void set_pin_arm_map(const std::array<u8, 16>& map) noexcept {
+        for (usize i = 0; i < 16; ++i) m_pin_arm[i] = map[i];
+    }
     u64 m_pin_layout{0};
 
     struct SelectedPinLayout {
@@ -113,6 +123,13 @@
     }
     // g_mem_helper_generation as of this context's last sync_process_wide_stubs().
     u64 m_mem_helper_generation{0};
+    /// The scalar cold-memory helper this compiler last used in each slot of
+    /// JitContext::linear64_cold_mem (ScalarMemHelperKey::packed).
+    struct ScalarHelperMemo {
+        u64 key{0};
+        void* helper{nullptr};
+    };
+    std::array<ScalarHelperMemo, 8> m_scalar_helper_memo{};
 
     /// Tag for a consumer that re-checks the runtime `nzcv_kind` byte before
     /// it branches. Required at the call site, and named there, because the
@@ -124,7 +141,7 @@
     /// has no NZCV equivalent; TEST/AND's unsigned conditions don't map
     /// because ANDS clears C). See the mapping derivation in jit_compiler.cpp.
     ///
-    /// This overload is for a consumer that branches on PSTATE with NO runtime
+    /// This overload is for a consumer that branches on PSTATE with no runtime
     /// guard, and it refuses `NzcvState::Carried` for that reason: Carried
     /// means "NZCV holds the x86 flags *only when* the runtime nzcv_kind byte
     /// is nonzero", and the Jcc that publishes it has a second route (lazy
@@ -155,14 +172,22 @@
     ///
     /// A block whose bytes the guest keeps rewriting (self-modifying dispatch
     /// stubs, or a heap region cycling between code and data) is invalidated
-    /// and recompiled every time. A 64-bit title's startup hit this hard — one block
+    /// and recompiled every time. A 64-bit title's startup hit this hard -- one block
     /// at 0x00190a28 was recompiled 85,872 times in a single run, and the
     /// compile cost dominated startup. Past the threshold the JIT is a net
     /// loss, so interpret instead. This is always semantically safe: the
     /// interpreter is the reference implementation.
-    std::unordered_map<GuestAddr, u32> m_recompile_counts;
-    std::unordered_set<GuestAddr> m_churn_interpret;
+    // Ordered: a guest memory release erases one address range of each.
+    std::map<GuestAddr, u32> m_recompile_counts;
+    std::set<GuestAddr> m_churn_interpret;
     void note_invalidated_blocks(const std::vector<GuestAddr>& removed);
+    /// JitCompileMemo::churn_release_sequence() last applied to the two
+    /// maps above: memory released since then forgets its churn history.
+    u64 m_churn_release_seq{0};
+    /// Caller holds m_compile_mutex.
+    void apply_churn_releases_locked();
+    /// Unlocked fast test + apply; for the compile path.
+    void apply_churn_releases();
 
 
 

@@ -6,8 +6,8 @@
 ///
 /// Every GL command is an internal C++ function (gl_commands.hpp) that takes a
 /// GlContext& and typed arguments; the opengl32 exports only marshal guest
-/// arguments into those functions (gl_exports.cpp). Display lists (Task 12)
-/// record and replay calls to the same functions.
+/// arguments into those functions (gl_exports.cpp). Display lists record and
+/// replay calls to the same functions.
 ///
 /// GlState is grouped by attribute bit (spec Table 6.2): each member struct is
 /// exactly the state its group's "Attribute" column names, so glPushAttrib /
@@ -36,7 +36,7 @@ namespace vitreo::graphics {
 class BackendTexture2D;
 }
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 class GlDrawable;
 class GlBatcher;
@@ -74,9 +74,9 @@ inline constexpr float kPointSizeGranularity = 0.125f;      // get-GL_POINT_SIZE
 inline constexpr float kLineWidthRange[2] = {0.5f, 10.0f};  // get-GL_LINE_WIDTH_RANGE
 inline constexpr float kLineWidthGranularity = 0.125f;      // get-GL_LINE_WIDTH_GRANULARITY
 
-/// The framebuffer a context renders to, fixed by its pixel format
-/// (spec Table 6.21 and the RGBA/DOUBLEBUFFER/STEREO/AUX rows of Table 6.20).
-/// WGL (Task 5) fills it from the pixel format (Task 4).
+/// The framebuffer a context renders to, fixed by its pixel format (spec
+/// Table 6.21 and the RGBA/DOUBLEBUFFER/STEREO/AUX rows of Table 6.20). WGL
+/// fills it from the pixel format.
 struct GlFramebufferConfig {
     u8 red_bits{8};
     u8 green_bits{8};
@@ -448,7 +448,7 @@ struct GlTextureParams {
 /// One backend texture holding a texture object's image arrays, with what
 /// the draw path needs to use it from several threads.
 struct GlTextureStorage {
-    std::shared_ptr<graphics::BackendTexture2D> texture;
+    std::shared_ptr<::vitreo::graphics::BackendTexture2D> texture;
     /// Serialises recording draws that bind `texture`: the Metal recorder
     /// resolves (and memoises) the texture's shader view per draw, which
     /// needs the callers' serialisation (metal_backend_texture_2d.hpp,
@@ -489,8 +489,8 @@ struct GlTextureObject {
     bool storage_in_use{false};
 };
 
-/// Objects shared between contexts by wglShareLists (Task 5): texture
-/// objects, and the display lists Task 12 adds.
+/// Objects shared between contexts by wglShareLists: texture objects, and
+/// display lists.
 ///
 /// Threading. Contexts sharing a group may be current on different threads,
 /// so the group's mutex guards everything in it: the name map, the name
@@ -621,7 +621,7 @@ public:
     /// GL_INVALID_OPERATION and returns true when inside.
     bool reject_inside_begin_end() noexcept;
     /// The primitive of the open glBegin, or kGlOutsideBeginEnd. Owned by
-    /// glBegin/glEnd (Task 7).
+    /// glBegin/glEnd.
     u32 begin_mode{kGlOutsideBeginEnd};
     /// The vertices of the open glBegin, each with the current values at its
     /// glVertex (spec 2.7), and their edge flags (2.6.2). glEnd assembles them.
@@ -642,7 +642,7 @@ public:
     /// is released. Null with no backend device or no window.
     std::shared_ptr<GlDrawable> drawable;
     /// The per-context streaming buffers, pipeline cache and pending draw
-    /// (gl_backend_draw.hpp, Design 1); created by the first draw.
+    /// (gl_backend_draw.hpp); created by the first draw.
     std::unique_ptr<GlBatcher, GlBatcherDeleter> batcher;
 
     // ---- Matrix stacks (spec 2.10.2) ----
@@ -722,7 +722,7 @@ void gl_set_initial_pixel_maps(std::array<std::vector<float>, 10>& maps);
 
 /// Copies the attribute groups named by @p mask from @p from into @p to, the
 /// way glPopAttrib restores them (enables per gl_cap_group). Used by
-/// glPopAttrib and by wglCopyContext (Task 5).
+/// glPopAttrib and by wglCopyContext.
 void gl_copy_attrib_groups(GlState& to, const GlState& from, u32 mask) noexcept;
 
 // ---- Current context ---------------------------------------------------------
@@ -732,8 +732,8 @@ void gl_copy_attrib_groups(GlState& to, const GlState& from, u32 mask) noexcept;
 [[nodiscard]] GlContext* current_gl_context() noexcept;
 
 /// Installs @p ctx as the calling thread's current context (null releases).
-/// The only callers are wglMakeCurrent (Task 5) and tests; nothing else may
-/// change the current context.
+/// The only callers are wglMakeCurrent and tests; nothing else may change the
+/// current context.
 void set_current_gl_context_for_thread(GlContext* ctx) noexcept;
 
 }  // namespace vitreo::winapi::gl

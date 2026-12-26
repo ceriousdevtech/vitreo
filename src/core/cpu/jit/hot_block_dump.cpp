@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 #include "hot_block_dump.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -89,17 +90,17 @@ namespace detail {
 std::atomic<int> g_state{0};  // 0 unknown, 1 off, 2 on
 
 [[gnu::noinline]] bool hot_dump_init_slow() noexcept {
-    const char* p = std::getenv("VITREO_JIT_DUMP_HOT");
+    const char* p = switches::core_jit::jit_dump_hot.read_now();
     if (!p || !*p) {
         g_state.store(1, std::memory_order_release);
         return false;
     }
     g_path = expand_process_path(p, static_cast<u64>(::getpid()));
-    if (const char* n = std::getenv("VITREO_JIT_DUMP_HOT_N")) {
+    if (const char* n = switches::core_jit::jit_dump_hot_n.read_now()) {
         const unsigned long v = std::strtoul(n, nullptr, 10);
         if (v > 0 && v < 10000) g_top_n = static_cast<u32>(v);
     }
-    if (const char* tid = std::getenv("VITREO_JIT_DUMP_HOT_TID")) {
+    if (const char* tid = switches::core_jit::jit_dump_hot_tid.read_now()) {
         char* end = nullptr;
         const unsigned long long value = std::strtoull(tid, &end, 0);
         if (end != tid && *end == '\0') g_target_tid = static_cast<u64>(value);

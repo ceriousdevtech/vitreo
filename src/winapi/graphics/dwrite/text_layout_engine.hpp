@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi::dwrite {
+namespace vitreo::winapi::inline dwrite {
 
 /// An inline object's metrics (IDWriteInlineObject::GetMetrics) and break
 /// conditions, read from the guest before layout.

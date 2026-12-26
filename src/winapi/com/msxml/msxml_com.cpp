@@ -7,8 +7,12 @@
 
 #include "capsule/vfs/vfs.hpp"
 #include "winapi/com/msxml/xpath.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/com/ole32/ole_guid_format.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "vitreo/case_fold.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include <vitreo/common.hpp>
+#include <vitreo/com_iids.hpp>
 
 #include <algorithm>
 #include <array>
@@ -21,13 +25,9 @@
 #include <set>
 #include <string>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msxml {
 
 #include "winapi/com/ole32/com_factory_contract.inc"
-
-// ole32's "{XXXXXXXX-...}" formatter (ole_guid_internal.hpp, whose IID
-// constants clash with this file's).
-[[nodiscard]] std::string format_guid(const Guid& g);
 
 namespace {
 
@@ -96,10 +96,6 @@ constexpr u16 VT_INT_T      = 22;
 constexpr u16 VT_UINT_T     = 23;
 
 // IIDs from the Windows SDK msxml.h.
-constexpr Guid IID_IUNKNOWN{0x00000000u, 0x0000u, 0x0000u,
-                            {0xC0,0x00,0x00,0x00,0x00,0x00,0x00,0x46}};
-constexpr Guid IID_IDISPATCH{0x00020400u, 0x0000u, 0x0000u,
-                             {0xC0,0x00,0x00,0x00,0x00,0x00,0x00,0x46}};
 
 #define MSXML_IID(name, d1)                                                    \
     constexpr Guid name{d1, 0x7B36u, 0x11d2u,                                  \
@@ -180,9 +176,7 @@ constexpr Guid CLSID_XMLSCHEMACACHE60{0x88d96a07u, 0xf192u, 0x11d4u,
                                       {0xa6,0x5f,0x00,0x40,0x96,0x32,0x51,0xe5}};
 
 [[nodiscard]] bool guid_eq(const Guid& a, const Guid& b) {
-    return a.Data1 == b.Data1 && a.Data2 == b.Data2 && a.Data3 == b.Data3 &&
-           std::equal(std::begin(a.Data4), std::end(a.Data4),
-                      std::begin(b.Data4));
+    return a == b;
 }
 
 // Per-slot stdcall byte counts, derived from the SDK's Vtbl signatures. A
@@ -234,33 +228,8 @@ constexpr u32 kSchemaCollectionBytes[14] = {12,4,4,8,16,24,36,24,12,8,8,12,8,8};
 /// UTF-8 -> UTF-16. MSXML strings are BSTRs, so a byte-wise widening would
 /// corrupt every non-ASCII name or value.
 [[nodiscard]] std::vector<u16> utf8_to_utf16(std::string_view text) {
-    std::vector<u16> out;
-    out.reserve(text.size());
-    usize i = 0;
-    while (i < text.size()) {
-        const auto b0 = static_cast<unsigned char>(text[i]);
-        u32 cp = 0;
-        usize extra = 0;
-        if (b0 < 0x80u)          { cp = b0;          extra = 0; }
-        else if ((b0 & 0xE0u) == 0xC0u) { cp = b0 & 0x1Fu; extra = 1; }
-        else if ((b0 & 0xF0u) == 0xE0u) { cp = b0 & 0x0Fu; extra = 2; }
-        else if ((b0 & 0xF8u) == 0xF0u) { cp = b0 & 0x07u; extra = 3; }
-        else { cp = 0xFFFDu; extra = 0; }
-        if (i + extra >= text.size()) { cp = 0xFFFDu; extra = 0; }
-        for (usize k = 1; k <= extra; ++k) {
-            cp = (cp << 6) |
-                 (static_cast<unsigned char>(text[i + k]) & 0x3Fu);
-        }
-        i += extra + 1;
-        if (cp >= 0x10000u) {
-            cp -= 0x10000u;
-            out.push_back(static_cast<u16>(0xD800u + (cp >> 10)));
-            out.push_back(static_cast<u16>(0xDC00u + (cp & 0x3FFu)));
-        } else {
-            out.push_back(static_cast<u16>(cp));
-        }
-    }
-    return out;
+    const std::u16string units = utf8_to_utf16_lossy(text);
+    return std::vector<u16>(units.begin(), units.end());
 }
 
 [[nodiscard]] std::string utf16_to_utf8(const std::vector<u16>& units) {
@@ -640,7 +609,7 @@ u32 MsxmlManager::create_document(Marshaler& m, const Guid& clsid,
     const bool v6 = *version == msxml::MsxmlVersion::V6;
     // IXMLDOMDocument3 is msxml6-only: msxml3's coclasses answer
     // E_NOINTERFACE for it (msxml_document2_probe.expected).
-    if (!guid_eq(iid, IID_IUNKNOWN) && !guid_eq(iid, IID_IDISPATCH) &&
+    if (!guid_eq(iid, kIID_IUnknown) && !guid_eq(iid, kIID_IDispatch) &&
         !guid_eq(iid, IID_IXMLDOMNODE) && !guid_eq(iid, IID_IXMLDOMDOCUMENT) &&
         !guid_eq(iid, IID_IXMLDOMDOCUMENT2) &&
         !(v6 && guid_eq(iid, IID_IXMLDOMDOCUMENT3))) {
@@ -698,7 +667,7 @@ u32 MsxmlManager::get_class_object(Marshaler& m, const Guid& clsid,
             log_unimplemented("DllGetClassObject", "schema cache / XSLT class");
         return com::CLASS_E_CLASSNOTAVAILABLE;
     }
-    if (!guid_eq(iid, IID_IUNKNOWN) && !guid_eq(iid, kFactoryIid))
+    if (!guid_eq(iid, kIID_IUnknown) && !guid_eq(iid, kFactoryIid))
         return E_NOINTERFACE_HR;
     const GuestAddr factory = make_object(m, MsxmlIface::ClassFactory, {});
     if (!factory) return E_OUTOFMEMORY_HR;
@@ -742,9 +711,9 @@ u32 MsxmlManager::query_interface(Marshaler& m, Object& self) {
     }
     const Guid& want = iid.value();
 
-    bool ok = guid_eq(want, IID_IUNKNOWN) ||
+    bool ok = guid_eq(want, kIID_IUnknown) ||
         (self.iface == MsxmlIface::ClassFactory
-            ? guid_eq(want, kFactoryIid) : guid_eq(want, IID_IDISPATCH));
+            ? guid_eq(want, kFactoryIid) : guid_eq(want, kIID_IDispatch));
     if (!ok) {
         switch (self.iface) {
             case MsxmlIface::Document: {
@@ -1114,7 +1083,7 @@ u32 MsxmlManager::dispatch_node(u32 slot, Marshaler& m, Object& self) {
         case 27: // put_text
             node->set_text(read_bstr(m, m.arg_ptr(1)));
             return S_OK_HR;
-        case 28: // get_specified — parsed attributes are always specified.
+        case 28: // get_specified -- parsed attributes are always specified.
             return out_bool(m, m.arg_ptr(1), true) ? S_OK_HR : E_POINTER_HR;
         case 34: // get_xml
             return out_bstr(m, m.arg_ptr(1), node->xml()) ? S_OK_HR
@@ -1146,7 +1115,7 @@ u32 MsxmlManager::dispatch_node(u32 slot, Marshaler& m, Object& self) {
             return out_node(m, m.arg_ptr(2), result.nodes.front(), doc)
                        ? S_OK_HR : E_POINTER_HR;
         }
-        case 38: // get_parsed — this DOM is always fully parsed.
+        case 38: // get_parsed -- this DOM is always fully parsed.
             return out_bool(m, m.arg_ptr(1), true) ? S_OK_HR : E_POINTER_HR;
         case 39: // get_namespaceURI
             return out_bstr(m, m.arg_ptr(1), node->namespace_uri())
@@ -1252,8 +1221,8 @@ u32 MsxmlManager::dispatch_document(u32 slot, Marshaler& m, Object& self) {
         case 58: { // load(VARIANT source, out success)
             // MS Learn documents load() as accepting either a URL/path
             // (VT_BSTR) or an in-memory document. Callers that already hold the
-            // bytes — WiX Burn reading its manifest out of its own image is
-            // one — pass a byte SAFEARRAY (VT_ARRAY | VT_UI1) instead of a
+            // bytes -- WiX Burn reading its manifest out of its own image is
+            // one -- pass a byte SAFEARRAY (VT_ARRAY | VT_UI1) instead of a
             // path, so both forms have to be decoded here.
             constexpr u16 VT_ARRAY_UI1 = 0x2011u;
             std::string path;
@@ -1339,7 +1308,7 @@ u32 MsxmlManager::dispatch_document(u32 slot, Marshaler& m, Object& self) {
                          ok ? "ok" : doc->parse_error().reason.c_str());
             return ok ? S_OK_HR : S_FALSE_HR;
         }
-        case 59: // get_readyState — always 4 (completed); this DOM is sync.
+        case 59: // get_readyState -- always 4 (completed); this DOM is sync.
             return m.write_u32(m.arg_ptr(1), 4u).is_ok() ? S_OK_HR
                                                          : E_POINTER_HR;
         case 60: { // get_parseError
@@ -1358,7 +1327,7 @@ u32 MsxmlManager::dispatch_document(u32 slot, Marshaler& m, Object& self) {
                  // which is a valid completion of an asynchronous load too.
             doc->properties().async = (m.arg32(1) & 0xFFFFu) != 0;
             return S_OK_HR;
-        case 64: // abort — nothing is ever in flight.
+        case 64: // abort -- nothing is ever in flight.
             return S_OK_HR;
         case 65: { // loadXML(BSTR, out success)
             const std::string text = read_bstr(m, m.arg_ptr(1));
@@ -1500,7 +1469,7 @@ u32 MsxmlManager::dispatch_element(u32 slot, Marshaler& m, Object& self) {
             return m.write_ptr(m.arg_ptr(2), list).is_ok() ? S_OK_HR
                                                            : E_POINTER_HR;
         }
-        case 51: // normalize — this parser already merges adjacent text.
+        case 51: // normalize -- this parser already merges adjacent text.
             return S_OK_HR;
         default:
             return E_NOTIMPL_HR;
@@ -1573,7 +1542,7 @@ u32 MsxmlManager::dispatch_character_data(u32 slot, Marshaler& m,
             node->set_value(utf16_to_utf8(units));
             return S_OK_HR;
         }
-        case 51: { // splitText(offset, out) — IXMLDOMText only.
+        case 51: { // splitText(offset, out) -- IXMLDOMText only.
             auto units = utf8_to_utf16(data);
             const auto offset = static_cast<usize>(m.arg32(1));
             if (offset > units.size() || !self.doc) return E_INVALIDARG_HR;
@@ -1844,17 +1813,6 @@ constexpr PropDesc kProps[] = {
     return v;
 }
 
-[[nodiscard]] bool ieq(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i) {
-        if (std::tolower(static_cast<unsigned char>(a[i])) !=
-            std::tolower(static_cast<unsigned char>(b[i]))) {
-            return false;
-        }
-    }
-    return true;
-}
-
 /// Numeric payload of a scalar VARIANT, or nullopt for a non-numeric type.
 [[nodiscard]] std::optional<double> numeric_payload(u16 vt, u64 bits) {
     switch (vt) {
@@ -2094,9 +2052,9 @@ u32 MsxmlManager::set_property(Marshaler& m, msxml::Document& doc) {
             bool b = false;
             if (value.vt == VT_BSTR_T) {
                 const std::string text = trim(bstr_payload());
-                if (ieq(text, "true")) {
+                if (ascii_iequals(text, "true")) {
                     b = true;
-                } else if (ieq(text, "false")) {
+                } else if (ascii_iequals(text, "false")) {
                     b = false;
                 } else if (auto n = parse_number(text)) {
                     b = *n != 0.0;
@@ -2262,7 +2220,7 @@ u32 MsxmlManager::dispatch_schema_collection(u32 slot, Marshaler& m,
     if (!self.doc) return E_FAIL_HR;
     const bool v6 = self.doc->settings().version == msxml::MsxmlVersion::V6;
     switch (slot) {
-        case 7:  // add — the namespaces collection is read-only.
+        case 7:  // add -- the namespaces collection is read-only.
         case 9:  // remove
         case 12: // addCollection
             return E_FAIL_HR;
@@ -2325,4 +2283,4 @@ void register_msxml_thunks(DllExports& exports, MsxmlManager& mgr) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msxml

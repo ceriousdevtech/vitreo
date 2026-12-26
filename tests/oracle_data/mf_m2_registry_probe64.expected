@@ -1,0 +1,856 @@
+== Environment
+probe: mf_m2_registry_probe
+bits: 64
+os: 10.0.26200
+session: ssh
+com: MTA
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+== Registry schema
+schema Transforms: default=1 view64=1 view32=1
+schema views subkeys: view64=61 view32=61 clsid keys only in view64=0
+schema view64 CLSID_CMSH264DecoderMFT key: present=1 braces=0 case=lower
+schema view64 CLSID_CMSH264DecoderMFT value (Default): REG_SZ size=66
+schema view64 CLSID_CMSH264DecoderMFT value InputTypes: REG_BINARY size=64 count=2 rem=0
+schema view64 CLSID_CMSH264DecoderMFT value OutputTypes: REG_BINARY size=160 count=5 rem=0
+schema view64 CLSID_CMSH264DecoderMFT subkeys: 0
+schema view64 CLSID_MSAACDecMFT key: present=1 braces=0 case=lower
+schema view64 CLSID_MSAACDecMFT value (Default): REG_SZ size=64
+schema view64 CLSID_MSAACDecMFT value InputTypes: REG_BINARY size=96 count=3 rem=0
+schema view64 CLSID_MSAACDecMFT value OutputTypes: REG_BINARY size=64 count=2 rem=0
+schema view64 CLSID_MSAACDecMFT subkeys: 0
+schema view64 CLSID_CMP3DecMediaObject key: present=1 braces=0 case=lower
+schema view64 CLSID_CMP3DecMediaObject value (Default): REG_SZ size=32
+schema view64 CLSID_CMP3DecMediaObject value InputTypes: REG_BINARY size=32 count=1 rem=0
+schema view64 CLSID_CMP3DecMediaObject value OutputTypes: REG_BINARY size=32 count=1 rem=0
+schema view64 CLSID_CMP3DecMediaObject subkeys: 0
+schema view64 CLSID_CMSMPEGAudDecMFT key: present=1 braces=0 case=upper
+schema view64 CLSID_CMSMPEGAudDecMFT value (Default): REG_SZ size=66
+schema view64 CLSID_CMSMPEGAudDecMFT value InputTypes: REG_BINARY size=32 count=1 rem=0
+schema view64 CLSID_CMSMPEGAudDecMFT value OutputTypes: REG_BINARY size=64 count=2 rem=0
+schema view64 CLSID_CMSMPEGAudDecMFT subkeys: 0
+schema view64 CLSID_VideoProcessorMFT key: present=1 braces=0 case=mixed
+schema view64 CLSID_VideoProcessorMFT value (Default): REG_SZ size=60
+schema view64 CLSID_VideoProcessorMFT value InputTypes: REG_BINARY size=704 count=22 rem=0
+schema view64 CLSID_VideoProcessorMFT value OutputTypes: REG_BINARY size=672 count=21 rem=0
+schema view64 CLSID_VideoProcessorMFT subkeys: 0
+schema view64 CLSID_CColorConvertDMO key: present=1 braces=0 case=lower
+schema view64 CLSID_CColorConvertDMO value (Default): REG_SZ size=40
+schema view64 CLSID_CColorConvertDMO value InputTypes: REG_BINARY size=640 count=20 rem=0
+schema view64 CLSID_CColorConvertDMO value OutputTypes: REG_BINARY size=512 count=16 rem=0
+schema view64 CLSID_CColorConvertDMO subkeys: 0
+schema view64 CLSID_CResamplerMediaObject key: present=1 braces=0 case=lower
+schema view64 CLSID_CResamplerMediaObject value (Default): REG_SZ size=28
+schema view64 CLSID_CResamplerMediaObject value InputTypes: REG_BINARY size=64 count=2 rem=0
+schema view64 CLSID_CResamplerMediaObject value OutputTypes: REG_BINARY size=64 count=2 rem=0
+schema view64 CLSID_CResamplerMediaObject subkeys: 1
+schema view64 CLSID_CResamplerMediaObject subkey: Keyed
+schema view64 CLSID_MSH265DecoderMFT key: present=0
+schema view64 Transforms non-clsid subkey: Categories
+schema view64 Transforms non-clsid subkey: DoNotUse
+schema view64 Transforms non-clsid subkey: Preferred
+schema view64 Transforms non-clsid subkey: PreferredByOutputType
+schema view64 Transforms: clsid keys=57 non-clsid subkeys=4 no (Default)=0
+schema view64 MFTFlags: REG_DWORD=5 zero=0 other-type=0
+schema view64 InputTypes: absent=1 not-multiple-of-32=0 OutputTypes absent=0
+schema view64 Attributes: REG_BINARY=3 other-type=0 blob ok=3 bad=0
+schema view32 CLSID_CMSH264DecoderMFT key: present=1 braces=0 case=lower
+schema view32 CLSID_CMSH264DecoderMFT value (Default): REG_SZ size=66
+schema view32 CLSID_CMSH264DecoderMFT value InputTypes: REG_BINARY size=64 count=2 rem=0
+schema view32 CLSID_CMSH264DecoderMFT value OutputTypes: REG_BINARY size=160 count=5 rem=0
+schema view32 CLSID_CMSH264DecoderMFT subkeys: 0
+schema view32 CLSID_MSAACDecMFT key: present=1 braces=0 case=lower
+schema view32 CLSID_MSAACDecMFT value (Default): REG_SZ size=64
+schema view32 CLSID_MSAACDecMFT value InputTypes: REG_BINARY size=96 count=3 rem=0
+schema view32 CLSID_MSAACDecMFT value OutputTypes: REG_BINARY size=64 count=2 rem=0
+schema view32 CLSID_MSAACDecMFT subkeys: 0
+schema view32 CLSID_CMP3DecMediaObject key: present=1 braces=0 case=lower
+schema view32 CLSID_CMP3DecMediaObject value (Default): REG_SZ size=32
+schema view32 CLSID_CMP3DecMediaObject value InputTypes: REG_BINARY size=32 count=1 rem=0
+schema view32 CLSID_CMP3DecMediaObject value OutputTypes: REG_BINARY size=32 count=1 rem=0
+schema view32 CLSID_CMP3DecMediaObject subkeys: 0
+schema view32 CLSID_CMSMPEGAudDecMFT key: present=1 braces=0 case=upper
+schema view32 CLSID_CMSMPEGAudDecMFT value (Default): REG_SZ size=66
+schema view32 CLSID_CMSMPEGAudDecMFT value InputTypes: REG_BINARY size=32 count=1 rem=0
+schema view32 CLSID_CMSMPEGAudDecMFT value OutputTypes: REG_BINARY size=64 count=2 rem=0
+schema view32 CLSID_CMSMPEGAudDecMFT subkeys: 0
+schema view32 CLSID_VideoProcessorMFT key: present=1 braces=0 case=mixed
+schema view32 CLSID_VideoProcessorMFT value (Default): REG_SZ size=60
+schema view32 CLSID_VideoProcessorMFT value InputTypes: REG_BINARY size=704 count=22 rem=0
+schema view32 CLSID_VideoProcessorMFT value OutputTypes: REG_BINARY size=672 count=21 rem=0
+schema view32 CLSID_VideoProcessorMFT subkeys: 0
+schema view32 CLSID_CColorConvertDMO key: present=1 braces=0 case=lower
+schema view32 CLSID_CColorConvertDMO value (Default): REG_SZ size=40
+schema view32 CLSID_CColorConvertDMO value InputTypes: REG_BINARY size=640 count=20 rem=0
+schema view32 CLSID_CColorConvertDMO value OutputTypes: REG_BINARY size=512 count=16 rem=0
+schema view32 CLSID_CColorConvertDMO subkeys: 0
+schema view32 CLSID_CResamplerMediaObject key: present=1 braces=0 case=lower
+schema view32 CLSID_CResamplerMediaObject value (Default): REG_SZ size=28
+schema view32 CLSID_CResamplerMediaObject value InputTypes: REG_BINARY size=64 count=2 rem=0
+schema view32 CLSID_CResamplerMediaObject value OutputTypes: REG_BINARY size=64 count=2 rem=0
+schema view32 CLSID_CResamplerMediaObject subkeys: 1
+schema view32 CLSID_CResamplerMediaObject subkey: Keyed
+schema view32 CLSID_MSH265DecoderMFT key: present=0
+schema view32 Transforms non-clsid subkey: Categories
+schema view32 Transforms non-clsid subkey: DoNotUse
+schema view32 Transforms non-clsid subkey: Preferred
+schema view32 Transforms non-clsid subkey: PreferredByOutputType
+schema view32 Transforms: clsid keys=57 non-clsid subkeys=4 no (Default)=0
+schema view32 MFTFlags: REG_DWORD=5 zero=0 other-type=0
+schema view32 InputTypes: absent=1 not-multiple-of-32=0 OutputTypes absent=0
+schema view32 Attributes: REG_BINARY=3 other-type=0 blob ok=3 bad=0
+schema view64 Categories category keys: braces=1 0 braces=0 9 with (Default)=6
+schema view64 Categories clsid subkeys: 57 braces=0 lower=39 upper=14 mixed=4 braces=1 lower=0 upper=0 mixed=0
+schema view64 Categories clsid subkeys: with values=57 without Transforms key=0
+schema view64 Categories\MFT_CATEGORY_VIDEO_DECODER\CLSID_CMSH264DecoderMFT value (Default): REG_NONE size=0
+schema view64 CLSID_CMSH264DecoderMFT categories: [MFT_CATEGORY_VIDEO_DECODER]
+schema view64 Categories\MFT_CATEGORY_AUDIO_DECODER\CLSID_MSAACDecMFT value (Default): REG_SZ size=2
+schema view64 CLSID_MSAACDecMFT categories: [MFT_CATEGORY_AUDIO_DECODER]
+schema view64 Categories\MFT_CATEGORY_AUDIO_DECODER\CLSID_CMP3DecMediaObject value (Default): REG_NONE size=0
+schema view64 CLSID_CMP3DecMediaObject categories: [MFT_CATEGORY_AUDIO_DECODER]
+schema view64 Categories\MFT_CATEGORY_AUDIO_DECODER\CLSID_CMSMPEGAudDecMFT value (Default): REG_SZ size=2
+schema view64 CLSID_CMSMPEGAudDecMFT categories: [MFT_CATEGORY_AUDIO_DECODER]
+schema view64 Categories\MFT_CATEGORY_VIDEO_PROCESSOR\CLSID_VideoProcessorMFT value (Default): REG_NONE size=0
+schema view64 CLSID_VideoProcessorMFT categories: [MFT_CATEGORY_VIDEO_PROCESSOR]
+schema view64 Categories\MFT_CATEGORY_VIDEO_EFFECT\CLSID_CColorConvertDMO value (Default): REG_NONE size=0
+schema view64 CLSID_CColorConvertDMO categories: [MFT_CATEGORY_VIDEO_EFFECT]
+schema view64 Categories\MFT_CATEGORY_AUDIO_EFFECT\CLSID_CResamplerMediaObject value (Default): REG_NONE size=0
+schema view64 CLSID_CResamplerMediaObject categories: [MFT_CATEGORY_AUDIO_EFFECT]
+schema view64 CLSID_MSH265DecoderMFT categories: []
+schema view32 Categories category keys: braces=1 0 braces=0 9 with (Default)=6
+schema view32 Categories clsid subkeys: 57 braces=0 lower=39 upper=14 mixed=4 braces=1 lower=0 upper=0 mixed=0
+schema view32 Categories clsid subkeys: with values=57 without Transforms key=0
+schema view32 Categories\MFT_CATEGORY_VIDEO_DECODER\CLSID_CMSH264DecoderMFT value (Default): REG_NONE size=0
+schema view32 CLSID_CMSH264DecoderMFT categories: [MFT_CATEGORY_VIDEO_DECODER]
+schema view32 Categories\MFT_CATEGORY_AUDIO_DECODER\CLSID_MSAACDecMFT value (Default): REG_SZ size=2
+schema view32 CLSID_MSAACDecMFT categories: [MFT_CATEGORY_AUDIO_DECODER]
+schema view32 Categories\MFT_CATEGORY_AUDIO_DECODER\CLSID_CMP3DecMediaObject value (Default): REG_NONE size=0
+schema view32 CLSID_CMP3DecMediaObject categories: [MFT_CATEGORY_AUDIO_DECODER]
+schema view32 Categories\MFT_CATEGORY_AUDIO_DECODER\CLSID_CMSMPEGAudDecMFT value (Default): REG_SZ size=2
+schema view32 CLSID_CMSMPEGAudDecMFT categories: [MFT_CATEGORY_AUDIO_DECODER]
+schema view32 Categories\MFT_CATEGORY_VIDEO_PROCESSOR\CLSID_VideoProcessorMFT value (Default): REG_NONE size=0
+schema view32 CLSID_VideoProcessorMFT categories: [MFT_CATEGORY_VIDEO_PROCESSOR]
+schema view32 Categories\MFT_CATEGORY_VIDEO_EFFECT\CLSID_CColorConvertDMO value (Default): REG_NONE size=0
+schema view32 CLSID_CColorConvertDMO categories: [MFT_CATEGORY_VIDEO_EFFECT]
+schema view32 Categories\MFT_CATEGORY_AUDIO_EFFECT\CLSID_CResamplerMediaObject value (Default): REG_NONE size=0
+schema view32 CLSID_CResamplerMediaObject categories: [MFT_CATEGORY_AUDIO_EFFECT]
+schema view32 CLSID_MSH265DecoderMFT categories: []
+schema view64 Preferred values: 66 REG_SZ=66 other-type=0
+schema view64 Preferred name forms: braces=1 upper=47 lower=16 mixed=3 braces=0 upper=0 lower=0 mixed=0
+schema view64 Preferred data forms: braces=1 upper=37 lower=25 mixed=4 braces=0 upper=0 lower=0 mixed=0 not-guid=0
+schema view64 Preferred[MFVideoFormat_H264]: CLSID_CMSH264DecoderMFT
+schema view64 Preferred[MFVideoFormat_H264_ES]: CLSID_CMSH264DecoderMFT
+schema view64 Preferred[MFVideoFormat_HEVC]: absent
+schema view64 Preferred[MFVideoFormat_HEVC_ES]: absent
+schema view64 Preferred[MFAudioFormat_AAC]: CLSID_MSAACDecMFT
+schema view64 Preferred[MFAudioFormat_ADTS]: CLSID_MSAACDecMFT
+schema view64 Preferred[MFAudioFormat_MP3]: CLSID_CMP3DecMediaObject
+schema view64 Preferred[MFAudioFormat_MPEG]: CLSID_CMSMPEGAudDecMFT
+schema view64 Preferred[MFVideoFormat_NV12]: absent
+schema view64 Preferred[MFAudioFormat_PCM]: absent
+schema view64 Preferred[MFAudioFormat_Float]: absent
+schema view32 Preferred values: 66 REG_SZ=66 other-type=0
+schema view32 Preferred name forms: braces=1 upper=47 lower=16 mixed=3 braces=0 upper=0 lower=0 mixed=0
+schema view32 Preferred data forms: braces=1 upper=37 lower=25 mixed=4 braces=0 upper=0 lower=0 mixed=0 not-guid=0
+schema view32 Preferred[MFVideoFormat_H264]: CLSID_CMSH264DecoderMFT
+schema view32 Preferred[MFVideoFormat_H264_ES]: CLSID_CMSH264DecoderMFT
+schema view32 Preferred[MFVideoFormat_HEVC]: absent
+schema view32 Preferred[MFVideoFormat_HEVC_ES]: absent
+schema view32 Preferred[MFAudioFormat_AAC]: CLSID_MSAACDecMFT
+schema view32 Preferred[MFAudioFormat_ADTS]: CLSID_MSAACDecMFT
+schema view32 Preferred[MFAudioFormat_MP3]: CLSID_CMP3DecMediaObject
+schema view32 Preferred[MFAudioFormat_MPEG]: CLSID_CMSMPEGAudDecMFT
+schema view32 Preferred[MFVideoFormat_NV12]: absent
+schema view32 Preferred[MFAudioFormat_PCM]: absent
+schema view32 Preferred[MFAudioFormat_Float]: absent
+schema view64 PreferredByOutputType values: 23 REG_SZ=23 other-type=0
+schema view64 PreferredByOutputType name forms: braces=1 upper=13 lower=10 mixed=0 braces=0 upper=0 lower=0 mixed=0
+schema view64 PreferredByOutputType data forms: braces=1 upper=4 lower=18 mixed=1 braces=0 upper=0 lower=0 mixed=0 not-guid=0
+schema view64 PreferredByOutputType[MFVideoFormat_H264]: CLSID_CMSH264EncoderMFT
+schema view64 PreferredByOutputType[MFVideoFormat_H264_ES]: absent
+schema view64 PreferredByOutputType[MFVideoFormat_HEVC]: absent
+schema view64 PreferredByOutputType[MFVideoFormat_HEVC_ES]: absent
+schema view64 PreferredByOutputType[MFAudioFormat_AAC]: CLSID_AACMFTEncoder
+schema view64 PreferredByOutputType[MFAudioFormat_ADTS]: absent
+schema view64 PreferredByOutputType[MFAudioFormat_MP3]: CLSID_MP3ACMCodecWrapper
+schema view64 PreferredByOutputType[MFAudioFormat_MPEG]: other
+schema view64 PreferredByOutputType[MFVideoFormat_NV12]: absent
+schema view64 PreferredByOutputType[MFAudioFormat_PCM]: absent
+schema view64 PreferredByOutputType[MFAudioFormat_Float]: absent
+schema view32 PreferredByOutputType values: 23 REG_SZ=23 other-type=0
+schema view32 PreferredByOutputType name forms: braces=1 upper=13 lower=10 mixed=0 braces=0 upper=0 lower=0 mixed=0
+schema view32 PreferredByOutputType data forms: braces=1 upper=4 lower=18 mixed=1 braces=0 upper=0 lower=0 mixed=0 not-guid=0
+schema view32 PreferredByOutputType[MFVideoFormat_H264]: CLSID_CMSH264EncoderMFT
+schema view32 PreferredByOutputType[MFVideoFormat_H264_ES]: absent
+schema view32 PreferredByOutputType[MFVideoFormat_HEVC]: absent
+schema view32 PreferredByOutputType[MFVideoFormat_HEVC_ES]: absent
+schema view32 PreferredByOutputType[MFAudioFormat_AAC]: CLSID_AACMFTEncoder
+schema view32 PreferredByOutputType[MFAudioFormat_ADTS]: absent
+schema view32 PreferredByOutputType[MFAudioFormat_MP3]: CLSID_MP3ACMCodecWrapper
+schema view32 PreferredByOutputType[MFAudioFormat_MPEG]: other
+schema view32 PreferredByOutputType[MFVideoFormat_NV12]: absent
+schema view32 PreferredByOutputType[MFAudioFormat_PCM]: absent
+schema view32 PreferredByOutputType[MFAudioFormat_Float]: absent
+schema HardwareMFT EnableDecoders: REG_DWORD 1
+schema HardwareMFT EnableEncoders: REG_DWORD 1
+== Catalogue types
+catalogue audio MPEG MFTEnumEx -> 00000000 count=1 [CLSID_CMSMPEGAudDecMFT]
+catalogue audio MPEG CLSID_CMSMPEGAudDecMFT MF_TRANSFORM_FLAGS_Attribute -> 00000000 MFT_ENUM_FLAG_SYNCMFT
+catalogue audio MPEG CLSID_CMSMPEGAudDecMFT MFT_INPUT_TYPES_Attributes count -> 00000000 1
+catalogue audio MPEG CLSID_CMSMPEGAudDecMFT in 0: MFMediaType_Audio MFVideoFormat_D16
+catalogue audio MPEG CLSID_CMSMPEGAudDecMFT MFT_OUTPUT_TYPES_Attributes count -> 00000000 2
+catalogue audio MPEG CLSID_CMSMPEGAudDecMFT out 0: MFMediaType_Audio MFAudioFormat_Float
+catalogue audio MPEG CLSID_CMSMPEGAudDecMFT out 1: MFMediaType_Audio MFAudioFormat_PCM
+catalogue audio MPEG CLSID_CMSMPEGAudDecMFT attrs count -> 00000000 6
+catalogue audio MPEG CLSID_CMSMPEGAudDecMFT attrs MFT_FRIENDLY_NAME_Attribute -> 00000000 str len=32
+catalogue audio MPEG CLSID_CMSMPEGAudDecMFT attrs MFT_INPUT_TYPES_Attributes -> 00000000 blob len=32
+catalogue audio MPEG CLSID_CMSMPEGAudDecMFT attrs MFT_TRANSFORM_CLSID_Attribute -> 00000000 guid=CLSID_CMSMPEGAudDecMFT
+catalogue audio MPEG CLSID_CMSMPEGAudDecMFT attrs MFT_OUTPUT_TYPES_Attributes -> 00000000 blob len=64
+catalogue audio MPEG CLSID_CMSMPEGAudDecMFT attrs MF_TRANSFORM_FLAGS_Attribute -> 00000000 u32=1
+catalogue audio MPEG CLSID_CMSMPEGAudDecMFT attrs MF_TRANSFORM_CATEGORY_Attribute -> 00000000 guid=MFT_CATEGORY_AUDIO_DECODER
+catalogue audio MPEG other entries: 0
+catalogue video processor MFTEnumEx -> 00000000 count=1 [CLSID_VideoProcessorMFT]
+catalogue video processor CLSID_VideoProcessorMFT MF_TRANSFORM_FLAGS_Attribute -> 00000000 MFT_ENUM_FLAG_SYNCMFT
+catalogue video processor CLSID_VideoProcessorMFT MFT_INPUT_TYPES_Attributes count -> 00000000 22
+catalogue video processor CLSID_VideoProcessorMFT in 0: MFMediaType_Video MFVideoFormat_IYUV
+catalogue video processor CLSID_VideoProcessorMFT in 1: MFMediaType_Video MFVideoFormat_YV12
+catalogue video processor CLSID_VideoProcessorMFT in 2: MFMediaType_Video MFVideoFormat_NV12
+catalogue video processor CLSID_VideoProcessorMFT in 3: MFMediaType_Video MFVideoFormat_YUY2
+catalogue video processor CLSID_VideoProcessorMFT in 4: MFMediaType_Video MFVideoFormat_ARGB32
+catalogue video processor CLSID_VideoProcessorMFT in 5: MFMediaType_Video MFVideoFormat_RGB32
+catalogue video processor CLSID_VideoProcessorMFT in 6: MFMediaType_Video MFVideoFormat_NV11
+catalogue video processor CLSID_VideoProcessorMFT in 7: MFMediaType_Video MFVideoFormat_AYUV
+catalogue video processor CLSID_VideoProcessorMFT in 8: MFMediaType_Video MFVideoFormat_UYVY
+catalogue video processor CLSID_VideoProcessorMFT in 9: MFMediaType_Video fourcc-P208
+catalogue video processor CLSID_VideoProcessorMFT in 10: MFMediaType_Video MFVideoFormat_RGB24
+catalogue video processor CLSID_VideoProcessorMFT in 11: MFMediaType_Video MFVideoFormat_RGB555
+catalogue video processor CLSID_VideoProcessorMFT in 12: MFMediaType_Video MFVideoFormat_RGB565
+catalogue video processor CLSID_VideoProcessorMFT in 13: MFMediaType_Video MFVideoFormat_RGB8
+catalogue video processor CLSID_VideoProcessorMFT in 14: MFMediaType_Video MFVideoFormat_I420
+catalogue video processor CLSID_VideoProcessorMFT in 15: MFMediaType_Video MFVideoFormat_Y216
+catalogue video processor CLSID_VideoProcessorMFT in 16: MFMediaType_Video fourcc-v410
+catalogue video processor CLSID_VideoProcessorMFT in 17: MFMediaType_Video MFVideoFormat_Y41P
+catalogue video processor CLSID_VideoProcessorMFT in 18: MFMediaType_Video MFVideoFormat_Y41T
+catalogue video processor CLSID_VideoProcessorMFT in 19: MFMediaType_Video MFVideoFormat_Y42T
+catalogue video processor CLSID_VideoProcessorMFT in 20: MFMediaType_Video MFVideoFormat_YVYU
+catalogue video processor CLSID_VideoProcessorMFT in 21: MFMediaType_Video MFVideoFormat_420O
+catalogue video processor CLSID_VideoProcessorMFT MFT_OUTPUT_TYPES_Attributes count -> 00000000 21
+catalogue video processor CLSID_VideoProcessorMFT out 0: MFMediaType_Video MFVideoFormat_IYUV
+catalogue video processor CLSID_VideoProcessorMFT out 1: MFMediaType_Video MFVideoFormat_YV12
+catalogue video processor CLSID_VideoProcessorMFT out 2: MFMediaType_Video MFVideoFormat_NV12
+catalogue video processor CLSID_VideoProcessorMFT out 3: MFMediaType_Video MFVideoFormat_YUY2
+catalogue video processor CLSID_VideoProcessorMFT out 4: MFMediaType_Video MFVideoFormat_ARGB32
+catalogue video processor CLSID_VideoProcessorMFT out 5: MFMediaType_Video MFVideoFormat_RGB32
+catalogue video processor CLSID_VideoProcessorMFT out 6: MFMediaType_Video MFVideoFormat_NV11
+catalogue video processor CLSID_VideoProcessorMFT out 7: MFMediaType_Video MFVideoFormat_AYUV
+catalogue video processor CLSID_VideoProcessorMFT out 8: MFMediaType_Video MFVideoFormat_UYVY
+catalogue video processor CLSID_VideoProcessorMFT out 9: MFMediaType_Video fourcc-P208
+catalogue video processor CLSID_VideoProcessorMFT out 10: MFMediaType_Video MFVideoFormat_RGB24
+catalogue video processor CLSID_VideoProcessorMFT out 11: MFMediaType_Video MFVideoFormat_RGB555
+catalogue video processor CLSID_VideoProcessorMFT out 12: MFMediaType_Video MFVideoFormat_RGB565
+catalogue video processor CLSID_VideoProcessorMFT out 13: MFMediaType_Video MFVideoFormat_RGB8
+catalogue video processor CLSID_VideoProcessorMFT out 14: MFMediaType_Video MFVideoFormat_I420
+catalogue video processor CLSID_VideoProcessorMFT out 15: MFMediaType_Video MFVideoFormat_Y216
+catalogue video processor CLSID_VideoProcessorMFT out 16: MFMediaType_Video fourcc-v410
+catalogue video processor CLSID_VideoProcessorMFT out 17: MFMediaType_Video MFVideoFormat_Y41P
+catalogue video processor CLSID_VideoProcessorMFT out 18: MFMediaType_Video MFVideoFormat_Y41T
+catalogue video processor CLSID_VideoProcessorMFT out 19: MFMediaType_Video MFVideoFormat_Y42T
+catalogue video processor CLSID_VideoProcessorMFT out 20: MFMediaType_Video MFVideoFormat_YVYU
+catalogue video processor CLSID_VideoProcessorMFT attrs count -> 00000000 6
+catalogue video processor CLSID_VideoProcessorMFT attrs MFT_FRIENDLY_NAME_Attribute -> 00000000 str len=29
+catalogue video processor CLSID_VideoProcessorMFT attrs MFT_INPUT_TYPES_Attributes -> 00000000 blob len=704
+catalogue video processor CLSID_VideoProcessorMFT attrs MFT_TRANSFORM_CLSID_Attribute -> 00000000 guid=CLSID_VideoProcessorMFT
+catalogue video processor CLSID_VideoProcessorMFT attrs MFT_OUTPUT_TYPES_Attributes -> 00000000 blob len=672
+catalogue video processor CLSID_VideoProcessorMFT attrs MF_TRANSFORM_FLAGS_Attribute -> 00000000 u32=1
+catalogue video processor CLSID_VideoProcessorMFT attrs MF_TRANSFORM_CATEGORY_Attribute -> 00000000 guid=MFT_CATEGORY_VIDEO_PROCESSOR
+catalogue video processor other entries: 0
+catalogue video effect MFTEnumEx -> 00000000 count=5 [CLSID_CFrameRateConvertDmo,CLSID_CResizerDMO,CLSID_CMSVideoDSPMFT,other,CLSID_CColorConvertDMO]
+catalogue video effect CLSID_CColorConvertDMO MF_TRANSFORM_FLAGS_Attribute -> 00000000 MFT_ENUM_FLAG_SYNCMFT
+catalogue video effect CLSID_CColorConvertDMO MFT_INPUT_TYPES_Attributes count -> 00000000 20
+catalogue video effect CLSID_CColorConvertDMO in 0: MFMediaType_Video MFVideoFormat_YV12
+catalogue video effect CLSID_CColorConvertDMO in 1: MFMediaType_Video MFVideoFormat_YUY2
+catalogue video effect CLSID_CColorConvertDMO in 2: MFMediaType_Video MFVideoFormat_UYVY
+catalogue video effect CLSID_CColorConvertDMO in 3: MFMediaType_Video MFVideoFormat_AYUV
+catalogue video effect CLSID_CColorConvertDMO in 4: MFMediaType_Video MFVideoFormat_NV12
+catalogue video effect CLSID_CColorConvertDMO in 5: MFMediaType_Video {00000016-524f-11ce-9f53-0020af0ba770}
+catalogue video effect CLSID_CColorConvertDMO in 6: MFMediaType_Video {00000017-524f-11ce-9f53-0020af0ba770}
+catalogue video effect CLSID_CColorConvertDMO in 7: MFMediaType_Video MFVideoFormat_I420
+catalogue video effect CLSID_CColorConvertDMO in 8: MFMediaType_Video MFVideoFormat_IYUV
+catalogue video effect CLSID_CColorConvertDMO in 9: MFMediaType_Video MFVideoFormat_YVYU
+catalogue video effect CLSID_CColorConvertDMO in 10: MFMediaType_Video {00000014-524f-11ce-9f53-0020af0ba770}
+catalogue video effect CLSID_CColorConvertDMO in 11: MFMediaType_Video {00000018-524f-11ce-9f53-0020af0ba770}
+catalogue video effect CLSID_CColorConvertDMO in 12: MFMediaType_Video {00000029-524f-11ce-9f53-0020af0ba770}
+catalogue video effect CLSID_CColorConvertDMO in 13: MFMediaType_Video fourcc-V216
+catalogue video effect CLSID_CColorConvertDMO in 14: MFMediaType_Video fourcc-V410
+catalogue video effect CLSID_CColorConvertDMO in 15: MFMediaType_Video MFVideoFormat_NV11
+catalogue video effect CLSID_CColorConvertDMO in 16: MFMediaType_Video MFVideoFormat_Y41P
+catalogue video effect CLSID_CColorConvertDMO in 17: MFMediaType_Video MFVideoFormat_Y41T
+catalogue video effect CLSID_CColorConvertDMO in 18: MFMediaType_Video MFVideoFormat_Y42T
+catalogue video effect CLSID_CColorConvertDMO in 19: MFMediaType_Video fourcc-YVU9
+catalogue video effect CLSID_CColorConvertDMO MFT_OUTPUT_TYPES_Attributes count -> 00000000 16
+catalogue video effect CLSID_CColorConvertDMO out 0: MFMediaType_Video MFVideoFormat_YV12
+catalogue video effect CLSID_CColorConvertDMO out 1: MFMediaType_Video MFVideoFormat_YUY2
+catalogue video effect CLSID_CColorConvertDMO out 2: MFMediaType_Video MFVideoFormat_UYVY
+catalogue video effect CLSID_CColorConvertDMO out 3: MFMediaType_Video MFVideoFormat_AYUV
+catalogue video effect CLSID_CColorConvertDMO out 4: MFMediaType_Video MFVideoFormat_NV12
+catalogue video effect CLSID_CColorConvertDMO out 5: MFMediaType_Video {00000016-524f-11ce-9f53-0020af0ba770}
+catalogue video effect CLSID_CColorConvertDMO out 6: MFMediaType_Video {00000017-524f-11ce-9f53-0020af0ba770}
+catalogue video effect CLSID_CColorConvertDMO out 7: MFMediaType_Video MFVideoFormat_I420
+catalogue video effect CLSID_CColorConvertDMO out 8: MFMediaType_Video MFVideoFormat_IYUV
+catalogue video effect CLSID_CColorConvertDMO out 9: MFMediaType_Video MFVideoFormat_YVYU
+catalogue video effect CLSID_CColorConvertDMO out 10: MFMediaType_Video {00000014-524f-11ce-9f53-0020af0ba770}
+catalogue video effect CLSID_CColorConvertDMO out 11: MFMediaType_Video {00000018-524f-11ce-9f53-0020af0ba770}
+catalogue video effect CLSID_CColorConvertDMO out 12: MFMediaType_Video {00000029-524f-11ce-9f53-0020af0ba770}
+catalogue video effect CLSID_CColorConvertDMO out 13: MFMediaType_Video fourcc-V216
+catalogue video effect CLSID_CColorConvertDMO out 14: MFMediaType_Video fourcc-V410
+catalogue video effect CLSID_CColorConvertDMO out 15: MFMediaType_Video MFVideoFormat_NV11
+catalogue video effect CLSID_CColorConvertDMO attrs count -> 00000000 6
+catalogue video effect CLSID_CColorConvertDMO attrs MFT_FRIENDLY_NAME_Attribute -> 00000000 str len=19
+catalogue video effect CLSID_CColorConvertDMO attrs MFT_INPUT_TYPES_Attributes -> 00000000 blob len=640
+catalogue video effect CLSID_CColorConvertDMO attrs MFT_TRANSFORM_CLSID_Attribute -> 00000000 guid=CLSID_CColorConvertDMO
+catalogue video effect CLSID_CColorConvertDMO attrs MFT_OUTPUT_TYPES_Attributes -> 00000000 blob len=512
+catalogue video effect CLSID_CColorConvertDMO attrs MF_TRANSFORM_FLAGS_Attribute -> 00000000 u32=1
+catalogue video effect CLSID_CColorConvertDMO attrs MF_TRANSFORM_CATEGORY_Attribute -> 00000000 guid=MFT_CATEGORY_VIDEO_EFFECT
+catalogue video effect other entries: 4
+catalogue audio effect MFTEnumEx -> 00000000 count=2 [other,CLSID_CResamplerMediaObject]
+catalogue audio effect CLSID_CResamplerMediaObject MF_TRANSFORM_FLAGS_Attribute -> 00000000 MFT_ENUM_FLAG_SYNCMFT
+catalogue audio effect CLSID_CResamplerMediaObject MFT_INPUT_TYPES_Attributes count -> 00000000 2
+catalogue audio effect CLSID_CResamplerMediaObject in 0: MFMediaType_Audio MFAudioFormat_PCM
+catalogue audio effect CLSID_CResamplerMediaObject in 1: MFMediaType_Audio MFAudioFormat_Float
+catalogue audio effect CLSID_CResamplerMediaObject MFT_OUTPUT_TYPES_Attributes count -> 00000000 2
+catalogue audio effect CLSID_CResamplerMediaObject out 0: MFMediaType_Audio MFAudioFormat_PCM
+catalogue audio effect CLSID_CResamplerMediaObject out 1: MFMediaType_Audio MFAudioFormat_Float
+catalogue audio effect CLSID_CResamplerMediaObject attrs count -> 00000000 6
+catalogue audio effect CLSID_CResamplerMediaObject attrs MFT_FRIENDLY_NAME_Attribute -> 00000000 str len=13
+catalogue audio effect CLSID_CResamplerMediaObject attrs MFT_INPUT_TYPES_Attributes -> 00000000 blob len=64
+catalogue audio effect CLSID_CResamplerMediaObject attrs MFT_TRANSFORM_CLSID_Attribute -> 00000000 guid=CLSID_CResamplerMediaObject
+catalogue audio effect CLSID_CResamplerMediaObject attrs MFT_OUTPUT_TYPES_Attributes -> 00000000 blob len=64
+catalogue audio effect CLSID_CResamplerMediaObject attrs MF_TRANSFORM_FLAGS_Attribute -> 00000000 u32=1
+catalogue audio effect CLSID_CResamplerMediaObject attrs MF_TRANSFORM_CATEGORY_Attribute -> 00000000 guid=MFT_CATEGORY_AUDIO_EFFECT
+catalogue audio effect other entries: 1
+MFTGetInfo(CLSID_CMSH264DecoderMFT) -> 00000000 name=set in=set nin=2 out=set nout=5 attrs=set attrs count=0
+MFTGetInfo(CLSID_CMSH264DecoderMFT) in 0: MFMediaType_Video MFVideoFormat_H264
+MFTGetInfo(CLSID_CMSH264DecoderMFT) in 1: MFMediaType_Video MFVideoFormat_H264_ES
+MFTGetInfo(CLSID_CMSH264DecoderMFT) out 0: MFMediaType_Video MFVideoFormat_NV12
+MFTGetInfo(CLSID_CMSH264DecoderMFT) out 1: MFMediaType_Video MFVideoFormat_YV12
+MFTGetInfo(CLSID_CMSH264DecoderMFT) out 2: MFMediaType_Video MFVideoFormat_IYUV
+MFTGetInfo(CLSID_CMSH264DecoderMFT) out 3: MFMediaType_Video MFVideoFormat_I420
+MFTGetInfo(CLSID_CMSH264DecoderMFT) out 4: MFMediaType_Video MFVideoFormat_YUY2
+MFTGetInfo(CLSID_MSAACDecMFT) -> 00000000 name=set in=set nin=3 out=set nout=2 attrs=set attrs count=0
+MFTGetInfo(CLSID_MSAACDecMFT) in 0: MFMediaType_Audio MFAudioFormat_AAC
+MFTGetInfo(CLSID_MSAACDecMFT) in 1: MFMediaType_Audio base-tag-255
+MFTGetInfo(CLSID_MSAACDecMFT) in 2: MFMediaType_Audio MFAudioFormat_ADTS
+MFTGetInfo(CLSID_MSAACDecMFT) out 0: MFMediaType_Audio MFAudioFormat_Float
+MFTGetInfo(CLSID_MSAACDecMFT) out 1: MFMediaType_Audio MFAudioFormat_PCM
+MFTGetInfo(CLSID_CMP3DecMediaObject) -> 00000000 name=set in=set nin=1 out=set nout=1 attrs=set attrs count=0
+MFTGetInfo(CLSID_CMP3DecMediaObject) in 0: MFMediaType_Audio MFAudioFormat_MP3
+MFTGetInfo(CLSID_CMP3DecMediaObject) out 0: MFMediaType_Audio MFAudioFormat_PCM
+MFTGetInfo(CLSID_CMSMPEGAudDecMFT) -> 00000000 name=set in=set nin=1 out=set nout=2 attrs=set attrs count=0
+MFTGetInfo(CLSID_CMSMPEGAudDecMFT) in 0: MFMediaType_Audio MFVideoFormat_D16
+MFTGetInfo(CLSID_CMSMPEGAudDecMFT) out 0: MFMediaType_Audio MFAudioFormat_Float
+MFTGetInfo(CLSID_CMSMPEGAudDecMFT) out 1: MFMediaType_Audio MFAudioFormat_PCM
+MFTGetInfo(CLSID_VideoProcessorMFT) -> 00000000 name=set in=set nin=22 out=set nout=21 attrs=set attrs count=0
+MFTGetInfo(CLSID_VideoProcessorMFT) in 0: MFMediaType_Video MFVideoFormat_IYUV
+MFTGetInfo(CLSID_VideoProcessorMFT) in 1: MFMediaType_Video MFVideoFormat_YV12
+MFTGetInfo(CLSID_VideoProcessorMFT) in 2: MFMediaType_Video MFVideoFormat_NV12
+MFTGetInfo(CLSID_VideoProcessorMFT) in 3: MFMediaType_Video MFVideoFormat_YUY2
+MFTGetInfo(CLSID_VideoProcessorMFT) in 4: MFMediaType_Video MFVideoFormat_ARGB32
+MFTGetInfo(CLSID_VideoProcessorMFT) in 5: MFMediaType_Video MFVideoFormat_RGB32
+MFTGetInfo(CLSID_VideoProcessorMFT) in 6: MFMediaType_Video MFVideoFormat_NV11
+MFTGetInfo(CLSID_VideoProcessorMFT) in 7: MFMediaType_Video MFVideoFormat_AYUV
+MFTGetInfo(CLSID_VideoProcessorMFT) in 8: MFMediaType_Video MFVideoFormat_UYVY
+MFTGetInfo(CLSID_VideoProcessorMFT) in 9: MFMediaType_Video fourcc-P208
+MFTGetInfo(CLSID_VideoProcessorMFT) in 10: MFMediaType_Video MFVideoFormat_RGB24
+MFTGetInfo(CLSID_VideoProcessorMFT) in 11: MFMediaType_Video MFVideoFormat_RGB555
+MFTGetInfo(CLSID_VideoProcessorMFT) in 12: MFMediaType_Video MFVideoFormat_RGB565
+MFTGetInfo(CLSID_VideoProcessorMFT) in 13: MFMediaType_Video MFVideoFormat_RGB8
+MFTGetInfo(CLSID_VideoProcessorMFT) in 14: MFMediaType_Video MFVideoFormat_I420
+MFTGetInfo(CLSID_VideoProcessorMFT) in 15: MFMediaType_Video MFVideoFormat_Y216
+MFTGetInfo(CLSID_VideoProcessorMFT) in 16: MFMediaType_Video fourcc-v410
+MFTGetInfo(CLSID_VideoProcessorMFT) in 17: MFMediaType_Video MFVideoFormat_Y41P
+MFTGetInfo(CLSID_VideoProcessorMFT) in 18: MFMediaType_Video MFVideoFormat_Y41T
+MFTGetInfo(CLSID_VideoProcessorMFT) in 19: MFMediaType_Video MFVideoFormat_Y42T
+MFTGetInfo(CLSID_VideoProcessorMFT) in 20: MFMediaType_Video MFVideoFormat_YVYU
+MFTGetInfo(CLSID_VideoProcessorMFT) in 21: MFMediaType_Video MFVideoFormat_420O
+MFTGetInfo(CLSID_VideoProcessorMFT) out 0: MFMediaType_Video MFVideoFormat_IYUV
+MFTGetInfo(CLSID_VideoProcessorMFT) out 1: MFMediaType_Video MFVideoFormat_YV12
+MFTGetInfo(CLSID_VideoProcessorMFT) out 2: MFMediaType_Video MFVideoFormat_NV12
+MFTGetInfo(CLSID_VideoProcessorMFT) out 3: MFMediaType_Video MFVideoFormat_YUY2
+MFTGetInfo(CLSID_VideoProcessorMFT) out 4: MFMediaType_Video MFVideoFormat_ARGB32
+MFTGetInfo(CLSID_VideoProcessorMFT) out 5: MFMediaType_Video MFVideoFormat_RGB32
+MFTGetInfo(CLSID_VideoProcessorMFT) out 6: MFMediaType_Video MFVideoFormat_NV11
+MFTGetInfo(CLSID_VideoProcessorMFT) out 7: MFMediaType_Video MFVideoFormat_AYUV
+MFTGetInfo(CLSID_VideoProcessorMFT) out 8: MFMediaType_Video MFVideoFormat_UYVY
+MFTGetInfo(CLSID_VideoProcessorMFT) out 9: MFMediaType_Video fourcc-P208
+MFTGetInfo(CLSID_VideoProcessorMFT) out 10: MFMediaType_Video MFVideoFormat_RGB24
+MFTGetInfo(CLSID_VideoProcessorMFT) out 11: MFMediaType_Video MFVideoFormat_RGB555
+MFTGetInfo(CLSID_VideoProcessorMFT) out 12: MFMediaType_Video MFVideoFormat_RGB565
+MFTGetInfo(CLSID_VideoProcessorMFT) out 13: MFMediaType_Video MFVideoFormat_RGB8
+MFTGetInfo(CLSID_VideoProcessorMFT) out 14: MFMediaType_Video MFVideoFormat_I420
+MFTGetInfo(CLSID_VideoProcessorMFT) out 15: MFMediaType_Video MFVideoFormat_Y216
+MFTGetInfo(CLSID_VideoProcessorMFT) out 16: MFMediaType_Video fourcc-v410
+MFTGetInfo(CLSID_VideoProcessorMFT) out 17: MFMediaType_Video MFVideoFormat_Y41P
+MFTGetInfo(CLSID_VideoProcessorMFT) out 18: MFMediaType_Video MFVideoFormat_Y41T
+MFTGetInfo(CLSID_VideoProcessorMFT) out 19: MFMediaType_Video MFVideoFormat_Y42T
+MFTGetInfo(CLSID_VideoProcessorMFT) out 20: MFMediaType_Video MFVideoFormat_YVYU
+MFTGetInfo(CLSID_CColorConvertDMO) -> 00000000 name=set in=set nin=20 out=set nout=16 attrs=set attrs count=0
+MFTGetInfo(CLSID_CColorConvertDMO) in 0: MFMediaType_Video MFVideoFormat_YV12
+MFTGetInfo(CLSID_CColorConvertDMO) in 1: MFMediaType_Video MFVideoFormat_YUY2
+MFTGetInfo(CLSID_CColorConvertDMO) in 2: MFMediaType_Video MFVideoFormat_UYVY
+MFTGetInfo(CLSID_CColorConvertDMO) in 3: MFMediaType_Video MFVideoFormat_AYUV
+MFTGetInfo(CLSID_CColorConvertDMO) in 4: MFMediaType_Video MFVideoFormat_NV12
+MFTGetInfo(CLSID_CColorConvertDMO) in 5: MFMediaType_Video {00000016-524f-11ce-9f53-0020af0ba770}
+MFTGetInfo(CLSID_CColorConvertDMO) in 6: MFMediaType_Video {00000017-524f-11ce-9f53-0020af0ba770}
+MFTGetInfo(CLSID_CColorConvertDMO) in 7: MFMediaType_Video MFVideoFormat_I420
+MFTGetInfo(CLSID_CColorConvertDMO) in 8: MFMediaType_Video MFVideoFormat_IYUV
+MFTGetInfo(CLSID_CColorConvertDMO) in 9: MFMediaType_Video MFVideoFormat_YVYU
+MFTGetInfo(CLSID_CColorConvertDMO) in 10: MFMediaType_Video {00000014-524f-11ce-9f53-0020af0ba770}
+MFTGetInfo(CLSID_CColorConvertDMO) in 11: MFMediaType_Video {00000018-524f-11ce-9f53-0020af0ba770}
+MFTGetInfo(CLSID_CColorConvertDMO) in 12: MFMediaType_Video {00000029-524f-11ce-9f53-0020af0ba770}
+MFTGetInfo(CLSID_CColorConvertDMO) in 13: MFMediaType_Video fourcc-V216
+MFTGetInfo(CLSID_CColorConvertDMO) in 14: MFMediaType_Video fourcc-V410
+MFTGetInfo(CLSID_CColorConvertDMO) in 15: MFMediaType_Video MFVideoFormat_NV11
+MFTGetInfo(CLSID_CColorConvertDMO) in 16: MFMediaType_Video MFVideoFormat_Y41P
+MFTGetInfo(CLSID_CColorConvertDMO) in 17: MFMediaType_Video MFVideoFormat_Y41T
+MFTGetInfo(CLSID_CColorConvertDMO) in 18: MFMediaType_Video MFVideoFormat_Y42T
+MFTGetInfo(CLSID_CColorConvertDMO) in 19: MFMediaType_Video fourcc-YVU9
+MFTGetInfo(CLSID_CColorConvertDMO) out 0: MFMediaType_Video MFVideoFormat_YV12
+MFTGetInfo(CLSID_CColorConvertDMO) out 1: MFMediaType_Video MFVideoFormat_YUY2
+MFTGetInfo(CLSID_CColorConvertDMO) out 2: MFMediaType_Video MFVideoFormat_UYVY
+MFTGetInfo(CLSID_CColorConvertDMO) out 3: MFMediaType_Video MFVideoFormat_AYUV
+MFTGetInfo(CLSID_CColorConvertDMO) out 4: MFMediaType_Video MFVideoFormat_NV12
+MFTGetInfo(CLSID_CColorConvertDMO) out 5: MFMediaType_Video {00000016-524f-11ce-9f53-0020af0ba770}
+MFTGetInfo(CLSID_CColorConvertDMO) out 6: MFMediaType_Video {00000017-524f-11ce-9f53-0020af0ba770}
+MFTGetInfo(CLSID_CColorConvertDMO) out 7: MFMediaType_Video MFVideoFormat_I420
+MFTGetInfo(CLSID_CColorConvertDMO) out 8: MFMediaType_Video MFVideoFormat_IYUV
+MFTGetInfo(CLSID_CColorConvertDMO) out 9: MFMediaType_Video MFVideoFormat_YVYU
+MFTGetInfo(CLSID_CColorConvertDMO) out 10: MFMediaType_Video {00000014-524f-11ce-9f53-0020af0ba770}
+MFTGetInfo(CLSID_CColorConvertDMO) out 11: MFMediaType_Video {00000018-524f-11ce-9f53-0020af0ba770}
+MFTGetInfo(CLSID_CColorConvertDMO) out 12: MFMediaType_Video {00000029-524f-11ce-9f53-0020af0ba770}
+MFTGetInfo(CLSID_CColorConvertDMO) out 13: MFMediaType_Video fourcc-V216
+MFTGetInfo(CLSID_CColorConvertDMO) out 14: MFMediaType_Video fourcc-V410
+MFTGetInfo(CLSID_CColorConvertDMO) out 15: MFMediaType_Video MFVideoFormat_NV11
+MFTGetInfo(CLSID_CResamplerMediaObject) -> 00000000 name=set in=set nin=2 out=set nout=2 attrs=set attrs count=0
+MFTGetInfo(CLSID_CResamplerMediaObject) in 0: MFMediaType_Audio MFAudioFormat_PCM
+MFTGetInfo(CLSID_CResamplerMediaObject) in 1: MFMediaType_Audio MFAudioFormat_Float
+MFTGetInfo(CLSID_CResamplerMediaObject) out 0: MFMediaType_Audio MFAudioFormat_PCM
+MFTGetInfo(CLSID_CResamplerMediaObject) out 1: MFMediaType_Audio MFAudioFormat_Float
+MFTGetInfo(CLSID_MSH265DecoderMFT) -> 80070002 name=null in=null nin=0 out=null nout=0 attrs=null
+MFTGetInfo(H264, name only) -> 00000000 name=set
+MFTGetInfo(H264, types only) -> 00000000 in=set nin=2 out=set nout=5
+MFTGetInfo(H264, pcIn with NULL ppIn) -> 00000000 nin=0
+MFTGetInfo(H264, attributes only) -> 00000000 attrs=set
+MFTGetInfo(H264, all NULL) -> 00000000
+== Enumeration order
+order video decoder flags 0x1 -> 00000000 count=17
+order video decoder flags 0x1 part 0: [CLSID_CMSMPEGDecoderMFT,other,CLSID_CMpeg4sDecMFT,CLSID_CMSH264DecoderMFT,other,CLSID_CWMVDecMediaObject,other,CLSID_CMpeg43DecMediaObject,CLSID_CMpeg4DecMediaObject,packaged*8]
+order audio decoder flags 0x1 -> 00000000 count=21
+order audio decoder flags 0x1 part 0: [other*3,CLSID_CWMADecMediaObject,CLSID_MSAACDecMFT,other*3,CLSID_CMSOpusDecMFT,CLSID_CMSFLACDecMFT,CLSID_CMSMPEGAudDecMFT,other*4,CLSID_CMP3DecMediaObject,CLSID_CMSALACDecMFT]
+order audio decoder flags 0x1 part 1: [other*3,packaged]
+order video decoder flags 0x41 -> 00000000 count=17
+order video decoder flags 0x41 part 0: [packaged*8,CLSID_CMSMPEGDecoderMFT,other,CLSID_CMpeg4sDecMFT,CLSID_CMSH264DecoderMFT,other,CLSID_CWMVDecMediaObject,other,CLSID_CMpeg43DecMediaObject,CLSID_CMpeg4DecMediaObject]
+order audio decoder flags 0x41 -> 00000000 count=21
+order audio decoder flags 0x41 part 0: [packaged,other*3,CLSID_CWMADecMediaObject,CLSID_MSAACDecMFT,other*3,CLSID_CMSOpusDecMFT,CLSID_CMSFLACDecMFT,CLSID_CMSMPEGAudDecMFT,other*4,CLSID_CMP3DecMediaObject,CLSID_CMSALACDecMFT]
+order audio decoder flags 0x41 part 1: [other*3]
+order video decoder flags 0x0 -> 00000000 count=17
+order video decoder flags 0x0 part 0: [packaged*8,CLSID_CMSMPEGDecoderMFT,other,CLSID_CMpeg4sDecMFT,CLSID_CMSH264DecoderMFT,other,CLSID_CWMVDecMediaObject,other,CLSID_CMpeg43DecMediaObject,CLSID_CMpeg4DecMediaObject]
+order audio decoder flags 0x0 -> 00000000 count=21
+order audio decoder flags 0x0 part 0: [packaged,other*3,CLSID_CWMADecMediaObject,CLSID_MSAACDecMFT,other*3,CLSID_CMSOpusDecMFT,CLSID_CMSFLACDecMFT,CLSID_CMSMPEGAudDecMFT,other*4,CLSID_CMP3DecMediaObject,CLSID_CMSALACDecMFT]
+order audio decoder flags 0x0 part 1: [other*3]
+order video decoder flags 0x3f -> 00000000 count=18
+order video decoder flags 0x3f part 0: [CLSID_CMSMPEGDecoderMFT,other,CLSID_CMpeg4sDecMFT,CLSID_CMSH264DecoderMFT,other*2,CLSID_CWMVDecMediaObject,other,CLSID_CMpeg43DecMediaObject,CLSID_CMpeg4DecMediaObject,packaged*8]
+order audio decoder flags 0x3f -> 00000000 count=21
+order audio decoder flags 0x3f part 0: [other*3,CLSID_CWMADecMediaObject,CLSID_MSAACDecMFT,other*3,CLSID_CMSOpusDecMFT,CLSID_CMSFLACDecMFT,CLSID_CMSMPEGAudDecMFT,other*4,CLSID_CMP3DecMediaObject,CLSID_CMSALACDecMFT]
+order audio decoder flags 0x3f part 1: [other*3,packaged]
+== Matching
+match register probe-a Video/H264 to Video/NV12 -> 00000000
+match local by-clsid probe-a attrs count -> 00000000 4
+match local by-clsid probe-a attrs MFT_PROCESS_LOCAL_Attribute -> 00000000 u32=1
+match local by-clsid probe-a attrs MFT_TRANSFORM_CLSID_Attribute -> 00000000 guid=unnamed
+match local by-clsid probe-a attrs MF_TRANSFORM_FLAGS_Attribute -> 00000000 u32=1
+match local by-clsid probe-a attrs MF_TRANSFORM_CATEGORY_Attribute -> 00000000 guid=MFT_CATEGORY_VIDEO_DECODER
+match in Video/H264: found probe-a=1 count=2
+match in Video/GUID_NULL: found probe-a=0 count=0
+match in GUID_NULL/H264: found probe-a=0 count=0
+match in GUID_NULL/GUID_NULL: found probe-a=0 count=0
+match in Audio/H264: found probe-a=0 count=0
+match out Video/NV12: found probe-a=1 count=11
+match out Video/GUID_NULL: found probe-a=0 count=0
+match in Video/H264 out Video/NV12: found probe-a=1 count=2
+match in Video/H264 out Video/YUY2: found probe-a=0 count=1
+match NULL in NULL out: found probe-a=1 count=18
+match category GUID_NULL in Video/H264: found probe-a=1 count=2
+match category GUID_NULL NULL types: found probe-a=1 count=65
+match unknown category in Video/H264: found probe-a=0 count=0
+match unregister probe-a -> 00000000
+match register probe-b in Video/GUID_NULL -> 00000000
+match wildcard registration by Video/H264: found probe-b=0 count=1
+match wildcard registration by Video/GUID_NULL: found probe-b=1 count=1
+match unregister probe-b -> 00000000
+match register probe-b cInputTypes=0 -> 00000000
+match no-input registration by NULL in: found probe-b=1 count=18
+match no-input registration by Video/H264: found probe-b=1 count=2
+match no-input registration by out Video/NV12: found probe-b=1 count=11
+match unregister probe-b again -> 00000000
+match register probe-b in GUID_NULL/H264 -> 00000000
+match major-null registration by Video/H264: found probe-b=0 count=1
+match unregister probe-b third -> 00000000
+== Enum arguments
+MFTEnumEx NULL ppp -> 80004003 count=0
+MFTEnumEx both NULL -> 80004003
+MFTEnumEx no match -> 00000000 array=null count=0
+MFTEnumEx(H264, flags 0x80000000) -> 800703ec count=0 []
+MFTEnumEx(H264, flags 0x80000001) -> 800703ec count=0 []
+MFTEnumEx(H264, flags 0x800) -> 800703ec count=0 []
+MFTEnumEx(H264, flags 0x801) -> 800703ec count=0 []
+MFTEnumEx(H264, flags 0x400) -> 00000000 count=1 [CLSID_CMSH264DecoderMFT]
+MFTEnumEx(H264, flags 0x140) -> 00000000 count=1 [CLSID_CMSH264DecoderMFT]
+MFTEnumEx(H264, flags 0x240) -> 00000000 count=1 [CLSID_CMSH264DecoderMFT]
+MFTEnumEx(H264, flags 0x10) -> 00000000 count=1 [CLSID_CMSH264DecoderMFT]
+MFTEnumEx(H264, flags 0x8) -> 00000000 count=1 [CLSID_CMSH264DecoderMFT]
+MFTEnumEx(H264, flags 0x42) -> 00000000 count=0 []
+MFTEnum Flags=1 -> 00000000 count=1
+MFTEnum Flags=0xffffffff -> 00000000 count=1
+MFTEnum non-NULL pAttributes -> 00000000 count=1
+MFTEnum NULL ppclsid -> 80004003 count=0
+MFTEnum no match -> 00000000 array=null count=0
+MFTEnum NULL types -> 00000000 count=9
+MFTEnum2 NULL attributes -> 00000000 array=set count=1
+MFTEnum2 empty attributes -> 00000000 array=set count=1
+MFTEnum2 adapter: present
+MFTEnum2 adapter LUID without HARDWARE process: exit=c0000374
+MFTEnum2 adapter LUID with HARDWARE -> 00000000 array=untouched count=0
+MFTEnum2 adapter LUID with HARDWARE process: exit=00000000
+MFTEnum2 adapter LUID with HARDWARE|SYNCMFT -> 00000000 array=untouched count=0
+MFTEnum2 adapter LUID with HARDWARE|SYNCMFT process: exit=00000000
+MFTEnum2 4-byte LUID blob with HARDWARE -> 00000000 array=untouched count=0
+MFTEnum2 4-byte LUID blob with HARDWARE process: exit=00000000
+MFTEnum2 UINT64 LUID with HARDWARE -> 00000000 array=null count=0
+MFTEnum2 UINT64 LUID with HARDWARE process: exit=00000000
+MFTEnum2 unknown LUID with HARDWARE -> 00000000 array=untouched count=0
+MFTEnum2 unknown LUID with HARDWARE process: exit=00000000
+MFTEnum2 unknown LUID with SYNCMFT|HARDWARE process: exit=c0000374
+MFTEnum2 adapter LUID without HARDWARE, NULL types process: exit=c0000374
+== Local registration
+MFTRegisterLocal(factory-a, Flags=0) -> 00000000 refs+1
+local factory-a at registration: CreateInstance calls=0 LockServer calls=0
+local raw act 0 attrs count -> 00000000 3
+local raw act 0 attrs MFT_PROCESS_LOCAL_Attribute -> 00000000 u32=1
+local raw act 0 attrs MF_TRANSFORM_FLAGS_Attribute -> 00000000 u32=1
+local raw act 0 attrs MF_TRANSFORM_CATEGORY_Attribute -> 00000000 guid=MFT_CATEGORY_VIDEO_DECODER
+local factory-a enumerated: 1
+local factory-a CLSID: present=0
+local factory-a (Flags=0) MF_TRANSFORM_FLAGS_Attribute -> 00000000 MFT_ENUM_FLAG_SYNCMFT
+local factory-a attrs count -> 00000000 3
+local factory-a attrs MFT_PROCESS_LOCAL_Attribute -> 00000000 u32=1
+local factory-a attrs MF_TRANSFORM_FLAGS_Attribute -> 00000000 u32=1
+local factory-a attrs MF_TRANSFORM_CATEGORY_Attribute -> 00000000 guid=MFT_CATEGORY_VIDEO_DECODER
+local factory-a refs with an activate alive: +3
+MFTRegisterLocal(factory-b, SYNCMFT) -> 00000000
+local factory-b (SYNCMFT) MF_TRANSFORM_FLAGS_Attribute -> 00000000 MFT_ENUM_FLAG_SYNCMFT
+local two factories sorted -> 00000000 count=3 [factory-a,factory-b,CLSID_CMSH264DecoderMFT]
+local two factories unsorted -> 00000000 count=3 [factory-b,factory-a,CLSID_CMSH264DecoderMFT]
+local two factories flags 0 -> 00000000 count=3 [factory-a,factory-b,CLSID_CMSH264DecoderMFT]
+local two factories LOCALMFT only -> 00000000 count=3 [factory-b,factory-a,CLSID_CMSH264DecoderMFT]
+local two factories SYNCMFT only -> 00000000 count=1 [CLSID_CMSH264DecoderMFT]
+MFTRegisterLocal(factory-c) after a, b -> 00000000
+MFTRegisterLocalByCLSID(probe-c) after factories -> 00000000
+local three factories and probe-c sorted -> 00000000 count=5 [factory-a,factory-b,factory-c,probe-c,CLSID_CMSH264DecoderMFT]
+local three factories and probe-c unsorted -> 00000000 count=5 [probe-c,factory-c,factory-b,factory-a,CLSID_CMSH264DecoderMFT]
+MFTUnregisterLocalByCLSID(probe-c) -> 00000000
+MFTUnregisterLocal(factory-c) -> 00000000
+local register probe-c MFT_ENUM_FLAG_ASYNCMFT -> 00000000
+local register probe-d MFT_ENUM_FLAG_HARDWARE -> 00000000
+local register probe-e MFT_ENUM_FLAG_FIELDOFUSE -> 00000000
+local register probe-f MFT_ENUM_FLAG_TRANSCODE_ONLY -> 00000000
+local kinds MFTEnumEx(0) -> 00000000 count=3 [factory-a,factory-b,CLSID_CMSH264DecoderMFT]
+local kinds MFTEnumEx(MFT_ENUM_FLAG_SYNCMFT) -> 00000000 count=1 [CLSID_CMSH264DecoderMFT]
+local kinds MFTEnumEx(MFT_ENUM_FLAG_ASYNCMFT) -> 00000000 count=0 []
+local kinds MFTEnumEx(MFT_ENUM_FLAG_HARDWARE) -> 00000000 count=0 []
+local kinds MFTEnumEx(MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_ASYNCMFT|MFT_ENUM_FLAG_HARDWARE|MFT_ENUM_FLAG_FIELDOFUSE|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=4
+local kinds MFTEnumEx(MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_ASYNCMFT|MFT_ENUM_FLAG_HARDWARE|MFT_ENUM_FLAG_FIELDOFUSE|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY) part 0: [probe-c,factory-b,factory-a,CLSID_CMSH264DecoderMFT]
+local kinds MFTEnumEx(MFT_ENUM_FLAG_SORTANDFILTER) -> 00000000 count=1 [CLSID_CMSH264DecoderMFT]
+local kinds MFTEnumEx(MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_SORTANDFILTER) -> 00000000 count=3 [factory-a,factory-b,CLSID_CMSH264DecoderMFT]
+local kinds MFTEnumEx(MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_ASYNCMFT|MFT_ENUM_FLAG_HARDWARE|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=4 [probe-c,factory-b,factory-a,CLSID_CMSH264DecoderMFT]
+local kinds MFTEnumEx(MFT_ENUM_FLAG_SORTANDFILTER_APPROVED_ONLY) -> 00000000 count=1 [CLSID_CMSH264DecoderMFT]
+local kinds MFTEnumEx(MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=1 [CLSID_CMSH264DecoderMFT]
+local kinds MFTEnumEx(MFT_ENUM_FLAG_LOCALMFT) -> 00000000 count=3 [factory-b,factory-a,CLSID_CMSH264DecoderMFT]
+local kinds MFTEnumEx(MFT_ENUM_FLAG_ASYNCMFT|MFT_ENUM_FLAG_LOCALMFT) -> 00000000 count=1 [probe-c]
+local kinds MFTEnumEx(MFT_ENUM_FLAG_HARDWARE|MFT_ENUM_FLAG_LOCALMFT) -> 00000000 count=0 []
+local kinds MFTEnumEx(MFT_ENUM_FLAG_FIELDOFUSE|MFT_ENUM_FLAG_LOCALMFT) -> 00000000 count=3 [factory-b,factory-a,CLSID_CMSH264DecoderMFT]
+local kinds MFTEnumEx(MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_FIELDOFUSE|MFT_ENUM_FLAG_LOCALMFT) -> 00000000 count=3 [factory-b,factory-a,CLSID_CMSH264DecoderMFT]
+local kinds MFTEnumEx(MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=3 [factory-b,factory-a,CLSID_CMSH264DecoderMFT]
+local kinds MFTEnumEx(MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=3 [factory-b,factory-a,CLSID_CMSH264DecoderMFT]
+local probe-c (ASYNCMFT) MF_TRANSFORM_FLAGS_Attribute -> 00000000 MFT_ENUM_FLAG_ASYNCMFT
+MFTEnum(legacy, H264) with locals -> 00000000 count=1 probe clsids=0 GUID_NULL=0
+local unregister probe-c -> 00000000
+local unregister probe-d -> 00000000
+local unregister probe-e -> 00000000
+local unregister probe-f -> 00000000
+local register probe-c MFT_ENUM_FLAG_ASYNCMFT|MFT_ENUM_FLAG_HARDWARE -> 00000000
+local register probe-d MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_HARDWARE -> 00000000
+local register probe-e MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_FIELDOFUSE -> 00000000
+local register probe-f MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY -> 00000000
+local kinds2 MFTEnumEx(0) -> 00000000 count=5 [factory-a,factory-b,probe-d,probe-f,CLSID_CMSH264DecoderMFT]
+local kinds2 MFTEnumEx(MFT_ENUM_FLAG_SYNCMFT) -> 00000000 count=1 [CLSID_CMSH264DecoderMFT]
+local kinds2 MFTEnumEx(MFT_ENUM_FLAG_ASYNCMFT) -> 00000000 count=0 []
+local kinds2 MFTEnumEx(MFT_ENUM_FLAG_HARDWARE) -> 00000000 count=0 []
+local kinds2 MFTEnumEx(MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_ASYNCMFT|MFT_ENUM_FLAG_HARDWARE|MFT_ENUM_FLAG_FIELDOFUSE|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=7
+local kinds2 MFTEnumEx(MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_ASYNCMFT|MFT_ENUM_FLAG_HARDWARE|MFT_ENUM_FLAG_FIELDOFUSE|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY) part 0: [probe-f,probe-e,probe-d,probe-c,factory-b]
+local kinds2 MFTEnumEx(MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_ASYNCMFT|MFT_ENUM_FLAG_HARDWARE|MFT_ENUM_FLAG_FIELDOFUSE|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY) part 1: [factory-a,CLSID_CMSH264DecoderMFT]
+local kinds2 MFTEnumEx(MFT_ENUM_FLAG_SORTANDFILTER) -> 00000000 count=1 [CLSID_CMSH264DecoderMFT]
+local kinds2 MFTEnumEx(MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_SORTANDFILTER) -> 00000000 count=5 [factory-a,factory-b,probe-d,probe-f,CLSID_CMSH264DecoderMFT]
+local kinds2 MFTEnumEx(MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_ASYNCMFT|MFT_ENUM_FLAG_HARDWARE|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=6
+local kinds2 MFTEnumEx(MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_ASYNCMFT|MFT_ENUM_FLAG_HARDWARE|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY) part 0: [probe-f,probe-d,probe-c,factory-b,factory-a,CLSID_CMSH264DecoderMFT]
+local kinds2 MFTEnumEx(MFT_ENUM_FLAG_SORTANDFILTER_APPROVED_ONLY) -> 00000000 count=1 [CLSID_CMSH264DecoderMFT]
+local kinds2 MFTEnumEx(MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=1 [CLSID_CMSH264DecoderMFT]
+local kinds2 MFTEnumEx(MFT_ENUM_FLAG_LOCALMFT) -> 00000000 count=5 [probe-f,probe-d,factory-b,factory-a,CLSID_CMSH264DecoderMFT]
+local kinds2 MFTEnumEx(MFT_ENUM_FLAG_ASYNCMFT|MFT_ENUM_FLAG_LOCALMFT) -> 00000000 count=1 [probe-c]
+local kinds2 MFTEnumEx(MFT_ENUM_FLAG_HARDWARE|MFT_ENUM_FLAG_LOCALMFT) -> 00000000 count=0 []
+local kinds2 MFTEnumEx(MFT_ENUM_FLAG_FIELDOFUSE|MFT_ENUM_FLAG_LOCALMFT) -> 00000000 count=6 [probe-f,probe-e,probe-d,factory-b,factory-a,CLSID_CMSH264DecoderMFT]
+local kinds2 MFTEnumEx(MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_FIELDOFUSE|MFT_ENUM_FLAG_LOCALMFT) -> 00000000 count=6 [probe-f,probe-e,probe-d,factory-b,factory-a,CLSID_CMSH264DecoderMFT]
+local kinds2 MFTEnumEx(MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=5 [probe-f,probe-d,factory-b,factory-a,CLSID_CMSH264DecoderMFT]
+local kinds2 MFTEnumEx(MFT_ENUM_FLAG_SYNCMFT|MFT_ENUM_FLAG_LOCALMFT|MFT_ENUM_FLAG_TRANSCODE_ONLY) -> 00000000 count=5 [probe-f,probe-d,factory-b,factory-a,CLSID_CMSH264DecoderMFT]
+local unregister kinds2 probe-c -> 00000000
+local unregister kinds2 probe-d -> 00000000
+local unregister kinds2 probe-e -> 00000000
+local unregister kinds2 probe-f -> 00000000
+local factory-a ActivateObject -> 00000000 CreateInstance calls=1 riid=IID_IUnknown
+local factory-a ActivateObject twice -> 00000000 same CreateInstance calls=1
+local factory-a object refs after two activations: 3
+local factory-a DetachObject -> 80004001
+local factory-a ActivateObject after DetachObject -> 00000000 same CreateInstance calls=1
+local factory-a ShutdownObject -> 80004001 IMFShutdown QI calls=0 Shutdown calls=0
+local factory-a ActivateObject after ShutdownObject -> 00000000 same CreateInstance calls=1
+local factory-a ShutdownObject final -> 80004001
+local factory-a last object refs after client release: 1
+local CreateInstance E_OUTOFMEMORY untouched-out ActivateObject -> 8007000e out=null
+local CreateInstance E_OUTOFMEMORY null-out ActivateObject -> c00d36b2 out=null
+local ActivateObject(IID_IUnknown) -> c00d36b2 out=null riid=IID_IUnknown
+local ActivateObject(IID_IMFAttributes) unsupported -> c00d36b2 out=null riid=IID_IUnknown
+local ActivateObject(IID_IMFTransform) after unsupported -> c00d36b2 out=null
+MFTRegisterLocal(factory-a) twice -> 00000000 entries 1 -> 1
+MFTUnregisterLocal(factory-a) -> 00000000 refs-2 entries=0
+MFTUnregisterLocal(factory-a) again -> 80070490 refs-0 entries=0
+local factory-a refs after unregistration: 1
+MFTUnregisterLocal(factory-b) with an activate alive -> 00000000 refs-2
+local activate kept across MFTUnregisterLocal ActivateObject -> 00000000 CreateInstance calls=1
+local factory-b refs with only the kept activate: 2
+local factory-b refs after the kept activate released: 1
+MFTUnregisterLocal(NULL) with two factories and one clsid -> 00000000 factory-a=0 factory-b=0 probe-a=0 refs a=1 b=1
+MFTUnregisterLocalByCLSID(probe-a) after NULL -> 80070490
+MFTUnregisterLocal(NULL) with none -> 00000000
+MFTRegisterLocal NULL name -> 80004003
+MFTRegisterLocal GUID_NULL category -> 00000000
+MFTRegisterLocal GUID_NULL category found by GUID_NULL enumeration: 1
+MFTRegisterLocal GUID_NULL category found by video decoder enumeration: 0
+MFTRegisterLocalByCLSID(GUID_NULL) -> 80070057
+MFTRegisterLocalByCLSID(probe-a, no COM class) -> 00000000
+local probe-a ActivateObject (no COM class) -> 80040154 out=null
+local probe-a DetachObject -> 80004001
+local probe-a ShutdownObject -> 00000000
+MFTUnregisterLocalByCLSID(probe-a) -> 00000000
+MFTUnregisterLocalByCLSID(GUID_NULL) with a factory registration -> 80070057 factory-a=1
+local MFShutdown -> 00000000
+local MFStartup -> 00000000
+local survives MFShutdown+MFStartup: factory-a=0 probe-a=0
+MFTRegisterLocal(factory-a, SYNCMFT|FIELDOFUSE) -> 00000000
+fieldofuse no unlock attribute ActivateObject -> 00000000 out=set
+fieldofuse unlock ActivateObject -> 00000000 out=set Unlock calls=0 arg is-object=0
+fieldofuse Unlock E_FAIL ActivateObject -> 00000000 out=set Unlock calls=0 object refs=2
+fieldofuse after failed Unlock ActivateObject -> 00000000 CreateInstance calls=0
+fieldofuse unlock refs after activate release: 1
+fieldofuse fresh unlock ActivateObject -> 00000000 out=set CreateInstance calls=1 Unlock calls=0 arg is-object=0
+fieldofuse fresh unlock ActivateObject again -> 00000000 out=set CreateInstance calls=0 Unlock calls=0
+fieldofuse fresh unlock unlock refs held by the activate: 1
+fieldofuse fresh unlock unlock refs after activate release: 1
+fieldofuse fresh Unlock E_FAIL ActivateObject -> 00000000 out=set CreateInstance calls=1 Unlock calls=0 arg is-object=0
+fieldofuse fresh Unlock E_FAIL ActivateObject again -> 00000000 out=set CreateInstance calls=0 Unlock calls=0
+fieldofuse fresh Unlock E_FAIL unlock refs held by the activate: 1
+fieldofuse fresh Unlock E_FAIL unlock refs after activate release: 1
+local final refs: factory-a=1 factory-b=1
+== MFTUnregister and MFCreateTransformActivate
+MFTUnregister(probe-a never registered) -> 00000000
+MFCreateTransformActivate -> 00000000
+transform activate attrs count: 0
+transform activate ActivateObject without CLSID -> c00d36e6 out=null
+transform activate DetachObject empty -> 80004001
+transform activate ShutdownObject empty -> 00000000
+transform activate two creations: other
+transform activate QI IID_IMFActivate -> 00000000
+transform activate QI IID_IMFAttributes -> 00000000
+transform activate CLSID_CMSH264DecoderMFT ActivateObject -> c00d36e6 out=null
+transform activate CLSID_CMSH264DecoderMFT DetachObject (nothing held) -> 80004001
+transform activate CLSID_CMSH264DecoderMFT ShutdownObject (nothing held) -> 00000000
+transform activate unregistered clsid ActivateObject -> 80040154 out=null
+transform activate unregistered clsid DetachObject (nothing held) -> 80004001
+transform activate unregistered clsid ShutdownObject (nothing held) -> 00000000
+transform activate CLSID_MSH265DecoderMFT ActivateObject -> 80040154 out=null
+transform activate CLSID_MSH265DecoderMFT DetachObject (nothing held) -> 80004001
+transform activate CLSID_MSH265DecoderMFT ShutdownObject (nothing held) -> 00000000
+transform activate H264 ActivateObject(IID_IUnknown) -> c00d36e6 out=null
+transform activate CLSID stored as UINT32 ActivateObject -> c00d36bd out=null
+transform activate H264 CLSID+category ActivateObject -> 00000000 out=set
+transform activate H264 CLSID+flags ActivateObject -> c00d36e6 out=null
+transform activate H264 CLSID+category+flags ActivateObject -> 00000000 out=set
+transform activate H264 CLSID+types ActivateObject -> c00d36e6 out=null
+transform activate H264 CLSID+category+flags+types ActivateObject -> 00000000 out=set
+transform activate H264 CLSID+name ActivateObject -> c00d36e6 out=null
+transform activate H264 CLSID+all six ActivateObject -> 00000000 out=set
+transform activate H264 CLSID+MFT_PROCESS_LOCAL ActivateObject -> c00d36e6 out=null
+== Packaged HEVC
+MFTEnum(legacy, HEVC) -> 00000000 count=0 GUID_NULL in list=0
+MFTGetInfo(CLSID_MSH265DecoderMFT) -> 80070002 name=null in=null nin=0 out=null nout=0 attrs=null
+HEVC CoCreateInstance(CLSID_MSH265DecoderMFT) -> 80040154 out=null
+HEVC packaged activate: present
+HEVC ShutdownObject before activation -> 00000000
+HEVC ShutdownObject before activation twice -> 00000000
+HEVC DetachObject before activation -> 00000000
+HEVC ActivateObject -> 00000000
+HEVC activate attrs grew: 0
+HEVC MF_TRANSFORM_FLAGS_Attribute after ActivateObject -> 00000000 MFT_ENUM_FLAG_SYNCMFT
+HEVC DetachObject -> 00000000
+HEVC DetachObject twice -> 00000000
+HEVC ActivateObject after two DetachObject -> 00000000 other
+HEVC ShutdownObject -> 00000000
+HEVC ShutdownObject twice -> 00000000
+== Plugin control
+MFGetPluginControl -> 00000000 out=set
+MFGetPluginControl twice: same
+plugin QI IMFPluginControl2 -> 00000000
+plugin GetPreferredClsid(MFT, H264 upper braces) -> 00000000 CLSID_CMSH264DecoderMFT
+plugin GetPreferredClsid(MFT, H264 lower braces) -> 00000000 CLSID_CMSH264DecoderMFT
+plugin GetPreferredClsid(MFT, H264 no braces) -> 80070490 -
+plugin GetPreferredClsid(MFT, unknown selector) -> 80070490 probe-a
+plugin GetPreferredClsid(type 7) -> 80070057
+plugin GetPreferredClsid(MediaSource, .mp4) -> 00000000 other
+plugin GetPreferredClsidByIndex(MF_Plugin_Type_MFT) count=66 terminal -> 80070103 selector braces=1 upper=47 lower=16 mixed=3 braces=0 upper=0 lower=0 mixed=0
+plugin GetPreferredClsidByIndex(MF_Plugin_Type_MediaSource) count=111 terminal -> 80070103 selector braces=1 upper=0 lower=0 mixed=0 braces=0 upper=0 lower=74 mixed=1
+plugin GetPreferredClsidByIndex(MF_Plugin_Type_MFT_MatchOutputType) count=23 terminal -> 80070103 selector braces=1 upper=13 lower=10 mixed=0 braces=0 upper=0 lower=0 mixed=0
+plugin GetPreferredClsidByIndex(7) count=0 terminal -> 80070057 selector braces=1 upper=0 lower=0 mixed=0 braces=0 upper=0 lower=0 mixed=0
+plugin GetDisabledByIndex(MFT) count=0 terminal -> 80070103
+plugin GetDisabledByIndex(MediaSource) count=0 terminal -> 80070103
+plugin GetDisabledByIndex(type 7) -> 80070057
+plugin IsDisabled(MFT, H264) -> 80070490
+plugin IsDisabled(type 7, H264) -> 80070057
+plugin SetDisabled(MFT, H264, TRUE) -> 00000000
+plugin IsDisabled after SetDisabled -> 00000000
+plugin GetDisabledByIndex(MFT, 0) after SetDisabled -> 00000000 CLSID_CMSH264DecoderMFT
+plugin disabled MFTEnumEx(H264, SORTANDFILTER) -> 00000000 count=0 []
+plugin disabled MFTEnumEx(H264, SYNCMFT) -> 00000000 count=1 [CLSID_CMSH264DecoderMFT]
+plugin disabled MFTEnumEx(H264, 0) -> 00000000 count=0 []
+plugin disabled MFTEnum(legacy, H264) count -> 00000000 1
+plugin SetDisabled twice -> 00000000
+plugin GetDisabledByIndex(MFT) count after SetDisabled twice: 1
+plugin after MFShutdown+MFStartup: object same disabled persists=1
+plugin SetDisabled(MFT, H264, FALSE) restore -> 00000000
+plugin SetDisabled FALSE twice -> 00000000
+plugin IsDisabled after restore -> 80070490
+plugin SetDisabled(MFT, never disabled, FALSE) -> 00000000
+plugin SetDisabled(type 7) -> 80070057
+plugin register local probe-a -> 00000000
+plugin SetPreferredClsid(MFT, H264, probe-a) -> 00000000
+plugin GetPreferredClsid after SetPreferredClsid (lower selector) -> 00000000 probe-a
+plugin preferred probe-a SYNCMFT|LOCALMFT|SORTANDFILTER -> 00000000 count=2 [probe-a,CLSID_CMSH264DecoderMFT]
+plugin preferred probe-a SYNCMFT|LOCALMFT -> 00000000 count=2 [probe-a,CLSID_CMSH264DecoderMFT]
+plugin SetPreferredClsid(MFT, H264, NULL) -> 00000000
+plugin GetPreferredClsid after NULL -> 80070490 probe-b
+plugin SetPreferredClsid(NULL) twice -> 00000000
+plugin SetPreferredClsid(type 7) -> 80070057
+plugin SetPreferredClsid restore -> 00000000
+plugin GetPreferredClsid after restore -> 00000000 CLSID_CMSH264DecoderMFT
+policy sequence 0 step 0 SetPolicy(0) -> 00000000
+policy sequence 0 process: exit=00000000
+policy sequence 1,0 step 0 SetPolicy(1) -> 00000000
+policy sequence 1,0 step 1 SetPolicy(0) -> c00d36b2
+policy sequence 1,0 process: exit=00000000
+policy sequence 1,2 step 0 SetPolicy(1) -> 00000000
+policy sequence 1,2 step 1 SetPolicy(2) -> 00000000
+policy sequence 1,2 process: exit=00000000
+policy sequence 2,1 step 0 SetPolicy(2) -> 00000000
+policy sequence 2,1 step 1 SetPolicy(1) -> 00000000
+policy sequence 2,1 process: exit=00000000
+policy sequence 3,0 step 0 SetPolicy(3) -> 00000000
+policy sequence 3,0 step 1 SetPolicy(0) -> c00d36b2
+policy sequence 3,0 process: exit=00000000
+policy sequence 4 step 0 SetPolicy(4) -> 00000000
+policy sequence 4 process: exit=00000000
+policy sequence 4,0 step 0 SetPolicy(4) -> 00000000
+policy sequence 4,0 step 1 SetPolicy(0) -> c00d36b2
+policy sequence 4,0 process: exit=00000000
+policy sequence 1,1 step 0 SetPolicy(1) -> 00000000
+policy sequence 1,1 step 1 SetPolicy(1) -> 00000000
+policy sequence 1,1 process: exit=00000000
+policy sequence 2,3 step 0 SetPolicy(2) -> 00000000
+policy sequence 2,3 step 1 SetPolicy(3) -> 00000000
+policy sequence 2,3 process: exit=00000000
+plugin SetPolicy(0) -> 00000000
+plugin policy 0 SYNCMFT|LOCALMFT|SORTANDFILTER -> 00000000 count=2 [probe-a,CLSID_CMSH264DecoderMFT]
+plugin policy 0 SORTANDFILTER_APPROVED_ONLY|LOCALMFT -> 00000000 count=2 [probe-a,CLSID_CMSH264DecoderMFT]
+plugin policy 0 SORTANDFILTER_WEB_ONLY|LOCALMFT -> 00000000 count=2 [probe-a,CLSID_CMSH264DecoderMFT]
+plugin SetPolicy(1) -> 00000000
+plugin policy 1 SYNCMFT|LOCALMFT|SORTANDFILTER -> 00000000 count=2 [probe-a,CLSID_CMSH264DecoderMFT]
+plugin policy 1 SORTANDFILTER_APPROVED_ONLY|LOCALMFT -> 00000000 count=2 [probe-a,CLSID_CMSH264DecoderMFT]
+plugin policy 1 SORTANDFILTER_WEB_ONLY|LOCALMFT -> 00000000 count=2 [probe-a,CLSID_CMSH264DecoderMFT]
+plugin SetPolicy(2) -> 00000000
+plugin policy 2 SYNCMFT|LOCALMFT|SORTANDFILTER -> 00000000 count=2 [probe-a,CLSID_CMSH264DecoderMFT]
+plugin policy 2 SORTANDFILTER_APPROVED_ONLY|LOCALMFT -> 00000000 count=2 [probe-a,CLSID_CMSH264DecoderMFT]
+plugin policy 2 SORTANDFILTER_WEB_ONLY|LOCALMFT -> 00000000 count=2 [probe-a,CLSID_CMSH264DecoderMFT]
+plugin SetPolicy(3) -> 00000000
+plugin policy 3 SYNCMFT|LOCALMFT|SORTANDFILTER -> 00000000 count=2 [probe-a,CLSID_CMSH264DecoderMFT]
+plugin policy 3 SORTANDFILTER_APPROVED_ONLY|LOCALMFT -> 00000000 count=2 [probe-a,CLSID_CMSH264DecoderMFT]
+plugin policy 3 SORTANDFILTER_WEB_ONLY|LOCALMFT -> 00000000 count=2 [probe-a,CLSID_CMSH264DecoderMFT]
+plugin SetPolicy(4) -> c00d36b2
+plugin SetPolicy(USE_ALL_PLUGINS) restore -> c00d36b2
+plugin registry: unchanged=1
+== MFGetMFTMerit
+merit H264 decoder: activated
+MFGetMFTMerit(H264, 0, NULL) -> 8000ffff merit=0
+MFGetMFTMerit(H264, 16 zero bytes) -> 8000ffff merit=0
+MFGetMFTMerit(probe MFT) -> 8000ffff merit=0 GetAttributes calls=0 other calls=0
+== Activate stores
+stores probe key on re-enumerated activate -> c00d36e6 fresh=1
+stores two enumerations: other
+stores ActivateObject -> 00000000 attrs grew=0
+stores LockStore -> 00000000
+stores UnlockStore -> 00000000
+stores activate QI IID_IMFAttributes -> 00000000
+stores activate QI IID_IMFActivate -> 00000000
+stores activate QI IID_IMFTransform -> 80004002
+== Deferred faulting calls
+MFTEnumEx NULL pnum: exception c0000005 array=untouched
+MFTEnumEx NULL pnum process: exit=00000000
+MFTEnum NULL pc process: exit=c0000374
+MFTGetInfo(H264, ppIn with NULL pcIn): exception c0000005 in=null
+MFTGetInfo(H264, ppIn with NULL pcIn) process: exit=00000000
+MFGetPluginControl(NULL) -> 80070057
+MFGetPluginControl(NULL) process: exit=00000000
+MFCreateTransformActivate(NULL) -> 80004003
+MFCreateTransformActivate(NULL) process: exit=00000000
+plugin GetPreferredClsid(MFT, NULL selector) -> 80070490
+plugin GetPreferredClsid(MFT, NULL selector) process: exit=00000000
+plugin GetPreferredClsid(MFT, H264, NULL out) -> 00000000
+plugin GetPreferredClsid(MFT, H264, NULL out) process: exit=00000000
+plugin GetPreferredClsidByIndex NULL clsid -> 00000000 selector=set
+plugin GetPreferredClsidByIndex NULL clsid process: exit=00000000
+plugin GetPreferredClsidByIndex NULL selector: exception c0000005
+plugin GetPreferredClsidByIndex NULL selector process: exit=00000000
+plugin GetDisabledByIndex NULL out -> 80070103
+plugin GetDisabledByIndex NULL out process: exit=00000000
+plugin SetPreferredClsid NULL selector -> 00000000
+plugin SetPreferredClsid NULL selector process: exit=00000000
+MFGetMFTMerit(NULL): exception c0000005 merit=0
+MFGetMFTMerit(NULL) process: exit=00000000
+MFGetMFTMerit(H264, NULL merit) -> 80004003
+MFGetMFTMerit(H264, NULL merit) process: exit=00000000
+MFTRegisterLocal(NULL factory) -> 00000000
+MFTRegisterLocal(NULL factory) process: exit=00000000
+MFTRegisterLocal cInputTypes=1 NULL array -> 00000000
+MFTRegisterLocal cInputTypes=1 NULL array process: exit=00000000
+MFTRegisterLocal cOutputTypes=1 NULL array -> 00000000
+MFTRegisterLocal cOutputTypes=1 NULL array process: exit=00000000
+MFTRegisterLocalByCLSID(NULL clsid): exception c0000005
+MFTRegisterLocalByCLSID(NULL clsid) process: exit=00000000
+local ActivateObject NULL out -> 80004003 CreateInstance calls=1
+local ActivateObject NULL out process: exit=00000000
+registry: unchanged=1
+faults: 0

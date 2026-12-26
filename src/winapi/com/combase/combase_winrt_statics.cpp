@@ -5,7 +5,7 @@
 #include "winapi/com/combase/combase.hpp"
 #include "winapi/com/combase/combase_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline combase {
 
 // ---------------------------------------------------------------------------
 // Remaining WinRT runtime classes.
@@ -161,4 +161,4 @@ void CombaseManager::impl_AppCapabilityCreateForUser(Marshaler& m) {
     m.set_return(E_NOTIMPL);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::combase

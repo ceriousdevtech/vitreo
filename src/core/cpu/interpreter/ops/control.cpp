@@ -4,6 +4,7 @@
 
 #include "exec_ops.hpp"
 #include "helpers.hpp"
+#include "../user_code_segment.hpp"
 
 namespace vitreo::cpu::ops {
 
@@ -26,8 +27,8 @@ ExecResult exec_jmp(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
 ExecResult exec_jcc(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
     // The JIT records flag-producing ops lazily (CpuState::flag_op) and only
     // materializes them inside its own condition helpers. When execution leaves
-    // a compiled block before the consumer runs — self-modifying guest code,
-    // an interpreter fallback, a thunk return — the pending op is still live,
+    // a compiled block before the consumer runs -- self-modifying guest code,
+    // an interpreter fallback, a thunk return -- the pending op is still live,
     // so reading flags.rflags here would observe the EFLAGS of some earlier
     // instruction instead of the immediately preceding CMP/TEST/SUB.
     ctx.cpu.materialize_lazy_flags();
@@ -313,18 +314,34 @@ ExecResult exec_ret(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
     return ExecResult::Branch;
 }
 
-// Far-return stack slot: 8 bytes in 64-bit mode, else operand-size (66H → 2).
-// Intel SDM Vol. 2 RET: far return pops IP then CS. Vitreo is a flat user-mode
-// runtime and treats 64-bit far returns as 64-bit operand size (RIP+CS).
+// Intel SDM Vol. 2 RET: unlike near RET, far RET defaults to 32 bits even
+// in 64-bit mode. REX.W selects 64 bits; 66H selects 16 bits.
 static u8 far_return_slot_size(const ExecContext& ctx, const DecodedInstruction& instr) noexcept {
-    if (ctx.cpu.is_64bit()) {
+    if (ctx.cpu.is_64bit() && instr.prefixes.rex_w()) {
         return 8;
     }
     return instr.prefixes.operand_size ? 2 : 4;
 }
 
+static bool far_target_valid(ExecContext& ctx, u16 selector, u64 offset) noexcept {
+    const bool target64 = selector == kLongModeCodeSelector ||
+        (selector != kCompatibilityCodeSelector && ctx.cpu.is_64bit());
+    if ((selector & ~u16{3}) == 0 ||
+        (target64 &&
+         static_cast<u64>(static_cast<i64>(offset << 16) >> 16) != offset) ||
+        (!target64 && offset > 0xFFFFFFFFu)) {
+        ctx.exception = CpuException::GeneralProtection;
+        ctx.exception_error = 0;
+        ctx.exception_addr = ctx.cpu.is_64bit() ? ~u64{0} : u64{0xFFFFFFFFu};
+        ctx.exception_num_params = 2;
+        return false;
+    }
+    return true;
+}
+
 ExecResult exec_ret_far(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
     const u8 slot = far_return_slot_size(ctx, instr);
+    const u64 old_sp = ctx.cpu.sp();
     auto ip = pop_value(ctx, slot);
     if (!ip) {
         ctx.exception = stack_access_exception(ip.error());
@@ -332,12 +349,16 @@ ExecResult exec_ret_far(ExecContext& ctx, const DecodedInstruction& instr) noexc
     }
     auto cs = pop_value(ctx, slot);
     if (!cs) {
+        ctx.cpu.set_sp(old_sp);
         ctx.exception = stack_access_exception(cs.error());
+        return ExecResult::Exception;
+    }
+    if (!far_target_valid(ctx, static_cast<u16>(cs.value()), ip.value())) {
+        ctx.cpu.set_sp(old_sp);
         return ExecResult::Exception;
     }
 
     ctx.cpu.rip = ip.value();
-    ctx.cpu.seg.set(SegIndex::CS, static_cast<u16>(cs.value()));
 
     if (instr.opcode == Opcode::RET_FAR_IMM16) {
         auto imm = read_operand(ctx, instr, 0);
@@ -348,6 +369,7 @@ ExecResult exec_ret_far(ExecContext& ctx, const DecodedInstruction& instr) noexc
         ctx.cpu.set_sp(ctx.cpu.sp() + imm.value());
     }
 
+    load_user_code_segment(ctx.cpu, static_cast<u16>(cs.value()));
     return ExecResult::Branch;
 }
 
@@ -399,12 +421,14 @@ static bool load_far_cs_ip(ExecContext& ctx, const DecodedInstruction& instr,
                        instr.opcode == Opcode::CALL_M16_64) {
                 off_size = 8;
             }
-            auto off = read_memory(ctx, addr.value(), off_size);
+            auto off = read_memory_av(ctx, addr.value(), off_size);
             if (!off) {
+                ctx.exception = CpuException::PageFault;
                 return false;
             }
-            auto sel = read_memory(ctx, addr.value() + off_size, 2);
+            auto sel = read_memory_av(ctx, addr.value() + off_size, 2);
             if (!sel) {
+                ctx.exception = CpuException::PageFault;
                 return false;
             }
             offset = off.value();
@@ -421,11 +445,15 @@ ExecResult exec_jmp_far(ExecContext& ctx, const DecodedInstruction& instr) noexc
     u64 offset = 0;
     u16 selector = 0;
     if (!load_far_cs_ip(ctx, instr, offset, selector)) {
-        ctx.exception = CpuException::GeneralProtection;
+        if (ctx.exception != CpuException::PageFault)
+            ctx.exception = CpuException::GeneralProtection;
+        return ExecResult::Exception;
+    }
+    if (!far_target_valid(ctx, selector, offset)) {
         return ExecResult::Exception;
     }
     ctx.cpu.rip = offset;
-    ctx.cpu.seg.set(SegIndex::CS, selector);
+    load_user_code_segment(ctx.cpu, selector);
     return ExecResult::Branch;
 }
 
@@ -434,11 +462,17 @@ ExecResult exec_call_far(ExecContext& ctx, const DecodedInstruction& instr) noex
     u64 offset = 0;
     u16 selector = 0;
     if (!load_far_cs_ip(ctx, instr, offset, selector)) {
-        ctx.exception = CpuException::GeneralProtection;
+        if (ctx.exception != CpuException::PageFault)
+            ctx.exception = CpuException::GeneralProtection;
         return ExecResult::Exception;
     }
-
-    const u8 slot = far_return_slot_size(ctx, instr);
+    if (!far_target_valid(ctx, selector, offset)) {
+        return ExecResult::Exception;
+    }
+    const u8 slot = instr.opcode == Opcode::CALL_M16_64 ? 8 :
+        (instr.opcode == Opcode::CALL_PTR16_16 ||
+         instr.opcode == Opcode::CALL_M16_16) ? 2 : 4;
+    const u64 old_sp = ctx.cpu.sp();
     const u64 return_ip = ctx.cpu.rip + instr.length;
     const u16 return_cs = ctx.cpu.seg.get(SegIndex::CS);
 
@@ -449,12 +483,13 @@ ExecResult exec_call_far(ExecContext& ctx, const DecodedInstruction& instr) noex
     }
     pushed = push_value(ctx, return_ip, slot);
     if (!pushed) {
+        ctx.cpu.set_sp(old_sp);
         ctx.exception = stack_access_exception(pushed.error());
         return ExecResult::Exception;
     }
 
     ctx.cpu.rip = offset;
-    ctx.cpu.seg.set(SegIndex::CS, selector);
+    load_user_code_segment(ctx.cpu, selector);
     return ExecResult::Branch;
 }
 
@@ -508,7 +543,7 @@ ExecResult exec_iret(ExecContext& ctx, const DecodedInstruction& instr) noexcept
     }
 
     ctx.cpu.rip = ip.value();
-    ctx.cpu.seg.set(SegIndex::CS, static_cast<u16>(cs.value()));
+    load_user_code_segment(ctx.cpu, static_cast<u16>(cs.value()));
 
     // Reuse POPF's user-mode writable mask (interpreter PUSHF/POPF).
     constexpr u64 user_mask = 0x00244FD5; // CF,PF,AF,ZF,SF,TF,IF,DF,OF,AC,ID

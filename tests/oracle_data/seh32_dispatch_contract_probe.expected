@@ -1,0 +1,413 @@
+# winoracle (Windows 10.0.26200, i9-12900KF), 2026-11-20. i686-w64-mingw32-gcc -O0 -static build of
+# tools/oracle_probe/seh32_dispatch_contract_probe.c; three runs, identical. Each [scenario] runs in a child
+# process; exit= is its GetExitCodeProcess. *disp=unset: the slot held no registration address.
+[normal]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F2 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F1 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  raise A returned
+  done
+  exit=00000000
+[nested-raise]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F3 code=e0000002 flags=10 chained=no disp=stack same-disp=0 *disp=F3 head=other
+  F2 code=e0000002 flags=00 chained=no disp=stack same-disp=1 *disp=F3 head=other
+  F1 code=e0000002 flags=00 chained=no disp=stack same-disp=1 *disp=F3 head=other
+  F3 nested raise returned
+  raise A returned
+  done
+  exit=00000000
+[nested-raise-handler-frame]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F4 code=e0000002 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F4
+  F3 code=e0000002 flags=10 chained=no disp=stack same-disp=1 *disp=F3 head=other
+  F2 code=e0000002 flags=00 chained=no disp=stack same-disp=1 *disp=F3 head=other
+  F1 code=e0000002 flags=00 chained=no disp=stack same-disp=1 *disp=F3 head=other
+  F3 nested raise returned
+  raise A returned
+  done
+  exit=00000000
+[ret2-f1]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F2 code=e0000001 flags=10 chained=no disp=stack same-disp=1 *disp=F1 head=other
+  F1 code=e0000001 flags=10 chained=no disp=stack same-disp=1 *disp=F1 head=other
+  raise A returned
+  done
+  exit=00000000
+[ret2-f2]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F2 code=e0000001 flags=10 chained=no disp=stack same-disp=1 *disp=F2 head=other
+  F1 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=F2 head=other
+  raise A returned
+  done
+  exit=00000000
+[ret2-null]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F2 code=e0000001 flags=10 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F1 code=e0000001 flags=10 chained=no disp=stack same-disp=1 *disp=unset head=other
+  raise A returned
+  done
+  exit=00000000
+[ret2-self]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F2 code=e0000001 flags=10 chained=no disp=stack same-disp=1 *disp=F3 head=other
+  F1 code=e0000001 flags=10 chained=no disp=stack same-disp=1 *disp=F3 head=other
+  raise A returned
+  done
+  exit=00000000
+[ret2-f1-then-f2]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F2 code=e0000001 flags=10 chained=no disp=stack same-disp=1 *disp=F1 head=other
+  F1 code=e0000001 flags=10 chained=no disp=stack same-disp=1 *disp=F2 head=other
+  raise A returned
+  done
+  exit=00000000
+[ret2-f1-then-f2-four]
+  raise A
+  F4 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F4
+  F3 code=e0000001 flags=10 chained=no disp=stack same-disp=1 *disp=F1 head=other
+  F2 code=e0000001 flags=10 chained=no disp=stack same-disp=1 *disp=F2 head=other
+  F1 code=e0000001 flags=10 chained=no disp=stack same-disp=1 *disp=F2 head=other
+  raise A returned
+  done
+  exit=00000000
+[ret3]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F3 code=c0000026 flags=01 chained=yes disp=stack same-disp=0 *disp=unset head=protector saved=F3
+    chained code=e0000001 flags=00
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F2 code=c0000026 flags=01 chained=yes disp=stack same-disp=1 *disp=unset head=other
+    chained code=e0000001 flags=00
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F1 code=c0000026 flags=01 chained=yes disp=stack same-disp=1 *disp=unset head=other
+    chained code=e0000001 flags=00
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F1 exits for c0000026
+  exit=00000055
+[ret7]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F3 code=c0000026 flags=01 chained=yes disp=stack same-disp=0 *disp=unset head=protector saved=F3
+    chained code=e0000001 flags=00
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F2 code=c0000026 flags=01 chained=yes disp=stack same-disp=1 *disp=unset head=other
+    chained code=e0000001 flags=00
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F1 code=c0000026 flags=01 chained=yes disp=stack same-disp=1 *disp=unset head=other
+    chained code=e0000001 flags=00
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F1 exits for c0000026
+  exit=00000055
+[noncontinuable-continue]
+  raise A
+  F3 code=e0000001 flags=01 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F3 code=c0000025 flags=01 chained=yes disp=stack same-disp=0 *disp=unset head=protector saved=F3
+    chained code=e0000001 flags=01
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F2 code=c0000025 flags=01 chained=yes disp=stack same-disp=1 *disp=unset head=other
+    chained code=e0000001 flags=01
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F1 code=c0000025 flags=01 chained=yes disp=stack same-disp=1 *disp=unset head=other
+    chained code=e0000001 flags=01
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F1 exits for c0000025
+  exit=00000055
+[unwind]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F2 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F1 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F3 code=e0000001 flags=02 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F2 code=e0000001 flags=02 chained=no disp=stack same-disp=1 *disp=unset head=protector saved=F2
+  F1 unwound head=F1
+  F1 recovered head=F1
+  done
+  exit=00000000
+[unwind-ret0]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F2 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F1 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F3 code=e0000001 flags=02 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F3 code=c0000026 flags=01 chained=yes disp=stack same-disp=0 *disp=unset head=protector saved=F3
+    chained code=e0000001 flags=02
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F2 code=c0000026 flags=01 chained=yes disp=stack same-disp=1 *disp=unset head=other
+    chained code=e0000001 flags=02
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F1 code=c0000026 flags=01 chained=yes disp=stack same-disp=1 *disp=unset head=other
+    chained code=e0000001 flags=02
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F1 exits for c0000026
+  exit=00000055
+[unwind-ret2]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F2 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F1 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F3 code=e0000001 flags=02 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F3 code=c0000026 flags=01 chained=yes disp=stack same-disp=0 *disp=unset head=protector saved=F3
+    chained code=e0000001 flags=02
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F2 code=c0000026 flags=01 chained=yes disp=stack same-disp=1 *disp=unset head=other
+    chained code=e0000001 flags=02
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F1 code=c0000026 flags=01 chained=yes disp=stack same-disp=1 *disp=unset head=other
+    chained code=e0000001 flags=02
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F1 exits for c0000026
+  exit=00000055
+[unwind-ret2-f1]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F2 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F1 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F3 code=e0000001 flags=02 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F3 code=c0000026 flags=01 chained=yes disp=stack same-disp=0 *disp=unset head=protector saved=F3
+    chained code=e0000001 flags=02
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F2 code=c0000026 flags=01 chained=yes disp=stack same-disp=1 *disp=unset head=other
+    chained code=e0000001 flags=02
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F1 code=c0000026 flags=01 chained=yes disp=stack same-disp=1 *disp=unset head=other
+    chained code=e0000001 flags=02
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F1 exits for c0000026
+  exit=00000055
+[unwind-ret3-f2]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F2 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F1 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F3 code=e0000001 flags=02 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F1 unwound head=F1
+  F1 recovered head=F1
+  done
+  exit=00000000
+[unwind-ret7]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F2 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F1 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F3 code=e0000001 flags=02 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F3 code=c0000026 flags=01 chained=yes disp=stack same-disp=0 *disp=unset head=protector saved=F3
+    chained code=e0000001 flags=02
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F2 code=c0000026 flags=01 chained=yes disp=stack same-disp=1 *disp=unset head=other
+    chained code=e0000001 flags=02
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F1 code=c0000026 flags=01 chained=yes disp=stack same-disp=1 *disp=unset head=other
+    chained code=e0000001 flags=02
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F1 exits for c0000026
+  exit=00000055
+[unwind-nested-raise]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F2 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F1 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F3 code=e0000001 flags=02 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F3 code=e0000003 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=other
+  F2 code=e0000003 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F1 code=e0000003 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F3 nested raise returned
+  F2 code=e0000001 flags=02 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F2
+  F1 unwound head=F1
+  F1 recovered head=F1
+  done
+  exit=00000000
+[unwind-protector]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F2 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F1 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F3 code=e0000001 flags=02 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  unwind protector next-is-frame=1 saved-is-frame=1
+    flags=00 disposition=1 output=a5a5a5a5
+    flags=01 disposition=1 output=a5a5a5a5
+    flags=02 disposition=3 output=12345678
+    flags=03 disposition=3 output=12345678
+    flags=04 disposition=3 output=12345678
+    flags=05 disposition=3 output=12345678
+    flags=06 disposition=3 output=12345678
+    flags=07 disposition=3 output=12345678
+    flags=08 disposition=1 output=a5a5a5a5
+    flags=09 disposition=1 output=a5a5a5a5
+    flags=0a disposition=3 output=12345678
+    flags=0b disposition=3 output=12345678
+    flags=0c disposition=3 output=12345678
+    flags=0d disposition=3 output=12345678
+    flags=0e disposition=3 output=12345678
+    flags=0f disposition=3 output=12345678
+    flags=10 disposition=1 output=a5a5a5a5
+    flags=11 disposition=1 output=a5a5a5a5
+    flags=12 disposition=3 output=12345678
+    flags=13 disposition=3 output=12345678
+    flags=14 disposition=3 output=12345678
+    flags=15 disposition=3 output=12345678
+    flags=16 disposition=3 output=12345678
+    flags=17 disposition=3 output=12345678
+    flags=18 disposition=1 output=a5a5a5a5
+    flags=19 disposition=1 output=a5a5a5a5
+    flags=1a disposition=3 output=12345678
+    flags=1b disposition=3 output=12345678
+    flags=1c disposition=3 output=12345678
+    flags=1d disposition=3 output=12345678
+    flags=1e disposition=3 output=12345678
+    flags=1f disposition=3 output=12345678
+  F2 code=e0000001 flags=02 chained=no disp=stack same-disp=1 *disp=unset head=protector saved=F2
+  F1 unwound head=F1
+  F1 recovered head=F1
+  done
+  exit=00000000
+[unwind-nested-unwind]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F2 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F1 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F3 code=e0000001 flags=02 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F3 code=e0000003 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=other
+  F2 code=e0000003 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F1 code=e0000003 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F2 code=e0000003 flags=02 chained=no disp=stack same-disp=0 *disp=F3 head=protector saved=F2
+  F1 unwound head=F1
+  F1 recovered head=F1
+  done
+  exit=00000000
+[unwind-bad-target]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F2 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F1 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F3 code=e0000001 flags=02 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  veh code=c0000029 flags=01 chained=yes
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F2 code=c0000029 flags=01 chained=yes disp=stack same-disp=0 *disp=unset head=protector saved=F2
+    chained code=e0000001 flags=02
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F1 code=c0000029 flags=01 chained=yes disp=stack same-disp=1 *disp=unset head=other
+    chained code=e0000001 flags=02
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  F1 exits for c0000029
+  exit=00000055
+[unwind-bad-stack]
+  raise A
+  F3 code=e0000001 flags=00 chained=no disp=stack same-disp=0 *disp=unset head=protector saved=F3
+  F2 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  F1 code=e0000001 flags=00 chained=no disp=stack same-disp=1 *disp=unset head=other
+  veh code=c0000028 flags=01 chained=yes
+    raised addr=ntdll addr-is-chained=0 eip-is-addr=1 nparams=0 addr-in-RtlUnwind=0
+  exit=c0000028
+[empty-raise]
+  exit=e0000003
+[empty-raise+filter]
+  exit=e0000003
+[empty-fault]
+  exit=c000001d
+[empty-fault+filter]
+  exit=c000001d
+[lone-frame-raise]
+  lone frame code=e0000003 flags=00
+  exit=e0000003
+[lone-frame-raise+filter]
+  lone frame code=e0000003 flags=00
+  exit=e0000003
+[full-chain-raise]
+  exit=e0000003
+[full-chain-raise+filter]
+  top filter code=e0000003 flags=00
+  exit=e0000003
+[full-chain-frame]
+  lone frame code=e0000003 flags=00
+  lone frame code=c0000027 flags=02
+  exit=e0000003
+[full-chain-frame+filter]
+  lone frame code=e0000003 flags=00
+  top filter code=e0000003 flags=00
+  lone frame code=c0000027 flags=02
+  exit=e0000003
+[full-chain-frame+filter-search]
+  lone frame code=e0000003 flags=00
+  top filter code=e0000003 flags=00
+  lone frame code=c0000027 flags=02
+  exit=e0000003
+[full-chain-frame+filter-continue]
+  lone frame code=e0000003 flags=00
+  top filter code=e0000003 flags=00
+  returned
+  exit=00000000
+[readonly-stack-fault]
+  ud2 on read-only stack
+  exit=c000001d
+[readonly-stack-fault+filter]
+  ud2 on read-only stack
+  exit=c000001d
+[misaligned-raise]
+  veh code=e0000003
+  exit=e0000003
+[misaligned-raise+filter]
+  veh code=e0000003
+  exit=e0000003
+[nonstack-raise]
+  veh code=e0000003
+  exit=e0000003
+[nonstack-raise+filter]
+  veh code=e0000003
+  exit=e0000003
+[zero-raise]
+  veh code=e0000003
+  exit=e0000003
+[zero-raise+filter]
+  veh code=e0000003
+  exit=e0000003
+[start-chain]
+  main chain:
+    reg handler=ntdll next=reg on-stack=1 next-minus-reg=18
+    reg handler=ntdll next=-1 on-stack=1 next-minus-reg=0
+  thread chain:
+    reg handler=ntdll next=reg on-stack=1 next-minus-reg=18
+    reg handler=ntdll next=-1 on-stack=1 next-minus-reg=0
+  fiber chain:
+    reg handler=kernelbase next=reg on-stack=1 next-minus-reg=18
+    reg handler=ntdll next=-1 on-stack=1 next-minus-reg=0
+  exit=00000000
+[fiber-raise+filter]
+  fiber chain:
+    reg handler=kernelbase next=reg on-stack=1 next-minus-reg=18
+    reg handler=ntdll next=-1 on-stack=1 next-minus-reg=0
+  top filter code=e0000003 flags=00
+  exit=e0000003
+[start-outer-only+filter]
+  exit=e0000003
+[start-inner-only+filter]
+  top filter code=e0000003 flags=00
+  exit=e0000003
+[dbgbreakpoint]
+  dbgbreakpoint addr=fn+0 eip=fn+0 nparams=1 info0=0
+  returned
+  exit=00000000
+[dbguserbreakpoint]
+  dbgbreakpoint addr=fn+0 eip=fn+0 nparams=1 info0=0
+  returned
+  exit=00000000
+[dbgbreakpoint-frame]
+  veh code=80000003 flags=00 addr=fn+0 eip=fn+0 nparams=1 info0=0
+  frame code=80000003 flags=00 addr=fn+0 eip=fn+0 nparams=1 info0=0
+  returned
+  exit=00000000
+[dbgbreakpoint-unhandled]
+  veh code=80000003 flags=00 addr=fn+0 eip=fn+0 nparams=1 info0=0
+  exit=80000003
+[dbgbreakpoint-unhandled+filter]
+  veh code=80000003 flags=00 addr=fn+0 eip=fn+0 nparams=1 info0=0
+  top filter code=80000003 flags=00 addr=fn+0 eip=fn+0 nparams=1 info0=0
+  exit=80000003

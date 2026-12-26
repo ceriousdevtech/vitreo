@@ -11,7 +11,7 @@
 // ============================================================================
 
 TEST_F(JitParityTest, MovdqaRegReg) {
-    // MOVDQA XMM0, XMM1 — 66 0F 6F C1
+    // MOVDQA XMM0, XMM1 -- 66 0F 6F C1
     check_parity({0x66, 0x0F, 0x6F, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[1].u64_[0] = 0x0123456789ABCDEFull;
@@ -21,7 +21,7 @@ TEST_F(JitParityTest, MovdqaRegReg) {
 }
 
 TEST_F(JitParityTest, MovdquRegReg) {
-    // MOVDQU XMM0, XMM1 — F3 0F 6F C1
+    // MOVDQU XMM0, XMM1 -- F3 0F 6F C1
     check_parity({0xF3, 0x0F, 0x6F, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].u64_[0] = 0;
@@ -67,7 +67,7 @@ TEST_F(JitParityTest, MovlpsStoreLowLane) {
 TEST_F(JitParityTest, MovhpsLoadHighLane) {
     const u64 src = 0x1122334455667788ull;
     ASSERT_TRUE(m_memory->write_u64(0x3000, src));
-    // MOVHPS XMM0, [EBX] — 0F 16 03
+    // MOVHPS XMM0, [EBX] -- 0F 16 03
     check_parity({0x0F, 0x16, 0x03},
         [](CpuState& cpu) {
             cpu.gpr.set32(EBX, 0x3000);
@@ -79,7 +79,7 @@ TEST_F(JitParityTest, MovhpsLoadHighLane) {
 
 TEST_F(JitParityTest, PinsrdMemorySource) {
     ASSERT_TRUE(m_memory->write_u32(0x3000, 0xAABBCCDDu));
-    // PINSRD XMM0, [EBX], 1 — 66 0F 3A 22 03 01
+    // PINSRD XMM0, [EBX], 1 -- 66 0F 3A 22 03 01
     check_parity({0x66, 0x0F, 0x3A, 0x22, 0x03, 0x01},
         [](CpuState& cpu) {
             cpu.gpr.set32(EBX, 0x3000);
@@ -94,7 +94,7 @@ TEST_F(JitParityTest, PinsrdMemorySource) {
 TEST_F(JitParityTest, InsertpsMemorySourceIgnoresCountS) {
     // Intel SDM INSERTPS: memory source forces COUNT_S = 0.
     ASSERT_TRUE(m_memory->write_u32(0x3000, 0x3F800000u));  // 1.0f
-    // INSERTPS XMM0, [EBX], 0x50 — dest lane 1, COUNT_S would be 1 if reg
+    // INSERTPS XMM0, [EBX], 0x50 -- dest lane 1, COUNT_S would be 1 if reg
     check_parity({0x66, 0x0F, 0x3A, 0x21, 0x03, 0x50},
         [](CpuState& cpu) {
             cpu.gpr.set32(EBX, 0x3000);
@@ -109,7 +109,7 @@ TEST_F(JitParityTest, InsertpsMemorySourceIgnoresCountS) {
 TEST_F(JitParityTest, BtsMemImm8SetsBitAndCf) {
     // Intel SDM Vol. 2 BTS r/m32, imm8: CF := old bit; then set the bit.
     ASSERT_TRUE(m_memory->write_u32(0x3000, 0x00000001u));
-    // BTS dword ptr [EBX], 3 — 0F BA /5 ib
+    // BTS dword ptr [EBX], 3 -- 0F BA /5 ib
     check_parity({0x0F, 0xBA, 0x2B, 0x03},
         [](CpuState& cpu) {
             cpu.gpr.set32(EBX, 0x3000);
@@ -119,7 +119,7 @@ TEST_F(JitParityTest, BtsMemImm8SetsBitAndCf) {
 
 TEST_F(JitParityTest, CmpssMemoryEqPreservesUpper) {
     ASSERT_TRUE(m_memory->write_u32(0x3000, 0x3F800000u));  // 1.0f
-    // CMPSS XMM0, [EBX], 0 — EQ
+    // CMPSS XMM0, [EBX], 0 -- EQ
     check_parity({0xF3, 0x0F, 0xC2, 0x03, 0x00},
         [](CpuState& cpu) {
             cpu.gpr.set32(EBX, 0x3000);
@@ -132,7 +132,7 @@ TEST_F(JitParityTest, CmpssMemoryEqPreservesUpper) {
 }
 
 TEST_F(JitParityTest, Cvtsi2ssEcxPreservesUpperXmm) {
-    // CVTSI2SS XMM0, ECX — F3 0F 2A C1
+    // CVTSI2SS XMM0, ECX -- F3 0F 2A C1
     check_parity({0xF3, 0x0F, 0x2A, 0xC1},
         [](CpuState& cpu) {
             cpu.gpr.set32(ECX, 42);
@@ -145,7 +145,7 @@ TEST_F(JitParityTest, Cvtsi2ssEcxPreservesUpperXmm) {
 }
 
 TEST_F(JitParityTest, PadddRegReg) {
-    // PADDD XMM0, XMM1 — 66 0F FE C1
+    // PADDD XMM0, XMM1 -- 66 0F FE C1
     check_parity({0x66, 0x0F, 0xFE, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].u32_[0] = 100;
@@ -161,7 +161,7 @@ TEST_F(JitParityTest, PadddRegReg) {
 }
 
 TEST_F(JitParityTest, PxorRegReg) {
-    // PXOR XMM0, XMM1 — 66 0F EF C1
+    // PXOR XMM0, XMM1 -- 66 0F EF C1
     check_parity({0x66, 0x0F, 0xEF, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].u64_[0] = 0xAAAAAAAAAAAAAAAAull;
@@ -173,7 +173,7 @@ TEST_F(JitParityTest, PxorRegReg) {
 }
 
 TEST_F(JitParityTest, PmaddwdRegReg) {
-    // 66 0F F5 C1 — PMADDWD xmm0, xmm1
+    // 66 0F F5 C1 -- PMADDWD xmm0, xmm1
     check_parity({0x66, 0x0F, 0xF5, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].i16_[0] = 3;
@@ -197,7 +197,7 @@ TEST_F(JitParityTest, PmaddwdRegReg) {
 }
 
 TEST_F(JitParityTest, MovlhpsRegReg) {
-    // 0F 16 C1 — MOVLHPS xmm0, xmm1
+    // 0F 16 C1 -- MOVLHPS xmm0, xmm1
     check_parity({0x0F, 0x16, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].u64_[0] = 0x1111111111111111ull;
@@ -220,7 +220,7 @@ TEST_F(JitParityTest, NativeXorpsMemorySource) {
     // This test used [ESI+8] and called it "unaligned"; it was asserting
     // behaviour no real CPU has.
     ASSERT_TRUE(m_memory->write_bytes(0x3010, source, sizeof(source)));
-    // XORPS XMM0,[ESI+16] — 0F 57 46 10.
+    // XORPS XMM0,[ESI+16] -- 0F 57 46 10.
     check_parity({0x0F, 0x57, 0x46, 0x10},
         [](CpuState& cpu) {
             cpu.gpr.set32(ESI, 0x3000);
@@ -237,7 +237,7 @@ TEST_F(JitParityTest, NativeXorpsMemorySource) {
 }
 
 TEST_F(JitParityTest, NativePmovmskbBitOrderAndFlags) {
-    // PMOVMSKB EAX,XMM1 — 66 0F D7 C1.
+    // PMOVMSKB EAX,XMM1 -- 66 0F D7 C1.
     check_parity({0x66, 0x0F, 0xD7, 0xC1},
         [](CpuState& cpu) {
             cpu.gpr.set32(EAX, 0xFFFFFFFFu);
@@ -253,7 +253,7 @@ TEST_F(JitParityTest, NativePmovmskbBitOrderAndFlags) {
 }
 
 TEST_F(JitParityTest, PandRegReg) {
-    // PAND XMM0, XMM1 — 66 0F DB C1
+    // PAND XMM0, XMM1 -- 66 0F DB C1
     check_parity({0x66, 0x0F, 0xDB, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].u64_[0] = 0xFF00FF00FF00FF00ull;
@@ -265,7 +265,7 @@ TEST_F(JitParityTest, PandRegReg) {
 }
 
 TEST_F(JitParityTest, PorRegReg) {
-    // POR XMM0, XMM1 — 66 0F EB C1
+    // POR XMM0, XMM1 -- 66 0F EB C1
     check_parity({0x66, 0x0F, 0xEB, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].u64_[0] = 0xFF00FF00FF00FF00ull;
@@ -275,7 +275,7 @@ TEST_F(JitParityTest, PorRegReg) {
 }
 
 TEST_F(JitParityTest, PcmpeqdRegReg) {
-    // PCMPEQD XMM0, XMM1 — 66 0F 76 C1
+    // PCMPEQD XMM0, XMM1 -- 66 0F 76 C1
     check_parity({0x66, 0x0F, 0x76, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].u32_[0] = 42;
@@ -291,7 +291,7 @@ TEST_F(JitParityTest, PcmpeqdRegReg) {
 }
 
 TEST_F(JitParityTest, PshufdImm) {
-    // PSHUFD XMM0, XMM1, 0x1B — 66 0F 70 C1 1B
+    // PSHUFD XMM0, XMM1, 0x1B -- 66 0F 70 C1 1B
     // 0x1B = 0b00_01_10_11 → reverse dwords
     check_parity({0x66, 0x0F, 0x70, 0xC1, 0x1B},
         [](CpuState& cpu) {
@@ -308,7 +308,7 @@ TEST_F(JitParityTest, PshufdImm) {
 // ============================================================================
 
 TEST_F(JitParityTest, MovntdqStoreXmmToMem) {
-    // MOVNTDQ [EBX], XMM0 — 66 0F E7 03. NT hint ignored; 128-bit store.
+    // MOVNTDQ [EBX], XMM0 -- 66 0F E7 03. NT hint ignored; 128-bit store.
     check_parity({0x66, 0x0F, 0xE7, 0x03},
         [](CpuState& cpu) {
             cpu.gpr.set32(EBX, 0x3000);
@@ -319,7 +319,7 @@ TEST_F(JitParityTest, MovntdqStoreXmmToMem) {
 }
 
 TEST_F(JitParityTest, Movq2dqZerosUpperXmm) {
-    // MOVQ2DQ XMM0, MM0 — F3 0F D6 C0. Low 64 from MM; upper 64 zero.
+    // MOVQ2DQ XMM0, MM0 -- F3 0F D6 C0. Low 64 from MM; upper 64 zero.
     check_parity({0xF3, 0x0F, 0xD6, 0xC0},
         [](CpuState& cpu) {
             cpu.fpu.set_mm(0, 0x0123456789ABCDEFull);
@@ -330,7 +330,7 @@ TEST_F(JitParityTest, Movq2dqZerosUpperXmm) {
 }
 
 TEST_F(JitParityTest, Cvtdq2pdRegReg) {
-    // CVTDQ2PD XMM0, XMM1 — F3 0F E6 C1. Two i32 → two f64.
+    // CVTDQ2PD XMM0, XMM1 -- F3 0F E6 C1. Two i32 → two f64.
     check_parity({0xF3, 0x0F, 0xE6, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[1].i32_[0] = 42;
@@ -343,7 +343,7 @@ TEST_F(JitParityTest, Cvtdq2pdRegReg) {
 }
 
 TEST_F(JitParityTest, Cvtpd2dqRegReg) {
-    // CVTPD2DQ XMM0, XMM1 — F2 0F E6 C1. Two f64 → two i32; high 64 zero.
+    // CVTPD2DQ XMM0, XMM1 -- F2 0F E6 C1. Two f64 → two i32; high 64 zero.
     check_parity({0xF2, 0x0F, 0xE6, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[1].f64_[0] = 1.0;
@@ -355,7 +355,7 @@ TEST_F(JitParityTest, Cvtpd2dqRegReg) {
 }
 
 TEST_F(JitParityTest, Cvttpd2dqRegReg) {
-    // CVTTPD2DQ XMM0, XMM1 — 66 0F E6 C1. Truncate two f64 → two i32.
+    // CVTTPD2DQ XMM0, XMM1 -- 66 0F E6 C1. Truncate two f64 → two i32.
     check_parity({0x66, 0x0F, 0xE6, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[1].f64_[0] = 1.9;
@@ -367,7 +367,7 @@ TEST_F(JitParityTest, Cvttpd2dqRegReg) {
 }
 
 TEST_F(JitParityTest, Cvtpd2psRegReg) {
-    // CVTPD2PS XMM0, XMM1 — 66 0F 5A C1. Two f64 → two f32; high 64 zero.
+    // CVTPD2PS XMM0, XMM1 -- 66 0F 5A C1. Two f64 → two f32; high 64 zero.
     check_parity({0x66, 0x0F, 0x5A, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[1].f64_[0] = 1.0;
@@ -379,7 +379,7 @@ TEST_F(JitParityTest, Cvtpd2psRegReg) {
 }
 
 TEST_F(JitParityTest, PabsbMemNative) {
-    // 66 0F 38 1C 05 disp32 — PABSB xmm0, [0x2000] (REGONLY mem form)
+    // 66 0F 38 1C 05 disp32 -- PABSB xmm0, [0x2000] (REGONLY mem form)
     const u8 src[16] = {
         0x80, 0xFF, 0x01, 0x00, 0x7F, 0xFE, 0x02, 0x03,
         0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x0A,

@@ -1,0 +1,18 @@
+assoc=1
+create=1
+assign=1
+getprocessid_matches=1
+getprocessidofthread_matches=1
+getthreadid_matches=1
+suspend1=1 gle=0
+resume1=2
+getcontext=1
+suspend2=1 suspend3=2
+resume2=2 resume3=3
+suspend_noaccess=-1 gle=5
+resume_final=1
+child_exit=7
+msg0 id=6 key=55 pid_is_child=1 pid_zero=0
+msg1 id=7 key=55 pid_is_child=1 pid_zero=0
+msg2 id=4 key=55 pid_is_child=0 pid_zero=1
+msg3 none

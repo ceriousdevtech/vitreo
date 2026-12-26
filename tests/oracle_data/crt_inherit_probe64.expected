@@ -1,0 +1,95 @@
+ptr=8
+== msvcrt.dll
+ fds a=3 b=4 p=5,6 q=8,9 c=10 i=11 d=12 dup2=0
+ inherit-flag a=1 b=0 dup40=1
+ parent table: fd0=stdin/89 fd1=stdout/81 fd2=stderr/81 fd3=a/a1 fd4=b/11 fd5=p0/09 fd6=p1/09 fd8=q0/99 fd9=q1/99 fd10=c/81 fd11=i/01 fd12=d/41 fd40=dup40/09 (arrays end at fd 64)
+ _spawnv(P_WAIT) -> 7
+ child cb=373 reserved2=ptr runtimedata len=373 max=373 same=1
+ bytes: 29 00 00 00 89 81 81 a1 00 09 09 00 00 00 81 01
+ count=41 size_ok=1
+ entries: 0:89/stdin(valid=1 type=3) 1:81/stdout(valid=1 type=1) 2:81/stderr(valid=1 type=1) 3:a1/a(valid=1 type=1) 5:09/p0(valid=1 type=3) 6:09/p1(valid=1 type=3) 10:81/c(valid=0 type=9) 11:01/i(valid=1 type=1) 12:41/d(valid=1 type=2) 40:09/dup40(valid=1 type=3)
+ std stdin stdout stderr
+ msvcrt.dll adopted: fd0=stdin/89 fd1=stdout/81 fd2=stderr/81 fd3=a/a1 fd5=p0/09 fd6=p1/09 fd11=i/01 fd12=d/41 fd40=dup40/09
+ ucrtbase.dll open: fd0=stdin/text fd1=stdout/text fd2=stderr/text fd3=a/text fd4=b/text fd5=p0/bin fd6=p1/bin fd11=i/bin fd12=d/bin/tty fd40=dup40/bin
+ _spawnv(P_DETACH) -> 0
+ child cb=373 reserved2=ptr runtimedata len=373 max=373 same=1
+ bytes: 29 00 00 00 00 00 00 a1 00 09 09 00 00 00 81 01
+ count=41 size_ok=1
+ entries: 3:a1/a(valid=1 type=1) 5:09/p0(valid=1 type=3) 6:09/p1(valid=1 type=3) 10:81/c(valid=0 type=9) 11:01/i(valid=1 type=1) 12:41/d(valid=1 type=2) 40:09/dup40(valid=1 type=3)
+ std H? H? H?
+ msvcrt.dll adopted: fd0=-2/c1 fd1=-2/c1 fd2=-2/c1 fd3=a/a1 fd5=p0/09 fd6=p1/09 fd11=i/01 fd12=d/41 fd40=dup40/09
+ ucrtbase.dll open: fd0=-2/text/tty fd1=-2/text/tty fd2=-2/text/tty fd3=a/text fd4=H?/text fd5=p0/bin fd6=p1/bin fd11=i/bin fd12=d/bin/tty fd40=dup40/bin
+ _setmode(1,binary) prev=4000; _spawnv(P_WAIT) -> 7
+ child cb=373 reserved2=ptr runtimedata len=373 max=373 same=1
+ bytes: 29 00 00 00 89 01 81 a1 00 09 09 00 00 00 81 01
+ count=41 size_ok=1
+ entries: 0:89/stdin(valid=1 type=3) 1:01/stdout(valid=1 type=1) 2:81/stderr(valid=1 type=1) 3:a1/a(valid=1 type=1) 5:09/p0(valid=1 type=3) 6:09/p1(valid=1 type=3) 10:81/c(valid=0 type=9) 11:01/i(valid=1 type=1) 12:41/d(valid=1 type=2) 40:09/dup40(valid=1 type=3)
+ std stdin stdout stderr
+ msvcrt.dll adopted: fd0=stdin/89 fd1=stdout/81 fd2=stderr/81 fd3=a/a1 fd5=p0/09 fd6=p1/09 fd11=i/01 fd12=d/41 fd40=dup40/09
+ ucrtbase.dll open: fd0=stdin/text fd1=stdout/text fd2=stderr/text fd3=a/text fd4=b/text fd5=p0/bin fd6=p1/bin fd11=i/bin fd12=d/bin/tty fd40=dup40/bin
+== ucrtbase.dll
+ fds a=3 b=4 p=5,6 q=8,9 c=10 i=11 d=12 dup2=0
+ inherit-flag a=1 b=0 dup40=1
+ _spawnv(P_WAIT) -> 7
+ child cb=580 reserved2=ptr runtimedata len=580 max=580 same=1
+ bytes: 40 00 00 00 89 81 81 a1 00 09 09 00 00 00 81 01
+ count=64 size_ok=1
+ entries: 0:89/stdin(valid=1 type=3) 1:81/stdout(valid=1 type=1) 2:81/stderr(valid=1 type=1) 3:a1/a(valid=1 type=1) 5:09/p0(valid=1 type=3) 6:09/p1(valid=1 type=3) 10:81/c(valid=0 type=9) 11:01/i(valid=1 type=1) 12:41/d(valid=1 type=2) 40:09/dup40(valid=1 type=3)
+ std stdin stdout stderr
+ msvcrt.dll adopted: fd0=stdin/89 fd1=stdout/81 fd2=stderr/81 fd3=a/a1 fd5=p0/09 fd6=p1/09 fd11=i/01 fd12=d/41 fd40=dup40/09
+ ucrtbase.dll open: fd0=stdin/text fd1=stdout/text fd2=stderr/text fd3=a/text fd4=H?/text fd5=p0/bin fd6=p1/bin fd11=i/bin fd12=d/bin/tty fd40=dup40/bin
+ _spawnv(P_DETACH) -> 0
+ child cb=580 reserved2=ptr runtimedata len=580 max=580 same=1
+ bytes: 40 00 00 00 00 00 00 a1 00 09 09 00 00 00 81 01
+ count=64 size_ok=1
+ entries: 3:a1/a(valid=1 type=1) 5:09/p0(valid=1 type=3) 6:09/p1(valid=1 type=3) 10:81/c(valid=0 type=9) 11:01/i(valid=1 type=1) 12:41/d(valid=1 type=2) 40:09/dup40(valid=1 type=3)
+ std H? H? H?
+ msvcrt.dll adopted: fd0=-2/c1 fd1=-2/c1 fd2=-2/c1 fd3=a/a1 fd5=p0/09 fd6=p1/09 fd11=i/01 fd12=d/41 fd40=dup40/09
+ ucrtbase.dll open: fd0=-2/text/tty fd1=-2/text/tty fd2=-2/text/tty fd3=a/text fd4=H?/text fd5=p0/bin fd6=p1/bin fd11=i/bin fd12=d/bin/tty fd40=dup40/bin
+ _setmode(1,binary) prev=4000; _spawnv(P_WAIT) -> 7
+ child cb=580 reserved2=ptr runtimedata len=580 max=580 same=1
+ bytes: 40 00 00 00 89 01 81 a1 00 09 09 00 00 00 81 01
+ count=64 size_ok=1
+ entries: 0:89/stdin(valid=1 type=3) 1:01/stdout(valid=1 type=1) 2:81/stderr(valid=1 type=1) 3:a1/a(valid=1 type=1) 5:09/p0(valid=1 type=3) 6:09/p1(valid=1 type=3) 10:81/c(valid=0 type=9) 11:01/i(valid=1 type=1) 12:41/d(valid=1 type=2) 40:09/dup40(valid=1 type=3)
+ std stdin stdout stderr
+ msvcrt.dll adopted: fd0=stdin/89 fd1=stdout/81 fd2=stderr/81 fd3=a/a1 fd5=p0/09 fd6=p1/09 fd11=i/01 fd12=d/41 fd40=dup40/09
+ ucrtbase.dll open: fd0=stdin/text fd1=stdout/text fd2=stderr/text fd3=a/text fd4=H?/text fd5=p0/bin fd6=p1/bin fd11=i/bin fd12=d/bin/tty fd40=dup40/bin
+raw none: CreateProcess -> 1 gle=0
+ exit=7
+ child cb=0 reserved2=NULL runtimedata len=0 max=0 same=1
+ std stdin stdout stderr
+ msvcrt.dll adopted: fd0=stdin/89 fd1=stdout/81 fd2=stderr/81
+ ucrtbase.dll open: fd0=stdin/text fd1=stdout/text fd2=stderr/text fd3=H?/text
+raw bytes7: CreateProcess -> 1 gle=0
+ exit=3221226505
+ (no child output)
+raw nullptr6: CreateProcess -> 1 gle=0
+ exit=7
+ child cb=0 reserved2=NULL runtimedata len=0 max=0 same=1
+ std H? H? H?
+ msvcrt.dll adopted: fd0=H?/89 fd1=H?/81 fd2=H?/81
+ ucrtbase.dll open: fd0=H?/text fd1=H?/text fd2=H?/text fd3=H?/text
+raw ptr_cb0: CreateProcess -> 1 gle=0
+ exit=7
+ child cb=0 reserved2=NULL runtimedata len=0 max=0 same=1
+ std H? H? H?
+ msvcrt.dll adopted: fd0=H?/89 fd1=H?/81 fd2=H?/81
+ ucrtbase.dll open: fd0=H?/text fd1=H?/text fd2=H?/text fd3=H?/text
+raw handbuilt: CreateProcess -> 1 gle=0
+ exit=7
+ child cb=76 reserved2=ptr runtimedata len=76 max=76 same=1
+ bytes: 08 00 00 00 01 41 00 01 09 ff 80 00 cc 00 00 00
+ count=8 size_ok=1
+ entries: 0:01/f0(valid=1 type=1) 1:41/-2(valid=0 type=9) 3:01/noinh(valid=0 type=9) 4:09/noinh(valid=0 type=9) 5:ff/f5(valid=1 type=1) 6:80/f6(valid=1 type=1)
+ std stdin stdout stderr
+ msvcrt.dll adopted: fd0=f0/81 fd1=stdout/81 fd2=stderr/81 fd4=noinh/09 fd5=f5/ff
+ ucrtbase.dll open: fd0=f0/text fd1=stdout/text fd2=stderr/text fd3=H?/text fd4=noinh/bin fd5=f5/text/tty
+raw handbuilt_noinherit: CreateProcess -> 1 gle=0
+ exit=7
+ child cb=76 reserved2=ptr runtimedata len=76 max=76 same=1
+ bytes: 08 00 00 00 01 41 00 01 09 ff 80 00 cc 00 00 00
+ count=8 size_ok=1
+ entries: 0:01/f0(valid=0 type=9) 1:41/-2(valid=0 type=9) 3:01/noinh(valid=0 type=9) 4:09/noinh(valid=0 type=9) 5:ff/f5(valid=0 type=9) 6:80/f6(valid=0 type=9)
+ std H? H? H?
+ msvcrt.dll adopted: fd0=H?/89 fd1=H?/81 fd2=H?/81 fd4=noinh/09 fd5=f5/ff
+ ucrtbase.dll open: fd0=H?/text fd1=H?/text fd2=H?/text fd3=H?/text fd4=noinh/bin fd5=f5/text/tty

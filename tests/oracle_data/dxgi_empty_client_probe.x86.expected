@@ -1,0 +1,72 @@
+empty client=1:0x0 legacy effect=0 request=0x0 hr=00000000 chain=1 desc=00000000:8x8 desc1=00000000:8x8 buffer=00000000:8x8
+empty client=1:0x0 legacy effect=0 request=0x19 hr=00000000 chain=1 desc=00000000:8x8 desc1=00000000:8x8 buffer=00000000:8x8
+empty client=1:0x0 legacy effect=0 request=23x0 hr=00000000 chain=1 desc=00000000:8x8 desc1=00000000:8x8 buffer=00000000:8x8
+empty client=1:0x0 legacy effect=0 request=23x19 hr=00000000 chain=1 desc=00000000:23x19 desc1=00000000:23x19 buffer=00000000:23x19 resize=00000000 desc=00000000:8x8 buffer=00000000:8x8
+empty client=1:0x0 legacy effect=0 request=3x5 hr=00000000 chain=1 desc=00000000:3x5 desc1=00000000:3x5 buffer=00000000:3x5 resize=00000000 desc=00000000:8x8 buffer=00000000:8x8
+empty client=1:0x0 legacy effect=3 request=0x0 hr=00000000 chain=1 desc=00000000:8x8 desc1=00000000:8x8 buffer=00000000:8x8
+empty client=1:0x0 hwnd effect=0 request=0x0 hr=00000000 chain=1 desc=00000000:8x8 desc1=00000000:8x8 buffer=00000000:8x8
+empty client=1:0x0 hwnd effect=0 request=0x19 hr=00000000 chain=1 desc=00000000:8x8 desc1=00000000:8x8 buffer=00000000:8x8
+empty client=1:0x0 hwnd effect=0 request=23x0 hr=00000000 chain=1 desc=00000000:8x8 desc1=00000000:8x8 buffer=00000000:8x8
+empty client=1:0x0 hwnd effect=0 request=23x19 hr=00000000 chain=1 desc=00000000:23x19 desc1=00000000:23x19 buffer=00000000:23x19 resize=00000000 desc=00000000:8x8 buffer=00000000:8x8
+empty client=1:0x0 hwnd effect=0 request=3x5 hr=00000000 chain=1 desc=00000000:3x5 desc1=00000000:3x5 buffer=00000000:3x5 resize=00000000 desc=00000000:8x8 buffer=00000000:8x8
+empty client=1:0x0 hwnd effect=3 request=0x0 hr=00000000 chain=1 desc=00000000:8x8 desc1=00000000:8x8 buffer=00000000:8x8
+zero-width client=1:0x47 legacy effect=0 request=0x0 hr=00000000 chain=1 desc=00000000:8x47 desc1=00000000:8x47 buffer=00000000:8x47
+zero-width client=1:0x47 legacy effect=0 request=0x19 hr=00000000 chain=1 desc=00000000:8x47 desc1=00000000:8x47 buffer=00000000:8x47
+zero-width client=1:0x47 legacy effect=0 request=23x0 hr=00000000 chain=1 desc=00000000:8x47 desc1=00000000:8x47 buffer=00000000:8x47
+zero-width client=1:0x47 legacy effect=0 request=23x19 hr=00000000 chain=1 desc=00000000:23x19 desc1=00000000:23x19 buffer=00000000:23x19 resize=00000000 desc=00000000:8x47 buffer=00000000:8x47
+zero-width client=1:0x47 legacy effect=0 request=3x5 hr=00000000 chain=1 desc=00000000:3x5 desc1=00000000:3x5 buffer=00000000:3x5 resize=00000000 desc=00000000:8x47 buffer=00000000:8x47
+zero-width client=1:0x47 legacy effect=3 request=0x0 hr=00000000 chain=1 desc=00000000:8x47 desc1=00000000:8x47 buffer=00000000:8x47
+zero-width client=1:0x47 hwnd effect=0 request=0x0 hr=00000000 chain=1 desc=00000000:8x47 desc1=00000000:8x47 buffer=00000000:8x47
+zero-width client=1:0x47 hwnd effect=0 request=0x19 hr=00000000 chain=1 desc=00000000:8x47 desc1=00000000:8x47 buffer=00000000:8x47
+zero-width client=1:0x47 hwnd effect=0 request=23x0 hr=00000000 chain=1 desc=00000000:8x47 desc1=00000000:8x47 buffer=00000000:8x47
+zero-width client=1:0x47 hwnd effect=0 request=23x19 hr=00000000 chain=1 desc=00000000:23x19 desc1=00000000:23x19 buffer=00000000:23x19 resize=00000000 desc=00000000:8x47 buffer=00000000:8x47
+zero-width client=1:0x47 hwnd effect=0 request=3x5 hr=00000000 chain=1 desc=00000000:3x5 desc1=00000000:3x5 buffer=00000000:3x5 resize=00000000 desc=00000000:8x47 buffer=00000000:8x47
+zero-width client=1:0x47 hwnd effect=3 request=0x0 hr=00000000 chain=1 desc=00000000:8x47 desc1=00000000:8x47 buffer=00000000:8x47
+zero-height client=1:53x0 legacy effect=0 request=0x0 hr=00000000 chain=1 desc=00000000:53x8 desc1=00000000:53x8 buffer=00000000:53x8
+zero-height client=1:53x0 legacy effect=0 request=0x19 hr=00000000 chain=1 desc=00000000:53x8 desc1=00000000:53x8 buffer=00000000:53x8
+zero-height client=1:53x0 legacy effect=0 request=23x0 hr=00000000 chain=1 desc=00000000:53x8 desc1=00000000:53x8 buffer=00000000:53x8
+zero-height client=1:53x0 legacy effect=0 request=23x19 hr=00000000 chain=1 desc=00000000:23x19 desc1=00000000:23x19 buffer=00000000:23x19 resize=00000000 desc=00000000:53x8 buffer=00000000:53x8
+zero-height client=1:53x0 legacy effect=0 request=3x5 hr=00000000 chain=1 desc=00000000:3x5 desc1=00000000:3x5 buffer=00000000:3x5 resize=00000000 desc=00000000:53x8 buffer=00000000:53x8
+zero-height client=1:53x0 legacy effect=3 request=0x0 hr=00000000 chain=1 desc=00000000:53x8 desc1=00000000:53x8 buffer=00000000:53x8
+zero-height client=1:53x0 hwnd effect=0 request=0x0 hr=00000000 chain=1 desc=00000000:53x8 desc1=00000000:53x8 buffer=00000000:53x8
+zero-height client=1:53x0 hwnd effect=0 request=0x19 hr=00000000 chain=1 desc=00000000:53x8 desc1=00000000:53x8 buffer=00000000:53x8
+zero-height client=1:53x0 hwnd effect=0 request=23x0 hr=00000000 chain=1 desc=00000000:53x8 desc1=00000000:53x8 buffer=00000000:53x8
+zero-height client=1:53x0 hwnd effect=0 request=23x19 hr=00000000 chain=1 desc=00000000:23x19 desc1=00000000:23x19 buffer=00000000:23x19 resize=00000000 desc=00000000:53x8 buffer=00000000:53x8
+zero-height client=1:53x0 hwnd effect=0 request=3x5 hr=00000000 chain=1 desc=00000000:3x5 desc1=00000000:3x5 buffer=00000000:3x5 resize=00000000 desc=00000000:53x8 buffer=00000000:53x8
+zero-height client=1:53x0 hwnd effect=3 request=0x0 hr=00000000 chain=1 desc=00000000:53x8 desc1=00000000:53x8 buffer=00000000:53x8
+nonempty client=1:53x47 legacy effect=0 request=0x0 hr=00000000 chain=1 desc=00000000:53x47 desc1=00000000:53x47 buffer=00000000:53x47
+nonempty client=1:53x47 legacy effect=0 request=0x19 hr=00000000 chain=1 desc=00000000:53x47 desc1=00000000:53x47 buffer=00000000:53x47
+nonempty client=1:53x47 legacy effect=0 request=23x0 hr=00000000 chain=1 desc=00000000:53x47 desc1=00000000:53x47 buffer=00000000:53x47
+nonempty client=1:53x47 legacy effect=0 request=23x19 hr=00000000 chain=1 desc=00000000:23x19 desc1=00000000:23x19 buffer=00000000:23x19 resize=00000000 desc=00000000:53x47 buffer=00000000:53x47
+nonempty client=1:53x47 legacy effect=0 request=3x5 hr=00000000 chain=1 desc=00000000:3x5 desc1=00000000:3x5 buffer=00000000:3x5 resize=00000000 desc=00000000:53x47 buffer=00000000:53x47
+nonempty client=1:53x47 legacy effect=3 request=0x0 hr=00000000 chain=1 desc=00000000:53x47 desc1=00000000:53x47 buffer=00000000:53x47
+nonempty client=1:53x47 hwnd effect=0 request=0x0 hr=00000000 chain=1 desc=00000000:53x47 desc1=00000000:53x47 buffer=00000000:53x47
+nonempty client=1:53x47 hwnd effect=0 request=0x19 hr=00000000 chain=1 desc=00000000:53x47 desc1=00000000:53x47 buffer=00000000:53x47
+nonempty client=1:53x47 hwnd effect=0 request=23x0 hr=00000000 chain=1 desc=00000000:53x47 desc1=00000000:53x47 buffer=00000000:53x47
+nonempty client=1:53x47 hwnd effect=0 request=23x19 hr=00000000 chain=1 desc=00000000:23x19 desc1=00000000:23x19 buffer=00000000:23x19 resize=00000000 desc=00000000:53x47 buffer=00000000:53x47
+nonempty client=1:53x47 hwnd effect=0 request=3x5 hr=00000000 chain=1 desc=00000000:3x5 desc1=00000000:3x5 buffer=00000000:3x5 resize=00000000 desc=00000000:53x47 buffer=00000000:53x47
+nonempty client=1:53x47 hwnd effect=3 request=0x0 hr=00000000 chain=1 desc=00000000:53x47 desc1=00000000:53x47 buffer=00000000:53x47
+tiny client=1:1x2 legacy effect=0 request=0x0 hr=00000000 chain=1 desc=00000000:1x2 desc1=00000000:1x2 buffer=00000000:1x2
+tiny client=1:1x2 legacy effect=0 request=0x19 hr=00000000 chain=1 desc=00000000:1x2 desc1=00000000:1x2 buffer=00000000:1x2
+tiny client=1:1x2 legacy effect=0 request=23x0 hr=00000000 chain=1 desc=00000000:1x2 desc1=00000000:1x2 buffer=00000000:1x2
+tiny client=1:1x2 legacy effect=0 request=23x19 hr=00000000 chain=1 desc=00000000:23x19 desc1=00000000:23x19 buffer=00000000:23x19 resize=00000000 desc=00000000:1x2 buffer=00000000:1x2
+tiny client=1:1x2 legacy effect=0 request=3x5 hr=00000000 chain=1 desc=00000000:3x5 desc1=00000000:3x5 buffer=00000000:3x5 resize=00000000 desc=00000000:1x2 buffer=00000000:1x2
+tiny client=1:1x2 legacy effect=3 request=0x0 hr=00000000 chain=1 desc=00000000:1x2 desc1=00000000:1x2 buffer=00000000:1x2
+tiny client=1:1x2 hwnd effect=0 request=0x0 hr=00000000 chain=1 desc=00000000:1x2 desc1=00000000:1x2 buffer=00000000:1x2
+tiny client=1:1x2 hwnd effect=0 request=0x19 hr=00000000 chain=1 desc=00000000:1x2 desc1=00000000:1x2 buffer=00000000:1x2
+tiny client=1:1x2 hwnd effect=0 request=23x0 hr=00000000 chain=1 desc=00000000:1x2 desc1=00000000:1x2 buffer=00000000:1x2
+tiny client=1:1x2 hwnd effect=0 request=23x19 hr=00000000 chain=1 desc=00000000:23x19 desc1=00000000:23x19 buffer=00000000:23x19 resize=00000000 desc=00000000:1x2 buffer=00000000:1x2
+tiny client=1:1x2 hwnd effect=0 request=3x5 hr=00000000 chain=1 desc=00000000:3x5 desc1=00000000:3x5 buffer=00000000:3x5 resize=00000000 desc=00000000:1x2 buffer=00000000:1x2
+tiny client=1:1x2 hwnd effect=3 request=0x0 hr=00000000 chain=1 desc=00000000:1x2 desc1=00000000:1x2 buffer=00000000:1x2
+empty-child client=1:0x0 legacy effect=0 request=0x0 hr=00000000 chain=1 desc=00000000:8x8 desc1=00000000:8x8 buffer=00000000:8x8
+empty-child client=1:0x0 legacy effect=0 request=0x19 hr=00000000 chain=1 desc=00000000:8x8 desc1=00000000:8x8 buffer=00000000:8x8
+empty-child client=1:0x0 legacy effect=0 request=23x0 hr=00000000 chain=1 desc=00000000:8x8 desc1=00000000:8x8 buffer=00000000:8x8
+empty-child client=1:0x0 legacy effect=0 request=23x19 hr=00000000 chain=1 desc=00000000:23x19 desc1=00000000:23x19 buffer=00000000:23x19 resize=00000000 desc=00000000:8x8 buffer=00000000:8x8
+empty-child client=1:0x0 legacy effect=0 request=3x5 hr=00000000 chain=1 desc=00000000:3x5 desc1=00000000:3x5 buffer=00000000:3x5 resize=00000000 desc=00000000:8x8 buffer=00000000:8x8
+empty-child client=1:0x0 legacy effect=3 request=0x0 hr=00000000 chain=1 desc=00000000:8x8 desc1=00000000:8x8 buffer=00000000:8x8
+empty-child client=1:0x0 hwnd effect=0 request=0x0 hr=00000000 chain=1 desc=00000000:8x8 desc1=00000000:8x8 buffer=00000000:8x8
+empty-child client=1:0x0 hwnd effect=0 request=0x19 hr=00000000 chain=1 desc=00000000:8x8 desc1=00000000:8x8 buffer=00000000:8x8
+empty-child client=1:0x0 hwnd effect=0 request=23x0 hr=00000000 chain=1 desc=00000000:8x8 desc1=00000000:8x8 buffer=00000000:8x8
+empty-child client=1:0x0 hwnd effect=0 request=23x19 hr=00000000 chain=1 desc=00000000:23x19 desc1=00000000:23x19 buffer=00000000:23x19 resize=00000000 desc=00000000:8x8 buffer=00000000:8x8
+empty-child client=1:0x0 hwnd effect=0 request=3x5 hr=00000000 chain=1 desc=00000000:3x5 desc1=00000000:3x5 buffer=00000000:3x5 resize=00000000 desc=00000000:8x8 buffer=00000000:8x8
+empty-child client=1:0x0 hwnd effect=3 request=0x0 hr=00000000 chain=1 desc=00000000:8x8 desc1=00000000:8x8 buffer=00000000:8x8

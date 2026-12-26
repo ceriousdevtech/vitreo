@@ -69,7 +69,8 @@ usize env_usize(const char* name, usize fallback) {
 
 /// One synthetic block: eight guest instructions with a mid-block forward
 /// Jcc (a trace absorbs it, so the taken leg is a MidJcc direct-link edge)
-/// and a JMP to the next block (a JmpRel edge): two linked edges per block.
+/// and a JMP seventeen blocks on (a JmpRel edge; a nearer target would join
+/// the trace): two linked edges per block.
 /// The same bytes decode identically in 32- and 64-bit mode.
 ///
 ///   B8 imm32        mov eax, imm          5
@@ -81,7 +82,7 @@ usize env_usize(const char* name, usize fallback) {
 ///   8D 14 8A        lea edx, [edx+ecx*4]  3
 ///   89 46 08        mov [esi+8], eax      3   (a store: cold memory stub)
 ///                   | 0F A2 90 cpuid; nop     (delegate variant)
-///   E9 04 00 00 00  jmp +4 (next block)   5
+///   E9 04 02 00 00  jmp +516              5
 ///   90 90 90 90     padding to the stride 4
 void write_block(GuestMemory& mem, GuestAddr addr, u32 imm, bool delegate) {
     u8 code[kStride] = {
@@ -94,7 +95,7 @@ void write_block(GuestMemory& mem, GuestAddr addr, u32 imm, bool delegate) {
         0x83, 0xE9, 0x01,
         0x8D, 0x14, 0x8A,
         0x89, 0x46, 0x08,
-        0xE9, 0x04, 0x00, 0x00, 0x00,
+        0xE9, 0x04, 0x02, 0x00, 0x00,
         0x90, 0x90, 0x90, 0x90,
     };
     if (delegate) {
@@ -333,17 +334,21 @@ void run_mode(bool is_64bit) {
     //   compile  compile-memo node, RIP block, memo link vector, and one
     //            patch target node per linked edge: 6 (two edges here);
     //   adopt    LRU node, address map node, a patch target per edge: 5.
-    // Measured 5.02 / 4.12 / 3.02 after the 2026-10-01 reductions, from
-    // 6.02 / 8.12 / 6.02 before them, with ONE linked edge per block: the jz
-    // while only MidJcc was linked by default, then the jmp -- a mid-block
-    // exit got a slot only if the block had none yet, and the terminal's is
-    // emitted first. Linking both measured 5.02 / 5.12 / 4.02 (2026-10-08):
-    // exactly one more patch target per block per thread.
+    // Measured 5.02 / 4.12 / 3.02 after the last reductions, from 6.02 /
+    // 8.12 / 6.02 before them, with one linked edge per block: the jz while
+    // only MidJcc was linked by default, then the jmp -- a mid-block exit got
+    // a slot only if the block had none yet, and the terminal's is emitted
+    // first. Linking both measured 5.02 / 5.12 / 4.02: exactly one more patch
+    // target per block per thread. The jz's branch then became a retarget
+    // candidate in tier 0 too, once its exit stub stored nothing ahead of the
+    // slot: its slot record and the target's list, 1.3 more per block,
+    // measured 6.57 (5.27 with VITREO_JIT_JCC_RETARGET=0), beside 130 bytes
+    // less code per block.
     const auto per_block = [n](long long blocks) {
         return static_cast<double>(blocks) / static_cast<double>(n);
     };
     EXPECT_LE(per_block(rows[0].blocks), 6.0) << "decode allocations/block";
-    EXPECT_LE(per_block(rows[1].blocks), 6.0) << "compile allocations/block";
+    EXPECT_LE(per_block(rows[1].blocks), 7.0) << "compile allocations/block";
     EXPECT_LE(per_block(rows[2].blocks), 5.0) << "adopt allocations/block";
 
     if (hold) {

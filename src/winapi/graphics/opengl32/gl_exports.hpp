@@ -41,12 +41,9 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-class Marshaler;
-}
-
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 /// Per-row argument layout: x86 stack slot of each argument.
 struct GlExportSlots {

@@ -29,7 +29,7 @@
 
 #include <arpa/inet.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ws2_32 {
 
 namespace {
 
@@ -383,4 +383,4 @@ void ws2::impl_getservbyport(Marshaler& m, Ws2Manager& mgr) {
     fail_null(m, mgr, WSANO_DATA);
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::ws2_32

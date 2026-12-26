@@ -23,7 +23,9 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <vector>
+#include <utility>
 
+#include "core/base/memory_watch_switches.hpp"
 #include "vitreo/types.hpp"
 
 namespace vitreo {
@@ -87,7 +89,7 @@ inline MemWatchRegisters& mem_watch_cur_registers() noexcept {
 // JitCompiler::execute(). Fault diagnostics need this for the same reason the
 // write-watch above needs mem_watch_cur_rip(): only the interpreter publishes a
 // per-instruction RIP, so a branch taken by compiled code is otherwise blamed on
-// whatever the interpreter last ran — typically a thunk, far from the real site.
+// whatever the interpreter last ran -- typically a thunk, far from the real site.
 // Block granularity is enough to name the guest function that branched.
 inline u64& last_jit_block_pc() noexcept {
     static thread_local u64 pc = 0;
@@ -100,7 +102,7 @@ inline u64& last_jit_block_pc() noexcept {
 inline const std::vector<u64>& mem_watch_addrs() noexcept {
     static const std::vector<u64> addrs = [] {
         std::vector<u64> v;
-        const char* e = std::getenv("VITREO_WATCH_ADDR");
+        const char* e = switches::memory_watch::watch_addr.c_str();
         if (e && e[0]) {
             const char* p = e;
             while (*p) {
@@ -176,7 +178,7 @@ inline u64 mem_watch_addr() noexcept {
 inline const std::vector<u64>& code_watch_set() noexcept {
     static const std::vector<u64> set = [] {
         std::vector<u64> v;
-        const char* e = std::getenv("VITREO_CODE_WATCH");
+        const char* e = switches::memory_watch::code_watch.c_str();
         if (e && e[0]) {
             const char* p = e;
             while (*p) {
@@ -198,6 +200,7 @@ inline bool code_watch_hit(u64 rip) noexcept {
     for (u64 a : code_watch_set()) if (a == rip) return true;
     return false;
 }
+
 
 // Host thread identity for a watch report. A watched global that is written by
 // one thread and cleared by another looks identical to one thread toggling it
@@ -233,13 +236,13 @@ struct StoreRecord {
 
 // -1 until VITREO_STORE_RING has been read. Namespace scope rather than a
 // function-local static inside store_ring_capacity(): the capacity is queried
-// at the top of mem_watch_check() for EVERY guest store, and on Apple a
+// at the top of mem_watch_check() for every guest store, and on Apple a
 // function-local static pays a `_tlv_get_addr` call for its guard there.
 inline std::atomic<long long> g_store_ring_capacity{-1};
 
 [[gnu::noinline]] inline usize store_ring_capacity_init() noexcept {
     usize capacity = 0;
-    const char* e = std::getenv("VITREO_STORE_RING");
+    const char* e = switches::memory_watch::store_ring.read_now();
     if (e && e[0]) {
         const unsigned long long n = std::strtoull(e, nullptr, 0);
         if (n != 0) {
@@ -305,10 +308,36 @@ inline bool store_ring_matches(u64 value, usize size) noexcept {
         }
         return result;
     }();
-    if (values.empty()) return true;
-    if (size < sizeof(u32)) return false;
-    for (const u32 expected : values)
-        if (static_cast<u32>(value) == expected) return true;
+    // VITREO_STORE_RING_MATCH_HI32: the same list syntax, matched against the
+    // HIGH word of 8-byte stores. It finds who first stored a non-canonical or
+    // tagged 64-bit value whose low word varies.
+    static const std::vector<u32> high_values = [] {
+        std::vector<u32> result;
+        const char* cursor = std::getenv("VITREO_STORE_RING_MATCH_HI32");
+        if (!cursor || !*cursor) return result;
+        while (*cursor) {
+            char* end = nullptr;
+            const auto parsed = std::strtoull(cursor, &end, 0);
+            if (end == cursor || parsed > std::numeric_limits<u32>::max() ||
+                (*end && *end != ',')) {
+                std::fprintf(stderr, "[vitreo] invalid VITREO_STORE_RING_MATCH_HI32\n");
+                std::abort();
+            }
+            result.push_back(static_cast<u32>(parsed));
+            if (!*end) break;
+            cursor = end + 1;
+        }
+        return result;
+    }();
+    if (values.empty() && high_values.empty()) return true;
+    if (size >= sizeof(u32)) {
+        for (const u32 expected : values)
+            if (static_cast<u32>(value) == expected) return true;
+    }
+    if (size >= sizeof(u64)) {
+        for (const u32 expected : high_values)
+            if (static_cast<u32>(value >> 32) == expected) return true;
+    }
     return false;
 }
 
@@ -333,7 +362,7 @@ struct StoreAddressFilter {
 inline const StoreAddressFilter& store_ring_address_filter() noexcept {
     static const StoreAddressFilter filter = [] {
         StoreAddressFilter result;
-        const char* cursor = std::getenv("VITREO_STORE_RING_ADDRESS");
+        const char* cursor = switches::memory_watch::store_ring_address.c_str();
         if (!cursor || !*cursor) return result;
         u64* fields[] = {&result.mask, &result.lo, &result.hi};
         for (usize i = 0; i < 3; ++i) {
@@ -394,7 +423,8 @@ inline void store_ring_dump(u64 lo, u64 hi, unsigned max_lines) noexcept {
         static_cast<int>(getpid()),
         (unsigned long long)lo, (unsigned long long)hi,
         (unsigned long long)total, (unsigned long long)(total - first),
-        std::getenv("VITREO_STORE_RING_MATCH32") ? " (value-filtered)" : "",
+        (std::getenv("VITREO_STORE_RING_MATCH32") ||
+         std::getenv("VITREO_STORE_RING_MATCH_HI32")) ? " (value-filtered)" : "",
         store_ring_address_filter().enabled ? " (address-filtered)" : "");
     std::vector<const StoreRecord*> hits;
     for (u64 i = first; i < total; ++i) {
@@ -432,7 +462,7 @@ struct ReadWatchRange { u64 lo; u64 hi; };
 inline const std::vector<ReadWatchRange>& read_watch_ranges() noexcept {
     static const std::vector<ReadWatchRange> ranges = [] {
         std::vector<ReadWatchRange> out;
-        const char* cursor = std::getenv("VITREO_READ_WATCH");
+        const char* cursor = switches::memory_watch::read_watch.c_str();
         while (cursor && *cursor) {
             char* end = nullptr;
             const u64 lo = std::strtoull(cursor, &end, 16);

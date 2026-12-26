@@ -14,7 +14,7 @@
 #include "winapi/system/crypt32/crypt32_internal.hpp"
 #include "x509_parse.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <CommonCrypto/CommonDigest.h>
 
@@ -22,7 +22,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline crypt32 {
 namespace {
 
 constexpr u32 kCmsgTrustedSignerFlag = 0x1;
@@ -319,4 +319,4 @@ u32 Crypt32Manager::crypt_msg_get_and_verify_signer(Marshaler& m) {
     return 1;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::crypt32

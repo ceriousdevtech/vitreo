@@ -991,35 +991,4 @@ GEN R32_UINT: removed-reason 0x887a0020
 END removed-reason 0x00000000
 #
 # winoracle (WARP, FL 11_1) output above, x64; the x86 build is identical
-# except "ptr=4". Vitreo 2026-09-28 build (FL 11_0, Apple M4 Pro) differs on
-# ~320 of these lines; run it with section args "0 1 2 3 4 5 6 7 8 9 10 11 12"
-# because section 13 (GenerateMips on R32_UINT) aborts the Vitreo host.
-# Verdicts (full table: .docs/audits/2026-09-28-d3d11-contract-audit/area-06-resource-ops.md):
-# - MAP legality matrix: matches except NO_OVERWRITE on dynamic CB/SRV (Vitreo
-#   refuses, consistent with its D3D11_OPTIONS=0) and re-Map of a mapped
-#   subresource (WARP S_OK, Vitreo E_INVALIDARG). Staging RowPitch: WARP rounds
-#   to 4 bytes (13-wide R8 -> 16), Vitreo packs (13): implementation-defined.
-# - UPD: buffer UpdateSubresource with ANY box is dropped by Vitreo; BC (2D and
-#   3D) UpdateSubresource is dropped; 3D box ignored (whole level written from
-#   the box data, reading past pSrcData); DYNAMIC/IMMUTABLE/STAGING buffers and
-#   DYNAMIC textures are updated where Windows drops the call.
-# - CPY: same-resource copies dropped; same-family copies between different
-#   typed formats (SRGB<->UNORM, FLOAT<->UINT, BC1<->BC1_SRGB) dropped; the
-#   D3D10.1 BC<->R32G32/R32G32B32A32 reinterpretation dropped; Texture3D
-#   CopySubresourceRegion dropped; IMMUTABLE destination / partial DS or MS
-#   region / 2D->1D / structured stride mismatch copied where Windows drops.
-# - CSC matches. RES matches except UINT resolve (Windows drops, Vitreo writes
-#   garbage) and an SRGB-format mismatch Windows tolerates.
-# - GEN: view mip window, array window and the GENERATE_MIPS flag ignored;
-#   integer format aborts the host process (Windows: DRIVER_INTERNAL_ERROR).
-# - LOD: RESOURCE_CLAMP textures cannot be created on Vitreo; Get returns 0.
-# - RTV: view format ignored for typeless resources (SRGB/UINT/SNORM views);
-#   float16/R11G11B10 use round-to-nearest and overflow to INF (spec 3.2.2:
-#   round-to-zero, max finite); several RT formats not creatable (area 02/08).
-# - DSV: out-of-range / NaN depth is clamped (NaN stored) where Windows drops
-#   the clear; D16 0.25 stores 0x3fff (0.75 ULP, outside the 0.6 ULP rule).
-# - UAV: every clear on a UAV-only texture is a no-op; Uint values converted
-#   through float; Float on integer/raw/structured not dropped; typed buffers
-#   replicate Values[0]; array/3D/mip windows ignored.
-# - CLV: array slices beyond the first skipped; buffer UAV gets raw float
-#   bits; NumRects=0 on a UINT UAV goes through the Float clear.
+# except "ptr=4".

@@ -63,10 +63,11 @@ TEST_F(JitLinear64Test, Vex256MovdquLoadAndVmovdqaStoreTakeTheSingle32BytePath) 
     EXPECT_EQ(std::count(words, words + n, arm64::stp_q_off(0, 1, 17, 0)), 1)
         << "the VEX.256 store must be one direct 32-byte STP";
     const std::vector<u32> emitted256(words, words + n);
-    EXPECT_TRUE(has_linear64_hot_helper_call(emitted256, 32))
-        << "unproven m256 load must use the process-wide reservation helper";
-    EXPECT_TRUE(has_linear64_hot_helper_call(emitted256, 32, true))
-        << "unproven m256 store must use the process-wide reservation helper";
+    EXPECT_FALSE(has_linear64_hot_helper_call(emitted256, 32));
+    EXPECT_FALSE(has_linear64_hot_helper_call(emitted256, 32, true));
+    EXPECT_EQ(std::count(words, words + n, arm64::eor_x_lsr(
+                  8, 3, 17, kLinearHostPageShift)), 2);
+    EXPECT_GE(std::count(words, words + n, kDmbIsh), 2);
     // No guarded scalar 64-bit access may remain: LDAPR Xt (the ordered
     // load the split path uses) and STLR Xt.
     EXPECT_EQ(std::count_if(words, words + n, [](u32 w) {
@@ -165,7 +166,7 @@ TEST_F(JitLinear64Test, DirectLoadCarriesPermissionAndLiveProtectGuards) {
         return false;
     }()) << "linear64 load does not divert a host-page crossing before its "
             "single-page permission check";
-    // With hardware enforcement the per-access permission work is ONE byte
+    // With hardware enforcement the per-access permission work is one byte
     // load off the mixed-page map plus a CBNZ: the 16 KiB host page states the
     // guest's protection exactly wherever its 4 KiB guest pages agree, and only
     // a disagreeing ("mixed") page still needs the software check.
@@ -189,7 +190,7 @@ TEST_F(JitLinear64Test, DirectLoadCarriesPermissionAndLiveProtectGuards) {
                                           JIT_CTX_OFF_LINEAR_CHECK_MAP >> 3)),
               emitted.end())
         << "linear64 load still reloads the check-map base per access";
-    // A load tests ONE bit, not the whole byte: a host page that merely holds
+    // A load tests one bit, not the whole byte: a host page that merely holds
     // translated code is safe to READ directly, and making loads take the
     // helper there would tax every constant pool inside .text.
     //
@@ -258,9 +259,11 @@ TEST_F(JitLinear64Test, WidenedLoadsUseLongRangeCrossingBranches) {
     // child placed its stub 9,099 words away (beyond imm14's 8,191 maximum).
 
     std::vector<u8> code;
-    code.reserve(192 * 2);
+    code.reserve(192 * 3);
     for (u32 i = 0; i < 192; ++i) {
-        code.insert(code.end(), {0x8B, 0x03}); // mov eax,[rbx]
+        // mov eax,[rbx+rcx]: with an index, or the loads would share one
+        // (jit_memory_emit_field.cpp; JitFieldAccessTest.AVeryLongBlock).
+        code.insert(code.end(), {0x8B, 0x04, 0x0B});
     }
     ASSERT_TRUE(m_memory->write_bytes(kCode64, code.data(), code.size()));
 
@@ -301,6 +304,107 @@ TEST_F(JitLinear64Test, WidenedVectorAccessesReachTheirStubs) {
     EXPECT_FALSE(cpu.pending_raise.active);
     EXPECT_EQ(m_memory->read_u64(kData64 + 0x51).value(), 0x1122334455667788ull);
     EXPECT_EQ(m_memory->read_u64(kData64 + 0x59).value(), 0x99AABBCCDDEEFF00ull);
+}
+
+// VITREO_JIT_TSO_VECTOR_NT / VITREO_JIT_TSO_VECTOR_STACK: STACK=1 keeps every
+// 128-bit vector access's TSO fence; STACK=0 (the default since 549eb81a6,
+// thread stack treated as private) drops only the RSP-based ones; NT=1 only
+// the fence before a MOVNT* store.
+TEST_F(JitLinear64Test, VectorTsoStackAndNonTemporalSwitchesDropOnlyTheirFences) {
+    const std::vector<u8> code = {
+        0xF3, 0x0F, 0x6F, 0x4C, 0x24, 0x10,  // movdqu xmm1,[rsp+0x10]
+        0x66, 0x0F, 0x7F, 0x4C, 0x24, 0x20,  // movdqa [rsp+0x20],xmm1
+        0x0F, 0x2B, 0x09,                    // movntps [rcx],xmm1
+        0x0F, 0x10, 0x12,                    // movups xmm2,[rdx]
+    };
+    ASSERT_TRUE(m_memory->write_bytes(kCode64, code.data(), code.size()));
+    struct MemoOff {
+        bool was = JitCompileMemo::s_compiled_memo_enabled.exchange(false);
+        ~MemoOff() { JitCompileMemo::s_compiled_memo_enabled.store(was); }
+    } memo_off;
+    auto fences = [&](const char* nt, const char* stack) {
+        ScopedEnvironmentFlag nt_flag("VITREO_JIT_TSO_VECTOR_NT", nt);
+        ScopedEnvironmentFlag stack_flag("VITREO_JIT_TSO_VECTOR_STACK", stack);
+        JitCompiler jit(*m_memory);
+        CompiledBlock* compiled = jit.compile(build64(code));
+        EXPECT_NE(compiled, nullptr);
+        if (compiled == nullptr) return std::ptrdiff_t{-1};
+        const auto* words = static_cast<const u32*>(compiled->code);
+        const usize n = compiled->code_size / sizeof(u32);
+        return std::count(words, words + n, kDmbIsh);
+    };
+    const auto ordered = fences(nullptr, "1");
+    EXPECT_GE(ordered, 4) << "STACK=1: every vector access is TSO-ordered";
+    EXPECT_EQ(fences(nullptr, nullptr), ordered - 2) << "default STACK=0 drops the two RSP fences";
+    EXPECT_EQ(fences("0", "1"), ordered);
+    EXPECT_EQ(fences("1", "1"), ordered - 1) << "NT=1 drops the MOVNTPS fence";
+    EXPECT_EQ(fences("0", "0"), ordered - 2) << "STACK=0 drops the two RSP fences";
+    EXPECT_EQ(fences("1", "0"), ordered - 3);
+}
+
+// VITREO_JIT_TSO_SCALAR_STACK=0 explicitly opts into the relaxed policy. An
+// RSP-based scalar load/store is a plain LDR/STR; every other scalar access
+// keeps LDAPR/STLR. =1 keeps all of them ordered, and the block computes the
+// same values either way.
+TEST_F(JitLinear64Test, ScalarTsoStackSwitchRelaxesOnlyRspBasedAccesses) {
+    const std::vector<u8> code = {
+        0x48, 0x8B, 0x44, 0x24, 0x08,  // mov rax,[rsp+8]
+        0x48, 0x89, 0x44, 0x24, 0x10,  // mov [rsp+16],rax
+        0x48, 0x8B, 0x0B,              // mov rcx,[rbx]
+        0x48, 0x89, 0x4B, 0x08,        // mov [rbx+8],rcx
+    };
+    ASSERT_TRUE(m_memory->write_bytes(kCode64, code.data(), code.size()));
+    struct MemoOff {
+        bool was = JitCompileMemo::s_compiled_memo_enabled.exchange(false);
+        ~MemoOff() { JitCompileMemo::s_compiled_memo_enabled.store(was); }
+    } memo_off;
+    // On the stack window a load is LDAPUR and a store STLUR: the same
+    // ordering with a displacement.
+    const auto is_ldapr_x = [](u32 w) {
+        return (w & 0xFFFFFC00u) == 0xF8BFC000u || (w & 0xFFE00C00u) == 0xD9400000u;
+    };
+    const auto is_stlr_x = [](u32 w) {
+        return (w & 0xFFFFFC00u) == 0xC89FFC00u || (w & 0xFFE00C00u) == 0xD9000000u;
+    };
+    const auto is_ldr_x0 = [](u32 w) { return (w & 0xFFFFFC00u) == 0xF9400000u; };
+    const auto is_str_x0 = [](u32 w) { return (w & 0xFFFFFC00u) == 0xF9000000u; };
+    struct Shape { std::ptrdiff_t ldapr = -1, stlr = -1, ldr = -1, str = -1; };
+    for (const char* sw : {static_cast<const char*>(nullptr), "1", "0"}) {
+        ScopedEnvironmentFlag flag("VITREO_JIT_TSO_SCALAR_STACK", sw);
+        JitCompiler jit(*m_memory);
+        CompiledBlock* compiled = jit.compile(build64(code));
+        ASSERT_NE(compiled, nullptr);
+        const auto* words = static_cast<const u32*>(compiled->code);
+        const usize n = compiled->code_size / sizeof(u32);
+        // The hot stream only: count up to the first cold-stub word is not
+        // needed -- stubs use helper calls, not X-register ordered accesses.
+        Shape sh;
+        sh.ldapr = std::count_if(words, words + n, is_ldapr_x);
+        sh.stlr = std::count_if(words, words + n, is_stlr_x);
+        sh.ldr = std::count_if(words, words + n, is_ldr_x0);
+        sh.str = std::count_if(words, words + n, is_str_x0);
+        const bool relaxed = sw != nullptr && sw[0] == '0';
+        if (relaxed) {
+            EXPECT_EQ(sh.ldapr, 1) << "only [rbx] stays acquire";
+            EXPECT_EQ(sh.stlr, 1) << "only [rbx+8] stays release";
+        } else {
+            EXPECT_EQ(sh.ldapr, 2) << "both loads acquire with STACK=1";
+            EXPECT_EQ(sh.stlr, 2) << "both stores release with STACK=1";
+        }
+
+        // Semantics: same values with either form.
+        constexpr GuestAddr kStack = kData64 + 0x800;
+        ASSERT_TRUE(m_memory->write_u64(kStack + 8, 0x0123456789ABCDEFull));
+        ASSERT_TRUE(m_memory->write_u64(kData64 + 0x40, 0xFEDCBA9876543210ull));
+        CpuState cpu = cpu64(kData64 + 0x40);
+        cpu.gpr.rsp = kStack;
+        EXPECT_EQ(test::execute_like_dispatcher(jit, *compiled, cpu), JitExecResult::Continue);
+        EXPECT_FALSE(cpu.pending_raise.active);
+        EXPECT_EQ(cpu.gpr.rax, 0x0123456789ABCDEFull);
+        EXPECT_EQ(m_memory->read_u64(kStack + 16).value(), 0x0123456789ABCDEFull);
+        EXPECT_EQ(cpu.gpr.rcx, 0xFEDCBA9876543210ull);
+        EXPECT_EQ(m_memory->read_u64(kData64 + 0x48).value(), 0xFEDCBA9876543210ull);
+    }
 }
 
 }  // namespace

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — ROUNDPS/ROUNDPD/ROUNDSS/ROUNDSD and their helpers.
+// Vitreo JIT -- ROUNDPS/ROUNDPD/ROUNDSS/ROUNDSD and their helpers.
 //
 // One family of compile_sse's legacy SSE opcode space, split out of
 // ops/sse.cpp (ADR-0006 step 3) as pure code motion: the case arms are
@@ -118,11 +118,6 @@ void JitCompiler::emit_round_ie_if_snan_lane0(bool dbl) {
 bool JitCompiler::emit_round_scalar(const DecodedInstruction& instr,
                                     u64 next_rip, u8 src1_xmm,
                                     bool zero_upper) {
-    // Same-build A/B and bisect knob: the legacy form falls back to the
-    // jit_round_op helper, the VEX form to the interpreter.
-    static const bool disabled =
-        std::getenv("VITREO_JIT_NO_NATIVE_ROUND_SCALAR") != nullptr;
-    if (disabled) return false;
     // Intel SDM Vol. 2 ROUNDSS/ROUNDSD:
     //   DEST[31:0|63:0]   := RoundToInteger(SRC2, imm8)
     //   DEST[127:32|64]   := SRC1[127:32|64]   (legacy: SRC1 is DEST itself)
@@ -163,7 +158,7 @@ bool JitCompiler::emit_round_scalar(const DecodedInstruction& instr,
 
     // Only the memory source's guest load can clobber NZCV; FRINT, FCMEQ,
     // INS/UMOV, the GPR mask tests and CBZ/CBNZ leave it alone.
-    const bool hold = !src_reg && should_hold_nzcv();
+    const bool hold = !src_reg && must_hold_nzcv_over_load();
     if (hold) emit_nzcv_spill();
     if (src_reg) {
         emit(arm64::ldr_q_uoff(1, REG_CPU_STATE, off_s >> 4));
@@ -179,12 +174,13 @@ bool JitCompiler::emit_round_scalar(const DecodedInstruction& instr,
             emit(arm64::fmov_s_from_w(1, REG_SCRATCH0));
         }
     }
+    emit(arm64::mov_v16b(0, 1));  // see sse_scalar_merges_in_place
     auto frint = [&](u8 mode) {
         switch (mode & 3) {
-        case 0: emit(arm64::frintn_s(0, 1, fs)); break;
-        case 1: emit(arm64::frintm_s(0, 1, fs)); break;
-        case 2: emit(arm64::frintp_s(0, 1, fs)); break;
-        default: emit(arm64::frintz_s(0, 1, fs)); break;
+        case 0: emit(arm64::frintn_s(0, 0, fs)); break;
+        case 1: emit(arm64::frintm_s(0, 0, fs)); break;
+        case 2: emit(arm64::frintp_s(0, 0, fs)); break;
+        default: emit(arm64::frintz_s(0, 0, fs)); break;
         }
     };
     if (imm & 4) {
@@ -312,19 +308,12 @@ std::optional<bool> JitCompiler::compile_sse_round(
                 offsetof(CpuState, sse) + offsetof(SseState, mxcsr));
             // TBZ/TBNZ, FRINT*, FCMEQ, UMAXV and the MXCSR update leave NZCV
             // alone; only the memory source's guest loads clobber it.
-            const bool hold = !src_reg && should_hold_nzcv();
+            const bool hold = !src_reg && must_hold_nzcv_over_load();
             if (hold) emit_nzcv_spill();
             if (src_reg) {
                 emit(arm64::ldr_q_uoff(1, REG_CPU_STATE, off_s >> 4));
             } else {
-                emit_compute_ea(REG_CALL_TMP, op1.mem, next_rip);
-                emit_m128_align_check_if_required(REG_CALL_TMP, instr, op1);
-                emit_guest_load64(REG_SCRATCH0, REG_CALL_TMP);
-                emit(arm64::add_x_imm(REG_SCRATCH4, REG_CALL_TMP, 8));
-                emit(arm64::mov_x(REG_CALL_TMP, REG_SCRATCH0));
-                emit_guest_load64(REG_SCRATCH0, REG_SCRATCH4);
-                emit(arm64::ins_v_gpr(1, 0, REG_CALL_TMP, arm64::VS_D));
-                emit(arm64::ins_v_gpr(1, 1, REG_SCRATCH0, arm64::VS_D));
+                emit_load_m128_operand(1, instr, op1, next_rip);
             }
             auto frint = [&](u8 mode) {
                 switch (mode & 3) {

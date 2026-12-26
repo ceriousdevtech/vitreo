@@ -866,17 +866,82 @@ bool rt_calls(const DxilModule& m, const DxilFunction* fn, u32 opcode) {
     return false;
 }
 
-DxilRtProgram build_rt_program(const DxilRtProgramDesc& desc, bool validate_only) {
+/// The state build_rt_program's phases share, and the phases: load the
+/// libraries, number the identifiers, merge the resources, check the root
+/// signatures and sizes, reserve the megakernel's own resources, plan and
+/// lower every function copy, then write main.
+struct RtProgramBuild {
     using Root = DxilRtProgramDesc::Root;
-    DxilRtProgram out;
-    const auto fail = [&](const std::string& why, bool unimpl) {
+    struct Copy {
+        u32 index;
+        RtRole role;
+        u32 level;
+        const RtExport* e;
+        std::string owner;  // the export or hit group whose local root signature applies
+    };
+
+    RtProgramBuild(const DxilRtProgramDesc& d, DxilRtProgram& o) : desc(d), out(o) {}
+
+    const DxilRtProgramDesc& desc;
+    DxilRtProgram& out;
+    std::deque<RtLibrary> libs;
+    std::map<std::string, RtExport> exports;
+    std::map<u32, std::string> by_index;
+    std::vector<u32> raygens, misses, callables;
+    std::vector<RtHitGroup> groups;
+    std::vector<const DxilRtProgramDesc::HitGroup*> group_desc;
+    std::vector<Resource> merged;
+    std::array<u32, 4> next_id{};
+    std::array<u32, 4> table_ids{};
+    u32 const_id{0};
+    std::map<std::pair<u32, u32>, u32> view_arrays;  // (class, range id) -> k
+    std::vector<Resource> views;
+    std::map<u32, Resource> local_samplers;
+    u32 translation_id{0};
+    std::map<u32, u32> companions;
+    std::map<u32, u32> companion_regs;
+    RtHeapResources heap;
+    u32 max_trace{0};
+    u32 max_level{0};
+    std::vector<Copy> copies;
+    std::map<std::tuple<u32, u32, u32>, u32> labels;
+    u32 payload_words{0};
+    u32 attr_words{0};
+    u32 call_words{1};
+    std::vector<u32> indexables;
+    std::vector<RtLevel> levels;
+    u32 next_reg{0};
+    std::vector<u32> miss_indices;
+    std::vector<u32> callable_indices;
+    Emitter subroutines;
+    std::set<u32> system_inputs;
+    u32 main_base{0};
+
+    bool fail(const std::string& why, bool unimpl) {
         out.ok = false;
         out.failure = why;
         out.unimplemented = unimpl;
-        return out;
-    };
-    std::deque<RtLibrary> libs;
-    std::map<std::string, RtExport> exports;
+        return false;
+    }
+    bool load_libraries();
+    bool assign_indices();
+    bool merge_resources();
+    bool validate_bindings();
+    bool check_sizes();
+    u32 reserve(ResourceClass cls, ResourceShape shape, u32 reg, u32 cb_bytes, const char* name);
+    void reserve_tables();
+    void collect_local_views();
+    void reserve_companions();
+    void add(u32 index, RtRole role, u32 level, const RtExport* e, const std::string& owner);
+    void plan_copies();
+    void plan_registers();
+    u32 label_of(u32 index, RtRole role, u32 level) const;
+    bool lower_copy(u32 ci);
+    bool lower_copies();
+    bool write_main();
+};
+
+bool RtProgramBuild::load_libraries() {
     for (u32 li = 0; li < desc.libraries.size(); ++li) {
         RtLibrary& lib = libs.emplace_back();
         lib.source = desc.libraries[li].data;
@@ -899,9 +964,11 @@ DxilRtProgram build_rt_program(const DxilRtProgramDesc& desc, bool validate_only
         }
     }
     for (const auto& [name, e] : exports) out.kinds[name] = e.kind;
+    return true;
+}
+
+bool RtProgramBuild::assign_indices() {
     // Identifier indices: raygen, miss, callable exports, then hit groups.
-    std::map<u32, std::string> by_index;
-    std::vector<u32> raygens, misses, callables;
     u32 next_index = 0;
     for (const auto& [name, index] : desc.indices) next_index = std::max(next_index, index + 1);
     const auto index_of_name = [&](const std::string& name) {
@@ -916,8 +983,6 @@ DxilRtProgram build_rt_program(const DxilRtProgramDesc& desc, bool validate_only
         const u32 index = index_of_name(name);
         (e.kind == 7 ? raygens : e.kind == 11 ? misses : callables).push_back(index);
     }
-    std::vector<RtHitGroup> groups;
-    std::vector<const DxilRtProgramDesc::HitGroup*> group_desc;
     const auto kind_of = [&](const std::string& name, u32 kind) -> const RtExport* {
         const auto found = exports.find(name);
         return found != exports.end() && found->second.kind == kind ? &found->second : nullptr;
@@ -936,7 +1001,10 @@ DxilRtProgram build_rt_program(const DxilRtProgramDesc& desc, bool validate_only
         groups.push_back(h);
         group_desc.push_back(&g);
     }
+    return true;
+}
 
+bool RtProgramBuild::merge_resources() {
     // ---- resources: one range ID per distinct range, over all libraries ----
     std::set<std::pair<u32, u32>> local_ranges;  // (space, register) of local root constants
     for (const auto& [owner, root] : desc.local_roots) {
@@ -945,9 +1013,7 @@ DxilRtProgram build_rt_program(const DxilRtProgramDesc& desc, bool validate_only
             if (p.kind == Root::Constants) local_ranges.insert({p.space, p.reg});
         }
     }
-    std::vector<Resource> merged;
     std::map<std::tuple<u32, u32, u32, u32>, u32> ids;  // (class, space, lower, upper) -> id
-    std::array<u32, 4> next_id{};
     for (RtLibrary& lib : libs) {
         Lowerer reader(lib.module, lib.container);
         reader.source_ = lib.source;
@@ -969,112 +1035,116 @@ DxilRtProgram build_rt_program(const DxilRtProgramDesc& desc, bool validate_only
             lib.resources.push_back(r);
         }
     }
-    // ---- root-signature coverage (Raytracing.md, "Subobject association
-    // requirements"; measured, d3d12_a48 local_rules): each resource a
-    // shader export reads is bound by its global root signature or its
-    // local one, not both and not neither. A hit group's shaders are
-    // checked with the hit group's local root signature. ----
-    if (desc.validate_bindings) {
-        std::map<std::string, std::string> local_owner;  // function export -> the root's owner
-        for (const auto& g : desc.hit_groups) {
-            for (const std::string* part : {&g.any_hit, &g.closest_hit, &g.intersection}) {
-                if (!part->empty()) local_owner[*part] = g.name;
-            }
-        }
-        for (const auto& [name, e] : exports) {
-            if (e.kind < 7 || e.kind > 12) continue;
-            std::set<const Resource*> used;
-            std::set<const DxilFunction*> seen;
-            rt_used_resources(libs[e.library].module, e.fn, libs[e.library].resources, used, seen);
-            const Root* global = nullptr;
-            if (const auto g = desc.global_roots.find(name); g != desc.global_roots.end()) global = &g->second;
-            const Root* local = nullptr;
-            const auto owner = local_owner.find(name);
-            if (const auto l = desc.local_roots.find(owner != local_owner.end() ? owner->second : name);
-                l != desc.local_roots.end()) {
-                local = &l->second;
-            }
-            for (const Resource* r : used) {
-                const u32 cls = static_cast<u32>(r->cls);
-                const bool in_global = global != nullptr && rt::root_covers(*global, cls, r->space, r->lower, r->upper);
-                const bool in_local = local != nullptr && rt::root_covers(*local, cls, r->space, r->lower, r->upper);
-                if (in_global == in_local) {
-                    return fail(name + ": " + (r->name.empty() ? std::string("a resource") : r->name) +
-                                    (in_global ? " is bound by both its global and its local root signature"
-                                               : " is bound by neither its global nor its local root signature"),
-                                false);
-                }
-            }
+    return true;
+}
+
+// ---- root-signature coverage (Raytracing.md, "Subobject association
+// requirements"; measured, d3d12_a48 local_rules): each resource a
+// shader export reads is bound by its global root signature or its
+// local one, not both and not neither. A hit group's shaders are
+// checked with the hit group's local root signature. ----
+bool RtProgramBuild::validate_bindings() {
+    std::map<std::string, std::string> local_owner;  // function export -> the root's owner
+    for (const auto& g : desc.hit_groups) {
+        for (const std::string* part : {&g.any_hit, &g.closest_hit, &g.intersection}) {
+            if (!part->empty()) local_owner[*part] = g.name;
         }
     }
-    // ---- payload and attribute sizes (Raytracing.md,
-    // D3D12_RAYTRACING_SHADER_CONFIG: scalars counted 4 bytes each, at most
-    // MaxPayloadSizeInBytes / MaxAttributeSizeInBytes; a triangle hit's
-    // attributes are BuiltInTriangleIntersectionAttributes, 8 bytes;
-    // measured, d3d12_a48: a 4-byte attribute config with a triangle closest
-    // hit is E_INVALIDARG) ----
-    if (desc.check_sizes) {
-        for (const auto& [name, e] : exports) {
-            const DxilModule& m = libs[e.library].module;
-            const DxilType& ft = m.types[e.fn->type];
-            const auto param_bytes = [&](usize k) -> u32 {
-                if (ft.members.size() <= 1 + k || m.types[ft.members[1 + k]].kind != DxilTypeKind::Pointer) return 0;
-                return 4 * scalar_count(m, m.types[ft.members[1 + k]].element);
-            };
-            u32 payload = 0, attributes = 0;
-            if (e.kind == 11 || e.kind == 10 || e.kind == 9) payload = param_bytes(0);
-            if (e.kind == 10 || e.kind == 9) attributes = param_bytes(1);
-            // TraceRay's payload (dx.op 157, operand 15) and ReportHit's
-            // attributes (158, operand 3) where a shader makes them.
-            for (const DxilInstruction& inst : e.fn->instructions) {
-                if (inst.op != DxilOpcode::Call || inst.operands.size() < 2) continue;
-                const DxilFunction* callee = m.function_of(inst.operands[0]);
-                u64 op = 0;
-                if (callee == nullptr || callee->name.rfind("dx.op.", 0) != 0 ||
-                    !m.constant_int(e.fn, inst.operands[1], op)) {
-                    continue;
-                }
-                const usize at = op == 157 ? 16u : op == 158 ? 4u : 0u;
-                if (at == 0 || inst.operands.size() <= at) continue;
-                const u32 t = m.type_of(e.fn, inst.operands[at]);
-                if (t >= m.types.size() || m.types[t].kind != DxilTypeKind::Pointer) continue;
-                (op == 157 ? payload : attributes) =
-                    std::max(op == 157 ? payload : attributes, 4 * scalar_count(m, m.types[t].element));
-            }
-            if (payload > desc.max_payload_bytes || attributes > desc.max_attribute_bytes) {
-                return fail(name + ": a payload or attributes larger than the shader config allows", false);
+    for (const auto& [name, e] : exports) {
+        if (e.kind < 7 || e.kind > 12) continue;
+        std::set<const Resource*> used;
+        std::set<const DxilFunction*> seen;
+        rt_used_resources(libs[e.library].module, e.fn, libs[e.library].resources, used, seen);
+        const Root* global = nullptr;
+        if (const auto g = desc.global_roots.find(name); g != desc.global_roots.end()) global = &g->second;
+        const Root* local = nullptr;
+        const auto owner = local_owner.find(name);
+        if (const auto l = desc.local_roots.find(owner != local_owner.end() ? owner->second : name);
+            l != desc.local_roots.end()) {
+            local = &l->second;
+        }
+        for (const Resource* r : used) {
+            const u32 cls = static_cast<u32>(r->cls);
+            const bool in_global = global != nullptr && rt::root_covers(*global, cls, r->space, r->lower, r->upper);
+            const bool in_local = local != nullptr && rt::root_covers(*local, cls, r->space, r->lower, r->upper);
+            if (in_global == in_local) {
+                return fail(name + ": " + (r->name.empty() ? std::string("a resource") : r->name) +
+                                (in_global ? " is bound by both its global and its local root signature"
+                                           : " is bound by neither its global nor its local root signature"),
+                            false);
             }
         }
     }
-    if (validate_only) {
-        out.ok = true;
-        return out;
+    return true;
+}
+
+// ---- payload and attribute sizes (Raytracing.md,
+// D3D12_RAYTRACING_SHADER_CONFIG: scalars counted 4 bytes each, at most
+// MaxPayloadSizeInBytes / MaxAttributeSizeInBytes; a triangle hit's
+// attributes are BuiltInTriangleIntersectionAttributes, 8 bytes;
+// measured, d3d12_a48: a 4-byte attribute config with a triangle closest
+// hit is E_INVALIDARG) ----
+bool RtProgramBuild::check_sizes() {
+    for (const auto& [name, e] : exports) {
+        const DxilModule& m = libs[e.library].module;
+        const DxilType& ft = m.types[e.fn->type];
+        const auto param_bytes = [&](usize k) -> u32 {
+            if (ft.members.size() <= 1 + k || m.types[ft.members[1 + k]].kind != DxilTypeKind::Pointer) return 0;
+            return 4 * scalar_count(m, m.types[ft.members[1 + k]].element);
+        };
+        u32 payload = 0, attributes = 0;
+        if (e.kind == 11 || e.kind == 10 || e.kind == 9) payload = param_bytes(0);
+        if (e.kind == 10 || e.kind == 9) attributes = param_bytes(1);
+        // TraceRay's payload (dx.op 157, operand 15) and ReportHit's
+        // attributes (158, operand 3) where a shader makes them.
+        for (const DxilInstruction& inst : e.fn->instructions) {
+            if (inst.op != DxilOpcode::Call || inst.operands.size() < 2) continue;
+            const DxilFunction* callee = m.function_of(inst.operands[0]);
+            u64 op = 0;
+            if (callee == nullptr || callee->name.rfind("dx.op.", 0) != 0 ||
+                !m.constant_int(e.fn, inst.operands[1], op)) {
+                continue;
+            }
+            const usize at = op == 157 ? 16u : op == 158 ? 4u : 0u;
+            if (at == 0 || inst.operands.size() <= at) continue;
+            const u32 t = m.type_of(e.fn, inst.operands[at]);
+            if (t >= m.types.size() || m.types[t].kind != DxilTypeKind::Pointer) continue;
+            (op == 157 ? payload : attributes) =
+                std::max(op == 157 ? payload : attributes, 4 * scalar_count(m, m.types[t].element));
+        }
+        if (payload > desc.max_payload_bytes || attributes > desc.max_attribute_bytes) {
+            return fail(name + ": a payload or attributes larger than the shader config allows", false);
+        }
     }
-    // Reserved: the four tables, the dispatch constants, one companion per
-    // element of a bounded acceleration-structure range.
-    const auto reserve = [&](ResourceClass cls, ResourceShape shape, u32 reg, u32 cb_bytes, const char* name) {
-        Resource r;
-        r.cls = cls;
-        r.shape = shape;
-        r.space = kDxilRtSpace;
-        r.lower = r.upper = reg;
-        r.cb_bytes = cb_bytes;
-        r.name = name;
-        r.id = next_id[static_cast<u32>(cls)]++;
-        merged.push_back(r);
-        return r.id;
-    };
-    std::array<u32, 4> table_ids{};
+    return true;
+}
+
+u32 RtProgramBuild::reserve(ResourceClass cls, ResourceShape shape, u32 reg, u32 cb_bytes, const char* name) {
+    Resource r;
+    r.cls = cls;
+    r.shape = shape;
+    r.space = kDxilRtSpace;
+    r.lower = r.upper = reg;
+    r.cb_bytes = cb_bytes;
+    r.name = name;
+    r.id = next_id[static_cast<u32>(cls)]++;
+    merged.push_back(r);
+    return r.id;
+}
+
+// Reserved: the four tables, the dispatch constants, one companion per
+// element of a bounded acceleration-structure range.
+void RtProgramBuild::reserve_tables() {
     static constexpr const char* kTableNames[4] = {"vitreo_rt_raygen", "vitreo_rt_miss", "vitreo_rt_hit",
                                                    "vitreo_rt_callable"};
     for (u32 t = 0; t < 4; ++t) table_ids[t] = reserve(ResourceClass::SRV, ResourceShape::RawBuffer, t, 0, kTableNames[t]);
-    const u32 const_id = reserve(ResourceClass::CBV, ResourceShape::TypedBuffer, 0, kRtConstWords * 4, "vitreo_rt_dispatch");
-    // ---- local root descriptors: one view array per library resource
-    // they bind (dxil_raytracing.hpp), static samplers, the translation
-    // buffer ----
-    std::map<std::pair<u32, u32>, u32> view_arrays;  // (class, range id) -> k
-    std::vector<Resource> views;
-    std::map<u32, Resource> local_samplers;
+    const_id = reserve(ResourceClass::CBV, ResourceShape::TypedBuffer, 0, kRtConstWords * 4, "vitreo_rt_dispatch");
+}
+
+// ---- local root descriptors: one view array per library resource
+// they bind (dxil_raytracing.hpp), static samplers, the translation
+// buffer ----
+void RtProgramBuild::collect_local_views() {
     for (const auto& [owner, root] : desc.local_roots) {
         for (const auto& p : root.params) {
             if (p.kind != Root::CBV && p.kind != Root::SRV && p.kind != Root::UAV) continue;
@@ -1128,10 +1198,11 @@ DxilRtProgram build_rt_program(const DxilRtProgramDesc& desc, bool validate_only
         v.id = next_id[3]++;
         merged.push_back(v);
     }
-    const u32 translation_id = views.empty() ? ~0u
+}
+
+void RtProgramBuild::reserve_companions() {
+    translation_id = views.empty() ? ~0u
         : reserve(ResourceClass::SRV, ResourceShape::RawBuffer, kRtTranslationRegister, 0, "vitreo_rt_translation");
-    std::map<u32, u32> companions;
-    std::map<u32, u32> companion_regs;
     {
         std::vector<Resource> as_list;
         for (const Resource& r : merged) {
@@ -1151,27 +1222,20 @@ DxilRtProgram build_rt_program(const DxilRtProgramDesc& desc, bool validate_only
     }
     // SM 6.6 heap-indexed resources (and local descriptor tables): one list
     // for every copy, ids after everything declared.
-    RtHeapResources heap;
     heap.base = next_id;
+}
 
-    // ---- plan: every (identifier index, role, level) a dispatch can reach ----
-    const u32 max_trace = std::max(desc.max_recursion, 1u);
-    const u32 max_level = max_trace + 1;
-    struct Copy {
-        u32 index;
-        RtRole role;
-        u32 level;
-        const RtExport* e;
-        std::string owner;  // the export or hit group whose local root signature applies
-    };
-    std::vector<Copy> copies;
-    std::map<std::tuple<u32, u32, u32>, u32> labels;
-    const auto add = [&](u32 index, RtRole role, u32 level, const RtExport* e, const std::string& owner) {
-        const auto key = std::make_tuple(index, static_cast<u32>(role), level);
-        if (labels.contains(key)) return;
-        labels[key] = static_cast<u32>(copies.size());
-        copies.push_back({index, role, level, e, owner});
-    };
+void RtProgramBuild::add(u32 index, RtRole role, u32 level, const RtExport* e, const std::string& owner) {
+    const auto key = std::make_tuple(index, static_cast<u32>(role), level);
+    if (labels.contains(key)) return;
+    labels[key] = static_cast<u32>(copies.size());
+    copies.push_back({index, role, level, e, owner});
+}
+
+// ---- plan: every (identifier index, role, level) a dispatch can reach ----
+void RtProgramBuild::plan_copies() {
+    max_trace = std::max(desc.max_recursion, 1u);
+    max_level = max_trace + 1;
     for (const u32 r : raygens) add(r, RtRole::Raygen, 0, &exports[by_index[r]], by_index[r]);
     for (usize at = 0; at < copies.size(); ++at) {
         const Copy c = copies[at];
@@ -1191,11 +1255,13 @@ DxilRtProgram build_rt_program(const DxilRtProgramDesc& desc, bool validate_only
             for (const u32 ci : callables) add(ci, RtRole::Callable, c.level + 1, &exports[by_index[ci]], by_index[ci]);
         }
     }
+}
 
-    // ---- registers and arrays ----
-    const u32 payload_words = std::max(desc.max_payload_bytes / 4u, 1u);
-    const u32 attr_words = std::max(desc.max_attribute_bytes / 4u, 2u);
-    u32 call_words = 1;
+// ---- registers and arrays ----
+void RtProgramBuild::plan_registers() {
+    payload_words = std::max(desc.max_payload_bytes / 4u, 1u);
+    attr_words = std::max(desc.max_attribute_bytes / 4u, 2u);
+    call_words = 1;
     for (const u32 ci : callables) {
         const RtExport& e = exports[by_index[ci]];
         const DxilModule& m = libs[e.library].module;
@@ -1204,9 +1270,8 @@ DxilRtProgram build_rt_program(const DxilRtProgramDesc& desc, bool validate_only
             call_words = std::max(call_words, scalar_count(m, m.types[ft.members[1]].element));
         }
     }
-    std::vector<u32> indexables;
-    std::vector<RtLevel> levels(max_level + 1);
-    u32 next_reg = 0;
+    levels.resize(max_level + 1);
+    next_reg = 0;
     for (RtLevel& l : levels) {
         l.frame = next_reg++;
         l.frame2 = next_reg++;
@@ -1219,100 +1284,110 @@ DxilRtProgram build_rt_program(const DxilRtProgramDesc& desc, bool validate_only
         l.call = static_cast<u32>(indexables.size());
         indexables.push_back(call_words);
     }
-    std::vector<u32> miss_indices(misses.begin(), misses.end());
-    std::vector<u32> callable_indices(callables.begin(), callables.end());
-    const auto label_of = [&](u32 index, RtRole role, u32 level) -> u32 {
-        const auto found = labels.find(std::make_tuple(index, static_cast<u32>(role), level));
-        return found == labels.end() ? ~0u : found->second;
-    };
+    miss_indices.assign(misses.begin(), misses.end());
+    callable_indices.assign(callables.begin(), callables.end());
+}
 
-    // ---- lower every copy as subroutine l<copy> ----
-    Emitter subroutines;
-    std::set<u32> system_inputs;
+u32 RtProgramBuild::label_of(u32 index, RtRole role, u32 level) const {
+    const auto found = labels.find(std::make_tuple(index, static_cast<u32>(role), level));
+    return found == labels.end() ? ~0u : found->second;
+}
+
+/// Lowers copy @p ci as subroutine l<ci>.
+bool RtProgramBuild::lower_copy(u32 ci) {
+    const Copy& copy = copies[ci];
+    RtLibrary& lib = libs[copy.e->library];
+    Lowerer l(lib.module, lib.container);
+    l.source_ = lib.source;
+    l.host_ = make_ext_host(l);
+    l.out_.stage = ShaderStage::Compute;
+    l.resources_ = lib.resources;
+    l.fn_ = copy.e->fn;
+    l.preserve_denormals_ = l.fn_->fp32_denorm_mode == "preserve";
+    l.indexable_sizes_ = indexables;
+    l.rt_companion_regs_ = companion_regs;
+    l.rt_heap_ = &heap;
+    RtFunctionContext ctx;
+    ctx.role = copy.role;
+    ctx.level = copy.level;
+    ctx.max_trace = max_trace;
+    ctx.max_level = max_level;
+    for (u32 g = 0; g < groups.size(); ++g) {
+        if (groups[g].index == copy.index) ctx.hit_group = g;
+    }
+    ctx.levels = &levels;
+    ctx.label_of = [this](u32 index, RtRole role, u32 level) -> u32 { return label_of(index, role, level); };
+    ctx.hit_groups = &groups;
+    ctx.miss_indices = miss_indices;
+    ctx.callable_indices = callable_indices;
+    for (u32 t = 0; t < 4; ++t) ctx.table_ids[t] = table_ids[t];
+    ctx.const_id = const_id;
+    ctx.companions = &companions;
+    ctx.pipeline_flags = desc.pipeline_flags & 0x300u;
+    ctx.payload_words = payload_words;
+    ctx.attr_words = attr_words;
+    ctx.call_words = call_words;
+    if (const auto found = desc.local_roots.find(copy.owner); found != desc.local_roots.end()) {
+        ctx.local_root = &found->second;
+        for (const auto& p : found->second.params) {
+            if (p.kind == Root::Constants) ctx.local.push_back({p.space, p.reg, p.record_offset, p.words});
+        }
+    }
+    ctx.view_arrays = &view_arrays;
+    ctx.views = &views;
+    ctx.samplers = &local_samplers;
+    ctx.translation_id = translation_id;
+    ctx.view_stride = static_cast<u32>(views.size());
+    l.rt_ = &ctx;
+    // Pointer parameters: the level's payload / attributes / parameter.
+    const RtLevel& L = levels[copy.level];
+    const u32 first_arg = l.fn_->first_local;
+    const auto bind_arg = [&](u32 k, u32 array) {
+        l.pointers_[first_arg + k] = Pointer{false, array, 0, false, {}};
+    };
+    switch (copy.role) {
+    case RtRole::Miss: bind_arg(0, L.payload); break;
+    case RtRole::ClosestTri: case RtRole::AnyTri: case RtRole::AnyProc:
+        bind_arg(0, L.payload);
+        bind_arg(1, L.attr);
+        break;
+    case RtRole::ClosestProc:
+        bind_arg(0, L.payload);
+        bind_arg(1, L.attrc);
+        break;
+    case RtRole::Callable: bind_arg(0, L.call); break;
+    default: break;
+    }
+    if (!l.lower_function_at(next_reg)) {
+        return fail(by_index[copy.index] + ": " + l.out_.failure, l.out_.unimplemented);
+    }
+    const Operand label = label_operand(ci);
+    subroutines.inst(op(Sm4Opcode::LABEL), {&label});
+    for (u32 token : l.prologue_.code()) subroutines.raw(token);
+    for (u32 token : l.body_.code()) subroutines.raw(token);
+    // A body that ends in a jump (its last block returns early) still
+    // needs the closing ret of the subroutine.
+    subroutines.inst(op(Sm4Opcode::RET), {});
+    next_reg = l.next_reg_ + 1;
+    indexables = l.indexable_sizes_;
+    for (u32 s : l.system_inputs_) system_inputs.insert(s);
+    if (!l.tgsm_sizes_.empty()) return fail("groupshared memory in a raytracing shader", false);
+    return true;
+}
+
+// ---- lower every copy as subroutine l<copy> ----
+bool RtProgramBuild::lower_copies() {
     u32 high_water = next_reg + 8;  // main's registers follow the frames
-    const u32 main_base = next_reg;
+    main_base = next_reg;
     next_reg = high_water;
     for (u32 ci = 0; ci < copies.size(); ++ci) {
-        const Copy& copy = copies[ci];
-        RtLibrary& lib = libs[copy.e->library];
-        Lowerer l(lib.module, lib.container);
-        l.source_ = lib.source;
-        l.host_ = make_ext_host(l);
-        l.out_.stage = ShaderStage::Compute;
-        l.resources_ = lib.resources;
-        l.fn_ = copy.e->fn;
-        l.preserve_denormals_ = l.fn_->fp32_denorm_mode == "preserve";
-        l.indexable_sizes_ = indexables;
-        l.rt_companion_regs_ = companion_regs;
-        l.rt_heap_ = &heap;
-        RtFunctionContext ctx;
-        ctx.role = copy.role;
-        ctx.level = copy.level;
-        ctx.max_trace = max_trace;
-        ctx.max_level = max_level;
-        for (u32 g = 0; g < groups.size(); ++g) {
-            if (groups[g].index == copy.index) ctx.hit_group = g;
-        }
-        ctx.levels = &levels;
-        ctx.label_of = label_of;
-        ctx.hit_groups = &groups;
-        ctx.miss_indices = miss_indices;
-        ctx.callable_indices = callable_indices;
-        for (u32 t = 0; t < 4; ++t) ctx.table_ids[t] = table_ids[t];
-        ctx.const_id = const_id;
-        ctx.companions = &companions;
-        ctx.pipeline_flags = desc.pipeline_flags & 0x300u;
-        ctx.payload_words = payload_words;
-        ctx.attr_words = attr_words;
-        ctx.call_words = call_words;
-        if (const auto found = desc.local_roots.find(copy.owner); found != desc.local_roots.end()) {
-            ctx.local_root = &found->second;
-            for (const auto& p : found->second.params) {
-                if (p.kind == Root::Constants) ctx.local.push_back({p.space, p.reg, p.record_offset, p.words});
-            }
-        }
-        ctx.view_arrays = &view_arrays;
-        ctx.views = &views;
-        ctx.samplers = &local_samplers;
-        ctx.translation_id = translation_id;
-        ctx.view_stride = static_cast<u32>(views.size());
-        l.rt_ = &ctx;
-        // Pointer parameters: the level's payload / attributes / parameter.
-        const RtLevel& L = levels[copy.level];
-        const u32 first_arg = l.fn_->first_local;
-        const auto bind_arg = [&](u32 k, u32 array) {
-            l.pointers_[first_arg + k] = Pointer{false, array, 0, false, {}};
-        };
-        switch (copy.role) {
-        case RtRole::Miss: bind_arg(0, L.payload); break;
-        case RtRole::ClosestTri: case RtRole::AnyTri: case RtRole::AnyProc:
-            bind_arg(0, L.payload);
-            bind_arg(1, L.attr);
-            break;
-        case RtRole::ClosestProc:
-            bind_arg(0, L.payload);
-            bind_arg(1, L.attrc);
-            break;
-        case RtRole::Callable: bind_arg(0, L.call); break;
-        default: break;
-        }
-        if (!l.lower_function_at(next_reg)) {
-            return fail(by_index[copy.index] + ": " + l.out_.failure, l.out_.unimplemented);
-        }
-        const Operand label = label_operand(ci);
-        subroutines.inst(op(Sm4Opcode::LABEL), {&label});
-        for (u32 token : l.prologue_.code()) subroutines.raw(token);
-        for (u32 token : l.body_.code()) subroutines.raw(token);
-        // A body that ends in a jump (its last block returns early) still
-        // needs the closing ret of the subroutine.
-        subroutines.inst(op(Sm4Opcode::RET), {});
-        next_reg = l.next_reg_ + 1;
-        indexables = l.indexable_sizes_;
-        for (u32 s : l.system_inputs_) system_inputs.insert(s);
-        if (!l.tgsm_sizes_.empty()) return fail("groupshared memory in a raytracing shader", false);
+        if (!lower_copy(ci)) return false;
     }
+    return true;
+}
 
-    // ---- main: bounds, the raygen record, its shader ----
+// ---- main: bounds, the raygen record, its shader ----
+bool RtProgramBuild::write_main() {
     RtLibrary& first = libs[0];
     Lowerer main(first.module, first.container);
     main.source_ = first.source;
@@ -1359,5 +1434,27 @@ DxilRtProgram build_rt_program(const DxilRtProgramDesc& desc, bool validate_only
     if (!main.declare()) return fail(main.out_.failure, main.out_.unimplemented);
     out.container = main.write_container();
     out.ok = true;
+    return true;
+}
+
+DxilRtProgram build_rt_program(const DxilRtProgramDesc& desc, bool validate_only) {
+    DxilRtProgram out;
+    RtProgramBuild b(desc, out);
+    if (!b.load_libraries()) return out;
+    if (!b.assign_indices()) return out;
+    if (!b.merge_resources()) return out;
+    if (desc.validate_bindings && !b.validate_bindings()) return out;
+    if (desc.check_sizes && !b.check_sizes()) return out;
+    if (validate_only) {
+        out.ok = true;
+        return out;
+    }
+    b.reserve_tables();
+    b.collect_local_views();
+    b.reserve_companions();
+    b.plan_copies();
+    b.plan_registers();
+    if (!b.lower_copies()) return out;
+    if (!b.write_main()) return out;
     return out;
 }

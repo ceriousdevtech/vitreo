@@ -9,13 +9,14 @@
 
 #include "winapi/kernel32/system/time.hpp"
 #include "windowing/messages/message_types.hpp"
+#include "core/base/diag_switches.hpp"
 
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 constexpr u32 USER_TIMER_MINIMUM = 10;
 constexpr u32 USER_TIMER_MAXIMUM = 0x7FFFFFFF;
@@ -31,7 +32,7 @@ constexpr u32 USER_TIMER_MAXIMUM = 0x7FFFFFFF;
 }
 
 [[nodiscard]] inline bool timer_diag_enabled() noexcept {
-    static const bool enabled = std::getenv("VITREO_TIMER_DIAG") != nullptr;
+    static const bool enabled = switches::diag::timer_diag.enabled();
     return enabled;
 }
 
@@ -78,4 +79,4 @@ inline void stamp_message_time(windowing::MSG& msg) noexcept {
     return msg;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

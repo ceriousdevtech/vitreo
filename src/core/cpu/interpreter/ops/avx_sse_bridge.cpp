@@ -55,7 +55,7 @@ u8 vex_ymm_mask_shift(Opcode op) noexcept {
 }
 
 
-// Intel SDM Vol. 2 VPMOVSX/VPMOVZX: the 256-bit form widens ONE source that is
+// Intel SDM Vol. 2 VPMOVSX/VPMOVZX: the 256-bit form widens one source that is
 // still at most 128 bits (VPMOVZXBW ymm1, xmm2/m128 ->
 // "Packed_Zero_Extend_BYTE_to_WORD(DEST[127:0], SRC[63:0])" then
 // "(DEST[255:128], SRC[127:64])"). The high destination lane therefore comes
@@ -115,7 +115,7 @@ bool is_vex_ndd_shift_imm(Opcode op) noexcept {
 }
 
 // Intel SDM Vol. 2 VPSLLW/D/Q, VPSRLW/D/Q, VPSRAW/D with an xmm/m128 count:
-// "COUNT := SRC2[63:0]" for EVERY lane of the 256-bit form. The count is a
+// "COUNT := SRC2[63:0]" for every lane of the 256-bit form. The count is a
 // single 128-bit operand, so the high-lane pass must read the same low
 // qword -- not the count register's YMM[255:128], and not +16 bytes of
 // memory. Shared with the JIT's lane-split driver (jit/ops/sse.cpp).
@@ -175,6 +175,250 @@ bool opcode_is_vex_sse_family(Opcode op) noexcept {
     return op >= Opcode::ADDSS_XMM_XMMM32 && op < Opcode::DAA;
 }
 
+namespace {
+
+// Intel SDM Vol. 2B PTEST, 4-496/497: VPTEST reduces the ENTIRE
+// 128/256-bit operand to one ZF/CF pair and never modifies a vector.
+// The generic two-pass bridge overwrote the low-lane flags with the
+// high-lane flags and published them before a possible high-half fault.
+[[gnu::always_inline]] inline ExecResult exec_vex_ptest(
+    ExecContext& ctx, const DecodedInstruction& instr, u8 vvvv) noexcept {
+    if (vvvv != 0) {
+        ctx.exception = CpuException::InvalidOpcode;
+        return ExecResult::Exception;
+    }
+    const auto& first = instr.operands[0];
+    const auto& second = instr.operands[1];
+    const unsigned lanes = instr.prefixes.vex_l ? 2u : 1u;
+    XmmReg source[2]{};
+    if (second.type == OperandType::Reg128) {
+        source[0] = ctx.cpu.sse.xmm[second.reg & 15];
+        if (lanes == 2) source[1] = ctx.cpu.avx.ymm_high[second.reg & 15];
+    } else {
+        auto address = calc_effective_address(ctx, second.mem);
+        if (!address || !ctx.mem.read_bytes(address.value(),
+                reinterpret_cast<Byte*>(source), lanes * sizeof(XmmReg))) {
+            ctx.exception = CpuException::GeneralProtection;
+            return ExecResult::Exception;
+        }
+    }
+    u64 product = 0;
+    u64 complement_product = 0;
+    for (unsigned lane = 0; lane < lanes; ++lane) {
+        const auto& value = lane == 0 ? ctx.cpu.sse.xmm[first.reg & 15]
+                                     : ctx.cpu.avx.ymm_high[first.reg & 15];
+        for (unsigned word = 0; word < 2; ++word) {
+            product |= source[lane].u64_[word] & value.u64_[word];
+            complement_product |= source[lane].u64_[word] & ~value.u64_[word];
+        }
+    }
+    ctx.cpu.materialize_lazy_flags();
+    ctx.cpu.flags.set_zf(product == 0);
+    ctx.cpu.flags.set_cf(complement_product == 0);
+    ctx.cpu.flags.set_of(false);
+    ctx.cpu.flags.set_sf(false);
+    ctx.cpu.flags.set_af(false);
+    ctx.cpu.flags.set_pf(false);
+    ctx.cpu.set_flag_op(CpuState::FlagOp::None);
+    return ExecResult::Continue;
+}
+
+// Intel SDM Vol. 2 VMOVAPS/VMOVAPD/VMOVDQA (load and store) and
+// VMOVNTPS/VMOVNTPD/VMOVNTDQ: the 256-bit form takes a 32-byte-aligned
+// m256 and raises #GP(0) otherwise (exception type 1). The two 16-byte
+// legacy passes below each check only 16, so an m256 that is 16- but not
+// 32-aligned used to pass here while the JIT's wide path faults.
+// Returns false after raising the fault.
+[[gnu::always_inline]] inline bool check_vex256_aligned_move(
+    ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    bool aligned_move = false;
+    switch (instr.opcode) {
+        case Opcode::MOVAPS_XMM_XMMM128: case Opcode::MOVAPS_XMMM128_XMM:
+        case Opcode::MOVAPD_XMM_XMMM128: case Opcode::MOVAPD_XMMM128_XMM:
+        case Opcode::MOVDQA_XMM_XMMM128: case Opcode::MOVDQA_XMMM128_XMM:
+        case Opcode::MOVNTPS_M128_XMM:   case Opcode::MOVNTPD_M128_XMM:
+        case Opcode::MOVNTDQ_M128_XMM:
+            aligned_move = true;
+            break;
+        default:
+            break;
+    }
+    for (u8 i = 0; aligned_move && i < instr.operand_count; ++i) {
+        if (!is_memory_operand(instr.operands[i].type)) continue;
+        auto addr = calc_effective_address(ctx, instr.operands[i].mem);
+        if (!addr || (addr.value() & 31u) != 0) {
+            ctx.exception = CpuException::GeneralProtection;
+            return false;
+        }
+    }
+    return true;
+}
+
+// A 256-bit memory destination is written by two 16-byte legacy passes
+// below. A store denied in its upper half must not leave the lower half
+// written: Windows reports the first inaccessible byte and changes none
+// of the 32 (tools/oracle_probe/simd_store_fault_probe.expected).
+// Returns false after raising the fault.
+[[gnu::always_inline]] inline bool check_vex256_memory_destination(
+    ExecContext& ctx, const DecodedInstruction& instr) noexcept {
+    auto addr = calc_effective_address(ctx, instr.operands[0].mem);
+    if (!addr) {
+        ctx.exception = CpuException::GeneralProtection;
+        return false;
+    }
+    if (!ctx.mem.is_range_writable(addr.value(), 32, ctx.cpu.is_64bit())) {
+        record_write_access_violation(ctx, addr.value(), 32);
+        ctx.exception = CpuException::GeneralProtection;
+        return false;
+    }
+    return true;
+}
+
+// Intel SDM VMOVSS/VMOVSD from memory: merge [127:32]/[127:64] from vvvv.
+[[gnu::always_inline]] inline void merge_vex_scalar_load_upper(
+    ExecContext& ctx, const DecodedInstruction& instr, u8 dst,
+    const XmmReg& saved_vvvv) noexcept {
+    if (instr.opcode == Opcode::MOVSS_XMM_XMMM32 && dst != 255
+        && instr.operand_count > 1 && is_memory_operand(instr.operands[1].type)) {
+        ctx.cpu.sse.xmm[dst].u32_[1] = saved_vvvv.u32_[1];
+        ctx.cpu.sse.xmm[dst].u32_[2] = saved_vvvv.u32_[2];
+        ctx.cpu.sse.xmm[dst].u32_[3] = saved_vvvv.u32_[3];
+    }
+    if (instr.opcode == Opcode::MOVSD_XMM_XMMM64 && dst != 255
+        && instr.operand_count > 1 && is_memory_operand(instr.operands[1].type)) {
+        ctx.cpu.sse.xmm[dst].u64_[1] = saved_vvvv.u64_[1];
+    }
+}
+
+// High-lane pass of a VEX.256 widening op (see vex_widen_half_bytes).
+[[gnu::always_inline]] inline ExecResult exec_vex256_widen_high_pass(
+    ExecContext& ctx, const DecodedInstruction& instr,
+    const DecodedInstruction& sse, u8 dst, u8 src, u8 widen_half,
+    const XmmReg& widen_src) noexcept {
+    DecodedInstruction hi = sse;
+    u8 stage = 255;
+    XmmReg stage_saved{};
+    if (src != 255) {
+        // Stage SRC shifted down by `widen_half` bytes in a register that
+        // is neither the destination nor the source, so the legacy
+        // 128-bit form reads the source's upper half.
+        for (u8 rg = 0; rg < 16; ++rg) {
+            if (rg != dst && rg != src) { stage = rg; break; }
+        }
+        stage_saved = ctx.cpu.sse.xmm[stage];
+        XmmReg shifted{};
+        for (u8 i = 0; i + widen_half < 16; ++i) {
+            shifted.u8_[i] = widen_src.u8_[i + widen_half];
+        }
+        ctx.cpu.sse.xmm[stage] = shifted;
+        hi.operands[1].reg = stage;
+    } else if (instr.operand_count > 1
+               && is_memory_operand(hi.operands[1].type)) {
+        hi.operands[1].mem.disp += widen_half;
+    }
+    if (dst != 255) swap_ymm_lanes(ctx.cpu, dst);
+    ExecResult r = execute_instruction(ctx, hi);
+    if (dst != 255) swap_ymm_lanes(ctx.cpu, dst);
+    if (stage != 255) ctx.cpu.sse.xmm[stage] = stage_saved;
+    return r;
+}
+
+// High-lane pass of a VEX.256 narrowing op (see vex_narrow_256_to_128).
+[[gnu::always_inline]] inline ExecResult exec_vex256_narrow_high_pass(
+    ExecContext& ctx, const DecodedInstruction& instr,
+    const DecodedInstruction& sse, u8 dst, u8 src) noexcept {
+    const u64 low_result = ctx.cpu.sse.xmm[dst].u64_[0];
+    DecodedInstruction hi = sse;
+    u8 stage = 255;
+    XmmReg stage_saved{};
+    if (src != 255) {
+        // The low pass may already have overwritten a source that is also
+        // the destination; its upper lane is untouched, so stage that in
+        // a register that is neither.
+        for (u8 rg = 0; rg < 16; ++rg) {
+            if (rg != dst && rg != src) { stage = rg; break; }
+        }
+        stage_saved = ctx.cpu.sse.xmm[stage];
+        ctx.cpu.sse.xmm[stage] = ctx.cpu.avx.ymm_high[src];
+        hi.operands[1].reg = stage;
+    } else if (instr.operand_count > 1 && is_memory_operand(hi.operands[1].type)) {
+        hi.operands[1].mem.disp += 16;
+    }
+    ExecResult r = execute_instruction(ctx, hi);
+    const u64 high_result = ctx.cpu.sse.xmm[dst].u64_[0];
+    if (stage != 255) ctx.cpu.sse.xmm[stage] = stage_saved;
+    if (r != ExecResult::Continue) return r;
+    ctx.cpu.sse.xmm[dst].u64_[0] = low_result;
+    ctx.cpu.sse.xmm[dst].u64_[1] = high_result;
+    ctx.cpu.avx.ymm_high[dst].clear();
+    return ExecResult::Continue;
+}
+
+// High-lane pass of a VEX.256 move-mask op (see vex_ymm_mask_shift).
+[[gnu::always_inline]] inline ExecResult exec_vex256_mask_high_pass(
+    ExecContext& ctx, const DecodedInstruction& instr,
+    const DecodedInstruction& sse, u8 src, u8 mask_shift) noexcept {
+    const OperandType dest_ty = instr.operands[0].type;
+    const u8 dest_reg = instr.operands[0].reg;
+    const u64 low_mask = read_register(ctx, dest_ty, dest_reg);
+    swap_ymm_lanes(ctx.cpu, src);
+    ExecResult r = execute_instruction(ctx, sse);
+    const u64 high_mask = read_register(ctx, dest_ty, dest_reg);
+    swap_ymm_lanes(ctx.cpu, src);
+    if (r != ExecResult::Continue) return r;
+    write_register(ctx, dest_ty, dest_reg,
+                   low_mask | (high_mask << mask_shift));
+    return ExecResult::Continue;
+}
+
+// Generic per-lane high pass of a VEX.256 op.
+[[gnu::always_inline]] inline ExecResult exec_vex256_lane_high_pass(
+    ExecContext& ctx, const DecodedInstruction& instr,
+    const DecodedInstruction& sse, u8 dst, u8 src, u8 vvvv,
+    bool shared_count, const XmmReg& shared_count_saved) noexcept {
+    DecodedInstruction hi = sse;
+    for (u8 i = 0; i < hi.operand_count; ++i) {
+        if (hi.operands[i].type == OperandType::Imm8) {
+            hi.operands[i].imm = cpu::vex256_high_lane_imm(
+                hi.opcode, static_cast<u8>(hi.operands[i].imm));
+        }
+    }
+    // A shift count is one 128-bit operand for both lanes: neither the
+    // count register's upper lane nor the next 16 bytes of memory are
+    // the high pass's count. Swapping the count register's lanes here
+    // zeroed YMM[255:128] of `vpslld ymm0, ymm1, xmm2` whenever
+    // ymm2[255:128] held anything >= the lane width.
+    if (instr.operand_count > 0 && is_memory_operand(hi.operands[0].type)) {
+        hi.operands[0].mem.disp += 16;
+    }
+    if (!shared_count && instr.operand_count > 1 &&
+        is_memory_operand(hi.operands[1].type)) {
+        hi.operands[1].mem.disp += 16;
+    }
+    // The count register may also be the destination (`vpslld ymm0,
+    // ymm1, xmm0`): the destination swap below then moves the count's
+    // lanes too, so stage the low count in a free register for the pass.
+    u8 count_stage = 255;
+    XmmReg count_stage_saved{};
+    if (shared_count && src != 255 && src == dst) {
+        for (u8 rg = 0; rg < 16; ++rg) {
+            if (rg != dst && rg != vvvv) { count_stage = rg; break; }
+        }
+        count_stage_saved = ctx.cpu.sse.xmm[count_stage];
+        ctx.cpu.sse.xmm[count_stage] = shared_count_saved;
+        hi.operands[1].reg = count_stage;
+    }
+    if (dst != 255) swap_ymm_lanes(ctx.cpu, dst);
+    if (!shared_count && src != 255 && src != dst) swap_ymm_lanes(ctx.cpu, src);
+    ExecResult r = execute_instruction(ctx, hi);
+    if (!shared_count && src != 255 && src != dst) swap_ymm_lanes(ctx.cpu, src);
+    if (dst != 255) swap_ymm_lanes(ctx.cpu, dst);
+    if (count_stage != 255) ctx.cpu.sse.xmm[count_stage] = count_stage_saved;
+    return r;
+}
+
+}  // namespace
+
 ExecResult exec_avx_sse_bridge(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
     switch (instr.opcode) {
     case Opcode::MINPS_XMM_XMMM128: case Opcode::MAXPS_XMM_XMMM128:
@@ -191,49 +435,8 @@ ExecResult exec_avx_sse_bridge(ExecContext& ctx, const DecodedInstruction& instr
 
     const u8 vvvv = instr.prefixes.vex_vvvv & 15;
 
-    // Intel SDM Vol. 2B PTEST, 4-496/497: VPTEST reduces the ENTIRE
-    // 128/256-bit operand to one ZF/CF pair and never modifies a vector.
-    // The generic two-pass bridge overwrote the low-lane flags with the
-    // high-lane flags and published them before a possible high-half fault.
     if (instr.opcode == Opcode::PTEST_XMM_XMMM128) {
-        if (vvvv != 0) {
-            ctx.exception = CpuException::InvalidOpcode;
-            return ExecResult::Exception;
-        }
-        const auto& first = instr.operands[0];
-        const auto& second = instr.operands[1];
-        const unsigned lanes = instr.prefixes.vex_l ? 2u : 1u;
-        XmmReg source[2]{};
-        if (second.type == OperandType::Reg128) {
-            source[0] = ctx.cpu.sse.xmm[second.reg & 15];
-            if (lanes == 2) source[1] = ctx.cpu.avx.ymm_high[second.reg & 15];
-        } else {
-            auto address = calc_effective_address(ctx, second.mem);
-            if (!address || !ctx.mem.read_bytes(address.value(),
-                    reinterpret_cast<Byte*>(source), lanes * sizeof(XmmReg))) {
-                ctx.exception = CpuException::GeneralProtection;
-                return ExecResult::Exception;
-            }
-        }
-        u64 product = 0;
-        u64 complement_product = 0;
-        for (unsigned lane = 0; lane < lanes; ++lane) {
-            const auto& value = lane == 0 ? ctx.cpu.sse.xmm[first.reg & 15]
-                                         : ctx.cpu.avx.ymm_high[first.reg & 15];
-            for (unsigned word = 0; word < 2; ++word) {
-                product |= source[lane].u64_[word] & value.u64_[word];
-                complement_product |= source[lane].u64_[word] & ~value.u64_[word];
-            }
-        }
-        ctx.cpu.materialize_lazy_flags();
-        ctx.cpu.flags.set_zf(product == 0);
-        ctx.cpu.flags.set_cf(complement_product == 0);
-        ctx.cpu.flags.set_of(false);
-        ctx.cpu.flags.set_sf(false);
-        ctx.cpu.flags.set_af(false);
-        ctx.cpu.flags.set_pf(false);
-        ctx.cpu.set_flag_op(CpuState::FlagOp::None);
-        return ExecResult::Continue;
+        return exec_vex_ptest(ctx, instr, vvvv);
     }
     u8 dst = 255;
     if (instr.operand_count > 0 && instr.operands[0].type == OperandType::Reg128) {
@@ -359,50 +562,13 @@ ExecResult exec_avx_sse_bridge(ExecContext& ctx, const DecodedInstruction& instr
     const XmmReg widen_src =
         (widen_half != 0 && src != 255) ? ctx.cpu.sse.xmm[src] : XmmReg{};
 
-    // Intel SDM Vol. 2 VMOVAPS/VMOVAPD/VMOVDQA (load and store) and
-    // VMOVNTPS/VMOVNTPD/VMOVNTDQ: the 256-bit form takes a 32-byte-aligned
-    // m256 and raises #GP(0) otherwise (exception type 1). The two 16-byte
-    // legacy passes below each check only 16, so an m256 that is 16- but not
-    // 32-aligned used to pass here while the JIT's wide path faults.
     if (instr.prefixes.vex_l) {
-        bool aligned_move = false;
-        switch (instr.opcode) {
-            case Opcode::MOVAPS_XMM_XMMM128: case Opcode::MOVAPS_XMMM128_XMM:
-            case Opcode::MOVAPD_XMM_XMMM128: case Opcode::MOVAPD_XMMM128_XMM:
-            case Opcode::MOVDQA_XMM_XMMM128: case Opcode::MOVDQA_XMMM128_XMM:
-            case Opcode::MOVNTPS_M128_XMM:   case Opcode::MOVNTPD_M128_XMM:
-            case Opcode::MOVNTDQ_M128_XMM:
-                aligned_move = true;
-                break;
-            default:
-                break;
-        }
-        for (u8 i = 0; aligned_move && i < instr.operand_count; ++i) {
-            if (!is_memory_operand(instr.operands[i].type)) continue;
-            auto addr = calc_effective_address(ctx, instr.operands[i].mem);
-            if (!addr || (addr.value() & 31u) != 0) {
-                ctx.exception = CpuException::GeneralProtection;
-                return ExecResult::Exception;
-            }
-        }
+        if (!check_vex256_aligned_move(ctx, instr)) return ExecResult::Exception;
     }
 
-    // A 256-bit memory destination is written by two 16-byte legacy passes
-    // below. A store denied in its upper half must not leave the lower half
-    // written: Windows reports the first inaccessible byte and changes none
-    // of the 32 (tools/oracle_probe/simd_store_fault_probe.expected).
     if (instr.prefixes.vex_l && instr.operand_count > 0 &&
         is_memory_operand(instr.operands[0].type)) {
-        auto addr = calc_effective_address(ctx, instr.operands[0].mem);
-        if (!addr) {
-            ctx.exception = CpuException::GeneralProtection;
-            return ExecResult::Exception;
-        }
-        if (!ctx.mem.is_range_writable(addr.value(), 32, ctx.cpu.is_64bit())) {
-            record_write_access_violation(ctx, addr.value(), 32);
-            ctx.exception = CpuException::GeneralProtection;
-            return ExecResult::Exception;
-        }
+        if (!check_vex256_memory_destination(ctx, instr)) return ExecResult::Exception;
     }
 
     // A shift count that is also the destination is overwritten by the low
@@ -416,74 +582,18 @@ ExecResult exec_avx_sse_bridge(ExecContext& ctx, const DecodedInstruction& instr
     ExecResult r = execute_instruction(ctx, sse);
     if (r != ExecResult::Continue) return r;
 
-    // Intel SDM VMOVSS/VMOVSD from memory: merge [127:32]/[127:64] from vvvv.
-    if (instr.opcode == Opcode::MOVSS_XMM_XMMM32 && dst != 255
-        && instr.operand_count > 1 && is_memory_operand(instr.operands[1].type)) {
-        ctx.cpu.sse.xmm[dst].u32_[1] = saved_vvvv.u32_[1];
-        ctx.cpu.sse.xmm[dst].u32_[2] = saved_vvvv.u32_[2];
-        ctx.cpu.sse.xmm[dst].u32_[3] = saved_vvvv.u32_[3];
-    }
-    if (instr.opcode == Opcode::MOVSD_XMM_XMMM64 && dst != 255
-        && instr.operand_count > 1 && is_memory_operand(instr.operands[1].type)) {
-        ctx.cpu.sse.xmm[dst].u64_[1] = saved_vvvv.u64_[1];
-    }
+    merge_vex_scalar_load_upper(ctx, instr, dst, saved_vvvv);
 
     if (widen_half != 0) {
-        DecodedInstruction hi = sse;
-        u8 stage = 255;
-        XmmReg stage_saved{};
-        if (src != 255) {
-            // Stage SRC shifted down by `widen_half` bytes in a register that
-            // is neither the destination nor the source, so the legacy
-            // 128-bit form reads the source's upper half.
-            for (u8 rg = 0; rg < 16; ++rg) {
-                if (rg != dst && rg != src) { stage = rg; break; }
-            }
-            stage_saved = ctx.cpu.sse.xmm[stage];
-            XmmReg shifted{};
-            for (u8 i = 0; i + widen_half < 16; ++i) {
-                shifted.u8_[i] = widen_src.u8_[i + widen_half];
-            }
-            ctx.cpu.sse.xmm[stage] = shifted;
-            hi.operands[1].reg = stage;
-        } else if (instr.operand_count > 1
-                   && is_memory_operand(hi.operands[1].type)) {
-            hi.operands[1].mem.disp += widen_half;
-        }
-        if (dst != 255) swap_ymm_lanes(ctx.cpu, dst);
-        r = execute_instruction(ctx, hi);
-        if (dst != 255) swap_ymm_lanes(ctx.cpu, dst);
-        if (stage != 255) ctx.cpu.sse.xmm[stage] = stage_saved;
+        r = exec_vex256_widen_high_pass(ctx, instr, sse, dst, src, widen_half, widen_src);
         if (r != ExecResult::Continue) return r;
         restore.active = false;
         return ExecResult::Continue;
     }
 
     if (instr.prefixes.vex_l && vex_narrow_256_to_128(instr.opcode) && dst != 255) {
-        const u64 low_result = ctx.cpu.sse.xmm[dst].u64_[0];
-        DecodedInstruction hi = sse;
-        u8 stage = 255;
-        XmmReg stage_saved{};
-        if (src != 255) {
-            // The low pass may already have overwritten a source that is also
-            // the destination; its upper lane is untouched, so stage that in
-            // a register that is neither.
-            for (u8 rg = 0; rg < 16; ++rg) {
-                if (rg != dst && rg != src) { stage = rg; break; }
-            }
-            stage_saved = ctx.cpu.sse.xmm[stage];
-            ctx.cpu.sse.xmm[stage] = ctx.cpu.avx.ymm_high[src];
-            hi.operands[1].reg = stage;
-        } else if (instr.operand_count > 1 && is_memory_operand(hi.operands[1].type)) {
-            hi.operands[1].mem.disp += 16;
-        }
-        r = execute_instruction(ctx, hi);
-        const u64 high_result = ctx.cpu.sse.xmm[dst].u64_[0];
-        if (stage != 255) ctx.cpu.sse.xmm[stage] = stage_saved;
+        r = exec_vex256_narrow_high_pass(ctx, instr, sse, dst, src);
         if (r != ExecResult::Continue) return r;
-        ctx.cpu.sse.xmm[dst].u64_[0] = low_result;
-        ctx.cpu.sse.xmm[dst].u64_[1] = high_result;
-        ctx.cpu.avx.ymm_high[dst].clear();
         restore.active = false;
         return ExecResult::Continue;
     }
@@ -493,56 +603,10 @@ ExecResult exec_avx_sse_bridge(ExecContext& ctx, const DecodedInstruction& instr
         if (mask_shift != 0 && src != 255 && instr.operand_count > 0
             && (instr.operands[0].type == OperandType::Reg32
                 || instr.operands[0].type == OperandType::Reg64)) {
-            const OperandType dest_ty = instr.operands[0].type;
-            const u8 dest_reg = instr.operands[0].reg;
-            const u64 low_mask = read_register(ctx, dest_ty, dest_reg);
-            swap_ymm_lanes(ctx.cpu, src);
-            r = execute_instruction(ctx, sse);
-            const u64 high_mask = read_register(ctx, dest_ty, dest_reg);
-            swap_ymm_lanes(ctx.cpu, src);
-            if (r != ExecResult::Continue) return r;
-            write_register(ctx, dest_ty, dest_reg,
-                           low_mask | (high_mask << mask_shift));
-            return ExecResult::Continue;
+            return exec_vex256_mask_high_pass(ctx, instr, sse, src, mask_shift);
         }
-        DecodedInstruction hi = sse;
-        for (u8 i = 0; i < hi.operand_count; ++i) {
-            if (hi.operands[i].type == OperandType::Imm8) {
-                hi.operands[i].imm = cpu::vex256_high_lane_imm(
-                    hi.opcode, static_cast<u8>(hi.operands[i].imm));
-            }
-        }
-        // A shift count is one 128-bit operand for both lanes: neither the
-        // count register's upper lane nor the next 16 bytes of memory are
-        // the high pass's count. Swapping the count register's lanes here
-        // zeroed YMM[255:128] of `vpslld ymm0, ymm1, xmm2` whenever
-        // ymm2[255:128] held anything >= the lane width.
-        if (instr.operand_count > 0 && is_memory_operand(hi.operands[0].type)) {
-            hi.operands[0].mem.disp += 16;
-        }
-        if (!shared_count && instr.operand_count > 1 &&
-            is_memory_operand(hi.operands[1].type)) {
-            hi.operands[1].mem.disp += 16;
-        }
-        // The count register may also be the destination (`vpslld ymm0,
-        // ymm1, xmm0`): the destination swap below then moves the count's
-        // lanes too, so stage the low count in a free register for the pass.
-        u8 count_stage = 255;
-        XmmReg count_stage_saved{};
-        if (shared_count && src != 255 && src == dst) {
-            for (u8 rg = 0; rg < 16; ++rg) {
-                if (rg != dst && rg != vvvv) { count_stage = rg; break; }
-            }
-            count_stage_saved = ctx.cpu.sse.xmm[count_stage];
-            ctx.cpu.sse.xmm[count_stage] = shared_count_saved;
-            hi.operands[1].reg = count_stage;
-        }
-        if (dst != 255) swap_ymm_lanes(ctx.cpu, dst);
-        if (!shared_count && src != 255 && src != dst) swap_ymm_lanes(ctx.cpu, src);
-        r = execute_instruction(ctx, hi);
-        if (!shared_count && src != 255 && src != dst) swap_ymm_lanes(ctx.cpu, src);
-        if (dst != 255) swap_ymm_lanes(ctx.cpu, dst);
-        if (count_stage != 255) ctx.cpu.sse.xmm[count_stage] = count_stage_saved;
+        r = exec_vex256_lane_high_pass(ctx, instr, sse, dst, src, vvvv,
+                                       shared_count, shared_count_saved);
         if (r != ExecResult::Continue) return r;
     } else if (dst != 255 && !is_flags_only_sse(instr.opcode)) {
         ctx.cpu.avx.ymm_high[dst].clear();

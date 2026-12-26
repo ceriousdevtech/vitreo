@@ -1,0 +1,28 @@
+show_then_move same1=1 same2=1 end=1 visible=1 rect=10,20 30x40 top=sibling
+show_then_move msgs: CHANGING(f=0x57 0,0 0x0),CHANGING(f=0x14 10,20 30x40),CHANGED(f=0x185f 1,2 3x4),CHANGED(f=0x1c 10,20 30x40)
+move_then_show same1=1 same2=1 end=1 visible=1 rect=10,20 30x40 top=sibling
+move_then_show msgs: CHANGING(f=0x14 10,20 30x40),CHANGING(f=0x57 0,0 0x0),CHANGED(f=0x1c 10,20 30x40),CHANGED(f=0x185f 1,2 3x4)
+hide_then_move same1=1 same2=1 end=1 visible=0 rect=10,20 30x40 top=sibling
+hide_then_move msgs: CHANGING(f=0x97 0,0 0x0),CHANGING(f=0x14 10,20 30x40),CHANGED(f=0x189f 1,2 3x4),CHANGED(f=0x1c 10,20 30x40)
+show_then_hide same1=1 same2=1 end=1 visible=1 rect=1,2 3x4 top=sibling
+show_then_hide msgs: CHANGING(f=0x47 0,0 0x0),CHANGING(f=0x87 0,0 0x0),CHANGED(f=0x184f 1,2 3x4)
+hide_then_show same1=1 same2=1 end=1 visible=0 rect=1,2 3x4 top=sibling
+hide_then_show msgs: CHANGING(f=0x87 0,0 0x0),CHANGING(f=0x47 0,0 0x0),CHANGED(f=0x188f 1,2 3x4)
+move_then_size same1=1 same2=1 end=1 visible=1 rect=1,2 50x60 top=sibling
+move_then_size msgs: CHANGING(f=0x5 10,20 0x0),CHANGING(f=0x6 0,0 50x60),CHANGED(f=0x80d 10,20 3x4),CHANGED(f=0x100e 1,2 50x60)
+move_then_move same1=1 same2=1 end=1 visible=1 rect=11,22 33x44 top=sibling
+move_then_move msgs: CHANGING(f=0x4 10,20 30x40),CHANGING(f=0x4 11,22 33x44),CHANGED(f=0xc 10,20 30x40),CHANGED(f=0xc 11,22 33x44)
+move_then_nomove_size same1=1 same2=1 end=1 visible=1 rect=1,2 55x66 top=sibling
+move_then_nomove_size msgs: CHANGING(f=0x4 10,20 30x40),CHANGING(f=0x6 99,99 55x66),CHANGED(f=0xc 10,20 30x40),CHANGED(f=0x100e 1,2 55x66)
+z_then_move same1=1 same2=1 end=1 visible=1 rect=10,20 30x40 top=child
+z_then_move msgs: CHANGING(f=0x3 0,0 0x0),CHANGING(f=0x4 10,20 30x40),CHANGED(f=0x180b 1,2 3x4),CHANGED(f=0xc 10,20 30x40)
+move_then_z same1=1 same2=1 end=1 visible=1 rect=10,20 30x40 top=child
+move_then_z msgs: CHANGING(f=0x4 10,20 30x40),CHANGING(f=0x3 0,0 0x0),CHANGED(f=0xc 10,20 30x40),CHANGED(f=0x180b 1,2 3x4)
+frame_then_move same1=1 same2=1 end=1 visible=1 rect=10,20 30x40 top=sibling
+frame_then_move msgs: CHANGING(f=0x27 0,0 0x0),CHANGING(f=0x4 10,20 30x40),CHANGED(f=0x182f 1,2 3x4),CHANGED(f=0xc 10,20 30x40)
+noredraw_then_move same1=1 same2=1 end=1 visible=1 rect=10,20 30x40 top=sibling
+noredraw_then_move msgs: CHANGING(f=0xf 0,0 0x0),CHANGING(f=0x4 10,20 30x40),CHANGED(f=0xc 10,20 30x40)
+move_noredraw_then_move same1=1 same2=1 end=1 visible=1 rect=11,22 33x44 top=sibling
+move_noredraw_then_move msgs: CHANGING(f=0xc 10,20 30x40),CHANGING(f=0x4 11,22 33x44),CHANGED(f=0xc 10,20 30x40),CHANGED(f=0xc 11,22 33x44)
+move_then_noactivate same1=1 same2=1 end=1 visible=1 rect=10,20 30x40 top=sibling
+move_then_noactivate msgs: CHANGING(f=0x4 10,20 30x40),CHANGING(f=0x17 0,0 0x0),CHANGED(f=0xc 10,20 30x40)

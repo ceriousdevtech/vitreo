@@ -10,8 +10,8 @@
 /// Four tables combine to place one file, and each carries a trap:
 ///
 ///   * **File.FileName** is `short|long`. The long name is the installed one,
-///     and — for a package whose uncompressed payload sits in a long-named
-///     source tree, which is every modern one — the source one too.
+///     and -- for a package whose uncompressed payload sits in a long-named
+///     source tree, which is every modern one -- the source one too.
 ///   * **File.Attributes** decides compressed versus not, and *overrides* what
 ///     the media row implies. A file marked Noncompressed is copied from the
 ///     source tree even when its media row names a cabinet.
@@ -19,7 +19,7 @@
 ///     `LastSequence` is the last sequence it holds, and the row that owns a
 ///     file is the first whose LastSequence is at least the file's Sequence.
 ///     Matching on equality finds nothing for almost every file.
-///   * **Directory** resolves twice — once to the target path and once to the
+///   * **Directory** resolves twice -- once to the target path and once to the
 ///     source path, from the two halves of `DefaultDir`. Using the target tree
 ///     as the source tree looks right for the many rows where both halves are
 ///     the same name and silently fails for the rest.
@@ -30,7 +30,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 /// One file the package places, with both ends of the copy already resolved.
 struct PlannedFile {
@@ -53,7 +53,7 @@ struct PlannedFile {
 /// Resolve every row of the `File` table into a placed file.
 ///
 /// Rows whose component is missing, whose component's condition evaluates
-/// false, or whose directory does not resolve are omitted — those are the
+/// false, or whose directory does not resolve are omitted -- those are the
 /// documented reasons a file is legitimately not installed. Rows that cannot
 /// be resolved for any *other* reason are reported through @p unresolved
 /// rather than dropped, because a silently short plan is indistinguishable
@@ -62,7 +62,7 @@ struct PlannedFile {
                                                   const std::string& source_dir,
                                                   std::vector<std::string>& unresolved);
 
-/// Split a `DefaultDir` cell into its source name — the half after the colon,
+/// Split a `DefaultDir` cell into its source name -- the half after the colon,
 /// or the whole cell when there is none. Exposed alongside
 /// default_dir_target() because the two halves are asymmetric: a missing
 /// colon means one name serves as both, but a present one means the target

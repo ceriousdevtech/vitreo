@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — alignment #GP checks for 128-bit and VEX.256 memory operands:
+// Vitreo JIT -- alignment #GP checks for 128-bit and VEX.256 memory operands:
 // jit_require_align16/32 (the raising helpers), the legacy-SSE 16-byte rule
 // (emit_m128_align_check_if_required), the cold-path check it emits
 // (emit_align_check) and the end-of-block flush that places those cold
@@ -69,27 +69,23 @@ extern "C" void jit_require_align32(CpuState* cpu, u64 address) noexcept {
 ///   3. The opcode must not be one of the explicitly UNALIGNED spellings.
 ///      These are the named exceptions to (1), and the probe confirms them:
 ///      movups/movupd/movdqu/lddqu do not fault where movaps/movdqa do.
-void JitCompiler::emit_m128_align_check_if_required(
+bool JitCompiler::emit_m128_align_check_if_required(
         u8 ea_reg, const DecodedInstruction& instr, const Operand& op) {
-    // Escape hatch. The exception list below is derived from the architecture
-    // for the families the silicon probe did NOT cover, and being wrong about
-    // one of them FABRICATES a #GP in the middle of working guest code -- which
-    // has already cost two launcher outages in one day (VPXOR, then PCMPISTRI).
+    // The exception list below is derived from the architecture for the
+    // families the silicon probe did not cover, and being wrong about one of
+    // them FABRICATES a #GP in the middle of working guest code -- which has
+    // already cost two launcher outages in one day (VPXOR, then PCMPISTRI).
     // If a guest starts dying with a GeneralProtection on a 16-byte operand,
-    // set VITREO_JIT_NO_M128_ALIGN=1 to confirm this is the cause in one run,
-    // then add the opcode to the exclusions and fix the interpreter to match.
-    static const bool disabled =
-        std::getenv("VITREO_JIT_NO_M128_ALIGN") != nullptr;
-    if (disabled) return;
-    if (op.type != OperandType::Mem128) return;
-    if (instr.prefixes.vex || m_current_original_vex) return;
+    // add the opcode to the exclusions and fix the interpreter to match.
+    if (op.type != OperandType::Mem128) return false;
+    if (instr.prefixes.vex || m_current_original_vex) return false;
     switch (instr.opcode) {
     // The unaligned spellings. Anything NOT listed here is checked.
     case Opcode::MOVUPS_XMM_XMMM128: case Opcode::MOVUPS_XMMM128_XMM:
     case Opcode::MOVUPD_XMM_XMMM128: case Opcode::MOVUPD_XMMM128_XMM:
     case Opcode::MOVDQU_XMM_XMMM128: case Opcode::MOVDQU_XMMM128_XMM:
     case Opcode::LDDQU_XMM_M128:
-        return;
+        return false;
     // MOVSHDUP/MOVSLDUP were excluded here as UNMEASURED, with the note "settle
     // these on the oracle before adding them, and add the interpreter side in
     // the same change." Now measured: both raise #GP on a misaligned operand on
@@ -104,7 +100,7 @@ void JitCompiler::emit_m128_align_check_if_required(
     // Measured the hard way: adding the class rule here crashed a launcher
     // deterministically at `PCMPISTRI xmm0, [eax-16], 0x0C` with eax-16 =
     // 0x7ffcfd54 (misaligned by 4), killing the process 9 times before it
-    // could start its renderer helper. The ISA sweep did NOT catch it, because the
+    // could start its renderer helper. The ISA sweep did not catch it, because the
     // interpreter had been given the same wrong rule in the same change -- two
     // engines agreeing with each other is not evidence either is right.
     //
@@ -115,15 +111,28 @@ void JitCompiler::emit_m128_align_check_if_required(
     case Opcode::PCMPISTRM_XMM_XMMM128_IMM8:
     case Opcode::PCMPESTRI_XMM_XMMM128_IMM8:
     case Opcode::PCMPESTRM_XMM_XMMM128_IMM8:
-        return;
+        return false;
     default:
         break;
     }
     emit_align_check(ea_reg, /*align32=*/false);
+    return true;
+}
+
+void JitCompiler::emit_load_m128_operand(u8 vec_reg,
+                                         const DecodedInstruction& instr,
+                                         const Operand& op, u64 next_rip) {
+    u8 ea = REG_CALL_TMP;
+    if (m_block_is_64bit) ea = emit_ea64(REG_CALL_TMP, op.mem, next_rip);
+    else emit_compute_ea(REG_CALL_TMP, op.mem, next_rip);
+    const bool aligned = emit_m128_align_check_if_required(ea, instr, op);
+    emit_guest_load_m128(vec_reg, ea, aligned);
 }
 
 void JitCompiler::emit_align_check(u8 ea_reg, bool align32) {
     AttrScope attr_scope(*this, EmitAttribution::Raise);
+    if (!align32 && stack_window_aligned16(ea_reg)) return;
+    StackWindowPlan::Note* const stack = stack_window_address(ea_reg);
     // UBFX leaves NZCV alone; CBNZ reads none. X8 is free at every call site
     // (the EA has just been computed and nothing else is live in it).
     emit(arm64::ubfx_x(8, ea_reg, 0, align32 ? 5 : 4));
@@ -135,6 +144,7 @@ void JitCompiler::emit_align_check(u8 ea_reg, bool align32) {
     check.align32 = align32;
     check.xmm_cache_live = m_xmm_cache;
     m_cold_align_checks.push_back(check);
+    if (!align32) stack_window_note_aligned16(stack);
 }
 
 void JitCompiler::emit_flush_cold_align_checks() {
@@ -144,6 +154,10 @@ void JitCompiler::emit_flush_cold_align_checks() {
         const usize dest = m_code_buf.size();
         m_code_buf[c.branch_pos] = arm64::cbnz_x(
             8, cold_branch_disp(c.branch_pos, dest, 19, "cold align check"));
+        emit_xmm_dse_flush(c.xmm_flush);  // VITREO_JIT_XMM_DSE
+        // First of all: the optimizing tier may hold the address in X0, which
+        // both of the next two steps write.
+        emit(arm64::mov_x(1, c.ea_reg));
         // jit_require_align16/32 raise directly and never reach the Mach fault
         // handler, so nothing else can attribute the #GP. Without publishing
         // the RIP here the exception is dispatched at whatever address the
@@ -154,7 +168,6 @@ void JitCompiler::emit_flush_cold_align_checks() {
             emit_update_rip(m_insn_rips[insn]);
         }
         emit(arm64::mov_x(0, REG_CPU_STATE));
-        emit(arm64::mov_x(1, c.ea_reg));
         emit_host_addr_imm64(16, static_cast<i64>(reinterpret_cast<uintptr_t>(
                                c.align32 ? &jit_require_align32
                                          : &jit_require_align16)));

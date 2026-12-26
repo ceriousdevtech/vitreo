@@ -1,0 +1,13 @@
+privilege off
+ new file -> 1314 file=present sig=[]
+ existing file -> 183 file=present sig=[]
+ NULL file -> 87 file=absent sig=[]
+ bad key -> 1314 file=present sig=[]
+ HKCU root -> 1314 file=present sig=[]
+privilege on held=1
+ new file -> 0 file=present sig=[regf]
+ again (exists now) -> 183
+ existing file -> 183 file=present sig=[]
+ NULL file -> 87 file=absent sig=[]
+ bad key -> 6 file=present sig=[]
+ relative name -> 0 file=present sig=[regf]

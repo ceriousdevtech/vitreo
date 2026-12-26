@@ -2,6 +2,7 @@
 /// @brief Unit tests for user32_ext stubs exercised by CPU-Z (32-bit stdcall)
 
 #include <gtest/gtest.h>
+#include "platform/host_hardware_fixtures.hpp"
 #include <vitreo/common.hpp>
 #include <winapi/user32/user32_ext.hpp>
 #include <winapi/user32/dialogs/dialog.hpp>
@@ -9,8 +10,8 @@
 #include <winapi/user32/messages/message_send.hpp>
 #include <windowing/model/window_types.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <capsule/vfs/vfs.hpp>
@@ -27,7 +28,7 @@ using namespace vitreo;
 using namespace vitreo::winapi;
 
 // =============================================================================
-// Test Fixture — 32-bit stdcall calling convention
+// Test Fixture -- 32-bit stdcall calling convention
 // =============================================================================
 
 class User32CpuzTest : public ::testing::Test {
@@ -65,7 +66,7 @@ protected:
 };
 
 // =============================================================================
-// GetDoubleClickTime — 0 args, returns 500
+// GetDoubleClickTime -- 0 args, returns 500
 // =============================================================================
 
 TEST_F(User32CpuzTest, GetDoubleClickTime_Returns500) {
@@ -74,6 +75,7 @@ TEST_F(User32CpuzTest, GetDoubleClickTime_Returns500) {
 }
 
 TEST_F(User32CpuzTest, EnumDisplayDevicesAReportsHostMetalAdapter) {
+    const test::ScopedHostHardware host{test::m4_pro_profile()};
     constexpr GuestAddr display_device = DATA_BASE + 0x200;
     ASSERT_TRUE(memory.write_u32(display_device, 424).is_ok());
     push_arg(0, 0);
@@ -91,13 +93,15 @@ TEST_F(User32CpuzTest, EnumDisplayDevicesAReportsHostMetalAdapter) {
         description.size()).is_ok());
     EXPECT_EQ(std::string_view(description.data()), "Test Apple GPU");
     EXPECT_EQ(memory.read_u32(display_device + 164).value(), 0x5u);
-    std::array<char, 128> instance_id{};
+    // The hardware ID, whose vendor and device ID are DXGI's.
+    std::array<char, 128> hardware_id{};
     ASSERT_TRUE(memory.read_bytes(
         display_device + 168,
-        reinterpret_cast<Byte*>(instance_id.data()),
-        instance_id.size()).is_ok());
+        reinterpret_cast<Byte*>(hardware_id.data()),
+        hardware_id.size()).is_ok());
     EXPECT_EQ(
-        std::string_view(instance_id.data()), "ROOT\\VITREO_METAL\\0000");
+        std::string_view(hardware_id.data()),
+        "PCI\\VEN_106B&DEV_6040&SUBSYS_00000000&REV_00");
     std::array<char, 128> device_key{};
     ASSERT_TRUE(memory.read_bytes(
         display_device + 296,
@@ -109,152 +113,89 @@ TEST_F(User32CpuzTest, EnumDisplayDevicesAReportsHostMetalAdapter) {
         "ROOT\\VITREO_METAL\\0000");
 }
 
-TEST_F(User32CpuzTest, TabGetCurFocusReturnsNativeSelection) {
-    windowing::WindowData parent{};
-    parent.handle = 20;
-    parent.rect = {0, 0, 400, 360};
-    parent.client_rect = parent.rect;
-    ASSERT_TRUE(bridge.create_window(20, parent).is_ok());
-
+// SysTabControl32 state lives in user32 (control_tab.cpp); these drive it
+// the way CPU-Z does, through SendMessageW. Full coverage: test_tab_control.cpp.
+namespace {
+windowing::HWND make_cpuz_tab(windowing::HwndManager& hwnd_mgr) {
     windowing::WindowData tabs{};
-    tabs.handle = 21;
-    tabs.parent = 20;
+    tabs.class_name = L"SysTabControl32";
+    tabs.style = 0x50000000;
     tabs.rect = {3, 3, 397, 347};
-    tabs.client_rect = tabs.rect;
-    bridge.add_child_view(
-        20, 21, tabs, 0, L"SysTabControl32", L"");
-    ASSERT_EQ(bridge.tab_insert_item(21, 0, L"CPU"), 0);
-    ASSERT_EQ(bridge.tab_insert_item(21, 1, L"Mainboard"), 1);
-    ASSERT_EQ(bridge.tab_set_cur_sel(21, 1), 0);
+    tabs.client_rect = {0, 0, 394, 344};
+    return hwnd_mgr.create(tabs);
+}
+} // namespace
 
+TEST_F(User32CpuzTest, TabGetCurFocusFollowsTheSelection) {
+    const windowing::HWND tab = make_cpuz_tab(hwnd_mgr);
     MessageSendManager message_send{hwnd_mgr, queue, bridge};
-    push_arg(0, 21);
-    push_arg(1, 0x132F); // TCM_GETCURFOCUS
-    push_arg(2, 0);
-    push_arg(3, 0);
-
+    constexpr GuestAddr tcitem = DATA_BASE + 0x800;
+    constexpr GuestAddr text_buf = DATA_BASE + 0x880;
+    ASSERT_TRUE(memory.write_u32(tcitem + 0, 0x0001).is_ok()); // TCIF_TEXT
+    ASSERT_TRUE(memory.write_u32(tcitem + 12, static_cast<u32>(text_buf)).is_ok());
+    ASSERT_TRUE(memory.write_u16(text_buf, u'C').is_ok());
+    ASSERT_TRUE(memory.write_u16(text_buf + 2, 0).is_ok());
+    for (u32 i = 0; i < 2; ++i) {
+        push_arg(0, tab); push_arg(1, 0x133E); push_arg(2, i); push_arg(3, tcitem); // TCM_INSERTITEMW
+        impl_SendMessageW(marshaler, message_send);
+        ASSERT_EQ(static_cast<u32>(cpu.gpr.rax), i);
+    }
+    push_arg(0, tab); push_arg(1, 0x130C); push_arg(2, 1); push_arg(3, 0); // TCM_SETCURSEL
     impl_SendMessageW(marshaler, message_send);
-
+    EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0u);
+    push_arg(0, tab); push_arg(1, 0x132F); push_arg(2, 0); push_arg(3, 0); // TCM_GETCURFOCUS
+    impl_SendMessageW(marshaler, message_send);
     EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 1u);
 }
 
 TEST_F(User32CpuzTest, TabSetImageListAndRowCountContracts) {
     // Learn: TCM_SETIMAGELIST returns the previous HIMAGELIST; TCM_GETROWCOUNT
-    // reports rows (1 for single-line tabs with items).
-    windowing::WindowData parent{};
-    parent.handle = 40;
-    parent.rect = {0, 0, 400, 360};
-    parent.client_rect = parent.rect;
-    ASSERT_TRUE(bridge.create_window(40, parent).is_ok());
-
-    windowing::WindowData tabs{};
-    tabs.handle = 41;
-    tabs.parent = 40;
-    tabs.rect = {3, 3, 397, 347};
-    tabs.client_rect = tabs.rect;
-    bridge.add_child_view(40, 41, tabs, 0, L"SysTabControl32", L"");
-
+    // is 0 for an empty control and 1 for single-line tabs (tab_control_probe).
+    const windowing::HWND tab = make_cpuz_tab(hwnd_mgr);
     MessageSendManager message_send{hwnd_mgr, queue, bridge};
-
-    push_arg(0, 41);
-    push_arg(1, 0x1303); // TCM_SETIMAGELIST
-    push_arg(2, 0);
-    push_arg(3, 0xABCD0001ull);
+    push_arg(0, tab); push_arg(1, 0x1303); push_arg(2, 0); push_arg(3, 0xABCD0001u); // TCM_SETIMAGELIST
     impl_SendMessageW(marshaler, message_send);
-    EXPECT_EQ(cpu.gpr.rax, 0u);
-
-    push_arg(0, 41);
-    push_arg(1, 0x1302); // TCM_GETIMAGELIST
-    push_arg(2, 0);
-    push_arg(3, 0);
+    EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0u);
+    push_arg(0, tab); push_arg(1, 0x1302); push_arg(2, 0); push_arg(3, 0); // TCM_GETIMAGELIST
     impl_SendMessageW(marshaler, message_send);
-    EXPECT_EQ(cpu.gpr.rax, 0xABCD0001ull);
-
-    push_arg(0, 41);
-    push_arg(1, 0x132C); // TCM_GETROWCOUNT
-    push_arg(2, 0);
-    push_arg(3, 0);
+    EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0xABCD0001u);
+    push_arg(0, tab); push_arg(1, 0x132C); push_arg(2, 0); push_arg(3, 0); // TCM_GETROWCOUNT
     impl_SendMessageW(marshaler, message_send);
-    EXPECT_EQ(cpu.gpr.rax, 0u);
-
-    ASSERT_EQ(bridge.tab_insert_item(41, 0, L"Doc1"), 0);
-    push_arg(0, 41);
-    push_arg(1, 0x132C);
-    push_arg(2, 0);
-    push_arg(3, 0);
-    impl_SendMessageW(marshaler, message_send);
-    EXPECT_EQ(cpu.gpr.rax, 1u);
-
-    push_arg(0, 41);
-    push_arg(1, 0x1334); // TCM_SETEXTENDEDSTYLE
-    push_arg(2, 0);
-    push_arg(3, 0x1);
-    impl_SendMessageW(marshaler, message_send);
-    EXPECT_EQ(cpu.gpr.rax, 0u);
+    EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0u);
 
     constexpr GuestAddr tcitem = DATA_BASE + 0x800;
     constexpr GuestAddr text_buf = DATA_BASE + 0x880;
     ASSERT_TRUE(memory.write_u32(tcitem + 0, 0x0001).is_ok()); // TCIF_TEXT
-    ASSERT_TRUE(memory.write_u32(tcitem + 4, 0).is_ok());
-    ASSERT_TRUE(memory.write_u32(tcitem + 8, 0).is_ok());
-    ASSERT_TRUE(memory.write_u32(tcitem + 12,
-                                 static_cast<u32>(text_buf)).is_ok());
-    ASSERT_TRUE(memory.write_u32(tcitem + 16, 0).is_ok());
-    // "new"
+    ASSERT_TRUE(memory.write_u32(tcitem + 12, static_cast<u32>(text_buf)).is_ok());
+    ASSERT_TRUE(memory.write_u16(text_buf + 0, u'D').is_ok());
+    ASSERT_TRUE(memory.write_u16(text_buf + 2, 0).is_ok());
+    push_arg(0, tab); push_arg(1, 0x133E); push_arg(2, 0); push_arg(3, tcitem); // TCM_INSERTITEMW
+    impl_SendMessageW(marshaler, message_send);
+    push_arg(0, tab); push_arg(1, 0x132C); push_arg(2, 0); push_arg(3, 0);
+    impl_SendMessageW(marshaler, message_send);
+    EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 1u);
+
+    push_arg(0, tab); push_arg(1, 0x1334); push_arg(2, 0); push_arg(3, 0x1); // TCM_SETEXTENDEDSTYLE
+    impl_SendMessageW(marshaler, message_send);
+    EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0u);
+
     ASSERT_TRUE(memory.write_u16(text_buf + 0, u'n').is_ok());
     ASSERT_TRUE(memory.write_u16(text_buf + 2, u'e').is_ok());
     ASSERT_TRUE(memory.write_u16(text_buf + 4, u'w').is_ok());
     ASSERT_TRUE(memory.write_u16(text_buf + 6, 0).is_ok());
-    push_arg(0, 41);
-    push_arg(1, 0x133D); // TCM_SETITEMW
-    push_arg(2, 0);
-    push_arg(3, tcitem);
+    push_arg(0, tab); push_arg(1, 0x133D); push_arg(2, 0); push_arg(3, tcitem); // TCM_SETITEMW
     impl_SendMessageW(marshaler, message_send);
-    EXPECT_EQ(cpu.gpr.rax, 1u);
-    std::wstring renamed;
-    ASSERT_TRUE(bridge.tab_get_item_text(41, 0, renamed));
-    EXPECT_EQ(renamed, L"new");
-}
-
-TEST_F(User32CpuzTest, TabGetItemWFillsTcitemText) {
-    // Learn: TCM_GETITEMW returns TRUE and fills TCITEM.pszText when TCIF_TEXT.
-    windowing::WindowData parent{};
-    parent.handle = 30;
-    parent.rect = {0, 0, 400, 360};
-    parent.client_rect = parent.rect;
-    ASSERT_TRUE(bridge.create_window(30, parent).is_ok());
-
-    windowing::WindowData tabs{};
-    tabs.handle = 31;
-    tabs.parent = 30;
-    tabs.rect = {3, 3, 397, 347};
-    tabs.client_rect = tabs.rect;
-    bridge.add_child_view(30, 31, tabs, 0, L"SysTabControl32", L"");
-    ASSERT_EQ(bridge.tab_insert_item(31, 0, L"CPU"), 0);
-    ASSERT_EQ(bridge.tab_insert_item(31, 1, L"Mainboard"), 1);
-
-    constexpr GuestAddr tcitem = DATA_BASE + 0x700;
-    constexpr GuestAddr text_buf = DATA_BASE + 0x780;
-    ASSERT_TRUE(memory.write_u32(tcitem + 0, 0x0001).is_ok()); // TCIF_TEXT
-    ASSERT_TRUE(memory.write_u32(tcitem + 4, 0).is_ok());
-    ASSERT_TRUE(memory.write_u32(tcitem + 8, 0).is_ok());
-    ASSERT_TRUE(memory.write_u32(tcitem + 12,
-                                 static_cast<u32>(text_buf)).is_ok());
-    ASSERT_TRUE(memory.write_u32(tcitem + 16, 64).is_ok()); // cchTextMax
-    ASSERT_TRUE(memory.write_u16(text_buf, 0xFFFF).is_ok());
-
-    MessageSendManager message_send{hwnd_mgr, queue, bridge};
-    push_arg(0, 31);
-    push_arg(1, 0x133C); // TCM_GETITEMW
-    push_arg(2, 1);      // index
-    push_arg(3, tcitem);
-
-    impl_SendMessageW(marshaler, message_send);
-
     EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 1u);
-    EXPECT_EQ(memory.read_u16(text_buf + 0).value(), static_cast<u16>(L'M'));
-    EXPECT_EQ(memory.read_u16(text_buf + 2).value(), static_cast<u16>(L'a'));
-    EXPECT_EQ(memory.read_u16(text_buf + 18).value(), 0u); // null after "Mainboard"
+
+    constexpr GuestAddr out_buf = DATA_BASE + 0x900;
+    ASSERT_TRUE(memory.write_u32(tcitem + 12, static_cast<u32>(out_buf)).is_ok());
+    ASSERT_TRUE(memory.write_u32(tcitem + 16, 16).is_ok()); // cchTextMax
+    push_arg(0, tab); push_arg(1, 0x133C); push_arg(2, 0); push_arg(3, tcitem); // TCM_GETITEMW
+    impl_SendMessageW(marshaler, message_send);
+    EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 1u);
+    EXPECT_EQ(memory.read_u16(out_buf + 0).value(), static_cast<u16>(u'n'));
+    EXPECT_EQ(memory.read_u16(out_buf + 4).value(), static_cast<u16>(u'w'));
+    EXPECT_EQ(memory.read_u16(out_buf + 6).value(), 0u);
 }
 
 TEST_F(User32CpuzTest, DialogBoxIndirectParamAUsesInMemoryTemplateAndReturnsEndDialogResult) {
@@ -437,7 +378,7 @@ TEST_F(User32CpuzTest, DialogBoxIndirectParamWRejectsUnreadableTemplate) {
 }
 
 // =============================================================================
-// GetAsyncKeyState — 1 arg: vkey
+// GetAsyncKeyState -- 1 arg: vkey
 // =============================================================================
 
 TEST_F(User32CpuzTest, GetAsyncKeyState_ReturnsZero) {
@@ -559,7 +500,7 @@ TEST_F(User32CpuzTest, RetrievedMessagesAdvanceTheThreadKeyboardTable) {
 }
 
 // =============================================================================
-// GetFocus — 0 args, returns 0 (no focus set)
+// GetFocus -- 0 args, returns 0 (no focus set)
 // =============================================================================
 
 TEST_F(User32CpuzTest, GetFocus_ReturnsZeroWhenNoFocus) {
@@ -568,7 +509,7 @@ TEST_F(User32CpuzTest, GetFocus_ReturnsZeroWhenNoFocus) {
 }
 
 // =============================================================================
-// SetRectEmpty — 1 arg: rect ptr, zeros 16 bytes
+// SetRectEmpty -- 1 arg: rect ptr, zeros 16 bytes
 // =============================================================================
 
 TEST_F(User32CpuzTest, SetRectEmpty_ZerosRectFields) {
@@ -589,7 +530,7 @@ TEST_F(User32CpuzTest, SetRectEmpty_ZerosRectFields) {
 }
 
 // =============================================================================
-// EqualRect — 2 args: rect1, rect2 ptrs; returns TRUE for identical
+// EqualRect -- 2 args: rect1, rect2 ptrs; returns TRUE for identical
 // =============================================================================
 
 TEST_F(User32CpuzTest, EqualRect_ReturnsTrueForIdentical) {
@@ -610,7 +551,7 @@ TEST_F(User32CpuzTest, EqualRect_ReturnsTrueForIdentical) {
 }
 
 // =============================================================================
-// AdjustWindowRectEx — 4 args, returns TRUE
+// AdjustWindowRectEx -- 4 args, returns TRUE
 // =============================================================================
 
 TEST_F(User32CpuzTest, AdjustWindowRectEx_ReturnsTrue) {
@@ -629,7 +570,7 @@ TEST_F(User32CpuzTest, AdjustWindowRectEx_ReturnsTrue) {
 }
 
 // =============================================================================
-// CharUpperBuffW — 2 args: buf ptr, count; uppercases chars
+// CharUpperBuffW -- 2 args: buf ptr, count; uppercases chars
 // =============================================================================
 
 TEST_F(User32CpuzTest, CharUpperBuffW_UppercasesChars) {
@@ -654,7 +595,7 @@ TEST_F(User32CpuzTest, CharUpperBuffW_UppercasesChars) {
 }
 
 // =============================================================================
-// IsCharLowerW — 1 arg: wchar; TRUE for 'a', FALSE for 'A'
+// IsCharLowerW -- 1 arg: wchar; TRUE for 'a', FALSE for 'A'
 // =============================================================================
 
 TEST_F(User32CpuzTest, IsCharLowerW_TrueForLowercase) {
@@ -670,7 +611,7 @@ TEST_F(User32CpuzTest, IsCharLowerW_FalseForUppercase) {
 }
 
 // =============================================================================
-// RegisterClipboardFormatW — 1 arg: format name ptr; returns non-zero
+// RegisterClipboardFormatW -- 1 arg: format name ptr; returns non-zero
 // =============================================================================
 
 TEST_F(User32CpuzTest, RegisterClipboardFormatW_ReturnsNonZero) {
@@ -687,7 +628,7 @@ TEST_F(User32CpuzTest, RegisterClipboardFormatW_ReturnsNonZero) {
 }
 
 TEST_F(User32CpuzTest, RegisterClipboardFormatA_ReturnsNonZero) {
-    // ANSI twin of RegisterClipboardFormatW — SciLexer WM_CREATE path.
+    // ANSI twin of RegisterClipboardFormatW -- SciLexer WM_CREATE path.
     constexpr GuestAddr str_addr = DATA_BASE + 0x580;
     constexpr char name[] = "MyFormatA";
     ASSERT_TRUE(memory.write_bytes(
@@ -700,7 +641,7 @@ TEST_F(User32CpuzTest, RegisterClipboardFormatA_ReturnsNonZero) {
 }
 
 // =============================================================================
-// GetKeyboardLayout — 1 arg: threadId; returns 0x04090409
+// GetKeyboardLayout -- 1 arg: threadId; returns 0x04090409
 // =============================================================================
 
 TEST_F(User32CpuzTest, GetKeyboardLayout_ReturnsUSLayout) {
@@ -710,7 +651,7 @@ TEST_F(User32CpuzTest, GetKeyboardLayout_ReturnsUSLayout) {
 }
 
 // =============================================================================
-// MapVirtualKeyW — 2 args; returns 0 for unknown
+// MapVirtualKeyW -- 2 args; returns 0 for unknown
 // =============================================================================
 
 TEST_F(User32CpuzTest, MapVirtualKeyW_UnknownReturnsZero) {
@@ -721,7 +662,7 @@ TEST_F(User32CpuzTest, MapVirtualKeyW_UnknownReturnsZero) {
 }
 
 // =============================================================================
-// CreateMenu — 0 args, returns non-zero handle
+// CreateMenu -- 0 args, returns non-zero handle
 // =============================================================================
 
 TEST_F(User32CpuzTest, CreateMenu_ReturnsNonZeroHandle) {
@@ -752,7 +693,7 @@ TEST_F(User32CpuzTest, AppendMenuAExportAppendsAnsiString) {
 }
 
 // =============================================================================
-// DestroyMenu — 1 arg: hmenu; returns TRUE
+// DestroyMenu -- 1 arg: hmenu; returns TRUE
 // =============================================================================
 
 TEST_F(User32CpuzTest, DestroyMenu_ReturnsTrue) {
@@ -771,7 +712,7 @@ TEST_F(User32CpuzTest, DestroyMenu_ReturnsTrue) {
 }
 
 // =============================================================================
-// GetMenuItemCount — 1 arg: hmenu. Windows returns -1 on failure, and an
+// GetMenuItemCount -- 1 arg: hmenu. Windows returns -1 on failure, and an
 // unknown handle is a failure. Returning 0 instead would tell the caller it
 // holds a valid but empty menu, which is a different fact.
 // =============================================================================
@@ -783,7 +724,7 @@ TEST_F(User32CpuzTest, GetMenuItemCount_UnknownHandleReturnsMinusOne) {
 }
 
 // =============================================================================
-// SetWindowsHookExW — 4 args; returns non-zero hook handle
+// SetWindowsHookExW -- 4 args; returns non-zero hook handle
 // =============================================================================
 
 // A thread hook needs no module. A GLOBAL (dwThreadId 0) keyboard hook with
@@ -810,7 +751,7 @@ TEST_F(User32CpuzTest, SetWindowsHookExW_ReturnsNonZero) {
 }
 
 // =============================================================================
-// UnhookWindowsHookEx — 1 arg; returns TRUE
+// UnhookWindowsHookEx -- 1 arg; returns TRUE
 // =============================================================================
 
 TEST_F(User32CpuzTest, PeekMessageRemoveInvokesWhGetMessageHook) {
@@ -920,7 +861,7 @@ TEST_F(User32CpuzTest, UnhookWindowsHookEx_ReturnsTrue) {
 }
 
 // =============================================================================
-// CallNextHookEx — 4 args; returns 0
+// CallNextHookEx -- 4 args; returns 0
 // =============================================================================
 
 TEST_F(User32CpuzTest, CallNextHookEx_ReturnsZero) {
@@ -933,7 +874,7 @@ TEST_F(User32CpuzTest, CallNextHookEx_ReturnsZero) {
 }
 
 // =============================================================================
-// BeginDeferWindowPos — 1 arg; returns non-zero
+// BeginDeferWindowPos -- 1 arg; returns non-zero
 // =============================================================================
 
 TEST_F(User32CpuzTest, BeginDeferWindowPos_ReturnsNonZero) {
@@ -943,7 +884,7 @@ TEST_F(User32CpuzTest, BeginDeferWindowPos_ReturnsNonZero) {
 }
 
 // =============================================================================
-// EndDeferWindowPos — 1 arg; returns TRUE
+// EndDeferWindowPos -- 1 arg; returns TRUE
 // =============================================================================
 
 TEST_F(User32CpuzTest, EndDeferWindowPos_ReturnsTrue) {
@@ -966,7 +907,7 @@ TEST_F(User32CpuzTest, EndDeferWindowPos_InvalidHandleFails) {
 }
 
 // =============================================================================
-// GetMessageTime — 0 args; returns non-zero
+// GetMessageTime -- 0 args; returns non-zero
 // =============================================================================
 
 TEST_F(User32CpuzTest, GetMessageTime_ReturnsLastRetrievedMessageTime) {
@@ -979,7 +920,7 @@ TEST_F(User32CpuzTest, GetMessageTime_ReturnsLastRetrievedMessageTime) {
 }
 
 // =============================================================================
-// GetScrollPos — 2 args; returns 0
+// GetScrollPos -- 2 args; returns 0
 // =============================================================================
 
 TEST_F(User32CpuzTest, GetScrollPos_ReturnsZero) {
@@ -990,7 +931,7 @@ TEST_F(User32CpuzTest, GetScrollPos_ReturnsZero) {
 }
 
 // =============================================================================
-// SetScrollPos — 4 args; returns 0 (previous position)
+// SetScrollPos -- 4 args; returns 0 (previous position)
 // =============================================================================
 
 TEST_F(User32CpuzTest, SetScrollPos_ReturnsZero) {
@@ -1003,7 +944,7 @@ TEST_F(User32CpuzTest, SetScrollPos_ReturnsZero) {
 }
 
 // =============================================================================
-// CopyIcon — 1 arg; returns same handle
+// CopyIcon -- 1 arg; returns same handle
 // =============================================================================
 
 TEST_F(User32CpuzTest, CopyIcon_RejectsAHandleThatIsNoIcon) {
@@ -1014,7 +955,7 @@ TEST_F(User32CpuzTest, CopyIcon_RejectsAHandleThatIsNoIcon) {
 }
 
 // =============================================================================
-// DestroyIcon — 1 arg; returns TRUE
+// DestroyIcon -- 1 arg; returns TRUE
 // =============================================================================
 
 TEST_F(User32CpuzTest, DestroyIcon_RejectsAHandleThatIsNoIcon) {
@@ -1027,7 +968,7 @@ TEST_F(User32CpuzTest, DestroyIcon_RejectsAHandleThatIsNoIcon) {
 }
 
 // =============================================================================
-// IsClipboardFormatAvailable — 1 arg; returns FALSE
+// IsClipboardFormatAvailable -- 1 arg; returns FALSE
 // =============================================================================
 
 // CF_BITMAP is never on a clipboard nobody filled (CF_TEXT would depend on
@@ -1039,7 +980,7 @@ TEST_F(User32CpuzTest, IsClipboardFormatAvailable_ReturnsFalse) {
 }
 
 // =============================================================================
-// GetLastActivePopup — 1 arg; returns input hwnd
+// GetLastActivePopup -- 1 arg; returns input hwnd
 // =============================================================================
 
 // A window without owned popups is its own last active popup; an invalid
@@ -1060,7 +1001,7 @@ TEST_F(User32CpuzTest, GetLastActivePopup_ReturnsInputHwnd) {
 }
 
 // =============================================================================
-// SystemParametersInfoA — 4 args; returns TRUE
+// SystemParametersInfoA -- 4 args; returns TRUE
 // =============================================================================
 
 TEST_F(User32CpuzTest, SystemParametersInfoA_ReturnsTrue) {

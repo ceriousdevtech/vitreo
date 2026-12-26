@@ -13,8 +13,9 @@
 #include "httpapi_internal.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "core/memory/guest_memory.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -29,11 +30,7 @@
 #include <poll.h>
 #include <unistd.h>
 
-namespace vitreo::winapi {
-
-using namespace httpapi;
-
-namespace httpapi {
+namespace vitreo::winapi::inline httpapi {
 
 const std::array<const char*, HttpHeaderRequestMaximum> kRequestHeaderNames = {
     "Cache-Control", "Connection", "Date", "Keep-Alive", "Pragma", "Trailer",
@@ -55,8 +52,6 @@ const std::array<const char*, HttpHeaderResponseMaximum> kResponseHeaderNames = 
     "Set-Cookie", "Vary", "WWW-Authenticate",
 };
 
-} // namespace httpapi
-
 namespace {
 
 constexpr usize kMaxHead = 16384;               // http.sys MaxRequestBytes default
@@ -67,19 +62,6 @@ constexpr const char* kServerToken = "Microsoft-HTTPAPI/2.0";   // "send basic: 
 const char* kVerbs[] = {nullptr, nullptr, nullptr, "OPTIONS", "GET", "HEAD", "POST", "PUT",
                         "DELETE", "TRACE", "CONNECT", "TRACK", "MOVE", "COPY", "PROPFIND",
                         "PROPPATCH", "MKCOL", "LOCK", "UNLOCK", "SEARCH"};
-
-bool iequals(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i)
-        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
-            return false;
-    return true;
-}
-
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
 
 std::string trim(std::string_view v) {
     usize b = 0, e = v.size();
@@ -291,7 +273,7 @@ bool parse_head(std::string_view head, const Connection& conn, ParsedHead& out) 
         const std::string value = trim(field.substr(colon + 1));
         bool known = false;
         for (u32 id = 0; id < HttpHeaderRequestMaximum; ++id) {
-            if (!iequals(name, kRequestHeaderNames[id])) continue;
+            if (!ascii_iequals(name, kRequestHeaderNames[id])) continue;
             auto& slot = req->known[id];
             slot = slot ? *slot + ", " + value : value;
             known = true;
@@ -303,7 +285,7 @@ bool parse_head(std::string_view head, const Connection& conn, ParsedHead& out) 
     // Target: origin-form, or absolute-form whose authority replaces Host.
     std::string target = req->raw_url;
     std::string authority = req->known[HttpHeaderHost].value_or("");
-    if (target.size() > 7 && iequals(std::string_view(target).substr(0, 7), "http://")) {
+    if (target.size() > 7 && ascii_iequals(std::string_view(target).substr(0, 7), "http://")) {
         const usize slash = target.find('/', 7);
         authority = target.substr(7, slash == std::string::npos ? std::string::npos : slash - 7);
         target = slash == std::string::npos ? "/" : target.substr(slash);
@@ -347,7 +329,7 @@ bool parse_head(std::string_view head, const Connection& conn, ParsedHead& out) 
 
     // Entity body framing.
     if (auto te = req->known[HttpHeaderTransferEncoding]) {
-        const std::string t = lower(*te);
+        const std::string t = ascii_to_lower(*te);
         if (t.size() < 7 || t.compare(t.size() - 7, 7, "chunked") != 0) return false;
         req->chunked = true;
         req->body_complete = false;
@@ -357,11 +339,11 @@ bool parse_head(std::string_view head, const Connection& conn, ParsedHead& out) 
         req->content_length = std::stoull(*cl);
         req->body_complete = req->content_length == 0;
     }
-    const std::string connection = lower(req->known[HttpHeaderConnection].value_or(""));
+    const std::string connection = ascii_to_lower(req->known[HttpHeaderConnection].value_or(""));
     out.keep_alive = req->minor >= 1 ? connection.find("close") == std::string::npos : false;
-    out.expect_continue = iequals(req->known[HttpHeaderExpect].value_or(""), "100-continue");
-    out.host = lower(host_only);
-    out.path = lower(decoded);
+    out.expect_continue = ascii_iequals(req->known[HttpHeaderExpect].value_or(""), "100-continue");
+    out.host = ascii_to_lower(host_only);
+    out.path = ascii_to_lower(decoded);
     out.req = std::move(req);
     return true;
 }
@@ -1118,6 +1100,7 @@ void HttpApiManager::HttpReceiveHttpRequest(Marshaler& m) {
     }
     w->kind = Waiter::Kind::Request;
     w->thread_id = ThreadManager::get_current_thread_id_static();
+    w->pending_mark = io_pending_for_current_thread();
     DeferredFlush flush{s};
     std::unique_lock lock(s.mu);
     auto q = s.queue_for(w->handle);
@@ -1162,6 +1145,7 @@ void HttpApiManager::HttpReceiveRequestEntityBody(Marshaler& m) {
     w->overlapped = p();
     w->is_64bit = x64;
     w->thread_id = ThreadManager::get_current_thread_id_static();
+    w->pending_mark = io_pending_for_current_thread();
     std::unique_lock lock(s.mu);
     if (s.server_refs == 0) { m.set_return(kErrorDllInitFailed); return; }   // Learn
     auto q = s.queue_for(w->handle);
@@ -1643,4 +1627,4 @@ void HttpApiManager::shutdown_all() {
     s.publish(done);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::httpapi

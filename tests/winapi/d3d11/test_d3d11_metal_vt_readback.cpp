@@ -29,18 +29,18 @@ namespace {
 /// generation is the next one, which holds nothing. The recording thread
 /// waits for it (join), so the interleaving is the same on every run.
 struct SubmitAfterAppend {
-    graphics::MetalSubmitQueue::TestAppendKind kind{};
-    graphics::BackendBuffer* source{nullptr};
-    graphics::BackendBuffer* destination{nullptr};
+    ::vitreo::graphics::MetalSubmitQueue::TestAppendKind kind{};
+    ::vitreo::graphics::BackendBuffer* source{nullptr};
+    ::vitreo::graphics::BackendBuffer* destination{nullptr};
     bool fired{false};
 
-    static void hook(graphics::MetalSubmitQueue::TestAppendKind kind,
+    static void hook(::vitreo::graphics::MetalSubmitQueue::TestAppendKind kind,
                      void* context) {
         auto& self = *static_cast<SubmitAfterAppend*>(context);
         if (kind != self.kind || self.fired) return;
         self.fired = true;
         std::thread other([&self] {
-            auto& device = graphics::MetalDevice::instance();
+            auto& device = ::vitreo::graphics::MetalDevice::instance();
             EXPECT_TRUE(device.copy_buffer_region(self.destination, 0,
                                                   self.source, 0, 16));
             device.flush();
@@ -136,7 +136,7 @@ TEST_F(VtFeedbackTest, MapReadSeesDrawsAndCopiesBeforeTheCopy) {
 // it. A poll never answers S_OK early, and answers it once the GPU has run
 // the copy, with the copied data.
 TEST_F(VtFeedbackTest, DoNotWaitAnswersStillDrawingUntilTheCopyHasRun) {
-    auto& backend = graphics::MetalDevice::instance();
+    auto& backend = ::vitreo::graphics::MetalDevice::instance();
     if (!backend.supports_fences()) GTEST_SKIP() << "no timeline fences";
     const GuestAddr cs = shader(18, vtfb_cs_fill, sizeof(vtfb_cs_fill));
     ASSERT_NE(cs, 0u);
@@ -208,8 +208,8 @@ TEST_F(VtFeedbackTest, DoNotWaitAnswersStillDrawingUntilTheCopyHasRun) {
 // it has run -- not wait for work nobody records -- and the data is the
 // copy's.
 TEST_F(VtFeedbackTest, ReadbackWaitsForTheGenerationItsCopyWasRecordedIn) {
-    auto& backend = graphics::MetalDevice::instance();
-    graphics::BackendBufferDesc bd{};
+    auto& backend = ::vitreo::graphics::MetalDevice::instance();
+    ::vitreo::graphics::BackendBufferDesc bd{};
     bd.byte_width = 16;
     bd.shader_resource = true;
     const std::array<u32, 4> side{1, 2, 3, 4};
@@ -234,12 +234,12 @@ TEST_F(VtFeedbackTest, ReadbackWaitsForTheGenerationItsCopyWasRecordedIn) {
                                               D3D11_USAGE_STAGING, 0,
                                               D3D11_CPU_ACCESS_READ);
             SubmitAfterAppend race{
-                graphics::MetalSubmitQueue::TestAppendKind::DownloadTexture,
+                ::vitreo::graphics::MetalSubmitQueue::TestAppendKind::DownloadTexture,
                 side_src.get(), side_dst.get()};
-            graphics::MetalSubmitQueue::set_append_hook_for_test(
+            ::vitreo::graphics::MetalSubmitQueue::set_append_hook_for_test(
                 &SubmitAfterAppend::hook, &race);
             context_call(47, {staging, tex});
-            graphics::MetalSubmitQueue::set_append_hook_for_test(nullptr,
+            ::vitreo::graphics::MetalSubmitQueue::set_append_hook_for_test(nullptr,
                                                                  nullptr);
             ASSERT_TRUE(race.fired);
             const Mapped m = blocking ? map(staging, 0, D3D11_MAP_READ)
@@ -264,12 +264,12 @@ TEST_F(VtFeedbackTest, ReadbackWaitsForTheGenerationItsCopyWasRecordedIn) {
                                              D3D11_CPU_ACCESS_READ, 0, 0,
                                              nullptr);
             SubmitAfterAppend race{
-                graphics::MetalSubmitQueue::TestAppendKind::CopyBuffer,
+                ::vitreo::graphics::MetalSubmitQueue::TestAppendKind::CopyBuffer,
                 side_src.get(), side_dst.get()};
-            graphics::MetalSubmitQueue::set_append_hook_for_test(
+            ::vitreo::graphics::MetalSubmitQueue::set_append_hook_for_test(
                 &SubmitAfterAppend::hook, &race);
             context_call(47, {staging, buf});
-            graphics::MetalSubmitQueue::set_append_hook_for_test(nullptr,
+            ::vitreo::graphics::MetalSubmitQueue::set_append_hook_for_test(nullptr,
                                                                  nullptr);
             ASSERT_TRUE(race.fired);
             const Mapped m = blocking ? map(staging, 0, D3D11_MAP_READ)

@@ -3,7 +3,7 @@
 
 #include "winapi/media/dsound/dsound_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dsound {
 namespace {
 
 /// dsound.h DSCCAPS / DSCBCAPS: four DWORDs each.
@@ -43,7 +43,7 @@ u32 DirectSoundManager::cbuffer_query_interface(GuestAddr buffer, GuestAddr iid,
     std::array<u8, 16> requested{};
     if (!read_guid(iid, requested)) return dsound::E_INVALIDARG;
     GuestAddr answer = 0;
-    if (guid_equal(requested, IID_IUNKNOWN)) answer = state->unknown;
+    if (guid_equal(requested, kIID_IUnknown)) answer = state->unknown;
     else if (guid_equal(requested, IID_IDIRECTSOUNDCAPTUREBUFFER)) answer = primary;
     else if (guid_equal(requested, IID_IDIRECTSOUNDCAPTUREBUFFER8) && state->version8) answer = primary;
     else if (guid_equal(requested, IID_IDIRECTSOUNDNOTIFY)) answer = state->notify;
@@ -297,4 +297,4 @@ u32 DirectSoundManager::cbuffer_get_fx_status(GuestAddr buffer, u32 count, Guest
     return dsound::DSERR_INVALIDPARAM;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dsound

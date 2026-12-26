@@ -16,7 +16,7 @@
 #include "graphics/contracts/backend_device.hpp"
 #include "core/memory/guest_memory.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 // -----------------------------------------------------------------------------
 // ID3D11ClassLinkage / ID3D11ClassInstance
@@ -32,9 +32,9 @@ constexpr usize kClassNameLimit = 1024;
 bool D3D11Manager::valid_class_linkage(GuestAddr device_owner,
                                        GuestAddr linkage) const {
     if (linkage == 0) return true;
-    const auto found = m_class_linkages.find(linkage);
-    return found != m_class_linkages.end() &&
-           found->second.device_owner == device_owner;
+    const auto found = m_class_linkages.find_live(linkage);
+    return found != nullptr &&
+           found->device_owner == device_owner;
 }
 
 u32 D3D11Manager::refuse_interface_shader(GuestAddr linkage,
@@ -62,26 +62,27 @@ u32 register_name(std::vector<std::string>& names, const std::string& name) {
 }  // namespace
 
 void D3D11Manager::register_class_linkage(
-    GuestAddr linkage, const graphics::DxbcContainer& container) {
-    auto found = m_class_linkages.find(linkage);
-    if (found == m_class_linkages.end() || !container.has_class_linkage) {
+    GuestAddr linkage, const ::vitreo::graphics::DxbcContainer& container) {
+    auto found = m_class_linkages.find_live(linkage);
+    if (found == nullptr || !container.has_class_linkage) {
         return;
     }
+    d3d11::LeafLock::Guard names(found->names_lock);
     for (const auto& type : container.class_linkage.types) {
-        (void)register_name(found->second.type_names, type.name);
+        (void)register_name(found->type_names, type.name);
     }
     for (const auto& instance : container.class_linkage.instances) {
-        (void)register_name(found->second.instance_names, instance.name);
+        (void)register_name(found->instance_names, instance.name);
     }
 }
 
 void D3D11Manager::attach_shader_linkage(
     ShaderLinkage& linkage, const std::vector<u8>& bytes,
-    const graphics::DxbcContainer& container) {
-    if (!container.valid() || !graphics::dxbc_uses_class_linkage(container)) {
+    const ::vitreo::graphics::DxbcContainer& container) {
+    if (!container.valid() || !::vitreo::graphics::dxbc_uses_class_linkage(container)) {
         return;
     }
-    linkage.classes = std::make_shared<const graphics::DxbcClassLinkage>(
+    linkage.classes = std::make_shared<const ::vitreo::graphics::DxbcClassLinkage>(
         container.class_linkage);
     linkage.bytecode = bytes;
 }
@@ -117,23 +118,29 @@ void D3D11Manager::create_class_linkage(Marshaler& m, GuestAddr self) {
 }
 
 u32 D3D11Manager::release_class_linkage(GuestAddr address) {
-    auto it = m_class_linkages.find(address);
-    if (it == m_class_linkages.end() || it->second.ref_count == 0) return 0;
-    const u32 count = --it->second.ref_count;
+    auto it = m_class_linkages.find_live(address);
+    if (it == nullptr) return 0;
+    const std::optional<u32> released =
+        it->ref_count.release_if_held();
+    if (!released) return 0;
+    const u32 count = *released;
     if (count == 0) {
-        m_class_linkages.erase(it);
+        m_class_linkages.erase(m_class_linkages.key_of(*it));
         free_object(address);
     }
     return count;
 }
 
 u32 D3D11Manager::release_class_instance(GuestAddr address) {
-    auto it = m_class_instances.find(address);
-    if (it == m_class_instances.end() || it->second.ref_count == 0) return 0;
-    const u32 count = --it->second.ref_count;
+    auto it = m_class_instances.find_live(address);
+    if (it == nullptr) return 0;
+    const std::optional<u32> released =
+        it->ref_count.release_if_held();
+    if (!released) return 0;
+    const u32 count = *released;
     if (count == 0) {
-        const GuestAddr linkage = it->second.linkage;
-        m_class_instances.erase(it);
+        const GuestAddr linkage = it->linkage;
+        m_class_instances.erase(m_class_instances.key_of(*it));
         free_object(address);
         release_internal(linkage);
     }
@@ -142,8 +149,8 @@ u32 D3D11Manager::release_class_instance(GuestAddr address) {
 
 void D3D11Manager::impl_ClassLinkageMethod(Marshaler& m, usize slot) {
     const GuestAddr self = m.arg_ptr(0);
-    auto linkage = m_class_linkages.find(self);
-    if (linkage == m_class_linkages.end()) {
+    auto linkage = m_class_linkages.find_live(self);
+    if (linkage == nullptr) {
         m.set_return(slot == 1 || slot == 2 ? 0 : d3d11::E_INVALIDARG);
         return;
     }
@@ -176,7 +183,7 @@ void D3D11Manager::impl_ClassLinkageMethod(Marshaler& m, usize slot) {
         return;
     case 3: {
         const GuestAddr device_out = m.arg_ptr(1);
-        auto device = m_devices.find(linkage->second.device_owner);
+        auto device = m_devices.find(linkage->device_owner);
         if (device_out != 0 && device != m_devices.end()) {
             (void)add_ref(device->second.device_interface);
             (void)m.write_ptr(device_out, device->second.device_interface);
@@ -185,14 +192,14 @@ void D3D11Manager::impl_ClassLinkageMethod(Marshaler& m, usize slot) {
         return;
     }
     case 4:
-        m.set_return(get_private_data(m, linkage->second.private_data));
+        m.set_return(get_private_data(m, linkage->private_data));
         return;
     case 5:
-        m.set_return(set_private_data(m, linkage->second.private_data));
+        m.set_return(set_private_data(m, linkage->private_data));
         return;
     case 6:
         m.set_return(
-            set_private_data_interface(m, linkage->second.private_data));
+            set_private_data_interface(m, linkage->private_data));
         return;
     case 7:    // GetClassInstance(LPCSTR, UINT InstanceIndex, ppInstance)
     case 8: {  // CreateClassInstance(LPCSTR, UINT x4, ppInstance)
@@ -227,7 +234,7 @@ void D3D11Manager::impl_ClassLinkageMethod(Marshaler& m, usize slot) {
         }
         ClassInstance instance{};
         instance.interface_address = address;
-        instance.device_owner = linkage->second.device_owner;
+        instance.device_owner = linkage->device_owner;
         instance.linkage = self;
         if (create) {
             // D3D11_CLASS_INSTANCE_DESC echoes the four offsets (measured
@@ -237,8 +244,11 @@ void D3D11Manager::impl_ClassLinkageMethod(Marshaler& m, usize slot) {
             // (measured: AddK 3 after a shader registered SampOp, BufOp,
             // MulK, AddK; a name no shader declares is appended).
             instance.type_name = name;
-            instance.desc = {0u, 0u,
-                             register_name(linkage->second.type_names, name),
+            const u32 type_id = [&] {
+                d3d11::LeafLock::Guard names(linkage->names_lock);
+                return register_name(linkage->type_names, name);
+            }();
+            instance.desc = {0u, 0u, type_id,
                              static_cast<u32>(m.arg(2)),
                              static_cast<u32>(m.arg(3)),
                              static_cast<u32>(m.arg(4)),
@@ -252,8 +262,10 @@ void D3D11Manager::impl_ClassLinkageMethod(Marshaler& m, usize slot) {
             // InstanceIndex is the argument; TypeId and the offsets read 0
             // even for an instance a shader places (measured); only the
             // instance name is known.
-            const u32 id =
-                register_name(linkage->second.instance_names, name);
+            const u32 id = [&] {
+                d3d11::LeafLock::Guard names(linkage->names_lock);
+                return register_name(linkage->instance_names, name);
+            }();
             instance.instance_name = name;
             instance.desc = {id, static_cast<u32>(m.arg(2)), 0u, 0u, 0u, 0u,
                              0u};
@@ -263,7 +275,7 @@ void D3D11Manager::impl_ClassLinkageMethod(Marshaler& m, usize slot) {
         // the linkage's count does not move, and it outlives the
         // application's last Release while an instance lives).
         (void)hold_object(self);
-        acquire_parent(linkage->second.device_owner);
+        acquire_parent(linkage->device_owner);
         if (m.write_ptr(out, address).is_err()) {
             (void)release_object(address);
             m.set_return(d3d11::E_POINTER);
@@ -280,8 +292,8 @@ void D3D11Manager::impl_ClassLinkageMethod(Marshaler& m, usize slot) {
 
 void D3D11Manager::impl_ClassInstanceMethod(Marshaler& m, usize slot) {
     const GuestAddr self = m.arg_ptr(0);
-    auto instance = m_class_instances.find(self);
-    if (instance == m_class_instances.end()) {
+    auto instance = m_class_instances.find_live(self);
+    if (instance == nullptr) {
         m.set_return(slot == 1 || slot == 2 ? 0 : d3d11::E_INVALIDARG);
         return;
     }
@@ -333,7 +345,7 @@ void D3D11Manager::impl_ClassInstanceMethod(Marshaler& m, usize slot) {
         return;
     case 3: {
         const GuestAddr device_out = m.arg_ptr(1);
-        auto device = m_devices.find(instance->second.device_owner);
+        auto device = m_devices.find(instance->device_owner);
         if (device_out != 0 && device != m_devices.end()) {
             (void)add_ref(device->second.device_interface);
             (void)m.write_ptr(device_out, device->second.device_interface);
@@ -342,20 +354,20 @@ void D3D11Manager::impl_ClassInstanceMethod(Marshaler& m, usize slot) {
         return;
     }
     case 4:
-        m.set_return(get_private_data(m, instance->second.private_data));
+        m.set_return(get_private_data(m, instance->private_data));
         return;
     case 5:
-        m.set_return(set_private_data(m, instance->second.private_data));
+        m.set_return(set_private_data(m, instance->private_data));
         return;
     case 6:
         m.set_return(
-            set_private_data_interface(m, instance->second.private_data));
+            set_private_data_interface(m, instance->private_data));
         return;
     case 7: {
         // GetClassLinkage: the application gets a reference of its own
         // (measured: count 1 after its last one was released).
         const GuestAddr out = m.arg_ptr(1);
-        const GuestAddr linkage = instance->second.linkage;
+        const GuestAddr linkage = instance->linkage;
         if (out != 0) {
             (void)retain_object(linkage);
             (void)m.write_ptr(out, linkage);
@@ -368,9 +380,9 @@ void D3D11Manager::impl_ClassInstanceMethod(Marshaler& m, usize slot) {
         const GuestAddr out = m.arg_ptr(1);
         if (out != 0) {
             std::array<u32, 8> words{};
-            std::copy(instance->second.desc.begin(),
-                      instance->second.desc.end(), words.begin());
-            words[7] = instance->second.created ? 1u : 0u;
+            std::copy(instance->desc.begin(),
+                      instance->desc.end(), words.begin());
+            words[7] = instance->created ? 1u : 0u;
             (void)m_memory.write_bytes(
                 out, reinterpret_cast<const Byte*>(words.data()),
                 sizeof(words));
@@ -379,10 +391,10 @@ void D3D11Manager::impl_ClassInstanceMethod(Marshaler& m, usize slot) {
         return;
     }
     case 9:
-        write_name(instance->second.instance_name);
+        write_name(instance->instance_name);
         return;
     case 10:
-        write_name(instance->second.type_name);
+        write_name(instance->type_name);
         return;
     default:
         unsupported(m, "ID3D11ClassInstance", slot);
@@ -390,4 +402,4 @@ void D3D11Manager::impl_ClassInstanceMethod(Marshaler& m, usize slot) {
     }
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d11

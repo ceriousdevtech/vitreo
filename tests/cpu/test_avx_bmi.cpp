@@ -148,7 +148,7 @@ TEST(Decoder, VpblendvbXmmIs4) {
 
 TEST(Decoder, VblendvpsYmmIs4) {
     // c4 e3 7d 4a c1 20 = vblendvps ymm0, ymm0, ymm1, ymm2
-    // (VEX.256.66.0F3A.W0 4A /r /is4 — Intel SDM Vol. 2 VBLENDVPS)
+    // (VEX.256.66.0F3A.W0 4A /r /is4 -- Intel SDM Vol. 2 VBLENDVPS)
     std::vector<u8> data{0xC4, 0xE3, 0x7D, 0x4A, 0xC1, 0x20};
     MemoryByteReader reader(data.data(), data.size());
     DecodedInstruction inst;

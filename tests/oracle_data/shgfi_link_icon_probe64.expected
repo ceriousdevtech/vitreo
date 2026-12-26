@@ -1,0 +1,102 @@
+== x64
+copy=1
+make a_plain.lnk hr=00000000
+make b_icon.lnk hr=00000000
+make c_envicon.lnk hr=00000000
+make d_text.lnk hr=00000000
+make e_folder.lnk hr=00000000
+make f_gone.lnk hr=00000000
+make i_negicon.lnk hr=00000000
+make j_iconexe.lnk hr=00000000
+make k_icononly.lnk hr=00000000
+src tgt sysindex=248
+src txt sysindex=249
+src fold sysindex=3
+src shell32,3 cached=3
+src shell32,4 cached=4
+src shell32,5 cached=5
+src shell32,7 cached=7
+src shell32,13 cached=13
+src shell32,0 cached=0
+src shell32,-16 cached=250
+src tgt,0 cached=251
+src image 0 pixels=862132b5
+src image 2 pixels=e7dd6006
+src image 3 pixels=943ae2b7
+src image 4 pixels=943ae2b7
+src image 5 pixels=70635975
+src image 7 pixels=53fbd504
+src image 13 pixels=c10eec94
+src gone sysindex_attr=2
+a_plain.lnk iconlocation ret=1 file="" index=0
+a_plain.lnk sysindex=248
+a_plain.lnk pixels=dc22d7a7
+a_plain.lnk icon ret=1 overlay=2 index=248
+a_plain.lnk shelllink load=00000000 geticon=00000000 "",0 getpath=00000000 "C:\Users\Owner\AppData\Local\Temp\lnkicon\tgt.exe" flags=0000008b
+b_icon.lnk iconlocation ret=1 file="C:\WINDOWS\System32\shell32.dll" index=3
+b_icon.lnk sysindex=3
+b_icon.lnk pixels=943ae2b7
+b_icon.lnk icon ret=1 overlay=2 index=3
+b_icon.lnk shelllink load=00000000 geticon=00000000 "C:\WINDOWS\System32\shell32.dll",3 getpath=00000000 "C:\Users\Owner\AppData\Local\Temp\lnkicon\tgt.exe" flags=000040cb
+c_envicon.lnk iconlocation ret=1 file="%SystemRoot%\System32\shell32.dll" index=4
+c_envicon.lnk sysindex=4
+c_envicon.lnk pixels=943ae2b7
+c_envicon.lnk icon ret=1 overlay=2 index=4
+c_envicon.lnk shelllink load=00000000 geticon=00000000 "%SystemRoot%\System32\shell32.dll",4 getpath=00000000 "C:\Users\Owner\AppData\Local\Temp\lnkicon\tgt.exe" flags=000000cb
+d_text.lnk iconlocation ret=1 file="" index=249
+d_text.lnk sysindex=249
+d_text.lnk pixels=22fa224c
+d_text.lnk icon ret=1 overlay=2 index=249
+d_text.lnk shelllink load=00000000 geticon=00000000 "",0 getpath=00000000 "C:\Users\Owner\AppData\Local\Temp\lnkicon\note.txt" flags=0000008b
+e_folder.lnk iconlocation ret=1 file="C:\WINDOWS\system32\imageres.dll" index=-3
+e_folder.lnk sysindex=3
+e_folder.lnk pixels=943ae2b7
+e_folder.lnk icon ret=1 overlay=2 index=3
+e_folder.lnk shelllink load=00000000 geticon=00000000 "",0 getpath=00000000 "C:\Users\Owner\AppData\Local\Temp\lnkicon\fold" flags=0000008b
+f_gone.lnk iconlocation ret=1 file="" index=0
+f_gone.lnk sysindex=2
+f_gone.lnk pixels=e7dd6006
+f_gone.lnk icon ret=1 overlay=2 index=2
+f_gone.lnk shelllink load=00000000 geticon=00000000 "",0 getpath=00000000 "C:\Users\Owner\AppData\Local\Temp\lnkicon\gone.exe" flags=0000008b
+g_relabs.lnk iconlocation ret=1 file="" index=30583
+g_relabs.lnk sysindex=0
+g_relabs.lnk pixels=862132b5
+g_relabs.lnk icon ret=1 overlay=2 index=0
+g_relabs.lnk shelllink load=00000000 geticon=00000000 "",0 getpath=00000001 "" flags=00000098
+h_relrel.lnk iconlocation ret=1 file="" index=30583
+h_relrel.lnk sysindex=0
+h_relrel.lnk pixels=862132b5
+h_relrel.lnk icon ret=1 overlay=2 index=0
+h_relrel.lnk shelllink load=00000000 geticon=00000000 "",0 getpath=00000001 "" flags=00000088
+i_negicon.lnk iconlocation ret=1 file="C:\WINDOWS\System32\shell32.dll" index=-16
+i_negicon.lnk sysindex=250
+i_negicon.lnk pixels=dac1da7d
+i_negicon.lnk icon ret=1 overlay=2 index=250
+i_negicon.lnk shelllink load=00000000 geticon=00000000 "C:\WINDOWS\System32\shell32.dll",-16 getpath=00000000 "C:\Users\Owner\AppData\Local\Temp\lnkicon\tgt.exe" flags=000040cb
+j_iconexe.lnk iconlocation ret=1 file="C:\Users\Owner\AppData\Local\Temp\lnkicon\tgt.exe" index=0
+j_iconexe.lnk sysindex=251
+j_iconexe.lnk pixels=dc22d7a7
+j_iconexe.lnk icon ret=1 overlay=2 index=251
+j_iconexe.lnk shelllink load=00000000 geticon=00000000 "C:\Users\Owner\AppData\Local\Temp\lnkicon\tgt.exe",0 getpath=00000000 "C:\Users\Owner\AppData\Local\Temp\lnkicon\note.txt" flags=000040cb
+k_icononly.lnk iconlocation ret=1 file="C:\WINDOWS\System32\shell32.dll" index=5
+k_icononly.lnk sysindex=5
+k_icononly.lnk pixels=70635975
+k_icononly.lnk icon ret=1 overlay=2 index=5
+k_icononly.lnk shelllink load=00000000 geticon=00000000 "C:\WINDOWS\System32\shell32.dll",5 getpath=00000001 "" flags=000040c0
+u1_icon.url iconlocation ret=1 file="" index=0
+u1_icon.url sysindex=252
+u1_icon.url pixels=684f4952
+u1_icon.url icon ret=1 overlay=2 index=252
+u2_plain.url iconlocation ret=1 file="C:\Program Files\Google\Chrome\Application\chrome.exe" index=10
+u2_plain.url sysindex=253
+u2_plain.url pixels=b557ee8c
+u2_plain.url icon ret=1 overlay=2 index=253
+u3_noindex.url iconlocation ret=1 file="C:\Program Files\Google\Chrome\Application\chrome.exe" index=10
+u3_noindex.url sysindex=253
+u3_noindex.url pixels=b557ee8c
+u3_noindex.url icon ret=1 overlay=2 index=253
+u4_envicon.url iconlocation ret=1 file="" index=0
+u4_envicon.url sysindex=0
+u4_envicon.url pixels=862132b5
+u4_envicon.url icon ret=1 overlay=2 index=0
+done

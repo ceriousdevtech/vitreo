@@ -23,12 +23,12 @@
 #include <core/memory/guest_memory.hpp>
 #include <ipc/ipc_gate.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/filesystem/file.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/io/file.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <winapi/kernel32/kernel32_ext.hpp>
-#include <winapi/kernel32/synchronization/sync.hpp>
-#include <winapi/kernel32/thread/thread.hpp>
+#include <winapi/system/ntdll/sync/sync.hpp>
+#include <winapi/system/ntdll/thread/thread.hpp>
 
 #include <string>
 #include <sys/wait.h>
@@ -314,6 +314,25 @@ TEST_P(PipePeerCloseTest, CrossProcessPeerExitCompletesPendingRead) {
 
     expect_broken_pipe_completion(route, local);
     expect_new_read_fails(local);
+    if (!server_closes()) {
+        // The server end after its client's process died
+        // (tests/oracle_data/pipe_client_death_probe{32,64}.expected, x86 and
+        // x64 alike): WriteFile fails with ERROR_NO_DATA, ConnectNamedPipe
+        // before DisconnectNamedPipe with ERROR_NO_DATA, DisconnectNamedPipe
+        // succeeds, and the instance listens for the next client.
+        u32 written = 0xFFFFFFFFu;
+        set_last_error(0);
+        EXPECT_FALSE(files.write_file(local, kBuffer, 2, 0, &written));
+        EXPECT_EQ(get_last_error(), error_codes::ERROR_NO_DATA);
+        EXPECT_EQ(files.connect_named_pipe(local, 0), PipeConnectResult::PeerClosed);
+        EXPECT_EQ(files.disconnect_named_pipe(local), PipeDisconnectResult::Disconnected);
+        const Handle next = files.create_file(name, 0xC0000000u, 0, kOpenExisting, kFileFlagOverlapped);
+        ASSERT_NE(next, INVALID_HANDLE);
+        const auto reconnected = files.connect_named_pipe(local, 2000);
+        EXPECT_TRUE(reconnected == PipeConnectResult::Connected ||
+                    reconnected == PipeConnectResult::AlreadyConnected);
+        EXPECT_TRUE(files.close_file(next));
+    }
     EXPECT_TRUE(files.close_file(local));
 }
 

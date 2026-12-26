@@ -12,7 +12,9 @@
 /// sampler-type texture-stage states moved to SetSamplerState, and
 /// D3DRS_SOFTWAREVERTEXPROCESSING replaced by SetSoftwareVertexProcessing.
 
+#include "graphics/common/present_rate.hpp"
 #include "winapi/graphics/d3d8/d3d8_internal.hpp"
+#include "winapi/graphics/d3d8/d3d8_switches.hpp"
 #include "winapi/graphics/d3d9/d3d9_state.hpp"
 
 #include "core/memory/guest_memory.hpp"
@@ -25,7 +27,7 @@
 #include <cstring>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d8 {
 
 using namespace d3d8c;
 
@@ -610,7 +612,7 @@ bool D3D8Manager::skip_draw_for_diagnosis(Marshaler& m, usize slot) {
     // VITREO_D3D8_DRAW_SKIP_FILE=<path>: the file holds "first last" scene
     // draw indices (0-based, per BeginScene) to skip, reread every 0.5 s, so
     // a running frame can be bisected for the draw that paints a region.
-    static const char* path = std::getenv("VITREO_D3D8_DRAW_SKIP_FILE");
+    const char* path = switches::d3d8::d3d8_draw_skip_file.c_str();
     if (path == nullptr) return false;
     using S = DeviceSlot8;
     const auto s = static_cast<S>(slot);
@@ -688,42 +690,49 @@ void D3D8Manager::log_device_call(Marshaler& m, usize slot) {
     }
 }
 
-void D3D8Manager::device_method(Marshaler& m, usize slot, u32 self, Object& obj) {
-    (void)self;
+// device_method's create lambda: Create*: append the NULL pShared handle,
+// wrap the object returned.
+void D3D8Manager::device_create9(Marshaler& m, u32 d9, usize slot9,
+                                 std::initializer_list<u32> args, GuestAddr out) {
+    const auto ret = [&m](u32 hr) { m.set_return(hr); };
+    if (out == 0) {
+        ret(D3DERR_INVALIDCALL);
+        return;
+    }
+    wr(out, 0);
+    const GuestAddr out9 = scratch(4);
+    std::vector<u32> list{d9};
+    list.insert(list.end(), args.begin(), args.end());
+    list.push_back(static_cast<u32>(out9));
+    list.push_back(0u);
+    const u32 hr = call9v(kDev, slot9, list.data(), list.size());
+    return_wrapped(out, out9, hr);
+    ret(hr);
+}
+
+// device_method's get_object lambda: methods returning one object through
+// their last argument.
+void D3D8Manager::device_get_object9(Marshaler& m, u32 d9, usize slot9,
+                                     std::initializer_list<u32> args, GuestAddr out) {
+    const auto ret = [&m](u32 hr) { m.set_return(hr); };
+    if (out == 0) {
+        ret(D3DERR_INVALIDCALL);
+        return;
+    }
+    const GuestAddr out9 = scratch(4);
+    std::vector<u32> list{d9};
+    list.insert(list.end(), args.begin(), args.end());
+    list.push_back(static_cast<u32>(out9));
+    const u32 hr = call9v(kDev, slot9, list.data(), list.size());
+    return_wrapped(out, out9, hr);
+    ret(hr);
+}
+
+void D3D8Manager::device_slots_device(Marshaler& m, usize slot, Object& obj) {
     DeviceState& ds = *obj.device;
     const u32 d9 = obj.d3d9;
     const auto a = [&m](usize i) { return m.arg32(i); };
     const auto ret = [&m](u32 hr) { m.set_return(hr); };
-    // Create*: append the NULL pShared handle, wrap the object returned.
-    const auto create = [&](usize slot9, std::initializer_list<u32> args, GuestAddr out) {
-        if (out == 0) {
-            ret(D3DERR_INVALIDCALL);
-            return;
-        }
-        wr(out, 0);
-        const GuestAddr out9 = scratch(4);
-        std::vector<u32> list{d9};
-        list.insert(list.end(), args.begin(), args.end());
-        list.push_back(static_cast<u32>(out9));
-        list.push_back(0u);
-        const u32 hr = call9v(kDev, slot9, list.data(), list.size());
-        return_wrapped(out, out9, hr);
-        ret(hr);
-    };
-    // Methods returning one object through their last argument.
-    const auto get_object = [&](usize slot9, std::initializer_list<u32> args, GuestAddr out) {
-        if (out == 0) {
-            ret(D3DERR_INVALIDCALL);
-            return;
-        }
-        const GuestAddr out9 = scratch(4);
-        std::vector<u32> list{d9};
-        list.insert(list.end(), args.begin(), args.end());
-        list.push_back(static_cast<u32>(out9));
-        const u32 hr = call9v(kDev, slot9, list.data(), list.size());
-        return_wrapped(out, out9, hr);
-        ret(hr);
-    };
 
     using S = DeviceSlot8;
     switch (static_cast<S>(slot)) {
@@ -830,11 +839,14 @@ void D3D8Manager::device_method(Marshaler& m, usize slot, u32 self, Object& obj)
         }
         return ret(hr);
     }
-    case S::Present:
-        return ret(call9(kDev, D3D8_SLOT9(Device, Present), {d9, a(1), a(2), a(3), a(4)}));
+    case S::Present: {
+        const u32 hr = call9(kDev, D3D8_SLOT9(Device, Present), {d9, a(1), a(2), a(3), a(4)});
+        ::vitreo::graphics::note_present_api(::vitreo::graphics::PresentApi::Direct3D8);
+        return ret(hr);
+    }
     case S::GetBackBuffer:
-        return get_object(D3D8_SLOT9(Device, GetBackBuffer), {0u, a(1), a(2)},
-                          m.arg_ptr(3));
+        return device_get_object9(m, d9, D3D8_SLOT9(Device, GetBackBuffer), {0u, a(1), a(2)},
+                                  m.arg_ptr(3));
     case S::GetRasterStatus:
         return ret(call9(kDev, D3D8_SLOT9(Device, GetRasterStatus), {d9, 0u, a(1)}));
     case S::SetGammaRamp:
@@ -843,37 +855,50 @@ void D3D8Manager::device_method(Marshaler& m, usize slot, u32 self, Object& obj)
     case S::GetGammaRamp:
         (void)call9(kDev, D3D8_SLOT9(Device, GetGammaRamp), {d9, 0u, a(1)});
         return;
+    default:
+        return ret(D3DERR_INVALIDCALL);
+    }
+}
+
+void D3D8Manager::device_slots_resources(Marshaler& m, usize slot, Object& obj) {
+    DeviceState& ds = *obj.device;
+    const u32 d9 = obj.d3d9;
+    const auto a = [&m](usize i) { return m.arg32(i); };
+    const auto ret = [&m](u32 hr) { m.set_return(hr); };
+
+    using S = DeviceSlot8;
+    switch (static_cast<S>(slot)) {
     case S::CreateTexture:
-        return create(D3D8_SLOT9(Device, CreateTexture),
-                      {a(1), a(2), a(3), a(4), a(5), a(6)}, m.arg_ptr(7));
+        return device_create9(m, d9, D3D8_SLOT9(Device, CreateTexture),
+                              {a(1), a(2), a(3), a(4), a(5), a(6)}, m.arg_ptr(7));
     case S::CreateVolumeTexture:
-        return create(D3D8_SLOT9(Device, CreateVolumeTexture),
-                      {a(1), a(2), a(3), a(4), a(5), a(6), a(7)}, m.arg_ptr(8));
+        return device_create9(m, d9, D3D8_SLOT9(Device, CreateVolumeTexture),
+                              {a(1), a(2), a(3), a(4), a(5), a(6), a(7)}, m.arg_ptr(8));
     case S::CreateCubeTexture:
-        return create(D3D8_SLOT9(Device, CreateCubeTexture),
-                      {a(1), a(2), a(3), a(4), a(5)}, m.arg_ptr(6));
+        return device_create9(m, d9, D3D8_SLOT9(Device, CreateCubeTexture),
+                              {a(1), a(2), a(3), a(4), a(5)}, m.arg_ptr(6));
     case S::CreateVertexBuffer:
-        return create(D3D8_SLOT9(Device, CreateVertexBuffer),
-                      {a(1), a(2), a(3), a(4)}, m.arg_ptr(5));
+        return device_create9(m, d9, D3D8_SLOT9(Device, CreateVertexBuffer),
+                              {a(1), a(2), a(3), a(4)}, m.arg_ptr(5));
     case S::CreateIndexBuffer:
-        return create(D3D8_SLOT9(Device, CreateIndexBuffer),
-                      {a(1), a(2), a(3), a(4)}, m.arg_ptr(5));
+        return device_create9(m, d9, D3D8_SLOT9(Device, CreateIndexBuffer),
+                              {a(1), a(2), a(3), a(4)}, m.arg_ptr(5));
     case S::CreateRenderTarget:
         // (Width, Height, Format, MultiSample, Lockable): D3D9 adds the
         // multisample quality (0) before Lockable.
-        return create(D3D8_SLOT9(Device, CreateRenderTarget),
-                      {a(1), a(2), a(3), a(4), 0u, a(5)}, m.arg_ptr(6));
+        return device_create9(m, d9, D3D8_SLOT9(Device, CreateRenderTarget),
+                              {a(1), a(2), a(3), a(4), 0u, a(5)}, m.arg_ptr(6));
     case S::CreateDepthStencilSurface:
         // D3D9 adds MultisampleQuality (0) and Discard (FALSE: D3D8 depth
         // buffers keep their contents).
-        return create(D3D8_SLOT9(Device, CreateDepthStencilSurface),
-                      {a(1), a(2), a(3), a(4), 0u, 0u}, m.arg_ptr(5));
+        return device_create9(m, d9, D3D8_SLOT9(Device, CreateDepthStencilSurface),
+                              {a(1), a(2), a(3), a(4), 0u, 0u}, m.arg_ptr(5));
     case S::CreateImageSurface:
         // Learn: renamed CreateOffscreenPlainSurface with a pool; an image
         // surface is a lockable system-memory surface any CopyRects and
         // UpdateTexture source can use.
-        return create(D3D8_SLOT9(Device, CreateOffscreenPlainSurface),
-                      {a(1), a(2), a(3), d3d8c::D3DPOOL_SYSTEMMEM}, m.arg_ptr(4));
+        return device_create9(m, d9, D3D8_SLOT9(Device, CreateOffscreenPlainSurface),
+                              {a(1), a(2), a(3), d3d8c::D3DPOOL_SYSTEMMEM}, m.arg_ptr(4));
     case S::CopyRects:
         return ret(device_copy_rects(obj, a(1), m.arg_ptr(2), a(3), a(4), m.arg_ptr(5)));
     case S::UpdateTexture: {
@@ -907,9 +932,23 @@ void D3D8Manager::device_method(Marshaler& m, usize slot, u32 self, Object& obj)
         return ret(hr);
     }
     case S::GetRenderTarget:
-        return get_object(D3D8_SLOT9(Device, GetRenderTarget), {0u}, m.arg_ptr(1));
+        return device_get_object9(m, d9, D3D8_SLOT9(Device, GetRenderTarget), {0u},
+                                  m.arg_ptr(1));
     case S::GetDepthStencilSurface:
-        return get_object(D3D8_SLOT9(Device, GetDepthStencilSurface), {}, m.arg_ptr(1));
+        return device_get_object9(m, d9, D3D8_SLOT9(Device, GetDepthStencilSurface), {},
+                                  m.arg_ptr(1));
+    default:
+        return ret(D3DERR_INVALIDCALL);
+    }
+}
+
+void D3D8Manager::device_slots_state(Marshaler& m, usize slot, Object& obj) {
+    const u32 d9 = obj.d3d9;
+    const auto a = [&m](usize i) { return m.arg32(i); };
+    const auto ret = [&m](u32 hr) { m.set_return(hr); };
+
+    using S = DeviceSlot8;
+    switch (static_cast<S>(slot)) {
     case S::BeginScene:
         return ret(call9(kDev, D3D8_SLOT9(Device, BeginScene), {d9}));
     case S::EndScene:
@@ -964,7 +1003,7 @@ void D3D8Manager::device_method(Marshaler& m, usize slot, u32 self, Object& obj)
         return ret(call9(kDev, D3D8_SLOT9(Device, GetClipStatus), {d9, a(1)}));
     case S::GetTexture:
         if (a(1) >= kMaxStages) return ret(D3DERR_INVALIDCALL);
-        return get_object(D3D8_SLOT9(Device, GetTexture), {a(1)}, m.arg_ptr(2));
+        return device_get_object9(m, d9, D3D8_SLOT9(Device, GetTexture), {a(1)}, m.arg_ptr(2));
     case S::SetTexture: {
         const u32 texture = a(2) != 0 ? unwrap(a(2)) : 0u;
         if (a(1) >= kMaxStages || (a(2) != 0 && texture == 0)) {
@@ -1003,6 +1042,19 @@ void D3D8Manager::device_method(Marshaler& m, usize slot, u32 self, Object& obj)
         return ret(call9(kDev, D3D8_SLOT9(Device, SetCurrentTexturePalette), {d9, a(1)}));
     case S::GetCurrentTexturePalette:
         return ret(call9(kDev, D3D8_SLOT9(Device, GetCurrentTexturePalette), {d9, a(1)}));
+    default:
+        return ret(D3DERR_INVALIDCALL);
+    }
+}
+
+void D3D8Manager::device_slots_draw(Marshaler& m, usize slot, Object& obj) {
+    DeviceState& ds = *obj.device;
+    const u32 d9 = obj.d3d9;
+    const auto a = [&m](usize i) { return m.arg32(i); };
+    const auto ret = [&m](u32 hr) { m.set_return(hr); };
+
+    using S = DeviceSlot8;
+    switch (static_cast<S>(slot)) {
     case S::DrawPrimitive:
         if (npatch_draw(obj)) return ret(d3d8::E_NOTIMPL);
         return ret(call9(kDev, D3D8_SLOT9(Device, DrawPrimitive), {d9, a(1), a(2), a(3)}));
@@ -1112,4 +1164,111 @@ void D3D8Manager::device_method(Marshaler& m, usize slot, u32 self, Object& obj)
     }
 }
 
-}  // namespace vitreo::winapi
+void D3D8Manager::device_method(Marshaler& m, usize slot, u32 self, Object& obj) {
+    (void)self;
+    using S = DeviceSlot8;
+    switch (static_cast<S>(slot)) {
+    case S::TestCooperativeLevel:
+    case S::GetAvailableTextureMem:
+    case S::ResourceManagerDiscardBytes:
+    case S::GetDirect3D:
+    case S::GetDeviceCaps:
+    case S::GetDisplayMode:
+    case S::GetCreationParameters:
+    case S::SetCursorProperties:
+    case S::SetCursorPosition:
+    case S::ShowCursor:
+    case S::CreateAdditionalSwapChain:
+    case S::Reset:
+    case S::Present:
+    case S::GetBackBuffer:
+    case S::GetRasterStatus:
+    case S::SetGammaRamp:
+    case S::GetGammaRamp:
+        return device_slots_device(m, slot, obj);
+    case S::CreateTexture:
+    case S::CreateVolumeTexture:
+    case S::CreateCubeTexture:
+    case S::CreateVertexBuffer:
+    case S::CreateIndexBuffer:
+    case S::CreateRenderTarget:
+    case S::CreateDepthStencilSurface:
+    case S::CreateImageSurface:
+    case S::CopyRects:
+    case S::UpdateTexture:
+    case S::GetFrontBuffer:
+    case S::SetRenderTarget:
+    case S::GetRenderTarget:
+    case S::GetDepthStencilSurface:
+        return device_slots_resources(m, slot, obj);
+    case S::BeginScene:
+    case S::EndScene:
+    case S::Clear:
+    case S::SetTransform:
+    case S::GetTransform:
+    case S::MultiplyTransform:
+    case S::SetViewport:
+    case S::GetViewport:
+    case S::SetMaterial:
+    case S::GetMaterial:
+    case S::SetLight:
+    case S::GetLight:
+    case S::LightEnable:
+    case S::GetLightEnable:
+    case S::SetClipPlane:
+    case S::GetClipPlane:
+    case S::SetRenderState:
+    case S::GetRenderState:
+    case S::BeginStateBlock:
+    case S::EndStateBlock:
+    case S::ApplyStateBlock:
+    case S::CaptureStateBlock:
+    case S::DeleteStateBlock:
+    case S::CreateStateBlock:
+    case S::SetClipStatus:
+    case S::GetClipStatus:
+    case S::GetTexture:
+    case S::SetTexture:
+    case S::GetTextureStageState:
+    case S::SetTextureStageState:
+    case S::ValidateDevice:
+    case S::GetInfo:
+    case S::SetPaletteEntries:
+    case S::GetPaletteEntries:
+    case S::SetCurrentTexturePalette:
+    case S::GetCurrentTexturePalette:
+        return device_slots_state(m, slot, obj);
+    case S::DrawPrimitive:
+    case S::DrawIndexedPrimitive:
+    case S::DrawPrimitiveUP:
+    case S::DrawIndexedPrimitiveUP:
+    case S::ProcessVertices:
+    case S::CreateVertexShader:
+    case S::SetVertexShader:
+    case S::GetVertexShader:
+    case S::DeleteVertexShader:
+    case S::SetVertexShaderConstant:
+    case S::GetVertexShaderConstant:
+    case S::GetVertexShaderDeclaration:
+    case S::GetVertexShaderFunction:
+    case S::SetStreamSource:
+    case S::GetStreamSource:
+    case S::SetIndices:
+    case S::GetIndices:
+    case S::CreatePixelShader:
+    case S::SetPixelShader:
+    case S::GetPixelShader:
+    case S::DeletePixelShader:
+    case S::SetPixelShaderConstant:
+    case S::GetPixelShaderConstant:
+    case S::GetPixelShaderFunction:
+    case S::DrawRectPatch:
+    case S::DrawTriPatch:
+    case S::DeletePatch:
+        return device_slots_draw(m, slot, obj);
+    default:
+        return m.set_return(D3DERR_INVALIDCALL);
+    }
+}
+
+}  // namespace vitreo::winapi::d3d8

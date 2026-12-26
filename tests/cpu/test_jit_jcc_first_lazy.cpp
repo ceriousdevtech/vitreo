@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — Jcc-first blocks reading lazy flag sources
+// JIT execution tests -- Jcc-first blocks reading lazy flag sources
 
 #include "jit_exec_test_fixture.hpp"
+
+#include "core/cpu/jit/core_jit_switches.hpp"
+
+#include <cstring>
 
 TEST_F(JitExecTest, JccFirstFromLazySub32MatchesInterpreter) {
     // Jcc-first, nzcv_kind cleared: reconstruct CMP from FlagOp::Sub32.
@@ -57,7 +61,7 @@ TEST_F(JitExecTest, JccFirstFromLazySub32MatchesInterpreter) {
 }
 
 TEST_F(JitExecTest, JccFirstFromLazyAnd32MatchesInterpreter) {
-    // TEST EBP, EBP; JGE — the load-walk signed condition after And32.
+    // TEST EBP, EBP; JGE -- the load-walk signed condition after And32.
     const u8 jcc_code[] = {0x7D, 0x02};  // jge +2
     ASSERT_TRUE(m_memory->write_bytes(0x1002, jcc_code, sizeof(jcc_code)));
 
@@ -332,5 +336,95 @@ TEST_F(JitExecTest, JccFirstFromLazyInc32MatchesInterpreter) {
         EXPECT_EQ(test::execute_like_dispatcher(*m_jit, *jcc_compiled, *m_cpu),
                   JitExecResult::Continue);
         EXPECT_EQ(m_cpu->rip, want_rip) << "result=0x" << std::hex << result;
+    }
+}
+
+// The generic lazy-condition walk (a compare per record kind) runs from the
+// block's cold region (VITREO_JIT_LAZY_WALK_COLD): the hot part reaches it
+// with one B and gets W0 back, and every kind still decides the Jcc as the
+// interpreter's try_lazy_condition does. JL (cc 0xC) has an arm for each of
+// Sub, Logic, Add and IncDec, so every one of those kind compares is in the
+// walk.
+TEST_F(JitExecTest, JccFirstGenericLazyWalkRunsColdAndMatchesInterpreter) {
+    const u8 jcc_code[] = {0x7C, 0x02};  // jl +2
+    ASSERT_TRUE(m_memory->write_bytes(0x1002, jcc_code, sizeof(jcc_code)));
+    BasicBlock jcc_block;
+    jcc_block.start_addr = 0x1002;
+    MemoryByteReader reader(jcc_code, sizeof(jcc_code));
+    DecodedInstruction inst;
+    ASSERT_EQ(decode_instruction(reader, DecodeMode::Mode32, inst), DecodeError::Success);
+    jcc_block.instructions.push_back(inst);
+    jcc_block.byte_length = 2;
+    jcc_block.instruction_count = 1;
+    CompiledBlock* cb = m_jit->compile(jcc_block);
+    ASSERT_NE(cb, nullptr);
+
+    const u32 sub32_compare = arm64::cmp_w_imm(1, static_cast<u32>(CpuState::FlagOp::Sub32));
+    const auto count = [&](const u8* code, usize bytes) {
+        usize n = 0;
+        for (usize i = 0; i + 4 <= bytes; i += 4) {
+            u32 w = 0;
+            std::memcpy(&w, code + i, 4);
+            if (w == sub32_compare) ++n;
+        }
+        return n;
+    };
+    const usize hot = count(static_cast<const u8*>(cb->code), cb->code_size);
+    const usize cold = cb->cold_code() != nullptr ? count(cb->cold_code(), cb->cold_size) : 0;
+    EXPECT_GE(hot + cold, 1u) << "the block evaluates JL through the generic walk";
+    if (switches::core_jit::jit_lazy_walk_cold.read_now() && cb->cold_size != 0) {
+        EXPECT_EQ(hot, 0u) << "the walk's kind compares sit in the cold part";
+    }
+
+    // Records as the producers write them. INC/DEC: flag_src = the original
+    // operand, with the preserved CF in bit 32 (flag_materialization.hpp), so
+    // flag_src[31:0] is always flag_dst -/+ 1; the walk rebuilds it from
+    // flag_dst. Both signed-overflow edges are here: INC 0x7FFFFFFF and
+    // DEC 0x80000000 set OF with SF clear (Intel SDM Vol. 2A INC, DEC), so JL
+    // is taken.
+    using Op = CpuState::FlagOp;
+    struct Case { Op op; u64 src, dst; };
+    constexpr u64 kCf = u64{1} << 32;
+    const Case cases[] = {
+        {Op::Sub32, 3, 5u - 3u},             {Op::Sub32, 5, 3u - 5u},
+        {Op::Sub32, 1, 0x80000000u - 1u},   {Op::And32, 0, 0x80000000u},
+        {Op::And32, 0, 1},                   {Op::Add32, 1, 0x80000000u},
+        {Op::Inc32, 0x7FFFFFFFu, 0x80000000u}, {Op::Inc32, kCf | 4u, 5u},
+        {Op::Dec32, 0x80000000u, 0x7FFFFFFFu}, {Op::Dec32, kCf | 0u, 0xFFFFFFFFu},
+        {Op::Dec32, 0x80000001u, 0x80000000u}, {Op::None, 0, 0},
+    };
+    for (const Case& c : cases) {
+        for (const u32 so : {0u, 1u, 2u, 3u}) {  // SF/OF in rflags (FlagOp::None)
+            CpuState reference;
+            reference.init_protected_mode();
+            reference.gpr.set32(ESP, 0x10000);
+            reference.flag_op = c.op;
+            reference.flag_src = c.src;
+            reference.flag_dst = c.dst;
+            reference.cf_overlay = 0;
+            reference.of_overlay = 0;
+            reference.nzcv_kind = 0;
+            reference.flags.set_sf((so & 1u) != 0);
+            reference.flags.set_of((so & 2u) != 0);
+            const int take = reference.try_lazy_condition(0xC);
+            ASSERT_GE(take, 0);
+
+            m_cpu->init_protected_mode();
+            m_cpu->gpr.set32(ESP, 0x10000);
+            m_cpu->flag_op = c.op;
+            m_cpu->flag_src = c.src;
+            m_cpu->flag_dst = c.dst;
+            m_cpu->cf_overlay = 0;
+            m_cpu->of_overlay = 0;
+            m_cpu->nzcv_kind = 0;
+            m_cpu->flags.set_sf((so & 1u) != 0);
+            m_cpu->flags.set_of((so & 2u) != 0);
+            m_cpu->rip = 0x1002;
+            EXPECT_EQ(test::execute_like_dispatcher(*m_jit, *cb, *m_cpu),
+                      JitExecResult::Continue);
+            EXPECT_EQ(m_cpu->rip, take ? 0x1006u : 0x1004u)
+                << "op=" << static_cast<int>(c.op) << " src=0x" << std::hex << c.src
+                << " dst=0x" << c.dst << " sf/of=" << so;
+        }
     }
 }

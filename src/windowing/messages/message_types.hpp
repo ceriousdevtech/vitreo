@@ -57,6 +57,8 @@ namespace WM {
     // cancelled by its own delivery (Learn: TrackMouseEvent).
     constexpr u32 MOUSEHOVER  = 0x02A1;
     constexpr u32 MOUSELEAVE  = 0x02A3;
+    constexpr u32 NCMOUSEHOVER = 0x02A0;
+    constexpr u32 NCMOUSELEAVE = 0x02A2;
     constexpr u32 MOUSEHWHEEL = 0x020E;
     constexpr u32 DRAWCLIPBOARD = 0x0308;
     constexpr u32 CHANGECBCHAIN = 0x030D;
@@ -128,7 +130,7 @@ struct MSG {
     /// Host CLOCK_MONOTONIC nanoseconds at which this message entered the
     /// queue, stamped by MessageQueue::post_impl. Diagnostic only (see
     /// VITREO_INPUT_LATENCY): not guest-visible and never marshaled, so it does
-    /// NOT survive a round trip through guest memory — DispatchMessage reads
+    /// NOT survive a round trip through guest memory -- DispatchMessage reads
     /// the MSG back from the guest, which is why input_latency.hpp carries the
     /// peek-side timestamp in a thread-local instead.
     u64    host_post_ns = 0;
@@ -139,6 +141,9 @@ struct MSG {
     /// hardware message came from (KEYBDINPUT / MOUSEINPUT); 0 otherwise.
     /// Retrieval makes it the thread's GetMessageExtraInfo value.
     u64    extra_info = 0;
+    /// Internal, never marshaled: the input came from SendInput / keybd_event /
+    /// mouse_event, not a device (LLKHF_INJECTED, LLMHF_INJECTED).
+    bool   injected = false;
     /// Internal, never marshaled: the UTF-16 unit a VK_PACKET keystroke
     /// (SendInput KEYEVENTF_UNICODE) types; TranslateMessage reads it.
     u16    packet_char = 0;
@@ -146,6 +151,10 @@ struct MSG {
     /// an unhandled WM_POINTER* message; it is not converted back to pointer
     /// input.
     bool   pointer_promoted = false;
+    /// Internal, never marshaled: on uncaptured host mouse input, the window
+    /// containing the cursor (WM_SETCURSOR's wParam). Retrieval hit-tests
+    /// hwnd and sends WM_SETCURSOR before returning the message.
+    HWND   cursor_hwnd = NULL_HWND;
 };
 
 } // namespace vitreo::windowing

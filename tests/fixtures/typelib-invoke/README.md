@@ -1,7 +1,7 @@
 # Type libraries for the Automation call-engine probe
 
 `invoke32.tlb` (SYS_WIN32) and `invoke64.tlb` (SYS_WIN64) were compiled on
-`Windows` (Tiny11) on 2026-10-30 from `typeinfo_invoke_probe.idl` with the
+`Windows` (Tiny11) from `typeinfo_invoke_probe.idl` with the
 Windows SDK 10.0.26100.0 `midl.exe`:
 
 ```

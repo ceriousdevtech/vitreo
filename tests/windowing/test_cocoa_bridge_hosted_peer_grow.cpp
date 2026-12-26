@@ -177,6 +177,29 @@ TEST_F(CocoaBridgeTest, HostedPeerChildRepositionDoesNotMakeRealSizePresentation
     EXPECT_EQ(h, 165);
 }
 
+TEST_F(CocoaBridgeTest, HostedPeerPresentKeepsLatestGuestPositionAndSize) {
+    WindowData parent;
+    parent.handle = 250;
+    parent.rect = {0, 0, 400, 300};
+    parent.client_rect = parent.rect;
+    ASSERT_TRUE(bridge.create_window(250, parent).is_ok());
+    ASSERT_TRUE(bridge.ensure_hosted_peer_child(250, 251, Rect{0, 0, 400, 300}));
+    ASSERT_TRUE(bridge.ensure_hosted_peer_child(251, 252, Rect{0, 0, 1, 1}));
+    ASSERT_TRUE(bridge.grow_hosted_peer_child_to_present_size(252, 64, 64));
+
+    ASSERT_TRUE(bridge.set_control_frame(252, Rect{7, 13, 219, 247}));
+    for (const bool small_surface : {false, true}) {
+        ASSERT_TRUE(bridge.grow_hosted_peer_child_to_present_size(
+            252, small_surface ? 64 : 212, small_surface ? 64 : 234));
+        i32 x = 0, y = 0, w = 0, h = 0;
+        ASSERT_TRUE(bridge.control_view_frame(252, x, y, w, h));
+        EXPECT_EQ(x, 7);
+        EXPECT_EQ(y, 300 - 13 - 234);
+        EXPECT_EQ(w, 212);
+        EXPECT_EQ(h, 234);
+    }
+}
+
 TEST_F(CocoaBridgeTest, HostedPeerChildGrowExpandsPlaceholderAncestor) {
     WindowData top;
     top.handle = 230;

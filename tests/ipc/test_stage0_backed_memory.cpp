@@ -2,7 +2,7 @@
 // Stage 0 spike: GuestMemory::map_region_backed binds an externally-owned host
 // buffer into the guest arena (no copy, no ownership) so cross-process shared
 // memory works. Proves: (1) borrowed binding shares writes both directions,
-// (2) destroying GuestMemory does NOT free the borrowed buffer, (3) a real
+// (2) destroying GuestMemory does not free the borrowed buffer, (3) a real
 // POSIX shm region is visible across fork()ed processes through GuestMemory.
 
 #include <gtest/gtest.h>
@@ -37,7 +37,7 @@ TEST(Stage0BackedMemory, BorrowedBindingSharesBothWays) {
     EXPECT_EQ(rb.value(), 0xCAFEBABEu);
     EXPECT_EQ(*reinterpret_cast<u32*>(static_cast<u8*>(host) + 0x40), 0xCAFEBABEu);
 
-    // Write through B, read through A (no copy — same backing).
+    // Write through B, read through A (no copy -- same backing).
     ASSERT_TRUE(mem_b.write_u32(kVa + 0x80, 0x12345678u));
     auto ra = mem_a.read_u32(kVa + 0x80);
     ASSERT_TRUE(ra.is_ok());
@@ -87,7 +87,7 @@ TEST(Stage0BackedMemory, CrossProcessSharedViaForkAndShm) {
     pid_t pid = fork();
     ASSERT_GE(pid, 0);
     if (pid == 0) {
-        // Child: open the SAME shm in a fresh GuestMemory and verify visibility.
+        // Child: open the same shm in a fresh GuestMemory and verify visibility.
         int cfd = shm_open(name.c_str(), O_RDWR, 0600);
         if (cfd < 0) _exit(10);
         void* cmap = mmap(nullptr, kSize, PROT_READ | PROT_WRITE, MAP_SHARED, cfd, 0);

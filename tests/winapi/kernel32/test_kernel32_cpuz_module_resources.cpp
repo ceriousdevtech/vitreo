@@ -2,7 +2,7 @@
 /// @brief Unit tests for KERNEL32 module handle, resource, DLL directory and activation-context contracts
 
 #include "kernel32_cpuz_fixture.hpp"
-#include <winapi/kernel32/module/module.hpp>
+#include <winapi/system/ntdll/loader/module.hpp>
 #include <algorithm>
 
 TEST_F(Kernel32CpuzTest, LoadResourceReturnsDirectlyReadableMappedAddress) {

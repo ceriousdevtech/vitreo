@@ -98,6 +98,53 @@ protected:
     }
 };
 
+// A flag record can move to a direct link's miss path only if the
+// successor overwrites it before any flag reader or possible fault.
+// The dispatcher must still see the comparison on an unlinked exit.
+TEST_F(IrEmit64FusedBranch, DirectSuccessorMustKillFlagsBeforeAnyFault) {
+    struct Case {
+        std::vector<u8> branch;
+        std::vector<u8> successor;
+        GuestAddr offset;
+        bool defer;
+    };
+    // NASM, bits 64. Each block starts with cmp rcx,rdx.
+    const Case cases[] = {
+        // jmp short +0x20 from block start to xor eax,eax
+        {{0x48, 0x39, 0xD1, 0xEB, 0x1B}, {0x31, 0xC0}, 0x20, true},
+        // jmp short +0x40 from block start to mov rax,[rcx] then xor eax,eax
+        {{0x48, 0x39, 0xD1, 0xEB, 0x3B}, {0x48, 0x8B, 0x01, 0x31, 0xC0}, 0x40, false},
+        // jmp short +0x60 from block start to setz al then xor eax,eax
+        {{0x48, 0x39, 0xD1, 0xEB, 0x5B}, {0x0F, 0x94, 0xC0, 0x31, 0xC0}, 0x60, false},
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.offset);
+        ASSERT_TRUE(memory.write_bytes(kCode + c.offset, c.successor.data(),
+                                       c.successor.size()));
+        auto* native = compile(c.branch);
+        ASSERT_NE(native, nullptr);
+        unsigned definitions = 0;
+        for (const auto& op : jit->ir_block().insts) {
+            if (op.op != ir::Op::DefFlags) continue;
+            ++definitions;
+            EXPECT_EQ(op.flags.link_miss_only, c.defer);
+        }
+        ASSERT_EQ(definitions, 1u);
+        auto oracle = seed();
+        oracle.gpr.rcx = 1;
+        oracle.gpr.rdx = 2;
+        auto state = oracle;
+        Interpreter interpreter(oracle, memory);
+        ASSERT_EQ(interpreter.step(), ExecResult::Continue);
+        ASSERT_EQ(interpreter.step(), ExecResult::Branch);
+        ASSERT_EQ(jit->execute(*native, state), JitExecResult::Continue);
+        EXPECT_EQ(state.rip, oracle.rip);
+        state.materialize_lazy_flags();
+        oracle.materialize_lazy_flags();
+        EXPECT_EQ(state.flags.rflags, oracle.flags.rflags);
+    }
+}
+
 // Which conditions each claim serves from PSTATE (fused_arm_cond): a
 // subtract, all of them; an add, all but BE/A (its carry has x86's sense,
 // and CF|ZF has no single ARM condition); AND/TEST leave C clear, so not

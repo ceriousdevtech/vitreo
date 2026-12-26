@@ -20,13 +20,14 @@
 
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/memory/guest_memory.hpp"
+#include "runtime/execution/crossing_thread.hpp"
 #include "runtime/execution/guest_run_loop.hpp"
 #include "runtime/execution/thunk_direct.hpp"
 #include "winapi/core/com_direct.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
 #include "winapi/kernel32/process/process.hpp"
-#include "winapi/kernel32/thread/thread_suspend.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
 
 #import <Foundation/Foundation.h>
 
@@ -332,11 +333,89 @@ TEST_P(ThunkAutoreleaseTest, DirectCrossingDrainsOnEveryExit) {
     }
 }
 
+TEST_P(ThunkAutoreleaseTest, NeighbouringCallsThatMayShareAPoolDo) {
+    winapi::DirectThunk entry{};
+    entry.handler = {&direct_autorelease, nullptr, 0};
+    entry.in_chain = winapi::InChainClass::A;
+    entry.shares_pool = true;
+    ASSERT_TRUE(memory.write_u64(kSp, 0x140009999ull).is_ok());
+    cpu::CpuState cpu;
+    init(cpu);
+    winapi::Marshaler marshaler(memory);
+    marshaler.attach_cpu(cpu);
+    winapi::ThreadSuspendRegistry::PublishGuard guard(0x7202, &cpu);
+    const auto call = [&](CrossingThread& thread) {
+        cpu.set_sp(kSp);
+        cpu.rip = kThunkBase;
+        (void)run_direct_thunk(entry, cpu, memory, marshaler, guard, nullptr,
+                               thread);
+    };
+    constexpr int kShared = static_cast<int>(graphics::AutoreleaseBatch::kCalls);
+    {
+        TestPool pool;
+        {
+            CrossingThread thread;
+            // Released together, and no later than after kCalls.
+            for (int i = 1; i < kShared; ++i) call(thread);
+            EXPECT_EQ(g_deallocs.load(), 0);
+            call(thread);
+            EXPECT_EQ(g_deallocs.load(), kShared);
+            // A call with a pool of its own does not leave them waiting.
+            call(thread);
+            entry.shares_pool = false;
+            call(thread);
+            EXPECT_EQ(g_deallocs.load(), kShared + 2);
+            entry.shares_pool = true;
+            // Nor does an exit that is not a return, or the loop's end.
+            g_direct_exit = DirectExit::Transfer;
+            call(thread);
+            g_direct_exit = DirectExit::Return;
+            thread.pool.drain();
+            EXPECT_EQ(g_deallocs.load(), kShared + 3);
+            call(thread);
+        }
+        EXPECT_EQ(g_deallocs.load(), kShared + 4);
+        EXPECT_EQ(g_deallocs.load(), g_autoreleased);
+    }
+    EXPECT_EQ(g_deallocs.load(), g_autoreleased + 1);  // the sentinel
+}
+
+TEST_P(ThunkAutoreleaseTest, GuestCodeInsideACallThatSharesAPoolKeepsItsOwn) {
+    // The shared pool is open while the call runs guest code whose own calls
+    // open and drain theirs inside it.
+    write(kNestedCode, calls(is64(), {gateway("Autorelease"), gateway("Check")}));
+    winapi::DirectThunk entry{};
+    entry.handler = {[](void*, winapi::Marshaler& m, u32) { nested(m); }, nullptr, 0};
+    entry.in_chain = winapi::InChainClass::A;
+    entry.shares_pool = true;
+    ASSERT_TRUE(memory.write_u64(kSp, 0x140009999ull).is_ok());
+    cpu::CpuState cpu;
+    init(cpu);
+    winapi::Marshaler marshaler(memory);
+    marshaler.attach_cpu(cpu);
+    winapi::ThreadSuspendRegistry::PublishGuard guard(0x7203, &cpu);
+    {
+        TestPool pool;
+        {
+            CrossingThread thread;
+            for (int i = 0; i < 2; ++i) {
+                cpu.set_sp(kSp);
+                cpu.rip = kThunkBase;
+                (void)run_direct_thunk(entry, cpu, memory, marshaler, guard,
+                                       nullptr, thread);
+            }
+            EXPECT_EQ(g_seen, (std::vector<int>{1, 1, 2, 2}));
+        }
+        EXPECT_EQ(g_deallocs.load(), g_autoreleased);
+    }
+    EXPECT_EQ(g_deallocs.load(), g_autoreleased + 1);
+}
+
 TEST_P(ThunkAutoreleaseTest, CrossingCost) {
-    // Not a pass/fail gate: ns per trivial crossing, full path and direct,
-    // for the record in .docs/rv-there-yet-bringup.md. "extra pool" is the
-    // same crossing with one more push+pop inside the handler: the same-build
-    // A/B of what one boundary pool costs a realistic crossing.
+    // Not a pass/fail gate: ns per trivial crossing, full path and direct.
+    // "extra pool" is the same crossing with one more push+pop inside the
+    // handler: the same-build A/B of what one boundary pool costs a realistic
+    // crossing.
     constexpr u32 kCalls = 200'000;
     constexpr GuestAddr kOtherCode = kMemBase + 0x5000;
     const auto time_run = [&](GuestAddr code) {

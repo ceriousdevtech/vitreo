@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): SSE 64-bit-lane
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): SSE 64-bit-lane
 // loads and MOVDQU/MOVDQA/PSHUFD.
 
 #include "jit_parity_64_fixture.hpp"
@@ -12,7 +12,7 @@
 // ============================================================================
 
 TEST_F(JitParity64Test, MovlpdXmmM64) {
-    // MOVLPD XMM0, [RAX] — 66 0F 12 00 (low lane = [mem], high preserved)
+    // MOVLPD XMM0, [RAX] -- 66 0F 12 00 (low lane = [mem], high preserved)
     u8 src[8] = {0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88};
     ASSERT_TRUE(m_memory->write_bytes(0x2000, src, 8));
     check_parity({0x66, 0x0F, 0x12, 0x00},
@@ -25,7 +25,7 @@ TEST_F(JitParity64Test, MovlpdXmmM64) {
 }
 
 TEST_F(JitParity64Test, MovlpsXmmM64) {
-    // MOVLPS XMM0, [RAX] — 0F 12 00
+    // MOVLPS XMM0, [RAX] -- 0F 12 00
     u8 src[8] = {0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08};
     ASSERT_TRUE(m_memory->write_bytes(0x2000, src, 8));
     check_parity({0x0F, 0x12, 0x00},
@@ -37,7 +37,7 @@ TEST_F(JitParity64Test, MovlpsXmmM64) {
 }
 
 TEST_F(JitParity64Test, MovhpdXmmM64) {
-    // MOVHPD XMM0, [RAX] — 66 0F 16 00 (high lane = [mem], low preserved)
+    // MOVHPD XMM0, [RAX] -- 66 0F 16 00 (high lane = [mem], low preserved)
     u8 src[8] = {0xAA,0xBB,0xCC,0xDD,0xEE,0xFF,0x00,0x99};
     ASSERT_TRUE(m_memory->write_bytes(0x2000, src, 8));
     check_parity({0x66, 0x0F, 0x16, 0x00},
@@ -49,7 +49,7 @@ TEST_F(JitParity64Test, MovhpdXmmM64) {
 }
 
 TEST_F(JitParity64Test, MovhpsXmmM64) {
-    // MOVHPS XMM0, [RAX] — 0F 16 00
+    // MOVHPS XMM0, [RAX] -- 0F 16 00
     u8 src[8] = {0xDE,0xAD,0xBE,0xEF,0xFE,0xED,0xFA,0xCE};
     ASSERT_TRUE(m_memory->write_bytes(0x2000, src, 8));
     check_parity({0x0F, 0x16, 0x00},
@@ -64,7 +64,7 @@ TEST_F(JitParity64Test, MovhpsXmmM64) {
 // the dominant Steam CEF-init JIT fallback) -----
 
 TEST_F(JitParity64Test, MovupsLoadMem) {
-    // MOVUPS XMM0, [RAX] — 0F 10 00
+    // MOVUPS XMM0, [RAX] -- 0F 10 00
     u8 src[16] = {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15};
     ASSERT_TRUE(m_memory->write_bytes(0x2000, src, 16));
     check_parity({0x0F, 0x10, 0x00},
@@ -76,7 +76,7 @@ TEST_F(JitParity64Test, MovupsLoadMem) {
 }
 
 TEST_F(JitParity64Test, MovupdLoadMem) {
-    // MOVUPD XMM0, [RAX] — 66 0F 10 00
+    // MOVUPD XMM0, [RAX] -- 66 0F 10 00
     u8 src[16] = {0xFF,0xEE,0xDD,0xCC,0xBB,0xAA,0x99,0x88,
                   0x77,0x66,0x55,0x44,0x33,0x22,0x11,0x00};
     ASSERT_TRUE(m_memory->write_bytes(0x2000, src, 16));
@@ -86,7 +86,7 @@ TEST_F(JitParity64Test, MovupdLoadMem) {
 }
 
 TEST_F(JitParity64Test, MovapsRegReg) {
-    // MOVAPS XMM0, XMM1 — 0F 28 C1
+    // MOVAPS XMM0, XMM1 -- 0F 28 C1
     check_parity({0x0F, 0x28, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[1].u64_[0] = 0xA1A2A3A4A5A6A7A8ull;
@@ -190,7 +190,7 @@ TEST_F(JitParity64Test, MovupsStoreReloadRoundtrip) {
 // ----- BLENDPD: register source -----
 
 TEST_F(JitParity64Test, BlendpdRegLane0) {
-    // BLENDPD XMM0, XMM1, 0x1 — 66 0F 3A 0D C1 01 (lane0 from src)
+    // BLENDPD XMM0, XMM1, 0x1 -- 66 0F 3A 0D C1 01 (lane0 from src)
     check_parity({0x66, 0x0F, 0x3A, 0x0D, 0xC1, 0x01},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].u64_[0] = 0x1111111111111111ull;
@@ -202,7 +202,7 @@ TEST_F(JitParity64Test, BlendpdRegLane0) {
 }
 
 TEST_F(JitParity64Test, BlendpdRegLane1) {
-    // BLENDPD XMM0, XMM1, 0x2 — lane1 from src
+    // BLENDPD XMM0, XMM1, 0x2 -- lane1 from src
     check_parity({0x66, 0x0F, 0x3A, 0x0D, 0xC1, 0x02},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].u64_[0] = 0x1111111111111111ull;
@@ -214,7 +214,7 @@ TEST_F(JitParity64Test, BlendpdRegLane1) {
 }
 
 TEST_F(JitParity64Test, BlendpdRegBoth) {
-    // BLENDPD XMM0, XMM1, 0x3 — both lanes from src
+    // BLENDPD XMM0, XMM1, 0x3 -- both lanes from src
     check_parity({0x66, 0x0F, 0x3A, 0x0D, 0xC1, 0x03},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].u64_[0] = 0x1111111111111111ull;
@@ -228,7 +228,7 @@ TEST_F(JitParity64Test, BlendpdRegBoth) {
 // ----- BLENDPD: memory source (exercises EA and EA+8) -----
 
 TEST_F(JitParity64Test, BlendpdMemBoth) {
-    // BLENDPD XMM0, [RAX], 0x3 — 66 0F 3A 0D 00 03
+    // BLENDPD XMM0, [RAX], 0x3 -- 66 0F 3A 0D 00 03
     u8 src[16] = {0,1,2,3,4,5,6,7, 8,9,10,11,12,13,14,15};
     ASSERT_TRUE(m_memory->write_bytes(0x2000, src, 16));
     check_parity({0x66, 0x0F, 0x3A, 0x0D, 0x00, 0x03},
@@ -241,7 +241,7 @@ TEST_F(JitParity64Test, BlendpdMemBoth) {
 }
 
 TEST_F(JitParity64Test, BlendpdMemHighLane) {
-    // BLENDPD XMM0, [RAX], 0x2 — high lane from [RAX+8], low preserved
+    // BLENDPD XMM0, [RAX], 0x2 -- high lane from [RAX+8], low preserved
     u8 src[16] = {0,1,2,3,4,5,6,7, 0xF0,0xF1,0xF2,0xF3,0xF4,0xF5,0xF6,0xF7};
     ASSERT_TRUE(m_memory->write_bytes(0x2000, src, 16));
     check_parity({0x66, 0x0F, 0x3A, 0x0D, 0x00, 0x02},
@@ -254,13 +254,13 @@ TEST_F(JitParity64Test, BlendpdMemHighLane) {
 }
 
 // ============================================================================
-// MOVDQU/MOVDQA/PSHUFD — the actual top Steam-extraction SSE fallbacks.
+// MOVDQU/MOVDQA/PSHUFD -- the actual top Steam-extraction SSE fallbacks.
 // (Run these under VITREO_JIT_NO_DELEGATE=1 to confirm the NATIVE path is
 // taken, not the interpreter delegate.)
 // ============================================================================
 
 TEST_F(JitParity64Test, MovdquLoadReg) {
-    // MOVDQU XMM0, XMM1 — F3 0F 6F C1
+    // MOVDQU XMM0, XMM1 -- F3 0F 6F C1
     check_parity({0xF3, 0x0F, 0x6F, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[1].u64_[0] = 0x0123456789ABCDEFull;
@@ -270,7 +270,7 @@ TEST_F(JitParity64Test, MovdquLoadReg) {
 }
 
 TEST_F(JitParity64Test, MovdquLoadMem) {
-    // MOVDQU XMM0, [RAX] — F3 0F 6F 00 (unaligned 16-byte load)
+    // MOVDQU XMM0, [RAX] -- F3 0F 6F 00 (unaligned 16-byte load)
     u8 src[16] = {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15};
     ASSERT_TRUE(m_memory->write_bytes(0x2003, src, 16));  // deliberately misaligned
     check_parity({0xF3, 0x0F, 0x6F, 0x00},
@@ -279,7 +279,7 @@ TEST_F(JitParity64Test, MovdquLoadMem) {
 }
 
 TEST_F(JitParity64Test, MovdquStoreMem) {
-    // MOVDQU [RAX], XMM0 — F3 0F 7F 00
+    // MOVDQU [RAX], XMM0 -- F3 0F 7F 00
     check_parity({0xF3, 0x0F, 0x7F, 0x00},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x2040);
@@ -294,7 +294,7 @@ TEST_F(JitParity64Test, MovdquStoreMem) {
 }
 
 TEST_F(JitParity64Test, MovdqaLoadReg) {
-    // MOVDQA XMM0, XMM1 — 66 0F 6F C1 (register form is native)
+    // MOVDQA XMM0, XMM1 -- 66 0F 6F C1 (register form is native)
     check_parity({0x66, 0x0F, 0x6F, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[1].u64_[0] = 0xCAFEBABEDEADBEEFull;
@@ -304,7 +304,7 @@ TEST_F(JitParity64Test, MovdqaLoadReg) {
 }
 
 TEST_F(JitParity64Test, MovdqaStoreReg) {
-    // MOVDQA XMM1, XMM0 — 66 0F 7F C1
+    // MOVDQA XMM1, XMM0 -- 66 0F 7F C1
     check_parity({0x66, 0x0F, 0x7F, 0xC1},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].u64_[0] = 0x1111222233334444ull;
@@ -314,7 +314,7 @@ TEST_F(JitParity64Test, MovdqaStoreReg) {
 }
 
 TEST_F(JitParity64Test, NativeMovdqaStoreAlignedMemory) {
-    // MOVDQA [RAX], XMM8 — aligned memory store with an upper-bank XMM source.
+    // MOVDQA [RAX], XMM8 -- aligned memory store with an upper-bank XMM source.
     check_native_parity({0x66, 0x44, 0x0F, 0x7F, 0x00},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x2040);
@@ -351,7 +351,7 @@ TEST_F(JitParity64Test, NativeMovdqaStoreMisalignedRaisesGp) {
 }
 
 TEST_F(JitParity64Test, PshufdReg) {
-    // PSHUFD XMM0, XMM1, 0x1B — 66 0F 70 C1 1B  (0b00_01_10_11 → reverse dwords)
+    // PSHUFD XMM0, XMM1, 0x1B -- 66 0F 70 C1 1B  (0b00_01_10_11 → reverse dwords)
     check_parity({0x66, 0x0F, 0x70, 0xC1, 0x1B},
         [](CpuState& cpu) {
             cpu.sse.xmm[1].u32_[0] = 0x11111111;
@@ -363,7 +363,7 @@ TEST_F(JitParity64Test, PshufdReg) {
 }
 
 TEST_F(JitParity64Test, PshufdRegBroadcast) {
-    // PSHUFD XMM0, XMM1, 0x00 — broadcast dword 0 to all lanes
+    // PSHUFD XMM0, XMM1, 0x00 -- broadcast dword 0 to all lanes
     check_parity({0x66, 0x0F, 0x70, 0xC1, 0x00},
         [](CpuState& cpu) {
             cpu.sse.xmm[1].u32_[0] = 0xDEADBEEF;
@@ -375,7 +375,7 @@ TEST_F(JitParity64Test, PshufdRegBroadcast) {
 }
 
 TEST_F(JitParity64Test, PshufdRegAlias) {
-    // PSHUFD XMM0, XMM0, 0x39 — src==dst aliasing must read all lanes first
+    // PSHUFD XMM0, XMM0, 0x39 -- src==dst aliasing must read all lanes first
     check_parity({0x66, 0x0F, 0x70, 0xC0, 0x39},
         [](CpuState& cpu) {
             cpu.sse.xmm[0].u32_[0] = 0xA0A0A0A0;

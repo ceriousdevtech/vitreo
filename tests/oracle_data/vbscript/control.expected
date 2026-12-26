@@ -1,0 +1,35 @@
+#stdout 287
+for 1
+for 2
+for 3
+down 3
+down 2
+down 1
+half 1
+half 1.5
+half 2
+after 5
+bound fixed 1
+bound fixed 2
+bound fixed 3
+exit for at 3
+do while 3
+loop until 0
+do until 2
+exit do 6
+wend 0
+single then
+single else
+five
+numeric true
+string true
+empty false
+null false
+a
+b
+
+#stderr 108
+C:\vvbsprobe\scripts\control.vbs(54, 3) Microsoft VBScript runtime error: Type mismatch: '[string: "a"]'
+
+
+#exit 0

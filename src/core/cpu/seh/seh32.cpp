@@ -1,8 +1,11 @@
 #include "core/cpu/seh/seh32.hpp"
 #include "core/cpu/seh/seh32_nested_handler.generated.hpp"
+#include "core/cpu/state/context32_record.hpp"
 #include "core/memory/guest_memory.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <cstdio>
 #include <cstring>
 
 namespace vitreo::cpu {
@@ -202,37 +205,24 @@ VoidResult write_context_32(GuestMemory& memory, u32 addr, CpuState& cpu) {
     // Ensure lazy flags (from JIT) are materialized into cpu.flags.rflags
     // before snapshotting EFLAGS into the CONTEXT record.
     cpu.materialize_lazy_flags();
-    // Zero out the full CONTEXT (716 bytes)
+    // The record a handler is given carries every group, for a breakpoint,
+    // a fault and RaiseException alike, with the WoW64 selectors, the x87
+    // state in FloatSave and the FXSAVE image in ExtendedRegisters
+    // (tools/oracle_probe/x86_exception_context_probe). store_context32 is
+    // the measured layout Get/SetThreadContext use. Windows reports 0x1007F:
+    // it also sets CONTEXT_XSTATE (0x40) with a CONTEXT_EX behind the
+    // record, which Vitreo does not build and so does not claim (as for
+    // x64, exception_dispatch.cpp).
     Byte zeros[CTX32_SIZE] = {};
     SEH_TRY_WRITE(memory.write_bytes(static_cast<GuestAddr>(addr), zeros, CTX32_SIZE));
-
-    // ContextFlags
-    SEH_TRY_WRITE(memory.write_u32(static_cast<GuestAddr>(addr + CTX32_FLAGS), CONTEXT_FULL_32));
-
-    // Segment registers
-    SEH_TRY_WRITE(memory.write_u32(static_cast<GuestAddr>(addr + CTX32_SEGGS), 0));
-    SEH_TRY_WRITE(memory.write_u32(static_cast<GuestAddr>(addr + CTX32_SEGFS), 0x3B));
-    SEH_TRY_WRITE(memory.write_u32(static_cast<GuestAddr>(addr + CTX32_SEGES), 0x23));
-    SEH_TRY_WRITE(memory.write_u32(static_cast<GuestAddr>(addr + CTX32_SEGDS), 0x23));
-
-    // General-purpose registers
-    SEH_TRY_WRITE(memory.write_u32(static_cast<GuestAddr>(addr + CTX32_EDI), static_cast<u32>(cpu.gpr.rdi)));
-    SEH_TRY_WRITE(memory.write_u32(static_cast<GuestAddr>(addr + CTX32_ESI), static_cast<u32>(cpu.gpr.rsi)));
-    SEH_TRY_WRITE(memory.write_u32(static_cast<GuestAddr>(addr + CTX32_EBX), static_cast<u32>(cpu.gpr.rbx)));
-    SEH_TRY_WRITE(memory.write_u32(static_cast<GuestAddr>(addr + CTX32_EDX), static_cast<u32>(cpu.gpr.rdx)));
-    SEH_TRY_WRITE(memory.write_u32(static_cast<GuestAddr>(addr + CTX32_ECX), static_cast<u32>(cpu.gpr.rcx)));
-    SEH_TRY_WRITE(memory.write_u32(static_cast<GuestAddr>(addr + CTX32_EAX), static_cast<u32>(cpu.gpr.rax)));
-
-    // EBP, EIP, EFLAGS, ESP
-    SEH_TRY_WRITE(memory.write_u32(static_cast<GuestAddr>(addr + CTX32_EBP), static_cast<u32>(cpu.gpr.rbp)));
-    SEH_TRY_WRITE(memory.write_u32(static_cast<GuestAddr>(addr + CTX32_EIP), static_cast<u32>(cpu.rip)));
-    SEH_TRY_WRITE(memory.write_u32(static_cast<GuestAddr>(addr + CTX32_EFLAGS), static_cast<u32>(cpu.flags.rflags)));
-    SEH_TRY_WRITE(memory.write_u32(static_cast<GuestAddr>(addr + CTX32_ESP), static_cast<u32>(cpu.gpr.rsp)));
-
-    // CS and SS segment registers
-    SEH_TRY_WRITE(memory.write_u32(static_cast<GuestAddr>(addr + CTX32_SEGCS), 0x1B));
-    SEH_TRY_WRITE(memory.write_u32(static_cast<GuestAddr>(addr + CTX32_SEGSS), 0x23));
-
+    constexpr u32 kHandlerContextFlags =
+        kContext32Control | kContext32Integer | kContext32Segments |
+        kContext32FloatingPoint | kContext32DebugRegisters |
+        kContext32ExtendedRegisters;
+    if (store_context32(memory, addr, cpu, kHandlerContextFlags) !=
+        Context32Status::Ok) {
+        return VoidResult::err(Error::InvalidAddress);
+    }
     return VoidResult::ok();
 }
 
@@ -276,6 +266,33 @@ VoidResult read_context_32(GuestMemory& memory, u32 addr, CpuState& cpu) {
     cpu.gpr.rdi = edi_r.value();
     cpu.rip = eip_r.value();
     cpu.flags = Flags(static_cast<u64>(eflags_r.value()));
+
+    // Resuming restores the floating-point groups the record still selects,
+    // as NtContinue does: whatever x87/SSE state the handler's own code left
+    // behind is replaced by the record's (which the handler may have edited).
+    const u32 context_flags =
+        memory.read_u32(static_cast<GuestAddr>(addr + CTX32_FLAGS)).value_or(0);
+    if ((context_flags & 0x28u) != 0) {  // FLOATING_POINT | EXTENDED_REGISTERS
+        CpuState restored = cpu;
+        switch (load_context32(memory, addr, restored)) {
+        case Context32Status::Ok:
+            cpu.fpu = restored.fpu;
+            cpu.sse = restored.sse;
+            break;
+        case Context32Status::DebugRegistersUnsupported: {
+            static std::atomic<bool> warned{false};
+            if (!warned.exchange(true)) {
+                std::fprintf(stderr,
+                    "[vitreo] UNIMPLEMENTED cpu: an exception handler armed a "
+                    "hardware breakpoint through CONTEXT.Dr7; debug registers "
+                    "are not emulated\n");
+            }
+            break;
+        }
+        case Context32Status::Fault:
+            break;
+        }
+    }
 
     return VoidResult::ok();
 }
@@ -347,14 +364,46 @@ VResult<SehHandlerInfo> read_seh_handler(GuestMemory& memory, u32 frame_addr) {
 
 namespace {
 
-// Immediately below SYNTHETIC_MODULE_BASE_X86 (0x7C000000). Not on the stack —
+// Immediately below SYNTHETIC_MODULE_BASE_X86 (0x7C000000). Not on the stack --
 // Windows rejects EXCEPTION_REGISTRATION_RECORD.Handler values that point into
 // stack. It moves with the module arena so this page does not sit alone in the
 // middle of the guest's address space fragmenting it.
 constexpr GuestAddr kSeh32ProtectorPage = 0x7BFE0000;
 constexpr u32 kSeh32ProtectorPageSize = 0x1000;
 
+struct ProtectorPageStub {
+    GuestAddr offset;
+    const std::uint8_t* bytes;
+    usize size;
+};
+
+constexpr GuestAddr kSeh32UnwindProtectorOffset = sizeof(kSeh32NestedHandler);
+constexpr GuestAddr kSeh32ThreadStartInnerOffset =
+    kSeh32UnwindProtectorOffset + sizeof(kSeh32UnwindProtector);
+constexpr GuestAddr kSeh32ThreadStartOuterOffset =
+    kSeh32ThreadStartInnerOffset + sizeof(kSeh32ThreadStartHandler);
+static_assert(kSeh32ThreadStartOuterOffset + sizeof(kSeh32ThreadStartHandler) <=
+              kSeh32ProtectorPageSize);
+
+// The thread-start handler is mapped twice: the dispatcher tells the inner
+// registration from the outer one by its handler's address.
+constexpr ProtectorPageStub kProtectorPageStubs[] = {
+    {0, kSeh32NestedHandler, sizeof(kSeh32NestedHandler)},
+    {kSeh32UnwindProtectorOffset, kSeh32UnwindProtector,
+     sizeof(kSeh32UnwindProtector)},
+    {kSeh32ThreadStartInnerOffset, kSeh32ThreadStartHandler,
+     sizeof(kSeh32ThreadStartHandler)},
+    {kSeh32ThreadStartOuterOffset, kSeh32ThreadStartHandler,
+     sizeof(kSeh32ThreadStartHandler)},
+};
+
 u32 g_seh32_protector_addr = 0;
+
+u32 protector_page_addr(GuestAddr offset) noexcept {
+    return g_seh32_protector_addr == 0
+               ? 0
+               : g_seh32_protector_addr + static_cast<u32>(offset);
+}
 
 } // namespace
 
@@ -362,15 +411,27 @@ u32 seh32_exception_protector_addr() noexcept {
     return g_seh32_protector_addr;
 }
 
-VoidResult ensure_seh32_exception_protector(GuestMemory& memory) {
-    // Present in THIS guest memory, not merely installed once somewhere.
-    if (g_seh32_protector_addr != 0 &&
-        memory.read_u8(kSeh32ProtectorPage).value_or(0) == kSeh32NestedHandler[0]) {
-        return VoidResult::ok();
-    }
+u32 seh32_unwind_protector_addr() noexcept {
+    return protector_page_addr(kSeh32UnwindProtectorOffset);
+}
 
-    // Generated from the C helper and native Windows behavior measurements.
-    // See tools/oracle_probe/seh32_nested_protector_probe.expected.
+u32 seh32_thread_start_handler_addr() noexcept {
+    return protector_page_addr(kSeh32ThreadStartInnerOffset);
+}
+
+VoidResult ensure_seh32_exception_protector(GuestMemory& memory) {
+    // Present in this guest memory, not merely installed once somewhere.
+    bool present = g_seh32_protector_addr != 0;
+    for (const ProtectorPageStub& stub : kProtectorPageStubs) {
+        present = present &&
+                  memory.read_u8(kSeh32ProtectorPage + stub.offset)
+                          .value_or(0) == stub.bytes[0];
+    }
+    if (present) return VoidResult::ok();
+
+    // Generated from the C helpers and native Windows behavior measurements.
+    // See tools/oracle_probe/seh32_nested_protector_probe.expected and
+    // seh32_dispatch_contract_probe.expected.
 
     auto mapped = memory.map_region(
         kSeh32ProtectorPage, kSeh32ProtectorPageSize,
@@ -383,10 +444,12 @@ VoidResult ensure_seh32_exception_protector(GuestMemory& memory) {
         }
     }
 
-    auto wr = memory.write_bytes(
-        kSeh32ProtectorPage, kSeh32NestedHandler, sizeof(kSeh32NestedHandler));
-    if (wr.is_err()) {
-        return VoidResult::err(std::move(wr).error());
+    for (const ProtectorPageStub& stub : kProtectorPageStubs) {
+        auto wr = memory.write_bytes(kSeh32ProtectorPage + stub.offset,
+                                     stub.bytes, stub.size);
+        if (wr.is_err()) {
+            return VoidResult::err(std::move(wr).error());
+        }
     }
 
     (void)memory.protect_region(
@@ -400,9 +463,9 @@ VoidResult ensure_seh32_exception_protector(GuestMemory& memory) {
 VoidResult install_seh32_nested_execution(
     GuestMemory& memory, CpuState& cpu,
     u32 nested_addr, u32 establisher_frame,
-    Seh32NestedExecution& out) {
+    Seh32NestedExecution& out, u32 protector) {
     out = {};
-    if (nested_addr == 0 || g_seh32_protector_addr == 0) {
+    if (nested_addr == 0 || protector == 0) {
         return VoidResult::err(Error::InvalidArgument);
     }
 
@@ -439,7 +502,7 @@ VoidResult install_seh32_nested_execution(
     SEH_TRY_WRITE(memory.write_u32(
         static_cast<GuestAddr>(nested_addr + 0), previous));
     SEH_TRY_WRITE(memory.write_u32(
-        static_cast<GuestAddr>(nested_addr + 4), g_seh32_protector_addr));
+        static_cast<GuestAddr>(nested_addr + 4), protector));
     SEH_TRY_WRITE(memory.write_u32(
         static_cast<GuestAddr>(nested_addr + 8), establisher_frame));
 
@@ -485,6 +548,33 @@ VoidResult unlink_seh32_nested_execution(
         return VoidResult::err(std::move(next_r).error());
     }
     return write_seh_chain_head(memory, cpu, next_r.value());
+}
+
+VResult<u32> write_seh32_thread_start_frames(GuestMemory& memory,
+                                             u32 outer_addr) {
+    if (auto mapped = ensure_seh32_exception_protector(memory);
+        mapped.is_err()) {
+        return VResult<u32>::err(std::move(mapped).error());
+    }
+    const u32 inner_addr = outer_addr - SEH32_THREAD_START_INNER_BELOW_OUTER;
+    const bool written =
+        memory.write_u32(outer_addr, 0xFFFFFFFFu).is_ok() &&
+        memory.write_u32(outer_addr + 4,
+                         protector_page_addr(kSeh32ThreadStartOuterOffset))
+            .is_ok() &&
+        memory.write_u32(inner_addr, outer_addr).is_ok() &&
+        memory.write_u32(inner_addr + 4, seh32_thread_start_handler_addr())
+            .is_ok();
+    if (!written) return VResult<u32>::err(Error::InvalidArgument);
+    return VResult<u32>::ok(inner_addr);
+}
+
+VoidResult install_seh32_thread_start_frames(GuestMemory& memory,
+                                             GuestAddr teb, u32 outer_addr) {
+    auto inner = write_seh32_thread_start_frames(memory, outer_addr);
+    if (inner.is_err()) return VoidResult::err(std::move(inner).error());
+    SEH_TRY_WRITE(memory.write_u32(teb, inner.value()));
+    return VoidResult::ok();
 }
 
 } // namespace vitreo::cpu

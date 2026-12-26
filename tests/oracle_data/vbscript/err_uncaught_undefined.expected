@@ -1,0 +1,7 @@
+#stdout 0
+
+#stderr 118
+C:\vvbsprobe\scripts\err_uncaught_undefined.vbs(4, 1) Microsoft VBScript runtime error: Variable is undefined: 'b'
+
+
+#exit 0

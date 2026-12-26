@@ -34,6 +34,17 @@ public:
         (void)glyph; (void)width; (void)height; (void)rgba;
         return false;
     }
+
+    /// A command link's glyph (comctl32 BS_COMMANDLINK): the host's own
+    /// right-arrow, or its elevation (shield) symbol for BCM_SETSHIELD, in
+    /// @p rgb (0x00BBGGRR, a COLORREF), fitted into @p width x @p height.
+    /// Straight-alpha RGBA, top row first. False when the host has none.
+    enum class CommandLinkGlyph { Arrow, Shield };
+    [[nodiscard]] virtual bool render_command_link_glyph(CommandLinkGlyph glyph, u32 rgb, i32 width,
+                                                         i32 height, std::vector<u8>& rgba) {
+        (void)glyph; (void)rgb; (void)width; (void)height; (void)rgba;
+        return false;
+    }
 };
 
 } // namespace vitreo::windowing

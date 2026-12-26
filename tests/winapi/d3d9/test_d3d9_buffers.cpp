@@ -14,7 +14,7 @@ using vitreo::winapi::d3d9_test::D3D9ManagerTest;
 TEST_F(D3D9ManagerTest, CreateVertexBufferSucceedsWhenPreferredLockWindowIsFull) {
     // Learn: CreateVertexBuffer returns E_OUTOFMEMORY only when the process
     // cannot allocate. Occupying the preferred 0x50000000–0x60000000 window
-    // must not fail a valid create — lock storage falls back to free user VA.
+    // must not fail a valid create -- lock storage falls back to free user VA.
     ASSERT_TRUE(memory_.map_region(0x50000000ull, 0x10000000ull,
                                    MemoryProtection::ReadWrite)
                     .is_ok());
@@ -53,7 +53,7 @@ TEST_F(D3D9ManagerTest, VertexBufferLockGivesGuestMemoryAndUnlockUploadsIt) {
     ASSERT_EQ(backend_.record.buffer_updates, 1u);
     EXPECT_EQ(backend_.record.last_buffer_update_offset, 32u);
     EXPECT_EQ(backend_.record.last_buffer_update_mode,
-              graphics::BufferWrite::Ordered);
+              ::vitreo::graphics::BufferWrite::Ordered);
     ASSERT_EQ(backend_.record.last_buffer_update.size(), payload.size());
     EXPECT_TRUE(std::equal(payload.begin(), payload.end(),
                            backend_.record.last_buffer_update.begin()));
@@ -88,16 +88,16 @@ TEST_F(D3D9ManagerTest, VertexBufferUnlockNamesTheLockFlagsOrdering) {
     };
     lock_write_unlock(D3DLOCK_NOOVERWRITE, 1);
     EXPECT_EQ(backend_.record.last_buffer_update_mode,
-              graphics::BufferWrite::NoOverwrite);
+              ::vitreo::graphics::BufferWrite::NoOverwrite);
     lock_write_unlock(D3DLOCK_DISCARD, 2);
     EXPECT_EQ(backend_.record.last_buffer_update_mode,
-              graphics::BufferWrite::Discard);
+              ::vitreo::graphics::BufferWrite::Discard);
     lock_write_unlock(D3DLOCK_DISCARD | D3DLOCK_NOOVERWRITE, 3);
     EXPECT_EQ(backend_.record.last_buffer_update_mode,
-              graphics::BufferWrite::Discard);
+              ::vitreo::graphics::BufferWrite::Discard);
     lock_write_unlock(0, 4);
     EXPECT_EQ(backend_.record.last_buffer_update_mode,
-              graphics::BufferWrite::Ordered);
+              ::vitreo::graphics::BufferWrite::Ordered);
     EXPECT_EQ(backend_.record.buffer_updates, 4u);
 }
 
@@ -147,7 +147,7 @@ TEST_F(D3D9ManagerTest, UnlockThatMayRenameWaitsForQueuedDraws) {
     lock(D3DLOCK_DISCARD | D3DLOCK_NOOVERWRITE);
     unlock();
     EXPECT_EQ(backend_.record.last_buffer_update_mode,
-              graphics::BufferWrite::Discard);
+              ::vitreo::graphics::BufferWrite::Discard);
     EXPECT_EQ(backend_.record.draws_finished_at_buffer_update, 2u)
         << "a DISCARD reached the backend while a queued draw was recording";
     mgr_.d3d9_cs_flush();
@@ -159,7 +159,7 @@ TEST_F(D3D9ManagerTest, UnlockThatMayRenameWaitsForQueuedDraws) {
     queued_draw();
     unlock();
     EXPECT_EQ(backend_.record.last_buffer_update_mode,
-              graphics::BufferWrite::Ordered);
+              ::vitreo::graphics::BufferWrite::Ordered);
     EXPECT_EQ(backend_.record.draws_finished_at_buffer_update,
               after_discard + 1)
         << "a plain Unlock did not wait for the draw queued after its Lock";
@@ -201,11 +201,11 @@ TEST_F(D3D9ManagerTest, VertexBufferRepeatedUnlockPublishesEachLock) {
     lock_write_unlock(first);
     ASSERT_EQ(backend_.record.buffer_updates, 1u);
     EXPECT_EQ(backend_.record.last_buffer_update_mode,
-              graphics::BufferWrite::Discard);
+              ::vitreo::graphics::BufferWrite::Discard);
     lock_write_unlock(second);
     ASSERT_EQ(backend_.record.buffer_updates, 2u);
     EXPECT_EQ(backend_.record.last_buffer_update_mode,
-              graphics::BufferWrite::Discard);
+              ::vitreo::graphics::BufferWrite::Discard);
     ASSERT_EQ(backend_.record.last_buffer_update.size(), second.size());
     EXPECT_TRUE(std::equal(second.begin(), second.end(),
                            backend_.record.last_buffer_update.begin()));
@@ -214,7 +214,7 @@ TEST_F(D3D9ManagerTest, VertexBufferRepeatedUnlockPublishesEachLock) {
 TEST_F(D3D9ManagerTest, VertexBufferDiscardRangeUnlockPublishesOnlyLockedRange) {
     // Learn: D3DLOCK_DISCARD discards the entire buffer; unlocked bytes in
     // the new storage are undefined. Unlock still publishes only the
-    // OffsetToLock/SizeToLock range — not a full-buffer snapshot of the
+    // OffsetToLock/SizeToLock range -- not a full-buffer snapshot of the
     // previous contents.
     const auto [factory, device] = create_device();
     ASSERT_EQ(invoke(D3D9InterfaceId::Device, 26,
@@ -249,7 +249,7 @@ TEST_F(D3D9ManagerTest, VertexBufferDiscardRangeUnlockPublishesOnlyLockedRange) 
     ASSERT_EQ(backend_.record.buffer_updates, 2u);
     EXPECT_EQ(backend_.record.last_buffer_update_offset, 32u);
     EXPECT_EQ(backend_.record.last_buffer_update_mode,
-              graphics::BufferWrite::Discard);
+              ::vitreo::graphics::BufferWrite::Discard);
     ASSERT_EQ(backend_.record.last_buffer_update.size(), payload.size());
     EXPECT_TRUE(std::equal(payload.begin(), payload.end(),
                            backend_.record.last_buffer_update.begin()));
@@ -288,7 +288,7 @@ TEST_F(D3D9ManagerTest, VertexBufferRangeUnlockPreservesBytesOutsideLock) {
 
     EXPECT_EQ(backend_.record.last_buffer_update_offset, 16u);
     EXPECT_EQ(backend_.record.last_buffer_update_mode,
-              graphics::BufferWrite::Ordered);
+              ::vitreo::graphics::BufferWrite::Ordered);
     ASSERT_EQ(backend_.record.last_buffer_update.size(), payload.size());
     EXPECT_TRUE(std::equal(payload.begin(), payload.end(),
                            backend_.record.last_buffer_update.begin()));

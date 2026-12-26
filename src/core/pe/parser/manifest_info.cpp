@@ -131,10 +131,26 @@ struct ResourceEntry {
     return manifest_resource(data, pe, std::nullopt);
 }
 
+[[nodiscard]] std::span<const u8> typed_resource(
+    std::span<const u8> data,
+    const ParsedPe& pe,
+    u16 type_id,
+    std::optional<u16> wanted_id,
+    usize max_size) noexcept;
+
 [[nodiscard]] std::span<const u8> manifest_resource(
     std::span<const u8> data,
     const ParsedPe& pe,
     std::optional<u16> wanted_id) noexcept {
+    return typed_resource(data, pe, kManifestResourceType, wanted_id, kMaxManifestSize);
+}
+
+[[nodiscard]] std::span<const u8> typed_resource(
+    std::span<const u8> data,
+    const ParsedPe& pe,
+    u16 type_id,
+    std::optional<u16> wanted_id,
+    usize max_size) noexcept {
     if (pe.num_data_directories <= DIR_RESOURCE) return {};
     const auto& directory = pe.data_directories[DIR_RESOURCE];
     if (directory.VirtualAddress == 0 || directory.Size < 16) return {};
@@ -152,7 +168,7 @@ struct ResourceEntry {
     ResourceEntry type;
     if (!find_id_entry(
             data, resource_base, resource_size, 0,
-            kManifestResourceType, type) ||
+            type_id, type) ||
         (type.value & kDirectoryBit) == 0) {
         return {};
     }
@@ -183,7 +199,7 @@ struct ResourceEntry {
     u32 data_size = 0;
     if (!read_u32(data, data_entry, data_rva) ||
         !read_u32(data, data_entry + 4, data_size) ||
-        data_size == 0 || data_size > kMaxManifestSize) {
+        data_size == 0 || data_size > max_size) {
         return {};
     }
     const auto offset_result = pe.rva_to_file_offset(data_rva);
@@ -371,6 +387,10 @@ RequestedExecutionLevel pe_requested_execution_level(
     return parse_manifest_execution_level(first_manifest(pe_data, pe));
 }
 
+bool pe_has_manifest(std::span<const u8> pe_data, const ParsedPe& pe) noexcept {
+    return !first_manifest(pe_data, pe).empty();
+}
+
 bool parse_manifest_supports_windows_10(
     std::span<const u8> manifest) noexcept {
     if (manifest.empty() || manifest.size() > kMaxManifestSize) return false;
@@ -525,6 +545,51 @@ std::span<const u8> pe_manifest_resource(
     const ParsedPe& pe,
     u16 resource_id) noexcept {
     return manifest_resource(pe_data, pe, resource_id);
+}
+
+std::span<const u8> pe_resource_by_id(
+    std::span<const u8> pe_data,
+    const ParsedPe& pe,
+    u16 type_id,
+    u16 resource_id) noexcept {
+    return typed_resource(pe_data, pe, type_id, resource_id, pe_data.size());
+}
+
+std::optional<u16> pe_first_manifest_resource_id(
+    std::span<const u8> pe_data,
+    const ParsedPe& pe) noexcept {
+    if (pe.num_data_directories <= DIR_RESOURCE) return std::nullopt;
+    const auto& directory = pe.data_directories[DIR_RESOURCE];
+    if (directory.VirtualAddress == 0 || directory.Size < 16) return std::nullopt;
+    const auto base_result = pe.rva_to_file_offset(directory.VirtualAddress);
+    if (base_result.is_err()) return std::nullopt;
+    const usize resource_base = base_result.value();
+    const usize resource_size = directory.Size;
+    if (resource_base >= pe_data.size() || resource_size > pe_data.size() - resource_base) {
+        return std::nullopt;
+    }
+    ResourceEntry type;
+    if (!find_id_entry(pe_data, resource_base, resource_size, 0, kManifestResourceType, type) ||
+        (type.value & kDirectoryBit) == 0) {
+        return std::nullopt;
+    }
+    usize entries = 0;
+    usize count = 0;
+    if (!directory_entries(pe_data, resource_base, resource_size, type.value & ~kDirectoryBit,
+                           entries, count)) {
+        return std::nullopt;
+    }
+    // Integer-named entries follow the named ones in ascending order (PE
+    // format "Resource Directory Table"); the lowest is the first of them.
+    std::optional<u16> lowest;
+    for (usize index = 0; index < count; ++index) {
+        ResourceEntry entry;
+        if (!read_entry(pe_data, entries + index * 8, entry)) return std::nullopt;
+        if ((entry.name & kDirectoryBit) != 0) continue;  // a string name
+        const u16 id = static_cast<u16>(entry.name);
+        if (!lowest || id < *lowest) lowest = id;
+    }
+    return lowest;
 }
 
 std::vector<std::string> pe_private_assemblies(

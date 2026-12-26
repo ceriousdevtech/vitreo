@@ -14,7 +14,7 @@ namespace vitreo::winapi::d3d11_test {
 namespace {
 
 // ---------------------------------------------------------------------------
-// Queries and predication (area 10). Every expected HRESULT and value is a
+// Queries and predication. Every expected HRESULT and value is a
 // line of tools/oracle_probe/d3d11_a10_queries_probe.expected or
 // d3d11_a10_query_rules_probe.expected (Windows, WARP), or a D3D11.3 rule
 // cited where it is used.
@@ -633,7 +633,7 @@ TEST_F(D3D11QueryTest, PipelineStatisticsCountOnTheCpuAndTheGpuTimeline) {
     // everything else 0 -- D3D11.3 16.9.1: a NULL pixel shader with depth
     // and stencil disabled disables rasterization, so CInvocations,
     // CPrimitives and PSInvocations do not move.
-    // D3D11_DEPTH_STENCIL_DESC: DepthEnable FALSE, WriteMask ALL, LESS,
+    // D3D11_DEPTH_STENCIL_DESC: DepthEnable FALSE, WriteMask all, LESS,
     // StencilEnable FALSE, masks 0xFF, faces KEEP/KEEP/KEEP/ALWAYS.
     const std::array<u32, 13> dss{0, 1, 2, 0, 0xFFFF, 1, 1, 1, 8, 1, 1, 1, 8};
     ASSERT_TRUE(memory.write_bytes(
@@ -680,7 +680,7 @@ TEST_F(D3D11QueryTest, PipelineStatisticsCountOnTheCpuAndTheGpuTimeline) {
               std::string::npos);
     ASSERT_GT(backend.state.dispatched_entries.size(), dispatches);
     EXPECT_EQ(backend.state.dispatched_entries.back(),
-              graphics::kStatsPrimitivesEntryPoint);
+              ::vitreo::graphics::kStatsPrimitivesEntryPoint);
     EXPECT_EQ(get(stats, DATA, 88, 1), 1u) << "S_FALSE until the GPU retired";
     backend.state.completed_gen = backend.state.recording_gen;
     ASSERT_EQ(get(stats, DATA, 88), d3d11::S_OK);

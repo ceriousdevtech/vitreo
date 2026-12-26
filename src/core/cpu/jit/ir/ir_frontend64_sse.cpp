@@ -9,37 +9,19 @@
 /// their original order (ir_frontend64.cpp).
 
 #include "ir_frontend_internal.hpp"
+#include "core/cpu/jit/core_jit_switches.hpp"
+#include "core/math/host_fenv.hpp"
 
 namespace vitreo::cpu::jit::ir {
 
-FamilyVerdict try_long_mode_sse(
-    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip) {
+namespace {
+
+FamilyVerdict try_long_mode_sse_bitwise(
+    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
+    bool sse64) {
     InsnVerdict verdict{false, DeclineReason::UnsupportedOpcode};
     const auto& px = insn.prefixes;
-    // Long-mode SSE, register-register forms (M13a).
-    //
-    // Two shapes, and between them 21 of Appendix C's identifiers:
-    //
-    //   128-bit BITWISE  -- XORPS/XORPD/PXOR, ANDPS/ANDPD/PAND, ORPS/ORPD/POR.
-    //       The single-precision, double-precision and integer spellings
-    //       compute the same 128 bits; they differ only in the exception class
-    //       a MISALIGNED memory operand would raise, which a register-register
-    //       form cannot reach. So one lowering serves all three.
-    //   128-bit COPY     -- MOVAPS/MOVAPD/MOVDQA/MOVDQU/MOVUPS/MOVUPD, both
-    //       directions. Aligned and unaligned differ only in that same
-    //       alignment check, and between registers there is no address.
-    //
-    // Register-register only. A 128-bit memory operand additionally has to
-    // model the alignment #GP for the aligned spellings, and would put a
-    // vector value across a faultable access -- which the backend refuses,
-    // because V0-V7 are caller-saved and the fault handler saves no vector
-    // state at all.
     {
-        // `VITREO_JIT_IR_SSE` bit 3 drops this whole tranche without giving up
-        // Tier 1 -- the same escape hatch the 32-bit SSE forms have. When an
-        // SSE lowering is suspected of breaking a guest, "which one" is the
-        // first question and a game launch is the measurement.
-        const bool sse64 = sse_form_enabled(8);
         Op vbitwise = Op::VXor;   // overwritten below; `have_bitwise` gates it
         bool have_bitwise = false;
 
@@ -86,7 +68,16 @@ FamilyVerdict try_long_mode_sse(
             }
             return verdict;
         }
+    }
+    return std::nullopt;
+}
 
+FamilyVerdict try_long_mode_sse_pack(
+    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
+    bool sse64) {
+    InsnVerdict verdict{false, DeclineReason::UnsupportedOpcode};
+    const auto& px = insn.prefixes;
+    {
         // PACKSSWB / PACKSSDW / PACKUSWB: narrow both sources one element
         // size with saturation, destination into the LOW half and source into
         // the high half. `vec_elem` is the SOURCE size, which is what the
@@ -131,10 +122,18 @@ FamilyVerdict try_long_mode_sse(
             }
             return verdict;
         }
+    }
+    return std::nullopt;
+}
 
+FamilyVerdict try_long_mode_sse_shift_imm(
+    IrBuilder& builder, const DecodedInstruction& insn, bool sse64) {
+    InsnVerdict verdict{false, DeclineReason::UnsupportedOpcode};
+    const auto& px = insn.prefixes;
+    {
         // Element-wise shifts by a compile-time count.
         //
-        // x86 does NOT mask the count: a count at or past the element width
+        // x86 does not mask the count: a count at or past the element width
         // shifts every bit out, so the result is all zeros for the logical
         // forms and all sign bits for the arithmetic one. ARM64's shift-by-
         // immediate encodings cannot express those counts at all, so the
@@ -180,7 +179,16 @@ FamilyVerdict try_long_mode_sse(
             }
             return verdict;
         }
+    }
+    return std::nullopt;
+}
 
+FamilyVerdict try_long_mode_sse_packed_int(
+    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
+    bool sse64) {
+    InsnVerdict verdict{false, DeclineReason::UnsupportedOpcode};
+    const auto& px = insn.prefixes;
+    {
         // Element-wise packed integer forms. The guest opcode names both the
         // operation and the element width; the width becomes a field on the
         // op rather than eight more opcodes, so the lowering picks a NEON size
@@ -287,7 +295,16 @@ FamilyVerdict try_long_mode_sse(
             }
             return verdict;
         }
+    }
+    return std::nullopt;
+}
 
+FamilyVerdict try_long_mode_sse_abs(
+    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
+    bool sse64) {
+    InsnVerdict verdict{false, DeclineReason::UnsupportedOpcode};
+    const auto& px = insn.prefixes;
+    {
         // PABSB/PABSW/PABSD (SSSE3). Unary: unlike every form above, the
         // destination is not also a source, so it is read only to be written.
         // The one case worth stating is the most negative element -- x86
@@ -324,7 +341,16 @@ FamilyVerdict try_long_mode_sse(
             }
             return verdict;
         }
+    }
+    return std::nullopt;
+}
 
+FamilyVerdict try_long_mode_sse_copy(
+    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
+    bool sse64) {
+    InsnVerdict verdict{false, DeclineReason::UnsupportedOpcode};
+    const auto& px = insn.prefixes;
+    {
         bool vcopy = false;
         bool aligned16 = false;
         // F3 is a MANDATORY prefix on MOVDQU, not a repeat: the decoder has
@@ -390,6 +416,154 @@ FamilyVerdict try_long_mode_sse(
         }
     }
     return std::nullopt;
+}
+
+
+// VITREO_JIT_IR_SSE_SD: scalar-double MOVSD (all three forms), ADDSD/SUBSD/
+// MULSD (xmm, xmm/m64) and CVTSI2SD (xmm, r/m32/64). On bigcode these were
+// the first blocker of ~4,000 of ~30,000 tier-1 attempts (MOVSD 3017, MULSD
+// 687, CVTSI2SD 342), so whole hot functions stayed on stencils.
+//
+// ADD/SUB/MUL are host FADD/FSUB/FMUL. Their result bits equal x86's except
+// for NaN selection (Intel SDM Vol. 1 4.8.3.4), which FPCR.AH makes x86's;
+// without AH (pre-FEAT_AFP hosts) the forms decline and the stencil path's
+// cold NaN arm stays the reference. A memory source is loaded before any
+// vector value exists: no vector may be live across a faultable access.
+FamilyVerdict try_long_mode_sse_scalar_sd(
+    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip) {
+    Op fop = Op::FAddSd;
+    bool arith = false, cvt = false, mov_load = false, mov_store = false;
+    switch (insn.opcode) {
+    case Opcode::MOVSD_XMM_XMMM64: mov_load = true; break;
+    case Opcode::MOVSD_XMMM64_XMM: mov_store = true; break;
+    case Opcode::ADDSD_XMM_XMMM64: fop = Op::FAddSd; arith = true; break;
+    case Opcode::SUBSD_XMM_XMMM64: fop = Op::FSubSd; arith = true; break;
+    case Opcode::MULSD_XMM_XMMM64: fop = Op::FMulSd; arith = true; break;
+    case Opcode::CVTSI2SD_XMM_RM32:
+    case Opcode::CVTSI2SD_XMM_RM64: cvt = true; break;
+    default: return std::nullopt;
+    }
+    InsnVerdict verdict{false, DeclineReason::UnsupportedOpcode};
+    if (!switches::core_jit::jit_ir_sse_sd.read_now()) return verdict;
+    if ((arith || cvt) && !math::sse_alternate_nan_handling()) return verdict;
+    const auto& px = insn.prefixes;
+    verdict.reason = DeclineReason::UnsupportedOperand;
+    if (px.lock || px.rep || px.vex || px.evex || insn.operand_count < 2)
+        return verdict;
+    const auto& dst = insn.operands[0];
+    const auto& src = insn.operands[1];
+    if (mov_store) {
+        if (!is_xmm(src) || src.reg >= 16) return verdict;
+        if (is_xmm(dst)) {
+            // MOVSD xmm, xmm (0F 11 form): same as the 0F 10 register form.
+            if (dst.reg >= 16) return verdict;
+            const ValueId lo = builder.xmm_read(static_cast<u8>(src.reg));
+            const ValueId d = builder.xmm_read(static_cast<u8>(dst.reg));
+            builder.xmm_write(static_cast<u8>(dst.reg),
+                              builder.v_insert_low64(d, lo));
+            return {true, DeclineReason::None};
+        }
+        if (dst.type != OperandType::Mem64) return verdict;
+        const ValueId address =
+            build_long_mode_ea(builder, dst.mem, next_rip, px.address_size);
+        if (address == kInvalidValue) return verdict;
+        const ValueId v = builder.xmm_read(static_cast<u8>(src.reg));
+        builder.store(Type::I64, address, builder.v_low64(v), kMemFaultState);
+        return {true, DeclineReason::None};
+    }
+    if (!is_xmm(dst) || dst.reg >= 16) return verdict;
+    const u8 d_idx = static_cast<u8>(dst.reg);
+    if (cvt) {
+        const Type w = insn.opcode == Opcode::CVTSI2SD_XMM_RM64 ? Type::I64
+                                                                 : Type::I32;
+        ValueId n = kInvalidValue;
+        if (is_xmm(src)) return verdict;
+        if (src.type == OperandType::Reg32 || src.type == OperandType::Reg64) {
+            if ((w == Type::I64) != (src.type == OperandType::Reg64))
+                return verdict;
+            n = builder.gpr_read(GuestReg{static_cast<u8>(src.reg), w});
+        } else if (src.type == (w == Type::I64 ? OperandType::Mem64
+                                               : OperandType::Mem32)) {
+            const ValueId address =
+                build_long_mode_ea(builder, src.mem, next_rip, px.address_size);
+            if (address == kInvalidValue) return verdict;
+            n = builder.load(w, address, kMemFaultState);
+        } else {
+            return verdict;
+        }
+        const ValueId d = builder.xmm_read(d_idx);
+        builder.xmm_write(d_idx, builder.cvt_si2sd(d, n, w));
+        return {true, DeclineReason::None};
+    }
+    // MOVSD load / ADDSD / SUBSD / MULSD: source first (a load must not run
+    // with a vector value live).
+    ValueId b = kInvalidValue;
+    bool loaded = false;
+    if (is_xmm(src)) {
+        if (src.reg >= 16) return verdict;
+    } else if (src.type == OperandType::Mem64) {
+        const ValueId address =
+            build_long_mode_ea(builder, src.mem, next_rip, px.address_size);
+        if (address == kInvalidValue) return verdict;
+        b = builder.v_zext64(builder.load(Type::I64, address, kMemFaultState));
+        loaded = true;
+    } else {
+        return verdict;
+    }
+    if (mov_load) {
+        if (loaded) {
+            builder.xmm_write(d_idx, b);  // the load form zeroes 127:64
+        } else {
+            const ValueId lo = builder.xmm_read(static_cast<u8>(src.reg));
+            const ValueId d = builder.xmm_read(d_idx);
+            builder.xmm_write(d_idx, builder.v_insert_low64(d, lo));
+        }
+        return {true, DeclineReason::None};
+    }
+    if (!loaded) b = builder.xmm_read(static_cast<u8>(src.reg));
+    const ValueId a = builder.xmm_read(d_idx);
+    builder.xmm_write(d_idx, builder.fscalar_sd(fop, a, b));
+    return {true, DeclineReason::None};
+}
+
+}  // namespace
+
+FamilyVerdict try_long_mode_sse(
+    IrBuilder& builder, const DecodedInstruction& insn, u64 next_rip,
+    ValueId& live_flags) {
+    // Long-mode SSE, register-register forms (M13a).
+    //
+    // Two shapes, and between them 21 of Appendix C's identifiers:
+    //
+    //   128-bit BITWISE  -- XORPS/XORPD/PXOR, ANDPS/ANDPD/PAND, ORPS/ORPD/POR.
+    //       The single-precision, double-precision and integer spellings
+    //       compute the same 128 bits; they differ only in the exception class
+    //       a MISALIGNED memory operand would raise, which a register-register
+    //       form cannot reach. So one lowering serves all three.
+    //   128-bit COPY     -- MOVAPS/MOVAPD/MOVDQA/MOVDQU/MOVUPS/MOVUPD, both
+    //       directions. Aligned and unaligned differ only in that same
+    //       alignment check, and between registers there is no address.
+    //
+    // Register-register only. A 128-bit memory operand additionally has to
+    // model the alignment #GP for the aligned spellings, and would put a
+    // vector value across a faultable access -- which the backend refuses,
+    // because V0-V7 are caller-saved and the fault handler saves no vector
+    // state at all.
+    //
+    // `VITREO_JIT_IR_SSE` bit 3 drops this whole tranche without giving up
+    // Tier 1 -- the same escape hatch the 32-bit SSE forms have. When an
+    // SSE lowering is suspected of breaking a guest, "which one" is the
+    // first question and a game launch is the measurement.
+    const bool sse64 = sse_form_enabled(8);
+    if (auto v = try_long_mode_sse_bitwise(builder, insn, next_rip, sse64)) return v;
+    if (auto v = try_long_mode_sse_pack(builder, insn, next_rip, sse64)) return v;
+    if (auto v = try_long_mode_sse_shift_imm(builder, insn, sse64)) return v;
+    if (auto v = try_long_mode_sse_packed_int(builder, insn, next_rip, sse64)) return v;
+    if (auto v = try_long_mode_sse_abs(builder, insn, next_rip, sse64)) return v;
+    if (auto v = try_long_mode_sse_copy(builder, insn, next_rip, sse64)) return v;
+    if (auto v = try_long_mode_sse_scalar_sd(builder, insn, next_rip)) return v;
+    if (!sse64) return std::nullopt;
+    return try_long_mode_sse_fp(builder, insn, next_rip, live_flags);
 }
 
 }  // namespace vitreo::cpu::jit::ir

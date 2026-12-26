@@ -5,12 +5,11 @@
 /// @brief Emitted-ARM64 code-quality telemetry: how many ARM instructions each
 ///        x86 instruction costs, and a raw dump of one block's emitted words.
 ///
-/// Why this exists (.docs/jit-profile-2026-08-22.md): delegation is 0%, flag
-/// materialization is ~1 per 8M-iteration run, and `sample` puts 95-100% of
-/// guest thread time inside JIT-emitted ARM64. The entire remaining gap to
-/// the host x86 runner is therefore *emitted code quality* — and nothing in the tree
-/// measured it. `VITREO_JIT_COVERAGE` answers "did we lower it natively?";
-/// this answers "how expensively?".
+/// Why this exists: delegation is 0%, flag materialization is ~1 per 8M-iteration
+/// run, and `sample` puts 95-100% of guest thread time inside JIT-emitted ARM64. The
+/// entire remaining gap to the host x86 runner is therefore *emitted code quality* --
+/// and nothing in the tree measured it. `VITREO_JIT_COVERAGE` answers "did we lower
+/// it natively?"; this answers "how expensively?".
 ///
 /// Two env vars, both off by default and both zero-cost when unset:
 ///
@@ -29,7 +28,7 @@
 ///
 ///  * **Executions are dispatcher-observed.** A block reached through an inline
 ///    block link (`stage_b1_inline_block_link.cpp`) never returns to
-///    `JitCompiler::execute`, so its hops are not counted — same blind spot as
+///    `JitCompiler::execute`, so its hops are not counted -- same blind spot as
 ///    `jit_coverage` and `hot_block_dump`, and it matters most on exactly the
 ///    tight self-linking loops the bench kernels use. Execution counts are a
 ///    LOWER bound; the ARM-per-x86 ratios are exact regardless, because they
@@ -62,7 +61,7 @@ namespace detail {
 /// `_tlv_get_addr` for its guard, and these are read once per dispatched
 /// block and once per compiled instruction. Keeping the gate in the header
 /// also removes a cross-TU call from the disabled path, which is the whole
-/// point — see jit_coverage.hpp for the same treatment.
+/// point -- see jit_coverage.hpp for the same treatment.
 extern std::atomic<int> g_enabled;       ///< -1 unknown, 0 off, 1 on
 extern std::atomic<int> g_report;        ///< VITREO_JIT_STATS specifically
 extern std::atomic<u32> g_disasm_count;  ///< VITREO_JIT_DISASM target count

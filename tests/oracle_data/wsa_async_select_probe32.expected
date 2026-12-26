@@ -1,0 +1,142 @@
+== x86
+window ok=1
+-- before WSAStartup
+pre_startup ret=ffffffff err=0000276d
+-- argument errors
+invalid_socket ret=ffffffff err=00002736
+bogus_socket ret=ffffffff err=00002736
+null_hwnd_events ret=ffffffff err=00002726
+null_hwnd_cancel ret=ffffffff err=00002726
+bogus_hwnd_events ret=ffffffff err=00002726
+bogus_hwnd_cancel ret=ffffffff err=00002726
+msg0_events ret=00000000 err=00000000
+high_bits ret=ffffffff err=00002726
+all_bits ret=00000000 err=00000000
+over_bits ret=ffffffff err=00002726
+pump unconnected_all_bits
+fionbio0_while_selected ret=ffffffff err=00002726
+cancel ret=00000000 err=00000000
+fionbio0_after_cancel ret=00000000 err=00000000
+select_again ret=00000000 err=00000000
+event_cancel_also_clears ret=00000000 err=00000000
+fionbio0_after_event_cancel ret=00000000 err=00000000
+-- tcp
+listener_select ret=00000000 err=00000000
+pump listener_idle
+client_select ret=00000000 err=00000000
+pump client_unconnected
+client_connect ret=ffffffff err=00002733
+pump after_connect
+  msg WM_SOCK listener event=0008 error=0000 lparam_hi32=00000000
+  msg WM_SOCK client event=0010 error=0000 lparam_hi32=00000000
+  msg WM_SOCK client event=0002 error=0000 lparam_hi32=00000000
+accepted ok=1
+pump after_accept
+  msg WM_SOCK accepted event=0002 error=0000 lparam_hi32=00000000
+accepted_recv_empty_nonblocking ret=ffffffff err=00002733
+client_send5 ret=00000005 err=00000000
+pump after_send5
+  msg WM_SOCK accepted event=0001 error=0000 lparam_hi32=00000000
+client_send3_no_recv ret=00000003 err=00000000
+pump after_send3_without_recv
+accepted_recv2 ret=00000002 err=00000000
+pump after_recv2
+  msg WM_SOCK accepted event=0001 error=0000 lparam_hi32=00000000
+accepted_recv_rest ret=00000006 err=00000000
+pump after_recv_rest
+accepted_recv_empty ret=ffffffff err=00002733
+pump after_recv_empty
+client_send_oob ret=00000001 err=00000000
+pump after_oob
+accepted_recv_oob ret=00000001 err=00000000
+pump after_recv_oob
+accepted_reselect_msg2 ret=00000000 err=00000000
+pump after_reselect
+client_send_x ret=00000001 err=00000000
+pump after_send_x_msg2
+  msg WM_SOCK2 accepted event=0001 error=0000 lparam_hi32=00000000
+accepted_recv_x ret=00000001 err=00000000
+accepted_event_select ret=00000000 err=00000000
+client_send_y ret=00000001 err=00000000
+pump after_event_select_send
+event_record events=00000001
+accepted_recv_y ret=00000001 err=00000000
+accepted_back_to_async ret=00000000 err=00000000
+pump after_back_to_async
+  msg WM_SOCK accepted event=0002 error=0000 lparam_hi32=00000000
+client_shutdown_send ret=00000000 err=00000000
+pump after_client_shutdown
+  msg WM_SOCK accepted event=0020 error=0000 lparam_hi32=00000000
+accepted_recv_eof ret=00000000 err=00000000
+pump after_recv_eof
+accepted_send_back ret=00000003 err=00000000
+pump after_send_back
+  msg WM_SOCK client event=0001 error=0000 lparam_hi32=00000000
+client_recv_bye ret=00000003 err=00000000
+pump after_accepted_close
+  msg WM_SOCK client event=0020 error=0000 lparam_hi32=00000000
+client_recv_after_peer_close ret=00000000 err=00000000
+pump after_client_recv_eof
+pump after_client_close
+-- abortive
+abort_client_select ret=00000000 err=00000000
+pump abort_connect
+  msg WM_SOCK listener event=0008 error=0000 lparam_hi32=00000000
+  msg WM_SOCK abort_client event=0010 error=0000 lparam_hi32=00000000
+pump abort_accept
+  msg WM_SOCK abort_server event=0002 error=0000 lparam_hi32=00000000
+pump abort_after_reset
+  msg WM_SOCK abort_client event=0020 error=2745 lparam_hi32=00000000
+pump after_listener_close
+-- refused
+refused_select ret=00000000 err=00000000
+refused_connect ret=ffffffff err=00002733
+pump refused_wait
+  msg WM_SOCK refused event=0010 error=274d lparam_hi32=00000000
+-- udp
+udp_unbound_select ret=00000000 err=00000000
+pump udp_unbound
+  msg WM_SOCK udp2 event=0002 error=0000 lparam_hi32=00000000
+udp_bound_select ret=00000000 err=00000000
+pump udp_bound
+  msg WM_SOCK udp1 event=0002 error=0000 lparam_hi32=00000000
+udp_sendto ret=00000002 err=00000000
+pump udp_after_sendto
+  msg WM_SOCK udp1 event=0001 error=0000 lparam_hi32=00000000
+udp_recv ret=00000002 err=00000000
+pump udp_after_recv
+udp2_connect ret=00000000 err=00000000
+pump udp_after_connect
+  msg WM_SOCK udp2 event=0002 error=0000 lparam_hi32=00000000
+udp1_reselect_write ret=00000000 err=00000000
+pump udp_after_reselect_write
+  msg WM_SOCK udp1 event=0002 error=0000 lparam_hi32=00000000
+udp1_reselect_write_again ret=00000000 err=00000000
+pump udp_after_reselect_write_again
+  msg WM_SOCK udp1 event=0002 error=0000 lparam_hi32=00000000
+-- reselect write on a connected stream
+blocking_connect ret=00000000 err=00000000
+connected_select_write ret=00000000 err=00000000
+pump connected_select_write
+  msg WM_SOCK blocking_client event=0002 error=0000 lparam_hi32=00000000
+connected_select_write_again ret=00000000 err=00000000
+pump connected_select_write_again
+  msg WM_SOCK blocking_client event=0002 error=0000 lparam_hi32=00000000
+server_send ret=00000002 err=00000000
+pump pending_data
+  msg WM_SOCK blocking_client event=0001 error=0000 lparam_hi32=00000000
+connected_select_read_with_data ret=00000000 err=00000000
+pump select_with_data
+  msg WM_SOCK blocking_client event=0001 error=0000 lparam_hi32=00000000
+select_zero_events ret=00000000 err=00000000
+fionbio0_after_zero_events ret=00000000 err=00000000
+select_close_after_peer_close_setup ret=00000000 err=00000000
+pump peer_closed_with_data
+  msg WM_SOCK blocking_client event=0001 error=0000 lparam_hi32=00000000
+  msg WM_SOCK blocking_client event=0020 error=0000 lparam_hi32=00000000
+recv_pending ret=00000002 err=00000000
+pump after_recv_pending
+reselect_after_close ret=00000000 err=00000000
+pump reselect_after_close
+  msg WM_SOCK blocking_client event=0020 error=0000 lparam_hi32=00000000
+pump final

@@ -6,20 +6,24 @@
 
 #include "winapi/user32/user32_ext.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 #include "winapi/user32/dialogs/dialog.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 void User32ExtManager::impl_DialogBoxIndirectParamA(Marshaler& m) {
     // DLGTEMPLATE and DLGTEMPLATEEX store their strings as UTF-16 for both
     // entry points, so the ANSI and Unicode functions share the same parser.
+    // A #32770 dialog it creates is an ANSI window.
+    t_dialog_api_ansi = true;
     impl_DialogBoxIndirectParamW(m);
+    t_dialog_api_ansi = false;
 }
 
 void User32ExtManager::impl_DialogBoxIndirectParamW(Marshaler& m) {
-    const u32 hinstance = static_cast<u32>(m.arg(0));
+    // HINSTANCE is pointer-sized: an x64 module base does not fit 32 bits.
+    const u64 hinstance = m.arg(0);
     const GuestAddr template_ptr = m.arg_ptr(1);
     const auto parent = static_cast<windowing::HWND>(m.arg(2));
     const u64 dlgproc = m.arg(3);
@@ -52,9 +56,9 @@ void User32ExtManager::impl_DialogBoxIndirectParamW(Marshaler& m) {
         });
 
     VITREO_TRACE(
-        "[u32ext] DialogBoxIndirectParam hinst=0x%x template=0x%llx "
+        "[u32ext] DialogBoxIndirectParam hinst=0x%llx template=0x%llx "
         "parent=0x%x dlgproc=0x%llx init=0x%llx\n",
-        hinstance,
+        static_cast<unsigned long long>(hinstance),
         static_cast<unsigned long long>(template_ptr),
         parent,
         static_cast<unsigned long long>(dlgproc),
@@ -66,10 +70,11 @@ void User32ExtManager::impl_DialogBoxIndirectParamW(Marshaler& m) {
         parent,
         dlgproc,
         init_param,
-        true);
+        true,
+        &m);
     VITREO_TRACE("[u32ext] DialogBoxIndirectParam -> %lld\n", static_cast<long long>(result));
     m.set_return(m.cpu_is_64bit() ? static_cast<u64>(result)
                                   : static_cast<u64>(static_cast<u32>(result)));
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

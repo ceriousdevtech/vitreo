@@ -15,6 +15,9 @@ bool DxbcTranslator::emit_resource_variables() {
     // Every declared binding's descriptor set and binding (the register
     // remap), and the refusal of the D3D11-register options a descriptor-
     // table translation cannot honour.
+    if (m_options.typed_uav_uint_views || m_options.legacy_typed_buffer_atomics) {
+        m_uav_atomic_slots = scan_uav_atomics();
+    }
     if (!resolve_bindings()) return false;
     std::map<u32, u32> declared_cbuffers = scan_constant_buffers();
     auto [declared_textures, declared_return_tokens, declared_samplers] =
@@ -24,81 +27,7 @@ bool DxbcTranslator::emit_resource_variables() {
                                         declared_samplers)) {
         return false;
     }
-    // StructuredBuffer SRVs. A t# register can name either a texture or a
-    // structured buffer; a buffer is a SPIR-V storage buffer, not an image.
-    // Microsoft Learn (StructuredBuffer): the element type is opaque to the
-    // shader ISA — ld_structured addresses it as element index * stride +
-    // byte offset — so a runtime array of 32-bit words is the exact model.
-    // Descriptor set 1 is the t# namespace, shared with textures; the two do
-    // not collide because a slot is one or the other.
-    const auto emit_buffer_srv_variable = [&](u32 slot, const char* suffix) {
-        const u32 words_ty = m_builder.emit_type_runtime_array(m_type_uint);
-        m_builder.emit_decorate(words_ty, SpvDecoration::ArrayStride, 4);
-        const u32 struct_ty = m_builder.emit_type_struct({words_ty});
-        m_builder.emit_decorate(struct_ty, SpvDecoration::Block);
-        m_builder.emit_member_decorate(struct_ty, 0, SpvDecoration::Offset, 0);
-        // An SRV is read-only by definition; saying so lets the backend place
-        // it in a read-only binding and keeps SPIRV-Cross from emitting a
-        // writable Metal pointer.
-        m_builder.emit_member_decorate(struct_ty, 0,
-                                       SpvDecoration::NonWritable);
-        const u32 ptr_ty = m_builder.emit_type_pointer(
-            SpvStorageClass::StorageBuffer, struct_ty);
-        return declare_resource(DxbcRegisterClass::ShaderResource, slot,
-                                ptr_ty, SpvStorageClass::StorageBuffer,
-                                DescriptorKind::StorageBuffer,
-                                "t" + std::to_string(slot) + suffix);
-    };
-    for (const auto& [slot, stride] : scan_structured_srvs()) {
-        const u32 var_id = emit_buffer_srv_variable(slot, "_structured");
-        if (var_id == 0) return false;
-        m_structured_srv_vars[slot] = var_id;
-        m_structured_srv_strides[slot] = stride;
-        // The t# high-water is what sizes the descriptor table. A buffer that
-        // is emitted here but omitted from that list leaves a hole, and
-        // argument-buffer padding aborts on the missing index.
-        m_result.texture_bindings.push_back(
-            {"t" + std::to_string(slot), 5, slot, 1, 0, 0});
-    }
-    // Learn (ByteAddressBuffer): a raw buffer has no element type and no
-    // format — it is addressed by byte offset and read as 32-bit words, which
-    // is precisely a storage buffer of words. Nothing needs decoding, so
-    // unlike a typed buffer it is not a texture.
-    if (!declare_acceleration_structures()) return false;
-    for (const u32 slot : scan_raw_srvs()) {
-        if (m_structured_srv_vars.contains(slot)) continue;
-        const u32 var_id = emit_buffer_srv_variable(slot, "_raw");
-        if (var_id == 0) return false;
-        m_raw_srv_vars[slot] = var_id;
-        m_result.texture_bindings.push_back(
-            {"t" + std::to_string(slot), 7, slot, 1, 0, 0});
-    }
-    // Typed buffer SRVs (`Buffer<T>`, dcl_resource_buffer / RDEF dimension 1)
-    // are *not* storage buffers. Learn (Buffer): one element is one texel of
-    // the view's DXGI format, which the shader cannot see — the declaration
-    // records only the scalar return type. Modelling it as a sampled image
-    // with Dim=Buffer hands the element size and the format decode to the
-    // hardware, which is what Metal's `texture_buffer<T>` does natively.
-    const auto emit_typed_buffer_srv = [&](u32 slot, u32 return_type) {
-        if (m_typed_buffer_srv_vars.contains(slot)) return true;
-        m_builder.emit_capability(SpvCapability::SampledBuffer);
-        const u32 ptr_type = return_type == 4u
-            ? m_type_ptr_uniform_constant_buffer_image_uint
-            : return_type == 3u
-                ? m_type_ptr_uniform_constant_buffer_image_int
-                : m_type_ptr_uniform_constant_buffer_image_float;
-        const u32 var_id = declare_resource(
-            DxbcRegisterClass::ShaderResource, slot, ptr_type,
-            SpvStorageClass::UniformConstant,
-            DescriptorKind::UniformTexelBuffer,
-            "t" + std::to_string(slot) + "_buffer");
-        if (var_id == 0) return false;
-        m_typed_buffer_srv_vars[slot] = var_id;
-        m_typed_buffer_srv_return_types[slot] = return_type;
-        m_result.texture_bindings.push_back(
-            {"t" + std::to_string(slot), 2, slot, 1, return_type, 1});
-        return true;
-    };
+    if (!declare_buffer_srvs()) return false;
 
     const auto declared_uavs = scan_typed_uavs();
     const auto declared_tgsm = scan_raw_tgsm();
@@ -118,89 +47,198 @@ bool DxbcTranslator::emit_resource_variables() {
                     " declared outside the pixel and compute stages; feature "
                     "level 11_0 has no UAVs there");
     }
-    const auto emit_texture = [&](u32 slot, SpvDim dimension, bool arrayed,
-                                  u32 return_type, bool multisampled = false) {
-        // A Texture2DMS(Array) bound to a one-sample view is declared as the
-        // 2D image Metal can bind (single_sample_ms_srvs); it stays in
-        // m_texture_multisampled so ld2dms, resinfo and sampleinfo accept it.
-        const bool single_sample = multisampled && slot < 32u &&
-            ((m_options.single_sample_ms_srvs >> slot) & 1u) != 0;
-        if (single_sample) {
-            multisampled = false;
-            m_texture_single_sample_ms.insert(slot);
-            m_texture_multisampled.insert(slot);
-        }
-        const bool uint_result = return_type == 4;
-        const bool sint_result = return_type == 3;
-        const u32 ptr_type = multisampled && uint_result
-            ? (arrayed ? m_type_ptr_uniform_constant_ms_uimage_2d_array
-                       : m_type_ptr_uniform_constant_ms_uimage_2d)
-            : multisampled && sint_result
-            ? (arrayed ? m_type_ptr_uniform_constant_ms_iimage_2d_array
-                       : m_type_ptr_uniform_constant_ms_iimage_2d)
-            : multisampled
-            ? (arrayed ? m_type_ptr_uniform_constant_ms_image_2d_array
-                       : m_type_ptr_uniform_constant_ms_image_2d)
-            : uint_result
-            ? (arrayed && dimension == SpvDim::DimCube
-                   ? m_type_ptr_uniform_constant_uimage_cube_array
-               : arrayed ? m_type_ptr_uniform_constant_uimage_2d_array
-               : dimension == SpvDim::DimCube
-                   ? m_type_ptr_uniform_constant_uimage_cube
-               : dimension == SpvDim::Dim3D
-                   ? m_type_ptr_uniform_constant_uimage_3d
-                   : m_type_ptr_uniform_constant_uimage_2d)
-            : sint_result
-            ? (arrayed && dimension == SpvDim::DimCube
-                   ? m_type_ptr_uniform_constant_iimage_cube_array
-               : arrayed ? m_type_ptr_uniform_constant_iimage_2d_array
-               : dimension == SpvDim::DimCube
-                   ? m_type_ptr_uniform_constant_iimage_cube
-               : dimension == SpvDim::Dim3D
-                   ? m_type_ptr_uniform_constant_iimage_3d
-                   : m_type_ptr_uniform_constant_iimage_2d)
-            : arrayed && dimension == SpvDim::DimCube
-            ? m_type_ptr_uniform_constant_image_cube_array
-            : arrayed
-            ? m_type_ptr_uniform_constant_image_2d_array
-            : dimension == SpvDim::DimCube
-            ? m_type_ptr_uniform_constant_image_cube
-            : dimension == SpvDim::Dim3D
-                ? m_type_ptr_uniform_constant_image_3d
-                : m_type_ptr_uniform_constant_image_2d;
-        const u32 var_id = declare_resource(
-            DxbcRegisterClass::ShaderResource, slot, ptr_type,
-            SpvStorageClass::UniformConstant, DescriptorKind::SampledImage,
-            "t" + std::to_string(slot));
-        if (var_id == 0) return false;
-        m_texture_vars[slot] = var_id;
-        m_texture_dimensions[slot] = dimension;
-        m_texture_return_types[slot] = return_type;
-        if (arrayed) m_texture_arrays.insert(slot);
-        if (multisampled) m_texture_multisampled.insert(slot);
-        return true;
-    };
-    const auto emit_cbuffer = [&](const DxbcResourceBinding& rb, u32 nvec) {
-        nvec = std::max(1u, nvec);
-        const u32 len_id = m_builder.emit_constant_int(m_type_uint, nvec);
-        const u32 arr_ty = m_builder.emit_type_array(m_type_vec4, len_id);
-        m_builder.emit_decorate(arr_ty, SpvDecoration::ArrayStride, 16);
-        const u32 struct_ty = m_builder.emit_type_struct({arr_ty});
-        m_builder.emit_decorate(struct_ty, SpvDecoration::Block);
-        m_builder.emit_member_decorate(struct_ty, 0, SpvDecoration::Offset, 0);
-        const u32 ptr_ty =
-            m_builder.emit_type_pointer(SpvStorageClass::Uniform, struct_ty);
-        const u32 var_id = declare_resource(
-            DxbcRegisterClass::ConstantBuffer, rb.bind_point, ptr_ty,
-            SpvStorageClass::Uniform, DescriptorKind::UniformBuffer,
-            "cb" + std::to_string(rb.bind_point));
-        if (var_id == 0) return false;
-        m_cbuffer_vars[rb.bind_point] = var_id;
-        m_cbuffer_sizes[rb.bind_point] = nvec;
-        m_result.cbuffer_bindings.push_back(rb);
-        return true;
-    };
+    if (!declare_constant_buffers(declared_cbuffers)) return false;
+    if (!declare_reflected_textures_and_samplers()) return false;
+    if (!declare_token_textures(declared_textures, declared_return_tokens)) {
+        return false;
+    }
+    if (!declare_token_samplers(declared_samplers)) return false;
+    rebind_descriptor_table_lists();
+    if (!declare_sampler_state_buffer()) return false;
+    declare_border_twin_samplers();
+    if (!declare_typed_uavs(declared_uavs)) return false;
+    if (!declare_buffer_uavs()) return false;
+    decorate_coherent_uavs(uav_declarations);
+    if (!declare_uav_counters()) return false;
+    if (!declare_tgsm_variables(declared_tgsm)) return false;
+    declare_logic_op_inputs();
+    if (!declare_view_size_buffers()) return false;
+    if (!declare_constant_buffer_limits()) return false;
+    declare_null_descriptor_flags();
+    declare_typed_buffer_bias_buffers();
 
+    // Tiled resources tier 2: after every t#, u# and s# exists.
+    if (!declare_tiled_status_variables()) return false;
+    return true;
+}
+
+// StructuredBuffer SRVs. A t# register can name either a texture or a
+// structured buffer; a buffer is a SPIR-V storage buffer, not an image.
+// Microsoft Learn (StructuredBuffer): the element type is opaque to the
+// shader ISA -- ld_structured addresses it as element index * stride +
+// byte offset -- so a runtime array of 32-bit words is the exact model.
+// Descriptor set 1 is the t# namespace, shared with textures; the two do
+// not collide because a slot is one or the other.
+u32 DxbcTranslator::emit_buffer_srv_variable(u32 slot, const char* suffix) {
+    const u32 words_ty = m_builder.emit_type_runtime_array(m_type_uint);
+    m_builder.emit_decorate(words_ty, SpvDecoration::ArrayStride, 4);
+    const u32 struct_ty = m_builder.emit_type_struct({words_ty});
+    m_builder.emit_decorate(struct_ty, SpvDecoration::Block);
+    m_builder.emit_member_decorate(struct_ty, 0, SpvDecoration::Offset, 0);
+    // An SRV is read-only by definition; saying so lets the backend place
+    // it in a read-only binding and keeps SPIRV-Cross from emitting a
+    // writable Metal pointer.
+    m_builder.emit_member_decorate(struct_ty, 0,
+                                   SpvDecoration::NonWritable);
+    const u32 ptr_ty = m_builder.emit_type_pointer(
+        SpvStorageClass::StorageBuffer, struct_ty);
+    return declare_resource(DxbcRegisterClass::ShaderResource, slot,
+                            ptr_ty, SpvStorageClass::StorageBuffer,
+                            DescriptorKind::StorageBuffer,
+                            "t" + std::to_string(slot) + suffix);
+}
+
+bool DxbcTranslator::declare_buffer_srvs() {
+    for (const auto& [slot, stride] : scan_structured_srvs()) {
+        const u32 var_id = emit_buffer_srv_variable(slot, "_structured");
+        if (var_id == 0) return false;
+        m_structured_srv_vars[slot] = var_id;
+        m_structured_srv_strides[slot] = stride;
+        // The t# high-water is what sizes the descriptor table. A buffer that
+        // is emitted here but omitted from that list leaves a hole, and
+        // argument-buffer padding aborts on the missing index.
+        m_result.texture_bindings.push_back(
+            {"t" + std::to_string(slot), 5, slot, 1, 0, 0});
+    }
+    // Learn (ByteAddressBuffer): a raw buffer has no element type and no
+    // format -- it is addressed by byte offset and read as 32-bit words, which
+    // is precisely a storage buffer of words. Nothing needs decoding, so
+    // unlike a typed buffer it is not a texture.
+    if (!declare_acceleration_structures()) return false;
+    for (const u32 slot : scan_raw_srvs()) {
+        if (m_structured_srv_vars.contains(slot)) continue;
+        const u32 var_id = emit_buffer_srv_variable(slot, "_raw");
+        if (var_id == 0) return false;
+        m_raw_srv_vars[slot] = var_id;
+        m_result.texture_bindings.push_back(
+            {"t" + std::to_string(slot), 7, slot, 1, 0, 0});
+    }
+    return true;
+}
+
+// Typed buffer SRVs (`Buffer<T>`, dcl_resource_buffer / RDEF dimension 1)
+// are *not* storage buffers. Learn (Buffer): one element is one texel of
+// the view's DXGI format, which the shader cannot see -- the declaration
+// records only the scalar return type. Modelling it as a sampled image
+// with Dim=Buffer hands the element size and the format decode to the
+// hardware, which is what Metal's `texture_buffer<T>` does natively.
+bool DxbcTranslator::emit_typed_buffer_srv(u32 slot, u32 return_type) {
+    if (m_typed_buffer_srv_vars.contains(slot)) return true;
+    m_builder.emit_capability(SpvCapability::SampledBuffer);
+    const u32 ptr_type = return_type == 4u
+        ? m_type_ptr_uniform_constant_buffer_image_uint
+        : return_type == 3u
+            ? m_type_ptr_uniform_constant_buffer_image_int
+            : m_type_ptr_uniform_constant_buffer_image_float;
+    const u32 var_id = declare_resource(
+        DxbcRegisterClass::ShaderResource, slot, ptr_type,
+        SpvStorageClass::UniformConstant,
+        DescriptorKind::UniformTexelBuffer,
+        "t" + std::to_string(slot) + "_buffer");
+    if (var_id == 0) return false;
+    m_typed_buffer_srv_vars[slot] = var_id;
+    m_typed_buffer_srv_return_types[slot] = return_type;
+    m_result.texture_bindings.push_back(
+        {"t" + std::to_string(slot), 2, slot, 1, return_type, 1});
+    return true;
+}
+
+bool DxbcTranslator::emit_texture(u32 slot, SpvDim dimension, bool arrayed,
+                                  u32 return_type, bool multisampled) {
+    // A Texture2DMS(Array) bound to a one-sample view is declared as the
+    // 2D image Metal can bind (single_sample_ms_srvs); it stays in
+    // m_texture_multisampled so ld2dms, resinfo and sampleinfo accept it.
+    const bool single_sample = multisampled && slot < 32u &&
+        ((m_options.single_sample_ms_srvs >> slot) & 1u) != 0;
+    if (single_sample) {
+        multisampled = false;
+        m_texture_single_sample_ms.insert(slot);
+        m_texture_multisampled.insert(slot);
+    }
+    const bool uint_result = return_type == 4;
+    const bool sint_result = return_type == 3;
+    const u32 ptr_type = multisampled && uint_result
+        ? (arrayed ? m_type_ptr_uniform_constant_ms_uimage_2d_array
+                   : m_type_ptr_uniform_constant_ms_uimage_2d)
+        : multisampled && sint_result
+        ? (arrayed ? m_type_ptr_uniform_constant_ms_iimage_2d_array
+                   : m_type_ptr_uniform_constant_ms_iimage_2d)
+        : multisampled
+        ? (arrayed ? m_type_ptr_uniform_constant_ms_image_2d_array
+                   : m_type_ptr_uniform_constant_ms_image_2d)
+        : uint_result
+        ? (arrayed && dimension == SpvDim::DimCube
+               ? m_type_ptr_uniform_constant_uimage_cube_array
+           : arrayed ? m_type_ptr_uniform_constant_uimage_2d_array
+           : dimension == SpvDim::DimCube
+               ? m_type_ptr_uniform_constant_uimage_cube
+           : dimension == SpvDim::Dim3D
+               ? m_type_ptr_uniform_constant_uimage_3d
+               : m_type_ptr_uniform_constant_uimage_2d)
+        : sint_result
+        ? (arrayed && dimension == SpvDim::DimCube
+               ? m_type_ptr_uniform_constant_iimage_cube_array
+           : arrayed ? m_type_ptr_uniform_constant_iimage_2d_array
+           : dimension == SpvDim::DimCube
+               ? m_type_ptr_uniform_constant_iimage_cube
+           : dimension == SpvDim::Dim3D
+               ? m_type_ptr_uniform_constant_iimage_3d
+               : m_type_ptr_uniform_constant_iimage_2d)
+        : arrayed && dimension == SpvDim::DimCube
+        ? m_type_ptr_uniform_constant_image_cube_array
+        : arrayed
+        ? m_type_ptr_uniform_constant_image_2d_array
+        : dimension == SpvDim::DimCube
+        ? m_type_ptr_uniform_constant_image_cube
+        : dimension == SpvDim::Dim3D
+            ? m_type_ptr_uniform_constant_image_3d
+            : m_type_ptr_uniform_constant_image_2d;
+    const u32 var_id = declare_resource(
+        DxbcRegisterClass::ShaderResource, slot, ptr_type,
+        SpvStorageClass::UniformConstant, DescriptorKind::SampledImage,
+        "t" + std::to_string(slot));
+    if (var_id == 0) return false;
+    m_texture_vars[slot] = var_id;
+    m_texture_dimensions[slot] = dimension;
+    m_texture_return_types[slot] = return_type;
+    if (arrayed) m_texture_arrays.insert(slot);
+    if (multisampled) m_texture_multisampled.insert(slot);
+    return true;
+}
+
+bool DxbcTranslator::emit_cbuffer(const DxbcResourceBinding& rb, u32 nvec) {
+    nvec = std::max(1u, nvec);
+    const u32 len_id = m_builder.emit_constant_int(m_type_uint, nvec);
+    const u32 arr_ty = m_builder.emit_type_array(m_type_vec4, len_id);
+    m_builder.emit_decorate(arr_ty, SpvDecoration::ArrayStride, 16);
+    const u32 struct_ty = m_builder.emit_type_struct({arr_ty});
+    m_builder.emit_decorate(struct_ty, SpvDecoration::Block);
+    m_builder.emit_member_decorate(struct_ty, 0, SpvDecoration::Offset, 0);
+    const u32 ptr_ty =
+        m_builder.emit_type_pointer(SpvStorageClass::Uniform, struct_ty);
+    const u32 var_id = declare_resource(
+        DxbcRegisterClass::ConstantBuffer, rb.bind_point, ptr_ty,
+        SpvStorageClass::Uniform, DescriptorKind::UniformBuffer,
+        "cb" + std::to_string(rb.bind_point));
+    if (var_id == 0) return false;
+    m_cbuffer_vars[rb.bind_point] = var_id;
+    m_cbuffer_sizes[rb.bind_point] = nvec;
+    m_result.cbuffer_bindings.push_back(rb);
+    return true;
+}
+
+bool DxbcTranslator::declare_constant_buffers(
+    const std::map<u32, u32>& declared_cbuffers) {
     // Preserve RDEF names and exact byte sizes when reflection is present.
     // A descriptor-table translation takes its bindings from the
     // declarations alone (an RDEF register is in some space, and 5.1 names
@@ -244,7 +282,10 @@ bool DxbcTranslator::emit_resource_variables() {
             return false;
         }
     }
+    return true;
+}
 
+bool DxbcTranslator::declare_reflected_textures_and_samplers() {
     // D3D texture and sampler registers are separate namespaces. Keep them as
     // separate UniformConstant objects so SPIRV-Cross emits Metal texture(t#)
     // and sampler(s#) arguments matching the frontend's direct slot binds.
@@ -318,6 +359,12 @@ bool DxbcTranslator::emit_resource_variables() {
             m_result.sampler_bindings.push_back(rb);
         }
     }
+    return true;
+}
+
+bool DxbcTranslator::declare_token_textures(
+    const std::map<u32, u32>& declared_textures,
+    const std::map<u32, u32>& declared_return_tokens) {
     // Reflection is optional. DCL_RESOURCE and DCL_SAMPLER remain in stripped
     // executable bytecode and define the slots and resource shape needed by
     // SAMPLE. Texture2D and TextureCube declarations select distinct SPIR-V
@@ -379,6 +426,11 @@ bool DxbcTranslator::emit_resource_variables() {
                                 : dimension == 5 ? 8u
                                 : dimension == 8 ? 5u : 4u});
     }
+    return true;
+}
+
+bool DxbcTranslator::declare_token_samplers(
+    const std::set<u32>& declared_samplers) {
     for (const u32 slot : declared_samplers) {
         if (m_sampler_vars.contains(slot)) continue;
         const u32 var_id = declare_resource(
@@ -391,7 +443,10 @@ bool DxbcTranslator::emit_resource_variables() {
         m_result.sampler_bindings.push_back(
             {"s" + std::to_string(slot), 3, slot, 1, 0, 0});
     }
+    return true;
+}
 
+void DxbcTranslator::rebind_descriptor_table_lists() {
     // A descriptor-table translation reports bindings, not D3D11 registers,
     // in the three lists (DxbcToSpirvResult::bindings has the declarations).
     if (descriptor_table_translation()) {
@@ -410,7 +465,9 @@ bool DxbcTranslator::emit_resource_variables() {
         rebind(m_result.texture_bindings, DxbcRegisterClass::ShaderResource);
         rebind(m_result.sampler_bindings, DxbcRegisterClass::Sampler);
     }
+}
 
+bool DxbcTranslator::declare_sampler_state_buffer() {
     // DxbcTranslationOptions::sampler_state_buffer: two uvec4s per sampler
     // binding (bias, flags, lods, border), read-only.
     if (m_options.sampler_state_buffer.enabled) {
@@ -458,7 +515,10 @@ bool DxbcTranslator::emit_resource_variables() {
                                     m_options.sampler_state_buffer.binding);
         }
     }
+    return true;
+}
 
+void DxbcTranslator::declare_border_twin_samplers() {
     // Descriptor-table border twins: one parallel sampler (or array) per
     // real sampler range, past the real slots. The sample opcode loads one
     // only when the record's custom-border flag is set. A runtime array
@@ -529,9 +589,10 @@ bool DxbcTranslator::emit_resource_variables() {
                                 m_options.border_twin_binding_base + slot);
         m_border_twin_vars[slot] = var_id;
     }
+}
 
-    const std::set<u32> atomic_uavs =
-        m_options.typed_uav_uint_views ? scan_uav_atomics() : std::set<u32>{};
+bool DxbcTranslator::declare_typed_uavs(
+    const std::map<u32, std::pair<u32, u32>>& declared_uavs) {
     for (const auto& [slot, declaration] : declared_uavs) {
         const auto [dimension, packed_return] = declaration;
         // Windows SDK tokenized-program format (D3D10_SB_RESOURCE_DIMENSION):
@@ -558,13 +619,12 @@ bool DxbcTranslator::emit_resource_variables() {
         // The packed token holds one 4-bit return type per component; all
         // four must agree (Windows SDK D3D10_SB_RESOURCE_RETURN_TYPE:
         // 1 = UNORM, 2 = SNORM, 3 = SINT, 4 = UINT, 5 = FLOAT). Learn: UNORM
-        // and SNORM views are the float family — the normalisation is the
+        // and SNORM views are the float family -- the normalisation is the
         // view format's, applied by the texture unit, so the shader reads and
         // writes floats exactly as it does for a FLOAT view. Refusing them
         // failed every RWBuffer<snorm float> the engine's skinning uses.
         const u32 return_type = packed_return & 0xFu;
-        const bool float_family =
-            return_type == 1u || return_type == 2u || return_type == 5u;
+        const bool float_family = is_float_uav_return(return_type);
         if ((packed_return & 0xFFFFu) != (return_type * 0x1111u) ||
             (!float_family && return_type != 3u && return_type != 4u)) {
             return fail("typed UAV return type " +
@@ -572,11 +632,34 @@ bool DxbcTranslator::emit_resource_variables() {
                         " is not implemented");
         }
         m_uav_return_types[slot] = return_type;
-        if (float_family && atomic_uavs.contains(slot)) {
+        if (m_options.legacy_typed_buffer_atomics && m_uav_atomic_slots.contains(slot)) {
+            if (!buffer_uav || (return_type != 3u && return_type != 4u) ||
+                slot >= kGuardSizeUavSlots || !m_options.typed_buffer_bias) {
+                return fail("[vitreo] UNIMPLEMENTED d3d11!TypedUavAtomic: u" +
+                            std::to_string(slot) +
+                            " requires native texture atomics; legacy Metal "
+                            "requires an R32 integer buffer in u0-u7");
+            }
+            const u32 var = declare_uav_word_array(
+                slot, "u" + std::to_string(slot) + "_legacy_typed");
+            if (var == 0) return false;
+            (return_type == 4u ? m_result.legacy_uint_uavs
+                               : m_result.legacy_sint_uavs) |= 1u << slot;
+            m_buffer_uav_slots.insert(slot);
+            m_uav_vars[slot] = var;
+            continue;
+        }
+        const auto range = m_ranges.find({DxbcRegisterClass::UnorderedAccess, slot});
+        const bool window_uint_alias = range != m_ranges.end() &&
+                                       range->second.heap_window_uint_alias;
+        if (uses_uint_uav_view(slot, return_type)) {
             // Declared and moved as 32-bit unsigned texels (the R32_UINT
-            // view the frontend binds): typed_uav_uint_views.
-            m_uav_return_types[slot] = 4u;
-            m_uav_float_bits_slots.insert(slot);
+            // view the frontend binds): typed_uav_uint_views. A heap
+            // window has both images, so only its atomic operands use uint.
+            if (!window_uint_alias) {
+                m_uav_return_types[slot] = 4u;
+                m_uav_float_bits_slots.insert(slot);
+            }
             m_result.typed_uav_uint_view_registers.push_back(slot);
         }
         const u32 declared_type = m_uav_return_types[slot];
@@ -593,31 +676,34 @@ bool DxbcTranslator::emit_resource_variables() {
             m_builder.emit_capability(SpvCapability::ImageBuffer);
             m_buffer_uav_slots.insert(slot);
         }
-        const u32 var_id = declare_resource(
-            DxbcRegisterClass::UnorderedAccess, slot,
-            volume_uav
-                ? declared_type == 4u
+        const auto image_pointer_type = [&](u32 type) {
+            return volume_uav
+                ? type == 4u
                     ? m_type_ptr_uniform_constant_storage_image_3d_uint
-                    : declared_type == 3u
+                    : type == 3u
                         ? m_type_ptr_uniform_constant_storage_image_3d_int
                         : m_type_ptr_uniform_constant_storage_image_3d_float
             : array_uav
-                ? declared_type == 4u
+                ? type == 4u
                     ? m_type_ptr_uniform_constant_storage_image_2d_array_uint
-                    : declared_type == 3u
+                    : type == 3u
                         ? m_type_ptr_uniform_constant_storage_image_2d_array_int
                         : m_type_ptr_uniform_constant_storage_image_2d_array_float
             : !buffer_uav
-                ? declared_type == 4u
+                ? type == 4u
                     ? m_type_ptr_uniform_constant_storage_image_2d_uint
-                    : declared_type == 3u
+                    : type == 3u
                         ? m_type_ptr_uniform_constant_storage_image_2d_int
                         : m_type_ptr_uniform_constant_storage_image_2d_float
-                : declared_type == 4u
+                : type == 4u
                     ? m_type_ptr_uniform_constant_storage_buffer_image_uint
-                    : declared_type == 3u
+                    : type == 3u
                         ? m_type_ptr_uniform_constant_storage_buffer_image_int
-                        : m_type_ptr_uniform_constant_storage_buffer_image_float,
+                        : m_type_ptr_uniform_constant_storage_buffer_image_float;
+        };
+        const u32 var_id = declare_resource(
+            DxbcRegisterClass::UnorderedAccess, slot,
+            image_pointer_type(declared_type),
             SpvStorageClass::UniformConstant,
             buffer_uav ? DescriptorKind::StorageTexelBuffer
                        : DescriptorKind::StorageImage,
@@ -625,9 +711,34 @@ bool DxbcTranslator::emit_resource_variables() {
         // UAVs occupy their own D3D register namespace. Set 3 preserves the
         // translator's cb/set0, SRV/set1, sampler/set2 separation.
         if (var_id == 0) return false;
+        if (window_uint_alias) {
+            auto& binding = range->second;
+            binding.uint_alias_pointer_type = image_pointer_type(4u);
+            binding.uint_alias_variable = declare_heap_window_overlay(
+                kDescriptorHeapWindowUintAliasBinding + binding.resolved.binding,
+                m_builder.pointee_type(binding.uint_alias_pointer_type),
+                SpvStorageClass::UniformConstant,
+                "U" + std::to_string(slot) + "_uint_alias");
+        }
         m_uav_vars[slot] = var_id;
     }
+    return true;
+}
 
+u32 DxbcTranslator::declare_uav_word_array(u32 slot, std::string name) {
+    const u32 words_ty = m_builder.emit_type_runtime_array(m_type_uint);
+    m_builder.emit_decorate(words_ty, SpvDecoration::ArrayStride, 4);
+    const u32 struct_ty = m_builder.emit_type_struct({words_ty});
+    m_builder.emit_decorate(struct_ty, SpvDecoration::Block);
+    m_builder.emit_member_decorate(struct_ty, 0, SpvDecoration::Offset, 0);
+    const u32 ptr_ty = m_builder.emit_type_pointer(
+        SpvStorageClass::StorageBuffer, struct_ty);
+    return declare_resource(DxbcRegisterClass::UnorderedAccess, slot, ptr_ty,
+                            SpvStorageClass::StorageBuffer,
+                            DescriptorKind::StorageBuffer, std::move(name));
+}
+
+bool DxbcTranslator::declare_buffer_uavs() {
     // RWStructuredBuffer UAVs. Learn (RWStructuredBuffer): the element type is
     // opaque to the shader ISA, exactly as for the read-only form, so the
     // resource is a storage buffer of 32-bit words rather than a storage
@@ -638,45 +749,31 @@ bool DxbcTranslator::emit_resource_variables() {
             return fail("u" + std::to_string(slot) +
                         " is declared both typed and structured");
         }
-        const u32 words_ty = m_builder.emit_type_runtime_array(m_type_uint);
-        m_builder.emit_decorate(words_ty, SpvDecoration::ArrayStride, 4);
-        const u32 struct_ty = m_builder.emit_type_struct({words_ty});
-        m_builder.emit_decorate(struct_ty, SpvDecoration::Block);
-        m_builder.emit_member_decorate(struct_ty, 0, SpvDecoration::Offset, 0);
-        const u32 ptr_ty = m_builder.emit_type_pointer(
-            SpvStorageClass::StorageBuffer, struct_ty);
-        const u32 var_id = declare_resource(
-            DxbcRegisterClass::UnorderedAccess, slot, ptr_ty,
-            SpvStorageClass::StorageBuffer, DescriptorKind::StorageBuffer,
-            "u" + std::to_string(slot) + "_structured");
+        const u32 var_id = declare_uav_word_array(
+            slot, "u" + std::to_string(slot) + "_structured");
         if (var_id == 0) return false;
         m_structured_uav_vars[slot] = var_id;
         m_structured_uav_strides[slot] = stride;
     }
 
     // RWByteAddressBuffer UAVs: same word array as the structured form, with
-    // no element stride — store_raw/ld_raw address it by byte offset.
+    // no element stride -- store_raw/ld_raw address it by byte offset.
     for (const u32 slot : scan_raw_uavs()) {
         if (m_uav_vars.contains(slot) ||
             m_structured_uav_vars.contains(slot)) {
             return fail("u" + std::to_string(slot) +
                         " is declared with more than one UAV shape");
         }
-        const u32 words_ty = m_builder.emit_type_runtime_array(m_type_uint);
-        m_builder.emit_decorate(words_ty, SpvDecoration::ArrayStride, 4);
-        const u32 struct_ty = m_builder.emit_type_struct({words_ty});
-        m_builder.emit_decorate(struct_ty, SpvDecoration::Block);
-        m_builder.emit_member_decorate(struct_ty, 0, SpvDecoration::Offset, 0);
-        const u32 ptr_ty = m_builder.emit_type_pointer(
-            SpvStorageClass::StorageBuffer, struct_ty);
-        const u32 var_id = declare_resource(
-            DxbcRegisterClass::UnorderedAccess, slot, ptr_ty,
-            SpvStorageClass::StorageBuffer, DescriptorKind::StorageBuffer,
-            "u" + std::to_string(slot) + "_raw");
+        const u32 var_id = declare_uav_word_array(
+            slot, "u" + std::to_string(slot) + "_raw");
         if (var_id == 0) return false;
         m_raw_uav_vars[slot] = var_id;
     }
+    return true;
+}
 
+void DxbcTranslator::decorate_coherent_uavs(
+    const std::map<u32, u32>& uav_declarations) {
     // Learn (dcl_uav_typed): `_glc` declares the UAV globally coherent; its
     // absence means group coherent in a compute shader and locally coherent
     // in one pixel-shader invocation. Measured with fxc
@@ -688,6 +785,10 @@ bool DxbcTranslator::emit_resource_variables() {
     constexpr u32 kGloballyCoherent = 1u << 16;
     for (const auto& [slot, token] : uav_declarations) {
         if ((token & kGloballyCoherent) == 0u) continue;
+        m_has_globally_coherent_uav = true;
+        if (legacy_atomic_uav(slot)) {
+            m_legacy_globally_coherent_uavs |= 1u << slot;
+        }
         for (const auto* vars :
              {&m_uav_vars, &m_structured_uav_vars, &m_raw_uav_vars}) {
             const auto found = vars->find(slot);
@@ -696,8 +797,14 @@ bool DxbcTranslator::emit_resource_variables() {
                                         SpvDecoration::Coherent);
             }
         }
+        const auto* range = find_range(DxbcRegisterClass::UnorderedAccess, slot);
+        if (range != nullptr && range->uint_alias_variable != 0) {
+            m_builder.emit_decorate(range->uint_alias_variable, SpvDecoration::Coherent);
+        }
     }
+}
 
+bool DxbcTranslator::declare_uav_counters() {
     // Hidden UAV counters (imm_atomic_alloc / imm_atomic_consume). Declared
     // here, from a scan of the whole program, rather than at first use: the
     // entry point's interface is emitted before the body, and SPIRV-Cross
@@ -799,7 +906,11 @@ bool DxbcTranslator::emit_resource_variables() {
         m_uav_counter_vars[slot] = var_id;
         if (counter_array) m_uav_counter_element_types[slot] = ptr_ty;
     }
+    return true;
+}
 
+bool DxbcTranslator::declare_tgsm_variables(
+    const std::map<u32, u32>& declared_tgsm) {
     u32 total_tgsm_bytes = 0u;
     for (const auto& [slot, byte_count] : declared_tgsm) {
         if (m_result.stage != ShaderStage::Compute || byte_count == 0u ||
@@ -844,7 +955,10 @@ bool DxbcTranslator::emit_resource_variables() {
         m_tgsm_word_counts[slot] = word_count;
         m_tgsm_strides[slot] = stride;
     }
+    return true;
+}
 
+void DxbcTranslator::declare_logic_op_inputs() {
     if (m_result.stage == ShaderStage::Fragment &&
         m_options.logic_op_targets != 0) {
         // DxbcTranslationOptions::logic_op: each logic-op target's current
@@ -868,7 +982,9 @@ bool DxbcTranslator::emit_resource_variables() {
             m_logic_op_inputs[target] = var;
         }
     }
+}
 
+bool DxbcTranslator::declare_view_size_buffers() {
     // Learn (ByteAddressBuffer / StructuredBuffer): a read past the view is
     // 0 and a write is dropped. bufinfo reports the view, not the resource
     // (D3D11.3 22.4.1). The push-block table is keyed by a D3D11 register, so
@@ -912,7 +1028,10 @@ bool DxbcTranslator::emit_resource_variables() {
             !m_raw_uav_vars.empty() || !m_structured_uav_vars.empty(),
             "vitreo_uav_view_sizes");
     }
+    return true;
+}
 
+bool DxbcTranslator::declare_constant_buffer_limits() {
     // D3D11.3 7.5: a constant-buffer element past the bound view reads 0.
     // The push-block table is keyed by a D3D11 register, so a descriptor
     // table reads one vector-count per CBV slot instead.
@@ -941,7 +1060,10 @@ bool DxbcTranslator::emit_resource_variables() {
                                     m_options.constant_buffer_limits.binding);
         }
     }
+    return true;
+}
 
+void DxbcTranslator::declare_null_descriptor_flags() {
     // D3D11.3 22.4.14 / 22.4.1: resinfo and bufinfo on a null descriptor are
     // 0 in every component. Declared after the texture and typed-buffer
     // variables exist; a raw or structured view already reports 0 from its
@@ -978,7 +1100,9 @@ bool DxbcTranslator::emit_resource_variables() {
             m_options.null_descriptors.uav_binding, texture_uav,
             "vitreo_uav_null");
     }
+}
 
+void DxbcTranslator::declare_typed_buffer_bias_buffers() {
     // Learn (D3D12_BUFFER_SRV / D3D12_BUFFER_UAV): FirstElement is any
     // element. The texture starts element_bias() texels below it. The
     // push-block entry is keyed by a D3D11 register, so a descriptor-table
@@ -1019,10 +1143,6 @@ bool DxbcTranslator::emit_resource_variables() {
             m_options.typed_buffer_bias_buffer.uav_binding,
             !m_buffer_uav_slots.empty(), "vitreo_uav_typed_bias");
     }
-
-    // Tiled resources tier 2: after every t#, u# and s# exists.
-    if (!declare_tiled_status_variables()) return false;
-    return true;
 }
 
 } // namespace vitreo::graphics::dxbc_spirv_detail

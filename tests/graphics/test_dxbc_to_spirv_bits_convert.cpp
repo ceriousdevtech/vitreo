@@ -86,7 +86,7 @@ TEST(DxbcToSpirvTest, TranslatesBitFieldInsertWithFiveBitWidthAndOffset) {
     ASSERT_TRUE(compiled.valid());
     const std::string msl(compiled.msl_text());
     // Both operands reduced to five bits, and the mask built as ~(~0 << width)
-    // shifted into place — never a subtraction that could underflow.
+    // shifted into place -- never a subtraction that could underflow.
     EXPECT_NE(msl.find("31u"), std::string::npos) << msl;
     EXPECT_NE(msl.find("4294967295u"), std::string::npos) << msl;
 }
@@ -288,9 +288,8 @@ TEST(DxbcToSpirvTest, FtouTruncatesWithExactClampNanAndSourceModifiers) {
     EXPECT_TRUE(spirv_contains_opcode(result.spirv, /*OpFNegate=*/127u));
     EXPECT_TRUE(spirv_contains_ext_inst_instruction(
         result.spirv, /*GLSL.std.450 FAbs=*/4u));
-    EXPECT_TRUE(spirv_contains_opcode(result.spirv, /*OpIsNan=*/156u));
-    EXPECT_TRUE(spirv_contains_opcode(
-        result.spirv, /*OpFOrdLessThan=*/184u));
+    EXPECT_TRUE(spirv_contains_ext_inst_instruction(
+        result.spirv, /*GLSL.std.450 NMax=*/80u)); // NaN and negatives to 0
     EXPECT_TRUE(spirv_contains_opcode(
         result.spirv, /*OpFOrdGreaterThanEqual=*/190u));
     EXPECT_TRUE(spirv_contains_opcode(result.spirv, /*OpSelect=*/169u));

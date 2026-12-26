@@ -2,12 +2,12 @@
 
 #include "winapi/system/setupapi/setupapi_internal.hpp"
 
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <atomic>
 #include <cstring>
 
-namespace vitreo::winapi::setupapi_internal {
+namespace vitreo::winapi::inline setupapi::setupapi_internal {
 
 // ---- device information sets ----------------------------------------------------
 
@@ -70,7 +70,7 @@ constexpr GuestAddr kReservedOffset = 24;
 
 usize add_node_element(DevInfoSet& set, const NodeRecord& node) {
     for (usize i = 0; i < set.elements.size(); ++i) {
-        if (iequal(set.elements[i].instance_id, node.instance_id)) return i;
+        if (ascii_iequals(set.elements[i].instance_id, node.instance_id)) return i;
     }
     SetElement e;
     e.token = next_token();
@@ -156,4 +156,4 @@ usize add_interface(DevInfoSet& set, usize element, const Guid& guid,
     return std::nullopt;
 }
 
-} // namespace vitreo::winapi::setupapi_internal
+} // namespace vitreo::winapi::setupapi::setupapi_internal

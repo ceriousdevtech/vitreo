@@ -5,8 +5,7 @@
 ///
 /// Contract: GdiPlusFlat.h / GdiPlusEnums.h / GdiPlusInit.h, the Learn
 /// Graphics class pages, and tools/oracle_probe/gdiplus_graphics_probe.c
-/// (.expected / .x86.expected) for every value Learn does not state. Notes:
-/// .docs/contracts/gdiplus/graphics.md.
+/// (.expected / .x86.expected) for every value Learn does not state.
 
 #include "winapi/graphics/gdiplus/gdiplus_core.hpp"
 
@@ -14,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 struct GpRegion;  // gdiplus_region.hpp
 

@@ -115,6 +115,17 @@ inline u32 file_granted_access(u32 stored, u32 unrestricted) {
                        0x00120116u /*FILE_GENERIC_WRITE*/,
                        0x001200A0u /*FILE_GENERIC_EXECUTE*/);
 }
+/// The object's owner is in the token: its user, or an enabled group
+/// (SeAccessCheck's owner test; tools/oracle_probe/reg_default_security_probe
+/// open_b_rc_protected: a key owned by BUILTIN\Administrators opens with
+/// READ_CONTROL for an elevated caller whose DACL entry grants nothing).
+inline bool owner_in_token(const Descriptor& sd,const Token& token) {
+    if(sd.owner.empty()) return false;
+    if(sd.owner==token.user) return !token.user_deny_only;
+    for(const auto& group:token.groups)
+        if(group.bytes==sd.owner && (group.attributes&sync_access::SE_GROUP_ENABLED)) return true;
+    return false;
+}
 inline Result evaluate(const Descriptor& sd,const Token& token,u32 desired,
                        u32 all,u32 read,u32 write,u32 execute,u32& granted) {
     granted=0;
@@ -133,7 +144,7 @@ inline Result evaluate(const Descriptor& sd,const Token& token,u32 desired,
     u32 owner_rights=0;
     bool explicit_owner=false;
     if(!sd.dacl) {
-        if(sd.owner==token.user) owner_rights=sync_access::READ_CONTROL|sync_access::WRITE_DAC;
+        if(owner_in_token(sd,token)) owner_rights=sync_access::READ_CONTROL|sync_access::WRITE_DAC;
         if(token.take_ownership_privilege) owner_rights|=sync_access::WRITE_OWNER;
         granted|=request|(maximum?all:0);
         return Result::Granted;
@@ -161,7 +172,7 @@ inline Result evaluate(const Descriptor& sd,const Token& token,u32 desired,
         }
         offset+=size;
     }
-    if(!explicit_owner && sd.owner==token.user) owner_rights=sync_access::READ_CONTROL|sync_access::WRITE_DAC;
+    if(!explicit_owner && owner_in_token(sd,token)) owner_rights=sync_access::READ_CONTROL|sync_access::WRITE_DAC;
     if(token.take_ownership_privilege) owner_rights|=sync_access::WRITE_OWNER;
     auto pass=[&](bool restricted)->u32 {
         u32 allowed=restricted?0:owner_rights;

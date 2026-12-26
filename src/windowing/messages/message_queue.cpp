@@ -58,14 +58,58 @@ void MessageQueue::set_host_wake(std::function<void()> fn) {
     m_host_wake = std::move(fn);
 }
 
-void MessageQueue::register_thread_wake(u32 thread_id, std::function<void()> fn) {
-    std::lock_guard<std::mutex> lock(m_mutex);
-    m_thread_wakes[thread_id] = std::move(fn);
+MessageQueue::HostParkScope::HostParkScope(MessageQueue& queue, u32 thread_id,
+                                           bool active)
+    : m_queue(active ? &queue : nullptr), m_thread_id(thread_id) {
+    if (m_queue == nullptr) return;
+    std::lock_guard<std::mutex> lock(m_queue->m_mutex);
+    ++m_queue->m_host_parks[m_thread_id];
 }
 
-void MessageQueue::unregister_thread_wake(u32 thread_id) {
+MessageQueue::HostParkScope::~HostParkScope() {
+    if (m_queue == nullptr) return;
+    std::lock_guard<std::mutex> lock(m_queue->m_mutex);
+    const auto it = m_queue->m_host_parks.find(m_thread_id);
+    if (it != m_queue->m_host_parks.end() && --it->second == 0) {
+        m_queue->m_host_parks.erase(it);
+    }
+}
+
+bool MessageQueue::host_parked(u32 thread_id) const {
     std::lock_guard<std::mutex> lock(m_mutex);
-    m_thread_wakes.erase(thread_id);
+    return m_host_parks.contains(thread_id);
+}
+
+u64 MessageQueue::register_thread_wake(u32 thread_id, std::function<void()> fn) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    const u64 token = m_next_thread_wake++;
+    m_thread_wakes[thread_id].push_back(ThreadWake{token, std::move(fn)});
+    return token;
+}
+
+void MessageQueue::unregister_thread_wake(u64 token) {
+    if (token == 0) return;
+    std::vector<std::function<void()>> enclosing;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        for (auto it = m_thread_wakes.begin(); it != m_thread_wakes.end(); ++it) {
+            auto& wakes = it->second;
+            const auto found = std::find_if(
+                wakes.begin(), wakes.end(),
+                [token](const ThreadWake& w) { return w.token == token; });
+            if (found == wakes.end()) continue;
+            wakes.erase(found);
+            if (wakes.empty()) {
+                m_thread_wakes.erase(it);
+            } else {
+                for (const ThreadWake& w : wakes) enclosing.push_back(w.fn);
+            }
+            break;
+        }
+    }
+    for (auto& fn : enclosing) {
+        if (fn) fn();
+    }
 }
 
 void MessageQueue::set_hwnd_owner_resolver(HwndOwnerResolver fn) {
@@ -96,8 +140,8 @@ void MessageQueue::wake_waiters(const MSG* msg) {
 
 void MessageQueue::wake_owner(std::optional<u32> owner) {
     // Three waiter kinds: the queue CV (GetMessage; predicates filter, so it
-    // is broadcast), the host run loop (the AppKit thread, guest tid 0, and
-    // legacy tid 1 park there), and the per-thread ntsync wake of a worker
+    // is broadcast), the host run loop (whichever guest threads hold a
+    // HostParkScope), and the per-thread ntsync wake of a worker
     // MsgWait parked on its handles. The last is targeted: on a
     // this queue, posts arrive thousands of times a second, and
     // waking every parked MsgWait on each one made each of them rescan the
@@ -113,16 +157,22 @@ void MessageQueue::wake_owner(std::optional<u32> owner) {
             ++m_global_wake_generation;
         }
         hooks.reserve(m_thread_wakes.size() + 1);
-        if (m_host_wake && (!owner || *owner == 0 || *owner == m_primary_thread_id)) {
+        if (m_host_wake &&
+            (owner ? m_host_parks.contains(*owner) : !m_host_parks.empty())) {
             hooks.push_back(m_host_wake);
         }
+        const auto add = [&hooks](const std::vector<ThreadWake>& wakes) {
+            for (const ThreadWake& w : wakes) {
+                if (w.fn) hooks.push_back(w.fn);
+            }
+        };
         if (owner) {
             auto it = m_thread_wakes.find(*owner);
-            if (it != m_thread_wakes.end() && it->second) hooks.push_back(it->second);
+            if (it != m_thread_wakes.end()) add(it->second);
         } else {
-            for (const auto& [tid, fn] : m_thread_wakes) {
+            for (const auto& [tid, wakes] : m_thread_wakes) {
                 (void)tid;
-                if (fn) hooks.push_back(fn);
+                add(wakes);
             }
         }
     }
@@ -209,6 +259,7 @@ bool MessageQueue::post_impl(const MSG& msg, bool hardware_input, bool front) {
 
         QueuedMessage queued;
         static_cast<MSG&>(queued) = msg;
+        queued.sequence = m_next_sequence++;
         // Stamp the arrival time once, here, so every producer is covered
         // without each having to remember. A caller that already stamped it
         // (a message re-posted after coalescing, say) keeps its original time,
@@ -239,7 +290,7 @@ bool MessageQueue::post_impl(const MSG& msg, bool hardware_input, bool front) {
 
 u64 MessageQueue::send_to_thread(u32 sender, u32 receiver,
                                   std::function<u64()> callback,
-                                  std::function<void(std::function<bool()>)> host_wait) {
+                                  HostWait host_wait) {
     SendWaitStatus status = SendWaitStatus::Completed;
     return send_to_thread(sender, receiver, std::move(callback),
                           std::move(host_wait), SendWaitOptions{}, status);
@@ -255,7 +306,7 @@ bool MessageQueue::thread_is_hung(u32 thread_id) const {
 
 u64 MessageQueue::send_to_thread(u32 sender, u32 receiver,
                                   std::function<u64()> callback,
-                                  std::function<void(std::function<bool()>)> host_wait,
+                                  HostWait host_wait,
                                   const SendWaitOptions& options,
                                   SendWaitStatus& status) {
     status = SendWaitStatus::Completed;
@@ -269,6 +320,7 @@ u64 MessageQueue::send_to_thread(u32 sender, u32 receiver,
     request->callback = std::move(callback);
     request->queued_at = std::chrono::steady_clock::now();
     request->sender = sender;
+    if (options.hook_call) request->kind = 0u;
     {
         std::lock_guard lock(m_mutex);
         if (m_shutdown.load(std::memory_order_acquire)) {
@@ -327,22 +379,46 @@ u64 MessageQueue::send_to_thread(u32 sender, u32 receiver,
                 }
             }
         }
+        bool host_refused = false;
         if (host_wait && !ready()) {
             // The AppKit thread must service native work requested by the
             // receiving thread. The host callback never retrieves guest MSGs.
             lock.unlock();
-            host_wait([this, request, sender, block = options.block] {
-                std::lock_guard check(m_mutex);
-                return request->complete ||
-                    m_shutdown.load(std::memory_order_acquire) ||
-                    (!block && m_sent.contains(sender));
-            });
-            continue;
+            bool waited = false;
+            {
+                const HostParkScope park(*this, sender);
+                waited = host_wait([this, request, sender, block = options.block] {
+                    std::lock_guard check(m_mutex);
+                    return request->complete ||
+                        m_shutdown.load(std::memory_order_acquire) ||
+                        (!block && m_sent.contains(sender));
+                });
+            }
+            if (waited) continue;
+            // Refused (a nested native dispatch): wait for the reply here,
+            // one poll slice at a time so the next host_wait still runs the
+            // native work the receiver may be waiting on.
+            lock.lock();
+            host_refused = true;
         }
-        if (polled) {
+        if (polled || host_refused) {
             auto until = std::chrono::steady_clock::now() + kPoll;
             if (timed && deadline < until) until = deadline;
             m_cv.wait_until(lock, until, ready);
+        } else if (!request->reported_blocked) {
+            // An untimed send that has not completed in 5 s names its two
+            // threads once: a receiver that never retrieves leaves the
+            // sender parked with no other trace.
+            if (!m_cv.wait_until(lock, request->queued_at + std::chrono::seconds(5), ready)) {
+                request->reported_blocked = true;
+                const auto changed = m_changed_flags.find(receiver);
+                std::fprintf(stderr,
+                             "[user32] SendMessage from T%u to T%u has waited 5 s "
+                             "(receiver: %zu sends pending, changed QS=0x%x)\n",
+                             sender, receiver,
+                             m_sent.contains(receiver) ? m_sent.at(receiver).size() : 0u,
+                             changed != m_changed_flags.end() ? changed->second : 0u);
+            }
         } else {
             m_cv.wait(lock, ready);
         }
@@ -379,7 +455,7 @@ bool MessageQueue::dispatch_sent_messages(u32 thread_id) {
             if (!request->replied) request->result = result;
             request->complete = true;
         }
-        if (request->kind == 1u /* ISMEX_SEND */) wake_owner(request->sender);
+        if (request->kind != 2u /* ISMEX_NOTIFY */) wake_owner(request->sender);
     }
 }
 
@@ -398,6 +474,32 @@ bool MessageQueue::notify_thread_send(u32 sender, u32 receiver,
     }
     wake_owner(receiver);
     return true;
+}
+
+bool MessageQueue::post_thread_task(u32 receiver, std::function<void()> task) {
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_shutdown.load(std::memory_order_acquire)) return false;
+        m_tasks[receiver].push_back(std::move(task));
+    }
+    wake_owner(receiver);
+    return true;
+}
+
+bool MessageQueue::run_posted_tasks(u32 thread_id) {
+    bool ran = false;
+    for (;;) {
+        std::function<void()> task;
+        {
+            std::lock_guard lock(m_mutex);
+            const auto it = m_tasks.find(thread_id);
+            if (it == m_tasks.end() || it->second.empty()) return ran;
+            task = std::move(it->second.front());
+            it->second.pop_front();
+        }
+        task();
+        ran = true;
+    }
 }
 
 u32 MessageQueue::current_send_flags() noexcept {
@@ -456,7 +558,7 @@ bool MessageQueue::get(MSG& msg, HWND filter_hwnd, u32 filter_min, u32 filter_ma
         }
     }
 
-    // No matching message found — if quit was posted, synthesize WM_QUIT.
+    // No matching message found -- if quit was posted, synthesize WM_QUIT.
     // Clear the flag so that nested message loops (a plugin dialog running
     // inside a DialogBoxParamW callback) can enter GetMessage
     // normally after an outer loop has consumed the WM_QUIT.
@@ -488,7 +590,9 @@ bool MessageQueue::retrieve_for_thread(MSG& msg, u32 thread_id,
                                        const HwndManager& hwnd_mgr,
                                        HWND filter_hwnd, u32 filter_min,
                                        u32 filter_max, bool remove,
-                                       u32 qs_mask, bool* sent_dispatched) {
+                                       u32 qs_mask, bool* sent_dispatched,
+                                       const ResolveCursorInput& resolve,
+                                       MSG* queued_message) {
     // Sent messages are dispatched first, inside the call, and never
     // returned (Learn PeekMessage remarks). Under a PM_QS_* mask Windows 11
     // runs them for PM_QS_SENDMESSAGE and PM_QS_PAINT, not for
@@ -502,34 +606,64 @@ bool MessageQueue::retrieve_for_thread(MSG& msg, u32 thread_id,
     }
     if (sent_dispatched != nullptr) *sent_dispatched = ran;
     if (class_filtered && ran) return false;
-    std::lock_guard<std::mutex> lock(m_mutex);
-    const auto quit = m_quit_codes.find(thread_id);
+    // Posted requests that are not messages (SWP_ASYNCWINDOWPOS) run here,
+    // on retrieval only, ahead of the posted messages; whatever window
+    // filter the call has, like sent messages.
+    if (!class_filtered || (qs_mask & QS::POSTMESSAGE) != 0) (void)run_posted_tasks(thread_id);
+    std::unique_lock lock(m_mutex);
     const bool quit_allowed =
         !class_filtered || (qs_mask & QS::POSTMESSAGE) != 0;
-    const auto take_quit = [&]() {
+    const auto take_quit = [&](auto quit) {
         msg = {};
         msg.message = WM::QUIT;
         msg.wParam = static_cast<u64>(quit->second);
         msg.target_thread_id = thread_id;
         if (remove) m_quit_codes.erase(quit);
     };
-    for (auto it = m_queue.begin(); it != m_queue.end(); ++it) {
+    std::vector<u64> inspected;
+    for (auto it = m_queue.begin(); it != m_queue.end();) {
+        const auto current = it++;
         // WM_QUIT comes after every posted message and before hardware input
         // (s2msg_queue_probe "order": posted, QUIT, input, PAINT, TIMER).
         // Posted entries always precede hardware entries in m_queue.
-        if (it->hardware_input && quit != m_quit_codes.end() && quit_allowed) {
-            take_quit();
-            return true;
+        if (current->hardware_input && quit_allowed) {
+            if (const auto quit = m_quit_codes.find(thread_id); quit != m_quit_codes.end()) {
+                take_quit(quit);
+                return true;
+            }
         }
-        if (!filter_matches(it->hwnd, it->message, filter_hwnd, filter_min,
-                            filter_max, &hwnd_mgr) ||
-            !belongs_to_thread(*it, thread_id, hwnd_mgr)) {
+        if (current->resolving || !belongs_to_thread(*current, thread_id, hwnd_mgr)) continue;
+        if (class_filtered && (classify_qs_bits(*current) & qs_mask) == 0) continue;
+        MSG candidate = *current;
+        auto selected = current;
+        if (resolve && candidate.cursor_hwnd != NULL_HWND) {
+            const u64 sequence = current->sequence;
+            if (std::find(inspected.begin(), inspected.end(), sequence) != inspected.end()) continue;
+            inspected.push_back(sequence);
+            current->resolving = true;
+            lock.unlock();
+            const bool matched = resolve(candidate);
+            lock.lock();
+            selected = std::find_if(m_queue.begin(), m_queue.end(), [sequence](const auto& entry) {
+                return entry.sequence == sequence;
+            });
+            if (selected == m_queue.end()) {
+                // Guest code can mutate the queue, and a producer can
+                // coalesce the mouse move while the guest is hit-testing it.
+                it = m_queue.begin();
+                continue;
+            }
+            it = std::next(selected);
+            selected->resolving = false;
+            if (!matched) continue;
+        } else if (!filter_matches(candidate.hwnd, candidate.message, filter_hwnd,
+                                   filter_min, filter_max, &hwnd_mgr)) {
             continue;
         }
-        if (class_filtered && (classify_qs_bits(*it) & qs_mask) == 0) continue;
-        msg = *it;
+        msg = candidate;
+        if (queued_message != nullptr) *queued_message = *selected;
         if (remove) {
-            m_queue.erase(it);
+            m_queue.erase(selected);
         }
         // Learn GetQueueStatus: Get/PeekMessage clear the QS_POSTMESSAGE
         // change bit; an unfiltered call also clears QS_ALLPOSTMESSAGE.
@@ -540,8 +674,9 @@ bool MessageQueue::retrieve_for_thread(MSG& msg, u32 thread_id,
     }
 
     // Learn: Get/PeekMessage always retrieve WM_QUIT, whatever the filter.
-    if (quit != m_quit_codes.end() && quit_allowed) {
-        take_quit();
+    if (const auto quit = m_quit_codes.find(thread_id);
+        quit != m_quit_codes.end() && quit_allowed) {
+        take_quit(quit);
         return true;
     }
 
@@ -610,17 +745,25 @@ bool MessageQueue::peek_for_thread(MSG& msg, u32 thread_id,
                                    const HwndManager& hwnd_mgr,
                                    HWND filter_hwnd, u32 filter_min,
                                    u32 filter_max, u32 remove_flags,
-                                   bool* sent_dispatched) {
+                                   bool* sent_dispatched,
+                                   const ResolveCursorInput& resolve,
+                                   MSG* queued_message) {
     return retrieve_for_thread(msg, thread_id, hwnd_mgr, filter_hwnd,
                                filter_min, filter_max,
                                (remove_flags & PM::REMOVE) != 0,
-                               remove_flags >> PM::QS_SHIFT, sent_dispatched);
+                               remove_flags >> PM::QS_SHIFT, sent_dispatched,
+                               resolve, queued_message);
 }
 
 bool MessageQueue::quit_posted(u32 thread_id) const {
     if (thread_id == 0) thread_id = m_primary_thread_id;
     std::lock_guard<std::mutex> lock(m_mutex);
     return m_quit_codes.contains(thread_id);
+}
+
+bool MessageQueue::quit_ever_posted() const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return !m_last_quit_codes.empty();
 }
 
 int MessageQueue::quit_exit_code(u32 thread_id) const {
@@ -781,6 +924,23 @@ bool MessageQueue::has_new_input_for_thread(u32 thread_id,
         }
     }
     return false;
+}
+
+u32 MessageQueue::present_classes(u32 thread_id, const HwndManager& hwnd_mgr,
+                                  bool& null_posted) const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    null_posted = false;
+    u32 present = m_sent.contains(thread_id) ? QS::SENDMESSAGE : 0u;
+    if (m_quit_codes.contains(thread_id)) present |= QS::POSTMESSAGE;
+    for (const MSG& msg : m_queue) {
+        if (!belongs_to_thread(msg, thread_id, hwnd_mgr)) continue;
+        if (!msg.hardware_input && msg.message == WM::null_msg) {
+            null_posted = true;
+        } else {
+            present |= classify_qs_bits(msg);
+        }
+    }
+    return present;
 }
 
 u32 MessageQueue::get_queue_status(u32 flags, u32 thread_id,

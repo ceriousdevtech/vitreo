@@ -65,7 +65,7 @@ namespace vitreo::windowing {
     return x < x_min || y < y_min || x > x_max || y > y_max;
 }
 
-// A nonzero Windows relative packet clamps BOTH axes. An idle/zero packet
+// A nonzero Windows relative packet clamps both axes. An idle/zero packet
 // does not reclamp a degenerate rectangle (Windows motion oracle, both bits).
 [[nodiscard]] inline Point move_point_cursor_clip(Point previous, double dx,
     double dy, const Rect& screen, const Rect& clip) noexcept {

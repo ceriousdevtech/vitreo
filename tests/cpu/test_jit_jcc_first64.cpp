@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — x64 Jcc-first blocks
+// JIT execution tests -- x64 Jcc-first blocks
 
 #include "jit_exec_test_fixture.hpp"
 
 // ---------------------------------------------------------------------------
-// x64 Jcc-first blocks: carried NZCV from a linked predecessor.
+// x64 Jcc-first blocks behind a linked predecessor.
 //
-// The 64-bit terminal-Jcc lowering branches natively on the predecessor's
-// published NZCV when cpu.nzcv_kind is nonzero, and falls back to the lazy /
-// RFLAGS reconstruction when it is zero. Both edges must match the
-// interpreter, which is the CPU semantic reference.
+// The predecessor leaves its flags in the lazy record, and the Jcc evaluates
+// its condition from there. Both edges must match the interpreter, which is
+// the CPU semantic reference.
 // ---------------------------------------------------------------------------
 namespace {
 
@@ -38,8 +37,8 @@ BasicBlock decode_block64_at(GuestMemory& memory, GuestAddr address,
 } // namespace
 
 TEST_F(JitExecTest, Mode64LinkedCmpThenJccFirstMatchesInterpreter) {
-    // Block A: cmp rax, rbx (publishes NZCV + nzcv_kind).
-    // Block B: a Jcc-first terminal branch that must consume it natively.
+    // Block A: cmp rax, rbx (publishes its flag record).
+    // Block B: a Jcc-first terminal branch that must read it.
     struct LinkGuard {
         ~LinkGuard() { JitCompiler::disable_jit_link(); }
     } link_guard;
@@ -121,9 +120,8 @@ TEST_F(JitExecTest, Mode64LinkedCmpThenJccFirstMatchesInterpreter) {
 TEST_F(JitExecTest, Mode64JccFirstAfterClcBranchesOnOverlayCarry) {
     // ADD; CLC; JB. CLC installs a CF overlay over the still-live ADD lazy
     // FlagOp (Intel SDM Vol. 2 CLC clears CF only). The Jcc-first successor
-    // must branch on the CLC's cleared carry, not on the ADD's carry-out —
-    // so the predecessor must publish nzcv_kind 0 and the successor must take
-    // its lazy arm. STC is the mirror case: CF forced set, JB always taken.
+    // must branch on the CLC's cleared carry, not on the ADD's carry-out --
+    // so the successor must read the overlay before the record. STC is the mirror case: CF forced set, JB always taken.
     struct LinkGuard {
         ~LinkGuard() { JitCompiler::disable_jit_link(); }
     } link_guard;

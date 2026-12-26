@@ -190,7 +190,7 @@ TEST_F(Ws2LoopbackTest, UpdateConnectContextSucceedsAfterConnectEx) {
                          {sock, 0xFFFFu, 0x700Bu, option_value, 4u}),
               0u);
 
-    // An option that really is unsupported must still fail honestly.
+    // An option that really is unsupported must still fail.
     EXPECT_NE(inv_->call("setsockopt",
                          {sock, 0xFFFFu, 0x7011u, option_value, 4u}),
               0u);
@@ -202,7 +202,7 @@ TEST_F(Ws2LoopbackTest, WsaSendOverlappedSignalsEventOnSyncComplete) {
     // Chromium TCPSocketWin::Write: WSASend(..., &overlapped) returning 0 is
     // only treated as complete when OVERLAPPED.hEvent is signaled
     // (ResetEventIfSignaled). Missing SetEvent leaves Write in ERR_IO_PENDING
-    // forever — NetworkService never sends the TLS ClientHello.
+    // forever -- NetworkService never sends the TLS ClientHello.
     LoopbackServer srv(std::vector<uint8_t>{}, /*max_chunk=*/1);
     ASSERT_GT(srv.port(), 0);
 
@@ -248,7 +248,7 @@ TEST_F(Ws2LoopbackTest, WsaSendOverlappedSignalsEventOnSyncComplete) {
 
 TEST_F(Ws2LoopbackTest, WsaRecvOverlappedPostsCompletionWhenDataArrives) {
     // Battle.net / Chromium: SOCKET associated with IOCP, WSARecv(OVERLAPPED)
-    // must return WSA_IO_PENDING and later deliver bytes via completion — not
+    // must return WSA_IO_PENDING and later deliver bytes via completion -- not
     // WSAEWOULDBLOCK with no packet (that stalls Schannel after ClientHello).
     std::atomic<bool> stop{false};
     int listen_fd = ::socket(AF_INET, SOCK_STREAM, 0);

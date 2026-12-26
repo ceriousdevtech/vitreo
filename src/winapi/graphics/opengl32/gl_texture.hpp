@@ -33,7 +33,7 @@
 #include <memory>
 #include <optional>
 
-namespace vitreo::winapi::gl {
+namespace vitreo::winapi::inline gl {
 
 /// One internal format (Tables 3.14-3.15, the legacy 1-4).
 struct GlTexFormat {
@@ -42,7 +42,7 @@ struct GlTexFormat {
     /// Requested component bits (Table 3.15; 0 for a base or legacy format).
     u8 r{0}, g{0}, b{0}, a{0}, l{0}, i{0};
     u8 bytes_per_component{1};          ///< storage: 1 (8 bits) or 2 (16 bits)
-    graphics::PixelFormat backend{graphics::PixelFormat::RGBA8Unorm};
+    ::vitreo::graphics::PixelFormat backend{::vitreo::graphics::PixelFormat::RGBA8Unorm};
     /// Canonical component k from the group's (R, G, B, A): 0..3, 4 = 0, 5 = 1.
     std::array<u8, 4> swizzle{0, 1, 2, 3};
 };
@@ -69,7 +69,7 @@ struct GlTexFormat {
 /// The texture environment (3.8.5, Tables 3.18-3.19) for @p env_mode on a
 /// texture of base format @p base, as stage 0 of the generator: arg1 the
 /// texture, arg2 the fragment colour, arg0 / TFACTOR the environment colour.
-[[nodiscard]] graphics::TextureStageState gl_tex_env_stage(u32 env_mode, u32 base) noexcept;
+[[nodiscard]] ::vitreo::graphics::TextureStageState gl_tex_env_stage(u32 env_mode, u32 base) noexcept;
 
 /// What a draw textures with (spec 3.8.6): the bound texture of the enabled
 /// dimensionality with the highest priority (2D over 1D), unless it is the
@@ -77,8 +77,8 @@ struct GlTexFormat {
 struct GlDrawTexture {
     bool enabled{false};
     std::shared_ptr<GlTextureStorage> storage;
-    graphics::TextureStageState stage;
-    graphics::FFUniformInputs::GlTextureUnit unit;
+    ::vitreo::graphics::TextureStageState stage;
+    ::vitreo::graphics::FFUniformInputs::GlTextureUnit unit;
 };
 
 /// Resolves the texture a draw of @p ctx samples, building or refreshing its

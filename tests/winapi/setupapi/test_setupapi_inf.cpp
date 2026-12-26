@@ -24,8 +24,8 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/advapi32/registry/registry.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/handle.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/object/handle.hpp"
 #include "winapi/system/setupapi/setupapi.hpp"
 #include "winapi/system/version/version.hpp"
 

@@ -48,6 +48,7 @@ TEST_F(D3D11ManagerTest, SetterReleasingAViewsGuestInterfaceReentersAndResumes) 
     const DirectHandler ps_set_srvs = entry(d3d11_context_method_export_name(8));
     const DirectHandler set_topology = entry(d3d11_context_method_export_name(24));
     const DirectHandler get_topology = entry(d3d11_context_method_export_name(83));
+    const DirectHandler flush = entry(d3d11_context_method_export_name(111));
 
     constexpr GuestAddr TEX_OUT = DATA_BASE + 0x900;
     constexpr GuestAddr SRV_OUT = DATA_BASE + 0x908;
@@ -123,13 +124,19 @@ TEST_F(D3D11ManagerTest, SetterReleasingAViewsGuestInterfaceReentersAndResumes) 
     EXPECT_EQ(cpu.gpr.rax, 0u) << "the application's last reference";
     EXPECT_TRUE(released.empty()) << "the binding keeps the view alive";
 
-    // Unbind: the view dies inside this setter.
+    // Unbind: the binding's reference was the view's last. Learn (Flush):
+    // "Direct3D 11 defers the destruction of objects ... By calling Flush,
+    // you destroy any objects whose destruction was deferred" -- so the
+    // view, and with it the interface's Release, is gone by the Flush (the
+    // immediate context's CS worker runs the unbind; Flush drains it).
     ASSERT_TRUE(memory.write_u64(BINDINGS, 0).is_ok());
     set_arg(0, context);
     set_arg(1, 0);
     set_arg(2, 1);
     set_arg(3, BINDINGS);
     call(ps_set_srvs, marshaler);
+    set_arg(0, context);
+    call(flush, marshaler);
     ASSERT_EQ(released.size(), 1u);
     EXPECT_EQ(released[0], GUEST_IFACE);
     EXPECT_TRUE(lock_free_in_callback)
@@ -391,6 +398,112 @@ TEST_F(D3D11ManagerTest,
     d3d11.impl_SwapChainMethod(marshaler, 8);
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK);
     EXPECT_EQ(backend.state.presents, 2u);
+}
+
+TEST_F(D3D11ManagerTest, ForeignCompositionClipReusesLastPresentedFrame) {
+    struct Delivery {
+        u64 handle;
+        u32 width, height, x, y;
+    };
+    struct Deliveries {
+        std::mutex mutex;
+        std::condition_variable cv;
+        std::vector<Delivery> frames;
+        bool release_first{false};
+    };
+    auto received = std::make_shared<Deliveries>();
+    backend.state.wait_idle_ok = true;
+    d3d11.set_foreign_window_presenter(
+        [](u64 hwnd) { return hwnd == 0xCAFE; },
+        [](u64, const std::vector<u8>&, u32, u32) { return false; },
+        [received](u64, u64 handle, u32 width, u32 height,
+                   u32, u32 x, u32 y) {
+            std::unique_lock lock(received->mutex);
+            received->frames.push_back({handle, width, height, x, y});
+            received->cv.notify_all();
+            if (received->frames.size() == 1) {
+                received->cv.wait_for(lock, std::chrono::seconds(2), [&] {
+                    return received->release_first;
+                });
+            }
+            return true;
+        });
+    create_default_device();
+    constexpr GuestAddr desc = DATA_BASE + 0x800;
+    constexpr GuestAddr result = DATA_BASE + 0x840;
+    // DXGI_SWAP_CHAIN_DESC1: BGRA, render-target output, two buffers,
+    // stretch, flip sequential, premultiplied alpha.
+    const std::array<u32, 12> dxgi_desc{256, 128, 87, 0, 1, 0,
+                                      0x20, 2, 0, 3, 1, 0};
+    ASSERT_TRUE(memory.write_bytes(
+        desc, reinterpret_cast<const Byte*>(dxgi_desc.data()),
+        sizeof(dxgi_desc)).is_ok());
+    Marshaler marshaler(memory);
+    marshaler.attach_cpu(cpu);
+    set_arg(0, 0xFACADE);
+    set_arg(1, memory.read_u64(DEVICE_OUT).value());
+    set_arg(2, desc);
+    set_arg(3, 0);
+    set_arg(4, result);
+    d3d11.impl_CreateSwapChainForComposition(marshaler);
+    ASSERT_EQ(cpu.gpr.rax, d3d11::S_OK);
+    const GuestAddr chain = memory.read_u64(result).value();
+
+    ::vitreo::graphics::BackendCompositionLayerDesc layer{};
+    layer.has_clip_rect = true;
+    layer.clip_rect = {0, 0, 32, 24};
+    ASSERT_TRUE(d3d11.bind_composition_swap_chain(chain, 0xCAFE, layer));
+    set_arg(0, chain);
+    set_arg(1, 0);
+    set_arg(2, 0);
+    d3d11.impl_SwapChainMethod(marshaler, 8);  // IDXGISwapChain::Present
+    ASSERT_EQ(cpu.gpr.rax, d3d11::S_OK);
+    const auto receive = [&](usize count) {
+        std::unique_lock lock(received->mutex);
+        return received->cv.wait_for(lock, std::chrono::seconds(1), [&] {
+            return received->frames.size() >= count;
+        });
+    };
+    ASSERT_TRUE(receive(1));
+    layer.clip_rect = {8, 4, 104, 84};
+    const bool applied = d3d11.bind_composition_swap_chain(chain, 0xCAFE, layer);
+    {
+        std::lock_guard lock(received->mutex);
+        received->release_first = true;
+        received->cv.notify_all();
+    }
+    ASSERT_TRUE(applied);
+    ASSERT_TRUE(receive(2));
+    layer.clip_rect = {0, 0, 0, 0};
+    ASSERT_TRUE(d3d11.bind_composition_swap_chain(chain, 0xCAFE, layer));
+    ASSERT_TRUE(receive(3));
+    layer.has_clip_rect = false;
+    ASSERT_TRUE(d3d11.bind_composition_swap_chain(chain, 0xCAFE, layer));
+    ASSERT_TRUE(receive(4));
+
+    constexpr GuestAddr count = DATA_BASE + 0x848;
+    set_arg(0, chain);
+    set_arg(1, count);
+    d3d11.impl_SwapChainMethod(marshaler, 17);  // GetLastPresentCount
+    ASSERT_EQ(cpu.gpr.rax, d3d11::S_OK);
+    EXPECT_EQ(memory.read_u32(count).value(), 1u);
+
+    std::lock_guard lock(received->mutex);
+    const auto& frames = received->frames;
+    EXPECT_NE(frames[0].handle, 0u);
+    EXPECT_EQ(frames[0].width, 32u);
+    EXPECT_EQ(frames[0].height, 24u);
+    for (usize i = 1; i < 4; ++i) {
+        EXPECT_EQ(frames[i].handle, frames[0].handle);
+    }
+    EXPECT_EQ(frames[1].width, 96u);
+    EXPECT_EQ(frames[1].height, 80u);
+    EXPECT_EQ(frames[1].x, 8u);
+    EXPECT_EQ(frames[1].y, 4u);
+    EXPECT_EQ(frames[2].width, 0u);
+    EXPECT_EQ(frames[2].height, 0u);
+    EXPECT_EQ(frames[3].width, 256u);
+    EXPECT_EQ(frames[3].height, 128u);
 }
 
 TEST_F(D3D11ManagerTest,

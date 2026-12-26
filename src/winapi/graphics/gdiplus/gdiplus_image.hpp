@@ -6,9 +6,8 @@
 /// Contract: GdiPlusFlat.h / GdiPlusPixelFormats.h / GdiPlusImaging.h /
 /// GdiPlusColorMatrix.h / GdiPlusImageAttributes.h, the Learn Bitmap, Image,
 /// ImageAttributes and Graphics::DrawImage pages, and
-/// tools/oracle_probe/gdiplus_image_probe.c (.expected = x64,
-/// .x86.expected = x86) for every value Learn does not state. Notes and
-/// measured deviations: .docs/contracts/gdiplus/image.md.
+/// tools/oracle_probe/gdiplus_image_probe.c (.expected = x64, .x86.expected =
+/// x86) for every value Learn does not state.
 
 #include "winapi/graphics/gdiplus/gdiplus_core.hpp"
 #include "winapi/graphics/gdiplus/gdiplus_codec_ref.hpp"
@@ -19,11 +18,11 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdip {
 class GdiplusManager;
-}
+} // namespace vitreo::winapi::gdip
 
-namespace vitreo::winapi::gdip {
+namespace vitreo::winapi::inline gdip {
 
 struct GpGraphics;  // gdiplus_graphics.hpp
 

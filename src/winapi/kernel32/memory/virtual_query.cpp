@@ -2,13 +2,16 @@
 /// @brief VirtualProtect / VirtualQuery / FlushInstructionCache implementation
 ///        (WIN32-036)
 
+#include <cstdio>
 #include "core/memory/exec_write_source.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
-#include "winapi/kernel32/memory/memory.hpp"
-#include "winapi/kernel32/module/module.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
+#include "winapi/kernel32/kernel32_switches.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/core/export_table.hpp"
 #include "ipc/ipc_gate.hpp"
 
 #include <algorithm>
@@ -19,7 +22,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // VirtualQueryManager
@@ -196,16 +199,36 @@ usize VirtualQueryManager::virtual_query(u64 address,
         GuestAddr next_base = m_memory.next_region_base(
             static_cast<GuestAddr>(page_base));
         const u64 address_limit = maximum_address + 1;
-        const u64 free_end = next_base
+        u64 free_end = next_base
                      ? std::min(static_cast<u64>(next_base), address_limit)
                      : address_limit;
 
-        info.allocation_base    = 0;
-        info.allocation_protect = 0;
+        // A range the host keeps for itself cannot be allocated. MEM_FREE
+        // promises that it can, so it is reported as what makes a range
+        // unavailable on Windows: a reservation of somebody else's. (The
+        // first 64 KiB are free on Windows, though never allocatable.)
+        constexpr u64 kFirstAllocatable = 0x10000;
+        bool taken = false;
+        u64 taken_base = 0;
+        for (const auto& [hole_lo, hole_hi] : m_memory.reserved_holes()) {
+            const u64 lo = std::max<u64>(hole_lo, kFirstAllocatable);
+            const u64 hi = hole_hi;
+            if (lo >= hi || hi <= page_base) continue;
+            if (lo > page_base) {
+                free_end = std::min(free_end, lo);
+                continue;
+            }
+            taken = true;
+            taken_base = lo;
+            free_end = std::min(free_end, hi);
+        }
+
+        info.allocation_base    = taken ? taken_base : 0;
+        info.allocation_protect = taken ? PAGE_NOACCESS : 0;
         info.region_size        = free_end - page_base;
-        info.state              = MEM_FREE;
-        info.protect            = PAGE_NOACCESS;
-        info.type               = 0;
+        info.state              = taken ? MEM_RESERVE : MEM_FREE;
+        info.protect            = taken ? 0 : PAGE_NOACCESS;
+        info.type               = taken ? MEM_PRIVATE : 0;
     }
 
     return sizeof(MemoryBasicInformation);
@@ -227,7 +250,7 @@ bool VirtualQueryManager::flush_instruction_cache(
     // Microsoft Learn (FlushInstructionCache): lpBaseAddress may be NULL;
     // dwSize is the flushed region only when the base is non-NULL.
     // On x86/x64 the CPU I/D caches are coherent, so this is an I-cache
-    // barrier for bytes that were already stored — not a signal that guest
+    // barrier for bytes that were already stored -- not a signal that guest
     // code changed. Vitreo's JIT cache is a translation of those bytes and
     // is already invalidated by executable stores and VirtualProtect to
     // PAGE_EXECUTE_*. Emitting the (0, 0) full-cache sentinel here discarded
@@ -236,6 +259,11 @@ bool VirtualQueryManager::flush_instruction_cache(
         return true;
     }
     exec_write_source::Scope tag(exec_write_source::kFlush);
+    // A flush rewrites no byte. Stores already notified for the bytes they
+    // changed; what is left to find is bytes changed behind the store hooks
+    // (another view of a shared section, a host-side write), so translations
+    // are checked against the current bytes and unchanged ones are kept.
+    GuestMemory::RevalidateScope revalidate;
     m_memory.notify_executable_write(static_cast<GuestAddr>(base_address), size);
     return true;
 }
@@ -248,8 +276,7 @@ bool VirtualQueryManager::flush_instruction_cache(
 // VirtualFree, VirtualProtect). Resolved once: a failing allocator retries hard
 // enough that getenv() would show up in the trace's own cost.
 static bool log_vmem_calls() {
-    static const bool enabled = std::getenv("VITREO_LOG_VALLOC") != nullptr;
-    return enabled;
+    return switches::kernel32::log_valloc.enabled();
 }
 
 // LPVOID VirtualAlloc(LPVOID lpAddress, SIZE_T dwSize,
@@ -415,12 +442,88 @@ static void impl_VirtualAlloc2(Marshaler& m, VirtualMemoryManager& vmm) {
         m.set_return(0);
         return;
     }
+    // MEM_EXTENDED_PARAMETER (Learn): { DWORD64 Type : 8, Reserved : 56;
+    // union { DWORD64 ULong64; PVOID Pointer; SIZE_T Size; HANDLE Handle;
+    // DWORD ULong; } } -- 16 bytes on x64, 12 packed... the union is 8
+    // bytes on both bitnesses. MemExtendedParameterAddressRequirements (1)
+    // points at MEM_ADDRESS_REQUIREMENTS { PVOID LowestStartingAddress;
+    // PVOID HighestEndingAddress; SIZE_T Alignment; }. NUMA node (2) is a
+    // preference Vitreo's single node satisfies; attribute flags (5) and the
+    // others select placement Vitreo has no model of and stay refused.
+    bool address_requirements = false;
+    u64 lowest = 0, highest = 0, alignment = 0;
     if (parameter_count != 0) {
-        // Address-requirement and NUMA extended parameters need their own
-        // placement policy. Do not silently ignore them.
-        (void)extended_parameters;
-        set_last_error(error_codes::ERROR_NOT_SUPPORTED);
-        m.set_return(0);
+        const bool is64 = m.cpu_is_64bit();
+        const u32 ptr = is64 ? 8u : 4u;
+        for (u32 i = 0; i < parameter_count; ++i) {
+            const GuestAddr entry = static_cast<GuestAddr>(extended_parameters) + i * 16u;
+            const auto header = m.read_u64(entry);
+            if (header.is_err()) {
+                set_last_error(error_codes::ERROR_NOACCESS);
+                m.set_return(0);
+                return;
+            }
+            const u32 type = static_cast<u32>(header.value() & 0xFFu);
+            if (type == 1) {
+                const GuestAddr req = is64 ? static_cast<GuestAddr>(m.read_u64(entry + 8).value_or(0))
+                                           : static_cast<GuestAddr>(m.read_u32(entry + 8).value_or(0));
+                const auto read_ptr = [&](u32 off) {
+                    return is64 ? m.read_u64(req + off).value_or(0)
+                                : static_cast<u64>(m.read_u32(req + off).value_or(0));
+                };
+                if (req == 0) {
+                    set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+                    m.set_return(0);
+                    return;
+                }
+                lowest = read_ptr(0);
+                highest = read_ptr(ptr);
+                alignment = read_ptr(2 * ptr);
+                address_requirements = true;
+            } else if (type == 2) {
+                // MemExtendedParameterNumaNode: node 0 is the only node.
+            } else {
+                std::fprintf(stderr, "[vitreo] UNIMPLEMENTED kernelbase!VirtualAlloc2: "
+                                     "extended parameter type %u\n", type);
+                set_last_error(error_codes::ERROR_NOT_SUPPORTED);
+                m.set_return(0);
+                return;
+            }
+        }
+    }
+    if (address_requirements) {
+        constexpr u64 kGranularity = 0x10000;
+        // The window and alignment are granularity based; a base address is
+        // not allowed with them (Learn MEM_ADDRESS_REQUIREMENTS).
+        const bool bad_alignment =
+            alignment != 0 && ((alignment & (alignment - 1)) != 0 || alignment < kGranularity);
+        if (base != 0 || bad_alignment || lowest % kGranularity != 0 ||
+            (highest != 0 && (highest + 1) % kGranularity != 0) ||
+            (highest != 0 && highest < lowest)) {
+            set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+            m.set_return(0);
+            return;
+        }
+        const u64 top = highest != 0 ? highest
+                                     : (m.cpu_is_64bit() ? 0x7FFFFFFEFFFFull : 0x7FFEFFFFull);
+        const u64 found = vmm.find_free_range(size, lowest, top, alignment,
+                                              (allocation_type & 0x00100000u /*MEM_TOP_DOWN*/) != 0);
+        if (found == 0) {
+            set_last_error(error_codes::ERROR_NOT_ENOUGH_MEMORY);
+            m.set_return(0);
+            return;
+        }
+        const u64 placed = vmm.virtual_alloc2(found, size, allocation_type & ~0x00100000u, protection);
+        if (placed == 0) {
+            set_last_error(error_codes::ERROR_NOT_ENOUGH_MEMORY);
+            m.set_return(0);
+            return;
+        }
+        VITREO_TRACE("[vmem] VirtualAlloc2(size=0x%llx window=[0x%llx,0x%llx] align=0x%llx) -> 0x%llx\n",
+                     static_cast<unsigned long long>(size), static_cast<unsigned long long>(lowest),
+                     static_cast<unsigned long long>(top), static_cast<unsigned long long>(alignment),
+                     static_cast<unsigned long long>(placed));
+        m.set_return(placed);
         return;
     }
 
@@ -556,8 +659,11 @@ void impl_VirtualFree(Marshaler& m, VirtualMemoryManager& vmm) {
     if (!ok) {
         // Flag/size rules above already returned ERROR_INVALID_PARAMETER.
         // Remaining VMM failures are "not a reservation base / not allocated"
-        // (Windows VirtualFree bad_addr/not_base → ERROR_INVALID_ADDRESS).
-        set_last_error(error_codes::ERROR_INVALID_ADDRESS);
+        // (Windows VirtualFree bad_addr/not_base → ERROR_INVALID_ADDRESS)
+        // unless the manager named a dedicated code (a mapped view).
+        const u32 dedicated = vmm.take_last_alloc_error();
+        set_last_error(dedicated != 0 ? dedicated
+                                      : error_codes::ERROR_INVALID_ADDRESS);
         m.set_return(0);
         return;
     }
@@ -689,7 +795,7 @@ void impl_VirtualQuery(Marshaler& m, VirtualQueryManager& vqm) {
         return;
     }
 
-    static const bool log_vquery = std::getenv("VITREO_LOG_VQUERY") != nullptr;
+    const bool log_vquery = switches::kernel32::log_vquery.enabled();
     if (log_vquery) {
         const auto serialized_state = m.read_u32(buf + (is64 ? 32 : 16));
         const u64 rsp = m.cpu() ? m.cpu()->gpr.get64(
@@ -742,7 +848,7 @@ void impl_FlushInstructionCache(Marshaler& m, VirtualQueryManager& vqm) {
 // -> 87; lpAddresses not writable for *lpdwCount entries -> ERROR_NOACCESS
 // (even when no page is dirty); region not a MEM_WRITE_WATCH range -> 87.
 // The out-params are written only on success. A buffer too small for the
-// dirty set is NOT a failure: the first *lpdwCount pages are returned.
+// dirty set is not a failure: the first *lpdwCount pages are returned.
 // ResetWriteWatch fails without touching the thread's last error.
 constexpr u32 kWriteWatchFailed = 0xFFFFFFFFu;
 constexpr u32 kWriteWatchFlagReset = 0x1u;
@@ -806,7 +912,7 @@ void impl_GetWriteWatch(Marshaler& m, VirtualMemoryManager& vmm) {
     // told "no pages written" frees objects whose only surviving references
     // were stored since the last reset. Report the shape of every answer so a
     // GC-flavoured crash can be attributed or ruled out without guessing.
-    static const bool log_ww = std::getenv("VITREO_LOG_WRITEWATCH") != nullptr;
+    const bool log_ww = switches::kernel32::log_writewatch.enabled();
     if (log_ww) {
         static thread_local u32 calls = 0;
         static thread_local u32 empty = 0;
@@ -849,67 +955,44 @@ void impl_ResetWriteWatch(Marshaler& m, VirtualMemoryManager& vmm) {
 // DLL Export Table
 // =============================================================================
 
+namespace {
+
+// The virtual memory exports, in registration order (thunk addresses follow
+// it): three runs, by the manager each one reaches.
+constexpr ExportRow<VirtualMemoryManager> kVirtualAllocExports[] = {
+    // VirtualAlloc
+    row<VirtualMemoryManager, impl_VirtualAlloc>("VirtualAlloc", 0, 16),
+    row<VirtualMemoryManager, impl_VirtualAlloc2>("VirtualAlloc2", 0, 28),
+    // VirtualFree
+    row<VirtualMemoryManager, impl_VirtualFree>("VirtualFree", 0, 12),
+};
+
+constexpr ExportRow<VirtualQueryManager> kVirtualProtectExports[] = {
+    // VirtualProtect
+    row<VirtualQueryManager, impl_VirtualProtect>("VirtualProtect", 0, 16),
+    // VirtualQuery
+    row<VirtualQueryManager, impl_VirtualQuery>("VirtualQuery", 0, 12),
+    // FlushInstructionCache
+    row<VirtualQueryManager, impl_FlushInstructionCache>("FlushInstructionCache", 0, 12),
+};
+
+constexpr ExportRow<VirtualMemoryManager> kWriteWatchExports[] = {
+    // GetWriteWatch (6 args, stdcall_bytes=24)
+    row<VirtualMemoryManager, impl_GetWriteWatch>("GetWriteWatch", 0, 24),
+    // ResetWriteWatch (2 args, stdcall_bytes=8)
+    row<VirtualMemoryManager, impl_ResetWriteWatch>("ResetWriteWatch", 0, 8),
+};
+
+}  // namespace
+
 DllExports make_virtual_protect_exports(VirtualMemoryManager& vmm,
                                         VirtualQueryManager& vqm) {
     DllExports exports;
     exports.entries.reserve(8);
-
-    // VirtualAlloc
-    exports.entries.push_back(ExportEntry{
-        "VirtualAlloc", 0,
-        [&vmm](Marshaler& m) { impl_VirtualAlloc(m, vmm); },
-        16
-    });
-
-    exports.entries.push_back(ExportEntry{
-        "VirtualAlloc2", 0,
-        [&vmm](Marshaler& m) { impl_VirtualAlloc2(m, vmm); },
-        28
-    });
-
-    // VirtualFree
-    exports.entries.push_back(ExportEntry{
-        "VirtualFree", 0,
-        [&vmm](Marshaler& m) { impl_VirtualFree(m, vmm); },
-        12
-    });
-
-    // VirtualProtect
-    exports.entries.push_back(ExportEntry{
-        "VirtualProtect", 0,
-        [&vqm](Marshaler& m) { impl_VirtualProtect(m, vqm); },
-        16
-    });
-
-    // VirtualQuery
-    exports.entries.push_back(ExportEntry{
-        "VirtualQuery", 0,
-        [&vqm](Marshaler& m) { impl_VirtualQuery(m, vqm); },
-        12
-    });
-
-    // FlushInstructionCache
-    exports.entries.push_back(ExportEntry{
-        "FlushInstructionCache", 0,
-        [&vqm](Marshaler& m) { impl_FlushInstructionCache(m, vqm); },
-        12
-    });
-
-    // GetWriteWatch (6 args, stdcall_bytes=24)
-    exports.entries.push_back(ExportEntry{
-        "GetWriteWatch", 0,
-        [&vmm](Marshaler& m) { impl_GetWriteWatch(m, vmm); },
-        24
-    });
-
-    // ResetWriteWatch (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "ResetWriteWatch", 0,
-        [&vmm](Marshaler& m) { impl_ResetWriteWatch(m, vmm); },
-        8
-    });
-
+    append_rows(exports, kVirtualAllocExports, vmm);
+    append_rows(exports, kVirtualProtectExports, vqm);
+    append_rows(exports, kWriteWatchExports, vmm);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

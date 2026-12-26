@@ -17,11 +17,11 @@
 /// two per draw: `enabled` is a constant read once at load.
 
 #include <vitreo/types.hpp>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 class D3D11Manager;
-class Marshaler;
 
 namespace d3d11_census {
 
@@ -81,4 +81,4 @@ void before_method(const Crossing& crossing, const Marshaler& m) noexcept;
 void after_method(const Crossing& crossing) noexcept;
 
 }  // namespace d3d11_census
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::d3d11

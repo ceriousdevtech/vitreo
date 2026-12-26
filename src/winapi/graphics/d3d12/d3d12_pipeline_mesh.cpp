@@ -21,7 +21,7 @@
 #include "core/memory/guest_memory.hpp"
 #include "graphics/shaders/mesh_stage.hpp"
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 namespace {
 
@@ -61,7 +61,7 @@ u32 Frontend::compile_mesh_stages(const PipelineSource& src, PipelineState& pso,
             raw.resize(static_cast<usize>(length));
             if (m_memory.read_bytes(pointer, raw.data(), raw.size()).is_err()) raw.clear();
         }
-        if (!graphics::dxil_container_present(raw.data(), raw.size())) {
+        if (!::vitreo::graphics::dxil_container_present(raw.data(), raw.size())) {
             return refuse(E_INVALIDARG, "%s: a mesh or amplification shader that is not DXIL",
                           api);
         }
@@ -72,13 +72,13 @@ u32 Frontend::compile_mesh_stages(const PipelineSource& src, PipelineState& pso,
             return error;
         }
     }
-    const auto ms = graphics::parse_dxbc(ms_bytes.data(), ms_bytes.size());
+    const auto ms = ::vitreo::graphics::parse_dxbc(ms_bytes.data(), ms_bytes.size());
     if (!ms.valid() || !ms.mesh.is_mesh()) {
         return refuse(E_INVALIDARG, "%s: the MS bytecode is not a mesh shader", api);
     }
-    graphics::DxbcContainer as{};
+    ::vitreo::graphics::DxbcContainer as{};
     if (!as_bytes.empty()) {
-        as = graphics::parse_dxbc(as_bytes.data(), as_bytes.size());
+        as = ::vitreo::graphics::parse_dxbc(as_bytes.data(), as_bytes.size());
         if (!as.valid() || !as.mesh.is_amplification()) {
             return refuse(E_INVALIDARG, "%s: the AS bytecode is not an amplification shader",
                           api);
@@ -101,16 +101,16 @@ u32 Frontend::compile_mesh_stages(const PipelineSource& src, PipelineState& pso,
             return E_INVALIDARG;
         }
     }
-    graphics::DxbcContainer ps{};
+    ::vitreo::graphics::DxbcContainer ps{};
     if (!ps_bytes.empty()) {
-        ps = graphics::parse_dxbc(ps_bytes.data(), ps_bytes.size());
+        ps = ::vitreo::graphics::parse_dxbc(ps_bytes.data(), ps_bytes.size());
         if (!ps.valid()) {
             return refuse(E_INVALIDARG, "%s: the PS bytecode does not parse", api);
         }
     }
     std::string why;
     bool invalid = false;
-    if (!graphics::build_mesh_stage_layout(
+    if (!::vitreo::graphics::build_mesh_stage_layout(
             ms, ps_bytes.empty() ? nullptr : &ps.input_signature,
             pso.mesh.ms_layout, why, invalid)) {
         if (invalid) {
@@ -124,7 +124,7 @@ u32 Frontend::compile_mesh_stages(const PipelineSource& src, PipelineState& pso,
     // appends its surviving primitives to a capture that the raster pass C
     // draws (finish_mesh_pipeline, Replayer::dispatch_mesh_view).
     if (pso.raster.active &&
-        !graphics::mesh_stage_capture_layout(pso.mesh.ms_layout, why)) {
+        !::vitreo::graphics::mesh_stage_capture_layout(pso.mesh.ms_layout, why)) {
         unimplemented(api, why.c_str());
         return E_INVALIDARG;
     }
@@ -138,11 +138,11 @@ u32 Frontend::compile_mesh_stages(const PipelineSource& src, PipelineState& pso,
     // per threadgroup (MeshStageLayout::device_staging); what stays in
     // threadgroup memory then fits every legal shader (groupshared plus
     // payload <= 28 KB).
-    if (graphics::mesh_stage_threadgroup_bytes(pso.mesh.ms_layout, !as_bytes.empty()) +
+    if (::vitreo::graphics::mesh_stage_threadgroup_bytes(pso.mesh.ms_layout, !as_bytes.empty()) +
             ms.mesh.groupshared_bytes >
         kThreadgroupMemoryBytes) {
         pso.mesh.ms_layout.device_staging = true;
-        if (graphics::mesh_stage_threadgroup_bytes(pso.mesh.ms_layout, !as_bytes.empty()) +
+        if (::vitreo::graphics::mesh_stage_threadgroup_bytes(pso.mesh.ms_layout, !as_bytes.empty()) +
                 ms.mesh.groupshared_bytes >
             kThreadgroupMemoryBytes) {
             unimplemented(api, "a mesh shader whose groupshared memory alone exceeds 32 KB of "
@@ -153,7 +153,7 @@ u32 Frontend::compile_mesh_stages(const PipelineSource& src, PipelineState& pso,
     // The payload the object function writes; without an amplification
     // shader a declared payload is undefined and reads 0.
     const u32 payload_words = as_bytes.empty() ? 0u : as.mesh.payload_words;
-    if (u32 error = compile_shader(std::move(ms_bytes), graphics::ShaderStage::Mesh,
+    if (u32 error = compile_shader(std::move(ms_bytes), ::vitreo::graphics::ShaderStage::Mesh,
                                    pso.mesh.ms, api, pso.root.get(),
                                    D3D12_SHADER_VISIBILITY_MESH, nullptr, nullptr,
                                    nullptr, &pso.mesh.ms_layout, payload_words);
@@ -161,10 +161,10 @@ u32 Frontend::compile_mesh_stages(const PipelineSource& src, PipelineState& pso,
         return error;
     }
     if (!as_bytes.empty()) {
-        pso.mesh.as_layout = graphics::amplification_stage_layout(as);
+        pso.mesh.as_layout = ::vitreo::graphics::amplification_stage_layout(as);
         pso.mesh.as_layout.device_staging = pso.mesh.ms_layout.device_staging;
         if (u32 error = compile_shader(std::move(as_bytes),
-                                       graphics::ShaderStage::Amplification,
+                                       ::vitreo::graphics::ShaderStage::Amplification,
                                        pso.mesh.as, api, pso.root.get(),
                                        D3D12_SHADER_VISIBILITY_AMPLIFICATION,
                                        nullptr, nullptr, nullptr,
@@ -179,7 +179,7 @@ u32 Frontend::compile_mesh_stages(const PipelineSource& src, PipelineState& pso,
     return S_OK;
 }
 
-graphics::BackendPipeline* Frontend::mesh_view_pipeline(PipelineState& pso, u32 kind,
+::vitreo::graphics::BackendPipeline* Frontend::mesh_view_pipeline(PipelineState& pso, u32 kind,
                                                        bool statistics) {
     if (kind > kMeshViewReplay) return nullptr;
     auto& slot = pso.mesh.view_pipelines[kind][statistics ? 1 : 0];
@@ -203,8 +203,8 @@ graphics::BackendPipeline* Frontend::mesh_view_pipeline(PipelineState& pso, u32 
                            "16 KB amplification payload");
         return nullptr;
     }
-    graphics::MeshStageLayout ms_layout = pso.mesh.ms_layout;
-    graphics::MeshStageLayout as_layout = pso.mesh.as_layout;
+    ::vitreo::graphics::MeshStageLayout ms_layout = pso.mesh.ms_layout;
+    ::vitreo::graphics::MeshStageLayout as_layout = pso.mesh.as_layout;
     // The run-once passes count the stages they run; replays count none
     // (the pixel shader counts its own).
     ms_layout.statistics = statistics && kind != kMeshViewReplay;
@@ -215,7 +215,7 @@ graphics::BackendPipeline* Frontend::mesh_view_pipeline(PipelineState& pso, u32 
     u32 payload_bytes = 0;
     const auto translate_ms = [&](u32 payload) -> bool {
         CompiledShader ms;
-        if (compile_shader(pso.mesh.ms.bytecode, graphics::ShaderStage::Mesh, ms, api,
+        if (compile_shader(pso.mesh.ms.bytecode, ::vitreo::graphics::ShaderStage::Mesh, ms, api,
                            pso.root.get(), D3D12_SHADER_VISIBILITY_MESH, nullptr, nullptr,
                            nullptr, &ms_layout, payload) != S_OK) {
             return false;
@@ -225,10 +225,10 @@ graphics::BackendPipeline* Frontend::mesh_view_pipeline(PipelineState& pso, u32 
     };
     switch (kind) {
     case kMeshViewAsCapture: {
-        as_layout.vi_capture = graphics::kMeshViCaptureAmplification;
+        as_layout.vi_capture = ::vitreo::graphics::kMeshViCaptureAmplification;
         CompiledShader as;
         if (!pso.mesh.as.present ||
-            compile_shader(pso.mesh.as.bytecode, graphics::ShaderStage::Amplification, as,
+            compile_shader(pso.mesh.as.bytecode, ::vitreo::graphics::ShaderStage::Amplification, as,
                            api, pso.root.get(), D3D12_SHADER_VISIBILITY_AMPLIFICATION,
                            nullptr, nullptr, nullptr, &as_layout, words) != S_OK) {
             return nullptr;
@@ -241,9 +241,9 @@ graphics::BackendPipeline* Frontend::mesh_view_pipeline(PipelineState& pso, u32 
     case kMeshViewStub:
     case kMeshViewStubCapture:
         if (!pso.mesh.as.present) return nullptr;
-        as_msl = graphics::mesh_vi_object_replay_msl(pso.mesh.as_layout, words, base);
+        as_msl = ::vitreo::graphics::mesh_vi_object_replay_msl(pso.mesh.as_layout, words, base);
         if (base) {
-            ms_layout.vi_capture = graphics::kMeshViCaptureMesh;
+            ms_layout.vi_capture = ::vitreo::graphics::kMeshViCaptureMesh;
             ms_layout.vi_payload_base = true;
             ms_layout.vi_base_word = words;
             payload_bytes = (words + 1u) * 4u;
@@ -254,19 +254,19 @@ graphics::BackendPipeline* Frontend::mesh_view_pipeline(PipelineState& pso, u32 
         object = 1;
         break;
     case kMeshViewMsCapture:
-        ms_layout.vi_capture = graphics::kMeshViCaptureMesh;
+        ms_layout.vi_capture = ::vitreo::graphics::kMeshViCaptureMesh;
         if (!translate_ms(0)) return nullptr;
         object = 0;
         break;
     case kMeshViewReplay:
-        ms_msl = graphics::mesh_vi_mesh_replay_msl(pso.mesh.ms_layout);
+        ms_msl = ::vitreo::graphics::mesh_vi_mesh_replay_msl(pso.mesh.ms_layout);
         object = 0;
         break;
     default:
         return nullptr;
     }
     const std::string fragment =
-        !pso.ps.present ? std::string() : statistics ? statistics_fragment(pso) : pso.ps.msl;
+        !pso.ps.present ? std::string() : statistics ? statistics_fragment(pso) : pso.ps.msl.str();
     slot = make_mesh_pipeline(pso, ms_msl, as_msl, fragment,
                               pso.serial ^ (0x71E30000ull + kind * 2u + (statistics ? 1u : 0u)),
                               object, payload_bytes);
@@ -274,7 +274,7 @@ graphics::BackendPipeline* Frontend::mesh_view_pipeline(PipelineState& pso, u32 
     return slot.get();
 }
 
-graphics::BackendPipeline* Frontend::mesh_statistics_pipeline(PipelineState& pso) {
+::vitreo::graphics::BackendPipeline* Frontend::mesh_statistics_pipeline(PipelineState& pso) {
     if (pso.mesh.statistics_tried) return pso.mesh.statistics_pipeline.get();
     pso.mesh.statistics_tried = true;
     // Translated at replay: with this pipeline's SV_ViewID.
@@ -285,20 +285,20 @@ graphics::BackendPipeline* Frontend::mesh_statistics_pipeline(PipelineState& pso
     } scope{build_scratch().view_id, build_scratch().view_id};
     build_scratch().view_id = pso.view_id;
     constexpr const char* api = "ExecuteCommandLists";
-    graphics::MeshStageLayout ms_layout = pso.mesh.ms_layout;
-    graphics::MeshStageLayout as_layout = pso.mesh.as_layout;
+    ::vitreo::graphics::MeshStageLayout ms_layout = pso.mesh.ms_layout;
+    ::vitreo::graphics::MeshStageLayout as_layout = pso.mesh.as_layout;
     ms_layout.statistics = true;
     as_layout.statistics = true;
     ms_layout.depth_clip = pso.graphics.depth_clip;
     CompiledShader ms;
     CompiledShader as;
-    if (compile_shader(pso.mesh.ms.bytecode, graphics::ShaderStage::Mesh, ms, api,
+    if (compile_shader(pso.mesh.ms.bytecode, ::vitreo::graphics::ShaderStage::Mesh, ms, api,
                        pso.root.get(), D3D12_SHADER_VISIBILITY_MESH, nullptr, nullptr,
                        nullptr, &ms_layout, pso.mesh.payload_words) != S_OK) {
         return nullptr;
     }
     if (pso.mesh.as.present &&
-        compile_shader(pso.mesh.as.bytecode, graphics::ShaderStage::Amplification, as,
+        compile_shader(pso.mesh.as.bytecode, ::vitreo::graphics::ShaderStage::Amplification, as,
                        api, pso.root.get(), D3D12_SHADER_VISIBILITY_AMPLIFICATION,
                        nullptr, nullptr, nullptr, &as_layout,
                        pso.mesh.payload_words) != S_OK) {

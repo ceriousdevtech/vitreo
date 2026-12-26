@@ -79,6 +79,63 @@ std::optional<std::u16string> implementation_path(ShimHost& host) {
     return root + u"v4.0." + build + u"\\mscoreei.dll";
 }
 
+bool microsoft_can_run(const ExeRuntimeFacts& facts) {
+    const bool wants_v4 = facts.config_supports_v4 || facts.metadata_version.rfind("v4", 0) == 0;
+    // Every binding goes through the .NET 4 shim implementation on Windows 8+.
+    return facts.net4_installed && (wants_v4 || facts.built_for_installed);
+}
+
+ExeRuntime choose_exe_runtime(const ExeRuntimeFacts& facts) {
+    if (microsoft_can_run(facts) || !facts.mono_installed) return ExeRuntime::Microsoft;
+    return ExeRuntime::Mono;
+}
+
+std::string runtime_needed_line(const ExeRuntimeFacts& facts, bool is_64bit, std::string_view image) {
+    if (microsoft_can_run(facts) || facts.mono_installed) return {};
+    std::string line = "[vitreo] runtime-needed: mono arch=";
+    line += is_64bit ? "x64" : "x86";
+    line += " clr=";
+    line += facts.metadata_version;
+    line += " image=";
+    line += image;
+    return line;
+}
+
+bool config_supports_v4(std::string_view xml) {
+    constexpr std::string_view kElement = "<supportedRuntime";
+    usize at = 0;
+    while (at < xml.size()) {
+        if (xml.compare(at, 4, "<!--") == 0) {
+            const usize end = xml.find("-->", at + 4);
+            if (end == std::string_view::npos) return false;
+            at = end + 3;
+            continue;
+        }
+        if (xml.compare(at, kElement.size(), kElement) == 0) {
+            const usize close = xml.find('>', at);
+            const std::string_view element = xml.substr(at, close == std::string_view::npos ? xml.size() - at : close - at);
+            usize v = element.find("version");
+            while (v != std::string_view::npos) {
+                usize q = v + 7;
+                while (q < element.size() && (element[q] == ' ' || element[q] == '\t' || element[q] == '\r' || element[q] == '\n')) ++q;
+                if (q < element.size() && element[q] == '=') {
+                    ++q;
+                    while (q < element.size() && (element[q] == ' ' || element[q] == '\t')) ++q;
+                    if (q + 2 < element.size() && (element[q] == '"' || element[q] == '\'') &&
+                        (element[q + 1] == 'v' || element[q + 1] == 'V') && element[q + 2] == '4') {
+                        return true;
+                    }
+                }
+                v = element.find("version", v + 7);
+            }
+            at += kElement.size();
+            continue;
+        }
+        ++at;
+    }
+    return false;
+}
+
 MscoreeShim::State MscoreeShim::state() const {
     std::lock_guard lock(mutex_);
     return state_;

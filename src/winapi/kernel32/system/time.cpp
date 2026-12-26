@@ -3,8 +3,9 @@
 
 #include "time.hpp"
 #include "graphics/common/perf_diag.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/common/crt_dependencies_contract.hpp"
 
 #include <vitreo/time_diag.hpp>
@@ -16,7 +17,7 @@
 #include <mach/mach_time.h>
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // Helpers
@@ -467,111 +468,102 @@ void impl_SleepEx(Marshaler& m, TimeManager& mgr) {
     m.set_return(static_cast<u64>(ret));
 }
 
+// The native CRT imports these BOOL APIs. A missing-export marker is
+// nonzero and therefore looks like success. Until the complete speaker /
+// alertable-wait and privileged capsule-clock contracts are available,
+// reject the whole operation with the documented failure value.
+// Sources: Learn utilapiset!Beep and sysinfoapi!SetLocalTime.
+static void kernel32_Beep(Marshaler& m) {
+    static std::atomic_flag reported;
+    if (!reported.test_and_set(std::memory_order_relaxed)) {
+        std::fprintf(stderr, "[vitreo] UNIMPLEMENTED kernel32!Beep: session tone and alertable wait\n");
+    }
+    set_last_error(crt_dependencies_contract::ERROR_CALL_NOT_IMPLEMENTED_value);
+    m.set_return(crt_dependencies_contract::FALSE_value);
+}
+
+static void kernel32_SetLocalTime(Marshaler& m) {
+    static std::atomic_flag reported;
+    if (!reported.test_and_set(std::memory_order_relaxed)) {
+        std::fprintf(stderr, "[vitreo] UNIMPLEMENTED kernel32!SetLocalTime: privileged capsule clock update\n");
+    }
+    set_last_error(crt_dependencies_contract::ERROR_CALL_NOT_IMPLEMENTED_value);
+    m.set_return(crt_dependencies_contract::FALSE_value);
+}
+
+// BOOL SetSystemTime(const SYSTEMTIME* lpSystemTime)
+// Learn: wDayOfWeek is ignored; the caller must hold SE_SYSTEMTIME_NAME,
+// which SetSystemTime enables for the call. Measured on Windows 11 from a
+// process whose token has no SeSystemtimePrivilege (wine_staples_misc_probe,
+// restricted child; x86 and x64): the fields are validated first, as
+// SystemTimeToFileTime does (wYear 1601..30827, wMonth 1..12, wDay within
+// the month, leap years included, wHour < 24, wMinute and wSecond < 60,
+// wMilliseconds < 1000) -> FALSE / ERROR_INVALID_PARAMETER; a valid time then
+// fails with ERROR_PRIVILEGE_NOT_HELD. Vitreo's process token has no
+// SeSystemtimePrivilege (SecurityStubs::default_process_token_privileges),
+// and a guest never sets the Mac clock, so that is every valid call's result.
+void impl_SetSystemTime(Marshaler& m, TimeManager& mgr) {
+    const GuestAddr st_ptr = m.arg_ptr(0);
+    auto st = m.read_struct<SystemTime>(st_ptr);
+    if (st_ptr == 0 || !st.is_ok()) {
+        set_last_error(error_codes::ERROR_NOACCESS);
+        m.set_return(0);
+        return;
+    }
+    u64 ft = 0;
+    if (!mgr.system_time_to_file_time(st.value(), ft)) {
+        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+        m.set_return(0);
+        return;
+    }
+    static std::atomic_flag reported;
+    if (!reported.test_and_set(std::memory_order_relaxed)) {
+        std::fprintf(stderr,
+                     "[vitreo] kernel32!SetSystemTime: the token holds no SeSystemtimePrivilege; "
+                     "the host clock is never set by a guest (ERROR_PRIVILEGE_NOT_HELD)\n");
+    }
+    set_last_error(error_codes::ERROR_PRIVILEGE_NOT_HELD);
+    m.set_return(0);
+}
+
 // =============================================================================
 // Export Table Factory
 // =============================================================================
+
+namespace {
+
+constexpr ExportRow<TimeManager> kTimeExports[] = {
+    row<TimeManager, impl_GetTickCount>("GetTickCount", 1, 0),
+    row<TimeManager, impl_GetTickCount64>("GetTickCount64", 2, 0),
+    row<TimeManager, impl_GetLocalTime>("GetLocalTime", 3, 4),
+    row<TimeManager, impl_GetSystemTime>("GetSystemTime", 4, 4),
+    row<TimeManager, impl_FileTimeToSystemTime>("FileTimeToSystemTime", 5, 8),
+    row<TimeManager, impl_SystemTimeToFileTime>("SystemTimeToFileTime", 6, 8),
+    row<TimeManager, impl_FileTimeToLocalFileTime>("FileTimeToLocalFileTime", 7, 8),
+    row<TimeManager, impl_LocalFileTimeToFileTime>("LocalFileTimeToFileTime", 8, 8),
+    // DosDateTimeToFileTime (3 args: WORD, WORD, FILETIME*, stdcall_bytes=12).
+    // A missing-export stub returns 0xFFFFFFFF (BOOL TRUE) without writing
+    // the FILETIME and often pops the wrong number of stdcall bytes.
+    row<TimeManager, impl_DosDateTimeToFileTime>("DosDateTimeToFileTime", 0, 12),
+    row<TimeManager, impl_FileTimeToDosDateTime>("FileTimeToDosDateTime", 0, 12),
+    row<TimeManager, impl_Sleep>("Sleep", 9, 4),
+    // SleepEx is owned by create_sync_thunks (alertable APC delivery).
+    row<TimeManager, kernel32_Beep>(crt_dependencies_contract::Beep_name, 0,
+                                    crt_dependencies_contract::Beep_stdcall_bytes),
+    row<TimeManager, kernel32_SetLocalTime>(crt_dependencies_contract::SetLocalTime_name, 0,
+                                            crt_dependencies_contract::SetLocalTime_stdcall_bytes),
+    row<TimeManager, impl_SetSystemTime>("SetSystemTime", 0, 4),
+};
+
+}  // namespace
 
 DllExports create_time_thunks(TimeManager& mgr) {
     DllExports exports;
     exports.entries.reserve(10);
 
-    // GetTickCount (0 args, stdcall_bytes=0)
-    exports.entries.push_back(ExportEntry{
-        "GetTickCount", 1,
-        [&mgr](Marshaler& m) { impl_GetTickCount(m, mgr); },
-        0
-    });
-    // GetTickCount64 (0 args, stdcall_bytes=0)
-    exports.entries.push_back(ExportEntry{
-        "GetTickCount64", 2,
-        [&mgr](Marshaler& m) { impl_GetTickCount64(m, mgr); },
-        0
-    });
-    // GetLocalTime (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GetLocalTime", 3,
-        [&mgr](Marshaler& m) { impl_GetLocalTime(m, mgr); },
-        4
-    });
-    // GetSystemTime (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "GetSystemTime", 4,
-        [&mgr](Marshaler& m) { impl_GetSystemTime(m, mgr); },
-        4
-    });
-    // FileTimeToSystemTime (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "FileTimeToSystemTime", 5,
-        [&mgr](Marshaler& m) { impl_FileTimeToSystemTime(m, mgr); },
-        8
-    });
-    // SystemTimeToFileTime (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "SystemTimeToFileTime", 6,
-        [&mgr](Marshaler& m) { impl_SystemTimeToFileTime(m, mgr); },
-        8
-    });
-    // FileTimeToLocalFileTime (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "FileTimeToLocalFileTime", 7,
-        [&mgr](Marshaler& m) { impl_FileTimeToLocalFileTime(m, mgr); },
-        8
-    });
-    // LocalFileTimeToFileTime (2 args, stdcall_bytes=8)
-    exports.entries.push_back(ExportEntry{
-        "LocalFileTimeToFileTime", 8,
-        [&mgr](Marshaler& m) { impl_LocalFileTimeToFileTime(m, mgr); },
-        8
-    });
-    // DosDateTimeToFileTime (3 args: WORD, WORD, FILETIME*, stdcall_bytes=12).
-    // A missing-export stub returns 0xFFFFFFFF (BOOL TRUE) without writing
-    // the FILETIME and often pops the wrong number of stdcall bytes.
-    exports.entries.push_back(ExportEntry{
-        "DosDateTimeToFileTime", 0,
-        [&mgr](Marshaler& m) { impl_DosDateTimeToFileTime(m, mgr); },
-        12
-    });
-    // FileTimeToDosDateTime (3 args: FILETIME*, WORD*, WORD*, stdcall_bytes=12)
-    exports.entries.push_back(ExportEntry{
-        "FileTimeToDosDateTime", 0,
-        [&mgr](Marshaler& m) { impl_FileTimeToDosDateTime(m, mgr); },
-        12
-    });
-    // Sleep (1 arg, stdcall_bytes=4)
-    exports.entries.push_back(ExportEntry{
-        "Sleep", 9,
-        [&mgr](Marshaler& m) { impl_Sleep(m, mgr); },
-        4
-    });
-    // SleepEx is owned by create_sync_thunks (alertable APC delivery).
-
-    // The native CRT imports these BOOL APIs. A missing-export marker is
-    // nonzero and therefore looks like success. Until the complete speaker /
-    // alertable-wait and privileged capsule-clock contracts are available,
-    // reject the whole operation with the documented failure value.
-    // Sources: Learn utilapiset!Beep and sysinfoapi!SetLocalTime.
-    exports.entries.push_back(ExportEntry{
-        crt_dependencies_contract::Beep_name, 0, [](Marshaler& m) {
-            static std::atomic_flag reported;
-            if (!reported.test_and_set(std::memory_order_relaxed)) {
-                std::fprintf(stderr, "[vitreo] UNIMPLEMENTED kernel32!Beep: session tone and alertable wait\n");
-            }
-            set_last_error(crt_dependencies_contract::ERROR_CALL_NOT_IMPLEMENTED_value);
-            m.set_return(crt_dependencies_contract::FALSE_value);
-        }, crt_dependencies_contract::Beep_stdcall_bytes
-    });
-    exports.entries.push_back(ExportEntry{
-        crt_dependencies_contract::SetLocalTime_name, 0, [](Marshaler& m) {
-            static std::atomic_flag reported;
-            if (!reported.test_and_set(std::memory_order_relaxed)) {
-                std::fprintf(stderr, "[vitreo] UNIMPLEMENTED kernel32!SetLocalTime: privileged capsule clock update\n");
-            }
-            set_last_error(crt_dependencies_contract::ERROR_CALL_NOT_IMPLEMENTED_value);
-            m.set_return(crt_dependencies_contract::FALSE_value);
-        }, crt_dependencies_contract::SetLocalTime_stdcall_bytes
-    });
+    append_rows(exports, kTimeExports, mgr);
 
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

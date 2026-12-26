@@ -1,0 +1,28 @@
+ansi shared-reader-open-read result=0 errno=71 dos=72 out=file handler=0 handler_errno=0
+ansi shared-reader-open-update result=13 errno=13 dos=32 out=null handler=0 handler_errno=0
+ansi shared-writer-open-read result=13 errno=13 dos=32 out=null handler=0 handler_errno=0
+ansi open-read-first result=0 errno=71 dos=72 out=file handler=0 handler_errno=0
+ansi secure-read-allows-shared-read=1
+ansi secure-read-allows-shared-write=0
+ansi open-write-first result=0 errno=71 dos=72 out=file handler=0 handler_errno=0
+ansi secure-write-allows-shared-read=0
+ansi invalid-mode result=22 errno=22 dos=72 out=null handler=1 handler_errno=22
+ansi null-mode result=22 errno=22 dos=72 out=null handler=1 handler_errno=22
+ansi null-path result=22 errno=22 dos=72 out=null handler=1 handler_errno=22
+ansi empty-path result=22 errno=22 dos=72 out=null handler=0 handler_errno=0
+ansi null-output result=22 errno=22 dos=72 handler=1 handler_errno=22
+wide shared-reader-open-read result=0 errno=71 dos=72 out=file handler=0 handler_errno=0
+wide shared-reader-open-update result=13 errno=13 dos=32 out=null handler=0 handler_errno=0
+wide shared-writer-open-read result=13 errno=13 dos=32 out=null handler=0 handler_errno=0
+wide open-read-first result=0 errno=71 dos=72 out=file handler=0 handler_errno=0
+wide secure-read-allows-shared-read=1
+wide secure-read-allows-shared-write=0
+wide open-write-first result=0 errno=71 dos=72 out=file handler=0 handler_errno=0
+wide secure-write-allows-shared-read=0
+wide invalid-mode result=22 errno=22 dos=72 out=null handler=1 handler_errno=22
+wide null-mode result=22 errno=22 dos=72 out=null handler=1 handler_errno=22
+wide null-path result=22 errno=22 dos=72 out=null handler=1 handler_errno=22
+wide empty-path result=22 errno=22 dos=72 out=null handler=0 handler_errno=0
+wide null-output result=22 errno=22 dos=72 handler=1 handler_errno=22
+ansi missing-file result=2 errno=2 dos=2 out=null handler=0 handler_errno=0
+wide missing-file result=2 errno=2 dos=2 out=null handler=0 handler_errno=0

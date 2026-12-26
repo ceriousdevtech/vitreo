@@ -33,11 +33,12 @@
 #include "core/memory/host_memory_floor.hpp"
 #include "winapi/graphics/d3d11/d3d11.hpp"
 #include "winapi/graphics/d3d11/d3d11_caps_log.hpp"
+#include "winapi/graphics/d3d11/d3d11_capture.hpp"
 #include "winapi/graphics/common/gpu_event_signaler.hpp"
 #include "winapi/graphics/d3d11/d3d11_internal.hpp"
 #include "winapi/graphics/d3d11/d3d11_vertex_formats.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/contracts/gpu_resource.hpp"
 #include "graphics/shaders/dxbc_parser.hpp"
@@ -54,7 +55,179 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
+
+void D3D11Manager::device_create_query(Marshaler& m, usize slot,
+                                       GuestAddr self) {
+    // CreateQuery(const D3D11_QUERY_DESC*, ID3D11Query**) and
+    // CreatePredicate(const D3D11_QUERY_DESC*, ID3D11Predicate**).
+    //
+    // D3D11.3 20.4.1: every D3D11_QUERY value "must be supported", and a
+    // predicate type made through CreateQuery is a predicate (it answers
+    // QI(ID3D11Predicate) and drives SetPredication). CreatePredicate
+    // takes only OCCLUSION_PREDICATE and SO_OVERFLOW_PREDICATE (Learn
+    // CreatePredicate). D3D11_QUERY_MISC_PREDICATEHINT is legal only on
+    // OCCLUSION_PREDICATE (Learn D3D11_QUERY_MISC_FLAG, D3D11.3 20.4.10).
+    // Every refusal is E_INVALIDARG. Out parameters, measured
+    // (d3d11_a10_queries_probe [create], [null]): CreateQuery writes NULL
+    // on every failure; CreatePredicate leaves *ppPredicate untouched for
+    // a NULL desc or a type it does not take, and writes NULL only once
+    // the type is a predicate. A NULL out parameter is the S_FALSE "could
+    // this be created" probe after full validation.
+    const bool via_create_predicate = slot == 25;
+    const char* method =
+        via_create_predicate ? "CreatePredicate" : "CreateQuery";
+    const GuestAddr desc_address = m.arg_ptr(1);
+    const GuestAddr query_out = m.arg_ptr(2);
+    if (query_out != 0 && !via_create_predicate) {
+        (void)m.write_ptr(query_out, 0);
+    }
+    if (desc_address == 0) {
+        m.set_return(d3d11::E_INVALIDARG);
+        return;
+    }
+    const auto query_type = m_memory.read_u32(desc_address);
+    const auto misc_flags = m_memory.read_u32(desc_address + 4);
+    if (query_type.is_err() || misc_flags.is_err()) {
+        m.set_return(d3d11::E_INVALIDARG);
+        return;
+    }
+    const u32 type = query_type.value();
+    const u32 misc = misc_flags.value();
+    const bool type_ok =
+        via_create_predicate
+            ? type == D3D11_QUERY_OCCLUSION_PREDICATE ||
+                  type == D3D11_QUERY_SO_OVERFLOW_PREDICATE
+            : query_type_valid(type);
+    if (!type_ok) {
+        d3d11_diag("ID3D11Device::%s type=%u -> E_INVALIDARG", method,
+                   type);
+        m.set_return(d3d11::E_INVALIDARG);
+        return;
+    }
+    if (query_out != 0 && via_create_predicate) {
+        (void)m.write_ptr(query_out, 0);
+    }
+    const bool misc_ok =
+        misc == 0 || (misc == D3D11_QUERY_MISC_PREDICATEHINT &&
+                      type == D3D11_QUERY_OCCLUSION_PREDICATE);
+    if (!misc_ok) {
+        d3d11_diag("ID3D11Device::%s type=%u MiscFlags=0x%x -> "
+                   "E_INVALIDARG",
+                   method, type, misc);
+        m.set_return(d3d11::E_INVALIDARG);
+        return;
+    }
+    if (query_out == 0) {
+        m.set_return(1u);
+        return;
+    }
+    const GuestAddr owner = m_interfaces.find(self)->second.owner;
+    const GuestAddr query = create_query(owner, type, misc);
+    if (query == 0) {
+        // Learn (CreateQuery): E_OUTOFMEMORY when the object cannot be
+        // allocated.
+        m.set_return(d3d11::E_OUTOFMEMORY);
+        return;
+    }
+    if (m.write_ptr(query_out, query).is_err()) {
+        (void)release_object(query);
+        m.set_return(d3d11::E_POINTER);
+        return;
+    }
+    d3d11_diag("ID3D11Device::%s type=%u MiscFlags=0x%x -> 0x%llx", method,
+               type, misc, static_cast<unsigned long long>(query));
+    m.set_return(d3d11::S_OK);
+    return;
+}
+
+void D3D11Manager::device_create_fence(Marshaler& m, GuestAddr self) {
+    // CreateFence(UINT64 InitialValue, D3D11_FENCE_FLAG Flags,
+    //             REFIID ReturnedInterface, void** ppFence).
+    //
+    // InitialValue is 64-bit, so every parameter after it sits one slot
+    // later on x86 than on x64; read_arg_u64 reports where.
+    usize next = 0;
+    const u64 initial_value = read_arg_u64(m, m_is_64bit, 1, next);
+    const u32 flags = m.arg32(next);
+    const GuestAddr iid_address = m.arg_ptr(next + 1);
+    const GuestAddr fence_out = m.arg_ptr(next + 2);
+    if (fence_out != 0) (void)m.write_ptr(fence_out, 0);
+    // D3D11_FENCE_FLAG (Learn): NONE 0, SHARED 0x2, SHARED_CROSS_ADAPTER
+    // 0x4, NON_MONITORED 0x8. Measured (a12 [fence]): 0 and 0x1 make a
+    // plain fence; CROSS_ADAPTER without SHARED, NON_MONITORED (this
+    // adapter has no non-monitored fences either) and any undefined bit
+    // are E_INVALIDARG.
+    constexpr u32 kFenceShared = 0x2u;
+    constexpr u32 kFenceSharedCrossAdapter = 0x4u;
+    constexpr u32 kFenceNonMonitored = 0x8u;
+    if ((flags & ~0xFu) != 0 || (flags & kFenceNonMonitored) != 0 ||
+        ((flags & kFenceSharedCrossAdapter) != 0 &&
+         (flags & kFenceShared) == 0)) {
+        m.set_return(d3d11::E_INVALIDARG);
+        return;
+    }
+    GuidBytes iid{};
+    if (!read_guid(iid_address, iid) ||
+        (!guid_equal(iid, IID_IUNKNOWN) &&
+         !guid_equal(iid, IID_ID3D11DEVICECHILD) &&
+         !guid_equal(iid, IID_ID3D11FENCE))) {
+        m.set_return(d3d11::E_NOINTERFACE);
+        return;
+    }
+    if ((flags & kFenceShared) != 0) {
+        // A shared fence is an NT handle onto the backend timeline that
+        // another device (or process) opens with OpenSharedFence; that
+        // handle transport does not exist yet.
+        static std::once_flag reported;
+        std::call_once(reported, [] {
+            std::fprintf(stderr,
+                         "[vitreo] UNIMPLEMENTED d3d11!CreateFence: "
+                         "D3D11_FENCE_FLAG_SHARED -> E_NOTIMPL\n");
+        });
+        m.set_return(d3d11::E_NOTIMPL);
+        return;
+    }
+    if (fence_out == 0) {
+        // Learn (CreateFence): a NULL ppFence validates only (measured
+        // S_FALSE).
+        m.set_return(1u);
+        return;
+    }
+    if (!m_backend.supports_fences()) {
+        d3d11_diag("ID3D11Device5::CreateFence -> E_NOTIMPL (backend has no "
+                   "timeline fences)");
+        m.set_return(d3d11::E_NOTIMPL);
+        return;
+    }
+    auto backend_fence = m_backend.create_fence(initial_value);
+    if (!backend_fence) {
+        m.set_return(d3d11::E_FAIL);
+        return;
+    }
+    const GuestAddr address = allocate_object(m_fence_vtable);
+    if (address == 0) {
+        m.set_return(0x8007000Eu);  // E_OUTOFMEMORY
+        return;
+    }
+    Fence fence{};
+    fence.interface_address = address;
+    fence.device_owner = self;
+    fence.flags = flags;
+    fence.backend = std::move(backend_fence);
+    m_fences.emplace(address, std::move(fence));
+    acquire_parent(self);
+    if (m.write_ptr(fence_out, address).is_err()) {
+        (void)release_object(address);
+        m.set_return(d3d11::E_POINTER);
+        return;
+    }
+    d3d11_diag("ID3D11Device5::CreateFence initial=%llu -> 0x%llx",
+               static_cast<unsigned long long>(initial_value),
+               static_cast<unsigned long long>(address));
+    m.set_return(d3d11::S_OK);
+    return;
+}
 
 void D3D11Manager::impl_DeviceMethod(Marshaler& m, usize slot) {
     const GuestAddr self = m.arg_ptr(0);
@@ -63,6 +236,18 @@ void D3D11Manager::impl_DeviceMethod(Marshaler& m, usize slot) {
         m.set_return(slot == 1 || slot == 2 ? 0 : d3d11::E_INVALIDARG);
         return;
     }
+    // DIAGNOSTIC (d3d11_capture.hpp): journal a successful create.
+    struct CaptureJournalNote {
+        Marshaler& m;
+        usize slot;
+        GuestMemory& memory;
+        bool is_64bit;
+        ~CaptureJournalNote() {
+            if (d3d11::capture::journaling() && m.return_value() == 0) {
+                d3d11::capture::note_create(m, slot, memory, is_64bit);
+            }
+        }
+    } const capture_note{m, slot, m_memory, m_is_64bit};
     switch (slot) {
     case 0:
         m.set_return(query_interface(m, self));
@@ -178,88 +363,9 @@ void D3D11Manager::impl_DeviceMethod(Marshaler& m, usize slot) {
         return;
     }
     case 24:
-    case 25: {
-        // CreateQuery(const D3D11_QUERY_DESC*, ID3D11Query**) and
-        // CreatePredicate(const D3D11_QUERY_DESC*, ID3D11Predicate**).
-        //
-        // D3D11.3 20.4.1: every D3D11_QUERY value "must be supported", and a
-        // predicate type made through CreateQuery is a predicate (it answers
-        // QI(ID3D11Predicate) and drives SetPredication). CreatePredicate
-        // takes only OCCLUSION_PREDICATE and SO_OVERFLOW_PREDICATE (Learn
-        // CreatePredicate). D3D11_QUERY_MISC_PREDICATEHINT is legal only on
-        // OCCLUSION_PREDICATE (Learn D3D11_QUERY_MISC_FLAG, D3D11.3 20.4.10).
-        // Every refusal is E_INVALIDARG. Out parameters, measured
-        // (d3d11_a10_queries_probe [create], [null]): CreateQuery writes NULL
-        // on every failure; CreatePredicate leaves *ppPredicate untouched for
-        // a NULL desc or a type it does not take, and writes NULL only once
-        // the type is a predicate. A NULL out parameter is the S_FALSE "could
-        // this be created" probe after full validation.
-        const bool via_create_predicate = slot == 25;
-        const char* method =
-            via_create_predicate ? "CreatePredicate" : "CreateQuery";
-        const GuestAddr desc_address = m.arg_ptr(1);
-        const GuestAddr query_out = m.arg_ptr(2);
-        if (query_out != 0 && !via_create_predicate) {
-            (void)m.write_ptr(query_out, 0);
-        }
-        if (desc_address == 0) {
-            m.set_return(d3d11::E_INVALIDARG);
-            return;
-        }
-        const auto query_type = m_memory.read_u32(desc_address);
-        const auto misc_flags = m_memory.read_u32(desc_address + 4);
-        if (query_type.is_err() || misc_flags.is_err()) {
-            m.set_return(d3d11::E_INVALIDARG);
-            return;
-        }
-        const u32 type = query_type.value();
-        const u32 misc = misc_flags.value();
-        const bool type_ok =
-            via_create_predicate
-                ? type == D3D11_QUERY_OCCLUSION_PREDICATE ||
-                      type == D3D11_QUERY_SO_OVERFLOW_PREDICATE
-                : query_type_valid(type);
-        if (!type_ok) {
-            d3d11_diag("ID3D11Device::%s type=%u -> E_INVALIDARG", method,
-                       type);
-            m.set_return(d3d11::E_INVALIDARG);
-            return;
-        }
-        if (query_out != 0 && via_create_predicate) {
-            (void)m.write_ptr(query_out, 0);
-        }
-        const bool misc_ok =
-            misc == 0 || (misc == D3D11_QUERY_MISC_PREDICATEHINT &&
-                          type == D3D11_QUERY_OCCLUSION_PREDICATE);
-        if (!misc_ok) {
-            d3d11_diag("ID3D11Device::%s type=%u MiscFlags=0x%x -> "
-                       "E_INVALIDARG",
-                       method, type, misc);
-            m.set_return(d3d11::E_INVALIDARG);
-            return;
-        }
-        if (query_out == 0) {
-            m.set_return(1u);
-            return;
-        }
-        const GuestAddr owner = m_interfaces.find(self)->second.owner;
-        const GuestAddr query = create_query(owner, type, misc);
-        if (query == 0) {
-            // Learn (CreateQuery): E_OUTOFMEMORY when the object cannot be
-            // allocated.
-            m.set_return(d3d11::E_OUTOFMEMORY);
-            return;
-        }
-        if (m.write_ptr(query_out, query).is_err()) {
-            (void)release_object(query);
-            m.set_return(d3d11::E_POINTER);
-            return;
-        }
-        d3d11_diag("ID3D11Device::%s type=%u MiscFlags=0x%x -> 0x%llx", method,
-                   type, misc, static_cast<unsigned long long>(query));
-        m.set_return(d3d11::S_OK);
+    case 25:
+        device_create_query(m, slot, self);
         return;
-    }
     case 50:
     case 61: {
         const GuestAddr context_out = m.arg_ptr(1);
@@ -300,93 +406,9 @@ void D3D11Manager::impl_DeviceMethod(Marshaler& m, usize slot) {
         // d3d11_deferred.cpp.
         create_deferred_context(m, self);
         return;
-    case 68: {
-        // CreateFence(UINT64 InitialValue, D3D11_FENCE_FLAG Flags,
-        //             REFIID ReturnedInterface, void** ppFence).
-        //
-        // InitialValue is 64-bit, so every parameter after it sits one slot
-        // later on x86 than on x64; read_arg_u64 reports where.
-        usize next = 0;
-        const u64 initial_value = read_arg_u64(m, m_is_64bit, 1, next);
-        const u32 flags = m.arg32(next);
-        const GuestAddr iid_address = m.arg_ptr(next + 1);
-        const GuestAddr fence_out = m.arg_ptr(next + 2);
-        if (fence_out != 0) (void)m.write_ptr(fence_out, 0);
-        // D3D11_FENCE_FLAG (Learn): NONE 0, SHARED 0x2, SHARED_CROSS_ADAPTER
-        // 0x4, NON_MONITORED 0x8. Measured (a12 [fence]): 0 and 0x1 make a
-        // plain fence; CROSS_ADAPTER without SHARED, NON_MONITORED (this
-        // adapter has no non-monitored fences either) and any undefined bit
-        // are E_INVALIDARG.
-        constexpr u32 kFenceShared = 0x2u;
-        constexpr u32 kFenceSharedCrossAdapter = 0x4u;
-        constexpr u32 kFenceNonMonitored = 0x8u;
-        if ((flags & ~0xFu) != 0 || (flags & kFenceNonMonitored) != 0 ||
-            ((flags & kFenceSharedCrossAdapter) != 0 &&
-             (flags & kFenceShared) == 0)) {
-            m.set_return(d3d11::E_INVALIDARG);
-            return;
-        }
-        GuidBytes iid{};
-        if (!read_guid(iid_address, iid) ||
-            (!guid_equal(iid, IID_IUNKNOWN) &&
-             !guid_equal(iid, IID_ID3D11DEVICECHILD) &&
-             !guid_equal(iid, IID_ID3D11FENCE))) {
-            m.set_return(d3d11::E_NOINTERFACE);
-            return;
-        }
-        if ((flags & kFenceShared) != 0) {
-            // A shared fence is an NT handle onto the backend timeline that
-            // another device (or process) opens with OpenSharedFence; that
-            // handle transport does not exist yet.
-            static std::once_flag reported;
-            std::call_once(reported, [] {
-                std::fprintf(stderr,
-                             "[vitreo] UNIMPLEMENTED d3d11!CreateFence: "
-                             "D3D11_FENCE_FLAG_SHARED -> E_NOTIMPL\n");
-            });
-            m.set_return(d3d11::E_NOTIMPL);
-            return;
-        }
-        if (fence_out == 0) {
-            // Learn (CreateFence): a NULL ppFence validates only (measured
-            // S_FALSE).
-            m.set_return(1u);
-            return;
-        }
-        if (!m_backend.supports_fences()) {
-            d3d11_diag("ID3D11Device5::CreateFence -> E_NOTIMPL (backend has no "
-                       "timeline fences)");
-            m.set_return(d3d11::E_NOTIMPL);
-            return;
-        }
-        auto backend_fence = m_backend.create_fence(initial_value);
-        if (!backend_fence) {
-            m.set_return(d3d11::E_FAIL);
-            return;
-        }
-        const GuestAddr address = allocate_object(m_fence_vtable);
-        if (address == 0) {
-            m.set_return(0x8007000Eu);  // E_OUTOFMEMORY
-            return;
-        }
-        Fence fence{};
-        fence.interface_address = address;
-        fence.device_owner = self;
-        fence.flags = flags;
-        fence.backend = std::move(backend_fence);
-        m_fences.emplace(address, std::move(fence));
-        acquire_parent(self);
-        if (m.write_ptr(fence_out, address).is_err()) {
-            (void)release_object(address);
-            m.set_return(d3d11::E_POINTER);
-            return;
-        }
-        d3d11_diag("ID3D11Device5::CreateFence initial=%llu -> 0x%llx",
-                   static_cast<unsigned long long>(initial_value),
-                   static_cast<unsigned long long>(address));
-        m.set_return(d3d11::S_OK);
+    case 68:
+        device_create_fence(m, self);
         return;
-    }
     default:
         if (device_ext_method(m, slot, self)) return;
         unsupported(m, "ID3D11Device", slot);
@@ -394,4 +416,4 @@ void D3D11Manager::impl_DeviceMethod(Marshaler& m, usize slot) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

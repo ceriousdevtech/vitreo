@@ -16,19 +16,19 @@
 
 #include <functional>
 #include <memory>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gl {
 
-class Marshaler;
 struct WglState;
-namespace gl { class GlContext; }
+class GlContext;
 
 // Small scratch region used to publish guest-visible static strings
 // (glGetString results). Mapped during DLL registration.
 //
 // This is only the PREFERRED base. A guest may legitimately VirtualAlloc the
-// same fixed range before Vitreo registers the DLL — a guest may claim
-// 0x5E000000 plus 1 MiB outright — so the reservation falls back to any free
+// same fixed range before Vitreo registers the DLL -- a guest may claim
+// 0x5E000000 plus 1 MiB outright -- so the reservation falls back to any free
 // gap and publishes the real base through set_scratch_base().
 static constexpr GuestAddr OPENGL32_SCRATCH_BASE = 0x5ED10000;
 static constexpr u32       OPENGL32_SCRATCH_SIZE = 0x1000;
@@ -61,9 +61,9 @@ public:
 
     /// The window behind a DC and its client size, for the first
     /// wglMakeCurrent of a context (the initial viewport and scissor box) and
-    /// for the drawable (Task 6). @p window_of returns the HWND (0 when the DC
-    /// has none); @p client_size writes the drawable's width/height in pixels
-    /// for a window DC (client area) or a memory DC (its bitmap).
+    /// for the drawable. @p window_of returns the HWND (0 when the DC has
+    /// none); @p client_size writes the drawable's width/height in pixels for
+    /// a window DC (client area) or a memory DC (its bitmap).
     void set_drawable_queries(std::function<u64(u64 hdc)> window_of,
                               std::function<bool(u64 hdc, i32& width, i32& height)> client_size) {
         m_window_of_dc = std::move(window_of);
@@ -95,7 +95,7 @@ public:
     /// SwapBuffers(hdc), which gdi32!SwapBuffers and wglSwapBuffers both run:
     /// the measured result and last error (wgl_contract_probe64.expected
     /// swap-buffers-*), the exchange and present of the window's drawable,
-    /// then a resize to the client area (Review Focus 2).
+    /// then a resize to the client area.
     [[nodiscard]] bool swap_buffers(u64 hdc);
 
     /// Where the scratch region actually landed. Defaults to the preferred
@@ -171,4 +171,4 @@ private:
 /// export table, so they are not opengl32.dll exports here either.
 DllExports create_opengl32_thunks(Opengl32Manager& mgr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::gl

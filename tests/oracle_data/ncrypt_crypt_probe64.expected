@@ -1,0 +1,131 @@
+load: ncrypt=1
+open_ksp: rc=0x0
+enc_null_key: rc=0x80090026 cb=untouched out_touched=0
+dec_null_key: rc=0x80090026 cb=untouched out_touched=0
+enc_null_key_badflags: rc=0x80090026 cb=untouched out_touched=0
+dec_null_key_null_cb: rc=0x80090026 out_touched=0
+enc_null_key_null_all: rc=0x80090026
+enc_prov_as_key: rc=0x80090026 cb=untouched out_touched=0
+dec_prov_as_key: rc=0x80090026 cb=untouched out_touched=0
+create RSA: finalize=0x0
+rsa_enc_size_pkcs1: rc=0x0 cb=256
+rsa_enc_size_pkcs1_cbout: rc=0x800706f7 cb=untouched
+rsa_enc_size_none: rc=0x0 cb=256
+rsa_enc_size_oaep: rc=0x0 cb=256
+rsa_enc_size_flags0: rc=0x0 cb=256
+rsa_enc_size_null_in: rc=0x800706f4 cb=untouched
+rsa_enc_size_null_cb: rc=0x800706f4
+rsa_enc_pkcs1: rc=0x0 cb=256 out_touched=1
+rsa_enc_pkcs1_big_buf: rc=0x0 cb=256 out_touched=1
+rsa_enc_pkcs1_small: rc=0x80090028 cb=256 out_touched=0
+rsa_enc_pkcs1_zero_buf: rc=0x80090028 cb=256 out_touched=0
+rsa_enc_pkcs1_silent: rc=0x0 cb=256 out_touched=1
+rsa_enc_pkcs1_null_cb: rc=0x800706f4 out_touched=0
+rsa_enc_pkcs1_padinfo: rc=0x0 cb=256 out_touched=1
+rsa_enc_pkcs1_max245: rc=0x0 cb=256 out_touched=1
+rsa_enc_pkcs1_246: rc=0x80090027 cb=256 out_touched=0
+rsa_enc_pkcs1_empty: rc=0x80090027 cb=0 out_touched=0
+rsa_enc_pkcs1_null_in: rc=0x800706f4 cb=untouched out_touched=0
+rsa_enc_pkcs1_null_in_len: rc=0x800706f4 cb=untouched out_touched=0
+rsa_enc_flags0: rc=0x80090027 cb=256 out_touched=0
+rsa_enc_flags0_256: rc=0x0 cb=256 out_touched=1
+rsa_enc_silent_only: rc=0x80090027 cb=256 out_touched=0
+rsa_enc_pkcs1_oaep: rc=0x0 cb=256 out_touched=1
+rsa_enc_none_pkcs1: rc=0x0 cb=256 out_touched=1
+rsa_enc_pss: rc=0x80090009 cb=0 out_touched=0
+rsa_enc_cipher: rc=0x80090027 cb=untouched out_touched=0
+rsa_enc_unknown_bit: rc=0x80090009 cb=0 out_touched=0
+rsa_enc_high_bit: rc=0x80090009 cb=0 out_touched=0
+rsa_enc_none_256: rc=0x0 cb=256 out_touched=1
+rsa_enc_none_255: rc=0x80090027 cb=256 out_touched=0
+rsa_enc_none_16: rc=0x80090027 cb=256 out_touched=0
+rsa_enc_none_257: rc=0x0 cb=256 out_touched=1
+rsa_enc_none_padinfo: rc=0x0 cb=256 out_touched=1
+rsa_enc_none_ge_modulus: rc=0x80090027 cb=256 out_touched=0
+rsa_enc_oaep: rc=0x0 cb=256 out_touched=1
+rsa_enc_oaep_label: rc=0x0 cb=256 out_touched=1
+rsa_enc_oaep_null_info: rc=0x80090027 cb=256 out_touched=0
+rsa_enc_oaep_null_alg: rc=0x80090027 cb=256 out_touched=0
+rsa_enc_oaep_bogus_alg: rc=0x80090027 cb=256 out_touched=0
+rsa_enc_oaep_sha1: rc=0x0 cb=256 out_touched=1
+rsa_enc_oaep_max190: rc=0x0 cb=256 out_touched=1
+rsa_enc_oaep_191: rc=0x80090027 cb=256 out_touched=0
+rsa_enc_oaep_sha1_max214: rc=0x0 cb=256 out_touched=1
+rsa_enc_oaep_sha1_215: rc=0x80090027 cb=256 out_touched=0
+rsa_enc_oaep_small: rc=0x80090028 cb=256 out_touched=0
+rsa_dec_size_pkcs1: rc=0x0 cb=16
+rsa_dec_size_none: rc=0x0 cb=256
+rsa_dec_size_oaep: rc=0x0 cb=16
+rsa_dec_size_flags0: rc=0x0 cb=256
+rsa_dec_size_null_in: rc=0x800706f4 cb=untouched
+rsa_dec_size_short_in: rc=0x80090027 cb=0
+rsa_dec_pkcs1: rc=0x0 cb=16 out_touched=1
+rsa_dec_pkcs1_roundtrip: ok=1
+rsa_dec_pkcs1_exact16: rc=0x0 cb=16 out_touched=1
+rsa_dec_pkcs1_small15: rc=0x80090028 cb=16 out_touched=1
+rsa_dec_pkcs1_zero_buf: rc=0x80090028 cb=16 out_touched=0
+rsa_dec_pkcs1_null_cb: rc=0x800706f4 out_touched=0
+rsa_dec_pkcs1_255: rc=0x80090027 cb=0 out_touched=0
+rsa_dec_pkcs1_257: rc=0x0 cb=16 out_touched=1
+rsa_dec_pkcs1_null_in: rc=0x800706f4 cb=untouched out_touched=0
+rsa_dec_pkcs1_padinfo: rc=0x0 cb=16 out_touched=1
+rsa_dec_pkcs1_silent: rc=0x0 cb=16 out_touched=1
+rsa_dec_pkcs1_corrupt: rc=0x80090027 cb=0 out_touched=0
+rsa_dec_size_pkcs1_corrupt: rc=0x80090027 cb=0
+rsa_dec_flags0: rc=0x0 cb=256 out_touched=1
+rsa_dec_silent_only: rc=0x0 cb=256 out_touched=1
+rsa_dec_pkcs1_oaep: rc=0x0 cb=16 out_touched=1
+rsa_dec_pss: rc=0x80090009 cb=0 out_touched=0
+rsa_dec_cipher: rc=0x80090027 cb=untouched out_touched=0
+rsa_dec_unknown_bit: rc=0x80090009 cb=0 out_touched=0
+rsa_dec_none: rc=0x0 cb=256 out_touched=1
+rsa_dec_none_roundtrip: ok=1
+rsa_dec_none_small: rc=0x80090027 cb=256 out_touched=0
+rsa_dec_none_pkcs1ct: rc=0x0 cb=256 out_touched=1
+rsa_dec_oaep: rc=0x0 cb=16 out_touched=1
+rsa_dec_oaep_roundtrip: ok=1
+rsa_dec_oaep_small: rc=0x80090028 cb=16 out_touched=0
+rsa_dec_oaep_null_info: rc=0x80090027 cb=0 out_touched=0
+rsa_dec_oaep_wrong_hash: rc=0x80090027 cb=0 out_touched=0
+rsa_dec_oaep_bogus_alg: rc=0x80090027 cb=0 out_touched=0
+rsa_dec_oaep_label: rc=0x0 cb=16 out_touched=1
+rsa_dec_oaep_label_roundtrip: ok=1
+rsa_dec_oaep_label_mismatch: rc=0x80090027 cb=0 out_touched=0
+rsa_dec_oaep_label_missing: rc=0x80090027 cb=0 out_touched=0
+rsa_dec_oaep_pkcs1ct: rc=0x80090027 cb=0 out_touched=0
+rsa_dec_in_place: rc=0x0 cb=16 ok=1
+create RSA: finalize=0x0
+rsa1024_enc_size_pkcs1: rc=0x0 cb=128
+rsa1024_enc_pkcs1_117: rc=0x0 cb=128 out_touched=1
+rsa1024_enc_pkcs1_118: rc=0x80090027 cb=128 out_touched=0
+rsa1024_dec_size_pkcs1: rc=0x80090027 cb=0
+create AES: finalize=0x0
+aes_enc_size_flags0: rc=0x0 cb=16
+aes_enc_size_flags0_20: rc=0xc0000206 cb=20
+aes_enc_size_pkcs1: rc=0x0 cb=16
+aes_enc_size_cipher: rc=0x80090027 cb=untouched
+aes_enc_flags0: rc=0x0 cb=16 out_touched=1
+aes_enc_flags0_20: rc=0xc0000206 cb=20 out_touched=0
+aes_enc_flags0_small: rc=0x80090028 cb=16 out_touched=0
+aes_enc_none: rc=0x0 cb=16 out_touched=1
+aes_enc_pkcs1: rc=0x0 cb=16 out_touched=1
+aes_enc_oaep: rc=0x0 cb=16 out_touched=1
+aes_enc_cipher_null: rc=0x80090027 cb=untouched out_touched=0
+aes_enc_cipher_info: rc=0x0 cb=16 out_touched=1
+aes_enc_padinfo_flags0: rc=0x80090009 cb=untouched out_touched=0
+aes_enc_silent: rc=0x0 cb=16 out_touched=1
+aes_dec_size_flags0: rc=0x0 cb=16
+aes_dec_flags0: rc=0x0 cb=16 out_touched=1
+aes_dec_roundtrip: ok=0
+aes_dec_flags0_15: rc=0xc0000206 cb=15 out_touched=0
+aes_dec_flags0_small: rc=0x80090028 cb=16 out_touched=0
+aes_dec_pkcs1: rc=0x0 cb=16 out_touched=1
+create ECDH_P256: finalize=0x0
+ecdh_enc: rc=0x80090008 cb=0 out_touched=0
+ecdh_enc_size: rc=0x80090008 cb=0
+ecdh_dec: rc=0x80090008 cb=0 out_touched=0
+ecdh_enc_pkcs1: rc=0x80090008 cb=0 out_touched=0
+create ECDSA_P256: finalize=0x0
+ecdsa_enc: rc=0x80090008 cb=0 out_touched=0
+ecdsa_dec: rc=0x80090008 cb=0 out_touched=0
+done

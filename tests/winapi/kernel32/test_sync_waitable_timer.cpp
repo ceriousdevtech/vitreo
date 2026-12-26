@@ -134,7 +134,8 @@ TEST_F(SyncTest, WaitableTimerApcIsQueuedBeforeSignalAndWakeFollowsSignal) {
         signals.fetch_add(1);
     });
     constexpr u32 kHostArmTid = 0x7FFF0001u;
-    ntsync::global().arm_host_wake(kHostArmTid, &timer_id, 1);
+    const u64 host_arm =
+        ntsync::global().arm_host_wake(kHostArmTid, &timer_id, 1);
 
     std::atomic<int> wakes_before_signal{0};
     threads.set_apc_wake([&](u32 tid) {
@@ -168,7 +169,7 @@ TEST_F(SyncTest, WaitableTimerApcIsQueuedBeforeSignalAndWakeFollowsSignal) {
                       1, [](GuestAddr, u64, u64, u64, u64, u8) {}),
                   1u);
     }
-    ntsync::global().disarm_host_wake(kHostArmTid);
+    ntsync::global().disarm_host_wake(host_arm);
     ntsync::global().set_host_wake(nullptr);
     EXPECT_GE(signals.load(), kRounds);
     EXPECT_EQ(signals_without_apc.load(), 0);

@@ -8,7 +8,7 @@
 #include <unistd.h>
 #include <atomic>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
 
 using namespace scm_detail;
 using namespace service_constants;
@@ -82,7 +82,7 @@ bool ScmManager::run_connected_dispatcher(GuestAddr service_main,
     // Report START_PENDING on the service's behalf. A service that never calls
     // SetServiceStatus would otherwise look stopped to its controller while it
     // is in fact starting. The handshake file is what lets StartService in the
-    // controller return — Learn: it returns when ServiceMain is created.
+    // controller return -- Learn: it returns when ServiceMain is created.
     {
         ServiceStatus starting;
         starting.current_state = SERVICE_START_PENDING;
@@ -188,4 +188,4 @@ bool ScmManager::set_status(u32 status_handle, const ServiceStatus& status) {
     return true;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::advapi32

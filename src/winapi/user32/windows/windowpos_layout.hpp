@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 #pragma once
 #include "core/memory/guest_memory.hpp"
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 // Microsoft WINDOWPOS contains two pointer-sized HWNDs, then five 32-bit
 // fields: 28 bytes on x86 and 40 bytes (including tail padding) on x64.
 // https://learn.microsoft.com/windows/win32/api/winuser/ns-winuser-windowpos

@@ -1,0 +1,6 @@
+entry image=1 executable=1 first=40
+bad source status=c0000005 access=0
+after bad source length=0000 capacity=0000 buffer-is-source=1
+split destination status=c0000005 access=1
+after split length=0000 capacity=0000
+null destination status=c0000005 access=1

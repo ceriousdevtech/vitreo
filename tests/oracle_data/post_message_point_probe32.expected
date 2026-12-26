@@ -1,0 +1,12 @@
+# Windows 10.0.26200, interactive winoracle, x32. The cursor moves from (117,137) to (153,177) between posting and retrieval.
+ptr=32
+window-custom-w got=1 msg=0x8001 target=window pt=(117,137) pos=(117,137)
+window-nc-a got=1 msg=0x00a0 target=window pt=(117,137) pos=(117,137)
+window-mouse-w got=1 msg=0x0200 target=window pt=(-21,34) pos=(-21,34)
+thread-custom-w got=1 msg=0x8002 target=thread pt=(117,137) pos=(117,137)
+thread-mouse-a got=1 msg=0x0200 target=thread pt=(-21,34) pos=(-21,34)
+null-window-wheel-w got=1 msg=0x020a target=thread pt=(-21,34) pos=(-21,34)
+null-window-nc-a got=1 msg=0x00a2 target=thread pt=(117,137) pos=(117,137)
+peek-no-remove got=1 msg=0x8003 target=window pt=(117,137) pos=(117,137)
+peek-remove got=1 msg=0x8003 target=window pt=(117,137) pos=(117,137)
+done

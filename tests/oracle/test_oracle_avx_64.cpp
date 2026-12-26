@@ -118,35 +118,35 @@ protected:
     }
 };
 
-// VPAND xmm0, xmm1, xmm1 — C5 F1 DB C1. DEST := SRC1 AND SRC2; flags unchanged.
+// VPAND xmm0, xmm1, xmm1 -- C5 F1 DB C1. DEST := SRC1 AND SRC2; flags unchanged.
 TEST_F(OracleAvx64, VpandXmm0Xmm1Xmm1) {
     State s = seed_state();
     s.rflags = 0x202 | vitreo::oracle::contract::kArithFlagsMask;
     run_triplet(s, {0xC5, 0xF1, 0xDB, 0xC1});
 }
 
-// VPADDD xmm0, xmm1, xmm1 — C5 F1 FE C1. Packed dword add; flags unchanged.
+// VPADDD xmm0, xmm1, xmm1 -- C5 F1 FE C1. Packed dword add; flags unchanged.
 TEST_F(OracleAvx64, VpadddXmm0Xmm1Xmm1) {
     State s = seed_state();
     s.rflags = 0x202 | vitreo::oracle::contract::kArithFlagsMask;
     run_triplet(s, {0xC5, 0xF1, 0xFE, 0xC1});
 }
 
-// VZEROUPPER — C5 F8 77. XMM lanes unchanged; flags unchanged.
+// VZEROUPPER -- C5 F8 77. XMM lanes unchanged; flags unchanged.
 TEST_F(OracleAvx64, Vzeroupper) {
     State s = seed_state();
     s.rflags = 0x202 | vitreo::oracle::contract::kArithFlagsMask;
     run_triplet(s, {0xC5, 0xF8, 0x77});
 }
 
-// VZEROALL — C5 FC 77. All XMM registers zeroed.
+// VZEROALL -- C5 FC 77. All XMM registers zeroed.
 TEST_F(OracleAvx64, Vzeroall) {
     State s = seed_state();
     s.rflags = 0x202 | vitreo::oracle::contract::kArithFlagsMask;
     run_triplet(s, {0xC5, 0xFC, 0x77});
 }
 
-// VBROADCASTSS xmm0, [rdi] — C4 E2 79 18 07. Finite SS in scratch[0].
+// VBROADCASTSS xmm0, [rdi] -- C4 E2 79 18 07. Finite SS in scratch[0].
 TEST_F(OracleAvx64, VbroadcastssXmm0Mem) {
     State s = seed_state();
     const uint32_t finite = 0x3F800001u;
@@ -154,7 +154,7 @@ TEST_F(OracleAvx64, VbroadcastssXmm0Mem) {
     run_triplet(s, {0xC4, 0xE2, 0x79, 0x18, 0x07});
 }
 
-// VBROADCASTSS ymm0, [rdi] — C4 E2 7D 18 07. Low 128 matches the xmm form.
+// VBROADCASTSS ymm0, [rdi] -- C4 E2 7D 18 07. Low 128 matches the xmm form.
 TEST_F(OracleAvx64, VbroadcastssYmm0Mem) {
     State s = seed_state();
     const uint32_t finite = 0x3F800001u;
@@ -162,7 +162,7 @@ TEST_F(OracleAvx64, VbroadcastssYmm0Mem) {
     run_triplet(s, {0xC4, 0xE2, 0x7D, 0x18, 0x07});
 }
 
-// VBROADCASTSD ymm0, [rdi] — C4 E2 7D 19 07.
+// VBROADCASTSD ymm0, [rdi] -- C4 E2 7D 19 07.
 TEST_F(OracleAvx64, VbroadcastsdYmm0Mem) {
     State s = seed_state();
     const uint64_t finite = 0x3FF0'0000'0000'0001ull;
@@ -170,7 +170,7 @@ TEST_F(OracleAvx64, VbroadcastsdYmm0Mem) {
     run_triplet(s, {0xC4, 0xE2, 0x7D, 0x19, 0x07});
 }
 
-// VEXTRACTF128 xmm0, ymm1, 0/1 — C4 E3 7D 19 C8 ib.
+// VEXTRACTF128 xmm0, ymm1, 0/1 -- C4 E3 7D 19 C8 ib.
 TEST_F(OracleAvx64, Vextractf128Xmm0Ymm1Imm0) {
     run_triplet(seed_state(), {0xC4, 0xE3, 0x7D, 0x19, 0xC8, 0x00});
 }
@@ -179,7 +179,7 @@ TEST_F(OracleAvx64, Vextractf128Xmm0Ymm1Imm1) {
     run_triplet(seed_state(), {0xC4, 0xE3, 0x7D, 0x19, 0xC8, 0x01});
 }
 
-// VINSERTF128 ymm0, ymm1, xmm1, 0/1 — C4 E3 75 18 C1 ib.
+// VINSERTF128 ymm0, ymm1, xmm1, 0/1 -- C4 E3 75 18 C1 ib.
 TEST_F(OracleAvx64, Vinsertf128Ymm0Ymm1Xmm1Imm0) {
     run_triplet(seed_state(), {0xC4, 0xE3, 0x75, 0x18, 0xC1, 0x00});
 }
@@ -188,7 +188,7 @@ TEST_F(OracleAvx64, Vinsertf128Ymm0Ymm1Xmm1Imm1) {
     run_triplet(seed_state(), {0xC4, 0xE3, 0x75, 0x18, 0xC1, 0x01});
 }
 
-// VPERM2F128 ymm0, ymm1, ymm1, imm — dest.low from src1.low / src2.low.
+// VPERM2F128 ymm0, ymm1, ymm1, imm -- dest.low from src1.low / src2.low.
 TEST_F(OracleAvx64, Vperm2f128Ymm0Ymm1Ymm1Imm00) {
     run_triplet(seed_state(), {0xC4, 0xE3, 0x75, 0x06, 0xC1, 0x00});
 }
@@ -197,7 +197,7 @@ TEST_F(OracleAvx64, Vperm2f128Ymm0Ymm1Ymm1Imm20) {
     run_triplet(seed_state(), {0xC4, 0xE3, 0x75, 0x06, 0xC1, 0x20});
 }
 
-// VCVTPH2PS xmm0, xmm1 — C4 E2 79 13 C1. Finite binary16 in xmm1.
+// VCVTPH2PS xmm0, xmm1 -- C4 E2 79 13 C1. Finite binary16 in xmm1.
 TEST_F(OracleAvx64, Vcvtph2psXmm0Xmm1) {
     State s = seed_state();
     for (int i = 0; i < 8; ++i) {
@@ -207,7 +207,7 @@ TEST_F(OracleAvx64, Vcvtph2psXmm0Xmm1) {
     run_triplet_skip_ud(s, {0xC4, 0xE2, 0x79, 0x13, 0xC1});
 }
 
-// VCVTPS2PH xmm0, xmm1, 0 — C4 E3 79 1D C8 00. Exact binary32 so PE stays clear.
+// VCVTPS2PH xmm0, xmm1, 0 -- C4 E3 79 1D C8 00. Exact binary32 so PE stays clear.
 TEST_F(OracleAvx64, Vcvtps2phXmm0Xmm1Imm0) {
     State s = seed_state();
     const uint32_t exact[4] = {0x3F800000u, 0x40000000u, 0xBF800000u, 0x3F000000u};

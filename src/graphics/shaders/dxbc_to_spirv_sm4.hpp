@@ -152,7 +152,7 @@ enum class Sm4Opcode : u32 {
     // enable11_1ShaderExtensions.
     MSAD = 213,
     USUBB = 133,
-    // Named by fxc's own disassembler (/dumpbin) in the area-09b probe's
+    // Named by fxc's own disassembler (/dumpbin) in the probe
     // shaders (tools/oracle_probe/d3d11_a09b_*.hlsl, Windows): lod 108,
     // samplepos 110, sampleinfo 111, bufinfo 121, eval_snapped 203,
     // eval_sample_index 204, eval_centroid 205.
@@ -170,7 +170,7 @@ enum class Sm4Opcode : u32 {
     STORE_RAW = 166,
     LD_STRUCTURED = 167,
     STORE_STRUCTURED = 168,
-    // The atomic block below is MEASURED, not recalled: fxc (Windows SDK
+    // The atomic block below is measured, not recalled: fxc (Windows SDK
     // 10.0.26100) compiled a shader using every one of these and the token
     // stream was decoded alongside the /Fc listing. See
     // tools/oracle_probe/dxbc_opcode_probe.hlsl.
@@ -207,10 +207,10 @@ enum class Sm4Opcode : u32 {
     EMIT_STREAM = 117,
     CUT_STREAM = 118,
     EMITTHENCUT_STREAM = 119,
-    // Double precision (D3D11.3 22.14-22.17), MEASURED: fxc 10.1 (SDK
+    // Double precision (D3D11.3 22.14-22.17), measured: fxc 10.1 (SDK
     // 10.0.26100) compiled tools/oracle_probe/dxbc_double_opcode_probe.hlsl
-    // on Windows and dxbc_token_decode.py paired each /Fc mnemonic with
-    // its token (dadd 0x070000bf ...).
+    // on Windows and dxbc_token_decode.py paired each /Fc mnemonic with its
+    // token (dadd 0x070000bf ...).
     DADD = 191,
     DMAX = 192,
     DMIN = 193,
@@ -234,12 +234,12 @@ enum class Sm4Opcode : u32 {
     UTOD = 217,
     // Tiled resources tier 2 (D3D11.3 5.9.4.5; the D3DWDDM1_3_SB_OPCODE_*
     // _FEEDBACK and CHECK_ACCESS_FULLY_MAPPED entries of the tokenized
-    // program format), MEASURED: fxc 10.1 compiled
+    // program format), measured: fxc 10.1 compiled
     // tools/oracle_probe/dxbc_tiled_opcode_probe.hlsl on Windows
     // (tests/oracle_data/dxbc_tiled_opcode_probe.expected, which a CTest
-    // compares with these values). Each _S form is its base instruction
-    // with a status destination after the destination; the _CL_S forms
-    // end with the per-sample MinLOD clamp.
+    // compares with these values). Each _S form is its base instruction with
+    // a status destination after the destination; the _CL_S forms end with
+    // the per-sample MinLOD clamp.
     GATHER4_S = 219,
     GATHER4_C_S = 220,
     GATHER4_PO_S = 221,
@@ -329,7 +329,7 @@ enum class Sm4OperandType : u32 {
     InputThreadIdInGroup = 34,
     InputThreadIdInGroupFlattened = 36,
     // `rasterizer` in sampleinfo/samplepos (0x0000e046: type 14, measured
-    // in the area-09b probe's ps_eval).
+    // by ps_eval of tools/oracle_probe/d3d11_a09b_*.hlsl).
     Rasterizer = 14,
     // Class linkage (D3D11_SB_OPERAND_TYPE_*, tokenized-program format):
     // `label fb#`, fcall's fp#[array][...], and this[] (22.7.20).

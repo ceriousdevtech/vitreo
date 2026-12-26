@@ -89,7 +89,7 @@ protected:
 
 int OracleAvxPermSweep64::native = 0;
 
-// VPERMQ ymm0, ymm1, imm8 — C4 E3 FD 00 C1 ib (VEX.256.66.0F3A.W1).
+// VPERMQ ymm0, ymm1, imm8 -- C4 E3 FD 00 C1 ib (VEX.256.66.0F3A.W1).
 //
 // byte2 is 0xFD, not 0xF5: these take no VEX.vvvv operand, so the field must
 // be 1111b. Encoding it as 1110b (i.e. naming xmm1) is reserved -- Rosetta
@@ -113,7 +113,7 @@ TEST_F(OracleAvxPermSweep64, VpermpdAllImmediates) {
     EXPECT_EQ(native, 256) << "VPERMPD fell back to the interpreter";
 }
 
-// VPERM2I128 ymm0, ymm1, ymm2, imm8 — C4 E3 75 46 C2 ib. Bits 3 and 7 zero
+// VPERM2I128 ymm0, ymm1, ymm2, imm8 -- C4 E3 75 46 C2 ib. Bits 3 and 7 zero
 // the corresponding output lane, which is the case a naive lowering forgets.
 TEST_F(OracleAvxPermSweep64, Vperm2i128AllImmediates) {
     native = 0;
@@ -133,7 +133,7 @@ TEST_F(OracleAvxPermSweep64, Vperm2f128AllImmediates) {
     EXPECT_EQ(native, 256) << "VPERM2F128 fell back to the interpreter";
 }
 
-// VPBLENDD xmm0, xmm1, xmm2, imm8 — C4 E3 71 02 C2 ib (only imm[3:0] used).
+// VPBLENDD xmm0, xmm1, xmm2, imm8 -- C4 E3 71 02 C2 ib (only imm[3:0] used).
 TEST_F(OracleAvxPermSweep64, VpblenddXmmAllImmediates) {
     native = 0;
     for (int imm = 0; imm < 256; ++imm) {
@@ -143,7 +143,7 @@ TEST_F(OracleAvxPermSweep64, VpblenddXmmAllImmediates) {
     EXPECT_EQ(native, 256) << "VPBLENDD xmm fell back to the interpreter";
 }
 
-// VPBLENDD ymm0, ymm1, ymm2, imm8 — C4 E3 75 02 C2 ib (all 8 bits used).
+// VPBLENDD ymm0, ymm1, ymm2, imm8 -- C4 E3 75 02 C2 ib (all 8 bits used).
 TEST_F(OracleAvxPermSweep64, VpblenddYmmAllImmediates) {
     native = 0;
     for (int imm = 0; imm < 256; ++imm) {
@@ -355,9 +355,9 @@ TEST_F(OracleAvxVarPerm64, VpermdAndVpermps) {
     native = 0;
     int expected = 0;
     for (size_t i = 0; i < control_count(); ++i) {
-        // VPERMD ymm0, ymm1, ymm2 — C4 E2 75 36 C2 (indices in VEX.vvvv)
+        // VPERMD ymm0, ymm1, ymm2 -- C4 E2 75 36 C2 (indices in VEX.vvvv)
         run_perm("VPERMD", controls()[i], {0xC4, 0xE2, 0x75, 0x36, 0xC2});
-        // VPERMPS ymm0, ymm1, ymm2 — C4 E2 75 16 C2
+        // VPERMPS ymm0, ymm1, ymm2 -- C4 E2 75 16 C2
         run_perm("VPERMPS", controls()[i], {0xC4, 0xE2, 0x75, 0x16, 0xC2});
         expected += 2;
     }
@@ -368,7 +368,7 @@ TEST_F(OracleAvxVarPerm64, VpermilVariable) {
     native = 0;
     int expected = 0;
     for (size_t i = 0; i < control_count(); ++i) {
-        // VPERMILPS xmm0, xmm1, xmm2 — C4 E2 71 0C C2 (control is r/m)
+        // VPERMILPS xmm0, xmm1, xmm2 -- C4 E2 71 0C C2 (control is r/m)
         run_perm("VPERMILPS xmm", controls()[i], {0xC4, 0xE2, 0x71, 0x0C, 0xC2});
         run_perm("VPERMILPS ymm", controls()[i], {0xC4, 0xE2, 0x75, 0x0C, 0xC2});
         run_perm("VPERMILPD xmm", controls()[i], {0xC4, 0xE2, 0x71, 0x0D, 0xC2});

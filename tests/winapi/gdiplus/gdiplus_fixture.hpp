@@ -16,9 +16,9 @@
 #include <winapi/graphics/gdiplus/gdiplus_core.hpp>
 #include <winapi/graphics/gdi32/gdi32.hpp>
 #include <winapi/core/marshaler.hpp>
-#include <winapi/kernel32/memory/heap.hpp>
-#include <winapi/kernel32/memory/memory.hpp>
-#include <winapi/kernel32/handle.hpp>
+#include <winapi/system/ntdll/heap/heap.hpp>
+#include <winapi/system/ntdll/vm/memory.hpp>
+#include <winapi/system/ntdll/object/handle.hpp>
 #include <core/cpu/state/cpu_state.hpp>
 #include <core/memory/guest_memory.hpp>
 

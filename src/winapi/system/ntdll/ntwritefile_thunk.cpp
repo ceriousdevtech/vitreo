@@ -1,20 +1,23 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file ntdll_ext.cpp
-/// @brief ntdll.dll extended function stubs (WIN32-086)
+/// @file ntwritefile_thunk.cpp
+/// @brief ntdll.dll NtWriteFile export handler.
+///
+/// Reads the arguments from the guest, calls NtdllExtManager::nt_write_file
+/// and writes the IO_STATUS_BLOCK.
 
 #include "winapi/system/ntdll/ntdll_ext.hpp"
 #include "winapi/system/ntdll/ntdll_internal.hpp"
 #include "winapi/system/ntdll/ntdll.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/filesystem/file.hpp"
-#include "winapi/kernel32/memory/file_mapping.hpp"
-#include "winapi/kernel32/module/module.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/system/ntdll/vm/file_mapping.hpp"
+#include "winapi/system/ntdll/loader/module.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/common/write_sha1_debug.hpp"
 #include "capsule/vfs/filesystem.hpp"
 
@@ -25,12 +28,47 @@
 #include <unistd.h>
 #include <sys/time.h>
 
-/// @file ntwritefile_thunk.cpp
-/// @brief NtWriteFile Thunk
-///
-/// Closed cut from ntdll_ext.cpp — verified with plan_extraction.py.
+namespace vitreo::winapi::inline ntdll {
 
-namespace vitreo::winapi {
+namespace {
+
+/// NtReadFile / NtWriteFile on a handle that is not a VFS file -- an anonymous
+/// or named pipe, a console handle, a mailslot -- is the same request ReadFile /
+/// WriteFile make (they are that service on Windows), so it goes through the
+/// same handle-type dispatch; the Win32 error becomes the NTSTATUS the
+/// service reports (RtlNtStatusToDosError's pairs for these I/O statuses).
+[[nodiscard]] u32 io_status_for_win32_error(u32 error) {
+    switch (error) {
+    case error_codes::ERROR_SUCCESS: return nt_status::STATUS_SUCCESS;
+    case error_codes::ERROR_HANDLE_EOF: return 0xC0000011u;          // STATUS_END_OF_FILE
+    case error_codes::ERROR_BROKEN_PIPE: return 0xC000014Bu;         // STATUS_PIPE_BROKEN
+    case error_codes::ERROR_NO_DATA: return 0xC00000B1u;             // STATUS_PIPE_CLOSING
+    case error_codes::ERROR_PIPE_NOT_CONNECTED: return 0xC00000B0u;  // STATUS_PIPE_DISCONNECTED
+    case error_codes::ERROR_PIPE_LISTENING: return 0xC00000B3u;      // STATUS_PIPE_LISTENING
+    case error_codes::ERROR_MORE_DATA: return 0x80000005u;           // STATUS_BUFFER_OVERFLOW
+    case error_codes::ERROR_IO_PENDING: return 0x00000103u;          // STATUS_PENDING
+    case error_codes::ERROR_ACCESS_DENIED: return nt_status::STATUS_ACCESS_DENIED;
+    case error_codes::ERROR_INVALID_HANDLE: return nt_status::STATUS_INVALID_HANDLE;
+    case error_codes::ERROR_NOACCESS: return nt_status::STATUS_ACCESS_VIOLATION;
+    default: return nt_status::STATUS_INVALID_PARAMETER;
+    }
+}
+
+[[nodiscard]] bool is_win32_stream_handle(NtdllExtManager& mgr, Handle handle) {
+    if (mgr.vfs_handle_for(handle).has_value() || mgr.file_manager() == nullptr) return false;
+    switch (mgr.file_manager()->handle_table().get_type(handle)) {
+    case HandleType::Pipe:
+    case HandleType::Mailslot:
+    case HandleType::ConsoleInput:
+    case HandleType::ConsoleOutput:
+    case HandleType::File:
+        return true;
+    default:
+        return false;
+    }
+}
+
+}  // namespace
 
 // =============================================================================
 // NtWriteFile Thunk
@@ -87,6 +125,31 @@ void ntdll::impl_NtWriteFile(Marshaler& m, NtdllExtManager& mgr) {
         return;
     }
 
+    if (is_win32_stream_handle(mgr, file_handle)) {
+        u32 written = 0;
+        // The service leaves the thread's last error alone.
+        const u32 saved_error = winapi::get_last_error();
+        winapi::set_last_error(error_codes::ERROR_SUCCESS);
+        const bool ok = mgr.file_manager()->write_file(file_handle, buffer_addr, length, 0, &written);
+        const u32 status = ok ? nt_status::STATUS_SUCCESS
+                              : io_status_for_win32_error(winapi::get_last_error());
+        winapi::set_last_error(saved_error);
+        if (io_status_ptr != 0) {
+            (void)m.write_u32(io_status_ptr, status);
+            (void)m.write_ptr(io_status_ptr + (m.cpu_is_64bit() ? 8 : 4), written);
+        }
+        if (status != 0x00000103u && event != 0 && mgr.sync_manager() != nullptr) {
+            (void)mgr.sync_manager()->set_event(event);
+        }
+        if (status != 0x00000103u && apc_routine != 0 && mgr.thread_manager() != nullptr) {
+            (void)mgr.thread_manager()->queue_nt_io_apc(apc_routine, apc_context, io_status_ptr);
+        }
+        VITREO_TRACE("[ntdll] NtWriteFile(stream): handle=0x%x len=%u -> status=0x%x written=%u\n",
+                     file_handle, length, status, written);
+        m.set_return(status);
+        return;
+    }
+
     // Read data from guest memory
     std::vector<u8> host_buf(length);
     if (length > 0) {
@@ -121,7 +184,7 @@ void ntdll::impl_NtWriteFile(Marshaler& m, NtdllExtManager& mgr) {
 
     // Learn NtWriteFile: Event is signaled when the write completes. A caller
     // that WaitForSingleObject's that event (or SleepEx for ApcRoutine) must
-    // observe completion — ignoring these leaves the thread parked.
+    // observe completion -- ignoring these leaves the thread parked.
     if (event != 0 && mgr.sync_manager() != nullptr) {
         (void)mgr.sync_manager()->set_event(event);
     }
@@ -136,4 +199,4 @@ void ntdll::impl_NtWriteFile(Marshaler& m, NtdllExtManager& mgr) {
     m.set_return(static_cast<u64>(status));
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ntdll

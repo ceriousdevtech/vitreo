@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 /// @file winhttp.cpp
-/// @brief winhttp.dll — WinHTTP implementation with NSURLSession delegation
+/// @brief winhttp.dll -- WinHTTP implementation over the HTTP/1.1 transport
 ///
-/// Implements WinHTTP API surface with real HTTP transport via NSURLSession.
+/// Implements WinHTTP API surface with real HTTP transport (HttpStream):
+/// WinHTTP builds each request's header list and follows its redirects.
 /// Connection and request state is tracked so the multi-step WinHTTP flow
 /// (Open → Connect → OpenRequest → SendRequest → ReceiveResponse → ReadData)
 /// results in an actual HTTP request on macOS.
@@ -14,8 +15,12 @@
 #include "winhttp.hpp"
 #include "http_bridge.hpp"
 #include "http_headers.hpp"
+#include "misc_exports.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/networking/networking_switches.hpp"
+#include "winapi/networking/net_recorder.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -24,16 +29,17 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <new>
 #include <thread>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline winhttp {
 
 #include "http_auth_constants.inc"
 
 namespace {
 
 void winhttp_diag(const char* operation, u32 handle, u64 detail = 0) {
-    static const bool enabled = std::getenv("VITREO_WINHTTP_DIAG") != nullptr;
+    const bool enabled = switches::networking::winhttp_diag.enabled();
     static std::atomic<u32> emitted{0};
     if (!enabled || emitted.fetch_add(1, std::memory_order_relaxed) >= 512) {
         return;
@@ -57,13 +63,14 @@ std::string read_header_block(Marshaler& m, GuestAddr address, u32 length) {
     return m.read_wide_string(address, length).value_or("");
 }
 
-// NSURLErrorDomain codes (Foundation NSURLError.h) -> WinHTTP errors.
+// Transport failure codes (NSURLErrorDomain values, http_bridge.hpp) -> WinHTTP errors.
 u32 map_transport_error(int code, bool finished) {
     switch (code) {
     case -1001: return http_contract::ERROR_WINHTTP_TIMEOUT;           // TimedOut
     case -1003: return http_contract::ERROR_WINHTTP_NAME_NOT_RESOLVED; // CannotFindHost
     case -1004: return http_contract::ERROR_WINHTTP_CANNOT_CONNECT;    // CannotConnectToHost
     case -1999: case -999: return http_contract::ERROR_WINHTTP_OPERATION_CANCELLED;
+    case -1200: return http_contract::ERROR_WINHTTP_SECURE_FAILURE;    // SecureConnectionFailed
     default: break;
     }
     return finished ? http_contract::ERROR_WINHTTP_CONNECTION_ERROR
@@ -380,8 +387,10 @@ void WinHttpManager::win_http_open_request(Marshaler& m) {
         RequestInfo ri;
         ri.conn_handle = conn;
         if (const auto session = m_sessions.find(parent->parent); session != m_sessions.end()) {
-            ri.receive_timeout = session->second.receive_timeout;
+            ri.timeouts = session->second.timeouts;
             if (!session->second.agent.empty()) ri.agent = session->second.agent;
+            ri.redirect_policy = session->second.redirect_policy;
+            ri.max_redirects = session->second.max_redirects;
         }
         ri.method = verb_addr ? m.read_wide_string(verb_addr).value_or("GET") : "GET";
         if (ri.method.empty()) ri.method = "GET";
@@ -486,31 +495,29 @@ void WinHttpManager::win_http_send_request(Marshaler& m) {
         unimplemented_once(warned, "WinHttpSendRequest: Transfer-Encoding request bodies");
         return fail(http_contract::ERROR_WINHTTP_INTERNAL_ERROR);
     }
+    // A pending server credential whose scheme needs an SSP handshake.
+    if (ri.server_scheme == http_contract::WINHTTP_AUTH_SCHEME_NTLM ||
+        ri.server_scheme == http_contract::WINHTTP_AUTH_SCHEME_NEGOTIATE ||
+        ri.server_scheme == http_contract::WINHTTP_AUTH_SCHEME_PASSPORT) {
+        static std::atomic_flag warned = ATOMIC_FLAG_INIT;
+        unimplemented_once(warned, "WinHttpSendRequest: NTLM, Negotiate or Passport server credentials");
+        return fail(http_contract::ERROR_WINHTTP_INTERNAL_ERROR);
+    }
+    // Only a Basic credential adds a header (auth.cpp); every credential is
+    // used by this send only.
+    std::string authorization;
+    if (ri.server_scheme == http_contract::WINHTTP_AUTH_SCHEME_BASIC) authorization = ri.authorization;
+    auto consume_credentials = [&ri] {
+        ri.server_scheme = 0;
+        ri.authorization.clear();
+        ri.proxy_scheme = 0;
+        ri.proxy_authorization.clear();
+    };
     if (send_context != 0) object->context = send_context;
     auto cit = m_connections.find(ri.conn_handle);
     if (cit == m_connections.end()) return fail(http_contract::ERROR_WINHTTP_INCORRECT_HANDLE_STATE);
 
-    // INTERNET_DEFAULT_PORT (0) is the scheme's default port, chosen per
-    // request (http_request_probe url-port0 / url-port0-secure).
-    const u16 default_port = static_cast<u16>(ri.tls ? http_contract::INTERNET_DEFAULT_HTTPS_PORT
-                                                     : http_contract::INTERNET_DEFAULT_HTTP_PORT);
-    const u16 port = cit->second.port == 0 ? default_port : cit->second.port;
-    std::string scheme = ri.websocket_upgrade ? (ri.tls ? "wss" : "ws") : (ri.tls ? "https" : "http");
-    std::string url = scheme + "://" + cit->second.server;
-    if (port != default_port) url += ":" + std::to_string(port);
-    if (!ri.path.empty() && ri.path[0] != '/') url += "/";
-    url += ri.path;
-
-    auto transport_headers = ri.headers;
-    if (!ri.agent.empty() && http_headers::find(transport_headers, "User-Agent") == transport_headers.end())
-        transport_headers.emplace_back("User-Agent", ri.agent);
-    if (!ri.authorization.empty()) {
-        transport_headers.erase(
-            std::remove_if(transport_headers.begin(), transport_headers.end(),
-                           [](const auto& hdr) { return http_headers::iequals(hdr.first, "Authorization"); }),
-            transport_headers.end());
-        transport_headers.emplace_back("Authorization", ri.authorization);
-    }
+    const std::string url = request_url(ri);
     const bool async = [&] {
         const auto conn_object = m_objects.find(ri.conn_handle);
         if (conn_object == m_objects.end()) return false;
@@ -518,55 +525,238 @@ void WinHttpManager::win_http_send_request(Marshaler& m) {
         return session != m_sessions.end() && session->second.async;
     }();
 
+    std::shared_ptr<HttpStream> send_stream;
     if (ri.websocket_upgrade) {
-        if (ri.receive_timeout.unbounded_transport) {
+        const Timeouts defaults;
+        if (!std::equal(std::begin(ri.timeouts.requested), std::end(ri.timeouts.requested),
+                        std::begin(defaults.requested))) {
             static std::atomic_flag warned = ATOMIC_FLAG_INIT;
             unimplemented_once(warned, "WinHttpSendRequest: WebSocket timeout phases");
             return fail(http_contract::ERROR_WINHTTP_INTERNAL_ERROR);
         }
         std::unordered_map<std::string, std::string> ws_headers;
-        for (const auto& [k, v] : transport_headers) ws_headers[k] = v;
+        for (const auto& [k, v] : ri.headers) ws_headers[k] = v;
+        if (!ri.agent.empty() && ws_headers.find("User-Agent") == ws_headers.end()) ws_headers["User-Agent"] = ri.agent;
+        if (!authorization.empty()) {
+            for (auto it = ws_headers.begin(); it != ws_headers.end();)
+                it = ascii_iequals(it->first, "Authorization") ? ws_headers.erase(it) : std::next(it);
+            ws_headers["Authorization"] = authorization;
+        }
+        std::string ws_url = url;
+        ws_url.replace(0, ri.tls ? 5 : 4, ri.tls ? "wss" : "ws");
         ri.websocket = std::make_shared<WebSocketStream>();
-        if (!ri.websocket->start(url, ws_headers)) {
+        if (!ri.websocket->start(ws_url, ws_headers)) {
             ri.websocket.reset();
             return fail(http_contract::ERROR_WINHTTP_CANNOT_CONNECT);
         }
         ri.sent = true;
         ri.status_code = 0;
-        ri.response_headers.clear();
+        ri.response = {};
+        consume_credentials();
     } else {
-        auto stream = std::make_shared<HttpStream>();
         const bool streamed = total_len > opt_len;
-        if (!stream->start(ri.method, url, transport_headers, body,
-                           ri.receive_timeout.unbounded_transport,
-                           streamed ? total_len : 0)) {
-            VITREO_TRACE("[winhttp] WinHttpSendRequest -> FALSE (start failed: %s)\n",
-                         stream->error().c_str());
-            return fail(map_transport_error(stream->error_code(), true));
+        ri.body = std::move(body);
+        ri.url.clear();
+        ri.redirects = 0;
+        ri.redirected = false;
+        ri.sent_headers = ri.headers;
+        if (!authorization.empty()) {
+            std::erase_if(ri.sent_headers,
+                          [](const auto& hdr) { return ascii_iequals(hdr.first, "Authorization"); });
+            ri.sent_headers.emplace_back("Authorization", authorization);
         }
-        ri.stream = std::move(stream);
+        consume_credentials();
+        if (const u32 error = start_transport(h, ri, streamed ? total_len : 0); error != 0) {
+            VITREO_TRACE("[winhttp] WinHttpSendRequest -> FALSE (start failed)\n");
+            return fail(error);
+        }
         ri.sent = true;
-        ri.status_code = 0;
-        ri.response_headers.clear();
         ri.bytes_read = 0;
         ri.total_length = streamed ? total_len : 0;
         ri.written = opt_len;
+        send_stream = ri.stream;
     }
     lock.unlock();
     VITREO_TRACE("[winhttp] WinHttpSendRequest: %s (body=%u total=%u)\n", url.c_str(), opt_len,
                  total_len);
-    // Completion notifications are delivered only in asynchronous mode
-    // (Learn: WinHttpSendRequest remarks), and from a WinHTTP thread after
-    // the call has returned (tools/oracle_probe/winhttp_async_flow_probe:
-    // SENDREQUEST_COMPLETE main_thread=0, outside the call).
+    // The transport owns DNS, connect and send waits. Synchronous callers
+    // receive the phase error directly. Asynchronous callers receive the
+    // corresponding completion after the transport reports the outcome.
+    auto wait_send = [this, h, send_stream]() -> u32 {
+        if (!send_stream) return 0;  // WebSocket has its own upgrade handshake.
+        const bool sent = send_stream->wait_sent();
+        std::lock_guard relock(m_mutex);
+        if (!live_object(h) || m_requests.at(h).stream != send_stream) {
+            return http_contract::ERROR_WINHTTP_OPERATION_CANCELLED;
+        }
+        return sent ? 0u : map_transport_error(send_stream->error_code(), true);
+    };
     if (async) {
         m_memory = &m.memory();
         m_guest_64 = m.cpu_is_64bit();
-        post_completion(h, http_contract::WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE,
-                        {CompletionInfo::Kind::Buffer, opt_len != 0 ? opt_addr : 0, opt_len, 0});
+        start_async_wait([this, h, wait_send, opt_addr, opt_len] {
+            const u32 error = wait_send();
+            if (error == http_contract::ERROR_WINHTTP_OPERATION_CANCELLED) return;
+            if (error == 0) {
+                post_completion(h, http_contract::WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE,
+                                {CompletionInfo::Kind::Buffer, opt_len != 0 ? opt_addr : 0, opt_len, 0});
+            } else {
+                post_completion(h, http_contract::WINHTTP_CALLBACK_STATUS_REQUEST_ERROR,
+                                {CompletionInfo::Kind::AsyncResult, 0, error,
+                                 http_contract::API_SEND_REQUEST});
+            }
+        });
+    } else if (const u32 error = wait_send(); error != 0) {
+        return fail(error);
     }
     set_last_error(0);
     m.set_return(1u);
+}
+
+static_assert(http_contract::WINHTTP_OPTION_REDIRECT_POLICY_DEFAULT == 1,
+              "SessionInfo/RequestInfo redirect_policy default");
+
+// Caller holds m_mutex.
+std::string WinHttpManager::request_url(const RequestInfo& ri) const {
+    if (!ri.url.empty()) return ri.url;
+    const auto conn = m_connections.find(ri.conn_handle);
+    if (conn == m_connections.end()) return {};
+    // INTERNET_DEFAULT_PORT (0) is the scheme's default port, chosen per
+    // request; the URL names the port only when it is not that default
+    // (http_request_probe url-port0 / url-port0-secure / url-*).
+    const u16 default_port = static_cast<u16>(ri.tls ? http_contract::INTERNET_DEFAULT_HTTPS_PORT
+                                                     : http_contract::INTERNET_DEFAULT_HTTP_PORT);
+    const u16 port = conn->second.port == 0 ? default_port : conn->second.port;
+    std::string url = std::string(ri.tls ? "https" : "http") + "://" + conn->second.server;
+    if (port != default_port) url += ":" + std::to_string(port);
+    if (ri.path.empty() || ri.path[0] != '/') url += "/";
+    url += ri.path;
+    return url;
+}
+
+// Caller holds m_mutex.
+u32 WinHttpManager::start_transport(u32 handle, RequestInfo& ri, u64 streamed_total) {
+    // WinHTTP's request header list (raw-request): the added headers in
+    // order, then User-Agent, Connection: Keep-Alive and Content-Length (for
+    // a body, and 0 for an empty POST or PUT). On the wire (wire-*,
+    // wire-*-hdrs): the listed headers that have an http.h HTTP_HEADER_ID,
+    // in id order, then the others in order, then Content-Length, then Host.
+    auto& list = ri.sent_headers;
+    auto absent = [&](const char* name) { return http_headers::find(list, name) == list.end(); };
+    if (!ri.agent.empty() && absent("User-Agent")) list.emplace_back("User-Agent", ri.agent);
+    if (absent("Connection")) list.emplace_back("Connection", "Keep-Alive");
+    const u64 length = streamed_total > 0 ? streamed_total : ri.body.size();
+    if (absent("Content-Length") &&
+        (length > 0 || ascii_iequals(ri.method, "POST") || ascii_iequals(ri.method, "PUT")))
+        list.emplace_back("Content-Length", std::to_string(length));
+
+    const std::string url = request_url(ri);
+    const auto target = http_wire::parse_url(url);
+    if (!target) return http_contract::ERROR_WINHTTP_INVALID_URL;
+    std::vector<std::pair<std::string, std::string>> known, other, tail;
+    for (const auto& field : list) {
+        if (ascii_iequals(field.first, "Content-Length") || ascii_iequals(field.first, "Host"))
+            tail.push_back(field);
+        else if (http_wire::request_header_id(field.first) >= 0)
+            known.push_back(field);
+        else
+            other.push_back(field);
+    }
+    std::stable_sort(known.begin(), known.end(), [](const auto& a, const auto& b) {
+        return http_wire::request_header_id(a.first) < http_wire::request_header_id(b.first);
+    });
+    std::vector<std::pair<std::string, std::string>> wire = std::move(known);
+    wire.insert(wire.end(), other.begin(), other.end());
+    std::stable_sort(tail.begin(), tail.end(), [](const auto& a, const auto&) {
+        return ascii_iequals(a.first, "Content-Length");
+    });
+    wire.insert(wire.end(), tail.begin(), tail.end());
+    if (http_headers::find(wire, "Host") == wire.end()) {
+        std::string host = target->host.find(':') != std::string::npos ? "[" + target->host + "]" : target->host;
+        if (target->port != (target->tls ? http_contract::INTERNET_DEFAULT_HTTPS_PORT
+                                         : http_contract::INTERNET_DEFAULT_HTTP_PORT))
+            host += ":" + std::to_string(target->port);
+        wire.emplace_back("Host", std::move(host));
+    }
+    auto stream = std::make_shared<HttpStream>();
+    const HttpTransportTimeouts timeouts{ri.timeouts.milliseconds(0), ri.timeouts.milliseconds(1),
+                                         ri.timeouts.milliseconds(2), ri.timeouts.milliseconds(3)};
+    if (!stream->start(ri.method, url, wire, ri.body, timeouts, streamed_total,
+                       HttpStream::ShortBody::Eof)) {
+        VITREO_TRACE("[winhttp] start failed for %s (%s)\n", url.c_str(), stream->error().c_str());
+        return map_transport_error(stream->error_code(), true);
+    }
+    VITREO_TRACE("[winhttp] request 0x%x: %s %s (body=%zu total=%llu)\n", handle, ri.method.c_str(), url.c_str(),
+                 ri.body.size(), static_cast<unsigned long long>(streamed_total));
+    ri.sent_line = ri.method + " " + target->target + " HTTP/1.1";
+    ri.stream = std::move(stream);
+    ri.status_code = 0;
+    ri.response = {};
+    return 0;
+}
+
+// Caller holds m_mutex.
+u32 WinHttpManager::follow_redirect(u32 handle, RequestInfo& ri, bool& followed) {
+    // Measured (http_request_probe redirect-*, policy-*, disable-*, max-*,
+    // and https -> http against a public server): WINHTTP_DISABLE_REDIRECTS
+    // and REDIRECT_POLICY_NEVER return the 3xx; DISALLOW_HTTPS_TO_HTTP (the
+    // default) returns an https -> http redirect; a redirect beyond
+    // MAX_HTTP_AUTOMATIC_REDIRECTS (default 10; 0 allows none) fails with
+    // ERROR_WINHTTP_REDIRECT_FAILED; 301/302 turn a POST into a GET and 303
+    // turns any method but HEAD into one, dropping the body with its
+    // Content-Length and Content-Type; 307/308 resend the method and body.
+    followed = false;
+    const int status = ri.status_code;
+    if (status != 301 && status != 302 && status != 303 && status != 307 && status != 308) return 0;
+    if ((ri.disabled_features & http_contract::WINHTTP_DISABLE_REDIRECTS) != 0 ||
+        ri.redirect_policy == http_contract::WINHTTP_OPTION_REDIRECT_POLICY_NEVER)
+        return 0;
+    const auto* location = ri.response.find("Location");
+    if (location == nullptr) return 0;
+    const std::string current = request_url(ri);
+    const auto next = http_wire::resolve_location(current, location->value);
+    if (!next) return 0;
+    const auto from = http_wire::parse_url(current);
+    const auto to = http_wire::parse_url(*next);
+    if (ri.redirect_policy == http_contract::WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP &&
+        from && to && from->tls && !to->tls)
+        return 0;
+    const bool to_get = (status == 303 && !ascii_iequals(ri.method, "HEAD")) ||
+                        ((status == 301 || status == 302) && ascii_iequals(ri.method, "POST"));
+    // A body supplied through WinHttpWriteData is gone; it cannot be resent.
+    if (!to_get && ri.total_length != 0) return 0;
+    if (ri.redirects >= ri.max_redirects) {
+        // The failed request has no response to query (max-zero, max-two-loop:
+        // the status query fails afterwards).
+        ri.stream->cancel();
+        ri.status_code = 0;
+        ri.response = {};
+        return http_contract::ERROR_WINHTTP_REDIRECT_FAILED;
+    }
+    if (const auto object = m_objects.find(handle);
+        object != m_objects.end() &&
+        (object->second.callback.notification_flags & http_contract::WINHTTP_CALLBACK_STATUS_REDIRECT) != 0) {
+        static std::atomic_flag warned = ATOMIC_FLAG_INIT;
+        unimplemented_once(warned, "WinHttpReceiveResponse: WINHTTP_CALLBACK_STATUS_REDIRECT notification");
+    }
+    ++ri.redirects;
+    ri.stream->cancel();
+    VITREO_TRACE("[winhttp] redirect 0x%x %d -> %s\n", handle, status, next->c_str());
+    ri.url = *next;
+    ri.redirected = true;
+    std::erase_if(ri.sent_headers, [&](const auto& hdr) {
+        return ascii_iequals(hdr.first, "Connection") ||
+               (to_get && (ascii_iequals(hdr.first, "Content-Length") ||
+                           ascii_iequals(hdr.first, "Content-Type")));
+    });
+    if (to_get) {
+        ri.method = "GET";
+        ri.body.clear();
+    }
+    ri.total_length = 0;
+    if (const u32 error = start_transport(handle, ri, 0); error != 0) return error;
+    followed = true;
+    return 0;
 }
 
 void WinHttpManager::win_http_receive_response(Marshaler& m) {
@@ -600,7 +790,7 @@ void WinHttpManager::win_http_receive_response(Marshaler& m) {
             }
             auto& req = m_requests[h];
             req.status_code = 101;
-            req.response_headers.clear();
+            req.response = {};
             return 0;
         };
         lock.unlock();
@@ -634,27 +824,34 @@ void WinHttpManager::win_http_receive_response(Marshaler& m) {
     // A short body stays open: the server waits for the rest and the wait
     // below times out (measured: receive-short-body -> ERROR_WINHTTP_TIMEOUT).
     if (ri.total_length != 0 && ri.written == ri.total_length) stream->finish_body();
-    const int timeout_ms = ri.receive_timeout.milliseconds;
+    const int64_t timeout_ms = ri.written < ri.total_length ? ri.timeouts.milliseconds(3) : -1;
     lock.unlock();
 
     // Waits for the response headers and records them; returns the WinHTTP
     // error, or 0 once they are available.
-    auto receive = [this, h, stream, timeout_ms]() -> u32 {
-        const bool ok = stream->wait_headers(timeout_ms);
-        std::lock_guard relock(m_mutex);
-        if (!live_object(h)) return http_contract::ERROR_WINHTTP_OPERATION_CANCELLED;
-        if (!ok) {
-            const bool finished = stream->finished();
-            stream->cancel();
-            VITREO_TRACE("[winhttp] WinHttpReceiveResponse failed (%s)\n", stream->error().c_str());
-            return finished ? map_transport_error(stream->error_code(), true)
-                            : http_contract::ERROR_WINHTTP_TIMEOUT;
+    auto receive = [this, h, first = stream, timeout_ms]() -> u32 {
+        auto stream = first;
+        for (;;) {
+            const bool ok = stream->wait_headers(timeout_ms);
+            std::lock_guard relock(m_mutex);
+            if (!live_object(h)) return http_contract::ERROR_WINHTTP_OPERATION_CANCELLED;
+            if (!ok) {
+                const bool finished = stream->finished();
+                stream->cancel();
+                VITREO_TRACE("[winhttp] WinHttpReceiveResponse failed (%s)\n", stream->error().c_str());
+                return finished ? map_transport_error(stream->error_code(), true)
+                                : http_contract::ERROR_WINHTTP_TIMEOUT;
+            }
+            auto& req = m_requests[h];
+            if (req.stream != stream) return http_contract::ERROR_WINHTTP_OPERATION_CANCELLED;
+            req.status_code = stream->status_code();
+            req.response = stream->response_head();
+            VITREO_TRACE("[winhttp] WinHttpReceiveResponse headers (status=%d)\n", req.status_code);
+            bool followed = false;
+            if (const u32 error = follow_redirect(h, req, followed); error != 0) return error;
+            if (!followed) return 0;
+            stream = req.stream;
         }
-        auto& req = m_requests[h];
-        req.status_code = stream->status_code();
-        req.response_headers = stream->headers();
-        VITREO_TRACE("[winhttp] WinHttpReceiveResponse headers (status=%d)\n", req.status_code);
-        return 0;
     };
     if (async) {
         start_async_wait([this, h, receive] {
@@ -729,27 +926,48 @@ void WinHttpManager::win_http_query_headers(Marshaler& m) {
         if (level == "REQUEST_METHOD") {
             if (index == 0) value = ri.method;
         } else if (level == "VERSION" || level == "STATUS_TEXT" || level == "RAW_HEADERS" ||
-                   level == "RAW_HEADERS_CRLF" || level == "ORIG_URI") {
-            // NSURLSession exposes neither the status line (protocol version,
-            // reason phrase) nor the raw header block.
+                   level == "RAW_HEADERS_CRLF") {
+            // Measured (http_request_probe status-text, version, raw,
+            // raw-crlf, raw-request, raw-request-before-send, version-number,
+            // raw-index1, request-version, request-status-text): the status
+            // line's version and reason phrase; the raw block is the status
+            // line and the response headers (http.h HTTP_HEADER_ID ones
+            // first), or with REQUEST_HEADERS the request line and WinHTTP's
+            // request header list, each line ended by CRLF plus a closing
+            // CRLF, or by NUL; only index 0 exists; a request has no version
+            // or status text, and FLAG_NUMBER fails, with INVALID_QUERY_REQUEST.
+            const bool raw = level == "RAW_HEADERS" || level == "RAW_HEADERS_CRLF";
+            if (as_number || as_number64 || as_time || (request_headers && !raw))
+                return fail(http_contract::ERROR_WINHTTP_INVALID_QUERY_REQUEST);
+            if (index == 0) {
+                if (raw && request_headers) {
+                    const bool on_wire = !ri.sent_line.empty();
+                    std::vector<std::string> lines{on_wire ? ri.sent_line
+                                                           : ri.method + " " + ri.path + " HTTP/1.1"};
+                    for (const auto& [k, v] : on_wire ? ri.sent_headers : ri.headers)
+                        lines.push_back(k + ": " + v);
+                    value = http_wire::join_raw(lines, level == "RAW_HEADERS_CRLF");
+                } else if (raw) {
+                    value = http_wire::join_raw(
+                        http_wire::raw_response_lines(ri.response, http_wire::HeaderStyle::WinHttp),
+                        level == "RAW_HEADERS_CRLF");
+                } else {
+                    value = level == "VERSION" ? ri.response.version : ri.response.reason;
+                }
+            }
+        } else if (level == "ORIG_URI") {
             static std::atomic_flag warned = ATOMIC_FLAG_INIT;
-            unimplemented_once(warned, "WinHttpQueryHeaders: status line / raw header levels");
+            unimplemented_once(warned, "WinHttpQueryHeaders: WINHTTP_QUERY_ORIG_URI");
             return fail(http_contract::ERROR_WINHTTP_INTERNAL_ERROR);
         } else {
             const std::string header = query == http_contract::WINHTTP_QUERY_CUSTOM
                 ? name : http_headers::header_name_for_level(level_name);
             if (request_headers) {
                 u32 seen = 0;
-                for (const auto& [k, v] : ri.headers)
-                    if (http_headers::iequals(k, header) && seen++ == index) { value = v; break; }
-            } else if (index == 0) {
-                // NSHTTPURLResponse merges repeated fields into one value, so
-                // only occurrence 0 exists (see report: repeated headers).
-                std::string lower = header;
-                std::transform(lower.begin(), lower.end(), lower.begin(),
-                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                if (auto it = ri.response_headers.find(lower); it != ri.response_headers.end())
-                    value = it->second;
+                for (const auto& [k, v] : ri.sent_line.empty() ? ri.headers : ri.sent_headers)
+                    if (ascii_iequals(k, header) && seen++ == index) { value = v; break; }
+            } else if (const auto* field = ri.response.find(header, index)) {
+                value = http_wire::field_value(*field, http_wire::HeaderStyle::WinHttp);
             }
         }
     } else if (index == 0 && !request_headers) {
@@ -819,7 +1037,6 @@ void WinHttpManager::win_http_read_data(Marshaler& m) {
         return fail(http_contract::ERROR_WINHTTP_INCORRECT_HANDLE_STATE);
     if (to_read != 0 && buf == 0) return fail(error_codes::ERROR_INVALID_PARAMETER);
     auto stream = ri.stream;
-    const int timeout_ms = ri.receive_timeout.milliseconds;
     const bool async = request_is_async(ri);
     GuestMemory* memory = &m.memory();
     if (async) {
@@ -829,29 +1046,41 @@ void WinHttpManager::win_http_read_data(Marshaler& m) {
     lock.unlock();
 
     // Reads into lpBuffer; returns the byte count, or -(WinHTTP error).
-    auto read = [this, h, stream, timeout_ms, to_read, buf, memory]() -> i64 {
-        int got = 0;
-        std::vector<u8> scratch;
-        if (to_read != 0) {
-            scratch.resize(to_read);
-            got = stream->read(scratch.data(), scratch.size(), timeout_ms);
+    auto read = [this, h, stream, to_read, buf, memory]() -> i64 {
+        std::unique_ptr<u8[]> scratch;
+        if (to_read != 0) scratch.reset(new (std::nothrow) u8[to_read]);
+        if (to_read != 0 && !scratch) {
+            return -static_cast<i64>(error_codes::ERROR_NOT_ENOUGH_MEMORY);
+        }
+        size_t filled = 0;
+        int last_read = 0;
+        // WinHTTP fills a read across transport fragments (including in
+        // asynchronous mode). Drain each fragment as it arrives so a read
+        // larger than the transport's bounded queue can still make progress.
+        // A terminal transport error after some bytes is reported by the
+        // next read, after these bytes have been delivered.
+        while (filled < to_read) {
+            last_read = stream->read(scratch.get() + filled, to_read - filled, -1);
+            if (last_read <= 0) break;
+            filled += static_cast<size_t>(last_read);
         }
         std::lock_guard relock(m_mutex);
-        if (!live_object(h)) return -static_cast<i64>(http_contract::ERROR_WINHTTP_OPERATION_CANCELLED);
-        if (got < 0) {
+        if (!live_object(h) || m_requests.at(h).stream != stream)
+            return -static_cast<i64>(http_contract::ERROR_WINHTTP_OPERATION_CANCELLED);
+        if (last_read < 0 && filled == 0) {
             const bool finished = stream->finished() || stream->error_code() != 0;
             stream->cancel();
             VITREO_TRACE("[winhttp] WinHttpReadData failed (%s)\n", stream->error().c_str());
             return -static_cast<i64>(finished ? map_transport_error(stream->error_code(), true)
                                               : http_contract::ERROR_WINHTTP_TIMEOUT);
         }
-        if (got > 0) {
-            if (memory->write_bytes(buf, reinterpret_cast<const Byte*>(scratch.data()),
-                                    static_cast<size_t>(got)).is_err())
+        if (filled > 0) {
+            if (memory->write_bytes(buf, reinterpret_cast<const Byte*>(scratch.get()),
+                                    filled).is_err())
                 return -static_cast<i64>(error_codes::ERROR_NOACCESS);
-            m_requests[h].bytes_read += static_cast<size_t>(got);
+            m_requests.at(h).bytes_read += filled;
         }
-        return got;
+        return static_cast<i64>(filled);
     };
     if (async) {
         // Learn WinHttpReadData: asynchronously, the call returns at once and
@@ -963,7 +1192,6 @@ void WinHttpManager::win_http_query_data_available(Marshaler& m) {
     if (!ri.sent || ri.status_code == 0 || !ri.stream)
         return fail(http_contract::ERROR_WINHTTP_INCORRECT_HANDLE_STATE);
     auto stream = ri.stream;
-    const int timeout_ms = ri.receive_timeout.milliseconds;
     const bool async = request_is_async(ri);
     if (async) {
         m_memory = &m.memory();
@@ -972,9 +1200,9 @@ void WinHttpManager::win_http_query_data_available(Marshaler& m) {
     lock.unlock();
 
     // Returns the available byte count, or -(WinHTTP error).
-    auto query = [this, h, stream, timeout_ms]() -> i64 {
+    auto query = [this, h, stream]() -> i64 {
         std::size_t available = 0;
-        const bool ok = stream->wait_available(timeout_ms, available);
+        const bool ok = stream->wait_available(-1, available);
         std::lock_guard relock(m_mutex);
         if (!live_object(h)) return -static_cast<i64>(http_contract::ERROR_WINHTTP_OPERATION_CANCELLED);
         if (!ok) {
@@ -1059,6 +1287,10 @@ void WinHttpManager::win_http_websocket_send(Marshaler& m) {
         m.set_return(error_codes::ERROR_INVALID_HANDLE);
         return;
     }
+    if (socket->second.failed) {
+        m.set_return(http_contract::ERROR_WINHTTP_CONNECTION_ERROR);
+        return;
+    }
     if (socket->second.send_closed) {
         m.set_return(ERROR_INVALID_OPERATION);
         return;
@@ -1141,6 +1373,14 @@ void WinHttpManager::win_http_websocket_shutdown(Marshaler& m) {
         m.set_return(error_codes::ERROR_INVALID_HANDLE);
         return;
     }
+    if (socket->second.failed) {
+        m.set_return(http_contract::ERROR_WINHTTP_CONNECTION_ERROR);
+        return;
+    }
+    if (socket->second.closed) {
+        m.set_return(4317u);   // ERROR_INVALID_OPERATION (net_staples_probe shutdown-after)
+        return;
+    }
     if ((reason == 0 && reason_length != 0) || reason_length > 123) {
         m.set_return(error_codes::ERROR_INVALID_PARAMETER);
         return;
@@ -1162,150 +1402,288 @@ void WinHttpManager::win_http_websocket_shutdown(Marshaler& m) {
     m.set_return(result == 0 ? 0u : error_codes::ERROR_INVALID_PARAMETER);
 }
 
-// =============================================================================
-// Credentials
-// =============================================================================
+namespace {
 
-void WinHttpManager::win_http_set_credentials(Marshaler& m) {
-    // BOOL WinHttpSetCredentials(HINTERNET hRequest, DWORD AuthTargets,
-    //     DWORD AuthScheme, LPCWSTR pwszUserName, LPCWSTR pwszPassword,
-    //     LPVOID pAuthParams)
-    std::lock_guard lock(m_mutex);
-    Object* object = m.arg(0) > UINT32_MAX ? nullptr : live_object(static_cast<u32>(m.arg(0)));
-    if (!object || object->kind != Kind::Request) {
-        set_last_error(error_codes::ERROR_INVALID_HANDLE);
-        m.set_return(0);
+/// WebSocket close status codes WinHttpWebSocketClose accepts: 1000-1003,
+/// 1005 (no status: then no reason either), 1007-1014 and 3000 up
+/// (net_staples_probe wsc*: 999, 1004, 1006, 1015 and 2999 are
+/// ERROR_INVALID_PARAMETER; 3000, 4999 and 5000 are sent).
+bool websocket_close_status_valid(u16 status, u32 reason_length) {
+    if (status == 1005) return reason_length == 0;
+    return (status >= 1000 && status <= 1003) || (status >= 1007 && status <= 1014) ||
+           status >= 3000;
+}
+
+}  // namespace
+
+void WinHttpManager::win_http_websocket_close(Marshaler& m) {
+    // DWORD WinHttpWebSocketClose(HINTERNET hWebSocket, USHORT usStatus,
+    //     PVOID pvReason, DWORD dwReasonLength)
+    // Learn: sends a close frame and waits for the server's, completing the
+    // close handshake. Measured (net_staples_probe "WinHttpWebSocketClose",
+    // x86 = x64): NULL / unknown handle ERROR_INVALID_HANDLE, a handle of
+    // another kind ERROR_WINHTTP_INCORRECT_HANDLE_TYPE; an invalid status, a
+    // reason over 123 bytes or a NULL reason with a length
+    // ERROR_INVALID_PARAMETER without changing the socket; a second Close
+    // NO_ERROR; a connection that is gone ERROR_WINHTTP_CONNECTION_ERROR (and
+    // so from then on). The last error is not touched.
+    const u32 handle = static_cast<u32>(m.arg(0));
+    const u16 status = static_cast<u16>(m.arg(1));
+    const GuestAddr reason = m.arg_ptr(2);
+    const u32 reason_length = m.arg32(3);
+    std::unique_lock lock(m_mutex);
+    Object* object = live_object(handle);
+    auto socket = m_websockets.find(handle);
+    if (!object) {
+        m.set_return(error_codes::ERROR_INVALID_HANDLE);
         return;
     }
-    auto& request = m_requests[static_cast<u32>(m.arg(0))];
-    const u32 target = m.arg32(1);
-    const u32 scheme = m.arg32(2);
-    if (target > http_contract::WINHTTP_AUTH_TARGET_PROXY ||
-        (scheme != http_contract::WINHTTP_AUTH_SCHEME_BASIC && scheme != http_contract::WINHTTP_AUTH_SCHEME_NTLM &&
-         scheme != http_contract::WINHTTP_AUTH_SCHEME_PASSPORT && scheme != http_contract::WINHTTP_AUTH_SCHEME_DIGEST &&
-         scheme != http_contract::WINHTTP_AUTH_SCHEME_NEGOTIATE)) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        m.set_return(0);
+    if (object->kind != Kind::WebSocket || socket == m_websockets.end()) {
+        m.set_return(http_contract::ERROR_WINHTTP_INCORRECT_HANDLE_TYPE);
         return;
     }
-    if (target != http_contract::WINHTTP_AUTH_TARGET_SERVER || scheme != http_contract::WINHTTP_AUTH_SCHEME_BASIC) {
-        static std::atomic_flag warned = ATOMIC_FLAG_INIT;
-        unimplemented_once(warned, "WinHttpSetCredentials: proxy or non-Basic authentication");
-        set_last_error(http_contract::ERROR_WINHTTP_INTERNAL_ERROR);
-        m.set_return(0);
+    if (socket->second.failed) {
+        m.set_return(http_contract::ERROR_WINHTTP_CONNECTION_ERROR);
         return;
     }
-    // Windows Basic credentials encode each UTF-16 unit as ISO-8859-1;
-    // nonrepresentable characters fail rather than being replaced. Measured
-    // by http_options_contract_probe.c on Windows in both guest modes.
-    std::string credentials;
-    auto read_latin1 = [&](GuestAddr address) {
-        if (!address) return false;
-        for (GuestAddr current = address; current <= UINT64_MAX - 2; current += 2) {
-            auto value = m.memory().read_u16(current);
-            if (value.is_err() || value.value() > 255) return false;
-            if (value.value() == 0) return true;
-            credentials.push_back(static_cast<char>(value.value()));
-        }
-        return false;
-    };
-    if (!read_latin1(m.arg_ptr(3))) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return;
+    if (!websocket_close_status_valid(status, reason_length) ||
+        (reason == 0 && reason_length != 0) || reason_length > 123) {
+        m.set_return(error_codes::ERROR_INVALID_PARAMETER);
+        return;
     }
-    credentials.push_back(':');
-    if (!read_latin1(m.arg_ptr(4))) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER); m.set_return(0); return;
+    if (socket->second.closed) {
+        m.set_return(0u);
+        return;
     }
-    constexpr char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string encoded = "Basic ";
-    for (size_t i = 0; i < credentials.size(); i += 3) {
-        const u32 a = static_cast<u8>(credentials[i]);
-        const u32 b = i + 1 < credentials.size() ? static_cast<u8>(credentials[i + 1]) : 0;
-        const u32 c = i + 2 < credentials.size() ? static_cast<u8>(credentials[i + 2]) : 0;
-        encoded.push_back(alphabet[a >> 2]);
-        encoded.push_back(alphabet[((a & 3) << 4) | (b >> 4)]);
-        encoded.push_back(i + 1 < credentials.size() ? alphabet[((b & 15) << 2) | (c >> 6)] : '=');
-        encoded.push_back(i + 2 < credentials.size() ? alphabet[c & 63] : '=');
+    std::vector<u8> reason_bytes(reason_length);
+    if (reason_length != 0 &&
+        !m.memory().read_bytes(reason, reason_bytes.data(), reason_length).is_ok()) {
+        m.set_return(error_codes::ERROR_INVALID_PARAMETER);
+        return;
     }
-    request.authorization = std::move(encoded);
-    set_last_error(0);
-    m.set_return(1);
+    auto stream = socket->second.stream;
+    lock.unlock();
+    u16 peer_status = 0;
+    std::vector<u8> peer_reason;
+    const int result = stream->close(status, reason_bytes.data(), reason_bytes.size(),
+                                     30 * 1000, peer_status, peer_reason);
+    winhttp_diag("websocket-close", handle, (static_cast<u64>(status) << 32) |
+                                                static_cast<u32>(result));
+    std::lock_guard relock(m_mutex);
+    auto again = m_websockets.find(handle);
+    if (result == -2) {
+        m.set_return(http_contract::ERROR_WINHTTP_TIMEOUT);
+        return;
+    }
+    if (result != 0) {
+        if (again != m_websockets.end()) again->second.failed = true;
+        m.set_return(http_contract::ERROR_WINHTTP_CONNECTION_ERROR);
+        return;
+    }
+    if (again != m_websockets.end()) {
+        again->second.closed = true;
+        again->second.send_closed = true;
+        again->second.close_status = peer_status;
+        again->second.close_reason = std::move(peer_reason);
+    }
+    m.set_return(0u);
+}
+
+void WinHttpManager::win_http_websocket_query_close_status(Marshaler& m) {
+    // DWORD WinHttpWebSocketQueryCloseStatus(HINTERNET hWebSocket,
+    //     USHORT* pusStatus, PVOID pvReason, DWORD dwReasonLength,
+    //     DWORD* pdwReasonLengthConsumed)
+    // Learn: the close status the server sent, after WinHttpWebSocketClose
+    // succeeded or WinHttpWebSocketReceive returned the close buffer type;
+    // ERROR_INVALID_OPERATION before a close frame arrived,
+    // ERROR_INVALID_PARAMETER for a bad parameter, ERROR_INSUFFICIENT_BUFFER
+    // when the reason does not fit (pdwReasonLengthConsumed then holds the
+    // size needed; a reason is at most 123 bytes). Measured
+    // (winhttp_misc_exports_probe, x86 = x64): an unknown handle
+    // ERROR_INVALID_HANDLE, a session or request handle
+    // ERROR_WINHTTP_INCORRECT_HANDLE_TYPE before any parameter check, the
+    // outputs untouched.
+    const u32 handle = static_cast<u32>(m.arg(0));
+    const GuestAddr status_out = m.arg_ptr(1);
+    const GuestAddr reason = m.arg_ptr(2);
+    const u32 reason_length = m.arg32(3);
+    const GuestAddr consumed_out = m.arg_ptr(4);
+    std::unique_lock lock(m_mutex);
+    Object* object = live_object(handle);
+    auto socket = m_websockets.find(handle);
+    if (!object) return m.set_return(error_codes::ERROR_INVALID_HANDLE);
+    if (object->kind != Kind::WebSocket || socket == m_websockets.end())
+        return m.set_return(http_contract::ERROR_WINHTTP_INCORRECT_HANDLE_TYPE);
+    if (status_out == 0 || consumed_out == 0 || (reason == 0 && reason_length != 0) || reason_length > 123)
+        return m.set_return(error_codes::ERROR_INVALID_PARAMETER);
+    u16 status = 0;
+    std::vector<u8> peer_reason;
+    if (socket->second.closed) {
+        status = socket->second.close_status;
+        peer_reason = socket->second.close_reason;
+    } else if (!socket->second.stream || !socket->second.stream->peer_close(status, peer_reason)) {
+        return m.set_return(4317u);  // ERROR_INVALID_OPERATION
+    }
+    lock.unlock();
+    if (!m.write_u16(status_out, status).is_ok())
+        return m.set_return(error_codes::ERROR_INVALID_PARAMETER);
+    const u32 needed = static_cast<u32>(peer_reason.size());
+    if (!m.write_u32(consumed_out, needed).is_ok())
+        return m.set_return(error_codes::ERROR_INVALID_PARAMETER);
+    if (needed > reason_length) return m.set_return(error_codes::ERROR_INSUFFICIENT_BUFFER);
+    if (needed != 0 && !m.memory().write_bytes(reason, peer_reason.data(), needed).is_ok())
+        return m.set_return(error_codes::ERROR_INVALID_PARAMETER);
+    m.set_return(0u);
 }
 
 // =============================================================================
 // Export Table Factory
 // =============================================================================
 
-DllExports create_winhttp_thunks(WinHttpManager& mgr) {
-    DllExports exports;
-    exports.entries.reserve(40);
-    auto add = [&](const char* name, u16 ordinal, void (WinHttpManager::*method)(Marshaler&),
-                   u16 stdcall_bytes) {
-        exports.entries.push_back(ExportEntry{
-            name, ordinal, [&mgr, method](Marshaler& m) { (mgr.*method)(m); }, stdcall_bytes});
-    };
-    // Argument counts from the SDK winhttp.h prototypes (x86 stdcall bytes).
-    add("WinHttpOpen", 1, &WinHttpManager::win_http_open, 20);
-    add("WinHttpConnect", 2, &WinHttpManager::win_http_connect, 16);
-    add("WinHttpOpenRequest", 3, &WinHttpManager::win_http_open_request, 28);
-    add("WinHttpCloseHandle", 4, &WinHttpManager::win_http_close_handle, 4);
-    add("WinHttpSendRequest", 5, &WinHttpManager::win_http_send_request, 28);
-    add("WinHttpReceiveResponse", 6, &WinHttpManager::win_http_receive_response, 8);
-    add("WinHttpQueryHeaders", 7, &WinHttpManager::win_http_query_headers, 24);
-    add("WinHttpReadData", 8, &WinHttpManager::win_http_read_data, 16);
-    add("WinHttpWriteData", 9, &WinHttpManager::win_http_write_data, 16);
-    add("WinHttpQueryDataAvailable", 10, &WinHttpManager::win_http_query_data_available, 8);
-    add("WinHttpSetOption", 11, &WinHttpManager::win_http_set_option, 16);
-    add("WinHttpQueryOption", 12, &WinHttpManager::win_http_query_option, 16);
-    add("WinHttpSetTimeouts", 13, &WinHttpManager::win_http_set_timeouts, 20);
-    add("WinHttpCrackUrl", 14, &WinHttpManager::win_http_crack_url, 16);
-    add("WinHttpCreateUrl", 15, &WinHttpManager::win_http_create_url, 16);
-    add("WinHttpGetProxyForUrl", 16, &WinHttpManager::win_http_get_proxy_for_url, 16);
-    add("WinHttpGetDefaultProxyConfiguration", 17, &WinHttpManager::win_http_get_default_proxy_configuration, 4);
-    add("WinHttpGetIEProxyConfigForCurrentUser", 18, &WinHttpManager::win_http_get_ie_proxy_config, 4);
-    add("WinHttpSetStatusCallback", 19, &WinHttpManager::win_http_set_status_callback, 16);
-    add("WinHttpSetCredentials", 20, &WinHttpManager::win_http_set_credentials, 24);
-    add("WinHttpAddRequestHeaders", 21, &WinHttpManager::win_http_add_request_headers, 16);
-    add("WinHttpDetectAutoProxyConfigUrl", 22, &WinHttpManager::win_http_detect_auto_proxy_config_url, 8);
-    add("WinHttpCreateProxyResolver", 0, &WinHttpManager::win_http_create_proxy_resolver, 8);
-    add("WinHttpGetProxyForUrlEx", 0, &WinHttpManager::win_http_get_proxy_for_url_ex, 16);
-    add("WinHttpGetProxyResult", 0, &WinHttpManager::win_http_get_proxy_result, 8);
-    add("WinHttpFreeProxyResult", 0, &WinHttpManager::win_http_free_proxy_result, 4);
+namespace {
 
-    // WinHttpGetProxyForUrlEx2 / WinHttpGetProxyResultEx take an interface
-    // selection context and WINHTTP_PROXY_RESULT_EX, which Vitreo does not
-    // model; they fail loudly instead of ignoring those fields.
-    exports.entries.push_back(ExportEntry{
-        "WinHttpGetProxyForUrlEx2", 0,
-        [](Marshaler& m) {
+// WinHttpGetProxyForUrlEx2 / WinHttpGetProxyResultEx take an interface
+// selection context and WINHTTP_PROXY_RESULT_EX, which Vitreo does not
+// model; they fail loudly instead of ignoring those fields.
+void winhttp_WinHttpGetProxyForUrlEx2(Marshaler& m) {
             static std::atomic_flag warned = ATOMIC_FLAG_INIT;
             unimplemented_once(warned, "WinHttpGetProxyForUrlEx2: interface selection context");
             (void)m;
             m.set_return(http_contract::ERROR_WINHTTP_AUTO_PROXY_SERVICE_ERROR);
-        },
-        24});
-    exports.entries.push_back(ExportEntry{
-        "WinHttpGetProxyResultEx", 0,
-        [](Marshaler& m) {
+}
+
+void winhttp_WinHttpGetProxyResultEx(Marshaler& m) {
             static std::atomic_flag warned = ATOMIC_FLAG_INIT;
             unimplemented_once(warned, "WinHttpGetProxyResultEx: WINHTTP_PROXY_RESULT_EX");
             m.set_return(http_contract::ERROR_WINHTTP_INCORRECT_HANDLE_STATE);
-        },
-        8});
-    exports.entries.push_back(ExportEntry{
-        "WinHttpFreeProxyResultEx", 0,
-        [](Marshaler& m) { (void)m.arg_ptr(0); },  // nothing is ever produced by ResultEx
-        4});
-    exports.entries.push_back(ExportEntry{
-        "WinHttpFreeProxySettings", 0,
-        [](Marshaler& m) { (void)m.arg_ptr(0); },  // no Vitreo API produces WINHTTP_PROXY_SETTINGS
-        4});
+}
 
-    add("WinHttpWebSocketCompleteUpgrade", 0, &WinHttpManager::win_http_websocket_complete_upgrade, 8);
-    add("WinHttpWebSocketSend", 0, &WinHttpManager::win_http_websocket_send, 16);
-    add("WinHttpWebSocketReceive", 0, &WinHttpManager::win_http_websocket_receive, 20);
-    add("WinHttpWebSocketShutdown", 0, &WinHttpManager::win_http_websocket_shutdown, 16);
+void winhttp_WinHttpFreeProxyResultEx(Marshaler& m) { (void)m.arg_ptr(0); }  // nothing is ever produced by ResultEx
+
+void winhttp_WinHttpFreeProxySettings(Marshaler& m) { (void)m.arg_ptr(0); }  // no Vitreo API produces WINHTTP_PROXY_SETTINGS
+
+// Every winhttp.dll export, generated from the Windows 11 (26100) export
+// table: the x64 ordinal (x86 swaps WinHttpGetProxyForUrlEx = 43 and
+// WinHttpGetProxyForUrlEx2 = 42) and the x86 stdcall bytes from the SDK
+// winhttp.h prototypes, or for the undocumented exports the `ret N` of the
+// real x86 DLL.
+constexpr ExportRow<WinHttpManager> kWinHttpExports[] = {
+    row<WinHttpManager, winhttp_DllCanUnloadNow>("DllCanUnloadNow", 1, 0),
+    row<WinHttpManager, winhttp_DllGetClassObject>("DllGetClassObject", 2, 12),
+    row<WinHttpManager, winhttp_Private1>("Private1", 3, 20),
+    row<WinHttpManager, winhttp_SvchostPushServiceGlobals>("SvchostPushServiceGlobals", 4, 4),
+    row<WinHttpManager, &WinHttpManager::win_http_add_request_headers>("WinHttpAddRequestHeaders", 5, 16),
+    row<WinHttpManager, winhttp_WinHttpAddRequestHeadersEx>("WinHttpAddRequestHeadersEx", 6, 32),
+    row<WinHttpManager, winhttp_WinHttpAutoProxySvcMain>("WinHttpAutoProxySvcMain", 7, 8),
+    row<WinHttpManager, winhttp_WinHttpCheckPlatform>("WinHttpCheckPlatform", 8, 0),
+    row<WinHttpManager, &WinHttpManager::win_http_close_handle>("WinHttpCloseHandle", 9, 4),
+    row<WinHttpManager, &WinHttpManager::win_http_connect>("WinHttpConnect", 10, 16),
+    row<WinHttpManager, winhttp_WinHttpConnectionDeletePolicyEntries>("WinHttpConnectionDeletePolicyEntries", 11, 8),
+    row<WinHttpManager, winhttp_WinHttpConnectionDeletePolicyEntriesByAppSid>("WinHttpConnectionDeletePolicyEntriesByAppSid", 12, 12),
+    row<WinHttpManager, winhttp_WinHttpConnectionDeleteProxyInfo>("WinHttpConnectionDeleteProxyInfo", 13, 8),
+    row<WinHttpManager, winhttp_WinHttpConnectionFreeNameList>("WinHttpConnectionFreeNameList", 14, 4),
+    row<WinHttpManager, winhttp_WinHttpConnectionFreeProxyInfo>("WinHttpConnectionFreeProxyInfo", 15, 4),
+    row<WinHttpManager, winhttp_WinHttpConnectionFreeProxyList>("WinHttpConnectionFreeProxyList", 16, 4),
+    row<WinHttpManager, winhttp_WinHttpConnectionGetNameList>("WinHttpConnectionGetNameList", 17, 4),
+    row<WinHttpManager, winhttp_WinHttpConnectionGetProxyInfo>("WinHttpConnectionGetProxyInfo", 18, 12),
+    row<WinHttpManager, winhttp_WinHttpConnectionGetProxyList>("WinHttpConnectionGetProxyList", 19, 8),
+    row<WinHttpManager, winhttp_WinHttpConnectionOnlyConvert>("WinHttpConnectionOnlyConvert", 20, 8),
+    row<WinHttpManager, winhttp_WinHttpConnectionOnlyReceive>("WinHttpConnectionOnlyReceive", 21, 24),
+    row<WinHttpManager, winhttp_WinHttpConnectionOnlySend>("WinHttpConnectionOnlySend", 22, 20),
+    row<WinHttpManager, winhttp_WinHttpConnectionSetPolicyEntries>("WinHttpConnectionSetPolicyEntries", 23, 12),
+    row<WinHttpManager, winhttp_WinHttpConnectionSetProxyInfo>("WinHttpConnectionSetProxyInfo", 24, 12),
+    row<WinHttpManager, winhttp_WinHttpConnectionUpdateIfIndexTable>("WinHttpConnectionUpdateIfIndexTable", 25, 8),
+    row<WinHttpManager, &WinHttpManager::win_http_crack_url>("WinHttpCrackUrl", 26, 16),
+    row<WinHttpManager, winhttp_WinHttpCreateProxyList>("WinHttpCreateProxyList", 27, 20),
+    row<WinHttpManager, winhttp_WinHttpCreateProxyManager>("WinHttpCreateProxyManager", 28, 16),
+    row<WinHttpManager, &WinHttpManager::win_http_create_proxy_resolver>("WinHttpCreateProxyResolver", 29, 8),
+    row<WinHttpManager, winhttp_WinHttpCreateProxyResult>("WinHttpCreateProxyResult", 30, 24),
+    row<WinHttpManager, winhttp_WinHttpCreateUiCompatibleProxyString>("WinHttpCreateUiCompatibleProxyString", 31, 8),
+    row<WinHttpManager, &WinHttpManager::win_http_create_url>("WinHttpCreateUrl", 32, 16),
+    row<WinHttpManager, &WinHttpManager::win_http_detect_auto_proxy_config_url>("WinHttpDetectAutoProxyConfigUrl", 33, 8),
+    row<WinHttpManager, &WinHttpManager::win_http_free_proxy_result>("WinHttpFreeProxyResult", 34, 4),
+    row<WinHttpManager, winhttp_WinHttpFreeProxyResultEx>("WinHttpFreeProxyResultEx", 35, 4),
+    row<WinHttpManager, winhttp_WinHttpFreeProxySettings>("WinHttpFreeProxySettings", 36, 4),
+    row<WinHttpManager, winhttp_WinHttpFreeProxySettingsEx>("WinHttpFreeProxySettingsEx", 37, 8),
+    row<WinHttpManager, winhttp_WinHttpFreeQueryConnectionGroupResult>("WinHttpFreeQueryConnectionGroupResult", 38, 4),
+    row<WinHttpManager, &WinHttpManager::win_http_get_default_proxy_configuration>("WinHttpGetDefaultProxyConfiguration", 39, 4),
+    row<WinHttpManager, &WinHttpManager::win_http_get_ie_proxy_config>("WinHttpGetIEProxyConfigForCurrentUser", 40, 4),
+    row<WinHttpManager, &WinHttpManager::win_http_get_proxy_for_url>("WinHttpGetProxyForUrl", 41, 16),
+    row<WinHttpManager, &WinHttpManager::win_http_get_proxy_for_url_ex>("WinHttpGetProxyForUrlEx", 42, 16),
+    row<WinHttpManager, winhttp_WinHttpGetProxyForUrlEx2>("WinHttpGetProxyForUrlEx2", 43, 24),
+    row<WinHttpManager, winhttp_WinHttpGetProxyForUrlHvsi>("WinHttpGetProxyForUrlHvsi", 44, 36),
+    row<WinHttpManager, &WinHttpManager::win_http_get_proxy_result>("WinHttpGetProxyResult", 45, 8),
+    row<WinHttpManager, winhttp_WinHttpGetProxyResultEx>("WinHttpGetProxyResultEx", 46, 8),
+    row<WinHttpManager, winhttp_WinHttpGetProxySettingsEx>("WinHttpGetProxySettingsEx", 47, 16),
+    row<WinHttpManager, winhttp_WinHttpGetProxySettingsResultEx>("WinHttpGetProxySettingsResultEx", 48, 8),
+    row<WinHttpManager, winhttp_WinHttpGetProxySettingsVersion>("WinHttpGetProxySettingsVersion", 49, 8),
+    row<WinHttpManager, winhttp_WinHttpGetTunnelSocket>("WinHttpGetTunnelSocket", 50, 16),
+    row<WinHttpManager, &WinHttpManager::win_http_open>("WinHttpOpen", 51, 20),
+    row<WinHttpManager, &WinHttpManager::win_http_open_request>("WinHttpOpenRequest", 52, 28),
+    row<WinHttpManager, winhttp_WinHttpPacJsWorkerMain>("WinHttpPacJsWorkerMain", 53, 8),
+    row<WinHttpManager, winhttp_WinHttpProbeConnectivity>("WinHttpProbeConnectivity", 54, 24),
+    row<WinHttpManager, winhttp_WinHttpProtocolCompleteUpgrade>("WinHttpProtocolCompleteUpgrade", 55, 8),
+    row<WinHttpManager, winhttp_WinHttpProtocolReceive>("WinHttpProtocolReceive", 56, 24),
+    row<WinHttpManager, winhttp_WinHttpProtocolSend>("WinHttpProtocolSend", 57, 20),
+    row<WinHttpManager, &WinHttpManager::win_http_query_auth_schemes>("WinHttpQueryAuthSchemes", 58, 16),
+    row<WinHttpManager, winhttp_WinHttpQueryConnectionGroup>("WinHttpQueryConnectionGroup", 59, 20),
+    row<WinHttpManager, &WinHttpManager::win_http_query_data_available>("WinHttpQueryDataAvailable", 60, 8),
+    row<WinHttpManager, &WinHttpManager::win_http_query_headers>("WinHttpQueryHeaders", 61, 24),
+    row<WinHttpManager, winhttp_WinHttpQueryHeadersEx>("WinHttpQueryHeadersEx", 62, 44),
+    row<WinHttpManager, &WinHttpManager::win_http_query_option>("WinHttpQueryOption", 63, 16),
+    row<WinHttpManager, &WinHttpManager::win_http_read_data>("WinHttpReadData", 64, 16),
+    row<WinHttpManager, winhttp_WinHttpReadDataEx>("WinHttpReadDataEx", 65, 32),
+    row<WinHttpManager, winhttp_WinHttpReadProxySettings>("WinHttpReadProxySettings", 66, 28),
+    row<WinHttpManager, winhttp_WinHttpReadProxySettingsHvsi>("WinHttpReadProxySettingsHvsi", 67, 32),
+    row<WinHttpManager, &WinHttpManager::win_http_receive_response>("WinHttpReceiveResponse", 68, 8),
+    row<WinHttpManager, winhttp_WinHttpRefreshProxySettings>("WinHttpRefreshProxySettings", 69, 16),
+    row<WinHttpManager, winhttp_WinHttpRegisterProxyChangeNotification>("WinHttpRegisterProxyChangeNotification", 70, 20),
+    row<WinHttpManager, winhttp_WinHttpResetAutoProxy>("WinHttpResetAutoProxy", 71, 8),
+    row<WinHttpManager, winhttp_WinHttpResolverGetProxyForUrl>("WinHttpResolverGetProxyForUrl", 72, 28),
+    row<WinHttpManager, winhttp_WinHttpSaveProxyCredentials>("WinHttpSaveProxyCredentials", 73, 16),
+    row<WinHttpManager, &WinHttpManager::win_http_send_request>("WinHttpSendRequest", 74, 28),
+    row<WinHttpManager, &WinHttpManager::win_http_set_credentials>("WinHttpSetCredentials", 75, 24),
+    row<WinHttpManager, winhttp_WinHttpSetDefaultProxyConfiguration>("WinHttpSetDefaultProxyConfiguration", 76, 4),
+    row<WinHttpManager, &WinHttpManager::win_http_set_option>("WinHttpSetOption", 77, 16),
+    row<WinHttpManager, winhttp_WinHttpSetProxySettingsPerUser>("WinHttpSetProxySettingsPerUser", 78, 4),
+    row<WinHttpManager, winhttp_WinHttpSetSecureLegacyServersAppCompat>("WinHttpSetSecureLegacyServersAppCompat", 79, 0),
+    row<WinHttpManager, &WinHttpManager::win_http_set_status_callback>("WinHttpSetStatusCallback", 80, 16),
+    row<WinHttpManager, &WinHttpManager::win_http_set_timeouts>("WinHttpSetTimeouts", 81, 20),
+    row<WinHttpManager, winhttp_WinHttpTimeFromSystemTime>("WinHttpTimeFromSystemTime", 82, 8),
+    row<WinHttpManager, winhttp_WinHttpTimeToSystemTime>("WinHttpTimeToSystemTime", 83, 8),
+    row<WinHttpManager, winhttp_WinHttpUnregisterProxyChangeNotification>("WinHttpUnregisterProxyChangeNotification", 84, 4),
+    row<WinHttpManager, &WinHttpManager::win_http_websocket_close>("WinHttpWebSocketClose", 85, 16),
+    row<WinHttpManager, &WinHttpManager::win_http_websocket_complete_upgrade>("WinHttpWebSocketCompleteUpgrade", 86, 8),
+    row<WinHttpManager, &WinHttpManager::win_http_websocket_query_close_status>("WinHttpWebSocketQueryCloseStatus", 87, 20),
+    row<WinHttpManager, &WinHttpManager::win_http_websocket_receive>("WinHttpWebSocketReceive", 88, 20),
+    row<WinHttpManager, &WinHttpManager::win_http_websocket_send>("WinHttpWebSocketSend", 89, 16),
+    row<WinHttpManager, &WinHttpManager::win_http_websocket_shutdown>("WinHttpWebSocketShutdown", 90, 16),
+    row<WinHttpManager, &WinHttpManager::win_http_write_data>("WinHttpWriteData", 91, 16),
+    row<WinHttpManager, winhttp_WinHttpWriteProxySettings>("WinHttpWriteProxySettings", 92, 12),
+};
+
+}  // namespace
+
+/// What the return value of an export means, for the network call recorder.
+static networking::NetResult winhttp_result(std::string_view name) {
+    using enum networking::NetResult;
+    if (name.starts_with("WinHttpFree") || name == "WinHttpSetStatusCallback") return None;
+    if (name == "WinHttpWebSocketCompleteUpgrade") return Bool;
+    if (name.starts_with("WinHttpWebSocket") || name.starts_with("WinHttpGetProxyForUrlEx") ||
+        name.starts_with("WinHttpGetProxyResult") || name == "WinHttpCreateProxyResolver" ||
+        name == "WinHttpResetAutoProxy" || name == "WinHttpAddRequestHeadersEx" ||
+        name == "WinHttpQueryHeadersEx" || name == "WinHttpReadDataEx") {
+        return Status;
+    }
+    return Bool;
+}
+
+DllExports create_winhttp_thunks(WinHttpManager& mgr) {
+    DllExports exports;
+    exports.entries.reserve(std::size(kWinHttpExports));
+    append_rows(exports, kWinHttpExports, mgr);
+    networking::record_calls(exports, "winhttp", &winhttp_result);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::winhttp

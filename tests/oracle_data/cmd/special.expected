@@ -1,0 +1,43 @@
+#stdout 197
+a 
+b
+c 
+d
+f
+g 
+i 
+j
+k
+l
+m
+n
+o
+p
+q
+r
+t
+u
+v
+w ( x ) y
+(z)
+aa
+bb
+cc;dd,ee=ff
+semicolon
+comma
+eq
+tab
+atspace
+")"
+gg
+%%
+%%
+"hh 
+ii"
+"jj" 
+"kk & ll"
+^"mm & echo nn"
+
+#stderr 0
+
+#exit 0

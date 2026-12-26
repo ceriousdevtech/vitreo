@@ -1,11 +1,9 @@
 #pragma once
 
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class RegistryThunks;
-class GlobalLocalManager;
+namespace vitreo::winapi::inline shlwapi {
 
 /// Appends shlwapi's URL family to the SHLWAPI exports: UrlCanonicalize,
 /// UrlEscape, UrlUnescape, UrlCombine, UrlGetPart, UrlIs, UrlIsOpaque,
@@ -19,4 +17,4 @@ class GlobalLocalManager;
 /// @param local_heap Allocates PathCreateFromUrlAlloc's LocalAlloc string.
 void add_shlwapi_url_exports(DllExports& exports, RegistryThunks* registry, GlobalLocalManager* local_heap);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::shlwapi

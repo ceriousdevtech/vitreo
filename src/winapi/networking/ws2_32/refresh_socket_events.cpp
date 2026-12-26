@@ -31,8 +31,8 @@
 
 #include "ws2_32.hpp"
 #include "winapi/networking/ws2_32/ws2_32_internal.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -49,7 +49,7 @@
 #include <poll.h>
 #include <unistd.h>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ws2_32 {
 
 namespace {
 
@@ -78,11 +78,9 @@ u64 pending_connections(int native_fd) {
     return static_cast<u64>(result.data);
 }
 
-enum class PeerClose { Open, Graceful, Reset };
+}  // namespace
 
-/// Whether the peer has closed the circuit, with data still buffered or not
-/// (poll and FIONREAD cannot tell a FIN behind unread data).
-PeerClose peer_close(int native_fd) {
+PeerClose ws2_peer_close(int native_fd) {
     char byte = 0;
     const ssize_t peeked =
         ::recv(native_fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT);
@@ -93,6 +91,12 @@ PeerClose peer_close(int native_fd) {
     if (::getsockopt(native_fd, IPPROTO_TCP, TCP_CONNECTION_INFO, &info,
                      &len) == 0) {
         switch (info.tcpi_state) {
+        case TCPS_ESTABLISHED:
+        case TCPS_FIN_WAIT_1:
+        case TCPS_FIN_WAIT_2:
+            // No FIN from the peer. A read that returns 0 here is our own
+            // SD_RECEIVE (ws2_poll_probe own_shut_rd: not hung up).
+            return PeerClose::Open;
         case TCPS_CLOSE_WAIT:
         case TCPS_CLOSING:
         case TCPS_LAST_ACK:
@@ -106,8 +110,6 @@ PeerClose peer_close(int native_fd) {
     }
     return peeked == 0 ? PeerClose::Graceful : PeerClose::Open;
 }
-
-}  // namespace
 
 Ws2Manager::EventSource& Ws2Manager::event_source_locked(u32 guest_socket,
                                                          int native_fd) {
@@ -199,7 +201,10 @@ u32 Ws2Manager::observe_socket_locked(u32 guest_socket, EventAssoc& assoc,
         ::ioctl(native_fd, FIONREAD, &available) < 0) {
         available = 0;
     }
-    const u64 readable = available > 0 ? static_cast<u64>(available) : 0;
+    // An undeliverable datagram's report is read like one (ws2_udp_unreach_probe
+    // event_enum: FD_READ without an error code; event_wait_again).
+    const u64 readable = (available > 0 ? static_cast<u64>(available) : 0) +
+                         m_datagram_errors.pending(guest_socket);
     if (readable > 0 && (selecting || source.read_reenabled ||
                          readable > source.seen_readable)) {
         record(kFdReadBit, 0);
@@ -215,7 +220,13 @@ u32 Ws2Manager::observe_socket_locked(u32 guest_socket, EventAssoc& assoc,
 
     // FD_WRITE: owed once the socket can send (connected, accepted, a
     // datagram socket), and again when space returns after WSAEWOULDBLOCK.
-    // Not re-recorded by a later select (reselect_first_wait).
+    // Not re-recorded by a later WSAEventSelect (reselect_first_wait), but
+    // every WSAAsyncSelect posts it when a send is possible
+    // (wsa_async_select_probe connected_select_write_again, udp1_reselect_*).
+    if (selecting && assoc.async && (assoc.event_mask & fd_bit(kFdWriteBit)) != 0 &&
+        (!source.stream || source.connected) && !source.send_blocked) {
+        source.write_owed = true;
+    }
     if (source.send_blocked && (revents & POLLOUT) != 0) {
         source.send_blocked = false;
         source.write_owed = true;
@@ -231,7 +242,7 @@ u32 Ws2Manager::observe_socket_locked(u32 guest_socket, EventAssoc& assoc,
     if (source.stream && source.connected) {
         if (!source.close_seen &&
             (revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
-            const PeerClose close = peer_close(native_fd);
+            const PeerClose close = ws2_peer_close(native_fd);
             if (close != PeerClose::Open) {
                 source.close_seen = true;
                 source.close_error =
@@ -248,7 +259,34 @@ u32 Ws2Manager::observe_socket_locked(u32 guest_socket, EventAssoc& assoc,
 void Ws2Manager::observe_and_signal_locked(u32 guest_socket,
                                            EventAssoc& assoc, bool selecting) {
     const u32 newly = observe_socket_locked(guest_socket, assoc, selecting);
-    if (newly == 0 || m_sync_manager == nullptr) return;
+    if (newly == 0) return;
+    if (assoc.async) {
+        // Learn WSAAsyncSelect: one message per network event, wParam the
+        // socket, lParam WSAMAKESELECTREPLY(event, error) (event in the low
+        // word, error in the high word). Measured order for events found
+        // together: FD_CONNECT before FD_WRITE, FD_READ before FD_CLOSE.
+        static constexpr u32 kPostOrder[] = {kFdConnectBit, kFdAcceptBit, kFdReadBit,
+                                             kFdOobBit, kFdWriteBit, kFdCloseBit};
+        for (u32 index : kPostOrder) {
+            const u32 bit = fd_bit(index);
+            if ((newly & bit) == 0) continue;
+            const u64 lparam = static_cast<u64>(bit & 0xFFFFu) |
+                               (static_cast<u64>(assoc.errors[index] & 0xFFFFu) << 16);
+            (void)post_window_message(assoc.hwnd, assoc.message, guest_socket, lparam);
+            if (wsa_event_diag_enabled()) {
+                std::fprintf(stderr,
+                             "[ws2-event] post socket=0x%x hwnd=0x%llx msg=0x%x "
+                             "event=0x%x error=%u\n",
+                             guest_socket, static_cast<unsigned long long>(assoc.hwnd),
+                             assoc.message, bit, assoc.errors[index]);
+            }
+        }
+        // Posted, not recorded: nothing is kept for WSAEnumNetworkEvents.
+        // The events stay disabled until their re-enabling functions.
+        assoc.recorded &= ~newly;
+        return;
+    }
+    if (m_sync_manager == nullptr) return;
     (void)m_sync_manager->set_event(static_cast<Handle>(assoc.event_handle));
     if (wsa_event_diag_enabled()) {
         std::fprintf(stderr,
@@ -274,6 +312,15 @@ bool Ws2Manager::refresh_socket_events(std::span<const Handle> handles) {
     return any;
 }
 
+void Ws2Manager::datagram_error_arrived(u32 guest_socket) {
+    m_socket_waiters.wake(guest_socket);
+    wake_socket_io(guest_socket);
+    std::lock_guard<std::mutex> lock(m_event_mutex);
+    if (const auto it = m_event_assocs.find(guest_socket); it != m_event_assocs.end()) {
+        observe_and_signal_locked(guest_socket, it->second, /*selecting=*/false);
+    }
+}
+
 void Ws2Manager::refresh_all_socket_events() {
     std::lock_guard<std::mutex> lock(m_event_mutex);
     for (auto& [guest_socket, assoc] : m_event_assocs) {
@@ -289,6 +336,30 @@ void Ws2Manager::select_network_events(u32 guest_socket, u32 event_handle,
     observe_and_signal_locked(guest_socket, assoc, /*selecting=*/true);
     ensure_event_pump_locked();
     m_event_pump_cv.notify_all();
+}
+
+void Ws2Manager::async_select_network_events(u32 guest_socket, u64 hwnd,
+                                             u32 message, u32 event_mask) {
+    std::lock_guard<std::mutex> lock(m_event_mutex);
+    EventAssoc& assoc = m_event_assocs[guest_socket];
+    assoc = EventAssoc{};
+    assoc.event_mask = event_mask;
+    assoc.async = true;
+    assoc.hwnd = hwnd;
+    assoc.message = message;
+    observe_and_signal_locked(guest_socket, assoc, /*selecting=*/true);
+    ensure_event_pump_locked();
+    m_event_pump_cv.notify_all();
+}
+
+void Ws2Manager::note_datagram_connected(u32 guest_socket) {
+    std::lock_guard<std::mutex> lock(m_event_mutex);
+    auto it = m_event_assocs.find(guest_socket);
+    if (it == m_event_assocs.end() || !it->second.async) return;
+    it->second.disabled &= ~fd_bit(kFdWriteBit);
+    if (auto src = m_event_sources.find(guest_socket); src != m_event_sources.end()) {
+        src->second.write_owed = true;
+    }
 }
 
 void Ws2Manager::cancel_network_events(u32 guest_socket) {
@@ -368,4 +439,4 @@ void Ws2Manager::note_stream_connected(u32 guest_socket) {
     }
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ws2_32

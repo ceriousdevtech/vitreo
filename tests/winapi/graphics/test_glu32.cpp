@@ -1091,7 +1091,7 @@ TEST_P(Glu32Test, CallbackFunctionsFailLoudly) {
     EXPECT_EQ(h.err(), GL_NO_ERROR);
 }
 
-// ---- Fix round 1: allocation, scratch, bounds, gluUnProject's singularity rule ------------
+// ---- Allocation, scratch, bounds, gluUnProject's singularity rule ------------
 
 // gluNewQuadric allocates from the process heap (Learn: NULL only when memory
 // runs out), so more than any fixed table holds can be live; gluDeleteQuadric

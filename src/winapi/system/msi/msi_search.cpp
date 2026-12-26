@@ -7,7 +7,7 @@
 /// Contract: msi_search.hpp lists the Learn pages; the measured behaviour
 /// comes from tools/oracle_probe/msi_search_probe.c (searches) and
 /// msi_search_install_probe.c (.ini and environment), Windows 11, both
-/// bitnesses, .expected beside them. Gaps: .docs/contracts/msi/search.md.
+/// bitnesses, .expected beside them.
 
 #include "winapi/system/msi/msi_search.hpp"
 #include "winapi/system/msi/msi_search_internal.hpp"
@@ -17,12 +17,14 @@
 #include "capsule/vfs/vfs.hpp"
 #include "winapi/advapi32/services/scm.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/system/time.hpp"
 #include "winapi/system/msi/msi.hpp"
 #include "winapi/system/msi/msi_engine.hpp"
 #include "winapi/system/msi/msi_files.hpp"
 #include "winapi/system/msi/msi_register.hpp"
+#include "vitreo/case_fold.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
 #include <algorithm>
 #include <array>
@@ -34,7 +36,7 @@
 #include <mutex>
 #include <set>
 
-namespace vitreo::winapi::msi {
+namespace vitreo::winapi::inline msi {
 
 using capsule::RegHandle;
 using capsule::RegType;
@@ -47,34 +49,8 @@ using capsule::RegValue;
 namespace search_detail {
 
 std::wstring widen(std::string_view utf8) {
-    std::wstring out;
-    out.reserve(utf8.size());
-    for (usize i = 0; i < utf8.size();) {
-        const u8 c = static_cast<u8>(utf8[i]);
-        u32 cp = c;
-        usize len = 1;
-        if (c >= 0xF0 && i + 3 < utf8.size()) {
-            cp = ((c & 0x07u) << 18) | ((static_cast<u8>(utf8[i + 1]) & 0x3Fu) << 12) |
-                 ((static_cast<u8>(utf8[i + 2]) & 0x3Fu) << 6) | (static_cast<u8>(utf8[i + 3]) & 0x3Fu);
-            len = 4;
-        } else if (c >= 0xE0 && i + 2 < utf8.size()) {
-            cp = ((c & 0x0Fu) << 12) | ((static_cast<u8>(utf8[i + 1]) & 0x3Fu) << 6) |
-                 (static_cast<u8>(utf8[i + 2]) & 0x3Fu);
-            len = 3;
-        } else if (c >= 0xC0 && i + 1 < utf8.size()) {
-            cp = ((c & 0x1Fu) << 6) | (static_cast<u8>(utf8[i + 1]) & 0x3Fu);
-            len = 2;
-        }
-        if (cp >= 0x10000) {
-            cp -= 0x10000;
-            out.push_back(static_cast<wchar_t>(0xD800 + (cp >> 10)));
-            out.push_back(static_cast<wchar_t>(0xDC00 + (cp & 0x3FF)));
-        } else {
-            out.push_back(static_cast<wchar_t>(cp));
-        }
-        i += len;
-    }
-    return out;
+    const std::u16string units = utf8_to_utf16_lossy(utf8);
+    return std::wstring(units.begin(), units.end());
 }
 
 std::string narrow(std::wstring_view wide) {
@@ -111,21 +87,6 @@ std::string narrow(std::wstring_view wide) {
 std::u16string to_u16(std::string_view utf8) {
     const std::wstring w = widen(utf8);
     return std::u16string(w.begin(), w.end());
-}
-
-bool iequals(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) return false;
-    for (usize i = 0; i < a.size(); ++i) {
-        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
-            return false;
-    }
-    return true;
-}
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
 }
 
 std::optional<i64> parse_int(std::string_view s) {
@@ -602,7 +563,7 @@ private:
             // File (and raw) locator with a signature: the value is the file.
             if (!file_exists(vfs(), path)) return std::nullopt;
             const std::string leaf = path.substr(path.find_last_of('\\') + 1);
-            if (!iequals(leaf, f->file_name) && !iequals(leaf, f->short_name)) return std::nullopt;
+            if (!ascii_iequals(leaf, f->file_name) && !ascii_iequals(leaf, f->short_name)) return std::nullopt;
             const auto facts = file_facts(vfs(), path);
             if (!facts || !signature_matches(*f, *facts)) return std::nullopt;
             return path;
@@ -926,7 +887,7 @@ std::string IniDocument::serialize() const {
 
 std::optional<usize> IniDocument::find_section(const std::string& section) const {
     for (usize i = 0; i < m_lines.size(); ++i) {
-        if (auto name = section_name(m_lines[i].text); name && iequals(*name, section)) return i;
+        if (auto name = section_name(m_lines[i].text); name && ascii_iequals(*name, section)) return i;
     }
     return std::nullopt;
 }
@@ -934,7 +895,7 @@ std::optional<usize> IniDocument::find_section(const std::string& section) const
 std::optional<usize> IniDocument::find_key(usize section_line, const std::string& key) const {
     for (usize i = section_line + 1; i < m_lines.size(); ++i) {
         if (section_name(m_lines[i].text)) break;
-        if (auto kv = key_value(m_lines[i].text); kv && iequals(kv->first, key)) return i;
+        if (auto kv = key_value(m_lines[i].text); kv && ascii_iequals(kv->first, key)) return i;
     }
     return std::nullopt;
 }
@@ -1044,7 +1005,7 @@ u32 run_ini_op(OpEnv& env, const IniOp& op, std::function<void()>& undo) {
             std::vector<std::string> tags = split_tags(*current);
             const usize before = tags.size();
             tags.erase(std::remove_if(tags.begin(), tags.end(),
-                                      [&](const std::string& t) { return iequals(trim(t), op.value); }),
+                                      [&](const std::string& t) { return ascii_iequals(trim(t), op.value); }),
                        tags.end());
             if (tags.size() == before) return kActionSuccess;
             if (tags.empty()) {
@@ -1245,13 +1206,13 @@ u32 run_env_op(OpEnv& env, const EnvOp& op, std::function<void()>& undo) {
             auto items = split_by(*current, r.delimiter);
             items.erase(std::remove(items.begin(), items.end(), part), items.end());
             result = items.empty() ? std::nullopt : std::optional<std::string>(join_by(items, r.delimiter));
-        } else if (current && (part.empty() || iequals(*current, part))) {
+        } else if (current && (part.empty() || ascii_iequals(*current, part))) {
             result = std::nullopt;
         }
     } else if (r.remove) {
         // '!' removes only a variable whose value matches (an empty Value
         // matches any): probe DEL / DELANY / DELMISMATCH.
-        if (current && (part.empty() || iequals(*current, part))) result = std::nullopt;
+        if (current && (part.empty() || ascii_iequals(*current, part))) result = std::nullopt;
     } else if (!r.value) {
         result = std::nullopt;  // a blank Value removes the variable (probe NULLSET)
     } else if (r.create && current) {
@@ -1520,7 +1481,7 @@ std::vector<std::wstring> dependents(ScmManager& scm, capsule::Registry& reg, co
         if (auto v = reg.query_value(k.value(), L"DependOnService"); v.is_ok()) {
             if (const auto* list = std::get_if<std::vector<std::wstring>>(&v.value().data)) {
                 for (const auto& d : *list) {
-                    if (iequals(narrow(d), narrow(name))) {
+                    if (ascii_iequals(narrow(d), narrow(name))) {
                         out.push_back(svc.name);
                         break;
                     }

@@ -71,7 +71,7 @@ bool CocoaBridge::process_may_set_foreground() const {
     if (m_holds_start_grant.load(std::memory_order_acquire)) return true;
     __block bool active = false;
     vtr_run_on_main_sync(^{
-        active = [NSApp isActive] == YES;
+        active = [NSApp isActive] == YES || menu_bar_handoff_active();
     });
     return foreground_request_allowed(active, false);
 }
@@ -136,7 +136,7 @@ void CocoaBridge::tick_foreground_grants() {
     // (the user went elsewhere, or a descendant took activation), and with
     // the launched process.
     if (![NSApp isActive]) {
-        end_foreground_grants();
+        if (!menu_bar_handoff_active()) end_foreground_grants();
         return;
     }
     std::erase_if(m_foreground_grant_roots, [](i32 root) {
@@ -193,8 +193,25 @@ void CocoaBridge::on_native_window_became_key(HWND hwnd) {
     // the guest sees the dialog that should stay on top.
     restack_owned_windows_above(hwnd);
 
+    // A disabled window cannot be active: activating a disabled owner
+    // activates its enabled owned popup instead (Learn "Window Features",
+    // owned windows / EnableWindow; measured, tools/oracle_probe/
+    // msi_spawn_modal.expected: the disabled owner's GW_ENABLEDPOPUP is the
+    // active window).
+    if (auto self = m_windows.find(hwnd); self != m_windows.end() && self->second.disabled) {
+        for (auto& [owned_hwnd, state] : m_windows) {
+            if (state.owner != hwnd || owned_hwnd == hwnd || state.disabled || !state.visible ||
+                state.ns_window == nullptr)
+                continue;
+            NSWindow* owned = reinterpret_cast<NSWindow*>(state.ns_window);
+            if (![owned isVisible] || ![owned canBecomeKeyWindow]) continue;
+            [owned makeKeyAndOrderFront:nil];
+            return;
+        }
+    }
+
     // restack may have made an owned dialog key without going through
-    // set_active_hwnd yet — check the real NSApp key window. Do not also
+    // set_active_hwnd yet -- check the real NSApp key window. Do not also
     // gate on a stale m_active_hwnd: AppKit can deliver become-key for B
     // before resign-key for A, and refusing B leaves active stuck on A while
     // keys land on B (an address-bar edit's SetFocus/KillFocus thrash).
@@ -251,7 +268,10 @@ void CocoaBridge::on_native_window_became_key(HWND hwnd) {
     set_active_hwnd(hwnd);
     m_preferred_key_hwnd.store(hwnd, std::memory_order_release);
     publish_dock_session(true);
-    // Cancel a pending makeKey for a different top-level — visibility sync
+    // Each Win32 window has its own menu; the macOS menu bar shows the
+    // active window's.
+    show_own_menu_bar();
+    // Cancel a pending makeKey for a different top-level -- visibility sync
     // or an earlier failed activation must not fight the real key window.
     {
         HWND pending =
@@ -273,13 +293,12 @@ void CocoaBridge::on_native_window_became_key(HWND hwnd) {
     // still names this window, the && short-circuited, and NOTHING was sent --
     // not even the exchange, so the latch stayed stale as well.
     //
-    // MEASURED: opening a folder activates Finder, the guest correctly
+    // Measured: opening a folder activates Finder, the guest correctly
     // receives WM_ACTIVATEAPP(0), and clicking back on the app delivers
-    // nothing. The guest keeps believing it is deactivated
-    // and stops painting and handling input, which presents as a hung app
-    // with a live window -- the main thread sitting in
-    // MsgWaitForMultipleObjectsEx with no messages arriving, rather than any
-    // deadlock.
+    // nothing. The guest keeps believing it is deactivated and stops painting
+    // and handling input, which presents as a hung app with a live window --
+    // the main thread sitting in MsgWaitForMultipleObjectsEx with no messages
+    // arriving, rather than any deadlock.
     if (m_native_application_activation_callback) {
         // USER32 owns the whole Win32 activation transition, including the
         // WM_SETFOCUS that DefWindowProc performs for WM_ACTIVATE, and
@@ -566,6 +585,10 @@ bool CocoaBridge::window_occluded(HWND hwnd) const {
     std::lock_guard<std::mutex> lock(m_occlusion_mutex);
     return std::find(m_occluded_windows.begin(), m_occluded_windows.end(),
                      hwnd) != m_occluded_windows.end();
+}
+
+void CocoaBridge::publish_foreground_hwnd(HWND hwnd) {
+    ipc::hwnd_registry_set_foreground(static_cast<u32>(hwnd));
 }
 
 } // namespace vitreo::windowing

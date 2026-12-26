@@ -1,0 +1,25 @@
+#stdout 198
+3
+ab
+0 -1 -1
+-1 -1
+-1 -1 -1
+0.224007 3.584582E-02 3.584582E-02
+0.333499
+1.906115E-02
+0.224007 
+3
+rem ok
+colon
+sep
+Long
+-1
+-1 0 Empty
+VBScriptTypeInfo
+6
+nested "quotes" ok
+object
+
+#stderr 0
+
+#exit 0

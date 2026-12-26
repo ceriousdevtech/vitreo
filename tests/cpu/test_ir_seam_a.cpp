@@ -5,7 +5,7 @@
 /// @brief The Tier 1 boundary: a real `BasicBlock` through the real compiler.
 ///
 /// `test_ir_frontend.cpp` proves the frontend against decoded instructions.
-/// This file proves the *wiring* — that `JitCompiler` hands it a well-formed
+/// This file proves the *wiring* -- that `JitCompiler` hands it a well-formed
 /// block: the right instruction array, the right count, and above all the
 /// right per-instruction guest RIPs, which `DecodedInstruction` does not carry
 /// and which the compiler therefore has to re-derive. A wrong address here is
@@ -14,7 +14,7 @@
 /// cause.
 ///
 /// The tests call `ir_build_block` rather than going through `compile()`,
-/// because `ir_policy()` caches its parse in a `static const` on purpose — the
+/// because `ir_policy()` caches its parse in a `static const` on purpose -- the
 /// gate cannot change mid-process, so no test can reach the accept path by
 /// setting the environment. `ir_build_block` is the gate-free half for exactly
 /// this reason; `ir_attempt_block` (the gated half) is one `if` on top of it.
@@ -80,7 +80,7 @@ TEST(IrSeamA, AcceptsRegisterOnlyAluBlock) {
 // THE point of this file. Every op's `guest_rip` must be the address of the
 // guest instruction that owns it, derived by accumulating instruction lengths
 // from `block.start_addr`. The instructions below have lengths 2, 2 and 3, so
-// the three distinct RIPs must be exactly 0x1000, 0x1002 and 0x1004 — and the
+// the three distinct RIPs must be exactly 0x1000, 0x1002 and 0x1004 -- and the
 // verifier's ascending-contiguous-run rule would not catch a uniformly wrong
 // base.
 TEST(IrSeamA, GuestRipsAreTheRealInstructionAddresses) {
@@ -149,9 +149,8 @@ TEST(IrSeamA, CountExceedingTheArrayDeclines) {
     EXPECT_EQ(r.reason, ir::DeclineReason::NoInstructions);
 }
 
-// A realistic block — straight-line work ending in a conditional branch — is
-// now ACCEPTED. This is the shape that kept the accept rate at 0% through
-// M2-M4, because almost every real guest block ends in a branch.
+// A realistic block -- straight-line work ending in a conditional branch -- is
+// accepted. Almost every real guest block ends in a branch.
 TEST(IrSeamA, RealisticBlockEndingInABranchIsAccepted) {
     GuestMemory memory;
     JitCompiler jit(memory);
@@ -178,8 +177,8 @@ TEST(IrSeamA, BlockEndingInReturnIsAccepted) {
     EXPECT_TRUE(r.ok) << ir::decline_reason_name(r.reason);
 }
 
-// A block ending in an indirect CALL through memory — the import-thunk shape
-// that dominates real 32-bit code — is accepted.
+// A block ending in an indirect CALL through memory -- the import-thunk shape
+// that dominates real 32-bit code -- is accepted.
 TEST(IrSeamA, BlockEndingInIndirectCallThroughMemoryIsAccepted) {
     GuestMemory memory;
     JitCompiler jit(memory);
@@ -193,7 +192,7 @@ TEST(IrSeamA, BlockEndingInIndirectCallThroughMemoryIsAccepted) {
 // `compile()` of a block the frontend would ACCEPT must still produce Tier 0
 // code, byte-for-byte identical to a compile of the same block before the
 // attempt existed. The strongest available check is that compilation still
-// succeeds and emits a non-empty body — Tier 1 emits nothing in this milestone,
+// succeeds and emits a non-empty body -- Tier 1 emits nothing in this milestone,
 // so any change in outcome would mean the attempt perturbed emit state.
 TEST(IrSeamA, AttemptDoesNotPerturbTierZeroCompilation) {
     GuestMemory memory;

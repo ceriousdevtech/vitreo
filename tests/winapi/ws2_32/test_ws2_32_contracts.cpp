@@ -114,7 +114,7 @@ TEST_P(Ws2ContractTest, Inet6SocketDefaultsToV6Only) {
     EXPECT_EQ(mem_.read_u32(kData + 4).value(), 4u);
 }
 
-// ws2_core_probe SetLastError_then_WSAGetLastError: v=1234 — shared TEB slot.
+// ws2_core_probe SetLastError_then_WSAGetLastError: v=1234 -- shared TEB slot.
 TEST_P(Ws2ContractTest, WsaGetLastErrorSharesKernel32LastError) {
     startup();
     vitreo::winapi::set_last_error(1234);
@@ -125,7 +125,7 @@ TEST_P(Ws2ContractTest, WsaGetLastErrorSharesKernel32LastError) {
 
 // ---------------------------------------------------------------------------
 // ws2_core_probe / ws2_corex_probe / ws2_opts_probe / ws2_resolve_probe
-// divergences fixed 2026-09-30 (impl_ws2core). Expected values are copied
+// divergences since fixed (impl_ws2core). Expected values are copied
 // from the named .expected lines.
 // ---------------------------------------------------------------------------
 

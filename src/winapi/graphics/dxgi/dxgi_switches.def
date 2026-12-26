@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+//
+// Runtime switches owned by src/winapi/graphics/dxgi. No include guard: this
+// file is included several times with different VITREO_SWITCH definitions.
+//
+// Row: id, name, Kind, Parse, Default, Timing, Marker, Role,
+//      EmitterAffecting, meaning.
+
+// Read at each adapter detection, never latched; parsed by
+// display_device_identity::parse_vendor_device_spec.
+VITREO_SWITCH(dxgi_adapter_id, "VITREO_DXGI_ADAPTER_ID", String, String,
+              nullptr, EveryCall, NoMarker, User, NoEmitter,
+              "Per-run adapter PCI identity override, vendor:device in hex")
+VITREO_SWITCH(dxgi_diag, "VITREO_DXGI_DIAG", Flag, NotStr0NonEmpty, Off,
+              FirstUse, Or("/tmp/vitreo-dxgi-diag"), User, NoEmitter,
+              "Log DXGI calls; the marker file enables it for a store-launched "
+              "guest that does not inherit the environment")

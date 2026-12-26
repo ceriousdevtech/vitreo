@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): float-to-int
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): float-to-int
 // conversions and AVX broadcasts.
 
 #include "jit_parity_64_fixture.hpp"
@@ -16,13 +16,13 @@
 
 namespace {
 
-// CVTSS2SI RAX, XMM1   — F3 48 0F 2D C1
+// CVTSS2SI RAX, XMM1   -- F3 48 0F 2D C1
 constexpr std::initializer_list<u8> kCvtss2siRax = {0xF3, 0x48, 0x0F, 0x2D, 0xC1};
-// CVTTSS2SI RAX, XMM1  — F3 48 0F 2C C1
+// CVTTSS2SI RAX, XMM1  -- F3 48 0F 2C C1
 constexpr std::initializer_list<u8> kCvttss2siRax = {0xF3, 0x48, 0x0F, 0x2C, 0xC1};
-// CVTSD2SI RAX, XMM1   — F2 48 0F 2D C1
+// CVTSD2SI RAX, XMM1   -- F2 48 0F 2D C1
 constexpr std::initializer_list<u8> kCvtsd2siRax = {0xF2, 0x48, 0x0F, 0x2D, 0xC1};
-// CVTTSD2SI RAX, XMM1  — F2 48 0F 2C C1
+// CVTTSD2SI RAX, XMM1  -- F2 48 0F 2C C1
 constexpr std::initializer_list<u8> kCvttsd2siRax = {0xF2, 0x48, 0x0F, 0x2C, 0xC1};
 
 std::function<void(CpuState&)> seed_ss(f32 v, u32 mxcsr = 0x1F80u) {
@@ -108,7 +108,7 @@ TEST_F(JitParity64Test, Cvtsd2siR64HonoursMxcsrRoundingControl) {
 // check_native_parity, so compile() returning nullptr (i.e. still delegating)
 // is a hard failure, not a skip.
 //
-// Every source operand sits at 0x140006000 — deliberately above 4 GB. The EA
+// Every source operand sits at 0x10140006000 -- deliberately above 4 GB. The EA
 // for these instructions is 64-bit in long mode, and a 32-bit MOV anywhere on
 // that path silently drops bits 63:32; at a low test address such a bug is
 // invisible. Two of the tests also use an indexed [rax+rcx*4] operand, which
@@ -116,7 +116,7 @@ TEST_F(JitParity64Test, Cvtsd2siR64HonoursMxcsrRoundingControl) {
 // ============================================================================
 
 namespace {
-constexpr GuestAddr kBroadcastSrc = 0x140006000ull;
+constexpr GuestAddr kBroadcastSrc = 0x10140006000ull;
 }  // namespace
 
 TEST_F(JitParity64Test, VbroadcastssXmmM32AboveFourGigZeroesUpperLane) {
@@ -127,7 +127,7 @@ TEST_F(JitParity64Test, VbroadcastssXmmM32AboveFourGigZeroesUpperLane) {
     };
     ASSERT_TRUE(m_memory->write_bytes(kBroadcastSrc, kData, sizeof(kData)));
 
-    // vbroadcastss xmm1, [rax]  — VEX.128.66.0F38.W0 18 /r
+    // vbroadcastss xmm1, [rax]  -- VEX.128.66.0F38.W0 18 /r
     check_native_parity({0xC4, 0xE2, 0x79, 0x18, 0x08},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, kBroadcastSrc);
@@ -144,7 +144,7 @@ TEST_F(JitParity64Test, VbroadcastssYmmM32IndexedAboveFourGig) {
     };
     ASSERT_TRUE(m_memory->write_bytes(kBroadcastSrc, kData, sizeof(kData)));
 
-    // vbroadcastss ymm2, [rax+rcx*4]  — VEX.256.66.0F38.W0 18 /r, SIB 0x88.
+    // vbroadcastss ymm2, [rax+rcx*4]  -- VEX.256.66.0F38.W0 18 /r, SIB 0x88.
     // RCX = 2 selects the dword at +8. The indexed form is what drives
     // emit_compute_ea64 onto its REG_EA_TMP (X5) path.
     check_native_parity({0xC4, 0xE2, 0x7D, 0x18, 0x14, 0x88},
@@ -164,7 +164,7 @@ TEST_F(JitParity64Test, VbroadcastsdYmmM64AboveFourGig) {
     };
     ASSERT_TRUE(m_memory->write_bytes(kBroadcastSrc, kData, sizeof(kData)));
 
-    // vbroadcastsd ymm3, [rax+8]  — VEX.256.66.0F38.W0 19 /r, mod=01 disp8.
+    // vbroadcastsd ymm3, [rax+8]  -- VEX.256.66.0F38.W0 19 /r, mod=01 disp8.
     check_native_parity({0xC4, 0xE2, 0x7D, 0x19, 0x58, 0x08},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, kBroadcastSrc);
@@ -181,7 +181,7 @@ TEST_F(JitParity64Test, Vbroadcastf128YmmM128AboveFourGig) {
     };
     ASSERT_TRUE(m_memory->write_bytes(kBroadcastSrc, kData, sizeof(kData)));
 
-    // vbroadcastf128 ymm4, [rax]  — VEX.256.66.0F38.W0 1A /r.
+    // vbroadcastf128 ymm4, [rax]  -- VEX.256.66.0F38.W0 1A /r.
     // Two 8-byte guest loads at EA and EA+8; the second load must recompute
     // the address from the parked 64-bit copy, not from a truncated one.
     check_native_parity({0xC4, 0xE2, 0x7D, 0x1A, 0x20},
@@ -202,7 +202,7 @@ TEST_F(JitParity64Test, Vbroadcasti128YmmM128IndexedAboveFourGig) {
     };
     ASSERT_TRUE(m_memory->write_bytes(kBroadcastSrc, kData, sizeof(kData)));
 
-    // vbroadcasti128 ymm5, [rax+rcx*4]  — VEX.256.66.0F38.W0 5A /r, SIB 0x88.
+    // vbroadcasti128 ymm5, [rax+rcx*4]  -- VEX.256.66.0F38.W0 5A /r, SIB 0x88.
     // RCX = 4 selects the 16 bytes at +16, so an EA computed without the
     // scaled index reads the wrong half and the values diverge.
     check_native_parity({0xC4, 0xE2, 0x7D, 0x5A, 0x2C, 0x88},

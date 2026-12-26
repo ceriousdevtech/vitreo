@@ -9,6 +9,7 @@
 #include "graphics/contracts/presentation_state.hpp"
 #include "graphics/contracts/cpu_surface.hpp"
 #include "graphics/common/perf_diag.hpp"
+#include "graphics/common/present_rate.hpp"
 #include "graphics/common/surface_presenter.hpp"
 #include "core/memory/guest_memory.hpp"
 
@@ -17,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ddraw {
 
 using namespace ddraw_internal;
 
@@ -26,6 +27,7 @@ void DirectDrawManager::present_surface(GuestAddr surface, SurfaceObject& state)
     // replace the displayed frame with a save-buffer's pixels.
     if ((state.caps & 0x200u) == 0) return;
     if (!m_surface_presenter || !m_memory) return;
+    ::vitreo::graphics::note_present_api(::vitreo::graphics::PresentApi::DirectDraw);
     perf::count(perf::Counter::dd_present_request);
     const Byte* source = m_memory->host_ptr(state.pixels, state.pixel_bytes);
     if (!source || !m_surface_presenter->present_indexed(
@@ -76,12 +78,12 @@ u32 DirectDrawManager::create_surface(GuestAddr object, GuestAddr descriptor,
     }
 
     // A primary surface describes whatever the display is showing now. Under
-    // DDSCL_NORMAL the guest never calls SetDisplayMode — it is adopting the
-    // current desktop mode — so fall back to the host display rather than
+    // DDSCL_NORMAL the guest never calls SetDisplayMode -- it is adopting the
+    // current desktop mode -- so fall back to the host display rather than
     // failing. A guest that calls SetCooperativeLevel(NULL, DDSCL_NORMAL)
     // and then CreateSurface(PRIMARY) treats a failure as
     // "DirectDraw unavailable".
-    graphics::DisplayMode mode = m_presentation.display_mode();
+    ::vitreo::graphics::DisplayMode mode = m_presentation.display_mode();
     if (mode.width == 0 || mode.height == 0) {
         u32 host_width = 0;
         u32 host_height = 0;
@@ -124,7 +126,7 @@ u32 DirectDrawManager::create_surface(GuestAddr object, GuestAddr descriptor,
         (void)m_memory->unmap_region(pixels, mapped_bytes);
         return 0x8007000Eu;
     }
-    auto core_surface = std::make_shared<graphics::CpuSurface>(
+    auto core_surface = std::make_shared<::vitreo::graphics::CpuSurface>(
         width, height, bpp, pitch);
     m_surfaces.emplace(surface, SurfaceObject{
         1, caps, pixels, pixel_bytes, mapped_bytes, false, 0,
@@ -175,7 +177,7 @@ u32 DirectDrawManager::create_surface(GuestAddr object, GuestAddr descriptor,
                 chain_ok = false;
                 break;
             }
-            auto back_core = std::make_shared<graphics::CpuSurface>(
+            auto back_core = std::make_shared<::vitreo::graphics::CpuSurface>(
                 width, height, bpp, pitch);
             m_surfaces.emplace(back, SurfaceObject{
                 1, back_caps, back_pixels, pixel_bytes, mapped_bytes, false, 0,
@@ -218,7 +220,7 @@ u32 DirectDrawManager::surface_query_interface(GuestAddr surface, GuestAddr iid,
     // the existing vtable answers all three for every slot Vitreo implements.
     // A caller reaching the appended methods (PageLock, SetSurfaceDesc) lands
     // past the table, so they are not claimed beyond this.
-    if (!guid_equal(requested, IID_IUNKNOWN) &&
+    if (!guid_equal(requested, kIID_IUnknown) &&
         !guid_equal(requested, IID_IDIRECTDRAWSURFACE) &&
         !guid_equal(requested, IID_IDIRECTDRAWSURFACE2) &&
         !guid_equal(requested, IID_IDIRECTDRAWSURFACE3)) {
@@ -479,7 +481,7 @@ u32 DirectDrawManager::surface_get_surface_desc(GuestAddr surface,
 
 u32 DirectDrawManager::surface_set_color_key(GuestAddr surface, u32 flags,
                                              GuestAddr color_key) {
-    // learn.microsoft.com: IDirectDrawSurface::SetColorKey — DDCKEY_SRCBLT
+    // learn.microsoft.com: IDirectDrawSurface::SetColorKey -- DDCKEY_SRCBLT
     // stores the source key used by DDBLT_KEYSRC / DDBLTFAST_SRCCOLORKEY.
     constexpr u32 DDCKEY_SRCBLT = 0x00000008;
     constexpr u32 DDCKEY_DESTBLT = 0x00000002;
@@ -497,4 +499,4 @@ u32 DirectDrawManager::surface_set_color_key(GuestAddr surface, u32 flags,
     return ddraw::DD_OK;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ddraw

@@ -8,7 +8,7 @@
 #include <cstring>
 #include <mutex>
 
-namespace vitreo::winapi::processor_topology {
+namespace vitreo::winapi::inline kernel32::processor_topology {
 
 u32 processor_count() noexcept {
     const usize host = platform::host_hardware().cpu.processors.size();
@@ -61,9 +61,9 @@ bool read_group_affinity(Marshaler& m, GuestAddr at, GroupAffinity& out) {
     return true;
 }
 
-} // namespace vitreo::winapi::processor_topology
+} // namespace vitreo::winapi::kernel32::processor_topology
 
-namespace vitreo::winapi::processor_topology {
+namespace vitreo::winapi::inline kernel32::processor_topology {
 
 namespace {
 
@@ -73,7 +73,7 @@ Topology build(const platform::HostHardwareProfile& host) {
     t.mask = processor_mask();
     const auto& cpu = host.cpu;
     const u32 classes = static_cast<u32>(cpu.core_classes.size());
-    const u32 line = cpu.cache_line_bytes;
+    const u32 line = platform::kReportedCacheLineBytes;
     auto class_of = [&](u32 p) -> u32 {
         return p < cpu.processors.size() ? std::min(cpu.processors[p].core_class, classes == 0 ? 0 : classes - 1) : 0;
     };
@@ -100,8 +100,13 @@ Topology build(const platform::HostHardwareProfile& host) {
         t.caches.push_back({level, type, static_cast<u8>(ways), static_cast<u16>(line),
                             static_cast<u32>(size), mask, first});
     };
-    for (u32 p = 0; p < t.count && classes != 0; ++p) {
-        const platform::HostCoreClass& core = cpu.core_classes[class_of(p)];
+    // Windows builds these records from CPUID leaf 4 on each processor, and
+    // Vitreo's CPUID reports one cache description on every core
+    // (platform::reported_core_class). Which processors share a cache still
+    // follows the host's clusters.
+    const platform::HostCoreClass* reported = platform::reported_core_class(host);
+    for (u32 p = 0; p < t.count && reported != nullptr; ++p) {
+        const platform::HostCoreClass& core = *reported;
         add(1, CacheType::Data, core.l1d_bytes, 1ull << p, p);
         add(1, CacheType::Instruction, core.l1i_bytes, 1ull << p, p);
         if (static_cast<u32>(__builtin_ctzll(t.module_mask[p])) == p) {
@@ -310,4 +315,4 @@ std::vector<u8> cpu_set_information() {
     return std::move(w.bytes);
 }
 
-} // namespace vitreo::winapi::processor_topology
+} // namespace vitreo::winapi::kernel32::processor_topology

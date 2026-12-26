@@ -59,7 +59,7 @@ std::vector<std::uint32_t> run(const DoubleProbeShader& entry) {
     BackendComputePipelineDesc pd{};
     pd.compute_entry_point = "main0";
     pd.compute_shader_msl = msl.msl_text();
-    pd.math_mode = !contract.refactoring_allowed || contract.uses_precise
+    pd.math_mode = contract.requires_safe_math()
                        ? BackendMathMode::Safe
                        : BackendMathMode::Relaxed;
     pd.cache_key = std::hash<std::string>{}(std::string("dbl:") + entry.name);

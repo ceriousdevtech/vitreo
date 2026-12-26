@@ -1,0 +1,48 @@
+exports get=1 free=1 sig=1
+base_UInt8 hr=0x00000000 iid={381832a4-3c25-53a4-9bb7-f33ecdcf044f} locate=1[T.IVector`1] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};u1)
+base_Int16 hr=0x00000000 iid={542f9937-560b-524f-b055-bb7e46d31de0} locate=1[T.IVector`1] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};i2)
+base_UInt16 hr=0x00000000 iid={fe60584c-d4c8-544b-bc8e-53dc14f9a065} locate=1[T.IVector`1] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};u2)
+base_Int32 hr=0x00000000 iid={b939af5b-b45d-5489-9149-61442c1905fe} locate=1[T.IVector`1] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};i4)
+base_UInt32 hr=0x00000000 iid={534832ed-2a03-5604-890d-5a928cd427b9} locate=1[T.IVector`1] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};u4)
+base_Int64 hr=0x00000000 iid={105d237b-a34b-5c29-98e3-6513fde1eda1} locate=1[T.IVector`1] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};i8)
+base_UInt64 hr=0x00000000 iid={cf4a637f-456a-5a47-a927-bcf07fc69901} locate=1[T.IVector`1] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};u8)
+base_Single hr=0x00000000 iid={61cf693f-db4c-579f-b905-5dd3d23cfd4d} locate=1[T.IVector`1] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};f4)
+base_Double hr=0x00000000 iid={f452d23c-bf05-5f3e-88e7-d17a6716b911} locate=1[T.IVector`1] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};f8)
+base_Boolean hr=0x00000000 iid={6180171d-2ed8-5e24-8a55-01ecb1009eb2} locate=1[T.IVector`1] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};b1)
+base_Char16 hr=0x00000000 iid={848e45c7-2fbb-5d59-a35f-0b4e88349103} locate=1[T.IVector`1] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};c2)
+base_String hr=0x00000000 iid={98b9acc1-4b56-532e-ac73-03d5291cca90} locate=1[T.IVector`1] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};string)
+base_Guid hr=0x00000000 iid={482e676d-b913-5ec1-afa8-5f96922e94ae} locate=1[T.IVector`1] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};g16)
+base_Object hr=0x00000000 iid={b32bdca4-5e52-5b27-bc5d-d66a1a268c2a} locate=1[T.IVector`1] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};cinterface(IInspectable))
+base_Int8 hr=0x80070002 iid={00000000-0000-0000-0000-000000000000} locate=2[T.IVector`1][Int8] extra=set-on-failure(nonnull)
+base_Char hr=0x80070002 iid={00000000-0000-0000-0000-000000000000} locate=2[T.IVector`1][Char] extra=set-on-failure(nonnull)
+base_int hr=0x80070002 iid={00000000-0000-0000-0000-000000000000} locate=2[T.IVector`1][int] extra=set-on-failure(nonnull)
+arg_T.IFoo hr=0x00000000 iid={cdaa6c2a-60c2-536c-9e5c-b2ec0bc1b6cd} locate=2[T.IVector`1][T.IFoo] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};{00000035-0000-0000-c000-000000000046})
+arg_T.DFoo hr=0x00000000 iid={a7b2ca00-c55c-5334-960c-fd41e63e4931} locate=2[T.IVector`1][T.DFoo] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};delegate({a1b2c3d4-1111-2222-3333-444455556666}))
+arg_T.RcSimple hr=0x00000000 iid={16f45ece-91b9-5cb4-8c20-ecb5f46cc2a1} locate=2[T.IVector`1][T.RcSimple] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};rc(T.RcSimple;{00000035-0000-0000-c000-000000000046}))
+arg_T.RcSimpleNoIid hr=0x00000000 iid={7b5e7cdd-08eb-5205-a313-20dc10cf2931} locate=3[T.IVector`1][T.RcSimpleNoIid][T.IFoo] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};rc(T.RcSimpleNoIid;{00000035-0000-0000-c000-000000000046}))
+arg_T.RcParam hr=0x00000000 iid={1df589ba-dc12-5691-87d5-30319b922b51} locate=3[T.IVector`1][T.RcParam][T.IVector`1] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};rc(T.RcParam;pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};i4)))
+arg_T.IgSimple hr=0x00000000 iid={40a0e1ab-8e15-546d-a118-7dec62a7f02a} locate=2[T.IVector`1][T.IgSimple] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};ig(T.IgSimple;{00000035-0000-0000-c000-000000000046}))
+arg_T.IgParam hr=0x00000000 iid={6dca2190-f6b2-52b3-ade8-87c874988a9f} locate=3[T.IVector`1][T.IgParam][T.IVector`1] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};ig(T.IgParam;pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};string)))
+arg_T.Point hr=0x00000000 iid={17106a1e-4dc9-5ab8-832a-a5173a8f9c46} locate=3[T.IVector`1][T.Point][T.Inner] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};struct(T.Point;f4;i4;struct(T.Inner;u1)))
+arg_T.Color hr=0x00000000 iid={e7d4c8a2-3c01-504a-868f-18ad4b5f273e} locate=2[T.IVector`1][T.Color] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};enum(T.Color;i4))
+arg_T.Flags hr=0x00000000 iid={c6504881-91bd-5e01-94f7-915c069ee878} locate=2[T.IVector`1][T.Flags] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};enum(T.Flags;u4))
+arg_T.BadEnum hr=0x00000000 iid={42c1a9b8-bb14-5494-865d-34cfc0e5b2da} locate=2[T.IVector`1][T.BadEnum] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};enum(T.BadEnum;i8))
+arg_T.Nothing hr=0x80070057 iid={00000000-0000-0000-0000-000000000000} locate=2[T.IVector`1][T.Nothing] extra=set-on-failure(nonnull)
+arg_T.Twice hr=0x80070057 iid={00000000-0000-0000-0000-000000000000} locate=2[T.IVector`1][T.Twice] extra=set-on-failure(nonnull)
+arg_T.Unknown hr=0x80070002 iid={00000000-0000-0000-0000-000000000000} locate=2[T.IVector`1][T.Unknown] extra=set-on-failure(nonnull)
+nested_map hr=0x00000000 iid={6d851c2d-465d-5124-a6de-d89bcfcfb93e} locate=2[T.IMap`2][T.IVector`1] sig=pinterface({3c2925fe-8519-45c1-aa79-197b6718c1c1};string;pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};i4))
+pdelegate hr=0x00000000 iid={ac06c120-4612-5b7f-96a3-03fbc4d03101} locate=2[T.Handler`1][T.IVector`1] sig=pinterface({9de1c535-6ae1-11e0-84e1-18a905bcc53f};pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};g16))
+arg_pdelegate hr=0x00000000 iid={a23ee2ae-010c-5b4e-a30a-cc167c7320d0} locate=2[T.IVector`1][T.Handler`1] sig=pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};pinterface({9de1c535-6ae1-11e0-84e1-18a905bcc53f};i4))
+noextra hr=0x00000000 iid={b939af5b-b45d-5489-9149-61442c1905fe} locate=1[T.IVector`1]
+locator_fails hr=0x80004005 iid={00000000-0000-0000-0000-000000000000} locate=1[T.IVector`1] extra=set-on-failure(nonnull)
+too_few hr=0x80070057 iid={00000000-0000-0000-0000-000000000000} locate=1[T.IVector`1] extra=set-on-failure(nonnull)
+too_many hr=0x80070057 iid={00000000-0000-0000-0000-000000000000} locate=1[T.IVector`1] extra=set-on-failure(nonnull)
+not_parameterized hr=0x00000000 iid={ff0b51cc-2db0-5107-9d46-19545e845297} locate=1[T.IFoo] sig={00000035-0000-0000-c000-000000000046}
+base_alone hr=0x00000000 iid={dddca6ff-9a5d-5e9b-8e44-981be907afc0} locate=0 sig=i4
+zero_count hr=0x8000ffff iid={00000000-0000-0000-0000-000000000000} locate=0 extra=set-on-failure(nonnull)
+free_null
+failed_handle_0 hr=0x80070002 sig="pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};i4)"
+failed_handle_0 freed
+failed_handle_1 hr=0x80070057 sig="pinterface({913337e9-11a1-4345-a3a2-4e7f956e222d};i4);i4;"
+failed_handle_1 freed
+exit=0

@@ -10,7 +10,7 @@
 /// profiler on this platform reports it as an unresolved address: `sample`
 /// prints `???`, and Instruments has no dSYM to consult. That is the reason
 /// the block-transition cost has been narrowed by elimination rather than
-/// measured — every candidate mechanism reachable from the source has been
+/// measured -- every candidate mechanism reachable from the source has been
 /// tested and rejected, and what is left needs cycle attribution inside the
 /// emitted code itself.
 ///
@@ -55,6 +55,12 @@ namespace symbol_map {
 /// Append one block. Cheap and off by default; called from the two places a
 /// CompiledBlock's host range becomes final.
 void record(const CompiledBlock& block) noexcept;
+
+/// Append "ir <host_start> <verdict> <insn> <opcode>" for a block record()
+/// wrote: "accepted", or why the block IR declined it and the first guest
+/// instruction it stopped at. Ranks IR coverage gaps by sampled time.
+void record_ir_verdict(const CompiledBlock& block, const char* verdict, u32 insn,
+                       const char* opcode) noexcept;
 
 /// Record fresh finalized code before it becomes visible in the shared memo.
 void record_provenance(const CompiledBlock& block) noexcept;

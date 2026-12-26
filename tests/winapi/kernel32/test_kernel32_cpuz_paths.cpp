@@ -6,10 +6,10 @@
 #include <chrono>
 #include <utility>
 #include <capsule/vfs/host_filesystem.hpp>
-#include <winapi/kernel32/error.hpp>
-#include <winapi/kernel32/filesystem/file_pipe_internal.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
+#include <winapi/system/ntdll/io/file_pipe_internal.hpp>
 #include <winapi/kernel32/filesystem/file_search.hpp>
-#include <winapi/kernel32/module/module.hpp>
+#include <winapi/system/ntdll/loader/module.hpp>
 #include <winapi/kernel32/system/time.hpp>
 #include <cstdio>
 #include <tuple>
@@ -72,7 +72,7 @@ TEST_F(Kernel32CpuzTest, SetReparsePointCreatesDirectoryJunction) {
     EXPECT_EQ(fs::read_symlink(root / "link"), root / "target");
 
     // A reparse tag Vitreo does not realize must fail rather than silently
-    // report success — a caller that believes a junction exists reads the
+    // report success -- a caller that believes a junction exists reads the
     // wrong tree.
     fs::create_directories(root / "link2");
     const Handle dir2 = files.create_file("C:\\link2", 0x40000000u, 7, 3,
@@ -428,8 +428,8 @@ TEST_F(Kernel32CpuzTest, FindFirstChangeNotificationSignalsOnFileCreate) {
     ASSERT_NE(notify, INVALID_HANDLE);
     ASSERT_NE(notify, NULL_HANDLE);
 
-    // No change yet — wait should time out.
-    EXPECT_EQ(sync.wait_for_single_object(notify, 50), WAIT_TIMEOUT);
+    // No change yet -- wait should time out (and lets the stream warm up).
+    EXPECT_EQ(sync.wait_for_single_object(notify, 200), WAIT_TIMEOUT);
 
     {
         std::ofstream file(root / "watch" / "created.txt");
@@ -437,8 +437,8 @@ TEST_F(Kernel32CpuzTest, FindFirstChangeNotificationSignalsOnFileCreate) {
         file << "x";
     }
 
-    // Poller interval is 200ms; allow a generous wait for the signal.
-    EXPECT_EQ(sync.wait_for_single_object(notify, 2000), WAIT_OBJECT_0);
+    // FSEvents delivery; a generous watchdog, not a timing assertion.
+    EXPECT_EQ(sync.wait_for_single_object(notify, 5000), WAIT_OBJECT_0);
 
     ASSERT_TRUE(memory.write_u32(stack + 4, notify).is_ok());
     mgr.impl_FindNextChangeNotification(marshaler);
@@ -448,6 +448,11 @@ TEST_F(Kernel32CpuzTest, FindFirstChangeNotificationSignalsOnFileCreate) {
     mgr.impl_FindCloseChangeNotification(marshaler);
     EXPECT_EQ(cpu.gpr.rax, 1u);
 
+    // The handle is gone: FindNextChangeNotification fails.
+    ASSERT_TRUE(memory.write_u32(stack + 4, notify).is_ok());
+    mgr.impl_FindNextChangeNotification(marshaler);
+    EXPECT_EQ(cpu.gpr.rax, 0u);
+
     std::error_code cleanup_error;
     std::filesystem::remove_all(root, cleanup_error);
 }
@@ -455,7 +460,7 @@ TEST_F(Kernel32CpuzTest, FindFirstChangeNotificationSignalsOnFileCreate) {
 TEST_F(Kernel32CpuzTest, FindFirstChangeNotificationOnFileReturnsErrorDirectory) {
     // Chromium FilePathWatcher starts at the hosts *file* path and walks up
     // only when GetLastError is a known non-fatal code. Windows ERROR_DIRECTORY
-    // is 267 — a wrong constant aborts the walk and CEF DNS hosts watch fails.
+    // is 267 -- a wrong constant aborts the walk and CEF DNS hosts watch fails.
     constexpr u32 FILE_NOTIFY_CHANGE_FILE_NAME = 0x00000001;
     constexpr u32 kErrorDirectory = 267;
     const auto root = std::filesystem::temp_directory_path() /
@@ -561,7 +566,7 @@ TEST_F(Kernel32CpuzTest, GetWindowsDirectoryA_WritesWindowsDir) {
 // Learn (GetSystemWindowsDirectory): the shared Windows directory on a
 // multi-user Terminal Services system; "on a system that is not running
 // Terminal Services, this is the same as GetWindowsDirectory". A capsule is
-// only ever the latter, so the two must agree exactly — and both must be
+// only ever the latter, so the two must agree exactly -- and both must be
 // exported, because the missing-export stub's 0xFFFFFFFF reads to a caller as
 // a returned character count over an untouched buffer.
 TEST_F(Kernel32CpuzTest, GetSystemWindowsDirectoryMatchesGetWindowsDirectory) {
@@ -668,8 +673,8 @@ TEST_F(Kernel32CpuzTest, CreateDirectoryA_CreatesRealDirectory) {
 }
 
 // DeleteFileA moved to FileOpsManager (file_ops.cpp) and now performs a real
-// VFS delete instead of returning TRUE unconditionally. Its contract — including
-// the refusal to delete directories — is covered by the file-ops tests.
+// VFS delete instead of returning TRUE unconditionally. Its contract -- including
+// the refusal to delete directories -- is covered by the file-ops tests.
 
 // =============================================================================
 // GetTempFileNameW / GetTempFileNameA

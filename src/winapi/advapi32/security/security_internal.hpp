@@ -6,13 +6,14 @@
 /// security.cpp before its export table was split out; this header exists so
 /// the two halves can still see each other, not to publish them.
 ///
-/// Windows security descriptors are a self-describing byte layout — a header
-/// with offsets to an owner SID, a group SID, and two ACLs — so most of what
+/// Windows security descriptors are a self-describing byte layout -- a header
+/// with offsets to an owner SID, a group SID, and two ACLs -- so most of what
 /// follows is layout manipulation rather than policy.
 
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/thunk_registry.hpp"
 #include "capsule/vfs/vfs.hpp"
+#include "winapi/advapi32/security/named_security.hpp"
 
 #include <vitreo/common.hpp>
 
@@ -21,9 +22,12 @@
 #include <string_view>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline advapi32 {
+
+class RegistryThunks;
 
 /// Sentinel index meaning "append at the end" for ACE insertion.
 inline constexpr u32 kAppendAce = 0xFFFFFFFFu;
@@ -37,18 +41,12 @@ struct ParsedAcl {
     std::vector<u32> ace_offsets;
 };
 
-/// Security descriptors held against a registry key path rather than a file.
-struct NamedRegistrySdStore {
-    std::mutex mutex;
-    std::map<std::string, std::vector<u8>> by_name;
-};
 
-[[nodiscard]] NamedRegistrySdStore& named_registry_sds();
 
 /// Parse a guest ACL header and the offsets of its ACEs.
 [[nodiscard]] bool parse_acl(Marshaler& m, GuestAddr acl, ParsedAcl& parsed);
 
-/// True when the descriptor's DACL is marked present but contains no ACEs —
+/// True when the descriptor's DACL is marked present but contains no ACEs --
 /// a state that denies everything and is almost never what a guest intends.
 [[nodiscard]] bool sd_has_empty_present_dacl(const std::vector<u8>& descriptor);
 
@@ -77,7 +75,7 @@ void sd_write_u32_at(std::vector<u8>& descriptor, usize field, u32 value);
 /// what a guest means; this restores a permissive one.
 [[nodiscard]] std::vector<u8> repair_empty_present_dacl(std::vector<u8> descriptor);
 
-/// Build a descriptor whose DACL is null — meaning full access to everyone.
+/// Build a descriptor whose DACL is null -- meaning full access to everyone.
 [[nodiscard]] std::vector<u8> make_default_null_dacl_sd(bool include_owner,
                                                         bool include_group,
                                                         bool dacl_present);
@@ -117,4 +115,4 @@ void add_object_security_exports(DllExports& exports, SecurityStubs& stubs);
                                              const std::vector<u8>& descriptor,
                                              u32& error);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::advapi32

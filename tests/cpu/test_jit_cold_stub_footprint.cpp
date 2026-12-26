@@ -330,11 +330,11 @@ void print_footprint(const char* label, const Footprint& fp) {
                 fp.pieces.split_cold_bytes / placed,
                 fp.pieces.words[P::MemSites] / blocks);
     static const char* const names[P::Count] = {
-        "sites", "lean", "range", "crossing", "subpage", "entry", "call",
-        "tail", "vector", "core", "shared_body", "lazy", "deferred_arms",
+        "sites", "range", "crossing", "subpage", "entry", "call", "tail",
+        "vector", "core", "shared_body", "lazy", "deferred_arms",
         "linear_stores", "ud2", "align", "raise_exit", "mid_jcc", "blocks"};
     std::printf("[cold-stub] %s mem words/site:", label);
-    for (u32 p = P::MemLean; p <= P::MemLazy; ++p) {
+    for (u32 p = P::MemRange; p <= P::MemLazy; ++p) {
         std::printf(" %s=%.2f", names[p], fp.pieces.words[p] / sites);
     }
     std::printf("\n[cold-stub] %s other cold words/block:", label);
@@ -404,10 +404,9 @@ TEST(JitColdStubFootprint, ReportCorpus64) {
 // (loads and stores of every width, base and base+index, through distinct
 // registers). The shared helper decides the sub-page case and publishes RIP,
 // so a site keeps only its range/crossing variants, operand moves, the call
-// and its tail: measured 18.45 words/site against 45.36 for the per-site
-// (VITREO_JIT_COLD_STUB_LEGACY=1) emission.
+// and its tail: measured 18.45 words/site against 45.36 for the former
+// per-site emission.
 TEST(JitColdStubFootprint, ScalarSiteColdWordsStayShared) {
-    if (jit_cold_stub_legacy()) GTEST_SKIP() << "legacy per-site emission";
     ColdStubCorpus corpus(true);
     ASSERT_TRUE(corpus.init());
     const std::vector<u8> code = {
@@ -427,8 +426,7 @@ TEST(JitColdStubFootprint, ScalarSiteColdWordsStayShared) {
     using P = ColdTailFootprint;
     ASSERT_GE(fp.words[P::MemSites], 10u);
     const u64 per_site_words =
-        fp.words[P::MemLean] + fp.words[P::MemRange] +
-        fp.words[P::MemCrossing] + fp.words[P::MemSubpage] +
+        fp.words[P::MemRange] + fp.words[P::MemCrossing] + fp.words[P::MemSubpage] +
         fp.words[P::MemEntry] + fp.words[P::MemCall] + fp.words[P::MemTail] +
         fp.words[P::MemCore] + fp.words[P::MemLazy];
     const double per_site =
@@ -444,7 +442,6 @@ TEST(JitColdStubFootprint, ScalarSiteColdWordsStayShared) {
 // site of the shape above keeps only its slot and record (five words), plus
 // one two-word lazy entry per block; none of its slow path is emitted.
 TEST(JitColdStubFootprint, LazyScalarSitesKeepOnlySlotAndRecord) {
-    if (jit_cold_stub_legacy()) GTEST_SKIP() << "legacy per-site emission";
     struct Restore {
         ~Restore() { JitCompiler::set_cold_lazy_for_test(-1); }
     } restore;
@@ -467,7 +464,7 @@ TEST(JitColdStubFootprint, LazyScalarSitesKeepOnlySlotAndRecord) {
     EXPECT_EQ(fp.words[P::MemLazy], 2u + 5u * sites);
     EXPECT_EQ(fp.words[P::MemEntry] + fp.words[P::MemCall] +
                   fp.words[P::MemTail] + fp.words[P::MemRange] +
-                  fp.words[P::MemCrossing] + fp.words[P::MemLean],
+                  fp.words[P::MemCrossing],
               0u);
 }
 

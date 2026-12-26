@@ -1,0 +1,19 @@
+first hr=00000000 cookie=00000001 last=beef
+initial_manual wait=0
+duplicate_same_handle hr=887a0001 cookie=0000dead last=beef
+same_handle_after_reset wait=258
+duplicate_alias hr=00000000 cookie=00000002 last=beef
+after_alias wait=0
+peer_adapter hr=00000000 cookie=00000001 last=beef
+after_unregister wait=258
+only_synchronize hr=887a0001 cookie=0000dead last=5
+after_only_synchronize wait=258
+only_modify hr=00000000 cookie=00000001 last=beef
+after_only_modify wait=0
+automatic hr=00000000 cookie=00000001 last=beef
+initial_auto wait=0
+second_auto_wait wait=258
+manual_reregister hr=00000000 cookie=00000001 last=beef
+reregister_manual wait=0
+after_adapter_release_reset wait=258
+waitable_timer hr=887a0001 cookie=0000dead last=6

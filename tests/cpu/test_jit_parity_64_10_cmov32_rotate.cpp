@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): CMOVcc r32,
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): CMOVcc r32,
 // NOT/ROL/ROR r32, CQO/CDQ and cookie checks.
 
 #include "jit_parity_64_fixture.hpp"
@@ -12,7 +12,7 @@
 // ============================================================================
 
 TEST_F(JitParity64Test, CmovbR32Taken) {
-    // CMOVB EAX, ECX — 0F 42 C1, CF=1 → EAX = ECX (zero-extended)
+    // CMOVB EAX, ECX -- 0F 42 C1, CF=1 → EAX = ECX (zero-extended)
     check_parity({0x0F, 0x42, 0xC1},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xFFFFFFFF11112222ull); // upper must be cleared
@@ -23,7 +23,7 @@ TEST_F(JitParity64Test, CmovbR32Taken) {
 }
 
 TEST_F(JitParity64Test, CmovbR32NotTakenZeroExtends) {
-    // CMOVB EAX, ECX — CF=0 → dest[31:0] kept, dest[63:32] cleared.
+    // CMOVB EAX, ECX -- CF=0 → dest[31:0] kept, dest[63:32] cleared.
     check_parity({0x0F, 0x42, 0xC1},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xDEADBEEFCAFEF00Dull);
@@ -34,7 +34,7 @@ TEST_F(JitParity64Test, CmovbR32NotTakenZeroExtends) {
 }
 
 TEST_F(JitParity64Test, CmovnbR32Taken) {
-    // CMOVNB EAX, ECX — 0F 43 C1, CF=0 → taken
+    // CMOVNB EAX, ECX -- 0F 43 C1, CF=0 → taken
     check_parity({0x0F, 0x43, 0xC1},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xFFFFFFFFFFFFFFFFull);
@@ -45,7 +45,7 @@ TEST_F(JitParity64Test, CmovnbR32Taken) {
 }
 
 TEST_F(JitParity64Test, CmovzR32Taken) {
-    // CMOVZ EAX, ECX — 0F 44 C1, ZF=1 → taken
+    // CMOVZ EAX, ECX -- 0F 44 C1, ZF=1 → taken
     check_parity({0x0F, 0x44, 0xC1},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x123456789ABCDEF0ull);
@@ -56,7 +56,7 @@ TEST_F(JitParity64Test, CmovzR32Taken) {
 }
 
 TEST_F(JitParity64Test, CmovzR32NotTaken) {
-    // CMOVZ EAX, ECX — ZF=0 → not taken, full RAX preserved
+    // CMOVZ EAX, ECX -- ZF=0 → not taken, full RAX preserved
     check_parity({0x0F, 0x44, 0xC1},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x0FEDCBA987654321ull);
@@ -67,7 +67,7 @@ TEST_F(JitParity64Test, CmovzR32NotTaken) {
 }
 
 TEST_F(JitParity64Test, CmovbR32MemTaken) {
-    // CMOVB EAX, [RDX] — 0F 42 02, CF=1 → EAX = [RDX] (zero-extended)
+    // CMOVB EAX, [RDX] -- 0F 42 02, CF=1 → EAX = [RDX] (zero-extended)
     u8 src[4] = {0x44, 0x33, 0x22, 0x11}; // little-endian 0x11223344
     ASSERT_TRUE(m_memory->write_bytes(0x2000, src, 4));
     check_parity({0x0F, 0x42, 0x02},
@@ -80,7 +80,7 @@ TEST_F(JitParity64Test, CmovbR32MemTaken) {
 }
 
 TEST_F(JitParity64Test, CmovbR32MemNotTaken) {
-    // CMOVB EAX, [RDX] — CF=0 → not taken, full RAX preserved, no mem effect
+    // CMOVB EAX, [RDX] -- CF=0 → not taken, full RAX preserved, no mem effect
     u8 src[4] = {0xDD, 0xCC, 0xBB, 0xAA};
     ASSERT_TRUE(m_memory->write_bytes(0x2000, src, 4));
     check_parity({0x0F, 0x42, 0x02},
@@ -93,14 +93,14 @@ TEST_F(JitParity64Test, CmovbR32MemNotTaken) {
 }
 
 TEST_F(JitParity64Test, NotR32) {
-    // NOT EAX — F7 D0 (register form is native; result zero-extends to 64)
+    // NOT EAX -- F7 D0 (register form is native; result zero-extends to 64)
     check_parity({0xF7, 0xD0},
         [](CpuState& cpu) { cpu.gpr.set64(RAX, 0xFFFFFFFF0F0F0F0Full); },
         /*check_flags=*/false);
 }
 
 TEST_F(JitParity64Test, NotRm32Memory) {
-    // NOT dword [RBX] — F7 13. Memory form previously delegated.
+    // NOT dword [RBX] -- F7 13. Memory form previously delegated.
     ASSERT_TRUE(m_memory->write_u32(0x2000, 0x0F0F0F0Fu).is_ok());
     ScopedEnvironmentVariable no_delegate("VITREO_JIT_NO_DELEGATE", "1");
     check_parity({0xF7, 0x13},
@@ -109,7 +109,7 @@ TEST_F(JitParity64Test, NotRm32Memory) {
 }
 
 TEST_F(JitParity64Test, RorRm32MemoryImm) {
-    // ROR dword [RBX], 3 — C1 0B 03
+    // ROR dword [RBX], 3 -- C1 0B 03
     ASSERT_TRUE(m_memory->write_u32(0x2000, 0x12345671u).is_ok());
     ScopedEnvironmentVariable no_delegate("VITREO_JIT_NO_DELEGATE", "1");
     check_parity({0xC1, 0x0B, 0x03},
@@ -117,7 +117,7 @@ TEST_F(JitParity64Test, RorRm32MemoryImm) {
 }
 
 TEST_F(JitParity64Test, RolRm32MemoryImm) {
-    // ROL dword [RBX], 3 — C1 03 03
+    // ROL dword [RBX], 3 -- C1 03 03
     ASSERT_TRUE(m_memory->write_u32(0x2000, 0x12345671u).is_ok());
     ScopedEnvironmentVariable no_delegate("VITREO_JIT_NO_DELEGATE", "1");
     check_parity({0xC1, 0x03, 0x03},
@@ -125,7 +125,7 @@ TEST_F(JitParity64Test, RolRm32MemoryImm) {
 }
 
 TEST_F(JitParity64Test, RolRm32MemoryBy1) {
-    // ROL dword [RBX], 1 — D1 03
+    // ROL dword [RBX], 1 -- D1 03
     ASSERT_TRUE(m_memory->write_u32(0x2000, 0x80000001u).is_ok());
     ScopedEnvironmentVariable no_delegate("VITREO_JIT_NO_DELEGATE", "1");
     check_parity({0xD1, 0x03},
@@ -133,7 +133,7 @@ TEST_F(JitParity64Test, RolRm32MemoryBy1) {
 }
 
 TEST_F(JitParity64Test, RorR32ByCL) {
-    // ROR EAX, CL — D3 C8; CL=3. Upper 32 of RAX must zero-extend.
+    // ROR EAX, CL -- D3 C8; CL=3. Upper 32 of RAX must zero-extend.
     check_native_parity({0xD3, 0xC8},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xFFFFFFFF12345671ull);
@@ -142,7 +142,7 @@ TEST_F(JitParity64Test, RorR32ByCL) {
 }
 
 TEST_F(JitParity64Test, RolR32ByCL) {
-    // ROL EAX, CL — D3 C0; CL=5.
+    // ROL EAX, CL -- D3 C0; CL=5.
     check_native_parity({0xD3, 0xC0},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0xAAAAAAAA80000001ull);
@@ -164,7 +164,7 @@ TEST_F(JitParity64Test, RorR32ByCLZero) {
 }
 
 TEST_F(JitParity64Test, RolR32ByCLOneOF) {
-    // ROL EAX, CL with CL=1 — OF is defined (CF XOR MSB).
+    // ROL EAX, CL with CL=1 -- OF is defined (CF XOR MSB).
     check_native_parity({0xD3, 0xC0},
         [](CpuState& cpu) {
             cpu.gpr.set64(RAX, 0x40000000ull);
@@ -173,7 +173,7 @@ TEST_F(JitParity64Test, RolR32ByCLOneOF) {
 }
 
 TEST_F(JitParity64Test, RorRm32ByCLMemory) {
-    // ROR dword [RBX], CL — D3 0B
+    // ROR dword [RBX], CL -- D3 0B
     ASSERT_TRUE(m_memory->write_u32(0x2000, 0x12345671u).is_ok());
     check_native_parity({0xD3, 0x0B},
         [](CpuState& cpu) {
@@ -186,7 +186,7 @@ TEST_F(JitParity64Test, RorRm32ByCLMemory) {
 }
 
 TEST_F(JitParity64Test, RolRm32ByCLMemory) {
-    // ROL dword [RBX], CL — D3 03
+    // ROL dword [RBX], CL -- D3 03
     ASSERT_TRUE(m_memory->write_u32(0x2000, 0x80000001u).is_ok());
     check_native_parity({0xD3, 0x03},
         [](CpuState& cpu) {
@@ -224,7 +224,7 @@ TEST_F(JitParity64Test, RorR32ByCLAfterSubNonzero) {
 }
 
 TEST_F(JitParity64Test, CqoPositive) {
-    // CQO — 48 99: RDX := sign-extend(RAX)
+    // CQO -- 48 99: RDX := sign-extend(RAX)
     ScopedEnvironmentVariable no_delegate("VITREO_JIT_NO_DELEGATE", "1");
     check_parity({0x48, 0x99},
         [](CpuState& cpu) {
@@ -245,7 +245,7 @@ TEST_F(JitParity64Test, CqoNegative) {
 }
 
 TEST_F(JitParity64Test, CdqInLongMode) {
-    // CDQ — 99: EDX := sign-extend(EAX). RAX is architecturally unchanged.
+    // CDQ -- 99: EDX := sign-extend(EAX). RAX is architecturally unchanged.
     ScopedEnvironmentVariable no_delegate("VITREO_JIT_NO_DELEGATE", "1");
     check_parity({0x99},
         [](CpuState& cpu) {
@@ -311,7 +311,7 @@ TEST_F(JitParity64Test, StosqAdvancesRdi) {
 }
 
 TEST_F(JitParity64Test, Cmov32MemUsesFull64BitAddress) {
-    constexpr GuestAddr kHigh = 0x140001000ull;
+    constexpr GuestAddr kHigh = 0x10140001000ull;
     constexpr GuestAddr kAlias = 0x40001000ull;
     ASSERT_TRUE(m_memory->map_region(
         kHigh, 0x4000, MemoryProtection::ReadWrite).is_ok());
@@ -324,7 +324,7 @@ TEST_F(JitParity64Test, Cmov32MemUsesFull64BitAddress) {
     ASSERT_TRUE(m_memory->write_bytes(
         kAlias, reinterpret_cast<const u8*>(&alias_val), 4).is_ok());
 
-    // CMOVNZ EAX, [RCX]  (0F 45 01) — taken, so EAX must be the high dword.
+    // CMOVNZ EAX, [RCX]  (0F 45 01) -- taken, so EAX must be the high dword.
     check_native_parity({0x0F, 0x45, 0x01},
         [](CpuState& cpu) {
             cpu.gpr.set64(RCX, kHigh);
@@ -389,7 +389,7 @@ TEST_F(JitParity64Test, MovdqaMemUsesFull64BitAddress) {
     // CRT vector init does MOVDQA xmm0, [rip+disp] from a 0x14000xxxx
     // all-ones template. A 32-bit EA aliases that onto a 0x40000xxxx heap
     // mapping and leaves the real .bss slots as zero.
-    constexpr GuestAddr kHigh = 0x140001000ull;
+    constexpr GuestAddr kHigh = 0x10140001000ull;
     constexpr GuestAddr kAlias = 0x40001000ull;
     ASSERT_TRUE(m_memory->map_region(
         kHigh, 0x4000, MemoryProtection::ReadWrite).is_ok());

@@ -6,10 +6,9 @@
 ///
 /// `jit_ir.hpp` is a data model with a verifier and, until this file, no
 /// producer: nothing in `src/` built an `IrBlock`. This is that producer, and
-/// it is the whole of the Tier 1 frontend — it decides *x86 meaning* only.
+/// it is the whole of the Tier 1 frontend -- it decides *x86 meaning* only.
 /// It names no ARM64 register and chooses no ARM64 instruction, which is what
-/// keeps `01_TARGET_ARCHITECTURE.md`'s frontend/middle-end/backend split real
-/// rather than aspirational.
+/// keeps the frontend, middle end and backend apart.
 ///
 /// **All or nothing, per block.** ADR-0001 fixes the Tier 1 boundary at Seam A
 /// (`JitCompiler::compile`), so a block is either wholly expressible in IR or
@@ -24,7 +23,7 @@
 /// not caution for its own sake: an unsupported form that is silently *almost*
 /// handled is a wrong-result CPU bug, the most expensive class this subsystem
 /// has. The reasons are enumerated (not free text) because they are the
-/// coverage metric — `VITREO_JIT_IR_STATS` histograms them, and "which shape
+/// coverage metric -- `VITREO_JIT_IR_STATS` histograms them, and "which shape
 /// blocks the most blocks" is what says what to implement next.
 ///
 /// ## Supported forms
@@ -42,8 +41,7 @@
 /// Backend feasibility independently checks register pressure and fault state.
 ///
 /// Declining an IR form does not mean the interpreter or baseline JIT cannot
-/// execute it. Current support and validation are tracked in
-/// .docs/perf/dbt-completion-milestones.md; old stage labels are historical.
+/// execute it.
 
 #pragma once
 
@@ -80,7 +78,7 @@ enum class DeclineReason : u8 {
     UnsupportedPrefix,
     /// The opcode has no IR semantics in this increment.
     UnsupportedOpcode,
-    /// The opcode is known but this operand shape is not — most often a
+    /// The opcode is known but this operand shape is not -- most often a
     /// memory operand where only registers are handled yet.
     UnsupportedOperand,
     /// A width the selected form does not model, such as a narrow long-mode
@@ -93,7 +91,7 @@ enum class DeclineReason : u8 {
     ///
     /// A separate reason because it is a separate question. The frontend and
     /// the backend advance independently, so "the IR can say it" and "we can
-    /// emit it" diverge — and a block in that gap is NOT accepted, however
+    /// emit it" diverge -- and a block in that gap is not accepted, however
     /// good the IR looks. Folding it into the accept count would report
     /// coverage the runtime does not have.
     BackendUnsupported,
@@ -102,7 +100,7 @@ enum class DeclineReason : u8 {
     ///
     /// Split from `BackendUnsupported` because the two have different owners:
     /// an unlowered op is a missing case statement, whereas this is register
-    /// allocation (M6). Lumping them together hides which one to work on —
+    /// allocation (M6). Lumping them together hides which one to work on --
     /// the same mistake the reason-only histogram made before it learned to
     /// record opcodes.
     BackendRegisterPressure,
@@ -129,7 +127,7 @@ struct BuildResult {
     /// The reason histogram says which CATEGORY blocks most often, which is a
     /// coarse answer: "unsupported-operand" covers a memory source, a memory
     /// destination, an 8-bit form and a stack form alike. Guessing which one
-    /// dominates has already been wrong once — a whole increment of
+    /// dominates has already been wrong once -- a whole increment of
     /// ALU-with-memory-source support moved the accept rate by zero, because
     /// the blockers were elsewhere. So record the actual opcode and let the
     /// data pick the next milestone.
@@ -143,10 +141,23 @@ inline constexpr u32 kNoInsnIndex = 0xFFFF'FFFFu;
 /// compile pause visible.
 inline constexpr u32 kMaxBlockInsns = 256;
 
+/// One segment of a mixed-tier trace (JitCompiler::mixed_plan_block), built on
+/// its own because the whole trace did not build. The coverage counters are
+/// not touched for one: the trace was counted when it declined.
+struct SegmentBuild {
+    /// In: control runs on past the last instruction, into the next segment
+    /// of the same translation, so a final Jcc is a side exit like the rest.
+    bool open_end{false};
+    /// Out: how many leading instructions the segment covers. The build stops
+    /// in front of the first instruction the frontend has no lowering for
+    /// (the segment is then open-ended) instead of declining.
+    u32 accepted{0};
+};
+
 /// Build `count` decoded instructions starting at `entry_rip` into `out`.
 ///
 /// `out` is cleared first and is left in an unspecified (but valid) state on
-/// decline — the caller must not emit from it. `verifier_why`, when non-null,
+/// decline -- the caller must not emit from it. `verifier_why`, when non-null,
 /// receives the verifier's one-line reason on `VerifierRejected`.
 ///
 /// `rips` supplies the guest address of each instruction. The frontend does
@@ -156,18 +167,30 @@ inline constexpr u32 kMaxBlockInsns = 256;
 /// `recovery_available` says whether a fault in this block would be recovered
 /// by the LINEAR handler, which is the only thing that can rebuild an elided
 /// flag record. On the region-cache path a bad access goes through a helper
-/// that raises in software, and no metadata is consulted — so the flag-
+/// that raises in software, and no metadata is consulted -- so the flag-
 /// recovery pass must not elide there. The frontend takes it as a parameter
 /// rather than reading the environment because the memory model belongs to
 /// the compiler's `GuestMemory`, not to the process.
 /// `recovery_gprs` is `IrBlock::recovery_gprs`: the guest registers a plan
 /// may name.
+/// `cfg_dispatch_sites`, when non-null, has one byte per instruction: nonzero
+/// marks an FF /2 or FF /4 whose pointer held the runtime CFG dispatch stub
+/// at translation time (JitCompiler::cfg_dispatch_site). The frontend has no
+/// guest memory, so the compiler supplies that fact; the emitted guard
+/// re-checks it at run time.
+/// `reuse_decoded` is a performance hint for recurring generated traces.
+/// It does not relax admission, verification or fault recovery.
+/// `segment`, when non-null, builds one segment of a mixed-tier trace instead
+/// of a whole block.
 [[nodiscard]] BuildResult build_block(const DecodedInstruction* insns,
                                       const u64* rips, u32 count,
                                       u64 entry_rip, bool is_64bit,
                                       bool recovery_available,
                                       IrBlock& out, std::string* verifier_why,
-                                      u16 recovery_gprs = 0x00FF);
+                                      u16 recovery_gprs = 0x00FF,
+                                      const u8* cfg_dispatch_sites = nullptr,
+                                      bool reuse_decoded = false,
+                                      SegmentBuild* segment = nullptr);
 
 // =============================================================================
 // Coverage telemetry
@@ -193,7 +216,7 @@ void record(const BuildResult& result) noexcept;
 void note_verifier_reject(const char* why) noexcept;
 
 /// Record what the flag-demand pass did to one block. Separate from `record`
-/// because it happens earlier — passes run before the verifier, so a block
+/// because it happens earlier -- passes run before the verifier, so a block
 /// counted here may still go on to decline.
 void note_pass_stats(const PassStats& stats) noexcept;
 
@@ -204,8 +227,8 @@ enum class LiveOutVerdict : u8 {
     /// reading them and without touching memory. The record is never
     /// observed, so publishing it is pure overhead.
     Killable = 0,
-    /// A successor reaches a barrier — an instruction that reads the flags,
-    /// preserves part of them, or is unrecognised — before redefining them.
+    /// A successor reaches a barrier -- an instruction that reads the flags,
+    /// preserves part of them, or is unrecognised -- before redefining them.
     /// No lookahead depth and no recovery metadata reaches these.
     SuccessorReads,
     /// Provable except that a memory access stands between the block boundary
@@ -217,7 +240,7 @@ enum class LiveOutVerdict : u8 {
     /// The terminator is indirect (RET, JMP r/m, CALL r/m), so there is no
     /// compile-time successor to inspect at all.
     IndirectSuccessor,
-    /// A successor's bytes could not be decoded — unmapped, or not yet
+    /// A successor's bytes could not be decoded -- unmapped, or not yet
     /// written by the guest.
     Undecodable,
     /// Keep in sync with the report's array; the enum's order IS the index.
@@ -228,7 +251,7 @@ enum class LiveOutVerdict : u8 {
 void note_liveout(LiveOutVerdict verdict) noexcept;
 
 /// Record which opcode stopped a successor scan as a barrier. Takes the raw
-/// enumerator so this header keeps its existing include set — the same reason
+/// enumerator so this header keeps its existing include set -- the same reason
 /// `BuildResult::blocking_opcode` is a raw value.
 void note_liveout_barrier(u16 opcode) noexcept;
 
@@ -250,7 +273,7 @@ void note_block_census(const DecodedInstruction* insns, u32 count) noexcept;
 ///
 /// The caller that fixes this registers `dump_to` as a SIGUSR1 hang-dump
 /// section (`diagnostics::register_hang_dump_section`), which runs on the
-/// servicing thread rather than in the signal handler — so ordinary buffered
+/// servicing thread rather than in the signal handler -- so ordinary buffered
 /// I/O here is safe.
 void dump_to(std::FILE* out) noexcept;
 

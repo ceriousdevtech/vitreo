@@ -8,7 +8,6 @@
 // native-only IR backend through this translation unit.
 #if defined(__aarch64__)
 #include "ir_x64_memory_fixture.hpp"
-#include "popf_user_cases.hpp"
 
 using namespace vitreo;
 using namespace vitreo::cpu;
@@ -25,19 +24,26 @@ namespace {
 // drifts RSP by six per instruction, which no single-instruction check would
 // notice but every sequence would. The aliased spellings (`push rsp`,
 // `pop rsp`) are the ones that separate the orderings.
-TEST_F(IrEmit64NarrowAlu, PopfUserFlagsMatchNativeWindows) {
-    ASSERT_TRUE(memory.map_region(kStack,0x2000,MemoryProtection::ReadWrite));
-    for(const bool narrow:{false,true}) {
-        auto* block=compile(narrow?std::vector<u8>{0x66,0x9d}:std::vector<u8>{0x9d});
-        ASSERT_NE(block,nullptr);
-        for(const auto& row:vitreo::cpu::popf_test::kPopfUserCases) {
-            auto state=seed();state.flags.rflags=row.seed;state.set_sp(kStack+0x100);
-            ASSERT_TRUE(memory.write_u64(state.sp(),row.value));
-            ASSERT_EQ(jit->execute(*block,state),JitExecResult::Continue);
-            state.materialize_lazy_flags();
-            EXPECT_EQ(state.flags.rflags,narrow?row.narrow_expected:row.wide_expected);
-            EXPECT_EQ(state.sp(),kStack+0x100+(narrow?2:8));
-        }
+// POPF can set EFLAGS.TF, whose single-step trap is due after the very next
+// instruction (tools/oracle_probe/trap_flag_probe{32,64}.expected), and only
+// the dispatcher hands a TF-set CPU to the interpreter. So the IR declines
+// POPF: the delegate path runs it and returns to the dispatcher. Its flag
+// rules stay covered by StackInterpTest (popf_user_cases.hpp).
+TEST_F(IrEmit64NarrowAlu, PopfIsLeftToTheDispatcherPath) {
+    for (const bool narrow : {false, true}) {
+        const std::vector<u8> bytes =
+            narrow ? std::vector<u8>{0x66, 0x9d} : std::vector<u8>{0x9d};
+        BasicBlock block;
+        block.start_addr = kCode;
+        block.is_64bit = true;
+        MemoryByteReader reader(bytes.data(), bytes.size());
+        DecodedInstruction instruction;
+        ASSERT_EQ(decode_instruction(reader, DecodeMode::Mode64, instruction),
+                  DecodeError::Success);
+        block.instructions.push_back(instruction);
+        block.byte_length = static_cast<u32>(bytes.size());
+        block.instruction_count = 1;
+        EXPECT_FALSE(jit->ir_build_block(block).ok);
     }
 }
 
@@ -122,21 +128,12 @@ TEST_F(IrEmit64NarrowAlu, StackFormsMoveTheRightNumberOfBytes) {
     run({0x5C}, 1);                          // pop rsp  -- popped value wins
     run({0x66, 0x54}, 1);                    // push sp
     run({0x66, 0x5C}, 1);                    // pop sp
-    // 9C / 9D: PUSHF and POPF at both operand sizes. The flags they move are
-    // the point, so each body is preceded by a full-flag writer and followed
-    // by a consumer -- a POPF that installed the value but left a pending
-    // lazy record would agree on RFLAGS and disagree on the SETcc.
+    // 9C: PUSHF at both operand sizes, after a full-flag writer. POPF (9D)
+    // is declined by the IR (PopfIsLeftToTheDispatcherPath).
     run({0x9C}, 1);                                   // pushfq
     run({0x66, 0x9C}, 1);                             // pushf  (2-byte slot)
     run({0x00, 0xD2, 0x9C}, 2);                       // add dl,dl ; pushfq
     run({0x48, 0x85, 0xDB, 0x9C}, 2);                 // test rbx,rbx ; pushfq
-    run({0x9C, 0x9D}, 2);                             // pushfq ; popfq
-    run({0x66, 0x9C, 0x66, 0x9D}, 2);                 // 16-bit round trip
-    run({0x00, 0xD2, 0x9C, 0x9D, 0x0F, 0x92, 0xC2}, 4);   // ... ; setb dl
-    run({0x00, 0xD2, 0x9C, 0x9D, 0x0F, 0x97, 0xC2}, 4);   // ... ; seta dl
-    run({0x48, 0x85, 0xDB, 0x9C, 0x9D, 0x0F, 0x94, 0xC2}, 4);  // ... ; sete dl
-    run({0x9D}, 1);                                   // popfq from seeded stack
-    run({0x66, 0x9D}, 1);                             // popf
     // 0F A0 / 0F A8: the FS and GS pushes. What lands on the stack is the
     // SELECTOR, not the cached descriptor base -- pushing the base would store
     // a plausible-looking number that means something else entirely.
@@ -149,7 +146,7 @@ TEST_F(IrEmit64NarrowAlu, StackFormsMoveTheRightNumberOfBytes) {
     run({0xC9}, 1);
     run({0x55, 0x48, 0x89, 0xE5, 0xC9}, 3);  // push rbp; mov rbp,rsp; leave
     // C8 iw ib: ENTER at nesting 0 and 1, across the allocation range. RBP
-    // ends up holding the frame pointer from BEFORE the allocation, which a
+    // ends up holding the frame pointer from before the allocation, which a
     // lowering that wrote it after the subtraction would get wrong only when
     // the allocation is nonzero.
     for (const u16 alloc : {u16{0}, u16{1}, u16{8}, u16{0x100}, u16{0xFFFF}})
@@ -402,7 +399,7 @@ TEST_F(IrEmit64NarrowAlu, StackFaultOrderingsDifferPerInstruction) {
     expect_matches_interpreter_on_fault({0xC3}, kUnmapped, kStack + 0x1000);
     expect_matches_interpreter_on_fault({0xC2, 0x08, 0x00}, kUnmapped,
                                         kStack + 0x1000);
-    // LEAVE whose pop faults: RSP keeps its value too (it does NOT take
+    // LEAVE whose pop faults: RSP keeps its value too (it does not take
     // RBP's first -- `leave` ctxsp=+0 in the probe).
     expect_matches_interpreter_on_fault({0xC9}, kStack + 0x1000, kUnmapped);
     // ENTER whose first push faults.

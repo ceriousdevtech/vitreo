@@ -15,7 +15,7 @@
 #include <windowing/model/hwnd_manager.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <winapi/graphics/gdi32/gdi32.hpp>
-#include <winapi/kernel32/error.hpp>
+#include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/ui/uxtheme/theme_render.hpp>
 #include <winapi/ui/uxtheme/uxtheme.hpp>
 

@@ -8,6 +8,18 @@
 namespace vitreo::graphics::dxbc_spirv_detail {
 
 bool DxbcTranslator::emit_types() {
+    emit_scalar_vector_types();
+    emit_push_constant_block_types();
+    emit_basic_pointer_types();
+    emit_image_types();
+    emit_sampled_image_types();
+    emit_image_pointer_types();
+    emit_function_type_and_constants();
+
+    return true;
+}
+
+void DxbcTranslator::emit_scalar_vector_types() {
     m_type_void = m_builder.emit_type_void();
     m_type_bool = m_builder.emit_type_bool();
     m_type_bvec2 = m_builder.emit_type_vector(m_type_bool, 2);
@@ -30,7 +42,9 @@ bool DxbcTranslator::emit_types() {
     m_type_umul_result =
         m_builder.emit_type_struct({m_type_uvec4, m_type_uvec4});
     m_builder.set_cached_uint_type(m_type_uint);
+}
 
+void DxbcTranslator::emit_push_constant_block_types() {
     // D3D11 sampler MipLODBias is dynamic state, while Metal expresses bias
     // on each implicit sample operation. A compact push-constant array keeps
     // the translated shader generic across sampler-state changes.
@@ -118,7 +132,9 @@ bool DxbcTranslator::emit_types() {
         SpvStorageClass::PushConstant, m_type_uint);
     m_type_ptr_push_sampler_biases = m_builder.emit_type_pointer(
         SpvStorageClass::PushConstant, bias_struct);
+}
 
+void DxbcTranslator::emit_basic_pointer_types() {
     m_type_ptr_uniform_vec4 =
         m_builder.emit_type_pointer(SpvStorageClass::Uniform, m_type_vec4);
     m_type_ptr_input_bool =
@@ -140,7 +156,9 @@ bool DxbcTranslator::emit_types() {
         m_builder.emit_type_pointer(SpvStorageClass::Image, m_type_uint);
     m_type_ptr_image_int =
         m_builder.emit_type_pointer(SpvStorageClass::Image, m_type_int);
+}
 
+void DxbcTranslator::emit_image_types() {
     m_type_image_2d =
         m_builder.emit_type_image(m_type_float, SpvDim::Dim2D);
     m_type_image_2d_array =
@@ -230,12 +248,15 @@ bool DxbcTranslator::emit_types() {
         /*Sampled=storage image*/ 2u, /*ImageFormat Unknown*/ 0u);
     // Learn (DXGI_FORMAT / resource return type): a _UINT or _SINT view holds
     // raw integers, not normalised values, and the image's sampled type has to
-    // say so — a distinct family, never an alias for the float one.
+    // say so -- a distinct family, never an alias for the float one.
     m_type_storage_buffer_image_uint = m_builder.emit_type_image(
         m_type_uint, SpvDim::DimBuffer, false, false, 2u, 0u);
     m_type_storage_buffer_image_int = m_builder.emit_type_image(
         m_type_int, SpvDim::DimBuffer, false, false, 2u, 0u);
     m_type_sampler = m_builder.emit_type_sampler();
+}
+
+void DxbcTranslator::emit_sampled_image_types() {
     m_type_sampled_image_2d =
         m_builder.emit_type_sampled_image(m_type_image_2d);
     m_type_sampled_image_2d_array =
@@ -262,6 +283,9 @@ bool DxbcTranslator::emit_types() {
         m_builder.emit_type_sampled_image(m_type_image_cube);
     m_type_sampled_image_cube_array =
         m_builder.emit_type_sampled_image(m_type_image_cube_array);
+}
+
+void DxbcTranslator::emit_image_pointer_types() {
     m_type_ptr_uniform_constant_buffer_image_float =
         m_builder.emit_type_pointer(SpvStorageClass::UniformConstant,
                                     m_type_buffer_image_float);
@@ -366,7 +390,9 @@ bool DxbcTranslator::emit_types() {
             m_type_storage_buffer_image_int);
     m_type_ptr_uniform_constant_sampler = m_builder.emit_type_pointer(
         SpvStorageClass::UniformConstant, m_type_sampler);
+}
 
+void DxbcTranslator::emit_function_type_and_constants() {
     m_func_type = m_builder.emit_type_function(m_type_void);
 
     m_const_u0 = m_builder.emit_constant_int(m_type_uint, 0);
@@ -377,8 +403,6 @@ bool DxbcTranslator::emit_types() {
     m_const_u_ffff4 = m_builder.emit_constant_composite(
         m_type_uvec4,
         {m_const_u_ffff, m_const_u_ffff, m_const_u_ffff, m_const_u_ffff});
-
-    return true;
 }
 
 u32 DxbcTranslator::get_temp_variable(u32 index) {

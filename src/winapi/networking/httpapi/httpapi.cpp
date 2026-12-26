@@ -9,8 +9,11 @@
 /// probe's line keys.
 
 #include "httpapi_internal.hpp"
+#include "vitreo/case_fold.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/core/guest_text.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 #include "core/memory/guest_memory.hpp"
 
 #include <algorithm>
@@ -18,9 +21,7 @@
 #include <cstring>
 #include <string>
 
-namespace vitreo::winapi {
-
-using namespace httpapi;
+namespace vitreo::winapi::inline httpapi {
 
 namespace {
 
@@ -78,24 +79,15 @@ std::optional<u64> get_ptr(GuestMemory& mem, GuestAddr at, bool x64) {
     return v.value();
 }
 
-/// A NUL-terminated UTF-16 string from guest memory (nullopt if unreadable).
-std::optional<std::u16string> read_wide(GuestMemory& mem, GuestAddr at) {
-    std::u16string s;
-    for (u32 i = 0; i < 0x8000; ++i) {
-        auto c = mem.read_u16(at + 2 * i);
-        if (c.is_err()) return std::nullopt;
-        if (c.value() == 0) return s;
-        s.push_back(static_cast<char16_t>(c.value()));
-    }
-    return std::nullopt;
-}
+/// At most 0x7FFF units before the NUL; a longer string is unreadable.
+constexpr guest_text::U16zLimits kUrlText{0x7FFF, guest_text::OnFault::Fail, guest_text::OnCap::Fail};
 
 std::string narrow_lower(const std::u16string& s) {
     std::string out;
     out.reserve(s.size());
     for (char16_t c : s) {
         if (c < 0x80) {
-            out.push_back(static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c));
+            out.push_back(static_cast<char>(ascii_lower(c)));
         } else if (c < 0x800) {
             out.push_back(static_cast<char>(0xC0 | (c >> 6)));
             out.push_back(static_cast<char>(0x80 | (c & 0x3F)));
@@ -181,6 +173,7 @@ void HttpApiManager::set_port_association_probe(PortAssociationProbe probe) {
 
 void HttpApiManager::State::deliver(std::vector<Completion>& out, const std::shared_ptr<Waiter>& w,
                                     u32 error, u32 nt_status, u32 bytes, bool synchronous) {
+    w->pending_mark.reset();
     if (w->overlapped == 0) {
         w->done = true;
         w->error = error;
@@ -677,7 +670,7 @@ u32 create_queue(HttpApiManager::State& s, Marshaler& m, u32 version, GuestAddr 
     if (!((major == 1 || major == 2) && minor == 0)) return kErrorRevisionMismatch;
     std::u16string name;
     if (name_ptr) {
-        auto n = read_wide(m.memory(), name_ptr);
+        auto n = guest_text::read_u16z(m.memory(), name_ptr, kUrlText);
         if (!n) return kErrorNoAccess;
         name = *n;
     }
@@ -871,7 +864,7 @@ namespace {
 u32 add_url_locked(HttpApiManager::State& s, GuestMemory& mem, const std::shared_ptr<UrlGroup>& group,
                    GuestAddr url_ptr, u64 context, const char* api) {
     if (url_ptr == 0) return kErrorInvalidParameter;   // "addurl null: rc=87"
-    auto url = read_wide(mem, url_ptr);
+    auto url = guest_text::read_u16z(mem, url_ptr, kUrlText);
     if (!url) return kErrorNoAccess;
     auto e = std::make_shared<UrlEntry>();
     switch (parse_prefix(*url, *e)) {
@@ -905,7 +898,7 @@ u32 remove_url_locked(HttpApiManager::State& s, GuestMemory& mem, const std::sha
         victims = group->urls;                             // "removeurl all ... again=0"
     } else {
         if (url_ptr == 0) return kErrorInvalidParameter;   // "removeurl null-noflag: rc=87"
-        auto url = read_wide(mem, url_ptr);
+        auto url = guest_text::read_u16z(mem, url_ptr, kUrlText);
         if (!url) return kErrorNoAccess;
         UrlEntry e;
         if (parse_prefix(*url, e) != UrlParse::Ok) return kErrorInvalidParameter;
@@ -1041,13 +1034,19 @@ void HttpApiManager::HttpIsFeatureSupported(Marshaler& m) {
 // Export table
 // =============================================================================
 
-DllExports create_httpapi_thunks(HttpApiManager& mgr) {
-    DllExports exports;
+namespace {
+constexpr ExportRow<HttpApiManager> kHttpApiExports[] = {
 #define HTTPAPI_EXPORT(name, ordinal, bytes) \
-    exports.entries.push_back(ExportEntry{#name, ordinal, [&mgr](Marshaler& m) { mgr.name(m); }, bytes});
+    row<HttpApiManager, &HttpApiManager::name>(#name, ordinal, bytes),
 #include "httpapi_exports.inc"
 #undef HTTPAPI_EXPORT
+};
+}  // namespace
+
+DllExports create_httpapi_thunks(HttpApiManager& mgr) {
+    DllExports exports;
+    append_rows(exports, kHttpApiExports, mgr);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::httpapi

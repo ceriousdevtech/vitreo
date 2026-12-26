@@ -1,0 +1,8 @@
+#stdout 3
+a
+
+#stderr 116
+C:\vvbsprobe\scripts\err_uncaught_typemismatch.vbs(2, 3) Microsoft VBScript runtime error: Type mismatch: 'CInt'
+
+
+#exit 0

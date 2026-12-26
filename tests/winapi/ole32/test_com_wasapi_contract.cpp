@@ -27,7 +27,7 @@ TEST_F(WasapiContractTest, MixFormatIsExtensibleFloatAndInitializeAcceptsIt) {
     EXPECT_EQ(std::memcmp(&sub, &kSubtypeFloat, sizeof(sub)), 0);
 
     // Learn: "Initialize always accepts the stream format obtained from a
-    // GetMixFormat call on the same device" — including event-driven with a
+    // GetMixFormat call on the same device" -- including event-driven with a
     // zero buffer duration and period.
     const u32 client = new_client();
     EXPECT_EQ(initialize(client, 0, kStreamFlagsEventCallback, 0, mix), com::S_OK);
@@ -88,6 +88,28 @@ TEST_F(WasapiContractTest, InitializeFormatAndFlagInventory) {
     EXPECT_EQ(initialize(new_client(), 0, kStreamFlagsAutoConvertPcm, 0), com::S_OK);
     EXPECT_EQ(renderer_.last_format.channels, 6u);
     EXPECT_EQ(renderer_.last_format.channel_mask, 0x3Fu);
+}
+
+// audio_capture_contract_probe, on the same shared engine: "buffer=1056" for
+// any shorter request at 48 kHz, "autoconvert rate=44100 ... buffer=974".
+TEST_F(WasapiContractTest, SharedBufferIsNeverBelowTheEngineMinimum) {
+    auto buffer_of = [&](u32 flags, u32 duration) {
+        const u32 client = new_client();
+        EXPECT_EQ(initialize(client, 0, flags, duration), com::S_OK);
+        EXPECT_EQ(call({client, static_cast<u32>(PTR_OUT)},
+                       &ComCoreManager::audio_client_get_buffer_size), com::S_OK);
+        return read_u32(PTR_OUT);
+    };
+    write_format(3, 2, 48000, 32);
+    for (const u32 flags : {0u, kStreamFlagsEventCallback}) {
+        EXPECT_EQ(buffer_of(flags, 1u), 1056u);
+        EXPECT_EQ(buffer_of(flags, 100000u), 1056u);  // one engine period
+        EXPECT_EQ(buffer_of(flags, 220000u), 1056u);
+        EXPECT_EQ(buffer_of(flags, 230000u), 1104u);
+        EXPECT_EQ(buffer_of(flags, 500000u), 2400u);
+    }
+    write_format(3, 2, 44100, 32);
+    EXPECT_EQ(buffer_of(kStreamFlagsAutoConvertPcm, 100000u), 974u);
 }
 
 TEST_F(WasapiContractTest, IsFormatSupportedSharedModeClosestMatch) {
@@ -232,4 +254,55 @@ TEST_F(WasapiContractTest, RenderClientPacketRules) {
     EXPECT_EQ(rel(0, 0), com::S_OK);  // hand the packet back unused
     EXPECT_EQ(get(1), com::S_OK);
     EXPECT_EQ(rel(1, 0), com::S_OK);
+}
+
+TEST_F(WasapiContractTest, AudioClient2SoftwareEndpointPropertiesAndOffload) {
+    constexpr u32 offload_not_capable = 0x88890022u;
+    constexpr u32 offload_mode_only = 0x88890024u;
+    constexpr u32 raw_unsupported = 0x88890027u;
+    constexpr u32 format_locked = 0x88890029u;
+    constexpr u32 props = static_cast<u32>(DATA_BASE + 0xA00);
+    constexpr u32 limits = static_cast<u32>(DATA_BASE + 0xB00);
+    const u32 client = new_client();
+    ASSERT_NE(client, 0u);
+
+    const auto capability = &ComCoreManager::audio_client_is_offload_capable;
+    ASSERT_TRUE(memory_.write_u32(SIZE_OUT, 0xdead).is_ok());
+    EXPECT_EQ(call({client, 15, SIZE_OUT}, capability), kEInvalidArg);
+    EXPECT_EQ(read_u32(SIZE_OUT), 0xdeadu);
+    EXPECT_EQ(call({client, 6, 0}, capability), kEPointer);
+    EXPECT_EQ(call({client, 6, SIZE_OUT}, capability), com::S_OK);
+    EXPECT_EQ(read_u32(SIZE_OUT), 0u);
+
+    const auto property = &ComCoreManager::audio_client_set_properties;
+    const auto set = [&](u32 size, u32 offload, u32 category, u32 options) {
+        EXPECT_TRUE(memory_.write_u32(props, size).is_ok());
+        EXPECT_TRUE(memory_.write_u32(props + 4, offload).is_ok());
+        EXPECT_TRUE(memory_.write_u32(props + 8, category).is_ok());
+        EXPECT_TRUE(memory_.write_u32(props + 12, options).is_ok());
+        return call({client, props}, property);
+    };
+    EXPECT_EQ(call({client, 0}, property), kEPointer);
+    EXPECT_EQ(set(8, 0, 0, 0), kEInvalidArg);
+    EXPECT_EQ(set(16, 0, 15, 0), kEInvalidArg);
+    EXPECT_EQ(set(16, 0, 6, 0x80000000u), kEInvalidArg);
+    EXPECT_EQ(set(12, 0, 6, 0x80000000u), com::S_OK); // Windows 8 layout ignores tail
+    EXPECT_EQ(set(16, 1, 6, 0), offload_not_capable);
+    EXPECT_EQ(set(16, 0, 6, 1), raw_unsupported);
+    EXPECT_EQ(set(16, 0, 6, 2), com::S_OK); // MATCH_FORMAT
+
+    ASSERT_TRUE(memory_.write_u64(limits, 123).is_ok());
+    ASSERT_TRUE(memory_.write_u64(limits + 8, 456).is_ok());
+    const auto buffer_limits = &ComCoreManager::audio_client_get_buffer_size_limits;
+    EXPECT_EQ(call({client, 0, 0, limits, limits + 8}, buffer_limits), kEPointer);
+    EXPECT_EQ(call({client, FORMAT_ADDR, 0, limits, limits + 8}, buffer_limits),
+              offload_mode_only);
+    EXPECT_EQ(memory_.read_u64(limits).value(), 123u);
+    EXPECT_EQ(memory_.read_u64(limits + 8).value(), 456u);
+
+    write_format(1, 2, 48000, 16);
+    EXPECT_EQ(initialize(client, 0, 0, 0), format_locked);
+    write_format(3, 2, 48000, 32);
+    EXPECT_EQ(initialize(client, 0, 0, 0), com::S_OK);
+    EXPECT_EQ(set(16, 0, 0, 0), kAudclntAlreadyInitialized);
 }

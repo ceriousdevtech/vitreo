@@ -1,0 +1,470 @@
+== Environment
+probe: mf_m7_probe
+bits: 64
+os: 10.0.26200
+session: interactive
+com: MTA
+== M7 reader decoder
+D3D11CreateDevice(HARDWARE, VIDEO_SUPPORT|BGRA_SUPPORT) -> 00000000
+driver: hardware+video
+feature level: D3D_FEATURE_LEVEL_11_0
+ResetDevice -> 00000000
+D3D_MANAGER MFVideoFormat_NV12 create -> 00000000
+D3D_MANAGER MFVideoFormat_NV12 SetCurrentMediaType -> 00000000
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 category MFT_CATEGORY_VIDEO_DECODER
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 attributes count -> 00000000 18
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 attributes {02bca088-af38-40b1-aad4-d491d2e0969c} -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 attributes MF_SA_D3D11_AWARE -> 00000000 u32=1
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 attributes CODECAPI_AVDecVideoThumbnailGenerationMode -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 attributes {41f34f53-1bf6-49ed-b95d-02d2a1d7115a} -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 attributes CODECAPI_AVDecVideoMaxCodedWidth -> 00000000 u32=8192
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 attributes CODECAPI_AVDecVideoMaxCodedHeight -> 00000000 u32=4320
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 attributes {8ea2e44a-dd86-4bba-a048-2b203f26f4a7} -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 attributes CODECAPI_AVDecNumWorkerThreads -> 00000000 u32=4294967295
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 attributes MF_LOW_LATENCY -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 attributes MFT_DECODER_OPERATING_POINT -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 attributes MFT_DECODER_QUALITY_MANAGEMENT_CUSTOM_CONTROL -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 attributes {ac2c1838-1eb9-4933-85a3-cd62d1b9ec1b} -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 attributes {ae133dbc-f92a-46ef-a900-2fbe11172488} -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 attributes {c0bbf0ca-86cb-49b3-b36c-f2d02bea31da} -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 attributes MFT_DECODER_QUALITY_MANAGEMENT_RECOVERY_WITHOUT_ARTIFACTS -> 00000000 u32=1
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 attributes MF_SA_D3D_AWARE -> 00000000 u32=1
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 attributes MFT_DECODER_EXPOSE_OUTPUT_TYPES_IN_NATIVE_ORDER -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 attributes CODECAPI_AVDecVideoAcceleration_H264 -> 00000000 u32=1
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 output stream attributes count -> 00000000 0
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 output stream info -> 00000000 flags=0x107 size=50688 align=0
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 output type count -> 00000000 14
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 output type MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 output type MF_MT_AVG_BITRATE -> 00000000 u32=226270
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 output type MF_MT_COMPRESSED -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 output type MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 output type MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 output type MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 output type MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 output type MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 output type MF_MT_FRAME_RATE -> 00000000 u64=30,1
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 output type MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 output type MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 output type MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 output type MF_MT_INTERLACE_MODE -> 00000000 u32=7
+D3D_MANAGER MFVideoFormat_NV12 before read transform 0 output type MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+D3D_MANAGER MFVideoFormat_NV12 first sample: format=103 192x144 array=24 usage=0 bind=0x600 misc=0x0 sub=0
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 category MFT_CATEGORY_VIDEO_DECODER
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 attributes count -> 00000000 19
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 attributes {02bca088-af38-40b1-aad4-d491d2e0969c} -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 attributes MF_SA_D3D11_AWARE -> 00000000 u32=1
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 attributes CODECAPI_AVDecVideoThumbnailGenerationMode -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 attributes {41f34f53-1bf6-49ed-b95d-02d2a1d7115a} -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 attributes CODECAPI_AVDecVideoMaxCodedWidth -> 00000000 u32=8192
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 attributes CODECAPI_AVDecVideoMaxCodedHeight -> 00000000 u32=4320
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 attributes MF_SA_MINIMUM_OUTPUT_SAMPLE_COUNT -> 00000000 u32=6
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 attributes {8ea2e44a-dd86-4bba-a048-2b203f26f4a7} -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 attributes CODECAPI_AVDecNumWorkerThreads -> 00000000 u32=4294967295
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 attributes MF_LOW_LATENCY -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 attributes MFT_DECODER_OPERATING_POINT -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 attributes MFT_DECODER_QUALITY_MANAGEMENT_CUSTOM_CONTROL -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 attributes {ac2c1838-1eb9-4933-85a3-cd62d1b9ec1b} -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 attributes {ae133dbc-f92a-46ef-a900-2fbe11172488} -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 attributes {c0bbf0ca-86cb-49b3-b36c-f2d02bea31da} -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 attributes MFT_DECODER_QUALITY_MANAGEMENT_RECOVERY_WITHOUT_ARTIFACTS -> 00000000 u32=1
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 attributes MF_SA_D3D_AWARE -> 00000000 u32=1
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 attributes MFT_DECODER_EXPOSE_OUTPUT_TYPES_IN_NATIVE_ORDER -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 attributes CODECAPI_AVDecVideoAcceleration_H264 -> 00000000 u32=1
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output stream attributes count -> 00000000 1
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output stream attributes MF_SA_D3D11_BINDFLAGS -> 00000000 u32=1024
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output stream info -> 00000000 flags=0x107 size=55296 align=0
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output type count -> 00000000 19
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output type MF_MT_FRAME_SIZE -> 00000000 u64=192,144
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output type MF_MT_AVG_BITRATE -> 00000000 u32=226270
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output type MF_MT_COMPRESSED -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output type MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output type MF_MT_DEFAULT_STRIDE -> 00000000 u32=192
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output type {657c3e17-3341-41a7-9ae6-37a9d699851f} -> 00000000 guid=unnamed
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output type MF_MT_GEOMETRIC_APERTURE -> 00000000 blob len=16
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output type MF_MT_PAN_SCAN_APERTURE -> 00000000 blob len=16
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output type MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output type MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output type MF_MT_VIDEO_NOMINAL_RANGE -> 00000000 u32=2
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output type MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output type MF_MT_FRAME_RATE -> 00000000 u64=30,1
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output type MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output type MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output type MF_MT_MINIMUM_DISPLAY_APERTURE -> 00000000 blob len=16
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output type MF_MT_SAMPLE_SIZE -> 00000000 u32=41472
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output type MF_MT_INTERLACE_MODE -> 00000000 u32=7
+D3D_MANAGER MFVideoFormat_NV12 after read transform 0 output type MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 create -> 00000000
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 SetCurrentMediaType -> 00000000
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 category MFT_CATEGORY_VIDEO_DECODER
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 attributes count -> 00000000 18
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 attributes {02bca088-af38-40b1-aad4-d491d2e0969c} -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 attributes MF_SA_D3D11_AWARE -> 00000000 u32=1
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 attributes CODECAPI_AVDecVideoThumbnailGenerationMode -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 attributes {41f34f53-1bf6-49ed-b95d-02d2a1d7115a} -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 attributes CODECAPI_AVDecVideoMaxCodedWidth -> 00000000 u32=8192
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 attributes CODECAPI_AVDecVideoMaxCodedHeight -> 00000000 u32=4320
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 attributes {8ea2e44a-dd86-4bba-a048-2b203f26f4a7} -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 attributes CODECAPI_AVDecNumWorkerThreads -> 00000000 u32=4294967295
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 attributes MF_LOW_LATENCY -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 attributes MFT_DECODER_OPERATING_POINT -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 attributes MFT_DECODER_QUALITY_MANAGEMENT_CUSTOM_CONTROL -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 attributes {ac2c1838-1eb9-4933-85a3-cd62d1b9ec1b} -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 attributes {ae133dbc-f92a-46ef-a900-2fbe11172488} -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 attributes {c0bbf0ca-86cb-49b3-b36c-f2d02bea31da} -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 attributes MFT_DECODER_QUALITY_MANAGEMENT_RECOVERY_WITHOUT_ARTIFACTS -> 00000000 u32=1
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 attributes MF_SA_D3D_AWARE -> 00000000 u32=1
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 attributes MFT_DECODER_EXPOSE_OUTPUT_TYPES_IN_NATIVE_ORDER -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 attributes CODECAPI_AVDecVideoAcceleration_H264 -> 00000000 u32=1
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 output stream attributes count -> 00000000 0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 output stream info -> 00000000 flags=0x7 size=50688 align=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 output type count -> 00000000 14
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 output type MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 output type MF_MT_AVG_BITRATE -> 00000000 u32=226270
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 output type MF_MT_COMPRESSED -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 output type MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 output type MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 output type MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 output type MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 output type MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 output type MF_MT_FRAME_RATE -> 00000000 u64=30,1
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 output type MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 output type MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 output type MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 output type MF_MT_INTERLACE_MODE -> 00000000 u32=7
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 before read transform 0 output type MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 first sample: format=103 192x144 array=1 usage=0 bind=0x400 misc=0x0 sub=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 category MFT_CATEGORY_VIDEO_DECODER
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 attributes count -> 00000000 19
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 attributes {02bca088-af38-40b1-aad4-d491d2e0969c} -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 attributes MF_SA_D3D11_AWARE -> 00000000 u32=1
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 attributes CODECAPI_AVDecVideoThumbnailGenerationMode -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 attributes {41f34f53-1bf6-49ed-b95d-02d2a1d7115a} -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 attributes CODECAPI_AVDecVideoMaxCodedWidth -> 00000000 u32=8192
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 attributes CODECAPI_AVDecVideoMaxCodedHeight -> 00000000 u32=4320
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 attributes MF_SA_MINIMUM_OUTPUT_SAMPLE_COUNT -> 00000000 u32=6
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 attributes {8ea2e44a-dd86-4bba-a048-2b203f26f4a7} -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 attributes CODECAPI_AVDecNumWorkerThreads -> 00000000 u32=4294967295
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 attributes MF_LOW_LATENCY -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 attributes MFT_DECODER_OPERATING_POINT -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 attributes MFT_DECODER_QUALITY_MANAGEMENT_CUSTOM_CONTROL -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 attributes {ac2c1838-1eb9-4933-85a3-cd62d1b9ec1b} -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 attributes {ae133dbc-f92a-46ef-a900-2fbe11172488} -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 attributes {c0bbf0ca-86cb-49b3-b36c-f2d02bea31da} -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 attributes MFT_DECODER_QUALITY_MANAGEMENT_RECOVERY_WITHOUT_ARTIFACTS -> 00000000 u32=1
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 attributes MF_SA_D3D_AWARE -> 00000000 u32=1
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 attributes MFT_DECODER_EXPOSE_OUTPUT_TYPES_IN_NATIVE_ORDER -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 attributes CODECAPI_AVDecVideoAcceleration_H264 -> 00000000 u32=1
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output stream attributes count -> 00000000 1
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output stream attributes MF_SA_D3D11_BINDFLAGS -> 00000000 u32=1024
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output stream info -> 00000000 flags=0x7 size=55296 align=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output type count -> 00000000 18
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output type MF_MT_FRAME_SIZE -> 00000000 u64=192,144
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output type MF_MT_AVG_BITRATE -> 00000000 u32=226270
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output type MF_MT_COMPRESSED -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output type MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output type MF_MT_DEFAULT_STRIDE -> 00000000 u32=192
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output type MF_MT_GEOMETRIC_APERTURE -> 00000000 blob len=16
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output type MF_MT_PAN_SCAN_APERTURE -> 00000000 blob len=16
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output type MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output type MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output type MF_MT_VIDEO_NOMINAL_RANGE -> 00000000 u32=2
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output type MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output type MF_MT_FRAME_RATE -> 00000000 u64=30,1
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output type MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output type MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output type MF_MT_MINIMUM_DISPLAY_APERTURE -> 00000000 blob len=16
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output type MF_MT_SAMPLE_SIZE -> 00000000 u32=41472
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output type MF_MT_INTERLACE_MODE -> 00000000 u32=7
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_NV12 after read transform 0 output type MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 create -> 00000000
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 SetCurrentMediaType -> 00000000
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 category MFT_CATEGORY_VIDEO_DECODER
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 attributes count -> 00000000 18
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 attributes {02bca088-af38-40b1-aad4-d491d2e0969c} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 attributes MF_SA_D3D11_AWARE -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 attributes CODECAPI_AVDecVideoThumbnailGenerationMode -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 attributes {41f34f53-1bf6-49ed-b95d-02d2a1d7115a} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 attributes CODECAPI_AVDecVideoMaxCodedWidth -> 00000000 u32=8192
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 attributes CODECAPI_AVDecVideoMaxCodedHeight -> 00000000 u32=4320
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 attributes {8ea2e44a-dd86-4bba-a048-2b203f26f4a7} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 attributes CODECAPI_AVDecNumWorkerThreads -> 00000000 u32=4294967295
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 attributes MF_LOW_LATENCY -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 attributes MFT_DECODER_OPERATING_POINT -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 attributes MFT_DECODER_QUALITY_MANAGEMENT_CUSTOM_CONTROL -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 attributes {ac2c1838-1eb9-4933-85a3-cd62d1b9ec1b} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 attributes {ae133dbc-f92a-46ef-a900-2fbe11172488} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 attributes {c0bbf0ca-86cb-49b3-b36c-f2d02bea31da} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 attributes MFT_DECODER_QUALITY_MANAGEMENT_RECOVERY_WITHOUT_ARTIFACTS -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 attributes MF_SA_D3D_AWARE -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 attributes MFT_DECODER_EXPOSE_OUTPUT_TYPES_IN_NATIVE_ORDER -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 attributes CODECAPI_AVDecVideoAcceleration_H264 -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 output stream attributes count -> 00000000 0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 output stream info -> 00000000 flags=0x107 size=50688 align=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 output type count -> 00000000 14
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 output type MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 output type MF_MT_AVG_BITRATE -> 00000000 u32=226270
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 output type MF_MT_COMPRESSED -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 output type MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 output type MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 output type MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 output type MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 output type MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 output type MF_MT_FRAME_RATE -> 00000000 u64=30,1
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 output type MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 output type MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 output type MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 output type MF_MT_INTERLACE_MODE -> 00000000 u32=7
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 before read transform 0 output type MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 first sample: format=103 192x144 array=24 usage=0 bind=0x600 misc=0x0 sub=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 category MFT_CATEGORY_VIDEO_DECODER
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 attributes count -> 00000000 19
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 attributes {02bca088-af38-40b1-aad4-d491d2e0969c} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 attributes MF_SA_D3D11_AWARE -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 attributes CODECAPI_AVDecVideoThumbnailGenerationMode -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 attributes {41f34f53-1bf6-49ed-b95d-02d2a1d7115a} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 attributes CODECAPI_AVDecVideoMaxCodedWidth -> 00000000 u32=8192
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 attributes CODECAPI_AVDecVideoMaxCodedHeight -> 00000000 u32=4320
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 attributes MF_SA_MINIMUM_OUTPUT_SAMPLE_COUNT -> 00000000 u32=6
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 attributes {8ea2e44a-dd86-4bba-a048-2b203f26f4a7} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 attributes CODECAPI_AVDecNumWorkerThreads -> 00000000 u32=4294967295
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 attributes MF_LOW_LATENCY -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 attributes MFT_DECODER_OPERATING_POINT -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 attributes MFT_DECODER_QUALITY_MANAGEMENT_CUSTOM_CONTROL -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 attributes {ac2c1838-1eb9-4933-85a3-cd62d1b9ec1b} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 attributes {ae133dbc-f92a-46ef-a900-2fbe11172488} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 attributes {c0bbf0ca-86cb-49b3-b36c-f2d02bea31da} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 attributes MFT_DECODER_QUALITY_MANAGEMENT_RECOVERY_WITHOUT_ARTIFACTS -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 attributes MF_SA_D3D_AWARE -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 attributes MFT_DECODER_EXPOSE_OUTPUT_TYPES_IN_NATIVE_ORDER -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 attributes CODECAPI_AVDecVideoAcceleration_H264 -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output stream attributes count -> 00000000 1
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output stream attributes MF_SA_D3D11_BINDFLAGS -> 00000000 u32=1024
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output stream info -> 00000000 flags=0x107 size=55296 align=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output type count -> 00000000 19
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output type MF_MT_FRAME_SIZE -> 00000000 u64=192,144
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output type MF_MT_AVG_BITRATE -> 00000000 u32=226270
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output type MF_MT_COMPRESSED -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output type MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output type MF_MT_DEFAULT_STRIDE -> 00000000 u32=192
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output type {657c3e17-3341-41a7-9ae6-37a9d699851f} -> 00000000 guid=unnamed
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output type MF_MT_GEOMETRIC_APERTURE -> 00000000 blob len=16
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output type MF_MT_PAN_SCAN_APERTURE -> 00000000 blob len=16
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output type MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output type MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output type MF_MT_VIDEO_NOMINAL_RANGE -> 00000000 u32=2
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output type MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output type MF_MT_FRAME_RATE -> 00000000 u64=30,1
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output type MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output type MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output type MF_MT_MINIMUM_DISPLAY_APERTURE -> 00000000 blob len=16
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output type MF_MT_SAMPLE_SIZE -> 00000000 u32=41472
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output type MF_MT_INTERLACE_MODE -> 00000000 u32=7
+D3D_MANAGER+ADVANCED MFVideoFormat_NV12 after read transform 0 output type MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+D3D_MANAGER MFVideoFormat_RGB32 create -> 00000000
+D3D_MANAGER MFVideoFormat_RGB32 SetCurrentMediaType -> c00d36b4
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_RGB32 create -> 00000000
+D3D_MANAGER+DISABLE_DXVA MFVideoFormat_RGB32 SetCurrentMediaType -> c00d36b4
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 create -> 00000000
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 SetCurrentMediaType -> 00000000
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 category MFT_CATEGORY_VIDEO_DECODER
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 attributes count -> 00000000 18
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 attributes {02bca088-af38-40b1-aad4-d491d2e0969c} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 attributes MF_SA_D3D11_AWARE -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 attributes CODECAPI_AVDecVideoThumbnailGenerationMode -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 attributes {41f34f53-1bf6-49ed-b95d-02d2a1d7115a} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 attributes CODECAPI_AVDecVideoMaxCodedWidth -> 00000000 u32=8192
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 attributes CODECAPI_AVDecVideoMaxCodedHeight -> 00000000 u32=4320
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 attributes {8ea2e44a-dd86-4bba-a048-2b203f26f4a7} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 attributes CODECAPI_AVDecNumWorkerThreads -> 00000000 u32=4294967295
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 attributes MF_LOW_LATENCY -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 attributes MFT_DECODER_OPERATING_POINT -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 attributes MFT_DECODER_QUALITY_MANAGEMENT_CUSTOM_CONTROL -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 attributes {ac2c1838-1eb9-4933-85a3-cd62d1b9ec1b} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 attributes {ae133dbc-f92a-46ef-a900-2fbe11172488} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 attributes {c0bbf0ca-86cb-49b3-b36c-f2d02bea31da} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 attributes MFT_DECODER_QUALITY_MANAGEMENT_RECOVERY_WITHOUT_ARTIFACTS -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 attributes MF_SA_D3D_AWARE -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 attributes MFT_DECODER_EXPOSE_OUTPUT_TYPES_IN_NATIVE_ORDER -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 attributes CODECAPI_AVDecVideoAcceleration_H264 -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 output stream attributes count -> 00000000 0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 output stream info -> 00000000 flags=0x107 size=50688 align=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 output type count -> 00000000 14
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 output type MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 output type MF_MT_AVG_BITRATE -> 00000000 u32=226270
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 output type MF_MT_COMPRESSED -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 output type MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 output type MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 output type MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 output type MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 output type MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 output type MF_MT_FRAME_RATE -> 00000000 u64=30,1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 output type MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 output type MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 output type MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 output type MF_MT_INTERLACE_MODE -> 00000000 u32=7
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 0 output type MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 1 category MFT_CATEGORY_VIDEO_PROCESSOR
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 1 attributes count -> 00000000 5
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 1 attributes MFT_SUPPORT_3DVIDEO -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 1 attributes MF_SA_D3D11_AWARE -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 1 attributes {2c0afa19-7a97-4d5a-9ee8-16d4fc518d8c} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 1 attributes {4a0a1e1f-272c-4fb6-9eb1-db330cbc97ca} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 1 attributes {77f0bacb-17a8-4a50-9a7d-a5cc09d39d44} -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 1 output stream attributes count -> 00000000 0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 1 output stream info -> 00000000 flags=0x100 size=101376 align=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 1 output type count -> 00000000 7
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 1 output type MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 1 output type MF_MT_COMPRESSED -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 1 output type MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 1 output type MF_MT_FRAME_RATE -> 00000000 u64=30,1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 1 output type MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 1 output type MF_MT_INTERLACE_MODE -> 00000000 u32=2
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 before read transform 1 output type MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 first sample: format=88 176x144 array=1 usage=0 bind=0x28 misc=0x0 sub=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 category MFT_CATEGORY_VIDEO_DECODER
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 attributes count -> 00000000 19
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 attributes {02bca088-af38-40b1-aad4-d491d2e0969c} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 attributes MF_SA_D3D11_AWARE -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 attributes CODECAPI_AVDecVideoThumbnailGenerationMode -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 attributes {41f34f53-1bf6-49ed-b95d-02d2a1d7115a} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 attributes CODECAPI_AVDecVideoMaxCodedWidth -> 00000000 u32=8192
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 attributes CODECAPI_AVDecVideoMaxCodedHeight -> 00000000 u32=4320
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 attributes MF_SA_MINIMUM_OUTPUT_SAMPLE_COUNT -> 00000000 u32=6
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 attributes {8ea2e44a-dd86-4bba-a048-2b203f26f4a7} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 attributes CODECAPI_AVDecNumWorkerThreads -> 00000000 u32=4294967295
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 attributes MF_LOW_LATENCY -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 attributes MFT_DECODER_OPERATING_POINT -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 attributes MFT_DECODER_QUALITY_MANAGEMENT_CUSTOM_CONTROL -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 attributes {ac2c1838-1eb9-4933-85a3-cd62d1b9ec1b} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 attributes {ae133dbc-f92a-46ef-a900-2fbe11172488} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 attributes {c0bbf0ca-86cb-49b3-b36c-f2d02bea31da} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 attributes MFT_DECODER_QUALITY_MANAGEMENT_RECOVERY_WITHOUT_ARTIFACTS -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 attributes MF_SA_D3D_AWARE -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 attributes MFT_DECODER_EXPOSE_OUTPUT_TYPES_IN_NATIVE_ORDER -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 attributes CODECAPI_AVDecVideoAcceleration_H264 -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output stream attributes count -> 00000000 1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output stream attributes MF_SA_D3D11_BINDFLAGS -> 00000000 u32=1024
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output stream info -> 00000000 flags=0x107 size=55296 align=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output type count -> 00000000 19
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output type MF_MT_FRAME_SIZE -> 00000000 u64=192,144
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output type MF_MT_AVG_BITRATE -> 00000000 u32=226270
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output type MF_MT_COMPRESSED -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output type MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output type MF_MT_DEFAULT_STRIDE -> 00000000 u32=192
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output type {657c3e17-3341-41a7-9ae6-37a9d699851f} -> 00000000 guid=unnamed
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output type MF_MT_GEOMETRIC_APERTURE -> 00000000 blob len=16
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output type MF_MT_PAN_SCAN_APERTURE -> 00000000 blob len=16
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output type MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output type MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output type MF_MT_VIDEO_NOMINAL_RANGE -> 00000000 u32=2
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output type MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output type MF_MT_FRAME_RATE -> 00000000 u64=30,1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output type MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output type MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output type MF_MT_MINIMUM_DISPLAY_APERTURE -> 00000000 blob len=16
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output type MF_MT_SAMPLE_SIZE -> 00000000 u32=41472
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output type MF_MT_INTERLACE_MODE -> 00000000 u32=7
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 0 output type MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 1 category MFT_CATEGORY_VIDEO_PROCESSOR
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 1 attributes count -> 00000000 6
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 1 attributes MFT_SUPPORT_3DVIDEO -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 1 attributes MF_SA_D3D11_AWARE -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 1 attributes {2c0afa19-7a97-4d5a-9ee8-16d4fc518d8c} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 1 attributes {4a0a1e1f-272c-4fb6-9eb1-db330cbc97ca} -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 1 attributes {77f0bacb-17a8-4a50-9a7d-a5cc09d39d44} -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 1 attributes MF_SA_MINIMUM_OUTPUT_SAMPLE_COUNT -> 00000000 u32=6
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 1 output stream attributes count -> 00000000 1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 1 output stream attributes MF_SA_D3D11_BINDFLAGS -> 00000000 u32=1024
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 1 output stream info -> 00000000 flags=0x100 size=101376 align=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 1 output type count -> 00000000 7
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 1 output type MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 1 output type MF_MT_COMPRESSED -> 00000000 u32=0
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 1 output type MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 1 output type MF_MT_FRAME_RATE -> 00000000 u64=30,1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 1 output type MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 1 output type MF_MT_INTERLACE_MODE -> 00000000 u32=2
+D3D_MANAGER+ADVANCED MFVideoFormat_RGB32 after read transform 1 output type MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_RGB32
+no manager MFVideoFormat_NV12 create -> 00000000
+no manager MFVideoFormat_NV12 SetCurrentMediaType -> 00000000
+no manager MFVideoFormat_NV12 before read transform 0 category MFT_CATEGORY_VIDEO_DECODER
+no manager MFVideoFormat_NV12 before read transform 0 attributes count -> 00000000 18
+no manager MFVideoFormat_NV12 before read transform 0 attributes {02bca088-af38-40b1-aad4-d491d2e0969c} -> 00000000 u32=0
+no manager MFVideoFormat_NV12 before read transform 0 attributes MF_SA_D3D11_AWARE -> 00000000 u32=1
+no manager MFVideoFormat_NV12 before read transform 0 attributes CODECAPI_AVDecVideoThumbnailGenerationMode -> 00000000 u32=0
+no manager MFVideoFormat_NV12 before read transform 0 attributes {41f34f53-1bf6-49ed-b95d-02d2a1d7115a} -> 00000000 u32=0
+no manager MFVideoFormat_NV12 before read transform 0 attributes CODECAPI_AVDecVideoMaxCodedWidth -> 00000000 u32=8192
+no manager MFVideoFormat_NV12 before read transform 0 attributes CODECAPI_AVDecVideoMaxCodedHeight -> 00000000 u32=4320
+no manager MFVideoFormat_NV12 before read transform 0 attributes {8ea2e44a-dd86-4bba-a048-2b203f26f4a7} -> 00000000 u32=0
+no manager MFVideoFormat_NV12 before read transform 0 attributes CODECAPI_AVDecNumWorkerThreads -> 00000000 u32=4294967295
+no manager MFVideoFormat_NV12 before read transform 0 attributes MF_LOW_LATENCY -> 00000000 u32=0
+no manager MFVideoFormat_NV12 before read transform 0 attributes MFT_DECODER_OPERATING_POINT -> 00000000 u32=0
+no manager MFVideoFormat_NV12 before read transform 0 attributes MFT_DECODER_QUALITY_MANAGEMENT_CUSTOM_CONTROL -> 00000000 u32=0
+no manager MFVideoFormat_NV12 before read transform 0 attributes {ac2c1838-1eb9-4933-85a3-cd62d1b9ec1b} -> 00000000 u32=0
+no manager MFVideoFormat_NV12 before read transform 0 attributes {ae133dbc-f92a-46ef-a900-2fbe11172488} -> 00000000 u32=0
+no manager MFVideoFormat_NV12 before read transform 0 attributes {c0bbf0ca-86cb-49b3-b36c-f2d02bea31da} -> 00000000 u32=0
+no manager MFVideoFormat_NV12 before read transform 0 attributes MFT_DECODER_QUALITY_MANAGEMENT_RECOVERY_WITHOUT_ARTIFACTS -> 00000000 u32=1
+no manager MFVideoFormat_NV12 before read transform 0 attributes MF_SA_D3D_AWARE -> 00000000 u32=1
+no manager MFVideoFormat_NV12 before read transform 0 attributes MFT_DECODER_EXPOSE_OUTPUT_TYPES_IN_NATIVE_ORDER -> 00000000 u32=0
+no manager MFVideoFormat_NV12 before read transform 0 attributes CODECAPI_AVDecVideoAcceleration_H264 -> 00000000 u32=1
+no manager MFVideoFormat_NV12 before read transform 0 output stream attributes count -> 00000000 0
+no manager MFVideoFormat_NV12 before read transform 0 output stream info -> 00000000 flags=0x7 size=50688 align=0
+no manager MFVideoFormat_NV12 before read transform 0 output type count -> 00000000 14
+no manager MFVideoFormat_NV12 before read transform 0 output type MF_MT_FRAME_SIZE -> 00000000 u64=176,144
+no manager MFVideoFormat_NV12 before read transform 0 output type MF_MT_AVG_BITRATE -> 00000000 u32=226270
+no manager MFVideoFormat_NV12 before read transform 0 output type MF_MT_COMPRESSED -> 00000000 u32=0
+no manager MFVideoFormat_NV12 before read transform 0 output type MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+no manager MFVideoFormat_NV12 before read transform 0 output type MF_MT_DEFAULT_STRIDE -> 00000000 u32=176
+no manager MFVideoFormat_NV12 before read transform 0 output type MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+no manager MFVideoFormat_NV12 before read transform 0 output type MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+no manager MFVideoFormat_NV12 before read transform 0 output type MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+no manager MFVideoFormat_NV12 before read transform 0 output type MF_MT_FRAME_RATE -> 00000000 u64=30,1
+no manager MFVideoFormat_NV12 before read transform 0 output type MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+no manager MFVideoFormat_NV12 before read transform 0 output type MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+no manager MFVideoFormat_NV12 before read transform 0 output type MF_MT_SAMPLE_SIZE -> 00000000 u32=38016
+no manager MFVideoFormat_NV12 before read transform 0 output type MF_MT_INTERLACE_MODE -> 00000000 u32=7
+no manager MFVideoFormat_NV12 before read transform 0 output type MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+no manager MFVideoFormat_NV12 first sample: system
+no manager MFVideoFormat_NV12 after read transform 0 category MFT_CATEGORY_VIDEO_DECODER
+no manager MFVideoFormat_NV12 after read transform 0 attributes count -> 00000000 19
+no manager MFVideoFormat_NV12 after read transform 0 attributes {02bca088-af38-40b1-aad4-d491d2e0969c} -> 00000000 u32=0
+no manager MFVideoFormat_NV12 after read transform 0 attributes MF_SA_D3D11_AWARE -> 00000000 u32=1
+no manager MFVideoFormat_NV12 after read transform 0 attributes CODECAPI_AVDecVideoThumbnailGenerationMode -> 00000000 u32=0
+no manager MFVideoFormat_NV12 after read transform 0 attributes {41f34f53-1bf6-49ed-b95d-02d2a1d7115a} -> 00000000 u32=0
+no manager MFVideoFormat_NV12 after read transform 0 attributes CODECAPI_AVDecVideoMaxCodedWidth -> 00000000 u32=8192
+no manager MFVideoFormat_NV12 after read transform 0 attributes CODECAPI_AVDecVideoMaxCodedHeight -> 00000000 u32=4320
+no manager MFVideoFormat_NV12 after read transform 0 attributes MF_SA_MINIMUM_OUTPUT_SAMPLE_COUNT -> 00000000 u32=6
+no manager MFVideoFormat_NV12 after read transform 0 attributes {8ea2e44a-dd86-4bba-a048-2b203f26f4a7} -> 00000000 u32=0
+no manager MFVideoFormat_NV12 after read transform 0 attributes CODECAPI_AVDecNumWorkerThreads -> 00000000 u32=4294967295
+no manager MFVideoFormat_NV12 after read transform 0 attributes MF_LOW_LATENCY -> 00000000 u32=0
+no manager MFVideoFormat_NV12 after read transform 0 attributes MFT_DECODER_OPERATING_POINT -> 00000000 u32=0
+no manager MFVideoFormat_NV12 after read transform 0 attributes MFT_DECODER_QUALITY_MANAGEMENT_CUSTOM_CONTROL -> 00000000 u32=0
+no manager MFVideoFormat_NV12 after read transform 0 attributes {ac2c1838-1eb9-4933-85a3-cd62d1b9ec1b} -> 00000000 u32=0
+no manager MFVideoFormat_NV12 after read transform 0 attributes {ae133dbc-f92a-46ef-a900-2fbe11172488} -> 00000000 u32=0
+no manager MFVideoFormat_NV12 after read transform 0 attributes {c0bbf0ca-86cb-49b3-b36c-f2d02bea31da} -> 00000000 u32=0
+no manager MFVideoFormat_NV12 after read transform 0 attributes MFT_DECODER_QUALITY_MANAGEMENT_RECOVERY_WITHOUT_ARTIFACTS -> 00000000 u32=1
+no manager MFVideoFormat_NV12 after read transform 0 attributes MF_SA_D3D_AWARE -> 00000000 u32=1
+no manager MFVideoFormat_NV12 after read transform 0 attributes MFT_DECODER_EXPOSE_OUTPUT_TYPES_IN_NATIVE_ORDER -> 00000000 u32=0
+no manager MFVideoFormat_NV12 after read transform 0 attributes CODECAPI_AVDecVideoAcceleration_H264 -> 00000000 u32=1
+no manager MFVideoFormat_NV12 after read transform 0 output stream attributes count -> 00000000 0
+no manager MFVideoFormat_NV12 after read transform 0 output stream info -> 00000000 flags=0x7 size=55296 align=0
+no manager MFVideoFormat_NV12 after read transform 0 output type count -> 00000000 18
+no manager MFVideoFormat_NV12 after read transform 0 output type MF_MT_FRAME_SIZE -> 00000000 u64=192,144
+no manager MFVideoFormat_NV12 after read transform 0 output type MF_MT_AVG_BITRATE -> 00000000 u32=226270
+no manager MFVideoFormat_NV12 after read transform 0 output type MF_MT_COMPRESSED -> 00000000 u32=0
+no manager MFVideoFormat_NV12 after read transform 0 output type MF_MT_MAJOR_TYPE -> 00000000 guid=MFMediaType_Video
+no manager MFVideoFormat_NV12 after read transform 0 output type MF_MT_DEFAULT_STRIDE -> 00000000 u32=192
+no manager MFVideoFormat_NV12 after read transform 0 output type MF_MT_GEOMETRIC_APERTURE -> 00000000 blob len=16
+no manager MFVideoFormat_NV12 after read transform 0 output type MF_MT_PAN_SCAN_APERTURE -> 00000000 blob len=16
+no manager MFVideoFormat_NV12 after read transform 0 output type MF_MT_AVG_BIT_ERROR_RATE -> 00000000 u32=0
+no manager MFVideoFormat_NV12 after read transform 0 output type MF_MT_FIXED_SIZE_SAMPLES -> 00000000 u32=1
+no manager MFVideoFormat_NV12 after read transform 0 output type MF_MT_VIDEO_NOMINAL_RANGE -> 00000000 u32=2
+no manager MFVideoFormat_NV12 after read transform 0 output type MF_MT_VIDEO_ROTATION -> 00000000 u32=0
+no manager MFVideoFormat_NV12 after read transform 0 output type MF_MT_FRAME_RATE -> 00000000 u64=30,1
+no manager MFVideoFormat_NV12 after read transform 0 output type MF_MT_PIXEL_ASPECT_RATIO -> 00000000 u64=1,1
+no manager MFVideoFormat_NV12 after read transform 0 output type MF_MT_ALL_SAMPLES_INDEPENDENT -> 00000000 u32=1
+no manager MFVideoFormat_NV12 after read transform 0 output type MF_MT_MINIMUM_DISPLAY_APERTURE -> 00000000 blob len=16
+no manager MFVideoFormat_NV12 after read transform 0 output type MF_MT_SAMPLE_SIZE -> 00000000 u32=41472
+no manager MFVideoFormat_NV12 after read transform 0 output type MF_MT_INTERLACE_MODE -> 00000000 u32=7
+no manager MFVideoFormat_NV12 after read transform 0 output type MF_MT_SUBTYPE -> 00000000 guid=MFVideoFormat_NV12
+== End
+faults -> 00000000 0

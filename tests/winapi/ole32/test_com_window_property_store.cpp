@@ -9,6 +9,7 @@
 /// the line.
 
 #include "com_test_common.hpp"
+#include "vitreo/com_iids.hpp"
 #include "com_test_shell_link_fixture.hpp"
 
 #include "ipc/hwnd_registry.hpp"
@@ -20,10 +21,8 @@ namespace {
 
 using WindowPropertyStoreTest = ShellLinkEncodingTest;
 
-constexpr Guid kIidPropertyStore{
-    0x886D8EEBu, 0x8CF2u, 0x4446u, {0x8D, 0x02, 0xCD, 0xBA, 0x1D, 0xBD, 0xCF, 0x99}};
-constexpr Guid kIidUnknown{
-    0x00000000u, 0x0000u, 0x0000u, {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
+constexpr Guid kIidPropertyStore = kIID_IPropertyStore;
+constexpr Guid kIidUnknown = kIID_IUnknown;
 constexpr Guid kIidCapabilities{
     0xC8E2D566u, 0x186Eu, 0x4D49u, {0xBF, 0x41, 0x69, 0x09, 0xEA, 0xD5, 0x6A, 0xCC}};
 constexpr Guid kAumFmtid{

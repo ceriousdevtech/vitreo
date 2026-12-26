@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 /// @file test_security_s5_tokens.cpp
-/// @brief advapi32 token, AccessCheck, ETW and well-known-SID contracts
-///        (S5 net/crypto audit, 2026-09-30).
+/// @brief advapi32 token, AccessCheck, ETW and well-known-SID contracts.
 ///
 /// Every expected value is Windows' own output from tools/oracle_probe/
 /// (advapi_token2_probe, advapi_etw_probe, advapi_wksid_probe; .expected for
@@ -12,7 +11,7 @@
 
 #include "advapi_thunk_harness.hpp"
 
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 
 #include <map>
 #include <string>
@@ -455,7 +454,7 @@ TEST_P(S5TokenTest, AnonymousAndPipeImpersonation) {
     set_last_error(0xDEAD);
     expect_line("inpc_badhandle", call("ImpersonateNamedPipeClient", {0x1234}));
     // After the server has read (inpc_default_after_read) the thread holds the
-    // client's identity — the capsule user — at SecurityImpersonation.
+    // client's identity -- the capsule user -- at SecurityImpersonation.
     const Handle pipe = handles.allocate(HandleType::Pipe, nullptr);
     set_last_error(0xDEAD);
     expect_line("inpc_default_after_read", call("ImpersonateNamedPipeClient", {pipe}));
@@ -738,6 +737,160 @@ TEST_P(S5TokenTest, PrivilegeTableMatchesWindows) {
     EXPECT_EQ(call("LookupPrivilegeNameW", {0, luid, name, cch}), 0u);   // lpn_exact
     EXPECT_EQ(get_last_error(), 0x7Au);
     EXPECT_EQ(memory.read_u32(cch).value(), 0x11u);
+}
+
+// LookupPrivilegeDisplayNameW, from
+// https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-lookupprivilegedisplaynamew
+// and the winbase.h prototype (five pointer parameters: stdcall 20 on x86;
+// the row used to say 16 and unbalanced every x86 caller's stack).
+//  - cchDisplayName out = the length without the NUL on success, the required
+//    size when the buffer is too small;
+//  - lpLanguageId receives the language of the text: the English strings are
+//    MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US) = 0x0409 (winnt.h);
+//  - a name outside winnt.h's Defined Privileges -> ERROR_NO_SUCH_PRIVILEGE
+//    (1313, winerror.h).
+// The display text itself is asserted by PrivilegeDisplayNamesMatchWindows.
+TEST_P(S5TokenTest, PrivilegeDisplayNameHonorsBufferAndLanguage) {
+    EXPECT_EQ(stdcall_bytes("LookupPrivilegeDisplayNameW"), 20u);
+    const GuestAddr name = kData + 0x9300, buf = kData + 0x9500;
+    const GuestAddr cch = kData + 0x9600, lang = kData + 0x9610;
+
+    // Success: SE_CHANGE_NOTIFY_NAME ("SeChangeNotifyPrivilege", winnt.h).
+    (void)memory.write_u32(cch, 256);
+    (void)memory.write_u32(lang, 0x5555);
+    ASSERT_EQ(call("LookupPrivilegeDisplayNameW",
+                   {0, wstr(name, "SeChangeNotifyPrivilege"), buf, cch, lang}), 1u);
+    const std::string text = read_w(buf);
+    ASSERT_FALSE(text.empty());
+    EXPECT_EQ(memory.read_u32(cch).value(), text.size());
+    EXPECT_EQ(memory.read_u32(lang).value(), 0x0409u);
+
+    // Too small (exactly the length, no room for the NUL): required size.
+    const u32 length = static_cast<u32>(text.size());
+    (void)memory.write_u32(cch, length);
+    (void)memory.write_u32(lang, 0x5555);
+    set_last_error(0xDEAD);
+    EXPECT_EQ(call("LookupPrivilegeDisplayNameW",
+                   {0, wstr(name, "SeChangeNotifyPrivilege"), buf, cch, lang}), 0u);
+    EXPECT_EQ(get_last_error(), 122u); // ERROR_INSUFFICIENT_BUFFER
+    EXPECT_EQ(memory.read_u32(cch).value(), length + 1);
+
+    // lpDisplayName is [out, optional]: NULL is a size query.
+    (void)memory.write_u32(cch, 0);
+    set_last_error(0xDEAD);
+    EXPECT_EQ(call("LookupPrivilegeDisplayNameW",
+                   {0, wstr(name, "SeChangeNotifyPrivilege"), 0, cch, lang}), 0u);
+    EXPECT_EQ(get_last_error(), 122u);
+    EXPECT_EQ(memory.read_u32(cch).value(), length + 1);
+
+    // Exactly length + 1 fits.
+    (void)memory.write_u32(cch, length + 1);
+    EXPECT_EQ(call("LookupPrivilegeDisplayNameW",
+                   {0, wstr(name, "SeChangeNotifyPrivilege"), buf, cch, lang}), 1u);
+    EXPECT_EQ(memory.read_u32(cch).value(), length);
+
+    // Not a winnt.h privilege name.
+    (void)memory.write_u32(cch, 256);
+    set_last_error(0xDEAD);
+    EXPECT_EQ(call("LookupPrivilegeDisplayNameW",
+                   {0, wstr(name, "SeNotAPrivilege"), buf, cch, lang}), 0u);
+    EXPECT_EQ(get_last_error(), 1313u); // ERROR_NO_SUCH_PRIVILEGE
+    EXPECT_EQ(memory.read_u32(cch).value(), 256u);
+}
+
+// The display name of every privilege the probe's LookupPrivilegeValue
+// resolved, as tools/oracle_probe/lpdn_probe.expected records it (language
+// 0x409, no closing period; two rows differ from Learn's "User Right:" text).
+// The A form counts chars where the W form counts WCHARs.
+TEST_P(S5TokenTest, PrivilegeDisplayNamesMatchWindows) {
+    const std::map<std::string, std::string> user_rights = {
+        {"SeAssignPrimaryTokenPrivilege", "Replace a process level token"},
+        {"SeAuditPrivilege", "Generate security audits"},
+        {"SeBackupPrivilege", "Back up files and directories"},
+        {"SeChangeNotifyPrivilege", "Bypass traverse checking"},
+        {"SeCreateGlobalPrivilege", "Create global objects"},
+        {"SeCreatePagefilePrivilege", "Create a pagefile"},
+        {"SeCreatePermanentPrivilege", "Create permanent shared objects"},
+        {"SeCreateSymbolicLinkPrivilege", "Create symbolic links"},
+        {"SeCreateTokenPrivilege", "Create a token object"},
+        {"SeDebugPrivilege", "Debug programs"},
+        {"SeDelegateSessionUserImpersonatePrivilege",
+         "Obtain an impersonation token for another user in the same session"},
+        {"SeEnableDelegationPrivilege",
+         "Enable computer and user accounts to be trusted for delegation"},
+        {"SeImpersonatePrivilege", "Impersonate a client after authentication"},
+        {"SeIncreaseBasePriorityPrivilege", "Increase scheduling priority"},
+        {"SeIncreaseQuotaPrivilege", "Adjust memory quotas for a process"},
+        {"SeIncreaseWorkingSetPrivilege", "Increase a process working set"},
+        {"SeLoadDriverPrivilege", "Load and unload device drivers"},
+        {"SeLockMemoryPrivilege", "Lock pages in memory"},
+        {"SeMachineAccountPrivilege", "Add workstations to domain"},
+        {"SeManageVolumePrivilege", "Perform volume maintenance tasks"},
+        {"SeProfileSingleProcessPrivilege", "Profile single process"},
+        {"SeRelabelPrivilege", "Modify an object label"},
+        {"SeRemoteShutdownPrivilege", "Force shutdown from a remote system"},
+        {"SeRestorePrivilege", "Restore files and directories"},
+        {"SeSecurityPrivilege", "Manage auditing and security log"},
+        {"SeShutdownPrivilege", "Shut down the system"},
+        {"SeSyncAgentPrivilege", "Synchronize directory service data"},
+        {"SeSystemEnvironmentPrivilege", "Modify firmware environment values"},
+        {"SeSystemProfilePrivilege", "Profile system performance"},
+        {"SeSystemtimePrivilege", "Change the system time"},
+        {"SeTakeOwnershipPrivilege", "Take ownership of files or other objects"},
+        {"SeTcbPrivilege", "Act as part of the operating system"},
+        {"SeTimeZonePrivilege", "Change the time zone"},
+        {"SeTrustedCredManAccessPrivilege", "Access Credential Manager as a trusted caller"},
+        {"SeUndockPrivilege", "Remove computer from docking station"},
+    };
+    EXPECT_EQ(stdcall_bytes("LookupPrivilegeDisplayNameA"), 20u);
+    load("advapi_wksid_probe");
+    const GuestAddr name = kData + 0x9300, buf = kData + 0x9500;
+    const GuestAddr cch = kData + 0x9600, lang = kData + 0x9610;
+    usize checked = 0;
+    for (const auto& l : lines) {
+        if (l.rfind("lpv \"", 0) != 0 || *field(l, "ok") != 1) continue;
+        const std::string priv = l.substr(5, l.rfind("\" ok=") - 5);
+        const auto right = user_rights.find(priv);
+        if (right == user_rights.end()) continue;  // a case variant of a name
+        const std::string& text = right->second;
+        const u32 length = static_cast<u32>(text.size());
+
+        (void)memory.write_u32(cch, 256);
+        (void)memory.write_u32(lang, 0x5555);
+        ASSERT_EQ(call("LookupPrivilegeDisplayNameW", {0, wstr(name, priv), buf, cch, lang}), 1u)
+            << priv;
+        EXPECT_EQ(read_w(buf), text) << priv;
+        EXPECT_EQ(memory.read_u32(cch).value(), length) << priv;
+        EXPECT_EQ(memory.read_u32(lang).value(), 0x0409u) << priv;
+
+        (void)memory.write_u32(cch, 256);
+        (void)memory.write_u32(lang, 0x5555);
+        ASSERT_EQ(call("LookupPrivilegeDisplayNameA", {0, astr(name, priv), buf, cch, lang}), 1u)
+            << priv;
+        std::string ansi;
+        for (GuestAddr p = buf; memory.read_u8(p).value() != 0; ++p) {
+            ansi.push_back(static_cast<char>(memory.read_u8(p).value()));
+        }
+        EXPECT_EQ(ansi, text) << priv;
+        EXPECT_EQ(memory.read_u32(cch).value(), length) << priv;
+        EXPECT_EQ(memory.read_u32(lang).value(), 0x0409u) << priv;
+
+        (void)memory.write_u32(cch, length);
+        set_last_error(0xDEAD);
+        EXPECT_EQ(call("LookupPrivilegeDisplayNameA", {0, astr(name, priv), buf, cch, lang}), 0u)
+            << priv;
+        EXPECT_EQ(get_last_error(), 122u) << priv; // ERROR_INSUFFICIENT_BUFFER
+        EXPECT_EQ(memory.read_u32(cch).value(), length + 1) << priv;
+        ++checked;
+    }
+    EXPECT_EQ(checked, user_rights.size());
+
+    (void)memory.write_u32(cch, 256);
+    set_last_error(0xDEAD);
+    EXPECT_EQ(call("LookupPrivilegeDisplayNameA",
+                   {0, astr(name, "SeNotAPrivilege"), buf, cch, lang}), 0u);
+    EXPECT_EQ(get_last_error(), 1313u); // ERROR_NO_SUCH_PRIVILEGE
+    EXPECT_EQ(memory.read_u32(cch).value(), 256u);
 }
 
 INSTANTIATE_TEST_SUITE_P(Bitness, S5TokenTest, ::testing::Values(true, false),

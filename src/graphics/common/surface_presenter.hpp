@@ -19,7 +19,7 @@ struct PresentationRect {
 ///
 /// Default is fractional scale (CAMetalLayer linear filter) so UI bitmap fonts
 /// stay readable when upscaling. `VITREO_INTEGER_SCALE=1` forces the largest
-/// integer scale that fits (nearest filter — pixel-crisp, black bars when the
+/// integer scale that fits (nearest filter -- pixel-crisp, black bars when the
 /// scale would otherwise be fractional). `VITREO_INTEGER_SCALE=0` is the same
 /// as the default.
 [[nodiscard]] PresentationRect aspect_fit_rect(double source_width,

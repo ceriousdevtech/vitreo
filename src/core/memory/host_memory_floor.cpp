@@ -4,6 +4,7 @@
 
 #include "core/memory/host_memory_floor.hpp"
 
+#include "core/memory/core_memory_switches.hpp"
 
 #include <dispatch/dispatch.h>
 #include <mach/mach.h>
@@ -18,7 +19,7 @@
 
 namespace vitreo::memory {
 
-namespace host_memory_floor_detail {
+namespace {
 
 inline u64 now_ns() noexcept {
     return static_cast<u64>(
@@ -102,10 +103,11 @@ inline std::atomic<u64>& floor_override() noexcept {
     return value;
 }
 
-}  // namespace host_memory_floor_detail
+}  // namespace
+
+u64 host_physical_bytes() noexcept { return physical_bytes(); }
 
 HostMemoryReadings host_memory_readings() noexcept {
-    using namespace host_memory_floor_detail;
     if (readings_overridden().load(std::memory_order_acquire)) {
         auto& pinned = readings_override();
         std::lock_guard<std::mutex> lock(pinned.mutex);
@@ -132,7 +134,6 @@ HostMemoryReadings host_memory_readings() noexcept {
 
 void set_host_memory_readings_override(
     const HostMemoryReadings* readings) noexcept {
-    using namespace host_memory_floor_detail;
     auto& pinned = readings_override();
     std::lock_guard<std::mutex> lock(pinned.mutex);
     pinned.active = readings != nullptr;
@@ -145,12 +146,11 @@ u64 host_available_bytes() noexcept {
 }
 
 u64 host_memory_floor_bytes() noexcept {
-    using namespace host_memory_floor_detail;
     const u64 pinned = floor_override().load(std::memory_order_relaxed);
     if (pinned != ~u64{0}) return pinned;
     static const u64 floor = [] {
-        if (const char* text = std::getenv("VITREO_MEMORY_FLOOR_MB")) {
-            return static_cast<u64>(std::strtoull(text, nullptr, 10)) << 20;
+        if (switches::core_memory::memory_floor_mb.is_set()) {
+            return switches::core_memory::memory_floor_mb.value() << 20;
         }
         return std::max<u64>(u64{2} << 30, physical_bytes() / 8);
     }();
@@ -158,8 +158,7 @@ u64 host_memory_floor_bytes() noexcept {
 }
 
 void set_host_memory_floor_bytes(u64 bytes) noexcept {
-    host_memory_floor_detail::floor_override().store(
-        bytes, std::memory_order_relaxed);
+    floor_override().store(bytes, std::memory_order_relaxed);
 }
 
 namespace {
@@ -221,7 +220,15 @@ bool host_can_commit(u64 bytes, const char* what) noexcept {
     if (floor == 0) return true;
     const HostMemoryReadings host = host_memory_readings();
     if (host.pressure != HostMemoryPressure::critical) return true;
-    return refuse(what, bytes, "critical memory pressure", host, floor, {});
+    // Critical pressure alone is not the commit limit: macOS reports it with
+    // gigabytes still reclaimable, and pageable memory can still be
+    // compressed and swapped. Refused only when the commit would also take
+    // what the kernel can still hand out below the floor.
+    if (host.obtainable_bytes >= floor && bytes <= host.obtainable_bytes - floor) {
+        return true;
+    }
+    return refuse(what, bytes, "critical memory pressure below the floor", host,
+                  floor, {});
 }
 
 bool host_can_allocate_gpu(u64 bytes, GpuWorkingSet device,

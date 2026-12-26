@@ -1,12 +1,255 @@
 /// @file test_module_synthetic_image.cpp
 /// @brief Tests for ModuleManager synthetic module images (PE headers, ntdll service veneers, linear-reservation cap)
 
+#include "core/pe/loader/teb_setup.hpp"
+#include "core/cpu/interpreter/interpreter.hpp"
 #include "module_test_fixture.hpp"
 #include "winapi/common/synthetic_version_resource.hpp"
+#include "winapi/core/host_code_layout.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/system/bcrypt/bcrypt.hpp"
+#include "winapi/system/ncrypt/ncrypt.hpp"
 #include "winapi/system/ntdll/ntdll_system_services.hpp"
+#include "winapi/system/win32u/win32u.hpp"
+#include "winapi/system/win32u/win32u_system_services.hpp"
 
 #include <optional>
+
+TEST(ModuleManagerSyntheticImageTest, RtlInitUnicodeStringRunsInsideNtdllInBothGuestAbis) {
+    constexpr GuestAddr kData = 0x20000;
+    constexpr GuestAddr kStack = 0x30000;
+    constexpr GuestAddr kSource = kData + 0x100;
+    constexpr GuestAddr kBadSource = 0x50000;
+    constexpr GuestAddr kReturn = 0x60000;
+    for (bool wide : {false, true}) {
+        SCOPED_TRACE(wide);
+        GuestMemory memory;
+        if (wide) memory.set_maximum_user_address(0x00007FFF'FFFEFFFFULL);
+        ASSERT_TRUE(memory.map_region(kData, 0x1000, MemoryProtection::ReadWrite).is_ok());
+        ASSERT_TRUE(memory.map_region(kStack, 0x1000, MemoryProtection::ReadWrite).is_ok());
+        constexpr char16_t text[] = u"Hello";
+        ASSERT_TRUE(memory.write_bytes(kSource, reinterpret_cast<const Byte*>(text), sizeof(text)).is_ok());
+
+        capsule::Vfs vfs;
+        ThunkRegistry registry(0x70000000);
+        DllExports exports;
+        exports.entries.push_back(ExportEntry{"RtlInitUnicodeString", 1, [](Marshaler&) {}, 8});
+        ASSERT_TRUE(registry.register_dll("ntdll.dll", std::move(exports)).is_ok());
+        ModuleManager modules(registry);
+        modules.attach_dynamic_loader(memory, vfs, wide);
+        const GuestAddr base = modules.synthetic_module_arena() +
+            (NTDLL_BASE - SYNTHETIC_MODULE_BASE_X86);
+        modules.register_module("ntdll.dll", base, "C:\\Windows\\System32\\ntdll.dll");
+        modules.materialize_synthetic_modules();
+        const GuestAddr entry = modules.get_proc_address(base, "RtlInitUnicodeString");
+        ASSERT_GE(entry, base);
+        ASSERT_LT(entry, base + synthetic_module_image_size("ntdll.dll"));
+        ASSERT_TRUE(memory.has_protection(entry, 1, MemoryProtection::Execute));
+
+        for (GuestAddr source : {kSource, GuestAddr{0}, kBadSource}) {
+            SCOPED_TRACE(source);
+            cpu::CpuState guest;
+            constexpr GuestAddr sp = kStack + 0x800;
+            if (wide) {
+                guest.init_long_mode();
+                guest.gpr.rcx = kData;
+                guest.gpr.rdx = source;
+                ASSERT_TRUE(memory.write_u64(sp, kReturn).is_ok());
+            } else {
+                guest.init_protected_mode();
+                ASSERT_TRUE(memory.write_u32(sp, kReturn).is_ok());
+                ASSERT_TRUE(memory.write_u32(sp + 4, kData).is_ok());
+                ASSERT_TRUE(memory.write_u32(sp + 8, source).is_ok());
+            }
+            ASSERT_TRUE(memory.write_u32(kData, 0xaaaaaaaau).is_ok());
+            guest.set_sp(sp);
+            guest.rip = entry;
+            cpu::Interpreter interpreter(guest, memory);
+            bool faulted = false;
+            for (unsigned step = 0; step < 128 && guest.rip != kReturn; ++step) {
+                if (interpreter.step() != cpu::ExecResult::Exception) continue;
+                faulted = true;
+                EXPECT_EQ(interpreter.context().exception_addr, kBadSource);
+                EXPECT_EQ(interpreter.context().exception_error, 0u);
+                break;
+            }
+            EXPECT_EQ(faulted, source == kBadSource);
+            if (!faulted) {
+                EXPECT_EQ(guest.rip, kReturn);
+                EXPECT_EQ(guest.sp(), sp + (wide ? 8 : 12));
+            }
+            // Values and initialization on a failed source read come from
+            // the native RTL init and RTL init fault probes for both ABIs.
+            EXPECT_EQ(memory.read_u16(kData).value(), source == kSource ? 10u : 0u);
+            EXPECT_EQ(memory.read_u16(kData + 2).value(), source == kSource ? 12u : 0u);
+            if (wide) EXPECT_EQ(memory.read_u64(kData + 8).value(), source);
+            else EXPECT_EQ(memory.read_u32(kData + 4).value(), source);
+        }
+    }
+}
+
+TEST(ModuleManagerSyntheticImageTest, NtdllPublishesExportsBeyondOneSlot) {
+    for (bool is_64bit : {false, true}) {
+        SCOPED_TRACE(is_64bit);
+        GuestMemory memory;
+        if (is_64bit) memory.set_maximum_user_address(0x00007FFF'FFFEFFFFULL);
+        capsule::Vfs vfs;
+        ThunkRegistry registry(0x70000000);
+        ModuleManager modules(registry);
+        modules.attach_dynamic_loader(memory, vfs, is_64bit);
+        const auto arena = modules.synthetic_module_arena();
+        const auto base = arena + (NTDLL_BASE - SYNTHETIC_MODULE_BASE_X86);
+        const auto user = arena + (USER32_BASE - SYNTHETIC_MODULE_BASE_X86);
+        modules.register_module("ntdll.dll", base, "C:\\Windows\\System32\\ntdll.dll");
+        modules.register_module("user32.dll", user, "C:\\Windows\\System32\\user32.dll");
+
+        DllExports exports;
+        const std::string prefix = "CapacityProbeGuestExport_" + std::string(40, 'x');
+        constexpr u16 export_count = 1024;
+        for (u16 i = 0; i < export_count; ++i) {
+            exports.entries.push_back(ExportEntry{prefix + std::to_string(i),
+                static_cast<u16>(i + 1), [](Marshaler&) {}});
+        }
+        ASSERT_TRUE(registry.register_dll("ntdll.dll", std::move(exports)).is_ok());
+        modules.materialize_synthetic_modules();
+        EXPECT_EQ(modules.get_module_handle("user32.dll"), user);
+        EXPECT_EQ(memory.read_u16(user).value(), 0x5A4Du);
+
+        const auto optional = base + memory.read_u32(base + 0x3C).value() + 24;
+        const auto directory = optional + (is_64bit ? 0x70 : 0x60);
+        const auto export_rva = memory.read_u32(directory).value();
+        const auto export_size = memory.read_u32(directory + 4).value();
+        ASSERT_NE(export_rva, 0u);
+        ASSERT_GT(export_size, SYNTHETIC_MODULE_SLOT_SIZE);
+        const auto table = base + export_rva;
+        // WoW64 also publishes the transition variable alongside the entries.
+        EXPECT_EQ(memory.read_u32(table + 24).value(), export_count + (is_64bit ? 0u : 1u));
+        const auto address_table = base + memory.read_u32(table + 28).value();
+        const auto last_rva = memory.read_u32(address_table + 4 * (export_count - 1)).value();
+        ASSERT_GE(last_rva, export_rva + export_size);
+        EXPECT_EQ(modules.get_proc_address(base, prefix + std::to_string(export_count - 1)),
+                  base + last_rva);
+        EXPECT_TRUE(memory.has_protection(base + last_rva, 1, MemoryProtection::Execute));
+    }
+}
+
+TEST(ModuleManagerSyntheticImageTest, KernelBaseCanGrowAfterStartupRegistration) {
+    for (bool is_64bit : {false, true}) {
+        SCOPED_TRACE(is_64bit);
+        GuestMemory memory;
+        if (is_64bit) memory.set_maximum_user_address(0x00007FFF'FFFEFFFFULL);
+        capsule::Vfs vfs;
+        ThunkRegistry registry(0x70000000);
+        ModuleManager modules(registry);
+        modules.attach_dynamic_loader(memory, vfs, is_64bit);
+        const auto arena = modules.synthetic_module_arena();
+        const auto kernelbase = arena + (KERNELBASE_BASE - SYNTHETIC_MODULE_BASE_X86);
+        const auto user32 = arena + (USER32_BASE - SYNTHETIC_MODULE_BASE_X86);
+        modules.register_module("kernelbase.dll", kernelbase, "C:\\Windows\\System32\\kernelbase.dll");
+        modules.register_module("user32.dll", user32, "C:\\Windows\\System32\\user32.dll");
+
+        DllExports exports;
+        const std::string prefix = "CapacityProbeGuestExport_" + std::string(40, 'x');
+        constexpr u16 export_count = 1024;
+        for (u16 i = 0; i < export_count; ++i) {
+            exports.entries.push_back(ExportEntry{prefix + std::to_string(i),
+                static_cast<u16>(i + 1), [](Marshaler&) {}});
+        }
+        ASSERT_TRUE(registry.register_dll("kernelbase.dll", std::move(exports)).is_ok());
+        modules.materialize_synthetic_modules();
+
+        ASSERT_EQ(modules.get_module_handle("kernelbase.dll"), kernelbase);
+        ASSERT_TRUE(memory.is_mapped(kernelbase, 2 * SYNTHETIC_MODULE_SLOT_SIZE));
+        const GuestAddr entry = modules.get_proc_address(kernelbase,
+            prefix + std::to_string(export_count - 1));
+        ASSERT_NE(entry, 0u);
+        EXPECT_TRUE(memory.has_protection(entry, 1, MemoryProtection::Execute));
+        EXPECT_EQ(memory.read_u16(user32).value(), 0x5A4Du);
+    }
+}
+
+TEST(ModuleManagerSyntheticImageTest, NCryptPublishesBCryptForwarders) {
+    for (bool is_64bit : {false, true}) {
+        SCOPED_TRACE(is_64bit);
+        GuestMemory memory;
+        if (is_64bit) memory.set_maximum_user_address(0x00007FFF'FFFEFFFFULL);
+        capsule::Vfs vfs;
+        ThunkRegistry registry(0x70000000);
+        BcryptManager bcrypt;
+        ASSERT_TRUE(registry.register_dll("bcrypt.dll", create_bcrypt_thunks(bcrypt)).is_ok());
+        ASSERT_TRUE(registry.register_dll("ncrypt.dll", create_ncrypt_thunks()).is_ok());
+
+        ModuleManager modules(registry);
+        modules.attach_dynamic_loader(memory, vfs, is_64bit);
+        const GuestAddr ncrypt = modules.ensure_static_import_module("ncrypt.dll");
+        ASSERT_NE(ncrypt, 0u);
+
+        // System32 and SysWOW64 ncrypt.dll on Windows build 26200 both
+        // export BCryptOpenAlgorithmProvider at ordinal 42.
+        constexpr u16 kOpenProviderOrdinal = 42;
+        constexpr std::string_view kName = "BCryptOpenAlgorithmProvider";
+        constexpr std::string_view kForwarder = "BCRYPT.BCryptOpenAlgorithmProvider";
+        const GuestAddr resolved = modules.get_proc_address(ncrypt, kName);
+        ASSERT_NE(resolved, 0u);
+        const GuestAddr target = modules.get_module_handle("bcrypt.dll");
+        ASSERT_NE(target, 0u);
+        EXPECT_EQ(resolved, modules.get_proc_address(target, kName));
+        EXPECT_EQ(resolved, modules.get_proc_address_by_ordinal(ncrypt, kOpenProviderOrdinal));
+
+        const u32 nt_offset = memory.read_u32(ncrypt + 0x3C).value();
+        const GuestAddr directory = ncrypt + nt_offset + 24 + (is_64bit ? 0x70 : 0x60);
+        const u32 export_rva = memory.read_u32(directory).value();
+        const u32 export_size = memory.read_u32(directory + 4).value();
+        const GuestAddr export_table = ncrypt + export_rva;
+        const u32 first_ordinal = memory.read_u32(export_table + 16).value();
+        const u32 functions_rva = memory.read_u32(export_table + 28).value();
+        const u32 forwarder_rva = memory.read_u32(
+            ncrypt + functions_rva + 4 * (kOpenProviderOrdinal - first_ordinal)).value();
+        ASSERT_GE(forwarder_rva, export_rva);
+        ASSERT_LT(forwarder_rva + kForwarder.size(), export_rva + export_size);
+        for (usize i = 0; i < kForwarder.size(); ++i) {
+            EXPECT_EQ(memory.read_u8(ncrypt + forwarder_rva + i).value(), kForwarder[i]);
+        }
+        EXPECT_EQ(memory.read_u8(ncrypt + forwarder_rva + kForwarder.size()).value(), 0u);
+
+        EXPECT_NE(modules.get_proc_address(ncrypt, "NCryptOpenStorageProvider"), 0u);
+        modules.materialize_synthetic_modules();
+        EXPECT_EQ(modules.get_proc_address(ncrypt, kName),
+                  modules.get_proc_address(target, kName));
+        EXPECT_NE(modules.get_proc_address(ncrypt, kName), 0u);
+        EXPECT_EQ(modules.get_proc_address(ncrypt, "NotAnNCryptExport"), 0u);
+        EXPECT_EQ(get_last_error(), error_codes::ERROR_PROC_NOT_FOUND);
+    }
+}
+
+TEST(ModuleManagerSyntheticImageTest, LoadDoesNotPublishAnOccupiedBase) {
+    for (bool is_64bit : {false, true}) {
+        SCOPED_TRACE(is_64bit);
+        GuestMemory memory;
+        if (is_64bit) memory.set_maximum_user_address(0x00007FFF'FFFEFFFFULL);
+        capsule::Vfs vfs;
+        ThunkRegistry registry(0x70000000);
+        DllExports exports;
+        exports.entries.push_back(ExportEntry{"TestExport", 1, [](Marshaler&) {}});
+        ASSERT_TRUE(registry.register_dll("ntdll.dll", std::move(exports)).is_ok());
+        ModuleManager modules(registry);
+        modules.attach_dynamic_loader(memory, vfs, is_64bit);
+
+        const GuestAddr preferred = modules.synthetic_module_arena() +
+                                    (NTDLL_BASE - SYNTHETIC_MODULE_BASE_X86);
+        ASSERT_TRUE(memory.map_region(preferred, SYNTHETIC_MODULE_SLOT_SIZE,
+                                      MemoryProtection::ReadWrite).is_ok());
+        ASSERT_TRUE(memory.write_u32(preferred, 0x12345678).is_ok());
+        const GuestAddr base = modules.ensure_static_import_module("ntdll.dll");
+        ASSERT_NE(base, 0u);
+        EXPECT_NE(base, preferred);
+        EXPECT_EQ(memory.read_u32(preferred).value(), 0x12345678u);
+        ASSERT_EQ(memory.read_u16(base).value(), 0x5A4Du);
+        const u32 pe_offset = memory.read_u32(base + 0x3C).value();
+        EXPECT_EQ(memory.read_u32(base + pe_offset).value(), 0x00004550u);
+        EXPECT_EQ(modules.get_module_handle("ntdll.dll"), base);
+    }
+}
 
 TEST(ModuleManagerSyntheticImageTest, X86HandleBacksValidPeHeaderOutsideStack) {
     GuestMemory memory;
@@ -28,7 +271,7 @@ TEST(ModuleManagerSyntheticImageTest, X86HandleBacksValidPeHeaderOutsideStack) {
         memory.read_u32(NTDLL_BASE + nt_offset + 24 + 0x5C).value(), 16u);
 }
 
-TEST(ModuleManagerSyntheticImageTest, X86NtdllNtExportUsesSysenterVeneer) {
+TEST(ModuleManagerSyntheticImageTest, X86NtdllNtExportUsesTheWow64ServiceStub) {
     GuestMemory memory;
     capsule::Vfs vfs;
     ThunkRegistry registry(0x70000000);
@@ -62,7 +305,8 @@ TEST(ModuleManagerSyntheticImageTest, X86NtdllNtExportUsesSysenterVeneer) {
     const u32 functions_rva = memory.read_u32(directory + 28).value();
     const u32 names_rva = memory.read_u32(directory + 32).value();
     const u32 ordinals_rva = memory.read_u32(directory + 36).value();
-    ASSERT_EQ(name_count, 1u);
+    // The service and the Wow64Transition variable.
+    ASSERT_EQ(name_count, 2u);
 
     GuestAddr resolved_stub = 0;
     for (u32 i = 0; i < name_count; ++i) {
@@ -91,20 +335,28 @@ TEST(ModuleManagerSyntheticImageTest, X86NtdllNtExportUsesSysenterVeneer) {
     ASSERT_NE(resolved_stub, 0u);
     // Direct PE parsers and GetProcAddress observe the same exported address.
     // The number is the service's rank (its only service: 0), not its
-    // ordinal; the stub is padded to WoW64's 16-byte stride with NOPs.
+    // ordinal. The stub is WoW64's, 16 bytes
+    // (tools/oracle_probe/nt_debug_services_probe32.entry.expected,
+    // "entry stub bytes=b8nnnnnnnnbaggggggggffd2c2040090"):
+    //   mov eax, n ; mov edx, gate ; call edx ; ret 20 ; nop
     EXPECT_EQ(memory.read_u8(resolved_stub + 0).value(), 0xB8u);
     EXPECT_EQ(memory.read_u32(resolved_stub + 1).value(), 0u);
-    EXPECT_EQ(memory.read_u8(resolved_stub + 5).value(), 0x89u);
-    EXPECT_EQ(memory.read_u8(resolved_stub + 6).value(), 0xE2u);
-    EXPECT_EQ(memory.read_u16(resolved_stub + 7).value(), 0x340Fu);
-    EXPECT_EQ(memory.read_u8(resolved_stub + 9).value(), 0xC2u);
-    EXPECT_EQ(memory.read_u16(resolved_stub + 10).value(), 20u);
-    for (u32 pad = 12; pad < 16; ++pad) {
-        EXPECT_EQ(memory.read_u8(resolved_stub + pad).value(), 0x90u) << pad;
-    }
-    // SYSENTER enters the service EAX names, so it is not an alias of this
-    // stub's own service.
-    EXPECT_FALSE(registry.is_dispatch_address(resolved_stub + 7));
+    EXPECT_EQ(memory.read_u8(resolved_stub + 5).value(), 0xBAu);
+    const GuestAddr gate = memory.read_u32(resolved_stub + 6).value();
+    EXPECT_EQ(memory.read_u16(resolved_stub + 10).value(), 0xD2FFu);
+    EXPECT_EQ(memory.read_u8(resolved_stub + 12).value(), 0xC2u);
+    EXPECT_EQ(memory.read_u16(resolved_stub + 13).value(), 20u);
+    EXPECT_EQ(memory.read_u8(resolved_stub + 15).value(), 0x90u);
+    // The gate is inside ntdll and jumps through Wow64Transition, which
+    // holds the address TEB+0xC0 holds ("entry gate", "entry teb_c0").
+    EXPECT_GT(gate, NTDLL_BASE);
+    EXPECT_LT(gate, NTDLL_BASE + 0x10000u);
+    EXPECT_EQ(memory.read_u16(gate).value(), 0x25FFu);
+    const GuestAddr transition = memory.read_u32(gate + 2).value();
+    EXPECT_EQ(memory.read_u32(transition).value(),
+              static_cast<u32>(pe::WOW64_GATE_ADDRESS));
+    EXPECT_EQ(registry.lookup_data_export("ntdll.dll", "Wow64Transition"),
+              transition);
     EXPECT_EQ(registry.native_service_thunk(0),
               registry.get_thunk_address("ntdll.dll",
                                          "NtQueryInformationProcess").value());
@@ -185,7 +437,8 @@ TEST(ModuleManagerSyntheticImageTest, X64HandleBacksValidPeHeaderInHighArena) {
     const u32 stored_checksum = memory.read_u32(optional + 0x40).value();
     ASSERT_NE(stored_checksum, 0u);
     u64 computed_checksum = 0;
-    for (u32 offset = 0; offset < 0x10000; offset += 2) {
+    const auto image_size = synthetic_module_image_size("ntdll.dll");
+    for (u32 offset = 0; offset < image_size; offset += 2) {
         u16 word = 0;
         if (offset != nt_offset + 24 + 0x40 &&
             offset != nt_offset + 24 + 0x42) {
@@ -197,7 +450,7 @@ TEST(ModuleManagerSyntheticImageTest, X64HandleBacksValidPeHeaderInHighArena) {
     }
     computed_checksum =
         (computed_checksum & 0xFFFFu) + (computed_checksum >> 16);
-    computed_checksum += 0x10000u;
+    computed_checksum += image_size;
     EXPECT_EQ(stored_checksum, static_cast<u32>(computed_checksum));
 
     const u32 export_rva = memory.read_u32(optional + 0x70).value();
@@ -255,8 +508,8 @@ TEST(ModuleManagerSyntheticImageTest, X64HandleBacksValidPeHeaderInHighArena) {
     EXPECT_EQ(memory.read_u8(resolved_stub + 1).value(), 0x8Bu);
     EXPECT_EQ(memory.read_u8(resolved_stub + 2).value(), 0xD1u);
     EXPECT_EQ(memory.read_u8(resolved_stub + 3).value(), 0xB8u);
-    // Its rank among the services (NtQueryInformationProcess, NtQuerySection).
-    EXPECT_EQ(memory.read_u32(resolved_stub + 4).value(), 0u);
+    // Native Windows x64 ntdll publishes NtQueryInformationProcess at 0x19.
+    EXPECT_EQ(memory.read_u32(resolved_stub + 4).value(), 0x19u);
     EXPECT_EQ(memory.read_u8(resolved_stub + 8).value(), 0xF6u);
     EXPECT_EQ(memory.read_u8(resolved_stub + 9).value(), 0x04u);
     EXPECT_EQ(memory.read_u8(resolved_stub + 10).value(), 0x25u);
@@ -275,7 +528,7 @@ TEST(ModuleManagerSyntheticImageTest, X64HandleBacksValidPeHeaderInHighArena) {
     // it with another number), so only native64's `int 2Eh` is an alias.
     EXPECT_FALSE(registry.is_dispatch_address(resolved_stub + 18));
     EXPECT_TRUE(registry.is_dispatch_address(resolved_stub + 21));
-    EXPECT_EQ(registry.native_service_thunk(0),
+    EXPECT_EQ(registry.native_service_thunk(0x19),
               registry.get_thunk_address("ntdll.dll",
                                          "NtQueryInformationProcess").value());
     EXPECT_EQ(modules.get_proc_address(
@@ -452,9 +705,9 @@ struct BuiltInDllFiles {
         // file-system redirection.
         vfs.set_wow64_view(!is_64bit);
         // As RuntimeContext wires it.
-        vfs.set_generated_file_source(
-            [this](std::string_view path) {
-                return modules.builtin_dll_file(path);
+        vfs.set_generated_file_lookup(
+            [this](std::string_view path, std::string& leaf) {
+                return modules.builtin_dll_file(path, &leaf);
             },
             [this](std::string_view directory) {
                 return modules.builtin_dll_files_in(directory);
@@ -555,7 +808,7 @@ TEST(ModuleManagerSyntheticImageTest, BuiltInDllFileBuildsRegisterNoDispatchAlia
                                  "C:\\Windows\\SysWOW64\\ntdll.dll"}) {
             SCOPED_TRACE(path);
             const auto file = read_vfs_file(env.vfs, path);
-            ASSERT_EQ(file.size(), SYNTHETIC_MODULE_SLOT_SIZE);
+            ASSERT_EQ(file.size(), SYNTHETIC_NTDLL_IMAGE_SIZE);
             const u32 nt = le32(file, 0x3C);
             const bool x64 = le16(file, nt + 24) == 0x020B;
             const GuestAddr image_base =
@@ -617,7 +870,7 @@ TEST_P(DllNotificationDispatchTest,
 // ascending number order; the number is the stub's rank; and the Nt* exports
 // with no Zw* twin are not services. A guest that sorts the Zw* exports by
 // address therefore derives the number the stub dispatches.
-TEST(ModuleManagerSyntheticImageTest, NtdllServicesAreNumberedByRankInStubOrder) {
+TEST(ModuleManagerSyntheticImageTest, NtdllServicesPreserveNativeIdsAndWow64StubOrder) {
     for (const bool is_64bit : {true, false}) {
         SCOPED_TRACE(is_64bit ? "x64" : "x86");
         GuestMemory memory;
@@ -628,7 +881,7 @@ TEST(ModuleManagerSyntheticImageTest, NtdllServicesAreNumberedByRankInStubOrder)
         modules.attach_dynamic_loader(memory, vfs, is_64bit);
         DllExports exports;
         for (const char* name :
-             {"NtQueryObject", "NtClose", "ZwOpenKey", "NtGetTickCount",
+             {"NtQueryObject", "NtClose", "ZwOpenKey", "NtCreateFile", "NtGetTickCount",
               "NtdllDefWindowProc_A", "RtlGetVersion"}) {
             exports.entries.push_back(
                 ExportEntry{name, 0, [](Marshaler&) {}, 8});
@@ -643,31 +896,142 @@ TEST(ModuleManagerSyntheticImageTest, NtdllServicesAreNumberedByRankInStubOrder)
         const u32 stride = is_64bit ? 32u : 16u;
         const u32 number_at = is_64bit ? 4u : 1u;
         const GuestAddr first = modules.get_proc_address(base, "ZwClose");
+        const GuestAddr first_stub = is_64bit ? first - 0x0f * stride : first;
         ASSERT_NE(first, 0u);
-        const char* services[] = {"Close", "OpenKey", "QueryObject"};
-        for (u32 n = 0; n < 3; ++n) {
+        const char* services[] = {"Close", "CreateFile", "OpenKey", "QueryObject"};
+        const u32 native_ids[] = {0x0f, 0x55, 0x12, 0x10};
+        for (u32 n = 0; n < std::size(services); ++n) {
+            const u32 service = is_64bit ? native_ids[n] : n;
             const std::string nt = std::string("Nt") + services[n];
             const std::string zw = std::string("Zw") + services[n];
             SCOPED_TRACE(nt);
             const GuestAddr stub = modules.get_proc_address(base, zw.c_str());
             EXPECT_EQ(modules.get_proc_address(base, nt.c_str()), stub);
-            EXPECT_EQ(stub, first + n * stride);
-            EXPECT_EQ(memory.read_u32(stub + number_at).value(), n);
-            EXPECT_EQ(registry.native_service_thunk(n),
+            EXPECT_EQ(stub, first_stub + service * stride);
+            EXPECT_EQ(memory.read_u32(stub + number_at).value(), service);
+            EXPECT_EQ(registry.native_service_thunk(service),
                       registry.get_thunk_address("ntdll.dll", nt).value());
         }
         // Past the table, a number names no service.
-        EXPECT_EQ(registry.native_service_thunk(3), 0u);
+        EXPECT_EQ(registry.native_service_thunk(is_64bit ? 0x54u : 4u), 0u);
 
         for (const char* name :
              {"NtGetTickCount", "NtdllDefWindowProc_A", "RtlGetVersion"}) {
             SCOPED_TRACE(name);
             const GuestAddr entry = modules.get_proc_address(base, name);
             ASSERT_NE(entry, 0u);
-            EXPECT_TRUE(entry < first || entry >= first + 3 * stride);
+            EXPECT_TRUE(entry < first_stub || entry >= first_stub + (is_64bit ? 0x56u : 4u) * stride);
         }
         EXPECT_EQ(modules.get_proc_address(base, "ZwGetTickCount"), 0u);
     }
+}
+
+// win32u.dll's services (tools/oracle_probe/win32u_service_layout_probe
+// .expected): every stub export has its own stub, the stubs are contiguous
+// at ntdll's stride, the numbers are 0x1000 + rank in address order (table
+// index 1), and the other exports are outside the stub range. A number
+// enters its service through the win32k table, and ntdll's table is intact.
+TEST(ModuleManagerSyntheticImageTest, Win32uServicesAreNumberedFromTheWin32kTable) {
+    for (const bool is_64bit : {true, false}) {
+        SCOPED_TRACE(is_64bit ? "x64" : "x86");
+        GuestMemory memory;
+        capsule::Vfs vfs;
+        ThunkRegistry registry(
+            is_64bit ? 0x00007FFB00000000ull : 0x70000000ull);
+        ModuleManager modules(registry);
+        modules.attach_dynamic_loader(memory, vfs, is_64bit);
+        DllExports ntdll;
+        ntdll.entries.push_back(ExportEntry{"NtClose", 0, [](Marshaler&) {}, 4});
+        ASSERT_TRUE(registry.register_dll("ntdll.dll", std::move(ntdll)).is_ok());
+        ASSERT_TRUE(registry
+                        .register_dll("win32u.dll", create_win32u_thunks(is_64bit))
+                        .is_ok());
+        ASSERT_NE(modules.load_library("ntdll.dll"), 0u);
+        const GuestAddr base = modules.load_library("win32u.dll");
+        ASSERT_NE(base, 0u);
+        modules.materialize_synthetic_modules();
+
+        std::vector<std::string_view> services;
+        for (const Win32uExport& entry : win32u_exports()) {
+            if (entry.kind(is_64bit) == Win32uExportKind::Stub) {
+                services.push_back(entry.name);
+            }
+        }
+        // The probe's stub counts.
+        ASSERT_EQ(services.size(), is_64bit ? 1498u : 1496u);
+
+        const u32 stride = is_64bit ? 32u : 16u;
+        const u32 number_at = is_64bit ? 4u : 1u;
+        const GuestAddr first =
+            modules.get_proc_address(base, std::string(services[0]).c_str());
+        ASSERT_NE(first, 0u);
+        for (u32 n = 0; n < services.size(); ++n) {
+            const std::string name(services[n]);
+            SCOPED_TRACE(name);
+            const GuestAddr stub = modules.get_proc_address(base, name.c_str());
+            ASSERT_EQ(stub, first + n * stride);
+            ASSERT_EQ(memory.read_u32(stub + number_at).value(), 0x1000u + n);
+            ASSERT_EQ(registry.native_service_thunk(0x1000u + n),
+                      registry.get_thunk_address("win32u.dll", name).value());
+            if (is_64bit) {
+                // mov r10, rcx; mov eax, n; test byte [7FFE0308], 1; jne +3;
+                // syscall; ret; int 2Eh; ret; 8-byte nop.
+                static constexpr u8 kTail[] = {
+                    0xF6, 0x04, 0x25, 0x08, 0x03, 0xFE, 0x7F, 0x01,
+                    0x75, 0x03, 0x0F, 0x05, 0xC3, 0xCD, 0x2E, 0xC3,
+                    0x0F, 0x1F, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00};
+                ASSERT_EQ(memory.read_u32(stub).value() & 0xFFFFFFu, 0xD18B4Cu);
+                ASSERT_EQ(memory.read_u8(stub + 3).value(), 0xB8u);
+                for (u32 i = 0; i < sizeof kTail; ++i) {
+                    ASSERT_EQ(memory.read_u8(stub + 8 + i).value(), kTail[i]);
+                }
+            }
+        }
+        const u32 count = static_cast<u32>(services.size());
+        // Past either table (syscall_return_registers_probe: 0x1FFF, 0x3FFF
+        // and 0xFFFFFFFF are all index 0xFFF of the win32k table).
+        EXPECT_EQ(registry.native_service_thunk(0x1000u + count), 0u);
+        EXPECT_EQ(registry.native_service_thunk(0x1FFFu), 0u);
+        EXPECT_EQ(registry.native_service_thunk(0x3FFFu), 0u);
+        EXPECT_EQ(registry.native_service_thunk(0xFFFFFFFFu), 0u);
+        const GuestAddr nt_close =
+            registry.get_thunk_address("ntdll.dll", "NtClose").value();
+        const u32 close_service = is_64bit ? 0x0fu : 0u;
+        EXPECT_EQ(registry.native_service_thunk(close_service), nt_close);
+        EXPECT_EQ(registry.native_service_thunk(1), 0u);
+        // Only bit 12 selects the table; the bits above it are ignored.
+        EXPECT_EQ(registry.native_service_thunk(0x2000u + close_service), nt_close);
+        EXPECT_EQ(registry.native_service_thunk(0x4000u + close_service), nt_close);
+        EXPECT_EQ(registry.native_service_thunk(0x10000u + close_service), nt_close);
+        EXPECT_EQ(registry.native_service_thunk(0x3000u),
+                  registry.native_service_thunk(0x1000u));
+
+        // An ordinary function export is published outside the stub range
+        // where its argument bytes are known, and a data export is not.
+        const GuestAddr code = modules.get_proc_address(
+            base, is_64bit ? "NtUserCallNoParam" : "_ABI_Get_ForegroundWindow@4");
+        ASSERT_NE(code, 0u);
+        EXPECT_TRUE(code < first || code >= first + count * stride);
+        EXPECT_EQ(modules.get_proc_address(base, "Wow64Transition"), 0u);
+        EXPECT_EQ(modules.get_proc_address(base, "gDispatchTableValues"), 0u);
+    }
+}
+
+// Calling an unimplemented win32u export fails in its family's failure
+// value: NTSTATUS families report STATUS_NOT_IMPLEMENTED, USER and GDI 0.
+TEST(Win32uExportsTest, UnimplementedExportsFailInTheirFamilysValue) {
+    EXPECT_EQ(win32u_unimplemented_result("NtUserGetForegroundWindow"), 0u);
+    EXPECT_EQ(win32u_unimplemented_result("NtGdiCreateSolidBrush"), 0u);
+    EXPECT_EQ(win32u_unimplemented_result("NtGdiDdDDICreateDevice"), 0xC0000002u);
+    EXPECT_EQ(win32u_unimplemented_result("NtDCompositionBeginFrame"), 0xC0000002u);
+    // The generated list is sorted by name (is_win32u_system_service).
+    const auto exports = win32u_exports();
+    for (usize i = 1; i < exports.size(); ++i) {
+        ASSERT_LT(exports[i - 1].name, exports[i].name);
+    }
+    EXPECT_TRUE(is_win32u_system_service("NtUserGetThreadState", true));
+    EXPECT_FALSE(is_win32u_system_service("NtUserCallNoParam", true));
+    EXPECT_FALSE(is_win32u_system_service("NtClose", true));
 }
 
 // The twin is the export ThunkRegistry keeps for the name (the last entry of
@@ -715,4 +1079,124 @@ TEST(NtdllSystemServicesTest, TwinsCopyTheKeptEntryOfEachService) {
     EXPECT_FALSE(is_ntdll_system_service("NtdllDefWindowProc_A"));
     EXPECT_FALSE(is_ntdll_system_service("RtlGetVersion"));
     EXPECT_FALSE(is_ntdll_system_service("Nt"));
+}
+
+// Windows 11 (tools/oracle_probe/module_image_probe): kernel32's forwarding
+// exports jump into kernelbase, and no executable MEM_PRIVATE memory exists.
+// x64 kernelbase sits directly below the thunk slab and its image claims the
+// host-code block above it, so every veneer target has a module owner.
+TEST(ModuleManagerSyntheticImageTest, X64KernelBaseOwnsTheHostCodeBlockAboveIt) {
+    constexpr GuestAddr kThunks = 0x70000000;
+    constexpr GuestAddr kKernelBase = kThunks - kX64KernelbaseImageSize;
+    GuestMemory memory;
+    memory.set_maximum_user_address(0x00007FFF'FFFEFFFFULL);
+    capsule::Vfs vfs;
+    ThunkRegistry registry(kThunks);
+    DllExports kb;
+    kb.entries.push_back(ExportEntry{"KbProbe", 1, [](Marshaler&) {}});
+    ASSERT_TRUE(registry.register_dll("kernelbase.dll", std::move(kb)).is_ok());
+    DllExports k32;
+    k32.entries.push_back(ExportEntry{"K32Probe", 1, [](Marshaler&) {}});
+    ASSERT_TRUE(registry.register_dll("kernel32.dll", std::move(k32)).is_ok());
+
+    ModuleManager modules(registry);
+    modules.attach_dynamic_loader(memory, vfs, /*is_64bit=*/true);
+    modules.register_module("kernelbase.dll", kKernelBase,
+                            "C:\\Windows\\System32\\kernelbase.dll");
+    modules.register_module("kernel32.dll", modules.synthetic_module_arena(),
+                            "C:\\Windows\\System32\\kernel32.dll");
+    modules.materialize_synthetic_modules();
+    // map_thunk_region's mapping, which kernelbase's image must not take.
+    ASSERT_TRUE(memory.map_region(kThunks, ThunkRegistry::kRegionReservedSize,
+                                  MemoryProtection::ReadExecute).is_ok());
+
+    // Headers: SizeOfImage covers the block; the last section is `fothk`,
+    // executable, at the slab.
+    const u32 nt = memory.read_u32(kKernelBase + 0x3C).value();
+    const GuestAddr optional = kKernelBase + nt + 24;
+    EXPECT_EQ(memory.read_u32(optional + 0x38).value(),
+              kX64KernelbaseImageSize + kX64HostCodeSpan);
+    const u16 sections = memory.read_u16(kKernelBase + nt + 6).value();
+    const u16 optional_size = memory.read_u16(kKernelBase + nt + 20).value();
+    const GuestAddr last = optional + optional_size + 40u * (sections - 1u);
+    char name[9] = {};
+    for (int i = 0; i < 8; ++i) name[i] = static_cast<char>(memory.read_u8(last + i).value());
+    EXPECT_STREQ(name, "fothk");
+    EXPECT_EQ(memory.read_u32(last + 0x0C).value(), kX64KernelbaseImageSize);
+    EXPECT_EQ(memory.read_u32(last + 0x08).value(), kX64HostCodeSpan);
+    EXPECT_NE(memory.read_u32(last + 0x24).value() & 0x20000000u, 0u);  // execute
+
+    // kernel32!K32Probe is a jump veneer in kernel32 whose target is a thunk
+    // in the slab, and that target's owner is kernelbase.
+    for (const char* dll : {"kernel32.dll", "kernelbase.dll"}) {
+        SCOPED_TRACE(dll);
+        const GuestAddr base = modules.get_module_handle(dll);
+        const GuestAddr entry = modules.get_proc_address(
+            base, std::string_view(dll) == "kernel32.dll" ? "K32Probe" : "KbProbe");
+        ASSERT_NE(entry, 0u);
+        const auto owner = modules.module_for_address(entry);
+        ASSERT_NE(owner.info, nullptr);
+        EXPECT_EQ(owner.info->base_address, base);
+        ASSERT_EQ(memory.read_u8(entry).value(), 0x48u);
+        ASSERT_EQ(memory.read_u8(entry + 1).value(), 0xFFu);
+        ASSERT_EQ(memory.read_u8(entry + 2).value(), 0x25u);
+        const i32 rel = static_cast<i32>(memory.read_u32(entry + 3).value());
+        const GuestAddr target = memory.read_u64(entry + 7 + rel).value();
+        EXPECT_GE(target, kThunks);
+        EXPECT_LT(target, kThunks + ThunkRegistry::kRegionReservedSize);
+        const auto target_owner = modules.module_for_address(target);
+        ASSERT_NE(target_owner.info, nullptr);
+        EXPECT_EQ(target_owner.info->base_address, kKernelBase);
+    }
+    // The accelerator arena and the CFG stub page are kernelbase's too; the
+    // first byte past the block is no module's.
+    for (GuestAddr a : {kThunks + kX64AccelOffset, kThunks + kX64GuardCfStubOffset,
+                        kThunks + kX64HostCodeSpan - 1}) {
+        const auto at = modules.module_for_address(a);
+        ASSERT_NE(at.info, nullptr) << std::hex << a;
+        EXPECT_EQ(at.info->base_address, kKernelBase);
+    }
+    const auto past = modules.module_for_address(kThunks + kX64HostCodeSpan);
+    EXPECT_TRUE(past.info == nullptr || past.info->base_address != kKernelBase);
+
+    // The directory listing reports the file's real size.
+    bool listed = false;
+    for (const auto& [file, size] : modules.builtin_dll_files_in("C:\\Windows\\System32")) {
+        if (file == "kernelbase.dll") {
+            listed = true;
+            EXPECT_EQ(size, kX64KernelbaseImageSize + kX64HostCodeSpan);
+        }
+    }
+    EXPECT_TRUE(listed);
+}
+
+// A host DLL loaded after startup resolves its exports through its own image
+// (module_image_probe on Windows 11: iphlpapi!GetAdaptersInfo, bcrypt,
+// crypt32, wintrust, version and winhttp exports are in their DLL's image).
+TEST(ModuleManagerSyntheticImageTest, LateLoadedHostDllExportsAreInItsImage) {
+    for (bool is_64bit : {false, true}) {
+        SCOPED_TRACE(is_64bit);
+        GuestMemory memory;
+        if (is_64bit) memory.set_maximum_user_address(0x00007FFF'FFFEFFFFULL);
+        capsule::Vfs vfs;
+        ThunkRegistry registry(0x70000000);
+        DllExports exports;
+        exports.entries.push_back(ExportEntry{"GetAdaptersInfo", 1, [](Marshaler&) {}});
+        ASSERT_TRUE(registry.register_dll("iphlpapi.dll", std::move(exports)).is_ok());
+        ModuleManager modules(registry);
+        modules.attach_dynamic_loader(memory, vfs, is_64bit);
+
+        const GuestAddr base = modules.ensure_static_import_module("iphlpapi.dll");
+        ASSERT_NE(base, 0u);
+        const GuestAddr entry = modules.get_proc_address(base, "GetAdaptersInfo");
+        ASSERT_NE(entry, 0u);
+        const auto owner = modules.module_for_address(entry);
+        ASSERT_NE(owner.info, nullptr);
+        EXPECT_EQ(owner.info->base_address, base);
+        EXPECT_FALSE(registry.is_in_thunk_region(entry));
+        // The export's first bytes are the image's veneer: a forwarding jump
+        // on x64, the hot-patch prologue on x86.
+        EXPECT_EQ(memory.read_u8(entry).value(), is_64bit ? 0x48u : 0x8Bu);
+        EXPECT_EQ(memory.read_u8(entry + 1).value(), 0xFFu);
+    }
 }

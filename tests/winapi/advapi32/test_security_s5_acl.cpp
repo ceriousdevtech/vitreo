@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 /// @file test_security_s5_acl.cpp
 /// @brief advapi32 security-descriptor / ACL primitives, Get/SetSecurityInfo
-///        and CryptoAPI (CAPI) contracts (S5 net/crypto audit, 2026-09-30).
+///        and CryptoAPI (CAPI) contracts.
 ///
 /// Expected values are Windows' own output: tools/oracle_probe/
 /// advapi_sdapi_probe and advapi_capi_probe (.expected for x64,
@@ -10,7 +10,7 @@
 
 #include "advapi_thunk_harness.hpp"
 
-#include "winapi/kernel32/synchronization/sync.hpp"
+#include "winapi/system/ntdll/sync/sync.hpp"
 
 #include <string>
 #include <vector>

@@ -8,22 +8,20 @@
 /// methods, plus a registration function for the export table.
 
 #include <vitreo/common.hpp>
-#include "winapi/kernel32/filesystem/file.hpp"
+#include "winapi/system/ntdll/io/file.hpp"
 #include "winapi/core/thunk_registry.hpp"
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
-class NtdllExtManager;
+namespace vitreo::winapi::inline kernel32 {
 
 // =============================================================================
 // Win32 Constants
 // =============================================================================
 
-/// INVALID_SET_FILE_POINTER — returned by SetFilePointer on failure
+/// INVALID_SET_FILE_POINTER -- returned by SetFilePointer on failure
 constexpr u32 INVALID_SET_FILE_POINTER = 0xFFFFFFFF;
 
-/// INVALID_FILE_SIZE — returned by GetFileSize on failure
+/// INVALID_FILE_SIZE -- returned by GetFileSize on failure
 constexpr u32 INVALID_FILE_SIZE = 0xFFFFFFFF;
 
 // =============================================================================
@@ -85,4 +83,4 @@ void impl_SetFilePointerEx(Marshaler& m, FileManager& fm);
 [[nodiscard]] DllExports make_filepos_exports(
     FileManager& fm, NtdllExtManager* nt_files = nullptr);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

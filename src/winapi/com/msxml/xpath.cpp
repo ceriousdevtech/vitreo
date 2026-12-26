@@ -9,7 +9,7 @@
 #include <cctype>
 #include <optional>
 
-namespace vitreo::msxml {
+namespace vitreo::winapi::inline msxml {
 
 namespace {
 
@@ -631,4 +631,4 @@ XPathResult select_nodes(const Node::Ptr& context,
     return result;
 }
 
-} // namespace vitreo::msxml
+} // namespace vitreo::winapi::msxml

@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file window.cpp
-/// @brief CreateWindowExW/DestroyWindow implementation (WIN32-051)
+/// @file destroy_window.cpp
+/// @brief DestroyWindow: WindowManager::destroy_window and destroy_tree.
+///
+/// Tears down a window and its descendants in the order Windows sends
+/// WM_DESTROY / WM_NCDESTROY, and sends WM_PARENTNOTIFY up the parent chain
+/// (send_parent_notify), which window creation uses as well.
 
 #include "window.hpp"
 #include "winapi/user32/painting/painting.hpp"
-#include "winapi/kernel32/error.hpp"
-#include "winapi/kernel32/thread/thread.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/hwnd_registry.hpp"
 #include <cstdio>
@@ -16,12 +20,7 @@
 #include <optional>
 #include <vector>
 
-/// @file destroy_window.cpp
-/// @brief destroy_window
-///
-/// Closed cut from window.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline user32 {
 
 // -----------------------------------------------------------------------------
 // destroy_window
@@ -187,4 +186,4 @@ void WindowManager::destroy_tree(windowing::HWND root) {
     free_window(root);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::user32

@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
-/// @file gdi32.cpp
-/// @brief GDI32 device context stubs (WIN32-063)
+/// @file device_context_operations.cpp
+/// @brief Device context lifetime: GetDC, ReleaseDC, CreateCompatibleDC and
+///        DeleteDC.
+///
+/// Also WindowFromDC, the per-DC pixel format (SetPixelFormat /
+/// GetPixelFormat), the cleanup when a window is destroyed, and the count of
+/// live GDI objects.
 
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/graphics/gdi32/gdi32_internal.hpp"
 #include "winapi/common/display_device_identity.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -26,12 +31,7 @@
 #include <vector>
 #include <unistd.h>
 
-/// @file device_context_operations.cpp
-/// @brief Device Context Operations
-///
-/// Closed cut from gdi32.cpp — verified with plan_extraction.py.
-
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline gdi32 {
 
 // =============================================================================
 // Device Context Operations
@@ -90,17 +90,18 @@ Handle GdiManager::get_dc(Handle hwnd) {
             fb->dirty = false;
             m_window_client_size[hwnd] = {fb_w, fb_h};
         } else if (fb->width != fb_w || fb->height != fb_h) {
-            // Framebuffer size differs from current client area — resize it
+            // Framebuffer size differs from current client area -- resize it
             // so flush_window sends the correct dimensions.
             ensure_framebuffer_size(hwnd, fb_w, fb_h);
             fb->dirty = false;
         } else {
-            // Same size — still track the client area for flush_window cropping
+            // Same size -- still track the client area for flush_window cropping
             m_window_client_size[hwnd] = {fb_w, fb_h};
         }
         dc.bitmap = fb;
     }
-    if (std::getenv("VITREO_GDI_DIAG")) {
+    static const bool gdi_diag_on = std::getenv("VITREO_GDI_DIAG") != nullptr;
+    if (gdi_diag_on) {
         std::fprintf(stderr,
                      "[gdi-diag] GetDC hwnd=0x%x -> dc=0x%x "
                      "surface=%p size=%dx%d\n",
@@ -193,7 +194,8 @@ i32 GdiManager::release_dc(Handle hwnd, Handle hdc) {
             it = m_dc_states.find(hdc);
             if (it == m_dc_states.end()) return 0;
         }
-        if (std::getenv("VITREO_GDI_DIAG")) {
+        static const bool gdi_diag_on = std::getenv("VITREO_GDI_DIAG") != nullptr;
+        if (gdi_diag_on) {
             std::fprintf(stderr,
                          "[gdi-diag] ReleaseDC arg-hwnd=0x%x dc=0x%x "
                          "dc-hwnd=0x%llx surface=%p\n",
@@ -237,7 +239,8 @@ Handle GdiManager::create_compatible_dc(Handle hdc) {
         it->second.bitmap = m_bitmap_objects[default_bmp];
     }
 
-    if (std::getenv("VITREO_GDI_DIAG")) {
+    static const bool gdi_diag_on = std::getenv("VITREO_GDI_DIAG") != nullptr;
+    if (gdi_diag_on) {
         VITREO_TRACE("[gdi-diag] CreateCompatibleDC -> dc=0x%x default-bmp=0x%x\n", h,
                      default_bmp);
     }
@@ -248,7 +251,8 @@ bool GdiManager::delete_dc(Handle hdc) {
     ApiLock api_lock(*this);
     const auto it = m_dc_states.find(hdc);
     if (it == m_dc_states.end()) return false;
-    if (std::getenv("VITREO_GDI_DIAG")) {
+    static const bool gdi_diag_on = std::getenv("VITREO_GDI_DIAG") != nullptr;
+    if (gdi_diag_on) {
         VITREO_TRACE("[gdi-diag] DeleteDC dc=0x%x hwnd=0x%llx surface=%p\n", hdc,
                      static_cast<unsigned long long>(it->second.associated_hwnd),
                      static_cast<void*>(it->second.bitmap.get()));
@@ -275,4 +279,4 @@ bool GdiManager::delete_dc(Handle hdc) {
     return true;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::gdi32

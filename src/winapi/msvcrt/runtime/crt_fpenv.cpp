@@ -35,10 +35,13 @@
 
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/math/host_fenv.hpp"
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/msvcrt/memory/crt_memory.hpp"
 
-namespace vitreo::winapi {
+#include <optional>
+
+namespace vitreo::winapi::inline msvcrt {
 
 namespace {
 
@@ -205,102 +208,372 @@ u32 sse_status(cpu::CpuState& cpu) {
 
 } // namespace
 
-void add_crt_fpenv_exports(DllExports& exports) {
-    // unsigned int _controlfp(unsigned int new, unsigned int mask)
-    exports.entries.push_back({"_controlfp", 0, [](Marshaler& m) {
-        if (!m.has_cpu()) return m.set_return(0);
-        m.set_return(control(*m.cpu(), m.cpu_is_64bit(), static_cast<u32>(m.arg(0)),
-                             static_cast<u32>(m.arg(1)), true));
-    }, 0});
-    // unsigned int _control87(unsigned int new, unsigned int mask)
-    exports.entries.push_back({"_control87", 0, [](Marshaler& m) {
-        if (!m.has_cpu()) return m.set_return(0);
-        m.set_return(control(*m.cpu(), m.cpu_is_64bit(), static_cast<u32>(m.arg(0)),
-                             static_cast<u32>(m.arg(1)), false));
-    }, 0});
-    // errno_t _controlfp_s(unsigned int* current, unsigned int new,
-    //                      unsigned int mask)
-    exports.entries.push_back({"_controlfp_s", 0, [](Marshaler& m) {
-        if (!m.has_cpu()) return m.set_return(0);
-        const GuestAddr current = m.arg_ptr(0);
-        const u32 word = control(*m.cpu(), m.cpu_is_64bit(), static_cast<u32>(m.arg(1)),
-                                 static_cast<u32>(m.arg(2)), true);
-        if (current != 0) (void)m.write_u32(current, word);
-        m.set_return(0);
-    }, 0});
-    // int __control87_2(unsigned int new, unsigned int mask,
-    //                   unsigned int* x86_cw, unsigned int* sse2_cw)  [x86]
-    // Each unit is read and set only when its pointer is non-NULL.
-    exports.entries.push_back({"__control87_2", 0, [](Marshaler& m) {
-        if (!m.has_cpu()) return m.set_return(0);
-        auto& cpu = *m.cpu();
-        const bool is64 = m.cpu_is_64bit();
-        const u32 new_bits = static_cast<u32>(m.arg(0));
-        const u32 mask = static_cast<u32>(m.arg(1));
-        const GuestAddr x87_out = m.arg_ptr(2);
-        const GuestAddr sse_out = m.arg_ptr(3);
-        if (mask != 0) set_units(cpu, is64, new_bits, mask, x87_out != 0, sse_out != 0);
-        if (x87_out != 0) (void)m.write_u32(x87_out, x87_abstract(cpu.fpu.control_word));
-        if (sse_out != 0) (void)m.write_u32(sse_out, sse_abstract(cpu.sse.mxcsr));
-        m.set_return(1);
-    }, 0});
+namespace {
 
-    // unsigned int _statusfp(void)
-    exports.entries.push_back({"_statusfp", 0, [](Marshaler& m) {
-        if (!m.has_cpu()) return m.set_return(0);
-        auto& cpu = *m.cpu();
-        u32 status = sse_status(cpu);
-        if (!m.cpu_is_64bit()) status |= x87_status(cpu);
-        m.set_return(status);
-    }, 0});
-    // void _statusfp2(unsigned int* x87, unsigned int* sse2)  [x86]
-    exports.entries.push_back({"_statusfp2", 0, [](Marshaler& m) {
-        if (!m.has_cpu()) return;
-        auto& cpu = *m.cpu();
-        const GuestAddr x87_out = m.arg_ptr(0);
-        const GuestAddr sse_out = m.arg_ptr(1);
-        if (x87_out != 0) (void)m.write_u32(x87_out, x87_status(cpu));
-        if (sse_out != 0) (void)m.write_u32(sse_out, sse_status(cpu));
-    }, 0});
-    // unsigned int _clearfp(void): the flags it cleared.
-    exports.entries.push_back({"_clearfp", 0, [](Marshaler& m) {
-        if (!m.has_cpu()) return m.set_return(0);
-        auto& cpu = *m.cpu();
-        const bool is64 = m.cpu_is_64bit();
-        const u32 x87 = x87_status(cpu);  // harvested on x64 too, then kept
-        const u32 sse = sse_status(cpu);
-        write_mxcsr(cpu, cpu.sse.mxcsr & ~kMxcsrFlags);
-        if (is64) return m.set_return(sse);
-        // FNCLEX: the exception flags, the stack fault, the summary and busy.
-        cpu.fpu.status_word = static_cast<u16>(cpu.fpu.status_word & ~0x80FFu);
-        math::clear_host_fp_exceptions();
-        m.set_return(CrtDllFlavorScope::current() == CrtDllFlavor::Msvcrt ? x87 : (x87 | sse));
-    }, 0});
-    // void _fpreset(void)
-    exports.entries.push_back({"_fpreset", 0, [](Marshaler& m) {
-        if (!m.has_cpu()) return;
-        auto& cpu = *m.cpu();
-        write_mxcsr(cpu, kMxcsrDefault);
-        if (m.cpu_is_64bit()) return;
-        // FNINIT, then the CRT's default control word.
-        cpu.fpu.status_word = 0;
-        cpu.fpu.tag_word = 0xFFFF;
-        math::clear_host_fp_exceptions();
-        write_fcw(cpu, kFcwDefault);
-    }, 0});
-
-    // int __fpe_flt_rounds(void): FLT_ROUNDS (C17 5.2.4.2.2) for the rounding
-    // mode _controlfp reports: -1 indeterminable, 0 toward zero, 1 nearest,
-    // 2 toward +inf, 3 toward -inf.
-    exports.entries.push_back({"__fpe_flt_rounds", 0, [](Marshaler& m) {
-        if (!m.has_cpu()) return m.set_return(1);
-        switch (combined(*m.cpu(), m.cpu_is_64bit()) & kMcwRc) {
-        case 0x000u: return m.set_return(1);
-        case 0x100u: return m.set_return(3);
-        case 0x200u: return m.set_return(2);
-        default: return m.set_return(0);
-        }
-    }, 0});
+// unsigned int _controlfp(unsigned int new, unsigned int mask)
+void msvcrt_controlfp(Marshaler& m) {
+    if (!m.has_cpu()) return m.set_return(0);
+    m.set_return(control(*m.cpu(), m.cpu_is_64bit(), static_cast<u32>(m.arg(0)),
+                         static_cast<u32>(m.arg(1)), true));
 }
 
-} // namespace vitreo::winapi
+// unsigned int _control87(unsigned int new, unsigned int mask)
+void msvcrt_control87(Marshaler& m) {
+    if (!m.has_cpu()) return m.set_return(0);
+    m.set_return(control(*m.cpu(), m.cpu_is_64bit(), static_cast<u32>(m.arg(0)),
+                         static_cast<u32>(m.arg(1)), false));
+}
+
+// errno_t _controlfp_s(unsigned int* current, unsigned int new,
+//                      unsigned int mask)
+void msvcrt_controlfp_s(Marshaler& m) {
+    if (!m.has_cpu()) return m.set_return(0);
+    const GuestAddr current = m.arg_ptr(0);
+    const u32 word = control(*m.cpu(), m.cpu_is_64bit(), static_cast<u32>(m.arg(1)),
+                             static_cast<u32>(m.arg(2)), true);
+    if (current != 0) (void)m.write_u32(current, word);
+    m.set_return(0);
+}
+
+// int __control87_2(unsigned int new, unsigned int mask,
+//                   unsigned int* x86_cw, unsigned int* sse2_cw)  [x86]
+// Each unit is read and set only when its pointer is non-NULL.
+void msvcrt_control87_2(Marshaler& m) {
+    if (!m.has_cpu()) return m.set_return(0);
+    auto& cpu = *m.cpu();
+    const bool is64 = m.cpu_is_64bit();
+    const u32 new_bits = static_cast<u32>(m.arg(0));
+    const u32 mask = static_cast<u32>(m.arg(1));
+    const GuestAddr x87_out = m.arg_ptr(2);
+    const GuestAddr sse_out = m.arg_ptr(3);
+    if (mask != 0) set_units(cpu, is64, new_bits, mask, x87_out != 0, sse_out != 0);
+    if (x87_out != 0) (void)m.write_u32(x87_out, x87_abstract(cpu.fpu.control_word));
+    if (sse_out != 0) (void)m.write_u32(sse_out, sse_abstract(cpu.sse.mxcsr));
+    m.set_return(1);
+}
+
+// unsigned int _statusfp(void)
+void msvcrt_statusfp(Marshaler& m) {
+    if (!m.has_cpu()) return m.set_return(0);
+    auto& cpu = *m.cpu();
+    u32 status = sse_status(cpu);
+    if (!m.cpu_is_64bit()) status |= x87_status(cpu);
+    m.set_return(status);
+}
+
+// void _statusfp2(unsigned int* x87, unsigned int* sse2)  [x86]
+void msvcrt_statusfp2(Marshaler& m) {
+    if (!m.has_cpu()) return;
+    auto& cpu = *m.cpu();
+    const GuestAddr x87_out = m.arg_ptr(0);
+    const GuestAddr sse_out = m.arg_ptr(1);
+    if (x87_out != 0) (void)m.write_u32(x87_out, x87_status(cpu));
+    if (sse_out != 0) (void)m.write_u32(sse_out, sse_status(cpu));
+}
+
+// unsigned int _clearfp(void): the flags it cleared.
+void msvcrt_clearfp(Marshaler& m) {
+    if (!m.has_cpu()) return m.set_return(0);
+    auto& cpu = *m.cpu();
+    const bool is64 = m.cpu_is_64bit();
+    const u32 x87 = x87_status(cpu);  // harvested on x64 too, then kept
+    const u32 sse = sse_status(cpu);
+    write_mxcsr(cpu, cpu.sse.mxcsr & ~kMxcsrFlags);
+    if (is64) return m.set_return(sse);
+    // FNCLEX: the exception flags, the stack fault, the summary and busy.
+    cpu.fpu.status_word = static_cast<u16>(cpu.fpu.status_word & ~0x80FFu);
+    math::clear_host_fp_exceptions();
+    m.set_return(CrtDllFlavorScope::current() == CrtDllFlavor::Msvcrt ? x87 : (x87 | sse));
+}
+
+// void _fpreset(void)
+void msvcrt_fpreset(Marshaler& m) {
+    if (!m.has_cpu()) return;
+    auto& cpu = *m.cpu();
+    write_mxcsr(cpu, kMxcsrDefault);
+    if (m.cpu_is_64bit()) return;
+    // FNINIT, then the CRT's default control word.
+    cpu.fpu.status_word = 0;
+    cpu.fpu.tag_word = 0xFFFF;
+    math::clear_host_fp_exceptions();
+    write_fcw(cpu, kFcwDefault);
+}
+
+// int __fpe_flt_rounds(void): FLT_ROUNDS (C17 5.2.4.2.2) for the rounding
+// mode _controlfp reports: -1 indeterminable, 0 toward zero, 1 nearest,
+// 2 toward +inf, 3 toward -inf.
+void msvcrt_fpe_flt_rounds(Marshaler& m) {
+    if (!m.has_cpu()) return m.set_return(1);
+    switch (combined(*m.cpu(), m.cpu_is_64bit()) & kMcwRc) {
+    case 0x000u: return m.set_return(1);
+    case 0x100u: return m.set_return(3);
+    case 0x200u: return m.set_return(2);
+    default: return m.set_return(0);
+    }
+}
+
+constexpr ExportRow<void> kCrtFpenvExports[] = {
+    row<void, msvcrt_controlfp>("_controlfp", 0, 0),
+    row<void, msvcrt_control87>("_control87", 0, 0),
+    row<void, msvcrt_controlfp_s>("_controlfp_s", 0, 0),
+    row<void, msvcrt_control87_2>("__control87_2", 0, 0),
+    row<void, msvcrt_statusfp>("_statusfp", 0, 0),
+    row<void, msvcrt_statusfp2>("_statusfp2", 0, 0),
+    row<void, msvcrt_clearfp>("_clearfp", 0, 0),
+    row<void, msvcrt_fpreset>("_fpreset", 0, 0),
+    row<void, msvcrt_fpe_flt_rounds>("__fpe_flt_rounds", 0, 0),
+};
+
+// ---- <fenv.h> (ucrtbase only) ---------------------------------------------
+//
+// Contract: SDK 10.0.26100 ucrt fenv.h (FE_* values, fenv_t {_Fe_ctl,
+// _Fe_stat}, fexcept_t, FE_DFL_ENV = {0x3f00003f, 0} on x64 and {0x3f3f103f,
+// 0} on x86), Learn "fegetround, fesetround", "fegetenv", "fesetenv",
+// "feclearexcept", "feholdexcept", "fetestexcept", "fegetexceptflag",
+// "fesetexceptflag", and the packing measured by
+// tools/oracle_probe/crt_fenv_mktemp_probe.c (crt_fenv_mktemp.{x86,x64}.expected).
+//
+// Both words pack one byte per unit beside a merged low half:
+//   _Fe_ctl  bits 0-5   exception masks, FE order (inexact, underflow,
+//                       overflow, zero-divide, invalid, denormal), ORed over
+//                       the units; bits 8-9 rounding (_RC_*), ORed; bits
+//                       10-11 the SSE _MCW_DN mode >> 24; bits 12-13 the x87
+//                       precision (_PC_53 1, _PC_24 2); bit 14 _IC_AFFINE.
+//            bits 16-23 x87 (x86 only): masks in 0-5, rounding in 6-7.
+//            bits 24-31 SSE: masks in 0-5, rounding in 6-7.
+//   _Fe_stat the same with the status flags: low half ORed, x87 byte, SSE byte.
+// fesetenv loads each unit from its own byte (and DN / precision / IC from the
+// low half), then reports 0 only when the environment read back equals the
+// one passed; the low half's masks, rounding and flags are never applied
+// themselves (measured: {0x3f, 0} unmasks everything and returns 1).
+
+constexpr u32 kFeAllExcept = 0x1Fu;  // FE_INEXACT | ... | FE_INVALID
+
+/// A unit's exceptions as FE bits 0-5 (the <float.h> _EM_/_SW_ low five bits,
+/// denormal in bit 5).
+u32 fe_bits(u32 abstract) {
+    return (abstract & kFeAllExcept) | ((abstract & kEmDenormal) != 0 ? 0x20u : 0u);
+}
+u32 abstract_from_fe_bits(u32 bits) {
+    return (bits & kFeAllExcept) | ((bits & 0x20u) != 0 ? kEmDenormal : 0u);
+}
+/// A unit's control byte: masks in 0-5, rounding in 6-7.
+u32 unit_control_byte(u32 abstract) {
+    return fe_bits(abstract & kMcwEm) | (abstract_to_rc(abstract) << 6);
+}
+
+struct FenvWords {
+    u32 ctl = 0;
+    u32 stat = 0;
+};
+
+FenvWords read_fenv(cpu::CpuState& cpu, bool is64) {
+    const u32 sse = sse_abstract(cpu.sse.mxcsr);
+    const u32 sse_stat = sse_status(cpu);
+    FenvWords w;
+    const u32 sse_byte = unit_control_byte(sse);
+    w.ctl = (sse_byte << 24) | (sse_byte & 0x3Fu) | rc_to_abstract(sse_byte >> 6) |
+            (((sse & kMcwDn) >> 24) << 10);
+    w.stat = (fe_bits(sse_stat) << 24) | fe_bits(sse_stat);
+    if (!is64) {
+        const u32 x87 = x87_abstract(cpu.fpu.control_word);
+        const u32 x87_byte = unit_control_byte(x87);
+        w.ctl |= (x87_byte << 16) | (x87_byte & 0x3Fu) | rc_to_abstract(x87_byte >> 6);
+        if ((x87 & kMcwPc) == kPc53) w.ctl |= 0x1000u;
+        if ((x87 & kMcwPc) == kPc24) w.ctl |= 0x2000u;
+        if ((x87 & kMcwIc) != 0) w.ctl |= 0x4000u;
+        const u32 x87_stat = fe_bits(x87_status(cpu));
+        w.stat |= (x87_stat << 16) | x87_stat;
+    }
+    return w;
+}
+
+/// The packed form of FE exception bits @p bits (low half and each unit).
+u32 packed(u32 bits, bool is64) {
+    return bits | (bits << 24) | (is64 ? 0u : bits << 16);
+}
+
+/// Replace the flags selected by @p mask (FE bits 0-5) in each unit with the
+/// unit's byte of @p stat.
+void set_unit_flags(cpu::CpuState& cpu, bool is64, u32 stat, u32 mask) {
+    const u32 hw_mask = abstract_to_exceptions(abstract_from_fe_bits(mask));
+    cpu.sse.mxcsr |= math::harvest_sse_exceptions();
+    const u32 sse_new = abstract_to_exceptions(abstract_from_fe_bits((stat >> 24) & mask));
+    write_mxcsr(cpu, (cpu.sse.mxcsr & ~hw_mask) | sse_new);
+    if (is64) return;
+    (void)x87_status(cpu);
+    const u32 x87_new = abstract_to_exceptions(abstract_from_fe_bits((stat >> 16) & mask));
+    u16 fsw = static_cast<u16>((cpu.fpu.status_word & ~hw_mask) | x87_new);
+    // The error summary and busy bits follow the unmasked pending flags.
+    const bool pending = (fsw & ~cpu.fpu.control_word & 0x3Fu) != 0;
+    fsw = static_cast<u16>(pending ? (fsw | 0x8080u) : (fsw & ~0x8080u));
+    math::clear_host_fp_exceptions();
+    cpu.fpu.status_word = fsw;
+}
+
+u32 fesetenv_words(cpu::CpuState& cpu, bool is64, FenvWords env) {
+    const u32 sse_byte = env.ctl >> 24;
+    const u32 dn = ((env.ctl >> 10) & 3u) << 24;
+    cpu.sse.mxcsr |= math::harvest_sse_exceptions();
+    write_mxcsr(cpu, sse_from_abstract(cpu.sse.mxcsr, abstract_from_fe_bits(sse_byte & 0x3Fu) |
+                                                          rc_to_abstract(sse_byte >> 6) | dn));
+    if (!is64) {
+        const u32 x87_byte = (env.ctl >> 16) & 0xFFu;
+        u32 word = abstract_from_fe_bits(x87_byte & 0x3Fu) | rc_to_abstract(x87_byte >> 6);
+        // Precision 1 = _PC_53, 0 = _PC_64; 2 and 3 load 24-bit (measured:
+        // a low half of 0xffff leaves FCW precision 00).
+        const u32 pc = (env.ctl >> 12) & 3u;
+        if (pc == 1) word |= kPc53;
+        else if (pc != 0) word |= kPc24;
+        if ((env.ctl & 0x4000u) != 0) word |= kMcwIc;
+        write_fcw(cpu, x87_from_abstract(cpu.fpu.control_word, word));
+    }
+    set_unit_flags(cpu, is64, env.stat, 0x3Fu);
+    const FenvWords now = read_fenv(cpu, is64);
+    return now.ctl == env.ctl && now.stat == env.stat ? 0u : 1u;
+}
+
+// int fegetround(void): the rounding mode, or -1 when the x87 and SSE units
+// disagree (x86, measured).
+void ucrt_fegetround(Marshaler& m) {
+    if (!m.has_cpu()) return m.set_return(0);
+    auto& cpu = *m.cpu();
+    const u32 sse = sse_abstract(cpu.sse.mxcsr) & kMcwRc;
+    if (!m.cpu_is_64bit() && (x87_abstract(cpu.fpu.control_word) & kMcwRc) != sse) {
+        return m.set_return(0xFFFFFFFFu);
+    }
+    m.set_return(sse);
+}
+
+// int fesetround(int round): 0, or nonzero with nothing changed when @p round
+// is not one of the four FE_* modes.
+void ucrt_fesetround(Marshaler& m) {
+    if (!m.has_cpu()) return m.set_return(1);
+    const u32 round = static_cast<u32>(m.arg(0));
+    if ((round & ~kMcwRc) != 0) return m.set_return(1);
+    set_units(*m.cpu(), m.cpu_is_64bit(), round, kMcwRc, true, true);
+    m.set_return(0);
+}
+
+bool write_env(Marshaler& m, GuestAddr out, FenvWords w) {
+    if (m.write_u32(out, w.ctl).is_err() || m.write_u32(out + 4, w.stat).is_err()) {
+        (void)m.raise_access_violation(true, out);
+        return false;
+    }
+    return true;
+}
+
+std::optional<FenvWords> read_env(Marshaler& m, GuestAddr in) {
+    const auto ctl = m.read_u32(in);
+    const auto stat = m.read_u32(in + 4);
+    if (ctl.is_err() || stat.is_err()) {
+        (void)m.raise_access_violation(false, in);
+        return std::nullopt;
+    }
+    return FenvWords{ctl.value(), stat.value()};
+}
+
+// int fegetenv(fenv_t* env): always 0.
+void ucrt_fegetenv(Marshaler& m) {
+    if (!m.has_cpu()) return m.set_return(1);
+    if (!write_env(m, m.arg_ptr(0), read_fenv(*m.cpu(), m.cpu_is_64bit()))) return;
+    m.set_return(0);
+}
+
+// int fesetenv(const fenv_t* env)
+void ucrt_fesetenv(Marshaler& m) {
+    if (!m.has_cpu()) return m.set_return(1);
+    const auto env = read_env(m, m.arg_ptr(0));
+    if (!env) return;
+    m.set_return(fesetenv_words(*m.cpu(), m.cpu_is_64bit(), *env));
+}
+
+// int feholdexcept(fenv_t* env): saves the environment, clears every flag and
+// asks for all five exceptions masked through the low half only, so the
+// masks stay as they are and the result is 1 unless they were already set
+// (measured on both architectures).
+void ucrt_feholdexcept(Marshaler& m) {
+    if (!m.has_cpu()) return m.set_return(1);
+    auto& cpu = *m.cpu();
+    const bool is64 = m.cpu_is_64bit();
+    FenvWords env = read_fenv(cpu, is64);
+    if (!write_env(m, m.arg_ptr(0), env)) return;
+    env.ctl |= kFeAllExcept;
+    env.stat = 0;
+    m.set_return(fesetenv_words(cpu, is64, env));
+}
+
+// int feclearexcept(int excepts): clears the FE_ALL_EXCEPT flags named; 0.
+void ucrt_feclearexcept(Marshaler& m) {
+    if (!m.has_cpu()) return m.set_return(0);
+    const u32 mask = static_cast<u32>(m.arg(0)) & kFeAllExcept;
+    if (mask != 0) set_unit_flags(*m.cpu(), m.cpu_is_64bit(), 0, mask);
+    m.set_return(0);
+}
+
+// int fetestexcept(int excepts): the raised FE_ALL_EXCEPT flags named.
+void ucrt_fetestexcept(Marshaler& m) {
+    if (!m.has_cpu()) return m.set_return(0);
+    const FenvWords now = read_fenv(*m.cpu(), m.cpu_is_64bit());
+    m.set_return(now.stat & static_cast<u32>(m.arg(0)) & kFeAllExcept);
+}
+
+// int fegetexceptflag(fexcept_t* flags, int excepts): the packed status of
+// the named exceptions; 0.
+void ucrt_fegetexceptflag(Marshaler& m) {
+    if (!m.has_cpu()) return m.set_return(1);
+    const bool is64 = m.cpu_is_64bit();
+    const GuestAddr out = m.arg_ptr(0);
+    const u32 mask = static_cast<u32>(m.arg(1)) & kFeAllExcept;
+    const FenvWords now = read_fenv(*m.cpu(), is64);
+    if (m.write_u32(out, now.stat & packed(mask, is64)).is_err()) {
+        (void)m.raise_access_violation(true, out);
+        return;
+    }
+    m.set_return(0);
+}
+
+// int fesetexceptflag(const fexcept_t* flags, int excepts): each unit's named
+// flags take that unit's byte of *flags; 1 when a flag the low half names
+// did not end up raised (measured: a low-half-only value sets nothing and
+// returns 1).
+void ucrt_fesetexceptflag(Marshaler& m) {
+    if (!m.has_cpu()) return m.set_return(1);
+    auto& cpu = *m.cpu();
+    const bool is64 = m.cpu_is_64bit();
+    const GuestAddr in = m.arg_ptr(0);
+    const auto value = m.read_u32(in);
+    if (value.is_err()) {
+        (void)m.raise_access_violation(false, in);
+        return;
+    }
+    const u32 mask = static_cast<u32>(m.arg(1)) & kFeAllExcept;
+    const u32 wanted = value.value() & packed(mask, is64);
+    if (mask != 0) set_unit_flags(cpu, is64, wanted, mask);
+    const FenvWords now = read_fenv(cpu, is64);
+    m.set_return((wanted & mask & ~now.stat) != 0 ? 1u : 0u);
+}
+
+constexpr ExportRow<void> kUcrtFenvExports[] = {
+    row<void, ucrt_fegetround>("fegetround", 0, 0),
+    row<void, ucrt_fesetround>("fesetround", 0, 0),
+    row<void, ucrt_fegetenv>("fegetenv", 0, 0),
+    row<void, ucrt_fesetenv>("fesetenv", 0, 0),
+    row<void, ucrt_feholdexcept>("feholdexcept", 0, 0),
+    row<void, ucrt_feclearexcept>("feclearexcept", 0, 0),
+    row<void, ucrt_fetestexcept>("fetestexcept", 0, 0),
+    row<void, ucrt_fegetexceptflag>("fegetexceptflag", 0, 0),
+    row<void, ucrt_fesetexceptflag>("fesetexceptflag", 0, 0),
+};
+
+}  // namespace
+
+void add_crt_fpenv_exports(DllExports& exports) {
+    append_rows(exports, kCrtFpenvExports);
+}
+
+void add_ucrt_fenv_exports(DllExports& exports) {
+    append_rows(exports, kUcrtFenvExports);
+}
+
+} // namespace vitreo::winapi::msvcrt

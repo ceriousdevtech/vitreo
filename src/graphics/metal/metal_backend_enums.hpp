@@ -78,6 +78,10 @@ inline MTLBlendFactor metal_blend_factor(BackendBlendFactor factor) {
     case BackendBlendFactor::Source1Alpha: return MTLBlendFactorSource1Alpha;
     case BackendBlendFactor::OneMinusSource1Alpha:
         return MTLBlendFactorOneMinusSource1Alpha;
+    case BackendBlendFactor::BlendAlpha:
+        return MTLBlendFactorBlendAlpha;
+    case BackendBlendFactor::OneMinusBlendAlpha:
+        return MTLBlendFactorOneMinusBlendAlpha;
     }
     return MTLBlendFactorOne;
 }
@@ -139,7 +143,7 @@ inline MTLSamplerAddressMode metal_address_mode(BackendAddressMode mode) {
 }
 
 /// Map guest D3DCOLOR (`0xAARRGGBB`) to the nearest Metal border color.
-/// Apple GPUs only expose TransparentBlack, OpaqueBlack, and OpaqueWhite —
+/// Apple GPUs only expose TransparentBlack, OpaqueBlack, and OpaqueWhite --
 /// arbitrary RGBA borders are quantized by Euclidean distance in normalized
 /// RGBA space. The full guest value remains in BackendSamplerDesc for
 /// GetSamplerState round-trip at the D3D9 layer.
@@ -184,6 +188,19 @@ inline u32 metal_border_color_tag(u32 d3d_color) {
     default:
         return 0;
     }
+}
+
+/// Atomic operations on a texture (MSL 3.1 native image atomics) need
+/// MTLTextureUsageShaderAtomic, and Metal offers them on R32Uint / R32Sint
+/// (MTLTexture.h, MTLTextureUsageShaderAtomic). A writable texture of those
+/// formats carries it, so a shader may use atomics on it: Vulkan
+/// STORAGE_IMAGE_ATOMIC / STORAGE_TEXEL_BUFFER_ATOMIC, D3D typed UAV atomics.
+[[nodiscard]] inline MTLTextureUsage metal_atomic_usage(MTLPixelFormat format, MTLTextureUsage usage) {
+    if ((usage & MTLTextureUsageShaderWrite) != 0 &&
+        (format == MTLPixelFormatR32Uint || format == MTLPixelFormatR32Sint)) {
+        if (@available(macOS 14.0, *)) usage |= MTLTextureUsageShaderAtomic;
+    }
+    return usage;
 }
 
 } // namespace vitreo::graphics

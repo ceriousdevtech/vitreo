@@ -63,7 +63,7 @@ TEST(MmxDecoder, PunpckldqMmMm) {
 }
 
 TEST(MmxDecoder, PunpckhqdqMmMm) {
-    // NP 0F 6D — MM form (XMM uses 66 prefix). Sole qword → dst ← src.
+    // NP 0F 6D -- MM form (XMM uses 66 prefix). Sole qword → dst ← src.
     auto inst = decode({0x0F, 0x6D, 0xC1});
     EXPECT_EQ(inst.opcode, Opcode::PUNPCKHQDQ_MM_MMM64);
     EXPECT_EQ(inst.operands[0].type, OperandType::RegMM);
@@ -189,7 +189,7 @@ TEST_F(MmxTest, PcmpeqdSetsAllOnesForEqualDwords) {
 // NP 0F 64/65/66 are MMX PCMPGTB/W/D. The 66-prefixed forms are SSE2 XMM;
 // treating the no-prefix encoding as #UD was the lot-load crash.
 TEST(MmxDecoder, PcmpgtwMmMm) {
-    // 0F 65 D0 — PCMPGTW mm2, mm0
+    // 0F 65 D0 -- PCMPGTW mm2, mm0
     auto inst = decode({0x0F, 0x65, 0xD0});
     EXPECT_EQ(inst.opcode, Opcode::PCMPGTW_MM_MMM64);
     EXPECT_EQ(inst.operands[0].type, OperandType::RegMM);
@@ -469,7 +469,7 @@ TEST_F(MmxTest, BnMulWordsPattern_WZero) {
     EXPECT_EQ(m_cpu->gpr.get32(0), 0u);  // EAX = carry = 0
 }
 // ============================================================================
-// PADDD mm, mm/m64 — per-lane dword add on the MM register file.
+// PADDD mm, mm/m64 -- per-lane dword add on the MM register file.
 // The MMX-encoded form must land in MM0-7 (x87-aliased), not the XMM alias,
 // or a guest that mixes MOVQ/CVTPI2PS with PADDD computes garbage.
 // ============================================================================

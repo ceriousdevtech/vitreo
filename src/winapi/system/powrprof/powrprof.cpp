@@ -11,9 +11,11 @@
 #include "winapi/kernel32/system/sysinfo.hpp"
 #include "winapi/kernel32/system/processor_topology.hpp"
 #include <vitreo/virtual_tsc.hpp>
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline powrprof {
 
 namespace {
 
@@ -196,18 +198,58 @@ void impl_call_nt_power_information(const SysInfoManager& sysinfo,
     m.set_return(STATUS_SUCCESS);
 }
 
+// BOOLEAN SetSuspendState(BOOLEAN bHibernate, BOOLEAN bForce,
+//                         BOOLEAN bWakeupEventsDisabled)
+// Learn: "The calling process must have the SE_SHUTDOWN_NAME privilege"
+// (enabled with AdjustTokenPrivileges); on failure the return is zero and
+// GetLastError has the reason. A guest never sleeps or hibernates the Mac,
+// so every call is the refusal a caller without that privilege gets:
+// FALSE, ERROR_PRIVILEGE_NOT_HELD. Not measured on winoracle (a probe must
+// never call a power API).
+void impl_set_suspend_state(Marshaler& m, const SysInfoManager&) {
+    const bool hibernate = (m.arg32(0) & 0xFFu) != 0;
+    (void)m.arg32(1);
+    (void)m.arg32(2);
+    static std::once_flag once;
+    std::call_once(once, [hibernate] {
+        std::fprintf(stderr,
+                     "[vitreo] UNIMPLEMENTED powrprof!SetSuspendState: a guest never %s the host; "
+                     "ERROR_PRIVILEGE_NOT_HELD\n",
+                     hibernate ? "hibernates" : "suspends");
+    });
+    set_last_error(error_codes::ERROR_PRIVILEGE_NOT_HELD);
+    m.set_return(0);
+}
+
+// BOOLEAN IsPwrHibernateAllowed(void) / BOOLEAN IsPwrSuspendAllowed(void)
+// Learn: TRUE when the system supports hibernation / sleep. A guest cannot
+// put the host into either state (SetSuspendState always fails), so neither
+// is supported: FALSE. Measured on Windows 11 (wine_staples_payload_probe
+// "-- powrprof"; queries only): the answer sets the last error to 0.
+void impl_is_pwr_hibernate_allowed(Marshaler& m, const SysInfoManager&) {
+    set_last_error(0);
+    m.set_return(0);
+}
+
+void impl_is_pwr_suspend_allowed(Marshaler& m, const SysInfoManager&) {
+    set_last_error(0);
+    m.set_return(0);
+}
+
+// Every powrprof export, in registration order (thunk addresses follow it).
+constexpr ExportRow<const SysInfoManager> kPowrprofExports[] = {
+    row<const SysInfoManager, impl_call_nt_power_information>("CallNtPowerInformation", 0, 20),
+    row<const SysInfoManager, impl_set_suspend_state>("SetSuspendState", 0, 12),
+    row<const SysInfoManager, impl_is_pwr_hibernate_allowed>("IsPwrHibernateAllowed", 0, 0),
+    row<const SysInfoManager, impl_is_pwr_suspend_allowed>("IsPwrSuspendAllowed", 0, 0),
+};
+
 } // namespace
 
 DllExports create_powrprof_thunks(const SysInfoManager& sysinfo) {
     DllExports exports;
-    exports.entries.push_back(ExportEntry{
-        "CallNtPowerInformation", 0,
-        [&sysinfo](Marshaler& m) {
-            impl_call_nt_power_information(sysinfo, m);
-        },
-        20
-    });
+    append_rows(exports, kPowrprofExports, sysinfo);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::powrprof

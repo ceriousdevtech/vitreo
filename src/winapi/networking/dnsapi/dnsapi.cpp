@@ -1,8 +1,11 @@
 #include "dnsapi.hpp"
+#include "winapi/core/export_table.hpp"
+#include "winapi/networking/net_recorder.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/ipc_gate.hpp"
 #include "core/memory/guest_memory.hpp"
 
+#include <vitreo/common.hpp>
 #include <arpa/inet.h>
 #include <dns_sd.h>
 #include <netdb.h>
@@ -15,43 +18,20 @@
 #include <string_view>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dnsapi {
 
 namespace {
 
 constexpr u32 ERROR_INVALID_PARAMETER = 87;
 constexpr u32 ERROR_OUTOFMEMORY = 14;
 constexpr u32 DNS_INFO_NO_RECORDS = 9501;
-constexpr u32 DNS_ERROR_RCODE_NAME_ERROR = 9003;
-constexpr u16 DNS_TYPE_A = 0x0001;
-
-// DNS_RECORDW (32-bit) + DNS_A_DATA:
-// pNext(4) pName(4) wType(2) wDataLength(2) Flags(4) dwTtl(4) dwReserved(4)
-// Data.A.IpAddress(4) → 28 bytes payload; allocate with trailing name.
-constexpr u32 DNS_RECORD_A_SIZE = 32;
-
-[[nodiscard]] std::string read_guest_wstring(Marshaler& m, GuestAddr ptr) {
-    std::string out;
-    if (!ptr) return out;
-    for (u32 i = 0; i < 512; ++i) {
-        const u16 ch = m.read_u16(ptr + i * 2).value_or(0);
-        if (ch == 0) break;
-        if (ch < 128) out.push_back(static_cast<char>(ch));
-    }
-    return out;
-}
-
-void write_guest_wstring(Marshaler& m, GuestAddr ptr, const std::string& s) {
-    for (u32 i = 0; i < s.size(); ++i) {
-        (void)m.write_u16(ptr + i * 2,
-                          static_cast<u16>(static_cast<u8>(s[i])));
-    }
-    (void)m.write_u16(ptr + static_cast<u32>(s.size()) * 2, 0);
-}
-
 } // namespace
 
 GuestAddr DnsapiManager::alloc_guest(Marshaler& m, u32 bytes) {
+    return alloc_guest_memory(m.memory(), bytes);
+}
+
+GuestAddr DnsapiManager::alloc_guest_memory(GuestMemory& memory, u32 bytes) {
     if (bytes == 0) return 0;
     const u32 rounded = (bytes + 0xFFFu) & ~0xFFFu;
     std::lock_guard<std::mutex> lock(m_mu);
@@ -60,7 +40,7 @@ GuestAddr DnsapiManager::alloc_guest(Marshaler& m, u32 bytes) {
         m_next_base += rounded;
         if (m_next_base < base) m_next_base = 0x6F900000u;
         auto mapped =
-            m.memory().map_region(base, rounded, MemoryProtection::ReadWrite);
+            memory.map_region(base, rounded, MemoryProtection::ReadWrite);
         if (mapped.is_ok()) {
             m_allocs[base] = rounded;
             return base;
@@ -70,101 +50,16 @@ GuestAddr DnsapiManager::alloc_guest(Marshaler& m, u32 bytes) {
 }
 
 void DnsapiManager::free_guest(Marshaler& m, GuestAddr addr) {
+    free_guest_memory(m.memory(), addr);
+}
+
+void DnsapiManager::free_guest_memory(GuestMemory& memory, GuestAddr addr) {
     if (!addr) return;
     std::lock_guard<std::mutex> lock(m_mu);
     auto it = m_allocs.find(addr);
     if (it == m_allocs.end()) return;
-    (void)m.memory().unmap_region(addr, it->second);
+    (void)memory.unmap_region(addr, it->second);
     m_allocs.erase(it);
-}
-
-void DnsapiManager::impl_DnsQuery_W(Marshaler& m) {
-    // DNS_STATUS DnsQuery_W(PCWSTR, WORD, DWORD, PVOID, PDNS_RECORD*, PVOID*)
-    GuestAddr name_ptr = m.arg_ptr(0);
-    const u16 wtype = static_cast<u16>(m.arg(1));
-    (void)m.arg(2);
-    (void)m.arg_ptr(3);
-    GuestAddr results_ptr = m.arg_ptr(4);
-    (void)m.arg_ptr(5);
-
-    if (!name_ptr || !results_ptr) {
-        m.set_return(ERROR_INVALID_PARAMETER);
-        return;
-    }
-    (void)m.write_u32(results_ptr, 0);
-
-    if (wtype != DNS_TYPE_A) {
-        ipc::ipc_log("DnsQuery_W unsupported type=%u", static_cast<unsigned>(wtype));
-        m.set_return(DNS_INFO_NO_RECORDS);
-        return;
-    }
-
-    const std::string host = read_guest_wstring(m, name_ptr);
-    if (host.empty()) {
-        m.set_return(ERROR_INVALID_PARAMETER);
-        return;
-    }
-
-    addrinfo hints{};
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
-    addrinfo* res = nullptr;
-    const int rc = ::getaddrinfo(host.c_str(), nullptr, &hints, &res);
-    if (rc != 0 || !res) {
-        ipc::ipc_log("DnsQuery_W host='%s' getaddrinfo=%d", host.c_str(), rc);
-        m.set_return(DNS_ERROR_RCODE_NAME_ERROR);
-        return;
-    }
-
-    std::vector<u32> addrs;
-    for (addrinfo* ai = res; ai != nullptr; ai = ai->ai_next) {
-        if (ai->ai_family != AF_INET || !ai->ai_addr) continue;
-        auto* sin = reinterpret_cast<sockaddr_in*>(ai->ai_addr);
-        addrs.push_back(static_cast<u32>(sin->sin_addr.s_addr));
-    }
-    ::freeaddrinfo(res);
-
-    if (addrs.empty()) {
-        m.set_return(DNS_INFO_NO_RECORDS);
-        return;
-    }
-
-    const u32 name_bytes = static_cast<u32>((host.size() + 1) * 2);
-    const u32 per = DNS_RECORD_A_SIZE + name_bytes;
-    const u32 total = per * static_cast<u32>(addrs.size());
-    GuestAddr block = alloc_guest(m, total);
-    if (!block) {
-        m.set_return(ERROR_OUTOFMEMORY);
-        return;
-    }
-
-    GuestAddr first = 0;
-    GuestAddr prev = 0;
-    for (u32 i = 0; i < addrs.size(); ++i) {
-        const GuestAddr rec = block + static_cast<GuestAddr>(i * per);
-        const GuestAddr name = rec + DNS_RECORD_A_SIZE;
-        std::vector<u8> zeros(DNS_RECORD_A_SIZE, 0);
-        (void)m.memory().write_bytes(rec, zeros.data(), DNS_RECORD_A_SIZE);
-        write_guest_wstring(m, name, host);
-
-        (void)m.write_u32(rec + 0, 0); // pNext filled below
-        (void)m.write_u32(rec + 4, static_cast<u32>(name));
-        (void)m.write_u16(rec + 8, DNS_TYPE_A);
-        (void)m.write_u16(rec + 10, 4); // wDataLength
-        (void)m.write_u32(rec + 12, 0); // Flags
-        (void)m.write_u32(rec + 16, 60); // dwTtl
-        (void)m.write_u32(rec + 20, 0);
-        (void)m.write_u32(rec + 24, addrs[i]);
-
-        if (!first) first = rec;
-        if (prev) (void)m.write_u32(prev + 0, static_cast<u32>(rec));
-        prev = rec;
-    }
-
-    (void)m.write_u32(results_ptr, static_cast<u32>(first));
-    ipc::ipc_log("DnsQuery_W host='%s' addrs=%zu -> 0", host.c_str(),
-                 addrs.size());
-    m.set_return(0);
 }
 
 void DnsapiManager::impl_DnsRecordListFree(Marshaler& m) {
@@ -278,10 +173,6 @@ void write_ptr_at(std::vector<u8>& blob, u32 at, u32 ptr_size, u64 value) {
     }
 }
 
-[[nodiscard]] u32 align_up(u32 value, u32 align) {
-    return (value + align - 1u) & ~(align - 1u);
-}
-
 } // namespace
 
 GuestAddr DnsapiManager::build_service_instance(
@@ -294,21 +185,21 @@ GuestAddr DnsapiManager::build_service_instance(
     u32 cursor = lay.size;
     const u32 name_at = cursor;
     cursor += static_cast<u32>(name.size() * 2);
-    cursor = align_up(cursor, lay.ptr);
+    cursor = align_up<u32>(cursor, lay.ptr);
     const u32 host_at = cursor;
     cursor += static_cast<u32>(host.size() * 2);
-    cursor = align_up(cursor, lay.ptr);
+    cursor = align_up<u32>(cursor, lay.ptr);
     u32 ip4_at = 0;
     u32 ip6_at = 0;
     if (ip4 != nullptr) {
         ip4_at = cursor;
         cursor += 4;
-        cursor = align_up(cursor, lay.ptr);
+        cursor = align_up<u32>(cursor, lay.ptr);
     }
     if (ip6 != nullptr) {
         ip6_at = cursor;
         cursor += 16;
-        cursor = align_up(cursor, lay.ptr);
+        cursor = align_up<u32>(cursor, lay.ptr);
     }
     const u32 count = static_cast<u32>(keys.size());
     u32 keys_at = 0;
@@ -324,10 +215,10 @@ GuestAddr DnsapiManager::build_service_instance(
     for (u32 i = 0; i < count; ++i) {
         key_at[i] = cursor;
         cursor += static_cast<u32>(keys[i].size() * 2);
-        cursor = align_up(cursor, 2);
+        cursor = align_up<u32>(cursor, 2);
         val_at[i] = cursor;
         cursor += static_cast<u32>(values[i].size() * 2);
-        cursor = align_up(cursor, 2);
+        cursor = align_up<u32>(cursor, 2);
     }
 
     std::vector<u8> blob(cursor, 0);
@@ -1193,75 +1084,51 @@ void DnsapiManager::impl_DnsServiceRegisterCancel(Marshaler& m) {
     impl_DnsServiceBrowseCancel(m);
 }
 
+namespace {
+
+constexpr ExportRow<DnsapiManager> kDnsapiExports[] = {
+    row<DnsapiManager, &DnsapiManager::impl_DnsQuery_A>("DnsQuery_A", 0, 24),
+    row<DnsapiManager, &DnsapiManager::impl_DnsQuery_W>("DnsQuery_W", 0, 24),
+    row<DnsapiManager, &DnsapiManager::impl_DnsQuery_UTF8>("DnsQuery_UTF8", 0, 24),
+    row<DnsapiManager, &DnsapiManager::impl_DnsQueryEx>("DnsQueryEx", 0, 12),
+    row<DnsapiManager, &DnsapiManager::impl_DnsCancelQuery>("DnsCancelQuery", 0, 4),
+    row<DnsapiManager, &DnsapiManager::impl_DnsWriteQuestionToBuffer_W>("DnsWriteQuestionToBuffer_W", 0, 24),
+    row<DnsapiManager, &DnsapiManager::impl_DnsWriteQuestionToBuffer_UTF8>("DnsWriteQuestionToBuffer_UTF8", 0, 24),
+    row<DnsapiManager, &DnsapiManager::impl_DnsExtractRecordsFromMessage_W>("DnsExtractRecordsFromMessage_W", 0, 12),
+    row<DnsapiManager, &DnsapiManager::impl_DnsExtractRecordsFromMessage_UTF8>("DnsExtractRecordsFromMessage_UTF8", 0, 12),
+    row<DnsapiManager, &DnsapiManager::impl_DnsRecordListFree>("DnsRecordListFree", 0, 8),
+    row<DnsapiManager, &DnsapiManager::impl_DnsFree>("DnsFree", 0, 8),
+    row<DnsapiManager, &DnsapiManager::impl_DnsServiceConstructInstance>("DnsServiceConstructInstance", 0, 40),
+    row<DnsapiManager, &DnsapiManager::impl_DnsServiceCopyInstance>("DnsServiceCopyInstance", 0, 4),
+    row<DnsapiManager, &DnsapiManager::impl_DnsServiceFreeInstance>("DnsServiceFreeInstance", 0, 4),
+    row<DnsapiManager, &DnsapiManager::impl_DnsServiceBrowse>("DnsServiceBrowse", 0, 8),
+    row<DnsapiManager, &DnsapiManager::impl_DnsServiceBrowseCancel>("DnsServiceBrowseCancel", 0, 4),
+    row<DnsapiManager, &DnsapiManager::impl_DnsServiceResolve>("DnsServiceResolve", 0, 8),
+    row<DnsapiManager, &DnsapiManager::impl_DnsServiceResolveCancel>("DnsServiceResolveCancel", 0, 4),
+    row<DnsapiManager, &DnsapiManager::impl_DnsServiceRegister>("DnsServiceRegister", 0, 8),
+    row<DnsapiManager, &DnsapiManager::impl_DnsServiceDeRegister>("DnsServiceDeRegister", 0, 8),
+    row<DnsapiManager, &DnsapiManager::impl_DnsServiceRegisterCancel>("DnsServiceRegisterCancel", 0, 4),
+};
+
+}  // namespace
+
+/// What the return value of an export means, for the network call recorder.
+static networking::NetResult dnsapi_result(std::string_view name) {
+    using enum networking::NetResult;
+    if (name == "DnsFree" || name == "DnsRecordListFree" || name == "DnsServiceFreeInstance") return None;
+    if (name.starts_with("DnsWriteQuestion") || name == "DnsServiceConstructInstance" ||
+        name == "DnsServiceCopyInstance") {
+        return Bool;
+    }
+    return Status;
+}
+
 DllExports create_dnsapi_thunks(DnsapiManager& mgr) {
     DllExports exports;
     exports.entries.reserve(4);
-    exports.entries.push_back(ExportEntry{
-        "DnsQuery_W", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DnsQuery_W(m); },
-        24
-    });
-    exports.entries.push_back(ExportEntry{
-        "DnsRecordListFree", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DnsRecordListFree(m); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "DnsFree", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DnsFree(m); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "DnsServiceConstructInstance", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DnsServiceConstructInstance(m); },
-        40
-    });
-    exports.entries.push_back(ExportEntry{
-        "DnsServiceCopyInstance", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DnsServiceCopyInstance(m); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "DnsServiceFreeInstance", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DnsServiceFreeInstance(m); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "DnsServiceBrowse", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DnsServiceBrowse(m); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "DnsServiceBrowseCancel", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DnsServiceBrowseCancel(m); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "DnsServiceResolve", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DnsServiceResolve(m); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "DnsServiceResolveCancel", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DnsServiceResolveCancel(m); },
-        4
-    });
-    exports.entries.push_back(ExportEntry{
-        "DnsServiceRegister", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DnsServiceRegister(m); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "DnsServiceDeRegister", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DnsServiceDeRegister(m); },
-        8
-    });
-    exports.entries.push_back(ExportEntry{
-        "DnsServiceRegisterCancel", 0,
-        [&mgr](Marshaler& m) { mgr.impl_DnsServiceRegisterCancel(m); },
-        4
-    });
+    append_rows(exports, kDnsapiExports, mgr);
+    networking::record_calls(exports, "dnsapi", &dnsapi_result);
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dnsapi

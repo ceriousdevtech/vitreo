@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — MOV and data-movement opcodes
+// Vitreo JIT -- MOV and data-movement opcodes
 
 #include "../jit_helpers.hpp"
 
@@ -13,12 +13,8 @@ extern "C" u64 jit_virtual_tsc_ticks() noexcept {
     return vitreo::cpu::ops::virtual_tsc_ticks();
 }
 
-bool JitCompiler::compile_mov(const DecodedInstruction& instr,
-                               u64 /*instr_rip*/, u64 next_rip,
-                               bool is_last) {
-    const auto& op0 = instr.operands[0];
-    const auto& op1 = instr.operands[1];
-
+// compile_mov step: NOP, PAUSE, RDTSC/RDTSCP and the fences.
+void JitCompiler::compile_mov_misc(const DecodedInstruction& instr) {
     switch (instr.opcode) {
 
     case Opcode::NOP:
@@ -55,6 +51,17 @@ bool JitCompiler::compile_mov(const DecodedInstruction& instr,
         // than LFENCE/SFENCE individually but preserves their contract.
         emit(0xD5033BBFu);
         break;
+
+    default: break;
+    }
+}
+
+// compile_mov step: The 32-bit MOV forms.
+void JitCompiler::compile_mov32(const DecodedInstruction& instr, u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+    const auto& op1 = instr.operands[1];
+
+    switch (instr.opcode) {
 
     case Opcode::MOV_R32_IMM32: {
         u32 imm = static_cast<u32>(op1.imm);
@@ -119,6 +126,17 @@ bool JitCompiler::compile_mov(const DecodedInstruction& instr,
         break;
     }
 
+    default: break;
+    }
+}
+
+// compile_mov step: The 8-bit MOV forms and XCHG r/m8, r8.
+void JitCompiler::compile_mov8(const DecodedInstruction& instr, u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+    const auto& op1 = instr.operands[1];
+
+    switch (instr.opcode) {
+
     case Opcode::MOV_R8_IMM8: {
         emit_mov_imm32(REG_SCRATCH0, static_cast<u32>(op1.imm) & 0xFF);
         emit_store_gpr8(REG_SCRATCH0, op0.reg, instr.prefixes.has_rex());
@@ -170,7 +188,18 @@ bool JitCompiler::compile_mov(const DecodedInstruction& instr,
             const u8 r = static_cast<u8>(op1.reg & 15);
             const bool legacy_high =
                 r >= 4 && r <= 7 && !instr.prefixes.has_rex();
+            // The exchange is a host call, which leaves host NZCV undefined,
+            // while XCHG leaves EFLAGS alone and compile_instruction carries
+            // a live predecessor NZCV across every compile_mov lowering with
+            // a register source (`DEC; XCHG m8, r8; Jcc`). Save and restore
+            // it around the call, as XCHG r/m16 and r/m32 do
+            // (ops/memory_ops_xchg.cpp).
+            const bool hold = should_hold_nzcv();
+            if (hold) emit_nzcv_spill();
             emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
+            // The helper may hand this instruction to the interpreter
+            // (jit_exchange_rewrites_code), which needs its address.
+            emit_publish_rip_for_raising_helper(0);
             emit(arm64::mov_x(0, REG_CPU_STATE));
             emit(arm64::ldr_x_uoff(1, REG_JIT_CTX, JIT_CTX_OFF_MEMORY >> 3));
             emit(arm64::mov_x(2, REG_SCRATCH2));
@@ -180,6 +209,7 @@ bool JitCompiler::compile_mov(const DecodedInstruction& instr,
                                   &jit_atomic_xchg8)));
             emit_helper_blr();
             emit_exit_if_pending_raise();
+            if (hold) emit_nzcv_fill();
             break;
         }
         emit_load_gpr8(REG_SCRATCH0, op0.reg, instr.prefixes.has_rex());
@@ -188,6 +218,17 @@ bool JitCompiler::compile_mov(const DecodedInstruction& instr,
         emit_store_gpr8(REG_SCRATCH0, op1.reg, instr.prefixes.has_rex());
         break;
     }
+
+    default: break;
+    }
+}
+
+// compile_mov step: The 16-bit MOV forms.
+void JitCompiler::compile_mov16(const DecodedInstruction& instr, u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+    const auto& op1 = instr.operands[1];
+
+    switch (instr.opcode) {
 
     case Opcode::MOV_RM16_R16: {
         emit_load_gpr16(REG_SCRATCH0, op1.reg);
@@ -223,6 +264,17 @@ bool JitCompiler::compile_mov(const DecodedInstruction& instr,
         }
         break;
     }
+
+    default: break;
+    }
+}
+
+// compile_mov step: MOVZX and MOVSX.
+void JitCompiler::compile_mov_extend(const DecodedInstruction& instr, u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+    const auto& op1 = instr.operands[1];
+
+    switch (instr.opcode) {
 
     case Opcode::MOVZX_R16_RM8: {
         // Intel SDM Vol. 2B MOVZX: zero-extend r/m8 into r16 (bits 16..31 preserved).
@@ -304,6 +356,17 @@ bool JitCompiler::compile_mov(const DecodedInstruction& instr,
         break;
     }
 
+    default: break;
+    }
+}
+
+// compile_mov step: CDQ/CWD/CBW/CWDE, LEA r32 and the moffs MOV forms.
+void JitCompiler::compile_mov_widen(const DecodedInstruction& instr, u64 next_rip) {
+    const auto& op0 = instr.operands[0];
+    const auto& op1 = instr.operands[1];
+
+    switch (instr.opcode) {
+
     case Opcode::CDQ: {
         emit_load_gpr32(REG_SCRATCH0, static_cast<u8>(RegIndex::RAX));
         // ASR W1, W0, #31
@@ -379,12 +442,75 @@ bool JitCompiler::compile_mov(const DecodedInstruction& instr,
         break;
     }
 
+    default: break;
+    }
+}
+
+bool JitCompiler::compile_mov(const DecodedInstruction& instr,
+                               u64 /*instr_rip*/, u64 next_rip,
+                               bool is_last) {
+    switch (instr.opcode) {
+
+    case Opcode::NOP:
+    case Opcode::PAUSE:
+    case Opcode::RDTSC:
+    case Opcode::RDTSCP:
+    case Opcode::NOP_RM:
+    case Opcode::LFENCE:
+    case Opcode::MFENCE:
+    case Opcode::SFENCE:
+        compile_mov_misc(instr);
+        break;
+
+    case Opcode::MOV_R32_IMM32:
+    case Opcode::MOV_R32_RM32:
+    case Opcode::MOV_RM32_R32:
+    case Opcode::MOV_RM32_IMM32:
+        compile_mov32(instr, next_rip);
+        break;
+
+    case Opcode::MOV_R8_IMM8:
+    case Opcode::MOV_RM8_R8:
+    case Opcode::MOV_R8_RM8:
+    case Opcode::MOV_RM8_IMM8:
+    case Opcode::XCHG_RM8_R8:
+        compile_mov8(instr, next_rip);
+        break;
+
+    case Opcode::MOV_RM16_R16:
+    case Opcode::MOV_R16_RM16:
+    case Opcode::MOV_RM16_IMM16:
+    case Opcode::MOV_R16_IMM16:
+        compile_mov16(instr, next_rip);
+        break;
+
+    case Opcode::MOVZX_R16_RM8:
+    case Opcode::MOVZX_R32_RM8:
+    case Opcode::MOVZX_R32_RM16:
+    case Opcode::MOVSX_R16_RM8:
+    case Opcode::MOVSX_R32_RM8:
+    case Opcode::MOVSX_R32_RM16:
+        compile_mov_extend(instr, next_rip);
+        break;
+
+    case Opcode::CDQ:
+    case Opcode::CWD:
+    case Opcode::CBW:
+    case Opcode::CWDE:
+    case Opcode::LEA_R32_M:
+    case Opcode::MOV_AL_MOFFS8:
+    case Opcode::MOV_MOFFS8_AL:
+    case Opcode::MOV_EAX_MOFFS32:
+    case Opcode::MOV_MOFFS32_EAX:
+        compile_mov_widen(instr, next_rip);
+        break;
+
     default: return false;
     }
 
     if (is_last) {
         emit_update_rip(next_rip);
-        emit_tail_link_or_exit(next_rip, m_flags.nzcv);
+        emit_tail_link_or_exit(next_rip);
     }
     return true;
 }

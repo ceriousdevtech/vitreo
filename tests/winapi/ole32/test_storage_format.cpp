@@ -2,8 +2,8 @@
 /// @file test_storage_format.cpp
 /// @brief Compound File Binary Format writer/reader tests.
 ///
-/// The file a docfile leaves behind outlives the process that wrote it — an
-/// installer writes its uninstall log here and reads it back much later — so
+/// The file a docfile leaves behind outlives the process that wrote it -- an
+/// installer writes its uninstall log here and reads it back much later -- so
 /// the bytes have to be right, not merely round-trippable by Vitreo's own
 /// reader. These tests pin both: the header fields a foreign reader keys off,
 /// and a full tree surviving a write/read cycle.
@@ -292,7 +292,7 @@ TEST(CompoundFileReader, RejectsNonCompoundFiles) {
 TEST(CompoundFileReader, RejectsAnUnsupportedSectorSize) {
     auto root = make_root();
     auto image = serialize_compound_file(*root);
-    // 4096-byte sectors (version 4) — recognisable, but not what this reader
+    // 4096-byte sectors (version 4) -- recognisable, but not what this reader
     // decodes, so it must decline rather than misread the layout.
     const u16 shift = 12;
     std::memcpy(image.data() + 0x1E, &shift, sizeof(shift));

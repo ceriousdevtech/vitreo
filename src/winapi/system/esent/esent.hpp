@@ -40,7 +40,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline esent {
 
 /// Documented JET_ERR values from
 /// https://learn.microsoft.com/en-us/windows/win32/extensible-storage-engine/extensible-storage-engine-error-codes
@@ -115,4 +115,4 @@ private:
 DllExports create_esent_thunks(EsentManager& manager);
 DllExports create_esent_thunks();
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::esent

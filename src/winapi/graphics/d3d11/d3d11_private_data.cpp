@@ -41,7 +41,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 u32 D3D11Manager::guest_reference(GuestAddr address, usize slot) {
     const auto caller = m_guest_call;
@@ -65,17 +65,31 @@ void D3D11Manager::set_guest_function_caller(GuestFunctionCaller caller) {
 }
 
 void D3D11Manager::release_private_data_interfaces(GuestAddr address) {
-    auto held = m_private_data_interfaces.find(address);
-    if (held == m_private_data_interfaces.end()) return;
-    // Copy out and erase BEFORE releasing: a guest Release may re-enter this
-    // manager and set private data on another object, rehashing this map.
+    // Collect and erase under the leaf lock, release after it: a guest
+    // Release may re-enter this manager and set private data on another
+    // object, and guest code never runs under a leaf lock.
     std::vector<PrivateInterface> interfaces;
-    interfaces.reserve(held->second.size());
-    for (auto& [name, interface_ptr] : held->second) {
-        (void)name;
-        interfaces.push_back(std::move(interface_ptr));
+    {
+        const d3d11::LeafLock::Guard lock(m_private_data_interfaces_lock);
+        auto held = m_private_data_interfaces.find(address);
+        if (held == m_private_data_interfaces.end()) return;
+        interfaces.reserve(held->second.size());
+        for (auto& [name, interface_ptr] : held->second) {
+            (void)name;
+            interfaces.push_back(std::move(interface_ptr));
+        }
+        m_private_data_interfaces.erase(held);
     }
-    m_private_data_interfaces.erase(held);
+    // The CS worker never runs guest code: an object its replay destroyed
+    // leaves these Releases to the thread that calls the context next
+    // (cs_release_parked, at its next call or drain).
+    if (on_cs_worker()) {
+        const d3d11::LeafLock::Guard lock(m_cs_parked_lock);
+        for (auto& interface_ptr : interfaces) {
+            m_cs_parked_interfaces.push_back(std::move(interface_ptr));
+        }
+        return;
+    }
     interfaces.clear();
 }
 
@@ -136,12 +150,16 @@ u32 D3D11Manager::set_private_data_interface(
     }
     // Finish every mutation before any Release. A NULL interface stays as a
     // NULL entry (measured: Get then answers S_OK, pointer-sized).
-    auto& held = m_private_data_interfaces[owner];
+    PrivateInterface installed = own_private_interface(interface_ptr);
     PrivateInterface previous;
-    if (const auto existing = held.find(name); existing != held.end()) {
-        previous = std::move(existing->second);
+    {
+        const d3d11::LeafLock::Guard lock(m_private_data_interfaces_lock);
+        auto& held = m_private_data_interfaces[owner];
+        if (const auto existing = held.find(name); existing != held.end()) {
+            previous = std::move(existing->second);
+        }
+        held.insert_or_assign(name, std::move(installed));
     }
-    held.insert_or_assign(name, own_private_interface(interface_ptr));
     // The two share one GUID namespace, so installing an interface drops any
     // bytes under the same GUID.
     private_data.erase(name);
@@ -162,14 +180,18 @@ u32 D3D11Manager::set_private_data(
     // Learn: private data and private *interfaces* share one GUID namespace, so
     // setting or clearing by GUID drops whichever the GUID held.
     const auto drop_interface = [&]() {
-        auto held = m_private_data_interfaces.find(owner);
-        if (held == m_private_data_interfaces.end()) return false;
-        const auto existing = held->second.find(name);
-        if (existing == held->second.end()) return false;
-        auto previous = std::move(existing->second);
-        held->second.erase(existing);
-        if (held->second.empty()) m_private_data_interfaces.erase(held);
-        previous.reset();
+        PrivateInterface previous;
+        {
+            const d3d11::LeafLock::Guard lock(m_private_data_interfaces_lock);
+            auto held = m_private_data_interfaces.find(owner);
+            if (held == m_private_data_interfaces.end()) return false;
+            const auto existing = held->second.find(name);
+            if (existing == held->second.end()) return false;
+            previous = std::move(existing->second);
+            held->second.erase(existing);
+            if (held->second.empty()) m_private_data_interfaces.erase(held);
+        }
+        previous.reset();  // the guest Release, after the lock
         return true;
     };
     if (data_address == 0) {
@@ -203,10 +225,21 @@ u32 D3D11Manager::get_private_data(
     }
     // Learn: GetPrivateData on a GUID holding an interface writes the pointer
     // and AddRefs it; the required size is one pointer.
-    const auto held_by = m_private_data_interfaces.find(owner);
-    if (held_by != m_private_data_interfaces.end()) {
-        const auto held = held_by->second.find(name);
-        if (held != held_by->second.end()) {
+    PrivateInterface lease;
+    bool has_interface = false;
+    {
+        const d3d11::LeafLock::Guard lock(m_private_data_interfaces_lock);
+        if (const auto held_by = m_private_data_interfaces.find(owner);
+            held_by != m_private_data_interfaces.end()) {
+            if (const auto held = held_by->second.find(name);
+                held != held_by->second.end()) {
+                lease = held->second;
+                has_interface = true;
+            }
+        }
+    }
+    {
+        if (has_interface) {
             const u32 pointer_size = m_is_64bit ? 8u : 4u;
             const auto capacity = m.read_u32(size_address);
             (void)m.write_u32(size_address, pointer_size);
@@ -214,7 +247,6 @@ u32 D3D11Manager::get_private_data(
             if (capacity.is_err() || capacity.value() < pointer_size) {
                 return kDxgiErrorMoreData;
             }
-            const auto lease = held->second;
             const GuestAddr interface_ptr = *lease;
             if (m.write_ptr(data_address, interface_ptr).is_err()) {
                 return d3d11::E_INVALIDARG;
@@ -247,4 +279,4 @@ u32 D3D11Manager::get_private_data(
     return d3d11::S_OK;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

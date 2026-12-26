@@ -17,6 +17,7 @@
 #import <objc/runtime.h>
 #include "windowing/model/message_box_layout.hpp"
 #include "windowing/model/diag_flags.hpp"
+#include "windowing/windowing_switches.hpp"
 #include "windowing/cocoa/objc_helpers.h"
 #include "windowing/cocoa/cocoa_control_delegates.h"
 #include "windowing/cocoa/cocoa_bridge.hpp"
@@ -70,7 +71,7 @@ VoidResult CocoaBridge::create_window(HWND hwnd, const WindowData& data) {
     // A WS_POPUP + WS_EX_TRANSPARENT top-level window is a click-through
     // overlay. A tooltip is one. It does get a native window: the
     // guest paints it, and with CreateDIBSection returning an intact 64-bit
-    // bits pointer that paint now lands. What it must NOT get is AppKit's
+    // bits pointer that paint now lands. What it must not get is AppKit's
     // opaque window plate (see apply_overlay_appearance), which is what showed
     // as an empty white rectangle for as long as the DIB pointer was corrupt
     // and nothing was ever drawn into it.
@@ -78,7 +79,7 @@ VoidResult CocoaBridge::create_window(HWND hwnd, const WindowData& data) {
     // VITREO_OVERLAY_WINDOW=0 suppresses the native window entirely, which is
     // only a diagnostic: it hides the tooltip rather than drawing it.
     if (guest_window_is_click_through_overlay(data.style, data.ex_style) &&
-        !environment_flag_enabled("VITREO_OVERLAY_WINDOW", true)) {
+        !switches::windowing::overlay_window.read_now()) {
         VITREO_TRACE("[cocoa] hwnd=0x%x click-through overlay -> no native "
                      "window\n", hwnd);
         return result;
@@ -87,7 +88,7 @@ VoidResult CocoaBridge::create_window(HWND hwnd, const WindowData& data) {
         // Direct CocoaBridge users may not have the PE runner's early
         // process/menu setup. Preserve the same ordering before
         // sharedApplication is called.
-        if (!m_app_initialized && !data.title.empty()) {
+        if (!m_app_initialized && !data.title.empty() && !main_bundle_names_application()) {
             set_process_application_name(to_nsstring(data.title));
         }
         ensure_app_initialized();
@@ -102,6 +103,7 @@ VoidResult CocoaBridge::create_window(HWND hwnd, const WindowData& data) {
             const HWND host = family_presentation_hwnd(data.owner);
             if (host != NULL_HWND && host != hwnd) {
                 add_container_view(host, hwnd, data);
+                m_embedded_owned_dialogs.insert(hwnd);
                 return;
             }
         }
@@ -266,7 +268,8 @@ VoidResult CocoaBridge::create_window(HWND hwnd, const WindowData& data) {
 
         // Set macOS app name from the FIRST non-child window title only.
         // Subsequent windows (dialogs, popups) must not overwrite the app name.
-        if (!m_app_name_set && !(data.style & WS::CHILD) && !data.title.empty()) {
+        if (!m_app_name_set && !(data.style & WS::CHILD) && !data.title.empty() &&
+            !main_bundle_names_application()) {
             m_app_name_set = true;
             NSString* title_ns = to_nsstring(data.title);
             [[NSProcessInfo processInfo] setValue:title_ns forKey:@"processName"];
@@ -318,6 +321,33 @@ VoidResult CocoaBridge::create_window(HWND hwnd, const WindowData& data) {
     return result;
 }
 
+void CocoaBridge::close_native_window(void* ns_window, bool in_space_transition) {
+    auto* win = reinterpret_cast<NSWindow*>(ns_window);
+    if (in_space_transition) {
+        // A game that makes a new window for each display mode destroys the
+        // old one while its Space still forms. AppKit puts a window closed
+        // then back on screen when the transition ends, with nobody left to
+        // close it: show nothing now and close it at the end.
+        [win setAlphaValue:0.0];
+        [win setIgnoresMouseEvents:YES];
+        VtrClosingSpaceWindow* closer = [[VtrClosingSpaceWindow alloc] init];
+        closer.bridge = this;
+        m_closing_space_windows.push_back((void*)closer);
+        [win setDelegate:closer];
+        return;
+    }
+    // orderOut + close: releasedWhenClosed is no, but AppKit drops its
+    // on-screen retain once the window is ordered out -- enough to make
+    // wizard dialogs disappear while the host process stays up.
+    [win orderOut:nil];
+    [win close];
+}
+
+void CocoaBridge::on_closing_space_window_done(void* closer) {
+    std::erase(m_closing_space_windows, closer);
+    retry_waiting_spaces();
+}
+
 void CocoaBridge::destroy_window(HWND hwnd) {
     // Windows drops capture when the capturing window goes away. Without this
     // a stale capture would keep routing every mouse message to a dead HWND,
@@ -325,7 +355,6 @@ void CocoaBridge::destroy_window(HWND hwnd) {
     if (m_mouse_capture_hwnd.load(std::memory_order_acquire) == hwnd) {
         m_mouse_capture_hwnd.store(NULL_HWND, std::memory_order_release);
     }
-    m_mouse_tracking.erase(hwnd);
     hide_tooltip(hwnd);
     vtr_run_on_main_sync(^{
         finish_native_window_resize(hwnd);
@@ -340,15 +369,28 @@ void CocoaBridge::destroy_window(HWND hwnd) {
                 if (it->second.ns_delegate)
                     ((VtrWindowDelegate*)it->second.ns_delegate).bridge = nullptr;
                 [win setDelegate:nil];
-                // orderOut + close: releasedWhenClosed is NO, but AppKit drops its
-                // on-screen retain once the window is ordered out — enough to make
-                // wizard dialogs disappear while the host process stays up.
-                [win orderOut:nil];
-                [win close];
+                close_native_window(win, it->second.space_transition);
                 it->second.ns_window = nullptr;
             }
             it->second.ns_delegate = nullptr;
             it->second.button_handlers.clear();
+            // A top-level window of a system control class owns a control
+            // view under its own HWND (bind_toplevel_control); it goes with
+            // the window.
+            m_embedded_owned_dialogs.erase(hwnd);
+            if (m_controls.erase(hwnd) != 0) {
+                m_controls_hidden_by_guest.erase(hwnd);
+                m_transparent_children.erase(hwnd);
+                m_paint_over_statics.erase(hwnd);
+                m_control_state.erase(hwnd);
+                m_control_colors.erase(hwnd);
+                m_control_order.erase(hwnd);
+                m_tab_order.erase(hwnd);
+                m_pending_static_mnemonic.erase(hwnd);
+                m_listbox_items.erase(hwnd);
+                m_listbox_selection.erase(hwnd);
+                m_listview_items.erase(hwnd);
+            }
             m_mnemonics.erase(hwnd);
             m_presentation_views.erase(hwnd);
             forget_presentation_view_state(hwnd);
@@ -375,6 +417,9 @@ void CocoaBridge::destroy_window(HWND hwnd) {
             }
             const HWND owner = it->second.owner;
             m_windows.erase(it);
+            if (m_window_menu_bars.contains(hwnd)) {
+                store_menu_bar(hwnd, Win32MenuBar{});
+            }
             (void)refresh_cursor_clip_state();
             if (owner != NULL_HWND) owned_visibility_changed(owner, false, true);
             return;
@@ -415,9 +460,11 @@ void CocoaBridge::destroy_window(HWND hwnd) {
 
         forget_common_control(hwnd);
         m_controls.erase(hwnd);
+        m_embedded_owned_dialogs.erase(hwnd);
 
         m_controls_hidden_by_guest.erase(hwnd);
         m_transparent_children.erase(hwnd);
+        m_paint_over_statics.erase(hwnd);
         m_hosted_peer_children.erase(hwnd);
         m_hosted_peer_present_sized.erase(hwnd);
         m_hosted_peer_parents.erase(hwnd);
@@ -441,12 +488,12 @@ void CocoaBridge::destroy_window(HWND hwnd) {
         m_listbox_items.erase(hwnd);
         m_listbox_selection.erase(hwnd);
         m_listview_items.erase(hwnd);
-        m_tab_controls.erase(hwnd);
         for (HWND child_hwnd : descendants) {
             forget_common_control(child_hwnd);
         m_controls.erase(child_hwnd);
             m_controls_hidden_by_guest.erase(child_hwnd);
             m_transparent_children.erase(child_hwnd);
+            m_paint_over_statics.erase(child_hwnd);
             m_hosted_peer_children.erase(child_hwnd);
             m_hosted_peer_present_sized.erase(child_hwnd);
             m_hosted_peer_parents.erase(child_hwnd);
@@ -470,7 +517,6 @@ void CocoaBridge::destroy_window(HWND hwnd) {
             m_listbox_items.erase(child_hwnd);
             m_listbox_selection.erase(child_hwnd);
             m_listview_items.erase(child_hwnd);
-            m_tab_controls.erase(child_hwnd);
         }
     });
 }
@@ -536,7 +582,6 @@ void CocoaBridge::destroy_all_windows() {
             m_listbox_items.clear();
             m_listbox_selection.clear();
             m_listview_items.clear();
-            m_tab_controls.clear();
 
             VITREO_TRACE("[cocoa] destroy_all_windows: closed %zu top-level "
                          "window(s)\n",

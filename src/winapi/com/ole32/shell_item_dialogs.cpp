@@ -9,6 +9,7 @@
 #include "winapi/core/thunk_registry.hpp"
 #include "winapi/ui/comdlg32/comdlg32.hpp"
 #include "windowing/cocoa/cocoa_bridge.hpp"
+#include "vitreo/case_fold.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -20,8 +21,9 @@
 #include <sys/param.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <vitreo/winapi/hresult.hpp>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline ole32 {
 
 namespace {
 
@@ -40,8 +42,9 @@ constexpr Guid IID_ISHELLITEM{0x43826D1Eu, 0xE718u, 0x42EEu, {0xBC, 0x55, 0xA1, 
 constexpr Guid IID_ISHELLITEM2{0x7E9FB0D3u, 0x919Fu, 0x4307u, {0xAB, 0x2E, 0x9B, 0x18, 0x60, 0x31, 0x0C, 0x93}};
 constexpr Guid IID_ISHELLITEMARRAY{0xB63EA76Du, 0x1F85u, 0x456Fu, {0xA1, 0x9C, 0x48, 0x15, 0x9E, 0xFA, 0x85, 0x8B}};
 
-constexpr u32 S_OK = 0, S_FALSE = 1;
-constexpr u32 E_UNEXPECTED = 0x8000FFFFu;
+using hresult::S_OK;
+using hresult::S_FALSE;
+using hresult::E_UNEXPECTED;
 constexpr u32 HRESULT_CANCELLED = 0x800704C7u;        // HRESULT_FROM_WIN32(ERROR_CANCELLED)
 constexpr u32 HRESULT_FILE_NOT_FOUND = 0x80070002u;  // HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)
 constexpr u32 MK_E_NOOBJECT = 0x800401E5u;
@@ -97,11 +100,6 @@ std::string parent_of(const std::string& path) {
     const auto slash = path.find_last_of('\\');
     if (slash == std::string::npos) return {};
     return slash == 2 ? path.substr(0, 3) : path.substr(0, slash);
-}
-
-std::string lower(std::string text) {
-    for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return text;
 }
 
 std::string file_url(const std::string& path) {
@@ -276,7 +274,7 @@ u32 ShellItemDialogs::attributes_of(const std::string& path) const {
         }
     } else {
         attributes |= SFGAO_STREAM;
-        if (lower(leaf_of(path)).ends_with(".lnk")) attributes |= SFGAO_LINK;
+        if (ascii_to_lower(leaf_of(path)).ends_with(".lnk")) attributes |= SFGAO_LINK;
     }
     if ((st.st_mode & S_IWUSR) == 0) attributes |= SFGAO_READONLY;
     if ((st.st_flags & UF_HIDDEN) != 0) attributes |= SFGAO_HIDDEN;
@@ -342,6 +340,24 @@ constexpr std::string_view kSaveExtra[] = {
     "Vitreo_FileDialog_SetSaveAsItem", "Vitreo_FileDialog_SetProperties",
     "Vitreo_FileDialog_SetCollectedProperties", "Vitreo_FileDialog_GetProperties",
     "Vitreo_FileDialog_ApplyProperties",
+};
+// IFileDialogCustomize (ShObjIdl_core.h vtable order).
+constexpr std::string_view kCustomizeMethods[] = {
+    "Vitreo_FileDialogCustomize_QueryInterface", "Vitreo_FileDialogCustomize_AddRef",
+    "Vitreo_FileDialogCustomize_Release", "Vitreo_FileDialogCustomize_EnableOpenDropDown",
+    "Vitreo_FileDialogCustomize_AddMenu", "Vitreo_FileDialogCustomize_AddPushButton",
+    "Vitreo_FileDialogCustomize_AddComboBox", "Vitreo_FileDialogCustomize_AddRadioButtonList",
+    "Vitreo_FileDialogCustomize_AddCheckButton", "Vitreo_FileDialogCustomize_AddEditBox",
+    "Vitreo_FileDialogCustomize_AddSeparator", "Vitreo_FileDialogCustomize_AddText",
+    "Vitreo_FileDialogCustomize_SetControlLabel", "Vitreo_FileDialogCustomize_GetControlState",
+    "Vitreo_FileDialogCustomize_SetControlState", "Vitreo_FileDialogCustomize_GetEditBoxText",
+    "Vitreo_FileDialogCustomize_SetEditBoxText", "Vitreo_FileDialogCustomize_GetCheckButtonState",
+    "Vitreo_FileDialogCustomize_SetCheckButtonState", "Vitreo_FileDialogCustomize_AddControlItem",
+    "Vitreo_FileDialogCustomize_RemoveControlItem", "Vitreo_FileDialogCustomize_RemoveAllControlItems",
+    "Vitreo_FileDialogCustomize_GetControlItemState", "Vitreo_FileDialogCustomize_SetControlItemState",
+    "Vitreo_FileDialogCustomize_GetSelectedControlItem", "Vitreo_FileDialogCustomize_SetSelectedControlItem",
+    "Vitreo_FileDialogCustomize_StartVisualGroup", "Vitreo_FileDialogCustomize_EndVisualGroup",
+    "Vitreo_FileDialogCustomize_MakeProminent", "Vitreo_FileDialogCustomize_SetControlItemText",
 };
 constexpr std::string_view kItemMethods[] = {
     "Vitreo_ShellItem_QueryInterface", "Vitreo_ShellItem_AddRef",
@@ -465,9 +481,35 @@ u32 ShellItemDialogs::dialog_query_interface(Marshaler& m) {
         (void)m.write_ptr(out, self);
         return S_OK;
     }
+    if (guid_equal(id, IID_IFILEDIALOGCUSTOMIZE)) {
+        // A tear-off with the dialog's identity and reference count
+        // (file_dialog_customize_probe: same IUnknown, other pointer,
+        // releasing it leaves the dialog's reference).
+        GuestAddr tear_off = 0;
+        {
+            std::lock_guard lock(m_mutex);
+            tear_off = dialog->customize;
+            if (tear_off == 0 && !m_free_customizers.empty()) {
+                tear_off = m_free_customizers.back();
+                m_free_customizers.pop_back();
+            }
+        }
+        if (tear_off == 0) tear_off = m_com.allocate_builtin_object(m, kCustomizeMethods);
+        if (tear_off == 0) {
+            (void)m.write_ptr(out, 0);
+            return E_OUTOFMEMORY;
+        }
+        {
+            std::lock_guard lock(m_mutex);
+            dialog->customize = tear_off;
+            m_customizers[tear_off] = self;
+            ++dialog->refs;
+        }
+        (void)m.write_ptr(out, tear_off);
+        return S_OK;
+    }
     // Windows answers these too (file_dialog_probe "answers"); Vitreo has no
-    // custom controls, second-generation options, site or owner window yet.
-    if (guid_equal(id, IID_IFILEDIALOGCUSTOMIZE)) unimplemented_once("FileDialog: IFileDialogCustomize");
+    // second-generation options, site or owner window yet.
     if (guid_equal(id, IID_IFILEDIALOG2)) unimplemented_once("FileDialog: IFileDialog2");
     if (guid_equal(id, IID_IOBJECTWITHSITE)) unimplemented_once("FileDialog: IObjectWithSite");
     if (guid_equal(id, IID_IOLEWINDOW)) unimplemented_once("FileDialog: IOleWindow");
@@ -491,6 +533,10 @@ u32 ShellItemDialogs::dialog_release(Marshaler& m) {
         remaining = dialog->refs > 0 ? --dialog->refs : 0;
         if (remaining == 0) {
             sinks = std::move(dialog->sinks);
+            if (dialog->customize != 0) {
+                m_customizers.erase(dialog->customize);
+                m_free_customizers.push_back(dialog->customize);
+            }
             m_dialogs.erase(self);
             (dialog->save ? m_free_save_dialogs : m_free_open_dialogs).push_back(self);
         }
@@ -790,11 +836,35 @@ u32 ShellItemDialogs::dialog_show(Marshaler& m) {
             request.extensions = spec_extensions(dialog->types[index - 1].second);
         }
         sinks = dialog->sinks;
+        // IFileDialogCustomize controls: the visible ones (CDCS_VISIBLE) go
+        // to the panel's accessory view.
+        using BridgeKind = windowing::CocoaBridge::ItemDialogRequest::ControlKind;
+        for (const auto& c : dialog->controls) {
+            if (!(c.state & 0x2)) continue;
+            windowing::CocoaBridge::ItemDialogRequest::Control out;
+            out.kind = static_cast<BridgeKind>(static_cast<int>(c.kind));
+            out.id = c.id;
+            out.label = c.label;
+            out.enabled = (c.state & 0x1) != 0;
+            out.checked = c.checked;
+            for (const auto& it : c.items)
+                if (it.state & 0x2) out.items.emplace_back(it.id, it.label);
+            out.selected = c.selected ? static_cast<i64>(*c.selected) : -1;
+            if (!c.selected && c.kind == ControlKind::OpenDropDown && !c.items.empty())
+                out.selected = c.items.front().id;
+            out.group = c.group;
+            out.prominent = c.prominent;
+            request.controls.push_back(std::move(out));
+        }
+    }
+    if (!request.controls.empty() && !sinks.empty()) {
+        unimplemented_once("IFileDialogControlEvents (OnItemSelected/OnButtonClicked/OnCheckButtonToggled/"
+                           "OnControlActivating) are not delivered while the panel is open");
     }
     if (capsule::Vfs* vfs = m_com.vfs()) {
         if (request.initial_dir.empty()) request.initial_dir = host_path(vfs->cwd()).value_or("");
         // The capsule is isolated: the panel offers only what the guest's
-        // drives contain (user decision, 2026-10-26).
+        // drives contain.
         for (char drive : vfs->mounted_drives()) {
             if (auto root = host_path(std::string(1, drive) + ":\\")) {
                 request.allowed_roots.push_back(*root);
@@ -820,6 +890,21 @@ u32 ShellItemDialogs::dialog_show(Marshaler& m) {
     }
     for (;;) {
         const auto chosen = bridge->show_item_dialog(request);
+        {
+            // The controls keep what the user set, whether or not the
+            // dialog was cancelled; the caller reads them after Show.
+            std::lock_guard lock(m_mutex);
+            for (const auto& value : chosen.controls) {
+                for (auto& c : dialog->controls) {
+                    if (c.id != value.id) continue;
+                    if (c.kind == ControlKind::CheckButton) {
+                        if ((c.checked != 0) != (value.checked != 0)) c.checked = value.checked;
+                    }
+                    else if (c.kind == ControlKind::EditBox) c.label = value.text;
+                    else if (value.selected >= 0) c.selected = static_cast<u32>(value.selected);
+                }
+            }
+        }
         if (!chosen.ok) return finish(HRESULT_CANCELLED);
         std::vector<std::string> paths;
         bool outside = false;
@@ -860,6 +945,325 @@ u32 ShellItemDialogs::dialog_show(Marshaler& m) {
         return finish(S_OK);
     }
 }
+
+
+// -----------------------------------------------------------------------------
+// IFileDialogCustomize (file_dialog_customize_probe{32,64}.expected: open and
+// save dialogs, x86 and x64 all measured alike)
+// -----------------------------------------------------------------------------
+
+namespace {
+constexpr u32 CDCS_ENABLEDVISIBLE = 0x3;
+using Kind = ShellItemDialogs::ControlKind;
+bool has_items(Kind k) {
+    return k == Kind::ComboBox || k == Kind::RadioList || k == Kind::Menu || k == Kind::OpenDropDown;
+}
+} // namespace
+
+std::shared_ptr<ShellItemDialogs::Dialog> ShellItemDialogs::customize_dialog(GuestAddr self,
+                                                                            GuestAddr* dialog_object) {
+    std::lock_guard lock(m_mutex);
+    const auto owner = m_customizers.find(self);
+    if (owner == m_customizers.end()) return nullptr;
+    const auto found = m_dialogs.find(owner->second);
+    if (found == m_dialogs.end()) return nullptr;
+    if (dialog_object) *dialog_object = owner->second;
+    return found->second;
+}
+
+#define FIND_CUSTOMIZE(m)                                                 \
+    const auto dialog = customize_dialog((m).arg_ptr(0));                 \
+    if (!dialog) return com::E_INVALIDARG;                                \
+    std::lock_guard lock_(m_mutex);                                       \
+    const auto find_control = [&](u32 id) -> Control* {                   \
+        for (auto& c : dialog->controls) if (c.id == id) return &c;       \
+        return nullptr;                                                   \
+    }
+
+u32 ShellItemDialogs::customize_query_interface(Marshaler& m) {
+    // The tear-off answers for its dialog (same identity).
+    GuestAddr object = 0;
+    if (!customize_dialog(m.arg_ptr(0), &object)) return com::E_INVALIDARG;
+    const GuestAddr iid_ptr = m.arg_ptr(1);
+    const GuestAddr out = m.arg_ptr(2);
+    if (out == 0) return com::E_POINTER;
+    if (iid_ptr == 0) return com::E_INVALIDARG;
+    const auto iid = m.read_struct<Guid>(iid_ptr);
+    if (iid.is_err()) return com::E_INVALIDARG;
+    if (guid_equal(iid.value(), IID_IFILEDIALOGCUSTOMIZE)) {
+        (void)customize_add_ref(m);
+        (void)m.write_ptr(out, m.arg_ptr(0));
+        return S_OK;
+    }
+    // Every other interface is the dialog's own.
+    std::shared_ptr<Dialog> dialog;
+    {
+        std::lock_guard lock(m_mutex);
+        dialog = m_dialogs[object];
+    }
+    const Guid& id = iid.value();
+    if (guid_equal(id, IID_IUNKNOWN) || guid_equal(id, IID_IMODALWINDOW) || guid_equal(id, IID_IFILEDIALOG) ||
+        guid_equal(id, dialog->save ? IID_IFILESAVEDIALOG : IID_IFILEOPENDIALOG)) {
+        {
+            std::lock_guard lock(m_mutex);
+            ++dialog->refs;
+        }
+        (void)m.write_ptr(out, object);
+        return S_OK;
+    }
+    (void)m.write_ptr(out, 0);
+    return com::E_NOINTERFACE;
+}
+
+u32 ShellItemDialogs::customize_add_ref(Marshaler& m) {
+    const auto dialog = customize_dialog(m.arg_ptr(0));
+    if (!dialog) return 0;
+    std::lock_guard lock(m_mutex);
+    return ++dialog->refs;
+}
+
+u32 ShellItemDialogs::customize_release(Marshaler& m) {
+    GuestAddr object = 0;
+    if (!customize_dialog(m.arg_ptr(0), &object)) return 0;
+    // The reference count is the dialog's (release customize=1, dialog=0).
+    std::shared_ptr<Dialog> dialog;
+    std::vector<Sink> sinks;
+    u32 remaining = 0;
+    {
+        std::lock_guard lock(m_mutex);
+        dialog = m_dialogs[object];
+        remaining = dialog->refs > 0 ? --dialog->refs : 0;
+        if (remaining == 0) {
+            sinks = std::move(dialog->sinks);
+            m_customizers.erase(dialog->customize);
+            m_free_customizers.push_back(dialog->customize);
+            m_dialogs.erase(object);
+            (dialog->save ? m_free_save_dialogs : m_free_open_dialogs).push_back(object);
+        }
+    }
+    for (const Sink& sink : sinks) {
+        const u64 args[1] = {sink.events};
+        (void)m_com.call_guest_slot(m, sink.events, 2, args, 1);
+    }
+    return remaining;
+}
+
+u32 ShellItemDialogs::customize_add(Marshaler& m, ControlKind kind, bool has_label, bool has_bool) {
+    const u32 id = static_cast<u32>(m.arg(1));
+    std::string label;
+    if (has_label) {
+        const GuestAddr text = m.arg_ptr(2);
+        if (text == 0) return com::E_INVALIDARG;   // add_check_11_null_label, add_edit_21_null
+        label = m.read_wide_string(text).value_or("");
+    }
+    const u32 checked = has_bool ? static_cast<u32>(m.arg(3)) : 0u;
+    FIND_CUSTOMIZE(m);
+    // An ID already in use, a second open drop-down, or a group inside a
+    // group: E_UNEXPECTED (add_check_10_dup, open_dropdown_101_again,
+    // start_group_92_nested).
+    if (find_control(id)) return E_UNEXPECTED;
+    if (kind == ControlKind::OpenDropDown) {
+        for (const auto& c : dialog->controls) if (c.kind == ControlKind::OpenDropDown) return E_UNEXPECTED;
+    }
+    if (kind == ControlKind::VisualGroup && dialog->open_group != 0) return E_UNEXPECTED;
+    Control c;
+    c.kind = kind;
+    c.id = id;
+    c.label = std::move(label);
+    c.checked = checked;
+    c.state = CDCS_ENABLEDVISIBLE;
+    c.group = kind == ControlKind::VisualGroup ? 0 : dialog->open_group;
+    dialog->controls.push_back(std::move(c));
+    if (kind == ControlKind::VisualGroup) dialog->open_group = id + 1;
+    return S_OK;
+}
+
+u32 ShellItemDialogs::customize_end_visual_group(Marshaler& m) {
+    FIND_CUSTOMIZE(m);
+    (void)find_control;
+    if (dialog->open_group == 0) return E_UNEXPECTED;   // end_group_again
+    dialog->open_group = 0;
+    return S_OK;
+}
+
+u32 ShellItemDialogs::customize_set_control_label(Marshaler& m) {
+    const GuestAddr text = m.arg_ptr(2);
+    const std::string label = text ? m.read_wide_string(text).value_or("") : std::string{};
+    FIND_CUSTOMIZE(m);
+    Control* c = find_control(static_cast<u32>(m.arg(1)));
+    if (!c || text == 0) return com::E_INVALIDARG;   // set_label_99
+    c->label = label;
+    return S_OK;
+}
+
+u32 ShellItemDialogs::customize_get_control_state(Marshaler& m) {
+    const GuestAddr out = m.arg_ptr(2);
+    FIND_CUSTOMIZE(m);
+    Control* c = find_control(static_cast<u32>(m.arg(1)));
+    if (!c || out == 0) return com::E_INVALIDARG;   // get_state_99 / _null: untouched
+    (void)m.write_u32(out, c->state);
+    return S_OK;
+}
+
+u32 ShellItemDialogs::customize_set_control_state(Marshaler& m) {
+    FIND_CUSTOMIZE(m);
+    Control* c = find_control(static_cast<u32>(m.arg(1)));
+    if (!c) return com::E_INVALIDARG;
+    c->state = static_cast<u32>(m.arg(2)) & CDCS_ENABLEDVISIBLE;   // set_state_10_7 -> 3
+    return S_OK;
+}
+
+u32 ShellItemDialogs::customize_get_edit_box_text(Marshaler& m) {
+    const GuestAddr out = m.arg_ptr(2);
+    std::string text;
+    {
+        FIND_CUSTOMIZE(m);
+        Control* c = find_control(static_cast<u32>(m.arg(1)));
+        if (!c || out == 0) return com::E_INVALIDARG;
+        if (c->kind != ControlKind::EditBox) return com::E_NOTIMPL;   // get_edit_10_wrongkind: untouched
+        text = c->label;
+    }
+    return write_task_string(m, out, text);
+}
+
+u32 ShellItemDialogs::customize_set_edit_box_text(Marshaler& m) {
+    const GuestAddr text = m.arg_ptr(2);
+    const std::string value = text ? m.read_wide_string(text).value_or("") : std::string{};
+    FIND_CUSTOMIZE(m);
+    Control* c = find_control(static_cast<u32>(m.arg(1)));
+    if (!c) return com::E_INVALIDARG;
+    if (c->kind != ControlKind::EditBox) return com::E_NOTIMPL;
+    if (text == 0) return com::E_INVALIDARG;
+    c->label = value;
+    return S_OK;
+}
+
+u32 ShellItemDialogs::customize_get_check_button_state(Marshaler& m) {
+    const GuestAddr out = m.arg_ptr(2);
+    FIND_CUSTOMIZE(m);
+    Control* c = find_control(static_cast<u32>(m.arg(1)));
+    if (!c || out == 0) return com::E_INVALIDARG;   // get_check_99, get_check_null
+    if (c->kind != ControlKind::CheckButton) return com::E_NOTIMPL;
+    (void)m.write_u32(out, c->checked);
+    return S_OK;
+}
+
+u32 ShellItemDialogs::customize_set_check_button_state(Marshaler& m) {
+    FIND_CUSTOMIZE(m);
+    Control* c = find_control(static_cast<u32>(m.arg(1)));
+    if (!c) return com::E_INVALIDARG;
+    if (c->kind != ControlKind::CheckButton) return com::E_NOTIMPL;
+    c->checked = static_cast<u32>(m.arg(2));   // set_check_10_2 reads back 2
+    return S_OK;
+}
+
+u32 ShellItemDialogs::customize_add_control_item(Marshaler& m) {
+    const GuestAddr text = m.arg_ptr(3);
+    const std::string label = text ? m.read_wide_string(text).value_or("") : std::string{};
+    FIND_CUSTOMIZE(m);
+    Control* c = find_control(static_cast<u32>(m.arg(1)));
+    if (!c) return com::E_INVALIDARG;                          // add_item_99
+    if (!has_items(c->kind)) return com::E_NOINTERFACE;        // add_item_10_wrongkind
+    const u32 item = static_cast<u32>(m.arg(2));
+    if (text == 0) return com::E_INVALIDARG;
+    for (const auto& it : c->items) if (it.id == item) return com::E_INVALIDARG;   // add_item_30_2_dup
+    c->items.push_back(ControlItem{item, label, CDCS_ENABLEDVISIBLE});
+    return S_OK;
+}
+
+u32 ShellItemDialogs::customize_remove_control_item(Marshaler& m) {
+    FIND_CUSTOMIZE(m);
+    Control* c = find_control(static_cast<u32>(m.arg(1)));
+    if (!c) return com::E_INVALIDARG;
+    if (!has_items(c->kind)) return com::E_NOINTERFACE;
+    const u32 item = static_cast<u32>(m.arg(2));
+    for (auto it = c->items.begin(); it != c->items.end(); ++it) {
+        if (it->id != item) continue;
+        c->items.erase(it);
+        if (c->selected && *c->selected == item) c->selected.reset();   // get_selected_30_after_remove
+        return S_OK;
+    }
+    return com::E_INVALIDARG;   // remove_item_30_9
+}
+
+u32 ShellItemDialogs::customize_get_control_item_state(Marshaler& m) {
+    const GuestAddr out = m.arg_ptr(3);
+    FIND_CUSTOMIZE(m);
+    Control* c = find_control(static_cast<u32>(m.arg(1)));
+    if (!c || out == 0) return com::E_INVALIDARG;
+    if (!has_items(c->kind)) return com::E_NOINTERFACE;
+    for (const auto& it : c->items) {
+        if (it.id == static_cast<u32>(m.arg(2))) {
+            (void)m.write_u32(out, it.state);
+            return S_OK;
+        }
+    }
+    return com::E_INVALIDARG;   // get_item_state_30_9: untouched
+}
+
+u32 ShellItemDialogs::customize_set_control_item_state(Marshaler& m) {
+    FIND_CUSTOMIZE(m);
+    Control* c = find_control(static_cast<u32>(m.arg(1)));
+    if (!c) return com::E_INVALIDARG;
+    if (!has_items(c->kind)) return com::E_NOINTERFACE;
+    for (auto& it : c->items) {
+        if (it.id == static_cast<u32>(m.arg(2))) {
+            it.state = static_cast<u32>(m.arg(3)) & CDCS_ENABLEDVISIBLE;
+            return S_OK;
+        }
+    }
+    return com::E_INVALIDARG;
+}
+
+u32 ShellItemDialogs::customize_get_selected_control_item(Marshaler& m) {
+    const GuestAddr out = m.arg_ptr(2);
+    FIND_CUSTOMIZE(m);
+    Control* c = find_control(static_cast<u32>(m.arg(1)));
+    if (!c || out == 0) return com::E_INVALIDARG;              // get_selected_null
+    if (c->kind == ControlKind::Menu) return com::E_NOTIMPL;   // get_selected_50
+    if (!has_items(c->kind)) return com::E_NOINTERFACE;
+    // The open drop-down's default is its first item (get_selected_100);
+    // a combo box or radio list starts with none (E_FAIL, untouched).
+    if (!c->selected && c->kind == ControlKind::OpenDropDown && !c->items.empty()) {
+        (void)m.write_u32(out, c->items.front().id);
+        return S_OK;
+    }
+    if (!c->selected) return E_FAIL;
+    (void)m.write_u32(out, *c->selected);
+    return S_OK;
+}
+
+u32 ShellItemDialogs::customize_set_selected_control_item(Marshaler& m) {
+    FIND_CUSTOMIZE(m);
+    Control* c = find_control(static_cast<u32>(m.arg(1)));
+    if (!c) return com::E_INVALIDARG;
+    if (c->kind == ControlKind::Menu) return com::E_NOTIMPL;   // set_selected_50_1
+    if (!has_items(c->kind)) return com::E_NOINTERFACE;
+    const u32 item = static_cast<u32>(m.arg(2));
+    for (const auto& it : c->items) {
+        if (it.id == item) {
+            c->selected = item;
+            return S_OK;
+        }
+    }
+    return com::E_INVALIDARG;   // set_selected_30_9
+}
+
+u32 ShellItemDialogs::customize_make_prominent(Marshaler& m) {
+    FIND_CUSTOMIZE(m);
+    Control* c = find_control(static_cast<u32>(m.arg(1)));
+    // Learn: check buttons, push buttons, combo boxes and menus; anything
+    // else or an unknown ID is E_UNEXPECTED (prominent_20_edit, _99, _90_group).
+    if (!c || !(c->kind == ControlKind::CheckButton || c->kind == ControlKind::PushButton ||
+                c->kind == ControlKind::ComboBox || c->kind == ControlKind::Menu)) {
+        return E_UNEXPECTED;
+    }
+    for (auto& other : dialog->controls) other.prominent = false;
+    c->prominent = true;
+    return S_OK;
+}
+
+#undef FIND_CUSTOMIZE
 
 // -----------------------------------------------------------------------------
 // IShellItem
@@ -973,10 +1377,10 @@ u32 ShellItemDialogs::item_compare(Marshaler& m) {
     // Measured: equal -> S_OK/0; otherwise S_FALSE with the namespace order:
     // an ancestor first, and among siblings folders before files.
     int order = 0;
-    const std::string a = lower(path), b = lower(*other);
+    const std::string a = ascii_to_lower(path), b = ascii_to_lower(*other);
     if (a != b) {
-        if (a == lower(std::string(kThisPc))) order = -1;
-        else if (b == lower(std::string(kThisPc))) order = 1;
+        if (a == ascii_to_lower(std::string(kThisPc))) order = -1;
+        else if (b == ascii_to_lower(std::string(kThisPc))) order = 1;
         else if (b.rfind(a, 0) == 0) order = -1;
         else if (a.rfind(b, 0) == 0) order = 1;
         else {
@@ -991,7 +1395,7 @@ u32 ShellItemDialogs::item_compare(Marshaler& m) {
             const bool a_folder = (attributes_of(a_child) & SFGAO_FOLDER) != 0;
             const bool b_folder = (attributes_of(b_child) & SFGAO_FOLDER) != 0;
             if (a_folder != b_folder) order = a_folder ? -1 : 1;
-            else order = lower(a_child) < lower(b_child) ? -1 : 1;
+            else order = ascii_to_lower(a_child) < ascii_to_lower(b_child) ? -1 : 1;
         }
     }
     (void)m.write_u32(out, static_cast<u32>(order));
@@ -1133,6 +1537,54 @@ u32 ShellItemDialogs::create_item_from_parsing_name(Marshaler& m) {
     return S_OK;
 }
 
+u32 ShellItemDialogs::create_item_for_location(Marshaler& m, const std::string& location,
+                                               GuestAddr iid_ptr, GuestAddr out) {
+    if (out == 0) return com::E_INVALIDARG;
+    (void)m.write_ptr(out, 0);
+    if (iid_ptr == 0) return com::E_INVALIDARG;
+    const auto iid = m.read_struct<Guid>(iid_ptr);
+    if (iid.is_err()) return com::E_INVALIDARG;
+    if (!guid_equal(iid.value(), IID_IUNKNOWN) && !guid_equal(iid.value(), IID_ISHELLITEM)) {
+        if (guid_equal(iid.value(), IID_ISHELLITEM2)) unimplemented_once("ShellItem: IShellItem2");
+        return com::E_NOINTERFACE;
+    }
+    return create_shell_item_for_location(m, location, out);
+}
+
+u32 ShellItemDialogs::create_item_array_for_locations(Marshaler& m, const std::vector<std::string>& locations,
+                                                      GuestAddr out) {
+    if (out == 0) return com::E_INVALIDARG;
+    (void)m.write_ptr(out, 0);
+    std::vector<std::string> paths;
+    for (const std::string& location : locations) {
+        std::optional<std::string> path =
+            location == "shell:Drives" ? std::optional<std::string>(std::string(kThisPc)) : canonical_path(location);
+        if (!path) return HRESULT_FILE_NOT_FOUND;
+        paths.push_back(std::move(*path));
+    }
+    const GuestAddr object = new_array(m, std::move(paths));
+    if (object == 0) return E_OUTOFMEMORY;
+    (void)m.write_ptr(out, object);
+    return S_OK;
+}
+
+u32 ShellItemDialogs::create_shell_item_for_location(Marshaler& m, const std::string& location,
+                                                     GuestAddr out) {
+    if (out == 0) return com::E_INVALIDARG;
+    (void)m.write_ptr(out, 0);
+    std::optional<std::string> path;
+    if (location == "shell:Drives") {
+        path = std::string(kThisPc);
+    } else {
+        path = canonical_path(location);
+    }
+    if (!path) return HRESULT_FILE_NOT_FOUND;
+    const GuestAddr object = new_item(m, *path);
+    if (object == 0) return E_OUTOFMEMORY;
+    (void)m.write_ptr(out, object);
+    return S_OK;
+}
+
 // -----------------------------------------------------------------------------
 // Thunks
 // -----------------------------------------------------------------------------
@@ -1178,6 +1630,39 @@ void ShellItemDialogs::append_thunks(DllExports& exports) {
     add("Vitreo_FileDialog_GetProperties", 8, [this](Marshaler& m) { return dialog_property_store(m, "IFileSaveDialog::GetProperties"); });
     add("Vitreo_FileDialog_ApplyProperties", 20, [this](Marshaler& m) { return dialog_property_store(m, "IFileSaveDialog::ApplyProperties"); });
 
+    add("Vitreo_FileDialogCustomize_QueryInterface", 12, [this](Marshaler& m) { return customize_query_interface(m); });
+    add("Vitreo_FileDialogCustomize_AddRef", 4, [this](Marshaler& m) { return customize_add_ref(m); });
+    add("Vitreo_FileDialogCustomize_Release", 4, [this](Marshaler& m) { return customize_release(m); });
+    add("Vitreo_FileDialogCustomize_EnableOpenDropDown", 8, [this](Marshaler& m) { return customize_add(m, ControlKind::OpenDropDown, false, false); });
+    add("Vitreo_FileDialogCustomize_AddMenu", 12, [this](Marshaler& m) { return customize_add(m, ControlKind::Menu, true, false); });
+    add("Vitreo_FileDialogCustomize_AddPushButton", 12, [this](Marshaler& m) { return customize_add(m, ControlKind::PushButton, true, false); });
+    add("Vitreo_FileDialogCustomize_AddComboBox", 8, [this](Marshaler& m) { return customize_add(m, ControlKind::ComboBox, false, false); });
+    add("Vitreo_FileDialogCustomize_AddRadioButtonList", 8, [this](Marshaler& m) { return customize_add(m, ControlKind::RadioList, false, false); });
+    add("Vitreo_FileDialogCustomize_AddCheckButton", 16, [this](Marshaler& m) { return customize_add(m, ControlKind::CheckButton, true, true); });
+    add("Vitreo_FileDialogCustomize_AddEditBox", 12, [this](Marshaler& m) { return customize_add(m, ControlKind::EditBox, true, false); });
+    add("Vitreo_FileDialogCustomize_AddSeparator", 8, [this](Marshaler& m) { return customize_add(m, ControlKind::Separator, false, false); });
+    add("Vitreo_FileDialogCustomize_AddText", 12, [this](Marshaler& m) { return customize_add(m, ControlKind::Text, true, false); });
+    add("Vitreo_FileDialogCustomize_SetControlLabel", 12, [this](Marshaler& m) { return customize_set_control_label(m); });
+    add("Vitreo_FileDialogCustomize_GetControlState", 12, [this](Marshaler& m) { return customize_get_control_state(m); });
+    add("Vitreo_FileDialogCustomize_SetControlState", 12, [this](Marshaler& m) { return customize_set_control_state(m); });
+    add("Vitreo_FileDialogCustomize_GetEditBoxText", 12, [this](Marshaler& m) { return customize_get_edit_box_text(m); });
+    add("Vitreo_FileDialogCustomize_SetEditBoxText", 12, [this](Marshaler& m) { return customize_set_edit_box_text(m); });
+    add("Vitreo_FileDialogCustomize_GetCheckButtonState", 12, [this](Marshaler& m) { return customize_get_check_button_state(m); });
+    add("Vitreo_FileDialogCustomize_SetCheckButtonState", 12, [this](Marshaler& m) { return customize_set_check_button_state(m); });
+    add("Vitreo_FileDialogCustomize_AddControlItem", 16, [this](Marshaler& m) { return customize_add_control_item(m); });
+    add("Vitreo_FileDialogCustomize_RemoveControlItem", 12, [this](Marshaler& m) { return customize_remove_control_item(m); });
+    // Learn: "Not implemented." (remove_all_30: E_NOTIMPL).
+    add("Vitreo_FileDialogCustomize_RemoveAllControlItems", 8, [](Marshaler&) { return com::E_NOTIMPL; });
+    add("Vitreo_FileDialogCustomize_GetControlItemState", 16, [this](Marshaler& m) { return customize_get_control_item_state(m); });
+    add("Vitreo_FileDialogCustomize_SetControlItemState", 16, [this](Marshaler& m) { return customize_set_control_item_state(m); });
+    add("Vitreo_FileDialogCustomize_GetSelectedControlItem", 12, [this](Marshaler& m) { return customize_get_selected_control_item(m); });
+    add("Vitreo_FileDialogCustomize_SetSelectedControlItem", 12, [this](Marshaler& m) { return customize_set_selected_control_item(m); });
+    add("Vitreo_FileDialogCustomize_StartVisualGroup", 12, [this](Marshaler& m) { return customize_add(m, ControlKind::VisualGroup, true, false); });
+    add("Vitreo_FileDialogCustomize_EndVisualGroup", 4, [this](Marshaler& m) { return customize_end_visual_group(m); });
+    add("Vitreo_FileDialogCustomize_MakeProminent", 8, [this](Marshaler& m) { return customize_make_prominent(m); });
+    // Measured E_NOTIMPL for valid and invalid items alike (set_item_text_30_*).
+    add("Vitreo_FileDialogCustomize_SetControlItemText", 16, [](Marshaler&) { return com::E_NOTIMPL; });
+
     add("Vitreo_ShellItem_QueryInterface", 12, [this](Marshaler& m) { return item_query_interface(m); });
     add("Vitreo_ShellItem_AddRef", 4, [this](Marshaler& m) { return item_add_ref(m); });
     add("Vitreo_ShellItem_Release", 4, [this](Marshaler& m) { return item_release(m); });
@@ -1199,4 +1684,4 @@ void ShellItemDialogs::append_thunks(DllExports& exports) {
     add("Vitreo_ShellItemArray_EnumItems", 8, [this](Marshaler& m) { return array_unsupported(m, "IShellItemArray::EnumItems"); });
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::ole32

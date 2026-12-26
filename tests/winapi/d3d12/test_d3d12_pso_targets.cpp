@@ -77,14 +77,14 @@ constexpr u32 kD32 = DXGI_FORMAT_D32_FLOAT;
 class D3D12PsoTargetsTest : public ::testing::TestWithParam<std::tuple<bool, bool>> {
 public:
     void SetUp() override {
-        if (!graphics::MetalDevice::instance().available()) GTEST_SKIP() << "no Metal device";
+        if (!::vitreo::graphics::MetalDevice::instance().available()) GTEST_SKIP() << "no Metal device";
         ::setenv("VITREO_D3D12", "1", 1);
         if (!d3d12_enabled()) GTEST_SKIP() << "the D3D12 gate is off";
         x64 = std::get<0>(GetParam());
         sm = &kSm[std::get<1>(GetParam()) ? 1 : 0];
         ASSERT_TRUE(memory.map_region(kData, kDataSize, MemoryProtection::ReadWrite).is_ok());
         cpu.mode = x64 ? cpu::CpuMode::Long : cpu::CpuMode::Protected;
-        manager = std::make_unique<D3D12Manager>(memory, x64, graphics::MetalDevice::instance());
+        manager = std::make_unique<D3D12Manager>(memory, x64, ::vitreo::graphics::MetalDevice::instance());
         exports = create_d3d12_thunks(*manager);
         for (const auto& entry : exports.entries) by_name[entry.name] = &entry;
         D3D12Manager::MethodThunks thunks{};
@@ -178,7 +178,7 @@ public:
         }
         Marshaler m(memory);
         m.attach_cpu(cpu);
-        found->second->handler(m);
+        call_export(*found->second, m);
         return x64 ? cpu.gpr.rax : (cpu.gpr.rax & 0xFFFFFFFFull) | ((cpu.gpr.rdx & 0xFFFFFFFFull) << 32);
     }
 
@@ -193,8 +193,8 @@ public:
     }
     u32 hr(u64 v) const { return static_cast<u32>(v); }
 
-    GuestAddr iid(const GuidBytes& value) {
-        (void)memory.write_bytes(kIid, value.data(), value.size());
+    GuestAddr iid(const Guid& value) {
+        (void)memory.write_bytes(kIid, reinterpret_cast<const Byte*>(&value), sizeof(value));
         return kIid;
     }
     GuestAddr made(u64 v) { return hr(v) == S_OK ? read_ptr(kOut) : 0; }

@@ -56,6 +56,19 @@ bool DxbcTranslator::emit_vertex_capture_declarations() {
 }
 
 u32 DxbcTranslator::builtin_input(SpvBuiltIn builtin, const char* name) {
+    if (builtin == SpvBuiltIn::BaseInstance && m_options.vertex_cull_original_start) {
+        if (m_cull_original_start_var == 0) {
+            const u32 type = m_builder.emit_type_pointer(SpvStorageClass::Private, m_type_uint);
+            m_cull_original_start_var = m_builder.emit_variable(type, SpvStorageClass::Private);
+            m_builder.emit_name(m_cull_original_start_var, "vitreo_original_start_instance");
+        }
+        return m_cull_original_start_var;
+    }
+    if (vs_corner() && (builtin == SpvBuiltIn::VertexIndex ||
+                        builtin == SpvBuiltIn::BaseVertex ||
+                        builtin == SpvBuiltIn::InstanceIndex)) {
+        return corner_private_builtin(builtin);
+    }
     const auto found = m_builtin_inputs.find(static_cast<u32>(builtin));
     if (found != m_builtin_inputs.end()) return found->second;
     const u32 var =

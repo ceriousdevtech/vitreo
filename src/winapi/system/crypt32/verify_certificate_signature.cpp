@@ -15,7 +15,7 @@
 #include "winapi/system/crypt32/crypt32_internal.hpp"
 #include "x509_parse.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <CommonCrypto/CommonDigest.h>
 #include <Security/Security.h>
@@ -24,7 +24,7 @@
 #include <string>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline crypt32 {
 
 namespace {
 
@@ -162,7 +162,7 @@ bool make_host_key(const std::string& key_alg_oid,
 
 /// Map the certificate's signatureAlgorithm OID onto a SecKey algorithm.
 /// Returns nullptr for algorithms this path cannot check, so the caller can
-/// fail honestly instead of guessing.
+/// fail instead of guessing.
 SecKeyAlgorithm signature_algorithm_for(const std::string& oid) {
     if (oid == "1.2.840.113549.1.1.5")  return kSecKeyAlgorithmRSASignatureMessagePKCS1v15SHA1;
     // szOID_OIWSEC_sha1RSASign (wincrypt.h): the OIW name for the same
@@ -226,8 +226,6 @@ bool host_verify(const x509::ParsedCertificate& subject,
 
 }  // namespace
 
-namespace crypt32 {
-
 void impl_CertComparePublicKeyInfo(Marshaler& m) {
     constexpr u32 X509_ASN_ENCODING = 0x00000001u;
     constexpr u32 PKCS_7_ASN_ENCODING = 0x00010000u;
@@ -255,15 +253,31 @@ void impl_CertComparePublicKeyInfo(Marshaler& m) {
     m.set_return(equal ? 1u : 0u);
 }
 
-} // namespace crypt32
-
 bool certificate_signed_by(const x509::ParsedCertificate& subject,
                            const x509::ParsedCertificate& issuer) {
     return host_verify(subject, issuer.spki.algorithm.oid, issuer.spki.key);
 }
 
+bool crypt32::read_message_public_key_info(Marshaler& m, GuestAddr address,
+                                           x509::PublicKeyInfo& key) {
+    const auto oid = m.read_ptr(address);
+    if (oid.is_err()) return false;
+    if (oid.value() == 0) {
+        key = {};
+        return true;
+    }
+    PublicKeyInfo info;
+    if (!read_public_key_info(m, address, info)) return false;
+    key.algorithm.oid = std::move(info.algorithm_oid);
+    key.algorithm.parameters = std::move(info.algorithm_parameters);
+    key.key = std::move(info.public_key);
+    key.unused_bits = info.unused_bits;
+    return true;
+}
+
 bool verify_message_signature(const x509::PublicKeyInfo& key, std::string_view hash,
-                              std::span<const u8> message, std::span<const u8> signature) {
+                              std::span<const u8> message, std::span<const u8> signature,
+                              bool allow_bare_digest) {
     const bool ec = key.algorithm.oid == "1.2.840.10045.2.1";
     SecKeyAlgorithm algorithm = nullptr;
     if (hash == "SHA1") algorithm = ec ? kSecKeyAlgorithmECDSASignatureMessageX962SHA1
@@ -289,6 +303,32 @@ bool verify_message_signature(const x509::PublicKeyInfo& key, std::string_view h
         CFErrorRef error = nullptr;
         ok = SecKeyVerifySignature(host_key.key, algorithm, data, sig, &error);
         if (error) CFRelease(error);
+    }
+    if (!ok && allow_bare_digest && !ec && sig != nullptr) {
+        // PKCS#1 v1.5 block carrying the digest alone (no DigestInfo).
+        std::vector<u8> digest;
+        if (hash == "SHA1") {
+            digest.resize(CC_SHA1_DIGEST_LENGTH);
+            CC_SHA1(message.data(), static_cast<CC_LONG>(message.size()), digest.data());
+        } else if (hash == "SHA256") {
+            digest.resize(CC_SHA256_DIGEST_LENGTH);
+            CC_SHA256(message.data(), static_cast<CC_LONG>(message.size()), digest.data());
+        } else if (hash == "SHA384") {
+            digest.resize(CC_SHA384_DIGEST_LENGTH);
+            CC_SHA384(message.data(), static_cast<CC_LONG>(message.size()), digest.data());
+        } else if (hash == "SHA512") {
+            digest.resize(CC_SHA512_DIGEST_LENGTH);
+            CC_SHA512(message.data(), static_cast<CC_LONG>(message.size()), digest.data());
+        }
+        const SecKeyAlgorithm raw = kSecKeyAlgorithmRSASignatureDigestPKCS1v15Raw;
+        CFDataRef digest_data = digest.empty() ? nullptr
+            : CFDataCreate(kCFAllocatorDefault, digest.data(), static_cast<CFIndex>(digest.size()));
+        if (digest_data && SecKeyIsAlgorithmSupported(host_key.key, kSecKeyOperationTypeVerify, raw)) {
+            CFErrorRef error = nullptr;
+            ok = SecKeyVerifySignature(host_key.key, raw, digest_data, sig, &error);
+            if (error) CFRelease(error);
+        }
+        if (digest_data) CFRelease(digest_data);
     }
     if (data) CFRelease(data);
     if (sig) CFRelease(sig);
@@ -322,7 +362,7 @@ u32 Crypt32Manager::crypt_verify_certificate_signature_ex(Marshaler& m) {
         subject_der = der_from_blob(m, subject, is64);
     } else {
         // CRLs and OCSP responses are a different signed structure; report the
-        // honest "not handled" rather than a fabricated success.
+        // "not handled" rather than a fabricated success.
         set_last_error(error_codes::ERROR_NOT_SUPPORTED);
         VITREO_TRACE("[crypt32] CryptVerifyCertificateSignatureEx subject_type=%u"
                      " unsupported -> FALSE\n", subject_type);
@@ -385,4 +425,4 @@ u32 Crypt32Manager::crypt_verify_certificate_signature_ex(Marshaler& m) {
     return 1;
 }
 
-}  // namespace vitreo::winapi
+}  // namespace vitreo::winapi::crypt32

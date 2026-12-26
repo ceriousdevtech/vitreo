@@ -14,7 +14,7 @@ using namespace vitreo::cpu::jit::test;
 
 namespace {
 
-// MOV EAX, [EBX]  (8B 03) — 32-bit load through the linear path.
+// MOV EAX, [EBX]  (8B 03) -- 32-bit load through the linear path.
 TEST_F(JitLinearTest, Load32ValueMatchesInterpreter) {
     const u32 marker = 0xDEADBEEF;
     ASSERT_TRUE(m_memory->write_bytes(kData + 0x100,
@@ -35,7 +35,7 @@ TEST_F(JitLinearTest, Load32ValueMatchesInterpreter) {
     EXPECT_EQ(cpu.gpr.get32(EAX), marker);
 }
 
-// MOV [EBX], EAX  (89 03) — 32-bit store through the linear path.
+// MOV [EBX], EAX  (89 03) -- 32-bit store through the linear path.
 TEST_F(JitLinearTest, Store32WritesCorrectBytes) {
     std::vector<u8> code = {0x89, 0x03};  // MOV [EBX], EAX
     ASSERT_TRUE(m_memory->write_bytes(kCode, code.data(), code.size()));
@@ -283,7 +283,7 @@ TEST_F(JitLinearTest, Load8Load16Store8Store16) {
     const u32 seed = 0x11223344;
     ASSERT_TRUE(m_memory->write_bytes(kData + 0x40,
                                       reinterpret_cast<const u8*>(&seed), 4));
-    // MOVZX EAX, byte [EBX]  (0F B6 03) — load8 zero-extended.
+    // MOVZX EAX, byte [EBX]  (0F B6 03) -- load8 zero-extended.
     {
         std::vector<u8> code = {0x0F, 0xB6, 0x03};
         ASSERT_TRUE(m_memory->write_bytes(kCode, code.data(), code.size()));
@@ -293,7 +293,7 @@ TEST_F(JitLinearTest, Load8Load16Store8Store16) {
         EXPECT_FALSE(c.pending_raise.active);
         EXPECT_EQ(c.gpr.get32(EAX), 0x44u) << "linear load8";
     }
-    // MOVZX EAX, word [EBX]  (0F B7 03) — load16 zero-extended.
+    // MOVZX EAX, word [EBX]  (0F B7 03) -- load16 zero-extended.
     {
         std::vector<u8> code = {0x0F, 0xB7, 0x03};
         ASSERT_TRUE(m_memory->write_bytes(kCode, code.data(), code.size()));
@@ -303,7 +303,7 @@ TEST_F(JitLinearTest, Load8Load16Store8Store16) {
         EXPECT_FALSE(c.pending_raise.active);
         EXPECT_EQ(c.gpr.get32(EAX), 0x3344u) << "linear load16";
     }
-    // MOV [EBX], AL  (88 03) — store8, must not disturb neighbours.
+    // MOV [EBX], AL  (88 03) -- store8, must not disturb neighbours.
     {
         std::vector<u8> code = {0x88, 0x03};
         ASSERT_TRUE(m_memory->write_bytes(kCode, code.data(), code.size()));
@@ -315,7 +315,7 @@ TEST_F(JitLinearTest, Load8Load16Store8Store16) {
                                     reinterpret_cast<u8*>(&got), 4));
         EXPECT_EQ(got, 0x1122AA44u) << "linear store8 (only byte 0x41)";
     }
-    // MOV [EBX], AX  (66 89 03) — store16.
+    // MOV [EBX], AX  (66 89 03) -- store16.
     {
         std::vector<u8> code = {0x66, 0x89, 0x03};
         ASSERT_TRUE(m_memory->write_bytes(kCode, code.data(), code.size()));

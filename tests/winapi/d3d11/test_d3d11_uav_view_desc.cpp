@@ -72,12 +72,12 @@ TEST_F(D3D11UavCounterTest, AppendShaderGetsTheViewsCounterAtItsBinding) {
     ASSERT_EQ(backend.state.dispatches, before + 1);
     const auto& bound = backend.state.last_dispatch_buffers;
     const auto* counter =
-        bound[graphics::BACKEND_UAV_COUNTER_BUFFER_BASE + 0];
+        bound[::vitreo::graphics::BACKEND_UAV_COUNTER_BUFFER_BASE + 0];
     ASSERT_NE(counter, nullptr) << "u1's counter at binding 0";
-    EXPECT_NE(counter, bound[graphics::BACKEND_UAV_BUFFER_BASE + 1])
+    EXPECT_NE(counter, bound[::vitreo::graphics::BACKEND_UAV_BUFFER_BASE + 1])
         << "the counter is not the buffer";
-    for (u32 k = 1; k < graphics::BACKEND_MAX_UAV_COUNTER_BINDINGS; ++k) {
-        EXPECT_EQ(bound[graphics::BACKEND_UAV_COUNTER_BUFFER_BASE + k],
+    for (u32 k = 1; k < ::vitreo::graphics::BACKEND_MAX_UAV_COUNTER_BINDINGS; ++k) {
+        EXPECT_EQ(bound[::vitreo::graphics::BACKEND_UAV_COUNTER_BUFFER_BASE + k],
                   nullptr);
     }
 
@@ -180,7 +180,7 @@ TEST_F(D3D11PixelUavTest, DrawBindsOmUavsAtTheirShapesFragmentSlots) {
               creations_before + 1);
     const auto& made = backend.state.texture_buffer_creations.back();
     EXPECT_TRUE(made.shader_write) << "a UAV's texture view must be writable";
-    EXPECT_EQ(made.pixel_format, graphics::PixelFormat::R32Uint);
+    EXPECT_EQ(made.pixel_format, ::vitreo::graphics::PixelFormat::R32Uint);
     EXPECT_EQ(made.first_element, 0u);
     EXPECT_EQ(made.num_elements, 64u);
 
@@ -234,14 +234,14 @@ TEST_F(D3D11PixelUavTest, DispatchBindsTypedBufferUavAsATextureBuffer) {
     context_call(41, {1, 1, 1});        // Dispatch
     ASSERT_EQ(backend.state.dispatches, before + 1);
     EXPECT_NE(backend.state.last_dispatch_texture_buffers
-                  [graphics::BACKEND_UAV_TEXTURE_BASE + 2],
+                  [::vitreo::graphics::BACKEND_UAV_TEXTURE_BASE + 2],
               nullptr);
     EXPECT_EQ(backend.state.last_dispatch_buffers
-                  [graphics::BACKEND_UAV_BUFFER_BASE + 2],
+                  [::vitreo::graphics::BACKEND_UAV_BUFFER_BASE + 2],
               nullptr)
         << "a typed buffer is not bound as a word buffer";
     EXPECT_NE(backend.state.last_dispatch_buffers
-                  [graphics::BACKEND_UAV_BUFFER_BASE + 1],
+                  [::vitreo::graphics::BACKEND_UAV_BUFFER_BASE + 1],
               nullptr);
 }
 

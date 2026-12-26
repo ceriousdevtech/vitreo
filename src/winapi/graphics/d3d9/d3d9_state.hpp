@@ -22,10 +22,9 @@
 #include <optional>
 #include <unordered_map>
 #include <vector>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-
-class Marshaler;
+namespace vitreo::winapi::inline d3d9 {
 
 // =============================================================================
 // Structure sizes and offsets (32-bit guest layout)
@@ -33,6 +32,8 @@ class Marshaler;
 
 /// D3DPRESENT_PARAMETERS: 14 four-byte fields.
 constexpr usize D3DPRESENT_PARAMETERS_SIZE = 56;
+static_assert(D3DPRESENT_PARAMETERS_SIZE == 56,
+              "D3D9Manager::PresentTarget holds the 56-byte form");
 constexpr usize PP_BACK_BUFFER_WIDTH = 0;
 constexpr usize PP_BACK_BUFFER_HEIGHT = 4;
 constexpr usize PP_BACK_BUFFER_FORMAT = 8;
@@ -136,7 +137,7 @@ inline void d3d9_gamma_ramp_to_rgba8(
 // Cull mode
 // =============================================================================
 
-/// D3DCULL — Learn D3DRS_CULLMODE. The value names the winding that is
+/// D3DCULL -- Learn D3DRS_CULLMODE. The value names the winding that is
 /// *discarded*, not the winding that faces front.
 /// https://learn.microsoft.com/en-us/windows/win32/direct3d9/d3dcull
 constexpr u32 D3DCULL_NONE = 1;
@@ -148,7 +149,7 @@ constexpr u32 D3DCULL_CCW = 3;
 /// winding is the front face" and "which face is discarded"; D3D9 folds both
 /// into one enum, so the two must always be produced together.
 struct D3D9CullState {
-    graphics::BackendCullMode cull_mode{graphics::BackendCullMode::None};
+    ::vitreo::graphics::BackendCullMode cull_mode{::vitreo::graphics::BackendCullMode::None};
     bool front_counter_clockwise{false};
 };
 
@@ -165,14 +166,14 @@ struct D3D9CullState {
     result.front_counter_clockwise = false;
     switch (mode) {
     case D3DCULL_CW:
-        result.cull_mode = graphics::BackendCullMode::Front;
+        result.cull_mode = ::vitreo::graphics::BackendCullMode::Front;
         break;
     case D3DCULL_CCW:
-        result.cull_mode = graphics::BackendCullMode::Back;
+        result.cull_mode = ::vitreo::graphics::BackendCullMode::Back;
         break;
     default:
         // D3DCULL_NONE and any out-of-range value the guest may have set.
-        result.cull_mode = graphics::BackendCullMode::None;
+        result.cull_mode = ::vitreo::graphics::BackendCullMode::None;
         break;
     }
     return result;
@@ -184,7 +185,7 @@ constexpr usize D3DMATERIAL9_SIZE = 68;
 /// D3DLIGHT9.
 constexpr usize D3DLIGHT9_SIZE = 104;
 
-/// D3DLIGHT_DIRECTIONAL — Learn D3DLIGHTTYPE.
+/// D3DLIGHT_DIRECTIONAL -- Learn D3DLIGHTTYPE.
 constexpr u32 D3DLIGHT_DIRECTIONAL = 3;
 
 /// Learn LightEnable defaults for a light that was never SetLight:
@@ -245,12 +246,12 @@ constexpr usize D3D9_MAX_SHADER_CONST_B = 16;
 [[nodiscard]] u32 d3d9_format_bytes_per_pixel(u32 format) noexcept;
 
 /// Shared-core pixel format for a D3DFORMAT, or PixelFormat::Unknown.
-[[nodiscard]] graphics::PixelFormat d3d9_backend_format(u32 format) noexcept;
+[[nodiscard]] ::vitreo::graphics::PixelFormat d3d9_backend_format(u32 format) noexcept;
 /// The texel a Clear stores into a render target of D3DFORMAT @p d3d9_format
 /// held as @p storage: @p d3dcolor (0xAARRGGBB) for 8-bit BGRA/RGBA layouts,
 /// @p rgba (the same colour as floats) otherwise. False for a storage format
 /// without a defined clear texel.
-[[nodiscard]] bool d3d9_encode_clear_texel(u32 d3d9_format, graphics::PixelFormat storage,
+[[nodiscard]] bool d3d9_encode_clear_texel(u32 d3d9_format, ::vitreo::graphics::PixelFormat storage,
                                            const std::array<float, 4>& rgba, u32 d3dcolor,
                                            std::array<u8, 16>& texel, unsigned& bytes) noexcept;
 
@@ -278,7 +279,7 @@ constexpr usize D3D9_MAX_SHADER_CONST_B = 16;
     u32 format, u32 width, u32 height, const u8* src, u32 src_pitch,
     std::vector<u8>& out) noexcept;
 
-/// Learn: D3DFMT_P8 / D3DFMT_A8P8 — sampled via the device texture palette.
+/// Learn: D3DFMT_P8 / D3DFMT_A8P8 -- sampled via the device texture palette.
 [[nodiscard]] bool d3d9_is_palettized_format(u32 format) noexcept;
 
 /// Expand P8/A8P8 indices through 256 PALETTEENTRY (peRed/Green/Blue/Flags)
@@ -345,12 +346,25 @@ struct D3D9Manager::SurfaceState {
     /// Shared-core texture for depth-stencil surfaces (and later for
     /// CreateRenderTarget). Texture-level colour RTs use the parent
     /// texture's backend instead.
-    std::unique_ptr<graphics::BackendTexture2D> backend;
+    std::unique_ptr<::vitreo::graphics::BackendTexture2D> backend;
+
+    /// A depth stencil surface that has been the depth of a render target
+    /// other than the back buffer: its own storage holds depth the back
+    /// buffer must be tested against. Until then the swap chain's depth is an
+    /// equivalent stand-in for back-buffer draws.
+    bool depth_used_off_back_buffer{false};
 
     /// Non-owning view of the swap-chain colour attachment when this is
     /// the implicit / additional back buffer. StretchRect and ColorFill
     /// need a GPU dest; the swap chain owns the texture.
-    graphics::BackendTexture2D* swap_chain_color{nullptr};
+    ::vitreo::graphics::BackendTexture2D* swap_chain_color{nullptr};
+
+    /// Opened from a shared handle another resource created: not lockable
+    /// (only the creator may lock a shared resource).
+    bool shared_opening{false};
+    /// @p pixels is caller memory (a D3DPOOL_SYSTEMMEM texture created over
+    /// a pointer passed in pSharedHandle): never unmapped by the surface.
+    bool pixels_borrowed{false};
 };
 
 struct D3D9Manager::TextureState {
@@ -371,9 +385,9 @@ struct D3D9Manager::TextureState {
     /// True for IDirect3DVolumeTexture9 (3D mip chain).
     bool volume{false};
 
-    std::unique_ptr<graphics::BackendTexture2D> backend;
+    std::unique_ptr<::vitreo::graphics::BackendTexture2D> backend;
     /// GPU volume storage for D3DPOOL_DEFAULT IDirect3DVolumeTexture9.
-    std::unique_ptr<graphics::BackendTexture3D> backend_3d;
+    std::unique_ptr<::vitreo::graphics::BackendTexture3D> backend_3d;
     /// Surface object addresses per level (2D) or per face*level (cube),
     /// or IDirect3DVolume9 addresses per level when @p volume is set.
     /// Cube indexing: face * levels + level.
@@ -382,6 +396,8 @@ struct D3D9Manager::TextureState {
     /// Device `texture_palette_serial` last applied to @p backend for
     /// palettized formats. Zero means never expanded (or pixels changed).
     u64 palettized_upload_serial{0};
+    /// Opened from a shared handle (not lockable, see SurfaceState).
+    bool shared_opening{false};
 };
 
 struct D3D9Manager::VolumeState {
@@ -412,7 +428,7 @@ struct D3D9Manager::BufferState {
     u32 pool{D3DPOOL_MANAGED};
     u32 priority{0};
 
-    std::unique_ptr<graphics::BackendBuffer> backend;
+    std::unique_ptr<::vitreo::graphics::BackendBuffer> backend;
 
     /// Guest-visible contents, mapped for the buffer's lifetime. Lock returns
     /// `storage + OffsetToLock`; Unlock pushes the locked range to the backend.
@@ -428,7 +444,7 @@ struct D3D9Manager::ShaderState {
     /// The token stream exactly as the guest supplied it, so GetFunction can
     /// return what the application handed in.
     std::vector<u32> bytecode;
-    graphics::Sm3Shader translated;
+    ::vitreo::graphics::Sm3Shader translated;
 };
 
 /// Captured device state for IDirect3DStateBlock9. Begin/End records only the
@@ -501,10 +517,10 @@ struct D3D9Manager::QueryState {
     /// OCCLUSION: every counter interval the bracket spans (a new one starts
     /// at each Begin/End of any occlusion query on the device); the result
     /// is their sum.
-    std::vector<std::shared_ptr<graphics::GpuOcclusionCounter>> intervals;
+    std::vector<std::shared_ptr<::vitreo::graphics::GpuOcclusionCounter>> intervals;
     /// EVENT, TIMESTAMP, TIMESTAMPDISJOINT: the command-stream point recorded
     /// at Issue(END). Ready once the GPU has finished every command before it.
-    std::shared_ptr<graphics::GpuTimestamp> end_point;
+    std::shared_ptr<::vitreo::graphics::GpuTimestamp> end_point;
     /// The command stream was already submitted for this Issue(END).
     bool flushed{false};
     /// The last completed result, returned again by later GetData calls.
@@ -516,9 +532,12 @@ struct D3D9Manager::QueryState {
 /// own their own present parameters, backend chain, and back buffer.
 struct D3D9Manager::SwapChainState {
     std::array<u8, D3DPRESENT_PARAMETERS_SIZE> present_parameters{};
-    std::unique_ptr<graphics::BackendSwapChain> swap_chain;
+    std::unique_ptr<::vitreo::graphics::BackendSwapChain> swap_chain;
     u32 back_buffer_surface{0};
     u32 depth_stencil_surface{0};
+    PresentStatsState present_stats;
+    /// The native-view window the chain was built on.
+    u32 presentation_host{0};
 
     [[nodiscard]] u32 present_field(usize offset) const noexcept {
         u32 value = 0;
@@ -554,7 +573,7 @@ struct D3D9Manager::DeviceState {
 
     // -- presentation ---------------------------------------------------------
     std::array<u8, D3DPRESENT_PARAMETERS_SIZE> present_parameters{};
-    std::unique_ptr<graphics::BackendSwapChain> swap_chain;
+    std::unique_ptr<::vitreo::graphics::BackendSwapChain> swap_chain;
     u32 implicit_swap_chain{0};
     /// Additional chains from CreateAdditionalSwapChain, in creation order.
     /// Not enumerated by GetSwapChain / GetNumberOfSwapChains (those cover
@@ -563,10 +582,57 @@ struct D3D9Manager::DeviceState {
     std::vector<u32> additional_swap_chains;
     u32 back_buffer_surface{0};
     u32 depth_stencil_surface{0};
+    /// The automatic depth stencil made with the device (0 when the
+    /// presentation parameters asked for none). Its depth lives in the swap
+    /// chain; any other surface bound with SetDepthStencilSurface has its own.
+    u32 implicit_depth_stencil_surface{0};
+    /// True when a draw to the back buffer must use the bound depth stencil
+    /// surface's own depth, not the swap chain's: Windows tests against the
+    /// surface SetDepthStencilSurface names whatever the render target is.
+    [[nodiscard]] bool back_buffer_has_foreign_depth() const noexcept {
+        return depth_stencil_surface != 0 &&
+               depth_stencil_surface != implicit_depth_stencil_surface;
+    }
     u32 render_target_surface{0};
     std::array<u32, 4> render_target_surfaces{};
     bool lost{false};
     bool in_scene{false};
+
+    // -- Direct3D 9Ex ---------------------------------------------------------
+    /// Made by IDirect3D9Ex::CreateDeviceEx or CreateDevice on an Ex factory:
+    /// the Ex presentation model (no device-lost state; D3DPOOL_MANAGED
+    /// refused; Reset keeps resources and state).
+    bool ex{false};
+    /// A present failed in the backend: the Ex model's D3DERR_DEVICEHUNG,
+    /// cleared by a successful Reset / ResetEx.
+    bool hung{false};
+    /// IDirect3DDevice9Ex::SetGPUThreadPriority, -7..7.
+    i32 gpu_thread_priority{0};
+    /// IDirect3DDevice9Ex::SetMaximumFrameLatency, 1..20 (0 sets 3).
+    u32 maximum_frame_latency{3};
+    /// IDirect3DDevice9Ex::SetConvolutionMonoKernel: the D3DTEXF_
+    /// CONVOLUTIONMONO box filter (width x height, weights per row/column;
+    /// empty = all 1.0).
+    u32 convolution_width{1};
+    u32 convolution_height{1};
+    std::vector<float> convolution_rows;
+    std::vector<float> convolution_columns;
+    /// The implicit swap chain's present bookkeeping (additional chains keep
+    /// theirs on SwapChainState).
+    PresentStatsState implicit_present_stats;
+    /// The native-view window the implicit chain was built on.
+    u32 presentation_host{0};
+    /// Present* into a window whose presentation host is not the swap
+    /// chain's (hDestWindowOverride naming another top-level window): one
+    /// presenter per host view, presenting the chain's back buffer.
+    std::map<u32, std::unique_ptr<::vitreo::graphics::BackendSwapChain>>
+        host_presenters;
+    /// CreateDeviceEx / ResetEx pFullscreenDisplayMode for an exclusive
+    /// device: the display mode, which may differ from the back buffer
+    /// (0 x 0: the back buffer's size is the mode, as for CreateDevice).
+    u32 fullscreen_mode_width{0};
+    u32 fullscreen_mode_height{0};
+    u32 fullscreen_mode_refresh{0};
 
     /// Implicit-swap-chain D3DGAMMARAMP for Get/SetGammaRamp round-trips.
     /// Non-identity ramps are applied as a present LUT (no host DAC).
@@ -652,13 +718,13 @@ struct D3D9Manager::DeviceState {
     /// Pipelines built from the fixed-function state, keyed by the hash of
     /// everything that goes into one. Owned by the device: they reference
     /// shaders generated for its state.
-    std::unordered_map<u64, std::unique_ptr<graphics::BackendPipeline>>
+    std::unordered_map<u64, std::unique_ptr<::vitreo::graphics::BackendPipeline>>
         pipelines;
 
     // Draw submission is synchronous per device. Retain scratch capacity so
     // dense scenes do not allocate layout and uniform vectors for every draw.
     std::vector<FvfElement> draw_elements;
-    std::vector<graphics::BackendVertexAttribute> draw_attributes;
+    std::vector<::vitreo::graphics::BackendVertexAttribute> draw_attributes;
     std::vector<u8> draw_vertex_uniforms;
     std::vector<u8> draw_fragment_uniforms;
 
@@ -683,7 +749,7 @@ struct D3D9Manager::DeviceState {
         std::array<u32, D3D9_MAX_STREAMS> stream_strides{};
         std::array<u32, D3D9_MAX_STREAMS> stream_freqs{};
         u64 pipeline_key{0};
-        graphics::BackendPipeline* pipeline{nullptr};
+        ::vitreo::graphics::BackendPipeline* pipeline{nullptr};
         bool programmable_vs{false};
         bool programmable_ps{false};
         bool programmable_pair{false};
@@ -700,7 +766,7 @@ struct D3D9Manager::DeviceState {
         unsigned instance_count{1};
         std::array<bool, D3D9_MAX_STREAMS> stream_used{};
         std::array<u32, D3D9_MAX_STREAMS> stream_layout_strides{};
-        graphics::FFPipelineState ff{};
+        ::vitreo::graphics::FFPipelineState ff{};
     } draw_reuse;
 
     std::shared_ptr<const D3d9FrozenDrawTables> frozen_draw_tables;
@@ -747,16 +813,16 @@ struct D3D9Manager::DeviceState {
 
     /// The scene's recording scope. Draws share one pass so that a frame is
     /// one command buffer; EndScene and Present submit it.
-    std::unique_ptr<graphics::BackendRenderPass> render_pass;
+    std::unique_ptr<::vitreo::graphics::BackendRenderPass> render_pass;
     /// Occlusion queries between Issue(BEGIN) and Issue(END), and the
     /// counter every render pass opened meanwhile counts into. Any Begin or
     /// End ends the open pass and starts a new interval, so each query sums
     /// exactly the intervals it brackets.
     std::vector<u32> counting_queries;
-    std::shared_ptr<graphics::GpuOcclusionCounter> occlusion_interval;
+    std::shared_ptr<::vitreo::graphics::GpuOcclusionCounter> occlusion_interval;
     /// Non-null when `render_pass` targets a texture render target rather than
     /// the swap-chain back buffer. Cleared by `flush_render_pass`.
-    graphics::BackendTexture2D* render_pass_color{nullptr};
+    ::vitreo::graphics::BackendTexture2D* render_pass_color{nullptr};
     bool depth_pending_clear{false};
     /// True when `depth_pending_clear` applies to the swap-chain attachment
     /// rather than the currently bound offscreen depth surface. A later
@@ -770,19 +836,19 @@ struct D3D9Manager::DeviceState {
     /// Windows allows a depth-stencil surface larger than the colour RT; when
     /// that happens we draw with a scratch depth texture sized to the RT.
     /// Keyed by `(width << 32) | height`.
-    std::unordered_map<u64, std::unique_ptr<graphics::BackendTexture2D>>
+    std::unordered_map<u64, std::unique_ptr<::vitreo::graphics::BackendTexture2D>>
         rt_depth_scratch;
     /// Single-sample copies of multisampled StretchRect sources, by
     /// (width, height, format). Kept for the device's life: the backend
     /// records copies now and encodes them later, so a per-call temporary
     /// could be freed before the GPU reads it.
-    std::map<u64, std::unique_ptr<graphics::BackendTexture2D>>
+    std::map<u64, std::unique_ptr<::vitreo::graphics::BackendTexture2D>>
         stretch_resolve_scratch;
 
     u32 software_vertex_processing{0};
     u32 npatch_mode{0}; // float bits
 
-    /// Learn: Texture Palettes — up to 0xFFFF palettes of 256 PALETTEENTRY
+    /// Learn: Texture Palettes -- up to 0xFFFF palettes of 256 PALETTEENTRY
     /// (peRed/peGreen/peBlue/peFlags; peFlags is alpha). Defaults 0xFFFFFFFF.
     /// Sparse: only palettes touched by SetPaletteEntries are allocated.
     static constexpr u32 kMaxPaletteNumber = 0xFFFFu;
@@ -827,4 +893,15 @@ struct D3D9Manager::DeviceState {
     }
 };
 
-} // namespace vitreo::winapi
+/// The Format EnumAdapterModes reports for a requested display format
+/// (D3DFMT_UNKNOWN when the adapter has none of it); d3d9.cpp.
+[[nodiscard]] u32 d3d9_adapter_mode_format(u32 requested,
+                                           bool low_color_emulated) noexcept;
+
+/// The D3DPRESENT flag rules of a Present* call on an Ex device (Learn
+/// D3DPRESENT, IDirect3DDevice9Ex::PresentEx, measured by
+/// tools/oracle_probe/d3d9ex_probe.c): D3D_OK or D3DERR_INVALIDCALL.
+[[nodiscard]] u32 d3d9ex_present_flags_rule(u32 flags, u32 swap_effect,
+                                            bool windowed) noexcept;
+
+} // namespace vitreo::winapi::d3d9

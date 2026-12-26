@@ -3,7 +3,7 @@
 
 #include "winapi/media/dsound/dsound_internal.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dsound {
 namespace {
 
 constexpr u32 DS3DLISTENER_BYTES = 64;
@@ -25,7 +25,7 @@ u32 DirectSoundManager::listener_query_interface(GuestAddr listener, GuestAddr i
             iid, reinterpret_cast<Byte*>(&requested), sizeof(requested)).is_err()) {
         return dsound::E_INVALIDARG;
     }
-    if (!guid_equal(requested, IID_IUNKNOWN) &&
+    if (!guid_equal(requested, kIID_IUnknown) &&
         !guid_equal(requested, IID_IDIRECTSOUND3DLISTENER)) {
         return dsound::E_NOINTERFACE;
     }
@@ -252,4 +252,4 @@ u32 DirectSoundManager::listener_commit_deferred(GuestAddr listener) {
     return dsound::DS_OK;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dsound

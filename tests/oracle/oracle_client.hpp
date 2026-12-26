@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo oracle client — spawns the x86 oracle runner and exchanges CPU state
+// Vitreo oracle client -- spawns the x86 oracle runner and exchanges CPU state
 // over stdin/stdout. See tests/oracle/x86_oracle_runner.c for wire protocol.
 #pragma once
 
@@ -50,7 +50,7 @@ struct State {
     uint32_t reserved = 0;     // padding; keeps the wire struct 8-byte sized
 
     // ---- x87 / MMX register file -------------------------------------------
-    // Without these the harness cannot validate ANY instruction that reads an
+    // Without these the harness cannot validate any instruction that reads an
     // x87 or MMX register as input: the two sides simply start from different
     // (unshared) FPU state and every such comparison is meaningless. That is
     // what made PMOVMSKB/PEXTRW/MOVQ2DQ report bogus "divergences".

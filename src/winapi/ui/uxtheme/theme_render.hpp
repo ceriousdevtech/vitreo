@@ -15,12 +15,9 @@
 
 #include <functional>
 #include <vector>
+#include "winapi/fwd.hpp"
 
-namespace vitreo::winapi {
-class GdiManager;
-}
-
-namespace vitreo::winapi::uxtheme {
+namespace vitreo::winapi::inline uxtheme {
 
 /// What a part draw may leave out (DTBGOPTS dwFlags).
 struct PartDrawOptions {

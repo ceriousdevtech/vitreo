@@ -274,7 +274,7 @@ TEST(StackDecode, PopEax32BitMode) {
 }
 
 TEST(StackDecode, PushfwOperandSizePrefix) {
-    // 66 9C — PUSHF with 16-bit operand size (Petite and other PE32 packers).
+    // 66 9C -- PUSHF with 16-bit operand size (Petite and other PE32 packers).
     auto inst = decode({0x66, 0x9C}, DecodeMode::Mode32);
     EXPECT_EQ(inst.opcode, Opcode::PUSHF);
     EXPECT_TRUE(inst.prefixes.operand_size);
@@ -289,7 +289,7 @@ TEST(StackDecode, PopfwOperandSizePrefix) {
 }
 
 // ----------------------------------------------------------------------------
-// PUSH/POP FS/GS (0F A0/A1/A8/A9) — valid in 32-bit and 64-bit
+// PUSH/POP FS/GS (0F A0/A1/A8/A9) -- valid in 32-bit and 64-bit
 // ----------------------------------------------------------------------------
 
 TEST(StackDecode, PushFs32) {
@@ -771,6 +771,69 @@ TEST_F(StackInterp32Test, PopfwConsumes2Bytes) {
     EXPECT_EQ(cpu.flags.rflags & 0xFFFFu, 0x0002u); // CPL3 cannot change IF.
 }
 
+// EFLAGS.TF. Expected values: tools/oracle_probe/trap_flag_probe32.expected
+// (Intel SDM Vol. 3B, "Single-Step Exception Condition").
+TEST_F(StackInterp32Test, PopfSettingTrapFlagTrapsAfterTheNextInstruction) {
+    const u32 initial_sp = static_cast<u32>(cpu.sp());
+    cpu.set_sp(initial_sp - 4);
+    ASSERT_TRUE(memory.write_u32(cpu.sp(), 0x0102).is_ok());  // TF|bit1
+    cpu.flags.rflags = 0x2;
+    // "nop3": POPF itself is not followed by a trap...
+    Interpreter interp(cpu, memory);
+    ASSERT_TRUE(memory.write_u8(CODE_BASE + 0, 0x9D).is_ok());  // popfd
+    ASSERT_TRUE(memory.write_u8(CODE_BASE + 1, 0x90).is_ok());  // nop
+    ASSERT_TRUE(memory.write_u8(CODE_BASE + 2, 0x90).is_ok());  // nop
+    EXPECT_EQ(interp.step(), ExecResult::Continue);
+    EXPECT_TRUE(cpu.flags.tf());
+    // ...the instruction after it is: code=80000004 addr=site+1 tf=0.
+    EXPECT_EQ(interp.step(), ExecResult::Interrupt);
+    EXPECT_EQ(interp.context().exception, CpuException::Debug);
+    EXPECT_EQ(interp.context().interrupt_num, 1);
+    EXPECT_EQ(interp.context().exception_addr, CODE_BASE + 2);
+    EXPECT_EQ(cpu.rip, CODE_BASE + 2);
+    EXPECT_FALSE(cpu.flags.tf());
+    // TF is clear again: the following instruction runs without a trap.
+    EXPECT_EQ(interp.step(), ExecResult::Continue);
+    EXPECT_EQ(cpu.rip, CODE_BASE + 3);
+}
+
+TEST_F(StackInterp32Test, TrapFlagStepsOneIterationOfARepeatedString) {
+    // "rep": count=1, the trap address is the REP MOVSB itself, and the
+    // copy finishes when it is resumed with TF clear (dst=abc).
+    constexpr u32 kSrc = static_cast<u32>(STACK_BASE);
+    constexpr u32 kDst = static_cast<u32>(STACK_BASE + 0x100);
+    ASSERT_TRUE(memory.write_u8(kSrc + 0, 'a').is_ok());
+    ASSERT_TRUE(memory.write_u8(kSrc + 1, 'b').is_ok());
+    ASSERT_TRUE(memory.write_u8(kSrc + 2, 'c').is_ok());
+    ASSERT_TRUE(memory.write_u8(CODE_BASE + 0, 0xF3).is_ok());  // rep
+    ASSERT_TRUE(memory.write_u8(CODE_BASE + 1, 0xA4).is_ok());  // movsb
+    ASSERT_TRUE(memory.write_u8(CODE_BASE + 2, 0x90).is_ok());
+    cpu.gpr.set32(static_cast<u8>(RegIndex::RSI), kSrc);
+    cpu.gpr.set32(static_cast<u8>(RegIndex::RDI), kDst);
+    cpu.gpr.set32(static_cast<u8>(RegIndex::RCX), 3);
+    cpu.flags.rflags = 0x102;  // TF|bit1
+    Interpreter interp(cpu, memory);
+    EXPECT_EQ(interp.step(), ExecResult::Interrupt);
+    EXPECT_EQ(interp.context().exception, CpuException::Debug);
+    EXPECT_EQ(interp.context().exception_addr, CODE_BASE);
+    EXPECT_EQ(cpu.rip, CODE_BASE);
+    EXPECT_EQ(cpu.gpr.get32(static_cast<u8>(RegIndex::RCX)), 2u);
+    EXPECT_EQ(memory.read_u8(kDst).value_or(0), 'a');
+    EXPECT_EQ(memory.read_u8(kDst + 1).value_or(0xFF), 0);
+    EXPECT_FALSE(cpu.flags.tf());
+    EXPECT_EQ(interp.step(), ExecResult::Continue);
+    EXPECT_EQ(cpu.rip, CODE_BASE + 2);
+    EXPECT_EQ(memory.read_u8(kDst + 2).value_or(0), 'c');
+}
+
+TEST_F(StackInterp32Test, FaultWithTrapFlagSetLosesItIn32BitMode) {
+    // "ud2" (x86): code=c000001d addr=site+0 tf=0, and no single step later.
+    cpu.flags.rflags = 0x102;
+    EXPECT_EQ(execute({0x0F, 0x0B}), ExecResult::Exception);
+    EXPECT_EQ(cpu.rip, CODE_BASE);
+    EXPECT_FALSE(cpu.flags.tf());
+}
+
 TEST_F(StackInterp32Test, PushFsPopGsRoundTrip) {
     const u32 initial_sp = static_cast<u32>(cpu.sp());
     cpu.seg.fs = 0x0023;
@@ -788,7 +851,7 @@ TEST_F(StackInterp32Test, PushFsPopGsRoundTrip) {
 }
 
 // ----------------------------------------------------------------------------
-// IRETD / RETF — user-mode same-privilege (Intel SDM Vol. 2)
+// IRETD / RETF -- user-mode same-privilege (Intel SDM Vol. 2)
 // ----------------------------------------------------------------------------
 
 TEST_F(StackInterp32Test, IretdSamePrivilege) {
@@ -877,7 +940,7 @@ TEST_F(StackInterpTest, Retf) {
     ASSERT_TRUE(memory.write_u64(cpu.sp() + 8, new_cs).is_ok());
     cpu.seg.cs = 0x0008;
 
-    auto result = execute({0xCB});  // RETF
+    auto result = execute({0x48, 0xCB});  // RETFQ
     EXPECT_EQ(result, ExecResult::Branch);
     EXPECT_EQ(cpu.rip, new_rip);
     EXPECT_EQ(cpu.seg.cs, new_cs);
@@ -933,7 +996,7 @@ TEST_F(StackInterpTest, FarJmpM16_64) {
     ASSERT_TRUE(memory.write_u64(STACK_BASE, 0x1800).is_ok());
     ASSERT_TRUE(memory.write_u16(STACK_BASE + 8, 0x0033).is_ok());
 
-    auto result = execute({0xFF, 0x28});  // JMP far [RAX]
+    auto result = execute({0x48, 0xFF, 0x28});  // JMP far m16:64 [RAX]
     EXPECT_EQ(result, ExecResult::Branch);
     EXPECT_EQ(cpu.rip, 0x1800u);
     EXPECT_EQ(cpu.seg.cs, 0x0033u);
@@ -959,15 +1022,16 @@ TEST_F(StackInterpTest, FarCallM16_16ThenRetf) {
     cpu.gpr.rax = STACK_BASE;
     ASSERT_TRUE(memory.write_u16(STACK_BASE, 0x1800).is_ok());
     ASSERT_TRUE(memory.write_u16(STACK_BASE + 2, 0x0033).is_ok());
-    ASSERT_TRUE(memory.write_u8(0x1800, 0xCB).is_ok());
+    ASSERT_TRUE(memory.write_u8(0x1800, 0x66).is_ok());
+    ASSERT_TRUE(memory.write_u8(0x1801, 0xCB).is_ok());
 
     auto result = execute({0x66, 0xFF, 0x18});  // 66H CALL far [RAX]  FF /3
     EXPECT_EQ(result, ExecResult::Branch);
     EXPECT_EQ(cpu.rip, 0x1800u);
     EXPECT_EQ(cpu.seg.cs, 0x0033u);
-    EXPECT_EQ(cpu.sp(), initial_sp - 16u);
-    EXPECT_EQ(memory.read_u64(cpu.sp()).value_or(0), CODE_BASE + 3u);
-    EXPECT_EQ(memory.read_u64(cpu.sp() + 8).value_or(0), start_cs);
+    EXPECT_EQ(cpu.sp(), initial_sp - 4u);
+    EXPECT_EQ(memory.read_u16(cpu.sp()).value_or(0), CODE_BASE + 3u);
+    EXPECT_EQ(memory.read_u16(cpu.sp() + 2).value_or(0), start_cs);
 
     Interpreter interp(cpu, memory);
     result = interp.step();
@@ -983,20 +1047,21 @@ TEST_F(StackInterpTest, FarCallM16_64ThenRetf) {
     cpu.gpr.rax = STACK_BASE;
     ASSERT_TRUE(memory.write_u64(STACK_BASE, 0x1800).is_ok());
     ASSERT_TRUE(memory.write_u16(STACK_BASE + 8, 0x0033).is_ok());
-    ASSERT_TRUE(memory.write_u8(0x1800, 0xCB).is_ok());
+    ASSERT_TRUE(memory.write_u8(0x1800, 0x48).is_ok());
+    ASSERT_TRUE(memory.write_u8(0x1801, 0xCB).is_ok());
 
-    auto result = execute({0xFF, 0x18});  // CALL far [RAX]
+    auto result = execute({0x48, 0xFF, 0x18});  // CALL far m16:64 [RAX]
     EXPECT_EQ(result, ExecResult::Branch);
     EXPECT_EQ(cpu.rip, 0x1800u);
     EXPECT_EQ(cpu.seg.cs, 0x0033u);
     EXPECT_EQ(cpu.sp(), initial_sp - 16u);
-    EXPECT_EQ(memory.read_u64(cpu.sp()).value_or(0), CODE_BASE + 2u);
+    EXPECT_EQ(memory.read_u64(cpu.sp()).value_or(0), CODE_BASE + 3u);
     EXPECT_EQ(memory.read_u64(cpu.sp() + 8).value_or(0), start_cs);
 
     Interpreter interp(cpu, memory);
     result = interp.step();
     EXPECT_EQ(result, ExecResult::Branch);
-    EXPECT_EQ(cpu.rip, CODE_BASE + 2u);
+    EXPECT_EQ(cpu.rip, CODE_BASE + 3u);
     EXPECT_EQ(cpu.seg.cs, start_cs);
     EXPECT_EQ(cpu.sp(), initial_sp);
 }
@@ -1051,6 +1116,7 @@ void expect_far_jit_matches_interpreter(GuestMemory& memory, const CpuState& sta
 
     EXPECT_EQ(icpu.rip, jcpu.rip);
     EXPECT_EQ(icpu.seg.cs, jcpu.seg.cs);
+    EXPECT_EQ(icpu.mode, jcpu.mode);
     EXPECT_EQ(icpu.sp(), jcpu.sp());
     const int nregs = (mode == DecodeMode::Mode64) ? 16 : 8;
     for (int i = 0; i < nregs; ++i) {
@@ -1105,7 +1171,7 @@ TEST_F(StackInterpTest, FarCallM16_64JitMatchesInterpreter) {
     ASSERT_TRUE(memory.write_u16(STACK_BASE + 8, 0x0033).is_ok());
     expect_far_jit_matches_interpreter(
         memory, cpu, CODE_BASE, STACK_BASE, STACK_SIZE,
-        {0xFF, 0x18}, DecodeMode::Mode64);
+        {0x48, 0xFF, 0x18}, DecodeMode::Mode64);
 }
 
 TEST_F(StackInterpTest, FarJmpM16_64JitMatchesInterpreter) {
@@ -1114,7 +1180,7 @@ TEST_F(StackInterpTest, FarJmpM16_64JitMatchesInterpreter) {
     ASSERT_TRUE(memory.write_u16(STACK_BASE + 8, 0x0033).is_ok());
     expect_far_jit_matches_interpreter(
         memory, cpu, CODE_BASE, STACK_BASE, STACK_SIZE,
-        {0xFF, 0x28}, DecodeMode::Mode64);
+        {0x48, 0xFF, 0x28}, DecodeMode::Mode64);
 }
 
 TEST_F(StackInterpTest, FarJmpM16_16JitMatchesInterpreter) {
@@ -1133,4 +1199,113 @@ TEST_F(StackInterpTest, FarCallM16_16JitMatchesInterpreter) {
     expect_far_jit_matches_interpreter(
         memory, cpu, CODE_BASE, STACK_BASE, STACK_SIZE,
         {0x66, 0xFF, 0x18}, DecodeMode::Mode64);
+}
+
+TEST_F(StackInterp32Test, HeavenGateRoundTrip) {
+    const auto old_sp = cpu.sp();
+    cpu.seg.cs = 0x23;
+    cpu.flags.rflags = 0x246;
+    cpu.set_sp(old_sp - 8);
+    ASSERT_TRUE(memory.write_u32(cpu.sp(), 0x1800));
+    ASSERT_TRUE(memory.write_u32(cpu.sp() + 4, 0x33));
+    const u8 code64[] = {
+        0x48, 0xB8, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11,
+        0x6A, 0x23,
+        0x68, 0x00, 0x19, 0x00, 0x00,
+        0x48, 0xCB,
+    };
+    ASSERT_TRUE(memory.write_bytes(0x1800, code64, sizeof(code64)));
+    ASSERT_EQ(execute({0xCB}), ExecResult::Branch);
+    ASSERT_EQ(cpu.mode, CpuMode::Long);
+    EXPECT_TRUE(cpu.seg.cs_desc.long_mode);
+    EXPECT_FALSE(cpu.seg.cs_desc.big);
+    Interpreter interp(cpu, memory);
+    ASSERT_EQ(interp.step(), ExecResult::Continue);
+    // Recorded on Windows by far_mode_probe, not inferred from Vitreo.
+    EXPECT_EQ(cpu.gpr.rax, 0x1122334455667788ull);
+    ASSERT_EQ(interp.step(), ExecResult::Continue);
+    ASSERT_EQ(interp.step(), ExecResult::Continue);
+    ASSERT_EQ(interp.step(), ExecResult::Branch);
+    EXPECT_EQ(cpu.mode, CpuMode::Protected);
+    EXPECT_EQ(cpu.seg.cs, 0x23);
+    EXPECT_FALSE(cpu.seg.cs_desc.long_mode);
+    EXPECT_TRUE(cpu.seg.cs_desc.big);
+    EXPECT_EQ(cpu.rip, 0x1900);
+    EXPECT_EQ(cpu.sp(), old_sp);
+    EXPECT_EQ(cpu.flags.rflags, 0x246);
+}
+
+TEST_F(StackInterp32Test, HeavenGateJitEntryForms) {
+    for (const std::vector<u8>& code : {
+             std::vector<u8>{0xEA, 0x00, 0x18, 0x00, 0x00, 0x33, 0x00},
+             std::vector<u8>{0x66, 0xEA, 0x00, 0x18, 0x33, 0x00},
+             std::vector<u8>{0x9A, 0x00, 0x18, 0x00, 0x00, 0x33, 0x00},
+             std::vector<u8>{0xFF, 0x2D, 0x00, 0x00, 0x01, 0x00},
+             std::vector<u8>{0xFF, 0x1D, 0x00, 0x00, 0x01, 0x00}}) {
+        SCOPED_TRACE(::testing::PrintToString(code));
+        ASSERT_TRUE(memory.write_u32(STACK_BASE, 0x1800));
+        ASSERT_TRUE(memory.write_u16(STACK_BASE + 4, 0x33));
+        expect_far_jit_matches_interpreter(
+            memory, cpu, CODE_BASE, STACK_BASE, STACK_SIZE, code, DecodeMode::Mode32);
+    }
+}
+
+TEST_F(StackInterpTest, HeavenGateFarReturnOperandSizes) {
+    for (const u8 slot : {u8{2}, u8{4}, u8{8}}) {
+        SCOPED_TRACE(slot);
+        cpu.init_long_mode();
+        cpu.rip = CODE_BASE;
+        cpu.set_sp(STACK_BASE + 0x100);
+        const auto old_sp = cpu.sp();
+        ASSERT_TRUE(memory.write_u64(old_sp, 0x1800));
+        ASSERT_TRUE(memory.write_u64(old_sp + slot, 0x23));
+        const auto result = slot == 2 ? execute({0x66, 0xCB}) :
+                            slot == 8 ? execute({0x48, 0xCB}) : execute({0xCB});
+        ASSERT_EQ(result, ExecResult::Branch);
+        EXPECT_EQ(cpu.mode, CpuMode::Protected);
+        EXPECT_EQ(cpu.rip, 0x1800);
+        EXPECT_EQ(cpu.sp(), old_sp + 2 * slot);
+    }
+}
+
+TEST_F(StackInterpTest, HeavenGateFaultDoesNotCommit) {
+    for (const u64 target : {0x0000800000000000ull, 0x100000000ull}) {
+        cpu.init_long_mode();
+        cpu.rip = CODE_BASE;
+        cpu.seg.cs = 0x33;
+        cpu.set_sp(STACK_BASE + 0x100);
+        const auto old_sp = cpu.sp();
+        ASSERT_TRUE(memory.write_u64(old_sp, target));
+        ASSERT_TRUE(memory.write_u64(old_sp + 8,
+                                    target == 0x100000000ull ? 0x23 : 0x33));
+        EXPECT_EQ(execute({0x48, 0xCB}), ExecResult::Exception);
+        EXPECT_EQ(cpu.mode, CpuMode::Long);
+        EXPECT_EQ(cpu.rip, CODE_BASE);
+        EXPECT_EQ(cpu.sp(), old_sp);
+        EXPECT_EQ(cpu.seg.cs, 0x33);
+    }
+
+    cpu.set_sp(STACK_BASE + STACK_SIZE - 8);
+    ASSERT_TRUE(memory.write_u64(cpu.sp(), 0x1800));
+    const auto old_sp = cpu.sp();
+    EXPECT_EQ(execute({0x48, 0xCB}), ExecResult::Exception);
+    EXPECT_EQ(cpu.sp(), old_sp);
+    EXPECT_EQ(cpu.seg.cs, 0x33);
+}
+
+TEST_F(StackInterp32Test, HeavenGateJitExitsEvenAtFallthroughAddress) {
+    // At next_rip, 40H is INC EAX in compatibility mode but REX in 64-bit
+    // mode. A RIP-only post-delegate check would run the wrong instruction.
+    const u8 code[] = {0xEA, 0x07, 0x10, 0x00, 0x00, 0x33, 0x00, 0x40};
+    ASSERT_TRUE(memory.write_bytes(CODE_BASE, code, sizeof(code)));
+    auto block = decode_far_block(code, sizeof(code), DecodeMode::Mode32, CODE_BASE);
+    ASSERT_EQ(block.instructions.size(), 2);
+    JitCompiler jit(memory);
+    auto* compiled = jit.compile(block);
+    ASSERT_NE(compiled, nullptr);
+    cpu.gpr.rax = 0x5566;
+    ASSERT_EQ(jit.execute(*compiled, cpu), JitExecResult::Continue);
+    EXPECT_EQ(cpu.mode, CpuMode::Long);
+    EXPECT_EQ(cpu.rip, CODE_BASE + 7);
+    EXPECT_EQ(cpu.gpr.rax, 0x5566);
 }

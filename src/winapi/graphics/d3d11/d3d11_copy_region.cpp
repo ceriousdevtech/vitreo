@@ -41,7 +41,7 @@
 #include <utility>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline d3d11 {
 
 const char* D3D11Manager::copy_planar_region(Texture2D& destination,
                                              u32 dst_sub, u32 dst_x,
@@ -72,7 +72,7 @@ const char* D3D11Manager::copy_planar_region(Texture2D& destination,
     const bool dst_staging = dd.usage == D3D11_USAGE_STAGING;
     const bool src_staging = sd.usage == D3D11_USAGE_STAGING;
     const auto pixel = backend_format(sd.format);
-    const u32 elem = graphics::format_table(pixel).bytes_per_pixel;
+    const u32 elem = ::vitreo::graphics::format_table(pixel).bytes_per_pixel;
     const usize row_bytes = static_cast<usize>(width) * elem;
     if (!dst_staging && !src_staging) {
         // GPU to GPU: the backend copies both planes.
@@ -96,7 +96,7 @@ const char* D3D11Manager::copy_planar_region(Texture2D& destination,
     };
     if (dst_staging && !src_staging) {
         if (destination.shared_memory) {
-            graphics::BackendTextureLocation gpu{};
+            ::vitreo::graphics::BackendTextureLocation gpu{};
             gpu.texture_2d = source.backend.get();
             gpu.mip = src_mip;
             gpu.slice = src_slice;
@@ -107,7 +107,7 @@ const char* D3D11Manager::copy_planar_region(Texture2D& destination,
                 return "shared staging copy";
             }
             gpu.texture_2d = source.backend->view_plane(
-                graphics::planar_chroma_format(pixel));
+                ::vitreo::graphics::planar_chroma_format(pixel));
             gpu.x = left / 2u;
             gpu.y = top / 2u;
             return copy_shared_staging(destination, dst_sub, true, gpu,
@@ -126,7 +126,7 @@ const char* D3D11Manager::copy_planar_region(Texture2D& destination,
         return nullptr;
     }
     if (src_staging && !dst_staging && source.shared_memory) {
-        graphics::BackendTextureLocation gpu{};
+        ::vitreo::graphics::BackendTextureLocation gpu{};
         gpu.texture_2d = destination.backend.get();
         gpu.mip = dst_mip;
         gpu.slice = dst_slice;
@@ -137,7 +137,7 @@ const char* D3D11Manager::copy_planar_region(Texture2D& destination,
             return "shared staging copy";
         }
         gpu.texture_2d = destination.backend->view_plane(
-            graphics::planar_chroma_format(pixel));
+            ::vitreo::graphics::planar_chroma_format(pixel));
         gpu.x = dst_x / 2u;
         gpu.y = dst_y / 2u;
         return copy_shared_staging(source, src_sub, false, gpu, left,
@@ -198,9 +198,43 @@ const char* D3D11Manager::copy_planar_region(Texture2D& destination,
     return nullptr;
 }
 
-const char* D3D11Manager::copy_texture_region(
+/// The validated region of a CopySubresourceRegion call, in texels and in
+/// copy elements, that every copy path reads.
+struct D3D11Manager::CopyRegionPlan {
+    bool volume;
+    u32 src_mip;
+    u32 src_slice;
+    u32 dst_mip;
+    u32 dst_slice;
+    u32 src_w;
+    u32 src_h;
+    u32 dst_w;
+    u32 dst_h;
+    u32 left;
+    u32 top;
+    u32 front;
+    u32 copy_w;
+    u32 copy_h;
+    u32 depth;
+    u32 elem;
+    u32 elements_w;
+    u32 elements_h;
+    u32 dst_extent_w;
+    u32 dst_extent_h;
+    u32 ppt;
+    u32 src_ex;
+    u32 src_ey;
+    u32 dst_ex;
+    u32 dst_ey;
+    usize row_bytes;
+    usize src_level_pitch;
+    u32 src_level_rows;
+};
+
+const char* D3D11Manager::copy_region_plan(
     Texture2D& destination, u32 dst_sub, u32 dst_x, u32 dst_y, u32 dst_z,
-    Texture2D& source, u32 src_sub, const std::array<u32, 6>* box) {
+    Texture2D& source, u32 src_sub, const std::array<u32, 6>* box,
+    CopyRegionPlan& p) {
     // Learn (ID3D11DeviceContext::CopySubresourceRegion): the two
     // subresources may belong to one resource, even be the same subresource
     // with overlapping boxes (D3D11.3 5.6.2.1: "must handle overlapping
@@ -278,13 +312,13 @@ const char* D3D11Manager::copy_texture_region(
     // Copy elements: texels, or the 4x4 blocks of a compressed format. The
     // two sides' elements are the same size (identical formats, one family,
     // or a reinterpretation pair whose texel is one block).
-    const auto sf = graphics::format_table(backend_format(sd.format));
-    const auto df = graphics::format_table(backend_format(dd.format));
+    const auto sf = ::vitreo::graphics::format_table(backend_format(sd.format));
+    const auto df = ::vitreo::graphics::format_table(backend_format(dd.format));
     const u32 s_elem = sf.is_compressed
-        ? graphics::compressed_block_bytes(backend_format(sd.format))
+        ? ::vitreo::graphics::compressed_block_bytes(backend_format(sd.format))
         : staging_bytes_per_pixel(sd.format, sf.bytes_per_pixel);
     const u32 d_elem = df.is_compressed
-        ? graphics::compressed_block_bytes(backend_format(dd.format))
+        ? ::vitreo::graphics::compressed_block_bytes(backend_format(dd.format))
         : staging_bytes_per_pixel(dd.format, df.bytes_per_pixel);
     if (s_elem == 0 || s_elem != d_elem) return "element sizes differ";
     const u32 elem = s_elem;
@@ -348,6 +382,283 @@ const char* D3D11Manager::copy_texture_region(
     const usize src_level_pitch =
         static_cast<usize>(sf.is_compressed ? (src_w + 3u) / 4u : src_w) * elem;
     const u32 src_level_rows = sf.is_compressed ? (src_h + 3u) / 4u : src_h;
+    p.volume = volume;
+    p.src_mip = src_mip;
+    p.src_slice = src_slice;
+    p.dst_mip = dst_mip;
+    p.dst_slice = dst_slice;
+    p.src_w = src_w;
+    p.src_h = src_h;
+    p.dst_w = dst_w;
+    p.dst_h = dst_h;
+    p.left = left;
+    p.top = top;
+    p.front = front;
+    p.copy_w = copy_w;
+    p.copy_h = copy_h;
+    p.depth = depth;
+    p.elem = elem;
+    p.elements_w = elements_w;
+    p.elements_h = elements_h;
+    p.dst_extent_w = dst_extent_w;
+    p.dst_extent_h = dst_extent_h;
+    p.ppt = ppt;
+    p.src_ex = src_ex;
+    p.src_ey = src_ey;
+    p.dst_ex = dst_ex;
+    p.dst_ey = dst_ey;
+    p.row_bytes = row_bytes;
+    p.src_level_pitch = src_level_pitch;
+    p.src_level_rows = src_level_rows;
+    return nullptr;
+}
+
+const char* D3D11Manager::copy_region_to_staging_shadow(
+    Texture2D& destination, u32 dst_sub, u32 dst_z, Texture2D& source,
+    u32 src_sub, bool src_staging, const CopyRegionPlan& p) {
+    const auto& sd = source.desc;
+    const bool volume = p.volume;
+    const u32 src_mip = p.src_mip;
+    const u32 src_slice = p.src_slice;
+    const u32 front = p.front;
+    const u32 depth = p.depth;
+    const u32 elem = p.elem;
+    const u32 elements_h = p.elements_h;
+    const u32 src_ex = p.src_ex;
+    const u32 src_ey = p.src_ey;
+    const u32 dst_ex = p.dst_ex;
+    const u32 dst_ey = p.dst_ey;
+    const usize row_bytes = p.row_bytes;
+    const usize src_level_pitch = p.src_level_pitch;
+    const u32 src_level_rows = p.src_level_rows;
+    // To the CPU shadow, after the copies already queued into it. The
+    // source's rows come from its own shadow, or from the GPU one W
+    // slice at a time.
+    resolve_staging_readbacks(destination, dst_sub);
+    const auto& out = destination.subresources[dst_sub];
+    if (out.offset > destination.shadow.size() ||
+        out.size > destination.shadow.size() - out.offset ||
+        out.row_pitch < static_cast<usize>(dst_ex) * elem + row_bytes) {
+        return "staging destination layout";
+    }
+    std::vector<u8> plane;
+    for (u32 w = 0; w < depth; ++w) {
+        const u8* rows = nullptr;
+        usize pitch = 0;
+        if (src_staging) {
+            const auto& in = source.subresources[src_sub];
+            if (in.offset + in.size > source.shadow.size()) {
+                return "staging source layout";
+            }
+            rows = source.shadow.data() + in.offset +
+                   static_cast<usize>(front + w) * in.slice_pitch;
+            pitch = in.row_pitch;
+        } else {
+            plane.resize(src_level_pitch * src_level_rows);
+            bool read = false;
+            if (volume) {
+                read = source.backend_3d != nullptr &&
+                       source.backend_3d->readback_w_slice(
+                           src_mip, front + w, plane.data(),
+                           static_cast<u32>(src_level_pitch));
+            } else if (dxgi_packed_depth_stencil(sd.format)) {
+                read = read_packed_depth_stencil(
+                    source, src_mip, src_slice, plane.data(),
+                    static_cast<u32>(src_level_pitch));
+            } else {
+                read = source.backend != nullptr &&
+                       source.backend->readback_slice(
+                           src_mip, src_slice, plane.data(),
+                           static_cast<u32>(src_level_pitch));
+            }
+            if (!read) return "GPU readback failed";
+            rows = plane.data();
+            pitch = src_level_pitch;
+        }
+        u8* target = destination.shadow.data() + out.offset +
+                     static_cast<usize>(dst_z + w) * out.slice_pitch;
+        // memmove: a staging texture may copy within itself.
+        for (u32 row = 0; row < elements_h; ++row) {
+            std::memmove(target + (dst_ey + row) * out.row_pitch +
+                             static_cast<usize>(dst_ex) * elem,
+                         rows + (src_ey + row) * pitch +
+                             static_cast<usize>(src_ex) * elem,
+                         row_bytes);
+        }
+    }
+    if (destination.shared_memory) destination.shared_memory->note_written();
+    return nullptr;
+}
+
+const char* D3D11Manager::copy_region_from_staging_shadow(
+    Texture2D& destination, u32 dst_x, u32 dst_y, u32 dst_z,
+    Texture2D& source, u32 src_sub, const CopyRegionPlan& p) {
+    const auto& dd = destination.desc;
+    const bool volume = p.volume;
+    const u32 dst_mip = p.dst_mip;
+    const u32 dst_slice = p.dst_slice;
+    const u32 dst_w = p.dst_w;
+    const u32 dst_h = p.dst_h;
+    const u32 front = p.front;
+    const u32 depth = p.depth;
+    const u32 elem = p.elem;
+    const u32 elements_h = p.elements_h;
+    const u32 dst_extent_w = p.dst_extent_w;
+    const u32 dst_extent_h = p.dst_extent_h;
+    const u32 ppt = p.ppt;
+    const u32 src_ex = p.src_ex;
+    const u32 src_ey = p.src_ey;
+    const usize row_bytes = p.row_bytes;
+    // From the CPU shadow into GPU storage, recorded in stream order.
+    const auto& in = source.subresources[src_sub];
+    if (dxgi_packed_depth_stencil(dd.format)) {
+        // Whole subresources only (checked above): split into planes.
+        if (volume || in.offset + in.size > source.shadow.size()) {
+            return "staging source layout";
+        }
+        return write_packed_depth_stencil(
+                   destination, dst_mip, dst_slice,
+                   source.shadow.data() + in.offset, in.row_pitch)
+                   ? nullptr
+                   : "backend depth/stencil plane upload failed";
+    }
+    if (in.offset > source.shadow.size() ||
+        in.size > source.shadow.size() - in.offset) {
+        return "staging source layout";
+    }
+    std::vector<u8> rows(row_bytes * elements_h * depth);
+    for (u32 w = 0; w < depth; ++w) {
+        for (u32 row = 0; row < elements_h; ++row) {
+            std::memcpy(rows.data() + (w * elements_h + row) * row_bytes,
+                        source.shadow.data() + in.offset +
+                            static_cast<usize>(front + w) *
+                                in.slice_pitch +
+                            (src_ey + row) * in.row_pitch +
+                            static_cast<usize>(src_ex) * elem,
+                        row_bytes);
+        }
+    }
+    // The texels that exist: a block box may run into the padding past
+    // the destination's virtual edge.
+    const u32 w_texels = std::min(dst_extent_w, dst_w - dst_x);
+    const u32 h_texels = std::min(dst_extent_h, dst_h - dst_y);
+    const bool ok =
+        volume
+            ? destination.backend_3d != nullptr &&
+                  destination.backend_3d->update_region(
+                      dst_mip, rows.data(), static_cast<u32>(row_bytes),
+                      static_cast<u32>(row_bytes * elements_h), dst_x,
+                      dst_y, dst_z, w_texels, h_texels, depth)
+            : destination.backend != nullptr &&
+                  destination.backend->update_region(
+                      dst_mip, dst_slice, rows.data(),
+                      static_cast<u32>(row_bytes), dst_x / ppt, dst_y,
+                      w_texels / ppt, h_texels);
+    return ok ? nullptr : "backend upload failed";
+}
+
+const char* D3D11Manager::copy_region_gpu(Texture2D& destination, u32 dst_x,
+                                         u32 dst_y, u32 dst_z,
+                                         Texture2D& source,
+                                         const CopyRegionPlan& p) {
+    const bool volume = p.volume;
+    const u32 src_mip = p.src_mip;
+    const u32 src_slice = p.src_slice;
+    const u32 dst_mip = p.dst_mip;
+    const u32 dst_slice = p.dst_slice;
+    const u32 src_w = p.src_w;
+    const u32 src_h = p.src_h;
+    const u32 dst_w = p.dst_w;
+    const u32 dst_h = p.dst_h;
+    const u32 left = p.left;
+    const u32 top = p.top;
+    const u32 front = p.front;
+    const u32 copy_w = p.copy_w;
+    const u32 copy_h = p.copy_h;
+    const u32 depth = p.depth;
+    const u32 ppt = p.ppt;
+    // GPU to GPU, on the recorded timeline. Only texels that exist in the
+    // source are read; the backend maps them to the destination's units.
+    const u32 texels_w = std::min(copy_w, src_w - left);
+    const u32 texels_h = std::min(copy_h, src_h - top);
+    const bool plain = !volume && &destination != &source &&
+                       destination.backend != nullptr &&
+                       source.backend != nullptr &&
+                       destination.backend->desc().pixel_format ==
+                           source.backend->desc().pixel_format;
+    if (plain) {
+        const bool ok = m_backend.copy_texture_2d_region(
+            destination.backend.get(), dst_x / ppt, dst_y,
+            source.backend.get(), left / ppt, top,
+            std::min(texels_w, dst_w - dst_x) / ppt,
+            std::min(texels_h, dst_h - dst_y), dst_mip, dst_slice, src_mip,
+            src_slice);
+        return ok ? nullptr : "backend blit failed";
+    }
+    ::vitreo::graphics::BackendTextureLocation to{};
+    ::vitreo::graphics::BackendTextureLocation from{};
+    to.texture_2d = destination.backend.get();
+    to.texture_3d = volume ? destination.backend_3d.get() : nullptr;
+    from.texture_2d = source.backend.get();
+    from.texture_3d = volume ? source.backend_3d.get() : nullptr;
+    if (volume ? (to.texture_3d == nullptr || from.texture_3d == nullptr)
+               : (to.texture_2d == nullptr || from.texture_2d == nullptr)) {
+        return "no backend texture";
+    }
+    if (volume) {
+        to.texture_2d = nullptr;
+        from.texture_2d = nullptr;
+    }
+    to.mip = dst_mip;
+    to.slice = volume ? 0u : dst_slice;
+    to.x = dst_x / ppt;
+    to.y = dst_y;
+    to.z = dst_z;
+    from.mip = src_mip;
+    from.slice = volume ? 0u : src_slice;
+    from.x = left / ppt;
+    from.y = top;
+    from.z = front;
+    if (!m_backend.copy_texture_elements(to, from, texels_w / ppt, texels_h,
+                                         depth)) {
+        d3d11_unimplemented_once(
+            "CopySubresourceRegion",
+            "the backend cannot copy between these formats/subresources");
+        return "backend element copy failed";
+    }
+    return nullptr;
+}
+
+const char* D3D11Manager::copy_texture_region(
+    Texture2D& destination, u32 dst_sub, u32 dst_x, u32 dst_y, u32 dst_z,
+    Texture2D& source, u32 src_sub, const std::array<u32, 6>* box) {
+    CopyRegionPlan p;
+    if (const char* refused = copy_region_plan(destination, dst_sub, dst_x, dst_y,
+                                               dst_z, source, src_sub, box, p)) {
+        return refused;
+    }
+    const auto& sd = source.desc;
+    const auto& dd = destination.desc;
+    const bool volume = p.volume;
+    const u32 src_mip = p.src_mip;
+    const u32 src_slice = p.src_slice;
+    const u32 dst_mip = p.dst_mip;
+    const u32 dst_slice = p.dst_slice;
+    const u32 src_w = p.src_w;
+    const u32 src_h = p.src_h;
+    const u32 left = p.left;
+    const u32 top = p.top;
+    const u32 front = p.front;
+    const u32 copy_w = p.copy_w;
+    const u32 copy_h = p.copy_h;
+    const u32 depth = p.depth;
+    const u32 elements_w = p.elements_w;
+    const u32 elements_h = p.elements_h;
+    const u32 ppt = p.ppt;
+    const u32 src_ex = p.src_ex;
+    const u32 src_ey = p.src_ey;
+    const u32 dst_ex = p.dst_ex;
+    const u32 dst_ey = p.dst_ey;
 
     const bool dst_staging = dd.usage == D3D11_USAGE_STAGING;
     const bool src_staging = sd.usage == D3D11_USAGE_STAGING;
@@ -362,7 +673,7 @@ const char* D3D11Manager::copy_texture_region(
         (dst_staging ? destination.shared_memory : source.shared_memory)) {
         const u32 texels_w = std::min(copy_w, src_w - left);
         const u32 texels_h = std::min(copy_h, src_h - top);
-        graphics::BackendTextureLocation gpu{};
+        ::vitreo::graphics::BackendTextureLocation gpu{};
         Texture2D& device_side = dst_staging ? source : destination;
         if (volume) {
             gpu.texture_3d = device_side.backend_3d.get();
@@ -404,162 +715,14 @@ const char* D3D11Manager::copy_texture_region(
         return nullptr;
     }
     if (dst_staging) {
-        // To the CPU shadow, after the copies already queued into it. The
-        // source's rows come from its own shadow, or from the GPU one W
-        // slice at a time.
-        resolve_staging_readbacks(destination, dst_sub);
-        const auto& out = destination.subresources[dst_sub];
-        if (out.offset > destination.shadow.size() ||
-            out.size > destination.shadow.size() - out.offset ||
-            out.row_pitch < static_cast<usize>(dst_ex) * elem + row_bytes) {
-            return "staging destination layout";
-        }
-        std::vector<u8> plane;
-        for (u32 w = 0; w < depth; ++w) {
-            const u8* rows = nullptr;
-            usize pitch = 0;
-            if (src_staging) {
-                const auto& in = source.subresources[src_sub];
-                if (in.offset + in.size > source.shadow.size()) {
-                    return "staging source layout";
-                }
-                rows = source.shadow.data() + in.offset +
-                       static_cast<usize>(front + w) * in.slice_pitch;
-                pitch = in.row_pitch;
-            } else {
-                plane.resize(src_level_pitch * src_level_rows);
-                bool read = false;
-                if (volume) {
-                    read = source.backend_3d != nullptr &&
-                           source.backend_3d->readback_w_slice(
-                               src_mip, front + w, plane.data(),
-                               static_cast<u32>(src_level_pitch));
-                } else if (is_packed_depth_stencil(sd.format)) {
-                    read = read_packed_depth_stencil(
-                        source, src_mip, src_slice, plane.data(),
-                        static_cast<u32>(src_level_pitch));
-                } else {
-                    read = source.backend != nullptr &&
-                           source.backend->readback_slice(
-                               src_mip, src_slice, plane.data(),
-                               static_cast<u32>(src_level_pitch));
-                }
-                if (!read) return "GPU readback failed";
-                rows = plane.data();
-                pitch = src_level_pitch;
-            }
-            u8* target = destination.shadow.data() + out.offset +
-                         static_cast<usize>(dst_z + w) * out.slice_pitch;
-            // memmove: a staging texture may copy within itself.
-            for (u32 row = 0; row < elements_h; ++row) {
-                std::memmove(target + (dst_ey + row) * out.row_pitch +
-                                 static_cast<usize>(dst_ex) * elem,
-                             rows + (src_ey + row) * pitch +
-                                 static_cast<usize>(src_ex) * elem,
-                             row_bytes);
-            }
-        }
-        if (destination.shared_memory) destination.shared_memory->note_written();
-        return nullptr;
+        return copy_region_to_staging_shadow(destination, dst_sub, dst_z, source,
+                                             src_sub, src_staging, p);
     }
     if (src_staging) {
-        // From the CPU shadow into GPU storage, recorded in stream order.
-        const auto& in = source.subresources[src_sub];
-        if (is_packed_depth_stencil(dd.format)) {
-            // Whole subresources only (checked above): split into planes.
-            if (volume || in.offset + in.size > source.shadow.size()) {
-                return "staging source layout";
-            }
-            return write_packed_depth_stencil(
-                       destination, dst_mip, dst_slice,
-                       source.shadow.data() + in.offset, in.row_pitch)
-                       ? nullptr
-                       : "backend depth/stencil plane upload failed";
-        }
-        if (in.offset > source.shadow.size() ||
-            in.size > source.shadow.size() - in.offset) {
-            return "staging source layout";
-        }
-        std::vector<u8> rows(row_bytes * elements_h * depth);
-        for (u32 w = 0; w < depth; ++w) {
-            for (u32 row = 0; row < elements_h; ++row) {
-                std::memcpy(rows.data() + (w * elements_h + row) * row_bytes,
-                            source.shadow.data() + in.offset +
-                                static_cast<usize>(front + w) *
-                                    in.slice_pitch +
-                                (src_ey + row) * in.row_pitch +
-                                static_cast<usize>(src_ex) * elem,
-                            row_bytes);
-            }
-        }
-        // The texels that exist: a block box may run into the padding past
-        // the destination's virtual edge.
-        const u32 w_texels = std::min(dst_extent_w, dst_w - dst_x);
-        const u32 h_texels = std::min(dst_extent_h, dst_h - dst_y);
-        const bool ok =
-            volume
-                ? destination.backend_3d != nullptr &&
-                      destination.backend_3d->update_region(
-                          dst_mip, rows.data(), static_cast<u32>(row_bytes),
-                          static_cast<u32>(row_bytes * elements_h), dst_x,
-                          dst_y, dst_z, w_texels, h_texels, depth)
-                : destination.backend != nullptr &&
-                      destination.backend->update_region(
-                          dst_mip, dst_slice, rows.data(),
-                          static_cast<u32>(row_bytes), dst_x / ppt, dst_y,
-                          w_texels / ppt, h_texels);
-        return ok ? nullptr : "backend upload failed";
+        return copy_region_from_staging_shadow(destination, dst_x, dst_y, dst_z,
+                                               source, src_sub, p);
     }
-    // GPU to GPU, on the recorded timeline. Only texels that exist in the
-    // source are read; the backend maps them to the destination's units.
-    const u32 texels_w = std::min(copy_w, src_w - left);
-    const u32 texels_h = std::min(copy_h, src_h - top);
-    const bool plain = !volume && &destination != &source &&
-                       destination.backend != nullptr &&
-                       source.backend != nullptr &&
-                       destination.backend->desc().pixel_format ==
-                           source.backend->desc().pixel_format;
-    if (plain) {
-        const bool ok = m_backend.copy_texture_2d_region(
-            destination.backend.get(), dst_x / ppt, dst_y,
-            source.backend.get(), left / ppt, top,
-            std::min(texels_w, dst_w - dst_x) / ppt,
-            std::min(texels_h, dst_h - dst_y), dst_mip, dst_slice, src_mip,
-            src_slice);
-        return ok ? nullptr : "backend blit failed";
-    }
-    graphics::BackendTextureLocation to{};
-    graphics::BackendTextureLocation from{};
-    to.texture_2d = destination.backend.get();
-    to.texture_3d = volume ? destination.backend_3d.get() : nullptr;
-    from.texture_2d = source.backend.get();
-    from.texture_3d = volume ? source.backend_3d.get() : nullptr;
-    if (volume ? (to.texture_3d == nullptr || from.texture_3d == nullptr)
-               : (to.texture_2d == nullptr || from.texture_2d == nullptr)) {
-        return "no backend texture";
-    }
-    if (volume) {
-        to.texture_2d = nullptr;
-        from.texture_2d = nullptr;
-    }
-    to.mip = dst_mip;
-    to.slice = volume ? 0u : dst_slice;
-    to.x = dst_x / ppt;
-    to.y = dst_y;
-    to.z = dst_z;
-    from.mip = src_mip;
-    from.slice = volume ? 0u : src_slice;
-    from.x = left / ppt;
-    from.y = top;
-    from.z = front;
-    if (!m_backend.copy_texture_elements(to, from, texels_w / ppt, texels_h,
-                                         depth)) {
-        d3d11_unimplemented_once(
-            "CopySubresourceRegion",
-            "the backend cannot copy between these formats/subresources");
-        return "backend element copy failed";
-    }
-    return nullptr;
+    return copy_region_gpu(destination, dst_x, dst_y, dst_z, source, p);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::d3d11

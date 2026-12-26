@@ -5,7 +5,7 @@
 
 #include "winapi/kernel32/console/pseudo_console.hpp"
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline kernel32 {
 
 Hpcon PseudoConsoleManager::create(i16 cols, i16 rows, Handle input,
                                    Handle output, u32 flags) {
@@ -56,4 +56,4 @@ usize PseudoConsoleManager::live_count() const {
     return m_consoles.size();
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::kernel32

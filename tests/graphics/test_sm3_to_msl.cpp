@@ -388,7 +388,7 @@ TEST(Sm3ToMslTest, DefinedBoolConstantsBecomeLiteralsInIf) {
 }
 
 TEST(Sm3ToMslTest, RepEndrepEmitsClampedForLoop) {
-    // Learn: rep i# — iterate i.x times in [0,255].
+    // Learn: rep i# -- iterate i.x times in [0,255].
     constexpr u32 CONSTINT = 7;
     const std::vector<u32> tokens{
         vs_version(3, 0),
@@ -468,7 +468,7 @@ TEST(Sm3ToMslTest, BreakEmitsInsideLoop) {
 }
 
 TEST(Sm3ToMslTest, BreakcEmitsConditionalBreak) {
-    // Learn: break_gt src0, src1 — scalar compare, then break.
+    // Learn: break_gt src0, src1 -- scalar compare, then break.
     constexpr u32 CONSTINT = 7;
     const std::vector<u32> tokens{
         vs_version(3, 0),
@@ -492,7 +492,7 @@ TEST(Sm3ToMslTest, BreakcEmitsConditionalBreak) {
 }
 
 TEST(Sm3ToMslTest, BreakpEmitsPredicateBreak) {
-    // Learn: breakp p0.x — optional NOT via source modifier.
+    // Learn: breakp p0.x -- optional NOT via source modifier.
     constexpr u32 CONSTINT = 7;
     constexpr u32 PREDICATE = 19;
     const std::vector<u32> tokens{
@@ -722,7 +722,7 @@ TEST(Sm3ToMslTest, Sm2DeclaresTextureCoordinateRegisters) {
 }
 
 TEST(Sm3ToMslTest, Sm2ColorRegistersMapByInputIndex) {
-    // Learn: dcl - ps — `dcl v0` / `dcl v1` are COLOR0 / COLOR1. ps_2_0 does
+    // Learn: dcl - ps -- `dcl v0` / `dcl v1` are COLOR0 / COLOR1. ps_2_0 does
     // not carry a D3DDECLUSAGE in the leading DCL token; the register index
     // selects the colour varying. Sims 3 UI shaders add v1.wwww into the
     // sample (specular alpha); mapping both v# to color0 bleaches the menu.
@@ -881,7 +881,7 @@ TEST(Sm3ToMslTest, TexldpDividesCoordinatesByWBeforeSampling) {
 }
 
 TEST(Sm3ToMslTest, TexldlSamplesWithExplicitLevelFromW) {
-    // Learn: texldl - ps — LOD from src0.w → Metal sample(..., level(w)).
+    // Learn: texldl - ps -- LOD from src0.w → Metal sample(..., level(w)).
     const std::vector<u32> tokens{
         ps_version(3, 0),
         instruction(31, 2), (2u << 27), dst(SAMPLER, 0),
@@ -999,7 +999,7 @@ TEST(Sm3ToMslTest, VertexShaderSubroutineReceivesTexldlSamplerArguments) {
 }
 
 TEST(Sm3ToMslTest, TexlddSamplesWithExplicitGradients) {
-    // Learn: texldd - ps — sample with src2/src3 as ddx/ddy gradients.
+    // Learn: texldd - ps -- sample with src2/src3 as ddx/ddy gradients.
     const std::vector<u32> tokens{
         ps_version(3, 0),
         instruction(31, 2), (2u << 27), dst(SAMPLER, 1),
@@ -1122,11 +1122,11 @@ TEST(Sm3ToMslTest, TemporariesStartAtZero) {
 }
 
 // =============================================================================
-// Honest refusal
+// Refusal
 // =============================================================================
 
 TEST(Sm3ToMslTest, CallRetLabelEmitsMetalSubroutine) {
-    // Learn: call l# / label l# / ret — forward subroutine call.
+    // Learn: call l# / label l# / ret -- forward subroutine call.
     constexpr u32 LABEL = 18;
     const std::vector<u32> tokens{
         vs_version(3, 0),
@@ -1349,7 +1349,7 @@ TEST(Sm3ToMslTest, PositionTInputMapsScreenSpaceToClipSpace) {
 
 TEST(Sm3ToMslTest, MovaMaskedXyzUsesInt3NotInt4) {
     // Learn: vs_2_x+ a0 is a vector; `mova a0.xyz, v0` is legal. The source
-    // is already a float3, so MSL must construct int3 — int4(float3) fails
+    // is already a float3, so MSL must construct int3 -- int4(float3) fails
     // Metal compilation (and was retried on every draw).
     constexpr u32 ADDR = 3;
     constexpr u32 RASTOUT = 4;
@@ -1387,7 +1387,7 @@ TEST(Sm3ToMslTest, PredicatedInstructionWrapsTheBody) {
 }
 
 TEST(Sm3ToMslTest, IfElseEndifOnPredicateEmitsMslBraces) {
-    // Learn: if bool / else / endif — SM3 dynamic form uses a predicate.
+    // Learn: if bool / else / endif -- SM3 dynamic form uses a predicate.
     const std::vector<u32> tokens{
         vs_version(3, 0),
         instruction(31 /* DCL */, 2), 0, dst(INPUT, 0),

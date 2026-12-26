@@ -11,8 +11,11 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <span>
+#include <tuple>
+#include <vector>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 namespace {
 
@@ -69,21 +72,21 @@ StoreResult store_encoded_texels(Resource& r, const u8* texel, u32 texel_bytes,
         return ok ? StoreResult::Ok : StoreResult::Refused;
     }
     if (!r.texture) return StoreResult::Refused;
-    graphics::BackendTexture2D* target = r.texture.get();
-    const graphics::FormatInfo resource_info =
-        graphics::format_table(target->desc().pixel_format);
-    if (graphics::is_planar_format(target->desc().pixel_format) &&
+    ::vitreo::graphics::BackendTexture2D* target = r.texture.get();
+    const ::vitreo::graphics::FormatInfo resource_info =
+        ::vitreo::graphics::format_table(target->desc().pixel_format);
+    if (::vitreo::graphics::is_planar_format(target->desc().pixel_format) &&
         resource_info.bytes_per_pixel != 0 &&
         texel_bytes == 2u * resource_info.bytes_per_pixel) {
         // A chroma view of NV12 / P010 (R8G8 / R16G16 / R32_UINT) is twice
         // the luma texel and fills the half-size chroma plane (the D3D11
         // clear path, d3d11_context_clear.cpp).
-        graphics::BackendTexture2D* chroma = target->view_plane(
-            graphics::planar_chroma_format(target->desc().pixel_format));
+        ::vitreo::graphics::BackendTexture2D* chroma = target->view_plane(
+            ::vitreo::graphics::planar_chroma_format(target->desc().pixel_format));
         if (chroma != nullptr && chroma != target) target = chroma;
     }
-    const graphics::FormatInfo stored =
-        graphics::format_table(target->desc().pixel_format);
+    const ::vitreo::graphics::FormatInfo stored =
+        ::vitreo::graphics::format_table(target->desc().pixel_format);
     const bool depth_resource =
         resource_info.is_depth && target == r.texture.get();
     if (depth_resource) {
@@ -125,11 +128,11 @@ StoreResult store_encoded_texels(Resource& r, const u8* texel, u32 texel_bytes,
 
 /// Texel bytes the backend stores @p r in (0: not a single-texel format).
 u32 storage_texel_bytes(const Resource& r) {
-    const graphics::PixelFormat format =
+    const ::vitreo::graphics::PixelFormat format =
         r.texture3d ? r.texture3d->desc().pixel_format
         : r.texture ? r.texture->desc().pixel_format
-                    : graphics::PixelFormat::Unknown;
-    return graphics::format_table(format).bytes_per_pixel;
+                    : ::vitreo::graphics::PixelFormat::Unknown;
+    return ::vitreo::graphics::format_table(format).bytes_per_pixel;
 }
 
 }  // namespace
@@ -171,6 +174,7 @@ void Replayer::clear_render_target(const cmd::ClearRenderTarget& c) {
                                                               : c.rtv.array_size)
                            : std::max(1u, c.rtv.array_size);
     if (store_texel) {
+        const AttachmentCopies ordered(f.m_backend);
         d3d11_texel::TexelBytes texel{};
         if (layout == nullptr ||
             !d3d11_texel::encode_float(*layout, requested,
@@ -195,24 +199,51 @@ void Replayer::clear_render_target(const cmd::ClearRenderTarget& c) {
         return;
     }
     if (!r->texture) return;
-    const auto format = graphics::pixel_format_from_dxgi(c.rtv.format);
+    const auto format = ::vitreo::graphics::pixel_format_from_dxgi(c.rtv.format);
     (void)r->texture->clear_render_target_view(
         color,
         format != r->texture->desc().pixel_format ? format
-                                                  : graphics::PixelFormat::Unknown,
+                                                  : ::vitreo::graphics::PixelFormat::Unknown,
         c.rtv.most_detailed_mip, c.rtv.first_slice,
         std::max(1u, c.rtv.array_size));
+}
+
+void Replayer::discard_resource(const cmd::DiscardResource& c) {
+    // Learn D3D12CalcSubresource: MipSlice + ArraySlice * MipLevels +
+    // PlaneSlice * MipLevels * ArraySize. A depth-stencil format's plane 0
+    // is depth and plane 1 stencil.
+    Resource* r = resource(c.resource, c.serial);
+    if (r == nullptr || !r->texture) return;
+    const u32 mips = std::max(1u, r->desc.mip_levels);
+    const u32 slices = std::max(1u, r->array_size());
+    const u32 planes = std::max(1u, dxgi_plane_count(r->desc.format));
+    const u64 per_plane = static_cast<u64>(mips) * slices;
+    std::vector<u8> masks(static_cast<usize>(per_plane), 0);
+    for (u64 sub = c.first; sub < static_cast<u64>(c.first) + c.count; ++sub) {
+        const u64 plane = sub / per_plane;
+        if (plane >= planes || plane > 1) continue;
+        masks[static_cast<usize>(sub % per_plane)] |= static_cast<u8>(1u << plane);
+    }
+    for (u32 slice = 0; slice < slices; ++slice) {
+        for (u32 mip = 0; mip < mips; ++mip) {
+            const u8 mask = masks[static_cast<usize>(slice) * mips + mip];
+            if (mask == 0) continue;
+            r->texture->discard_subresource(mip, slice, (mask & 1u) != 0,
+                                            (mask & 2u) != 0);
+        }
+    }
 }
 
 void Replayer::clear_depth_stencil(const cmd::ClearDepthStencil& c) {
     Resource* r = resource(c.dsv.resource, c.dsv.resource_serial);
     if (r == nullptr || !r->texture) return;
     if (!c.rects.empty()) {
+        const AttachmentCopies ordered(f.m_backend);
         // Learn (ClearDepthStencilView): Depth is clamped to [0, 1]; a D24
         // plane stores it as UNORM24 (nearest even, as the a05 clears
         // measured), which the float storage must hold exactly.
         float depth = std::clamp(c.depth, 0.0f, 1.0f);
-        if (is_d24_family(r->desc.format)) {
+        if (dxgi_d24_family(r->desc.format)) {
             depth = static_cast<float>(std::nearbyint(depth * 16777215.0f) /
                                        16777215.0);
         }
@@ -257,6 +288,73 @@ void Replayer::clear_depth_stencil(const cmd::ClearDepthStencil& c) {
         c.dsv.first_slice, std::max(1u, c.dsv.array_size));
 }
 
+/// Write @p element repeated over [@p begin, @p begin + @p span) of
+/// @p buffer, in order with the GPU work around it. An element whose bytes
+/// are all equal (zero, all ones: the common clears) is a blit fill with no
+/// source buffer; any other pattern, or a range the fill's 4-byte
+/// granularity refuses, is a copy from a buffer holding the pattern (the
+/// queue retains that Metal buffer, so its wrapper drops on return).
+bool Replayer::fill_buffer_with_element(::vitreo::graphics::BackendBuffer* buffer,
+                                        u64 begin, std::span<const u8> element,
+                                        u64 span) {
+    if (buffer == nullptr || element.empty() || span == 0 ||
+        span % element.size() != 0 ||
+        span > std::numeric_limits<usize>::max()) {
+        return false;
+    }
+    const bool one_byte = std::all_of(element.begin() + 1, element.end(),
+                                      [&](u8 b) { return b == element[0]; });
+    if (one_byte && f.m_backend.fill_buffer_region(buffer, begin, span, element[0])) {
+        return true;
+    }
+    const auto transient = [&] {
+        std::vector<u8> pattern(static_cast<usize>(span));
+        for (usize at = 0; at < pattern.size(); at += element.size()) {
+            std::memcpy(pattern.data() + at, element.data(), element.size());
+        }
+        ::vitreo::graphics::BackendBufferDesc desc{};
+        desc.byte_width = static_cast<usize>(span);
+        auto source = f.m_backend.create_buffer(desc, pattern.data());
+        return source && source->valid() &&
+               f.m_backend.copy_buffer_region(buffer, begin, source.get(), 0, span);
+    };
+    using Tile = Frontend::ClearPatternTile;
+    if (element.size() > std::tuple_size_v<decltype(Tile::element)>) return transient();
+    std::lock_guard<std::mutex> lock(f.m_clear_pattern_tiles_mutex);
+    auto& tiles = f.m_clear_pattern_tiles;
+    auto it = std::find_if(tiles.begin(), tiles.end(), [&](const Tile& t) {
+        return t.size == element.size() &&
+               std::equal(element.begin(), element.end(), t.element.begin());
+    });
+    if (it == tiles.end()) {
+        Tile tile;
+        tile.size = static_cast<u8>(element.size());
+        std::copy(element.begin(), element.end(), tile.element.begin());
+        // A whole number of elements, so every chunk starts on an element.
+        tile.bytes = Frontend::kClearPatternTileBytes -
+                     Frontend::kClearPatternTileBytes % element.size();
+        std::vector<u8> pattern(static_cast<usize>(tile.bytes));
+        for (usize at = 0; at < pattern.size(); at += element.size()) {
+            std::memcpy(pattern.data() + at, element.data(), element.size());
+        }
+        ::vitreo::graphics::BackendBufferDesc desc{};
+        desc.byte_width = static_cast<usize>(tile.bytes);
+        tile.tile = f.m_backend.create_buffer(desc, pattern.data());
+        if (!tile.tile || !tile.tile->valid()) return transient();
+        if (tiles.size() >= Frontend::kClearPatternTiles) tiles.erase(tiles.begin());
+        tiles.push_back(std::move(tile));
+        it = std::prev(tiles.end());
+    }
+    for (u64 done = 0; done < span;) {
+        const u64 chunk = std::min(it->bytes, span - done);
+        if (!f.m_backend.copy_buffer_region(buffer, begin + done, it->tile.get(), 0, chunk)) {
+            return false;
+        }
+        done += chunk;
+    }
+    return true;
+}
+
 void Replayer::clear_unordered_access(const cmd::ClearUnorderedAccess& c) {
     Resource* r = resource(c.uav.resource, c.uav.resource_serial);
     if (r == nullptr) return;
@@ -273,23 +371,19 @@ void Replayer::clear_unordered_access(const cmd::ClearUnorderedAccess& c) {
                                   "them with ClearUnorderedAccessViewUint)");
             return;
         }
-        graphics::BackendBuffer* buffer = r->buffer();
+        ::vitreo::graphics::BackendBuffer* buffer = r->buffer();
         if (buffer == nullptr) return;
-        const u64 begin = r->offset + graphics::sampler_feedback::kHeaderWords * 4u;
+        const u64 begin = r->offset + ::vitreo::graphics::sampler_feedback::kHeaderWords * 4u;
         const u64 span = static_cast<u64>(r->feedback.words_per_slice) * r->feedback.slices * 4u;
         if (span == 0) return;
-        const std::vector<u8> zeros(static_cast<usize>(span), 0);
-        graphics::BackendBufferDesc desc{};
-        desc.byte_width = static_cast<usize>(span);
-        auto source = f.m_backend.create_buffer(desc, zeros.data());
-        if (!source || !source->valid() ||
-            !f.m_backend.copy_buffer_region(buffer, begin, source.get(), 0, span)) {
+        const u8 zero = 0;
+        if (!fill_buffer_with_element(buffer, begin, {&zero, 1}, span)) {
             unimplemented(method, "a feedback map clear the backend refused");
         }
         return;
     }
     if (r->is_buffer()) {
-        graphics::BackendBuffer* buffer = r->buffer();
+        ::vitreo::graphics::BackendBuffer* buffer = r->buffer();
         if (buffer == nullptr) return;
         const bool raw = (c.uav.flags & D3D12_BUFFER_UAV_FLAG_RAW) != 0;
         std::vector<u8> element;
@@ -339,19 +433,7 @@ void Replayer::clear_unordered_access(const cmd::ClearUnorderedAccess& c) {
             span > std::numeric_limits<usize>::max()) {
             return;
         }
-        std::vector<u8> pattern(static_cast<usize>(span));
-        for (usize at = 0; at < pattern.size(); at += element.size()) {
-            std::memcpy(pattern.data() + at, element.data(), element.size());
-        }
-        // In order with the GPU work around it: a copy from a buffer holding
-        // the pattern. The queue retains the Metal buffer, so the wrapper
-        // can drop when this returns.
-        graphics::BackendBufferDesc desc{};
-        desc.byte_width = static_cast<usize>(span);
-        auto source = f.m_backend.create_buffer(desc, pattern.data());
-        if (!source || !source->valid() ||
-            !f.m_backend.copy_buffer_region(buffer, begin, source.get(), 0,
-                                            span)) {
+        if (!fill_buffer_with_element(buffer, begin, element, span)) {
             unimplemented(method, "a buffer clear the backend refused");
         }
         return;

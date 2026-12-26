@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT execution tests — linked hops and CALL/RET with pinned registers
+// JIT execution tests -- linked hops and CALL/RET with pinned registers
 
 #include "jit_exec_test_fixture.hpp"
 

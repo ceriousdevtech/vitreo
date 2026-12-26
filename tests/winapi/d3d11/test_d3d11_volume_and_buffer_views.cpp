@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "d3d11_test_fixture.hpp"
+#include "winapi/graphics/common/graphics_locks.hpp"
 
 namespace vitreo::winapi::d3d11_test {
 namespace {
@@ -52,7 +53,7 @@ TEST_F(D3D11ManagerTest, CreatesTextureUavOverATypelessResource) {
 
     // Learn D3D11_UNORDERED_ACCESS_VIEW_DESC: the view of a typeless resource
     // supplies the interpretation, so a typed member of the resource's DXGI
-    // family is legal — B8G8R8A8_TYPELESS (90) is viewable as
+    // family is legal -- B8G8R8A8_TYPELESS (90) is viewable as
     // B8G8R8A8_UNORM (87). Not as B8G8R8A8_UNORM_SRGB (91): no sRGB format
     // is a typed UAV format, and the typeless format itself is no view format
     // at all (d3d11_a03_views_probe "uav TYPELESS res as UNORM_SRGB | as
@@ -122,11 +123,11 @@ TEST_F(D3D11ManagerTest, CreatesBlockCompressedVolumeTextureFromInitialData) {
     create(70, 0x8, ROW_PITCH, SLICE_PITCH);
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK) << "typeless BC1 volume";
 
-    // Corrected by Windows (2026-09-28, a pitch probe): a non-zero pitch
-    // smaller than a row, or a slice pitch smaller than a slice, is honoured
-    // -- the rows / slices overlap -- for block-compressed volumes too
-    // ("BC1 8x8x2 pitch8 (<row 16) slice32" and "pitch16 slice16" S_OK).
-    // Only a zero pitch is refused.
+    // Corrected by Windows (a pitch probe): a non-zero pitch smaller than a
+    // row, or a slice pitch smaller than a slice, is honoured -- the rows /
+    // slices overlap -- for block-compressed volumes too ("BC1 8x8x2 pitch8
+    // (<row 16) slice32" and "pitch16 slice16" S_OK). Only a zero pitch is
+    // refused.
     create(71, 0x8, BLOCK_BYTES, SLICE_PITCH);
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK) << "row pitch below one row";
     create(71, 0x8, ROW_PITCH, ROW_PITCH);
@@ -311,7 +312,7 @@ TEST_F(D3D11ManagerTest, CreatesTexture3DRenderTargetViewOverWSlices) {
 
     // D3D11_TEXTURE2D_DESC: Width, Height, MipLevels, ArraySize, Format,
     // SampleDesc.Count, SampleDesc.Quality, Usage, BindFlags, CPUAccessFlags,
-    // MiscFlags — a different shape from the 3D desc above.
+    // MiscFlags -- a different shape from the 3D desc above.
     const std::array<u32, 11> flat{8, 8, 1, 1, 28, 1, 0, 0, 0x20, 0, 0};
     ASSERT_TRUE(memory.write_bytes(
         TEX3D_DESC, reinterpret_cast<const Byte*>(flat.data()),
@@ -351,22 +352,36 @@ TEST_F(D3D11ManagerTest, CreateBufferAllocatesItsStorageWithTheDeviceLockRelease
         GPU_BUFFER_DESC, reinterpret_cast<const Byte*>(desc.data()),
         sizeof(desc)).is_ok());
     std::optional<bool> lock_free_during_allocation;
+    // Split topology: the entry holds only the device's shared CS, so the
+    // DXGI lock and the immediate context's lane -- what another thread's
+    // draws and Present take -- are free throughout. The global A/B arm gives
+    // its one lock up around the allocation.
+    d3d11::DeviceLocks* const locks = d3d11.device_locks_for_test(device);
+    ASSERT_NE(locks, nullptr);
     backend.state.on_create_buffer = [&] {
         bool acquired = false;
         std::thread probe([&] {
             acquired = d3d11.api_mutex().try_lock();
             if (acquired) d3d11.api_mutex().unlock();
+            if (acquired && graphics_locks::split_locks()) {
+                acquired = locks->immediate.try_lock();
+                if (acquired) locks->immediate.unlock();
+            }
         });
         probe.join();
         lock_free_during_allocation = acquired;
     };
-    {
+    set_arg(0, device);
+    set_arg(1, GPU_BUFFER_DESC);
+    set_arg(2, 0);
+    set_arg(3, GPU_BUFFER_OUT);
+    if (graphics_locks::split_locks()) {
+        const D3D11Manager::EntryLocks entry(
+            d3d11, D3D11Manager::EntryClass::Device, 3, device, "test");
+        d3d11.impl_DeviceMethod(marshaler, 3);
+    } else {
         std::scoped_lock lock(d3d11.api_mutex());
         ++d3d11.api_lock_depth();
-        set_arg(0, device);
-        set_arg(1, GPU_BUFFER_DESC);
-        set_arg(2, 0);
-        set_arg(3, GPU_BUFFER_OUT);
         d3d11.impl_DeviceMethod(marshaler, 3);
         --d3d11.api_lock_depth();
     }
@@ -390,7 +405,7 @@ TEST_F(D3D11ManagerTest, ClearsAStructuredBufferUnorderedAccessView) {
     Marshaler marshaler(memory);
     marshaler.attach_cpu(cpu);
     // ByteWidth 32, DEFAULT, bind UAV, no CPU access, MISC_STRUCTURED,
-    // stride 4 — eight 32-bit elements.
+    // stride 4 -- eight 32-bit elements.
     const std::array<u32, 6> desc{32, 0, 0x80, 0, 0x40, 4};
     ASSERT_TRUE(memory.write_bytes(
         GPU_BUFFER_DESC, reinterpret_cast<const Byte*>(desc.data()),
@@ -534,10 +549,10 @@ TEST_F(D3D11ManagerTest, CreatesStructuredBufferWithShaderResourceAndUav) {
 
     // The stride only means something with BUFFER_STRUCTURED -- and without
     // it Windows IGNORES the stride rather than refusing it. Measured on
-    // Windows 2026-09-22: stride 4, 3, and a non-tiling 5 on an SRV|UAV
-    // buffer, 16 on a constant buffer and 12 on a vertex buffer all return
-    // S_OK with no STRUCTURED flag. This assertion used to expect
-    // E_INVALIDARG, which would refuse buffers real engines create.
+    // Windows: stride 4, 3, and a non-tiling 5 on an SRV|UAV buffer, 16 on a
+    // constant buffer and 12 on a vertex buffer all return S_OK with no
+    // STRUCTURED flag. This assertion used to expect E_INVALIDARG, which
+    // would refuse buffers real engines create.
     create_buffer_desc({16, 0, 0x88, 0, 0, 4});
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK) << "stride without the flag";
     create_buffer_desc({16, 0, 0x88, 0, 0, 5});
@@ -648,7 +663,7 @@ TEST_F(D3D11ManagerTest, CreatesTypedBufferShaderResourceView) {
     EXPECT_NE(memory.read_u64(SRV_OUT).value(), 0u);
     ASSERT_FALSE(backend.state.texture_buffer_creations.empty());
     EXPECT_EQ(backend.state.texture_buffer_creations.back().pixel_format,
-              graphics::PixelFormat::R32Uint);
+              ::vitreo::graphics::PixelFormat::R32Uint);
     EXPECT_EQ(backend.state.texture_buffer_creations.back().num_elements, 4u);
     create_srv({41, 1, 1, 3, 0});  // R32_FLOAT, offset window
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK);
@@ -675,7 +690,7 @@ TEST_F(D3D11ManagerTest, CreatesTypedBufferShaderResourceView) {
     create_srv({28, 1, 0, 4, 0});  // DXGI_FORMAT_R8G8B8A8_UNORM
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK);
     EXPECT_EQ(backend.state.texture_buffer_creations.back().pixel_format,
-              graphics::PixelFormat::RGBA8Unorm);
+              ::vitreo::graphics::PixelFormat::RGBA8Unorm);
     EXPECT_EQ(backend.state.texture_buffer_creations.back().num_elements, 4u);
     create_srv({10, 1, 0, 2, 0});  // DXGI_FORMAT_R16G16B16A16_FLOAT
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK);
@@ -687,12 +702,12 @@ TEST_F(D3D11ManagerTest, CreatesTypedBufferShaderResourceView) {
     create_srv({26, 1, 0, 4, 0});  // DXGI_FORMAT_R11G11B10_FLOAT
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK);
     EXPECT_EQ(backend.state.texture_buffer_creations.back().pixel_format,
-              graphics::PixelFormat::RG11B10Float);
+              ::vitreo::graphics::PixelFormat::RG11B10Float);
     // R16G16B16A16_SNORM is 8 bytes per element, so two fit in this buffer.
     create_srv({13, 1, 0, 2, 0});
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK);
     EXPECT_EQ(backend.state.texture_buffer_creations.back().pixel_format,
-              graphics::PixelFormat::RGBA16Snorm);
+              ::vitreo::graphics::PixelFormat::RGBA16Snorm);
 
     // A block-compressed, depth or video format is not a Buffer<> format
     // (no FORMAT_SUPPORT_BUFFER): Windows refuses each with E_INVALIDARG
@@ -735,10 +750,10 @@ TEST_F(D3D11ManagerTest, CreatesTypedBufferShaderResourceView) {
     // family. Metal RGBA16Snorm is the host texel, 8 bytes, so two fit.
     create_uav({13, 1, 0, 2, 0});
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK);
-    EXPECT_EQ(graphics::pixel_format_from_dxgi(37),
-              graphics::PixelFormat::RG16Snorm);
-    EXPECT_EQ(graphics::pixel_format_from_dxgi(58),
-              graphics::PixelFormat::R16Snorm);
+    EXPECT_EQ(::vitreo::graphics::pixel_format_from_dxgi(37),
+              ::vitreo::graphics::PixelFormat::RG16Snorm);
+    EXPECT_EQ(::vitreo::graphics::pixel_format_from_dxgi(58),
+              ::vitreo::graphics::PixelFormat::R16Snorm);
     create_uav({42, 1, 0, 5, 0});
     EXPECT_EQ(cpu.gpr.rax, d3d11::E_INVALIDARG);
     create_uav({2, 1, 0, 1, 0});   // R32G32B32A32_FLOAT: one element fits
@@ -750,7 +765,7 @@ TEST_F(D3D11ManagerTest, CreatesTypedBufferShaderResourceView) {
     // RAW asks for a view this buffer cannot carry: a raw view needs
     // ALLOW_RAW_VIEWS and R32_TYPELESS, and format 42 is R32_UINT. Measured on
     // Windows as E_INVALIDARG -- Windows judges the combination before it
-    // judges support, so a malformed raw request never reaches the honest gap.
+    // judges support, so a malformed raw request never reaches the right gap.
     // This expectation said E_NOTIMPL while Vitreo checked support first.
     create_uav({42, 1, 0, 4, 1});  // D3D11_BUFFER_UAV_FLAG_RAW
     EXPECT_EQ(cpu.gpr.rax, d3d11::E_INVALIDARG);

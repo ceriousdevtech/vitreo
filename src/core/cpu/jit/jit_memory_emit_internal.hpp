@@ -6,7 +6,7 @@
 // names below gained callers in more than one part. The stateless key and
 // slot helpers are defined here. The mutable state is only declared: the
 // helper page, its cursor, the publication table, the generation counter
-// and the mutex must each stay ONE object process-wide, so they are defined
+// and the mutex must each stay one object process-wide, so they are defined
 // once, in jit_memory_emit_process_stubs.cpp, instead of being copied into
 // an anonymous namespace per file (which would fork the helper page).
 
@@ -31,10 +31,13 @@ struct ScalarMemHelperKey {
     u8 is_64 = 0;
     u8 tso = 0;
     u8 linear_reload = 0;
-    // JitConfig::linear64_jit_view: the helper's post-call reload puts the
-    // JIT view's base in X15 instead of the check map, so the two modes must
-    // never share a body (tests run both in one process).
-    u8 jit_view = 0;
+
+    /// All of the above in one word; no two keys share one.
+    [[nodiscard]] constexpr u64 packed() const noexcept {
+        return u64{helper_off} | u64{static_cast<u8>(width)} << 32 |
+               u64{tso} << 40 | u64{is_store} << 48 | u64{pins} << 49 |
+               u64{is_64} << 50 | u64{linear_reload} << 51;
+    }
 };
 
 constexpr usize kScalarMemHelperPage = 65536;
@@ -63,8 +66,10 @@ constexpr usize kScalarMemHelperPage = 65536;
                       : JIT_CTX_OFF_READ64;
 }
 
+/// FEAT_LRCPC2: LDAPUR / STLUR (jit_memory_emit_stack_window.cpp).
+[[nodiscard]] bool have_lrcpc2() noexcept;
+
 // Defined in jit_memory_emit_process_stubs.cpp.
-extern const bool g_env_no_single_page_load;
 void record_mem_helper(const void* native, const std::vector<u32>& words,
                        const char* kind, int width);
 [[nodiscard]] std::mutex& g_scalar_mem_helper_mu();

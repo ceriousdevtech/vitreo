@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): CMP/ADD,
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): CMP/ADD,
 // flag-neutral MOV, Jcc fusion.
 
 #include "jit_parity_64_fixture.hpp"
@@ -11,7 +11,7 @@
 // Intel SDM Vol. 2 MOV: "Flags Affected: None". A 64-bit block used to drop
 // the compare's host NZCV across any MOV, so the Jcc fell back to the full
 // emit_eval_lazy_condition walk. These tests pin both halves: the branch must
-// still be architecturally correct on BOTH edges, and the emitted block must
+// still be architecturally correct on both edges, and the emitted block must
 // actually be the short (fused) form.
 // ============================================================================
 
@@ -96,7 +96,7 @@ TEST_F(JitParity64Test, NativeCmpClcStoreJbHonoursCfOverlay) {
         });
 }
 
-// MOV r32,[mem] must NOT be treated as NZCV-preserving: emit_x64_region_load
+// MOV r32,[mem] must not be treated as NZCV-preserving: emit_x64_region_load
 // bounds-checks with SUBS and does not spill/fill. This is the recorded
 // ADD;MOV r,[mem];ADC carry-drop shape.
 TEST_F(JitParity64Test, NativeAddLoadAdcDoesNotTrustClobberedNzcv) {

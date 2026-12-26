@@ -2,10 +2,9 @@
 #pragma once
 
 /// @file msl_mesh_emit.hpp
-/// @brief A D3D11 geometry shader drawn through a Metal mesh pipeline (WS5,
-///        host-offload plan WS5): the mesh
-///        limits, whether a shader fits them, and the MSL the mesh compiler
-///        (spirv_to_msl) writes around the translated GS body.
+/// @brief A D3D11 geometry shader drawn through a Metal mesh pipeline: the
+///        mesh limits, whether a shader fits them, and the MSL the mesh
+///        compiler (spirv_to_msl) writes around the translated GS body.
 ///
 /// The translator lowers the GS exactly as for the three-pass compute
 /// expansion, except that the records and per-invocation counts go to

@@ -1,7 +1,8 @@
 #include "mfplat.hpp"
 
+#include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
-#include "winapi/kernel32/error.hpp"
+#include "winapi/system/ntdll/error/error.hpp"
 
 #include <vitreo/virtual_tsc.hpp>
 
@@ -14,7 +15,7 @@
 #include <string_view>
 #include <unordered_set>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline mfplat {
 
 namespace {
 
@@ -115,13 +116,18 @@ void add_table_exports(DllExports& exports, const char* dll) {
     }
 }
 
+void com_server_DllCanUnloadNow(Marshaler& m) { m.set_return(kSOk); }
+
+constexpr ExportRow<void> kComServerUnloadExports[] = {
+    row<void, com_server_DllCanUnloadNow>("DllCanUnloadNow", 0, 0),
+};
+
 /// A COM server DLL's standard exports when the server has no classes to
 /// offer: DllCanUnloadNow S_OK (nothing is alive), DllGetClassObject
 /// CLASS_E_CLASSNOTAVAILABLE with *ppv nulled, Dll(Un)RegisterServer
 /// SELFREG_E_CLASS (documented: the class could not be registered).
 void add_com_server_exports(DllExports& exports, const char* dll, bool self_registering) {
-    exports.entries.push_back(ExportEntry{
-        "DllCanUnloadNow", 0, [](Marshaler& m) { m.set_return(kSOk); }, 0});
+    append_rows(exports, kComServerUnloadExports);
     auto once = std::make_shared<LoudOnce>();
     exports.entries.push_back(ExportEntry{
         "DllGetClassObject", 0,
@@ -162,25 +168,17 @@ void enum_empty(Marshaler& m, usize array_index64, usize count_index64) {
     m.set_return(kSOk);
 }
 
-} // namespace
-
-DllExports create_mfplat_thunks(MfPlatManager& mgr) {
-    DllExports exports;
-    constexpr const char* kDll = "mfplat.dll";
-
-    // HRESULT MFStartup(ULONG Version, DWORD dwFlags)
-    // https://learn.microsoft.com/en-us/windows/win32/api/mfapi/nf-mfapi-mfstartup
-    // Windows: S_OK / MF_E_BAD_STARTUP_VERSION; flags accepted (measured,
-    // mf_startup_probe.expected). Vitreo has no Media Foundation pipeline:
-    // after a successful MFStartup a caller is entitled to MFCreateEventQueue,
-    // MFCreateStreamDescriptor, MFCreateSourceReader... succeeding, and a
-    // caller that got S_OK here dereferenced the null those left behind
-    // (an H.264 decoder DLL, #GP at startup, every renderer, 2026-10-01).
-    // So the version contract is kept and the platform itself still reports
-    // not implemented, loudly, until the pipeline exists.
-    exports.entries.push_back(ExportEntry{
-        "MFStartup", 0,
-        [&mgr](Marshaler& m) {
+// HRESULT MFStartup(ULONG Version, DWORD dwFlags)
+// https://learn.microsoft.com/en-us/windows/win32/api/mfapi/nf-mfapi-mfstartup
+// Windows: S_OK / MF_E_BAD_STARTUP_VERSION; flags accepted (measured,
+// mf_startup_probe.expected). Vitreo has no Media Foundation pipeline: after a
+// successful MFStartup a caller is entitled to MFCreateEventQueue,
+// MFCreateStreamDescriptor, MFCreateSourceReader... succeeding, and a caller
+// that got S_OK here dereferenced the null those left behind (an H.264 decoder
+// DLL, #GP at startup, every renderer). So the version contract is kept and
+// the platform itself still reports not implemented, loudly, until the
+// pipeline exists.
+void mfplat_MFStartup(Marshaler& m, MfPlatManager& mgr) {
             const u32 version = m.arg32(0);
             (void)m.arg32(1);
             const u32 hr = mgr.startup(version);
@@ -197,64 +195,50 @@ DllExports create_mfplat_thunks(MfPlatManager& mgr) {
                              "successful startup)\n");
             });
             m.set_return(kENotImpl);
-        },
-        8});
-    // HRESULT MFShutdown(void): S_OK, also unbalanced (measured).
-    exports.entries.push_back(ExportEntry{
-        "MFShutdown", 0, [&mgr](Marshaler& m) { m.set_return(mgr.shutdown()); }, 0});
-    // HRESULT MFLockPlatform(void) / MFUnlockPlatform(void)
-    exports.entries.push_back(ExportEntry{
-        "MFLockPlatform", 0, [&mgr](Marshaler& m) { m.set_return(mgr.lock_platform()); }, 0});
-    exports.entries.push_back(ExportEntry{
-        "MFUnlockPlatform", 0, [&mgr](Marshaler& m) { m.set_return(mgr.unlock_platform()); }, 0});
+}
 
-    // HRESULT MFCreateAttributes(IMFAttributes** ppMFAttributes, UINT32 cInitialSize)
-    exports.entries.push_back(ExportEntry{
-        "MFCreateAttributes", 0,
-        [&mgr](Marshaler& m) {
+// HRESULT MFShutdown(void): S_OK, also unbalanced (measured).
+void mfplat_MFShutdown(Marshaler& m, MfPlatManager& mgr) { m.set_return(mgr.shutdown()); }
+
+// HRESULT MFLockPlatform(void) / MFUnlockPlatform(void)
+void mfplat_MFLockPlatform(Marshaler& m, MfPlatManager& mgr) { m.set_return(mgr.lock_platform()); }
+void mfplat_MFUnlockPlatform(Marshaler& m, MfPlatManager& mgr) { m.set_return(mgr.unlock_platform()); }
+
+// HRESULT MFCreateAttributes(IMFAttributes** ppMFAttributes, UINT32 cInitialSize)
+void mfplat_MFCreateAttributes(Marshaler& m, MfPlatManager& mgr) {
             (void)m.arg32(1);
             m.set_return(mgr.create_object(m, MfIface::Attributes, m.arg_ptr(0)));
-        },
-        8});
-    // HRESULT MFCreateMediaType(IMFMediaType** ppMFType)
-    exports.entries.push_back(ExportEntry{
-        "MFCreateMediaType", 0,
-        [&mgr](Marshaler& m) {
+}
+
+// HRESULT MFCreateMediaType(IMFMediaType** ppMFType)
+void mfplat_MFCreateMediaType(Marshaler& m, MfPlatManager& mgr) {
             m.set_return(mgr.create_object(m, MfIface::MediaType, m.arg_ptr(0)));
-        },
-        4});
-    register_mf_object_thunks(exports, mgr);
+}
 
-    // HRESULT MFTEnumEx(GUID, UINT32, const MFT_REGISTER_TYPE_INFO*,
-    //   const MFT_REGISTER_TYPE_INFO*, IMFActivate***, UINT32*): x86 36.
-    exports.entries.push_back(ExportEntry{
-        "MFTEnumEx", 0, [](Marshaler& m) { enum_empty(m, 4, 5); }, 36});
-    // HRESULT MFTEnum(GUID, UINT32, MFT_REGISTER_TYPE_INFO*, MFT_REGISTER_TYPE_INFO*,
-    //   IMFAttributes*, CLSID**, UINT32*): x86 40.
-    exports.entries.push_back(ExportEntry{
-        "MFTEnum", 0, [](Marshaler& m) { enum_empty(m, 5, 6); }, 40});
-    // HRESULT MFTEnum2(GUID, UINT32, const MFT_REGISTER_TYPE_INFO*,
-    //   const MFT_REGISTER_TYPE_INFO*, IMFAttributes*, IMFActivate***, UINT32*): x86 40.
-    exports.entries.push_back(ExportEntry{
-        "MFTEnum2", 0, [](Marshaler& m) { enum_empty(m, 5, 6); }, 40});
+// HRESULT MFTEnumEx(GUID, UINT32, const MFT_REGISTER_TYPE_INFO*,
+//   const MFT_REGISTER_TYPE_INFO*, IMFActivate***, UINT32*): x86 36.
+void mfplat_MFTEnumEx(Marshaler& m) { enum_empty(m, 4, 5); }
+// HRESULT MFTEnum(GUID, UINT32, MFT_REGISTER_TYPE_INFO*, MFT_REGISTER_TYPE_INFO*,
+//   IMFAttributes*, CLSID**, UINT32*): x86 40.
+void mfplat_MFTEnum(Marshaler& m) { enum_empty(m, 5, 6); }
+// HRESULT MFTEnum2(GUID, UINT32, const MFT_REGISTER_TYPE_INFO*,
+//   const MFT_REGISTER_TYPE_INFO*, IMFAttributes*, IMFActivate***, UINT32*): x86 40.
+void mfplat_MFTEnum2(Marshaler& m) { enum_empty(m, 5, 6); }
 
-    // MFTIME MFGetSystemTime(void): 100 ns units. Measured
-    // (tools/oracle_probe/s7_mf_probe.expected): it is the performance
-    // counter / interrupt-time clock, not FILETIME, so it is the same
-    // monotonic source as QueryPerformanceCounter here. A LONGLONG return is
-    // EDX:EAX on x86.
-    exports.entries.push_back(ExportEntry{
-        "MFGetSystemTime", 0,
-        [](Marshaler& m) { m.set_return_i64(virtual_monotonic_ns() / 100); }, 0});
-    // HRESULT MFFrameRateToAverageTimePerFrame(UINT32 num, UINT32 den, UINT64*)
-    // Learn gives a table for common rates; the rest is measured
-    // (s7_mf_probe.expected, ~400 rates): a rate r = num/den within
-    // [c - 0.01, c + 0.01] (double arithmetic) of a table rate c returns the
-    // table duration; otherwise round-half-up(10^7 * den / num). A zero
-    // numerator or denominator yields 0 with S_OK.
-    exports.entries.push_back(ExportEntry{
-        "MFFrameRateToAverageTimePerFrame", 0,
-        [](Marshaler& m) {
+// MFTIME MFGetSystemTime(void): 100 ns units. Measured
+// (tools/oracle_probe/s7_mf_probe.expected): it is the performance
+// counter / interrupt-time clock, not FILETIME, so it is the same
+// monotonic source as QueryPerformanceCounter here. A LONGLONG return is
+// EDX:EAX on x86.
+void mfplat_MFGetSystemTime(Marshaler& m) { m.set_return_i64(virtual_monotonic_ns() / 100); }
+
+// HRESULT MFFrameRateToAverageTimePerFrame(UINT32 num, UINT32 den, UINT64*)
+// Learn gives a table for common rates; the rest is measured
+// (s7_mf_probe.expected, ~400 rates): a rate r = num/den within
+// [c - 0.01, c + 0.01] (double arithmetic) of a table rate c returns the
+// table duration; otherwise round-half-up(10^7 * den / num). A zero
+// numerator or denominator yields 0 with S_OK.
+void mfplat_MFFrameRateToAverageTimePerFrame(Marshaler& m) {
             const u32 numerator = m.arg32(0);
             const u32 denominator = m.arg32(1);
             const GuestAddr out = m.arg_ptr(2);
@@ -285,15 +269,14 @@ DllExports create_mfplat_thunks(MfPlatManager& mgr) {
             }
             (void)m.write_u64(out, duration);
             m.set_return(kSOk);
-        }, 12});
-    // LONGLONG MFllMulDiv(LONGLONG a, LONGLONG b, LONGLONG c, LONGLONG d):
-    // ((a * b) + d) / c with a 128-bit intermediate (Learn mfapi.h). Pure
-    // arithmetic; x86 passes the four values as eight stack slots and
-    // returns EDX:EAX. Division by zero is not documented and unmeasured: it
-    // answers -1 and says so once.
-    exports.entries.push_back(ExportEntry{
-        "MFllMulDiv", 0,
-        [](Marshaler& m) {
+}
+
+// LONGLONG MFllMulDiv(LONGLONG a, LONGLONG b, LONGLONG c, LONGLONG d):
+// ((a * b) + d) / c with a 128-bit intermediate (Learn mfapi.h). Pure
+// arithmetic; x86 passes the four values as eight stack slots and
+// returns EDX:EAX. Division by zero is not documented and unmeasured: it
+// answers -1 and says so once.
+void mfplat_MFllMulDiv(Marshaler& m) {
             const bool is64 = m.cpu_is_64bit();
             const auto read = [&](usize i) -> i64 {
                 if (is64) return static_cast<i64>(m.arg(i));
@@ -308,7 +291,44 @@ DllExports create_mfplat_thunks(MfPlatManager& mgr) {
             }
             const __int128 r = (static_cast<__int128>(a) * b + d) / c;
             m.set_return_i64(static_cast<u64>(static_cast<i64>(r)));
-        }, 32});
+}
+
+void mf_MFGetService(Marshaler& m, MfPlatManager& mgr) { m.set_return(mgr.get_service(m)); }
+
+/// mfplat.dll, before register_mf_object_thunks.
+constexpr ExportRow<MfPlatManager> kMfplatPlatformExports[] = {
+    row<MfPlatManager, mfplat_MFStartup>("MFStartup", 0, 8),
+    row<MfPlatManager, mfplat_MFShutdown>("MFShutdown", 0, 0),
+    row<MfPlatManager, mfplat_MFLockPlatform>("MFLockPlatform", 0, 0),
+    row<MfPlatManager, mfplat_MFUnlockPlatform>("MFUnlockPlatform", 0, 0),
+    row<MfPlatManager, mfplat_MFCreateAttributes>("MFCreateAttributes", 0, 8),
+    row<MfPlatManager, mfplat_MFCreateMediaType>("MFCreateMediaType", 0, 4),
+};
+
+/// mfplat.dll, after register_mf_object_thunks.
+constexpr ExportRow<void> kMfplatEnumAndTimeExports[] = {
+    row<void, mfplat_MFTEnumEx>("MFTEnumEx", 0, 36),
+    row<void, mfplat_MFTEnum>("MFTEnum", 0, 40),
+    row<void, mfplat_MFTEnum2>("MFTEnum2", 0, 40),
+    row<void, mfplat_MFGetSystemTime>("MFGetSystemTime", 0, 0),
+    row<void, mfplat_MFFrameRateToAverageTimePerFrame>("MFFrameRateToAverageTimePerFrame", 0, 12),
+    row<void, mfplat_MFllMulDiv>("MFllMulDiv", 0, 32),
+};
+
+/// mf.dll with a manager.
+constexpr ExportRow<MfPlatManager> kMfServiceExports[] = {
+    row<MfPlatManager, mf_MFGetService>("MFGetService", 0, 16),
+};
+
+} // namespace
+
+DllExports create_mfplat_thunks(MfPlatManager& mgr) {
+    DllExports exports;
+    constexpr const char* kDll = "mfplat.dll";
+
+    append_rows(exports, kMfplatPlatformExports, mgr);
+    register_mf_object_thunks(exports, mgr);
+    append_rows(exports, kMfplatEnumAndTimeExports);
 
     // -- Object factories Vitreo cannot provide. Each one's out parameter is
     // nulled and the failure is announced once.
@@ -379,10 +399,14 @@ DllExports create_mfplat_thunks(MfPlatManager& mgr) {
     return exports;
 }
 
-DllExports create_mf_thunks() {
+DllExports create_mf_thunks(MfPlatManager* mgr) {
     DllExports exports;
     constexpr const char* kDll = "mf.dll";
-    exports.entries.push_back(factory_notimpl(kDll, "MFGetService", 3, 16, "no Media Foundation pipeline"));
+    if (mgr) {
+        append_rows(exports, kMfServiceExports, *mgr);
+    } else {
+        exports.entries.push_back(factory_notimpl(kDll, "MFGetService", 3, 16, "no Media Foundation pipeline"));
+    }
     // Capture device enumeration needs a real MF pipeline; an empty
     // successful list would tell the guest the machine has no camera or
     // microphone, which is a different claim from "unsupported".
@@ -464,4 +488,4 @@ DllExports create_msmpeg2vdec_thunks() {
     return exports;
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::mfplat

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-only
-// Vitreo JIT — x87 FPU ops: register arithmetic. FADD/FSUB/FSUBR/FMUL/
+// Vitreo JIT -- x87 FPU ops: register arithmetic. FADD/FSUB/FSUBR/FMUL/
 // FDIV/FDIVR in their ST(0),ST(i), ST(i),ST(0) and pop forms (Intel SDM
 // Vol. 1 8.3.5).
 //
@@ -18,25 +18,13 @@
 
 namespace vitreo::cpu::jit {
 
-namespace {
-
-// Its only reader is the register-arithmetic lowering below.
-const bool kDisableFpuRegArith =
-    std::getenv("VITREO_JIT_DISABLE_FPU_REG_ARITH") != nullptr;
-
-}  // namespace
-
 std::optional<bool> JitCompiler::compile_fpu_arith_reg(
     const DecodedInstruction& instr, u64 next_rip, bool is_last) {
-    const bool native_fpu_arith = native_arith_allowed(instr.opcode);
-    const bool disable_fpu_reg_arith = kDisableFpuRegArith;
-
     const auto& op0 = instr.operands[0];
 
     // Native STI arith lowers through binary64 for values that fit. Specials
     // take the helper so Float80 edge cases stay on exec_fpu.
-    if (native_fpu_arith && !disable_fpu_reg_arith &&
-        (instr.opcode == Opcode::FADD_STI ||
+    if ((instr.opcode == Opcode::FADD_STI ||
          instr.opcode == Opcode::FSUB_STI ||
          instr.opcode == Opcode::FSUBR_STI ||
          instr.opcode == Opcode::FMUL_STI ||
@@ -158,8 +146,9 @@ std::optional<bool> JitCompiler::compile_fpu_arith_reg(
 
         usize forwarded_sources_branch = 0;
         if (consume_self_d0) {
+            emit_x87_d0_valid_load();
             forwarded_sources_branch = m_code_buf.size();
-            emit(0);  // CBNZ W6 -> D0 already mirrors both ST(0) operands
+            emit(0);  // CBNZ W6/W16 -> D0 already mirrors both ST(0) operands
         }
         emit_st_as_double(0, 0);
         const usize second_source_pos = m_code_buf.size();
@@ -173,7 +162,7 @@ std::optional<bool> JitCompiler::compile_fpu_arith_reg(
         }
         if (consume_self_d0) {
             m_code_buf[forwarded_sources_branch] = arm64::cbnz_w(
-                kX87D0Valid,
+                x87_d0_valid_reg(),
                 static_cast<i32>(second_source_pos -
                                  forwarded_sources_branch) * 4);
         }
@@ -254,7 +243,7 @@ std::optional<bool> JitCompiler::compile_fpu_arith_reg(
                              offsetof(Float80, exponent_sign)));
         emit(arm64::strh_reg(REG_EA_TMP, REG_SCRATCH4, 31));
         if (publish_self_d0) {
-            emit(arm64::movz_w(kX87D0Valid, 1));
+            emit_x87_d0_valid_set(1);
         }
         if (do_pop) {
             emit_fpu_pop();
@@ -271,7 +260,7 @@ std::optional<bool> JitCompiler::compile_fpu_arith_reg(
                              offsetof(Float80, exponent_sign)));
         emit(arm64::strh_reg(REG_SCRATCH1, REG_SCRATCH4, 31));
         if (publish_self_d0) {
-            emit(arm64::movz_w(kX87D0Valid, 1));
+            emit_x87_d0_valid_set(1);
         }
         if (do_pop) {
             emit_fpu_pop();
@@ -289,7 +278,7 @@ std::optional<bool> JitCompiler::compile_fpu_arith_reg(
         emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, JIT_CTX_OFF_FPU_OP >> 3));
         emit_semantic_helper_blr(); // blr x16
         if (publish_self_d0) {
-            emit(arm64::movz_w(kX87D0Valid, 0));
+            emit_x87_d0_valid_set(0);
         }
 
         const usize done_pos = m_code_buf.size();

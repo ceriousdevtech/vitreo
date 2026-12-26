@@ -5,7 +5,7 @@
 #include "core/memory/guest_memory.hpp"
 #include "winapi/graphics/dwrite/font_backend.hpp"
 #include "winapi/graphics/gdi32/gdi32.hpp"
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/core/marshaler.hpp"
 
 #include <algorithm>
@@ -25,7 +25,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline dwrite {
 namespace {
 
 u32 write_face_glyph_metrics(
@@ -107,7 +107,7 @@ void DWriteManager::impl_FaceGetDesignGlyphMetrics(Marshaler& m) {
     }
     m.set_return(write_face_glyph_metrics(
         m, face->second.font, m.arg_ptr(1),
-        static_cast<usize>(m.arg(2)), m.arg_ptr(3)));
+        static_cast<usize>(m.arg32(2)), m.arg_ptr(3)));
 }
 
 void DWriteManager::impl_FaceGetGdiCompatibleGlyphMetrics(Marshaler& m) {
@@ -116,7 +116,7 @@ void DWriteManager::impl_FaceGetGdiCompatibleGlyphMetrics(Marshaler& m) {
     const float pixels_per_dip = read_float_argument(m, 2);
     const GuestAddr transform_address = m.arg_ptr(3);
     const GuestAddr glyphs_address = m.arg_ptr(5);
-    const usize count = static_cast<usize>(m.arg(6));
+    const usize count = static_cast<usize>(m.arg32(6));
     const GuestAddr metrics_address = m.arg_ptr(7);
     const u32 is_sideways = static_cast<u32>(m.arg(8));
     if (face == m_objects.end() ||
@@ -141,14 +141,22 @@ void DWriteManager::impl_FaceGetGdiCompatibleGlyphMetrics(Marshaler& m) {
             }
         }
     }
-    m.set_return(write_face_glyph_metrics(
-        m, face->second.font, glyphs_address, count, metrics_address));
+    const u32 hr = write_face_glyph_metrics(m, face->second.font, glyphs_address, count, metrics_address);
+    if (dwrite_diag_enabled()) {
+        dwrite_diag_printf(
+            "[dwrite-diag] GetGdiCompatibleGlyphMetrics face=0x%llx em=%g ppd=%g count=%zu "
+            "first=%u advance=%u -> 0x%08x\n",
+            static_cast<unsigned long long>(m.arg_ptr(0)), em_size, pixels_per_dip, count,
+            count != 0 ? m.read_u16(glyphs_address).value_or(0xFFFF) : 0xFFFFu,
+            hr == S_OK && count != 0 ? m.read_u32(metrics_address + 4).value_or(0) : 0u, hr);
+    }
+    m.set_return(hr);
 }
 
 void DWriteManager::impl_FaceGetGlyphIndices(Marshaler& m) {
     const auto face = m_objects.find(m.arg_ptr(0));
     const GuestAddr codepoints_address = m.arg_ptr(1);
-    const usize count = static_cast<usize>(m.arg(2));
+    const usize count = static_cast<usize>(m.arg32(2));
     const GuestAddr glyphs_address = m.arg_ptr(3);
     if (face == m_objects.end() ||
         face->second.type != ObjectType::FontFace ||
@@ -192,18 +200,6 @@ void DWriteManager::impl_FaceGetGlyphIndices(Marshaler& m) {
     m.set_return(S_OK);
 }
 
-void DWriteManager::impl_FaceGetMetrics1(Marshaler& m) {
-    // DWRITE_FONT_METRICS1 = DWRITE_FONT_METRICS + glyph box / sub/super + BOOL.
-    impl_FaceGetMetrics(m);
-    const GuestAddr out = m.arg_ptr(1);
-    if (out == 0) return;
-    constexpr usize BASE_SIZE = 10 * sizeof(u16);
-    for (usize i = 0; i < 12; ++i) {
-        (void)m.write_u16(out + BASE_SIZE + i * sizeof(u16), 0);
-    }
-    (void)m.write_u32(out + BASE_SIZE + 12 * sizeof(u16), 0); // hasTypographicMetrics
-}
-
 void DWriteManager::impl_FaceGetCaretMetrics(Marshaler& m) {
     const GuestAddr out = m.arg_ptr(1);
     if (out == 0) return;
@@ -228,7 +224,7 @@ void DWriteManager::impl_FaceGetUnicodeRanges(Marshaler& m) {
 
 void DWriteManager::impl_FaceGetDesignGlyphAdvances(Marshaler& m) {
     const auto face = m_objects.find(m.arg_ptr(0));
-    const usize count = static_cast<usize>(m.arg(1));
+    const usize count = static_cast<usize>(m.arg32(1));
     const GuestAddr glyphs_address = m.arg_ptr(2);
     const GuestAddr advances_address = m.arg_ptr(3);
     const u32 is_sideways = static_cast<u32>(m.arg(4));
@@ -270,7 +266,7 @@ void DWriteManager::impl_FaceGetDesignGlyphAdvances(Marshaler& m) {
 }
 
 void DWriteManager::impl_FaceGetKerningPairAdjustments(Marshaler& m) {
-    const usize count = static_cast<usize>(m.arg(1));
+    const usize count = static_cast<usize>(m.arg32(1));
     const GuestAddr adjustments = m.arg_ptr(3);
     if (count != 0 && adjustments == 0) {
         m.set_return(E_INVALIDARG);
@@ -286,7 +282,7 @@ void DWriteManager::impl_FaceGetKerningPairAdjustments(Marshaler& m) {
 }
 
 void DWriteManager::impl_FaceGetRecommendedRenderingMode(Marshaler& m) {
-    // Prefer NATURAL_SYMMETRIC — matches the common Skia/DirectWrite UI choice
+    // Prefer NATURAL_SYMMETRIC -- matches the common Skia/DirectWrite UI choice
     // for ClearType-quality grayscale/LCD masks.
     constexpr u32 DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC = 5;
     const GuestAddr out = m.arg_ptr(5);
@@ -333,4 +329,4 @@ void DWriteManager::impl_FaceGetRecommendedRenderingMode2(Marshaler& m) {
     m.set_return(S_OK);
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::dwrite

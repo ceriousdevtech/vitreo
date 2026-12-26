@@ -228,6 +228,43 @@ private:
     [[nodiscard]] bool parse_instruction(bool& finished);
     [[nodiscard]] bool parse_predicated_instruction(u32 token, bool& finished);
     [[nodiscard]] bool parse_instruction_body(u32 token, bool& finished);
+    /// Take one destination token; false when the stream is exhausted.
+    [[nodiscard]] bool read_dst(Parameter& out);
+    /// Take one source token, plus the address-register token that follows
+    /// a relative vs_2_0+ operand.
+    [[nodiscard]] bool read_src(Parameter& out);
+    // One function per opcode group of parse_instruction_body's switch
+    // (sm3_to_msl_instructions.cpp). Each reads its own operands.
+    [[nodiscard]] bool translate_unary(u32 opcode);
+    [[nodiscard]] bool translate_sgn();
+    [[nodiscard]] bool translate_binary(u32 opcode);
+    [[nodiscard]] bool translate_ternary(u32 opcode);
+    [[nodiscard]] bool translate_matrix_multiply(u32 opcode);
+    /// @p token is the whole instruction token (texldp / texldb controls).
+    [[nodiscard]] bool translate_tex(u32 token);
+    [[nodiscard]] bool translate_texkill();
+    [[nodiscard]] bool translate_texcoord();
+    [[nodiscard]] bool translate_setp(u32 control);
+    [[nodiscard]] bool translate_lit();
+    [[nodiscard]] bool translate_dst();
+    [[nodiscard]] bool translate_sincos();
+    [[nodiscard]] bool translate_if();
+    [[nodiscard]] bool translate_ifc(u32 control);
+    [[nodiscard]] bool translate_else();
+    [[nodiscard]] bool translate_endif();
+    [[nodiscard]] bool translate_loop();
+    [[nodiscard]] bool translate_endloop();
+    [[nodiscard]] bool translate_rep();
+    [[nodiscard]] bool translate_endrep();
+    [[nodiscard]] bool translate_break();
+    [[nodiscard]] bool translate_breakc(u32 control);
+    [[nodiscard]] bool translate_breakp();
+    [[nodiscard]] bool translate_call();
+    [[nodiscard]] bool translate_callnz();
+    [[nodiscard]] bool translate_ret();
+    [[nodiscard]] bool translate_label();
+    [[nodiscard]] bool translate_derivative(u32 opcode);
+    [[nodiscard]] bool translate_texldd_texldl(u32 opcode);
     [[nodiscard]] bool handle_declaration(u32 control);
     [[nodiscard]] bool handle_define();
     [[nodiscard]] bool handle_define_int();
@@ -297,8 +334,8 @@ private:
     /// Absolute float-constant index for Const / Const2 / Const3 / Const4.
     /// D3D9 hardware only exposes 256 float4 constants. Effects-framework
     /// bank encodings (Const2/3/4 at +2048/+4096/+6144) that land past that
-    /// file are folded back to the low 11-bit index — the only values a D3D9
-    /// device can bind — rather than inventing a 4k-entry constant buffer.
+    /// file are folded back to the low 11-bit index -- the only values a D3D9
+    /// device can bind -- rather than inventing a 4k-entry constant buffer.
     [[nodiscard]] bool constant_index(const Parameter& p, u32& out) {
         u32 base = 0;
         switch (p.type) {

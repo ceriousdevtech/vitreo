@@ -17,6 +17,7 @@
 /// buffers, stays on the flat expansion window.
 
 #include "winapi/graphics/d3d12/d3d12_internal.hpp"
+#include "winapi/graphics/d3d12/d3d12_switches.hpp"
 #include "graphics/shaders/dxbc_vitreo_ext.hpp"
 #include "winapi/graphics/d3d11/d3d11_format_caps.hpp"
 #include "winapi/graphics/d3d11/d3d11_vertex_formats.hpp"
@@ -34,6 +35,7 @@
 #include "graphics/shaders/ia_resolve.hpp"
 #include "graphics/shaders/indirect_count.hpp"
 #include "graphics/shaders/raster_emulation.hpp"
+#include "graphics/shaders/spirv_dispatch_base.hpp"
 #include "graphics/shaders/spirv_to_msl.hpp"
 #include "graphics/shaders/tessellator.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -44,6 +46,8 @@
 #endif
 
 #include <algorithm>
+#include <compression.h>
+#include <pthread.h>
 #include <array>
 #include <bit>
 #include <cctype>
@@ -51,9 +55,10 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <set>
 #include <tuple>
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 namespace {
 
 // D3D_NAME (d3dcommon.h), stored in DxbcSignatureElement::system_value_type.
@@ -67,9 +72,9 @@ constexpr u32 D3D_NAME_BARYCENTRICS = 23;
 
 /// A pixel shader whose input signature holds SV_Barycentrics.
 [[nodiscard]] static bool reads_barycentrics(const std::vector<u8>& bytecode) {
-    const auto ps = graphics::parse_dxbc(bytecode.data(), bytecode.size());
+    const auto ps = ::vitreo::graphics::parse_dxbc(bytecode.data(), bytecode.size());
     return std::any_of(ps.input_signature.begin(), ps.input_signature.end(),
-                       [](const graphics::DxbcSignatureElement& e) {
+                       [](const ::vitreo::graphics::DxbcSignatureElement& e) {
                            return e.system_value_type == D3D_NAME_BARYCENTRICS;
                        });
 }
@@ -107,7 +112,7 @@ constexpr usize kCachedPsoBytes = 24;
 }
 
 [[nodiscard]] u32 register_high_water(
-    const std::vector<graphics::DxbcResourceBinding>& bindings) {
+    const std::vector<::vitreo::graphics::DxbcResourceBinding>& bindings) {
     u32 high = 0;
     for (const auto& binding : bindings) {
         const u32 count = binding.bind_count == 0 ? 1u : binding.bind_count;
@@ -127,8 +132,8 @@ constexpr usize kCachedPsoBytes = 24;
     return true;
 }
 
-[[nodiscard]] graphics::BackendBlendFactor blend_factor(u32 v) {
-    using F = graphics::BackendBlendFactor;
+[[nodiscard]] ::vitreo::graphics::BackendBlendFactor blend_factor(u32 v) {
+    using F = ::vitreo::graphics::BackendBlendFactor;
     switch (v) {
     case D3D12_BLEND_ZERO: return F::Zero;
     case D3D12_BLEND_ONE: return F::One;
@@ -156,8 +161,19 @@ constexpr usize kCachedPsoBytes = 24;
            (v >= D3D12_BLEND_BLEND_FACTOR && v <= D3D12_BLEND_INV_SRC1_ALPHA);
 }
 
-[[nodiscard]] graphics::BackendBlendOperation blend_op(u32 v) {
-    using O = graphics::BackendBlendOperation;
+[[nodiscard]] bool second_blend_source(u32 factor) {
+    return factor >= D3D12_BLEND_SRC1_COLOR && factor <= D3D12_BLEND_INV_SRC1_ALPHA;
+}
+
+[[nodiscard]] bool uses_second_blend_source(const RenderTargetBlend& blend) {
+    return blend.blend_enable &&
+           (second_blend_source(blend.src_blend) || second_blend_source(blend.dest_blend) ||
+            second_blend_source(blend.src_blend_alpha) ||
+            second_blend_source(blend.dest_blend_alpha));
+}
+
+[[nodiscard]] ::vitreo::graphics::BackendBlendOperation blend_op(u32 v) {
+    using O = ::vitreo::graphics::BackendBlendOperation;
     switch (v) {
     case D3D12_BLEND_OP_SUBTRACT: return O::Subtract;
     case D3D12_BLEND_OP_REV_SUBTRACT: return O::ReverseSubtract;
@@ -167,16 +183,16 @@ constexpr usize kCachedPsoBytes = 24;
     }
 }
 
-[[nodiscard]] graphics::BackendPrimitiveClass primitive_class(u32 type) {
+[[nodiscard]] ::vitreo::graphics::BackendPrimitiveClass primitive_class(u32 type) {
     switch (type) {
     case D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT:
-        return graphics::BackendPrimitiveClass::Point;
+        return ::vitreo::graphics::BackendPrimitiveClass::Point;
     case D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE:
-        return graphics::BackendPrimitiveClass::Line;
+        return ::vitreo::graphics::BackendPrimitiveClass::Line;
     case D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE:
-        return graphics::BackendPrimitiveClass::Triangle;
+        return ::vitreo::graphics::BackendPrimitiveClass::Triangle;
     default:
-        return graphics::BackendPrimitiveClass::Unspecified;
+        return ::vitreo::graphics::BackendPrimitiveClass::Unspecified;
     }
 }
 
@@ -202,6 +218,7 @@ namespace {
     const RootSignatureDesc& desc) {
     auto layout = std::make_shared<RootLayout>();
     layout->flags = desc.flags;
+    layout->version = desc.version;
     for (const auto& parameter : desc.parameters) {
         BindingParameter out{};
         out.type = parameter.parameter_type;
@@ -230,12 +247,12 @@ namespace {
         layout->parameters.push_back(std::move(out));
     }
     for (const auto& sampler : desc.static_samplers) {
-        graphics::compile_profile::note(graphics::compile_profile::StaticSamplerCreated);
+        ::vitreo::graphics::compile_profile::note(::vitreo::graphics::compile_profile::StaticSamplerCreated);
         if (d3d_minmax_reduction_filter(sampler.filter)) {
-            graphics::compile_profile::note(graphics::compile_profile::StaticSamplerMinMax);
+            ::vitreo::graphics::compile_profile::note(::vitreo::graphics::compile_profile::StaticSamplerMinMax);
             // Before any pipeline can use this root signature: shaders now
             // compile with the reduction (graphics/shaders/minmax_reduction.hpp).
-            if (graphics::enable_minmax_reduction()) {
+            if (::vitreo::graphics::enable_minmax_reduction()) {
                 d3d12_diag("first MINIMUM_/MAXIMUM_ static sampler (filter 0x%x): "
                            "table reductions compile in from now on", sampler.filter);
             }
@@ -340,7 +357,7 @@ void Frontend::create_root_signature(Marshaler& m, Device& device) {
         auto& existing = static_cast<RootSignature&>(*object);
         if (existing.blob_hash == hash && existing.node_mask == node_mask &&
             existing.blob == bytes) {
-            GuidBytes iid{};
+            Guid iid{};
             const GuestAddr answer = read_guid(m.arg_ptr(4), iid)
                                          ? query_interface(existing, iid)
                                          : 0;
@@ -403,7 +420,7 @@ u32 Frontend::read_shader_bytes(GuestAddr bytecode_struct,
                       static_cast<unsigned long long>(pointer),
                       static_cast<unsigned long long>(length));
     }
-    if (graphics::dxil_container_present(out.data(), out.size())) {
+    if (::vitreo::graphics::dxil_container_present(out.data(), out.size())) {
         return lower_dxil(out);
     }
     return S_OK;
@@ -431,7 +448,7 @@ u32 Frontend::lower_dxil(std::vector<u8>& bytes) {
     // Measured (d3d12_sm6_exec_probe "container", WARP12 and the RTX 4080):
     // a DXIL container whose digest is zero (unsigned), wrong, or that is
     // cut short is E_INVALIDARG -- not the E_FAIL of a DXBC hash mismatch.
-    if (!graphics::dxbc_container_verified(bytes.data(), bytes.size())) {
+    if (!::vitreo::graphics::dxbc_container_verified(bytes.data(), bytes.size())) {
         d3d12_diag("DXIL container is unsigned, truncated or its digest does not match");
         bytes.clear();
         return E_INVALIDARG;
@@ -447,7 +464,7 @@ u32 Frontend::lower_dxil(std::vector<u8>& bytes) {
             return S_OK;
         }
     }
-    graphics::DxilToDxbcResult lowered = graphics::dxil_to_dxbc(bytes.data(), bytes.size());
+    ::vitreo::graphics::DxilToDxbcResult lowered = ::vitreo::graphics::dxil_to_dxbc(bytes.data(), bytes.size());
     if (!lowered.ok) {
         if (lowered.unimplemented) {
             unimplemented("CreatePipelineState (DXIL)", lowered.failure.c_str());
@@ -477,27 +494,27 @@ u32 Frontend::lower_dxil(std::vector<u8>& bytes) {
 namespace {
 
 /// The D3D name of a stage, for refusal reasons.
-[[nodiscard]] const char* stage_label(graphics::ShaderStage stage) {
+[[nodiscard]] const char* stage_label(::vitreo::graphics::ShaderStage stage) {
     switch (stage) {
-    case graphics::ShaderStage::Vertex: return "VS";
-    case graphics::ShaderStage::Fragment: return "PS";
-    case graphics::ShaderStage::Compute: return "CS";
-    case graphics::ShaderStage::Geometry: return "GS";
-    case graphics::ShaderStage::Hull: return "HS";
-    case graphics::ShaderStage::Domain: return "DS";
-    case graphics::ShaderStage::Mesh: return "MS";
-    case graphics::ShaderStage::Amplification: return "AS";
+    case ::vitreo::graphics::ShaderStage::Vertex: return "VS";
+    case ::vitreo::graphics::ShaderStage::Fragment: return "PS";
+    case ::vitreo::graphics::ShaderStage::Compute: return "CS";
+    case ::vitreo::graphics::ShaderStage::Geometry: return "GS";
+    case ::vitreo::graphics::ShaderStage::Hull: return "HS";
+    case ::vitreo::graphics::ShaderStage::Domain: return "DS";
+    case ::vitreo::graphics::ShaderStage::Mesh: return "MS";
+    case ::vitreo::graphics::ShaderStage::Amplification: return "AS";
     }
     return "?";
 }
 
 /// Descriptor-table set of a DXBC register class (set 0 = b#, 1 = t#,
 /// 2 = s#, 3 = u#).
-[[nodiscard]] u32 set_of_class(graphics::DxbcRegisterClass cls) {
+[[nodiscard]] u32 set_of_class(::vitreo::graphics::DxbcRegisterClass cls) {
     switch (cls) {
-    case graphics::DxbcRegisterClass::ConstantBuffer: return 0;
-    case graphics::DxbcRegisterClass::ShaderResource: return 1;
-    case graphics::DxbcRegisterClass::Sampler: return 2;
+    case ::vitreo::graphics::DxbcRegisterClass::ConstantBuffer: return 0;
+    case ::vitreo::graphics::DxbcRegisterClass::ShaderResource: return 1;
+    case ::vitreo::graphics::DxbcRegisterClass::Sampler: return 2;
     default: return 3;
     }
 }
@@ -519,33 +536,43 @@ constexpr u32 kHeapWindowMinArray = 128;
 /// The descriptor-table slots of the float typed UAVs the translation
 /// declared as uint images for their atomics
 /// (DxbcToSpirvResult::typed_uav_uint_view_registers): bind_view puts an
-/// R32_UINT view of the R32_FLOAT resource there. A range the shader reads
-/// from the heap in place has no per-draw view to choose, so it is refused.
-bool note_uint_view_uavs(CompiledShader& out,
-                         const graphics::DxbcToSpirvResult& spirv,
-                         const graphics::DxbcTranslationOptions& options,
-                         const char* api) {
+/// R32_UINT view of the R32_FLOAT resource there. Heap-window ranges select
+/// their alias in the shader.
+void note_uint_view_uavs(CompiledShader& out,
+                         const ::vitreo::graphics::DxbcToSpirvResult& spirv,
+                         const ::vitreo::graphics::DxbcTranslationOptions& options) {
     out.uint_view_uavs.clear();
+    out.buffer_view_ranges.clear();
+    for (const auto& binding : spirv.bindings) {
+        const u32 op = binding.declaration.opcode;
+        const bool buffer_view =
+            (binding.declaration.register_class ==
+                 ::vitreo::graphics::DxbcRegisterClass::ShaderResource &&
+             (op == 161u || op == 162u)) ||
+            (binding.declaration.register_class ==
+                 ::vitreo::graphics::DxbcRegisterClass::UnorderedAccess &&
+             (op == 157u || op == 158u));
+        if (!buffer_view) continue;
+        out.buffer_view_ranges.push_back(
+            {binding.descriptor_set, binding.binding,
+             binding.descriptor_count == 0 ? ~0u : binding.descriptor_count});
+    }
     for (const u32 reg : spirv.typed_uav_uint_view_registers) {
         for (const auto& binding : spirv.bindings) {
             if (binding.declaration.register_class !=
-                    graphics::DxbcRegisterClass::UnorderedAccess ||
+                    ::vitreo::graphics::DxbcRegisterClass::UnorderedAccess ||
                 binding.declaration.range_id != reg) {
                 continue;
             }
             if (options.heap_window.enabled &&
                 binding.descriptor_set == options.heap_window.descriptor_set) {
-                unimplemented(api, "an atomic on a float typed UAV in a "
-                                   "descriptor range read from the heap in "
-                                   "place");
-                return false;
+                continue;
             }
             out.uint_view_uavs.push_back(
                 {binding.descriptor_set, binding.binding,
                  std::max(1u, binding.descriptor_count)});
         }
     }
-    return true;
 }
 
 /// Descriptors an unbounded SM 5.1 array is given when its root-signature
@@ -560,10 +587,10 @@ constexpr u32 UNBOUNDED_ARRAY_SLOTS = 1024;
 /// border colours; D3D12_SAMPLER_DESC::BorderColor is any RGBA, measured
 /// d3d12_a03_descriptors_probe [samplers]). The flat model has push-block
 /// biases only and no twins.
-[[nodiscard]] bool table_translation(const graphics::DxbcContainer& container) {
+[[nodiscard]] bool table_translation(const ::vitreo::graphics::DxbcContainer& container) {
     if (container.is_sm51_plus()) return true;
     for (const auto& declaration : container.binding_declarations) {
-        if (declaration.register_class == graphics::DxbcRegisterClass::Sampler) {
+        if (declaration.register_class == ::vitreo::graphics::DxbcRegisterClass::Sampler) {
             return true;
         }
     }
@@ -575,19 +602,19 @@ constexpr u32 UNBOUNDED_ARRAY_SLOTS = 1024;
 /// a texture, a sampler, or a register past the flat windows uses the same
 /// descriptor-table translation as compile_shader.
 [[nodiscard]] bool needs_descriptor_tables(
-    const graphics::DxbcContainer& container) {
+    const ::vitreo::graphics::DxbcContainer& container) {
     if (container.is_sm51_plus()) return true;
     for (const auto& declaration : container.binding_declarations) {
         if (declaration.space != 0 || declaration.unbounded()) return true;
-        if (declaration.register_class == graphics::DxbcRegisterClass::Sampler ||
+        if (declaration.register_class == ::vitreo::graphics::DxbcRegisterClass::Sampler ||
             declaration.opcode == 88u || declaration.opcode == 156u) {
             return true;
         }
         if (declaration.register_class !=
-            graphics::DxbcRegisterClass::ConstantBuffer) {
+            ::vitreo::graphics::DxbcRegisterClass::ConstantBuffer) {
             return true;
         }
-        if (declaration.upper >= graphics::BACKEND_MAX_CONSTANT_BUFFER_SLOTS) {
+        if (declaration.upper >= ::vitreo::graphics::BACKEND_MAX_CONSTANT_BUFFER_SLOTS) {
             return true;
         }
     }
@@ -597,14 +624,526 @@ constexpr u32 UNBOUNDED_ARRAY_SLOTS = 1024;
 /// The descriptor-table translation compile_shader uses: register remap,
 /// sampler-state records, view sizes, constant-buffer limits and null flags.
 /// A lowered stage calls this instead of building a second copy.
-void configure_tiled_status(const graphics::DxbcContainer& container,
+void configure_tiled_status(const ::vitreo::graphics::DxbcContainer& container,
                             CompiledShader& out,
-                            graphics::DxbcTranslationOptions& options,
+                            ::vitreo::graphics::DxbcTranslationOptions& options,
                             u32 cbv_slot);
 
-u32 configure_descriptor_bindings(const graphics::DxbcContainer& container,
+    // Resource binding tiers 2 and 3 (Learn, "Hardware Tiers": SRVs,
+    // and at tier 3 CBVs and UAVs, in all descriptor tables per stage =
+    // full heap): every unbounded t#, u# and b# array, and every one
+    // longer than kHeapWindowMinArray, reads the shader-visible heap
+    // itself (heap_window), so its draws copy nothing and no root
+    // signature truncates it, whatever other ranges of the space it
+    // has. The SM 6.6 heap-indexed arrays (space kDxbcResourceHeapSpace)
+    // are one segment from heap slot 0.
+[[nodiscard]] bool is_heap_window(const ::vitreo::graphics::DxbcBindingDeclaration& d,
+                                  const RootLayout* root, bool sm51) {
+        if (d.register_class == ::vitreo::graphics::DxbcRegisterClass::Sampler) {
+            return false;
+        }
+        if (d.space == ::vitreo::graphics::kDxbcResourceHeapSpace) return true;
+        // The raytracing megakernel's reserved arrays (local root
+        // views, companions) are per-dispatch copies.
+        if (d.space == ::vitreo::graphics::kDxilRtSpace) return false;
+        if (d.is_array() && (d.unbounded() || d.count() > kHeapWindowMinArray)) return true;
+        // Every other t#, b# and u# a descriptor table
+        // supplies reads the heap in place too, as a descriptor table is a
+        // place in the heap (Learn, "Descriptor Tables"): a draw then binds
+        // the table's offset, not a copy of each descriptor it names
+        // (bind_stage's per-slot copies were most of the replay's time).
+        // The mirror holds a typed buffer view as raw memory, so a
+        // ByteAddressBuffer / StructuredBuffer reads its bytes and a
+        // Buffer<T> decodes them (Replayer::resolve_heap_window_slot).
+        // Shader model 5.1 operands name a range and an element, so a
+        // single register is a one-element window; 5.0 operands do not.
+        if (root == nullptr || !sm51) return false;
+        const u32 range_type =
+            d.register_class == ::vitreo::graphics::DxbcRegisterClass::ConstantBuffer
+                ? D3D12_DESCRIPTOR_RANGE_TYPE_CBV
+            : d.register_class == ::vitreo::graphics::DxbcRegisterClass::UnorderedAccess
+                ? D3D12_DESCRIPTOR_RANGE_TYPE_UAV
+                : D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+        const u64 last = u64{d.lower} + d.count() - 1u;
+        for (const auto& p : root->parameters) {
+            if (p.type != D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE) continue;
+            for (const auto& r : p.ranges) {
+                if (r.type != range_type || r.space != d.space || d.lower < r.base_register) {
+                    continue;
+                }
+                const u64 end = r.count == 0xFFFFFFFFu ? ~u64{0} : u64{r.base_register} + r.count;
+                if (last < end) return true;
+            }
+        }
+        return false;
+}
+
+/// The table translation's heap windows (is_heap_window).
+void bind_heap_windows(
+    const RootLayout* root, CompiledShader& out,
+    ::vitreo::graphics::DxbcTranslationOptions& options,
+    const std::vector<const ::vitreo::graphics::DxbcBindingDeclaration*>& order, bool sm51) {
+    std::vector<const ::vitreo::graphics::DxbcBindingDeclaration*> windows;
+    for (const auto* d : order) {
+        if (is_heap_window(*d, root, sm51)) windows.push_back(d);
+    }
+    u32 window_words = 1;  // word 0: the heap's descriptor count
+    for (u32 k = 0; k < windows.size(); ++k) {
+        const auto* d = windows[k];
+        const bool direct = d->space == ::vitreo::graphics::kDxbcResourceHeapSpace;
+        const bool wide = direct || d->unbounded() || d->count() > kHeapWindowMinArray;
+        const u32 segment_count = wide ? ::vitreo::graphics::kDxbcUnboundedRange : d->count();
+        ::vitreo::graphics::DxbcRegisterRemap entry{};
+        entry.register_class = d->register_class;
+        entry.space = d->space;
+        entry.first_register = d->lower;
+        // A long or unbounded array reads on past its range into the heap;
+        // a bounded one names only its own registers (so two of them, or
+        // two single registers, never claim each other's).
+        entry.register_count = wide ? ::vitreo::graphics::kDescriptorHeapWindowLength
+                                    : segment_count;
+        entry.descriptor_set = ::vitreo::graphics::SPIRV_HEAP_WINDOW_DESCRIPTOR_SET;
+        entry.first_slot = k;
+        options.register_remap.push_back(entry);
+        ::vitreo::graphics::DxbcTranslationOptions::DescriptorHeapWindow::Array array{};
+        array.register_class = d->register_class;
+        array.space = d->space;
+        array.first_register = d->lower;
+        if (direct) {
+            array.segments.push_back(
+                {0u, segment_count, window_words});
+            out.heap_window.segments.push_back(
+                {CompiledShader::HeapWindow::kHeapStart, 0u, window_words, segment_count});
+            ++window_words;
+        } else if (root != nullptr) {
+            // Measured (d3d12_a22_heapwin_probe multi, WARP and an RTX
+            // 4080 SUPER alike): element e is descriptor e of the table
+            // range holding the array's base register, read on past
+            // that range's end into the heap -- not the descriptor of
+            // another range that names register base + e. Keep that path
+            // for unbounded and large arrays. For a small bounded array,
+            // replay and the shader share the declaration's finite reach.
+            const u32 range_type = range_type_of_set(set_of_class(d->register_class));
+            for (u32 index = 0; index < root->parameters.size(); ++index) {
+                const auto& p = root->parameters[index];
+                if (p.type != D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE) {
+                    continue;
+                }
+                for (const auto& r : p.ranges) {
+                    if (r.type != range_type || r.space != d->space ||
+                        d->lower < r.base_register ||
+                        (r.count != 0xFFFFFFFFu &&
+                         d->lower - r.base_register >= r.count)) {
+                        continue;
+                    }
+                    const u64 in_table =
+                        u64{r.table_offset} + (d->lower - r.base_register);
+                    if (in_table > 0xFFFFFFFFull) continue;  // past any heap
+                    array.segments.push_back(
+                        {0u, segment_count, window_words});
+                    out.heap_window.segments.push_back(
+                        {index, static_cast<u32>(in_table), window_words, segment_count});
+                    ++window_words;
+                }
+            }
+        }
+        options.heap_window.arrays.push_back(std::move(array));
+        out.heap_window.present = true;
+        if (d->register_class == ::vitreo::graphics::DxbcRegisterClass::UnorderedAccess) {
+            out.heap_window.writes = true;
+        }
+    }
+}
+
+/// The table translation's runs: every range that is not a heap window.
+/// False for two overlapping unbounded arrays of one class.
+[[nodiscard]] bool bind_table_runs(
+    const RootLayout* root, CompiledShader& out,
+    ::vitreo::graphics::DxbcTranslationOptions& options,
+    const std::vector<const ::vitreo::graphics::DxbcBindingDeclaration*>& order,
+    std::array<u32, 4>& next_slot, const char* api, bool sm51) {
+    std::array<u32, 4> unbounded_left{};
+    for (const auto* d : order) {
+        if (!is_heap_window(*d, root, sm51) && d->unbounded() &&
+            d->register_class != ::vitreo::graphics::DxbcRegisterClass::Sampler) {
+            ++unbounded_left[set_of_class(d->register_class)];
+        }
+    }
+    struct UnboundedWindow {
+        u32 space;
+        u32 first;
+        u32 count;
+    };
+    std::array<std::vector<UnboundedWindow>, 4> unbounded_windows;
+    for (const auto* d : order) {
+        const u32 set = set_of_class(d->register_class);
+        if (is_heap_window(*d, root, sm51)) continue;
+        u32 count = d->count();
+        if (d->unbounded()) {
+            // Learn, "Hardware Tiers": tier 2 shaders reach 2048
+            // samplers per stage, the whole shader-visible sampler heap
+            // (D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE).
+            count = d->register_class ==
+                            ::vitreo::graphics::DxbcRegisterClass::Sampler
+                        ? D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE
+                        : UNBOUNDED_ARRAY_SLOTS;
+            // The root signature's range, when it bounds the array.
+            if (root != nullptr) {
+                for (const auto& p : root->parameters) {
+                    if (p.type != D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE) {
+                        continue;
+                    }
+                    for (const auto& r : p.ranges) {
+                        if (r.type == range_type_of_set(set) &&
+                            r.space == d->space &&
+                            r.base_register <= d->lower &&
+                            r.count != 0xFFFFFFFFu &&
+                            d->lower - r.base_register < r.count) {
+                            count = r.count - (d->lower - r.base_register);
+                        }
+                    }
+                }
+            }
+            const u64 begin = d->lower;
+            const u64 end = begin + count;
+            for (const auto& window : unbounded_windows[set]) {
+                if (window.space != d->space) continue;
+                // SamplerDescriptorHeap[] ranges (one per sampler type,
+                // distinct lower bounds in the heap space, operands by
+                // range ID) each read the whole sampler heap from slot
+                // 0 (d3d12_replay_bindings.cpp), so they overlap by
+                // design.
+                if (d->space == ::vitreo::graphics::kDxbcSamplerHeapSpace) continue;
+                const u64 w0 = window.first;
+                const u64 w1 = w0 + window.count;
+                if (w0 < end && begin < w1) {
+                    unimplemented(api, "two unbounded arrays of one register "
+                                       "class in one shader");
+                    return false;
+                }
+            }
+            unbounded_windows[set].push_back(
+                UnboundedWindow{d->space, d->lower, count});
+        }
+        bool runtime = false;
+        if (d->unbounded() &&
+            d->register_class != ::vitreo::graphics::DxbcRegisterClass::Sampler) {
+            --unbounded_left[set];
+            // The last unbounded range of the class sits at the end of
+            // the table, which is the one place a runtime array fits.
+            // Never a b# array: the CBV table also holds the side
+            // buffers after the runs, which a runtime array would
+            // cover (Metal: "id set location ... minimum is ...").
+            runtime = unbounded_left[set] == 0u &&
+                      d->register_class !=
+                          ::vitreo::graphics::DxbcRegisterClass::ConstantBuffer;
+        }
+        ::vitreo::graphics::DxbcRegisterRemap entry{};
+        entry.register_class = d->register_class;
+        entry.space = d->space;
+        entry.first_register = d->lower;
+        entry.register_count =
+            runtime ? ::vitreo::graphics::kDxbcUnboundedRange : count;
+        entry.descriptor_set = set;
+        entry.first_slot = next_slot[set];
+        options.register_remap.push_back(entry);
+        out.runs[set].push_back(
+            CompiledShader::Run{d->space, d->lower, count, next_slot[set]});
+        next_slot[set] += count;
+    }
+    return true;
+}
+
+/// The table translation's CBV-table side slots after the runs.
+void bind_table_side_slots(const ::vitreo::graphics::DxbcContainer& container,
+                           CompiledShader& out,
+                           ::vitreo::graphics::DxbcTranslationOptions& options,
+                           std::array<u32, 4>& next_slot, bool image_srv,
+                           bool image_uav) {
+    if (next_slot[2] != 0) {
+        // MipLODBias, POINT-mip rounding, border colours and min/max
+        // reduction of descriptor samplers: one record per real sampler
+        // slot, in the CBV table's last slot. Twins bind at
+        // next_slot[2] + binding, so the argument buffer is twice as
+        // long (applied to sampler_slots after translation).
+        options.sampler_state_buffer.enabled = true;
+        options.sampler_state_buffer.descriptor_set = 0;
+        options.sampler_state_buffer.binding = next_slot[0];
+        options.border_twin_binding_base = next_slot[2];
+        out.sampler_state_slot = next_slot[0];
+        ++next_slot[0];
+    }
+    if (out.heap_window.present) {
+        // The window's params words (limit, segment bases) and the
+        // heap's side buffer: two more CBV-table slots (heap_window).
+        options.heap_window.enabled = true;
+        options.heap_window.descriptor_set =
+            ::vitreo::graphics::SPIRV_HEAP_WINDOW_DESCRIPTOR_SET;
+        options.heap_window.params_set = 0;
+        options.heap_window.params_binding = next_slot[0];
+        out.heap_window.params_slot = next_slot[0];
+        ++next_slot[0];
+        options.heap_window.side_set = 0;
+        options.heap_window.side_binding = next_slot[0];
+        out.heap_window.side_slot = next_slot[0];
+        ++next_slot[0];
+        if (::vitreo::graphics::dxbc_uses_tiled_status(container)) {
+            // Tiled status of a window buffer element: the heap's
+            // buffer residency records, by record id.
+            options.heap_window.residency_set = 0;
+            options.heap_window.residency_binding = next_slot[0];
+            out.heap_window.residency_slot = next_slot[0];
+            ++next_slot[0];
+        }
+    }
+    // Learn (ByteAddressBuffer / StructuredBuffer): a read past the view
+    // returns 0, a write is dropped, and bufinfo reports the view.
+    // dxbc_parser.hpp: dcl_uav_raw 157, dcl_uav_structured 158,
+    // dcl_resource_raw 161, dcl_resource_structured 162. The push-block
+    // guard is refused for a descriptor-table translation, so the sizes
+    // are one uint per table slot in the CBV table.
+    bool raw_or_structured_srv = false;
+    bool raw_or_structured_uav = false;
+    for (const auto& declaration : out.declarations) {
+        if (declaration.opcode == 161u || declaration.opcode == 162u) {
+            raw_or_structured_srv = true;
+        }
+        if (declaration.opcode == 157u || declaration.opcode == 158u) {
+            raw_or_structured_uav = true;
+        }
+    }
+    if (raw_or_structured_srv || raw_or_structured_uav) {
+        options.view_size_buffer.enabled = true;
+        if (raw_or_structured_srv) {
+            options.view_size_buffer.srv = true;
+            options.view_size_buffer.srv_set = 0;
+            options.view_size_buffer.srv_binding = next_slot[0];
+            out.srv_view_size_slot = next_slot[0];
+            ++next_slot[0];
+        }
+        if (raw_or_structured_uav) {
+            options.view_size_buffer.uav = true;
+            options.view_size_buffer.uav_set = 0;
+            options.view_size_buffer.uav_binding = next_slot[0];
+            out.uav_view_size_slot = next_slot[0];
+            ++next_slot[0];
+        }
+    }
+    // D3D11.3 7.5: a read past the bound constant buffer returns 0.
+    // dxbc_parser.hpp dcl_constantbuffer is opcode 89.
+    bool declares_cbv = false;
+    for (const auto& declaration : out.declarations) {
+        if (declaration.opcode == 89u &&
+            declaration.register_class ==
+                ::vitreo::graphics::DxbcRegisterClass::ConstantBuffer) {
+            declares_cbv = true;
+        }
+    }
+    if (declares_cbv) {
+        options.constant_buffer_limits.enabled = true;
+        options.constant_buffer_limits.descriptor_set = 0;
+        options.constant_buffer_limits.binding = next_slot[0];
+        out.cbv_limit_slot = next_slot[0];
+        ++next_slot[0];
+    }
+    if (image_srv || image_uav) {
+        options.null_descriptors.enabled = true;
+        if (image_srv) {
+            options.null_descriptors.srv = true;
+            options.null_descriptors.srv_set = 0;
+            options.null_descriptors.srv_binding = next_slot[0];
+            out.srv_null_slot = next_slot[0];
+            ++next_slot[0];
+        }
+        if (image_uav) {
+            options.null_descriptors.uav = true;
+            options.null_descriptors.uav_set = 0;
+            options.null_descriptors.uav_binding = next_slot[0];
+            out.uav_null_slot = next_slot[0];
+            ++next_slot[0];
+        }
+    }
+    // Learn (D3D12_BUFFER_SRV / D3D12_BUFFER_UAV): FirstElement is any
+    // element. The push-block bias is refused for a descriptor table,
+    // so the packed entry is one uint per table slot in the CBV table,
+    // after the sampler-state, view-size, constant-buffer-limit and
+    // null-flag slots. dcl_resource / dcl_uav_typed dimension 1 is a
+    // buffer (dxbc_parser.hpp).
+    bool typed_srv = false;
+    bool typed_uav = false;
+    for (const auto& declaration : out.declarations) {
+        if (declaration.opcode == 88u && declaration.dimension == 1u) {
+            typed_srv = true;
+        }
+        if (declaration.opcode == 156u && declaration.dimension == 1u) {
+            typed_uav = true;
+        }
+    }
+    if (typed_srv || typed_uav) {
+        options.typed_buffer_bias_buffer.enabled = true;
+        if (typed_srv) {
+            options.typed_buffer_bias_buffer.srv = true;
+            options.typed_buffer_bias_buffer.srv_set = 0;
+            options.typed_buffer_bias_buffer.srv_binding = next_slot[0];
+            out.srv_typed_bias_slot = next_slot[0];
+            ++next_slot[0];
+        }
+        if (typed_uav) {
+            options.typed_buffer_bias_buffer.uav = true;
+            options.typed_buffer_bias_buffer.uav_set = 0;
+            options.typed_buffer_bias_buffer.uav_binding = next_slot[0];
+            out.uav_typed_bias_slot = next_slot[0];
+            ++next_slot[0];
+        }
+    }
+}
+
+/// configure_descriptor_bindings for a descriptor-table translation. False
+/// when the shader cannot be bound (E_INVALIDARG).
+[[nodiscard]] bool configure_table_bindings(
+    const ::vitreo::graphics::DxbcContainer& container, const RootLayout* root,
+    CompiledShader& out, ::vitreo::graphics::DxbcTranslationOptions& options,
+    const char* api, std::array<u32, 4>& next_slot, bool image_srv,
+    bool image_uav) {
+    // Shader model 5.1 (register spaces, descriptor arrays). Each
+    // declared range takes the next slots of its class's table, bounded
+    // ranges first. Windows allows several unbounded ranges of one class;
+    // they differ in register space or base register, and each is its
+    // own descriptor array (dxbc_to_spirv.hpp DxbcRegisterRemap).
+    //
+    // A runtime array occupies every slot from its binding through the
+    // end of the table -- that is how the Metal argument buffer sizes
+    // OpTypeRuntimeArray -- so a second one in the same set would be
+    // laid over the first. Only the last unbounded non-sampler range of
+    // a class is a runtime array. Every earlier unbounded range is a
+    // sized array of the descriptors this table gives it. Samplers stay
+    // sized even when the declaration is unbounded: the border twins
+    // follow them in the same argument buffer.
+    //
+    // slot_of maps (space, register) to one slot and returns the first
+    // run that covers the register. Two unbounded windows that overlap
+    // in one space cannot both be bound, so that shader fails here
+    // instead of aliasing the later range onto the earlier run.
+    out.table_mode = true;
+    std::vector<const ::vitreo::graphics::DxbcBindingDeclaration*> order;
+    for (const auto& d : out.declarations) order.push_back(&d);
+    std::stable_sort(order.begin(), order.end(),
+                     [](const auto* a, const auto* b) {
+                         return !a->unbounded() && b->unbounded();
+                     });
+    bind_heap_windows(root, out, options, order, container.is_sm51_plus());
+    if (!bind_table_runs(root, out, options, order, next_slot, api, container.is_sm51_plus())) {
+        return false;
+    }
+    bind_table_side_slots(container, out, options, next_slot, image_srv,
+                          image_uav);
+    return true;
+}
+
+/// configure_descriptor_bindings for a flat (push-block) translation.
+void configure_flat_bindings(CompiledShader& out,
+                             ::vitreo::graphics::DxbcTranslationOptions& options,
+                             bool image_srv, bool image_uav) {
+    // Raw and structured views carry their size in the push block's size
+    // table (member 2), which the replay fills from each bound
+    // descriptor: bufinfo reads it, and a load or store past the view
+    // returns 0 / is dropped (Learn, ByteAddressBuffer /
+    // StructuredBuffer).
+    options.guard_buffer_bounds = true;
+    // The same 7.5 rule, from the push block's per-register limits.
+    // Shader model 5.0 names at most 15 cb# slots.
+    options.guard_constant_buffers = true;
+    // Learn (D3D12_BUFFER_SRV / D3D12_BUFFER_UAV): FirstElement is any
+    // element. A non-table shader model 5.0 translation keeps the
+    // push-block bias. A descriptor table uses typed_buffer_bias_buffer
+    // instead, and refuses this option.
+    options.typed_buffer_bias = true;
+    // Shader model 5.0 names at most b0..b14, so bindings 15 and 16 are
+    // free for the null flags. The argument buffer is widened to cover
+    // them after translation.
+    if (image_srv || image_uav) {
+        options.null_descriptors.enabled = true;
+        if (image_srv) {
+            options.null_descriptors.srv = true;
+            options.null_descriptors.srv_binding = 15;
+            out.srv_null_slot = 15;
+        }
+        if (image_uav) {
+            options.null_descriptors.uav = true;
+            options.null_descriptors.uav_binding = 16;
+            out.uav_null_slot = 16;
+        }
+    }
+    // A typed buffer view read as raw memory (graphics::kTypedBufferRaw)
+    // takes its address and format from the per-slot side buffer, as a
+    // descriptor table does; the push block keeps the bias. Bindings
+    // 17 and 18 follow the null flags.
+    bool typed_srv = false;
+    bool typed_uav = false;
+    for (const auto& declaration : out.declarations) {
+        typed_srv |= declaration.opcode == 88u && declaration.dimension == 1u;
+        typed_uav |= declaration.opcode == 156u && declaration.dimension == 1u;
+    }
+    if (typed_srv || typed_uav) {
+        options.typed_buffer_bias_buffer.enabled = true;
+        if (typed_srv) {
+            options.typed_buffer_bias_buffer.srv = true;
+            options.typed_buffer_bias_buffer.srv_binding = 17;
+            out.srv_typed_bias_slot = 17;
+        }
+        if (typed_uav) {
+            options.typed_buffer_bias_buffer.uav = true;
+            options.typed_buffer_bias_buffer.uav_binding = 18;
+            out.uav_typed_bias_slot = 18;
+        }
+    }
+}
+
+/// configure_descriptor_bindings: the class-table widths of a table translation.
+void record_table_widths(CompiledShader& out) {
+    out.registers.cbv_slots = 0;
+    out.registers.srv_slots = 0;
+    out.registers.sampler_slots = 0;
+    out.registers.uav_slots = 0;
+    for (u32 set = 0; set < 4; ++set) {
+        u32 width = 0;
+        for (const auto& run : out.runs[set]) {
+            width = std::max(width, run.first_slot + run.count);
+        }
+        if (set == 0) out.registers.cbv_slots = width;
+        if (set == 1) out.registers.srv_slots = width;
+        if (set == 2) out.registers.sampler_slots = width;
+        if (set == 3) out.registers.uav_slots = width;
+    }
+}
+
+/// The root CBVs, SRVs and UAVs the stage with visibility @p visibility sees
+/// (DxbcTranslationOptions::root_descriptors): a parameter visible to all,
+/// or to that stage.
+void add_root_descriptors(const RootLayout* root, u32 visibility,
+                          ::vitreo::graphics::DxbcTranslationOptions& options) {
+    if (root == nullptr) return;
+    for (const BindingParameter& p : root->parameters) {
+        if (p.visibility != D3D12_SHADER_VISIBILITY_ALL && p.visibility != visibility) continue;
+        ::vitreo::graphics::DxbcRootDescriptor d{};
+        if (p.type == D3D12_ROOT_PARAMETER_TYPE_CBV) {
+            d.register_class = ::vitreo::graphics::DxbcRegisterClass::ConstantBuffer;
+        } else if (p.type == D3D12_ROOT_PARAMETER_TYPE_SRV) {
+            d.register_class = ::vitreo::graphics::DxbcRegisterClass::ShaderResource;
+        } else if (p.type == D3D12_ROOT_PARAMETER_TYPE_UAV) {
+            d.register_class = ::vitreo::graphics::DxbcRegisterClass::UnorderedAccess;
+        } else {
+            continue;
+        }
+        d.space = p.space;
+        d.shader_register = p.shader_register;
+        options.root_descriptors.push_back(d);
+    }
+}
+
+u32 configure_descriptor_bindings(const ::vitreo::graphics::DxbcContainer& container,
                                   const RootLayout* root, CompiledShader& out,
-                                  graphics::DxbcTranslationOptions& options,
+                                  ::vitreo::graphics::DxbcTranslationOptions& options,
                                   const char* api) {
     std::array<u32, 4> next_slot{};
     bool image_srv = false;
@@ -614,421 +1153,27 @@ u32 configure_descriptor_bindings(const graphics::DxbcContainer& container,
         if (declaration.opcode == 156u) image_uav = true;
     }
     if (table_translation(container)) {
-        // Shader model 5.1 (register spaces, descriptor arrays). Each
-        // declared range takes the next slots of its class's table, bounded
-        // ranges first. Windows allows several unbounded ranges of one class;
-        // they differ in register space or base register, and each is its
-        // own descriptor array (dxbc_to_spirv.hpp DxbcRegisterRemap).
-        //
-        // A runtime array occupies every slot from its binding through the
-        // end of the table — that is how the Metal argument buffer sizes
-        // OpTypeRuntimeArray — so a second one in the same set would be
-        // laid over the first. Only the last unbounded non-sampler range of
-        // a class is a runtime array. Every earlier unbounded range is a
-        // sized array of the descriptors this table gives it. Samplers stay
-        // sized even when the declaration is unbounded: the border twins
-        // follow them in the same argument buffer.
-        //
-        // slot_of maps (space, register) to one slot and returns the first
-        // run that covers the register. Two unbounded windows that overlap
-        // in one space cannot both be bound, so that shader fails here
-        // instead of aliasing the later range onto the earlier run.
-        out.table_mode = true;
-        std::vector<const graphics::DxbcBindingDeclaration*> order;
-        for (const auto& d : out.declarations) order.push_back(&d);
-        std::stable_sort(order.begin(), order.end(),
-                         [](const auto* a, const auto* b) {
-                             return !a->unbounded() && b->unbounded();
-                         });
-        // Resource binding tiers 2 and 3 (Learn, "Hardware Tiers": SRVs,
-        // and at tier 3 CBVs and UAVs, in all descriptor tables per stage =
-        // full heap): every unbounded t#, u# and b# array, and every one
-        // longer than kHeapWindowMinArray, reads the shader-visible heap
-        // itself (heap_window), so its draws copy nothing and no root
-        // signature truncates it, whatever other ranges of the space it
-        // has. The SM 6.6 heap-indexed arrays (space kDxbcResourceHeapSpace)
-        // are one segment from heap slot 0.
-        const auto is_window = [&](const graphics::DxbcBindingDeclaration& d) {
-            if (d.register_class == graphics::DxbcRegisterClass::Sampler) {
-                return false;
-            }
-            if (d.space == graphics::kDxbcResourceHeapSpace) return true;
-            // The raytracing megakernel's reserved arrays (local root
-            // views, companions) are per-dispatch copies.
-            if (d.space == graphics::kDxilRtSpace) return false;
-            return d.is_array() &&
-                   (d.unbounded() || d.count() > kHeapWindowMinArray);
-        };
-        std::vector<const graphics::DxbcBindingDeclaration*> windows;
-        for (const auto* d : order) {
-            if (is_window(*d)) windows.push_back(d);
-        }
-        u32 window_words = 1;  // word 0: the heap's descriptor count
-        for (u32 k = 0; k < windows.size(); ++k) {
-            const auto* d = windows[k];
-            graphics::DxbcRegisterRemap entry{};
-            entry.register_class = d->register_class;
-            entry.space = d->space;
-            entry.first_register = d->lower;
-            entry.register_count = graphics::kDescriptorHeapWindowLength;
-            entry.descriptor_set = graphics::SPIRV_HEAP_WINDOW_DESCRIPTOR_SET;
-            entry.first_slot = k;
-            options.register_remap.push_back(entry);
-            graphics::DxbcTranslationOptions::DescriptorHeapWindow::Array array{};
-            array.register_class = d->register_class;
-            array.space = d->space;
-            array.first_register = d->lower;
-            if (d->space == graphics::kDxbcResourceHeapSpace) {
-                array.segments.push_back(
-                    {0u, graphics::kDxbcUnboundedRange, window_words});
-                out.heap_window.segments.push_back(
-                    {CompiledShader::HeapWindow::kHeapStart, 0u, window_words});
-                ++window_words;
-            } else if (root != nullptr) {
-                // Measured (d3d12_a22_heapwin_probe multi, WARP and an RTX
-                // 4080 SUPER alike): element e is descriptor e of the table
-                // range holding the array's base register, read on past
-                // that range's end into the heap -- not the descriptor of
-                // another range that names register base + e. So each
-                // range holding the base is one segment from element 0 to
-                // the heap's end; the replay keeps the one its stage sees.
-                const u32 range_type = range_type_of_set(set_of_class(d->register_class));
-                for (u32 index = 0; index < root->parameters.size(); ++index) {
-                    const auto& p = root->parameters[index];
-                    if (p.type != D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE) {
-                        continue;
-                    }
-                    for (const auto& r : p.ranges) {
-                        if (r.type != range_type || r.space != d->space ||
-                            d->lower < r.base_register ||
-                            (r.count != 0xFFFFFFFFu &&
-                             d->lower - r.base_register >= r.count)) {
-                            continue;
-                        }
-                        const u64 in_table =
-                            u64{r.table_offset} + (d->lower - r.base_register);
-                        if (in_table > 0xFFFFFFFFull) continue;  // past any heap
-                        array.segments.push_back(
-                            {0u, graphics::kDxbcUnboundedRange, window_words});
-                        out.heap_window.segments.push_back(
-                            {index, static_cast<u32>(in_table), window_words});
-                        ++window_words;
-                    }
-                }
-            }
-            options.heap_window.arrays.push_back(std::move(array));
-            out.heap_window.present = true;
-            if (d->register_class == graphics::DxbcRegisterClass::UnorderedAccess) {
-                out.heap_window.writes = true;
-            }
-        }
-        std::array<u32, 4> unbounded_left{};
-        for (const auto* d : order) {
-            if (!is_window(*d) && d->unbounded() &&
-                d->register_class != graphics::DxbcRegisterClass::Sampler) {
-                ++unbounded_left[set_of_class(d->register_class)];
-            }
-        }
-        struct UnboundedWindow {
-            u32 space;
-            u32 first;
-            u32 count;
-        };
-        std::array<std::vector<UnboundedWindow>, 4> unbounded_windows;
-        for (const auto* d : order) {
-            const u32 set = set_of_class(d->register_class);
-            if (is_window(*d)) continue;
-            u32 count = d->count();
-            if (d->unbounded()) {
-                // Learn, "Hardware Tiers": tier 2 shaders reach 2048
-                // samplers per stage, the whole shader-visible sampler heap
-                // (D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE).
-                count = d->register_class ==
-                                graphics::DxbcRegisterClass::Sampler
-                            ? D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE
-                            : UNBOUNDED_ARRAY_SLOTS;
-                // The root signature's range, when it bounds the array.
-                if (root != nullptr) {
-                    for (const auto& p : root->parameters) {
-                        if (p.type != D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE) {
-                            continue;
-                        }
-                        for (const auto& r : p.ranges) {
-                            if (r.type == range_type_of_set(set) &&
-                                r.space == d->space &&
-                                r.base_register <= d->lower &&
-                                r.count != 0xFFFFFFFFu &&
-                                d->lower - r.base_register < r.count) {
-                                count = r.count - (d->lower - r.base_register);
-                            }
-                        }
-                    }
-                }
-                const u64 begin = d->lower;
-                const u64 end = begin + count;
-                for (const auto& window : unbounded_windows[set]) {
-                    if (window.space != d->space) continue;
-                    // SamplerDescriptorHeap[] ranges (one per sampler type,
-                    // distinct lower bounds in the heap space, operands by
-                    // range ID) each read the whole sampler heap from slot
-                    // 0 (d3d12_replay_bindings.cpp), so they overlap by
-                    // design.
-                    if (d->space == graphics::kDxbcSamplerHeapSpace) continue;
-                    const u64 w0 = window.first;
-                    const u64 w1 = w0 + window.count;
-                    if (w0 < end && begin < w1) {
-                        unimplemented(api, "two unbounded arrays of one register "
-                                           "class in one shader");
-                        return E_INVALIDARG;
-                    }
-                }
-                unbounded_windows[set].push_back(
-                    UnboundedWindow{d->space, d->lower, count});
-            }
-            bool runtime = false;
-            if (d->unbounded() &&
-                d->register_class != graphics::DxbcRegisterClass::Sampler) {
-                --unbounded_left[set];
-                // The last unbounded range of the class sits at the end of
-                // the table, which is the one place a runtime array fits.
-                // Never a b# array: the CBV table also holds the side
-                // buffers after the runs, which a runtime array would
-                // cover (Metal: "id set location ... minimum is ...").
-                runtime = unbounded_left[set] == 0u &&
-                          d->register_class !=
-                              graphics::DxbcRegisterClass::ConstantBuffer;
-            }
-            graphics::DxbcRegisterRemap entry{};
-            entry.register_class = d->register_class;
-            entry.space = d->space;
-            entry.first_register = d->lower;
-            entry.register_count =
-                runtime ? graphics::kDxbcUnboundedRange : count;
-            entry.descriptor_set = set;
-            entry.first_slot = next_slot[set];
-            options.register_remap.push_back(entry);
-            out.runs[set].push_back(
-                CompiledShader::Run{d->space, d->lower, count, next_slot[set]});
-            next_slot[set] += count;
-        }
-        if (next_slot[2] != 0) {
-            // MipLODBias, POINT-mip rounding, border colours and min/max
-            // reduction of descriptor samplers: one record per real sampler
-            // slot, in the CBV table's last slot. Twins bind at
-            // next_slot[2] + binding, so the argument buffer is twice as
-            // long (applied to sampler_slots after translation).
-            options.sampler_state_buffer.enabled = true;
-            options.sampler_state_buffer.descriptor_set = 0;
-            options.sampler_state_buffer.binding = next_slot[0];
-            options.border_twin_binding_base = next_slot[2];
-            out.sampler_state_slot = next_slot[0];
-            ++next_slot[0];
-        }
-        if (out.heap_window.present) {
-            // The window's params words (limit, segment bases) and the
-            // heap's side buffer: two more CBV-table slots (heap_window).
-            options.heap_window.enabled = true;
-            options.heap_window.descriptor_set =
-                graphics::SPIRV_HEAP_WINDOW_DESCRIPTOR_SET;
-            options.heap_window.params_set = 0;
-            options.heap_window.params_binding = next_slot[0];
-            out.heap_window.params_slot = next_slot[0];
-            ++next_slot[0];
-            options.heap_window.side_set = 0;
-            options.heap_window.side_binding = next_slot[0];
-            out.heap_window.side_slot = next_slot[0];
-            ++next_slot[0];
-            if (graphics::dxbc_uses_tiled_status(container)) {
-                // Tiled status of a window buffer element: the heap's
-                // buffer residency records, by record id.
-                options.heap_window.residency_set = 0;
-                options.heap_window.residency_binding = next_slot[0];
-                out.heap_window.residency_slot = next_slot[0];
-                ++next_slot[0];
-            }
-        }
-        // Learn (ByteAddressBuffer / StructuredBuffer): a read past the view
-        // returns 0, a write is dropped, and bufinfo reports the view.
-        // dxbc_parser.hpp: dcl_uav_raw 157, dcl_uav_structured 158,
-        // dcl_resource_raw 161, dcl_resource_structured 162. The push-block
-        // guard is refused for a descriptor-table translation, so the sizes
-        // are one uint per table slot in the CBV table.
-        bool raw_or_structured_srv = false;
-        bool raw_or_structured_uav = false;
-        for (const auto& declaration : out.declarations) {
-            if (declaration.opcode == 161u || declaration.opcode == 162u) {
-                raw_or_structured_srv = true;
-            }
-            if (declaration.opcode == 157u || declaration.opcode == 158u) {
-                raw_or_structured_uav = true;
-            }
-        }
-        if (raw_or_structured_srv || raw_or_structured_uav) {
-            options.view_size_buffer.enabled = true;
-            if (raw_or_structured_srv) {
-                options.view_size_buffer.srv = true;
-                options.view_size_buffer.srv_set = 0;
-                options.view_size_buffer.srv_binding = next_slot[0];
-                out.srv_view_size_slot = next_slot[0];
-                ++next_slot[0];
-            }
-            if (raw_or_structured_uav) {
-                options.view_size_buffer.uav = true;
-                options.view_size_buffer.uav_set = 0;
-                options.view_size_buffer.uav_binding = next_slot[0];
-                out.uav_view_size_slot = next_slot[0];
-                ++next_slot[0];
-            }
-        }
-        // D3D11.3 7.5: a read past the bound constant buffer returns 0.
-        // dxbc_parser.hpp dcl_constantbuffer is opcode 89.
-        bool declares_cbv = false;
-        for (const auto& declaration : out.declarations) {
-            if (declaration.opcode == 89u &&
-                declaration.register_class ==
-                    graphics::DxbcRegisterClass::ConstantBuffer) {
-                declares_cbv = true;
-            }
-        }
-        if (declares_cbv) {
-            options.constant_buffer_limits.enabled = true;
-            options.constant_buffer_limits.descriptor_set = 0;
-            options.constant_buffer_limits.binding = next_slot[0];
-            out.cbv_limit_slot = next_slot[0];
-            ++next_slot[0];
-        }
-        if (image_srv || image_uav) {
-            options.null_descriptors.enabled = true;
-            if (image_srv) {
-                options.null_descriptors.srv = true;
-                options.null_descriptors.srv_set = 0;
-                options.null_descriptors.srv_binding = next_slot[0];
-                out.srv_null_slot = next_slot[0];
-                ++next_slot[0];
-            }
-            if (image_uav) {
-                options.null_descriptors.uav = true;
-                options.null_descriptors.uav_set = 0;
-                options.null_descriptors.uav_binding = next_slot[0];
-                out.uav_null_slot = next_slot[0];
-                ++next_slot[0];
-            }
-        }
-        // Learn (D3D12_BUFFER_SRV / D3D12_BUFFER_UAV): FirstElement is any
-        // element. The push-block bias is refused for a descriptor table,
-        // so the packed entry is one uint per table slot in the CBV table,
-        // after the sampler-state, view-size, constant-buffer-limit and
-        // null-flag slots. dcl_resource / dcl_uav_typed dimension 1 is a
-        // buffer (dxbc_parser.hpp).
-        bool typed_srv = false;
-        bool typed_uav = false;
-        for (const auto& declaration : out.declarations) {
-            if (declaration.opcode == 88u && declaration.dimension == 1u) {
-                typed_srv = true;
-            }
-            if (declaration.opcode == 156u && declaration.dimension == 1u) {
-                typed_uav = true;
-            }
-        }
-        if (typed_srv || typed_uav) {
-            options.typed_buffer_bias_buffer.enabled = true;
-            if (typed_srv) {
-                options.typed_buffer_bias_buffer.srv = true;
-                options.typed_buffer_bias_buffer.srv_set = 0;
-                options.typed_buffer_bias_buffer.srv_binding = next_slot[0];
-                out.srv_typed_bias_slot = next_slot[0];
-                ++next_slot[0];
-            }
-            if (typed_uav) {
-                options.typed_buffer_bias_buffer.uav = true;
-                options.typed_buffer_bias_buffer.uav_set = 0;
-                options.typed_buffer_bias_buffer.uav_binding = next_slot[0];
-                out.uav_typed_bias_slot = next_slot[0];
-                ++next_slot[0];
-            }
+        if (!configure_table_bindings(container, root, out, options, api, next_slot,
+                                      image_srv, image_uav)) {
+            return E_INVALIDARG;
         }
     } else {
-        // Raw and structured views carry their size in the push block's size
-        // table (member 2), which the replay fills from each bound
-        // descriptor: bufinfo reads it, and a load or store past the view
-        // returns 0 / is dropped (Learn, ByteAddressBuffer /
-        // StructuredBuffer).
-        options.guard_buffer_bounds = true;
-        // The same 7.5 rule, from the push block's per-register limits.
-        // Shader model 5.0 names at most 15 cb# slots.
-        options.guard_constant_buffers = true;
-        // Learn (D3D12_BUFFER_SRV / D3D12_BUFFER_UAV): FirstElement is any
-        // element. A non-table shader model 5.0 translation keeps the
-        // push-block bias. A descriptor table uses typed_buffer_bias_buffer
-        // instead, and refuses this option.
-        options.typed_buffer_bias = true;
-        // Shader model 5.0 names at most b0..b14, so bindings 15 and 16 are
-        // free for the null flags. The argument buffer is widened to cover
-        // them after translation.
-        if (image_srv || image_uav) {
-            options.null_descriptors.enabled = true;
-            if (image_srv) {
-                options.null_descriptors.srv = true;
-                options.null_descriptors.srv_binding = 15;
-                out.srv_null_slot = 15;
-            }
-            if (image_uav) {
-                options.null_descriptors.uav = true;
-                options.null_descriptors.uav_binding = 16;
-                out.uav_null_slot = 16;
-            }
-        }
-        // A typed buffer view read as raw memory (graphics::kTypedBufferRaw)
-        // takes its address and format from the per-slot side buffer, as a
-        // descriptor table does; the push block keeps the bias. Bindings
-        // 17 and 18 follow the null flags.
-        bool typed_srv = false;
-        bool typed_uav = false;
-        for (const auto& declaration : out.declarations) {
-            typed_srv |= declaration.opcode == 88u && declaration.dimension == 1u;
-            typed_uav |= declaration.opcode == 156u && declaration.dimension == 1u;
-        }
-        if (typed_srv || typed_uav) {
-            options.typed_buffer_bias_buffer.enabled = true;
-            if (typed_srv) {
-                options.typed_buffer_bias_buffer.srv = true;
-                options.typed_buffer_bias_buffer.srv_binding = 17;
-                out.srv_typed_bias_slot = 17;
-            }
-            if (typed_uav) {
-                options.typed_buffer_bias_buffer.uav = true;
-                options.typed_buffer_bias_buffer.uav_binding = 18;
-                out.uav_typed_bias_slot = 18;
-            }
-        }
+        configure_flat_bindings(out, options, image_srv, image_uav);
     }
     // Class-table widths before the CBV side buffers (sampler state, view
     // sizes, limits, null flags). finish_register_counts extends b# to
     // cover those slots.
     if (out.table_mode) {
-        out.registers.cbv_slots = 0;
-        out.registers.srv_slots = 0;
-        out.registers.sampler_slots = 0;
-        out.registers.uav_slots = 0;
-        for (u32 set = 0; set < 4; ++set) {
-            u32 width = 0;
-            for (const auto& run : out.runs[set]) {
-                width = std::max(width, run.first_slot + run.count);
-            }
-            if (set == 0) out.registers.cbv_slots = width;
-            if (set == 1) out.registers.srv_slots = width;
-            if (set == 2) out.registers.sampler_slots = width;
-            if (set == 3) out.registers.uav_slots = width;
-        }
+        record_table_widths(out);
     }
     configure_tiled_status(container, out, options,
                            out.table_mode ? next_slot[0] : 17u);
     return S_OK;
 }
 
-void configure_tiled_status(const graphics::DxbcContainer& container,
+void configure_tiled_status(const ::vitreo::graphics::DxbcContainer& container,
                             CompiledShader& out,
-                            graphics::DxbcTranslationOptions& options,
+                            ::vitreo::graphics::DxbcTranslationOptions& options,
                             u32 cbv_slot) {
     // Tiled resources tier 2 (DxbcTranslationOptions::tiled_status), only
     // for a shader that uses a status instruction. The SRV table grows
@@ -1036,7 +1181,7 @@ void configure_tiled_status(const graphics::DxbcContainer& container,
     // of status twins after the real samplers (and, for a descriptor table,
     // their border twins), and the CBV table two residency-record slots
     // (b0..b14, then the 5.0 null flags at 15 and 16, so 17 and 18).
-    if (!graphics::dxbc_uses_tiled_status(container)) return;
+    if (!::vitreo::graphics::dxbc_uses_tiled_status(container)) return;
     u32 srv_width = 0;
     u32 sampler_width = 0;
     u32 uav_width = 0;
@@ -1047,9 +1192,9 @@ void configure_tiled_status(const graphics::DxbcContainer& container,
     } else {
         for (const auto& d : out.declarations) {
             if (d.space != 0) continue;
-            if (d.register_class == graphics::DxbcRegisterClass::ShaderResource) {
+            if (d.register_class == ::vitreo::graphics::DxbcRegisterClass::ShaderResource) {
                 srv_width = std::max(srv_width, d.upper + 1u);
-            } else if (d.register_class == graphics::DxbcRegisterClass::Sampler) {
+            } else if (d.register_class == ::vitreo::graphics::DxbcRegisterClass::Sampler) {
                 sampler_width = std::max(sampler_width, d.upper + 1u);
             }
         }
@@ -1080,9 +1225,9 @@ void configure_tiled_status(const graphics::DxbcContainer& container,
     out.uav_slot_dimension.assign(uav_width, 0u);
     for (const auto& d : out.declarations) {
         const bool srv = d.opcode == 88u &&
-            d.register_class == graphics::DxbcRegisterClass::ShaderResource;
+            d.register_class == ::vitreo::graphics::DxbcRegisterClass::ShaderResource;
         const bool uav = d.opcode == 156u &&
-            d.register_class == graphics::DxbcRegisterClass::UnorderedAccess;
+            d.register_class == ::vitreo::graphics::DxbcRegisterClass::UnorderedAccess;
         if (!srv && !uav) continue;
         const u32 set = srv ? 1u : 3u;
         std::vector<u8>& dims = srv ? out.srv_slot_dimension : out.uav_slot_dimension;
@@ -1121,7 +1266,7 @@ void mark_acceleration_structure_slots(CompiledShader& out) {
     };
     std::vector<AsRange> as_ranges;
     for (const auto& d : out.declarations) {
-        if (d.opcode != graphics::dxbc_vitreo_ext::kOpDclAccelerationStructure) continue;
+        if (d.opcode != ::vitreo::graphics::dxbc_vitreo_ext::kOpDclAccelerationStructure) continue;
         const u64 count = d.unbounded() ? UNBOUNDED_ARRAY_SLOTS
                                         : static_cast<u64>(d.upper) - d.lower + 1u;
         for (u64 k = 0; k < count; ++k) {
@@ -1133,25 +1278,25 @@ void mark_acceleration_structure_slots(CompiledShader& out) {
         }
     }
     for (const auto& d : out.declarations) {
-        if (d.space != graphics::kDxilRtSpace) continue;
+        if (d.space != ::vitreo::graphics::kDxilRtSpace) continue;
         const u32 set = set_of_class(d.register_class);
         const u32 count = d.unbounded() ? 0u : d.upper - d.lower + 1u;
         CompiledShader::RtReserved r{set, out.slot_of(set, d.space, d.lower), 0, 0, count};
-        if (d.register_class == graphics::DxbcRegisterClass::ConstantBuffer &&
-            d.lower < graphics::kRtLocalViewBase) {
+        if (d.register_class == ::vitreo::graphics::DxbcRegisterClass::ConstantBuffer &&
+            d.lower < ::vitreo::graphics::kRtLocalViewBase) {
             r.what = 4;  // the DispatchRays constants
-        } else if (d.register_class == graphics::DxbcRegisterClass::Sampler) {
+        } else if (d.register_class == ::vitreo::graphics::DxbcRegisterClass::Sampler) {
             r.what = 8;
-            r.as_slot = d.lower - graphics::kRtLocalSamplerBase;
-        } else if (d.lower >= graphics::kRtLocalViewBase) {
+            r.as_slot = d.lower - ::vitreo::graphics::kRtLocalSamplerBase;
+        } else if (d.lower >= ::vitreo::graphics::kRtLocalViewBase) {
             r.what = 6;
-            r.as_slot = (d.lower - graphics::kRtLocalViewBase) / graphics::kRtLocalViewSlots;
+            r.as_slot = (d.lower - ::vitreo::graphics::kRtLocalViewBase) / ::vitreo::graphics::kRtLocalViewSlots;
         } else if (set == 1u && d.lower < 4) {
             r.what = d.lower;  // a shader table
-        } else if (set == 1u && d.lower == graphics::kRtTranslationRegister) {
+        } else if (set == 1u && d.lower == ::vitreo::graphics::kRtTranslationRegister) {
             r.what = 7;
-        } else if (set == 1u && d.lower >= graphics::kRtCompanionBase) {
-            u32 at = graphics::kRtCompanionBase;
+        } else if (set == 1u && d.lower >= ::vitreo::graphics::kRtCompanionBase) {
+            u32 at = ::vitreo::graphics::kRtCompanionBase;
             bool found = false;
             for (const AsRange& range : as_ranges) {
                 if (at == d.lower) {
@@ -1172,8 +1317,8 @@ void mark_acceleration_structure_slots(CompiledShader& out) {
 }
 
 void finish_register_counts(CompiledShader& out,
-                            const graphics::DxbcToSpirvResult& spirv,
-                            const graphics::DxbcTranslationOptions& options) {
+                            const ::vitreo::graphics::DxbcToSpirvResult& spirv,
+                            const ::vitreo::graphics::DxbcTranslationOptions& options) {
     if (out.table_mode) {
         if (out.sampler_state_slot != ~0u) {
             out.registers.cbv_slots =
@@ -1217,6 +1362,24 @@ void finish_register_counts(CompiledShader& out,
                     out.registers.cbv_slots, out.heap_window.residency_slot + 1u);
             }
             out.heap_window.aux = spirv.heap_window_aux;
+            out.heap_window.uint_alias = spirv.heap_window_uint_alias;
+            if (spirv.direct_heap_indices_known) {
+                out.heap_window.direct_indices = spirv.direct_heap_indices;
+            } else {
+                out.heap_window.direct_indices.reset();
+            }
+            for (auto& segment : out.heap_window.segments) {
+                const auto proof = std::find_if(spirv.table_heap_offset_proofs.begin(),
+                    spirv.table_heap_offset_proofs.end(), [&](const auto& use) {
+                        return segment.base_word == use.base_word;
+                    });
+                if (proof != spirv.table_heap_offset_proofs.end()) {
+                    segment.literal_offsets = proof->offsets;
+                    segment.residue_mask = proof->residue_mask;
+                    segment.upper_bound = proof->upper_bound;
+                    segment.largest_literal = proof->largest_literal;
+                }
+            }
         }
         if (options.sampler_state_buffer.enabled &&
             out.registers.sampler_slots != 0u) {
@@ -1255,25 +1418,25 @@ void finish_register_counts(CompiledShader& out,
 }
 
 void argument_buffer_options(const CompiledShader& shader,
-                             graphics::MslCompileOptions& msl) {
+                             ::vitreo::graphics::MslCompileOptions& msl) {
     msl.argument_buffers = true;
     const auto index = [](u32 set) {
-        return graphics::BACKEND_DESCRIPTOR_TABLE_BUFFER_BASE + set;
+        return ::vitreo::graphics::BACKEND_DESCRIPTOR_TABLE_BUFFER_BASE + set;
     };
     msl.argument_buffer_sets[0] = {shader.registers.cbv_slots, index(0),
-                                   graphics::MslDescriptorClass::Buffer};
+                                   ::vitreo::graphics::MslDescriptorClass::Buffer};
     msl.argument_buffer_sets[1] = {shader.registers.srv_slots, index(1),
-                                   graphics::MslDescriptorClass::Texture};
+                                   ::vitreo::graphics::MslDescriptorClass::Texture};
     msl.argument_buffer_sets[2] = {shader.registers.sampler_slots, index(2),
-                                   graphics::MslDescriptorClass::Sampler};
+                                   ::vitreo::graphics::MslDescriptorClass::Sampler};
     msl.argument_buffer_sets[3] = {shader.registers.uav_slots, index(3),
-                                   graphics::MslDescriptorClass::Texture};
+                                   ::vitreo::graphics::MslDescriptorClass::Texture};
     if (shader.heap_window.present) {
         msl.heap_window.enabled = true;
         msl.heap_window.descriptor_set =
-            graphics::SPIRV_HEAP_WINDOW_DESCRIPTOR_SET;
+            ::vitreo::graphics::SPIRV_HEAP_WINDOW_DESCRIPTOR_SET;
         msl.heap_window.metal_buffer_index =
-            index(graphics::BACKEND_DESCRIPTOR_SET_HEAP_WINDOW);
+            index(::vitreo::graphics::BACKEND_DESCRIPTOR_SET_HEAP_WINDOW);
     }
 }
 
@@ -1295,10 +1458,10 @@ void retarget_expansion_buffer(std::string& msl, const char* name, u32 index) {
 void retarget_lowered_buffers(std::string& msl, bool vertex_capture) {
     if (vertex_capture) {
         retarget_expansion_buffer(
-            msl, "vitreo_gs_in", graphics::BACKEND_VERTEX_CAPTURE_BUFFER_INDEX);
+            msl, "vitreo_gs_in", ::vitreo::graphics::BACKEND_VERTEX_CAPTURE_BUFFER_INDEX);
         return;
     }
-    constexpr unsigned base = graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
+    constexpr unsigned base = ::vitreo::graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
     const std::pair<const char*, u32> buffers[] = {
         {"vitreo_gs_in", 0},
         {"vitreo_gs_out", 1},
@@ -1325,8 +1488,8 @@ void retarget_lowered_buffers(std::string& msl, bool vertex_capture) {
 /// weights, and the edge data's 6 int4 -- counted as a quad's 7 whatever
 /// the primitive, so a pixel shader translated again for the primitive a
 /// geometry or domain shader turns out to rasterize keeps its choice.
-[[nodiscard]] u32 raster_fragment_components(const graphics::DxbcContainer& ps,
-                                             const graphics::DxbcToSpirvResult& spirv) {
+[[nodiscard]] u32 raster_fragment_components(const ::vitreo::graphics::DxbcContainer& ps,
+                                             const ::vitreo::graphics::DxbcToSpirvResult& spirv) {
     u32 registers = 0;
     u32 scalars = 0;
     for (const auto& input : ps.input_signature) {
@@ -1345,28 +1508,28 @@ void retarget_lowered_buffers(std::string& msl, bool vertex_capture) {
     }
     // The once-per-pixel UAV gate reads [[sample_id]]; the edge buffer
     // [[primitive_id]] (counted here whichever way the edges go).
-    if (graphics::dxbc_writes_memory(ps)) ++scalars;
+    if (::vitreo::graphics::dxbc_writes_memory(ps)) ++scalars;
     if (std::none_of(ps.input_signature.begin(), ps.input_signature.end(),
-                     [](const graphics::DxbcSignatureElement& e) { return e.system_value_type == 7u; })) {
+                     [](const ::vitreo::graphics::DxbcSignatureElement& e) { return e.system_value_type == 7u; })) {
         ++scalars;
     }
     u32 components = 4u * static_cast<u32>(std::popcount(registers)) + scalars;
     components += 12u * static_cast<u32>(std::popcount(spirv.per_vertex_inputs));
     components += 4u * static_cast<u32>(std::popcount(spirv.raster_barycentrics));
-    components += 4u * (graphics::kRasterEmulationLocations + 1u);
+    components += 4u * (::vitreo::graphics::kRasterEmulationLocations + 1u);
     return components;
 }
 
 }  // namespace
 
 u32 Frontend::compile_shader(std::vector<u8> bytecode,
-                             graphics::ShaderStage stage, CompiledShader& out,
+                             ::vitreo::graphics::ShaderStage stage, CompiledShader& out,
                              const char* api, const RootLayout* root,
                              u32 visibility_stage,
                              const LogicOpVariant* logic,
                              const ShaderVariantOptions* variant,
-                             const graphics::RasterEmulationOptions* raster,
-                             const graphics::MeshStageLayout* mesh,
+                             const ::vitreo::graphics::RasterEmulationOptions* raster,
+                             const ::vitreo::graphics::MeshStageLayout* mesh,
                              u32 mesh_payload_words) {
     out = CompiledShader{};
     if (bytecode.empty()) return S_OK;  // no shader at this stage
@@ -1377,12 +1540,12 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
         unimplemented(api, "DXIL that was not lowered");
         return E_INVALIDARG;
     }
-    graphics::DxbcTranslationOptions options{};
+    ::vitreo::graphics::DxbcTranslationOptions options{};
     options.view_id = build_scratch().view_id;
     // SV_CullDistance of a vertex shader: the draw culls through a vertex
     // capture (PipelineState::vertex_cull), or a later stage reads it.
     options.vertex_cull_distances_culled_by_caller = true;
-    if (stage == graphics::ShaderStage::Fragment) {
+    if (stage == ::vitreo::graphics::ShaderStage::Fragment) {
         options.pixel_primitive_split = build_scratch().primitive_split;
     }
     // Measured (a05 pso "CS: bytecode truncated to 64 bytes"): a container
@@ -1400,22 +1563,22 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
                    stage_label(stage), out.bytecode.size(), total_size);
         return E_INVALIDARG;
     }
-    if (!graphics::dxbc_container_verified(out.bytecode.data(),
+    if (!::vitreo::graphics::dxbc_container_verified(out.bytecode.data(),
                                            out.bytecode.size())) {
         d3d12_diag("%s: %s: DXBC container hash mismatch", api, stage_label(stage));
         return E_FAIL;
     }
     const auto container =
-        graphics::parse_dxbc(out.bytecode.data(), out.bytecode.size());
+        ::vitreo::graphics::parse_dxbc(out.bytecode.data(), out.bytecode.size());
     // A mesh / amplification shader is a lowered compute program whose VXMS
     // chunk names the stage (graphics/shaders/mesh_stage.hpp).
-    const bool mesh_stage = stage == graphics::ShaderStage::Mesh ||
-                            stage == graphics::ShaderStage::Amplification;
-    const u32 mesh_kind = stage == graphics::ShaderStage::Mesh
-                              ? graphics::DxbcMeshState::Mesh
-                              : graphics::DxbcMeshState::Amplification;
+    const bool mesh_stage = stage == ::vitreo::graphics::ShaderStage::Mesh ||
+                            stage == ::vitreo::graphics::ShaderStage::Amplification;
+    const u32 mesh_kind = stage == ::vitreo::graphics::ShaderStage::Mesh
+                              ? ::vitreo::graphics::DxbcMeshState::Mesh
+                              : ::vitreo::graphics::DxbcMeshState::Amplification;
     if (!container.valid() || !container.is_sm4_plus() ||
-        (mesh_stage ? container.stage != graphics::ShaderStage::Compute ||
+        (mesh_stage ? container.stage != ::vitreo::graphics::ShaderStage::Compute ||
                           container.mesh.kind != mesh_kind
                     : container.stage != stage || container.mesh.kind != 0)) {
         d3d12_diag("%s: %s bytecode is not a DXBC shader of the stage (parsed %s, "
@@ -1429,7 +1592,7 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
     out.cb_values.assign(out.declarations.size(), 0u);
     for (usize index = 0; index < out.declarations.size(); ++index) {
         const auto& d = out.declarations[index];
-        if (d.register_class != graphics::DxbcRegisterClass::ConstantBuffer ||
+        if (d.register_class != ::vitreo::graphics::DxbcRegisterClass::ConstantBuffer ||
             d.name.empty()) {
             continue;
         }
@@ -1441,7 +1604,7 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
         }
     }
     if (logic != nullptr && logic->targets != 0 &&
-        stage == graphics::ShaderStage::Fragment) {
+        stage == ::vitreo::graphics::ShaderStage::Fragment) {
         options.logic_op = logic->op;
         options.logic_op_per_target = logic->per_target;
         options.logic_ops = logic->ops;
@@ -1451,14 +1614,14 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
     if (variant != nullptr) {
         options.count_pixel_invocations =
             variant->count_pixel_invocations &&
-            stage == graphics::ShaderStage::Fragment;
+            stage == ::vitreo::graphics::ShaderStage::Fragment;
         options.primitive_id_varying =
             variant->primitive_id_varying &&
-            stage == graphics::ShaderStage::Fragment;
+            stage == ::vitreo::graphics::ShaderStage::Fragment;
         options.line_barycentrics = variant->line_barycentrics &&
-                                    stage == graphics::ShaderStage::Fragment;
+                                    stage == ::vitreo::graphics::ShaderStage::Fragment;
         if (variant->capture_rasterized &&
-            stage == graphics::ShaderStage::Vertex) {
+            stage == ::vitreo::graphics::ShaderStage::Vertex) {
             options.capture_rasterized_vertex_outputs = true;
             options.capture_draw_relative = true;
         }
@@ -1466,11 +1629,27 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
             variant->vertex_input_unpack_uint1010102;
         options.vertex_input_component_types =
             variant->vertex_input_component_types;
-        if (stage == graphics::ShaderStage::Vertex) {
+        if (stage == ::vitreo::graphics::ShaderStage::Vertex) {
             options.vertex_pulling = variant->vertex_pulling;
             options.vertex_pull = variant->vertex_pull;
+            options.vertex_cull_corner_vertices =
+                variant->vertex_cull_corner_vertices;
+            options.vertex_cull_prove_instance = variant->vertex_cull_prove_instance;
+            options.vertex_cull_share_peers = variant->vertex_cull_share_peers;
+            options.vertex_cull_pad_peers = variant->vertex_cull_pad_peers;
+            options.vertex_cull_own_position = variant->vertex_cull_own_position;
+            options.vertex_cull_instance_prepass = variant->vertex_cull_instance_prepass;
+            options.vertex_cull_instance_args = variant->vertex_cull_instance_args;
+            options.vertex_cull_original_start = variant->vertex_cull_original_start;
+            options.vertex_cull_instance_flags = variant->vertex_cull_instance_flags;
+            options.vertex_cull_private_distances = variant->vertex_cull_private_distances;
+            options.vertex_cull_index_pass = variant->vertex_cull_index_pass;
+            options.vertex_cull_decode_draw = variant->vertex_cull_decode_draw;
         }
     }
+    // Root descriptors take no out-of-bounds guard (DirectX-Specs: their
+    // out-of-bounds behaviour is undefined).
+    add_root_descriptors(root, visibility_stage, options);
     if (u32 error = configure_descriptor_bindings(container, root, out, options,
                                                   api);
         error != S_OK) {
@@ -1480,34 +1659,34 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
     // UAVs are ordered per pixel in primitive order -- Metal raster order
     // group 0 (OPTIONS::ROVsSupported, from the backend).
     options.rasterizer_ordered_views = caps().rovs;
-    if (raster != nullptr && stage == graphics::ShaderStage::Fragment &&
-        raster->mode != graphics::RasterEmulationMode::Off) {
+    if (raster != nullptr && stage == ::vitreo::graphics::ShaderStage::Fragment &&
+        raster->mode != ::vitreo::graphics::RasterEmulationMode::Off) {
         // Target-independent / conservative rasterization: the pixel shader
         // decides coverage from pass C's flat edge functions, and Metal draws
         // three triangles for each D3D one (SV_PrimitiveID).
         options.raster_emulation = *raster;
         options.line_quad_primitive_divisor =
-            graphics::kRasterTrianglesPerPrimitive;
+            ::vitreo::graphics::kRasterTrianglesPerPrimitive;
     }
     options.mesh_layout = mesh;
     options.uavs_in_every_stage = true;  // D3D12: UAVs in all stages
     options.typed_uav_uint_views = true;  // Replayer::bind_view
-    auto spirv = graphics::translate_dxbc_to_spirv(container, options);
-    if (spirv.valid() && options.raster_emulation.mode != graphics::RasterEmulationMode::Off) {
+    auto spirv = ::vitreo::graphics::translate_dxbc_to_spirv(container, options);
+    if (spirv.valid() && options.raster_emulation.mode != ::vitreo::graphics::RasterEmulationMode::Off) {
         const u32 components = raster_fragment_components(container, spirv);
-        const u32 edge_components = 4u * (graphics::kRasterEmulationLocations + 1u);
-        if (components - edge_components > graphics::kMaxFragmentInputComponents) {
+        const u32 edge_components = 4u * (::vitreo::graphics::kRasterEmulationLocations + 1u);
+        if (components - edge_components > ::vitreo::graphics::kMaxFragmentInputComponents) {
             unimplemented(api, "conservative / target-independent rasterization of a "
                                "pixel shader whose own inputs exceed Metal's 124 "
                                "fragment input components");
             return E_INVALIDARG;
         }
         if (!options.raster_emulation.edges_in_buffer &&
-            components > graphics::kMaxFragmentInputComponents) {
+            components > ::vitreo::graphics::kMaxFragmentInputComponents) {
             // The edge data does not fit beside the shader's own inputs: it
             // is read from the edge buffer instead.
             options.raster_emulation.edges_in_buffer = true;
-            spirv = graphics::translate_dxbc_to_spirv(container, options);
+            spirv = ::vitreo::graphics::translate_dxbc_to_spirv(container, options);
         }
     }
     out.raster_edges_in_buffer = options.raster_emulation.edges_in_buffer;
@@ -1522,27 +1701,48 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
         unimplemented(api, why.c_str());
         return E_INVALIDARG;
     }
-    if (!note_uint_view_uavs(out, spirv, options, api)) return E_INVALIDARG;
+    note_uint_view_uavs(out, spirv, options);
     if (variant != nullptr && variant->capture_registers != nullptr) {
         *variant->capture_registers = spirv.captures_vertex_outputs
                                           ? spirv.capture_registers
                                           : std::vector<u32>{};
     }
+    if (variant != nullptr && variant->vertex_cull_instance_invariant != nullptr) {
+        *variant->vertex_cull_instance_invariant = spirv.vertex_cull_instance_invariant;
+    }
+    if (variant != nullptr && variant->vertex_cull_peers_emitted != nullptr) {
+        *variant->vertex_cull_peers_emitted = spirv.vertex_cull_peers_emitted;
+    }
     finish_register_counts(out, spirv, options);
     out.input_interpolation = spirv.pixel_input_interpolation;
     out.per_vertex_inputs = spirv.per_vertex_inputs;
+    out.reads_primitive_id = spirv.reads_primitive_id;
     out.raster_barycentrics = spirv.raster_barycentrics;
     // Learn (CreateUnorderedAccessView): the counter is the UAV descriptor's
     // counter resource, placed at CounterOffsetInBytes. The draw binds it.
     out.uav_counter_registers = spirv.uav_counter_registers;
     out.uav_counter_spaces = spirv.uav_counter_spaces;
     out.typed_uav_atomics = spirv.uses_typed_uav_atomics;
-    graphics::MslCompileOptions msl{};
+    ::vitreo::graphics::MslCompileOptions msl{};
     argument_buffer_options(out, msl);
     // The logic-op variant reads each target through framebuffer fetch.
     msl.framebuffer_fetch = options.logic_op_targets != 0;
-    if (variant != nullptr && stage == graphics::ShaderStage::Fragment) {
+    // The cull index pass runs with rasterization off, which Metal allows
+    // only for a vertex function that returns nothing.
+    if (variant != nullptr && (variant->vertex_cull_index_pass || variant->vertex_cull_instance_prepass) &&
+        stage == ::vitreo::graphics::ShaderStage::Vertex) {
+        msl.disable_rasterization = true;
+    }
+    if (variant != nullptr && stage == ::vitreo::graphics::ShaderStage::Fragment) {
         msl.fragment_output_mask = variant->color_output_mask;
+        if (variant->dual_source_blending) {
+            auto sources = ::vitreo::graphics::apply_d3d_blend_sources(spirv.spirv);
+            if (!sources.valid()) {
+                unimplemented(api, sources.failure.c_str());
+                return E_INVALIDARG;
+            }
+            spirv.spirv = std::move(sources.words);
+        }
     }
     if (spirv.uses_typed_uav_atomics && msl.msl_version < 30100u) {
         // SPIRV-Cross lowers typed UAV atomics natively only from MSL 3.1
@@ -1553,17 +1753,27 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
     // pragma is not applied: it disabled FMAs for every op in the shader.
     msl.precise_without_helpers = true;
     msl.fp_contract_off = false;
+    msl.gpu_division = true;
     for (const auto& binding : spirv.bindings) {
         if (binding.declaration.rasterizer_ordered) {
             msl.raster_ordered_bindings.emplace_back(binding.descriptor_set,
                                                      binding.binding);
+            if (spirv.heap_window_uint_alias &&
+                binding.descriptor_set == options.heap_window.descriptor_set &&
+                std::find(spirv.typed_uav_uint_view_registers.begin(),
+                          spirv.typed_uav_uint_view_registers.end(),
+                          binding.declaration.range_id) != spirv.typed_uav_uint_view_registers.end()) {
+                msl.raster_ordered_bindings.emplace_back(
+                    binding.descriptor_set,
+                    ::vitreo::graphics::kDescriptorHeapWindowUintAliasBinding + binding.binding);
+            }
         }
     }
     if (mesh_stage) {
         msl.mesh_stage = mesh;
         msl.mesh_payload_words = mesh_payload_words;
     }
-    const auto compiled = graphics::compile_spirv_to_msl(
+    const auto compiled = ::vitreo::graphics::compile_spirv_to_msl(
         spirv.spirv.data(), spirv.spirv.size(), stage, msl);
     if (!compiled.valid()) {
         // A SPIR-V module the translator made that MSL cannot express.
@@ -1578,17 +1788,19 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
     // Argument-buffer compilation numbers the discrete capture buffer from
     // zero; the draw binds it at the vertex capture index.
     if (options.capture_rasterized_vertex_outputs) {
-        retarget_lowered_buffers(out.msl, /*vertex_capture=*/true);
+        std::string text = out.msl;
+        retarget_lowered_buffers(text, /*vertex_capture=*/true);
+        out.msl = std::move(text);
     }
     out.threads_x = compiled.workgroup_size_x;
     out.threads_y = compiled.workgroup_size_y;
     out.threads_z = compiled.workgroup_size_z;
     // D3D11.3 3.1.3.1 / 22.3.2 / 22.19.2, as the D3D11 frontend applies them:
     // without refactoringAllowed, or with precise, the Safe math mode.
-    const auto contract = graphics::dxbc_math_contract(container);
-    out.math_mode = !contract.refactoring_allowed || contract.uses_precise
-                        ? graphics::BackendMathMode::Safe
-                        : graphics::BackendMathMode::Relaxed;
+    const auto contract = ::vitreo::graphics::dxbc_math_contract(container);
+    out.math_mode = contract.requires_safe_math()
+                        ? ::vitreo::graphics::BackendMathMode::Safe
+                        : ::vitreo::graphics::BackendMathMode::Relaxed;
     // Every rasterized position is [[invariant]]
     // (dxbc_to_spirv_signature.cpp): passes over the same geometry with
     // different shaders agree bit for bit, as on D3D.
@@ -1605,7 +1817,7 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
     for (const auto& output : container.output_signature) {
         if (output.system_value_type == 4u) out.writes_layer = true;
     }
-    if (stage == graphics::ShaderStage::Fragment) {
+    if (stage == ::vitreo::graphics::ShaderStage::Fragment) {
         for (const auto& output : container.output_signature) {
             if (semantic_equal(output.semantic_name, "SV_Target") &&
                 output.semantic_index < 8) {
@@ -1613,7 +1825,6 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
             }
         }
     }
-    (void)visibility_stage;
     return S_OK;
 }
 
@@ -1729,6 +1940,38 @@ void read_rasterizer(Frontend& f, GuestAddr at, GraphicsState& state) {
     return mask;
 }
 
+[[nodiscard]] bool dual_source_blending(const GraphicsState& g) {
+    return (color_output_mask(g) & 1u) != 0 &&
+           uses_second_blend_source(g.blend[0]);
+}
+
+[[nodiscard]] u32 validate_dual_source_blending(const GraphicsState& state,
+                                                const char* api) {
+    const u32 targets = color_output_mask(state);
+    const usize blend_descs = state.independent_blend ? state.blend.size() : 1;
+    for (usize index = 0; index < blend_descs; ++index) {
+        const auto& blend = state.blend[index];
+        if (!uses_second_blend_source(blend)) continue;
+        // D3D11.3 17.6 and the D3D12 PSO oracle: a second blend source
+        // may be configured only for RT0, even for an unused descriptor.
+        // When active, the pass may have no other colour attachments.
+        if (index != 0 ||
+            ((targets & ~1u) != 0 &&
+             ((targets & 1u) != 0 || !state.independent_blend))) {
+            return refuse(E_INVALIDARG, "%s: SRC1 blending requires RT0 only", api);
+        }
+        if ((blend.blend_op >= D3D12_BLEND_OP_MIN &&
+             (second_blend_source(blend.src_blend) ||
+              second_blend_source(blend.dest_blend))) ||
+            (blend.blend_op_alpha >= D3D12_BLEND_OP_MIN &&
+             (second_blend_source(blend.src_blend_alpha) ||
+              second_blend_source(blend.dest_blend_alpha)))) {
+            return refuse(E_INVALIDARG, "%s: SRC1 blend factors require ADD, SUBTRACT or REVSUBTRACT", api);
+        }
+    }
+    return S_OK;
+}
+
 /// What pass C draws for a primitive of @p vertices vertices under @p mode
 /// (raster_emulation_types.hpp RasterPrimitive), and a Quad line's width:
 ///   - a triangle, its three edges;
@@ -1745,31 +1988,31 @@ void read_rasterizer(Frontend& f, GuestAddr at, GraphicsState& state) {
 /// assembler, a geometry shader or a domain shader alike (measured,
 /// d3d12_a66_c6_probe "pso lines cr", "pso bary cr gs lines", "pso bary cr
 /// ds isolines": E_INVALIDARG), so a line here is target-independent.
-[[nodiscard]] graphics::RasterPrimitive raster_primitive_for(
-    const GraphicsState& g, graphics::RasterEmulationMode mode, u32 vertices,
+[[nodiscard]] ::vitreo::graphics::RasterPrimitive raster_primitive_for(
+    const GraphicsState& g, ::vitreo::graphics::RasterEmulationMode mode, u32 vertices,
     float& line_width) {
     (void)mode;
     line_width = 1.0f;
-    if (vertices >= 3) return graphics::RasterPrimitive::Triangle;
-    if (vertices == 1) return graphics::RasterPrimitive::Quad;
+    if (vertices >= 3) return ::vitreo::graphics::RasterPrimitive::Triangle;
+    if (vertices == 1) return ::vitreo::graphics::RasterPrimitive::Quad;
     if (g.multisample) {
         line_width = g.narrow_quad_line ? 1.0f : 1.4f;
-        return graphics::RasterPrimitive::Quad;
+        return ::vitreo::graphics::RasterPrimitive::Quad;
     }
-    return graphics::RasterPrimitive::AliasedLine;
+    return ::vitreo::graphics::RasterPrimitive::AliasedLine;
 }
 
-[[nodiscard]] graphics::RasterEmulationOptions raster_emulation_for(
+[[nodiscard]] ::vitreo::graphics::RasterEmulationOptions raster_emulation_for(
     const GraphicsState& g) {
-    graphics::RasterEmulationOptions r{};
+    ::vitreo::graphics::RasterEmulationOptions r{};
     if (g.conservative == D3D12_CONSERVATIVE_RASTERIZATION_MODE_ON) {
-        r.mode = graphics::RasterEmulationMode::Conservative;
+        r.mode = ::vitreo::graphics::RasterEmulationMode::Conservative;
         r.samples = g.forced_sample_count != 0 ? g.forced_sample_count
                                                : std::max(g.sample_count, 1u);
         r.sample_mask = g.sample_mask;
     } else if (g.forced_sample_count > 1 ||
                (g.forced_sample_count == 1 && g.sample_count > 1)) {
-        r.mode = graphics::RasterEmulationMode::TargetIndependent;
+        r.mode = ::vitreo::graphics::RasterEmulationMode::TargetIndependent;
         r.samples = g.forced_sample_count;
     } else if (g.forced_sample_count == 0 && g.sample_count > 1 &&
                no_color_formats(g) &&
@@ -1778,7 +2021,7 @@ void read_rasterizer(Frontend& f, GuestAddr at, GraphicsState& state) {
         // standard pattern (measured: d3d12_a31_raster_probe `tir_uav
         // samples=N forced=0` rows equal the forced=N rows on both oracles;
         // OPTIONS19 SupportedSampleCountsWithNoOutputs 0x1F on WARP).
-        r.mode = graphics::RasterEmulationMode::TargetIndependent;
+        r.mode = ::vitreo::graphics::RasterEmulationMode::TargetIndependent;
         r.samples = g.sample_count;
     }
     return r;
@@ -1907,17 +2150,17 @@ bool Frontend::root_covers(const RootLayout& root, const CompiledShader& shader,
         const auto& d = shader.declarations[decl];
         // Vitreo's own raytracing bindings (an acceleration structure's
         // blob view): no root parameter supplies them.
-        if (d.space == graphics::kDxilRtSpace) continue;
+        if (d.space == ::vitreo::graphics::kDxilRtSpace) continue;
         // SM 6.6 dynamic resources (graphics::kDxbcResourceHeapSpace): the
         // heap itself, which the root signature makes reachable by its
         // D3D12_ROOT_SIGNATURE_FLAG_*_HEAP_DIRECTLY_INDEXED flags rather
         // than by a range (Learn, D3D12_ROOT_SIGNATURE_FLAGS; HLSL SM 6.6
         // dynamic resources: a shader that indexes a heap needs the flag).
-        if (d.space == graphics::kDxbcResourceHeapSpace ||
-            d.space == graphics::kDxbcSamplerHeapSpace) {
+        if (d.space == ::vitreo::graphics::kDxbcResourceHeapSpace ||
+            d.space == ::vitreo::graphics::kDxbcSamplerHeapSpace) {
             const bool sampler =
-                d.register_class == graphics::DxbcRegisterClass::Sampler;
-            if (sampler != (d.space == graphics::kDxbcSamplerHeapSpace)) {
+                d.register_class == ::vitreo::graphics::DxbcRegisterClass::Sampler;
+            if (sampler != (d.space == ::vitreo::graphics::kDxbcSamplerHeapSpace)) {
                 d3d12_diag("heap-indexed declaration in the other heap's space");
                 return false;
             }
@@ -1935,19 +2178,19 @@ bool Frontend::root_covers(const RootLayout& root, const CompiledShader& shader,
         u32 range_type = 0;
         u32 root_type = ~0u;
         switch (d.register_class) {
-        case graphics::DxbcRegisterClass::ConstantBuffer:
+        case ::vitreo::graphics::DxbcRegisterClass::ConstantBuffer:
             range_type = D3D12_DESCRIPTOR_RANGE_TYPE_CBV;
             root_type = D3D12_ROOT_PARAMETER_TYPE_CBV;
             break;
-        case graphics::DxbcRegisterClass::ShaderResource:
+        case ::vitreo::graphics::DxbcRegisterClass::ShaderResource:
             range_type = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
             root_type = D3D12_ROOT_PARAMETER_TYPE_SRV;
             break;
-        case graphics::DxbcRegisterClass::UnorderedAccess:
+        case ::vitreo::graphics::DxbcRegisterClass::UnorderedAccess:
             range_type = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
             root_type = D3D12_ROOT_PARAMETER_TYPE_UAV;
             break;
-        case graphics::DxbcRegisterClass::Sampler:
+        case ::vitreo::graphics::DxbcRegisterClass::Sampler:
             range_type = D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER;
             break;
         }
@@ -1967,7 +2210,7 @@ bool Frontend::root_covers(const RootLayout& root, const CompiledShader& shader,
                 } else if (p.space == d.space && p.shader_register == reg) {
                     if (p.type == D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS &&
                         d.register_class ==
-                            graphics::DxbcRegisterClass::ConstantBuffer) {
+                            ::vitreo::graphics::DxbcRegisterClass::ConstantBuffer) {
                         // The values the constant buffer's variables span
                         // (RDEF): a cbuffer of one uint takes 1, a float4 4.
                         if (decl < shader.cb_values.size() &&
@@ -1983,7 +2226,7 @@ bool Frontend::root_covers(const RootLayout& root, const CompiledShader& shader,
                     }
                 }
             }
-            if (d.register_class == graphics::DxbcRegisterClass::Sampler) {
+            if (d.register_class == ::vitreo::graphics::DxbcRegisterClass::Sampler) {
                 for (const auto& s : root.static_samplers) {
                     covered = covered || (visible(s.visibility) &&
                                           s.space == d.space &&
@@ -2038,14 +2281,14 @@ u32 Frontend::accept_stream_output(const PipelineSource& src,
     const bool geometry = src.gs != 0 && shader_present(src.gs);
     const bool domain = src.ds != 0 && shader_present(src.ds);
     std::vector<u8> producer_bytes;
-    graphics::ShaderStage producer = graphics::ShaderStage::Vertex;
+    ::vitreo::graphics::ShaderStage producer = ::vitreo::graphics::ShaderStage::Vertex;
     if (geometry) {
-        producer = graphics::ShaderStage::Geometry;
+        producer = ::vitreo::graphics::ShaderStage::Geometry;
         if (u32 error = read_shader_bytes(src.gs, producer_bytes); error != S_OK) {
             return error;
         }
     } else if (domain) {
-        producer = graphics::ShaderStage::Domain;
+        producer = ::vitreo::graphics::ShaderStage::Domain;
         if (u32 error = read_shader_bytes(src.ds, producer_bytes); error != S_OK) {
             return error;
         }
@@ -2054,7 +2297,7 @@ u32 Frontend::accept_stream_output(const PipelineSource& src,
     }
     if (producer_bytes.empty()) return refuse("no producing shader");
     const auto container =
-        graphics::parse_dxbc(producer_bytes.data(), producer_bytes.size());
+        ::vitreo::graphics::parse_dxbc(producer_bytes.data(), producer_bytes.size());
     if (!container.valid() || container.stage != producer) {
         return refuse("stream output shader is not that stage");
     }
@@ -2125,7 +2368,7 @@ u32 Frontend::accept_stream_output(const PipelineSource& src,
                 if (ch.value() == 0) break;
                 name.push_back(static_cast<char>(ch.value()));
             }
-            const graphics::DxbcSignatureElement* element = nullptr;
+            const ::vitreo::graphics::DxbcSignatureElement* element = nullptr;
             for (const auto& out : container.output_signature) {
                 if (out.stream == entry.stream &&
                     out.semantic_index == semantic_index &&
@@ -2247,7 +2490,7 @@ namespace {
 /// SV_ViewID: its instruction stream holds dxbc_vitreo_ext::kOpViewId.
 [[nodiscard]] bool reads_view_id(const std::vector<u8>& bytes) {
     if (bytes.empty()) return false;
-    const auto container = graphics::parse_dxbc(bytes.data(), bytes.size());
+    const auto container = ::vitreo::graphics::parse_dxbc(bytes.data(), bytes.size());
     const std::vector<u8>& code = container.bytecode;
     const usize words = code.size() / 4;
     const auto word = [&](usize i) {
@@ -2260,7 +2503,7 @@ namespace {
     for (usize at = 2; at < end;) {
         const u32 token = word(at);
         const u32 opcode = token & 0x7FFu;
-        if (opcode == graphics::dxbc_vitreo_ext::kOpViewId) return true;
+        if (opcode == ::vitreo::graphics::dxbc_vitreo_ext::kOpViewId) return true;
         // D3D10_SB_OPCODE_CUSTOMDATA (35): the length is the next token.
         u32 length = opcode == 35u ? (at + 1 < end ? word(at + 1) : 0u)
                                    : ((token >> 24) & 0x7Fu);
@@ -2346,40 +2589,412 @@ void Frontend::resolve_pipeline_root(PipelineSource& src) {
     }
 }
 
+namespace {
+
+/// The interning table: by content hash, the live copies with that hash.
+/// Expired entries are dropped when their bucket is next visited.
+template <typename Container>
+struct InternTable {
+    std::mutex mutex;
+    std::unordered_map<u64, std::vector<std::weak_ptr<const Container>>> buckets;
+    usize inserts{0};
+};
+
+template <typename Container>
+InternTable<Container>& intern_table() {
+    static InternTable<Container> table;
+    return table;
+}
+
+template <typename Container>
+u64 content_hash(const Container& value) {
+    return std::hash<std::string_view>{}(std::string_view(
+        reinterpret_cast<const char*>(value.data()), value.size() * sizeof(*value.data())));
+}
+
+}  // namespace
+
+template <typename Container>
+void Interned<Container>::assign(Container value) {
+    if (value.empty()) {
+        m_value.reset();
+        return;
+    }
+    InternTable<Container>& table = intern_table<Container>();
+    const u64 hash = content_hash(value);
+    std::lock_guard lock(table.mutex);
+    auto& bucket = table.buckets[hash];
+    for (auto it = bucket.begin(); it != bucket.end();) {
+        if (auto live = it->lock()) {
+            if (*live == value) {
+                m_value = std::move(live);
+                return;
+            }
+            ++it;
+        } else {
+            it = bucket.erase(it);
+        }
+    }
+    auto shared = std::make_shared<const Container>(std::move(value));
+    bucket.push_back(shared);
+    m_value = std::move(shared);
+    // Buckets whose copies all died are swept now and then.
+    if (++table.inserts % 4096u == 0) {
+        for (auto b = table.buckets.begin(); b != table.buckets.end();) {
+            std::erase_if(b->second, [](const auto& weak) { return weak.expired(); });
+            b = b->second.empty() ? table.buckets.erase(b) : std::next(b);
+        }
+    }
+}
+
+template class Interned<std::vector<u8>>;
+
+void SharedText::assign(std::string text) {
+    if (text.empty()) {
+        m_block.reset();
+        return;
+    }
+    std::vector<u8> packed(text.size() + 64);
+    usize written = compression_encode_buffer(
+        packed.data(), packed.size(), reinterpret_cast<const u8*>(text.data()),
+        text.size(), nullptr, COMPRESSION_LZ4);
+    const bool raw = written == 0;
+    if (raw) {
+        // Incompressible (or the encoder refused): kept as it is.
+        packed.assign(text.begin(), text.end());
+        written = packed.size();
+    }
+    packed.resize(written);
+    packed.shrink_to_fit();
+    // Interned by the packed bytes: the encoder is deterministic.
+    static std::mutex mutex;
+    static std::unordered_map<u64, std::vector<std::weak_ptr<const Block>>> buckets;
+    const u64 hash = content_hash(packed) ^ text.size();
+    std::lock_guard lock(mutex);
+    auto& bucket = buckets[hash];
+    for (auto it = bucket.begin(); it != bucket.end();) {
+        if (auto live = it->lock()) {
+            if (live->size == text.size() && live->raw == raw && live->packed == packed) {
+                m_block = std::move(live);
+                return;
+            }
+            ++it;
+        } else {
+            it = bucket.erase(it);
+        }
+    }
+    auto block = std::make_shared<Block>();
+    block->packed = std::move(packed);
+    block->size = text.size();
+    block->raw = raw;
+    bucket.push_back(block);
+    m_block = std::move(block);
+}
+
+std::string SharedText::str() const {
+    if (!m_block) return {};
+    const Block& block = *m_block;
+    if (block.raw) {
+        return std::string(reinterpret_cast<const char*>(block.packed.data()), block.size);
+    }
+    std::string text(block.size, '\0');
+    const usize read = compression_decode_buffer(
+        reinterpret_cast<u8*>(text.data()), text.size(), block.packed.data(),
+        block.packed.size(), nullptr, COMPRESSION_LZ4);
+    if (read != block.size) {
+        std::fprintf(stderr, "[d3d12] SharedText: LZ4 decode returned %zu of %zu bytes\n",
+                     read, block.size);
+        std::abort();
+    }
+    return text;
+}
+
+PipelineState::~PipelineState() {
+    ::vitreo::graphics::frame_profile::adjust_live("psos", -1);
+    ::vitreo::graphics::frame_profile::adjust_live("pso-text-KB",
+                                                  -static_cast<i64>(counted_text_kb));
+    if (!deferred) return;
+    std::unique_lock lock(deferred->mutex);
+    if (deferred->state == DeferredPipelineBuild::State::Queued) {
+        deferred->state = DeferredPipelineBuild::State::Done;
+        deferred->finished.store(true, std::memory_order_release);
+        return;
+    }
+    deferred->done.wait(lock, [&] {
+        return deferred->state == DeferredPipelineBuild::State::Done;
+    });
+}
+
+namespace {
+
+/// A frame that waited for Metal's compiler is a visible hitch: say where it
+/// waited, the first times.
+void note_build_stall(const char* where, usize builds,
+                      std::chrono::steady_clock::time_point start,
+                      std::chrono::steady_clock::time_point created) {
+    using std::chrono::duration_cast, std::chrono::milliseconds;
+    const auto waited =
+        duration_cast<milliseconds>(std::chrono::steady_clock::now() - start).count();
+    if (waited < 50) return;
+    static std::atomic<unsigned> lines{0};
+    if (lines.fetch_add(1, std::memory_order_relaxed) >= 200) return;
+    std::fprintf(stderr,
+                 "[d3d12] %s waited %lld ms for %zu pipeline compiles (created %lld ms "
+                 "before)\n",
+                 where, static_cast<long long>(waited), builds,
+                 static_cast<long long>(
+                     duration_cast<milliseconds>(start - created).count()));
+}
+
+}  // namespace
+
+void Frontend::defer_backend_build(PipelineState& pso) {
+    pso.deferred = std::make_shared<DeferredPipelineBuild>();
+    m_build_pool.submit(pso.deferred, &pso);
+}
+
+void Frontend::run_backend_build(PipelineState& pso) {
+    if (pso.compute) {
+        // A refusal was E_INVALIDARG from the creation when it ran inline;
+        // Metal refusing MSL the translator produced is a translator gap,
+        // logged UNIMPLEMENTED, and the pipeline's dispatches are skipped.
+        (void)compile_compute_backend(pso, "CreatePipelineState (backend compile)");
+        return;
+    }
+    precompile_draw_functions(pso);
+}
+
+void Frontend::ensure_backend_built(PipelineState& pso) {
+    DeferredPipelineBuild* build = pso.deferred.get();
+    if (build == nullptr || build->finished.load(std::memory_order_acquire)) return;
+    std::unique_lock lock(build->mutex);
+    if (build->state == DeferredPipelineBuild::State::Queued) {
+        build->state = DeferredPipelineBuild::State::Running;
+        lock.unlock();
+        run_backend_build(pso);
+        lock.lock();
+        build->state = DeferredPipelineBuild::State::Done;
+        build->finished.store(true, std::memory_order_release);
+        build->done.notify_all();
+        return;
+    }
+    build->done.wait(lock, [&] {
+        return build->state == DeferredPipelineBuild::State::Done;
+    });
+}
+
+void Frontend::BuildPool::submit(std::shared_ptr<DeferredPipelineBuild> build,
+                                 PipelineState* pso) {
+    std::lock_guard lock(m_mutex);
+    // After stop() the build stays Queued: its first use runs it.
+    if (m_stopping) return;
+    if (m_threads.empty()) {
+        // Metal's compiler service saturates near half the cores; the
+        // creating threads still translate on theirs.
+        const unsigned cores = std::max(2u, std::thread::hardware_concurrency());
+        const unsigned count = std::clamp(cores / 2u, 2u, 8u);
+        for (unsigned i = 0; i < count; ++i) m_threads.emplace_back([this] { worker(); });
+    }
+    m_queue.emplace_back(std::move(build), pso);
+    m_wake.notify_one();
+}
+
+bool Frontend::BuildPool::prioritize(std::shared_ptr<DeferredPipelineBuild> build,
+                                     PipelineState* pso) {
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_stopping || m_threads.empty()) return false;
+        m_urgent.emplace_back(std::move(build), pso);
+    }
+    m_wake.notify_one();
+    return true;
+}
+
+void Frontend::BuildPool::finish_at_creation(DeferredPipelineBuild& build) {
+    using Clock = std::chrono::steady_clock;
+    const Clock::time_point start = Clock::now();
+    Clock::duration left{};
+    {
+        std::lock_guard lock(m_mutex);
+        if (m_stopping || m_threads.empty()) return;
+        // Creations this far apart are not one precache.
+        if (start - m_last_creation >= BURST_GAP) m_creation_waited = {};
+        m_last_creation = start;
+        left = CREATION_WAIT_BUDGET - m_creation_waited;
+    }
+    if (left <= Clock::duration::zero()) return;
+    {
+        std::unique_lock lock(build.mutex);
+        (void)build.done.wait_for(lock, left, [&] {
+            return build.state == DeferredPipelineBuild::State::Done;
+        });
+    }
+    const Clock::time_point end = Clock::now();
+    std::lock_guard lock(m_mutex);
+    m_last_creation = std::max(m_last_creation, end);
+    m_creation_waited += end - start;
+}
+
+bool pipeline_writes_from_graphics(const PipelineState& pso) {
+    if (pso.compute) return false;
+    if (pso.stream_output.active) return true;
+    // DXIL is lowered to SM 5.1 first, so every shader has its declarations.
+    for (const CompiledShader* shader :
+         {&pso.vs, &pso.ps, &pso.tessellation.hull, &pso.tessellation.domain_stage,
+          &pso.geometry.kernel, &pso.mesh.as, &pso.mesh.ms}) {
+        for (const auto& declaration : shader->declarations) {
+            if (declaration.register_class ==
+                ::vitreo::graphics::DxbcRegisterClass::UnorderedAccess) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool pipeline_reads_vertex_textures(const PipelineState& pso) {
+    if (pso.compute) return false;
+    for (const CompiledShader* shader :
+         {&pso.vs, &pso.tessellation.hull, &pso.tessellation.domain_stage,
+          &pso.geometry.kernel, &pso.mesh.as, &pso.mesh.ms}) {
+        for (const auto& declaration : shader->declarations) {
+            // dcl_resource (88) of another dimension than buffer (1).
+            if (declaration.opcode == 88u && declaration.dimension != 1u) return true;
+        }
+    }
+    return false;
+}
+
+void Frontend::note_pipeline_use(Recording& rec, PipelineState& pso) {
+    rec.graphics_writes = rec.graphics_writes || pipeline_writes_from_graphics(pso);
+    rec.vertex_textures = rec.vertex_textures || pipeline_reads_vertex_textures(pso);
+    if (!pso.deferred || pso.deferred->finished.load(std::memory_order_acquire)) return;
+    if (m_build_pool.prioritize(pso.deferred, &pso)) rec.pending_builds.push_back(pso.deferred);
+}
+
+void Frontend::wait_for_list_builds(
+    const std::vector<std::shared_ptr<const Recording>>& lists) {
+    std::vector<std::shared_ptr<DeferredPipelineBuild>> waiting;
+    for (const auto& list : lists) {
+        for (const auto& build : list->pending_builds) {
+            if (!build->finished.load(std::memory_order_acquire)) waiting.push_back(build);
+        }
+    }
+    if (waiting.empty() || !m_build_pool.running()) return;
+    // Windows compiled these at creation; here the pool finishes them while
+    // every other thread keeps the frontend. Held more deeply, the lock
+    // stays and the replay builds what is left itself.
+    FrontendUnlock unlocked(*this);
+    if (!unlocked.released()) return;
+    const auto start = std::chrono::steady_clock::now();
+    auto oldest = start;
+    for (const auto& build : waiting) {
+        oldest = std::min(oldest, build->created);
+        std::unique_lock lock(build->mutex);
+        build->done.wait(lock, [&] {
+            return build->state == DeferredPipelineBuild::State::Done;
+        });
+    }
+    note_build_stall("ExecuteCommandLists", waiting.size(), start, oldest);
+}
+
+void Frontend::BuildPool::stop() {
+    {
+        std::lock_guard lock(m_mutex);
+        m_stopping = true;
+    }
+    m_wake.notify_all();
+    for (std::thread& thread : m_threads) {
+        if (thread.joinable()) thread.join();
+    }
+    m_threads.clear();
+}
+
+void Frontend::BuildPool::worker() {
+    pthread_setname_np("d3d12 pipeline build");
+    for (;;) {
+        std::shared_ptr<DeferredPipelineBuild> build;
+        PipelineState* pso = nullptr;
+        {
+            std::unique_lock lock(m_mutex);
+            m_wake.wait(lock, [&] {
+                return m_stopping || !m_urgent.empty() || !m_queue.empty();
+            });
+            if (m_stopping) return;
+            auto& from = !m_urgent.empty() ? m_urgent : m_queue;
+            build = std::move(from.front().first);
+            pso = from.front().second;
+            from.pop_front();
+        }
+        {
+            // The pipeline is alive while its build is Queued or Running:
+            // ~PipelineState cancels the one and waits for the other.
+            std::lock_guard lock(build->mutex);
+            if (build->state != DeferredPipelineBuild::State::Queued) continue;
+            build->state = DeferredPipelineBuild::State::Running;
+        }
+        m_frontend.run_backend_build(*pso);
+        std::lock_guard lock(build->mutex);
+        build->state = DeferredPipelineBuild::State::Done;
+        build->finished.store(true, std::memory_order_release);
+        build->done.notify_all();
+    }
+}
+
 void Frontend::precompile_draw_functions(PipelineState& pso) {
+    // A cull-distance vertex shader draws its lists through the per-corner
+    // variant (Replayer::cull_in_draw_vertices): translate it and compile
+    // its functions here, off the queue's thread. The Metal pipeline is
+    // formed again at the first draw (a cache hit) and only then kept.
+    if (pso.vertex_cull.active && !pso.compute && !pso.mesh.active &&
+        !pso.geometry.active && !pso.tessellation.active && !pso.raster.active &&
+        !pso.stream_output.active && pso.per_vertex_msl.empty() &&
+        pso.view_instance_count <= 1) {
+        const u32 type = pso.graphics.topology_type;
+        const u32 corners =
+            type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT      ? 1u
+            : type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE     ? 2u
+            : type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE ? 3u
+                                                             : 0u;
+        if (corners != 0 && !make_render_variant(pso, {}, false, false, corners)) {
+            pso.vertex_cull.corner_refused = true;
+        }
+        // A one-instance triangle list draws through the cull index pass
+        // (Replayer::draw_view): its pipeline too, here, off the queue's
+        // thread. The replay reaches it only after this build is done
+        // (ensure_backend_built), so it is never formed twice at once.
+        if (corners == 3 && !pso.vertex_cull.corner_refused &&
+            switches::d3d12::use_cull_index(false) &&
+            (!pso.vertex_cull.instance_invariant.load(std::memory_order_relaxed) ||
+             switches::d3d12::d3d12_cull_index.c_str() != nullptr)) {
+            pso.vertex_cull.index_pipeline = make_render_variant(pso, {}, false, false, 3u, true);
+            if (!pso.vertex_cull.index_pipeline) {
+                pso.vertex_cull.index_refused.store(true, std::memory_order_relaxed);
+            } else if (switches::d3d12::use_cull_index(true)) {
+                // And the instanced lists' decode draw when forced on.
+                pso.vertex_cull.decode_pipeline =
+                    make_render_variant(pso, {}, false, false, 3u, false, true);
+                if (!pso.vertex_cull.decode_pipeline) {
+                    pso.vertex_cull.decode_refused.store(true, std::memory_order_relaxed);
+                }
+            }
+        }
+        return;
+    }
     // A graphics pipeline's Metal render pipeline is formed at its first
     // draw (pipeline_variant: Metal bakes the draw's vertex strides in),
     // under the frontend lock on the queue's thread. Its shader functions
     // do not depend on the strides: compile them here, on the creating
     // thread, so that draw finds them compiled. Only the pipelines
-    // pipeline_variant draws with these exact sources -- no lowered stage,
-    // no capture, no vertex specialisation (the same test as its loop).
+    // pipeline_variant draws with these exact sources: no lowered stage, no
+    // capture. A layout whose formats need a conversion has its own vertex
+    // shader (PipelineState::converted_vs_msl), translated here too.
     if (pso.compute || pso.mesh.active || pso.geometry.active ||
         pso.tessellation.active || pso.raster.active ||
         pso.stream_output.active || pso.vertex_cull.active ||
         !pso.per_vertex_msl.empty() || pso.view_instance_count > 1 ||
         pso.graphics.vertex_pulling || pso.vs.msl.empty()) {
         return;
-    }
-    for (const InputElement& element : pso.graphics.input_layout) {
-        for (const auto& input : pso.vs.inputs) {
-            if (input.semantic_index != element.semantic_index ||
-                !semantic_equal(input.semantic, element.semantic)) {
-                continue;
-            }
-            const auto format = d3d11::vertex_format_from_dxgi(element.format);
-            const auto storage = d3d11::vertex_storage_component_type(element.format);
-            const auto shader = input.component_type == 1u
-                                    ? graphics::BackendVertexComponentType::UInt
-                                : input.component_type == 2u
-                                    ? graphics::BackendVertexComponentType::SInt
-                                    : graphics::BackendVertexComponentType::Float;
-            if (format == graphics::BackendVertexFormat::UInt1010102 ||
-                storage != shader) {
-                return;  // pipeline_variant translates the shader again
-            }
-            break;
-        }
     }
     // The whole render pipeline, strides from the draw: the queue thread
     // then forms nothing at the first draw (Metal's pipeline-state compile
@@ -2402,13 +3017,19 @@ void Frontend::precompile_draw_functions(PipelineState& pso) {
         drawable = false;
     }
     if (!drawable) return;
-    if (auto pipeline = make_render_variant(pso, {}, false, true)) {
-        pso.dynamic_variant = std::move(pipeline);
+    // Built here to fill Metal's caches, not kept: a game precaches tens
+    // of thousands of pipelines it never draws, and a retained Metal render
+    // pipeline costs ~150 KB (Hogwarts Legacy: 60k pipelines, 9 GB). The
+    // first draw builds the same description again -- a cache hit -- and
+    // keeps that one (pipeline_variant).
+    if (make_render_variant(pso, {}, false, true)) {
+        pso.dynamic_warm = true;
         return;
     }
-    graphics::BackendPipelineDesc desc{};
-    desc.vertex_shader_msl = pso.vs.msl;
-    desc.fragment_shader_msl = pso.ps.present ? pso.ps.msl : std::string();
+    ::vitreo::graphics::BackendPipelineDesc desc{};
+    desc.vertex_shader_msl =
+        (pso.converted_vs_msl.empty() ? pso.vs.msl : pso.converted_vs_msl).str();
+    desc.fragment_shader_msl = pso.ps.present ? pso.ps.msl.str() : std::string();
     desc.vertex_math_mode = pso.vs.math_mode;
     desc.fragment_math_mode = pso.ps.math_mode;
     desc.preserve_invariance = pso.vs.preserve_invariance;
@@ -2526,8 +3147,33 @@ u32 Frontend::build_pipeline_unlocked(PipelineSource& src, PipelineState& pso,
                !m_builds_in_flight_peak.compare_exchange_weak(
                    peak, running, std::memory_order_relaxed)) {
         }
-        built = build_pipeline(src, pso, api);
-        if (built == S_OK) precompile_draw_functions(pso);
+        {
+            // The Metal compile of what build_pipeline translates waits on the
+            // build pool (DeferredPipelineBuild); everything that can refuse
+            // the call runs here.
+            struct DeferScope {
+                const PipelineState*& slot;
+                const PipelineState* saved;
+                ~DeferScope() { slot = saved; }
+            } defer_scope{build_scratch().defer_backend_for,
+                          build_scratch().defer_backend_for};
+            build_scratch().defer_backend_for = &pso;
+            built = build_pipeline(src, pso, api);
+        }
+        if (built == S_OK) {
+            defer_backend_build(pso);
+            if (unlocked.released()) m_build_pool.finish_at_creation(*pso.deferred);
+        }
+        if (built == S_OK && ::vitreo::graphics::frame_profile::enabled()) {
+            u64 bytes = pso.capture_msl.size() + pso.per_vertex_msl.size() +
+                        pso.adjacency_msl.size() + pso.statistics_fragment_msl.size();
+            for (const CompiledShader* shader : {&pso.vs, &pso.ps, &pso.cs}) {
+                bytes += shader->msl.size() + shader->bytecode.size();
+            }
+            pso.counted_text_kb = bytes / 1024u;
+            ::vitreo::graphics::frame_profile::adjust_live(
+                "pso-text-KB", static_cast<i64>(pso.counted_text_kb));
+        }
         m_builds_in_flight.fetch_sub(1, std::memory_order_relaxed);
     }
     // (c) Under it again. The device the call came through must still be
@@ -2539,6 +3185,211 @@ u32 Frontend::build_pipeline_unlocked(PipelineSource& src, PipelineState& pso,
                    : built;
     }
     return built;
+}
+
+/// build_pipeline: the D3D12_CACHED_PIPELINE_STATE blob, read into @p cached.
+u32 Frontend::read_cached_pipeline_blob(const PipelineSource& src,
+                                        std::vector<u8>& cached, const char* api) {
+    if (src.cached_blob != 0 && src.cached_size != 0) {
+        cached.resize(static_cast<usize>(std::min<u64>(src.cached_size, 64)));
+        if (m_memory.read_bytes(src.cached_blob, cached.data(), cached.size())
+                .is_err()) {
+            return refuse(E_INVALIDARG, "%s: CachedPSO blob is unreadable", api);
+        }
+        if (src.cached_size != kCachedPsoBytes ||
+            std::memcmp(cached.data(), kCachedPsoMagic, 8) != 0) {
+            // Measured (a05 pso "CachedPSO garbage blob").
+            return refuse(E_INVALIDARG, "%s: CachedPSO blob (%llu bytes) is not one "
+                                        "GetCachedBlob made", api,
+                          static_cast<unsigned long long>(src.cached_size));
+        }
+        u32 version = 0;
+        std::memcpy(&version, cached.data() + 8, 4);
+        if (version != kCachedPsoVersion) {
+            // Learn: a blob from another driver version.
+            return refuse(D3D12_ERROR_DRIVER_VERSION_MISMATCH,
+                          "%s: CachedPSO blob version %u, this driver's %u", api, version,
+                          kCachedPsoVersion);
+        }
+    }
+    return S_OK;
+}
+
+/// build_pipeline: the graphics state checks and the graphics stages.
+u32 Frontend::compile_graphics_pipeline_stages(const PipelineSource& src,
+                                               PipelineState& pso, bool mesh,
+                                               std::vector<u8>& first_bytes,
+                                               std::vector<u8>& second_bytes,
+                                               const char* api) {
+    // Known before the mesh shader is translated: a raster-emulated
+    // mesh pipeline captures its primitives for pass C
+    // (MeshStageLayout::raster_capture).
+    const bool pixel_shader = src.ps != 0 && shader_present(src.ps);
+    if (u32 error = graphics_desc_refusal(pso.graphics, mesh,
+                                          caps().sample_counts_with_no_outputs, api);
+        error != S_OK) {
+        return error;
+    }
+    if (u32 error = validate_dual_source_blending(pso.graphics, api);
+        error != S_OK) {
+        return error;
+    }
+    if (!raster_state_valid(pso.graphics,
+                            caps().conservative_rasterization_tier,
+                            pixel_shader)) {
+        const GraphicsState& g = pso.graphics;
+        return refuse(E_INVALIDARG,
+                      "%s: rasterizer state refused: ConservativeRaster %u (tier %u), "
+                      "FillMode %u, topology type %u, PS %d, ForcedSampleCount %u, "
+                      "DSVFormat %u, SampleDesc.Count %u",
+                      api, g.conservative, caps().conservative_rasterization_tier,
+                      g.fill_mode, g.topology_type, pixel_shader ? 1 : 0,
+                      g.forced_sample_count, g.dsv_format, g.sample_count);
+    }
+    pso.raster.ps = raster_emulation_for(pso.graphics);
+    pso.raster.active =
+        pso.raster.ps.mode != ::vitreo::graphics::RasterEmulationMode::Off;
+    if (pso.raster.active && !mesh) {
+        // The input assembler's primitive; a geometry or domain shader's
+        // is known after the lowering (the pixel shader is translated
+        // again then if it differs).
+        float width = 1.0f;
+        const u32 type = pso.graphics.topology_type;
+        pso.raster.ps.primitive = raster_primitive_for(
+            pso.graphics, pso.raster.ps.mode,
+            type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT  ? 1u
+            : type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE ? 2u
+                                                         : 3u,
+            width);
+        pso.raster.primitive = pso.raster.ps.primitive;
+        if (!pixel_shader &&
+            pso.raster.primitive != ::vitreo::graphics::RasterPrimitive::Triangle) {
+            // Input-assembler lines or points with no pixel shader: a
+            // forced sample count allows no depth-stencil view, so
+            // nothing the rasterizer produces is observable (D3D11.3
+            // 15.2: no pixel shader with depth and stencil off disables
+            // rasterization; measured, d3d12_a66_c6_probe "crnops tir*":
+            // CInvocations 0, PSInvocations 0), and conservative
+            // rasterization defines no line or point coverage (the only
+            // valid fill mode is SOLID, raster_state_valid; "crnops cr*"
+            // count no clipper invocations on WARP either). The ordinary
+            // rasterizer draws them: the same counts, and with a
+            // depth-stencil view the depth of the plain line or point.
+            pso.raster.active = false;
+            pso.raster.ps.mode = ::vitreo::graphics::RasterEmulationMode::Off;
+        }
+    }
+    if (mesh) {
+        if (u32 error = compile_mesh_stages(src, pso, std::move(first_bytes),
+                                            second_bytes, api);
+            error != S_OK) {
+            return error;
+        }
+        // The pixel shader below reads its split rows apart.
+        build_scratch().primitive_split = pso.mesh.ms_layout.ps_primitive_split;
+    } else if (u32 error = compile_shader(std::move(first_bytes),
+                                          ::vitreo::graphics::ShaderStage::Vertex, pso.vs,
+                                          api, pso.root.get(),
+                                          D3D12_SHADER_VISIBILITY_VERTEX);
+               error != S_OK) {
+        return error;
+    }
+    LogicOpVariant logic{};
+    if (u32 error = logic_op_variant(pso.graphics, logic, api);
+        error != S_OK) {
+        return error;
+    }
+    // Lines straight from the input assembler (a geometry or domain
+    // shader decides its own primitive); a pixel shader behind a mesh
+    // shader reads its SV_PrimitiveID from the mesh shader.
+    ShaderVariantOptions fragment_variant{};
+    fragment_variant.primitive_id_varying = mesh;
+    fragment_variant.color_output_mask = color_output_mask(pso.graphics);
+    fragment_variant.dual_source_blending = dual_source_blending(pso.graphics);
+    fragment_variant.line_barycentrics =
+        pso.graphics.topology_type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE &&
+        !(src.gs != 0 && shader_present(src.gs)) && !mesh;
+    if (u32 error = compile_shader(
+            std::move(second_bytes), ::vitreo::graphics::ShaderStage::Fragment,
+            pso.ps, api, pso.root.get(), D3D12_SHADER_VISIBILITY_PIXEL,
+            &logic, &fragment_variant,
+            pso.raster.active ? &pso.raster.ps : nullptr);
+        error != S_OK) {
+        return error;
+    }
+    // The pixel shader's inputs left no room for pass C's edge data
+    // (raster_fragment_components): pass C writes it to the edge buffer.
+    pso.raster.ps.edges_in_buffer = pso.ps.raster_edges_in_buffer;
+    for (const auto& [shader, visibility, label] :
+         {std::tuple{&pso.vs, D3D12_SHADER_VISIBILITY_VERTEX, "VS"},
+          std::tuple{&pso.ps, D3D12_SHADER_VISIBILITY_PIXEL, "PS"},
+          std::tuple{&pso.mesh.ms, D3D12_SHADER_VISIBILITY_MESH, "MS"},
+          std::tuple{&pso.mesh.as, D3D12_SHADER_VISIBILITY_AMPLIFICATION, "AS"}}) {
+        if (!root_covers(*pso.root, *shader, visibility)) {
+            return refuse(E_INVALIDARG,
+                          "%s: the root signature does not cover the %s's bindings", api,
+                          label);
+        }
+    }
+    // Stream output is known before the geometry lowering so a
+    // D3D12_SO_NO_RASTERIZED_STREAM pipeline is not refused for lacking
+    // an SV_Position the rasterizer will never read.
+    if (src.stream_output_entries != 0 && !mesh) {
+        if (u32 error = accept_stream_output(src, pso, api); error != S_OK) {
+            return error;
+        }
+    }
+    if (mesh && pso.ps.per_vertex_inputs != 0) {
+        // GetAttributeAtVertex behind a mesh shader: the registers are
+        // known once the pixel shader is translated; the mesh shader's
+        // epilogue then writes each primitive's per-vertex copies
+        // (MeshStageLayout::per_vertex_registers).
+        pso.mesh.ms_layout.per_vertex_registers = pso.ps.per_vertex_inputs;
+        CompiledShader ms;
+        if (u32 error = compile_shader(pso.mesh.ms.bytecode, ::vitreo::graphics::ShaderStage::Mesh,
+                                       ms, api, pso.root.get(),
+                                       D3D12_SHADER_VISIBILITY_MESH, nullptr, nullptr,
+                                       nullptr, &pso.mesh.ms_layout,
+                                       pso.mesh.payload_words);
+            error != S_OK) {
+            return error;
+        }
+        pso.mesh.ms = std::move(ms);
+    }
+    if (!mesh) {
+        if (u32 error = lower_shader_stages(src, pso, api); error != S_OK) {
+            return error;
+        }
+    }
+    // Lines from a geometry shader (line strip output) or a domain
+    // shader (isoline) are known only after the lowering: SV_Barycentrics'
+    // third weight is then "guaranteed to be exactly 0.0" too (DXC wiki
+    // SV_Barycentrics), so the pixel shader is translated again with it.
+    const bool lowered_lines =
+        (pso.geometry.active && pso.geometry.output_topology == 3u) ||
+        (!pso.geometry.active && pso.tessellation.active &&
+         pso.tessellation.output_primitive == 2u);
+    const bool bary_lines = lowered_lines && !fragment_variant.line_barycentrics &&
+                            pso.ps.present && reads_barycentrics(pso.ps.bytecode);
+    // Raster emulation of the primitive the lowering found (a geometry
+    // shader's lines, a domain shader's points): the pixel shader's
+    // coverage test is that primitive's.
+    const bool raster_primitive =
+        pso.raster.active && pso.raster.primitive != pso.raster.ps.primitive;
+    pso.raster.ps.primitive = pso.raster.primitive;
+    if ((bary_lines || raster_primitive) && pso.ps.present) {
+        if (bary_lines) fragment_variant.line_barycentrics = true;
+        CompiledShader ps;
+        if (u32 error = compile_shader(
+                pso.ps.bytecode, ::vitreo::graphics::ShaderStage::Fragment, ps, api,
+                pso.root.get(), D3D12_SHADER_VISIBILITY_PIXEL, &logic,
+                &fragment_variant, pso.raster.active ? &pso.raster.ps : nullptr);
+            error != S_OK) {
+            return error;
+        }
+        pso.ps = std::move(ps);
+    }
+    return S_OK;
 }
 
 u32 Frontend::build_pipeline(const PipelineSource& src, PipelineState& pso,
@@ -2586,27 +3437,8 @@ u32 Frontend::build_pipeline(const PipelineSource& src, PipelineState& pso,
     // D3D12_CACHED_PIPELINE_STATE: a blob GetCachedBlob handed out. Checked
     // once the pipeline is built (its digest is the description's).
     std::vector<u8> cached;
-    if (src.cached_blob != 0 && src.cached_size != 0) {
-        cached.resize(static_cast<usize>(std::min<u64>(src.cached_size, 64)));
-        if (m_memory.read_bytes(src.cached_blob, cached.data(), cached.size())
-                .is_err()) {
-            return refuse(E_INVALIDARG, "%s: CachedPSO blob is unreadable", api);
-        }
-        if (src.cached_size != kCachedPsoBytes ||
-            std::memcmp(cached.data(), kCachedPsoMagic, 8) != 0) {
-            // Measured (a05 pso "CachedPSO garbage blob").
-            return refuse(E_INVALIDARG, "%s: CachedPSO blob (%llu bytes) is not one "
-                                        "GetCachedBlob made", api,
-                          static_cast<unsigned long long>(src.cached_size));
-        }
-        u32 version = 0;
-        std::memcpy(&version, cached.data() + 8, 4);
-        if (version != kCachedPsoVersion) {
-            // Learn: a blob from another driver version.
-            return refuse(D3D12_ERROR_DRIVER_VERSION_MISMATCH,
-                          "%s: CachedPSO blob version %u, this driver's %u", api, version,
-                          kCachedPsoVersion);
-        }
+    if (u32 error = read_cached_pipeline_blob(src, cached, api); error != S_OK) {
+        return error;
     }
     // Measured (a05 pso "NodeMask 2", "Flags TOOL_DEBUG"): one node; and
     // no flag -- TOOL_DEBUG needs the developer tools (not installed, as on
@@ -2673,172 +3505,14 @@ u32 Frontend::build_pipeline(const PipelineSource& src, PipelineState& pso,
         }
     }
     if (graphics) {
-        // Known before the mesh shader is translated: a raster-emulated
-        // mesh pipeline captures its primitives for pass C
-        // (MeshStageLayout::raster_capture).
-        const bool pixel_shader = src.ps != 0 && shader_present(src.ps);
-        if (u32 error = graphics_desc_refusal(pso.graphics, mesh,
-                                              caps().sample_counts_with_no_outputs, api);
+        if (u32 error = compile_graphics_pipeline_stages(src, pso, mesh, first_bytes,
+                                                         second_bytes, api);
             error != S_OK) {
             return error;
-        }
-        if (!raster_state_valid(pso.graphics,
-                                caps().conservative_rasterization_tier,
-                                pixel_shader)) {
-            const GraphicsState& g = pso.graphics;
-            return refuse(E_INVALIDARG,
-                          "%s: rasterizer state refused: ConservativeRaster %u (tier %u), "
-                          "FillMode %u, topology type %u, PS %d, ForcedSampleCount %u, "
-                          "DSVFormat %u, SampleDesc.Count %u",
-                          api, g.conservative, caps().conservative_rasterization_tier,
-                          g.fill_mode, g.topology_type, pixel_shader ? 1 : 0,
-                          g.forced_sample_count, g.dsv_format, g.sample_count);
-        }
-        pso.raster.ps = raster_emulation_for(pso.graphics);
-        pso.raster.active =
-            pso.raster.ps.mode != graphics::RasterEmulationMode::Off;
-        if (pso.raster.active && !mesh) {
-            // The input assembler's primitive; a geometry or domain shader's
-            // is known after the lowering (the pixel shader is translated
-            // again then if it differs).
-            float width = 1.0f;
-            const u32 type = pso.graphics.topology_type;
-            pso.raster.ps.primitive = raster_primitive_for(
-                pso.graphics, pso.raster.ps.mode,
-                type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT  ? 1u
-                : type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE ? 2u
-                                                             : 3u,
-                width);
-            pso.raster.primitive = pso.raster.ps.primitive;
-            if (!pixel_shader &&
-                pso.raster.primitive != graphics::RasterPrimitive::Triangle) {
-                // Input-assembler lines or points with no pixel shader: a
-                // forced sample count allows no depth-stencil view, so
-                // nothing the rasterizer produces is observable (D3D11.3
-                // 15.2: no pixel shader with depth and stencil off disables
-                // rasterization; measured, d3d12_a66_c6_probe "crnops tir*":
-                // CInvocations 0, PSInvocations 0), and conservative
-                // rasterization defines no line or point coverage (the only
-                // valid fill mode is SOLID, raster_state_valid; "crnops cr*"
-                // count no clipper invocations on WARP either). The ordinary
-                // rasterizer draws them: the same counts, and with a
-                // depth-stencil view the depth of the plain line or point.
-                pso.raster.active = false;
-                pso.raster.ps.mode = graphics::RasterEmulationMode::Off;
-            }
-        }
-        if (mesh) {
-            if (u32 error = compile_mesh_stages(src, pso, std::move(first_bytes),
-                                                second_bytes, api);
-                error != S_OK) {
-                return error;
-            }
-            // The pixel shader below reads its split rows apart.
-            build_scratch().primitive_split = pso.mesh.ms_layout.ps_primitive_split;
-        } else if (u32 error = compile_shader(std::move(first_bytes),
-                                              graphics::ShaderStage::Vertex, pso.vs,
-                                              api, pso.root.get(),
-                                              D3D12_SHADER_VISIBILITY_VERTEX);
-                   error != S_OK) {
-            return error;
-        }
-        LogicOpVariant logic{};
-        if (u32 error = logic_op_variant(pso.graphics, logic, api);
-            error != S_OK) {
-            return error;
-        }
-        // Lines straight from the input assembler (a geometry or domain
-        // shader decides its own primitive); a pixel shader behind a mesh
-        // shader reads its SV_PrimitiveID from the mesh shader.
-        ShaderVariantOptions fragment_variant{};
-        fragment_variant.primitive_id_varying = mesh;
-        fragment_variant.color_output_mask = color_output_mask(pso.graphics);
-        fragment_variant.line_barycentrics =
-            pso.graphics.topology_type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE &&
-            !(src.gs != 0 && shader_present(src.gs)) && !mesh;
-        if (u32 error = compile_shader(
-                std::move(second_bytes), graphics::ShaderStage::Fragment,
-                pso.ps, api, pso.root.get(), D3D12_SHADER_VISIBILITY_PIXEL,
-                &logic, &fragment_variant,
-                pso.raster.active ? &pso.raster.ps : nullptr);
-            error != S_OK) {
-            return error;
-        }
-        // The pixel shader's inputs left no room for pass C's edge data
-        // (raster_fragment_components): pass C writes it to the edge buffer.
-        pso.raster.ps.edges_in_buffer = pso.ps.raster_edges_in_buffer;
-        for (const auto& [shader, visibility, label] :
-             {std::tuple{&pso.vs, D3D12_SHADER_VISIBILITY_VERTEX, "VS"},
-              std::tuple{&pso.ps, D3D12_SHADER_VISIBILITY_PIXEL, "PS"},
-              std::tuple{&pso.mesh.ms, D3D12_SHADER_VISIBILITY_MESH, "MS"},
-              std::tuple{&pso.mesh.as, D3D12_SHADER_VISIBILITY_AMPLIFICATION, "AS"}}) {
-            if (!root_covers(*pso.root, *shader, visibility)) {
-                return refuse(E_INVALIDARG,
-                              "%s: the root signature does not cover the %s's bindings", api,
-                              label);
-            }
-        }
-        // Stream output is known before the geometry lowering so a
-        // D3D12_SO_NO_RASTERIZED_STREAM pipeline is not refused for lacking
-        // an SV_Position the rasterizer will never read.
-        if (src.stream_output_entries != 0 && !mesh) {
-            if (u32 error = accept_stream_output(src, pso, api); error != S_OK) {
-                return error;
-            }
-        }
-        if (mesh && pso.ps.per_vertex_inputs != 0) {
-            // GetAttributeAtVertex behind a mesh shader: the registers are
-            // known once the pixel shader is translated; the mesh shader's
-            // epilogue then writes each primitive's per-vertex copies
-            // (MeshStageLayout::per_vertex_registers).
-            pso.mesh.ms_layout.per_vertex_registers = pso.ps.per_vertex_inputs;
-            CompiledShader ms;
-            if (u32 error = compile_shader(pso.mesh.ms.bytecode, graphics::ShaderStage::Mesh,
-                                           ms, api, pso.root.get(),
-                                           D3D12_SHADER_VISIBILITY_MESH, nullptr, nullptr,
-                                           nullptr, &pso.mesh.ms_layout,
-                                           pso.mesh.payload_words);
-                error != S_OK) {
-                return error;
-            }
-            pso.mesh.ms = std::move(ms);
-        }
-        if (!mesh) {
-            if (u32 error = lower_shader_stages(src, pso, api); error != S_OK) {
-                return error;
-            }
-        }
-        // Lines from a geometry shader (line strip output) or a domain
-        // shader (isoline) are known only after the lowering: SV_Barycentrics'
-        // third weight is then "guaranteed to be exactly 0.0" too (DXC wiki
-        // SV_Barycentrics), so the pixel shader is translated again with it.
-        const bool lowered_lines =
-            (pso.geometry.active && pso.geometry.output_topology == 3u) ||
-            (!pso.geometry.active && pso.tessellation.active &&
-             pso.tessellation.output_primitive == 2u);
-        const bool bary_lines = lowered_lines && !fragment_variant.line_barycentrics &&
-                                pso.ps.present && reads_barycentrics(pso.ps.bytecode);
-        // Raster emulation of the primitive the lowering found (a geometry
-        // shader's lines, a domain shader's points): the pixel shader's
-        // coverage test is that primitive's.
-        const bool raster_primitive =
-            pso.raster.active && pso.raster.primitive != pso.raster.ps.primitive;
-        pso.raster.ps.primitive = pso.raster.primitive;
-        if ((bary_lines || raster_primitive) && pso.ps.present) {
-            if (bary_lines) fragment_variant.line_barycentrics = true;
-            CompiledShader ps;
-            if (u32 error = compile_shader(
-                    pso.ps.bytecode, graphics::ShaderStage::Fragment, ps, api,
-                    pso.root.get(), D3D12_SHADER_VISIBILITY_PIXEL, &logic,
-                    &fragment_variant, pso.raster.active ? &pso.raster.ps : nullptr);
-                error != S_OK) {
-                return error;
-            }
-            pso.ps = std::move(ps);
         }
     } else {
         if (u32 error = compile_shader(std::move(first_bytes),
-                                       graphics::ShaderStage::Compute, pso.cs,
+                                       ::vitreo::graphics::ShaderStage::Compute, pso.cs,
                                        api, pso.root.get(),
                                        D3D12_SHADER_VISIBILITY_ALL);
             error != S_OK) {
@@ -3008,9 +3682,9 @@ namespace {
 
 /// Each component's bits of a renderable UINT format (the D3D11 frontend's
 /// uint_component_masks); false for any other format.
-bool uint_component_masks(graphics::PixelFormat format,
+bool uint_component_masks(::vitreo::graphics::PixelFormat format,
                           std::array<u32, 4>& masks) {
-    using graphics::PixelFormat;
+    using ::vitreo::graphics::PixelFormat;
     const auto set = [&masks](u32 r, u32 g, u32 b, u32 a) {
         masks = {r, g, b, a};
         return true;
@@ -3060,7 +3734,7 @@ u32 Frontend::logic_op_variant(const GraphicsState& state, LogicOpVariant& out,
             continue;
         }
         if (!uint_component_masks(
-                graphics::pixel_format_from_dxgi(state.rtv_formats[index]),
+                ::vitreo::graphics::pixel_format_from_dxgi(state.rtv_formats[index]),
                 out.component_masks[index])) {
             return refuse(E_INVALIDARG,
                           "%s: a logic op on RTVFormats[%u] %u, which is not a renderable "
@@ -3082,20 +3756,20 @@ u32 Frontend::logic_op_variant(const GraphicsState& state, LogicOpVariant& out,
 
 namespace {
 
-void apply_color_state(const GraphicsState& state,
-                       graphics::BackendPipelineDesc& desc) {
+void apply_color_state(const GraphicsState& state, bool has_pixel_shader,
+                       ::vitreo::graphics::BackendPipelineDesc& desc) {
     for (u32 index = 0; index < 8; ++index) {
         desc.color_formats[index] =
             index < state.num_render_targets
-                ? graphics::pixel_format_from_dxgi(state.rtv_formats[index])
-                : graphics::PixelFormat::Unknown;
+                ? ::vitreo::graphics::pixel_format_from_dxgi(state.rtv_formats[index])
+                : ::vitreo::graphics::PixelFormat::Unknown;
     }
     desc.color_format = desc.color_formats[0];
     desc.depth_format =
         state.dsv_format != DXGI_FORMAT_UNKNOWN
             ? texture_format_for(state.dsv_format,
                                  D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)
-            : graphics::PixelFormat::Unknown;
+            : ::vitreo::graphics::PixelFormat::Unknown;
     desc.depth_attachment = state.dsv_format != DXGI_FORMAT_UNKNOWN;
     desc.sample_count = std::max(1u, state.sample_count);
     desc.alpha_to_coverage = state.alpha_to_coverage;
@@ -3114,6 +3788,12 @@ void apply_color_state(const GraphicsState& state,
         desc.blend_operations_alpha[index] = blend_op(b.blend_op_alpha);
         desc.color_write_masks[index] = b.write_mask & 0xFu;
     }
+    if (!has_pixel_shader && dual_source_blending(state)) {
+        // The PSO may omit a pixel shader entirely. There are no fragment
+        // outputs to blend or write, while depth/stencil may still run.
+        desc.blend_enabled_targets[0] = false;
+        desc.color_write_masks[0] = 0;
+    }
     desc.blend_enabled = desc.blend_enabled_targets[0];
     desc.source_blend = desc.source_blends[0];
     desc.destination_blend = desc.destination_blends[0];
@@ -3130,19 +3810,19 @@ struct FlatCompiled {
     /// The translator's own reason when the emulation cannot lower the
     /// shader (empty for none): logged as the UNIMPLEMENTED case.
     std::string unimplemented_case;
-    graphics::DxbcToSpirvResult spirv;
+    ::vitreo::graphics::DxbcToSpirvResult spirv;
 };
 
-void guard_flat_stage(const graphics::DxbcContainer& container,
-                      graphics::DxbcTranslationOptions& options) {
+void guard_flat_stage(const ::vitreo::graphics::DxbcContainer& container,
+                      ::vitreo::graphics::DxbcTranslationOptions& options) {
     if (table_translation(container)) return;
     options.guard_constant_buffers = true;
     options.guard_buffer_bounds = true;
     options.typed_buffer_bias = true;
 }
 
-FlatCompiled compile_flat(std::vector<u8> bytecode, graphics::ShaderStage stage,
-                          graphics::DxbcTranslationOptions options,
+FlatCompiled compile_flat(std::vector<u8> bytecode, ::vitreo::graphics::ShaderStage stage,
+                          ::vitreo::graphics::DxbcTranslationOptions options,
                           CompiledShader& out, const char* api,
                           const RootLayout* root) {
     FlatCompiled built;
@@ -3164,14 +3844,14 @@ FlatCompiled compile_flat(std::vector<u8> bytecode, graphics::ShaderStage stage,
         built.hr = E_INVALIDARG;
         return built;
     }
-    if (!graphics::dxbc_container_verified(out.bytecode.data(),
+    if (!::vitreo::graphics::dxbc_container_verified(out.bytecode.data(),
                                            out.bytecode.size())) {
         d3d12_diag("%s: DXBC container hash mismatch", api);
         built.hr = E_FAIL;
         return built;
     }
     const auto container =
-        graphics::parse_dxbc(out.bytecode.data(), out.bytecode.size());
+        ::vitreo::graphics::parse_dxbc(out.bytecode.data(), out.bytecode.size());
     if (!container.valid() || !container.is_sm4_plus() ||
         container.stage != stage) {
         d3d12_diag("%s: bytecode is not a DXBC shader of the stage", api);
@@ -3190,7 +3870,7 @@ FlatCompiled compile_flat(std::vector<u8> bytecode, graphics::ShaderStage stage,
     }
     options.uavs_in_every_stage = true;  // D3D12: UAVs in all stages
     options.typed_uav_uint_views = true;  // Replayer::bind_view
-    built.spirv = graphics::translate_dxbc_to_spirv(container, options);
+    built.spirv = ::vitreo::graphics::translate_dxbc_to_spirv(container, options);
     if (!built.spirv.valid()) {
         // A program the spec calls invalid is the caller's error; anything
         // else is a gap of the emulation, named by the translator.
@@ -3209,18 +3889,12 @@ FlatCompiled compile_flat(std::vector<u8> bytecode, graphics::ShaderStage stage,
     out.uav_counter_registers = built.spirv.uav_counter_registers;
     out.uav_counter_spaces = built.spirv.uav_counter_spaces;
     out.typed_uav_atomics = built.spirv.uses_typed_uav_atomics;
-    if (!note_uint_view_uavs(out, built.spirv, options, api)) {
-        built.hr = E_NOTIMPL;
-        built.unimplemented_case =
-            "an atomic on a float typed UAV in a descriptor range the shader "
-            "reads from the heap in place";
-        return built;
-    }
+    note_uint_view_uavs(out, built.spirv, options);
     out.cb_values.assign(out.declarations.size(), 0u);
     for (usize index = 0; index < out.declarations.size(); ++index) {
         const auto& declaration = out.declarations[index];
         if (declaration.register_class !=
-                graphics::DxbcRegisterClass::ConstantBuffer ||
+                ::vitreo::graphics::DxbcRegisterClass::ConstantBuffer ||
             declaration.name.empty()) {
             continue;
         }
@@ -3233,11 +3907,11 @@ FlatCompiled compile_flat(std::vector<u8> bytecode, graphics::ShaderStage stage,
             out.cb_values[index] = (end + 3u) / 4u;
         }
     }
-    const graphics::ShaderStage msl_stage =
-        built.spirv.stage == graphics::ShaderStage::Compute
-            ? graphics::ShaderStage::Compute
+    const ::vitreo::graphics::ShaderStage msl_stage =
+        built.spirv.stage == ::vitreo::graphics::ShaderStage::Compute
+            ? ::vitreo::graphics::ShaderStage::Compute
             : stage;
-    graphics::MslCompileOptions msl{};
+    ::vitreo::graphics::MslCompileOptions msl{};
     if (tables) {
         finish_register_counts(out, built.spirv, options);
         argument_buffer_options(out, msl);
@@ -3245,15 +3919,16 @@ FlatCompiled compile_flat(std::vector<u8> bytecode, graphics::ShaderStage stage,
     if (built.spirv.uses_typed_uav_atomics) msl.msl_version = 30100u;
     msl.precise_without_helpers = true;
     msl.fp_contract_off = false;
-    const auto compiled = graphics::compile_spirv_to_msl(
+    msl.gpu_division = true;
+    const auto compiled = ::vitreo::graphics::compile_spirv_to_msl(
         built.spirv.spirv.data(), built.spirv.spirv.size(), msl_stage, msl);
     if (!compiled.valid()) {
         built.hr = E_NOTIMPL;
         built.unimplemented_case =
             std::string("SPIRV-Cross could not emit MSL for the lowered ") +
-            (stage == graphics::ShaderStage::Hull     ? "hull shader"
-             : stage == graphics::ShaderStage::Domain ? "domain shader"
-             : stage == graphics::ShaderStage::Geometry
+            (stage == ::vitreo::graphics::ShaderStage::Hull     ? "hull shader"
+             : stage == ::vitreo::graphics::ShaderStage::Domain ? "domain shader"
+             : stage == ::vitreo::graphics::ShaderStage::Geometry
                  ? "geometry shader"
                  : "vertex capture") +
             (compiled.failure.empty() ? std::string() : ": " + compiled.failure);
@@ -3262,16 +3937,17 @@ FlatCompiled compile_flat(std::vector<u8> bytecode, graphics::ShaderStage stage,
     out.present = true;
     out.msl = compiled.msl_text();
     if (tables) {
-        retarget_lowered_buffers(out.msl,
-                                 options.capture_vertex_outputs_to_buffer);
+        std::string text = out.msl;
+        retarget_lowered_buffers(text, options.capture_vertex_outputs_to_buffer);
+        out.msl = std::move(text);
     }
     out.threads_x = std::max(1u, compiled.workgroup_size_x);
     out.threads_y = std::max(1u, compiled.workgroup_size_y);
     out.threads_z = std::max(1u, compiled.workgroup_size_z);
-    const auto contract = graphics::dxbc_math_contract(container);
-    out.math_mode = !contract.refactoring_allowed || contract.uses_precise
-                        ? graphics::BackendMathMode::Safe
-                        : graphics::BackendMathMode::Relaxed;
+    const auto contract = ::vitreo::graphics::dxbc_math_contract(container);
+    out.math_mode = contract.requires_safe_math()
+                        ? ::vitreo::graphics::BackendMathMode::Safe
+                        : ::vitreo::graphics::BackendMathMode::Relaxed;
     if (!tables) {
         out.registers.cbv_slots =
             register_high_water(built.spirv.cbuffer_bindings);
@@ -3285,8 +3961,8 @@ FlatCompiled compile_flat(std::vector<u8> bytecode, graphics::ShaderStage stage,
 
 /// What a raster-emulation pass C needs besides the record layout.
 struct RasterPassRequest {
-    graphics::RasterEmulationSource source{};
-    std::array<graphics::RasterVarying, 32> modes{};
+    ::vitreo::graphics::RasterEmulationSource source{};
+    std::array<::vitreo::graphics::RasterVarying, 32> modes{};
     /// source.edges_in_buffer: where each pass-C vertex MSL's edge kernel
     /// goes (PipelineState::RasterProgram::edge_kernel_msl).
     std::unordered_map<std::string, std::string>* edge_kernels{nullptr};
@@ -3294,15 +3970,15 @@ struct RasterPassRequest {
 
 
 /// The pixel shader's interpolation of each register, as pass C places it.
-[[nodiscard]] std::array<graphics::RasterVarying, 32> raster_varyings(
+[[nodiscard]] std::array<::vitreo::graphics::RasterVarying, 32> raster_varyings(
     const CompiledShader& ps) {
-    std::array<graphics::RasterVarying, 32> modes{};
+    std::array<::vitreo::graphics::RasterVarying, 32> modes{};
     for (usize reg = 0; reg < modes.size(); ++reg) {
         const u8 m = ps.input_interpolation[reg];
-        modes[reg] = m == 1u ? graphics::RasterVarying::Constant
+        modes[reg] = m == 1u ? ::vitreo::graphics::RasterVarying::Constant
                      : (m == 4u || m == 5u || m == 7u)
-                         ? graphics::RasterVarying::NoPerspective
-                         : graphics::RasterVarying::Perspective;
+                         ? ::vitreo::graphics::RasterVarying::NoPerspective
+                         : ::vitreo::graphics::RasterVarying::Perspective;
     }
     return modes;
 }
@@ -3318,7 +3994,7 @@ struct RasterPassRequest {
 /// (@p through_index_list reports it; @p primitive_vertices is the
 /// tessellator's output primitive).
 [[nodiscard]] std::string passthrough_for(
-    const graphics::DxbcContainer& container, u32 raster_stream,
+    const ::vitreo::graphics::DxbcContainer& container, u32 raster_stream,
     u32 vertices_per_invocation, bool dense, bool& writes_viewport,
     const char*& refusal, u32 primitive_vertices = 0,
     bool* through_index_list = nullptr,
@@ -3327,17 +4003,17 @@ struct RasterPassRequest {
     writes_viewport = false;
     refusal = nullptr;
     bool culls = false;
-    std::vector<graphics::GsPassthroughOutput> outputs;
+    std::vector<::vitreo::graphics::GsPassthroughOutput> outputs;
     for (const auto& element : container.output_signature) {
         const u32 sv = element.system_value_type;
         const bool delivered = element.stream == raster_stream;
         culls |= delivered && sv == D3D_NAME_CULL_DISTANCE;
         auto same = std::find_if(outputs.begin(), outputs.end(),
-                                 [&](const graphics::GsPassthroughOutput& o) {
+                                 [&](const ::vitreo::graphics::GsPassthroughOutput& o) {
                                      return o.register_num == element.register_num;
                                  });
         if (same == outputs.end()) {
-            graphics::GsPassthroughOutput output{};
+            ::vitreo::graphics::GsPassthroughOutput output{};
             output.register_num = element.register_num;
             output.component_type = element.component_type;
             output.delivered = false;
@@ -3371,20 +4047,20 @@ struct RasterPassRequest {
         }
         // Pass C reads each primitive's records together: GetAttributeAtVertex
         // copies come from them in D3D vertex order.
-        graphics::RasterEmulationSource source = raster->source;
+        ::vitreo::graphics::RasterEmulationSource source = raster->source;
         source.per_vertex_registers = per_vertex;
-        std::string msl = graphics::generate_raster_emulation_vertex_msl(
+        std::string msl = ::vitreo::graphics::generate_raster_emulation_vertex_msl(
             outputs, source, raster->modes);
         if (!msl.empty() && source.edges_in_buffer && raster->edge_kernels != nullptr) {
             (*raster->edge_kernels)[msl] =
-                graphics::generate_raster_emulation_edge_kernel_msl(outputs, source,
+                ::vitreo::graphics::generate_raster_emulation_edge_kernel_msl(outputs, source,
                                                                     raster->modes);
         }
         return msl;
     }
     const bool index_list = dense && (culls || per_vertex != 0 || force_index_list);
     if (through_index_list != nullptr) *through_index_list = index_list;
-    return graphics::generate_gs_passthrough_vertex_msl(
+    return ::vitreo::graphics::generate_gs_passthrough_vertex_msl(
         outputs, vertices_per_invocation, /*fixed_function_push=*/true, dense,
         primitive_vertices, index_list, per_vertex);
 }
@@ -3400,6 +4076,8 @@ struct RasterPassRequest {
 /// captures the vertex shader and draws this pass-through over the
 /// non-adjacent vertices' record ids (Replayer::draw_lowered).
 u32 Frontend::ensure_vertex_replay(PipelineState& pso) {
+    // Parallel-replay workers reach this at once.
+    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
     constexpr const char* api = "ExecuteCommandLists";
     if (!pso.adjacency_msl.empty()) return S_OK;
     if (pso.adjacency_tried) return E_NOTIMPL;
@@ -3415,14 +4093,14 @@ u32 Frontend::ensure_vertex_replay(PipelineState& pso) {
         ~ViewIdScope() { value = saved; }
     } scope{build_scratch().view_id, build_scratch().view_id};
     build_scratch().view_id = pso.view_id;
-    const auto container = graphics::parse_dxbc(pso.vs.bytecode.data(), pso.vs.bytecode.size());
+    const auto container = ::vitreo::graphics::parse_dxbc(pso.vs.bytecode.data(), pso.vs.bytecode.size());
     if (pso.capture_msl.empty()) {
-        graphics::DxbcTranslationOptions options{};
+        ::vitreo::graphics::DxbcTranslationOptions options{};
         options.view_id = pso.view_id;
         guard_flat_stage(container, options);
         options.capture_vertex_outputs_to_buffer = true;
         CompiledShader captured;
-        FlatCompiled built = compile_flat(pso.vs.bytecode, graphics::ShaderStage::Vertex,
+        FlatCompiled built = compile_flat(pso.vs.bytecode, ::vitreo::graphics::ShaderStage::Vertex,
                                           options, captured, api, pso.root.get());
         if (built.hr != S_OK) {
             if (!built.unimplemented_case.empty()) {
@@ -3456,10 +4134,559 @@ u32 Frontend::ensure_vertex_replay(PipelineState& pso) {
     if (pso.per_vertex_primitive == 0) pso.per_vertex_primitive = vertices;
     if (!pso.lowered_clip[0].valid) {
         pso.lowered_clip[0] =
-            graphics::stats_clip_layout_of(container.output_signature, pso.capture_registers, 0);
+            ::vitreo::graphics::stats_clip_layout_of(container.output_signature, pso.capture_registers, 0);
     }
     return S_OK;
 }
+
+namespace {
+
+/// lower_shader_stages: target-independent / conservative rasterization of
+/// the primitive that reaches the rasterizer (@p vertices: 1 point, 2 line,
+/// 3 triangle): what pass C draws for it (raster_primitive_for).
+u32 lower_raster_shape(PipelineState& pso, u32 vertices, RasterPassRequest& request,
+                       const char* api) {
+    if (!pso.raster.active) return S_OK;
+    if (vertices < 1 || vertices > 3) {
+        return refuse(E_INVALIDARG,
+                      "%s: raster emulation of a primitive of %u vertices (topology "
+                      "type %u)",
+                      api, vertices, pso.graphics.topology_type);
+    }
+    if (vertices < 3 && pso.raster.ps.mode == ::vitreo::graphics::RasterEmulationMode::Conservative) {
+        // Measured: the runtime refuses conservative rasterization of
+        // a geometry shader's or a domain shader's lines (and of IA
+        // lines and points, raster_state_valid).
+        d3d12_diag("%s: conservative rasterization of lines or points", api);
+        return E_INVALIDARG;
+    }
+    float width = 1.0f;
+    request.source.primitive =
+        raster_primitive_for(pso.graphics, pso.raster.ps.mode, vertices, width);
+    request.source.primitive_vertices = vertices;
+    request.source.line_width = width;
+    pso.raster.primitive = request.source.primitive;
+    return S_OK;
+}
+
+u32 fail_lower(const FlatCompiled& built, const char* api) {
+    if (!built.unimplemented_case.empty()) {
+        unimplemented(api, built.unimplemented_case.c_str());
+    }
+    return built.hr;
+}
+
+u32 read_lowered_stage(Frontend& frontend, GuestAddr bytecode,
+                       std::vector<u8>& bytes, const char* api) {
+    if (u32 error = frontend.read_shader_bytes(bytecode, bytes); error != S_OK) {
+        return error;
+    }
+    if (bytes.empty()) {
+        return refuse(E_INVALIDARG, "%s: a lowered stage has no bytecode", api);
+    }
+    return static_cast<u32>(S_OK);
+}
+
+/// lower_shader_stages with no hull and no geometry shader.
+u32 lower_vertex_stage_only(PipelineState& pso, RasterPassRequest& raster_request,
+                            const char* api) {
+    // Vertex-shader stream output captures that shader's outputs. There
+    // is no geometry or hull stage to lower. A raster-emulated pipeline
+    // captures them for its pass C, and so does a vertex shader that
+    // writes SV_CullDistance (PipelineState::vertex_cull).
+    const u32 per_vertex = pso.ps.per_vertex_inputs;
+    // ViewInstancingTier 3 with a vertex shader that does not read
+    // SV_ViewID: it runs once (a capture), and each view draws the
+    // captured vertices through the pass-through (per_vertex_msl, with
+    // no per-vertex copies).
+    const bool vi_replay = pso.vi_first == kViRaster &&
+                           pso.graphics.topology_type != D3D12_PRIMITIVE_TOPOLOGY_TYPE_PATCH;
+    const bool ordinary_draw = !pso.stream_output.active && !pso.raster.active &&
+                               per_vertex == 0 && !vi_replay;
+    {
+        const auto container = ::vitreo::graphics::parse_dxbc(
+            pso.vs.bytecode.data(), pso.vs.bytecode.size());
+        pso.vertex_cull.active = std::any_of(
+            container.output_signature.begin(),
+            container.output_signature.end(), [](const auto& element) {
+                return element.system_value_type == D3D_NAME_CULL_DISTANCE;
+            });
+        if (ordinary_draw && pso.vertex_cull.active &&
+            switches::d3d12::d3d12_prove_trivial_vertex_cull.enabled() &&
+            ::vitreo::graphics::vertex_cull_distances_never_reject(container)) {
+            pso.vertex_cull.active = false;
+        }
+    }
+    if (ordinary_draw && !pso.vertex_cull.active) {
+        return S_OK;
+    }
+    if (pso.vertex_cull.active && (per_vertex != 0 || vi_replay) && !pso.raster.active) {
+        // Both draw the capture through one pass-through of their own.
+        unimplemented(api, "a vertex shader writing SV_CullDistance with "
+                           "GetAttributeAtVertex or view instancing tier 3");
+        return E_NOTIMPL;
+    }
+    // With vertex-shader stream output, the draw records the streams
+    // first and then rasterizes stream 0 through the pass-through (or
+    // pass C) below, from a capture of its own.
+    const u32 per_vertex_primitive =
+        pso.graphics.topology_type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT  ? 1u
+        : pso.graphics.topology_type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE ? 2u
+        : pso.graphics.topology_type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE
+            ? 3u
+            : 0u;
+    if (per_vertex != 0 && !pso.raster.active && per_vertex_primitive == 0) {
+        // PATCH without a hull shader
+        return refuse(E_INVALIDARG,
+                      "%s: GetAttributeAtVertex with topology type %u and no hull shader",
+                      api, pso.graphics.topology_type);
+    }
+    if (u32 error = lower_raster_shape(pso, per_vertex_primitive, raster_request, api);
+        error != S_OK) {
+        return error;
+    }
+    ::vitreo::graphics::DxbcTranslationOptions options{};
+    options.view_id = pso.view_id;
+    {
+        const auto parsed = ::vitreo::graphics::parse_dxbc(pso.vs.bytecode.data(),
+                                                 pso.vs.bytecode.size());
+        guard_flat_stage(parsed, options);
+    }
+    options.capture_vertex_outputs_to_buffer = true;
+    CompiledShader captured;
+    FlatCompiled built =
+        compile_flat(pso.vs.bytecode, ::vitreo::graphics::ShaderStage::Vertex, options,
+                     captured, api, pso.root.get());
+    if (built.hr != S_OK) {
+        if (!built.unimplemented_case.empty()) {
+            unimplemented(api, built.unimplemented_case.c_str());
+        }
+        return built.hr;
+    }
+    if (!built.spirv.captures_vertex_outputs ||
+        built.spirv.capture_registers.empty()) {
+        unimplemented(api, "the vertex shader cannot be captured");
+        return E_NOTIMPL;
+    }
+    pso.capture_msl = std::move(captured.msl);
+    pso.capture_registers = built.spirv.capture_registers;
+    pso.capture_math = captured.math_mode;
+    pso.stream_output.registers = pso.capture_registers;
+    if (pso.raster.active) {
+        // Pass C reads the captured records through the draw's
+        // primitive-assembled record ids.
+        const auto container = ::vitreo::graphics::parse_dxbc(
+            pso.vs.bytecode.data(), pso.vs.bytecode.size());
+        std::vector<u32> registers;
+        for (const auto& element : container.output_signature) {
+            if (std::find(registers.begin(), registers.end(),
+                          element.register_num) == registers.end()) {
+                registers.push_back(element.register_num);
+            }
+        }
+        std::sort(registers.begin(), registers.end());
+        bool viewport = false;
+        const char* refusal = nullptr;
+        pso.raster.clip = ::vitreo::graphics::stats_clip_layout_of(
+            container.output_signature, pso.capture_registers, 0);
+        if (registers == pso.capture_registers) {
+            pso.raster.vertex_msl =
+                passthrough_for(container, 0, 0, /*dense=*/false, viewport,
+                                refusal, 0, nullptr, &raster_request,
+                                per_vertex);
+        }
+        if (refusal != nullptr) {
+            unimplemented(api, refusal);
+            return E_NOTIMPL;
+        }
+        if (pso.raster.vertex_msl.empty()) {
+            unimplemented(api, "the vertex shader's outputs cannot be "
+                               "drawn by the raster emulation");
+            return E_NOTIMPL;
+        }
+    } else if (pso.vertex_cull.active) {
+        // Pass C reads the records through the draw's list of assembled
+        // record ids, a whole primitive of the PSO's topology type at a
+        // time, and culls it (generate_gs_passthrough_vertex_msl,
+        // records_through_index_list).
+        const u32 type = pso.graphics.topology_type;
+        const u32 vertices =
+            type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT  ? 1u
+            : type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE ? 2u
+            : type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE ? 3u
+                                                             : 0u;
+        if (vertices == 0) {
+            return refuse(E_INVALIDARG,
+                          "%s: SV_CullDistance with topology type %u and no hull shader",
+                          api, type);
+        }
+        const auto container = ::vitreo::graphics::parse_dxbc(
+            pso.vs.bytecode.data(), pso.vs.bytecode.size());
+        std::vector<u32> registers;
+        for (const auto& element : container.output_signature) {
+            if (std::find(registers.begin(), registers.end(),
+                          element.register_num) == registers.end()) {
+                registers.push_back(element.register_num);
+            }
+        }
+        std::sort(registers.begin(), registers.end());
+        bool viewport = false;
+        const char* refusal = nullptr;
+        bool through_index_list = false;
+        if (registers == pso.capture_registers) {
+            pso.vertex_cull.vertex_msl = passthrough_for(
+                container, 0, 0, /*dense=*/true, viewport, refusal,
+                vertices, &through_index_list);
+        }
+        if (refusal != nullptr) {
+            unimplemented(api, refusal);
+            return E_NOTIMPL;
+        }
+        if (pso.vertex_cull.vertex_msl.empty() || !through_index_list) {
+            unimplemented(api, "the cull distances of a vertex shader "
+                               "whose outputs pass C cannot draw");
+            return E_NOTIMPL;
+        }
+    } else if (per_vertex != 0 || vi_replay) {
+        // GetAttributeAtVertex: the captured vertices are drawn
+        // NON-indexed through the assembled primitives' record ids (D3D's
+        // vertex order, an odd strip triangle n, n + 2, n + 1), each
+        // vertex carrying its primitive's copies of the registers.
+        const auto container = ::vitreo::graphics::parse_dxbc(
+            pso.vs.bytecode.data(), pso.vs.bytecode.size());
+        bool viewport = false;
+        bool through = false;
+        const char* refusal = nullptr;
+        pso.per_vertex_msl =
+            passthrough_for(container, 0, 0, /*dense=*/true, viewport,
+                            refusal, per_vertex_primitive, &through,
+                            nullptr, per_vertex, /*force_index_list=*/true);
+        pso.per_vertex_primitive = per_vertex_primitive;
+        // The clipper counts over the captured records (count_clip).
+        pso.lowered_clip[0] = ::vitreo::graphics::stats_clip_layout_of(
+            container.output_signature, pso.capture_registers, 0);
+        if (refusal != nullptr) {
+            unimplemented(api, refusal);
+            return E_NOTIMPL;
+        }
+        if (pso.per_vertex_msl.empty() || !through) {
+            unimplemented(api, "GetAttributeAtVertex: the vertex shader's "
+                               "outputs cannot be passed through");
+            return E_NOTIMPL;
+        }
+    }
+    return S_OK;
+}
+
+/// lower_shader_stages: the vertex capture the lowered stages read.
+u32 lower_vertex_capture(PipelineState& pso, const char* api) {
+    CompiledShader captured;
+    ::vitreo::graphics::DxbcTranslationOptions capture_options{};
+    capture_options.view_id = pso.view_id;
+    {
+        const auto container = ::vitreo::graphics::parse_dxbc(pso.vs.bytecode.data(),
+                                                     pso.vs.bytecode.size());
+        guard_flat_stage(container, capture_options);
+    }
+    capture_options.capture_vertex_outputs_to_buffer = true;
+    FlatCompiled capture =
+        compile_flat(pso.vs.bytecode, ::vitreo::graphics::ShaderStage::Vertex,
+                     capture_options, captured, api, pso.root.get());
+    if (capture.hr != S_OK) return fail_lower(capture, api);
+    if (!capture.spirv.captures_vertex_outputs ||
+        capture.spirv.capture_registers.empty()) {
+        unimplemented(api, "the vertex shader cannot be captured");
+        return E_NOTIMPL;
+    }
+    pso.capture_msl = std::move(captured.msl);
+    pso.capture_registers = capture.spirv.capture_registers;
+    pso.capture_math = captured.math_mode;
+    return S_OK;
+}
+
+/// lower_shader_stages: the hull and domain shaders.
+u32 lower_tessellation_stages(Frontend& frontend, const Frontend::PipelineSource& src,
+                              PipelineState& pso, bool geometry,
+                              const RasterPassRequest& raster_request,
+                              const char* api) {
+    std::vector<u8> hull_bytes;
+    std::vector<u8> domain_bytes;
+    if (u32 error = read_lowered_stage(frontend, src.hs, hull_bytes, api); error != S_OK) {
+        return error;
+    }
+    if (u32 error = read_lowered_stage(frontend, src.ds, domain_bytes, api); error != S_OK) {
+        return error;
+    }
+    ::vitreo::graphics::DxbcTranslationOptions hull_options{};
+    hull_options.view_id = pso.view_id;
+    {
+        const auto container =
+            ::vitreo::graphics::parse_dxbc(hull_bytes.data(), hull_bytes.size());
+        guard_flat_stage(container, hull_options);
+    }
+    hull_options.emulate_tessellation = true;
+    hull_options.domain_to_compute = true;
+    hull_options.gs_input_record_registers = pso.capture_registers;
+    FlatCompiled lowered =
+        compile_flat(std::move(hull_bytes), ::vitreo::graphics::ShaderStage::Hull,
+                     hull_options, pso.tessellation.hull, api,
+                     pso.root.get());
+    if (lowered.hr != S_OK) return fail_lower(lowered, api);
+    if (!lowered.spirv.hs_lowered_to_compute) {
+        unimplemented(api, "the hull shader translated without its "
+                           "compute lowering");
+        return E_NOTIMPL;
+    }
+    ::vitreo::graphics::DxbcTranslationOptions domain_options{};
+    domain_options.view_id = pso.view_id;
+    {
+        const auto container =
+            ::vitreo::graphics::parse_dxbc(domain_bytes.data(), domain_bytes.size());
+        guard_flat_stage(container, domain_options);
+    }
+    domain_options.emulate_tessellation = true;
+    domain_options.domain_to_compute = true;
+    FlatCompiled domain_lowered = compile_flat(
+        std::move(domain_bytes), ::vitreo::graphics::ShaderStage::Domain,
+        domain_options, pso.tessellation.domain_stage, api,
+        pso.root.get());
+    if (domain_lowered.hr != S_OK) return fail_lower(domain_lowered, api);
+    // A domain shader may output nothing (a geometry shader after it
+    // then reads 0); its records are then empty.
+    if (!domain_lowered.spirv.ds_lowered_to_compute) {
+        unimplemented(api, "the domain shader translated without its "
+                           "compute lowering");
+        return E_NOTIMPL;
+    }
+    if (domain_lowered.spirv.tess_domain != lowered.spirv.tess_domain ||
+        domain_lowered.spirv.hs_output_control_points !=
+            lowered.spirv.hs_output_control_points) {
+        return refuse(E_INVALIDARG,
+                      "%s: the domain shader's domain %u / %u control points differ "
+                      "from the hull shader's %u / %u",
+                      api, domain_lowered.spirv.tess_domain,
+                      domain_lowered.spirv.hs_output_control_points,
+                      lowered.spirv.tess_domain, lowered.spirv.hs_output_control_points);
+    }
+    auto& program = pso.tessellation;
+    program.active = true;
+    program.tess_domain = lowered.spirv.tess_domain;
+    program.partitioning = lowered.spirv.tess_partitioning;
+    program.output_primitive = lowered.spirv.tess_output_primitive;
+    program.input_control_points = lowered.spirv.hs_input_control_points;
+    program.output_control_points = lowered.spirv.hs_output_control_points;
+    program.max_tess_factor = lowered.spirv.hs_max_tess_factor;
+    const auto patch_bound = ::vitreo::graphics::tess::tess_patch_bound(
+        program.tess_domain, program.partitioning, program.output_primitive,
+        program.max_tess_factor);
+    program.patch_points = patch_bound.points;
+    program.patch_indices = patch_bound.indices;
+    program.cp_record_vec4s = std::max(lowered.spirv.hs_cp_record_vec4s, 1u);
+    program.pc_record_vec4s = std::max(lowered.spirv.hs_pc_record_vec4s, 1u);
+    program.domain_records = domain_lowered.spirv.capture_registers;
+    {
+        const auto container = ::vitreo::graphics::parse_dxbc(
+            program.domain_stage.bytecode.data(),
+            program.domain_stage.bytecode.size());
+        pso.lowered_clip[0] = ::vitreo::graphics::stats_clip_layout_of(
+            container.output_signature, program.domain_records, 0);
+    }
+    if (!geometry) {
+        // Learn (CreateGeometryShaderWithStreamOutput): with no geometry
+        // shader, stream output captures the prior stage. A domain
+        // shader's outputs are those vertices. RasterizedStream 0 draws
+        // them through the passthrough already built for this pipeline.
+        // D3D12_SO_NO_RASTERIZED_STREAM and every other stream index
+        // leave the rasterizer unbound, so the domain shader then has
+        // no SV_Position requirement.
+        const bool raster_stream0 =
+            !pso.stream_output.active ||
+            pso.stream_output.rasterized_stream == 0;
+        if (raster_stream0) {
+            const auto container = ::vitreo::graphics::parse_dxbc(
+                program.domain_stage.bytecode.data(),
+                program.domain_stage.bytecode.size());
+            bool viewport = false;
+            const char* refusal = nullptr;
+            // The raster pass C reads the domain records through the
+            // tessellator's index list, as many triangles as it wrote.
+            RasterPassRequest tess_raster = raster_request;
+            tess_raster.source.gpu_primitive_limit = true;
+            if (u32 error = lower_raster_shape(pso, program.output_primitive == 1u   ? 1u
+                                         : program.output_primitive == 2u ? 2u
+                                                                          : 3u,
+                                         tess_raster, api);
+                error != S_OK) {
+                return error;
+            }
+            program.passthrough_msl = passthrough_for(
+                container, 0, 0, /*dense=*/true, viewport, refusal,
+                program.output_primitive == 1u   ? 1u
+                : program.output_primitive == 2u ? 2u
+                                                 : 3u,
+                &program.passthrough_through_index_list,
+                pso.raster.active ? &tess_raster : nullptr,
+                pso.ps.per_vertex_inputs);
+            if (refusal != nullptr) {
+                unimplemented(api, refusal);
+                return E_NOTIMPL;
+            }
+            if (program.passthrough_msl.empty()) {
+                // As for a geometry shader: the stage feeding the
+                // rasterizer must output SV_Position.
+                d3d12_diag("%s: the rasterized domain shader has no "
+                           "SV_Position -> E_INVALIDARG", api);
+                return E_INVALIDARG;
+            }
+        }
+        if (pso.stream_output.active) {
+            pso.stream_output.registers = program.domain_records;
+        }
+    }
+    return S_OK;
+}
+
+/// lower_shader_stages: the geometry shader.
+u32 lower_geometry_stage(Frontend& frontend, const Frontend::PipelineSource& src,
+                         PipelineState& pso, bool hull,
+                         const RasterPassRequest& raster_request, const char* api) {
+    std::vector<u8> bytes;
+    if (u32 error = read_lowered_stage(frontend, src.gs, bytes, api); error != S_OK) return error;
+    ::vitreo::graphics::DxbcTranslationOptions options{};
+    options.view_id = pso.view_id;
+    {
+        const auto container =
+            ::vitreo::graphics::parse_dxbc(bytes.data(), bytes.size());
+        guard_flat_stage(container, options);
+    }
+    options.emulate_geometry_with_compute = true;
+    options.gs_input_record_registers =
+        hull ? pso.tessellation.domain_records : pso.capture_registers;
+    FlatCompiled lowered =
+        compile_flat(std::move(bytes), ::vitreo::graphics::ShaderStage::Geometry,
+                     options, pso.geometry.kernel, api, pso.root.get());
+    if (lowered.hr != S_OK) return fail_lower(lowered, api);
+    if (!lowered.spirv.gs_lowered_to_compute) {
+        unimplemented(api, "the geometry shader translated without its "
+                           "compute lowering");
+        return E_NOTIMPL;
+    }
+    const u32 vertices = ::vitreo::graphics::gs_vertices_per_invocation(
+        lowered.spirv.gs_output_topology,
+        lowered.spirv.gs_max_output_vertices);
+    if (vertices == 0) {
+        unimplemented(api,
+                      "maxvertexcount cannot complete one output primitive");
+        return E_NOTIMPL;
+    }
+    const auto container = ::vitreo::graphics::parse_dxbc(
+        pso.geometry.kernel.bytecode.data(),
+        pso.geometry.kernel.bytecode.size());
+    bool viewport = false;
+    const char* refusal = nullptr;
+    const bool no_raster =
+        pso.stream_output.active &&
+        pso.stream_output.rasterized_stream == D3D12_SO_NO_RASTERIZED_STREAM;
+    const u32 raster_stream =
+        pso.stream_output.active && !no_raster
+            ? pso.stream_output.rasterized_stream
+            : 0u;
+    RasterPassRequest gs_raster = raster_request;
+    gs_raster.source.vertices_per_invocation = vertices;
+    if (u32 error = lower_raster_shape(pso, lowered.spirv.gs_output_topology == 1u   ? 1u
+                                 : lowered.spirv.gs_output_topology == 3u ? 2u
+                                                                          : 3u,
+                                 gs_raster, api);
+        error != S_OK) {
+        return error;
+    }
+    std::string passthrough =
+        passthrough_for(container, raster_stream, vertices, /*dense=*/false,
+                        viewport, refusal,
+                        lowered.spirv.gs_output_topology == 1u   ? 1u
+                        : lowered.spirv.gs_output_topology == 3u ? 2u
+                                                                 : 3u,
+                        nullptr, pso.raster.active ? &gs_raster : nullptr,
+                        pso.ps.per_vertex_inputs);
+    if (refusal != nullptr) {
+        unimplemented(api, refusal);
+        return E_NOTIMPL;
+    }
+    const u32 stream_mask = lowered.spirv.gs_stream_mask == 0
+                                ? 1u
+                                : lowered.spirv.gs_stream_mask;
+    // A stream that is rasterized needs an SV_Position. NO_RASTERIZED
+    // does not. A multi-stream shader rasterizing a stream other than
+    // 0 is E_INVALIDARG when that stream has outputs and no position.
+    if (!no_raster && passthrough.empty() &&
+        lowered.spirv.gs_output_registers != 0 &&
+        (stream_mask & (1u << raster_stream)) != 0 &&
+        (raster_stream != 0 || stream_mask == 1u)) {
+        // The rasterizer reads SV_Position from the last stage before
+        // it; D3D12 rejects a pipeline that rasterizes a stream without
+        // one (E_INVALIDARG), which is not a gap of this emulation.
+        d3d12_diag("%s: the rasterized geometry stream has no "
+                   "SV_Position -> E_INVALIDARG", api);
+        return E_INVALIDARG;
+    }
+    if (no_raster) passthrough.clear();
+    const u32 prim = lowered.spirv.gs_input_primitive;
+    const u32 type = pso.graphics.topology_type;
+    if (hull) {
+        const u32 produced = pso.tessellation.output_primitive == 1u   ? 1u
+                             : pso.tessellation.output_primitive == 2u ? 2u
+                                                                       : 3u;
+        const bool ok = prim == produced;
+        if (!ok) {
+            return refuse(E_INVALIDARG,
+                          "%s: the GS input primitive %u is not the tessellator's %u",
+                          api, prim, produced);
+        }
+    } else if ((type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT && prim != 1u) ||
+               (type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE && prim != 2u &&
+                prim != 4u) ||
+               (type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE && prim != 3u &&
+                prim != 6u) ||
+               type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_PATCH) {
+        return refuse(E_INVALIDARG,
+                      "%s: the GS input primitive %u does not match topology type %u",
+                      api, prim, type);
+    }
+    if (pso.root &&
+        !Frontend::root_covers(*pso.root, pso.geometry.kernel,
+                     D3D12_SHADER_VISIBILITY_GEOMETRY)) {
+        return refuse(E_INVALIDARG,
+                      "%s: the root signature does not cover the GS's bindings", api);
+    }
+    auto& program = pso.geometry;
+    program.active = true;
+    program.passthrough_msl = std::move(passthrough);
+    program.input_primitive = prim;
+    program.output_topology = lowered.spirv.gs_output_topology;
+    program.max_output_vertices = lowered.spirv.gs_max_output_vertices;
+    program.instance_count = std::max(1u, lowered.spirv.gs_instance_count);
+    program.stream_mask = stream_mask;
+    program.output_record_vec4s = lowered.spirv.gs_output_registers;
+    program.vertices_per_invocation = vertices;
+    // PIPELINE_STATISTICS clips each stream's expanded records, which
+    // hold the output registers in ascending order (gs_record_order).
+    std::vector<u32> record_registers;
+    for (const auto& element : container.output_signature) {
+        if (std::find(record_registers.begin(), record_registers.end(),
+                      element.register_num) == record_registers.end()) {
+            record_registers.push_back(element.register_num);
+        }
+    }
+    std::sort(record_registers.begin(), record_registers.end());
+    for (u32 stream = 0; stream < 4; ++stream) {
+        pso.lowered_clip[stream] = ::vitreo::graphics::stats_clip_layout_of(
+            container.output_signature, record_registers, stream);
+    }
+    (void)viewport;
+    return S_OK;
+}
+
+}  // namespace
 
 u32 Frontend::lower_shader_stages(const PipelineSource& src, PipelineState& pso,
                                   const char* api) {
@@ -3480,210 +4707,8 @@ u32 Frontend::lower_shader_stages(const PipelineSource& src, PipelineState& pso,
     raster_request.source.barycentrics = pso.ps.raster_barycentrics;
     raster_request.source.edges_in_buffer = pso.raster.ps.edges_in_buffer;
     raster_request.edge_kernels = &pso.raster.edge_kernel_msl;
-    const auto raster_shape = [&](u32 vertices, RasterPassRequest& request) -> u32 {
-        if (!pso.raster.active) return S_OK;
-        if (vertices < 1 || vertices > 3) {
-            return refuse(E_INVALIDARG,
-                          "%s: raster emulation of a primitive of %u vertices (topology "
-                          "type %u)",
-                          api, vertices, pso.graphics.topology_type);
-        }
-        if (vertices < 3 && pso.raster.ps.mode == graphics::RasterEmulationMode::Conservative) {
-            // Measured: the runtime refuses conservative rasterization of
-            // a geometry shader's or a domain shader's lines (and of IA
-            // lines and points, raster_state_valid).
-            d3d12_diag("%s: conservative rasterization of lines or points", api);
-            return E_INVALIDARG;
-        }
-        float width = 1.0f;
-        request.source.primitive =
-            raster_primitive_for(pso.graphics, pso.raster.ps.mode, vertices, width);
-        request.source.primitive_vertices = vertices;
-        request.source.line_width = width;
-        pso.raster.primitive = request.source.primitive;
-        return S_OK;
-    };
     if (!hull && !geometry) {
-        // Vertex-shader stream output captures that shader's outputs. There
-        // is no geometry or hull stage to lower. A raster-emulated pipeline
-        // captures them for its pass C, and so does a vertex shader that
-        // writes SV_CullDistance (PipelineState::vertex_cull).
-        {
-            const auto container = graphics::parse_dxbc(
-                pso.vs.bytecode.data(), pso.vs.bytecode.size());
-            pso.vertex_cull.active = std::any_of(
-                container.output_signature.begin(),
-                container.output_signature.end(), [](const auto& element) {
-                    return element.system_value_type == D3D_NAME_CULL_DISTANCE;
-                });
-        }
-        const u32 per_vertex = pso.ps.per_vertex_inputs;
-        // ViewInstancingTier 3 with a vertex shader that does not read
-        // SV_ViewID: it runs once (a capture), and each view draws the
-        // captured vertices through the pass-through (per_vertex_msl, with
-        // no per-vertex copies).
-        const bool vi_replay = pso.vi_first == kViRaster &&
-                               pso.graphics.topology_type != D3D12_PRIMITIVE_TOPOLOGY_TYPE_PATCH;
-        if (!pso.stream_output.active && !pso.raster.active && per_vertex == 0 &&
-            !vi_replay && !pso.vertex_cull.active) {
-            return S_OK;
-        }
-        if (pso.vertex_cull.active && (per_vertex != 0 || vi_replay) && !pso.raster.active) {
-            // Both draw the capture through one pass-through of their own.
-            unimplemented(api, "a vertex shader writing SV_CullDistance with "
-                               "GetAttributeAtVertex or view instancing tier 3");
-            return E_NOTIMPL;
-        }
-        // With vertex-shader stream output, the draw records the streams
-        // first and then rasterizes stream 0 through the pass-through (or
-        // pass C) below, from a capture of its own.
-        const u32 per_vertex_primitive =
-            pso.graphics.topology_type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT  ? 1u
-            : pso.graphics.topology_type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE ? 2u
-            : pso.graphics.topology_type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE
-                ? 3u
-                : 0u;
-        if (per_vertex != 0 && !pso.raster.active && per_vertex_primitive == 0) {
-            // PATCH without a hull shader
-            return refuse(E_INVALIDARG,
-                          "%s: GetAttributeAtVertex with topology type %u and no hull shader",
-                          api, pso.graphics.topology_type);
-        }
-        if (u32 error = raster_shape(per_vertex_primitive, raster_request);
-            error != S_OK) {
-            return error;
-        }
-        graphics::DxbcTranslationOptions options{};
-        options.view_id = pso.view_id;
-        {
-            const auto parsed = graphics::parse_dxbc(pso.vs.bytecode.data(),
-                                                     pso.vs.bytecode.size());
-            guard_flat_stage(parsed, options);
-        }
-        options.capture_vertex_outputs_to_buffer = true;
-        CompiledShader captured;
-        FlatCompiled built =
-            compile_flat(pso.vs.bytecode, graphics::ShaderStage::Vertex, options,
-                         captured, api, pso.root.get());
-        if (built.hr != S_OK) {
-            if (!built.unimplemented_case.empty()) {
-                unimplemented(api, built.unimplemented_case.c_str());
-            }
-            return built.hr;
-        }
-        if (!built.spirv.captures_vertex_outputs ||
-            built.spirv.capture_registers.empty()) {
-            unimplemented(api, "the vertex shader cannot be captured");
-            return E_NOTIMPL;
-        }
-        pso.capture_msl = std::move(captured.msl);
-        pso.capture_registers = built.spirv.capture_registers;
-        pso.capture_math = captured.math_mode;
-        pso.stream_output.registers = pso.capture_registers;
-        if (pso.raster.active) {
-            // Pass C reads the captured records through the draw's
-            // primitive-assembled record ids.
-            const auto container = graphics::parse_dxbc(
-                pso.vs.bytecode.data(), pso.vs.bytecode.size());
-            std::vector<u32> registers;
-            for (const auto& element : container.output_signature) {
-                if (std::find(registers.begin(), registers.end(),
-                              element.register_num) == registers.end()) {
-                    registers.push_back(element.register_num);
-                }
-            }
-            std::sort(registers.begin(), registers.end());
-            bool viewport = false;
-            const char* refusal = nullptr;
-            pso.raster.clip = graphics::stats_clip_layout_of(
-                container.output_signature, pso.capture_registers, 0);
-            if (registers == pso.capture_registers) {
-                pso.raster.vertex_msl =
-                    passthrough_for(container, 0, 0, /*dense=*/false, viewport,
-                                    refusal, 0, nullptr, &raster_request,
-                                    per_vertex);
-            }
-            if (refusal != nullptr) {
-                unimplemented(api, refusal);
-                return E_NOTIMPL;
-            }
-            if (pso.raster.vertex_msl.empty()) {
-                unimplemented(api, "the vertex shader's outputs cannot be "
-                                   "drawn by the raster emulation");
-                return E_NOTIMPL;
-            }
-        } else if (pso.vertex_cull.active) {
-            // Pass C reads the records through the draw's list of assembled
-            // record ids, a whole primitive of the PSO's topology type at a
-            // time, and culls it (generate_gs_passthrough_vertex_msl,
-            // records_through_index_list).
-            const u32 type = pso.graphics.topology_type;
-            const u32 vertices =
-                type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT  ? 1u
-                : type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE ? 2u
-                : type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE ? 3u
-                                                                 : 0u;
-            if (vertices == 0) {
-                return refuse(E_INVALIDARG,
-                              "%s: SV_CullDistance with topology type %u and no hull shader",
-                              api, type);
-            }
-            const auto container = graphics::parse_dxbc(
-                pso.vs.bytecode.data(), pso.vs.bytecode.size());
-            std::vector<u32> registers;
-            for (const auto& element : container.output_signature) {
-                if (std::find(registers.begin(), registers.end(),
-                              element.register_num) == registers.end()) {
-                    registers.push_back(element.register_num);
-                }
-            }
-            std::sort(registers.begin(), registers.end());
-            bool viewport = false;
-            const char* refusal = nullptr;
-            bool through_index_list = false;
-            if (registers == pso.capture_registers) {
-                pso.vertex_cull.vertex_msl = passthrough_for(
-                    container, 0, 0, /*dense=*/true, viewport, refusal,
-                    vertices, &through_index_list);
-            }
-            if (refusal != nullptr) {
-                unimplemented(api, refusal);
-                return E_NOTIMPL;
-            }
-            if (pso.vertex_cull.vertex_msl.empty() || !through_index_list) {
-                unimplemented(api, "the cull distances of a vertex shader "
-                                   "whose outputs pass C cannot draw");
-                return E_NOTIMPL;
-            }
-        } else if (per_vertex != 0 || vi_replay) {
-            // GetAttributeAtVertex: the captured vertices are drawn
-            // NON-indexed through the assembled primitives' record ids (D3D's
-            // vertex order, an odd strip triangle n, n + 2, n + 1), each
-            // vertex carrying its primitive's copies of the registers.
-            const auto container = graphics::parse_dxbc(
-                pso.vs.bytecode.data(), pso.vs.bytecode.size());
-            bool viewport = false;
-            bool through = false;
-            const char* refusal = nullptr;
-            pso.per_vertex_msl =
-                passthrough_for(container, 0, 0, /*dense=*/true, viewport,
-                                refusal, per_vertex_primitive, &through,
-                                nullptr, per_vertex, /*force_index_list=*/true);
-            pso.per_vertex_primitive = per_vertex_primitive;
-            // The clipper counts over the captured records (count_clip).
-            pso.lowered_clip[0] = graphics::stats_clip_layout_of(
-                container.output_signature, pso.capture_registers, 0);
-            if (refusal != nullptr) {
-                unimplemented(api, refusal);
-                return E_NOTIMPL;
-            }
-            if (pso.per_vertex_msl.empty() || !through) {
-                unimplemented(api, "GetAttributeAtVertex: the vertex shader's "
-                                   "outputs cannot be passed through");
-                return E_NOTIMPL;
-            }
-        }
-        return S_OK;
+        return lower_vertex_stage_only(pso, raster_request, api);
     }
     // A tessellated pipeline's primitive topology type is PATCH.
     if (hull &&
@@ -3692,310 +4717,21 @@ u32 Frontend::lower_shader_stages(const PipelineSource& src, PipelineState& pso,
                       api, pso.graphics.topology_type);
     }
 
-    const auto fail_lower = [&](const FlatCompiled& built) {
-        if (!built.unimplemented_case.empty()) {
-            unimplemented(api, built.unimplemented_case.c_str());
-        }
-        return built.hr;
-    };
-    const auto read_stage = [&](GuestAddr bytecode, std::vector<u8>& bytes) {
-        if (u32 error = read_shader_bytes(bytecode, bytes); error != S_OK) {
-            return error;
-        }
-        if (bytes.empty()) {
-            return refuse(E_INVALIDARG, "%s: a lowered stage has no bytecode", api);
-        }
-        return static_cast<u32>(S_OK);
-    };
-
-    CompiledShader captured;
-    graphics::DxbcTranslationOptions capture_options{};
-    capture_options.view_id = pso.view_id;
-    {
-        const auto container = graphics::parse_dxbc(pso.vs.bytecode.data(),
-                                                     pso.vs.bytecode.size());
-        guard_flat_stage(container, capture_options);
-    }
-    capture_options.capture_vertex_outputs_to_buffer = true;
-    FlatCompiled capture =
-        compile_flat(pso.vs.bytecode, graphics::ShaderStage::Vertex,
-                     capture_options, captured, api, pso.root.get());
-    if (capture.hr != S_OK) return fail_lower(capture);
-    if (!capture.spirv.captures_vertex_outputs ||
-        capture.spirv.capture_registers.empty()) {
-        unimplemented(api, "the vertex shader cannot be captured");
-        return E_NOTIMPL;
-    }
-    pso.capture_msl = std::move(captured.msl);
-    pso.capture_registers = capture.spirv.capture_registers;
-    pso.capture_math = captured.math_mode;
+    if (u32 error = lower_vertex_capture(pso, api); error != S_OK) return error;
 
     if (hull) {
-        std::vector<u8> hull_bytes;
-        std::vector<u8> domain_bytes;
-        if (u32 error = read_stage(src.hs, hull_bytes); error != S_OK) {
+        if (u32 error = lower_tessellation_stages(*this, src, pso, geometry,
+                                                  raster_request, api);
+            error != S_OK) {
             return error;
-        }
-        if (u32 error = read_stage(src.ds, domain_bytes); error != S_OK) {
-            return error;
-        }
-        graphics::DxbcTranslationOptions hull_options{};
-        hull_options.view_id = pso.view_id;
-        {
-            const auto container =
-                graphics::parse_dxbc(hull_bytes.data(), hull_bytes.size());
-            guard_flat_stage(container, hull_options);
-        }
-        hull_options.emulate_tessellation = true;
-        hull_options.domain_to_compute = true;
-        hull_options.gs_input_record_registers = pso.capture_registers;
-        FlatCompiled lowered =
-            compile_flat(std::move(hull_bytes), graphics::ShaderStage::Hull,
-                         hull_options, pso.tessellation.hull, api,
-                         pso.root.get());
-        if (lowered.hr != S_OK) return fail_lower(lowered);
-        if (!lowered.spirv.hs_lowered_to_compute) {
-            unimplemented(api, "the hull shader translated without its "
-                               "compute lowering");
-            return E_NOTIMPL;
-        }
-        graphics::DxbcTranslationOptions domain_options{};
-        domain_options.view_id = pso.view_id;
-        {
-            const auto container =
-                graphics::parse_dxbc(domain_bytes.data(), domain_bytes.size());
-            guard_flat_stage(container, domain_options);
-        }
-        domain_options.emulate_tessellation = true;
-        domain_options.domain_to_compute = true;
-        FlatCompiled domain_lowered = compile_flat(
-            std::move(domain_bytes), graphics::ShaderStage::Domain,
-            domain_options, pso.tessellation.domain_stage, api,
-            pso.root.get());
-        if (domain_lowered.hr != S_OK) return fail_lower(domain_lowered);
-        // A domain shader may output nothing (a geometry shader after it
-        // then reads 0); its records are then empty.
-        if (!domain_lowered.spirv.ds_lowered_to_compute) {
-            unimplemented(api, "the domain shader translated without its "
-                               "compute lowering");
-            return E_NOTIMPL;
-        }
-        if (domain_lowered.spirv.tess_domain != lowered.spirv.tess_domain ||
-            domain_lowered.spirv.hs_output_control_points !=
-                lowered.spirv.hs_output_control_points) {
-            return refuse(E_INVALIDARG,
-                          "%s: the domain shader's domain %u / %u control points differ "
-                          "from the hull shader's %u / %u",
-                          api, domain_lowered.spirv.tess_domain,
-                          domain_lowered.spirv.hs_output_control_points,
-                          lowered.spirv.tess_domain, lowered.spirv.hs_output_control_points);
-        }
-        auto& program = pso.tessellation;
-        program.active = true;
-        program.tess_domain = lowered.spirv.tess_domain;
-        program.partitioning = lowered.spirv.tess_partitioning;
-        program.output_primitive = lowered.spirv.tess_output_primitive;
-        program.input_control_points = lowered.spirv.hs_input_control_points;
-        program.output_control_points = lowered.spirv.hs_output_control_points;
-        program.max_tess_factor = lowered.spirv.hs_max_tess_factor;
-        program.cp_record_vec4s = std::max(lowered.spirv.hs_cp_record_vec4s, 1u);
-        program.pc_record_vec4s = std::max(lowered.spirv.hs_pc_record_vec4s, 1u);
-        program.domain_records = domain_lowered.spirv.capture_registers;
-        {
-            const auto container = graphics::parse_dxbc(
-                program.domain_stage.bytecode.data(),
-                program.domain_stage.bytecode.size());
-            pso.lowered_clip[0] = graphics::stats_clip_layout_of(
-                container.output_signature, program.domain_records, 0);
-        }
-        if (!geometry) {
-            // Learn (CreateGeometryShaderWithStreamOutput): with no geometry
-            // shader, stream output captures the prior stage. A domain
-            // shader's outputs are those vertices. RasterizedStream 0 draws
-            // them through the passthrough already built for this pipeline.
-            // D3D12_SO_NO_RASTERIZED_STREAM and every other stream index
-            // leave the rasterizer unbound, so the domain shader then has
-            // no SV_Position requirement.
-            const bool raster_stream0 =
-                !pso.stream_output.active ||
-                pso.stream_output.rasterized_stream == 0;
-            if (raster_stream0) {
-                const auto container = graphics::parse_dxbc(
-                    program.domain_stage.bytecode.data(),
-                    program.domain_stage.bytecode.size());
-                bool viewport = false;
-                const char* refusal = nullptr;
-                // The raster pass C reads the domain records through the
-                // tessellator's index list, as many triangles as it wrote.
-                RasterPassRequest tess_raster = raster_request;
-                tess_raster.source.gpu_primitive_limit = true;
-                if (u32 error = raster_shape(program.output_primitive == 1u   ? 1u
-                                             : program.output_primitive == 2u ? 2u
-                                                                              : 3u,
-                                             tess_raster);
-                    error != S_OK) {
-                    return error;
-                }
-                program.passthrough_msl = passthrough_for(
-                    container, 0, 0, /*dense=*/true, viewport, refusal,
-                    program.output_primitive == 1u   ? 1u
-                    : program.output_primitive == 2u ? 2u
-                                                     : 3u,
-                    &program.passthrough_through_index_list,
-                    pso.raster.active ? &tess_raster : nullptr,
-                    pso.ps.per_vertex_inputs);
-                if (refusal != nullptr) {
-                    unimplemented(api, refusal);
-                    return E_NOTIMPL;
-                }
-                if (program.passthrough_msl.empty()) {
-                    // As for a geometry shader: the stage feeding the
-                    // rasterizer must output SV_Position.
-                    d3d12_diag("%s: the rasterized domain shader has no "
-                               "SV_Position -> E_INVALIDARG", api);
-                    return E_INVALIDARG;
-                }
-            }
-            if (pso.stream_output.active) {
-                pso.stream_output.registers = program.domain_records;
-            }
         }
     }
 
     if (geometry) {
-        std::vector<u8> bytes;
-        if (u32 error = read_stage(src.gs, bytes); error != S_OK) return error;
-        graphics::DxbcTranslationOptions options{};
-        options.view_id = pso.view_id;
-        {
-            const auto container =
-                graphics::parse_dxbc(bytes.data(), bytes.size());
-            guard_flat_stage(container, options);
-        }
-        options.emulate_geometry_with_compute = true;
-        options.gs_input_record_registers =
-            hull ? pso.tessellation.domain_records : pso.capture_registers;
-        FlatCompiled lowered =
-            compile_flat(std::move(bytes), graphics::ShaderStage::Geometry,
-                         options, pso.geometry.kernel, api, pso.root.get());
-        if (lowered.hr != S_OK) return fail_lower(lowered);
-        if (!lowered.spirv.gs_lowered_to_compute) {
-            unimplemented(api, "the geometry shader translated without its "
-                               "compute lowering");
-            return E_NOTIMPL;
-        }
-        const u32 vertices = graphics::gs_vertices_per_invocation(
-            lowered.spirv.gs_output_topology,
-            lowered.spirv.gs_max_output_vertices);
-        if (vertices == 0) {
-            unimplemented(api,
-                          "maxvertexcount cannot complete one output primitive");
-            return E_NOTIMPL;
-        }
-        const auto container = graphics::parse_dxbc(
-            pso.geometry.kernel.bytecode.data(),
-            pso.geometry.kernel.bytecode.size());
-        bool viewport = false;
-        const char* refusal = nullptr;
-        const bool no_raster =
-            pso.stream_output.active &&
-            pso.stream_output.rasterized_stream == D3D12_SO_NO_RASTERIZED_STREAM;
-        const u32 raster_stream =
-            pso.stream_output.active && !no_raster
-                ? pso.stream_output.rasterized_stream
-                : 0u;
-        RasterPassRequest gs_raster = raster_request;
-        gs_raster.source.vertices_per_invocation = vertices;
-        if (u32 error = raster_shape(lowered.spirv.gs_output_topology == 1u   ? 1u
-                                     : lowered.spirv.gs_output_topology == 3u ? 2u
-                                                                              : 3u,
-                                     gs_raster);
+        if (u32 error = lower_geometry_stage(*this, src, pso, hull, raster_request, api);
             error != S_OK) {
             return error;
         }
-        std::string passthrough =
-            passthrough_for(container, raster_stream, vertices, /*dense=*/false,
-                            viewport, refusal,
-                            lowered.spirv.gs_output_topology == 1u   ? 1u
-                            : lowered.spirv.gs_output_topology == 3u ? 2u
-                                                                     : 3u,
-                            nullptr, pso.raster.active ? &gs_raster : nullptr,
-                            pso.ps.per_vertex_inputs);
-        if (refusal != nullptr) {
-            unimplemented(api, refusal);
-            return E_NOTIMPL;
-        }
-        const u32 stream_mask = lowered.spirv.gs_stream_mask == 0
-                                    ? 1u
-                                    : lowered.spirv.gs_stream_mask;
-        // A stream that is rasterized needs an SV_Position. NO_RASTERIZED
-        // does not. A multi-stream shader rasterizing a stream other than
-        // 0 is E_INVALIDARG when that stream has outputs and no position.
-        if (!no_raster && passthrough.empty() &&
-            lowered.spirv.gs_output_registers != 0 &&
-            (stream_mask & (1u << raster_stream)) != 0 &&
-            (raster_stream != 0 || stream_mask == 1u)) {
-            // The rasterizer reads SV_Position from the last stage before
-            // it; D3D12 rejects a pipeline that rasterizes a stream without
-            // one (E_INVALIDARG), which is not a gap of this emulation.
-            d3d12_diag("%s: the rasterized geometry stream has no "
-                       "SV_Position -> E_INVALIDARG", api);
-            return E_INVALIDARG;
-        }
-        if (no_raster) passthrough.clear();
-        const u32 prim = lowered.spirv.gs_input_primitive;
-        const u32 type = pso.graphics.topology_type;
-        if (hull) {
-            const u32 produced = pso.tessellation.output_primitive == 1u   ? 1u
-                                 : pso.tessellation.output_primitive == 2u ? 2u
-                                                                           : 3u;
-            const bool ok = prim == produced;
-            if (!ok) {
-                return refuse(E_INVALIDARG,
-                              "%s: the GS input primitive %u is not the tessellator's %u",
-                              api, prim, produced);
-            }
-        } else if ((type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT && prim != 1u) ||
-                   (type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE && prim != 2u &&
-                    prim != 4u) ||
-                   (type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE && prim != 3u &&
-                    prim != 6u) ||
-                   type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_PATCH) {
-            return refuse(E_INVALIDARG,
-                          "%s: the GS input primitive %u does not match topology type %u",
-                          api, prim, type);
-        }
-        if (pso.root &&
-            !root_covers(*pso.root, pso.geometry.kernel,
-                         D3D12_SHADER_VISIBILITY_GEOMETRY)) {
-            return refuse(E_INVALIDARG,
-                          "%s: the root signature does not cover the GS's bindings", api);
-        }
-        auto& program = pso.geometry;
-        program.active = true;
-        program.passthrough_msl = std::move(passthrough);
-        program.input_primitive = prim;
-        program.output_topology = lowered.spirv.gs_output_topology;
-        program.max_output_vertices = lowered.spirv.gs_max_output_vertices;
-        program.instance_count = std::max(1u, lowered.spirv.gs_instance_count);
-        program.stream_mask = stream_mask;
-        program.output_record_vec4s = lowered.spirv.gs_output_registers;
-        program.vertices_per_invocation = vertices;
-        // PIPELINE_STATISTICS clips each stream's expanded records, which
-        // hold the output registers in ascending order (gs_record_order).
-        std::vector<u32> record_registers;
-        for (const auto& element : container.output_signature) {
-            if (std::find(record_registers.begin(), record_registers.end(),
-                          element.register_num) == record_registers.end()) {
-                record_registers.push_back(element.register_num);
-            }
-        }
-        std::sort(record_registers.begin(), record_registers.end());
-        for (u32 stream = 0; stream < 4; ++stream) {
-            pso.lowered_clip[stream] = graphics::stats_clip_layout_of(
-                container.output_signature, record_registers, stream);
-        }
-        (void)viewport;
     }
     if (hull && pso.root &&
         (!root_covers(*pso.root, pso.tessellation.hull,
@@ -4159,8 +4895,8 @@ u32 Frontend::finish_graphics_pipeline(PipelineState& pso, const char* api) {
         const u32 format = state.rtv_formats[index];
         if (index >= state.num_render_targets) continue;
         if (format != DXGI_FORMAT_UNKNOWN &&
-            graphics::pixel_format_from_dxgi(format) ==
-                graphics::PixelFormat::Unknown) {
+            ::vitreo::graphics::pixel_format_from_dxgi(format) ==
+                ::vitreo::graphics::PixelFormat::Unknown) {
             // Windows takes any format here, BC1 and TYPELESS included
             // (measured, a05 pso).
             char why[96];
@@ -4173,7 +4909,7 @@ u32 Frontend::finish_graphics_pipeline(PipelineState& pso, const char* api) {
     if (state.dsv_format != DXGI_FORMAT_UNKNOWN &&
         texture_format_for(state.dsv_format,
                            D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) ==
-            graphics::PixelFormat::Unknown) {
+            ::vitreo::graphics::PixelFormat::Unknown) {
         // Windows takes a colour DSVFormat too (measured, a05 pso).
         char why[96];
         std::snprintf(why, sizeof(why), "DSVFormat DXGI format %u has no Metal format",
@@ -4198,11 +4934,11 @@ u32 Frontend::finish_graphics_pipeline(PipelineState& pso, const char* api) {
     // bindable stream this layout has not claimed. A layout that needs
     // another stream fails: the slot is not dropped and it is not fetched
     // from a colliding index.
-    static_assert(graphics::BACKEND_MAX_VERTEX_BUFFERS ==
+    static_assert(::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS ==
                   D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT);
     state.slot_stream.fill(0xFF);
     state.stream_slot.fill(0xFF);
-    std::array<bool, graphics::BACKEND_MAX_VERTEX_BUFFERS> claimed{};
+    std::array<bool, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS> claimed{};
     d3d11::VertexLayoutPackingState packing{};
     // B5G6R5, B5G5R5A1, B4G4R4A4 and B8G8R8X8 have IA_VERTEX_BUFFER on
     // Windows (d3d12_a41_format_sweep) and no Metal vertex format: a layout
@@ -4238,7 +4974,7 @@ u32 Frontend::finish_graphics_pipeline(PipelineState& pso, const char* api) {
         element.aligned_offset = resolved;
         const u32 slot = element.input_slot;
         if (state.slot_stream[slot] != 0xFF) continue;
-        if (!graphics::vertex_stream_bindable(slot)) continue;
+        if (!::vitreo::graphics::vertex_stream_bindable(slot)) continue;
         state.slot_stream[slot] = static_cast<u8>(slot);
         state.stream_slot[slot] = static_cast<u8>(slot);
         claimed[slot] = true;
@@ -4248,9 +4984,9 @@ u32 Frontend::finish_graphics_pipeline(PipelineState& pso, const char* api) {
         const u32 slot = element.input_slot;
         if (state.slot_stream[slot] != 0xFF) continue;
         bool placed = false;
-        for (u32 stream = 0; stream < graphics::BACKEND_MAX_VERTEX_BUFFERS;
+        for (u32 stream = 0; stream < ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS;
              ++stream) {
-            if (!graphics::vertex_stream_bindable(stream)) break;
+            if (!::vitreo::graphics::vertex_stream_bindable(stream)) break;
             if (claimed[stream]) continue;
             state.slot_stream[slot] = static_cast<u8>(stream);
             state.stream_slot[stream] = static_cast<u8>(slot);
@@ -4292,9 +5028,9 @@ namespace {
 /// The vertex-pull form of one input element feeding v#@p reg
 /// (DxbcTranslationOptions::vertex_pull).
 bool vertex_pull_element_for(const InputElement& element, u32 reg,
-                             graphics::DxbcTranslationOptions& options) {
+                             ::vitreo::graphics::DxbcTranslationOptions& options) {
     if (reg >= options.vertex_pull.size()) return false;
-    graphics::VertexPullElement pulled{};
+    ::vitreo::graphics::VertexPullElement pulled{};
     if (!d3d11::vertex_pull_format(element.format, pulled)) return false;
     pulled.slot = static_cast<u8>(element.input_slot);
     pulled.offset = element.aligned_offset;
@@ -4312,19 +5048,19 @@ u32 Frontend::finish_mesh_pipeline(PipelineState& pso, const char* api) {
         // Pass C over the captured records: each uint4 of the record is a
         // register of a synthetic output signature (mesh_stage.hpp
         // CaptureRecord), in the same order.
-        std::vector<graphics::GsPassthroughOutput> outputs;
+        std::vector<::vitreo::graphics::GsPassthroughOutput> outputs;
         for (const auto& record : pso.mesh.ms_layout.capture) {
-            graphics::GsPassthroughOutput output{};
+            ::vitreo::graphics::GsPassthroughOutput output{};
             output.register_num = record.register_num;
             output.component_type = record.position ? 3u : record.component_type;
             output.is_position = record.position;
             output.component_system_values = record.system_values;
             outputs.push_back(output);
         }
-        graphics::RasterEmulationSource source{};
+        ::vitreo::graphics::RasterEmulationSource source{};
         source.gpu_primitive_limit = true;
         source.consecutive_records = true;
-        pso.raster.vertex_msl = graphics::generate_raster_emulation_vertex_msl(
+        pso.raster.vertex_msl = ::vitreo::graphics::generate_raster_emulation_vertex_msl(
             outputs, source, raster_varyings(pso.ps));
         if (pso.raster.vertex_msl.empty()) {
             unimplemented(api, "the mesh shader's outputs cannot be drawn by "
@@ -4332,12 +5068,12 @@ u32 Frontend::finish_mesh_pipeline(PipelineState& pso, const char* api) {
             return E_INVALIDARG;
         }
     }
-    graphics::last_pipeline_failure().clear();
+    ::vitreo::graphics::last_pipeline_failure().clear();
     auto pipeline = make_mesh_pipeline(pso, pso.mesh.ms.msl, pso.mesh.as.msl,
-                                       pso.ps.present ? pso.ps.msl : std::string(),
+                                       pso.ps.present ? pso.ps.msl.str() : std::string(),
                                        pso.serial);
     if (!pipeline) {
-        const std::string& why = graphics::last_pipeline_failure();
+        const std::string& why = ::vitreo::graphics::last_pipeline_failure();
         unimplemented(api, ("a mesh pipeline Metal refuses: " +
                             (why.empty() ? std::string("no backend reason") : why))
                                .c_str());
@@ -4347,35 +5083,35 @@ u32 Frontend::finish_mesh_pipeline(PipelineState& pso, const char* api) {
     return S_OK;
 }
 
-std::unique_ptr<graphics::BackendPipeline> Frontend::make_mesh_pipeline(
+std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_mesh_pipeline(
     const PipelineState& pso, const std::string& ms_msl, const std::string& as_msl,
     const std::string& fragment_msl, u64 cache_key, int object, u32 payload_bytes) {
-    graphics::BackendMeshPipelineDesc desc{};
-    graphics::BackendPipelineDesc& render = desc.render;
+    ::vitreo::graphics::BackendMeshPipelineDesc desc{};
+    ::vitreo::graphics::BackendPipelineDesc& render = desc.render;
     render.vertex_shader_msl = ms_msl;
     render.vertex_math_mode = pso.mesh.ms.math_mode;
     render.fragment_shader_msl = fragment_msl;
     render.fragment_math_mode = pso.ps.math_mode;
-    render.vertex_entry_point = graphics::kMeshStageEntryPoint;
+    render.vertex_entry_point = ::vitreo::graphics::kMeshStageEntryPoint;
     render.fragment_entry_point = "main0";
-    apply_color_state(pso.graphics, render);
+    apply_color_state(pso.graphics, pso.ps.present, render);
     if (pso.mesh.ms_layout.raster_capture) {
         // The capture draws nothing: no fragment function, and it runs in
         // a pass of its own on the 1x1 capture target (capture_target).
-        graphics::BackendPipelineDesc plain{};
+        ::vitreo::graphics::BackendPipelineDesc plain{};
         plain.vertex_shader_msl = std::move(render.vertex_shader_msl);
         plain.vertex_math_mode = render.vertex_math_mode;
         plain.vertex_entry_point = render.vertex_entry_point;
-        plain.color_formats[0] = graphics::PixelFormat::RGBA8Unorm;
+        plain.color_formats[0] = ::vitreo::graphics::PixelFormat::RGBA8Unorm;
         plain.color_format = plain.color_formats[0];
         plain.sample_count = 1;
         render = std::move(plain);
     }
     render.cache_key = cache_key;
-    desc.mesh_entry_point = graphics::kMeshStageEntryPoint;
+    desc.mesh_entry_point = ::vitreo::graphics::kMeshStageEntryPoint;
     desc.threads_per_mesh_threadgroup = pso.mesh.ms_layout.thread_count();
     if (object < 0 ? pso.mesh.as.present : object != 0) {
-        desc.object_entry_point = graphics::kMeshStageEntryPoint;
+        desc.object_entry_point = ::vitreo::graphics::kMeshStageEntryPoint;
         desc.object_shader_msl = as_msl;
         desc.object_math_mode = pso.mesh.as.math_mode;
         desc.threads_per_object_threadgroup = pso.mesh.as_layout.thread_count();
@@ -4390,42 +5126,210 @@ std::unique_ptr<graphics::BackendPipeline> Frontend::make_mesh_pipeline(
     return pipeline;
 }
 
-graphics::BackendPipeline* Frontend::pipeline_variant(
+::vitreo::graphics::BackendPipeline* Frontend::pipeline_variant(
     PipelineState& pso,
-    const std::array<u32, graphics::BACKEND_MAX_VERTEX_BUFFERS>& strides,
+    const std::array<u32, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS>& strides,
     bool statistics) {
-    if (!statistics && pso.dynamic_variant) {
-        bool fits = true;
+    ensure_backend_built(pso);
+    // The draw's strides can come with the binding (dynamic_variant). Metal
+    // takes multiples of 4 there; at 0 every vertex and instance reads the
+    // element at the offset, which is what D3D's stride 0 means.
+    const auto fits_dynamic = [&] {
         for (u32 stream = 0; stream < strides.size(); ++stream) {
-            if ((pso.dynamic_stream_mask & (1u << stream)) != 0 &&
-                (strides[stream] == 0 || (strides[stream] & 3u) != 0)) {
-                fits = false;
+            if ((pso.dynamic_stream_mask & (1u << stream)) != 0 && (strides[stream] & 3u) != 0) {
+                return false;
             }
         }
-        if (fits) return pso.dynamic_variant.get();
-    }
+        return true;
+    };
     u64 key = 1469598103934665603ull;
     for (u32 stride : strides) key = (key ^ stride) * 1099511628211ull;
+    // What was made before is read without the lock, which another thread
+    // holds while it compiles.
+    if (!statistics) {
+        if (auto* const ready = pso.ready_dynamic.load(std::memory_order_acquire);
+            ready != nullptr && fits_dynamic()) {
+            return ready;
+        }
+    }
+    for (const auto* ready = pso.ready_variants.load(std::memory_order_acquire); ready != nullptr;
+         ready = ready->next) {
+        if (ready->key == key && ready->statistics == statistics) return ready->pipeline;
+    }
+    // Parallel-replay workers form variants of one pipeline at once.
+    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
+    if (!statistics && !pso.dynamic_variant && pso.dynamic_warm) {
+        const auto start = std::chrono::steady_clock::now();
+        pso.dynamic_variant = make_render_variant(pso, {}, false, true);
+        note_build_stall("a first draw", 1, start,
+                         pso.deferred ? pso.deferred->created : start);
+        pso.dynamic_warm = static_cast<bool>(pso.dynamic_variant);
+        pso.ready_dynamic.store(pso.dynamic_variant.get(), std::memory_order_release);
+    }
+    if (!statistics && pso.dynamic_variant && fits_dynamic()) return pso.dynamic_variant.get();
     auto& variants = statistics ? pso.statistics_variants : pso.variants;
     if (auto found = variants.find(key); found != variants.end()) {
         return found->second.get();
     }
-    graphics::frame_profile::Scope profile_compile(
-        graphics::frame_profile::Time::VariantCompile);
-    if (graphics::frame_profile::enabled()) {
-        graphics::frame_profile::add(graphics::frame_profile::Counter::VariantCompiles);
+    ::vitreo::graphics::frame_profile::Scope profile_compile(
+        ::vitreo::graphics::frame_profile::Time::VariantCompile);
+    if (::vitreo::graphics::frame_profile::enabled()) {
+        ::vitreo::graphics::frame_profile::add(::vitreo::graphics::frame_profile::Counter::VariantCompiles);
     }
+    // A refusal is remembered too: the draws that need it are skipped, not
+    // translated again one by one.
+    const auto start = std::chrono::steady_clock::now();
     auto pipeline = make_render_variant(pso, strides, statistics, false);
-    if (!pipeline) return nullptr;
-    graphics::BackendPipeline* raw = pipeline.get();
+    std::string where = "a first draw's strides";
+    for (u32 stream = 0; stream < strides.size(); ++stream) {
+        if ((pso.dynamic_stream_mask & (1u << stream)) == 0) continue;
+        where += (where.back() == 's' ? " " : "/") + std::to_string(strides[stream]);
+    }
+    note_build_stall(where.c_str(), 1, start, pso.deferred ? pso.deferred->created : start);
+    ::vitreo::graphics::BackendPipeline* raw = pipeline.get();
+    variants.emplace(key, std::move(pipeline));
+    pso.ready_storage.push_back(
+        {key, statistics, raw, pso.ready_variants.load(std::memory_order_relaxed)});
+    pso.ready_variants.store(&pso.ready_storage.back(), std::memory_order_release);
+    return raw;
+}
+
+::vitreo::graphics::BackendPipeline* Frontend::cull_decode_variant(PipelineState& pso) {
+    ensure_backend_built(pso);
+    // Parallel-replay workers form variants of one pipeline at once.
+    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
+    if (pso.vertex_cull.decode_pipeline) return pso.vertex_cull.decode_pipeline.get();
+    if (pso.vertex_cull.decode_refused.load(std::memory_order_relaxed)) return nullptr;
+    pso.vertex_cull.decode_pipeline =
+        make_render_variant(pso, {}, false, false, 3u, false, true);
+    if (!pso.vertex_cull.decode_pipeline) {
+        pso.vertex_cull.decode_refused.store(true, std::memory_order_relaxed);
+        return nullptr;
+    }
+    return pso.vertex_cull.decode_pipeline.get();
+}
+
+::vitreo::graphics::BackendPipeline* Frontend::cull_index_variant(PipelineState& pso) {
+    ensure_backend_built(pso);
+    // Parallel-replay workers form variants of one pipeline at once.
+    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
+    if (pso.vertex_cull.index_pipeline) return pso.vertex_cull.index_pipeline.get();
+    if (pso.vertex_cull.index_refused.load(std::memory_order_relaxed)) return nullptr;
+    // The shader pulls its inputs at the strides in the pull table: one
+    // pipeline serves every stride.
+    pso.vertex_cull.index_pipeline = make_render_variant(pso, {}, false, false, 3u, true);
+    if (!pso.vertex_cull.index_pipeline) {
+        pso.vertex_cull.index_refused.store(true, std::memory_order_relaxed);
+        return nullptr;
+    }
+    return pso.vertex_cull.index_pipeline.get();
+}
+
+::vitreo::graphics::BackendPipeline* Frontend::corner_variant(
+    PipelineState& pso, u32 corner_vertices, bool share_peers, bool pad_peers) {
+    ensure_backend_built(pso);
+    // Parallel-replay workers form variants of one pipeline at once.
+    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
+    if (pso.vertex_cull.corner_refused) return nullptr;
+    // The shader pulls its inputs at the strides in the pull table: one
+    // pipeline serves every stride.
+    const u64 key = corner_vertices | (share_peers ? (u64{1} << 32) : 0u) |
+                    (pad_peers ? (u64{1} << 33) : 0u);
+    auto& variants = pso.vertex_cull.corner_variants;
+    if (auto found = variants.find(key); found != variants.end()) {
+        return found->second.get();
+    }
+    ::vitreo::graphics::frame_profile::Scope profile_compile(
+        ::vitreo::graphics::frame_profile::Time::VariantCompile);
+    if (::vitreo::graphics::frame_profile::enabled()) {
+        ::vitreo::graphics::frame_profile::add(::vitreo::graphics::frame_profile::Counter::VariantCompiles);
+    }
+    std::unique_ptr<::vitreo::graphics::BackendPipeline> pipeline;
+    // Padding shifts Metal's primitive IDs. PSOs that observe them must
+    // keep the original triangle stream.
+    if (share_peers && pad_peers && pso.ps.reads_primitive_id) {
+        variants.emplace(key, nullptr);
+        return nullptr;
+    }
+    pipeline = make_render_variant(pso, {}, false, false, corner_vertices,
+                                   false, false, false, share_peers, pad_peers);
+    if (pipeline && share_peers && !pad_peers &&
+        !pso.vertex_cull.instance_invariant.load(std::memory_order_relaxed)) {
+        pso.vertex_cull.peer_cull_active.store(true, std::memory_order_relaxed);
+    }
+    if (!pipeline && !share_peers) {
+        pso.vertex_cull.corner_refused = true;
+        return nullptr;
+    }
+    ::vitreo::graphics::BackendPipeline* raw = pipeline.get();
     variants.emplace(key, std::move(pipeline));
     return raw;
 }
 
-std::unique_ptr<graphics::BackendPipeline> Frontend::make_render_variant(
+::vitreo::graphics::BackendPipeline* Frontend::native_instance_cull_variant(PipelineState& pso) {
+    ensure_backend_built(pso);
+    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
+    auto& cull = pso.vertex_cull;
+    if (cull.native_instance_refused) return nullptr;
+    if (!cull.native_instance_pipeline) {
+        cull.native_instance_pipeline = make_render_variant(pso, {}, false, false, 0u,
+                                                             false, false, true);
+        cull.native_instance_refused = !cull.native_instance_pipeline;
+    }
+    return cull.native_instance_pipeline.get();
+}
+
+std::pair<::vitreo::graphics::BackendPipeline*, ::vitreo::graphics::BackendPipeline*>
+Frontend::instance_cull_variants(PipelineState& pso, bool indirect) {
+    ensure_backend_built(pso);
+    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
+    auto& cull = pso.vertex_cull;
+    auto& refused = indirect ? cull.instance_indirect_refused : cull.instance_prepass_refused;
+    auto& producer_pipeline = indirect ? cull.instance_args_pipeline : cull.instance_prepass_pipeline;
+    auto& consumer_pipeline = indirect ? cull.instance_survivor_pipeline : cull.instance_flags_pipeline;
+    if (refused) return {};
+    if (!producer_pipeline) {
+        if (indirect && pso.ps.present) {
+            const auto fragment = ::vitreo::graphics::parse_dxbc(pso.ps.bytecode.data(), pso.ps.bytecode.size());
+            if (!fragment.has_input_signature || pso.ps.reads_primitive_id ||
+                std::any_of(fragment.input_signature.begin(), fragment.input_signature.end(),
+                    [](const auto& input) {
+                        return input.system_value_type == D3D_NAME_CULL_DISTANCE;
+                    })) {
+                refused = true;
+                return {};
+            }
+        }
+        auto producer = make_render_variant(pso, {}, false, false, 3u,
+            false, false, false, false, false,
+            indirect ? InstanceCullPass::ProduceArgs : InstanceCullPass::Produce);
+        auto consumer = producer ? make_render_variant(pso, {}, false, false, indirect ? 0u : 3u,
+            false, false, indirect, false, false,
+            indirect ? InstanceCullPass::ConsumeArgs : InstanceCullPass::Consume) : nullptr;
+        if (!producer || !consumer) {
+            refused = true;
+            return {};
+        }
+        producer_pipeline = std::move(producer);
+        consumer_pipeline = std::move(consumer);
+    }
+    return {producer_pipeline.get(), consumer_pipeline.get()};
+}
+
+std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_render_variant(
     PipelineState& pso,
-    const std::array<u32, graphics::BACKEND_MAX_VERTEX_BUFFERS>& strides,
-    bool statistics, bool dynamic) {
+    const std::array<u32, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS>& strides,
+    bool statistics, bool dynamic, u32 corner_vertices, bool cull_index, bool cull_decode,
+    bool native_instance_cull, bool share_cull_peers, bool pad_cull_peers,
+    InstanceCullPass instance_cull) {
+    const bool produce_args = instance_cull == InstanceCullPass::ProduceArgs;
+    const bool consume_args = instance_cull == InstanceCullPass::ConsumeArgs;
+    const bool instance_producer = instance_cull == InstanceCullPass::Produce || produce_args;
+    const bool instance_consumer = instance_cull == InstanceCullPass::Consume;
+    if ((cull_index || cull_decode) && corner_vertices != 3) return nullptr;
+    const bool prove_instance_cull = corner_vertices == 3 && !cull_index && !cull_decode &&
+                                    switches::d3d12::use_native_instance_cull(~0u);
+    const bool cull_shader = corner_vertices != 0 || native_instance_cull;
     u64 key = 1469598103934665603ull;
     for (u32 stride : strides) key = (key ^ stride) * 1099511628211ull;
     const GraphicsState& state = pso.graphics;
@@ -4437,17 +5341,17 @@ std::unique_ptr<graphics::BackendPipeline> Frontend::make_render_variant(
         ~ViewIdScope() { slot = saved; }
     } view_scope{build_scratch().view_id, build_scratch().view_id};
     build_scratch().view_id = pso.view_id;
-    graphics::BackendPipelineDesc desc{};
+    ::vitreo::graphics::BackendPipelineDesc desc{};
     // The vertex attributes: each input element matched to the vertex
     // shader's input register by semantic (D3D12_INPUT_ELEMENT_DESC), and
     // the translated shader specialised to the element's storage type.
-    graphics::DxbcTranslationOptions vs_options{};
+    ::vitreo::graphics::DxbcTranslationOptions vs_options{};
     vs_options.view_id = pso.view_id;
     vs_options.guard_buffer_bounds = true;
     vs_options.uavs_in_every_stage = true;  // D3D12: UAVs in all stages
     vs_options.vertex_cull_distances_culled_by_caller = true;
     bool specialize = false;
-    std::array<unsigned, graphics::BACKEND_MAX_VERTEX_BUFFERS> inferred{};
+    std::array<unsigned, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS> inferred{};
     for (const InputElement& element : state.input_layout) {
         const CompiledShader::Input* input = nullptr;
         for (const auto& candidate : pso.vs.inputs) {
@@ -4459,16 +5363,27 @@ std::unique_ptr<graphics::BackendPipeline> Frontend::make_render_variant(
         }
         // An element the shader does not read is fetched by nothing.
         if (input == nullptr) continue;
-        if (state.vertex_pulling) {
+        if (state.vertex_pulling || cull_shader) {
             // The shader fetches it itself (vertex_pull_element_for).
             if (!vertex_pull_element_for(element, input->register_num,
                                          vs_options)) {
+                if (corner_vertices != 0) {
+                    static std::atomic<u32> logged{0};
+                    if (logged.fetch_add(1, std::memory_order_relaxed) < 8) {
+                        std::fprintf(stderr,
+                                     "[d3d12] cull-in-draw variant refused (capture "
+                                     "path kept): input %s%u format %u cannot be "
+                                     "pulled\n",
+                                     element.semantic.c_str(), element.semantic_index,
+                                     element.format);
+                    }
+                }
                 return nullptr;
             }
             specialize = true;
             continue;
         }
-        graphics::BackendVertexAttribute attribute{};
+        ::vitreo::graphics::BackendVertexAttribute attribute{};
         attribute.shader_location = input->register_num;
         attribute.offset = element.aligned_offset;
         attribute.buffer_index = state.slot_stream[element.input_slot];
@@ -4477,11 +5392,11 @@ std::unique_ptr<graphics::BackendPipeline> Frontend::make_render_variant(
             d3d11::vertex_storage_component_type(element.format);
         attribute.shader_component_type =
             input->component_type == 1u
-                ? graphics::BackendVertexComponentType::UInt
+                ? ::vitreo::graphics::BackendVertexComponentType::UInt
                 : input->component_type == 2u
-                      ? graphics::BackendVertexComponentType::SInt
-                      : graphics::BackendVertexComponentType::Float;
-        if (attribute.format == graphics::BackendVertexFormat::UInt1010102 &&
+                      ? ::vitreo::graphics::BackendVertexComponentType::SInt
+                      : ::vitreo::graphics::BackendVertexComponentType::Float;
+        if (attribute.format == ::vitreo::graphics::BackendVertexFormat::UInt1010102 &&
             attribute.shader_location < 32) {
             vs_options.vertex_input_unpack_uint1010102 |=
                 1u << attribute.shader_location;
@@ -4493,10 +5408,10 @@ std::unique_ptr<graphics::BackendPipeline> Frontend::make_render_variant(
             specialize = true;
             vs_options.vertex_input_component_types[attribute.shader_location] =
                 attribute.storage_component_type ==
-                        graphics::BackendVertexComponentType::UInt
+                        ::vitreo::graphics::BackendVertexComponentType::UInt
                     ? 1u
                     : attribute.storage_component_type ==
-                              graphics::BackendVertexComponentType::SInt
+                              ::vitreo::graphics::BackendVertexComponentType::SInt
                           ? 2u
                           : 3u;
         }
@@ -4522,12 +5437,100 @@ std::unique_ptr<graphics::BackendPipeline> Frontend::make_render_variant(
         }
     }
     if (dynamic) {
-        if (specialize || statistics) return nullptr;
+        if (statistics || state.vertex_pulling) return nullptr;
         desc.dynamic_vertex_strides = true;
     }
+    if (cull_shader) {
+        // The shader fetches its list, its indexes and its inputs itself,
+        // translated as the pipeline's own vertex shader is (root
+        // signature, descriptor tables) plus the per-corner entry.
+        if (statistics || dynamic) return nullptr;
+        SharedText& cached = produce_args ? pso.vertex_cull.instance_args_msl
+                             : consume_args ? pso.vertex_cull.instance_survivor_msl
+                             : instance_producer ? pso.vertex_cull.instance_prepass_msl
+                             : instance_consumer ? pso.vertex_cull.instance_flags_msl
+                             : pad_cull_peers ? pso.vertex_cull.padded_peer_cull_msl
+                             : share_cull_peers ? pso.vertex_cull.peer_cull_msl
+                             : native_instance_cull ? pso.vertex_cull.native_instance_msl
+                             : cull_index  ? pso.vertex_cull.index_msl
+                             : cull_decode ? pso.vertex_cull.decode_msl
+                                           : pso.vertex_cull.corner_msl;
+        const bool corner_draw = !native_instance_cull && !cull_index && !cull_decode &&
+                                 !instance_producer;
+        desc.per_corner_cull = corner_draw;
+        if (cached.empty() ||
+            (corner_draw && !share_cull_peers && !instance_consumer &&
+             pso.vertex_cull.corner_msl_vertices != corner_vertices)) {
+            ShaderVariantOptions vertex{};
+            vertex.vertex_pulling = true;
+            vertex.vertex_pull = vs_options.vertex_pull;
+            vertex.vertex_cull_corner_vertices = corner_vertices;
+            vertex.vertex_cull_prove_instance = prove_instance_cull;
+            vertex.vertex_cull_share_peers = share_cull_peers;
+            vertex.vertex_cull_pad_peers = pad_cull_peers;
+            vertex.vertex_cull_own_position = native_instance_cull && !consume_args;
+            vertex.vertex_cull_instance_prepass = instance_producer;
+            vertex.vertex_cull_instance_args = produce_args;
+            vertex.vertex_cull_original_start = produce_args || consume_args;
+            vertex.vertex_cull_private_distances = consume_args;
+            vertex.vertex_cull_instance_flags = instance_consumer;
+            if (instance_consumer) {
+                const auto fragment = ::vitreo::graphics::parse_dxbc(
+                    pso.ps.bytecode.data(), pso.ps.bytecode.size());
+                vertex.vertex_cull_private_distances = !pso.ps.present ||
+                    (fragment.has_input_signature &&
+                     std::none_of(fragment.input_signature.begin(), fragment.input_signature.end(),
+                         [](const auto& input) {
+                             return input.system_value_type == D3D_NAME_CULL_DISTANCE;
+                         }));
+            }
+            bool instance_invariant = false;
+            bool peers_emitted = false;
+            if (prove_instance_cull) {
+                vertex.vertex_cull_instance_invariant = &instance_invariant;
+            }
+            if (share_cull_peers) vertex.vertex_cull_peers_emitted = &peers_emitted;
+            vertex.vertex_cull_index_pass = cull_index;
+            vertex.vertex_cull_decode_draw = cull_decode;
+            CompiledShader built;
+            if (compile_shader(pso.vs.bytecode, ::vitreo::graphics::ShaderStage::Vertex,
+                               built, "ExecuteCommandLists", pso.root.get(),
+                               D3D12_SHADER_VISIBILITY_VERTEX, nullptr,
+                               &vertex) != S_OK ||
+                built.msl.empty()) {
+                static std::atomic<u32> logged{0};
+                if (logged.fetch_add(1, std::memory_order_relaxed) < 8) {
+                    std::fputs(native_instance_cull
+                        ? "[d3d12] native instance cull variant did not translate; "
+                          "using per-corner culling\n"
+                        : "[d3d12] cull-in-draw variant refused (capture path kept): "
+                          "the per-corner vertex shader did not translate\n", stderr);
+                }
+                return nullptr;
+            }
+            if (share_cull_peers && !peers_emitted &&
+                (!instance_invariant || pad_cull_peers)) return nullptr;
+            cached = std::move(built.msl);
+            if (prove_instance_cull) {
+                pso.vertex_cull.instance_invariant.store(instance_invariant, std::memory_order_relaxed);
+            }
+            if (corner_draw && !share_cull_peers && !instance_consumer) {
+                pso.vertex_cull.corner_msl_vertices = corner_vertices;
+            }
+        }
+        desc.vertex_attributes.clear();
+        desc.vertex_shader_msl = cached.str();
+        specialize = false;
+    }
     desc.vertex_stride = desc.vertex_buffer_strides[0];
-    std::string vertex_msl = pso.vs.msl;
-    std::string fragment_msl = pso.ps.present ? pso.ps.msl : std::string();
+    // A per-corner variant's vertex shader is already in the desc.
+    std::string vertex_msl = cull_shader
+                                 ? std::move(desc.vertex_shader_msl)
+                                 : pso.vs.msl.str();
+    std::string fragment_msl = pso.ps.present ? pso.ps.msl.str() : std::string();
+    // The cull index pass only writes indexes: no primitive reaches the
+    // rasterizer.
+    if (cull_index || instance_producer) fragment_msl.clear();
     if (statistics) {
         // PIPELINE_STATISTICS: the same translations as the pipeline's,
         // plus the vertex capture the clipper counts from and the pixel
@@ -4547,8 +5550,8 @@ std::unique_ptr<graphics::BackendPipeline> Frontend::make_render_variant(
         // outputs) draws as before: its CPrimitives are then unmeasured
         // (statistics_clip invalid), never invented.
         pso.statistics_capture_registers.clear();
-        pso.statistics_clip = graphics::StatsClipLayout{};
-        if (compile_shader(pso.vs.bytecode, graphics::ShaderStage::Vertex, built,
+        pso.statistics_clip = ::vitreo::graphics::StatsClipLayout{};
+        if (compile_shader(pso.vs.bytecode, ::vitreo::graphics::ShaderStage::Vertex, built,
                            "ExecuteCommandLists", pso.root.get(),
                            D3D12_SHADER_VISIBILITY_VERTEX, nullptr,
                            &vertex) == S_OK &&
@@ -4556,43 +5559,38 @@ std::unique_ptr<graphics::BackendPipeline> Frontend::make_render_variant(
             vertex_msl = std::move(built.msl);
             specialize = false;
             pso.statistics_capture_registers = registers;
-            const auto container = graphics::parse_dxbc(
+            const auto container = ::vitreo::graphics::parse_dxbc(
                 pso.vs.bytecode.data(), pso.vs.bytecode.size());
-            pso.statistics_clip = graphics::stats_clip_layout_of(
+            pso.statistics_clip = ::vitreo::graphics::stats_clip_layout_of(
                 container.output_signature, registers, 0);
         }
         if (pso.ps.present) fragment_msl = statistics_fragment(pso);
     }
     if (specialize) {
-        const auto container = graphics::parse_dxbc(pso.vs.bytecode.data(),
-                                                     pso.vs.bytecode.size());
-        const auto spirv = graphics::translate_dxbc_to_spirv(container,
-                                                             vs_options);
-        graphics::MslCompileOptions msl{};
-        msl.argument_buffers = true;
-        const auto index = [](u32 set) {
-            return graphics::BACKEND_DESCRIPTOR_TABLE_BUFFER_BASE + set;
-        };
-        msl.argument_buffer_sets[0] = {pso.vs.registers.cbv_slots, index(0),
-                                       graphics::MslDescriptorClass::Buffer};
-        msl.argument_buffer_sets[1] = {pso.vs.registers.srv_slots, index(1),
-                                       graphics::MslDescriptorClass::Texture};
-        msl.argument_buffer_sets[2] = {pso.vs.registers.sampler_slots,
-                                       index(2),
-                                       graphics::MslDescriptorClass::Sampler};
-        msl.argument_buffer_sets[3] = {pso.vs.registers.uav_slots, index(3),
-                                       graphics::MslDescriptorClass::Texture};
-        if (spirv.uses_typed_uav_atomics) msl.msl_version = 30100u;
-        const auto compiled =
-            spirv.valid() ? graphics::compile_spirv_to_msl(
-                                spirv.spirv.data(), spirv.spirv.size(),
-                                graphics::ShaderStage::Vertex, msl)
-                          : graphics::CompiledShader{};
-        if (!compiled.valid()) {
-            d3d12_diag("vertex input specialisation failed to compile");
-            return nullptr;
+        // The pipeline's own vertex shader with other vertex inputs: the
+        // same root signature and descriptor bindings, which the draw binds.
+        if (pso.converted_vs_msl.empty()) {
+            ShaderVariantOptions vertex{};
+            vertex.vertex_input_unpack_uint1010102 =
+                vs_options.vertex_input_unpack_uint1010102;
+            vertex.vertex_input_component_types =
+                vs_options.vertex_input_component_types;
+            vertex.vertex_pulling = vs_options.vertex_pulling;
+            vertex.vertex_pull = vs_options.vertex_pull;
+            CompiledShader built;
+            if (compile_shader(pso.vs.bytecode, ::vitreo::graphics::ShaderStage::Vertex, built,
+                               "ExecuteCommandLists", pso.root.get(),
+                               D3D12_SHADER_VISIBILITY_VERTEX, nullptr,
+                               &vertex) != S_OK ||
+                built.msl.empty()) {
+                unimplemented("ExecuteCommandLists",
+                              "a vertex shader that does not translate for its input "
+                              "layout's formats (its draws are skipped)");
+                return nullptr;
+            }
+            pso.converted_vs_msl = std::move(built.msl);
         }
-        vertex_msl = compiled.msl_text();
+        vertex_msl = pso.converted_vs_msl.str();
     }
     desc.vertex_shader_msl = std::move(vertex_msl);
     desc.fragment_shader_msl = std::move(fragment_msl);
@@ -4601,17 +5599,49 @@ std::unique_ptr<graphics::BackendPipeline> Frontend::make_render_variant(
     desc.preserve_invariance = pso.vs.preserve_invariance;
     desc.vertex_entry_point = "main0";
     desc.fragment_entry_point = "main0";
-    apply_color_state(state, desc);
+    apply_color_state(state, pso.ps.present, desc);
+    // D3D11.3 17.10 / Learn D3D12_DEPTH_STENCIL_DESC1: DepthEnable FALSE
+    // turns the depth test and depth writes off, StencilEnable FALSE the
+    // stencil test and writes, DepthBoundsTestEnable FALSE the bounds test.
+    // With all three off no draw of this PSO reads or writes the
+    // depth-stencil view, so a pass of only such draws may leave it off.
+    desc.depth_free_twin = desc.depth_attachment && !state.depth_enable &&
+                           !state.stencil_enable && !state.depth_bounds_test;
     desc.input_primitive_class = primitive_class(state.topology_type);
+    // The index pass draws one point per triangle: a triangle list of
+    // fewer than three vertices is no primitive, and Metal need not run
+    // the vertex function for it.
+    if (cull_index) {
+        desc.input_primitive_class = ::vitreo::graphics::BackendPrimitiveClass::Point;
+    }
     desc.cache_key = key ^ pso.serial ^ (statistics ? 0x57A7C0ull : 0ull) ^
-                     (dynamic ? 0xD1A5D1A5ull : 0ull);
+                     (dynamic ? 0xD1A5D1A5ull : 0ull) ^ (cull_index ? 0xC0111DE8ull : 0ull) ^
+                     (cull_decode ? 0xDEC0DE00ull : 0ull) ^
+                     (native_instance_cull ? 0xC0111A58ull : 0ull) ^
+                     (produce_args ? 0xC0111B01ull : 0ull) ^
+                     (consume_args ? 0xC0111B02ull : 0ull) ^
+                     (share_cull_peers ? 0xC0115A4Eull : 0ull) ^
+                     (pad_cull_peers ? 0xC0115A50ull : 0ull);
+    if (cull_index || instance_producer) desc.rasterization_enabled = false;
     auto pipeline = m_backend.create_pipeline(desc);
     if (!pipeline || !pipeline->valid()) {
         // The dynamic form is an optimisation: its draws fall back to the
         // stride variants, which name their own failure.
-        if (!dynamic) {
-            d3d12_diag("backend refused the render pipeline of PSO 0x%llx",
-                       static_cast<unsigned long long>(pso.address));
+        if (native_instance_cull) {
+            d3d12_diag("native instance cull pipeline refused; using per-corner culling: %s",
+                       ::vitreo::graphics::last_pipeline_failure().c_str());
+        } else if (corner_vertices != 0) {
+            static std::atomic<u32> logged{0};
+            if (logged.fetch_add(1, std::memory_order_relaxed) < 8) {
+                std::fprintf(stderr,
+                             "[d3d12] cull-in-draw variant refused (capture path "
+                             "kept): Metal refused the pipeline: %s\n",
+                             ::vitreo::graphics::last_pipeline_failure().c_str());
+            }
+        } else if (!dynamic) {
+            d3d12_dropped("the draws of PSO 0x%llx: Metal refused its render pipeline: %s",
+                          static_cast<unsigned long long>(pso.address),
+                          ::vitreo::graphics::last_pipeline_failure().c_str());
         }
         return nullptr;
     }
@@ -4627,7 +5657,7 @@ std::unique_ptr<graphics::BackendPipeline> Frontend::make_render_variant(
     return pipeline;
 }
 
-const std::string& Frontend::statistics_fragment(PipelineState& pso) {
+std::string Frontend::statistics_fragment(PipelineState& pso) {
     if (!pso.statistics_fragment_tried) {
         pso.statistics_fragment_tried = true;
         pso.statistics_pixels = false;
@@ -4636,6 +5666,7 @@ const std::string& Frontend::statistics_fragment(PipelineState& pso) {
         pixel.count_pixel_invocations = true;
         pixel.primitive_id_varying = pso.mesh.active;
         pixel.color_output_mask = color_output_mask(pso.graphics);
+        pixel.dual_source_blending = dual_source_blending(pso.graphics);
         CompiledShader counted;
         // Translated at replay: with this pipeline's SV_ViewID (a view of a
         // view-instanced pipeline), not the build's (0 by now), and its mesh
@@ -4648,7 +5679,7 @@ const std::string& Frontend::statistics_fragment(PipelineState& pso) {
         if (pso.ps.present &&
             logic_op_variant(pso.graphics, logic, "ExecuteCommandLists") ==
                 S_OK &&
-            compile_shader(pso.ps.bytecode, graphics::ShaderStage::Fragment,
+            compile_shader(pso.ps.bytecode, ::vitreo::graphics::ShaderStage::Fragment,
                            counted, "ExecuteCommandLists", pso.root.get(),
                            D3D12_SHADER_VISIBILITY_PIXEL, &logic, &pixel,
                            // A raster-emulated pixel shader keeps its
@@ -4663,15 +5694,15 @@ const std::string& Frontend::statistics_fragment(PipelineState& pso) {
     }
     // Uncounted, the pixel shader draws as before and PSInvocations is
     // reported unmeasured.
-    return pso.statistics_pixels ? pso.statistics_fragment_msl : pso.ps.msl;
+    return pso.statistics_pixels ? pso.statistics_fragment_msl.str() : pso.ps.msl.str();
 }
 
-graphics::BackendComputePipeline* Frontend::statistics_kernel(
+::vitreo::graphics::BackendComputePipeline* Frontend::statistics_kernel(
     const char* entry_point) {
     auto& slot = m_stats_kernels[entry_point];
     if (!slot) {
-        static const std::string msl = graphics::pipeline_stats_msl();
-        graphics::BackendComputePipelineDesc desc{};
+        static const std::string msl = ::vitreo::graphics::pipeline_stats_msl();
+        ::vitreo::graphics::BackendComputePipelineDesc desc{};
         desc.compute_shader_msl = msl;
         desc.compute_entry_point = entry_point;
         desc.cache_key = std::hash<std::string>{}(msl) ^
@@ -4681,17 +5712,136 @@ graphics::BackendComputePipeline* Frontend::statistics_kernel(
     return slot && slot->valid() ? slot.get() : nullptr;
 }
 
-graphics::BackendComputePipeline* Frontend::indirect_count_kernel() {
+::vitreo::graphics::BackendComputePipeline* Frontend::indirect_count_kernel() {
+    // Lists translate on several threads at once.
+    std::lock_guard<std::recursive_mutex> hold(m_variant_mutex);
     if (!m_indirect_count) {
-        graphics::BackendComputePipelineDesc desc{};
-        desc.compute_entry_point = graphics::kIndirectCountEntryPoint;
-        desc.compute_shader_msl = graphics::indirect_count_msl();
+        ::vitreo::graphics::BackendComputePipelineDesc desc{};
+        desc.compute_entry_point = ::vitreo::graphics::kIndirectCountEntryPoint;
+        desc.compute_shader_msl = ::vitreo::graphics::indirect_count_msl();
         desc.cache_key = 0x1D1C0047ull;
         m_indirect_count = m_backend.create_compute_pipeline(desc);
     }
     return m_indirect_count && m_indirect_count->valid()
                ? m_indirect_count.get()
                : nullptr;
+}
+
+bool Frontend::lowered_scratch(u64 bytes, ::vitreo::graphics::BackendBuffer*& buffer,
+                               u64& offset) {
+    constexpr u64 kChunkBytes = u64{32} << 20;
+    constexpr u64 kAlign = 256;
+    // Completed memory kept for reuse beyond that in use, a window's worth
+    // (Replayer::hoist_window); more is freed. Keeping less would allocate
+    // it again every frame, and the GPU maps new memory before it runs.
+    constexpr u64 kIdleBytesKept = u64{256} << 20;
+    const u64 generation = m_backend.recording_generation();
+    if (generation == 0 || bytes == 0) return false;
+    bytes = (bytes + kAlign - 1) & ~(kAlign - 1);
+    std::lock_guard lock(m_lowered_scratch_mutex);
+    auto& chunks = m_lowered_scratch;
+    const auto done = [&](const LoweredScratchChunk& chunk) {
+        return chunk.generation == 0 || m_backend.generation_complete(chunk.generation);
+    };
+    usize& current = m_lowered_scratch_current;
+    if (current >= chunks.size() || chunks[current].used + bytes > chunks[current].size) {
+        current = ~usize{0};
+        u64 idle = 0;
+        for (usize i = 0; i < chunks.size();) {
+            // Rewound (used 0: lowered_scratch_rewind) or finished on the GPU.
+            const bool free = chunks[i].used == 0 || done(chunks[i]);
+            if (!free) {
+                ++i;
+                continue;
+            }
+            if (current == ~usize{0} && chunks[i].size >= bytes) {
+                chunks[i].used = 0;
+                current = i;
+                ++i;
+                continue;
+            }
+            if (done(chunks[i]) && (idle += chunks[i].size) > kIdleBytesKept) {
+                chunks.erase(chunks.begin() + static_cast<std::ptrdiff_t>(i));
+                if (current != ~usize{0} && current > i) --current;
+                continue;
+            }
+            ++i;
+        }
+        if (current == ~usize{0}) {
+            ::vitreo::graphics::BackendHeapDesc desc{};
+            desc.size = std::max(kChunkBytes, (bytes + 0xFFFFFu) & ~u64{0xFFFFF});
+            desc.cpu_visible = false;
+            desc.buffers_only = true;
+            LoweredScratchChunk chunk;
+            chunk.heap = m_backend.create_heap(desc);
+            if (!chunk.heap || chunk.heap->buffer() == nullptr) return false;
+            chunk.size = desc.size;
+            chunks.push_back(std::move(chunk));
+            current = chunks.size() - 1;
+        }
+    }
+    LoweredScratchChunk& chunk = chunks[current];
+    buffer = chunk.heap->buffer();
+    offset = chunk.used;
+    chunk.used += bytes;
+    chunk.generation = generation;
+    return true;
+}
+
+void Frontend::lowered_scratch_rewind() {
+    std::lock_guard lock(m_lowered_scratch_mutex);
+    for (LoweredScratchChunk& chunk : m_lowered_scratch) chunk.used = 0;
+    m_lowered_scratch_current = m_lowered_scratch.empty() ? ~usize{0} : 0;
+}
+
+const ::vitreo::graphics::BackendBuffer* Frontend::null_constants() {
+    std::call_once(m_null_constants_once, [&] {
+        const std::array<u8, 256> zeros{};
+        ::vitreo::graphics::BackendBufferDesc desc{};
+        desc.byte_width = zeros.size();
+        desc.constant_buffer = true;
+        m_null_constants = m_backend.create_buffer(desc, zeros.data());
+        if (m_null_constants && !m_null_constants->valid()) m_null_constants.reset();
+    });
+    return m_null_constants.get();
+}
+
+std::unique_ptr<::vitreo::graphics::BackendBuffer> Frontend::take_lowered_small(
+    const void* data, usize bytes) {
+    std::array<u8, kLoweredSmallBytes> words{};
+    if (bytes > words.size()) return nullptr;
+    if (data != nullptr) std::memcpy(words.data(), data, bytes);
+    std::unique_ptr<::vitreo::graphics::BackendBuffer> block;
+    {
+        std::lock_guard lock(m_lowered_small_mutex);
+        if (!m_lowered_small.empty() &&
+            m_backend.generation_complete(m_lowered_small.front().generation)) {
+            block = std::move(m_lowered_small.front().buffer);
+            m_lowered_small.pop_front();
+        }
+    }
+    if (block && block->update(0, words.data(), words.size())) return block;
+    ::vitreo::graphics::BackendBufferDesc desc{};
+    desc.byte_width = words.size();
+    desc.shader_resource = true;
+    desc.unordered_access = true;
+    block = m_backend.create_buffer(desc, words.data());
+    return block && block->valid() ? std::move(block) : nullptr;
+}
+
+void Frontend::return_lowered_small(
+    std::vector<std::unique_ptr<::vitreo::graphics::BackendBuffer>>& blocks) {
+    // Commands recorded so far may name them; 0: the backend tracks no
+    // generations, so nothing says when they are idle.
+    const u64 generation = m_backend.recording_generation();
+    if (generation != 0) {
+        std::lock_guard lock(m_lowered_small_mutex);
+        for (auto& block : blocks) {
+            if (m_lowered_small.size() >= kLoweredSmallKept) break;
+            m_lowered_small.push_back({std::move(block), generation});
+        }
+    }
+    blocks.clear();
 }
 
 void Frontend::poll_lowered_feedback() {
@@ -4703,10 +5853,10 @@ void Frontend::poll_lowered_feedback() {
             ++i;
             continue;
         }
-        std::array<u32, graphics::IA_RESOLVED_WORDS> words{};
+        std::array<u32, ::vitreo::graphics::IA_RESOLVED_WORDS> words{};
         if (entry.resolved &&
             entry.resolved->read(0, words.data(), sizeof(words)) &&
-            words[graphics::IA_RESOLVED_OVERFLOW] != 0) {
+            words[::vitreo::graphics::IA_RESOLVED_OVERFLOW] != 0) {
             if (m_lowered_record_capacity >= (1u << 24)) {
                 unimplemented("ExecuteCommandLists",
                               "an indirect geometry / tessellation draw needs "
@@ -4726,21 +5876,37 @@ void Frontend::poll_lowered_feedback() {
     }
 }
 
-graphics::BackendComputePipeline* Frontend::ia_resolve_kernel() {
+::vitreo::graphics::BackendComputePipeline* Frontend::ia_replicate_kernel() {
+    // Parallel-replay workers reach this at once.
+    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
+    if (!m_ia_replicate) {
+        ::vitreo::graphics::BackendComputePipelineDesc desc{};
+        desc.compute_entry_point = ::vitreo::graphics::kIaReplicateEntryPoint;
+        desc.compute_shader_msl = ::vitreo::graphics::ia_replicate_msl();
+        m_ia_replicate = m_backend.create_compute_pipeline(desc);
+    }
+    return m_ia_replicate && m_ia_replicate->valid() ? m_ia_replicate.get() : nullptr;
+}
+
+::vitreo::graphics::BackendComputePipeline* Frontend::ia_resolve_kernel() {
+    // Parallel-replay workers reach this at once.
+    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
     if (!m_ia_resolve) {
-        graphics::BackendComputePipelineDesc desc{};
-        desc.compute_entry_point = graphics::kIaResolveEntryPoint;
-        desc.compute_shader_msl = graphics::ia_resolve_msl();
+        ::vitreo::graphics::BackendComputePipelineDesc desc{};
+        desc.compute_entry_point = ::vitreo::graphics::kIaResolveEntryPoint;
+        desc.compute_shader_msl = ::vitreo::graphics::ia_resolve_msl();
         desc.cache_key = 0x1A7E5020ull;  // cut_mode
         m_ia_resolve = m_backend.create_compute_pipeline(desc);
     }
     return m_ia_resolve && m_ia_resolve->valid() ? m_ia_resolve.get() : nullptr;
 }
 
-graphics::BackendPipeline* Frontend::capture_variant(
+::vitreo::graphics::BackendPipeline* Frontend::capture_variant(
     PipelineState& pso,
-    const std::array<u32, graphics::BACKEND_MAX_VERTEX_BUFFERS>& strides,
+    const std::array<u32, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS>& strides,
     bool relative) {
+    // Parallel-replay workers form variants of one pipeline at once.
+    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
     u64 key = 1469598103934665603ull;
     for (u32 stride : strides) key = (key ^ stride) * 1099511628211ull;
     if (relative) key = (key ^ 0x5E1A71u) * 1099511628211ull;
@@ -4748,17 +5914,25 @@ graphics::BackendPipeline* Frontend::capture_variant(
         found != pso.capture_variants.end()) {
         return found->second.get();
     }
-    graphics::frame_profile::Scope profile_compile(
-        graphics::frame_profile::Time::VariantCompile);
-    if (graphics::frame_profile::enabled()) {
-        graphics::frame_profile::add(graphics::frame_profile::Counter::VariantCompiles);
+    // A refusal is remembered (the draws that need it are skipped) and
+    // reported once per reason, instead of rebuilt at every draw.
+    const auto refuse_variant = [&](const std::string& why)
+        -> ::vitreo::graphics::BackendPipeline* {
+        pso.capture_variants.emplace(key, nullptr);
+        unimplemented("ExecuteCommandLists", ("a vertex-capture pipeline: " + why).c_str());
+        return nullptr;
+    };
+    ::vitreo::graphics::frame_profile::Scope profile_compile(
+        ::vitreo::graphics::frame_profile::Time::VariantCompile);
+    if (::vitreo::graphics::frame_profile::enabled()) {
+        ::vitreo::graphics::frame_profile::add(::vitreo::graphics::frame_profile::Counter::VariantCompiles);
     }
     const GraphicsState& state = pso.graphics;
-    graphics::BackendPipelineDesc desc{};
-    graphics::DxbcTranslationOptions options{};
+    ::vitreo::graphics::BackendPipelineDesc desc{};
+    ::vitreo::graphics::DxbcTranslationOptions options{};
     options.view_id = pso.view_id;
     {
-        const auto container = graphics::parse_dxbc(pso.vs.bytecode.data(),
+        const auto container = ::vitreo::graphics::parse_dxbc(pso.vs.bytecode.data(),
                                                      pso.vs.bytecode.size());
         guard_flat_stage(container, options);
     }
@@ -4766,7 +5940,7 @@ graphics::BackendPipeline* Frontend::capture_variant(
     options.capture_draw_relative = relative;
     // pso.capture_msl keys records by the raw vertex id.
     bool specialize = relative;
-    std::array<unsigned, graphics::BACKEND_MAX_VERTEX_BUFFERS> inferred{};
+    std::array<unsigned, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS> inferred{};
     for (const InputElement& element : state.input_layout) {
         const CompiledShader::Input* input = nullptr;
         for (const auto& candidate : pso.vs.inputs) {
@@ -4780,12 +5954,12 @@ graphics::BackendPipeline* Frontend::capture_variant(
         if (state.vertex_pulling) {
             if (!vertex_pull_element_for(element, input->register_num,
                                          options)) {
-                return nullptr;
+                return refuse_variant("an input element vertex pulling cannot read");
             }
             specialize = true;
             continue;
         }
-        graphics::BackendVertexAttribute attribute{};
+        ::vitreo::graphics::BackendVertexAttribute attribute{};
         attribute.shader_location = input->register_num;
         attribute.offset = element.aligned_offset;
         attribute.buffer_index = state.slot_stream[element.input_slot];
@@ -4794,11 +5968,11 @@ graphics::BackendPipeline* Frontend::capture_variant(
             d3d11::vertex_storage_component_type(element.format);
         attribute.shader_component_type =
             input->component_type == 1u
-                ? graphics::BackendVertexComponentType::UInt
+                ? ::vitreo::graphics::BackendVertexComponentType::UInt
                 : input->component_type == 2u
-                      ? graphics::BackendVertexComponentType::SInt
-                      : graphics::BackendVertexComponentType::Float;
-        if (attribute.format == graphics::BackendVertexFormat::UInt1010102 &&
+                      ? ::vitreo::graphics::BackendVertexComponentType::SInt
+                      : ::vitreo::graphics::BackendVertexComponentType::Float;
+        if (attribute.format == ::vitreo::graphics::BackendVertexFormat::UInt1010102 &&
             attribute.shader_location < 32) {
             options.vertex_input_unpack_uint1010102 |=
                 1u << attribute.shader_location;
@@ -4810,10 +5984,10 @@ graphics::BackendPipeline* Frontend::capture_variant(
             specialize = true;
             options.vertex_input_component_types[attribute.shader_location] =
                 attribute.storage_component_type ==
-                        graphics::BackendVertexComponentType::UInt
+                        ::vitreo::graphics::BackendVertexComponentType::UInt
                     ? 1u
                     : attribute.storage_component_type ==
-                              graphics::BackendVertexComponentType::SInt
+                              ::vitreo::graphics::BackendVertexComponentType::SInt
                           ? 2u
                           : 3u;
         }
@@ -4840,95 +6014,110 @@ graphics::BackendPipeline* Frontend::capture_variant(
     if (specialize) {
         CompiledShader specialized;
         const FlatCompiled built =
-            compile_flat(pso.vs.bytecode, graphics::ShaderStage::Vertex,
+            compile_flat(pso.vs.bytecode, ::vitreo::graphics::ShaderStage::Vertex,
                          options, specialized, "ExecuteCommandLists",
                          pso.root.get());
-        if (built.hr != S_OK) return nullptr;
+        if (built.hr != S_OK) {
+            return refuse_variant("the specialized vertex shader does not translate");
+        }
         vertex_msl = std::move(specialized.msl);
     }
     desc.vertex_shader_msl = std::move(vertex_msl);
     desc.vertex_math_mode = pso.capture_math;
     desc.vertex_entry_point = "main0";
     desc.rasterization_enabled = false;
-    desc.color_formats[0] = graphics::PixelFormat::RGBA8Unorm;
+    desc.color_formats[0] = ::vitreo::graphics::PixelFormat::RGBA8Unorm;
     desc.color_format = desc.color_formats[0];
     desc.sample_count = 1;
     desc.cache_key = key ^ pso.serial ^ 0xCA97u;
+    ::vitreo::graphics::last_pipeline_failure().clear();
     auto pipeline = m_backend.create_pipeline(desc);
     if (!pipeline || !pipeline->valid()) {
-        d3d12_diag("backend refused the vertex-capture pipeline");
-        return nullptr;
+        const std::string& why = ::vitreo::graphics::last_pipeline_failure();
+        return refuse_variant("Metal refuses it: " +
+                              (why.empty() ? std::string("no backend reason") : why));
     }
-    graphics::BackendPipeline* raw = pipeline.get();
+    ::vitreo::graphics::BackendPipeline* raw = pipeline.get();
     pso.capture_variants.emplace(key, std::move(pipeline));
     return raw;
 }
 
-graphics::BackendPipeline* Frontend::passthrough_variant(
-    PipelineState& pso, const std::string& vertex_msl,
-    std::unique_ptr<graphics::BackendPipeline>& slot,
-    graphics::BackendPrimitiveTopology topology, bool statistics) {
+::vitreo::graphics::BackendPipeline* Frontend::passthrough_variant(
+    PipelineState& pso, const SharedText& vertex_msl,
+    std::unique_ptr<::vitreo::graphics::BackendPipeline>& slot,
+    ::vitreo::graphics::BackendPrimitiveTopology topology, bool statistics) {
+    // Parallel-replay workers form variants of one pipeline at once.
+    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
     if (slot) return slot.get();
     if (vertex_msl.empty()) return nullptr;
-    graphics::frame_profile::Scope profile_compile(
-        graphics::frame_profile::Time::VariantCompile);
-    if (graphics::frame_profile::enabled()) {
-        graphics::frame_profile::add(graphics::frame_profile::Counter::VariantCompiles);
+    if (pso.refused_variant_slots.contains(&slot)) return nullptr;
+    ::vitreo::graphics::frame_profile::Scope profile_compile(
+        ::vitreo::graphics::frame_profile::Time::VariantCompile);
+    if (::vitreo::graphics::frame_profile::enabled()) {
+        ::vitreo::graphics::frame_profile::add(::vitreo::graphics::frame_profile::Counter::VariantCompiles);
     }
-    graphics::BackendPipelineDesc desc{};
-    desc.vertex_shader_msl = vertex_msl;
+    ::vitreo::graphics::BackendPipelineDesc desc{};
+    desc.vertex_shader_msl = vertex_msl.str();
     desc.fragment_shader_msl =
         !pso.ps.present ? std::string()
         : statistics    ? statistics_fragment(pso)
-                        : pso.ps.msl;
+                        : pso.ps.msl.str();
     // With no pixel shader, a raster-emulated pass C still needs its
     // coverage test (a conservative depth-only pass).
     if (!pso.ps.present && pso.raster.active) {
         desc.fragment_shader_msl =
-            graphics::generate_raster_emulation_fragment_msl(pso.raster.ps);
+            ::vitreo::graphics::generate_raster_emulation_fragment_msl(pso.raster.ps);
     }
     desc.fragment_math_mode = pso.ps.math_mode;
-    desc.vertex_entry_point = graphics::kGsPassthroughEntryPoint;
+    desc.vertex_entry_point = ::vitreo::graphics::kGsPassthroughEntryPoint;
     desc.fragment_entry_point = "main0";
-    desc.input_primitive_class = graphics::primitive_class_of(topology);
-    apply_color_state(pso.graphics, desc);
+    desc.input_primitive_class = ::vitreo::graphics::primitive_class_of(topology);
+    apply_color_state(pso.graphics, pso.ps.present, desc);
     // A raster-emulated pass C with no target rasterizes one sample.
     if (pso.raster.active && desc.attachmentless) desc.sample_count = 1;
-    desc.cache_key = std::hash<std::string>{}(vertex_msl) ^ pso.serial ^
+    desc.cache_key = std::hash<std::string>{}(desc.vertex_shader_msl) ^ pso.serial ^
                      (statistics ? 0x57A7C0ull : 0ull);
+    ::vitreo::graphics::last_pipeline_failure().clear();
     slot = m_backend.create_pipeline(desc);
     if (!slot || !slot->valid()) {
-        d3d12_diag("backend refused the geometry pass-through pipeline");
+        const std::string& why = ::vitreo::graphics::last_pipeline_failure();
+        unimplemented("ExecuteCommandLists",
+                      ("a geometry pass-through pipeline Metal refuses: " +
+                       (why.empty() ? std::string("no backend reason") : why))
+                          .c_str());
         slot.reset();
+        pso.refused_variant_slots.insert(&slot);
         return nullptr;
     }
     return slot.get();
 }
 
-graphics::BackendTexture2D* Frontend::capture_target() {
+::vitreo::graphics::BackendTexture2D* Frontend::capture_target() {
+    // Parallel-replay workers reach this at once.
+    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
     if (!m_capture_target) {
-        graphics::BackendTexture2DDesc desc{};
+        ::vitreo::graphics::BackendTexture2DDesc desc{};
         desc.width = 1;
         desc.height = 1;
         desc.mip_levels = 1;
         desc.array_size = 1;
-        desc.pixel_format = graphics::PixelFormat::RGBA8Unorm;
+        desc.pixel_format = ::vitreo::graphics::PixelFormat::RGBA8Unorm;
         desc.render_target = true;
         m_capture_target = m_backend.create_texture_2d(desc, nullptr, 0);
     }
     return m_capture_target ? m_capture_target.get() : nullptr;
 }
 
-bool Frontend::tessellator_kernels(graphics::BackendComputePipeline*& patch,
-                                   graphics::BackendComputePipeline*& scan) {
+bool Frontend::tessellator_kernels(::vitreo::graphics::BackendComputePipeline*& patch,
+                                   ::vitreo::graphics::BackendComputePipeline*& scan) {
     if (!m_tess_patch || !m_tess_scan) {
-        const std::string msl = graphics::tess::tessellator_msl();
-        graphics::BackendComputePipelineDesc desc{};
+        const std::string msl = ::vitreo::graphics::tess::tessellator_msl();
+        ::vitreo::graphics::BackendComputePipelineDesc desc{};
         desc.compute_shader_msl = msl;
-        desc.compute_entry_point = graphics::tess::kTessPatchEntryPoint;
+        desc.compute_entry_point = ::vitreo::graphics::tess::kTessPatchEntryPoint;
         desc.cache_key = 0x7E550A7Cull;
         m_tess_patch = m_backend.create_compute_pipeline(desc);
-        desc.compute_entry_point = graphics::tess::kTessScanEntryPoint;
+        desc.compute_entry_point = ::vitreo::graphics::tess::kTessScanEntryPoint;
         desc.cache_key = 0x7E550A7Dull;
         m_tess_scan = m_backend.create_compute_pipeline(desc);
     }
@@ -4940,10 +6129,7 @@ bool Frontend::tessellator_kernels(graphics::BackendComputePipeline*& patch,
 
 bool Frontend::read_buffer_va(u64 va, void* out, usize bytes) {
     if (out == nullptr || bytes == 0) return false;
-    auto range = m_va_ranges.upper_bound(va);
-    if (range == m_va_ranges.begin()) return false;
-    --range;
-    const Memory* memory = range->second;
+    const Memory* memory = memory_from_va(va);
     if (memory == nullptr || memory->backend == nullptr || va < memory->va ||
         va - memory->va > memory->size ||
         bytes > memory->size - (va - memory->va)) {
@@ -4957,23 +6143,22 @@ bool Frontend::read_buffer_va(u64 va, void* out, usize bytes) {
                     bytes);
         return true;
     }
-    graphics::BackendBuffer* buffer = memory->backend->buffer();
+    ::vitreo::graphics::BackendBuffer* buffer = memory->backend->buffer();
     return buffer != nullptr &&
            buffer->read(static_cast<usize>(offset), out, bytes);
 }
 
-bool Frontend::read_upload_va(u64 va, void* out, usize bytes) {
+bool Frontend::read_upload_va(u64 va, void* out, usize bytes, bool committed_only) {
     if (out == nullptr || bytes == 0) return false;
-    auto range = m_va_ranges.upper_bound(va);
-    if (range == m_va_ranges.begin()) return false;
-    --range;
-    const Memory* memory = range->second;
+    const Memory* memory = memory_from_va(va);
     // D3D12_HEAP_TYPE_UPLOAD: the GPU only reads it (GENERIC_READ).
+    const u64 size = memory == nullptr ? 0u
+        : committed_only ? memory->committed_upload_bytes : memory->size;
     if (memory == nullptr || memory->backend == nullptr ||
         !memory->upload || !memory->cpu_visible ||
+        (committed_only && memory->external_guest) ||
         memory->backend->host_pointer() == nullptr || va < memory->va ||
-        va - memory->va > memory->size ||
-        bytes > memory->size - (va - memory->va)) {
+        va - memory->va > size || bytes > size - (va - memory->va)) {
         return false;
     }
     std::memcpy(out,
@@ -4983,11 +6168,13 @@ bool Frontend::read_upload_va(u64 va, void* out, usize bytes) {
     return true;
 }
 
-graphics::BackendComputePipeline* Frontend::ia_cut_kernel() {
+::vitreo::graphics::BackendComputePipeline* Frontend::ia_cut_kernel() {
+    // Parallel-replay workers reach this at once.
+    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
     if (!m_ia_cut) {
-        graphics::BackendComputePipelineDesc desc{};
-        desc.compute_entry_point = graphics::kIaCutEntryPoint;
-        desc.compute_shader_msl = graphics::ia_cut_rewrite_msl();
+        ::vitreo::graphics::BackendComputePipelineDesc desc{};
+        desc.compute_entry_point = ::vitreo::graphics::kIaCutEntryPoint;
+        desc.compute_shader_msl = ::vitreo::graphics::ia_cut_rewrite_msl();
         desc.cache_key = 0x1AC07001ull;
         m_ia_cut = m_backend.create_compute_pipeline(desc);
     }
@@ -5042,21 +6229,336 @@ void Frontend::create_compute_pipeline_state(
 }
 
 u32 Frontend::finish_compute_pipeline(PipelineState& pso, const char* api) {
-    graphics::BackendComputePipelineDesc desc{};
+    // build_pipeline_unlocked leaves the Metal compile to the build pool.
+    if (build_scratch().defer_backend_for == &pso) return S_OK;
+    return compile_compute_backend(pso, api);
+}
+
+u32 Frontend::compile_compute_backend(PipelineState& pso, const char* api) {
+    ::vitreo::graphics::BackendComputePipelineDesc desc{};
     desc.compute_shader_msl = pso.cs.msl;
     desc.compute_entry_point = "main0";
     desc.math_mode = pso.cs.math_mode;
-    graphics::last_pipeline_failure().clear();
+    ::vitreo::graphics::last_pipeline_failure().clear();
     pso.compute_pipeline = m_backend.create_compute_pipeline(desc);
     if (!pso.compute_pipeline || !pso.compute_pipeline->valid()) {
         // MSL the translator produced and Metal will not build.
-        const std::string& why = graphics::last_pipeline_failure();
+        const std::string& why = ::vitreo::graphics::last_pipeline_failure();
         unimplemented(api, ("a compute pipeline Metal refuses: " +
                             (why.empty() ? std::string("no backend reason") : why))
                                .c_str());
         return E_INVALIDARG;
     }
     return S_OK;
+}
+
+/// create_pipeline_state: the alignment and size of a subobject's inner
+/// struct. False for a type the stream does not know.
+bool Frontend::stream_subobject_extent(u32 type, u64 pointer, u64& inner_align,
+                                       u64& inner_size) {
+    switch (type) {
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE:
+        inner_align = inner_size = pointer;
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VS:
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS:
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DS:
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_HS:
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_GS:
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CS:
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_AS:
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS:
+        inner_align = pointer;
+        inner_size = layout::D3D12_SHADER_BYTECODE[m_is_64bit].size;
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_STREAM_OUTPUT:
+        inner_align = pointer;
+        inner_size = layout::D3D12_STREAM_OUTPUT_DESC[m_is_64bit].size;
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND:
+        inner_size = layout::D3D12_BLEND_DESC[m_is_64bit].size;
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK:
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_IB_STRIP_CUT_VALUE:
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY:
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT:
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_NODE_MASK:
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_FLAGS:
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER:
+        inner_size = layout::D3D12_RASTERIZER_DESC[m_is_64bit].size;
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER1:
+        inner_size = layout::D3D12_RASTERIZER_DESC1[m_is_64bit].size;
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER2:
+        inner_size = layout::D3D12_RASTERIZER_DESC2[m_is_64bit].size;
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL:
+        inner_size = layout::D3D12_DEPTH_STENCIL_DESC[m_is_64bit].size;
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL1:
+        inner_size = layout::D3D12_DEPTH_STENCIL_DESC1[m_is_64bit].size;
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL2:
+        inner_size = layout::D3D12_DEPTH_STENCIL_DESC2[m_is_64bit].size;
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_INPUT_LAYOUT:
+        inner_align = pointer;
+        inner_size = layout::D3D12_INPUT_LAYOUT_DESC[m_is_64bit].size;
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS:
+        inner_size = layout::D3D12_RT_FORMAT_ARRAY[m_is_64bit].size;
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_DESC:
+        inner_size = layout::DXGI_SAMPLE_DESC[m_is_64bit].size;
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CACHED_PSO:
+        inner_align = pointer;
+        inner_size = layout::D3D12_CACHED_PIPELINE_STATE[m_is_64bit].size;
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VIEW_INSTANCING:
+        inner_align = pointer;
+        inner_size = layout::D3D12_VIEW_INSTANCING_DESC[m_is_64bit].size;
+        break;
+    default:
+        return false;
+    }
+    return true;
+}
+
+/// create_pipeline_state: one subobject at @p at. False when it is refused
+/// (the return value is then set on @p m).
+bool Frontend::read_stream_subobject(Marshaler& m, u32 type, GuestAddr at,
+                                     PipelineSource& src, PipelineState& pso,
+                                     GraphicsState& state, GuestAddr& elements,
+                                     u32& element_count, const char* api) {
+    switch (type) {
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE:
+        (void)read_pointer(at, src.root);
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VS: src.vs = at; break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS: src.ps = at; break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DS: src.ds = at; break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_HS: src.hs = at; break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_GS: src.gs = at; break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_AS: src.as = at; break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS: src.ms = at; break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CS:
+        // A CS subobject with no bytecode does not make the stream a
+        // compute pipeline.
+        if (shader_present(at)) src.cs = at;
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_STREAM_OUTPUT: {
+        const auto& so = layout::D3D12_STREAM_OUTPUT_DESC[m_is_64bit];
+        (void)read_pointer(at + so.pSODeclaration, src.so_declaration);
+        src.stream_output_entries = read_u32(at + so.NumEntries);
+        (void)read_pointer(at + so.pBufferStrides, src.so_strides);
+        src.so_num_strides = read_u32(at + so.NumStrides);
+        src.so_rasterized_stream = read_u32(at + so.RasterizedStream);
+        break;
+    }
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND:
+        read_blend(*this, at, state);
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK:
+        state.sample_mask = read_u32(at);
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER:
+        read_rasterizer(*this, at, state);
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER1:
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER2: {
+        // DESC1: DepthBias is a FLOAT. DESC2: LineRasterizationMode
+        // replaces MultisampleEnable / AntialiasedLineEnable.
+        const auto& r1 = layout::D3D12_RASTERIZER_DESC1[m_is_64bit];
+        const auto& r2 = layout::D3D12_RASTERIZER_DESC2[m_is_64bit];
+        const bool desc2 =
+            type == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER2;
+        state.fill_mode = read_u32(at + r1.FillMode);
+        state.cull_mode = read_u32(at + r1.CullMode);
+        state.front_ccw = read_u32(at + r1.FrontCounterClockwise) != 0;
+        state.depth_bias = read_f32(at + r1.DepthBias);
+        state.depth_bias_clamp = read_f32(at + r1.DepthBiasClamp);
+        state.slope_scaled_depth_bias =
+            read_f32(at + r1.SlopeScaledDepthBias);
+        state.depth_clip = read_u32(at + r1.DepthClipEnable) != 0;
+        if (desc2) {
+            const u32 mode = read_u32(at + r2.LineRasterizationMode);
+            state.multisample =
+                mode >= D3D12_LINE_RASTERIZATION_MODE_QUADRILATERAL_WIDE;
+            state.narrow_quad_line =
+                mode == D3D12_LINE_RASTERIZATION_MODE_QUADRILATERAL_NARROW;
+            state.antialiased_line =
+                mode == D3D12_LINE_RASTERIZATION_MODE_ALPHA_ANTIALIASED;
+            state.forced_sample_count = read_u32(at + r2.ForcedSampleCount);
+            state.conservative = read_u32(at + r2.ConservativeRaster);
+        } else {
+            state.multisample = read_u32(at + r1.MultisampleEnable) != 0;
+            state.antialiased_line =
+                read_u32(at + r1.AntialiasedLineEnable) != 0;
+            state.forced_sample_count = read_u32(at + r1.ForcedSampleCount);
+            state.conservative = read_u32(at + r1.ConservativeRaster);
+        }
+        break;
+    }
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL:
+        read_depth_stencil(*this, at, false, state);
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL1:
+        read_depth_stencil(*this, at, true, state);
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL2: {
+        // Per-face stencil masks: one pair unless OPTIONS14
+        // IndependentFrontAndBackStencilRefMaskSupported, which the caps
+        // pass reports FALSE (Learn, D3D12_DEPTH_STENCIL_DESC2).
+        const auto& d2 = layout::D3D12_DEPTH_STENCIL_DESC2[m_is_64bit];
+        const auto byte = [&](GuestAddr a) -> u8 {
+            const auto v = m_memory.read_u8(a);
+            return v.is_ok() ? v.value() : 0;
+        };
+        state.depth_enable = read_u32(at + d2.DepthEnable) != 0;
+        state.depth_write_mask = read_u32(at + d2.DepthWriteMask);
+        state.depth_func = read_u32(at + d2.DepthFunc);
+        state.stencil_enable = read_u32(at + d2.StencilEnable) != 0;
+        state.front = {read_u32(at + d2.FrontFace_StencilFailOp),
+                       read_u32(at + d2.FrontFace_StencilDepthFailOp),
+                       read_u32(at + d2.FrontFace_StencilPassOp),
+                       read_u32(at + d2.FrontFace_StencilFunc)};
+        state.back = {read_u32(at + d2.BackFace_StencilFailOp),
+                      read_u32(at + d2.BackFace_StencilDepthFailOp),
+                      read_u32(at + d2.BackFace_StencilPassOp),
+                      read_u32(at + d2.BackFace_StencilFunc)};
+        state.stencil_read_mask = byte(at + d2.FrontFace_StencilReadMask);
+        state.stencil_write_mask = byte(at + d2.FrontFace_StencilWriteMask);
+        state.depth_bounds_test =
+            read_u32(at + d2.DepthBoundsTestEnable) != 0;
+        if (state.stencil_enable &&
+            (byte(at + d2.BackFace_StencilReadMask) !=
+                 state.stencil_read_mask ||
+             byte(at + d2.BackFace_StencilWriteMask) !=
+                 state.stencil_write_mask)) {
+            m.set_return(refuse(E_INVALIDARG,
+                                "%s: DEPTH_STENCIL2 back-face stencil masks differ "
+                                "from the front (IndependentFrontAndBackStencil"
+                                "RefMaskSupported is FALSE)",
+                                api));
+            return false;
+        }
+        break;
+    }
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_INPUT_LAYOUT: {
+        const auto& il = layout::D3D12_INPUT_LAYOUT_DESC[m_is_64bit];
+        (void)read_pointer(at + il.pInputElementDescs, elements);
+        element_count = read_u32(at + il.NumElements);
+        break;
+    }
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_IB_STRIP_CUT_VALUE:
+        state.strip_cut = read_u32(at);
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY:
+        state.topology_type = read_u32(at);
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS: {
+        const auto& rt = layout::D3D12_RT_FORMAT_ARRAY[m_is_64bit];
+        for (u32 index = 0; index < 8; ++index) {
+            state.rtv_formats[index] =
+                read_u32(at + rt.RTFormats + index * 4);
+        }
+        state.num_render_targets = read_u32(at + rt.NumRenderTargets);
+        break;
+    }
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT:
+        state.dsv_format = read_u32(at);
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_DESC:
+        state.sample_count = read_u32(at);
+        state.sample_quality = read_u32(at + 4);
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_NODE_MASK:
+        pso.node_mask = read_u32(at);
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CACHED_PSO: {
+        const auto& c = layout::D3D12_CACHED_PIPELINE_STATE[m_is_64bit];
+        (void)read_pointer(at + c.pCachedBlob, src.cached_blob);
+        (void)read_pointer(at + c.CachedBlobSizeInBytes, src.cached_size);
+        break;
+    }
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_FLAGS:
+        pso.flags = read_u32(at);
+        break;
+    case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VIEW_INSTANCING: {
+        const auto& vi = layout::D3D12_VIEW_INSTANCING_DESC[m_is_64bit];
+        src.view_instancing_present = true;
+        src.view_instances = read_u32(at + vi.ViewInstanceCount);
+        (void)read_pointer(at + vi.pViewInstanceLocations,
+                           src.view_locations);
+        src.view_flags = read_u32(at + vi.Flags);
+        break;
+    }
+    default:
+        break;
+    }
+    return true;
+}
+
+/// create_pipeline_state: walk the subobject stream into @p src, @p pso and
+/// @p state. False when it is refused (the return value is then set on @p m).
+bool Frontend::parse_pipeline_stream(Marshaler& m, GuestAddr stream,
+                                     GuestAddr stream_size, PipelineSource& src,
+                                     PipelineState& pso, GraphicsState& state,
+                                     GuestAddr& elements, u32& element_count,
+                                     const char* api) {
+    // Each subobject is D3DX12's `alignas(void*) { TYPE; Inner; }`: the
+    // inner struct at its natural alignment after the 4-byte type, the whole
+    // rounded up to a pointer (d3dx12_pipeline_state_stream.h).
+    const u64 pointer = m_is_64bit ? 8u : 4u;
+    const auto align = [](u64 v, u64 a) { return (v + a - 1) / a * a; };
+    u64 seen = 0;
+    u64 cursor = 0;
+    while (cursor < stream_size) {
+        if (stream_size - cursor < 4) {
+            m.set_return(refuse(E_INVALIDARG,
+                                "%s: stream ends inside a subobject type at byte %llu of %llu",
+                                api, static_cast<unsigned long long>(cursor),
+                                static_cast<unsigned long long>(stream_size)));
+            return false;
+        }
+        const u32 type = read_u32(stream + cursor);
+        u64 inner_align = 4;
+        u64 inner_size = 4;
+        if (!stream_subobject_extent(type, pointer, inner_align, inner_size)) {
+            m.set_return(refuse(E_INVALIDARG, "%s: unknown subobject type %u at byte %llu",
+                                api, type, static_cast<unsigned long long>(cursor)));
+            return false;
+        }
+        // Learn (D3D12_PIPELINE_STATE_STREAM_DESC): each subobject type at
+        // most once.
+        if ((seen & (1ull << type)) != 0) {
+            m.set_return(refuse(E_INVALIDARG, "%s: subobject type %u appears twice", api,
+                                type));
+            return false;
+        }
+        seen |= 1ull << type;
+        const u64 inner_offset = align(cursor + 4, inner_align);
+        const u64 next = align(inner_offset + inner_size, pointer);
+        if (inner_offset + inner_size > stream_size) {
+            m.set_return(refuse(E_INVALIDARG,
+                                "%s: subobject type %u (%llu bytes at %llu) runs past "
+                                "SizeInBytes %llu",
+                                api, type, static_cast<unsigned long long>(inner_size),
+                                static_cast<unsigned long long>(inner_offset),
+                                static_cast<unsigned long long>(stream_size)));
+            return false;
+        }
+        const GuestAddr at = stream + inner_offset;
+        if (!read_stream_subobject(m, type, at, src, pso, state, elements,
+                                   element_count, api)) {
+            return false;
+        }
+        cursor = next;
+    }
+    return true;
 }
 
 void Frontend::create_pipeline_state(
@@ -5095,283 +6597,11 @@ void Frontend::create_pipeline_state(
     pso->from_stream = true;
     GraphicsState& state = pso->graphics;
     default_graphics_state(state);
-    // Each subobject is D3DX12's `alignas(void*) { TYPE; Inner; }`: the
-    // inner struct at its natural alignment after the 4-byte type, the whole
-    // rounded up to a pointer (d3dx12_pipeline_state_stream.h).
-    const u64 pointer = m_is_64bit ? 8u : 4u;
-    const auto align = [](u64 v, u64 a) { return (v + a - 1) / a * a; };
-    u64 seen = 0;
-    u64 cursor = 0;
     GuestAddr elements = 0;
     u32 element_count = 0;
-    while (cursor < stream_size) {
-        if (stream_size - cursor < 4) {
-            m.set_return(refuse(E_INVALIDARG,
-                                "%s: stream ends inside a subobject type at byte %llu of %llu",
-                                api, static_cast<unsigned long long>(cursor),
-                                static_cast<unsigned long long>(stream_size)));
-            return;
-        }
-        const u32 type = read_u32(stream + cursor);
-        u64 inner_align = 4;
-        u64 inner_size = 4;
-        switch (type) {
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE:
-            inner_align = inner_size = pointer;
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VS:
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS:
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DS:
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_HS:
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_GS:
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CS:
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_AS:
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS:
-            inner_align = pointer;
-            inner_size = layout::D3D12_SHADER_BYTECODE[m_is_64bit].size;
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_STREAM_OUTPUT:
-            inner_align = pointer;
-            inner_size = layout::D3D12_STREAM_OUTPUT_DESC[m_is_64bit].size;
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND:
-            inner_size = layout::D3D12_BLEND_DESC[m_is_64bit].size;
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK:
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_IB_STRIP_CUT_VALUE:
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY:
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT:
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_NODE_MASK:
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_FLAGS:
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER:
-            inner_size = layout::D3D12_RASTERIZER_DESC[m_is_64bit].size;
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER1:
-            inner_size = layout::D3D12_RASTERIZER_DESC1[m_is_64bit].size;
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER2:
-            inner_size = layout::D3D12_RASTERIZER_DESC2[m_is_64bit].size;
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL:
-            inner_size = layout::D3D12_DEPTH_STENCIL_DESC[m_is_64bit].size;
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL1:
-            inner_size = layout::D3D12_DEPTH_STENCIL_DESC1[m_is_64bit].size;
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL2:
-            inner_size = layout::D3D12_DEPTH_STENCIL_DESC2[m_is_64bit].size;
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_INPUT_LAYOUT:
-            inner_align = pointer;
-            inner_size = layout::D3D12_INPUT_LAYOUT_DESC[m_is_64bit].size;
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS:
-            inner_size = layout::D3D12_RT_FORMAT_ARRAY[m_is_64bit].size;
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_DESC:
-            inner_size = layout::DXGI_SAMPLE_DESC[m_is_64bit].size;
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CACHED_PSO:
-            inner_align = pointer;
-            inner_size = layout::D3D12_CACHED_PIPELINE_STATE[m_is_64bit].size;
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VIEW_INSTANCING:
-            inner_align = pointer;
-            inner_size = layout::D3D12_VIEW_INSTANCING_DESC[m_is_64bit].size;
-            break;
-        default:
-            m.set_return(refuse(E_INVALIDARG, "%s: unknown subobject type %u at byte %llu",
-                                api, type, static_cast<unsigned long long>(cursor)));
-            return;
-        }
-        // Learn (D3D12_PIPELINE_STATE_STREAM_DESC): each subobject type at
-        // most once.
-        if ((seen & (1ull << type)) != 0) {
-            m.set_return(refuse(E_INVALIDARG, "%s: subobject type %u appears twice", api,
-                                type));
-            return;
-        }
-        seen |= 1ull << type;
-        const u64 inner_offset = align(cursor + 4, inner_align);
-        const u64 next = align(inner_offset + inner_size, pointer);
-        if (inner_offset + inner_size > stream_size) {
-            m.set_return(refuse(E_INVALIDARG,
-                                "%s: subobject type %u (%llu bytes at %llu) runs past "
-                                "SizeInBytes %llu",
-                                api, type, static_cast<unsigned long long>(inner_size),
-                                static_cast<unsigned long long>(inner_offset),
-                                static_cast<unsigned long long>(stream_size)));
-            return;
-        }
-        const GuestAddr at = stream + inner_offset;
-        switch (type) {
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE:
-            (void)read_pointer(at, src.root);
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VS: src.vs = at; break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS: src.ps = at; break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DS: src.ds = at; break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_HS: src.hs = at; break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_GS: src.gs = at; break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_AS: src.as = at; break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS: src.ms = at; break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CS:
-            // A CS subobject with no bytecode does not make the stream a
-            // compute pipeline.
-            if (shader_present(at)) src.cs = at;
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_STREAM_OUTPUT: {
-            const auto& so = layout::D3D12_STREAM_OUTPUT_DESC[m_is_64bit];
-            (void)read_pointer(at + so.pSODeclaration, src.so_declaration);
-            src.stream_output_entries = read_u32(at + so.NumEntries);
-            (void)read_pointer(at + so.pBufferStrides, src.so_strides);
-            src.so_num_strides = read_u32(at + so.NumStrides);
-            src.so_rasterized_stream = read_u32(at + so.RasterizedStream);
-            break;
-        }
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND:
-            read_blend(*this, at, state);
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK:
-            state.sample_mask = read_u32(at);
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER:
-            read_rasterizer(*this, at, state);
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER1:
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER2: {
-            // DESC1: DepthBias is a FLOAT. DESC2: LineRasterizationMode
-            // replaces MultisampleEnable / AntialiasedLineEnable.
-            const auto& r1 = layout::D3D12_RASTERIZER_DESC1[m_is_64bit];
-            const auto& r2 = layout::D3D12_RASTERIZER_DESC2[m_is_64bit];
-            const bool desc2 =
-                type == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER2;
-            state.fill_mode = read_u32(at + r1.FillMode);
-            state.cull_mode = read_u32(at + r1.CullMode);
-            state.front_ccw = read_u32(at + r1.FrontCounterClockwise) != 0;
-            state.depth_bias = read_f32(at + r1.DepthBias);
-            state.depth_bias_clamp = read_f32(at + r1.DepthBiasClamp);
-            state.slope_scaled_depth_bias =
-                read_f32(at + r1.SlopeScaledDepthBias);
-            state.depth_clip = read_u32(at + r1.DepthClipEnable) != 0;
-            if (desc2) {
-                const u32 mode = read_u32(at + r2.LineRasterizationMode);
-                state.multisample =
-                    mode >= D3D12_LINE_RASTERIZATION_MODE_QUADRILATERAL_WIDE;
-                state.narrow_quad_line =
-                    mode == D3D12_LINE_RASTERIZATION_MODE_QUADRILATERAL_NARROW;
-                state.antialiased_line =
-                    mode == D3D12_LINE_RASTERIZATION_MODE_ALPHA_ANTIALIASED;
-                state.forced_sample_count = read_u32(at + r2.ForcedSampleCount);
-                state.conservative = read_u32(at + r2.ConservativeRaster);
-            } else {
-                state.multisample = read_u32(at + r1.MultisampleEnable) != 0;
-                state.antialiased_line =
-                    read_u32(at + r1.AntialiasedLineEnable) != 0;
-                state.forced_sample_count = read_u32(at + r1.ForcedSampleCount);
-                state.conservative = read_u32(at + r1.ConservativeRaster);
-            }
-            break;
-        }
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL:
-            read_depth_stencil(*this, at, false, state);
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL1:
-            read_depth_stencil(*this, at, true, state);
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL2: {
-            // Per-face stencil masks: one pair unless OPTIONS14
-            // IndependentFrontAndBackStencilRefMaskSupported, which the caps
-            // pass reports FALSE (Learn, D3D12_DEPTH_STENCIL_DESC2).
-            const auto& d2 = layout::D3D12_DEPTH_STENCIL_DESC2[m_is_64bit];
-            const auto byte = [&](GuestAddr a) -> u8 {
-                const auto v = m_memory.read_u8(a);
-                return v.is_ok() ? v.value() : 0;
-            };
-            state.depth_enable = read_u32(at + d2.DepthEnable) != 0;
-            state.depth_write_mask = read_u32(at + d2.DepthWriteMask);
-            state.depth_func = read_u32(at + d2.DepthFunc);
-            state.stencil_enable = read_u32(at + d2.StencilEnable) != 0;
-            state.front = {read_u32(at + d2.FrontFace_StencilFailOp),
-                           read_u32(at + d2.FrontFace_StencilDepthFailOp),
-                           read_u32(at + d2.FrontFace_StencilPassOp),
-                           read_u32(at + d2.FrontFace_StencilFunc)};
-            state.back = {read_u32(at + d2.BackFace_StencilFailOp),
-                          read_u32(at + d2.BackFace_StencilDepthFailOp),
-                          read_u32(at + d2.BackFace_StencilPassOp),
-                          read_u32(at + d2.BackFace_StencilFunc)};
-            state.stencil_read_mask = byte(at + d2.FrontFace_StencilReadMask);
-            state.stencil_write_mask = byte(at + d2.FrontFace_StencilWriteMask);
-            state.depth_bounds_test =
-                read_u32(at + d2.DepthBoundsTestEnable) != 0;
-            if (state.stencil_enable &&
-                (byte(at + d2.BackFace_StencilReadMask) !=
-                     state.stencil_read_mask ||
-                 byte(at + d2.BackFace_StencilWriteMask) !=
-                     state.stencil_write_mask)) {
-                m.set_return(refuse(E_INVALIDARG,
-                                    "%s: DEPTH_STENCIL2 back-face stencil masks differ "
-                                    "from the front (IndependentFrontAndBackStencil"
-                                    "RefMaskSupported is FALSE)",
-                                    api));
-                return;
-            }
-            break;
-        }
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_INPUT_LAYOUT: {
-            const auto& il = layout::D3D12_INPUT_LAYOUT_DESC[m_is_64bit];
-            (void)read_pointer(at + il.pInputElementDescs, elements);
-            element_count = read_u32(at + il.NumElements);
-            break;
-        }
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_IB_STRIP_CUT_VALUE:
-            state.strip_cut = read_u32(at);
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY:
-            state.topology_type = read_u32(at);
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS: {
-            const auto& rt = layout::D3D12_RT_FORMAT_ARRAY[m_is_64bit];
-            for (u32 index = 0; index < 8; ++index) {
-                state.rtv_formats[index] =
-                    read_u32(at + rt.RTFormats + index * 4);
-            }
-            state.num_render_targets = read_u32(at + rt.NumRenderTargets);
-            break;
-        }
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT:
-            state.dsv_format = read_u32(at);
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_DESC:
-            state.sample_count = read_u32(at);
-            state.sample_quality = read_u32(at + 4);
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_NODE_MASK:
-            pso->node_mask = read_u32(at);
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CACHED_PSO: {
-            const auto& c = layout::D3D12_CACHED_PIPELINE_STATE[m_is_64bit];
-            (void)read_pointer(at + c.pCachedBlob, src.cached_blob);
-            (void)read_pointer(at + c.CachedBlobSizeInBytes, src.cached_size);
-            break;
-        }
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_FLAGS:
-            pso->flags = read_u32(at);
-            break;
-        case D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VIEW_INSTANCING: {
-            const auto& vi = layout::D3D12_VIEW_INSTANCING_DESC[m_is_64bit];
-            src.view_instancing_present = true;
-            src.view_instances = read_u32(at + vi.ViewInstanceCount);
-            (void)read_pointer(at + vi.pViewInstanceLocations,
-                               src.view_locations);
-            src.view_flags = read_u32(at + vi.Flags);
-            break;
-        }
-        default:
-            break;
-        }
-        cursor = next;
+    if (!parse_pipeline_stream(m, stream, stream_size, src, *pso, state, elements,
+                               element_count, api)) {
+        return;
     }
     pso->compute = src.cs != 0;
     report.input_elements = elements;

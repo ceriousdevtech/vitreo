@@ -15,7 +15,7 @@ using namespace vitreo::cpu::jit::test;
 namespace {
 
 // The x64 guest-base store used to prove "this address does not hold compiled
-// code" by acquire-loading a monotone [lo,hi) code envelope on EVERY store.
+// code" by acquire-loading a monotone [lo,hi) code envelope on every store.
 // That fact now lives in kLinearCheckHoldsCode, one bit of the per-host-page
 // check byte the store already loads. These two tests are what make the trade
 // legitimate: the first proves the obligation is still met, the second proves
@@ -36,7 +36,7 @@ TEST_F(JitLinear64Test, DirectStoreIntoTranslatedPageInvalidatesViaCheckByte) {
               0u)
         << "translating a page did not publish kLinearCheckHoldsCode";
 
-    // The storing block lives in a DIFFERENT 4 KiB guest page inside the SAME
+    // The storing block lives in a DIFFERENT 4 KiB guest page inside the same
     // 16 KiB host page, so the byte is the only thing that can tell this store
     // it is writing over a translation.
     const GuestAddr store_site = kCode64 + 0x2000;
@@ -80,7 +80,7 @@ TEST_F(JitLinear64Test, HoldsCodeBitSurvivesUntilLastGuestPageInHostPage) {
     m_memory->retain_jit_code_page(second);
     EXPECT_NE(check[host_page] & kLinearCheckHoldsCode, 0u);
 
-    // Releasing one of them must NOT clear the bit: the host page still
+    // Releasing one of them must not clear the bit: the host page still
     // contains a translation, and a store to it is still self-modifying.
     m_memory->release_jit_code_page(first);
     EXPECT_NE(check[host_page] & kLinearCheckHoldsCode, 0u)
@@ -205,7 +205,7 @@ TEST_F(JitLinear64Test, Alu32MemoryRmwOutsideReservationRaisesAv) {
 
 // The NZCV save/restore around a guest store moved OUT of the fast path and
 // INTO the cold stub, because the linear64 fast path is flag-clean. That makes
-// the cold path the only place the guest's flags can now be lost — and it is
+// the cold path the only place the guest's flags can now be lost -- and it is
 // the path a test is least likely to take by accident. Force it: the store
 // targets a host page carrying kLinearCheckHoldsCode, so the check byte
 // diverts every store on it to the helper, with an x86 flag producer before
@@ -219,7 +219,7 @@ TEST_F(JitLinear64Test, FlagsSurviveStoreColdPathBetweenCmpAndJcc) {
     ASSERT_NE(check[kData64 >> kLinearHostPageShift] & kLinearCheckHoldsCode,
               0u);
 
-    // cmp rax,rcx ; mov [rbx],rdx ; sete r8b  — the SETcc consumes exactly the
+    // cmp rax,rcx ; mov [rbx],rdx ; sete r8b  -- the SETcc consumes exactly the
     // flags the store sits on top of.
     const std::vector<u8> code = {
         0x48, 0x39, 0xC8,              // cmp rax, rcx

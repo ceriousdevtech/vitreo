@@ -2,6 +2,7 @@
 /// @brief Window identity, hit-testing, enumeration and property queries: WindowFromPoint,
 ///        ChildWindowFromPointEx, GetDlgCtrlID, EnumWindows, GetAncestor, window properties.
 
+#include <sys/wait.h>
 #include "user32_ext_thunk_harness.hpp"
 #include "ipc/hwnd_registry.hpp"
 
@@ -54,6 +55,74 @@ TEST_F(User32ExtThunkTest, ChildWindowFromPointExDecodesWin32PointByValue) {
 
     child_from_point.handler(marshaler);
     EXPECT_EQ(cpu_.gpr.rax, child);
+}
+
+// Learn (WINDOWPLACEMENT Remarks): rcNormalPosition of a top-level window
+// without WS_EX_TOOLWINDOW is in workspace coordinates (offset by the
+// toolbars -- the Mac menu bar -- the work area leaves out); a tool window's
+// is in screen coordinates. A restored window's normal rectangle is where it
+// is now, so it follows a move: a program comparing it with GetWindowRect
+// (shifted by rcMonitor - rcWork) finds them equal unless the window is
+// arranged. VLC treats any difference as "tiled" and stops resizing to the
+// video.
+TEST_F(User32ExtThunkTest, GetWindowPlacementReportsRestoredRectInWorkspaceCoordinates) {
+    const auto monitors = mgr_->guest_monitors();
+    ASSERT_FALSE(monitors.empty());
+    const windowing::MonitorInfo& primary = monitors.front();
+    const i32 dx = primary.work_left - primary.left;
+    const i32 dy = primary.work_top - primary.top;
+    const windowing::Rect first{primary.left + 100, primary.top + 110,
+                                primary.left + 700, primary.top + 510};
+
+    cpu_.mode = cpu::CpuMode::Long;
+    Marshaler marshaler(memory_);
+    marshaler.attach_cpu(cpu_);
+    const auto get_placement = find_export("GetWindowPlacement");
+    constexpr GuestAddr placement = BUF_ADDR;
+    const auto read_normal = [&](HWND hwnd) {
+        EXPECT_TRUE(memory_.write_u32(placement, 44).is_ok());
+        cpu_.gpr.rcx = hwnd;
+        cpu_.gpr.rdx = placement;
+        get_placement.handler(marshaler);
+        EXPECT_EQ(cpu_.gpr.rax, 1u);
+        EXPECT_EQ(memory_.read_u32(placement + 8).value(),
+                  static_cast<u32>(SW::SHOWNORMAL));
+        return windowing::Rect{static_cast<i32>(memory_.read_u32(placement + 28).value()),
+                               static_cast<i32>(memory_.read_u32(placement + 32).value()),
+                               static_cast<i32>(memory_.read_u32(placement + 36).value()),
+                               static_cast<i32>(memory_.read_u32(placement + 40).value())};
+    };
+
+    for (const bool tool : {false, true}) {
+        SCOPED_TRACE(tool ? "WS_EX_TOOLWINDOW" : "overlapped");
+        WindowData data{};
+        data.parent = HWND_DESKTOP;
+        data.style = WS::OVERLAPPEDWINDOW;
+        data.ex_style = tool ? 0x00000080u : 0u;
+        data.rect = first;
+        data.client_rect = windowing::Rect{0, 0, 584, 361};
+        data.normal_rect = windowing::Rect{primary.left + 1, primary.top + 2,
+                                           primary.left + 3, primary.top + 4};  // stale
+        const HWND hwnd = hwnd_mgr_.create(data);
+        const i32 sx = tool ? 0 : dx;
+        const i32 sy = tool ? 0 : dy;
+
+        windowing::Rect n = read_normal(hwnd);
+        EXPECT_EQ(n.left, first.left - sx);
+        EXPECT_EQ(n.top, first.top - sy);
+        EXPECT_EQ(n.right, first.right - sx);
+        EXPECT_EQ(n.bottom, first.bottom - sy);
+
+        // MoveWindow / SetWindowPos moved it: the normal rectangle follows.
+        const windowing::Rect moved{first.left + 20, first.top + 30,
+                                    first.left + 521, first.top + 150};
+        ASSERT_TRUE(hwnd_mgr_.update_geometry(hwnd, [&](WindowData& w) { w.rect = moved; }).has_value());
+        n = read_normal(hwnd);
+        EXPECT_EQ(n.left, moved.left - sx);
+        EXPECT_EQ(n.top, moved.top - sy);
+        EXPECT_EQ(n.right, moved.right - sx);
+        EXPECT_EQ(n.bottom, moved.bottom - sy);
+    }
 }
 
 TEST_F(User32ExtThunkTest, WindowStateQueriesRoundTripWindowPlacement) {
@@ -382,6 +451,75 @@ TEST_F(User32ExtThunkTest, EnumWindowsVisitsLocalTopLevelWindows) {
     EXPECT_EQ(cpu_.gpr.rax, 1u);
     EXPECT_NE(std::find(visited.begin(), visited.end(), ha), visited.end());
     EXPECT_NE(std::find(visited.begin(), visited.end(), hb), visited.end());
+}
+
+// The desktop is one list: another process's window that was raised last is
+// visited before this process's, and activating or raising one of this
+// process's puts it back on top (Learn EnumWindows, SetWindowPos).
+TEST_F(User32ExtThunkTest, EnumWindowsWalksTheZOrderOfAllProcesses) {
+    const auto root = std::filesystem::temp_directory_path() /
+                      ("vitreo-enum-z-" + std::to_string(::getpid()));
+    std::filesystem::remove_all(root);
+    ASSERT_EQ(::setenv("VITREO_IPC_SCOPE", root.c_str(), 1), 0);
+    hwnd_mgr_.set_top_level_order_observer([](const HwndManager::TopLevelOrderEvent& event) {
+        std::vector<ipc::TopLevelBand> bands;
+        for (const auto& [hwnd, topmost] : event.topmost) bands.push_back({hwnd, topmost});
+        ASSERT_TRUE(ipc::hwnd_registry_place_top_level(event.moved, event.after, bands));
+    });
+    WindowData data{};
+    data.parent = HWND_DESKTOP;
+    const HWND first = hwnd_mgr_.create(data);
+    const HWND second = hwnd_mgr_.create(data);
+    ipc::hwnd_registry_publish(first, 10, 10, 1, "Mine", "1");
+    ipc::hwnd_registry_publish(second, 10, 10, 1, "Mine", "2");
+
+    constexpr HWND peer = 0x00560001u;
+    std::array<int, 2> to_child{}, to_parent{};
+    ASSERT_EQ(::pipe(to_child.data()), 0);
+    ASSERT_EQ(::pipe(to_parent.data()), 0);
+    const pid_t child = ::fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        ::close(to_child[1]);
+        ipc::hwnd_registry_publish(peer, 20, 20, 4, "Theirs", "T");
+        (void)ipc::hwnd_registry_place_top_level({peer}, 0, {{peer, false}});
+        char byte = 'k';
+        (void)::write(to_parent[1], &byte, 1);
+        (void)::read(to_child[0], &byte, 1);
+        ::_exit(0);
+    }
+    ::close(to_child[0]);
+    char byte = 0;
+    ASSERT_EQ(::read(to_parent[0], &byte, 1), 1);
+
+    std::vector<HWND> visited;
+    mgr_->set_guest_call([&](GuestAddr, const u64* args, usize, bool) {
+        visited.push_back(static_cast<HWND>(args[0]));
+        return 1u;
+    });
+    cpu_.mode = cpu::CpuMode::Long;
+    Marshaler marshaler(memory_);
+    marshaler.attach_cpu(cpu_);
+    const auto walk = [&] {
+        visited.clear();
+        cpu_.gpr.rcx = 0x55AA;
+        cpu_.gpr.rdx = 0;
+        find_export("EnumWindows").handler(marshaler);
+        return visited;
+    };
+    EXPECT_EQ(walk(), (std::vector<HWND>{peer, second, first}));
+    ASSERT_TRUE(hwnd_mgr_.set_z_order(first, HWND_TOP));
+    EXPECT_EQ(walk(), (std::vector<HWND>{first, peer, second}));
+
+    ::close(to_child[1]);
+    ::close(to_parent[0]);
+    ::close(to_parent[1]);
+    int status = 0;
+    ASSERT_EQ(::waitpid(child, &status, 0), child);
+    EXPECT_EQ(walk(), (std::vector<HWND>{first, second}));
+    hwnd_mgr_.set_top_level_order_observer({});
+    (void)::unsetenv("VITREO_IPC_SCOPE");
+    std::filesystem::remove_all(root);
 }
 
 // Measured (tools/oracle_probe/s1win_msgseq2_probe.c enumthreadwindows_*):

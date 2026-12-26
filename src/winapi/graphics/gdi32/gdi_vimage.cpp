@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file gdi_vimage.cpp
-/// @brief WS7: eligibility table, crossover constants and vImage kernels.
+/// @brief eligibility table, crossover constants and vImage kernels.
 ///
 /// Every formula a kernel relies on is quoted from the Accelerate SDK headers
 /// (vImage.framework/Headers/Conversion.h, Alpha.h, Transform.h) and proved
@@ -11,6 +11,7 @@
 #include "winapi/graphics/gdi32/gdi_vimage.hpp"
 
 #include "winapi/graphics/gdi32/bitmap_codec.hpp"
+#include "winapi/graphics/gdi32/gdi32_switches.hpp"
 
 #include <Accelerate/Accelerate.h>
 
@@ -267,7 +268,7 @@ constexpr Conversion kConversions[] = {
 }  // namespace
 
 bool enabled() noexcept {
-    static const bool env = environment_flag_enabled("VITREO_WS7", true);
+    static const bool env = switches::gdi32::ws7.enabled();
     const int force = g_force.load(std::memory_order_relaxed);
     return force < 0 ? env : force != 0;
 }

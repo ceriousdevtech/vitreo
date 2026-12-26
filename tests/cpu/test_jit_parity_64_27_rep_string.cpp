@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests — 64-bit long mode (CPU-048): REP
+// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): REP
 // MOVS/STOS/CMPS/SCAS.
 
 #include "jit_parity_64_fixture.hpp"
@@ -291,7 +291,7 @@ TEST_F(JitParity64Test, RepMovsStosEmitInlineShortPathInLongMode) {
 }
 
 // A 64-bit block never published a CarrySource, so every CF capture whose
-// producer's NZCV had died paid the eight-way runtime FlagOp dispatch — with
+// producer's NZCV had died paid the eight-way runtime FlagOp dispatch -- with
 // the answer already known at compile time. Two things had to be true for the
 // named formula to be reached, and this test asserts both: the 64-bit lazy
 // recorder must NAME the source, and a flag-neutral instruction that clobbers
@@ -338,7 +338,7 @@ TEST_F(JitParity64Test, LazyCarrySourceIsNamedAndForwardedInLongMode) {
             for (const auto& [a, b] : operands) {
                 std::vector<u8> code = prod.code;
                 code.insert(code.end(), sep.begin(), sep.end());
-                // adc rcx, 0 — consumes CF and nothing else.
+                // adc rcx, 0 -- consumes CF and nothing else.
                 const u8 adc[] = {0x48, 0x83, 0xD1, 0x00};
                 code.insert(code.end(), std::begin(adc), std::end(adc));
 
@@ -407,13 +407,13 @@ TEST_F(JitParity64Test, AdcSbbChainRetiresLazyRecordsWithoutLosingFlags) {
         // Two full triples: the second triple's publisher is retired by a
         // link whose own record was retired.
         {"2x(add;adc;sbb)",     {add1, adc0, sbb0, add1, adc0, sbb0}},
-        // Nothing adjacent to retire the tail — the last link must publish.
+        // Nothing adjacent to retire the tail -- the last link must publish.
         {"add;adc;nop",         {add1, adc0, {0x90}}},
         // HIGH-REGISTER destinations. R8-R15 have no pin (pinned_gpr32
         // rejects reg >= 8), so these take the ADC/SBB SLOW path, and that
         // path reads the CF/OF overlay before anything else. A retired
         // publisher that skipped its overlay clear leaves a stale CLC/STC
-        // winning over the PSTATE carry here — the one shape where the
+        // winning over the PSTATE carry here -- the one shape where the
         // omission is observable, and the reason the record and the overlay
         // are retired separately.
         {"add;adc(r8d)",        {add1, {0x41,0x83,0xD0,0x00}}},
@@ -553,8 +553,8 @@ TEST_F(JitParity64Test, NativeRepMovsStosAboveFourGigDoNotTruncatePointers) {
     // 0x3_4000_0000, whose low 32 bits both land in a mapped shadow region:
     // a truncating step writes the shadow, and the shadow is snapshotted and
     // byte-compared against the interpreter.
-    constexpr GuestAddr kHighSrc = 0x240000000ull;
-    constexpr GuestAddr kHighDst = 0x340000000ull;
+    constexpr GuestAddr kHighSrc = 0x10240000000ull;
+    constexpr GuestAddr kHighDst = 0x10340000000ull;
     constexpr GuestAddr kShadow  = 0x40000000ull;  // low 32 bits of both
     constexpr usize kHighSpan = 0x1000;
     map_tracked_region(kHighSrc, kHighSpan);

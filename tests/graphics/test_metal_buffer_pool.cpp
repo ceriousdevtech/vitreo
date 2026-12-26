@@ -118,7 +118,7 @@ TEST(MetalBufferPool, PooledSlotIsNotReusedBeforeItsGenerationRetires) {
 namespace {
 
 /// Two pooled buffers of one size class with different contents; returns the
-/// one that does NOT sit at the start of its slab, so a write that lands at
+/// one that does not sit at the start of its slab, so a write that lands at
 /// offset 0 instead of the slot is visible.
 struct OffsetPair {
     std::unique_ptr<MetalBuffer> target;

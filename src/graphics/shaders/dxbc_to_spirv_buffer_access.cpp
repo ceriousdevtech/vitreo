@@ -76,6 +76,35 @@ u32 DxbcTranslator::typed_buffer_count(u32 image, u32 bias) {
     return bias == 0 ? width : m_builder.emit_isub(m_type_uint, width, bias);
 }
 
+u32 DxbcTranslator::legacy_atomic_uav_load(u32 slot, u32 var, u32 element) {
+    const u32 count = typed_buffer_entry(true, slot);
+    const u32 in_view = m_builder.emit_integer_compare(
+        SpvOp::OpULessThan, m_type_bool, element, count);
+    const u32 read = m_builder.allocate_id();
+    const u32 outside = m_builder.allocate_id();
+    const u32 merge = m_builder.allocate_id();
+    m_builder.emit_selection_merge(merge);
+    m_builder.emit_branch_conditional(in_view, read, outside);
+    m_builder.emit_label_id(read);
+    const u32 pointer = m_builder.emit_access_chain(
+        m_type_ptr_storage_buffer_uint, var, {m_const_u0, element});
+    const u32 value = m_builder.emit_load(m_type_uint, pointer);
+    m_builder.emit_branch(merge);
+    m_builder.emit_label_id(outside);
+    m_builder.emit_branch(merge);
+    m_builder.emit_label_id(merge);
+    const u32 x = m_builder.emit_phi(
+        m_type_uint, {{value, read}, {m_const_u0, outside}});
+    // R32 has no alpha channel. A bound view supplies integer one even
+    // out of range; a null view returns zeros in all four components.
+    const u32 alpha = m_builder.emit_select(
+        m_type_uint, m_builder.emit_inotequal(m_type_bool, count, m_const_u0),
+        m_builder.emit_constant_int(m_type_uint, 1u), m_const_u0);
+    return m_builder.emit_bitcast(m_type_vec4,
+        m_builder.emit_composite_construct(m_type_uvec4, {x, m_const_u0,
+                                                         m_const_u0, alpha}));
+}
+
 u32 DxbcTranslator::load_rgb32_buffer_element(u32 image, u32 result_type,
                                               u32 return_type, u32 element,
                                               u32 bias) {
@@ -142,6 +171,29 @@ bool DxbcTranslator::guards_buffer(Sm4OperandType type) const {
     // Descriptor-table sizes (view_size_buffer), indexed by table slot.
     return type == Sm4OperandType::Resource ? m_srv_view_size_var != 0
                                             : m_uav_view_size_var != 0;
+}
+
+bool DxbcTranslator::root_descriptor_bound(DxbcRegisterClass cls, u32 key) const {
+    if (m_options.root_descriptors.empty()) return false;
+    const ResourceRange* range = find_range(cls, key);
+    if (range == nullptr || range->is_array) return false;
+    const DxbcBindingDeclaration& d = range->resolved.declaration;
+    if (d.lower != d.upper) return false;
+    for (const DxbcRootDescriptor& root : m_options.root_descriptors) {
+        if (root.register_class == cls && root.space == d.space &&
+            root.shader_register == d.lower) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool DxbcTranslator::guards_buffer(const Sm4Operand& operand) const {
+    if (!guards_buffer(operand.type)) return false;
+    const DxbcRegisterClass cls = operand.type == Sm4OperandType::Resource
+                                      ? DxbcRegisterClass::ShaderResource
+                                      : DxbcRegisterClass::UnorderedAccess;
+    return !root_descriptor_bound(cls, operand.index0);
 }
 
 u32 DxbcTranslator::volume_uav_window(u32 slot, u32 coordinate,
@@ -220,6 +272,78 @@ u32 DxbcTranslator::buffer_word_in_bounds(bool uav, u32 slot, u32 word) {
                                           word, limit);
 }
 
+u32 DxbcTranslator::buffer_word_limit(bool uav, u32 slot) {
+    const u32 always = m_builder.emit_constant_int(m_type_uint, 0xFFFFFFFFu);
+    if ((uav ? m_uav_view_size_var : m_srv_view_size_var) != 0) {
+        const u32 variable = uav ? m_uav_view_size_var : m_srv_view_size_var;
+        if (std::find(m_entry_interface.begin(), m_entry_interface.end(),
+                      variable) == m_entry_interface.end()) {
+            m_entry_interface.push_back(variable);
+        }
+        const u32 size_words = view_size_words(uav, slot);
+        return size_words == 0 ? always : size_words;
+    }
+    if (slot >= (uav ? kGuardSizeUavSlots : kGuardSizeSrvSlots)) return always;
+    const u32 index = m_builder.emit_constant_int(
+        m_type_uint, (uav ? kGuardSizeSrvSlots : 0u) + slot);
+    const u32 member = m_builder.emit_constant_int(m_type_uint, 2u);
+    const u32 size_words = m_builder.emit_load(
+        m_type_uint, m_builder.emit_access_chain(m_type_ptr_push_uint,
+                                                 push_block_var(), {member, index}));
+    return m_builder.emit_select(
+        m_type_uint,
+        m_builder.emit_integer_compare(SpvOp::OpIEqual, m_type_bool, size_words,
+                                       m_const_u0),
+        always, size_words);
+}
+
+u32 DxbcTranslator::guarded_span_function(u32 variable, u32 pointer_type,
+                                          u32 count) {
+    for (const GuardedSpanHelper& h : m_guarded_span_helpers) {
+        if (h.variable == variable && h.pointer_type == pointer_type &&
+            h.count == count) {
+            return h.function;
+        }
+    }
+    m_guarded_span_helpers.push_back(
+        {variable, pointer_type, count, m_builder.allocate_id()});
+    return m_guarded_span_helpers.back().function;
+}
+
+// The crossing case of load_guarded_word_span, out of line: inlined, every
+// multi-word load carried a second copy of each load with a compare and two
+// selects per word, though it runs only for a span crossing the end of its
+// view. spirv_to_msl keeps these noinline.
+bool DxbcTranslator::emit_guarded_span_helpers() {
+    auto& b = m_builder;
+    for (usize index = 0; index < m_guarded_span_helpers.size(); ++index) {
+        const GuardedSpanHelper h = m_guarded_span_helpers[index];
+        const u32 function_type =
+            b.emit_type_function(m_type_uvec4, {m_type_uint, m_type_uint});
+        // FunctionControl DontInline (2).
+        b.emit_function_id(h.function, m_type_uvec4, function_type, 2u);
+        b.emit_name(h.function, "vitreoGuardedSpan" + std::to_string(index));
+        const u32 base_word = b.emit_function_parameter(m_type_uint);
+        const u32 limit = b.emit_function_parameter(m_type_uint);
+        (void)b.emit_label();
+        u32 words[4]{m_const_u0, m_const_u0, m_const_u0, m_const_u0};
+        for (u32 i = 0; i < h.count; ++i) {
+            const u32 word =
+                i == 0u ? base_word
+                        : b.emit_iadd(m_type_uint, base_word,
+                                      b.emit_constant_int(m_type_uint, i));
+            words[i] = guarded_buffer_word_load(
+                h.variable, h.pointer_type, word,
+                b.emit_integer_compare(SpvOp::OpULessThan, m_type_bool, word,
+                                       limit));
+        }
+        b.emit_return_value(b.emit_composite_construct(
+            m_type_uvec4, {words[0], words[1], words[2], words[3]}));
+        b.emit_function_end();
+    }
+    return true;
+}
+
 void DxbcTranslator::load_guarded_word_span(
     bool uav, u32 slot, u32 variable, u32 pointer_type,
     bool indexed_through_member, u32 base_word, u32 count, u32* out_words) {
@@ -265,13 +389,26 @@ void DxbcTranslator::load_guarded_word_span(
     for (u32 i = 0; i < count; ++i) fast[i] = plain_load(word_at(i));
     m_builder.emit_branch(merge_block);
 
+    // The crossing case: each word checked against the view on its own.
+    // For a module-scope buffer that is a call (emit_guarded_span_helpers);
+    // a descriptor-array element is an access chain local to this
+    // function, which another function cannot name, so it stays inline.
     m_builder.emit_label_id(slow_block);
     u32 slow[4]{};
-    for (u32 i = 0; i < count; ++i) {
-        const u32 word = word_at(i);
-        slow[i] = guarded_buffer_word_load(
-            variable, pointer_type, word,
-            buffer_word_in_bounds(uav, slot, word));
+    if (m_builder.is_global_variable(variable)) {
+        const u32 crossing = m_builder.emit_function_call(
+            m_type_uvec4, guarded_span_function(variable, pointer_type, count),
+            {base_word, buffer_word_limit(uav, slot)});
+        for (u32 i = 0; i < count; ++i) {
+            slow[i] = m_builder.emit_composite_extract(m_type_uint, crossing, {i});
+        }
+    } else {
+        for (u32 i = 0; i < count; ++i) {
+            const u32 word = word_at(i);
+            slow[i] = guarded_buffer_word_load(
+                variable, pointer_type, word,
+                buffer_word_in_bounds(uav, slot, word));
+        }
     }
     m_builder.emit_branch(merge_block);
 

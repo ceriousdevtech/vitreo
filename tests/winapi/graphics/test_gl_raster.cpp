@@ -1,10 +1,10 @@
 /// @file test_gl_raster.cpp
 /// @brief OpenGL 1.1 rasterization and per-fragment operations on the real
-///        Metal backend (Task 9): blending, depth, stencil, culling and front
-///        face, polygon modes, polygon offset, wide aliased lines, points,
-///        line stipple, alpha test, fog, scissor, colour mask, polygon
-///        stipple, logic op on two buffers, user clip planes, and the GL
-///        lighting / material / light-model mapping.
+///        Metal backend: blending, depth, stencil, culling and front face,
+///        polygon modes, polygon offset, wide aliased lines, points, line
+///        stipple, alpha test, fog, scissor, colour mask, polygon stipple,
+///        logic op on two buffers, user clip planes, and the GL lighting /
+///        material / light-model mapping.
 ///
 /// Every expected value is computed here from the spec, never from Vitreo:
 /// - point sampling of polygons (3.5.1) with edge functions at (x + .5,
@@ -183,8 +183,8 @@ u8 to8(double c) { return static_cast<u8>(std::lround(std::clamp(c, 0.0, 1.0) * 
 class GlRasterTest : public ::testing::TestWithParam<bool> {
 protected:
     void SetUp() override {
-        if (!graphics::MetalDevice::instance().available()) GTEST_SKIP() << "no Metal device";
-        graphics::set_active_backend_device(&graphics::MetalDevice::instance());
+        if (!::vitreo::graphics::MetalDevice::instance().available()) GTEST_SKIP() << "no Metal device";
+        ::vitreo::graphics::set_active_backend_device(&::vitreo::graphics::MetalDevice::instance());
         ASSERT_TRUE(memory_.map_region(Caller::kStackBase, 0x10000, MemoryProtection::ReadWrite).is_ok());
         ASSERT_TRUE(memory_.map_region(OPENGL32_SCRATCH_BASE, OPENGL32_SCRATCH_SIZE,
                                        MemoryProtection::ReadWrite).is_ok());
@@ -201,7 +201,7 @@ protected:
                 h = kH;
                 return true;
             });
-        mgr_->set_swap_chain_factory([](u64, u32, u32) { return std::unique_ptr<graphics::BackendSwapChain>(); });
+        mgr_->set_swap_chain_factory([](u64, u32, u32) { return std::unique_ptr<::vitreo::graphics::BackendSwapChain>(); });
         main_ = std::make_unique<Caller>(memory_, *registry_, GetParam(), 0);
         use(kDc, kWindow);
     }
@@ -229,7 +229,7 @@ protected:
         if (main_) main_->make(0, 0);
         set_current_gl_context_for_thread(nullptr);
         GlDrawable::detach_all();
-        graphics::set_active_backend_device(nullptr);
+        ::vitreo::graphics::set_active_backend_device(nullptr);
     }
 
     GlContext& ctx() { return *ctx_; }
@@ -357,7 +357,7 @@ std::array<double, 4> blend_factor(u32 f, const std::array<double, 4>& s, const 
 }
 
 TEST_P(GlRasterTest, BlendFuncsMapExactly) {
-    using F = graphics::BackendBlendFactor;
+    using F = ::vitreo::graphics::BackendBlendFactor;
     // Table 4.1 / 4.2 tokens to the backend's factors; the other side's
     // tokens are not factors there.
     const std::map<u32, F> both{{GL_ZERO, F::Zero},
@@ -744,14 +744,14 @@ TEST_P(GlRasterTest, PolygonModeLineAndPointPerFace) {
     expect_coverage(pixels(), want, kGreen, kBlack, "stippled polygon edges");
 }
 
-// ---- Polygon offset (3.5.5, Review Focus 4) ----------------------------------------------
+// ---- Polygon offset (3.5.5) ----------------------------------------------
 
 TEST_P(GlRasterTest, PolygonOffsetUnitsMatchFormatResolution) {
     // r of D32Float (the 24-bit formats): 2^-24, the spacing of floats in
     // [0.5, 1). A coplanar polygon offset by one unit is resolvable.
     const double r24 = std::ldexp(1.0, -24);
-    EXPECT_EQ(gl_depth_resolution(graphics::PixelFormat::D32Float_S8Uint), r24);
-    EXPECT_EQ(gl_depth_resolution(graphics::PixelFormat::D16Unorm), 1.0 / 65535.0);
+    EXPECT_EQ(gl_depth_resolution(::vitreo::graphics::PixelFormat::D32Float_S8Uint), r24);
+    EXPECT_EQ(gl_depth_resolution(::vitreo::graphics::PixelFormat::D16Unorm), 1.0 / 65535.0);
 
     cmd::Enable(ctx(), GL_DEPTH_TEST);
     cmd::DepthFunc(ctx(), GL_LESS);
@@ -1172,7 +1172,7 @@ TEST_P(GlRasterTest, ScissorClipsDraws) {
 // ---- Logic op into both buffers (4.1.8, 4.2.1) -------------------------------------------------
 
 TEST_P(GlRasterTest, LogicOpWritesEachBufferWithItsOwnDestination) {
-    if (!graphics::MetalDevice::instance().supports_framebuffer_fetch()) GTEST_SKIP() << "no framebuffer fetch";
+    if (!::vitreo::graphics::MetalDevice::instance().supports_framebuffer_fetch()) GTEST_SKIP() << "no framebuffer fetch";
     cmd::DrawBuffer(ctx(), GL_FRONT);
     cmd::ClearColor(ctx(), 0x30 / 255.0f, 0xC0 / 255.0f, 0x0F / 255.0f, 1);
     cmd::Clear(ctx(), GL_COLOR_BUFFER_BIT);

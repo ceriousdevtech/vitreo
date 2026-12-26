@@ -5,6 +5,7 @@
 #include "exec_ops.hpp"
 #include "helpers.hpp"
 #include "core/memory/guest_memory.hpp"
+#include "core/memory/mem_watch.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -94,6 +95,11 @@ ExecResult exec_movs(ExecContext& ctx, const DecodedInstruction& instr) noexcept
         // contiguous host mapping that crosses a protection run; host_ptr
         // does not.
         usize total_bytes = static_cast<usize>(count) * size;
+        // The bulk copy below reads the source through a host pointer, so
+        // VITREO_READ_WATCH is told about the whole span here (the reported
+        // value is the element count).
+        if (read_watch_enabled())
+            read_watch_check(src_addr, total_bytes, count);
         if (!ctx.cpu.flags.df()) {
             const auto src_info = ctx.mem.probe_access(
                 static_cast<GuestAddr>(src_addr), total_bytes);

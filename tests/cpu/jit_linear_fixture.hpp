@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
 //
-// Guest-base memory mapping (.docs/guest-base-memory-mapping.md): with the
-// default-on linear JIT path and a linear GuestMemory, a 32-bit guest
-// load/store is a single UXTW instruction off linear_base; a bad access faults
-// into the recoverable handler (linear_fault.*) and surfaces as a guest
-// STATUS_ACCESS_VIOLATION.
+// Guest-base memory mapping: with the default-on linear JIT path and a linear
+// GuestMemory, a 32-bit guest load/store is a single UXTW instruction off
+// linear_base; a bad access faults into the recoverable handler
+// (linear_fault.*) and surfaces as a guest STATUS_ACCESS_VIOLATION.
 //
 // These tests validate value correctness (linear result == interpreter result)
 // and fault recovery (bad access -> pending_raise with the right guest addr).
@@ -43,6 +42,7 @@
 #include "core/cpu/jit/jit_helpers.hpp"
 #include "core/cpu/jit/jit_stats.hpp"
 #include "core/cpu/jit/linear_fault.hpp"
+#include "core/cpu/jit/stack_window_jit.hpp"
 #include "core/cpu/jit/stencils.hpp"
 #include "core/cpu/decode/decoder.hpp"
 #include "core/cpu/interpreter/interpreter.hpp"
@@ -75,7 +75,7 @@ inline constexpr u8 EBP = static_cast<u8>(RegIndex::RBP);
 
 // Addresses are 16 KiB-aligned: macOS ARM64 host pages are 16 KiB, so MAP_FIXED
 // into the reservation requires 16 KiB alignment (real PE bases are 64 KiB-
-// aligned, so this holds in practice). See .docs/guest-base-memory-mapping.md.
+// aligned, so this holds in practice).
 inline constexpr GuestAddr kCode = 0x10000;
 inline constexpr GuestAddr kData = 0x00400000;
 inline constexpr usize     kDataSize = 0x4000;
@@ -182,7 +182,7 @@ inline bool is_check_byte_branch(u32 w) {
 inline bool has_guarded_linear64_load32(const std::vector<u32>& words) {
     if (has_linear64_hot_helper_call(words, 4)) return true;
     for (usize i = 0; i + 2 < words.size(); ++i) {
-        // ADD X17, X14, Xm — Xm is X9 or a live pin (Rm is bits 20:16).
+        // ADD X17, X14, Xm -- Xm is X9 or a live pin (Rm is bits 20:16).
         const u32 add_mask = ~(u32{0x1F} << 16);
         if ((words[i] & add_mask) !=
                 (arm64::add_x(17, REG_LINEAR_BASE, 0) & add_mask) ||
@@ -319,6 +319,11 @@ protected:
 class JitLinear64Test : public ::testing::Test {
 protected:
     virtual bool use_view() const { return false; }
+    /// Where the code and data regions lie. A suite that also runs on the JIT
+    /// view puts them inside it (JitLinear64HighTest).
+    virtual GuestAddr code_base() const { return kCode64; }
+    virtual GuestAddr data_base() const { return kData64; }
+    virtual usize reservation() const { return kReservation64; }
     static constexpr GuestAddr kCode64 = 0x0000000140000000ull;
     static constexpr GuestAddr kData64 = 0x0000000180000000ull;
     static constexpr GuestAddr kUnmapped64 = 0x00000001C0000000ull;
@@ -335,7 +340,7 @@ protected:
 
     void SetUp() override {
         m_memory = std::make_unique<GuestMemory>();
-        ASSERT_TRUE(m_memory->enable_linear_reservation(kReservation64));
+        ASSERT_TRUE(m_memory->enable_linear_reservation(reservation()));
         // Hardware enforcement is what lets a direct access skip the software
         // permission probe: without it the reservation proves only that an
         // address is mapped. Every protection test below is therefore a test
@@ -343,14 +348,14 @@ protected:
         ASSERT_TRUE(m_memory->enable_linear_hardware_protection());
         if (use_view()) ASSERT_TRUE(m_memory->enable_linear_jit_view());
         ASSERT_TRUE(register_linear_reservation(m_memory->linear_base(),
-                                                kReservation64));
+                                                reservation()));
         if (use_view()) {
-            ASSERT_TRUE(register_linear_jit_view(
-                m_memory->linear_jit_view_base(), kReservation64));
+            ASSERT_TRUE(register_linear_jit_view(m_memory->linear_jit_view_low(),
+                                                 m_memory->linear_size()));
         }
-        ASSERT_TRUE(m_memory->map_region(kCode64, 0x4000,
+        ASSERT_TRUE(m_memory->map_region(code_base(), 0x4000,
                                          MemoryProtection::ReadWrite));
-        ASSERT_TRUE(m_memory->map_region(kData64, 0x4000,
+        ASSERT_TRUE(m_memory->map_region(data_base(), 0x4000,
                                          MemoryProtection::ReadWrite));
         m_jit = std::make_unique<JitCompiler>(*m_memory);
         m_cache = std::make_unique<BlockCache>();
@@ -359,16 +364,14 @@ protected:
 
     void TearDown() override {
         if (m_memory) {
-            if (m_memory->linear_jit_view_base()) {
-                unregister_linear_jit_view(m_memory->linear_jit_view_base());
-            }
+            if (m_memory->linear_jit_view_enabled()) unregister_linear_jit_view();
             unregister_linear_reservation(m_memory->linear_base());
         }
     }
 
     BasicBlock build64(const std::vector<u8>& code) {
         BasicBlock b;
-        b.start_addr = kCode64;
+        b.start_addr = code_base();
         b.is_64bit = true;
         MemoryByteReader r(code.data(), code.size());
         while (r.remaining() > 0) {
@@ -387,7 +390,7 @@ protected:
     CpuState cpu64(GuestAddr rbx) {
         CpuState cpu;
         cpu.init_long_mode();
-        cpu.rip = kCode64;
+        cpu.rip = code_base();
         cpu.gpr.set64(EBX, rbx);
         return cpu;
     }
@@ -395,6 +398,31 @@ protected:
     std::unique_ptr<GuestMemory> m_memory;
     std::unique_ptr<JitCompiler> m_jit;
     std::unique_ptr<BlockCache> m_cache;
+};
+
+/// JitLinear64Test with its regions where the JIT view can hold them.
+class JitLinear64HighTest : public JitLinear64Test {
+protected:
+    static constexpr GuestAddr kCode64 = kLinearJitViewLow + JitLinear64Test::kCode64;
+    static constexpr GuestAddr kData64 = kLinearJitViewLow + JitLinear64Test::kData64;
+    GuestAddr code_base() const override { return kCode64; }
+    GuestAddr data_base() const override { return kData64; }
+    usize reservation() const override { return usize{1} << 41; }
+};
+
+/// `Base` in a process without a stack window (stack_window_jit.hpp): stack
+/// loads are then proved at block entry under the protection lease.
+template <typename Base>
+class WithoutStackWindow : public Base {
+protected:
+    void SetUp() override {
+        set_stack_window_available_for_test(false);
+        Base::SetUp();
+    }
+    void TearDown() override {
+        Base::TearDown();
+        set_stack_window_available_for_test(true);
+    }
 };
 
 }  // namespace vitreo::cpu::jit::test

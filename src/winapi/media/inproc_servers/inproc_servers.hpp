@@ -11,13 +11,12 @@
 
 #include <functional>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline inproc_servers {
 
 DllExports create_quartz_thunks();
 DllExports create_devenum_thunks();
 DllExports create_dxdiagn_thunks();
 DllExports create_d3dxof_thunks();
-DllExports create_d3dcompiler_47_thunks();
 DllExports create_msacm32_thunks();
 DllExports create_avicap32_thunks();
 /// CoTaskMemAlloc / CoTaskMemFree, injected so this layer (below COM) can hand
@@ -34,4 +33,4 @@ DllExports create_wbemprox_thunks();
 DllExports create_wbemdisp_thunks();
 DllExports create_mmdevapi_thunks(std::function<u32(Marshaler&)> activate_async = {});
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::inproc_servers

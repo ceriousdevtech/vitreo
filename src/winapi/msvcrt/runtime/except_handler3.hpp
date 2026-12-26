@@ -13,7 +13,7 @@ namespace vitreo::cpu {
 struct CpuState;
 }
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 /// Result of walking one EH3 registration's scopetable.
 struct Eh3DispatchResult {
@@ -61,4 +61,4 @@ void patch_context_for_eh3_handler(
 void eh3_unlink_frames_above(cpu::CpuState& cpu, GuestMemory& memory,
                              u32 establisher_frame);
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

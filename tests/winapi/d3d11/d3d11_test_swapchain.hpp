@@ -8,10 +8,10 @@
 namespace vitreo::winapi::d3d11_test {
 
 // ---------------------------------------------------------------------------
-// DXGI swap-chain contract (area 11 of the 2026-09-28 D3D11 audit). Every
-// expected value is a line of tools/oracle_probe/dxgi_a11_contracts_probe
-// {64,32}.expected or dxgi_a11_swapchain_rules_probe{64,32}.expected, both
-// measured on Windows 11; the probe line is named next to the assertion.
+// DXGI swap-chain contract. Every expected value is a
+// line of tools/oracle_probe/dxgi_a11_contracts_probe {64,32}.expected or
+// dxgi_a11_swapchain_rules_probe{64,32}.expected, both measured on Windows
+// 11; the probe line is named next to the assertion.
 // ---------------------------------------------------------------------------
 
 constexpr u32 kIC = 0x887A0001u;          // DXGI_ERROR_INVALID_CALL

@@ -1,0 +1,244 @@
+# shell_noassoc_probe x64. Recorded 2026-11-28 on winoracle (Windows 10.0.26200.9974), interactive desktop session (schtasks /it), user owner.
+# The same calls over SSH (no interactive desktop) are in shell_noassoc_probe.noninteractive*.expected. ownui=1: Windows showed its error box (#32770 titled with the path); once the probe dismissed it the call reported ERROR_CANCELLED (1223).
+ptr=8
+hkcr_vtqz rc=2
+assoc_vtqz_command hr=0x00000000 out=[C:\WINDOWS\system32\OpenWith.exe "%1"]
+assoc_vtqz_executable hr=0x00000000 out=[C:\WINDOWS\system32\OpenWith.exe]
+find_vtqz ret=31 result=[]
+[se]
+seW_null ret=42 gle=0 ui=1 ownui=0 blocked=0
+seW_open ret=42 gle=0 ui=1 ownui=0 blocked=0
+seW_edit ret=31 gle=1155 ui=0 ownui=0 blocked=0
+seW_print ret=31 gle=1155 ui=0 ownui=0 blocked=0
+seW_zzverb ret=31 gle=1155 ui=0 ownui=0 blocked=0
+seW_openas ret=42 gle=0 ui=1 ownui=0 blocked=0
+seW_empty ret=42 gle=0 ui=1 ownui=0 blocked=0
+seA_null ret=42 gle=0 ui=1 ownui=0 blocked=0
+seA_open ret=42 gle=0 ui=1 ownui=0 blocked=0
+seA_edit ret=31 gle=1155 ui=0 ownui=0 blocked=0
+seA_zzverb ret=31 gle=1155 ui=0 ownui=0 blocked=0
+[see]
+seeW_null ok=1 gle=0 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeW_null_noui ok=1 gle=0 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeW_null_noasync ok=1 gle=0 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeW_null_noui_noasync ok=1 gle=0 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeW_null_nocp ok=1 gle=0 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeW_null_noui_nocp ok=1 gle=0 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeW_null_idlist ok=1 gle=0 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeW_null_idlist_noui ok=1 gle=0 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeW_null_asyncok ok=1 gle=2147483658 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeW_null_asyncok_noui ok=1 gle=2147483658 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeW_edit_asyncok_noui ok=1 gle=2147483658 inst=42 hproc=null ui=0 ownui=0 blocked=0
+seeW_open ok=1 gle=0 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeW_open_noui ok=1 gle=0 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeW_edit ok=0 gle=1223 inst=31 hproc=null ui=0 ownui=1 blocked=0
+# seeW_edit ownclass=[#32770:%TEMP%\vitreo_noassoc\README.vtqz]
+seeW_edit_noui ok=0 gle=1155 inst=31 hproc=null ui=0 ownui=0 blocked=0
+seeW_print_noui ok=0 gle=1155 inst=31 hproc=null ui=0 ownui=0 blocked=0
+seeW_zzverb ok=0 gle=1223 inst=31 hproc=null ui=0 ownui=1 blocked=0
+# seeW_zzverb ownclass=[#32770:%TEMP%\vitreo_noassoc\README.vtqz]
+seeW_zzverb_noui ok=0 gle=1155 inst=31 hproc=null ui=0 ownui=0 blocked=0
+seeW_openas ok=1 gle=0 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeW_openas_noui ok=1 gle=0 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeW_class_ext ok=1 gle=0 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeW_class_ext_noui ok=1 gle=0 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeW_class_other_noui ok=1 gle=0 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeW_class_progid_noui ok=0 gle=1155 inst=31 hproc=null ui=0 ownui=0 blocked=0
+seeA_null ok=1 gle=0 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeA_null_noui ok=1 gle=0 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeA_open_noui ok=1 gle=0 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeA_edit_noui ok=0 gle=1155 inst=31 hproc=null ui=0 ownui=0 blocked=0
+seeA_null_nocp ok=1 gle=0 inst=42 hproc=null ui=1 ownui=0 blocked=0
+[scheme]
+seW_scheme_null ret=42 gle=0 ui=1 ownui=0 blocked=0
+seW_scheme_edit ret=31 gle=1155 ui=0 ownui=0 blocked=0
+seeW_scheme_null_noui ok=1 gle=0 inst=42 hproc=null ui=1 ownui=0 blocked=0
+seeW_scheme_edit_noui ok=0 gle=1155 inst=31 hproc=null ui=0 ownui=0 blocked=0
+[txt]
+hkcr_txt_default type=1 value=[txtfilelegacy]
+hkcr_txt_content_type type=1 value=[text/plain]
+hkcr_txt_perceived type=1 value=[text]
+hkcr_txt_openwithprogids values=[AppX4ztfk9wxr86nxmzzq47px0nh0e58b8fw(0)]
+hkcr_txt_subkeys keys=[OpenWithProgids PersistentHandler]
+hkcr_txt_shellnew rc=2
+hkcr_txt_shellnew_values rc=2
+hkcr_txtfile_default rc=2
+hkcr_txtfile_shell rc=2
+hkcr_txtfile_open rc=2
+hkcr_txtfile_print rc=2
+hkcr_txtfile_printto rc=2
+hkcr_txtfile_icon rc=2
+hklm_txt_default type=1 value=[txtfilelegacy]
+hkcu_txt_userchoice type=1 value=[AppX4ztfk9wxr86nxmzzq47px0nh0e58b8fw]
+assoc_txt_progid hr=0x00000000 out=[AppX4ztfk9wxr86nxmzzq47px0nh0e58b8fw]
+assoc_txt_command hr=0x00000000 out=["C:\Program Files\WindowsApps\Microsoft.WindowsNotepad_11.2609.11.0_x64__8wekyb3d8bbwe\Notepad\Notepad.exe"]
+assoc_txt_executable hr=0x00000000 out=[C:\Program Files\WindowsApps\Microsoft.WindowsNotepad_11.2609.11.0_x64__8wekyb3d8bbwe\Notepad\Notepad.exe]
+assoc_txt_friendlydoc hr=0x00000000 out=[Text Document]
+assoc_txt_friendlyapp hr=0x00000000 out=[Notepad]
+assoc_txt_appid hr=0x00000000 out=[Microsoft.WindowsNotepad_8wekyb3d8bbwe!App]
+assoc_txt_delegate hr=0x00000000 out=[{BFEC0C93-0B7D-4F2C-B09C-AFFFC4BDAE78}]
+assoc_txt_contenttype hr=0x00000000 out=[text/plain]
+assoc_txtfile_command hr=0x80070483 out=[]
+hkcr_txtfilelegacy_default rc=2
+hkcr_txtfilelegacy_keys keys=[shell]
+hkcr_txtfilelegacy_shell keys=[printto]
+hkcr_txtfilelegacy_open rc=2
+hkcr_txtfilelegacy_print rc=2
+hkcr_txtfilelegacy_printto type=2 value=[%SystemRoot%\system32\notepad.exe /pt "%1" "%2" "%3" "%4"]
+hkcr_txtfilelegacy_icon rc=2
+hkcr_txtfilelegacy_values values=[]
+hkcr_sfa_text_shell keys=[edit open]
+hkcr_app_notepad_open type=2 value=[%SystemRoot%\system32\NOTEPAD.EXE %1]
+assoc_txtfilelegacy_command hr=0x80070483 out=[]
+assoc_txt_print_command hr=0x00000000 out=["C:\Program Files\WindowsApps\Microsoft.WindowsNotepad_11.2609.11.0_x64__8wekyb3d8bbwe\Notepad\Notepad.exe" /p %1]
+assoc_txt_edit_command hr=0x00000000 out=["C:\Program Files\WindowsApps\Microsoft.WindowsNotepad_11.2609.11.0_x64__8wekyb3d8bbwe\Notepad\Notepad.exe" %1]
+[inbox]
+inbox .7z app=[Windows Explorer] exe=[Explorer.exe]
+inbox .application app=[ClickOnce Application Deployment Support Library] exe=[dfshim.dll]
+inbox .appref-ms app=[ClickOnce Application Deployment Support Library] exe=[dfshim.dll]
+inbox .avci app=[Paint] exe=[mspaint.exe]
+inbox .avif app=[Paint] exe=[mspaint.exe]
+inbox .blg app=[Resource and Performance Monitor] exe=[perfmon.exe]
+inbox .bz2 app=[Windows Explorer] exe=[Explorer.exe]
+inbox .cab app=[Windows Explorer] exe=[Explorer.exe]
+inbox .camp app=[Microsoft Color Control Panel] exe=[colorcpl.exe]
+inbox .cat app=[Crypto Shell Extensions] exe=[cryptext.dll]
+inbox .cdmp app=[Microsoft Color Control Panel] exe=[colorcpl.exe]
+inbox .cdxml app=[Notepad] exe=[NOTEPAD.EXE]
+inbox .cer app=[Crypto Shell Extensions] exe=[cryptext.dll]
+inbox .chm app=[Microsoftr HTML Help Executable] exe=[hh.exe]
+inbox .compositefont app=[Notepad] exe=[notepad.exe]
+inbox .config app=[Notepad] exe=[Notepad.exe]
+inbox .cpio app=[Windows Explorer] exe=[Explorer.exe]
+inbox .cpl app=[Windows Control Panel] exe=[control.exe]
+inbox .crl app=[Crypto Shell Extensions] exe=[cryptext.dll]
+inbox .crt app=[Crypto Shell Extensions] exe=[cryptext.dll]
+inbox .css app=[Notepad] exe=[NOTEPAD.EXE]
+inbox .datasource app=[Notepad] exe=[NOTEPAD.EXE]
+inbox .dctx app=[Microsoft IME Open Extended Dictionary Module] exe=[imewdbld.exe]
+inbox .dctxc app=[Microsoft IME Open Extended Dictionary Module] exe=[imewdbld.exe]
+inbox .der app=[Crypto Shell Extensions] exe=[cryptext.dll]
+inbox .deskthemepack app=[Personalization CPL] exe=[themecpl.dll]
+inbox .diagcab app=[Diagnostics Troubleshooting Wizard] exe=[msdt.exe]
+inbox .diagcfg app=[Diagnostics Troubleshooting Wizard] exe=[msdt.exe]
+inbox .diagpkg app=[Diagnostics Troubleshooting Wizard] exe=[msdt.exe]
+inbox .dib app=[Paint] exe=[mspaint.exe]
+inbox .emf app=[Paint] exe=[mspaint.exe]
+inbox .eml app=[Outlook (new)] exe=[olk.exe]
+inbox .evt app=[Event Viewer Snapin Launcher] exe=[eventvwr.exe]
+inbox .evtx app=[Event Viewer Snapin Launcher] exe=[eventvwr.exe]
+inbox .fon app=[Windows Font Viewer] exe=[fontview.exe]
+inbox .gif app=[Paint] exe=[mspaint.exe]
+inbox .gmmp app=[Microsoft Color Control Panel] exe=[colorcpl.exe]
+inbox .gz app=[Windows Explorer] exe=[Explorer.exe]
+inbox .heic app=[Paint] exe=[mspaint.exe]
+inbox .heif app=[Paint] exe=[mspaint.exe]
+inbox .hif app=[Paint] exe=[mspaint.exe]
+inbox .hlp app=[Windows Winhlp32 Stub] exe=[winhlp32.exe]
+inbox .htm app=[Microsoft Edge] exe=[msedge.exe]
+inbox .html app=[Microsoft Edge] exe=[msedge.exe]
+inbox .icc app=[Microsoft Color Control Panel] exe=[colorcpl.exe]
+inbox .icm app=[Microsoft Color Control Panel] exe=[colorcpl.exe]
+inbox .ics app=[Outlook (new)] exe=[olk.exe]
+inbox .imesx app=[IME search module] exe=[imesearch.exe]
+inbox .img app=[Windows Explorer] exe=[Explorer.exe]
+inbox .inf app=[Notepad] exe=[Notepad.exe]
+inbox .ini app=[Notepad] exe=[Notepad.exe]
+inbox .iso app=[Windows Explorer] exe=[Explorer.exe]
+inbox .jfif app=[Paint] exe=[mspaint.exe]
+inbox .jpe app=[Paint] exe=[mspaint.exe]
+inbox .jpeg app=[Paint] exe=[mspaint.exe]
+inbox .jpg app=[Paint] exe=[mspaint.exe]
+inbox .js app=[Microsoft r Windows Based Script Host] exe=[WScript.exe]
+inbox .JSE app=[Microsoft r Windows Based Script Host] exe=[WScript.exe]
+inbox .json app=[Notepad] exe=[Notepad.exe]
+inbox .jxr app=[Photo Gallery Viewer] exe=[shimgvw.dll]
+inbox .library-ms app=[Windows Explorer] exe=[Explorer.exe]
+inbox .log app=[Notepad] exe=[Notepad.exe]
+inbox .mht app=[Microsoft Edge] exe=[msedge.exe]
+inbox .mhtml app=[Microsoft Edge] exe=[msedge.exe]
+inbox .mlc app=[Language Pack Installer] exe=[lpksetup.exe]
+inbox .ms-windows-store-license app=[LicenseManagerShellExt] exe=[licensemanagershellext.exe]
+inbox .msc app=[Microsoft Management Console] exe=[mmc.exe]
+inbox .msg app=[Outlook (new)] exe=[olk.exe]
+inbox .msi app=[Windowsr installer] exe=[msiexec.exe]
+inbox .msp app=[Windowsr installer] exe=[msiexec.exe]
+inbox .msrcincident app=[Windows Remote Assistance] exe=[msra.exe]
+inbox .msstyles app=[Windows Shell Common Dll] exe=[shell32.dll]
+inbox .msu app=[Windows Update Standalone Installer] exe=[wusa.exe]
+inbox .mtree app=[Windows Explorer] exe=[Explorer.exe]
+inbox .nfo app=[System Information] exe=[msinfo32.exe]
+inbox .nupkg app=[Windows Explorer] exe=[Explorer.exe]
+inbox .oft app=[Outlook (new)] exe=[olk.exe]
+inbox .otf app=[Windows Font Viewer] exe=[fontview.exe]
+inbox .p12 app=[Crypto Shell Extensions] exe=[cryptext.dll]
+inbox .p7b app=[Crypto Shell Extensions] exe=[cryptext.dll]
+inbox .p7c app=[Windows Contacts] exe=[wab.exe]
+inbox .p7r app=[Crypto Shell Extensions] exe=[cryptext.dll]
+inbox .p7s app=[Crypto Shell Extensions] exe=[cryptext.dll]
+inbox .paint app=[Paint] exe=[mspaint.exe]
+inbox .pbk app=[Remote Access Phonebook] exe=[rasphone.exe]
+inbox .pdf app=[Microsoft Edge] exe=[msedge.exe]
+inbox .perfmoncfg app=[Resource and Performance Monitor] exe=[perfmon.exe]
+inbox .pfm app=[Windows Font Viewer] exe=[fontview.exe]
+inbox .pfx app=[Crypto Shell Extensions] exe=[cryptext.dll]
+inbox .png app=[Paint] exe=[mspaint.exe]
+inbox .ppkg app=[Provisioning package runtime processing tool] exe=[provtool.exe]
+inbox .prf app=["msrating.DYNLINK"] exe=[msrating.dll]
+inbox .printerExport app=[PrintBrm Application] exe=[PrintBrmUI.exe]
+inbox .properties app=[Notepad] exe=[Notepad.exe]
+inbox .ps1 app=[Notepad] exe=[Notepad.exe]
+inbox .ps1xml app=[Notepad] exe=[NOTEPAD.EXE]
+inbox .psc1 app=[Windows PowerShell 5.1] exe=[powershell.exe]
+inbox .psd1 app=[Notepad] exe=[Notepad.exe]
+inbox .psm1 app=[Notepad] exe=[Notepad.exe]
+inbox .pssc app=[Notepad] exe=[NOTEPAD.EXE]
+inbox .qds app=[Directory Service Find] exe=[dsquery.dll]
+inbox .rar app=[Windows Explorer] exe=[Explorer.exe]
+inbox .rat app=["msrating.DYNLINK"] exe=[msrating.dll]
+inbox .RDP app=[Remote Desktop Connection] exe=[mstsc.exe]
+inbox .reg app=[Registry Editor] exe=[regedit.exe]
+inbox .resmoncfg app=[Resource and Performance Monitor] exe=[perfmon.exe]
+inbox .rle app=[Paint] exe=[mspaint.exe]
+inbox .scf app=[Windows Explorer] exe=[explorer.exe]
+inbox .scp app=[Notepad] exe=[Notepad.exe]
+inbox .sct app=[Notepad] exe=[NOTEPAD.EXE]
+inbox .spc app=[Crypto Shell Extensions] exe=[cryptext.dll]
+inbox .sst app=[Crypto Shell Extensions] exe=[cryptext.dll]
+inbox .svg app=[Microsoft Edge] exe=[msedge.exe]
+inbox .tar app=[Windows Explorer] exe=[Explorer.exe]
+inbox .tbz2 app=[Windows Explorer] exe=[Explorer.exe]
+inbox .tgz app=[Windows Explorer] exe=[Explorer.exe]
+inbox .theme app=[Personalization CPL] exe=[themecpl.dll]
+inbox .themepack app=[Personalization CPL] exe=[themecpl.dll]
+inbox .ttc app=[Windows Font Viewer] exe=[fontview.exe]
+inbox .ttf app=[Windows Font Viewer] exe=[fontview.exe]
+inbox .txt app=[Notepad] exe=[Notepad.exe]
+inbox .txz app=[Windows Explorer] exe=[Explorer.exe]
+inbox .tzst app=[Windows Explorer] exe=[Explorer.exe]
+inbox .URL app=[Internet Browser] exe=[ieframe.dll]
+inbox .uu app=[Windows Explorer] exe=[Explorer.exe]
+inbox .VBE app=[Microsoft r Windows Based Script Host] exe=[WScript.exe]
+inbox .vbs app=[Microsoft r Windows Based Script Host] exe=[WScript.exe]
+inbox .vhd app=[Windows Explorer] exe=[Explorer.exe]
+inbox .vhdx app=[Windows Explorer] exe=[Explorer.exe]
+inbox .wab app=[Windows Contacts] exe=[wab.exe]
+inbox .wbcat app=[Microsoftr Windows Backup] exe=[sdclt.exe]
+inbox .wcx app=[Extensible Wizards Host Process] exe=[xwizard.exe]
+inbox .wdp app=[Photo Gallery Viewer] exe=[shimgvw.dll]
+inbox .webpnp app=[Support exe for Internet Printing] exe=[wpnpinst.exe]
+inbox .winget app=[Windows Package Manager Client] exe=[winget.exe]
+inbox .wmf app=[Paint] exe=[mspaint.exe]
+inbox .wsc app=[Notepad] exe=[NOTEPAD.EXE]
+inbox .WSH app=[Microsoft r Windows Based Script Host] exe=[WScript.exe]
+inbox .wtx app=[Notepad] exe=[Notepad.exe]
+inbox .xaml app=[Windows Presentation Foundation Host] exe=[PresentationHost.exe]
+inbox .xar app=[Windows Explorer] exe=[Explorer.exe]
+inbox .xbap app=[Windows Presentation Foundation Host] exe=[PresentationHost.exe]
+inbox .xht app=[Microsoft Edge] exe=[msedge.exe]
+inbox .xhtml app=[Microsoft Edge] exe=[msedge.exe]
+inbox .xml app=[Microsoft Edge] exe=[msedge.exe]
+inbox .xz app=[Windows Explorer] exe=[Explorer.exe]
+inbox .zip app=[Windows Explorer] exe=[Explorer.exe]
+inbox .zst app=[Windows Explorer] exe=[Explorer.exe]
+done

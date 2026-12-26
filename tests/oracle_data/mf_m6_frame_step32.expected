@@ -1,0 +1,93 @@
+== Environment
+probe: mf_m6_session_probe
+bits: 32
+os: 10.0.26200
+session: interactive
+com: MTA
+MFStartup(MF_VERSION, MFSTARTUP_FULL) -> 00000000
+== EVRF frame step
+frame step probe window: created
+frame step SetTopology -> 00000000
+frame step display control -> 00000000
+frame step session MR_VIDEO_RENDER_SERVICE IMFVideoPresenter -> 00000000
+frame step ready event MESessionTopologySet -> 00000000 unnamed
+frame step ready event MESessionNotifyPresentationTime -> 00000000 start=0 offset=0 at_output=0
+frame step ready event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK
+frame step ready event MESessionTopologyStatus -> 00000000 MF_TOPOSTATUS_READY unnamed
+frame step Start -> 00000000
+frame step Pause -> 00000000
+frame step paused event MESessionTopologyStatus -> 00000000 MF_TOPOSTATUS_STARTED_SOURCE unnamed
+frame step paused event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|PAUSE|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+frame step paused event MESessionStarted -> 00000000 value=VT_EMPTY
+frame step paused event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+frame step paused event MESessionPaused -> 00000000 value=VT_EMPTY
+frame step paused event MESessionStreamSinkFormatChanged (unordered) -> 00000000 count=1
+frame step paused frame: set
+frame step ProcessMessage(STEP(1)) -> 00000000
+frame step STEP(1) frame: same
+frame step ProcessMessage(STEP(3)) -> 00000000
+frame step STEP(3) frame: same
+frame step ProcessMessage(CANCELSTEP) -> 00000000
+frame step CANCELSTEP frame: same
+frame step ProcessMessage(CANCELSTEP again) -> 00000000
+frame step CANCELSTEP again frame: same
+frame step ProcessMessage(STEP(1) after cancel) -> 00000000
+frame step STEP(1) after cancel frame: same
+frame step ProcessMessage(STEP(0)) -> 00000000
+frame step STEP(0) frame: same
+frame step ProcessMessage(STEP(2) then Start) -> 00000000
+frame step STEP(2) then Start frame: same
+frame step Start(current) after step -> 00000000
+frame step resumed event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|PAUSE|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+frame step resumed event MESessionStarted -> 00000000 value=VT_EMPTY
+frame step resumed frame: later
+frame step Pause again -> 00000000
+frame step paused SetRate(0.0) -> 00000000
+frame step Start(current) at rate 0 -> 00000000
+frame step scrubbing event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+frame step scrubbing event MESessionPaused -> 00000000 value=VT_EMPTY
+frame step scrubbing event MESessionRateChanged -> 00000000 value=VT_R4 0.000
+frame step scrubbing event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|PAUSE|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+frame step scrubbing event MESessionStarted -> 00000000 value=VT_EMPTY
+frame step scrubbing event MESessionScrubSampleComplete -> 00000000
+frame step ProcessMessage(scrub STEP(1)) -> 00000000
+frame step scrub STEP(1) event MESessionScrubSampleComplete -> 00000000
+frame step scrub STEP(1) frame: later
+frame step ProcessMessage(scrub CANCELSTEP) -> 00000000
+frame step scrub CANCELSTEP frame: same
+frame step Stop -> 00000000
+frame step stopped event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+frame step stopped event MESessionStopped -> 00000000 value=VT_EMPTY
+frame step stopped GetCurrentImage -> c00d36b2 0x0 bits 0 comp 0 image 0 cb 0 ts unchanged
+frame step ProcessMessage(stopped STEP(1)) -> 00000000
+frame step stopped STEP(1) frame: none
+frame step ProcessMessage(stopped CANCELSTEP) -> 00000000
+frame step stopped CANCELSTEP frame: none
+frame step Close -> 00000000
+frame step event MESessionCapabilitiesChanged -> 00000000 caps=RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=START|SEEK
+frame step event MESessionClosed -> 00000000 value=VT_EMPTY
+frame step Shutdown -> 00000000
+frame step ProcessMessage(STEP(1)) after session Shutdown -> c00d3e85
+running step probe window: created
+running step SetTopology -> 00000000
+running step presenter -> 00000000
+running step Start -> 00000000
+running step started event MESessionTopologySet -> 00000000 unnamed
+running step started event MESessionNotifyPresentationTime -> 00000000 start=0 offset=0 at_output=0
+running step started event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK
+running step started event MESessionTopologyStatus -> 00000000 MF_TOPOSTATUS_READY unnamed
+running step started event MESessionTopologyStatus -> 00000000 MF_TOPOSTATUS_STARTED_SOURCE unnamed
+running step started event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|PAUSE|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+running step started event MESessionStarted -> 00000000 value=VT_EMPTY
+running step started event MESessionStreamSinkFormatChanged (unordered) -> 00000000 count=1
+running step ProcessMessage(STEP(1)) -> 00000000
+running step STEP(1) frame: later
+running step after step frame: same
+running step ProcessMessage(CANCELSTEP) -> 00000000
+running step CANCELSTEP frame: same
+running step MESessionEnded: not posted within 15000 ms
+running step Close -> 00000000
+running step event MESessionCapabilitiesChanged -> 00000000 caps=START|SEEK|RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=PAUSE
+running step event MESessionCapabilitiesChanged -> 00000000 caps=RATE_FORWARD|RATE_REVERSE|DOES_NOT_USE_NETWORK delta=START|SEEK
+running step event MESessionClosed -> 00000000 value=VT_EMPTY
+running step Shutdown -> 00000000

@@ -63,9 +63,9 @@ void fx_readback(const vitreo::cpu::CpuState& cpu, vitreo::oracle::State& out,
     // side reads its status word with a real FXSAVE, which on silicon DOES
     // report them -- so reading Vitreo's raw status_word here compares an
     // unharvested value against a harvested one and silently under-reports
-    // every x87 exception. Measured on the Windows host 2026-08-30:
-    // `fld m64; fld m64; faddp` gives FSW=0x3820 on silicon and 0x3800 from
-    // an unharvested readback, the 0x20 being PE.
+    // every x87 exception. Measured on the Windows host: `fld m64; fld m64;
+    // faddp` gives FSW=0x3820 on silicon and 0x3800 from an unharvested
+    // readback, the 0x20 being PE.
     //
     // Harvest into the outgoing image rather than into `cpu` (which is const
     // here, and rightly so). This also leaves the host's accumulator clean for
@@ -183,7 +183,7 @@ State run_on_interpreter(const State& in, const std::vector<uint8_t>& code) {
     // harness's OWN work raises them: marshalling the x87 register file at
     // readback converts Float80 values, and those conversions signal. Attributed
     // at the next class transition, they landed in whichever accumulator the
-    // FOLLOWING run happened to own — so one case's marshalling showed up as
+    // FOLLOWING run happened to own -- so one case's marshalling showed up as
     // the next case's MXCSR, and the interpreter appeared to raise IE on
     // `VFMADD132SS` with infinity operands where hardware raises nothing.
     //
@@ -215,14 +215,14 @@ State run_on_interpreter(const State& in, const std::vector<uint8_t>& code) {
     // asks for it architecturally, and a Jcc answered through
     // try_lazy_condition never forces a materialize. So a snippet ending in
     // `TEST edi, edi; JE` leaves the TEST's ZF/PF pending and this readback
-    // would report the *seed* flags — silently comparing nothing.
+    // would report the *seed* flags -- silently comparing nothing.
     //
     // The observer is what must settle, exactly as GetThreadContext does in
     // production (thread_suspend.cpp). Both run_on_jit paths already do this;
     // the interpreter paths did not.
     cpu->materialize_lazy_flags();
 
-    // Read back GPRs (low 32 bits, zero-extended — mirrors the runner's
+    // Read back GPRs (low 32 bits, zero-extended -- mirrors the runner's
     // normalization of a 32-bit result).
     for (int i = 0; i < 8; ++i) {
         out.gpr[i] = cpu->gpr.get32(static_cast<u8>(i));
@@ -235,7 +235,7 @@ State run_on_interpreter(const State& in, const std::vector<uint8_t>& code) {
     // MXCSR's sticky exception bits are lazy in both engines: the host FPU
     // accumulates them and they are folded into architectural state only where
     // the guest can observe them (STMXCSR, FXSAVE). A harness that reads
-    // CpuState directly never triggers that, so harvest here — exactly as the
+    // CpuState directly never triggers that, so harvest here -- exactly as the
     // x87 status word is harvested in fx_readback above. Without it every
     // comparison against hardware reports MXCSR as its reset value.
     out.mxcsr = cpu->sse.mxcsr |
@@ -329,7 +329,7 @@ State run_on_jit(const State& in, const std::vector<uint8_t>& code) {
     // harness's OWN work raises them: marshalling the x87 register file at
     // readback converts Float80 values, and those conversions signal. Attributed
     // at the next class transition, they landed in whichever accumulator the
-    // FOLLOWING run happened to own — so one case's marshalling showed up as
+    // FOLLOWING run happened to own -- so one case's marshalling showed up as
     // the next case's MXCSR, and the interpreter appeared to raise IE on
     // `VFMADD132SS` with infinity operands where hardware raises nothing.
     //
@@ -365,7 +365,7 @@ State run_on_jit(const State& in, const std::vector<uint8_t>& code) {
             DecodeError derr =
                 decode_instruction(reader, DecodeMode::Mode32, inst);
             if (derr != DecodeError::Success) {
-                // Decoder rejected — treat as unsupported for JIT purposes.
+                // Decoder rejected -- treat as unsupported for JIT purposes.
                 out.status = 7;
                 return out;
             }
@@ -394,7 +394,7 @@ State run_on_jit(const State& in, const std::vector<uint8_t>& code) {
     // A snippet the JIT could not translate in full is not adjudicable: report
     // "unsupported" so the caller skips it instead of comparing a prefix.
     if (any_partial && (cpu->rip < kCodeBase || cpu->rip >= code_end)) {
-        // Ran off the end anyway — the untranslated bytes were never reached,
+        // Ran off the end anyway -- the untranslated bytes were never reached,
         // so the comparison is still sound.
         any_partial = false;
     }
@@ -416,7 +416,7 @@ State run_on_jit(const State& in, const std::vector<uint8_t>& code) {
     // MXCSR's sticky exception bits are lazy in both engines: the host FPU
     // accumulates them and they are folded into architectural state only where
     // the guest can observe them (STMXCSR, FXSAVE). A harness that reads
-    // CpuState directly never triggers that, so harvest here — exactly as the
+    // CpuState directly never triggers that, so harvest here -- exactly as the
     // x87 status word is harvested in fx_readback above. Without it every
     // comparison against hardware reports MXCSR as its reset value.
     out.mxcsr = cpu->sse.mxcsr |
@@ -485,7 +485,7 @@ void load_cpu64(vitreo::cpu::CpuState& cpu,
     // harness's OWN work raises them: marshalling the x87 register file at
     // readback converts Float80 values, and those conversions signal. Attributed
     // at the next class transition, they landed in whichever accumulator the
-    // FOLLOWING run happened to own — so one case's marshalling showed up as
+    // FOLLOWING run happened to own -- so one case's marshalling showed up as
     // the next case's MXCSR, and the interpreter appeared to raise IE on
     // `VFMADD132SS` with infinity operands where hardware raises nothing.
     //
@@ -530,7 +530,7 @@ void readback64(const State& in, const vitreo::cpu::CpuState& cpu,
     // MXCSR's sticky exception bits are lazy in both engines: the host FPU
     // accumulates them and they are folded into architectural state only where
     // the guest can observe them (STMXCSR, FXSAVE). A harness that reads
-    // CpuState directly never triggers that, so harvest here — exactly as the
+    // CpuState directly never triggers that, so harvest here -- exactly as the
     // x87 status word is harvested in fx_readback above. Without it every
     // comparison against hardware reports MXCSR as its reset value.
     out.mxcsr = cpu.sse.mxcsr |
@@ -576,7 +576,7 @@ State run_on_interpreter_64(const State& in, const std::vector<uint8_t>& code) {
         }
     }
 
-    // Settle lazy flags before readback64 projects EFLAGS — see the note in
+    // Settle lazy flags before readback64 projects EFLAGS -- see the note in
     // run_on_interpreter. run_on_jit_64 already does this.
     cpu->materialize_lazy_flags();
     readback64(in, *cpu, *memory, out);
@@ -622,7 +622,7 @@ State run_on_jit_64(const State& in, const std::vector<uint8_t>& code) {
         vitreo::cpu::jit::BasicBlock block;
         block.start_addr = static_cast<vitreo::GuestAddr>(cpu->rip);
         // Without this the compiler takes the 32-bit path (native NEON scalar
-        // FP, 32-bit stencil set) and diverges from long-mode semantics — most
+        // FP, 32-bit stencil set) and diverges from long-mode semantics -- most
         // visibly as wrong NaN propagation on MULSS/DIVSS, where ARM FDIV's
         // operand-order selection does not match Intel SDM Vol. 1 §4.8.3.4.
         block.is_64bit = true;
@@ -632,7 +632,7 @@ State run_on_jit_64(const State& in, const std::vector<uint8_t>& code) {
             DecodeError derr =
                 decode_instruction(reader, DecodeMode::Mode64, inst);
             if (derr != DecodeError::Success) {
-                out.status = 7;  // decoder rejected — treat as unsupported
+                out.status = 7;  // decoder rejected -- treat as unsupported
                 return out;
             }
             block.instructions.push_back(inst);
@@ -788,14 +788,14 @@ std::string compare(const State& got, const State& want, CompareOpts opts) {
                 return ((ftw >> ((top + i) & 7)) & 1u) != 0u;
             };
             for (int i = 0; i < 8; ++i) {
-                // Only registers BOTH sides tag as live are architectural.
-                // A slot that either side calls empty holds whatever stale
-                // bits the physical register happened to keep, and the two
-                // sides legitimately differ there -- after a pop, silicon
-                // leaves the popped value in the vacated slot while Rosetta
-                // writes the indefinite QNaN (measured on Windows
-                // 2026-08-30: `fld m64; fld m64; faddp` leaves ST7 == the
-                // result on hardware, and Vitreo matches hardware).
+                // Only registers both sides tag as live are architectural. A
+                // slot that either side calls empty holds whatever stale bits
+                // the physical register happened to keep, and the two sides
+                // legitimately differ there -- after a pop, silicon leaves
+                // the popped value in the vacated slot while Rosetta writes
+                // the indefinite QNaN (measured on Windows: `fld m64; fld
+                // m64; faddp` leaves ST7 == the result on hardware, and
+                // Vitreo matches hardware).
                 //
                 // Requiring both sides loses no coverage: if Vitreo wrongly
                 // tags a register empty, the FTW comparison right above
@@ -862,7 +862,7 @@ void load_cpu32(vitreo::cpu::CpuState& cpu, const State& in) {
     using namespace vitreo::cpu;
     cpu.init_protected_mode();
     for (int i = 0; i < 8; ++i) {
-        if (i == 4 && in.gpr[4] == 0) continue;  // ESP — live only when requested
+        if (i == 4 && in.gpr[4] == 0) continue;  // ESP -- live only when requested
         cpu.gpr.set32(static_cast<u8>(i), static_cast<u32>(in.gpr[i]));
     }
     if (in.gpr[4] == 0) {
@@ -881,7 +881,7 @@ void load_cpu32(vitreo::cpu::CpuState& cpu, const State& in) {
     // harness's OWN work raises them: marshalling the x87 register file at
     // readback converts Float80 values, and those conversions signal. Attributed
     // at the next class transition, they landed in whichever accumulator the
-    // FOLLOWING run happened to own — so one case's marshalling showed up as
+    // FOLLOWING run happened to own -- so one case's marshalling showed up as
     // the next case's MXCSR, and the interpreter appeared to raise IE on
     // `VFMADD132SS` with infinity operands where hardware raises nothing.
     //
@@ -903,7 +903,7 @@ void store_cpu32(const State& in, const vitreo::cpu::CpuState& cpu,
     // MXCSR's sticky exception bits are lazy in both engines: the host FPU
     // accumulates them and they are folded into architectural state only where
     // the guest can observe them (STMXCSR, FXSAVE). A harness that reads
-    // CpuState directly never triggers that, so harvest here — exactly as the
+    // CpuState directly never triggers that, so harvest here -- exactly as the
     // x87 status word is harvested in fx_readback above. Without it every
     // comparison against hardware reports MXCSR as its reset value.
     out.mxcsr = cpu.sse.mxcsr |

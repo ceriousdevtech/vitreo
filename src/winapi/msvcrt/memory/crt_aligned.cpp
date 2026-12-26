@@ -23,7 +23,7 @@
 #include <limits>
 #include <vector>
 
-namespace vitreo::winapi {
+namespace vitreo::winapi::inline msvcrt {
 
 namespace {
 
@@ -192,4 +192,4 @@ void add_crt_aligned_exports(DllExports& exports, CrtMemoryManager& mm) {
     });
 }
 
-} // namespace vitreo::winapi
+} // namespace vitreo::winapi::msvcrt

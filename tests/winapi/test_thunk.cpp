@@ -294,7 +294,7 @@ TEST_F(ThunkRegistryTest, ResolveHandlerViaDispatchGatewaySlabIndex) {
                   std::string("slab.dll!") + names[i]);
     }
 
-    // Inter-stub padding is not a stub or gateway — map miss, not slab hit.
+    // Inter-stub padding is not a stub or gateway -- map miss, not slab hit.
     EXPECT_TRUE(registry.resolve_handler(THUNK_BASE + ThunkRegistry::STUB_SIZE + 1)
                     .is_err());
 }
@@ -317,7 +317,7 @@ TEST_F(ThunkRegistryTest, ExternalDispatchAliasSharesHandlerExactly) {
     EXPECT_EQ(registry.resolve_name(alias), "ntdll.dll!NtTest");
 
     // Ordinary guest code addresses must stay false without relying on the
-    // alias map hitting — this is the run-loop hot path.
+    // alias map hitting -- this is the run-loop hot path.
     EXPECT_FALSE(registry.is_dispatch_address(0x00401000));
     EXPECT_FALSE(registry.is_dispatch_address(THUNK_BASE + 1));
 
@@ -473,7 +473,7 @@ TEST(MissingExportStubTest, DefaultsToLegacyFailureWhenConventionIsUnknown) {
     // Ordinal-only imports carry no name to infer from.
     EXPECT_EQ(ThunkRegistry::missing_export_return_value("vendor.dll", ""),
               0xFFFFFFFFull);
-    // Rtl* is deliberately NOT treated as NTSTATUS (BOOLEAN/pointer/void too).
+    // Rtl* is deliberately not treated as NTSTATUS (BOOLEAN/pointer/void too).
     EXPECT_EQ(ThunkRegistry::missing_export_return_value("ntdll.dll",
                                                          "RtlSomething"),
               0xFFFFFFFFull);
@@ -487,7 +487,7 @@ TEST(MissingExportStubTest, HResultSurfacesReturnENotImpl) {
     EXPECT_EQ(ThunkRegistry::missing_export_return_value("pathcch.dll",
                                                          "PathAllocCombine"),
               0x80004001ull);
-    // PathIsUNCEx is the BOOL export in that header; it must NOT be reclassified.
+    // PathIsUNCEx is the BOOL export in that header; it must not be reclassified.
     EXPECT_EQ(ThunkRegistry::missing_export_return_value("pathcch.dll",
                                                          "PathIsUNCEx"),
               0xFFFFFFFFull);
@@ -658,7 +658,7 @@ TEST_F(MarshalerTest, ReadWideStringNonAscii) {
 }
 
 // Audit 04_files X1: W APIs take UTF-16 names and any non-BMP character is
-// valid (Learn: Naming Files). A surrogate pair is ONE code point (4-byte
+// valid (Learn: Naming Files). A surrogate pair is one code point (4-byte
 // UTF-8), so a name FindFirstFileW returned round-trips into CreateFileW
 // (files_meta_probe/files_ns_probe: U+1F600 and U+65E5 names).
 TEST_F(MarshalerTest, ReadWideStringDecodesSurrogatePairs) {

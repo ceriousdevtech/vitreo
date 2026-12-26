@@ -11,7 +11,7 @@
 
 #include <array>
 
-namespace vitreo::winapi::d3d12::layout {
+namespace vitreo::winapi::inline d3d12::layout {
 
 struct D3D12_COMMAND_QUEUE_DESC_Layout {
     u32 size;

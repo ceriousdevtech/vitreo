@@ -368,6 +368,75 @@ private:
 
     // ---- function bodies ----
     bool read_function(DxilFunction& fn, const BitcodeBlock& block);
+
+    // Value numbering of one function body: module values come first, then
+    // the function's arguments, constants and instruction results.
+    struct FunctionScope {
+        DxilFunction& fn;
+        const std::vector<DxilValue>& module_value_list;
+        u32 module_values;
+        // Forward references: their types are recorded at the reference.
+        std::map<u32, u32> forward_types;
+
+        u32 next_value() const { return module_values + static_cast<u32>(fn.locals.size()); }
+        u32 type_of(u32 id) const {
+            if (id < module_values) return module_value_list[id].type;
+            const u32 local = id - module_values;
+            return local < fn.locals.size() ? fn.locals[local].type : ~0u;
+        }
+        // [relative value, (type if forward)] pairs.
+        bool value_type_pair(const BitcodeRecord& r, usize& slot, u32& out) {
+            if (slot >= r.ops.size()) return false;
+            const u32 next = next_value();
+            out = static_cast<u32>(next - static_cast<u32>(r.ops[slot++]));
+            if (out >= next) {
+                if (slot >= r.ops.size()) return false;
+                forward_types[out] = static_cast<u32>(r.ops[slot++]);
+            }
+            return true;
+        }
+        bool relative(const BitcodeRecord& r, usize slot, u32& out) const {
+            if (slot >= r.ops.size()) return false;
+            out = static_cast<u32>(next_value() - static_cast<u32>(r.ops[slot]));
+            return true;
+        }
+    };
+
+    // One decoded instruction record before it is appended to its block.
+    struct DecodedInstruction {
+        DxilInstruction inst;
+        u32 result_type = ~0u;
+        bool terminator = false;
+    };
+
+    bool bad_record(const DxilFunction& fn, const char* what) {
+        return fail(std::string("malformed ") + what + " record in " + fn.name);
+    }
+    bool read_function_subblock(DxilFunction& fn, const BitcodeBlock& b);
+    bool decode_instruction(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_binop(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_cast(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_gep(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_select(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_vselect(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_extractelt(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_insertelt(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_shufflevec(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_cmp(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_ret(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_br(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_switch(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_phi(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_alloca(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_load(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_store(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_extractval(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_insertval(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_call(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_atomicrmw(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    bool decode_cmpxchg(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d);
+    void append_instruction(FunctionScope& s, DecodedInstruction& d, u32& current_block);
+    bool check_function_operands(FunctionScope& s);
 };
 
 bool ModuleReader::read_module(const BitcodeBlock& block) {
@@ -491,51 +560,13 @@ bool ModuleReader::read_function(DxilFunction& fn, const BitcodeBlock& block) {
         v.index = static_cast<u32>(p - 1);
         fn.locals.push_back(v);
     }
-    const auto next_value = [&]() { return module_values + static_cast<u32>(fn.locals.size()); };
-    const auto type_of = [&](u32 id) -> u32 {
-        if (id < module_values) return m_.values[id].type;
-        const u32 local = id - module_values;
-        return local < fn.locals.size() ? fn.locals[local].type : ~0u;
-    };
-    // Forward references: their types are recorded at the reference.
-    std::map<u32, u32> forward_types;
+    FunctionScope s{fn, m_.values, module_values, {}};
     u32 current_block = 0;
     bool declared = false;
 
-    // [relative value, (type if forward)] pairs.
-    const auto value_type_pair = [&](const BitcodeRecord& r, usize& slot, u32& out) -> bool {
-        if (slot >= r.ops.size()) return false;
-        const u32 next = next_value();
-        out = static_cast<u32>(next - static_cast<u32>(r.ops[slot++]));
-        if (out >= next) {
-            if (slot >= r.ops.size()) return false;
-            forward_types[out] = static_cast<u32>(r.ops[slot++]);
-        }
-        return true;
-    };
-    const auto relative = [&](const BitcodeRecord& r, usize slot, u32& out) -> bool {
-        if (slot >= r.ops.size()) return false;
-        out = static_cast<u32>(next_value() - static_cast<u32>(r.ops[slot]));
-        return true;
-    };
-
     for (const auto& entry : block.entries) {
         if (entry.is_block) {
-            const BitcodeBlock& b = block.blocks[entry.index];
-            if (b.id == kConstantsBlock) {
-                const usize before = fn.locals.size();
-                if (!read_constants(b, fn.locals, fn.constants)) return false;
-                (void)before;
-            } else if (b.id == kValueSymtabBlock) {
-                for (const auto& r : b.records) {
-                    if (r.ops.empty()) continue;
-                    if (r.code == 2 && r.ops[0] < fn.blocks.size()) {  // BBENTRY
-                        fn.blocks[r.ops[0]].name = chars(r.ops, 1);
-                    }
-                }
-            }
-            // Function-local metadata, attachments and use lists carry
-            // nothing the translation reads.
+            if (!read_function_subblock(fn, block.blocks[entry.index])) return false;
             continue;
         }
         const BitcodeRecord& r = block.records[entry.index];
@@ -548,386 +579,517 @@ bool ModuleReader::read_function(DxilFunction& fn, const BitcodeBlock& block) {
         if (r.code == 33 || r.code == 35) continue;  // DEBUG_LOC(_AGAIN)
         if (!declared) return fail("instruction before DECLAREBLOCKS");
         if (current_block >= fn.blocks.size()) return fail("instruction after the last block");
-        DxilInstruction inst;
-        u32 result_type = ~0u;
-        bool terminator = false;
-        usize slot = 0;
-        const auto bad = [&](const char* what) {
-            return fail(std::string("malformed ") + what + " record in " + fn.name);
-        };
-        switch (r.code) {
-        case 2: {  // BINOP [opval, ty?, opval, opcode, flags?]
-            inst.op = DxilOpcode::Binop;
-            u32 lhs = 0, rhs = 0;
-            if (!value_type_pair(r, slot, lhs) || !relative(r, slot, rhs)) return bad("BINOP");
-            ++slot;
-            if (slot >= r.ops.size()) return bad("BINOP");
-            inst.sub = static_cast<u32>(r.ops[slot++]);
-            if (slot < r.ops.size()) inst.flags = static_cast<u32>(r.ops[slot]);
-            inst.operands = {lhs, rhs};
-            result_type = type_of(lhs) != ~0u ? type_of(lhs) : forward_types[lhs];
-            break;
-        }
-        case 3: {  // CAST [opval, ty?, destty, castopc]
-            inst.op = DxilOpcode::Cast;
-            u32 x = 0;
-            if (!value_type_pair(r, slot, x) || slot + 2 != r.ops.size()) return bad("CAST");
-            if (!valid_type(r.ops[slot])) return bad("CAST");
-            result_type = static_cast<u32>(r.ops[slot]);
-            inst.sub = static_cast<u32>(r.ops[slot + 1]);
-            inst.operands = {x};
-            break;
-        }
-        case 43: {  // GEP [inbounds, ty, (opval, ty?)...]
-            inst.op = DxilOpcode::Gep;
-            if (r.ops.size() < 3) return bad("GEP");
-            inst.flags = static_cast<u32>(r.ops[0]);
-            u32 source = static_cast<u32>(r.ops[1]);
-            slot = 2;
-            while (slot < r.ops.size()) {
-                u32 v = 0;
-                if (!value_type_pair(r, slot, v)) return bad("GEP");
-                inst.operands.push_back(v);
-            }
-            if (!valid_type(source) || inst.operands.empty()) return bad("GEP");
-            // Result: a pointer, in the base's address space, to the type
-            // the indices after the first select.
-            u32 t = source;
-            for (usize k = 2; k < inst.operands.size(); ++k) {
-                const DxilType& cur = m_.types[t];
-                if (cur.kind == DxilTypeKind::Struct) {
-                    u64 field = 0;
-                    if (!m_.constant_int(&fn, inst.operands[k], field) || field >= cur.members.size()) {
-                        return bad("GEP struct index");
-                    }
-                    t = cur.members[field];
-                } else if (cur.kind == DxilTypeKind::Array || cur.kind == DxilTypeKind::Vector) {
-                    t = cur.element;
-                } else {
-                    return bad("GEP index into a scalar");
-                }
-            }
-            const u32 base_type = type_of(inst.operands[0]);
-            const u32 space = base_type != ~0u ? m_.types[base_type].address_space : 0;
-            result_type = find_or_add_pointer(t, space);
-            inst.alloca_type = source;
-            break;
-        }
-        case 5: {  // SELECT [opval, ty?, opval, cond]
-            inst.op = DxilOpcode::Select;
-            u32 t = 0, f = 0, c = 0;
-            if (!value_type_pair(r, slot, t) || !relative(r, slot, f)) return bad("SELECT");
-            ++slot;
-            if (!relative(r, slot, c)) return bad("SELECT");
-            inst.operands = {c, t, f};
-            result_type = type_of(t);
-            break;
-        }
-        case 29: {  // VSELECT [opval, ty?, opval, pred, predty?]
-            inst.op = DxilOpcode::Select;
-            u32 t = 0, f = 0, c = 0;
-            if (!value_type_pair(r, slot, t) || !relative(r, slot, f)) return bad("VSELECT");
-            ++slot;
-            if (!value_type_pair(r, slot, c)) return bad("VSELECT");
-            inst.operands = {c, t, f};
-            result_type = type_of(t);
-            break;
-        }
-        case 6: {  // EXTRACTELT [opval, ty?, opval, ty?]
-            inst.op = DxilOpcode::ExtractElement;
-            u32 v = 0, i = 0;
-            if (!value_type_pair(r, slot, v) || !value_type_pair(r, slot, i)) return bad("EXTRACTELT");
-            inst.operands = {v, i};
-            const u32 vt = type_of(v);
-            if (vt == ~0u) return bad("EXTRACTELT");
-            result_type = m_.types[vt].element;
-            break;
-        }
-        case 7: {  // INSERTELT [opval, ty?, elt, idx, ty?]
-            inst.op = DxilOpcode::InsertElement;
-            u32 v = 0, e = 0, i = 0;
-            if (!value_type_pair(r, slot, v) || !relative(r, slot, e)) return bad("INSERTELT");
-            ++slot;
-            if (!value_type_pair(r, slot, i)) return bad("INSERTELT");
-            inst.operands = {v, e, i};
-            result_type = type_of(v);
-            break;
-        }
-        case 8: {  // SHUFFLEVEC [opval, ty?, opval, mask, ty?]
-            inst.op = DxilOpcode::ShuffleVector;
-            u32 a = 0, b = 0, mask = 0;
-            if (!value_type_pair(r, slot, a) || !relative(r, slot, b)) return bad("SHUFFLEVEC");
-            ++slot;
-            if (!value_type_pair(r, slot, mask)) return bad("SHUFFLEVEC");
-            inst.operands = {a, b, mask};
-            const u32 mt = type_of(mask);
-            const u32 at = type_of(a);
-            if (mt == ~0u || at == ~0u) return bad("SHUFFLEVEC");
-            DxilType vt;
-            vt.kind = DxilTypeKind::Vector;
-            vt.count = m_.types[mt].count;
-            vt.element = m_.types[at].element;
-            result_type = ~0u;
-            for (u32 k = 0; k < m_.types.size(); ++k) {
-                if (m_.types[k].kind == DxilTypeKind::Vector && m_.types[k].count == vt.count &&
-                    m_.types[k].element == vt.element) {
-                    result_type = k;
-                }
-            }
-            if (result_type == ~0u) {
-                m_.types.push_back(vt);
-                result_type = static_cast<u32>(m_.types.size() - 1);
-            }
-            break;
-        }
-        case 9:
-        case 28: {  // CMP / CMP2 [opval, ty?, opval, pred, fmf?]
-            inst.op = DxilOpcode::Cmp;
-            u32 a = 0, b = 0;
-            if (!value_type_pair(r, slot, a) || !relative(r, slot, b)) return bad("CMP");
-            ++slot;
-            if (slot >= r.ops.size()) return bad("CMP");
-            inst.sub = static_cast<u32>(r.ops[slot++]);
-            if (slot < r.ops.size()) inst.flags = static_cast<u32>(r.ops[slot]);
-            inst.operands = {a, b};
-            const u32 at = type_of(a) != ~0u ? type_of(a) : forward_types[a];
-            if (at != ~0u && m_.types[at].kind == DxilTypeKind::Vector) {
-                DxilType vt;
-                vt.kind = DxilTypeKind::Vector;
-                vt.count = m_.types[at].count;
-                vt.element = find_i1();
-                m_.types.push_back(vt);
-                result_type = static_cast<u32>(m_.types.size() - 1);
-            } else {
-                result_type = find_i1();
-            }
-            break;
-        }
-        case 10: {  // RET [opval, ty?]
-            inst.op = DxilOpcode::Ret;
-            terminator = true;
-            if (!r.ops.empty()) {
-                u32 v = 0;
-                if (!value_type_pair(r, slot, v)) return bad("RET");
-                inst.operands = {v};
-            }
-            break;
-        }
-        case 11: {  // BR [bb] or [bb, bb, cond]
-            inst.op = DxilOpcode::Br;
-            terminator = true;
-            if (r.ops.size() == 1) {
-                inst.blocks = {static_cast<u32>(r.ops[0])};
-            } else if (r.ops.size() == 3) {
-                u32 c = 0;
-                if (!relative(r, 2, c)) return bad("BR");
-                inst.blocks = {static_cast<u32>(r.ops[0]), static_cast<u32>(r.ops[1])};
-                inst.operands = {c};
-            } else {
-                return bad("BR");
-            }
-            for (u32 b : inst.blocks) if (b >= fn.blocks.size()) return bad("BR target");
-            break;
-        }
-        case 12: {  // SWITCH [opty, cond, default, (value id, bb)...]
-            inst.op = DxilOpcode::Switch;
-            terminator = true;
-            if (r.ops.size() < 3 || (r.ops[0] >> 16) == 0x4B5u) {
-                return fail("unsupported SWITCH encoding in " + fn.name);
-            }
-            if ((r.ops.size() & 1) == 0) return bad("SWITCH");
-            u32 c = 0;
-            if (!relative(r, 1, c)) return bad("SWITCH");
-            inst.operands = {c};
-            inst.blocks.push_back(static_cast<u32>(r.ops[2]));
-            for (usize k = 3; k + 1 < r.ops.size(); k += 2) {
-                u64 value = 0;
-                // Case values are absolute value IDs of constants.
-                if (!m_.constant_int(&fn, static_cast<u32>(r.ops[k]), value)) return bad("SWITCH case");
-                inst.cases.push_back(value);
-                inst.blocks.push_back(static_cast<u32>(r.ops[k + 1]));
-            }
-            for (u32 b : inst.blocks) if (b >= fn.blocks.size()) return bad("SWITCH target");
-            break;
-        }
-        case 15:  // UNREACHABLE
-            inst.op = DxilOpcode::Unreachable;
-            terminator = true;
-            break;
-        case 16: {  // PHI [ty, (signed rel value, bb)...]
-            inst.op = DxilOpcode::Phi;
-            if (r.ops.empty() || ((r.ops.size() - 1) & 1) != 0 || !valid_type(r.ops[0])) return bad("PHI");
-            result_type = static_cast<u32>(r.ops[0]);
-            for (usize k = 1; k + 1 < r.ops.size(); k += 2) {
-                const i64 rel = decode_signed(r.ops[k]);
-                inst.operands.push_back(static_cast<u32>(static_cast<i64>(next_value()) - rel));
-                inst.blocks.push_back(static_cast<u32>(r.ops[k + 1]));
-                if (inst.blocks.back() >= fn.blocks.size()) return bad("PHI block");
-            }
-            break;
-        }
-        case 19: {  // ALLOCA [instty, opty, op, align]
-            inst.op = DxilOpcode::Alloca;
-            if (r.ops.size() != 4 || !valid_type(r.ops[0])) return bad("ALLOCA");
-            u32 type = static_cast<u32>(r.ops[0]);
-            const u64 align = r.ops[3];
-            if ((align & (u64{1} << 6)) == 0) {
-                if (m_.types[type].kind != DxilTypeKind::Pointer) return bad("ALLOCA");
-                type = m_.types[type].element;
-            }
-            inst.alloca_type = type;
-            inst.operands = {static_cast<u32>(r.ops[2])};  // absolute
-            const u64 a = align & ~((u64{1} << 5) | (u64{1} << 6));
-            inst.alignment = a == 0 ? 0u : (1u << (a - 1));
-            result_type = find_or_add_pointer(type, 0);
-            break;
-        }
-        case 20: {  // LOAD [op, ty?, retty?, align, vol]
-            inst.op = DxilOpcode::Load;
-            u32 p = 0;
-            if (!value_type_pair(r, slot, p)) return bad("LOAD");
-            if (slot + 3 == r.ops.size()) {
-                result_type = static_cast<u32>(r.ops[slot++]);
-            } else if (slot + 2 == r.ops.size()) {
-                const u32 pt = type_of(p);
-                if (pt == ~0u) return bad("LOAD");
-                result_type = m_.types[pt].element;
-            } else {
-                return bad("LOAD");
-            }
-            inst.alignment = r.ops[slot] == 0 ? 0u : (1u << (r.ops[slot] - 1));
-            inst.flags = static_cast<u32>(r.ops[slot + 1]);
-            inst.operands = {p};
-            break;
-        }
-        case 44: {  // STORE [ptr, ty?, val, ty?, align, vol]
-            inst.op = DxilOpcode::Store;
-            u32 p = 0, v = 0;
-            if (!value_type_pair(r, slot, p) || !value_type_pair(r, slot, v) || slot + 2 != r.ops.size()) {
-                return bad("STORE");
-            }
-            inst.alignment = r.ops[slot] == 0 ? 0u : (1u << (r.ops[slot] - 1));
-            inst.flags = static_cast<u32>(r.ops[slot + 1]);
-            inst.operands = {p, v};
-            break;
-        }
-        case 26: {  // EXTRACTVAL [opval, ty?, idx...]
-            inst.op = DxilOpcode::ExtractValue;
-            u32 agg = 0;
-            if (!value_type_pair(r, slot, agg) || slot >= r.ops.size()) return bad("EXTRACTVAL");
-            inst.operands = {agg};
-            u32 t = type_of(agg);
-            for (; slot < r.ops.size(); ++slot) {
-                inst.indices.push_back(static_cast<u32>(r.ops[slot]));
-                if (t == ~0u) return bad("EXTRACTVAL");
-                const DxilType& cur = m_.types[t];
-                if (cur.kind == DxilTypeKind::Struct) {
-                    if (r.ops[slot] >= cur.members.size()) return bad("EXTRACTVAL");
-                    t = cur.members[r.ops[slot]];
-                } else if (cur.kind == DxilTypeKind::Array) {
-                    t = cur.element;
-                } else {
-                    return bad("EXTRACTVAL");
-                }
-            }
-            result_type = t;
-            break;
-        }
-        case 27: {  // INSERTVAL [opval, ty?, opval, ty?, idx...]
-            inst.op = DxilOpcode::InsertValue;
-            u32 agg = 0, v = 0;
-            if (!value_type_pair(r, slot, agg) || !value_type_pair(r, slot, v)) return bad("INSERTVAL");
-            inst.operands = {agg, v};
-            for (; slot < r.ops.size(); ++slot) inst.indices.push_back(static_cast<u32>(r.ops[slot]));
-            result_type = type_of(agg);
-            break;
-        }
-        case 34: {  // CALL [paramattrs, cc, fnty?, fnid, args...]
-            inst.op = DxilOpcode::Call;
-            if (r.ops.size() < 3) return bad("CALL");
-            inst.flags = static_cast<u32>(r.ops[0]);
-            const u64 cc = r.ops[1];
-            slot = 2;
-            u32 ftype = ~0u;
-            if (((cc >> 15) & 1) != 0) ftype = static_cast<u32>(r.ops[slot++]);
-            u32 callee = 0;
-            if (!value_type_pair(r, slot, callee)) return bad("CALL");
-            if (ftype == ~0u) {
-                const u32 ct = type_of(callee);
-                if (ct == ~0u) return bad("CALL");
-                ftype = m_.types[ct].element;
-            }
-            if (!valid_type(ftype) || m_.types[ftype].kind != DxilTypeKind::Function) return bad("CALL");
-            const DxilType& ft = m_.types[ftype];
-            inst.operands.push_back(callee);
-            for (usize p = 1; p < ft.members.size(); ++p) {
-                u32 arg = 0;
-                if (!relative(r, slot++, arg)) return bad("CALL argument");
-                inst.operands.push_back(arg);
-            }
-            if (slot != r.ops.size()) return fail("vararg call in " + fn.name);
-            result_type = ft.members[0];
-            break;
-        }
-        case 36:  // FENCE [ordering, synchscope]
-            inst.op = DxilOpcode::Fence;
-            if (!r.ops.empty()) inst.ordering = static_cast<u32>(r.ops[0]);
-            break;
-        case 38: {  // ATOMICRMW [ptr, ty?, val, op, vol, ordering, synchscope]
-            inst.op = DxilOpcode::AtomicRmw;
-            u32 p = 0, v = 0;
-            if (!value_type_pair(r, slot, p) || !relative(r, slot, v)) return bad("ATOMICRMW");
-            ++slot;
-            if (slot + 4 != r.ops.size()) return bad("ATOMICRMW");
-            inst.sub = static_cast<u32>(r.ops[slot]);
-            inst.flags = static_cast<u32>(r.ops[slot + 1]);
-            inst.ordering = static_cast<u32>(r.ops[slot + 2]);
-            inst.operands = {p, v};
-            const u32 pt = type_of(p);
-            if (pt == ~0u) return bad("ATOMICRMW");
-            result_type = m_.types[pt].element;
-            break;
-        }
-        case 46: {  // CMPXCHG [ptr, ty?, cmp, ty?, new, vol, success, synchscope, failure?, weak?]
-            inst.op = DxilOpcode::CmpXchg;
-            u32 p = 0, c = 0, n = 0;
-            if (!value_type_pair(r, slot, p) || !value_type_pair(r, slot, c) || !relative(r, slot, n)) {
-                return bad("CMPXCHG");
-            }
-            ++slot;
-            if (slot + 3 > r.ops.size()) return bad("CMPXCHG");
-            inst.flags = static_cast<u32>(r.ops[slot]);
-            inst.ordering = static_cast<u32>(r.ops[slot + 1]);
-            inst.operands = {p, c, n};
-            const u32 ct = type_of(c);
-            if (ct == ~0u) return bad("CMPXCHG");
-            result_type = find_or_add_struct({ct, find_i1()});
-            break;
-        }
-        default:
-            return fail("unsupported instruction record " + std::to_string(r.code) + " in " + fn.name);
-        }
-        // Every operand except forward references and absolute IDs must be
-        // defined.
-        inst.type = result_type;
-        const bool has_value =
-            result_type != ~0u && result_type < m_.types.size() &&
-            m_.types[result_type].kind != DxilTypeKind::Void;
-        if (has_value) {
-            inst.result = next_value();
-            DxilValue v;
-            v.kind = DxilValueKind::Instruction;
-            v.type = result_type;
-            v.index = static_cast<u32>(fn.instructions.size());
-            fn.locals.push_back(v);
-        }
-        fn.blocks[current_block].instructions.push_back(static_cast<u32>(fn.instructions.size()));
-        fn.instructions.push_back(std::move(inst));
-        if (terminator) ++current_block;
+        DecodedInstruction d;
+        if (!decode_instruction(s, r, d)) return false;
+        append_instruction(s, d, current_block);
     }
     if (current_block != fn.blocks.size()) return fail("function " + fn.name + " ends inside a block");
+    return check_function_operands(s);
+}
+
+bool ModuleReader::read_function_subblock(DxilFunction& fn, const BitcodeBlock& b) {
+    if (b.id == kConstantsBlock) {
+        const usize before = fn.locals.size();
+        if (!read_constants(b, fn.locals, fn.constants)) return false;
+        (void)before;
+    } else if (b.id == kValueSymtabBlock) {
+        for (const auto& r : b.records) {
+            if (r.ops.empty()) continue;
+            if (r.code == 2 && r.ops[0] < fn.blocks.size()) {  // BBENTRY
+                fn.blocks[r.ops[0]].name = chars(r.ops, 1);
+            }
+        }
+    }
+    // Function-local metadata, attachments and use lists carry
+    // nothing the translation reads.
+    return true;
+}
+
+bool ModuleReader::decode_instruction(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    switch (r.code) {
+    case 2: return decode_binop(s, r, d);
+    case 3: return decode_cast(s, r, d);
+    case 43: return decode_gep(s, r, d);
+    case 5: return decode_select(s, r, d);
+    case 29: return decode_vselect(s, r, d);
+    case 6: return decode_extractelt(s, r, d);
+    case 7: return decode_insertelt(s, r, d);
+    case 8: return decode_shufflevec(s, r, d);
+    case 9:
+    case 28: return decode_cmp(s, r, d);
+    case 10: return decode_ret(s, r, d);
+    case 11: return decode_br(s, r, d);
+    case 12: return decode_switch(s, r, d);
+    case 15:  // UNREACHABLE
+        d.inst.op = DxilOpcode::Unreachable;
+        d.terminator = true;
+        return true;
+    case 16: return decode_phi(s, r, d);
+    case 19: return decode_alloca(s, r, d);
+    case 20: return decode_load(s, r, d);
+    case 44: return decode_store(s, r, d);
+    case 26: return decode_extractval(s, r, d);
+    case 27: return decode_insertval(s, r, d);
+    case 34: return decode_call(s, r, d);
+    case 36:  // FENCE [ordering, synchscope]
+        d.inst.op = DxilOpcode::Fence;
+        if (!r.ops.empty()) d.inst.ordering = static_cast<u32>(r.ops[0]);
+        return true;
+    case 38: return decode_atomicrmw(s, r, d);
+    case 46: return decode_cmpxchg(s, r, d);
+    default:
+        return fail("unsupported instruction record " + std::to_string(r.code) + " in " + s.fn.name);
+    }
+}
+
+bool ModuleReader::decode_binop(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // BINOP [opval, ty?, opval, opcode, flags?]
+    DxilInstruction& inst = d.inst;
+    usize slot = 0;
+    inst.op = DxilOpcode::Binop;
+    u32 lhs = 0, rhs = 0;
+    if (!s.value_type_pair(r, slot, lhs) || !s.relative(r, slot, rhs)) return bad_record(s.fn, "BINOP");
+    ++slot;
+    if (slot >= r.ops.size()) return bad_record(s.fn, "BINOP");
+    inst.sub = static_cast<u32>(r.ops[slot++]);
+    if (slot < r.ops.size()) inst.flags = static_cast<u32>(r.ops[slot]);
+    inst.operands = {lhs, rhs};
+    d.result_type = s.type_of(lhs) != ~0u ? s.type_of(lhs) : s.forward_types[lhs];
+    return true;
+}
+
+bool ModuleReader::decode_cast(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // CAST [opval, ty?, destty, castopc]
+    DxilInstruction& inst = d.inst;
+    usize slot = 0;
+    inst.op = DxilOpcode::Cast;
+    u32 x = 0;
+    if (!s.value_type_pair(r, slot, x) || slot + 2 != r.ops.size()) return bad_record(s.fn, "CAST");
+    if (!valid_type(r.ops[slot])) return bad_record(s.fn, "CAST");
+    d.result_type = static_cast<u32>(r.ops[slot]);
+    inst.sub = static_cast<u32>(r.ops[slot + 1]);
+    inst.operands = {x};
+    return true;
+}
+
+bool ModuleReader::decode_gep(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // GEP [inbounds, ty, (opval, ty?)...]
+    DxilFunction& fn = s.fn;
+    DxilInstruction& inst = d.inst;
+    usize slot = 0;
+    inst.op = DxilOpcode::Gep;
+    if (r.ops.size() < 3) return bad_record(fn, "GEP");
+    inst.flags = static_cast<u32>(r.ops[0]);
+    u32 source = static_cast<u32>(r.ops[1]);
+    slot = 2;
+    while (slot < r.ops.size()) {
+        u32 v = 0;
+        if (!s.value_type_pair(r, slot, v)) return bad_record(fn, "GEP");
+        inst.operands.push_back(v);
+    }
+    if (!valid_type(source) || inst.operands.empty()) return bad_record(fn, "GEP");
+    // Result: a pointer, in the base's address space, to the type
+    // the indices after the first select.
+    u32 t = source;
+    for (usize k = 2; k < inst.operands.size(); ++k) {
+        const DxilType& cur = m_.types[t];
+        if (cur.kind == DxilTypeKind::Struct) {
+            u64 field = 0;
+            if (!m_.constant_int(&fn, inst.operands[k], field) || field >= cur.members.size()) {
+                return bad_record(fn, "GEP struct index");
+            }
+            t = cur.members[field];
+        } else if (cur.kind == DxilTypeKind::Array || cur.kind == DxilTypeKind::Vector) {
+            t = cur.element;
+        } else {
+            return bad_record(fn, "GEP index into a scalar");
+        }
+    }
+    const u32 base_type = s.type_of(inst.operands[0]);
+    const u32 space = base_type != ~0u ? m_.types[base_type].address_space : 0;
+    d.result_type = find_or_add_pointer(t, space);
+    inst.alloca_type = source;
+    return true;
+}
+
+bool ModuleReader::decode_select(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // SELECT [opval, ty?, opval, cond]
+    DxilInstruction& inst = d.inst;
+    usize slot = 0;
+    inst.op = DxilOpcode::Select;
+    u32 t = 0, f = 0, c = 0;
+    if (!s.value_type_pair(r, slot, t) || !s.relative(r, slot, f)) return bad_record(s.fn, "SELECT");
+    ++slot;
+    if (!s.relative(r, slot, c)) return bad_record(s.fn, "SELECT");
+    inst.operands = {c, t, f};
+    d.result_type = s.type_of(t);
+    return true;
+}
+
+bool ModuleReader::decode_vselect(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // VSELECT [opval, ty?, opval, pred, predty?]
+    DxilInstruction& inst = d.inst;
+    usize slot = 0;
+    inst.op = DxilOpcode::Select;
+    u32 t = 0, f = 0, c = 0;
+    if (!s.value_type_pair(r, slot, t) || !s.relative(r, slot, f)) return bad_record(s.fn, "VSELECT");
+    ++slot;
+    if (!s.value_type_pair(r, slot, c)) return bad_record(s.fn, "VSELECT");
+    inst.operands = {c, t, f};
+    d.result_type = s.type_of(t);
+    return true;
+}
+
+bool ModuleReader::decode_extractelt(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // EXTRACTELT [opval, ty?, opval, ty?]
+    DxilInstruction& inst = d.inst;
+    usize slot = 0;
+    inst.op = DxilOpcode::ExtractElement;
+    u32 v = 0, i = 0;
+    if (!s.value_type_pair(r, slot, v) || !s.value_type_pair(r, slot, i)) return bad_record(s.fn, "EXTRACTELT");
+    inst.operands = {v, i};
+    const u32 vt = s.type_of(v);
+    if (vt == ~0u) return bad_record(s.fn, "EXTRACTELT");
+    d.result_type = m_.types[vt].element;
+    return true;
+}
+
+bool ModuleReader::decode_insertelt(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // INSERTELT [opval, ty?, elt, idx, ty?]
+    DxilInstruction& inst = d.inst;
+    usize slot = 0;
+    inst.op = DxilOpcode::InsertElement;
+    u32 v = 0, e = 0, i = 0;
+    if (!s.value_type_pair(r, slot, v) || !s.relative(r, slot, e)) return bad_record(s.fn, "INSERTELT");
+    ++slot;
+    if (!s.value_type_pair(r, slot, i)) return bad_record(s.fn, "INSERTELT");
+    inst.operands = {v, e, i};
+    d.result_type = s.type_of(v);
+    return true;
+}
+
+bool ModuleReader::decode_shufflevec(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // SHUFFLEVEC [opval, ty?, opval, mask, ty?]
+    DxilInstruction& inst = d.inst;
+    u32& result_type = d.result_type;
+    usize slot = 0;
+    inst.op = DxilOpcode::ShuffleVector;
+    u32 a = 0, b = 0, mask = 0;
+    if (!s.value_type_pair(r, slot, a) || !s.relative(r, slot, b)) return bad_record(s.fn, "SHUFFLEVEC");
+    ++slot;
+    if (!s.value_type_pair(r, slot, mask)) return bad_record(s.fn, "SHUFFLEVEC");
+    inst.operands = {a, b, mask};
+    const u32 mt = s.type_of(mask);
+    const u32 at = s.type_of(a);
+    if (mt == ~0u || at == ~0u) return bad_record(s.fn, "SHUFFLEVEC");
+    DxilType vt;
+    vt.kind = DxilTypeKind::Vector;
+    vt.count = m_.types[mt].count;
+    vt.element = m_.types[at].element;
+    result_type = ~0u;
+    for (u32 k = 0; k < m_.types.size(); ++k) {
+        if (m_.types[k].kind == DxilTypeKind::Vector && m_.types[k].count == vt.count &&
+            m_.types[k].element == vt.element) {
+            result_type = k;
+        }
+    }
+    if (result_type == ~0u) {
+        m_.types.push_back(vt);
+        result_type = static_cast<u32>(m_.types.size() - 1);
+    }
+    return true;
+}
+
+bool ModuleReader::decode_cmp(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // CMP / CMP2 [opval, ty?, opval, pred, fmf?]
+    DxilInstruction& inst = d.inst;
+    usize slot = 0;
+    inst.op = DxilOpcode::Cmp;
+    u32 a = 0, b = 0;
+    if (!s.value_type_pair(r, slot, a) || !s.relative(r, slot, b)) return bad_record(s.fn, "CMP");
+    ++slot;
+    if (slot >= r.ops.size()) return bad_record(s.fn, "CMP");
+    inst.sub = static_cast<u32>(r.ops[slot++]);
+    if (slot < r.ops.size()) inst.flags = static_cast<u32>(r.ops[slot]);
+    inst.operands = {a, b};
+    const u32 at = s.type_of(a) != ~0u ? s.type_of(a) : s.forward_types[a];
+    if (at != ~0u && m_.types[at].kind == DxilTypeKind::Vector) {
+        DxilType vt;
+        vt.kind = DxilTypeKind::Vector;
+        vt.count = m_.types[at].count;
+        vt.element = find_i1();
+        m_.types.push_back(vt);
+        d.result_type = static_cast<u32>(m_.types.size() - 1);
+    } else {
+        d.result_type = find_i1();
+    }
+    return true;
+}
+
+bool ModuleReader::decode_ret(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // RET [opval, ty?]
+    DxilInstruction& inst = d.inst;
+    usize slot = 0;
+    inst.op = DxilOpcode::Ret;
+    d.terminator = true;
+    if (!r.ops.empty()) {
+        u32 v = 0;
+        if (!s.value_type_pair(r, slot, v)) return bad_record(s.fn, "RET");
+        inst.operands = {v};
+    }
+    return true;
+}
+
+bool ModuleReader::decode_br(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // BR [bb] or [bb, bb, cond]
+    DxilInstruction& inst = d.inst;
+    inst.op = DxilOpcode::Br;
+    d.terminator = true;
+    if (r.ops.size() == 1) {
+        inst.blocks = {static_cast<u32>(r.ops[0])};
+    } else if (r.ops.size() == 3) {
+        u32 c = 0;
+        if (!s.relative(r, 2, c)) return bad_record(s.fn, "BR");
+        inst.blocks = {static_cast<u32>(r.ops[0]), static_cast<u32>(r.ops[1])};
+        inst.operands = {c};
+    } else {
+        return bad_record(s.fn, "BR");
+    }
+    for (u32 b : inst.blocks) if (b >= s.fn.blocks.size()) return bad_record(s.fn, "BR target");
+    return true;
+}
+
+bool ModuleReader::decode_switch(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // SWITCH [opty, cond, default, (value id, bb)...]
+    DxilFunction& fn = s.fn;
+    DxilInstruction& inst = d.inst;
+    inst.op = DxilOpcode::Switch;
+    d.terminator = true;
+    if (r.ops.size() < 3 || (r.ops[0] >> 16) == 0x4B5u) {
+        return fail("unsupported SWITCH encoding in " + fn.name);
+    }
+    if ((r.ops.size() & 1) == 0) return bad_record(fn, "SWITCH");
+    u32 c = 0;
+    if (!s.relative(r, 1, c)) return bad_record(fn, "SWITCH");
+    inst.operands = {c};
+    inst.blocks.push_back(static_cast<u32>(r.ops[2]));
+    for (usize k = 3; k + 1 < r.ops.size(); k += 2) {
+        u64 value = 0;
+        // Case values are absolute value IDs of constants.
+        if (!m_.constant_int(&fn, static_cast<u32>(r.ops[k]), value)) return bad_record(fn, "SWITCH case");
+        inst.cases.push_back(value);
+        inst.blocks.push_back(static_cast<u32>(r.ops[k + 1]));
+    }
+    for (u32 b : inst.blocks) if (b >= fn.blocks.size()) return bad_record(fn, "SWITCH target");
+    return true;
+}
+
+bool ModuleReader::decode_phi(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // PHI [ty, (signed rel value, bb)...]
+    DxilInstruction& inst = d.inst;
+    inst.op = DxilOpcode::Phi;
+    if (r.ops.empty() || ((r.ops.size() - 1) & 1) != 0 || !valid_type(r.ops[0])) return bad_record(s.fn, "PHI");
+    d.result_type = static_cast<u32>(r.ops[0]);
+    for (usize k = 1; k + 1 < r.ops.size(); k += 2) {
+        const i64 rel = decode_signed(r.ops[k]);
+        inst.operands.push_back(static_cast<u32>(static_cast<i64>(s.next_value()) - rel));
+        inst.blocks.push_back(static_cast<u32>(r.ops[k + 1]));
+        if (inst.blocks.back() >= s.fn.blocks.size()) return bad_record(s.fn, "PHI block");
+    }
+    return true;
+}
+
+bool ModuleReader::decode_alloca(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // ALLOCA [instty, opty, op, align]
+    DxilInstruction& inst = d.inst;
+    inst.op = DxilOpcode::Alloca;
+    if (r.ops.size() != 4 || !valid_type(r.ops[0])) return bad_record(s.fn, "ALLOCA");
+    u32 type = static_cast<u32>(r.ops[0]);
+    const u64 align = r.ops[3];
+    if ((align & (u64{1} << 6)) == 0) {
+        if (m_.types[type].kind != DxilTypeKind::Pointer) return bad_record(s.fn, "ALLOCA");
+        type = m_.types[type].element;
+    }
+    inst.alloca_type = type;
+    inst.operands = {static_cast<u32>(r.ops[2])};  // absolute
+    const u64 a = align & ~((u64{1} << 5) | (u64{1} << 6));
+    inst.alignment = a == 0 ? 0u : (1u << (a - 1));
+    d.result_type = find_or_add_pointer(type, 0);
+    return true;
+}
+
+bool ModuleReader::decode_load(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // LOAD [op, ty?, retty?, align, vol]
+    DxilInstruction& inst = d.inst;
+    usize slot = 0;
+    inst.op = DxilOpcode::Load;
+    u32 p = 0;
+    if (!s.value_type_pair(r, slot, p)) return bad_record(s.fn, "LOAD");
+    if (slot + 3 == r.ops.size()) {
+        d.result_type = static_cast<u32>(r.ops[slot++]);
+    } else if (slot + 2 == r.ops.size()) {
+        const u32 pt = s.type_of(p);
+        if (pt == ~0u) return bad_record(s.fn, "LOAD");
+        d.result_type = m_.types[pt].element;
+    } else {
+        return bad_record(s.fn, "LOAD");
+    }
+    inst.alignment = r.ops[slot] == 0 ? 0u : (1u << (r.ops[slot] - 1));
+    inst.flags = static_cast<u32>(r.ops[slot + 1]);
+    inst.operands = {p};
+    return true;
+}
+
+bool ModuleReader::decode_store(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // STORE [ptr, ty?, val, ty?, align, vol]
+    DxilInstruction& inst = d.inst;
+    usize slot = 0;
+    inst.op = DxilOpcode::Store;
+    u32 p = 0, v = 0;
+    if (!s.value_type_pair(r, slot, p) || !s.value_type_pair(r, slot, v) || slot + 2 != r.ops.size()) {
+        return bad_record(s.fn, "STORE");
+    }
+    inst.alignment = r.ops[slot] == 0 ? 0u : (1u << (r.ops[slot] - 1));
+    inst.flags = static_cast<u32>(r.ops[slot + 1]);
+    inst.operands = {p, v};
+    return true;
+}
+
+bool ModuleReader::decode_extractval(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // EXTRACTVAL [opval, ty?, idx...]
+    DxilInstruction& inst = d.inst;
+    usize slot = 0;
+    inst.op = DxilOpcode::ExtractValue;
+    u32 agg = 0;
+    if (!s.value_type_pair(r, slot, agg) || slot >= r.ops.size()) return bad_record(s.fn, "EXTRACTVAL");
+    inst.operands = {agg};
+    u32 t = s.type_of(agg);
+    for (; slot < r.ops.size(); ++slot) {
+        inst.indices.push_back(static_cast<u32>(r.ops[slot]));
+        if (t == ~0u) return bad_record(s.fn, "EXTRACTVAL");
+        const DxilType& cur = m_.types[t];
+        if (cur.kind == DxilTypeKind::Struct) {
+            if (r.ops[slot] >= cur.members.size()) return bad_record(s.fn, "EXTRACTVAL");
+            t = cur.members[r.ops[slot]];
+        } else if (cur.kind == DxilTypeKind::Array) {
+            t = cur.element;
+        } else {
+            return bad_record(s.fn, "EXTRACTVAL");
+        }
+    }
+    d.result_type = t;
+    return true;
+}
+
+bool ModuleReader::decode_insertval(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // INSERTVAL [opval, ty?, opval, ty?, idx...]
+    DxilInstruction& inst = d.inst;
+    usize slot = 0;
+    inst.op = DxilOpcode::InsertValue;
+    u32 agg = 0, v = 0;
+    if (!s.value_type_pair(r, slot, agg) || !s.value_type_pair(r, slot, v)) return bad_record(s.fn, "INSERTVAL");
+    inst.operands = {agg, v};
+    for (; slot < r.ops.size(); ++slot) inst.indices.push_back(static_cast<u32>(r.ops[slot]));
+    d.result_type = s.type_of(agg);
+    return true;
+}
+
+bool ModuleReader::decode_call(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // CALL [paramattrs, cc, fnty?, fnid, args...]
+    DxilInstruction& inst = d.inst;
+    usize slot = 0;
+    inst.op = DxilOpcode::Call;
+    if (r.ops.size() < 3) return bad_record(s.fn, "CALL");
+    inst.flags = static_cast<u32>(r.ops[0]);
+    const u64 cc = r.ops[1];
+    slot = 2;
+    u32 ftype = ~0u;
+    if (((cc >> 15) & 1) != 0) ftype = static_cast<u32>(r.ops[slot++]);
+    u32 callee = 0;
+    if (!s.value_type_pair(r, slot, callee)) return bad_record(s.fn, "CALL");
+    if (ftype == ~0u) {
+        const u32 ct = s.type_of(callee);
+        if (ct == ~0u) return bad_record(s.fn, "CALL");
+        ftype = m_.types[ct].element;
+    }
+    if (!valid_type(ftype) || m_.types[ftype].kind != DxilTypeKind::Function) return bad_record(s.fn, "CALL");
+    const DxilType& ft = m_.types[ftype];
+    inst.operands.push_back(callee);
+    for (usize p = 1; p < ft.members.size(); ++p) {
+        u32 arg = 0;
+        if (!s.relative(r, slot++, arg)) return bad_record(s.fn, "CALL argument");
+        inst.operands.push_back(arg);
+    }
+    if (slot != r.ops.size()) return fail("vararg call in " + s.fn.name);
+    d.result_type = ft.members[0];
+    return true;
+}
+
+bool ModuleReader::decode_atomicrmw(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // ATOMICRMW [ptr, ty?, val, op, vol, ordering, synchscope]
+    DxilInstruction& inst = d.inst;
+    usize slot = 0;
+    inst.op = DxilOpcode::AtomicRmw;
+    u32 p = 0, v = 0;
+    if (!s.value_type_pair(r, slot, p) || !s.relative(r, slot, v)) return bad_record(s.fn, "ATOMICRMW");
+    ++slot;
+    if (slot + 4 != r.ops.size()) return bad_record(s.fn, "ATOMICRMW");
+    inst.sub = static_cast<u32>(r.ops[slot]);
+    inst.flags = static_cast<u32>(r.ops[slot + 1]);
+    inst.ordering = static_cast<u32>(r.ops[slot + 2]);
+    inst.operands = {p, v};
+    const u32 pt = s.type_of(p);
+    if (pt == ~0u) return bad_record(s.fn, "ATOMICRMW");
+    d.result_type = m_.types[pt].element;
+    return true;
+}
+
+bool ModuleReader::decode_cmpxchg(FunctionScope& s, const BitcodeRecord& r, DecodedInstruction& d) {
+    // CMPXCHG [ptr, ty?, cmp, ty?, new, vol, success, synchscope, failure?, weak?]
+    DxilInstruction& inst = d.inst;
+    usize slot = 0;
+    inst.op = DxilOpcode::CmpXchg;
+    u32 p = 0, c = 0, n = 0;
+    if (!s.value_type_pair(r, slot, p) || !s.value_type_pair(r, slot, c) || !s.relative(r, slot, n)) {
+        return bad_record(s.fn, "CMPXCHG");
+    }
+    ++slot;
+    if (slot + 3 > r.ops.size()) return bad_record(s.fn, "CMPXCHG");
+    inst.flags = static_cast<u32>(r.ops[slot]);
+    inst.ordering = static_cast<u32>(r.ops[slot + 1]);
+    inst.operands = {p, c, n};
+    const u32 ct = s.type_of(c);
+    if (ct == ~0u) return bad_record(s.fn, "CMPXCHG");
+    d.result_type = find_or_add_struct({ct, find_i1()});
+    return true;
+}
+
+void ModuleReader::append_instruction(FunctionScope& s, DecodedInstruction& d, u32& current_block) {
+    DxilFunction& fn = s.fn;
+    const u32 result_type = d.result_type;
+    // Every operand except forward references and absolute IDs must be
+    // defined.
+    d.inst.type = result_type;
+    const bool has_value =
+        result_type != ~0u && result_type < m_.types.size() &&
+        m_.types[result_type].kind != DxilTypeKind::Void;
+    if (has_value) {
+        d.inst.result = s.next_value();
+        DxilValue v;
+        v.kind = DxilValueKind::Instruction;
+        v.type = result_type;
+        v.index = static_cast<u32>(fn.instructions.size());
+        fn.locals.push_back(v);
+    }
+    fn.blocks[current_block].instructions.push_back(static_cast<u32>(fn.instructions.size()));
+    fn.instructions.push_back(std::move(d.inst));
+    if (d.terminator) ++current_block;
+}
+
+bool ModuleReader::check_function_operands(FunctionScope& s) {
+    DxilFunction& fn = s.fn;
     // Every operand names a defined value.
-    const u32 total = next_value();
+    const u32 total = s.next_value();
     for (const auto& inst : fn.instructions) {
         for (usize k = 0; k < inst.operands.size(); ++k) {
             if (inst.op == DxilOpcode::Alloca) continue;

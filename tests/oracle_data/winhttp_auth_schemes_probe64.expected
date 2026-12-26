@@ -1,0 +1,148 @@
+null-handle 0 6 supported=0xaaaa first=0xbbbb target=0xcccc
+session-handle 0 6 supported=0xaaaa first=0xbbbb target=0xcccc
+connect-handle 0 6 supported=0xaaaa first=0xbbbb target=0xcccc
+before-send 0 4317 supported=0xaaaa first=0xbbbb target=0xcccc
+before-send-null-out 0 4317
+wire /ok auth=[-] proxy=[-]
+ok-round send=1/0 receive=1/0 status=200
+ok-query 0 4317 supported=0xaaaa first=0xbbbb target=0xcccc
+wire /multi auth=[-] proxy=[-]
+multi-round send=1/0 receive=1/0 status=401
+multi-query 1 0 supported=0x1b first=0x8 target=0x0
+wire /basic auth=[-] proxy=[-]
+basic-round send=1/0 receive=1/0 status=401
+basic-query 1 0 supported=0x1 first=0x1 target=0x0
+wire /lower auth=[-] proxy=[-]
+lower-round send=1/0 receive=1/0 status=401
+lower-query 1 0 supported=0x9 first=0x1 target=0x0
+wire /commalist auth=[-] proxy=[-]
+commalist-round send=1/0 receive=1/0 status=401
+commalist-query 1 0 supported=0x9 first=0x1 target=0x0
+wire /unknown auth=[-] proxy=[-]
+unknown-round send=1/0 receive=1/0 status=401
+unknown-query 0 4317 supported=0xaaaa first=0xbbbb target=0xcccc
+wire /unknownfirst auth=[-] proxy=[-]
+unknownfirst-round send=1/0 receive=1/0 status=401
+unknownfirst-query 1 0 supported=0x1 first=0x1 target=0x0
+wire /kerberos auth=[-] proxy=[-]
+kerberos-round send=1/0 receive=1/0 status=401
+kerberos-query 0 4317 supported=0xaaaa first=0xbbbb target=0xcccc
+wire /passport auth=[-] proxy=[-]
+passport-round send=1/0 receive=1/0 status=401
+passport-query 0 4317 supported=0xaaaa first=0xbbbb target=0xcccc
+wire /noheader auth=[-] proxy=[-]
+noheader-round send=1/0 receive=1/0 status=401
+noheader-query 0 4317 supported=0xaaaa first=0xbbbb target=0xcccc
+wire /empty auth=[-] proxy=[-]
+empty-round send=1/0 receive=1/0 status=401
+empty-query 0 4317 supported=0xaaaa first=0xbbbb target=0xcccc
+wire /proxy auth=[-] proxy=[-]
+proxy-round send=1/0 receive=1/0 status=407
+proxy-query 0 4317 supported=0xaaaa first=0xbbbb target=0xcccc
+wire /proxynoheader auth=[-] proxy=[-]
+proxynoheader-round send=1/0 receive=1/0 status=407
+proxynoheader-query 0 4317 supported=0xaaaa first=0xbbbb target=0xcccc
+wire /www-on-200 auth=[-] proxy=[-]
+www-on-200-round send=1/0 receive=1/0 status=200
+www-on-200-query 0 4317 supported=0xaaaa first=0xbbbb target=0xcccc
+wire /basic auth=[-] proxy=[-]
+nullout-round send=1/0 receive=1/0 status=401
+wire /basic auth=[-] proxy=[-]
+resend-send 1 0
+between-send-receive 0 4317 supported=0xaaaa first=0xbbbb target=0xcccc
+after-second-receive 1 0 supported=0x1 first=0x1 target=0x0
+wire /basic auth=[-] proxy=[-]
+cred-basic-round1 send=1/0 receive=1/0 status=401
+cred-basic-set 1 0
+wire /basic auth=[Authorization: Basic dXNlcjpwdw==] proxy=[-]
+cred-basic-round2 send=1/0 receive=1/0 status=401
+wire /basic auth=[-] proxy=[-]
+cred-mismatch-round1 send=1/0 receive=1/0 status=401
+cred-mismatch-digest 1 0
+cred-mismatch-ntlm 1 0
+cred-mismatch-passport 1 0
+cred-mismatch-negotiate 1 0
+cred-proxy-basic 1 0
+wire /ok auth=[-] proxy=[-]
+cred-proxy-round send=1/0 receive=1/0 status=200
+wire /proxy auth=[-] proxy=[-]
+cred-407-round1 send=1/0 receive=1/0 status=407
+cred-407-set 1 0
+wire /proxy auth=[-] proxy=[-]
+cred-407-round2 send=1/0 receive=1/0 status=407
+cred-once-set 1 0
+wire /ok auth=[Authorization: Basic dXNlcjpwdw==] proxy=[-]
+cred-once-round1 send=1/0 receive=1/0 status=200
+wire /ok auth=[-] proxy=[-]
+cred-once-round2 send=1/0 receive=1/0 status=200
+cred-pre-digest 1 0
+cred-pre-ntlm 1 0
+cred-pre-ntlm-null-user 1 0
+cred-pre-negotiate-null-user 1 0
+cred-pre-basic-null-user 0 87
+cred-pre-combined-scheme 0 87
+cred-pre-scheme-zero 0 87
+cred-digest-null-user 0 87
+cred-passport-null-user 1 0
+cred-ntlm-null-password 0 87
+cred-digest-null-password 0 87
+cred-proxy-null-user-basic 0 87
+cred-digest-unicode 0 87
+cred-digest-pre-set 1 0
+wire /ok auth=[-] proxy=[-]
+cred-digest-pre-round send=1/0 receive=1/0 status=200
+cred-replace-1 1 0
+cred-replace-2 1 0
+wire /ok auth=[Authorization: Basic Yzpk] proxy=[-]
+cred-replace-round send=1/0 receive=1/0 status=200
+cred-basic-then-digest-1 1 0
+cred-basic-then-digest-2 1 0
+wire /ok auth=[-] proxy=[-]
+cred-basic-then-digest-round send=1/0 receive=1/0 status=200
+cred-with-header-set 1 0
+wire /ok auth=[Authorization: Basic dXNlcjpwdw==] proxy=[-]
+cred-with-header-round1 send=1/0 receive=1/0 status=200
+wire /ok auth=[Authorization: Bearer t] proxy=[-]
+cred-with-header-round2 send=1/0 receive=1/0 status=200
+wire /digest-auth auth=[-] proxy=[-]
+digest-0-round1 send=1/0 receive=1/0 status=401
+digest-0-set 1 0
+wire /digest-auth auth=[-] proxy=[-]
+digest-0-round2 send=1/0 receive=1/0 status=401
+wire /digest-noqop auth=[-] proxy=[-]
+digest-1-round1 send=1/0 receive=1/0 status=401
+digest-1-set 1 0
+wire /digest-noqop auth=[-] proxy=[-]
+digest-1-round2 send=1/0 receive=1/0 status=401
+wire /digest-sess auth=[-] proxy=[-]
+digest-2-round1 send=1/0 receive=1/0 status=401
+digest-2-set 1 0
+wire /digest-sess auth=[-] proxy=[-]
+digest-2-round2 send=1/0 receive=1/0 status=401
+wire /digest-sha256 auth=[-] proxy=[-]
+digest-3-round1 send=1/0 receive=1/0 status=401
+digest-3-set 1 0
+wire /digest-sha256 auth=[-] proxy=[-]
+digest-3-round2 send=1/0 receive=1/0 status=401
+wire /digest-authint auth=[-] proxy=[-]
+digest-4-round1 send=1/0 receive=1/0 status=401
+digest-4-set 1 0
+wire /digest-authint auth=[-] proxy=[-]
+digest-4-round2 send=1/0 receive=1/0 status=401
+wire /digest-both auth=[-] proxy=[-]
+digest-5-round1 send=1/0 receive=1/0 status=401
+digest-5-set 1 0
+wire /digest-both auth=[-] proxy=[-]
+digest-5-round2 send=1/0 receive=1/0 status=401
+wire /ntlm auth=[-] proxy=[-]
+wire /ntlm auth=[Authorization: NTLM TlRMTVNTUAABAAAAl7II4gkACQAuAAAABgAGACgAAAAKAPRlAAAAD1RJTlkxMVdPUktHUk9VUA==] proxy=[-]
+ntlm-round1 send=1/0 receive=1/0 status=401
+ntlm-set 1 0
+wire /ntlm auth=[Authorization: NTLM TlRMTVNTUAABAAAAl4II4gAAAAAAAAAAAAAAAAAAAAAKAPRlAAAADw==] proxy=[-]
+ntlm-round2 send=1/0 receive=1/0 status=401
+wire /negotiate auth=[-] proxy=[-]
+wire /negotiate auth=[Authorization: Negotiate TlRMTVNTUAABAAAAl7II4gkACQAuAAAABgAGACgAAAAKAPRlAAAAD1RJTlkxMVdPUktHUk9VUA==] proxy=[-]
+negotiate-round1 send=1/0 receive=1/0 status=401
+negotiate-set 1 0
+wire /negotiate auth=[Authorization: Negotiate TlRMTVNTUAABAAAAl4II4gAAAAAAAAAAAAAAAAAAAAAKAPRlAAAADw==] proxy=[-]
+negotiate-round2 send=1/0 receive=1/0 status=401

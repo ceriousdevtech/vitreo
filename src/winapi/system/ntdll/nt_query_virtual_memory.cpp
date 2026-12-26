@@ -31,9 +31,9 @@
 #include <cstdio>
 #include <utility>
 
-#include "winapi/kernel32/locale/string_conv.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 
-namespace vitreo::winapi::ntdll {
+namespace vitreo::winapi::inline ntdll {
 
 namespace {
 

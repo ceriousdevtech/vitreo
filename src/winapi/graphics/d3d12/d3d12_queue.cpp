@@ -15,21 +15,24 @@
 /// is satisfied, and other queues are unaffected.
 
 #include "winapi/graphics/d3d12/d3d12_internal.hpp"
+#include "winapi/graphics/d3d12/d3d12_switches.hpp"
 #include "winapi/graphics/d3d12/d3d12_layout.hpp"
 #include "winapi/graphics/common/gpu_event_signaler.hpp"
+#include "winapi/graphics/common/gpu_fence_wait.hpp"
+#include "winapi/graphics/dxgi/dxgi.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "vitreo/virtual_tsc.hpp"
 #include <vitreo/ab_cycle.hpp>
 
 #include <algorithm>
 #include <cstdlib>
+#include <optional>
 
 #include <mach/mach_time.h>
+#include <pthread.h>
+#include <pthread/qos.h>
 
-#include <chrono>
-#include <thread>
-
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 // =============================================================================
 // Creation
@@ -141,12 +144,40 @@ FenceTimeline::~FenceTimeline() {
 }
 
 bool Frontend::queue_signal(Fence& fence, u64 value) {
-    if (value < std::max(fence.timeline->submitted, fence.timeline->backend->completed_value())) {
+    // The CPU writes deferred query values before the fence says the work
+    // before this signal is done.
+    const bool resolves = resolves_unfinished();
+    std::shared_ptr<::vitreo::graphics::GpuCompletion> submitted;
+    if (resolves) submitted = m_backend.flush_completion();
+    {
+        // A raising CPU Signal may run beside replay (cpu_signal_raise):
+        // decide and publish under the lock it publishes under.
+        std::lock_guard<std::mutex> timeline(m_remove_mutex);
+        FenceTimeline& t = *fence.timeline;
+        if (value >= std::max(t.submitted.load(std::memory_order_relaxed),
+                              t.backend->completed_value())) {
+            if (resolves) {
+                finish_resolves(std::move(submitted), t.backend, value);
+            } else if (!t.backend->signal(value)) {
+                return false;
+            }
+            t.in_stream = value;
+            if (value > t.submitted.load(std::memory_order_relaxed)) {
+                t.submitted.store(value, std::memory_order_relaxed);
+            }
+            return true;
+        }
+    }
+    {
         // A queue signal lowers the fence once the queue's earlier work has
         // run (measured, a04 "fence queue Signal(45) (lower)": completed=45).
         // The host timeline cannot run backwards on the GPU, so the queue's
         // work is completed first and the fence set from the CPU.
-        graphics::frame_profile::WaitScope profile_wait("queue:signal-lowers-fence");
+        ::vitreo::graphics::frame_profile::WaitScope profile_wait("queue:signal-lowers-fence");
+        if (resolves) {
+            finish_resolves(std::move(submitted));
+            (void)m_resolve_fence->wait_cpu(m_resolves_handed, 5'000'000'000ull);
+        }
         if (auto completion = m_backend.flush_completion()) {
             (void)completion->wait();
         } else {
@@ -154,9 +185,6 @@ bool Frontend::queue_signal(Fence& fence, u64 value) {
         }
         return cpu_signal(fence, value);
     }
-    if (!fence.timeline->backend->signal(value)) return false;
-    fence.timeline->submitted = std::max(fence.timeline->submitted, value);
-    return true;
 }
 
 bool Frontend::cpu_signal(Fence& fence, u64 value) {
@@ -167,7 +195,9 @@ bool Frontend::cpu_signal(Fence& fence, u64 value) {
     const u64 completed = fence.timeline->backend->completed_value();
     if (value >= completed) {
         if (!fence.timeline->backend->signal_cpu(value)) return false;
-        fence.timeline->submitted = std::max(fence.timeline->submitted, value);
+        if (value > fence.timeline->submitted.load(std::memory_order_relaxed)) {
+            fence.timeline->submitted.store(value, std::memory_order_relaxed);
+        }
         return true;
     }
     // Lower: a new timeline at @p value replaces the old one (the backend's
@@ -175,20 +205,22 @@ bool Frontend::cpu_signal(Fence& fence, u64 value) {
     // signal already queued on the GPU for a higher value still raises the
     // fence when it runs, as it does on Windows, bridged from the old
     // timeline once the queued work completes.
-    std::shared_ptr<graphics::BackendFence> next = m_backend.create_fence(value);
+    std::shared_ptr<::vitreo::graphics::BackendFence> next = m_backend.create_fence(value);
     if (!next || !next->valid()) return false;
-    std::shared_ptr<graphics::BackendFence> old = fence.timeline->backend;
+    std::shared_ptr<::vitreo::graphics::BackendFence> old = fence.timeline->backend;
     GpuEventSignaler::instance().rebind(old.get(), next.get());
-    const u64 in_flight = fence.timeline->submitted > completed ? fence.timeline->submitted : 0;
+    const u64 submitted = fence.timeline->submitted.load(std::memory_order_relaxed);
+    const u64 in_flight = submitted > completed ? submitted : 0;
     fence.timeline->retired.push_back(old);
+    fence.timeline->in_stream = 0;
     fence.timeline->backend = next;
-    // A thread blocked on the old timeline re-reads the fence (see
-    // SetEventOnCompletion with a NULL event).
-    fence.timeline->generation.fetch_add(1, std::memory_order_release);
-    fence.timeline->submitted = value;
+    // A thread blocked on the old timeline re-reads the fence and arms the
+    // new one (wait_timelines).
+    for (FenceWakeWord* waiter : fence.timeline->waiters) waiter->wake();
+    fence.timeline->submitted.store(value, std::memory_order_relaxed);
     if (in_flight != 0) {
-        fence.timeline->submitted = in_flight;
-        std::weak_ptr<graphics::BackendFence> target = next;
+        fence.timeline->submitted.store(in_flight, std::memory_order_relaxed);
+        std::weak_ptr<::vitreo::graphics::BackendFence> target = next;
         GpuEventSignaler::instance().run_after(
             m_backend.flush_completion(), [target, in_flight] {
                 if (auto live = target.lock();
@@ -200,23 +232,148 @@ bool Frontend::cpu_signal(Fence& fence, u64 value) {
     return true;
 }
 
+Frontend::CpuSignalFast Frontend::cpu_signal_raise(Fence& fence, u64 value) {
+    // Learn (ID3D12Fence::Signal): the fence is set before the call returns.
+    // Under the shared frontend lock this runs beside replay, without the
+    // replay lock, when it only RAISES the fence and no queue holds work
+    // behind a Wait on it:
+    //  - raising: the backend timeline is kept (only a lowering replaces it,
+    //    and only a replay-lock holder lowers), the value and `submitted`
+    //    are published under m_remove_mutex, the lock queue_signal decides
+    //    under, and SetEventOnCompletion events and blocked waiters fire
+    //    from the backend's own notification;
+    //  - no held Wait (queued_waits, raised under this lock before a Wait
+    //    is pushed and checked): a Wait queued later reads the raised value,
+    //    so nothing needs pump_all_queues.
+    // Anything else takes the replay lock as before.
+    std::lock_guard<std::mutex> timeline(m_remove_mutex);
+    FenceTimeline& t = *fence.timeline;
+    if (t.queued_waits.load(std::memory_order_relaxed) != 0) return CpuSignalFast::NeedsReplay;
+    if (value < t.backend->completed_value()) return CpuSignalFast::NeedsReplay;
+    if (!t.backend->signal_cpu(value)) return CpuSignalFast::NeedsReplay;
+    if (value > t.submitted.load(std::memory_order_relaxed)) {
+        t.submitted.store(value, std::memory_order_relaxed);
+    }
+    return CpuSignalFast::Done;
+}
+
+void Frontend::order_everything() {
+    using Backend = ::vitreo::graphics::GraphicsBackendDevice;
+    if (switches::d3d12::d3d12_stage_barriers.enabled()) {
+        m_backend.stage_barrier(Backend::kStagesAll, Backend::kStagesAll);
+    } else {
+        m_backend.ordering_barrier();
+    }
+}
+
+void Frontend::order_submission() {
+    using Backend = ::vitreo::graphics::GraphicsBackendDevice;
+    if (!switches::d3d12::d3d12_stage_barriers.enabled()) {
+        m_backend.ordering_barrier();
+        return;
+    }
+    if (m_submissions_order_all.load(std::memory_order_relaxed)) {
+        m_backend.stage_barrier(Backend::kStagesAll, Backend::kStagesAll);
+    } else {
+        // Learn, "Implicit state transitions": only buffers, simultaneous-
+        // access textures and textures promoted to a read state decay, so only
+        // they are used again with no barrier: written by dispatches and
+        // copies, and read by any stage before a dispatch, copy or pixel
+        // shader writes them. A render target or depth buffer keeps its
+        // state; the barrier that ends it orders the drawing. What graphics
+        // stages write to memory, Replayer::run_list orders.
+        m_backend.stage_barrier(Backend::kStageCompute, Backend::kStagesAll);
+        m_backend.stage_barrier(Backend::kStageVertex | Backend::kStageFragment,
+                                Backend::kStageFragment | Backend::kStageCompute);
+    }
+}
+
+void Frontend::order_dispatches() {
+    using Backend = ::vitreo::graphics::GraphicsBackendDevice;
+    if (switches::d3d12::d3d12_stage_barriers.enabled()) {
+        m_backend.stage_barrier(Backend::kStageCompute, Backend::kStageCompute);
+    } else {
+        m_backend.ordering_barrier();
+    }
+}
+
 void Frontend::execute(
     CommandQueue& queue,
     const std::vector<std::shared_ptr<const Recording>>& lists) {
-    namespace fp = graphics::frame_profile;
+    namespace fp = ::vitreo::graphics::frame_profile;
     const bool profile = fp::enabled();
     const u64 start = profile ? fp::now_ns() : 0;
     // Direct replay consumes resolved native draws now, while the frontend's
     // replay ownership and immutable recording references are still held.
     // Opt-in until the same-workload performance gate has passed.
-    static const bool direct = [] {
-        const char* value = std::getenv("VITREO_D3D12_DIRECT");
-        return value != nullptr && value[0] == '1';
-    }();
+    const bool direct = switches::d3d12::d3d12_direct.enabled();
     const bool direct_this_batch = direct &&
         !diagnostics::ab_cycle_off("d3d12-direct");
     auto immediate = direct_this_batch ? m_backend.begin_immediate_execution() : nullptr;
-    for (const auto& recording : lists) replay_list(queue, *recording);
+    // Learn ("Implicit state transitions"): resources decay to COMMON and
+    // promote again at ExecuteCommandLists boundaries, with no barrier the
+    // application records, so a call's use of them is ordered after the work
+    // submitted before it. What heaps and their windows hold is ordered only
+    // by these barriers (BackendHeapDesc::stage_ordering).
+    order_submission();
+    u64 early_flush_ns = 0;
+    // Runs of lists that can replay apart replay on workers at once, the
+    // others in order here between them; a run whose worker meets a
+    // readback is replayed again in order.
+    if (!immediate && close_translating()) {
+        execute_translated(queue, lists, &early_flush_ns);
+    } else if (!immediate && switches::d3d12::d3d12_parallel_replay.enabled() &&
+               lists.size() > 1) {
+        std::vector<std::shared_ptr<const Recording>> run;
+        const auto replay_run = [&] {
+            if (run.empty()) return;
+            if (!execute_parallel(queue, run)) {
+                for (const auto& recording : run) replay_list(queue, *recording);
+            }
+            run.clear();
+        };
+        bool initial_prefix = true;
+        const u32 minimum = switches::d3d12::d3d12_early_submit.value_u32();
+        for (usize index = 0; index < lists.size(); ++index) {
+            const auto& recording = lists[index];
+            if (parallel_replay_eligible(*recording)) {
+                run.push_back(recording);
+                continue;
+            }
+            const bool prefix_ready = initial_prefix && !run.empty();
+            replay_run();
+            initial_prefix = false;
+            if (prefix_ready && minimum && !m_stage_capturing &&
+                m_backend.wants_early_submit()) {
+                // The initial eligible lists contain no suspended pass or
+                // cross-list query scope. All replay workers have joined and
+                // the backend owns their operations and retained resources.
+                // Hand off that prefix while the submitter replays the tail.
+                usize remaining = minimum;
+                for (usize tail = index; tail < lists.size(); ++tail) {
+                    const usize commands = lists[tail]->commands.size();
+                    if (commands >= remaining) {
+                        const u64 began = profile ? fp::now_ns() : 0;
+                        m_backend.flush();
+                        if (profile) [[unlikely]] {
+                            early_flush_ns = fp::now_ns() - began;
+                            fp::note_internal("d3d12-early-list-submit");
+                        }
+                        break;
+                    }
+                    remaining -= commands;
+                }
+            }
+            replay_list(queue, *recording);
+        }
+        replay_run();
+    } else {
+        const bool stream = !immediate && lists.size() == 1 && !m_stage_capturing;
+        for (const auto& recording : lists) {
+            replay_list(queue, *recording, stream ? &early_flush_ns : nullptr);
+        }
+    }
+    if (m_stage_capturing) [[unlikely]] stage_snapshot("after-execute");  // the tracked targets
     // Learn: a suspending/resuming pair is one ExecuteCommandLists call.
     // A suspend this call did not resume does not carry into the next.
     end_execute_batch();
@@ -226,10 +383,126 @@ void Frontend::execute(
     }
     const u64 replayed = fp::now_ns();
     if (!immediate) m_backend.flush();
-    fp::add(fp::Time::Replay, replayed - start);
-    fp::add(fp::Time::BackendFlush, fp::now_ns() - replayed);
+    fp::add(fp::Time::Replay, replayed - start - early_flush_ns);
+    fp::add(fp::Time::BackendFlush, fp::now_ns() - replayed + early_flush_ns);
     fp::add(fp::Counter::Executes);
     fp::add(fp::Counter::ListsReplayed, lists.size());
+}
+
+// =============================================================================
+// Submission thread
+// =============================================================================
+//
+// Learn (ID3D12CommandQueue::ExecuteCommandLists): the call submits the
+// lists; their work runs on the GPU later. Replaying them inside the call
+// held the guest's submitting thread for the whole translation of every
+// draw. Submissions made under the shared lock (ExecuteCommandLists, and
+// Signal / Wait while no Present or tile mapping waits on a queue) are
+// queued instead and run here one at a time in call order, each under the
+// shared lock and the replay lock exactly as it ran inline, so the queue
+// state each one sees is the one it saw before. Two things changed:
+//  - when: later than the call, but before any exclusive call made after
+//    it (Frontend::method drains first) and before its fence can complete;
+//  - descriptors are read at replay, which is within the D3D12 rule
+//    (descriptors a submitted list references may not change until its
+//    GPU work is done).
+// Replay never runs guest code (it releases no object and calls nothing
+// back), so a host thread can run it.
+
+bool Frontend::async_submit() const {
+    return switches::d3d12::d3d12_async_submit.enabled();
+}
+
+void Frontend::submit_async(std::function<void()> op, bool exclusive) {
+    std::lock_guard<std::mutex> lock(m_submit_mutex);
+    if (!m_submit_thread.joinable()) {
+        m_submit_thread = std::thread([this] { submission_main(); });
+    }
+    m_submit_ops.push_back({std::move(op), exclusive});
+    m_submit_pending.store(true, std::memory_order_release);
+    m_submit_work.notify_one();
+}
+
+void Frontend::drain_submissions() {
+    if (!m_submit_pending.load(std::memory_order_acquire)) return;
+    std::unique_lock<std::mutex> lock(m_submit_mutex);
+    m_submit_idle.wait(lock, [&] { return m_submit_ops.empty() && !m_submit_busy; });
+}
+
+void Frontend::drain_submission_prefix() {
+    if (!m_submit_pending.load(std::memory_order_acquire)) return;
+    struct Completion {
+        std::mutex mutex;
+        std::condition_variable changed;
+        bool done{false};
+    };
+    auto completion = std::make_shared<Completion>();
+    submit_async([completion] {
+        std::lock_guard<std::mutex> lock(completion->mutex);
+        completion->done = true;
+        completion->changed.notify_one();
+    });
+    std::unique_lock<std::mutex> lock(completion->mutex);
+    completion->changed.wait(lock, [&] { return completion->done; });
+}
+
+void Frontend::submission_main() {
+    // A Darwin thread starts at its creator's QoS: here the guest thread that
+    // first submitted (host_qos_class_for maps a normal-priority guest thread
+    // to USER_INITIATED, lower ones below it). Replay runs no guest code and
+    // idles more than half of a frame, but the GPU and the fence values the
+    // guest waits for sit behind it, so it runs ahead of the guest threads.
+    if (switches::d3d12::d3d12_replay_thread_qos.enabled()) {
+        (void)pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+    }
+    pthread_setname_np("vitreo-d3d12-replay");
+    std::unique_lock<std::mutex> lock(m_submit_mutex);
+    for (;;) {
+        m_submit_work.wait(lock, [&] { return m_submit_stop || !m_submit_ops.empty(); });
+        if (m_submit_ops.empty()) return;  // stopping, and nothing left
+        Submission op = std::move(m_submit_ops.front());
+        m_submit_ops.pop_front();
+        m_submit_busy = true;
+        lock.unlock();
+        {
+            // As Frontend::method: shared, unless a Present or tile mapping
+            // was queued behind a wait since (those own exclusive state).
+            FrontendRwLock::Mode mode = op.exclusive || m_exclusive_queue_ops.load() != 0
+                                            ? FrontendRwLock::Mode::Exclusive
+                                            : FrontendRwLock::Mode::Shared;
+            std::optional<FrontendLock> held;
+            held.emplace(*this, mode);
+            // An exclusive presenter may have queued work behind a fence
+            // while this worker waited for its shared frontend hold.
+            if (mode == FrontendRwLock::Mode::Shared && m_exclusive_queue_ops.load() != 0) {
+                held.reset();
+                mode = FrontendRwLock::Mode::Exclusive;
+                held.emplace(*this, mode);
+            }
+            std::optional<ReplayLock> replaying;
+            if (mode == FrontendRwLock::Mode::Shared) replaying.emplace(*this);
+            op.run();
+        }
+        lock.lock();
+        m_submit_busy = false;
+        if (m_submit_ops.empty()) {
+            m_submit_pending.store(false, std::memory_order_release);
+            m_submit_idle.notify_all();
+        }
+    }
+}
+
+void Frontend::push_pending_fence_op(CommandQueue& queue, const CommandQueue::Pending& op) {
+    if (op.op == CommandQueue::Pending::Op::Wait) {
+        // Before the Wait can be checked (cpu_signal_raise): a raising CPU
+        // Signal either sees it held and takes the replay path that pumps,
+        // or ran before and pump_queue reads its value.
+        if (Fence* fence = find_serial<Fence>(op.fence, op.fence_serial, Kind::Fence)) {
+            std::lock_guard<std::mutex> timeline(m_remove_mutex);
+            fence->timeline->queued_waits.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+    queue.pending.push_back(op);
 }
 
 void Frontend::pump_queue(CommandQueue& queue) {
@@ -242,11 +515,19 @@ void Frontend::pump_queue(CommandQueue& queue) {
         switch (op.op) {
         case CommandQueue::Pending::Op::Wait:
             if (fence == nullptr) break;  // released: nothing to wait for
-            if (fence->timeline->submitted < op.value &&
+            if (fence->timeline->submitted.load(std::memory_order_relaxed) < op.value &&
                 fence->timeline->backend->completed_value() < op.value) {
                 return;  // still blocked
             }
-            (void)fence->timeline->backend->wait_gpu(op.value);
+            if (const FenceTimeline& t = *fence->timeline; op.value <= t.in_stream) {
+                // The work before the signal is ahead of this wait in the one
+                // backend queue: a barrier orders the two. An event would make
+                // the GPU finish everything first.
+                if (t.backend->completed_value() < op.value) order_everything();
+            } else {
+                (void)t.backend->wait_gpu(op.value);
+            }
+            fence->timeline->queued_waits.fetch_sub(1, std::memory_order_relaxed);
             break;
         case CommandQueue::Pending::Op::Signal:
             if (fence != nullptr) (void)queue_signal(*fence, op.value);
@@ -267,7 +548,7 @@ void Frontend::pump_queue(CommandQueue& queue) {
             if (SwapChain* chain = find_serial<SwapChain>(
                     op.chain, op.chain_serial, Kind::SwapChain)) {
                 show(*chain, op.buffer, op.buffer_serial, op.sync_interval,
-                     op.present_flags);
+                     op.present_flags, false, std::move(op.present_frame));
             }
             break;
         }
@@ -327,8 +608,6 @@ void Frontend::command_queue_method(Marshaler& m, CommandQueue& queue,
         // descriptor writes go on beside this. The replay state, the queue's
         // pending work and the one backend stream are the replay lock's
         // (an exclusive holder excludes every replay without it).
-        std::optional<ReplayLock> replaying;
-        if (m_lock.mode() == FrontendRwLock::Mode::Shared) replaying.emplace(*this);
         const usize pointer_size = m_is_64bit ? 8u : 4u;
         std::vector<std::shared_ptr<const Recording>> recordings;
         for (u32 index = 0; index < count; ++index) {
@@ -350,6 +629,30 @@ void Frontend::command_queue_method(Marshaler& m, CommandQueue& queue,
             }
             recordings.push_back(list->recording);
         }
+        // The lists' pipelines whose Metal compile is still on the build
+        // pool, finished without the frontend lock (DeferredPipelineBuild).
+        // The recordings are immutable and held here.
+        wait_for_list_builds(recordings);
+        if (async_submit() && m_lock.mode() == FrontendRwLock::Mode::Shared &&
+            m_lock.depth() == 1) {
+            submit_async([this, address = queue.address, serial = queue.serial,
+                          recordings = std::move(recordings)] {
+                CommandQueue* q =
+                    find_serial<CommandQueue>(address, serial, Kind::CommandQueue);
+                if (q == nullptr) return;  // released: nothing runs
+                if (!q->pending.empty()) {
+                    CommandQueue::Pending op{};
+                    op.op = CommandQueue::Pending::Op::Execute;
+                    op.recordings = recordings;
+                    q->pending.push_back(std::move(op));
+                    return;
+                }
+                execute(*q, recordings);
+            });
+            return;
+        }
+        std::optional<ReplayLock> replaying;
+        if (m_lock.mode() == FrontendRwLock::Mode::Shared) replaying.emplace(*this);
         if (!queue.pending.empty()) {
             CommandQueue::Pending op{};
             op.op = CommandQueue::Pending::Op::Execute;
@@ -382,15 +685,33 @@ void Frontend::command_queue_method(Marshaler& m, CommandQueue& queue,
         // lock's. Under the exclusive lock no replay runs beside this, and
         // the replay lock must not be held: a queued Present may release
         // the frontend lock for a full-screen transition.
-        std::optional<ReplayLock> replaying;
-        if (m_lock.mode() == FrontendRwLock::Mode::Shared) replaying.emplace(*this);
         CommandQueue::Pending op{};
         op.op = slot == S::Signal ? CommandQueue::Pending::Op::Signal
                                   : CommandQueue::Pending::Op::Wait;
         op.fence = fence->address;
         op.fence_serial = fence->serial;
         op.value = value;
-        queue.pending.push_back(op);
+        // Queued behind the submissions before it. Only while no Present or
+        // tile mapping waits on a queue (method() takes the exclusive lock
+        // for those, and drains first): the pumps here then run replays and
+        // signals only, never a Present.
+        if (async_submit() && m_lock.mode() == FrontendRwLock::Mode::Shared &&
+            m_lock.depth() == 1) {
+            submit_async([this, address = queue.address, serial = queue.serial,
+                          op, signal = slot == S::Signal] {
+                CommandQueue* q =
+                    find_serial<CommandQueue>(address, serial, Kind::CommandQueue);
+                if (q == nullptr) return;
+                push_pending_fence_op(*q, op);
+                pump_queue(*q);
+                if (signal) pump_all_queues();
+            });
+            m.set_return(S_OK);
+            return;
+        }
+        std::optional<ReplayLock> replaying;
+        if (m_lock.mode() == FrontendRwLock::Mode::Shared) replaying.emplace(*this);
+        push_pending_fence_op(queue, op);
         pump_queue(queue);
         if (slot == S::Signal) pump_all_queues();
         m.set_return(S_OK);
@@ -474,56 +795,27 @@ void Frontend::fence_method(Marshaler& m, Fence& fence, usize slot) {
         const u64 value = read_arg_u64(m, m_is_64bit, 1, next);
         const GuestAddr event = m.arg_ptr(next);
         if (event == 0) {
-            // Learn: a null event blocks until the fence reaches the value.
-            // Bounded, so a value that is never signalled leaves a
-            // diagnostic instead of a silent hang; the frontend lock is
-            // released so other threads can submit the signal.
-            // A Signal that lowers the fence meanwhile replaces its timeline
-            // (cpu_signal); the wait then continues on the new one, so it
-            // ends when the FENCE reaches the value, as on Windows. The
-            // waiter looks for a replacement every kSlice.
-            constexpr u64 kSlice = 20ull * 1000000ull;
-            const std::shared_ptr<FenceTimeline> timeline = fence.timeline;
-            std::shared_ptr<graphics::BackendFence> backend = timeline->backend;
-            u64 generation = timeline->generation.load(std::memory_order_acquire);
+            // Learn: a null event "will not return until the specified fence
+            // value(s) have been reached" -- with no timeout. A removed
+            // device's fences read UINT64_MAX, so removal ends the wait too.
+            // The frontend lock is given up so other threads can submit the
+            // signal; a Signal that lowers the fence meanwhile replaces its
+            // timeline and the wait continues on the new one, so it ends
+            // when the FENCE reaches the value, as on Windows.
+            const std::vector<TimelineWait> waits{{fence.timeline, value}};
             const u64 serial = fence.serial;
             const GuestAddr address = fence.address;
-            bool reached = false;
             {
-                // Released only when this thread holds it once
-                // (FrontendUnlock): a wait re-entered from a guest callback
-                // keeps it, as before.
-                FrontendUnlock unlocked(*this);
-                graphics::frame_profile::WaitScope profile_wait(
-                    "fence:SetEventOnCompletion(NULL)");
-                for (u64 waited = 0; waited < FENCE_BLOCKING_WAIT_TIMEOUT_NS;) {
-                    const u64 slice =
-                        std::min(kSlice, FENCE_BLOCKING_WAIT_TIMEOUT_NS - waited);
-                    reached = backend->wait_cpu(value, slice);
-                    waited += slice;
-                    const u64 now = timeline->generation.load(std::memory_order_acquire);
-                    if (now == generation) {
-                        if (reached) break;
-                        continue;
-                    }
-                    // Replaced: whatever the old timeline says no longer counts.
-                    FrontendLock relock(*this);
-                    backend = timeline->backend;
-                    generation = timeline->generation.load(std::memory_order_acquire);
-                    reached = backend->completed_value() >= value;
-                    if (reached) break;
-                }
+                // Shared (lock_mode): backend submission is replay state.
+                std::optional<ReplayLock> replaying;
+                if (m_lock.mode() == FrontendRwLock::Mode::Shared) replaying.emplace(*this);
+                m_backend.flush();
             }
+            const bool reached = wait_timelines(
+                waits, true, "fence:SetEventOnCompletion(NULL)");
             if (find_serial<Fence>(address, serial, Kind::Fence) == nullptr) {
                 m.set_return(E_FAIL);
                 return;
-            }
-            if (!reached) {
-                d3d12_diag("ID3D12Fence::SetEventOnCompletion(%llu) timed "
-                           "out at %llu",
-                           static_cast<unsigned long long>(value),
-                           static_cast<unsigned long long>(
-                               backend->completed_value()));
             }
             m.set_return(reached ? S_OK : E_FAIL);
             return;
@@ -535,6 +827,29 @@ void Frontend::fence_method(Marshaler& m, Fence& fence, usize slot) {
             m.set_return(E_NOTIMPL);
             return;
         }
+        // Shared (lock_mode): a lowering Signal replaces the timeline's
+        // backend and rebinds its armed events under this lock, so the
+        // event is armed on the backend that is current, or moved to it.
+        std::lock_guard<std::mutex> timeline(m_remove_mutex);
+        if (::vitreo::graphics::frame_profile::enabled()) [[unlikely]] {
+            // What a waiting thread waits for: fence values ahead of the GPU
+            // (completed) and of the queue Signals made so far (submitted).
+            static std::atomic<u64> calls{0}, done{0}, past_submitted{0}, ahead_sum{0};
+            const u64 completed = fence.timeline->backend->completed_value();
+            const u64 submitted = fence.timeline->submitted.load(std::memory_order_relaxed);
+            if (value <= completed) done.fetch_add(1);
+            if (value > submitted) past_submitted.fetch_add(1);
+            ahead_sum.fetch_add(value > completed ? value - completed : 0);
+            if (calls.fetch_add(1) + 1 == 240) {
+                std::fprintf(stderr,
+                             "[d3d12-profile] SetEventOnCompletion x240: already-done=%llu "
+                             "not-yet-signalled=%llu avg-ahead=%.2f\n",
+                             static_cast<unsigned long long>(done.exchange(0)),
+                             static_cast<unsigned long long>(past_submitted.exchange(0)),
+                             static_cast<double>(ahead_sum.exchange(0)) / 240.0);
+                calls.store(0);
+            }
+        }
         signaler.signal_when(fence.timeline->backend.get(), value, event);
         m.set_return(S_OK);
         return;
@@ -545,6 +860,26 @@ void Frontend::fence_method(Marshaler& m, Fence& fence, usize slot) {
         // may release queues waiting on it.
         usize next = 0;
         const u64 value = read_arg_u64(m, m_is_64bit, 1, next);
+        // Shared (lock_mode; method() made it exclusive if a Present or
+        // tile mapping is queued, so the pump below runs replays and
+        // signals only): the fence timeline, the queues' pending work and
+        // the replays a signal releases are the replay lock's, as for a
+        // queue Signal. Under the exclusive lock no replay runs beside this.
+        if (m_lock.mode() == FrontendRwLock::Mode::Shared &&
+            switches::d3d12::d3d12_cpu_signal_fast.enabled() &&
+            cpu_signal_raise(fence, value) == CpuSignalFast::Done) {
+            m_cpu_signals_fast.fetch_add(1, std::memory_order_relaxed);
+            if (::vitreo::graphics::frame_profile::enabled()) [[unlikely]] {
+                ::vitreo::graphics::frame_profile::note_internal("d3d12-cpu-signal-fast");
+            }
+            m.set_return(S_OK);
+            return;
+        }
+        std::optional<ReplayLock> replaying;
+        if (m_lock.mode() == FrontendRwLock::Mode::Shared) {
+            replaying.emplace(*this);
+            m_cpu_signals_replayed.fetch_add(1, std::memory_order_relaxed);
+        }
         if (!cpu_signal(fence, value)) {
             m.set_return(E_OUTOFMEMORY);
             return;
@@ -565,7 +900,7 @@ void Frontend::fence_method(Marshaler& m, Fence& fence, usize slot) {
 
 }  // namespace vitreo::winapi::d3d12
 
-namespace vitreo::winapi::d3d12 {
+namespace vitreo::winapi::inline d3d12 {
 
 u64 host_gpu_clock_ns() {
     static const mach_timebase_info_data_t timebase = [] {
@@ -596,8 +931,8 @@ void Frontend::set_event_on_multiple_fences(Marshaler& m) {
     }
     const bool all = (flags & D3D12_MULTIPLE_FENCE_WAIT_FLAG_ANY) == 0;
     const usize pointer_size = m_is_64bit ? 8u : 4u;
-    std::vector<std::pair<const graphics::BackendFence*, u64>> fences;
-    std::vector<std::shared_ptr<graphics::BackendFence>> keep_alive;
+    std::vector<std::pair<const ::vitreo::graphics::BackendFence*, u64>> fences;
+    std::vector<TimelineWait> waits;
     std::vector<std::pair<GuestAddr, u64>> identities;  // address, serial
     for (u32 index = 0; index < count; ++index) {
         GuestAddr address = 0;
@@ -609,7 +944,7 @@ void Frontend::set_event_on_multiple_fences(Marshaler& m) {
             return;
         }
         fences.emplace_back(fence->timeline->backend.get(), value.value());
-        keep_alive.push_back(fence->timeline->backend);
+        waits.emplace_back(fence->timeline, value.value());
         identities.emplace_back(fence->address, fence->serial);
     }
     if (event != 0) {
@@ -624,37 +959,79 @@ void Frontend::set_event_on_multiple_fences(Marshaler& m) {
         m.set_return(S_OK);
         return;
     }
-    // Learn: a null event blocks until the condition holds. Bounded like
-    // SetEventOnCompletion's, with the frontend lock released so other
+    // Learn: a null event blocks until the condition holds, with no timeout,
+    // as SetEventOnCompletion's does; the frontend lock is given up so other
     // threads can submit the signals.
-    const auto done = [&] {
-        usize reached = 0;
-        for (const auto& [fence, value] : fences) {
-            if (fence->completed_value() >= value) ++reached;
-        }
-        return all ? reached == fences.size() : reached != 0;
-    };
-    const auto deadline = std::chrono::steady_clock::now() +
-                          std::chrono::nanoseconds(FENCE_BLOCKING_WAIT_TIMEOUT_NS);
-    bool reached = false;
-    {
-        FrontendUnlock unlocked(*this);
-        reached = done();
-        while (!reached && std::chrono::steady_clock::now() < deadline) {
-            std::this_thread::sleep_for(std::chrono::microseconds(200));
-            reached = done();
-        }
-    }
+    m_backend.flush();
+    const bool reached = wait_timelines(
+        waits, all, "fence:SetEventOnMultipleFenceCompletion(NULL)");
     for (const auto& [address, serial] : identities) {
         if (find_serial<Fence>(address, serial, Kind::Fence) == nullptr) {
             m.set_return(E_FAIL);
             return;
         }
     }
-    if (!reached) {
-        d3d12_diag("ID3D12Device1::SetEventOnMultipleFenceCompletion timed out");
-    }
     m.set_return(reached ? S_OK : E_FAIL);
+}
+
+bool Frontend::wait_timelines(const std::vector<TimelineWait>& waits,
+                              bool all, const char* profile_name) {
+    // The frontend first, the DXGI API lock second, so they are taken back
+    // in the creation order: DXGI, then the frontend (run_unlocked).
+    FrontendWaitUnlock unlocked(*this);
+    std::optional<DxgiManager::ApiUnlock> api;
+    if (m_presentation.dxgi != nullptr) api.emplace(*m_presentation.dxgi);
+    ::vitreo::graphics::frame_profile::WaitScope profile_wait(profile_name);
+    const auto word = std::make_shared<FenceWakeWord>();
+    const FenceWaitScope scope(*word);
+    // The backend each wait's notification is armed on: a lowering Signal
+    // replaces the timeline, and the new one must be armed again.
+    std::vector<std::shared_ptr<::vitreo::graphics::BackendFence>> armed(waits.size());
+    {
+        std::lock_guard<std::mutex> lock(m_remove_mutex);
+        for (const TimelineWait& wait : waits) {
+            wait.first->waiters.push_back(word.get());
+        }
+    }
+    bool reached = false;
+    bool notifiable = true;
+    for (;;) {
+        // Read before the check: a wake after it moves the word, so the
+        // park below returns at once instead of missing it.
+        const u32 seen = word->load();
+        {
+            std::lock_guard<std::mutex> lock(m_remove_mutex);
+            usize count = 0;
+            for (usize i = 0; i < waits.size(); ++i) {
+                const auto& [timeline, value] = waits[i];
+                if (timeline->removed ||
+                    timeline->backend->completed_value() >= value) {
+                    ++count;
+                    continue;
+                }
+                if (armed[i] != timeline->backend) {
+                    armed[i] = timeline->backend;
+                    notifiable = wake_at(*armed[i], value, word) && notifiable;
+                }
+            }
+            reached = all ? count == waits.size() : count != 0;
+        }
+        if (reached || !notifiable || scope.terminating()) break;
+        word->wait(seen);
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_remove_mutex);
+        for (const TimelineWait& wait : waits) {
+            auto& waiters = wait.first->waiters;
+            const auto it = std::find(waiters.begin(), waiters.end(), word.get());
+            if (it != waiters.end()) waiters.erase(it);
+        }
+    }
+    if (!reached && !notifiable) {
+        unimplemented("ID3D12Fence blocking wait",
+                      "a fence timeline without completion notification");
+    }
+    return reached;
 }
 
 // =============================================================================
@@ -889,7 +1266,7 @@ bool locate_reported_tile(const ReportedTiles& space, u32 index, u32& mip, u32& 
 /// Backend coordinate for a guest tile. False when the backend's tile shape
 /// or tail is not the one GetResourceTiling reports.
 bool backend_coord(const ReservedTiles& backend, const ReportedTiles& space, u32 index,
-                   graphics::BackendTileCoord& coord) {
+                   ::vitreo::graphics::BackendTileCoord& coord) {
     coord = {};
     u32 mip = 0;
     u32 slice = 0;
@@ -1074,14 +1451,14 @@ void Frontend::apply_tile_changes(CommandQueue& queue, Resource& resource,
     // Every reported tile has a backend coordinate: GetResourceTiling reports
     // the backend's own shape and tail (reserved_tiled_layout).
     for (const auto& change : changes) {
-        graphics::BackendTileCoord coord{};
+        ::vitreo::graphics::BackendTileCoord coord{};
         if (backend_coord(tiles, space, change.first, coord)) continue;
         unimplemented("ID3D12CommandQueue::UpdateTileMappings",
                       "backend tile layout differs from GetResourceTiling");
         return;
     }
     struct Taken {
-        std::shared_ptr<graphics::BackendTilePool> pool;
+        std::shared_ptr<::vitreo::graphics::BackendTilePool> pool;
         u64 pool_tile{0};
     };
     std::vector<Taken> referenced;
@@ -1118,12 +1495,12 @@ void Frontend::apply_tile_changes(CommandQueue& queue, Resource& resource,
     if (deltas.empty()) return;
 
     struct Group {
-        std::shared_ptr<graphics::BackendTilePool> pool;
-        std::vector<graphics::BackendTileMapping> mappings;
+        std::shared_ptr<::vitreo::graphics::BackendTilePool> pool;
+        std::vector<::vitreo::graphics::BackendTileMapping> mappings;
     };
     std::vector<Group> groups;
-    auto group_for = [&](graphics::BackendTilePool* pool,
-                         const std::shared_ptr<graphics::BackendTilePool>& keep)
+    auto group_for = [&](::vitreo::graphics::BackendTilePool* pool,
+                         const std::shared_ptr<::vitreo::graphics::BackendTilePool>& keep)
         -> Group& {
         for (Group& group : groups) {
             if (group.pool.get() == pool) return group;
@@ -1131,17 +1508,17 @@ void Frontend::apply_tile_changes(CommandQueue& queue, Resource& resource,
         groups.push_back(Group{keep, {}});
         return groups.back();
     };
-    auto note_remove = [&](graphics::BackendTilePool* pool, u64 pool_tile) {
+    auto note_remove = [&](::vitreo::graphics::BackendTilePool* pool, u64 pool_tile) {
         auto uses = tiles.uses.find({pool, pool_tile});
         if (uses == tiles.uses.end()) return;
         if (uses->second == 2 && tiles.shared_tiles > 0) --tiles.shared_tiles;
         if (--uses->second == 0) tiles.uses.erase(uses);
     };
-    auto note_add = [&](graphics::BackendTilePool* pool, u64 pool_tile) {
+    auto note_add = [&](::vitreo::graphics::BackendTilePool* pool, u64 pool_tile) {
         if (++tiles.uses[{pool, pool_tile}] == 2) ++tiles.shared_tiles;
     };
     for (const Delta& delta : deltas) {
-        graphics::BackendTileCoord coord{};
+        ::vitreo::graphics::BackendTileCoord coord{};
         if (!backend_coord(tiles, space, delta.index, coord)) {
             // The check above accepted every index.
             if (delta.desired.pool) delta.desired.pool->unreference(delta.desired.pool_tile);
@@ -1157,7 +1534,7 @@ void Frontend::apply_tile_changes(CommandQueue& queue, Resource& resource,
         }
         const u64 pool_tile = delta.desired.pool
                                   ? delta.desired.pool_tile
-                                  : graphics::BACKEND_TILE_UNMAPPED;
+                                  : ::vitreo::graphics::BACKEND_TILE_UNMAPPED;
         group_for(delta.desired.pool.get(), delta.desired.pool)
             .mappings.push_back({coord, pool_tile});
         if (delta.desired.pool) {
@@ -1190,8 +1567,8 @@ void Frontend::apply_tile_changes(CommandQueue& queue, Resource& resource,
         }
         Resource* live = find_serial<Resource>(address, serial, Kind::Resource);
         if (live == nullptr) return;
-        graphics::BackendTexture2D* texture = live->texture.get();
-        graphics::BackendBuffer* buffer = live->tiled_buffer.get();
+        ::vitreo::graphics::BackendTexture2D* texture = live->texture.get();
+        ::vitreo::graphics::BackendBuffer* buffer = live->tiled_buffer.get();
         for (const Group& group : groups) {
             if (group.mappings.empty()) continue;
             const bool recorded =
@@ -1339,7 +1716,7 @@ void Frontend::queue_update_tile_mappings(Marshaler& m, CommandQueue& queue) {
         return;
     }
     Heap* heap = nullptr;
-    std::shared_ptr<graphics::BackendTilePool> pool;
+    std::shared_ptr<::vitreo::graphics::BackendTilePool> pool;
     if (heap_address != 0 || needs_heap) {
         heap = find<Heap>(heap_address, Kind::Heap);
         if (heap == nullptr || !heap_accepts(*heap, *resource)) {

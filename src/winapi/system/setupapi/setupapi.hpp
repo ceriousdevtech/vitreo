@@ -17,14 +17,12 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
+#include "winapi/fwd.hpp"
 
 namespace vitreo { namespace capsule { class Vfs; } }
 
-namespace vitreo::winapi {
-
-class GamepadHidCatalog;
-class RegistryThunks;
-class GuestElevationState;
+namespace vitreo::winapi::inline setupapi {
 
 namespace file_compression {
 constexpr u32 NONE = 0;
@@ -91,7 +89,8 @@ struct SetupapiGuestServices {
     RegistryThunks* registry = nullptr,
     const GuestElevationState* elevation = nullptr,
     const SetupapiGuestServices* services = nullptr,
-    std::shared_ptr<GamepadHidCatalog> gamepads = {});
+    std::shared_ptr<GamepadHidCatalog> gamepads = {},
+    std::shared_ptr<DeviceChangeHub> device_events = {});
 
 /// cfgmgr32.dll: the CM_* devnode API over the same device tree. setupapi.dll
 /// re-exports (forwards) the subset of these names that the real setupapi.dll
@@ -100,6 +99,25 @@ struct SetupapiGuestServices {
     std::function<std::string()> display_name_provider = {},
     RegistryThunks* registry = nullptr,
     const GuestElevationState* elevation = nullptr,
-    std::shared_ptr<GamepadHidCatalog> gamepads = {});
+    std::shared_ptr<GamepadHidCatalog> gamepads = {},
+    std::shared_ptr<DeviceChangeHub> device_events = {});
 
-} // namespace vitreo::winapi
+/// One present devnode as SetupDiGetDeviceRegistryProperty and
+/// CM_Get_DevNode_Status report it (UTF-8; empty = property absent).
+struct PresentDevice {
+    std::string instance_id;
+    std::string class_guid;  ///< "{xxxxxxxx-...}" lower case, empty without a class
+    std::string class_name;
+    std::string description;  ///< SPDRP_DEVICEDESC
+    std::string friendly_name;  ///< SPDRP_FRIENDLYNAME
+    std::string manufacturer;  ///< SPDRP_MFG
+    std::vector<std::string> hardware_ids;
+    u32 problem = 0;  ///< CM_PROB_*
+};
+
+/// The devnodes of the device tree both DLLs report, root first.
+[[nodiscard]] std::vector<PresentDevice> present_devices(
+    std::function<std::string()> display_name_provider = {},
+    const std::shared_ptr<GamepadHidCatalog>& gamepads = {});
+
+} // namespace vitreo::winapi::setupapi
